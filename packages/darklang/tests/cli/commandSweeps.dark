@@ -464,6 +464,8 @@ let knownGood(
     ("conflicts", [ "list" ])
     ("backups", [ "list" ])
     ("alias", [ "ls" ])
+    // the verbs that do something reach another machine over ssh; the help reads
+    ("sync", [ "help" ])
     ("permissions", [ "show", fnName ])
     ("effects", [ fnName ])
     ("typecheck", [ "Darklang.Stdlib.Bool" ])
