@@ -374,7 +374,14 @@ type Expr =
     /// between the typeName and the caseName
     symbolDot: Range)
 
-  | ELet(Range, LetPattern, expr: Expr, body: Expr, keywordLet: Range, symbolEquals: Range)
+  | ELet(
+    Range,
+    LetPattern,
+    typeAnnotation: Option<TypeReference.TypeReference>,
+    expr: Expr,
+    body: Expr,
+    keywordLet: Range,
+    symbolEquals: Range)
 
   | EUnwrap(Range, Expr, symbolQuestion: Range)
 
@@ -457,7 +464,7 @@ module Expr =
     | ERecord(range, _, _, _, _) -> range
     | ERecordUpdate(range, _, _, _, _, _) -> range
     | EEnum(range, _, _, _, _) -> range
-    | ELet(range, _, _, _, _, _) -> range
+    | ELet(range, _, _, _, _, _, _) -> range
     | EUnwrap(range, _, _) -> range
     | EVariable(range, _) -> range
     | ERecordFieldAccess(range, _, _, _) -> range
