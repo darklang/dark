@@ -420,6 +420,9 @@ module Registry =
         Accepts.flagsOnly([ "--watch" ])))
 
 
+  let acceptsMcp(): Accepts.Accepts = Accepts.nothing()
+
+
   let acceptsWorkbench(): Accepts.Accepts =
     Accepts.flagsOnly([ "--live" ])
 
@@ -998,6 +1001,15 @@ module Registry =
         Ps.execute,
         Ps.help,
         Ps.complete)
+
+      (
+        "mcp",
+        "Serve this CLI to an AI client over MCP (stdio)",
+        [],
+        acceptsMcp,
+        Mcp.execute,
+        Mcp.help,
+        Mcp.complete)
 
       (
         "workbench",
