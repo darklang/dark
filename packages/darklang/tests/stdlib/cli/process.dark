@@ -260,3 +260,54 @@ test closedStdinReturnsFailure =
   let _ = Stdlib.Cli.Process.terminate(handle)
   // could not run: 127, as a shell says it
   response.exitCode |> Stdlib.Test.equal(127)
+
+
+test runWithInputFeedsStdin =
+  (match Stdlib.Cli.Process.runWithInput(
+           "/bin/sh",
+           [ "-c", "tr a-z A-Z; echo done >&2; exit 3" ],
+           Stdlib.Utf8.encode("hello\nthere\n"),
+           None) with
+   | Ok(o) ->
+     (o.exitCode,
+      Stdlib.Utf8.decodeWithReplacement(o.stdout),
+      Stdlib.Utf8.decodeWithReplacement(o.stderr))
+   | Error(_) -> (255, "", ""))
+  |> Stdlib.Test.equal((3, "HELLO\nTHERE\n", "done\n"))
+
+
+// more than one pipe buffer each way, so writing and reading have to interleave
+test runWithInputLargeInput =
+  let line = Stdlib.String.repeat("x", 99) + "\n"
+  let input = Stdlib.String.repeat(line, 3000)
+  (match Stdlib.Cli.Process.runWithInput(
+           "/bin/cat",
+           [],
+           Stdlib.Utf8.encode(input),
+           None) with
+   | Ok(o) -> Stdlib.Bytes.length(o.stdout)
+   | Error(_) -> -1)
+  |> Stdlib.Test.equal(300000)
+
+
+test runWithInputChildIgnoresStdin =
+  (match Stdlib.Cli.Process.runWithInput(
+           "/bin/true",
+           [],
+           Stdlib.Utf8.encode(Stdlib.String.repeat("y", 200000)),
+           None) with
+   | Ok(o) -> o.exitCode
+   | Error(_) -> -1)
+  |> Stdlib.Test.equal(0)
+
+
+test runWithInputTimesOut =
+  Stdlib.Test.onRealClock(fun () ->
+    match Stdlib.Cli.Process.runWithInput(
+            "/bin/sh",
+            [ "-c", "sleep 2" ],
+            Stdlib.Utf8.encode("x"),
+            Some(50)) with
+    | Error(Stdlib.Cli.Posix.Error.ProcessTimedOut) -> true
+    | _ -> false)
+  |> Stdlib.Test.equal(true)
