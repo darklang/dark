@@ -381,7 +381,7 @@ through them. The process table (`LibExecution.HostProcess`) and the HTTP
 machinery with its streaming-response table (`LibExecution.HostHttp`) are owned
 by the host. An HTTP operation names a profile; there is one, `Guest`, the
 host's configured client with its timeouts and address guards
-(`HostHttp.setGuestConfig`).
+(`Host.Config.guestHttp`).
 
 Kernel primitives use the same door, through `HostPosix` and `HostKernel`. Path
 operations check exact read or write requests. Descriptors opened under those

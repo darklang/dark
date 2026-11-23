@@ -198,29 +198,18 @@ let sourcesHash (root : string) (files : Set<string>) : string =
       hash.AppendData(System.Text.Encoding.UTF8.GetBytes "missing\n")
   System.Convert.ToHexStringLower(hash.GetHashAndReset())
 
-// Set once at startup, by a host whose worker entry point is another executable.
-let mutable private processLauncher : Option<string> = None
-
-/// Configure at host startup when another executable provides the worker entry point.
-let setProcessLauncher (path : string) : unit =
-  processLauncher <- Some(Path.GetFullPath path)
-
-/// CLI hosts launch themselves unless startup configured a different executable.
-let processLauncherPath () : string =
-  match processLauncher with
+/// CLI hosts launch themselves unless the host names another executable (<param launcher>).
+let processLauncherPath (launcher : Option<string>) : string =
+  match launcher with
   | None -> currentExecutablePath ()
   | Some path -> path
 
-// Set once at startup, by `dark --cli-under-test <path> ...`.
-let mutable private cliUnderTest : Option<string> = None
-
-/// The executable test workers run as, when it is not the launcher.
-let setCliUnderTest (path : string) : unit =
-  cliUnderTest <- Some(Path.GetFullPath path)
-
 /// The executable a test worker runs as: the CLI under test, else the launcher.
-let cliUnderTestPath () : string =
-  cliUnderTest |> Option.defaultWith processLauncherPath
+let cliUnderTestPath
+  (cliUnderTest : Option<string>)
+  (launcher : Option<string>)
+  : string =
+  cliUnderTest |> Option.defaultWith (fun () -> processLauncherPath launcher)
 
 let private startInfo
   (program : string)
