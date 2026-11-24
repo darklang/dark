@@ -686,9 +686,9 @@ module Registry =
         "Run a generator: a fn that writes Dark, staged like typed code",
         [],
         acceptsGenerate,
-        Cli.Generate.execute,
-        Cli.Generate.help,
-        Cli.Generate.complete)
+        Generate.execute,
+        Generate.help,
+        Generate.complete)
 
       (
         "edit",
