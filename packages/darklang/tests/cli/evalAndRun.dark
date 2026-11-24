@@ -297,7 +297,7 @@ test statsReportTheCostOnStderr = Instance.withInstance(fun i ->
   let streams = fun args ->
     match Instance.run(i, args) with
     | Ok(out) -> (out.exitCode, out.stdout, out.stderr)
-    | Error(e) -> (-1, "", e)
+    | Error(e) -> (127, "", e)
 
   let (code, out, err) = streams([ "run", "--stats", path ])
   let (evalCode, value, evalErr) = streams([ "eval", "--stats", "1 + 2" ])

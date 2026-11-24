@@ -2797,7 +2797,7 @@ let blockDocSpaced(
 
       let docLines =
         match item with
-        | Binding(_, pattern, rhs) -> localFnDocLines(ctx, pattern, rhs)
+        | Binding(_, pattern, _, rhs) -> localFnDocLines(ctx, pattern, rhs)
         | Statement(_, _) -> Stdlib.Pretty.Doc.Empty
 
       (

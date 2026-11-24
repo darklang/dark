@@ -14,15 +14,13 @@ type Approval =
 
 
 /// Unit succeeds; a UInt8, Int64 or BigInt supplies the script's exit code.
-let exitCode(value: LanguageTools.RuntimeTypes.Dval): Result<UInt8, ExecutionError.ExecutionError> =
-  // a number past 0 to 255 is no exit code the OS could carry, so it fails like any other
-  let fromInt64(code: Int64): UInt8 = Stdlib.UInt8.fromInt64(code) |> Stdlib.Option.withDefault(1)
+let exitCode(value: LanguageTools.RuntimeTypes.Dval): Result<Int64, ExecutionError.ExecutionError> =
   match value with
   | DUnit -> Ok(0)
-  | DUInt8(code) -> Ok(code)
-  | DInt64(code) -> Ok(fromInt64(code))
-  | DBigInt(code) ->
-    Ok(Stdlib.BigInt.toInt64(code) |> Stdlib.Option.map(fromInt64) |> Stdlib.Option.withDefault(1))
+  | DUInt8(code) -> Ok(Stdlib.Int64.fromUInt8(code))
+  | DInt64(code) -> Ok(code)
+  // a `BigInt` past Int64 is no exit code the OS could carry, so it fails like any other
+  | DBigInt(code) -> Ok(Stdlib.BigInt.toInt64(code) |> Stdlib.Option.withDefault(1))
   | _ ->
     Error(
       ExecutionError.ExecutionError.Runtime(
@@ -50,7 +48,7 @@ let parseAndExecute(
   options: Options,
   approval: Approval,
   traceId: Uuid)
-  : Result<UInt8, ExecutionError.ExecutionError> =
+  : Result<Int64, ExecutionError.ExecutionError> =
   let result =
     Builtin.cliParseAndExecuteScript(
       accountID,
@@ -564,13 +562,13 @@ let noteMisplacedAllow(state: AppState, name: String, args: List<String>): Unit 
 /// Report the completed run. Permission review happens before the operation.
 let handleResult(
   state: AppState,
-  result: Result<UInt8, ExecutionError.ExecutionError>,
+  result: Result<Int64, ExecutionError.ExecutionError>,
   entry: ExecutionError.Entry)
   : AppState =
   match result with
   | Ok(exitCode) when exitCode >= 0 && exitCode <= 255 ->
     // The script chose this code and printed its own reason, as a program in any language does.
-    { state with exitCode = exitCode }
+    { state with exitCode = Stdlib.UInt8.fromInt64(exitCode) |> Stdlib.Option.withDefault(1) }
   | Ok(exitCode) ->
     // the OS keeps only the low 8 bits, so 256 would read as success
     Stdlib.printErrorLine(
