@@ -206,6 +206,7 @@ let execute(state: AppState, args: List<String>): AppState =
   let wantsText = Stdlib.List.contains(args, "--text")
   let positionalArgs =
     Stdlib.List.filter(args, fun argument -> argument != "--patch" && argument != "--text")
+
   let parsedArguments =
     match usePatch, positionalArgs with
     | false, [name] -> Ok((name, None))
@@ -334,8 +335,7 @@ let editInEditor(
                   Stdlib.Cli.Dir.deleteRecursive(dir) |> Stdlib.Result.toOption
                 else
                   Stdlib.printErrorLine(
-                    Stdlib.Cli.UI.Colors.dimText(
-                      $"  nothing landed; your edit is still at {path}"))
+                    Stdlib.Cli.UI.Colors.dimText($"  nothing landed; your edit is still at {path}"))
 
                   None
 

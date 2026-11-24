@@ -695,9 +695,9 @@ module Registry =
         "Edit code as a tree (experimental)",
         [],
         acceptsFluid,
-        Darklang.Fluid.App.execute,
-        Darklang.Fluid.App.help,
-        Darklang.Fluid.App.complete)
+        Fluid.App.execute,
+        Fluid.App.help,
+        Fluid.App.complete)
 
       (
         "rename",
