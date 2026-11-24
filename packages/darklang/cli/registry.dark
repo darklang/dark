@@ -1006,9 +1006,9 @@ module Registry =
         "Run the language server, for an editor to start",
         [],
         acceptsLsp,
-        Cli.Lsp.execute,
-        Cli.Lsp.help,
-        Cli.Lsp.complete)
+        Lsp.execute,
+        Lsp.help,
+        Lsp.complete)
 
       (
         "workbench",
