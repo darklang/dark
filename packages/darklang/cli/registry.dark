@@ -1227,7 +1227,7 @@ module Registry =
       ("Branches", [ "branch", "branches", "switch", "merge", "rebase", "diff", "log", "resolve" ])
       (
         "Execution",
-        [ "run-script", "eval", "compile", "alias", "ps", "traces", "serve", "request", "format" ])
+        [ "run-script", "eval", "compile", "alias", "ps", "traces", "serve", "request", "mcp", "format" ])
 
       ("Installation", [ "install", "update", "uninstall", "version", "install-status" ])
       ("Security", [ "effects", "permissions" ])
