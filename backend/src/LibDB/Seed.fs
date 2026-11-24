@@ -112,6 +112,9 @@ let exportFrom (sourcePath : string) (outputPath : string) (cutAt : string) : un
 
   checkpointWal sourcePath
 
+  // made here, not by SQLite, so a missing directory names the path; SQLite only says it can't open it
+  System.IO.File.WriteAllBytes(outputPath, [||])
+
   use conn =
     LibDB.Sqlite.openConnection (
       $"Data Source={outputPath};Mode=ReadWriteCreate;Cache=Private"
