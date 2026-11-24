@@ -872,9 +872,9 @@ module Registry =
         "Keep this store in step with a machine you own, over ssh",
         [],
         acceptsSync,
-        Cli.Sync.execute,
-        Cli.Sync.help,
-        Cli.Sync.complete)
+        Sync.execute,
+        Sync.help,
+        Sync.complete)
 
       (
         "builtins",
