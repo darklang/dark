@@ -133,6 +133,7 @@ val notSweepable: List<String> =
     "serve"  // binds a port and blocks; its refusals are in refusals.dark
     "compile"  // needs the native compiler binary, which CI does not build, and binds a port
     "typecheck"  // audits every declaration; swept with a module in jsonShapes.dark
+    "mcp"  // serves MCP over stdin until it closes, so bare it says nothing; mcp.dark drives a session
     "clear" ]  // clears the screen, taking the sweep's own output with it
 
 

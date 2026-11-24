@@ -420,7 +420,8 @@ module Registry =
         Accepts.flagsOnly([ "--watch" ])))
 
 
-  let acceptsMcp(): Accepts.Accepts = Accepts.nothing()
+  let acceptsMcp(): Accepts.Accepts =
+    Accepts.nothing()
 
 
   let acceptsWorkbench(): Accepts.Accepts =
