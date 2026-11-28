@@ -9,6 +9,7 @@ type Effect = LanguageTools.Permissions.Effect
 type Blocker =
   /// What the effect reaches exists only inside a Dark instance.
   | NeedsInstance
+
   /// Compiled code can't limit this access yet, and every access is off by default.
   | NotEnforced
 

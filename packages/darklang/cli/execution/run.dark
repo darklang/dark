@@ -234,19 +234,24 @@ let executeScript(
 type EntryParameters =
   /// the words after its name, as a List<String>
   | Words
+
   | Nothing
 
 
 type Entry =
   { name: String
+
     hash: LanguageTools.ProgramTypes.Hash
+
     parameters: EntryParameters
+
     /// None when the store has no signature for it
     returnType: Option<LanguageTools.ProgramTypes.TypeReference> }
 
 
 type EntryError =
   | NoFn
+
   /// <param shown> is the parameter list as written: `string: String, padWith: Char`
   | OtherParameters(shown: String)
 

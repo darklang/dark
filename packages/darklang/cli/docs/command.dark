@@ -48,7 +48,7 @@ module Topics =
           description = "Native executables of package fns"
           aliases = [ "darkc", "executables" ]
           context = "cli"
-          content = Docs.Compile.content
+          content = Compile.content
           subtopics = [] }
 
       DocTopic
