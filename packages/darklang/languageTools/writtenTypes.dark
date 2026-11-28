@@ -23,9 +23,12 @@ type TypeIdentifier =
 
 type QualifiedTypeIdentifier =
   { range: Range
+
     /// the Range corresponds to the `.` after the module name
     modules: List<(ModuleIdentifier * Range)>
+
     typ: TypeIdentifier
+
     typeArgs: List<TypeReference.TypeReference> }
 
 
@@ -46,8 +49,10 @@ type FnIdentifier =
 
 type QualifiedFnIdentifier =
   { range: Range
+
     /// the range corresponds to the `.` after the module name
     modules: List<(ModuleIdentifier * Range)>
+
     fn: FnIdentifier }
 
 
@@ -139,39 +144,59 @@ type LetPattern =
 
 type MatchPattern =
   | MPUnit(Range)
+
   | MPBool(Range, Bool)
+
   | MPInt8(Range, intPart: Range * Int8, suffixPart: Range)
+
   | MPUInt8(Range, intPart: Range * UInt8, suffixPart: Range)
+
   | MPInt16(Range, intPart: Range * Int16, suffixPart: Range)
+
   | MPUInt16(Range, intPart: Range * UInt16, suffixPart: Range)
+
   | MPInt32(Range, intPart: Range * Int32, suffixPart: Range)
+
   | MPUInt32(Range, intPart: Range * UInt32, suffixPart: Range)
+
   | MPInt64(Range, intPart: Range * Int64, suffixPart: Range)
+
   | MPUInt64(Range, intPart: Range * UInt64, suffixPart: Range)
+
   | MPInt128(Range, intPart: Range * Int128, suffixPart: Range)
+
   | MPUInt128(Range, intPart: Range * UInt128, suffixPart: Range)
+
   | MPBigInt(Range, intPart: Range * BigInt)
+
   | MPFloat64(Range, Sign, String, String)
+
   | MPFloat32(Range, Sign, String, String)
+
   | MPDecimal(Range, Decimal)
+
   | MPChar(
     Range,
     contents: Option<(Range * String)>,
     symbolOpenQuote: Range,
     symbolCloseQuote: Range)
+
   | MPString(
     Range,
     contents: Option<(Range * String)>,
     symbolOpenQuote: Range,
     symbolCloseQuote: Range)
+
   | MPList(
     Range,
     /// the Range corresponds to the `,` symbol
     contents: List<(MatchPattern * Option<Range>)>,
     symbolOpenBracket: Range,
     symbolCloseBracket: Range)
+
   /// `[head, ...tail]`, one node per head; every node in a chain shares the `...`
   | MPListCons(Range, head: MatchPattern, tail: MatchPattern, symbolDots: Range)
+
   | MPTuple(
     Range,
     first: MatchPattern,
@@ -181,11 +206,16 @@ type MatchPattern =
     rest: List<(Range * MatchPattern)>,
     symbolOpenParen: Range,
     symbolCloseParen: Range)
+
   | MPVariable(Range, String)
+
   | MPEnum(Range, caseName: Range * String, fieldPats: List<MatchPattern>)
+
   | MPOr(Range, List<MatchPattern>)
+
   /// `pattern as name`: matches what `pattern` matches and binds the whole value
   | MPAs(Range, pattern: MatchPattern, symbolAs: Range, name: Range * String)
+
   /// `{ name = p, age }`: a record, by the fields it names; the rest are ignored.
   /// A field with no `= p` binds a variable named after it. The Range is the `=`.
   | MPRecord(
@@ -249,48 +279,68 @@ type StringSegment =
 
 type Expr =
   | EUnit(Range)
+
   | EBool(Range, Bool)
+
   | EInt8(Range, intPart: Range * Int8, suffixPart: Range)
+
   | EUInt8(Range, intPart: Range * UInt8, suffixPart: Range)
+
   | EInt16(Range, intPart: Range * Int16, suffixPart: Range)
+
   | EUInt16(Range, intPart: Range * UInt16, suffixPart: Range)
+
   | EInt32(Range, intPart: Range * Int32, suffixPart: Range)
+
   | EUInt32(Range, intPart: Range * UInt32, suffixPart: Range)
+
   | EInt64(
     Range,
     intPart: Range * Int64,
     /// for the L suffix
     suffixPart: Range)
+
   | EUInt64(Range, intPart: Range * UInt64, suffixPart: Range)
+
   | EInt128(Range, intPart: Range * Int128, suffixPart: Range)
+
   | EUInt128(Range, intPart: Range * UInt128, suffixPart: Range)
+
   | EBigInt(Range, intPart: Range * BigInt)
+
   | EFloat64(Range, Sign, String, String)
+
   | EFloat32(Range, Sign, String, String)
+
   | EDecimal(Range, Decimal)
+
   | EString(
     Range,
     symbolDollarSign: Option<Range>,
     contents: List<StringSegment>,
     symbolOpenQuote: Range,
     symbolCloseQuote: Range)
+
   | EChar(
     Range,
     contents: Option<(Range * String)>,
     symbolOpenQuote: Range,
     symbolCloseQuote: Range)
+
   | EList(
     Range,
     /// the Range corresponds to the `,` symbol
     contents: List<(Expr * Option<Range>)>,
     symbolOpenBracket: Range,
     symbolCloseBracket: Range)
+
   | EDict(
     Range,
     contents: List<(Range * Expr * Range * Expr)>,
     keywordDict: Range,
     symbolOpenBrace: Range,
     symbolCloseBrace: Range)
+
   | ETuple(
     Range,
     first: Expr,
@@ -300,6 +350,7 @@ type Expr =
     rest: List<(Range * Expr)>,
     symbolOpenParen: Range,
     symbolCloseParen: Range)
+
   | ERecord(
     Range,
     typeName: QualifiedTypeIdentifier,
@@ -307,6 +358,7 @@ type Expr =
     fields: List<(Range * (Range * String) * Expr)>,
     symbolOpenBrace: Range,
     symbolCloseBrace: Range)
+
   | ERecordUpdate(
     Range,
     record: Expr,
@@ -315,6 +367,7 @@ type Expr =
     symbolOpenBrace: Range,
     symbolCloseBrace: Range,
     keywordWith: Range)
+
   | EEnum(
     Range,
     typeName: QualifiedTypeIdentifier,
@@ -322,10 +375,15 @@ type Expr =
     fields: List<Expr>,
     /// between the typeName and the caseName
     symbolDot: Range)
+
   | ELet(Range, LetPattern, expr: Expr, body: Expr, keywordLet: Range, symbolEquals: Range)
+
   | EUnwrap(Range, Expr, symbolQuestion: Range)
+
   | EVariable(Range, String)
+
   | ERecordFieldAccess(Range, Expr, fieldName: Range * String, symbolDot: Range)
+
   | EIf(
     Range,
     cond: Expr,
@@ -334,13 +392,20 @@ type Expr =
     keywordIf: Range,
     keywordThen: Range,
     keywordElse: Option<Range>)
+
   | EMatch(Range, expr: Expr, cases: List<MatchCase>, keywordMatch: Range, keywordWith: Range)
+
   /// the Range corresponds to the `|` symbol
   | EPipe(Range, Expr, List<(Range * PipeExpr)>)
+
   | EInfix(Range, op: Range * Infix, left: Expr, right: Expr)
+
   | ELambda(Range, pats: List<LetPattern>, body: Expr, keywordFun: Range, symbolArrow: Range)
+
   | EApply(Range, lhs: Expr, typeArgs: List<TypeReference.TypeReference>, args: List<Expr>)
+
   | EFnName(Range, name: QualifiedFnIdentifier)
+
   | EStatement(Range, first: Expr, next: Expr)
 
   // A recovery hole where an expression was expected but couldn't be parsed
@@ -464,21 +529,30 @@ module TypeDeclaration =
 
   type Definition =
     | Alias(TypeReference.TypeReference)
+
     /// the Range corresponds to the `,` symbol
     | Record(List<(RecordField * Option<Range>)>)
+
     /// the Range corresponds to the `|` symbol
     | Enum(List<(Range * EnumCase)>)
 
 
   type TypeDeclaration =
     { range: Range
+
       name: TypeIdentifier
+
       typeParams: List<(Range * String)>
+
       /// `'a: Compare` on the type params
       bounds: List<TypeParamBound>
+
       definition: Definition
+
       description: String
+
       keywordType: Range
+
       symbolEquals: Range }
 
 
@@ -520,12 +594,18 @@ module FnDeclaration =
 
   type NormalParameter =
     { range: Range
+
       name: VariableIdentifier
+
       typ: TypeReference.TypeReference
+
       /// The `///` written above the parameter.
       description: String
+
       symbolLeftParen: Range
+
       symbolColon: Range
+
       symbolRightParen: Range }
 
 
@@ -536,18 +616,29 @@ module FnDeclaration =
 
   type FnDeclaration =
     { range: Range
+
       name: FnIdentifier
+
       typeParams: List<(Range * String)>
+
       /// `'a: Show + Compare` on the type params, one entry per trait
       bounds: List<TypeParamBound>
+
       parameters: List<Parameter>
+
       /// Legacy tree field; new source always produces None.
       effects: Option<List<(Range * String)>>
+
       returnType: TypeReference.TypeReference
+
       body: Expr
+
       description: String
+
       keywordLet: Range
+
       symbolColon: Range
+
       symbolEquals: Range }
 
 
@@ -582,6 +673,7 @@ module ImplDeclaration =
   type Member =
     /// A full fn declaration in the block
     | Method(FnDeclaration.FnDeclaration)
+
     /// `let name = Existing.fn`: the method is a fn that already exists
     | Alias(ValueDeclaration.ValueDeclaration)
 
