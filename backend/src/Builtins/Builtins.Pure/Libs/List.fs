@@ -988,7 +988,10 @@ let fns () : List<BuiltInFn> =
       fn =
         (function
         | _, _, _, [| DList(vt, l); DInt64 index |] ->
-          (TypeChecker.DvalCreator.option vt (DvalList.tryItem index l))
+          if index < 0L || index >= int64 (DvalList.length l) then
+            TypeChecker.DvalCreator.optionNone vt
+          else
+            TypeChecker.DvalCreator.optionSome vt (DvalList.item (int index) l)
         | _ -> incorrectArgs ())
       previewable = Pure
       callEffects = Set.empty
