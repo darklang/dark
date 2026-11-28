@@ -191,6 +191,33 @@ let rec private typeParts (ds : List<WT.Declaration>) : List<string * WT.Range> 
     | _ -> [])
 
 
+/// Every `else` alone on its line that a comment is above, keyed `else <id>` by its `if`: the
+/// smallest node around it. The comment prints above the `else`, not in the branch below it.
+let private elseWords
+  (tokens : Lex.SpannedToken[])
+  (ranges : Ranges)
+  (asked : WT.Range -> bool)
+  : List<string * WT.Range> =
+  [ for k in 0 .. tokens.Length - 2 do
+      let t = tokens[k]
+      if
+        t.text = "else"
+        && tokens[k + 1].range.start.row > t.range.end_.row
+        && asked t.range
+      then
+        let at = packed t.range.start
+        let around =
+          ranges
+          |> Seq.filter (fun kv ->
+            packed kv.Value.start < at && packed kv.Value.end_ > at)
+          |> List.ofSeq
+        if not (List.isEmpty around) then
+          let ifNode =
+            around
+            |> List.minBy (fun kv -> packed kv.Value.end_ - packed kv.Value.start)
+          yield ($"else {ifNode.Key}", t.range) ]
+
+
 let private declRange (d : WT.Declaration) : WT.Range =
   match d with
   | WT.DFunction f -> f.range
@@ -698,12 +725,13 @@ let private parse (state : ExecutionState) (source : string) : Result<Dval, stri
     // The range of every node a comment could belong to, in the order lowering noted them: a
     // node's parts before it.
     let (starts, rows) = commentSpots tokens
+    let asked (r : WT.Range) =
+      starts.Contains(packed r.start) || rows.Contains(int64 r.end_.row)
     let ranges =
       Seq.append
         (ctx.ranges |> Seq.map (fun kv -> (string kv.Key, kv.Value)))
-        (typeParts sf.declarations)
-      |> Seq.filter (fun (_, r : WT.Range) ->
-        starts.Contains(packed r.start) || rows.Contains(int64 r.end_.row))
+        (typeParts sf.declarations @ elseWords tokens ctx.ranges asked)
+      |> Seq.filter (fun (_, r) -> asked r)
       |> Seq.map (fun (key, r) ->
         DTuple(DString key, DInt64(packed r.start), [ DInt64(packed r.end_) ]))
       |> List.ofSeq

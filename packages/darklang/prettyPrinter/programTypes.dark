@@ -1935,6 +1935,7 @@ val shortIfWidth = 80
 /// its own line at the outer `if`'s indentation, which the parser reads correctly.
 let ifDoc(
   ctx: Context,
+  id: Int64,
   cond: LanguageTools.ProgramTypes.Expr,
   thenBranch: LanguageTools.ProgramTypes.Expr,
   elseBranch: Option<LanguageTools.ProgramTypes.Expr>,
@@ -1960,7 +1961,7 @@ let ifDoc(
           (
             true,
             commented(ctx, id, fun ctx ->
-              Stdlib.Pretty.Doc.Concat(txt("else "), ifDoc(ctx, c, t, e, true))))
+              Stdlib.Pretty.Doc.Concat(txt("else "), ifDoc(ctx, id, c, t, e, true))))
         | _ -> (false, exprDoc(ctx, eb)))
 
     (exprDoc(ctx, cond), exprDoc(ctx, thenBranch), elsePart)
@@ -1992,8 +1993,9 @@ let ifDoc(
         if isElseIf then
           elseDoc
         else
+          // a comment above an `else` alone on its line stays above it
           Stdlib.Pretty.Doc.Concat(
-            txt("else"),
+            commentedKey(ctx, $"else {Stdlib.display(id)}", fun _ -> txt("else")),
             Stdlib.Pretty.Doc.Nest(2, Stdlib.Pretty.Doc.Concat(sep, elseDoc)))
 
       Stdlib.Pretty.Doc.Concat(head, Stdlib.Pretty.Doc.Concat(sep, rest))
@@ -2193,7 +2195,8 @@ let commented(ctx: Context, id: Int64, build: Context -> Stdlib.Pretty.Doc): Std
 
 /// <fn commented>, by the key the comments are under. A part of a type's body has no id, and
 /// `dark format` keys its comments by what it is: `field name`, `case Name`, `case Name 0` for a
-/// case's first field, `alias` for the type an alias names, or `param name` for a fn's parameter.
+/// case's first field, `alias` for the type an alias names, `param name` for a fn's parameter,
+/// or `else <id>` for a plain `else`.
 let commentedKey(
   ctx: Context,
   key: String,
@@ -2416,7 +2419,7 @@ let exprDocBare(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Stdlib.Pretty
         Stdlib.Pretty.text(" with")
         Stdlib.Pretty.Doc.HardLine
         arms ])
-  | EIf(_id, cond, thenBranch, elseBranch) -> ifDoc(ctx, cond, thenBranch, elseBranch, false)
+  | EIf(id, cond, thenBranch, elseBranch) -> ifDoc(ctx, id, cond, thenBranch, elseBranch, false)
   // `xs |> List.length` on one line when it fits. Two stages or more, one per line, under the
   // head.
   | EPipe(_id, e, pipeExprs) ->
