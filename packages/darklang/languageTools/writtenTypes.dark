@@ -156,26 +156,22 @@ type MatchPattern =
   | MPDecimal(Range, Decimal)
   | MPChar(
     Range,
-    contents: Stdlib.Option.Option<(Range * String)>,
+    contents: Option<(Range * String)>,
     symbolOpenQuote: Range,
     symbolCloseQuote: Range)
   | MPString(
     Range,
-    contents: Stdlib.Option.Option<(Range * String)>,
+    contents: Option<(Range * String)>,
     symbolOpenQuote: Range,
     symbolCloseQuote: Range)
   | MPList(
     Range,
     /// the Range corresponds to the `,` symbol
-    contents: List<(MatchPattern * Stdlib.Option.Option<Range>)>,
+    contents: List<(MatchPattern * Option<Range>)>,
     symbolOpenBracket: Range,
     symbolCloseBracket: Range)
   /// `[head, ...tail]`, one node per head; every node in a chain shares the `...`
-  | MPListCons(
-    Range,
-    head: MatchPattern,
-    tail: MatchPattern,
-    symbolDots: Range)
+  | MPListCons(Range, head: MatchPattern, tail: MatchPattern, symbolDots: Range)
   | MPTuple(
     Range,
     first: MatchPattern,
@@ -186,25 +182,15 @@ type MatchPattern =
     symbolOpenParen: Range,
     symbolCloseParen: Range)
   | MPVariable(Range, String)
-  | MPEnum(
-    Range,
-    caseName: Range * String,
-    fieldPats: List<MatchPattern>)
-
+  | MPEnum(Range, caseName: Range * String, fieldPats: List<MatchPattern>)
   | MPOr(Range, List<MatchPattern>)
-
   /// `pattern as name`: matches what `pattern` matches and binds the whole value
-  | MPAs(
-    Range,
-    pattern: MatchPattern,
-    symbolAs: Range,
-    name: Range * String)
-
+  | MPAs(Range, pattern: MatchPattern, symbolAs: Range, name: Range * String)
   /// `{ name = p, age }`: a record, by the fields it names; the rest are ignored.
   /// A field with no `= p` binds a variable named after it. The Range is the `=`.
   | MPRecord(
     Range,
-    fields: List<((Range * String) * Stdlib.Option.Option<(Range * MatchPattern)>)>,
+    fields: List<((Range * String) * Option<(Range * MatchPattern)>)>,
     symbolOpenBrace: Range,
     symbolCloseBrace: Range)
 
@@ -284,30 +270,27 @@ type Expr =
   | EDecimal(Range, Decimal)
   | EString(
     Range,
-    symbolDollarSign: Stdlib.Option.Option<Range>,
+    symbolDollarSign: Option<Range>,
     contents: List<StringSegment>,
     symbolOpenQuote: Range,
     symbolCloseQuote: Range)
   | EChar(
     Range,
-    contents: Stdlib.Option.Option<(Range * String)>,
+    contents: Option<(Range * String)>,
     symbolOpenQuote: Range,
     symbolCloseQuote: Range)
-
   | EList(
     Range,
     /// the Range corresponds to the `,` symbol
-    contents: List<(Expr * Stdlib.Option.Option<Range>)>,
+    contents: List<(Expr * Option<Range>)>,
     symbolOpenBracket: Range,
     symbolCloseBracket: Range)
-
   | EDict(
     Range,
     contents: List<(Range * Expr * Range * Expr)>,
     keywordDict: Range,
     symbolOpenBrace: Range,
     symbolCloseBrace: Range)
-
   | ETuple(
     Range,
     first: Expr,
@@ -317,7 +300,6 @@ type Expr =
     rest: List<(Range * Expr)>,
     symbolOpenParen: Range,
     symbolCloseParen: Range)
-
   | ERecord(
     Range,
     typeName: QualifiedTypeIdentifier,
@@ -325,7 +307,6 @@ type Expr =
     fields: List<(Range * (Range * String) * Expr)>,
     symbolOpenBrace: Range,
     symbolCloseBrace: Range)
-
   | ERecordUpdate(
     Range,
     record: Expr,
@@ -334,7 +315,6 @@ type Expr =
     symbolOpenBrace: Range,
     symbolCloseBrace: Range,
     keywordWith: Range)
-
   | EEnum(
     Range,
     typeName: QualifiedTypeIdentifier,
@@ -342,60 +322,25 @@ type Expr =
     fields: List<Expr>,
     /// between the typeName and the caseName
     symbolDot: Range)
-
-  | ELet(
-    Range,
-    LetPattern,
-    expr: Expr,
-    body: Expr,
-    keywordLet: Range,
-    symbolEquals: Range)
-
+  | ELet(Range, LetPattern, expr: Expr, body: Expr, keywordLet: Range, symbolEquals: Range)
   | EUnwrap(Range, Expr, symbolQuestion: Range)
   | EVariable(Range, String)
-
-  | ERecordFieldAccess(
-    Range,
-    Expr,
-    fieldName: Range * String,
-    symbolDot: Range)
-
+  | ERecordFieldAccess(Range, Expr, fieldName: Range * String, symbolDot: Range)
   | EIf(
     Range,
     cond: Expr,
     thenExpr: Expr,
-    elseExpr: Stdlib.Option.Option<Expr>,
+    elseExpr: Option<Expr>,
     keywordIf: Range,
     keywordThen: Range,
-    keywordElse: Stdlib.Option.Option<Range>)
-
-  | EMatch(
-    Range,
-    expr: Expr,
-    cases: List<MatchCase>,
-    keywordMatch: Range,
-    keywordWith: Range)
-
+    keywordElse: Option<Range>)
+  | EMatch(Range, expr: Expr, cases: List<MatchCase>, keywordMatch: Range, keywordWith: Range)
   /// the Range corresponds to the `|` symbol
   | EPipe(Range, Expr, List<(Range * PipeExpr)>)
-
   | EInfix(Range, op: Range * Infix, left: Expr, right: Expr)
-
-  | ELambda(
-    Range,
-    pats: List<LetPattern>,
-    body: Expr,
-    keywordFun: Range,
-    symbolArrow: Range)
-
-  | EApply(
-    Range,
-    lhs: Expr,
-    typeArgs: List<TypeReference.TypeReference>,
-    args: List<Expr>)
-
+  | ELambda(Range, pats: List<LetPattern>, body: Expr, keywordFun: Range, symbolArrow: Range)
+  | EApply(Range, lhs: Expr, typeArgs: List<TypeReference.TypeReference>, args: List<Expr>)
   | EFnName(Range, name: QualifiedFnIdentifier)
-
   | EStatement(Range, first: Expr, next: Expr)
 
   // A recovery hole where an expression was expected but couldn't be parsed
