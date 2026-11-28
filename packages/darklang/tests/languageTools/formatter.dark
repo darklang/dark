@@ -111,6 +111,7 @@ val typeBodyComments =
 type Shape =
   // the empty one
   | Dot  // a point
+
   | Box(
     // the width
     Int64,
@@ -123,6 +124,7 @@ type Shape =
 type Point =
   { // across
     x: Int64  // right
+
     // down
     y: Int64 }
 
@@ -157,6 +159,7 @@ val firstFieldDocFormatted =
 type Person =
   { /// the name
     name: String
+
     /// the age
     age: Int64 }
 """
@@ -228,6 +231,69 @@ test placesACommentBetweenOrPatternAlternatives =
     commentBetweenAlternatives)
   |> Stdlib.Result.map(fun f -> (f.text, f.asWritten))
   |> Stdlib.Test.equal(Ok((commentBetweenAlternatives, [])))
+
+
+// A comment on one field of a record puts a blank line between all of them.
+val commentAboveOneMember =
+  """module Darklang.Tests.FormatSample
+
+type Point =
+  { x: Int64
+    // down
+    y: Int64
+    z: Int64 }
+
+type Shape =
+  | Dot
+  /// four sides
+  | Box
+  | Ring
+
+type Size =
+  { w: Int64  // across
+
+    h: Int64 }
+
+type Turn =
+  | Left  // anticlockwise
+  | Right
+"""
+
+
+test aCommentAboveOneMemberSpacesThemAll =
+  LanguageTools.Formatter.source(SCM.Branch.mainBranchId, 100, commentAboveOneMember)
+  |> Stdlib.Result.map(fun f -> f.text)
+  |> Stdlib.Test.equal(
+    Ok(
+      """module Darklang.Tests.FormatSample
+
+type Point =
+  { x: Int64
+
+    // down
+    y: Int64
+
+    z: Int64 }
+
+
+type Shape =
+  | Dot
+
+  /// four sides
+  | Box
+
+  | Ring
+
+
+type Size =
+  { w: Int64  // across
+    h: Int64 }
+
+
+type Turn =
+  | Left  // anticlockwise
+  | Right
+"""))
 
 
 // A `let` inside a list keeps its parentheses, or the items after it would be lines of its block.
