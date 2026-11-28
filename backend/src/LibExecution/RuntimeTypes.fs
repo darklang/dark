@@ -5342,6 +5342,16 @@ type QuickOps(generation : int, ops : QuickOp[]) =
   /// For instructions that run once, as a root's do: there is nothing to gain from looking.
   static member val None = QuickOps(-1, Array.empty)
 
+/// A plain pure builtin called by name, at its `Apply`'s index: the value its `LoadVal` loads, the
+/// `BuiltInFn` it names and the builtin table that was found in (`Interpreter.directCalls`).
+/// `obj` because `BuiltInFn` and its table are declared after this.
+[<Sealed; AllowNullLiteral>]
+type DirectCall(callee : obj, builtin : obj, builtins : obj) =
+  /// Must still be in the `Apply`'s register.
+  member _.Callee = callee
+  member _.Builtin = builtin
+  member _.Builtins = builtins
+
 /// What `packagePolicy` last answered for a package fn, and the closure and name it was asked with.
 type PackagePolicyMemo =
   { owner : obj; name : Option<string>; policy : Option<Permissions.Policy> }
@@ -5359,6 +5369,10 @@ type InstrData =
 
     /// The operator calls in `instructions` (`Interpreter.quickOpsFor`).
     quick : QuickOps
+
+    /// The plain pure builtins `instructions` call by name (`Interpreter.directCalls`); empty
+    /// when there are none.
+    directCalls : DirectCall[]
   }
 
 /// One activation of a function, lambda or the root script.
@@ -6116,7 +6130,8 @@ type VMState =
       { instructions = List.toArray rootInstrs
         resultReg = instrs.resultIn
         symbols = lazy rootSymbols
-        quick = QuickOps.None }
+        quick = QuickOps.None
+        directCalls = Array.empty }
 
     let rootCallFrame : CallFrame =
       { id = rootCallFrameID

@@ -2708,6 +2708,39 @@ let private quickOpsFor (instrData : InstrData) : QuickOp[] =
       (quicken generation instrData.instructions).Ops
 
 
+/// The plain pure builtins (`isPlainPure`) <param instrs> call by name with nothing bound before
+/// (`tryCallDirect`'s conditions), each at its `Apply`'s index, as `tryCallPlainBuiltin` would
+/// find it in <param builtins>. Empty when there are none.
+let private directCalls
+  (builtins : Dictionary<FQFnName.Builtin, BuiltInFn>)
+  (instrs : Instruction array)
+  : DirectCall[] =
+  let callAt (i : int) : DirectCall =
+    if i = 0 then
+      null
+    else
+      match instrs[i - 1], instrs[i] with
+      | LoadVal(fnReg,
+                (DApplicable(AppNamedFn({ name = FQFnName.Builtin b } as fn)) as loaded)),
+        Apply(_, callee, [], args) when
+        callee = fnReg
+        && fn.access.IsNone
+        && List.isEmpty fn.argsSoFar
+        && List.isEmpty fn.typeArgs
+        && List.isEmpty fn.boundImpls
+        && TST.isEmpty fn.typeSymbolTable
+        ->
+        match Lookup.tryFindV b builtins with
+        | ValueSome bi when
+          NEList.length args = List.length bi.parameters && isPlainPure bi
+          ->
+          DirectCall(loaded, bi, builtins)
+        | _ -> null
+      | _ -> null
+  let calls = Array.init instrs.Length callAt
+  if Array.forall isNull calls then Array.empty else calls
+
+
 /// <param t> with each alias in it, at any depth, replaced by what it names. `seen` stops an
 /// alias whose target mentions itself, as a recursive type's field can.
 let rec private withoutAliases
@@ -2753,7 +2786,8 @@ let private packageFnCallData
             // A package function's frame carries the table that maps its instructions back to
             // the expressions they came from.
             symbols = fn.symbols
-            quick = quicken (PackageRefs.currentGeneration ()) instructions }
+            quick = quicken (PackageRefs.currentGeneration ()) instructions
+            directCalls = directCalls exeState.fns.builtIn instructions }
         policy = { owner = null; name = None; policy = None }
         freeTVars = FreeTVars.ofPackage fn
         paramList = paramList
@@ -3822,6 +3856,7 @@ let lambdaMemoMax = 1024
 /// The instructions a lambda's frame runs. Same shared InstrData the per-VM cache holds; this is a
 /// reference to it, not a copy.
 let private lambdaInstrDataFor
+  (exeState : ExecutionState)
   (vm : VMState)
   (exprId : id)
   (foundLambda : LambdaImpl)
@@ -3852,7 +3887,8 @@ let private lambdaInstrDataFor
                 | true, table -> table
                 | false, _ -> Map.empty
               lambdas = Map.empty }
-        quick = quicken (PackageRefs.currentGeneration ()) instructions }
+        quick = quicken (PackageRefs.currentGeneration ()) instructions
+        directCalls = directCalls exeState.fns.builtIn instructions }
     if vm.lambdaInstrDataCache.Count >= lambdaMemoMax then
       vm.lambdaInstrDataCache.Clear()
     vm.lambdaInstrDataCache[exprId] <- struct (foundLambda, d)
@@ -3921,7 +3957,7 @@ let inline private pushLambdaFrame
   recordStage vm ApplyStage.LambdaExecPoint lambdaEpAlloc
 
   // Resolved here so the loop never has to look it up.
-  let lambdaInstrData = lambdaInstrDataFor vm exprId foundLambda
+  let lambdaInstrData = lambdaInstrDataFor exeState vm exprId foundLambda
 
   let newFrame =
     takeFrame
@@ -4255,7 +4291,7 @@ let private lambdaRunsInPlace
   && (liveExpectation vm appLambda.expectedReturn).IsNone
   && frame.registers.Length = foundLambda.instructions.registerCount
   && obj.ReferenceEquals(
-    lambdaInstrDataFor vm appLambda.exprId foundLambda,
+    lambdaInstrDataFor exeState vm appLambda.exprId foundLambda,
     frame.instrData
   )
 
@@ -4728,23 +4764,16 @@ let private tryCallKnown
 /// none of them a read in flight: the arguments are checked and the body runs, as the general
 /// path would end up doing, without its context. `ValueNone`, with nothing done, for anything
 /// else, which takes the general path.
-let private tryCallPlainBuiltin
+let private callPlainBuiltin
   (exeState : ExecutionState)
   (vm : VMState)
   (currentFrame : CallFrame)
   (registers : Dval array)
   (putResultIn : Register)
-  (b : FQFnName.Builtin)
+  (fn : BuiltInFn)
   (newArgRegs : NEList<Register>)
   : ApplyOutcome voption =
-  let mutable fn = Unchecked.defaultof<BuiltInFn>
-  if
-    vm.stats.enabled
-    || not (exeState.fns.builtIn.TryGetValue(b, &fn))
-    || NEList.length newArgRegs <> List.length fn.parameters
-    || anyPromiseIn registers newArgRegs
-    || not (isPlainPure fn)
-  then
+  if vm.stats.enabled || anyPromiseIn registers newArgRegs then
     ValueNone
   else
     match
@@ -4775,6 +4804,24 @@ let private tryCallPlainBuiltin
       | dv ->
         Registers.set registers putResultIn dv
         ValueSome ApplyDone
+
+/// `callPlainBuiltin` of the builtin named <param b>, if it is plain pure and given all its
+/// arguments.
+let private tryCallPlainBuiltin
+  (exeState : ExecutionState)
+  (vm : VMState)
+  (currentFrame : CallFrame)
+  (registers : Dval array)
+  (putResultIn : Register)
+  (b : FQFnName.Builtin)
+  (newArgRegs : NEList<Register>)
+  : ApplyOutcome voption =
+  match Lookup.tryFindV b exeState.fns.builtIn with
+  | ValueSome fn when
+    NEList.length newArgRegs = List.length fn.parameters && isPlainPure fn
+    ->
+    callPlainBuiltin exeState vm currentFrame registers putResultIn fn newArgRegs
+  | _ -> ValueNone
 
 
 /// An `Apply` of a named fn with nothing captured, applied or bound before: a known package fn
@@ -6047,8 +6094,25 @@ let private runFrames (exeState : ExecutionState) (vm : VMState) : FrameStep =
         // or the callee returns to the wrong instruction.
         currentFrame.programCounter <- counter
 
+        let calls = instrData.directCalls
+        let call = if calls.Length > 0 then calls[counter] else null
         let direct =
           match registers[thingToCallReg] with
+          // The builtin `directCalls` found for this `Apply`, still in the register its `LoadVal`
+          // filled, and in this state's table.
+          | callee when
+            not (isNull call)
+            && obj.ReferenceEquals(callee, call.Callee)
+            && obj.ReferenceEquals(call.Builtins, exeState.fns.builtIn)
+            ->
+            callPlainBuiltin
+              exeState
+              vm
+              currentFrame
+              registers
+              putResultIn
+              (call.Builtin :?> BuiltInFn)
+              newArgRegs
           | DApplicable(AppNamedFn named) when List.isEmpty typeArgs ->
             tryCallDirect
               exeState
