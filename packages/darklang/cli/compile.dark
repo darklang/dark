@@ -30,17 +30,12 @@ let memoryNote(): String =
   | _ -> ""
 
 
-/// Before darkc is downloaded or builds its stdlib cache, ask; with nobody to ask, go ahead
-/// and say so.
-let confirmFirstCompile(verbosity: Int64, withDownload: Bool): Bool =
+/// Before darkc builds its stdlib cache, ask; with nobody to ask, go ahead and say so.
+let confirmFirstCompile(verbosity: Int64): Bool =
   if Stdlib.Cli.UI.Prompt.canAsk() then
-    let work =
-      if withDownload then
-        "The first compile downloads the compiler (about 50 MB) and prepares its stdlib: about a minute and 150 MB."
-      else
-        "The first compile prepares the compiler's stdlib: about a minute and 150 MB."
+    Stdlib.printError(
+      $"The first compile prepares the compiler's stdlib: about a minute and 150 MB.{memoryNote()} Continue? [Y/n] ")
 
-    Stdlib.printError($"{work}{memoryNote()} Continue? [Y/n] ")
     match Stdlib.Cli.Stdin.checkedReadLine() with
     | Ok(Some(typed)) ->
       let answer = Stdlib.String.toLowercase(Stdlib.String.trim(typed))
@@ -48,52 +43,39 @@ let confirmFirstCompile(verbosity: Int64, withDownload: Bool): Bool =
     | _ -> false
   else
     if verbosity >= 0 then
-      let downloading =
-        if withDownload then "Downloading the compiler (about 50 MB), then: " else ""
-
       Stdlib.printErrorLine(
-        $"{downloading}{preparing} (once per compiler: about a minute and 150 MB).{memoryNote()}")
+        $"{preparing} (once per compiler: about a minute and 150 MB).{memoryNote()}")
     else
       ()
 
     true
 
 
-/// Download the pinned compiler's build <param asset> to where `dark compile` runs it, checked
-/// against its release's SHA256SUMS. Written beside it first, so a cut-off download is never run.
-let download(asset: String): Result<Unit, String> =
-  let target = Compiler.Darkc.path()
-  let partial = $"{target}.partial-{Stdlib.display(Stdlib.Uuid.generate())}"
-  let sums = $"{partial}.sums"
-  let url = Compiler.Darkc.releaseUrl()
-  let result =
-    Stdlib.Cli.Dir.createRecursive(Compiler.Darkc.directory())
-    |> Stdlib.Result.mapError(fun e -> Stdlib.display(e))
-    |> Stdlib.Result.andThen(fun _ -> Stdlib.Cli.Curl.downloadFileToPath($"{url}/SHA256SUMS", sums))
-    |> Stdlib.Result.andThen(fun _ -> Stdlib.Cli.Curl.downloadFileToPath($"{url}/{asset}", partial))
-    |> Stdlib.Result.andThen(fun _ ->
-      match Stdlib.Cli.File.readText(sums), Stdlib.Cli.File.readBytes(partial) with
-      | Ok(listed), Ok(bytes) ->
-        let actual =
-          bytes
-          |> Stdlib.Crypto.sha256
-          |> Stdlib.Base16.encode
-          |> Stdlib.String.toLowercase
+/// Have this dark write the compiler it carries to <param target>. Ok(false) when it carries
+/// none: only a release build does.
+let unpackEmbedded(target: String): Result<Bool, String> =
+  match Stdlib.Cli.Process.run(
+          Stdlib.Cli.Sys.currentExecutablePath(),
+          [ "--write-compiler", target ]) with
+  | Ok(output) when output.exitCode == 0 -> Ok(true)
+  | Ok(output) when output.exitCode == 2 -> Ok(false)
+  | Ok(output) -> Error(Stdlib.String.trim(output.stderr))
+  | Error(e) -> Error(Stdlib.display(e))
 
-        if Installation.Download.expectedSha256(listed, asset) == Some(actual) then
-          Ok()
-        else
-          Error($"{asset} doesn't match the sha256 in its release's SHA256SUMS.")
-      | Error(e), _ -> Error(Stdlib.display(e))
-      | _, Error(e) -> Error(Stdlib.display(e)))
-    |> Stdlib.Result.andThen(fun _ -> Stdlib.Cli.Unix.grantExecutePermission(partial))
-    |> Stdlib.Result.andThen(fun _ ->
-      Stdlib.Cli.File.move(partial, target) |> Stdlib.Result.mapError(fun e -> Stdlib.display(e)))
 
-  let _ = Stdlib.Cli.File.delete(sums)
-  let _ = Stdlib.Cli.File.delete(partial)
-  result
-  |> Stdlib.Result.mapError(fun e -> $"Could not download the compiler from {url}/{asset}: {e}")
+/// The compiler where `dark compile` runs it: the one already there, from
+/// `scripts/compiler/build` or an earlier compile, else the one this dark carries, written
+/// out now.
+let locate(onDisk: Bool, unpack: Unit -> Result<Bool, String>): Result<Unit, String> =
+  if onDisk then
+    Ok()
+  else
+    match unpack() with
+    | Ok(true) -> Ok()
+    | Ok(false) ->
+      Error(
+        $"No compiler at {Compiler.Darkc.path()}. `scripts/compiler/build` in the dark repo builds one there.")
+    | Error(e) -> Error($"Could not write the compiler to {Compiler.Darkc.path()}: {e}")
 
 
 /// Wait for <param run>, counting seconds after <param label> on stderr until the stdlib
@@ -159,19 +141,11 @@ let startServer(
     | Some(Ok(_)) -> Error("The package server stopped before the compile.")
 
 
-/// Why compiling can't start here, before anything is downloaded, served or run.
+/// Why compiling can't start on this host, before anything is written, served or run.
 let unavailable(): Option<String> =
-  match Compiler.Darkc.unsupportedHost() with
-  | Some(host) ->
-    Some(
-      $"dark compile isn't available on {host}. The compiler runs on Linux x86-64 and arm64, and macOS arm64.")
-  | None ->
-    let compiler = Compiler.Darkc.path()
-    if Stdlib.Cli.File.exists(compiler) || Stdlib.Option.isSome(Compiler.Darkc.releaseAsset()) then
-      None
-    else
-      Some(
-        $"No compiler at {compiler}, and the compiler's releases have only Linux builds. Build darklang/compiler at {Compiler.Darkc.pinnedCommit} and put its darkc there.")
+  Compiler.Darkc.unsupportedHost()
+  |> Stdlib.Option.map(fun host ->
+    $"dark compile isn't available on {host}. The compiler runs on Linux x86-64 and arm64, and macOS arm64.")
 
 
 /// Why the compiler or its stdlib can't be written to this disk, when they can't.
@@ -183,32 +157,21 @@ let lowDiskMessage(): Option<String> =
   | _ -> None
 
 
-/// The compiler, downloaded if it isn't here yet, and whether this compile prepares its stdlib.
+/// The compiler, written out if it isn't here yet, and whether this compile prepares its stdlib.
 let ready(verbosity: Int64): Result<Bool, String> =
-  match unavailable() with
-  | Some(message) -> Error(message)
-  | None ->
-    let asset =
-      if Stdlib.Cli.File.exists(Compiler.Darkc.path()) then
-        None
-      else
-        Compiler.Darkc.releaseAsset()
-
-    let preparingStdlib = Stdlib.Bool.not(Compiler.Darkc.stdlibPrepared())
-    let lowDisk = if preparingStdlib then lowDiskMessage() else None
-    match lowDisk with
-    | Some(message) -> Error(message)
-    | None ->
-      let confirmed =
-        Stdlib.Bool.not(preparingStdlib)
-        || confirmFirstCompile(verbosity, Stdlib.Option.isSome(asset))
-
-      if Stdlib.Bool.not(confirmed) then
+  let preparingStdlib = Stdlib.Bool.not(Compiler.Darkc.stdlibPrepared())
+  let lowDisk = if preparingStdlib then lowDiskMessage() else None
+  match unavailable(), lowDisk with
+  | Some(message), _ -> Error(message)
+  | None, Some(message) -> Error(message)
+  | None, None ->
+    let path = Compiler.Darkc.path()
+    locate(Stdlib.Cli.File.exists(path), fun () -> unpackEmbedded(path))
+    |> Stdlib.Result.andThen(fun _ ->
+      if preparingStdlib && Stdlib.Bool.not(confirmFirstCompile(verbosity)) then
         Error("Not compiling.")
       else
-        match asset with
-        | Some(a) -> download(a) |> Stdlib.Result.map(fun _ -> preparingStdlib)
-        | None -> Ok(preparingStdlib)
+        Ok(preparingStdlib))
 
 
 /// Run darkc on <param job> while this instance's packages are served to it.
@@ -375,15 +338,20 @@ let executable(
 /// What `--check` says about one name.
 type Verdict =
   | Compiles
+
   /// It reaches something only an instance has, or access compiled code can't limit yet.
   | Refused(blocker: Compiler.Access.Blocker, reasons: List<Compiler.Access.Reason>)
+
   | Fails(diagnostic: Option<Compiler.Darkc.Diagnostic>)
+
   | NotFound
 
 
 type CheckRow =
   { name: String
+
     verdict: Verdict
+
     /// what the fn may do that an executable allows: may raise, reads the clock
     effects: List<Compiler.Access.Reason> }
 

@@ -73,6 +73,36 @@ let hasEmbeddedResource (resourceName : string) : bool =
   assembly.GetManifestResourceNames() |> Array.contains resourceName
 
 
+/// `dark --write-compiler <target>`, which `dark compile` runs when it has no darkc yet: write
+/// the darkc a release build embeds to <param target>. Exits 2 when this build has none.
+let writeCompiler (target : string) : int =
+  if not (hasEmbeddedResource "darkc.br") then
+    2
+  else
+    let partial = $"{target}.partial-{Guid.NewGuid()}"
+    try
+      try
+        extractBrotliResource "darkc.br" partial
+        File.SetUnixFileMode(
+          partial,
+          UnixFileMode.UserRead
+          ||| UnixFileMode.UserWrite
+          ||| UnixFileMode.UserExecute
+          ||| UnixFileMode.GroupRead
+          ||| UnixFileMode.GroupExecute
+          ||| UnixFileMode.OtherRead
+          ||| UnixFileMode.OtherExecute
+        )
+        // a rename, so a compile started at the same time never runs half a file
+        File.Move(partial, target, true)
+        0
+      with e ->
+        eprintfn $"{e.Message}"
+        1
+    finally
+      if File.Exists partial then File.Delete partial
+
+
 
 /// Copy the store aside before an upgrade changes anything in it, and say where.
 ///

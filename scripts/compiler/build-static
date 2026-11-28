@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Build a static, stripped darkc of the pinned commit for this machine's architecture:
+#   scripts/compiler/build-static <output>
+#
+# The release CLI embeds it (`build-release-cli-exes.sh --darkc-dir`). Runs on a host with
+# docker: darklang/compiler's tools/static/build compiles it in Alpine, with the OCaml
+# toolchain that repo pins.
+
+set -euo pipefail
+
+if [[ $# -ne 1 ]]; then
+  sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//' >&2
+  exit 1
+fi
+
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+OUT="$(mkdir -p "$(dirname "$1")" && cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+PINNED=$(sed -n 's/^val pinnedCommit = "\([0-9a-f]*\)"$/\1/p' "$DIR/packages/darklang/compiler/darkc.dark")
+if [[ -z "$PINNED" ]]; then
+  echo "No pinnedCommit in packages/darklang/compiler/darkc.dark" >&2
+  exit 1
+fi
+
+SRC="$(mktemp -d)"
+trap 'rm -rf "$SRC"' EXIT
+git clone --quiet https://github.com/darklang/compiler.git "$SRC"
+git -C "$SRC" checkout --quiet "$PINNED"
+"$SRC/tools/static/build" "$OUT"

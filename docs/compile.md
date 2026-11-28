@@ -75,16 +75,14 @@ The compiler runs on Linux x86-64 and arm64, and macOS arm64. Elsewhere,
 
 The compiler is `~/.darklang/compiler/<commit>/darkc`, where `<commit>` is the
 first 9 characters of the pinned darklang/compiler commit (`pinnedCommit` in
-`packages/darklang/compiler/darkc.dark`). The first compile downloads it from the
-compiler's release `darkc-<commit>`, which has static Linux x86-64 and arm64 builds,
-and checks it against the release's SHA256SUMS. Nothing about the compiler is in
-the CLI itself, so a `dark` that never compiles never downloads it. To try a
-compiler change on Linux, `scripts/compiler/build` builds the pinned commit there
-from source, in Docker, with the OCaml toolchain the compiler pins.
+`packages/darklang/compiler/darkc.dark`). A release `dark` for Linux carries a static
+build of it, which the first compile writes there. Elsewhere, `scripts/compiler/build`
+builds the pinned commit there from source, in Docker, with the OCaml toolchain the
+compiler pins.
 
 The compiler's stdlib is prepared once, by the first compile: about a minute and
 150 MB, in `~/.darklang/compiler/<commit>/cache`. The first compile asks before it
-downloads or prepares anything. Later compiles take a few seconds.
+prepares anything. Later compiles take a few seconds.
 
 ## Internals
 

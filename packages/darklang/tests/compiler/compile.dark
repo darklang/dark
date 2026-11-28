@@ -294,3 +294,26 @@ test freeDiskIsRead =
   "Filesystem     1024-blocks      Used Available Capacity Mounted on\n/dev/sda1        1000000    400000    512000      44% /\n"
   |> Compiler.Prepare.dfAvailable
   |> Stdlib.Test.equal(Some(524288000))
+
+
+test aCompilerOnDiskIsUsedAsItIs =
+  Cli.Compile.locate(true, fun () -> Error("unpacked"))
+  |> Stdlib.Test.equal(Ok())
+
+
+test elseTheCarriedCompilerIsWrittenOut =
+  Cli.Compile.locate(false, fun () -> Ok(true)) |> Stdlib.Test.equal(Ok())
+
+
+test withNeitherItNamesTheBuildScript =
+  Cli.Compile.locate(false, fun () -> Ok(false))
+  |> Stdlib.Test.equal(
+    Error(
+      $"No compiler at {Compiler.Darkc.path()}. `scripts/compiler/build` in the dark repo builds one there."))
+
+
+test aDevBuildCarriesNoCompiler =
+  Stdlib.Cli.Dir.withTemp(fun dir ->
+    let target = $"{dir}/darkc"
+    (Cli.Compile.unpackEmbedded(target), Stdlib.Cli.File.exists(target)))
+  |> Stdlib.Test.equal(Ok((Ok(false), false)))

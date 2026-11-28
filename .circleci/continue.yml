@@ -499,6 +499,27 @@ jobs:
             # anywhere else has only the embedded copy.
             - backend/src/LibExecution/package-ref-hashes.txt
 
+  # The static darkc a Linux release CLI embeds for `dark compile`, built from the pinned
+  # commit for one architecture. A machine executor, for the docker that
+  # darklang/compiler's tools/static/build compiles it in.
+  build-darkc:
+    parameters:
+      resource_class:
+        type: string
+    machine:
+      image: ubuntu-2404:current
+    resource_class: << parameters.resource_class >>
+    steps:
+      - checkout
+      - run:
+          name: Build the static darkc
+          command: scripts/compiler/build-static "darkc/darkc-linux-$(uname -m)"
+          no_output_timeout: 30m
+      - persist_to_workspace:
+          root: "."
+          paths:
+            - darkc/darkc-linux-*
+
   # The runtimes built as ReadyToRun instead of AOT:
   # - linux-arm: AOT for armv7 needs a newer glibc than we support.
   # - osx-x64: R2R doesn't need a Mac, so it's built here, where it costs far less.
@@ -561,7 +582,16 @@ jobs:
             ./scripts/build/build-release-cli-exes.sh \
               --mode=aot \
               --seed=seed.db \
+              --darkc-dir=darkc \
               --runtimes=linux-musl-x64,linux-musl-arm64
+      - run:
+          name: The musl artifacts carry the compiler
+          command: |
+            D="$(mktemp -d)"
+            "$(ls clis/darklang-*-linux-musl-x64)" --write-compiler "$D/x64"
+            "$D/x64" --version
+            qemu-aarch64 "$(ls clis/darklang-*-linux-musl-arm64)" --write-compiler "$D/arm64"
+            qemu-aarch64 "$D/arm64" --version
       # Natively runnable here, unlike the cross-built targets: this job *is*
       # Alpine. The binary no longer needs that, which the next step checks.
       - run:
@@ -892,9 +922,16 @@ workflows:
             branches:
               ignore: /.*/
 
+      - build-darkc:
+          filters: *release-filters
+          matrix:
+            alias: build-darkc
+            parameters:
+              resource_class: [large, arm.large]
+
       - build-cli-linux-musl:
           filters: *release-filters
-          requires: [seed-db]
+          requires: [seed-db, build-darkc]
 
       - build-cli-macos:
           filters: *release-filters

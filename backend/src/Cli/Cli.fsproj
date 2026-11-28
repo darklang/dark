@@ -211,6 +211,16 @@
     </EmbeddedResource>
   </ItemGroup>
 
+  <!-- The native compiler for `dark compile`, Brotli-compressed. Only a GitHub release build is
+       given one, by `build-release-cli-exes.sh`; `dark compile` writes it out on its
+       first use (`EmbeddedResources.writeCompiler`). -->
+  <ItemGroup Condition="'$(DarkcBr)' != ''">
+    <EmbeddedResource Include="$(DarkcBr)">
+      <LogicalName>darkc.br</LogicalName>
+    </EmbeddedResource>
+    <CustomAdditionalCompileInputs Include="$(DarkcBr)" />
+  </ItemGroup>
+
   <!-- Fail the build if there's no SEED to embed in Release mode.
        Deliberately rundir/seed.db and NOT rundir/data.db: data.db is a working store, holding relay
        secrets, sync identity and cursors in the same file as the packages. `export-seed`

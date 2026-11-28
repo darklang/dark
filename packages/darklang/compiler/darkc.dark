@@ -10,8 +10,8 @@ let shortPin(): String =
   Stdlib.String.slice(pinnedCommit, 0, 9) |> Stdlib.Result.withDefault(pinnedCommit)
 
 
-/// `~/.darklang/compiler/<first 9 of the pin>`: darkc and its prepared stdlib. The first
-/// compile downloads darkc here; `scripts/compiler/build` builds one here.
+/// `~/.darklang/compiler/<first 9 of the pin>`: darkc and its prepared stdlib. A release dark
+/// writes the darkc it carries here on the first compile; `scripts/compiler/build` builds one here.
 let directory(): String =
   let home = Stdlib.Cli.Env.home() |> Stdlib.Option.withDefault("")
   $"{home}/.darklang/compiler/{shortPin()}"
@@ -19,20 +19,6 @@ let directory(): String =
 
 let path(): String =
   $"{directory()}/darkc"
-
-
-/// darklang/compiler's release of the pinned commit: a static Linux build per architecture,
-/// named after `uname -m`, and their SHA256SUMS.
-let releaseUrl(): String =
-  $"https://github.com/darklang/compiler/releases/download/darkc-{shortPin()}"
-
-
-/// The release's build for this machine, if it has one.
-let releaseAsset(): Option<String> =
-  match Stdlib.Cli.OS.getOS(), Stdlib.Cli.Architecture.getArchitecture() with
-  | Ok(Linux), Ok(X86_64) -> Some("darkc-linux-x86_64")
-  | Ok(Linux), Ok(Aarch64) -> Some("darkc-linux-aarch64")
-  | _ -> None
 
 
 let cacheDir(): String =
@@ -76,16 +62,20 @@ type Job =
   /// `dark run` does: darkc passes it the command-line words and turns its result into the
   /// exit code.
   | Executable(entry: LanguageTools.ProgramTypes.Hash, output: String, policy: Option<String>)
+
   /// Compile <param expr>, run it, and print what it prints.
   | Run(expr: String)
+
   /// Whether each package fn or value compiles: one JSON object per name on stdout.
   | Check(names: List<String>)
 
 
 type Invocation =
   { job: Job
+
     /// -1 for `-q`, 0 by default, 1 to 3 for `-v` to `-vvv`
     verbosity: Int64
+
     packageServer: String }
 
 
@@ -122,20 +112,29 @@ let arguments(invocation: Invocation): List<String> =
 /// Why darkc couldn't compile something, from its `--json` diagnostics.
 type Reason =
   | MissingBuiltin(name: String)
+
   | MissingFunction(name: String)
+
   | MissingType(name: String)
+
   | UnsupportedFeature(feature: String)
+
   | NeedsTypeArguments(name: Option<String>)
+
   | NotAnEntry
+
   | EntryNotFound
+
   /// a bad command line, or anything else; the diagnostic's message says what
   | Other(kind: String)
 
 
 type Diagnostic =
   { reason: Reason
+
     /// from the entry or checked name, through package references, to what failed
     path: List<String>
+
     /// darkc's own text, for when <param reason> is `Other`
     message: String }
 
@@ -143,8 +142,10 @@ type Diagnostic =
 /// One line of `darkc --check --json`.
 type CheckReport =
   { name: String
+
     /// "compiles", "failed" or "undetermined"
     status: String
+
     diagnostic: Option<Diagnostic> }
 
 

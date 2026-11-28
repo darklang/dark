@@ -1,12 +1,9 @@
 1 Darklang.Cli.Compile.approvedPolicy Darklang.Stdlib.Cli.Dir.createRecursive
 1 Darklang.Cli.Compile.approvedPolicy Darklang.Stdlib.Cli.File.writeText
 1 Darklang.Cli.Compile.checkJsonLines Darklang.Stdlib.Json.serialize
-1 Darklang.Cli.Compile.download Darklang.Stdlib.Cli.Dir.createRecursive
-1 Darklang.Cli.Compile.download Darklang.Stdlib.Cli.File.readBytes
-1 Darklang.Cli.Compile.download Darklang.Stdlib.Cli.File.readText
-1 Darklang.Cli.Compile.download Darklang.Stdlib.Cli.Unix.grantExecutePermission
 1 Darklang.Cli.Compile.executable Darklang.Stdlib.Cli.FileSystem.isDirectory
 1 Darklang.Cli.Compile.startServer Darklang.Stdlib.Exec.awaitWithin
+1 Darklang.Cli.Compile.unpackEmbedded Darklang.Stdlib.Cli.Process.run
 1 Darklang.Cli.Compile.waitShowingProgress Darklang.Stdlib.Exec.await
 1 Darklang.Cli.Compile.waitShowingProgress Darklang.Stdlib.Exec.awaitWithin
 1 Darklang.Cli.Completion.addSlashToDirectories Darklang.Stdlib.Cli.FileSystem.isDirectoryAtPath
@@ -72,8 +69,6 @@
 1 Darklang.LanguageTools.PackageManager.Test.withStoreSnapshot Builtin.pmTestWithStoreSnapshot
 1 Darklang.SCM.Deps.dependentsFor Builtin.unwrap
 1 Darklang.SCM.PartialCommit.stringGt Darklang.Stdlib.List.sort
-2 Darklang.Cli.Compile.download Darklang.Stdlib.Cli.Curl.downloadFileToPath
-2 Darklang.Cli.Compile.download Darklang.Stdlib.Cli.File.delete
 2 Darklang.Cli.Compile.runCompiler Darklang.Stdlib.Cli.Process.run
 2 Darklang.Cli.Packages.Edit.execute Darklang.Stdlib.Cli.Dir.deleteRecursive
 2 Darklang.Cli.Packages.Signatures.namedLike Darklang.Stdlib.List.sort
