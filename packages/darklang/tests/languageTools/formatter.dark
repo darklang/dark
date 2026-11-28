@@ -339,6 +339,50 @@ type Turn =
 """))
 
 
+// A comment above or after a fn's parameter stays with it.
+val commentOnAParameter =
+  """module Darklang.Tests.FormatSample
+
+let lower(
+  owner: String,  // who owns it
+  // empty = no self-context
+  currentFnName: List<String>,
+  code: String): Int64 =
+  0
+"""
+
+
+test placesACommentAboveAParameter =
+  LanguageTools.Formatter.source(
+    SCM.Branch.mainBranchId,
+    100,
+    commentOnAParameter)
+  |> Stdlib.Result.map(fun f -> (f.text, f.asWritten))
+  |> Stdlib.Test.equal(
+    Ok(
+      (
+        """module Darklang.Tests.FormatSample
+
+let lower(
+  owner: String,  // who owns it
+  // empty = no self-context
+  currentFnName: List<String>,
+  code: String)
+  : Int64 =
+  0
+""",
+        [])))
+
+
+test aCommentAboveAParameterKeepsTheFnsHash =
+  LanguageTools.Formatter.parse(commentOnAParameter)
+  |> Stdlib.Result.map(fun file ->
+    LanguageTools.Formatter.meaningChange(
+      file,
+      "module Darklang.Tests.FormatSample\n\nlet lower(\n  owner: String,  // who owns it\n  // empty = no self-context\n  currentFnName: List<String>,\n  code: String)\n  : Int64 =\n  0\n"))
+  |> Stdlib.Test.equal(Ok(None))
+
+
 // A `let` inside a list keeps its parentheses, or the items after it would be lines of its block.
 val letInList =
   """module Darklang.Tests.FormatSample
