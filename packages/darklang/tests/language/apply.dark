@@ -150,6 +150,24 @@ module InferFromParts =
     => raises "Darklang.Language.Tests.Apply.InferFromParts.sameAsBoxed's 2nd parameter `y` expects Int64, but got String (\"x\")"
 
 
+  test aMismatchAfterAMatchRaises =
+    let _ = sameAsBoxed(Box { v = 1 }, 2)
+    sameAsBoxed(Box { v = 1 }, "x")
+    => raises "Darklang.Language.Tests.Apply.InferFromParts.sameAsBoxed's 2nd parameter `y` expects Int64, but got String (\"x\")"
+
+
+  let keep(y: 'a): 'a =
+    y
+
+
+  let keepInts(x: 'a): Int64 =
+    keep(1) + keep(2)
+
+
+  // The callee's `'a` is its own, not the caller's `String`.
+  test insideAnotherGeneric = keepInts("s") |> Stdlib.Test.equal(3)
+
+
 // A fn named with type args and not called is that fn as a value, specialised to them.
 module TypedFnValues =
   let twice(f: (List<Int64> * (Int64 -> Int64)) -> List<Int64>): List<Int64> =
