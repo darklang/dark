@@ -1100,10 +1100,13 @@ let valuesOfFrame(
 /// looking for what `show` does did not find it.
 let showCode(
   state: AppState,
+
   typed: String,
-  tracePrefix: Stdlib.Option.Option<String>,
+
+  tracePrefix: Option<String>,
+
   /// What `--iteration` was given, if anything: `map:2`, or `map:2,fold:2`.
-  iterationArg: Stdlib.Option.Option<String>)
+  iterationArg: Option<String>)
   : AppState =
   let accountID = state.accountID
   let branchId = state.currentBranchId
@@ -1113,10 +1116,7 @@ let showCode(
   // Does the function exist at all? Asked FIRST, because the two failures read the same way
   // and are not the same thing: a name nothing has run is an empty answer, and a name that is
   // not a function is a refusal.
-  if
-    (LanguageTools.PackageManager.Function.find(branchId, entry))
-    == Stdlib.Option.Option.None
-  then
+  if LanguageTools.PackageManager.Function.find(branchId, entry) == None then
     // A name the store does not have is usually a typo, and sometimes a function that RAN and
     // has since gone: `scripts/dev/build` re-authors the store from the `.dark` files on disk,
     // so anything authored by hand disappears while its traces stay. The trace index still
@@ -1124,317 +1124,307 @@ let showCode(
     // something that ran.
     // By NAME, and only here. The store has no such function, so there is no hash to ask by;
     // the name in the index is the only evidence left that this ever ran.
-    match Darklang.Tracing.Store.wentThrough(fnName, "", 1) with
+    match Tracing.Store.wentThrough(fnName, "", 1) with
     | [] ->
-      Cli.printErr($"no function named {fnName} on this branch")
+      printErr($"no function named {fnName} on this branch")
       { state with exitCode = 1 }
     | _ ->
-      Cli.printErr($"{fnName} ran, but its code is no longer in this store")
+      printErr($"{fnName} ran, but its code is no longer in this store")
+      Stdlib.printErrorLine(
+        Stdlib.Cli.UI.Colors.dimText(
+          "  a build re-authors the store from the .dark files, so anything authored by hand goes"))
 
       Stdlib.printErrorLine(
-        (Stdlib.Cli.UI.Colors.dimText(
-          "  a build re-authors the store from the .dark files, so anything authored by hand goes")))
-
-      Stdlib.printErrorLine(
-        (Stdlib.Cli.UI.Colors.dimText(
-          "  its runs are still kept: dark traces calls <fn>, then dark traces inspect <id>")))
+        Stdlib.Cli.UI.Colors.dimText(
+          "  its runs are still kept: dark traces calls <fn>, then dark traces inspect <id>"))
 
       { state with exitCode = 1 }
   else
-
-  let chosen =
-    match tracePrefix with
-    | Some(prefix) ->
-      match find(prefix) with
-      | Ok(r) -> Stdlib.Option.Option.Some(r)
-      | Error(e) ->
-        Cli.printErr(e)
-        Stdlib.Option.Option.None
-    | None ->
-      match Darklang.Tracing.Store.wentThroughNamed(branchId, fnName, 1) with
-      | [ newest ] -> Stdlib.Option.Option.Some(newest)
-      | _ ->
-        Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText($"no recorded trace went through {fnName}"))
-
-        // `whyEmpty` says it, and says it differently depending on whether recording is even on.
-        (whyEmpty("run something that calls it"))
-        |> Stdlib.List.iter(fun line ->
-          Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText(line)))
-        Stdlib.Option.Option.None
-
-  match chosen with
-  // Either a trace id that matches nothing, which is a refusal, or a function nothing has run,
-  // which is an empty answer. Both leave nothing to print, and only the first is a failure.
-  | None ->
-    match tracePrefix with
-    | Some(_) -> { state with exitCode = 1 }
-    | None -> state
-  | Some(trace) ->
-    // The function is looked up BEFORE the trace is replayed: a replay is the whole cost of this
-    // command, and a typo should not pay it.
-    match LanguageTools.PackageManager.Function.find(branchId, entry) with
-    | None ->
-      Cli.printErr($"no function named {fnName} on this branch")
-      { state with exitCode = 1 }
-    | Some(hash) ->
-      match LanguageTools.PackageManager.Function.get(hash) with
+    let chosen =
+      match tracePrefix with
+      | Some(prefix) ->
+        match find(prefix) with
+        | Ok(r) -> Some(r)
+        | Error(e) ->
+          printErr(e)
+          None
       | None ->
-        Cli.printErr(
-          $"{fnName} resolves to a version this store cannot load; the store is damaged")
-        { state with exitCode = 1 }
-      | Some(fn) ->
-        // One call: it loads the trace's log, replays the trace with every effect answered from it
-        // and none performed, and hands back what every expression evaluated to, plus the frames
-        // it walked. The frames are what make a loop navigable rather than a single line showing
-        // whichever iteration happened to run last.
-        let requested =
-          match iterationArg with
-          | None -> []
-          | Some(raw) -> Stdlib.String.split(raw, ",")
-
-        let selectorFor(loop: Loop): Stdlib.Option.Option<String> =
-          requested
-          |> Stdlib.List.findFirst(fun r ->
-            (r == loop.name) || (Stdlib.String.startsWith(r, $"{loop.name}:")))
-
-        /// Which one of a loop's iterations this is, counting from 1, as text.
-        let positionOf(loop: Loop, frame: Darklang.Tracing.Store.ViewFrame): String =
-          loop.iterations
-          |> Stdlib.List.findFirstIndex(fun f -> f.id == frame.id)
-          |> Stdlib.Option.map(fun i -> Stdlib.display(i + 1))
-          |> Stdlib.Option.withDefault("1")
-
-        let chosenOf(loop: Loop) = chosenIteration(requested, loop)
-
-        let selfHash =
-          match hash with
-          | Hash(h) -> h
-
-        let fnNames = Darklang.Tracing.Store.fnsWithHashes(trace.id)
-        let recorded = Darklang.Tracing.Store.recordedLoopPasses(trace.id)
-
-        let viewWith(focus: List<(Int64 * Int64)>) =
-          let (collected, frames, frameValues, problem) =
-            Darklang.Tracing.Store.viewTraceTree(accountID, branchId, trace.id, focus)
-
-          (collected, frames, frameValues, problem, loopsOf(frames, fnNames, recorded, selfHash))
-
-        let first = viewWith([])
-        let (_c0, _f0, frameValues0, _p0, loops0) = first
-
-        let wanted = iterationsToFetch(loops0, frameValues0, requested)
-
-        let (collected, frames, frameValues, problem, loops) =
-          if wanted == [] then first else viewWith(wanted)
-
-        let state =
-          match problem with
-          | Some(_) -> { state with exitCode = 1 }
-          | None -> state
-
-        // WHICH ITERATION OF EACH LOOP YOU ARE LOOKING AT: `--iteration map:2,fold:2`.
-        //
-        // Every line carries exactly ONE value at a time. `map:2` puts iteration 2's values on the
-        // lines inside that loop, and the footer says which iteration each loop is showing. Several
-        // values on one line would be several answers to one question with no way to tell which
-        // is which, so the page never does that.
-        //
-        // There is deliberately no way to pick an iteration of a CALL here. `dark traces show <fn>`
-        // already shows any function's own code and values, and `traces inspect` lists which
-        // functions a trace ran, so going into one is a command away and does not need a
-        // second way of saying it.
-
-        // A name nobody can act on is a refusal, not a silently unchanged page. So is an iteration
-        // number a loop does not have.
-        let unknown =
-          requested
-          |> Stdlib.List.filter(fun r ->
-            let nm =
-              Stdlib.String.split(r, ":") |> Stdlib.List.head |> Stdlib.Option.withDefault(r)
-
-            (loops |> Stdlib.List.findFirst(fun loop -> loop.name == nm))
-            == Stdlib.Option.Option.None)
-
-        let outOfRange =
-          loops
-          |> Stdlib.List.filter(fun loop ->
-            ((selectorFor(loop)) != Stdlib.Option.Option.None)
-            && ((chosenOf(loop)) == Stdlib.Option.Option.None))
-
-        match (unknown, outOfRange) with
-        | ([bad, ...], _) ->
-          let names = loops |> Stdlib.List.map(fun loop -> loop.name) |> Stdlib.String.join(", ")
-          // "nothing called `map`" would read as "nothing INVOKED map", which is the opposite
-          // of true: a loop is named after the function it was passed to, so the trace called
-          // that function many times. What is missing is a LOOP by that name.
-          let badName =
-            Stdlib.String.split(bad, ":") |> Stdlib.List.head |> Stdlib.Option.withDefault(bad)
-
-          Cli.printErr($"no loop named `{badName}` here")
-
-          if names == "" then
-            Stdlib.printErrorLine(
-              Stdlib.Cli.UI.Colors.dimText("  this function has no loops in this trace"))
-          else
-            Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText($"  its loops are: {names}"))
-
-          { state with exitCode = 1 }
-        | (_, [loop, ...]) ->
-          let n = Stdlib.display(Stdlib.List.length(loop.iterations))
-          Cli.printErr($"`{loop.name}` ran {n} times, so that iteration does not exist")
-          { state with exitCode = 1 }
+        match Tracing.Store.wentThroughNamed(branchId, fnName, 1) with
+        | [newest] -> Some(newest)
         | _ ->
-          let flat =
-            collected
-            |> Stdlib.List.map(fun pair ->
-              let (id, dv) = pair
-              (Stdlib.display(id), PrettyPrinter.RuntimeTypes.dvalOneLine(branchId, 60, dv)))
-            |> Stdlib.Dict.fromEntries
+          Stdlib.printErrorLine(
+            Stdlib.Cli.UI.Colors.dimText($"no recorded trace went through {fnName}"))
 
-          // A chosen iteration replaces the values on the lines inside that loop.
-          let values =
-            loops
-            |> Stdlib.List.fold(flat, fun(acc, loop) ->
-              match chosenOf(loop) with
-              | None -> acc
-              | Some(frame) ->
-                let loopFrameIds = loop.iterations |> Stdlib.List.map(fun f -> f.id)
-                valuesOfFrame(branchId, acc, frameValues, loopFrameIds, frame.id))
+          // `whyEmpty` says it, and says it differently depending on whether recording is even on.
+          whyEmpty("run something that calls it")
+          |> Stdlib.List.iter(fun line -> Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText(line)))
 
-          // The id, and what the run was GIVEN. Values beside the lines say what happened;
-          // without the input a reader has no idea what it happened to, and `n * sub // = 24`
-          // means nothing until you know the call was `fact 5`. The id is here so the line can
-          // be turned into `traces inspect <id>` without going back to the list.
-          Stdlib.printLine(
-            (Stdlib.Cli.UI.Colors.dimText(
-              $"trace {Cli.Text.shortIdText(trace.id)}  {trace.entry}  {whenText(trace.created)}")))
+          None
 
-          // What the RUN was given, and then what this ENTRY was given.
+    match chosen with
+    // Either a trace id that matches nothing, which is a refusal, or a function nothing has run,
+    // which is an empty answer. Both leave nothing to print, and only the first is a failure.
+    | None ->
+      match tracePrefix with
+      | Some(_) -> { state with exitCode = 1 }
+      | None -> state
+    | Some(trace) ->
+      // The function is looked up BEFORE the trace is replayed: a replay is the whole cost of this
+      // command, and a typo should not pay it.
+      match LanguageTools.PackageManager.Function.find(branchId, entry) with
+      | None ->
+        printErr($"no function named {fnName} on this branch")
+        { state with exitCode = 1 }
+      | Some(hash) ->
+        match LanguageTools.PackageManager.Function.get(hash) with
+        | None ->
+          printErr($"{fnName} resolves to a version this store cannot load; the store is damaged")
+          { state with exitCode = 1 }
+        | Some(fn) ->
+          // One call: it loads the trace's log, replays the trace with every effect answered from it
+          // and none performed, and hands back what every expression evaluated to, plus the frames
+          // it walked. The frames are what make a loop navigable rather than a single line showing
+          // whichever iteration happened to run last.
+          let requested =
+            match iterationArg with
+            | None -> []
+            | Some(raw) -> Stdlib.String.split(raw, ",")
+
+          let selectorFor(loop: Loop): Option<String> =
+            requested
+            |> Stdlib.List.findFirst(fun r ->
+              r == loop.name || Stdlib.String.startsWith(r, $"{loop.name}:"))
+
+          /// Which one of a loop's iterations this is, counting from 1, as text.
+          let positionOf(loop: Loop, frame: Tracing.Store.ViewFrame): String =
+            loop.iterations
+            |> Stdlib.List.findFirstIndex(fun f -> f.id == frame.id)
+            |> Stdlib.Option.map(fun i -> Stdlib.display(i + 1))
+            |> Stdlib.Option.withDefault("1")
+
+          let chosenOf(loop: Loop) = chosenIteration(requested, loop)
+          let selfHash =
+            match hash with
+            | Hash(h) -> h
+
+          let fnNames = Tracing.Store.fnsWithHashes(trace.id)
+          let recorded = Tracing.Store.recordedLoopPasses(trace.id)
+          let viewWith(focus: List<(Int64 * Int64)>) =
+            let (collected, frames, frameValues, problem) =
+              Tracing.Store.viewTraceTree(accountID, branchId, trace.id, focus)
+
+            (collected, frames, frameValues, problem, loopsOf(frames, fnNames, recorded, selfHash))
+
+          let first = viewWith([])
+          let (_c0, _f0, frameValues0, _p0, loops0) = first
+          let wanted = iterationsToFetch(loops0, frameValues0, requested)
+          let (collected, frames, frameValues, problem, loops) =
+            if wanted == [] then first else viewWith(wanted)
+
+          let state =
+            match problem with
+            | Some(_) -> { state with exitCode = 1 }
+            | None -> state
+
+          // WHICH ITERATION OF EACH LOOP YOU ARE LOOKING AT: `--iteration map:2,fold:2`.
           //
-          // They differ as soon as the function is entered more than once. `fact 5` is the run;
-          // `n = 4` is the second time round, and without it a reader has the values of an
-          // iteration with nothing saying which inputs produced them.
+          // Every line carries exactly ONE value at a time. `map:2` puts iteration 2's values on the
+          // lines inside that loop, and the footer says which iteration each loop is showing. Several
+          // values on one line would be several answers to one question with no way to tell which
+          // is which, so the page never does that.
           //
-          // Paired with the names from the declaration rather than from the debug symbols,
-          // because a parameter list is already unambiguous: shadowing can give two registers
-          // the same name inside a body, but a signature cannot name one parameter twice.
-          let argLine =
+          // There is deliberately no way to pick an iteration of a CALL here. `dark traces show <fn>`
+          // already shows any function's own code and values, and `traces inspect` lists which
+          // functions a trace ran, so going into one is a command away and does not need a
+          // second way of saying it.
+          // A name nobody can act on is a refusal, not a silently unchanged page. So is an iteration
+          // number a loop does not have.
+          let unknown =
+            requested
+            |> Stdlib.List.filter(fun r ->
+              let nm =
+                Stdlib.String.split(r, ":")
+                |> Stdlib.List.head
+                |> Stdlib.Option.withDefault(r)
+
+              (loops |> Stdlib.List.findFirst(fun loop -> loop.name == nm)) == None)
+
+          let outOfRange =
             loops
-            |> Stdlib.List.filterMap(fun loop ->
-              if loop.fnHash != selfHash then
-                Stdlib.Option.Option.None
-              else
-                match chosenOf(loop) with
-                | None -> Stdlib.Option.Option.None
-                | Some(frame) ->
-                  match frame.args with
-                  | [] -> Stdlib.Option.Option.None
-                  | args ->
-                    Stdlib.List.zip(fn.parameters |> Stdlib.List.map(fun p -> p.name), args)
-                    |> Stdlib.Result.toOption
-                    |> Stdlib.Option.map(fun pairs ->
-                      pairs
-                      |> Stdlib.List.map(fun pair ->
-                        let (nm, dv) = pair
-                        $"{nm} = {PrettyPrinter.RuntimeTypes.dvalOneLine(branchId, 40, dv)}")
-                      |> Stdlib.String.join(", ")))
-            |> Stdlib.List.head
+            |> Stdlib.List.filter(fun loop -> selectorFor(loop) != None && chosenOf(loop) == None)
 
-          let input = Darklang.Tracing.Format.inputText(trace)
-          if input != "" then
-            Stdlib.printLine(
-              Stdlib.Cli.UI.Colors.dimText($"given  {Cli.Text.oneLineAt(72, input)}"))
+          match unknown, outOfRange with
+          | [bad, ...], _ ->
+            let names =
+              loops
+              |> Stdlib.List.map(fun loop -> loop.name)
+              |> Stdlib.String.join(", ")
 
-          match argLine with
-          | Some(line) ->
-            Stdlib.printLine(Stdlib.Cli.UI.Colors.dimText($"this one  {line}"))
-          | None -> ()
+            // "nothing called `map`" would read as "nothing INVOKED map", which is the opposite
+            // of true: a loop is named after the function it was passed to, so the trace called
+            // that function many times. What is missing is a LOOP by that name.
+            let badName =
+              Stdlib.String.split(bad, ":")
+              |> Stdlib.List.head
+              |> Stdlib.Option.withDefault(bad)
 
-          let ctx =
-            { PrettyPrinter.ProgramTypes.Context.forBranch(branchId) with
-                liveValues = values
-                breakForValues = true }
+            printErr($"no loop named `{badName}` here")
+            if names == "" then
+              Stdlib.printErrorLine(
+                Stdlib.Cli.UI.Colors.dimText("  this function has no loops in this trace"))
+            else
+              Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText($"  its loops are: {names}"))
 
-          Stdlib.printLine(PrettyPrinter.ProgramTypes.packageFn(ctx, fn))
-
-          // Through `problemJson` so the page and `--json` cannot drift apart: the drift
-          // judgement and the advice are decided once, and this only chooses how to print them.
-          match problemJson(branchId, trace.id, problem) with
-          | Some(p) ->
-            match p.why with
-            // Lead with the cause. The error underneath is about running code and often carries
-            // advice for `run`/`eval`, which is not what this reader is doing, so saying what
-            // moved first is what stops the page reading as their bug.
-            | Some(why) ->
-              Stdlib.printLine(
-                Stdlib.Cli.UI.Colors.error($"  the replay stopped: {why}"))
-              Stdlib.printLine(Stdlib.Cli.UI.Colors.hint($"    {p.message}"))
-            | None ->
-              Stdlib.printLine(
-                Stdlib.Cli.UI.Colors.error($"  the replay stopped here: {p.message}"))
-
-            match p.advice with
-            | Some(advice) -> Stdlib.printLine(Stdlib.Cli.UI.Colors.hint($"    {advice}"))
-            | None -> ()
-          | None -> ()
-
-          // Which iteration every loop is showing. A line inside a loop looks exactly like a line
-          // that ran once, so the page has to say which one it is, or a reader takes a single iteration
-          // for the whole story.
-          match loops with
-          | [] -> state
+            { state with exitCode = 1 }
+          | _, [loop, ...] ->
+            let n = Stdlib.display(Stdlib.List.length(loop.iterations))
+            printErr($"`{loop.name}` ran {n} times, so that iteration does not exist")
+            { state with exitCode = 1 }
           | _ ->
-            Stdlib.printLine("")
+            let flat =
+              collected
+              |> Stdlib.List.map(fun pair ->
+                let (id, dv) = pair
+                (Stdlib.display(id), PrettyPrinter.RuntimeTypes.dvalOneLine(branchId, 60, dv)))
+              |> Stdlib.Dict.fromEntries
 
-            loops
-            |> Stdlib.List.iter(fun loop ->
-              let reached = Stdlib.List.length(loop.iterations)
-              // The RECORD's count when there is one, because it is the true one. A replay that
-              // stopped early has fewer iterations than happened, and reporting its count would say
-              // "iteration 2 of 2" about a loop that went round seven times.
-              let total = if loop.recorded > reached then loop.recorded else reached
-              let n = Stdlib.display(total)
-
-              let p =
+            // A chosen iteration replaces the values on the lines inside that loop.
+            let values =
+              loops
+              |> Stdlib.List.fold(flat, fun(acc, loop) ->
                 match chosenOf(loop) with
-                | None -> Stdlib.display(reached)
-                | Some(frame) -> positionOf(loop, frame)
+                | None -> acc
+                | Some(frame) ->
+                  let loopFrameIds = loop.iterations |> Stdlib.List.map(fun f -> f.id)
+                  valuesOfFrame(branchId, acc, frameValues, loopFrameIds, frame.id))
 
-              let short =
-                if total > reached then
-                  $", the view only reached {Stdlib.display(reached)}"
+            // The id, and what the run was GIVEN. Values beside the lines say what happened;
+            // without the input a reader has no idea what it happened to, and `n * sub // = 24`
+            // means nothing until you know the call was `fact 5`. The id is here so the line can
+            // be turned into `traces inspect <id>` without going back to the list.
+            Stdlib.printLine(
+              Stdlib.Cli.UI.Colors.dimText(
+                $"trace {Text.shortIdText(trace.id)}  {trace.entry}  {whenText(trace.created)}"))
+
+            // What the RUN was given, and then what this ENTRY was given.
+            //
+            // They differ as soon as the function is entered more than once. `fact 5` is the run;
+            // `n = 4` is the second time round, and without it a reader has the values of an
+            // iteration with nothing saying which inputs produced them.
+            //
+            // Paired with the names from the declaration rather than from the debug symbols,
+            // because a parameter list is already unambiguous: shadowing can give two registers
+            // the same name inside a body, but a signature cannot name one parameter twice.
+            let argLine =
+              loops
+              |> Stdlib.List.filterMap(fun loop ->
+                if loop.fnHash != selfHash then
+                  None
                 else
-                  ""
+                  match chosenOf(loop) with
+                  | None -> None
+                  | Some(frame) ->
+                    match frame.args with
+                    | [] -> None
+                    | args ->
+                      Stdlib.List.zip(fn.parameters |> Stdlib.List.map(fun p -> p.name), args)
+                      |> Stdlib.Result.toOption
+                      |> Stdlib.Option.map(fun pairs ->
+                        pairs
+                        |> Stdlib.List.map(fun pair ->
+                          let (nm, dv) = pair
+                          $"{nm} = {PrettyPrinter.RuntimeTypes.dvalOneLine(branchId, 40, dv)}")
+                        |> Stdlib.String.join(", ")))
+              |> Stdlib.List.head
 
-              Stdlib.printLine(
-                (Stdlib.Cli.UI.Colors.dimText(
-                  $"  {loop.name}: showing iteration {p} of {n}{short}")))
+            let input = Tracing.Format.inputText(trace)
+            if input != "" then
+              Stdlib.printLine(Stdlib.Cli.UI.Colors.dimText($"given  {Text.oneLineAt(72, input)}"))
 
-              // Say so when the chosen iteration has nothing to show, rather than printing a page of
-              // bare lines and leaving the reader to wonder whether the code really did nothing.
-              // Two causes, and the reader needs to be able to tell them apart: an iteration past the
-              // cap kept no values, and an iteration that returned early never produced any.
-              match chosenOf(loop) with
+            match argLine with
+            | Some(line) -> Stdlib.printLine(Stdlib.Cli.UI.Colors.dimText($"this one  {line}"))
+            | None -> ()
+
+            let ctx =
+              { PrettyPrinter.ProgramTypes.Context.forBranch(branchId) with
+                  liveValues = values
+                  breakForValues = true }
+
+            Stdlib.printLine(PrettyPrinter.ProgramTypes.packageFn(ctx, fn))
+
+            // Through `problemJson` so the page and `--json` cannot drift apart: the drift
+            // judgement and the advice are decided once, and this only chooses how to print them.
+            match problemJson(branchId, trace.id, problem) with
+            | Some(p) ->
+              match p.why with
+              // Lead with the cause. The error underneath is about running code and often carries
+              // advice for `run`/`eval`, which is not what this reader is doing, so saying what
+              // moved first is what stops the page reading as their bug.
+              | Some(why) ->
+                Stdlib.printLine(Stdlib.Cli.UI.Colors.error($"  the replay stopped: {why}"))
+                Stdlib.printLine(Stdlib.Cli.UI.Colors.hint($"    {p.message}"))
+              | None ->
+                Stdlib.printLine(
+                  Stdlib.Cli.UI.Colors.error($"  the replay stopped here: {p.message}"))
+
+              match p.advice with
+              | Some(advice) -> Stdlib.printLine(Stdlib.Cli.UI.Colors.hint($"    {advice}"))
               | None -> ()
-              | Some(frame) ->
-                if Stdlib.Bool.not(frameHasValues(frameValues, frame.id)) then
-                  // Counted rather than hardcoded. The view keeps values for a bounded number
-                  // of iterations and that bound lives in F#; asking the frames how many actually
-                  // carry values says the true thing without a second copy of the number here.
-                  let withValues =
-                    loop.iterations
-                    |> Stdlib.List.filter(fun f -> frameHasValues(frameValues, f.id))
-                    |> Stdlib.List.length
+            | None -> ()
 
-                  let kept = Stdlib.display(withValues)
+            // Which iteration every loop is showing. A line inside a loop looks exactly like a line
+            // that ran once, so the page has to say which one it is, or a reader takes a single iteration
+            // for the whole story.
+            match loops with
+            | [] -> state
+            | _ ->
+              Stdlib.printLine("")
+              loops
+              |> Stdlib.List.iter(fun loop ->
+                let reached = Stdlib.List.length(loop.iterations)
+                // The RECORD's count when there is one, because it is the true one. A replay that
+                // stopped early has fewer iterations than happened, and reporting its count would say
+                // "iteration 2 of 2" about a loop that went round seven times.
+                let total = if loop.recorded > reached then loop.recorded else reached
+                let n = Stdlib.display(total)
+                let p =
+                  match chosenOf(loop) with
+                  | None -> Stdlib.display(reached)
+                  | Some(frame) -> positionOf(loop, frame)
 
-                  Stdlib.printLine(
-                    (Stdlib.Cli.UI.Colors.dimText(
-                      ("       nothing to show for this one: it returned before those lines "
-                       + $"ran, or it is past the {kept} the view keeps values for")))))
+                let short =
+                  if total > reached then
+                    $", the view only reached {Stdlib.display(reached)}"
+                  else
+                    ""
 
-            Stdlib.printErrorLine(
-              (Stdlib.Cli.UI.Colors.dimText(
-                "       --iteration <loop>:<n> for another one")))
+                Stdlib.printLine(
+                  Stdlib.Cli.UI.Colors.dimText(
+                    $"  {loop.name}: showing iteration {p} of {n}{short}"))
 
-            state
+                // Say so when the chosen iteration has nothing to show, rather than printing a page of
+                // bare lines and leaving the reader to wonder whether the code really did nothing.
+                // Two causes, and the reader needs to be able to tell them apart: an iteration past the
+                // cap kept no values, and an iteration that returned early never produced any.
+                match chosenOf(loop) with
+                | None -> ()
+                | Some(frame) ->
+                  if Stdlib.Bool.not(frameHasValues(frameValues, frame.id)) then
+                    // Counted rather than hardcoded. The view keeps values for a bounded number
+                    // of iterations and that bound lives in F#; asking the frames how many actually
+                    // carry values says the true thing without a second copy of the number here.
+                    let withValues =
+                      loop.iterations
+                      |> Stdlib.List.filter(fun f -> frameHasValues(frameValues, f.id))
+                      |> Stdlib.List.length
+
+                    let kept = Stdlib.display(withValues)
+                    Stdlib.printLine(
+                      Stdlib.Cli.UI.Colors.dimText(
+                        "       nothing to show for this one: it returned before those lines "
+                        + $"ran, or it is past the {kept} the view keeps values for")))
+
+              Stdlib.printErrorLine(
+                Stdlib.Cli.UI.Colors.dimText("       --iteration <loop>:<n> for another one"))
+
+              state

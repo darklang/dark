@@ -537,9 +537,8 @@ let executeJson(state: AppState, args: List<String>): AppState =
 let walkOne(state: AppState, c: SCM.Conflicts.Conflict, n: Int64, total: Int64): Bool =
   let dotted = SCM.Conflicts.fqn(c.owner, c.modules, c.name)
   let pos = $"{Stdlib.display(n)}/{Stdlib.display(total)}"
-  Cli.Stderr.line("")
-  Cli.Stderr.ok($"  [{pos}]  {dotted}  [{c.itemType}]")
-
+  Stderr.line("")
+  Stderr.ok($"  [{pos}]  {dotted}  [{c.itemType}]")
   c.candidates
   |> Stdlib.List.indexedMap(fun(i, cand) ->
     let label = if i == 0 then "A" else "B"
@@ -547,14 +546,13 @@ let walkOne(state: AppState, c: SCM.Conflicts.Conflict, n: Int64, total: Int64):
     let who = whoseCandidate(cand)
     let header = $"    {label} ({mark})  {who}  stamped {cand.originTs}"
     $"{header}\n{indentBlock(renderItem(state.currentBranchId, c.itemType, cand.hash, c.name))}")
-  |> Stdlib.List.iter(fun block -> Cli.Stderr.line(block))
+  |> Stdlib.List.iter(fun block -> Stderr.line(block))
 
   // A and B are SIDES, not verbs: the auto-pick is whichever of them won on recency, and it can be
   // either. Labelling `a` as "keep" would read as though yours always was the kept one.
-  Stdlib.printError((
+  Stdlib.printError(
     Stdlib.Cli.UI.Colors.hint(
-      "    [a] take yours / [b] take theirs / [enter] keep the auto-pick / [s] skip / [q] quit: ")
-  ))
+      "    [a] take yours / [b] take theirs / [enter] keep the auto-pick / [s] skip / [q] quit: "))
 
   // Input ending, or not being UTF-8, quits, rather than taking the auto-pick for everything left.
   let answer =
@@ -564,21 +562,20 @@ let walkOne(state: AppState, c: SCM.Conflicts.Conflict, n: Int64, total: Int64):
 
   let apply(choice: String, label: String): Unit =
     match pickCandidate(c, choice) with
-    | None -> Cli.printErr("    couldn't tell which side you meant; left it pending.")
+    | None -> printErr("    couldn't tell which side you meant; left it pending.")
     | Some(cand) ->
       if cand.hash == c.autoResolvedTo then
         // Agreeing with the fold changes no binding, so it is an ack rather than a new op.
         match SCM.Conflicts.ack(c.id) with
-        | Ok(_) ->
-          Cli.printOk($"    {label} was already the auto-pick; closed without a new op.")
-        | Error(e) -> Cli.printErr($"    couldn't close it: {e}")
+        | Ok(_) -> printOk($"    {label} was already the auto-pick; closed without a new op.")
+        | Error(e) -> printErr($"    couldn't close it: {e}")
       else
         // `settleConflict`: the cascade is part of the act (see the
         // non-interactive override above).
         match SCM.PackageOps.settleConflict(state.currentBranchId, c, cand.hash) with
         | Ok(_) ->
-          Cli.printOk($"    took {label}; {dotted} now binds {SCM.Conflicts.shortHash(cand.hash)}.")
-        | Error(e) -> Cli.printErr($"    couldn't apply that: {e}")
+          printOk($"    took {label}; {dotted} now binds {SCM.Conflicts.shortHash(cand.hash)}.")
+        | Error(e) -> printErr($"    couldn't apply that: {e}")
 
   /// The side the auto-pick kept, as the letter this prompt uses.
   let foldPick(): String =
@@ -589,13 +586,13 @@ let walkOne(state: AppState, c: SCM.Conflicts.Conflict, n: Int64, total: Int64):
   match answer with
   | "q" -> false
   | "s" ->
-    Cli.printOk("    skipped; still pending.")
+    printOk("    skipped; still pending.")
     true
   | "" ->
     // Enter is the safe answer, and the safe answer is the one already made. Name the SIDE it kept, so
     // the line below says which one you got.
     let letter = foldPick()
-    apply(letter, (if letter == "A" then "yours" else "theirs"))
+    apply(letter, if letter == "A" then "yours" else "theirs")
     true
   | "a" ->
     apply("A", "yours")
@@ -604,7 +601,7 @@ let walkOne(state: AppState, c: SCM.Conflicts.Conflict, n: Int64, total: Int64):
     apply("B", "theirs")
     true
   | other ->
-    Cli.printErr($"    \"{other}\" isn't one of a/b/s/q; left it pending.")
+    printErr($"    \"{other}\" isn't one of a/b/s/q; left it pending.")
     true
 
 
