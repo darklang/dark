@@ -54,10 +54,11 @@ type RawComment =
     nextStarts: List<Int64> }
 
 
-/// A local fn as written, `let f(x: T): R =`. Lowering keeps only the lambda.
+/// A local fn as written, `let f(x: T): R =`, and its `///` lines. Lowering keeps only the lambda.
 type LocalFn =
   { parameters: List<(String * ProgramTypes.TypeReference)>
-    returnType: Option<ProgramTypes.TypeReference> }
+    returnType: Option<ProgramTypes.TypeReference>
+    description: String }
 
 
 type Item =
@@ -500,8 +501,8 @@ let declaration(
     match printed with
     | Some(text) ->
       // Every comment has to have found its place; one left out means printing as written.
-      // So does every `///` line: one the declaration can't store, on an enum case's field or a
-      // local fn, isn't printed.
+      // So does every `///` line: one the declaration can't store, inside a type reference, say,
+      // isn't printed.
       if
         Stdlib.List.all(inside, fun c -> Stdlib.String.contains(text, c.text))
         && docLines(text) == docLinesOf(lines)

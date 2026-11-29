@@ -46,8 +46,7 @@ test findsTheComments =
   |> Stdlib.Test.equal(10)
 
 
-// A `///` on an enum case's field, which the field stores, and one on a local fn, which nothing
-// stores.
+// A `///` on an enum case's field and one on a local fn.
 val unstoredDocs =
   """module Darklang.Tests.FormatSample
 
@@ -65,16 +64,57 @@ let area(s: Shape): Int64 =
 """
 
 
-test keepsDocCommentsNothingStores =
+test keepsBothDocs =
   LanguageTools.Formatter.source(SCM.Branch.mainBranchId, 100, unstoredDocs)
   |> Stdlib.Result.map(fun f -> LanguageTools.Formatter.docLines(f.text))
   |> Stdlib.Test.equal(Ok([ "/// the width", "/// the area of a box" ]))
 
 
-test keepsAsWrittenOnlyWhatNothingStores =
+test printsNeitherAsWritten =
   LanguageTools.Formatter.source(SCM.Branch.mainBranchId, 100, unstoredDocs)
   |> Stdlib.Result.map(fun f -> f.asWritten)
-  |> Stdlib.Test.equal(Ok([ "area" ]))
+  |> Stdlib.Test.equal(Ok([]))
+
+
+// A local fn's `///` lines stay above it.
+val localFnDoc =
+  """module Darklang.Tests.FormatSample
+
+let area(w: Int64, h: Int64)
+  : Int64 =
+  /// the area of a box
+  ///
+  /// in square units
+  let boxArea(w: Int64, h: Int64): Int64 = w * h
+  boxArea(w, h)
+"""
+
+
+test placesALocalFnsDoc =
+  LanguageTools.Formatter.source(SCM.Branch.mainBranchId, 100, localFnDoc)
+  |> Stdlib.Result.map(fun f -> (f.text, f.asWritten))
+  |> Stdlib.Test.equal(
+    Ok(
+      (
+        """module Darklang.Tests.FormatSample
+
+let area(w: Int64, h: Int64): Int64 =
+  /// the area of a box
+  ///
+  /// in square units
+  let boxArea(w: Int64, h: Int64): Int64 = w * h
+  boxArea(w, h)
+""",
+        [])))
+
+
+test aLocalFnsDocKeepsTheFnsHash =
+  LanguageTools.Formatter.parse(localFnDoc)
+  |> Stdlib.Result.map(fun file ->
+    LanguageTools.Formatter.meaningChange(
+      file,
+      "module Darklang.Tests.FormatSample\n\nlet area(w: Int64, h: Int64): Int64 =\n  /// the area of a box\n  ///\n  /// in square units\n  let boxArea(w: Int64, h: Int64): Int64 = w * h\n  boxArea(w, h)\n"))
+  |> Stdlib.Test.equal(Ok(None))
 
 
 // What lowering doesn't keep comes back as written: a spread, an escape, a float's exponent.

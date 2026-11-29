@@ -384,7 +384,8 @@ let rec private declarations
         DInt64(int64 (ctx.lineStarts[last] + String.lengthInEgcs ctx.lines[last])) ])
 
 
-/// The signature of each local fn, `let f(x: T): R =`, by the id of the lambda it lowered to.
+/// The signature and `///` lines of each local fn, `let f(x: T): R =`, by the id of the lambda
+/// it lowered to.
 ///
 /// The parser keeps only the lambda, so the types are read back from the tokens: the
 /// parameter list and return type are parsed again as a fn header, and lowered where the fn is.
@@ -423,10 +424,10 @@ let private localFns
             | Tok.TEquals when depth = 0 -> equals <- j
             | _ -> ()
             j <- j + 1
-          if equals > 0 then yield (k + 2, equals)
+          if equals > 0 then yield (k, k + 2, equals)
         | _ -> () ]
   candidates
-  |> List.choose (fun (openParen, equals) ->
+  |> List.choose (fun (letAt, openParen, equals) ->
     let openPos = tokens[openParen].range.start
     let header =
       source.Substring(
@@ -483,7 +484,9 @@ let private localFns
               (if hasReturn then
                  Dval.optionSome typeRefKT (PT2DT.TypeReference.toDT returnType)
                else
-                 Dval.optionNone typeRefKT) ]
+                 Dval.optionNone typeRefKT)
+              "description",
+              DString(tokens[letAt].docComment |> Option.defaultValue "") ]
         Some(string lambdaId, localFn)
       | _ -> None
     | _ -> None)

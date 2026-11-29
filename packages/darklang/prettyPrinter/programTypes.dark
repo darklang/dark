@@ -2703,15 +2703,20 @@ let blockDocSpaced(
           (ids, if rhsShape == "" then "" else "let " + rhsShape)
         | Statement(ids, e) -> (ids, lineShape(e))
 
-      // Measured without the comments above it: a comment above a line doesn't make it long.
+      // Measured without the comments or `///` lines above it: neither makes a line long.
       let (above, inner, after) =
         if ctx.hasComments then
           commentedParts(ctx, ids, fun c -> bare(c, item))
         else
           (Stdlib.Pretty.Doc.Empty, bare(ctx, item), Stdlib.Pretty.Doc.Empty)
 
+      let docLines =
+        match item with
+        | Binding(_, pattern, rhs) -> localFnDocLines(ctx, pattern, rhs)
+        | Statement(_, _) -> Stdlib.Pretty.Doc.Empty
+
       (
-        Stdlib.Pretty.concatAll([ above, inner, after ]),
+        Stdlib.Pretty.concatAll([ above, docLines, inner, after ]),
         Stdlib.Pretty.Doc.Concat(inner, after),
         shape,
         Stdlib.List.any(ids, fun id -> blankBeforeComments(ctx, id))))
@@ -2733,6 +2738,21 @@ let blockDocSpaced(
             Stdlib.Pretty.Doc.HardLine
 
         Stdlib.Pretty.concatAll([ acc, sep, doc ]))
+
+
+/// The `///` lines the file gave a local fn, which go above its `let`.
+let localFnDocLines(
+  ctx: Context,
+  pattern: LanguageTools.ProgramTypes.LetPattern,
+  rhs: LanguageTools.ProgramTypes.Expr)
+  : Stdlib.Pretty.Doc =
+  match pattern, rhs with
+  | LPVariable(_, _), ELambda(id, _, _) ->
+    match Stdlib.Dict.get(ctx.localFns, Stdlib.display(id)) with
+    | Some(signature) ->
+      inlineDocDoc(signature.description) |> Stdlib.Option.withDefault(Stdlib.Pretty.Doc.Empty)
+    | None -> Stdlib.Pretty.Doc.Empty
+  | _ -> Stdlib.Pretty.Doc.Empty
 
 
 /// `let pattern = rhs`, or, for a local fn whose signature the file gave, `let f(x: T): R =`
