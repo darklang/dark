@@ -231,14 +231,12 @@ type MatchPattern =
 
 
 type MatchCase =
-  { pat:
-      /// the Range corresponds to the `|` symbol
-      ( Range *
-        MatchPattern *
-        /// the Range corresponds to the `->` symbol
-        Range)
+  { /// the `|` symbol's Range, the pattern, then the `->` symbol's Range
+    pat: (Range * MatchPattern * Range)
+
     /// the Range corresponds to the `when` keyword
-    whenCondition: Stdlib.Option.Option<(Range * Expr)>
+    whenCondition: Option<(Range * Expr)>
+
     rhs: Expr }
 
 
