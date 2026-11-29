@@ -161,15 +161,23 @@ let private commentSpots
   (starts, rows)
 
 
-/// Every field and case of a type's body, every field of a case, and an alias's type, with
-/// where it is. They have no ids, so each goes by the key the printer looks its comments up by:
-/// `field name`, `case Name`, `case Name 0`, `alias`. Only unique within its type, which is all
-/// placing needs: a declaration's comments are placed among its own nodes.
+/// Every field and case of a type's body, every field of a case, an alias's type, and a fn's
+/// parameters, with where each is. They have no ids, so each goes by the key the printer looks its
+/// comments up by: `field name`, `case Name`, `case Name 0`, `alias`, `param name`. Only unique
+/// within its declaration, which is all placing needs: a declaration's comments are placed among
+/// its own nodes.
 let rec private typeParts (ds : List<WT.Declaration>) : List<string * WT.Range> =
   ds
   |> List.collect (fun d ->
     match d with
     | WT.DModule m -> typeParts m.declarations
+    | WT.DFunction fn ->
+      fn.parameters
+      |> List.choose (fun p ->
+        match p with
+        | WT.FPNormal(range, name, _, _, _, _, _) ->
+          Some($"param {name.name}", { range with start = name.range.start })
+        | WT.FPUnit _ -> None)
     | WT.DType { definition = WT.TDAlias typ } ->
       [ ("alias", WT.typeReferenceRange typ) ]
     | WT.DType { definition = WT.TDRecord fields } ->

@@ -2193,7 +2193,7 @@ let commented(ctx: Context, id: Int64, build: Context -> Stdlib.Pretty.Doc): Std
 
 /// <fn commented>, by the key the comments are under. A part of a type's body has no id, and
 /// `dark format` keys its comments by what it is: `field name`, `case Name`, `case Name 0` for a
-/// case's first field, or `alias` for the type an alias names.
+/// case's first field, `alias` for the type an alias names, or `param name` for a fn's parameter.
 let commentedKey(
   ctx: Context,
   key: String,
@@ -3312,7 +3312,11 @@ module PackageFn =
     | _ ->
       // Not grouped on its own: the header's group decides, so a header that breaks puts every
       // parameter on its own line rather than keeping them together and moving the return type.
-      let docs = ps |> Stdlib.List.map(fun param -> parameterDoc(ctx, param))
+      let docs =
+        ps
+        |> Stdlib.List.map(fun param ->
+          commentedKey(ctx, $"param {param.name}", fun ctx -> parameterDoc(ctx, param)))
+
       // a doc above one parameter puts a blank line between them all
       let between =
         if Stdlib.List.any(ps, fun p -> p.description != "") then

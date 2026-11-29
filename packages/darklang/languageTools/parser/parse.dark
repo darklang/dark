@@ -91,7 +91,7 @@ let parsePTExprInContext(
   currentFnName: List<String>,
   paramNames: List<String>,
   code: String)
-  : Stdlib.Result.Result<ProgramTypes.Expr, ParseError> =
+  : Result<ProgramTypes.Expr, ParseError> =
   match code |> initialParse with
   | Ok(sourceFile) ->
     let exprs =
@@ -114,22 +114,16 @@ let parsePTExprInContext(
 
     let wtCtx =
       WrittenTypesToProgramTypes.Context
-        { currentFnName =
-            if Stdlib.List.isEmpty(currentFnName) then
-              Stdlib.Option.Option.None
-            else
-              Stdlib.Option.Option.Some(currentFnName)
+        { currentFnName = if Stdlib.List.isEmpty(currentFnName) then None else Some(currentFnName)
           argMap = argMap
           localBindings = [] }
 
     match exprs with
-    | [ expr ] ->
+    | [expr] ->
       let (expr, _) = WrittenTypesToProgramTypes.Expr.toPT(ctx, wtCtx, expr)
-      expr |> Stdlib.Result.Result.Ok
-    | _ ->
-      ParseError.NotOneExpression(Stdlib.List.length(exprs))
-      |> Stdlib.Result.Result.Error
-  | Error(e) -> Stdlib.Result.Result.Error(e)
+      expr |> Result.Ok
+    | _ -> ParseError.NotOneExpression(Stdlib.List.length(exprs)) |> Result.Error
+  | Error(e) -> Error(e)
 
 
 let parsePTSourceFileWithOps(
