@@ -383,6 +383,49 @@ test aCommentAboveAParameterKeepsTheFnsHash =
   |> Stdlib.Test.equal(Ok(None))
 
 
+// A comment above an `else` stays above it.
+val commentAboveElse =
+  """module Darklang.Tests.FormatSample
+
+let pick(isAModule: Bool)
+  : Int64 =
+  if isAModule then
+    1
+  // not a module
+  else
+    let x = 2
+    x + 1
+"""
+
+
+test placesACommentAboveAnElse =
+  LanguageTools.Formatter.source(SCM.Branch.mainBranchId, 100, commentAboveElse)
+  |> Stdlib.Result.map(fun f -> (f.text, f.asWritten))
+  |> Stdlib.Test.equal(
+    Ok(
+      (
+        """module Darklang.Tests.FormatSample
+
+let pick(isAModule: Bool): Int64 =
+  if isAModule then
+    1
+  // not a module
+  else
+    let x = 2
+    x + 1
+""",
+        [])))
+
+
+test aCommentAboveAnElseKeepsTheFnsHash =
+  LanguageTools.Formatter.parse(commentAboveElse)
+  |> Stdlib.Result.map(fun file ->
+    LanguageTools.Formatter.meaningChange(
+      file,
+      "module Darklang.Tests.FormatSample\n\nlet pick(isAModule: Bool): Int64 =\n  if isAModule then\n    1\n  // not a module\n  else\n    let x = 2\n    x + 1\n"))
+  |> Stdlib.Test.equal(Ok(None))
+
+
 // A `let` inside a list keeps its parentheses, or the items after it would be lines of its block.
 val letInList =
   """module Darklang.Tests.FormatSample
