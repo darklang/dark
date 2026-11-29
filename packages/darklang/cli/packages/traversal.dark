@@ -97,8 +97,8 @@ let resolveEntityKnowing(
   branchId: Uuid,
   basePath: List<String>,
   name: String,
-  implsInBase: Stdlib.Option.Option<List<String>>)
-  : (Stdlib.Result.Result<PackageLocation, String> * List<String>) =
+  implsInBase: Option<List<String>>)
+  : (Result<PackageLocation, String> * List<String>) =
   // First see if it's a module. Names and hashes only: whether anything is under `basePath.name`
   // is the whole question, and materializing every definition there as a Dark value to ask it was
   // most of what `ls` and `view` spent.
@@ -133,47 +133,44 @@ let resolveEntityKnowing(
   let implHere =
     if worthSearching then
       match (Query.searchExactImpl(branchId, basePath, name)).impls with
-      | [item, ...] -> Stdlib.Option.Option.Some(item.location)
-      | [] -> Stdlib.Option.Option.None
+      | [item, ...] -> Some(item.location)
+      | [] -> None
     else
-      Stdlib.Option.Option.None
+      None
 
   let resolved =
     match implHere with
-    | Some(loc) -> Stdlib.Result.Result.Ok(PackageLocation.Impl(loc))
+    | Some(loc) -> Ok(PackageLocation.Impl(loc))
     | None ->
+      if isAModule then
+        Ok(PackageLocation.Module(modulePath))
+      // Not a module -- check if it's a type/value/fn
+      else
+        let entityResults = Query.searchExactMatch(branchId, basePath, name)
 
-    if isAModule then
-      Stdlib.Result.Result.Ok(PackageLocation.Module(modulePath))
-    // Not a module -- check if it's a type/value/fn
-    else
-      let entityResults = Query.searchExactMatch(branchId, basePath, name)
-
-      // Access lists directly to avoid type parameter loss
-      match entityResults.types with
-      | [item, ...] -> Stdlib.Result.Result.Ok(PackageLocation.Type(item.location))
-      | [] ->
-        match entityResults.fns with
-        | [item, ...] -> Stdlib.Result.Result.Ok(PackageLocation.Function(item.location))
+        // Access lists directly to avoid type parameter loss
+        match entityResults.types with
+        | [item, ...] -> Ok(PackageLocation.Type(item.location))
         | [] ->
-          match entityResults.values with
-          | [item, ...] -> Stdlib.Result.Result.Ok(PackageLocation.Value(item.location))
+          match entityResults.fns with
+          | [item, ...] -> Ok(PackageLocation.Function(item.location))
           | [] ->
-            match entityResults.traits with
-            | [item, ...] -> Stdlib.Result.Result.Ok(PackageLocation.Trait(item.location))
+            match entityResults.values with
+            | [item, ...] -> Ok(PackageLocation.Value(item.location))
             | [] ->
-              match entityResults.impls with
-              | [item, ...] -> Stdlib.Result.Result.Ok(PackageLocation.Impl(item.location))
+              match entityResults.traits with
+              | [item, ...] -> Ok(PackageLocation.Trait(item.location))
               | [] ->
-                match entityResults.tests with
-                | [item, ...] -> Stdlib.Result.Result.Ok(PackageLocation.Test(item.location))
+                match entityResults.impls with
+                | [item, ...] -> Ok(PackageLocation.Impl(item.location))
                 | [] ->
-                  // The path, not just "Not found": that same sentence otherwise covers a
-                  // typo, an unauthored name, and a path resolved from somewhere unexpected.
-                  let looked =
-                    Stdlib.String.join(Stdlib.List.append(basePath, name), ".")
-
-                  Stdlib.Result.Result.Error($"Not found: {looked}")
+                  match entityResults.tests with
+                  | [item, ...] -> Ok(PackageLocation.Test(item.location))
+                  | [] ->
+                    // The path, not just "Not found": that same sentence otherwise covers a
+                    // typo, an unauthored name, and a path resolved from somewhere unexpected.
+                    let looked = Stdlib.String.join(Stdlib.List.append(basePath, name), ".")
+                    Error($"Not found: {looked}")
 
   (resolved, implsInside)
 
