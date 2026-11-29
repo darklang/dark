@@ -33,7 +33,8 @@
 #
 # The compiler: only GitHub release builds pass --darkc-dir. Each Linux x64 or arm64 runtime
 # then embeds DIR/darkc-linux-<x86_64|aarch64> (`scripts/compiler/build-static` builds one), and
-# a missing one is an error. Other runtimes, and every build without --darkc-dir, embed none.
+# osx-arm64 embeds DIR/darkc-macos-arm64 (`scripts/compiler/build-macos`); a missing one is an
+# error. Other runtimes, and every build without --darkc-dir, embed none.
 #
 # A runtime whose binary in clis/ was built from this exact input is not built again:
 # same tree (uncommitted and untracked files included), commit, seed, sqlite archive,
@@ -282,6 +283,7 @@ darkc_for() {
   case "$1" in
     linux-x64|linux-musl-x64) echo "$DARKC_DIR/darkc-linux-x86_64" ;;
     linux-arm64|linux-musl-arm64) echo "$DARKC_DIR/darkc-linux-aarch64" ;;
+    osx-arm64) echo "$DARKC_DIR/darkc-macos-arm64" ;;
   esac
 }
 
@@ -327,7 +329,9 @@ output_for_runtime() {
 for rt in $runtimes; do
   darkc="$(darkc_for "$rt")"
   if [[ -n "$darkc" && ! -f "$darkc" ]]; then
-    echo "--darkc-dir=$DARKC_DIR has no $(basename "$darkc") for $rt. scripts/compiler/build-static builds it."
+    builder=build-static
+    [[ "$rt" == osx-* ]] && builder=build-macos
+    echo "--darkc-dir=$DARKC_DIR has no $(basename "$darkc") for $rt. scripts/compiler/$builder builds it."
     exit 1
   fi
 done

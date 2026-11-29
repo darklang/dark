@@ -520,6 +520,25 @@ jobs:
           paths:
             - darkc/darkc-linux-*
 
+  # The darkc the osx-arm64 release CLI embeds. OCaml compiles natively only, so it is built
+  # on a Mac. CircleCI has no Intel Macs, and darkc has no x86-64 macOS backend, so osx-x64
+  # carries none.
+  build-darkc-macos:
+    executor: macos-builder
+    steps:
+      - checkout
+      - run:
+          name: Install opam, gmp, SQLite and pkg-config
+          command: HOMEBREW_NO_AUTO_UPDATE=1 brew install opam gmp sqlite pkg-config
+      - run:
+          name: Build darkc
+          command: scripts/compiler/build-macos darkc/darkc-macos-arm64
+          no_output_timeout: 30m
+      - persist_to_workspace:
+          root: "."
+          paths:
+            - darkc/darkc-macos-arm64
+
   # The runtimes built as ReadyToRun instead of AOT:
   # - linux-arm: AOT for armv7 needs a newer glibc than we support.
   # - osx-x64: R2R doesn't need a Mac, so it's built here, where it costs far less.
@@ -711,7 +730,18 @@ jobs:
             ./scripts/build/build-release-cli-exes.sh \
               --mode=aot \
               --seed=seed.db \
+              --darkc-dir=darkc \
               --runtimes=osx-arm64
+      - run:
+          name: The osx-arm64 artifact carries a compiler that compiles
+          command: |
+            B="$PWD/$(ls clis/darklang-*-osx-arm64)"
+            export HOME="$(mktemp -d)"
+            cd "$HOME"
+            "$B" --write-compiler "$HOME/darkc"
+            "$HOME/darkc" --version
+            otool -L "$HOME/darkc"
+            test "$("$B" compile --run '1 + 2' < /dev/null)" = 3
       - run:
           name: Validate the osx-arm64 artifact
           command: |
@@ -933,9 +963,12 @@ workflows:
           filters: *release-filters
           requires: [seed-db, build-darkc]
 
+      - build-darkc-macos:
+          filters: *release-filters
+
       - build-cli-macos:
           filters: *release-filters
-          requires: [seed-db]
+          requires: [seed-db, build-darkc-macos]
 
       - build-cli-r2r-extras:
           filters: *release-filters

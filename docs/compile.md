@@ -75,8 +75,8 @@ The compiler runs on Linux x86-64 and arm64, and macOS arm64. Elsewhere,
 
 The compiler is `~/.darklang/compiler/<commit>/darkc`, where `<commit>` is the
 first 9 characters of the pinned darklang/compiler commit (`pinnedCommit` in
-`packages/darklang/compiler/darkc.dark`). A release `dark` for Linux carries a static
-build of it, which the first compile writes there. Elsewhere, `scripts/compiler/build`
+`packages/darklang/compiler/darkc.dark`). A release `dark` for Linux or macOS arm64 carries
+a build of it, which the first compile writes there. Elsewhere, `scripts/compiler/build`
 builds the pinned commit there from source, in Docker, with the OCaml toolchain the
 compiler pins.
 
