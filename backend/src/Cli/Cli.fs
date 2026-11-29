@@ -1109,6 +1109,8 @@ let main (args : string[]) : int =
             match Array.toList args with
             | "--process-launch" :: program :: workerArgs ->
               LibExecution.HostProcess.launchOwnedProcess program workerArgs
+            | [ "--write-compiler"; target ] ->
+              EmbeddedResources.writeCompiler target
             | _ -> runCli args
           with e ->
             System.Console.Error.WriteLine

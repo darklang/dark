@@ -499,6 +499,46 @@ jobs:
             # anywhere else has only the embedded copy.
             - backend/src/LibExecution/package-ref-hashes.txt
 
+  # The static darkc a Linux release CLI embeds for `dark compile`, built from the pinned
+  # commit for one architecture. A machine executor, for the docker that
+  # darklang/compiler's tools/static/build compiles it in.
+  build-darkc:
+    parameters:
+      resource_class:
+        type: string
+    machine:
+      image: ubuntu-2404:current
+    resource_class: << parameters.resource_class >>
+    steps:
+      - checkout
+      - run:
+          name: Build the static darkc
+          command: scripts/compiler/build-static "darkc/darkc-linux-$(uname -m)"
+          no_output_timeout: 30m
+      - persist_to_workspace:
+          root: "."
+          paths:
+            - darkc/darkc-linux-*
+
+  # The darkc the osx-arm64 release CLI embeds. OCaml compiles natively only, so it is built
+  # on a Mac. CircleCI has no Intel Macs, and darkc has no x86-64 macOS backend, so osx-x64
+  # carries none.
+  build-darkc-macos:
+    executor: macos-builder
+    steps:
+      - checkout
+      - run:
+          name: Install opam, gmp, SQLite and pkg-config
+          command: HOMEBREW_NO_AUTO_UPDATE=1 brew install opam gmp sqlite pkg-config
+      - run:
+          name: Build darkc
+          command: scripts/compiler/build-macos darkc/darkc-macos-arm64
+          no_output_timeout: 30m
+      - persist_to_workspace:
+          root: "."
+          paths:
+            - darkc/darkc-macos-arm64
+
   # The runtimes built as ReadyToRun instead of AOT:
   # - linux-arm: AOT for armv7 needs a newer glibc than we support.
   # - osx-x64: R2R doesn't need a Mac, so it's built here, where it costs far less.
@@ -561,7 +601,16 @@ jobs:
             ./scripts/build/build-release-cli-exes.sh \
               --mode=aot \
               --seed=seed.db \
+              --darkc-dir=darkc \
               --runtimes=linux-musl-x64,linux-musl-arm64
+      - run:
+          name: The musl artifacts carry the compiler
+          command: |
+            D="$(mktemp -d)"
+            "$(ls clis/darklang-*-linux-musl-x64)" --write-compiler "$D/x64"
+            "$D/x64" --version
+            qemu-aarch64 "$(ls clis/darklang-*-linux-musl-arm64)" --write-compiler "$D/arm64"
+            qemu-aarch64 "$D/arm64" --version
       # Natively runnable here, unlike the cross-built targets: this job *is*
       # Alpine. The binary no longer needs that, which the next step checks.
       - run:
@@ -681,7 +730,18 @@ jobs:
             ./scripts/build/build-release-cli-exes.sh \
               --mode=aot \
               --seed=seed.db \
+              --darkc-dir=darkc \
               --runtimes=osx-arm64
+      - run:
+          name: The osx-arm64 artifact carries a compiler that compiles
+          command: |
+            B="$PWD/$(ls clis/darklang-*-osx-arm64)"
+            export HOME="$(mktemp -d)"
+            cd "$HOME"
+            "$B" --write-compiler "$HOME/darkc"
+            "$HOME/darkc" --version
+            otool -L "$HOME/darkc"
+            test "$("$B" compile --run '1 + 2' < /dev/null)" = 3
       - run:
           name: Validate the osx-arm64 artifact
           command: |
@@ -892,13 +952,23 @@ workflows:
             branches:
               ignore: /.*/
 
+      - build-darkc:
+          filters: *release-filters
+          matrix:
+            alias: build-darkc
+            parameters:
+              resource_class: [large, arm.large]
+
       - build-cli-linux-musl:
           filters: *release-filters
-          requires: [seed-db]
+          requires: [seed-db, build-darkc]
+
+      - build-darkc-macos:
+          filters: *release-filters
 
       - build-cli-macos:
           filters: *release-filters
-          requires: [seed-db]
+          requires: [seed-db, build-darkc-macos]
 
       - build-cli-r2r-extras:
           filters: *release-filters

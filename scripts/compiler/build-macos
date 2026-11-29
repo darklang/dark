@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Build darkc of the pinned commit on an arm64 Mac: scripts/compiler/build-macos <output>
+#
+# The osx-arm64 release CLI embeds it (`build-release-cli-exes.sh --darkc-dir`). Needs opam and
+# Homebrew's gmp, sqlite and pkg-config. darklang/compiler links gmp and SQLite in, so the
+# executable needs only the system's libraries. The opam switch darkc-<OCaml version> is made
+# on first use, with the OCaml and package versions that repo pins.
+
+set -euo pipefail
+
+if [[ $# -ne 1 ]]; then
+  sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//' >&2
+  exit 1
+fi
+
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+OUT="$(mkdir -p "$(dirname "$1")" && cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+PINNED=$(sed -n 's/^val pinnedCommit = "\([0-9a-f]*\)"$/\1/p' "$DIR/packages/darklang/compiler/darkc.dark")
+if [[ -z "$PINNED" ]]; then
+  echo "No pinnedCommit in packages/darklang/compiler/darkc.dark" >&2
+  exit 1
+fi
+
+SRC="$(mktemp -d)"
+trap 'rm -rf "$SRC"' EXIT
+git clone --quiet https://github.com/darklang/compiler.git "$SRC"
+git -C "$SRC" checkout --quiet "$PINNED"
+
+# the version tools/static/build's Alpine image builds
+OCAML_VERSION=$(sed -n 's/^ARG OCAML_VERSION=//p' "$SRC/tools/static/Dockerfile")
+if [[ -z "$OCAML_VERSION" ]]; then
+  echo "No OCAML_VERSION in darklang/compiler's tools/static/Dockerfile" >&2
+  exit 1
+fi
+SWITCH="darkc-$OCAML_VERSION"
+
+BREW="$(brew --prefix)"
+export PKG_CONFIG_PATH="$BREW/opt/sqlite/lib/pkgconfig:$BREW/opt/gmp/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+export CPATH="$BREW/opt/gmp/include:$BREW/opt/sqlite/include${CPATH:+:$CPATH}"
+export LIBRARY_PATH="$BREW/opt/gmp/lib:$BREW/opt/sqlite/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
+
+[[ -d "${OPAMROOT:-$HOME/.opam}" ]] || opam init --bare --disable-sandboxing --yes
+opam switch list --short | grep -qx "$SWITCH" ||
+  opam switch create "$SWITCH" "ocaml-base-compiler.$OCAML_VERSION" --yes
+# the packages tools/static/Dockerfile installs
+sed "/^[[:space:]]*#/d; /^[[:space:]]*$/d; /^ocamlformat/d; /^ocp-indent/d; /^dune-compiledb/d" \
+  "$SRC/dependencies.lock" | xargs opam install --switch="$SWITCH" --yes --no-depexts
+
+(cd "$SRC" && opam exec --switch="$SWITCH" -- dune build --profile release ./bin/dark.exe)
+cp "$SRC/_build/default/bin/dark.exe" "$OUT"
+chmod u+w "$OUT"
+strip "$OUT"
+# strip drops the linker's ad-hoc signature, without which arm64 macOS won't run it
+codesign --force --sign - "$OUT"
+
+if otool -L "$OUT" | tail -n +2 | grep -v -E '^[[:space:]]*/(usr/lib|System/Library)/'; then
+  echo "$OUT links the libraries above, which a user's Mac may not have" >&2
+  exit 1
+fi
+"$OUT" --version
