@@ -35,3 +35,20 @@ let corpus(codes: List<String>): String =
       Harness.Case { name = code, body = e, expected = fsharp(names, code) })
 
   Stdlib.Json.serialize<Harness.Corpus>(Harness.Corpus { items = items, cases = cases })
+
+
+/// The corpus for <param codes> with no reference: each case shows what it gives.
+let unchecked(codes: List<String>): String =
+  let parsed =
+    codes
+    |> Stdlib.List.filterMap(fun code ->
+      LanguageTools.Parser.Parse.parsePTExpr(code)
+      |> Stdlib.Result.toOption
+      |> Stdlib.Option.map(fun e -> (code, e)))
+
+  let items = Load.items(Load.walk(Stdlib.List.map(parsed, fun((_, e)) -> e)))
+  let cases =
+    parsed
+    |> Stdlib.List.map(fun((code, e)) -> Harness.Case { name = code, body = e, expected = "?" })
+
+  Stdlib.Json.serialize<Harness.Corpus>(Harness.Corpus { items = items, cases = cases })

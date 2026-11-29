@@ -1,0 +1,550 @@
+/// ProgramTypes to <type Code>, once per fn: calls get the callee's id (a forwarder becomes
+/// a direct builtin call), a lambda's use of its fn's parameters becomes an arg index, aliases
+/// are followed, pipes become calls and literals become values.
+module Darklang.Interpreter.Lower
+
+type PT = LanguageTools.ProgramTypes.Expr
+
+type NameResolution<'a> = LanguageTools.ProgramTypes.NameResolution<'a>
+
+type FQFnName = LanguageTools.ProgramTypes.FQFnName.FQFnName
+
+type TypeRef = LanguageTools.ProgramTypes.TypeReference
+
+
+/// The names bound where an expression sits, and the parameters of the fn it is in.
+type Scope =
+  { locals: Dict<String, Bool>
+    params: List<String> }
+
+
+let hashOf(h: LanguageTools.ProgramTypes.Hash): String =
+  match h with
+  | Hash(s) -> s
+
+
+let indexOf(names: List<String>, name: String, i: Int64): Option<Int64> =
+  match names with
+  | [] -> None
+  | [n, ...rest] -> if n == name then Some(i) else indexOf(rest, name, i + 1)
+
+
+/// A name: a local if bound here, else a parameter of the enclosing fn.
+let variable(scope: Scope, name: String): Code =
+  if Stdlib.Dict.containsKey(scope.locals, name) then
+    Code.Local(name)
+  else
+    match indexOf(scope.params, name, 0) with
+    | Some(i) -> Code.Arg(i)
+    | None -> Code.Local(name)
+
+
+let fail(e: RuntimeError): Code =
+  Code.Fail(e)
+
+
+let bind(scope: Scope, names: List<String>): Scope =
+  { scope with
+      locals = Stdlib.List.fold(names, scope.locals, fun(d, n) -> Stdlib.Dict.set(d, n, true)) }
+
+
+let letVars(p: LetPattern): List<String> =
+  match p with
+  | LPVariable(_, name) -> [ name ]
+  | LPTuple(_, a, b, rest) ->
+    Stdlib.List.flatten(Stdlib.List.map([ a, b, ...rest ], fun x -> letVars(x)))
+  | _ -> []
+
+
+let matchVars(p: MatchPattern): List<String> =
+  match p with
+  | MPVariable(_, name) -> [ name ]
+  | MPList(_, pats) -> Stdlib.List.flatten(Stdlib.List.map(pats, fun x -> matchVars(x)))
+  | MPListCons(_, h, t) -> Stdlib.List.concat(matchVars(h), matchVars(t))
+  | MPTuple(_, a, b, rest) ->
+    Stdlib.List.flatten(Stdlib.List.map([ a, b, ...rest ], fun x -> matchVars(x)))
+  | MPEnum(_, _, pats) -> Stdlib.List.flatten(Stdlib.List.map(pats, fun x -> matchVars(x)))
+  | MPOr(_, pats) -> Stdlib.List.flatten(Stdlib.List.map(pats, fun x -> matchVars(x)))
+  | MPAs(_, inner, name) -> [ name, ...matchVars(inner) ]
+  | MPRecord(_, fields) -> Stdlib.List.flatten(Stdlib.List.map(fields, fun((_, x)) -> matchVars(x)))
+  | _ -> []
+
+
+let builtinKey(name: String, version: Int32): String =
+  if version == 0s32 then name else name + "_v" + $"{version}"
+
+
+/// A type's hash with aliases followed.
+let resolveAlias(types: Dict<String, PackageType>, hash: String): String =
+  match Stdlib.Dict.get(types, hash) with
+  | Some(t) ->
+    match t.declaration.definition with
+    | Alias(TCustomType(name, _)) ->
+      match name.resolved with
+      | Ok(r) ->
+        match r.name with
+        | Package(h) -> resolveAlias(types, hashOf(h))
+      | Error(_) -> hash
+    | _ -> hash
+  | None -> hash
+
+
+let typeHash(
+  names: Names,
+  name: NameResolution<LanguageTools.ProgramTypes.FQTypeName.FQTypeName>)
+  : Result<String, RuntimeError> =
+  match name.resolved with
+  | Ok(r) ->
+    match r.name with
+    | Package(h) -> Ok(resolveAlias(names.types, hashOf(h)))
+  | Error(_) -> Error(RuntimeError.NameNotResolved(name.originalName))
+
+
+let parseFloat(sign: LanguageTools.Sign, whole: String, fraction: String): Option<Float64> =
+  let whole = if whole == "" then "0" else whole
+  let fraction = if fraction == "" then "0" else fraction
+  let text =
+    match sign with
+    | Positive -> whole + "." + fraction
+    | Negative -> "-" + whole + "." + fraction
+
+  Stdlib.Float64.parse(text) |> Stdlib.Result.toOption
+
+
+let floatText(sign: LanguageTools.Sign, whole: String, fraction: String): String =
+  match sign with
+  | Positive -> whole + "." + fraction
+  | Negative -> "-" + whole + "." + fraction
+
+
+let bounds(names: Names, impls: List<LanguageTools.ProgramTypes.FQFnName.BoundImpl>): List<Bound> =
+  impls
+  |> Stdlib.List.filterMap(fun b ->
+    let trait_ = hashOf(b.trait_)
+    match b.choice with
+    | Chosen(r) ->
+      Stdlib.Dict.get(names.fnIds, hashOf(r.name))
+      |> Stdlib.Option.map(fun id ->
+        Bound.Fixed(BoundImpl { param = b.param, trait_ = trait_, method_ = b.method_, fn = id }))
+    | FromTypeParam(outer) -> Some(Bound.FromParam(b.param, trait_, b.method_, outer))
+    | Unknown -> None)
+
+
+/// The builtins <fn Eval.eval> runs itself for two Int64s or Float64s, by number.
+let prim(key: String): Option<Int64> =
+  match key with
+  | "add" -> Some(0)
+  | "subtract" -> Some(1)
+  | "multiply" -> Some(2)
+  | "lessThan" -> Some(3)
+  | "lessThanOrEqualTo" -> Some(4)
+  | "greaterThan" -> Some(5)
+  | "greaterThanOrEqualTo" -> Some(6)
+  | _ -> None
+
+
+let builtinIdCall(names: Names, id: Int64, args: List<Code>): Code =
+  match args with
+  | [l, r] ->
+    match Stdlib.Dict.get(names.prims, id) with
+    | Some(op) -> Code.Arith(op, id, l, r)
+    | None -> Code.CallBuiltin(id, args)
+  | _ -> Code.CallBuiltin(id, args)
+
+
+let builtinCall(names: Names, key: String, args: List<Code>): Code =
+  match Stdlib.Dict.get(names.builtinIds, key) with
+  | Some(id) -> builtinIdCall(names, id, args)
+  | None -> fail(RuntimeError.BuiltinNotYet(key))
+
+
+/// A call of the package fn <param hash>: straight to the builtin if it is a forwarder
+/// given all its args.
+let fnCall(names: Names, hash: String, bs: List<Bound>, args: List<Code>): Code =
+  match Stdlib.Dict.get(names.fnIds, hash) with
+  | Some(id) ->
+    match Stdlib.Dict.get(names.forwards, id) with
+    | Some((arity, builtin)) ->
+      if arity == Stdlib.List.length(args) then
+        builtinIdCall(names, builtin, args)
+      else
+        Code.CallFn(id, bs, args)
+    | None -> Code.CallFn(id, bs, args)
+  | None -> fail(RuntimeError.FnNotFound(hash))
+
+
+/// A call of the fn <param name> names, on <param args>.
+let namedCall(
+  names: Names,
+  name: NameResolution<FQFnName>,
+  boundImpls: List<LanguageTools.ProgramTypes.FQFnName.BoundImpl>,
+  typeArgs: List<TypeRef>,
+  args: List<Code>)
+  : Code =
+  match name.resolved with
+  | Error(_) -> fail(RuntimeError.NameNotResolved(name.originalName))
+  | Ok(r) ->
+    match r.name with
+    | Builtin(b) ->
+      let key = builtinKey(b.name, b.version)
+      match Stdlib.Dict.get(names.typedIds, key) with
+      | Some(id) -> Code.CallTyped(id, typeArgs, args)
+      | None -> builtinCall(names, key, args)
+    | Package(h) ->
+      match typeArgs with
+      | [] -> fnCall(names, hashOf(h), bounds(names, boundImpls), args)
+      | _ ->
+        match Stdlib.Dict.get(names.fnIds, hashOf(h)) with
+        | Some(id) -> Code.CallFnTyped(id, typeArgs, bounds(names, boundImpls), args)
+        | None -> fail(RuntimeError.FnNotFound(hashOf(h)))
+    | TraitMethod(tm) ->
+      let trait_ = hashOf(tm.trait_)
+      match tm.implFn with
+      | Chosen(r) -> fnCall(names, hashOf(r.name), bounds(names, boundImpls), args)
+      | FromTypeParam(p) ->
+        Code.CallTrait(
+          trait_,
+          tm.method_,
+          TraitChoice.FromTypeParam(p),
+          bounds(names, boundImpls),
+          args)
+      | Unknown ->
+        Code.CallTrait(trait_, tm.method_, TraitChoice.ByValue, bounds(names, boundImpls), args)
+
+
+/// The fn <param name> names, as a value.
+let namedRef(
+  names: Names,
+  name: NameResolution<FQFnName>,
+  boundImpls: List<LanguageTools.ProgramTypes.FQFnName.BoundImpl>)
+  : Code =
+  match name.resolved with
+  | Error(_) -> fail(RuntimeError.NameNotResolved(name.originalName))
+  | Ok(r) ->
+    match r.name with
+    | Builtin(b) ->
+      let key = builtinKey(b.name, b.version)
+      match Stdlib.Dict.get(names.builtinIds, key) with
+      | Some(id) -> Code.FnRef(Callee.Builtin(id), [])
+      | None -> fail(RuntimeError.BuiltinNotYet(key))
+    | Package(h) ->
+      match Stdlib.Dict.get(names.fnIds, hashOf(h)) with
+      | Some(id) -> Code.FnRef(Callee.Package(id), bounds(names, boundImpls))
+      | None -> fail(RuntimeError.FnNotFound(hashOf(h)))
+    | TraitMethod(tm) ->
+      let trait_ = hashOf(tm.trait_)
+      match tm.implFn with
+      | Chosen(r) ->
+        match Stdlib.Dict.get(names.fnIds, hashOf(r.name)) with
+        | Some(id) -> Code.FnRef(Callee.Package(id), bounds(names, boundImpls))
+        | None -> fail(RuntimeError.FnNotFound(hashOf(r.name)))
+      | FromTypeParam(p) -> Code.TraitRef(trait_, tm.method_, TraitChoice.FromTypeParam(p))
+      | Unknown -> Code.TraitRef(trait_, tm.method_, TraitChoice.ByValue)
+
+
+/// The builtin an operator falls back to when no impl was chosen for it.
+let infixBuiltin(op: LanguageTools.ProgramTypes.InfixFnName): String =
+  match op with
+  | ArithmeticPlus -> "add"
+  | ArithmeticMinus -> "subtract"
+  | ArithmeticMultiply -> "multiply"
+  | ArithmeticDivide -> "divide"
+  | ArithmeticModulo -> "modulo"
+  | ArithmeticPower -> "power"
+  | BitwiseAnd -> "bitwiseAnd"
+  | BitwiseOr -> "bitwiseOr"
+  | BitwiseXor -> "bitwiseXor"
+  | ShiftLeft -> "shiftLeft"
+  | ShiftRight -> "shiftRight"
+  | ComparisonGreaterThan -> "greaterThan"
+  | ComparisonGreaterThanOrEqual -> "greaterThanOrEqualTo"
+  | ComparisonLessThan -> "lessThan"
+  | ComparisonLessThanOrEqual -> "lessThanOrEqualTo"
+  | StringConcat -> "stringAppend"
+  | ComparisonEquals -> "equals"
+  | ComparisonNotEquals -> "notEquals"
+
+
+let infix(
+  names: Names,
+  op: LanguageTools.ProgramTypes.InfixFnName,
+  implFn: LanguageTools.ProgramTypes.FQFnName.ImplChoice,
+  l: Code,
+  r: Code)
+  : Code =
+  match op with
+  | ComparisonEquals -> Code.Equals(l, r)
+  | ComparisonNotEquals -> Code.NotEquals(l, r)
+  | _ ->
+    let name = infixBuiltin(op)
+    match implFn with
+    | Chosen(rn) -> fnCall(names, hashOf(rn.name), [], [ l, r ])
+    | FromTypeParam(param) ->
+      let fallback = Stdlib.Dict.get(names.builtinIds, name) |> Stdlib.Option.withDefault(-1)
+      match Stdlib.List.findFirst(names.operators, fun((n, _, _)) -> n == name) with
+      | Some((_, t, m)) -> Code.OpFromParam(param, t, m, fallback, l, r)
+      | None -> builtinCall(names, name, [ l, r ])
+    | Unknown -> builtinCall(names, name, [ l, r ])
+
+
+let anyType(): TypeRef =
+  LanguageTools.ProgramTypes.TypeReference.TVariable("_")
+
+
+/// The declared type of each field of record type <param t>.
+let fieldTypeOf(names: Names, t: String): String -> TypeRef =
+  match Stdlib.Dict.get(names.types, t) with
+  | Some(decl) ->
+    match decl.declaration.definition with
+    | Record(declared) ->
+      (fun n ->
+         Stdlib.List.findFirst(declared, fun f -> f.name == n)
+         |> Stdlib.Option.map(fun f -> f.typ)
+         |> Stdlib.Option.withDefault(anyType()))
+    | _ -> (fun _ -> anyType())
+  | None -> (fun _ -> anyType())
+
+
+/// The declared types of the fields of case <param caseName> of enum <param t>.
+let caseFieldTypes(names: Names, t: String, caseName: String): List<TypeRef> =
+  match Stdlib.Dict.get(names.types, t) with
+  | Some(decl) ->
+    match decl.declaration.definition with
+    | Enum(cases) ->
+      Stdlib.List.findFirst(cases, fun c -> c.name == caseName)
+      |> Stdlib.Option.map(fun c -> Stdlib.List.map(c.fields, fun f -> f.typ))
+      |> Stdlib.Option.withDefault([])
+    | _ -> []
+  | None -> []
+
+
+/// What is wrong with a record of type <param t> given <param written> fields, if anything.
+let recordProblem(names: Names, t: String, written: List<String>): Option<RuntimeError> =
+  match Stdlib.Dict.get(names.types, t) with
+  | Some(decl) ->
+    match decl.declaration.definition with
+    | Record(declared) ->
+      let declaredNames = Stdlib.List.map(declared, fun f -> f.name)
+      let duplicate =
+        written
+        |> Stdlib.List.findFirst(fun n ->
+          Stdlib.List.length(Stdlib.List.filter(written, fun m -> m == n)) > 1)
+
+      match duplicate with
+      | Some(n) -> Some(RuntimeError.RecordFieldDuplicate(t, n))
+      | None ->
+        match Stdlib.List.findFirst(written, fun n ->
+                Stdlib.Bool.not(Stdlib.List.contains(declaredNames, n))) with
+        | Some(n) -> Some(RuntimeError.RecordFieldUnknown(t, n))
+        | None ->
+          Stdlib.List.findFirst(declaredNames, fun n ->
+            Stdlib.Bool.not(Stdlib.List.contains(written, n)))
+          |> Stdlib.Option.map(fun n -> RuntimeError.RecordFieldMissing(t, n))
+    | Enum(_) -> Some(RuntimeError.NotARecordType(t))
+    | _ -> None
+  | None -> None
+
+
+/// What is wrong with case <param caseName> of enum <param t> given <param count> fields.
+let enumProblem(names: Names, t: String, caseName: String, count: Int64): Option<RuntimeError> =
+  match Stdlib.Dict.get(names.types, t) with
+  | Some(decl) ->
+    match decl.declaration.definition with
+    | Enum(cases) ->
+      match Stdlib.List.findFirst(cases, fun c -> c.name == caseName) with
+      | Some(c) ->
+        let expected = Stdlib.List.length(c.fields)
+        if expected == count then
+          None
+        else
+          Some(RuntimeError.EnumCaseArity(t, caseName, expected, count))
+      | None -> Some(RuntimeError.EnumCaseUnknown(t, caseName))
+    | _ -> None
+  | None -> None
+
+
+let all(names: Names, scope: Scope, es: List<PT>): List<Code> =
+  Stdlib.List.map(es, fun e -> expr(names, scope, e))
+
+
+let expr(names: Names, scope: Scope, e: PT): Code =
+  match e with
+  | EUnit(_) -> Code.Const(Dval.DUnit)
+  | EBool(_, b) -> Code.Const(Dval.DBool(b))
+  | EInt8(_, n) -> Code.Const(Dval.DInt8(n))
+  | EUInt8(_, n) -> Code.Const(Dval.DUInt8(n))
+  | EInt16(_, n) -> Code.Const(Dval.DInt16(n))
+  | EUInt16(_, n) -> Code.Const(Dval.DUInt16(n))
+  | EInt32(_, n) -> Code.Const(Dval.DInt32(n))
+  | EUInt32(_, n) -> Code.Const(Dval.DUInt32(n))
+  | EInt64(_, n) -> Code.Const(Dval.DInt64(n))
+  | EUInt64(_, n) -> Code.Const(Dval.DUInt64(n))
+  | EInt128(_, n) -> Code.Const(Dval.DInt128(n))
+  | EUInt128(_, n) -> Code.Const(Dval.DUInt128(n))
+  | EBigInt(_, n) -> Code.Const(Dval.DBigInt(n))
+  | EFloat64(_, sign, whole, fraction) ->
+    match parseFloat(sign, whole, fraction) with
+    | Some(f) -> Code.Const(Dval.DFloat64(f))
+    | None -> fail(RuntimeError.BadLiteral(floatText(sign, whole, fraction)))
+  | EFloat32(_, sign, whole, fraction) ->
+    match parseFloat(sign, whole, fraction) with
+    | Some(f) -> Code.Const(Dval.DFloat32(Stdlib.Float32.fromFloat64(f)))
+    | None -> fail(RuntimeError.BadLiteral(floatText(sign, whole, fraction)))
+  | EDecimal(_, d) -> Code.Const(Dval.DDecimal(d))
+  | EChar(_, c) -> Code.Const(Dval.DChar(c))
+  | EString(_, segments) ->
+    match segments with
+    | [] -> Code.Const(Dval.DString(""))
+    | [StringText(s)] -> Code.Const(Dval.DString(s))
+    | _ ->
+      segments
+      |> Stdlib.List.map(fun s ->
+        match s with
+        | StringText(t) -> Seg.Text(t)
+        | StringInterpolation(inner) -> Seg.Part(expr(names, scope, inner)))
+      |> Code.MakeString
+  | EList(_, items) -> Code.MakeList(all(names, scope, items))
+  | EDict(_, entries) ->
+    Code.MakeDict(
+      Stdlib.List.map(entries, fun((k, v)) -> (expr(names, scope, k), expr(names, scope, v))))
+  | ETuple(_, a, b, rest) ->
+    Code.MakeTuple(expr(names, scope, a), expr(names, scope, b), all(names, scope, rest))
+  | ERecord(_, typeName, _, fields) ->
+    match typeHash(names, typeName) with
+    | Ok(t) ->
+      match recordProblem(names, t, Stdlib.List.map(fields, fun((n, _)) -> n)) with
+      | Some(err) -> fail(err)
+      | None ->
+        let ft = fieldTypeOf(names, t)
+        Code.MakeRecordChecked(
+          t,
+          Stdlib.List.map(fields, fun((n, v)) -> (n, ft(n), expr(names, scope, v))))
+    | Error(err) -> fail(err)
+  | EEnum(_, typeName, _, caseName, fields) ->
+    match typeHash(names, typeName) with
+    | Ok(t) ->
+      match enumProblem(names, t, caseName, Stdlib.List.length(fields)) with
+      | Some(err) -> fail(err)
+      | None ->
+        let fts = caseFieldTypes(names, t, caseName)
+        Code.MakeEnumChecked(t, caseName, Stdlib.List.zipShortest(fts, all(names, scope, fields)))
+    | Error(err) -> fail(err)
+  | ELet(_, pat, value, body) ->
+    match pat, value with
+    | LPVariable(_, name), ELambda(_, pats, lbody) ->
+      let recursive = Stdlib.Bool.not(Stdlib.Dict.containsKey(scope.locals, name))
+      let patVars = Stdlib.List.flatten(Stdlib.List.map(pats, fun p -> letVars(p)))
+      let inner = if recursive then bind(scope, [ name, ...patVars ]) else bind(scope, patVars)
+      Code.LetFn(
+        name,
+        recursive,
+        pats,
+        expr(names, inner, lbody),
+        expr(names, bind(scope, [ name ]), body))
+    | _ -> Code.Let(pat, expr(names, scope, value), expr(names, bind(scope, letVars(pat)), body))
+  | ERecordFieldAccess(_, record, field) -> Code.Field(expr(names, scope, record), field)
+  | EVariable(_, name) -> variable(scope, name)
+  | EArg(_, index) -> Code.Arg(index)
+  | EValue(_, name) ->
+    match name.resolved with
+    | Ok(r) ->
+      match r.name with
+      | Package(h) ->
+        match Stdlib.Dict.get(names.valueIds, hashOf(h)) with
+        | Some(id) -> Code.Value(id)
+        | None -> fail(RuntimeError.ValueNotFound(hashOf(h)))
+      | Builtin(b) -> builtinCall(names, "value:" + builtinKey(b.name, b.version), [])
+    | Error(_) -> fail(RuntimeError.NameNotResolved(name.originalName))
+  | EUnwrap(_, operand) -> Code.Unwrap(expr(names, scope, operand))
+  | EIf(_, cond, thenExpr, elseExpr) ->
+    Code.If(
+      expr(names, scope, cond),
+      expr(names, scope, thenExpr),
+      Stdlib.Option.map(elseExpr, fun x -> expr(names, scope, x)))
+  | EMatch(_, arg, cases) ->
+    Code.Match(
+      expr(names, scope, arg),
+      Stdlib.List.map(cases, fun c ->
+        let inner = bind(scope, matchVars(c.pat))
+        Case
+          { pat = c.pat
+            guard = Stdlib.Option.map(c.whenCondition, fun g -> expr(names, inner, g))
+            rhs = expr(names, inner, c.rhs) }))
+  | EPipe(_, lhs, parts) ->
+    Stdlib.List.fold(parts, expr(names, scope, lhs), fun(acc, p) -> pipePart(names, scope, acc, p))
+  | EInfix(_, BinOp(op), left, right, _) ->
+    match op with
+    | BinOpAnd -> Code.And(expr(names, scope, left), expr(names, scope, right))
+    | BinOpOr -> Code.Or(expr(names, scope, left), expr(names, scope, right))
+  | EInfix(_, InfixFnCall(op), left, right, implFn) ->
+    infix(names, op, implFn, expr(names, scope, left), expr(names, scope, right))
+  | ELambda(_, pats, body) ->
+    Code.MakeLambda(
+      pats,
+      expr(
+        names,
+        bind(scope, Stdlib.List.flatten(Stdlib.List.map(pats, fun p -> letVars(p)))),
+        body))
+  | EApply(_, fnExpr, typeArgs, args) ->
+    match fnExpr with
+    | EFnName(_, name, boundImpls, _) ->
+      namedCall(names, name, boundImpls, typeArgs, all(names, scope, args))
+    | _ -> Code.Apply(expr(names, scope, fnExpr), all(names, scope, args))
+  | EFnName(_, name, boundImpls, _) -> namedRef(names, name, boundImpls)
+  | ERecordUpdate(_, record, updates) ->
+    Code.Update(
+      expr(names, scope, record),
+      Stdlib.List.map(updates, fun((n, v)) -> (n, expr(names, scope, v))))
+  | EStatement(_, first, next) -> Code.Seq(expr(names, scope, first), expr(names, scope, next))
+  | ESelf(_) -> Code.Self
+
+
+/// One step of a pipe, with <param acc> as its first argument.
+let pipePart(
+  names: Names,
+  scope: Scope,
+  acc: Code,
+  part: LanguageTools.ProgramTypes.PipeExpr)
+  : Code =
+  match part with
+  | EPipeVariable(_, name, args) ->
+    Code.Apply(variable(scope, name), [ acc, ...all(names, scope, args) ])
+  | EPipeLambda(_, pats, body) ->
+    Code.Apply(
+      Code.MakeLambda(
+        pats,
+        expr(
+          names,
+          bind(scope, Stdlib.List.flatten(Stdlib.List.map(pats, fun p -> letVars(p)))),
+          body)),
+      [ acc ])
+  | EPipeInfix(_, BinOp(op), right, _) ->
+    match op with
+    | BinOpAnd -> Code.And(acc, expr(names, scope, right))
+    | BinOpOr -> Code.Or(acc, expr(names, scope, right))
+  | EPipeInfix(_, InfixFnCall(op), right, implFn) ->
+    infix(names, op, implFn, acc, expr(names, scope, right))
+  | EPipeFnCall(_, name, typeArgs, args, boundImpls) ->
+    namedCall(names, name, boundImpls, typeArgs, [ acc, ...all(names, scope, args) ])
+  | EPipeEnum(_, typeName, caseName, fields) ->
+    match typeHash(names, typeName) with
+    | Ok(t) ->
+      match enumProblem(names, t, caseName, Stdlib.List.length(fields) + 1) with
+      | Some(err) -> fail(err)
+      | None ->
+        let fts = caseFieldTypes(names, t, caseName)
+        Code.MakeEnumChecked(
+          t,
+          caseName,
+          Stdlib.List.zipShortest(fts, [ acc, ...all(names, scope, fields) ]))
+    | Error(err) -> fail(err)
+
+
+/// <param body>, the body of a fn with <param params>.
+let fnBody(names: Names, params: List<String>, body: PT): Code =
+  expr(names, Scope { locals = Dict {}, params = params }, body)
+
+
+/// An expression outside any fn.
+let topLevel(names: Names, e: PT): Code =
+  fnBody(names, [], e)
