@@ -6448,6 +6448,10 @@ and PackageFnCallData =
     /// That builtin's `FastOps` tag, if it is an operator.
     fastOpTag : int voption
 
+    /// No callback parameter, no bounds and not a forwarder: what `Interpreter.tryCallKnown`
+    /// needs of the fn itself.
+    plainEntry : bool
+
     /// Whether the fn is a harmful deprecation on this branch, as of this package generation:
     /// what `isHarmful` answers until a fold moves the generation on (`Interpreter.isHarmfulHere`).
     harmful : struct (Branching.BranchId * int * bool)

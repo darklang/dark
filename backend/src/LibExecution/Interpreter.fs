@@ -2779,6 +2779,19 @@ let private packageFnCallData
     let instructions = List.toArray fn.body.instructions
     let thinWrapper = thinWrapperOf exeState fn
     let paramList = FreeTVars.paramsOfPackage fn
+    // The parameters that take a callback. A named type, like `Check`, may be an
+    // alias of a function type.
+    let fnParams =
+      fn.parameters
+      |> NEList.toList
+      |> List.indexed
+      |> List.choose (fun (i, p) ->
+        let typ =
+          match p.typ with
+          | TCustomType _ -> TypeReference.unwrapAlias exeState.types p.typ
+          | t -> t
+        callbackParam i p.name typ)
+      |> Array.ofList
     let d : PackageFnCallData =
       { instrData =
           { instructions = instructions
@@ -2797,19 +2810,7 @@ let private packageFnCallData
           |> List.map (fun p ->
             { p with typ = withoutAliases exeState.types Set.empty p.typ })
         checkedReturnType = withoutAliases exeState.types Set.empty fn.returnType
-        // The parameters that take a callback. A named type, like `Check`, may be an
-        // alias of a function type.
-        fnParams =
-          fn.parameters
-          |> NEList.toList
-          |> List.indexed
-          |> List.choose (fun (i, p) ->
-            let typ =
-              match p.typ with
-              | TCustomType _ -> TypeReference.unwrapAlias exeState.types p.typ
-              | t -> t
-            callbackParam i p.name typ)
-          |> Array.ofList
+        fnParams = fnParams
         thinWrapper = thinWrapper
         plainPure =
           match thinWrapper with
@@ -2819,6 +2820,8 @@ let private packageFnCallData
           match thinWrapper with
           | ValueSome biFn -> fastOpTagOf biFn.name
           | ValueNone -> ValueNone
+        plainEntry =
+          Array.isEmpty fnParams && thinWrapper.IsNone && List.isEmpty fn.bounds
         harmful =
           // The generation first, so a fold during the lookup leaves this stale, not wrong.
           let generation = exeState.fns.implGeneration ()
@@ -4664,6 +4667,7 @@ let private plainPureCallArgs
 /// Whether each argument in the registers fits its parameter with nothing to bind, and there is
 /// one argument per parameter.
 let rec private argsFitParams
+  (tst : TypeSymbolTable)
   (ps : List<PackageFn.Parameter>)
   (registers : Dval array)
   (reg : Register)
@@ -4672,17 +4676,35 @@ let rec private argsFitParams
   match ps with
   | [] -> false
   | p :: pRest ->
-    TypeChecker.argFitsWithNothingToBind TST.empty p.typ registers[reg]
+    TypeChecker.argFitsWithNothingToBind tst p.typ registers[reg]
     && (match rest with
         | [] -> List.isEmpty pRest
-        | r :: rRest -> argsFitParams pRest registers r rRest)
+        | r :: rRest -> argsFitParams tst pRest registers r rRest)
+
+/// The type variables a package fn's arguments in the registers bind, as `callPackageViaFrame`
+/// infers them.
+let rec private inferPkgRegs
+  (acc : TypeSymbolTable)
+  (ps : List<PackageFn.Parameter>)
+  (registers : Dval array)
+  (reg : Register)
+  (rest : List<Register>)
+  : TypeSymbolTable =
+  match ps with
+  | [] -> acc
+  | p :: pRest ->
+    let acc = inferTVarsFromDval acc p.typ registers[reg]
+    match rest with
+    | [] -> acc
+    | r :: rRest -> inferPkgRegs acc pRest registers r rRest
 
 
 /// A call from the run loop of a package fn already called once, with nothing to it but its
-/// arguments: no type args, nothing applied or captured before, no bounds or type variables, no
-/// callback to check, not a forwarder, and each argument fitting its parameter by its case. Its
-/// frame is built straight from the registers and pushed, or for a self tail call the calling
-/// frame is refilled. `false`, with nothing done, for anything else, which takes the general path.
+/// arguments: no type args, nothing applied or captured before, no bounds, no callback to check,
+/// not a forwarder, and each argument fitting its parameter by its case once its type variables
+/// are inferred. Its frame is built straight from the registers and pushed, or for a self tail
+/// call the calling frame is refilled. `false`, with nothing done, for anything else, which takes
+/// the general path.
 let private tryCallKnown
   (exeState : ExecutionState)
   (vm : VMState)
@@ -4702,13 +4724,21 @@ let private tryCallKnown
     false
   else
     let fn = callData.fn
+    let bound =
+      if not callData.plainEntry || Set.isEmpty callData.freeTVars then
+        TST.empty
+      else
+        inferPkgRegs
+          TST.empty
+          callData.paramList
+          registers
+          newArgRegs.head
+          newArgRegs.tail
     if
-      callData.fnParams.Length > 0
-      || callData.thinWrapper.IsSome
-      || not (List.isEmpty fn.bounds)
-      || not (Set.isEmpty callData.freeTVars)
+      not callData.plainEntry
       || not (
         argsFitParams
+          bound
           callData.checkedParams
           registers
           newArgRegs.head
@@ -4719,8 +4749,14 @@ let private tryCallKnown
       false
     else
       let access = packageEntryAccess exeState callData named pkg currentFrame.access
+      let generic = not (Set.isEmpty callData.freeTVars)
+      let tst =
+        if not generic then currentFrame.typeSymbolTable
+        elif TST.isEmpty currentFrame.typeSymbolTable then bound
+        else calleeTst currentFrame callData.freeTVars bound
       if
         obj.ReferenceEquals(callData.instrData, currentFrame.instrData)
+        && not (generic && FreeTVars.returnHasAny fn)
         && runsInPlace exeState vm currentFrame putResultIn
       then
         refill
@@ -4729,7 +4765,7 @@ let private tryCallKnown
           currentFrame
           fn
           access
-          currentFrame.typeSymbolTable
+          tst
           []
           (ArgSeq.ofNE registers newArgRegs)
         vm.frameToPush <- ValueSome currentFrame
@@ -4740,7 +4776,7 @@ let private tryCallKnown
             vm
             callData
             access
-            currentFrame.typeSymbolTable
+            tst
             []
             putResultIn
             (currentFrame.programCounter + 1)
@@ -4883,7 +4919,12 @@ let private callPackageKnown
     && List.isEmpty fn.bounds
     && Set.isEmpty callData.freeTVars
     && callData.thinWrapper.IsNone
-    && argsFitParams callData.checkedParams registers newArgRegs.head newArgRegs.tail
+    && argsFitParams
+      TST.empty
+      callData.checkedParams
+      registers
+      newArgRegs.head
+      newArgRegs.tail
   then
     let n = NEList.length fn.parameters
     completePackage
