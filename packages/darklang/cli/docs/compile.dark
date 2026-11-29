@@ -49,5 +49,5 @@ Linux x86-64 and arm64, and macOS arm64. Elsewhere, `dark compile` says so.
 The compiler is ~/.darklang/compiler/<commit>/darkc. A release dark for Linux
 writes the one it carries there on the first compile; `scripts/compiler/build`
 builds one. The first compile asks, then prepares its stdlib in cache/: about a
-minute and 150 MB, once per compiler.
+minute and 60 MB, once per compiler.
 """

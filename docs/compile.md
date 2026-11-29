@@ -81,7 +81,7 @@ builds the pinned commit there from source, in Docker, with the OCaml toolchain 
 compiler pins.
 
 The compiler's stdlib is prepared once, by the first compile: about a minute and
-150 MB, in `~/.darklang/compiler/<commit>/cache`. The first compile asks before it
+60 MB, in `~/.darklang/compiler/<commit>/cache`. The first compile asks before it
 prepares anything. Later compiles take a few seconds.
 
 ## Internals

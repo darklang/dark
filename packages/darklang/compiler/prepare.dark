@@ -23,7 +23,7 @@ let availableMemory(): Option<Int64> =
   |> Stdlib.Option.andThen(memAvailable)
 
 
-/// The compiler is about 50 MB and the stdlib about 150 MB, each written beside a partial
+/// The compiler is about 50 MB and the stdlib about 60 MB, each written beside a partial
 /// copy, with room to spare.
 val diskNeeded = 1000000000
 

@@ -34,7 +34,7 @@ let memoryNote(): String =
 let confirmFirstCompile(verbosity: Int64): Bool =
   if Stdlib.Cli.UI.Prompt.canAsk() then
     Stdlib.printError(
-      $"The first compile prepares the compiler's stdlib: about a minute and 150 MB.{memoryNote()} Continue? [Y/n] ")
+      $"The first compile prepares the compiler's stdlib: about a minute and 60 MB.{memoryNote()} Continue? [Y/n] ")
 
     match Stdlib.Cli.Stdin.checkedReadLine() with
     | Ok(Some(typed)) ->
@@ -44,7 +44,7 @@ let confirmFirstCompile(verbosity: Int64): Bool =
   else
     if verbosity >= 0 then
       Stdlib.printErrorLine(
-        $"{preparing} (once per compiler: about a minute and 150 MB).{memoryNote()}")
+        $"{preparing} (once per compiler: about a minute and 60 MB).{memoryNote()}")
     else
       ()
 
