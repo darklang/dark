@@ -2636,13 +2636,6 @@ and [<Struct; CustomEquality; NoComparison>] DvalList =
     else
       Rrb.get (list.start + index - frontCount) list.back
 
-  /// The value at `index`, if there is one.
-  static member tryItem (index : int64) (list : DvalList) : Dval option =
-    if index < 0L || index >= int64 list.count then
-      None
-    else
-      Some(DvalList.item (int index) list)
-
   /// Without the first `n` values.
   static member drop (n : int) (list : DvalList) : DvalList =
     let frontCount = list.FrontCount

@@ -197,7 +197,7 @@ let private sameEverywhere (items : RT.Dval[]) (a : DvalList) (b : DvalList) =
     "serialized bytes"
   Expect.equal (Dval.toDebugString la) (Dval.toDebugString lb) "printed"
   for i in 0 .. items.Length - 1 do
-    Expect.equal (DvalList.tryItem (int64 i) a) (Some items[i]) "getAt"
+    Expect.equal (DvalList.item i a) items[i] "getAt"
 
 // the runtime sometimes allocates on this thread mid-run (I saw a walk make 2,488 bytes
 // once, under load), so warm up and take the least of three runs
