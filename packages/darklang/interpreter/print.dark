@@ -1,0 +1,81 @@
+/// One text form for a value, the same whichever engine made it, so runs can be compared.
+module Darklang.Interpreter.Print
+
+let quote(s: String): String =
+  let escaped =
+    s
+    |> Stdlib.String.replaceAll("\\", "\\\\")
+    |> Stdlib.String.replaceAll("\"", "\\\"")
+    |> Stdlib.String.replaceAll("\n", "\\n")
+
+  "\"" + escaped + "\""
+
+
+let typeName(names: Dict<String, String>, hash: String): String =
+  match Stdlib.Dict.get(names, hash) with
+  | Some(name) -> name
+  | None -> "#" + Stdlib.String.first(hash, 8)
+
+
+let reprAll(names: Dict<String, String>, vs: List<Dval>): String =
+  vs
+  |> Stdlib.List.map(fun v -> repr(names, v))
+  |> Stdlib.String.join(", ")
+
+
+let repr(names: Dict<String, String>, v: Dval): String =
+  match v with
+  | DUnit -> "()"
+  | DBool(b) -> if b then "true" else "false"
+  | DInt8(n) -> $"{n}s8"
+  | DUInt8(n) -> $"{n}u8"
+  | DInt16(n) -> $"{n}s16"
+  | DUInt16(n) -> $"{n}u16"
+  | DInt32(n) -> $"{n}s32"
+  | DUInt32(n) -> $"{n}u32"
+  | DInt64(n) -> $"{n}"
+  | DUInt64(n) -> $"{n}u64"
+  | DInt128(n) -> $"{n}s128"
+  | DUInt128(n) -> $"{n}u128"
+  | DBigInt(n) -> $"{n}z"
+  | DFloat64(f) -> $"{f}"
+  | DFloat32(f) -> $"{f}f32"
+  | DDecimal(d) -> $"{d}dec"
+  | DChar(c) -> "'" + c + "'"
+  | DString(s) -> quote(s)
+  | DDateTime(d) -> $"<datetime {d}>"
+  | DUuid(u) -> $"<uuid {u}>"
+  | DBytes(b) -> "<bytes " + Stdlib.Base16.encode(b) + ">"
+  | DTuple(a, b, rest) -> "(" + reprAll(names, [ a, b, ...rest ]) + ")"
+  | DList(items) -> "[" + reprAll(names, items) + "]"
+  | DDict(entries) ->
+    let shown =
+      entries
+      |> Stdlib.Dict.values
+      |> Stdlib.List.map(fun((k, x)) -> repr(names, k) + ": " + repr(names, x))
+      |> Stdlib.String.join(", ")
+
+    "Dict {" + shown + "}"
+  | DRecord(t, fields) ->
+    let shown =
+      fields
+      |> Stdlib.Dict.toList
+      |> Stdlib.List.map(fun((k, x)) -> k + " = " + repr(names, x))
+      |> Stdlib.String.join(", ")
+
+    typeName(names, t) + " {" + shown + "}"
+  | DEnum(t, caseName, fields) ->
+    let prefix =
+      if Stdlib.List.contains([ "Some", "None", "Ok", "Error" ], caseName) then
+        ""
+      else
+        typeName(names, t) + "."
+
+    let args =
+      match fields with
+      | [] -> ""
+      | _ -> "(" + reprAll(names, fields) + ")"
+
+    prefix + caseName + args
+  | DLambda(_) -> "<fn>"
+  | DFn(_) -> "<fn>"

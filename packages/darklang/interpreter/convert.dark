@@ -1,0 +1,52 @@
+/// Values the F# interpreter made (`LanguageTools.RuntimeTypes.Dval`) as interpreter
+/// values, so both engines' results print the same way.
+module Darklang.Interpreter.Convert
+
+type RTDval = LanguageTools.RuntimeTypes.Dval
+
+
+let typeHash(name: LanguageTools.RuntimeTypes.FQTypeName.FQTypeName): String =
+  match name with
+  | Package(Hash(h)) -> h
+
+
+let fromRT(v: RTDval): Dval =
+  match v with
+  | DUnit -> Dval.DUnit
+  | DBool(b) -> Dval.DBool(b)
+  | DInt8(n) -> Dval.DInt8(n)
+  | DUInt8(n) -> Dval.DUInt8(n)
+  | DInt16(n) -> Dval.DInt16(n)
+  | DUInt16(n) -> Dval.DUInt16(n)
+  | DInt32(n) -> Dval.DInt32(n)
+  | DUInt32(n) -> Dval.DUInt32(n)
+  | DInt64(n) -> Dval.DInt64(n)
+  | DUInt64(n) -> Dval.DUInt64(n)
+  | DInt128(n) -> Dval.DInt128(n)
+  | DUInt128(n) -> Dval.DUInt128(n)
+  | DBigInt(n) -> Dval.DBigInt(n)
+  | DFloat64(f) -> Dval.DFloat64(f)
+  | DFloat32(f) -> Dval.DFloat32(f)
+  | DDecimal(d) -> Dval.DDecimal(d)
+  | DChar(c) -> Dval.DChar(Stdlib.String.fromChar(c))
+  | DString(s) -> Dval.DString(s)
+  | DDateTime(d) -> Dval.DDateTime(d)
+  | DUuid(u) -> Dval.DUuid(u)
+  | DBytes(b) -> Dval.DBytes(b)
+  | DTuple(a, b, rest) ->
+    Dval.DTuple(fromRT(a), fromRT(b), Stdlib.List.map(rest, fun x -> fromRT(x)))
+  | DList(_, items) -> Dval.DList(Stdlib.List.map(items, fun x -> fromRT(x)))
+  | DDict(_, _, entries) ->
+    entries
+    |> Stdlib.Dict.toList
+    |> Stdlib.List.fold(Dict {}, fun(acc, (k, x)) ->
+      let key = fromRT(k)
+      Stdlib.Dict.set(acc, Keys.keyOf(key), (key, fromRT(x))))
+    |> Dval.DDict
+  | DRecord(_, runtimeTypeName, _, fields) ->
+    Dval.DRecord(typeHash(runtimeTypeName), Stdlib.Dict.mapValues(fields, fun x -> fromRT(x)))
+  | DEnum(_, runtimeTypeName, _, caseName, fields) ->
+    Dval.DEnum(typeHash(runtimeTypeName), caseName, Stdlib.List.map(fields, fun x -> fromRT(x)))
+  | DApplicable(_) ->
+    Dval.DFn(NamedFn { callee = Callee.Builtin("<fn>"), boundImpls = [], argsSoFar = [] })
+  | DStreamStub(_) -> Dval.DString("<stream>")

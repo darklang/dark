@@ -1,0 +1,59 @@
+module Darklang.Interpreter.Tests
+
+let eval(code: String): String =
+  Interpreter.Exprs.dark(code)
+
+
+test literals =
+  Stdlib.Test.all(
+    [ eval("1 + 2") |> Stdlib.Test.equal("3")
+      eval("\"a\" + \"b\"") |> Stdlib.Test.equal("\"ab\"")
+      eval("(1, true, 'c')") |> Stdlib.Test.equal("(1, true, 'c')")
+      eval("[1, 2, 3]") |> Stdlib.Test.equal("[1, 2, 3]")
+      eval("3u8 + 4u8") |> Stdlib.Test.equal("7u8")
+      eval("1.5 * 2.0") |> Stdlib.Test.equal("3.0") ])
+
+
+test letsAndMatch =
+  Stdlib.Test.all(
+    [ eval("let (a, b) = (1, 2)\na + b") |> Stdlib.Test.equal("3")
+
+      eval(
+        "match [1, 2, 3] with\n| [x, ...rest] -> x + Stdlib.List.length(rest)\n| [] -> 0")
+      |> Stdlib.Test.equal("3")
+
+      eval(
+        "match Some(4) with\n| Some(n) when n > 3 -> \"big\"\n| _ -> \"small\"")
+      |> Stdlib.Test.equal("\"big\"") ])
+
+
+test lambdasAndPipes =
+  Stdlib.Test.all(
+    [ eval("let k = 10\n[1, 2] |> Stdlib.List.map(fun x -> x + k)")
+      |> Stdlib.Test.equal("[11, 12]")
+
+      eval("5 |> fun x -> x * 2") |> Stdlib.Test.equal("10") ])
+
+
+test stdlib =
+  Stdlib.Test.all(
+    [ eval("Stdlib.String.split(\"a,b\", \",\")")
+      |> Stdlib.Test.equal("[\"a\", \"b\"]")
+
+      eval("Stdlib.Dict.get(Dict { \"a\": 1 }, \"a\")")
+      |> Stdlib.Test.equal("Some(1)")
+
+      eval("Stdlib.List.getAt([1], 5)") |> Stdlib.Test.equal("None")
+
+      eval("$\"n = {1 + 1}\"") |> Stdlib.Test.equal("\"n = 2\"") ])
+
+
+test errors =
+  Stdlib.Test.all(
+    [ eval("1 / 0")
+      |> Stdlib.String.startsWith("error")
+      |> Stdlib.Test.equal(true)
+
+      eval("if 1 then 2 else 3")
+      |> Stdlib.String.startsWith("error")
+      |> Stdlib.Test.equal(true) ])

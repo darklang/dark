@@ -1,0 +1,334 @@
+/// The items a run can reach, read from the store into <type Items>. The interpreter
+/// itself never reads the store: this runs where there is one, and its output is data.
+module Darklang.Interpreter.Load
+
+type PT = LanguageTools.ProgramTypes.Expr
+
+val branchId = SCM.Branch.mainBranchId
+
+
+type Ref =
+  | RFn(String)
+  | RValue(String)
+  | RType(String)
+  | RTrait(String)
+  | RBuiltin(String)
+
+
+type Walk =
+  { fns: Dict<String, PackageFn>
+
+    types: Dict<String, PackageType>
+
+    values: Dict<String, PackageValue>
+
+    /// values in the order they finished, deps first
+    valueOrder: List<String>
+
+    traits: Dict<String, Bool>
+
+    builtins: Dict<String, Int64> }
+
+
+let hashOf(h: LanguageTools.ProgramTypes.Hash): String =
+  match h with
+  | Hash(s) -> s
+
+
+let fnNameRefs(
+  name: LanguageTools.ProgramTypes.NameResolution<LanguageTools.ProgramTypes.FQFnName.FQFnName>,
+  boundImpls: List<LanguageTools.ProgramTypes.FQFnName.BoundImpl>)
+  : List<Ref> =
+  let fromBounds =
+    boundImpls
+    |> Stdlib.List.filterMap(fun b ->
+      match b.choice with
+      | Chosen(r) -> Some(Ref.RFn(hashOf(r.name)))
+      | _ -> None)
+
+  let fromName =
+    match name.resolved with
+    | Ok(r) ->
+      match r.name with
+      | Builtin(b) ->
+        let key = if b.version == 0s32 then b.name else b.name + "_v" + $"{b.version}"
+        [ Ref.RBuiltin(key) ]
+      | Package(h) -> [ Ref.RFn(hashOf(h)) ]
+      | TraitMethod(tm) ->
+        match tm.implFn with
+        | Chosen(r) -> [ Ref.RFn(hashOf(r.name)) ]
+        | _ -> [ Ref.RTrait(hashOf(tm.trait_)) ]
+    | Error(_) -> []
+
+  Stdlib.List.concat(fromName, fromBounds)
+
+
+let typeRefs(
+  name: LanguageTools.ProgramTypes.NameResolution<LanguageTools.ProgramTypes.FQTypeName.FQTypeName>)
+  : List<Ref> =
+  match name.resolved with
+  | Ok(r) ->
+    match r.name with
+    | Package(h) -> [ Ref.RType(hashOf(h)) ]
+  | Error(_) -> []
+
+
+let implRefs(implFn: LanguageTools.ProgramTypes.FQFnName.ImplChoice): List<Ref> =
+  match implFn with
+  | Chosen(r) -> [ Ref.RFn(hashOf(r.name)) ]
+  | _ -> []
+
+
+let refsAll(acc: List<Ref>, es: List<PT>): List<Ref> =
+  Stdlib.List.fold(es, acc, fun(a, e) -> refs(a, e))
+
+
+/// Every item <param e> names, added to <param acc>.
+let refs(acc: List<Ref>, e: PT): List<Ref> =
+  match e with
+  | EString(_, segments) ->
+    Stdlib.List.fold(segments, acc, fun(a, s) ->
+      match s with
+      | StringText(_) -> a
+      | StringInterpolation(inner) -> refs(a, inner))
+  | EList(_, items) -> refsAll(acc, items)
+  | EDict(_, entries) -> Stdlib.List.fold(entries, acc, fun(a, (k, v)) -> refs(refs(a, k), v))
+  | ETuple(_, a, b, rest) -> refsAll(acc, [ a, b, ...rest ])
+  | ERecord(_, typeName, _, fields) ->
+    Stdlib.List.fold(fields, Stdlib.List.concat(typeRefs(typeName), acc), fun(a, (_, v)) ->
+      refs(a, v))
+  | EEnum(_, typeName, _, _, fields) -> refsAll(Stdlib.List.concat(typeRefs(typeName), acc), fields)
+  | ELet(_, _, value, body) -> refs(refs(acc, value), body)
+  | ERecordFieldAccess(_, r, _) -> refs(acc, r)
+  | EValue(_, name) ->
+    match name.resolved with
+    | Ok(r) ->
+      match r.name with
+      | Package(h) -> [ Ref.RValue(hashOf(h)), ...acc ]
+      | Builtin(b) -> [ Ref.RBuiltin("value:" + b.name), ...acc ]
+    | Error(_) -> acc
+  | EUnwrap(_, inner) -> refs(acc, inner)
+  | EIf(_, c, t, el) ->
+    let acc = refs(refs(acc, c), t)
+    match el with
+    | Some(x) -> refs(acc, x)
+    | None -> acc
+  | EMatch(_, arg, cases) ->
+    Stdlib.List.fold(cases, refs(acc, arg), fun(a, c) ->
+      let a = refs(a, c.rhs)
+      match c.whenCondition with
+      | Some(g) -> refs(a, g)
+      | None -> a)
+  | EPipe(_, lhs, parts) ->
+    Stdlib.List.fold(parts, refs(acc, lhs), fun(a, p) ->
+      match p with
+      | EPipeVariable(_, _, args) -> refsAll(a, args)
+      | EPipeLambda(_, _, body) -> refs(a, body)
+      | EPipeInfix(_, _, rhs, implFn) -> refs(Stdlib.List.concat(implRefs(implFn), a), rhs)
+      | EPipeFnCall(_, name, _, args, boundImpls) ->
+        refsAll(Stdlib.List.concat(fnNameRefs(name, boundImpls), a), args)
+      | EPipeEnum(_, typeName, _, fields) ->
+        refsAll(Stdlib.List.concat(typeRefs(typeName), a), fields))
+  | EInfix(_, _, l, r, implFn) -> refs(refs(Stdlib.List.concat(implRefs(implFn), acc), l), r)
+  | ELambda(_, _, body) -> refs(acc, body)
+  | EApply(_, f, _, args) -> refsAll(refs(acc, f), args)
+  | EFnName(_, name, boundImpls, _) -> Stdlib.List.concat(fnNameRefs(name, boundImpls), acc)
+  | ERecordUpdate(_, r, updates) ->
+    Stdlib.List.fold(updates, refs(acc, r), fun(a, (_, v)) -> refs(a, v))
+  | EStatement(_, a, b) -> refs(refs(acc, a), b)
+  | _ -> acc
+
+
+let emptyWalk(): Walk =
+  Walk
+    { fns = Dict {}
+      types = Dict {}
+      values = Dict {}
+      valueOrder = []
+      traits = Dict {}
+      builtins = Dict {} }
+
+
+let visitAll(w: Walk, rs: List<Ref>): Walk =
+  Stdlib.List.fold(rs, w, fun(w, r) -> visit(w, r))
+
+
+let visit(w: Walk, r: Ref): Walk =
+  match r with
+  | RBuiltin(name) ->
+    let n = Stdlib.Dict.get(w.builtins, name) |> Stdlib.Option.withDefault(0)
+    { w with builtins = Stdlib.Dict.set(w.builtins, name, n + 1) }
+  | RFn(h) ->
+    if Stdlib.Dict.containsKey(w.fns, h) then
+      w
+    else
+      match LanguageTools.PackageManager.Function.get(LanguageTools.ProgramTypes.Hash.Hash(h)) with
+      | Some(fn) -> visitAll({ w with fns = Stdlib.Dict.set(w.fns, h, fn) }, refs([], fn.body))
+      | None -> w
+  | RValue(h) ->
+    if Stdlib.Dict.containsKey(w.values, h) then
+      w
+    else
+      match LanguageTools.PackageManager.Value.get(LanguageTools.ProgramTypes.Hash.Hash(h)) with
+      | Some(v) ->
+        let w = visitAll({ w with values = Stdlib.Dict.set(w.values, h, v) }, refs([], v.body))
+        { w with valueOrder = [ h, ...w.valueOrder ] }
+      | None -> w
+  | RType(h) ->
+    if Stdlib.Dict.containsKey(w.types, h) then
+      w
+    else
+      match LanguageTools.PackageManager.Type.get(LanguageTools.ProgramTypes.Hash.Hash(h)) with
+      | Some(t) ->
+        let w = { w with types = Stdlib.Dict.set(w.types, h, t) }
+        match t.declaration.definition with
+        | Alias(TCustomType(name, _)) -> visitAll(w, typeRefs(name))
+        | _ -> w
+      | None -> w
+  | RTrait(h) ->
+    if Stdlib.Dict.containsKey(w.traits, h) then
+      w
+    else
+      let w = { w with traits = Stdlib.Dict.set(w.traits, h, true) }
+      LanguageTools.PackageManager.Trait.impls(branchId, LanguageTools.ProgramTypes.Hash.Hash(h))
+      |> Stdlib.List.fold(w, fun(w, c) ->
+        visitAll(
+          w,
+          c.methods
+          |> Stdlib.Dict.values
+          |> Stdlib.List.map(fun m -> Ref.RFn(LanguageTools.RuntimeTypes.hashToString(m)))))
+
+
+let selfType(t: LanguageTools.RuntimeTypes.TypeReference): SelfType =
+  match t with
+  | TVariable(_) -> SelfType.Any
+  | TList(_) -> SelfType.ListOf
+  | TDict(_, _) -> SelfType.DictOf
+  | TTuple(_, _, rest) -> SelfType.TupleOf(Stdlib.List.length(rest) + 2)
+  | TFn(_, _) -> SelfType.FnOf
+  | TCustomType(name, _) ->
+    match name.resolved with
+    | Ok(Package(h)) -> SelfType.Custom(LanguageTools.RuntimeTypes.hashToString(h))
+    | _ -> SelfType.Any
+  | TUnit -> SelfType.Named("Unit")
+  | TBool -> SelfType.Named("Bool")
+  | TInt8 -> SelfType.Named("Int8")
+  | TUInt8 -> SelfType.Named("UInt8")
+  | TInt16 -> SelfType.Named("Int16")
+  | TUInt16 -> SelfType.Named("UInt16")
+  | TInt32 -> SelfType.Named("Int32")
+  | TUInt32 -> SelfType.Named("UInt32")
+  | TInt64 -> SelfType.Named("Int64")
+  | TUInt64 -> SelfType.Named("UInt64")
+  | TInt128 -> SelfType.Named("Int128")
+  | TUInt128 -> SelfType.Named("UInt128")
+  | TBigInt -> SelfType.Named("BigInt")
+  | TFloat64 -> SelfType.Named("Float64")
+  | TFloat32 -> SelfType.Named("Float32")
+  | TDecimal -> SelfType.Named("Decimal")
+  | TChar -> SelfType.Named("Char")
+  | TString -> SelfType.Named("String")
+  | TDateTime -> SelfType.Named("DateTime")
+  | TUuid -> SelfType.Named("Uuid")
+  | TBytes -> SelfType.Named("Bytes")
+  | TStream(_) -> SelfType.Named("Stream")
+
+
+let impls(w: Walk): List<Impl> =
+  w.traits
+  |> Stdlib.Dict.keys
+  |> Stdlib.List.map(fun h ->
+    LanguageTools.PackageManager.Trait.impls(branchId, LanguageTools.ProgramTypes.Hash.Hash(h))
+    |> Stdlib.List.map(fun c ->
+      Impl
+        { trait_ = h
+          self = selfType(c.self)
+          methods =
+            c.methods
+            |> Stdlib.Dict.toList
+            |> Stdlib.List.map(fun((m, fh)) -> (m, LanguageTools.RuntimeTypes.hashToString(fh))) }))
+  |> Stdlib.List.flatten
+
+
+let typeFind(owner: String, modules: List<String>, name: String): String =
+  LanguageTools.PackageManager.Type.find(
+    branchId,
+    LanguageTools.ProgramTypes.PackageLocation { owner = owner, modules = modules, name = name })
+  |> Stdlib.Option.map(fun h -> hashOf(h))
+  |> Stdlib.Option.withDefault("")
+
+
+let operators(): List<(String * String * String)> =
+  [ LanguageTools.ProgramTypes.InfixFnName.ArithmeticPlus
+    LanguageTools.ProgramTypes.InfixFnName.ArithmeticMinus
+    LanguageTools.ProgramTypes.InfixFnName.ArithmeticMultiply
+    LanguageTools.ProgramTypes.InfixFnName.ArithmeticDivide
+    LanguageTools.ProgramTypes.InfixFnName.ArithmeticModulo
+    LanguageTools.ProgramTypes.InfixFnName.ArithmeticPower
+    LanguageTools.ProgramTypes.InfixFnName.BitwiseAnd
+    LanguageTools.ProgramTypes.InfixFnName.BitwiseOr
+    LanguageTools.ProgramTypes.InfixFnName.BitwiseXor
+    LanguageTools.ProgramTypes.InfixFnName.ShiftLeft
+    LanguageTools.ProgramTypes.InfixFnName.ShiftRight
+    LanguageTools.ProgramTypes.InfixFnName.ComparisonGreaterThan
+    LanguageTools.ProgramTypes.InfixFnName.ComparisonGreaterThanOrEqual
+    LanguageTools.ProgramTypes.InfixFnName.ComparisonLessThan
+    LanguageTools.ProgramTypes.InfixFnName.ComparisonLessThanOrEqual ]
+  |> Stdlib.List.filterMap(fun op ->
+    LanguageTools.PackageManager.Trait.operatorTrait(
+      LanguageTools.ProgramTypes.Operator.OpInfix(op))
+    |> Stdlib.Option.map(fun((t, m)) -> (Eval.infixBuiltin(op), hashOf(t), m)))
+
+
+/// Types the builtins table builds values of, by full name.
+let namedTypes(): List<(String * String)> =
+  [ ([ "Stdlib", "BigInt" ], "ParseError")
+    ([ "Stdlib", "Float64" ], "ParseError")
+    ([ "Stdlib", "Float32" ], "ParseError")
+    ([ "Stdlib", "DateTime" ], "ParseError")
+    ([ "Stdlib", "Uuid" ], "ParseError") ]
+  |> Stdlib.List.map(fun((modules, name)) ->
+    (
+      Stdlib.String.join([ "Darklang", ...modules, name ], "."),
+      typeFind("Darklang", modules, name)))
+
+
+let typeNames(w: Walk): List<(String * String)> =
+  w.types
+  |> Stdlib.Dict.keys
+  |> Stdlib.List.filterMap(fun h ->
+    LanguageTools.PackageManager.Type.locations(branchId, LanguageTools.ProgramTypes.Hash.Hash(h))
+    |> Stdlib.List.head
+    |> Stdlib.Option.map(fun loc ->
+      (h, Stdlib.String.join([ loc.owner, ...loc.modules ], ".") + "." + loc.name)))
+
+
+/// The items reachable from <param exprs>.
+let walk(exprs: List<PT>): Walk =
+  let w = emptyWalk()
+  let roots = refsAll([], exprs)
+  let w = visitAll(w, roots)
+  // what builtins return: Option and Result
+  visitAll(
+    w,
+    [ Ref.RType(typeFind("Darklang", [ "Stdlib", "Option" ], "Option"))
+      Ref.RType(typeFind("Darklang", [ "Stdlib", "Result" ], "Result")) ]
+    |> Stdlib.List.concat(namedTypes() |> Stdlib.List.map(fun((_, h)) -> Ref.RType(h))))
+
+
+let items(w: Walk): Items =
+  Items
+    { fns = Stdlib.Dict.values(w.fns)
+      types = Stdlib.Dict.values(w.types)
+      values =
+        w.valueOrder
+        |> Stdlib.List.reverse
+        |> Stdlib.List.filterMap(fun h -> Stdlib.Dict.get(w.values, h))
+      impls = impls(w)
+      typeNames = typeNames(w)
+      wellKnown =
+        WellKnown
+          { option = typeFind("Darklang", [ "Stdlib", "Option" ], "Option")
+            result = typeFind("Darklang", [ "Stdlib", "Result" ], "Result")
+            operators = operators()
+            types = namedTypes() } }

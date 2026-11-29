@@ -1,0 +1,55 @@
+/// Which values an impl is for, for picking a trait impl by the value it is called on.
+module Darklang.Interpreter.Types
+
+let named(v: Dval): String =
+  match v with
+  | DUnit -> "Unit"
+  | DBool(_) -> "Bool"
+  | DInt8(_) -> "Int8"
+  | DUInt8(_) -> "UInt8"
+  | DInt16(_) -> "Int16"
+  | DUInt16(_) -> "UInt16"
+  | DInt32(_) -> "Int32"
+  | DUInt32(_) -> "UInt32"
+  | DInt64(_) -> "Int64"
+  | DUInt64(_) -> "UInt64"
+  | DInt128(_) -> "Int128"
+  | DUInt128(_) -> "UInt128"
+  | DBigInt(_) -> "BigInt"
+  | DFloat64(_) -> "Float64"
+  | DFloat32(_) -> "Float32"
+  | DDecimal(_) -> "Decimal"
+  | DChar(_) -> "Char"
+  | DString(_) -> "String"
+  | DDateTime(_) -> "DateTime"
+  | DUuid(_) -> "Uuid"
+  | DBytes(_) -> "Bytes"
+  | _ -> ""
+
+
+let fits(ctx: Ctx, t: SelfType, v: Dval): Bool =
+  match t with
+  | Any -> true
+  | Named(name) -> named(v) == name
+  | ListOf ->
+    match v with
+    | DList(_) -> true
+    | _ -> false
+  | DictOf ->
+    match v with
+    | DDict(_) -> true
+    | _ -> false
+  | TupleOf(n) ->
+    match v with
+    | DTuple(_, _, rest) -> Stdlib.List.length(rest) + 2 == n
+    | _ -> false
+  | FnOf ->
+    match v with
+    | DLambda(_) -> true
+    | DFn(_) -> true
+    | _ -> false
+  | Custom(h) ->
+    match v with
+    | DRecord(t, _) -> t == Eval.resolveAlias(ctx, h)
+    | DEnum(t, _, _) -> t == Eval.resolveAlias(ctx, h)
+    | _ -> false
