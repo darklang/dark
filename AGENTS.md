@@ -314,8 +314,7 @@ the files changed against main, or all of them when the formatter changed; `--al
 a header that fits in 100 columns is on one line, a short `if` is inline, enum cases go one
 per line, and blank lines inside a body follow from what the statements are. Comments stay
 where you put them. It never changes what the code means: formatting `packages/` leaves every
-hash as it was, and CI checks that. `scripts/formatting/dark-format-skip` lists what it leaves as
-written: the language tests, which exist to parse each way of writing a construct.
+hash as it was, and CI checks that.
 
 Don't take a Bool that callers pass as a bare `true`/`false`; use a two-case enum named
 for what it means (see #6150). `backend/tests/bool-flag-sites.txt` lists the calls left, and a

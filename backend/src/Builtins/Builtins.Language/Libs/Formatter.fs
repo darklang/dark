@@ -621,24 +621,60 @@ let private spreads
 /// How each plain string and char literal was written, quotes included, by node id, and which
 /// calls were written as `-x` or `~x`: lowering
 /// keeps only the text, and `"\u001b"` should print back as `"\u001b"`, not as another escape.
+/// Also each lambda written as an operator, `(+)`, and, keyed `fun <id>`, the parameters of each
+/// one written with a blank `___`, which lowering drops.
 let private spellings
   (tokens : Lex.SpannedToken[])
   (ranges : Ranges)
   : List<string * Dval> =
+  let indexAt = System.Collections.Generic.Dictionary<int64, int>()
+  tokens |> Array.iteri (fun i t -> indexAt[packed t.range.start] <- i)
+  // The parameters after the `fun` at <param i>, as written, if one of them is `___`.
+  let blankParams (i : int) : Option<string> =
+    let rec arrow (j : int) (depth : int) =
+      if j >= tokens.Length then
+        None
+      else
+        match tokens[j].token with
+        | Tok.TLParen -> arrow (j + 1) (depth + 1)
+        | Tok.TRParen -> arrow (j + 1) (depth - 1)
+        | Tok.TArrow when depth = 0 -> Some j
+        | _ -> arrow (j + 1) depth
+    match arrow (i + 1) 0 with
+    | Some j when tokens[i + 1 .. j - 1] |> Array.exists (fun t -> t.text = "___") ->
+      let text =
+        tokens[i + 1 .. j - 1]
+        |> Array.map (fun t -> if t.token = Tok.TComma then ", " else t.text)
+        |> String.concat ""
+      Some(if text.StartsWith("(") then text else " " + text)
+    | _ -> None
   ranges
-  |> Seq.choose (fun kv ->
+  |> Seq.collect (fun kv ->
     match tokenStartingAt tokens kv.Value.start with
     | Some t ->
       let whole = t.range.end_ = kv.Value.end_
+      let i = indexAt[packed t.range.start]
       match t.token with
       | Tok.TStringLit _ when whole && not (t.text.StartsWith("\"\"\"")) ->
-        Some(string kv.Key, DString t.text)
-      | Tok.TCharLit _ when whole -> Some(string kv.Key, DString t.text)
+        [ (string kv.Key, DString t.text) ]
+      | Tok.TCharLit _ when whole -> [ (string kv.Key, DString t.text) ]
       // `-x` and `~x` lower to a call of the trait method; the call starts at the operator.
       | Tok.TMinus
-      | Tok.TBitNot -> Some(string kv.Key, DString t.text)
-      | _ -> None
-    | None -> None)
+      | Tok.TBitNot -> [ (string kv.Key, DString t.text) ]
+      // `(+)` lowers to `fun(a, b) -> a + b`, which spans the brackets.
+      | Tok.TLParen when
+        i + 2 < tokens.Length
+        && tokens[i + 2].token = Tok.TRParen
+        && tokens[i + 2].range.end_ = kv.Value.end_
+        && not (tokens[i + 1].text |> Seq.exists System.Char.IsLetterOrDigit)
+        ->
+        [ (string kv.Key, DString("(" + tokens[i + 1].text + ")")) ]
+      | Tok.TFun ->
+        match blankParams i with
+        | Some text -> [ ($"fun {kv.Key}", DString text) ]
+        | None -> []
+      | _ -> []
+    | None -> [])
   |> List.ofSeq
 
 

@@ -1,7 +1,7 @@
 module Darklang.Language.Tests.AlternateSpellings
 
-// Tests of a construct written a way `dark format` rewrites: an operator as a function (`(+)`)
-// and an empty `___` parameter. The skip list keeps this file as written.
+// Tests of other ways to write a construct: an operator as a function (`(+)`) and an empty `___`
+// parameter. `dark format` keeps both as written.
 
 test lambdasAndOperators =
   Stdlib.Test.all(
