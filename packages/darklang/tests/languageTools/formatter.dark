@@ -426,6 +426,49 @@ test aCommentAboveAnElseKeepsTheFnsHash =
   |> Stdlib.Test.equal(Ok(None))
 
 
+// A comment above a list's `]` stays there, under the last item.
+val commentAboveListEnd =
+  """module Darklang.Tests.FormatSample
+
+let parts(name: String): List<String> =
+  [ "Missing field "
+    name
+    // " in "
+    // typeName
+    ]
+"""
+
+
+test placesACommentAboveAListsEnd =
+  LanguageTools.Formatter.source(
+    SCM.Branch.mainBranchId,
+    100,
+    commentAboveListEnd)
+  |> Stdlib.Result.map(fun f -> (f.text, f.asWritten))
+  |> Stdlib.Test.equal(
+    Ok(
+      (
+        """module Darklang.Tests.FormatSample
+
+let parts(name: String): List<String> =
+  [ "Missing field "
+    name
+    // " in "
+    // typeName
+    ]
+""",
+        [])))
+
+
+test aCommentAboveAListsEndKeepsTheFnsHash =
+  LanguageTools.Formatter.parse(commentAboveListEnd)
+  |> Stdlib.Result.map(fun file ->
+    LanguageTools.Formatter.meaningChange(
+      file,
+      "module Darklang.Tests.FormatSample\n\nlet parts(name: String): List<String> =\n  [ \"Missing field \"\n    name\n    // \" in \"\n    // typeName\n    ]\n"))
+  |> Stdlib.Test.equal(Ok(None))
+
+
 // A `let` inside a list keeps its parentheses, or the items after it would be lines of its block.
 val letInList =
   """module Darklang.Tests.FormatSample
