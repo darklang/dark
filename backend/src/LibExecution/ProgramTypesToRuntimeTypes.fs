@@ -9,7 +9,7 @@ module VT = ValueType
 module PT = ProgramTypes
 
 module Hash =
-  let toRT (PT.Hash h) : RT.Hash = RT.Hash h
+  let toRT (PT.Hash h) : RT.Hash = RT.Hash(System.String.Intern h)
 
 module FQTypeName =
   module Package =
