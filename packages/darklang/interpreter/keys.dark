@@ -1,0 +1,24 @@
+/// Dict keys. A dict is keyed by text made from each key, in an order that agrees with
+/// how the F# interpreter sorts a dict's keys for the common key types.
+module Darklang.Interpreter.Keys
+
+let int64Key(n: Int64): String =
+  if n < 0 then
+    "0" + Stdlib.String.padStart($"{n + 9223372036854775807 + 1}", '0', 19)
+  else
+    "1" + Stdlib.String.padStart($"{n}", '0', 19)
+
+
+let keyOf(v: Dval): String =
+  match v with
+  | DString(s) -> s
+  | DChar(c) -> c
+  | DBool(b) -> if b then "true" else "false"
+  | DInt64(n) -> int64Key(n)
+  | DInt8(n) -> int64Key(Stdlib.Int8.toInt64(n))
+  | DInt16(n) -> int64Key(Stdlib.Int16.toInt64(n))
+  | DInt32(n) -> int64Key(Stdlib.Int32.toInt64(n))
+  | DUInt8(n) -> int64Key(Stdlib.UInt8.toInt64(n))
+  | DUInt16(n) -> int64Key(Stdlib.UInt16.toInt64(n))
+  | DUInt32(n) -> int64Key(Stdlib.UInt32.toInt64(n))
+  | _ -> Print.repr(Dict {}, v)

@@ -1,0 +1,37 @@
+module Darklang.Interpreter.Errors
+
+let toText(names: Dict<String, String>, e: RuntimeError): String =
+  let show = fun v -> Print.repr(names, v)
+  match e with
+  | VariableNotFound(name) -> $"there is no variable named `{name}`"
+  | FnNotFound(hash) -> $"fn {hash} is not in the items"
+  | ValueNotFound(hash) -> $"value {hash} is not in the items"
+  | TypeNotFound(hash) -> $"type {hash} is not in the items"
+  | NameNotResolved(name) -> "`" + Stdlib.String.join(name, ".") + "` was not resolved when saved"
+  | BuiltinNotYet(name) -> $"builtin {name} is not in the interpreter's table yet"
+  | BuiltinArgs(name, args) ->
+    "builtin "
+    + name
+    + " can't take ("
+    + (args
+       |> Stdlib.List.map(show)
+       |> Stdlib.String.join(", "))
+    + ")"
+  | WrongArgCount(expected, actual) -> $"expected {expected} arguments, got {actual}"
+  | NotAFunction(v) -> show(v) + " is not a function"
+  | ConditionNotBool(v) -> show(v) + " is not a Bool"
+  | MatchUnmatched(v) -> "no case matched " + show(v)
+  | LetPatternMismatch(v) -> show(v) + " doesn't fit the let pattern"
+  | FieldNotFound(field) -> $"no field `{field}`"
+  | NotARecord(v) -> show(v) + " is not a record"
+  | NonStringInInterpolation(v) -> show(v) + " is not a String"
+  | UnwrapNeedsOptionOrResult(v) -> "`?` needs an Option or Result, got " + show(v)
+  | StatementNotUnit(v) -> show(v) + " is not Unit, in a statement"
+  | NoImpl(trait_, method_) -> $"no impl of {method_} (trait {trait_}) for the value"
+  | BadLiteral(text) -> $"bad literal {text}"
+  | MismatchedData(expected, v) -> show(v) + " is not a " + expected + " like the items before it"
+  | UnsupportedKey(k) -> show(k) + " can't be a dict key"
+  | NaNKey(k) -> show(k) + " holds a NaN, so it can't be a dict key"
+  | Builtin(name, error) -> name + ": " + error
+  | NotYet(what) -> "not yet: " + what
+  | NotAllowed(builtin, effect) -> $"{builtin} needs {effect}, which this run was not given"

@@ -1,0 +1,270 @@
+/// A Dark interpreter written in Dark. It walks ProgramTypes directly, the same items
+/// darkc compiles, so the F# interpreter and darkc can both run it. It reads nothing from
+/// the store: the items it may call come in as data (<type Items>).
+module Darklang.Interpreter
+
+type Expr = LanguageTools.ProgramTypes.Expr
+
+type LetPattern = LanguageTools.ProgramTypes.LetPattern
+
+type MatchPattern = LanguageTools.ProgramTypes.MatchPattern
+
+type PackageFn = LanguageTools.ProgramTypes.PackageFn.PackageFn
+
+type PackageType = LanguageTools.ProgramTypes.PackageType.PackageType
+
+type PackageValue = LanguageTools.ProgramTypes.PackageValue.PackageValue
+
+
+/// One impl of a trait, for calls nobody chose an impl for: the type it is for and the
+/// fn behind each method.
+type Impl =
+  { trait_: String
+    self: SelfType
+    methods: List<(String * String)> }
+
+
+/// What an impl is for, as far as picking it by a value goes.
+type SelfType =
+  | Any
+
+  /// a builtin type by name: `Int64`, `String`, ...
+  | Named(String)
+
+  | ListOf
+
+  | DictOf
+
+  | TupleOf(Int64)
+
+  | FnOf
+
+  | Custom(String)
+
+
+/// What a call worked out for one of the callee's bounds: the impl of `trait_.method_`
+/// for the callee's type param `param`.
+type BoundImpl =
+  { param: String
+    trait_: String
+    method_: String
+    fnHash: String }
+
+
+/// What a package fn's body runs in: its args (`EArg`), itself (`ESelf`) and the impls
+/// its caller chose for its bounds.
+type Frame =
+  { fn: Option<String>
+    args: List<Dval>
+    boundImpls: List<BoundImpl> }
+
+
+type Lambda =
+  { pats: List<LetPattern>
+
+    body: Expr
+
+    env: Dict<String, Dval>
+
+    frame: Frame
+
+    /// `let f = fun ...`: the name the body calls itself by
+    selfName: Option<String> }
+
+
+type Callee =
+  | Package(String)
+
+  | Builtin(String)
+
+  /// a trait method nobody chose an impl for; picked by the first argument's type
+  | TraitMethod(trait_: String, method_: String)
+
+
+type NamedFn =
+  { callee: Callee
+    boundImpls: List<BoundImpl>
+    argsSoFar: List<Dval> }
+
+
+type Dval =
+  | DUnit
+
+  | DBool(Bool)
+
+  | DInt8(Int8)
+
+  | DUInt8(UInt8)
+
+  | DInt16(Int16)
+
+  | DUInt16(UInt16)
+
+  | DInt32(Int32)
+
+  | DUInt32(UInt32)
+
+  | DInt64(Int64)
+
+  | DUInt64(UInt64)
+
+  | DInt128(Int128)
+
+  | DUInt128(UInt128)
+
+  | DBigInt(BigInt)
+
+  | DFloat64(Float64)
+
+  | DFloat32(Float32)
+
+  | DDecimal(Decimal)
+
+  | DChar(String)
+
+  | DString(String)
+
+  | DDateTime(DateTime)
+
+  | DUuid(Uuid)
+
+  | DBytes(Bytes)
+
+  | DTuple(Dval, Dval, List<Dval>)
+
+  | DList(List<Dval>)
+
+  /// keyed by <fn Dict.keyOf> of each key, which keeps the order the F# dict sorts by
+  | DDict(Dict<String, (Dval * Dval)>)
+
+  | DRecord(typeName: String, fields: Dict<String, Dval>)
+
+  | DEnum(typeName: String, caseName: String, fields: List<Dval>)
+
+  | DLambda(Lambda)
+
+  | DFn(NamedFn)
+
+
+type RuntimeError =
+  | VariableNotFound(name: String)
+
+  | FnNotFound(hash: String)
+
+  | ValueNotFound(hash: String)
+
+  | TypeNotFound(hash: String)
+
+  | NameNotResolved(name: List<String>)
+
+  | BuiltinNotYet(name: String)
+
+  | BuiltinArgs(name: String, args: List<Dval>)
+
+  | WrongArgCount(expected: Int64, actual: Int64)
+
+  | NotAFunction(value: Dval)
+
+  | ConditionNotBool(value: Dval)
+
+  | MatchUnmatched(value: Dval)
+
+  | LetPatternMismatch(value: Dval)
+
+  | FieldNotFound(field: String)
+
+  | NotARecord(value: Dval)
+
+  | NonStringInInterpolation(value: Dval)
+
+  | UnwrapNeedsOptionOrResult(value: Dval)
+
+  | StatementNotUnit(value: Dval)
+
+  | NoImpl(trait_: String, method_: String)
+
+  | BadLiteral(text: String)
+
+  /// a list item or dict entry of another type than the ones before it
+  | MismatchedData(expected: String, value: Dval)
+
+  | UnsupportedKey(key: Dval)
+
+  | NaNKey(key: Dval)
+
+  /// what a builtin reports as an error of its own: division by zero, an index out of range
+  | Builtin(name: String, error: String)
+
+  /// a feature this interpreter can't run yet
+  | NotYet(what: String)
+
+  /// an effect the run was not given
+  | NotAllowed(builtin: String, effect: String)
+
+
+/// Why evaluation stopped early: an error, or `?` returning from the fn or lambda.
+type Stop =
+  | Raise(RuntimeError)
+  | Return(Dval)
+
+
+/// Hashes the interpreter needs to build values builtins return.
+type WellKnown =
+  { option: String
+
+    result: String
+
+    /// (operator's builtin name, trait hash, method name) for each operator that is a trait method
+    operators: List<(String * String * String)>
+
+    /// `Darklang.Stdlib.BigInt.ParseError` -> its hash, for the types builtins build
+    types: List<(String * String)> }
+
+
+/// The items a run may reach, as data. Values come deps first.
+type Items =
+  { fns: List<PackageFn>
+
+    types: List<PackageType>
+
+    values: List<PackageValue>
+
+    impls: List<Impl>
+
+    /// hash -> `Owner.Module.name`, for showing values
+    typeNames: List<(String * String)>
+
+    wellKnown: WellKnown }
+
+
+type Builtin = (Ctx, List<Dval>) -> Result<Dval, Stop>
+
+
+type Ctx =
+  { fns: Dict<String, PackageFn>
+
+    types: Dict<String, PackageType>
+
+    values: Dict<String, Dval>
+
+    /// why a value could not be evaluated
+    valueErrors: Dict<String, RuntimeError>
+
+    impls: List<Impl>
+
+    typeNames: Dict<String, String>
+
+    namedTypes: Dict<String, String>
+
+    /// fns whose body only passes their args on to a builtin: fn hash -> builtin
+    forwarders: Dict<String, String>
+
+    wellKnown: WellKnown
+
+    builtins: Dict<String, Builtin>
+
+    /// builtin -> the effect it has; a builtin not here is pure
+    effects: Dict<String, String>
+
+    /// the effects this run may have
+    allowed: List<String> }

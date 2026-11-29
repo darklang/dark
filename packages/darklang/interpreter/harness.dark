@@ -1,0 +1,86 @@
+/// Runs a corpus through the interpreter and says, per case, whether it gave what the
+/// F# interpreter gave. Reads the corpus as JSON on stdin, so the same fn runs under the
+/// F# interpreter and as a darkc executable.
+module Darklang.Interpreter.Harness
+
+type Case =
+  { name: String
+
+    body: Expr
+
+    /// what the F# interpreter gives: `pass`, `error` for a test that expects one, or a value
+    /// as <fn Print.repr> shows it
+    expected: String }
+
+
+type Corpus =
+  { items: Items
+    cases: List<Case> }
+
+
+/// Whether <param v> is a passing `Stdlib.Test.Result`: `Pass`, or rows that all passed.
+let passed(v: Dval): Bool =
+  match v with
+  | DEnum(_, caseName, fields) ->
+    if caseName == "Pass" then
+      true
+    else if caseName == "Rows" then
+      match fields with
+      | [DList(rows)] ->
+        Stdlib.List.all(rows, fun row ->
+          match row with
+          | DTuple(_, r, []) -> passed(r)
+          | _ -> false)
+      | _ -> false
+    else
+      false
+  | _ -> false
+
+
+/// `pass` for a passing test result, `error: ...`, or the value.
+let runCase(ctx: Ctx, body: Expr): String =
+  match Eval.returned(Eval.eval(ctx, Eval.emptyFrame(), Dict {}, body)) with
+  | Ok(v) -> if passed(v) then "pass" else Print.repr(ctx.typeNames, v)
+  | Error(Raise(e)) -> "error: " + Errors.toText(ctx.typeNames, e)
+  | Error(Return(v)) -> Print.repr(ctx.typeNames, v)
+
+
+let lineFor(index: Int64, c: Case, actual: String): String =
+  let verdict = if Stdlib.String.startsWith(actual, "error") then "error" else actual
+  if verdict == c.expected then
+    $"{index}\tsame\t{c.name}"
+  else
+    $"{index}\tdiff\t{c.name}\t{actual}"
+
+
+let runFrom(ctx: Ctx, cases: List<Case>, index: Int64, from: Int64): Unit =
+  match cases with
+  | [] -> ()
+  | [c, ...rest] ->
+    if index >= from then Stdlib.printLine(lineFor(index, c, runCase(ctx, c.body)))
+    runFrom(ctx, rest, index + 1, from)
+
+
+/// `main [from]`: the corpus on stdin, one line per case from case <param from> on.
+let main(args: List<String>): Int64 =
+  let from =
+    args
+    |> Stdlib.List.head
+    |> Stdlib.Option.andThen(fun s -> Stdlib.Int64.parse(s) |> Stdlib.Result.toOption)
+    |> Stdlib.Option.withDefault(0)
+
+  match Stdlib.Cli.Stdin.readAll() with
+  | Error(e) ->
+    Stdlib.printLine(e)
+    1
+  | Ok(text) ->
+    match Stdlib.Json.parse<Corpus>(text) with
+    | Ok(corpus) ->
+      Stdlib.printLine($"start {Stdlib.List.length(corpus.cases)}")
+      let ctx = Eval.prepare(corpus.items, [])
+      runFrom(ctx, corpus.cases, 0, from)
+      Stdlib.printLine($"done {Stdlib.List.length(corpus.cases)}")
+      0
+    | Error(_) ->
+      Stdlib.printLine("the corpus is not valid JSON for Darklang.Interpreter.Harness.Corpus")
+      1

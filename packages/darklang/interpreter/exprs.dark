@@ -1,0 +1,37 @@
+/// Expressions as text, each run by the F# interpreter and by this one, compared by
+/// <fn Print.repr>. Reads the store and runs the F# interpreter, so it runs only in a dark.
+module Darklang.Interpreter.Exprs
+
+/// What the F# interpreter gives for <param code>, or `error`.
+let fsharp(names: Dict<String, String>, code: String): String =
+  match Cli.Eval.evaluateValue<'a>(None, Load.branchId, code, Cli.Eval.Harmful.Halt) with
+  | Ok(v) -> Print.repr(names, Convert.fromRT(LanguageTools.RuntimeTypes.reflect(v)))
+  | Error(_) -> "error"
+
+
+/// What this interpreter, run by the F# one, gives for <param code>.
+let dark(code: String): String =
+  match LanguageTools.Parser.Parse.parsePTExpr(code) with
+  | Ok(e) ->
+    let ctx = Eval.prepare(Load.items(Load.walk([ e ])), [])
+    Harness.runCase(ctx, e)
+  | Error(_) -> "error: did not parse"
+
+
+/// The corpus for <param codes>: each expression with what the F# interpreter gives.
+let corpus(codes: List<String>): String =
+  let parsed =
+    codes
+    |> Stdlib.List.filterMap(fun code ->
+      LanguageTools.Parser.Parse.parsePTExpr(code)
+      |> Stdlib.Result.toOption
+      |> Stdlib.Option.map(fun e -> (code, e)))
+
+  let items = Load.items(Load.walk(Stdlib.List.map(parsed, fun((_, e)) -> e)))
+  let names = Stdlib.Dict.fromList(items.typeNames)
+  let cases =
+    parsed
+    |> Stdlib.List.map(fun((code, e)) ->
+      Harness.Case { name = code, body = e, expected = fsharp(names, code) })
+
+  Stdlib.Json.serialize<Harness.Corpus>(Harness.Corpus { items = items, cases = cases })

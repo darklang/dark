@@ -1,0 +1,103 @@
+/// Builds a <type Harness.Corpus> from package tests, with the F# interpreter's result for
+/// each. Reads the store, so it runs only where there is one.
+module Darklang.Interpreter.Corpus
+
+type Test = LanguageTools.ProgramTypes.PackageTest.PackageTest
+
+
+let testsIn(modules: List<String>): List<(String * Test)> =
+  let query =
+    LanguageTools.ProgramTypes.Search.SearchQuery
+      { currentModule = modules
+        text = ""
+        searchDepth = LanguageTools.ProgramTypes.Search.SearchDepth.AllDescendants
+        entityTypes = [ LanguageTools.ProgramTypes.Search.EntityType.Test ]
+        exactMatch = false }
+
+  (LanguageTools.PackageManager.Search.search(Load.branchId, query)).tests
+  |> Stdlib.List.map(fun t ->
+    let loc = t.location
+    (Stdlib.String.join([ loc.owner, ...loc.modules, loc.name ], "."), t.entity))
+
+
+/// What the F# test runner says of each test: it passes, or it raises the error it
+/// expects. Every test on the branch passes there (`dark test run` checks that).
+let reference(t: Test): String =
+  match t.expectedError with
+  | Some(_) -> "error"
+  | None -> "pass"
+
+
+/// The corpus for every test under each of <param modules> (`Darklang.Stdlib.List`), as JSON.
+let build(modules: List<String>): String =
+  let tests =
+    modules
+    |> Stdlib.List.map(fun m -> testsIn(Stdlib.String.split(m, ".")))
+    |> Stdlib.List.flatten
+
+  let w = Load.walk(Stdlib.List.map(tests, fun((_, t)) -> t.body))
+  let items = Load.items(w)
+  let cases =
+    tests
+    |> Stdlib.List.map(fun((name, t)) ->
+      Harness.Case { name = name, body = t.body, expected = reference(t) })
+
+  Stdlib.Json.serialize<Harness.Corpus>(Harness.Corpus { items = items, cases = cases })
+
+
+/// How often each builtin is named by the items the tests under <param modules> reach.
+let builtinCensus(modules: List<String>): List<(String * Int64)> =
+  let tests =
+    modules
+    |> Stdlib.List.map(fun m -> testsIn(Stdlib.String.split(m, ".")))
+    |> Stdlib.List.flatten
+
+  let w = Load.walk(Stdlib.List.map(tests, fun((_, t)) -> t.body))
+  w.builtins
+  |> Stdlib.Dict.toList
+  |> Stdlib.List.sortBy(fun((_, n)) -> 0 - n)
+
+
+/// A call of the package fn at <param location> (`Darklang.Interpreter.Bench.run`) on <param args>.
+let callOf(
+  location: String,
+  args: List<LanguageTools.ProgramTypes.Expr>)
+  : Option<LanguageTools.ProgramTypes.Expr> =
+  LanguageTools.PackageManager.Function.find(
+    Load.branchId,
+    LanguageTools.ProgramTypes.parsePackageLocation(location))
+  |> Stdlib.Option.map(fun h ->
+    let name =
+      LanguageTools.ProgramTypes.NameResolution
+        { originalName = Stdlib.String.split(location, ".")
+          resolved =
+            Ok(
+              LanguageTools.ProgramTypes.ResolvedName
+                { name = LanguageTools.ProgramTypes.FQFnName.FQFnName.Package(h)
+                  location = None }) }
+
+    LanguageTools.ProgramTypes.Expr.EApply(
+      0,
+      LanguageTools.ProgramTypes.Expr.EFnName(0, name, [], []),
+      [],
+      args))
+
+
+/// One case per (workload, n): `Bench.run(workload, n)`, expected to give what it gives
+/// run directly here.
+let bench(runs: List<(String * Int64)>): String =
+  let cases =
+    runs
+    |> Stdlib.List.filterMap(fun((name, n)) ->
+      callOf(
+        "Darklang.Interpreter.Bench.run",
+        [ LanguageTools.ProgramTypes.Expr.EString(
+            0,
+            [ LanguageTools.ProgramTypes.StringSegment.StringText(name) ])
+
+          LanguageTools.ProgramTypes.Expr.EInt64(0, n) ])
+      |> Stdlib.Option.map(fun body ->
+        Harness.Case { name = $"{name}({n})", body = body, expected = $"{Bench.run(name, n)}" }))
+
+  let w = Load.walk(Stdlib.List.map(cases, fun c -> c.body))
+  Stdlib.Json.serialize<Harness.Corpus>(Harness.Corpus { items = Load.items(w), cases = cases })
