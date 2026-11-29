@@ -53,3 +53,101 @@ let fits(ctx: Ctx, t: SelfType, v: Dval): Bool =
     | DRecord(t, _) -> t == Eval.resolveAlias(ctx, h)
     | DEnum(t, _, _) -> t == Eval.resolveAlias(ctx, h)
     | _ -> false
+
+
+/// <param t> with the type variables <param types> binds replaced.
+let substitute(
+  types: Dict<String, LanguageTools.ProgramTypes.TypeReference>,
+  t: LanguageTools.ProgramTypes.TypeReference)
+  : LanguageTools.ProgramTypes.TypeReference =
+  if Stdlib.Dict.size(types) == 0 then
+    t
+  else
+    match t with
+    | TVariable(name) -> Stdlib.Dict.get(types, name) |> Stdlib.Option.withDefault(t)
+    | TList(inner) -> LanguageTools.ProgramTypes.TypeReference.TList(substitute(types, inner))
+    | TStream(inner) -> LanguageTools.ProgramTypes.TypeReference.TStream(substitute(types, inner))
+    | TTuple(a, b, rest) ->
+      LanguageTools.ProgramTypes.TypeReference.TTuple(
+        substitute(types, a),
+        substitute(types, b),
+        Stdlib.List.map(rest, fun x -> substitute(types, x)))
+    | TDict(k, v) ->
+      LanguageTools.ProgramTypes.TypeReference.TDict(substitute(types, k), substitute(types, v))
+    | TCustomType(name, args) ->
+      LanguageTools.ProgramTypes.TypeReference.TCustomType(
+        name,
+        Stdlib.List.map(args, fun x -> substitute(types, x)))
+    | TFn(args, ret) ->
+      LanguageTools.ProgramTypes.TypeReference.TFn(
+        Stdlib.List.map(args, fun x -> substitute(types, x)),
+        substitute(types, ret))
+    | _ -> t
+
+
+/// Whether <param v> can be a value of the declared type <param t>. Type variables take
+/// anything; lists and tuples are checked item by item.
+let fitsType(ctx: Ctx, t: LanguageTools.ProgramTypes.TypeReference, v: Dval): Bool =
+  match t with
+  | TVariable(_) -> true
+  | TUnit -> named(v) == "Unit"
+  | TBool -> named(v) == "Bool"
+  | TInt8 -> named(v) == "Int8"
+  | TUInt8 -> named(v) == "UInt8"
+  | TInt16 -> named(v) == "Int16"
+  | TUInt16 -> named(v) == "UInt16"
+  | TInt32 -> named(v) == "Int32"
+  | TUInt32 -> named(v) == "UInt32"
+  | TInt64 -> named(v) == "Int64"
+  | TUInt64 -> named(v) == "UInt64"
+  | TInt128 -> named(v) == "Int128"
+  | TUInt128 -> named(v) == "UInt128"
+  | TBigInt -> named(v) == "BigInt"
+  | TFloat64 -> named(v) == "Float64"
+  | TFloat32 -> named(v) == "Float32"
+  | TDecimal -> named(v) == "Decimal"
+  | TChar -> named(v) == "Char"
+  | TString -> named(v) == "String"
+  | TDateTime -> named(v) == "DateTime"
+  | TUuid -> named(v) == "Uuid"
+  | TBytes -> named(v) == "Bytes"
+  | TList(inner) ->
+    match v with
+    | DList(items) -> Stdlib.List.all(items, fun x -> fitsType(ctx, inner, x))
+    | _ -> false
+  | TDict(_, _) ->
+    match v with
+    | DDict(_) -> true
+    | _ -> false
+  | TTuple(a, b, rest) ->
+    match v with
+    | DTuple(x, y, more) ->
+      Stdlib.List.length(rest) == Stdlib.List.length(more)
+      && fitsType(ctx, a, x)
+      && fitsType(ctx, b, y)
+      && Stdlib.List.all(Stdlib.List.zipShortest(rest, more), fun((tt, vv)) ->
+        fitsType(ctx, tt, vv))
+    | _ -> false
+  | TFn(_, _) ->
+    match v with
+    | DLambda(_) -> true
+    | DFn(_) -> true
+    | _ -> false
+  | TStream(_) -> true
+  | TCustomType(name, _) ->
+    match name.resolved with
+    | Ok(r) ->
+      match r.name with
+      | Package(h) ->
+        let hash = Lower.hashOf(h)
+        match Stdlib.Dict.get(ctx.names.types, hash) with
+        | Some(decl) ->
+          match decl.declaration.definition with
+          | Alias(target) -> fitsType(ctx, target, v)
+          | _ ->
+            match v with
+            | DRecord(vh, _) -> vh == Eval.resolveAlias(ctx, hash)
+            | DEnum(vh, _, _) -> vh == Eval.resolveAlias(ctx, hash)
+            | _ -> false
+        | None -> true
+    | Error(_) -> true

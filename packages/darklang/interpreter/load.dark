@@ -277,7 +277,7 @@ let operators(): List<(String * String * String)> =
   |> Stdlib.List.filterMap(fun op ->
     LanguageTools.PackageManager.Trait.operatorTrait(
       LanguageTools.ProgramTypes.Operator.OpInfix(op))
-    |> Stdlib.Option.map(fun((t, m)) -> (Eval.infixBuiltin(op), hashOf(t), m)))
+    |> Stdlib.Option.map(fun((t, m)) -> (Lower.infixBuiltin(op), hashOf(t), m)))
 
 
 /// Types the builtins table builds values of, by full name.
@@ -286,7 +286,16 @@ let namedTypes(): List<(String * String)> =
     ([ "Stdlib", "Float64" ], "ParseError")
     ([ "Stdlib", "Float32" ], "ParseError")
     ([ "Stdlib", "DateTime" ], "ParseError")
-    ([ "Stdlib", "Uuid" ], "ParseError") ]
+    ([ "Stdlib", "Uuid" ], "ParseError")
+    ([ "Stdlib", "AltJson" ], "Json")
+    ([ "Stdlib", "Json", "ParseError" ], "ParseError")
+    ([ "LanguageTools", "RuntimeTypes" ], "Dval")
+    ([ "LanguageTools", "RuntimeTypes" ], "TypeReference")
+    ([ "LanguageTools", "RuntimeTypes" ], "NameResolution")
+    ([ "LanguageTools", "RuntimeTypes" ], "NameResolutionError")
+    ([ "LanguageTools", "RuntimeTypes" ], "Hash")
+    ([ "LanguageTools", "RuntimeTypes", "FQTypeName" ], "FQTypeName")
+    ([ "Stdlib", "Json", "ParseError", "JsonPath", "Part" ], "Part") ]
   |> Stdlib.List.map(fun((modules, name)) ->
     (
       Stdlib.String.join([ "Darklang", ...modules, name ], "."),

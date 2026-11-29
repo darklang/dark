@@ -367,6 +367,20 @@ let merge(xs: List<Dval>, ys: List<Dval>, cmp: (Dval, Dval) -> Int64, acc: List<
       merge(xr, ys, cmp, [ x, ...acc ])
 
 
+let int64s(items: List<Dval>, acc: List<Int64>): Option<List<Int64>> =
+  match items with
+  | [] -> Some(Stdlib.List.reverse(acc))
+  | [DInt64(n), ...rest] -> int64s(rest, [ n, ...acc ])
+  | _ -> None
+
+
+/// <fn sortDvals> by <fn compare>, through the Stdlib sort when every item is an Int64.
+let sortValues(items: List<Dval>): List<Dval> =
+  match int64s(items, []) with
+  | Some(ns) -> Stdlib.List.map(Stdlib.List.sort(ns), fun n -> Dval.DInt64(n))
+  | None -> sortDvals(items, fun(a, b) -> compare(a, b))
+
+
 let ordering(name: String, args: List<Dval>): R =
   match args with
   | [a, b] ->
@@ -546,7 +560,7 @@ let list(ctx: Ctx, name: String, args: List<Dval>): R =
     | _ -> bad(name, args)
   | "listSort" ->
     match args with
-    | [DList(items)] -> Ok(Dval.DList(sortDvals(items, fun(a, b) -> compare(a, b))))
+    | [DList(items)] -> Ok(Dval.DList(sortValues(items)))
     | _ -> bad(name, args)
   | "listUnique" ->
     match args with
@@ -651,12 +665,21 @@ let dictCallR(
       | _ -> Eval.raise(RuntimeError.ConditionNotBool(r))
 
 
-let fromEntries(entries: List<Dval>, acc: Dict<String, (Dval * Dval)>): R =
+let fromEntries(
+  entries: List<Dval>,
+  acc: Dict<String, (Dval * Dval)>,
+  first: Option<(Dval * Dval)>)
+  : R =
   match entries with
   | [] -> Ok(Dval.DDict(acc))
   | [DTuple(k, v, []), ...rest] ->
-    let acc = (Eval.dictAdd(acc, k, v))?
-    fromEntries(rest, acc)
+    let acc = (Eval.dictAdd(acc, k, v, first))?
+    let first =
+      match first with
+      | Some(_) -> first
+      | None -> Some((k, v))
+
+    fromEntries(rest, acc, first)
   | _ -> bad("dictFromEntries", entries)
 
 
@@ -669,7 +692,9 @@ let dict(ctx: Ctx, name: String, args: List<Dval>): R =
     | _ -> bad(name, args)
   | "dictSet" ->
     match args with
-    | [DDict(d), k, v] -> Eval.dictAdd(d, k, v) |> Stdlib.Result.map(fun d -> Dval.DDict(d))
+    | [DDict(d), k, v] ->
+      Eval.dictAdd(d, k, v, Stdlib.Dict.get(d, Keys.keyOf(k)))
+      |> Stdlib.Result.map(fun d -> Dval.DDict(d))
     | _ -> bad(name, args)
   | "dictRemove" ->
     match args with
@@ -698,7 +723,7 @@ let dict(ctx: Ctx, name: String, args: List<Dval>): R =
     | _ -> bad(name, args)
   | "dictFromEntries" ->
     match args with
-    | [DList(entries)] -> fromEntries(entries, Dict {})
+    | [DList(entries)] -> fromEntries(entries, Dict {}, None)
     | _ -> bad(name, args)
   | "dictMerge" ->
     match args with
@@ -963,6 +988,14 @@ let data(ctx: Ctx, name: String, args: List<Dval>): R =
     | Some(bs) -> Ok(Dval.DBytes(Stdlib.Bytes.fromList(bs)))
     | None -> bad(name, args)
   | "value:bytesEmpty", [] -> Ok(Dval.DBytes(Stdlib.Bytes.fromList([])))
+  | "scmCurrentBranch", _ ->
+    match Stdlib.Uuid.parse("00000000-0000-0000-0000-000000000001") with
+    | Ok(u) -> Ok(Dval.DUuid(u))
+    | Error(_) -> bad(name, args)
+  | "value:scmMainBranchId", [] ->
+    match Stdlib.Uuid.parse("00000000-0000-0000-0000-000000000001") with
+    | Ok(u) -> Ok(Dval.DUuid(u))
+    | Error(_) -> bad(name, args)
   | "bigIntParse", [DString(s)] ->
     match Stdlib.BigInt.parse(s) with
     | Ok(n) -> okOf(ctx, Dval.DBigInt(n))
@@ -1221,6 +1254,8 @@ let entries(): List<(String * Builtin)> =
       "bytesSlice"
       "bytesConcat"
       "value:bytesEmpty"
+      "value:scmMainBranchId"
+      "scmCurrentBranch"
       "bigIntParse"
       "float64Parse"
       "float32Parse"
@@ -1275,7 +1310,3 @@ let entries(): List<(String * Builtin)> =
 /// The effect of each builtin that has one; <fn Eval.callBuiltin> refuses it unless allowed.
 let effects(): List<(String * String)> =
   [ ("printLine", "stdout") ]
-
-
-let table(): Dict<String, Builtin> =
-  Stdlib.Dict.fromList(entries())

@@ -35,3 +35,13 @@ let toText(names: Dict<String, String>, e: RuntimeError): String =
   | Builtin(name, error) -> name + ": " + error
   | NotYet(what) -> "not yet: " + what
   | NotAllowed(builtin, effect) -> $"{builtin} needs {effect}, which this run was not given"
+  | RecordFieldMissing(t, f) -> $"{Print.typeName(names, t)} needs a field `{f}`"
+  | RecordFieldUnknown(t, f) -> $"{Print.typeName(names, t)} has no field `{f}`"
+  | RecordFieldDuplicate(t, f) -> $"field `{f}` of {Print.typeName(names, t)} is given twice"
+  | EnumCaseUnknown(t, c) -> $"{Print.typeName(names, t)} has no case `{c}`"
+  | EnumCaseArity(t, c, expected, actual) ->
+    $"{Print.typeName(names, t)}.{c} takes {expected} fields, got {actual}"
+  | EqualityOfDifferentTypes(l, r) -> "can't compare " + show(l) + " with " + show(r)
+  | FieldTypeMismatch(t, f, _, v) ->
+    $"field `{f}` of {Print.typeName(names, t)} can't hold " + show(v)
+  | NotARecordType(t) -> $"{Print.typeName(names, t)} is not a record type"

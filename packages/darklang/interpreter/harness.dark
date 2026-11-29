@@ -39,7 +39,7 @@ let passed(v: Dval): Bool =
 
 /// `pass` for a passing test result, `error: ...`, or the value.
 let runCase(ctx: Ctx, body: Expr): String =
-  match Eval.returned(Eval.eval(ctx, Eval.emptyFrame(), Dict {}, body)) with
+  match Eval.run(ctx, body) with
   | Ok(v) -> if passed(v) then "pass" else Print.repr(ctx.typeNames, v)
   | Error(Raise(e)) -> "error: " + Errors.toText(ctx.typeNames, e)
   | Error(Return(v)) -> Print.repr(ctx.typeNames, v)
