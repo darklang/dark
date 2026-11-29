@@ -400,7 +400,8 @@ let private applyInstrsFor (argCount : int) : struct (RT.InstrData * int) =
             resultReg = 0
             // Synthesised, not compiled from anyone's source, so there is nothing to point at.
             symbols = RT.DebugSymbols.emptyLazy
-            quick = RT.QuickOps.None }
+            quick = RT.QuickOps.None
+            directCalls = Array.empty }
         struct (instrData, n + 2)
     )
 

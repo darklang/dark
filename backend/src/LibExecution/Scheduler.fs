@@ -405,7 +405,8 @@ type Scheduler(quantum : int64, policy : Policy) =
           { instructions = List.toArray rootInstrs
             resultReg = program.resultIn
             symbols = lazy rootSymbols
-            quick = RT.QuickOps.None }
+            quick = RT.QuickOps.None
+            directCalls = Array.empty }
         RT.VMState.reuseFor (spare, tlid, instrData, program.registerCount)
       | ValueNone ->
         match stats with
