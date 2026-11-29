@@ -196,7 +196,7 @@ do_dark() {
   if [[ ${#DARK_PATHS[@]} -gt 0 ]]; then
     while IFS= read -r f; do
       f=${f#./}
-      dark_format_skipped "$f" || files+=("$f")
+      files+=("$f")
     done < <(find "${DARK_PATHS[@]}" -name '*.dark' -type f | sort -u)
   fi
   if [[ ${#files[@]} -eq 0 ]]; then

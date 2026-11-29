@@ -1294,7 +1294,6 @@ gate_package_tests() {
 # DARK_FORMAT_ALL=1 also proves formatting is safe when packages/ isn't formatted: it formats a
 # copy, loads the copy into its own store, and requires every name to hash as it does from the
 # tree as written and a second run to change nothing. That is the check the sweep is made with.
-# The files scripts/formatting/dark-format-skip lists are left as written, and not checked.
 gate_dark_format() {
   set -euo pipefail
   . scripts/formatting/_dark-format-scope

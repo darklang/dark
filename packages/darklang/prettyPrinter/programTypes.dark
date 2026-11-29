@@ -168,7 +168,8 @@ type Context =
     /// `element` written after a `...`, or `alone` when it was alone in its brackets.
     spreads: Dict<String, String>
 
-    /// How each plain string and char literal was written, quotes included, by node id.
+    /// How each plain string and char literal was written, quotes included, by node id; also
+    /// `(+)` and a lambda's parameters with a blank `___` one (see `lambdaParamsAt`).
     spellings: Dict<String, String>
 
     /// The text between the interpolations of each `$"..."`, as written, by node id.
@@ -1189,6 +1190,19 @@ let lambdaParams(pats: List<LanguageTools.ProgramTypes.LetPattern>): String =
     |> (fun parts -> "(" + parts + ")")
 
 
+/// `lambdaParams`, or the parameters as written when one was a blank `___`, which lowering drops.
+let lambdaParamsAt(
+  ctx: Context,
+  id: Int64,
+  pats: List<LanguageTools.ProgramTypes.LetPattern>)
+  : String =
+  if Stdlib.Dict.isEmpty(ctx.spellings) then
+    lambdaParams(pats)
+  else
+    Stdlib.Dict.get(ctx.spellings, $"fun {Stdlib.display(id)}")
+    |> Stdlib.Option.withDefault(lambdaParams(pats))
+
+
 let withoutTrailingZeros(s: String): String =
   if Stdlib.String.endsWith(s, "0") then
     withoutTrailingZeros(Stdlib.String.dropLast(s, 1))
@@ -1633,8 +1647,11 @@ let lastIsLambda(args: List<LanguageTools.ProgramTypes.Expr>): Bool =
 /// constructs that read on past a comma.
 let callArg(ctx: Context, arg: LanguageTools.ProgramTypes.Expr, isLast: Bool): Stdlib.Pretty.Doc =
   match arg with
-  | ELambda(_id, pats, body) ->
-    if isLast then lambdaDoc(ctx, pats, body, false) else exprDoc(ctx, arg)
+  | ELambda(id, pats, body) when Stdlib.Option.isNone(spelling(ctx, id)) ->
+    if isLast then
+      lambdaDoc(ctx, lambdaParamsAt(ctx, id, pats), body, false)
+    else
+      exprDoc(ctx, arg)
   | EIf(_, _, _, _) -> if isLast then exprDoc(ctx, arg) else parenthesized(ctx, arg)
   | EMatch(_, _, _) | ELet(_, _, _, _) | EStatement(_, _, _) -> parenthesized(ctx, arg)
   | _ -> exprDoc(ctx, arg)
@@ -1665,7 +1682,11 @@ let callArgs(
   | [EUnit(_)] when site == CallSite.Standalone -> Stdlib.Pretty.text("()")
   | _ ->
     let count = Stdlib.List.length(args)
-    let lambdaLast = lastIsLambda(args)
+    let lambdaLast =
+      match Stdlib.List.last(args) with
+      | Some(ELambda(id, _, _)) -> Stdlib.Option.isNone(spelling(ctx, id))
+      | _ -> false
+
     // A lambda last is built below, once; everything else here.
     let docs =
       args
@@ -1684,7 +1705,8 @@ let callArgs(
         wrapExprs("(", ")", ",", parts)
 
     match Stdlib.List.last(args) with
-    | Some(ELambda(_, pats, body)) ->
+    | Some(ELambda(id, pats, body)) when lambdaLast ->
+      let params = lambdaParamsAt(ctx, id, pats)
       let before =
         docs
         |> Stdlib.List.take(count - 1)
@@ -1693,7 +1715,7 @@ let callArgs(
 
       // The last doc is the lambda, as `callArg` built it; its body is built once and shared.
       let bodyDoc = exprDoc(ctx, body)
-      let lambda = lambdaFlatDoc(pats, bodyDoc)
+      let lambda = lambdaFlatDoc(params, bodyDoc)
       let brokenArgs = wrap(Stdlib.List.append(Stdlib.List.take(docs, count - 1), lambda))
       let onOneLine =
         Stdlib.Pretty.concatAll(
@@ -1708,7 +1730,7 @@ let callArgs(
             Stdlib.Pretty.concatAll(
               [ Stdlib.Pretty.text("(")
                 grouped
-                lambdaBrokenDoc(pats, bodyDoc)
+                lambdaBrokenDoc(params, bodyDoc)
                 Stdlib.Pretty.text(")") ]),
             brokenArgs)
         | _ -> brokenArgs
@@ -1718,23 +1740,17 @@ let callArgs(
 
 
 /// `fun x ->` with the body on the lines below, two past the line it starts on.
-let lambdaBrokenDoc(
-  pats: List<LanguageTools.ProgramTypes.LetPattern>,
-  body: Stdlib.Pretty.Doc)
-  : Stdlib.Pretty.Doc =
+let lambdaBrokenDoc(params: String, body: Stdlib.Pretty.Doc): Stdlib.Pretty.Doc =
   Stdlib.Pretty.Doc.Concat(
-    Stdlib.Pretty.text($"fun{lambdaParams(pats)} ->"),
+    Stdlib.Pretty.text($"fun{params} ->"),
     Stdlib.Pretty.Doc.Nest(2, Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.Doc.HardLine, body)))
 
 
 /// `fun x -> body` on one line when it fits, the body below when not; <param body> already built.
-let lambdaFlatDoc(
-  pats: List<LanguageTools.ProgramTypes.LetPattern>,
-  body: Stdlib.Pretty.Doc)
-  : Stdlib.Pretty.Doc =
+let lambdaFlatDoc(params: String, body: Stdlib.Pretty.Doc): Stdlib.Pretty.Doc =
   Stdlib.Pretty.group(
     Stdlib.Pretty.Doc.Concat(
-      Stdlib.Pretty.text($"fun{lambdaParams(pats)} ->"),
+      Stdlib.Pretty.text($"fun{params} ->"),
       Stdlib.Pretty.Doc.Nest(2, Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.Doc.Line, body))))
 
 
@@ -1743,14 +1759,14 @@ let lambdaFlatDoc(
 /// below, two past the line the lambda starts on.
 let lambdaDoc(
   ctx: Context,
-  pats: List<LanguageTools.ProgramTypes.LetPattern>,
+  params: String,
   body: LanguageTools.ProgramTypes.Expr,
   wrapped: Bool)
   : Stdlib.Pretty.Doc =
   // A multi-line body ends with an expression that `lineDoc` may annotate, and a `)` printed
   // straight after that annotation would land inside the comment -- `String.length line // = 14)`.
   // The annotation is a line suffix, so it is held back until the line ends, after the `)`.
-  let doc = lambdaFlatDoc(pats, exprDoc(ctx, body))
+  let doc = lambdaFlatDoc(params, exprDoc(ctx, body))
   if wrapped then parens(doc) else doc
 
 
@@ -1793,7 +1809,7 @@ let pipeExprDoc(ctx: Context, p: LanguageTools.ProgramTypes.PipeExpr): Stdlib.Pr
     | [] -> txt(formatName(varName))
     | exprs -> applied(txt(formatName(varName)), exprs)
   // A bare lambda would swallow the remaining pipe stages.
-  | EPipeLambda(_id, pats, body) -> lambdaDoc(ctx, pats, body, true)
+  | EPipeLambda(id, pats, body) -> lambdaDoc(ctx, lambdaParamsAt(ctx, id, pats), body, true)
   // The piped value is the left operand. There is no surface syntax for this stage any
   // more (`x |> (+) 1` reads as an argument list), so it prints as the lambda it means.
   | EPipeInfix(_id, infixOp, e, _) ->
@@ -2066,12 +2082,13 @@ let letBindingDoc(
   match rhs with
   // `let f = fun x ->` with the body below: a local fn, which the parser has already turned into
   // a lambda.
-  | ELambda(_, pats, body) ->
+  | ELambda(id, pats, body) when Stdlib.Option.isNone(spelling(ctx, id)) ->
+    let params = lambdaParamsAt(ctx, id, pats)
     let bodyDoc = exprDoc(ctx, body)
     Stdlib.Pretty.group(
       Stdlib.Pretty.Doc.IfFlat(
-        Stdlib.Pretty.Doc.Concat(txt(head + " "), lambdaFlatDoc(pats, bodyDoc)),
-        Stdlib.Pretty.Doc.Concat(txt(head + " "), lambdaBrokenDoc(pats, bodyDoc))))
+        Stdlib.Pretty.Doc.Concat(txt(head + " "), lambdaFlatDoc(params, bodyDoc)),
+        Stdlib.Pretty.Doc.Concat(txt(head + " "), lambdaBrokenDoc(params, bodyDoc))))
   | EApply(_, _, _, args) when lastIsLambda(args) ->
     let rhsDoc = lineDoc(ctx, rhs)
     let hanging = Stdlib.Pretty.hang(2, txt(head), [ rhsDoc ])
@@ -2336,7 +2353,7 @@ let spreadCall(ctx: Context, id: Int64): Bool =
     Stdlib.Dict.get(ctx.spreads, Stdlib.display(id)) == Some("call")
 
 
-/// How the literal <param id> was written, when the source is known.
+/// How the literal or operator lambda (`(+)`) <param id> was written, when the source is known.
 let spelling(ctx: Context, id: Int64): Option<String> =
   if Stdlib.Dict.isEmpty(ctx.spellings) then
     None
@@ -2646,7 +2663,10 @@ let exprDocBare(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Stdlib.Pretty
     match fields with
     | [] -> head
     | fields -> Stdlib.Pretty.Doc.Concat(head, callArgs(ctx, fields, CallSite.Standalone))
-  | ELambda(_id, pats, body) -> lambdaDoc(ctx, pats, body, true)
+  // `(+)`, as written
+  | ELambda(id, _, _) when Stdlib.Option.isSome(spelling(ctx, id)) ->
+    Stdlib.Pretty.text(spelling(ctx, id) |> Stdlib.Option.withDefault(""))
+  | ELambda(id, pats, body) -> lambdaDoc(ctx, lambdaParamsAt(ctx, id, pats), body, true)
   | ERecordFieldAccess(_id, record, fieldName) ->
     let field = Stdlib.Pretty.text("." + formatAccessedFieldName(fieldName))
     match record with

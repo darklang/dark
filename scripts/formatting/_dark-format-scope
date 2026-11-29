@@ -2,15 +2,6 @@
 # Which .dark files a change has to have formatted. Sourced by scripts/formatting/format and the
 # dark-format gate, so both check the same files.
 
-# The .dark files scripts/formatting/dark-format-skip lists are left as written.
-dark_format_skipped() {  # dark_format_skipped <path relative to the checkout>
-  local s
-  while IFS= read -r s; do
-    [[ -n "$s" && "$1" == "$s"* ]] && return 0
-  done < <(grep -v -e '^#' -e '^$' scripts/formatting/dark-format-skip)
-  return 1
-}
-
 # Every path this checkout changes against main, committed or not. Fails when there is no main.
 dark_format_changed_files() {
   local base=""
@@ -34,9 +25,9 @@ dark_format_changed_files() {
 dark_format_changed_dark_files() {
   local changed f
   if changed=$(dark_format_changed_files) \
-    && ! grep -qE '^(packages/darklang/prettyPrinter/|packages/darklang/languageTools/formatter\.dark$|packages/darklang/stdlib/pretty\.dark$|backend/src/LibParser/|backend/src/Builtins/Builtins\.(Pure/Libs/Pretty|Language/Libs/Formatter)\.fs$|scripts/formatting/(dark-format-skip|_dark-format-scope)$)' <<<"$changed"; then
+    && ! grep -qE '^(packages/darklang/prettyPrinter/|packages/darklang/languageTools/formatter\.dark$|packages/darklang/stdlib/pretty\.dark$|backend/src/LibParser/|backend/src/Builtins/Builtins\.(Pure/Libs/Pretty|Language/Libs/Formatter)\.fs$|scripts/formatting/_dark-format-scope$)' <<<"$changed"; then
     while IFS= read -r f; do
-      [[ "$f" == packages/*.dark && -f "$f" ]] && ! dark_format_skipped "$f" && echo "$f"
+      [[ "$f" == packages/*.dark && -f "$f" ]] && echo "$f"
     done <<<"$changed"
     return 0
   fi
@@ -44,10 +35,7 @@ dark_format_changed_dark_files() {
 }
 
 dark_format_all() {
-  local f
-  find packages -name '*.dark' -type f | sort | while IFS= read -r f; do
-    dark_format_skipped "$f" || echo "$f"
-  done
+  find packages -name '*.dark' -type f | sort
 }
 
 # One CPU of each core this process may run on, comma-separated; empty where that can't be told.

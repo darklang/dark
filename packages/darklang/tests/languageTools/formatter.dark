@@ -469,6 +469,47 @@ test aCommentAboveAListsEndKeepsTheFnsHash =
   |> Stdlib.Test.equal(Ok(None))
 
 
+// An operator written as a fn, `(+)`, and a blank `___` parameter stay as written.
+val alternateSpellings =
+  """module Darklang.Tests.FormatSample
+
+let f(xs: List<Int64>): Bool =
+  let add = (+)
+  let inc = (fun(x, ___) -> x + 1)
+  (==)(Stdlib.List.fold(xs, 0, (+)), add(1, Stdlib.List.length(Stdlib.List.map(xs, inc))))
+"""
+
+
+test keepsAlternateSpellings =
+  LanguageTools.Formatter.source(
+    SCM.Branch.mainBranchId,
+    100,
+    alternateSpellings)
+  |> Stdlib.Result.map(fun f -> (f.text, f.asWritten))
+  |> Stdlib.Test.equal(
+    Ok(
+      (
+        """module Darklang.Tests.FormatSample
+
+let f(xs: List<Int64>): Bool =
+  let add = (+)
+  let inc = fun(x, ___) -> x + 1
+  (==)(
+    Stdlib.List.fold(xs, 0, (+)),
+    add(1, Stdlib.List.length(Stdlib.List.map(xs, inc))))
+""",
+        [])))
+
+
+test alternateSpellingsKeepTheFnsHash =
+  LanguageTools.Formatter.parse(alternateSpellings)
+  |> Stdlib.Result.map(fun file ->
+    LanguageTools.Formatter.meaningChange(
+      file,
+      "module Darklang.Tests.FormatSample\n\nlet f(xs: List<Int64>): Bool =\n  let add = (+)\n  let inc = fun(x, ___) -> x + 1\n  (==)(\n    Stdlib.List.fold(xs, 0, (+)),\n    add(1, Stdlib.List.length(Stdlib.List.map(xs, inc))))\n"))
+  |> Stdlib.Test.equal(Ok(None))
+
+
 // A `let` inside a list keeps its parentheses, or the items after it would be lines of its block.
 val letInList =
   """module Darklang.Tests.FormatSample

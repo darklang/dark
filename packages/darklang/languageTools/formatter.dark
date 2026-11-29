@@ -140,7 +140,8 @@ type File =
     /// What lowering a list written with `...` left; see `PrettyPrinter.ProgramTypes.Context.spreads`.
     spreads: Dict<String, String>
 
-    /// How each plain string and char literal was written, by node id.
+    /// How each plain string and char literal and each `(+)` was written, by node id, and, keyed
+    /// `fun <id>`, the parameters of a lambda with a blank `___` one.
     spellings: Dict<String, String>
 
     /// The text between the interpolations of each `$"..."`, as written, by node id.
