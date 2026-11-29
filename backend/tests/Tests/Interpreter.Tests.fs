@@ -342,6 +342,12 @@ module SyncUnify =
         RT.ValueType.Known RT.KTInt64,
         RT.DictMap.empty
       )
+      RT.DDict(
+        RT.ValueType.Known RT.KTString,
+        RT.ValueType.Known RT.KTString,
+        RT.DictMap.empty
+      )
+      RT.DDict(RT.ValueType.Unknown, RT.ValueType.Unknown, RT.DictMap.empty)
       RT.DTuple(RT.DInt64 1L, RT.DString "s", [])
       RT.DTuple(RT.DInt64 1L, RT.DString "s", [ RT.DBool true ]) ]
 
