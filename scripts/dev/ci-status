@@ -3,7 +3,7 @@
 #
 #   scripts/dev/ci-status                 this clone's HEAD
 #   scripts/dev/ci-status 6192            a PR on darklang/dark
-#   scripts/dev/ci-status my-branch       a branch (its PR, if it has one)
+#   scripts/dev/ci-status my-branch       a branch (its open PR, else its head commit)
 #   scripts/dev/ci-status 17e3f6abc1      a commit, full or abbreviated
 #   scripts/dev/ci-status --job 77326     one job, with the log of any step that failed
 #   scripts/dev/ci-status --wait 6192     block until every job is done
@@ -79,13 +79,26 @@ def resolve(target):
     return f"pull/{target}", None, f"PR #{target}"
   if re.fullmatch(r"[0-9a-f]{7,40}", target):
     return None, target, f"commit {target[:10]}"
-  # A fork branch builds as pull/N, so find its PR first.
+  # A fork branch builds as pull/N, so find its PR first. Only an open one: any fork's
+  # merged PR from a branch called `main` would match too.
   if have_gh():
-    pr = sh("gh", "pr", "list", "--repo", REPO, "--head", target, "--state", "all",
+    pr = sh("gh", "pr", "list", "--repo", REPO, "--head", target, "--state", "open",
             "--json", "number", "--jq", ".[0].number")
     if pr:
       return f"pull/{pr}", None, f"branch {target} (PR #{pr})"
+  sha = branch_head(target)
+  if sha:
+    return None, sha, f"branch {target}"
   return target, None, f"branch {target}"
+
+
+def branch_head(branch):
+  """The branch's head on darklang/dark, else on origin."""
+  if have_gh():
+    sha = sh("gh", "api", f"repos/{REPO}/branches/{branch}", "--jq", ".commit.sha")
+    if sha:
+      return sha
+  return sh("git", "ls-remote", "origin", f"refs/heads/{branch}").split("\t")[0]
 
 
 def jobs_for(tree, sha):
