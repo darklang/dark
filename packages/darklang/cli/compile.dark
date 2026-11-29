@@ -520,9 +520,11 @@ val usage =
 let parse(args: List<String>): Result<Request, String> =
   match args with
   | ["--run", expr] -> Ok(Request.Run(expr))
-  | ["--check"] | ["--check", "--json"] -> Error("Usage: compile --check [--json] <fn>...")
-  | ["--check", "--json", ...names] -> Ok(Request.Check(names, true))
-  | ["--check", ...names] -> Ok(Request.Check(names, false))
+  // dark moves `--json` after the command's other words
+  | ["--check", ...rest] ->
+    match Stdlib.List.filter(rest, fun a -> a != "--json") with
+    | [] -> Error("Usage: compile --check [--json] <fn>...")
+    | names -> Ok(Request.Check(names, Stdlib.List.contains(rest, "--json")))
   | [name] when Stdlib.Bool.not(Stdlib.String.startsWith(name, "-")) ->
     Ok(Request.Executable(name, defaultOutput(name)))
   | [name, "-o", output] -> Ok(Request.Executable(name, output))

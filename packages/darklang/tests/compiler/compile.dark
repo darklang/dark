@@ -230,6 +230,11 @@ test checkTakesJson =
   |> Stdlib.Test.equal(Ok(Cli.Compile.Request.Check([ "A.b" ], true)))
 
 
+test checkTakesJsonLast =
+  Cli.Compile.parse([ "--check", "A.b", "A.c", "--json" ])
+  |> Stdlib.Test.equal(Ok(Cli.Compile.Request.Check([ "A.b", "A.c" ], true)))
+
+
 test runTakesAnExpression =
   Cli.Compile.verbosityOf([ "--run", "-1 + 2", "-v" ])
   |> Stdlib.Test.equal(([ "--run", "-1 + 2" ], 1))
