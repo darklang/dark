@@ -765,7 +765,11 @@ and private valueTypeFits
   : bool =
   match actual with
   | ValueType.Known k -> knownFits tst expected k
-  | ValueType.Unknown -> false
+  // The unifier binds a type variable to `Unknown` only when it is not bound already.
+  | ValueType.Unknown ->
+    match expected with
+    | TVariable name -> (tst.TryFind name).IsSome
+    | _ -> true
 
 /// `valueTypeFits` for each of a type's arguments, or a tuple's parts after the second.
 and private valueTypesFit
@@ -782,9 +786,9 @@ and private valueTypesFit
 
 
 /// `fitsWithNothingToBind` for a package fn's argument, which is checked on every call. Also
-/// `Bytes`, and a list or dict whose element types are known and are the declared ones
-/// (`List<(Int64 * Doc)>`): the unifier reads those types and not the items, so this answers as it
-/// would. One whose element type is not known yet (`[]`), or names an alias, is left to the unifier.
+/// `Bytes`, and a list or dict whose element types are the declared ones (`List<(Int64 * Doc)>`):
+/// the unifier reads those types and not the items, so this answers as it would. One whose element
+/// type names an alias is left to the unifier.
 ///
 /// Also a record or enum of exactly the declared type whose type arguments are known and declared
 /// (`Option<Doc>`): equal names mean the declared type is not an alias (see `tryUnifyGeneral`).
@@ -801,7 +805,7 @@ let rec argFitsWithNothingToBind
      | _ -> false)
   | TList inner ->
     (match actual with
-     | DList(ValueType.Known elem, _) -> knownFits tst inner elem
+     | DList(elem, _) -> valueTypeFits tst inner elem
      | _ -> false)
   | TDict(k, v) ->
     (match actual with
