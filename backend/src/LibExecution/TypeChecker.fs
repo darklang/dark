@@ -738,6 +738,10 @@ let rec private knownFits
       (match expected with
        | TList inner -> valueTypeFits tst inner elem
        | _ -> false)
+    | KTDict(key, value) ->
+      (match expected with
+       | TDict(k, v) -> valueTypeFits tst k key && valueTypeFits tst v value
+       | _ -> false)
     | KTTuple(a, b, rest) ->
       (match expected with
        | TTuple(ea, eb, eRest) ->
@@ -778,9 +782,9 @@ and private valueTypesFit
 
 
 /// `fitsWithNothingToBind` for a package fn's argument, which is checked on every call. Also
-/// `Bytes`, and a list whose element type is known and is the declared one (`List<(Int64 * Doc)>`):
-/// the unifier reads a list's element type and not its items, so this answers as it would. One
-/// whose element type is not known yet (`[]`), or names an alias, is left to the unifier.
+/// `Bytes`, and a list or dict whose element types are known and are the declared ones
+/// (`List<(Int64 * Doc)>`): the unifier reads those types and not the items, so this answers as it
+/// would. One whose element type is not known yet (`[]`), or names an alias, is left to the unifier.
 ///
 /// Also a record or enum of exactly the declared type whose type arguments are known and declared
 /// (`Option<Doc>`): equal names mean the declared type is not an alias (see `tryUnifyGeneral`).
@@ -798,6 +802,10 @@ let rec argFitsWithNothingToBind
   | TList inner ->
     (match actual with
      | DList(ValueType.Known elem, _) -> knownFits tst inner elem
+     | _ -> false)
+  | TDict(k, v) ->
+    (match actual with
+     | DDict(key, value, _) -> valueTypeFits tst k key && valueTypeFits tst v value
      | _ -> false)
   | TCustomType({ resolved = Ok(FQTypeName.Package(Hash declared)) }, declaredArgs) ->
     (match actual with
