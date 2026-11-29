@@ -367,20 +367,6 @@ let merge(xs: List<Dval>, ys: List<Dval>, cmp: (Dval, Dval) -> Int64, acc: List<
       merge(xr, ys, cmp, [ x, ...acc ])
 
 
-let int64s(items: List<Dval>, acc: List<Int64>): Option<List<Int64>> =
-  match items with
-  | [] -> Some(Stdlib.List.reverse(acc))
-  | [DInt64(n), ...rest] -> int64s(rest, [ n, ...acc ])
-  | _ -> None
-
-
-/// <fn sortDvals> by <fn compare>, through the Stdlib sort when every item is an Int64.
-let sortValues(items: List<Dval>): List<Dval> =
-  match int64s(items, []) with
-  | Some(ns) -> Stdlib.List.map(Stdlib.List.sort(ns), fun n -> Dval.DInt64(n))
-  | None -> sortDvals(items, fun(a, b) -> compare(a, b))
-
-
 let ordering(name: String, args: List<Dval>): R =
   match args with
   | [a, b] ->
@@ -560,7 +546,7 @@ let list(ctx: Ctx, name: String, args: List<Dval>): R =
     | _ -> bad(name, args)
   | "listSort" ->
     match args with
-    | [DList(items)] -> Ok(Dval.DList(sortValues(items)))
+    | [DList(items)] -> Ok(Dval.DList(sortDvals(items, fun(a, b) -> compare(a, b))))
     | _ -> bad(name, args)
   | "listUnique" ->
     match args with
