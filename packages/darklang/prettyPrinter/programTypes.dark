@@ -1556,8 +1556,12 @@ let spacedParts(
 
 
 /// A list literal: `spacedParts`, with its items as paragraphs (`Stdlib.Pretty.Doc.Paragraphs`)
-/// when it breaks.
-let listDoc(ctx: Context, items: List<LanguageTools.ProgramTypes.Expr>): Stdlib.Pretty.Doc =
+/// when it breaks. A comment above its `]` stays there, under the last item.
+let listDoc(
+  ctx: Context,
+  id: Int64,
+  items: List<LanguageTools.ProgramTypes.Expr>)
+  : Stdlib.Pretty.Doc =
   match items with
   | [] -> Stdlib.Pretty.text("[]")
   | items ->
@@ -1577,18 +1581,28 @@ let listDoc(ctx: Context, items: List<LanguageTools.ProgramTypes.Expr>): Stdlib.
           lineShape(item),
           blankBeforeComments(ctx, id)))
 
-    Stdlib.Pretty.group(
-      Stdlib.Pretty.concatAll(
-        [ Stdlib.Pretty.text("[ ")
-          Stdlib.Pretty.Doc.Align(
-            Stdlib.Pretty.Doc.Paragraphs(paragraphs, Stdlib.Pretty.text(", ")))
+    let closingKey = $"] {Stdlib.display(id)}"
+    if commentAboveAt(ctx, closingKey) then
+      Stdlib.Pretty.Doc.Concat(
+        Stdlib.Pretty.text("[ "),
+        Stdlib.Pretty.Doc.Align(
+          Stdlib.Pretty.concatAll(
+            [ Stdlib.Pretty.Doc.Paragraphs(paragraphs, Stdlib.Pretty.text(", "))
+              Stdlib.Pretty.Doc.HardLine
+              commentedKey(ctx, closingKey, fun _ -> Stdlib.Pretty.text("]")) ])))
+    else
+      Stdlib.Pretty.group(
+        Stdlib.Pretty.concatAll(
+          [ Stdlib.Pretty.text("[ ")
+            Stdlib.Pretty.Doc.Align(
+              Stdlib.Pretty.Doc.Paragraphs(paragraphs, Stdlib.Pretty.text(", ")))
 
-          if ctx.breakForValues then
-            Stdlib.Pretty.Doc.IfFlat(Stdlib.Pretty.text(" "), Stdlib.Pretty.Doc.Line)
-          else
-            Stdlib.Pretty.text(" ")
+            if ctx.breakForValues then
+              Stdlib.Pretty.Doc.IfFlat(Stdlib.Pretty.text(" "), Stdlib.Pretty.Doc.Line)
+            else
+              Stdlib.Pretty.text(" ")
 
-          Stdlib.Pretty.text("]") ]))
+            Stdlib.Pretty.text("]") ]))
 
 
 /// One item of a list. A `let` or a statement keeps its parentheses: bare, the items after it
@@ -2545,7 +2559,7 @@ let exprDocBare(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Stdlib.Pretty
     match args with
     | [] -> head
     | args -> Stdlib.Pretty.Doc.Concat(head, callArgs(ctx, args, CallSite.Standalone))
-  | EList(_id, items) -> listDoc(ctx, items)
+  | EList(id, items) -> listDoc(ctx, id, items)
   | ETuple(_id, first, second, theRest) ->
     let parts =
       Stdlib.List.concat([ first, second ], theRest) |> Stdlib.List.map(fun i -> exprDoc(ctx, i))

@@ -218,6 +218,28 @@ let private elseWords
           yield ($"else {ifNode.Key}", t.range) ]
 
 
+/// Every list's `]` that a comment is above, keyed `] <id>` by the smallest node around it: the
+/// list. The comment prints above the `]`, after the list's last item.
+let private closingBrackets
+  (tokens : Lex.SpannedToken[])
+  (ranges : Ranges)
+  (asked : WT.Range -> bool)
+  : List<string * WT.Range> =
+  [ for t in tokens do
+      if t.token = Tok.TRBracket && asked t.range then
+        let at = packed t.range.start
+        let around =
+          ranges
+          |> Seq.filter (fun kv ->
+            packed kv.Value.start < at && packed kv.Value.end_ > at)
+          |> List.ofSeq
+        if not (List.isEmpty around) then
+          let list =
+            around
+            |> List.minBy (fun kv -> packed kv.Value.end_ - packed kv.Value.start)
+          yield ($"] {list.Key}", t.range) ]
+
+
 let private declRange (d : WT.Declaration) : WT.Range =
   match d with
   | WT.DFunction f -> f.range
@@ -730,7 +752,9 @@ let private parse (state : ExecutionState) (source : string) : Result<Dval, stri
     let ranges =
       Seq.append
         (ctx.ranges |> Seq.map (fun kv -> (string kv.Key, kv.Value)))
-        (typeParts sf.declarations @ elseWords tokens ctx.ranges asked)
+        (typeParts sf.declarations
+         @ elseWords tokens ctx.ranges asked
+         @ closingBrackets tokens ctx.ranges asked)
       |> Seq.filter (fun (_, r) -> asked r)
       |> Seq.map (fun (key, r) ->
         DTuple(DString key, DInt64(packed r.start), [ DInt64(packed r.end_) ]))
