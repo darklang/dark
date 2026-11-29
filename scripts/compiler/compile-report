@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""How much of the newest release's public package fns its darkc compiles:
+  scripts/compiler/compile-report <out-dir>
+
+Writes <out-dir>/check.jsonl, what `dark compile --check --json` says about every public fn,
+and <out-dir>/summary.txt, and prints the summary. A report only: fns that don't compile fail
+nothing. Runs the release's linux-musl-x64 dark, in a HOME of its own.
+"""
+
+import collections, gzip, json, os, re, sqlite3, subprocess, sys, tempfile, urllib.request
+
+if len(sys.argv) != 2:
+    sys.exit(__doc__.strip())
+out = sys.argv[1]
+os.makedirs(out, exist_ok=True)
+
+with urllib.request.urlopen("https://api.github.com/repos/darklang/dark/releases?per_page=1") as r:
+    release = json.load(r)[0]
+asset = next(a for a in release["assets"] if a["name"].endswith("-linux-musl-x64.gz"))
+home = tempfile.mkdtemp()
+dark = os.path.join(home, "dark")
+with urllib.request.urlopen(asset["browser_download_url"]) as r, open(dark, "wb") as f:
+    f.write(gzip.decompress(r.read()))
+os.chmod(dark, 0o755)
+
+
+def compile_check(names, stdout):
+    r = subprocess.run([dark, "compile", "--check", "--json", *names], stdout=stdout,
+                       stdin=subprocess.DEVNULL, env=dict(os.environ, HOME=home))
+    # 1 is "not every fn compiles"
+    if r.returncode not in (0, 1):
+        sys.exit(f"dark compile --check exited {r.returncode}")
+
+
+# writes out the store and darkc, and prepares darkc's stdlib
+compile_check(["Darklang.Stdlib.English.toOrdinal"], subprocess.DEVNULL)
+
+db = sqlite3.connect(os.path.join(home, ".darklang", "data.db"))
+names = sorted({owner + (f".{modules}" if modules else "") + f".{name}" for owner, modules, name in db.execute(
+    "select owner, modules, name from locations"
+    " where live = 1 and draft = 0 and item_type = 'fn' and item_hash != ''")})
+names = [n for n in names if ".__" not in n]
+
+with open(os.path.join(out, "check.jsonl"), "w") as f:
+    compile_check(names, f)
+rows = [json.loads(line) for line in open(os.path.join(out, "check.jsonl")) if line.strip()]
+if len(rows) != len(names):
+    sys.exit(f"asked about {len(names)} fns and heard about {len(rows)}")
+
+STORE = r"(pm|scm|store|localDb|atRest|applicable)"
+INTERPRETER = r"(traces|getBuiltin|getAllBuiltin|inspect|reflect|cliEvaluate|cliParseAndExecute|cliViewTrace|getRuntimeHash|test[A-Z]|hostAwait)"
+
+
+def reason(row):
+    detail = row["detail"]
+    if row["status"] == "needs dark":
+        return "Needs the package store" if "package store" in detail else "Needs the interpreter (traces, runtime state)"
+    if row["status"] == "not found":
+        return "Not found"
+    builtin = re.match(r"compiled code doesn't have (?:Builtin\.)?(\w+)", detail)
+    if builtin:
+        b = builtin.group(1)
+        if re.match(STORE, b):
+            return "Needs the package store"
+        if re.match(INTERPRETER, b):
+            return "Needs the interpreter (traces, runtime state)"
+        if b in ("parse", "formatterParse", "formatterComments"):
+            return "Needs the F# parser (`Builtin.parse`)"
+        return "Missing builtins in the compiler"
+    if detail.startswith("it needs type arguments"):
+        return "Can't tell (generic fn)"
+    if re.match(r"(reads|writes|sets|makes|serves|starts|runs work|calls into)", detail):
+        return "Access compiled code can't limit yet"
+    return "Compiler errors"
+
+
+compiles = sum(r["status"] == "compiles" for r in rows)
+reasons = collections.Counter(reason(r) for r in rows if r["status"] != "compiles")
+pin = ", ".join(os.listdir(os.path.join(home, ".darklang", "compiler")))
+lines = [
+    f"Compile: {compiles:,} of {len(rows):,} public fns ({100 * compiles / len(rows):.1f}%),"
+    f" {release['tag_name']} with darklang/compiler@{pin}",
+    "",
+    "| Why not | Fns | Points |",
+    "|---|---:|---:|",
+] + [f"| {k} | {v:,} | {100 * v / len(rows):.1f} |" for k, v in reasons.most_common()]
+summary = "\n".join(lines) + "\n"
+open(os.path.join(out, "summary.txt"), "w").write(summary)
+print(summary, end="")

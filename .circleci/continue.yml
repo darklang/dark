@@ -872,6 +872,23 @@ jobs:
           name: Deploy the preview
           command: backend/src/Wasm/deploy/preview/ci-deploy.sh rundir/wasm-repl/wwwroot
 
+  # How much of the newest release compiles with the darkc it carries. A report, never a gate.
+  compile-report:
+    docker:
+      - image: alpine:3.22@sha256:bfe7ceb9f09ec0566c48fb93356e45a47a00be5a1dd14fa5b909e7709c66b034
+    # large for its 8 GB: darkc's stdlib preparation wants about 6
+    resource_class: large
+    steps:
+      - run: apk add --no-cache bash git python3
+      - shallow-checkout
+      - run:
+          name: Check every public fn
+          command: scripts/compiler/compile-report /tmp/compile-report
+          # dark prints nothing until every fn is answered
+          no_output_timeout: 2h
+      - store_artifacts:
+          path: /tmp/compile-report
+
 workflows:
   build-and-deploy:
     unless:
@@ -879,6 +896,7 @@ workflows:
         - << pipeline.parameters.superseded-by >>
         - << pipeline.parameters.proven-by >>
         - << pipeline.parameters.docs-only >>
+        - equal: [scheduled_pipeline, << pipeline.trigger_source >>]
     jobs:
       - build
 
@@ -904,6 +922,13 @@ workflows:
       - deploy-preview:
           requires: [build-wasm]
 
+
+  # A scheduled pipeline on main runs this and no build.
+  compile-report:
+    when:
+      equal: [scheduled_pipeline, << pipeline.trigger_source >>]
+    jobs:
+      - compile-report
 
   superseded:
     when: << pipeline.parameters.superseded-by >>
