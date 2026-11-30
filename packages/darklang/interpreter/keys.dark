@@ -21,4 +21,12 @@ let keyOf(v: Dval): String =
   | DUInt8(n) -> int64Key(Stdlib.UInt8.toInt64(n))
   | DUInt16(n) -> int64Key(Stdlib.UInt16.toInt64(n))
   | DUInt32(n) -> int64Key(Stdlib.UInt32.toInt64(n))
+  // -0.0 and 0.0 are one key
+  | DFloat64(f) ->
+    if f == 0.0 then
+      Print.repr(Dict {}, Dval.DFloat64(0.0))
+    else
+      Print.repr(Dict {}, v)
+  // `(` ends a list and `)` comes before each item, so a list sorts before its extensions
+  | DList(items) -> Stdlib.List.fold(items, "", fun(acc, x) -> acc + ")" + keyOf(x)) + "("
   | _ -> Print.repr(Dict {}, v)
