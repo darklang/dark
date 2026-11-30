@@ -23,7 +23,8 @@ let private count (i : CliInstance.T) (prefix : string) : int64 =
 
 /// Writes <param n> config keys, one transaction each.
 let private writes (prefix : string) (n : int) : string list =
-  [ "eval"
+  [ "--no-trace"
+    "eval"
     $"Stdlib.List.range(1, {n}) |> Stdlib.List.map(fun n -> Darklang.LanguageTools.LocalStore.configSet(\"{prefix}\" + Stdlib.display(n), \"x\")) |> Stdlib.List.length" ]
 
 let private allowWrites (i : CliInstance.T) : Task<unit> =
@@ -64,7 +65,8 @@ let killedMidWrite =
           (count i "test.layer-kill-")
           0L
           "what it committed is kept"
-        let! (out, code) = CliInstance.runWithExit i [ "eval"; "1 + 1" ]
+        let! (out, code) =
+          CliInstance.runWithExit i [ "--no-trace"; "eval"; "1 + 1" ]
         Expect.equal (code, out) (0L, "2") "the store opens after the kill"
 
         let other = CliInstance.create ()

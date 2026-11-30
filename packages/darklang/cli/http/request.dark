@@ -168,7 +168,8 @@ let execute(state: AppState, args: List<String>): AppState =
                   state.currentBranchId,
                   expr,
                   Eval.Harmful.Halt,
-                  grants) with
+                  grants,
+                  None) with
           | Ok(response) ->
             Stdlib.printLines(responseLines(response))
             state

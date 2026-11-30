@@ -51,8 +51,8 @@ test twinCallersSavedTogetherKeepTheirOwnCallee = Instance.withInstance(fun i ->
       [ "edit", "Me.Twin.a", "-" ],
       "let a(): Int64 = 70")
 
-  let dNow = Instance.said(i, [ "eval", "Me.Twin.d()" ])
-  let eNow = Instance.said(i, [ "eval", "Me.Twin.e()" ])
+  let dNow = Instance.said(i, [ "--no-trace", "eval", "Me.Twin.d()" ])
+  let eNow = Instance.said(i, [ "--no-trace", "eval", "Me.Twin.e()" ])
   Stdlib.Test.all(
     [ Instance.exitedWith(defined, 0, out)
       Instance.says(d, "a() + 3", "d calls a")
