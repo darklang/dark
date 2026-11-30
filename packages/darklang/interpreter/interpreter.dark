@@ -596,4 +596,7 @@ type Ctx =
     wellKnown: WellKnown
 
     /// what this run may do
-    policy: LanguageTools.Permissions.Policy }
+    policy: LanguageTools.Permissions.Policy
+
+    /// false where a sleep returns at once, as under the F# test runner's clock
+    sleeps: Bool }

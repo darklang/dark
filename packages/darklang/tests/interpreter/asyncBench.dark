@@ -1,0 +1,98 @@
+/// Async and concurrent workloads for timing the interpreter: each runs directly (`dark run`)
+/// and through the Dark interpreter (<fn corpus> builds the cases).
+module Darklang.Interpreter.Tests.AsyncBench
+
+let burn(n: Int64, acc: Int64): Int64 =
+  if n == 0 then acc else burn(n - 1, (acc * 31 + n) % 1000003)
+
+
+/// A map whose body is worth spreading: <param n> elements, each a few thousand steps.
+let spreadMap(n: Int64): Int64 =
+  Stdlib.List.range(1, n)
+  |> Stdlib.List.map(fun x -> burn(2000, x))
+  |> Stdlib.List.fold(0, fun(acc, x) -> (acc + x) % 1000003)
+
+
+/// The same through filter: keeps the elements whose work comes out even.
+let spreadFilter(n: Int64): Int64 =
+  Stdlib.List.range(1, n)
+  |> Stdlib.List.filter(fun x -> burn(2000, x) % 2 == 0)
+  |> Stdlib.List.length
+
+
+let fib(n: Int64): Int64 =
+  if n < 2 then n else fib(n - 1) + fib(n - 2)
+
+
+/// Eight spawned processes, each fib(<param n>).
+let spawnWork(n: Int64): Int64 =
+  Stdlib.List.range(1, 8)
+  |> Stdlib.List.parallelMap(fun i -> fib(n) + i)
+  |> Stdlib.List.fold(0, fun(acc, x) -> acc + x)
+
+
+/// Eight spawned processes, each recursing <param n> deep.
+let spawnDeep(n: Int64): Int64 =
+  Stdlib.List.range(1, 8)
+  |> Stdlib.List.parallelMap(fun i -> burn(n, i))
+  |> Stdlib.List.fold(0, fun(acc, x) -> (acc + x) % 1000003)
+
+
+/// <param n> spawned processes, each waiting 100 ms on a timer.
+let sleeps(n: Int64): Int64 =
+  Stdlib.List.range(1, n)
+  |> Stdlib.List.parallelMap(fun i ->
+    Stdlib.Cli.Posix.sleep(100.0)
+    i)
+  |> Stdlib.List.length
+
+
+/// <param n> spawned processes that each answer at once: what a spawn and an await cost.
+let spawnMany(n: Int64): Int64 =
+  Stdlib.List.range(1, n)
+  |> Stdlib.List.parallelMap(fun i -> i * 2)
+  |> Stdlib.List.fold(0, fun(acc, x) -> acc + x)
+
+
+let run(name: String, n: Int64): Int64 =
+  match name with
+  | "spreadMap" -> spreadMap(n)
+  | "spreadFilter" -> spreadFilter(n)
+  | "spawnWork" -> spawnWork(n)
+  | "spawnDeep" -> spawnDeep(n)
+  | "sleeps" -> sleeps(n)
+  | "spawnMany" -> spawnMany(n)
+  | _ -> -1
+
+
+/// `main <workload> <n>`: the workload run directly.
+let main(args: List<String>): Int64 =
+  match args with
+  | [name, n] ->
+    match Stdlib.Int64.parse(n) with
+    | Ok(n) ->
+      Stdlib.printLine($"{name}({n}) = {run(name, n)}")
+      0
+    | Error(_) -> 2
+  | _ -> 2
+
+
+/// The workloads as a harness corpus, expected values from running them here.
+let corpus(runs: List<(String * Int64)>): String =
+  let cases =
+    runs
+    |> Stdlib.List.filterMap(fun((name, n)) ->
+      Corpus.callOf(
+        "Darklang.Interpreter.Tests.AsyncBench.run",
+        [ LanguageTools.ProgramTypes.Expr.EString(
+            0,
+            [ LanguageTools.ProgramTypes.StringSegment.StringText(name) ])
+
+          LanguageTools.ProgramTypes.Expr.EInt64(0, n) ])
+      |> Stdlib.Option.map(fun body ->
+        Harness.Case
+          { name = $"{name}({n})", body = body, expected = $"{run(name, n)}" }))
+
+  let w = Load.walk(Stdlib.List.map(cases, fun c -> c.body))
+  Stdlib.Json.serialize<Harness.Corpus>(
+    Harness.Corpus { items = Load.items(w), cases = cases })

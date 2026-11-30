@@ -1,0 +1,87 @@
+module Darklang.Interpreter.Exec.Tests
+
+let eval(code: String): String =
+  Interpreter.Tests.Exprs.dark(code)
+
+
+let roundTrip(v: Interpreter.Dval): Bool =
+  match Interpreter.Wire.encode(v) with
+  | Some(text) -> Interpreter.Wire.decode(text) == Ok(v)
+  | None -> false
+
+
+test wireRoundTrips =
+  Stdlib.Test.all(
+    [ roundTrip(
+        Interpreter.Dval.DList(
+          [ Interpreter.Dval.DUnit
+            Interpreter.Dval.DBool(true)
+            Interpreter.Dval.DInt8(-5s8)
+            Interpreter.Dval.DUInt64(18446744073709551615u64)
+            Interpreter.Dval.DInt128(
+              -170141183460469231731687303715884105728s128)
+
+            Interpreter.Dval.DBigInt(123456789012345678901234567890z)
+            Interpreter.Dval.DFloat64(0.1)
+            Interpreter.Dval.DFloat64(-0.0)
+            Interpreter.Dval.DFloat64(1.7976931348623157e308)
+            Interpreter.Dval.DFloat64(5e-324)
+            Interpreter.Dval.DString("a\u0001b\u0002c\u0002a")
+            Interpreter.Dval.DString("")
+            Interpreter.Dval.DChar("é") ]))
+      |> Stdlib.Test.equal(true)
+
+      roundTrip(
+        Interpreter.Dval.DTuple(
+          Interpreter.Dval.DRecord(
+            "h",
+            Stdlib.Dict.fromList([ ("x", Interpreter.Dval.DInt64(1)) ])),
+          Interpreter.Dval.DEnum(
+            "e",
+            "Some\u0001",
+            [ Interpreter.Dval.DUuid(Stdlib.Uuid.generate()) ]),
+          [ Interpreter.Dval.DBytes(Stdlib.Bytes.fromList([ 0u8, 255u8 ])) ]))
+      |> Stdlib.Test.equal(true)
+
+      Interpreter.Wire.encode(
+        Interpreter.Dval.DList([ Interpreter.Dval.DInt64(1) ]))
+      |> Stdlib.Option.isSome
+      |> Stdlib.Test.equal(true) ])
+
+
+/// Under F# nothing forks: spawn runs the function at once and its handle keeps the answer.
+test spawnAndAwait =
+  Stdlib.Test.all(
+    [ eval("Stdlib.Exec.await(Stdlib.Exec.spawn(fun () -> 1 + 2))")
+      |> Stdlib.Test.equal("3")
+
+      eval("Stdlib.List.parallelMap([1, 2, 3], fun x -> x * 2)")
+      |> Stdlib.Test.equal("[2, 4, 6]")
+
+      eval(
+        "let h = Stdlib.Exec.spawn(fun () -> \"a\")\n(Stdlib.Exec.await(h), Stdlib.Exec.await(h))")
+      |> Stdlib.Test.equal("(\"a\", \"a\")")
+
+      eval("Stdlib.Exec.awaitWithin(10, Stdlib.Exec.spawn(fun () -> 4))")
+      |> Stdlib.Test.equal("Some(4)")
+
+      eval(
+        "Stdlib.Exec.stop(Stdlib.Exec.Handle { id = Stdlib.Uuid.generate() }, Stdlib.Exec.Stop.Kill)")
+      |> Stdlib.Test.equal("false") ])
+
+
+test whenReadyAppliesNow =
+  eval("Stdlib.__whenReady(41, fun x -> x + 1)") |> Stdlib.Test.equal("42")
+
+
+/// A list op probes its first elements as a spread chunk would run them: a body with an
+/// effect is refused there before it happens, and the op runs serially instead.
+test listOpsWithEffectsRunSerially =
+  Stdlib.Test.all(
+    [ eval(
+        "Stdlib.List.map(Stdlib.List.range(1, 40), fun x -> Stdlib.Uuid.generate()) |> Stdlib.List.length")
+      |> Stdlib.Test.equal("40")
+
+      eval(
+        "Stdlib.List.filter(Stdlib.List.range(1, 40), fun x -> x % 3 == 0) |> Stdlib.List.length")
+      |> Stdlib.Test.equal("13") ])
