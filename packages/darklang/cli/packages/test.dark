@@ -439,33 +439,33 @@ let testFromTrace(branchId: Uuid, trace: Tracing.Trace): Result<(String * String
   | Some(Eval(source, _)), Done, Some(answer) ->
     match effects with
     | [first, ...] ->
-      Result.Error(
+      Error(
         $"{short} made impure calls ({first.fnName} first), so a test of it would make them again")
     | [] ->
       if Stdlib.String.contains(Stdlib.String.trim(source), "\n") then
-        Result.Error($"{short} evaluated more than one line; a test takes one call")
+        Error($"{short} evaluated more than one line; a test takes one call")
       else
         match Tracing.rootFn(branchId, trace) with
-        | None -> Result.Error($"{short} called no package function to name the test after")
+        | None -> Error($"{short} called no package function to name the test after")
         | Some(fn) ->
           match LanguageTools.RuntimeTypesToProgramTypes.dvalToExpr(branchId, answer) with
-          | Error(why) -> Result.Error($"{short} answered a value with no literal form: {why}")
+          | Error(why) -> Error($"{short} answered a value with no literal form: {why}")
           | Ok(expr) ->
             let expected =
               PrettyPrinter.ProgramTypes.expr(
                 PrettyPrinter.ProgramTypes.Context.forBranch(branchId),
                 expr)
 
-            Result.Ok(
+            Ok(
               (
                 $"/{fn}Trace{short}",
                 $"({Stdlib.String.trim(source)}) |> Stdlib.Test.equal({expected})"))
-  | Some(Eval(_, _)), Done, None -> Result.Error($"{short} answered nothing to check")
+  | Some(Eval(_, _)), Done, None -> Error($"{short} answered nothing to check")
   | Some(Eval(_, _)), status, _ ->
-    Result.Error($"{short} is {TraceVerbs.statusText(status)}; only a finished run becomes a test")
+    Error($"{short} is {TraceVerbs.statusText(status)}; only a finished run becomes a test")
   | Some(Script(_, _, _, _)), _, _ ->
-    Result.Error($"{short} ran a script; a test is made from an `eval` of one call")
-  | None, _, _ -> Result.Error($"{short} was a served request; a test is made from an `eval`")
+    Error($"{short} ran a script; a test is made from an `eval` of one call")
+  | None, _, _ -> Error($"{short} was a served request; a test is made from an `eval`")
 
 
 /// `test from-trace <id>`: one trace, as a test.
@@ -478,10 +478,10 @@ let addFromTrace(state: AppState, ref: String): AppState =
   match found with
   | Error(e) ->
     printErr(e)
-    { state with exitCode = 1 }
+    failed(state)
   | Ok((trace, (location, body))) ->
     let from = $"From trace {trace.id}."
-    let added = addTest({ state with exitCode = 0 }, location, body, Option.Some(from))
+    let added = addTest({ state with exitCode = 0 }, location, body, Some(from))
     if state.exitCode != 0 then { added with exitCode = state.exitCode } else added
 
 
@@ -496,13 +496,15 @@ let execute(state: AppState, args: List<String>): AppState =
         addFailed(state, "test add needs a body after the location")
       else
         addTest(state, location, definition, description)
-  | ["from-trace"] ->
-    addFailed(state, "test from-trace needs a trace id, or - to read them from stdin")
   | ["from-trace", ...refs] ->
     match References.read(refs) with
-    | Error(e) -> addFailed(state, e)
-    | Ok([]) -> addFailed(state, "test from-trace was handed no trace ids")
+    | Ok([]) ->
+      printErr("test from-trace was handed no trace ids")
+      failed(state)
     | Ok(ids) -> ids |> Stdlib.List.fold(state, fun(st, id) -> addFromTrace(st, id))
+    | Error(e) ->
+      printErr(e)
+      failed(state)
   | ["run", ...runArgs] -> runTests(state, runArgs)
   | ["count", ...countArgs] -> countTests(state, countArgs)
   | [] ->

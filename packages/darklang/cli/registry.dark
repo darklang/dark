@@ -328,7 +328,7 @@ module Registry =
 
   let acceptsTraces(): Accepts.Accepts =
     Accepts.everywhere(
-      [ "-y", "--yes", "--json", "--inspect", "--full", "--plain" ],
+      [ "-y", "--yes", "--json", "--inspect", "--full" ],
       [ "--iteration" ],
       Accepts.subcommands(
         [ ("list", Accepts.withValues([ "--fn", "--route" ], Accepts.upTo(1, [])))

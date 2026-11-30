@@ -78,8 +78,8 @@ let startedId(err: String): String =
       |> Stdlib.String.replaceAll(Stdlib.Cli.UI.Colors.reset, "")
 
     match Stdlib.String.split(Stdlib.String.trim(line), " ") with
-    | ["trace", id] -> Option.Some(id)
-    | _ -> Option.None)
+    | ["trace", id] -> Some(id)
+    | _ -> None)
   |> Stdlib.List.head
   |> Stdlib.Option.withDefault("")
 
@@ -1034,17 +1034,14 @@ test aKilledRunShowsAsLost = withTraces(fun i ->
 // `find` over a run that has not finished: listed as running, beside the finished ones.
 test findListsARunStillGoing = withTraces(fun i ->
   let _ = step(i, [ "eval", "Stdlib.Cli.Posix.sleep(1.0)" ])
-  let env =
-    Instance.env(i)
-    |> Stdlib.List.map(fun((k, v)) -> $"{k}={v}")
-    |> Stdlib.String.join(" ")
-
-  let db = $"{i.dir}/data.db"
   // Search while the run is still going, then stop it.
-  let script =
-    $"env {env} {i.cli} eval 'Stdlib.Cli.Posix.sleep(60000.0)' >/dev/null 2>&1 & pid=$!; for n in $(seq 300); do [ \"$(sqlite3 {db} \"SELECT COUNT(*) FROM traces WHERE status = 'running'\")\" = 1 ] && break; sleep 0.1; done; env {env} {i.cli} traces find Posix.sleep 2>&1; echo \"exit $?\"; kill -TERM $pid; wait $pid; true"
+  let out =
+    inShell(
+      i,
+      "dark eval 'Stdlib.Cli.Posix.sleep(60000.0)' >/dev/null 2>&1 & pid=$!; "
+      + "for n in $(seq 300); do [ \"$(sqlite3 $db \"SELECT COUNT(*) FROM traces WHERE status = 'running'\")\" = 1 ] && break; sleep 0.1; done; "
+      + "dark traces find Posix.sleep 2>&1; echo \"exit $?\"; kill -TERM $pid; wait $pid; true")
 
-  let out = (Stdlib.Cli.Unix.executeInDirectoryWithOutput(".", script)).stdout
   Stdlib.Test.all(
     [ Instance.says(out, "exit 0", "find succeeds")
       Instance.says(out, "running", "the unfinished run is listed as running")
@@ -1103,24 +1100,6 @@ test aFailedRunSaysHowToRecordOnce = Instance.withInstance(fun i ->
         second,
         "dark traces record on",
         "the second does not") ]))
-
-
-// `traces show <fn>` without a trace says which one it took.
-test showSaysWhichTraceItTook = withTraces(fun i ->
-  let made =
-    step(i, [ "fn", "Tests.Picked.double", "(n: Int64): Int64 = n * 2" ])
-
-  let (ran, id) = ranTrace(i, [ "eval", "Tests.Picked.double(4)" ])
-  let (_, _, err) =
-    Instance.streams(i, [ "traces", "show", "Tests.Picked.double" ])
-
-  Stdlib.Test.all(
-    [ made
-      ran
-      Instance.says(
-        err,
-        $"the newest trace through Tests.Picked.double, {id}",
-        "it names it") ]))
 
 
 // A run's log is written as it goes: while it runs, `inspect` reads the calls it has made so far,
@@ -1226,8 +1205,8 @@ test listPlainLeadsWithTheWholeId = withTraces(fun i ->
     [ ran
       Instance.says(
         out,
-        latestId(i) + "  done  eval  1 + 1",
-        "one line, whole id first") ]))
+        latestId(i) + "\teval\t1 + 1\t2\tdone",
+        "one row, whole id first") ]))
 
 
 // A recorded eval of one pure call becomes a test expecting the same answer.

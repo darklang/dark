@@ -460,12 +460,11 @@ let servesStandardHeaders (middleware : Dval) : bool =
     )
   List.contains standard (writtenIn middleware)
 
-/// What a response the server writes itself (413, 500, 503, 504) adds to its own headers: HSTS,
-/// when the middleware gives every other response it. `Server` is on every response anyway.
 /// The response header naming the trace a served request left, while recording.
 let traceIdHeader = "x-darklang-trace-id"
 
-
+/// What a response the server writes itself (413, 500, 503, 504) adds to its own headers: HSTS,
+/// when the middleware gives every other response it. `Server` is on every response anyway.
 let private serverHeaders (middleware : Dval) : List<string * string> =
   if servesStandardHeaders middleware then
     [ "Strict-Transport-Security", hstsHeaderValue ]

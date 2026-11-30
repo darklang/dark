@@ -15,7 +15,7 @@ let evaluateValue(
   expr: String,
   harmful: Harmful)
   : Result<'a, ExecutionError.ExecutionError> =
-  evaluateValueUnder(accountID, branchId, expr, harmful, noGrants(), Option.None)
+  evaluateValueUnder(accountID, branchId, expr, harmful, noGrants(), None)
 
 
 /// <fn evaluateValue> with <param grants> allowed for this evaluation only (`eval --allow`),
@@ -48,7 +48,7 @@ let evaluateRaw(
   currentModule: List<String>,
   harmful: Harmful)
   : Result<Option<String>, ExecutionError.ExecutionError> =
-  evaluateRawUnder(accountID, branchId, expr, currentModule, harmful, noGrants(), Option.None)
+  evaluateRawUnder(accountID, branchId, expr, currentModule, harmful, noGrants(), None)
 
 
 /// <fn evaluateRaw> with <param grants> allowed for this evaluation only.
@@ -79,7 +79,7 @@ let evaluateRawUnder(
 /// what this returns, and the workbench REPL keeps it as state. Takes the whole expression as one string,
 /// so a multi-line let-chain survives.
 let evaluate(state: AppState, expr: String, harmful: Harmful): Result<Option<String>, String> =
-  evaluateUnder(state, expr, harmful, noGrants(), Option.None)
+  evaluateUnder(state, expr, harmful, noGrants(), None)
 
 
 let evaluateUnder(
@@ -169,7 +169,7 @@ let executeUnder(
           let harness = LanguageTools.Perf.floor()
           let (raw, result) =
             LanguageTools.Perf.measure(fun () ->
-              evaluateUnder(state, expr, harmful, grants, Option.Some(traceId)))
+              evaluateUnder(state, expr, harmful, grants, Some(traceId)))
 
           (Some(LanguageTools.Perf.minus(raw, harness)), result)
         else

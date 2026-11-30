@@ -281,7 +281,7 @@ let printFailedTrace(branchId: Uuid, traceId: Uuid): Unit =
     if
       Stdlib.Bool.not(Tracing.Store.enabled())
       && Stdlib.Cli.Sys.isTerminal(2)
-      && LanguageTools.LocalStore.configGet("trace.offHintShown") != Option.Some(today)
+      && LanguageTools.LocalStore.configGet("trace.offHintShown") != Some(today)
     then
       let _ = LanguageTools.LocalStore.configSet("trace.offHintShown", today)
       Stdlib.printErrorLine(
@@ -378,8 +378,6 @@ let execute(state: AppState, args: List<String>): AppState =
   // one `--full` should quietly fight.
   let wantsFull = Stdlib.List.contains(args, "--full")
   let wantsFindInspect = Stdlib.List.contains(args, "--inspect")
-  // plain (`--plain`, or a pipe): one trace a line, its whole id first.
-  let wantsPlain = state.output == Output.Mode.Plain
   // `--iteration map:2` picks which iteration of a loop the page shows, for `show`. Taken out
   // of `args` here with its value, the same way the boolean flags are, so the positional
   // patterns below do not have to know it can appear.
@@ -428,35 +426,14 @@ let execute(state: AppState, args: List<String>): AppState =
       refuse(state, "`traces find --inspect` opens the newest matching run")
     else
       match args with
-      | [] ->
-        if wantsJson then
-          executeListJson(state, 50)
-        else
-          printMatches("", Tracing.Store.list(50))
-          state
-      | ["list"] | ["list", _] when wantsPlain ->
-        let limit =
-          match args with
-          | [_, n] -> Stdlib.Int64.parse(n) |> Stdlib.Result.withDefault(0)
-          | _ -> 20
-
-        if limit < 1 then
-          refuse(state, limitTooSmall)
-        else
-          Tracing.Store.list(limit)
-          |> Stdlib.List.iter(fun t ->
-            Stdlib.printLine(
-              $"{t.id}  {TraceVerbs.statusText(t.status)}  {t.entry}  {Text.oneLineAt(40, Tracing.Format.inputText(t))}"))
-
-          state
-      | ["list"] -> if wantsJson then executeListJson(state, 20) else executeList(state, 20)
+      | [] -> executeList(state, 50)
+      | ["list"] -> executeList(state, 20)
       | ["list", "--fn"] -> refuse(state, "Usage: traces list --fn <name> [limit] [--json]")
       | ["list", "--route"] ->
         refuse(state, "Usage: traces list --route <substring> [limit] [--json]")
       | ["list", limitStr] ->
         match Stdlib.Int64.parse(limitStr) with
-        | Ok(limit) ->
-          if wantsJson then executeListJson(state, limit) else executeList(state, limit)
+        | Ok(limit) -> executeList(state, limit)
         | Error(_) -> refuse(state, parsePositionalErr(limitStr, "limit"))
       | ["list", "--fn", fnName] -> executeListByFn(state, fnName, 20, wantsJson)
       | ["list", "--fn", fnName, limitStr] ->
@@ -817,22 +794,18 @@ let execute(state: AppState, args: List<String>): AppState =
 val limitTooSmall = "a limit is a number of traces, so it has to be 1 or more"
 
 
+/// `traces list [N]`: the newest N traces. A pipe gets one row per trace, its whole id first.
 let executeList(state: AppState, limit: Int64): AppState =
   if limit < 1 then
     refuse(state, limitTooSmall)
   else
-    printMatches("", Tracing.Store.list(limit))
-    state
+    let traces = Tracing.Store.list(limit)
+    let pretty = fun () ->
+      printMatches("", traces)
+      state
 
-
-/// `traces list --json [N]` — same data as `traces list` but emitted as a
-/// JSON array of `{traceId, handler, timestamp}` objects, no headers or
-/// footers. Designed for piping into jq / scripts. Empty store prints `[]`.
-let executeListJson(state: AppState, limit: Int64): AppState =
-  if limit < 1 then
-    refuse(state, limitTooSmall)
-  else
-    exitWith(state, TraceVerbs.printTracesJson(state.currentBranchId, Tracing.Store.list(limit)))
+    Output.answer(state, pretty, fun () ->
+      traces |> Stdlib.List.map(fun t -> TraceVerbs.traceJson(state.currentBranchId, t)))
 
 
 let executeListByFn(state: AppState, typed: String, limit: Int64, jsonMode: Bool): AppState =
@@ -1818,7 +1791,7 @@ let help(_state: AppState): String =
     "Look around"
     "  list [n] [--json]             the traces, newest first"
     "  list [n] --plain              ... one a line, whole id first, for a pipe:"
-    "                                `dark traces list --plain | head -3 | dark test from-trace -`"
+    "                                `dark traces list 3 | dark test from-trace -`"
     "  list --fn <substring> [n]     ... only the ones whose effectful calls match"
     "  list --route <substring> [n]  ... only the served requests matching a path or method"
     "  find <pattern> [n]            ... only the ones whose recorded values contain it"

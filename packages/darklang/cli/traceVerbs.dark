@@ -200,8 +200,8 @@ let loggedFields(branchId: Uuid, calls: List<Darklang.Tracing.FnCall>): List<Log
   |> Stdlib.List.filterMap(fun c ->
     match c.fnName == logBuiltin, c.args with
     | true, [DString(field), value] ->
-      Option.Some(LoggedJson { field = field, value = Tracing.Format.compactDval(branchId, value) })
-    | _ -> Option.None)
+      Some(LoggedJson { field = field, value = Tracing.Format.compactDval(branchId, value) })
+    | _ -> None)
 
 
 /// One iteration of a loop, for `--json`.
@@ -301,8 +301,8 @@ let problemJson(
       ProblemJson
         { message = message
           drift = false
-          why = Option.Some("the run is still going, and its log so far ends here")
-          advice = Option.Some($"`dark traces follow {short}` shows its calls as it makes them") }
+          why = Some("the run is still going, and its log so far ends here")
+          advice = Some($"`dark traces follow {short}` shows its calls as it makes them") }
     else
       ProblemJson
         { message = message, drift = Tracing.ReplayStop.isDrift(stop), why = why, advice = advice })
@@ -635,14 +635,6 @@ let printCallsJson(branchId: Uuid, fnName: String): Bool =
   printJson(Stdlib.Json.checkedSerialize<List<TraceInFnJson>>(rows))
 
 
-/// When `traces show <fn>` was given no trace: which one it took, and how to take another.
-let printPicked(fnName: String, traceId: String): Unit =
-  let short = Text.shortIdText(traceId)
-  Stdlib.printErrorLine(
-    Stdlib.Cli.UI.Colors.dimText(
-      $"the newest trace through {fnName}, {short}; `dark traces calls {fnName}` lists the others"))
-
-
 /// The values `traces show` would print beside the code, as JSON: the ids and the values,
 /// with no source. What an agent wants, since it can read the code already.
 let showCodeJson(
@@ -668,9 +660,7 @@ let showCodeJson(
     | Some(prefix) -> find(prefix)
     | None ->
       match Tracing.Store.wentThroughNamed(branchId, fnName, 1) with
-      | [newest] ->
-        printPicked(fnName, newest.id)
-        Ok(newest)
+      | [newest] -> Ok(newest)
       | _ -> Error($"no recorded trace went through {fnName}")
 
   match chosen with
@@ -1203,9 +1193,7 @@ let showCode(
           None
       | None ->
         match Tracing.Store.wentThroughNamed(branchId, fnName, 1) with
-        | [newest] ->
-          printPicked(fnName, newest.id)
-          Some(newest)
+        | [newest] -> Some(newest)
         | _ ->
           Stdlib.printErrorLine(
             Stdlib.Cli.UI.Colors.dimText($"no recorded trace went through {fnName}"))
