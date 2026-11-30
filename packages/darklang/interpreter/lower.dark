@@ -144,11 +144,23 @@ let prim(key: String): Option<Int64> =
   | _ -> None
 
 
+let codeArgs(cs: List<Code>): CodeArgs =
+  match cs with
+  | [] -> CodeArgs.C0
+  | [a] -> CodeArgs.C1(a)
+  | [a, b] -> CodeArgs.C2(a, b)
+  | [a, b, c] -> CodeArgs.C3(a, b, c)
+  | _ -> CodeArgs.CN(cs)
+
+
 let builtinIdCall(names: Names, id: Int64, args: List<Code>): Code =
   match args with
   | [l, r] ->
     match Stdlib.Dict.get(names.prims, id) with
-    | Some(op) -> Code.Arith(op, id, l, r)
+    | Some(op) ->
+      match r with
+      | Const(DInt64(k)) -> Code.ArithInt(op, id, l, k)
+      | _ -> Code.Arith(op, id, l, r)
     | None -> Code.CallBuiltin(id, args)
   | _ -> Code.CallBuiltin(id, args)
 
@@ -169,8 +181,8 @@ let fnCall(names: Names, hash: String, bs: List<Bound>, args: List<Code>): Code 
       if arity == Stdlib.List.length(args) then
         builtinIdCall(names, builtin, args)
       else
-        Code.CallFn(id, bs, args)
-    | None -> Code.CallFn(id, bs, args)
+        Code.CallFn(id, bs, codeArgs(args))
+    | None -> Code.CallFn(id, bs, codeArgs(args))
   | None -> fail(RuntimeError.FnNotFound(hash))
 
 
@@ -490,7 +502,7 @@ let expr(names: Names, scope: Scope, e: PT): Code =
     match fnExpr with
     | EFnName(_, name, boundImpls, _) ->
       namedCall(names, name, boundImpls, typeArgs, all(names, scope, args))
-    | ESelf(_) -> Code.CallSelf(all(names, scope, args))
+    | ESelf(_) -> Code.CallSelf(codeArgs(all(names, scope, args)))
     | _ -> Code.Apply(expr(names, scope, fnExpr), all(names, scope, args))
   | EFnName(_, name, boundImpls, _) -> namedRef(names, name, boundImpls)
   | ERecordUpdate(_, record, updates) ->

@@ -204,9 +204,9 @@ let fitsType(ctx: Ctx, t: LanguageTools.ProgramTypes.TypeReference, v: Dval): Bo
     match v with
     // items agree with each other (lists are checked as they are built), so the first speaks for all
     | DList(items) ->
-      match items with
-      | [] -> true
-      | [first, ...] -> fitsType(ctx, inner, first)
+      match Stdlib.List.head(items) with
+      | None -> true
+      | Some(first) -> fitsType(ctx, inner, first)
     | _ -> false
   | TDict(_, _) ->
     match v with
