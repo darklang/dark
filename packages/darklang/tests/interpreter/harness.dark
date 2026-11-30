@@ -65,8 +65,8 @@ let runFrom(ctx: Ctx, cases: List<Case>, index: Int64, from: Int64): Unit =
     runFrom(ctx, rest, index + 1, from)
 
 
-/// `main [from] [real]`: the corpus on stdin, one line per case from case <param from> on. Sleeps
-/// return at once, as under the F# test runner, unless `real` (for timing workloads).
+/// `main [from] [real]`: the corpus on stdin, one line per case from case <param from> on. The
+/// clock is a test runner's (moved only by sleeps) unless `real` (for timing workloads).
 let main(args: List<String>): Int64 =
   let from =
     args
@@ -87,7 +87,11 @@ let main(args: List<String>): Int64 =
         { Eval.prepare(
             corpus.items,
             LanguageTools.Permissions.Gate.allowAll()) with
-            sleeps = Stdlib.List.contains(args, "real") }
+            testClock =
+              if Stdlib.List.contains(args, "real") then
+                None
+              else
+                Exec.startTestClock() }
 
       runFrom(ctx, corpus.cases, 0, from)
       Stdlib.printLine($"done {Stdlib.List.length(corpus.cases)}")

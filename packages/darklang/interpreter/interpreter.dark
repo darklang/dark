@@ -605,5 +605,6 @@ type Ctx =
     /// what this run may do
     policy: LanguageTools.Permissions.Policy
 
-    /// false where a sleep returns at once, as under the F# test runner's clock
-    sleeps: Bool }
+    /// a test runner's clock: realtime and monotonic ns when the run started, moved only by
+    /// sleeps; None for the real one
+    testClock: Option<(Int64 * Int64)> }

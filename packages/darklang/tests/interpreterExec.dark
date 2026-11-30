@@ -85,3 +85,23 @@ test listOpsWithEffectsRunSerially =
       eval(
         "Stdlib.List.filter(Stdlib.List.range(1, 40), fun x -> x % 3 == 0) |> Stdlib.List.length")
       |> Stdlib.Test.equal("13") ])
+
+
+/// The process list holds this process (and, compiled, the copies it started).
+test processList =
+  eval(
+    "Stdlib.List.filter(Darklang.LanguageTools.Exec.list(), fun p -> p.status != Darklang.LanguageTools.Exec.Status.Done) |> Stdlib.List.length")
+  |> Stdlib.Test.equal("1")
+
+
+/// A function bounded by its code runs in place; one with a loop or a callback doesn't
+/// qualify, whatever it costs.
+test cheapFunctions =
+  Stdlib.Test.all(
+    [ eval(
+        "Stdlib.Exec.await(Stdlib.Exec.spawn(fun () -> (1 + 2, \"a\" == \"b\")))")
+      |> Stdlib.Test.equal("(3, false)")
+
+      eval("Stdlib.Exec.await(Stdlib.Exec.spawn(fun () -> 1 / 0))")
+      |> Stdlib.String.startsWith("error")
+      |> Stdlib.Test.equal(true) ])

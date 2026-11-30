@@ -1,0 +1,177 @@
+/// Whether a function's work is bounded by its code: no loops, no recursion, no callbacks, only
+/// builtins that cost about one step. Such a function runs in less time than a fork takes, so
+/// <fn Exec.spawn> runs it in place. Conservative: anything not known to be bounded is not.
+module Darklang.Interpreter.Cheap
+
+/// how many calls deep a cheap function may reach
+let depth(): Int64 =
+  3
+
+
+let cheapBuiltins(): List<String> =
+  [ "add"
+    "subtract"
+    "multiply"
+    "divide"
+    "modulo"
+    "negate"
+    "bitwiseNot"
+    "boolNot"
+    "equals"
+    "notEquals"
+    "lessThan"
+    "lessThanOrEqualTo"
+    "greaterThan"
+    "greaterThanOrEqualTo"
+    "bitwiseAnd"
+    "bitwiseOr"
+    "bitwiseXor"
+    "shiftLeft"
+    "shiftRight" ]
+
+
+let builtinName(table: BuiltinTable, id: Int64): Option<String> =
+  match table with
+  | BNode(k, b, left, right) ->
+    if id < k then
+      builtinName(left, id)
+    else if id > k then
+      builtinName(right, id)
+    else
+      Some(b.name)
+  | BEnd -> None
+
+
+let cheapBuiltin(ctx: Ctx, id: Int64): Bool =
+  match builtinName(ctx.builtins, id) with
+  | Some(name) -> Stdlib.List.contains(cheapBuiltins(), name)
+  | None -> false
+
+
+/// What a call's callee is, where the code says: a local, an arg of the enclosing frame.
+let calleeOf(code: Code, env: Env, frame: Frame): Option<Dval> =
+  match code with
+  | Local(name) ->
+    match Eval.local(env, name) with
+    | DStop(_) -> None
+    | v -> Some(v)
+  | Arg(i) -> Some(Eval.argAt(frame.args, i))
+  | Arg0 -> Some(Eval.argAt(frame.args, 0))
+  | _ -> None
+
+
+let codeArgs(args: CodeArgs): List<Code> =
+  match args with
+  | C0 -> []
+  | C1(a) -> [ a ]
+  | C2(a, b) -> [ a, b ]
+  | C3(a, b, c) -> [ a, b, c ]
+  | CN(xs) -> xs
+
+
+let all(ctx: Ctx, codes: List<Code>, env: Env, frame: Frame, d: Int64): Bool =
+  Stdlib.List.all(codes, fun c -> code(ctx, c, env, frame, d))
+
+
+let code(ctx: Ctx, c: Code, env: Env, frame: Frame, d: Int64): Bool =
+  match c with
+  | Const(_) -> true
+  | Local(_) -> true
+  | Arg(_) -> true
+  | Arg0 -> true
+  | Value(_) -> true
+  | Self -> true
+  | FnRef(_, _) -> true
+  | MakeLambda(_, _) -> true
+  | Fail(_) -> true
+  | MakeString(segs) ->
+    Stdlib.List.all(segs, fun s ->
+      match s with
+      | Text(_) -> true
+      | Part(p) -> code(ctx, p, env, frame, d))
+  | MakeList(xs) -> all(ctx, xs, env, frame, d)
+  | MakeDict(pairs) ->
+    Stdlib.List.all(pairs, fun((k, v)) ->
+      code(ctx, k, env, frame, d) && code(ctx, v, env, frame, d))
+  | MakeTuple(a, b, rest) -> all(ctx, [ a, b, ...rest ], env, frame, d)
+  | MakeRecord(_, fields) -> Stdlib.List.all(fields, fun((_, v)) -> code(ctx, v, env, frame, d))
+  | MakeRecordChecked(_, fields) ->
+    Stdlib.List.all(fields, fun((_, _, v)) -> code(ctx, v, env, frame, d))
+  | MakeEnum(_, _, fields) -> all(ctx, fields, env, frame, d)
+  | MakeEnumChecked(_, _, fields) ->
+    Stdlib.List.all(fields, fun((_, v)) -> code(ctx, v, env, frame, d))
+  | Let(_, a, b) -> all(ctx, [ a, b ], env, frame, d)
+  | Field(a, _) -> code(ctx, a, env, frame, d)
+  | Update(a, fields) ->
+    code(ctx, a, env, frame, d)
+    && Stdlib.List.all(fields, fun((_, v)) -> code(ctx, v, env, frame, d))
+  | Unwrap(a) -> code(ctx, a, env, frame, d)
+  | UnwrapAs(a, _) -> code(ctx, a, env, frame, d)
+  | If(a, b, e) ->
+    all(ctx, [ a, b ], env, frame, d)
+    && (match e with
+        | Some(x) -> code(ctx, x, env, frame, d)
+        | None -> true)
+  | IfInt(_, _, a, _, b, e) ->
+    all(ctx, [ a, b ], env, frame, d)
+    && (match e with
+        | Some(x) -> code(ctx, x, env, frame, d)
+        | None -> true)
+  | Match(a, cases) ->
+    code(ctx, a, env, frame, d)
+    && Stdlib.List.all(cases, fun k ->
+      code(ctx, k.rhs, env, frame, d)
+      && (match k.guard with
+          | Some(g) -> code(ctx, g, env, frame, d)
+          | None -> true))
+  | And(a, b) -> all(ctx, [ a, b ], env, frame, d)
+  | Or(a, b) -> all(ctx, [ a, b ], env, frame, d)
+  | Equals(a, b) -> all(ctx, [ a, b ], env, frame, d)
+  | NotEquals(a, b) -> all(ctx, [ a, b ], env, frame, d)
+  | Seq(a, b) -> all(ctx, [ a, b ], env, frame, d)
+  | Arith(_, _, a, b) -> all(ctx, [ a, b ], env, frame, d)
+  | ArithInt(_, _, a, _) -> code(ctx, a, env, frame, d)
+  | CallBuiltin(id, args) -> cheapBuiltin(ctx, id) && all(ctx, codeArgs(args), env, frame, d)
+  | CallFn(id, _, args) -> fnCheap(ctx, id, d) && all(ctx, codeArgs(args), env, frame, d)
+  | CallFnTyped(id, _, _, args) -> fnCheap(ctx, id, d) && all(ctx, args, env, frame, d)
+  | Apply(callee, args) ->
+    all(ctx, args, env, frame, d)
+    && (match calleeOf(callee, env, frame) with
+        | Some(v) -> valueCheap(ctx, v, d)
+        | None -> false)
+  | _ -> false
+
+
+let fnCheap(ctx: Ctx, id: Int64, d: Int64): Bool =
+  if d <= 0 then
+    false
+  else
+    match Eval.findFn(ctx.fns, id) with
+    | Some(entry) ->
+      code(
+        ctx,
+        entry.body,
+        Env.EnvEnd,
+        Frame { fn = entry.id, args = Args.A0, boundImpls = [], types = Dict {} },
+        d - 1)
+    | None -> false
+
+
+/// a fn value that would be applied: a lambda or a package fn whose body is cheap
+let valueCheap(ctx: Ctx, v: Dval, d: Int64): Bool =
+  if d <= 0 then
+    false
+  else
+    match v with
+    | DLambda(l) -> code(ctx, l.body, l.env, l.frame, d - 1)
+    | DFn(nf) ->
+      match nf.callee with
+      | Package(id) -> fnCheap(ctx, id, d)
+      | Builtin(id) -> cheapBuiltin(ctx, id)
+      | TraitMethod(_, _) -> false
+    | _ -> false
+
+
+/// Whether applying <param f> to `()` is bounded by its code.
+let callable(ctx: Ctx, f: Dval): Bool =
+  valueCheap(ctx, f, depth())
