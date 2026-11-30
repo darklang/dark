@@ -8,7 +8,11 @@ module Darklang.Interpreter.Builtins
 type R = Result<Dval, Stop>
 
 
-let bad(name: String, args: List<Dval>): R =
+let bad(name: String, args: Args): R =
+  Eval.raise(RuntimeError.BuiltinArgs(name, Eval.argList(args)))
+
+
+let badList(name: String, args: List<Dval>): R =
   Eval.raise(RuntimeError.BuiltinArgs(name, args))
 
 
@@ -39,61 +43,61 @@ let toChar(s: String): Option<Char> =
 
 // -- numbers --
 
-let add(args: List<Dval>): R =
+let add(args: Args): R =
   match args with
-  | [DInt64(a), DInt64(b)] -> Ok(Dval.DInt64(a + b))
-  | [DInt8(a), DInt8(b)] -> Ok(Dval.DInt8(a + b))
-  | [DUInt8(a), DUInt8(b)] -> Ok(Dval.DUInt8(a + b))
-  | [DInt16(a), DInt16(b)] -> Ok(Dval.DInt16(a + b))
-  | [DUInt16(a), DUInt16(b)] -> Ok(Dval.DUInt16(a + b))
-  | [DInt32(a), DInt32(b)] -> Ok(Dval.DInt32(a + b))
-  | [DUInt32(a), DUInt32(b)] -> Ok(Dval.DUInt32(a + b))
-  | [DUInt64(a), DUInt64(b)] -> Ok(Dval.DUInt64(a + b))
-  | [DInt128(a), DInt128(b)] -> Ok(Dval.DInt128(a + b))
-  | [DUInt128(a), DUInt128(b)] -> Ok(Dval.DUInt128(a + b))
-  | [DBigInt(a), DBigInt(b)] -> Ok(Dval.DBigInt(a + b))
-  | [DFloat64(a), DFloat64(b)] -> Ok(Dval.DFloat64(a + b))
-  | [DFloat32(a), DFloat32(b)] -> Ok(Dval.DFloat32(a + b))
-  | [DDecimal(a), DDecimal(b)] -> Ok(Dval.DDecimal(a + b))
-  | [DString(a), DString(b)] -> Ok(Dval.DString(a + b))
+  | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a + b))
+  | A2(DInt8(a), DInt8(b)) -> Ok(Dval.DInt8(a + b))
+  | A2(DUInt8(a), DUInt8(b)) -> Ok(Dval.DUInt8(a + b))
+  | A2(DInt16(a), DInt16(b)) -> Ok(Dval.DInt16(a + b))
+  | A2(DUInt16(a), DUInt16(b)) -> Ok(Dval.DUInt16(a + b))
+  | A2(DInt32(a), DInt32(b)) -> Ok(Dval.DInt32(a + b))
+  | A2(DUInt32(a), DUInt32(b)) -> Ok(Dval.DUInt32(a + b))
+  | A2(DUInt64(a), DUInt64(b)) -> Ok(Dval.DUInt64(a + b))
+  | A2(DInt128(a), DInt128(b)) -> Ok(Dval.DInt128(a + b))
+  | A2(DUInt128(a), DUInt128(b)) -> Ok(Dval.DUInt128(a + b))
+  | A2(DBigInt(a), DBigInt(b)) -> Ok(Dval.DBigInt(a + b))
+  | A2(DFloat64(a), DFloat64(b)) -> Ok(Dval.DFloat64(a + b))
+  | A2(DFloat32(a), DFloat32(b)) -> Ok(Dval.DFloat32(a + b))
+  | A2(DDecimal(a), DDecimal(b)) -> Ok(Dval.DDecimal(a + b))
+  | A2(DString(a), DString(b)) -> Ok(Dval.DString(a + b))
   | _ -> bad("add", args)
 
 
-let subtract(args: List<Dval>): R =
+let subtract(args: Args): R =
   match args with
-  | [DInt64(a), DInt64(b)] -> Ok(Dval.DInt64(a - b))
-  | [DInt8(a), DInt8(b)] -> Ok(Dval.DInt8(a - b))
-  | [DUInt8(a), DUInt8(b)] -> Ok(Dval.DUInt8(a - b))
-  | [DInt16(a), DInt16(b)] -> Ok(Dval.DInt16(a - b))
-  | [DUInt16(a), DUInt16(b)] -> Ok(Dval.DUInt16(a - b))
-  | [DInt32(a), DInt32(b)] -> Ok(Dval.DInt32(a - b))
-  | [DUInt32(a), DUInt32(b)] -> Ok(Dval.DUInt32(a - b))
-  | [DUInt64(a), DUInt64(b)] -> Ok(Dval.DUInt64(a - b))
-  | [DInt128(a), DInt128(b)] -> Ok(Dval.DInt128(a - b))
-  | [DUInt128(a), DUInt128(b)] -> Ok(Dval.DUInt128(a - b))
-  | [DBigInt(a), DBigInt(b)] -> Ok(Dval.DBigInt(a - b))
-  | [DFloat64(a), DFloat64(b)] -> Ok(Dval.DFloat64(a - b))
-  | [DFloat32(a), DFloat32(b)] -> Ok(Dval.DFloat32(a - b))
-  | [DDecimal(a), DDecimal(b)] -> Ok(Dval.DDecimal(a - b))
+  | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a - b))
+  | A2(DInt8(a), DInt8(b)) -> Ok(Dval.DInt8(a - b))
+  | A2(DUInt8(a), DUInt8(b)) -> Ok(Dval.DUInt8(a - b))
+  | A2(DInt16(a), DInt16(b)) -> Ok(Dval.DInt16(a - b))
+  | A2(DUInt16(a), DUInt16(b)) -> Ok(Dval.DUInt16(a - b))
+  | A2(DInt32(a), DInt32(b)) -> Ok(Dval.DInt32(a - b))
+  | A2(DUInt32(a), DUInt32(b)) -> Ok(Dval.DUInt32(a - b))
+  | A2(DUInt64(a), DUInt64(b)) -> Ok(Dval.DUInt64(a - b))
+  | A2(DInt128(a), DInt128(b)) -> Ok(Dval.DInt128(a - b))
+  | A2(DUInt128(a), DUInt128(b)) -> Ok(Dval.DUInt128(a - b))
+  | A2(DBigInt(a), DBigInt(b)) -> Ok(Dval.DBigInt(a - b))
+  | A2(DFloat64(a), DFloat64(b)) -> Ok(Dval.DFloat64(a - b))
+  | A2(DFloat32(a), DFloat32(b)) -> Ok(Dval.DFloat32(a - b))
+  | A2(DDecimal(a), DDecimal(b)) -> Ok(Dval.DDecimal(a - b))
   | _ -> bad("subtract", args)
 
 
-let multiply(args: List<Dval>): R =
+let multiply(args: Args): R =
   match args with
-  | [DInt64(a), DInt64(b)] -> Ok(Dval.DInt64(a * b))
-  | [DInt8(a), DInt8(b)] -> Ok(Dval.DInt8(a * b))
-  | [DUInt8(a), DUInt8(b)] -> Ok(Dval.DUInt8(a * b))
-  | [DInt16(a), DInt16(b)] -> Ok(Dval.DInt16(a * b))
-  | [DUInt16(a), DUInt16(b)] -> Ok(Dval.DUInt16(a * b))
-  | [DInt32(a), DInt32(b)] -> Ok(Dval.DInt32(a * b))
-  | [DUInt32(a), DUInt32(b)] -> Ok(Dval.DUInt32(a * b))
-  | [DUInt64(a), DUInt64(b)] -> Ok(Dval.DUInt64(a * b))
-  | [DInt128(a), DInt128(b)] -> Ok(Dval.DInt128(a * b))
-  | [DUInt128(a), DUInt128(b)] -> Ok(Dval.DUInt128(a * b))
-  | [DBigInt(a), DBigInt(b)] -> Ok(Dval.DBigInt(a * b))
-  | [DFloat64(a), DFloat64(b)] -> Ok(Dval.DFloat64(a * b))
-  | [DFloat32(a), DFloat32(b)] -> Ok(Dval.DFloat32(a * b))
-  | [DDecimal(a), DDecimal(b)] -> Ok(Dval.DDecimal(a * b))
+  | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a * b))
+  | A2(DInt8(a), DInt8(b)) -> Ok(Dval.DInt8(a * b))
+  | A2(DUInt8(a), DUInt8(b)) -> Ok(Dval.DUInt8(a * b))
+  | A2(DInt16(a), DInt16(b)) -> Ok(Dval.DInt16(a * b))
+  | A2(DUInt16(a), DUInt16(b)) -> Ok(Dval.DUInt16(a * b))
+  | A2(DInt32(a), DInt32(b)) -> Ok(Dval.DInt32(a * b))
+  | A2(DUInt32(a), DUInt32(b)) -> Ok(Dval.DUInt32(a * b))
+  | A2(DUInt64(a), DUInt64(b)) -> Ok(Dval.DUInt64(a * b))
+  | A2(DInt128(a), DInt128(b)) -> Ok(Dval.DInt128(a * b))
+  | A2(DUInt128(a), DUInt128(b)) -> Ok(Dval.DUInt128(a * b))
+  | A2(DBigInt(a), DBigInt(b)) -> Ok(Dval.DBigInt(a * b))
+  | A2(DFloat64(a), DFloat64(b)) -> Ok(Dval.DFloat64(a * b))
+  | A2(DFloat32(a), DFloat32(b)) -> Ok(Dval.DFloat32(a * b))
+  | A2(DDecimal(a), DDecimal(b)) -> Ok(Dval.DDecimal(a * b))
   | _ -> bad("multiply", args)
 
 
@@ -128,59 +132,59 @@ let isNegative(v: Dval): Bool =
   | _ -> false
 
 
-let divide(args: List<Dval>): R =
+let divide(args: Args): R =
   match args with
-  | [_, b] when isIntZero(b) -> failed("divide", "division by zero")
-  | [DInt64(a), DInt64(b)] -> Ok(Dval.DInt64(a / b))
-  | [DInt8(a), DInt8(b)] -> Ok(Dval.DInt8(a / b))
-  | [DUInt8(a), DUInt8(b)] -> Ok(Dval.DUInt8(a / b))
-  | [DInt16(a), DInt16(b)] -> Ok(Dval.DInt16(a / b))
-  | [DUInt16(a), DUInt16(b)] -> Ok(Dval.DUInt16(a / b))
-  | [DInt32(a), DInt32(b)] -> Ok(Dval.DInt32(a / b))
-  | [DUInt32(a), DUInt32(b)] -> Ok(Dval.DUInt32(a / b))
-  | [DUInt64(a), DUInt64(b)] -> Ok(Dval.DUInt64(a / b))
-  | [DInt128(a), DInt128(b)] -> Ok(Dval.DInt128(a / b))
-  | [DUInt128(a), DUInt128(b)] -> Ok(Dval.DUInt128(a / b))
-  | [DBigInt(a), DBigInt(b)] -> Ok(Dval.DBigInt(a / b))
-  | [DFloat64(a), DFloat64(b)] -> Ok(Dval.DFloat64(a / b))
-  | [DFloat32(a), DFloat32(b)] -> Ok(Dval.DFloat32(a / b))
-  | [DDecimal(a), DDecimal(b)] -> Ok(Dval.DDecimal(a / b))
+  | A2(_, b) when isIntZero(b) -> failed("divide", "division by zero")
+  | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a / b))
+  | A2(DInt8(a), DInt8(b)) -> Ok(Dval.DInt8(a / b))
+  | A2(DUInt8(a), DUInt8(b)) -> Ok(Dval.DUInt8(a / b))
+  | A2(DInt16(a), DInt16(b)) -> Ok(Dval.DInt16(a / b))
+  | A2(DUInt16(a), DUInt16(b)) -> Ok(Dval.DUInt16(a / b))
+  | A2(DInt32(a), DInt32(b)) -> Ok(Dval.DInt32(a / b))
+  | A2(DUInt32(a), DUInt32(b)) -> Ok(Dval.DUInt32(a / b))
+  | A2(DUInt64(a), DUInt64(b)) -> Ok(Dval.DUInt64(a / b))
+  | A2(DInt128(a), DInt128(b)) -> Ok(Dval.DInt128(a / b))
+  | A2(DUInt128(a), DUInt128(b)) -> Ok(Dval.DUInt128(a / b))
+  | A2(DBigInt(a), DBigInt(b)) -> Ok(Dval.DBigInt(a / b))
+  | A2(DFloat64(a), DFloat64(b)) -> Ok(Dval.DFloat64(a / b))
+  | A2(DFloat32(a), DFloat32(b)) -> Ok(Dval.DFloat32(a / b))
+  | A2(DDecimal(a), DDecimal(b)) -> Ok(Dval.DDecimal(a / b))
   | _ -> bad("divide", args)
 
 
-let modulo(args: List<Dval>): R =
+let modulo(args: Args): R =
   match args with
-  | [_, b] when isIntZero(b) -> failed("modulo", "zero modulus")
-  | [_, b] when isNegative(b) -> failed("modulo", "negative modulus")
-  | [DInt64(a), DInt64(b)] -> Ok(Dval.DInt64(a % b))
-  | [DInt8(a), DInt8(b)] -> Ok(Dval.DInt8(a % b))
-  | [DUInt8(a), DUInt8(b)] -> Ok(Dval.DUInt8(a % b))
-  | [DInt16(a), DInt16(b)] -> Ok(Dval.DInt16(a % b))
-  | [DUInt16(a), DUInt16(b)] -> Ok(Dval.DUInt16(a % b))
-  | [DInt32(a), DInt32(b)] -> Ok(Dval.DInt32(a % b))
-  | [DUInt32(a), DUInt32(b)] -> Ok(Dval.DUInt32(a % b))
-  | [DUInt64(a), DUInt64(b)] -> Ok(Dval.DUInt64(a % b))
-  | [DInt128(a), DInt128(b)] -> Ok(Dval.DInt128(a % b))
-  | [DUInt128(a), DUInt128(b)] -> Ok(Dval.DUInt128(a % b))
-  | [DBigInt(a), DBigInt(b)] -> Ok(Dval.DBigInt(a % b))
+  | A2(_, b) when isIntZero(b) -> failed("modulo", "zero modulus")
+  | A2(_, b) when isNegative(b) -> failed("modulo", "negative modulus")
+  | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a % b))
+  | A2(DInt8(a), DInt8(b)) -> Ok(Dval.DInt8(a % b))
+  | A2(DUInt8(a), DUInt8(b)) -> Ok(Dval.DUInt8(a % b))
+  | A2(DInt16(a), DInt16(b)) -> Ok(Dval.DInt16(a % b))
+  | A2(DUInt16(a), DUInt16(b)) -> Ok(Dval.DUInt16(a % b))
+  | A2(DInt32(a), DInt32(b)) -> Ok(Dval.DInt32(a % b))
+  | A2(DUInt32(a), DUInt32(b)) -> Ok(Dval.DUInt32(a % b))
+  | A2(DUInt64(a), DUInt64(b)) -> Ok(Dval.DUInt64(a % b))
+  | A2(DInt128(a), DInt128(b)) -> Ok(Dval.DInt128(a % b))
+  | A2(DUInt128(a), DUInt128(b)) -> Ok(Dval.DUInt128(a % b))
+  | A2(DBigInt(a), DBigInt(b)) -> Ok(Dval.DBigInt(a % b))
   | _ -> bad("modulo", args)
 
 
-let power(args: List<Dval>): R =
+let power(args: Args): R =
   match args with
-  | [_, b] when isNegative(b) -> failed("power", "negative exponent")
-  | [DInt64(a), DInt64(b)] -> Ok(Dval.DInt64(a ** b))
-  | [DInt8(a), DInt8(b)] -> Ok(Dval.DInt8(a ** b))
-  | [DUInt8(a), DUInt8(b)] -> Ok(Dval.DUInt8(a ** b))
-  | [DInt16(a), DInt16(b)] -> Ok(Dval.DInt16(a ** b))
-  | [DUInt16(a), DUInt16(b)] -> Ok(Dval.DUInt16(a ** b))
-  | [DInt32(a), DInt32(b)] -> Ok(Dval.DInt32(a ** b))
-  | [DUInt32(a), DUInt32(b)] -> Ok(Dval.DUInt32(a ** b))
-  | [DUInt64(a), DUInt64(b)] -> Ok(Dval.DUInt64(a ** b))
-  | [DInt128(a), DInt128(b)] -> Ok(Dval.DInt128(a ** b))
-  | [DUInt128(a), DUInt128(b)] -> Ok(Dval.DUInt128(a ** b))
-  | [DBigInt(a), DBigInt(b)] -> Ok(Dval.DBigInt(a ** b))
-  | [DFloat64(a), DFloat64(b)] ->
+  | A2(_, b) when isNegative(b) -> failed("power", "negative exponent")
+  | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a ** b))
+  | A2(DInt8(a), DInt8(b)) -> Ok(Dval.DInt8(a ** b))
+  | A2(DUInt8(a), DUInt8(b)) -> Ok(Dval.DUInt8(a ** b))
+  | A2(DInt16(a), DInt16(b)) -> Ok(Dval.DInt16(a ** b))
+  | A2(DUInt16(a), DUInt16(b)) -> Ok(Dval.DUInt16(a ** b))
+  | A2(DInt32(a), DInt32(b)) -> Ok(Dval.DInt32(a ** b))
+  | A2(DUInt32(a), DUInt32(b)) -> Ok(Dval.DUInt32(a ** b))
+  | A2(DUInt64(a), DUInt64(b)) -> Ok(Dval.DUInt64(a ** b))
+  | A2(DInt128(a), DInt128(b)) -> Ok(Dval.DInt128(a ** b))
+  | A2(DUInt128(a), DUInt128(b)) -> Ok(Dval.DUInt128(a ** b))
+  | A2(DBigInt(a), DBigInt(b)) -> Ok(Dval.DBigInt(a ** b))
+  | A2(DFloat64(a), DFloat64(b)) ->
     // a power of two is exact by scaling; darkc's `**` loses 2^-1074 to 0
     let n = Stdlib.Float64.truncate(b)
     if a == 2.0 && Stdlib.Int64.toFloat64(n) == b && n > -1100 && n < 1100 then
@@ -190,112 +194,117 @@ let power(args: List<Dval>): R =
   | _ -> bad("power", args)
 
 
-let negate(args: List<Dval>): R =
+let negate(args: Args): R =
   match args with
-  | [DInt64(a)] -> Ok(Dval.DInt64(-a))
-  | [DInt8(a)] -> Ok(Dval.DInt8(-a))
-  | [DInt16(a)] -> Ok(Dval.DInt16(-a))
-  | [DInt32(a)] -> Ok(Dval.DInt32(-a))
-  | [DInt128(a)] -> Ok(Dval.DInt128(-a))
-  | [DBigInt(a)] -> Ok(Dval.DBigInt(-a))
-  | [DFloat64(a)] -> Ok(Dval.DFloat64(-a))
-  | [DFloat32(a)] -> Ok(Dval.DFloat32(-a))
-  | [DDecimal(a)] -> Ok(Dval.DDecimal(-a))
+  | A1(DInt64(a)) -> Ok(Dval.DInt64(-a))
+  | A1(DInt8(a)) -> Ok(Dval.DInt8(-a))
+  | A1(DInt16(a)) -> Ok(Dval.DInt16(-a))
+  | A1(DInt32(a)) -> Ok(Dval.DInt32(-a))
+  | A1(DInt128(a)) -> Ok(Dval.DInt128(-a))
+  | A1(DBigInt(a)) -> Ok(Dval.DBigInt(-a))
+  | A1(DFloat64(a)) -> Ok(Dval.DFloat64(-a))
+  | A1(DFloat32(a)) -> Ok(Dval.DFloat32(-a))
+  | A1(DDecimal(a)) -> Ok(Dval.DDecimal(-a))
   | _ -> bad("negate", args)
 
 
-let bitwise(name: String, args: List<Dval>): R =
+let bitwise(name: String): Builtin =
   match name with
   | "bitwiseAnd" ->
-    match args with
-    | [DInt64(a), DInt64(b)] -> Ok(Dval.DInt64(a & b))
-    | [DInt8(a), DInt8(b)] -> Ok(Dval.DInt8(a & b))
-    | [DUInt8(a), DUInt8(b)] -> Ok(Dval.DUInt8(a & b))
-    | [DInt16(a), DInt16(b)] -> Ok(Dval.DInt16(a & b))
-    | [DUInt16(a), DUInt16(b)] -> Ok(Dval.DUInt16(a & b))
-    | [DInt32(a), DInt32(b)] -> Ok(Dval.DInt32(a & b))
-    | [DUInt32(a), DUInt32(b)] -> Ok(Dval.DUInt32(a & b))
-    | [DUInt64(a), DUInt64(b)] -> Ok(Dval.DUInt64(a & b))
-    | [DInt128(a), DInt128(b)] -> Ok(Dval.DInt128(a & b))
-    | [DUInt128(a), DUInt128(b)] -> Ok(Dval.DUInt128(a & b))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a & b))
+       | A2(DInt8(a), DInt8(b)) -> Ok(Dval.DInt8(a & b))
+       | A2(DUInt8(a), DUInt8(b)) -> Ok(Dval.DUInt8(a & b))
+       | A2(DInt16(a), DInt16(b)) -> Ok(Dval.DInt16(a & b))
+       | A2(DUInt16(a), DUInt16(b)) -> Ok(Dval.DUInt16(a & b))
+       | A2(DInt32(a), DInt32(b)) -> Ok(Dval.DInt32(a & b))
+       | A2(DUInt32(a), DUInt32(b)) -> Ok(Dval.DUInt32(a & b))
+       | A2(DUInt64(a), DUInt64(b)) -> Ok(Dval.DUInt64(a & b))
+       | A2(DInt128(a), DInt128(b)) -> Ok(Dval.DInt128(a & b))
+       | A2(DUInt128(a), DUInt128(b)) -> Ok(Dval.DUInt128(a & b))
+       | _ -> bad(name, args))
   | "bitwiseOr" ->
-    match args with
-    | [DInt64(a), DInt64(b)] -> Ok(Dval.DInt64(a | b))
-    | [DInt8(a), DInt8(b)] -> Ok(Dval.DInt8(a | b))
-    | [DUInt8(a), DUInt8(b)] -> Ok(Dval.DUInt8(a | b))
-    | [DInt16(a), DInt16(b)] -> Ok(Dval.DInt16(a | b))
-    | [DUInt16(a), DUInt16(b)] -> Ok(Dval.DUInt16(a | b))
-    | [DInt32(a), DInt32(b)] -> Ok(Dval.DInt32(a | b))
-    | [DUInt32(a), DUInt32(b)] -> Ok(Dval.DUInt32(a | b))
-    | [DUInt64(a), DUInt64(b)] -> Ok(Dval.DUInt64(a | b))
-    | [DInt128(a), DInt128(b)] -> Ok(Dval.DInt128(a | b))
-    | [DUInt128(a), DUInt128(b)] -> Ok(Dval.DUInt128(a | b))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a | b))
+       | A2(DInt8(a), DInt8(b)) -> Ok(Dval.DInt8(a | b))
+       | A2(DUInt8(a), DUInt8(b)) -> Ok(Dval.DUInt8(a | b))
+       | A2(DInt16(a), DInt16(b)) -> Ok(Dval.DInt16(a | b))
+       | A2(DUInt16(a), DUInt16(b)) -> Ok(Dval.DUInt16(a | b))
+       | A2(DInt32(a), DInt32(b)) -> Ok(Dval.DInt32(a | b))
+       | A2(DUInt32(a), DUInt32(b)) -> Ok(Dval.DUInt32(a | b))
+       | A2(DUInt64(a), DUInt64(b)) -> Ok(Dval.DUInt64(a | b))
+       | A2(DInt128(a), DInt128(b)) -> Ok(Dval.DInt128(a | b))
+       | A2(DUInt128(a), DUInt128(b)) -> Ok(Dval.DUInt128(a | b))
+       | _ -> bad(name, args))
   | "bitwiseXor" ->
-    match args with
-    | [DInt64(a), DInt64(b)] -> Ok(Dval.DInt64(a ^ b))
-    | [DInt8(a), DInt8(b)] -> Ok(Dval.DInt8(a ^ b))
-    | [DUInt8(a), DUInt8(b)] -> Ok(Dval.DUInt8(a ^ b))
-    | [DInt16(a), DInt16(b)] -> Ok(Dval.DInt16(a ^ b))
-    | [DUInt16(a), DUInt16(b)] -> Ok(Dval.DUInt16(a ^ b))
-    | [DInt32(a), DInt32(b)] -> Ok(Dval.DInt32(a ^ b))
-    | [DUInt32(a), DUInt32(b)] -> Ok(Dval.DUInt32(a ^ b))
-    | [DUInt64(a), DUInt64(b)] -> Ok(Dval.DUInt64(a ^ b))
-    | [DInt128(a), DInt128(b)] -> Ok(Dval.DInt128(a ^ b))
-    | [DUInt128(a), DUInt128(b)] -> Ok(Dval.DUInt128(a ^ b))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a ^ b))
+       | A2(DInt8(a), DInt8(b)) -> Ok(Dval.DInt8(a ^ b))
+       | A2(DUInt8(a), DUInt8(b)) -> Ok(Dval.DUInt8(a ^ b))
+       | A2(DInt16(a), DInt16(b)) -> Ok(Dval.DInt16(a ^ b))
+       | A2(DUInt16(a), DUInt16(b)) -> Ok(Dval.DUInt16(a ^ b))
+       | A2(DInt32(a), DInt32(b)) -> Ok(Dval.DInt32(a ^ b))
+       | A2(DUInt32(a), DUInt32(b)) -> Ok(Dval.DUInt32(a ^ b))
+       | A2(DUInt64(a), DUInt64(b)) -> Ok(Dval.DUInt64(a ^ b))
+       | A2(DInt128(a), DInt128(b)) -> Ok(Dval.DInt128(a ^ b))
+       | A2(DUInt128(a), DUInt128(b)) -> Ok(Dval.DUInt128(a ^ b))
+       | _ -> bad(name, args))
   | "shiftLeft" ->
-    match args with
-    | [DInt64(a), DInt64(b)] -> Ok(Dval.DInt64(a << b))
-    | [DInt8(a), DInt8(b)] -> Ok(Dval.DInt8(a << b))
-    | [DUInt8(a), DUInt8(b)] -> Ok(Dval.DUInt8(a << b))
-    | [DInt16(a), DInt16(b)] -> Ok(Dval.DInt16(a << b))
-    | [DUInt16(a), DUInt16(b)] -> Ok(Dval.DUInt16(a << b))
-    | [DInt32(a), DInt32(b)] -> Ok(Dval.DInt32(a << b))
-    | [DUInt32(a), DUInt32(b)] -> Ok(Dval.DUInt32(a << b))
-    | [DUInt64(a), DUInt64(b)] -> Ok(Dval.DUInt64(a << b))
-    | [DInt128(a), DInt128(b)] -> Ok(Dval.DInt128(a << b))
-    | [DUInt128(a), DUInt128(b)] -> Ok(Dval.DUInt128(a << b))
-    | [DBigInt(a), DBigInt(b)] ->
-      if b < 0z || b > 2147483647z then
-        failed(name, "shift count out of range")
-      else
-        Ok(Dval.DBigInt(a << b))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a << b))
+       | A2(DInt8(a), DInt8(b)) -> Ok(Dval.DInt8(a << b))
+       | A2(DUInt8(a), DUInt8(b)) -> Ok(Dval.DUInt8(a << b))
+       | A2(DInt16(a), DInt16(b)) -> Ok(Dval.DInt16(a << b))
+       | A2(DUInt16(a), DUInt16(b)) -> Ok(Dval.DUInt16(a << b))
+       | A2(DInt32(a), DInt32(b)) -> Ok(Dval.DInt32(a << b))
+       | A2(DUInt32(a), DUInt32(b)) -> Ok(Dval.DUInt32(a << b))
+       | A2(DUInt64(a), DUInt64(b)) -> Ok(Dval.DUInt64(a << b))
+       | A2(DInt128(a), DInt128(b)) -> Ok(Dval.DInt128(a << b))
+       | A2(DUInt128(a), DUInt128(b)) -> Ok(Dval.DUInt128(a << b))
+       | A2(DBigInt(a), DBigInt(b)) ->
+         if b < 0z || b > 2147483647z then
+           failed(name, "shift count out of range")
+         else
+           Ok(Dval.DBigInt(a << b))
+       | _ -> bad(name, args))
   | "shiftRight" ->
-    match args with
-    | [DInt64(a), DInt64(b)] -> Ok(Dval.DInt64(a >> b))
-    | [DInt8(a), DInt8(b)] -> Ok(Dval.DInt8(a >> b))
-    | [DUInt8(a), DUInt8(b)] -> Ok(Dval.DUInt8(a >> b))
-    | [DInt16(a), DInt16(b)] -> Ok(Dval.DInt16(a >> b))
-    | [DUInt16(a), DUInt16(b)] -> Ok(Dval.DUInt16(a >> b))
-    | [DInt32(a), DInt32(b)] -> Ok(Dval.DInt32(a >> b))
-    | [DUInt32(a), DUInt32(b)] -> Ok(Dval.DUInt32(a >> b))
-    | [DUInt64(a), DUInt64(b)] -> Ok(Dval.DUInt64(a >> b))
-    | [DInt128(a), DInt128(b)] -> Ok(Dval.DInt128(a >> b))
-    | [DUInt128(a), DUInt128(b)] -> Ok(Dval.DUInt128(a >> b))
-    | [DBigInt(a), DBigInt(b)] ->
-      if b < 0z || b > 2147483647z then
-        failed(name, "shift count out of range")
-      else
-        Ok(Dval.DBigInt(a >> b))
-    | _ -> bad(name, args)
-  | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a >> b))
+       | A2(DInt8(a), DInt8(b)) -> Ok(Dval.DInt8(a >> b))
+       | A2(DUInt8(a), DUInt8(b)) -> Ok(Dval.DUInt8(a >> b))
+       | A2(DInt16(a), DInt16(b)) -> Ok(Dval.DInt16(a >> b))
+       | A2(DUInt16(a), DUInt16(b)) -> Ok(Dval.DUInt16(a >> b))
+       | A2(DInt32(a), DInt32(b)) -> Ok(Dval.DInt32(a >> b))
+       | A2(DUInt32(a), DUInt32(b)) -> Ok(Dval.DUInt32(a >> b))
+       | A2(DUInt64(a), DUInt64(b)) -> Ok(Dval.DUInt64(a >> b))
+       | A2(DInt128(a), DInt128(b)) -> Ok(Dval.DInt128(a >> b))
+       | A2(DUInt128(a), DUInt128(b)) -> Ok(Dval.DUInt128(a >> b))
+       | A2(DBigInt(a), DBigInt(b)) ->
+         if b < 0z || b > 2147483647z then
+           failed(name, "shift count out of range")
+         else
+           Ok(Dval.DBigInt(a >> b))
+       | _ -> bad(name, args))
+  | _ -> (fun(_ctx, args) -> bad(name, args))
 
 
-let bitwiseNot(args: List<Dval>): R =
+let bitwiseNot(args: Args): R =
   match args with
-  | [DInt64(a)] -> Ok(Dval.DInt64(~a))
-  | [DInt8(a)] -> Ok(Dval.DInt8(~a))
-  | [DUInt8(a)] -> Ok(Dval.DUInt8(~a))
-  | [DInt16(a)] -> Ok(Dval.DInt16(~a))
-  | [DUInt16(a)] -> Ok(Dval.DUInt16(~a))
-  | [DInt32(a)] -> Ok(Dval.DInt32(~a))
-  | [DUInt32(a)] -> Ok(Dval.DUInt32(~a))
-  | [DUInt64(a)] -> Ok(Dval.DUInt64(~a))
-  | [DInt128(a)] -> Ok(Dval.DInt128(~a))
-  | [DUInt128(a)] -> Ok(Dval.DUInt128(~a))
+  | A1(DInt64(a)) -> Ok(Dval.DInt64(~a))
+  | A1(DInt8(a)) -> Ok(Dval.DInt8(~a))
+  | A1(DUInt8(a)) -> Ok(Dval.DUInt8(~a))
+  | A1(DInt16(a)) -> Ok(Dval.DInt16(~a))
+  | A1(DUInt16(a)) -> Ok(Dval.DUInt16(~a))
+  | A1(DInt32(a)) -> Ok(Dval.DInt32(~a))
+  | A1(DUInt32(a)) -> Ok(Dval.DUInt32(~a))
+  | A1(DUInt64(a)) -> Ok(Dval.DUInt64(~a))
+  | A1(DInt128(a)) -> Ok(Dval.DInt128(~a))
+  | A1(DUInt128(a)) -> Ok(Dval.DUInt128(~a))
   | _ -> bad("bitwiseNot", args)
 
 
@@ -444,9 +453,9 @@ let sortValues(items: List<Dval>): List<Dval> =
   | None -> sortDvals(items, fun(a, b) -> compare(a, b))
 
 
-let ordering(name: String, args: List<Dval>): R =
+let ordering(name: String, args: Args): R =
   match args with
-  | [a, b] ->
+  | A2(a, b) ->
     let c = compare(a, b)
     match name with
     | "lessThan" -> bool(c < 0)
@@ -463,8 +472,10 @@ let mapR(ctx: Ctx, f: Dval, items: List<Dval>, acc: List<Dval>): Result<List<Dva
   match items with
   | [] -> Ok(Stdlib.List.reverse(acc))
   | [x, ...rest] ->
-    let y = (Eval.apply1(ctx, f, x))?
-    mapR(ctx, f, rest, [ y, ...acc ])
+    let y = Eval.apply1V(ctx, f, x)
+    match y with
+    | DStop(s) -> Error(s)
+    | _ -> mapR(ctx, f, rest, [ y, ...acc ])
 
 
 let indexedMapR(
@@ -477,16 +488,19 @@ let indexedMapR(
   match items with
   | [] -> Ok(Stdlib.List.reverse(acc))
   | [x, ...rest] ->
-    let y = (Eval.apply2(ctx, f, Dval.DInt64(i), x))?
-    indexedMapR(ctx, f, rest, i + 1, [ y, ...acc ])
+    let y = Eval.apply2V(ctx, f, Dval.DInt64(i), x)
+    match y with
+    | DStop(s) -> Error(s)
+    | _ -> indexedMapR(ctx, f, rest, i + 1, [ y, ...acc ])
 
 
 let filterR(ctx: Ctx, f: Dval, items: List<Dval>, acc: List<Dval>): Result<List<Dval>, Stop> =
   match items with
   | [] -> Ok(Stdlib.List.reverse(acc))
   | [x, ...rest] ->
-    let keep = (Eval.apply1(ctx, f, x))?
+    let keep = Eval.apply1V(ctx, f, x)
     match keep with
+    | DStop(s) -> Error(s)
     | DBool(true) -> filterR(ctx, f, rest, [ x, ...acc ])
     | DBool(false) -> filterR(ctx, f, rest, acc)
     | _ -> Eval.raise(RuntimeError.ConditionNotBool(keep))
@@ -496,8 +510,9 @@ let filterMapR(ctx: Ctx, f: Dval, items: List<Dval>, acc: List<Dval>): Result<Li
   match items with
   | [] -> Ok(Stdlib.List.reverse(acc))
   | [x, ...rest] ->
-    let r = (Eval.apply1(ctx, f, x))?
+    let r = Eval.apply1V(ctx, f, x)
     match r with
+    | DStop(s) -> Error(s)
     | DEnum(_, caseName, fields) ->
       match fields with
       | [y] ->
@@ -513,16 +528,19 @@ let foldR(ctx: Ctx, f: Dval, items: List<Dval>, acc: Dval): R =
   match items with
   | [] -> Ok(acc)
   | [x, ...rest] ->
-    let next = (Eval.apply2(ctx, f, acc, x))?
-    foldR(ctx, f, rest, next)
+    let next = Eval.apply2V(ctx, f, acc, x)
+    match next with
+    | DStop(s) -> Error(s)
+    | _ -> foldR(ctx, f, rest, next)
 
 
 let findFirstR(ctx: Ctx, f: Dval, items: List<Dval>): R =
   match items with
   | [] -> Ok(Eval.none(ctx))
   | [x, ...rest] ->
-    let found = (Eval.apply1(ctx, f, x))?
+    let found = Eval.apply1V(ctx, f, x)
     match found with
+    | DStop(s) -> Error(s)
     | DBool(true) -> Ok(Eval.some(ctx, x))
     | DBool(false) -> findFirstR(ctx, f, rest)
     | _ -> Eval.raise(RuntimeError.ConditionNotBool(found))
@@ -532,8 +550,9 @@ let anyR(ctx: Ctx, f: Dval, items: List<Dval>): R =
   match items with
   | [] -> bool(false)
   | [x, ...rest] ->
-    let found = (Eval.apply1(ctx, f, x))?
+    let found = Eval.apply1V(ctx, f, x)
     match found with
+    | DStop(s) -> Error(s)
     | DBool(true) -> bool(true)
     | DBool(false) -> anyR(ctx, f, rest)
     | _ -> Eval.raise(RuntimeError.ConditionNotBool(found))
@@ -548,8 +567,10 @@ let map2R(
   : Result<List<Dval>, Stop> =
   match xs, ys with
   | [x, ...xr], [y, ...yr] ->
-    let z = (Eval.apply2(ctx, f, x, y))?
-    map2R(ctx, f, xr, yr, [ z, ...acc ])
+    let z = Eval.apply2V(ctx, f, x, y)
+    match z with
+    | DStop(s) -> Error(s)
+    | _ -> map2R(ctx, f, xr, yr, [ z, ...acc ])
   | _ -> Ok(Stdlib.List.reverse(acc))
 
 
@@ -580,130 +601,158 @@ let uniqueR(items: List<Dval>, seen: List<Dval>): List<Dval> =
       uniqueR(rest, [ x, ...seen ])
 
 
-let list(ctx: Ctx, name: String, args: List<Dval>): R =
+let list(name: String): Builtin =
   match name with
   | "listMap" ->
-    match args with
-    | [DList(items), f] -> mapR(ctx, f, items, []) |> Stdlib.Result.map(fun xs -> Dval.DList(xs))
-    | _ -> bad(name, args)
+    (fun(ctx, args) ->
+       match args with
+       | A2(DList(items), f) ->
+         mapR(ctx, f, items, []) |> Stdlib.Result.map(fun xs -> Dval.DList(xs))
+       | _ -> bad(name, args))
   | "listIndexedMap" ->
-    match args with
-    | [DList(items), f] ->
-      indexedMapR(ctx, f, items, 0, []) |> Stdlib.Result.map(fun xs -> Dval.DList(xs))
-    | _ -> bad(name, args)
+    (fun(ctx, args) ->
+       match args with
+       | A2(DList(items), f) ->
+         indexedMapR(ctx, f, items, 0, []) |> Stdlib.Result.map(fun xs -> Dval.DList(xs))
+       | _ -> bad(name, args))
   | "listFilter" ->
-    match args with
-    | [DList(items), f] -> filterR(ctx, f, items, []) |> Stdlib.Result.map(fun xs -> Dval.DList(xs))
-    | _ -> bad(name, args)
+    (fun(ctx, args) ->
+       match args with
+       | A2(DList(items), f) ->
+         filterR(ctx, f, items, []) |> Stdlib.Result.map(fun xs -> Dval.DList(xs))
+       | _ -> bad(name, args))
   | "listFilterMap" ->
-    match args with
-    | [DList(items), f] ->
-      filterMapR(ctx, f, items, []) |> Stdlib.Result.map(fun xs -> Dval.DList(xs))
-    | _ -> bad(name, args)
+    (fun(ctx, args) ->
+       match args with
+       | A2(DList(items), f) ->
+         filterMapR(ctx, f, items, []) |> Stdlib.Result.map(fun xs -> Dval.DList(xs))
+       | _ -> bad(name, args))
   | "listFold" ->
-    match args with
-    | [DList(items), init, f] -> foldR(ctx, f, items, init)
-    | _ -> bad(name, args)
+    (fun(ctx, args) ->
+       match args with
+       | A3(DList(items), init, f) -> foldR(ctx, f, items, init)
+       | _ -> bad(name, args))
   | "listFindFirst" ->
-    match args with
-    | [DList(items), f] -> findFirstR(ctx, f, items)
-    | _ -> bad(name, args)
+    (fun(ctx, args) ->
+       match args with
+       | A2(DList(items), f) -> findFirstR(ctx, f, items)
+       | _ -> bad(name, args))
   | "listAny" ->
-    match args with
-    | [DList(items), f] -> anyR(ctx, f, items)
-    | _ -> bad(name, args)
+    (fun(ctx, args) ->
+       match args with
+       | A2(DList(items), f) -> anyR(ctx, f, items)
+       | _ -> bad(name, args))
   | "listMap2shortest" ->
-    match args with
-    | [DList(xs), DList(ys), f] ->
-      map2R(ctx, f, xs, ys, []) |> Stdlib.Result.map(fun zs -> Dval.DList(zs))
-    | _ -> bad(name, args)
+    (fun(ctx, args) ->
+       match args with
+       | A3(DList(xs), DList(ys), f) ->
+         map2R(ctx, f, xs, ys, []) |> Stdlib.Result.map(fun zs -> Dval.DList(zs))
+       | _ -> bad(name, args))
   | "listSortBy" ->
-    match args with
-    | [DList(items), f] -> sortByR(ctx, f, items)
-    | _ -> bad(name, args)
+    (fun(ctx, args) ->
+       match args with
+       | A2(DList(items), f) -> sortByR(ctx, f, items)
+       | _ -> bad(name, args))
   | "listSort" ->
-    match args with
-    | [DList(items)] -> Ok(Dval.DList(sortValues(items)))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DList(items)) -> Ok(Dval.DList(sortValues(items)))
+       | _ -> bad(name, args))
   | "listUnique" ->
-    match args with
-    | [DList(items)] -> Ok(Dval.DList(uniqueR(items, [])))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DList(items)) -> Ok(Dval.DList(uniqueR(items, [])))
+       | _ -> bad(name, args))
   | "listLength" ->
-    match args with
-    | [DList(items)] -> Ok(Dval.DInt64(Stdlib.List.length(items)))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DList(items)) -> Ok(Dval.DInt64(Stdlib.List.length(items)))
+       | _ -> bad(name, args))
   | "listIsEmpty" ->
-    match args with
-    | [DList(items)] -> bool(Stdlib.List.isEmpty(items))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DList(items)) -> bool(Stdlib.List.isEmpty(items))
+       | _ -> bad(name, args))
   | "listGetAt" ->
-    match args with
-    | [DList(items), DInt64(i)] -> Ok(optionOf(ctx, Stdlib.List.getAt(items, i)))
-    | _ -> bad(name, args)
+    (fun(ctx, args) ->
+       match args with
+       | A2(DList(items), DInt64(i)) -> Ok(optionOf(ctx, Stdlib.List.getAt(items, i)))
+       | _ -> bad(name, args))
   | "listSetAt" ->
-    match args with
-    | [DList(items), DInt64(i), v] ->
-      if i >= 0 && i < Stdlib.List.length(items) then
-        Ok(
-          Dval.DList(
-            Stdlib.List.concat(
-              Stdlib.List.take(items, i),
-              [ v, ...Stdlib.List.drop(items, i + 1) ])))
-      else
-        Ok(Dval.DList(items))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A3(DList(items), DInt64(i), v) ->
+         if i >= 0 && i < Stdlib.List.length(items) then
+           Ok(
+             Dval.DList(
+               Stdlib.List.concat(
+                 Stdlib.List.take(items, i),
+                 [ v, ...Stdlib.List.drop(items, i + 1) ])))
+         else
+           Ok(Dval.DList(items))
+       | _ -> bad(name, args))
   | "listTake" ->
-    match args with
-    | [DList(items), DInt64(n)] -> Ok(Dval.DList(Stdlib.List.take(items, n)))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DList(items), DInt64(n)) -> Ok(Dval.DList(Stdlib.List.take(items, n)))
+       | _ -> bad(name, args))
   | "listDrop" ->
-    match args with
-    | [DList(items), DInt64(n)] -> Ok(Dval.DList(Stdlib.List.drop(items, n)))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DList(items), DInt64(n)) -> Ok(Dval.DList(Stdlib.List.drop(items, n)))
+       | _ -> bad(name, args))
   | "listReverse" ->
-    match args with
-    | [DList(items)] -> Ok(Dval.DList(Stdlib.List.reverse(items)))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DList(items)) -> Ok(Dval.DList(Stdlib.List.reverse(items)))
+       | _ -> bad(name, args))
   | "listConcat" ->
-    match args with
-    | [DList(xs), DList(ys)] -> Ok(Dval.DList(Stdlib.List.concat(xs, ys)))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DList(xs), DList(ys)) -> Ok(Dval.DList(Stdlib.List.concat(xs, ys)))
+       | _ -> bad(name, args))
   | "listPrepend" ->
-    match args with
-    | [DList(xs), v] -> Ok(Dval.DList([ v, ...xs ]))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DList(xs), v) -> Ok(Dval.DList([ v, ...xs ]))
+       | _ -> bad(name, args))
   | "listAppend" ->
-    match args with
-    | [DList(xs), v] -> Ok(Dval.DList(Stdlib.List.append(xs, v)))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DList(xs), v) -> Ok(Dval.DList(Stdlib.List.append(xs, v)))
+       | _ -> bad(name, args))
   | "listFlatten" ->
-    match args with
-    | [DList(xss)] ->
-      let flat = Stdlib.List.fold(xss, [], fun(acc, xs) ->
-        match xs with
-        | DList(items) -> Stdlib.List.concat(acc, items)
-        | _ -> acc)
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DList(xss)) ->
+         let flat = Stdlib.List.fold(xss, [], fun(acc, xs) ->
+           match xs with
+           | DList(items) -> Stdlib.List.concat(acc, items)
+           | _ -> acc)
 
-      Ok(Dval.DList(flat))
-    | _ -> bad(name, args)
+         Ok(Dval.DList(flat))
+       | _ -> bad(name, args))
   | "listContains" ->
-    match args with
-    | [DList(items), v] -> bool(Stdlib.List.contains(items, v))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DList(items), v) -> bool(Stdlib.List.contains(items, v))
+       | _ -> bad(name, args))
   | "listRange" ->
-    match args with
-    | [DInt64(lo), DInt64(hi)] ->
-      Ok(Dval.DList(Stdlib.List.map(Stdlib.List.range(lo, hi), fun n -> Dval.DInt64(n))))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DInt64(lo), DInt64(hi)) ->
+         Ok(Dval.DList(Stdlib.List.map(Stdlib.List.range(lo, hi), fun n -> Dval.DInt64(n))))
+       | _ -> bad(name, args))
   | "listZipShortest" ->
-    match args with
-    | [DList(xs), DList(ys)] ->
-      Ok(
-        Dval.DList(
-          Stdlib.List.map(Stdlib.List.zipShortest(xs, ys), fun((x, y)) -> Dval.DTuple(x, y, []))))
-    | _ -> bad(name, args)
-  | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DList(xs), DList(ys)) ->
+         Ok(
+           Dval.DList(
+             Stdlib.List.map(Stdlib.List.zipShortest(xs, ys), fun((x, y)) ->
+               Dval.DTuple(x, y, []))))
+       | _ -> bad(name, args))
+  | _ -> (fun(_ctx, args) -> bad(name, args))
 
 
 // -- dicts --
@@ -718,14 +767,17 @@ let dictCallR(
   match entries with
   | [] -> Ok(Dval.DDict(acc))
   | [(key, (k, v)), ...rest] ->
-    let r = (Eval.apply2(ctx, f, k, v))?
-    if name == "dictMap" then
-      dictCallR(ctx, name, f, rest, Stdlib.Dict.set(acc, key, (k, r)))
-    else
-      match r with
-      | DBool(true) -> dictCallR(ctx, name, f, rest, Stdlib.Dict.set(acc, key, (k, v)))
-      | DBool(false) -> dictCallR(ctx, name, f, rest, acc)
-      | _ -> Eval.raise(RuntimeError.ConditionNotBool(r))
+    let r = Eval.apply2V(ctx, f, k, v)
+    match r with
+    | DStop(s) -> Error(s)
+    | _ ->
+      if name == "dictMap" then
+        dictCallR(ctx, name, f, rest, Stdlib.Dict.set(acc, key, (k, r)))
+      else
+        match r with
+        | DBool(true) -> dictCallR(ctx, name, f, rest, Stdlib.Dict.set(acc, key, (k, v)))
+        | DBool(false) -> dictCallR(ctx, name, f, rest, acc)
+        | _ -> Eval.raise(RuntimeError.ConditionNotBool(r))
 
 
 let fromEntries(
@@ -743,64 +795,81 @@ let fromEntries(
       | None -> Some((k, v))
 
     fromEntries(rest, acc, first)
-  | _ -> bad("dictFromEntries", entries)
+  | _ -> badList("dictFromEntries", entries)
 
 
-let dict(ctx: Ctx, name: String, args: List<Dval>): R =
+let dict(name: String): Builtin =
   match name with
   | "dictGet" ->
-    match args with
-    | [DDict(d), k] ->
-      Ok(optionOf(ctx, Stdlib.Dict.get(d, Keys.keyOf(k)) |> Stdlib.Option.map(fun((_, v)) -> v)))
-    | _ -> bad(name, args)
+    (fun(ctx, args) ->
+       match args with
+       | A2(DDict(d), k) ->
+         match Stdlib.Dict.get(d, Keys.keyOf(k)) with
+         | Some((_, v)) -> Ok(Eval.some(ctx, v))
+         | None -> Ok(Eval.none(ctx))
+       | _ -> bad(name, args))
   | "dictSet" ->
-    match args with
-    | [DDict(d), k, v] ->
-      Eval.dictAdd(d, k, v, Stdlib.Dict.get(d, Keys.keyOf(k)))
-      |> Stdlib.Result.map(fun d -> Dval.DDict(d))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A3(DDict(d), k, v) ->
+         let key = Keys.keyOf(k)
+         match Eval.dictAddKey(d, key, k, v, Stdlib.Dict.get(d, key)) with
+         | Ok(d) -> Ok(Dval.DDict(d))
+         | Error(s) -> Error(s)
+       | _ -> bad(name, args))
   | "dictRemove" ->
-    match args with
-    | [DDict(d), k] -> Ok(Dval.DDict(Stdlib.Dict.remove(d, Keys.keyOf(k))))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DDict(d), k) -> Ok(Dval.DDict(Stdlib.Dict.remove(d, Keys.keyOf(k))))
+       | _ -> bad(name, args))
   | "dictContainsKey" ->
-    match args with
-    | [DDict(d), k] -> bool(Stdlib.Dict.containsKey(d, Keys.keyOf(k)))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DDict(d), k) -> bool(Stdlib.Dict.containsKey(d, Keys.keyOf(k)))
+       | _ -> bad(name, args))
   | "dictSize" ->
-    match args with
-    | [DDict(d)] -> Ok(Dval.DInt64(Stdlib.Dict.size(d)))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DDict(d)) -> Ok(Dval.DInt64(Stdlib.Dict.size(d)))
+       | _ -> bad(name, args))
   | "dictKeys" ->
-    match args with
-    | [DDict(d)] -> Ok(Dval.DList(Stdlib.List.map(Stdlib.Dict.values(d), fun((k, _)) -> k)))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DDict(d)) -> Ok(Dval.DList(Stdlib.List.map(Stdlib.Dict.values(d), fun((k, _)) -> k)))
+       | _ -> bad(name, args))
   | "dictValues" ->
-    match args with
-    | [DDict(d)] -> Ok(Dval.DList(Stdlib.List.map(Stdlib.Dict.values(d), fun((_, v)) -> v)))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DDict(d)) -> Ok(Dval.DList(Stdlib.List.map(Stdlib.Dict.values(d), fun((_, v)) -> v)))
+       | _ -> bad(name, args))
   | "dictToEntries" ->
-    match args with
-    | [DDict(d)] ->
-      Ok(Dval.DList(Stdlib.List.map(Stdlib.Dict.values(d), fun((k, v)) -> Dval.DTuple(k, v, []))))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DDict(d)) ->
+         Ok(
+           Dval.DList(Stdlib.List.map(Stdlib.Dict.values(d), fun((k, v)) -> Dval.DTuple(k, v, []))))
+       | _ -> bad(name, args))
   | "dictFromEntries" ->
-    match args with
-    | [DList(entries)] -> fromEntries(entries, Dict {}, None)
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DList(entries)) -> fromEntries(entries, Dict {}, None)
+       | _ -> bad(name, args))
   | "dictMerge" ->
-    match args with
-    | [DDict(l), DDict(r)] -> Ok(Dval.DDict(Stdlib.Dict.merge(l, r)))
-    | _ -> bad(name, args)
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DDict(l), DDict(r)) -> Ok(Dval.DDict(Stdlib.Dict.merge(l, r)))
+       | _ -> bad(name, args))
   | "dictMap" ->
-    match args with
-    | [DDict(d), f] -> dictCallR(ctx, name, f, Stdlib.Dict.toList(d), Dict {})
-    | _ -> bad(name, args)
+    (fun(ctx, args) ->
+       match args with
+       | A2(DDict(d), f) -> dictCallR(ctx, name, f, Stdlib.Dict.toList(d), Dict {})
+       | _ -> bad(name, args))
   | "dictFilter" ->
-    match args with
-    | [DDict(d), f] -> dictCallR(ctx, name, f, Stdlib.Dict.toList(d), Dict {})
-    | _ -> bad(name, args)
-  | _ -> bad(name, args)
+    (fun(ctx, args) ->
+       match args with
+       | A2(DDict(d), f) -> dictCallR(ctx, name, f, Stdlib.Dict.toList(d), Dict {})
+       | _ -> bad(name, args))
+  | _ -> (fun(_ctx, args) -> bad(name, args))
 
 
 // -- strings and chars --
@@ -833,97 +902,269 @@ let slice(s: String, from: Int64, to: Int64): Option<String> =
     None
 
 
-let string(ctx: Ctx, name: String, args: List<Dval>): R =
-  match name, args with
-  | "stringLength", [DString(s)] -> Ok(Dval.DInt64(Stdlib.String.length(s)))
-  | "stringIsEmpty", [DString(s)] -> bool(Stdlib.String.isEmpty(s))
-  | "stringAppend", [DString(a), DString(b)] -> Ok(Dval.DString(a + b))
-  | "stringToUppercase", [DString(s)] -> Ok(Dval.DString(Stdlib.String.toUppercase(s)))
-  | "stringToLowercase", [DString(s)] -> Ok(Dval.DString(Stdlib.String.toLowercase(s)))
-  | "stringReverse", [DString(s)] -> Ok(Dval.DString(Stdlib.String.reverse(s)))
-  | "stringTrim", [DString(s)] -> Ok(Dval.DString(Stdlib.String.trim(s)))
-  | "stringTrimStart", [DString(s)] -> Ok(Dval.DString(Stdlib.String.trimStart(s)))
-  | "stringTrimEnd", [DString(s)] -> Ok(Dval.DString(Stdlib.String.trimEnd(s)))
-  | "stringRepeat", [DString(s), DInt64(n)] -> Ok(Dval.DString(Stdlib.String.repeat(s, n)))
-  | "stringDropFirst", [DString(s), DInt64(n)] -> Ok(Dval.DString(Stdlib.String.dropFirst(s, n)))
-  | "stringStartsWith", [DString(s), DString(p)] -> bool(Stdlib.String.startsWith(s, p))
-  | "stringEndsWith", [DString(s), DString(p)] -> bool(Stdlib.String.endsWith(s, p))
-  | "stringContains", [DString(s), DString(p)] -> bool(Stdlib.String.contains(s, p))
-  | "stringIndexOf", [DString(s), DString(p)] -> Ok(Dval.DInt64(indexOf(s, p)))
-  | "stringLastIndexOf", [DString(s), DString(p)] -> Ok(Dval.DInt64(lastIndexOf(s, p)))
-  | "stringReplaceAll", [DString(s), DString(a), DString(b)] ->
-    Ok(Dval.DString(Stdlib.String.replaceAll(s, a, b)))
-  | "stringSplit", [DString(s), DString(sep)] ->
-    Ok(Dval.DList(Stdlib.List.map(Stdlib.String.split(s, sep), fun x -> Dval.DString(x))))
-  | "stringJoin", [DList(items), DString(sep)] ->
-    match strings(items) with
-    | Some(ss) -> Ok(Dval.DString(Stdlib.String.join(ss, sep)))
-    | None -> bad(name, args)
-  | "stringSlice", [DString(s), DInt64(from), DInt64(to)] ->
-    Ok(optionOf(ctx, slice(s, from, to) |> Stdlib.Option.map(fun x -> Dval.DString(x))))
-  | "stringToList", [DString(s)] ->
-    Ok(
-      Dval.DList(
-        Stdlib.List.map(Stdlib.String.toList(s), fun c -> Dval.DChar(Stdlib.String.fromChar(c)))))
-  | "stringToCodepoints", [DString(s)] ->
-    Ok(Dval.DList(Stdlib.List.map(Stdlib.String.toCodepoints(s), fun c -> Dval.DUInt32(c))))
-  | "stringCodepointLength", [DString(s)] -> Ok(Dval.DInt64(Stdlib.String.codepointLength(s)))
-  | "stringCompare", [DString(a), DString(b)] -> Ok(Dval.DInt64(Stdlib.String.compare(a, b)))
-  | "stringGetByteAt", [DString(s), DInt64(i)] ->
-    Ok(optionOf(ctx, Stdlib.String.getByteAt(s, i) |> Stdlib.Option.map(fun b -> Dval.DUInt8(b))))
-  | "charToString", [DChar(c)] -> Ok(Dval.DString(c))
-  | "charToUppercase", [DChar(c)] ->
-    match toChar(c) with
-    | Some(ch) -> Ok(Dval.DChar(Stdlib.String.fromChar(Stdlib.Char.toUppercase(ch))))
-    | None -> bad(name, args)
-  | "charToLowercase", [DChar(c)] ->
-    match toChar(c) with
-    | Some(ch) -> Ok(Dval.DChar(Stdlib.String.fromChar(Stdlib.Char.toLowercase(ch))))
-    | None -> bad(name, args)
-  | "charIsLessThan", [DChar(a), DChar(b)] -> bool(Stdlib.String.compare(a, b) < 0)
-  | "charIsLessThanOrEqualTo", [DChar(a), DChar(b)] -> bool(Stdlib.String.compare(a, b) <= 0)
-  | "charIsGreaterThan", [DChar(a), DChar(b)] -> bool(Stdlib.String.compare(a, b) > 0)
-  | "charIsGreaterThanOrEqualTo", [DChar(a), DChar(b)] -> bool(Stdlib.String.compare(a, b) >= 0)
-  | "charFromCodepoint", [DUInt32(cp)] ->
-    Ok(
-      optionOf(
-        ctx,
-        Stdlib.Char.fromCodepoint(cp)
-        |> Stdlib.Option.map(fun c -> Dval.DChar(Stdlib.String.fromChar(c)))))
-  | "codepointIsLetter", [DUInt32(cp)] -> bool(Stdlib.Codepoint.isLetter(cp))
-  | "codepointIsWhitespace", [DUInt32(cp)] -> bool(Stdlib.Codepoint.isWhitespace(cp))
-  | "codepointIsAlphanumeric", [DUInt32(cp)] -> bool(Stdlib.Codepoint.isAlphanumeric(cp))
-  | _ -> bad(name, args)
+let string(name: String): Builtin =
+  match name with
+  | "stringLength" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DString(s)) -> Ok(Dval.DInt64(Stdlib.String.length(s)))
+       | _ -> bad(name, args))
+  | "stringIsEmpty" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DString(s)) -> bool(Stdlib.String.isEmpty(s))
+       | _ -> bad(name, args))
+  | "stringAppend" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DString(a), DString(b)) -> Ok(Dval.DString(a + b))
+       | _ -> bad(name, args))
+  | "stringToUppercase" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DString(s)) -> Ok(Dval.DString(Stdlib.String.toUppercase(s)))
+       | _ -> bad(name, args))
+  | "stringToLowercase" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DString(s)) -> Ok(Dval.DString(Stdlib.String.toLowercase(s)))
+       | _ -> bad(name, args))
+  | "stringReverse" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DString(s)) -> Ok(Dval.DString(Stdlib.String.reverse(s)))
+       | _ -> bad(name, args))
+  | "stringTrim" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DString(s)) -> Ok(Dval.DString(Stdlib.String.trim(s)))
+       | _ -> bad(name, args))
+  | "stringTrimStart" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DString(s)) -> Ok(Dval.DString(Stdlib.String.trimStart(s)))
+       | _ -> bad(name, args))
+  | "stringTrimEnd" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DString(s)) -> Ok(Dval.DString(Stdlib.String.trimEnd(s)))
+       | _ -> bad(name, args))
+  | "stringRepeat" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DString(s), DInt64(n)) -> Ok(Dval.DString(Stdlib.String.repeat(s, n)))
+       | _ -> bad(name, args))
+  | "stringDropFirst" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DString(s), DInt64(n)) -> Ok(Dval.DString(Stdlib.String.dropFirst(s, n)))
+       | _ -> bad(name, args))
+  | "stringStartsWith" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DString(s), DString(p)) -> bool(Stdlib.String.startsWith(s, p))
+       | _ -> bad(name, args))
+  | "stringEndsWith" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DString(s), DString(p)) -> bool(Stdlib.String.endsWith(s, p))
+       | _ -> bad(name, args))
+  | "stringContains" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DString(s), DString(p)) -> bool(Stdlib.String.contains(s, p))
+       | _ -> bad(name, args))
+  | "stringIndexOf" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DString(s), DString(p)) -> Ok(Dval.DInt64(indexOf(s, p)))
+       | _ -> bad(name, args))
+  | "stringLastIndexOf" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DString(s), DString(p)) -> Ok(Dval.DInt64(lastIndexOf(s, p)))
+       | _ -> bad(name, args))
+  | "stringReplaceAll" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A3(DString(s), DString(a), DString(b)) ->
+         Ok(Dval.DString(Stdlib.String.replaceAll(s, a, b)))
+       | _ -> bad(name, args))
+  | "stringSplit" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DString(s), DString(sep)) ->
+         Ok(Dval.DList(Stdlib.List.map(Stdlib.String.split(s, sep), fun x -> Dval.DString(x))))
+       | _ -> bad(name, args))
+  | "stringJoin" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DList(items), DString(sep)) ->
+         match strings(items) with
+         | Some(ss) -> Ok(Dval.DString(Stdlib.String.join(ss, sep)))
+         | None -> bad(name, args)
+       | _ -> bad(name, args))
+  | "stringSlice" ->
+    (fun(ctx, args) ->
+       match args with
+       | A3(DString(s), DInt64(from), DInt64(to)) ->
+         Ok(optionOf(ctx, slice(s, from, to) |> Stdlib.Option.map(fun x -> Dval.DString(x))))
+       | _ -> bad(name, args))
+  | "stringToList" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DString(s)) ->
+         Ok(
+           Dval.DList(
+             Stdlib.List.map(Stdlib.String.toList(s), fun c ->
+               Dval.DChar(Stdlib.String.fromChar(c)))))
+       | _ -> bad(name, args))
+  | "stringToCodepoints" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DString(s)) ->
+         Ok(Dval.DList(Stdlib.List.map(Stdlib.String.toCodepoints(s), fun c -> Dval.DUInt32(c))))
+       | _ -> bad(name, args))
+  | "stringCodepointLength" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DString(s)) -> Ok(Dval.DInt64(Stdlib.String.codepointLength(s)))
+       | _ -> bad(name, args))
+  | "stringCompare" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DString(a), DString(b)) -> Ok(Dval.DInt64(Stdlib.String.compare(a, b)))
+       | _ -> bad(name, args))
+  | "stringGetByteAt" ->
+    (fun(ctx, args) ->
+       match args with
+       | A2(DString(s), DInt64(i)) ->
+         Ok(
+           optionOf(
+             ctx,
+             Stdlib.String.getByteAt(s, i) |> Stdlib.Option.map(fun b -> Dval.DUInt8(b))))
+       | _ -> bad(name, args))
+  | "charToString" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DChar(c)) -> Ok(Dval.DString(c))
+       | _ -> bad(name, args))
+  | "charToUppercase" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DChar(c)) ->
+         match toChar(c) with
+         | Some(ch) -> Ok(Dval.DChar(Stdlib.String.fromChar(Stdlib.Char.toUppercase(ch))))
+         | None -> bad(name, args)
+       | _ -> bad(name, args))
+  | "charToLowercase" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DChar(c)) ->
+         match toChar(c) with
+         | Some(ch) -> Ok(Dval.DChar(Stdlib.String.fromChar(Stdlib.Char.toLowercase(ch))))
+         | None -> bad(name, args)
+       | _ -> bad(name, args))
+  | "charIsLessThan" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DChar(a), DChar(b)) -> bool(Stdlib.String.compare(a, b) < 0)
+       | _ -> bad(name, args))
+  | "charIsLessThanOrEqualTo" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DChar(a), DChar(b)) -> bool(Stdlib.String.compare(a, b) <= 0)
+       | _ -> bad(name, args))
+  | "charIsGreaterThan" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DChar(a), DChar(b)) -> bool(Stdlib.String.compare(a, b) > 0)
+       | _ -> bad(name, args))
+  | "charIsGreaterThanOrEqualTo" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DChar(a), DChar(b)) -> bool(Stdlib.String.compare(a, b) >= 0)
+       | _ -> bad(name, args))
+  | "charFromCodepoint" ->
+    (fun(ctx, args) ->
+       match args with
+       | A1(DUInt32(cp)) ->
+         Ok(
+           optionOf(
+             ctx,
+             Stdlib.Char.fromCodepoint(cp)
+             |> Stdlib.Option.map(fun c -> Dval.DChar(Stdlib.String.fromChar(c)))))
+       | _ -> bad(name, args))
+  | "codepointIsLetter" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DUInt32(cp)) -> bool(Stdlib.Codepoint.isLetter(cp))
+       | _ -> bad(name, args))
+  | "codepointIsWhitespace" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DUInt32(cp)) -> bool(Stdlib.Codepoint.isWhitespace(cp))
+       | _ -> bad(name, args))
+  | "codepointIsAlphanumeric" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DUInt32(cp)) -> bool(Stdlib.Codepoint.isAlphanumeric(cp))
+       | _ -> bad(name, args))
+  | _ -> (fun(_ctx, args) -> bad(name, args))
 
 
 // -- conversions --
 
-let toText(name: String, args: List<Dval>): R =
+let toText(name: String, args: Args): R =
   match args with
-  | [DInt64(n)] -> Ok(Dval.DString($"{n}"))
-  | [DInt8(n)] -> Ok(Dval.DString($"{n}"))
-  | [DUInt8(n)] -> Ok(Dval.DString($"{n}"))
-  | [DInt16(n)] -> Ok(Dval.DString($"{n}"))
-  | [DUInt16(n)] -> Ok(Dval.DString($"{n}"))
-  | [DInt32(n)] -> Ok(Dval.DString($"{n}"))
-  | [DUInt32(n)] -> Ok(Dval.DString($"{n}"))
-  | [DUInt64(n)] -> Ok(Dval.DString($"{n}"))
-  | [DInt128(n)] -> Ok(Dval.DString($"{n}"))
-  | [DUInt128(n)] -> Ok(Dval.DString($"{n}"))
-  | [DBigInt(n)] -> Ok(Dval.DString($"{n}"))
-  | [DFloat64(f)] -> Ok(Dval.DString($"{f}"))
+  | A1(DInt64(n)) -> Ok(Dval.DString($"{n}"))
+  | A1(DInt8(n)) -> Ok(Dval.DString($"{n}"))
+  | A1(DUInt8(n)) -> Ok(Dval.DString($"{n}"))
+  | A1(DInt16(n)) -> Ok(Dval.DString($"{n}"))
+  | A1(DUInt16(n)) -> Ok(Dval.DString($"{n}"))
+  | A1(DInt32(n)) -> Ok(Dval.DString($"{n}"))
+  | A1(DUInt32(n)) -> Ok(Dval.DString($"{n}"))
+  | A1(DUInt64(n)) -> Ok(Dval.DString($"{n}"))
+  | A1(DInt128(n)) -> Ok(Dval.DString($"{n}"))
+  | A1(DUInt128(n)) -> Ok(Dval.DString($"{n}"))
+  | A1(DBigInt(n)) -> Ok(Dval.DString($"{n}"))
+  | A1(DFloat64(f)) -> Ok(Dval.DString($"{f}"))
   | _ -> bad(name, args)
 
 
-let float(ctx: Ctx, name: String, args: List<Dval>): R =
-  match name, args with
-  | "int64ToFloat64", [DInt64(n)] -> Ok(Dval.DFloat64(Stdlib.Int64.toFloat64(n)))
-  | "float64Floor", [DFloat64(f)] -> Ok(Dval.DInt64(Stdlib.Float64.floor(f)))
-  | "float64Ceiling", [DFloat64(f)] -> Ok(Dval.DInt64(Stdlib.Float64.ceiling(f)))
-  | "float64Round", [DFloat64(f)] -> Ok(Dval.DInt64(Stdlib.Float64.round(f)))
-  | "float64Truncate", [DFloat64(f)] -> Ok(Dval.DInt64(Stdlib.Float64.truncate(f)))
-  | "float64Sqrt", [DFloat64(f)] -> Ok(Dval.DFloat64(Stdlib.Float64.sqrt(f)))
-  | _ -> bad(name, args)
+let float(name: String): Builtin =
+  match name with
+  | "int64ToFloat64" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DInt64(n)) -> Ok(Dval.DFloat64(Stdlib.Int64.toFloat64(n)))
+       | _ -> bad(name, args))
+  | "float64Floor" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DFloat64(f)) -> Ok(Dval.DInt64(Stdlib.Float64.floor(f)))
+       | _ -> bad(name, args))
+  | "float64Ceiling" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DFloat64(f)) -> Ok(Dval.DInt64(Stdlib.Float64.ceiling(f)))
+       | _ -> bad(name, args))
+  | "float64Round" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DFloat64(f)) -> Ok(Dval.DInt64(Stdlib.Float64.round(f)))
+       | _ -> bad(name, args))
+  | "float64Truncate" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DFloat64(f)) -> Ok(Dval.DInt64(Stdlib.Float64.truncate(f)))
+       | _ -> bad(name, args))
+  | "float64Sqrt" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DFloat64(f)) -> Ok(Dval.DFloat64(Stdlib.Float64.sqrt(f)))
+       | _ -> bad(name, args))
+  | _ -> (fun(_ctx, args) -> bad(name, args))
 
 
 // -- bytes, encodings, numbers by type, dates --
@@ -977,147 +1218,265 @@ let bigIntTo(ctx: Ctx, name: String, n: BigInt): R =
   Ok(optionOf(ctx, o))
 
 
-let toBigInt(args: List<Dval>): Option<BigInt> =
+let toBigInt(args: Args): Option<BigInt> =
   match args with
-  | [DInt8(n)] -> Some(Stdlib.BigInt.fromInt8(n))
-  | [DUInt8(n)] -> Some(Stdlib.BigInt.fromUInt8(n))
-  | [DInt16(n)] -> Some(Stdlib.BigInt.fromInt16(n))
-  | [DUInt16(n)] -> Some(Stdlib.BigInt.fromUInt16(n))
-  | [DInt32(n)] -> Some(Stdlib.BigInt.fromInt32(n))
-  | [DUInt32(n)] -> Some(Stdlib.BigInt.fromUInt32(n))
-  | [DInt64(n)] -> Some(Stdlib.BigInt.fromInt64(n))
-  | [DUInt64(n)] -> Some(Stdlib.BigInt.fromUInt64(n))
-  | [DInt128(n)] -> Some(Stdlib.BigInt.fromInt128(n))
-  | [DUInt128(n)] -> Some(Stdlib.BigInt.fromUInt128(n))
-  | [DFloat64(f)] -> if f - f == 0.0 then Some(Stdlib.BigInt.fromFloat64(f)) else None
+  | A1(DInt8(n)) -> Some(Stdlib.BigInt.fromInt8(n))
+  | A1(DUInt8(n)) -> Some(Stdlib.BigInt.fromUInt8(n))
+  | A1(DInt16(n)) -> Some(Stdlib.BigInt.fromInt16(n))
+  | A1(DUInt16(n)) -> Some(Stdlib.BigInt.fromUInt16(n))
+  | A1(DInt32(n)) -> Some(Stdlib.BigInt.fromInt32(n))
+  | A1(DUInt32(n)) -> Some(Stdlib.BigInt.fromUInt32(n))
+  | A1(DInt64(n)) -> Some(Stdlib.BigInt.fromInt64(n))
+  | A1(DUInt64(n)) -> Some(Stdlib.BigInt.fromUInt64(n))
+  | A1(DInt128(n)) -> Some(Stdlib.BigInt.fromInt128(n))
+  | A1(DUInt128(n)) -> Some(Stdlib.BigInt.fromUInt128(n))
+  | A1(DFloat64(f)) -> if f - f == 0.0 then Some(Stdlib.BigInt.fromFloat64(f)) else None
   | _ -> None
 
 
-let toFloat(args: List<Dval>): Option<Float64> =
+let toFloat(args: Args): Option<Float64> =
   match args with
-  | [DInt8(n)] -> Some(Stdlib.Int8.toFloat64(n))
-  | [DUInt8(n)] -> Some(Stdlib.UInt8.toFloat64(n))
-  | [DInt16(n)] -> Some(Stdlib.Int16.toFloat64(n))
-  | [DUInt16(n)] -> Some(Stdlib.UInt16.toFloat64(n))
-  | [DInt32(n)] -> Some(Stdlib.Int32.toFloat64(n))
-  | [DUInt32(n)] -> Some(Stdlib.UInt32.toFloat64(n))
-  | [DInt64(n)] -> Some(Stdlib.Int64.toFloat64(n))
-  | [DUInt64(n)] -> Some(Stdlib.UInt64.toFloat64(n))
-  | [DInt128(n)] -> Some(Stdlib.Int128.toFloat64(n))
-  | [DUInt128(n)] -> Some(Stdlib.UInt128.toFloat64(n))
-  | [DBigInt(n)] -> Some(Stdlib.BigInt.toFloat64(n))
-  | [DFloat32(f)] -> Some(Stdlib.Float32.toFloat64(f))
+  | A1(DInt8(n)) -> Some(Stdlib.Int8.toFloat64(n))
+  | A1(DUInt8(n)) -> Some(Stdlib.UInt8.toFloat64(n))
+  | A1(DInt16(n)) -> Some(Stdlib.Int16.toFloat64(n))
+  | A1(DUInt16(n)) -> Some(Stdlib.UInt16.toFloat64(n))
+  | A1(DInt32(n)) -> Some(Stdlib.Int32.toFloat64(n))
+  | A1(DUInt32(n)) -> Some(Stdlib.UInt32.toFloat64(n))
+  | A1(DInt64(n)) -> Some(Stdlib.Int64.toFloat64(n))
+  | A1(DUInt64(n)) -> Some(Stdlib.UInt64.toFloat64(n))
+  | A1(DInt128(n)) -> Some(Stdlib.Int128.toFloat64(n))
+  | A1(DUInt128(n)) -> Some(Stdlib.UInt128.toFloat64(n))
+  | A1(DBigInt(n)) -> Some(Stdlib.BigInt.toFloat64(n))
+  | A1(DFloat32(f)) -> Some(Stdlib.Float32.toFloat64(f))
   | _ -> None
 
 
-let data(ctx: Ctx, name: String, args: List<Dval>): R =
-  match name, args with
-  | "utf8Encode", [DString(s)] -> Ok(Dval.DBytes(Stdlib.Utf8.encode(s)))
-  | "utf8Decode", [DBytes(b)] ->
-    match Stdlib.Utf8.decode(b) with
-    | Ok(s) -> okOf(ctx, Dval.DString(s))
-    | Error(e) -> errorOf(ctx, Dval.DString(e))
-  | "utf8DecodeWithReplacement", [DBytes(b)] ->
-    Ok(Dval.DString(Stdlib.Utf8.decodeWithReplacement(b)))
-  | "base16Encode", [DBytes(b)] -> Ok(Dval.DString(Stdlib.Base16.encode(b)))
-  | "base16Decode", [DString(s)] -> bytesOf(ctx, Stdlib.Base16.decode(s))
-  | "base64Encode", [DBytes(b)] -> Ok(Dval.DString(Stdlib.Base64.encode(b)))
-  | "base64Decode", [DString(s)] -> bytesOf(ctx, Stdlib.Base64.decode(s))
-  | "bytesFromList", [DList(items)] ->
-    match byteList(items) with
-    | Some(bs) -> Ok(Dval.DBytes(Stdlib.Bytes.fromList(bs)))
-    | None -> bad(name, args)
-  | "bytesToList", [DBytes(b)] -> Ok(byteDvals(b))
-  | "bytesLength", [DBytes(b)] -> Ok(Dval.DInt64(Stdlib.Bytes.length(b)))
-  | "bytesGetAt", [DBytes(b), DInt64(i)] ->
-    Ok(
-      optionOf(
-        ctx,
-        Stdlib.List.getAt(Stdlib.Bytes.toList(b), i) |> Stdlib.Option.map(fun x -> Dval.DUInt8(x))))
-  | "bytesSlice", [DBytes(b), DInt64(start), DInt64(length)] ->
-    Stdlib.Bytes.toList(b)
-    |> Stdlib.List.drop(start)
-    |> Stdlib.List.take(length)
-    |> Stdlib.Bytes.fromList
-    |> Dval.DBytes
-    |> Result.Ok
-  | "bytesConcat", [DList(items)] ->
-    // pieces gathered last first and flattened once: concatenating as it goes is quadratic
-    let pieces = Stdlib.List.fold(items, Some([]), fun(acc, item) ->
-      match acc, item with
-      | Some(ps), DBytes(b) -> Some([ Stdlib.Bytes.toList(b), ...ps ])
-      | _ -> None)
+let data(name: String): Builtin =
+  match name with
+  | "utf8Encode" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DString(s)) -> Ok(Dval.DBytes(Stdlib.Utf8.encode(s)))
+       | _ -> bad(name, args))
+  | "utf8Decode" ->
+    (fun(ctx, args) ->
+       match args with
+       | A1(DBytes(b)) ->
+         match Stdlib.Utf8.decode(b) with
+         | Ok(s) -> okOf(ctx, Dval.DString(s))
+         | Error(e) -> errorOf(ctx, Dval.DString(e))
+       | _ -> bad(name, args))
+  | "utf8DecodeWithReplacement" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DBytes(b)) -> Ok(Dval.DString(Stdlib.Utf8.decodeWithReplacement(b)))
+       | _ -> bad(name, args))
+  | "base16Encode" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DBytes(b)) -> Ok(Dval.DString(Stdlib.Base16.encode(b)))
+       | _ -> bad(name, args))
+  | "base16Decode" ->
+    (fun(ctx, args) ->
+       match args with
+       | A1(DString(s)) -> bytesOf(ctx, Stdlib.Base16.decode(s))
+       | _ -> bad(name, args))
+  | "base64Encode" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DBytes(b)) -> Ok(Dval.DString(Stdlib.Base64.encode(b)))
+       | _ -> bad(name, args))
+  | "base64Decode" ->
+    (fun(ctx, args) ->
+       match args with
+       | A1(DString(s)) -> bytesOf(ctx, Stdlib.Base64.decode(s))
+       | _ -> bad(name, args))
+  | "bytesFromList" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DList(items)) ->
+         match byteList(items) with
+         | Some(bs) -> Ok(Dval.DBytes(Stdlib.Bytes.fromList(bs)))
+         | None -> bad(name, args)
+       | _ -> bad(name, args))
+  | "bytesToList" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DBytes(b)) -> Ok(byteDvals(b))
+       | _ -> bad(name, args))
+  | "bytesLength" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DBytes(b)) -> Ok(Dval.DInt64(Stdlib.Bytes.length(b)))
+       | _ -> bad(name, args))
+  | "bytesGetAt" ->
+    (fun(ctx, args) ->
+       match args with
+       | A2(DBytes(b), DInt64(i)) ->
+         Ok(
+           optionOf(
+             ctx,
+             Stdlib.List.getAt(Stdlib.Bytes.toList(b), i)
+             |> Stdlib.Option.map(fun x -> Dval.DUInt8(x))))
+       | _ -> bad(name, args))
+  | "bytesSlice" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A3(DBytes(b), DInt64(start), DInt64(length)) ->
+         Ok(Dval.DBytes(bytesSlice(b, start, length)))
+       | _ -> bad(name, args))
+  | "bytesConcat" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DList(items)) ->
+         // pieces gathered last first and flattened once: concatenating as it goes is quadratic
+         let pieces = Stdlib.List.fold(items, Some([]), fun(acc, item) ->
+           match acc, item with
+           | Some(ps), DBytes(b) -> Some([ Stdlib.Bytes.toList(b), ...ps ])
+           | _ -> None)
 
-    match pieces with
-    | Some(ps) ->
-      Ok(Dval.DBytes(Stdlib.Bytes.fromList(Stdlib.List.flatten(Stdlib.List.reverse(ps)))))
-    | None -> bad(name, args)
-  | "value:bytesEmpty", [] -> Ok(Dval.DBytes(Stdlib.Bytes.fromList([])))
-  | "scmCurrentBranch", _ ->
-    match Stdlib.Uuid.parse("00000000-0000-0000-0000-000000000001") with
-    | Ok(u) -> Ok(Dval.DUuid(u))
-    | Error(_) -> bad(name, args)
-  | "value:scmMainBranchId", [] ->
-    match Stdlib.Uuid.parse("00000000-0000-0000-0000-000000000001") with
-    | Ok(u) -> Ok(Dval.DUuid(u))
-    | Error(_) -> bad(name, args)
-  | "bigIntParse", [DString(s)] ->
-    match Stdlib.BigInt.parse(s) with
-    | Ok(n) -> okOf(ctx, Dval.DBigInt(n))
-    | Error(_) -> parseError(ctx, "BigInt", "BadFormat")
-  | "float64Parse", [DString(s)] ->
-    match Stdlib.Float64.parse(s) with
-    | Ok(f) -> okOf(ctx, Dval.DFloat64(f))
-    | Error(_) -> parseError(ctx, "Float64", "BadFormat")
-  | "float32Parse", [DString(s)] ->
-    match Stdlib.Float32.parse(s) with
-    | Ok(f) -> Ok(Eval.some(ctx, Dval.DFloat32(f)))
-    | Error(_) -> Ok(Eval.none(ctx))
-  | "uuidParse", [DString(s)] ->
-    match Stdlib.Uuid.parse(s) with
-    | Ok(u) -> okOf(ctx, Dval.DUuid(u))
-    | Error(_) -> parseError(ctx, "Uuid", "BadFormat")
-  | "uuidToString", [DUuid(u)] -> Ok(Dval.DString($"{u}"))
-  | "dateTimeParse", [DString(s)] ->
-    match Stdlib.DateTime.parse(s) with
-    | Ok(d) -> okOf(ctx, Dval.DDateTime(d))
-    | Error(e) ->
-      match e with
-      | InvalidDate -> parseError(ctx, "DateTime", "InvalidDate")
-      | _ -> parseError(ctx, "DateTime", "InvalidFormat")
-  | "dateTimeToString", [DDateTime(d)] -> Ok(Dval.DString($"{d}"))
-  | "decimalToParts", [DDecimal(d)] ->
-    let (unscaled, scale) = Stdlib.Decimal.toParts(d)
-    Ok(Dval.DTuple(Dval.DBigInt(unscaled), Dval.DInt64(scale), []))
-  | "decimalFromParts", [DBigInt(unscaled), DInt64(scale)] ->
-    Ok(
-      optionOf(
-        ctx,
-        Stdlib.Decimal.fromParts(unscaled, scale) |> Stdlib.Option.map(fun d -> Dval.DDecimal(d))))
-  | "float32FromFloat64", [DFloat64(f)] -> Ok(Dval.DFloat32(Stdlib.Float32.fromFloat64(f)))
-  | "float32ToString", [DFloat32(f)] -> Ok(Dval.DString($"{f}"))
-  | "mathSin", [DFloat64(f)] -> Ok(Dval.DFloat64(Stdlib.Math.sin(f)))
-  | "mathCos", [DFloat64(f)] -> Ok(Dval.DFloat64(Stdlib.Math.cos(f)))
-  | "mathTan", [DFloat64(f)] -> Ok(Dval.DFloat64(Stdlib.Math.tan(f)))
+         match pieces with
+         | Some(ps) ->
+           Ok(Dval.DBytes(Stdlib.Bytes.fromList(Stdlib.List.flatten(Stdlib.List.reverse(ps)))))
+         | None -> bad(name, args)
+       | _ -> bad(name, args))
+  | "value:bytesEmpty" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A0 -> Ok(Dval.DBytes(Stdlib.Bytes.fromList([])))
+       | _ -> bad(name, args))
+  | "scmCurrentBranch" ->
+    (fun(_ctx, args) ->
+       match args with
+       | _ ->
+         match Stdlib.Uuid.parse("00000000-0000-0000-0000-000000000001") with
+         | Ok(u) -> Ok(Dval.DUuid(u))
+         | Error(_) -> bad(name, args))
+  | "value:scmMainBranchId" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A0 ->
+         match Stdlib.Uuid.parse("00000000-0000-0000-0000-000000000001") with
+         | Ok(u) -> Ok(Dval.DUuid(u))
+         | Error(_) -> bad(name, args)
+       | _ -> bad(name, args))
+  | "bigIntParse" ->
+    (fun(ctx, args) ->
+       match args with
+       | A1(DString(s)) ->
+         match Stdlib.BigInt.parse(s) with
+         | Ok(n) -> okOf(ctx, Dval.DBigInt(n))
+         | Error(_) -> parseError(ctx, "BigInt", "BadFormat")
+       | _ -> bad(name, args))
+  | "float64Parse" ->
+    (fun(ctx, args) ->
+       match args with
+       | A1(DString(s)) ->
+         match Stdlib.Float64.parse(s) with
+         | Ok(f) -> okOf(ctx, Dval.DFloat64(f))
+         | Error(_) -> parseError(ctx, "Float64", "BadFormat")
+       | _ -> bad(name, args))
+  | "float32Parse" ->
+    (fun(ctx, args) ->
+       match args with
+       | A1(DString(s)) ->
+         match Stdlib.Float32.parse(s) with
+         | Ok(f) -> Ok(Eval.some(ctx, Dval.DFloat32(f)))
+         | Error(_) -> Ok(Eval.none(ctx))
+       | _ -> bad(name, args))
+  | "uuidParse" ->
+    (fun(ctx, args) ->
+       match args with
+       | A1(DString(s)) ->
+         match Stdlib.Uuid.parse(s) with
+         | Ok(u) -> okOf(ctx, Dval.DUuid(u))
+         | Error(_) -> parseError(ctx, "Uuid", "BadFormat")
+       | _ -> bad(name, args))
+  | "uuidToString" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DUuid(u)) -> Ok(Dval.DString($"{u}"))
+       | _ -> bad(name, args))
+  | "dateTimeParse" ->
+    (fun(ctx, args) ->
+       match args with
+       | A1(DString(s)) ->
+         match Stdlib.DateTime.parse(s) with
+         | Ok(d) -> okOf(ctx, Dval.DDateTime(d))
+         | Error(e) ->
+           match e with
+           | InvalidDate -> parseError(ctx, "DateTime", "InvalidDate")
+           | _ -> parseError(ctx, "DateTime", "InvalidFormat")
+       | _ -> bad(name, args))
+  | "dateTimeToString" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DDateTime(d)) -> Ok(Dval.DString($"{d}"))
+       | _ -> bad(name, args))
+  | "decimalToParts" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DDecimal(d)) ->
+         let (unscaled, scale) = Stdlib.Decimal.toParts(d)
+         Ok(Dval.DTuple(Dval.DBigInt(unscaled), Dval.DInt64(scale), []))
+       | _ -> bad(name, args))
+  | "decimalFromParts" ->
+    (fun(ctx, args) ->
+       match args with
+       | A2(DBigInt(unscaled), DInt64(scale)) ->
+         Ok(
+           optionOf(
+             ctx,
+             Stdlib.Decimal.fromParts(unscaled, scale)
+             |> Stdlib.Option.map(fun d -> Dval.DDecimal(d))))
+       | _ -> bad(name, args))
+  | "float32FromFloat64" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DFloat64(f)) -> Ok(Dval.DFloat32(Stdlib.Float32.fromFloat64(f)))
+       | _ -> bad(name, args))
+  | "float32ToString" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DFloat32(f)) -> Ok(Dval.DString($"{f}"))
+       | _ -> bad(name, args))
+  | "mathSin" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DFloat64(f)) -> Ok(Dval.DFloat64(Stdlib.Math.sin(f)))
+       | _ -> bad(name, args))
+  | "mathCos" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DFloat64(f)) -> Ok(Dval.DFloat64(Stdlib.Math.cos(f)))
+       | _ -> bad(name, args))
+  | "mathTan" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DFloat64(f)) -> Ok(Dval.DFloat64(Stdlib.Math.tan(f)))
+       | _ -> bad(name, args))
   | _ ->
     if Stdlib.String.startsWith(name, "bigIntFrom") then
-      match toBigInt(args) with
-      | Some(n) -> Ok(Dval.DBigInt(n))
-      | None -> bad(name, args)
+      (fun(_ctx, args) ->
+         match toBigInt(args) with
+         | Some(n) -> Ok(Dval.DBigInt(n))
+         | None -> bad(name, args))
     else if Stdlib.String.startsWith(name, "bigIntTo") then
-      match args with
-      | [DBigInt(n)] ->
-        if name == "bigIntToFloat64" then
-          Ok(Dval.DFloat64(Stdlib.BigInt.toFloat64(n)))
-        else
-          bigIntTo(ctx, name, n)
-      | _ -> bad(name, args)
+      (fun(ctx, args) ->
+         match args with
+         | A1(DBigInt(n)) ->
+           if name == "bigIntToFloat64" then
+             Ok(Dval.DFloat64(Stdlib.BigInt.toFloat64(n)))
+           else
+             bigIntTo(ctx, name, n)
+         | _ -> bad(name, args))
     else if Stdlib.String.endsWith(name, "ToFloat64") then
-      match toFloat(args) with
-      | Some(f) -> Ok(Dval.DFloat64(f))
-      | None -> bad(name, args)
+      (fun(_ctx, args) ->
+         match toFloat(args) with
+         | Some(f) -> Ok(Dval.DFloat64(f))
+         | None -> bad(name, args))
     else
-      bad(name, args)
+      (fun(_ctx, args) -> bad(name, args))
 
 
 // -- regex: both engines have `Builtin.regexScan` (F# over .NET, darkc's in Dark) --
@@ -1167,9 +1526,9 @@ let regexError(ctx: Ctx, e: Stdlib.Regex.RegexError): Dval =
   | MatchLimitExceeded -> Dval.DEnum(h, "MatchLimitExceeded", [])
 
 
-let regex(ctx: Ctx, args: List<Dval>): R =
+let regex(ctx: Ctx, args: Args): R =
   match args with
-  | [DString(pattern), DBool(ci), DBool(ml), DString(input), DBool(firstOnly), DBool(withMatches)] ->
+  | AN([DString(pattern), DBool(ci), DBool(ml), DString(input), DBool(firstOnly), DBool(withMatches)]) ->
     match Builtin.regexScan(pattern, ci, ml, input, firstOnly, withMatches) with
     | Ok((texts, matches)) ->
       Ok(
@@ -1218,14 +1577,22 @@ let isoOfTicks(ticks: Int64): String =
   pad(year, 4) + "-" + pad(month, 2) + "-" + pad(day, 2) + "T" + hms + frac + "Z"
 
 
-let dates(ctx: Ctx, name: String, args: List<Dval>): R =
-  match name, args with
-  | "dateTimeToUnixTicks", [DDateTime(d)] -> Ok(Dval.DInt64(Stdlib.DateTime.__ticks(d)))
-  | "dateTimeFromUnixTicks", [DInt64(ticks), DInt64(count), DInt64(unit)] ->
-    match Stdlib.DateTime.parse(isoOfTicks(ticks + count * unit)) with
-    | Ok(d) -> Ok(Dval.DDateTime(d))
-    | Error(_) -> failed(name, "out of range")
-  | _ -> bad(name, args)
+let dates(name: String): Builtin =
+  match name with
+  | "dateTimeToUnixTicks" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DDateTime(d)) -> Ok(Dval.DInt64(Stdlib.DateTime.__ticks(d)))
+       | _ -> bad(name, args))
+  | "dateTimeFromUnixTicks" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A3(DInt64(ticks), DInt64(count), DInt64(unit)) ->
+         match Stdlib.DateTime.parse(isoOfTicks(ticks + count * unit)) with
+         | Ok(d) -> Ok(Dval.DDateTime(d))
+         | Error(_) -> failed(name, "out of range")
+       | _ -> bad(name, args))
+  | _ -> (fun(_ctx, args) -> bad(name, args))
 
 
 // -- bytes searches, over the byte list --
@@ -1252,62 +1619,105 @@ let segmentFrom(bs: List<UInt8>, seg: List<UInt8>, i: Int64): Option<Int64> =
     | [_, ...rest] -> segmentFrom(rest, seg, i + 1)
 
 
-let bytesSearch(ctx: Ctx, name: String, args: List<Dval>): R =
-  let some = fun n -> Ok(Eval.some(ctx, Dval.DInt64(n)))
-  match name, args with
-  | "bytesIndexOf", [DBytes(data), DUInt8(b), DInt64(start)] ->
-    let bs = Stdlib.Bytes.toList(data)
-    if start >= 0 && start < Stdlib.List.length(bs) then
-      Ok(
-        optionOf(
-          ctx,
-          indexFrom(Stdlib.List.drop(bs, start), b, start)
-          |> Stdlib.Option.map(fun n -> Dval.DInt64(n))))
-    else
-      Ok(Eval.none(ctx))
-  | "bytesLastIndexOf", [DBytes(data), DUInt8(b), DInt64(start)] ->
-    let bs = Stdlib.Bytes.toList(data)
-    if start >= 0 && start < Stdlib.List.length(bs) then
-      let upTo = Stdlib.List.reverse(Stdlib.List.take(bs, start + 1))
-      match indexFrom(upTo, b, 0) with
-      | Some(back) -> some(start - back)
-      | None -> Ok(Eval.none(ctx))
-    else
-      Ok(Eval.none(ctx))
-  | "bytesIndexOfSegment", [DBytes(data), DBytes(segment), DInt64(start)] ->
-    let bs = Stdlib.Bytes.toList(data)
-    if start >= 0 && start <= Stdlib.List.length(bs) then
-      Ok(
-        optionOf(
-          ctx,
-          segmentFrom(Stdlib.List.drop(bs, start), Stdlib.Bytes.toList(segment), start)
-          |> Stdlib.Option.map(fun n -> Dval.DInt64(n))))
-    else
-      Ok(Eval.none(ctx))
-  | "bytesPeek", [DBytes(data), DInt64(count)] ->
-    let n = if count < 0 then 0 else count
-    Ok(
-      Eval.some(
-        ctx,
-        Dval.DBytes(Stdlib.Bytes.fromList(Stdlib.List.take(Stdlib.Bytes.toList(data), n)))))
-  | "float64ToBits", [DFloat64(f)] -> Ok(Dval.DUInt64(FloatBits.toBits(FloatBits.float64(), f)))
-  | "float64FromBits", [DUInt64(b)] -> Ok(Dval.DFloat64(FloatBits.fromBits(FloatBits.float64(), b)))
-  | "float32ToBits", [DFloat32(f)] ->
-    match Stdlib.UInt32.fromUInt64(
-            FloatBits.toBits(FloatBits.float32(), Stdlib.Float32.toFloat64(f))) with
-    | Some(b) -> Ok(Dval.DUInt32(b))
-    | None -> bad(name, args)
-  | "float32FromBits", [DUInt32(b)] ->
-    Ok(
-      Dval.DFloat32(
-        Stdlib.Float32.fromFloat64(
-          FloatBits.fromBits(FloatBits.float32(), Stdlib.UInt32.toUInt64(b)))))
-  | "applicableTryApply", [f, arg] ->
-    match Eval.apply1(ctx, f, arg) with
-    | Ok(v) -> Ok(Eval.ok(ctx, v))
-    | Error(Return(v)) -> Ok(Eval.ok(ctx, v))
-    | Error(Raise(e)) -> Ok(Eval.error(ctx, Dval.DString(Errors.toText(ctx.typeNames, e))))
-  | _ -> bad(name, args)
+let bytesSlice(b: Bytes, start: Int64, length: Int64): Bytes =
+  Stdlib.Bytes.toList(b)
+  |> Stdlib.List.drop(start)
+  |> Stdlib.List.take(length)
+  |> Stdlib.Bytes.fromList
+
+
+let indexOfSegment(data: Bytes, segment: Bytes, start: Int64): Option<Dval> =
+  let bs = Stdlib.Bytes.toList(data)
+  if start >= 0 && start <= Stdlib.List.length(bs) then
+    segmentFrom(Stdlib.List.drop(bs, start), Stdlib.Bytes.toList(segment), start)
+    |> Stdlib.Option.map(fun n -> Dval.DInt64(n))
+  else
+    None
+
+
+let bytesSearch(name: String): Builtin =
+  match name with
+  | "bytesIndexOf" ->
+    (fun(ctx, args) ->
+       match args with
+       | A3(DBytes(data), DUInt8(b), DInt64(start)) ->
+         let bs = Stdlib.Bytes.toList(data)
+         if start >= 0 && start < Stdlib.List.length(bs) then
+           Ok(
+             optionOf(
+               ctx,
+               indexFrom(Stdlib.List.drop(bs, start), b, start)
+               |> Stdlib.Option.map(fun n -> Dval.DInt64(n))))
+         else
+           Ok(Eval.none(ctx))
+       | _ -> bad(name, args))
+  | "bytesLastIndexOf" ->
+    (fun(ctx, args) ->
+       match args with
+       | A3(DBytes(data), DUInt8(b), DInt64(start)) ->
+         let bs = Stdlib.Bytes.toList(data)
+         if start >= 0 && start < Stdlib.List.length(bs) then
+           let upTo = Stdlib.List.reverse(Stdlib.List.take(bs, start + 1))
+           match indexFrom(upTo, b, 0) with
+           | Some(back) -> Ok(Eval.some(ctx, Dval.DInt64(start - back)))
+           | None -> Ok(Eval.none(ctx))
+         else
+           Ok(Eval.none(ctx))
+       | _ -> bad(name, args))
+  | "bytesIndexOfSegment" ->
+    (fun(ctx, args) ->
+       match args with
+       | A3(DBytes(data), DBytes(segment), DInt64(start)) ->
+         Ok(optionOf(ctx, indexOfSegment(data, segment, start)))
+       | _ -> bad(name, args))
+  | "bytesPeek" ->
+    (fun(ctx, args) ->
+       match args with
+       | A2(DBytes(data), DInt64(count)) ->
+         let n = if count < 0 then 0 else count
+         Ok(
+           Eval.some(
+             ctx,
+             Dval.DBytes(Stdlib.Bytes.fromList(Stdlib.List.take(Stdlib.Bytes.toList(data), n)))))
+       | _ -> bad(name, args))
+  | "float64ToBits" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DFloat64(f)) -> Ok(Dval.DUInt64(FloatBits.toBits(FloatBits.float64(), f)))
+       | _ -> bad(name, args))
+  | "float64FromBits" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DUInt64(b)) -> Ok(Dval.DFloat64(FloatBits.fromBits(FloatBits.float64(), b)))
+       | _ -> bad(name, args))
+  | "float32ToBits" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DFloat32(f)) ->
+         match Stdlib.UInt32.fromUInt64(
+                 FloatBits.toBits(FloatBits.float32(), Stdlib.Float32.toFloat64(f))) with
+         | Some(b) -> Ok(Dval.DUInt32(b))
+         | None -> bad(name, args)
+       | _ -> bad(name, args))
+  | "float32FromBits" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DUInt32(b)) ->
+         Ok(
+           Dval.DFloat32(
+             Stdlib.Float32.fromFloat64(
+               FloatBits.fromBits(FloatBits.float32(), Stdlib.UInt32.toUInt64(b)))))
+       | _ -> bad(name, args))
+  | "applicableTryApply" ->
+    (fun(ctx, args) ->
+       match args with
+       | A2(f, arg) ->
+         match Eval.apply1(ctx, f, arg) with
+         | Ok(v) -> Ok(Eval.ok(ctx, v))
+         | Error(Return(v)) -> Ok(Eval.ok(ctx, v))
+         | Error(Raise(e)) -> Ok(Eval.error(ctx, Dval.DString(Errors.toText(ctx.typeNames, e))))
+       | _ -> bad(name, args))
+  | _ -> (fun(_ctx, args) -> bad(name, args))
 
 
 // -- streams --
@@ -1356,38 +1766,73 @@ let streamToList(ctx: Ctx, s: Stream, acc: List<Dval>): Result<List<Dval>, Stop>
   | None -> Ok(Stdlib.List.reverse(acc))
 
 
-let streams(ctx: Ctx, name: String, args: List<Dval>): R =
-  match name, args with
-  | "streamFromList", [DList(items)] -> Ok(Dval.DStream(Stream.SList(items)))
-  | "streamUnfold", [seed, step] -> Ok(Dval.DStream(Stream.SUnfold(seed, step)))
-  | "streamMap", [DStream(s), f] -> Ok(Dval.DStream(Stream.SMap(s, f)))
-  | "streamFilter", [DStream(s), p] -> Ok(Dval.DStream(Stream.SFilter(s, p)))
-  | "streamTake", [DStream(s), DInt64(n)] -> Ok(Dval.DStream(Stream.STake(s, n)))
-  | "streamConcat", [DList(items)] ->
-    let parts = Stdlib.List.filterMap(items, fun x ->
-      match x with
-      | DStream(s) -> Some(s)
-      | _ -> None)
+let streams(name: String): Builtin =
+  match name with
+  | "streamFromList" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DList(items)) -> Ok(Dval.DStream(Stream.SList(items)))
+       | _ -> bad(name, args))
+  | "streamUnfold" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A2(seed, step) -> Ok(Dval.DStream(Stream.SUnfold(seed, step)))
+       | _ -> bad(name, args))
+  | "streamMap" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DStream(s), f) -> Ok(Dval.DStream(Stream.SMap(s, f)))
+       | _ -> bad(name, args))
+  | "streamFilter" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DStream(s), p) -> Ok(Dval.DStream(Stream.SFilter(s, p)))
+       | _ -> bad(name, args))
+  | "streamTake" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DStream(s), DInt64(n)) -> Ok(Dval.DStream(Stream.STake(s, n)))
+       | _ -> bad(name, args))
+  | "streamConcat" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DList(items)) ->
+         let parts = Stdlib.List.filterMap(items, fun x ->
+           match x with
+           | DStream(s) -> Some(s)
+           | _ -> None)
 
-    if Stdlib.List.length(parts) == Stdlib.List.length(items) then
-      Ok(Dval.DStream(Stream.SConcat(parts)))
-    else
-      bad(name, args)
-  | "streamNext", [DStream(s)] ->
-    match (streamNext(ctx, s))? with
-    | Some((x, rest)) -> Ok(Eval.some(ctx, Dval.DTuple(x, Dval.DStream(rest), [])))
-    | None -> Ok(Eval.none(ctx))
-  | "streamToList", [DStream(s)] ->
-    streamToList(ctx, s, []) |> Stdlib.Result.map(fun xs -> Dval.DList(xs))
-  | "streamClose", [DStream(_)] -> Ok(Dval.DUnit)
-  | _ -> bad(name, args)
+         if Stdlib.List.length(parts) == Stdlib.List.length(items) then
+           Ok(Dval.DStream(Stream.SConcat(parts)))
+         else
+           bad(name, args)
+       | _ -> bad(name, args))
+  | "streamNext" ->
+    (fun(ctx, args) ->
+       match args with
+       | A1(DStream(s)) ->
+         match (streamNext(ctx, s))? with
+         | Some((x, rest)) -> Ok(Eval.some(ctx, Dval.DTuple(x, Dval.DStream(rest), [])))
+         | None -> Ok(Eval.none(ctx))
+       | _ -> bad(name, args))
+  | "streamToList" ->
+    (fun(ctx, args) ->
+       match args with
+       | A1(DStream(s)) -> streamToList(ctx, s, []) |> Stdlib.Result.map(fun xs -> Dval.DList(xs))
+       | _ -> bad(name, args))
+  | "streamClose" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DStream(_)) -> Ok(Dval.DUnit)
+       | _ -> bad(name, args))
+  | _ -> (fun(_ctx, args) -> bad(name, args))
 
 
 // -- values by shape --
 
-let unwrap(args: List<Dval>): R =
+let unwrap(args: Args): R =
   match args with
-  | [DEnum(_, caseName, fields)] ->
+  | A1(DEnum(_, caseName, fields)) ->
     match fields with
     | [v] ->
       if caseName == "Some" || caseName == "Ok" then
@@ -1398,18 +1843,18 @@ let unwrap(args: List<Dval>): R =
   | _ -> bad("unwrap", args)
 
 
-let inspect(ctx: Ctx, args: List<Dval>): R =
+let inspect(ctx: Ctx, args: Args): R =
   match args with
-  | [v] -> Ok(Dval.DString(Print.repr(ctx.typeNames, v)))
+  | A1(v) -> Ok(Dval.DString(Print.repr(ctx.typeNames, v)))
   | _ -> bad("toRepr", args)
 
 
-let named(name: String, f: (Ctx, List<Dval>) -> R): (String * Builtin) =
+let named(name: String, f: Builtin): (String * Builtin) =
   (name, f)
 
 
 let entries(): List<(String * Builtin)> =
-  let byName = fun(name, f) -> (name, (fun(ctx, args) -> f(ctx, name, args)))
+  let byName = fun(name, f) -> (name, f(name))
   let lists =
     [ "listMap"
       "listIndexedMap"
@@ -1522,7 +1967,7 @@ let entries(): List<(String * Builtin)> =
 
   let bits =
     [ "bitwiseAnd", "bitwiseOr", "bitwiseXor", "shiftLeft", "shiftRight" ]
-    |> Stdlib.List.map(fun n -> (n, (fun(_ctx, args) -> bitwise(n, args))))
+    |> Stdlib.List.map(fun n -> byName(n, bitwise))
 
   let numbers =
     [ named("add", fun(_ctx, args) -> add(args))
@@ -1543,17 +1988,17 @@ let entries(): List<(String * Builtin)> =
 
       named("boolNot", fun(_ctx, args) ->
         match args with
-        | [DBool(b)] -> bool(Stdlib.Bool.not(b))
+        | A1(DBool(b)) -> bool(Stdlib.Bool.not(b))
         | _ -> bad("boolNot", args))
 
       named("equals", fun(_ctx, args) ->
         match args with
-        | [a, b] -> bool(a == b)
+        | A2(a, b) -> bool(a == b)
         | _ -> bad("equals", args))
 
       named("notEquals", fun(_ctx, args) ->
         match args with
-        | [a, b] -> bool(a != b)
+        | A2(a, b) -> bool(a != b)
         | _ -> bad("notEquals", args))
 
       named("unwrap", fun(_ctx, args) -> unwrap(args))
@@ -1564,7 +2009,7 @@ let entries(): List<(String * Builtin)> =
 
       named("cryptoDigest", fun(_ctx, args) ->
         match args with
-        | [DEnum(_, caseName, []), DBytes(data)] ->
+        | A2(DEnum(_, caseName, []), DBytes(data)) ->
           let algorithm =
             if caseName == "Md5" then
               Some(Stdlib.Crypto.DigestAlgorithm.Md5)
@@ -1584,7 +2029,7 @@ let entries(): List<(String * Builtin)> =
 
       named("stringDisplayWidth", fun(_ctx, args) ->
         match args with
-        | [DString(text)] -> Ok(Dval.DInt64(Stdlib.String.displayWidth(text)))
+        | A1(DString(text)) -> Ok(Dval.DInt64(Stdlib.String.displayWidth(text)))
         | _ -> bad("stringDisplayWidth", args))
 
       named("uuidGenerate", fun(_ctx, _args) -> Ok(Dval.DUuid(Stdlib.Uuid.generate())))
@@ -1593,7 +2038,7 @@ let entries(): List<(String * Builtin)> =
 
       named("bigIntRandom", fun(_ctx, args) ->
         match args with
-        | [DBigInt(a), DBigInt(b)] -> Ok(Dval.DBigInt(Stdlib.BigInt.random(a, b)))
+        | A2(DBigInt(a), DBigInt(b)) -> Ok(Dval.DBigInt(Stdlib.BigInt.random(a, b)))
         | _ -> bad("bigIntRandom", args))
 
       // host calls: both engines have these builtins with the same signature
@@ -1606,7 +2051,7 @@ let entries(): List<(String * Builtin)> =
 
       named("printLine", fun(_ctx, args) ->
         match args with
-        | [DString(s)] ->
+        | A1(DString(s)) ->
           Stdlib.printLine(s)
           Ok(Dval.DUnit)
         | _ -> bad("printLine", args)) ]

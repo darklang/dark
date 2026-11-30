@@ -35,8 +35,12 @@ let variable(scope: Scope, name: String): Code =
     Code.Local(name)
   else
     match indexOf(scope.params, name, 0) with
-    | Some(i) -> Code.Arg(i)
+    | Some(i) -> argCode(i)
     | None -> Code.Local(name)
+
+
+let argCode(i: Int64): Code =
+  if i == 0 then Code.Arg0 else Code.Arg(i)
 
 
 let fail(e: RuntimeError): Code =
@@ -161,8 +165,8 @@ let builtinIdCall(names: Names, id: Int64, args: List<Code>): Code =
       match r with
       | Const(DInt64(k)) -> Code.ArithInt(op, id, l, k)
       | _ -> Code.Arith(op, id, l, r)
-    | None -> Code.CallBuiltin(id, args)
-  | _ -> Code.CallBuiltin(id, args)
+    | None -> Code.CallBuiltin(id, codeArgs(args))
+  | _ -> Code.CallBuiltin(id, codeArgs(args))
 
 
 let builtinCall(names: Names, key: String, args: List<Code>): Code =
@@ -457,7 +461,7 @@ let expr(names: Names, scope: Scope, e: PT): Code =
     | _ -> Code.Let(pat, expr(names, scope, value), expr(names, bind(scope, letVars(pat)), body))
   | ERecordFieldAccess(_, record, field) -> Code.Field(expr(names, scope, record), field)
   | EVariable(_, name) -> variable(scope, name)
-  | EArg(_, index) -> Code.Arg(index)
+  | EArg(_, index) -> argCode(index)
   | EValue(_, name) ->
     match name.resolved with
     | Ok(r) ->
@@ -470,10 +474,15 @@ let expr(names: Names, scope: Scope, e: PT): Code =
     | Error(_) -> fail(RuntimeError.NameNotResolved(name.originalName))
   | EUnwrap(_, operand) -> Code.Unwrap(expr(names, scope, operand))
   | EIf(_, cond, thenExpr, elseExpr) ->
-    Code.If(
-      expr(names, scope, cond),
-      expr(names, scope, thenExpr),
-      Stdlib.Option.map(elseExpr, fun x -> expr(names, scope, x)))
+    let thenCode = expr(names, scope, thenExpr)
+    let elseCode = Stdlib.Option.map(elseExpr, fun x -> expr(names, scope, x))
+    match expr(names, scope, cond) with
+    | ArithInt(op, id, l, k) ->
+      if op >= 3 && op <= 6 then
+        Code.IfInt(op, id, l, k, thenCode, elseCode)
+      else
+        Code.If(Code.ArithInt(op, id, l, k), thenCode, elseCode)
+    | c -> Code.If(c, thenCode, elseCode)
   | EMatch(_, arg, cases) ->
     Code.Match(
       expr(names, scope, arg),

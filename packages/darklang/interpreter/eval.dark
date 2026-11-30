@@ -332,6 +332,17 @@ let dictAdd(
   v: Dval,
   like: Option<(Dval * Dval)>)
   : Result<Dict<String, (Dval * Dval)>, Stop> =
+  dictAddKey(d, Keys.keyOf(k), k, v, like)
+
+
+/// <fn dictAdd> with the key's text <param key> already made.
+let dictAddKey(
+  d: Dict<String, (Dval * Dval)>,
+  key: String,
+  k: Dval,
+  v: Dval,
+  like: Option<(Dval * Dval)>)
+  : Result<Dict<String, (Dval * Dval)>, Stop> =
   if hasFn(k) then
     raise(RuntimeError.UnsupportedKey(k))
   else if hasNaN(k) then
@@ -344,8 +355,8 @@ let dictAdd(
       else if shapeOf(v0) != shapeOf(v) then
         raise(RuntimeError.MismatchedData(shapeOf(v0), v))
       else
-        Ok(Stdlib.Dict.set(d, Keys.keyOf(k), (k, v)))
-    | None -> Ok(Stdlib.Dict.set(d, Keys.keyOf(k), (k, v)))
+        Ok(Stdlib.Dict.set(d, key, (k, v)))
+    | None -> Ok(Stdlib.Dict.set(d, key, (k, v)))
 
 
 // -- evaluation --
@@ -378,11 +389,17 @@ let eval(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
   match code with
   | Const(v) -> v
   | Local(name) -> local(env, name)
+  | Arg0 ->
+    match frame.args with
+    | A1(a) -> a
+    | A2(a, _) -> a
+    | A3(a, _, _) -> a
+    | other -> argAt(other, 0)
   | Arg(i) -> argAt(frame.args, i)
   | CallBuiltin(id, args) ->
-    match evalAll(ctx, frame, env, args) with
-    | Ok(vs) -> callBuiltin(ctx, id, vs)
-    | Error(s) -> Dval.DStop(s)
+    match evalArgs(ctx, frame, env, args) with
+    | AStop(s) -> s
+    | vs -> callBuiltin(ctx, id, vs)
   | Arith(op, id, l, r) ->
     let a = eval(ctx, frame, env, l)
     match a with
@@ -392,11 +409,14 @@ let eval(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
       match a, b with
       // `%` only for a positive divisor here: the table raises for the others, as F# does
       | DInt64(x), DInt64(y) ->
-        if op != 7 || y > 0 then int64Op(op, x, y) else callBuiltin(ctx, id, [ a, b ])
+        if op != 7 || y > 0 then
+          int64Op(op, x, y)
+        else
+          callBuiltin(ctx, id, Args.A2(a, b))
       | DFloat64(x), DFloat64(y) ->
-        if op != 7 then float64Op(op, x, y) else callBuiltin(ctx, id, [ a, b ])
+        if op != 7 then float64Op(op, x, y) else callBuiltin(ctx, id, Args.A2(a, b))
       | _, DStop(_) -> b
-      | _ -> callBuiltin(ctx, id, [ a, b ])
+      | _ -> callBuiltin(ctx, id, Args.A2(a, b))
   | ArithInt(op, id, l, y) ->
     let a = eval(ctx, frame, env, l)
     match a with
@@ -404,9 +424,9 @@ let eval(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
       if op != 7 || y > 0 then
         int64Op(op, x, y)
       else
-        callBuiltin(ctx, id, [ a, Dval.DInt64(y) ])
+        callBuiltin(ctx, id, Args.A2(a, Dval.DInt64(y)))
     | DStop(_) -> a
-    | _ -> callBuiltin(ctx, id, [ a, Dval.DInt64(y) ])
+    | _ -> callBuiltin(ctx, id, Args.A2(a, Dval.DInt64(y)))
   | CallSelf(args) ->
     match evalArgs(ctx, frame, env, args) with
     | AStop(s) -> s
@@ -420,15 +440,31 @@ let eval(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
     | AStop(s) -> s
     | vs -> callFnArgs(ctx, id, resolveBounds(frame, bounds), vs)
   | If(cond, thenCode, elseCode) ->
-    let c = eval(ctx, frame, env, cond)
-    match c with
-    | DBool(true) -> eval(ctx, frame, env, thenCode)
-    | DBool(false) ->
-      match elseCode with
-      | Some(e) -> eval(ctx, frame, env, e)
-      | None -> Dval.DUnit
-    | DStop(_) -> c
-    | _ -> stop(RuntimeError.ConditionNotBool(c))
+    branch(ctx, frame, env, eval(ctx, frame, env, cond), thenCode, elseCode)
+  | IfInt(op, id, l, k, thenCode, elseCode) ->
+    let a = eval(ctx, frame, env, l)
+    match a with
+    | DInt64(x) ->
+      let yes =
+        if op == 3 then
+          x < k
+        else if op == 4 then
+          x <= k
+        else if op == 5 then
+          x > k
+        else
+          x >= k
+
+      if yes then
+        eval(ctx, frame, env, thenCode)
+      else
+        match elseCode with
+        | Some(e) -> eval(ctx, frame, env, e)
+        | None -> Dval.DUnit
+    | DStop(_) -> a
+    | _ ->
+      let c = callBuiltin(ctx, id, Args.A2(a, Dval.DInt64(k)))
+      branch(ctx, frame, env, c, thenCode, elseCode)
   | Let(pat, value, body) ->
     let v = eval(ctx, frame, env, value)
     match v with
@@ -446,6 +482,25 @@ let eval(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
     | DStop(_) -> v
     | _ -> evalCases(ctx, frame, env, v, cases)
   | _ -> evalOther(ctx, frame, env, code)
+
+
+/// <param thenCode> or <param elseCode>, by the condition's value <param c>.
+let branch(
+  ctx: Ctx,
+  frame: Frame,
+  env: Env,
+  c: Dval,
+  thenCode: Code,
+  elseCode: Option<Code>)
+  : Dval =
+  match c with
+  | DBool(true) -> eval(ctx, frame, env, thenCode)
+  | DBool(false) ->
+    match elseCode with
+    | Some(e) -> eval(ctx, frame, env, e)
+    | None -> Dval.DUnit
+  | DStop(_) -> c
+  | _ -> stop(RuntimeError.ConditionNotBool(c))
 
 
 /// The less frequent cases of <fn eval>, kept apart so neither fn grows too large to compile.
@@ -490,7 +545,14 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
     | Ok(vs) -> Dval.DEnum(t, caseName, vs)
     | Error(s) -> Dval.DStop(s)
   | MakeLambda(pats, body) ->
-    Dval.DLambda(Lambda { pats = pats, body = body, env = env, frame = frame, selfName = None })
+    Dval.DLambda(
+      Lambda
+        { pats = pats
+          body = body
+          env = env
+          frame = frame
+          selfName = None
+          vars = varsOf(pats) })
   | LetFn(name, recursive, pats, body, rest) ->
     let l =
       Dval.DLambda(
@@ -499,7 +561,8 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
             body = body
             env = env
             frame = frame
-            selfName = if recursive then Some(name) else None })
+            selfName = if recursive then Some(name) else None
+            vars = varsOf(pats) })
 
     eval(ctx, frame, Env.EnvBind(name, l, env), rest)
   | Field(record, field) ->
@@ -556,7 +619,7 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
       | _ ->
         match boundImpl(frame, param, trait_, method_) with
         | Some(id) -> callFnArgs(ctx, id, [], Args.A2(a, b))
-        | None -> callBuiltin(ctx, fallback, [ a, b ])
+        | None -> callBuiltin(ctx, fallback, Args.A2(a, b))
   | FnRef(callee, bounds) ->
     Dval.DFn(NamedFn { callee = callee, boundImpls = resolveBounds(frame, bounds), argsSoFar = [] })
   | TraitRef(trait_, method_, choice) ->
@@ -903,32 +966,47 @@ let applyValue(ctx: Ctx, f: Dval, args: List<Dval>): Dval =
 
     match nf.callee with
     | Package(id) -> callFnArgs(ctx, id, nf.boundImpls, argsOf(all))
-    | Builtin(id) -> callBuiltin(ctx, id, all)
+    | Builtin(id) -> callBuiltin(ctx, id, argsOf(all))
     | TraitMethod(trait_, method_) -> callTraitMethod(ctx, trait_, method_, all)
   | _ -> stop(RuntimeError.NotAFunction(f))
 
 
-/// <fn apply> on one arg, without building a list for a lambda of one variable.
-let apply1(ctx: Ctx, f: Dval, x: Dval): R =
-  match f with
-  | DLambda(l) ->
-    match l.pats with
-    | [LPVariable(_, name)] ->
-      toR(returned(eval(ctx, l.frame, Env.EnvBind(name, x, lambdaEnv(l)), l.body)))
-    | _ -> toR(applyLambda(ctx, l, [ x ]))
-  | _ -> apply(ctx, f, [ x ])
+let varsOf(pats: List<LetPattern>): LambdaVars =
+  match pats with
+  | [LPVariable(_, name)] -> LambdaVars.LV1(name)
+  | [LPVariable(_, n1), LPVariable(_, n2)] -> LambdaVars.LV2(n1, n2)
+  | _ -> LambdaVars.LVOther
 
 
-/// <fn apply> on two args, without building a list for a lambda of two variables.
-let apply2(ctx: Ctx, f: Dval, x: Dval, y: Dval): R =
+/// <param f> applied to <param x>, without building a list for a lambda of one variable.
+let apply1V(ctx: Ctx, f: Dval, x: Dval): Dval =
   match f with
   | DLambda(l) ->
-    match l.pats with
-    | [LPVariable(_, n1), LPVariable(_, n2)] ->
+    match l.vars with
+    | LV1(name) -> returned(eval(ctx, l.frame, Env.EnvBind(name, x, lambdaEnv(l)), l.body))
+    | _ -> applyLambda(ctx, l, [ x ])
+  | _ -> applyValue(ctx, f, [ x ])
+
+
+/// <param f> applied to <param x> and <param y>, without building a list for a lambda of two
+/// variables.
+let apply2V(ctx: Ctx, f: Dval, x: Dval, y: Dval): Dval =
+  match f with
+  | DLambda(l) ->
+    match l.vars with
+    | LV2(n1, n2) ->
       let env = Env.EnvBind(n2, y, Env.EnvBind(n1, x, lambdaEnv(l)))
-      toR(returned(eval(ctx, l.frame, env, l.body)))
-    | _ -> toR(applyLambda(ctx, l, [ x, y ]))
-  | _ -> apply(ctx, f, [ x, y ])
+      returned(eval(ctx, l.frame, env, l.body))
+    | _ -> applyLambda(ctx, l, [ x, y ])
+  | _ -> applyValue(ctx, f, [ x, y ])
+
+
+let apply1(ctx: Ctx, f: Dval, x: Dval): R =
+  toR(apply1V(ctx, f, x))
+
+
+let apply2(ctx: Ctx, f: Dval, x: Dval, y: Dval): R =
+  toR(apply2V(ctx, f, x, y))
 
 
 /// What a lambda's body starts with: what it closed over, and itself if it calls itself.
@@ -954,16 +1032,51 @@ let callFn(ctx: Ctx, id: Int64, boundImpls: List<BoundImpl>, args: List<Dval>): 
 
 
 let callFnArgs(ctx: Ctx, id: Int64, boundImpls: List<BoundImpl>, args: Args): Dval =
-  match Stdlib.Dict.get(ctx.fns, id) with
-  | Some(entry) -> enter(ctx, entry, boundImpls, args)
-  | None -> stop(RuntimeError.FnNotFound($"#{id}"))
+  callFnIn(ctx, ctx.fns, id, boundImpls, args)
+
+
+let callFnIn(ctx: Ctx, table: FnTable, id: Int64, boundImpls: List<BoundImpl>, args: Args): Dval =
+  match table with
+  | FNode(k, entry, left, right) ->
+    if id < k then
+      callFnIn(ctx, left, id, boundImpls, args)
+    else if id > k then
+      callFnIn(ctx, right, id, boundImpls, args)
+    else
+      enter(ctx, entry, boundImpls, args)
+  | FEnd -> stop(RuntimeError.FnNotFound($"#{id}"))
+
+
+let findFn(table: FnTable, id: Int64): Option<FnEntry> =
+  match table with
+  | FNode(k, entry, left, right) ->
+    if id < k then
+      findFn(left, id)
+    else if id > k then
+      findFn(right, id)
+    else
+      Some(entry)
+  | FEnd -> None
+
+
+/// <param entries>, sorted by id, as a balanced tree.
+let fnTable(entries: List<(Int64 * FnEntry)>): FnTable =
+  let n = Stdlib.List.length(entries)
+  if n == 0 then
+    FnTable.FEnd
+  else
+    let half = n / 2
+    match Stdlib.List.drop(entries, half) with
+    | [(id, f), ...right] ->
+      FnTable.FNode(id, f, fnTable(Stdlib.List.take(entries, half)), fnTable(right))
+    | [] -> FnTable.FEnd
 
 
 let enter(ctx: Ctx, entry: FnEntry, boundImpls: List<BoundImpl>, args: Args): Dval =
   let actual = argCount(args)
   if actual == entry.arity then
     match entry.forward with
-    | Some(builtin) -> callBuiltin(ctx, builtin, argList(args))
+    | Some(builtin) -> callBuiltin(ctx, builtin, args)
     | None ->
       runBody(
         ctx,
@@ -997,6 +1110,12 @@ let badArg(
       badArg(ctx, types, substitute, rest, args)
     else
       Some((i, t, v))
+  | CheckNamed(i, t, hash, rest) ->
+    let v = argAt(args, i)
+    if Types.fitsNamed(hash, v) then
+      badArg(ctx, types, substitute, rest, args)
+    else
+      Some((i, if substitute then Types.substitute(types, t) else t, v))
 
 
 let isVariable(t: TypeRef): Bool =
@@ -1028,12 +1147,21 @@ let runBody(ctx: Ctx, entry: FnEntry, frame: Frame, generic: Bool, checks: Check
           else
             entry.returnType
 
-        if Types.fitsType(ctx, rt, result) then
+        if returnFits(ctx, entry.returnNamed, rt, result) then
           result
         else
           stop(RuntimeError.ReturnTypeMismatch(entry.hash, rt, result))
     else
       result
+
+
+/// Whether <param result> fits <param rt>; <param named> is the hash it must carry, if that is
+/// the whole check.
+let returnFits(ctx: Ctx, named: String, rt: TypeRef, result: Dval): Bool =
+  if named == "" then
+    Types.fitsType(ctx, rt, result)
+  else
+    Types.fitsNamed(named, result)
 
 
 /// <fn callFnArgs> with the callee's type params bound to <param typeArgs>.
@@ -1044,11 +1172,11 @@ let callFnTyped(
   boundImpls: List<BoundImpl>,
   args: List<Dval>)
   : Dval =
-  match Stdlib.Dict.get(ctx.fns, id) with
+  match findFn(ctx.fns, id) with
   | Some(entry) ->
     if Stdlib.List.length(args) == entry.arity then
       match entry.forward with
-      | Some(builtin) -> callBuiltin(ctx, builtin, args)
+      | Some(builtin) -> callBuiltin(ctx, builtin, argsOf(args))
       | None ->
         let types = Stdlib.List.zipShortest(entry.typeParams, typeArgs) |> Stdlib.Dict.fromList
         let frame =
@@ -1065,18 +1193,40 @@ let callFnTyped(
 
 
 /// Every builtin call comes through here, so this is where effects are allowed or refused.
-let callBuiltin(ctx: Ctx, id: Int64, args: List<Dval>): Dval =
-  match Stdlib.Dict.get(ctx.builtins, id) with
-  | Some(b) ->
-    match b.effect with
-    | Some(requestOf) ->
-      let request = requestOf(args)
-      if Gate.allows(ctx.policy, request) then
-        fromR(b.run(ctx, args))
-      else
-        stop(RuntimeError.NotAllowed(b.name, Gate.describe(request)))
-    | None -> fromR(b.run(ctx, args))
-  | None -> stop(RuntimeError.BuiltinNotYet($"#{id}"))
+let callBuiltin(ctx: Ctx, id: Int64, args: Args): Dval =
+  callIn(ctx, ctx.builtins, id, args)
+
+
+let callIn(ctx: Ctx, table: BuiltinTable, id: Int64, args: Args): Dval =
+  match table with
+  | BNode(k, b, left, right) ->
+    if id < k then
+      callIn(ctx, left, id, args)
+    else if id > k then
+      callIn(ctx, right, id, args)
+    else
+      match b.effect with
+      | Some(requestOf) ->
+        let request = requestOf(argList(args))
+        if Gate.allows(ctx.policy, request) then
+          fromR(b.run(ctx, args))
+        else
+          stop(RuntimeError.NotAllowed(b.name, Gate.describe(request)))
+      | None -> fromR(b.run(ctx, args))
+  | BEnd -> stop(RuntimeError.BuiltinNotYet($"#{id}"))
+
+
+/// <param entries>, sorted by id, as a balanced tree.
+let builtinTable(entries: List<(Int64 * BuiltinEntry)>): BuiltinTable =
+  let n = Stdlib.List.length(entries)
+  if n == 0 then
+    BuiltinTable.BEnd
+  else
+    let half = n / 2
+    match Stdlib.List.drop(entries, half) with
+    | [(id, b), ...right] ->
+      BuiltinTable.BNode(id, b, builtinTable(Stdlib.List.take(entries, half)), builtinTable(right))
+    | [] -> BuiltinTable.BEnd
 
 
 /// A trait method with no impl recorded: the impl for the first argument's type.
@@ -1115,6 +1265,7 @@ let argsInOrder(args: List<Expr>, i: Int64, n: Int64): Bool =
 /// The parameters to check: all of them, or with <param all> false only those whose type is not
 /// just a type variable.
 let checksOf(
+  types: Dict<String, PackageType>,
   params: List<LanguageTools.ProgramTypes.PackageFn.Parameter>,
   i: Int64,
   all: Bool)
@@ -1123,9 +1274,11 @@ let checksOf(
   | [] -> Checks.NoChecks
   | [p, ...rest] ->
     if isVariable(p.typ) && Stdlib.Bool.not(all) then
-      checksOf(rest, i + 1, all)
+      checksOf(types, rest, i + 1, all)
     else
-      Checks.Check(i, p.typ, checksOf(rest, i + 1, all))
+      match Types.namedHash(types, p.typ) with
+      | Some(hash) -> Checks.CheckNamed(i, p.typ, hash, checksOf(types, rest, i + 1, all))
+      | None -> Checks.Check(i, p.typ, checksOf(types, rest, i + 1, all))
 
 
 /// The builtin <param fn> forwards to, if its body is just `Builtin.x(args in order)`.
@@ -1166,7 +1319,7 @@ let prepare(items: Items, policy: LanguageTools.Permissions.Policy): Ctx =
     builtinList
     |> Stdlib.List.map(fun((i, name, run)) ->
       (i, BuiltinEntry { name = name, run = run, effect = Stdlib.Dict.get(effects, name) }))
-    |> Stdlib.Dict.fromList
+    |> builtinTable
 
   let fnList = Stdlib.List.indexedMap(items.fns, fun(i, f) -> (i, f))
   let fnIds = Stdlib.Dict.fromList(Stdlib.List.map(fnList, fun((i, f)) -> (hashOf(f.hash), i)))
@@ -1211,13 +1364,15 @@ let prepare(items: Items, policy: LanguageTools.Permissions.Policy): Ctx =
             arity = Stdlib.List.length(f.parameters)
             typeParams = f.typeParams
             params = Stdlib.List.map(f.parameters, fun p -> (p.name, p.typ))
-            checks = checksOf(f.parameters, 0, false)
-            typedChecks = checksOf(f.parameters, 0, true)
+            checks = checksOf(names.types, f.parameters, 0, false)
+            typedChecks = checksOf(names.types, f.parameters, 0, true)
             returnType = f.returnType
             checkReturn = Stdlib.Bool.not(isVariable(f.returnType))
+            returnNamed =
+              Types.namedHash(names.types, f.returnType) |> Stdlib.Option.withDefault("")
             body = Lower.fnBody(names, params, f.body)
             forward = Stdlib.Dict.get(forwards, i) |> Stdlib.Option.map(fun((_, b)) -> b) }))
-    |> Stdlib.Dict.fromList
+    |> fnTable
 
   let impls =
     items.impls

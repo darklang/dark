@@ -113,6 +113,36 @@ let isPrim(t: LanguageTools.ProgramTypes.TypeReference, v: Dval): Bool =
 
 /// Whether <param v> can be a value of the declared type <param t>. Type variables take
 /// anything; lists and tuples are checked item by item.
+/// The hash a value of <param t> carries, when <param t> is a record or enum type (not an
+/// alias), so checking a value against it is one comparison.
+let namedHash(
+  types: Dict<String, PackageType>,
+  t: LanguageTools.ProgramTypes.TypeReference)
+  : Option<String> =
+  match t with
+  | TCustomType(name, _) ->
+    match name.resolved with
+    | Ok(r) ->
+      match r.name with
+      | Package(h) ->
+        let hash = Lower.hashOf(h)
+        match Stdlib.Dict.get(types, hash) with
+        | Some(decl) ->
+          match decl.declaration.definition with
+          | Alias(_) -> None
+          | _ -> Some(Lower.resolveAlias(types, hash))
+        | None -> None
+    | Error(_) -> None
+  | _ -> None
+
+
+let fitsNamed(hash: String, v: Dval): Bool =
+  match v with
+  | DRecord(vh, _) -> vh == hash
+  | DEnum(vh, _, _) -> vh == hash
+  | _ -> false
+
+
 let fitsType(ctx: Ctx, t: LanguageTools.ProgramTypes.TypeReference, v: Dval): Bool =
   match t with
   | TVariable(_) -> true
