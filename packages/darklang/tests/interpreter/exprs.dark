@@ -41,7 +41,11 @@ let corpus(codes: List<String>): String =
   let cases =
     parsed
     |> Stdlib.List.map(fun((code, e)) ->
-      Harness.Case { name = code, body = e, expected = fsharp(names, code) })
+      Harness.Case
+        { name = code
+          body = e
+          expected = fsharp(names, code)
+          expectedText = "" })
 
   Stdlib.Json.serialize<Harness.Corpus>(
     Harness.Corpus { items = items, cases = cases })
@@ -60,7 +64,7 @@ let unchecked(codes: List<String>): String =
   let cases =
     parsed
     |> Stdlib.List.map(fun((code, e)) ->
-      Harness.Case { name = code, body = e, expected = "?" })
+      Harness.Case { name = code, body = e, expected = "?", expectedText = "" })
 
   Stdlib.Json.serialize<Harness.Corpus>(
     Harness.Corpus { items = items, cases = cases })

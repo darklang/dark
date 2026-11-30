@@ -43,7 +43,14 @@ let build(modules: List<String>): String =
   let cases =
     tests
     |> Stdlib.List.map(fun((name, t)) ->
-      Harness.Case { name = name, body = t.body, expected = reference(t) })
+      Harness.Case
+        { name = name
+          body = t.body
+          expected = reference(t)
+          expectedText =
+            match t.expectedError with
+            | Some(RuntimeError(text)) -> text
+            | None -> "" })
 
   Stdlib.Json.serialize<Harness.Corpus>(
     Harness.Corpus { items = items, cases = cases })
@@ -104,7 +111,8 @@ let bench(runs: List<(String * Int64)>): String =
         Harness.Case
           { name = $"{name}({n})"
             body = body
-            expected = $"{Bench.run(name, n)}" }))
+            expected = $"{Bench.run(name, n)}"
+            expectedText = "" }))
 
   let w = Load.walk(Stdlib.List.map(cases, fun c -> c.body))
   Stdlib.Json.serialize<Harness.Corpus>(

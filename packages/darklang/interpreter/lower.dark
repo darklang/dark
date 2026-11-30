@@ -124,7 +124,7 @@ let typeHash(
   | Ok(r) ->
     match r.name with
     | Package(h) -> Ok(resolveAlias(names.types, hashOf(h)))
-  | Error(_) -> Error(RuntimeError.NameNotResolved(name.originalName))
+  | Error(_) -> Error(Fail.nameNotResolved(name.originalName))
 
 
 /// The type args the written type <param name> applied to <param args> gives the record or
@@ -228,7 +228,7 @@ let builtinIdCall(names: Names, id: Int64, args: List<Code>): Code =
 let builtinCall(names: Names, key: String, args: List<Code>): Code =
   match Stdlib.Dict.get(names.builtinIds, key) with
   | Some(id) -> builtinIdCall(names, id, args)
-  | None -> fail(RuntimeError.BuiltinNotYet(key))
+  | None -> fail(Fail.builtinNotYet(key))
 
 
 /// A call of the package fn <param hash>: straight to the builtin if it is a forwarder
@@ -243,7 +243,7 @@ let fnCall(names: Names, hash: String, bs: List<Bound>, args: List<Code>): Code 
       else
         Code.CallFn(id, bs, codeArgs(args))
     | None -> Code.CallFn(id, bs, codeArgs(args))
-  | None -> fail(RuntimeError.FnNotFound(hash))
+  | None -> fail(Fail.fnNotFound(hash))
 
 
 /// A call of the fn <param name> names, on <param args>.
@@ -255,7 +255,7 @@ let namedCall(
   args: List<Code>)
   : Code =
   match name.resolved with
-  | Error(_) -> fail(RuntimeError.NameNotResolved(name.originalName))
+  | Error(_) -> fail(Fail.nameNotResolved(name.originalName))
   | Ok(r) ->
     match r.name with
     | Builtin(b) ->
@@ -269,7 +269,7 @@ let namedCall(
       | _ ->
         match Stdlib.Dict.get(names.fnIds, hashOf(h)) with
         | Some(id) -> Code.CallFnTyped(id, typeArgs, bounds(names, boundImpls), args)
-        | None -> fail(RuntimeError.FnNotFound(hashOf(h)))
+        | None -> fail(Fail.fnNotFound(hashOf(h)))
     | TraitMethod(tm) ->
       let trait_ = hashOf(tm.trait_)
       match tm.implFn with
@@ -292,25 +292,25 @@ let namedRef(
   boundImpls: List<LanguageTools.ProgramTypes.FQFnName.BoundImpl>)
   : Code =
   match name.resolved with
-  | Error(_) -> fail(RuntimeError.NameNotResolved(name.originalName))
+  | Error(_) -> fail(Fail.nameNotResolved(name.originalName))
   | Ok(r) ->
     match r.name with
     | Builtin(b) ->
       let key = builtinKey(b.name, b.version)
       match Stdlib.Dict.get(names.builtinIds, key) with
       | Some(id) -> Code.FnRef(Callee.Builtin(id), [])
-      | None -> fail(RuntimeError.BuiltinNotYet(key))
+      | None -> fail(Fail.builtinNotYet(key))
     | Package(h) ->
       match Stdlib.Dict.get(names.fnIds, hashOf(h)) with
       | Some(id) -> Code.FnRef(Callee.Package(id), bounds(names, boundImpls))
-      | None -> fail(RuntimeError.FnNotFound(hashOf(h)))
+      | None -> fail(Fail.fnNotFound(hashOf(h)))
     | TraitMethod(tm) ->
       let trait_ = hashOf(tm.trait_)
       match tm.implFn with
       | Chosen(r) ->
         match Stdlib.Dict.get(names.fnIds, hashOf(r.name)) with
         | Some(id) -> Code.FnRef(Callee.Package(id), bounds(names, boundImpls))
-        | None -> fail(RuntimeError.FnNotFound(hashOf(r.name)))
+        | None -> fail(Fail.fnNotFound(hashOf(r.name)))
       | FromTypeParam(p) -> Code.TraitRef(trait_, tm.method_, TraitChoice.FromTypeParam(p))
       | Unknown -> Code.TraitRef(trait_, tm.method_, TraitChoice.ByValue)
 
@@ -404,16 +404,16 @@ let recordProblem(names: Names, t: String, written: List<String>): Option<Runtim
           Stdlib.List.length(Stdlib.List.filter(written, fun m -> m == n)) > 1)
 
       match duplicate with
-      | Some(n) -> Some(RuntimeError.RecordFieldDuplicate(t, n))
+      | Some(n) -> Some(Fail.recordFieldDuplicate(t, n))
       | None ->
         match Stdlib.List.findFirst(written, fun n ->
                 Stdlib.Bool.not(Stdlib.List.contains(declaredNames, n))) with
-        | Some(n) -> Some(RuntimeError.RecordFieldUnknown(t, n))
+        | Some(n) -> Some(Fail.recordFieldUnknown(t, n))
         | None ->
           Stdlib.List.findFirst(declaredNames, fun n ->
             Stdlib.Bool.not(Stdlib.List.contains(written, n)))
-          |> Stdlib.Option.map(fun n -> RuntimeError.RecordFieldMissing(t, n))
-    | Enum(_) -> Some(RuntimeError.NotARecordType(t))
+          |> Stdlib.Option.map(fun n -> Fail.recordFieldMissing(t, n))
+    | Enum(_) -> Some(Fail.notARecordType(t))
     | _ -> None
   | None -> None
 
@@ -430,8 +430,8 @@ let enumProblem(names: Names, t: String, caseName: String, count: Int64): Option
         if expected == count then
           None
         else
-          Some(RuntimeError.EnumCaseArity(t, caseName, expected, count))
-      | None -> Some(RuntimeError.EnumCaseUnknown(t, caseName))
+          Some(Fail.enumCaseArity(t, caseName, expected, count))
+      | None -> Some(Fail.enumCaseUnknown(t, caseName))
     | _ -> None
   | None -> None
 
@@ -458,11 +458,11 @@ let expr(names: Names, scope: Scope, e: PT): Code =
   | EFloat64(_, sign, whole, fraction) ->
     match parseFloat(sign, whole, fraction) with
     | Some(f) -> Code.Const(Dval.DFloat64(f))
-    | None -> fail(RuntimeError.BadLiteral(floatText(sign, whole, fraction)))
+    | None -> fail(Fail.badLiteral(floatText(sign, whole, fraction)))
   | EFloat32(_, sign, whole, fraction) ->
     match parseFloat(sign, whole, fraction) with
     | Some(f) -> Code.Const(Dval.DFloat32(Stdlib.Float32.fromFloat64(f)))
-    | None -> fail(RuntimeError.BadLiteral(floatText(sign, whole, fraction)))
+    | None -> fail(Fail.badLiteral(floatText(sign, whole, fraction)))
   | EDecimal(_, d) -> Code.Const(Dval.DDecimal(d))
   | EChar(_, c) -> Code.Const(Dval.DChar(c))
   | EString(_, segments) ->
@@ -530,9 +530,9 @@ let expr(names: Names, scope: Scope, e: PT): Code =
       | Package(h) ->
         match Stdlib.Dict.get(names.valueIds, hashOf(h)) with
         | Some(id) -> Code.Value(id)
-        | None -> fail(RuntimeError.ValueNotFound(hashOf(h)))
+        | None -> fail(Fail.valueNotFound(hashOf(h)))
       | Builtin(b) -> builtinCall(names, "value:" + builtinKey(b.name, b.version), [])
-    | Error(_) -> fail(RuntimeError.NameNotResolved(name.originalName))
+    | Error(_) -> fail(Fail.nameNotResolved(name.originalName))
   | EUnwrap(_, operand) ->
     let c = expr(names, scope, operand)
     if scope.returns == "" then

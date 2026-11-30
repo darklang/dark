@@ -122,7 +122,7 @@ type Lambda =
     vars: LambdaVars
 
     /// passed for a fn-typed parameter: that fn's hash and the type its result must fit
-    returns: Option<(String * ResultCheck)> }
+    returns: Option<(String * (Int64 * String) * ResultCheck)> }
 
 
 type LambdaVars =
@@ -365,80 +365,9 @@ type Stream =
   | SConcat(List<Stream>)
 
 
-type RuntimeError =
-  | VariableNotFound(name: String)
-
-  | FnNotFound(hash: String)
-
-  | ValueNotFound(hash: String)
-
-  | TypeNotFound(hash: String)
-
-  | NameNotResolved(name: List<String>)
-
-  | BuiltinNotYet(name: String)
-
-  | BuiltinArgs(name: String, args: List<Dval>)
-
-  | WrongArgCount(expected: Int64, actual: Int64)
-
-  | NotAFunction(value: Dval)
-
-  | ConditionNotBool(value: Dval)
-
-  | MatchUnmatched(value: Dval)
-
-  | LetPatternMismatch(value: Dval)
-
-  | FieldNotFound(field: String)
-
-  | NotARecord(value: Dval)
-
-  | NonStringInInterpolation(value: Dval)
-
-  | UnwrapNeedsOptionOrResult(value: Dval)
-
-  | StatementNotUnit(value: Dval)
-
-  | NoImpl(trait_: String, method_: String)
-
-  | BadLiteral(text: String)
-
-  /// a list item or dict entry of another type than the ones before it
-  | MismatchedData(expected: String, value: Dval)
-
-  | UnsupportedKey(key: Dval)
-
-  | NaNKey(key: Dval)
-
-  /// what a builtin reports as an error of its own: division by zero, an index out of range
-  | Builtin(name: String, error: String)
-
-  /// a feature this interpreter can't run yet
-  | NotYet(what: String)
-
-  /// an effect the run was not given
-  | NotAllowed(builtin: String, effect: String)
-
-  | RecordFieldMissing(typeName: String, field: String)
-
-  | RecordFieldUnknown(typeName: String, field: String)
-
-  | RecordFieldDuplicate(typeName: String, field: String)
-
-  | EnumCaseUnknown(typeName: String, caseName: String)
-
-  | EnumCaseArity(typeName: String, caseName: String, expected: Int64, actual: Int64)
-
-  | EqualityOfDifferentTypes(left: Dval, right: Dval)
-
-  | FieldTypeMismatch(typeName: String, field: String, expected: TypeRef, value: Dval)
-
-  | NotARecordType(typeName: String)
-
-  | ArgTypeMismatch(fn: String, param: String, expected: TypeRef, value: Dval)
-
-  | ReturnTypeMismatch(fn: String, expected: TypeRef, value: Dval)
+/// What the interpreter raises: the errors today's interpreter raises, printed by
+/// `PrettyPrinter.RuntimeTypes.RuntimeError`.
+type RuntimeError = LanguageTools.RuntimeTypes.RuntimeError.Error
 
 
 /// Why evaluation stopped early: an error, or `?` returning from the fn or lambda.
@@ -621,4 +550,8 @@ type Ctx =
 
     /// a test runner's clock: realtime and monotonic ns when the run started, moved only by
     /// sleeps; None for the real one
-    testClock: Option<(Int64 * Int64)> }
+    testClock: Option<(Int64 * Int64)>
+
+    /// an error's text, where a program sees it (`tryApply`, a spawned run's failure): today's
+    /// printer reads the store for names, so whoever runs the interpreter picks how
+    describe: RuntimeError -> String }

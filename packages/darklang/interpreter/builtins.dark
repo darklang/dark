@@ -9,15 +9,15 @@ type R = Result<Dval, Stop>
 
 
 let bad(name: String, args: Args): R =
-  Eval.raise(RuntimeError.BuiltinArgs(name, Eval.argList(args)))
+  Eval.raise(Fail.builtinArgs(name, Eval.argList(args)))
 
 
 let badList(name: String, args: List<Dval>): R =
-  Eval.raise(RuntimeError.BuiltinArgs(name, args))
+  Eval.raise(Fail.builtinArgs(name, args))
 
 
 let failed(name: String, error: String): R =
-  Eval.raise(RuntimeError.Builtin(name, error))
+  Eval.raise(Fail.builtin(name, error))
 
 
 let bool(b: Bool): R =
@@ -134,7 +134,7 @@ let isNegative(v: Dval): Bool =
 
 let divide(args: Args): R =
   match args with
-  | A2(_, b) when isIntZero(b) -> failed("divide", "division by zero")
+  | A2(_, b) when isIntZero(b) -> Eval.raise(Fail.divideByZero())
   | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a / b))
   | A2(DInt8(a), DInt8(b)) -> Ok(Dval.DInt8(a / b))
   | A2(DUInt8(a), DUInt8(b)) -> Ok(Dval.DUInt8(a / b))
@@ -154,8 +154,8 @@ let divide(args: Args): R =
 
 let modulo(args: Args): R =
   match args with
-  | A2(_, b) when isIntZero(b) -> failed("modulo", "zero modulus")
-  | A2(_, b) when isNegative(b) -> failed("modulo", "negative modulus")
+  | A2(_, b) when isIntZero(b) -> Eval.raise(Fail.zeroModulus())
+  | A2(_, b) when isNegative(b) -> Eval.raise(Fail.negativeModulus())
   | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a % b))
   | A2(DInt8(a), DInt8(b)) -> Ok(Dval.DInt8(a % b))
   | A2(DUInt8(a), DUInt8(b)) -> Ok(Dval.DUInt8(a % b))
@@ -173,7 +173,7 @@ let modulo(args: Args): R =
 
 let power(args: Args): R =
   match args with
-  | A2(_, b) when isNegative(b) -> failed("power", "negative exponent")
+  | A2(_, b) when isNegative(b) -> Eval.raise(Fail.negativeExponent())
   | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a ** b))
   | A2(DInt8(a), DInt8(b)) -> Ok(Dval.DInt8(a ** b))
   | A2(DUInt8(a), DUInt8(b)) -> Ok(Dval.DUInt8(a ** b))
@@ -272,7 +272,7 @@ let bitwise(name: String): Builtin =
        | A2(DUInt128(a), DUInt128(b)) -> Ok(Dval.DUInt128(a << b))
        | A2(DBigInt(a), DBigInt(b)) ->
          if b < 0z || b > 2147483647z then
-           failed(name, "shift count out of range")
+           Eval.raise(Fail.shiftCount(b))
          else
            Ok(Dval.DBigInt(a << b))
        | _ -> bad(name, args))
@@ -291,7 +291,7 @@ let bitwise(name: String): Builtin =
        | A2(DUInt128(a), DUInt128(b)) -> Ok(Dval.DUInt128(a >> b))
        | A2(DBigInt(a), DBigInt(b)) ->
          if b < 0z || b > 2147483647z then
-           failed(name, "shift count out of range")
+           Eval.raise(Fail.shiftCount(b))
          else
            Ok(Dval.DBigInt(a >> b))
        | _ -> bad(name, args))
@@ -464,7 +464,7 @@ let unordered(v: Dval): Bool =
 
 
 let cannotSort(v: Dval): Result<'a, Stop> =
-  Eval.raise(RuntimeError.Builtin("listSort", "Cannot sort " + Print.repr(Dict {}, v)))
+  Eval.raise(Fail.cannotSort(v))
 
 
 let sortValues(items: List<Dval>): Result<List<Dval>, Stop> =
@@ -567,7 +567,7 @@ let filterR(ctx: Ctx, f: Dval, items: List<Dval>, acc: List<Dval>): Result<List<
     | DStop(s) -> Error(s)
     | DBool(true) -> filterR(ctx, f, rest, [ x, ...acc ])
     | DBool(false) -> filterR(ctx, f, rest, acc)
-    | _ -> Eval.raise(RuntimeError.ConditionNotBool(keep))
+    | _ -> Eval.raise(Fail.conditionNotBool(keep))
 
 
 let filterMapR(ctx: Ctx, f: Dval, items: List<Dval>, acc: List<Dval>): Result<List<Dval>, Stop> =
@@ -585,7 +585,7 @@ let filterMapR(ctx: Ctx, f: Dval, items: List<Dval>, acc: List<Dval>): Result<Li
         else
           filterMapR(ctx, f, rest, acc)
       | _ -> filterMapR(ctx, f, rest, acc)
-    | _ -> Eval.raise(RuntimeError.BuiltinArgs("listFilterMap", [ r ]))
+    | _ -> Eval.raise(Fail.builtinArgs("listFilterMap", [ r ]))
 
 
 let foldR(ctx: Ctx, f: Dval, items: List<Dval>, acc: Dval): R =
@@ -607,7 +607,7 @@ let findFirstR(ctx: Ctx, f: Dval, items: List<Dval>): R =
     | DStop(s) -> Error(s)
     | DBool(true) -> Ok(Eval.some(ctx, x))
     | DBool(false) -> findFirstR(ctx, f, rest)
-    | _ -> Eval.raise(RuntimeError.ConditionNotBool(found))
+    | _ -> Eval.raise(Fail.conditionNotBool(found))
 
 
 let anyR(ctx: Ctx, f: Dval, items: List<Dval>): R =
@@ -619,7 +619,7 @@ let anyR(ctx: Ctx, f: Dval, items: List<Dval>): R =
     | DStop(s) -> Error(s)
     | DBool(true) -> bool(true)
     | DBool(false) -> anyR(ctx, f, rest)
-    | _ -> Eval.raise(RuntimeError.ConditionNotBool(found))
+    | _ -> Eval.raise(Fail.conditionNotBool(found))
 
 
 let map2R(
@@ -864,7 +864,7 @@ let dictCallR(
         match Reads.now(r) with
         | DBool(true) -> dictCallR(ctx, name, f, rest, Stdlib.Dict.set(acc, key, (k, v)))
         | DBool(false) -> dictCallR(ctx, name, f, rest, acc)
-        | _ -> Eval.raise(RuntimeError.ConditionNotBool(r))
+        | _ -> Eval.raise(Fail.conditionNotBool(r))
 
 
 let fromEntries(
@@ -1581,7 +1581,10 @@ let data(name: String): Builtin =
       (fun(_ctx, args) ->
          match toBigInt(args) with
          | Some(n) -> Ok(Dval.DBigInt(n))
-         | None -> bad(name, args))
+         | None ->
+           match args with
+           | A1(DFloat64(f)) -> Eval.raise(Fail.floatHasNoInteger(f))
+           | _ -> bad(name, args))
     else if Stdlib.String.startsWith(name, "bigIntTo") then
       (fun(ctx, args) ->
          match args with
@@ -1665,11 +1668,6 @@ let regex(ctx: Ctx, args: Args): R =
 
 // -- dates from ticks (100 ns since 1970), built through the ISO text both engines parse --
 
-let floorDiv(a: Int64, b: Int64): Int64 =
-  let q = a / b
-  if a % b != 0 && a < 0 != (b < 0) then q - 1 else q
-
-
 let pad(n: Int64, width: Int64): String =
   Stdlib.String.padStart($"{n}", '0', width)
 
@@ -1683,28 +1681,19 @@ let ticksInRange(ticks: Int64, count: Int64, unit: Int64): Bool =
   total >= -3776736672000000000z && total <= 2534023007999999999z
 
 
-/// The UTC time <param ticks> ticks of 100 ns after 1970-01-01, as ISO 8601.
+/// The UTC time <param ticks> ticks of 100 ns after 1970-01-01, as ISO 8601: milliseconds when
+/// there are any, as today's `DateTime.toString` writes it. A year before 1 gets a `-`.
 let isoOfTicks(ticks: Int64): String =
   let ticksPerDay = 864000000000
-  let days = floorDiv(ticks, ticksPerDay)
+  let days = Stdlib.DateTime.__floorDiv(ticks, ticksPerDay)
   let inDay = ticks - days * ticksPerDay
-  // days to a civil date (Hinnant's algorithm)
-  let z = days + 719468
-  let era = floorDiv(z, 146097)
-  let doe = z - era * 146097
-  let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
-  let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
-  let mp = (5 * doy + 2) / 153
-  let day = doy - (153 * mp + 2) / 5 + 1
-  let month = if mp < 10 then mp + 3 else mp - 9
-  let year = yoe + era * 400 + (if month <= 2 then 1 else 0)
+  let (year, month, day) = Stdlib.DateTime.__civilFromDays(days)
   let seconds = inDay / 10000000
-  let fraction = inDay % 10000000
+  let millis = inDay % 10000000 / 10000
   let hms = pad(seconds / 3600, 2) + ":" + pad(seconds / 60 % 60, 2) + ":" + pad(seconds % 60, 2)
-  // the ISO text both parse carries milliseconds at most; finer ticks are dropped
-  let millis = fraction / 10000
   let frac = if millis == 0 then "" else "." + pad(millis, 3)
-  pad(year, 4) + "-" + pad(month, 2) + "-" + pad(day, 2) + "T" + hms + frac + "Z"
+  let y = if year < 0 then "-" + pad(0 - year, 4) else pad(year, 4)
+  y + "-" + pad(month, 2) + "-" + pad(day, 2) + "T" + hms + frac + "Z"
 
 
 let dates(name: String): Builtin =
@@ -1721,7 +1710,7 @@ let dates(name: String): Builtin =
          if ticksInRange(ticks, count, unit) then
            Ok(Dval.DDateTime(ticks + count * unit))
          else
-           failed(name, "out of range")
+           Eval.raise(Fail.dateOutOfRange(count, unit))
        | _ -> bad(name, args))
   | _ -> (fun(_ctx, args) -> bad(name, args))
 
@@ -1846,7 +1835,7 @@ let bytesSearch(name: String): Builtin =
          match Eval.apply1(ctx, f, arg) with
          | Ok(v) -> Ok(Eval.ok(ctx, v))
          | Error(Return(v)) -> Ok(Eval.ok(ctx, v))
-         | Error(Raise(e)) -> Ok(Eval.error(ctx, Dval.DString(Errors.toText(ctx.typeNames, e))))
+         | Error(Raise(e)) -> Ok(Eval.error(ctx, Dval.DString(ctx.describe(e))))
        | _ -> bad(name, args))
   | _ -> (fun(_ctx, args) -> bad(name, args))
 
@@ -1875,7 +1864,7 @@ let streamNext(ctx: Ctx, s: Stream): Result<Option<(Dval * Stream)>, Stop> =
       match keep with
       | DBool(true) -> Ok(Some((x, Stream.SFilter(rest, p))))
       | DBool(false) -> streamNext(ctx, Stream.SFilter(rest, p))
-      | _ -> Eval.raise(RuntimeError.ConditionNotBool(keep))
+      | _ -> Eval.raise(Fail.conditionNotBool(keep))
     | None -> Ok(None)
   | STake(inner, n) ->
     if n <= 0 then

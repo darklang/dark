@@ -44,7 +44,7 @@ let now(v: Dval): Dval =
     | DEnum(_, "Read", [DInt64(token)]) ->
       match Builtin.runtimeForkResult(token, -1) with
       | Ok(Some(text)) -> Eval.fromR(Exec.fromAnswer(text))
-      | _ -> Eval.stop(RuntimeError.Builtin("httpClientRequest", "the read was stopped"))
+      | _ -> Eval.stop(Fail.builtin("httpClientRequest", "the read was stopped"))
     | DEnum(_, _, [shell]) -> landed(shell)
     | _ -> v
   else
