@@ -37,7 +37,8 @@ let rec noTracing : RT.Tracing.Tracing =
     replayEffect = fun _ _ _ -> RT.Tracing.ReplayStep.PerformOnwards
     viewEffect = None
     forProcess = fun _ -> noTracing
-    forChunk = fun () -> { tracing = noTracing; take = fun _ _ -> () } }
+    forChunk =
+      fun () -> { tracing = noTracing; take = (fun _ _ -> ()); mayRead = true } }
 
 
 let noTestContext : RT.TestContext =
@@ -97,7 +98,7 @@ let createState
 
     allowHarmful = false
 
-    spreadChild = false
+    computeOnly = RT.ComputeOnly.No
     spread = RT.SpreadSettings.defaults ()
     exec = RT.ExecSettings.defaults ()
 
@@ -633,7 +634,7 @@ let applyCatching
     try
       match! executeApplicable1 state access applicable arg with
       | Ok result -> return Ok result
-      | Error(rte, _) when state.spreadChild -> return RT.raiseRTE rte
+      | Error(rte, _) when state.computeOnly.Limits -> return RT.raiseRTE rte
       | Error(RTE.UncaughtException(message, _), _) when message = outOfStackMessage ->
         return Error OutOfStack
       | Error(rte, _) ->
@@ -641,7 +642,7 @@ let applyCatching
         return Error(Failed message)
     // In a chunk it falls through; out of memory is caught where the chunk's process fails
     // (`Scheduler.Fail`).
-    with ex when not state.spreadChild ->
+    with ex when not state.computeOnly.Limits ->
       exitIfOutOfMemory ex
       return Error(Failed ex.Message)
   }

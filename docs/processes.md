@@ -3,8 +3,8 @@
 A running computation is a value the runtime can step, park, resume and
 inspect; one thread runs many of them, and a group of worker threads (one per
 core) runs many more. Reads run concurrently on their own and writes keep
-their order; `Exec.spawn`/`await` and `List.parallelMap` run chosen work, writes
-included, side by side. A trace is
+their order; `Exec.spawn`/`await` and `Exec.parallelMap` run writes, timeouts
+and background work side by side. A trace is
 a TRACE: one row, kept with the log of what it did to the world, suspended by
 Ctrl-C, resumed or forked by replaying that log, and read back beside the code
 that made it. A lambda a builtin applies is a frame on the process's own
@@ -334,10 +334,10 @@ and a fold that pushes each response onto a list, a recursion that builds one,
 or a map pairing each url with its response all have every read in flight
 before the first is waited for.
 
-Writes overlap only where you ask: `List.parallelMap(urls, fun u ->
+Writes overlap only where you ask: `Exec.parallelMap(urls, fun u ->
 HttpClient.post(u, [], body))`, or `Exec.spawn` then `Exec.await`, runs each in
 a process of its own. Plain `List.map` runs them one after another, spread or
-not, since a spread chunk refuses any effect.
+not, since a spread chunk refuses every write.
 
 Where it waits, which a second implementation has to match, since the order
 is observable (`let a = get bad` then `f a` runs `f`, prints included, and
@@ -364,7 +364,7 @@ use a read's value without waiting for it. Over a read in flight, landed or not,
 its call is a read too (`Interpreter.callReadsOnly`, decided by the argument's
 shape so the answer does not change once the body has waited), and its body
 waits for the read and applies `f` in a process of its own, as a spread chunk is
-(`Spread.whenLanded`, `spreadChild`). That process may only compute: it runs
+(`Spread.whenLanded`, `computeOnly`). That process may only compute: it runs
 whenever the read lands, after the program has moved on, so an effect there
 would be out of order, and the chunk's refusal (`EffectWhereOnlyComputing`) is
 what the read then fails with. A plain value goes the same way, so `f` behaves
@@ -464,11 +464,17 @@ and which builtin a chunk runs.
 Spreading may change only time and CPU. These hold, each with tests in
 `Spread.Tests.fs`:
 
-1. **The same results, effects and errors as a serial run.** A chunk only
-   computes. It runs with `spreadChild`, under which any call that would take
-   an effect ordinal, and the three `Exec.await*`
-   (`Interpreter.spreadRefuses`), is refused before it does anything, even
-   before the permission check, so no denial is recorded. At the first chunk
+1. **The same results, effects and errors as a serial run.** A chunk
+   computes and reads the package store. It runs with `computeOnly`, under
+   which any other call that would take an effect ordinal, and the three
+   `Exec.await*` (`Interpreter.spreadRefuses`), is refused before it does
+   anything, even before the permission check, so no denial is recorded. A
+   store read is made only when the policy already allows it, and never
+   waits. The store's version (`PRAGMA data_version`) is read before a
+   chunk's first read and again before each chunk is taken: a chunk that saw
+   it move runs again here, so every chunk taken read one store, as a serial
+   run reads it between two commits. Files, the environment and HTTP have no
+   such version, so their reads stay refused. At the first chunk
    that did not finish, for any reason, the later ones are cancelled and the
    spreading process carries on serially from that chunk's first element:
    everything before it was pure, and from there on it IS a serial run. An
@@ -485,8 +491,9 @@ Spreading may change only time and CPU. These hold, each with tests in
    (`Tracing.forChunk`): the recorder counts a chunk's loop passes and
    function calls on their own, and adds them to the trace when the chunk is
    taken, so the trace is a serial run's. A chunk that is not taken (after a
-   hit, or one that runs again here) leaves nothing. Nothing in a chunk needs
-   replaying, since a chunk performs no effect. What differs is time: a
+   hit, or one that runs again here) leaves nothing. Its store reads are
+   logged apart and take the spreading process's ordinals when it is taken;
+   while a run is resumed, a chunk does not read. What differs is time: a
    function's time in a chunk is that chunk's, added up across cores. A view
    stays serial, since it keeps every value of every pass.
 4. **Limits give the same verdict.** A chunk is charged to its process only
@@ -511,13 +518,8 @@ Spreading may change only time and CPU. These hold, each with tests in
 A callable that made a spread fall back is not spread again in that process
 (`Process.spreadFellBack`); another process, a later request say, tries it
 afresh. `groupBy`, `uniqueBy`, `maxBy` and `fold` stay serial, and so does
-user-written recursion: `Exec.spawn` and `List.parallelMap` are the way to
+user-written recursion: `Exec.spawn` and `Exec.parallelMap` are the way to
 ask for it.
-
-What it does not make consistent: package-store reads and the impl-selection
-memo are not builtins. A store change mid-map can already flip a name's
-resolution between two serial elements; under a spread the switch can land
-on chunks out of order.
 
 `dark config set exec.spread off` turns it off, and `dark --no-spread
 <command>` does for one command, like `--no-trace`. Knobs, for measuring:
@@ -542,7 +544,7 @@ process running; `Exec.select(hs)` is the first to finish with its value.
 `Exec.cancel(h)` asks it to stop (cancel and kill, and what reaches children:
 the "`dark ps`" section). `spawn` carries the
 `Concurrency` effect, which is information and not a permission: a spawned
-process can do nothing the spawner could not. `List.parallelMap` is `spawn`
+process can do nothing the spawner could not. `Exec.parallelMap` is `spawn`
 per element then `await` in order, and is the way to overlap writes. For
 computation and reads it adds nothing: plain `List.map` spreads computation
 by itself (above), in chunks rather than a process per element, and reads run

@@ -97,6 +97,9 @@ test concurrencyWordsFindWhatDarkHas = Instance.withInstance(fun i ->
   let channel =
     Stdlib.Cli.Tui.Text.stripSgr(Instance.said(i, [ "search", "channel" ]))
 
+  let parallel =
+    Stdlib.Cli.Tui.Text.stripSgr(Instance.said(i, [ "search", "parallel" ]))
+
   Stdlib.Test.all(
     [ Instance.says(
         async,
@@ -111,7 +114,12 @@ test concurrencyWordsFindWhatDarkHas = Instance.withInstance(fun i ->
       Instance.says(
         channel,
         "dark docs processes",
-        "channel points at the docs") ]))
+        "channel points at the docs")
+
+      Instance.says(
+        parallel,
+        "Darklang.Stdlib.List.map",
+        "parallel finds List.map") ]))
 
 
 /// A dotted name that finds nothing suggests real names, not a word per part.

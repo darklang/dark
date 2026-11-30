@@ -169,7 +169,6 @@ test listedFunctionsExist =
       "Stdlib.Float64.round"
       "Stdlib.String.fromChar"
       "Stdlib.Json.serialize"
-      "Stdlib.List.parallelMap"
       "Stdlib.Int64.random"
       "Stdlib.Cli.Posix.sleep"
       "Stdlib.DateTime.now"

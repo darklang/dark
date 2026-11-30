@@ -1403,16 +1403,56 @@ let private isLogged (fn : BuiltInFn) : bool =
         ))
 
 
-/// What a spread chunk may not call (`ExecutionState.spreadChild`), and so what makes a callable
-/// impure for a list op deciding whether to spread it: anything that takes an effect ordinal, and
-/// the three awaits. Those are not logged but are order-sensitive all the same: an answer is
-/// TAKEN once its row has gone (`Scheduler.TakeResult`), so two elements awaiting one handle
-/// would swap which of them finds it gone.
+/// A read of the package store and nothing else. A spread chunk may make it: the spread checks
+/// that the store did not change under its chunks (`Spread`), so a chunk reads what a serial run
+/// would. Files, the environment and HTTP have no such check, so their reads stay refused.
+let readsStoreOnly (fn : BuiltInFn) : bool =
+  Set.contains Effects.Effect.PackageRead fn.callEffects
+  && Set.forall
+    (fun e -> e = Effects.Effect.PackageRead || e = Effects.Effect.Raise)
+    fn.callEffects
+
+/// Logged calls whose answer is fixed for the life of the process, so a chunk may make them
+/// whenever it likes: the host's builtin tables, and a sort that may apply a person's `Compare`
+/// (whose own calls are refused or allowed on their own).
+let private fixedForProcess : Set<string> =
+  set [ "getBuiltinFn"; "getAllBuiltinFns"; "getAllBuiltinValues"; "listSort" ]
+
+/// What a spread chunk may not call (`ExecutionState.computeOnly`), and so what makes a callable
+/// impure for a list op deciding whether to spread it: anything that takes an effect ordinal but a
+/// store read, and the three awaits. Those are not logged but are order-sensitive all the same:
+/// an answer is TAKEN once its row has gone (`Scheduler.TakeResult`), so two elements awaiting
+/// one handle would swap which of them finds it gone.
 ///
 /// One rule for both the refusal and the prediction (`Spread`, `LibDB.PackagePermissions.purity`),
 /// so the two cannot disagree. Not `callEffects`: that is about permission, this is about order.
 let spreadRefuses (fn : BuiltInFn) : bool =
-  isLogged fn || Set.contains fn.name.name awaitsElsewhere
+  (isLogged fn && not (readsStoreOnly fn))
+  || Set.contains fn.name.name awaitsElsewhere
+
+/// Whether a process that may only compute refuses this call. A store read is made only in a
+/// chunk that can check the store, and only when the policy already allows it: a chunk asks
+/// nothing and records no denial, so the serial run does that, once.
+let private refusedComputing
+  (exeState : ExecutionState)
+  (vm : VMState)
+  (fn : BuiltInFn)
+  : bool =
+  match exeState.computeOnly with
+  | ComputeOnly.No -> false
+  | ComputeOnly.Yes -> spreadRefuses fn || readsStoreOnly fn
+  | ComputeOnly.WithStoreReads snapshot ->
+    (spreadRefuses fn && not (Set.contains fn.name.name fixedForProcess))
+    || (readsStoreOnly fn
+        && not (
+          PermissionCheck.allowsBuiltinEffects
+            exeState
+            vm
+            fn.callEffects
+            fn.name.name
+          && (snapshot.Force() |> ignore<int64>
+              true)
+        ))
 
 
 /// A builtin for which every check `invokeBuiltin` makes before the body is known to pass: no
@@ -1831,10 +1871,11 @@ let private invokeBuiltinAuthorized
     else
       0L
   if not plainPure then
-    // A spread child computes and nothing else. Anything that would take an effect ordinal stops
-    // it here, before the permission check (so no denial is recorded) and before the call; the
-    // spreader sees the failure and runs this part again in the original process, in order.
-    if exeState.spreadChild && spreadRefuses fn then
+    // A spread child computes, and reads the store if it is a chunk that can. Anything else that
+    // would take an effect ordinal stops it here, before the permission check (so no denial is
+    // recorded) and before the call; the spreader sees the failure and runs this part again in
+    // the original process, in order.
+    if refusedComputing exeState vm fn then
       RTE.Applications.EffectWhereOnlyComputing(FQFnName.Builtin fn.name)
       |> RTE.Apply
       |> raiseRTE
@@ -1936,6 +1977,12 @@ let private invokeBuiltinAuthorized
         body
 
     match body with
+    // A chunk's read that has to wait would be a read in flight, which belongs to the spreading
+    // process: the chunk stops, and the serial run makes the read there.
+    | Pending.Wait _ when exeState.computeOnly.Limits && readsStoreOnly fn ->
+      RTE.Applications.EffectWhereOnlyComputing(FQFnName.Builtin fn.name)
+      |> RTE.Apply
+      |> raiseRTE
     | Pending.Wait t ->
       let owns = not (callReadsOnly fn allArgs)
       // `allArgs` is the frame's reused argument buffer. A read handed back as a promise lets the
@@ -1991,7 +2038,7 @@ let private invokeBuiltin exeState vm fn tst typeArgs allArgs plainPure =
   match exeState.requestPermission with
   | _ when
     exeState.requestPermission.IsNone
-    || exeState.spreadChild
+    || exeState.computeOnly.Limits
     || exeState.test.inRunner
     || not (Set.exists (fun e -> not (Effects.isScoped e)) fn.callEffects)
     ->

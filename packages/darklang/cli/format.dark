@@ -45,8 +45,8 @@ let settle(
       | Error(e) -> (Outcome.Failed(Stdlib.display(e)), [])
 
 
-/// Every file in <param files>, read, formatted and settled. The formatting, which is all
-/// computation, runs across the cores; reading and writing stay in order here.
+/// Every file in <param files>, read, formatted and settled. Reading and writing stay in order
+/// here; the formatting in between spreads across the cores by itself.
 let formatFiles(
   branchId: Uuid,
   files: List<String>,
@@ -57,24 +57,12 @@ let formatFiles(
     |> Stdlib.List.map(fun f ->
       (f, Stdlib.Cli.File.readText(f) |> Stdlib.Result.mapError(Stdlib.display)))
 
-  // Longest first, so the cores finish together instead of one of them starting the biggest file
-  // last; then back in order.
   let formatted =
     reads
-    |> Stdlib.List.indexedMap(fun(i, pair) -> (i, Stdlib.Tuple2.second(pair)))
-    |> Stdlib.List.sortBy(fun job ->
-      match Stdlib.Tuple2.second(job) with
-      | Ok(text) -> 0 - Stdlib.String.length(text)
-      | Error(_) -> 0)
-    |> Stdlib.List.parallelMap(fun job ->
-      let (i, read) = job
-      (
-        i,
-        read
-        |> Stdlib.Result.andThen(fun text ->
-          LanguageTools.Formatter.source(branchId, PrettyPrinter.ProgramTypes.sourceWidth, text))))
-    |> Stdlib.List.sortBy(fun done -> Stdlib.Tuple2.first(done))
-    |> Stdlib.List.map(fun done -> Stdlib.Tuple2.second(done))
+    |> Stdlib.List.map(fun pair ->
+      Stdlib.Tuple2.second(pair)
+      |> Stdlib.Result.andThen(fun text ->
+        LanguageTools.Formatter.source(branchId, PrettyPrinter.ProgramTypes.sourceWidth, text)))
 
   Stdlib.List.zipShortest(reads, formatted)
   |> Stdlib.List.map(fun pair ->

@@ -451,17 +451,6 @@ let map(list: List<'a>, fn: 'a -> 'b): List<'b> =
   Builtin.listMap(list, fn)
 
 
-/// <fn map>, with every call of <param fn> as a process of its own, spread across the cores,
-/// and the results in order. The way to overlap writes: plain <fn map> runs them one after
-/// another. Computation and reads already overlap under plain <fn map>. Built on
-/// <fn Stdlib.Exec.spawn>.
-/// Takes O(n) time.
-let parallelMap(list: List<'a>, fn: 'a -> 'b): List<'b> =
-  list
-  |> map(fun x -> Exec.spawn(fun () -> fn(x)))
-  |> map(fun handle -> Exec.await(handle))
-
-
 /// Calls <fn fn> on every <var val> and its <var index> in <param list>,
 /// returning a list of the results of those calls.
 /// Consider <fn map> if you don't need the index.

@@ -444,9 +444,9 @@ let checkQuery(branchId: Uuid, query: ProgramTypes.Search.SearchQuery): Report =
         Stdlib.List.map(tests, fun((_, hash)) -> ProgramTypes.Reference.PackageTest(hash)) ])
 
   let unique = Stdlib.List.unique(references)
-  // In pieces across the cores, the way the package reload splits the same check in
-  // `TraitCalls.resolveIn`. Safe because every piece loads from the store or the shared pool, so
-  // it sees what another piece holds. Explicit until `List.map` spreads by itself.
+  // In pieces, which spread across the cores by themselves, the way the package reload splits
+  // the same check in `TraitCalls.resolveIn`. Safe because every piece loads from the store or
+  // the shared pool, so it sees what another piece holds.
   let size =
     Stdlib.max(
       64,
@@ -489,28 +489,9 @@ let checkQuery(branchId: Uuid, query: ProgramTypes.Search.SearchQuery): Report =
 
   match Stdlib.List.chunkBySize(unique, size) with
   | Ok(chunks) ->
-    // No more pieces in flight than there are workers to run them. Spawning more runs them no
-    // faster, since the extras take turns, and each one loads its declarations first and holds
-    // them until it finishes: the whole branch in memory at once.
-    // Each lane takes every `lanes`th piece in turn; the reports go back in piece order.
-    let lanes = Stdlib.max(1, Stdlib.min(Stdlib.List.length(chunks), Exec.workers()))
-    let numbered = Stdlib.List.indexedMap(chunks, fun(i, chunk) -> (i, chunk))
-
-    // A fold, not a map: a map is a list op the runtime may spread across cores by itself, and
-    // a spread chunk refuses the store reads every piece makes, so the lane's pieces would run
-    // twice at best.
-    (Stdlib.List.checkedRange(0, lanes - 1) |> Stdlib.Result.withDefault([]))
-    |> Stdlib.List.parallelMap(fun lane ->
-      numbered
-      |> Stdlib.List.filter(fun((i, _)) ->
-        (Stdlib.Int64.checkedMod(i, lanes) |> Stdlib.Result.withDefault(0)) == lane)
-      |> Stdlib.List.fold([], fun(done, (i, chunk)) ->
-        Stdlib.List.prepend(
-          done,
-          (i, checkReferencesFrom(pool, base, branchId, loadCandidate, chunk)))))
-    |> Stdlib.List.flatten
-    |> Stdlib.List.sortBy(fun((i, _)) -> i)
-    |> Stdlib.List.map(fun((_, report)) -> report.items)
+    chunks
+    |> Stdlib.List.map(fun chunk ->
+      (checkReferencesFrom(pool, base, branchId, loadCandidate, chunk)).items)
     |> Stdlib.List.flatten
     |> reportItems
   | Error(_) -> checkReferencesFrom(pool, base, branchId, loadCandidate, unique)

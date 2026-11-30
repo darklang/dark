@@ -5281,15 +5281,17 @@ module Tracing =
       /// returns are the process's own. `noTracing` answers itself.
       forProcess : System.Guid -> Tracing
       /// Hooks for a spread chunk of this process (`Spread`), recording apart until the chunk
-      /// is taken. A chunk performs no effect, so only frames and functions reach them. A
-      /// tracer that keeps either sets its own: `noTracing`'s keeps nothing.
+      /// is taken. A chunk's only effects are store reads, so frames, functions and those reach
+      /// them. A tracer that keeps any sets its own: `noTracing`'s keeps nothing.
       forChunk : unit -> ChunkTrace
     }
 
   /// What a spread chunk records, and `take`, which adds it to the spreading process's trace as
   /// if that process had run it there: given where its frame ids come from and the frame that
-  /// spread. A chunk that is not taken is dropped.
-  and ChunkTrace = { tracing : Tracing; take : (unit -> uuid) -> uuid -> unit }
+  /// spread. A chunk that is not taken is dropped. `mayRead` is false where a chunk's read could
+  /// not be logged as serially: a resume, whose log answers by the spreading process's ordinals.
+  and ChunkTrace =
+    { tracing : Tracing; take : (unit -> uuid) -> uuid -> unit; mayRead : bool }
 
 
 // -- The VM --
@@ -6302,6 +6304,26 @@ type SpreadCounts() =
   member _.Get(which : SpreadCount) : int64 =
     System.Threading.Interlocked.Read(&counts[int which])
 
+/// What a process may do besides compute (`Interpreter.spreadRefuses`).
+[<RequireQualifiedAccess>]
+type ComputeOnly =
+  /// Anything: an ordinary process.
+  | No
+  /// Compute, and read the package store: a spread chunk. `snapshot` is the store's version as
+  /// of the first read any chunk of the spread makes, which the spread checks again before it
+  /// takes a chunk, so every chunk it takes read one store (`Spread`).
+  | WithStoreReads of snapshot : Lazy<int64>
+  /// Compute and nothing else: a chunk that cannot check the store, and a function of a read
+  /// that lands off the program's order (`Spread.whenLanded`).
+  | Yes
+
+  /// Anything but `No`.
+  member this.Limits : bool =
+    match this with
+    | No -> false
+    | WithStoreReads _
+    | Yes -> true
+
 /// How list ops decide to spread. Set once per run by the host (`exec.spread*`).
 type SpreadSettings =
   {
@@ -6629,11 +6651,11 @@ and ExecutionState =
     allowHarmful : bool
 
     /// A process running part of a list op spread across cores (`List.map` and its siblings
-    /// deciding for themselves). Such a process may not make any call that would take an effect
-    /// ordinal (`Interpreter.spreadRefuses`): the call is refused before it does anything, the
-    /// process fails, and the spreader runs that part again serially in the original process,
-    /// where the effect happens in its proper order. Also stops a spread inside a spread.
-    spreadChild : bool
+    /// deciding for themselves). Such a process may not make a call `Interpreter.spreadRefuses`:
+    /// the call is refused before it does anything, the process fails, and the spreader runs
+    /// that part again serially in the original process, where the effect happens in its proper
+    /// order. Also stops a spread inside a spread.
+    computeOnly : ComputeOnly
 
     spread : SpreadSettings
 

@@ -139,7 +139,7 @@ let wordSynonyms(word: String): List<String> =
   | "repr" -> [ "inspect" ]
   | "async" | "task" | "promise" | "future" | "coroutine" | "goroutine" ->
     [ "Exec.spawn", "Exec.await" ]
-  | "thread" | "parallel" | "concurrent" | "concurrency" -> [ "List.parallelMap", "Exec.spawn" ]
+  | "thread" | "parallel" | "concurrent" | "concurrency" -> [ "List.map", "Exec.spawn" ]
   | "mutex" | "lock" | "semaphore" -> [ "Cli.File.withLock" ]
   | "channel" | "channels" | "mailbox" -> [ "Exec.spawn", "Exec.await" ]
   | _ -> []
@@ -151,6 +151,11 @@ let conceptNote(query: String): Option<String> =
   if Stdlib.List.any(words, fun w -> w == "channel" || w == "channels" || w == "mailbox") then
     Some(
       "  (Dark has no channels: `Exec.spawn` runs a function beside yours and `Exec.await` takes its result; `dark docs processes` has more)")
+  else if
+    Stdlib.List.any(words, fun w -> w == "thread" || w == "parallel" || w == "concurrent")
+  then
+    Some(
+      "  (`List.map` spreads across cores and overlaps reads by itself; `dark docs processes` has more)")
   else
     None
 

@@ -213,6 +213,24 @@ let requireBuiltinEffectsWithAccess
           | None -> $"`{builtinName}` ({Effect.name effect})")
         (Permission.Request.ofAmbientEffect effect builtinName)
 
+/// Whether the policy already allows a builtin's ambient effects, asking nobody and recording
+/// nothing: for a spread chunk, which leaves any question to the serial run.
+let allowsBuiltinEffects
+  (state : ExecutionState)
+  (vm : VMState)
+  (effects : Set<Effect.Effect>)
+  (builtinName : string)
+  : bool =
+  let access = state.permissionAccess vm.activeAccess
+  Effect.permissionEffects effects
+  |> Set.forall (fun effect ->
+    Effect.isScoped effect
+    || Option.isNone (
+      Permission.Access.decide
+        (Permission.Request.ofAmbientEffect effect builtinName)
+        access
+    ))
+
 /// Check a builtin's ambient effects — the ones with no resource parameter —
 /// before its body runs. Scoped effects are checked by the body (or by the
 /// host boundary from the `Operation` it constructs).
