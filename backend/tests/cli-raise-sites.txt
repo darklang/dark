@@ -62,7 +62,6 @@
 1 Darklang.Cli.runInteractiveLoop Darklang.Stdlib.Host.await
 1 Darklang.Compiler.Builds.ensureDirectory Darklang.Stdlib.Cli.Dir.createRecursive
 1 Darklang.Compiler.Builds.recordVerdict Darklang.Stdlib.Cli.File.writeText
-1 Darklang.Compiler.Builds.verdict Darklang.Stdlib.Cli.File.readText
 1 Darklang.Compiler.Darkc.directory Darklang.Stdlib.Cli.Env.home
 1 Darklang.Compiler.Darkc.oldPins Darklang.Stdlib.Cli.Dir.listRecursive
 1 Darklang.Compiler.Darkc.removeOldPins Darklang.Stdlib.Cli.Dir.deleteRecursive

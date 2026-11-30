@@ -416,13 +416,16 @@ test aKeptBuildIsCopiedWithoutCompiling =
     |> Stdlib.Test.equal(Ok((Ok(0), Some("kept"))))
 
 
-test checkVerdictsAreKeptForView =
+test checkVerdictsAreKeptByHash =
   let name = $"{fixtures}.countsFns"
   let row = Cli.Compile.precheck(name)
   match row.hash, Cli.Compile.verdictText(row) with
   | Some(hash), Some(text) ->
     Compiler.Builds.recordVerdict(hash, text)
-    let kept = Compiler.Builds.verdict(hash)
+    let kept =
+      Stdlib.Cli.File.readText(Compiler.Builds.verdictPath(hash))
+      |> Stdlib.Result.toOption
+
     let _ = Stdlib.Cli.File.delete(Compiler.Builds.verdictPath(hash))
     (hash == fnHash(name), kept)
     |> Stdlib.Test.equal(

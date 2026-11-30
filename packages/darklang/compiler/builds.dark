@@ -95,8 +95,3 @@ let recordVerdict(hash: String, verdict: String): Unit =
   ensureDirectory()
   let _ = Stdlib.Cli.File.writeText(verdictPath(hash), verdict)
   ()
-
-
-/// What `dark compile` last found about the fn <param hash>, if it was ever asked.
-let verdict(hash: String): Option<String> =
-  Stdlib.Cli.File.readText(verdictPath(hash)) |> Stdlib.Result.toOption
