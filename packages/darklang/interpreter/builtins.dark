@@ -2221,13 +2221,7 @@ let entries(): List<(String * Builtin)> =
       named("stringDisplayWidth", fun(_ctx, args) ->
         match args with
         | A1(DString(text)) -> Ok(Dval.DInt64(Stdlib.String.displayWidth(text)))
-        | _ -> bad("stringDisplayWidth", args))
-
-      // a test's own clock is virtual: sleeps return at once, except in here
-      named("testOnRealClock", fun(ctx, args) ->
-        match args with
-        | A1(f) -> Eval.toR(Eval.apply1V({ ctx with sleeps = true }, f, Dval.DUnit))
-        | _ -> bad("testOnRealClock", args)) ]
+        | _ -> bad("stringDisplayWidth", args)) ]
 
   let datas =
     [ "utf8Encode"
