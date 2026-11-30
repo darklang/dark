@@ -762,6 +762,14 @@ let nodeText(j: Node): String =
     + "}"
 
 
+/// A mismatch at the root shows the JSON as it was written, as F# does.
+let withRootText(e: Dval, text: String): Dval =
+  match e with
+  | DEnum(h, "CantMatchWithType", [rt, DString(_), DList([root])]) ->
+    Dval.DEnum(h, "CantMatchWithType", [ rt, Dval.DString(text), Dval.DList([ root ]) ])
+  | _ -> e
+
+
 let cantMatch(ctx: Ctx, t: TypeRef, j: Node, path: Path): P =
   Error(
     parseErrorOf(
@@ -1174,7 +1182,7 @@ let typedEntries(): List<(String * TypedBuiltin)> =
            | Ok(j) ->
              match read(ctx, t, j, [ part(ctx, "Root", []) ]) with
              | Ok(v) -> Ok(Eval.ok(ctx, v))
-             | Error(e) -> Ok(Eval.error(ctx, e))
+             | Error(e) -> Ok(Eval.error(ctx, withRootText(e, text)))
            | Error((line, column)) ->
              Ok(
                Eval.error(
