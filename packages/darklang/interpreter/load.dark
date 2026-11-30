@@ -295,7 +295,11 @@ let namedTypes(): List<(String * String)> =
     ([ "LanguageTools", "RuntimeTypes" ], "NameResolutionError")
     ([ "LanguageTools", "RuntimeTypes" ], "Hash")
     ([ "LanguageTools", "RuntimeTypes", "FQTypeName" ], "FQTypeName")
-    ([ "Stdlib", "Json", "ParseError", "JsonPath", "Part" ], "Part") ]
+    ([ "Stdlib", "Json", "ParseError", "JsonPath", "Part" ], "Part")
+    ([ "Stdlib", "Regex" ], "Range")
+    ([ "Stdlib", "Regex" ], "Capture")
+    ([ "Stdlib", "Regex" ], "Match")
+    ([ "Stdlib", "Regex" ], "RegexError") ]
   |> Stdlib.List.map(fun((modules, name)) ->
     (
       Stdlib.String.join([ "Darklang", ...modules, name ], "."),

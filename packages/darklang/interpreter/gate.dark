@@ -1,0 +1,68 @@
+/// The one place a builtin call's effect meets the permission policy. A request names the
+/// effect and, where the policy can be narrower, the resource.
+module Darklang.Interpreter.Gate
+
+type Effect = LanguageTools.Permissions.Effect
+
+type Policy = LanguageTools.Permissions.Policy
+
+
+/// What a call of one effectful builtin asks for, from its args.
+type EffectRow =
+  { name: String
+    request: List<Dval> -> Request }
+
+
+type Request =
+  | Plain(Effect)
+  | Env(name: String)
+  | File(write: Bool, path: String)
+
+
+let allowAll(): Policy =
+  LanguageTools.Permissions.Policy { allow = [ LanguageTools.Permissions.Rule.All ], deny = [] }
+
+
+let none(): Policy =
+  LanguageTools.Permissions.Policy { allow = [], deny = [] }
+
+
+let inScope(scope: LanguageTools.Permissions.Scope<String>, value: String): Bool =
+  match scope with
+  | All -> true
+  | Only(v) -> v == value
+
+
+/// A path scope covers that path and everything under it.
+let pathIn(scope: LanguageTools.Permissions.Scope<String>, path: String): Bool =
+  match scope with
+  | All -> true
+  | Only(root) ->
+    let dir = if Stdlib.String.endsWith(root, "/") then root else root + "/"
+    path == root || Stdlib.String.startsWith(path, dir)
+
+
+let covers(rule: LanguageTools.Permissions.Rule, request: Request): Bool =
+  match rule, request with
+  | All, _ -> true
+  | Effect(e), Plain(asked) -> e == asked
+  | Effect(EnvRead), Env(_) -> true
+  | EnvRead(scope), Env(name) -> inScope(scope, name)
+  | Effect(FileRead), File(false, _) -> true
+  | Effect(FileWrite), File(true, _) -> true
+  | FileRead(scope), File(false, path) -> pathIn(scope, path)
+  | FileWrite(scope), File(true, path) -> pathIn(scope, path)
+  | _ -> false
+
+
+/// Whether <param policy> lets <param request> through: denies win, then any allow.
+let allows(policy: Policy, request: Request): Bool =
+  Stdlib.Bool.not(Stdlib.List.any(policy.deny, fun r -> covers(r, request)))
+  && Stdlib.List.any(policy.allow, fun r -> covers(r, request))
+
+
+let describe(request: Request): String =
+  match request with
+  | Plain(e) -> LanguageTools.Permissions.effectName(e)
+  | Env(name) -> $"env read {name}"
+  | File(write, path) -> (if write then "file write " else "file read ") + path

@@ -79,3 +79,4 @@ let repr(names: Dict<String, String>, v: Dval): String =
     prefix + caseName + args
   | DLambda(_) -> "<fn>"
   | DFn(_) -> "<fn>"
+  | DStream(_) -> "<stream>"

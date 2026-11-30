@@ -77,7 +77,7 @@ let main(args: List<String>): Int64 =
     match Stdlib.Json.parse<Corpus>(text) with
     | Ok(corpus) ->
       Stdlib.printLine($"start {Stdlib.List.length(corpus.cases)}")
-      let ctx = Eval.prepare(corpus.items, [])
+      let ctx = Eval.prepare(corpus.items, Gate.allowAll())
       runFrom(ctx, corpus.cases, 0, from)
       Stdlib.printLine($"done {Stdlib.List.length(corpus.cases)}")
       0
