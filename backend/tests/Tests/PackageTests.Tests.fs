@@ -244,7 +244,7 @@ test callsStayOrdered =
     Stdlib.display(Stdlib.Test.counterValue()))
   |> Stdlib.Test.equal(Stdlib.List.map(Stdlib.List.range(1, 200), fun n -> Stdlib.display(n)))
 test sharesWithChildren =
-  let _ = Stdlib.Exec.parallelMap(Stdlib.List.range(1, 8), fun _ ->
+  let _ = Darklang.Exec.parallelMap(Stdlib.List.range(1, 8), fun _ ->
     Stdlib.List.iter(Stdlib.List.range(1, 200), fun _ -> Stdlib.Test.incrementCounter()))
   Stdlib.Test.counterValue() |> Stdlib.Test.equal(1600)
 test stopsAfterError =
@@ -357,7 +357,7 @@ let seededRandom =
     |> Stdlib.String.join(",")
   Stdlib.Test.fail($"{uuid} {n} {shuffled}")
 test hostIds =
-  let processId = Stdlib.display((Stdlib.Exec.spawn(fun () -> 1)).id)
+  let processId = Stdlib.display((Darklang.Exec.spawn(fun () -> 1)).id)
   let branchId =
     match Darklang.SCM.Branch.create("seeded-ids", Darklang.SCM.Branch.mainBranchId) with
     | Some(branch) -> Stdlib.display(branch.id)

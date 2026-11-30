@@ -30,7 +30,7 @@ function has the FileRead effect too.
 - Process: start external programs and communicate with them.
 - TraceRead: read recordings of earlier runs.
 - TraceWrite: write, change or delete those recordings.
-- Concurrency: start Dark background work with `Stdlib.Exec.spawn`. Shown, but not a
+- Concurrency: start Dark background work with `Darklang.Exec.spawn`. Shown, but not a
   permission: that work keeps the restrictions of the code that started it.
 - Native: use access Dark cannot limit to one resource, such as stopping a process by its ID.
 - Clock: read the time or use timers.

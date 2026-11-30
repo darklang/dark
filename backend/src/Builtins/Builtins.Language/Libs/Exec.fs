@@ -171,9 +171,9 @@ let private snapshot () : List<Scheduler.ProcessSummary> =
   |> List.sortBy (fun p -> p.started)
 
 
-/// `Stdlib.Exec.Handle<'a>`: what `spawn` hands back, `{ id }`.
+/// `Exec.Handle<'a>`: what `spawn` hands back, `{ id }`.
 let private handleOf (pid : Scheduler.ProcessId) : Dval =
-  let tn = typ PackageRefs.Type.Stdlib.Exec.handle
+  let tn = typ PackageRefs.Type.Exec.handle
   DRecord(tn, tn, [ ValueType.Unknown ], RecordFields.ofList [ "id", DUuid pid ])
 
 let private pidOfHandle (h : Dval) : Scheduler.ProcessId =
@@ -335,10 +335,7 @@ let fns () : List<BuiltInFn> =
             ""
             [ "unit" ] ]
       returnType =
-        TCustomType(
-          NR.ok (typ PackageRefs.Type.Stdlib.Exec.handle),
-          [ TVariable "a" ]
-        )
+        TCustomType(NR.ok (typ PackageRefs.Type.Exec.handle), [ TVariable "a" ])
       description =
         "Start `f ()` as a process of its own, on another core when one is free, and hand back "
         + "the handle `await` takes. It runs under the same access as the caller had here."
@@ -371,10 +368,7 @@ let fns () : List<BuiltInFn> =
       parameters =
         [ Param.make
             "handle"
-            (TCustomType(
-              NR.ok (typ PackageRefs.Type.Stdlib.Exec.handle),
-              [ TVariable "a" ]
-            ))
+            (TCustomType(NR.ok (typ PackageRefs.Type.Exec.handle), [ TVariable "a" ]))
             "" ]
       returnType = TVariable "a"
       description =
@@ -398,10 +392,7 @@ let fns () : List<BuiltInFn> =
         [ Param.make "ms" TInt64 ""
           Param.make
             "handle"
-            (TCustomType(
-              NR.ok (typ PackageRefs.Type.Stdlib.Exec.handle),
-              [ TVariable "a" ]
-            ))
+            (TCustomType(NR.ok (typ PackageRefs.Type.Exec.handle), [ TVariable "a" ]))
             "" ]
       returnType = TypeReference.option (TVariable "a")
       description =
@@ -441,17 +432,14 @@ let fns () : List<BuiltInFn> =
             "handles"
             (TList(
               TCustomType(
-                NR.ok (typ PackageRefs.Type.Stdlib.Exec.handle),
+                NR.ok (typ PackageRefs.Type.Exec.handle),
                 [ TVariable "a" ]
               )
             ))
             "" ]
       returnType =
         TTuple(
-          TCustomType(
-            NR.ok (typ PackageRefs.Type.Stdlib.Exec.handle),
-            [ TVariable "a" ]
-          ),
+          TCustomType(NR.ok (typ PackageRefs.Type.Exec.handle), [ TVariable "a" ]),
           TVariable "a",
           []
         )

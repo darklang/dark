@@ -401,8 +401,8 @@ views over the same host loop. The workbench shows `// = value` beside calls
 from the last recorded run.
 
 Every run is a process. Write `List.map`: it spreads across cores, and reads run
-at once. Writes keep order. `Stdlib.await(x)` waits here; `Exec` is for writes,
-timeouts and background work.
+at once. Writes keep order. `Stdlib.await(x)` waits here; `Darklang.Exec` is for
+writes, timeouts and background work.
 `ps` shows what is running on the machine, `traces resume <id>` picks a Ctrl-C'd
 run back up, `traces fork` branches one. `docs processes` and `docs live` have the
 details.

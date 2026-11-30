@@ -144,7 +144,7 @@ test aForkKeepsTheLogUpToItsPosition = Traces.withTraces(fun i ->
 /// longer exists, and the next `await` raises.
 test aResumedRunSpawnsAgainAndTheChildReplays = Traces.withTraces(fun i ->
   let program =
-    "let h = Stdlib.Exec.spawn(fun () -> Stdlib.display(Stdlib.Uuid.generate()))\nlet child = Stdlib.Exec.await(h)\nlet mine = Stdlib.display(Stdlib.Uuid.generate())\nStdlib.printLine($\"{child} {mine}\")"
+    "let h = Darklang.Exec.spawn(fun () -> Stdlib.display(Stdlib.Uuid.generate()))\nlet child = Darklang.Exec.await(h)\nlet mine = Stdlib.display(Stdlib.Uuid.generate())\nStdlib.printLine($\"{child} {mine}\")"
 
   // The resume echoes a logged print with a `[replayed]` prefix and prints its own
   // progress above it; the two uuids are the last line long enough to hold them
@@ -478,7 +478,7 @@ test showServesASpawnedChildFromTheLog = Traces.withTraces(fun i ->
     authored(
       i,
       "Tests.Prev.conc",
-      "(): String =\n  let h = Stdlib.Exec.spawn(fun () -> Stdlib.display(Stdlib.Uuid.generate()))\n  Stdlib.Exec.await(h)",
+      "(): String =\n  let h = Darklang.Exec.spawn(fun () -> Stdlib.display(Stdlib.Uuid.generate()))\n  Darklang.Exec.await(h)",
       "random")
 
   let recorded =

@@ -209,7 +209,7 @@ let private testReplayGivesBackTheRecordedAnswer =
             "Stdlib.List.map(Stdlib.List.range(1, 20), fun _ -> Stdlib.Uuid.generate())"
             $"let _ = Stdlib.Cli.File.writeText(\"{file}\", Stdlib.display(Stdlib.Uuid.generate()))\nStdlib.Cli.File.readText(\"{file}\")"
             "Stdlib.Cli.Process.run(\"/usr/bin/date\", [ \"+%N\" ])"
-            "Stdlib.Exec.await(Stdlib.Exec.spawn(fun () -> Stdlib.Uuid.generate()))"
+            "Darklang.Exec.await(Darklang.Exec.spawn(fun () -> Stdlib.Uuid.generate()))"
             "Stdlib.List.map([ 1, 0 ], fun d -> 10 / d)" ]
         let! _ =
           runCli

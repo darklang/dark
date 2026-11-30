@@ -731,7 +731,7 @@ let runSelected(
     List<
       (LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest> *
        Bool)>,
-  running: List<Stdlib.Exec.Handle<FinishedTest>>,
+  running: List<Exec.Handle<FinishedTest>>,
   counts: Counts)
   : Counts =
   match remaining with
@@ -773,7 +773,7 @@ let runSelected(
       if Stdlib.Bool.not(options.brief) then
         Stdlib.printErrorLine($"Running: {shownName(item)}")
 
-      let handle = Stdlib.Exec.spawn(fun () ->
+      let handle = Exec.spawn(fun () ->
         let started = Stdlib.DateTime.__monotonicMilliseconds()
         let outcome = runFresh(run, branchId, item)
         // Asked after the run: a test stopped at an `Impure` call ran again in a worker.
@@ -792,7 +792,7 @@ let runSelected(
     if Stdlib.List.isEmpty(running) then
       counts
     else
-      let (done, finished) = Stdlib.Exec.select(running)
+      let (done, finished) = Exec.select(running)
       let running = Stdlib.List.filter(running, fun handle -> handle.id != done.id)
       runSelected(
         run,

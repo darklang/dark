@@ -989,7 +989,7 @@ early for the rest. The real version is part of a design for moving traces betwe
 machines, and it should arrive with the rest of that rather than ahead of it.
 ## `dark ps`
 
-`LanguageTools.Exec.list/inspect` and `Stdlib.Exec.stop` over `Builtin.execList/execInspect/execStop`
+`LanguageTools.Exec.list/inspect` and `Exec.stop` over `Builtin.execList/execInspect/execStop`
 (`Builtins.Language/Libs/Exec.fs`; `Exec.cancel` is `stop` without `hard`, and
 `ps kill` is `stop` with it); rendered by
 `cli/ps.dark` as a tree, a process
@@ -1197,7 +1197,7 @@ rest of this file is what the system does; this section is how to move around in
   `execSpawn`, `execAwait`, `execAwaitWithin`, `execSelect`,
   `execStop`), `summaryToDT`/`parkedToDT` (the RT-to-Dark mirror of
   `ProcessSummary`), and the policy chooser (the Dark policy called from the F# loop).
-- Dark: `stdlib/exec.dark` (the user surface), `languageTools/exec.dark` (`ParkedOn`/`Summary`),
+- Dark: `exec.dark` (the user surface), `languageTools/exec.dark` (`ParkedOn`/`Summary`),
   `stdlib/await.dark` (`Stdlib.await`), `languageTools/execPolicy.dark`,
   `stdlib/hostAwait.dark`, `cli/ps.dark` (`treeRows` is the tree; the workbench's
   Processes pane in `cli/workbench/views-misc.dark` paints the same rows).
@@ -1249,7 +1249,7 @@ values (`noteValue` and `storeExprResult` in `Interpreter.fs`, `DebugSymbols` in
   `this.`, not `_.`.
 - `Builtin.Tests` enforces one Dark wrapper per builtin. `Exec.stop` is `execStop`'s one
   wrapper; `Exec.cancel` and `ps cancel`/`ps kill` go through it. A handle is built from an
-  id as `Stdlib.Exec.Handle { id = ... }`.
+  id as `Exec.Handle { id = ... }`.
 - A process run (`Stdlib.Cli.execute`) parks now (`Host.blocking`); a file or libc call
   never does. A test process that parks on the host: run `sleep 1`; one that parks
   forever: `Builtin.testGateWait(n)`, released by `Gates.release n` from F#.

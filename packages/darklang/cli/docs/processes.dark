@@ -20,14 +20,14 @@ wherever it is first used.
 A read is a call whose effects are all reads (a file, env or package
 read, an HTTP GET or HEAD). Anything else runs in order.
 
-## Writes, timeouts and background work: `Exec`
+## Writes, timeouts and background work: `Darklang.Exec`
 
-  let h = Stdlib.Exec.spawn(fun () -> Stdlib.Cli.File.writeText(log, "done"))  // in the background
-  Stdlib.Exec.await(h)                                   // wait for it
-  Stdlib.Exec.awaitWithin(500, h)                       // ... or give up after 500 ms: None
-  Stdlib.Exec.select([ h1, h2 ])                         // the first to finish
-  Stdlib.Exec.cancel(h)                                  // stop it, and its children
-  Stdlib.Exec.parallelMap(urls, post)                    // writes at once, results in order
+  let h = Darklang.Exec.spawn(fun () -> Stdlib.Cli.File.writeText(log, "done"))  // in the background
+  Darklang.Exec.await(h)                                 // wait for it
+  Darklang.Exec.awaitWithin(500, h)                      // ... or give up after 500 ms: None
+  Darklang.Exec.select([ h1, h2 ])                       // the first to finish
+  Darklang.Exec.cancel(h)                                // stop it, and its children
+  Darklang.Exec.parallelMap(urls, post)                  // writes at once, results in order
 
 A process spawned this way dies with its parent.
 Spawning is the `concurrency` effect. It is not a permission: the spawned

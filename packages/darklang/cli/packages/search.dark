@@ -150,7 +150,7 @@ let conceptNote(query: String): Option<String> =
   let words = queryTokens(query)
   if Stdlib.List.any(words, fun w -> w == "channel" || w == "channels" || w == "mailbox") then
     Some(
-      "  (Dark has no channels: `Exec.spawn` runs a function beside yours and `Exec.await` takes its result; `dark docs processes` has more)")
+      "  (Dark has no channels: `Darklang.Exec.spawn` runs a function beside yours and `await` takes its result; `dark docs processes` has more)")
   else if
     Stdlib.List.any(words, fun w -> w == "thread" || w == "parallel" || w == "concurrent")
   then

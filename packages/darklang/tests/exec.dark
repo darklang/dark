@@ -1,55 +1,52 @@
-module Darklang.Stdlib.Exec.Tests
+module Darklang.Exec.Tests
 
 /// `select` still answers for a handle whose process finished long ago. The
 /// scheduler's display table keeps the last 64 finished processes; the answer is
 /// kept past that, and `select` has to find it there: the package test runner
 /// selects over tests that themselves spawn work.
 test selectAfterManyOthersFinish =
-  let early = Stdlib.Exec.spawn(fun () -> 41 + 1)
+  let early = Exec.spawn(fun () -> 41 + 1)
   let others =
-    Stdlib.List.map(Stdlib.List.range(1, 100), fun n ->
-      Stdlib.Exec.spawn(fun () -> n))
+    Stdlib.List.map(Stdlib.List.range(1, 100), fun n -> Exec.spawn(fun () -> n))
 
-  let _ = Stdlib.List.map(others, fun h -> Stdlib.Exec.await(h))
-  let (_, value) = Stdlib.Exec.select([ early ])
+  let _ = Stdlib.List.map(others, fun h -> Exec.await(h))
+  let (_, value) = Exec.select([ early ])
   value |> Stdlib.Test.equal(42)
 
 
 /// `stop` finds a process that is still running, either way of asking: `kill` does not wait
 /// for the host sleep to finish, and `cancel` finds the one it is told about.
 test stopARunningProcess =
-  let killed = Stdlib.Exec.spawn(fun () -> Stdlib.Cli.Posix.sleep(1000.0))
-  let cancelled = Stdlib.Exec.spawn(fun () -> Stdlib.Cli.Posix.sleep(1000.0))
-  (
-    Stdlib.Exec.stop(killed, Stdlib.Exec.Stop.Kill),
-    Stdlib.Exec.stop(cancelled, Stdlib.Exec.Stop.Cancel))
+  let killed = Exec.spawn(fun () -> Stdlib.Cli.Posix.sleep(1000.0))
+  let cancelled = Exec.spawn(fun () -> Stdlib.Cli.Posix.sleep(1000.0))
+  (Exec.stop(killed, Exec.Stop.Kill), Exec.stop(cancelled, Exec.Stop.Cancel))
   |> Stdlib.Test.equal((true, true))
 
 
 /// A handle no process has is not there to stop, however it is asked.
 test stopAnUnknownHandle =
-  let h = Stdlib.Exec.Handle { id = Stdlib.Uuid.generate() }
+  let h = Exec.Handle { id = Stdlib.Uuid.generate() }
   (
-    Stdlib.Exec.stop(h, Stdlib.Exec.Stop.Cancel),
-    Stdlib.Exec.stop(h, Stdlib.Exec.Stop.Kill),
-    Stdlib.Exec.cancel(h),
-    Stdlib.Exec.kill(h))
+    Exec.stop(h, Exec.Stop.Cancel),
+    Exec.stop(h, Exec.Stop.Kill),
+    Exec.cancel(h),
+    Exec.kill(h))
   |> Stdlib.Test.equal((false, false, false, false))
 
 
 // A run nobody scheduled (this harness) spawns onto the shared scheduler.
 test parallelMap =
   Stdlib.Test.all(
-    [ Stdlib.Exec.parallelMap([ 1, 2, 3 ], fun x -> x * 2)
+    [ Exec.parallelMap([ 1, 2, 3 ], fun x -> x * 2)
       |> Stdlib.Test.equal([ 2, 4, 6 ])
 
-      Stdlib.Exec.parallelMap([], fun x -> x) |> Stdlib.Test.equal([]) ])
+      Exec.parallelMap([], fun x -> x) |> Stdlib.Test.equal([]) ])
 
 
 // Create more children than Scheduler.keepFinished retains. Their answers must
 // outlive their process rows so late awaits still succeed.
 test parallelMapOutlivesProcessTable =
-  Stdlib.Exec.parallelMap(Stdlib.List.range(1, 500), fun x -> x * 2)
+  Exec.parallelMap(Stdlib.List.range(1, 500), fun x -> x * 2)
   |> Stdlib.Test.equal(
     Stdlib.List.map(Stdlib.List.range(1, 500), fun x -> x * 2))
 
@@ -60,7 +57,7 @@ test parallelMapOutlivesProcessTable =
 // it.
 test parallelMapRunsConcurrently =
   Stdlib.List.contains(
-    Stdlib.Exec.parallelMap(Stdlib.List.range(1, 8), fun i ->
+    Exec.parallelMap(Stdlib.List.range(1, 8), fun i ->
       let burn =
         Stdlib.List.map(Stdlib.List.range(1, 30000), fun x -> x + 1)
         |> Stdlib.List.length

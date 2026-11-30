@@ -81,18 +81,18 @@ let locate(onDisk: Bool, unpack: Unit -> Result<Bool, String>): Result<Unit, Str
 /// Wait for <param run>, counting seconds after <param label> on stderr until the stdlib
 /// cache appears.
 let waitShowingProgress(
-  run: Stdlib.Exec.Handle<Result<Stdlib.Cli.Process.Output, Stdlib.Cli.Posix.Error>>,
+  run: Exec.Handle<Result<Stdlib.Cli.Process.Output, Stdlib.Cli.Posix.Error>>,
   label: String,
   started: Int64)
   : Result<Stdlib.Cli.Process.Output, Stdlib.Cli.Posix.Error> =
-  match Stdlib.Exec.awaitWithin(1000, run) with
+  match Exec.awaitWithin(1000, run) with
   | Some(result) ->
     Stdlib.printError("\r\x1b[K")
     result
   | None ->
     if Compiler.Darkc.stdlibPrepared() then
       Stdlib.printError("\r\x1b[K")
-      Stdlib.Exec.await(run)
+      Exec.await(run)
     else
       Stdlib.printError($"\r{label}... {Stdlib.display(div(Telemetry.elapsedMs(started), 1000))} s")
       waitShowingProgress(run, label, started)
@@ -105,7 +105,7 @@ let runCompiler(
   : Result<Stdlib.Cli.Process.Output, Stdlib.Cli.Posix.Error> =
   let compiler = Compiler.Darkc.path()
   if preparingStdlib && verbosity >= 0 && Stdlib.Cli.Sys.isTerminal(2) then
-    let run = Stdlib.Exec.spawn(fun () -> Stdlib.Cli.Process.run(compiler, args))
+    let run = Exec.spawn(fun () -> Stdlib.Cli.Process.run(compiler, args))
     waitShowingProgress(run, preparing, Telemetry.now())
   else
     Stdlib.Cli.Process.run(compiler, args)
@@ -117,7 +117,7 @@ let runCompiler(
 let startServer(
   token: String,
   attempts: Int64)
-  : Result<(Stdlib.Exec.Handle<Result<Unit, String>> * Int64), String> =
+  : Result<(Exec.Handle<Result<Unit, String>> * Int64), String> =
   let port = Stdlib.Int64.random(49152, 65535)
   match Stdlib.Net.Port.fromInt64(port) with
   | Error(e) -> Error(Stdlib.display(e))
@@ -125,13 +125,13 @@ let startServer(
     let defaults = Stdlib.HttpServer.Config.defaults(p)
     let config = { defaults with middleware = [ Stdlib.HttpServer.Middleware.standardHeaders() ] }
     let server =
-      Stdlib.Exec.spawn(fun () ->
+      Exec.spawn(fun () ->
         Stdlib.HttpServer.serve(
           config,
           (fun req -> Compiler.PackageServer.guardedRouter(token, req)),
           fun () -> ()))
 
-    match Stdlib.Exec.awaitWithin(1000, server) with
+    match Exec.awaitWithin(1000, server) with
     | None -> Ok((server, port))
     | Some(Error(e)) ->
       if attempts > 1 then
@@ -216,7 +216,7 @@ let withServer(
         runCompiler(Compiler.Darkc.arguments(invocation), verbosity, preparingStdlib)
         |> Stdlib.Result.mapError(fun e -> Stdlib.display(e))
 
-      let _ = Stdlib.Exec.stop(server, Stdlib.Exec.Stop.Kill)
+      let _ = Exec.stop(server, Exec.Stop.Kill)
       // darkc names the URL when a fetch fails
       result
       |> Stdlib.Result.map(fun output ->

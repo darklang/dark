@@ -416,9 +416,9 @@ let private aResumeComesOutOfARaceAsTheRunDid =
                     NodaTime.SystemClock.Instance.GetCurrentInstant()
                   ) }
         let awaitWithin =
-          "let slow = Stdlib.Exec.spawn(fun () -> (let _ = Stdlib.Cli.Posix.sleep(500.0) in 1))\nlet early = Stdlib.Exec.awaitWithin(50, slow)\nlet _ = Stdlib.Exec.await(slow)\nStdlib.display(early)"
+          "let slow = Darklang.Exec.spawn(fun () -> (let _ = Stdlib.Cli.Posix.sleep(500.0) in 1))\nlet early = Darklang.Exec.awaitWithin(50, slow)\nlet _ = Darklang.Exec.await(slow)\nStdlib.display(early)"
         let select =
-          "let busy = Stdlib.Exec.spawn(fun () -> Stdlib.List.fold(Stdlib.List.range(1, 200000), 0, fun(acc, n) -> acc + n))\nlet sleepy = Stdlib.Exec.spawn(fun () -> (let _ = Stdlib.Cli.Posix.sleep(3000.0) in 0))\nlet (winner, _) = Stdlib.Exec.select([ sleepy, busy ])\nlet _ = Stdlib.Exec.await(sleepy)\nif winner == busy then \"busy won\" else \"sleepy won\""
+          "let busy = Darklang.Exec.spawn(fun () -> Stdlib.List.fold(Stdlib.List.range(1, 200000), 0, fun(acc, n) -> acc + n))\nlet sleepy = Darklang.Exec.spawn(fun () -> (let _ = Stdlib.Cli.Posix.sleep(3000.0) in 0))\nlet (winner, _) = Darklang.Exec.select([ sleepy, busy ])\nlet _ = Darklang.Exec.await(sleepy)\nif winner == busy then \"busy won\" else \"sleepy won\""
         let last (s : string) = s.Trim().Split('\n') |> Array.last
         for program, expected in [ awaitWithin, "None"; select, "busy won" ] do
           let! first = runCli state [ "eval"; program ]

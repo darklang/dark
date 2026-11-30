@@ -1,4 +1,4 @@
-module Darklang.Stdlib.Exec
+module Darklang.Exec
 
 /// Processes: running things beside each other.
 ///
@@ -45,8 +45,8 @@ let select(handles: List<Handle<'a>>): (Handle<'a> * 'a) =
 /// reads already overlap under `List.map`.
 let parallelMap(list: List<'a>, fn: 'a -> 'b): List<'b> =
   list
-  |> List.map(fun x -> spawn(fun () -> fn(x)))
-  |> List.map(fun handle -> await(handle))
+  |> Stdlib.List.map(fun x -> spawn(fun () -> fn(x)))
+  |> Stdlib.List.map(fun handle -> await(handle))
 
 
 /// How <fn stop> ends a process.

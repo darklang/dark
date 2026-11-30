@@ -101,10 +101,7 @@ test concurrencyWordsFindWhatDarkHas = Instance.withInstance(fun i ->
     Stdlib.Cli.Tui.Text.stripSgr(Instance.said(i, [ "search", "parallel" ]))
 
   Stdlib.Test.all(
-    [ Instance.says(
-        async,
-        "Darklang.Stdlib.Exec.spawn",
-        "async finds Exec.spawn")
+    [ Instance.says(async, "Darklang.Exec.spawn", "async finds Exec.spawn")
 
       Instance.says(
         mutex,

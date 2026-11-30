@@ -8,7 +8,7 @@
 /// by its pid, whose own processes only it can see. Neither is a TRACE: a trace (`dark traces`)
 /// is a run kept in the store with its log, and its id is a different id again.
 ///
-/// The data is `LanguageTools.Exec.list`/`inspect`/`machineList` and `Stdlib.Exec.cancel`; this file only renders it.
+/// The data is `LanguageTools.Exec.list`/`inspect`/`machineList` and `Exec.cancel`; this file only renders it.
 /// One scheduler per OS process, so the tree is the processes of the `dark` you are in: from a
 /// shell that is the CLI itself plus whatever it spawned (each `eval` expression is one); from
 /// the workbench or a REPL it is everything that instance is running.
@@ -333,7 +333,7 @@ let printMachineShow(target: String, json: Bool): Bool =
 
 /// Signal another Dark process on this machine. `cancel` is INT, the Ctrl-C path: a traced run
 /// is suspended (`dark traces` keeps it), a daemon or a serve ends. `kill` is KILL.
-let signalMachine(pid: Int64, how: Stdlib.Exec.Stop): Result<String, String> =
+let signalMachine(pid: Int64, how: Exec.Stop): Result<String, String> =
   let known = LanguageTools.Exec.machineList() |> Stdlib.List.filter(fun m -> m.pid == pid)
   let pidText = Stdlib.display(pid)
   match known with
@@ -359,11 +359,11 @@ let signalMachine(pid: Int64, how: Stdlib.Exec.Stop): Result<String, String> =
 
 
 /// Stop a process in this instance by id prefix: `cancel` at its next turn, `kill` now.
-let stopLocal(prefix: String, how: Stdlib.Exec.Stop): Result<String, String> =
+let stopLocal(prefix: String, how: Exec.Stop): Result<String, String> =
   match find(prefix) with
   | Error(e) -> Error(e)
   | Ok(p) ->
-    let ok = Stdlib.Exec.stop(Stdlib.Exec.Handle { id = p.id }, how)
+    let ok = Exec.stop(Exec.Handle { id = p.id }, how)
     if ok then
       match how with
       | Kill -> Ok($"killed {Text.shortId(p.id)} without waiting for what it was doing")
@@ -374,7 +374,7 @@ let stopLocal(prefix: String, how: Stdlib.Exec.Stop): Result<String, String> =
 
 
 /// A pid names another Dark process on this machine; anything else is an id prefix in this one.
-let stop(target: String, how: Stdlib.Exec.Stop): Result<String, String> =
+let stop(target: String, how: Exec.Stop): Result<String, String> =
   match Stdlib.Int64.parse(target) with
   | Ok(pid) -> signalMachine(pid, how)
   | Error(_) -> stopLocal(target, how)
@@ -452,7 +452,7 @@ let execute(state: AppState, args: List<String>): AppState =
   | ["show", prefix, "--full"] ->
     exitWith(state, printShowWith(state.currentBranchId, prefix, Ids.Full))
   | ["cancel", target] ->
-    match stop(target, Stdlib.Exec.Stop.Cancel) with
+    match stop(target, Exec.Stop.Cancel) with
     | Ok(msg) ->
       Stdlib.printLine(msg)
       state
@@ -460,7 +460,7 @@ let execute(state: AppState, args: List<String>): AppState =
       printErr(e)
       { state with exitCode = 1 }
   | ["kill", target] ->
-    match stop(target, Stdlib.Exec.Stop.Kill) with
+    match stop(target, Exec.Stop.Kill) with
     | Ok(msg) ->
       Stdlib.printLine(msg)
       state
@@ -558,7 +558,7 @@ module Watch =
     | Error(e) -> Stdlib.Cli.UI.Colors.error(e)
 
 
-  let act(m: Model, how: Stdlib.Exec.Stop): Model =
+  let act(m: Model, how: Exec.Stop): Model =
     match Stdlib.List.getAt(m.rows, m.cursor) with
     | None -> m
     | Some(Machine(pid, _)) -> { m with note = noteOf(signalMachine(pid, how)) }
@@ -574,8 +574,8 @@ module Watch =
       | DownArrow -> clamp({ m with cursor = m.cursor + 1, note = "" })
       | _ ->
         match k.char with
-        | Some("c") -> act(m, Stdlib.Exec.Stop.Cancel)
-        | Some("k") -> act(m, Stdlib.Exec.Stop.Kill)
+        | Some("c") -> act(m, Exec.Stop.Cancel)
+        | Some("k") -> act(m, Exec.Stop.Kill)
         | _ -> { m with note = "" }
 
 

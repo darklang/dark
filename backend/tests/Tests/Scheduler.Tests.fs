@@ -382,7 +382,7 @@ let private killWakesAParkedProcess =
       spawn
         s
         state
-        $"match Stdlib.Uuid.parse(\"{stuck.id}\") with | Ok(id) -> Stdlib.Exec.kill(Stdlib.Exec.Handle {{ id = id }}) | Error(_) -> false"
+        $"match Stdlib.Uuid.parse(\"{stuck.id}\") with | Ok(id) -> Darklang.Exec.kill(Darklang.Exec.Handle {{ id = id }}) | Error(_) -> false"
     // The loop runs until the stuck one is finished, which the kill is what makes happen.
     let running = runOnThread s stuck
     let! killed = s.Await killer
@@ -1583,11 +1583,11 @@ let private spawnAwaitSelect =
             spawn
               root
               state
-              """let slow = Stdlib.Exec.spawn(fun () -> (let _ = Builtin.testGateWait(51) in "slow"))
-let fast = Stdlib.Exec.spawn(fun () -> "fast")
-let (_, first) = Stdlib.Exec.select([ slow, fast ])
+              """let slow = Darklang.Exec.spawn(fun () -> (let _ = Builtin.testGateWait(51) in "slow"))
+let fast = Darklang.Exec.spawn(fun () -> "fast")
+let (_, first) = Darklang.Exec.select([ slow, fast ])
 let _ = Builtin.testTrace(first)
-Stdlib.Exec.await(slow)"""
+Darklang.Exec.await(slow)"""
           let running = runOnThread root p
           waitForTrace "select answered with the one that finished" [ "fast" ]
           // The slow one is a process of its own, parked on the gate, on a worker.
@@ -1622,8 +1622,8 @@ let private spawnGoesToAnotherWorker =
           let! spawnerInstrs =
             instrsFor
               """let _ = Builtin.testGateWait(92)
-let h = Stdlib.Exec.spawn(fun () -> Builtin.testGateWait(93))
-Stdlib.Exec.await(h)"""
+let h = Darklang.Exec.spawn(fun () -> Builtin.testGateWait(93))
+Darklang.Exec.await(h)"""
           let! holderInstrs = instrsFor "Builtin.testGateWait(91)"
           let spawner =
             root.SpawnOn(state, (None, spawnerInstrs), Scheduler.EntryExpr, None)
@@ -1683,7 +1683,7 @@ let private writesOverlapOnlyWhenAsked =
             spawn
               root
               state
-              "Stdlib.Exec.parallelMap([ 73, 74 ], fun g -> Builtin.testGateWait(g))"
+              "Darklang.Exec.parallelMap([ 73, 74 ], fun g -> Builtin.testGateWait(g))"
           let running = runOnThread root q
           waitFor "both writes at once" (fun () -> Gates.waiting () = [ 73L; 74L ])
           Gates.release 73L
@@ -1709,8 +1709,8 @@ let private drivenRunKeepsItsScheduler =
             spawn
               root
               state
-              """let h = Stdlib.Exec.spawn(fun () -> 41 + 1)
-Darklang.LanguageTools.Live.apply((fun _ -> (let n = Builtin.testRawRead(61) + 0 in Stdlib.Exec.await(h) + n - 61)), ())"""
+              """let h = Darklang.Exec.spawn(fun () -> 41 + 1)
+Darklang.LanguageTools.Live.apply((fun _ -> (let n = Builtin.testRawRead(61) + 0 in Darklang.Exec.await(h) + n - 61)), ())"""
           let running = runOnThread root p
           waitFor "the driven run waits on its read" (fun () ->
             TestUtils.LibTest.RawReads.waiting 61L)
@@ -1735,9 +1735,9 @@ let private spawnTakesACapturedRead =
               root
               state
               """let a = Builtin.testRead(81)
-let h = Stdlib.Exec.spawn(fun () -> a + 1)
+let h = Darklang.Exec.spawn(fun () -> a + 1)
 let _ = Builtin.testTrace("spawned")
-Stdlib.Exec.await(h)"""
+Darklang.Exec.await(h)"""
           let running = runOnThread root p
           waitFor "the read in flight" (fun () -> Gates.waiting () = [ 81L ])
           waitForTrace
@@ -1770,9 +1770,9 @@ let private spawnedErrorReachesAwait =
             spawn
               root
               spawnOnly
-              """let h = Stdlib.Exec.spawn(fun () -> Builtin.testRead(61))
+              """let h = Darklang.Exec.spawn(fun () -> Builtin.testRead(61))
 let _ = Builtin.testTrace("spawned")
-Stdlib.Exec.await(h)"""
+Darklang.Exec.await(h)"""
           let! result = runOnThread root p
           Expect.equal
             (Trace.take ())
@@ -1797,9 +1797,9 @@ let private execDoneAnswersAFinishedProcess =
             spawn
               root
               state
-              """let done_ = Stdlib.Exec.spawn(fun () -> 1)
-let _ = Stdlib.Exec.await(done_)
-let bad = Stdlib.Exec.spawn(fun () -> 1 / 0)
+              """let done_ = Darklang.Exec.spawn(fun () -> 1)
+let _ = Darklang.Exec.await(done_)
+let bad = Darklang.Exec.spawn(fun () -> 1 / 0)
 let first = (Stdlib.Host.await(Stdlib.Host.begin(), [ Stdlib.Host.EventSpec.ExecDone(done_.id) ])).event
 let second = (Stdlib.Host.await(Stdlib.Host.begin(), [ Stdlib.Host.EventSpec.ExecDone(bad.id) ])).event
 match (first, second) with
@@ -1826,7 +1826,7 @@ let private execDoneWakesForAFinishInTheGap =
             spawn
               root
               state
-              """let child = Stdlib.Exec.spawn(fun () -> Builtin.testGateWait(61))
+              """let child = Darklang.Exec.spawn(fun () -> Builtin.testGateWait(61))
 let woke = (Stdlib.Host.await(Stdlib.Host.begin(), [ Stdlib.Host.EventSpec.ExecDone(child.id) ])).event
 match woke with
 | ExecDone(id) -> id == child.id
@@ -1864,7 +1864,7 @@ let private execDoneWatcherGoesWithItsWait =
       spawn
         s
         state
-        """(let child = Stdlib.Exec.spawn(fun () -> Builtin.testGateWait(64))
+        """(let child = Darklang.Exec.spawn(fun () -> Builtin.testGateWait(64))
  let poll(id: Uuid, n: Int64): Int64 =
    if n == 0 then
      0
@@ -2750,7 +2750,7 @@ let private childrenDieWithTheParent =
         state
         """(let spin(n: Int64): Int64 =
               if n == 0 then 1 else spin(n + 1)
-            let child = Stdlib.Exec.spawn(fun () -> spin(1))
+            let child = Darklang.Exec.spawn(fun () -> spin(1))
             child.id)"""
     let running = runOnThread s parent
     let! result = running
@@ -2784,12 +2784,12 @@ let private spawnedCountsReachTheSpawner =
     let n = 200L
     // Each child makes two `stringJoin` calls.
     let spawnAll =
-      $"""let hs = Stdlib.List.fold(Stdlib.List.range(1, {n}), [], fun(acc, i) -> Stdlib.List.prepend(acc, Stdlib.Exec.spawn(fun () -> Stdlib.String.join([ Stdlib.String.join([ "a", Stdlib.display(i) ], "-"), "b" ], ","))))"""
+      $"""let hs = Stdlib.List.fold(Stdlib.List.range(1, {n}), [], fun(acc, i) -> Stdlib.List.prepend(acc, Darklang.Exec.spawn(fun () -> Stdlib.String.join([ Stdlib.String.join([ "a", Stdlib.display(i) ], "-"), "b" ], ","))))"""
     let sum =
-      "Stdlib.List.fold(hs, 0, fun(n, h) -> n + Stdlib.String.length(Stdlib.Exec.await(h)))"
+      "Stdlib.List.fold(hs, 0, fun(n, h) -> n + Stdlib.String.length(Darklang.Exec.await(h)))"
     let awaitedHere = $"{spawnAll}\n{sum}"
     let awaitedBySibling =
-      $"{spawnAll}\nlet collector = Stdlib.Exec.spawn(fun () -> {sum})\nStdlib.Exec.await(collector)"
+      $"{spawnAll}\nlet collector = Darklang.Exec.spawn(fun () -> {sum})\nDarklang.Exec.await(collector)"
     let counted (code : string) : Task<SpawnCounts> =
       task {
         let! instrs = instrsFor code
@@ -2830,9 +2830,9 @@ let private awaitWithinTimesOut =
       spawn
         s
         state
-        """(let h = Stdlib.Exec.spawn(fun () -> Builtin.testGateWait(61))
-            let first = Stdlib.Exec.awaitWithin(50, h)
-            let _ = Stdlib.Exec.cancel(h)
+        """(let h = Darklang.Exec.spawn(fun () -> Builtin.testGateWait(61))
+            let first = Darklang.Exec.awaitWithin(50, h)
+            let _ = Darklang.Exec.cancel(h)
             (first, h.id))"""
     let running = runOnThread s p
     let! result = running
@@ -2863,8 +2863,8 @@ let private killCascadesHard =
       spawn
         s
         state
-        """let h = Stdlib.Exec.spawn(fun () -> Builtin.testGateWait(62))
-Stdlib.Exec.await(h)"""
+        """let h = Darklang.Exec.spawn(fun () -> Builtin.testGateWait(62))
+Darklang.Exec.await(h)"""
     let running = runOnThread s parent
     let deadline = System.DateTime.UtcNow + giveUpAfter
     while (match parent.status with
@@ -2902,7 +2902,7 @@ let private killedParentPassesItsReason =
         s
         state
         """let _ = Builtin.testGateBlock(66, 67)
-let h = Stdlib.Exec.spawn(fun () -> Builtin.testGateWait(68))
+let h = Darklang.Exec.spawn(fun () -> Builtin.testGateWait(68))
 let _ = Builtin.testGateBlock(69, 70)
 h.id"""
     let running = runOnThread s parent
@@ -3098,9 +3098,9 @@ let private cancelCascadesSoftly =
       spawn
         s
         state
-        """(let h = Stdlib.Exec.spawn(fun () -> Builtin.testGateWait(63))
+        """(let h = Darklang.Exec.spawn(fun () -> Builtin.testGateWait(63))
             let _ = Builtin.testGateWait(62)
-            Stdlib.Exec.await(h))"""
+            Darklang.Exec.await(h))"""
     let running = runOnThread s parent
     waitFor "the child to park on its gate" (fun () ->
       s.Snapshot()
@@ -3304,10 +3304,10 @@ let _ = Stdlib.Cli.Posix.sleep(3600000.0)
 let private wakeOrder =
   """let t0 = Stdlib.DateTime.toMilliseconds(Stdlib.DateTime.now())
 let at = fun name -> Builtin.testTrace(name + " " + Stdlib.display(Stdlib.DateTime.toMilliseconds(Stdlib.DateTime.now()) - t0))
-let a = Stdlib.Exec.spawn(fun () -> (let _ = Stdlib.Cli.Posix.sleep(30.0) in at("sleep")))
-let b = Stdlib.Exec.spawn(fun () -> (let _ = (Stdlib.Host.await(Stdlib.Host.begin(), [ Stdlib.Host.EventSpec.Timer(10) ])).event in at("timer")))
-let c = Stdlib.Exec.spawn(fun () -> (let slow = Stdlib.Exec.spawn(fun () -> Stdlib.Cli.Posix.sleep(1000.0)) in (let _ = Stdlib.Exec.awaitWithin(20, slow) in at("awaitWithin"))))
-(Stdlib.Exec.await(a), Stdlib.Exec.await(b), Stdlib.Exec.await(c))"""
+let a = Darklang.Exec.spawn(fun () -> (let _ = Stdlib.Cli.Posix.sleep(30.0) in at("sleep")))
+let b = Darklang.Exec.spawn(fun () -> (let _ = (Stdlib.Host.await(Stdlib.Host.begin(), [ Stdlib.Host.EventSpec.Timer(10) ])).event in at("timer")))
+let c = Darklang.Exec.spawn(fun () -> (let slow = Darklang.Exec.spawn(fun () -> Stdlib.Cli.Posix.sleep(1000.0)) in (let _ = Darklang.Exec.awaitWithin(20, slow) in at("awaitWithin"))))
+(Darklang.Exec.await(a), Darklang.Exec.await(b), Darklang.Exec.await(c))"""
 
 let private virtualWakesAreExact =
   testTask
@@ -3334,9 +3334,9 @@ let private virtualHostOrderIsFixed =
       httpAnswer "200 OK" [] seen.path
     let code =
       """let post = fun path -> Stdlib.HttpClient.request("POST", "http://test.dlio.localhost:PORT" + path, [], Stdlib.Bytes.empty)
-let slow = Stdlib.Exec.spawn(fun () -> (let _ = post("/slow") in Builtin.testTrace("slow")))
-let fast = Stdlib.Exec.spawn(fun () -> (let _ = post("/fast") in Builtin.testTrace("fast")))
-(Stdlib.Exec.await(slow), Stdlib.Exec.await(fast))"""
+let slow = Darklang.Exec.spawn(fun () -> (let _ = post("/slow") in Builtin.testTrace("slow")))
+let fast = Darklang.Exec.spawn(fun () -> (let _ = post("/fast") in Builtin.testTrace("fast")))
+(Darklang.Exec.await(slow), Darklang.Exec.await(fast))"""
     let runOn (clock : RT.ExecutionState -> RT.ExecutionState) =
       task {
         installTestHttpConfig ()
@@ -3376,9 +3376,9 @@ let private virtualHostAnswerBackAtOnceWaitsItsTurn =
       if seen.path = "/slow" then Thread.Sleep 50
       httpAnswer "200 OK" [] seen.path
     let code =
-      """let slow = Stdlib.Exec.spawn(fun () -> (let _ = Stdlib.HttpClient.request("POST", "http://test.dlio.localhost:PORT/slow", [], Stdlib.Bytes.empty) in Builtin.testTrace("slow")))
-let fast = Stdlib.Exec.spawn(fun () -> (let cwd = Stdlib.Cli.Dir.current() in Builtin.testTrace(if Stdlib.Result.isOk(cwd) then "fast" else "no cwd")))
-(Stdlib.Exec.await(slow), Stdlib.Exec.await(fast))"""
+      """let slow = Darklang.Exec.spawn(fun () -> (let _ = Stdlib.HttpClient.request("POST", "http://test.dlio.localhost:PORT/slow", [], Stdlib.Bytes.empty) in Builtin.testTrace("slow")))
+let fast = Darklang.Exec.spawn(fun () -> (let cwd = Stdlib.Cli.Dir.current() in Builtin.testTrace(if Stdlib.Result.isOk(cwd) then "fast" else "no cwd")))
+(Darklang.Exec.await(slow), Darklang.Exec.await(fast))"""
     installTestHttpConfig ()
     Trace.take () |> ignore<List<string>>
     let listener =

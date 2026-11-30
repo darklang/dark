@@ -303,10 +303,10 @@ module Type =
       let eventSpec = p [] "EventSpec"
       let rawEvent = p [] "RawEvent"
 
-    /// What `Stdlib.Exec.spawn` hands back.
-    module Exec =
-      let private p addl = p ("Exec" :: addl)
-      let handle = p [] "Handle"
+  /// What `Exec.spawn` hands back.
+  module Exec =
+    let private p addl = p ("Exec" :: addl)
+    let handle = p [] "Handle"
 
   module LanguageTools =
     let private p addl = p ("LanguageTools" :: addl)
