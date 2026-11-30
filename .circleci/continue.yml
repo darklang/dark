@@ -843,10 +843,11 @@ jobs:
           name: Publish the wasm site and its store (a fresh migration, so it never held a secret)
           no_output_timeout: 30m
           command: backend/src/Wasm/build.sh
+      # From ~/.darklang, not the `rundir` link: a job attaching it can't write through that link.
       - persist_to_workspace:
-          root: "."
+          root: /home/dark/.darklang
           paths:
-            - rundir/wasm-repl/wwwroot
+            - wasm-repl/wwwroot
 
   # Puts the site on the preview host; ci-deploy.sh has the rules. Project env vars:
   # PREVIEW_FLY_API_TOKEN (`fly tokens create deploy -a dark-preview`) and, for the PR
@@ -872,7 +873,7 @@ jobs:
             echo 'export PATH="$HOME/.fly/bin:$PATH"' >> "$BASH_ENV"
       - run:
           name: Deploy the preview
-          command: backend/src/Wasm/deploy/preview/ci-deploy.sh rundir/wasm-repl/wwwroot
+          command: backend/src/Wasm/deploy/preview/ci-deploy.sh wasm-repl/wwwroot
 
   # How much of the newest release compiles with the darkc it carries. A report, never a gate.
   compile-report:
