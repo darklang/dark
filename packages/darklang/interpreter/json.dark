@@ -1148,7 +1148,7 @@ let typedEntries(): List<(String * TypedBuiltin)> =
            | Ok(s) -> Ok(Dval.DString(s))
            | Error(bad) ->
              Builtins.failed("jsonSerialize", "no JSON form for " + Print.repr(ctx.typeNames, bad))
-         | _ -> Builtins.bad("jsonSerialize", args)))
+         | _ -> Builtins.badList("jsonSerialize", args)))
 
     (
       "jsonCheckedSerialize",
@@ -1163,7 +1163,7 @@ let typedEntries(): List<(String * TypedBuiltin)> =
            match write(ctx, noneAsNull, t, v) with
            | Ok(s) -> Ok(Eval.ok(ctx, Dval.DString(s)))
            | Error(bad) -> Ok(Eval.error(ctx, asRT(ctx, bad)))
-         | _ -> Builtins.bad("jsonCheckedSerialize", args)))
+         | _ -> Builtins.badList("jsonCheckedSerialize", args)))
 
     (
       "jsonParse",
@@ -1180,4 +1180,4 @@ let typedEntries(): List<(String * TypedBuiltin)> =
                Eval.error(
                  ctx,
                  parseErrorOf(ctx, "NotJson", [ Dval.DInt64(line), Dval.DInt64(column) ])))
-         | _ -> Builtins.bad("jsonParse", args))) ]
+         | _ -> Builtins.badList("jsonParse", args))) ]

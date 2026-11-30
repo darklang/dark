@@ -33,11 +33,29 @@ let stdlibWork(n: Int64): Int64 =
   Stdlib.Dict.size(counts) + longest + Stdlib.List.length(parts)
 
 
+/// Pieces of <fn stdlibWork>, to count what each costs per item.
+let partWork(name: String, n: Int64): Int64 =
+  let xs = Stdlib.List.range(1, n)
+  let words = Stdlib.List.map(Stdlib.List.range(0, 96), fun i -> $"w{i}")
+  let dict = Stdlib.List.fold(words, Dict {}, fun(acc, w) -> Stdlib.Dict.set(acc, w, 0))
+  match name with
+  | "map" -> Stdlib.List.length(Stdlib.List.map(xs, fun x -> x))
+  | "fold" -> Stdlib.List.fold(xs, 0, fun(acc, x) -> acc + x)
+  | "interp" -> Stdlib.List.length(Stdlib.List.map(xs, fun i -> $"w{i % 97}"))
+  | "dictget" ->
+    Stdlib.List.fold(xs, 0, fun(acc, _x) ->
+      acc + (Stdlib.Dict.get(dict, "w5") |> Stdlib.Option.withDefault(0)))
+  | "dictset" ->
+    Stdlib.Dict.size(Stdlib.List.fold(xs, dict, fun(acc, x) -> Stdlib.Dict.set(acc, "w5", x)))
+  | _ -> 0
+
+
 let run(name: String, n: Int64): Int64 =
   match name with
   | "fib" -> fib(n)
   | "list" -> listWork(n)
-  | _ -> stdlibWork(n)
+  | "stdlib" -> stdlibWork(n)
+  | _ -> partWork(name, n)
 
 
 /// `main <fib|list|stdlib> <n>`: the workload run directly.

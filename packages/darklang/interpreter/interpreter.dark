@@ -116,7 +116,16 @@ type Lambda =
     frame: Frame
 
     /// `let f = fun ...`: the name the body calls itself by
-    selfName: Option<String> }
+    selfName: Option<String>
+
+    /// <param pats> when they are one or two plain variables, which most lambdas are
+    vars: LambdaVars }
+
+
+type LambdaVars =
+  | LV1(String)
+  | LV2(String, String)
+  | LVOther
 
 
 type Callee =
@@ -206,7 +215,7 @@ type Code =
 
   | CallFn(fn: Int64, bounds: List<Bound>, args: CodeArgs)
 
-  | CallBuiltin(builtin: Int64, args: List<Code>)
+  | CallBuiltin(builtin: Int64, args: CodeArgs)
 
   | CallTrait(
     trait_: String,
@@ -257,6 +266,18 @@ type Code =
 
   /// <fn Arith> with an Int64 constant on the right: `n - 1`, `i < 10`
   | ArithInt(op: Int64, builtin: Int64, left: Code, right: Int64)
+
+  /// `if` on <fn ArithInt>'s comparisons (ops 3-6): no `Bool` made for two Int64s
+  | IfInt(
+    op: Int64,
+    builtin: Int64,
+    left: Code,
+    right: Int64,
+    thenCode: Code,
+    elseCode: Option<Code>)
+
+  /// `Arg(0)`, the most used arg
+  | Arg0
 
 
 type Dval =
@@ -444,7 +465,7 @@ type Items =
     wellKnown: WellKnown }
 
 
-type Builtin = (Ctx, List<Dval>) -> Result<Dval, Stop>
+type Builtin = (Ctx, Args) -> Result<Dval, Stop>
 
 type TypedBuiltin = (Ctx, List<TypeRef>, List<Dval>) -> Result<Dval, Stop>
 
@@ -456,6 +477,18 @@ type BuiltinEntry =
 
     /// what a call of it asks the permission gate for; None for a pure builtin
     effect: Option<List<Dval> -> Gate.Request> }
+
+
+/// The fns by id, as a balanced tree: a search costs less compiled than a `Dict` lookup.
+type FnTable =
+  | FEnd
+  | FNode(id: Int64, entry: FnEntry, left: FnTable, right: FnTable)
+
+
+/// The builtins by id, as a balanced tree: a search costs less compiled than a `Dict` lookup.
+type BuiltinTable =
+  | BEnd
+  | BNode(id: Int64, entry: BuiltinEntry, left: BuiltinTable, right: BuiltinTable)
 
 
 /// A fn as calls find it.
@@ -482,6 +515,9 @@ type FnEntry =
     /// whether the result has a type to check (not just a type variable)
     checkReturn: Bool
 
+    /// the hash a record or enum result must carry, when that is the whole check; else ""
+    returnNamed: String
+
     body: Code
 
     /// the builtin it forwards to, when its body is just `Builtin.x(args in order)`
@@ -492,7 +528,11 @@ type FnEntry =
 /// more per call compiled.
 type Checks =
   | NoChecks
+
   | Check(index: Int64, typ: TypeRef, rest: Checks)
+
+  /// a record or enum type (not an alias): the arg must carry <param hash>
+  | CheckNamed(index: Int64, typ: TypeRef, hash: String, rest: Checks)
 
 
 /// What lowering needs to know about the items.
@@ -521,9 +561,9 @@ type Names =
 type Ctx =
   { names: Names
 
-    fns: Dict<Int64, FnEntry>
+    fns: FnTable
 
-    builtins: Dict<Int64, BuiltinEntry>
+    builtins: BuiltinTable
 
     typed: Dict<Int64, TypedBuiltin>
 
