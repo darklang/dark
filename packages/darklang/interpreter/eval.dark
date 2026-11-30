@@ -321,7 +321,7 @@ let sameShapeAs(xs: List<Dval>, v: Dval): Result<Unit, Stop> =
   match Stdlib.List.head(xs) with
   | Some(first) ->
     let expected = shapeOf(first)
-    if expected == shapeOf(v) then
+    if expected == shapeOf(v) || Reads.isPromise(first) || Reads.isPromise(v) then
       Ok()
     else
       raise(RuntimeError.MismatchedData(expected, v))
@@ -398,7 +398,7 @@ let dictAddKey(
     | Some((k0, v0)) ->
       if shapeOf(k0) != shapeOf(k) then
         raise(RuntimeError.MismatchedData(shapeOf(k0), k))
-      else if shapeOf(v0) != shapeOf(v) then
+      else if shapeOf(v0) != shapeOf(v) && Stdlib.Bool.not(Reads.isPromise(v0) || Reads.isPromise(v)) then
         raise(RuntimeError.MismatchedData(shapeOf(v0), v))
       else
         Ok(Stdlib.Dict.set(d, key, (k, v)))
@@ -1300,7 +1300,10 @@ let sameVarBreak(
   | [(i, how, t), ...rest] ->
     let v = argAt(args, i)
     let sample =
-      if how == 0 then
+      // a read still in flight has no shape yet; it is checked where it lands
+      if Reads.isPromise(v) then
+        None
+      else if how == 0 then
         Some(v)
       else
         match v with
