@@ -105,3 +105,10 @@ test servedWithTheToken =
 
   (Compiler.PackageServer.guardedRouter("secret", req)).statusCode
   |> Stdlib.Test.equal(200)
+
+
+test anAnswerIsTheRoutersStatusAndBodyDigest =
+  let url = "/function/find/Darklang.NoSuch.fn"
+  Compiler.PackageServer.answer(url)
+  |> Stdlib.String.startsWith($"{url} 404 ")
+  |> Stdlib.Test.equal(true)

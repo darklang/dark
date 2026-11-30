@@ -1,6 +1,7 @@
 /// What `dark compile` keeps between runs: each build it made, and whether each fn it checked
-/// compiles. Both are found by hash. A hash names an item and, through references by hash,
-/// everything it reaches, so nothing kept can go stale: changed code has a new hash. They live
+/// compiles. A fn's build and verdict are found by its hash, which names it and, through
+/// references by hash, everything it reaches, so changed code has a new hash. An expression's
+/// build is found by the package server's answer to everything darkc read for it. They live
 /// in the pin's directory, so a new compiler starts with none and the old pin's go with it.
 module Darklang.Compiler.Builds
 
@@ -20,39 +21,83 @@ let path(parts: List<String>): String =
   $"{directory()}/{Stdlib.String.toLowercase(digest)}"
 
 
-/// `A.B` and `A.B.C` for `[A, B, C]`: every prefix of two segments or more.
-let prefixes(segments: List<String>): List<String> =
-  match Stdlib.List.dropLast(segments) with
-  | [] -> []
-  | [_] -> [ Stdlib.String.join(segments, ".") ]
-  | shorter -> Stdlib.List.append(prefixes(shorter), Stdlib.String.join(segments, "."))
+/// Where the build of <param expr> keeps what it read from the package server.
+let readsPath(expr: String): String =
+  $"{path([ "expression", expr ])}.reads"
 
 
-/// `name=hash` for each package item <param expr> may name: every dotted word, and each of
-/// its prefixes, that names one on main, also under `Darklang.` as `Stdlib.` names are. A
-/// prefix is how a case names its type: `Stdlib.Option.Option.Some`.
-let referenced(expr: String): List<String> =
-  let branchId = PackageServer.branchId
-  let wordChar = fun c -> Stdlib.Char.isAlphanumeric(c) || c == '_' || c == '.'
-  let words =
-    Stdlib.String.toList(expr)
-    |> Stdlib.List.map(fun c -> if wordChar(c) then Stdlib.String.fromChar(c) else " ")
-    |> Stdlib.String.join("")
-    |> Stdlib.String.split(" ")
-    |> Stdlib.List.filter(fun w -> Stdlib.String.contains(w, "."))
-    |> Stdlib.List.unique
+/// Where darkc lists the paths it reads while <param expr> is built.
+let recordPath(expr: String): String =
+  $"{readsPath(expr)}.partial"
 
-  words
-  |> Stdlib.List.map(fun word -> prefixes(Stdlib.String.split(word, ".")))
-  |> Stdlib.List.flatten
-  |> Stdlib.List.map(fun name -> [ name, $"Darklang.{name}" ])
-  |> Stdlib.List.flatten
+
+/// What the package server answers now to each of <param targets>, as kept: one
+/// <fn PackageServer.answer> per path, each once, in order.
+let answers(targets: List<String>): String =
+  targets
+  |> Stdlib.List.filter(fun target -> target != "")
   |> Stdlib.List.unique
-  |> Stdlib.List.filterMap(fun name ->
-    PackageServer.parseLocation(name)
-    |> Stdlib.Option.andThen(fun loc -> LanguageTools.PackageManager.findAny(branchId, loc))
-    |> Stdlib.Option.map(fun((hash, _kind)) ->
-      $"{name}={LanguageTools.ProgramTypes.hashToString(hash)}"))
+  |> Stdlib.List.map(PackageServer.answer)
+  |> Stdlib.List.sortWith(fun(a, b) ->
+    let order = Stdlib.String.compare(a, b)
+    if order < 0 then
+      Stdlib.Ordering.Less
+    else if order > 0 then
+      Stdlib.Ordering.Greater
+    else
+      Stdlib.Ordering.Equal)
+  |> Stdlib.String.join("\n")
+
+
+let expressionPath(expr: String, reads: String): String =
+  path([ "expression", expr, reads ])
+
+
+/// The paths in a reads file: the first word of each line.
+let targets(text: String): List<String> =
+  Stdlib.String.splitOnNewline(text)
+  |> Stdlib.List.filterMap(fun line -> Stdlib.List.head(Stdlib.String.split(line, " ")))
+
+
+/// The kept build of <param expr>, if the package server still answers everything it read
+/// the same way. The server is asked again here, without darkc.
+let expressionBuild(expr: String): Option<String> =
+  Stdlib.Cli.File.readText(readsPath(expr))
+  |> Stdlib.Result.toOption
+  |> Stdlib.Option.map(fun text -> expressionPath(expr, answers(targets(text))))
+  |> Stdlib.Option.andThen(fun kept -> if Stdlib.Cli.File.exists(kept) then Some(kept) else None)
+
+
+/// The build of <param expr>: the one <fn expressionBuild> finds, else made now by <param build>,
+/// which writes it to the file it is given while darkc lists what it reads in
+/// <fn recordPath>. Ok((file, None)) when reused.
+let keepExpression(
+  expr: String,
+  build: String -> Result<Stdlib.Cli.Process.Output, String>)
+  : Result<(String * Option<Stdlib.Cli.Process.Output>), String> =
+  match expressionBuild(expr) with
+  | Some(kept) -> Ok((kept, None))
+  | None ->
+    ensureDirectory()
+    let record = recordPath(expr)
+    let partial = $"{path([ "expression", expr ])}.partial"
+    let _ = Stdlib.Cli.File.writeText(record, "")
+    build(partial)
+    |> Stdlib.Result.andThen(fun output ->
+      if output.exitCode != 0 then
+        Ok((partial, Some(output)))
+      else
+        let reads =
+          Stdlib.Cli.File.readText(record)
+          |> Stdlib.Result.map(fun text -> answers(targets(text)))
+          |> Stdlib.Result.withDefault("")
+
+        let kept = expressionPath(expr, reads)
+        Stdlib.Cli.File.move(partial, kept)
+        |> Stdlib.Result.andThen(fun _ -> Stdlib.Cli.File.writeText(readsPath(expr), reads))
+        |> Stdlib.Result.map(fun _ -> (kept, Some(output)))
+        |> Stdlib.Result.mapError(fun e ->
+          $"Could not keep the build at {kept}: {Stdlib.display(e)}"))
 
 
 /// Build into the kept file for <param parts> with <param build> unless it's there already.

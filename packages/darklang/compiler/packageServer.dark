@@ -184,6 +184,16 @@ let router(req: Request): Response =
   Stdlib.HttpServer.routeRequest(handlers(), req)
 
 
+/// `<path> <status> <sha256 of the body>`: what <fn router> answers to a GET of <param target>
+/// now. darkc's paths start with `/`.
+let answer(target: String): String =
+  let response =
+    router(Request { method = "GET", url = target, headers = [], body = Stdlib.Bytes.empty })
+
+  let digest = Stdlib.Base16.encode(Stdlib.Crypto.sha256(response.body))
+  $"{target} {Stdlib.display(response.statusCode)} {Stdlib.String.toLowercase(digest)}"
+
+
 /// <fn router> for requests that send <param token> as the basic-auth password. Any local
 /// process can reach the port; only the compiler is given the token.
 let guardedRouter(token: String, req: Request): Response =

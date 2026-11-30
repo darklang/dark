@@ -84,10 +84,11 @@ The compiler's stdlib is prepared once, by the first compile: about a minute and
 60 MB, in `~/.darklang/compiler/<commit>/cache`. The first compile asks before it
 prepares anything. Later compiles take a few seconds.
 
-Each build is kept in `~/.darklang/compiler/<commit>/builds`, named by the hashes it was
-built from: the entry fn and the access approved for it, or an expression and the hash of
-each package item it names. Compiling unchanged code again copies the kept build. `--check`
-keeps its answer for each fn there too, by the fn's hash.
+Each build is kept in `~/.darklang/compiler/<commit>/builds`. An executable's is named by
+the entry fn's hash and the access approved for it. An expression's is named by what the
+package server answered to each path darkc read for it (darkc's `--reads`); a later `--run`
+asks those paths again itself, without darkc, and reuses the build only when every answer is
+the same. `--check` keeps its answer for each fn there too, by the fn's hash.
 
 ## Internals
 
@@ -95,7 +96,7 @@ keeps its answer for each fn there too, by the fn's hash.
 
 ```text
 darkc --cache-dir D --package-server URL -q --entry <fn hash> -o <file>
-darkc --cache-dir D --package-server URL -q -o <file> -e -- <expression>
+darkc --cache-dir D --package-server URL -q --reads <file> -o <file> -e -- <expression>
 darkc --cache-dir D --package-server URL --check --json <name>...
 ```
 

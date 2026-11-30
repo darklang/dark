@@ -154,13 +154,15 @@ test theApprovedAccessGoesToDarkc =
 
 
 test theCacheAndServerAreSaidEveryTime =
-  argumentsFor(Compiler.Darkc.Job.Expression("1 + 2", "./out"), -1)
+  argumentsFor(Compiler.Darkc.Job.Expression("1 + 2", "./out", "./reads"), -1)
   |> Stdlib.Test.equal(
     [ "--cache-dir"
       Compiler.Darkc.cacheDir()
       "--package-server"
       "http://s"
       "-q"
+      "--reads"
+      "./reads"
       "-o"
       "./out"
       "-e"
@@ -379,21 +381,47 @@ let fnHash(name: String): String =
   |> Stdlib.Option.withDefault("")
 
 
-let typeHash(name: String): String =
-  LanguageTools.PackageManager.Type.find(
-    SCM.Branch.mainBranchId,
-    LanguageTools.ProgramTypes.parsePackageLocation(name))
-  |> Stdlib.Option.map(LanguageTools.ProgramTypes.hashToString)
-  |> Stdlib.Option.withDefault("")
+/// <fn Compiler.Builds.keepExpression> of <param expr> with a build that writes <param body>
+/// and lists one read, as darkc would.
+let keepWith(expr: String, body: String): Result<(String * Bool), String> =
+  Compiler.Builds.keepExpression(expr, fun target ->
+    let _ = Stdlib.Cli.File.writeText(target, body)
+
+    let _ =
+      Stdlib.Cli.File.writeText(
+        Compiler.Builds.recordPath(expr),
+        "/function/find/Darklang.Stdlib.List.length\n")
+
+    Ok(Cli.Compile.nothingSaid))
+  |> Stdlib.Result.map(fun((kept, built)) ->
+    (kept, Stdlib.Option.isSome(built)))
 
 
-test anExpressionIsKeptByWhatItNames =
-  let hello = $"{fixtures}.hello"
-  Compiler.Builds.referenced(
-    $"let _ = {hello}()\nStdlib.Option.Option.Some(x.y)")
-  |> Stdlib.Test.equal(
-    [ $"{hello}={fnHash(hello)}"
-      $"Darklang.Stdlib.Option.Option={typeHash("Darklang.Stdlib.Option.Option")}" ])
+test anExpressionBuildIsReusedWhileItsReadsHold =
+  let expr = "Stdlib.List.length([ 1 ]) // keepWith"
+  let _ = Stdlib.Cli.File.delete(Compiler.Builds.readsPath(expr))
+  let first = keepWith(expr, "one")
+  let second = keepWith(expr, "two")
+  // as if what it read now answers differently: a fn that is gone
+  let _ =
+    Stdlib.Cli.File.writeText(
+      Compiler.Builds.readsPath(expr),
+      "/function/find/Darklang.NoSuch.fn 200 0")
+
+  let third = keepWith(expr, "three")
+  let kept =
+    third
+    |> Stdlib.Result.toOption
+    |> Stdlib.Option.andThen(fun((file, _)) ->
+      Stdlib.Cli.File.readText(file) |> Stdlib.Result.toOption)
+
+  let built =
+    [ first, second, third ]
+    |> Stdlib.List.map(fun r -> Stdlib.Result.map(r, Stdlib.Tuple2.second))
+
+  let file = fun r -> Stdlib.Result.map(r, Stdlib.Tuple2.first)
+  (built, file(first) == file(second), kept)
+  |> Stdlib.Test.equal(([ Ok(true), Ok(false), Ok(true) ], true, Some("three")))
 
 
 test aKeptBuildIsCopiedWithoutCompiling =
@@ -434,9 +462,3 @@ test checkVerdictsAreKeptByHash =
         Some(
           "needs dark (reads the package store, via Darklang.LanguageTools.PackageManager.Function.find -> Darklang.LanguageTools.PackageManager.findItem -> Builtin.pmFind)")))
   | _ -> Stdlib.Test.fail("expected a verdict")
-
-
-test prefixesOfTwoSegmentsOrMore =
-  [ [ "A" ], [ "A", "B" ], [ "A", "B", "C" ] ]
-  |> Stdlib.List.map(Compiler.Builds.prefixes)
-  |> Stdlib.Test.equal([ [], [ "A.B" ], [ "A.B", "A.B.C" ] ])

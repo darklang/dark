@@ -3,7 +3,7 @@
 module Darklang.Compiler.Darkc
 
 /// The compiler commit this CLI is tested against. `scripts/compiler/build` reads it from here.
-val pinnedCommit = "3f9bed7dcf3860edda9775c3009cfb95c9161aa9"
+val pinnedCommit = "635951f5b3cf954be3feb0a91769143bd70f60aa"
 
 
 let shortPin(): String =
@@ -96,8 +96,9 @@ type Job =
   /// exit code.
   | Executable(entry: LanguageTools.ProgramTypes.Hash, output: String, policy: Option<String>)
 
-  /// Write an executable at <param output> that prints the value of <param expr>.
-  | Expression(expr: String, output: String)
+  /// Write an executable at <param output> that prints the value of <param expr>, and list
+  /// each package server path it reads in <param reads>.
+  | Expression(expr: String, output: String, reads: String)
 
   /// Whether each package fn or value compiles: one JSON object per name on stdout.
   | Check(names: List<String>)
@@ -135,8 +136,10 @@ let arguments(invocation: Invocation): List<String> =
         [ verbosityFlag(invocation.verbosity)
           [ "--json", "--entry", hash, "-o", output ]
           policyFlag ])
-    | Expression(expr, output) ->
-      Stdlib.List.concat(verbosityFlag(invocation.verbosity), [ "-o", output, "-e", "--", expr ])
+    | Expression(expr, output, reads) ->
+      Stdlib.List.concat(
+        verbosityFlag(invocation.verbosity),
+        [ "--reads", reads, "-o", output, "-e", "--", expr ])
     | Check(names) -> Stdlib.List.concat([ "--check", "--json" ], names)
 
   Stdlib.List.concat(common, job)

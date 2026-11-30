@@ -61,6 +61,8 @@
 1 Darklang.Cli.Workbench.loadBuiltinItems Darklang.Stdlib.List.sort
 1 Darklang.Cli.runInteractiveLoop Darklang.Stdlib.Host.await
 1 Darklang.Compiler.Builds.ensureDirectory Darklang.Stdlib.Cli.Dir.createRecursive
+1 Darklang.Compiler.Builds.expressionBuild Darklang.Stdlib.Cli.File.readText
+1 Darklang.Compiler.Builds.keepExpression Darklang.Stdlib.Cli.File.readText
 1 Darklang.Compiler.Builds.recordVerdict Darklang.Stdlib.Cli.File.writeText
 1 Darklang.Compiler.Darkc.directory Darklang.Stdlib.Cli.Env.home
 1 Darklang.Compiler.Darkc.oldPins Darklang.Stdlib.Cli.Dir.listRecursive
@@ -77,6 +79,7 @@
 2 Darklang.Cli.Compile.runCompiler Darklang.Stdlib.Cli.Process.run
 2 Darklang.Cli.Packages.Edit.execute Darklang.Stdlib.Cli.Dir.deleteRecursive
 2 Darklang.Cli.Packages.Signatures.namedLike Darklang.Stdlib.List.sort
+2 Darklang.Compiler.Builds.keepExpression Darklang.Stdlib.Cli.File.writeText
 2 Darklang.LanguageTools.AtRestTypeChecker.Generate.orPattern Darklang.Stdlib.List.sort
 2 Darklang.LanguageTools.PackageManager.Test.Worker.main Darklang.Stdlib.Cli.FileSystem.readFile
 3 Darklang.Cli.Completion.completeFilesystemPath Darklang.Stdlib.Cli.FileSystem.getDirectoryContents
