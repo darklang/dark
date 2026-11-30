@@ -1,11 +1,16 @@
 /// Expressions as text, each run by the F# interpreter and by this one, compared by
 /// <fn Print.repr>. Reads the store and runs the F# interpreter, so it runs only in a dark.
-module Darklang.Interpreter.Exprs
+module Darklang.Interpreter.Tests.Exprs
 
 /// What the F# interpreter gives for <param code>, or `error`.
 let fsharp(names: Dict<String, String>, code: String): String =
-  match Cli.Eval.evaluateValue<'a>(None, Load.branchId, code, Cli.Eval.Harmful.Halt) with
-  | Ok(v) -> Print.repr(names, Convert.fromRT(LanguageTools.RuntimeTypes.reflect(v)))
+  match Cli.Eval.evaluateValue<'a>(
+          None,
+          Load.branchId,
+          code,
+          Cli.Eval.Harmful.Halt) with
+  | Ok(v) ->
+    Print.repr(names, Convert.fromRT(LanguageTools.RuntimeTypes.reflect(v)))
   | Error(_) -> "error"
 
 
@@ -13,7 +18,11 @@ let fsharp(names: Dict<String, String>, code: String): String =
 let dark(code: String): String =
   match LanguageTools.Parser.Parse.parsePTExpr(code) with
   | Ok(e) ->
-    let ctx = Eval.prepare(Load.items(Load.walk([ e ])), Gate.allowAll())
+    let ctx =
+      Eval.prepare(
+        Load.items(Load.walk([ e ])),
+        LanguageTools.Permissions.Gate.allowAll())
+
     Harness.runCase(ctx, e)
   | Error(_) -> "error: did not parse"
 
@@ -34,7 +43,8 @@ let corpus(codes: List<String>): String =
     |> Stdlib.List.map(fun((code, e)) ->
       Harness.Case { name = code, body = e, expected = fsharp(names, code) })
 
-  Stdlib.Json.serialize<Harness.Corpus>(Harness.Corpus { items = items, cases = cases })
+  Stdlib.Json.serialize<Harness.Corpus>(
+    Harness.Corpus { items = items, cases = cases })
 
 
 /// The corpus for <param codes> with no reference: each case shows what it gives.
@@ -49,6 +59,8 @@ let unchecked(codes: List<String>): String =
   let items = Load.items(Load.walk(Stdlib.List.map(parsed, fun((_, e)) -> e)))
   let cases =
     parsed
-    |> Stdlib.List.map(fun((code, e)) -> Harness.Case { name = code, body = e, expected = "?" })
+    |> Stdlib.List.map(fun((code, e)) ->
+      Harness.Case { name = code, body = e, expected = "?" })
 
-  Stdlib.Json.serialize<Harness.Corpus>(Harness.Corpus { items = items, cases = cases })
+  Stdlib.Json.serialize<Harness.Corpus>(
+    Harness.Corpus { items = items, cases = cases })

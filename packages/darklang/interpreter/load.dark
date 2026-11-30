@@ -342,7 +342,8 @@ let namedTraits(): List<(String * String)> =
   [ ("Darklang.Stdlib.Json.ToJson", traitFind([ "Stdlib", "Json" ], "ToJson"))
     ("Darklang.Stdlib.Json.FromJson", traitFind([ "Stdlib", "Json" ], "FromJson"))
     ("Darklang.Stdlib.Inspect", traitFind([ "Stdlib" ], "Inspect"))
-    ("Darklang.Stdlib.Display", traitFind([ "Stdlib" ], "Display")) ]
+    ("Darklang.Stdlib.Display", traitFind([ "Stdlib" ], "Display"))
+    ("Darklang.Stdlib.Compare", traitFind([ "Stdlib" ], "Compare")) ]
 
 
 let walk(exprs: List<PT>): Walk =

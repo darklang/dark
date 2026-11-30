@@ -85,6 +85,18 @@ let substitute(
     | _ -> t
 
 
+let hasVariable(t: LanguageTools.ProgramTypes.TypeReference): Bool =
+  match t with
+  | TVariable(_) -> true
+  | TList(x) -> hasVariable(x)
+  | TDict(k, v) -> hasVariable(k) || hasVariable(v)
+  | TStream(x) -> hasVariable(x)
+  | TTuple(a, b, rest) -> Stdlib.List.any([ a, b, ...rest ], fun x -> hasVariable(x))
+  | TCustomType(_, args) -> Stdlib.List.any(args, fun x -> hasVariable(x))
+  | TFn(args, ret) -> hasVariable(ret) || Stdlib.List.any(args, fun x -> hasVariable(x))
+  | _ -> false
+
+
 let isPrim(t: LanguageTools.ProgramTypes.TypeReference, v: Dval): Bool =
   match t, v with
   | TInt64, DInt64(_) -> true

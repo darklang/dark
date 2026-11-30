@@ -348,6 +348,7 @@ let compare(a: Dval, b: Dval): Int64 =
   | DList(xs), DList(ys) -> compareLists(xs, ys)
   | DEnum(_, c1, f1), DEnum(_, c2, f2) ->
     if c1 == c2 then compareLists(f1, f2) else Stdlib.String.compare(c1, c2)
+  | DRecord(_, f1), DRecord(_, f2) -> compareLists(Stdlib.Dict.values(f1), Stdlib.Dict.values(f2))
   | _ -> 0
 
 
@@ -473,6 +474,28 @@ let sortValues(items: List<Dval>): Result<List<Dval>, Stop> =
     match Stdlib.List.findFirst(items, fun x -> unordered(x)) with
     | Some(v) -> cannotSort(v)
     | None -> Ok(sortDvals(items, fun(a, b) -> compare(a, b)))
+
+
+/// <param items> in order: a record or enum type's own `Compare` orders them as `<` does (the
+/// builtin types' impls agree with their structural order).
+let sortList(ctx: Ctx, items: List<Dval>): R =
+  let byImpl =
+    match items with
+    | [DRecord(_, _) as first, ...] ->
+      Eval.implFor(ctx, "Darklang.Stdlib.Compare", "lessThan", first)
+    | [DEnum(_, _, _) as first, ...] ->
+      Eval.implFor(ctx, "Darklang.Stdlib.Compare", "lessThan", first)
+    | _ -> None
+
+  match byImpl with
+  | Some(lessThan) ->
+    let less = fun(a, b) ->
+      match Eval.callFnArgs(ctx, lessThan, [], Args.A2(a, b)) with
+      | DBool(true) -> true
+      | _ -> false
+
+    Ok(Dval.DList(sortDvals(items, fun(a, b) -> sign(less(a, b), less(b, a)))))
+  | None -> sortValues(items) |> Stdlib.Result.map(fun xs -> Dval.DList(xs))
 
 
 /// Each item's list, or None if an item is not a list.
@@ -703,9 +726,9 @@ let list(name: String): Builtin =
        | A2(DList(items), f) -> sortByR(ctx, f, items)
        | _ -> bad(name, args))
   | "listSort" ->
-    (fun(_ctx, args) ->
+    (fun(ctx, args) ->
        match args with
-       | A1(DList(items)) -> sortValues(items) |> Stdlib.Result.map(fun xs -> Dval.DList(xs))
+       | A1(DList(items)) -> sortList(ctx, items)
        | _ -> bad(name, args))
   | "listUnique" ->
     (fun(_ctx, args) ->
@@ -873,7 +896,13 @@ let dict(name: String): Builtin =
        match args with
        | A3(DDict(d), k, v) ->
          let key = Keys.keyOf(k)
-         match Eval.dictAddKey(d, key, k, v, Stdlib.Dict.get(d, key)) with
+         // a new key is checked against any entry: the dict's types come from its entries
+         let like =
+           match Stdlib.Dict.get(d, key) with
+           | Some(entry) -> Some(entry)
+           | None -> Stdlib.List.head(Stdlib.Dict.values(d))
+
+         match Eval.dictAddKey(d, key, k, v, like) with
          | Ok(d) -> Ok(Dval.DDict(d))
          | Error(s) -> Error(s)
        | _ -> bad(name, args))
