@@ -105,6 +105,10 @@ type T =
     /// Write the calls from position n on that are not stored yet, so the trace can be read
     /// while the run goes on. Answers the position to start from next time.
     flushSoFar : int -> int
+
+    /// `storeTraceResults` for a run whose calls before position n are stored already, by
+    /// `flushSoFar`: it adds the rest rather than writing the whole log again.
+    storeAfter : int -> RT.ExecutionState -> unit
   }
 
 
@@ -1222,6 +1226,8 @@ module TraceStorage =
     (durationMs : int64)
     /// The retention caps the pass after this store applies.
     (caps : RT.Tracing.Caps)
+    /// How many of the run's calls are stored already; <param events> are the ones after them.
+    (stored : int)
     : unit =
     if TraceDetail.current () = TraceDetail.Off then
       ()
@@ -1236,21 +1242,15 @@ module TraceStorage =
       let (serializedEvents, results) = serializeEvents events
       let blobs = blobs @ results
 
-      // Count input, calls and blobs here. The upsert adds the saved CLI input.
-      let weight =
-        int64 inputBytes.Length
-        + (serializedEvents
-           |> List.sumBy (fun (_, a, h) -> int64 a.Length + int64 h.Length))
-        + (blobs |> List.sumBy (fun (_, b) -> int64 b.Length))
-
       let accountIDSql =
         match accountID with
         | Some a -> Sql.uuid a
         | None -> Sql.dbnull
 
       // DELETE-before-INSERT on trace_fn_calls matches the upsert on traces, so re-running
-      // store for a trace replaces rather than accumulates. Input is stored inline on the row.
-      // account_id is nullable: anonymous / outer-CLI runs leave it NULL.
+      // store for a trace replaces rather than accumulates; with calls stored already, it adds
+      // the rest. Input is stored inline on the row. account_id is nullable: anonymous /
+      // outer-CLI runs leave it NULL.
       //
       // An UPSERT that names only the recorder's own columns, NOT `INSERT OR REPLACE`: the row
       // is usually already there, written by `Traces.create` when the run started, and it
@@ -1263,39 +1263,57 @@ module TraceStorage =
            input_name, input_value, account_id, status, updated, duration_ms, bytes)
          VALUES
           (@id, 0, @handlerDesc, @timestamp,
-           @inputName, @inputValue, @accountId, 'done', @timestamp, @durationMs, @bytes)
+           @inputName, @inputValue, @accountId, 'done', @timestamp, @durationMs, 0)
          ON CONFLICT(id) DO UPDATE SET
            handler_desc = excluded.handler_desc,
            input_name = excluded.input_name,
            input_value = excluded.input_value,
            account_id = excluded.account_id,
            updated = excluded.updated,
-           duration_ms = excluded.duration_ms,
-           bytes = excluded.bytes
-             + COALESCE(
-                 (SELECT LENGTH(CAST(source AS BLOB)) + COALESCE(LENGTH(args), 0)
-                  FROM trace_cli_invocations WHERE trace_id = traces.id),
-                 0)",
+           duration_ms = excluded.duration_ms",
           [ [ "id", Sql.string traceIdStr
               "handlerDesc", Sql.string handlerDesc
               "timestamp", Sql.string timestamp
               "inputName", Sql.string inputVarName
               "inputValue", Sql.bytes inputBytes
               "accountId", accountIDSql
-              "durationMs", Sql.int64 durationMs
-              "bytes", Sql.int64 weight ] ]
+              "durationMs", Sql.int64 durationMs ] ] ]
 
-          "DELETE FROM trace_fn_calls WHERE trace_id = @traceId", [ traceIdParam ]
-          "DELETE FROM trace_loops WHERE trace_id = @traceId", [ traceIdParam ]
-          "DELETE FROM trace_blobs WHERE trace_id = @traceId", [ traceIdParam ] ]
+      let replaced =
+        if stored = 0 then
+          [ "DELETE FROM trace_fn_calls WHERE trace_id = @traceId", [ traceIdParam ]
+            "DELETE FROM trace_loops WHERE trace_id = @traceId", [ traceIdParam ]
+            "DELETE FROM trace_blobs WHERE trace_id = @traceId", [ traceIdParam ] ]
+        else
+          []
+
+      // What the trace weighs, counted once everything is written, since part of it may have
+      // been written before: input, calls, blobs and the saved CLI input.
+      let weight =
+        [ "UPDATE traces SET bytes = LENGTH(input_value)
+             + (SELECT COALESCE(SUM(LENGTH(args) + LENGTH(result)), 0)
+                FROM trace_fn_calls WHERE trace_id = @traceId)
+             + (SELECT COALESCE(SUM(LENGTH(bytes)), 0)
+                FROM trace_blobs WHERE trace_id = @traceId)
+             + COALESCE(
+                 (SELECT LENGTH(CAST(source AS BLOB)) + COALESCE(LENGTH(args), 0)
+                  FROM trace_cli_invocations WHERE trace_id = @traceId),
+                 0)
+           WHERE id = @traceId",
+          [ traceIdParam ] ]
 
       let _ =
         Sql.executeTransactionSync (
           baseStatements
-          @ eventStatements "INSERT" traceIdStr serializedEvents
+          @ replaced
+          @ eventStatements
+              (if stored = 0 then "INSERT" else "INSERT OR IGNORE")
+              traceIdStr
+              serializedEvents
           @ fnStatements traceIdStr fns
           @ loopStatements traceIdStr loopPasses
           @ blobStatements traceIdStr blobs
+          @ weight
         )
       TraceRetention.run caps |> ignore<int>
 
@@ -1354,6 +1372,7 @@ let private storeTrace
   (inputVarName : string)
   (inputDval : RT.Dval)
   (state : TracerState)
+  (stored : int)
   (exeState : RT.ExecutionState)
   : unit =
   // Trace detail OFF must be a true no-op: `prepareTraceForStorage` (below) hashes every captured
@@ -1369,7 +1388,7 @@ let private storeTrace
     // still be recording, and the copy is what gets prepared and written.
     let struct (events, dropped, nextSeq, fns, loopPasses) =
       lock state.sync (fun () ->
-        struct (state.events.ToArray(),
+        struct (state.events.GetRange(stored, state.events.Count - stored).ToArray(),
                 state.dropped,
                 state.nextSeq,
                 addedUpByFunction state.fns,
@@ -1407,6 +1426,7 @@ let private storeTrace
         exeState.accountID
         state.elapsed.ElapsedMilliseconds
         caps
+        stored
     with ex ->
       let inner =
         match ex.InnerException with
@@ -1421,27 +1441,39 @@ let private storeTrace
           "message", ex.Message ]
 
 
-/// Write what <param state> has recorded from call <param from> on, beside what is stored.
-/// Answers where the next write starts. A failed write is reported and retried next time.
+/// Write what <param state> has recorded from call <param from> on, beside what is stored,
+/// a thousand calls at a time, so a full log is never copied and serialized at once. Answers
+/// where the next write starts. A failed write is reported and retried next time.
 let private flushSoFar
   (traceID : AT.TraceID.T)
   (state : TracerState)
   (from : int)
   : int =
-  let struct (events, fns, loopPasses) =
-    lock state.sync (fun () ->
-      struct (state.events.GetRange(from, state.events.Count - from).ToArray(),
-              addedUpByFunction state.fns,
-              System.Collections.Generic.Dictionary(state.loopPasses)))
-  try
-    let (_, blobs) = prepareTraceForStorage RT.DUnit events
-    TraceStorage.append traceID blobs (List.ofArray events) fns loopPasses
-    from + events.Length
-  with ex ->
-    Telemetry.event
-      "trace.flushFailed"
-      [ "traceId", string traceID; "message", ex.Message ]
-    from
+  let upTo = lock state.sync (fun () -> state.events.Count)
+  let rec write (from : int) : int =
+    if from >= upTo then
+      from
+    else
+      let struct (events, fns, loopPasses) =
+        lock state.sync (fun () ->
+          struct (state.events.GetRange(from, min 1000 (upTo - from)).ToArray(),
+                  addedUpByFunction state.fns,
+                  System.Collections.Generic.Dictionary(state.loopPasses)))
+      let written =
+        try
+          let (_, blobs) = prepareTraceForStorage RT.DUnit events
+          TraceStorage.append traceID blobs (List.ofArray events) fns loopPasses
+          Ok()
+        with ex ->
+          Error ex
+      match written with
+      | Ok() -> write (from + events.Length)
+      | Error ex ->
+        Telemetry.event
+          "trace.flushFailed"
+          [ "traceId", string traceID; "message", ex.Message ]
+        from
+  write from
 
 
 let createCliTracer
@@ -1463,14 +1495,15 @@ let createCliTracer
     { enabled = false
       executionTracing = Exe.noTracing
       storeTraceResults = fun _ -> ()
-      flushSoFar = fun from -> from }
+      flushSoFar = fun from -> from
+      storeAfter = fun _ _ -> () }
   else
     { enabled = true
       executionTracing = executionTracingFor state System.Guid.Empty
       storeTraceResults =
-        fun exeState ->
-          storeTrace caps traceID description inputVarName inputDval state exeState
-      flushSoFar = flushSoFar traceID state }
+        storeTrace caps traceID description inputVarName inputDval state 0
+      flushSoFar = flushSoFar traceID state
+      storeAfter = storeTrace caps traceID description inputVarName inputDval state }
 
 
 /// A CLI tracer that replays a stored log: every effectful call whose `(process, ordinal)` the
@@ -1553,11 +1586,12 @@ let createReplayTracer
       { executionTracingFor state System.Guid.Empty with
           forProcess = tracingFor System.Guid.Empty }
     storeTraceResults =
-      fun exeState ->
-        storeTrace caps traceID description inputVarName inputDval state exeState
+      storeTrace caps traceID description inputVarName inputDval state 0
     // A resume's stored log is the recorded run's until the resume ends and rewrites it, so
     // nothing is added to it on the way.
-    flushSoFar = fun from -> from }
+    flushSoFar = fun from -> from
+    storeAfter =
+      fun _ -> storeTrace caps traceID description inputVarName inputDval state 0 }
 
 
 /// One frame the replay walked: what made it, what it runs, and what it was given.
@@ -1872,4 +1906,5 @@ let createViewTracer
   { enabled = false
     storeTraceResults = fun _ -> ()
     flushSoFar = fun from -> from
+    storeAfter = fun _ _ -> ()
     executionTracing = viewTracing () }

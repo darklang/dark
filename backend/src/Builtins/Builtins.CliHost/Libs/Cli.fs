@@ -1028,19 +1028,19 @@ let unannounced () : Recording =
 /// Write a recorded run's log as it goes, once a second, so `dark traces follow` and
 /// `traces show` can read a long run before it ends, and print <param slowNotice> at the first
 /// second. A run under a second writes and prints nothing until it ends. Answers what stops it,
-/// which waits for a write in progress.
+/// which waits for a write in progress and answers how many calls are stored.
 let private flushWhileRunning
   (tracer : Tracing.T)
   (slowNotice : Option<string>)
-  : unit -> Task =
+  : unit -> Task<int> =
   let flushing = new System.Threading.CancellationTokenSource()
-  let rec flushEverySecond (from : int) (notice : Option<string>) : Task =
+  let rec flushEverySecond (from : int) (notice : Option<string>) : Task<int> =
     Task
       .Delay(1000, flushing.Token)
       .ContinueWith(
         (fun (waited : Task) ->
           if waited.IsCanceled then
-            Task.CompletedTask
+            Task.FromResult from
           else
             // under the lock that stopping takes, so nothing prints once the run has ended
             notice
@@ -1194,7 +1194,7 @@ let executeWith
     let stopFlushing =
       match executionId with
       | Some _ -> flushWhileRunning tracer recording.slowNotice
-      | None -> fun () -> Task.CompletedTask
+      | None -> fun () -> Task.FromResult 0
 
     match mod'.exprs with
     | [] ->
@@ -1282,7 +1282,7 @@ let executeWith
             | Error _ as failed -> return failed
             | Ok _ -> return! runInOrder runEntry exprInstrs
           with ex ->
-            do! stopFlushing ()
+            let! _ = stopFlushing ()
             executionId
             |> Option.iter (fun id ->
               if LibDB.Traces.Foreground.clear id then
@@ -1296,7 +1296,7 @@ let executeWith
                 LibDB.Traces.setStatus id status)
             return raise ex
         }
-      do! stopFlushing ()
+      let! stored = stopFlushing ()
       // A run a suspend took out of the foreground stores nothing more: the log and the row are
       // what the suspend left, for `resume`. A resume refused at a step it cannot reproduce is
       // left as it was too, log and status: storing would write the replayed prefix over the
@@ -1310,7 +1310,7 @@ let executeWith
         match refused, executionId, priorStatus with
         | Some _, Some id, Some prior -> LibDB.Traces.setStatus id prior
         | _ ->
-          tracer.storeTraceResults state
+          tracer.storeAfter stored state
           // What it answered, beside what it was given: the two halves a run's row is
           // for. A run that failed has no answer to record. Prepared first, like everything
           // else stored: a script can hand back an ephemeral blob.
