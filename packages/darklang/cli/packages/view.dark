@@ -445,12 +445,9 @@ let entityRows(branchId: Uuid, location: PackageLocation, tests: Tests): List<St
 
       let prettyPrinted = PrettyPrinter.ProgramTypes.packageFn(ctx, item.entity)
       let highlighted = SyntaxHighlighting.highlightCode(prettyPrinted)
-      let hash = LanguageTools.ProgramTypes.hashToString(item.entity.hash)
-      let permissionLines = Permissions.Command.policyLinesForHash(hash)
-      let compileLines =
-        match Compiler.Builds.verdict(hash) with
-        | Some(verdict) -> [ $"dark compile: {verdict}" ]
-        | None -> []
+      let permissionLines =
+        Permissions.Command.policyLinesForHash(
+          LanguageTools.ProgramTypes.hashToString(item.entity.hash))
 
       Stdlib.List.flatten(
         [ deprecationHeaderRowsFor(
@@ -461,9 +458,7 @@ let entityRows(branchId: Uuid, location: PackageLocation, tests: Tests): List<St
 
           sourceRows(highlighted)
           [ "" ]
-          Stdlib.List.concat(permissionLines, compileLines)
-          |> Stdlib.List.map(Stdlib.Cli.UI.Colors.dimText)
-
+          permissionLines |> Stdlib.List.map(Stdlib.Cli.UI.Colors.dimText)
           if tests == Tests.Show then
             testRows(
               branchId,
