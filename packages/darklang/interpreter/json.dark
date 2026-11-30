@@ -184,6 +184,17 @@ let altJsonTree(ctx: Ctx, v: Dval): W =
   | _ -> Error(v)
 
 
+/// The fn behind <param method_> of the impl of trait <param traitName> for <param v>'s type.
+let ownImpl(ctx: Ctx, traitName: String, method_: String, v: Dval): Option<Int64> =
+  let trait_ = Eval.namedType(ctx, traitName)
+  ctx.impls
+  |> Stdlib.List.findFirst(fun((t, self, _)) -> t == trait_ && Types.fits(ctx, self, v))
+  |> Stdlib.Option.andThen(fun((_, _, methods)) ->
+    methods
+    |> Stdlib.List.findFirst(fun((m, _)) -> m == method_)
+    |> Stdlib.Option.map(fun((_, id)) -> id))
+
+
 /// <param v> as JSON, going by its declared type <param t>; Error is a value with no JSON form.
 let write(ctx: Ctx, noneAsNull: Bool, t: TypeRef, v: Dval): W =
   let t = unalias(ctx, t)
@@ -245,6 +256,11 @@ let write(ctx: Ctx, noneAsNull: Bool, t: TypeRef, v: Dval): W =
   | DEnum(h, caseName, fields) ->
     if Stdlib.Dict.get(ctx.namedTypes, "Darklang.Stdlib.AltJson.Json") == Some(h) then
       altJsonTree(ctx, v)
+    else if
+      h != ctx.wellKnown.option
+      && Stdlib.Option.isSome(ownImpl(ctx, "Darklang.Stdlib.Json.ToJson", "toJson", v))
+    then
+      viaToJson(ctx, v)
     else
       match optionOf(ctx, t, v) with
       | Some(inner) ->
@@ -277,39 +293,55 @@ let write(ctx: Ctx, noneAsNull: Bool, t: TypeRef, v: Dval): W =
                 Stdlib.List.map(Stdlib.List.zipShortest(fieldTypes, fields), fun((ft, x)) ->
                   write(ctx, noneAsNull, ft, x)))) ])
   | DRecord(_, values) ->
-    let (order, fieldType) =
-      match declOf(ctx, t) with
-      | Some((_, Record(declared), bindings)) ->
-        (
-          Stdlib.List.map(declared, fun f -> f.name),
-          (fun name ->
-             Stdlib.List.findFirst(declared, fun f -> f.name == name)
-             |> Stdlib.Option.map(fun f -> Types.substitute(bindings, f.typ))
-             |> Stdlib.Option.withDefault(unknown())))
-      | _ -> (Stdlib.Dict.keys(values), (fun _ -> unknown()))
-
-    let order =
-      if Stdlib.List.length(order) == Stdlib.Dict.size(values) then
-        order
-      else
-        Stdlib.Dict.keys(values)
-
-    order
-    |> Stdlib.List.filterMap(fun name ->
-      match Stdlib.Dict.get(values, name) with
-      | Some(x) ->
-        let ft = fieldType(name)
-        match optionOf(ctx, ft, x), x with
-        | Some(inner), DEnum(_, "None", _) ->
-          if Stdlib.Bool.not(noneAsNull) || writesNull(ctx, inner) then
-            None
-          else
-            Some((name, Ok("null")))
-        | Some(inner), DEnum(_, "Some", [y]) -> Some((name, write(ctx, noneAsNull, inner, y)))
-        | _ -> Some((name, write(ctx, noneAsNull, ft, x)))
-      | None -> Some((name, Error(v))))
-    |> object
+    match ownImpl(ctx, "Darklang.Stdlib.Json.ToJson", "toJson", v) with
+    | Some(_) -> viaToJson(ctx, v)
+    | None -> writeRecord(ctx, noneAsNull, t, v, values)
   | _ -> Error(v)
+
+
+/// <param v> written by its type's own `ToJson` impl.
+let viaToJson(ctx: Ctx, v: Dval): W =
+  match ownImpl(ctx, "Darklang.Stdlib.Json.ToJson", "toJson", v) with
+  | Some(id) ->
+    match Eval.callFn(ctx, id, [], [ v ]) with
+    | Ok(tree) -> altJsonTree(ctx, tree)
+    | Error(_) -> Error(v)
+  | None -> Error(v)
+
+
+let writeRecord(ctx: Ctx, noneAsNull: Bool, t: TypeRef, v: Dval, values: Dict<String, Dval>): W =
+  let (order, fieldType) =
+    match declOf(ctx, t) with
+    | Some((_, Record(declared), bindings)) ->
+      (
+        Stdlib.List.map(declared, fun f -> f.name),
+        (fun name ->
+           Stdlib.List.findFirst(declared, fun f -> f.name == name)
+           |> Stdlib.Option.map(fun f -> Types.substitute(bindings, f.typ))
+           |> Stdlib.Option.withDefault(unknown())))
+    | _ -> (Stdlib.Dict.keys(values), (fun _ -> unknown()))
+
+  let order =
+    if Stdlib.List.length(order) == Stdlib.Dict.size(values) then
+      order
+    else
+      Stdlib.Dict.keys(values)
+
+  order
+  |> Stdlib.List.filterMap(fun name ->
+    match Stdlib.Dict.get(values, name) with
+    | Some(x) ->
+      let ft = fieldType(name)
+      match optionOf(ctx, ft, x), x with
+      | Some(inner), DEnum(_, "None", _) ->
+        if Stdlib.Bool.not(noneAsNull) || writesNull(ctx, inner) then
+          None
+        else
+          Some((name, Ok("null")))
+      | Some(inner), DEnum(_, "Some", [y]) -> Some((name, write(ctx, noneAsNull, inner, y)))
+      | _ -> Some((name, write(ctx, noneAsNull, ft, x)))
+    | None -> Some((name, Error(v))))
+  |> object
 
 
 // -- reading JSON text, numbers kept as written --
@@ -323,11 +355,20 @@ type Node =
   | JObject(List<(String * Node)>)
 
 
+/// The text still to read, one codepoint per item.
 type Chars = List<String>
+
+
+/// What a read step gives: the node and what follows, or where reading stopped.
+type Step = Result<(Node * Chars), Chars>
 
 
 let isSpace(c: String): Bool =
   c == " " || c == "\n" || c == "\t" || c == "\r"
+
+
+let isDigit(c: String): Bool =
+  Stdlib.String.length(c) == 1 && Stdlib.String.contains("0123456789", c)
 
 
 /// <param cs> past whitespace and `//` or `/* */` comments, as F#'s reader skips them.
@@ -355,12 +396,15 @@ let blockEnd(cs: Chars): Chars =
 
 let hexValue(cs: Chars): Option<Int64> =
   let digits = "0123456789abcdef"
-  Stdlib.List.fold(cs, Some(0), fun(acc, c) ->
-    match acc with
-    | Some(n) ->
-      let i = Builtins.indexOf(digits, Stdlib.String.toLowercase(c))
-      if i >= 0 && Stdlib.String.length(c) == 1 then Some(n * 16 + i) else None
-    | None -> None)
+  if Stdlib.List.length(cs) != 4 then
+    None
+  else
+    Stdlib.List.fold(cs, Some(0), fun(acc, c) ->
+      match acc with
+      | Some(n) ->
+        let i = Builtins.indexOf(digits, Stdlib.String.toLowercase(c))
+        if i >= 0 && Stdlib.String.length(c) == 1 then Some(n * 16 + i) else None
+      | None -> None)
 
 
 let codepointText(n: Int64): Option<String> =
@@ -369,62 +413,139 @@ let codepointText(n: Int64): Option<String> =
   |> Stdlib.Option.map(fun c -> Stdlib.String.fromChar(c))
 
 
-let readString(cs: Chars, acc: List<String>): Option<(String * Chars)> =
+/// Whether <param c> is a control character, which a JSON string can't hold unescaped.
+let isControl(c: String): Bool =
+  match Stdlib.String.toCodepoints(c) with
+  | [cp] -> cp < 32u32
+  | _ -> false
+
+
+let readString(cs: Chars, acc: List<String>): Result<(String * Chars), Chars> =
   match cs with
-  | [] -> None
-  | ["\"", ...rest] -> Some((Stdlib.String.join(Stdlib.List.reverse(acc), ""), rest))
+  | [] -> Error(cs)
+  | ["\"", ...rest] -> Ok((Stdlib.String.join(Stdlib.List.reverse(acc), ""), rest))
   | ["\\", e, ...rest] ->
-    if e == "n" then
-      readString(rest, [ "\n", ...acc ])
-    else if e == "t" then
-      readString(rest, [ "\t", ...acc ])
-    else if e == "r" then
-      readString(rest, [ "\r", ...acc ])
-    else if e == "b" then
-      codepointText(8) |> Stdlib.Option.andThen(fun t -> readString(rest, [ t, ...acc ]))
-    else if e == "f" then
-      codepointText(12) |> Stdlib.Option.andThen(fun t -> readString(rest, [ t, ...acc ]))
-    else if e == "/" || e == "\\" || e == "\"" then
-      readString(rest, [ e, ...acc ])
-    else if e == "u" then
-      let digits = Stdlib.List.take(rest, 4)
-      let after = Stdlib.List.drop(rest, 4)
-      match hexValue(digits) with
-      | Some(hi) ->
-        if hi >= 55296 && hi < 56320 then
-          match after with
-          | ["\\", "u", ...more] ->
-            match hexValue(Stdlib.List.take(more, 4)) with
-            | Some(lo) ->
-              codepointText(65536 + (hi - 55296) * 1024 + (lo - 56320))
-              |> Stdlib.Option.andThen(fun t ->
-                readString(Stdlib.List.drop(more, 4), [ t, ...acc ]))
-            | None -> None
-          | _ -> None
-        else
-          codepointText(hi) |> Stdlib.Option.andThen(fun t -> readString(after, [ t, ...acc ]))
-      | None -> None
-    else
-      None
-  | [c, ...rest] -> readString(rest, [ c, ...acc ])
+    let simple =
+      if e == "n" then
+        Some("\n")
+      else if e == "t" then
+        Some("\t")
+      else if e == "r" then
+        Some("\r")
+      else if e == "b" then
+        codepointText(8)
+      else if e == "f" then
+        codepointText(12)
+      else if e == "/" || e == "\\" || e == "\"" then
+        Some(e)
+      else
+        None
+
+    match simple with
+    | Some(t) -> readString(rest, [ t, ...acc ])
+    | None ->
+      if e == "u" then
+        let after = Stdlib.List.drop(rest, 4)
+        match hexValue(Stdlib.List.take(rest, 4)) with
+        | Some(hi) ->
+          if hi >= 55296 && hi < 56320 then
+            match after with
+            | ["\\", "u", ...more] ->
+              match hexValue(Stdlib.List.take(more, 4)) with
+              | Some(lo) ->
+                match codepointText(65536 + (hi - 55296) * 1024 + (lo - 56320)) with
+                | Some(t) -> readString(Stdlib.List.drop(more, 4), [ t, ...acc ])
+                | None -> Error(more)
+              | None -> Error(more)
+            | _ -> Error(after)
+          else
+            match codepointText(hi) with
+            | Some(t) -> readString(after, [ t, ...acc ])
+            | None -> Error(rest)
+        | None -> Error(rest)
+      else
+        Error([ e, ...rest ])
+  | [c, ...rest] -> if isControl(c) then Error(cs) else readString(rest, [ c, ...acc ])
 
 
-let isNumberChar(c: String): Bool =
-  Stdlib.String.contains("0123456789+-.eE", c) && Stdlib.String.length(c) == 1
+let digits(cs: Chars): (List<String> * Chars) =
+  let ds = Stdlib.List.takeWhile(cs, fun x -> isDigit(x))
+  (ds, Stdlib.List.drop(cs, Stdlib.List.length(ds)))
 
 
-let readWord(cs: Chars, word: String, node: Node): Option<(Node * Chars)> =
-  let n = Stdlib.String.length(word)
-  if Stdlib.String.join(Stdlib.List.take(cs, n), "") == word then
-    Some((node, Stdlib.List.drop(cs, n)))
-  else
-    None
+/// A number as JSON writes them: `-`, then `0` or digits not starting with 0, an optional
+/// fraction and an optional exponent.
+let readNumber(cs: Chars): Step =
+  let (sign, afterSign) =
+    match cs with
+    | ["-", ...rest] -> ([ "-" ], rest)
+    | _ -> ([], cs)
+
+  let intPart =
+    match afterSign with
+    | ["0", ...rest] -> Ok(([ "0" ], rest))
+    | _ ->
+      match digits(afterSign) with
+      | [], _ -> Error(afterSign)
+      | ds, rest -> Ok((ds, rest))
+
+  match intPart with
+  | Error(at) -> Error(at)
+  | Ok((ints, afterInt)) ->
+    let frac =
+      match afterInt with
+      | [".", ...rest] ->
+        match digits(rest) with
+        | [], _ -> Error(rest)
+        | ds, more -> Ok(([ ".", ...ds ], more))
+      | _ -> Ok(([], afterInt))
+
+    match frac with
+    | Error(at) -> Error(at)
+    | Ok((fracPart, afterFrac)) ->
+      let exp =
+        match afterFrac with
+        | [e, ...rest] ->
+          if e == "e" || e == "E" then
+            let (expSign, afterExpSign) =
+              match rest with
+              | ["+", ...more] -> ([ "+" ], more)
+              | ["-", ...more] -> ([ "-" ], more)
+              | _ -> ([], rest)
+
+            match digits(afterExpSign) with
+            | [], _ -> Error(afterExpSign)
+            | ds, more -> Ok((Stdlib.List.flatten([ [ e ], expSign, ds ]), more))
+          else
+            Ok(([], afterFrac))
+        | [] -> Ok(([], afterFrac))
+
+      match exp with
+      | Error(at) -> Error(at)
+      | Ok((expPart, rest)) ->
+        Ok(
+          (
+            Node.JNumber(
+              Stdlib.String.join(Stdlib.List.flatten([ sign, ints, fracPart, expPart ]), "")),
+            rest))
 
 
-let readValue(cs: Chars): Option<(Node * Chars)> =
+let readWord(cs: Chars, word: String, node: Node): Step =
+  let expected = Stdlib.List.map(Stdlib.String.toList(word), fun c -> Stdlib.String.fromChar(c))
+  matchWord(cs, expected, node)
+
+
+let matchWord(cs: Chars, expected: List<String>, node: Node): Step =
+  match expected, cs with
+  | [], _ -> Ok((node, cs))
+  | [e, ...es], [c, ...rest] -> if e == c then matchWord(rest, es, node) else Error(cs)
+  | _, [] -> Error(cs)
+
+
+let readValue(cs: Chars): Step =
   let all = skip(cs)
   match all with
-  | [] -> None
+  | [] -> Error(all)
   | [c, ...rest] ->
     if c == "n" then
       readWord(all, "null", Node.JNull)
@@ -433,74 +554,59 @@ let readValue(cs: Chars): Option<(Node * Chars)> =
     else if c == "f" then
       readWord(all, "false", Node.JBool(false))
     else if c == "\"" then
-      readString(rest, []) |> Stdlib.Option.map(fun((t, more)) -> (Node.JString(t), more))
+      readString(rest, []) |> Stdlib.Result.map(fun((t, more)) -> (Node.JString(t), more))
     else if c == "[" then
       readItems(skip(rest), [])
     else if c == "{" then
       readFields(skip(rest), [])
-    else if isNumberChar(c) then
-      let lexeme = Stdlib.List.takeWhile(all, fun x -> isNumberChar(x))
-      Some(
-        (
-          Node.JNumber(Stdlib.String.join(lexeme, "")),
-          Stdlib.List.drop(all, Stdlib.List.length(lexeme))))
+    else if c == "-" || isDigit(c) then
+      readNumber(all)
     else
-      None
+      Error(all)
 
 
-let readItems(cs: Chars, acc: List<Node>): Option<(Node * Chars)> =
+let readItems(cs: Chars, acc: List<Node>): Step =
   match cs with
   | ["]", ...rest] ->
     match acc with
-    | [] -> Some((Node.JArray([]), rest))
-    | _ -> None
+    | [] -> Ok((Node.JArray([]), rest))
+    | _ -> Error(cs)
   | _ ->
     match readValue(cs) with
-    | Some((v, more)) ->
+    | Ok((v, more)) ->
       match skip(more) with
-      | [",", ...next] ->
-        readItems(skip(next), [ v, ...acc ]) |> Stdlib.Option.andThen(fun r -> afterComma(r))
-      | ["]", ...next] -> Some((Node.JArray(Stdlib.List.reverse([ v, ...acc ])), next))
-      | _ -> None
-    | None -> None
+      | [",", ...next] -> readItems(skip(next), [ v, ...acc ])
+      | ["]", ...next] -> Ok((Node.JArray(Stdlib.List.reverse([ v, ...acc ])), next))
+      | other -> Error(other)
+    | Error(at) -> Error(at)
 
 
-/// A trailing comma, `[1,]`, is not JSON.
-let afterComma(r: (Node * Chars)): Option<(Node * Chars)> =
-  match r with
-  | JArray([]), _ -> None
-  | JObject([]), _ -> None
-  | _ -> Some(r)
-
-
-let readFields(cs: Chars, acc: List<(String * Node)>): Option<(Node * Chars)> =
+let readFields(cs: Chars, acc: List<(String * Node)>): Step =
   match cs with
   | ["}", ...rest] ->
     match acc with
-    | [] -> Some((Node.JObject([]), rest))
-    | _ -> None
+    | [] -> Ok((Node.JObject([]), rest))
+    | _ -> Error(cs)
   | ["\"", ...rest] ->
     match readString(rest, []) with
-    | Some((key, more)) ->
+    | Ok((key, more)) ->
       match skip(more) with
       | [":", ...afterColon] ->
         match readValue(afterColon) with
-        | Some((v, next)) ->
+        | Ok((v, next)) ->
           match skip(next) with
-          | [",", ...more2] ->
-            readFields(skip(more2), [ (key, v), ...acc ])
-            |> Stdlib.Option.andThen(fun r -> afterComma(r))
-          | ["}", ...more2] ->
-            Some((Node.JObject(Stdlib.List.reverse([ (key, v), ...acc ])), more2))
-          | _ -> None
-        | None -> None
-      | _ -> None
-    | None -> None
-  | _ -> None
+          | [",", ...more2] -> readFields(skip(more2), [ (key, v), ...acc ])
+          | ["}", ...more2] -> Ok((Node.JObject(Stdlib.List.reverse([ (key, v), ...acc ])), more2))
+          | other -> Error(other)
+        | Error(at) -> Error(at)
+      | other -> Error(other)
+    | Error(at) -> Error(at)
+  | _ -> Error(cs)
 
 
-/// <param text> as one JSON value, or None if it isn't JSON.
-let parseText(text: String): Option<Node> =
+/// <param text> as one JSON value; Error is the (line, column) where it stopped being JSON,
+/// both from 1.
+let parseText(text: String): Result<Node, (Int64 * Int64)> =
   let cs =
     Stdlib.String.toCodepoints(text)
     |> Stdlib.List.map(fun cp ->
@@ -509,11 +615,17 @@ let parseText(text: String): Option<Node> =
       |> Stdlib.Option.withDefault(""))
 
   match readValue(cs) with
-  | Some((node, rest)) ->
+  | Ok((node, rest)) ->
     match skip(rest) with
-    | [] -> Some(node)
-    | _ -> None
-  | None -> None
+    | [] -> Ok(node)
+    | other -> Error(positionOf(cs, other))
+  | Error(at) -> Error(positionOf(cs, at))
+
+
+/// The (line, column) of <param rest> within <param all>, both from 1.
+let positionOf(all: Chars, rest: Chars): (Int64 * Int64) =
+  Stdlib.List.take(all, Stdlib.List.length(all) - Stdlib.List.length(rest))
+  |> Stdlib.List.fold((1, 1), fun((l, c), ch) -> if ch == "\n" then (l + 1, 1) else (l, c + 1))
 
 
 // -- parsing --
@@ -855,7 +967,39 @@ let readOption(ctx: Ctx, t: TypeRef, inner: TypeRef, j: Node, path: Path): P =
   | _ -> read(ctx, inner, j, path) |> Stdlib.Result.map(fun v -> Eval.some(ctx, v))
 
 
+/// The `fromJson` fn of the FromJson impl for the type with hash <param h>.
+let fromJsonImpl(ctx: Ctx, h: String): Option<Int64> =
+  let trait_ = Eval.namedType(ctx, "Darklang.Stdlib.Json.FromJson")
+  ctx.impls
+  |> Stdlib.List.findFirst(fun((t, self, _)) ->
+    t == trait_
+    && (match self with
+        | Custom(x) -> Eval.resolveAlias(ctx, x) == h
+        | _ -> false))
+  |> Stdlib.Option.andThen(fun((_, _, methods)) ->
+    methods
+    |> Stdlib.List.findFirst(fun((m, _)) -> m == "fromJson")
+    |> Stdlib.Option.map(fun((_, id)) -> id))
+
+
 let readCustom(ctx: Ctx, t: TypeRef, j: Node, path: Path): P =
+  let own =
+    match t with
+    | TCustomType(name, _) ->
+      hashOfName(name)
+      |> Stdlib.Option.andThen(fun h -> fromJsonImpl(ctx, Eval.resolveAlias(ctx, h)))
+    | _ -> None
+
+  match own with
+  | Some(id) ->
+    let treeType = Eval.namedType(ctx, "Darklang.Stdlib.AltJson.Json")
+    match Eval.callFn(ctx, id, [], [ tree(ctx, treeType, j) ]) with
+    | Ok(DEnum(_, "Ok", [v])) -> Ok(v)
+    | _ -> cantMatch(ctx, t, j, path)
+  | None -> readDeclared(ctx, t, j, path)
+
+
+let readDeclared(ctx: Ctx, t: TypeRef, j: Node, path: Path): P =
   match declOf(ctx, t) with
   | Some((h, Record(declared), bindings)) ->
     match j with
@@ -958,10 +1102,13 @@ let typedEntries(): List<(String * TypedBuiltin)> =
          match types, args with
          | [t], [DString(text)] ->
            match parseText(text) with
-           | Some(j) ->
+           | Ok(j) ->
              match read(ctx, t, j, [ part(ctx, "Root", []) ]) with
              | Ok(v) -> Ok(Eval.ok(ctx, v))
              | Error(e) -> Ok(Eval.error(ctx, e))
-           | None ->
-             Ok(Eval.error(ctx, parseErrorOf(ctx, "NotJson", [ Dval.DInt64(0), Dval.DInt64(0) ])))
+           | Error((line, column)) ->
+             Ok(
+               Eval.error(
+                 ctx,
+                 parseErrorOf(ctx, "NotJson", [ Dval.DInt64(line), Dval.DInt64(column) ])))
          | _ -> Builtins.bad("jsonParse", args))) ]

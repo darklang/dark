@@ -1,0 +1,101 @@
+/// IEEE 754 bits of floats, in Dark: scaling by powers of two is exact, so a float is taken
+/// apart into sign, exponent and mantissa and put back without rounding.
+module Darklang.Interpreter.FloatBits
+
+/// 52 mantissa and 11 exponent bits for Float64, 23 and 8 for Float32.
+type Format =
+  { mantBits: Int64
+    expBits: Int64 }
+
+
+let float64(): Format =
+  Format { mantBits = 52, expBits = 11 }
+
+
+let float32(): Format =
+  Format { mantBits = 23, expBits = 8 }
+
+
+let u(n: Int64): UInt64 =
+  Stdlib.Int64.toUInt64(n) |> Stdlib.Option.withDefault(0u64)
+
+
+let i(n: UInt64): Int64 =
+  Stdlib.UInt64.toInt64(n) |> Stdlib.Option.withDefault(0)
+
+
+let pow2(n: Int64, acc: Float64): Float64 =
+  if n <= 0 then acc else pow2(n - 1, acc * 2.0)
+
+
+let bias(fmt: Format): Int64 =
+  (1 << fmt.expBits - 1) - 1
+
+
+let maxExp(fmt: Format): Int64 =
+  (1 << fmt.expBits) - 1
+
+
+/// <param a> (at least 1) scaled into [1, 2), and the exponent that took.
+let normalizeUp(a: Float64, e: Int64): (Float64 * Int64) =
+  if a >= 2.0 then normalizeUp(a / 2.0, e + 1) else (a, e)
+
+
+/// <param a> (below 1) scaled up towards [1, 2), stopping at the smallest normal exponent.
+let normalizeDown(a: Float64, e: Int64, minE: Int64): (Float64 * Int64) =
+  if a < 1.0 && e > minE then normalizeDown(a * 2.0, e - 1, minE) else (a, e)
+
+
+let place(fmt: Format, sign: Int64, e: Int64, m: Int64): UInt64 =
+  u(sign) << u(fmt.mantBits + fmt.expBits) | u(e) << u(fmt.mantBits) | u(m)
+
+
+let toBits(fmt: Format, f: Float64): UInt64 =
+  if f != f then
+    // .NET's NaN, which the F# builtins write
+    if fmt.mantBits == 52 then 18444492273895866368u64 else 4290772992u64
+  else
+    let negative = f < 0.0 || f == 0.0 && 1.0 / f < 0.0
+    let sign = if negative then 1 else 0
+    let a = if f < 0.0 then 0.0 - f else f
+    if a == 0.0 then
+      place(fmt, sign, 0, 0)
+    else if a * 2.0 == a then
+      place(fmt, sign, maxExp(fmt), 0)
+    else
+      let (up, e1) = normalizeUp(a, 0)
+      let (m, e) = normalizeDown(up, e1, 1 - bias(fmt))
+      if m < 1.0 then
+        // subnormal: the value is m * 2^(1 - bias)
+        place(fmt, sign, 0, Stdlib.Float64.truncate(m * pow2(fmt.mantBits, 1.0)))
+      else
+        place(
+          fmt,
+          sign,
+          e + bias(fmt),
+          Stdlib.Float64.truncate((m - 1.0) * pow2(fmt.mantBits, 1.0)))
+
+
+let scale(x: Float64, e: Int64): Float64 =
+  if e > 0 then
+    scale(x * 2.0, e - 1)
+  else if e < 0 then
+    scale(x / 2.0, e + 1)
+  else
+    x
+
+
+let fromBits(fmt: Format, bits: UInt64): Float64 =
+  let sign = i(bits >> u(fmt.mantBits + fmt.expBits) & 1u64)
+  let e = i(bits >> u(fmt.mantBits) & u(maxExp(fmt)))
+  let m = i(bits & u((1 << fmt.mantBits) - 1))
+  let mant = Stdlib.Int64.toFloat64(m) / pow2(fmt.mantBits, 1.0)
+  let magnitude =
+    if e == maxExp(fmt) then
+      if m == 0 then 1.0 / 0.0 else 0.0 / 0.0
+    else if e == 0 then
+      scale(mant, 1 - bias(fmt))
+    else
+      scale(1.0 + mant, e - bias(fmt))
+
+  if sign == 1 then magnitude * -1.0 else magnitude
