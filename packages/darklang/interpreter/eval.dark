@@ -286,10 +286,34 @@ let shapeOf(v: Dval): String =
   | DEnum(t, _, _) -> t
   | DList(_) -> "List"
   | DDict(_) -> "Dict"
-  | DTuple(_, _, rest) -> $"Tuple{Stdlib.List.length(rest) + 2}"
+  | DTuple(a, b, rest) ->
+    let inner = Stdlib.List.map([ a, b, ...rest ], fun x -> shapeOf(x)) |> Stdlib.String.join(", ")
+    $"Tuple({inner})"
   | DLambda(_) -> "Fn"
   | DFn(_) -> "Fn"
   | _ -> Types.named(v)
+
+
+/// Whether <param v> may join <param xs>: of the shape of its first item.
+let sameShapeAs(xs: List<Dval>, v: Dval): Result<Unit, Stop> =
+  match Stdlib.List.head(xs) with
+  | Some(first) ->
+    let expected = shapeOf(first)
+    if expected == shapeOf(v) then
+      Ok()
+    else
+      raise(RuntimeError.MismatchedData(expected, v))
+  | None -> Ok()
+
+
+/// The text <param k> is kept under in a dict, if it can be a key.
+let dictKey(k: Dval): Result<String, Stop> =
+  if hasFn(k) then
+    raise(RuntimeError.UnsupportedKey(k))
+  else if hasNaN(k) then
+    raise(RuntimeError.NaNKey(k))
+  else
+    Ok(Keys.keyOf(k))
 
 
 let sameShapes(vs: List<Dval>): Result<Unit, Stop> =
@@ -1110,12 +1134,71 @@ let badArg(
       badArg(ctx, types, substitute, rest, args)
     else
       Some((i, t, v))
+  | CheckSame(uses, rest) ->
+    match sameVarBreak(args, uses, "") with
+    | Some(found) -> Some(found)
+    | None -> badArg(ctx, types, substitute, rest, args)
   | CheckNamed(i, t, hash, rest) ->
     let v = argAt(args, i)
     if Types.fitsNamed(hash, v) then
       badArg(ctx, types, substitute, rest, args)
     else
       Some((i, if substitute then Types.substitute(types, t) else t, v))
+
+
+/// The first use of a shared type variable whose shape differs from the ones before it.
+let sameVarBreak(
+  args: Args,
+  uses: List<(Int64 * Int64 * TypeRef)>,
+  expected: String)
+  : Option<(Int64 * TypeRef * Dval)> =
+  match uses with
+  | [] -> None
+  | [(i, how, t), ...rest] ->
+    let v = argAt(args, i)
+    let sample =
+      if how == 0 then
+        Some(v)
+      else
+        match v with
+        | DList(items) -> Stdlib.List.head(items)
+        | _ -> None
+
+    match sample with
+    | Some(x) ->
+      let shape = shapeOf(x)
+      if expected == "" || expected == shape then
+        sameVarBreak(args, rest, shape)
+      else
+        Some((i, t, v))
+    | None -> sameVarBreak(args, rest, expected)
+
+
+/// Each type variable used by two or more of <param params>, directly or as a list's items.
+let sameVarChecks(
+  params: List<LanguageTools.ProgramTypes.PackageFn.Parameter>,
+  rest: Checks)
+  : Checks =
+  let uses =
+    params
+    |> Stdlib.List.indexedMap(fun(i, p) ->
+      match p.typ with
+      | TVariable(v) -> Some((v, (i, 0, p.typ)))
+      | TList(TVariable(v)) -> Some((v, (i, 1, p.typ)))
+      | _ -> None)
+    |> Stdlib.List.filterMap(fun x -> x)
+
+  let vars =
+    Stdlib.List.fold(uses, [], fun(acc, (v, _)) ->
+      if Stdlib.List.contains(acc, v) then acc else [ v, ...acc ])
+
+  Stdlib.List.fold(vars, rest, fun(acc, v) ->
+    let mine =
+      uses
+      |> Stdlib.List.filter(fun((u, _)) -> u == v)
+      |> Stdlib.List.map(fun((_, use)) -> use)
+
+    if Stdlib.List.length(mine) >= 2 then Checks.CheckSame(mine, acc) else acc)
 
 
 let isVariable(t: TypeRef): Bool =
@@ -1364,7 +1447,7 @@ let prepare(items: Items, policy: LanguageTools.Permissions.Policy): Ctx =
             arity = Stdlib.List.length(f.parameters)
             typeParams = f.typeParams
             params = Stdlib.List.map(f.parameters, fun p -> (p.name, p.typ))
-            checks = checksOf(names.types, f.parameters, 0, false)
+            checks = sameVarChecks(f.parameters, checksOf(names.types, f.parameters, 0, false))
             typedChecks = checksOf(names.types, f.parameters, 0, true)
             returnType = f.returnType
             checkReturn = Stdlib.Bool.not(isVariable(f.returnType))

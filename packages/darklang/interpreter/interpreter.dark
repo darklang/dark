@@ -534,6 +534,10 @@ type Checks =
   /// a record or enum type (not an alias): the arg must carry <param hash>
   | CheckNamed(index: Int64, typ: TypeRef, hash: String, rest: Checks)
 
+  /// params sharing a type variable: each (arg index, 0 for the arg itself or 1 for a list
+  /// arg's items) must agree in shape where it is known
+  | CheckSame(uses: List<(Int64 * Int64 * TypeRef)>, rest: Checks)
+
 
 /// What lowering needs to know about the items.
 type Names =

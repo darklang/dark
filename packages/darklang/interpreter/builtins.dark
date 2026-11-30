@@ -167,6 +167,7 @@ let modulo(args: Args): R =
   | A2(DInt128(a), DInt128(b)) -> Ok(Dval.DInt128(a % b))
   | A2(DUInt128(a), DUInt128(b)) -> Ok(Dval.DUInt128(a % b))
   | A2(DBigInt(a), DBigInt(b)) -> Ok(Dval.DBigInt(a % b))
+  | A2(DDecimal(a), DDecimal(b)) -> Ok(Dval.DDecimal(a % b))
   | _ -> bad("modulo", args)
 
 
@@ -184,6 +185,10 @@ let power(args: Args): R =
   | A2(DInt128(a), DInt128(b)) -> Ok(Dval.DInt128(a ** b))
   | A2(DUInt128(a), DUInt128(b)) -> Ok(Dval.DUInt128(a ** b))
   | A2(DBigInt(a), DBigInt(b)) -> Ok(Dval.DBigInt(a ** b))
+  | A2(DFloat32(a), DFloat32(b)) ->
+    Ok(
+      Dval.DFloat32(
+        Stdlib.Float32.fromFloat64(Stdlib.Float32.toFloat64(a) ** Stdlib.Float32.toFloat64(b))))
   | A2(DFloat64(a), DFloat64(b)) ->
     // a power of two is exact by scaling; darkc's `**` loses 2^-1074 to 0
     let n = Stdlib.Float64.truncate(b)
@@ -447,10 +452,22 @@ let intsToList(xs: Ints, acc: List<Dval>): List<Dval> =
   | ICons(x, rest) -> intsToList(rest, [ Dval.DInt64(x), ...acc ])
 
 
-let sortValues(items: List<Dval>): List<Dval> =
+let sortValues(items: List<Dval>): Result<List<Dval>, Stop> =
   match intRuns(items, Runs.RNil) with
-  | Some(runs) -> intsToList(sortRuns(true, runs), [])
-  | None -> sortDvals(items, fun(a, b) -> compare(a, b))
+  | Some(runs) -> Ok(intsToList(sortRuns(true, runs), []))
+  | None ->
+    match Stdlib.List.findFirst(items, fun x -> Eval.hasFn(x)) with
+    | Some(f) ->
+      Eval.raise(RuntimeError.Builtin("listSort", "Cannot sort " + Print.repr(Dict {}, f)))
+    | None -> Ok(sortDvals(items, fun(a, b) -> compare(a, b)))
+
+
+/// Each item's list, or None if an item is not a list.
+let listsOf(items: List<Dval>, acc: List<List<Dval>>): Option<List<List<Dval>>> =
+  match items with
+  | [] -> Some(Stdlib.List.reverse(acc))
+  | [DList(xs), ...rest] -> listsOf(rest, [ xs, ...acc ])
+  | _ -> None
 
 
 let ordering(name: String, args: Args): R =
@@ -656,7 +673,7 @@ let list(name: String): Builtin =
   | "listSort" ->
     (fun(_ctx, args) ->
        match args with
-       | A1(DList(items)) -> Ok(Dval.DList(sortValues(items)))
+       | A1(DList(items)) -> sortValues(items) |> Stdlib.Result.map(fun xs -> Dval.DList(xs))
        | _ -> bad(name, args))
   | "listUnique" ->
     (fun(_ctx, args) ->
@@ -682,6 +699,7 @@ let list(name: String): Builtin =
     (fun(_ctx, args) ->
        match args with
        | A3(DList(items), DInt64(i), v) ->
+         (Eval.sameShapeAs(items, v))?
          if i >= 0 && i < Stdlib.List.length(items) then
            Ok(
              Dval.DList(
@@ -709,28 +727,37 @@ let list(name: String): Builtin =
   | "listConcat" ->
     (fun(_ctx, args) ->
        match args with
-       | A2(DList(xs), DList(ys)) -> Ok(Dval.DList(Stdlib.List.concat(xs, ys)))
+       | A2(DList(xs), DList(ys)) ->
+         match Stdlib.List.head(ys) with
+         | Some(y) ->
+           (Eval.sameShapeAs(xs, y))?
+           Ok(Dval.DList(Stdlib.List.concat(xs, ys)))
+         | None -> Ok(Dval.DList(xs))
        | _ -> bad(name, args))
   | "listPrepend" ->
     (fun(_ctx, args) ->
        match args with
-       | A2(DList(xs), v) -> Ok(Dval.DList([ v, ...xs ]))
+       | A2(DList(xs), v) ->
+         (Eval.sameShapeAs(xs, v))?
+         Ok(Dval.DList([ v, ...xs ]))
        | _ -> bad(name, args))
   | "listAppend" ->
     (fun(_ctx, args) ->
        match args with
-       | A2(DList(xs), v) -> Ok(Dval.DList(Stdlib.List.append(xs, v)))
+       | A2(DList(xs), v) ->
+         (Eval.sameShapeAs(xs, v))?
+         Ok(Dval.DList(Stdlib.List.append(xs, v)))
        | _ -> bad(name, args))
   | "listFlatten" ->
     (fun(_ctx, args) ->
        match args with
        | A1(DList(xss)) ->
-         let flat = Stdlib.List.fold(xss, [], fun(acc, xs) ->
-           match xs with
-           | DList(items) -> Stdlib.List.concat(acc, items)
-           | _ -> acc)
-
-         Ok(Dval.DList(flat))
+         match listsOf(xss, []) with
+         | Some(lists) ->
+           let flat = Stdlib.List.flatten(lists)
+           (Eval.sameShapes(flat))?
+           Ok(Dval.DList(flat))
+         | None -> bad(name, args)
        | _ -> bad(name, args))
   | "listContains" ->
     (fun(_ctx, args) ->
@@ -804,7 +831,8 @@ let dict(name: String): Builtin =
     (fun(ctx, args) ->
        match args with
        | A2(DDict(d), k) ->
-         match Stdlib.Dict.get(d, Keys.keyOf(k)) with
+         let key = (Eval.dictKey(k))?
+         match Stdlib.Dict.get(d, key) with
          | Some((_, v)) -> Ok(Eval.some(ctx, v))
          | None -> Ok(Eval.none(ctx))
        | _ -> bad(name, args))
@@ -820,12 +848,16 @@ let dict(name: String): Builtin =
   | "dictRemove" ->
     (fun(_ctx, args) ->
        match args with
-       | A2(DDict(d), k) -> Ok(Dval.DDict(Stdlib.Dict.remove(d, Keys.keyOf(k))))
+       | A2(DDict(d), k) ->
+         let key = (Eval.dictKey(k))?
+         Ok(Dval.DDict(Stdlib.Dict.remove(d, key)))
        | _ -> bad(name, args))
   | "dictContainsKey" ->
     (fun(_ctx, args) ->
        match args with
-       | A2(DDict(d), k) -> bool(Stdlib.Dict.containsKey(d, Keys.keyOf(k)))
+       | A2(DDict(d), k) ->
+         let key = (Eval.dictKey(k))?
+         bool(Stdlib.Dict.containsKey(d, key))
        | _ -> bad(name, args))
   | "dictSize" ->
     (fun(_ctx, args) ->
@@ -1455,6 +1487,21 @@ let data(name: String): Builtin =
        match args with
        | A1(DFloat64(f)) -> Ok(Dval.DFloat64(Stdlib.Math.tan(f)))
        | _ -> bad(name, args))
+  | "mathCosh" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DFloat64(f)) -> Ok(Dval.DFloat64(Stdlib.Math.cosh(f)))
+       | _ -> bad(name, args))
+  | "mathSinh" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DFloat64(f)) -> Ok(Dval.DFloat64(Stdlib.Math.sinh(f)))
+       | _ -> bad(name, args))
+  | "mathTanh" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DFloat64(f)) -> Ok(Dval.DFloat64(Stdlib.Math.tanh(f)))
+       | _ -> bad(name, args))
   | _ ->
     if Stdlib.String.startsWith(name, "bigIntFrom") then
       (fun(_ctx, args) ->
@@ -2049,6 +2096,14 @@ let entries(): List<(String * Builtin)> =
 
       named("syscallGetpid", fun(_ctx, _args) -> Ok(Dval.DInt64(Builtin.syscallGetpid())))
 
+      named("syscallClockGettime", fun(ctx, args) ->
+        match args with
+        | A1(DInt64(clock)) ->
+          match Builtin.syscallClockGettime(clock) with
+          | Ok(b) -> okOf(ctx, Dval.DBytes(b))
+          | Error(e) -> errorOf(ctx, Dval.DInt64(e))
+        | _ -> bad("syscallClockGettime", args))
+
       named("printLine", fun(_ctx, args) ->
         match args with
         | A1(DString(s)) ->
@@ -2087,6 +2142,9 @@ let entries(): List<(String * Builtin)> =
       "mathSin"
       "mathCos"
       "mathTan"
+      "mathCosh"
+      "mathSinh"
+      "mathTanh"
       "bigIntFromInt8"
       "bigIntFromUInt8"
       "bigIntFromInt16"
@@ -2180,6 +2238,9 @@ let effects(): List<Gate.EffectRow> =
 
     Gate.EffectRow
       { name = "syscallGetpid", request = plain(LanguageTools.Permissions.Effect.Process) }
+
+    Gate.EffectRow
+      { name = "syscallClockGettime", request = plain(LanguageTools.Permissions.Effect.Clock) }
 
     Gate.EffectRow
       { name = "uuidGenerate", request = plain(LanguageTools.Permissions.Effect.Random) }
