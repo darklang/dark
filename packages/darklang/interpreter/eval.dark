@@ -619,6 +619,23 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
       | Some(e) -> stop(e)
       | None -> stop(RuntimeError.ValueNotFound($"#{id}"))
   | Unwrap(operand) -> unwrap(ctx, eval(ctx, frame, env, operand))
+  | UnwrapAs(operand, option) ->
+    let v = eval(ctx, frame, env, operand)
+    match v with
+    | DEnum(t, _, _) ->
+      if option && t == ctx.wellKnown.result then
+        stop(
+          RuntimeError.Builtin(
+            "?",
+            "`?` got a Result, but the enclosing function or lambda returns an Option"))
+      else if Stdlib.Bool.not(option) && t == ctx.wellKnown.option then
+        stop(
+          RuntimeError.Builtin(
+            "?",
+            "`?` got an Option, but the enclosing function or lambda returns a Result"))
+      else
+        unwrap(ctx, v)
+    | _ -> unwrap(ctx, v)
   | Seq(first, next) ->
     let v = eval(ctx, frame, env, first)
     match v with
@@ -1364,6 +1381,19 @@ let checksOf(
       | None -> Checks.Check(i, p.typ, checksOf(types, rest, i + 1, all))
 
 
+/// "Option" or "Result" when <param t> is one, for `?` in the fn's body.
+let returnsOf(wellKnown: WellKnown, names: Names, t: TypeRef): String =
+  match Types.namedHash(names.types, t) with
+  | Some(h) ->
+    if h == wellKnown.option then
+      "Option"
+    else if h == wellKnown.result then
+      "Result"
+    else
+      ""
+  | None -> ""
+
+
 /// The builtin <param fn> forwards to, if its body is just `Builtin.x(args in order)`.
 let forwardsTo(fn: PackageFn): Option<String> =
   match fn.body with
@@ -1453,7 +1483,8 @@ let prepare(items: Items, policy: LanguageTools.Permissions.Policy): Ctx =
             checkReturn = Stdlib.Bool.not(isVariable(f.returnType))
             returnNamed =
               Types.namedHash(names.types, f.returnType) |> Stdlib.Option.withDefault("")
-            body = Lower.fnBody(names, params, f.body)
+            body =
+              Lower.fnBody(names, params, returnsOf(items.wellKnown, names, f.returnType), f.body)
             forward = Stdlib.Dict.get(forwards, i) |> Stdlib.Option.map(fun((_, b)) -> b) }))
     |> fnTable
 
