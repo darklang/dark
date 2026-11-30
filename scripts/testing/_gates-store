@@ -1307,6 +1307,40 @@ gate_package_tests() {
 # DARK_FORMAT_ALL=1 also proves formatting is safe when packages/ isn't formatted: it formats a
 # copy, loads the copy into its own store, and requires every name to hash as it does from the
 # tree as written and a second run to change nothing. That is the check the sweep is made with.
+# Saves parse with the Dark parser (`Parse.parseForSave`); everything else, and every reload, with
+# the F# one. This checks they agree, tree and diagnostics, on every .dark file outside later/,
+# when a change touches either parser or the tree they build (DARK_PARSER_PARITY_ALL=1: always).
+gate_dark_parser_parity() {
+  set -euo pipefail
+  . scripts/formatting/_dark-format-scope
+
+  if [[ -z "${DARK_PARSER_PARITY_ALL:-}" ]] && changed=$(dark_format_changed_files) \
+    && ! grep -qE '^(packages/darklang/languageTools/parser/|packages/darklang/languageTools/writtenTypes\.dark$|backend/src/LibParser/|backend/src/Builtins/Builtins\.Language/Libs/Parser\.fs$)' <<<"$changed"; then
+    echo "dark-parser-parity: no parser change."
+    return 0
+  fi
+
+  HOME=$(realpath -m rundir/dark-parser-parity); export HOME; WORK="$HOME/.darklang"
+  rm -rf "$HOME"
+  mkdir -p "$WORK/logs"
+  scripts/testing/_copy-store "$WORK/data.db"
+  CLI=${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}
+  [[ $CLI = /* ]] || CLI=$PWD/$CLI
+  quietly "$CLI" permissions allow file read "$PWD" </dev/null
+
+  git ls-files '*.dark' | grep -v '^later/' | sed "s|^|$PWD/|" > "$WORK/files.txt"
+  "$CLI" run --no-trace Darklang.LanguageTools.Parser.Dark.Parity.main --list "$WORK/files.txt" \
+    </dev/null > "$WORK/logs/parity.log" 2>&1 || true
+  if grep -q '^files ' "$WORK/logs/parity.log" && ! grep -qvE '^(same |files |time: )' "$WORK/logs/parity.log"; then
+    echo "dark-parser-parity: $(grep '^files ' "$WORK/logs/parity.log")"
+    return 0
+  fi
+  echo "dark-parser-parity: the parsers disagree (TREE: the trees differ; DIAG: the diagnostics):"
+  grep -vE '^(same |time: )' "$WORK/logs/parity.log" | head -20
+  exit 1
+}
+
+
 gate_dark_format() {
   set -euo pipefail
   . scripts/formatting/_dark-format-scope
