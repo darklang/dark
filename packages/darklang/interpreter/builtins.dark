@@ -462,18 +462,17 @@ let unordered(v: Dval): Bool =
   | _ -> false
 
 
-let orderable(items: List<Dval>): Result<Unit, Stop> =
-  match Stdlib.List.findFirst(items, fun x -> unordered(x)) with
-  | Some(f) -> Eval.raise(RuntimeError.Builtin("listSort", "Cannot sort " + Print.repr(Dict {}, f)))
-  | None -> Ok()
+let cannotSort(v: Dval): Result<'a, Stop> =
+  Eval.raise(RuntimeError.Builtin("listSort", "Cannot sort " + Print.repr(Dict {}, v)))
 
 
 let sortValues(items: List<Dval>): Result<List<Dval>, Stop> =
   match intRuns(items, Runs.RNil) with
   | Some(runs) -> Ok(intsToList(sortRuns(true, runs), []))
   | None ->
-    (orderable(items))?
-    Ok(sortDvals(items, fun(a, b) -> compare(a, b)))
+    match Stdlib.List.findFirst(items, fun x -> unordered(x)) with
+    | Some(v) -> cannotSort(v)
+    | None -> Ok(sortDvals(items, fun(a, b) -> compare(a, b)))
 
 
 /// Each item's list, or None if an item is not a list.
@@ -617,8 +616,15 @@ let map2R(
 
 
 let sortByR(ctx: Ctx, f: Dval, items: List<Dval>): R =
-  let keys = (mapR(ctx, f, items, []))?
-  (orderable(keys))?
+  match mapR(ctx, f, items, []) with
+  | Ok(keys) ->
+    match Stdlib.List.findFirst(keys, fun x -> unordered(x)) with
+    | Some(k) -> cannotSort(k)
+    | None -> sortPairs(keys, items)
+  | Error(s) -> Error(s)
+
+
+let sortPairs(keys: List<Dval>, items: List<Dval>): R =
   Stdlib.List.zipShortest(keys, items)
   |> Stdlib.List.map(fun((k, x)) -> Dval.DTuple(k, x, []))
   |> (fun pairs ->
@@ -1926,7 +1932,7 @@ let unwrap(args: Args): R =
 
 let inspect(ctx: Ctx, args: Args): R =
   match args with
-  | A1(v) -> Ok(Dval.DString(Print.repr(ctx.typeNames, v)))
+  | A1(v) -> Eval.toR(Eval.inspectValue(ctx, v))
   | _ -> bad("toRepr", args)
 
 

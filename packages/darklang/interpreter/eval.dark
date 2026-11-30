@@ -607,6 +607,19 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
       match Stdlib.Dict.get(values, field) with
       | Some(fv) -> fv
       | None -> stop(RuntimeError.FieldNotFound(field))
+    | DTuple(a, b, rest) ->
+      // `(t).1` is a tuple's first item
+      if field == "1" then
+        a
+      else if field == "2" then
+        b
+      else
+        match Stdlib.Int64.parse(field) with
+        | Ok(n) ->
+          match Stdlib.List.getAt(rest, n - 3) with
+          | Some(x) -> x
+          | None -> stop(RuntimeError.FieldNotFound(field))
+        | Error(_) -> stop(RuntimeError.NotARecord(v))
     | DStop(_) -> v
     | _ -> stop(RuntimeError.NotARecord(v))
   | Update(record, updates) ->
@@ -1288,29 +1301,44 @@ let callFnTyped(
   : Dval =
   match findFn(ctx.fns, id) with
   | Some(entry) ->
-    let expected = Stdlib.List.length(entry.typeParams)
-    let given = Stdlib.List.length(typeArgs)
-    if given != expected then
-      stop(
-        RuntimeError.Builtin(
-          entry.hash,
-          $"expects {expected} type arguments, but got {given} type arguments"))
-    else if Stdlib.List.length(args) == entry.arity then
-      match entry.forward with
-      | Some(builtin) -> callBuiltin(ctx, builtin, argsOf(args))
-      | None ->
-        let types = Stdlib.List.zipShortest(entry.typeParams, typeArgs) |> Stdlib.Dict.fromList
-        let frame =
-          Frame { fn = entry.id, args = argsOf(args), boundImpls = boundImpls, types = types }
-
-        let generic = Stdlib.Dict.size(types) != 0
-        if generic then
-          runBody(ctx, entry, frame, true, entry.typedChecks)
-        else
-          runBody(ctx, entry, frame, false, entry.checks)
+    if Stdlib.List.length(typeArgs) != Stdlib.List.length(entry.typeParams) then
+      typeArgCountMismatch(entry, typeArgs)
     else
-      enter(ctx, entry, boundImpls, argsOf(args))
+      callFnTypedEntry(ctx, entry, typeArgs, boundImpls, args)
   | None -> stop(RuntimeError.FnNotFound($"#{id}"))
+
+
+let typeArgCountMismatch(entry: FnEntry, typeArgs: List<TypeRef>): Dval =
+  let expected = Stdlib.List.length(entry.typeParams)
+  let given = Stdlib.List.length(typeArgs)
+  stop(
+    RuntimeError.Builtin(
+      entry.hash,
+      $"expects {expected} type arguments, but got {given} type arguments"))
+
+
+let callFnTypedEntry(
+  ctx: Ctx,
+  entry: FnEntry,
+  typeArgs: List<TypeRef>,
+  boundImpls: List<BoundImpl>,
+  args: List<Dval>)
+  : Dval =
+  if Stdlib.List.length(args) == entry.arity then
+    match entry.forward with
+    | Some(builtin) -> callBuiltin(ctx, builtin, argsOf(args))
+    | None ->
+      let types = Stdlib.List.zipShortest(entry.typeParams, typeArgs) |> Stdlib.Dict.fromList
+      let frame =
+        Frame { fn = entry.id, args = argsOf(args), boundImpls = boundImpls, types = types }
+
+      let generic = Stdlib.Dict.size(types) != 0
+      if generic then
+        runBody(ctx, entry, frame, true, entry.typedChecks)
+      else
+        runBody(ctx, entry, frame, false, entry.checks)
+  else
+    enter(ctx, entry, boundImpls, argsOf(args))
 
 
 /// Every builtin call comes through here, so this is where effects are allowed or refused.
@@ -1351,6 +1379,25 @@ let builtinTable(entries: List<(Int64 * BuiltinEntry)>): BuiltinTable =
 
 
 /// A trait method with no impl recorded: the impl for the first argument's type.
+/// The impl of trait <param name> (by its well-known name) for <param v>, as the fn id of its
+/// <param method_>.
+let implFor(ctx: Ctx, name: String, method_: String, v: Dval): Option<Int64> =
+  let trait_ = namedType(ctx, name)
+  ctx.impls
+  |> Stdlib.List.findFirst(fun((t, self, _)) -> t == trait_ && Types.fits(ctx, self, v))
+  |> Stdlib.Option.andThen(fun((_, _, methods)) ->
+    methods
+    |> Stdlib.List.findFirst(fun((m, _)) -> m == method_)
+    |> Stdlib.Option.map(fun((_, id)) -> id))
+
+
+/// <param v> as `Stdlib.inspect` shows it: its type's Inspect impl, or its default form.
+let inspectValue(ctx: Ctx, v: Dval): Dval =
+  match implFor(ctx, "Darklang.Stdlib.Inspect", "inspect", v) with
+  | Some(id) -> callFnArgs(ctx, id, [], Args.A1(v))
+  | None -> Dval.DString(Print.repr(ctx.typeNames, v))
+
+
 let callTraitMethod(ctx: Ctx, trait_: String, method_: String, args: List<Dval>): Dval =
   match args with
   | [first, ..._rest] ->
@@ -1364,7 +1411,11 @@ let callTraitMethod(ctx: Ctx, trait_: String, method_: String, args: List<Dval>)
 
     match found with
     | Some(id) -> callFnArgs(ctx, id, [], argsOf(args))
-    | None -> stop(RuntimeError.NoImpl(trait_, method_))
+    | None ->
+      if method_ == "display" then
+        inspectValue(ctx, first)
+      else
+        stop(RuntimeError.NoImpl(trait_, method_))
   | [] -> stop(RuntimeError.NoImpl(trait_, method_))
 
 
