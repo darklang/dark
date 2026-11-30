@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Write the darkc a recent release carries to <output>, when that release was built from the
+# same compiler pin and build script as this checkout:
+#   scripts/compiler/released <linux-x86_64|linux-aarch64|macos-arm64> <output>
+#
+# Fails when none was, so the caller builds it. It runs that release's dark, so the platform
+# must be this machine's.
+
+set -euo pipefail
+
+if [[ $# -ne 2 ]]; then
+  sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//' >&2
+  exit 1
+fi
+
+case "$1" in
+  linux-x86_64) RID=linux-musl-x64 BUILDER=build-static ;;
+  linux-aarch64) RID=linux-musl-arm64 BUILDER=build-static ;;
+  macos-arm64) RID=osx-arm64 BUILDER=build-macos ;;
+  *)
+    echo "No release carries a darkc for $1" >&2
+    exit 1
+    ;;
+esac
+
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+OUT="$(mkdir -p "$(dirname "$2")" && cd "$(dirname "$2")" && pwd)/$(basename "$2")"
+PIN_FILE=packages/darklang/compiler/darkc.dark
+pin() { sed -n 's/^val pinnedCommit = "\([0-9a-f]*\)"$/\1/p'; }
+PINNED=$(pin < "$DIR/$PIN_FILE")
+REPO=https://github.com/darklang/dark
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+# The five newest release tags, newest first, each with its commit. An annotated tag's commit
+# is on its `^{}` line, which comes after the tag's own.
+git ls-remote --tags "$REPO" 'v*' |
+  awk '{ t = substr($2, 11); if (substr(t, length(t) - 2) == "^{}") t = substr(t, 1, length(t) - 3)
+         commit[t] = $1 }
+       END { for (t in commit) print t, commit[t] }' |
+  grep -E '^v[0-9]+\.[0-9]+\.[0-9]+ ' | sed 's/^v//' |
+  sort -t. -k1,1nr -k2,2nr -k3,3nr | sed -n 1,5p > "$WORK/tags"
+
+while read -r version commit; do
+  tag="v$version"
+  raw="https://raw.githubusercontent.com/darklang/dark/$commit"
+  if [[ "$(curl -fsL "$raw/$PIN_FILE" | pin)" != "$PINNED" ]]; then
+    echo "$tag pins another compiler"
+    continue
+  fi
+  if ! curl -fsL "$raw/scripts/compiler/$BUILDER" | cmp -s - "$DIR/scripts/compiler/$BUILDER"; then
+    echo "$tag has another scripts/compiler/$BUILDER"
+    continue
+  fi
+  # missing while that release is still publishing, or if it never did
+  if ! curl -fsL -o "$WORK/dark.gz" "$REPO/releases/download/$tag/darklang-alpha-${commit:0:10}-$RID.gz"; then
+    echo "$tag has no $RID dark"
+    continue
+  fi
+  gunzip -f "$WORK/dark.gz"
+  chmod +x "$WORK/dark"
+  if "$WORK/dark" --write-compiler "$OUT" < /dev/null; then
+    echo "Took darkc from $tag"
+    "$OUT" --version < /dev/null
+    exit 0
+  fi
+  echo "$tag's dark carries no darkc"
+done < "$WORK/tags"
+
+echo "No recent release carries darkc $PINNED for $1"
+exit 1
