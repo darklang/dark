@@ -527,11 +527,18 @@ type FnEntry =
 
     body: Code
 
-    /// the builtin it forwards to, when its body is just `Builtin.x(args in order)`
-    forward: Option<Int64>
+    kind: EntryKind }
 
-    /// each fn-typed parameter whose result type has no type variable: (index, result type)
-    lambdaReturns: List<(Int64 * TypeRef)> }
+
+/// How a call of a fn runs, decided once so a call makes one match.
+type EntryKind =
+  /// its body is just `Builtin.x(args in order)`: that builtin's id
+  | Forwards(Int64)
+
+  | Runs
+
+  /// lambdas passed for these fn-typed parameters (index, result type) get their results checked
+  | RunsMarking(List<(Int64 * TypeRef)>)
 
 
 /// The parameter types a call checks, as a chain rather than a `List`: walking a `List` costs
