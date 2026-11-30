@@ -1,0 +1,155 @@
+/// Reads that stay in flight until their value is looked at, as F#'s do: an HTTP GET or HEAD
+/// with no body runs in a copy of this process and hands back a promise at once. Binding it,
+/// passing it, returning it or storing it doesn't wait; a value built around promises is a
+/// promise whose shell is that value, so a value that is not a promise holds none at its top
+/// level. Every place that looks at a value waits (<fn now>). Where there is no copy to make
+/// (the F# host), the read runs at once.
+module Darklang.Interpreter.Reads
+
+/// A promise is held as an enum of a type no package has, so the value type stays as it is.
+let promiseType(): String =
+  "(promise)"
+
+
+let isPromise(v: Dval): Bool =
+  match v with
+  | DEnum(t, _, _) -> t == promiseType()
+  | _ -> false
+
+
+/// Whether this host call is a read that can stay in flight.
+let deferrable(name: String, args: Args): Bool =
+  if name != "httpClientRequest" then
+    false
+  else
+    match args with
+    | AN([DString(method), _, _, DBytes(body), ...]) ->
+      let m = Stdlib.String.toUppercase(method)
+      (m == "GET" || m == "HEAD") && Stdlib.Bytes.length(body) == 0
+    | _ -> false
+
+
+/// <param run> in flight in a copy of this process; run here when no copy can be made.
+let start(ctx: Ctx, run: Unit -> Result<Dval, Stop>): Dval =
+  match Builtin.runtimeForkStart(fun () -> Exec.answerOf(ctx, run())) with
+  | Ok(token) -> Dval.DEnum(promiseType(), "Read", [ Dval.DInt64(token) ])
+  | Error(_) -> Eval.fromR(run())
+
+
+/// <param v>, waited for where it is a promise: a read lands as its value (or the error it
+/// raised), a shell as its value with the promises in it landed.
+let now(v: Dval): Dval =
+  if isPromise(v) then
+    match v with
+    | DEnum(_, "Read", [DInt64(token)]) ->
+      match Builtin.runtimeForkResult(token, -1) with
+      | Ok(Some(text)) -> Eval.fromR(Exec.fromAnswer(text))
+      | _ -> Eval.stop(RuntimeError.Builtin("httpClientRequest", "the read was stopped"))
+    | DEnum(_, _, [shell]) -> landed(shell)
+    | _ -> v
+  else
+    v
+
+
+let all(vs: List<Dval>, acc: List<Dval>): Result<List<Dval>, Dval> =
+  match vs with
+  | [] -> Ok(Stdlib.List.reverse(acc))
+  | [v, ...rest] ->
+    match now(v) with
+    | DStop(s) -> Error(Dval.DStop(s))
+    | x -> all(rest, [ x, ...acc ])
+
+
+/// <param shell> with the promises directly in it landed.
+let landed(shell: Dval): Dval =
+  match shell with
+  | DList(xs) ->
+    match all(xs, []) with
+    | Ok(ys) -> Dval.DList(ys)
+    | Error(s) -> s
+  | DTuple(a, b, rest) ->
+    match all([ a, b, ...rest ], []) with
+    | Ok([x, y, ...more]) -> Dval.DTuple(x, y, more)
+    | Ok(_) -> shell
+    | Error(s) -> s
+  | DEnum(t, c, fields) ->
+    match all(fields, []) with
+    | Ok(ys) -> Dval.DEnum(t, c, ys)
+    | Error(s) -> s
+  | DRecord(t, fields) ->
+    let pairs = Stdlib.Dict.toList(fields)
+    match all(Stdlib.List.map(pairs, fun((_, v)) -> v), []) with
+    | Ok(ys) ->
+      Dval.DRecord(
+        t,
+        Stdlib.Dict.fromList(Stdlib.List.zipShortest(Stdlib.List.map(pairs, fun((k, _)) -> k), ys)))
+    | Error(s) -> s
+  | DDict(entries) ->
+    match entriesLanded(Stdlib.Dict.toList(entries), []) with
+    | Ok(pairs) -> Dval.DDict(Stdlib.Dict.fromList(pairs))
+    | Error(s) -> s
+  | _ -> now(shell)
+
+
+let entriesLanded(
+  entries: List<(String * (Dval * Dval))>,
+  acc: List<(String * (Dval * Dval))>)
+  : Result<List<(String * (Dval * Dval))>, Dval> =
+  match entries with
+  | [] -> Ok(Stdlib.List.reverse(acc))
+  | [(key, (k, v)), ...rest] ->
+    match now(v) with
+    | DStop(s) -> Error(Dval.DStop(s))
+    | x -> entriesLanded(rest, [ (key, (k, x)), ...acc ])
+
+
+/// <param v> as it should be held: a promise of its own when a promise is directly in it.
+let hold(v: Dval): Dval =
+  let any =
+    match v with
+    | DList(xs) -> Stdlib.List.any(xs, fun x -> isPromise(x))
+    | DTuple(a, b, rest) ->
+      isPromise(a) || isPromise(b) || Stdlib.List.any(rest, fun x -> isPromise(x))
+    | DEnum(_, _, fields) -> Stdlib.List.any(fields, fun x -> isPromise(x))
+    | DRecord(_, fields) -> Stdlib.List.any(Stdlib.Dict.values(fields), fun x -> isPromise(x))
+    | DDict(entries) -> Stdlib.List.any(Stdlib.Dict.values(entries), fun((_, x)) -> isPromise(x))
+    | _ -> false
+
+  if any then Dval.DEnum(promiseType(), "Built", [ v ]) else v
+
+
+/// A builtin's args, waited for: a builtin looks at what it is given.
+let args(a: Args): Args =
+  match a with
+  | A0 -> a
+  | A1(x) ->
+    if isPromise(x) then
+      match now(x) with
+      | DStop(s) -> Args.AStop(Dval.DStop(s))
+      | y -> Args.A1(y)
+    else
+      a
+  | A2(x, y) ->
+    if isPromise(x) || isPromise(y) then
+      match all([ x, y ], []) with
+      | Ok([p, q]) -> Args.A2(p, q)
+      | Ok(_) -> a
+      | Error(s) -> Args.AStop(s)
+    else
+      a
+  | A3(x, y, z) ->
+    if isPromise(x) || isPromise(y) || isPromise(z) then
+      match all([ x, y, z ], []) with
+      | Ok([p, q, r]) -> Args.A3(p, q, r)
+      | Ok(_) -> a
+      | Error(s) -> Args.AStop(s)
+    else
+      a
+  | AN(xs) ->
+    if Stdlib.List.any(xs, fun x -> isPromise(x)) then
+      match all(xs, []) with
+      | Ok(ys) -> Args.AN(ys)
+      | Error(s) -> Args.AStop(s)
+    else
+      a
+  | AStop(_) -> a

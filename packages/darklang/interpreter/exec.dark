@@ -51,9 +51,12 @@ let handle(ctx: Ctx, id: Uuid, answer: Option<String>): Dval =
 let answerOf(ctx: Ctx, r: R): String =
   match r with
   | Ok(v) ->
-    match Wire.encode(v) with
-    | Some(text) -> "v" + text
-    | None -> "ea spawned process can't answer a function or a stream"
+    match Reads.now(v) with
+    | DStop(s) -> answerOf(ctx, Error(s))
+    | v ->
+      match Wire.encode(v) with
+      | Some(text) -> "v" + text
+      | None -> "ea spawned process can't answer a function or a stream"
   | Error(Raise(e)) -> "e" + Errors.toText(ctx.typeNames, e)
   | Error(Return(v)) -> answerOf(ctx, Ok(v))
 
@@ -385,6 +388,11 @@ let minChunkNs(): Int64 =
   2000000
 
 
+/// as F# does: two chunks a core, so one slow chunk doesn't leave the rest idle
+let chunksPerCore(): Int64 =
+  2
+
+
 let probeSize(): Int64 =
   8
 
@@ -495,7 +503,12 @@ let spread(
         let left = Stdlib.List.length(rest)
         let work = perItem * left
         let worth = work >= crossoverNs() && perItem > perAnswer * 4
-        let count = if worth then least(least(cores(), work / minChunkNs()), left) else 0
+        let count =
+          if worth then
+            least(least(cores() * chunksPerCore(), work / minChunkNs()), left)
+          else
+            0
+
         if count < 2 then
           run(ctx, rest) |> Stdlib.Result.map(fun ys -> Stdlib.List.flatten([ first, probed, ys ]))
         else

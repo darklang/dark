@@ -28,6 +28,10 @@ let named(v: Dval): String =
 
 
 let fits(ctx: Ctx, t: SelfType, v: Dval): Bool =
+  Reads.isPromise(v) || fitsNow(ctx, t, v)
+
+
+let fitsNow(ctx: Ctx, t: SelfType, v: Dval): Bool =
   match t with
   | Any -> true
   | Named(name) -> named(v) == name
@@ -150,12 +154,17 @@ let namedHash(
 
 let fitsNamed(hash: String, v: Dval): Bool =
   match v with
+  | DEnum(vh, _, _) when vh == Reads.promiseType() -> true
   | DRecord(vh, _) -> vh == hash
   | DEnum(vh, _, _) -> vh == hash
   | _ -> false
 
 
 let fitsType(ctx: Ctx, t: LanguageTools.ProgramTypes.TypeReference, v: Dval): Bool =
+  Reads.isPromise(v) || fitsTypeNow(ctx, t, v)
+
+
+let fitsTypeNow(ctx: Ctx, t: LanguageTools.ProgramTypes.TypeReference, v: Dval): Bool =
   match t with
   | TVariable(_) -> true
   | TUnit ->
