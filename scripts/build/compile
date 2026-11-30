@@ -236,7 +236,7 @@ def reload_all_packages(may_apply):
     return True
   if may_apply and not optimize and _reloadstamp.applied(inputs, apply_package_edits):
     return True
-  ok = run_backend(start, f"scripts/build/reload-packages {configuration}")
+  ok = run_backend(start, f"scripts/build/prepare-package-set {configuration}")
   if ok:
     _reloadstamp.record(inputs)
   return ok

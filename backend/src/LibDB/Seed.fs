@@ -67,7 +67,9 @@ let checkpointWal (dbPath : string) : unit =
 
 /// Export a seed database to the given output path: copy the full source DB, then strip everything
 /// that belongs to the machine that built it rather than to the package set (see the DELETEs below).
-let export (outputPath : string) : unit =
+/// <param cutAt> is the git commit the store was loaded at, or "" when nobody said; the seed's
+/// `store_meta` table records it with the op format and the build that cut it.
+let export (outputPath : string) (cutAt : string) : unit =
   LibExecution.PackageRefs.validate ()
 
   let sourcePath = LibConfig.Config.dbPath
@@ -146,6 +148,33 @@ let export (outputPath : string) : unit =
     + AppliedOps.reset
   Telemetry.count "sql.seed"
   cleanCmd.ExecuteNonQuery() |> ignore<int>
+
+  use stampCmd = conn.CreateCommand()
+  stampCmd.CommandText <-
+    """
+      CREATE TABLE IF NOT EXISTS store_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      DELETE FROM store_meta;
+      INSERT INTO store_meta (key, value) VALUES
+        ('format', $format), ('cut_at', $cutAt), ('kernel', $kernel), ('at', $at);
+      """
+  stampCmd.Parameters.AddWithValue(
+    "$format",
+    string LibSerialization.Binary.BaseFormat.CurrentVersion
+  )
+  |> ignore<SqliteParameter>
+  stampCmd.Parameters.AddWithValue("$cutAt", cutAt) |> ignore<SqliteParameter>
+  stampCmd.Parameters.AddWithValue("$kernel", LibConfig.Config.buildHash)
+  |> ignore<SqliteParameter>
+  stampCmd.Parameters.AddWithValue(
+    "$at",
+    System.DateTime.UtcNow.ToString(
+      "o",
+      System.Globalization.CultureInfo.InvariantCulture
+    )
+  )
+  |> ignore<SqliteParameter>
+  Telemetry.count "sql.seed"
+  stampCmd.ExecuteNonQuery() |> ignore<int>
 
   use vacuumCmd = conn.CreateCommand()
   vacuumCmd.CommandText <- "VACUUM;"

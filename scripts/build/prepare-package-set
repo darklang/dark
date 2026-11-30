@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+. ./scripts/devcontainer/_assert-in-container "$0" "$@"
+
+# Fill an empty store with the package set: the seed at the commit `package-set.txt` pins, or at
+# this branch's base on main, with the package files changed since applied on top. A full reload
+# of packages/ instead when the store isn't empty, the kernel changed since that commit, there is
+# no seed, or the edits can't be applied. Main's CI build always reloads: it cuts the seeds.
+
+set -euo pipefail
+
+PUBLISHED=""
+[[ "${1:-}" == "--published" ]] && PUBLISHED=--published
+
+DB="${HOME}/.darklang/${DARK_CONFIG_DB_NAME:-data.db}"
+LOG="${HOME}/.darklang/logs/packages.log"
+# What a reload reads besides packages/
+KERNEL=(backend ':!backend/tests' ':!backend/testfiles' scripts/build/reload-packages scripts/run-local-exec)
+
+reload() {
+  echo "packages: full reload: $1"
+  exec scripts/build/reload-packages $PUBLISHED
+}
+
+[[ "${CI:-}" != true || "${CIRCLE_BRANCH:-}" != main ]] || reload "main's build cuts the seed"
+ops=$(sqlite3 "$DB" "SELECT count(*) FROM package_ops" 2>/dev/null || echo 0)
+[[ "$ops" == 0 ]] || reload "the store already holds packages"
+
+pin=$(awk '$1 == "commit" { print $2 }' package-set.txt)
+if [[ -n "$pin" && "$pin" != unset ]]; then
+  base="$pin"
+else
+  base=$(scripts/fetch-seed --base 2> /dev/null) || reload "no seed on main for this branch's base"
+fi
+short=$(git rev-parse --short "$base" 2> /dev/null || echo "$base")
+
+kernel=$( (git diff --name-only "$base" -- "${KERNEL[@]}"; git ls-files --others --exclude-standard -- "${KERNEL[@]}") | head -n1) \
+  || reload "$short is not in this clone's history"
+[[ -z "$kernel" ]] || reload "the kernel changed since $short ($kernel)"
+
+dir=$(scripts/fetch-seed "$base") || reload "could not fetch the seed at $short"
+
+rm -f "$DB" "$DB-wal" "$DB-shm" "$DB.reload-stamp.json"
+cp "$dir/seed.db" "$DB"
+cp "$dir/package-sources.json" "$DB.package-sources.json"
+cp "$dir/package-ref-hashes.txt" backend/src/LibExecution/package-ref-hashes.txt
+
+if ! scripts/run-local-exec $PUBLISHED apply-package-edits > "$LOG" 2>&1; then
+  reload "applying the files changed since $short failed ($(grep '^packages: ' "$LOG" | tail -n1 || echo "see $LOG"))"
+fi
+echo "packages: from the seed at $short; $(grep '^packages: ' "$LOG" | tail -n1 | sed 's/^packages: //')"

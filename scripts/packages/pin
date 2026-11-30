@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+
+# Pin the package set to the seed at one main commit, in `package-set.txt`.
+#
+#   scripts/packages/pin <commit>   pin to that commit's seed (fetched, so it must exist)
+#   scripts/packages/pin head       pin to the newest seed on main
+#   scripts/packages/pin --show     what is pinned
+#   scripts/packages/pin --unset    back to the seed at the branch's base on main
+
+set -euo pipefail
+
+PINFILE=package-set.txt
+[[ -f "$PINFILE" ]] || { echo "pin: no $PINFILE (run from the repo root)" >&2; exit 2; }
+
+write() {
+  local tmp
+  tmp=$(mktemp)
+  awk -v v="$1" '$1 == "commit" { print "commit  " v; next } { print }' "$PINFILE" > "$tmp"
+  mv "$tmp" "$PINFILE"
+}
+
+case "${1:-}" in
+  --show) awk '$1 == "commit" { print $2 }' "$PINFILE" ;;
+  --unset) write unset ;;
+  ""|-h|--help) sed -n '3,8p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *)
+    if [[ "$1" == head ]]; then
+      main=$(git remote | while read -r r; do
+        [[ "$(git remote get-url "$r")" =~ darklang/dark(\.git)?$ ]] && echo "$r/main" && break
+      done || true)
+      [[ -n "$main" ]] || { echo "pin: no remote for darklang/dark" >&2; exit 1; }
+      c=$(scripts/fetch-seed --base "$main")
+    else
+      c=$(git rev-parse --verify "$1^{commit}")
+    fi
+    scripts/fetch-seed "$c" > /dev/null
+    write "$c"
+    echo "pinned to $(git log -1 --format='%h %s' "$c" | cut -c1-80)"
+    ;;
+esac

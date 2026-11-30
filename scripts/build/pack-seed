@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+
+# A seed for `scripts/fetch-seed`: the seed, the files it was loaded from, and the ref hashes.
+#
+#   scripts/build/pack-seed <seed.db> <out.tar.gz>
+
+set -euo pipefail
+
+seed="${1:?usage: pack-seed <seed.db> <out.tar.gz>}"
+out="${2:?usage: pack-seed <seed.db> <out.tar.gz>}"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+sqlite3 "$seed" "VACUUM INTO '$tmp/seed.db'"
+cp "$seed.package-sources.json" "$tmp/package-sources.json"
+cp backend/src/LibExecution/package-ref-hashes.txt "$tmp/"
+mkdir -p "$(dirname "$out")"
+tar czf "$out" -C "$tmp" seed.db package-sources.json package-ref-hashes.txt
+ls -lh "$out"

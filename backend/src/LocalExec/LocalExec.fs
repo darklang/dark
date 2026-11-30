@@ -195,11 +195,14 @@ module HandleCommand =
     with ex ->
       Error $"Migration failed: {ex.Message}"
 
-  let exportSeed (outputPath : string) : Result<unit, string> =
+  let exportSeed (outputPath : string) (cutAt : string) : Result<unit, string> =
     try
-      LibDB.Seed.export outputPath
+      LibDB.Seed.export outputPath cutAt
       let size = System.IO.FileInfo(outputPath).Length / 1024L / 1024L
       print $"Seed exported to {outputPath} ({size} MB)"
+      if PackageEdits.writeSeedRecord outputPath then
+        print
+          $"with the files it was loaded from, in {outputPath}.package-sources.json"
       Ok()
     with ex ->
       Error $"Export failed: {ex.Message}"
@@ -719,7 +722,12 @@ let main (args : string[]) : int =
     | [ "export-seed"; outputPath ] ->
       handleCommand
         $"Exporting seed to {outputPath}"
-        (HandleCommand.exportSeed outputPath)
+        (HandleCommand.exportSeed outputPath "")
+
+    | [ "export-seed"; outputPath; commit ] ->
+      handleCommand
+        $"Exporting seed to {outputPath}"
+        (HandleCommand.exportSeed outputPath commit)
 
     | [ "reachability" ] ->
       handleCommand
@@ -768,7 +776,7 @@ let main (args : string[]) : int =
       print "  apply-package-edits"
       print "  migrations run"
       print "  migrations list"
-      print "  export-seed <output-path>"
+      print "  export-seed <output-path> [<commit>]"
       print "  pm-sweep-blobs"
       print "  reachability"
       print "  raise-sites [--write <baseline>]"
