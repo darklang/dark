@@ -345,7 +345,7 @@ test onlyOldPinsAreRemoved =
     let _ =
       Stdlib.Cli.File.createSymlink($"{root}/111111111", $"{root}/444444444")
 
-    let removed = Compiler.Darkc.removeOldPins(root)
+    let removed = Stdlib.List.sort(Compiler.Darkc.removeOldPins(root))
     let _ = Stdlib.Cli.File.delete($"{root}/444444444")
     (
       removed,

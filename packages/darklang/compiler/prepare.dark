@@ -42,10 +42,9 @@ let dfAvailable(output: String): Option<Int64> =
 
 /// The bytes free where the compiler and its cache go: the nearest directory that exists.
 let availableDisk(): Option<Int64> =
-  let home = Stdlib.Cli.Env.home() |> Stdlib.Option.withDefault("/")
-
+  let darklang = Stdlib.Cli.Path.parent(Darkc.root())
   let dir =
-    [ Darkc.directory(), $"{home}/.darklang", home ]
+    [ Darkc.directory(), darklang, Stdlib.Cli.Path.parent(darklang) ]
     |> Stdlib.List.findFirst(fun d -> Stdlib.Cli.FileSystem.isDirectory(d))
     |> Stdlib.Option.withDefault("/")
 
