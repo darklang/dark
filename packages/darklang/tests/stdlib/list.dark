@@ -31,45 +31,6 @@ test map =
       Stdlib.List.map([], fun x -> x + 1) |> Stdlib.Test.equal([]) ])
 
 
-// A run nobody scheduled (this harness) spawns onto the shared scheduler.
-test parallelMap =
-  Stdlib.Test.all(
-    [ Stdlib.List.parallelMap([ 1, 2, 3 ], fun x -> x * 2)
-      |> Stdlib.Test.equal([ 2, 4, 6 ])
-
-      Stdlib.List.parallelMap([], fun x -> x) |> Stdlib.Test.equal([]) ])
-
-
-// Create more children than Scheduler.keepFinished retains. Their answers must
-// outlive their process rows so late awaits still succeed.
-test parallelMapOutlivesProcessTable =
-  Stdlib.List.parallelMap(Stdlib.List.range(1, 500), fun x -> x * 2)
-  |> Stdlib.Test.equal(
-    Stdlib.List.map(Stdlib.List.range(1, 500), fun x -> x * 2))
-
-
-// Every assertion above passes if `parallelMap` were `List.map` renamed, which is
-// what the name is for. This one cannot: each item counts the processes that have
-// NOT finished, and serial execution only ever sees itself and the CLI. Observed
-// concurrency rather than wall clock, so a loaded machine cannot fail it. Measured
-// both ways: against `List.map` every item reports exactly 2, and against
-// `parallelMap` the counts run 3 to 10.
-test parallelMapRunsConcurrently =
-  Stdlib.List.contains(
-    Stdlib.List.parallelMap(Stdlib.List.range(1, 8), fun i ->
-      let burn =
-        Stdlib.List.map(Stdlib.List.range(1, 30000), fun x -> x + 1)
-        |> Stdlib.List.length
-
-      let running =
-        Stdlib.List.filter(LanguageTools.Exec.list(), fun p ->
-          p.status != LanguageTools.Exec.Status.Done)
-
-      Stdlib.List.length(running) > 2),
-    true)
-  |> Stdlib.Test.equal(true)
-
-
 test concat =
   Stdlib.Test.all(
     [ Stdlib.List.concat([ 1, 2, 3 ], [ 4, 5, 6 ])

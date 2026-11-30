@@ -346,6 +346,7 @@ let private unusedAllowlist : Set<string> =
       "testGateWait"
       "testGateThreads"
       "testGateBlock"
+      "testBlockedConfigGet"
       "testTrace"
       "testRead"
       "testReadOf"

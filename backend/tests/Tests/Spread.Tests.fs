@@ -818,7 +818,7 @@ let private bufferedChunk (parent : RT.Tracing.Tracing) : RT.Tracing.ChunkTrace 
       | Seen.Noted h -> parent.noteFunction h
       | Seen.Entered h -> parent.enterFunction h
       | Seen.Left h -> parent.leaveFunction h
-  { tracing = tracing (); take = take }
+  { tracing = tracing (); take = take; mayRead = false }
 
 /// A recording tracer that keeps every hook it is called with, the frames numbered by first
 /// appearance (a root frame's id is random). The process it is first handed to logs; anything
@@ -1220,6 +1220,133 @@ let private fallbackIsPerProcess =
   }
 
 
+// -- Store reads in a chunk --
+
+/// A chunk reads the store only where the spread can check the store's version, as the CLI does.
+let private withStoreVersion (f : unit -> Task<'a>) : Task<'a> =
+  task {
+    let before = LibExecution.HostEvents.sources.storeVersion
+    LibExecution.HostEvents.sources.storeVersion <- Some DataVersion.current
+    try
+      return! f ()
+    finally
+      LibExecution.HostEvents.sources.storeVersion <- before
+  }
+
+let private storeReadsSpread =
+  testTask "a body that reads the store spreads and answers as serially" {
+    let state = executionStateFor pmPT false
+    LibDB.Config.set "test.spread.read" "a"
+    let code =
+      "Stdlib.List.map(Stdlib.List.range(1, 30), fun i -> (i, Builtin.testBlockedConfigGet(0, \"test.spread.read\")))"
+    let! instrs = instrsFor code
+    let! ((spread, started), fellBack) =
+      withStoreVersion (fun () ->
+        delta (fallbacks state) (fun () ->
+          delta (spreads state) (fun () -> runInstrs state true instrs)))
+    let! serial = runInstrs state false instrs
+    Trace.take () |> ignore<List<string>>
+    LibDB.Config.unset "test.spread.read"
+    Expect.equal started 1L "it spread"
+    Expect.equal fellBack 0L "and no chunk fell back"
+    Expect.equal (expectOk spread) (expectOk serial) "the same list"
+  }
+
+/// The race a store version is for. The first chunk reads only once the gate opens; by then a
+/// later chunk has read the old value and the store has the new one. Taken as it is, that is a
+/// new value before an old one, which no serial run gives. The probe answers after three
+/// elements, which run here, so the first chunk starts at index 3.
+let private commitWhileChunksRead =
+  testTask "a commit while chunks read gives an answer a serial run gives" {
+    let state = executionStateFor pmPT false
+    let key = "test.spread.race"
+    LibDB.Config.set key "old"
+    Trace.take () |> ignore<List<string>>
+    let code =
+      $"Stdlib.List.map(Stdlib.List.range(0, 10), fun i -> Builtin.testBlockedConfigGet((if i == 3 then 91 else 0), \"{key}\"))"
+    let! instrs = instrsFor code
+    let! (result, fellBack) =
+      withStoreVersion (fun () ->
+        delta (fallbacks state) (fun () ->
+          task {
+            let running = runInstrs state true instrs
+            // Three reads here, then one from a later chunk.
+            let deadline = System.DateTime.UtcNow.AddSeconds 30.0
+            let mutable seen = 0
+            while seen < 4 && System.DateTime.UtcNow < deadline do
+              seen <- seen + List.length (Trace.take ())
+              do! Task.Delay 5
+            LibDB.Config.set key "new"
+            TestUtils.LibTest.Gates.release 91L
+            return! running
+          }))
+    Trace.take () |> ignore<List<string>>
+    LibDB.Config.unset key
+    let values =
+      match expectOk result with
+      | RT.DList(_, RT.Items items) ->
+        items
+        |> List.map (fun dv ->
+          match dv with
+          | RT.DEnum(_, _, _, "Some", [ RT.DString v ]) -> v
+          | other -> failtest $"not a read value: {other}")
+      | other -> failtest $"not a list: {other}"
+    Expect.equal fellBack 1L "the chunk that read after the commit ran again here"
+    Expect.equal
+      values
+      (List.replicate 3 "old" @ List.replicate 8 "new")
+      "old up to where the chunks started, new from there, as serially"
+  }
+
+/// A recorded chunk logs its reads apart, and they get the spreading process's ordinals when it
+/// is taken.
+let private storeReadsRecordedAsSerial =
+  testTask
+    "a recorded run whose chunks read the store logs the reads a serial run logs" {
+    let (state : RT.ExecutionState) = executionStateFor pmPT false
+    LibDB.Config.set "test.spread.logged" "a"
+    let! instrs =
+      instrsFor
+        "Stdlib.List.map(Stdlib.List.range(1, 40), fun i -> (let _ = Builtin.testBlockedConfigGet(0, \"test.spread.logged\") in Stdlib.List.fold(Stdlib.List.range(1, 300), i, fun(a, x) -> a + x)))"
+    LibDB.Tracing.TraceDetail.set LibDB.Tracing.TraceDetail.On
+    try
+      let record (spread : bool) =
+        task {
+          let traceId = LibExecution.AnalysisTypes.TraceID.create ()
+          let tracer =
+            LibDB.Tracing.createCliTracer
+              RT.Tracing.defaultCaps
+              traceId
+              "spread test"
+              "expression"
+              RT.DUnit
+          let traced = { state with tracing = tracer.executionTracing }
+          let! ((result, moved), fellBack) =
+            withStoreVersion (fun () ->
+              delta (fallbacks state) (fun () ->
+                delta (spreads state) (fun () -> runInstrs traced spread instrs)))
+          tracer.storeTraceResults traced
+          let calls =
+            Sql.query
+              "SELECT fn_hash AS a, ord AS b FROM trace_fn_calls WHERE trace_id = @t ORDER BY seq"
+            |> Sql.parameters [ "t", Sql.string (string traceId) ]
+            |> Sql.executeRows (fun read -> read.string "a", read.int64 "b")
+          return result, moved, fellBack, calls
+        }
+      let! (r1, moved1, fellBack1, calls1) = record true
+      let! (r2, _, _, calls2) = record false
+      Expect.isGreaterThan moved1 0L "the recorded run spread"
+      Expect.equal fellBack1 0L "and read in its chunks"
+      Expect.equal (expectOk r1) (expectOk r2) "the same list"
+      Expect.equal (List.length calls1) 40 "every read was logged"
+      Expect.equal calls1 calls2 "the same reads, in order"
+    finally
+      Trace.take () |> ignore<List<string>>
+      LibDB.Config.unset "test.spread.logged"
+      LibDB.Tracing.TraceDetail.set LibDB.Tracing.TraceDetail.Off
+  }
+
+
 let tests =
   testSequenced (
     testList
@@ -1263,6 +1390,9 @@ let tests =
         visibleEffectStartsNothing
         packageFnsAnsweredByTheStore
         wrongPureFallsBack
+        storeReadsSpread
+        commitWhileChunksRead
+        storeReadsRecordedAsSerial
         countsAreExact
           "map"
           "Stdlib.List.map(Stdlib.List.range(1, 400), fun i -> Stdlib.String.join(Stdlib.List.map(Stdlib.List.range(1, 20), fun j -> Stdlib.display(i + j)), \",\"))"

@@ -82,7 +82,6 @@ Always give a value:
   Stdlib.String.split(s, ",")   Stdlib.String.join(xs, ",")   Stdlib.String.trim(s)
   Stdlib.List.contains(xs, x)   Stdlib.String.fromChar(c)   Stdlib.Json.serialize<Profile>(v)
   Stdlib.Int64.toFloat64(n)   Stdlib.Float64.round(x)            // round gives an Int64
-  Stdlib.List.parallelMap(xs, f)                                 // runs f concurrently
   Stdlib.Int64.random(1, 6)                                      // both ends included
   Stdlib.DateTime.now()   Stdlib.DateTime.subtractMs(later, earlier)    // gap in ms, an Int64
   Stdlib.Cli.Posix.sleep(1000.0)                                 // ms, as a Float64

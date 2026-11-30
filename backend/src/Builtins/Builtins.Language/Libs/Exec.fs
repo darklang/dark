@@ -206,7 +206,7 @@ let private noSuchProcess () : RuntimeError.Error =
   )
 
 /// Where the process behind a handle is: still in the scheduler's table, or gone from it with
-/// its answer kept until somebody takes it, which is what makes a long `List.parallelMap` work.
+/// its answer kept until somebody takes it, which is what makes a long `Exec.parallelMap` work.
 type private Found =
   | Running of Scheduler.Process
   | Finished of ExecutionResult

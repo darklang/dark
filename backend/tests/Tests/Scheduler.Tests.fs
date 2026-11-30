@@ -1658,7 +1658,7 @@ Stdlib.Exec.await(h)"""
   }
 
 /// Writes keep program order, in a map too: the second waits until the first is done. Only
-/// `List.parallelMap` (or `Exec.spawn` then `await`) overlaps them.
+/// `Exec.parallelMap` (or `Exec.spawn` then `await`) overlaps them.
 let private writesOverlapOnlyWhenAsked =
   testTask "writes run one after another unless spawned" {
     Gates.reset ()
@@ -1683,7 +1683,7 @@ let private writesOverlapOnlyWhenAsked =
             spawn
               root
               state
-              "Stdlib.List.parallelMap([ 73, 74 ], fun g -> Builtin.testGateWait(g))"
+              "Stdlib.Exec.parallelMap([ 73, 74 ], fun g -> Builtin.testGateWait(g))"
           let running = runOnThread root q
           waitFor "both writes at once" (fun () -> Gates.waiting () = [ 73L; 74L ])
           Gates.release 73L

@@ -676,15 +676,23 @@ module Races =
     | _ -> answer
 
 
-/// A spread chunk's hooks for this trace: loop passes and function spans of its own, with no
-/// lock, added to the trace and to the spreading process's `spans` when the chunk is taken.
+/// A spread chunk's hooks for this trace: loop passes, function spans and store reads of its own,
+/// with no lock, added to the trace and to the spreading process's `spans` when the chunk is
+/// taken. A read takes a slot when it is made and its ordinal when the chunk is taken, so the
+/// log numbers it as the spreading process would have.
 let private chunkOf
   (state : TracerState)
+  (pid : System.Guid)
   (spans : ProcessSpans)
   (parent : RT.Tracing.Tracing)
   : RT.Tracing.ChunkTrace =
   let passes = System.Collections.Generic.Dictionary<int64, int>()
   let own = ProcessSpans()
+  let reads =
+    ResizeArray<voption<struct (RT.FQFnName.FQFnName *
+    RT.Tracing.CallMeta *
+    NEList<RT.Dval> *
+    RT.Dval)>>()
   let rec tracing () : RT.Tracing.Tracing =
     { parent with
         storeFrameEntry =
@@ -698,8 +706,22 @@ let private chunkOf
         noteFunction = countCall own
         enterFunction = enter own
         leaveFunction = leave own
+        nextEffect =
+          fun () ->
+            reads.Add ValueNone
+            int64 (reads.Count - 1)
+        storeFnResult =
+          fun name meta args result ->
+            if meta.ord >= 0L then
+              reads[int meta.ord] <- ValueSome(struct (name, meta, args, result))
         forProcess = fun _ -> tracing () }
   let take _ _ =
+    for read in reads do
+      let ord = lock state.sync (fun () -> nextOrdinal state pid)
+      match read with
+      | ValueSome(struct (name, meta, args, result)) ->
+        parent.storeFnResult name { meta with ord = ord } args result
+      | ValueNone -> ()
     lock state.sync (fun () ->
       for KeyValue(key, n) in passes do
         state.loopPasses[key] <-
@@ -717,7 +739,7 @@ let private chunkOf
             { calls = span.cost.calls + chunk.cost.calls
               ticks = span.cost.ticks + chunk.cost.ticks
               slowest = max span.cost.slowest chunk.cost.slowest })
-  { tracing = tracing (); take = take }
+  { tracing = tracing (); take = take; mayRead = state.resuming = "" }
 
 
 let rec private executionTracingFor
@@ -795,7 +817,7 @@ let rec private executionTracingFor
                 state.replayEnded.Add pid |> ignore<bool>
                 RT.Tracing.ReplayStep.PerformOnwards))
       forProcess = executionTracingFor state
-      forChunk = fun () -> chunkOf state spans (executionTracingFor state pid) }
+      forChunk = fun () -> chunkOf state pid spans (executionTracingFor state pid) }
 
 
 /// What the run spent in each function, across its processes. A process's spans are its own, so

@@ -35,3 +35,40 @@ test stopAnUnknownHandle =
     Stdlib.Exec.cancel(h),
     Stdlib.Exec.kill(h))
   |> Stdlib.Test.equal((false, false, false, false))
+
+
+// A run nobody scheduled (this harness) spawns onto the shared scheduler.
+test parallelMap =
+  Stdlib.Test.all(
+    [ Stdlib.Exec.parallelMap([ 1, 2, 3 ], fun x -> x * 2)
+      |> Stdlib.Test.equal([ 2, 4, 6 ])
+
+      Stdlib.Exec.parallelMap([], fun x -> x) |> Stdlib.Test.equal([]) ])
+
+
+// Create more children than Scheduler.keepFinished retains. Their answers must
+// outlive their process rows so late awaits still succeed.
+test parallelMapOutlivesProcessTable =
+  Stdlib.Exec.parallelMap(Stdlib.List.range(1, 500), fun x -> x * 2)
+  |> Stdlib.Test.equal(
+    Stdlib.List.map(Stdlib.List.range(1, 500), fun x -> x * 2))
+
+
+// The two above pass if `parallelMap` were `List.map` renamed. This one cannot: each item
+// counts the processes that have NOT finished, and serial execution only ever sees itself
+// and the CLI. Observed concurrency rather than wall clock, so a loaded machine cannot fail
+// it.
+test parallelMapRunsConcurrently =
+  Stdlib.List.contains(
+    Stdlib.Exec.parallelMap(Stdlib.List.range(1, 8), fun i ->
+      let burn =
+        Stdlib.List.map(Stdlib.List.range(1, 30000), fun x -> x + 1)
+        |> Stdlib.List.length
+
+      let running =
+        Stdlib.List.filter(LanguageTools.Exec.list(), fun p ->
+          p.status != LanguageTools.Exec.Status.Done)
+
+      Stdlib.List.length(running) > 2),
+    true)
+  |> Stdlib.Test.equal(true)
