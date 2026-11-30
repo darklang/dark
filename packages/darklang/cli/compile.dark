@@ -245,14 +245,14 @@ let entry(name: String): Result<Run.Entry, String> =
       | None -> Ok(found)
 
 
-/// The access approved for the executable of <param found>, written where darkc reads it, or
-/// None when it needs nothing past what every executable has.
+/// The access approved for the executable of <param found>, written where darkc reads it: the
+/// file and its text. None when it needs nothing past what every executable has.
 let approvedPolicy(
   accountID: Option<Uuid>,
   name: String,
   found: Run.Entry,
   output: String)
-  : Result<Option<String>, String> =
+  : Result<Option<(String * String)>, String> =
   let hash =
     match found.hash with
     | Hash(h) -> h
@@ -271,8 +271,9 @@ let approvedPolicy(
     Stdlib.Json.checkedSerialize<LanguageTools.Permissions.Policy>(policy)
     |> Stdlib.Result.mapError(fun e -> Stdlib.display(e))
     |> Stdlib.Result.andThen(fun text ->
-      Stdlib.Cli.File.writeText(path, text) |> Stdlib.Result.mapError(fun e -> Stdlib.display(e)))
-    |> Stdlib.Result.map(fun _ -> Some(path))
+      Stdlib.Cli.File.writeText(path, text)
+      |> Stdlib.Result.map(fun _ -> Some((path, text)))
+      |> Stdlib.Result.mapError(fun e -> Stdlib.display(e)))
     |> Stdlib.Result.mapError(fun e -> $"Could not write {path}: {e}")
 
 
@@ -315,6 +316,34 @@ let defaultOutput(name: String): String =
   $"./{leaf}"
 
 
+/// What an executable's kept build is found by: the entry's hash and the access approved for it.
+let executableParts(hash: LanguageTools.ProgramTypes.Hash, approved: String): List<String> =
+  [ "entry", LanguageTools.ProgramTypes.hashToString(hash), approved ]
+
+
+val nothingSaid = Stdlib.Cli.Process.Output { exitCode = 0, stdout = "", stderr = "" }
+
+
+/// <param built> is darkc's output when the build at <param kept> was made just now.
+let sayReused(kept: String, built: Option<Stdlib.Cli.Process.Output>, verbosity: Int64): Unit =
+  if Stdlib.Option.isNone(built) && verbosity > 0 then
+    Stdlib.printErrorLine($"reusing {kept}")
+  else
+    ()
+
+
+let copyKept(
+  kept: String,
+  output: String,
+  built: Option<Stdlib.Cli.Process.Output>,
+  verbosity: Int64)
+  : Result<Stdlib.Cli.Process.Output, String> =
+  sayReused(kept, built, verbosity)
+  Stdlib.Cli.File.copy(kept, output)
+  |> Stdlib.Result.map(fun _ -> Stdlib.Option.withDefault(built, nothingSaid))
+  |> Stdlib.Result.mapError(fun e -> $"Could not write {output}: {Stdlib.display(e)}")
+
+
 /// Compile the package fn <param name> to an executable at <param output>.
 let executable(
   accountID: Option<Uuid>,
@@ -329,8 +358,26 @@ let executable(
     entry(name)
     |> Stdlib.Result.andThen(fun found ->
       approvedPolicy(accountID, name, found, output)
-      |> Stdlib.Result.andThen(fun policy ->
-        withServer(Compiler.Darkc.Job.Executable(found.hash, output, policy), verbosity)))
+      |> Stdlib.Result.andThen(fun approved ->
+        let policy = approved |> Stdlib.Option.map(fun((file, _)) -> file)
+        let parts =
+          executableParts(
+            found.hash,
+            approved
+            |> Stdlib.Option.map(fun((_, text)) -> text)
+            |> Stdlib.Option.withDefault(""))
+
+        Compiler.Builds.keep(parts, fun target ->
+          withServer(Compiler.Darkc.Job.Executable(found.hash, target, policy), verbosity))
+        |> Stdlib.Result.andThen(fun built ->
+          match built with
+          | Some(result) when result.exitCode != 0 -> Ok(result)
+          | _ ->
+            Compiler.Builds.recordVerdict(
+              LanguageTools.ProgramTypes.hashToString(found.hash),
+              "compiles")
+
+            copyKept(Compiler.Builds.path(parts), output, built, verbosity))))
     |> Stdlib.Result.map(fun result ->
       // stdout is the executable's path and nothing else, so a script can use it
       if result.exitCode == 0 && verbosity >= 0 then
@@ -348,6 +395,24 @@ let executable(
         { result with stderr = renderFailure(name, result.stderr) })
 
 
+/// Compile <param expr>, unless a build of it is kept and nothing it names has changed, and run it.
+let runExpression(expr: String, verbosity: Int64): Result<Stdlib.Cli.Process.Output, String> =
+  let parts = Stdlib.List.concat([ "expression", expr ], Compiler.Builds.referenced(expr))
+  Compiler.Builds.keep(parts, fun target ->
+    withServer(Compiler.Darkc.Job.Expression(expr, target), verbosity))
+  |> Stdlib.Result.andThen(fun built ->
+    match built with
+    | Some(result) when result.exitCode != 0 -> Ok(result)
+    | _ ->
+      let kept = Compiler.Builds.path(parts)
+      sayReused(kept, built, verbosity)
+      Stdlib.Cli.Process.run(kept, [])
+      |> Stdlib.Result.mapError(fun e -> Stdlib.display(e))
+      |> Stdlib.Result.map(fun ran ->
+        let compiled = Stdlib.Option.withDefault(built, nothingSaid)
+        { ran with stdout = compiled.stdout + ran.stdout, stderr = compiled.stderr + ran.stderr }))
+
+
 /// What `--check` says about one name.
 type Verdict =
   | Compiles
@@ -362,6 +427,9 @@ type Verdict =
 
 type CheckRow =
   { name: String
+
+    /// a fn's, so `dark view` can show the verdict
+    hash: Option<String>
 
     verdict: Verdict
 
@@ -379,9 +447,10 @@ let precheck(name: String): CheckRow =
   match LanguageTools.PackageManager.Function.find(branchId, location) with
   | None ->
     match LanguageTools.PackageManager.Value.find(branchId, location) with
-    | Some(_) -> CheckRow { name = name, verdict = Verdict.Compiles, effects = [] }
-    | None -> CheckRow { name = name, verdict = Verdict.NotFound, effects = [] }
+    | Some(_) -> CheckRow { name = name, hash = None, verdict = Verdict.Compiles, effects = [] }
+    | None -> CheckRow { name = name, hash = None, verdict = Verdict.NotFound, effects = [] }
   | Some(hash) ->
+    let hashText = Some(LanguageTools.ProgramTypes.hashToString(hash))
     let reasons = Compiler.Access.reasons(name, hash)
     let instance = Compiler.Access.blocking(reasons, Compiler.Access.Blocker.NeedsInstance)
     let unenforced = Compiler.Access.blocking(reasons, Compiler.Access.Blocker.NotEnforced)
@@ -392,15 +461,17 @@ let precheck(name: String): CheckRow =
     if Stdlib.Bool.not(Stdlib.List.isEmpty(instance)) then
       CheckRow
         { name = name
+          hash = hashText
           verdict = Verdict.Refused(Compiler.Access.Blocker.NeedsInstance, instance)
           effects = allowed }
     else if Stdlib.Bool.not(Stdlib.List.isEmpty(unenforced)) then
       CheckRow
         { name = name
+          hash = hashText
           verdict = Verdict.Refused(Compiler.Access.Blocker.NotEnforced, unenforced)
           effects = allowed }
     else
-      CheckRow { name = name, verdict = Verdict.Compiles, effects = allowed }
+      CheckRow { name = name, hash = hashText, verdict = Verdict.Compiles, effects = allowed }
 
 
 /// <param row> with darkc's answer for it.
@@ -485,6 +556,16 @@ let checkJsonLines(rows: List<CheckRow>): List<String> =
       CheckJson { name = row.name, status = status, detail = detail }))
 
 
+/// What `dark view` says about <param row>'s fn, when there's an answer to keep.
+let verdictText(row: CheckRow): Option<String> =
+  let (status, detail) = rowColumns(row)
+  match row.verdict with
+  | Compiles -> Some(status)
+  | Refused(_, _) -> Some($"{status} ({detail})")
+  | Fails(Some(_)) -> Some($"{status} ({detail})")
+  | _ -> None
+
+
 let checkOk(row: CheckRow): Bool =
   match row.verdict with
   | Compiles -> true
@@ -512,6 +593,12 @@ let check(names: List<String>, json: Bool): Result<Stdlib.Cli.Process.Output, St
 
   answered
   |> Stdlib.Result.map(fun rows ->
+    rows
+    |> Stdlib.List.iter(fun row ->
+      match row.hash, verdictText(row) with
+      | Some(hash), Some(text) -> Compiler.Builds.recordVerdict(hash, text)
+      | _ -> ())
+
     let lines = if json then checkJsonLines(rows) else checkLines(rows)
     Stdlib.Cli.Process.Output
       { exitCode = if Stdlib.List.all(rows, checkOk) then 0 else 1
@@ -583,7 +670,7 @@ let execute(state: AppState, args: List<String>): AppState =
     |> Stdlib.Result.andThen(fun request ->
       match request with
       | Executable(name, output) -> executable(state.accountID, name, output, verbosity)
-      | Run(expr) -> withServer(Compiler.Darkc.Job.Run(expr), verbosity)
+      | Run(expr) -> runExpression(expr, verbosity)
       | Check(names, json) -> check(names, json))
 
   match result with
