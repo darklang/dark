@@ -308,6 +308,33 @@ let testClockReading(ctx: Ctx, clock: Int64): R =
     | Error(e) -> Builtins.errorOf(ctx, Dval.DInt64(e))
 
 
+let hex(n: Int64, count: Int64, acc: String): String =
+  if count == 0 then
+    acc
+  else
+    let digit =
+      Stdlib.List.getAt(
+        [ "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f" ],
+        n % 16)
+      |> Stdlib.Option.withDefault("0")
+
+    hex(n / 16, count - 1, digit + acc)
+
+
+/// `Uuid.generateV7`: on a test clock its first 48 bits are that clock's milliseconds.
+let uuidV7(ctx: Ctx): R =
+  let fresh = Stdlib.Uuid.generateV7()
+  match ctx.testClock with
+  | None -> Ok(Dval.DUuid(fresh))
+  | Some((realtime, _)) ->
+    let ms = hex((realtime + Builtin.runtimeVirtualClock(0)) / 1000000, 12, "")
+    let rest = Stdlib.String.dropFirst($"{fresh}", 13)
+    let text = Stdlib.String.first(ms, 8) + "-" + Stdlib.String.dropFirst(ms, 8) + rest
+    match Stdlib.Uuid.parse(text) with
+    | Ok(u) -> Ok(Dval.DUuid(u))
+    | Error(_) -> Ok(Dval.DUuid(fresh))
+
+
 // -- the process list --
 
 /// `LanguageTools.Exec.list`: this process, and the copies it knows with whether each runs.
