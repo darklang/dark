@@ -219,6 +219,9 @@ type Code =
   /// an enum case whose fields are checked against their declared types
   | MakeEnumChecked(typeName: String, caseName: String, fields: List<(TypeRef * Code)>)
 
+  /// `self(args)`: the fn calling itself, without building a fn value first
+  | CallSelf(List<Code>)
+
 
 type Dval =
   | DUnit
@@ -428,6 +431,11 @@ type FnEntry =
     params: List<(String * TypeRef)>
 
     returnType: TypeRef
+
+    /// whether any parameter, or the result, has a type to check (not just type variables)
+    checkArgs: Bool
+
+    checkReturn: Bool
 
     body: Code
 

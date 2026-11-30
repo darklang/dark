@@ -313,6 +313,11 @@ let eval(ctx: Ctx, frame: Frame, env: Env, code: Code): R =
     | DInt64(x), DInt64(y) -> Ok(int64Op(op, x, y))
     | DFloat64(x), DFloat64(y) -> Ok(float64Op(op, x, y))
     | _ -> callBuiltin(ctx, id, [ a, b ])
+  | CallSelf(args) ->
+    let vs = (evalAll(ctx, frame, env, args))?
+    match frame.fn with
+    | Some(id) -> callFn(ctx, id, frame.boundImpls, vs)
+    | None -> raise(RuntimeError.NotYet("ESelf outside a fn"))
   | CallFn(id, bounds, args) ->
     let vs = (evalAll(ctx, frame, env, args))?
     callFn(ctx, id, resolveBounds(frame, bounds), vs)
@@ -736,7 +741,7 @@ let badArg(
   : Option<(String * TypeRef * Dval)> =
   match params, args with
   | [(name, t), ...ps], [v, ...vs] ->
-    let t = Types.substitute(types, t)
+    let t = if Stdlib.Dict.size(types) == 0 then t else Types.substitute(types, t)
     if Types.fitsType(ctx, t, v) then
       badArg(ctx, types, ps, vs)
     else
@@ -744,18 +749,41 @@ let badArg(
   | _ -> None
 
 
+let isVariable(t: TypeRef): Bool =
+  match t with
+  | TVariable(_) -> true
+  | _ -> false
+
+
 /// <param entry>'s body in <param frame>, with its args and result checked against the
 /// declared types, as the F# interpreter checks them.
 let runBody(ctx: Ctx, entry: FnEntry, frame: Frame): R =
-  match badArg(ctx, frame.types, entry.params, frame.args) with
+  let bad =
+    if entry.checkArgs then
+      badArg(ctx, frame.types, entry.params, frame.args)
+    else
+      None
+
+  match bad with
   | Some((name, t, v)) -> raise(RuntimeError.ArgTypeMismatch(entry.hash, name, t, v))
   | None ->
-    let result = (returned(eval(ctx, frame, Dict {}, entry.body)))?
-    let rt = Types.substitute(frame.types, entry.returnType)
-    if Types.fitsType(ctx, rt, result) then
-      Ok(result)
+    let result = returned(eval(ctx, frame, Dict {}, entry.body))
+    if entry.checkReturn then
+      match result with
+      | Ok(v) ->
+        let rt =
+          if Stdlib.Dict.size(frame.types) == 0 then
+            entry.returnType
+          else
+            Types.substitute(frame.types, entry.returnType)
+
+        if Types.fitsType(ctx, rt, v) then
+          result
+        else
+          raise(RuntimeError.ReturnTypeMismatch(entry.hash, rt, v))
+      | _ -> result
     else
-      raise(RuntimeError.ReturnTypeMismatch(entry.hash, rt, result))
+      result
 
 
 /// <fn callFn> with the callee's type params bound to <param typeArgs>.
@@ -911,6 +939,8 @@ let prepare(items: Items, policy: LanguageTools.Permissions.Policy): Ctx =
             typeParams = f.typeParams
             params = Stdlib.List.map(f.parameters, fun p -> (p.name, p.typ))
             returnType = f.returnType
+            checkArgs = Stdlib.List.any(f.parameters, fun p -> Stdlib.Bool.not(isVariable(p.typ)))
+            checkReturn = Stdlib.Bool.not(isVariable(f.returnType))
             body = Lower.fnBody(names, params, f.body)
             forward = Stdlib.Dict.get(forwards, i) |> Stdlib.Option.map(fun((_, b)) -> b) }))
     |> Stdlib.Dict.fromList

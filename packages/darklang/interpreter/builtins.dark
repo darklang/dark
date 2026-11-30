@@ -1133,7 +1133,9 @@ let isoOfTicks(ticks: Int64): String =
   let seconds = inDay / 10000000
   let fraction = inDay % 10000000
   let hms = pad(seconds / 3600, 2) + ":" + pad(seconds / 60 % 60, 2) + ":" + pad(seconds % 60, 2)
-  let frac = if fraction == 0 then "" else "." + pad(fraction, 7)
+  // the ISO text both parse carries milliseconds at most; finer ticks are dropped
+  let millis = fraction / 10000
+  let frac = if millis == 0 then "" else "." + pad(millis, 3)
   pad(year, 4) + "-" + pad(month, 2) + "-" + pad(day, 2) + "T" + hms + frac + "Z"
 
 

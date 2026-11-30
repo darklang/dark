@@ -489,6 +489,7 @@ let expr(names: Names, scope: Scope, e: PT): Code =
     match fnExpr with
     | EFnName(_, name, boundImpls, _) ->
       namedCall(names, name, boundImpls, typeArgs, all(names, scope, args))
+    | ESelf(_) -> Code.CallSelf(all(names, scope, args))
     | _ -> Code.Apply(expr(names, scope, fnExpr), all(names, scope, args))
   | EFnName(_, name, boundImpls, _) -> namedRef(names, name, boundImpls)
   | ERecordUpdate(_, record, updates) ->
