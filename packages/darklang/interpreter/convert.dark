@@ -53,7 +53,7 @@ let fromRT(v: RTDval): Dval =
 
 
 /// <param v> as a value of today's interpreter (`LanguageTools.RuntimeTypes.Dval`), for the
-/// errors it is shown in. A fn becomes a lambda with nothing closed over.
+/// errors it is shown in.
 let toRT(v: Dval): RTDval =
   match v with
   | DUnit -> LanguageTools.RuntimeTypes.Dval.DUnit
@@ -70,8 +70,9 @@ let toRT(v: Dval): RTDval =
   | DUInt128(n) -> LanguageTools.RuntimeTypes.Dval.DUInt128(n)
   | DBigInt(n) -> LanguageTools.RuntimeTypes.Dval.DBigInt(n)
   | DFloat64(f) -> LanguageTools.RuntimeTypes.Dval.DFloat64(f)
-  | DFloat32(f) -> LanguageTools.RuntimeTypes.Dval.DFloat32(f)
-  | DDecimal(d) -> LanguageTools.RuntimeTypes.Dval.DDecimal(d)
+  // darkc's copy of the runtime types has no Float32, Decimal or Bytes values: their text
+  | DFloat32(_) -> LanguageTools.RuntimeTypes.Dval.DString(Print.repr(Dict {}, v))
+  | DDecimal(_) -> LanguageTools.RuntimeTypes.Dval.DString(Print.repr(Dict {}, v))
   | DChar(c) ->
     match Stdlib.String.head(c) with
     | Some(ch) -> LanguageTools.RuntimeTypes.Dval.DChar(ch)
@@ -82,7 +83,7 @@ let toRT(v: Dval): RTDval =
     | Ok(d) -> LanguageTools.RuntimeTypes.Dval.DDateTime(d)
     | Error(_) -> LanguageTools.RuntimeTypes.Dval.DString(Builtins.isoOfTicks(t))
   | DUuid(u) -> LanguageTools.RuntimeTypes.Dval.DUuid(u)
-  | DBytes(b) -> LanguageTools.RuntimeTypes.Dval.DBytes(b)
+  | DBytes(_) -> LanguageTools.RuntimeTypes.Dval.DString(Print.repr(Dict {}, v))
   | DTuple(a, b, rest) ->
     LanguageTools.RuntimeTypes.Dval.DTuple(
       toRT(a),
@@ -92,14 +93,8 @@ let toRT(v: Dval): RTDval =
     LanguageTools.RuntimeTypes.Dval.DList(
       firstType(items),
       Stdlib.List.map(items, fun x -> toRT(x)))
-  | DDict(entries) ->
-    let pairs = Stdlib.Dict.values(entries)
-    let keys = Stdlib.List.map(pairs, fun((k, _)) -> k)
-    let values = Stdlib.List.map(pairs, fun((_, x)) -> x)
-    LanguageTools.RuntimeTypes.Dval.DDict(
-      firstType(keys),
-      firstType(values),
-      Stdlib.Dict.fromList(Stdlib.List.map(pairs, fun((k, x)) -> (toRT(k), toRT(x)))))
+  // darkc can't build a dict keyed by today's values yet; its text instead
+  | DDict(_) -> LanguageTools.RuntimeTypes.Dval.DString(Print.repr(Dict {}, v))
   | DRecord(t, fields) ->
     LanguageTools.RuntimeTypes.Dval.DRecord(
       typeName(t),
@@ -115,11 +110,8 @@ let toRT(v: Dval): RTDval =
       Stdlib.List.map(fields, fun x -> toRT(x)))
   | DStream(_) ->
     LanguageTools.RuntimeTypes.Dval.DStreamStub(LanguageTools.RuntimeTypes.ValueType.Unknown)
-  | _ ->
-    LanguageTools.RuntimeTypes.Dval.DApplicable(
-      LanguageTools.RuntimeTypes.Applicable.AppLambda(
-        LanguageTools.RuntimeTypes.ApplicableLambda
-          { exprId = 0u64, closedRegisters = [], typeSymbolTable = Dict {} }))
+  // the two engines' copies of the runtime types disagree on a lambda's fields
+  | _ -> LanguageTools.RuntimeTypes.Dval.DString("<fn>")
 
 
 let typeName(hash: String): LanguageTools.RuntimeTypes.FQTypeName.FQTypeName =
@@ -158,13 +150,14 @@ let valueType(v: Dval): LanguageTools.RuntimeTypes.ValueType =
   | DUInt128(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTUInt128)
   | DBigInt(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTBigInt)
   | DFloat64(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTFloat64)
-  | DFloat32(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTFloat32)
-  | DDecimal(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTDecimal)
+  // darkc's copy of the runtime types has no Float32, Decimal or Bytes types
+  | DFloat32(_) -> LanguageTools.RuntimeTypes.ValueType.Unknown
+  | DDecimal(_) -> LanguageTools.RuntimeTypes.ValueType.Unknown
   | DChar(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTChar)
   | DString(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTString)
   | DDateTime(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTDateTime)
   | DUuid(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTUuid)
-  | DBytes(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTBytes)
+  | DBytes(_) -> LanguageTools.RuntimeTypes.ValueType.Unknown
   | DTuple(a, b, rest) ->
     known(
       LanguageTools.RuntimeTypes.KnownType.KTTuple(
@@ -205,13 +198,13 @@ let declaredType(t: TypeRef): LanguageTools.RuntimeTypes.ValueType =
   | TUInt128 -> known(LanguageTools.RuntimeTypes.KnownType.KTUInt128)
   | TBigInt -> known(LanguageTools.RuntimeTypes.KnownType.KTBigInt)
   | TFloat64 -> known(LanguageTools.RuntimeTypes.KnownType.KTFloat64)
-  | TFloat32 -> known(LanguageTools.RuntimeTypes.KnownType.KTFloat32)
-  | TDecimal -> known(LanguageTools.RuntimeTypes.KnownType.KTDecimal)
+  | TFloat32 -> LanguageTools.RuntimeTypes.ValueType.Unknown
+  | TDecimal -> LanguageTools.RuntimeTypes.ValueType.Unknown
   | TChar -> known(LanguageTools.RuntimeTypes.KnownType.KTChar)
   | TString -> known(LanguageTools.RuntimeTypes.KnownType.KTString)
   | TDateTime -> known(LanguageTools.RuntimeTypes.KnownType.KTDateTime)
   | TUuid -> known(LanguageTools.RuntimeTypes.KnownType.KTUuid)
-  | TBytes -> known(LanguageTools.RuntimeTypes.KnownType.KTBytes)
+  | TBytes -> LanguageTools.RuntimeTypes.ValueType.Unknown
   | TList(x) -> known(LanguageTools.RuntimeTypes.KnownType.KTList(declaredType(x)))
   | TDict(k, x) ->
     known(LanguageTools.RuntimeTypes.KnownType.KTDict(declaredType(k), declaredType(x)))

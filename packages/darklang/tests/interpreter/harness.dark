@@ -76,21 +76,20 @@ let runFrom(ctx: Ctx, cases: List<Case>, index: Int64, from: Int64): Unit =
 /// clock is a test runner's (moved only by sleeps) unless `real` (for timing workloads). Errors
 /// print as `dark` prints them, which reads the store for names.
 let main(args: List<String>): Int64 =
-  runWith(args, fun _names ->
-    (fun e ->
-       PrettyPrinter.RuntimeTypes.RuntimeError.toString(Load.branchId, e)))
+  runWith(args, fun(_names, e) ->
+    PrettyPrinter.RuntimeTypes.RuntimeError.toString(Load.branchId, e))
 
 
 /// <fn main> for the compiled harness, which has no store: names in error text are the ones
 /// the corpus brings, and values print as the interpreter prints them.
 let mainCompiled(args: List<String>): Int64 =
-  runWith(args, fun names -> (fun e -> Offline.describe(names, e)))
+  runWith(args, fun(names, e) -> Offline.describe(names, e))
 
 
-/// <param describeWith> makes the error printer from the corpus's type names.
+/// <param describeWith> prints an error, given the corpus's type names.
 let runWith(
   args: List<String>,
-  describeWith: Dict<String, String> -> (RuntimeError -> String))
+  describeWith: (Dict<String, String>, RuntimeError) -> String)
   : Int64 =
   let from =
     args
@@ -117,7 +116,7 @@ let runWith(
                 None
               else
                 Exec.startTestClock()
-            describe = describeWith(prepared.typeNames) }
+            describe = (fun e -> describeWith(prepared.typeNames, e)) }
 
       runFrom(ctx, corpus.cases, 0, from)
       Stdlib.printLine($"done {Stdlib.List.length(corpus.cases)}")

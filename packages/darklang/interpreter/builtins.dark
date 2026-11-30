@@ -567,7 +567,7 @@ let filterR(ctx: Ctx, f: Dval, items: List<Dval>, acc: List<Dval>): Result<List<
     | DStop(s) -> Error(s)
     | DBool(true) -> filterR(ctx, f, rest, [ x, ...acc ])
     | DBool(false) -> filterR(ctx, f, rest, acc)
-    | _ -> Eval.raise(Fail.conditionNotBool(keep))
+    | _ -> Eval.raise(Fail.conditionRequiresBool(keep))
 
 
 let filterMapR(ctx: Ctx, f: Dval, items: List<Dval>, acc: List<Dval>): Result<List<Dval>, Stop> =
@@ -607,7 +607,7 @@ let findFirstR(ctx: Ctx, f: Dval, items: List<Dval>): R =
     | DStop(s) -> Error(s)
     | DBool(true) -> Ok(Eval.some(ctx, x))
     | DBool(false) -> findFirstR(ctx, f, rest)
-    | _ -> Eval.raise(Fail.conditionNotBool(found))
+    | _ -> Eval.raise(Fail.conditionRequiresBool(found))
 
 
 let anyR(ctx: Ctx, f: Dval, items: List<Dval>): R =
@@ -619,7 +619,7 @@ let anyR(ctx: Ctx, f: Dval, items: List<Dval>): R =
     | DStop(s) -> Error(s)
     | DBool(true) -> bool(true)
     | DBool(false) -> anyR(ctx, f, rest)
-    | _ -> Eval.raise(Fail.conditionNotBool(found))
+    | _ -> Eval.raise(Fail.conditionRequiresBool(found))
 
 
 let map2R(
@@ -668,7 +668,7 @@ let uniqueR(items: List<Dval>, seen: List<Dval>): List<Dval> =
   match items with
   | [] -> Stdlib.List.reverse(seen)
   | [x, ...rest] ->
-    if Stdlib.List.contains(seen, x) then
+    if Stdlib.List.any(seen, fun y -> Eval.valueEquals(x, y)) then
       uniqueR(rest, seen)
     else
       uniqueR(rest, [ x, ...seen ])
@@ -822,7 +822,7 @@ let list(name: String): Builtin =
   | "listContains" ->
     (fun(_ctx, args) ->
        match args with
-       | A2(DList(items), v) -> bool(Stdlib.List.contains(items, v))
+       | A2(DList(items), v) -> bool(Stdlib.List.any(items, fun x -> Eval.valueEquals(x, v)))
        | _ -> bad(name, args))
   | "listRange" ->
     (fun(_ctx, args) ->
@@ -864,7 +864,7 @@ let dictCallR(
         match Reads.now(r) with
         | DBool(true) -> dictCallR(ctx, name, f, rest, Stdlib.Dict.set(acc, key, (k, v)))
         | DBool(false) -> dictCallR(ctx, name, f, rest, acc)
-        | _ -> Eval.raise(Fail.conditionNotBool(r))
+        | _ -> Eval.raise(Fail.conditionRequiresBool(r))
 
 
 let fromEntries(
@@ -1864,7 +1864,7 @@ let streamNext(ctx: Ctx, s: Stream): Result<Option<(Dval * Stream)>, Stop> =
       match keep with
       | DBool(true) -> Ok(Some((x, Stream.SFilter(rest, p))))
       | DBool(false) -> streamNext(ctx, Stream.SFilter(rest, p))
-      | _ -> Eval.raise(Fail.conditionNotBool(keep))
+      | _ -> Eval.raise(Fail.conditionRequiresBool(keep))
     | None -> Ok(None)
   | STake(inner, n) ->
     if n <= 0 then
@@ -2018,8 +2018,8 @@ let unwrap(args: Args): R =
       if caseName == "Some" || caseName == "Ok" then
         Ok(v)
       else
-        failed("unwrap", "Error(" + Print.repr(Dict {}, v) + ")")
-    | _ -> failed("unwrap", caseName)
+        Eval.raise(Fail.unwrapError(v))
+    | _ -> Eval.raise(Fail.unwrapNone())
   | _ -> bad("unwrap", args)
 
 
@@ -2210,7 +2210,12 @@ let entries(): List<(String * Builtin)> =
       named("stringDisplayWidth", fun(_ctx, args) ->
         match args with
         | A1(DString(text)) -> Ok(Dval.DInt64(Stdlib.String.displayWidth(text)))
-        | _ -> bad("stringDisplayWidth", args)) ]
+        | _ -> bad("stringDisplayWidth", args))
+
+      named("pmTestRaiseRuntimeError", fun(_ctx, args) ->
+        match args with
+        | A1(DString(message)) -> Eval.raise(Fail.uncaught(message))
+        | _ -> bad("pmTestRaiseRuntimeError", args)) ]
 
   let datas =
     [ "utf8Encode"

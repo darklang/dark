@@ -314,3 +314,52 @@ let fnArgCount(fn: String, expected: Int64, actual: Int64): E =
         Convert.fnName(fn),
         expected,
         actual))
+
+
+/// `&&` or `||` on something other than a Bool; <param left> is the value at fault when it is
+/// the left side.
+let boolOp(isOr: Bool, left: Dval, right: Dval): E =
+  let e =
+    if isOr then
+      LanguageTools.RuntimeTypes.RuntimeError.Bools.Error.OrOnlySupportsBooleans(
+        vt(right),
+        vt(left))
+    else
+      LanguageTools.RuntimeTypes.RuntimeError.Bools.Error.AndOnlySupportsBooleans(
+        vt(left),
+        vt(right))
+
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Bool(e)
+
+
+/// A builtin's callback answered other than a Bool.
+let conditionRequiresBool(v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Bool(
+    LanguageTools.RuntimeTypes.RuntimeError.Bools.Error.ConditionRequiresBool(vt(v), rt(v)))
+
+
+let unwrapContainerMismatch(v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Unwrap(
+    LanguageTools.RuntimeTypes.RuntimeError.Unwraps.Error.UnwrapContainerMismatch(rt(v)))
+
+
+let unwrapNone(): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Unwrap(
+    LanguageTools.RuntimeTypes.RuntimeError.Unwraps.Error.GotNone)
+
+
+let unwrapError(v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Unwrap(
+    LanguageTools.RuntimeTypes.RuntimeError.Unwraps.Error.GotError(rt(v)))
+
+
+let tupleIndex(field: String, length: Int64): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Record(
+    LanguageTools.RuntimeTypes.RuntimeError.Records.Error.FieldAccessTupleIndexOutOfRange(
+      field,
+      length))
+
+
+let emptyFieldName(): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Record(
+    LanguageTools.RuntimeTypes.RuntimeError.Records.Error.FieldAccessEmptyFieldName)

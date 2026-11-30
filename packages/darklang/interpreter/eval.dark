@@ -398,7 +398,9 @@ let dictAddKey(
     | Some((k0, v0)) ->
       if shapeOf(k0) != shapeOf(k) then
         raise(Fail.mismatchedData(shapeOf(k0), k))
-      else if shapeOf(v0) != shapeOf(v) && Stdlib.Bool.not(Reads.isPromise(v0) || Reads.isPromise(v)) then
+      else if
+        shapeOf(v0) != shapeOf(v) && Stdlib.Bool.not(Reads.isPromise(v0) || Reads.isPromise(v))
+      then
         raise(Fail.mismatchedData(shapeOf(v0), v))
       else
         Ok(Stdlib.Dict.set(d, key, (k, v)))
@@ -484,7 +486,16 @@ let eval(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
   | TailSelf(args) ->
     match evalArgs(ctx, frame, env, args) with
     | AStop(s) -> s
-    | vs -> selfTail(ctx, frame, vs)
+    | vs ->
+      // eval calling eval with a fresh frame: darkc makes that a jump
+      match selfTail(ctx, frame, vs) with
+      | Ok((body, checked)) ->
+        eval(
+          ctx,
+          Frame { fn = frame.fn, args = checked, boundImpls = frame.boundImpls, types = Dict {} },
+          Env.EnvEnd,
+          body)
+      | Error(stopped) -> stopped
   | CallFn(id, bounds, args) ->
     match evalArgs(ctx, frame, env, args) with
     | AStop(s) -> s
@@ -626,7 +637,11 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
     | DRecord(_, values) ->
       match Stdlib.Dict.get(values, field) with
       | Some(fv) -> fv
-      | None -> receiverCall(ctx, v, field, Fail.fieldNotFound(field))
+      | None ->
+        if field == "" then
+          stop(Fail.emptyFieldName())
+        else
+          receiverCall(ctx, v, field, Fail.fieldNotFound(field))
     | DTuple(a, b, rest) ->
       // `(t).1` is a tuple's first item
       if field == "1" then
@@ -638,8 +653,8 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
         | Ok(n) ->
           match Stdlib.List.getAt(rest, n - 3) with
           | Some(x) -> x
-          | None -> stop(Fail.fieldNotFound(field))
-        | Error(_) -> receiverCall(ctx, v, field, Fail.notARecord(v))
+          | None -> stop(Fail.tupleIndex(field, Stdlib.List.length(rest) + 2))
+        | Error(_) -> receiverCall(ctx, v, field, Fail.tupleIndex(field, Stdlib.List.length(rest) + 2))
     | DStop(_) -> v
     | _ -> receiverCall(ctx, v, field, Fail.notARecord(v))
   | Update(record, updates) ->
@@ -671,15 +686,9 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
     match v with
     | DEnum(t, _, _) ->
       if option && t == ctx.wellKnown.result then
-        stop(
-          Fail.builtin(
-            "?",
-            "`?` got a Result, but the enclosing function or lambda returns an Option"))
+        stop(Fail.unwrapContainerMismatch(v))
       else if Stdlib.Bool.not(option) && t == ctx.wellKnown.option then
-        stop(
-          Fail.builtin(
-            "?",
-            "`?` got an Option, but the enclosing function or lambda returns a Result"))
+        stop(Fail.unwrapContainerMismatch(v))
       else
         unwrap(ctx, v)
     | _ -> unwrap(ctx, v)
@@ -798,9 +807,73 @@ let equality(ctx: Ctx, frame: Frame, env: Env, equal: Bool, l: Code, r: Code): D
     | DStop(_) -> b
     | _ ->
       if shapeOf(a) == shapeOf(b) then
-        Dval.DBool(a == b == equal)
+        Dval.DBool(valueEquals(a, b) == equal)
       else
         stop(Fail.equalityOfDifferentTypes(a, b))
+
+
+/// Whether two values are equal, by hand rather than by `==` on <type Dval>: that `==` would
+/// reach every type an error can hold (a stop is a <type Dval> too), which darkc compiles into
+/// code far bigger than the comparison. Functions and streams are never equal.
+let valueEquals(a: Dval, b: Dval): Bool =
+  match a, b with
+  | DUnit, DUnit -> true
+  | DBool(x), DBool(y) -> x == y
+  | DInt8(x), DInt8(y) -> x == y
+  | DUInt8(x), DUInt8(y) -> x == y
+  | DInt16(x), DInt16(y) -> x == y
+  | DUInt16(x), DUInt16(y) -> x == y
+  | DInt32(x), DInt32(y) -> x == y
+  | DUInt32(x), DUInt32(y) -> x == y
+  | DInt64(x), DInt64(y) -> x == y
+  | DUInt64(x), DUInt64(y) -> x == y
+  | DInt128(x), DInt128(y) -> x == y
+  | DUInt128(x), DUInt128(y) -> x == y
+  | DBigInt(x), DBigInt(y) -> x == y
+  | DFloat64(x), DFloat64(y) -> x == y
+  | DFloat32(x), DFloat32(y) -> x == y
+  | DDecimal(x), DDecimal(y) -> x == y
+  | DChar(x), DChar(y) -> x == y
+  | DString(x), DString(y) -> x == y
+  | DDateTime(x), DDateTime(y) -> x == y
+  | DUuid(x), DUuid(y) -> x == y
+  | DBytes(x), DBytes(y) -> x == y
+  | DTuple(a1, a2, ar), DTuple(b1, b2, br) ->
+    valueEquals(a1, b1) && valueEquals(a2, b2) && allEqual(ar, br)
+  | DList(xs), DList(ys) -> allEqual(xs, ys)
+  | DDict(xs), DDict(ys) ->
+    Stdlib.Dict.size(xs) == Stdlib.Dict.size(ys) && entriesEqual(Stdlib.Dict.toList(xs), ys)
+  | DRecord(t1, f1), DRecord(t2, f2) ->
+    t1 == t2
+    && Stdlib.Dict.size(f1) == Stdlib.Dict.size(f2)
+    && fieldsEqual(Stdlib.Dict.toList(f1), f2)
+  | DEnum(t1, c1, f1), DEnum(t2, c2, f2) -> t1 == t2 && c1 == c2 && allEqual(f1, f2)
+  | _ -> false
+
+
+let allEqual(xs: List<Dval>, ys: List<Dval>): Bool =
+  match xs, ys with
+  | [], [] -> true
+  | [x, ...xr], [y, ...yr] -> valueEquals(x, y) && allEqual(xr, yr)
+  | _ -> false
+
+
+let entriesEqual(xs: List<(String * (Dval * Dval))>, ys: Dict<String, (Dval * Dval)>): Bool =
+  match xs with
+  | [] -> true
+  | [(key, (_, x)), ...rest] ->
+    match Stdlib.Dict.get(ys, key) with
+    | Some((_, y)) -> valueEquals(x, y) && entriesEqual(rest, ys)
+    | None -> false
+
+
+let fieldsEqual(xs: List<(String * Dval)>, ys: Dict<String, Dval>): Bool =
+  match xs with
+  | [] -> true
+  | [(name, x), ...rest] ->
+    match Stdlib.Dict.get(ys, name) with
+    | Some(y) -> valueEquals(x, y) && fieldsEqual(rest, ys)
+    | None -> false
 
 
 /// Short lists are built whole: under the F# interpreter `[v, ...vs]` is a concat, which can
@@ -879,9 +952,9 @@ let boolOp(ctx: Ctx, frame: Frame, env: Env, isOr: Bool, l: Code, r: Code): Dval
       match rv with
       | DBool(_) -> rv
       | DStop(_) -> rv
-      | _ -> stop(Fail.conditionNotBool(rv))
+      | _ -> stop(Fail.boolOp(isOr, lv, rv))
   | DStop(_) -> lv
-  | _ -> stop(Fail.conditionNotBool(lv))
+  | _ -> stop(Fail.boolOp(isOr, lv, Dval.DUnit))
 
 
 let evalString(ctx: Ctx, frame: Frame, env: Env, segs: List<Seg>, acc: String): Dval =
@@ -1398,10 +1471,10 @@ let isVariable(t: TypeRef): Bool =
   | _ -> false
 
 
-/// A fn's self-call in tail position: its args are checked as for any call, then the body runs
-/// in place of this one, so a deep self-recursion doesn't grow the stack. The result check and
-/// the `?` boundary are the outermost call's, whose result this is.
-let selfTail(ctx: Ctx, frame: Frame, args: Args): Dval =
+/// A fn's self-call in tail position: its args are checked as for any call, then (in `eval`) the
+/// body runs in place of this one, so a deep self-recursion doesn't grow the stack. The result
+/// check and the `?` boundary are the outermost call's, whose result this is.
+let selfTail(ctx: Ctx, frame: Frame, args: Args): Result<(Code * Args), Dval> =
   match findFn(ctx.fns, frame.fn) with
   | Some(entry) ->
     let args =
@@ -1410,14 +1483,9 @@ let selfTail(ctx: Ctx, frame: Frame, args: Args): Dval =
       | _ -> args
 
     match badArg(ctx, Dict {}, false, entry.checks, args) with
-    | Some((i, t, v)) -> argMismatch(entry, i, t, v)
-    | None ->
-      eval(
-        ctx,
-        Frame { fn = entry.id, args = args, boundImpls = frame.boundImpls, types = Dict {} },
-        Env.EnvEnd,
-        entry.body)
-  | None -> stop(Fail.fnNotFound($"#{frame.fn}"))
+    | Some((i, t, v)) -> Error(argMismatch(entry, i, t, v))
+    | None -> Ok((entry.body, args))
+  | None -> Error(stop(Fail.fnNotFound($"#{frame.fn}")))
 
 
 let argMismatch(entry: FnEntry, i: Int64, t: TypeRef, v: Dval): Dval =
