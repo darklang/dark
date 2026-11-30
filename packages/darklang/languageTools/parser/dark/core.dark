@@ -576,45 +576,58 @@ val escapeForms =
 
 /// Escapes, one-grapheme chars and lone `}` in every literal, before parsing.
 let validateLiterals(inp: Input): List<Diagnostic> =
-  Stdlib.List.indexedMap(inp.tokens, fun(i, t) ->
-    let diag = fun(code, message) ->
-      Diagnostic { code = code, range = t.range, message = message, related = [], hint = Stdlib.Option.Option.None, fix = Stdlib.Option.Option.None }
-    match t.kind with
-    | TStringLit(_) ->
-      if Stdlib.Bool.not(Stdlib.String.startsWith(t.text, "\"\"\""))
-         && Lexer.hasInvalidEscape(Lexer.stripDelims(t.text, "\"", "\"")) then
-        [ diag(Code.Escape, "Invalid escape sequence or codepoint in string literal" + escapeForms) ]
+  Stdlib.List.map(inp.tokens, fun t -> literalIssues(t)) |> Stdlib.List.flatten
+
+
+let literalIssues(t: Token): List<Diagnostic> =
+  match t.kind with
+  | TStringLit(_) ->
+    if Stdlib.Bool.not(Stdlib.String.startsWith(t.text, "\"\"\""))
+       && Lexer.hasInvalidEscape(Lexer.stripDelims(t.text, "\"", "\"")) then
+      [ tokenDiag(t, Code.Escape, "Invalid escape sequence or codepoint in string literal" + escapeForms) ]
+    else
+      []
+  | TCharLit(value) ->
+    Stdlib.List.concat(
+      (if Lexer.hasInvalidEscape(Lexer.stripDelims(t.text, "'", "'")) then
+         [ tokenDiag(t, Code.Escape, "Invalid escape sequence or codepoint in character literal" + escapeForms) ]
+       else
+         []),
+      (if Stdlib.String.length(value) == 1 then
+         []
+       else
+         [ tokenDiag(t, Code.Escape, "Character literal must contain exactly one grapheme") ]))
+  | TInterpString ->
+    if Stdlib.String.startsWith(t.text, "$\"\"\"") then
+      if Lexer.hasSingleCloseBraceInterp(Lexer.stripDelims(t.text, "$\"\"\"", "\"\"\""), true) then
+        [ tokenDiag(t, Code.Interpolation, "Single '}' in raw interpolated string text; use '}}' for a literal brace") ]
       else
         []
-    | TCharLit(value) ->
-      let escape =
-        if Lexer.hasInvalidEscape(Lexer.stripDelims(t.text, "'", "'")) then
-          [ diag(Code.Escape, "Invalid escape sequence or codepoint in character literal" + escapeForms) ]
-        else
-          []
-      let one =
-        if Stdlib.String.length(value) == 1 then [] else [ diag(Code.Escape, "Character literal must contain exactly one grapheme") ]
-      Stdlib.List.concat(escape, one)
-    | TInterpString ->
-      if Stdlib.String.startsWith(t.text, "$\"\"\"") then
-        let inner = Lexer.stripDelims(t.text, "$\"\"\"", "\"\"\"")
-        if Lexer.hasSingleCloseBraceInterp(inner, true) then
-          [ diag(Code.Interpolation, "Single '}' in raw interpolated string text; use '}}' for a literal brace") ]
-        else
-          []
-      else
-        let inner = Lexer.stripDelims(t.text, "$\"", "\"")
-        Stdlib.List.concat(
-          (if Lexer.hasInvalidEscapeInterp(inner) then
-             [ diag(Code.Escape, "Invalid escape sequence or codepoint in interpolated string" + escapeForms) ]
-           else
-             []),
-          (if Lexer.hasSingleCloseBraceInterp(inner, false) then
-             [ diag(Code.Interpolation, "Single '}' in interpolated string text; use '}}' or '\\}' for a literal brace") ]
-           else
-             []))
-    | _ -> [])
-  |> Stdlib.List.flatten
+    else
+      interpIssues(t, Lexer.stripDelims(t.text, "$\"", "\""))
+  | _ -> []
+
+
+let interpIssues(t: Token, inner: String): List<Diagnostic> =
+  Stdlib.List.concat(
+    (if Lexer.hasInvalidEscapeInterp(inner) then
+       [ tokenDiag(t, Code.Escape, "Invalid escape sequence or codepoint in interpolated string" + escapeForms) ]
+     else
+       []),
+    (if Lexer.hasSingleCloseBraceInterp(inner, false) then
+       [ tokenDiag(t, Code.Interpolation, "Single '}' in interpolated string text; use '}}' or '\\}' for a literal brace") ]
+     else
+       []))
+
+
+let tokenDiag(t: Token, code: Code, message: String): Diagnostic =
+  Diagnostic
+    { code = code
+      range = t.range
+      message = message
+      related = []
+      hint = Stdlib.Option.Option.None
+      fix = Stdlib.Option.Option.None }
 
 
 /// The last diagnostic, with <param edit> as its fix.

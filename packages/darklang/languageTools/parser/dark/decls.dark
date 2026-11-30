@@ -709,81 +709,136 @@ let partialSaveCheck(
   originalExprs: List<Expr>,
   r: ItemResult)
   : (List<Item> * List<Expr> * Option<Point> * St) =
+  // branching values are computed in fns of their own: darkc copies the rest of a fn into each
+  // branch of a `let` of a match, or of an if building a value
   let st = r.st
   let next = st.index
   let start = (Core.rng(inp, k)).start
-  let unsafeBoundary =
-    match rejectedAt with
-    | Some(p) -> start.row <= p.row || start.column > p.column
-    | None -> false
+  let unsafeBoundary = isUnsafeBoundary(rejectedAt, start)
   let countBefore = Stdlib.List.length(before.diagnosticsRev)
   let parserError = Stdlib.List.length(st.diagnosticsRev) > countBefore
-  let declaration =
-    if Stdlib.List.length(r.declsRev) != Stdlib.List.length(originalDecls) then
-      Stdlib.List.head(r.declsRev)
-    else if Stdlib.List.length(r.exprsRev) != Stdlib.List.length(originalExprs) then
-      Stdlib.List.head(r.exprsRev) |> Stdlib.Option.map(fun e -> Item.Expr(e))
-    else
-      Stdlib.Option.Option.None
-  let trailingText =
-    Stdlib.Bool.not(parserError)
-    && Stdlib.Option.isSome(declaration)
-    && next > k
-    && Core.tok(inp, next) != TokenKind.TEOF
-    && (Core.rng(inp, next)).start.row == (Core.rng(inp, next - 1)).end_.row
-    && Stdlib.Bool.not(startsPackageItem(inp, next))
-  let st1 = if trailingText then Core.err(inp, st, Core.Code.Unexpected, next, "Unexpected text after the declaration") else st
-  let syntaxError =
-    trailingText
-    || (match r.moduleHeaderError with
-        | Some(e) -> e
-        | None -> parserError || hasSourceError(inp, st1, k, next))
-  if syntaxError then
-    let rejectedAt2 = if unsafeBoundary then rejectedAt else Stdlib.Option.Option.Some(start)
-    let boundary =
-      if parserError
-         && Stdlib.Bool.not(unsafeBoundary)
-         && Stdlib.Bool.not(r.scopeEnds)
-         && Stdlib.Option.isNone(r.moduleHeaderError)
-         && Stdlib.Option.isSome(declaration) then
-        nextDeclarationBoundary(inp, k, next)
-      else
-        next
-    if boundary < next then
-      // restarting at the next declaration reports its own errors
-      let resumeAt = (Core.rng(inp, boundary)).start
-      let newRev = Stdlib.List.take(st1.diagnosticsRev, Stdlib.List.length(st1.diagnosticsRev) - countBefore)
-      let earlierRev = Stdlib.List.filter(newRev, fun d -> Core.pointBefore(d.range.start, resumeAt))
-      let kept =
-        match earlierRev with
-        | [] -> [ Core.Diagnostic { code = Core.Code.Expected, range = Core.rng(inp, k), message = "Incomplete declaration before the next item", related = [], hint = Stdlib.Option.Option.None, fix = Stdlib.Option.Option.None } ]
-        | _ -> earlierRev
-      let st2 =
-        { st1 with
-            diagnosticsRev = Stdlib.List.concat(kept, before.diagnosticsRev)
-            pendingGt = before.pendingGt
-            pendingGtRange = before.pendingGtRange
-            index = boundary }
-      (originalDecls, originalExprs, rejectedAt2, st2)
-    else
-      (originalDecls, originalExprs, rejectedAt2, st1)
+  let declaration = newDeclaration(r, originalDecls, originalExprs)
+  let trailingText = hasTrailingText(inp, parserError, declaration, k, next)
+  let st1 = withTrailingTextError(inp, st, trailingText, next)
+  if isSyntaxError(inp, r, st1, trailingText, parserError, k, next) then
+    rejectItem(inp, before, k, rejectedAt, originalDecls, originalExprs, r, st1)
   else if unsafeBoundary then
-    let st2 =
-      if Stdlib.Option.isSome(declaration) then
-        Core.err(inp, st1, Core.Code.Unexpected, k, "Unable to recover this item after a parse error. Submit it separately.")
-      else
-        st1
-    (originalDecls, originalExprs, rejectedAt, st2)
+    (originalDecls, originalExprs, rejectedAt, unrecoverable(inp, st1, declaration, k))
   else
-    let issues =
-      match declaration with
-      | Some(Module(_, _, _, _)) -> []
-      | None -> []
-      | Some(d) -> Validation.packageItemIssues(d)
-    match issues with
+    match packageIssues(declaration) with
     | [] -> (r.declsRev, r.exprsRev, Stdlib.Option.Option.None, st1)
-    | _ ->
+    | issues ->
       (originalDecls, originalExprs, Stdlib.Option.Option.Some(start), { st1 with diagnosticsRev = Stdlib.List.concat(Stdlib.List.reverse(issues), st1.diagnosticsRev) })
+
+
+let isUnsafeBoundary(rejectedAt: Option<Point>, start: Point): Bool =
+  match rejectedAt with
+  | Some(p) -> start.row <= p.row || start.column > p.column
+  | None -> false
+
+
+/// The item <param r> added, if it added one.
+let newDeclaration(r: ItemResult, originalDecls: List<Item>, originalExprs: List<Expr>): Option<Item> =
+  if Stdlib.List.length(r.declsRev) != Stdlib.List.length(originalDecls) then
+    Stdlib.List.head(r.declsRev)
+  else if Stdlib.List.length(r.exprsRev) != Stdlib.List.length(originalExprs) then
+    Stdlib.List.head(r.exprsRev) |> Stdlib.Option.map(fun e -> Item.Expr(e))
+  else
+    Stdlib.Option.Option.None
+
+
+let hasTrailingText(inp: Input, parserError: Bool, declaration: Option<Item>, k: Int64, next: Int64): Bool =
+  Stdlib.Bool.not(parserError)
+  && Stdlib.Option.isSome(declaration)
+  && next > k
+  && Core.tok(inp, next) != TokenKind.TEOF
+  && (Core.rng(inp, next)).start.row == (Core.rng(inp, next - 1)).end_.row
+  && Stdlib.Bool.not(startsPackageItem(inp, next))
+
+
+let withTrailingTextError(inp: Input, st: St, trailingText: Bool, next: Int64): St =
+  if trailingText then Core.err(inp, st, Core.Code.Unexpected, next, "Unexpected text after the declaration") else st
+
+
+let isSyntaxError(inp: Input, r: ItemResult, st1: St, trailingText: Bool, parserError: Bool, k: Int64, next: Int64): Bool =
+  trailingText
+  || (match r.moduleHeaderError with
+      | Some(e) -> e
+      | None -> parserError || hasSourceError(inp, st1, k, next))
+
+
+let unrecoverable(inp: Input, st1: St, declaration: Option<Item>, k: Int64): St =
+  if Stdlib.Option.isSome(declaration) then
+    Core.err(inp, st1, Core.Code.Unexpected, k, "Unable to recover this item after a parse error. Submit it separately.")
+  else
+    st1
+
+
+let packageIssues(declaration: Option<Item>): List<Core.Diagnostic> =
+  match declaration with
+  | Some(Module(_, _, _, _)) -> []
+  | None -> []
+  | Some(d) -> Validation.packageItemIssues(d)
+
+
+/// An item with a syntax error is left out of a partial save; the parse restarts at the next
+/// declaration when the error is inside this one.
+let rejectItem(
+  inp: Input,
+  before: St,
+  k: Int64,
+  rejectedAt: Option<Point>,
+  originalDecls: List<Item>,
+  originalExprs: List<Expr>,
+  r: ItemResult,
+  st1: St)
+  : (List<Item> * List<Expr> * Option<Point> * St) =
+  let next = r.st.index
+  let unsafeBoundary = isUnsafeBoundary(rejectedAt, (Core.rng(inp, k)).start)
+  let parserError = Stdlib.List.length(r.st.diagnosticsRev) > Stdlib.List.length(before.diagnosticsRev)
+  let declaration = newDeclaration(r, originalDecls, originalExprs)
+  let rejectedAt2 = if unsafeBoundary then rejectedAt else Stdlib.Option.Option.Some((Core.rng(inp, k)).start)
+  let boundary = restartBoundary(inp, k, next, r, unsafeBoundary, parserError, declaration)
+  if boundary < next then
+    // restarting at the next declaration reports its own errors
+    let resumeAt = (Core.rng(inp, boundary)).start
+    let countBefore = Stdlib.List.length(before.diagnosticsRev)
+    let newRev = Stdlib.List.take(st1.diagnosticsRev, Stdlib.List.length(st1.diagnosticsRev) - countBefore)
+    let earlierRev = Stdlib.List.filter(newRev, fun d -> Core.pointBefore(d.range.start, resumeAt))
+    let st2 =
+      { st1 with
+          diagnosticsRev = Stdlib.List.concat(keptBeforeRestart(inp, k, earlierRev), before.diagnosticsRev)
+          pendingGt = before.pendingGt
+          pendingGtRange = before.pendingGtRange
+          index = boundary }
+    (originalDecls, originalExprs, rejectedAt2, st2)
+  else
+    (originalDecls, originalExprs, rejectedAt2, st1)
+
+
+let restartBoundary(
+  inp: Input,
+  k: Int64,
+  next: Int64,
+  r: ItemResult,
+  unsafeBoundary: Bool,
+  parserError: Bool,
+  declaration: Option<Item>)
+  : Int64 =
+  if parserError
+     && Stdlib.Bool.not(unsafeBoundary)
+     && Stdlib.Bool.not(r.scopeEnds)
+     && Stdlib.Option.isNone(r.moduleHeaderError)
+     && Stdlib.Option.isSome(declaration) then
+    nextDeclarationBoundary(inp, k, next)
+  else
+    next
+
+
+let keptBeforeRestart(inp: Input, k: Int64, earlierRev: List<Core.Diagnostic>): List<Core.Diagnostic> =
+  match earlierRev with
+  | [] -> [ Core.Diagnostic { code = Core.Code.Expected, range = Core.rng(inp, k), message = "Incomplete declaration before the next item", related = [], hint = Stdlib.Option.Option.None, fix = Stdlib.Option.Option.None } ]
+  | _ -> earlierRev
 
 
 type ItemResult =

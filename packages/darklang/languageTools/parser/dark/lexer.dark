@@ -490,11 +490,14 @@ let blockCommentEnd(src: Source, i: Int64, depth: Int64): (Int64 * Bool) =
 /// The `}` closing an interpolation whose body starts at <param i>, or None. Strings, chars
 /// and comments inside the body are skipped, so their braces don't count.
 let interpClose(src: Source, i: Int64, depth: Int64): Option<Int64> =
+  let c = at(src, i)
+  let c1 = at(src, i + 1)
+  let c2 = at(src, i + 2)
   if i >= src.length then
     Stdlib.Option.Option.None
-  else if at(src, i) == cSlash && at(src, i + 1) == cSlash && i + 1 < src.length then
+  else if c == cSlash && c1 == cSlash && i + 1 < src.length then
     interpClose(src, lineEnd(src, i + 2), depth)
-  else if at(src, i) == cLParen && at(src, i + 1) == cStar && i + 1 < src.length then
+  else if c == cLParen && c1 == cStar && i + 1 < src.length then
     interpClose(src, Stdlib.Tuple2.first(blockCommentEnd(src, i + 2, 0)), depth)
   else if isTripleQuote(src, i) then
     let close =
@@ -502,17 +505,17 @@ let interpClose(src: Source, i: Int64, depth: Int64): Option<Int64> =
       | Some(e) -> e
       | None -> src.length
     interpClose(src, close, depth)
-  else if at(src, i) == quote then
+  else if c == quote then
     interpClose(src, skipQuoted(src, i + 1, quote), depth)
-  else if at(src, i) == apostrophe && at(src, i + 1) == backslash && i + 1 < src.length then
+  else if c == apostrophe && c1 == backslash && i + 1 < src.length then
     interpClose(src, skipQuoted(src, i + 1, apostrophe), depth)
-  else if at(src, i) == apostrophe && at(src, i + 2) == apostrophe && i + 2 < src.length then
+  else if c == apostrophe && c2 == apostrophe && i + 2 < src.length then
     interpClose(src, i + 3, depth)
-  else if at(src, i) == cLBrace then
+  else if c == cLBrace then
     interpClose(src, i + 1, depth + 1)
-  else if at(src, i) == cRBrace && depth == 0 then
+  else if c == cRBrace && depth == 0 then
     Stdlib.Option.Option.Some(i)
-  else if at(src, i) == cRBrace then
+  else if c == cRBrace then
     interpClose(src, i + 1, depth - 1)
   else
     interpClose(src, i + 1, depth)
@@ -526,17 +529,19 @@ let interpEnd(src: Source, start: Int64): Option<Int64> =
 
 
 let interpEndFrom(src: Source, triple: Bool, closeLength: Int64, i: Int64): Option<Int64> =
+  let c = at(src, i)
+  let c1 = at(src, i + 1)
   if i >= src.length then
     Stdlib.Option.Option.None
-  else if (triple && isTripleQuote(src, i)) || (Stdlib.Bool.not(triple) && at(src, i) == quote) then
+  else if (triple && isTripleQuote(src, i)) || (Stdlib.Bool.not(triple) && c == quote) then
     Stdlib.Option.Option.Some(i + closeLength)
-  else if at(src, i) == backslash && i + 1 < src.length && Stdlib.Bool.not(triple) then
+  else if c == backslash && i + 1 < src.length && Stdlib.Bool.not(triple) then
     interpEndFrom(src, triple, closeLength, i + 2)
-  else if at(src, i) == cLBrace && at(src, i + 1) == cLBrace && i + 1 < src.length then
+  else if c == cLBrace && c1 == cLBrace && i + 1 < src.length then
     interpEndFrom(src, triple, closeLength, i + 2)
-  else if at(src, i) == cRBrace && at(src, i + 1) == cRBrace && i + 1 < src.length then
+  else if c == cRBrace && c1 == cRBrace && i + 1 < src.length then
     interpEndFrom(src, triple, closeLength, i + 2)
-  else if at(src, i) == cLBrace then
+  else if c == cLBrace then
     match interpClose(src, i + 1, 0) with
     | Some(close) -> interpEndFrom(src, triple, closeLength, close + 1)
     | None -> Stdlib.Option.Option.None
@@ -747,57 +752,68 @@ let numberToken(src: Source, i: Int64): (TokenKind * Int64 * Option<Problem>) =
   let hasFraction =
     digitEnd + 1 < src.length && at(src, digitEnd) == cDot && isDigit(at(src, digitEnd + 1))
   let fractionEnd = if hasFraction then digitsEnd(src, digitEnd + 1) else digitEnd
+  let exponentEnd = exponentEndAt(src, fractionEnd)
+  let endIndex = scanWhile(src, exponentEnd, isIdentChar)
+  let (kind, problem) =
+    numberKind(text(src, i, exponentEnd), text(src, exponentEnd, endIndex), hasFraction, exponentEnd > fractionEnd)
+  (kind, endIndex, problem)
+
+
+/// Where an exponent (`e5`, `E-3`) starting at <param fractionEnd> ends, or <param fractionEnd>.
+let exponentEndAt(src: Source, fractionEnd: Int64): Int64 =
   let signIndex = fractionEnd + 1
   let digitsIndex =
     if signIndex < src.length && (at(src, signIndex) == cPlus || at(src, signIndex) == cMinus) then
       signIndex + 1
     else
       signIndex
-  let exponentEnd =
-    if fractionEnd < src.length
-       && (at(src, fractionEnd) == cLowerE || at(src, fractionEnd) == cUpperE)
-       && digitsIndex < src.length
-       && isDigit(at(src, digitsIndex)) then
-      digitsEnd(src, digitsIndex)
-    else
-      fractionEnd
-  let hasExponent = exponentEnd > fractionEnd
-  let endIndex = scanWhile(src, exponentEnd, isIdentChar)
-  let suffix = text(src, exponentEnd, endIndex)
-  let body = text(src, i, exponentEnd)
+  if fractionEnd < src.length
+     && (at(src, fractionEnd) == cLowerE || at(src, fractionEnd) == cUpperE)
+     && digitsIndex < src.length
+     && isDigit(at(src, digitsIndex)) then
+    digitsEnd(src, digitsIndex)
+  else
+    fractionEnd
+
+
+/// The token for a number written as <param body> then <param suffix>, and its problem if any.
+let numberKind(body: String, suffix: String, hasFraction: Bool, hasExponent: Bool): (TokenKind * Option<Problem>) =
   let written = body + suffix
   let isFloat = hasFraction || hasExponent
-  let ok = fun kind -> (kind, endIndex, Stdlib.Option.Option.None)
-  let bad = fun(kind, problem) -> (kind, endIndex, Stdlib.Option.Option.Some(problem))
-  let invalid =
-    fun kind -> bad(kind, Problem.InvalidNumber(written, foreignSuffix(body, suffix, isFloat, hasExponent)))
-  let float64 =
-    fun () ->
-      match Stdlib.Float64.parse(body) with
-      | Ok(_) -> ok(TokenKind.TFloat64)
-      | Error(_) -> bad(TokenKind.TFloat64, Problem.MalformedFloat(written))
-
   match suffix with
   | "dec" ->
     if hasExponent then
-      bad(TokenKind.TDecimal(0dec), Problem.DecimalWithExponent(body))
+      (TokenKind.TDecimal(0dec), Stdlib.Option.Option.Some(Problem.DecimalWithExponent(body)))
     else
       match decimalLiteral(body) with
-      | Some(v) -> ok(TokenKind.TDecimal(v))
-      | None -> bad(TokenKind.TDecimal(0dec), Problem.DecimalOutOfRange(body))
+      | Some(v) -> (TokenKind.TDecimal(v), Stdlib.Option.Option.None)
+      | None -> (TokenKind.TDecimal(0dec), Stdlib.Option.Option.Some(Problem.DecimalOutOfRange(body)))
   | "f32" ->
     match Stdlib.Float32.parse(body) with
-    | Ok(_) -> ok(TokenKind.TFloat32)
-    | Error(_) -> bad(TokenKind.TFloat32, Problem.MalformedFloat(written))
-  | "f64" -> float64(())
+    | Ok(_) -> (TokenKind.TFloat32, Stdlib.Option.Option.None)
+    | Error(_) -> (TokenKind.TFloat32, Stdlib.Option.Option.Some(Problem.MalformedFloat(written)))
+  | "f64" -> float64Kind(body, written)
   | _ ->
     if isFloat then
-      if suffix == "" then float64(()) else invalid(TokenKind.TFloat64)
+      if suffix == "" then
+        float64Kind(body, written)
+      else
+        (TokenKind.TFloat64, Stdlib.Option.Option.Some(invalidNumber(body, suffix, isFloat, hasExponent)))
     else
       match intToken(body, suffix) with
-      | Some(Ok(kind)) -> ok(kind)
-      | Some(Error(typ)) -> bad(TokenKind.TInt64(0), Problem.IntOutOfRange(typ, written))
-      | None -> invalid(TokenKind.TInt64(0))
+      | Some(Ok(kind)) -> (kind, Stdlib.Option.Option.None)
+      | Some(Error(typ)) -> (TokenKind.TInt64(0), Stdlib.Option.Option.Some(Problem.IntOutOfRange(typ, written)))
+      | None -> (TokenKind.TInt64(0), Stdlib.Option.Option.Some(invalidNumber(body, suffix, isFloat, hasExponent)))
+
+
+let float64Kind(body: String, written: String): (TokenKind * Option<Problem>) =
+  match Stdlib.Float64.parse(body) with
+  | Ok(_) -> (TokenKind.TFloat64, Stdlib.Option.Option.None)
+  | Error(_) -> (TokenKind.TFloat64, Stdlib.Option.Option.Some(Problem.MalformedFloat(written)))
+
+
+let invalidNumber(body: String, suffix: String, isFloat: Bool, hasExponent: Bool): Problem =
+  Problem.InvalidNumber(body + suffix, foreignSuffix(body, suffix, isFloat, hasExponent))
 
 
 /// A Decimal literal's value.
@@ -997,6 +1013,10 @@ let step(src: Source, st: State, i: Int64): State =
     | [ a, b, ... ] -> (a, b)
     | [ a ] -> (a, 0u32)
     | [] -> (0u32, 0u32)
+  // locals in the conditions: darkc copies the rest of an else-if chain per `&&` over a call
+  let letter = isLetter(c)
+  let digit = isDigit(c)
+  let triple = isTripleQuote(src, i)
   if c == cEquals && c1 == cGt then
     // `=>` lexes as `=` then `>`, for the parser to refuse
     emit(src, st, TokenKind.TEquals, i + 1)
@@ -1014,18 +1034,18 @@ let step(src: Source, st: State, i: Int64): State =
     else
       let e = lineEnd(src, i + 1)
       emitBad(src, st, TokenKind.TIdent(text(src, i + 1, e)), e, Problem.UnterminatedBacktick)
-  else if isLetter(c) || c == underscore then
+  else if letter || c == underscore then
     let e = identEnd(src, i + 1)
     let word = text(src, i, e)
     let kind =
       keywordKind(word)
     emitInLine(src, st, kind, e)
-  else if isDigit(c) then
+  else if digit then
     let (kind, e, p) = numberToken(src, i)
     match p with
     | Some(p) -> emitBad(src, st, kind, e, p)
     | None -> emitInLine(src, st, kind, e)
-  else if c == quote && isTripleQuote(src, i) then
+  else if c == quote && triple then
     match findTripleQuote(src, i + 3) with
     | Some(e) -> emit(src, st, TokenKind.TStringLit(text(src, i + 3, e - 3)), e)
     | None ->
@@ -1042,23 +1062,7 @@ let step(src: Source, st: State, i: Int64): State =
       let e = lineEnd(src, i + 1)
       emitBad(src, st, TokenKind.TStringLit(unescape(src, i + 1, e)), e, Problem.UnterminatedString)
   else if c == apostrophe then
-    if inTypeContext(st) && i + 1 < src.length && (isLetter(c1) || c1 == underscore) then
-      let varEnd = scanWhile(src, i + 1, isTypeVarChar)
-      let gEnd = graphemeEnd(src, i + 1)
-      if (varEnd < src.length && at(src, varEnd) == apostrophe)
-         || (gEnd < src.length && at(src, gEnd) == apostrophe) then
-        charLiteral(src, st, i + 1)
-      else
-        emitInLine(src, st, TokenKind.TIdent(text(src, i + 1, varEnd)), varEnd)
-    else if i + 1 < src.length && c1 == backslash then
-      charLiteral(src, st, i + 1)
-    else
-      let contentEnd = if i + 1 < src.length then graphemeEnd(src, i + 1) else i + 1
-      if contentEnd < src.length && at(src, contentEnd) == apostrophe then
-        emit(src, st, TokenKind.TCharLit(unescape(src, i + 1, contentEnd)), contentEnd + 1)
-      else
-        let e = minI(src.length, maxI(i + 1, contentEnd))
-        emitBad(src, st, TokenKind.TCharLit(unescape(src, i + 1, e)), e, Problem.UnterminatedChar)
+    apostropheToken(src, st, i, c1)
   else if c == cDollar && c1 == quote then
     match interpEnd(src, i) with
     | Some(e) -> emit(src, st, TokenKind.TInterpString, e)
@@ -1091,6 +1095,27 @@ let step(src: Source, st: State, i: Int64): State =
         let range = Range { start = st.pos, end_ = endPos }
         let st2 = problem(st, range, Problem.UnexpectedCharacter(text(src, i, i + 1)))
         { st2 with index = i + 1, pos = endPos }
+
+
+/// A token starting at the `'` at <param i>: a type variable or a character literal.
+let apostropheToken(src: Source, st: State, i: Int64, c1: UInt32): State =
+  if inTypeContext(st) && i + 1 < src.length && (isLetter(c1) || c1 == underscore) then
+    let varEnd = scanWhile(src, i + 1, isTypeVarChar)
+    let gEnd = graphemeEnd(src, i + 1)
+    if (varEnd < src.length && at(src, varEnd) == apostrophe)
+       || (gEnd < src.length && at(src, gEnd) == apostrophe) then
+      charLiteral(src, st, i + 1)
+    else
+      emitInLine(src, st, TokenKind.TIdent(text(src, i + 1, varEnd)), varEnd)
+  else if i + 1 < src.length && c1 == backslash then
+    charLiteral(src, st, i + 1)
+  else
+    let contentEnd = if i + 1 < src.length then graphemeEnd(src, i + 1) else i + 1
+    if contentEnd < src.length && at(src, contentEnd) == apostrophe then
+      emit(src, st, TokenKind.TCharLit(unescape(src, i + 1, contentEnd)), contentEnd + 1)
+    else
+      let e = minI(src.length, maxI(i + 1, contentEnd))
+      emitBad(src, st, TokenKind.TCharLit(unescape(src, i + 1, e)), e, Problem.UnterminatedChar)
 
 
 let intTypeName(t: IntType): String =
@@ -1165,15 +1190,17 @@ let hasInvalidEscape(content: String): Bool =
 
 /// Like `badEscapeFrom` for `$"…"` text: `{{`/`}}` are literal and `{…}` is code.
 let badEscapeInterpFrom(src: Source, i: Int64): Bool =
+  let c = at(src, i)
+  let c1 = at(src, i + 1)
   let n = src.length
   if i >= n then false
-  else if at(src, i) == cLBrace && at(src, i + 1) == cLBrace && i + 1 < n then badEscapeInterpFrom(src, i + 2)
-  else if at(src, i) == cRBrace && at(src, i + 1) == cRBrace && i + 1 < n then badEscapeInterpFrom(src, i + 2)
-  else if at(src, i) == cLBrace then
+  else if c == cLBrace && c1 == cLBrace && i + 1 < n then badEscapeInterpFrom(src, i + 2)
+  else if c == cRBrace && c1 == cRBrace && i + 1 < n then badEscapeInterpFrom(src, i + 2)
+  else if c == cLBrace then
     match interpClose(src, i + 1, 0) with
     | Some(close) -> badEscapeInterpFrom(src, close + 1)
     | None -> false
-  else if at(src, i) == backslash then
+  else if c == backslash then
     match decodeEscape(src, i) with
     | Some((count, _)) -> badEscapeInterpFrom(src, i + count)
     | None -> true
@@ -1187,16 +1214,18 @@ let hasInvalidEscapeInterp(inner: String): Bool =
 
 /// A single `}` in interpolated-string text, outside any `{…}`.
 let singleCloseBraceFrom(src: Source, raw: Bool, i: Int64): Bool =
+  let c = at(src, i)
+  let c1 = at(src, i + 1)
   let n = src.length
   if i >= n then false
-  else if at(src, i) == cLBrace && at(src, i + 1) == cLBrace && i + 1 < n then singleCloseBraceFrom(src, raw, i + 2)
-  else if at(src, i) == cRBrace && at(src, i + 1) == cRBrace && i + 1 < n then singleCloseBraceFrom(src, raw, i + 2)
-  else if at(src, i) == cLBrace then
+  else if c == cLBrace && c1 == cLBrace && i + 1 < n then singleCloseBraceFrom(src, raw, i + 2)
+  else if c == cRBrace && c1 == cRBrace && i + 1 < n then singleCloseBraceFrom(src, raw, i + 2)
+  else if c == cLBrace then
     match interpClose(src, i + 1, 0) with
     | Some(close) -> singleCloseBraceFrom(src, raw, close + 1)
     | None -> false
-  else if at(src, i) == cRBrace then true
-  else if at(src, i) == backslash && Stdlib.Bool.not(raw) && i + 1 < n then singleCloseBraceFrom(src, raw, i + 2)
+  else if c == cRBrace then true
+  else if c == backslash && Stdlib.Bool.not(raw) && i + 1 < n then singleCloseBraceFrom(src, raw, i + 2)
   else singleCloseBraceFrom(src, raw, i + 1)
 
 
