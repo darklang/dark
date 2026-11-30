@@ -224,12 +224,7 @@ val streamRows: List<(List<String> * Int64 * Stream * Stream)> =
       Stream.Says("\"branch\":\"main\""),
       Stream.Silent)
 
-    (
-      [ "--no-trace", "eval", "Tests.Rows.f(1)" ],
-      0,
-      Stream.Says("2"),
-      Stream.Silent)
-
+    ([ "eval", "Tests.Rows.f(1)" ], 0, Stream.Says("2"), Stream.Silent)
     ([ "eval", "1 / 0" ], 1, Stream.Silent, Stream.Says("Cannot divide by 0"))
     (
       [ "test", "run", "--verbose", "Tests.Rows.t" ],
@@ -529,8 +524,7 @@ val streamRows: List<(List<String> * Int64 * Stream * Stream)> =
       Stream.Says("does not take `zzznope`"))
 
     (
-      [ "--no-trace"
-        "eval"
+      [ "eval"
         "Darklang.Cli.LiveView.Runner.run(\"d\", \"Me.Nope.step\", 0, 10, false)" ],
       0,
       Stream.Says("1"),

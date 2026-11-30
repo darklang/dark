@@ -67,9 +67,9 @@ let short(id: String): String =
   Stdlib.String.first(id, 8)
 
 
-/// The trace a recorded `eval` or `run` said it was writing, from the `trace <id>` line it
-/// printed on stderr as it started; "" when it printed none.
-let startedId(err: String): String =
+/// The trace a failed `eval` or `run` named on stderr, in the `dark traces show <id>` it ends
+/// with; "" when it named none.
+let printedId(err: String): String =
   Stdlib.String.split(err, "\n")
   |> Stdlib.List.filterMap(fun line ->
     let line =
@@ -78,22 +78,21 @@ let startedId(err: String): String =
       |> Stdlib.String.replaceAll(Stdlib.Cli.UI.Colors.reset, "")
 
     match Stdlib.String.split(Stdlib.String.trim(line), " ") with
-    | ["trace", id] -> Some(id)
+    | ["dark", "traces", "show", id] -> Some(id)
     | _ -> None)
   |> Stdlib.List.head
   |> Stdlib.Option.withDefault("")
 
 
-/// Run <param args>, as `step` does, and the id of the trace the run said it was writing.
+/// Run <param args>, as `step` does, and the short id of the trace it left.
 let ranTrace(i: Instance.T, args: List<String>): (Stdlib.Test.Result * String) =
-  let (code, out, err) = Instance.streams(i, args)
-  let cmd = Stdlib.String.join(args, " ")
-  (Instance.exitedWith(code, 0, $"`dark {cmd}` ({out} {err})"), startedId(err))
+  let ran = step(i, args)
+  (ran, short(latestId(i)))
 
 
 /// Run <param script> in a shell, with this instance's environment: `dark` is the CLI (and
-/// `$darkcmd` the same as text, for `script`), `$db` its store and `$err` a file for a run's
-/// stderr, so a test can drive a run in the background while it looks at it.
+/// `$darkcmd` the same as text, for `script`) and `$db` its store, so a test can drive a run in
+/// the background, or at a terminal, while it looks at it.
 let inShell(i: Instance.T, script: String): String =
   let env =
     Instance.env(i)
@@ -101,7 +100,7 @@ let inShell(i: Instance.T, script: String): String =
     |> Stdlib.String.join(" ")
 
   let prelude =
-    $"darkcmd='env {env} {i.cli}'; dark() {{ $darkcmd \"$@\"; }}; db={i.dir}/data.db; err={i.dir}/run.err; "
+    $"darkcmd='env {env} {i.cli}'; dark() {{ $darkcmd \"$@\"; }}; db={i.dir}/data.db; "
 
   (Stdlib.Cli.Unix.executeInDirectoryWithOutput(".", prelude + script)).stdout
 
@@ -1050,26 +1049,43 @@ test findListsARunStillGoing = withTraces(fun i ->
 
 
 // ─── the trace id, long runs, fields, tests ─────────────────────────────────
-// While recording, a run names its trace on stderr as it starts, and stdout keeps only the
-// answer.
-test aRecordedRunNamesItsTraceAsItStarts = withTraces(fun i ->
-  let (code, out, err) = Instance.streams(i, [ "eval", "1 + 2" ])
-  let id = startedId(err)
+// While recording, a run at a terminal that takes more than a second says how to follow it,
+// once. A quick one, or one into a pipe, prints only what it prints.
+test aSlowRunAtATerminalSaysHowToFollowIt = withTraces(fun i ->
+  let quick = inShell(i, "script -qec \"$darkcmd eval '1 + 2'\" /dev/null")
+
+  let slow =
+    inShell(
+      i,
+      "script -qec \"$darkcmd eval 'Stdlib.Cli.Posix.sleep(2500.0)'\" /dev/null")
+
+  let id = short(latestId(i))
+  let (code, out, err) =
+    Instance.streams(i, [ "eval", "Stdlib.Cli.Posix.sleep(1500.0)" ])
+
   Stdlib.Test.all(
-    [ Instance.exitedWith(code, 0, "the eval ran")
-      Stdlib.Test.equal(out, "3")
-      Stdlib.Test.expect(
-        Stdlib.String.length(id) == 8,
-        $"it printed an 8-digit id: {err}")
+    [ Instance.doesNotSay(quick, "follow", $"a quick run says nothing: {quick}")
+      Instance.says(
+        slow,
+        $"taking more than 1s; follow with: dark traces follow {id}",
+        $"a slow one says how to follow it: {slow}")
 
-      Stdlib.Test.expect(
-        short(latestId(i)) == id,
-        "the id of the trace it left") ]))
+      Stdlib.Test.equal(
+        Stdlib.List.length(Stdlib.String.split(slow, "taking more than")),
+        2)
+
+      Instance.exitedWith(code, 0, "the eval ran")
+      Stdlib.Test.equal(out, "")
+      Stdlib.Test.equal(err, "") ]))
 
 
-test anUnrecordedRunNamesNoTrace = Instance.withInstance(fun i ->
-  let (_, _, err) = Instance.streams(i, [ "--no-trace", "eval", "1 + 2" ])
-  Stdlib.Test.equal(startedId(err), ""))
+test anUnrecordedRunSaysNothingAboutTraces = Instance.withInstance(fun i ->
+  let out =
+    inShell(
+      i,
+      "script -qec \"$darkcmd --no-trace eval 'Stdlib.Cli.Posix.sleep(1500.0)'\" /dev/null")
+
+  Instance.doesNotSay(out, "trace", "no trace, no hint"))
 
 
 // With recording off, a failed run at a terminal says how to record, once a day. Redirected, it
@@ -1115,8 +1131,8 @@ test aLongRunCanBeReadWhileItGoes = withTraces(fun i ->
   let out =
     inShell(
       i,
-      "dark eval 'Tests.Long.go(4)' >/dev/null 2>$err & pid=$!; "
-      + "for n in $(seq 100); do id=$(sed -n 's/^.*trace \\([0-9a-f]\\{8\\}\\).*$/\\1/p' $err | head -1); [ -n \"$id\" ] && break; sleep 0.1; done; "
+      "dark eval 'Tests.Long.go(4)' >/dev/null 2>&1 & pid=$!; "
+      + "for n in $(seq 100); do id=$(dark traces list 1 --plain | cut -f1 | cut -c1-8); [ -n \"$id\" ] && break; sleep 0.1; done; "
       + "[ -n \"$id\" ] || { echo 'no trace id'; kill $pid; exit 1; }; "
       + "for n in $(seq 100); do dark traces inspect $id 2>&1 | grep -q first && break; sleep 0.1; done; "
       + "echo '== inspect'; dark traces inspect $id 2>&1; "

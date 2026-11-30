@@ -62,7 +62,11 @@ let parseAndExecute(
        | Offer when Stdlib.Bool.not(options.sandbox) && Stdlib.Cli.UI.Prompt.canAsk() ->
          Some(askPermission)
        | _ -> None),
-      Some(traceId))
+      Some(traceId),
+      (// A resume (`Skip`) records under the trace it resumes, and says so itself.
+       match approval with
+       | Offer -> Tracing.slowNotice(traceId)
+       | Skip -> None))
 
   match result with
   | Ok(value) -> exitCode(value)
@@ -493,11 +497,6 @@ let runScriptMeasured(
   entry: ExecutionError.Entry)
   : AppState =
   let traceId = Stdlib.Uuid.generate()
-  // A resume (`Skip`) records under the trace it resumes, and says so itself.
-  match approval with
-  | Offer -> Tracing.printStartedTrace(traceId)
-  | Skip -> ()
-
   let run = fun () ->
     parseAndExecute(
       state.accountID,
@@ -521,7 +520,7 @@ let runScriptMeasured(
   let newState = handleResult(state, result, entry)
   match result with
   | Error(Cancelled) | Ok(_) -> ()
-  | Error(_) -> Tracing.printFailedTrace(state.currentBranchId, traceId)
+  | Error(_) -> Tracing.printFailedTrace(traceId)
 
   noteMisplacedAllow(newState, scriptPath, args)
   match measurement with

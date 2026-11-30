@@ -19,7 +19,8 @@ let evaluateValue(
 
 
 /// <fn evaluateValue> with <param grants> allowed for this evaluation only (`eval --allow`),
-/// recorded as <param traceId> when recording is on (None picks an id).
+/// recorded as <param traceId> when recording is on (None picks an id). A run that names its
+/// trace says how to follow it once it has gone a second, at a terminal.
 let evaluateValueUnder(
   accountID: Option<Uuid>,
   branchId: Uuid,
@@ -33,7 +34,14 @@ let evaluateValueUnder(
     | Allow -> true
     | Halt -> false
 
-  Builtin.cliEvaluateExpression(accountID, branchId, expr, allowHarmful, grants, traceId)
+  Builtin.cliEvaluateExpression(
+    accountID,
+    branchId,
+    expr,
+    allowHarmful,
+    grants,
+    traceId,
+    traceId |> Stdlib.Option.andThen(fun id -> Tracing.slowNotice(id)))
 
 
 let noGrants(): LanguageTools.Permissions.Policy =
@@ -163,7 +171,6 @@ let executeUnder(
       failed(state)
     | Ok(expr) ->
       let traceId = Stdlib.Uuid.generate()
-      Tracing.printStartedTrace(traceId)
       let (stats, outcome) =
         if wantStats then
           let harness = LanguageTools.Perf.floor()
@@ -183,7 +190,7 @@ let executeUnder(
         | Ok(None) -> state
         | Error(message) ->
           Stdlib.printErrorLine($"Error: {message}")
-          Tracing.printFailedTrace(state.currentBranchId, traceId)
+          Tracing.printFailedTrace(traceId)
           { state with exitCode = 1 }
 
       match stats with

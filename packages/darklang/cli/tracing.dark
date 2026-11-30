@@ -263,17 +263,21 @@ let rootFn(branchId: Uuid, trace: Tracing.Trace): Option<String> =
     |> Stdlib.List.findFirst(fun fn -> Stdlib.String.contains(Tracing.Format.inputText(trace), fn))
 
 
-/// At the start of an `eval` or `run` that is being recorded: the trace it is writing, so a
-/// long run can be followed and a failure looked up before the run ends.
-let printStartedTrace(traceId: Uuid): Unit =
-  if Tracing.Store.enabled() then
+/// What a recorded `eval` or `run` at a terminal prints once it has gone a second without
+/// finishing: how to follow it. A quick run prints nothing; a pipe or a script gets the id from
+/// a failure, or from `traces list`.
+let slowNotice(traceId: Uuid): Option<String> =
+  if Tracing.Store.enabled() && Stdlib.Cli.Sys.isTerminal(2) then
     let short = Text.shortIdText(Stdlib.display(traceId))
-    Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText($"trace {short}"))
+    Some(
+      Stdlib.Cli.UI.Colors.dimText($"taking more than 1s; follow with: dark traces follow {short}"))
+  else
+    None
 
 
-/// Under a failed `eval` or `run`: the trace it left and how to look at it. With recording
+/// Under a failed `eval` or `run`: the command that shows the trace it left. With recording
 /// off there is no trace, so it tells a person at a terminal how to get one, at most once a day.
-let printFailedTrace(branchId: Uuid, traceId: Uuid): Unit =
+let printFailedTrace(traceId: Uuid): Unit =
   let id = Stdlib.display(traceId)
   match Tracing.Store.get(id) with
   | None ->
@@ -286,14 +290,8 @@ let printFailedTrace(branchId: Uuid, traceId: Uuid): Unit =
       let _ = LanguageTools.LocalStore.configSet("trace.offHintShown", today)
       Stdlib.printErrorLine(
         Stdlib.Cli.UI.Colors.dimText("record traces to see what happened: dark traces record on"))
-  | Some(trace) ->
-    let short = Text.shortIdText(id)
-    let command =
-      match rootFn(branchId, trace) with
-      | Some(fn) -> $"dark traces show {fn} {short}"
-      | None -> $"dark traces show {short}"
-
-    Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText($"trace {short}: {command}"))
+  | Some(_) ->
+    Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText($"dark traces show {Text.shortIdText(id)}"))
 
 
 /// `traces show <trace>`: the same question from the other end.
@@ -1261,8 +1259,7 @@ let executeFollowTrace(state: AppState, prefix: String, jsonMode: Bool): AppStat
   | Ok(trace) ->
     let branchId = state.currentBranchId
     if Stdlib.Bool.not(jsonMode) then
-      Stderr.line(
-        $"following {Text.shortIdText(trace.id)} ({trace.entry}) until it ends. Ctrl+C to stop.")
+      Stderr.line($"following {trace.entry} until it ends. Ctrl+C to stop.")
 
     match followTrace(branchId, trace.id, -1, jsonMode) with
     | Failed -> failed(state)
@@ -1812,9 +1809,10 @@ let help(_state: AppState): String =
     "  delete --all | --keep <n> | --before <duration>   (duration: 30s, 10m, 2h, 7d)"
     "  -y, --yes                     delete without the question"
     ""
-    "While recording, every `eval` and `run` prints its trace id on stderr as it starts, and a"
-    "served request answers with it in an `x-darklang-trace-id` header. A running trace can be"
-    "read while it goes: its log is written once a second."
+    "While recording, a failed `eval` or `run` ends with `dark traces show <id>`, and one at a"
+    "terminal that takes more than a second says how to follow it. A served request answers with"
+    "the id in an `x-darklang-trace-id` header. A running trace can be read while it goes: its"
+    "log is written once a second."
     ""
     "A <trace> is any unambiguous prefix of its id: `inspect fe62`, `resume fe6219e9-4705`."
     "`--json` works on every verb that prints something: list, inspect, show, calls, find, stats,"

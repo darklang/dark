@@ -1017,12 +1017,24 @@ let rec private runInOrder
       | Ok _ -> return! runInOrder executeExpression rest
   }
 
+/// How a run is recorded: under which id, and what to print on stderr if it is still going
+/// after a second.
+type Recording = { traceID : AT.TraceID.T; slowNotice : Option<string> }
+
+/// A fresh id, and nothing printed.
+let unannounced () : Recording =
+  { traceID = AT.TraceID.create (); slowNotice = None }
+
 /// Write a recorded run's log as it goes, once a second, so `dark traces follow` and
-/// `traces show` can read a long run before it ends. A run under a second writes nothing until
-/// it ends. Answers what stops it, which waits for a write in progress.
-let private flushWhileRunning (tracer : Tracing.T) : unit -> Task =
+/// `traces show` can read a long run before it ends, and print <param slowNotice> at the first
+/// second. A run under a second writes and prints nothing until it ends. Answers what stops it,
+/// which waits for a write in progress.
+let private flushWhileRunning
+  (tracer : Tracing.T)
+  (slowNotice : Option<string>)
+  : unit -> Task =
   let flushing = new System.Threading.CancellationTokenSource()
-  let rec flushEverySecond (from : int) : Task =
+  let rec flushEverySecond (from : int) (notice : Option<string>) : Task =
     Task
       .Delay(1000, flushing.Token)
       .ContinueWith(
@@ -1030,13 +1042,19 @@ let private flushWhileRunning (tracer : Tracing.T) : unit -> Task =
           if waited.IsCanceled then
             Task.CompletedTask
           else
-            flushEverySecond (tracer.flushSoFar from)),
+            // under the lock that stopping takes, so nothing prints once the run has ended
+            notice
+            |> Option.iter (fun text ->
+              lock flushing (fun () ->
+                if not flushing.IsCancellationRequested then
+                  NonBlockingConsole.writeErrLine text))
+            flushEverySecond (tracer.flushSoFar from) None),
         TaskContinuationOptions.ExecuteSynchronously
       )
       .Unwrap()
-  let flusher = flushEverySecond 0
+  let flusher = flushEverySecond 0 slowNotice
   fun () ->
-    flushing.Cancel()
+    lock flushing (fun () -> flushing.Cancel())
     flusher
 
 
@@ -1050,10 +1068,11 @@ let executeWith
   (parentState : RT.ExecutionState)
   (mod' : Utils.CliScript.PTCliScriptModule)
   (input : LibDB.Traces.ScriptOrEvalInput)
-  (traceID : AT.TraceID.T)
+  (recording : Recording)
   (suppliedTracer : Option<Tracing.T>)
   : Task<RT.ExecutionResult> =
   task {
+    let traceID = recording.traceID
     let types =
       List.concat
         [ mod'.types |> List.map PT2RT.PackageType.toRT
@@ -1174,7 +1193,7 @@ let executeWith
 
     let stopFlushing =
       match executionId with
-      | Some _ -> flushWhileRunning tracer
+      | Some _ -> flushWhileRunning tracer recording.slowNotice
       | None -> fun () -> Task.CompletedTask
 
     match mod'.exprs with
@@ -1313,7 +1332,7 @@ let execute
   (mod' : Utils.CliScript.PTCliScriptModule)
   (input : LibDB.Traces.ScriptOrEvalInput)
   : Task<RT.ExecutionResult> =
-  executeWith parentState mod' input (AT.TraceID.create ()) None
+  executeWith parentState mod' input (unannounced ()) None
 
 /// Create a branch-specific execution state for parsing.
 ///
@@ -1464,7 +1483,7 @@ let private runGuest
   (input : LibDB.Traces.ScriptOrEvalInput)
   (resultOk : Dval -> Dval)
   (resultError : Dval -> Dval)
-  (traceID : AT.TraceID.T)
+  (recording : Recording)
   (mod' : Utils.CliScript.PTCliScriptModule)
   : Task<Dval> =
   let guest = createGuestState exeState callerAccess mod' input
@@ -1503,16 +1522,18 @@ let private runGuest
     if cancelled () then
       return cancelledResult
     else
-      let! execResult = executeWith exeState mod' input traceID None
+      let! execResult = executeWith exeState mod' input recording None
       return finish cancelled execResult
   }
 
 
-/// The id a caller asked a run to be recorded under, or a fresh one.
-let private traceIDOf (requested : Dval) : AT.TraceID.T =
-  match C2DT.Option.fromDT D.uuid requested with
-  | Some id -> AT.TraceID.fromUUID id
-  | None -> AT.TraceID.create ()
+/// How a caller asked a run to be recorded: under its id or a fresh one, with its notice.
+let private recordingOf (traceID : Dval) (slowNotice : Dval) : Recording =
+  { traceID =
+      match C2DT.Option.fromDT D.uuid traceID with
+      | Some id -> AT.TraceID.fromUUID id
+      | None -> AT.TraceID.create ()
+    slowNotice = C2DT.Option.fromDT D.string slowNotice }
 
 /// The body of `cliParseAndExecuteScript`.
 let private runScript
@@ -1530,6 +1551,7 @@ let private runScript
   (runGrantsValue : Dval)
   (askValue : Dval)
   (traceIDValue : Dval)
+  (slowNoticeValue : Dval)
   : Task<Dval> =
   task {
     let ask =
@@ -1611,7 +1633,7 @@ let private runScript
                 input
                 resultOk
                 resultError
-                (traceIDOf traceIDValue)
+                (recordingOf traceIDValue slowNoticeValue)
                 mod'
           | Error pe -> return resultError (ExecutionError.toDT pe)
         })
@@ -1734,7 +1756,7 @@ let replayRun
     | Ok mod' ->
       let viewState = createGuestState exeState callerAccess mod' input
       finish (fun () ->
-        executeWith viewState mod' input (AT.TraceID.create ()) (Some tracer))
+        executeWith viewState mod' input (unannounced ()) (Some tracer))
   | None ->
     // A served request: its input is a record, so there is no source to re-run. The handler
     // that served it was recorded on the row, so the replay applies that to the request.
@@ -1852,7 +1874,11 @@ let fns () : List<BuiltInFn> =
           Param.make
             "traceID"
             (TypeReference.option TUuid)
-            "the id to record this run under; None picks one" ]
+            "the id to record this run under; None picks one"
+          Param.make
+            "slowNotice"
+            (TypeReference.option TString)
+            "printed on stderr if the run is still going after a second, while recording" ]
       returnType =
         TypeReference.result
           (TCustomType(NR.ok (RT2DT.Dval.typeName ()), []))
@@ -1876,7 +1902,8 @@ let fns () : List<BuiltInFn> =
              DBool sandbox
              runGrantsValue
              askValue
-             traceID |] ->
+             traceID
+             slowNotice |] ->
           runScript
             exeState
             callerVM.activeAccess
@@ -1892,6 +1919,7 @@ let fns () : List<BuiltInFn> =
             runGrantsValue
             askValue
             traceID
+            slowNotice
           |> LibExecution.Pending.ofTask
         | _ -> incorrectArgs ())
       previewable = Impure
@@ -2178,7 +2206,11 @@ let fns () : List<BuiltInFn> =
           Param.make
             "traceID"
             (TypeReference.option TUuid)
-            "the id to record this run under; None picks one" ]
+            "the id to record this run under; None picks one"
+          Param.make
+            "slowNotice"
+            (TypeReference.option TString)
+            "printed on stderr if the run is still going after a second, while recording" ]
       // Any type: the value is only known once the expression has run.
       returnType = TypeReference.result (TVariable "a") (ExecutionError.typeRef ())
       description =
@@ -2205,7 +2237,8 @@ let fns () : List<BuiltInFn> =
              DString expression
              DBool allowHarmful
              runGrantsValue
-             traceID |] ->
+             traceID
+             slowNotice |] ->
           let runGrants = PolicyDT.Policy.fromDT runGrantsValue
           let grants, denies = Permission.Policy.rules runGrants
           if
@@ -2259,7 +2292,12 @@ let fns () : List<BuiltInFn> =
                           runGrants = runGrants
                           access = Permission.Access.grantRun runGrants guest.access }
                     match!
-                      executeWith exeState mod' input (traceIDOf traceID) None
+                      executeWith
+                        exeState
+                        mod'
+                        input
+                        (recordingOf traceID slowNotice)
+                        None
                     with
                     // A bare package fn name escaped the guest's frame, so it captured the
                     // guest's access. It carries nothing else from the guest: drop the capture,

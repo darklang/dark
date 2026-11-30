@@ -351,9 +351,9 @@ The loop, then:
   dark traces show <fn> <id>       that function's code, with the values from
                                    that run (without <id>, the newest one)
 
-While recording, every `eval` and `run` prints `trace <id>` on stderr as it
-starts. A failed run prints its trace id with the command that shows it: run
-it before guessing at the cause. A served request answers with the id in its
+While recording, a failed run ends with `dark traces show <id>`: run that
+before guessing at the cause. At a terminal, a run still going after a second
+says how to follow it. A served request answers with the id in its
 `x-darklang-trace-id` header. `dark traces follow <id>` prints a long run's
 calls as it makes them, and `traces show` works on a run that is still going.
 

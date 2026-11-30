@@ -985,31 +985,30 @@ test getAtNoneIsStillNone = Instance.withInstance(fun i ->
       Instance.says(dflt, "0", "and withDefault sees it as None") ]))
 
 
-/// While recording, a failed `eval` or `run` names the trace it left, on stderr, with the
-/// command that shows it.
+/// While recording, a failed `eval` or `run` ends with the command that shows the trace it
+/// left, on stderr, and names the trace only there.
 test failedRunsNameTheirTrace = Cli.Tests.Traces.withTraces(fun i ->
   let (evalCode, evalOut, evalErr) = Instance.streams(i, [ "eval", "1 / 0" ])
-  let evalId = Cli.Tests.Traces.startedId(evalErr)
+  let evalId = Cli.Tests.Traces.printedId(evalErr)
   let path =
     script(i, "boom.dark", "let boom(n: Int64): Int64 = n / 0\nboom(1)")
 
   let (runCode, runOut, runErr) = Instance.streams(i, [ "run", path ])
-  let runId = Cli.Tests.Traces.startedId(runErr)
+  let runId = Cli.Tests.Traces.printedId(runErr)
   Stdlib.Test.all(
     [ Instance.exitedWith(evalCode, 1, "the eval failed")
       Stdlib.Test.expect(
         evalId != "" && evalId != runId,
         "each run left its own trace")
 
-      Instance.says(
-        evalErr,
-        $"trace {evalId}: dark traces show {evalId}",
-        "eval names it")
+      Instance.says(evalErr, $"dark traces show {evalId}", "eval names it")
+      Stdlib.Test.equal(
+        Stdlib.List.length(Stdlib.String.split(evalErr, evalId)),
+        2)
 
       Instance.doesNotSay(evalOut, "trace ", "stdout keeps only the answer")
       Instance.exitedWith(runCode, 1, "the run failed")
-      Instance.says(runErr, $"trace {runId}: dark traces show", "run names it")
-      Instance.says(runErr, runId, "with its id")
+      Instance.says(runErr, $"dark traces show {runId}", "run names it")
       Instance.doesNotSay(
         runOut,
         "trace ",
