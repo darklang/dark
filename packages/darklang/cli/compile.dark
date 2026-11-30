@@ -395,16 +395,16 @@ let executable(
         { result with stderr = renderFailure(name, result.stderr) })
 
 
-/// Compile <param expr>, unless a build of it is kept and nothing it names has changed, and run it.
+/// Compile <param expr>, unless a build of it is kept and nothing it read has changed, and run it.
 let runExpression(expr: String, verbosity: Int64): Result<Stdlib.Cli.Process.Output, String> =
-  let parts = Stdlib.List.concat([ "expression", expr ], Compiler.Builds.referenced(expr))
-  Compiler.Builds.keep(parts, fun target ->
-    withServer(Compiler.Darkc.Job.Expression(expr, target), verbosity))
-  |> Stdlib.Result.andThen(fun built ->
+  Compiler.Builds.keepExpression(expr, fun target ->
+    withServer(
+      Compiler.Darkc.Job.Expression(expr, target, Compiler.Builds.recordPath(expr)),
+      verbosity))
+  |> Stdlib.Result.andThen(fun((kept, built)) ->
     match built with
     | Some(result) when result.exitCode != 0 -> Ok(result)
     | _ ->
-      let kept = Compiler.Builds.path(parts)
       sayReused(kept, built, verbosity)
       Stdlib.Cli.Process.run(kept, [])
       |> Stdlib.Result.mapError(fun e -> Stdlib.display(e))
