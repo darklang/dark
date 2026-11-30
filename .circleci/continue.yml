@@ -676,11 +676,13 @@ jobs:
             export HOME="$(mktemp -d)"
             H=/etc/hostname
             # busybox `stat`, the same fields coreutils gives; `pwd -P` is the shell's.
-            want_stat="Ok(Stdlib.Cli.Posix.StatResult { mode: $((16#$(stat -c %f $H))), size: $(stat -c %s $H), mtimeSec: $(stat -c %Y $H) })"
+            # The stat fields come back as one line of numbers, whatever eval does with records.
+            want_stat="Ok(\"$((16#$(stat -c %f $H))) $(stat -c %s $H) $(stat -c %Y $H)\")"
             want_cwd="Ok(\"$(pwd -P)\")"
+            fields='fun s -> $"{Stdlib.Cli.Posix.FileMode.toInt64(s.mode)} {s.size} {s.mtimeSec}"'
             check() {
               "$@" permissions allow all > /dev/null
-              "$@" eval 'Stdlib.Cli.Posix.stat("/etc/hostname")' | tee /tmp/stat.out
+              "$@" eval "Stdlib.Cli.Posix.stat(\"$H\") |> Stdlib.Result.map($fields)" | tee /tmp/stat.out
               grep -qxF "$want_stat" /tmp/stat.out
               "$@" eval 'Stdlib.Cli.Posix.getCwd()' | tee /tmp/cwd.out
               grep -qxF "$want_cwd" /tmp/cwd.out
