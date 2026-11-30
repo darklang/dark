@@ -581,6 +581,13 @@ let execute(state: AppState, args: List<String>): AppState =
     else
       Stdlib.printError(output.stderr)
 
+    // a signal leaves darkc, or the program it ran, nothing to say
+    if output.exitCode > 128 then
+      printErr(
+        $"Stopped by signal {Stdlib.display(output.exitCode - 128)} (exit status {Stdlib.display(output.exitCode)}).")
+    else
+      ()
+
     { state with exitCode = output.exitCode }
   | Error(message) ->
     printErr(message)
