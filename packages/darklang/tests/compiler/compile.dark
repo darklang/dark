@@ -131,15 +131,19 @@ let argumentsFor(job: Compiler.Darkc.Job, verbosity: Int64): List<String> =
 
 test anExecutableIsNamedByItsHash =
   let hash = LanguageTools.ProgramTypes.Hash.Hash("abc123")
-  argumentsFor(Compiler.Darkc.Job.Executable(hash, "./echo", None), 1)
+  argumentsFor(Compiler.Darkc.Job.Executable(hash, "./echo", None, None), 1)
   |> Stdlib.List.drop(4)
   |> Stdlib.Test.equal([ "-v", "--json", "--entry", "abc123", "-o", "./echo" ])
 
 
-test theApprovedAccessGoesToDarkc =
+test theApprovedAccessAndTheNoteGoToDarkc =
   let hash = LanguageTools.ProgramTypes.Hash.Hash("abc123")
   argumentsFor(
-    Compiler.Darkc.Job.Executable(hash, "./cat", Some("/p/abc123.json")),
+    Compiler.Darkc.Job.Executable(
+      hash,
+      "./cat",
+      Some("/p/abc123.json"),
+      Some("/p/note")),
     -1)
   |> Stdlib.List.drop(4)
   |> Stdlib.Test.equal(
@@ -150,7 +154,9 @@ test theApprovedAccessGoesToDarkc =
       "-o"
       "./cat"
       "--policy"
-      "/p/abc123.json" ])
+      "/p/abc123.json"
+      "--note"
+      "/p/note" ])
 
 
 test theCacheAndServerAreSaidEveryTime =
@@ -567,3 +573,59 @@ test checkVerdictsAreKeptByHash =
         Some(
           "needs dark (reads the package store, via Darklang.LanguageTools.PackageManager.Function.find -> Darklang.LanguageTools.PackageManager.findItem -> Builtin.pmFind)")))
   | _ -> Stdlib.Test.fail("expected a verdict")
+
+
+/// An ELF image as darkc's `--note` leaves it, cut down to what <fn Compiler.Builds.noteIn> reads:
+/// the header's section fields, a null section and a note section, and the note.
+let elfWithNote(owner: String, text: String): Bytes =
+  let hex = fun s -> Stdlib.Base16.encode(Stdlib.Utf8.encode(s))
+  // every number here is under 256
+  let le32 = fun n ->
+    Stdlib.UInt8.fromInt64(n)
+    |> Stdlib.Option.map(fun b ->
+      Stdlib.Base16.encode(Stdlib.Bytes.fromList([ b ])) + "000000")
+    |> Stdlib.Option.withDefault("")
+
+  let zeros = fun n -> Stdlib.String.repeat("00", n)
+  Stdlib.Base16.decode(
+    Stdlib.String.join(
+      [ "7f454c46"
+        zeros(36)
+        // e_shoff 64, then e_shnum 2 at 60
+        "4000000000000000"
+        zeros(12)
+        "0200"
+        "0000"
+        // the null section, then an SHT_NOTE whose note is at 192
+        zeros(64)
+        zeros(4)
+        le32(7)
+        zeros(16)
+        "c000000000000000"
+        zeros(32)
+        le32(Stdlib.String.length(owner) + 1)
+        le32(Stdlib.String.length(text))
+        le32(1)
+        hex(owner)
+        "00000000"
+        hex(text) ],
+      ""))
+  |> Stdlib.Result.withDefault(Stdlib.Utf8.encode(""))
+
+
+test theNoteADarkcBuildCarriesIsRead =
+  [ Compiler.Builds.noteIn(elfWithNote("Darklang", "darkc 1\ndark 2\n"))
+    Compiler.Builds.noteIn(elfWithNote("Elsewher", "other"))
+    Compiler.Builds.noteIn(Stdlib.Utf8.encode("not an executable")) ]
+  |> Stdlib.Test.equal([ Some("darkc 1\ndark 2\n"), None, None ])
+
+
+test theNoteIsWhatBuiltItAndFromWhat =
+  Compiler.Builds.note([ "entry A.b 123", "policy none" ])
+  |> Stdlib.Test.equal(
+    Stdlib.String.join(
+      Stdlib.List.concat(
+        Compiler.Builds.builtBy(),
+        [ "entry A.b 123", "policy none" ]),
+      "\n")
+    + "\n")

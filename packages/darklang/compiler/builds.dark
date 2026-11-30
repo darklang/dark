@@ -55,6 +55,74 @@ let about(kept: String): Option<String> =
   Builtin.compiledBuildAbout(Stdlib.Cli.Path.basename(kept))
 
 
+/// What a build carries in the executable itself (darkc's `--note`): <fn builtBy> and
+/// <param what>, one `name value` per line. No time or host, so a build is the same wherever it is
+/// made.
+let note(what: List<String>): String =
+  Stdlib.String.join(Stdlib.List.concat(builtBy(), what), "\n") + "\n"
+
+
+/// Write <fn note> of <param what> beside <param target> for <param build>, which is given its
+/// path, and remove it after.
+let withNote(
+  target: String,
+  what: List<String>,
+  build: String -> Result<Stdlib.Cli.Process.Output, String>)
+  : Result<Stdlib.Cli.Process.Output, String> =
+  let file = $"{target}.note"
+  Stdlib.Cli.File.writeText(file, note(what))
+  |> Stdlib.Result.mapError(fun e -> $"Could not write {file}: {Stdlib.display(e)}")
+  |> Stdlib.Result.andThen(fun _ ->
+    let result = build(file)
+    let _ = Stdlib.Cli.File.delete(file)
+    result)
+
+
+/// The note darkc embedded in the ELF executable <param image>: the first SHT_NOTE section's note
+/// from owner `Darklang`, type 1. None for anything else, a Mach-O build included.
+let noteIn(image: Bytes): Option<String> =
+  // the little-endian number in the <param width> bytes at <param at>
+  let number = fun(at, width) ->
+    Stdlib.Bytes.slice(image, at, at + width)
+    |> Stdlib.Result.toOption
+    |> Stdlib.Option.map(fun field ->
+      Stdlib.Bytes.toList(field)
+      |> Stdlib.List.reverse
+      |> Stdlib.List.fold(0, fun(acc, byte) -> acc * 256 + Stdlib.UInt8.toInt64(byte)))
+
+  let owner = Stdlib.Utf8.encode("Darklang")
+  let noteAt = fun offset ->
+    match number(offset, 4), number(offset + 4, 4), number(offset + 8, 4) with
+    | Some(9), Some(size), Some(1) ->
+      let name = Stdlib.Bytes.slice(image, offset + 12, offset + 20) |> Stdlib.Result.toOption
+      if name == Some(owner) then
+        Stdlib.Bytes.slice(image, offset + 24, offset + 24 + size)
+        |> Stdlib.Result.toOption
+        |> Stdlib.Option.andThen(fun desc -> Stdlib.Utf8.decode(desc) |> Stdlib.Result.toOption)
+      else
+        None
+    | _ -> None
+
+  let sections = number(40, 8) |> Stdlib.Option.withDefault(0)
+  let count = number(60, 2) |> Stdlib.Option.withDefault(0)
+  let fromSection(i: Int64): Option<String> =
+    if i >= count then
+      None
+    else
+      let header = sections + 64 * i
+      let found =
+        match number(header + 4, 4), number(header + 24, 8) with
+        | Some(7), Some(offset) -> noteAt(offset)
+        | _ -> None
+
+      match found with
+      | Some(_) -> found
+      | None -> fromSection(i + 1)
+
+  // 0x7f, then "ELF"
+  if number(0, 4) == Some(1179403647) then fromSection(0) else None
+
+
 let recordAbout(kept: String, buildKey: String, what: List<String>): Unit =
   let lines = Stdlib.List.flatten([ [ $"key {buildKey}" ], builtBy(), what ])
   Builtin.compiledBuildRecord(

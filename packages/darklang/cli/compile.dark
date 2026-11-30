@@ -318,9 +318,16 @@ val nothingSaid = Stdlib.Cli.Process.Output { exitCode = 0, stdout = "", stderr 
 let sayAbout(kept: String, verbosity: Int64): Unit =
   if verbosity > 0 then
     Stdlib.printErrorLine(kept)
-    Compiler.Builds.about(kept)
-    |> Stdlib.Option.map(fun about -> Stdlib.printError(about))
-    |> Stdlib.Option.withDefault(())
+    let carried =
+      Stdlib.Cli.File.readBytes(kept)
+      |> Stdlib.Result.toOption
+      |> Stdlib.Option.andThen(Compiler.Builds.noteIn)
+
+    // the executable says what made it when darkc could embed it; the store says so for every build
+    match carried, Compiler.Builds.about(kept) with
+    | Some(note), _ -> Stdlib.printError(note)
+    | None, Some(about) -> Stdlib.printError(about)
+    | None, None -> ()
   else
     ()
 
@@ -384,7 +391,10 @@ let executable(
           |> Stdlib.Option.withDefault(name)
 
         Compiler.Builds.keep(label, parts, what, fun target ->
-          withServer(Compiler.Darkc.Job.Executable(found.hash, target, policy), verbosity))
+          Compiler.Builds.withNote(target, what, fun note ->
+            withServer(
+              Compiler.Darkc.Job.Executable(found.hash, target, policy, Some(note)),
+              verbosity)))
         |> Stdlib.Result.andThen(fun built ->
           match built with
           | Some(result) when result.exitCode != 0 ->
