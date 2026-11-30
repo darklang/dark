@@ -260,6 +260,40 @@ let private failedValueSaveLeavesNothingBehind (onBranch : bool) =
         Expect.equal unevaluated 0L "no unevaluated value is left in the store"
       })
 
+/// A listing is what the branch sees: its draft over its own commits over main's. A name renamed
+/// on a branch's draft leaves the branch's listing, and main's still has it.
+let private aListingIsTheBranchsView =
+  instanceTest
+    "a module listing shows the branch's view, not every layer"
+    (fun state ->
+      task {
+        do! author state "Tests.LayerLs.kept" "(x: Int64) : Int64 = x + 1"
+        do! author state "Tests.LayerLs.moved" "(x: Int64) : Int64 = x + 2"
+        do! commit state "layer listing fixture"
+        do! switch state "layer-listing"
+        do! run state [ "rename"; "Tests.LayerLs.moved"; "Tests.LayerLs.arrived" ]
+
+        let! onBranch = runCliPlain state [ "ls"; "Tests.LayerLs" ]
+        Expect.stringContains
+          onBranch
+          "  arrived"
+          "the new name is listed on the branch"
+        Expect.stringContains
+          onBranch
+          "  kept"
+          "main's other name is listed on the branch"
+        Expect.isFalse
+          (onBranch.Contains "  moved")
+          $"the old name is gone from the branch's listing:\n{onBranch}"
+
+        do! onMain state
+        let! onMain = runCliPlain state [ "ls"; "Tests.LayerLs" ]
+        Expect.stringContains onMain "  moved" "main still lists the old name"
+        Expect.isFalse
+          (onMain.Contains "  arrived")
+          $"the branch's draft is not in main's listing:\n{onMain}"
+      })
+
 let private deprecationIsReversible =
   instanceTest "delete can be undone" (fun state ->
     task {
@@ -1046,6 +1080,7 @@ let tests : List<Test> =
   [ failedValueSaveLeavesNothingBehind false
     failedValueSaveLeavesNothingBehind true
     deprecationIsReversible
+    aListingIsTheBranchsView
     theWorkedExampleWorks
     editsAreVisibleInTheSameProcess
     deprecationTakesEffectInTheSameProcess
