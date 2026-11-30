@@ -15,6 +15,7 @@ module CommonToDT = LibExecution.CommonToDarkTypes
 module NR = LibExecution.RuntimeTypes.NameResolution
 module PackagePermissions = LibDB.PackagePermissions
 module PolicyStore = LibDB.PolicyStore
+module PT = LibExecution.ProgramTypes
 
 open Builtin.Shortcuts
 
@@ -369,7 +370,11 @@ let fns () : List<BuiltInFn> =
 
     policyFn
       "pmFnEffectReasons"
-      [ Param.make "hash" TString "The function to inspect without executing it" ]
+      [ Param.make "hash" TString "The function to inspect without executing it"
+        Param.make
+          "stopAt"
+          (TList TString)
+          "Hashes of fns whose calls are not followed: each checks them at run time itself" ]
       (TTuple(
         TBool,
         TList(
@@ -384,11 +389,18 @@ let fns () : List<BuiltInFn> =
       "Effect-analysis completeness and a call path explaining each known effect."
       (fun state args ->
         match args with
-        | [| DString hash |] ->
+        | [| DString hash; DList(_, Items stopAt) |] ->
+          let stopAt =
+            stopAt
+            |> List.map (function
+              | DString h -> PT.Hash h
+              | _ -> incorrectArgs ())
+            |> Set.ofList
           let result, reasons =
             PackagePermissions.explain
               PackagePermissions.Load.fromStore
               (builtinEffects state).callEffectsFor
+              stopAt
               hash
           let itemType = KTCustomType(EffectsToDT.Effect.typeName (), [])
           let values =

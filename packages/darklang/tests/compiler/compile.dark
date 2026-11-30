@@ -41,6 +41,23 @@ module Fixtures =
     Stdlib.Math.fusedMultiplyAdd(x, x, 1.0)
 
 
+  /// Reads the environment, starts a program and makes an HTTP request itself.
+  let hostCalls(): Int64 =
+    let _ = Stdlib.Env.get("HOME")
+    let _ = Stdlib.Cli.Process.run("true", [])
+    let _ = Stdlib.HttpClient.get("https://example.com", [])
+    0
+
+
+  /// Stands in for a gate: compiled, only its calls reach the host.
+  let gate(): Int64 =
+    hostCalls()
+
+
+  let throughGate(): Int64 =
+    gate()
+
+
 /// Fns that only an instance can run.
 module StoreOnly =
   let findsMap(): Bool =
@@ -865,3 +882,41 @@ test aJsonReportIsTheReportAndItsExitCode =
       Stdlib.String.startsWith(partial.stdout, "{"),
       partial.stderr) ]
   |> Stdlib.Test.equal([ (0, true, ""), (1, true, "") ])
+
+
+let fixtureHash(name: String): LanguageTools.ProgramTypes.Hash =
+  LanguageTools.PackageManager.Function.find(
+    SCM.Branch.mainBranchId,
+    LanguageTools.ProgramTypes.parsePackageLocation(name))
+  |> Builtin.unwrap
+
+
+test hostCallsAreRefused =
+  let name = $"{fixtures}.throughGate"
+  Compiler.Access.reasons(name, fixtureHash(name))
+  |> Compiler.Access.blocking(Compiler.Access.Blocker.NotEnforced)
+  |> Stdlib.List.map(fun r -> Compiler.Access.describe(r.effect))
+  |> Stdlib.Test.equal(
+    [ "makes HTTP requests", "reads environment variables", "starts programs" ])
+
+
+test hostCallsPastABoundaryAreNotFollowed =
+  let name = $"{fixtures}.throughGate"
+  let reasons =
+    Compiler.Access.reasonsStoppingAt(
+      name,
+      fixtureHash(name),
+      [ $"{fixtures}.gate" ])
+
+  Compiler.Access.refusal(name, reasons) |> Stdlib.Test.equal(None)
+
+
+/// A boundary renamed away would stop nothing, and the executables behind it would be refused.
+test everyBoundaryIsAFn =
+  Compiler.Access.boundaries
+  |> Stdlib.List.filter(fun n ->
+    Stdlib.Option.isNone(
+      LanguageTools.PackageManager.Function.find(
+        SCM.Branch.mainBranchId,
+        LanguageTools.ProgramTypes.parsePackageLocation(n))))
+  |> Stdlib.Test.equal([])

@@ -16,7 +16,22 @@ type EffectRow =
 type Request =
   | Plain(Effect)
   | Env(name: String)
+  | EnvList
   | File(write: Bool, path: String)
+  | Process(executable: String, args: List<String>)
+  | Http(method: String, scheme: String, host: String, port: Int64, path: String, query: String)
+  | HttpServer(address: String, port: Int64)
+
+
+let effectOf(request: Request): Effect =
+  match request with
+  | Plain(e) -> e
+  | Env(_) -> Effect.EnvRead
+  | EnvList -> Effect.EnvRead
+  | File(write, _) -> if write then Effect.FileWrite else Effect.FileRead
+  | Process(_, _) -> Effect.Process
+  | Http(_, _, _, _, _, _) -> Effect.Http
+  | HttpServer(_, _) -> Effect.HttpServer
 
 
 let allowAll(): Policy =
@@ -42,22 +57,63 @@ let pathIn(scope: LanguageTools.Permissions.Scope<String>, path: String): Bool =
     path == root || Stdlib.String.startsWith(path, dir)
 
 
+let covered(scope: LanguageTools.Permissions.Scope<'a>, value: 'a): Bool =
+  match scope with
+  | All -> true
+  | Only(v) -> v == value
+
+
+let hostMatches(rule: LanguageTools.Permissions.HostRule, host: String): Bool =
+  let host = Stdlib.String.toLowercase(host)
+  match rule with
+  | Any -> true
+  | Exact(h) -> Stdlib.String.toLowercase(h) == host
+  | SubdomainsOf(d) ->
+    let d = Stdlib.String.toLowercase(d)
+    host == d || Stdlib.String.endsWith(host, "." + d)
+
+
+let httpPathMatches(rule: LanguageTools.Permissions.HttpPath, path: String): Bool =
+  match rule with
+  | All -> true
+  | Exact(p) -> p == path
+  | Subtree(root) -> pathIn(LanguageTools.Permissions.Scope.Only(root), path)
+
+
 let covers(rule: LanguageTools.Permissions.Rule, request: Request): Bool =
   match rule, request with
   | All, _ -> true
-  | Effect(e), Plain(asked) -> e == asked
-  | Effect(EnvRead), Env(_) -> true
+  | Effect(e), _ -> e == effectOf(request)
   | EnvRead(scope), Env(name) -> inScope(scope, name)
-  | Effect(FileRead), File(false, _) -> true
-  | Effect(FileWrite), File(true, _) -> true
+  | EnvRead(All), EnvList -> true
   | FileRead(scope), File(false, path) -> pathIn(scope, path)
   | FileWrite(scope), File(true, path) -> pathIn(scope, path)
+  | Process(r), Process(executable, args) ->
+    inScope(r.executable, executable) && covered(r.args, args)
+  | Http(r), Http(method, scheme, host, port, path, query) ->
+    covered(r.method, method)
+    && covered(r.scheme, scheme)
+    && hostMatches(r.host, host)
+    && covered(r.port, port)
+    && httpPathMatches(r.path, path)
+    && covered(r.query, query)
+  | HttpServer(addresses, ports), HttpServer(address, port) ->
+    inScope(addresses, address) && covered(ports, port)
   | _ -> false
+
+
+/// A deny reaches further than an allow: any env-read rule denies listing them all, and a port
+/// denied on one address is denied on the wildcard one.
+let denies(rule: LanguageTools.Permissions.Rule, request: Request): Bool =
+  match rule, request with
+  | EnvRead(_), EnvList -> true
+  | HttpServer(_, ports), HttpServer("0.0.0.0", port) -> covered(ports, port)
+  | _ -> covers(rule, request)
 
 
 /// Whether <param policy> lets <param request> through: denies win, then any allow.
 let allows(policy: Policy, request: Request): Bool =
-  Stdlib.Bool.not(Stdlib.List.any(policy.deny, fun r -> covers(r, request)))
+  Stdlib.Bool.not(Stdlib.List.any(policy.deny, fun r -> denies(r, request)))
   && Stdlib.List.any(policy.allow, fun r -> covers(r, request))
 
 
@@ -65,4 +121,9 @@ let describe(request: Request): String =
   match request with
   | Plain(e) -> LanguageTools.Permissions.effectName(e)
   | Env(name) -> $"env read {name}"
+  | EnvList -> "env read"
   | File(write, path) -> (if write then "file write " else "file read ") + path
+  | Process(executable, args) -> Stdlib.String.join([ "process", executable, ...args ], " ")
+  | Http(method, scheme, host, port, path, query) ->
+    $"http {method} {scheme}://{host}:{port}{path}{query}"
+  | HttpServer(address, port) -> $"http-server {address} {port}"

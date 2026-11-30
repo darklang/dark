@@ -60,13 +60,38 @@ type Reason =
     path: List<String> }
 
 
+/// The fns whose calls the effect scan does not follow, because each asks the run's
+/// permissions before every host call it makes. An entry here lets an executable reach any
+/// effect through that fn: review every addition.
+val boundaries = [ "Darklang.Interpreter.Eval.callHost" ]
+
+
 /// Every known effect of the package fn <param hash>, each with one call path from <param name>.
 let reasons(name: String, hash: LanguageTools.ProgramTypes.Hash): List<Reason> =
+  reasonsStoppingAt(name, hash, boundaries)
+
+
+/// <fn reasons>, not following the calls of the fns named in <param stopAt>.
+let reasonsStoppingAt(
+  name: String,
+  hash: LanguageTools.ProgramTypes.Hash,
+  stopAt: List<String>)
+  : List<Reason> =
   let text =
     match hash with
     | Hash(h) -> h
 
-  let (_complete, found) = LanguageTools.Permissions.effectReasons(text)
+  let stopHashes =
+    stopAt
+    |> Stdlib.List.filterMap(fun n ->
+      LanguageTools.PackageManager.Function.find(
+        PackageServer.branchId,
+        LanguageTools.ProgramTypes.parsePackageLocation(n))
+      |> Stdlib.Option.map(fun found ->
+        match found with
+        | Hash(h) -> h))
+
+  let (_complete, found) = LanguageTools.Permissions.effectReasons(text, stopHashes)
   found
   |> Stdlib.List.map(fun((effect, path)) ->
     Reason { effect = effect, path = Stdlib.List.prepend(path, name) })

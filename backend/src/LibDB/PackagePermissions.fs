@@ -77,8 +77,10 @@ type private Walk =
 
 /// Load every package function reachable from the given roots, analyzing each
 /// body once. Missing functions remain absent so requirements stay incomplete.
+/// A fn in `stopAt` is loaded but not followed: it stands in as calling nothing.
 let private loadClosureFrom
   (load : Load)
+  (stopAt : Set<PT.Hash>)
   (roots : List<PT.Hash>)
   : Requirements.Closure =
   let rec loadMember (walk : Walk) (h : PT.Hash) : Walk =
@@ -88,6 +90,15 @@ let private loadClosureFrom
       let walk = { walk with visited = Set.add h walk.visited }
       match load.fn h with
       | None -> walk
+      | Some fn when Set.contains h stopAt ->
+        let nothing : Calls.Analysis =
+          { calls = []
+            returnValue = Calls.Argument.Unknown
+            complete = true
+            escapesOwnCallback = false
+            defersToTypeParam = false
+            calledWithoutBounds = Set.empty }
+        { walk with loaded = Map.add h (fn, nothing) walk.loaded }
       | Some fn ->
         let inertValues, valueIsInert = inertValuesIn load walk.valueIsInert fn.body
         let calls = Calls.analyzeFn inertValues fn
@@ -116,7 +127,7 @@ let private loadClosureFrom
 /// and return the closure keyed by hash. Approval covers this whole closure so
 /// dependencies remain available when entered at runtime.
 let loadClosure (load : Load) (root : PT.Hash) : Requirements.Closure =
-  loadClosureFrom load [ root ]
+  loadClosureFrom load Set.empty [ root ]
 
 /// Each body's own call analysis, in order, and the closure they share: every package fn any of
 /// them reaches, loaded and analyzed once however many of them call it.
@@ -140,7 +151,7 @@ let analyzeExpressions
         | PT.FQFnName.Package hash -> Some hash
         | PT.FQFnName.Builtin _
         | PT.FQFnName.TraitMethod _ -> None))
-  let closure = loadClosureFrom load roots
+  let closure = loadClosureFrom load Set.empty roots
   analyses, closure
 
 /// Check whether a passing test has no effects, unresolved calls, or known
@@ -442,13 +453,15 @@ let approveVersionForName
 
 /// Explain each effect by showing the calls that lead to it. `Raise` follows `Raises.path`.
 /// This does not grant access; permission checks use the actual resource.
+/// What the fns in `stopAt` reach is left out: each checks its calls at run time itself.
 let explain
   (load : Load)
   (callEffectsFor : CallEffectsFor)
+  (stopAt : Set<PT.Hash>)
   (hash : string)
   : Requirements.Result * List<LibExecution.Effects.Effect * List<string>> =
   let root = PT.Hash hash
-  let closure = loadClosure load root
+  let closure = loadClosureFrom load stopAt [ root ]
   let labels = System.Collections.Generic.Dictionary<PT.Hash, string>()
   for KeyValue(_, (_, summary)) in closure do
     for site in summary.calls do

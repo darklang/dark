@@ -980,7 +980,7 @@ module OpenEffects =
 let effectReasonsFollowDependencies =
   testTask "effect explanations retain call paths and incompleteness" {
     let (result : Requirements.Result), reasons =
-      PackagePermissions.explain loadFromUniverse testEffects "caller"
+      PackagePermissions.explain loadFromUniverse testEffects Set.empty "caller"
     Expect.isTrue result.complete "known calls remain complete"
     Expect.equal
       (reasons |> List.map fst |> Set.ofList)
@@ -997,8 +997,18 @@ let effectReasonsFollowDependencies =
         "ends at effect"
     | None -> failtest "missing clock explanation"
     let (dynamic : Requirements.Result), _ =
-      PackagePermissions.explain loadFromUniverse testEffects "dynamic"
+      PackagePermissions.explain loadFromUniverse testEffects Set.empty "dynamic"
     Expect.isFalse dynamic.complete "unknown callbacks stay visible"
+    let _, stopped =
+      PackagePermissions.explain
+        loadFromUniverse
+        testEffects
+        (Set.singleton (PT.Hash "v1"))
+        "caller"
+    Expect.equal
+      (stopped |> List.map fst)
+      [ Effect.Effect.FileRead ]
+      "the file read stays; the clock behind the stopped fn is not followed"
   }
 
 /// The CLI's raise sites (`LibDB.RaiseSites`) are the ones `backend/tests/cli-raise-sites.txt`
