@@ -398,7 +398,9 @@ let dictAddKey(
     | Some((k0, v0)) ->
       if shapeOf(k0) != shapeOf(k) then
         raise(RuntimeError.MismatchedData(shapeOf(k0), k))
-      else if shapeOf(v0) != shapeOf(v) && Stdlib.Bool.not(Reads.isPromise(v0) || Reads.isPromise(v)) then
+      else if
+        shapeOf(v0) != shapeOf(v) && Stdlib.Bool.not(Reads.isPromise(v0) || Reads.isPromise(v))
+      then
         raise(RuntimeError.MismatchedData(shapeOf(v0), v))
       else
         Ok(Stdlib.Dict.set(d, key, (k, v)))
@@ -626,7 +628,7 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
     | DRecord(_, values) ->
       match Stdlib.Dict.get(values, field) with
       | Some(fv) -> fv
-      | None -> stop(RuntimeError.FieldNotFound(field))
+      | None -> receiverCall(ctx, v, field, RuntimeError.FieldNotFound(field))
     | DTuple(a, b, rest) ->
       // `(t).1` is a tuple's first item
       if field == "1" then
@@ -639,9 +641,9 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
           match Stdlib.List.getAt(rest, n - 3) with
           | Some(x) -> x
           | None -> stop(RuntimeError.FieldNotFound(field))
-        | Error(_) -> stop(RuntimeError.NotARecord(v))
+        | Error(_) -> receiverCall(ctx, v, field, RuntimeError.NotARecord(v))
     | DStop(_) -> v
-    | _ -> stop(RuntimeError.NotARecord(v))
+    | _ -> receiverCall(ctx, v, field, RuntimeError.NotARecord(v))
   | Update(record, updates) ->
     let v = Reads.now(eval(ctx, frame, env, record))
     match v with
@@ -1563,6 +1565,25 @@ let implFor(ctx: Ctx, name: String, method_: String, v: Dval): Option<Int64> =
     methods
     |> Stdlib.List.findFirst(fun((m, _)) -> m == method_)
     |> Stdlib.Option.map(fun((_, id)) -> id))
+
+
+/// `v.m` where <param v> has no field `m`: the one impl (of any trait) with a method `m` for
+/// <param v>'s type, called with <param v> (the whole call when that is its only parameter).
+/// Otherwise <param otherwise>.
+let receiverCall(ctx: Ctx, v: Dval, method_: String, otherwise: RuntimeError): Dval =
+  let found =
+    ctx.impls
+    |> Stdlib.List.filterMap(fun((_, self, methods)) ->
+      if Types.fits(ctx, self, v) then
+        methods
+        |> Stdlib.List.findFirst(fun((m, _)) -> m == method_)
+        |> Stdlib.Option.map(fun((_, id)) -> id)
+      else
+        None)
+
+  match found with
+  | [id] -> callFnArgs(ctx, id, [], Args.A1(v))
+  | _ -> stop(otherwise)
 
 
 /// <param v> as `Stdlib.inspect` shows it: its type's Inspect impl, or its default form.

@@ -9,10 +9,17 @@ val branchId = SCM.Branch.mainBranchId
 
 type Ref =
   | RFn(String)
+
   | RValue(String)
+
   | RType(String)
+
   | RTrait(String)
+
   | RBuiltin(String)
+
+  /// a field access `x.m`, which may be a receiver call of a trait method `m`
+  | RMethod(String)
 
 
 type Walk =
@@ -27,7 +34,13 @@ type Walk =
 
     traits: Dict<String, Bool>
 
-    builtins: Dict<String, Int64> }
+    builtins: Dict<String, Int64>
+
+    /// field names looked up as trait methods so far
+    methods: Dict<String, Bool>
+
+    /// (trait hash, its method names) of every trait, read once when a field access needs it
+    traitMethods: Option<List<(String * List<String>)>> }
 
 
 let hashOf(h: LanguageTools.ProgramTypes.Hash): String =
@@ -99,7 +112,7 @@ let refs(acc: List<Ref>, e: PT): List<Ref> =
       refs(a, v))
   | EEnum(_, typeName, _, _, fields) -> refsAll(Stdlib.List.concat(typeRefs(typeName), acc), fields)
   | ELet(_, _, value, body) -> refs(refs(acc, value), body)
-  | ERecordFieldAccess(_, r, _) -> refs(acc, r)
+  | ERecordFieldAccess(_, r, name) -> refs([ Ref.RMethod(name), ...acc ], r)
   | EValue(_, name) ->
     match name.resolved with
     | Ok(r) ->
@@ -146,7 +159,24 @@ let emptyWalk(): Walk =
       values = Dict {}
       valueOrder = []
       traits = Dict {}
-      builtins = Dict {} }
+      builtins = Dict {}
+      methods = Dict {}
+      traitMethods = None }
+
+
+/// Every trait on the branch with its method names.
+let allTraitMethods(): List<(String * List<String>)> =
+  let query =
+    LanguageTools.ProgramTypes.Search.SearchQuery
+      { currentModule = []
+        text = ""
+        searchDepth = LanguageTools.ProgramTypes.Search.SearchDepth.AllDescendants
+        entityTypes = [ LanguageTools.ProgramTypes.Search.EntityType.Trait ]
+        exactMatch = false }
+
+  (LanguageTools.PackageManager.Search.search(branchId, query)).traits
+  |> Stdlib.List.map(fun t ->
+    (hashOf(t.entity.hash), Stdlib.List.map(t.entity.methods, fun m -> m.name)))
 
 
 let visitAll(w: Walk, rs: List<Ref>): Walk =
@@ -155,6 +185,22 @@ let visitAll(w: Walk, rs: List<Ref>): Walk =
 
 let visit(w: Walk, r: Ref): Walk =
   match r with
+  | RMethod(name) ->
+    if Stdlib.Dict.containsKey(w.methods, name) then
+      w
+    else
+      let all =
+        match w.traitMethods with
+        | Some(known) -> known
+        | None -> allTraitMethods()
+
+      let w = { w with methods = Stdlib.Dict.set(w.methods, name, true), traitMethods = Some(all) }
+      let traits =
+        all
+        |> Stdlib.List.filter(fun((_, ms)) -> Stdlib.List.contains(ms, name))
+        |> Stdlib.List.map(fun((h, _)) -> Ref.RTrait(h))
+
+      visitAll(w, traits)
   | RBuiltin(name) ->
     let n = Stdlib.Dict.get(w.builtins, name) |> Stdlib.Option.withDefault(0)
     { w with builtins = Stdlib.Dict.set(w.builtins, name, n + 1) }
