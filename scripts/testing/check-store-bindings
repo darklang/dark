@@ -69,7 +69,7 @@ if [[ "$changed" == 0 ]]; then
     AND name NOT IN ($skip) AND name NOT LIKE 'trace%' AND name NOT LIKE 'sqlite_stat%'")
   {
     echo "$attach"
-    echo ".print BEGIN;"
+    echo ".print 'BEGIN;'"
     echo ".mode insert package_ops"
     echo "SELECT * FROM main.package_ops WHERE seq > (SELECT coalesce(max(seq), 0) FROM base.package_ops);"
     for t in $others; do
@@ -80,7 +80,7 @@ if [[ "$changed" == 0 ]]; then
       echo "SELECT * FROM main.$t WHERE EXISTS (SELECT * FROM main.$t EXCEPT SELECT * FROM base.$t)
               OR EXISTS (SELECT * FROM base.$t EXCEPT SELECT * FROM main.$t);"
     done
-    echo ".print COMMIT;"
+    echo ".print 'COMMIT;'"
   } | "$SQL" -readonly -cmd "PRAGMA temp_store=MEMORY" "$STORE" \
     | "$SQL" -cmd "PRAGMA synchronous=OFF" "$db"
 else
