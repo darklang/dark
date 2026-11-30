@@ -51,5 +51,6 @@ macOS arm64 writes the one it carries there on the first compile;
 `scripts/compiler/build` builds one. The first compile asks, then prepares its
 stdlib in cache/: about a minute and 60 MB, once per compiler. Each build is kept
 in builds/, and stdout is its path; -o also writes it to a file. Compiling unchanged
-code again reuses the build and says so; -v says what made it.
+code again reuses the build and says so. An executable carries what made it
+(`readelf -n` on Linux); -v says what that is.
 """

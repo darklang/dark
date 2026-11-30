@@ -96,14 +96,19 @@ darkc read for it (darkc's `--reads`); a later `--run` asks those paths again it
 darkc. A build's file is named for people: the fn's last name, or `run` for an expression,
 then the first 8 characters of its key (`wc-3fa9c1d2`). The store records each build's full
 key and what made it (`compiled_builds`), and a build is reused only when that key matches;
-`-v` prints the record. `--check` keeps its answer for each fn there too, by the fn's hash.
+An executable also carries what made it, embedded by darkc (`--note`): the darkc commit, this
+`dark`'s build, the driver's hash, the entry fn and its hash, and the approved access, with no
+time or host, so the same code builds the same file. On Linux it is an ELF note (`readelf -n`
+shows it, owner `Darklang`); on macOS a `__TEXT,__darklang` section, which is not yet tested
+on a Mac. `-v` prints what the executable carries, or else the store's record. `--check` keeps
+its answer for each fn there too, by the fn's hash.
 
 ## Internals
 
 `Darklang.Compiler.Darkc` holds every flag `dark compile` passes to darkc:
 
 ```text
-darkc --cache-dir D --package-server URL -q --entry <fn hash> -o <file>
+darkc --cache-dir D --package-server URL -q --json --entry <fn hash> -o <file> [--policy <file>] --note <file>
 darkc --cache-dir D --package-server URL -q --reads <file> -o <file> -e -- <expression>
 darkc --cache-dir D --package-server URL --check --json <name>...
 ```

@@ -3,7 +3,7 @@
 module Darklang.Compiler.Darkc
 
 /// The compiler commit this CLI is tested against. `scripts/compiler/build` reads it from here.
-val pinnedCommit = "97241c7811d0690cdcd4f2187c731eb0e8cf33f2"
+val pinnedCommit = "0fc327b373fcb8e3042d904efe6043ebcc941aa1"
 
 
 let shortPin(): String =
@@ -94,7 +94,13 @@ type Job =
   /// Write an executable at <param output> that runs the package fn <param entry> as
   /// `dark run` does: darkc passes it the command-line words and turns its result into the
   /// exit code.
-  | Executable(entry: LanguageTools.ProgramTypes.Hash, output: String, policy: Option<String>)
+  ///
+  /// <param note> is a file whose bytes darkc embeds in the executable (`--note`).
+  | Executable(
+    entry: LanguageTools.ProgramTypes.Hash,
+    output: String,
+    policy: Option<String>,
+    note: Option<String>)
 
   /// Write an executable at <param output> that prints the value of <param expr>, and list
   /// each package server path it reads in <param reads>.
@@ -126,16 +132,17 @@ let arguments(invocation: Invocation): List<String> =
   let common = [ "--cache-dir", cacheDir(), "--package-server", invocation.packageServer ]
   let job =
     match invocation.job with
-    | Executable(Hash(hash), output, policy) ->
-      let policyFlag =
-        match policy with
-        | Some(file) -> [ "--policy", file ]
+    | Executable(Hash(hash), output, policy, note) ->
+      let fileFlag = fun(flag, file) ->
+        match file with
+        | Some(path) -> [ flag, path ]
         | None -> []
 
       Stdlib.List.flatten(
         [ verbosityFlag(invocation.verbosity)
           [ "--json", "--entry", hash, "-o", output ]
-          policyFlag ])
+          fileFlag("--policy", policy)
+          fileFlag("--note", note) ])
     | Expression(expr, output, reads) ->
       Stdlib.List.concat(
         verbosityFlag(invocation.verbosity),

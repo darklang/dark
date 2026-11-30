@@ -4,6 +4,7 @@
 1 Darklang.Cli.Compile.executable Darklang.Stdlib.Cli.File.copy
 1 Darklang.Cli.Compile.executable Darklang.Stdlib.Cli.FileSystem.isDirectory
 1 Darklang.Cli.Compile.runExpression Darklang.Stdlib.Cli.Process.run
+1 Darklang.Cli.Compile.sayAbout Darklang.Stdlib.Cli.File.readBytes
 1 Darklang.Cli.Compile.startServer Darklang.Stdlib.Exec.awaitWithin
 1 Darklang.Cli.Compile.unpackEmbedded Darklang.Stdlib.Cli.Process.run
 1 Darklang.Cli.Compile.waitShowingProgress Darklang.Stdlib.Exec.await
@@ -63,6 +64,8 @@
 1 Darklang.Compiler.Builds.expressionBuild Darklang.Stdlib.Cli.File.readText
 1 Darklang.Compiler.Builds.keepExpression Darklang.Stdlib.Cli.File.readText
 1 Darklang.Compiler.Builds.recordVerdict Darklang.Stdlib.Cli.File.writeText
+1 Darklang.Compiler.Builds.withNote Darklang.Stdlib.Cli.File.delete
+1 Darklang.Compiler.Builds.withNote Darklang.Stdlib.Cli.File.writeText
 1 Darklang.Compiler.Darkc.directory Darklang.Stdlib.Cli.Env.home
 1 Darklang.Compiler.Darkc.oldPins Darklang.Stdlib.Cli.Dir.listRecursive
 1 Darklang.Compiler.Darkc.removeOldPins Darklang.Stdlib.Cli.Dir.deleteRecursive
