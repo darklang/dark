@@ -359,6 +359,49 @@ module Builtins =
           [ "In the function's return value: expected String, got Darklang.Stdlib.List.LengthMismatch" ]) ])
 
 
+  // a case the enum does not have names the enum, and the case that was probably meant
+  test unknownEnumCaseSaysWhatWasMeant =
+    let named = fun source ->
+      match parsePackageOps(source) with
+      | Error(e) -> [ e ]
+      | Ok(ops) ->
+        let report = LanguageTools.AtRestTypeChecker.checkPackageOps(ops)
+        report.items
+        |> Stdlib.List.filter(fun i -> Some(i.item) == itemNamed(ops, "f"))
+        |> Stdlib.List.map(fun i -> i.diagnostics)
+        |> Stdlib.List.flatten
+        |> Stdlib.List.map(fun issue ->
+          LanguageTools.AtRestTypeChecker.issueToStringWith(
+            (fun h ->
+               Cli.Packages.AtRestCheck.customTypeName(
+                 SCM.Branch.mainBranchId,
+                 h)),
+            issue))
+
+    Stdlib.Test.all(
+      [ // built with a case that is nearly one the enum has
+        named(
+          "let f(x: Int64): Stdlib.Option.Option<Int64> = Stdlib.Option.Option.Soem(x)")
+        |> Stdlib.Test.equal(
+          [ "Darklang.Stdlib.Option.Option<Int64> has no case named 'Soem'. Did you mean `Some`?" ])
+
+        // matched with one
+        named(
+          src(
+            [ "let f(x: Stdlib.Option.Option<Int64>): Int64 ="
+              "  match x with"
+              "  | None -> 0"
+              "  | Somee(n) -> n" ]))
+        |> Stdlib.Test.equal(
+          [ "Darklang.Stdlib.Option.Option<Int64> has no case named 'Somee'. Did you mean `Some`?" ])
+
+        // nothing near what was written: a short enum's cases are listed
+        named(
+          "let f(x: Int64): Stdlib.Option.Option<Int64> = Stdlib.Option.Option.Wrapped(x)")
+        |> Stdlib.Test.equal(
+          [ "Darklang.Stdlib.Option.Option<Int64> has no case named 'Wrapped'. Its cases are `Some` and `None`." ]) ])
+
+
 // ----------------------------------------------------------------------------------
 // Tuple callbacks
 // ----------------------------------------------------------------------------------

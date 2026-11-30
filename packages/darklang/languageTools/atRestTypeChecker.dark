@@ -279,6 +279,9 @@ type Context =
 
   | Identifiers(List<String>)
 
+  /// A case written for an enum that has no such case, and the cases it has.
+  | UnknownCase(String, List<String>)
+
   | Duplicate(String, DuplicateSite)
 
   | Ambiguous(AmbiguousSubject)
@@ -673,6 +676,25 @@ let untrustedBuiltinToString(reason: UntrustedBuiltin): String =
 /// <param customTypeName> resolves a content hash to whatever the reader calls it;
 /// pass one that knows the current branch and the messages name types and functions
 /// the way the author wrote them.
+/// `Shape has no case named 'Circl'. Did you mean `Circle`?` With no case near what was
+/// written, a short enum's cases are listed instead.
+let unknownCaseToString(enumName: String, written: String, cases: List<String>): String =
+  let quoted = cases |> Stdlib.List.map(fun c -> $"`{c}`")
+  let advice =
+    match Suggest.sentence(Suggest.near(written, cases, [])) with
+    | "" ->
+      match Stdlib.List.reverse(quoted) with
+      | [] -> ""
+      | [only] -> $" Its only case is {only}."
+      | [last, ...restReversed] when Stdlib.List.length(cases) <= 8 ->
+        let rest = Stdlib.String.join(Stdlib.List.reverse(restReversed), ", ")
+        $" Its cases are {rest} and {last}."
+      | _ -> ""
+    | sentence -> " " + sentence
+
+  $"{enumName} has no case named '{written}'.{advice}"
+
+
 let contextToStringWith(
   customTypeName: ProgramTypes.Hash -> Option<String>,
   actualName: Option<String>,
@@ -739,6 +761,7 @@ let contextToStringWith(
     match code with
     | MissingRecordField -> $"Record is missing {noun}: {quoted}"
     | _ -> quoted
+  | UnknownCase(written, cases) -> unknownCaseToString("The enum", written, cases)
   | Duplicate(ident, site) -> $"'{ident}' is {duplicateSiteToString(site)} more than once"
   | Ambiguous(subject) ->
     $"Cannot determine {ambiguousSubjectToString(subject)}; add a type annotation"
@@ -1014,6 +1037,13 @@ let issueToStringWith(customTypeName: ProgramTypes.Hash -> Option<String>, issue
       "An enum pattern requires an enum type"
     else
       $"An enum pattern such as `Ok(x)` or `Some(x)` cannot match a {matched}"
+  | UnknownCase(written, cases), _, _ when Stdlib.Option.isSome(issue.expected) ->
+    let enumName =
+      issue.expected
+      |> Stdlib.Option.map(fun t -> staticTypeToStringWith(customTypeName, t))
+      |> Stdlib.Option.withDefault("The enum")
+
+    unknownCaseToString(enumName, written, cases)
   | At(InterpolatedSegment), TypeMismatch, Some(actual) ->
     $"String interpolation conversion must return String; got {actual}."
   | At(OperatorOperand(operation)), TypeMismatch, Some(right)
