@@ -154,14 +154,15 @@ test theApprovedAccessGoesToDarkc =
 
 
 test theCacheAndServerAreSaidEveryTime =
-  argumentsFor(Compiler.Darkc.Job.Run("1 + 2"), -1)
+  argumentsFor(Compiler.Darkc.Job.Expression("1 + 2", "./out"), -1)
   |> Stdlib.Test.equal(
     [ "--cache-dir"
       Compiler.Darkc.cacheDir()
       "--package-server"
       "http://s"
       "-q"
-      "-r"
+      "-o"
+      "./out"
       "-e"
       "--"
       "1 + 2" ])
@@ -208,11 +209,15 @@ test checkAnswersInstanceOnlyFnsItself =
 test checkLinesLineUp =
   [ Cli.Compile.CheckRow
       { name = "A.long.name"
+        hash = None
         verdict = Cli.Compile.Verdict.Compiles
         effects = [] }
 
     Cli.Compile.CheckRow
-      { name = "A.b", verdict = Cli.Compile.Verdict.NotFound, effects = [] } ]
+      { name = "A.b"
+        hash = None
+        verdict = Cli.Compile.Verdict.NotFound
+        effects = [] } ]
   |> Cli.Compile.checkLines
   |> Stdlib.Test.equal(
     [ "compiles      A.long.name  no effects"
@@ -357,3 +362,74 @@ test onlyOldPinsAreRemoved =
         [ "111111111", "222222222" ],
         Stdlib.List.sort(
           [ "333333333", "ABCDEF123", Compiler.Darkc.shortPin(), "notes" ]))))
+
+
+test keptBuildsAreFoundByWhatTheyAreBuiltFrom =
+  [ Compiler.Builds.path([ "a", "b" ]) == Compiler.Builds.path([ "a", "b" ])
+    Compiler.Builds.path([ "a", "b" ]) == Compiler.Builds.path([ "a", "c" ])
+    Compiler.Builds.path([ "a", "b" ]) == Compiler.Builds.path([ "a\n1:b" ]) ]
+  |> Stdlib.Test.equal([ true, false, false ])
+
+
+let fnHash(name: String): String =
+  LanguageTools.PackageManager.Function.find(
+    SCM.Branch.mainBranchId,
+    LanguageTools.ProgramTypes.parsePackageLocation(name))
+  |> Stdlib.Option.map(LanguageTools.ProgramTypes.hashToString)
+  |> Stdlib.Option.withDefault("")
+
+
+let typeHash(name: String): String =
+  LanguageTools.PackageManager.Type.find(
+    SCM.Branch.mainBranchId,
+    LanguageTools.ProgramTypes.parsePackageLocation(name))
+  |> Stdlib.Option.map(LanguageTools.ProgramTypes.hashToString)
+  |> Stdlib.Option.withDefault("")
+
+
+test anExpressionIsKeptByWhatItNames =
+  let hello = $"{fixtures}.hello"
+  Compiler.Builds.referenced(
+    $"let _ = {hello}()\nStdlib.Option.Option.Some(x.y)")
+  |> Stdlib.Test.equal(
+    [ $"{hello}={fnHash(hello)}"
+      $"Darklang.Stdlib.Option.Option={typeHash("Darklang.Stdlib.Option.Option")}" ])
+
+
+test aKeptBuildIsCopiedWithoutCompiling =
+  let name = $"{fixtures}.hello"
+  match Cli.Compile.entry(name) with
+  | Error(message) -> Stdlib.Test.fail(message)
+  | Ok(found) ->
+    let kept =
+      Compiler.Builds.path(Cli.Compile.executableParts(found.hash, None))
+
+    let _ = Stdlib.Cli.Dir.createRecursive(Compiler.Builds.directory())
+    let _ = Stdlib.Cli.File.writeText(kept, "kept")
+    Stdlib.Cli.Dir.withTemp(fun dir ->
+      let output = $"{dir}/hello"
+      let exitCode =
+        Cli.Compile.executable(None, name, output, -1)
+        |> Stdlib.Result.map(fun o -> o.exitCode)
+
+      let copied = Stdlib.Cli.File.readText(output) |> Stdlib.Result.toOption
+      let _ = Stdlib.Cli.File.delete(kept)
+      (exitCode, copied))
+    |> Stdlib.Test.equal(Ok((Ok(0), Some("kept"))))
+
+
+test checkVerdictsAreKeptForView =
+  let name = $"{fixtures}.countsFns"
+  let row = Cli.Compile.precheck(name)
+  match row.hash, Cli.Compile.verdictText(row) with
+  | Some(hash), Some(text) ->
+    Compiler.Builds.recordVerdict(hash, text)
+    let kept = Compiler.Builds.verdict(hash)
+    let _ = Stdlib.Cli.File.delete(Compiler.Builds.verdictPath(hash))
+    (hash == fnHash(name), kept)
+    |> Stdlib.Test.equal(
+      (
+        true,
+        Some(
+          "needs dark (reads the package store, via Darklang.LanguageTools.PackageManager.Function.find -> Darklang.LanguageTools.PackageManager.findItem -> Builtin.pmFind)")))
+  | _ -> Stdlib.Test.fail("expected a verdict")

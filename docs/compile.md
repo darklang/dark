@@ -84,13 +84,18 @@ The compiler's stdlib is prepared once, by the first compile: about a minute and
 60 MB, in `~/.darklang/compiler/<commit>/cache`. The first compile asks before it
 prepares anything. Later compiles take a few seconds.
 
+Each build is kept in `~/.darklang/compiler/<commit>/builds`, named by the hashes it was
+built from: the entry fn and the access approved for it, or an expression and the hash of
+each package item it names. Compiling unchanged code again copies the kept build. `--check`
+keeps its answer for each fn there too, and `dark view` shows it.
+
 ## Internals
 
 `Darklang.Compiler.Darkc` holds every flag `dark compile` passes to darkc:
 
 ```text
 darkc --cache-dir D --package-server URL -q --entry <fn hash> -o <file>
-darkc --cache-dir D --package-server URL -q -r -e -- <expression>
+darkc --cache-dir D --package-server URL -q -o <file> -e -- <expression>
 darkc --cache-dir D --package-server URL --check --json <name>...
 ```
 

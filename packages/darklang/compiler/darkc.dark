@@ -96,8 +96,8 @@ type Job =
   /// exit code.
   | Executable(entry: LanguageTools.ProgramTypes.Hash, output: String, policy: Option<String>)
 
-  /// Compile <param expr>, run it, and print what it prints.
-  | Run(expr: String)
+  /// Write an executable at <param output> that prints the value of <param expr>.
+  | Expression(expr: String, output: String)
 
   /// Whether each package fn or value compiles: one JSON object per name on stdout.
   | Check(names: List<String>)
@@ -135,8 +135,8 @@ let arguments(invocation: Invocation): List<String> =
         [ verbosityFlag(invocation.verbosity)
           [ "--json", "--entry", hash, "-o", output ]
           policyFlag ])
-    | Run(expr) ->
-      Stdlib.List.concat(verbosityFlag(invocation.verbosity), [ "-r", "-e", "--", expr ])
+    | Expression(expr, output) ->
+      Stdlib.List.concat(verbosityFlag(invocation.verbosity), [ "-o", output, "-e", "--", expr ])
     | Check(names) -> Stdlib.List.concat([ "--check", "--json" ], names)
 
   Stdlib.List.concat(common, job)

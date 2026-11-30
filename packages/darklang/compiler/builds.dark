@@ -1,0 +1,92 @@
+/// What `dark compile` keeps between runs: each build it made, and whether each fn it checked
+/// compiles. Both are found by hash. A hash names an item and, through references by hash,
+/// everything it reaches, so nothing kept can go stale: changed code has a new hash. They live
+/// in the pin's directory, so a new compiler starts with none and the old pin's go with it.
+module Darklang.Compiler.Builds
+
+let directory(): String =
+  $"{Darkc.directory()}/builds"
+
+
+/// The file a build from <param parts> is kept in.
+let path(parts: List<String>): String =
+  // lengths first, so no two lists of parts join to the same text
+  let text =
+    parts
+    |> Stdlib.List.map(fun part -> $"{Stdlib.display(Stdlib.String.length(part))}:{part}")
+    |> Stdlib.String.join("\n")
+
+  let digest = Stdlib.Base16.encode(Stdlib.Crypto.sha256(Stdlib.Utf8.encode(text)))
+  $"{directory()}/{Stdlib.String.toLowercase(digest)}"
+
+
+/// `name=hash` for each package item <param expr> may name: every dotted word, and each of
+/// its prefixes, that names one on main, also under `Darklang.` as `Stdlib.` names are. A
+/// prefix is how a case names its type: `Stdlib.Option.Option.Some`.
+let referenced(expr: String): List<String> =
+  let branchId = PackageServer.branchId
+  let wordChar = fun c -> Stdlib.Char.isAlphanumeric(c) || c == '_' || c == '.'
+  let words =
+    Stdlib.String.toList(expr)
+    |> Stdlib.List.map(fun c -> if wordChar(c) then Stdlib.String.fromChar(c) else " ")
+    |> Stdlib.String.join("")
+    |> Stdlib.String.split(" ")
+    |> Stdlib.List.filter(fun w -> Stdlib.String.contains(w, "."))
+    |> Stdlib.List.unique
+
+  words
+  |> Stdlib.List.map(fun word ->
+    let segments = Stdlib.String.split(word, ".")
+    Stdlib.List.range(2, Stdlib.List.length(segments))
+    |> Stdlib.List.map(fun n -> Stdlib.String.join(Stdlib.List.take(segments, n), "."))
+    |> Stdlib.List.map(fun name -> [ name, $"Darklang.{name}" ])
+    |> Stdlib.List.flatten)
+  |> Stdlib.List.flatten
+  |> Stdlib.List.unique
+  |> Stdlib.List.filterMap(fun name ->
+    PackageServer.parseLocation(name)
+    |> Stdlib.Option.andThen(fun loc -> LanguageTools.PackageManager.findAny(branchId, loc))
+    |> Stdlib.Option.map(fun((hash, _kind)) ->
+      $"{name}={LanguageTools.ProgramTypes.hashToString(hash)}"))
+
+
+/// Build into the kept file for <param parts> with <param build> unless it's there already.
+/// Ok(None) when it was; else darkc's output. The build is written beside the kept file and
+/// moved into place, so an interrupted compile leaves nothing to reuse.
+let keep(
+  parts: List<String>,
+  build: String -> Result<Stdlib.Cli.Process.Output, String>)
+  : Result<Option<Stdlib.Cli.Process.Output>, String> =
+  let kept = path(parts)
+  if Stdlib.Cli.File.exists(kept) then
+    Ok(None)
+  else
+    let _ = Stdlib.Cli.Dir.createRecursive(directory())
+    let partial = $"{kept}.partial"
+    build(partial)
+    |> Stdlib.Result.andThen(fun output ->
+      if output.exitCode == 0 then
+        Stdlib.Cli.File.move(partial, kept)
+        |> Stdlib.Result.map(fun _ -> Some(output))
+        |> Stdlib.Result.mapError(fun e ->
+          $"Could not keep the build at {kept}: {Stdlib.display(e)}")
+      else
+        let _ = Stdlib.Cli.File.delete(partial)
+        Ok(Some(output)))
+
+
+let verdictPath(hash: String): String =
+  $"{directory()}/checked/{hash}"
+
+
+/// Keep what `dark compile` found about the fn <param hash>: "compiles", or why not.
+let recordVerdict(hash: String, verdict: String): Unit =
+  let file = verdictPath(hash)
+  let _ = Stdlib.Cli.Dir.createRecursive(Stdlib.Cli.Path.parent(file))
+  let _ = Stdlib.Cli.File.writeText(file, verdict)
+  ()
+
+
+/// What `dark compile` last found about the fn <param hash>, if it was ever asked.
+let verdict(hash: String): Option<String> =
+  Stdlib.Cli.File.readText(verdictPath(hash)) |> Stdlib.Result.toOption
