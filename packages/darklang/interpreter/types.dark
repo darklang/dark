@@ -85,35 +85,65 @@ let substitute(
     | _ -> t
 
 
+let isPrim(t: LanguageTools.ProgramTypes.TypeReference, v: Dval): Bool =
+  match t, v with
+  | TInt64, DInt64(_) -> true
+  | TString, DString(_) -> true
+  | TBool, DBool(_) -> true
+  | TUnit, DUnit -> true
+  | TFloat64, DFloat64(_) -> true
+  | TChar, DChar(_) -> true
+  | TInt8, DInt8(_) -> true
+  | TUInt8, DUInt8(_) -> true
+  | TInt16, DInt16(_) -> true
+  | TUInt16, DUInt16(_) -> true
+  | TInt32, DInt32(_) -> true
+  | TUInt32, DUInt32(_) -> true
+  | TUInt64, DUInt64(_) -> true
+  | TInt128, DInt128(_) -> true
+  | TUInt128, DUInt128(_) -> true
+  | TBigInt, DBigInt(_) -> true
+  | TFloat32, DFloat32(_) -> true
+  | TDecimal, DDecimal(_) -> true
+  | TDateTime, DDateTime(_) -> true
+  | TUuid, DUuid(_) -> true
+  | TBytes, DBytes(_) -> true
+  | _ -> false
+
+
 /// Whether <param v> can be a value of the declared type <param t>. Type variables take
 /// anything; lists and tuples are checked item by item.
 let fitsType(ctx: Ctx, t: LanguageTools.ProgramTypes.TypeReference, v: Dval): Bool =
   match t with
   | TVariable(_) -> true
-  | TUnit -> named(v) == "Unit"
-  | TBool -> named(v) == "Bool"
-  | TInt8 -> named(v) == "Int8"
-  | TUInt8 -> named(v) == "UInt8"
-  | TInt16 -> named(v) == "Int16"
-  | TUInt16 -> named(v) == "UInt16"
-  | TInt32 -> named(v) == "Int32"
-  | TUInt32 -> named(v) == "UInt32"
-  | TInt64 -> named(v) == "Int64"
-  | TUInt64 -> named(v) == "UInt64"
-  | TInt128 -> named(v) == "Int128"
-  | TUInt128 -> named(v) == "UInt128"
-  | TBigInt -> named(v) == "BigInt"
-  | TFloat64 -> named(v) == "Float64"
-  | TFloat32 -> named(v) == "Float32"
-  | TDecimal -> named(v) == "Decimal"
-  | TChar -> named(v) == "Char"
-  | TString -> named(v) == "String"
-  | TDateTime -> named(v) == "DateTime"
-  | TUuid -> named(v) == "Uuid"
-  | TBytes -> named(v) == "Bytes"
+  | TUnit -> isPrim(t, v)
+  | TBool -> isPrim(t, v)
+  | TInt8 -> isPrim(t, v)
+  | TUInt8 -> isPrim(t, v)
+  | TInt16 -> isPrim(t, v)
+  | TUInt16 -> isPrim(t, v)
+  | TInt32 -> isPrim(t, v)
+  | TUInt32 -> isPrim(t, v)
+  | TInt64 -> isPrim(t, v)
+  | TUInt64 -> isPrim(t, v)
+  | TInt128 -> isPrim(t, v)
+  | TUInt128 -> isPrim(t, v)
+  | TBigInt -> isPrim(t, v)
+  | TFloat64 -> isPrim(t, v)
+  | TFloat32 -> isPrim(t, v)
+  | TDecimal -> isPrim(t, v)
+  | TChar -> isPrim(t, v)
+  | TString -> isPrim(t, v)
+  | TDateTime -> isPrim(t, v)
+  | TUuid -> isPrim(t, v)
+  | TBytes -> isPrim(t, v)
   | TList(inner) ->
     match v with
-    | DList(items) -> Stdlib.List.all(items, fun x -> fitsType(ctx, inner, x))
+    // items agree with each other (lists are checked as they are built), so the first speaks for all
+    | DList(items) ->
+      match items with
+      | [] -> true
+      | [first, ...] -> fitsType(ctx, inner, first)
     | _ -> false
   | TDict(_, _) ->
     match v with

@@ -13,7 +13,7 @@ let fsharp(names: Dict<String, String>, code: String): String =
 let dark(code: String): String =
   match LanguageTools.Parser.Parse.parsePTExpr(code) with
   | Ok(e) ->
-    let ctx = Eval.prepare(Load.items(Load.walk([ e ])), [])
+    let ctx = Eval.prepare(Load.items(Load.walk([ e ])), Gate.allowAll())
     Harness.runCase(ctx, e)
   | Error(_) -> "error: did not parse"
 

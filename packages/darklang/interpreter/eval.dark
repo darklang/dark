@@ -717,7 +717,7 @@ let callFn(ctx: Ctx, id: Int64, boundImpls: List<BoundImpl>, args: List<Dval>): 
       | Some(builtin) -> callBuiltin(ctx, builtin, args)
       | None ->
         let frame = Frame { fn = Some(id), args = args, boundImpls = boundImpls, types = Dict {} }
-        returned(eval(ctx, frame, Dict {}, entry.body))
+        runBody(ctx, entry, frame)
     else if actual < entry.arity then
       Ok(
         Dval.DFn(
@@ -725,6 +725,37 @@ let callFn(ctx: Ctx, id: Int64, boundImpls: List<BoundImpl>, args: List<Dval>): 
     else
       raise(RuntimeError.WrongArgCount(entry.arity, actual))
   | None -> raise(RuntimeError.FnNotFound($"#{id}"))
+
+
+/// The first arg that doesn't fit its declared parameter type.
+let badArg(
+  ctx: Ctx,
+  types: Dict<String, TypeRef>,
+  params: List<(String * TypeRef)>,
+  args: List<Dval>)
+  : Option<(String * TypeRef * Dval)> =
+  match params, args with
+  | [(name, t), ...ps], [v, ...vs] ->
+    let t = Types.substitute(types, t)
+    if Types.fitsType(ctx, t, v) then
+      badArg(ctx, types, ps, vs)
+    else
+      Some((name, t, v))
+  | _ -> None
+
+
+/// <param entry>'s body in <param frame>, with its args and result checked against the
+/// declared types, as the F# interpreter checks them.
+let runBody(ctx: Ctx, entry: FnEntry, frame: Frame): R =
+  match badArg(ctx, frame.types, entry.params, frame.args) with
+  | Some((name, t, v)) -> raise(RuntimeError.ArgTypeMismatch(entry.hash, name, t, v))
+  | None ->
+    let result = (returned(eval(ctx, frame, Dict {}, entry.body)))?
+    let rt = Types.substitute(frame.types, entry.returnType)
+    if Types.fitsType(ctx, rt, result) then
+      Ok(result)
+    else
+      raise(RuntimeError.ReturnTypeMismatch(entry.hash, rt, result))
 
 
 /// <fn callFn> with the callee's type params bound to <param typeArgs>.
@@ -743,7 +774,7 @@ let callFnTyped(
       | None ->
         let types = Stdlib.List.zipShortest(entry.typeParams, typeArgs) |> Stdlib.Dict.fromList
         let frame = Frame { fn = Some(id), args = args, boundImpls = boundImpls, types = types }
-        returned(eval(ctx, frame, Dict {}, entry.body))
+        runBody(ctx, entry, frame)
     else
       callFn(ctx, id, boundImpls, args)
   | None -> raise(RuntimeError.FnNotFound($"#{id}"))
@@ -754,11 +785,12 @@ let callBuiltin(ctx: Ctx, id: Int64, args: List<Dval>): R =
   match Stdlib.Dict.get(ctx.builtins, id) with
   | Some(b) ->
     match b.effect with
-    | Some(effect) ->
-      if Stdlib.List.contains(ctx.allowed, effect) then
+    | Some(requestOf) ->
+      let request = requestOf(args)
+      if Gate.allows(ctx.policy, request) then
         b.run(ctx, args)
       else
-        raise(RuntimeError.NotAllowed(b.name, effect))
+        raise(RuntimeError.NotAllowed(b.name, Gate.describe(request)))
     | None -> b.run(ctx, args)
   | None -> raise(RuntimeError.BuiltinNotYet($"#{id}"))
 
@@ -814,12 +846,15 @@ let forwardsTo(fn: PackageFn): Option<String> =
 
 
 /// The interpreter set up to run <param items>, with the effects in <param allowed>.
-let prepare(items: Items, allowed: List<String>): Ctx =
+let prepare(items: Items, policy: LanguageTools.Permissions.Policy): Ctx =
   let hashOf = fun h -> Lower.hashOf(h)
   let builtinList =
     Stdlib.List.indexedMap(Builtins.entries(), fun(i, (name, run)) -> (i, name, run))
 
-  let effects = Stdlib.Dict.fromList(Builtins.effects())
+  let effects =
+    Builtins.effects()
+    |> Stdlib.List.map(fun row -> (row.name, row.request))
+    |> Stdlib.Dict.fromList
 
   let builtinIds =
     Stdlib.Dict.fromList(Stdlib.List.map(builtinList, fun((i, name, _)) -> (name, i)))
@@ -874,6 +909,8 @@ let prepare(items: Items, allowed: List<String>): Ctx =
           { hash = hashOf(f.hash)
             arity = Stdlib.List.length(f.parameters)
             typeParams = f.typeParams
+            params = Stdlib.List.map(f.parameters, fun p -> (p.name, p.typ))
+            returnType = f.returnType
             body = Lower.fnBody(names, params, f.body)
             forward = Stdlib.Dict.get(forwards, i) |> Stdlib.Option.map(fun((_, b)) -> b) }))
     |> Stdlib.Dict.fromList
@@ -899,7 +936,7 @@ let prepare(items: Items, allowed: List<String>): Ctx =
         typeNames = Stdlib.Dict.fromList(items.typeNames)
         namedTypes = Stdlib.Dict.fromList(items.wellKnown.types)
         wellKnown = items.wellKnown
-        allowed = allowed }
+        policy = policy }
 
   // values come deps first, so each one's body sees the values before it
   items.values

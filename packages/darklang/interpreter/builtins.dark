@@ -1041,6 +1041,185 @@ let data(ctx: Ctx, name: String, args: List<Dval>): R =
       bad(name, args)
 
 
+// -- regex: both engines have `Builtin.regexScan` (F# over .NET, darkc's in Dark) --
+
+let regexRange(ctx: Ctx, r: Stdlib.Regex.Range): Dval =
+  Dval.DRecord(
+    Eval.namedType(ctx, "Darklang.Stdlib.Regex.Range"),
+    Stdlib.Dict.fromList([ ("start", Dval.DInt64(r.start)), ("end", Dval.DInt64(r.end)) ]))
+
+
+let regexCapture(ctx: Ctx, c: Stdlib.Regex.Capture): Dval =
+  Dval.DRecord(
+    Eval.namedType(ctx, "Darklang.Stdlib.Regex.Capture"),
+    Stdlib.Dict.fromList([ ("text", Dval.DString(c.text)), ("range", regexRange(ctx, c.range)) ]))
+
+
+let regexCaptureOption(ctx: Ctx, c: Option<Stdlib.Regex.Capture>): Dval =
+  optionOf(ctx, Stdlib.Option.map(c, fun x -> regexCapture(ctx, x)))
+
+
+let regexMatch(ctx: Ctx, m: Stdlib.Regex.Match): Dval =
+  let named =
+    m.namedCaptures
+    |> Stdlib.Dict.toList
+    |> Stdlib.List.fold(Dict {}, fun(d, (k, c)) ->
+      Stdlib.Dict.set(
+        d,
+        Keys.keyOf(Dval.DString(k)),
+        (Dval.DString(k), regexCaptureOption(ctx, c))))
+
+  Dval.DRecord(
+    Eval.namedType(ctx, "Darklang.Stdlib.Regex.Match"),
+    Stdlib.Dict.fromList(
+      [ ("text", Dval.DString(m.text))
+        ("range", regexRange(ctx, m.range))
+        ("captures", Dval.DList(Stdlib.List.map(m.captures, fun c -> regexCaptureOption(ctx, c))))
+        ("namedCaptures", Dval.DDict(named)) ]))
+
+
+let regexError(ctx: Ctx, e: Stdlib.Regex.RegexError): Dval =
+  let h = Eval.namedType(ctx, "Darklang.Stdlib.Regex.RegexError")
+  match e with
+  | InvalidPattern(message, position) ->
+    Dval.DEnum(h, "InvalidPattern", [ Dval.DString(message), Dval.DInt64(position) ])
+  | UnsupportedSyntax(construct) -> Dval.DEnum(h, "UnsupportedSyntax", [ Dval.DString(construct) ])
+  | InvalidUnicodeMatch -> Dval.DEnum(h, "InvalidUnicodeMatch", [])
+  | MatchLimitExceeded -> Dval.DEnum(h, "MatchLimitExceeded", [])
+
+
+let regex(ctx: Ctx, args: List<Dval>): R =
+  match args with
+  | [DString(pattern), DBool(ci), DBool(ml), DString(input), DBool(firstOnly), DBool(withMatches)] ->
+    match Builtin.regexScan(pattern, ci, ml, input, firstOnly, withMatches) with
+    | Ok((texts, matches)) ->
+      Ok(
+        Eval.ok(
+          ctx,
+          Dval.DTuple(
+            Dval.DList(Stdlib.List.map(texts, fun t -> Dval.DString(t))),
+            Dval.DList(Stdlib.List.map(matches, fun m -> regexMatch(ctx, m))),
+            [])))
+    | Error(e) -> Ok(Eval.error(ctx, regexError(ctx, e)))
+  | _ -> bad("regexScan", args)
+
+
+// -- dates from ticks (100 ns since 1970), built through the ISO text both engines parse --
+
+let floorDiv(a: Int64, b: Int64): Int64 =
+  let q = a / b
+  if a % b != 0 && a < 0 != (b < 0) then q - 1 else q
+
+
+let pad(n: Int64, width: Int64): String =
+  Stdlib.String.padStart($"{n}", '0', width)
+
+
+/// The UTC time <param ticks> ticks of 100 ns after 1970-01-01, as ISO 8601.
+let isoOfTicks(ticks: Int64): String =
+  let ticksPerDay = 864000000000
+  let days = floorDiv(ticks, ticksPerDay)
+  let inDay = ticks - days * ticksPerDay
+  // days to a civil date (Hinnant's algorithm)
+  let z = days + 719468
+  let era = floorDiv(z, 146097)
+  let doe = z - era * 146097
+  let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+  let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+  let mp = (5 * doy + 2) / 153
+  let day = doy - (153 * mp + 2) / 5 + 1
+  let month = if mp < 10 then mp + 3 else mp - 9
+  let year = yoe + era * 400 + (if month <= 2 then 1 else 0)
+  let seconds = inDay / 10000000
+  let fraction = inDay % 10000000
+  let hms = pad(seconds / 3600, 2) + ":" + pad(seconds / 60 % 60, 2) + ":" + pad(seconds % 60, 2)
+  let frac = if fraction == 0 then "" else "." + pad(fraction, 7)
+  pad(year, 4) + "-" + pad(month, 2) + "-" + pad(day, 2) + "T" + hms + frac + "Z"
+
+
+let dates(ctx: Ctx, name: String, args: List<Dval>): R =
+  match name, args with
+  | "dateTimeToUnixTicks", [DDateTime(d)] -> Ok(Dval.DInt64(Stdlib.DateTime.__ticks(d)))
+  | "dateTimeFromUnixTicks", [DInt64(ticks), DInt64(count), DInt64(unit)] ->
+    match Stdlib.DateTime.parse(isoOfTicks(ticks + count * unit)) with
+    | Ok(d) -> Ok(Dval.DDateTime(d))
+    | Error(_) -> failed(name, "out of range")
+  | _ -> bad(name, args)
+
+
+// -- streams --
+
+let streamNext(ctx: Ctx, s: Stream): Result<Option<(Dval * Stream)>, Stop> =
+  match s with
+  | SList([]) -> Ok(None)
+  | SList([x, ...rest]) -> Ok(Some((x, Stream.SList(rest))))
+  | SUnfold(seed, step) ->
+    let r = (Eval.apply(ctx, step, [ seed ]))?
+    match r with
+    | DEnum(_, "Some", [DTuple(a, next, [])]) -> Ok(Some((a, Stream.SUnfold(next, step))))
+    | _ -> Ok(None)
+  | SMap(inner, f) ->
+    match (streamNext(ctx, inner))? with
+    | Some((x, rest)) ->
+      let y = (Eval.apply(ctx, f, [ x ]))?
+      Ok(Some((y, Stream.SMap(rest, f))))
+    | None -> Ok(None)
+  | SFilter(inner, p) ->
+    match (streamNext(ctx, inner))? with
+    | Some((x, rest)) ->
+      let keep = (Eval.apply(ctx, p, [ x ]))?
+      match keep with
+      | DBool(true) -> Ok(Some((x, Stream.SFilter(rest, p))))
+      | DBool(false) -> streamNext(ctx, Stream.SFilter(rest, p))
+      | _ -> Eval.raise(RuntimeError.ConditionNotBool(keep))
+    | None -> Ok(None)
+  | STake(inner, n) ->
+    if n <= 0 then
+      Ok(None)
+    else
+      match (streamNext(ctx, inner))? with
+      | Some((x, rest)) -> Ok(Some((x, Stream.STake(rest, n - 1))))
+      | None -> Ok(None)
+  | SConcat([]) -> Ok(None)
+  | SConcat([first, ...rest]) ->
+    match (streamNext(ctx, first))? with
+    | Some((x, more)) -> Ok(Some((x, Stream.SConcat([ more, ...rest ]))))
+    | None -> streamNext(ctx, Stream.SConcat(rest))
+
+
+let streamToList(ctx: Ctx, s: Stream, acc: List<Dval>): Result<List<Dval>, Stop> =
+  match (streamNext(ctx, s))? with
+  | Some((x, rest)) -> streamToList(ctx, rest, [ x, ...acc ])
+  | None -> Ok(Stdlib.List.reverse(acc))
+
+
+let streams(ctx: Ctx, name: String, args: List<Dval>): R =
+  match name, args with
+  | "streamFromList", [DList(items)] -> Ok(Dval.DStream(Stream.SList(items)))
+  | "streamUnfold", [seed, step] -> Ok(Dval.DStream(Stream.SUnfold(seed, step)))
+  | "streamMap", [DStream(s), f] -> Ok(Dval.DStream(Stream.SMap(s, f)))
+  | "streamFilter", [DStream(s), p] -> Ok(Dval.DStream(Stream.SFilter(s, p)))
+  | "streamTake", [DStream(s), DInt64(n)] -> Ok(Dval.DStream(Stream.STake(s, n)))
+  | "streamConcat", [DList(items)] ->
+    let parts = Stdlib.List.filterMap(items, fun x ->
+      match x with
+      | DStream(s) -> Some(s)
+      | _ -> None)
+
+    if Stdlib.List.length(parts) == Stdlib.List.length(items) then
+      Ok(Dval.DStream(Stream.SConcat(parts)))
+    else
+      bad(name, args)
+  | "streamNext", [DStream(s)] ->
+    match (streamNext(ctx, s))? with
+    | Some((x, rest)) -> Ok(Eval.some(ctx, Dval.DTuple(x, Dval.DStream(rest), [])))
+    | None -> Ok(Eval.none(ctx))
+  | "streamToList", [DStream(s)] ->
+    streamToList(ctx, s, []) |> Stdlib.Result.map(fun xs -> Dval.DList(xs))
+  | "streamClose", [DStream(_)] -> Ok(Dval.DUnit)
+  | _ -> bad(name, args)
+
+
 // -- values by shape --
 
 let unwrap(args: List<Dval>): R =
@@ -1218,6 +1397,50 @@ let entries(): List<(String * Builtin)> =
 
       named("toRepr", fun(ctx, args) -> inspect(ctx, args))
 
+      named("regexScan", fun(ctx, args) -> regex(ctx, args))
+
+      named("cryptoDigest", fun(_ctx, args) ->
+        match args with
+        | [DEnum(_, caseName, []), DBytes(data)] ->
+          let algorithm =
+            if caseName == "Md5" then
+              Some(Stdlib.Crypto.DigestAlgorithm.Md5)
+            else if caseName == "Sha1" then
+              Some(Stdlib.Crypto.DigestAlgorithm.Sha1)
+            else if caseName == "Sha256" then
+              Some(Stdlib.Crypto.DigestAlgorithm.Sha256)
+            else if caseName == "Sha384" then
+              Some(Stdlib.Crypto.DigestAlgorithm.Sha384)
+            else
+              None
+
+          match algorithm with
+          | Some(a) -> Ok(Dval.DBytes(Stdlib.Crypto.digest(a, data)))
+          | None -> bad("cryptoDigest", args)
+        | _ -> bad("cryptoDigest", args))
+
+      named("stringDisplayWidth", fun(_ctx, args) ->
+        match args with
+        | [DString(text)] -> Ok(Dval.DInt64(Stdlib.String.displayWidth(text)))
+        | _ -> bad("stringDisplayWidth", args))
+
+      named("uuidGenerate", fun(_ctx, _args) -> Ok(Dval.DUuid(Stdlib.Uuid.generate())))
+
+      named("uuidGenerateV7", fun(_ctx, _args) -> Ok(Dval.DUuid(Stdlib.Uuid.generateV7())))
+
+      named("bigIntRandom", fun(_ctx, args) ->
+        match args with
+        | [DBigInt(a), DBigInt(b)] -> Ok(Dval.DBigInt(Stdlib.BigInt.random(a, b)))
+        | _ -> bad("bigIntRandom", args))
+
+      // host calls: both engines have these builtins with the same signature
+      named("runtimeTargetOS", fun(_ctx, _args) -> Ok(Dval.DString(Builtin.runtimeTargetOS())))
+
+      named("runtimeTargetArchitecture", fun(_ctx, _args) ->
+        Ok(Dval.DString(Builtin.runtimeTargetArchitecture())))
+
+      named("syscallGetpid", fun(_ctx, _args) -> Ok(Dval.DInt64(Builtin.syscallGetpid())))
+
       named("printLine", fun(_ctx, args) ->
         match args with
         | [DString(s)] ->
@@ -1290,9 +1513,48 @@ let entries(): List<(String * Builtin)> =
       "float32ToFloat64" ]
     |> Stdlib.List.map(fun n -> byName(n, data))
 
-  Stdlib.List.flatten([ numbers, lists, dicts, strs, floats, texts, ords, bits, datas ])
+  let streamEntries =
+    [ "streamFromList"
+      "streamUnfold"
+      "streamMap"
+      "streamFilter"
+      "streamTake"
+      "streamConcat"
+      "streamNext"
+      "streamToList"
+      "streamClose" ]
+    |> Stdlib.List.map(fun n -> byName(n, streams))
+
+  let dateEntries =
+    [ "dateTimeToUnixTicks", "dateTimeFromUnixTicks" ] |> Stdlib.List.map(fun n -> byName(n, dates))
+
+  Stdlib.List.flatten(
+    [ numbers, lists, dicts, strs, floats, texts, ords, bits, datas, streamEntries, dateEntries ])
 
 
 /// The effect of each builtin that has one; <fn Eval.callBuiltin> refuses it unless allowed.
-let effects(): List<(String * String)> =
-  [ ("printLine", "stdout") ]
+let plain(e: LanguageTools.Permissions.Effect): List<Dval> -> Gate.Request =
+  (fun _ -> Gate.Request.Plain(e))
+
+
+/// What each effectful builtin asks the gate for; <fn Eval.callBuiltin> asks before running it.
+let effects(): List<Gate.EffectRow> =
+  [ Gate.EffectRow { name = "printLine", request = plain(LanguageTools.Permissions.Effect.Stdout) }
+    Gate.EffectRow
+      { name = "runtimeTargetOS", request = plain(LanguageTools.Permissions.Effect.Runtime) }
+
+    Gate.EffectRow
+      { name = "runtimeTargetArchitecture"
+        request = plain(LanguageTools.Permissions.Effect.Runtime) }
+
+    Gate.EffectRow
+      { name = "syscallGetpid", request = plain(LanguageTools.Permissions.Effect.Process) }
+
+    Gate.EffectRow
+      { name = "uuidGenerate", request = plain(LanguageTools.Permissions.Effect.Random) }
+
+    Gate.EffectRow
+      { name = "uuidGenerateV7", request = plain(LanguageTools.Permissions.Effect.Random) }
+
+    Gate.EffectRow
+      { name = "bigIntRandom", request = plain(LanguageTools.Permissions.Effect.Random) } ]

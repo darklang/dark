@@ -278,6 +278,18 @@ type Dval =
 
   | DFn(NamedFn)
 
+  | DStream(Stream)
+
+
+/// A stream as a recipe: each step is taken by `Stream.next` when asked for.
+type Stream =
+  | SList(List<Dval>)
+  | SUnfold(seed: Dval, step: Dval)
+  | SMap(Stream, Dval)
+  | SFilter(Stream, Dval)
+  | STake(Stream, Int64)
+  | SConcat(List<Stream>)
+
 
 type RuntimeError =
   | VariableNotFound(name: String)
@@ -350,6 +362,10 @@ type RuntimeError =
 
   | NotARecordType(typeName: String)
 
+  | ArgTypeMismatch(fn: String, param: String, expected: TypeRef, value: Dval)
+
+  | ReturnTypeMismatch(fn: String, expected: TypeRef, value: Dval)
+
 
 /// Why evaluation stopped early: an error, or `?` returning from the fn or lambda.
 type Stop =
@@ -396,8 +412,8 @@ type BuiltinEntry =
 
     run: Builtin
 
-    /// the effect it has; None for a pure builtin
-    effect: Option<String> }
+    /// what a call of it asks the permission gate for; None for a pure builtin
+    effect: Option<List<Dval> -> Gate.Request> }
 
 
 /// A fn as calls find it.
@@ -407,6 +423,11 @@ type FnEntry =
     arity: Int64
 
     typeParams: List<String>
+
+    /// each parameter's name and declared type, checked against the args a call gives
+    params: List<(String * TypeRef)>
+
+    returnType: TypeRef
 
     body: Code
 
@@ -460,5 +481,5 @@ type Ctx =
 
     wellKnown: WellKnown
 
-    /// the effects this run may have
-    allowed: List<String> }
+    /// what this run may do
+    policy: LanguageTools.Permissions.Policy }

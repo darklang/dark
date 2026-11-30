@@ -45,3 +45,5 @@ let toText(names: Dict<String, String>, e: RuntimeError): String =
   | FieldTypeMismatch(t, f, _, v) ->
     $"field `{f}` of {Print.typeName(names, t)} can't hold " + show(v)
   | NotARecordType(t) -> $"{Print.typeName(names, t)} is not a record type"
+  | ArgTypeMismatch(fn, param, _, v) -> $"fn {fn}'s parameter `{param}` can't take " + show(v)
+  | ReturnTypeMismatch(fn, _, v) -> $"fn {fn} can't return " + show(v)
