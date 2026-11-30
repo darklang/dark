@@ -4,11 +4,14 @@
 compiler (darklang/compiler). It is experimental.
 
 ```bash
-$ dark compile Me.Tools.wc
-./wc
-341 KB, 2.1 s
+$ dark compile Me.Tools.wc -o wc
+wc
+341 KB, 2.1 s.
 $ ./wc notes.txt
 112 notes.txt
+$ dark compile Me.Tools.wc
+/home/me/.darklang/compiler/97241c781/builds/wc-3fa9c1d2
+Already built from the same code, so not rebuilt (341 KB). Run it from there, or add -o <file> to write it somewhere else.
 ```
 
 ## Which fns can be executables
@@ -58,12 +61,13 @@ not yet       Me.Tools.cat               reads files, via Darklang.Stdlib.Cli.Fi
 ## The command
 
 ```text
-dark compile <fn>                       write ./<last part of the fn's name>
-dark compile <fn> -o <file>             write <file>
+dark compile <fn>                       build it, kept in dark's build cache; stdout is its path
+dark compile <fn> -o <file>             and write it to <file>
 dark compile --run <expression>         compile, run, print what it prints
 dark compile --check [--json] <fn>...   does each fn compile
   -q                                    nothing on stderr
-  -v, -vv, -vvv                         also the compiler's passes, their times, every intermediate form
+  -v, -vv, -vvv                         also what made the build, the compiler's passes, their times,
+                                        every intermediate form
 ```
 
 ## Platforms
@@ -84,11 +88,15 @@ The compiler's stdlib is prepared once, by the first compile: about a minute and
 60 MB, in `~/.darklang/compiler/<commit>/cache`. The first compile asks before it
 prepares anything. Later compiles take a few seconds.
 
-Each build is kept in `~/.darklang/compiler/<commit>/builds`. An executable's is named by
-the entry fn's hash and the access approved for it. An expression's is named by what the
-package server answered to each path darkc read for it (darkc's `--reads`); a later `--run`
-asks those paths again itself, without darkc, and reuses the build only when every answer is
-the same. `--check` keeps its answer for each fn there too, by the fn's hash.
+Each build is kept in `~/.darklang/compiler/<commit>/builds` by its key: a digest of what built
+it (the darkc commit, this `dark`'s build, and the hash of the Dark code that drives darkc) and
+of what it was built from. An executable is built from the entry fn's hash and the access
+approved for it. An expression is built from what the package server answered to each path
+darkc read for it (darkc's `--reads`); a later `--run` asks those paths again itself, without
+darkc. A build's file is named for people: the fn's last name, or `run` for an expression,
+then the first 8 characters of its key (`wc-3fa9c1d2`). The store records each build's full
+key and what made it (`compiled_builds`), and a build is reused only when that key matches;
+`-v` prints the record. `--check` keeps its answer for each fn there too, by the fn's hash.
 
 ## Internals
 
