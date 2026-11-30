@@ -1361,14 +1361,18 @@ let callIn(ctx: Ctx, table: BuiltinTable, id: Int64, args: Args): Dval =
       callIn(ctx, right, id, args)
     else
       match b.effect with
-      | Some(requestOf) ->
-        let request = requestOf(argList(args))
-        if Gate.allows(ctx.policy, request) then
-          fromR(b.run(ctx, args))
-        else
-          stop(RuntimeError.NotAllowed(b.name, Gate.describe(request)))
+      | Some(requestOf) -> callHost(ctx, b.name, requestOf(argList(args)), args)
       | None -> fromR(b.run(ctx, args))
   | BEnd -> stop(RuntimeError.BuiltinNotYet($"#{id}"))
+
+
+/// The gate: a host call runs only if the run's policy allows <param request>. The only caller
+/// of <fn Host.run>; `dark compile`'s effect scan stops here (`Compiler.Access.boundaries`).
+let callHost(ctx: Ctx, name: String, request: Gate.Request, args: Args): Dval =
+  if Gate.allows(ctx.policy, request) then
+    fromR(Host.run(ctx, name, args))
+  else
+    stop(RuntimeError.NotAllowed(name, Gate.describe(request)))
 
 
 /// <param entries>, sorted by id, as a balanced tree.
@@ -1511,11 +1515,18 @@ let forwardsTo(fn: PackageFn): Option<String> =
 /// The interpreter set up to run <param items>, with the effects in <param allowed>.
 let prepare(items: Items, policy: LanguageTools.Permissions.Policy): Ctx =
   let hashOf = fun h -> Lower.hashOf(h)
+  let hostRows = Host.rows()
+  // a host row runs through `callHost`, never through its entry's `run`
+  let hostEntries =
+    hostRows
+    |> Stdlib.List.map(fun row -> (row.name, (fun(_ctx, args) -> Builtins.bad(row.name, args))))
+
   let builtinList =
-    Stdlib.List.indexedMap(Builtins.entries(), fun(i, (name, run)) -> (i, name, run))
+    Stdlib.List.flatten([ Builtins.entries(), hostEntries ])
+    |> Stdlib.List.indexedMap(fun(i, (name, run)) -> (i, name, run))
 
   let effects =
-    Builtins.effects()
+    hostRows
     |> Stdlib.List.map(fun row -> (row.name, row.request))
     |> Stdlib.Dict.fromList
 

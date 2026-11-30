@@ -1928,6 +1928,66 @@ let streams(name: String): Builtin =
 
 
 // -- values by shape --
+// -- posix calls on descriptors: like F#, they need no permission past the open --
+
+let unitR(ctx: Ctx, r: Result<Unit, Int64>): R =
+  match r with
+  | Ok(_) -> okOf(ctx, Dval.DUnit)
+  | Error(e) -> errorOf(ctx, Dval.DInt64(e))
+
+
+let bytesR(ctx: Ctx, r: Result<Bytes, Int64>): R =
+  match r with
+  | Ok(b) -> okOf(ctx, Dval.DBytes(b))
+  | Error(e) -> errorOf(ctx, Dval.DInt64(e))
+
+
+let int64R(ctx: Ctx, r: Result<Int64, Int64>): R =
+  match r with
+  | Ok(n) -> okOf(ctx, Dval.DInt64(n))
+  | Error(e) -> errorOf(ctx, Dval.DInt64(e))
+
+
+let pollFds(items: List<Dval>): Option<List<(BigInt * Int64)>> =
+  match items with
+  | [] -> Some([])
+  | [DTuple(DBigInt(fd), DInt64(events), []), ...rest] ->
+    pollFds(rest) |> Stdlib.Option.map(fun fds -> [ (fd, events), ...fds ])
+  | _ -> None
+
+
+let posixCall(ctx: Ctx, name: String, args: Args): R =
+  match name, args with
+  | "syscallRead", A2(DBigInt(fd), DInt64(n)) -> bytesR(ctx, Builtin.syscallRead(fd, n))
+  | "syscallWrite", A2(DBigInt(fd), DBytes(b)) -> int64R(ctx, Builtin.syscallWrite(fd, b))
+  | "syscallClose", A1(DBigInt(fd)) -> unitR(ctx, Builtin.syscallClose(fd))
+  | "syscallLseek", A3(DBigInt(fd), DInt64(o), DInt64(w)) ->
+    int64R(ctx, Builtin.syscallLseek(fd, o, w))
+  | "syscallFlock", A2(DBigInt(fd), DInt64(op)) -> unitR(ctx, Builtin.syscallFlock(fd, op))
+  | "syscallGetdents", A2(DBigInt(fd), DInt64(n)) -> bytesR(ctx, Builtin.syscallGetdents(fd, n))
+  | "syscallFstat", A1(DBigInt(fd)) -> bytesR(ctx, Builtin.syscallFstat(fd))
+  | "syscallPread", A3(DBigInt(fd), DInt64(n), DInt64(o)) ->
+    bytesR(ctx, Builtin.syscallPread(fd, n, o))
+  | "syscallPwrite", A3(DBigInt(fd), DBytes(b), DInt64(o)) ->
+    int64R(ctx, Builtin.syscallPwrite(fd, b, o))
+  | "syscallFtruncate", A2(DBigInt(fd), DInt64(n)) -> unitR(ctx, Builtin.syscallFtruncate(fd, n))
+  | "syscallFchmod", A2(DBigInt(fd), DInt64(m)) -> unitR(ctx, Builtin.syscallFchmod(fd, m))
+  | "syscallGetcwd", A1(DInt64(n)) -> bytesR(ctx, Builtin.syscallGetcwd(n))
+  | "syscallGetuid", _ -> Ok(Dval.DInt64(Builtin.syscallGetuid()))
+  | "syscallUname", _ -> bytesR(ctx, Builtin.syscallUname())
+  | "syscallSchedGetaffinity", A2(DInt64(pid), DInt64(n)) ->
+    bytesR(ctx, Builtin.syscallSchedGetaffinity(pid, n))
+  | "syscallPpoll", A2(DList(items), DInt64(ms)) ->
+    match pollFds(items) with
+    | Some(fds) -> bytesR(ctx, Builtin.syscallPpoll(fds, ms))
+    | None -> bad(name, args)
+  | "cliTerminalIsatty", A1(DInt64(fd)) -> Ok(Dval.DBool(Builtin.cliTerminalIsatty(fd)))
+  | _ -> bad(name, args)
+
+
+let posix(name: String): Builtin =
+  (fun(ctx, args) -> posixCall(ctx, name, args))
+
 
 let unwrap(args: Args): R =
   match args with
@@ -2129,39 +2189,7 @@ let entries(): List<(String * Builtin)> =
       named("stringDisplayWidth", fun(_ctx, args) ->
         match args with
         | A1(DString(text)) -> Ok(Dval.DInt64(Stdlib.String.displayWidth(text)))
-        | _ -> bad("stringDisplayWidth", args))
-
-      named("uuidGenerate", fun(_ctx, _args) -> Ok(Dval.DUuid(Stdlib.Uuid.generate())))
-
-      named("uuidGenerateV7", fun(_ctx, _args) -> Ok(Dval.DUuid(Stdlib.Uuid.generateV7())))
-
-      named("bigIntRandom", fun(_ctx, args) ->
-        match args with
-        | A2(DBigInt(a), DBigInt(b)) -> Ok(Dval.DBigInt(Stdlib.BigInt.random(a, b)))
-        | _ -> bad("bigIntRandom", args))
-
-      // host calls: both engines have these builtins with the same signature
-      named("runtimeTargetOS", fun(_ctx, _args) -> Ok(Dval.DString(Builtin.runtimeTargetOS())))
-
-      named("runtimeTargetArchitecture", fun(_ctx, _args) ->
-        Ok(Dval.DString(Builtin.runtimeTargetArchitecture())))
-
-      named("syscallGetpid", fun(_ctx, _args) -> Ok(Dval.DInt64(Builtin.syscallGetpid())))
-
-      named("syscallClockGettime", fun(ctx, args) ->
-        match args with
-        | A1(DInt64(clock)) ->
-          match Builtin.syscallClockGettime(clock) with
-          | Ok(b) -> okOf(ctx, Dval.DBytes(b))
-          | Error(e) -> errorOf(ctx, Dval.DInt64(e))
-        | _ -> bad("syscallClockGettime", args))
-
-      named("printLine", fun(_ctx, args) ->
-        match args with
-        | A1(DString(s)) ->
-          Stdlib.printLine(s)
-          Ok(Dval.DUnit)
-        | _ -> bad("printLine", args)) ]
+        | _ -> bad("stringDisplayWidth", args)) ]
 
   let datas =
     [ "utf8Encode"
@@ -2258,8 +2286,29 @@ let entries(): List<(String * Builtin)> =
       "float32FromBits" ]
     |> Stdlib.List.map(fun n -> byName(n, bytesSearch))
 
+  let posixEntries =
+    [ "syscallRead"
+      "syscallWrite"
+      "syscallClose"
+      "syscallLseek"
+      "syscallFlock"
+      "syscallGetdents"
+      "syscallFstat"
+      "syscallPread"
+      "syscallPwrite"
+      "syscallFtruncate"
+      "syscallFchmod"
+      "syscallGetcwd"
+      "syscallGetuid"
+      "syscallUname"
+      "syscallSchedGetaffinity"
+      "syscallPpoll"
+      "cliTerminalIsatty" ]
+    |> Stdlib.List.map(fun n -> byName(n, posix))
+
   Stdlib.List.flatten(
-    [ numbers
+    [ posixEntries
+      numbers
       lists
       dicts
       strs
@@ -2271,34 +2320,3 @@ let entries(): List<(String * Builtin)> =
       streamEntries
       dateEntries
       byteSearches ])
-
-
-/// The effect of each builtin that has one; <fn Eval.callBuiltin> refuses it unless allowed.
-let plain(e: LanguageTools.Permissions.Effect): List<Dval> -> Gate.Request =
-  (fun _ -> Gate.Request.Plain(e))
-
-
-/// What each effectful builtin asks the gate for; <fn Eval.callBuiltin> asks before running it.
-let effects(): List<Gate.EffectRow> =
-  [ Gate.EffectRow { name = "printLine", request = plain(LanguageTools.Permissions.Effect.Stdout) }
-    Gate.EffectRow
-      { name = "runtimeTargetOS", request = plain(LanguageTools.Permissions.Effect.Runtime) }
-
-    Gate.EffectRow
-      { name = "runtimeTargetArchitecture"
-        request = plain(LanguageTools.Permissions.Effect.Runtime) }
-
-    Gate.EffectRow
-      { name = "syscallGetpid", request = plain(LanguageTools.Permissions.Effect.Process) }
-
-    Gate.EffectRow
-      { name = "syscallClockGettime", request = plain(LanguageTools.Permissions.Effect.Clock) }
-
-    Gate.EffectRow
-      { name = "uuidGenerate", request = plain(LanguageTools.Permissions.Effect.Random) }
-
-    Gate.EffectRow
-      { name = "uuidGenerateV7", request = plain(LanguageTools.Permissions.Effect.Random) }
-
-    Gate.EffectRow
-      { name = "bigIntRandom", request = plain(LanguageTools.Permissions.Effect.Random) } ]
