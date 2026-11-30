@@ -2,11 +2,16 @@
 /// `{expr}` is lexed and parsed on its own, with its ranges moved to where it sits.
 module Darklang.LanguageTools.Parser.Dark.Interpolation
 
-type Range = LanguageTools.Parser.Range
-type Point = LanguageTools.Parser.Point
+type Range = Parser.Range
+
+type Point = Parser.Point
+
 type Input = Core.Input
+
 type St = Core.St
+
 type Expr = WrittenTypes.Expr
+
 type Source = Lexer.Source
 
 
@@ -27,7 +32,10 @@ let rangeAt(scan: Scan, a: Int64, b: Int64): Range =
 
 
 let atClose(scan: Scan, k: Int64): Bool =
-  if scan.triple then Lexer.isTripleQuote(scan.src, k) else Lexer.at(scan.src, k) == Lexer.quote
+  if scan.triple then
+    Lexer.isTripleQuote(scan.src, k)
+  else
+    Lexer.at(scan.src, k) == Lexer.quote
 
 
 let interpString(inp: Input, st: St): (Expr * St) =
@@ -36,23 +44,19 @@ let interpString(inp: Input, st: St): (Expr * St) =
   let src = Lexer.source(token.text)
   let m = src.length
   let triple = m >= 4 && Lexer.isTripleQuote(src, 1)
-  let scan =
-    Scan
-      { src = src
-        basePos = token.range.start
-        triple = triple
-        length = m }
+  let scan = Scan { src = src, basePos = token.range.start, triple = triple, length = m }
   let bodyStart = if triple then 4 else 2
   let closeLen = if triple then 3 else 1
   let (contentsRev, foundClose, st1) = segments(inp, st, scan, bodyStart, bodyStart, [])
   let closeQ = if foundClose then rangeAt(scan, m - closeLen, m) else rangeAt(scan, m, m)
-  (WrittenTypes.Expr.EString(
-    token.range,
-    Stdlib.Option.Option.Some(rangeAt(scan, 0, 1)),
-    Stdlib.List.reverse(contentsRev),
-    rangeAt(scan, 1, bodyStart),
-    closeQ),
-   Core.at(st1, i + 1))
+  (
+    WrittenTypes.Expr.EString(
+      token.range,
+      Some(rangeAt(scan, 0, 1)),
+      Stdlib.List.reverse(contentsRev),
+      rangeAt(scan, 1, bodyStart),
+      closeQ),
+    Core.at(st1, i + 1))
 
 
 type Segments = (List<WrittenTypes.StringSegment> * Bool * St)
@@ -92,13 +96,19 @@ let segments(
           inner,
           rangeAt(scan, k, k + 1),
           rangeAt(scan, found, found + 1))
+
       segments(inp, st1, scan, found + 1, found + 1, [ segment, ...flushed ])
   else
     segments(inp, st, scan, textStart, k + 1, contentsRev)
 
 
 /// The literal text [<param from>, <param to>): `{{`/`}}` halved first, then escapes decoded.
-let flushText(scan: Scan, contentsRev: List<WrittenTypes.StringSegment>, from: Int64, to: Int64): List<WrittenTypes.StringSegment> =
+let flushText(
+  scan: Scan,
+  contentsRev: List<WrittenTypes.StringSegment>,
+  from: Int64,
+  to: Int64)
+  : List<WrittenTypes.StringSegment> =
   if to <= from then
     contentsRev
   else
@@ -110,6 +120,7 @@ let flushText(scan: Scan, contentsRev: List<WrittenTypes.StringSegment>, from: I
       else
         let s = Lexer.source(deDoubled)
         Lexer.unescape(s, 0, s.length)
+
     [ WrittenTypes.StringSegment.StringText(rangeAt(scan, from, to), text), ...contentsRev ]
 
 
@@ -124,7 +135,8 @@ let innerExpr(inp: Input, st: St, scan: Scan, from: Int64, found: Int64): (Expr 
         st.index,
         "string interpolation nested too deeply (over 64 levels); parsing abandoned",
         [],
-        Stdlib.Option.Option.None)
+        None)
+
     (WrittenTypes.Expr.EUnit(rangeAt(scan, from, found)), { st1 with abandoned = true })
   else
     innerExprAt(inp, st, scan, from, found)
@@ -133,32 +145,45 @@ let innerExpr(inp: Input, st: St, scan: Scan, from: Int64, found: Int64): (Expr 
 let innerExprAt(inp: Input, st: St, scan: Scan, from: Int64, found: Int64): (Expr * St) =
   let exprText = Lexer.text(scan.src, from, found)
   let exprStart = posAt(scan, from)
-  let offset =
-    fun p ->
-      if p.row == 0 then
-        Point { row = exprStart.row, column = exprStart.column + p.column }
-      else
-        Point { row = exprStart.row + p.row, column = p.column }
+  let offset = fun p ->
+    if p.row == 0 then
+      Point { row = exprStart.row, column = exprStart.column + p.column }
+    else
+      Point { row = exprStart.row + p.row, column = p.column }
+
   let offsetRange = fun r -> Range { start = offset(r.start), end_ = offset(r.end_) }
   let bodyRange = rangeAt(scan, from, found)
   let lexed = Lexer.lex(exprText)
   let st1 =
     Stdlib.List.fold(lexed.diagnostics, st, fun(s, d) ->
-      Core.errAt(s, Core.Code.Lex, offsetRange(d.range), Lexer.problemMessage(d.problem), Stdlib.Option.Option.None))
-  let tokens =
-    Stdlib.List.map(lexed.tokens, fun t -> { t with range = offsetRange(t.range) })
-  let (decls, exprs, diagnostics) = Decls.parseTokensSaving(tokens, Decls.ItemScope.Script, Stdlib.Option.Option.None, st.interpDepth + 1)
-  let st2 = { st1 with diagnosticsRev = Stdlib.List.concat(Stdlib.List.reverse(diagnostics), st1.diagnosticsRev) }
-  let interpolationError = fun(s, message) -> Core.errAt(s, Core.Code.Interpolation, bodyRange, message, Stdlib.Option.Option.None)
+      Core.errAt(s, Core.Code.Lex, offsetRange(d.range), Lexer.problemMessage(d.problem), None))
+
+  let tokens = Stdlib.List.map(lexed.tokens, fun t -> { t with range = offsetRange(t.range) })
+  let (decls, exprs, diagnostics) =
+    Decls.parseTokensSaving(tokens, Decls.ItemScope.Script, None, st.interpDepth + 1)
+
+  let st2 =
+    { st1 with
+        diagnosticsRev = Stdlib.List.concat(Stdlib.List.reverse(diagnostics), st1.diagnosticsRev) }
+
+  let interpolationError = fun(s, message) ->
+    Core.errAt(s, Core.Code.Interpolation, bodyRange, message, None)
+
   let st3 =
     if Stdlib.List.isEmpty(decls) then
       st2
     else
       interpolationError(st2, "Interpolation body must be one expression, not a declaration")
-  match (decls, exprs) with
-  | ([], [ e ]) -> (e, st3)
-  | ([], [ e, ... ]) -> (e, interpolationError(st3, "Interpolation body must contain exactly one expression"))
+
+  match decls, exprs with
+  | [], [e] -> (e, st3)
+  | [], [e, ...] ->
+    (e, interpolationError(st3, "Interpolation body must contain exactly one expression"))
   | _ ->
     let st4 =
-      if Stdlib.List.isEmpty(decls) then interpolationError(st3, "Interpolation body cannot be empty") else st3
+      if Stdlib.List.isEmpty(decls) then
+        interpolationError(st3, "Interpolation body cannot be empty")
+      else
+        st3
+
     (WrittenTypes.Expr.EUnit(bodyRange), st4)

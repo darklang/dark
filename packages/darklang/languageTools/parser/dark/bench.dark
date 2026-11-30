@@ -2,22 +2,22 @@
 /// (`dark compile`). Each reads the source on stdin, so a compiled one needs no file access.
 module Darklang.LanguageTools.Parser.Dark.Bench
 
-let kindOf(args: List<String>): LanguageTools.Parser.FileKind =
+let kindOf(args: List<String>): FileKind =
   if Stdlib.List.contains(args, "script") then
-    LanguageTools.Parser.FileKind.Script
+    FileKind.Script
   else
-    LanguageTools.Parser.FileKind.Package
+    FileKind.Package
 
 
 let repsOf(args: List<String>): Int64 =
   match Stdlib.List.filterMap(args, fun a -> Stdlib.Int64.parse(a) |> Stdlib.Result.toOption) with
-  | [ n, ... ] -> n
+  | [n, ...] -> n
   | [] -> 7
 
 
-let timeOnce(kind: LanguageTools.Parser.FileKind, src: String): Int64 =
+let timeOnce(kind: FileKind, src: String): Int64 =
   let t0 = Stdlib.DateTime.now()
-  let _ = Dark.parse(kind, src)
+  let _ = parse(kind, src)
   Stdlib.DateTime.subtractMs(Stdlib.DateTime.now(), t0)
 
 
@@ -27,7 +27,9 @@ let time(args: List<String>): Int64 =
   | Ok(src) ->
     let kind = kindOf(args)
     let reps = repsOf(args)
-    let times = Stdlib.List.map(Stdlib.List.range(1, reps), fun _ -> timeOnce(kind, src)) |> Stdlib.List.sort
+    let times =
+      Stdlib.List.map(Stdlib.List.range(1, reps), fun _ -> timeOnce(kind, src)) |> Stdlib.List.sort
+
     let median = Stdlib.List.getAt(times, reps / 2) |> Stdlib.Option.withDefault(0)
     let all = Stdlib.String.join(Stdlib.List.map(times, fun t -> Builtin.int64ToString(t)), ", ")
     Stdlib.printLine($"median {median}ms of [{all}]")
@@ -39,7 +41,7 @@ let time(args: List<String>): Int64 =
 let tree(args: List<String>): Int64 =
   match Stdlib.Cli.Stdin.readAll() with
   | Ok(src) ->
-    Stdlib.printLine($"{Dark.parse(kindOf(args), src)}")
+    Stdlib.printLine($"{parse(kindOf(args), src)}")
     0
   | Error(_) -> 1
 
@@ -50,17 +52,21 @@ let tree(args: List<String>): Int64 =
 let summary(args: List<String>): Int64 =
   match Stdlib.Cli.Stdin.readAll() with
   | Ok(src) ->
-    let (parsed, diagnostics) = Dark.parse(kindOf(args), src)
-    (match parsed with
-     | Some(SourceFile(f)) ->
-       Stdlib.printLine($"declarations {Stdlib.List.length(f.declarations)}, expressions {Stdlib.List.length(f.exprsToEval)}, file {rangeText(f.range)}")
-     | None -> Stdlib.printLine("no tree"))
-    Stdlib.List.iter(diagnostics, fun((r, message)) -> Stdlib.printLine($"{rangeText(r)} {message}"))
+    let (parsed, diagnostics) = parse(kindOf(args), src)
+    match parsed with
+    | Some(SourceFile(f)) ->
+      Stdlib.printLine(
+        $"declarations {Stdlib.List.length(f.declarations)}, expressions {Stdlib.List.length(f.exprsToEval)}, file {rangeText(f.range)}")
+    | None -> Stdlib.printLine("no tree")
+
+    Stdlib.List.iter(diagnostics, fun((r, message)) ->
+      Stdlib.printLine($"{rangeText(r)} {message}"))
+
     0
   | Error(_) -> 1
 
 
-let rangeText(r: LanguageTools.Parser.Range): String =
+let rangeText(r: Parser.Range): String =
   $"{r.start.row}:{r.start.column}-{r.end_.row}:{r.end_.column}"
 
 
@@ -71,7 +77,7 @@ type Source =
 
 
 type Diagnostic =
-  { range: LanguageTools.Parser.Range
+  { range: Parser.Range
     message: String }
 
 
@@ -82,19 +88,21 @@ type Parsed =
 
 let parsedLine(
   path: String,
-  result: (Option<WrittenTypes.ParsedFile> * List<(LanguageTools.Parser.Range * String)>))
+  result: (Option<WrittenTypes.ParsedFile> * List<(Parser.Range * String)>))
   : String =
   let (tree, diagnostics) = result
   let parsed =
     Parsed
       { tree = tree
-        diagnostics = Stdlib.List.map(diagnostics, fun((r, m)) -> Diagnostic { range = r, message = m }) }
+        diagnostics =
+          Stdlib.List.map(diagnostics, fun((r, m)) -> Diagnostic { range = r, message = m }) }
+
   $"{path}\t{Stdlib.Json.serialize<Parsed>(parsed)}"
 
 
 /// `Parity.kindFor`, as the parser's own `Kind`.
-let kindForPath(path: String): Dark.Kind =
-  if Stdlib.String.contains(path, "packages/") then Dark.Kind.Package else Dark.Kind.Script
+let kindForPath(path: String): Kind =
+  if Stdlib.String.contains(path, "packages/") then Kind.Package else Kind.Script
 
 
 let eachSource(f: Source -> Unit): Int64 =
@@ -113,21 +121,22 @@ let eachSource(f: Source -> Unit): Int64 =
 /// Each file on stdin as a line: its path, a tab, and the Dark parser's tree and diagnostics
 /// as JSON. Compiled or interpreted, it should print what `builtinTrees` prints.
 let trees(args: List<String>): Int64 =
-  eachSource(fun s -> Stdlib.printLine(parsedLine(s.path, Dark.parseAs(kindForPath(s.path), s.source))))
+  eachSource(fun s -> Stdlib.printLine(parsedLine(s.path, parseAs(kindForPath(s.path), s.source))))
 
 
 /// `trees`, from `Builtin.parse`.
 let builtinTrees(args: List<String>): Int64 =
-  eachSource(fun s -> Stdlib.printLine(parsedLine(s.path, Builtin.parse(Parity.kindFor(s.path), s.source))))
+  eachSource(fun s ->
+    Stdlib.printLine(parsedLine(s.path, Builtin.parse(Parity.kindFor(s.path), s.source))))
 
 
 /// Parse each file on stdin once and print the ms it took, then the total.
 let timeAll(args: List<String>): Int64 =
   let t0 = Stdlib.DateTime.now()
-  let status =
-    eachSource(fun s ->
-      let t = Stdlib.DateTime.now()
-      let _ = Dark.parseAs(kindForPath(s.path), s.source)
-      Stdlib.printLine($"{Stdlib.DateTime.subtractMs(Stdlib.DateTime.now(), t)}ms {s.path}"))
+  let status = eachSource(fun s ->
+    let t = Stdlib.DateTime.now()
+    let _ = parseAs(kindForPath(s.path), s.source)
+    Stdlib.printLine($"{Stdlib.DateTime.subtractMs(Stdlib.DateTime.now(), t)}ms {s.path}"))
+
   Stdlib.printLine($"total {Stdlib.DateTime.subtractMs(Stdlib.DateTime.now(), t0)}ms")
   status
