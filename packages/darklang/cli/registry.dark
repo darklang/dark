@@ -301,10 +301,12 @@ module Registry =
 
         ("stdlib", Accepts.nothing())
         ("lib", Accepts.nothing())
+        ("check", Accepts.upTo(1, []))
+        ("mark-reviewed", Accepts.between(1, 1, []))
         ("for-ai", Accepts.freeText(0, []))
         ("ai", Accepts.freeText(0, []))
         ("agent", Accepts.freeText(0, [])) ],
-      Accepts.freeText(0, []))
+      Accepts.freeText(0, [ "--md" ]))
 
 
   let acceptsUndo(): Accepts.Accepts =

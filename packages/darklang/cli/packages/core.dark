@@ -372,9 +372,7 @@ let commitAuthored(
     // below that names a version -- the permission summary, the doc-only note -- needs the
     // real one.
     let boundHash =
-      match Rename.referenceAt(branchId, location) with
-      | Some(reference) -> LanguageTools.ProgramTypes.Reference.hash(reference)
-      | None -> hash
+      SCM.Propagation.hashOn(branchId, location, kind) |> Stdlib.Option.withDefault(hash)
 
     // Decided here rather than before the save, because this is where the stabilized hash is
     // finally known: the one in hand until now is the parser's placeholder.
@@ -722,6 +720,13 @@ let saveAuthored(
           printWarningWrapped("  ", $"{message}{at}"))
 
         Propagate.printFollowed(followed)
+        match kind, previousHash, ownIssue with
+        | Fn, Some(previous), None when previous != committed.boundHash ->
+          Docs.RenderAndCheckPages.printDocsNeedingReview(
+            state.currentBranchId,
+            [ (location, committed.boundHash) ])
+        | _ -> ()
+
         if Stdlib.Option.isSome(ownIssue) then failed(state) else state
       | Error(msg) ->
         let fullPath = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location)
