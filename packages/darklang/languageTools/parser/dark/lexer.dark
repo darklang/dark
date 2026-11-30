@@ -351,7 +351,7 @@ let chunkText(chunks: List<String>, from: Int64, to: Int64): String =
       let chunk = Builtin.listGetAt(chunks, k) |> Stdlib.Option.withDefault("")
       let a = if k == first then from - k * chunkSize else 0
       let b = if k == last then to - k * chunkSize else chunkSize
-      Builtin.stringSlice(chunk, a, b) |> Stdlib.Option.withDefault("")
+      Stdlib.String.dropFirst(Stdlib.String.first(chunk, b), a)
     if first == last then
       piece(first)
     else
@@ -1209,4 +1209,4 @@ let stripDelims(raw: String, lead: String, close: String): String =
   let a = if Stdlib.String.startsWith(raw, lead) then Stdlib.String.length(lead) else 0
   let n = Stdlib.String.length(raw)
   let b = if n > a && Stdlib.String.endsWith(raw, close) then n - Stdlib.String.length(close) else n
-  if b > a then Stdlib.String.slice(raw, a, b) |> Stdlib.Result.withDefault("") else ""
+  if b > a then Stdlib.String.dropFirst(Stdlib.String.first(raw, b), a) else ""

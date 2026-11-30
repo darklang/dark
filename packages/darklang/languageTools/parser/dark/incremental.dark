@@ -165,7 +165,7 @@ let reparse(cache: Cache, code: String): Reparsed =
   | Some(r) -> r
   | None ->
     Reparsed
-      { parsed = Dark.parseWith(LanguageTools.Parser.FileKind.Script, code)
+      { parsed = Dark.parseKind(Dark.Kind.Script, code)
         cache = empty
         parsedChunks = -1
         totalChunks = 1 }
@@ -236,7 +236,7 @@ let main(args: List<String>): Int64 =
       match Stdlib.Cli.FileSystem.readFileAsString(path) with
       | Ok(source) ->
         let text = Stdlib.String.split(source, "\n") |> Stdlib.List.map(fun l -> if Stdlib.String.startsWith(l, "module ") && Stdlib.Bool.not(Stdlib.String.contains(l, "=")) then "" else l) |> fun ls -> Stdlib.String.join(ls, "\n")
-        let full = fun t -> Dark.parseWith(LanguageTools.Parser.FileKind.Script, t)
+        let full = fun t -> Dark.parseKind(Dark.Kind.Script, t)
         let first = reparse(empty, text)
         let same0 = first.parsed == full(text)
         let mid = Stdlib.List.length(Stdlib.String.split(text, "\n")) / 2
