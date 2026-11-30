@@ -379,7 +379,7 @@ let addTest(
       if isFullDeclaration then definition else $"test {location.name} = {definition}"
 
     let (tree, diagnostics) =
-      LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.Package, fullSource)
+      LanguageTools.Parser.Parse.parseForSave(LanguageTools.Parser.FileKind.Package, fullSource)
 
     match tree with
     | None -> addFailed(state, "Failed to parse the test")

@@ -113,7 +113,7 @@ let saveEditing(state: State, es: EditingState): Step =
     | Error(e) -> keepErr("bad name: " + e)
     | Ok(location) ->
       let (tree, diags) =
-        LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.Package, fullSource)
+        LanguageTools.Parser.Parse.parseForSave(LanguageTools.Parser.FileKind.Package, fullSource)
 
       if Stdlib.Bool.not(Stdlib.List.isEmpty(diags)) then
         keepErr("parse error - fix it, then ^s")

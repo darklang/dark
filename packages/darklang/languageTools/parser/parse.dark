@@ -9,6 +9,16 @@ let parse(
   Builtin.parse(kind, code)
 
 
+/// `parse` for what a save stores (`dark import`, `fn add`, `test add`, a workbench save): the
+/// parser written in Dark, which gives the same answer. Editors and highlighting keep `parse`,
+/// which is faster interpreted.
+let parseForSave(
+  kind: FileKind,
+  code: String)
+  : (Option<WrittenTypes.ParsedFile> * List<(Range * String)>) =
+  Dark.parse(kind, code)
+
+
 /// The written-types tree for <param code>, or {{None}} if the tokenizer failed outright. Syntax errors
 /// short of that come back as a tree plus `diagnostics`.
 let toWrittenTypes(code: String): Option<WrittenTypes.ParsedFile> =
