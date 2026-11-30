@@ -54,6 +54,16 @@ let spawnMany(n: Int64): Int64 =
   |> Stdlib.List.fold(0, fun(acc, x) -> acc + x)
 
 
+/// <param n> GETs of httpbin.org (by address: compiled code cannot use a loopback resolver) that answers each after 300 ms,
+/// started by a plain `List.map`: reads stay in flight until looked at.
+let gets(n: Int64): Int64 =
+  Stdlib.List.range(1, n)
+  |> Stdlib.List.map(fun _ ->
+    Stdlib.HttpClient.get("http://54.172.45.38/delay/0.3", []))
+  |> Stdlib.List.filter(fun r -> Stdlib.Result.isOk(r))
+  |> Stdlib.List.length
+
+
 let run(name: String, n: Int64): Int64 =
   match name with
   | "spreadMap" -> spreadMap(n)
@@ -62,6 +72,7 @@ let run(name: String, n: Int64): Int64 =
   | "spawnDeep" -> spawnDeep(n)
   | "sleeps" -> sleeps(n)
   | "spawnMany" -> spawnMany(n)
+  | "gets" -> gets(n)
   | _ -> -1
 
 

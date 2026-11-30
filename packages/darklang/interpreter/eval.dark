@@ -122,6 +122,11 @@ let bindLet(pat: LetPattern, v: Dval, env: Env): Result<Env, Stop> =
 let bindLets(pats: List<LetPattern>, vs: List<Dval>, env: Env): Result<Env, Stop> =
   match pats, vs with
   | [p, ...ps], [v, ...rest] ->
+    let v =
+      match p with
+      | LPVariable(_, _) -> v
+      | _ -> Reads.now(v)
+
     let env = (bindLet(p, v, env))?
     bindLets(ps, rest, env)
   | _ -> Ok(env)
@@ -485,9 +490,9 @@ let eval(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
     | AStop(s) -> s
     | vs -> callFnArgs(ctx, id, resolveBounds(frame, bounds), vs)
   | If(cond, thenCode, elseCode) ->
-    branch(ctx, frame, env, eval(ctx, frame, env, cond), thenCode, elseCode)
+    branch(ctx, frame, env, Reads.now(eval(ctx, frame, env, cond)), thenCode, elseCode)
   | IfInt(op, id, l, k, thenCode, elseCode) ->
-    let a = eval(ctx, frame, env, l)
+    let a = Reads.now(eval(ctx, frame, env, l))
     match a with
     | DInt64(x) ->
       let yes =
@@ -518,11 +523,11 @@ let eval(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
       match pat with
       | LPVariable(_, name) -> eval(ctx, frame, Env.EnvBind(name, v, env), body)
       | _ ->
-        match bindLet(pat, v, env) with
+        match bindLet(pat, Reads.now(v), env) with
         | Ok(env) -> eval(ctx, frame, env, body)
         | Error(s) -> Dval.DStop(s)
   | Match(arg, cases) ->
-    let v = eval(ctx, frame, env, arg)
+    let v = Reads.now(eval(ctx, frame, env, arg))
     match v with
     | DStop(_) -> v
     | _ -> evalCases(ctx, frame, env, v, cases)
@@ -556,7 +561,7 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
   | And(l, r) -> boolOp(ctx, frame, env, false, l, r)
   | Or(l, r) -> boolOp(ctx, frame, env, true, l, r)
   | Apply(f, args) ->
-    let fv = eval(ctx, frame, env, f)
+    let fv = Reads.now(eval(ctx, frame, env, f))
     match fv with
     | DStop(_) -> fv
     | _ ->
@@ -567,11 +572,14 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
   | MakeList(items) ->
     match evalAll(ctx, frame, env, items) with
     | Ok(vs) ->
-      match sameShapes(vs) with
-      | Ok(_) -> Dval.DList(vs)
-      | Error(s) -> Dval.DStop(s)
+      if Stdlib.List.any(vs, fun v -> Reads.isPromise(v)) then
+        Reads.hold(Dval.DList(vs))
+      else
+        match sameShapes(vs) with
+        | Ok(_) -> Dval.DList(vs)
+        | Error(s) -> Dval.DStop(s)
     | Error(s) -> Dval.DStop(s)
-  | MakeDict(entries) -> evalDict(ctx, frame, env, entries, Dict {}, None)
+  | MakeDict(entries) -> Reads.hold(evalDict(ctx, frame, env, entries, Dict {}, None))
   | MakeTuple(a, b, rest) ->
     let av = eval(ctx, frame, env, a)
     match av with
@@ -582,12 +590,12 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
       | DStop(_) -> bv
       | _ ->
         match evalAll(ctx, frame, env, rest) with
-        | Ok(more) -> Dval.DTuple(av, bv, more)
+        | Ok(more) -> Reads.hold(Dval.DTuple(av, bv, more))
         | Error(s) -> Dval.DStop(s)
-  | MakeRecord(t, fields) -> evalFields(ctx, frame, env, t, fields, Dict {})
+  | MakeRecord(t, fields) -> Reads.hold(evalFields(ctx, frame, env, t, fields, Dict {}))
   | MakeEnum(t, caseName, fields) ->
     match evalAll(ctx, frame, env, fields) with
-    | Ok(vs) -> Dval.DEnum(t, caseName, vs)
+    | Ok(vs) -> Reads.hold(Dval.DEnum(t, caseName, vs))
     | Error(s) -> Dval.DStop(s)
   | MakeLambda(pats, body) ->
     Dval.DLambda(
@@ -613,7 +621,7 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
 
     eval(ctx, frame, Env.EnvBind(name, l, env), rest)
   | Field(record, field) ->
-    let v = eval(ctx, frame, env, record)
+    let v = Reads.now(eval(ctx, frame, env, record))
     match v with
     | DRecord(_, values) ->
       match Stdlib.Dict.get(values, field) with
@@ -635,7 +643,7 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
     | DStop(_) -> v
     | _ -> stop(RuntimeError.NotARecord(v))
   | Update(record, updates) ->
-    let v = eval(ctx, frame, env, record)
+    let v = Reads.now(eval(ctx, frame, env, record))
     match v with
     | DRecord(t, values) ->
       match duplicateName(updates, []) with
@@ -657,9 +665,9 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
       match Stdlib.Dict.get(ctx.valueErrors, id) with
       | Some(e) -> stop(e)
       | None -> stop(RuntimeError.ValueNotFound($"#{id}"))
-  | Unwrap(operand) -> unwrap(ctx, eval(ctx, frame, env, operand))
+  | Unwrap(operand) -> unwrap(ctx, Reads.now(eval(ctx, frame, env, operand)))
   | UnwrapAs(operand, option) ->
-    let v = eval(ctx, frame, env, operand)
+    let v = Reads.now(eval(ctx, frame, env, operand))
     match v with
     | DEnum(t, _, _) ->
       if option && t == ctx.wellKnown.result then
@@ -676,7 +684,7 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
         unwrap(ctx, v)
     | _ -> unwrap(ctx, v)
   | Seq(first, next) ->
-    let v = eval(ctx, frame, env, first)
+    let v = Reads.now(eval(ctx, frame, env, first))
     match v with
     | DUnit -> eval(ctx, frame, env, next)
     | DStop(_) -> v
@@ -731,7 +739,8 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
       | Some(f) -> fromR(f(ctx, ts, vs))
       | None -> stop(RuntimeError.BuiltinNotYet($"#{id}"))
     | Error(s) -> Dval.DStop(s)
-  | MakeRecordChecked(t, fields) -> evalCheckedFields(ctx, frame, env, t, fields, Dict {})
+  | MakeRecordChecked(t, fields) ->
+    Reads.hold(evalCheckedFields(ctx, frame, env, t, fields, Dict {}))
   | MakeEnumChecked(t, caseName, fields) ->
     match evalAll(ctx, frame, env, Stdlib.List.map(fields, fun((_, c)) -> c)) with
     | Ok(vs) ->
@@ -780,11 +789,11 @@ let float64Op(op: Int64, x: Float64, y: Float64): Dval =
 
 
 let equality(ctx: Ctx, frame: Frame, env: Env, equal: Bool, l: Code, r: Code): Dval =
-  let a = eval(ctx, frame, env, l)
+  let a = Reads.now(eval(ctx, frame, env, l))
   match a with
   | DStop(_) -> a
   | _ ->
-    let b = eval(ctx, frame, env, r)
+    let b = Reads.now(eval(ctx, frame, env, r))
     match b with
     | DStop(_) -> b
     | _ ->
@@ -860,13 +869,13 @@ let evalArgs(ctx: Ctx, frame: Frame, env: Env, cs: CodeArgs): Args =
 
 
 let boolOp(ctx: Ctx, frame: Frame, env: Env, isOr: Bool, l: Code, r: Code): Dval =
-  let lv = eval(ctx, frame, env, l)
+  let lv = Reads.now(eval(ctx, frame, env, l))
   match lv with
   | DBool(b) ->
     if b == isOr then
       lv
     else
-      let rv = eval(ctx, frame, env, r)
+      let rv = Reads.now(eval(ctx, frame, env, r))
       match rv with
       | DBool(_) -> rv
       | DStop(_) -> rv
@@ -880,7 +889,7 @@ let evalString(ctx: Ctx, frame: Frame, env: Env, segs: List<Seg>, acc: String): 
   | [] -> Dval.DString(acc)
   | [Text(s), ...rest] -> evalString(ctx, frame, env, rest, acc + s)
   | [Part(c), ...rest] ->
-    let v = eval(ctx, frame, env, c)
+    let v = Reads.now(eval(ctx, frame, env, c))
     match v with
     | DString(s) -> evalString(ctx, frame, env, rest, acc + s)
     | DStop(_) -> v
@@ -966,7 +975,7 @@ let evalCases(ctx: Ctx, frame: Frame, env: Env, v: Dval, cases: List<Case>): Dva
       match c.guard with
       | None -> eval(ctx, frame, caseEnv, c.rhs)
       | Some(guard) ->
-        let g = eval(ctx, frame, caseEnv, guard)
+        let g = Reads.now(eval(ctx, frame, caseEnv, guard))
         match g with
         | DBool(true) -> eval(ctx, frame, caseEnv, c.rhs)
         | DBool(false) -> evalCases(ctx, frame, env, v, rest)
@@ -1501,9 +1510,12 @@ let callIn(ctx: Ctx, table: BuiltinTable, id: Int64, args: Args): Dval =
     else if id > k then
       callIn(ctx, right, id, args)
     else
-      match b.effect with
-      | Some(requestOf) -> callHost(ctx, b.name, requestOf(argList(args)), args)
-      | None -> fromR(b.run(ctx, args))
+      match Reads.args(args) with
+      | AStop(s) -> s
+      | args ->
+        match b.effect with
+        | Some(requestOf) -> callHost(ctx, b.name, requestOf(argList(args)), args)
+        | None -> fromR(b.run(ctx, args))
   | BEnd -> stop(RuntimeError.BuiltinNotYet($"#{id}"))
 
 
@@ -1516,7 +1528,10 @@ let callHost(
   args: Args)
   : Dval =
   if LanguageTools.Permissions.Gate.allows(ctx.policy, request) then
-    fromR(Host.run(ctx, name, args))
+    if Reads.deferrable(name, args) then
+      Reads.start(ctx, fun () -> Host.run(ctx, name, args))
+    else
+      fromR(Host.run(ctx, name, args))
   else
     stop(RuntimeError.NotAllowed(name, LanguageTools.Permissions.Gate.describe(request)))
 
@@ -1617,7 +1632,7 @@ let callTraitMethod(ctx: Ctx, trait_: String, method_: String, args: List<Dval>)
 
 /// Run <param e>, an expression outside any fn.
 let run(ctx: Ctx, e: Expr): R =
-  toR(returned(eval(ctx, emptyFrame(), Env.EnvEnd, Lower.topLevel(ctx.names, e))))
+  toR(Reads.now(returned(eval(ctx, emptyFrame(), Env.EnvEnd, Lower.topLevel(ctx.names, e)))))
 
 
 // -- setup --

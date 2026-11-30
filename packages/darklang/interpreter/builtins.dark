@@ -562,7 +562,7 @@ let filterR(ctx: Ctx, f: Dval, items: List<Dval>, acc: List<Dval>): Result<List<
   match items with
   | [] -> Ok(Stdlib.List.reverse(acc))
   | [x, ...rest] ->
-    let keep = Eval.apply1V(ctx, f, x)
+    let keep = Reads.now(Eval.apply1V(ctx, f, x))
     match keep with
     | DStop(s) -> Error(s)
     | DBool(true) -> filterR(ctx, f, rest, [ x, ...acc ])
@@ -574,7 +574,7 @@ let filterMapR(ctx: Ctx, f: Dval, items: List<Dval>, acc: List<Dval>): Result<Li
   match items with
   | [] -> Ok(Stdlib.List.reverse(acc))
   | [x, ...rest] ->
-    let r = Eval.apply1V(ctx, f, x)
+    let r = Reads.now(Eval.apply1V(ctx, f, x))
     match r with
     | DStop(s) -> Error(s)
     | DEnum(_, caseName, fields) ->
@@ -602,7 +602,7 @@ let findFirstR(ctx: Ctx, f: Dval, items: List<Dval>): R =
   match items with
   | [] -> Ok(Eval.none(ctx))
   | [x, ...rest] ->
-    let found = Eval.apply1V(ctx, f, x)
+    let found = Reads.now(Eval.apply1V(ctx, f, x))
     match found with
     | DStop(s) -> Error(s)
     | DBool(true) -> Ok(Eval.some(ctx, x))
@@ -614,7 +614,7 @@ let anyR(ctx: Ctx, f: Dval, items: List<Dval>): R =
   match items with
   | [] -> bool(false)
   | [x, ...rest] ->
-    let found = Eval.apply1V(ctx, f, x)
+    let found = Reads.now(Eval.apply1V(ctx, f, x))
     match found with
     | DStop(s) -> Error(s)
     | DBool(true) -> bool(true)
@@ -641,6 +641,7 @@ let map2R(
 let sortByR(ctx: Ctx, f: Dval, items: List<Dval>): R =
   match mapR(ctx, f, items, []) with
   | Ok(keys) ->
+    let keys = Stdlib.List.map(keys, fun k -> Reads.now(k))
     match Stdlib.List.findFirst(keys, fun x -> unordered(x)) with
     | Some(k) -> cannotSort(k)
     | None -> sortPairs(keys, items)
@@ -680,13 +681,14 @@ let list(name: String): Builtin =
        match args with
        | A2(DList(items), f) ->
          Exec.spread(ctx, items, fun(c, xs) -> mapR(c, f, xs, []))
-         |> Stdlib.Result.map(fun xs -> Dval.DList(xs))
+         |> Stdlib.Result.map(fun xs -> Reads.hold(Dval.DList(xs)))
        | _ -> bad(name, args))
   | "listIndexedMap" ->
     (fun(ctx, args) ->
        match args with
        | A2(DList(items), f) ->
-         indexedMapR(ctx, f, items, 0, []) |> Stdlib.Result.map(fun xs -> Dval.DList(xs))
+         indexedMapR(ctx, f, items, 0, [])
+         |> Stdlib.Result.map(fun xs -> Reads.hold(Dval.DList(xs)))
        | _ -> bad(name, args))
   | "listFilter" ->
     (fun(ctx, args) ->
@@ -700,7 +702,7 @@ let list(name: String): Builtin =
        match args with
        | A2(DList(items), f) ->
          Exec.spread(ctx, items, fun(c, xs) -> filterMapR(c, f, xs, []))
-         |> Stdlib.Result.map(fun xs -> Dval.DList(xs))
+         |> Stdlib.Result.map(fun xs -> Reads.hold(Dval.DList(xs)))
        | _ -> bad(name, args))
   | "listFold" ->
     (fun(ctx, args) ->
@@ -721,7 +723,7 @@ let list(name: String): Builtin =
     (fun(ctx, args) ->
        match args with
        | A3(DList(xs), DList(ys), f) ->
-         map2R(ctx, f, xs, ys, []) |> Stdlib.Result.map(fun zs -> Dval.DList(zs))
+         map2R(ctx, f, xs, ys, []) |> Stdlib.Result.map(fun zs -> Reads.hold(Dval.DList(zs)))
        | _ -> bad(name, args))
   | "listSortBy" ->
     (fun(ctx, args) ->
@@ -850,7 +852,7 @@ let dictCallR(
   acc: Dict<String, (Dval * Dval)>)
   : R =
   match entries with
-  | [] -> Ok(Dval.DDict(acc))
+  | [] -> Ok(Reads.hold(Dval.DDict(acc)))
   | [(key, (k, v)), ...rest] ->
     let r = Eval.apply2V(ctx, f, k, v)
     match r with
@@ -859,7 +861,7 @@ let dictCallR(
       if name == "dictMap" then
         dictCallR(ctx, name, f, rest, Stdlib.Dict.set(acc, key, (k, r)))
       else
-        match r with
+        match Reads.now(r) with
         | DBool(true) -> dictCallR(ctx, name, f, rest, Stdlib.Dict.set(acc, key, (k, v)))
         | DBool(false) -> dictCallR(ctx, name, f, rest, acc)
         | _ -> Eval.raise(RuntimeError.ConditionNotBool(r))
