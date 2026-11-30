@@ -294,6 +294,17 @@ let shapeOf(v: Dval): String =
   | _ -> Types.named(v)
 
 
+/// The first name given twice in <param pairs>.
+let duplicateName(pairs: List<(String * Code)>, seen: List<String>): Option<String> =
+  match pairs with
+  | [] -> None
+  | [(n, _), ...rest] ->
+    if Stdlib.List.contains(seen, n) then
+      Some(n)
+    else
+      duplicateName(rest, [ n, ...seen ])
+
+
 /// Whether <param v> may join <param xs>: of the shape of its first item.
 let sameShapeAs(xs: List<Dval>, v: Dval): Result<Unit, Stop> =
   match Stdlib.List.head(xs) with
@@ -602,13 +613,16 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
     let v = eval(ctx, frame, env, record)
     match v with
     | DRecord(t, values) ->
-      match Stdlib.List.findFirst(updates, fun((n, _)) ->
-              Stdlib.Bool.not(Stdlib.Dict.containsKey(values, n))) with
-      | Some((n, _)) -> stop(RuntimeError.RecordFieldUnknown(t, n))
+      match duplicateName(updates, []) with
+      | Some(n) -> stop(RuntimeError.RecordFieldDuplicate(t, n))
       | None ->
-        let ft = Lower.fieldTypeOf(ctx.names, t)
-        let checked = Stdlib.List.map(updates, fun((n, c)) -> (n, ft(n), c))
-        evalCheckedFields(ctx, frame, env, t, checked, values)
+        match Stdlib.List.findFirst(updates, fun((n, _)) ->
+                Stdlib.Bool.not(Stdlib.Dict.containsKey(values, n))) with
+        | Some((n, _)) -> stop(RuntimeError.RecordFieldUnknown(t, n))
+        | None ->
+          let ft = Lower.fieldTypeOf(ctx.names, t)
+          let checked = Stdlib.List.map(updates, fun((n, c)) -> (n, ft(n), c))
+          evalCheckedFields(ctx, frame, env, t, checked, values)
     | DStop(_) -> v
     | _ -> stop(RuntimeError.NotARecord(v))
   | Value(id) ->
@@ -1274,7 +1288,14 @@ let callFnTyped(
   : Dval =
   match findFn(ctx.fns, id) with
   | Some(entry) ->
-    if Stdlib.List.length(args) == entry.arity then
+    let expected = Stdlib.List.length(entry.typeParams)
+    let given = Stdlib.List.length(typeArgs)
+    if given != expected then
+      stop(
+        RuntimeError.Builtin(
+          entry.hash,
+          $"expects {expected} type arguments, but got {given} type arguments"))
+    else if Stdlib.List.length(args) == entry.arity then
       match entry.forward with
       | Some(builtin) -> callBuiltin(ctx, builtin, argsOf(args))
       | None ->

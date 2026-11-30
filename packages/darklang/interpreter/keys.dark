@@ -9,6 +9,13 @@ let int64Key(n: Int64): String =
     "1" + Stdlib.String.padStart($"{n}", '0', 19)
 
 
+let decimalKey(unscaled: BigInt, scale: Int64): String =
+  if scale > 0 && unscaled % 10z == 0z then
+    decimalKey(unscaled / 10z, scale - 1)
+  else
+    $"{unscaled}e{scale}"
+
+
 let keyOf(v: Dval): String =
   match v with
   | DString(s) -> s
@@ -21,6 +28,10 @@ let keyOf(v: Dval): String =
   | DUInt8(n) -> int64Key(Stdlib.UInt8.toInt64(n))
   | DUInt16(n) -> int64Key(Stdlib.UInt16.toInt64(n))
   | DUInt32(n) -> int64Key(Stdlib.UInt32.toInt64(n))
+  // 1.0dec and 1.00dec are one key
+  | DDecimal(d) ->
+    let (unscaled, scale) = Stdlib.Decimal.toParts(d)
+    decimalKey(unscaled, scale)
   // -0.0 and 0.0 are one key
   | DFloat64(f) ->
     if f == 0.0 then

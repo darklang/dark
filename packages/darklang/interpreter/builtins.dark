@@ -452,14 +452,28 @@ let intsToList(xs: Ints, acc: List<Dval>): List<Dval> =
   | ICons(x, rest) -> intsToList(rest, [ Dval.DInt64(x), ...acc ])
 
 
+/// Values with no order: bytes, functions, streams.
+let unordered(v: Dval): Bool =
+  match v with
+  | DBytes(_) -> true
+  | DLambda(_) -> true
+  | DFn(_) -> true
+  | DStream(_) -> true
+  | _ -> false
+
+
+let orderable(items: List<Dval>): Result<Unit, Stop> =
+  match Stdlib.List.findFirst(items, fun x -> unordered(x)) with
+  | Some(f) -> Eval.raise(RuntimeError.Builtin("listSort", "Cannot sort " + Print.repr(Dict {}, f)))
+  | None -> Ok()
+
+
 let sortValues(items: List<Dval>): Result<List<Dval>, Stop> =
   match intRuns(items, Runs.RNil) with
   | Some(runs) -> Ok(intsToList(sortRuns(true, runs), []))
   | None ->
-    match Stdlib.List.findFirst(items, fun x -> Eval.hasFn(x)) with
-    | Some(f) ->
-      Eval.raise(RuntimeError.Builtin("listSort", "Cannot sort " + Print.repr(Dict {}, f)))
-    | None -> Ok(sortDvals(items, fun(a, b) -> compare(a, b)))
+    (orderable(items))?
+    Ok(sortDvals(items, fun(a, b) -> compare(a, b)))
 
 
 /// Each item's list, or None if an item is not a list.
@@ -470,8 +484,19 @@ let listsOf(items: List<Dval>, acc: List<List<Dval>>): Option<List<List<Dval>>> 
   | _ -> None
 
 
+let floatOrder(name: String, lt: Bool, eq: Bool, gt: Bool): R =
+  match name with
+  | "lessThan" -> bool(lt)
+  | "lessThanOrEqualTo" -> bool(lt || eq)
+  | "greaterThan" -> bool(gt)
+  | _ -> bool(gt || eq)
+
+
 let ordering(name: String, args: Args): R =
   match args with
+  // NaN is neither less, equal nor greater
+  | A2(DFloat64(x), DFloat64(y)) -> floatOrder(name, x < y, x == y, x > y)
+  | A2(DFloat32(x), DFloat32(y)) -> floatOrder(name, x < y, x == y, x > y)
   | A2(a, b) ->
     let c = compare(a, b)
     match name with
@@ -593,6 +618,7 @@ let map2R(
 
 let sortByR(ctx: Ctx, f: Dval, items: List<Dval>): R =
   let keys = (mapR(ctx, f, items, []))?
+  (orderable(keys))?
   Stdlib.List.zipShortest(keys, items)
   |> Stdlib.List.map(fun((k, x)) -> Dval.DTuple(k, x, []))
   |> (fun pairs ->
@@ -907,12 +933,20 @@ let dict(name: String): Builtin =
 // -- strings and chars --
 // The two Stdlibs' `String.indexOf` disagree on the return type, so these go by `split`.
 let indexOf(s: String, p: String): Int64 =
+  if p == "" then 0 else indexOfSplit(s, p)
+
+
+let indexOfSplit(s: String, p: String): Int64 =
   match Stdlib.String.split(s, p) with
   | [first, _, ...more] -> Stdlib.String.length(first)
   | _ -> -1
 
 
 let lastIndexOf(s: String, p: String): Int64 =
+  if p == "" then Stdlib.String.length(s) else lastIndexOfSplit(s, p)
+
+
+let lastIndexOfSplit(s: String, p: String): Int64 =
   match Stdlib.List.reverse(Stdlib.String.split(s, p)) with
   | [last, _, ...more] ->
     Stdlib.String.length(s) - Stdlib.String.length(last) - Stdlib.String.length(p)
