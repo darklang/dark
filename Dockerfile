@@ -149,9 +149,10 @@ COPY --chown=dark:dark --chmod=755 ./scripts/installers/* .
 # Pip packages
 ############################
 # yamllint for scripts/linting/yamllinter, and it brings pathspec, which
-# scripts/build/_buildplan.py imports. dark-base adds the interactive ones.
+# scripts/build/_buildplan.py imports; brotli for backend/src/Wasm/make-store.sh in
+# build-wasm. dark-base adds the interactive ones.
 RUN python3 -m venv /home/dark/.local \
-  && /home/dark/.local/bin/pip install --no-cache-dir yamllint
+  && /home/dark/.local/bin/pip install --no-cache-dir yamllint brotli
 ENV PATH="/home/dark/.local/bin:$PATH"
 
 ############################
@@ -282,7 +283,7 @@ RUN DEBIAN_FRONTEND=noninteractive \
 
 USER dark
 
-RUN /home/dark/.local/bin/pip install --no-cache-dir setuptools yq watchfiles yapf==0.40.1 brotli
+RUN /home/dark/.local/bin/pip install --no-cache-dir setuptools yq watchfiles yapf==0.40.1
 
 # Zig, for cross-compiling native libraries (e.g. SQLite) for the release CLIs. Not in dark-ci:
 # CI only needs it when the SQLite archive isn't cached, and build-sqlite.sh fetches it then.
