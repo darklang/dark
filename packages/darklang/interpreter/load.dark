@@ -299,7 +299,12 @@ let namedTypes(): List<(String * String)> =
     ([ "Stdlib", "Regex" ], "Range")
     ([ "Stdlib", "Regex" ], "Capture")
     ([ "Stdlib", "Regex" ], "Match")
-    ([ "Stdlib", "Regex" ], "RegexError") ]
+    ([ "Stdlib", "Regex" ], "RegexError")
+    ([ "Stdlib", "Net" ], "Port")
+    ([ "Stdlib", "Http" ], "Status")
+    ([ "Stdlib", "Cli", "Posix" ], "Pid")
+    ([ "Stdlib", "Cli", "Posix" ], "ExitCode")
+    ([ "Stdlib", "Math" ], "OutOfRange") ]
   |> Stdlib.List.map(fun((modules, name)) ->
     (
       Stdlib.String.join([ "Darklang", ...modules, name ], "."),

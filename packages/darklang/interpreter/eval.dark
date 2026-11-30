@@ -310,8 +310,14 @@ let eval(ctx: Ctx, frame: Frame, env: Env, code: Code): R =
     let a = (eval(ctx, frame, env, l))?
     let b = (eval(ctx, frame, env, r))?
     match a, b with
-    | DInt64(x), DInt64(y) -> Ok(int64Op(op, x, y))
-    | DFloat64(x), DFloat64(y) -> Ok(float64Op(op, x, y))
+    // `%` only for a positive divisor here: the table raises for the others, as F# does
+    | DInt64(x), DInt64(y) ->
+      if op != 7 || y > 0 then
+        Ok(int64Op(op, x, y))
+      else
+        callBuiltin(ctx, id, [ a, b ])
+    | DFloat64(x), DFloat64(y) ->
+      if op != 7 then Ok(float64Op(op, x, y)) else callBuiltin(ctx, id, [ a, b ])
     | _ -> callBuiltin(ctx, id, [ a, b ])
   | CallSelf(args) ->
     let vs = (evalAll(ctx, frame, env, args))?
@@ -494,8 +500,10 @@ let int64Op(op: Int64, x: Int64, y: Int64): Dval =
     Dval.DBool(x <= y)
   else if op == 5 then
     Dval.DBool(x > y)
-  else
+  else if op == 6 then
     Dval.DBool(x >= y)
+  else
+    Dval.DInt64(x % y)
 
 
 let float64Op(op: Int64, x: Float64, y: Float64): Dval =
@@ -732,18 +740,20 @@ let callFn(ctx: Ctx, id: Int64, boundImpls: List<BoundImpl>, args: List<Dval>): 
   | None -> raise(RuntimeError.FnNotFound($"#{id}"))
 
 
-/// The first arg that doesn't fit its declared parameter type.
+/// The first arg that doesn't fit its declared parameter type. <param types> is empty for most
+/// calls, and then the declared types are used as they are.
 let badArg(
   ctx: Ctx,
   types: Dict<String, TypeRef>,
+  substitute: Bool,
   params: List<(String * TypeRef)>,
   args: List<Dval>)
   : Option<(String * TypeRef * Dval)> =
   match params, args with
   | [(name, t), ...ps], [v, ...vs] ->
-    let t = if Stdlib.Dict.size(types) == 0 then t else Types.substitute(types, t)
+    let t = if substitute then Types.substitute(types, t) else t
     if Types.fitsType(ctx, t, v) then
-      badArg(ctx, types, ps, vs)
+      badArg(ctx, types, substitute, ps, vs)
     else
       Some((name, t, v))
   | _ -> None
@@ -760,7 +770,7 @@ let isVariable(t: TypeRef): Bool =
 let runBody(ctx: Ctx, entry: FnEntry, frame: Frame): R =
   let bad =
     if entry.checkArgs then
-      badArg(ctx, frame.types, entry.params, frame.args)
+      badArg(ctx, frame.types, Stdlib.Dict.size(frame.types) != 0, entry.params, frame.args)
     else
       None
 

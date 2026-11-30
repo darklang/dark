@@ -373,6 +373,49 @@ let merge(xs: List<Dval>, ys: List<Dval>, cmp: (Dval, Dval) -> Int64, acc: List<
       merge(xr, ys, cmp, [ x, ...acc ])
 
 
+let int64s(items: List<Dval>, acc: List<Int64>): Option<List<Int64>> =
+  match items with
+  | [] -> Some(Stdlib.List.reverse(acc))
+  | [DInt64(n), ...rest] -> int64s(rest, [ n, ...acc ])
+  | _ -> None
+
+
+/// Bottom-up merge sort of Int64s: runs of one, merged in pairs until one is left. Stable.
+let sortInts(xs: List<Int64>): List<Int64> =
+  mergeAllInts(Stdlib.List.map(xs, fun x -> [ x ]))
+
+
+let mergeAllInts(runs: List<List<Int64>>): List<Int64> =
+  match runs with
+  | [] -> []
+  | [one] -> one
+  | _ -> mergeAllInts(mergePairsInts(runs, []))
+
+
+let mergePairsInts(runs: List<List<Int64>>, acc: List<List<Int64>>): List<List<Int64>> =
+  match runs with
+  | [a, b, ...rest] -> mergePairsInts(rest, [ mergeInts(a, b, []), ...acc ])
+  | [a] -> Stdlib.List.reverse([ a, ...acc ])
+  | [] -> Stdlib.List.reverse(acc)
+
+
+let mergeInts(xs: List<Int64>, ys: List<Int64>, acc: List<Int64>): List<Int64> =
+  match xs, ys with
+  | [], _ -> Stdlib.List.concat(Stdlib.List.reverse(acc), ys)
+  | _, [] -> Stdlib.List.concat(Stdlib.List.reverse(acc), xs)
+  | [x, ...xr], [y, ...yr] ->
+    if y < x then
+      mergeInts(xs, yr, [ y, ...acc ])
+    else
+      mergeInts(xr, ys, [ x, ...acc ])
+
+
+let sortValues(items: List<Dval>): List<Dval> =
+  match int64s(items, []) with
+  | Some(ns) -> Stdlib.List.map(sortInts(ns), fun n -> Dval.DInt64(n))
+  | None -> sortDvals(items, fun(a, b) -> compare(a, b))
+
+
 let ordering(name: String, args: List<Dval>): R =
   match args with
   | [a, b] ->
@@ -552,7 +595,7 @@ let list(ctx: Ctx, name: String, args: List<Dval>): R =
     | _ -> bad(name, args)
   | "listSort" ->
     match args with
-    | [DList(items)] -> Ok(Dval.DList(sortDvals(items, fun(a, b) -> compare(a, b))))
+    | [DList(items)] -> Ok(Dval.DList(sortValues(items)))
     | _ -> bad(name, args)
   | "listUnique" ->
     match args with
