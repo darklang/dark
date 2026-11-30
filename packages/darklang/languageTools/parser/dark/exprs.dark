@@ -822,89 +822,149 @@ let anonymousRecord(inp: Input, st: St): (Expr * St) =
 let name_(inp: Input, st: St, name: String): (Expr * St) =
   let i = st.index
   let (mods0, final0, st1) = Types.qualified(inp, st)
-  let j0 = st1.index
-  let hasAdjacentLt = Core.tok(inp, j0) == TokenKind.TLt && (Core.rng(inp, j0)).start == final0.range.end_
-  let (nameTypeArgs, st2) =
-    if hasAdjacentLt then
-      let (args, _, s) = Types.typeArgs(inp, st1)
-      (args, s)
-    else
-      ([], st1)
-  let jTA = st2.index
-  let caseAfterArgs =
-    match nameTypeArgs with
-    | [] -> Stdlib.Option.Option.None
-    | _ ->
-      if Core.tok(inp, jTA) == TokenKind.TDot then
-        match Core.tok(inp, jTA + 1) with
-        | TIdent(caseName) -> if Core.startsUpper(caseName) then Stdlib.Option.Option.Some(caseName) else Stdlib.Option.Option.None
-        | _ -> Stdlib.Option.Option.None
-      else
-        Stdlib.Option.Option.None
-  let (mods, final, st3) =
-    match caseAfterArgs with
-    | Some(caseName) ->
-      (Stdlib.List.append(mods0, (final0, Core.rng(inp, jTA))),
-       Types.Identifier { range = Core.rng(inp, jTA + 1), name = caseName },
-       Core.at(st2, jTA + 2))
-    | None -> (mods0, final0, st2)
+  let (nameTypeArgs, st2) = nameTypeArgsAfter(inp, st1, final0)
+  let (mods, final, st3) = withCaseAfterTypeArgs(inp, mods0, final0, nameTypeArgs, st2)
   let j = st3.index
   let fullRange = Core.span(Core.rng(inp, i), final.range)
   let finalIsUpper = Core.isUpperIdentifier(final.name)
-  let braceIsRecordLit =
-    finalIsUpper
-    && Core.tok(inp, j) == TokenKind.TLBrace
-    && (match (Core.tok(inp, j + 1), Core.tok(inp, j + 2)) with
-        | (TRBrace, _) -> true
-        | (TIdent(_), TEquals) -> true
-        | (t, TEquals) -> Core.isKeyword(t)
-        | _ -> false)
   if Stdlib.List.isEmpty(mods) && final.name == "Dict" && Core.tok(inp, j) == TokenKind.TLBrace then
     dict(inp, st3, final.range)
-  else if braceIsRecordLit then
+  else if isRecordLiteralBrace(inp, j, finalIsUpper) then
     record(inp, st3, Types.qualifiedType(fullRange, mods, final, nameTypeArgs), fullRange)
   else if finalIsUpper then
-    let (typeName, symbolDot) =
-      match Stdlib.List.reverse(mods) with
-      | [ (typIdent, dotBeforeCase), ...revTypeMods ] ->
-        let typeMods = Stdlib.List.reverse(revTypeMods)
-        let startR =
-          match typeMods with
-          | [ (firstMod, _), ... ] -> firstMod.range
-          | [] -> typIdent.range
-        (Types.qualifiedType(Core.span(startR, typIdent.range), typeMods, typIdent, nameTypeArgs), dotBeforeCase)
-      | [] ->
-        let z = Core.zeroWidthAtEnd(Core.rng(inp, i))
-        (Types.qualifiedType(z, [], Types.Identifier { range = z, name = "" }, []), z)
-    let glued = Core.tok(inp, j) == TokenKind.TLParen && (Core.rng(inp, j)).start == final.range.end_
-    let (fields, st4) =
-      if Core.tok(inp, j) == TokenKind.TLParen && (glued || Core.offsideContinues(inp, st3, i, j)) then
-        parenList(inp, st3)
-      else
-        ([], st3)
-    let k = st4.index
-    let endR =
-      if Core.tok(inp, j) == TokenKind.TLParen && k > j then
-        Core.rng(inp, k - 1)
-      else
-        match Stdlib.List.last(fields) with
-        | Some(f) -> exprRange(f)
-        | None -> final.range
-    (WrittenTypes.Expr.EEnum(Core.span(Core.rng(inp, i), endR), typeName, (final.range, final.name), fields, symbolDot), st4)
+    enumCaseExpr(inp, st3, i, mods, final, nameTypeArgs)
   else
-    let nameExpr =
-      if Stdlib.List.isEmpty(mods) then
-        WrittenTypes.Expr.EVariable(Core.rng(inp, i), name)
-      else
-        WrittenTypes.Expr.EFnName(fullRange, fnName(fullRange, Types.moduleIds(mods), final.name, final.range))
-    match nameTypeArgs with
-    | [] -> (nameExpr, st3)
-    | _ ->
-      let fnExpr =
-        match nameExpr with
-        | EVariable(r, nm) -> variableAsFn(r, nm)
-        | other -> other
-      (WrittenTypes.Expr.EApply(Core.span(fullRange, Core.rng(inp, j - 1)), fnExpr, nameTypeArgs, []), st3)
+    nameOrFnExpr(inp, st3, i, name, mods, final, fullRange, nameTypeArgs)
+
+
+/// `name<T, U>`: the type args written right after a name, if any.
+let nameTypeArgsAfter(inp: Input, st1: St, final0: Types.Identifier): (List<Types.TypeReference> * St) =
+  let j0 = st1.index
+  if Core.tok(inp, j0) == TokenKind.TLt && (Core.rng(inp, j0)).start == final0.range.end_ then
+    let (args, _, s) = Types.typeArgs(inp, st1)
+    (args, s)
+  else
+    ([], st1)
+
+
+/// `Type<T>.Case`: the case after a type's args joins the name.
+let withCaseAfterTypeArgs(
+  inp: Input,
+  mods0: List<(Types.Identifier * Range)>,
+  final0: Types.Identifier,
+  nameTypeArgs: List<Types.TypeReference>,
+  st2: St)
+  : (List<(Types.Identifier * Range)> * Types.Identifier * St) =
+  let jTA = st2.index
+  match caseAfterTypeArgs(inp, nameTypeArgs, jTA) with
+  | Some(caseName) ->
+    (Stdlib.List.append(mods0, (final0, Core.rng(inp, jTA))),
+     Types.Identifier { range = Core.rng(inp, jTA + 1), name = caseName },
+     Core.at(st2, jTA + 2))
+  | None -> (mods0, final0, st2)
+
+
+let caseAfterTypeArgs(inp: Input, nameTypeArgs: List<Types.TypeReference>, jTA: Int64): Option<String> =
+  match nameTypeArgs with
+  | [] -> Stdlib.Option.Option.None
+  | _ ->
+    if Core.tok(inp, jTA) == TokenKind.TDot then
+      match Core.tok(inp, jTA + 1) with
+      | TIdent(caseName) -> if Core.startsUpper(caseName) then Stdlib.Option.Option.Some(caseName) else Stdlib.Option.Option.None
+      | _ -> Stdlib.Option.Option.None
+    else
+      Stdlib.Option.Option.None
+
+
+let isRecordLiteralBrace(inp: Input, j: Int64, finalIsUpper: Bool): Bool =
+  finalIsUpper
+  && Core.tok(inp, j) == TokenKind.TLBrace
+  && (match (Core.tok(inp, j + 1), Core.tok(inp, j + 2)) with
+      | (TRBrace, _) -> true
+      | (TIdent(_), TEquals) -> true
+      | (t, TEquals) -> Core.isKeyword(t)
+      | _ -> false)
+
+
+let enumCaseExpr(
+  inp: Input,
+  st3: St,
+  i: Int64,
+  mods: List<(Types.Identifier * Range)>,
+  final: Types.Identifier,
+  nameTypeArgs: List<Types.TypeReference>)
+  : (Expr * St) =
+  let j = st3.index
+  let (typeName, symbolDot) = enumTypeName(inp, i, mods, nameTypeArgs)
+  let (fields, st4) = enumCaseFields(inp, st3, i, final)
+  let k = st4.index
+  let endR = enumCaseEnd(inp, j, k, fields, final)
+  (WrittenTypes.Expr.EEnum(Core.span(Core.rng(inp, i), endR), typeName, (final.range, final.name), fields, symbolDot), st4)
+
+
+let enumTypeName(
+  inp: Input,
+  i: Int64,
+  mods: List<(Types.Identifier * Range)>,
+  nameTypeArgs: List<Types.TypeReference>)
+  : (WrittenTypes.QualifiedTypeIdentifier * Range) =
+  match Stdlib.List.reverse(mods) with
+  | [ (typIdent, dotBeforeCase), ...revTypeMods ] ->
+    let typeMods = Stdlib.List.reverse(revTypeMods)
+    let startR =
+      match typeMods with
+      | [ (firstMod, _), ... ] -> firstMod.range
+      | [] -> typIdent.range
+    (Types.qualifiedType(Core.span(startR, typIdent.range), typeMods, typIdent, nameTypeArgs), dotBeforeCase)
+  | [] ->
+    let z = Core.zeroWidthAtEnd(Core.rng(inp, i))
+    (Types.qualifiedType(z, [], Types.Identifier { range = z, name = "" }, []), z)
+
+
+let enumCaseFields(inp: Input, st3: St, i: Int64, final: Types.Identifier): (List<Expr> * St) =
+  let j = st3.index
+  if Core.tok(inp, j) == TokenKind.TLParen then
+    if (Core.rng(inp, j)).start == final.range.end_ || Core.offsideContinues(inp, st3, i, j) then
+      parenList(inp, st3)
+    else
+      ([], st3)
+  else
+    ([], st3)
+
+
+let enumCaseEnd(inp: Input, j: Int64, k: Int64, fields: List<Expr>, final: Types.Identifier): Range =
+  if Core.tok(inp, j) == TokenKind.TLParen && k > j then
+    Core.rng(inp, k - 1)
+  else
+    match Stdlib.List.last(fields) with
+    | Some(f) -> exprRange(f)
+    | None -> final.range
+
+
+let nameOrFnExpr(
+  inp: Input,
+  st3: St,
+  i: Int64,
+  name: String,
+  mods: List<(Types.Identifier * Range)>,
+  final: Types.Identifier,
+  fullRange: Range,
+  nameTypeArgs: List<Types.TypeReference>)
+  : (Expr * St) =
+  let j = st3.index
+  let nameExpr =
+    if Stdlib.List.isEmpty(mods) then
+      WrittenTypes.Expr.EVariable(Core.rng(inp, i), name)
+    else
+      WrittenTypes.Expr.EFnName(fullRange, fnName(fullRange, Types.moduleIds(mods), final.name, final.range))
+  match nameTypeArgs with
+  | [] -> (nameExpr, st3)
+  | _ ->
+    let fnExpr =
+      match nameExpr with
+      | EVariable(r, nm) -> variableAsFn(r, nm)
+      | other -> other
+    (WrittenTypes.Expr.EApply(Core.span(fullRange, Core.rng(inp, j - 1)), fnExpr, nameTypeArgs, []), st3)
 
 
 // --- lambdas ---
