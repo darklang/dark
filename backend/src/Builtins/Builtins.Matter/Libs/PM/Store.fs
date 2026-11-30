@@ -129,6 +129,38 @@ let fns () : List<BuiltInFn> =
       deprecated = NotDeprecated }
 
 
+    { name = fn "compiledBuildAbout" 0
+      typeParams = []
+      parameters =
+        [ Param.make "name" TString "The build's file name in the build cache" ]
+      returnType = TypeReference.option TString
+      description = "What made a build `dark compile` kept, as recorded, or None."
+      fn =
+        (function
+        | _, _, _, [| DString name |] ->
+          LibDB.CompiledBuilds.get name |> Option.map DString |> Dval.option KTString
+        | _ -> incorrectArgs ())
+      previewable = Impure
+      callEffects = set [ Effect.PackageRead ]
+      deprecated = NotDeprecated }
+
+    { name = fn "compiledBuildRecord" 0
+      typeParams = []
+      parameters =
+        [ Param.make "name" TString "The build's file name in the build cache"
+          Param.make "about" TString "What made it, replacing what was recorded" ]
+      returnType = TUnit
+      description = "Records what made a build `dark compile` kept."
+      fn =
+        (function
+        | _, _, _, [| DString name; DString about |] ->
+          LibDB.CompiledBuilds.put name about
+          DUnit
+        | _ -> incorrectArgs ())
+      previewable = Impure
+      callEffects = set [ Effect.PackageRead; Effect.PackageWrite ]
+      deprecated = NotDeprecated }
+
     { name = fn "configGet" 0
       typeParams = []
       parameters = [ Param.make "key" TString "" ]

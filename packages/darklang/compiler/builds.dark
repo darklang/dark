@@ -1,29 +1,109 @@
 /// What `dark compile` keeps between runs: each build it made, and whether each fn it checked
-/// compiles. A fn's build and verdict are found by its hash, which names it and, through
-/// references by hash, everything it reaches, so changed code has a new hash. An expression's
-/// build is found by the package server's answer to everything darkc read for it. They live
-/// in the pin's directory, so a new compiler starts with none and the old pin's go with it.
+/// compiles. A build is found by its key: a digest of what it was built from and of what built it
+/// (<fn builtBy>). A fn's is its hash, which names it and, through references by hash, everything
+/// it reaches, so changed code has a new hash. An expression's is the package server's answer to
+/// everything darkc read for it. Builds live in the pin's directory, so a new compiler starts with
+/// none and the old pin's go with it. The store records what made each one.
 module Darklang.Compiler.Builds
 
 let directory(): String =
   $"{Darkc.directory()}/builds"
 
 
-/// The file a build from <param parts> is kept in.
-let path(parts: List<String>): String =
+/// What made a build besides its code: the compiler, this dark, and the Dark code that tells the
+/// compiler what to do. A build from any other is never reused.
+let builtBy(): List<String> =
+  let driver =
+    LanguageTools.PackageManager.Function.find(
+      PackageServer.branchId,
+      LanguageTools.ProgramTypes.parsePackageLocation("Darklang.Compiler.Darkc.arguments"))
+    |> Stdlib.Option.map(LanguageTools.ProgramTypes.hashToString)
+    |> Stdlib.Option.withDefault("")
+
+  [ $"darkc {Darkc.pinnedCommit}"
+    $"dark {Cli.Installation.Helpers.buildHash()}"
+    $"driver {driver}" ]
+
+
+/// The key of a build from <param parts>, and from <fn builtBy>.
+let key(parts: List<String>): String =
   // lengths first, so no two lists of parts join to the same text
   let text =
-    parts
+    Stdlib.List.concat(builtBy(), parts)
     |> Stdlib.List.map(fun part -> $"{Stdlib.display(Stdlib.String.length(part))}:{part}")
     |> Stdlib.String.join("\n")
 
-  let digest = Stdlib.Base16.encode(Stdlib.Crypto.sha256(Stdlib.Utf8.encode(text)))
-  $"{directory()}/{Stdlib.String.toLowercase(digest)}"
+  Stdlib.Base16.encode(Stdlib.Crypto.sha256(Stdlib.Utf8.encode(text))) |> Stdlib.String.toLowercase
+
+
+/// Where a build from <param parts> is kept: <param label>, then the start of its key, as
+/// `wc-3fa9c1d2`. Two keys can start alike, so the store's record says which one is there.
+let path(label: String, parts: List<String>): String =
+  let short = Stdlib.String.slice(key(parts), 0, 8) |> Stdlib.Result.withDefault("")
+  $"{directory()}/{label}-{short}"
+
+
+/// Make <fn directory>. When that fails, keeping or reading a build fails too, and is a miss.
+let ensureDirectory(): Unit =
+  let _ = Stdlib.Cli.Dir.createRecursive(directory())
+  ()
+
+
+/// What the store recorded about the build kept at <param kept>: its key, <fn builtBy>, and what
+/// it was built from, one `name value` per line.
+let about(kept: String): Option<String> =
+  Builtin.compiledBuildAbout(Stdlib.Cli.Path.basename(kept))
+
+
+let recordAbout(kept: String, buildKey: String, what: List<String>): Unit =
+  let lines = Stdlib.List.flatten([ [ $"key {buildKey}" ], builtBy(), what ])
+  Builtin.compiledBuildRecord(
+    Stdlib.Cli.Path.basename(kept),
+    Stdlib.String.join(lines, "\n") + "\n")
+
+
+/// Whether a build with <param buildKey> is kept at <param kept>.
+let isKept(kept: String, buildKey: String): Bool =
+  Stdlib.Cli.File.exists(kept)
+  && (about(kept)
+      |> Stdlib.Option.map(fun text -> Stdlib.String.startsWith(text, $"key {buildKey}\n"))
+      |> Stdlib.Option.withDefault(false))
+
+
+/// The build from <param parts>, kept at <fn path> with <param label>: Ok(None) when it was kept
+/// already, else darkc's output from building it with <param build>. <param what> says what it
+/// is built from, for the store's record.
+let keep(
+  label: String,
+  parts: List<String>,
+  what: List<String>,
+  build: String -> Result<Stdlib.Cli.Process.Output, String>)
+  : Result<Option<Stdlib.Cli.Process.Output>, String> =
+  let kept = path(label, parts)
+  let buildKey = key(parts)
+  if isKept(kept, buildKey) then
+    Ok(None)
+  else
+    ensureDirectory()
+    // written beside it and moved into place, so an interrupted compile leaves nothing to reuse;
+    // a failed build's leftover is written over by the next one
+    let partial = $"{kept}.partial"
+    build(partial)
+    |> Stdlib.Result.andThen(fun output ->
+      if output.exitCode == 0 then
+        Stdlib.Cli.File.move(partial, kept)
+        |> Stdlib.Result.map(fun _ ->
+          recordAbout(kept, buildKey, what)
+          Some(output))
+        |> Stdlib.Result.mapError(fun e ->
+          $"Could not keep the build at {kept}: {Stdlib.display(e)}")
+      else
+        Ok(Some(output)))
 
 
 /// Where the build of <param expr> keeps what it read from the package server.
 let readsPath(expr: String): String =
-  $"{path([ "expression", expr ])}.reads"
+  $"{path("run", [ "expression", expr ])}.reads"
 
 
 /// Where darkc lists the paths it reads while <param expr> is built.
@@ -49,8 +129,8 @@ let answers(targets: List<String>): String =
   |> Stdlib.String.join("\n")
 
 
-let expressionPath(expr: String, reads: String): String =
-  path([ "expression", expr, reads ])
+let expressionParts(expr: String, reads: String): List<String> =
+  [ "expression", expr, reads ]
 
 
 /// The paths in a reads file: the first word of each line.
@@ -64,8 +144,10 @@ let targets(text: String): List<String> =
 let expressionBuild(expr: String): Option<String> =
   Stdlib.Cli.File.readText(readsPath(expr))
   |> Stdlib.Result.toOption
-  |> Stdlib.Option.map(fun text -> expressionPath(expr, answers(targets(text))))
-  |> Stdlib.Option.andThen(fun kept -> if Stdlib.Cli.File.exists(kept) then Some(kept) else None)
+  |> Stdlib.Option.andThen(fun text ->
+    let parts = expressionParts(expr, answers(targets(text)))
+    let kept = path("run", parts)
+    if isKept(kept, key(parts)) then Some(kept) else None)
 
 
 /// The build of <param expr>: the one <fn expressionBuild> finds, else made now by <param build>,
@@ -80,7 +162,7 @@ let keepExpression(
   | None ->
     ensureDirectory()
     let record = recordPath(expr)
-    let partial = $"{path([ "expression", expr ])}.partial"
+    let partial = $"{path("run", [ "expression", expr ])}.partial"
     let _ = Stdlib.Cli.File.writeText(record, "")
     build(partial)
     |> Stdlib.Result.andThen(fun output ->
@@ -92,43 +174,20 @@ let keepExpression(
           |> Stdlib.Result.map(fun text -> answers(targets(text)))
           |> Stdlib.Result.withDefault("")
 
-        let kept = expressionPath(expr, reads)
+        let parts = expressionParts(expr, reads)
+        let kept = path("run", parts)
         Stdlib.Cli.File.move(partial, kept)
         |> Stdlib.Result.andThen(fun _ -> Stdlib.Cli.File.writeText(readsPath(expr), reads))
-        |> Stdlib.Result.map(fun _ -> (kept, Some(output)))
+        |> Stdlib.Result.map(fun _ ->
+          recordAbout(
+            kept,
+            key(parts),
+            [ $"expression {Stdlib.String.replaceAll(expr, "\n", " ")}"
+              $"reads {Stdlib.display(Stdlib.List.length(targets(reads)))}" ])
+
+          (kept, Some(output)))
         |> Stdlib.Result.mapError(fun e ->
           $"Could not keep the build at {kept}: {Stdlib.display(e)}"))
-
-
-/// Build into the kept file for <param parts> with <param build> unless it's there already.
-/// Ok(None) when it was; else darkc's output. The build is written beside the kept file and
-/// moved into place, so an interrupted compile leaves nothing to reuse.
-/// Make <fn directory>. When that fails, keeping or reading a build fails too, and is a miss.
-let ensureDirectory(): Unit =
-  let _ = Stdlib.Cli.Dir.createRecursive(directory())
-  ()
-
-
-let keep(
-  parts: List<String>,
-  build: String -> Result<Stdlib.Cli.Process.Output, String>)
-  : Result<Option<Stdlib.Cli.Process.Output>, String> =
-  let kept = path(parts)
-  if Stdlib.Cli.File.exists(kept) then
-    Ok(None)
-  else
-    ensureDirectory()
-    // a failed build's leftover is written over by the next one
-    let partial = $"{kept}.partial"
-    build(partial)
-    |> Stdlib.Result.andThen(fun output ->
-      if output.exitCode == 0 then
-        Stdlib.Cli.File.move(partial, kept)
-        |> Stdlib.Result.map(fun _ -> Some(output))
-        |> Stdlib.Result.mapError(fun e ->
-          $"Could not keep the build at {kept}: {Stdlib.display(e)}")
-      else
-        Ok(Some(output)))
 
 
 let verdictPath(hash: String): String =

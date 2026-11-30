@@ -226,10 +226,12 @@ test checkLinesLineUp =
       "not found     A.b          no package fn or value by that name" ])
 
 
-test noOutputIsNamedAfterTheFn =
-  Cli.Compile.parse([ "Me.Tools.wc" ])
+test noOutputKeepsItInTheCacheOnly =
+  [ Cli.Compile.parse([ "Me.Tools.wc" ])
+    Cli.Compile.parse([ "Me.Tools.wc", "-o", "bin/wc" ]) ]
   |> Stdlib.Test.equal(
-    Ok(Cli.Compile.Request.Executable("Me.Tools.wc", "./wc")))
+    [ Ok(Cli.Compile.Request.Executable("Me.Tools.wc", None))
+      Ok(Cli.Compile.Request.Executable("Me.Tools.wc", Some("bin/wc"))) ])
 
 
 test checkTakesJson =
@@ -367,10 +369,35 @@ test onlyOldPinsAreRemoved =
 
 
 test keptBuildsAreFoundByWhatTheyAreBuiltFrom =
-  [ Compiler.Builds.path([ "a", "b" ]) == Compiler.Builds.path([ "a", "b" ])
-    Compiler.Builds.path([ "a", "b" ]) == Compiler.Builds.path([ "a", "c" ])
-    Compiler.Builds.path([ "a", "b" ]) == Compiler.Builds.path([ "a\n1:b" ]) ]
+  [ Compiler.Builds.key([ "a", "b" ]) == Compiler.Builds.key([ "a", "b" ])
+    Compiler.Builds.key([ "a", "b" ]) == Compiler.Builds.key([ "a", "c" ])
+    Compiler.Builds.key([ "a", "b" ]) == Compiler.Builds.key([ "a\n1:b" ]) ]
   |> Stdlib.Test.equal([ true, false, false ])
+
+
+test aKeptBuildIsNamedForPeople =
+  let short =
+    Stdlib.String.slice(Compiler.Builds.key([ "a" ]), 0, 8)
+    |> Stdlib.Result.withDefault("")
+
+  Compiler.Builds.path("wc", [ "a" ])
+  |> Stdlib.Test.equal($"{Compiler.Builds.directory()}/wc-{short}")
+
+
+test aNameTakenByAnotherKeyIsRebuilt =
+  let parts = [ "test", "aNameTakenByAnotherKeyIsRebuilt" ]
+  let kept = Compiler.Builds.path("t", parts)
+  Compiler.Builds.ensureDirectory()
+  let _ = Stdlib.Cli.File.writeText(kept, "another build")
+  Compiler.Builds.recordAbout(kept, "another key", [])
+  let built = Compiler.Builds.keep("t", parts, [], fun target ->
+    let _ = Stdlib.Cli.File.writeText(target, "this build")
+    Ok(Cli.Compile.nothingSaid))
+
+  let now = Stdlib.Cli.File.readText(kept) |> Stdlib.Result.toOption
+  let _ = Stdlib.Cli.File.delete(kept)
+  (Stdlib.Result.map(built, Stdlib.Option.isSome), now)
+  |> Stdlib.Test.equal((Ok(true), Some("this build")))
 
 
 let fnHash(name: String): String =
@@ -424,24 +451,102 @@ test anExpressionBuildIsReusedWhileItsReadsHold =
   |> Stdlib.Test.equal(([ Ok(true), Ok(false), Ok(true) ], true, Some("three")))
 
 
-test aKeptBuildIsCopiedWithoutCompiling =
+/// <fn Cli.Compile.executable> of the fixture `hello` with a build already kept for it, so no
+/// compiler runs: the exit code, stdout, the stderr line, and what <param output> holds.
+let withKeptHello(
+  output: Option<String>)
+  : Result<(Int64 * String * String * Option<String>), String> =
   let name = $"{fixtures}.hello"
-  match Cli.Compile.entry(name) with
-  | Error(message) -> Stdlib.Test.fail(message)
-  | Ok(found) ->
-    let kept = Compiler.Builds.path(Cli.Compile.executableParts(found.hash, ""))
+  Cli.Compile.entry(name)
+  |> Stdlib.Result.andThen(fun found ->
+    let parts = Cli.Compile.executableParts(found.hash, "")
+    let kept = Compiler.Builds.path("hello", parts)
     Compiler.Builds.ensureDirectory()
     let _ = Stdlib.Cli.File.writeText(kept, "kept")
-    Stdlib.Cli.Dir.withTemp(fun dir ->
-      let output = $"{dir}/hello"
-      let exitCode =
-        Cli.Compile.executable(None, name, output, -1)
-        |> Stdlib.Result.map(fun o -> o.exitCode)
+    Compiler.Builds.recordAbout(kept, Compiler.Builds.key(parts), [])
+    let result = Cli.Compile.executable(None, name, output, 0)
+    let copied =
+      output
+      |> Stdlib.Option.andThen(fun file ->
+        Stdlib.Cli.File.readText(file) |> Stdlib.Result.toOption)
 
-      let copied = Stdlib.Cli.File.readText(output) |> Stdlib.Result.toOption
-      let _ = Stdlib.Cli.File.delete(kept)
-      (exitCode, copied))
-    |> Stdlib.Test.equal(Ok((Ok(0), Some("kept"))))
+    let _ = Stdlib.Cli.File.delete(kept)
+    result
+    |> Stdlib.Result.map(fun o ->
+      (
+        o.exitCode,
+        Stdlib.String.replaceAll(o.stdout, kept, "<kept>"),
+        o.stderr,
+        copied)))
+
+
+test aKeptBuildIsReusedAndSaysSo =
+  Stdlib.Cli.Dir.withTemp(fun dir -> withKeptHello(Some($"{dir}/hello")))
+  |> Stdlib.Result.map(fun r ->
+    Stdlib.Result.map(r, fun((code, _, stderr, copied)) ->
+      (code, stderr, copied)))
+  |> Stdlib.Test.equal(
+    Ok(
+      Ok(
+        (
+          0,
+          "Already built from the same code, so not rebuilt (4 B).\n",
+          Some("kept")))))
+
+
+test withoutOutputTheBuildStaysInTheCache =
+  withKeptHello(None)
+  |> Stdlib.Test.equal(
+    Ok(
+      (
+        0,
+        "<kept>\n",
+        "Already built from the same code, so not rebuilt (4 B). Run it from there, or add -o <file> to write it somewhere else.\n",
+        None)))
+
+
+test aBuildIsKeptByWhatBuiltIt =
+  match Compiler.Builds.builtBy() with
+  | [darkc, dark, driver] ->
+    (
+      darkc,
+      dark,
+      Stdlib.String.length(driver) > Stdlib.String.length("driver "))
+    |> Stdlib.Test.equal(
+      (
+        $"darkc {Compiler.Darkc.pinnedCommit}",
+        $"dark {Cli.Installation.Helpers.buildHash()}",
+        true))
+  | other ->
+    Stdlib.Test.fail($"expected three lines, got {Stdlib.display(other)}")
+
+
+test aKeptBuildSaysWhatMadeIt =
+  let parts = [ "test", "aKeptBuildSaysWhatMadeIt" ]
+  let kept = Compiler.Builds.path("t", parts)
+  let _ = Stdlib.Cli.File.delete(kept)
+  let built = Compiler.Builds.keep(
+    "t",
+    parts,
+    [ "entry A.b 123", "policy none" ],
+    fun target ->
+      let _ = Stdlib.Cli.File.writeText(target, "built")
+      Ok(Cli.Compile.nothingSaid))
+
+  let about = Compiler.Builds.about(kept)
+  let _ = Stdlib.Cli.File.delete(kept)
+  (Stdlib.Result.isOk(built), about)
+  |> Stdlib.Test.equal(
+    (
+      true,
+      Some(
+        Stdlib.String.join(
+          Stdlib.List.flatten(
+            [ [ $"key {Compiler.Builds.key(parts)}" ]
+              Compiler.Builds.builtBy()
+              [ "entry A.b 123", "policy none" ] ]),
+          "\n")
+        + "\n")))
 
 
 test checkVerdictsAreKeptByHash =

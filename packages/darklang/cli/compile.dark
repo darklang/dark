@@ -306,16 +306,6 @@ let renderFailure(name: String, stderr: String): String =
     Stdlib.String.join(lines, "\n") + "\n"
 
 
-/// Where an executable of <param name> goes with no `-o`: its last segment, here.
-let defaultOutput(name: String): String =
-  let leaf =
-    Stdlib.String.split(name, ".")
-    |> Stdlib.List.last
-    |> Stdlib.Option.withDefault(name)
-
-  $"./{leaf}"
-
-
 /// What an executable's kept build is found by: the entry's hash and the access approved for it.
 let executableParts(hash: LanguageTools.ProgramTypes.Hash, approved: String): List<String> =
   [ "entry", LanguageTools.ProgramTypes.hashToString(hash), approved ]
@@ -324,75 +314,104 @@ let executableParts(hash: LanguageTools.ProgramTypes.Hash, approved: String): Li
 val nothingSaid = Stdlib.Cli.Process.Output { exitCode = 0, stdout = "", stderr = "" }
 
 
-/// <param built> is darkc's output when the build at <param kept> was made just now.
-let sayReused(kept: String, built: Option<Stdlib.Cli.Process.Output>, verbosity: Int64): Unit =
-  if Stdlib.Option.isNone(built) && verbosity > 0 then
-    Stdlib.printErrorLine($"reusing {kept}")
+/// What made the build at <param kept>, for `-v`.
+let sayAbout(kept: String, verbosity: Int64): Unit =
+  if verbosity > 0 then
+    Stdlib.printErrorLine(kept)
+    Compiler.Builds.about(kept)
+    |> Stdlib.Option.map(fun about -> Stdlib.printError(about))
+    |> Stdlib.Option.withDefault(())
   else
     ()
 
 
-let copyKept(
+/// The stderr line after an executable is kept at <param kept>, and copied to <param output>
+/// when there is one. <param built> is darkc's output when it was built just now.
+let keptLine(
   kept: String,
-  output: String,
+  output: Option<String>,
   built: Option<Stdlib.Cli.Process.Output>,
-  verbosity: Int64)
-  : Result<Stdlib.Cli.Process.Output, String> =
-  sayReused(kept, built, verbosity)
-  Stdlib.Cli.File.copy(kept, output)
-  |> Stdlib.Result.map(fun _ -> Stdlib.Option.withDefault(built, nothingSaid))
-  |> Stdlib.Result.mapError(fun e -> $"Could not write {output}: {Stdlib.display(e)}")
+  ms: Int64)
+  : String =
+  let size =
+    Stdlib.Cli.File.size(kept)
+    |> Stdlib.Result.map(fun n -> Text.bytes(n))
+    |> Stdlib.Result.withDefault("")
+
+  let what =
+    match built with
+    | Some(_) -> $"{size}, {seconds(ms)}."
+    | None -> $"Already built from the same code, so not rebuilt ({size})."
+
+  match output with
+  | Some(_) -> what
+  | None -> $"{what} Run it from there, or add -o <file> to write it somewhere else."
 
 
-/// Compile the package fn <param name> to an executable at <param output>.
+/// Compile the package fn <param name> to an executable, kept in dark's build cache and copied to
+/// <param output> when there is one. stdout is where it is, and nothing else, so a script can
+/// use it.
 let executable(
   accountID: Option<Uuid>,
   name: String,
-  output: String,
+  output: Option<String>,
   verbosity: Int64)
   : Result<Stdlib.Cli.Process.Output, String> =
   let started = Telemetry.now()
-  if Stdlib.Cli.FileSystem.isDirectory(output) then
-    Error($"{output} is a directory. Give -o a file to write.")
-  else
+  match output with
+  | Some(file) when Stdlib.Cli.FileSystem.isDirectory(file) ->
+    Error($"{file} is a directory. Give -o a file to write.")
+  | _ ->
     entry(name)
     |> Stdlib.Result.andThen(fun found ->
-      approvedPolicy(accountID, name, found, output)
+      let hash = LanguageTools.ProgramTypes.hashToString(found.hash)
+      approvedPolicy(accountID, name, found, Stdlib.Option.withDefault(output, "The executable"))
       |> Stdlib.Result.andThen(fun approved ->
         let policy = approved |> Stdlib.Option.map(fun((file, _)) -> file)
-        let parts =
-          executableParts(
-            found.hash,
-            approved
-            |> Stdlib.Option.map(fun((_, text)) -> text)
-            |> Stdlib.Option.withDefault(""))
+        let access =
+          approved
+          |> Stdlib.Option.map(fun((_, text)) -> text)
+          |> Stdlib.Option.withDefault("")
 
-        Compiler.Builds.keep(parts, fun target ->
+        let parts = executableParts(found.hash, access)
+        let policyLine =
+          if access == "" then "none" else Stdlib.String.replaceAll(access, "\n", " ")
+
+        let what = [ $"entry {name} {hash}", $"policy {policyLine}" ]
+        let label =
+          Stdlib.String.split(name, ".")
+          |> Stdlib.List.last
+          |> Stdlib.Option.withDefault(name)
+
+        Compiler.Builds.keep(label, parts, what, fun target ->
           withServer(Compiler.Darkc.Job.Executable(found.hash, target, policy), verbosity))
         |> Stdlib.Result.andThen(fun built ->
           match built with
-          | Some(result) when result.exitCode != 0 -> Ok(result)
+          | Some(result) when result.exitCode != 0 ->
+            Ok({ result with stderr = renderFailure(name, result.stderr) })
           | _ ->
-            Compiler.Builds.recordVerdict(
-              LanguageTools.ProgramTypes.hashToString(found.hash),
-              "compiles")
+            Compiler.Builds.recordVerdict(hash, "compiles")
+            let kept = Compiler.Builds.path(label, parts)
+            let compiled = Stdlib.Option.withDefault(built, nothingSaid)
+            let copied =
+              match output with
+              | Some(file) ->
+                Stdlib.Cli.File.copy(kept, file)
+                |> Stdlib.Result.mapError(fun e -> $"Could not write {file}: {Stdlib.display(e)}")
+              | None -> Ok()
 
-            copyKept(Compiler.Builds.path(parts), output, built, verbosity))))
-    |> Stdlib.Result.map(fun result ->
-      // stdout is the executable's path and nothing else, so a script can use it
-      if result.exitCode == 0 && verbosity >= 0 then
-        let size =
-          Stdlib.Cli.File.size(output)
-          |> Stdlib.Result.map(fun n -> $"{Text.bytes(n)}, ")
-          |> Stdlib.Result.withDefault("")
+            copied
+            |> Stdlib.Result.map(fun _ ->
+              sayAbout(kept, verbosity)
+              let line =
+                if verbosity >= 0 then
+                  keptLine(kept, output, built, Telemetry.elapsedMs(started)) + "\n"
+                else
+                  ""
 
-        { result with
-            stdout = $"{output}\n"
-            stderr = result.stderr + $"{size}{seconds(Telemetry.elapsedMs(started))}\n" }
-      else if result.exitCode == 0 then
-        { result with stdout = $"{output}\n" }
-      else
-        { result with stderr = renderFailure(name, result.stderr) })
+              { compiled with
+                  stdout = $"{Stdlib.Option.withDefault(output, kept)}\n"
+                  stderr = compiled.stderr + line }))))
 
 
 /// Compile <param expr>, unless a build of it is kept and nothing it read has changed, and run it.
@@ -405,7 +424,7 @@ let runExpression(expr: String, verbosity: Int64): Result<Stdlib.Cli.Process.Out
     match built with
     | Some(result) when result.exitCode != 0 -> Ok(result)
     | _ ->
-      sayReused(kept, built, verbosity)
+      sayAbout(kept, verbosity)
       Stdlib.Cli.Process.run(kept, [])
       |> Stdlib.Result.mapError(fun e -> Stdlib.display(e))
       |> Stdlib.Result.map(fun ran ->
@@ -608,8 +627,11 @@ let check(names: List<String>, json: Bool): Result<Stdlib.Cli.Process.Output, St
 
 /// What the command line asks for, once the verbosity flags are taken out.
 type Request =
-  | Executable(name: String, output: String)
+  /// <param output> is where to copy it, besides dark's build cache
+  | Executable(name: String, output: Option<String>)
+
   | Run(expr: String)
+
   | Check(names: List<String>, json: Bool)
 
 
@@ -626,9 +648,9 @@ let parse(args: List<String>): Result<Request, String> =
     | [] -> Error("Usage: compile --check [--json] <fn>...")
     | names -> Ok(Request.Check(names, Stdlib.List.contains(rest, "--json")))
   | [name] when Stdlib.Bool.not(Stdlib.String.startsWith(name, "-")) ->
-    Ok(Request.Executable(name, defaultOutput(name)))
-  | [name, "-o", output] -> Ok(Request.Executable(name, output))
-  | ["-o", output, name] -> Ok(Request.Executable(name, output))
+    Ok(Request.Executable(name, None))
+  | [name, "-o", output] -> Ok(Request.Executable(name, Some(output)))
+  | ["-o", output, name] -> Ok(Request.Executable(name, Some(output)))
   | _ -> Error(usage)
 
 
@@ -714,14 +736,15 @@ let complete(state: AppState, args: List<String>): List<Completion.CompletionIte
 let help(_state: AppState): String =
   [ "Compile a package fn to a native executable with the Darklang compiler. Experimental."
     ""
-    "Usage: compile <fn>                       write an executable named after the fn: ./wc"
-    "       compile <fn> -o <file>             write it to <file>"
+    "Usage: compile <fn>                       build an executable, kept in dark's build cache"
+    "       compile <fn> -o <file>             and write it to <file>"
     "       compile --run <expression>         compile an expression, run it, print what it prints"
     "       compile --check [--json] <fn>...   does each fn compile, and if not, why not"
     ""
     "The fn is what `dark run <fn>` runs: it takes List<String>, the command-line"
-    "arguments, or nothing, and returns Int64, the exit code, or Unit. `./wc a b` does"
-    "what `dark run Me.Tools.wc a b` does. `--run` prints what `dark eval` prints."
+    "arguments, or nothing, and returns Int64, the exit code, or Unit. stdout is the"
+    "executable's path; running it with `a b` does what `dark run Me.Tools.wc a b` does."
+    "`--run` prints what `dark eval` prints. A build of unchanged code is reused."
     "Package fns come from this instance's main branch."
     ""
     "An executable has no store, traces or DB. It gets stdin, stdout, the clock and"
@@ -729,7 +752,8 @@ let help(_state: AppState): String =
     ""
     "Options:"
     "  -q              nothing on stderr"
-    "  -v, -vv, -vvv   also what the compiler did, each pass's time, each intermediate form"
+    "  -v, -vv, -vvv   also what made the build, what the compiler did, each pass's time,"
+    "                  each intermediate form"
     ""
     "See `dark docs compile`."
     ""
