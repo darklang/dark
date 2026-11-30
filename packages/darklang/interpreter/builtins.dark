@@ -180,7 +180,13 @@ let power(args: List<Dval>): R =
   | [DInt128(a), DInt128(b)] -> Ok(Dval.DInt128(a ** b))
   | [DUInt128(a), DUInt128(b)] -> Ok(Dval.DUInt128(a ** b))
   | [DBigInt(a), DBigInt(b)] -> Ok(Dval.DBigInt(a ** b))
-  | [DFloat64(a), DFloat64(b)] -> Ok(Dval.DFloat64(a ** b))
+  | [DFloat64(a), DFloat64(b)] ->
+    // a power of two is exact by scaling; darkc's `**` loses 2^-1074 to 0
+    let n = Stdlib.Float64.truncate(b)
+    if a == 2.0 && Stdlib.Int64.toFloat64(n) == b && n > -1100 && n < 1100 then
+      Ok(Dval.DFloat64(FloatBits.scale(1.0, n)))
+    else
+      Ok(Dval.DFloat64(a ** b))
   | _ -> bad("power", args)
 
 
@@ -1149,6 +1155,88 @@ let dates(ctx: Ctx, name: String, args: List<Dval>): R =
   | _ -> bad(name, args)
 
 
+// -- bytes searches, over the byte list --
+
+let indexFrom(bs: List<UInt8>, b: UInt8, i: Int64): Option<Int64> =
+  match bs with
+  | [] -> None
+  | [x, ...rest] -> if x == b then Some(i) else indexFrom(rest, b, i + 1)
+
+
+let startsWithBytes(bs: List<UInt8>, seg: List<UInt8>): Bool =
+  match seg, bs with
+  | [], _ -> true
+  | [s, ...srest], [x, ...xrest] -> s == x && startsWithBytes(xrest, srest)
+  | _ -> false
+
+
+let segmentFrom(bs: List<UInt8>, seg: List<UInt8>, i: Int64): Option<Int64> =
+  if startsWithBytes(bs, seg) then
+    Some(i)
+  else
+    match bs with
+    | [] -> None
+    | [_, ...rest] -> segmentFrom(rest, seg, i + 1)
+
+
+let bytesSearch(ctx: Ctx, name: String, args: List<Dval>): R =
+  let some = fun n -> Ok(Eval.some(ctx, Dval.DInt64(n)))
+  match name, args with
+  | "bytesIndexOf", [DBytes(data), DUInt8(b), DInt64(start)] ->
+    let bs = Stdlib.Bytes.toList(data)
+    if start >= 0 && start < Stdlib.List.length(bs) then
+      Ok(
+        optionOf(
+          ctx,
+          indexFrom(Stdlib.List.drop(bs, start), b, start)
+          |> Stdlib.Option.map(fun n -> Dval.DInt64(n))))
+    else
+      Ok(Eval.none(ctx))
+  | "bytesLastIndexOf", [DBytes(data), DUInt8(b), DInt64(start)] ->
+    let bs = Stdlib.Bytes.toList(data)
+    if start >= 0 && start < Stdlib.List.length(bs) then
+      let upTo = Stdlib.List.reverse(Stdlib.List.take(bs, start + 1))
+      match indexFrom(upTo, b, 0) with
+      | Some(back) -> some(start - back)
+      | None -> Ok(Eval.none(ctx))
+    else
+      Ok(Eval.none(ctx))
+  | "bytesIndexOfSegment", [DBytes(data), DBytes(segment), DInt64(start)] ->
+    let bs = Stdlib.Bytes.toList(data)
+    if start >= 0 && start <= Stdlib.List.length(bs) then
+      Ok(
+        optionOf(
+          ctx,
+          segmentFrom(Stdlib.List.drop(bs, start), Stdlib.Bytes.toList(segment), start)
+          |> Stdlib.Option.map(fun n -> Dval.DInt64(n))))
+    else
+      Ok(Eval.none(ctx))
+  | "bytesPeek", [DBytes(data), DInt64(count)] ->
+    let n = if count < 0 then 0 else count
+    Ok(
+      Eval.some(
+        ctx,
+        Dval.DBytes(Stdlib.Bytes.fromList(Stdlib.List.take(Stdlib.Bytes.toList(data), n)))))
+  | "float64ToBits", [DFloat64(f)] -> Ok(Dval.DUInt64(FloatBits.toBits(FloatBits.float64(), f)))
+  | "float64FromBits", [DUInt64(b)] -> Ok(Dval.DFloat64(FloatBits.fromBits(FloatBits.float64(), b)))
+  | "float32ToBits", [DFloat32(f)] ->
+    match Stdlib.UInt32.fromUInt64(
+            FloatBits.toBits(FloatBits.float32(), Stdlib.Float32.toFloat64(f))) with
+    | Some(b) -> Ok(Dval.DUInt32(b))
+    | None -> bad(name, args)
+  | "float32FromBits", [DUInt32(b)] ->
+    Ok(
+      Dval.DFloat32(
+        Stdlib.Float32.fromFloat64(
+          FloatBits.fromBits(FloatBits.float32(), Stdlib.UInt32.toUInt64(b)))))
+  | "applicableTryApply", [f, arg] ->
+    match Eval.apply(ctx, f, [ arg ]) with
+    | Ok(v) -> Ok(Eval.ok(ctx, v))
+    | Error(Return(v)) -> Ok(Eval.ok(ctx, v))
+    | Error(Raise(e)) -> Ok(Eval.error(ctx, Dval.DString(Errors.toText(ctx.typeNames, e))))
+  | _ -> bad(name, args)
+
+
 // -- streams --
 
 let streamNext(ctx: Ctx, s: Stream): Result<Option<(Dval * Stream)>, Stop> =
@@ -1530,8 +1618,31 @@ let entries(): List<(String * Builtin)> =
   let dateEntries =
     [ "dateTimeToUnixTicks", "dateTimeFromUnixTicks" ] |> Stdlib.List.map(fun n -> byName(n, dates))
 
+  let byteSearches =
+    [ "bytesIndexOf"
+      "bytesLastIndexOf"
+      "bytesIndexOfSegment"
+      "bytesPeek"
+      "applicableTryApply"
+      "float64ToBits"
+      "float64FromBits"
+      "float32ToBits"
+      "float32FromBits" ]
+    |> Stdlib.List.map(fun n -> byName(n, bytesSearch))
+
   Stdlib.List.flatten(
-    [ numbers, lists, dicts, strs, floats, texts, ords, bits, datas, streamEntries, dateEntries ])
+    [ numbers
+      lists
+      dicts
+      strs
+      floats
+      texts
+      ords
+      bits
+      datas
+      streamEntries
+      dateEntries
+      byteSearches ])
 
 
 /// The effect of each builtin that has one; <fn Eval.callBuiltin> refuses it unless allowed.

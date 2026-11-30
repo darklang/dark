@@ -57,3 +57,48 @@ test errors =
       eval("if 1 then 2 else 3")
       |> Stdlib.String.startsWith("error")
       |> Stdlib.Test.equal(true) ])
+
+
+let float64Samples(): List<Float64> =
+  [ 0.0
+    -0.0
+    1.0
+    -1.5
+    0.1
+    3.141592653589793
+    1e300
+    -2.5e-310
+    5e-324
+    1.7976931348623157e308
+    1.0 / 0.0
+    -1.0 / 0.0 ]
+
+
+test floatBitsMatchTheBuiltins =
+  Stdlib.Test.all(
+    Stdlib.List.map(float64Samples(), fun f ->
+      Interpreter.FloatBits.toBits(Interpreter.FloatBits.float64(), f)
+      |> Stdlib.Test.equal(Stdlib.Float64.toBits(f))))
+
+
+test floatBitsRoundTrip =
+  Stdlib.Test.all(
+    Stdlib.List.map(float64Samples(), fun f ->
+      let bits = Stdlib.Float64.toBits(f)
+      Interpreter.FloatBits.fromBits(Interpreter.FloatBits.float64(), bits)
+      |> Stdlib.Float64.toBits
+      |> Stdlib.Test.equal(bits)))
+
+
+test float32BitsMatchTheBuiltins =
+  Stdlib.Test.all(
+    Stdlib.List.map([ 0.0f32, 1.5f32, -0.1f32, 3.4e38f32, 1e-45f32 ], fun f ->
+      Interpreter.FloatBits.toBits(
+        Interpreter.FloatBits.float32(),
+        Stdlib.Float32.toFloat64(f))
+      |> Stdlib.Test.equal(Stdlib.UInt32.toUInt64(Stdlib.Float32.toBits(f)))))
+
+
+test nanBitsMatch =
+  Interpreter.FloatBits.toBits(Interpreter.FloatBits.float64(), 0.0 / 0.0)
+  |> Stdlib.Test.equal(Stdlib.Float64.toBits(0.0 / 0.0))

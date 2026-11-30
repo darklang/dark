@@ -317,6 +317,21 @@ let typeNames(w: Walk): List<(String * String)> =
 
 
 /// The items reachable from <param exprs>.
+let traitFind(modules: List<String>, name: String): String =
+  LanguageTools.PackageManager.Trait.find(
+    branchId,
+    LanguageTools.ProgramTypes.PackageLocation
+      { owner = "Darklang", modules = modules, name = name })
+  |> Stdlib.Option.map(fun h -> hashOf(h))
+  |> Stdlib.Option.withDefault("")
+
+
+/// Traits the interpreter looks impls up in by itself (JSON's own forms).
+let namedTraits(): List<(String * String)> =
+  [ ("Darklang.Stdlib.Json.ToJson", traitFind([ "Stdlib", "Json" ], "ToJson"))
+    ("Darklang.Stdlib.Json.FromJson", traitFind([ "Stdlib", "Json" ], "FromJson")) ]
+
+
 let walk(exprs: List<PT>): Walk =
   let w = emptyWalk()
   let roots = refsAll([], exprs)
@@ -326,7 +341,8 @@ let walk(exprs: List<PT>): Walk =
     w,
     [ Ref.RType(typeFind("Darklang", [ "Stdlib", "Option" ], "Option"))
       Ref.RType(typeFind("Darklang", [ "Stdlib", "Result" ], "Result")) ]
-    |> Stdlib.List.concat(namedTypes() |> Stdlib.List.map(fun((_, h)) -> Ref.RType(h))))
+    |> Stdlib.List.concat(namedTypes() |> Stdlib.List.map(fun((_, h)) -> Ref.RType(h)))
+    |> Stdlib.List.concat(namedTraits() |> Stdlib.List.map(fun((_, h)) -> Ref.RTrait(h))))
 
 
 let items(w: Walk): Items =
@@ -344,4 +360,4 @@ let items(w: Walk): Items =
           { option = typeFind("Darklang", [ "Stdlib", "Option" ], "Option")
             result = typeFind("Darklang", [ "Stdlib", "Result" ], "Result")
             operators = operators()
-            types = namedTypes() } }
+            types = Stdlib.List.concat(namedTypes(), namedTraits()) } }
