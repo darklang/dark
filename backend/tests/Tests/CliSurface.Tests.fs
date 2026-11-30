@@ -257,27 +257,46 @@ let private registeredCommands (state : Target) : Task<List<string>> =
 
 /// Displaying a commit's ops must not fetch all of them.
 ///
-/// The seed commit holds about twelve thousand. Taking the whole list and keeping the first handful
+/// A baseline commit holds thousands. Taking the whole list and keeping the first handful
 /// deserializes every blob to discard almost all of them, which in the workbench is a freeze on a
 /// keypress. Asserted on the OUTPUT, not a stopwatch: if the cap goes, so does "showing the first 50".
+///
+/// The test makes its own big commit: which commit in the store is big depends on how the store was
+/// built (a reload, or a seed with a reload on top).
 let private showingACommitDoesNotFetchEveryOp =
   instanceTest
     "showing a big commit's ops is capped, not fetched whole"
     (fun state ->
       task {
+        let file =
+          System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(),
+            $"dark-big-commit-{System.Guid.NewGuid()}.dark"
+          )
+        let source =
+          [ 1..60 ]
+          |> List.map (fun i -> $"let f{i}(): Int64 =\n  {i}\n")
+          |> String.concat "\n"
+        System.IO.File.WriteAllText(file, source)
+        try
+          let! _ = runCli state [ "import"; file; "Tests.BigCommit" ]
+          let! _ = runCli state [ "commit"; "sixty fns"; "-y" ]
+          ()
+        finally
+          System.IO.File.Delete file
+
         let! commits = runCli state [ "commits"; "--json" ]
-        // The baseline commit is the one with thousands of ops: the last row, oldest first.
-        let hashes =
-          commits.Split("\"hash\":\"")
-          |> Array.skip 1
-          |> Array.map (fun (s : string) -> s.Split('"')[0])
-        let hash = hashes[hashes.Length - 1]
+        let hash =
+          use doc = System.Text.Json.JsonDocument.Parse(commits)
+          doc.RootElement.EnumerateArray()
+          |> Seq.find (fun c -> c.GetProperty("message").GetString() = "sixty fns")
+          |> fun c -> c.GetProperty("hash").GetString()
 
         let! shown = runCli state [ "show"; hash ]
         Expect.stringContains
           shown
           "showing the first 50 of"
-          "the op list is capped and says so, rather than printing thousands"
+          "the op list is capped and says so, rather than printing every op"
       })
 
 
