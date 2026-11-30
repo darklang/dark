@@ -184,6 +184,21 @@ let altJsonTree(ctx: Ctx, v: Dval): W =
   | _ -> Error(v)
 
 
+/// The types JSON writes as a bare number: (type name, field, what, min, max), as F# lists them.
+let rangedInts(): List<(String * String * String * Int64 * Int64)> =
+  [ ("Darklang.Stdlib.Net.Port", "__port", "port", 0, 65535)
+    ("Darklang.Stdlib.Http.Status", "__status", "HTTP status", 100, 599)
+    ("Darklang.Stdlib.Cli.Posix.Pid", "__pid", "process ID", 1, 2147483647)
+    ("Darklang.Stdlib.Cli.Posix.ExitCode", "__exitCode", "exit code", 0, 255) ]
+
+
+let rangedOf(ctx: Ctx, h: String): Option<(String * String * Int64 * Int64)> =
+  rangedInts()
+  |> Stdlib.List.findFirst(fun((name, _, _, _, _)) ->
+    Stdlib.Dict.get(ctx.namedTypes, name) == Some(h))
+  |> Stdlib.Option.map(fun((_, field, what, lo, hi)) -> (field, what, lo, hi))
+
+
 /// The fn behind <param method_> of the impl of trait <param traitName> for <param v>'s type.
 let ownImpl(ctx: Ctx, traitName: String, method_: String, v: Dval): Option<Int64> =
   let trait_ = Eval.namedType(ctx, traitName)
@@ -292,10 +307,21 @@ let write(ctx: Ctx, noneAsNull: Bool, t: TypeRef, v: Dval): W =
               array(
                 Stdlib.List.map(Stdlib.List.zipShortest(fieldTypes, fields), fun((ft, x)) ->
                   write(ctx, noneAsNull, ft, x)))) ])
-  | DRecord(_, values) ->
-    match ownImpl(ctx, "Darklang.Stdlib.Json.ToJson", "toJson", v) with
-    | Some(_) -> viaToJson(ctx, v)
-    | None -> writeRecord(ctx, noneAsNull, t, v, values)
+  | DRecord(h, values) ->
+    let ranged =
+      match rangedOf(ctx, h) with
+      | Some((field, _, _, _)) ->
+        match Stdlib.Dict.toList(values) with
+        | [(f, DInt64(n))] -> if f == field then Some(n) else None
+        | _ -> None
+      | None -> None
+
+    match ranged with
+    | Some(n) -> Ok($"{n}")
+    | None ->
+      match ownImpl(ctx, "Darklang.Stdlib.Json.ToJson", "toJson", v) with
+      | Some(_) -> viaToJson(ctx, v)
+      | None -> writeRecord(ctx, noneAsNull, t, v, values)
   | _ -> Error(v)
 
 
@@ -990,13 +1016,56 @@ let readCustom(ctx: Ctx, t: TypeRef, j: Node, path: Path): P =
       |> Stdlib.Option.andThen(fun h -> fromJsonImpl(ctx, Eval.resolveAlias(ctx, h)))
     | _ -> None
 
-  match own with
-  | Some(id) ->
-    let treeType = Eval.namedType(ctx, "Darklang.Stdlib.AltJson.Json")
-    match Eval.callFn(ctx, id, [], [ tree(ctx, treeType, j) ]) with
-    | Ok(DEnum(_, "Ok", [v])) -> Ok(v)
+  let ranged =
+    match t with
+    | TCustomType(name, _) ->
+      hashOfName(name)
+      |> Stdlib.Option.andThen(fun h ->
+        let resolved = Eval.resolveAlias(ctx, h)
+        rangedOf(ctx, resolved) |> Stdlib.Option.map(fun r -> (resolved, r)))
+    | _ -> None
+
+  match ranged with
+  | Some((h, range)) -> readRanged(ctx, t, j, path, h, range)
+  | None ->
+    match own with
+    | Some(id) ->
+      let treeType = Eval.namedType(ctx, "Darklang.Stdlib.AltJson.Json")
+      match Eval.callFn(ctx, id, [], [ tree(ctx, treeType, j) ]) with
+      | Ok(DEnum(_, "Ok", [v])) -> Ok(v)
+      | _ -> cantMatch(ctx, t, j, path)
+    | None -> readDeclared(ctx, t, j, path)
+
+
+/// <param range> is (field, what, min, max): passed whole, as darkc takes at most 8 args.
+let readRanged(
+  ctx: Ctx,
+  t: TypeRef,
+  j: Node,
+  path: Path,
+  h: String,
+  range: (String * String * Int64 * Int64))
+  : P =
+  let (field, what, lo, hi) = range
+  match j with
+  | JNumber(lexeme) ->
+    match intOfLexeme(LanguageTools.ProgramTypes.TypeReference.TInt64, lexeme) with
+    | Some(DInt64(n)) ->
+      if n >= lo && n <= hi then
+        Ok(Dval.DRecord(h, Stdlib.Dict.fromList([ (field, Dval.DInt64(n)) ])))
+      else
+        let outOfRange =
+          Dval.DRecord(
+            Eval.namedType(ctx, "Darklang.Stdlib.Math.OutOfRange"),
+            Stdlib.Dict.fromList(
+              [ ("what", Dval.DString(what))
+                ("value", Dval.DInt64(n))
+                ("min", Dval.DInt64(lo))
+                ("max", Dval.DInt64(hi)) ]))
+
+        Error(parseErrorOf(ctx, "OutOfRange", [ outOfRange, Dval.DList(path) ]))
     | _ -> cantMatch(ctx, t, j, path)
-  | None -> readDeclared(ctx, t, j, path)
+  | _ -> cantMatch(ctx, t, j, path)
 
 
 let readDeclared(ctx: Ctx, t: TypeRef, j: Node, path: Path): P =

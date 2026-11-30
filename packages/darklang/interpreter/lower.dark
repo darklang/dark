@@ -140,6 +140,7 @@ let prim(key: String): Option<Int64> =
   | "lessThanOrEqualTo" -> Some(4)
   | "greaterThan" -> Some(5)
   | "greaterThanOrEqualTo" -> Some(6)
+  | "modulo" -> Some(7)
   | _ -> None
 
 

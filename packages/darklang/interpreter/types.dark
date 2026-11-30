@@ -116,27 +116,90 @@ let isPrim(t: LanguageTools.ProgramTypes.TypeReference, v: Dval): Bool =
 let fitsType(ctx: Ctx, t: LanguageTools.ProgramTypes.TypeReference, v: Dval): Bool =
   match t with
   | TVariable(_) -> true
-  | TUnit -> isPrim(t, v)
-  | TBool -> isPrim(t, v)
-  | TInt8 -> isPrim(t, v)
-  | TUInt8 -> isPrim(t, v)
-  | TInt16 -> isPrim(t, v)
-  | TUInt16 -> isPrim(t, v)
-  | TInt32 -> isPrim(t, v)
-  | TUInt32 -> isPrim(t, v)
-  | TInt64 -> isPrim(t, v)
-  | TUInt64 -> isPrim(t, v)
-  | TInt128 -> isPrim(t, v)
-  | TUInt128 -> isPrim(t, v)
-  | TBigInt -> isPrim(t, v)
-  | TFloat64 -> isPrim(t, v)
-  | TFloat32 -> isPrim(t, v)
-  | TDecimal -> isPrim(t, v)
-  | TChar -> isPrim(t, v)
-  | TString -> isPrim(t, v)
-  | TDateTime -> isPrim(t, v)
-  | TUuid -> isPrim(t, v)
-  | TBytes -> isPrim(t, v)
+  | TUnit ->
+    match v with
+    | DUnit -> true
+    | _ -> false
+  | TBool ->
+    match v with
+    | DBool(_) -> true
+    | _ -> false
+  | TInt8 ->
+    match v with
+    | DInt8(_) -> true
+    | _ -> false
+  | TUInt8 ->
+    match v with
+    | DUInt8(_) -> true
+    | _ -> false
+  | TInt16 ->
+    match v with
+    | DInt16(_) -> true
+    | _ -> false
+  | TUInt16 ->
+    match v with
+    | DUInt16(_) -> true
+    | _ -> false
+  | TInt32 ->
+    match v with
+    | DInt32(_) -> true
+    | _ -> false
+  | TUInt32 ->
+    match v with
+    | DUInt32(_) -> true
+    | _ -> false
+  | TInt64 ->
+    match v with
+    | DInt64(_) -> true
+    | _ -> false
+  | TUInt64 ->
+    match v with
+    | DUInt64(_) -> true
+    | _ -> false
+  | TInt128 ->
+    match v with
+    | DInt128(_) -> true
+    | _ -> false
+  | TUInt128 ->
+    match v with
+    | DUInt128(_) -> true
+    | _ -> false
+  | TBigInt ->
+    match v with
+    | DBigInt(_) -> true
+    | _ -> false
+  | TFloat64 ->
+    match v with
+    | DFloat64(_) -> true
+    | _ -> false
+  | TFloat32 ->
+    match v with
+    | DFloat32(_) -> true
+    | _ -> false
+  | TDecimal ->
+    match v with
+    | DDecimal(_) -> true
+    | _ -> false
+  | TChar ->
+    match v with
+    | DChar(_) -> true
+    | _ -> false
+  | TString ->
+    match v with
+    | DString(_) -> true
+    | _ -> false
+  | TDateTime ->
+    match v with
+    | DDateTime(_) -> true
+    | _ -> false
+  | TUuid ->
+    match v with
+    | DUuid(_) -> true
+    | _ -> false
+  | TBytes ->
+    match v with
+    | DBytes(_) -> true
+    | _ -> false
   | TList(inner) ->
     match v with
     // items agree with each other (lists are checked as they are built), so the first speaks for all
