@@ -632,7 +632,22 @@ let pipePart(
 
 /// <param body>, the body of a fn with <param params>.
 let fnBody(names: Names, params: List<String>, returns: String, body: PT): Code =
-  expr(names, Scope { locals = Dict {}, params = params, returns = returns }, body)
+  tails(expr(names, Scope { locals = Dict {}, params = params, returns = returns }, body))
+
+
+/// <param code> with each self-call in tail position made a <fn Code.TailSelf>. Lambdas keep
+/// theirs: a lambda's tail is not its fn's.
+let tails(code: Code): Code =
+  match code with
+  | CallSelf(args) -> Code.TailSelf(args)
+  | If(c, t, e) -> Code.If(c, tails(t), Stdlib.Option.map(e, fun x -> tails(x)))
+  | IfInt(op, b, l, k, t, e) ->
+    Code.IfInt(op, b, l, k, tails(t), Stdlib.Option.map(e, fun x -> tails(x)))
+  | Match(c, cases) -> Code.Match(c, Stdlib.List.map(cases, fun x -> { x with rhs = tails(x.rhs) }))
+  | Let(p, v, rest) -> Code.Let(p, v, tails(rest))
+  | LetFn(n, r, ps, b, rest) -> Code.LetFn(n, r, ps, b, tails(rest))
+  | Seq(a, b) -> Code.Seq(a, tails(b))
+  | _ -> code
 
 
 /// An expression outside any fn.

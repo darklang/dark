@@ -476,6 +476,10 @@ let eval(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
         callFnArgs(ctx, frame.fn, frame.boundImpls, vs)
       else
         stop(RuntimeError.NotYet("ESelf outside a fn"))
+  | TailSelf(args) ->
+    match evalArgs(ctx, frame, env, args) with
+    | AStop(s) -> s
+    | vs -> selfTail(ctx, frame, vs)
   | CallFn(id, bounds, args) ->
     match evalArgs(ctx, frame, env, args) with
     | AStop(s) -> s
@@ -1060,7 +1064,12 @@ let apply1V(ctx: Ctx, f: Dval, x: Dval): Dval =
   | DLambda(l) ->
     match l.vars with
     | LV1(name) ->
-      lambdaResult(ctx, l, returned(eval(ctx, l.frame, Env.EnvBind(name, x, lambdaEnv(l)), l.body)))
+      lambdaResult(
+        ctx,
+        l,
+        x,
+        Dval.DUnit,
+        returned(eval(ctx, l.frame, Env.EnvBind(name, x, lambdaEnv(l)), l.body)))
     | _ -> applyLambda(ctx, l, [ x ])
   | _ -> applyValue(ctx, f, [ x ])
 
@@ -1073,7 +1082,7 @@ let apply2V(ctx: Ctx, f: Dval, x: Dval, y: Dval): Dval =
     match l.vars with
     | LV2(n1, n2) ->
       let env = Env.EnvBind(n2, y, Env.EnvBind(n1, x, lambdaEnv(l)))
-      lambdaResult(ctx, l, returned(eval(ctx, l.frame, env, l.body)))
+      lambdaResult(ctx, l, x, y, returned(eval(ctx, l.frame, env, l.body)))
     | _ -> applyLambda(ctx, l, [ x, y ])
   | _ -> applyValue(ctx, f, [ x, y ])
 
@@ -1098,20 +1107,54 @@ let applyLambda(ctx: Ctx, l: Lambda, args: List<Dval>): Dval =
   let actual = Stdlib.List.length(args)
   if expected == actual then
     match bindLets(l.pats, args, lambdaEnv(l)) with
-    | Ok(env) -> lambdaResult(ctx, l, returned(eval(ctx, l.frame, env, l.body)))
+    | Ok(env) ->
+      let at = fun i -> Stdlib.List.getAt(args, i) |> Stdlib.Option.withDefault(Dval.DUnit)
+      lambdaResult(ctx, l, at(0), at(1), returned(eval(ctx, l.frame, env, l.body)))
     | Error(s) -> Dval.DStop(s)
   else
     stop(RuntimeError.WrongArgCount(expected, actual))
 
 
 /// <param v>, unless <param l> was passed for a parameter whose result type it doesn't fit.
-let lambdaResult(ctx: Ctx, l: Lambda, v: Dval): Dval =
+/// <param v>, unless <param l> was passed for a parameter whose result type it doesn't fit;
+/// <param x> and <param y> are its first two args.
+let lambdaResult(ctx: Ctx, l: Lambda, x: Dval, y: Dval, v: Dval): Dval =
   match l.returns with
   | None -> v
-  | Some((fn, rt)) ->
+  | Some((fn, check)) ->
     match v with
     | DStop(_) -> v
-    | _ -> if Types.fitsType(ctx, rt, v) then v else lambdaReturnMismatch(fn, rt, v)
+    | _ ->
+      match check with
+      | Fits(rt) -> if Types.fitsType(ctx, rt, v) then v else lambdaReturnMismatch(fn, rt, v)
+      | LikeArg(i) ->
+        let arg = if i == 0 then x else y
+        if sameType(arg, v) then
+          v
+        else
+          stop(RuntimeError.MismatchedData(shapeOf(arg), v))
+
+
+/// Whether <param a> and <param b> can be values of one type, as far as their contents say:
+/// an empty list, or a case without fields, says nothing about its type args. Dicts aren't
+/// looked into: reaching an entry costs a walk of the dict, and `Dict.set` checks entries.
+let sameType(a: Dval, b: Dval): Bool =
+  match a, b with
+  | DList(xs), DList(ys) ->
+    match xs, ys with
+    | [x, ...], [y, ...] -> sameType(x, y)
+    | _ -> true
+  | DTuple(a1, a2, ar), DTuple(b1, b2, br) ->
+    Stdlib.List.length(ar) == Stdlib.List.length(br)
+    && sameType(a1, b1)
+    && sameType(a2, b2)
+    && Stdlib.List.all(Stdlib.List.zipShortest(ar, br), fun((p, q)) -> sameType(p, q))
+  | DEnum(t1, c1, f1), DEnum(t2, c2, f2) ->
+    t1 == t2
+    && (c1 != c2 || Stdlib.List.all(Stdlib.List.zipShortest(f1, f2), fun((p, q)) -> sameType(p, q)))
+  | DLambda(_), _ -> true
+  | DFn(_), _ -> true
+  | _ -> shapeOf(a) == shapeOf(b)
 
 
 let lambdaReturnMismatch(fn: String, rt: TypeRef, v: Dval): Dval =
@@ -1120,7 +1163,7 @@ let lambdaReturnMismatch(fn: String, rt: TypeRef, v: Dval): Dval =
 
 /// <param args> with each lambda passed for one of <param returns>' parameters told its
 /// result type.
-let markLambdas(fn: String, returns: List<(Int64 * TypeRef)>, args: Args): Args =
+let markLambdas(fn: String, returns: List<(Int64 * ResultCheck)>, args: Args): Args =
   match returns with
   | [] -> args
   | [(i, rt), ...rest] ->
@@ -1292,14 +1335,23 @@ let sameVarChecks(
     if Stdlib.List.length(mine) >= 2 then Checks.CheckSame(mine, acc) else acc)
 
 
-/// The fn-typed parameters whose result type mentions no type variable.
+/// The fn-typed parameters whose result a lambda can be checked against: a type with no type
+/// variable, or the type variable of one of its own first two args.
 let lambdaReturnsOf(
   params: List<LanguageTools.ProgramTypes.PackageFn.Parameter>)
-  : List<(Int64 * TypeRef)> =
+  : List<(Int64 * ResultCheck)> =
   params
   |> Stdlib.List.indexedMap(fun(i, p) ->
     match p.typ with
-    | TFn(_, ret) -> if Types.hasVariable(ret) then None else Some((i, ret))
+    | TFn(args, TVariable(v)) ->
+      Stdlib.List.take(args, 2)
+      |> Stdlib.List.indexedMap(fun(j, a) -> (j, a))
+      |> Stdlib.List.findFirst(fun((_, a)) ->
+        match a with
+        | TVariable(w) -> w == v
+        | _ -> false)
+      |> Stdlib.Option.map(fun((j, _)) -> (i, ResultCheck.LikeArg(j)))
+    | TFn(_, ret) -> if Types.hasVariable(ret) then None else Some((i, ResultCheck.Fits(ret)))
     | _ -> None)
   |> Stdlib.List.filterMap(fun x -> x)
 
@@ -1308,6 +1360,37 @@ let isVariable(t: TypeRef): Bool =
   match t with
   | TVariable(_) -> true
   | _ -> false
+
+
+/// A fn's self-call in tail position: its args are checked as for any call, then the body runs
+/// in place of this one, so a deep self-recursion doesn't grow the stack. The result check and
+/// the `?` boundary are the outermost call's, whose result this is.
+let selfTail(ctx: Ctx, frame: Frame, args: Args): Dval =
+  match findFn(ctx.fns, frame.fn) with
+  | Some(entry) ->
+    let args =
+      match entry.kind with
+      | RunsMarking(returns) -> markLambdas(entry.hash, returns, args)
+      | _ -> args
+
+    match badArg(ctx, Dict {}, false, entry.checks, args) with
+    | Some((i, t, v)) -> argMismatch(entry, i, t, v)
+    | None ->
+      eval(
+        ctx,
+        Frame { fn = entry.id, args = args, boundImpls = frame.boundImpls, types = Dict {} },
+        Env.EnvEnd,
+        entry.body)
+  | None -> stop(RuntimeError.FnNotFound($"#{frame.fn}"))
+
+
+let argMismatch(entry: FnEntry, i: Int64, t: TypeRef, v: Dval): Dval =
+  let name =
+    match Stdlib.List.getAt(entry.params, i) with
+    | Some((n, _)) -> n
+    | None -> ""
+
+  stop(RuntimeError.ArgTypeMismatch(entry.hash, name, t, v))
 
 
 /// <param entry>'s body in <param frame>, with its args and result checked against the

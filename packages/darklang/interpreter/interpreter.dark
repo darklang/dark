@@ -122,7 +122,7 @@ type Lambda =
     vars: LambdaVars
 
     /// passed for a fn-typed parameter: that fn's hash and the type its result must fit
-    returns: Option<(String * TypeRef)> }
+    returns: Option<(String * ResultCheck)> }
 
 
 type LambdaVars =
@@ -285,6 +285,9 @@ type Code =
   /// `?` in a fn or lambda that returns an Option (<param option>) or a Result: the other kind
   /// raises
   | UnwrapAs(operand: Code, option: Bool)
+
+  /// a fn's call of itself as the last thing it does: runs in place of the call it is in
+  | TailSelf(CodeArgs)
 
 
 type Dval =
@@ -538,7 +541,17 @@ type EntryKind =
   | Runs
 
   /// lambdas passed for these fn-typed parameters (index, result type) get their results checked
-  | RunsMarking(List<(Int64 * TypeRef)>)
+  | RunsMarking(List<(Int64 * ResultCheck)>)
+
+
+/// What a lambda's result is checked against, passed for a fn-typed parameter.
+type ResultCheck =
+  /// the parameter's result type, which has no type variable
+  | Fits(TypeRef)
+
+  /// the lambda's own arg at this index: the result type is the same type variable
+  /// (`'a -> 'a`, a fold's `('acc, 'a) -> 'acc`)
+  | LikeArg(Int64)
 
 
 /// The parameter types a call checks, as a chain rather than a `List`: walking a `List` costs
