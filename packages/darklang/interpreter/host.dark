@@ -292,6 +292,8 @@ let run(ctx: Ctx, name: String, args: Args): R =
   | "runtimeTargetArchitecture", _ -> Ok(Dval.DString(Builtin.runtimeTargetArchitecture()))
   | "syscallGetpid", _ -> Ok(Dval.DInt64(Builtin.syscallGetpid()))
   | "syscallNanosleep", _ -> Exec.sleep(ctx, args)
+  | "syscallClockGettime", A1(DInt64(clock)) when Stdlib.Option.isSome(ctx.testClock) ->
+    Exec.testClockReading(ctx, clock)
   | "syscallClockGettime", A1(DInt64(clock)) ->
     match Builtin.syscallClockGettime(clock) with
     | Ok(b) -> Builtins.okOf(ctx, Dval.DBytes(b))

@@ -311,7 +311,10 @@ let namedTypes(): List<(String * String)> =
     ([ "Stdlib", "HttpClient" ], "BadHeader")
     ([ "Stdlib", "HttpClient" ], "NetworkFailure")
     ([ "Stdlib", "HttpClient" ], "NetworkTarget")
-    ([ "Stdlib", "Exec" ], "Handle") ]
+    ([ "Stdlib", "Exec" ], "Handle")
+    ([ "LanguageTools", "Exec" ], "Summary")
+    ([ "LanguageTools", "Exec" ], "Status")
+    ([ "LanguageTools", "Exec" ], "Entry") ]
   |> Stdlib.List.map(fun((modules, name)) ->
     (
       Stdlib.String.join([ "Darklang", ...modules, name ], "."),

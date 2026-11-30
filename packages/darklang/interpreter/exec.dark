@@ -68,14 +68,24 @@ let fromAnswer(text: String): R =
     Error(Stop.Raise(RuntimeError.Builtin("execAwait", body)))
 
 
+/// A handle for <param f> run here and now, its answer kept in the handle.
+let ranHere(ctx: Ctx, f: Dval): R =
+  let answer = answerOf(ctx, Eval.apply(ctx, f, [ Dval.DUnit ]))
+  let fresh = Stdlib.Uuid.generate()
+  let digits = Stdlib.String.dropFirst($"{fresh}", 24)
+  Ok(handle(ctx, idOf(ranPrefix(), digits), Some(answer)))
+
+
+/// A function whose work is bounded by its code (no loops, no recursion, no callbacks, only
+/// cheap builtins) runs here: a fork costs more than it. It may only compute, so what it
+/// gives, effects and errors included, is what a process of its own would.
 let spawn(ctx: Ctx, f: Dval): R =
-  match Builtin.runtimeForkStart(fun () -> answerOf(ctx, Eval.apply(ctx, f, [ Dval.DUnit ]))) with
-  | Ok(token) -> Ok(handle(ctx, idOf(forkedPrefix(), $"{token}"), None))
-  | Error(_) ->
-    let answer = answerOf(ctx, Eval.apply(ctx, f, [ Dval.DUnit ]))
-    let fresh = Stdlib.Uuid.generate()
-    let digits = Stdlib.String.dropFirst($"{fresh}", 24)
-    Ok(handle(ctx, idOf(ranPrefix(), digits), Some(answer)))
+  if Cheap.callable(ctx, f) then
+    ranHere({ ctx with policy = computeOnly() }, f)
+  else
+    match Builtin.runtimeForkStart(fun () -> answerOf(ctx, Eval.apply(ctx, f, [ Dval.DUnit ]))) with
+    | Ok(token) -> Ok(handle(ctx, idOf(forkedPrefix(), $"{token}"), None))
+    | Error(_) -> ranHere(ctx, f)
 
 
 let await(h: Dval, waitMs: Int64): Result<Option<Dval>, Stop> =
@@ -184,6 +194,7 @@ let entries(): List<(String * Builtin)> =
                Error(Stop.Raise(RuntimeError.Builtin("execSelect", "no process has these handles")))
            | _ -> bad("execSelect", args)))
 
+      ("execList", (fun(ctx, _args) -> list(ctx)))
       (
         "execStop",
         (fun(_ctx, args) ->
@@ -191,7 +202,15 @@ let entries(): List<(String * Builtin)> =
            | A2(DUuid(id), DBool(hard)) -> Ok(Dval.DBool(stopProcess(id, hard)))
            | _ -> bad("execStop", args))) ])
   |> Stdlib.List.concat(
-    [ // a read in flight would wait first; every value here has landed, so `f` applies now,
+    [ // a package test's escape from its clock
+      (
+        "testOnRealClock",
+        (fun(ctx, args) ->
+           match args with
+           | A1(f) -> Eval.apply({ ctx with testClock = None }, f, [ Dval.DUnit ])
+           | _ -> bad("testOnRealClock", args)))
+
+      // a read in flight would wait first; every value here has landed, so `f` applies now,
       // in a run that may only compute, as F#'s does
       (
         "runtimeWhenReady",
@@ -215,16 +234,23 @@ let concurrent(entries: List<(String * Builtin)>): List<(String * Builtin)> =
            run(ctx, args))))
 
 
-/// `syscallNanosleep`, a host row: the sleep itself, or none where the run's clock is a test
-/// runner's.
+/// `syscallNanosleep`, a host row: the sleep itself, or on a test runner's clock, moving it.
 let sleep(ctx: Ctx, args: Args): R =
   match args with
   | A2(DInt64(seconds), DInt64(nanos)) ->
-    if ctx.sleeps then
+    match ctx.testClock with
+    | None ->
       let (rc, remaining) = Builtin.syscallNanosleep(seconds, nanos)
       Ok(Dval.DTuple(Dval.DInt64(rc), Dval.DBytes(remaining), []))
-    else
-      Ok(Dval.DTuple(Dval.DInt64(0), Dval.DBytes(Stdlib.Bytes.empty), []))
+    | Some(_) ->
+      let rc =
+        if seconds < 0 || nanos < 0 || nanos >= 1000000000 then
+          -22
+        else
+          let _ = Builtin.runtimeVirtualClock(seconds * 1000000000 + nanos)
+          0
+
+      Ok(Dval.DTuple(Dval.DInt64(rc), Dval.DBytes(timespec(0)), []))
   | _ -> bad("syscallNanosleep", args)
 
 
@@ -233,11 +259,10 @@ let computeOnly(): LanguageTools.Permissions.Policy =
   LanguageTools.Permissions.Policy { allow = [], deny = [ LanguageTools.Permissions.Rule.All ] }
 
 
-// -- spreading list ops over copies of this process --
+// -- the test runner's clock: it reads as it did when the run started, moved by every sleep
 
-/// monotonic nanoseconds
-let now(): Int64 =
-  match Builtin.syscallClockGettime(1) with
+let clockNs(id: Int64): Int64 =
+  match Builtin.syscallClockGettime(id) with
   | Ok(b) ->
     let bytes = Stdlib.Bytes.toList(b) |> Stdlib.List.map(fun x -> Stdlib.Int64.fromUInt8(x))
     let word = fun offset ->
@@ -248,6 +273,78 @@ let now(): Int64 =
 
     word(0) * 1000000000 + word(8)
   | Error(_) -> 0
+
+
+/// (realtime, monotonic) now, for <fn Darklang.Interpreter.Ctx>'s `testClock`.
+let startTestClock(): Option<(Int64 * Int64)> =
+  Some((clockNs(0), clockNs(1)))
+
+
+let littleEndian(n: Int64, count: Int64, acc: List<UInt8>): List<UInt8> =
+  if count == 0 then
+    Stdlib.List.reverse(acc)
+  else
+    let b = Stdlib.UInt8.fromInt64(n % 256) |> Stdlib.Option.withDefault(0u8)
+    littleEndian(n / 256, count - 1, [ b, ...acc ])
+
+
+/// <param ns> as the kernel's timespec: seconds and nanoseconds, eight bytes each.
+let timespec(ns: Int64): Bytes =
+  Stdlib.Bytes.fromList(
+    Stdlib.List.flatten(
+      [ littleEndian(ns / 1000000000, 8, []), littleEndian(ns % 1000000000, 8, []) ]))
+
+
+/// `clock_gettime` on the test clock: realtime clocks (0, 5, 8) from the run's start, the
+/// rest monotonic, each moved by what has slept.
+let testClockReading(ctx: Ctx, clock: Int64): R =
+  match ctx.testClock with
+  | Some((realtime, monotonic)) when clock >= 0 && clock <= 11 ->
+    let start = if clock == 0 || clock == 5 || clock == 8 then realtime else monotonic
+    Builtins.okOf(ctx, Dval.DBytes(timespec(start + Builtin.runtimeVirtualClock(0))))
+  | _ ->
+    match Builtin.syscallClockGettime(clock) with
+    | Ok(b) -> Builtins.okOf(ctx, Dval.DBytes(b))
+    | Error(e) -> Builtins.errorOf(ctx, Dval.DInt64(e))
+
+
+// -- the process list --
+
+/// `LanguageTools.Exec.list`: this process, and the copies it knows with whether each runs.
+let list(ctx: Ctx): R =
+  let named = fun name -> Stdlib.Dict.get(ctx.namedTypes, name) |> Stdlib.Option.withDefault("")
+  let summary = fun(id, running) ->
+    Dval.DRecord(
+      named("Darklang.LanguageTools.Exec.Summary"),
+      Stdlib.Dict.fromList(
+        [ ("id", Dval.DUuid(id))
+          ("entry", Dval.DEnum(named("Darklang.LanguageTools.Exec.Entry"), "Expr", []))
+          (
+            "status",
+            Dval.DEnum(
+              named("Darklang.LanguageTools.Exec.Status"),
+              (if running then "Runnable" else "Done"),
+              []))
+
+          ("parent", Eval.none(ctx))
+          ("started", Dval.DDateTime(Stdlib.DateTime.now()))
+          ("instructionsTaken", Dval.DInt64(0))
+          ("allocated", Dval.DInt64(0))
+          ("inflight", Dval.DInt64(0)) ]))
+
+  let copies =
+    Builtin.runtimeForkList()
+    |> Stdlib.Result.withDefault([])
+    |> Stdlib.List.map(fun((token, running)) -> summary(idOf(forkedPrefix(), $"{token}"), running))
+
+  Ok(Dval.DList([ summary(idOf(ranPrefix(), "0"), true), ...copies ]))
+
+
+// -- spreading list ops over copies of this process --
+
+/// monotonic nanoseconds
+let now(): Int64 =
+  clockNs(1)
 
 
 /// Work below this, as the elements so far predict it, stays serial: a fork and the answer's
