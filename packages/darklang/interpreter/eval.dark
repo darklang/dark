@@ -192,7 +192,13 @@ let bindMatch(pat: MatchPattern, v: Dval, env: Env): Option<Env> =
     match v with
     | DFloat64(x) -> if floatMatches(sign, whole, fraction, x) then Some(env) else None
     | _ -> None
-  | MPFloat32(_, _, _, _) -> None
+  | MPFloat32(_, sign, whole, fraction) ->
+    match v with
+    | DFloat32(x) ->
+      match Lower.parseFloat(sign, whole, fraction) with
+      | Some(p) -> if Stdlib.Float32.fromFloat64(p) == x then Some(env) else None
+      | None -> None
+    | _ -> None
   | MPDecimal(_, n) ->
     match v with
     | DDecimal(x) -> if x == n then Some(env) else None

@@ -1640,6 +1640,15 @@ let pad(n: Int64, width: Int64): String =
   Stdlib.String.padStart($"{n}", '0', width)
 
 
+/// Whether <param ticks> + <param count> * <param unit> is within -9998-01-01 to 9999-12-31,
+/// worked out without overflowing an Int64.
+let ticksInRange(ticks: Int64, count: Int64, unit: Int64): Bool =
+  let total =
+    Stdlib.BigInt.fromInt64(ticks) + Stdlib.BigInt.fromInt64(count) * Stdlib.BigInt.fromInt64(unit)
+
+  total >= -3776736672000000000z && total <= 2534023007999999999z
+
+
 /// The UTC time <param ticks> ticks of 100 ns after 1970-01-01, as ISO 8601.
 let isoOfTicks(ticks: Int64): String =
   let ticksPerDay = 864000000000
@@ -1675,9 +1684,12 @@ let dates(name: String): Builtin =
     (fun(_ctx, args) ->
        match args with
        | A3(DInt64(ticks), DInt64(count), DInt64(unit)) ->
-         match Stdlib.DateTime.parse(isoOfTicks(ticks + count * unit)) with
-         | Ok(d) -> Ok(Dval.DDateTime(d))
-         | Error(_) -> failed(name, "out of range")
+         if ticksInRange(ticks, count, unit) then
+           match Stdlib.DateTime.parse(isoOfTicks(ticks + count * unit)) with
+           | Ok(d) -> Ok(Dval.DDateTime(d))
+           | Error(_) -> failed(name, "out of range")
+         else
+           failed(name, "out of range")
        | _ -> bad(name, args))
   | _ -> (fun(_ctx, args) -> bad(name, args))
 

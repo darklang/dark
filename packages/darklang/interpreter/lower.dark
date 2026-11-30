@@ -122,6 +122,39 @@ let typeHash(
   | Error(_) -> Error(RuntimeError.NameNotResolved(name.originalName))
 
 
+/// The type args the written type <param name> applied to <param args> gives the record or
+/// enum it names, through any aliases, as bindings of that type's params.
+let argBindings(
+  names: Names,
+  name: NameResolution<LanguageTools.ProgramTypes.FQTypeName.FQTypeName>,
+  args: List<TypeRef>)
+  : Dict<String, TypeRef> =
+  match name.resolved with
+  | Ok(r) ->
+    match r.name with
+    | Package(h) -> bindingsThrough(names, hashOf(h), args)
+  | Error(_) -> Dict {}
+
+
+let bindingsThrough(names: Names, h: String, args: List<TypeRef>): Dict<String, TypeRef> =
+  match Stdlib.Dict.get(names.types, h) with
+  | Some(decl) ->
+    let mine = Stdlib.Dict.fromList(Stdlib.List.zipShortest(decl.declaration.typeParams, args))
+    match decl.declaration.definition with
+    | Alias(TCustomType(target, targs)) ->
+      match target.resolved with
+      | Ok(r) ->
+        match r.name with
+        | Package(h2) ->
+          bindingsThrough(
+            names,
+            hashOf(h2),
+            Stdlib.List.map(targs, fun t -> Types.substitute(mine, t)))
+      | Error(_) -> Dict {}
+    | _ -> mine
+  | None -> Dict {}
+
+
 let parseFloat(sign: LanguageTools.Sign, whole: String, fraction: String): Option<Float64> =
   let whole = if whole == "" then "0" else whole
   let fraction = if fraction == "" then "0" else fraction
@@ -444,24 +477,29 @@ let expr(names: Names, scope: Scope, e: PT): Code =
       Stdlib.List.map(entries, fun((k, v)) -> (expr(names, scope, k), expr(names, scope, v))))
   | ETuple(_, a, b, rest) ->
     Code.MakeTuple(expr(names, scope, a), expr(names, scope, b), all(names, scope, rest))
-  | ERecord(_, typeName, _, fields) ->
+  | ERecord(_, typeName, typeArgs, fields) ->
     match typeHash(names, typeName) with
     | Ok(t) ->
       match recordProblem(names, t, Stdlib.List.map(fields, fun((n, _)) -> n)) with
       | Some(err) -> fail(err)
       | None ->
         let ft = fieldTypeOf(names, t)
+        let b = argBindings(names, typeName, typeArgs)
         Code.MakeRecordChecked(
           t,
-          Stdlib.List.map(fields, fun((n, v)) -> (n, ft(n), expr(names, scope, v))))
+          Stdlib.List.map(fields, fun((n, v)) ->
+            (n, Types.substitute(b, ft(n)), expr(names, scope, v))))
     | Error(err) -> fail(err)
-  | EEnum(_, typeName, _, caseName, fields) ->
+  | EEnum(_, typeName, typeArgs, caseName, fields) ->
     match typeHash(names, typeName) with
     | Ok(t) ->
       match enumProblem(names, t, caseName, Stdlib.List.length(fields)) with
       | Some(err) -> fail(err)
       | None ->
-        let fts = caseFieldTypes(names, t, caseName)
+        let b = argBindings(names, typeName, typeArgs)
+        let fts =
+          caseFieldTypes(names, t, caseName) |> Stdlib.List.map(fun ft -> Types.substitute(b, ft))
+
         Code.MakeEnumChecked(t, caseName, Stdlib.List.zipShortest(fts, all(names, scope, fields)))
     | Error(err) -> fail(err)
   | ELet(_, pat, value, body) ->
