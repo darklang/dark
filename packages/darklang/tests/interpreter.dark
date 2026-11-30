@@ -1,7 +1,7 @@
 module Darklang.Interpreter.Tests
 
 let eval(code: String): String =
-  Interpreter.Exprs.dark(code)
+  Exprs.dark(code)
 
 
 test literals =

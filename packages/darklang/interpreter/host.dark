@@ -6,83 +6,67 @@ type Effect = LanguageTools.Permissions.Effect
 
 type R = Result<Dval, Stop>
 
-
-let plain(e: Effect): List<Dval> -> Gate.Request =
-  (fun _ -> Gate.Request.Plain(e))
+type Request = LanguageTools.Permissions.Gate.Request
 
 
-let envName(args: List<Dval>): Gate.Request =
+/// What a call of one host builtin asks the gate for, from its args.
+type EffectRow =
+  { name: String
+    request: List<Dval> -> Request }
+
+
+let plain(e: Effect): List<Dval> -> Request =
+  (fun _ -> LanguageTools.Permissions.Gate.Request.Plain(e))
+
+
+let envName(args: List<Dval>): Request =
   match args with
-  | [DString(name)] -> Gate.Request.Env(name)
-  | _ -> Gate.Request.Plain(Effect.EnvRead)
+  | [DString(name)] -> LanguageTools.Permissions.Gate.Request.Env(name)
+  | _ -> LanguageTools.Permissions.Gate.Request.Plain(Effect.EnvRead)
 
 
-let process(args: List<Dval>): Gate.Request =
+let process(args: List<Dval>): Request =
   match args with
   | [DString(program), DList(items), _] ->
     match Builtins.strings(items) with
-    | Some(words) -> Gate.Request.Process(program, words)
-    | None -> Gate.Request.Plain(Effect.Process)
-  | _ -> Gate.Request.Plain(Effect.Process)
+    | Some(words) -> LanguageTools.Permissions.Gate.Request.Process(program, words)
+    | None -> LanguageTools.Permissions.Gate.Request.Plain(Effect.Process)
+  | _ -> LanguageTools.Permissions.Gate.Request.Plain(Effect.Process)
 
 
-let file(write: Bool): List<Dval> -> Gate.Request =
+let file(write: Bool): List<Dval> -> Request =
   (fun args ->
      match args with
-     | [DString(path), ...] -> Gate.Request.File(write, path)
-     | _ -> Gate.Request.Plain(if write then Effect.FileWrite else Effect.FileRead))
+     | [DString(path), ...] -> LanguageTools.Permissions.Gate.Request.File(write, path)
+     | _ ->
+       LanguageTools.Permissions.Gate.Request.Plain(
+         if write then Effect.FileWrite else Effect.FileRead))
 
 
 /// `rename` and `symlink` write at their second path.
-let fileSecond(args: List<Dval>): Gate.Request =
+let fileSecond(args: List<Dval>): Request =
   match args with
-  | [_, DString(path)] -> Gate.Request.File(true, path)
-  | _ -> Gate.Request.Plain(Effect.FileWrite)
+  | [_, DString(path)] -> LanguageTools.Permissions.Gate.Request.File(true, path)
+  | _ -> LanguageTools.Permissions.Gate.Request.Plain(Effect.FileWrite)
 
 
 /// An open asks to write when its access mode (the low two flag bits) isn't read-only.
-let opens(args: List<Dval>): Gate.Request =
+let opens(args: List<Dval>): Request =
   match args with
-  | [DString(path), DInt64(flags), _] -> Gate.Request.File(flags % 4 != 0, path)
-  | _ -> Gate.Request.Plain(Effect.FileWrite)
+  | [DString(path), DInt64(flags), _] ->
+    LanguageTools.Permissions.Gate.Request.File(flags % 4 != 0, path)
+  | _ -> LanguageTools.Permissions.Gate.Request.Plain(Effect.FileWrite)
 
 
-/// The request <param url> names, for the gate; `Plain(Http)` when it doesn't parse, which only
-/// a whole-effect rule covers.
-let httpRequest(args: List<Dval>): Gate.Request =
+let httpRequest(args: List<Dval>): Request =
   match args with
-  | [DString(method), DString(url), ...] ->
-    match Stdlib.String.split(url, "://") with
-    | [scheme, rest] ->
-      let (authority, pathAndQuery) =
-        let i = Builtins.indexOf(rest, "/")
-        if i < 0 then
-          (rest, "/")
-        else
-          (Stdlib.String.first(rest, i), Stdlib.String.dropFirst(rest, i))
-
-      let (path, query) =
-        let i = Builtins.indexOf(pathAndQuery, "?")
-        if i < 0 then
-          (pathAndQuery, "")
-        else
-          (Stdlib.String.first(pathAndQuery, i), Stdlib.String.dropFirst(pathAndQuery, i))
-
-      let scheme = Stdlib.String.toLowercase(scheme)
-      let defaultPort = if scheme == "https" then 443 else 80
-      let (host, port) =
-        match Stdlib.String.split(authority, ":") with
-        | [h, p] -> (h, Stdlib.Int64.parse(p) |> Stdlib.Result.withDefault(-1))
-        | _ -> (authority, defaultPort)
-
-      Gate.Request.Http(Stdlib.String.toUppercase(method), scheme, host, port, path, query)
-    | _ -> Gate.Request.Plain(Effect.Http)
-  | _ -> Gate.Request.Plain(Effect.Http)
+  | [DString(method), DString(url), ...] -> LanguageTools.Permissions.Gate.http(method, url)
+  | _ -> LanguageTools.Permissions.Gate.Request.Plain(Effect.Http)
 
 
 /// What each host builtin asks the gate for.
-let rows(): List<Gate.EffectRow> =
-  let row = fun(name, request) -> Gate.EffectRow { name = name, request = request }
+let rows(): List<EffectRow> =
+  let row = fun(name, request) -> EffectRow { name = name, request = request }
   [ row("printLine", plain(Effect.Stdout))
     row("runtimeTargetOS", plain(Effect.Runtime))
     row("runtimeTargetArchitecture", plain(Effect.Runtime))
@@ -92,7 +76,7 @@ let rows(): List<Gate.EffectRow> =
     row("uuidGenerateV7", plain(Effect.Random))
     row("bigIntRandom", plain(Effect.Random))
     row("runtimeEnvironmentGet", envName)
-    row("runtimeEnvironmentGetAll", fun _ -> Gate.Request.EnvList)
+    row("runtimeEnvironmentGetAll", fun _ -> LanguageTools.Permissions.Gate.Request.EnvList)
     row("runtimeChildStart", process)
     row("runtimeChildDescriptors", plain(Effect.Process))
     row("runtimeChildPoll", plain(Effect.Process))
@@ -115,6 +99,7 @@ let rows(): List<Gate.EffectRow> =
     row("syscallRename", fileSecond)
     row("syscallSymlink", fileSecond)
     row("syscallKill", plain(Effect.Native))
+    row("syscallGetentropy", plain(Effect.Random))
     row("httpClientRequest", httpRequest) ]
 
 
@@ -182,6 +167,7 @@ let files(ctx: Ctx, name: String, args: Args): R =
     Builtins.unitR(ctx, Builtin.syscallRename(oldPath, newPath))
   | "syscallSymlink", A2(DString(target), DString(link)) ->
     Builtins.unitR(ctx, Builtin.syscallSymlink(target, link))
+  | "syscallGetentropy", A1(DInt64(n)) -> Builtins.bytesR(ctx, Builtin.syscallGetentropy(n))
   | "syscallKill", A2(DInt64(pid), DInt64(signal)) ->
     Builtins.unitR(ctx, Builtin.syscallKill(pid, signal))
   | _ -> Builtins.bad(name, args)

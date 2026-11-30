@@ -593,7 +593,8 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
           env = env
           frame = frame
           selfName = None
-          vars = varsOf(pats) })
+          vars = varsOf(pats)
+          returns = None })
   | LetFn(name, recursive, pats, body, rest) ->
     let l =
       Dval.DLambda(
@@ -603,7 +604,8 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
             env = env
             frame = frame
             selfName = if recursive then Some(name) else None
-            vars = varsOf(pats) })
+            vars = varsOf(pats)
+            returns = None })
 
     eval(ctx, frame, Env.EnvBind(name, l, env), rest)
   | Field(record, field) ->
@@ -1057,7 +1059,8 @@ let apply1V(ctx: Ctx, f: Dval, x: Dval): Dval =
   match f with
   | DLambda(l) ->
     match l.vars with
-    | LV1(name) -> returned(eval(ctx, l.frame, Env.EnvBind(name, x, lambdaEnv(l)), l.body))
+    | LV1(name) ->
+      lambdaResult(ctx, l, returned(eval(ctx, l.frame, Env.EnvBind(name, x, lambdaEnv(l)), l.body)))
     | _ -> applyLambda(ctx, l, [ x ])
   | _ -> applyValue(ctx, f, [ x ])
 
@@ -1070,7 +1073,7 @@ let apply2V(ctx: Ctx, f: Dval, x: Dval, y: Dval): Dval =
     match l.vars with
     | LV2(n1, n2) ->
       let env = Env.EnvBind(n2, y, Env.EnvBind(n1, x, lambdaEnv(l)))
-      returned(eval(ctx, l.frame, env, l.body))
+      lambdaResult(ctx, l, returned(eval(ctx, l.frame, env, l.body)))
     | _ -> applyLambda(ctx, l, [ x, y ])
   | _ -> applyValue(ctx, f, [ x, y ])
 
@@ -1095,10 +1098,40 @@ let applyLambda(ctx: Ctx, l: Lambda, args: List<Dval>): Dval =
   let actual = Stdlib.List.length(args)
   if expected == actual then
     match bindLets(l.pats, args, lambdaEnv(l)) with
-    | Ok(env) -> returned(eval(ctx, l.frame, env, l.body))
+    | Ok(env) -> lambdaResult(ctx, l, returned(eval(ctx, l.frame, env, l.body)))
     | Error(s) -> Dval.DStop(s)
   else
     stop(RuntimeError.WrongArgCount(expected, actual))
+
+
+/// <param v>, unless <param l> was passed for a parameter whose result type it doesn't fit.
+let lambdaResult(ctx: Ctx, l: Lambda, v: Dval): Dval =
+  match l.returns with
+  | None -> v
+  | Some((fn, rt)) ->
+    match v with
+    | DStop(_) -> v
+    | _ -> if Types.fitsType(ctx, rt, v) then v else lambdaReturnMismatch(fn, rt, v)
+
+
+let lambdaReturnMismatch(fn: String, rt: TypeRef, v: Dval): Dval =
+  stop(RuntimeError.ReturnTypeMismatch(fn, rt, v))
+
+
+/// <param args> with each lambda passed for one of <param returns>' parameters told its
+/// result type.
+let markLambdas(fn: String, returns: List<(Int64 * TypeRef)>, args: Args): Args =
+  match returns with
+  | [] -> args
+  | [(i, rt), ...rest] ->
+    let marked =
+      argList(args)
+      |> Stdlib.List.indexedMap(fun(j, a) ->
+        match a with
+        | DLambda(l) when j == i -> Dval.DLambda({ l with returns = Some((fn, rt)) })
+        | _ -> a)
+
+    markLambdas(fn, rest, argsOf(marked))
 
 
 let callFn(ctx: Ctx, id: Int64, boundImpls: List<BoundImpl>, args: List<Dval>): R =
@@ -1149,6 +1182,11 @@ let fnTable(entries: List<(Int64 * FnEntry)>): FnTable =
 let enter(ctx: Ctx, entry: FnEntry, boundImpls: List<BoundImpl>, args: Args): Dval =
   let actual = argCount(args)
   if actual == entry.arity then
+    let args =
+      match entry.lambdaReturns with
+      | [] -> args
+      | returns -> markLambdas(entry.hash, returns, args)
+
     match entry.forward with
     | Some(builtin) -> callBuiltin(ctx, builtin, args)
     | None ->
@@ -1249,6 +1287,18 @@ let sameVarChecks(
       |> Stdlib.List.map(fun((_, use)) -> use)
 
     if Stdlib.List.length(mine) >= 2 then Checks.CheckSame(mine, acc) else acc)
+
+
+/// The fn-typed parameters whose result type mentions no type variable.
+let lambdaReturnsOf(
+  params: List<LanguageTools.ProgramTypes.PackageFn.Parameter>)
+  : List<(Int64 * TypeRef)> =
+  params
+  |> Stdlib.List.indexedMap(fun(i, p) ->
+    match p.typ with
+    | TFn(_, ret) -> if Types.hasVariable(ret) then None else Some((i, ret))
+    | _ -> None)
+  |> Stdlib.List.filterMap(fun x -> x)
 
 
 let isVariable(t: TypeRef): Bool =
@@ -1368,11 +1418,16 @@ let callIn(ctx: Ctx, table: BuiltinTable, id: Int64, args: Args): Dval =
 
 /// The gate: a host call runs only if the run's policy allows <param request>. The only caller
 /// of <fn Host.run>; `dark compile`'s effect scan stops here (`Compiler.Access.boundaries`).
-let callHost(ctx: Ctx, name: String, request: Gate.Request, args: Args): Dval =
-  if Gate.allows(ctx.policy, request) then
+let callHost(
+  ctx: Ctx,
+  name: String,
+  request: LanguageTools.Permissions.Gate.Request,
+  args: Args)
+  : Dval =
+  if LanguageTools.Permissions.Gate.allows(ctx.policy, request) then
     fromR(Host.run(ctx, name, args))
   else
-    stop(RuntimeError.NotAllowed(name, Gate.describe(request)))
+    stop(RuntimeError.NotAllowed(name, LanguageTools.Permissions.Gate.describe(request)))
 
 
 /// <param entries>, sorted by id, as a balanced tree.
@@ -1415,15 +1470,36 @@ let inspectValue(ctx: Ctx, v: Dval): Dval =
   | _ ->
     match implFor(ctx, "Darklang.Stdlib.Inspect", "inspect", v) with
     | Some(id) -> callFnArgs(ctx, id, [], Args.A1(v))
-    | None -> Dval.DString(Print.repr(ctx.typeNames, v))
+    | None ->
+      match v with
+      // a case's fields show through their own Inspect impls: `Some(Port(443))`
+      | DEnum(t, caseName, [first, ...rest]) ->
+        let prefix =
+          if Stdlib.List.contains([ "Some", "None", "Ok", "Error" ], caseName) then
+            ""
+          else
+            Print.typeName(ctx.typeNames, t) + "."
+
+        inspectJoined(ctx, [ first, ...rest ], [], prefix + caseName + "(", ")")
+      | _ -> Dval.DString(Print.repr(ctx.typeNames, v))
 
 
 let inspectItems(ctx: Ctx, items: List<Dval>, acc: List<String>): Dval =
+  inspectJoined(ctx, items, acc, "[", "]")
+
+
+let inspectJoined(
+  ctx: Ctx,
+  items: List<Dval>,
+  acc: List<String>,
+  open_: String,
+  close: String)
+  : Dval =
   match items with
-  | [] -> Dval.DString("[" + Stdlib.String.join(Stdlib.List.reverse(acc), ", ") + "]")
+  | [] -> Dval.DString(open_ + Stdlib.String.join(Stdlib.List.reverse(acc), ", ") + close)
   | [x, ...rest] ->
     match inspectValue(ctx, x) with
-    | DString(s) -> inspectItems(ctx, rest, [ s, ...acc ])
+    | DString(s) -> inspectJoined(ctx, rest, [ s, ...acc ], open_, close)
     | other -> other
 
 
@@ -1546,6 +1622,8 @@ let prepare(items: Items, policy: LanguageTools.Permissions.Policy): Ctx =
   let fnIds = Stdlib.Dict.fromList(Stdlib.List.map(fnList, fun((i, f)) -> (hashOf(f.hash), i)))
   let forwards =
     fnList
+    // a fn whose lambdas get result checks keeps its own call
+    |> Stdlib.List.filter(fun((_, f)) -> Stdlib.List.isEmpty(lambdaReturnsOf(f.parameters)))
     |> Stdlib.List.filterMap(fun((i, f)) ->
       forwardsTo(f)
       |> Stdlib.Option.andThen(fun key -> Stdlib.Dict.get(builtinIds, key))
@@ -1593,7 +1671,8 @@ let prepare(items: Items, policy: LanguageTools.Permissions.Policy): Ctx =
               Types.namedHash(names.types, f.returnType) |> Stdlib.Option.withDefault("")
             body =
               Lower.fnBody(names, params, returnsOf(items.wellKnown, names, f.returnType), f.body)
-            forward = Stdlib.Dict.get(forwards, i) |> Stdlib.Option.map(fun((_, b)) -> b) }))
+            forward = Stdlib.Dict.get(forwards, i) |> Stdlib.Option.map(fun((_, b)) -> b)
+            lambdaReturns = lambdaReturnsOf(f.parameters) }))
     |> fnTable
 
   let impls =

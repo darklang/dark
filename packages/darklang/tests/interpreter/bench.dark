@@ -1,6 +1,6 @@
 /// Workloads for timing the interpreter: each runs directly (`dark run`), and through the
 /// Dark interpreter (`Bench.corpus` builds the case).
-module Darklang.Interpreter.Bench
+module Darklang.Interpreter.Tests.Bench
 
 let fib(n: Int64): Int64 =
   if n < 2 then n else fib(n - 1) + fib(n - 2)
@@ -27,7 +27,8 @@ let stdlibWork(n: Int64): Int64 =
   let parts = Stdlib.String.split(text, ",")
   let longest =
     parts
-    |> Stdlib.List.map(fun p -> Stdlib.String.length(Stdlib.String.toUppercase(p)))
+    |> Stdlib.List.map(fun p ->
+      Stdlib.String.length(Stdlib.String.toUppercase(p)))
     |> Stdlib.List.fold(0, fun(acc, l) -> if l > acc then l else acc)
 
   Stdlib.Dict.size(counts) + longest + Stdlib.List.length(parts)
@@ -37,7 +38,9 @@ let stdlibWork(n: Int64): Int64 =
 let partWork(name: String, n: Int64): Int64 =
   let xs = Stdlib.List.range(1, n)
   let words = Stdlib.List.map(Stdlib.List.range(0, 96), fun i -> $"w{i}")
-  let dict = Stdlib.List.fold(words, Dict {}, fun(acc, w) -> Stdlib.Dict.set(acc, w, 0))
+  let dict =
+    Stdlib.List.fold(words, Dict {}, fun(acc, w) -> Stdlib.Dict.set(acc, w, 0))
+
   match name with
   | "map" -> Stdlib.List.length(Stdlib.List.map(xs, fun x -> x))
   | "fold" -> Stdlib.List.fold(xs, 0, fun(acc, x) -> acc + x)
@@ -46,7 +49,8 @@ let partWork(name: String, n: Int64): Int64 =
     Stdlib.List.fold(xs, 0, fun(acc, _x) ->
       acc + (Stdlib.Dict.get(dict, "w5") |> Stdlib.Option.withDefault(0)))
   | "dictset" ->
-    Stdlib.Dict.size(Stdlib.List.fold(xs, dict, fun(acc, x) -> Stdlib.Dict.set(acc, "w5", x)))
+    Stdlib.Dict.size(
+      Stdlib.List.fold(xs, dict, fun(acc, x) -> Stdlib.Dict.set(acc, "w5", x)))
   | _ -> 0
 
 

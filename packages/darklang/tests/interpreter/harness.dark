@@ -1,7 +1,7 @@
 /// Runs a corpus through the interpreter and says, per case, whether it gave what the
 /// F# interpreter gave. Reads the corpus as JSON on stdin, so the same fn runs under the
 /// F# interpreter and as a darkc executable.
-module Darklang.Interpreter.Harness
+module Darklang.Interpreter.Tests.Harness
 
 type Case =
   { name: String
@@ -46,7 +46,9 @@ let runCase(ctx: Ctx, body: Expr): String =
 
 
 let lineFor(index: Int64, c: Case, actual: String): String =
-  let verdict = if Stdlib.String.startsWith(actual, "error") then "error" else actual
+  let verdict =
+    if Stdlib.String.startsWith(actual, "error") then "error" else actual
+
   if verdict == c.expected then
     $"{index}\tsame\t{c.name}"
   else
@@ -57,7 +59,9 @@ let runFrom(ctx: Ctx, cases: List<Case>, index: Int64, from: Int64): Unit =
   match cases with
   | [] -> ()
   | [c, ...rest] ->
-    if index >= from then Stdlib.printLine(lineFor(index, c, runCase(ctx, c.body)))
+    if index >= from then
+      Stdlib.printLine(lineFor(index, c, runCase(ctx, c.body)))
+
     runFrom(ctx, rest, index + 1, from)
 
 
@@ -66,7 +70,8 @@ let main(args: List<String>): Int64 =
   let from =
     args
     |> Stdlib.List.head
-    |> Stdlib.Option.andThen(fun s -> Stdlib.Int64.parse(s) |> Stdlib.Result.toOption)
+    |> Stdlib.Option.andThen(fun s ->
+      Stdlib.Int64.parse(s) |> Stdlib.Result.toOption)
     |> Stdlib.Option.withDefault(0)
 
   match Stdlib.Cli.Stdin.readAll() with
@@ -77,10 +82,14 @@ let main(args: List<String>): Int64 =
     match Stdlib.Json.parse<Corpus>(text) with
     | Ok(corpus) ->
       Stdlib.printLine($"start {Stdlib.List.length(corpus.cases)}")
-      let ctx = Eval.prepare(corpus.items, Gate.allowAll())
+      let ctx =
+        Eval.prepare(corpus.items, LanguageTools.Permissions.Gate.allowAll())
+
       runFrom(ctx, corpus.cases, 0, from)
       Stdlib.printLine($"done {Stdlib.List.length(corpus.cases)}")
       0
     | Error(_) ->
-      Stdlib.printLine("the corpus is not valid JSON for Darklang.Interpreter.Harness.Corpus")
+      Stdlib.printLine(
+        "the corpus is not valid JSON for Darklang.Interpreter.Tests.Harness.Corpus")
+
       1
