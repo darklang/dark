@@ -334,7 +334,9 @@ let traitFind(modules: List<String>, name: String): String =
 /// Traits the interpreter looks impls up in by itself (JSON's own forms).
 let namedTraits(): List<(String * String)> =
   [ ("Darklang.Stdlib.Json.ToJson", traitFind([ "Stdlib", "Json" ], "ToJson"))
-    ("Darklang.Stdlib.Json.FromJson", traitFind([ "Stdlib", "Json" ], "FromJson")) ]
+    ("Darklang.Stdlib.Json.FromJson", traitFind([ "Stdlib", "Json" ], "FromJson"))
+    ("Darklang.Stdlib.Inspect", traitFind([ "Stdlib" ], "Inspect"))
+    ("Darklang.Stdlib.Display", traitFind([ "Stdlib" ], "Display")) ]
 
 
 let walk(exprs: List<PT>): Walk =
