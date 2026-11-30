@@ -279,6 +279,10 @@ type Code =
   /// `Arg(0)`, the most used arg
   | Arg0
 
+  /// `?` in a fn or lambda that returns an Option (<param option>) or a Result: the other kind
+  /// raises
+  | UnwrapAs(operand: Code, option: Bool)
+
 
 type Dval =
   | DUnit

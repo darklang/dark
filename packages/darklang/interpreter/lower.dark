@@ -15,7 +15,25 @@ type TypeRef = LanguageTools.ProgramTypes.TypeReference
 /// The names bound where an expression sits, and the parameters of the fn it is in.
 type Scope =
   { locals: Dict<String, Bool>
-    params: List<String> }
+
+    params: List<String>
+
+    /// "Option" or "Result" when the enclosing fn or lambda returns one; else ""
+    returns: String }
+
+
+/// What a lambda body returns, when its last expression says: "Option", "Result" or "".
+let returnKind(e: PT): String =
+  match e with
+  | ELet(_, _, _, body) -> returnKind(body)
+  | EEnum(_, _, _, caseName, _) ->
+    if caseName == "Some" || caseName == "None" then
+      "Option"
+    else if caseName == "Ok" || caseName == "Error" then
+      "Result"
+    else
+      ""
+  | _ -> ""
 
 
 let hashOf(h: LanguageTools.ProgramTypes.Hash): String =
@@ -456,7 +474,7 @@ let expr(names: Names, scope: Scope, e: PT): Code =
         name,
         recursive,
         pats,
-        expr(names, inner, lbody),
+        expr(names, { inner with returns = returnKind(lbody) }, lbody),
         expr(names, bind(scope, [ name ]), body))
     | _ -> Code.Let(pat, expr(names, scope, value), expr(names, bind(scope, letVars(pat)), body))
   | ERecordFieldAccess(_, record, field) -> Code.Field(expr(names, scope, record), field)
@@ -472,7 +490,12 @@ let expr(names: Names, scope: Scope, e: PT): Code =
         | None -> fail(RuntimeError.ValueNotFound(hashOf(h)))
       | Builtin(b) -> builtinCall(names, "value:" + builtinKey(b.name, b.version), [])
     | Error(_) -> fail(RuntimeError.NameNotResolved(name.originalName))
-  | EUnwrap(_, operand) -> Code.Unwrap(expr(names, scope, operand))
+  | EUnwrap(_, operand) ->
+    let c = expr(names, scope, operand)
+    if scope.returns == "" then
+      Code.Unwrap(c)
+    else
+      Code.UnwrapAs(c, scope.returns == "Option")
   | EIf(_, cond, thenExpr, elseExpr) ->
     let thenCode = expr(names, scope, thenExpr)
     let elseCode = Stdlib.Option.map(elseExpr, fun x -> expr(names, scope, x))
@@ -505,7 +528,8 @@ let expr(names: Names, scope: Scope, e: PT): Code =
       pats,
       expr(
         names,
-        bind(scope, Stdlib.List.flatten(Stdlib.List.map(pats, fun p -> letVars(p)))),
+        { bind(scope, Stdlib.List.flatten(Stdlib.List.map(pats, fun p -> letVars(p)))) with
+            returns = returnKind(body) },
         body))
   | EApply(_, fnExpr, typeArgs, args) ->
     match fnExpr with
@@ -564,10 +588,10 @@ let pipePart(
 
 
 /// <param body>, the body of a fn with <param params>.
-let fnBody(names: Names, params: List<String>, body: PT): Code =
-  expr(names, Scope { locals = Dict {}, params = params }, body)
+let fnBody(names: Names, params: List<String>, returns: String, body: PT): Code =
+  expr(names, Scope { locals = Dict {}, params = params, returns = returns }, body)
 
 
 /// An expression outside any fn.
 let topLevel(names: Names, e: PT): Code =
-  fnBody(names, [], e)
+  fnBody(names, [], "", e)
