@@ -161,27 +161,20 @@ let withLocation(kind: String, req: Request): Response =
       |> json
 
 
-/// Literal single-segment routes come before `/:location`, which matches any of them.
-let handlers(): List<Stdlib.HttpServer.Handler> =
-  let kinds = [ "type", "value", "function" ]
-  let perKind =
-    kinds
-    |> Stdlib.List.map(fun kind ->
-      [ Stdlib.HttpServer.get($"/{kind}/find/:name", fun req -> find(kind, req))
-
-        Stdlib.HttpServer.get($"/{kind}/get/with-location/:hash", fun req ->
-          withLocation(kind, req)) ])
-    |> Stdlib.List.flatten
-
-  Stdlib.List.flatten(
-    [ perKind
-      [ Stdlib.HttpServer.get("/ping", fun _ -> Stdlib.Http.responseWithText(200, "pong"))
-        Stdlib.HttpServer.get("/search", search)
-        Stdlib.HttpServer.get(locationRoute, location) ] ])
-
-
+/// Matched on the path's segments directly: `dark compile` asks the same questions again to
+/// check a kept build, a few hundred at a time.
 let router(req: Request): Response =
-  Stdlib.HttpServer.routeRequest(handlers(), req)
+  let segments =
+    Stdlib.String.split(Stdlib.HttpServer.getPath(req), "/") |> Stdlib.List.filter(fun s -> s != "")
+
+  let isKind = fun kind -> Stdlib.List.contains([ "type", "value", "function" ], kind)
+  match req.method, segments with
+  | "GET", ["ping"] -> Stdlib.Http.responseWithText(200, "pong")
+  | "GET", ["search"] -> search(req)
+  | "GET", [kind, "find", _] when isKind(kind) -> find(kind, req)
+  | "GET", [kind, "get", "with-location", _] when isKind(kind) -> withLocation(kind, req)
+  | "GET", [_] -> location(req)
+  | _ -> Stdlib.Http.notFound()
 
 
 /// `<path> <status> <sha256 of the body>`: what <fn router> answers to a GET of <param target>
