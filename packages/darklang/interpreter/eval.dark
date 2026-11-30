@@ -1696,7 +1696,8 @@ let prepare(items: Items, policy: LanguageTools.Permissions.Policy): Ctx =
         typeNames = Stdlib.Dict.fromList(items.typeNames)
         namedTypes = Stdlib.Dict.fromList(items.wellKnown.types)
         wellKnown = items.wellKnown
-        policy = policy }
+        policy = policy
+        sleeps = true }
 
   // values come deps first, so each one's body sees the values before it
   items.values

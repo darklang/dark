@@ -72,6 +72,7 @@ let rows(): List<EffectRow> =
     row("runtimeTargetArchitecture", plain(Effect.Runtime))
     row("syscallGetpid", plain(Effect.Process))
     row("syscallClockGettime", plain(Effect.Clock))
+    row("syscallNanosleep", plain(Effect.Clock))
     row("uuidGenerate", plain(Effect.Random))
     row("uuidGenerateV7", plain(Effect.Random))
     row("bigIntRandom", plain(Effect.Random))
@@ -290,6 +291,7 @@ let run(ctx: Ctx, name: String, args: Args): R =
   | "runtimeTargetOS", _ -> Ok(Dval.DString(Builtin.runtimeTargetOS()))
   | "runtimeTargetArchitecture", _ -> Ok(Dval.DString(Builtin.runtimeTargetArchitecture()))
   | "syscallGetpid", _ -> Ok(Dval.DInt64(Builtin.syscallGetpid()))
+  | "syscallNanosleep", _ -> Exec.sleep(ctx, args)
   | "syscallClockGettime", A1(DInt64(clock)) ->
     match Builtin.syscallClockGettime(clock) with
     | Ok(b) -> Builtins.okOf(ctx, Dval.DBytes(b))

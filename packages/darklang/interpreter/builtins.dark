@@ -679,7 +679,8 @@ let list(name: String): Builtin =
     (fun(ctx, args) ->
        match args with
        | A2(DList(items), f) ->
-         mapR(ctx, f, items, []) |> Stdlib.Result.map(fun xs -> Dval.DList(xs))
+         Exec.spread(ctx, items, fun(c, xs) -> mapR(c, f, xs, []))
+         |> Stdlib.Result.map(fun xs -> Dval.DList(xs))
        | _ -> bad(name, args))
   | "listIndexedMap" ->
     (fun(ctx, args) ->
@@ -691,13 +692,15 @@ let list(name: String): Builtin =
     (fun(ctx, args) ->
        match args with
        | A2(DList(items), f) ->
-         filterR(ctx, f, items, []) |> Stdlib.Result.map(fun xs -> Dval.DList(xs))
+         Exec.spread(ctx, items, fun(c, xs) -> filterR(c, f, xs, []))
+         |> Stdlib.Result.map(fun xs -> Dval.DList(xs))
        | _ -> bad(name, args))
   | "listFilterMap" ->
     (fun(ctx, args) ->
        match args with
        | A2(DList(items), f) ->
-         filterMapR(ctx, f, items, []) |> Stdlib.Result.map(fun xs -> Dval.DList(xs))
+         Exec.spread(ctx, items, fun(c, xs) -> filterMapR(c, f, xs, []))
+         |> Stdlib.Result.map(fun xs -> Dval.DList(xs))
        | _ -> bad(name, args))
   | "listFold" ->
     (fun(ctx, args) ->
@@ -2348,4 +2351,5 @@ let entries(): List<(String * Builtin)> =
       datas
       streamEntries
       dateEntries
-      byteSearches ])
+      byteSearches
+      Exec.entries() ])

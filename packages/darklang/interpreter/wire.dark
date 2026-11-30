@@ -1,0 +1,249 @@
+/// Values as text, to cross into another process and back: one token per value, joined by a
+/// separator, so encoding is one join and decoding one split. Floats go by their bits, so they
+/// come back exactly. Functions and streams don't cross.
+module Darklang.Interpreter.Wire
+
+let sep(): String =
+  "\u0001"
+
+
+/// a string's text with the separator and the escape char escaped
+let escape(s: String): String =
+  if Stdlib.String.contains(s, "\u0001") || Stdlib.String.contains(s, "\u0002") then
+    s
+    |> Stdlib.String.replaceAll("\u0002", "\u0002b")
+    |> Stdlib.String.replaceAll("\u0001", "\u0002a")
+  else
+    s
+
+
+let unescape(s: String): String =
+  if Stdlib.String.contains(s, "\u0002") then
+    s
+    |> Stdlib.String.replaceAll("\u0002a", "\u0001")
+    |> Stdlib.String.replaceAll("\u0002b", "\u0002")
+  else
+    s
+
+
+let count(n: Int64): String =
+  $"{n}"
+
+
+/// The tokens of <param v> pushed onto <param acc> (latest first); None for a value that can't
+/// cross.
+let push(v: Dval, acc: List<String>): Option<List<String>> =
+  match v with
+  | DUnit -> Some([ "u", ...acc ])
+  | DBool(b) -> Some([ if b then "t" else "f", ...acc ])
+  | DInt8(n) -> Some([ "b" + $"{n}", ...acc ])
+  | DUInt8(n) -> Some([ "B" + $"{n}", ...acc ])
+  | DInt16(n) -> Some([ "h" + $"{n}", ...acc ])
+  | DUInt16(n) -> Some([ "H" + $"{n}", ...acc ])
+  | DInt32(n) -> Some([ "w" + $"{n}", ...acc ])
+  | DUInt32(n) -> Some([ "W" + $"{n}", ...acc ])
+  | DInt64(n) -> Some([ "i" + $"{n}", ...acc ])
+  | DUInt64(n) -> Some([ "I" + $"{n}", ...acc ])
+  | DInt128(n) -> Some([ "q" + $"{n}", ...acc ])
+  | DUInt128(n) -> Some([ "Q" + $"{n}", ...acc ])
+  | DBigInt(n) -> Some([ "n" + $"{n}", ...acc ])
+  | DFloat64(f) ->
+    let b = FloatBits.toBits(FloatBits.float64(), f)
+    Some([ "d" + $"{b}", ...acc ])
+  | DFloat32(f) ->
+    let b = FloatBits.toBits(FloatBits.float64(), Stdlib.Float32.toFloat64(f))
+    Some([ "e" + $"{b}", ...acc ])
+  | DDecimal(d) ->
+    let (unscaled, scale) = Stdlib.Decimal.toParts(d)
+    Some([ "m" + $"{scale}", "n" + $"{unscaled}", ...acc ])
+  | DChar(c) -> Some([ "c" + escape(c), ...acc ])
+  | DString(s) -> Some([ "s" + escape(s), ...acc ])
+  | DDateTime(d) -> Some([ "T" + $"{d}", ...acc ])
+  | DUuid(u) -> Some([ "U" + $"{u}", ...acc ])
+  | DBytes(b) -> Some([ "y" + Stdlib.Base64.encode(b), ...acc ])
+  | DTuple(a, b, rest) ->
+    pushAll([ a, b, ...rest ], [ "(" + count(2 + Stdlib.List.length(rest)), ...acc ])
+  | DList(items) -> pushAll(items, [ "[" + count(Stdlib.List.length(items)), ...acc ])
+  | DDict(entries) ->
+    pushEntries(Stdlib.Dict.toList(entries), [ "{" + count(Stdlib.Dict.size(entries)), ...acc ])
+  | DRecord(typeName, fields) ->
+    pushFields(
+      Stdlib.Dict.toList(fields),
+      [ count(Stdlib.Dict.size(fields)), "R" + typeName, ...acc ])
+  | DEnum(typeName, caseName, fields) ->
+    pushAll(
+      fields,
+      [ count(Stdlib.List.length(fields)), "s" + escape(caseName), "E" + typeName, ...acc ])
+  | _ -> None
+
+
+let pushAll(items: List<Dval>, acc: List<String>): Option<List<String>> =
+  match items with
+  | [] -> Some(acc)
+  | [x, ...rest] ->
+    match push(x, acc) with
+    | Some(acc) -> pushAll(rest, acc)
+    | None -> None
+
+
+let pushEntries(entries: List<(String * (Dval * Dval))>, acc: List<String>): Option<List<String>> =
+  match entries with
+  | [] -> Some(acc)
+  | [(key, (k, v)), ...rest] ->
+    match push(k, [ "s" + escape(key), ...acc ])
+          |> Stdlib.Option.andThen(fun acc -> push(v, acc)) with
+    | Some(acc) -> pushEntries(rest, acc)
+    | None -> None
+
+
+let pushFields(fields: List<(String * Dval)>, acc: List<String>): Option<List<String>> =
+  match fields with
+  | [] -> Some(acc)
+  | [(name, v), ...rest] ->
+    match push(v, [ "s" + escape(name), ...acc ]) with
+    | Some(acc) -> pushFields(rest, acc)
+    | None -> None
+
+
+/// <param v> as text; None when it holds a function or a stream.
+let encode(v: Dval): Option<String> =
+  push(v, [])
+  |> Stdlib.Option.map(fun tokens -> Stdlib.String.join(Stdlib.List.reverse(tokens), sep()))
+
+
+type Step = Result<(Dval * List<String>), String>
+
+
+let num(text: String, parsed: Result<'a, 'e>, make: 'a -> Dval, rest: List<String>): Step =
+  match parsed with
+  | Ok(n) -> Ok((make(n), rest))
+  | Error(_) -> Error("bad number " + text)
+
+
+let int(text: String): Int64 =
+  Stdlib.Int64.parse(text) |> Stdlib.Result.withDefault(0)
+
+
+let bits(text: String): Float64 =
+  FloatBits.fromBits(
+    FloatBits.float64(),
+    Stdlib.UInt64.parse(text) |> Stdlib.Result.withDefault(0u64))
+
+
+let pull(tokens: List<String>): Step =
+  match tokens with
+  | [] -> Error("ran out")
+  | [token, ...rest] ->
+    let tag = Stdlib.String.first(token, 1)
+    let body = Stdlib.String.dropFirst(token, 1)
+    match tag with
+    | "u" -> Ok((Dval.DUnit, rest))
+    | "t" -> Ok((Dval.DBool(true), rest))
+    | "f" -> Ok((Dval.DBool(false), rest))
+    | "b" -> num(body, Stdlib.Int8.parse(body), (fun n -> Dval.DInt8(n)), rest)
+    | "B" -> num(body, Stdlib.UInt8.parse(body), (fun n -> Dval.DUInt8(n)), rest)
+    | "h" -> num(body, Stdlib.Int16.parse(body), (fun n -> Dval.DInt16(n)), rest)
+    | "H" -> num(body, Stdlib.UInt16.parse(body), (fun n -> Dval.DUInt16(n)), rest)
+    | "w" -> num(body, Stdlib.Int32.parse(body), (fun n -> Dval.DInt32(n)), rest)
+    | "W" -> num(body, Stdlib.UInt32.parse(body), (fun n -> Dval.DUInt32(n)), rest)
+    | "i" -> num(body, Stdlib.Int64.parse(body), (fun n -> Dval.DInt64(n)), rest)
+    | "I" -> num(body, Stdlib.UInt64.parse(body), (fun n -> Dval.DUInt64(n)), rest)
+    | "q" -> num(body, Stdlib.Int128.parse(body), (fun n -> Dval.DInt128(n)), rest)
+    | "Q" -> num(body, Stdlib.UInt128.parse(body), (fun n -> Dval.DUInt128(n)), rest)
+    | "n" -> num(body, Stdlib.BigInt.parse(body), (fun n -> Dval.DBigInt(n)), rest)
+    | "d" -> Ok((Dval.DFloat64(bits(body)), rest))
+    | "e" -> Ok((Dval.DFloat32(Stdlib.Float32.fromFloat64(bits(body))), rest))
+    | "m" ->
+      match pull(rest) with
+      | Ok((DBigInt(unscaled), rest)) ->
+        match Stdlib.Decimal.fromParts(unscaled, int(body)) with
+        | Some(d) -> Ok((Dval.DDecimal(d), rest))
+        | None -> Error("bad decimal")
+      | _ -> Error("bad decimal")
+    | "c" -> Ok((Dval.DChar(unescape(body)), rest))
+    | "s" -> Ok((Dval.DString(unescape(body)), rest))
+    | "T" -> num(body, Stdlib.DateTime.parse(body), (fun d -> Dval.DDateTime(d)), rest)
+    | "U" -> num(body, Stdlib.Uuid.parse(body), (fun u -> Dval.DUuid(u)), rest)
+    | "y" -> num(body, Stdlib.Base64.decode(body), (fun b -> Dval.DBytes(b)), rest)
+    | "(" ->
+      match pullN(int(body), rest, []) with
+      | Ok(([a, b, ...more], rest)) -> Ok((Dval.DTuple(a, b, more), rest))
+      | Ok(_) -> Error("bad tuple")
+      | Error(e) -> Error(e)
+    | "[" ->
+      pullN(int(body), rest, [])
+      |> Stdlib.Result.map(fun((items, rest)) -> (Dval.DList(items), rest))
+    | "{" ->
+      pullEntries(int(body), rest, [])
+      |> Stdlib.Result.map(fun((entries, rest)) ->
+        (Dval.DDict(Stdlib.Dict.fromList(entries)), rest))
+    | "R" ->
+      match rest with
+      | [n, ...rest] ->
+        pullFields(int(n), rest, [])
+        |> Stdlib.Result.map(fun((fields, rest)) ->
+          (Dval.DRecord(body, Stdlib.Dict.fromList(fields)), rest))
+      | [] -> Error("ran out")
+    | "E" ->
+      match rest with
+      | [caseName, n, ...rest] ->
+        pullN(int(n), rest, [])
+        |> Stdlib.Result.map(fun((fields, rest)) ->
+          (Dval.DEnum(body, unescape(Stdlib.String.dropFirst(caseName, 1)), fields), rest))
+      | _ -> Error("ran out")
+    | _ -> Error("unknown token " + token)
+
+
+let pullN(
+  n: Int64,
+  tokens: List<String>,
+  acc: List<Dval>)
+  : Result<(List<Dval> * List<String>), String> =
+  if n <= 0 then
+    Ok((Stdlib.List.reverse(acc), tokens))
+  else
+    match pull(tokens) with
+    | Ok((v, rest)) -> pullN(n - 1, rest, [ v, ...acc ])
+    | Error(e) -> Error(e)
+
+
+let pullEntries(
+  n: Int64,
+  tokens: List<String>,
+  acc: List<(String * (Dval * Dval))>)
+  : Result<(List<(String * (Dval * Dval))> * List<String>), String> =
+  if n <= 0 then
+    Ok((Stdlib.List.reverse(acc), tokens))
+  else
+    match tokens with
+    | [key, ...rest] ->
+      match pullN(2, rest, []) with
+      | Ok(([k, v], rest)) ->
+        pullEntries(n - 1, rest, [ (unescape(Stdlib.String.dropFirst(key, 1)), (k, v)), ...acc ])
+      | Ok(_) -> Error("bad entry")
+      | Error(e) -> Error(e)
+    | [] -> Error("ran out")
+
+
+let pullFields(
+  n: Int64,
+  tokens: List<String>,
+  acc: List<(String * Dval)>)
+  : Result<(List<(String * Dval)> * List<String>), String> =
+  if n <= 0 then
+    Ok((Stdlib.List.reverse(acc), tokens))
+  else
+    match tokens with
+    | [name, ...rest] ->
+      match pull(rest) with
+      | Ok((v, rest)) ->
+        pullFields(n - 1, rest, [ (unescape(Stdlib.String.dropFirst(name, 1)), v), ...acc ])
+      | Error(e) -> Error(e)
+    | [] -> Error("ran out")
+
+
+let decode(text: String): Result<Dval, String> =
+  match pull(Stdlib.String.split(text, sep())) with
+  | Ok((v, [])) -> Ok(v)
+  | Ok(_) -> Error("text after the value")
+  | Error(e) -> Error(e)
