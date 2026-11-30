@@ -102,7 +102,10 @@ let corpus(runs: List<(String * Int64)>): String =
           LanguageTools.ProgramTypes.Expr.EInt64(0, n) ])
       |> Stdlib.Option.map(fun body ->
         Harness.Case
-          { name = $"{name}({n})", body = body, expected = $"{run(name, n)}" }))
+          { name = $"{name}({n})"
+            body = body
+            expected = $"{run(name, n)}"
+            expectedText = "" }))
 
   let w = Load.walk(Stdlib.List.map(cases, fun c -> c.body))
   Stdlib.Json.serialize<Harness.Corpus>(

@@ -1,0 +1,316 @@
+/// The errors the interpreter raises, as today's interpreter raises them
+/// (`LanguageTools.RuntimeTypes.RuntimeError.Error`), so `PrettyPrinter` prints them alike.
+module Darklang.Interpreter.Fail
+
+type E = LanguageTools.RuntimeTypes.RuntimeError.Error
+
+
+let rt(v: Dval): LanguageTools.RuntimeTypes.Dval =
+  Convert.toRT(v)
+
+
+let vt(v: Dval): LanguageTools.RuntimeTypes.ValueType =
+  Convert.valueType(v)
+
+
+let uncaught(message: String): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.UncaughtException(message, [])
+
+
+let variableNotFound(name: String): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.VariableNotFound(name)
+
+
+let fnNotFound(hash: String): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.FnNotFound(Convert.fnName(hash))
+
+
+let valueNotFound(hash: String): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.ValueNotFound(
+    LanguageTools.RuntimeTypes.FQValueName.FQValueName.Package(
+      LanguageTools.RuntimeTypes.Hash.Hash(hash)))
+
+
+let typeNotFound(hash: String): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.TypeNotFound(Convert.typeName(hash))
+
+
+let nameNotResolved(name: List<String>): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.ParseTimeNameResolution(
+    name,
+    LanguageTools.RuntimeTypes.NameResolutionError.NotFound)
+
+
+let builtinNotYet(name: String): E =
+  uncaught($"builtin {name} is not in the interpreter's table yet")
+
+
+let builtinArgs(name: String, args: List<Dval>): E =
+  let shown =
+    args
+    |> Stdlib.List.map(fun v -> Print.repr(Dict {}, v))
+    |> Stdlib.String.join(", ")
+
+  uncaught($"builtin {name} can't take ({shown})")
+
+
+/// What a builtin reports as an error of its own: division by zero, an index out of range.
+let builtin(name: String, error: String): E =
+  if error == "Cannot divide by 0" then
+    LanguageTools.RuntimeTypes.RuntimeError.Error.BigInt(
+      LanguageTools.RuntimeTypes.RuntimeError.BigInts.Error.DivideByZeroError)
+  else
+    uncaught(name + ": " + error)
+
+
+let notYet(what: String): E =
+  uncaught("not yet: " + what)
+
+
+let wrongArgCount(expected: Int64, actual: Int64): E =
+  if actual < expected then
+    LanguageTools.RuntimeTypes.RuntimeError.Error.Apply(
+      LanguageTools.RuntimeTypes.RuntimeError.Applications.Error.TooFewArgsForLambda(
+        0,
+        expected,
+        actual))
+  else
+    LanguageTools.RuntimeTypes.RuntimeError.Error.Apply(
+      LanguageTools.RuntimeTypes.RuntimeError.Applications.Error.TooManyArgsForLambda(
+        0,
+        expected,
+        actual))
+
+
+let notAFunction(v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Apply(
+    LanguageTools.RuntimeTypes.RuntimeError.Applications.Error.ExpectedApplicableButNot(
+      vt(v),
+      rt(v)))
+
+
+let conditionNotBool(v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.IfConditionNotBool(rt(v), vt(v))
+
+
+let matchUnmatched(v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Match(
+    LanguageTools.RuntimeTypes.RuntimeError.Matches.Error.MatchUnmatched(rt(v)))
+
+
+let letPatternMismatch(v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Let(
+    LanguageTools.RuntimeTypes.RuntimeError.Lets.Error.PatternDoesNotMatch(
+      rt(v),
+      LanguageTools.RuntimeTypes.LetPattern.LPWildcard))
+
+
+let fieldNotFound(field: String): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Record(
+    LanguageTools.RuntimeTypes.RuntimeError.Records.Error.FieldAccessFieldNotFound(field))
+
+
+let notARecord(v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Record(
+    LanguageTools.RuntimeTypes.RuntimeError.Records.Error.FieldAccessNotRecord(vt(v)))
+
+
+let nonStringInInterpolation(v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.String(
+    LanguageTools.RuntimeTypes.RuntimeError.Strings.Error.NonStringInInterpolation(vt(v), rt(v)))
+
+
+let unwrapNeedsOptionOrResult(v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Unwrap(
+    LanguageTools.RuntimeTypes.RuntimeError.Unwraps.Error.NonOptionOrResult(rt(v)))
+
+
+let statementNotUnit(v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Statement(
+    LanguageTools.RuntimeTypes.RuntimeError.Statements.Error.FirstExpressionMustBeUnit(
+      0,
+      Convert.known(LanguageTools.RuntimeTypes.KnownType.KTUnit),
+      vt(v),
+      rt(v)))
+
+
+let noImpl(trait_: String, _method: String): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Trait(
+    LanguageTools.RuntimeTypes.RuntimeError.Traits.Error.MissingImpl(
+      LanguageTools.RuntimeTypes.FQTraitName.FQTraitName.Package(
+        LanguageTools.RuntimeTypes.Hash.Hash(trait_)),
+      LanguageTools.RuntimeTypes.ValueType.Unknown))
+
+
+let badLiteral(text: String): E =
+  uncaught("bad literal " + text)
+
+
+/// A value of another shape joining a list, a dict or a fold's accumulator.
+let mismatchedData(_expected: String, v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.List(
+    LanguageTools.RuntimeTypes.RuntimeError.Lists.Error.TriedToAddMismatchedData(
+      0s32,
+      LanguageTools.RuntimeTypes.ValueType.Unknown,
+      vt(v),
+      rt(v)))
+
+
+let unsupportedKey(k: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Dict(
+    LanguageTools.RuntimeTypes.RuntimeError.Dicts.Error.UnsupportedKeyType(vt(k), rt(k)))
+
+
+let nanKey(k: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Dict(
+    LanguageTools.RuntimeTypes.RuntimeError.Dicts.Error.NaNKey(rt(k)))
+
+
+/// An effect the run was not given.
+let notAllowed(builtin: String, effect: String): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Condition(
+    $"{builtin} needs {effect}, which this run was not given")
+
+
+let recordFieldMissing(_t: String, field: String): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Record(
+    LanguageTools.RuntimeTypes.RuntimeError.Records.Error.CreationMissingField(field))
+
+
+let recordFieldUnknown(_t: String, field: String): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Record(
+    LanguageTools.RuntimeTypes.RuntimeError.Records.Error.CreationFieldNotExpected(field))
+
+
+let recordFieldDuplicate(_t: String, field: String): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Record(
+    LanguageTools.RuntimeTypes.RuntimeError.Records.Error.CreationDuplicateField(field))
+
+
+let enumCaseUnknown(t: String, caseName: String): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Enum(
+    LanguageTools.RuntimeTypes.RuntimeError.Enums.Error.ConstructionCaseNotFound(
+      Convert.typeName(t),
+      caseName))
+
+
+let enumCaseArity(t: String, caseName: String, expected: Int64, actual: Int64): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Enum(
+    LanguageTools.RuntimeTypes.RuntimeError.Enums.Error.ConstructionWrongNumberOfFields(
+      Convert.typeName(t),
+      caseName,
+      expected,
+      actual))
+
+
+let equalityOfDifferentTypes(left: Dval, right: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.EqualityCheckOnIncompatibleTypes(
+    vt(left),
+    vt(right))
+
+
+let fieldTypeMismatch(_t: String, field: String, expected: TypeRef, v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Record(
+    LanguageTools.RuntimeTypes.RuntimeError.Records.Error.CreationFieldOfWrongType(
+      field,
+      None,
+      Convert.declaredType(expected),
+      vt(v),
+      rt(v)))
+
+
+let notARecordType(t: String): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Record(
+    LanguageTools.RuntimeTypes.RuntimeError.Records.Error.CreationTypeNotRecord(
+      Convert.typeName(t)))
+
+
+let argTypeMismatch(fn: String, index: Int64, param: String, expected: TypeRef, v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Apply(
+    LanguageTools.RuntimeTypes.RuntimeError.Applications.Error.FnParameterNotExpectedType(
+      Convert.fnName(fn),
+      index,
+      param,
+      None,
+      Convert.declaredType(expected),
+      vt(v),
+      rt(v)))
+
+
+let returnTypeMismatch(fn: String, expected: TypeRef, v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Apply(
+    LanguageTools.RuntimeTypes.RuntimeError.Applications.Error.FnResultNotExpectedType(
+      Convert.fnName(fn),
+      None,
+      Convert.declaredType(expected),
+      vt(v),
+      rt(v)))
+
+
+let bigInt(e: LanguageTools.RuntimeTypes.RuntimeError.BigInts.Error): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.BigInt(e)
+
+
+let divideByZero(): E =
+  bigInt(LanguageTools.RuntimeTypes.RuntimeError.BigInts.Error.DivideByZeroError)
+
+
+let zeroModulus(): E =
+  bigInt(LanguageTools.RuntimeTypes.RuntimeError.BigInts.Error.ZeroModulus)
+
+
+let negativeModulus(): E =
+  bigInt(LanguageTools.RuntimeTypes.RuntimeError.BigInts.Error.NegativeModulus)
+
+
+let negativeExponent(): E =
+  bigInt(LanguageTools.RuntimeTypes.RuntimeError.BigInts.Error.NegativeExponent)
+
+
+let outOfRange(kind: LanguageTools.RuntimeTypes.RuntimeError.BigInts.OutOfRangeKind, v: Dval): E =
+  bigInt(LanguageTools.RuntimeTypes.RuntimeError.BigInts.Error.OutOfRange(kind, rt(v)))
+
+
+let shiftCount(count: BigInt): E =
+  outOfRange(
+    LanguageTools.RuntimeTypes.RuntimeError.BigInts.OutOfRangeKind.ShiftCount(2147483647),
+    Dval.DBigInt(count))
+
+
+let floatHasNoInteger(f: Float64): E =
+  outOfRange(
+    LanguageTools.RuntimeTypes.RuntimeError.BigInts.OutOfRangeKind.FloatHasNoInteger,
+    Dval.DFloat64(f))
+
+
+/// A date <param count> units of <param unit> ticks from another, past the range.
+let dateOutOfRange(count: Int64, unit: Int64): E =
+  let kind =
+    if unit == 10000000 then
+      LanguageTools.RuntimeTypes.RuntimeError.BigInts.OutOfRangeKind.DateTimeSeconds
+    else if unit == 10000 then
+      LanguageTools.RuntimeTypes.RuntimeError.BigInts.OutOfRangeKind.DateTimeMilliseconds
+    else
+      LanguageTools.RuntimeTypes.RuntimeError.BigInts.OutOfRangeKind.DateTimeTicks
+
+  outOfRange(kind, Dval.DInt64(count))
+
+
+let cannotSort(v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.List(
+    LanguageTools.RuntimeTypes.RuntimeError.Lists.Error.CannotSort(rt(v)))
+
+
+let fnArgCount(fn: String, expected: Int64, actual: Int64): E =
+  if actual < expected then
+    LanguageTools.RuntimeTypes.RuntimeError.Error.Apply(
+      LanguageTools.RuntimeTypes.RuntimeError.Applications.Error.TooFewArgsForFn(
+        Convert.fnName(fn),
+        expected,
+        actual))
+  else
+    LanguageTools.RuntimeTypes.RuntimeError.Error.Apply(
+      LanguageTools.RuntimeTypes.RuntimeError.Applications.Error.TooManyArgsForFn(
+        Convert.fnName(fn),
+        expected,
+        actual))

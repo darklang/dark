@@ -1,0 +1,11 @@
+/// Error text for the compiled harness, which has no store: today's printer reads it for names
+/// (and its segments reach the current branch), so only errors that carry their own sentence
+/// print in full here.
+module Darklang.Interpreter.Tests.Offline
+
+let describe(_names: Dict<String, String>, e: RuntimeError): String =
+  match e with
+  | UncaughtException(message, _) -> "Uncaught exception: " + message
+  | Condition(message) -> message
+  | VariableNotFound(name) -> $"There is no variable named: {name}"
+  | _ -> "runtime error"

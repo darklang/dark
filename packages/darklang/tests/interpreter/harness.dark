@@ -10,7 +10,10 @@ type Case =
 
     /// what the F# interpreter gives: `pass`, `error` for a test that expects one, or a value
     /// as <fn Print.repr> shows it
-    expected: String }
+    expected: String
+
+    /// the error text an expected-error test expects; "" for the others
+    expectedText: String }
 
 
 type Corpus =
@@ -41,18 +44,22 @@ let passed(v: Dval): Bool =
 let runCase(ctx: Ctx, body: Expr): String =
   match Eval.run(ctx, body) with
   | Ok(v) -> if passed(v) then "pass" else Print.repr(ctx.typeNames, v)
-  | Error(Raise(e)) -> "error: " + Errors.toText(ctx.typeNames, e)
+  | Error(Raise(e)) -> "error: " + ctx.describe(e)
   | Error(Return(v)) -> Print.repr(ctx.typeNames, v)
 
 
+/// `same` or `diff` by verdict; an expected error raised with other text is `same` with a
+/// `text` column, so verdict and text parity can be counted apart.
 let lineFor(index: Int64, c: Case, actual: String): String =
   let verdict =
     if Stdlib.String.startsWith(actual, "error") then "error" else actual
 
-  if verdict == c.expected then
-    $"{index}\tsame\t{c.name}"
-  else
+  if verdict != c.expected then
     $"{index}\tdiff\t{c.name}\t{actual}"
+  else if c.expectedText != "" && actual != "error: " + c.expectedText then
+    $"{index}\tsame\t{c.name}\ttext\t{actual}"
+  else
+    $"{index}\tsame\t{c.name}"
 
 
 let runFrom(ctx: Ctx, cases: List<Case>, index: Int64, from: Int64): Unit =
@@ -66,8 +73,25 @@ let runFrom(ctx: Ctx, cases: List<Case>, index: Int64, from: Int64): Unit =
 
 
 /// `main [from] [real]`: the corpus on stdin, one line per case from case <param from> on. The
-/// clock is a test runner's (moved only by sleeps) unless `real` (for timing workloads).
+/// clock is a test runner's (moved only by sleeps) unless `real` (for timing workloads). Errors
+/// print as `dark` prints them, which reads the store for names.
 let main(args: List<String>): Int64 =
+  runWith(args, fun _names ->
+    (fun e ->
+       PrettyPrinter.RuntimeTypes.RuntimeError.toString(Load.branchId, e)))
+
+
+/// <fn main> for the compiled harness, which has no store: names in error text are the ones
+/// the corpus brings, and values print as the interpreter prints them.
+let mainCompiled(args: List<String>): Int64 =
+  runWith(args, fun names -> (fun e -> Offline.describe(names, e)))
+
+
+/// <param describeWith> makes the error printer from the corpus's type names.
+let runWith(
+  args: List<String>,
+  describeWith: Dict<String, String> -> (RuntimeError -> String))
+  : Int64 =
   let from =
     args
     |> Stdlib.List.head
@@ -83,15 +107,17 @@ let main(args: List<String>): Int64 =
     match Stdlib.Json.parse<Corpus>(text) with
     | Ok(corpus) ->
       Stdlib.printLine($"start {Stdlib.List.length(corpus.cases)}")
+      let prepared =
+        Eval.prepare(corpus.items, LanguageTools.Permissions.Gate.allowAll())
+
       let ctx =
-        { Eval.prepare(
-            corpus.items,
-            LanguageTools.Permissions.Gate.allowAll()) with
+        { prepared with
             testClock =
               if Stdlib.List.contains(args, "real") then
                 None
               else
-                Exec.startTestClock() }
+                Exec.startTestClock()
+            describe = describeWith(prepared.typeNames) }
 
       runFrom(ctx, corpus.cases, 0, from)
       Stdlib.printLine($"done {Stdlib.List.length(corpus.cases)}")
