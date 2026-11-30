@@ -150,4 +150,45 @@ let fns () =
       callEffects = Set.empty
       deprecated = NotDeprecated } ]
 
-let builtins () = Builtin.make [] (fns ())
+/// Copies of the program, each running one function: compiled code (darkc) forks, which the
+/// .NET host can't, so these answer ENOSYS (38) here and callers fall back.
+let private copyOnly name parameters result kt : BuiltInFn =
+  { name = fn name 0
+    typeParams = []
+    parameters = parameters
+    returnType = TypeReference.result result TInt64
+    description =
+      "One operation on forked copies of this program; ENOSYS in the interpreter"
+    fn = (fun _ -> Dval.resultError kt KTInt64 (Dval.dint64 38L))
+    previewable = Impure
+    callEffects = set [ Effect.Concurrency ]
+    deprecated = NotDeprecated }
+
+let private copyFns () : List<BuiltInFn> =
+  let token = Param.make "token" TInt64 "A copy, as runtimeForkStart named it"
+  let waitMs =
+    Param.make "waitMs" TInt64 "How long to wait; -1 for as long as it takes"
+  let optionOf kt =
+    KTCustomType(Dval.optionType (), [ LibExecution.ValueType.known kt ])
+  [ copyOnly
+      "runtimeForkStart"
+      [ Param.makeWithArgs "f" (TFn(NEList.singleton TUnit, TString)) "" [] ]
+      TInt64
+      KTInt64
+    copyOnly
+      "runtimeForkResult"
+      [ token; waitMs ]
+      (TypeReference.option TString)
+      (optionOf KTString)
+    copyOnly
+      "runtimeForkReady"
+      [ Param.make "tokens" (TList TInt64) "Copies"; waitMs ]
+      (TypeReference.option TInt64)
+      (optionOf KTInt64)
+    copyOnly
+      "runtimeForkStop"
+      [ token; Param.make "hard" TBool "SIGKILL rather than SIGTERM" ]
+      TUnit
+      KTUnit ]
+
+let builtins () = Builtin.make [] (fns () @ copyFns ())

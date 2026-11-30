@@ -18,7 +18,7 @@ let blocker(effect: Effect): Option<Blocker> =
   match effect with
   | PackageRead | PackageWrite | TraceRead | TraceWrite | Runtime -> Some(Blocker.NeedsInstance)
   // every executable has these
-  | Stdin | Stdout | Clock | Random | Raise -> None
+  | Stdin | Stdout | Clock | Random | Raise | Concurrency -> None
   | Http
   | HttpServer
   | FileRead
@@ -26,7 +26,6 @@ let blocker(effect: Effect): Option<Blocker> =
   | EnvRead
   | EnvWrite
   | Process
-  | Concurrency
   | Native ->
     Some(Blocker.NotEnforced)
 
