@@ -299,7 +299,7 @@ let run(ctx: Ctx, name: String, args: Args): R =
     | Ok(b) -> Builtins.okOf(ctx, Dval.DBytes(b))
     | Error(e) -> Builtins.errorOf(ctx, Dval.DInt64(e))
   | "uuidGenerate", _ -> Ok(Dval.DUuid(Stdlib.Uuid.generate()))
-  | "uuidGenerateV7", _ -> Ok(Dval.DUuid(Stdlib.Uuid.generateV7()))
+  | "uuidGenerateV7", _ -> Exec.uuidV7(ctx)
   | "bigIntRandom", A2(DBigInt(a), DBigInt(b)) -> Ok(Dval.DBigInt(Stdlib.BigInt.random(a, b)))
   | "runtimeEnvironmentGet", A1(DString(n)) ->
     Ok(
