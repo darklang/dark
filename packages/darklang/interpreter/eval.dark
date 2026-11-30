@@ -1182,14 +1182,17 @@ let fnTable(entries: List<(Int64 * FnEntry)>): FnTable =
 let enter(ctx: Ctx, entry: FnEntry, boundImpls: List<BoundImpl>, args: Args): Dval =
   let actual = argCount(args)
   if actual == entry.arity then
-    let args =
-      match entry.lambdaReturns with
-      | [] -> args
-      | returns -> markLambdas(entry.hash, returns, args)
-
-    match entry.forward with
-    | Some(builtin) -> callBuiltin(ctx, builtin, args)
-    | None ->
+    match entry.kind with
+    | Forwards(builtin) -> callBuiltin(ctx, builtin, args)
+    | Runs ->
+      runBody(
+        ctx,
+        entry,
+        Frame { fn = entry.id, args = args, boundImpls = boundImpls, types = Dict {} },
+        false,
+        entry.checks)
+    | RunsMarking(returns) ->
+      let args = markLambdas(entry.hash, returns, args)
       runBody(
         ctx,
         entry,
@@ -1381,9 +1384,14 @@ let callFnTypedEntry(
   args: List<Dval>)
   : Dval =
   if Stdlib.List.length(args) == entry.arity then
-    match entry.forward with
-    | Some(builtin) -> callBuiltin(ctx, builtin, argsOf(args))
-    | None ->
+    match entry.kind with
+    | Forwards(builtin) -> callBuiltin(ctx, builtin, argsOf(args))
+    | _ ->
+      let args =
+        match entry.kind with
+        | RunsMarking(returns) -> argList(markLambdas(entry.hash, returns, argsOf(args)))
+        | _ -> args
+
       let types = Stdlib.List.zipShortest(entry.typeParams, typeArgs) |> Stdlib.Dict.fromList
       let frame =
         Frame { fn = entry.id, args = argsOf(args), boundImpls = boundImpls, types = types }
@@ -1671,8 +1679,13 @@ let prepare(items: Items, policy: LanguageTools.Permissions.Policy): Ctx =
               Types.namedHash(names.types, f.returnType) |> Stdlib.Option.withDefault("")
             body =
               Lower.fnBody(names, params, returnsOf(items.wellKnown, names, f.returnType), f.body)
-            forward = Stdlib.Dict.get(forwards, i) |> Stdlib.Option.map(fun((_, b)) -> b)
-            lambdaReturns = lambdaReturnsOf(f.parameters) }))
+            kind =
+              match Stdlib.Dict.get(forwards, i) with
+              | Some((_, b)) -> EntryKind.Forwards(b)
+              | None ->
+                match lambdaReturnsOf(f.parameters) with
+                | [] -> EntryKind.Runs
+                | returns -> EntryKind.RunsMarking(returns) }))
     |> fnTable
 
   let impls =
