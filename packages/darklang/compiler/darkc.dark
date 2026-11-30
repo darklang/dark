@@ -17,6 +17,39 @@ let directory(): String =
   $"{home}/.darklang/compiler/{shortPin()}"
 
 
+/// `~/.darklang/compiler`.
+let root(): String =
+  Stdlib.Cli.Path.parent(directory())
+
+
+/// The directories earlier pins left in <param root>, about 1 GB each with their stdlib: named
+/// as <fn directory> names one, and holding a darkc or a prepared stdlib. Symlinks aren't followed.
+let oldPins(root: String): List<String> =
+  Stdlib.Cli.Dir.listRecursive(root)
+  |> Stdlib.Result.withDefault([])
+  |> Stdlib.List.filterMap(fun file ->
+    match Stdlib.String.stripPrefix(file, $"{root}/")
+          |> Stdlib.Option.map(fun rest -> Stdlib.String.split(rest, "/")) with
+    | Some([pin, "darkc"]) -> Some(pin)
+    | Some([pin, "cache", name])
+      when Stdlib.String.startsWith(name, "stdlib-") && Stdlib.String.endsWith(name, ".bin") ->
+      Some(pin)
+    | _ -> None)
+  |> Stdlib.List.unique
+  |> Stdlib.List.filter(fun pin ->
+    pin != shortPin()
+    && Stdlib.String.length(pin) == 9
+    && Stdlib.List.all(Stdlib.String.toList(pin), fun c ->
+      Stdlib.String.contains("0123456789abcdef", Stdlib.String.fromChar(c))))
+
+
+/// Remove <fn oldPins>, and say which went.
+let removeOldPins(root: String): List<String> =
+  oldPins(root)
+  |> Stdlib.List.filter(fun pin ->
+    Stdlib.Result.isOk(Stdlib.Cli.Dir.deleteRecursive($"{root}/{pin}")))
+
+
 let path(): String =
   $"{directory()}/darkc"
 

@@ -322,3 +322,38 @@ test aDevBuildCarriesNoCompiler =
     let target = $"{dir}/darkc"
     (Cli.Compile.unpackEmbedded(target), Stdlib.Cli.File.exists(target)))
   |> Stdlib.Test.equal(Ok((Ok(false), false)))
+
+
+let darkcIn(root: String, name: String): Unit =
+  let _ = Stdlib.Cli.Dir.create($"{root}/{name}")
+  let _ = Stdlib.Cli.File.writeText($"{root}/{name}/darkc", "")
+  ()
+
+
+test onlyOldPinsAreRemoved =
+  Stdlib.Cli.Dir.withTemp(fun root ->
+    darkcIn(root, "111111111")
+    darkcIn(root, Compiler.Darkc.shortPin())
+    darkcIn(root, "notes")
+    darkcIn(root, "ABCDEF123")
+    let _ = Stdlib.Cli.Dir.createRecursive($"{root}/222222222/cache")
+    let _ =
+      Stdlib.Cli.File.writeText($"{root}/222222222/cache/stdlib-x-y.bin", "")
+
+    let _ = Stdlib.Cli.Dir.create($"{root}/333333333")
+    let _ = Stdlib.Cli.File.writeText($"{root}/333333333/mine.txt", "")
+    let _ =
+      Stdlib.Cli.File.createSymlink($"{root}/111111111", $"{root}/444444444")
+
+    let removed = Stdlib.List.sort(Compiler.Darkc.removeOldPins(root))
+    let _ = Stdlib.Cli.File.delete($"{root}/444444444")
+    (
+      removed,
+      Stdlib.List.sort(
+        Stdlib.Cli.Dir.list(root) |> Stdlib.Result.withDefault([]))))
+  |> Stdlib.Test.equal(
+    Ok(
+      (
+        [ "111111111", "222222222" ],
+        Stdlib.List.sort(
+          [ "333333333", "ABCDEF123", Compiler.Darkc.shortPin(), "notes" ]))))

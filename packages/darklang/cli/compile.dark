@@ -157,6 +157,18 @@ let lowDiskMessage(): Option<String> =
   | _ -> None
 
 
+let removeOldCompilers(verbosity: Int64): Unit =
+  let root = Compiler.Darkc.root()
+  match Compiler.Darkc.removeOldPins(root) with
+  | [] -> ()
+  | removed ->
+    if verbosity >= 0 then
+      Stdlib.printErrorLine(
+        $"Removed {Text.plural(Stdlib.List.length(removed), "old compiler")} from {root}: {Stdlib.String.join(removed, ", ")}.")
+    else
+      ()
+
+
 /// The compiler, written out if it isn't here yet, and whether this compile prepares its stdlib.
 let ready(verbosity: Int64): Result<Bool, String> =
   let preparingStdlib = Stdlib.Bool.not(Compiler.Darkc.stdlibPrepared())
@@ -168,6 +180,7 @@ let ready(verbosity: Int64): Result<Bool, String> =
     let path = Compiler.Darkc.path()
     locate(Stdlib.Cli.File.exists(path), fun () -> unpackEmbedded(path))
     |> Stdlib.Result.andThen(fun _ ->
+      removeOldCompilers(verbosity)
       if preparingStdlib && Stdlib.Bool.not(confirmFirstCompile(verbosity)) then
         Error("Not compiling.")
       else
