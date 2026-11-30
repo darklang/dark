@@ -62,3 +62,72 @@ let summary(args: List<String>): Int64 =
 
 let rangeText(r: LanguageTools.Parser.Range): String =
   $"{r.start.row}:{r.start.column}-{r.end_.row}:{r.end_.column}"
+
+
+/// A file for `trees` and `builtinTrees`, which read a JSON list of them on stdin.
+type Source =
+  { path: String
+    source: String }
+
+
+type Diagnostic =
+  { range: LanguageTools.Parser.Range
+    message: String }
+
+
+type Parsed =
+  { tree: Option<WrittenTypes.ParsedFile>
+    diagnostics: List<Diagnostic> }
+
+
+let parsedLine(
+  path: String,
+  result: (Option<WrittenTypes.ParsedFile> * List<(LanguageTools.Parser.Range * String)>))
+  : String =
+  let (tree, diagnostics) = result
+  let parsed =
+    Parsed
+      { tree = tree
+        diagnostics = Stdlib.List.map(diagnostics, fun((r, m)) -> Diagnostic { range = r, message = m }) }
+  $"{path}\t{Stdlib.Json.serialize<Parsed>(parsed)}"
+
+
+/// `Parity.kindFor`, as the parser's own `Kind`.
+let kindForPath(path: String): Dark.Kind =
+  if Stdlib.String.contains(path, "packages/") then Dark.Kind.Package else Dark.Kind.Script
+
+
+let eachSource(f: Source -> Unit): Int64 =
+  match Stdlib.Cli.Stdin.readAll() with
+  | Ok(text) ->
+    match Stdlib.Json.parse<List<Source>>(text) with
+    | Ok(sources) ->
+      Stdlib.List.iter(sources, f)
+      0
+    | Error(_) ->
+      Stdlib.printLine("stdin is not a JSON list of Bench.Source")
+      1
+  | Error(_) -> 1
+
+
+/// Each file on stdin as a line: its path, a tab, and the Dark parser's tree and diagnostics
+/// as JSON. Compiled or interpreted, it should print what `builtinTrees` prints.
+let trees(args: List<String>): Int64 =
+  eachSource(fun s -> Stdlib.printLine(parsedLine(s.path, Dark.parseAs(kindForPath(s.path), s.source))))
+
+
+/// `trees`, from `Builtin.parse`.
+let builtinTrees(args: List<String>): Int64 =
+  eachSource(fun s -> Stdlib.printLine(parsedLine(s.path, Builtin.parse(Parity.kindFor(s.path), s.source))))
+
+
+/// Parse each file on stdin once and print the ms it took, then the total.
+let timeAll(args: List<String>): Int64 =
+  let t0 = Stdlib.DateTime.now()
+  let status =
+    eachSource(fun s ->
+      let t = Stdlib.DateTime.now()
+      let _ = Dark.parseAs(kindForPath(s.path), s.source)
+      Stdlib.printLine($"{Stdlib.DateTime.subtractMs(Stdlib.DateTime.now(), t)}ms {s.path}"))
+  Stdlib.printLine($"total {Stdlib.DateTime.subtractMs(Stdlib.DateTime.now(), t0)}ms")
+  status

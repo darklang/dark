@@ -28,18 +28,37 @@ let lexDiagnostic(d: Lexer.Diagnostic): Core.Diagnostic =
       fix = lexFix(d) }
 
 
+/// What a source is parsed as: `LanguageTools.Parser.FileKind`, as the parser's own type, so
+/// compiled code doesn't depend on which cases darkc's copy of `FileKind` has.
+type Kind =
+  | Script
+  | Package
+  | PartialSave
+
+
+let kindOf(kind: LanguageTools.Parser.FileKind): Kind =
+  match kind with
+  | Script -> Kind.Script
+  | Package -> Kind.Package
+  | PackagePartialSave -> Kind.PartialSave
+
+
 let parseWith(kind: LanguageTools.Parser.FileKind, code: String): Parsed =
+  parseKind(kindOf(kind), code)
+
+
+let parseKind(kind: Kind, code: String): Parsed =
   let scope =
     match kind with
     | Script -> Decls.ItemScope.Script
     | Package -> Decls.ItemScope.Module
-    | PackagePartialSave -> Decls.ItemScope.Module
+    | PartialSave -> Decls.ItemScope.Module
   let lexed = Lexer.lex(code)
   let inp = Core.Input { tokens = lexed.tokens, count = Stdlib.List.length(lexed.tokens) }
   let lexDiagnostics = Stdlib.List.map(lexed.diagnostics, fun d -> lexDiagnostic(d))
   let partialSave =
     match kind with
-    | PackagePartialSave -> Stdlib.Option.Option.Some(lexDiagnostics)
+    | PartialSave -> Stdlib.Option.Option.Some(lexDiagnostics)
     | _ -> Stdlib.Option.Option.None
   let (items, exprs, parseDiagnostics) = Decls.parseTokensSaving(lexed.tokens, scope, partialSave, 0)
   let fileRange =
@@ -71,5 +90,10 @@ let parse(
   kind: LanguageTools.Parser.FileKind,
   code: String)
   : (Option<WrittenTypes.ParsedFile> * List<(Range * String)>) =
-  let r = parseWith(kind, code)
+  parseAs(kindOf(kind), code)
+
+
+/// `parse`, for a <param kind> of the parser's own.
+let parseAs(kind: Kind, code: String): (Option<WrittenTypes.ParsedFile> * List<(Range * String)>) =
+  let r = parseKind(kind, code)
   (r.parsed, Stdlib.List.map(r.diagnostics, fun d -> (d.range, d.message)))
