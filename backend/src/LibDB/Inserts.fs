@@ -481,6 +481,7 @@ let private insertCheckedOps
   // through here, and by `insertBundledOps`. Placeholder hashes are main's question; a branch
   // repairs them before a merge.
   let reserved = if reservedOwnersAllowed then None else reservedOwnerViolation ops
+  let reserved = reserved |> Option.orElse (OpValidation.kernelCallViolation ops)
   let violation =
     (if branch.IsMain then
        Option.orElse (placeholderHashViolation ops) reserved

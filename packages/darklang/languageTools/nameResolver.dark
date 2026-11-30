@@ -373,4 +373,15 @@ module FnName =
     | Unresolved(_range, given) ->
       match tryResolveTraitMethod(ctx, given) with
       | Some(nr) -> nr
-      | None -> resolveGenericName(ctx, name, tryResolve)
+      | None ->
+        // `Builtin.syscallX` resolves only in Stdlib.Cli.Posix and the modules inside it
+        let inPosix =
+          Stdlib.List.take(Stdlib.List.prepend(ctx.currentModule, ctx.owner), 4)
+          == [ "Darklang", "Stdlib", "Cli", "Posix" ]
+
+        resolveGenericName(ctx, name, fun(pm, branchId, n) ->
+          let kernelCall = n.modules == [ "Builtin" ] && Stdlib.String.startsWith(n.name, "syscall")
+          if inPosix || Stdlib.Bool.not(kernelCall) then
+            tryResolve(pm, branchId, n)
+          else
+            Error())
