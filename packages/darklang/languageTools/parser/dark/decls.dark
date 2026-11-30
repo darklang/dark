@@ -268,7 +268,7 @@ let enumField(inp: Input, st: St, p: Core.Parser<Types.TypeReference>): (Written
       { range = Core.span(lblR, Types.typeRange(typ))
         typ = typ
         label = Stdlib.Option.Option.Some((lblR, lbl))
-        description = ""
+        description = Core.docOf(inp, i)
         symbolColon = Stdlib.Option.Option.Some(Core.rng(inp, i + 1)) },
      st1)
   | _ ->
@@ -277,7 +277,7 @@ let enumField(inp: Input, st: St, p: Core.Parser<Types.TypeReference>): (Written
       { range = Types.typeRange(typ)
         typ = typ
         label = Stdlib.Option.Option.None
-        description = ""
+        description = Core.docOf(inp, i)
         symbolColon = Stdlib.Option.Option.None },
      st1)
 
