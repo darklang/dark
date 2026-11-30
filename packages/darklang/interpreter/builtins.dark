@@ -373,46 +373,74 @@ let merge(xs: List<Dval>, ys: List<Dval>, cmp: (Dval, Dval) -> Int64, acc: List<
       merge(xr, ys, cmp, [ x, ...acc ])
 
 
-let int64s(items: List<Dval>, acc: List<Int64>): Option<List<Int64>> =
+/// Int64s as a chain, which the sort below walks and builds with less work than a `List`.
+type Ints =
+  | INil
+  | ICons(Int64, Ints)
+
+
+type Runs =
+  | RNil
+  | RCons(Ints, Runs)
+
+
+/// One run per item, or None if an item is not an Int64.
+let intRuns(items: List<Dval>, acc: Runs): Option<Runs> =
   match items with
-  | [] -> Some(Stdlib.List.reverse(acc))
-  | [DInt64(n), ...rest] -> int64s(rest, [ n, ...acc ])
+  | [] -> Some(acc)
+  | [DInt64(n), ...rest] -> intRuns(rest, Runs.RCons(Ints.ICons(n, Ints.INil), acc))
   | _ -> None
 
 
-/// Bottom-up merge sort of Int64s: runs of one, merged in pairs until one is left. Stable.
-let sortInts(xs: List<Int64>): List<Int64> =
-  mergeAllInts(Stdlib.List.map(xs, fun x -> [ x ]))
+/// <param xs> reversed onto <param acc>.
+let pushInts(xs: Ints, acc: Ints): Ints =
+  match xs with
+  | INil -> acc
+  | ICons(x, rest) -> pushInts(rest, Ints.ICons(x, acc))
 
 
-let mergeAllInts(runs: List<List<Int64>>): List<Int64> =
+/// Two runs merged; <param up> says they ascend, and the result runs the other way.
+let mergeInts(up: Bool, xs: Ints, ys: Ints, acc: Ints): Ints =
+  match xs with
+  | INil -> pushInts(ys, acc)
+  | ICons(x, xr) ->
+    match ys with
+    | INil -> pushInts(xs, acc)
+    | ICons(y, yr) ->
+      if y < x == up then
+        mergeInts(up, xs, yr, Ints.ICons(y, acc))
+      else
+        mergeInts(up, xr, ys, Ints.ICons(x, acc))
+
+
+/// Each pair of runs merged; a run left over is reversed, so all runs turn the same way.
+let mergePairsInts(up: Bool, runs: Runs, acc: Runs): Runs =
   match runs with
-  | [] -> []
-  | [one] -> one
-  | _ -> mergeAllInts(mergePairsInts(runs, []))
+  | RNil -> acc
+  | RCons(a, RNil) -> Runs.RCons(pushInts(a, Ints.INil), acc)
+  | RCons(a, RCons(b, rest)) ->
+    mergePairsInts(up, rest, Runs.RCons(mergeInts(up, a, b, Ints.INil), acc))
 
 
-let mergePairsInts(runs: List<List<Int64>>, acc: List<List<Int64>>): List<List<Int64>> =
+/// Bottom-up merge sort: each pass merges pairs of runs and flips their direction. The
+/// result descends.
+let sortRuns(up: Bool, runs: Runs): Ints =
   match runs with
-  | [a, b, ...rest] -> mergePairsInts(rest, [ mergeInts(a, b, []), ...acc ])
-  | [a] -> Stdlib.List.reverse([ a, ...acc ])
-  | [] -> Stdlib.List.reverse(acc)
+  | RNil -> Ints.INil
+  | RCons(one, RNil) -> if up then pushInts(one, Ints.INil) else one
+  | _ -> sortRuns(Stdlib.Bool.not(up), mergePairsInts(up, runs, Runs.RNil))
 
 
-let mergeInts(xs: List<Int64>, ys: List<Int64>, acc: List<Int64>): List<Int64> =
-  match xs, ys with
-  | [], _ -> Stdlib.List.concat(Stdlib.List.reverse(acc), ys)
-  | _, [] -> Stdlib.List.concat(Stdlib.List.reverse(acc), xs)
-  | [x, ...xr], [y, ...yr] ->
-    if y < x then
-      mergeInts(xs, yr, [ y, ...acc ])
-    else
-      mergeInts(xr, ys, [ x, ...acc ])
+/// <param xs>, descending, as an ascending list of values.
+let intsToList(xs: Ints, acc: List<Dval>): List<Dval> =
+  match xs with
+  | INil -> acc
+  | ICons(x, rest) -> intsToList(rest, [ Dval.DInt64(x), ...acc ])
 
 
 let sortValues(items: List<Dval>): List<Dval> =
-  match int64s(items, []) with
-  | Some(ns) -> Stdlib.List.map(sortInts(ns), fun n -> Dval.DInt64(n))
+  match intRuns(items, Runs.RNil) with
+  | Some(runs) -> intsToList(sortRuns(true, runs), [])
   | None -> sortDvals(items, fun(a, b) -> compare(a, b))
 
 
@@ -435,7 +463,7 @@ let mapR(ctx: Ctx, f: Dval, items: List<Dval>, acc: List<Dval>): Result<List<Dva
   match items with
   | [] -> Ok(Stdlib.List.reverse(acc))
   | [x, ...rest] ->
-    let y = (Eval.apply(ctx, f, [ x ]))?
+    let y = (Eval.apply1(ctx, f, x))?
     mapR(ctx, f, rest, [ y, ...acc ])
 
 
@@ -449,7 +477,7 @@ let indexedMapR(
   match items with
   | [] -> Ok(Stdlib.List.reverse(acc))
   | [x, ...rest] ->
-    let y = (Eval.apply(ctx, f, [ Dval.DInt64(i), x ]))?
+    let y = (Eval.apply2(ctx, f, Dval.DInt64(i), x))?
     indexedMapR(ctx, f, rest, i + 1, [ y, ...acc ])
 
 
@@ -457,7 +485,7 @@ let filterR(ctx: Ctx, f: Dval, items: List<Dval>, acc: List<Dval>): Result<List<
   match items with
   | [] -> Ok(Stdlib.List.reverse(acc))
   | [x, ...rest] ->
-    let keep = (Eval.apply(ctx, f, [ x ]))?
+    let keep = (Eval.apply1(ctx, f, x))?
     match keep with
     | DBool(true) -> filterR(ctx, f, rest, [ x, ...acc ])
     | DBool(false) -> filterR(ctx, f, rest, acc)
@@ -468,7 +496,7 @@ let filterMapR(ctx: Ctx, f: Dval, items: List<Dval>, acc: List<Dval>): Result<Li
   match items with
   | [] -> Ok(Stdlib.List.reverse(acc))
   | [x, ...rest] ->
-    let r = (Eval.apply(ctx, f, [ x ]))?
+    let r = (Eval.apply1(ctx, f, x))?
     match r with
     | DEnum(_, caseName, fields) ->
       match fields with
@@ -485,7 +513,7 @@ let foldR(ctx: Ctx, f: Dval, items: List<Dval>, acc: Dval): R =
   match items with
   | [] -> Ok(acc)
   | [x, ...rest] ->
-    let next = (Eval.apply(ctx, f, [ acc, x ]))?
+    let next = (Eval.apply2(ctx, f, acc, x))?
     foldR(ctx, f, rest, next)
 
 
@@ -493,7 +521,7 @@ let findFirstR(ctx: Ctx, f: Dval, items: List<Dval>): R =
   match items with
   | [] -> Ok(Eval.none(ctx))
   | [x, ...rest] ->
-    let found = (Eval.apply(ctx, f, [ x ]))?
+    let found = (Eval.apply1(ctx, f, x))?
     match found with
     | DBool(true) -> Ok(Eval.some(ctx, x))
     | DBool(false) -> findFirstR(ctx, f, rest)
@@ -504,7 +532,7 @@ let anyR(ctx: Ctx, f: Dval, items: List<Dval>): R =
   match items with
   | [] -> bool(false)
   | [x, ...rest] ->
-    let found = (Eval.apply(ctx, f, [ x ]))?
+    let found = (Eval.apply1(ctx, f, x))?
     match found with
     | DBool(true) -> bool(true)
     | DBool(false) -> anyR(ctx, f, rest)
@@ -520,7 +548,7 @@ let map2R(
   : Result<List<Dval>, Stop> =
   match xs, ys with
   | [x, ...xr], [y, ...yr] ->
-    let z = (Eval.apply(ctx, f, [ x, y ]))?
+    let z = (Eval.apply2(ctx, f, x, y))?
     map2R(ctx, f, xr, yr, [ z, ...acc ])
   | _ -> Ok(Stdlib.List.reverse(acc))
 
@@ -690,7 +718,7 @@ let dictCallR(
   match entries with
   | [] -> Ok(Dval.DDict(acc))
   | [(key, (k, v)), ...rest] ->
-    let r = (Eval.apply(ctx, f, [ k, v ]))?
+    let r = (Eval.apply2(ctx, f, k, v))?
     if name == "dictMap" then
       dictCallR(ctx, name, f, rest, Stdlib.Dict.set(acc, key, (k, r)))
     else
@@ -1014,13 +1042,15 @@ let data(ctx: Ctx, name: String, args: List<Dval>): R =
     |> Dval.DBytes
     |> Result.Ok
   | "bytesConcat", [DList(items)] ->
-    let all = Stdlib.List.fold(items, Some([]), fun(acc, item) ->
+    // pieces gathered last first and flattened once: concatenating as it goes is quadratic
+    let pieces = Stdlib.List.fold(items, Some([]), fun(acc, item) ->
       match acc, item with
-      | Some(bs), DBytes(b) -> Some(Stdlib.List.concat(bs, Stdlib.Bytes.toList(b)))
+      | Some(ps), DBytes(b) -> Some([ Stdlib.Bytes.toList(b), ...ps ])
       | _ -> None)
 
-    match all with
-    | Some(bs) -> Ok(Dval.DBytes(Stdlib.Bytes.fromList(bs)))
+    match pieces with
+    | Some(ps) ->
+      Ok(Dval.DBytes(Stdlib.Bytes.fromList(Stdlib.List.flatten(Stdlib.List.reverse(ps)))))
     | None -> bad(name, args)
   | "value:bytesEmpty", [] -> Ok(Dval.DBytes(Stdlib.Bytes.fromList([])))
   | "scmCurrentBranch", _ ->
@@ -1273,7 +1303,7 @@ let bytesSearch(ctx: Ctx, name: String, args: List<Dval>): R =
         Stdlib.Float32.fromFloat64(
           FloatBits.fromBits(FloatBits.float32(), Stdlib.UInt32.toUInt64(b)))))
   | "applicableTryApply", [f, arg] ->
-    match Eval.apply(ctx, f, [ arg ]) with
+    match Eval.apply1(ctx, f, arg) with
     | Ok(v) -> Ok(Eval.ok(ctx, v))
     | Error(Return(v)) -> Ok(Eval.ok(ctx, v))
     | Error(Raise(e)) -> Ok(Eval.error(ctx, Dval.DString(Errors.toText(ctx.typeNames, e))))
@@ -1287,20 +1317,20 @@ let streamNext(ctx: Ctx, s: Stream): Result<Option<(Dval * Stream)>, Stop> =
   | SList([]) -> Ok(None)
   | SList([x, ...rest]) -> Ok(Some((x, Stream.SList(rest))))
   | SUnfold(seed, step) ->
-    let r = (Eval.apply(ctx, step, [ seed ]))?
+    let r = (Eval.apply1(ctx, step, seed))?
     match r with
     | DEnum(_, "Some", [DTuple(a, next, [])]) -> Ok(Some((a, Stream.SUnfold(next, step))))
     | _ -> Ok(None)
   | SMap(inner, f) ->
     match (streamNext(ctx, inner))? with
     | Some((x, rest)) ->
-      let y = (Eval.apply(ctx, f, [ x ]))?
+      let y = (Eval.apply1(ctx, f, x))?
       Ok(Some((y, Stream.SMap(rest, f))))
     | None -> Ok(None)
   | SFilter(inner, p) ->
     match (streamNext(ctx, inner))? with
     | Some((x, rest)) ->
-      let keep = (Eval.apply(ctx, p, [ x ]))?
+      let keep = (Eval.apply1(ctx, p, x))?
       match keep with
       | DBool(true) -> Ok(Some((x, Stream.SFilter(rest, p))))
       | DBool(false) -> streamNext(ctx, Stream.SFilter(rest, p))

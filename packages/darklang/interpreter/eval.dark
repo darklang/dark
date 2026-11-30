@@ -1,7 +1,5 @@
 module Darklang.Interpreter.Eval
 
-type Env = Dict<String, Dval>
-
 type R = Result<Dval, Stop>
 
 
@@ -10,7 +8,67 @@ let raise(e: RuntimeError): Result<'a, Stop> =
 
 
 let emptyFrame(): Frame =
-  Frame { fn = None, args = [], boundImpls = [], types = Dict {} }
+  Frame { fn = -1, args = Args.A0, boundImpls = [], types = Dict {} }
+
+
+let argsOf(vs: List<Dval>): Args =
+  match vs with
+  | [] -> Args.A0
+  | [a] -> Args.A1(a)
+  | [a, b] -> Args.A2(a, b)
+  | [a, b, c] -> Args.A3(a, b, c)
+  | _ -> Args.AN(vs)
+
+
+let argList(args: Args): List<Dval> =
+  match args with
+  | A0 -> []
+  | A1(a) -> [ a ]
+  | A2(a, b) -> [ a, b ]
+  | A3(a, b, c) -> [ a, b, c ]
+  | AN(vs) -> vs
+  | AStop(_) -> []
+
+
+let argCount(args: Args): Int64 =
+  match args with
+  | A0 -> 0
+  | A1(_) -> 1
+  | A2(_, _) -> 2
+  | A3(_, _, _) -> 3
+  | AN(vs) -> Stdlib.List.length(vs)
+  | AStop(_) -> 0
+
+
+let noArg(i: Int64): Dval =
+  Dval.DStop(Stop.Raise(RuntimeError.VariableNotFound($"arg {i}")))
+
+
+let argAt(args: Args, i: Int64): Dval =
+  match args with
+  | A1(a) -> if i == 0 then a else noArg(i)
+  | A2(a, b) ->
+    if i == 0 then
+      a
+    else if i == 1 then
+      b
+    else
+      noArg(i)
+  | A3(a, b, c) ->
+    if i == 0 then
+      a
+    else if i == 1 then
+      b
+    else if i == 2 then
+      c
+    else
+      noArg(i)
+  | AN(vs) ->
+    match Stdlib.List.getAt(vs, i) with
+    | Some(v) -> v
+    | None -> noArg(i)
+  | A0 -> noArg(i)
+  | AStop(s) -> s
 
 
 let some(ctx: Ctx, v: Dval): Dval =
@@ -43,7 +101,7 @@ let resolveAlias(ctx: Ctx, hash: String): String =
 
 let bindLet(pat: LetPattern, v: Dval, env: Env): Result<Env, Stop> =
   match pat with
-  | LPVariable(_, name) -> Ok(Stdlib.Dict.set(env, name, v))
+  | LPVariable(_, name) -> Ok(Env.EnvBind(name, v, env))
   | LPWildcard(_) -> Ok(env)
   | LPUnit(_) ->
     match v with
@@ -77,7 +135,7 @@ let floatMatches(sign: LanguageTools.Sign, whole: String, fraction: String, f: F
 
 let bindMatch(pat: MatchPattern, v: Dval, env: Env): Option<Env> =
   match pat with
-  | MPVariable(_, name) -> Some(Stdlib.Dict.set(env, name, v))
+  | MPVariable(_, name) -> Some(Env.EnvBind(name, v, env))
   | MPUnit(_) ->
     match v with
     | DUnit -> Some(env)
@@ -180,7 +238,7 @@ let bindMatch(pat: MatchPattern, v: Dval, env: Env): Option<Env> =
     | _ -> None
   | MPOr(_, pats) -> bindFirst(pats, v, env)
   | MPAs(_, inner, name) ->
-    bindMatch(inner, v, env) |> Stdlib.Option.map(fun e -> Stdlib.Dict.set(e, name, v))
+    bindMatch(inner, v, env) |> Stdlib.Option.map(fun e -> Env.EnvBind(name, v, e))
   | MPRecord(_, fields) ->
     match v with
     | DRecord(_, values) -> bindFields(fields, values, env)
@@ -291,103 +349,148 @@ let dictAdd(
 
 
 // -- evaluation --
+// eval gives a value, or `DStop` when evaluation stopped (an error, or `?`): a `Result` per
+// node costs an allocation per node compiled, which is most of what a node costs.
 
-let eval(ctx: Ctx, frame: Frame, env: Env, code: Code): R =
+let stop(e: RuntimeError): Dval =
+  Dval.DStop(Stop.Raise(e))
+
+
+let fromR(r: R): Dval =
+  match r with
+  | Ok(v) -> v
+  | Error(s) -> Dval.DStop(s)
+
+
+let toR(v: Dval): R =
+  match v with
+  | DStop(s) -> Error(s)
+  | _ -> Ok(v)
+
+
+let local(env: Env, name: String): Dval =
+  match env with
+  | EnvBind(n, v, rest) -> if n == name then v else local(rest, name)
+  | EnvEnd -> stop(RuntimeError.VariableNotFound(name))
+
+
+let eval(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
   match code with
-  | Const(v) -> Ok(v)
-  | Local(name) ->
-    match Stdlib.Dict.get(env, name) with
-    | Some(v) -> Ok(v)
-    | None -> raise(RuntimeError.VariableNotFound(name))
-  | Arg(i) ->
-    match Stdlib.List.getAt(frame.args, i) with
-    | Some(v) -> Ok(v)
-    | None -> raise(RuntimeError.VariableNotFound($"arg {i}"))
+  | Const(v) -> v
+  | Local(name) -> local(env, name)
+  | Arg(i) -> argAt(frame.args, i)
   | CallBuiltin(id, args) ->
-    let vs = (evalAll(ctx, frame, env, args))?
-    callBuiltin(ctx, id, vs)
+    match evalAll(ctx, frame, env, args) with
+    | Ok(vs) -> callBuiltin(ctx, id, vs)
+    | Error(s) -> Dval.DStop(s)
   | Arith(op, id, l, r) ->
-    let a = (eval(ctx, frame, env, l))?
-    let b = (eval(ctx, frame, env, r))?
-    match a, b with
-    // `%` only for a positive divisor here: the table raises for the others, as F# does
-    | DInt64(x), DInt64(y) ->
+    let a = eval(ctx, frame, env, l)
+    match a with
+    | DStop(_) -> a
+    | _ ->
+      let b = eval(ctx, frame, env, r)
+      match a, b with
+      // `%` only for a positive divisor here: the table raises for the others, as F# does
+      | DInt64(x), DInt64(y) ->
+        if op != 7 || y > 0 then int64Op(op, x, y) else callBuiltin(ctx, id, [ a, b ])
+      | DFloat64(x), DFloat64(y) ->
+        if op != 7 then float64Op(op, x, y) else callBuiltin(ctx, id, [ a, b ])
+      | _, DStop(_) -> b
+      | _ -> callBuiltin(ctx, id, [ a, b ])
+  | ArithInt(op, id, l, y) ->
+    let a = eval(ctx, frame, env, l)
+    match a with
+    | DInt64(x) ->
       if op != 7 || y > 0 then
-        Ok(int64Op(op, x, y))
+        int64Op(op, x, y)
       else
-        callBuiltin(ctx, id, [ a, b ])
-    | DFloat64(x), DFloat64(y) ->
-      if op != 7 then Ok(float64Op(op, x, y)) else callBuiltin(ctx, id, [ a, b ])
-    | _ -> callBuiltin(ctx, id, [ a, b ])
+        callBuiltin(ctx, id, [ a, Dval.DInt64(y) ])
+    | DStop(_) -> a
+    | _ -> callBuiltin(ctx, id, [ a, Dval.DInt64(y) ])
   | CallSelf(args) ->
-    let vs = (evalAll(ctx, frame, env, args))?
-    match frame.fn with
-    | Some(id) -> callFn(ctx, id, frame.boundImpls, vs)
-    | None -> raise(RuntimeError.NotYet("ESelf outside a fn"))
+    match evalArgs(ctx, frame, env, args) with
+    | AStop(s) -> s
+    | vs ->
+      if frame.fn >= 0 then
+        callFnArgs(ctx, frame.fn, frame.boundImpls, vs)
+      else
+        stop(RuntimeError.NotYet("ESelf outside a fn"))
   | CallFn(id, bounds, args) ->
-    let vs = (evalAll(ctx, frame, env, args))?
-    callFn(ctx, id, resolveBounds(frame, bounds), vs)
+    match evalArgs(ctx, frame, env, args) with
+    | AStop(s) -> s
+    | vs -> callFnArgs(ctx, id, resolveBounds(frame, bounds), vs)
   | If(cond, thenCode, elseCode) ->
-    let c = (eval(ctx, frame, env, cond))?
+    let c = eval(ctx, frame, env, cond)
     match c with
     | DBool(true) -> eval(ctx, frame, env, thenCode)
     | DBool(false) ->
       match elseCode with
       | Some(e) -> eval(ctx, frame, env, e)
-      | None -> Ok(Dval.DUnit)
-    | _ -> raise(RuntimeError.ConditionNotBool(c))
+      | None -> Dval.DUnit
+    | DStop(_) -> c
+    | _ -> stop(RuntimeError.ConditionNotBool(c))
   | Let(pat, value, body) ->
-    let v = (eval(ctx, frame, env, value))?
-    let env = (bindLet(pat, v, env))?
-    eval(ctx, frame, env, body)
+    let v = eval(ctx, frame, env, value)
+    match v with
+    | DStop(_) -> v
+    | _ ->
+      match pat with
+      | LPVariable(_, name) -> eval(ctx, frame, Env.EnvBind(name, v, env), body)
+      | _ ->
+        match bindLet(pat, v, env) with
+        | Ok(env) -> eval(ctx, frame, env, body)
+        | Error(s) -> Dval.DStop(s)
   | Match(arg, cases) ->
-    let v = (eval(ctx, frame, env, arg))?
-    evalCases(ctx, frame, env, v, cases)
+    let v = eval(ctx, frame, env, arg)
+    match v with
+    | DStop(_) -> v
+    | _ -> evalCases(ctx, frame, env, v, cases)
   | _ -> evalOther(ctx, frame, env, code)
 
 
 /// The less frequent cases of <fn eval>, kept apart so neither fn grows too large to compile.
-let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): R =
+let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
   match code with
-  | Equals(l, r) ->
-    let a = (eval(ctx, frame, env, l))?
-    let b = (eval(ctx, frame, env, r))?
-    if shapeOf(a) == shapeOf(b) then
-      Ok(Dval.DBool(a == b))
-    else
-      raise(RuntimeError.EqualityOfDifferentTypes(a, b))
-  | NotEquals(l, r) ->
-    let a = (eval(ctx, frame, env, l))?
-    let b = (eval(ctx, frame, env, r))?
-    if shapeOf(a) == shapeOf(b) then
-      Ok(Dval.DBool(a != b))
-    else
-      raise(RuntimeError.EqualityOfDifferentTypes(a, b))
+  | Equals(l, r) -> equality(ctx, frame, env, true, l, r)
+  | NotEquals(l, r) -> equality(ctx, frame, env, false, l, r)
   | And(l, r) -> boolOp(ctx, frame, env, false, l, r)
   | Or(l, r) -> boolOp(ctx, frame, env, true, l, r)
   | Apply(f, args) ->
-    let fv = (eval(ctx, frame, env, f))?
-    let vs = (evalAll(ctx, frame, env, args))?
-    apply(ctx, fv, vs)
+    let fv = eval(ctx, frame, env, f)
+    match fv with
+    | DStop(_) -> fv
+    | _ ->
+      match evalAll(ctx, frame, env, args) with
+      | Ok(vs) -> applyValue(ctx, fv, vs)
+      | Error(s) -> Dval.DStop(s)
   | MakeString(segs) -> evalString(ctx, frame, env, segs, "")
   | MakeList(items) ->
-    let vs = (evalAll(ctx, frame, env, items))?
-    let _ = (sameShapes(vs))?
-    Ok(Dval.DList(vs))
+    match evalAll(ctx, frame, env, items) with
+    | Ok(vs) ->
+      match sameShapes(vs) with
+      | Ok(_) -> Dval.DList(vs)
+      | Error(s) -> Dval.DStop(s)
+    | Error(s) -> Dval.DStop(s)
   | MakeDict(entries) -> evalDict(ctx, frame, env, entries, Dict {}, None)
   | MakeTuple(a, b, rest) ->
-    let av = (eval(ctx, frame, env, a))?
-    let bv = (eval(ctx, frame, env, b))?
-    let more = (evalAll(ctx, frame, env, rest))?
-    Ok(Dval.DTuple(av, bv, more))
-  | MakeRecord(t, fields) ->
-    let values = (evalFields(ctx, frame, env, fields, Dict {}))?
-    Ok(Dval.DRecord(t, values))
+    let av = eval(ctx, frame, env, a)
+    match av with
+    | DStop(_) -> av
+    | _ ->
+      let bv = eval(ctx, frame, env, b)
+      match bv with
+      | DStop(_) -> bv
+      | _ ->
+        match evalAll(ctx, frame, env, rest) with
+        | Ok(more) -> Dval.DTuple(av, bv, more)
+        | Error(s) -> Dval.DStop(s)
+  | MakeRecord(t, fields) -> evalFields(ctx, frame, env, t, fields, Dict {})
   | MakeEnum(t, caseName, fields) ->
-    let vs = (evalAll(ctx, frame, env, fields))?
-    Ok(Dval.DEnum(t, caseName, vs))
+    match evalAll(ctx, frame, env, fields) with
+    | Ok(vs) -> Dval.DEnum(t, caseName, vs)
+    | Error(s) -> Dval.DStop(s)
   | MakeLambda(pats, body) ->
-    Ok(Dval.DLambda(Lambda { pats = pats, body = body, env = env, frame = frame, selfName = None }))
+    Dval.DLambda(Lambda { pats = pats, body = body, env = env, frame = frame, selfName = None })
   | LetFn(name, recursive, pats, body, rest) ->
     let l =
       Dval.DLambda(
@@ -398,93 +501,103 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): R =
             frame = frame
             selfName = if recursive then Some(name) else None })
 
-    eval(ctx, frame, Stdlib.Dict.set(env, name, l), rest)
+    eval(ctx, frame, Env.EnvBind(name, l, env), rest)
   | Field(record, field) ->
-    let v = (eval(ctx, frame, env, record))?
+    let v = eval(ctx, frame, env, record)
     match v with
     | DRecord(_, values) ->
       match Stdlib.Dict.get(values, field) with
-      | Some(fv) -> Ok(fv)
-      | None -> raise(RuntimeError.FieldNotFound(field))
-    | _ -> raise(RuntimeError.NotARecord(v))
+      | Some(fv) -> fv
+      | None -> stop(RuntimeError.FieldNotFound(field))
+    | DStop(_) -> v
+    | _ -> stop(RuntimeError.NotARecord(v))
   | Update(record, updates) ->
-    let v = (eval(ctx, frame, env, record))?
+    let v = eval(ctx, frame, env, record)
     match v with
     | DRecord(t, values) ->
       match Stdlib.List.findFirst(updates, fun((n, _)) ->
               Stdlib.Bool.not(Stdlib.Dict.containsKey(values, n))) with
-      | Some((n, _)) -> raise(RuntimeError.RecordFieldUnknown(t, n))
+      | Some((n, _)) -> stop(RuntimeError.RecordFieldUnknown(t, n))
       | None ->
         let ft = Lower.fieldTypeOf(ctx.names, t)
         let checked = Stdlib.List.map(updates, fun((n, c)) -> (n, ft(n), c))
-        let values = (evalCheckedFields(ctx, frame, env, t, checked, values))?
-        Ok(Dval.DRecord(t, values))
-    | _ -> raise(RuntimeError.NotARecord(v))
+        evalCheckedFields(ctx, frame, env, t, checked, values)
+    | DStop(_) -> v
+    | _ -> stop(RuntimeError.NotARecord(v))
   | Value(id) ->
     match Stdlib.Dict.get(ctx.values, id) with
-    | Some(v) -> Ok(v)
+    | Some(v) -> v
     | None ->
       match Stdlib.Dict.get(ctx.valueErrors, id) with
-      | Some(e) -> raise(e)
-      | None -> raise(RuntimeError.ValueNotFound($"#{id}"))
-  | Unwrap(operand) ->
-    let v = (eval(ctx, frame, env, operand))?
-    unwrap(ctx, v)
+      | Some(e) -> stop(e)
+      | None -> stop(RuntimeError.ValueNotFound($"#{id}"))
+  | Unwrap(operand) -> unwrap(ctx, eval(ctx, frame, env, operand))
   | Seq(first, next) ->
-    let v = (eval(ctx, frame, env, first))?
+    let v = eval(ctx, frame, env, first)
     match v with
     | DUnit -> eval(ctx, frame, env, next)
-    | _ -> raise(RuntimeError.StatementNotUnit(v))
+    | DStop(_) -> v
+    | _ -> stop(RuntimeError.StatementNotUnit(v))
   | CallTrait(trait_, method_, choice, bounds, args) ->
-    let vs = (evalAll(ctx, frame, env, args))?
-    match traitImpl(frame, trait_, method_, choice) with
-    | Some(id) -> callFn(ctx, id, resolveBounds(frame, bounds), vs)
-    | None -> callTraitMethod(ctx, trait_, method_, vs)
+    match evalAll(ctx, frame, env, args) with
+    | Ok(vs) ->
+      match traitImpl(frame, trait_, method_, choice) with
+      | Some(id) -> callFnArgs(ctx, id, resolveBounds(frame, bounds), argsOf(vs))
+      | None -> callTraitMethod(ctx, trait_, method_, vs)
+    | Error(s) -> Dval.DStop(s)
   | OpFromParam(param, trait_, method_, fallback, l, r) ->
-    let a = (eval(ctx, frame, env, l))?
-    let b = (eval(ctx, frame, env, r))?
-    match boundImpl(frame, param, trait_, method_) with
-    | Some(id) -> callFn(ctx, id, [], [ a, b ])
-    | None -> callBuiltin(ctx, fallback, [ a, b ])
+    let a = eval(ctx, frame, env, l)
+    match a with
+    | DStop(_) -> a
+    | _ ->
+      let b = eval(ctx, frame, env, r)
+      match b with
+      | DStop(_) -> b
+      | _ ->
+        match boundImpl(frame, param, trait_, method_) with
+        | Some(id) -> callFnArgs(ctx, id, [], Args.A2(a, b))
+        | None -> callBuiltin(ctx, fallback, [ a, b ])
   | FnRef(callee, bounds) ->
-    Ok(
-      Dval.DFn(
-        NamedFn { callee = callee, boundImpls = resolveBounds(frame, bounds), argsSoFar = [] }))
+    Dval.DFn(NamedFn { callee = callee, boundImpls = resolveBounds(frame, bounds), argsSoFar = [] })
   | TraitRef(trait_, method_, choice) ->
     let callee =
       match traitImpl(frame, trait_, method_, choice) with
       | Some(id) -> Callee.Package(id)
       | None -> Callee.TraitMethod(trait_, method_)
 
-    Ok(Dval.DFn(NamedFn { callee = callee, boundImpls = [], argsSoFar = [] }))
+    Dval.DFn(NamedFn { callee = callee, boundImpls = [], argsSoFar = [] })
   | Self ->
-    match frame.fn with
-    | Some(id) ->
-      Ok(
-        Dval.DFn(
-          NamedFn { callee = Callee.Package(id), boundImpls = frame.boundImpls, argsSoFar = [] }))
-    | None -> raise(RuntimeError.NotYet("ESelf outside a fn"))
-  | Fail(e) -> raise(e)
+    if frame.fn >= 0 then
+      Dval.DFn(
+        NamedFn
+          { callee = Callee.Package(frame.fn), boundImpls = frame.boundImpls, argsSoFar = [] })
+    else
+      stop(RuntimeError.NotYet("ESelf outside a fn"))
+  | Fail(e) -> stop(e)
   | CallFnTyped(id, typeArgs, bounds, args) ->
-    let vs = (evalAll(ctx, frame, env, args))?
-    let ts = Stdlib.List.map(typeArgs, fun t -> Types.substitute(frame.types, t))
-    callFnTyped(ctx, id, ts, resolveBounds(frame, bounds), vs)
+    match evalAll(ctx, frame, env, args) with
+    | Ok(vs) ->
+      let ts = Stdlib.List.map(typeArgs, fun t -> Types.substitute(frame.types, t))
+      callFnTyped(ctx, id, ts, resolveBounds(frame, bounds), vs)
+    | Error(s) -> Dval.DStop(s)
   | CallTyped(id, typeArgs, args) ->
-    let vs = (evalAll(ctx, frame, env, args))?
-    let ts = Stdlib.List.map(typeArgs, fun t -> Types.substitute(frame.types, t))
-    match Stdlib.Dict.get(ctx.typed, id) with
-    | Some(f) -> f(ctx, ts, vs)
-    | None -> raise(RuntimeError.BuiltinNotYet($"#{id}"))
-  | MakeRecordChecked(t, fields) ->
-    let values = (evalCheckedFields(ctx, frame, env, t, fields, Dict {}))?
-    Ok(Dval.DRecord(t, values))
+    match evalAll(ctx, frame, env, args) with
+    | Ok(vs) ->
+      let ts = Stdlib.List.map(typeArgs, fun t -> Types.substitute(frame.types, t))
+      match Stdlib.Dict.get(ctx.typed, id) with
+      | Some(f) -> fromR(f(ctx, ts, vs))
+      | None -> stop(RuntimeError.BuiltinNotYet($"#{id}"))
+    | Error(s) -> Dval.DStop(s)
+  | MakeRecordChecked(t, fields) -> evalCheckedFields(ctx, frame, env, t, fields, Dict {})
   | MakeEnumChecked(t, caseName, fields) ->
-    let vs = (evalAll(ctx, frame, env, Stdlib.List.map(fields, fun((_, c)) -> c)))?
-    match Stdlib.List.findFirst(Stdlib.List.zipShortest(fields, vs), fun(((ft, _), v)) ->
-            Stdlib.Bool.not(Types.fitsType(ctx, ft, v))) with
-    | Some(((ft, _), v)) -> raise(RuntimeError.FieldTypeMismatch(t, caseName, ft, v))
-    | None -> Ok(Dval.DEnum(t, caseName, vs))
-  | _ -> raise(RuntimeError.NotYet("a case eval handles"))
+    match evalAll(ctx, frame, env, Stdlib.List.map(fields, fun((_, c)) -> c)) with
+    | Ok(vs) ->
+      match Stdlib.List.findFirst(Stdlib.List.zipShortest(fields, vs), fun(((ft, _), v)) ->
+              Stdlib.Bool.not(Types.fitsType(ctx, ft, v))) with
+      | Some(((ft, _), v)) -> stop(RuntimeError.FieldTypeMismatch(t, caseName, ft, v))
+      | None -> Dval.DEnum(t, caseName, vs)
+    | Error(s) -> Dval.DStop(s)
+  | _ -> stop(RuntimeError.NotYet("a case eval handles"))
 
 
 let int64Op(op: Int64, x: Int64, y: Int64): Dval =
@@ -523,45 +636,112 @@ let float64Op(op: Int64, x: Float64, y: Float64): Dval =
     Dval.DBool(x >= y)
 
 
+let equality(ctx: Ctx, frame: Frame, env: Env, equal: Bool, l: Code, r: Code): Dval =
+  let a = eval(ctx, frame, env, l)
+  match a with
+  | DStop(_) -> a
+  | _ ->
+    let b = eval(ctx, frame, env, r)
+    match b with
+    | DStop(_) -> b
+    | _ ->
+      if shapeOf(a) == shapeOf(b) then
+        Dval.DBool(a == b == equal)
+      else
+        stop(RuntimeError.EqualityOfDifferentTypes(a, b))
+
+
+/// Short lists are built whole: under the F# interpreter `[v, ...vs]` is a concat, which can
+/// leave a list that later concats copy instead of share.
 let evalAll(ctx: Ctx, frame: Frame, env: Env, cs: List<Code>): Result<List<Dval>, Stop> =
   match cs with
   | [] -> Ok([])
   | [c] ->
-    let v = (eval(ctx, frame, env, c))?
-    Ok([ v ])
+    let v = eval(ctx, frame, env, c)
+    match v with
+    | DStop(s) -> Error(s)
+    | _ -> Ok([ v ])
   | [c1, c2] ->
-    let v1 = (eval(ctx, frame, env, c1))?
-    let v2 = (eval(ctx, frame, env, c2))?
-    Ok([ v1, v2 ])
+    let a = eval(ctx, frame, env, c1)
+    match a with
+    | DStop(s) -> Error(s)
+    | _ ->
+      let b = eval(ctx, frame, env, c2)
+      match b with
+      | DStop(s) -> Error(s)
+      | _ -> Ok([ a, b ])
   | [c, ...rest] ->
-    let v = (eval(ctx, frame, env, c))?
-    let vs = (evalAll(ctx, frame, env, rest))?
-    Ok([ v, ...vs ])
+    let v = eval(ctx, frame, env, c)
+    match v with
+    | DStop(s) -> Error(s)
+    | _ ->
+      let vs = (evalAll(ctx, frame, env, rest))?
+      Ok([ v, ...vs ])
 
 
-let boolOp(ctx: Ctx, frame: Frame, env: Env, isOr: Bool, l: Code, r: Code): R =
-  let lv = (eval(ctx, frame, env, l))?
+/// The args of a call, or `AStop` holding the `DStop` one of them gave.
+let evalArgs(ctx: Ctx, frame: Frame, env: Env, cs: CodeArgs): Args =
+  match cs with
+  | C0 -> Args.A0
+  | C1(c) ->
+    let a = eval(ctx, frame, env, c)
+    match a with
+    | DStop(_) -> Args.AStop(a)
+    | _ -> Args.A1(a)
+  | C2(c1, c2) ->
+    let a = eval(ctx, frame, env, c1)
+    match a with
+    | DStop(_) -> Args.AStop(a)
+    | _ ->
+      let b = eval(ctx, frame, env, c2)
+      match b with
+      | DStop(_) -> Args.AStop(b)
+      | _ -> Args.A2(a, b)
+  | C3(c1, c2, c3) ->
+    let a = eval(ctx, frame, env, c1)
+    match a with
+    | DStop(_) -> Args.AStop(a)
+    | _ ->
+      let b = eval(ctx, frame, env, c2)
+      match b with
+      | DStop(_) -> Args.AStop(b)
+      | _ ->
+        let c = eval(ctx, frame, env, c3)
+        match c with
+        | DStop(_) -> Args.AStop(c)
+        | _ -> Args.A3(a, b, c)
+  | CN(more) ->
+    match evalAll(ctx, frame, env, more) with
+    | Ok(vs) -> Args.AN(vs)
+    | Error(s) -> Args.AStop(Dval.DStop(s))
+
+
+let boolOp(ctx: Ctx, frame: Frame, env: Env, isOr: Bool, l: Code, r: Code): Dval =
+  let lv = eval(ctx, frame, env, l)
   match lv with
   | DBool(b) ->
     if b == isOr then
-      Ok(lv)
+      lv
     else
-      let rv = (eval(ctx, frame, env, r))?
+      let rv = eval(ctx, frame, env, r)
       match rv with
-      | DBool(_) -> Ok(rv)
-      | _ -> raise(RuntimeError.ConditionNotBool(rv))
-  | _ -> raise(RuntimeError.ConditionNotBool(lv))
+      | DBool(_) -> rv
+      | DStop(_) -> rv
+      | _ -> stop(RuntimeError.ConditionNotBool(rv))
+  | DStop(_) -> lv
+  | _ -> stop(RuntimeError.ConditionNotBool(lv))
 
 
-let evalString(ctx: Ctx, frame: Frame, env: Env, segs: List<Seg>, acc: String): R =
+let evalString(ctx: Ctx, frame: Frame, env: Env, segs: List<Seg>, acc: String): Dval =
   match segs with
-  | [] -> Ok(Dval.DString(acc))
+  | [] -> Dval.DString(acc)
   | [Text(s), ...rest] -> evalString(ctx, frame, env, rest, acc + s)
   | [Part(c), ...rest] ->
-    let v = (eval(ctx, frame, env, c))?
+    let v = eval(ctx, frame, env, c)
     match v with
     | DString(s) -> evalString(ctx, frame, env, rest, acc + s)
-    | _ -> raise(RuntimeError.NonStringInInterpolation(v))
+    | DStop(_) -> v
+    | _ -> stop(RuntimeError.NonStringInInterpolation(v))
 
 
 let evalDict(
@@ -571,33 +751,45 @@ let evalDict(
   entries: List<(Code * Code)>,
   acc: Dict<String, (Dval * Dval)>,
   first: Option<(Dval * Dval)>)
-  : R =
+  : Dval =
   match entries with
-  | [] -> Ok(Dval.DDict(acc))
+  | [] -> Dval.DDict(acc)
   | [(k, v), ...rest] ->
-    let kv = (eval(ctx, frame, env, k))?
-    let vv = (eval(ctx, frame, env, v))?
-    let acc = (dictAdd(acc, kv, vv, first))?
-    let first =
-      match first with
-      | Some(_) -> first
-      | None -> Some((kv, vv))
+    let kv = eval(ctx, frame, env, k)
+    match kv with
+    | DStop(_) -> kv
+    | _ ->
+      let vv = eval(ctx, frame, env, v)
+      match vv with
+      | DStop(_) -> vv
+      | _ ->
+        match dictAdd(acc, kv, vv, first) with
+        | Ok(acc) ->
+          let first =
+            match first with
+            | Some(_) -> first
+            | None -> Some((kv, vv))
 
-    evalDict(ctx, frame, env, rest, acc, first)
+          evalDict(ctx, frame, env, rest, acc, first)
+        | Error(s) -> Dval.DStop(s)
 
 
+/// A record of type <param t> with <param fields> added to <param acc>.
 let evalFields(
   ctx: Ctx,
   frame: Frame,
   env: Env,
+  t: String,
   fields: List<(String * Code)>,
   acc: Dict<String, Dval>)
-  : Result<Dict<String, Dval>, Stop> =
+  : Dval =
   match fields with
-  | [] -> Ok(acc)
+  | [] -> Dval.DRecord(t, acc)
   | [(name, c), ...rest] ->
-    let v = (eval(ctx, frame, env, c))?
-    evalFields(ctx, frame, env, rest, Stdlib.Dict.set(acc, name, v))
+    let v = eval(ctx, frame, env, c)
+    match v with
+    | DStop(_) -> v
+    | _ -> evalFields(ctx, frame, env, t, rest, Stdlib.Dict.set(acc, name, v))
 
 
 let evalCheckedFields(
@@ -607,20 +799,23 @@ let evalCheckedFields(
   t: String,
   fields: List<(String * TypeRef * Code)>,
   acc: Dict<String, Dval>)
-  : Result<Dict<String, Dval>, Stop> =
+  : Dval =
   match fields with
-  | [] -> Ok(acc)
+  | [] -> Dval.DRecord(t, acc)
   | [(name, ft, c), ...rest] ->
-    let v = (eval(ctx, frame, env, c))?
-    if Types.fitsType(ctx, ft, v) then
-      evalCheckedFields(ctx, frame, env, t, rest, Stdlib.Dict.set(acc, name, v))
-    else
-      raise(RuntimeError.FieldTypeMismatch(t, name, ft, v))
+    let v = eval(ctx, frame, env, c)
+    match v with
+    | DStop(_) -> v
+    | _ ->
+      if Types.fitsType(ctx, ft, v) then
+        evalCheckedFields(ctx, frame, env, t, rest, Stdlib.Dict.set(acc, name, v))
+      else
+        stop(RuntimeError.FieldTypeMismatch(t, name, ft, v))
 
 
-let evalCases(ctx: Ctx, frame: Frame, env: Env, v: Dval, cases: List<Case>): R =
+let evalCases(ctx: Ctx, frame: Frame, env: Env, v: Dval, cases: List<Case>): Dval =
   match cases with
-  | [] -> raise(RuntimeError.MatchUnmatched(v))
+  | [] -> stop(RuntimeError.MatchUnmatched(v))
   | [c, ...rest] ->
     match bindMatch(c.pat, v, env) with
     | None -> evalCases(ctx, frame, env, v, rest)
@@ -628,27 +823,29 @@ let evalCases(ctx: Ctx, frame: Frame, env: Env, v: Dval, cases: List<Case>): R =
       match c.guard with
       | None -> eval(ctx, frame, caseEnv, c.rhs)
       | Some(guard) ->
-        let g = (eval(ctx, frame, caseEnv, guard))?
+        let g = eval(ctx, frame, caseEnv, guard)
         match g with
         | DBool(true) -> eval(ctx, frame, caseEnv, c.rhs)
         | DBool(false) -> evalCases(ctx, frame, env, v, rest)
-        | _ -> raise(RuntimeError.ConditionNotBool(g))
+        | DStop(_) -> g
+        | _ -> stop(RuntimeError.ConditionNotBool(g))
 
 
-let unwrap(ctx: Ctx, v: Dval): R =
+let unwrap(ctx: Ctx, v: Dval): Dval =
   match v with
   | DEnum(t, caseName, fields) ->
     if t == ctx.wellKnown.option || t == ctx.wellKnown.result then
       match fields with
       | [inner] ->
         if caseName == "Some" || caseName == "Ok" then
-          Ok(inner)
+          inner
         else
-          Error(Stop.Return(v))
-      | _ -> Error(Stop.Return(v))
+          Dval.DStop(Stop.Return(v))
+      | _ -> Dval.DStop(Stop.Return(v))
     else
-      raise(RuntimeError.UnwrapNeedsOptionOrResult(v))
-  | _ -> raise(RuntimeError.UnwrapNeedsOptionOrResult(v))
+      stop(RuntimeError.UnwrapNeedsOptionOrResult(v))
+  | DStop(_) -> v
+  | _ -> stop(RuntimeError.UnwrapNeedsOptionOrResult(v))
 
 
 // -- trait impls the caller chose --
@@ -684,13 +881,18 @@ let resolveBounds(frame: Frame, bounds: List<Bound>): List<BoundImpl> =
 // -- calls --
 
 /// A `?` that stopped a body is the body's result.
-let returned(r: R): R =
-  match r with
-  | Error(Return(v)) -> Ok(v)
-  | _ -> r
+let returned(v: Dval): Dval =
+  match v with
+  | DStop(Return(r)) -> r
+  | _ -> v
 
 
+/// <param f> applied to <param args>, for builtins that call back.
 let apply(ctx: Ctx, f: Dval, args: List<Dval>): R =
+  toR(applyValue(ctx, f, args))
+
+
+let applyValue(ctx: Ctx, f: Dval, args: List<Dval>): Dval =
   match f with
   | DLambda(l) -> applyLambda(ctx, l, args)
   | DFn(nf) ->
@@ -700,44 +902,81 @@ let apply(ctx: Ctx, f: Dval, args: List<Dval>): R =
       | so -> Stdlib.List.concat(so, args)
 
     match nf.callee with
-    | Package(id) -> callFn(ctx, id, nf.boundImpls, all)
+    | Package(id) -> callFnArgs(ctx, id, nf.boundImpls, argsOf(all))
     | Builtin(id) -> callBuiltin(ctx, id, all)
     | TraitMethod(trait_, method_) -> callTraitMethod(ctx, trait_, method_, all)
-  | _ -> raise(RuntimeError.NotAFunction(f))
+  | _ -> stop(RuntimeError.NotAFunction(f))
 
 
-let applyLambda(ctx: Ctx, l: Lambda, args: List<Dval>): R =
+/// <fn apply> on one arg, without building a list for a lambda of one variable.
+let apply1(ctx: Ctx, f: Dval, x: Dval): R =
+  match f with
+  | DLambda(l) ->
+    match l.pats with
+    | [LPVariable(_, name)] ->
+      toR(returned(eval(ctx, l.frame, Env.EnvBind(name, x, lambdaEnv(l)), l.body)))
+    | _ -> toR(applyLambda(ctx, l, [ x ]))
+  | _ -> apply(ctx, f, [ x ])
+
+
+/// <fn apply> on two args, without building a list for a lambda of two variables.
+let apply2(ctx: Ctx, f: Dval, x: Dval, y: Dval): R =
+  match f with
+  | DLambda(l) ->
+    match l.pats with
+    | [LPVariable(_, n1), LPVariable(_, n2)] ->
+      let env = Env.EnvBind(n2, y, Env.EnvBind(n1, x, lambdaEnv(l)))
+      toR(returned(eval(ctx, l.frame, env, l.body)))
+    | _ -> toR(applyLambda(ctx, l, [ x, y ]))
+  | _ -> apply(ctx, f, [ x, y ])
+
+
+/// What a lambda's body starts with: what it closed over, and itself if it calls itself.
+let lambdaEnv(l: Lambda): Env =
+  match l.selfName with
+  | Some(name) -> Env.EnvBind(name, Dval.DLambda(l), l.env)
+  | None -> l.env
+
+
+let applyLambda(ctx: Ctx, l: Lambda, args: List<Dval>): Dval =
   let expected = Stdlib.List.length(l.pats)
   let actual = Stdlib.List.length(args)
   if expected == actual then
-    let env =
-      match l.selfName with
-      | Some(name) -> Stdlib.Dict.set(l.env, name, Dval.DLambda(l))
-      | None -> l.env
-
-    let env = (bindLets(l.pats, args, env))?
-    returned(eval(ctx, l.frame, env, l.body))
+    match bindLets(l.pats, args, lambdaEnv(l)) with
+    | Ok(env) -> returned(eval(ctx, l.frame, env, l.body))
+    | Error(s) -> Dval.DStop(s)
   else
-    raise(RuntimeError.WrongArgCount(expected, actual))
+    stop(RuntimeError.WrongArgCount(expected, actual))
 
 
 let callFn(ctx: Ctx, id: Int64, boundImpls: List<BoundImpl>, args: List<Dval>): R =
+  toR(callFnArgs(ctx, id, boundImpls, argsOf(args)))
+
+
+let callFnArgs(ctx: Ctx, id: Int64, boundImpls: List<BoundImpl>, args: Args): Dval =
   match Stdlib.Dict.get(ctx.fns, id) with
-  | Some(entry) ->
-    let actual = Stdlib.List.length(args)
-    if actual == entry.arity then
-      match entry.forward with
-      | Some(builtin) -> callBuiltin(ctx, builtin, args)
-      | None ->
-        let frame = Frame { fn = Some(id), args = args, boundImpls = boundImpls, types = Dict {} }
-        runBody(ctx, entry, frame)
-    else if actual < entry.arity then
-      Ok(
-        Dval.DFn(
-          NamedFn { callee = Callee.Package(id), boundImpls = boundImpls, argsSoFar = args }))
-    else
-      raise(RuntimeError.WrongArgCount(entry.arity, actual))
-  | None -> raise(RuntimeError.FnNotFound($"#{id}"))
+  | Some(entry) -> enter(ctx, entry, boundImpls, args)
+  | None -> stop(RuntimeError.FnNotFound($"#{id}"))
+
+
+let enter(ctx: Ctx, entry: FnEntry, boundImpls: List<BoundImpl>, args: Args): Dval =
+  let actual = argCount(args)
+  if actual == entry.arity then
+    match entry.forward with
+    | Some(builtin) -> callBuiltin(ctx, builtin, argList(args))
+    | None ->
+      runBody(
+        ctx,
+        entry,
+        Frame { fn = entry.id, args = args, boundImpls = boundImpls, types = Dict {} },
+        false,
+        entry.checks)
+  else if actual < entry.arity then
+    Dval.DFn(
+      NamedFn
+        { callee = Callee.Package(entry.id), boundImpls = boundImpls, argsSoFar = argList(args) })
+  else
+    stop(RuntimeError.WrongArgCount(entry.arity, actual))
 
 
 /// The first arg that doesn't fit its declared parameter type. <param types> is empty for most
@@ -746,17 +985,18 @@ let badArg(
   ctx: Ctx,
   types: Dict<String, TypeRef>,
   substitute: Bool,
-  params: List<(String * TypeRef)>,
-  args: List<Dval>)
-  : Option<(String * TypeRef * Dval)> =
-  match params, args with
-  | [(name, t), ...ps], [v, ...vs] ->
+  checks: Checks,
+  args: Args)
+  : Option<(Int64 * TypeRef * Dval)> =
+  match checks with
+  | NoChecks -> None
+  | Check(i, t, rest) ->
+    let v = argAt(args, i)
     let t = if substitute then Types.substitute(types, t) else t
     if Types.fitsType(ctx, t, v) then
-      badArg(ctx, types, substitute, ps, vs)
+      badArg(ctx, types, substitute, rest, args)
     else
-      Some((name, t, v))
-  | _ -> None
+      Some((i, t, v))
 
 
 let isVariable(t: TypeRef): Bool =
@@ -767,43 +1007,43 @@ let isVariable(t: TypeRef): Bool =
 
 /// <param entry>'s body in <param frame>, with its args and result checked against the
 /// declared types, as the F# interpreter checks them.
-let runBody(ctx: Ctx, entry: FnEntry, frame: Frame): R =
-  let bad =
-    if entry.checkArgs then
-      badArg(ctx, frame.types, Stdlib.Dict.size(frame.types) != 0, entry.params, frame.args)
-    else
-      None
+let runBody(ctx: Ctx, entry: FnEntry, frame: Frame, generic: Bool, checks: Checks): Dval =
+  match badArg(ctx, frame.types, generic, checks, frame.args) with
+  | Some((i, t, v)) ->
+    let name =
+      match Stdlib.List.getAt(entry.params, i) with
+      | Some((n, _)) -> n
+      | None -> ""
 
-  match bad with
-  | Some((name, t, v)) -> raise(RuntimeError.ArgTypeMismatch(entry.hash, name, t, v))
+    stop(RuntimeError.ArgTypeMismatch(entry.hash, name, t, v))
   | None ->
-    let result = returned(eval(ctx, frame, Dict {}, entry.body))
+    let result = returned(eval(ctx, frame, Env.EnvEnd, entry.body))
     if entry.checkReturn then
       match result with
-      | Ok(v) ->
+      | DStop(_) -> result
+      | _ ->
         let rt =
-          if Stdlib.Dict.size(frame.types) == 0 then
-            entry.returnType
-          else
+          if generic then
             Types.substitute(frame.types, entry.returnType)
+          else
+            entry.returnType
 
-        if Types.fitsType(ctx, rt, v) then
+        if Types.fitsType(ctx, rt, result) then
           result
         else
-          raise(RuntimeError.ReturnTypeMismatch(entry.hash, rt, v))
-      | _ -> result
+          stop(RuntimeError.ReturnTypeMismatch(entry.hash, rt, result))
     else
       result
 
 
-/// <fn callFn> with the callee's type params bound to <param typeArgs>.
+/// <fn callFnArgs> with the callee's type params bound to <param typeArgs>.
 let callFnTyped(
   ctx: Ctx,
   id: Int64,
   typeArgs: List<TypeRef>,
   boundImpls: List<BoundImpl>,
   args: List<Dval>)
-  : R =
+  : Dval =
   match Stdlib.Dict.get(ctx.fns, id) with
   | Some(entry) ->
     if Stdlib.List.length(args) == entry.arity then
@@ -811,30 +1051,36 @@ let callFnTyped(
       | Some(builtin) -> callBuiltin(ctx, builtin, args)
       | None ->
         let types = Stdlib.List.zipShortest(entry.typeParams, typeArgs) |> Stdlib.Dict.fromList
-        let frame = Frame { fn = Some(id), args = args, boundImpls = boundImpls, types = types }
-        runBody(ctx, entry, frame)
+        let frame =
+          Frame { fn = entry.id, args = argsOf(args), boundImpls = boundImpls, types = types }
+
+        let generic = Stdlib.Dict.size(types) != 0
+        if generic then
+          runBody(ctx, entry, frame, true, entry.typedChecks)
+        else
+          runBody(ctx, entry, frame, false, entry.checks)
     else
-      callFn(ctx, id, boundImpls, args)
-  | None -> raise(RuntimeError.FnNotFound($"#{id}"))
+      enter(ctx, entry, boundImpls, argsOf(args))
+  | None -> stop(RuntimeError.FnNotFound($"#{id}"))
 
 
 /// Every builtin call comes through here, so this is where effects are allowed or refused.
-let callBuiltin(ctx: Ctx, id: Int64, args: List<Dval>): R =
+let callBuiltin(ctx: Ctx, id: Int64, args: List<Dval>): Dval =
   match Stdlib.Dict.get(ctx.builtins, id) with
   | Some(b) ->
     match b.effect with
     | Some(requestOf) ->
       let request = requestOf(args)
       if Gate.allows(ctx.policy, request) then
-        b.run(ctx, args)
+        fromR(b.run(ctx, args))
       else
-        raise(RuntimeError.NotAllowed(b.name, Gate.describe(request)))
-    | None -> b.run(ctx, args)
-  | None -> raise(RuntimeError.BuiltinNotYet($"#{id}"))
+        stop(RuntimeError.NotAllowed(b.name, Gate.describe(request)))
+    | None -> fromR(b.run(ctx, args))
+  | None -> stop(RuntimeError.BuiltinNotYet($"#{id}"))
 
 
 /// A trait method with no impl recorded: the impl for the first argument's type.
-let callTraitMethod(ctx: Ctx, trait_: String, method_: String, args: List<Dval>): R =
+let callTraitMethod(ctx: Ctx, trait_: String, method_: String, args: List<Dval>): Dval =
   match args with
   | [first, ..._rest] ->
     let found =
@@ -846,14 +1092,14 @@ let callTraitMethod(ctx: Ctx, trait_: String, method_: String, args: List<Dval>)
         |> Stdlib.Option.map(fun((_, id)) -> id))
 
     match found with
-    | Some(id) -> callFn(ctx, id, [], args)
-    | None -> raise(RuntimeError.NoImpl(trait_, method_))
-  | [] -> raise(RuntimeError.NoImpl(trait_, method_))
+    | Some(id) -> callFnArgs(ctx, id, [], argsOf(args))
+    | None -> stop(RuntimeError.NoImpl(trait_, method_))
+  | [] -> stop(RuntimeError.NoImpl(trait_, method_))
 
 
 /// Run <param e>, an expression outside any fn.
 let run(ctx: Ctx, e: Expr): R =
-  returned(eval(ctx, emptyFrame(), Dict {}, Lower.topLevel(ctx.names, e)))
+  toR(returned(eval(ctx, emptyFrame(), Env.EnvEnd, Lower.topLevel(ctx.names, e))))
 
 
 // -- setup --
@@ -864,6 +1110,22 @@ let argsInOrder(args: List<Expr>, i: Int64, n: Int64): Bool =
   | [] -> i == n
   | [EArg(_, j), ...rest] -> j == i && argsInOrder(rest, i + 1, n)
   | _ -> false
+
+
+/// The parameters to check: all of them, or with <param all> false only those whose type is not
+/// just a type variable.
+let checksOf(
+  params: List<LanguageTools.ProgramTypes.PackageFn.Parameter>,
+  i: Int64,
+  all: Bool)
+  : Checks =
+  match params with
+  | [] -> Checks.NoChecks
+  | [p, ...rest] ->
+    if isVariable(p.typ) && Stdlib.Bool.not(all) then
+      checksOf(rest, i + 1, all)
+    else
+      Checks.Check(i, p.typ, checksOf(rest, i + 1, all))
 
 
 /// The builtin <param fn> forwards to, if its body is just `Builtin.x(args in order)`.
@@ -944,12 +1206,14 @@ let prepare(items: Items, policy: LanguageTools.Permissions.Policy): Ctx =
       (
         i,
         FnEntry
-          { hash = hashOf(f.hash)
+          { id = i
+            hash = hashOf(f.hash)
             arity = Stdlib.List.length(f.parameters)
             typeParams = f.typeParams
             params = Stdlib.List.map(f.parameters, fun p -> (p.name, p.typ))
+            checks = checksOf(f.parameters, 0, false)
+            typedChecks = checksOf(f.parameters, 0, true)
             returnType = f.returnType
-            checkArgs = Stdlib.List.any(f.parameters, fun p -> Stdlib.Bool.not(isVariable(p.typ)))
             checkReturn = Stdlib.Bool.not(isVariable(f.returnType))
             body = Lower.fnBody(names, params, f.body)
             forward = Stdlib.Dict.get(forwards, i) |> Stdlib.Option.map(fun((_, b)) -> b) }))

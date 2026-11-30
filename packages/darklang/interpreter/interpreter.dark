@@ -63,9 +63,10 @@ type Bound =
 /// What a package fn's body runs in: its args (`EArg`), itself (`ESelf`) and the impls
 /// its caller chose for its bounds.
 type Frame =
-  { fn: Option<Int64>
+  { /// the fn's id; -1 outside any fn
+    fn: Int64
 
-    args: List<Dval>
+    args: Args
 
     boundImpls: List<BoundImpl>
 
@@ -73,12 +74,44 @@ type Frame =
     types: Dict<String, TypeRef> }
 
 
+/// A fn's args, held apart up to three so a call builds no list for them.
+type Args =
+  | A0
+
+  | A1(Dval)
+
+  | A2(Dval, Dval)
+
+  | A3(Dval, Dval, Dval)
+
+  | AN(List<Dval>)
+
+  /// what <fn Eval.evalArgs> gives when an arg stopped: that arg's `DStop`
+  | AStop(Dval)
+
+
+/// The args of a call as <type Args> holds them, before they are evaluated.
+type CodeArgs =
+  | C0
+  | C1(Code)
+  | C2(Code, Code)
+  | C3(Code, Code, Code)
+  | CN(List<Code>)
+
+
+/// The locals in scope, the latest first. A chain rather than a `Dict`: a lookup mostly finds
+/// its name among the first few, and a binding is one allocation.
+type Env =
+  | EnvEnd
+  | EnvBind(name: String, value: Dval, rest: Env)
+
+
 type Lambda =
   { pats: List<LetPattern>
 
     body: Code
 
-    env: Dict<String, Dval>
+    env: Env
 
     frame: Frame
 
@@ -171,7 +204,7 @@ type Code =
 
   | Seq(Code, Code)
 
-  | CallFn(fn: Int64, bounds: List<Bound>, args: List<Code>)
+  | CallFn(fn: Int64, bounds: List<Bound>, args: CodeArgs)
 
   | CallBuiltin(builtin: Int64, args: List<Code>)
 
@@ -220,7 +253,10 @@ type Code =
   | MakeEnumChecked(typeName: String, caseName: String, fields: List<(TypeRef * Code)>)
 
   /// `self(args)`: the fn calling itself, without building a fn value first
-  | CallSelf(List<Code>)
+  | CallSelf(CodeArgs)
+
+  /// <fn Arith> with an Int64 constant on the right: `n - 1`, `i < 10`
+  | ArithInt(op: Int64, builtin: Int64, left: Code, right: Int64)
 
 
 type Dval =
@@ -282,6 +318,9 @@ type Dval =
   | DFn(NamedFn)
 
   | DStream(Stream)
+
+  /// not a value: evaluation stopped (<fn Eval.eval>). Never stored in a value
+  | DStop(Stop)
 
 
 /// A stream as a recipe: each step is taken by `Stream.next` when asked for.
@@ -421,7 +460,9 @@ type BuiltinEntry =
 
 /// A fn as calls find it.
 type FnEntry =
-  { hash: String
+  { id: Int64
+
+    hash: String
 
     arity: Int64
 
@@ -430,17 +471,28 @@ type FnEntry =
     /// each parameter's name and declared type, checked against the args a call gives
     params: List<(String * TypeRef)>
 
+    /// the parameters whose type is not just a type variable
+    checks: Checks
+
+    /// every parameter, for a call that binds the fn's type params
+    typedChecks: Checks
+
     returnType: TypeRef
 
-    /// whether any parameter, or the result, has a type to check (not just type variables)
-    checkArgs: Bool
-
+    /// whether the result has a type to check (not just a type variable)
     checkReturn: Bool
 
     body: Code
 
     /// the builtin it forwards to, when its body is just `Builtin.x(args in order)`
     forward: Option<Int64> }
+
+
+/// The parameter types a call checks, as a chain rather than a `List`: walking a `List` costs
+/// more per call compiled.
+type Checks =
+  | NoChecks
+  | Check(index: Int64, typ: TypeRef, rest: Checks)
 
 
 /// What lowering needs to know about the items.

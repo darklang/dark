@@ -80,3 +80,4 @@ let repr(names: Dict<String, String>, v: Dval): String =
   | DLambda(_) -> "<fn>"
   | DFn(_) -> "<fn>"
   | DStream(_) -> "<stream>"
+  | DStop(_) -> "<stop>"
