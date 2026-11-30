@@ -528,16 +528,12 @@ let private run
   | _ -> incorrectArgs ()
 
 
-let private bufferedRequest name cookiePolicy : BuiltInFn =
+let private bufferedRequest name cookiePolicy description : BuiltInFn =
   { name = fn name 0
     typeParams = []
     parameters = parameters
     returnType = resultTypeOf TBytes
-    description =
-      "Send an HTTP request to <param uri> and read the full response. "
-      + "A GET or HEAD without a body runs in the background until its response is needed. "
-      + "Other requests run in program order. Returns {{ Ok }} with the response "
-      + "or {{ Error }} with the reason the request failed."
+    description = description
     fn =
       let (resultOk, resultError) = resultOf VT.bytes
       (fun (struct (state, vm, _, args)) ->
@@ -574,11 +570,18 @@ let private bufferedRequest name cookiePolicy : BuiltInFn =
 
 
 let fns () : List<BuiltInFn> =
-  [ bufferedRequest "httpClientRequest" IgnoreCookies
-    { bufferedRequest "httpClientRequestWithRedirectCookies" UseRedirectCookies with
-        description =
-          "Send an HTTP request and read the full response. "
-          + "Keep a temporary cookie jar for each origin during the redirect chain." }
+  [ bufferedRequest
+      "httpClientRequest"
+      IgnoreCookies
+      ("Send an HTTP request to <param uri> and read the full response. "
+       + "A GET or HEAD without a body runs in the background until its response is needed. "
+       + "Other requests run in program order. Returns {{ Ok }} with the response "
+       + "or {{ Error }} with the reason the request failed.")
+    bufferedRequest
+      "httpClientRequestWithRedirectCookies"
+      UseRedirectCookies
+      ("Send an HTTP request and read the full response. "
+       + "Keep a temporary cookie jar for each origin during the redirect chain.")
 
     // ——————————————————————————————————————————————————————————
     // Streaming HTTP.
