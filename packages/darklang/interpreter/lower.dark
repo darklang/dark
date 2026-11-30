@@ -26,6 +26,11 @@ type Scope =
 let returnKind(e: PT): String =
   match e with
   | ELet(_, _, _, body) -> returnKind(body)
+  | EIf(_, _, thenExpr, _) -> returnKind(thenExpr)
+  | EMatch(_, _, cases) ->
+    match cases with
+    | [first, ...] -> returnKind(first.rhs)
+    | [] -> ""
   | EEnum(_, _, _, caseName, _) ->
     if caseName == "Some" || caseName == "None" then
       "Option"

@@ -1399,9 +1399,28 @@ let implFor(ctx: Ctx, name: String, method_: String, v: Dval): Option<Int64> =
 
 /// <param v> as `Stdlib.inspect` shows it: its type's Inspect impl, or its default form.
 let inspectValue(ctx: Ctx, v: Dval): Dval =
-  match implFor(ctx, "Darklang.Stdlib.Inspect", "inspect", v) with
-  | Some(id) -> callFnArgs(ctx, id, [], Args.A1(v))
-  | None -> Dval.DString(Print.repr(ctx.typeNames, v))
+  match v with
+  | DList(items) ->
+    // a list of values whose type has an Inspect impl shows each through it
+    match Stdlib.List.head(items) with
+    | Some(first) ->
+      match implFor(ctx, "Darklang.Stdlib.Inspect", "inspect", first) with
+      | Some(_) -> inspectItems(ctx, items, [])
+      | None -> Dval.DString(Print.repr(ctx.typeNames, v))
+    | None -> Dval.DString(Print.repr(ctx.typeNames, v))
+  | _ ->
+    match implFor(ctx, "Darklang.Stdlib.Inspect", "inspect", v) with
+    | Some(id) -> callFnArgs(ctx, id, [], Args.A1(v))
+    | None -> Dval.DString(Print.repr(ctx.typeNames, v))
+
+
+let inspectItems(ctx: Ctx, items: List<Dval>, acc: List<String>): Dval =
+  match items with
+  | [] -> Dval.DString("[" + Stdlib.String.join(Stdlib.List.reverse(acc), ", ") + "]")
+  | [x, ...rest] ->
+    match inspectValue(ctx, x) with
+    | DString(s) -> inspectItems(ctx, rest, [ s, ...acc ])
+    | other -> other
 
 
 let callTraitMethod(ctx: Ctx, trait_: String, method_: String, args: List<Dval>): Dval =
