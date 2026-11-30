@@ -90,7 +90,7 @@ let seeded(ownFile: Bool): Stdlib.Result.Result<T, String> =
 
       let sql = "scripts/testing/layer-sqlite3"
       let traceTables =
-        $"{sql} -readonly {db} \"SELECT 'DELETE FROM ' || name || ';' FROM sqlite_master WHERE type = 'table' AND name LIKE 'trace%'\""
+        $"{sql} {db} \"SELECT 'DELETE FROM ' || name || ';' FROM sqlite_master WHERE type = 'table' AND name LIKE 'trace%'\""
 
       let copy =
         Stdlib.Cli.Unix.executeInDirectoryWithOutput(
