@@ -401,10 +401,8 @@ test aKeptBuildIsCopiedWithoutCompiling =
   match Cli.Compile.entry(name) with
   | Error(message) -> Stdlib.Test.fail(message)
   | Ok(found) ->
-    let kept =
-      Compiler.Builds.path(Cli.Compile.executableParts(found.hash, None))
-
-    let _ = Stdlib.Cli.Dir.createRecursive(Compiler.Builds.directory())
+    let kept = Compiler.Builds.path(Cli.Compile.executableParts(found.hash, ""))
+    Compiler.Builds.ensureDirectory()
     let _ = Stdlib.Cli.File.writeText(kept, "kept")
     Stdlib.Cli.Dir.withTemp(fun dir ->
       let output = $"{dir}/hello"
@@ -433,3 +431,9 @@ test checkVerdictsAreKeptForView =
         Some(
           "needs dark (reads the package store, via Darklang.LanguageTools.PackageManager.Function.find -> Darklang.LanguageTools.PackageManager.findItem -> Builtin.pmFind)")))
   | _ -> Stdlib.Test.fail("expected a verdict")
+
+
+test prefixesOfTwoSegmentsOrMore =
+  [ [ "A" ], [ "A", "B" ], [ "A", "B", "C" ] ]
+  |> Stdlib.List.map(Compiler.Builds.prefixes)
+  |> Stdlib.Test.equal([ [], [ "A.B" ], [ "A.B", "A.B.C" ] ])

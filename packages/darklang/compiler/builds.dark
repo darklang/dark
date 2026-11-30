@@ -20,6 +20,14 @@ let path(parts: List<String>): String =
   $"{directory()}/{Stdlib.String.toLowercase(digest)}"
 
 
+/// `A.B` and `A.B.C` for `[A, B, C]`: every prefix of two segments or more.
+let prefixes(segments: List<String>): List<String> =
+  match Stdlib.List.dropLast(segments) with
+  | [] -> []
+  | [_] -> [ Stdlib.String.join(segments, ".") ]
+  | shorter -> Stdlib.List.append(prefixes(shorter), Stdlib.String.join(segments, "."))
+
+
 /// `name=hash` for each package item <param expr> may name: every dotted word, and each of
 /// its prefixes, that names one on main, also under `Darklang.` as `Stdlib.` names are. A
 /// prefix is how a case names its type: `Stdlib.Option.Option.Some`.
@@ -35,12 +43,9 @@ let referenced(expr: String): List<String> =
     |> Stdlib.List.unique
 
   words
-  |> Stdlib.List.map(fun word ->
-    let segments = Stdlib.String.split(word, ".")
-    Stdlib.List.range(2, Stdlib.List.length(segments))
-    |> Stdlib.List.map(fun n -> Stdlib.String.join(Stdlib.List.take(segments, n), "."))
-    |> Stdlib.List.map(fun name -> [ name, $"Darklang.{name}" ])
-    |> Stdlib.List.flatten)
+  |> Stdlib.List.map(fun word -> prefixes(Stdlib.String.split(word, ".")))
+  |> Stdlib.List.flatten
+  |> Stdlib.List.map(fun name -> [ name, $"Darklang.{name}" ])
   |> Stdlib.List.flatten
   |> Stdlib.List.unique
   |> Stdlib.List.filterMap(fun name ->
@@ -53,6 +58,12 @@ let referenced(expr: String): List<String> =
 /// Build into the kept file for <param parts> with <param build> unless it's there already.
 /// Ok(None) when it was; else darkc's output. The build is written beside the kept file and
 /// moved into place, so an interrupted compile leaves nothing to reuse.
+/// Make <fn directory>. When that fails, keeping or reading a build fails too, and is a miss.
+let ensureDirectory(): Unit =
+  let _ = Stdlib.Cli.Dir.createRecursive(directory())
+  ()
+
+
 let keep(
   parts: List<String>,
   build: String -> Result<Stdlib.Cli.Process.Output, String>)
@@ -61,7 +72,8 @@ let keep(
   if Stdlib.Cli.File.exists(kept) then
     Ok(None)
   else
-    let _ = Stdlib.Cli.Dir.createRecursive(directory())
+    ensureDirectory()
+    // a failed build's leftover is written over by the next one
     let partial = $"{kept}.partial"
     build(partial)
     |> Stdlib.Result.andThen(fun output ->
@@ -71,19 +83,17 @@ let keep(
         |> Stdlib.Result.mapError(fun e ->
           $"Could not keep the build at {kept}: {Stdlib.display(e)}")
       else
-        let _ = Stdlib.Cli.File.delete(partial)
         Ok(Some(output)))
 
 
 let verdictPath(hash: String): String =
-  $"{directory()}/checked/{hash}"
+  $"{directory()}/{hash}.verdict"
 
 
 /// Keep what `dark compile` found about the fn <param hash>: "compiles", or why not.
 let recordVerdict(hash: String, verdict: String): Unit =
-  let file = verdictPath(hash)
-  let _ = Stdlib.Cli.Dir.createRecursive(Stdlib.Cli.Path.parent(file))
-  let _ = Stdlib.Cli.File.writeText(file, verdict)
+  ensureDirectory()
+  let _ = Stdlib.Cli.File.writeText(verdictPath(hash), verdict)
   ()
 
 

@@ -245,14 +245,14 @@ let entry(name: String): Result<Run.Entry, String> =
       | None -> Ok(found)
 
 
-/// The access approved for the executable of <param found>, written where darkc reads it, or
-/// None when it needs nothing past what every executable has.
+/// The access approved for the executable of <param found>, written where darkc reads it: the
+/// file and its text. None when it needs nothing past what every executable has.
 let approvedPolicy(
   accountID: Option<Uuid>,
   name: String,
   found: Run.Entry,
   output: String)
-  : Result<Option<String>, String> =
+  : Result<Option<(String * String)>, String> =
   let hash =
     match found.hash with
     | Hash(h) -> h
@@ -271,8 +271,9 @@ let approvedPolicy(
     Stdlib.Json.checkedSerialize<LanguageTools.Permissions.Policy>(policy)
     |> Stdlib.Result.mapError(fun e -> Stdlib.display(e))
     |> Stdlib.Result.andThen(fun text ->
-      Stdlib.Cli.File.writeText(path, text) |> Stdlib.Result.mapError(fun e -> Stdlib.display(e)))
-    |> Stdlib.Result.map(fun _ -> Some(path))
+      Stdlib.Cli.File.writeText(path, text)
+      |> Stdlib.Result.map(fun _ -> Some((path, text)))
+      |> Stdlib.Result.mapError(fun e -> Stdlib.display(e)))
     |> Stdlib.Result.mapError(fun e -> $"Could not write {path}: {e}")
 
 
@@ -316,12 +317,7 @@ let defaultOutput(name: String): String =
 
 
 /// What an executable's kept build is found by: the entry's hash and the access approved for it.
-let executableParts(hash: LanguageTools.ProgramTypes.Hash, policy: Option<String>): List<String> =
-  let approved =
-    policy
-    |> Stdlib.Option.andThen(fun file -> Stdlib.Cli.File.readText(file) |> Stdlib.Result.toOption)
-    |> Stdlib.Option.withDefault("")
-
+let executableParts(hash: LanguageTools.ProgramTypes.Hash, approved: String): List<String> =
   [ "entry", LanguageTools.ProgramTypes.hashToString(hash), approved ]
 
 
@@ -362,8 +358,15 @@ let executable(
     entry(name)
     |> Stdlib.Result.andThen(fun found ->
       approvedPolicy(accountID, name, found, output)
-      |> Stdlib.Result.andThen(fun policy ->
-        let parts = executableParts(found.hash, policy)
+      |> Stdlib.Result.andThen(fun approved ->
+        let policy = approved |> Stdlib.Option.map(fun((file, _)) -> file)
+        let parts =
+          executableParts(
+            found.hash,
+            approved
+            |> Stdlib.Option.map(fun((_, text)) -> text)
+            |> Stdlib.Option.withDefault(""))
+
         Compiler.Builds.keep(parts, fun target ->
           withServer(Compiler.Darkc.Job.Executable(found.hash, target, policy), verbosity))
         |> Stdlib.Result.andThen(fun built ->
