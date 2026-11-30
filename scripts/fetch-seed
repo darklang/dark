@@ -1,14 +1,149 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/usr/bin/env python3
+"""The seeds main's CI build keeps as artifacts, one per commit.
 
-SEED_URL="https://pub-d5f652ca1b90456f85840a19eafcb700.r2.dev/darklang-seeds/seeds/seed.db"
-RUNDIR="rundir"
+  scripts/fetch-seed <commit>        fetch that commit's seed (cached) and print its directory
+  scripts/fetch-seed --base [<rev>]  print the newest main commit with a seed, at or before
+                                     <rev>'s merge-base with main (default HEAD)
 
-echo "Fetching latest seed from R2..."
-curl -L -o "${RUNDIR}/seed.db" "$SEED_URL"
+A seed directory holds seed.db, package-sources.json (the files it was loaded from) and
+package-ref-hashes.txt. Found through CircleCI's public API, which needs no token for darklang/dark.
+"""
 
-# Copy as data.db so CLI/tests can grow from it
-cp "${RUNDIR}/seed.db" "${RUNDIR}/data.db"
+import datetime
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tarfile
+import tempfile
+import urllib.request
 
-SIZE=$(du -h "${RUNDIR}/data.db" | cut -f1)
-echo "Seed downloaded and installed as data.db ($SIZE)"
+V1 = "https://circleci.com/api/v1.1/project/github/darklang/dark"
+V2 = "https://circleci.com/api/v2/project/gh/darklang/dark"
+ARTIFACT = "seed/seed.tar.gz"
+CACHE = os.path.join(os.environ["HOME"], ".darklang", "seeds")
+WALK = 20
+PAGES = 30  # of 100 jobs each: about a month of main
+
+
+def die(msg):
+  print(f"fetch-seed: {msg}", file=sys.stderr)
+  sys.exit(1)
+
+
+def git(*args):
+  return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def get(url):
+  req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "dark-fetch-seed"})
+  try:
+    with urllib.request.urlopen(req, timeout=30) as r:
+      return json.load(r)
+  except (OSError, ValueError) as e:
+    die(f"CircleCI: {url}: {e}")
+
+
+def main_ref():
+  for r in git("remote").split():
+    if re.search(r"darklang/dark(\.git)?$", git("remote", "get-url", r)):
+      if subprocess.run(["git", "rev-parse", "-q", "--verify", f"{r}/main"],
+                        capture_output=True).returncode == 0:
+        return f"{r}/main"
+  die("no remote for darklang/dark with a main branch")
+
+
+def cached(c):
+  return os.path.isfile(os.path.join(CACHE, c, "seed.db"))
+
+
+def builds(oldest):
+  """Main's passing `build` jobs, commit -> job number, back to commit <oldest>."""
+  since = datetime.datetime.fromtimestamp(int(git("log", "-1", "--format=%ct", oldest)),
+                                          datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+  found = {}
+  for page in range(PAGES):
+    jobs = get(f"{V1}/tree/main?filter=successful&shallow=true&limit=100&offset={page * 100}")
+    for j in jobs:
+      if (j.get("workflows") or {}).get("job_name") == "build":
+        found.setdefault(j["vcs_revision"], j["build_num"])
+    if not jobs or (jobs[-1].get("queued_at") or "") < since:
+      break
+  return found
+
+
+def artifact(job):
+  for a in get(f"{V2}/{job}/artifacts")["items"]:
+    if a["path"] == ARTIFACT:
+      return a["url"]
+  return None
+
+
+def base(rev):
+  main = main_ref()
+  try:
+    mb = git("merge-base", rev, main)
+  except subprocess.CalledProcessError:
+    die(f"{rev} has no merge-base with {main}")
+  candidates = git("rev-list", "--first-parent", f"--max-count={WALK}", mb).split()
+  found = None
+  for c in candidates:
+    if cached(c):
+      return c
+    if found is None:
+      found = builds(candidates[-1])
+    if c in found and artifact(found[c]):
+      return c
+  die(f"no seed for the {WALK} main commits up to {mb[:10]}")
+
+
+def fetch(c):
+  dest = os.path.join(CACHE, c)
+  if cached(c):
+    return dest
+  job = builds(c).get(c)
+  url = job and artifact(job)
+  if not url:
+    die(f"main's CI kept no seed for {c[:10]}")
+  os.makedirs(CACHE, exist_ok=True)
+  tmp = tempfile.mkdtemp(dir=CACHE, prefix=".fetch.")
+  try:
+    with urllib.request.urlopen(url, timeout=120) as r, tarfile.open(fileobj=r, mode="r|gz") as t:
+      t.extractall(tmp, filter="data")
+    con = sqlite3.connect(f"file:{tmp}/seed.db?mode=ro", uri=True)
+    try:
+      cut = con.execute("SELECT value FROM store_meta WHERE key = 'cut_at'").fetchone()
+    finally:
+      con.close()
+    if not cut or cut[0] != c:
+      die(f"the seed from job {job} says it was cut at {cut and cut[0]!r}, not {c}")
+    shutil.rmtree(dest, ignore_errors=True)
+    os.rename(tmp, dest)
+  except Exception as e:
+    shutil.rmtree(tmp, ignore_errors=True)
+    if isinstance(e, SystemExit):
+      raise
+    die(f"could not fetch the seed from job {job}: {e}")
+  return dest
+
+
+def main(args):
+  if args[:1] == ["--base"]:
+    print(base(args[1] if len(args) > 1 else "HEAD"))
+  elif len(args) == 1 and not args[0].startswith("-"):
+    try:
+      c = git("rev-parse", "--verify", f"{args[0]}^{{commit}}")
+    except subprocess.CalledProcessError:
+      c = args[0]
+    print(fetch(c))
+  else:
+    print(__doc__.strip())
+    return 2
+  return 0
+
+
+if __name__ == "__main__":
+  sys.exit(main(sys.argv[1:]))

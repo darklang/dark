@@ -1,0 +1,4 @@
+# The main commit whose seed builds start from. `unset`: the newest seed at or before this
+# branch's merge-base with main. Written by `scripts/packages/pin`.
+
+commit  unset

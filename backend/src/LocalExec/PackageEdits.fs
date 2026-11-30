@@ -56,13 +56,18 @@ let private sha256 (text : string) : string =
   |> System.Security.Cryptography.SHA256.HashData
   |> System.Convert.ToHexString
 
-/// Every op the store holds, in order: anything that writes one moves it.
-let private fingerprint () : string =
-  let rows =
-    Sql.query "SELECT id || '|' || branch_id AS op FROM package_ops ORDER BY rowid"
-    |> Sql.executeRows (fun read -> read.string "op")
+let private opsQuery =
+  "SELECT id || '|' || branch_id AS op FROM package_ops ORDER BY rowid"
+
+let private fingerprintOf (rows : List<string>) : string =
   let all = String.concat "\n" rows
   $"{List.length rows}:{sha256 all}"
+
+/// Every op the store holds, in order: anything that writes one moves it.
+let private fingerprint () : string =
+  Sql.query opsQuery
+  |> Sql.executeRows (fun read -> read.string "op")
+  |> fingerprintOf
 
 /// Say what the store now holds: <param files> (`LoadPackagesFromDisk.files`) and its ops.
 let writeRecord (files : List<string * string>) : unit =
@@ -79,6 +84,34 @@ let writeRecord (files : List<string * string>) : unit =
     w.WriteEndObject()
     w.WriteEndObject()
   System.IO.File.Move(path + ".tmp", path, true)
+
+/// Beside a seed just cut from this store, the record of the files it was loaded from, so a store
+/// installed from the seed can apply the next edit as a difference. False, writing nothing, when the
+/// store's ops changed since it was loaded.
+let writeSeedRecord (seedPath : string) : bool =
+  let path = recordPath ()
+  if not (System.IO.File.Exists path) then
+    false
+  else
+    use doc = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText path)
+    if doc.RootElement.GetProperty("fingerprint").GetString() <> fingerprint () then
+      false
+    else
+      let seedOps =
+        Fumble.Sql.connect $"Data Source={seedPath};Mode=ReadOnly"
+        |> Fumble.Sql.query opsQuery
+        |> Sql.executeRows (fun read -> read.string "op")
+      let out = seedPath + ".package-sources.json"
+      do
+        use stream = System.IO.File.Create(out + ".tmp")
+        use w = new System.Text.Json.Utf8JsonWriter(stream)
+        w.WriteStartObject()
+        w.WriteString("fingerprint", fingerprintOf seedOps)
+        w.WritePropertyName("files")
+        doc.RootElement.GetProperty("files").WriteTo(w)
+        w.WriteEndObject()
+      System.IO.File.Move(out + ".tmp", out, true)
+      true
 
 let private readRecord () : string * Map<string, string> =
   let text =
@@ -372,6 +405,9 @@ let private applyEdits () : string =
   let recorded, recordedFiles = readRecord ()
   let now = fingerprint ()
   if now <> recorded then refuse "the store's ops changed since it was loaded"
+  // A store just installed from a seed holds ops it has not folded yet.
+  if LibDB.Seed.needsGrowing () then
+    LibDB.Seed.growIfNeeded Builtins.all PM.rt print |> ignore<bool>
   let files = LoadPackagesFromDisk.files ()
   let current =
     files

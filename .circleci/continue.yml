@@ -346,15 +346,49 @@ jobs:
       - run:
           name: Run migrations to create database
           command: python3 .circleci/collect_diagnostics.py --run migrations -- scripts/run-local-exec --published migrations run
+      # Branches and PRs start from the seed main cut at their base, and apply the package files
+      # changed since. Main reloads packages/ and keeps the seed it cuts as an artifact
+      # (scripts/fetch-seed finds it there).
+      - unless:
+          condition:
+            equal: [main, << pipeline.git.branch >>]
+          steps:
+            - run:
+                name: Find the seed at this branch's base on main
+                command: |
+                  main="+refs/heads/main:refs/remotes/origin/main"
+                  git fetch -q --shallow-since="30 days ago" origin "$main" "$CIRCLE_SHA1" \
+                    || git fetch -q --shallow-since="30 days ago" origin "$main" "refs/pull/${CIRCLE_PULL_REQUEST##*/}/head" \
+                    || true
+                  { cat package-set.txt; scripts/fetch-seed --base || echo none; } > ../seed-base
+                  tail -n1 ../seed-base
+            - restore_cache:
+                keys:
+                  - v1-seed-{{ checksum "../seed-base" }}
       - run:
           name: Load packages into database
-          command: python3 .circleci/collect_diagnostics.py --run packages -- scripts/build/reload-packages --published
+          command: python3 .circleci/collect_diagnostics.py --run packages -- scripts/build/prepare-package-set --published
+      - unless:
+          condition:
+            equal: [main, << pipeline.git.branch >>]
+          steps:
+            - save_cache:
+                paths:
+                  - /home/dark/.darklang/seeds
+                key: v1-seed-{{ checksum "../seed-base" }}
       - assert-clean-worktree
       # The CLI embeds this seed, and the F# tests get their own copy of it instead of parsing
       # the same sources again.
       - run:
           name: Export the seed the CLI embeds
-          command: python3 .circleci/collect_diagnostics.py --run seed -- scripts/run-local-exec --published export-seed rundir/seed.db
+          command: python3 .circleci/collect_diagnostics.py --run seed -- scripts/run-local-exec --published export-seed rundir/seed.db "$(git rev-parse HEAD)"
+      - when:
+          condition:
+            equal: [main, << pipeline.git.branch >>]
+          steps:
+            - run:
+                name: Pack the seed
+                command: scripts/build/pack-seed rundir/seed.db /tmp/seed/seed.tar.gz
 
       # The host CLI, the way we ship it: `--mode=auto` resolves to NativeAOT on linux-x64. It is
       # a compile check, the binary the gates and package tests run, and the one the
@@ -427,6 +461,14 @@ jobs:
 
       # Neither the tests nor a gate may write to the source tree.
       - assert-clean-worktree
+      # Kept even when the build fails; scripts/fetch-seed only reads passing builds'.
+      - when:
+          condition:
+            equal: [main, << pipeline.git.branch >>]
+          steps:
+            - store_artifacts:
+                path: /tmp/seed
+                destination: seed
       - show-large-files-and-directories
       - store-ci-diagnostics
       # The binary is ~37 MB a build, uncompressed. Kept only on a failure, so the binary that
