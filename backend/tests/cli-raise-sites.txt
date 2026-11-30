@@ -26,6 +26,11 @@
 1 Darklang.Cli.Compile.waitShowingProgress Darklang.Stdlib.Exec.awaitWithin
 1 Darklang.Cli.Completion.addSlashToDirectories Darklang.Stdlib.Cli.Dir.exists
 1 Darklang.Cli.Completion.completeFilesystemPath Darklang.Stdlib.Cli.Dir.exists
+1 Darklang.Cli.Docs.RenderAndCheckPages.findReviewCheckout Darklang.Stdlib.Cli.FileSystem.isDirectory
+1 Darklang.Cli.Docs.RenderAndCheckPages.markPageReviewed Darklang.Stdlib.Cli.Dir.current
+1 Darklang.Cli.Docs.RenderAndCheckPages.markPageReviewed Darklang.Stdlib.Cli.Dir.listRecursive
+1 Darklang.Cli.Docs.RenderAndCheckPages.markPageReviewed Darklang.Stdlib.Cli.File.readText
+1 Darklang.Cli.Docs.RenderAndCheckPages.markPageReviewed Darklang.Stdlib.Cli.File.writeAtomic
 1 Darklang.Cli.Docs.StdlibOverview.execute Darklang.Stdlib.List.sort
 1 Darklang.Cli.Format.darkFiles Darklang.Stdlib.Cli.Dir.exists
 1 Darklang.Cli.Format.darkFiles Darklang.Stdlib.Cli.Dir.listFullPaths

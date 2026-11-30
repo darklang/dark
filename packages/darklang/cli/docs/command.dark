@@ -26,7 +26,29 @@ module Topics =
       subtopics: List<DocTopic> }
 
 
+  /// List built-in topics followed by plain-text pages discovered under `Docs.Pages`.
   let allTopics(): List<DocTopic> =
+    Stdlib.List.concat(builtInTopics(), textPageTopics())
+
+
+  /// A topic for each page under `Docs.Pages` written as text (`Docs.RenderAndCheckPages`).
+  let textPageTopics(): List<DocTopic> =
+    let branchId = SCM.PackageOps.currentBranch()
+    RenderAndCheckPages.allPages(branchId)
+    |> Stdlib.List.map(fun page -> topicFromPage(branchId, page))
+
+
+  let topicFromPage(branchId: Uuid, page: RenderAndCheckPages.Page): DocTopic =
+    DocTopic
+      { name = page.id
+        description = page.title
+        aliases = []
+        context = "general"
+        content = (fun _ -> RenderAndCheckPages.renderPage(branchId, page))
+        subtopics = [] }
+
+
+  let builtInTopics(): List<DocTopic> =
     [ DocTopic
         { name = "for-ai"
           description = "AI agent guide - start here"
@@ -68,14 +90,6 @@ module Topics =
           subtopics = [] }
 
       DocTopic
-        { name = "records"
-          description = "Record types deep dive"
-          aliases = []
-          context = "general"
-          content = Records.content
-          subtopics = [] }
-
-      DocTopic
         { name = "enums"
           description = "Enums/unions deep dive"
           aliases = [ "unions" ]
@@ -105,14 +119,6 @@ module Topics =
           aliases = [ "trait", "impl", "impls" ]
           context = "general"
           content = Traits.content
-          subtopics = [] }
-
-      DocTopic
-        { name = "operators"
-          description = "Operators reference"
-          aliases = [ "ops" ]
-          context = "general"
-          content = Operators.content
           subtopics = [] }
 
       DocTopic
@@ -316,8 +322,22 @@ module Topics =
     |> Stdlib.String.join("\n")
 
 
+  let findTopicWithPage(name: String, findPageTopic: String -> Option<DocTopic>): Option<DocTopic> =
+    let topics = builtInTopics()
+    let lowerName = Stdlib.String.toLowercase(name)
+    match Stdlib.List.findFirst(topics, fun t -> t.name == lowerName) with
+    | Some(topic) -> Some(topic)
+    | None ->
+      match findPageTopic(lowerName) with
+      | Some(topic) -> Some(topic)
+      | None -> findIn(topics, name)
+
+
   let findTopic(name: String): Option<DocTopic> =
-    findIn(allTopics(), name)
+    findTopicWithPage(name, fun id ->
+      let branchId = SCM.PackageOps.currentBranch()
+      RenderAndCheckPages.findPage(branchId, id)
+      |> Stdlib.Option.map(fun page -> topicFromPage(branchId, page)))
 
 
   /// The names and aliases in <param topics> nearest <param name>, which is none of them.
@@ -363,6 +383,7 @@ module Topics =
     let footer =
       [ ""
         "Usage: " + Stdlib.Cli.UI.Colors.command("docs <topic>")
+        "Run the page checks with " + Stdlib.Cli.UI.Colors.command("docs check [page]")
         ""
         "Start with: " + Stdlib.Cli.UI.Colors.command("docs for-ai") ]
 
@@ -379,6 +400,7 @@ let dispatchLive(state: AppState, name: String, rest: List<String>): Option<AppS
   | "api" -> Some(Packages.Signatures.execute(state, rest))
   | "stdlib" -> Some(StdlibOverview.execute(state, rest))
   | "lib" -> Some(StdlibOverview.execute(state, rest))
+  | "mark-reviewed" -> Some(markTextPageReviewed(state, rest))
   | _ -> None
 
 
@@ -395,86 +417,208 @@ let nearHint(topics: List<Topics.DocTopic>, names: List<String>): String =
   | hint -> "." + hint
 
 
+/// The ids of the pages written as text, for messages.
+let textPageIds(branchId: Uuid): List<String> =
+  RenderAndCheckPages.findPageValues(branchId)
+  |> Stdlib.List.map(fun value -> RenderAndCheckPages.pageIdAt(value.location))
+  |> Stdlib.List.sortBy(fun id -> id)
+
+
+/// Run the docs checks without rendering pages or recording new references.
+let checkDocs(state: AppState, pageName: Option<String>): AppState =
+  let branchId = state.currentBranchId
+  let results =
+    RenderAndCheckPages.findPageValues(branchId)
+    |> Stdlib.List.map(fun value -> (RenderAndCheckPages.pageIdAt(value.location), value))
+    |> Stdlib.List.filter(fun((id, _)) -> pageName == None || pageName == Some(id))
+    |> Stdlib.List.map(fun((id, value)) ->
+      let problems =
+        match RenderAndCheckPages.loadPage(value) with
+        | Some(page) -> RenderAndCheckPages.findProblems(branchId, page)
+        | None ->
+          [ RenderAndCheckPages.Problem
+              { severity = RenderAndCheckPages.Severity.Broken
+                message = "Could not evaluate the page text." } ]
+
+      (id, problems))
+
+  let failures =
+    results
+    |> Stdlib.List.filter(fun((_, problems)) -> Stdlib.Bool.not(Stdlib.List.isEmpty(problems)))
+    |> Stdlib.List.sortBy(Stdlib.Tuple2.first)
+
+  match results, failures with
+  | [], _ ->
+    match pageName with
+    | Some(name) ->
+      let ids = textPageIds(branchId) |> Stdlib.String.join(", ")
+      Stdlib.printErrorLine($"No checks for docs page `{name}`. Pages with checks: {ids}")
+    | None -> Stdlib.printErrorLine("No docs pages with checks were found.")
+
+    failed(state)
+  | [(id, [])], [] ->
+    Stdlib.printLine(RenderAndCheckPages.describeProblems(id, []))
+    state
+  | _, [] ->
+    Stdlib.printLine(
+      $"All {Stdlib.display(Stdlib.List.length(results))} checked docs pages are up to date.")
+
+    state
+  | _, _ ->
+    failures
+    |> Stdlib.List.iter(fun((id, problems)) ->
+      Stdlib.printErrorLine(RenderAndCheckPages.describeProblems(id, problems)))
+
+    failed(state)
+
+
+/// `dark docs mark-reviewed <page>`: a person has read the page and it is right, so record what each
+/// `@Name` in it points at now.
+let markTextPageReviewed(state: AppState, args: List<String>): AppState =
+  let ids = fun _ -> textPageIds(state.currentBranchId) |> Stdlib.String.join(", ")
+  match args with
+  | [id] ->
+    match RenderAndCheckPages.findPage(state.currentBranchId, id) with
+    | Some(page) ->
+      match RenderAndCheckPages.markPageReviewed(state.currentBranchId, page) with
+      | Ok(message) ->
+        Stdlib.printLine(message)
+        state
+      | Error(message) ->
+        Stdlib.printErrorLine(message)
+        failed(state)
+    | None ->
+      Stdlib.printErrorLine($"No page {id} to review. Pages written as text: {ids()}")
+      failed(state)
+  | _ ->
+    Stdlib.printErrorLine($"Usage: docs mark-reviewed <page>. Pages written as text: {ids()}")
+    failed(state)
+
+
 let execute(state: AppState, args: List<String>): AppState =
   match args with
   | [] ->
     Stdlib.printLine(Topics.formatTopicList())
     state
-  | [topicName, ...rest] ->
-    match dispatchLive(state, topicName, rest) with
-    | Some(newState) -> newState
+  | ["check", ...rest] ->
+    checkDocs(state, Stdlib.List.head(rest) |> Stdlib.Option.map(Stdlib.String.toLowercase))
+  | [topicName, "--md"] ->
+    // Markdown, for a `.md` file, the website or an agent. Only pages written with `Docs.RenderAndCheckPages`
+    // have it so far.
+    match RenderAndCheckPages.findPage(state.currentBranchId, topicName) with
+    | Some(page) ->
+      Stdlib.print(RenderAndCheckPages.renderMarkdown(state.currentBranchId, page))
+      state
     | None ->
-      match Topics.findTopic(topicName) with
-      | Some(topic) ->
-        match rest with
+      let ids = textPageIds(state.currentBranchId) |> Stdlib.String.join(", ")
+      Stdlib.printErrorLine($"{topicName} has no Markdown form yet. Pages that do: {ids}")
+      failed(state)
+  | [topicName, ...rest] -> executeTopic(state, topicName, rest)
+
+
+let executeTopic(state: AppState, topicName: String, rest: List<String>): AppState =
+  let branchId = state.currentBranchId
+  let pageValues =
+    match rest with
+    | [] -> Some(RenderAndCheckPages.findPageValues(branchId))
+    | _ -> None
+
+  let exactPage =
+    pageValues
+    |> Stdlib.Option.andThen(fun values -> RenderAndCheckPages.findPageIn(values, topicName))
+
+  // An exact page name takes precedence when it is the only word.
+  let liveState =
+    match exactPage with
+    | Some(_) -> None
+    | None -> dispatchLive(state, topicName, rest)
+
+  match liveState with
+  | Some(newState) -> newState
+  | None ->
+    let topic =
+      match exactPage, pageValues with
+      | Some(page), _ -> Some(Topics.topicFromPage(branchId, page))
+      | None, Some(values) ->
+        Topics.findTopicWithPage(topicName, fun id ->
+          if id == topicName then
+            None
+          else
+            RenderAndCheckPages.findPageIn(values, id)
+            |> Stdlib.Option.map(fun page -> Topics.topicFromPage(branchId, page)))
+      | None, None -> Topics.findTopic(topicName)
+
+    match topic with
+    | Some(topic) ->
+      match rest with
+      | [] ->
+        let contentFn = topic.content
+        Stdlib.printLine(contentFn())
+        state
+      | _ ->
+        // Several pages in one call, so a reader needs one more turn at most. A name
+        // is a part of <topic> or another topic, and only the names asked for print.
+        let pages =
+          rest
+          |> Stdlib.List.map(fun name ->
+            match Topics.findIn(topic.subtopics, name) with
+            | Some(sub) -> (name, Some((true, sub)))
+            | None ->
+              match Topics.findStaticTopic(name) with
+              | Some(other) -> (name, Some((false, other)))
+              | None -> (name, None))
+
+        let unknown =
+          pages
+          |> Stdlib.List.filterMap(fun((name, page)) ->
+            match page with
+            | Some(_) -> None
+            | None -> Some(name))
+
+        match unknown with
         | [] ->
-          let contentFn = topic.content
-          Stdlib.printLine(contentFn())
+          // A topic with parts (for-ai) was read on its own first; another topic prints too.
+          let found = pages |> Stdlib.List.filterMap(fun((_, page)) -> page)
+          let shown =
+            if Stdlib.List.isEmpty(topic.subtopics) then
+              [ (false, topic), ...found ]
+            else
+              found
+
+          shown
+          |> Stdlib.List.uniqueBy(fun((isPart, t)) -> (isPart, t.name))
+          |> Stdlib.List.map(fun((_, t)) ->
+            let contentFn = t.content
+            contentFn())
+          |> Stdlib.String.join("\n\n")
+          |> Stdlib.printLine
+
           state
         | _ ->
-          // Several pages in one call, so a reader needs one more turn at most. A name
-          // is a part of <topic> or another topic, and only the names asked for print.
-          let pages =
-            rest
-            |> Stdlib.List.map(fun name ->
-              match Topics.findIn(topic.subtopics, name) with
-              | Some(sub) -> (name, Some((true, sub)))
-              | None ->
-                match Topics.findStaticTopic(name) with
-                | Some(other) -> (name, Some((false, other)))
-                | None -> (name, None))
-
-          let unknown =
-            pages
-            |> Stdlib.List.filterMap(fun((name, page)) ->
-              match page with
-              | Some(_) -> None
-              | None -> Some(name))
-
-          match unknown with
+          let names = Stdlib.String.join(unknown, ", ")
+          let plural = Stdlib.List.length(unknown) > 1
+          match topic.subtopics with
           | [] ->
-            // A topic with parts (for-ai) was read on its own first; another topic prints too.
-            let found = pages |> Stdlib.List.filterMap(fun((_, page)) -> page)
-            let shown =
-              if Stdlib.List.isEmpty(topic.subtopics) then
-                [ (false, topic), ...found ]
-              else
-                found
-
-            shown
-            |> Stdlib.List.uniqueBy(fun((isPart, t)) -> (isPart, t.name))
-            |> Stdlib.List.map(fun((_, t)) ->
-              let contentFn = t.content
-              contentFn())
-            |> Stdlib.String.join("\n\n")
-            |> Stdlib.printLine
-
-            state
+            let noun = if plural then "topics" else "topic"
+            let hint = nearHint(Topics.allTopics(), unknown)
+            printErr($"Unknown {noun}: {names}{hint}")
+            Stdlib.printErrorLine("")
+            Stdlib.printErrorLine(Topics.formatTopicList())
           | _ ->
-            let names = Stdlib.String.join(unknown, ", ")
-            let plural = Stdlib.List.length(unknown) > 1
-            match topic.subtopics with
-            | [] ->
-              let noun = if plural then "topics" else "topic"
-              let hint = nearHint(Topics.allTopics(), unknown)
-              printErr($"Unknown {noun}: {names}{hint}")
-              Stdlib.printErrorLine("")
-              Stdlib.printErrorLine(Topics.formatTopicList())
-            | _ ->
-              let noun = if plural then "parts" else "part"
-              let hint = nearHint(Stdlib.List.concat(topic.subtopics, Topics.allTopics()), unknown)
-              printErr($"Unknown {noun} of docs {topic.name}: {names}{hint}")
-              Stdlib.printErrorLine("")
-              Stdlib.printErrorLine(Topics.formatSubtopicList(topic))
-              Stdlib.printErrorLine("Any other topic from `docs` can be added too.")
+            let noun = if plural then "parts" else "part"
+            let hint = nearHint(Stdlib.List.concat(topic.subtopics, Topics.allTopics()), unknown)
+            printErr($"Unknown {noun} of docs {topic.name}: {names}{hint}")
+            Stdlib.printErrorLine("")
+            Stdlib.printErrorLine(Topics.formatSubtopicList(topic))
+            Stdlib.printErrorLine("Any other topic from `docs` can be added too.")
 
-            failed(state)
-      | None ->
-        let hint = nearHint(Topics.allTopics(), [ topicName ])
-        printErr($"Unknown topic: {topicName}{hint}")
-        Stdlib.printErrorLine("")
-        Stdlib.printErrorLine(Topics.formatTopicList())
-        failed(state)
+          failed(state)
+    | None ->
+      let hint = nearHint(Topics.allTopics(), [ topicName ])
+      printErr($"Unknown topic: {topicName}{hint}")
+      Stdlib.printErrorLine("")
+      Stdlib.printErrorLine(Topics.formatTopicList())
+      failed(state)
 
 
 let help(state: AppState): String =
@@ -492,26 +636,50 @@ let help(state: AppState): String =
 
     "  " + Stdlib.Cli.UI.Colors.command("docs syntax") + "  - Language syntax reference"
     "  " + Stdlib.Cli.UI.Colors.command("docs errors") + "  - Common errors and fixes"
+    "  "
+    + Stdlib.Cli.UI.Colors.command("docs operators --md")
+    + "  - A page as Markdown, for a .md file or an agent"
+
+    "  "
+    + Stdlib.Cli.UI.Colors.command("docs check [page]")
+    + "  - Check one page or all pages with checks. Exit 1 if any need attention."
+
+    "  "
+    + Stdlib.Cli.UI.Colors.command("docs mark-reviewed operators")
+    + "  - Save reviewed reference hashes in the source checkout"
+
+    "    Run scripts/dev/build to load the saved review."
     ""
     Packages.Signatures.help(state) ]
   |> Stdlib.String.join("\n")
 
 
-let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =
-  match args with
-  | [] ->
-    let topics = Topics.allTopics()
-    topics |> Stdlib.List.map(fun t -> Completion.withDescription(t.name, t.description))
-  | [partial] ->
-    let topics = Topics.allTopics()
-    let lowerPartial = Stdlib.String.toLowercase(partial)
-    topics
+let completeTopics(partial: String): List<Completion.CompletionItem> =
+  let lowerPartial = Stdlib.String.toLowercase(partial)
+  let topics =
+    Topics.allTopics()
     |> Stdlib.List.filter(fun t ->
       Stdlib.String.startsWith(Stdlib.String.toLowercase(t.name), lowerPartial)
       || (t.aliases
           |> Stdlib.List.any(fun a ->
             Stdlib.String.startsWith(Stdlib.String.toLowercase(a), lowerPartial))))
     |> Stdlib.List.map(fun t -> Completion.withDescription(t.name, t.description))
+
+  if Stdlib.String.startsWith("check", lowerPartial) then
+    Stdlib.List.prepend(topics, Completion.withDescription("check", "Check docs pages"))
+  else
+    topics
+
+
+let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =
+  match args with
+  | [] -> completeTopics("")
+  | [partial] -> completeTopics(partial)
+  | ["check", partial] ->
+    let lowerPartial = Stdlib.String.toLowercase(partial)
+    textPageIds(state.currentBranchId)
+    |> Stdlib.List.filter(fun id -> Stdlib.String.startsWith(id, lowerPartial))
+    |> Stdlib.List.map(Completion.simple)
   | [topicName, partial] ->
     match Topics.findTopic(topicName) with
     | Some(topic) ->
