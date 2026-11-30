@@ -164,6 +164,8 @@ let private copyOnly name parameters result kt : BuiltInFn =
     callEffects = set [ Effect.Concurrency ]
     deprecated = NotDeprecated }
 
+let private virtualClockMoved = ref 0L
+
 let private copyFns () : List<BuiltInFn> =
   let token = Param.make "token" TInt64 "A copy, as runtimeForkStart named it"
   let waitMs =
@@ -185,6 +187,39 @@ let private copyFns () : List<BuiltInFn> =
       [ Param.make "tokens" (TList TInt64) "Copies"; waitMs ]
       (TypeReference.option TInt64)
       (optionOf KTInt64)
+    copyOnly
+      "runtimeForkList"
+      [ Param.make "unit" TUnit "" ]
+      (TList(TTuple(TInt64, TBool, [])))
+      (KTList(
+        LibExecution.ValueType.known (
+          KTTuple(
+            LibExecution.ValueType.known KTInt64,
+            LibExecution.ValueType.known KTBool,
+            []
+          )
+        )
+      ))
+    { name = fn "runtimeVirtualClock" 0
+      typeParams = []
+      parameters = [ Param.make "advanceNs" TInt64 "How far to move it; 0 to read" ]
+      returnType = TInt64
+      description =
+        "A clock for tests that moves only by what sleeps on it: how far it has moved, in ns"
+      fn =
+        (fun struct (_, _, _, values) ->
+          match values with
+          | [| DInt64 advance |] ->
+            Dval.dint64 (
+              System.Threading.Interlocked.Add(
+                &virtualClockMoved.contents,
+                max 0L advance
+              )
+            )
+          | _ -> incorrectArgs ())
+      previewable = Impure
+      callEffects = set [ Effect.Clock ]
+      deprecated = NotDeprecated }
     copyOnly
       "runtimeForkStop"
       [ token; Param.make "hard" TBool "SIGKILL rather than SIGTERM" ]
