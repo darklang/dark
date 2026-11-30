@@ -54,9 +54,15 @@ let partWork(name: String, n: Int64): Int64 =
   | _ -> 0
 
 
+/// Counts down in tail position: a loop as deep as <param n>.
+let countDown(n: Int64, acc: Int64): Int64 =
+  if n == 0 then acc else countDown(n - 1, acc + 1)
+
+
 let run(name: String, n: Int64): Int64 =
   match name with
   | "fib" -> fib(n)
+  | "loop" -> countDown(n, 0)
   | "list" -> listWork(n)
   | "stdlib" -> stdlibWork(n)
   | _ -> partWork(name, n)
