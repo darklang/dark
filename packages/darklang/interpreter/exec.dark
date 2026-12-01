@@ -357,7 +357,7 @@ let list(ctx: Ctx): R =
               []))
 
           ("parent", Eval.none(ctx))
-          ("started", Dval.DDateTime(Stdlib.DateTime.now()))
+          ("started", Dval.DDateTime(Stdlib.DateTime.__ticks(Stdlib.DateTime.now())))
           ("instructionsTaken", Dval.DInt64(0))
           ("allocated", Dval.DInt64(0))
           ("inflight", Dval.DInt64(0)) ]))

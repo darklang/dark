@@ -232,7 +232,7 @@ let write(ctx: Ctx, noneAsNull: Bool, t: TypeRef, v: Dval): W =
   | DDecimal(d) -> Ok($"{d}")
   | DChar(c) -> Ok(quote(c))
   | DString(s) -> Ok(quote(s))
-  | DDateTime(d) -> Ok(quote($"{d}"))
+  | DDateTime(t) -> Ok(quote(Builtins.isoOfTicks(t)))
   | DUuid(u) -> Ok(quote($"{u}"))
   | DTuple(a, b, rest) ->
     let items = [ a, b, ...rest ]
@@ -943,7 +943,7 @@ let read(ctx: Ctx, t: TypeRef, j: Node, path: Path): P =
     | Error(_) -> cantMatch(ctx, t, j, path)
   | TDateTime, JString(s) ->
     match Stdlib.DateTime.parse(s) with
-    | Ok(d) -> Ok(Dval.DDateTime(d))
+    | Ok(d) -> Ok(Dval.DDateTime(Stdlib.DateTime.__ticks(d)))
     | Error(_) -> cantMatch(ctx, t, j, path)
   | TList(inner), JArray(items) ->
     readAll(ctx, indexed(ctx, path, Stdlib.List.map(items, fun x -> (inner, x))), [])

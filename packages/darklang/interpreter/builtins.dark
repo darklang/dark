@@ -1508,7 +1508,7 @@ let data(name: String): Builtin =
        match args with
        | A1(DString(s)) ->
          match Stdlib.DateTime.parse(s) with
-         | Ok(d) -> okOf(ctx, Dval.DDateTime(d))
+         | Ok(d) -> okOf(ctx, Dval.DDateTime(Stdlib.DateTime.__ticks(d)))
          | Error(e) ->
            match e with
            | InvalidDate -> parseError(ctx, "DateTime", "InvalidDate")
@@ -1517,7 +1517,7 @@ let data(name: String): Builtin =
   | "dateTimeToString" ->
     (fun(_ctx, args) ->
        match args with
-       | A1(DDateTime(d)) -> Ok(Dval.DString($"{d}"))
+       | A1(DDateTime(t)) -> Ok(Dval.DString(isoOfTicks(t)))
        | _ -> bad(name, args))
   | "decimalToParts" ->
     (fun(_ctx, args) ->
@@ -1712,16 +1712,14 @@ let dates(name: String): Builtin =
   | "dateTimeToUnixTicks" ->
     (fun(_ctx, args) ->
        match args with
-       | A1(DDateTime(d)) -> Ok(Dval.DInt64(Stdlib.DateTime.__ticks(d)))
+       | A1(DDateTime(t)) -> Ok(Dval.DInt64(t))
        | _ -> bad(name, args))
   | "dateTimeFromUnixTicks" ->
     (fun(_ctx, args) ->
        match args with
        | A3(DInt64(ticks), DInt64(count), DInt64(unit)) ->
          if ticksInRange(ticks, count, unit) then
-           match Stdlib.DateTime.parse(isoOfTicks(ticks + count * unit)) with
-           | Ok(d) -> Ok(Dval.DDateTime(d))
-           | Error(_) -> failed(name, "out of range")
+           Ok(Dval.DDateTime(ticks + count * unit))
          else
            failed(name, "out of range")
        | _ -> bad(name, args))
