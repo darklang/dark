@@ -180,7 +180,7 @@ let fqn(owner: String, modules: String, name: String): String =
 /// Does the thing stamped <param aTs> / hashed <param aHash> beat the one stamped
 /// <param bTs> / hashed <param bHash>?
 ///
-/// The fold's own rule (`LibExecution.Lww`), asked rather than restated: later stamp wins, an exact tie
+/// The fold's own rule (`LibExecution.Lww`, restated in `Actions.beats`): later stamp wins, an exact tie
 /// goes to the higher hash, and a side with no stamp never defends itself. Two implementations of one
 /// trait for one type are settled by it too (`SCM.Constraints`).
 let beats(aTs: String, aHash: String, bTs: String, bHash: String): Bool =

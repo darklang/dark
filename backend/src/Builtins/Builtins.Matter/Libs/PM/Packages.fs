@@ -1075,36 +1075,6 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       callEffects = set [ Effect.PackageRead ]
       deprecated = NotDeprecated }
 
-    { name = fn "pmApplyReferenceNames" 0
-      typeParams = []
-      parameters =
-        [ Param.make
-            "snapshots"
-            (TList(TCustomType(NR.ok (PT2DT.ReferenceNamesSnapshot.typeName ()), [])))
-            "Saved reference names before this operation"
-          Param.make
-            "op"
-            (TCustomType(NR.ok (PT2DT.PackageOp.typeName ()), []))
-            "The original operation to apply to these reference names" ]
-      returnType =
-        TList(TCustomType(NR.ok (PT2DT.ReferenceNamesSnapshot.typeName ()), []))
-      description = "Apply an operation's changes to saved reference names."
-      fn =
-        (function
-        | _, _, _, [| DList(_, Items(snapshots)); operation |] ->
-          match PT2DT.PackageOp.fromDT operation with
-          | None -> incorrectArgs ()
-          | Some op ->
-            LibDB.ReferenceNames.applySnapshots
-              (List.map PT2DT.ReferenceNamesSnapshot.fromDT snapshots)
-              op
-            |> List.map PT2DT.ReferenceNamesSnapshot.toDT
-            |> Dval.list (PT2DT.ReferenceNamesSnapshot.knownType ())
-        | _ -> incorrectArgs ())
-      previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
     { name = fn "pmStoredReferenceSnapshots" 0
       typeParams = []
       parameters =

@@ -1,12 +1,71 @@
 module Darklang.SCM.PackageOps
 
-/// Apply an operation's reference-name changes using the same rules as branch reads.
-/// Keep both changes when separate renames update different calls.
+/// <param snapshots> with the one for (<param location>, <param target>) set to <param names>.
+let withNames(
+  snapshots: List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot>,
+  location: LanguageTools.ProgramTypes.PackageLocation,
+  target: LanguageTools.ProgramTypes.Reference,
+  names:
+    List<
+      (LanguageTools.ProgramTypes.Reference * Option<LanguageTools.ProgramTypes.PackageLocation>)>)
+  : List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot> =
+  let others =
+    snapshots
+    |> Stdlib.List.filter(fun s -> Stdlib.Bool.not(s.location == location && s.target == target))
+
+  Stdlib.List.concat(
+    others,
+    [ LanguageTools.ProgramTypes.ReferenceNamesSnapshot
+        { location = location, target = target, names = names, restating = None } ])
+
+
+/// The names saved for (<param location>, <param target>) in <param snapshots>, if any.
+let namesAt(
+  snapshots: List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot>,
+  location: LanguageTools.ProgramTypes.PackageLocation,
+  target: LanguageTools.ProgramTypes.Reference)
+  : Option<
+  List<
+    (LanguageTools.ProgramTypes.Reference * Option<LanguageTools.ProgramTypes.PackageLocation>)>> =
+  snapshots
+  |> Stdlib.List.findFirst(fun s -> s.location == location && s.target == target)
+  |> Stdlib.Option.map(fun s -> s.names)
+
+
+/// Apply an operation's reference-name changes using the same rules as branch reads
+/// (`LibDB.ReferenceNames.apply`). Keep both changes when separate renames update different
+/// calls: a rename moves only the references to the old name.
 let applyReferenceNames(
   snapshots: List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot>,
   op: LanguageTools.ProgramTypes.PackageOp)
   : List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot> =
-  Builtin.pmApplyReferenceNames(snapshots, op)
+  let cleared = snapshots |> Stdlib.List.map(fun s -> { s with restating = None })
+  match op with
+  | Rename(oldLocation, newLocation, renamed, references, _) ->
+    let kind = LanguageTools.ProgramTypes.Reference.kind(renamed)
+    Stdlib.List.fold(references, cleared, fun(state, snapshot) ->
+      // the declaration brings its names along; the destination may still hold an old item's
+      let moving = snapshot.location == newLocation && snapshot.target == renamed
+      let source = if moving then oldLocation else snapshot.location
+      let names =
+        match namesAt(state, source, snapshot.target) with
+        | None -> snapshot.names
+        | Some(current) ->
+          Stdlib.List.map2Shortest(current, snapshot.names, fun((reference, now), (_, authored)) ->
+            if
+              LanguageTools.ProgramTypes.Reference.kind(reference) == kind
+              && now == Some(oldLocation)
+              && authored == Some(newLocation)
+            then
+              (reference, Some(newLocation))
+            else
+              (reference, now))
+
+      withNames(state, snapshot.location, snapshot.target, names))
+  | Decision(_, location, _, Restore(_, target, names)) ->
+    withNames(cleared, location, target, names)
+  | SetReferenceNames(location, target, names, _) -> withNames(cleared, location, target, names)
+  | _ -> cleared
 
 
 /// Read the reference names from stored declarations.

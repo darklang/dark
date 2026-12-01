@@ -2,11 +2,10 @@ module Darklang.SCM.Tests.Lww
 
 // The last-writer-wins rule, asked through the name Dark callers use.
 //
-// There is one rule, `LibExecution.Lww`, and the fold, conflict detection and
-// `SCM.Conflicts.beats` all ask it. These rows are the SAME rows as
-// `backend/tests/Tests/Lww.Tests.fs`, case for case: they prove the Dark name reaches the
-// rule with its arguments the right way round, and they are the ones to read to see what
-// the rule IS.
+// One rule in two places: `LibExecution.Lww` for the F# fold and conflict detection, and
+// `SCM.Actions.beats` for Dark. These rows are the SAME rows as
+// `backend/tests/Tests/Lww.Tests.fs`, case for case, so the two copies give the same answers,
+// and they are the ones to read to see what the rule IS.
 
 module Wins =
   /// Does the INCOMING binding beat the LOCAL one?

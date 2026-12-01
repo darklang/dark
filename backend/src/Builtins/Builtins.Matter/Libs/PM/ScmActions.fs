@@ -1,7 +1,7 @@
 /// The SCM actions, one builtin each: `scmCommit`, `scmBranch`, `scmMerge`, `scmDiscard`,
 /// `scmResolve`. Each runs a whole operation in F# (`LibDB.ScmActions`) and answers with a typed
-/// outcome, or a typed refusal Dark words for a person. Plus the two pure pieces of the conflict rule
-/// Dark still asks about: `scmDetect` and `scmLwwBeats`.
+/// outcome, or a typed refusal Dark words for a person. Plus the conflict detector Dark still asks
+/// about: `scmDetect`.
 module Builtins.Matter.Libs.PM.ScmActions
 
 open Prelude
@@ -548,28 +548,6 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
               local
               (listOf removalFromDT (field f "removals"))
           (conflictList (divergences @ removals))
-        | _ -> incorrectArgs ())
-      previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
-    { name = fn "scmLwwBeats" 0
-      typeParams = []
-      parameters =
-        [ Param.make "aTs" TString "the first side's stamp"
-          Param.make "aHash" TString "the first side's hash"
-          Param.make "bTs" TString "the second side's stamp, \"\" for none"
-          Param.make "bHash" TString "the second side's hash" ]
-      returnType = TBool
-      description =
-        "Whether the first side beats the second under the fold's last-writer-wins rule: "
-        + "the later stamp, an exact tie to the higher hash, and a side with no stamp never "
-        + "defends itself."
-      fn =
-        (function
-        | _, _, _, [| DString aTs; DString aHash; DString bTs; DString bHash |] ->
-          (DBool(LibExecution.Lww.incomingWins aTs aHash bTs bHash))
         | _ -> incorrectArgs ())
       previewable = Pure
       callEffects = Set.empty

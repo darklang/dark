@@ -219,8 +219,10 @@ let detect(request: DetectRequest): List<Conflicts.Conflict> =
 
 
 /// Does the side stamped <param aTs> / hashed <param aHash> beat the other under last-writer-wins?
+/// The later stamp; on an exact tie the higher hash; a side with no stamp never defends itself.
+/// Stamps are `yyyy-MM-ddTHH:mm:ss.fffZ`, so comparing the text compares the times.
 let beats(aTs: String, aHash: String, bTs: String, bHash: String): Bool =
-  Builtin.scmLwwBeats(aTs, aHash, bTs, bHash)
+  if bTs == "" then true else aTs > bTs || aTs == bTs && aHash > bHash
 
 
 /// A failure as a person reads it, for the callers that only need a sentence.
