@@ -58,7 +58,7 @@ let push(v: Dval, acc: List<String>): Option<List<String>> =
     Some([ "m" + $"{scale}", "n" + $"{unscaled}", ...acc ])
   | DChar(c) -> Some([ "c" + escape(c), ...acc ])
   | DString(s) -> Some([ "s" + escape(s), ...acc ])
-  | DDateTime(d) -> Some([ "T" + $"{d}", ...acc ])
+  | DDateTime(t) -> Some([ "T" + $"{t}", ...acc ])
   | DUuid(u) -> Some([ "U" + $"{u}", ...acc ])
   | DBytes(b) -> Some([ "y" + Stdlib.Base64.encode(b), ...acc ])
   | DTuple(a, b, rest) ->
@@ -162,7 +162,7 @@ let pull(tokens: List<String>): Step =
       | _ -> Error("bad decimal")
     | "c" -> Ok((Dval.DChar(unescape(body)), rest))
     | "s" -> Ok((Dval.DString(unescape(body)), rest))
-    | "T" -> num(body, Stdlib.DateTime.parse(body), (fun d -> Dval.DDateTime(d)), rest)
+    | "T" -> num(body, Stdlib.Int64.parse(body), (fun t -> Dval.DDateTime(t)), rest)
     | "U" -> num(body, Stdlib.Uuid.parse(body), (fun u -> Dval.DUuid(u)), rest)
     | "y" -> num(body, Stdlib.Base64.decode(body), (fun b -> Dval.DBytes(b)), rest)
     | "(" ->

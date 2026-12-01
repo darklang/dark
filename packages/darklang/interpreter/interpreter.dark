@@ -327,7 +327,8 @@ type Dval =
 
   | DString(String)
 
-  | DDateTime(DateTime)
+  /// 100 ns ticks since 1970-01-01 UTC, proleptic Gregorian (year 0 is 1 BC)
+  | DDateTime(Int64)
 
   | DUuid(Uuid)
 

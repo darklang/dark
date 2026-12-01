@@ -30,7 +30,7 @@ let fromRT(v: RTDval): Dval =
   | DDecimal(d) -> Dval.DDecimal(d)
   | DChar(c) -> Dval.DChar(Stdlib.String.fromChar(c))
   | DString(s) -> Dval.DString(s)
-  | DDateTime(d) -> Dval.DDateTime(d)
+  | DDateTime(d) -> Dval.DDateTime(Stdlib.DateTime.__ticks(d))
   | DUuid(u) -> Dval.DUuid(u)
   | DBytes(b) -> Dval.DBytes(b)
   | DTuple(a, b, rest) ->

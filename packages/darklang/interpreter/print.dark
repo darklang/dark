@@ -43,7 +43,7 @@ let repr(names: Dict<String, String>, v: Dval): String =
   | DDecimal(d) -> $"{d}dec"
   | DChar(c) -> "'" + c + "'"
   | DString(s) -> quote(s)
-  | DDateTime(d) -> $"<datetime {d}>"
+  | DDateTime(t) -> "<datetime " + Builtins.isoOfTicks(t) + ">"
   | DUuid(u) -> $"<uuid {u}>"
   | DBytes(b) -> "<bytes " + Stdlib.Base16.encode(b) + ">"
   | DTuple(a, b, rest) -> "(" + reprAll(names, [ a, b, ...rest ]) + ")"
