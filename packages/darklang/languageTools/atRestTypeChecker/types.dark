@@ -66,9 +66,6 @@ let isWarning(code: IssueCode): Bool =
     false
 
 
-/// Create an error finding whose expected or actual types may still be unknown.
-/// Items decides whether those unknowns make the error too uncertain to report
-/// as a definite failure.
 /// The values a bare number can take in each integer type, as Int64s: a bare number is never
 /// past Int64's range. None for a type that isn't an integer.
 let integerRange(t: Model.Ty): Option<(Int64 * Int64)> =
@@ -95,6 +92,9 @@ let integerMax(t: Model.Ty): String =
     |> Stdlib.Option.withDefault("")
 
 
+/// Create an error finding whose expected or actual types may still be unknown.
+/// Items decides whether those unknowns make the error too uncertain to report
+/// as a definite failure.
 let error(
   code: IssueCode,
   at: Option<Int64>,
