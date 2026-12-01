@@ -177,7 +177,16 @@ let loadPage(
     LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageValue.PackageValue>)
   : Option<Page> =
   let id = pageIdAt(value.location)
-  LanguageTools.PackageManager.Value.evaluate<String>(value.entity.hash)
+  // A page is a string literal, so its text is read from the stored declaration. Evaluating it
+  // would be a native call, which a script rendering the workbench's Docs view is not allowed:
+  // only a page that computes its text pays for that.
+  let stored =
+    match value.entity.body with
+    | EString(_, [StringText(text)]) -> Some(text)
+    | EString(_, []) -> Some("")
+    | _ -> LanguageTools.PackageManager.Value.evaluate<String>(value.entity.hash)
+
+  stored
   |> Stdlib.Option.map(fun text ->
     Page
       { id = id
