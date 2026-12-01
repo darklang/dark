@@ -126,7 +126,7 @@ module Registry =
 
         ("count", Accepts.withValues([ "--for" ], Accepts.freeText(0, [])))
         ("add", Accepts.text(2))
-        ("from-trace", Accepts.freeText(1, [])) ],
+        ("from-trace", Accepts.freeText(0, [])) ],
       Accepts.nothing())
 
 

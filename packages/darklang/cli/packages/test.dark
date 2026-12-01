@@ -100,7 +100,7 @@ let testJson(name: String, outcome: Outcome, cached: Bool): TestJson =
 
 
 val usage =
-  "Usage: test run [--force] [--brief | --verbose] [--json] [--jobs <count>] [--seed <n>] [name-or-module ... | <script>.dark]\n       test count [--for <item>] [module]\n       test add <location> <body> | <source-file> | - [--description <text>]\n       test from-trace <trace>... | -"
+  "Usage: test run [--force] [--brief | --verbose] [--json] [--jobs <count>] [--seed <n>] [name-or-module ... | <script>.dark]\n       test count [--for <item>] [module]\n       test add <location> <body> | <source-file> | - [--description <text>]\n       test from-trace <trace> <name>"
 
 
 let fullPath(
@@ -422,11 +422,10 @@ let addTest(
         | _ -> addFailed(state, "Expected exactly one test declaration")
 
 
-/// The test `test from-trace` writes for <param trace>: its location and its body. The trace has
-/// to be an `eval` of one line that finished, made no impure call and answered a value with a
-/// literal form; the test is that line, expected to answer the same again. It goes beside the
-/// function the eval called, named after it and the trace.
-let testFromTrace(branchId: Uuid, trace: Tracing.Trace): Result<(String * String), String> =
+/// The body of the test `test from-trace` writes for <param trace>. The trace has to be an `eval`
+/// of one line that finished, made no impure call and answered a value with a literal form; the
+/// test is that line, expected to answer the same again.
+let testFromTrace(branchId: Uuid, trace: Tracing.Trace): Result<String, String> =
   let short = Text.shortIdText(trace.id)
   let effects =
     match Tracing.Store.view(trace.id) with
@@ -445,21 +444,15 @@ let testFromTrace(branchId: Uuid, trace: Tracing.Trace): Result<(String * String
       if Stdlib.String.contains(Stdlib.String.trim(source), "\n") then
         Error($"{short} evaluated more than one line; a test takes one call")
       else
-        match Tracing.rootFn(branchId, trace) with
-        | None -> Error($"{short} called no package function to name the test after")
-        | Some(fn) ->
-          match LanguageTools.RuntimeTypesToProgramTypes.dvalToExpr(branchId, answer) with
-          | Error(why) -> Error($"{short} answered a value with no literal form: {why}")
-          | Ok(expr) ->
-            let expected =
-              PrettyPrinter.ProgramTypes.expr(
-                PrettyPrinter.ProgramTypes.Context.forBranch(branchId),
-                expr)
+        match LanguageTools.RuntimeTypesToProgramTypes.dvalToExpr(branchId, answer) with
+        | Error(why) -> Error($"{short} answered a value with no literal form: {why}")
+        | Ok(expr) ->
+          let expected =
+            PrettyPrinter.ProgramTypes.expr(
+              PrettyPrinter.ProgramTypes.Context.forBranch(branchId),
+              expr)
 
-            Ok(
-              (
-                $"/{fn}Trace{short}",
-                $"({Stdlib.String.trim(source)}) |> Stdlib.Test.equal({expected})"))
+          Ok($"({Stdlib.String.trim(source)}) |> Stdlib.Test.equal({expected})")
   | Some(Eval(_, _)), Done, None -> Error($"{short} answered nothing to check")
   | Some(Eval(_, _)), status, _ ->
     Error($"{short} is {TraceVerbs.statusText(status)}; only a finished run becomes a test")
@@ -468,10 +461,17 @@ let testFromTrace(branchId: Uuid, trace: Tracing.Trace): Result<(String * String
   | None, _, _ -> Error($"{short} was a served request; a test is made from an `eval`")
 
 
-/// `test from-trace <id>`: one trace, as a test.
-let addFromTrace(state: AppState, ref: String): AppState =
+/// `test from-trace <id> <name>`: one trace, as a test called <param name>.
+let addFromTrace(state: AppState, ref: String, name: String): AppState =
   let found =
-    TraceVerbs.find(ref)
+    Location.parseFrom(state.currentBranchId, state.packageData.currentLocation, name)
+    |> Stdlib.Result.mapError(fun msg -> $"Invalid location: {msg}")
+    |> Stdlib.Result.andThen(fun location ->
+      match Rename.referenceAt(state.currentBranchId, location) with
+      | Some(_) ->
+        let shown = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location)
+        Error($"{shown} already names something; pick another name")
+      | None -> TraceVerbs.find(ref))
     |> Stdlib.Result.andThen(fun trace ->
       testFromTrace(state.currentBranchId, trace) |> Stdlib.Result.map(fun t -> (trace, t)))
 
@@ -479,10 +479,7 @@ let addFromTrace(state: AppState, ref: String): AppState =
   | Error(e) ->
     printErr(e)
     failed(state)
-  | Ok((trace, (location, body))) ->
-    let from = $"From trace {trace.id}."
-    let added = addTest({ state with exitCode = 0 }, location, body, Some(from))
-    if state.exitCode != 0 then { added with exitCode = state.exitCode } else added
+  | Ok((trace, body)) -> addTest(state, name, body, Some($"From trace {trace.id}."))
 
 
 let execute(state: AppState, args: List<String>): AppState =
@@ -496,15 +493,23 @@ let execute(state: AppState, args: List<String>): AppState =
         addFailed(state, "test add needs a body after the location")
       else
         addTest(state, location, definition, description)
-  | ["from-trace", ...refs] ->
-    match References.read(refs) with
+  | ["from-trace", ref, name] ->
+    match References.read([ ref ]) with
+    | Ok([id]) -> addFromTrace(state, id, name)
     | Ok([]) ->
-      printErr("test from-trace was handed no trace ids")
+      printErr("test from-trace was handed no trace id")
       failed(state)
-    | Ok(ids) -> ids |> Stdlib.List.fold(state, fun(st, id) -> addFromTrace(st, id))
+    | Ok(_) ->
+      printErr(
+        "test from-trace takes one trace: `dark traces list 1 | dark test from-trace - <name>`")
+
+      failed(state)
     | Error(e) ->
       printErr(e)
       failed(state)
+  | ["from-trace", ...] ->
+    printErr("Usage: test from-trace <trace> <name>   (`-` reads the trace id from stdin)")
+    failed(state)
   | ["run", ...runArgs] -> runTests(state, runArgs)
   | ["count", ...countArgs] -> countTests(state, countArgs)
   | [] ->
@@ -1327,12 +1332,11 @@ let help(_state: AppState): String =
     "  test add MyApp.Math.Tests.doubles 'MyApp.Math.double(4) |> Stdlib.Test.equal(8)' --description \"Doubling four gives eight.\""
     ""
     "A test from a recorded run:"
-    "  test from-trace 0123abcd"
-    "  dark traces list --plain | head -3 | dark test from-trace -"
-    "An `eval` of one call that made no impure call becomes a test of that call,"
-    "expecting the answer it gave, beside the function it called:"
-    "`MyApp.Math.doubleTrace0123abcd`. `-` reads trace ids from stdin, the first"
-    "word of each line." ]
+    "  test from-trace 0123abcd doubleOf21"
+    "  dark traces list 1 | dark test from-trace - doubleOf21"
+    "An `eval` of one line that made no impure call becomes a test of that line,"
+    "expecting the answer it gave. The name is relative to where you are, like `fn`."
+    "`-` reads the trace id from stdin, the first word of its line." ]
   |> Stdlib.String.join("\n")
 
 
