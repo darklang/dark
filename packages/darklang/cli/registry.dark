@@ -384,7 +384,8 @@ module Registry =
         ("show", Accepts.between(1, 1, []))
         ("revoke-package", Accepts.between(1, 1, []))
         ("approved", Accepts.nothing())
-        ("approvals", Accepts.nothing()) ],
+        ("approvals", Accepts.nothing())
+        ("requests", Requests.accepts()) ],
       Accepts.nothing())
 
 
@@ -813,6 +814,42 @@ module Registry =
         Branch.complete)
 
       (
+        "agent",
+        "Build what a prompt asks for, in Dark, on a branch of its own",
+        [],
+        Agent.accepts,
+        Agent.execute,
+        Agent.help,
+        Agent.complete)
+
+      (
+        "session",
+        "Sessions that keep a branch, a location and bindings across batches (`dark @s1`)",
+        [],
+        Sessions.accepts,
+        Sessions.execute,
+        Sessions.help,
+        Sessions.complete)
+
+      (
+        "sessions",
+        "Every session: what it changes, its tests, what it asks for",
+        [],
+        Board.accepts,
+        Board.execute,
+        Board.help,
+        Board.complete)
+
+      (
+        "approve",
+        "Approve what a session changed, item by item, bottom-up; all approved lands it",
+        [],
+        Approvals.accepts,
+        Approvals.execute,
+        Approvals.help,
+        Approvals.complete)
+
+      (
         "diff",
         "What a branch changes vs its parent",
         [],
@@ -1221,7 +1258,19 @@ module Registry =
           "undeprecate" ])
 
       ("Checking", [ "typecheck", "test" ])
-      ("Running code", [ "eval", "run-script", "compile", "profile", "alias", "ps", "traces" ])
+      (
+        "Running code",
+        [ "eval"
+          "run-script"
+          "session"
+          "sessions"
+          "approve"
+          "agent"
+          "compile"
+          "profile"
+          "alias"
+          "ps"
+          "traces" ])
       ("Serving HTTP", [ "serve", "request" ])
       (
         "Changes",

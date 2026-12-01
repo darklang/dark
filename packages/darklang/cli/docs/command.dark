@@ -134,7 +134,13 @@ module Topics =
         "syntax",
         "The full syntax notes and name resolution",
         [ "names" ],
-        ForAIParts.syntax) ]
+        ForAIParts.syntax)
+
+      subtopic(
+        "session",
+        "Many commands per call, numbered replies, a report",
+        [ "batch" ],
+        ForAIParts.session) ]
 
 
   let subtopic(

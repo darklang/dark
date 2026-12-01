@@ -39,6 +39,16 @@ let executeCliCommand(args: List<String>): UInt8 =
     else
       runInteractiveLoop(workbenchState, watch)
   // Otherwise, execute command directly (shell already split args correctly)
+  // `dark @s1` runs a batch in a session; `dark @` in the current one.
+  | [commandName, ...commandArgs] when Stdlib.String.startsWith(commandName, "@") ->
+    let nonInteractiveState = { initialState with nonInteractive = true }
+    let resultState =
+      Sessions.Batch.executeCli(
+        nonInteractiveState,
+        Stdlib.String.dropFirst(commandName, 1),
+        commandArgs)
+
+    resultState.exitCode
   | [commandName, ...commandArgs] ->
     let nonInteractiveState = { initialState with nonInteractive = true }
     let resultState = Registry.executeCommand(commandName, nonInteractiveState, commandArgs)

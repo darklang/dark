@@ -1,0 +1,130 @@
+/// `dark session` and `dark @s1`, run as a person or an outside agent runs them: the reply framing
+/// in `docs/sessions.md` is a contract, and these hold it.
+module Darklang.Cli.Tests.Session
+
+test aBatchAnswersEachLineByNumber = Instance.withInstance(fun i ->
+  let (newCode, id) = Instance.ran(i, [ "session", "new" ])
+  let batch =
+    "let xs = [1, 2]\nStdlib.List.length(xs)\nfn Me.T.double '(a: Int64): Int64 = a * 2'\nMe.T.double(4)\n"
+
+  let (code, out) = Instance.runWithStdin(i, [ "@s1" ], batch)
+  Stdlib.Test.all(
+    [ Instance.exitedWith(newCode, 0, "session new")
+      Instance.says(id, "s1", "the first session is s1")
+      Instance.exitedWith(code, 0, "a batch that all works")
+      Instance.says(out, "1 ok xs = ", "a binding replies with its value")
+      Instance.says(out, "\n2 2\n", "an expression replies with its value")
+      Instance.says(out, "\n3 ok ", "a command replies ok")
+      Instance.says(out, "\n4 8\n", "the new function runs")
+      Instance.says(out, "-- 4 ok, 0 failed, 0 skipped, ", "the summary")
+      Instance.says(
+        out,
+        "-- typecheck Me.T: 1 checked, 0 failed",
+        "the report") ]))
+
+
+test aFailureSkipsTheRest = Instance.withInstance(fun i ->
+  let _ = Instance.ran(i, [ "session", "new" ])
+  let (code, out) = Instance.runWithStdin(i, [ "@s1" ], "1 + \"a\"\n2\n")
+
+  let (keepCode, kept) =
+    Instance.runWithStdin(i, [ "@s1", "--continue" ], "1 + \"a\"\n2\n")
+
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 1, "a failed line fails the batch")
+      Instance.says(out, "1 error: ", "the failure")
+      Instance.says(out, "2 skipped", "the line after it")
+      Instance.exitedWith(keepCode, 1, "--continue still fails the batch")
+      Instance.says(kept, "\n2 2\n", "--continue runs the line after it") ]))
+
+
+test bindingsLastBetweenBatches = Instance.withInstance(fun i ->
+  let _ = Instance.ran(i, [ "session", "new" ])
+  let _ = Instance.runWithStdin(i, [ "@s1" ], "let n = 20\n")
+  let (_code, out) = Instance.runWithStdin(i, [ "@s1" ], "n + 1\n")
+  Instance.says(out, "1 21", "a binding from the batch before"))
+
+
+test anIndentedBlockIsTheCommandsStdin = Instance.withInstance(fun i ->
+  let _ = Instance.ran(i, [ "session", "new" ])
+  let batch =
+    "import - /Me.Greet\n  let greeting(name: String): String = \"Hello, \" + name\nMe.Greet.greeting(\"Ada\")\n"
+
+  let (code, out) = Instance.runWithStdin(i, [ "@s1" ], batch)
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 0, "module from an indented block")
+      Instance.says(out, "2 \"Hello, Ada\"", "the module's function runs") ]))
+
+
+test jsonHasTheSameNumbering = Instance.withInstance(fun i ->
+  let _ = Instance.ran(i, [ "session", "new" ])
+  let (code, out) = Instance.runWithStdin(i, [ "@s1", "--json" ], "1 + 1\n")
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 0, "--json")
+      Instance.says(
+        out,
+        "\"n\":1,\"kind\":\"expression\",\"status\":\"ok\",\"text\":\"2\"",
+        "the reply") ]))
+
+
+test anUnknownSessionExitsTwo = Instance.withInstance(fun i ->
+  let (code, out) = Instance.runWithStdin(i, [ "@s9" ], "1\n")
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 2, "no such session")
+      Instance.says(out, "no session s9", "says which") ]))
+
+
+test aShellStyleDarkPrefixIsTheSameCommand = Instance.withInstance(fun i ->
+  let _ = Instance.ran(i, [ "session", "new" ])
+  let (code, out) =
+    Instance.runWithStdin(
+      i,
+      [ "@s1" ],
+      "dark fn Me.P.one '(): Int64 = 1'\nMe.P.one()\n")
+
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 0, "dark-prefixed command")
+      Instance.says(out, "\n2 1\n", "the function it made") ]))
+
+
+test aForkKeepsTheBindingsOnItsOwnBranch = Instance.withInstance(fun i ->
+  let _ = Instance.ran(i, [ "session", "new" ])
+  let _ = Instance.runWithStdin(i, [ "@s1" ], "let n = 5\n")
+  let (forkCode, forked) = Instance.ran(i, [ "session", "fork", "s1" ])
+  let (_c, out) = Instance.runWithStdin(i, [ "@s2" ], "n * 2\n")
+  let (_l, listed) = Instance.ran(i, [ "session", "ls" ])
+  let _ = Instance.ran(i, [ "session", "end", "s1" ])
+  let (_e, ended) = Instance.ran(i, [ "session", "ls" ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(forkCode, 0, "session fork")
+      Instance.says(forked, "s2", "the fork is s2")
+      Instance.says(out, "1 10", "the fork has the binding")
+      Instance.says(listed, "s2  branch session-s2", "on a branch of its own")
+      Instance.says(listed, "(current)", "and current")
+      Instance.doesNotSay(ended, "s1  branch", "an ended session is gone") ]))
+
+
+test attachRunsEachLineAndShowsWhatElseLanded = Instance.withInstance(fun i ->
+  let _ = Instance.ran(i, [ "session", "new" ])
+  let _ = Instance.runWithStdin(i, [ "@s1" ], "let n = 4\n")
+
+  let (code, out) =
+    Instance.runWithStdin(i, [ "session", "attach", "s1" ], "n + 1\n\n")
+
+  let (_l, log) = Instance.runWithStdin(i, [ "session", "attach", "s1" ], "n\n")
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 0, "session attach")
+      Instance.says(out, "1 5", "a line runs with the session's bindings")
+
+      Instance.says(
+        log,
+        "-- 2 attach:\n  > n + 1\n1 5",
+        "the last attach's line, shown to the next") ]))
+
+
+test sayNeedsAnAgent = Instance.withInstance(fun i ->
+  let _ = Instance.ran(i, [ "session", "new" ])
+  let (code, out) = Instance.ran(i, [ "session", "say", "s1", "hello" ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 1, "say with no agent")
+      Instance.says(out, "no agent works in s1", "says why") ]))

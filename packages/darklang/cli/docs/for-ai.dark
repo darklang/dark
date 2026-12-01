@@ -179,5 +179,6 @@ telemetry.jsonl (`dark --telemetry`).
 
 ## More
   docs for-ai packages | tests | permissions | traces | scm | syntax
+  docs for-ai session       many commands per call, with a report
   docs for-ai tests http-server   several parts and topics in one call
   help <command>"""

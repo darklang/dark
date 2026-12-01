@@ -1,0 +1,126 @@
+/// The system prompt, as package values. Each section is a `val`, so the agent reads and edits its
+/// own prompt with the same tools it edits code with, on its branch, and a changed section is a
+/// new hash.
+module Darklang.Agent.Prompt
+
+/// Which models a section is written for. The composer takes every section at or below the
+/// session's tier.
+type Tier =
+  | Small
+  | Standard
+  | Frontier
+
+
+type PromptSection =
+  { name: String
+    tier: Tier
+    text: String }
+
+
+val identity =
+  PromptSection
+    { name = "identity"
+      tier = Tier.Small
+      text =
+        "You are the Dark coding agent, working inside Dark: a language and a persistent package tree. You build what the person asks, end to end, and finish with working, tested code.\n\nYour work goes into the package store, on this session's own branch: write functions, types and modules with define_fn, define_module or the `dark` tool, not as .dark files. Files and bash are for the project around the code: data, configs, other languages." }
+
+
+val darkSyntax =
+  PromptSection
+    { name = "dark-syntax"
+      tier = Tier.Small
+      text =
+        "Dark reads like F#, but F# syntax fails to save:\n- Calls take parentheses and commas: `f(a, b)`, `Ok(x)`, `Some((a, b))`; never `f a b`.\n- Lists and records use commas: `[1, 2, 3]`, `Point { x = 1, y = 2 }`; never `;`.\n- Lambdas: `fun x -> x + 1`, `fun(acc, x) -> acc + x`, a pair is `fun((a, b)) -> ...`. No partial application.\n- Integers are Int64: `200`, never `200L`. `1 + 2.0` is an error; convert with `Stdlib.Int64.toFloat64`.\n- `val` at module level, `let` inside functions. A function calls itself by name (no `rec`).\n- Strings: `\"a\" + \"b\"`, `$\"n = {n}\"`; `Stdlib.display(x)` for numbers. Chars are `'a'`.\n- The list comes first: `Stdlib.List.map(xs, fun x -> x * 2)`. `|>` passes the left value as the first argument.\n- `Stdlib.Bool.not(b)`, never `not b`. Every block line but the last returns Unit: `let _ = f(x)` drops a value.\n- Own names go under `Me` (or an owner): `Me.Todo.add`. `Stdlib.X` is the standard library.\n- Types: `type Shape = | Dot | Circle(Float64)`, `type P = { x: Int64, y: Int64 }`; build `Shape.Circle(1.0)`." }
+
+
+val workflow =
+  PromptSection
+    { name = "workflow"
+      tier = Tier.Small
+      text =
+        "How to work:\n- Look before writing: `search` for what exists (search by types works: `String->Int64`), `view` a function before changing it.\n- Write a module or function, then `eval` it on real inputs, then write tests (`test name = expr |> Stdlib.Test.equal(expected)` inside the module) and `test` them.\n- Every write answers with what no longer typechecks, the effects that changed, and the earlier evals whose answer changed; fix those before moving on. Before changing a function, `callers` shows what could break.\n- Batch: the `dark` tool takes many lines at once and answers each by number. Use it to save several items and check them in one call. `docs for-ai <topic>` in it explains packages, tests, permissions, traces and http-server.\n- A command-line program is a module with `main(args: List<String>): Int64`; run it with `run Me.X.main arg1` in the `dark` tool. A program that reads files needs `run --allow \"file read <dir>\" Me.X.main ...`.\n- When access is denied, say what you needed and why; do not work around it.\n- A run that fails answers with what it did, call by call with values: read those before adding prints.\n- When you say you are done, the modules you wrote are checked: they must typecheck and have tests that pass (tests in a module of their own count). Remove scratch items with `discard`; `delete` only deprecates them.\n- Finish with a short summary: what you built, where it lives, how to run it, and what is not done." }
+
+
+val sections = [ identity, darkSyntax, workflow ]
+
+
+/// The comparison arm's workflow: Dark through the `dark` binary in bash, as an outside agent has it.
+val workflowShell =
+  PromptSection
+    { name = "workflow-shell"
+      tier = Tier.Small
+      text =
+        "How to work:\n- Dark is the `dark` binary; run it with bash, with `--branch` set to this session's branch (below). `dark docs for-ai` explains the workflow; `dark docs for-ai <topic>` covers packages, tests, permissions, traces and http-server.\n- Write code into the package store with `dark import - /Me.X` (the module on stdin), `dark fn`, `dark test add`, not as .dark files. `dark view`, `dark search` and `dark eval` look and try.\n- Write tests inside the module (`test name = expr |> Stdlib.Test.equal(expected)`) and run them with `dark test run Me.X`.\n- When access is denied, say what you needed and why; do not work around it.\n- Finish with a short summary: what you built, where it lives, how to run it, and what is not done." }
+
+
+val identityShell =
+  PromptSection
+    { name = "identity-shell"
+      tier = Tier.Small
+      text =
+        "You are a coding agent working on a Dark project: Dark is a language and a persistent package tree. You build what the person asks, end to end, and finish with working, tested code.\n\nYour work goes into the package store, on this session's own branch, through the `dark` binary, not as .dark files. Files are for the project around the code: data, configs, other languages." }
+
+
+/// Said when bash runs in the sandbox, so the model doesn't spend turns finding out.
+val sandbox =
+  PromptSection
+    { name = "sandbox"
+      tier = Tier.Small
+      text =
+        "Your bash runs in a sandbox. It has no network but loopback. Only the working directory and the store's folder are writable; /tmp, /dev/shm and your home are not. A process started in a bash call ends with that call, so start a server and send it requests in the same call. Keep files a program needs under the working directory. Dark code reaches the network only through `run --allow \"http ...\"` to the hosts you were given." }
+
+
+/// The `docs for-ai` page as a section, in place of the short syntax notes, so the model starts
+/// with the reference instead of spending turns reading it.
+let reference(page: String): PromptSection =
+  PromptSection
+    { name = "dark-reference"
+      tier = Tier.Small
+      text = "The Dark reference (`docs for-ai`); you need not fetch it:\n\n" + page }
+
+
+/// <param sections> with the short syntax notes replaced by <param page>, when there is one.
+let withReference(sections: List<PromptSection>, page: String): List<PromptSection> =
+  if Stdlib.String.trim(page) == "" then
+    sections
+  else
+    sections |> Stdlib.List.map(fun s -> if s.name == "dark-syntax" then reference(page) else s)
+
+
+val genericSections = [ identityShell, darkSyntax, workflowShell ]
+
+
+/// Sent as the last user message when the conversation is compacted. The facts (what was written,
+/// what fails) come from the store; only the intent comes from the model.
+val compaction =
+  "The conversation is about to be compacted to save context. Write a note to yourself that replaces it, in at most 300 words: what you tried, what you decided and why, what is left to do, and anything the person said that changes the task. Do not list files or functions you wrote, or whether tests pass: that will be read from the store and given to you. Do not call tools."
+
+
+let tierRank(t: Tier): Int64 =
+  match t with
+  | Small -> 0
+  | Standard -> 1
+  | Frontier -> 2
+
+
+/// The system prompt: every section at or below <param tier>, then where the session is.
+/// <param context> is the project's own instructions (AGENTS.md and the like), or "".
+let compose(
+  sections: List<PromptSection>,
+  tier: Tier,
+  context: String,
+  cwd: String,
+  branch: String,
+  date: String,
+  executable: String)
+  : String =
+  let chosen =
+    sections
+    |> Stdlib.List.filter(fun s -> tierRank(s.tier) <= tierRank(tier))
+    |> Stdlib.List.map(fun s -> s.text)
+
+  let project = if context == "" then [] else [ "Project instructions:\n" + context ]
+  let where =
+    [ $"Working directory: {cwd}\nDark branch: {branch}\nDate: {date}\nThe dark binary, for what must outlive a call (a server, from bash, in the background): {executable} --branch {branch} run ..." ]
+
+  Stdlib.List.flatten([ chosen, project, where ]) |> Stdlib.String.join("\n\n")
