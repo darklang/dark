@@ -63,8 +63,12 @@ let guardItem(
 /// For negative IDs, add 2^64 to preserve the original 64-bit identifier.
 let toUInt64(id: Int64): UInt64 =
   let n = Stdlib.BigInt.fromInt64(id)
-  let unsigned = if n < 0z then n + 18446744073709551616z else n
-  Stdlib.BigInt.toUInt64(unsigned) |> Stdlib.Option.withDefault(0)
+  let unsigned = if id < 0 then n + 18446744073709551616z else n
+  // A match, not `withDefault(0)`: a reload runs this before its numbers are typed, and the
+  // fallback, never taken, would be an Int64 there.
+  match Stdlib.BigInt.toUInt64(unsigned) with
+  | Some(u) -> u
+  | None -> 0
 
 
 /// Convert a finding to the public report format, replacing type unknowns with
