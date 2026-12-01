@@ -1726,6 +1726,9 @@ let createViewTracer
   /// This is how one in the middle of a long loop is reached: the view runs again asking for
   /// it. Empty for an ordinary view.
   (focus : List<struct (int64 * int)>)
+  /// False while the run is still going, or when it stopped before it could say: its log is
+  /// only the part written so far, so a call past its end has not happened yet.
+  (logIsWhole : bool)
   : T =
   // Every recorded result for a key, in the order it was recorded, rather than just the last.
   //
@@ -1740,6 +1743,9 @@ let createViewTracer
   // When the queue runs out the last recorded value is served again. That is the old behaviour,
   // kept deliberately: replaying against code that now calls something more times than the
   // recording did should degrade to a repeated value rather than stop the whole view.
+  //
+  // Not for a log that is not whole. There a missing answer means the run had not got that far,
+  // and serving the last one again spins a loop that polls an effect forever.
   let answers =
     System.Collections.Generic.Dictionary<string, System.Collections.Generic.Queue<RT.Dval>>()
   let lastAnswer = System.Collections.Generic.Dictionary<string, RT.Dval>()
@@ -1792,8 +1798,11 @@ let createViewTracer
           // Either the code now makes this call more often than the recording did, or it never
           // made it at all. The first degrades to the last recorded value; the second has no
           // answer and the view stops there and says which call stopped it.
-          Lookup.tryFindV key lastAnswer
-          |> ValueOption.map RT.Tracing.ReplayStep.Serve)
+          if logIsWhole then
+            Lookup.tryFindV key lastAnswer
+            |> ValueOption.map RT.Tracing.ReplayStep.Serve
+          else
+            ValueNone)
 
   // Which iterations of one call site keep their values: the first few and the last few.
   //

@@ -1448,6 +1448,7 @@ let private viewMatchesUnsavedBytes =
         (System.Collections.Generic.Dictionary())
         (System.Collections.Generic.Dictionary())
         []
+        true
     let lookup = tracer.executionTracing.viewEffect |> Option.get
     match lookup "read" [| nested |] with
     | ValueSome(RT.Tracing.ReplayStep.Serve value) ->
@@ -1461,8 +1462,40 @@ let private viewMatchesUnsavedBytes =
   }
 
 
+let private viewOfAnUnfinishedLogStopsAtItsEnd =
+  testTask "a view of a run still going stops where its log ends" {
+    let args =
+      RT.DList(LibExecution.ValueType.unknownTODO, RT.Items [ RT.DInt64 1L ])
+    let serialized =
+      LibSerialization.Binary.Serialization.RT.Dval.serialize "test" args
+    let lookupFor logIsWhole =
+      let tracer =
+        LibDB.Tracing.createViewTracer
+          [ "poll", serialized, RT.DInt64 42L ]
+          (System.Collections.Generic.Dictionary())
+          (System.Collections.Generic.Dictionary())
+          (System.Collections.Generic.Dictionary())
+          []
+          logIsWhole
+      tracer.executionTracing.viewEffect |> Option.get
+    let whole = lookupFor true
+    let partial = lookupFor false
+    for lookup in [ whole; partial ] do
+      match lookup "poll" [| RT.DInt64 1L |] with
+      | ValueSome(RT.Tracing.ReplayStep.Serve(RT.DInt64 42L)) -> ()
+      | other -> failtest $"expected the recorded answer, got {other}"
+    match whole "poll" [| RT.DInt64 1L |] with
+    | ValueSome(RT.Tracing.ReplayStep.Serve(RT.DInt64 42L)) -> ()
+    | other -> failtest $"a finished run serves its last answer again, got {other}"
+    match partial "poll" [| RT.DInt64 1L |] with
+    | ValueNone -> ()
+    | other -> failtest $"a run still going has no answer past its log, got {other}"
+  }
+
+
 let tests =
   [ viewMatchesUnsavedBytes
+    viewOfAnUnfinishedLogStopsAtItsEnd
     scriptOrEvalInputPersistence
     legacyScriptDoesNotGuessItsInput
     resumeNamesServedRequests

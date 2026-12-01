@@ -1456,7 +1456,7 @@ let private viewWaitsForReadsAFailedRunLeft =
     let frames =
       System.Collections.Generic.Dictionary<System.Guid, LibDB.Tracing.ViewFrame>()
     let lastByExpr = System.Collections.Generic.Dictionary<int64, RT.Dval>()
-    let view = LibDB.Tracing.createViewTracer [] collected frames lastByExpr []
+    let view = LibDB.Tracing.createViewTracer [] collected frames lastByExpr [] true
     // The view tracer, collecting as it does, but performing these test reads rather than
     // looking them up in a recorded log, which this run does not have.
     let rec watching () : RT.Tracing.Tracing =

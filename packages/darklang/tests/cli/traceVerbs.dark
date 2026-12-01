@@ -608,8 +608,12 @@ test recursionIsALoopAndEmptyIterationsStaySilent = Traces.withTraces(fun i ->
       ran
       Instance.says(
         viewed,
-        "fact: showing iteration 5 of 5",
-        "recursion is counted as a loop")
+        "fact: showing iteration 1 of 5",
+        "recursion is counted as a loop, and shows its first entry")
+
+      Instance.says(viewed, "n = 5", "the first entry's argument")
+
+      Instance.says(viewed, "// = 120", "and its own product")
 
       Instance.says(
         second,
@@ -636,6 +640,34 @@ test recursionIsALoopAndEmptyIterationsStaySilent = Traces.withTraces(fun i ->
         "the base case must not carry iteration 2's value")
 
       Instance.doesNotSay(baseCase, "// = 120", "nor the first iteration's") ]))
+
+
+/// A function edited after a run replays with its new code, and the page says so.
+test showSaysTheCodeChangedSinceTheRun = Traces.withTraces(fun i ->
+  let defined =
+    authored(
+      i,
+      "Tests.Prev.greet",
+      "(name: String): String =\n  \"Hi \" + name",
+      "deny all")
+
+  let ran = evals(i, "Tests.Prev.greet(\"ada\")", "Hi ada", "the run")
+  let before = Instance.said(i, [ "traces", "show", "Tests.Prev.greet" ])
+  let edited =
+    authored(
+      i,
+      "Tests.Prev.greet",
+      "(name: String): String =\n  \"Hello \" + name",
+      "deny all")
+
+  let after = Instance.said(i, [ "traces", "show", "Tests.Prev.greet" ])
+  Stdlib.Test.all(
+    [ defined
+      ran
+      edited
+      Instance.doesNotSay(before, "the code has changed", "not before the edit")
+      Instance.says(after, "the code has changed since this ran", "after it")
+      Instance.says(after, "Hello ada", "with the new code's values") ]))
 
 
 /// The first few iterations and the last few are held; any other is fetched when

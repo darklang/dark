@@ -263,11 +263,24 @@ type ProblemJson =
     advice: Option<String> }
 
 
-/// Is the run still going? Then its stored log is only the part written so far.
-let isRunning(traceId: String): Bool =
+/// Has the run not finished? Then its stored log is only the part written so far, and a replay
+/// runs out of answers where the run had got to. Says why it ends there, and what to do next.
+let unfinished(traceId: String): Option<(String * Option<String>)> =
+  let short = Text.shortIdText(traceId)
   match Tracing.Store.get(traceId) with
-  | Some(t) -> t.status == Tracing.Status.Running
-  | None -> false
+  | Some(t) ->
+    match t.status with
+    | Running ->
+      Some(
+        (
+          "the run is still going, and had got no further than this when it was shown",
+          Some($"`dark traces follow {short}` shows its calls as it makes them")))
+    | Suspended ->
+      Some(
+        ("the run was suspended here", Some($"`dark traces resume {short}` takes it on from here")))
+    | Lost -> Some(("the run got no further than this before its process went away", None))
+    | _ -> None
+  | None -> None
 
 
 /// The ONE place a stopped replay becomes words, for both readers. `show` prints the message and
@@ -295,15 +308,11 @@ let problemJson(
       |> Stdlib.Option.map(fun _ ->
         $"`dark traces inspect {short}` still has what it did; `dark traces rerun {short}` tries it against the store as it is now")
 
-    // A run still going has written only part of its log, so a replay runs out of answers where
-    // the run has got to. That is not a problem with the code or the store.
-    if isRunning(traceId) then
-      ProblemJson
-        { message = message
-          drift = false
-          why = Some("the run is still going, and its log so far ends here")
-          advice = Some($"`dark traces follow {short}` shows its calls as it makes them") }
-    else
+    // Not a problem with the code or the store: the run had not got further.
+    match unfinished(traceId) with
+    | Some((where, next)) ->
+      ProblemJson { message = where, drift = false, why = None, advice = next }
+    | None ->
       ProblemJson
         { message = message, drift = Tracing.ReplayStop.isDrift(stop), why = why, advice = advice })
 
@@ -761,7 +770,7 @@ let showCodeJson(
                 problem = problemJson(branchId, trace.id, problem) }))
 
       match problem with
-      | Some(_) -> printed && isRunning(trace.id)
+      | Some(_) -> printed && unfinished(trace.id) != None
       | None -> printed
 
 
@@ -1238,10 +1247,18 @@ let showCode(
             |> Stdlib.Option.map(fun i -> Stdlib.display(i + 1))
             |> Stdlib.Option.withDefault("1")
 
-          let chosenOf(loop: Loop) = chosenIteration(requested, loop)
           let selfHash =
             match hash with
             | Hash(h) -> h
+
+          // With nothing asked for, the function's own entries show the first: the call the page
+          // is about. Once it recursed, the values left last on each line come from different
+          // entries, so they are not one iteration's.
+          let chosenOf(loop: Loop) =
+            match chosenIteration(requested, loop) with
+            | None when loop.fnHash == selfHash && selectorFor(loop) == None ->
+              Stdlib.List.head(loop.iterations)
+            | chosen -> chosen
 
           let fnNames = Tracing.Store.fnsWithHashes(trace.id)
           let recorded = Tracing.Store.recordedLoopPasses(trace.id)
@@ -1259,7 +1276,7 @@ let showCode(
 
           let state =
             match problem with
-            | Some(_) when Stdlib.Bool.not(isRunning(trace.id)) -> { state with exitCode = 1 }
+            | Some(_) when unfinished(trace.id) == None -> { state with exitCode = 1 }
             | _ -> state
 
           // WHICH ITERATION OF EACH LOOP YOU ARE LOOKING AT: `--iteration map:2,fold:2`.
@@ -1380,6 +1397,23 @@ let showCode(
             match argLine with
             | Some(line) -> Stdlib.printLine(Stdlib.Cli.UI.Colors.dimText($"this one  {line}"))
             | None -> ()
+
+            // The values are the code as it is now, run on what was recorded.
+            let ranOtherCode =
+              Stdlib.Bool.not(Stdlib.List.any(fnNames, fun((_, h)) -> h == selfHash))
+              && Stdlib.List.any(fnNames, fun((n, _)) -> n == fnName)
+
+            if ranOtherCode then
+              let failedThen =
+                match trace.status with
+                | Failed -> ", and failed then"
+                | _ -> ""
+
+              Stdlib.printLine(
+                Stdlib.Cli.UI.Colors.dimText(
+                  $"the code has changed since this ran{failedThen}; these values are from the code as it is now"))
+            else
+              ()
 
             let ctx =
               { PrettyPrinter.ProgramTypes.Context.forBranch(branchId) with

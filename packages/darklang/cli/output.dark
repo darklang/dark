@@ -66,7 +66,9 @@ let row(json: Stdlib.AltJson.Json): String =
 /// <param value> as plain rows. A list is one row per item. A record is one row per field,
 /// `name<TAB>value`, and a list field is one row per item, each led by the field's name.
 let rows(value: 'a): List<String> =
-  match Stdlib.Json.checkedToTree<'a>(value) with
+  // `None` as `null`, which is an empty cell: left out, it would shift every field after it.
+  let options = Stdlib.Json.Options.Options { noneFields = Stdlib.Json.Options.NoneFields.Null }
+  match Stdlib.Json.checkedToTreeWith<'a>(options, value) with
   | Error(e) ->
     printErr(Stdlib.display(e))
     []
