@@ -276,8 +276,9 @@ let slowNotice(traceId: Uuid): Option<String> =
 
 
 /// Under a failed `eval` or `run`: the command that shows the trace it left. With recording
-/// off there is no trace, so it tells a person at a terminal how to get one, at most once a day.
-let printFailedTrace(traceId: Uuid): Unit =
+/// off there is no trace, so it tells a person at a terminal how to get one, at most once a day:
+/// <param rerun> again with `--trace`, or every run.
+let printFailedTrace(traceId: Uuid, rerun: Option<String>): Unit =
   let id = Stdlib.display(traceId)
   match Tracing.Store.get(id) with
   | None ->
@@ -288,10 +289,29 @@ let printFailedTrace(traceId: Uuid): Unit =
       && LanguageTools.LocalStore.configGet("trace.offHintShown") != Some(today)
     then
       let _ = LanguageTools.LocalStore.configSet("trace.offHintShown", today)
+      let command = Stdlib.Option.withDefault(rerun, "<command>")
       Stdlib.printErrorLine(
-        Stdlib.Cli.UI.Colors.dimText("record traces to see what happened: dark traces record on"))
+        Stdlib.Cli.UI.Colors.dimText($"rerun with a trace: dark --trace {command}"))
+
+      Stdlib.printErrorLine(
+        Stdlib.Cli.UI.Colors.dimText("or record every run: dark traces record on"))
   | Some(_) ->
     Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText($"dark traces show {Text.shortIdText(id)}"))
+
+
+/// <param args> as a shell would need them typed: a word with nothing special in it as it is.
+let shellWords(args: List<String>): String =
+  args
+  |> Stdlib.List.map(fun a ->
+    let plain =
+      a != ""
+      && (Stdlib.String.toList(a)
+          |> Stdlib.List.all(fun c ->
+            Stdlib.Char.isAlphanumeric(c)
+            || Stdlib.String.contains("._/:=@,+-", Stdlib.String.fromChar(c))))
+
+    if plain then a else Stdlib.Cli.Process.shellQuote(a))
+  |> Stdlib.String.join(" ")
 
 
 /// `traces show <trace>`: the same question from the other end.
