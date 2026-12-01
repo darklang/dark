@@ -19,6 +19,30 @@ process: a slow handler holds up nobody; one past `http.requestTimeoutMs` (30 s
 unset) is cancelled and answers 504; one that raises answers 500 with its error;
 one stopped from `ps cancel` answers 503. `docs live` has the rest.
 
+## State between requests
+
+A handler is a function from one request to one response, and it keeps nothing
+between requests. To keep state, write it to a file under the working folder and
+read it back on each request:
+
+  let hits(req: Stdlib.Http.Request): Stdlib.Http.Response =
+    let seen =
+      match Stdlib.Cli.File.readText("hits.txt") with
+      | Ok(text) -> Stdlib.Int64.parse(text) |> Stdlib.Result.withDefault(0)
+      | Error(_) -> 0
+    let _ = Stdlib.Cli.File.writeText("hits.txt", Stdlib.display(seen + 1))
+    Stdlib.Http.responseWithText(200, $"hit {seen + 1}")
+
+A relative path is under the folder the server starts in, and it needs file rules
+for that folder:
+
+  request MyApp.hits GET / --allow "file read $PWD" --allow "file write $PWD"
+  permissions allow file read $PWD          # then `serve MyApp.hits`
+  permissions allow file write $PWD
+
+Requests run at the same time, so two can read the same old value. Wrap the read
+and the write in `Stdlib.Cli.File.withLock(path, fn)` to make them take turns.
+
 ## A router
 
 Handlers are values; `routeRequest` dispatches to them by method and path.
