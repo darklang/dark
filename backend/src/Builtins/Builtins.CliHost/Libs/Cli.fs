@@ -1017,6 +1017,47 @@ let rec private runInOrder
       | Ok _ -> return! runInOrder executeExpression rest
   }
 
+/// How a run is recorded: under which id, and what to print on stderr if it is still going
+/// after a second.
+type Recording = { traceID : AT.TraceID.T; slowNotice : Option<string> }
+
+/// A fresh id, and nothing printed.
+let unannounced () : Recording =
+  { traceID = AT.TraceID.create (); slowNotice = None }
+
+/// Write a recorded run's log as it goes, once a second, so `dark traces follow` and
+/// `traces show` can read a long run before it ends, and print <param slowNotice> at the first
+/// second. A run under a second writes and prints nothing until it ends. Answers what stops it,
+/// which waits for a write in progress and answers how many calls are stored.
+let private flushWhileRunning
+  (tracer : Tracing.T)
+  (slowNotice : Option<string>)
+  : unit -> Task<int> =
+  let flushing = new System.Threading.CancellationTokenSource()
+  let rec flushEverySecond (from : int) (notice : Option<string>) : Task<int> =
+    Task
+      .Delay(1000, flushing.Token)
+      .ContinueWith(
+        (fun (waited : Task) ->
+          if waited.IsCanceled then
+            Task.FromResult from
+          else
+            // under the lock that stopping takes, so nothing prints once the run has ended
+            notice
+            |> Option.iter (fun text ->
+              lock flushing (fun () ->
+                if not flushing.IsCancellationRequested then
+                  NonBlockingConsole.writeErrLine text))
+            flushEverySecond (tracer.flushSoFar from) None),
+        TaskContinuationOptions.ExecuteSynchronously
+      )
+      .Unwrap()
+  let flusher = flushEverySecond 0 slowNotice
+  fun () ->
+    lock flushing (fun () -> flushing.Cancel())
+    flusher
+
+
 /// `execute`, with the tracer handed in rather than chosen here.
 ///
 /// A view supplies one (`cliViewTrace`): it answers every effect from a recorded trace's log,
@@ -1027,9 +1068,11 @@ let executeWith
   (parentState : RT.ExecutionState)
   (mod' : Utils.CliScript.PTCliScriptModule)
   (input : LibDB.Traces.ScriptOrEvalInput)
+  (recording : Recording)
   (suppliedTracer : Option<Tracing.T>)
   : Task<RT.ExecutionResult> =
   task {
+    let traceID = recording.traceID
     let types =
       List.concat
         [ mod'.types |> List.map PT2RT.PackageType.toRT
@@ -1094,7 +1137,6 @@ let executeWith
              | _ -> None)
           tracer, Some e.id, Some e.status
         | None ->
-          let traceID = AT.TraceID.create ()
           let tracer =
             Tracing.createCliTracer
               parentState.traceCaps
@@ -1148,6 +1190,11 @@ let executeWith
     |> Option.iter (fun id ->
       LibDB.Traces.Foreground.set
         { id = id; flush = fun () -> tracer.storeTraceResults state })
+
+    let stopFlushing =
+      match executionId with
+      | Some _ -> flushWhileRunning tracer recording.slowNotice
+      | None -> fun () -> Task.FromResult 0
 
     match mod'.exprs with
     | [] ->
@@ -1235,6 +1282,7 @@ let executeWith
             | Error _ as failed -> return failed
             | Ok _ -> return! runInOrder runEntry exprInstrs
           with ex ->
+            let! _ = stopFlushing ()
             executionId
             |> Option.iter (fun id ->
               if LibDB.Traces.Foreground.clear id then
@@ -1248,6 +1296,7 @@ let executeWith
                 LibDB.Traces.setStatus id status)
             return raise ex
         }
+      let! stored = stopFlushing ()
       // A run a suspend took out of the foreground stores nothing more: the log and the row are
       // what the suspend left, for `resume`. A resume refused at a step it cannot reproduce is
       // left as it was too, log and status: storing would write the replayed prefix over the
@@ -1261,7 +1310,7 @@ let executeWith
         match refused, executionId, priorStatus with
         | Some _, Some id, Some prior -> LibDB.Traces.setStatus id prior
         | _ ->
-          tracer.storeTraceResults state
+          tracer.storeAfter stored state
           // What it answered, beside what it was given: the two halves a run's row is
           // for. A run that failed has no answer to record. Prepared first, like everything
           // else stored: a script can hand back an ephemeral blob.
@@ -1283,7 +1332,7 @@ let execute
   (mod' : Utils.CliScript.PTCliScriptModule)
   (input : LibDB.Traces.ScriptOrEvalInput)
   : Task<RT.ExecutionResult> =
-  executeWith parentState mod' input None
+  executeWith parentState mod' input (unannounced ()) None
 
 /// Create a branch-specific execution state for parsing.
 ///
@@ -1434,6 +1483,7 @@ let private runGuest
   (input : LibDB.Traces.ScriptOrEvalInput)
   (resultOk : Dval -> Dval)
   (resultError : Dval -> Dval)
+  (recording : Recording)
   (mod' : Utils.CliScript.PTCliScriptModule)
   : Task<Dval> =
   let guest = createGuestState exeState callerAccess mod' input
@@ -1472,10 +1522,18 @@ let private runGuest
     if cancelled () then
       return cancelledResult
     else
-      let! execResult = execute exeState mod' input
+      let! execResult = executeWith exeState mod' input recording None
       return finish cancelled execResult
   }
 
+
+/// How a caller asked a run to be recorded: under its id or a fresh one, with its notice.
+let private recordingOf (traceID : Dval) (slowNotice : Dval) : Recording =
+  { traceID =
+      match C2DT.Option.fromDT D.uuid traceID with
+      | Some id -> AT.TraceID.fromUUID id
+      | None -> AT.TraceID.create ()
+    slowNotice = C2DT.Option.fromDT D.string slowNotice }
 
 /// The body of `cliParseAndExecuteScript`.
 let private runScript
@@ -1492,6 +1550,8 @@ let private runScript
   (sandbox : bool)
   (runGrantsValue : Dval)
   (askValue : Dval)
+  (traceIDValue : Dval)
+  (slowNoticeValue : Dval)
   : Task<Dval> =
   task {
     let ask =
@@ -1573,6 +1633,7 @@ let private runScript
                 input
                 resultOk
                 resultError
+                (recordingOf traceIDValue slowNoticeValue)
                 mod'
           | Error pe -> return resultError (ExecutionError.toDT pe)
         })
@@ -1694,7 +1755,8 @@ let replayRun
     | Error _ -> Task.FromResult(Error ReplayStop.InputNoLongerParses)
     | Ok mod' ->
       let viewState = createGuestState exeState callerAccess mod' input
-      finish (fun () -> executeWith viewState mod' input (Some tracer))
+      finish (fun () ->
+        executeWith viewState mod' input (unannounced ()) (Some tracer))
   | None ->
     // A served request: its input is a record, so there is no source to re-run. The handler
     // that served it was recorded on the row, so the replay applies that to the request.
@@ -1808,7 +1870,15 @@ let fns () : List<BuiltInFn> =
             (TypeReference.option (
               TFn(NEList.singleton (TTuple(TString, TList TString, [])), TInt64)
             ))
-            "Trusted UI callback: cancel, allow this run, or remember" ]
+            "Trusted UI callback: cancel, allow this run, or remember"
+          Param.make
+            "traceID"
+            (TypeReference.option TUuid)
+            "the id to record this run under; None picks one"
+          Param.make
+            "slowNotice"
+            (TypeReference.option TString)
+            "printed on stderr if the run is still going after a second, while recording" ]
       returnType =
         TypeReference.result
           (TCustomType(NR.ok (RT2DT.Dval.typeName ()), []))
@@ -1831,7 +1901,9 @@ let fns () : List<BuiltInFn> =
              DBool allowHarmful
              DBool sandbox
              runGrantsValue
-             askValue |] ->
+             askValue
+             traceID
+             slowNotice |] ->
           runScript
             exeState
             callerVM.activeAccess
@@ -1846,6 +1918,8 @@ let fns () : List<BuiltInFn> =
             sandbox
             runGrantsValue
             askValue
+            traceID
+            slowNotice
           |> LibExecution.Pending.ofTask
         | _ -> incorrectArgs ())
       previewable = Impure
@@ -2128,7 +2202,15 @@ let fns () : List<BuiltInFn> =
           Param.make
             "runGrants"
             (TCustomType(NR.ok (PolicyDT.Policy.typeName ()), []))
-            "Access approved by the user for this evaluation only" ]
+            "Access approved by the user for this evaluation only"
+          Param.make
+            "traceID"
+            (TypeReference.option TUuid)
+            "the id to record this run under; None picks one"
+          Param.make
+            "slowNotice"
+            (TypeReference.option TString)
+            "printed on stderr if the run is still going after a second, while recording" ]
       // Any type: the value is only known once the expression has run.
       returnType = TypeReference.result (TVariable "a") (ExecutionError.typeRef ())
       description =
@@ -2154,7 +2236,9 @@ let fns () : List<BuiltInFn> =
              DUuid branchId
              DString expression
              DBool allowHarmful
-             runGrantsValue |] ->
+             runGrantsValue
+             traceID
+             slowNotice |] ->
           let runGrants = PolicyDT.Policy.fromDT runGrantsValue
           let grants, denies = Permission.Policy.rules runGrants
           if
@@ -2207,7 +2291,14 @@ let fns () : List<BuiltInFn> =
                           deniedRequests = denied
                           runGrants = runGrants
                           access = Permission.Access.grantRun runGrants guest.access }
-                    match! execute exeState mod' input with
+                    match!
+                      executeWith
+                        exeState
+                        mod'
+                        input
+                        (recordingOf traceID slowNotice)
+                        None
+                    with
                     // A bare package fn name escaped the guest's frame, so it captured the
                     // guest's access. It carries nothing else from the guest: drop the capture,
                     // and whoever applies it supplies the access, as for any fn reference it
