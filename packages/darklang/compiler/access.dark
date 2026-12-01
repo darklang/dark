@@ -72,6 +72,20 @@ let reasons(name: String, hash: LanguageTools.ProgramTypes.Hash): List<Reason> =
     Reason { effect = effect, path = Stdlib.List.prepend(path, name) })
 
 
+/// Built as `dark` itself, these fns get files, env, HTTP and processes without approval, as
+/// the `dark` running them does. User code still goes through the gate.
+val trustedEntries = [ "Darklang.Cli.executeCliCommand" ]
+
+
+/// <param reasons> as the gate weighs them for the entry <param name>: a trusted entry's access
+/// isn't refused or asked for.
+let gated(name: String, reasons: List<Reason>): List<Reason> =
+  if Stdlib.List.contains(trustedEntries, name) then
+    reasons |> Stdlib.List.filter(fun r -> blocker(r.effect) != Some(Blocker.NotEnforced))
+  else
+    reasons
+
+
 let blocking(reasons: List<Reason>, kind: Blocker): List<Reason> =
   reasons |> Stdlib.List.filter(fun r -> blocker(r.effect) == Some(kind))
 

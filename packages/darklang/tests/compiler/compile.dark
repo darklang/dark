@@ -107,6 +107,49 @@ test accessCompiledCodeCantLimitIsRefused =
   | Ok(_) -> Stdlib.Test.fail("expected a refusal")
 
 
+let reasonsFor(
+  effects: List<LanguageTools.Permissions.Effect>)
+  : List<Compiler.Access.Reason> =
+  effects
+  |> Stdlib.List.map(fun effect ->
+    Compiler.Access.Reason { effect = effect, path = [] })
+
+
+test theCliEntryGetsItsAccessWithoutApproval =
+  let cli = "Darklang.Cli.executeCliCommand"
+  let reasons =
+    reasonsFor(
+      [ LanguageTools.Permissions.Effect.FileRead
+        LanguageTools.Permissions.Effect.Process
+        LanguageTools.Permissions.Effect.Stdout ])
+
+  Compiler.Access.refusal(cli, Compiler.Access.gated(cli, reasons))
+  |> Stdlib.Test.equal(None)
+
+
+test theCliEntryStillNeedsAnInstanceForTheStore =
+  let cli = "Darklang.Cli.executeCliCommand"
+  let reasons =
+    reasonsFor(
+      [ LanguageTools.Permissions.Effect.PackageRead
+        LanguageTools.Permissions.Effect.FileRead ])
+
+  Compiler.Access.gated(cli, reasons)
+  |> Stdlib.List.map(fun r -> r.effect)
+  |> Stdlib.Test.equal([ LanguageTools.Permissions.Effect.PackageRead ])
+
+
+test otherEntriesStayGated =
+  let reasons =
+    reasonsFor(
+      [ LanguageTools.Permissions.Effect.FileRead
+        LanguageTools.Permissions.Effect.Process ])
+
+  Compiler.Access.gated($"{fixtures}.catFile", reasons)
+  |> Stdlib.List.length
+  |> Stdlib.Test.equal(2)
+
+
 test stdoutIsAllowed =
   Cli.Compile.entry($"{fixtures}.echo")
   |> Stdlib.Result.map(fun e -> e.parameters)
