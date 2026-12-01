@@ -384,7 +384,7 @@ let private candidatePaths (query : PT.Search.SearchQuery) : List<string * strin
   // a UNION rather than an OR, so each condition reads its own index
   conditions
   |> List.map (fun condition ->
-    $"SELECT l.owner AS owner, l.modules AS modules FROM locations l
+    $"SELECT DISTINCT l.owner AS owner, l.modules AS modules FROM locations l
       WHERE l.live = 1 AND {condition}")
   |> String.concat "\nUNION\n"
   |> fun union -> union + "\nORDER BY owner, modules"
@@ -431,6 +431,8 @@ let private searchSubmodules
     candidates
     |> List.filter (fun path -> Set.contains path visible)
     |> List.map (fun (owner, modules) -> modulePathOf owner modules)
+    // `Owner` + `A` and `Owner` + `Owner.A` both name `Owner.A`
+    |> List.distinct
 
 /// `searchSubmodules` reduced to what a listing shows: the segment after the query's module in each
 /// path, distinct and sorted. Reduced here rather than in Dark (it mirrors
