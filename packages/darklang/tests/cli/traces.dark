@@ -1235,10 +1235,14 @@ test filteredListsPlainLeadWithTheWholeId = withTraces(fun i ->
         Instance.output(i, [ "traces", "find", "piped", "--plain" ]),
         row,
         "find")
+
       Instance.says(
-        Instance.output(i, [ "traces", "list", "--fn", "printLine", "--plain" ]),
+        Instance.output(
+          i,
+          [ "traces", "list", "--fn", "printLine", "--plain" ]),
         row,
         "list --fn")
+
       Instance.says(
         Instance.output(i, [ "traces", "list", "--route", "eval", "--plain" ]),
         row,

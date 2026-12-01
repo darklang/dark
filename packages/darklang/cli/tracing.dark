@@ -799,11 +799,7 @@ let executeList(state: AppState, limit: Int64): AppState =
 
 /// <param traces> the way this run asked: <param pretty> for a person, and for a program one row
 /// per trace, its whole id first, or JSON.
-let answerTraces(
-  state: AppState,
-  traces: List<TraceSummary>,
-  pretty: Unit -> AppState)
-  : AppState =
+let answerTraces(state: AppState, traces: List<TraceSummary>, pretty: Unit -> AppState): AppState =
   Output.answer(state, pretty, fun () ->
     traces |> Stdlib.List.map(fun t -> TraceVerbs.traceJson(state.currentBranchId, t)))
 
