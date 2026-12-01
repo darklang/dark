@@ -47,6 +47,7 @@ let homeItems(): List<Cli.Workbench.BodyItem> =
     Cli.Workbench.homeHeader("branches")
     row("● main", "home-branch", "current · 1m ago") ]
 
+
 let fixedHome(s: Cli.Workbench.State): Cli.Workbench.State =
   if s.activeView == Cli.Workbench.vHome then
     { s with items = homeItems() }
