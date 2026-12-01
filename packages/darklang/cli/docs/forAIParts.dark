@@ -360,9 +360,9 @@ calls as it makes them, and `traces show` works on a run that is still going.
 `Stdlib.Tracing.log("user", id)` adds a field to the run's trace: `traces inspect`
 lists it under `logged`, and `traces find` searches it.
 
-`dark test from-trace <id>` turns a recorded `eval` of one pure call into a
-test expecting the same answer; `dark traces list --plain | head -3 | dark test
-from-trace -` does it for several.
+`dark test from-trace <id> <name>` turns a recorded `eval` of one pure call into
+a test called <name> expecting the same answer; `dark traces list 1 | dark test
+from-trace - <name>` does it for the newest run.
 
 `traces show` is the one that replaces a print statement. It replays the run
 with every impure call answered from what was recorded, so nothing is performed

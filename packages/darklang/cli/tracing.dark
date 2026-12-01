@@ -1791,7 +1791,7 @@ let help(_state: AppState): String =
     "Look around"
     "  list [n] [--json]             the traces, newest first"
     "  list [n] --plain              ... one a line, whole id first, for a pipe:"
-    "                                `dark traces list 3 | dark test from-trace -`"
+    "                                `dark traces list 1 | dark test from-trace - <name>`"
     "  list --fn <substring> [n]     ... only the ones whose effectful calls match"
     "  list --route <substring> [n]  ... only the served requests matching a path or method"
     "  find <pattern> [n]            ... only the ones whose recorded values contain it"

@@ -1254,26 +1254,42 @@ test filteredListsPlainLeadWithTheWholeId = withTraces(fun i ->
         "list --route") ]))
 
 
-// A recorded eval of one pure call becomes a test expecting the same answer.
+// A recorded eval of one pure call becomes a test expecting the same answer, under the name given.
 test testFromTraceWritesAPassingTest = withTraces(fun i ->
   let made =
     step(i, [ "fn", "Tests.FromTrace.triple", "(n: Int64): Int64 = n * 3003" ])
 
   let (ran, id) = ranTrace(i, [ "eval", "Tests.FromTrace.triple(5)" ])
-  let created = Instance.said(i, [ "test", "from-trace", id ])
+  let created =
+    Instance.said(i, [ "test", "from-trace", id, "Tests.FromTrace.tripleOf5" ])
+
+  let (againCode, againOut) =
+    Instance.ran(i, [ "test", "from-trace", id, "Tests.FromTrace.tripleOf5" ])
+
   let tests = Instance.said(i, [ "test", "run", "Tests.FromTrace" ])
   Stdlib.Test.all(
     [ made
       ran
       Instance.says(
         created,
-        $"Tests.FromTrace.tripleTrace{id}",
+        "Tests.FromTrace.tripleOf5",
         $"it names the test: {created}")
 
+      Instance.exitedWith(againCode, 1, "a taken name is refused")
+      Instance.says(againOut, "already names something", againOut)
       Instance.says(tests, "1 passed", $"and the test passes: {tests}") ]))
 
 
-test testFromTraceReadsIdsFromAPipe = withTraces(fun i ->
+test testFromTraceNeedsAName = withTraces(fun i ->
+  let (ran, id) = ranTrace(i, [ "eval", "1 + 1" ])
+  let (code, out) = Instance.ran(i, [ "test", "from-trace", id ])
+  Stdlib.Test.all(
+    [ ran
+      Instance.exitedWith(code, 1, "refused")
+      Instance.says(out, "Usage: test from-trace <trace> <name>", out) ]))
+
+
+test testFromTraceReadsAnIdFromAPipe = withTraces(fun i ->
   let made =
     step(i, [ "fn", "Tests.Piped.inc", "(n: Int64): Int64 = n + 1001" ])
 
@@ -1282,22 +1298,31 @@ test testFromTraceReadsIdsFromAPipe = withTraces(fun i ->
       [ step(i, [ "eval", "Tests.Piped.inc(1)" ])
         step(i, [ "eval", "Tests.Piped.inc(2)" ]) ])
 
-  let out =
+  let one =
     inShell(
       i,
-      "dark traces list --plain 2 | dark test from-trace - 2>&1; echo \"exit $?\"")
+      "dark traces list --plain 1 | dark test from-trace - Tests.Piped.incOf2 2>&1; echo \"exit $?\"")
+
+  let two =
+    inShell(
+      i,
+      "dark traces list --plain 2 | dark test from-trace - Tests.Piped.both 2>&1; echo \"exit $?\"")
 
   let tests = Instance.said(i, [ "test", "run", "Tests.Piped" ])
   Stdlib.Test.all(
     [ made
       ran
-      Instance.says(out, "exit 0", $"both became tests: {out}")
-      Instance.says(tests, "2 passed", $"and both pass: {tests}") ]))
+      Instance.says(one, "exit 0", $"one id became a test: {one}")
+      Instance.says(two, "exit 1", $"two ids are refused: {two}")
+      Instance.says(two, "takes one trace", two)
+      Instance.says(tests, "1 passed", $"and the test passes: {tests}") ]))
 
 
 test testFromTraceRefusesARunWithEffects = withTraces(fun i ->
   let (ran, id) = ranTrace(i, [ "eval", "Stdlib.printLine(\"x\")" ])
-  let (code, out) = Instance.ran(i, [ "test", "from-trace", id ])
+  let (code, out) =
+    Instance.ran(i, [ "test", "from-trace", id, "Tests.FromTrace.printsX" ])
+
   Stdlib.Test.all(
     [ ran
       Instance.exitedWith(code, 1, "refused")
