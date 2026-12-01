@@ -218,6 +218,15 @@ val refusals: List<(List<String> * String)> =
       "unknown function: Zzz.Nope.nope")
 
     (
+      [ "permissions"
+        "approve"
+        "--for"
+        "Darklang.Stdlib.List.length"
+        "clock"
+        "--yes" ],
+      "Darklang.Stdlib.List.length ships with Dark and runs under the instance policy, so an approval for it would never be used. Approve a fn of your own that calls it, or allow the access with `permissions allow`.")
+
+    (
       [ "permissions", "update", "Zzz.Nope.nope" ],
       "Zzz.Nope.nope has no remembered approval; run `permissions approve --for Zzz.Nope.nope '<rule>'` first")
 
