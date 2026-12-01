@@ -73,15 +73,15 @@ let isWarning(code: IssueCode): Bool =
 /// past Int64's range. None for a type that isn't an integer.
 let integerRange(t: Model.Ty): Option<(Int64 * Int64)> =
   match t with
-  | TInt8 -> Option.Some((-128, 127))
-  | TUInt8 -> Option.Some((0, 255))
-  | TInt16 -> Option.Some((-32768, 32767))
-  | TUInt16 -> Option.Some((0, 65535))
-  | TInt32 -> Option.Some((-2147483648, 2147483647))
-  | TUInt32 -> Option.Some((0, 4294967295))
-  | TInt64 | TInt128 | TBigInt -> Option.Some((-9223372036854775808, 9223372036854775807))
-  | TUInt64 | TUInt128 -> Option.Some((0, 9223372036854775807))
-  | _ -> Option.None
+  | TInt8 -> Some((-128, 127))
+  | TUInt8 -> Some((0, 255))
+  | TInt16 -> Some((-32768, 32767))
+  | TUInt16 -> Some((0, 65535))
+  | TInt32 -> Some((-2147483648, 2147483647))
+  | TUInt32 -> Some((0, 4294967295))
+  | TInt64 | TInt128 | TBigInt -> Some((-9223372036854775808, 9223372036854775807))
+  | TUInt64 | TUInt128 -> Some((0, 9223372036854775807))
+  | _ -> None
 
 
 /// The largest value of an integer type, written out.

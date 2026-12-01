@@ -797,8 +797,8 @@ module Expr =
         match typ with
         | Some(t) ->
           let (t, unresolvedNames) = TypeReference.toPT(ctx, t)
-          (Option.Some(t), unresolvedNames)
-        | None -> (Option.None, [])
+          (Some(t), unresolvedNames)
+        | None -> (None, [])
 
       let (rhs, rhsUnresolvedNames) = toPT(ctx, rhsContext, rhs)
 

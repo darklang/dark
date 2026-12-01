@@ -36,7 +36,7 @@ let droppable(branchId: Uuid, ops: List<ProgramTypes.PackageOp>): Dict<String, B
       match r with
       | Literal(at, typ) ->
         let key = Stdlib.display(at)
-        if Stdlib.Dict.get(sized, key) == Option.Some(typ) then
+        if Stdlib.Dict.get(sized, key) == Some(typ) then
           Stdlib.Dict.set(found, key, true)
         else
           found
@@ -85,8 +85,8 @@ let bareExpr(e: ProgramTypes.Expr): Option<(ProgramTypes.Expr * Model.Ty)> =
   | EInt128(id, n) -> int(id, Stdlib.display(n), Model.Ty.TInt128)
   | EUInt128(id, n) -> int(id, Stdlib.display(n), Model.Ty.TUInt128)
   | EFloat32(id, sign, whole, fraction) ->
-    Option.Some((ProgramTypes.Expr.EFloat64(id, sign, whole, fraction), Model.Ty.TFloat32))
-  | _ -> Option.None
+    Some((ProgramTypes.Expr.EFloat64(id, sign, whole, fraction), Model.Ty.TFloat32))
+  | _ -> None
 
 
 /// <fn bareExpr> for a match pattern, with its id.
@@ -112,16 +112,15 @@ let barePatternOf(
   | MPInt128(id, n) -> int(id, Stdlib.display(n), Model.Ty.TInt128)
   | MPUInt128(id, n) -> int(id, Stdlib.display(n), Model.Ty.TUInt128)
   | MPFloat32(id, sign, whole, fraction) ->
-    Option.Some(
-      (id, ProgramTypes.MatchPattern.MPFloat64(id, sign, whole, fraction), Model.Ty.TFloat32))
-  | _ -> Option.None
+    Some((id, ProgramTypes.MatchPattern.MPFloat64(id, sign, whole, fraction), Model.Ty.TFloat32))
+  | _ -> None
 
 
 /// <param written> as an Int64, if it is one.
 let asInt64(written: String): Option<Int64> =
   match Stdlib.Int64.parse(written) with
-  | Ok(n) -> Option.Some(n)
-  | Error(_) -> Option.None
+  | Ok(n) -> Some(n)
+  | Error(_) -> None
 
 
 /// <param e> with every sized number <fn bareExpr> takes written bare.

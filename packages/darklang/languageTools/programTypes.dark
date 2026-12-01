@@ -378,6 +378,7 @@ type Expr =
 
   // declaring and accessing variables
   | ELet(ID, LetPattern, Option<TypeReference>, Expr, Expr)
+
   | ERecordFieldAccess(ID, Expr, String)
 
   | EVariable(ID, String)

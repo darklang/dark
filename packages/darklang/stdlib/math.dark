@@ -365,7 +365,7 @@ let __hypotOfSubnormals(a: Float64, b: Float64): Float64 =
   let root = __sqrtFloor(squared, a + b)
   // (root + 0.5)^2 = root * (root + 1) + 0.25. squared is an integer.
   let rounded = if squared > root * (root + 1z) then root + 1z else root
-  Float64.fromBits(BigInt.toUInt64(rounded) |> Option.withDefault(0u64))
+  Float64.fromBits(BigInt.toUInt64(rounded) |> Option.withDefault(0))
 
 
 /// The integer square root of a positive number, starting from a positive upper bound.

@@ -658,7 +658,7 @@ test acceptsADroppedSuffixTheSaveWritesBack =
     LanguageTools.Formatter.meaningChange(
       file,
       "module Darklang.Tests.FormatSample\n\nlet f(): Float64 = Stdlib.Int16.sqrt(4)\n"))
-  |> Stdlib.Test.equal(Stdlib.Result.Result.Ok(Option.None))
+  |> Stdlib.Test.equal(Ok(None))
 
 
 test refusesADroppedSuffixTheSaveWouldNotWriteBack =
@@ -669,9 +669,8 @@ test refusesADroppedSuffixTheSaveWouldNotWriteBack =
       file,
       "module Darklang.Tests.FormatSample\n\nlet f(): List<Int16> = [ 4 + 0 ]\n"))
   |> Stdlib.Test.equal(
-    Stdlib.Result.Result.Ok(
-      Option.Some(
-        "formatting would change what Darklang.Tests.FormatSample.f means")))
+    Ok(
+      Some("formatting would change what Darklang.Tests.FormatSample.f means")))
 
 
 test refusesWhatDoesNotParse =

@@ -699,8 +699,8 @@ let bodiesIn(ds: List<Declaration>): List<ProgramTypes.PackageOp> =
     | Impl(_, _, members) ->
       Stdlib.List.filterMap(members, fun m ->
         match m with
-        | Declared(_, fn) -> Option.Some(ProgramTypes.PackageOp.AddFn(fn))
-        | Named(_) -> Option.None)
+        | Declared(_, fn) -> Some(ProgramTypes.PackageOp.AddFn(fn))
+        | Named(_) -> None)
     | _ -> [])
   |> Stdlib.List.flatten
 
@@ -848,23 +848,12 @@ let stored(d: Declaration): String =
 
       match op with
       | AddFn(fn) ->
-        [ op
-          ProgramTypes.PackageOp.SetName(
-            at,
-            ProgramTypes.Reference.PackageFn(fn.hash),
-            Option.None) ]
+        [ op, ProgramTypes.PackageOp.SetName(at, ProgramTypes.Reference.PackageFn(fn.hash), None) ]
       | AddValue(v) ->
         [ op
-          ProgramTypes.PackageOp.SetName(
-            at,
-            ProgramTypes.Reference.PackageValue(v.hash),
-            Option.None) ]
+          ProgramTypes.PackageOp.SetName(at, ProgramTypes.Reference.PackageValue(v.hash), None) ]
       | AddTest(t) ->
-        [ op
-          ProgramTypes.PackageOp.SetName(
-            at,
-            ProgramTypes.Reference.PackageTest(t.hash),
-            Option.None) ]
+        [ op, ProgramTypes.PackageOp.SetName(at, ProgramTypes.Reference.PackageTest(t.hash), None) ]
       | _ -> [ op ])
     |> Stdlib.List.flatten
 
@@ -873,10 +862,10 @@ let stored(d: Declaration): String =
     PackageManager.stabilizeHashes(resolved)
     |> Stdlib.List.filterMap(fun op ->
       match op with
-      | AddFn(fn) -> Option.Some(fn.hash)
-      | AddValue(v) -> Option.Some(v.hash)
-      | AddTest(t) -> Option.Some(t.hash)
-      | _ -> Option.None)
+      | AddFn(fn) -> Some(fn.hash)
+      | AddValue(v) -> Some(v.hash)
+      | AddTest(t) -> Some(t.hash)
+      | _ -> None)
     |> Stdlib.List.map(ProgramTypes.hashToString)
     |> Stdlib.String.join(" ")
 

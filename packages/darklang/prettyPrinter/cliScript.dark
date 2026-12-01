@@ -11,7 +11,7 @@ let sourceFileAtWidth(
     { Context.forModule(branchId, []) with
         width = width
         bareNumbers =
-          Option.Some(
+          Some(
             LanguageTools.AtRestTypeChecker.Suffixes.droppable(
               branchId,
               sourceFileOps(source.declarations))) }

@@ -164,13 +164,13 @@ test inverseHyperbolic =
 
       // Reference values rounded from high-precision calculations.
       Stdlib.Math.asinh(0.062210374873116876)
-      |> withinUlps(0.06217031754878974, 2u64)
+      |> withinUlps(0.06217031754878974, 2)
 
       Stdlib.Math.acosh(1.1100807179304524)
-      |> withinSomeUlps(0.4650125966090843, 2u64)
+      |> withinSomeUlps(0.4650125966090843, 2)
 
       Stdlib.Math.atanh(0.03097632836170061)
-      |> withinSomeUlps(0.030986241671870498, 2u64) ])
+      |> withinSomeUlps(0.030986241671870498, 2) ])
 
 
 test logarithms =
@@ -189,10 +189,10 @@ test logarithms =
 
       // Close to 1, cancellation in the exponent adjustment would cost precision.
       Stdlib.Math.log2(1.0 + 2.0 ** -52.0)
-      |> withinSomeUlps(3.203426503814917e-16, 1u64)
+      |> withinSomeUlps(3.203426503814917e-16, 1)
 
       Stdlib.Math.log2(0.7094335970396186)
-      |> withinSomeUlps(-0.49526044048864576, 1u64)
+      |> withinSomeUlps(-0.49526044048864576, 1)
 
       Stdlib.Math.log10(1000.0) |> nearSome(3.0)
       Stdlib.Math.log10(-1.0) |> Stdlib.Test.equal(None)
@@ -201,7 +201,7 @@ test logarithms =
       Stdlib.Math.logOnePlus(1e-20) |> Stdlib.Test.equal(Some(1e-20))
       Stdlib.Math.logOnePlus(1e-10) |> nearSome(9.9999999995e-11)
       Stdlib.Math.logOnePlus(Stdlib.Math.e - 1.0) |> nearSome(1.0)
-      Stdlib.Math.logOnePlus(1e308) |> withinSomeUlps(709.1962086421661, 1u64)
+      Stdlib.Math.logOnePlus(1e308) |> withinSomeUlps(709.1962086421661, 1)
       Stdlib.Math.logOnePlus(-1.0) |> Stdlib.Test.equal(Some(-infinity()))
       Stdlib.Math.logOnePlus(infinity()) |> Stdlib.Test.equal(Some(infinity()))
       Stdlib.Math.logOnePlus(-2.0) |> Stdlib.Test.equal(None) ])
@@ -261,33 +261,33 @@ test roots =
 test hypotAtUnderflow =
   let fromBits = Stdlib.Float64.fromBits
   let toBits = Stdlib.Float64.toBits
-  let unit = (1u64 << 50u64) - 1u64
+  let unit = (1 << 50) - 1
   Stdlib.Test.all(
     [ Stdlib.Math.hypot(-0.0, 0.0)
       |> toBits
-      |> Stdlib.Test.equal(0u64)
+      |> Stdlib.Test.equal(0)
 
       Stdlib.Math.hypot(0.0, -0.0)
       |> toBits
-      |> Stdlib.Test.equal(0u64)
+      |> Stdlib.Test.equal(0)
 
       Stdlib.Math.hypot(-0.0, -0.0)
       |> toBits
-      |> Stdlib.Test.equal(0u64)
+      |> Stdlib.Test.equal(0)
 
       // The exact result lies just below the midpoint between adjacent subnormals.
-      Stdlib.Math.hypot(fromBits(1125899906842625u64), fromBits(33554432u64))
+      Stdlib.Math.hypot(fromBits(1125899906842625), fromBits(33554432))
       |> toBits
-      |> Stdlib.Test.equal(1125899906842625u64)
+      |> Stdlib.Test.equal(1125899906842625)
 
-      Stdlib.Math.hypot(fromBits(2u64), fromBits(2u64))
+      Stdlib.Math.hypot(fromBits(2), fromBits(2))
       |> toBits
-      |> Stdlib.Test.equal(3u64)
+      |> Stdlib.Test.equal(3)
 
       // Two subnormal legs can give a normal hypotenuse.
-      Stdlib.Math.hypot(fromBits(3u64 * unit), fromBits(4u64 * unit))
+      Stdlib.Math.hypot(fromBits(3 * unit), fromBits(4 * unit))
       |> toBits
-      |> Stdlib.Test.equal(5u64 * unit) ])
+      |> Stdlib.Test.equal(5 * unit) ])
 
 
 test remainders =

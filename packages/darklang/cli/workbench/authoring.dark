@@ -282,9 +282,7 @@ let saveEditing(state: State, es: EditingState): Step =
               match Packages.commitAuthored(state.branchId, loc, kind, hash, ops) with
               | Ok(committed) ->
                 let warning =
-                  Packages.AtRestCheck.unresolvedTraitCallsText(
-                    committed.unresolvedTraitCalls,
-                    0u64)
+                  Packages.AtRestCheck.unresolvedTraitCallsText(committed.unresolvedTraitCalls, 0)
 
                 // Land on what you just saved, in the module it went to, which is not always where
                 // you were: a new item can be saved into a module below the one on screen.

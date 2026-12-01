@@ -500,7 +500,7 @@ module Lets =
           LanguageTools.ProgramTypes.LetPattern.LPVariable(82, "x"),
           LanguageTools.ProgramTypes.LetPattern.LPVariable(83, "x"),
           []),
-        Option.None,
+        None,
         value,
         LanguageTools.ProgramTypes.Expr.EVariable(84, "x")))
 

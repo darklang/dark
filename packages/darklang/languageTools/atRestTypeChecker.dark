@@ -157,8 +157,10 @@ type Site =
   | UnwrappedError
 
   | ValueBody
+
   /// The value of a `let` with a type annotation
   | LetAnnotation
+
   | TestBody
 
   | Expression
@@ -350,6 +352,7 @@ type Context =
   | BitwiseNotOperandNotInteger
 
   | CheckerUnavailable(String)
+
   /// A bare number, as written, and the smallest and largest values of the type it was given
   | NumberOutOfRange(value: String, min: String, max: String)
 

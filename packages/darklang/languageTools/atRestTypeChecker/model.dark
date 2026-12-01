@@ -276,6 +276,7 @@ type Constraint =
   /// the required number of type arguments, and be valid in their positions.
   /// This includes checking types used as dictionary keys.
   | WellFormed(at: Option<Int64>, typ: Ty)
+
   /// A number written without a suffix takes the numeric type of its slot, <param typ>, and
   /// must fit in it. Deferred while that type is unknown; Int64 or Float64 if nothing says.
   /// <param site> is the slot, for a mismatch.
@@ -323,6 +324,7 @@ type Resolution =
   /// passed along rather than discharged. This is what threads a bound through a generic
   /// that calls another generic.
   | CallerBoundDeferred(at: Int64, param: String, trait_: ProgramTypes.Hash, fromParam: String)
+
   /// A number written without a suffix took this type from its slot. Only when that is not
   /// the default, Int64 or Float64: the save writes the literal as if it had the suffix.
   | Literal(at: Int64, typ: Ty)

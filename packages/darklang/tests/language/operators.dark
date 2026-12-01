@@ -57,7 +57,7 @@ test floatToThePowerOfInt64Raises =
 
 
 test int32ModuloInt64Raises =
-  7s32 % Stdlib.Int64.fromInt32(2s32)
+  7s32 % Stdlib.Int64.fromInt32(2)
   => raises "Cannot perform numeric operation on Int32 and Int64"
 
 
@@ -87,11 +87,10 @@ test overflow =
 
       2 * 9223372036854775807 |> Stdlib.Test.equal(-2)
 
-      170141183460469231731687303715884105727s128 + 1s128
+      170141183460469231731687303715884105727s128 + 1
       |> Stdlib.Test.equal(-170141183460469231731687303715884105728s128)
 
-      340282366920938463463374607431768211455u128 + 1u128
-      |> Stdlib.Test.equal(0u128)
+      340282366920938463463374607431768211455u128 + 1 |> Stdlib.Test.equal(0)
 
       // Signed integer division overflow (MinValue / -1) wraps back to MinValue
       -9223372036854775808 / -1 |> Stdlib.Test.equal(-9223372036854775808)
@@ -223,12 +222,12 @@ test floatBitwiseNotRaises =
 
 // mixed widths are a type error, exactly as for the arithmetic operators
 test mixedBitwiseWidthsRaises =
-  Stdlib.Int64.fromInt8(1s8) & 2s8
+  Stdlib.Int64.fromInt8(1) & 2s8
   => raises "Cannot perform numeric operation on Int64 and Int8"
 
 
 test mixedShiftWidthsRaises =
-  Stdlib.Int64.fromInt8(1s8) << 2z
+  Stdlib.Int64.fromInt8(1) << 2z
   => raises "Cannot perform numeric operation on Int64 and BigInt"
 
 

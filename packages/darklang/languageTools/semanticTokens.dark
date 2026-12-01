@@ -926,9 +926,10 @@ module Expr =
     | ELet(_range, lp, typ, expr, body, keywordLet, symbolEquals) ->
       [ [ makeToken(keywordLet, TokenType.Keyword) ]
         LetPattern.tokenize(lp)
-        (match typ with
-         | Some(t) -> TypeReference.tokenize(t)
-         | None -> [])
+        match typ with
+        | Some(t) -> TypeReference.tokenize(t)
+        | None -> []
+
         [ makeToken(symbolEquals, TokenType.Symbol) ]
         Expr.tokenize(expr)
         Expr.tokenize(body) ]

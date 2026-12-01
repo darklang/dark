@@ -68,7 +68,7 @@ test literals =
 
       // A Float32's own shortest digits, not the widened Float64's
       // 0.10000000149011612
-      (match promote(LanguageTools.RuntimeTypes.Dval.DFloat32(0.1f32)) with
+      (match promote(LanguageTools.RuntimeTypes.Dval.DFloat32(0.1)) with
        | Ok(EFloat32(_, _sign, w, f)) -> w + "." + f
        | _ -> "FAIL")
       |> Stdlib.Test.equal("0.1")

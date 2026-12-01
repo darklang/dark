@@ -181,6 +181,7 @@ type Context =
 
     /// The bindings of every name the file being printed uses, when `dark format` has read them.
     knownBindings: Option<KnownBindings>
+
     /// The sized numbers to print without their suffix, by node id, because a bare number would
     /// take the same type there. None until the declaration being printed works it out.
     bareNumbers: Option<Dict<String, Bool>> }
@@ -268,7 +269,7 @@ let withBareNumbers(ctx: Context, op: LanguageTools.ProgramTypes.PackageOp): Con
   | None ->
     { ctx with
         bareNumbers =
-          Option.Some(LanguageTools.AtRestTypeChecker.Suffixes.droppable(ctx.branchId, [ op ])) }
+          Some(LanguageTools.AtRestTypeChecker.Suffixes.droppable(ctx.branchId, [ op ])) }
 
 
 let packageNameWithContext(
@@ -333,7 +334,7 @@ module FQValueName =
   module Builtin =
     let fullForReference(t: LanguageTools.ProgramTypes.FQValueName.Builtin): String =
       let namePart = t.name
-      let versionPart = if t.version == 0s32 then "" else $"_v{Stdlib.display(t.version)}"
+      let versionPart = if t.version == 0 then "" else $"_v{Stdlib.display(t.version)}"
       $"Builtin.{namePart}{versionPart}"
 
 
@@ -370,7 +371,7 @@ module FQFnName =
   module Builtin =
     let fullForReference(t: LanguageTools.ProgramTypes.FQFnName.Builtin): String =
       let namePart = t.name
-      let versionPart = if t.version == 0s32 then "" else $"_v{Stdlib.display(t.version)}"
+      let versionPart = if t.version == 0 then "" else $"_v{Stdlib.display(t.version)}"
       $"Builtin.{namePart}{versionPart}"
 
 
@@ -2152,6 +2153,7 @@ type BlockItem =
     LanguageTools.ProgramTypes.LetPattern,
     Option<LanguageTools.ProgramTypes.TypeReference>,
     LanguageTools.ProgramTypes.Expr)
+
   /// The same ids, then the statement.
   | Statement(List<Int64>, LanguageTools.ProgramTypes.Expr)
 
@@ -2191,7 +2193,7 @@ let prefixOperator(
   | Ok(r) ->
     match r.name with
     | Builtin(b) ->
-      if b.version != 0s32 then
+      if b.version != 0 then
         None
       else if b.name == "boolNot" then
         Some("!")

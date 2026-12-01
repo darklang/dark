@@ -54,7 +54,7 @@ test uint64Patterns =
       |> Stdlib.Test.equal("pass")
 
       (match 18446744073709551615u64 with
-       | 0u64 -> "fail"
+       | 0 -> "fail"
        | 18446744073709551615u64 -> "pass")
       |> Stdlib.Test.equal("pass") ])
 
@@ -240,7 +240,7 @@ test int128Patterns =
       |> Stdlib.Test.equal("pass")
 
       (match 170141183460469231731687303715884105727s128 with
-       | 0s128 -> "fail"
+       | 0 -> "fail"
        | 170141183460469231731687303715884105727s128 -> "pass")
       |> Stdlib.Test.equal("pass") ])
 
@@ -266,7 +266,7 @@ test uint128Patterns =
       |> Stdlib.Test.equal("pass")
 
       (match 340282366920938463463374607431768211455u128 with
-       | 0u128 -> "fail"
+       | 0 -> "fail"
        | 340282366920938463463374607431768211455u128 -> "pass")
       |> Stdlib.Test.equal("pass") ])
 

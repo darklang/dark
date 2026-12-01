@@ -1245,9 +1245,9 @@ let defaultLiteralsIn(s: State, constraints: List<Model.Constraint>): State =
       match c with
       | Literal(at, typ, value, _) ->
         match Types.walk(s.subst, typ) with
-        | TVar(_) -> Option.Some((at, typ, value))
-        | _ -> Option.None
-      | _ -> Option.None)
+        | TVar(_) -> Some((at, typ, value))
+        | _ -> None
+      | _ -> None)
 
   match unknown with
   | [] -> s
@@ -1259,7 +1259,7 @@ let defaultLiteralsIn(s: State, constraints: List<Model.Constraint>): State =
         | Integer(_) -> Model.Ty.TInt64
         | Float(_, _, _) -> Model.Ty.TFloat64
 
-      unify(s, Option.Some(at), Site.Expression, fallback, typ))
+      unify(s, Some(at), Site.Expression, fallback, typ))
     |> solvePendingConstraints
 
 
@@ -2403,7 +2403,7 @@ let literal(
   value: Model.NumberLiteral,
   site: Site)
   : Option<State> =
-  let nodeId = Option.Some(at)
+  let nodeId = Some(at)
   let (subject, s) = expand(s, nodeId, typ)
   let took(s: State): State =
     match subject with
@@ -2421,21 +2421,21 @@ let literal(
         Context.NumberOutOfRange(written, min, max)))
 
   match subject with
-  | TVar(_) -> Option.None
-  | TError -> Option.Some(s)
+  | TVar(_) -> None
+  | TError -> Some(s)
   | _ ->
     match value with
     | Integer(n) ->
       match Types.integerRange(subject) with
       | Some((min, max)) ->
         if n >= min && n <= max then
-          Option.Some(took(s))
+          Some(took(s))
         else
-          Option.Some(outOfRange(Stdlib.display(n), Stdlib.display(min), Types.integerMax(subject)))
-      | None -> Option.Some(unify(s, nodeId, site, subject, Model.Ty.TInt64))
+          Some(outOfRange(Stdlib.display(n), Stdlib.display(min), Types.integerMax(subject)))
+      | None -> Some(unify(s, nodeId, site, subject, Model.Ty.TInt64))
     | Float(sign, whole, fraction) ->
       match subject with
-      | TFloat64 -> Option.Some(s)
+      | TFloat64 -> Some(s)
       | TFloat32 ->
         let minus =
           match sign with
@@ -2453,10 +2453,10 @@ let literal(
           | Error(_) -> false
 
         if finite then
-          Option.Some(took(s))
+          Some(took(s))
         else
-          Option.Some(outOfRange(written, "-3.4028235e38", "3.4028235e38"))
-      | _ -> Option.Some(unify(s, nodeId, site, subject, Model.Ty.TFloat64))
+          Some(outOfRange(written, "-3.4028235e38", "3.4028235e38"))
+      | _ -> Some(unify(s, nodeId, site, subject, Model.Ty.TFloat64))
 
 
 /// `-x` and `~x` are calls to `Negate.negate` and `BitwiseNot.bitwiseNot`, checked as the
