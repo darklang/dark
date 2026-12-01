@@ -851,9 +851,42 @@ let private addedUpByFunction
   |> List.ofSeq
 
 
+/// The OS process running a trace: its pid, and when it started, so a pid the OS has since
+/// handed to another process does not count as the run's.
+module Owner =
+  let private startOf (pid : int64) : Option<string> =
+    try
+      if System.OperatingSystem.IsLinux() then
+        // Field 22 of /proc/<pid>/stat, counted from after the `)` that ends the command name,
+        // which may itself hold spaces.
+        let stat = System.IO.File.ReadAllText $"/proc/{pid}/stat"
+        Some(stat.Substring(stat.LastIndexOf ')' + 2).Split(' ')[19])
+      else
+        let p = System.Diagnostics.Process.GetProcessById(int pid)
+        Some(string (p.StartTime.ToUniversalTime().Ticks))
+    with _ ->
+      None
+
+  let private me : Lazy<Option<int64 * string>> =
+    lazy
+      (let pid = int64 System.Environment.ProcessId
+       startOf pid |> Option.map (fun start -> pid, start))
+
+  let current () : Option<int64 * string> = me.Force()
+
+  let alive (pid : int64) (start : string) : bool = startOf pid = Some start
+
+  let params' () : List<string * Microsoft.Data.Sqlite.SqliteParameter> =
+    match current () with
+    | Some(pid, start) ->
+      [ "ownerPid", Sql.int64 pid; "ownerStart", Sql.string start ]
+    | None -> [ "ownerPid", Sql.dbnull; "ownerStart", Sql.dbnull ]
+
+
 /// Keeps the trace tables bounded: after a store, the oldest traces past the caps go, except
 /// one a RUNNING, suspended or pinned run needs (its log is what `resume` replays, and a
-/// running one is still being written) and the newest run of each of the most recent entries,
+/// running one is still being written; a run whose process is gone is marked `lost` first and
+/// goes like any other) and the newest run of each of the most recent entries,
 /// which the count cap alone never drops. `trace.keep` is how many traces to keep (200 unset;
 /// a served request is one), `trace.maxMb` how many megabytes they may hold, input, logged
 /// calls and captured blobs together (256 unset); 0 disables a cap. Both are store config keys the
@@ -937,6 +970,28 @@ module TraceRetention =
   /// server answered 100 distinct paths, every one of them the newest of its own entry.
   let floorEntries = 20
 
+  /// Mark `lost` each running trace whose process is gone, so retention can drop it. A row with
+  /// no owner (a served request, or one written before owners were kept) is left as it is.
+  let markLost () : unit =
+    let gone =
+      Sql.query
+        "SELECT id, owner_pid, owner_start FROM traces
+         WHERE status = 'running' AND owner_pid IS NOT NULL AND owner_start IS NOT NULL"
+      |> Sql.executeRows (fun read ->
+        read.string "id", read.int64 "owner_pid", read.string "owner_start")
+      |> List.filter (fun (_, pid, start) -> not (Owner.alive pid start))
+
+    if not (List.isEmpty gone) then
+      let updated =
+        NodaTime.Text.InstantPattern.ExtendedIso.Format(NodaTime.Instant.now ())
+      Sql.executeTransactionSync
+        [ "UPDATE traces SET status = 'lost', updated = @updated
+           WHERE id = @id AND status = 'running'",
+          gone
+          |> List.map (fun (id, _, _) ->
+            [ "id", Sql.string id; "updated", Sql.string updated ]) ]
+      |> ignore<List<int>>
+
   /// Drop the oldest traces past `keepTraces` and `bytes` (`None`: no cap on that axis), never
   /// one a running, suspended or pinned run needs, never the newest over the byte cap alone, and
   /// never the newest run of an entry over the COUNT cap alone. Returns how many went.
@@ -950,6 +1005,7 @@ module TraceRetention =
   /// floored trace: one huge recording should not be kept forever because it is the newest of
   /// its kind.
   let prune (keepTraces : Option<int64>) (bytes : Option<int64>) : int =
+    markLost ()
     // Newest first, with each trace's byte weight (its own `bytes` column), whether it is
     // suspended or pinned, and its entry.
     let rows =
