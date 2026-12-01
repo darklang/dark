@@ -591,7 +591,7 @@ test exprsQualifiedValue =
       roundTrip(
         "annotated let, a custom type",
         "let o: Stdlib.Option.Option<String> = Stdlib.Option.Option.None\no",
-        "let o: Option<String> = Option.None\no")
+        "let o: Option<String> = None\no")
 
       roundTrip(
         "tuple destructuring",
