@@ -240,7 +240,8 @@ let entry(name: String): Result<Run.Entry, String> =
       Error(
         $"{name} returns {shown}; an executable's fn returns Int64, the exit code, or Unit, as for `dark run`.")
     | _ ->
-      match Compiler.Access.refusal(name, Compiler.Access.reasons(name, found.hash)) with
+      let reasons = Compiler.Access.gated(found.name, Compiler.Access.reasons(name, found.hash))
+      match Compiler.Access.refusal(name, reasons) with
       | Some(message) -> Error(message)
       | None -> Ok(found)
 
@@ -262,7 +263,7 @@ let approvedPolicy(
           found.name,
           hash,
           output,
-          Compiler.Access.reasons(name, found.hash)) with
+          Compiler.Access.gated(found.name, Compiler.Access.reasons(name, found.hash))) with
   | Refused(message) -> Error(message)
   | Approved(policy) when Stdlib.List.isEmpty(policy.allow) -> Ok(None)
   | Approved(policy) ->
@@ -470,9 +471,8 @@ type CheckRow =
 /// to darkc.
 let precheck(name: String): CheckRow =
   let branchId = Compiler.PackageServer.branchId
-  let location =
-    LanguageTools.ProgramTypes.parsePackageLocation(TraceVerbs.canonicalFnName(branchId, name))
-
+  let canonical = TraceVerbs.canonicalFnName(branchId, name)
+  let location = LanguageTools.ProgramTypes.parsePackageLocation(canonical)
   match LanguageTools.PackageManager.Function.find(branchId, location) with
   | None ->
     match LanguageTools.PackageManager.Value.find(branchId, location) with
@@ -480,7 +480,7 @@ let precheck(name: String): CheckRow =
     | None -> CheckRow { name = name, hash = None, verdict = Verdict.NotFound, effects = [] }
   | Some(hash) ->
     let hashText = Some(LanguageTools.ProgramTypes.hashToString(hash))
-    let reasons = Compiler.Access.reasons(name, hash)
+    let reasons = Compiler.Access.gated(canonical, Compiler.Access.reasons(name, hash))
     let instance = Compiler.Access.blocking(reasons, Compiler.Access.Blocker.NeedsInstance)
     let unenforced = Compiler.Access.blocking(reasons, Compiler.Access.Blocker.NotEnforced)
     let allowed =
