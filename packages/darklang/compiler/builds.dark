@@ -169,6 +169,11 @@ let keep(
         Ok(Some(output)))
 
 
+/// The text kept at <param file>, if any.
+let readKept(file: String): Option<String> =
+  Stdlib.Cli.File.readText(file) |> Stdlib.Result.toOption
+
+
 /// Where the build of <param expr> keeps what it read from the package server.
 let readsPath(expr: String): String =
   $"{path("run", [ "expression", expr ])}.reads"
@@ -210,8 +215,7 @@ let targets(text: String): List<String> =
 /// The kept build of <param expr>, if the package server still answers everything it read
 /// the same way. The server is asked again here, without darkc.
 let expressionBuild(expr: String): Option<String> =
-  Stdlib.Cli.File.readText(readsPath(expr))
-  |> Stdlib.Result.toOption
+  readKept(readsPath(expr))
   |> Stdlib.Option.andThen(fun text ->
     let parts = expressionParts(expr, answers(targets(text)))
     let kept = path("run", parts)
@@ -258,12 +262,18 @@ let keepExpression(
           $"Could not keep the build at {kept}: {Stdlib.display(e)}"))
 
 
-let verdictPath(hash: String): String =
-  $"{directory()}/{hash}.verdict"
+let checkPath(name: String): String =
+  $"{directory()}/{name}"
 
 
-/// Keep what `dark compile` found about the fn <param hash>: "compiles", or why not.
-let recordVerdict(hash: String, verdict: String): Unit =
+/// Keep what `dark compile --check` found under <param name>: a fn's answer, or what it calls
+/// and darkc's answer, by its hash; a module's report by its fns' hashes. Kept in the pin's
+/// directory, so a new compiler checks again.
+let recordCheck(name: String, text: String): Unit =
   ensureDirectory()
-  let _ = Stdlib.Cli.File.writeText(verdictPath(hash), verdict)
+  let _ = Stdlib.Cli.File.writeText(checkPath(name), text)
   ()
+
+
+let check(name: String): Option<String> =
+  readKept(checkPath(name))

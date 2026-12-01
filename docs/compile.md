@@ -58,16 +58,25 @@ needs dark    Me.Tools.listFns           reads the package store, via ...
 not yet       Me.Tools.cat               reads files, via Darklang.Stdlib.Cli.File.readText -> ...
 ```
 
+Given a module, or nothing for every package, it counts the module's fns and ranks what holds
+the rest back: each builtin, fn or type in the way, by how many of the module's fns reach it. A
+fn counts against everything it reaches, so the counts overlap. What each fn calls is read from
+its code, and darkc is asked only about fns that reach nothing in the way, several darkc
+processes at once; `--json` gives the whole report. What each fn calls and darkc's answer are
+kept by its hash in the pin's `builds/`, so a second check reads and asks only about code that
+changed.
+
 ## The command
 
 ```text
-dark compile <fn>                       build it, kept in dark's build cache; stdout is its path
-dark compile <fn> -o <file>             and write it to <file>
-dark compile --run <expression>         compile, run, print what it prints
-dark compile --check [--json] <fn>...   does each fn compile
-  -q                                    nothing on stderr
-  -v, -vv, -vvv                         also what made the build, the compiler's passes, their times,
-                                        every intermediate form
+dark compile <fn>                         build it, kept in dark's build cache; stdout is its path
+dark compile <fn> -o <file>               and write it to <file>
+dark compile --run <expression>           compile, run, print what it prints
+dark compile --check [--json] <fn>...     does each fn compile
+dark compile --check [--json] [<module>]  how many of its fns compile, and what blocks the rest
+  -q                                      nothing on stderr
+  -v, -vv, -vvv                           also what made the build, the compiler's passes, their times,
+                                          every intermediate form
 ```
 
 ## Platforms

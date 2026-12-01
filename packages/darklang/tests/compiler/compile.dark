@@ -37,6 +37,21 @@ module Fixtures =
     | _ -> 2
 
 
+/// Fns that only an instance can run, so checking them needs no compiler.
+module StoreOnly =
+  let findsMap(): Bool =
+    LanguageTools.PackageManager.Function.find(
+      SCM.Branch.mainBranchId,
+      LanguageTools.ProgramTypes.parsePackageLocation(
+        "Darklang.Stdlib.List.map"))
+    |> Stdlib.Option.isSome
+
+
+  module Below =
+    let findsMapToo(): Bool =
+      Cli.Compile.Tests.StoreOnly.findsMap()
+
+
 val fixtures = "Darklang.Cli.Compile.Tests.Fixtures"
 
 
@@ -601,21 +616,232 @@ test aKeptBuildSaysWhatMadeIt =
 test checkVerdictsAreKeptByHash =
   let name = $"{fixtures}.countsFns"
   let row = Cli.Compile.precheck(name)
-  match row.hash, Cli.Compile.verdictText(row) with
-  | Some(hash), Some(text) ->
-    Compiler.Builds.recordVerdict(hash, text)
-    let kept =
-      Stdlib.Cli.File.readText(Compiler.Builds.verdictPath(hash))
-      |> Stdlib.Result.toOption
-
-    let _ = Stdlib.Cli.File.delete(Compiler.Builds.verdictPath(hash))
+  match row.hash with
+  | Some(hash) ->
+    Cli.Compile.keepRow(row)
+    let kept = Cli.Compile.keptRow("Me.renamed", hash)
+    let _ = Stdlib.Cli.File.delete(Compiler.Builds.checkPath($"{hash}.verdict"))
     (hash == fnHash(name), kept)
-    |> Stdlib.Test.equal(
-      (
-        true,
+    |> Stdlib.Test.equal((true, Some({ row with name = "Me.renamed" })))
+  | None -> Stdlib.Test.fail("expected a hash")
+
+
+test aModuleListsTheFnsBelowIt =
+  let (scope, fns) = Cli.Compile.moduleFns("Cli.Compile.Tests.StoreOnly")
+  (scope, Stdlib.List.map(fns, fun((name, _)) -> name))
+  |> Stdlib.Test.equal(
+    (
+      "Darklang.Cli.Compile.Tests.StoreOnly",
+      [ "Darklang.Cli.Compile.Tests.StoreOnly.findsMap"
+        "Darklang.Cli.Compile.Tests.StoreOnly.Below.findsMapToo" ]))
+
+
+let node(
+  fns: List<String>,
+  builtins: List<String>,
+  answer: Option<Cli.Compile.Answer>)
+  : Cli.Compile.Node =
+  Cli.Compile.Node
+    { calls = Cli.Compile.Calls { fns = fns, builtins = builtins }
+      answer = answer }
+
+
+/// `a` reaches two blockers; `b` reaches `store` twice, through `c` and `d`; `p` and `q` call
+/// each other on the way to `x`, a builtin darkc stopped at; `y` calls `x` too. `ok` calls
+/// `generic`, which darkc can't take on its own.
+val someGraph =
+  [ ("store", node([], [ "Builtin.pmFind" ], None))
+    (
+      "x",
+      node(
+        [],
+        [ "Builtin.x" ],
         Some(
-          "needs dark (reads the package store, via Darklang.LanguageTools.PackageManager.Function.find -> Darklang.LanguageTools.PackageManager.findItem -> Builtin.pmFind)")))
-  | _ -> Stdlib.Test.fail("expected a verdict")
+          Cli.Compile.Answer.Stopped(
+            "Builtin.x",
+            "compiled code doesn't have it"))))
+
+    ("a", node([ "store", "x" ], [], None))
+    ("b", node([ "c", "d" ], [], None))
+    ("c", node([ "store" ], [], None))
+    ("d", node([ "store" ], [], None))
+    ("p", node([ "q" ], [], None))
+    ("q", node([ "p", "x" ], [], None))
+    ("y", node([], [ "Builtin.x" ], None))
+    (
+      "ok",
+      node(
+        [ "generic" ],
+        [ "Builtin.int64Add" ],
+        Some(Cli.Compile.Answer.Compiles)))
+
+    (
+      "generic",
+      node(
+        [],
+        [],
+        Some(Cli.Compile.Answer.Alone("it needs type arguments to compile")))) ]
+  |> Stdlib.Dict.fromList
+
+
+val someFns =
+  [ ("A.a", "a")
+    ("A.b", "b")
+    ("A.p", "p")
+    ("A.y", "y")
+    ("A.ok", "ok")
+    ("A.generic", "generic") ]
+
+
+test aFnCountsAgainstEveryBlockerItReaches =
+  let report = Cli.Compile.summarize("A", someFns, someGraph)
+  (report.fns, report.compiles, report.blockers)
+  |> Stdlib.Test.equal(
+    (
+      6,
+      1,
+      [ Cli.Compile.Blocker
+          { name = "Builtin.x", why = "compiled code doesn't have it", fns = 3 }
+
+        Cli.Compile.Blocker
+          { name = "Builtin.pmFind"
+            why = "needs dark: reads the package store"
+            fns = 2 }
+
+        Cli.Compile.Blocker
+          { name = "A.generic"
+            why = "it needs type arguments to compile"
+            fns = 1 } ]))
+
+
+test eachRowSaysWhatItReaches =
+  (Cli.Compile.summarize("A", someFns, someGraph)).rows
+  |> Stdlib.List.map(fun r -> (r.name, r.blockers))
+  |> Stdlib.Test.equal(
+    [ ("A.a", [ "Builtin.pmFind", "Builtin.x" ])
+      ("A.b", [ "Builtin.pmFind" ])
+      ("A.p", [ "Builtin.x" ])
+      ("A.y", [ "Builtin.x" ])
+      ("A.ok", [])
+      ("A.generic", [ "A.generic" ]) ])
+
+
+/// A call names its callee by hash, so changing the callee changes the caller's hash too, and
+/// nothing kept under the old one is read for it.
+test aCallerNamesItsCalleeByHash =
+  let caller = fnHash("Darklang.Cli.Compile.Tests.StoreOnly.Below.findsMapToo")
+  Cli.Compile.nodeOf(caller)
+  |> Stdlib.Option.map(fun node -> node.calls.fns)
+  |> Stdlib.Test.equal(
+    Some([ fnHash("Darklang.Cli.Compile.Tests.StoreOnly.findsMap") ]))
+
+
+/// `a` called `b`, and darkc said both compile; `b` now reads the store, so it is `b2`, and `a`
+/// is `a2`, calling it. What was kept about `a` and `b` stays, and isn't what `A.a` is now.
+test aChangedCalleeIsSeenThroughItsCaller =
+  let graph =
+    [ ("a", node([ "b" ], [], Some(Cli.Compile.Answer.Compiles)))
+      ("b", node([], [], Some(Cli.Compile.Answer.Compiles)))
+      ("a2", node([ "b2" ], [], None))
+      ("b2", node([], [ "Builtin.pmFind" ], None)) ]
+    |> Stdlib.Dict.fromList
+
+  (Cli.Compile.summarize("A", [ ("A.a", "a2") ], graph)).rows
+  |> Stdlib.List.map(fun r -> (r.name, r.blockers))
+  |> Stdlib.Test.equal([ ("A.a", [ "Builtin.pmFind" ]) ])
+
+
+test whereDarkcStoppedIsTold =
+  let report =
+    Compiler.Darkc.CheckReport
+      { name = "A.typed"
+        status = "failed"
+        diagnostic =
+          Some(
+            Compiler.Darkc.Diagnostic
+              { reason = Compiler.Darkc.Reason.Other("compiler-error")
+                path = [ "A.typed", "A.inner" ]
+                message =
+                  "Compilation failed: A.inner: Expected TInt64, got TString" }) }
+
+  Cli.Compile.answerOf("A.typed", Some(report))
+  |> Stdlib.Test.equal(
+    (
+      Cli.Compile.Answer.Stopped("A.inner", "Expected TInt64, got TString"),
+      Some("A.inner")))
+
+
+test aMissingBuiltinIsPinnedOnTheFnThatCallsIt =
+  let report =
+    Compiler.Darkc.CheckReport
+      { name = "A.through"
+        status = "failed"
+        diagnostic =
+          Some(
+            Compiler.Darkc.Diagnostic
+              { reason = Compiler.Darkc.Reason.MissingBuiltin("Builtin.x")
+                path = [ "A.through", "A.direct", "Builtin.x" ]
+                message = "m" }) }
+
+  Cli.Compile.answerOf("A.through", Some(report))
+  |> Stdlib.Test.equal(
+    (
+      Cli.Compile.Answer.Stopped("Builtin.x", "compiled code doesn't have it"),
+      Some("A.direct")))
+
+
+test whatDarkcCantTakeAsAnEntryStaysWithTheFn =
+  let report =
+    Compiler.Darkc.CheckReport
+      { name = "A.__helper"
+        status = "failed"
+        diagnostic =
+          Some(
+            Compiler.Darkc.Diagnostic
+              { reason = Compiler.Darkc.Reason.MissingFunction("A.pkg")
+                path = []
+                message =
+                  "Compilation failed: <entry>: Unknown function or value 'A.pkg'__helper'" }) }
+
+  Cli.Compile.answerOf("A.__helper", Some(report))
+  |> Stdlib.Test.equal(
+    (
+      Cli.Compile.Answer.Alone("Unknown function or value 'A.pkg'__helper'"),
+      None))
+
+
+test aReportSaysHowManyCompileAndWhatBlocksTheRest =
+  Cli.Compile.reportLines(Cli.Compile.summarize("A", someFns, someGraph))
+  |> Stdlib.Test.equal(
+    [ "A: 1 of 6 fns compile, 5 don't."
+      ""
+      "fns reaching  blocker         why"
+      "           3  Builtin.x       compiled code doesn't have it"
+      "           2  Builtin.pmFind  needs dark: reads the package store"
+      "           1  A.generic       it needs type arguments to compile"
+      ""
+      "A fn counts against every blocker it reaches, so the counts overlap."
+      "`dark compile --check <fn>` says why one fn doesn't." ])
+
+
+test aModuleIsReportedOnAndItsAnswersKept =
+  Cli.Tests.Instance.withInstance(fun i ->
+    let args = [ "compile", "--check", "Darklang.Cli.Compile.Tests.StoreOnly" ]
+    let (code, out) = Cli.Tests.Instance.ran(i, args)
+    let (_, again) = Cli.Tests.Instance.ran(i, args)
+    Stdlib.Test.all(
+      [ Cli.Tests.Instance.exitedWith(code, 1, "a fn doesn't compile")
+        Cli.Tests.Instance.says(
+          out,
+          "Darklang.Cli.Compile.Tests.StoreOnly: 0 of 2 fns compile, 2 don't.",
+          "it counts")
+
+        Cli.Tests.Instance.says(
+          out,
+          "           2  Builtin.pmFind  needs dark: reads the package store",
+          "it names the blocker")
+
+        again |> Stdlib.Test.equal(out) ]))
 
 
 /// An ELF image as darkc's `--note` leaves it, cut down to what <fn Compiler.Builds.noteIn> reads:

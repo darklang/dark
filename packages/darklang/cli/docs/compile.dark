@@ -40,6 +40,20 @@ for now. `dark effects <fn>` lists what a fn may do.
 
 `--check` exits 1 if any fn won't compile. `--json` gives one object per fn.
 
+Given a module, or nothing for every package, `--check` counts its fns and ranks
+what holds the rest back, by how many of its fns reach each one:
+
+  $ dark compile --check Darklang.Cli
+  Darklang.Cli: 960 of 1908 fns compile, 948 don't.
+
+  fns reaching  blocker              why
+           426  Builtin.pmLocations  needs dark: reads the package store
+           ...
+
+A fn counts against everything it reaches, so the counts overlap. What each fn
+calls and the compiler's answer are kept by its hash, so the next check reads and
+asks only about code that changed.
+
 ## Platforms
 
 Linux x86-64 and arm64, and macOS arm64. Elsewhere, `dark compile` says so.

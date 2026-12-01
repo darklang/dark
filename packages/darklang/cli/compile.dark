@@ -187,11 +187,12 @@ let ready(verbosity: Int64): Result<Bool, String> =
         Ok(preparingStdlib))
 
 
-/// Run darkc on <param job> while this instance's packages are served to it.
-let withServer(
-  job: Compiler.Darkc.Job,
-  verbosity: Int64)
-  : Result<Stdlib.Cli.Process.Output, String> =
+/// What <param run> gives back: darkc's runs while this instance's packages are served at the
+/// URL <param run> gets, with whether darkc prepares its stdlib first.
+let serving(
+  verbosity: Int64,
+  run: (String, Bool) -> Result<List<Stdlib.Cli.Process.Output>, String>)
+  : Result<List<Stdlib.Cli.Process.Output>, String> =
   match ready(verbosity) with
   | Error(message) -> Error(message)
   | Ok(preparingStdlib) ->
@@ -206,21 +207,30 @@ let withServer(
       else
         ()
 
-      let invocation =
-        Compiler.Darkc.Invocation
-          { job = job
-            verbosity = verbosity
-            packageServer = $"http://dark:{token}@127.0.0.1:{Stdlib.display(port)}" }
-
-      let result =
-        runCompiler(Compiler.Darkc.arguments(invocation), verbosity, preparingStdlib)
-        |> Stdlib.Result.mapError(fun e -> Stdlib.display(e))
-
+      let result = run($"http://dark:{token}@127.0.0.1:{Stdlib.display(port)}", preparingStdlib)
       let _ = Stdlib.Exec.stop(server, Stdlib.Exec.Stop.Kill)
       // darkc names the URL when a fetch fails
       result
-      |> Stdlib.Result.map(fun output ->
-        { output with stderr = Stdlib.String.replaceAll(output.stderr, $"dark:{token}@", "") })
+      |> Stdlib.Result.map(fun outputs ->
+        outputs
+        |> Stdlib.List.map(fun output ->
+          { output with stderr = Stdlib.String.replaceAll(output.stderr, $"dark:{token}@", "") }))
+
+
+/// Run darkc on <param job> while this instance's packages are served to it.
+let withServer(
+  job: Compiler.Darkc.Job,
+  verbosity: Int64)
+  : Result<Stdlib.Cli.Process.Output, String> =
+  serving(verbosity, fun(url, preparingStdlib) ->
+    let invocation =
+      Compiler.Darkc.Invocation { job = job, verbosity = verbosity, packageServer = url }
+
+    runCompiler(Compiler.Darkc.arguments(invocation), verbosity, preparingStdlib)
+    |> Stdlib.Result.map(fun output -> [ output ])
+    |> Stdlib.Result.mapError(fun e -> Stdlib.display(e)))
+  |> Stdlib.Result.map(fun outputs ->
+    Stdlib.List.head(outputs) |> Stdlib.Option.withDefault(nothingSaid))
 
 
 /// The package fn <param name> as an executable's entry, or why it can't be one. Takes and
@@ -401,7 +411,6 @@ let executable(
           | Some(result) when result.exitCode != 0 ->
             Ok({ result with stderr = renderFailure(name, result.stderr) })
           | _ ->
-            Compiler.Builds.recordVerdict(hash, "compiles")
             let kept = Compiler.Builds.path(label, parts)
             let compiled = Stdlib.Option.withDefault(built, nothingSaid)
             let copied =
@@ -458,13 +467,38 @@ type Verdict =
 type CheckRow =
   { name: String
 
-    /// a fn's, so `dark view` can show the verdict
+    /// a fn's, which its kept answer is found by
     hash: Option<String>
 
     verdict: Verdict
 
     /// what the fn may do that an executable allows: may raise, reads the clock
     effects: List<Compiler.Access.Reason> }
+
+
+/// <fn precheck> of the fn <param canonical>, found as <param hash>.
+let precheckFn(name: String, canonical: String, hash: LanguageTools.ProgramTypes.Hash): CheckRow =
+  let hashText = Some(LanguageTools.ProgramTypes.hashToString(hash))
+  let reasons = Compiler.Access.gated(canonical, Compiler.Access.reasons(name, hash))
+  let instance = Compiler.Access.blocking(reasons, Compiler.Access.Blocker.NeedsInstance)
+  let unenforced = Compiler.Access.blocking(reasons, Compiler.Access.Blocker.NotEnforced)
+  let allowed =
+    reasons |> Stdlib.List.filter(fun r -> Stdlib.Option.isNone(Compiler.Access.blocker(r.effect)))
+
+  if Stdlib.Bool.not(Stdlib.List.isEmpty(instance)) then
+    CheckRow
+      { name = name
+        hash = hashText
+        verdict = Verdict.Refused(Compiler.Access.Blocker.NeedsInstance, instance)
+        effects = allowed }
+  else if Stdlib.Bool.not(Stdlib.List.isEmpty(unenforced)) then
+    CheckRow
+      { name = name
+        hash = hashText
+        verdict = Verdict.Refused(Compiler.Access.Blocker.NotEnforced, unenforced)
+        effects = allowed }
+  else
+    CheckRow { name = name, hash = hashText, verdict = Verdict.Compiles, effects = allowed }
 
 
 /// <param name>'s row as far as the effect analysis answers it. A row left at `Compiles` goes
@@ -478,36 +512,14 @@ let precheck(name: String): CheckRow =
     match LanguageTools.PackageManager.Value.find(branchId, location) with
     | Some(_) -> CheckRow { name = name, hash = None, verdict = Verdict.Compiles, effects = [] }
     | None -> CheckRow { name = name, hash = None, verdict = Verdict.NotFound, effects = [] }
-  | Some(hash) ->
-    let hashText = Some(LanguageTools.ProgramTypes.hashToString(hash))
-    let reasons = Compiler.Access.gated(canonical, Compiler.Access.reasons(name, hash))
-    let instance = Compiler.Access.blocking(reasons, Compiler.Access.Blocker.NeedsInstance)
-    let unenforced = Compiler.Access.blocking(reasons, Compiler.Access.Blocker.NotEnforced)
-    let allowed =
-      reasons
-      |> Stdlib.List.filter(fun r -> Stdlib.Option.isNone(Compiler.Access.blocker(r.effect)))
-
-    if Stdlib.Bool.not(Stdlib.List.isEmpty(instance)) then
-      CheckRow
-        { name = name
-          hash = hashText
-          verdict = Verdict.Refused(Compiler.Access.Blocker.NeedsInstance, instance)
-          effects = allowed }
-    else if Stdlib.Bool.not(Stdlib.List.isEmpty(unenforced)) then
-      CheckRow
-        { name = name
-          hash = hashText
-          verdict = Verdict.Refused(Compiler.Access.Blocker.NotEnforced, unenforced)
-          effects = allowed }
-    else
-      CheckRow { name = name, hash = hashText, verdict = Verdict.Compiles, effects = allowed }
+  | Some(hash) -> precheckFn(name, canonical, hash)
 
 
-/// <param row> with darkc's answer for it.
-let withReport(row: CheckRow, reports: List<Compiler.Darkc.CheckReport>): CheckRow =
+/// <param row> with darkc's answer for it, from its reports by name.
+let withReport(row: CheckRow, reports: Dict<String, Compiler.Darkc.CheckReport>): CheckRow =
   match row.verdict with
   | Compiles ->
-    match reports |> Stdlib.List.findFirst(fun r -> r.name == row.name) with
+    match Stdlib.Dict.get(reports, row.name) with
     | Some(report) when report.status == "compiles" -> row
     | Some(report) -> { row with verdict = Verdict.Fails(report.diagnostic) }
     | None -> { row with verdict = Verdict.Fails(None) }
@@ -585,54 +597,754 @@ let checkJsonLines(rows: List<CheckRow>): List<String> =
       CheckJson { name = row.name, status = status, detail = detail }))
 
 
-/// What `dark view` says about <param row>'s fn, when there's an answer to keep.
-let verdictText(row: CheckRow): Option<String> =
-  let (status, detail) = rowColumns(row)
-  match row.verdict with
-  | Compiles -> Some(status)
-  | Refused(_, _) -> Some($"{status} ({detail})")
-  | Fails(Some(_)) -> Some($"{status} ({detail})")
-  | _ -> None
-
-
 let checkOk(row: CheckRow): Bool =
   match row.verdict with
   | Compiles -> true
   | _ -> false
 
 
-/// Whether each package fn or value in <param names> compiles, and why not. Fns that need an
-/// instance are answered without starting darkc.
-let check(names: List<String>, json: Bool): Result<Stdlib.Cli.Process.Output, String> =
-  let rows = names |> Stdlib.List.map(precheck)
+/// Keep <param row> by its fn's hash, for the next check of the same code with this compiler.
+let keepRow(row: CheckRow): Unit =
+  match row.hash, row.verdict with
+  // darkc stopping isn't an answer
+  | _, Fails(None) -> ()
+  | Some(hash), _ ->
+    match Stdlib.Json.checkedSerialize<CheckRow>(row) with
+    | Ok(text) -> Compiler.Builds.recordCheck($"{hash}.verdict", text)
+    | Error(_) -> ()
+  | None, _ -> ()
 
-  let toCompiler =
+
+/// What a check of the fn <param hash> found before, with this compiler.
+let keptRow(name: String, hash: String): Option<CheckRow> =
+  Compiler.Builds.check($"{hash}.verdict")
+  |> Stdlib.Option.andThen(fun text -> Stdlib.Json.parse<CheckRow>(text) |> Stdlib.Result.toOption)
+  |> Stdlib.Option.map(fun row -> { row with name = name })
+
+
+/// The fn <param canonical>'s row, kept or found now, and whether darkc has yet to answer it.
+let rowFor(
+  name: String,
+  canonical: String,
+  hash: LanguageTools.ProgramTypes.Hash)
+  : (CheckRow * Bool) =
+  match keptRow(name, LanguageTools.ProgramTypes.hashToString(hash)) with
+  | Some(row) -> (row, false)
+  | None ->
+    let row = precheckFn(name, canonical, hash)
+    if checkOk(row) then
+      (row, true)
+    else
+      keepRow(row)
+      (row, false)
+
+
+let lookup(name: String): (CheckRow * Bool) =
+  let branchId = Compiler.PackageServer.branchId
+  let canonical = TraceVerbs.canonicalFnName(branchId, name)
+  match LanguageTools.PackageManager.Function.find(
+          branchId,
+          LanguageTools.ProgramTypes.parsePackageLocation(canonical)) with
+  | Some(hash) -> rowFor(name, canonical, hash)
+  | None -> (precheck(name), false)
+
+
+/// How many darkc processes check at once. Each reads the code of its share of the fns from the
+/// one package server, which answers one request at a time.
+val workers = 6
+
+
+/// darkc's answer about each of <param names>, by name. The names are split in order among
+/// <fn workers> darkc processes, so fns of one module, which read much the same code, mostly
+/// go to the same one.
+let askCompiler(
+  names: List<String>,
+  progress: Bool)
+  : Result<Dict<String, Compiler.Darkc.CheckReport>, String> =
+  match names with
+  | [] -> Ok(Stdlib.Dict.empty)
+  | _ ->
+    let count = Stdlib.List.length(names)
+    if progress then
+      Stdlib.printError($"\rChecking {Text.plural(count, "fn")} with the compiler...")
+    else
+      ()
+
+    let share = div(count + workers - 1, workers)
+    let parts = Stdlib.List.chunkBySize(names, share) |> Stdlib.Result.withDefault([ names ])
+    serving(-1, fun(url, preparingStdlib) ->
+      parts
+      |> Stdlib.Exec.parallelMap(fun part ->
+        let invocation =
+          Compiler.Darkc.Invocation
+            { job = Compiler.Darkc.Job.Check(part), verbosity = -1, packageServer = url }
+
+        runCompiler(Compiler.Darkc.arguments(invocation), -1, preparingStdlib))
+      |> Stdlib.List.fold(Ok([]), fun(acc, ran) ->
+        match acc, ran with
+        | Ok(outputs), Ok(output) -> Ok(Stdlib.List.append(outputs, output))
+        | Ok(_), Error(e) -> Error(Stdlib.display(e))
+        | Error(e), _ -> Error(e)))
+    |> Stdlib.Result.map(fun outputs ->
+      if progress then Stdlib.printError("\r\x1b[K") else ()
+      outputs
+      |> Stdlib.List.map(fun output -> Compiler.Darkc.parseCheckReports(output.stdout))
+      |> Stdlib.List.flatten
+      |> Stdlib.List.map(fun r -> (r.name, r))
+      |> Stdlib.Dict.fromList)
+
+
+/// <param found>'s rows, darkc answering those that still need it.
+let answer(found: List<(CheckRow * Bool)>, progress: Bool): Result<List<CheckRow>, String> =
+  let asked =
+    found |> Stdlib.List.filterMap(fun((row, ask)) -> if ask then Some(row.name) else None)
+
+  askCompiler(asked, progress)
+  |> Stdlib.Result.map(fun reports ->
+    found
+    |> Stdlib.List.map(fun((row, ask)) ->
+      if ask then
+        let answered = withReport(row, reports)
+        keepRow(answered)
+        answered
+      else
+        row))
+
+
+/// Every package fn at or below the module <param path>, by whole name, with its hash.
+let fnsUnder(path: List<String>): List<(String * LanguageTools.ProgramTypes.Hash)> =
+  let (subs, _, _, fns, _, _, _) =
+    Packages.Query.allDirectDescendantNamesAndHashes(Compiler.PackageServer.branchId, path)
+
+  let here =
+    fns
+    |> Stdlib.List.map(fun((name, hash)) ->
+      (Stdlib.String.join(Stdlib.List.append(path, name), "."), hash))
+
+  let below =
+    subs
+    |> Stdlib.List.map(fun sub -> fnsUnder(Stdlib.List.append(path, sub)))
+    |> Stdlib.List.flatten
+
+  Stdlib.List.concat(here, below)
+
+
+/// The module <param name> by its whole name, as written or under Darklang as `Stdlib.List` is,
+/// and its fns. "" is every package.
+let moduleFns(name: String): (String * List<(String * LanguageTools.ProgramTypes.Hash)>) =
+  let path = if name == "" then [] else Stdlib.String.split(name, ".")
+  let (owners, _, _, _, _, _, _) =
+    Packages.Query.allDirectDescendantNamesAndHashes(Compiler.PackageServer.branchId, [])
+
+  match path with
+  // search also matches a path without its owner, so a name that starts with no owner isn't asked
+  | [first, ...] when Stdlib.Bool.not(Stdlib.List.contains(owners, first)) ->
+    ($"Darklang.{name}", fnsUnder(Stdlib.List.prepend(path, "Darklang")))
+  | _ -> (name, fnsUnder(path))
+
+
+/// What a fn's body calls: package fns by hash, and builtins as `Builtin.name`.
+type Calls =
+  { fns: List<String>
+    builtins: List<String> }
+
+
+let callTo(choice: LanguageTools.ProgramTypes.FQFnName.ImplChoice, calls: Calls): Calls =
+  match choice with
+  | Chosen(chosen) ->
+    { calls with
+        fns = Stdlib.List.prepend(calls.fns, LanguageTools.ProgramTypes.hashToString(chosen.name)) }
+  | _ -> calls
+
+
+let callsOfName(
+  name: LanguageTools.ProgramTypes.NameResolution<LanguageTools.ProgramTypes.FQFnName.FQFnName>,
+  bounds: List<LanguageTools.ProgramTypes.FQFnName.BoundImpl>,
+  calls: Calls)
+  : Calls =
+  let calls = Stdlib.List.fold(bounds, calls, fun(calls, b) -> callTo(b.choice, calls))
+  match name.resolved with
+  | Ok(resolved) ->
+    match resolved.name with
+    | Package(hash) ->
+      { calls with
+          fns = Stdlib.List.prepend(calls.fns, LanguageTools.ProgramTypes.hashToString(hash)) }
+    | Builtin(b) ->
+      { calls with builtins = Stdlib.List.prepend(calls.builtins, $"Builtin.{b.name}") }
+    | TraitMethod(method) -> callTo(method.implFn, calls)
+  | Error(_) -> calls
+
+
+let callsInAll(exprs: List<LanguageTools.ProgramTypes.Expr>, calls: Calls): Calls =
+  Stdlib.List.fold(exprs, calls, fun(calls, e) -> callsIn(e, calls))
+
+
+/// <param calls> and what <param expr> calls, without running it.
+let callsIn(expr: LanguageTools.ProgramTypes.Expr, calls: Calls): Calls =
+  match expr with
+  | EString(_, segments) ->
+    Stdlib.List.fold(segments, calls, fun(calls, segment) ->
+      match segment with
+      | StringInterpolation(e) -> callsIn(e, calls)
+      | StringText(_) -> calls)
+  | EList(_, items) -> callsInAll(items, calls)
+  | EDict(_, entries) ->
+    Stdlib.List.fold(entries, calls, fun(calls, (k, v)) -> callsIn(v, callsIn(k, calls)))
+  | ETuple(_, first, second, rest) ->
+    callsInAll(Stdlib.List.prepend(rest, second), callsIn(first, calls))
+  | ERecord(_, _, _, fields) ->
+    Stdlib.List.fold(fields, calls, fun(calls, (_, v)) -> callsIn(v, calls))
+  | EEnum(_, _, _, _, fields) -> callsInAll(fields, calls)
+  | ELet(_, _, value, body) -> callsIn(body, callsIn(value, calls))
+  | ERecordFieldAccess(_, record, _) -> callsIn(record, calls)
+  | EUnwrap(_, operand) -> callsIn(operand, calls)
+  | EIf(_, condition, thenExpr, elseExpr) ->
+    let calls = callsIn(thenExpr, callsIn(condition, calls))
+    match elseExpr with
+    | Some(e) -> callsIn(e, calls)
+    | None -> calls
+  | EMatch(_, arg, cases) ->
+    Stdlib.List.fold(cases, callsIn(arg, calls), fun(calls, case) ->
+      let calls =
+        match case.whenCondition with
+        | Some(guard) -> callsIn(guard, calls)
+        | None -> calls
+
+      callsIn(case.rhs, calls))
+  | EPipe(_, lhs, parts) ->
+    Stdlib.List.fold(parts, callsIn(lhs, calls), fun(calls, part) ->
+      match part with
+      | EPipeVariable(_, _, args) -> callsInAll(args, calls)
+      | EPipeLambda(_, _, body) -> callsIn(body, calls)
+      | EPipeInfix(_, _, rhs, choice) -> callTo(choice, callsIn(rhs, calls))
+      | EPipeFnCall(_, name, _, args, bounds) -> callsInAll(args, callsOfName(name, bounds, calls))
+      | EPipeEnum(_, _, _, fields) -> callsInAll(fields, calls))
+  | EInfix(_, _, lhs, rhs, choice) -> callTo(choice, callsIn(rhs, callsIn(lhs, calls)))
+  | ELambda(_, _, body) -> callsIn(body, calls)
+  | EApply(_, callee, _, args) -> callsInAll(args, callsIn(callee, calls))
+  | EFnName(_, name, bounds, _) -> callsOfName(name, bounds, calls)
+  | ERecordUpdate(_, record, updates) ->
+    Stdlib.List.fold(updates, callsIn(record, calls), fun(calls, (_, v)) -> callsIn(v, calls))
+  | EStatement(_, first, next) -> callsIn(next, callsIn(first, calls))
+  | _ -> calls
+
+
+/// darkc's answer about a fn: it compiles, or what it stopped at and why.
+type Answer =
+  | Compiles
+
+  /// darkc stopped at <param at> in this fn's code, which stops every fn that calls it too
+  | Stopped(at: String, why: String)
+
+  /// darkc can't take this fn as a program's fn, though fns that call it may compile
+  | Alone(why: String)
+
+
+/// What `--check` keeps about a package fn, by its hash with this compiler: what it calls, and
+/// darkc's answer when darkc was asked about it or stopped in it.
+type Node =
+  { calls: Calls
+    answer: Option<Answer> }
+
+
+let keepNode(hash: String, node: Node): Unit =
+  match Stdlib.Json.checkedSerialize<Node>(node) with
+  | Ok(text) -> Compiler.Builds.recordCheck($"{hash}.node", text)
+  | Error(_) -> ()
+
+
+/// The fn <param hash>'s node, kept or read from its code now.
+let nodeOf(hash: String): Option<Node> =
+  let kept =
+    Compiler.Builds.check($"{hash}.node")
+    |> Stdlib.Option.andThen(fun text -> Stdlib.Json.parse<Node>(text) |> Stdlib.Result.toOption)
+
+  match kept with
+  | Some(node) -> Some(node)
+  | None ->
+    LanguageTools.PackageManager.Function.get(LanguageTools.ProgramTypes.Hash.Hash(hash))
+    |> Stdlib.Option.map(fun fn ->
+      let found = callsIn(fn.body, Calls { fns = [], builtins = [] })
+      let node =
+        Node
+          { calls =
+              Calls
+                { fns = Stdlib.List.unique(found.fns)
+                  builtins = Stdlib.List.unique(found.builtins) }
+            answer = None }
+
+      keepNode(hash, node)
+      node)
+
+
+/// <param graph> and every fn <param frontier> reaches, by hash.
+let walk(frontier: List<String>, graph: Dict<String, Node>): Dict<String, Node> =
+  let found =
+    frontier
+    |> Stdlib.List.unique
+    |> Stdlib.List.filter(fun h -> Stdlib.Bool.not(Stdlib.Dict.containsKey(graph, h)))
+    |> Stdlib.List.filterMap(fun h -> nodeOf(h) |> Stdlib.Option.map(fun node -> (h, node)))
+
+  match found with
+  | [] -> graph
+  | _ ->
+    walk(
+      found
+      |> Stdlib.List.map(fun((_, node)) -> node.calls.fns)
+      |> Stdlib.List.flatten,
+      Stdlib.Dict.merge(graph, Stdlib.Dict.fromList(found)))
+
+
+/// The builtins an executable can't call, each with why.
+let gatedBuiltins(): Dict<String, String> =
+  LanguageTools.allBuiltinFns()
+  |> Stdlib.List.filterMap(fun b ->
+    let first = fun kind ->
+      b.effects |> Stdlib.List.findFirst(fun e -> Compiler.Access.blocker(e) == Some(kind))
+
+    let why =
+      match first(Compiler.Access.Blocker.NeedsInstance), first(
+              Compiler.Access.Blocker.NotEnforced) with
+      | Some(e), _ -> Some($"needs dark: {Compiler.Access.describe(e)}")
+      | None, Some(e) -> Some($"not yet: {Compiler.Access.describe(e)}")
+      | None, None -> None
+
+    why |> Stdlib.Option.map(fun w -> ($"Builtin.{b.name.name}", w)))
+  |> Stdlib.Dict.fromList
+
+
+/// What stands in each fn's own way, each with why: the builtins it calls that an executable
+/// can't, or that darkc doesn't have, and where darkc stopped in it.
+let ownBlockers(graph: Dict<String, Node>): Dict<String, Dict<String, String>> =
+  let answers = Stdlib.Dict.values(graph) |> Stdlib.List.filterMap(fun node -> node.answer)
+
+  // a builtin darkc stopped at once stops every fn that calls it
+  let missing =
+    answers
+    |> Stdlib.List.filterMap(fun answer ->
+      match answer with
+      | Stopped(at, why) when Stdlib.String.startsWith(at, "Builtin.") -> Some((at, why))
+      | _ -> None)
+    |> Stdlib.Dict.fromList
+
+  let blocked = Stdlib.Dict.merge(missing, gatedBuiltins())
+  graph
+  |> Stdlib.Dict.map(fun(_, node) ->
+    let stopped =
+      match node.answer with
+      | Some(Stopped(at, why)) -> [ (at, why) ]
+      | _ -> []
+
+    node.calls.builtins
+    |> Stdlib.List.filterMap(fun b ->
+      Stdlib.Dict.get(blocked, b) |> Stdlib.Option.map(fun why -> (b, why)))
+    |> Stdlib.List.concat(stopped)
+    |> Stdlib.Dict.fromList)
+
+
+/// Where <fn visit> is in its walk of the calls: each fn's turn, the earliest turn it gets back
+/// to, the fns not yet known to be done, and each done fn's blockers.
+type Visits =
+  { turn: Int64
+    turns: Dict<String, Int64>
+    back: Dict<String, Int64>
+    pending: List<String>
+    reached: Dict<String, Dict<String, String>> }
+
+
+let callees(graph: Dict<String, Node>, h: String): List<String> =
+  Stdlib.Dict.get(graph, h)
+  |> Stdlib.Option.map(fun node -> node.calls.fns)
+  |> Stdlib.Option.withDefault([])
+  |> Stdlib.List.filter(fun c -> Stdlib.Dict.containsKey(graph, c))
+
+
+/// <param visits> once <param h> and everything it calls is visited: Tarjan's walk, so fns that
+/// call each other in a circle are done together, and everything is done once.
+let visit(
+  graph: Dict<String, Node>,
+  own: Dict<String, Dict<String, String>>,
+  h: String,
+  visits: Visits)
+  : Visits =
+  let turn = visits.turn
+  let backOf = fun(visits, f) -> Stdlib.Dict.get(visits.back, f) |> Stdlib.Option.withDefault(turn)
+  let lower = fun(visits, earlier) ->
+    if earlier < backOf(visits, h) then
+      { visits with back = Stdlib.Dict.set(visits.back, h, earlier) }
+    else
+      visits
+
+  let visits =
+    { visits with
+        turn = turn + 1
+        turns = Stdlib.Dict.set(visits.turns, h, turn)
+        back = Stdlib.Dict.set(visits.back, h, turn)
+        pending = Stdlib.List.prepend(visits.pending, h) }
+
+  let visits = Stdlib.List.fold(callees(graph, h), visits, fun(visits, c) ->
+    match Stdlib.Dict.get(visits.turns, c) with
+    | None ->
+      let visits = visit(graph, own, c, visits)
+      lower(visits, backOf(visits, c))
+    | Some(cTurn) ->
+      if Stdlib.Dict.containsKey(visits.reached, c) then
+        visits
+      else
+        lower(visits, cTurn))
+
+  if backOf(visits, h) != turn then
+    visits
+  else
+    // h and the fns opened after it call each other round to h: they reach the same things
+    let count =
+      Stdlib.List.findFirstIndex(visits.pending, fun f -> f == h) |> Stdlib.Option.withDefault(0)
+
+    let circle = Stdlib.List.take(visits.pending, count + 1)
+    let blockers = Stdlib.List.fold(circle, Stdlib.Dict.empty, fun(acc, f) ->
+      let acc =
+        Stdlib.Dict.merge(
+          acc,
+          Stdlib.Dict.get(own, f) |> Stdlib.Option.withDefault(Stdlib.Dict.empty))
+
+      Stdlib.List.fold(callees(graph, f), acc, fun(acc, c) ->
+        match Stdlib.Dict.get(visits.reached, c) with
+        | Some(theirs) -> Stdlib.Dict.merge(acc, theirs)
+        | None -> acc))
+
+    { visits with
+        pending = Stdlib.List.drop(visits.pending, count + 1)
+        reached =
+          Stdlib.List.fold(circle, visits.reached, fun(reached, f) ->
+            Stdlib.Dict.set(reached, f, blockers)) }
+
+
+/// Each fn's blockers in <param graph> from <param roots>: its own and those of every fn it reaches.
+let reach(
+  graph: Dict<String, Node>,
+  own: Dict<String, Dict<String, String>>,
+  roots: List<String>)
+  : Dict<String, Dict<String, String>> =
+  let start =
+    Visits
+      { turn = 0
+        turns = Stdlib.Dict.empty
+        back = Stdlib.Dict.empty
+        pending = []
+        reached = Stdlib.Dict.empty }
+
+  let visits =
+    roots
+    |> Stdlib.List.filter(fun h -> Stdlib.Dict.containsKey(graph, h))
+    |> Stdlib.List.fold(start, fun(visits, h) ->
+      if Stdlib.Dict.containsKey(visits.turns, h) then
+        visits
+      else
+        visit(graph, own, h, visits))
+
+  visits.reached
+
+
+/// darkc's <param report> on <param name> as an answer, and the fn darkc stopped in when it's
+/// another one.
+let answerOf(name: String, report: Option<Compiler.Darkc.CheckReport>): (Answer * Option<String>) =
+  let saidNothing = (Answer.Alone("the compiler said nothing about it"), None)
+  match report with
+  | Some(r) when r.status == "compiles" -> (Answer.Compiles, None)
+  | Some(r) ->
+    match r.diagnostic with
+    | None -> saidNothing
+    | Some(diagnostic) ->
+      let strip = fun(text, prefix) ->
+        Stdlib.String.stripPrefix(text, prefix) |> Stdlib.Option.withDefault(text)
+
+      // darkc can say "Compilation failed: " twice
+      let firstLine =
+        Stdlib.String.splitOnNewline(diagnostic.message)
+        |> Stdlib.List.head
+        |> Stdlib.Option.withDefault("")
+
+      let message = strip(strip(firstLine, "Compilation failed: "), "Compilation failed: ")
+      let inFn = fun skip ->
+        diagnostic.path
+        |> Stdlib.List.filter(fun step -> step != skip)
+        |> Stdlib.List.last
+        |> Stdlib.Option.withDefault(name)
+
+      let stopped = fun(at, why, fn) ->
+        (Answer.Stopped(at, why), if fn == name then None else Some(fn))
+
+      match diagnostic.path, diagnostic.reason with
+      // it stopped before it got into the fn's code
+      | [], _ -> (Answer.Alone(strip(message, "<entry>: ")), None)
+      | _, MissingBuiltin(b) -> stopped(b, "compiled code doesn't have it", inFn(b))
+      | _, MissingFunction(f) -> stopped(f, "the compiler can't find it", inFn(f))
+      | _, MissingType(t) -> stopped(t, "the compiler can't find the type", inFn(t))
+      | _, Other(_) ->
+        let at = inFn("")
+        stopped(at, strip(message, $"{at}: "), at)
+      | (_, NeedsTypeArguments(_)) | (_, NotAnEntry) | (_, EntryNotFound) ->
+        (Answer.Alone(describeReason(diagnostic)), None)
+      | _, _ ->
+        let at = inFn("")
+        stopped(at, describeReason(diagnostic), at)
+  | None -> saidNothing
+
+
+/// <param graph> with darkc's <param reports> on the fns <param asked>, by name with their
+/// hashes. A fn darkc stopped in is told so too, which stops every fn that reaches it.
+let withAnswers(
+  graph: Dict<String, Node>,
+  asked: List<(String * String)>,
+  reports: Dict<String, Compiler.Darkc.CheckReport>)
+  : Dict<String, Node> =
+  let branchId = Compiler.PackageServer.branchId
+  Stdlib.List.fold(asked, graph, fun(graph, (name, hash)) ->
+    let report = Stdlib.Dict.get(reports, name)
+    // darkc stopping isn't an answer
+    let keep = Stdlib.Option.isSome(report)
+    let tell = fun(graph, h, answer) ->
+      match Stdlib.Dict.get(graph, h) with
+      | Some(node) ->
+        let told = { node with answer = Some(answer) }
+        if keep then keepNode(h, told) else ()
+        Stdlib.Dict.set(graph, h, told)
+      | None -> graph
+
+    let (answer, inFn) = answerOf(name, report)
+    let graph = tell(graph, hash, answer)
+    match inFn with
+    | None -> graph
+    | Some(fn) ->
+      LanguageTools.PackageManager.Function.find(
+        branchId,
+        LanguageTools.ProgramTypes.parsePackageLocation(fn))
+      |> Stdlib.Option.map(fun h -> tell(graph, LanguageTools.ProgramTypes.hashToString(h), answer))
+      |> Stdlib.Option.withDefault(graph))
+
+
+/// What keeps fns from compiling: a builtin, fn or type, why, and how many of the module's fns
+/// reach it.
+type Blocker =
+  { name: String
+    why: String
+    fns: Int64 }
+
+
+/// A fn of the module, and everything it reaches that keeps it from compiling.
+type Row =
+  { name: String
+    blockers: List<String> }
+
+
+/// Whether the fns of a module compile, and what holds the rest back.
+type Report =
+  { /// the module's whole name; "" for every package
+    scope: String
+
+    fns: Int64
+
+    compiles: Int64
+
+    /// most fns reaching it first
+    blockers: List<Blocker>
+
+    rows: List<Row> }
+
+
+/// The module <param scope>'s <param fns>, by name with their hashes, counted: each fn against
+/// every blocker it reaches in <param graph>.
+let summarize(scope: String, fns: List<(String * String)>, graph: Dict<String, Node>): Report =
+  let roots = fns |> Stdlib.List.map(fun((_, hash)) -> hash)
+  let own = ownBlockers(graph)
+  let reached = reach(graph, own, roots)
+  let rows =
+    fns
+    |> Stdlib.List.map(fun((name, hash)) ->
+      let reaches = Stdlib.Dict.get(reached, hash) |> Stdlib.Option.withDefault(Stdlib.Dict.empty)
+      let blockers =
+        match Stdlib.Dict.get(graph, hash) |> Stdlib.Option.andThen(fun node -> node.answer) with
+        | Some(Alone(why)) -> Stdlib.Dict.set(reaches, name, why)
+        | _ -> reaches
+
+      (Row { name = name, blockers = Stdlib.Dict.keys(blockers) }, blockers))
+
+  let blockers =
     rows
-    |> Stdlib.List.filter(checkOk)
-    |> Stdlib.List.map(fun r -> r.name)
+    |> Stdlib.List.fold(Stdlib.Dict.empty, fun(counts, (_, blockers)) ->
+      Stdlib.Dict.fold(blockers, counts, fun(counts, name, why) ->
+        match Stdlib.Dict.get(counts, name) with
+        | Some((why, n)) -> Stdlib.Dict.set(counts, name, (why, n + 1))
+        | None -> Stdlib.Dict.set(counts, name, (why, 1))))
+    |> Stdlib.Dict.toList
+    |> Stdlib.List.map(fun((name, (why, n))) -> Blocker { name = name, why = why, fns = n })
+    |> Stdlib.List.sortWith(fun(a, b) ->
+      if a.fns != b.fns then
+        if a.fns > b.fns then Stdlib.Ordering.Less else Stdlib.Ordering.Greater
+      else
+        let order = Stdlib.String.compare(a.name, b.name)
+        if order < 0 then
+          Stdlib.Ordering.Less
+        else if order > 0 then
+          Stdlib.Ordering.Greater
+        else
+          Stdlib.Ordering.Equal)
 
-  let answered =
-    match toCompiler with
-    | [] -> Ok(rows)
+  let rows = rows |> Stdlib.List.map(fun((row, _)) -> row)
+  Report
+    { scope = scope
+      fns = Stdlib.List.length(rows)
+      compiles =
+        rows
+        |> Stdlib.List.filter(fun r -> Stdlib.List.isEmpty(r.blockers))
+        |> Stdlib.List.length
+      blockers = blockers
+      rows = rows }
+
+
+let reportOn(
+  scope: String,
+  fns: List<(String * LanguageTools.ProgramTypes.Hash)>,
+  progress: Bool)
+  : Result<Report, String> =
+  let fns =
+    fns
+    |> Stdlib.List.map(fun((name, hash)) -> (name, LanguageTools.ProgramTypes.hashToString(hash)))
+
+  // the fns' hashes name everything they reach, so the same hashes get the same report
+  let key =
+    Compiler.Builds.key(
+      Stdlib.List.prepend(Stdlib.List.map(fns, fun((name, hash)) -> $"{name} {hash}"), scope))
+
+  let keep = fun report ->
+    match Stdlib.Json.checkedSerialize<Report>(report) with
+    | Ok(text) -> Compiler.Builds.recordCheck($"{key}.report", text)
+    | Error(_) -> ()
+
+  let kept =
+    Compiler.Builds.check($"{key}.report")
+    |> Stdlib.Option.andThen(fun text -> Stdlib.Json.parse<Report>(text) |> Stdlib.Result.toOption)
+
+  match kept with
+  | Some(report) -> Ok(report)
+  | None ->
+    let graph = walk(Stdlib.List.map(fns, fun((_, hash)) -> hash), Stdlib.Dict.empty)
+    let first = summarize(scope, fns, graph)
+    let clear =
+      first.rows
+      |> Stdlib.List.filter(fun r -> Stdlib.List.isEmpty(r.blockers))
+      |> Stdlib.List.map(fun r -> (r.name, ()))
+      |> Stdlib.Dict.fromList
+
+    // darkc is asked only about fns that reach nothing in the way, and that it hasn't answered
+    let asked =
+      fns
+      |> Stdlib.List.filter(fun((name, hash)) ->
+        Stdlib.Dict.containsKey(clear, name)
+        && (Stdlib.Dict.get(graph, hash)
+            |> Stdlib.Option.map(fun node -> Stdlib.Option.isNone(node.answer))
+            |> Stdlib.Option.withDefault(false)))
+
+    match asked with
+    | [] ->
+      keep(first)
+      Ok(first)
     | _ ->
-      withServer(Compiler.Darkc.Job.Check(toCompiler), -1)
-      |> Stdlib.Result.map(fun output ->
-        let reports = Compiler.Darkc.parseCheckReports(output.stdout)
-        rows |> Stdlib.List.map(fun row -> withReport(row, reports)))
+      askCompiler(Stdlib.List.map(asked, fun((name, _)) -> name), progress)
+      |> Stdlib.Result.map(fun reports ->
+        let report = summarize(scope, fns, withAnswers(graph, asked, reports))
+        // darkc stopping isn't an answer
+        if Stdlib.List.all(asked, fun((name, _)) -> Stdlib.Dict.containsKey(reports, name)) then
+          keep(report)
+        else
+          ()
 
-  answered
-  |> Stdlib.Result.map(fun rows ->
-    rows
-    |> Stdlib.List.iter(fun row ->
-      match row.hash, verdictText(row) with
-      | Some(hash), Some(text) -> Compiler.Builds.recordVerdict(hash, text)
-      | _ -> ())
+        report)
 
-    let lines = if json then checkJsonLines(rows) else checkLines(rows)
-    Stdlib.Cli.Process.Output
-      { exitCode = if Stdlib.List.all(rows, checkOk) then 0 else 1
-        stdout = Stdlib.String.join(lines, "\n") + "\n"
-        stderr = "" })
+
+/// Whether each package fn at or below the module <param scope> compiles, and what holds the
+/// rest back. "" is every package. What each fn calls and darkc's answer are kept by its hash
+/// with this compiler, so only changed code is read or checked again, and the report by the
+/// module's hashes. <param progress> says on
+/// stderr while darkc works.
+let report(scope: String, progress: Bool): Result<Report, String> =
+  let (whole, fns) = moduleFns(scope)
+  reportOn(whole, fns, progress)
+
+
+/// How many blockers the text shows.
+val shownBlockers = 15
+
+
+let reportLines(report: Report): List<String> =
+  let scope = if report.scope == "" then "Every package" else report.scope
+  let head =
+    $"{scope}: {Stdlib.display(report.compiles)} of {Text.plural(report.fns, "fn")} compile, {Stdlib.display(report.fns - report.compiles)} don't."
+
+  match report.blockers with
+  | [] -> [ head ]
+  | blockers ->
+    let shown = Stdlib.List.take(blockers, shownBlockers)
+    let width =
+      shown
+      |> Stdlib.List.map(fun b -> Stdlib.String.length(b.name))
+      |> Stdlib.List.fold(10, fun(acc, n) -> if n > acc then n else acc)
+
+    let rows =
+      shown
+      |> Stdlib.List.map(fun b ->
+        $"{Stdlib.String.padStart(Stdlib.display(b.fns), ' ', 12)}  {pad(b.name, width)}  {b.why}")
+
+    let more =
+      match Stdlib.List.length(blockers) - Stdlib.List.length(shown) with
+      | 0 -> []
+      | n -> [ $"  and {Text.plural(n, "more blocker")}" ]
+
+    Stdlib.List.flatten(
+      [ [ head, "", $"fns reaching  {pad("blocker", width)}  why" ]
+        rows
+        more
+        [ ""
+          "A fn counts against every blocker it reaches, so the counts overlap."
+          "`dark compile --check <fn>` says why one fn doesn't." ] ])
+
+
+let reportOutput(report: Report, json: Bool): Stdlib.Cli.Process.Output =
+  let text =
+    if json then
+      Stdlib.Json.checkedSerialize<Report>(report) |> Stdlib.Result.withDefault("")
+    else
+      Stdlib.String.join(reportLines(report), "\n")
+
+  Stdlib.Cli.Process.Output
+    { exitCode = if report.compiles == report.fns then 0 else 1, stdout = text + "\n", stderr = "" }
+
+
+/// Whether each package fn or value in <param names> compiles, and why not; for one module's
+/// name, or none, <fn report>. Fns that need an instance are answered without starting darkc.
+let check(names: List<String>, json: Bool): Result<Stdlib.Cli.Process.Output, String> =
+  let progress = Stdlib.Cli.Sys.isTerminal(2)
+  let found = names |> Stdlib.List.map(lookup)
+  let fnRows = fun () ->
+    answer(found, progress)
+    |> Stdlib.Result.map(fun rows ->
+      let lines = if json then checkJsonLines(rows) else checkLines(rows)
+      Stdlib.Cli.Process.Output
+        { exitCode = if Stdlib.List.all(rows, checkOk) then 0 else 1
+          stdout = Stdlib.String.join(lines, "\n") + "\n"
+          stderr = "" })
+
+  let ofModule = fun scope ->
+    match moduleFns(scope) with
+    | _, [] when scope != "" -> fnRows()
+    | whole, fns ->
+      reportOn(whole, fns, progress) |> Stdlib.Result.map(fun r -> reportOutput(r, json))
+
+  match found with
+  | [] -> ofModule("")
+  | [(row, _)] when row.verdict == Verdict.NotFound ->
+    ofModule(Stdlib.List.head(names) |> Stdlib.Option.withDefault(""))
+  | _ -> fnRows()
 
 
 /// What the command line asks for, once the verbosity flags are taken out.
@@ -646,7 +1358,7 @@ type Request =
 
 
 val usage =
-  "Usage: compile <fn> [-o <file>] | compile --run <expression> | compile --check [--json] <fn>..."
+  "Usage: compile <fn> [-o <file>] | compile --run <expression> | compile --check [--json] [<fn>... | <module>]"
 
 
 let parse(args: List<String>): Result<Request, String> =
@@ -654,9 +1366,10 @@ let parse(args: List<String>): Result<Request, String> =
   | ["--run", expr] -> Ok(Request.Run(expr))
   // dark moves `--json` after the command's other words
   | ["--check", ...rest] ->
-    match Stdlib.List.filter(rest, fun a -> a != "--json") with
-    | [] -> Error("Usage: compile --check [--json] <fn>...")
-    | names -> Ok(Request.Check(names, Stdlib.List.contains(rest, "--json")))
+    Ok(
+      Request.Check(
+        Stdlib.List.filter(rest, fun a -> a != "--json"),
+        Stdlib.List.contains(rest, "--json")))
   | [name] when Stdlib.Bool.not(Stdlib.String.startsWith(name, "-")) ->
     Ok(Request.Executable(name, None))
   | [name, "-o", output] -> Ok(Request.Executable(name, Some(output)))
@@ -746,10 +1459,12 @@ let complete(state: AppState, args: List<String>): List<Completion.CompletionIte
 let help(_state: AppState): String =
   [ "Compile a package fn to a native executable with the Darklang compiler. Experimental."
     ""
-    "Usage: compile <fn>                       build an executable, kept in dark's build cache"
-    "       compile <fn> -o <file>             and write it to <file>"
-    "       compile --run <expression>         compile an expression, run it, print what it prints"
-    "       compile --check [--json] <fn>...   does each fn compile, and if not, why not"
+    "Usage: compile <fn>                         build an executable, kept in dark's build cache"
+    "       compile <fn> -o <file>               and write it to <file>"
+    "       compile --run <expression>           compile an expression, run it, print what it prints"
+    "       compile --check [--json] <fn>...     does each fn compile, and if not, why not"
+    "       compile --check [--json] [<module>]  how many of its fns compile, and what holds the"
+    "                                            rest back; no module is every package"
     ""
     "The fn is what `dark run <fn>` runs: it takes List<String>, the command-line"
     "arguments, or nothing, and returns Int64, the exit code, or Unit. stdout is the"
@@ -771,5 +1486,6 @@ let help(_state: AppState): String =
     "  compile Me.Tools.wc"
     "  compile Me.Tools.wc -o bin/wc"
     "  compile --run 'Stdlib.English.toOrdinal(22)'"
-    "  compile --check Stdlib.English.toOrdinal Stdlib.Decimal.scale" ]
+    "  compile --check Stdlib.English.toOrdinal Stdlib.Decimal.scale"
+    "  compile --check Darklang.Cli" ]
   |> Stdlib.String.join("\n")
