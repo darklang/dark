@@ -814,7 +814,7 @@ let equality(ctx: Ctx, frame: Frame, env: Env, equal: Bool, l: Code, r: Code): D
 
 /// Whether two values are equal, by hand rather than by `==` on <type Dval>: that `==` would
 /// reach every type an error can hold (a stop is a <type Dval> too), which darkc compiles into
-/// code far bigger than the comparison. Functions and streams are never equal.
+/// code far bigger than the comparison. Streams are never equal.
 let valueEquals(a: Dval, b: Dval): Bool =
   match a, b with
   | DUnit, DUnit -> true
@@ -848,6 +848,8 @@ let valueEquals(a: Dval, b: Dval): Bool =
     && Stdlib.Dict.size(f1) == Stdlib.Dict.size(f2)
     && fieldsEqual(Stdlib.Dict.toList(f1), f2)
   | DEnum(t1, c1, f1), DEnum(t2, c2, f2) -> t1 == t2 && c1 == c2 && allEqual(f1, f2)
+  | DLambda(x), DLambda(y) -> x == y
+  | DFn(x), DFn(y) -> x == y
   | _ -> false
 
 
