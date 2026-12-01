@@ -56,6 +56,8 @@ Your edits are LIVE as soon as you write them. There is no build step.
   eval <expr>       evaluate an expression -- this is how you call a function,
                     e.g. `eval 'MyMod.myFn(1, 2)'`
   run <fn> [args]   run a package function by name, or a .dark file (`docs scripts`)
+  alias add <name> <fn>
+                    make <name> a command on your PATH that runs main's <fn>
   traces            what ran, and what it returned
 
 ## Looking around
