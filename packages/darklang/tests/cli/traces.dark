@@ -1079,6 +1079,26 @@ test aSlowRunAtATerminalSaysHowToFollowIt = withTraces(fun i ->
       Stdlib.Test.equal(err, "") ]))
 
 
+// The notice waits while a permission prompt is waiting for an answer. CI and DARK_NO_INPUT are
+// unset, as for a person at a terminal, or nothing asks.
+test theSlowRunNoticeStaysOutOfAPrompt = withTraces(fun i ->
+  let path = $"{i.dir}/slow-ask.dark"
+  let _ = Stdlib.Cli.File.writeText(path, "let _ = Stdlib.DateTime.now()\n0\n")
+  let policy = step(i, [ "permissions", "set", "stdout" ])
+  let out =
+    inShell(
+      i,
+      $"(sleep 2.5; printf '1\\r'; sleep 5) | script -qec \"env -u CI -u DARK_NO_INPUT $darkcmd run {path}\" /dev/null")
+
+  Stdlib.Test.all(
+    [ policy
+      Instance.says(out, "Enter number:", $"it asked: {out}")
+      Instance.doesNotSay(
+        out,
+        "Enter number: taking",
+        "and nothing printed into the prompt") ]))
+
+
 test anUnrecordedRunSaysNothingAboutTraces = Instance.withInstance(fun i ->
   let out =
     inShell(
@@ -1184,6 +1204,33 @@ test aLongRunCanBeReadWhileItGoes = withTraces(fun i ->
       Instance.says(part("follow"), "follow exit 0", "and exits 0") ]))
 
 
+// A run that polls an effect: `show` while it goes stops where its log ends, instead of
+// answering the poll with its last answer forever.
+test showOfARunStillPollingStopsAtItsLog = withTraces(fun i ->
+  let made =
+    step(
+      i,
+      [ "fn"
+        "Tests.Poll.until"
+        "(deadline: DateTime): Int64 =\n  if Stdlib.DateTime.greaterThan(Stdlib.DateTime.now(), deadline) then\n    0\n  else\n    let _ = Stdlib.Cli.Posix.sleep(100.0)\n    Tests.Poll.until(deadline) + 1" ])
+
+  let out =
+    inShell(
+      i,
+      "dark eval 'Tests.Poll.until(Stdlib.DateTime.addSeconds(Stdlib.DateTime.now(), 8))' >/dev/null 2>&1 & pid=$!; "
+      + "for n in $(seq 100); do id=$(dark traces list 1 --plain | cut -f1 | cut -c1-8); [ -n \"$id\" ] && break; sleep 0.1; done; "
+      + "sleep 2; timeout 60 $darkcmd traces show Tests.Poll.until $id 2>&1; echo \"show exit $?\"; wait $pid")
+
+  Stdlib.Test.all(
+    [ made
+      Instance.says(
+        out,
+        "the run is still going",
+        $"show stops where the run had got to: {out}")
+
+      Instance.says(out, "show exit 0", "and ends") ]))
+
+
 test followAFinishedTracePrintsItWhole = withTraces(fun i ->
   let (ran, id) = ranTrace(i, [ "eval", "Stdlib.printLine(\"once\")" ])
   let out = Instance.output(i, [ "traces", "follow", id ])
@@ -1228,6 +1275,19 @@ test listPlainLeadsWithTheWholeId = withTraces(fun i ->
         out,
         latestId(i) + "\teval\t1 + 1\t2\tdone",
         "one row, whole id first") ]))
+
+
+// Every row has every column: a trace with nothing for one leaves it empty.
+test listPlainRowsHaveEveryColumn = withTraces(fun i ->
+  let _ = Instance.ran(i, [ "eval", "1 / 0" ])
+  let ran = step(i, [ "eval", "1 + 1" ])
+  let out = Instance.output(i, [ "traces", "list", "--plain" ])
+  let widths =
+    Stdlib.String.split(Stdlib.String.trim(out), "\n")
+    |> Stdlib.List.map(fun line ->
+      Stdlib.List.length(Stdlib.String.split(line, "\t")))
+
+  Stdlib.Test.all([ ran, Stdlib.Test.equal(widths, [ 10, 10 ]) ]))
 
 
 // So do `find` and `list --fn` / `--route`, the same rows as `list`.

@@ -275,6 +275,7 @@ let private testReplayGivesBackTheRecordedAnswer =
               (System.Collections.Generic.Dictionary())
               (System.Collections.Generic.Dictionary())
               []
+              true
           let! replayed =
             Builtins.CliHost.Libs.Cli.replayRun
               exeState

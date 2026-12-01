@@ -1018,12 +1018,13 @@ let rec private runInOrder
   }
 
 /// How a run is recorded: under which id, and what to print on stderr if it is still going
-/// after a second.
-type Recording = { traceID : AT.TraceID.T; slowNotice : Option<string> }
+/// after a second. `asking` says a prompt is waiting for the person, and the notice waits too.
+type Recording =
+  { traceID : AT.TraceID.T; slowNotice : Option<string>; asking : unit -> bool }
 
 /// A fresh id, and nothing printed.
 let unannounced () : Recording =
-  { traceID = AT.TraceID.create (); slowNotice = None }
+  { traceID = AT.TraceID.create (); slowNotice = None; asking = fun () -> false }
 
 /// Write a recorded run's log as it goes, once a second, so `dark traces follow` and
 /// `traces show` can read a long run before it ends, and print <param slowNotice> at the first
@@ -1032,6 +1033,7 @@ let unannounced () : Recording =
 let private flushWhileRunning
   (tracer : Tracing.T)
   (slowNotice : Option<string>)
+  (asking : unit -> bool)
   : unit -> Task<int> =
   let flushing = new System.Threading.CancellationTokenSource()
   let rec flushEverySecond (from : int) (notice : Option<string>) : Task<int> =
@@ -1043,12 +1045,17 @@ let private flushWhileRunning
             Task.FromResult from
           else
             // under the lock that stopping takes, so nothing prints once the run has ended
-            notice
-            |> Option.iter (fun text ->
-              lock flushing (fun () ->
-                if not flushing.IsCancellationRequested then
-                  NonBlockingConsole.writeErrLine text))
-            flushEverySecond (tracer.flushSoFar from) None),
+            let notice =
+              match notice with
+              | Some _ when asking () -> notice
+              | _ ->
+                notice
+                |> Option.iter (fun text ->
+                  lock flushing (fun () ->
+                    if not flushing.IsCancellationRequested then
+                      NonBlockingConsole.writeErrLine text))
+                None
+            flushEverySecond (tracer.flushSoFar from) notice),
         TaskContinuationOptions.ExecuteSynchronously
       )
       .Unwrap()
@@ -1193,7 +1200,7 @@ let executeWith
 
     let stopFlushing =
       match executionId with
-      | Some _ -> flushWhileRunning tracer recording.slowNotice
+      | Some _ -> flushWhileRunning tracer recording.slowNotice recording.asking
       | None -> fun () -> Task.FromResult 0
 
     match mod'.exprs with
@@ -1503,7 +1510,18 @@ let private runGuest
       load
       exeState.packagePolicy
       (scriptEntryBodies mod')
-  let ask = ask |> Option.map (askThrough branchState callerAccess name)
+  let waiting = ref 0
+  let ask =
+    ask
+    |> Option.map (fun callback rules ->
+      task {
+        System.Threading.Interlocked.Increment(&waiting.contents) |> ignore<int>
+        try
+          return! askThrough branchState callerAccess name callback rules
+        finally
+          System.Threading.Interlocked.Decrement(&waiting.contents) |> ignore<int>
+      })
+  let recording = { recording with asking = fun () -> waiting.Value > 0 }
   let cancelledResult = resultError (ExecutionError.toDT ExecutionError.Cancelled)
   let finish cancelled execResult =
     match execResult with
@@ -1533,7 +1551,8 @@ let private recordingOf (traceID : Dval) (slowNotice : Dval) : Recording =
       match C2DT.Option.fromDT D.uuid traceID with
       | Some id -> AT.TraceID.fromUUID id
       | None -> AT.TraceID.create ()
-    slowNotice = C2DT.Option.fromDT D.string slowNotice }
+    slowNotice = C2DT.Option.fromDT D.string slowNotice
+    asking = fun () -> false }
 
 /// The body of `cliParseAndExecuteScript`.
 let private runScript
@@ -2161,6 +2180,8 @@ let fns () : List<BuiltInFn> =
                     frames
                     lastByExpr
                     focus
+                    (run.status = LibDB.Traces.Done
+                     || run.status = LibDB.Traces.Failed)
                 let! replayed =
                   replayRun
                     exeState
