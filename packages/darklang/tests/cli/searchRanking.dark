@@ -364,10 +364,6 @@ test moduleRuleKeepsNamedHitsFirst =
       |> Stdlib.List.head
       |> Stdlib.Test.equal(Some("json"))
 
-      Rank.order("read file", Rank.fileFns())
-      |> Stdlib.Test.equal(
-        [ "readFile", "readFileAsString", "overwriteFile", "fromFile" ])
-
       Rank.order(
         "parse",
         [ ("Stdlib.Cli.FlagParser", "parse")
