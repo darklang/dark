@@ -433,15 +433,15 @@ let execute(state: AppState, args: List<String>): AppState =
         match Stdlib.Int64.parse(limitStr) with
         | Ok(limit) -> executeList(state, limit)
         | Error(_) -> refuse(state, parsePositionalErr(limitStr, "limit"))
-      | ["list", "--fn", fnName] -> executeListByFn(state, fnName, 20, wantsJson)
+      | ["list", "--fn", fnName] -> executeListByFn(state, fnName, 20)
       | ["list", "--fn", fnName, limitStr] ->
         match Stdlib.Int64.parse(limitStr) with
-        | Ok(limit) -> executeListByFn(state, fnName, limit, wantsJson)
+        | Ok(limit) -> executeListByFn(state, fnName, limit)
         | Error(_) -> refuse(state, parsePositionalErr(limitStr, "limit"))
-      | ["list", "--route", route] -> executeListByRoute(state, route, 20, wantsJson)
+      | ["list", "--route", route] -> executeListByRoute(state, route, 20)
       | ["list", "--route", route, limitStr] ->
         match Stdlib.Int64.parse(limitStr) with
-        | Ok(limit) -> executeListByRoute(state, route, limit, wantsJson)
+        | Ok(limit) -> executeListByRoute(state, route, limit)
         | Error(_) -> refuse(state, parsePositionalErr(limitStr, "limit"))
       | ["follow"] -> executeFollow(state, None, wantsJson)
       | ["follow", prefix] when Stdlib.Bool.not(Stdlib.String.startsWith(prefix, "-")) ->
@@ -469,17 +469,11 @@ let execute(state: AppState, args: List<String>): AppState =
       | ["find", pattern] ->
         if wantsFindInspect then
           executeFindInspect(state, pattern)
-        else if wantsJson then
-          executeFindJson(state, pattern, 20)
         else
           executeFind(state, pattern, 20)
       | ["find", pattern, limitStr] ->
         match Stdlib.Int64.parse(limitStr) with
-        | Ok(limit) ->
-          if wantsJson then
-            executeFindJson(state, pattern, limit)
-          else
-            executeFind(state, pattern, limit)
+        | Ok(limit) -> executeFind(state, pattern, limit)
         | Error(_) -> refuse(state, parsePositionalErr(limitStr, "limit"))
       // `--all` is not stripped from `args` the way the other flags are, because `delete --all`
       // needs it, so these arms name it rather than reading it out of the list.
@@ -798,15 +792,19 @@ let executeList(state: AppState, limit: Int64): AppState =
     refuse(state, limitTooSmall)
   else
     let traces = Tracing.Store.list(limit)
-    let pretty = fun () ->
+    answerTraces(state, traces, fun () ->
       printMatches("", traces)
-      state
-
-    Output.answer(state, pretty, fun () ->
-      traces |> Stdlib.List.map(fun t -> TraceVerbs.traceJson(state.currentBranchId, t)))
+      state)
 
 
-let executeListByFn(state: AppState, typed: String, limit: Int64, jsonMode: Bool): AppState =
+/// <param traces> the way this run asked: <param pretty> for a person, and for a program one row
+/// per trace, its whole id first, or JSON.
+let answerTraces(state: AppState, traces: List<TraceSummary>, pretty: Unit -> AppState): AppState =
+  Output.answer(state, pretty, fun () ->
+    traces |> Stdlib.List.map(fun t -> TraceVerbs.traceJson(state.currentBranchId, t)))
+
+
+let executeListByFn(state: AppState, typed: String, limit: Int64): AppState =
   if Stdlib.String.trim(typed) == "" then
     refuse(state, "--fn takes a function name, or part of one")
   else if limit < 1 then
@@ -816,9 +814,7 @@ let executeListByFn(state: AppState, typed: String, limit: Int64, jsonMode: Bool
     // it is handed on as typed and the substring match does its job.
     let fnName = TraceVerbs.canonicalFnName(state.currentBranchId, typed)
     let rows = Tracing.Store.listByFn(fnName, limit)
-    if jsonMode then
-      exitWith(state, TraceVerbs.printTracesJson(state.currentBranchId, rows))
-    else
+    answerTraces(state, rows, fun () ->
       // `--fn` searches the effect LOG, and the log holds only the impure calls, so
       // a pure function is never in it. "No kept trace went through it" is the OTHER
       // question's answer and was simply wrong here: `traces calls` is the verb that
@@ -841,7 +837,7 @@ let executeListByFn(state: AppState, typed: String, limit: Int64, jsonMode: Bool
         state
       | _ ->
         printMatches("", rows)
-        state
+        state)
 
 
 /// The rows of <param all> that `traces fns` shows: the bundled library only with <param showAll>.
@@ -1027,21 +1023,10 @@ let executeFind(state: AppState, pattern: String, limit: Int64): AppState =
   else if limit < 1 then
     refuse(state, limitTooSmall)
   else
-    printMatches($"no kept trace matches {pattern}", Tracing.Store.find(pattern, limit))
-    state
-
-
-/// `traces find <pattern> --json [limit]` — same data as `traces find`
-/// but as a JSON array of `{traceId, handler, timestamp}` objects, no
-/// banner. Designed for piping into jq / scripts.
-let executeFindJson(state: AppState, pattern: String, limit: Int64): AppState =
-  if pattern == "" then
-    refuse(state, findTakesPattern)
-  else if limit < 1 then
-    refuse(state, limitTooSmall)
-  else
     let rows = Tracing.Store.find(pattern, limit)
-    exitWith(state, TraceVerbs.printTracesJson(state.currentBranchId, rows))
+    answerTraces(state, rows, fun () ->
+      printMatches($"no kept trace matches {pattern}", rows)
+      state)
 
 
 /// `traces find <pattern> --inspect` -- search-then-drill in one step: the newest matching run,
@@ -1312,7 +1297,7 @@ let followTrace(branchId: Uuid, traceId: String, after: Int64, jsonMode: Bool): 
 /// Filter recent traces by a substring of the trace's `handler` field
 /// (which for HTTP traces is `"<METHOD> <path>"` like `"GET /hello"`).
 /// Substring match makes both `"/hello"` and `"GET"` work.
-let executeListByRoute(state: AppState, route: String, limit: Int64, jsonMode: Bool): AppState =
+let executeListByRoute(state: AppState, route: String, limit: Int64): AppState =
   if Stdlib.String.trim(route) == "" then
     refuse(state, "--route takes part of a path or a method, like /orders or GET")
   else if limit < 1 then
@@ -1330,11 +1315,9 @@ let executeListByRoute(state: AppState, route: String, limit: Int64, jsonMode: B
         Stdlib.String.contains(Stdlib.String.toUppercase(row.entry), routeUpper))
       |> Stdlib.List.take(limit)
 
-    if jsonMode then
-      exitWith(state, TraceVerbs.printTracesJson(state.currentBranchId, matching))
-    else
+    answerTraces(state, matching, fun () ->
       printMatches($"no kept trace served a request matching {route}", matching)
-      state
+      state)
 
 
 /// A listing of traces: the one table, and the one line saying what to type next. <param nothing>
