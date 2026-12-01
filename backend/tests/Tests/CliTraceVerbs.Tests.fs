@@ -517,6 +517,43 @@ let private retentionKeepsTheNewestAndTheSuspended =
       })
 
 
+let private retentionDropsAKilledRun =
+  cliTestWithFreshTraces
+    "retention drops a run whose process is gone, never one still running"
+    (fun state ->
+      task {
+        let calls (id : System.Guid) =
+          Sql.query "SELECT COUNT(*) AS n FROM trace_fn_calls WHERE trace_id = @id"
+          |> Sql.parameters [ "id", Sql.string (string id) ]
+          |> Sql.executeRow (fun read -> read.int64 "n")
+        let! _ = runCli state [ "eval"; "Stdlib.printLine(\"killed\")" ]
+        let! killed = latest ()
+        // This process's pid with another start time: a pid the OS has handed on.
+        Sql.query
+          "UPDATE traces SET status = 'running', bytes = 0, owner_start = 'gone'
+           WHERE id = @id"
+        |> Sql.parameters [ "id", Sql.uuid killed.id ]
+        |> Sql.executeStatement
+        let! _ = runCli state [ "eval"; "1" ]
+        let! live = latest ()
+        Traces.setStatus live.id Traces.Running
+        let! _ = runCli state [ "eval"; "2" ]
+        let! _ = runCli state [ "eval"; "3" ]
+        Expect.isGreaterThan (calls killed.id) 0L "the killed run left its calls"
+        let _ = LibDB.Tracing.TraceRetention.prune (Some 1L) None
+        let traces =
+          Sql.query "SELECT id FROM traces"
+          |> Sql.executeRows (fun read -> read.string "id")
+        Expect.isFalse
+          (List.contains (string killed.id) traces)
+          "the killed run's trace went"
+        Expect.equal (calls killed.id) 0L "and its calls with it"
+        Expect.isTrue
+          (List.contains (string live.id) traces)
+          "the running one is kept"
+      })
+
+
 let private byteCapSparesTheRunThatTrippedIt =
   cliTestWithFreshTraces
     "the byte cap drops older logs, never the newest"
@@ -1439,6 +1476,7 @@ let tests =
     aFunctionThatRanAndWentIsNotATypo
     deletingATraceTakesItsLoopCounts
     retentionKeepsTheNewestAndTheSuspended
+    retentionDropsAKilledRun
     retentionKeepsTheNewestOfEachEntry
     manualDeletesSweepOrphanedRows
     byteCapSparesTheRunThatTrippedIt

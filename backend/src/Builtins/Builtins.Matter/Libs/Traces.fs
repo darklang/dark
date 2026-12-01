@@ -720,7 +720,7 @@ let fns () : List<BuiltInFn> =
       fn =
         (function
         | exeState, _, _, [| q |] ->
-          LibDB.Traces.markLost ()
+          LibDB.Tracing.TraceRetention.markLost ()
           match queryFromDT q with
           // Printing each stored value runs the printer, which can wait like any other run.
           | Containing(pattern, limit) ->
