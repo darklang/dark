@@ -1734,7 +1734,7 @@ let newEnum(
               nodeId,
               some(enumType),
               none(),
-              Context.Identifier(caseName)))
+              Context.UnknownCase(caseName, Stdlib.List.map(cases, fun case -> case.name))))
         | Some(case) ->
           match Stdlib.List.zip(case.fields, fields) with
           | Ok(pairs) ->
@@ -2052,7 +2052,7 @@ let enumPattern(
               nodeId,
               some(scrutinee),
               none(),
-              Context.Identifier(caseName)))
+              Context.UnknownCase(caseName, Stdlib.List.map(cases, fun case -> case.name))))
         | Some(case) ->
           match Stdlib.List.zip(case.fields, fields) with
           | Ok(pairs) ->
