@@ -19,4 +19,5 @@ ARG COMPILER_COMMIT
 RUN git clone https://github.com/darklang/compiler.git /src && git -C /src checkout --quiet "$COMPILER_COMMIT"
 RUN sed '/^[[:space:]]*#/d; /^[[:space:]]*$/d' /src/dependencies.lock \
       | xargs opam install --switch=dark --yes --jobs="$(nproc)" --no-depexts
-RUN eval "$(opam env --switch=dark)" && dune build --root /src bin/dark.exe
+RUN python3 /src/scripts/fetch-upstream \
+ && eval "$(opam env --switch=dark)" && dune build --root /src bin/dark.exe

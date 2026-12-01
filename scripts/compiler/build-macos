@@ -46,6 +46,7 @@ opam switch list --short | grep -qx "$SWITCH" ||
 sed "/^[[:space:]]*#/d; /^[[:space:]]*$/d; /^ocamlformat/d; /^ocp-indent/d; /^dune-compiledb/d" \
   "$SRC/dependencies.lock" | xargs opam install --switch="$SWITCH" --yes --no-depexts
 
+python3 "$SRC/scripts/fetch-upstream"
 (cd "$SRC" && opam exec --switch="$SWITCH" -- dune build --profile release ./bin/dark.exe)
 cp "$SRC/_build/default/bin/dark.exe" "$OUT"
 chmod u+w "$OUT"
