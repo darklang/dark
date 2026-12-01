@@ -459,6 +459,15 @@ gate_package_edits_apply() {
   LOCAL_EXEC=backend/Build/out/LocalExec/Debug/net11.0/LocalExec
   [[ -x "$LOCAL_EXEC" ]] || LOCAL_EXEC=backend/Build/out/LocalExec/Release/net11.0/publish/LocalExec
   CLI="$PWD/${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}"
+
+  # A published CLI tops a store up from the seed it embeds the first time it opens it, and that
+  # seed can hold ops the dev store does not. That has to happen before the record is relied on,
+  # not during the first `answer`; a store it changed gets a full reload, as the build would do.
+  "$CLI" branches > /dev/null 2>&1
+  if ! "$LOCAL_EXEC" apply-package-edits > "$WORK/logs/settle.log" 2>&1; then
+    "$LOCAL_EXEC" reload-packages > "$WORK/logs/settle.log" 2>&1
+  fi
+
   # A module of its own each run: removing the same version twice is the same op, which folds nothing.
   M="EditProbe$RANDOM$RANDOM"
   PROBE="$HOME/root/packages/darklang/editProbe.dark"
