@@ -1077,6 +1077,13 @@ test bareNumbersTakeTheirSlotsType = Instance.withInstance(fun i ->
         "and the message says why") ]))
 
 
+/// A script's own fn gives a bare number its return type, as a saved fn does.
+test scriptFnsTypeTheirBareNumbers = Instance.withInstance(fun i ->
+  let path = script(i, "sized.dark", "let f(): UInt8 = 7\nf()")
+  let (code, _) = Instance.ran(i, [ "run", path ])
+  Instance.exitedWith(code, 7, "the script exits with f's UInt8"))
+
+
 /// A caller saved before the fn it calls, or against an older version of it, takes the fn's
 /// types for its bare numbers when the fn arrives or changes.
 test bareNumbersFollowTheirCallee = Instance.withInstance(fun i ->

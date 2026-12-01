@@ -934,8 +934,9 @@ let private withLiteralTypes
               fns = fns script.submodules.fns
               values = values script.submodules.values } }
 
-/// Whether a bare number in the code could take a type other than Int64 or Float64: one next to
-/// anything but other bare numbers and operators. `1 + 2` is an Int64 whatever happens.
+/// Whether a bare number in the code could take a type other than Int64 or Float64: any in a
+/// declaration, whose declared type is a slot, and one in the top-level code next to anything but
+/// other bare numbers and operators. `1 + 2` is an Int64 whatever happens.
 let private needsLiteralTypes (script : Utils.CliScript.PTCliScriptModule) : bool =
   let rec arithmetic (expr : PT.Expr) =
     match expr with
@@ -943,15 +944,15 @@ let private needsLiteralTypes (script : Utils.CliScript.PTCliScriptModule) : boo
     | PT.EFloat64 _ -> true
     | PT.EInfix(_, _, lhs, rhs, _) -> arithmetic lhs && arithmetic rhs
     | _ -> false
-  let bodies =
-    script.exprs
-    @ ((script.fns @ script.submodules.fns)
-       |> List.map (fun (fn : PT.PackageFn.PackageFn) -> fn.body))
+  let declarations =
+    ((script.fns @ script.submodules.fns)
+     |> List.map (fun (fn : PT.PackageFn.PackageFn) -> fn.body))
     @ ((script.values @ script.submodules.values)
        |> List.map (fun (value : PT.PackageValue.PackageValue) -> value.body))
-  bodies
-  |> List.exists (fun body ->
-    LibDB.AstTransformer.hasBareNumber body && not (arithmetic body))
+  List.exists LibDB.AstTransformer.hasBareNumber declarations
+  || script.exprs
+     |> List.exists (fun e ->
+       LibDB.AstTransformer.hasBareNumber e && not (arithmetic e))
 
 /// Whether one statement runs before another: more than one top-level expression, or a
 /// statement anywhere in the top-level code or the script's own declarations. Only then can an
