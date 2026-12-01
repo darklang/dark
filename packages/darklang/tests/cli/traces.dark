@@ -1109,8 +1109,13 @@ test aFailedRunSaysHowToRecordOnce = Instance.withInstance(fun i ->
 
       Instance.says(
         first,
-        "dark traces record on",
-        $"the first failure says how: {out}")
+        "rerun with a trace: dark --trace eval '1 / 0'",
+        $"the first failure says how for this run: {out}")
+
+      Instance.says(
+        first,
+        "or record every run: dark traces record on",
+        $"and for every run: {out}")
 
       Instance.doesNotSay(
         second,
@@ -1223,6 +1228,30 @@ test listPlainLeadsWithTheWholeId = withTraces(fun i ->
         out,
         latestId(i) + "\teval\t1 + 1\t2\tdone",
         "one row, whole id first") ]))
+
+
+// So do `find` and `list --fn` / `--route`, the same rows as `list`.
+test filteredListsPlainLeadWithTheWholeId = withTraces(fun i ->
+  let ran = step(i, [ "eval", "Stdlib.printLine(\"piped\")" ])
+  let row = latestId(i) + "\teval\t"
+  Stdlib.Test.all(
+    [ ran
+      Instance.says(
+        Instance.output(i, [ "traces", "find", "piped", "--plain" ]),
+        row,
+        "find")
+
+      Instance.says(
+        Instance.output(
+          i,
+          [ "traces", "list", "--fn", "printLine", "--plain" ]),
+        row,
+        "list --fn")
+
+      Instance.says(
+        Instance.output(i, [ "traces", "list", "--route", "eval", "--plain" ]),
+        row,
+        "list --route") ]))
 
 
 // A recorded eval of one pure call becomes a test expecting the same answer, under the name given.

@@ -190,7 +190,12 @@ let executeUnder(
         | Ok(None) -> state
         | Error(message) ->
           Stdlib.printErrorLine($"Error: {message}")
-          Tracing.printFailedTrace(traceId)
+          let rerun =
+            match args with
+            | ["-"] -> None
+            | _ -> Some("eval " + Tracing.shellWords(args))
+
+          Tracing.printFailedTrace(traceId, rerun)
           { state with exitCode = 1 }
 
       match stats with
