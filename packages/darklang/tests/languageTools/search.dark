@@ -1,0 +1,22 @@
+module Darklang.LanguageTools.PackageManager.Search.Tests
+
+// A module path comes back once, however many names live in it
+test moduleSearchListsEachPathOnce =
+  let query =
+    LanguageTools.ProgramTypes.Search.SearchQuery
+      { currentModule = [ "Darklang", "Stdlib" ]
+        text = "str"
+        searchDepth =
+          LanguageTools.ProgramTypes.Search.SearchDepth.AllDescendants
+        entityTypes = [ LanguageTools.ProgramTypes.Search.EntityType.Module ]
+        exactMatch = false }
+
+  let paths =
+    (LanguageTools.PackageManager.Search.search(
+       SCM.Branch.mainBranchId,
+       query)).submodules
+
+  (
+    Stdlib.List.contains(paths, [ "Darklang", "Stdlib", "Stream" ]),
+    Stdlib.List.length(paths) == Stdlib.List.length(Stdlib.List.unique(paths)))
+  |> Stdlib.Test.equal((true, true))
