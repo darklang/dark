@@ -74,7 +74,7 @@ let execute(state: AppState, args: List<String>): AppState =
   match paths with
   | ["-"] ->
     let result =
-      Cli.Stdin.readAll()
+      readStdin(state)
       |> Result.andThen(fun text ->
         LanguageTools.Formatter.source(
           state.currentBranchId,

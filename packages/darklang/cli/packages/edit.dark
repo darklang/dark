@@ -238,7 +238,8 @@ let applyPatch(
         declarationLocation.name)
       |> String.join(".")
 
-    match Cli.Stdin.readAll() |> Result.andThen(fun patch -> patchSource(currentSource, patch)) with
+    match readStdin(state)
+          |> Result.andThen(fun patch -> patchSource(currentSource, patch)) with
     | Error(message) -> reportPatchFailure(state, name, currentSource, message)
     | Ok(updatedSource) ->
       let updatedState =

@@ -1,0 +1,417 @@
+/// The checks only the store can do, end to end on a recorded conversation: a slip fixed at save
+/// with no model turn, an earlier eval run again after an edit, callers and effects from the store,
+/// and the done-check sending the model back when a module has no tests.
+module Darklang.Cli.Tests.AgentStore
+
+val recorded =
+  "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"t183\", \"name\": \"define_module\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"module\\\": \\\"Me.Inv\\\", \\\"source\\\": \\\"val sample = [1; 2; 3]\\\\nlet total(xs: List<Int64>): Int64 = Stdlib.List.fold(xs, 0, fun(a, x) -> a + x)\\\\nlet label(n: Int64): String = \\\\\\\"n=\\\\\\\" + Int64.toString(n)\\\\nlet summary(): String = label(total(sample))\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n=====\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"t183\", \"name\": \"eval\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"expression\\\": \\\"Me.Inv.summary()\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n=====\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"t183\", \"name\": \"define_fn\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"name\\\": \\\"Me.Inv.total\\\", \\\"source\\\": \\\"(xs: List<Int64>): Int64 = Stdlib.List.fold(xs, 1, fun(a, x) -> a + x)\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 1, \"content_block\": {\"type\": \"tool_use\", \"id\": \"t677\", \"name\": \"callers\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 1, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"name\\\": \\\"Me.Inv.total\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 1}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 2, \"content_block\": {\"type\": \"tool_use\", \"id\": \"t1081\", \"name\": \"effects\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 2, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"name\\\": \\\"Me.Inv.label\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 2}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n=====\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"Done.\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n=====\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"No tests: this is a demo.\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n"
+
+
+test theStoreChecksRunWithoutAModelTurn = Instance.withInstance(fun i ->
+  let path = Instance.home(i) + "/store.replay"
+  let _ = Stdlib.Cli.File.writeText(path, recorded)
+  let (code, out) =
+    Instance.ran(
+      i,
+      [ "agent"
+        "-p"
+        "build an invoice total"
+        "--replay"
+        path
+        "--checks"
+        "1"
+        "--output-format"
+        "stream-json" ])
+
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 0, "the session answers")
+      Instance.says(
+        out,
+        "fixed 2 lines that used another language's form",
+        "the slips were fixed at save")
+
+      Instance.says(out, "Stdlib.display(n)", "the Dark form was saved")
+
+      Instance.says(
+        out,
+        "re-ran 1 earlier evals: 1 answer differently now",
+        "the eval ran again after the edit")
+
+      Instance.says(out, "now \\\"n=7\\\"", "with its new answer")
+
+      Instance.says(out, "Me.Inv.summary (fn)", "callers come from the store")
+
+      Instance.says(
+        out,
+        "Me.Inv.label may: none",
+        "effects come from the store")
+
+      Instance.says(
+        out,
+        "Me.Inv has no tests",
+        "the done-check found the missing tests")
+
+      Instance.says(
+        out,
+        "\"num_turns\":5",
+        "five model calls: the fix took none") ]))
+
+
+val failedRun =
+  "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"t183\", \"name\": \"dark\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"batch\\\": \\\"import - /Me.Bad\\\\n  let half(n: Int64): Int64 = n / 0\\\\n  let main(args: List<String>): Int64 = half(10)\\\\nrun Me.Bad.main\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n=====\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"Note: main divides by zero in half; fix half next.\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n=====\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"Done: found the division by zero.\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n"
+
+
+test aFailedRunShowsItsValuesAndALongSessionIsCompacted =
+  Instance.withInstance(fun i ->
+    let path = Instance.home(i) + "/trace.replay"
+    let _ = Stdlib.Cli.File.writeText(path, failedRun)
+    let (code, out) =
+      Instance.ran(
+        i,
+        [ "agent"
+          "-p"
+          "find the bug"
+          "--replay"
+          path
+          "--checks"
+          "0"
+          "--compact-at"
+          "1"
+          "--output-format"
+          "stream-json" ])
+
+    let (_l, sessions) = Instance.ran(i, [ "session", "ls" ])
+    Stdlib.Test.all(
+      [ Instance.exitedWith(code, 0, "the session answers")
+        Instance.says(
+          out,
+          "the values in run ",
+          "the failed run's values came back with it")
+
+        Instance.says(
+          out,
+          "let half(n: Int64): Int64 =",
+          "the function it failed in")
+
+        Instance.says(
+          sessions,
+          "The conversation so far was compacted",
+          "the conversation was compacted")
+
+        Instance.says(
+          out,
+          "\"num_turns\":2",
+          "the compaction is not a turn of the task") ]))
+
+
+test showPromptPrintsWhatTheModelGetsForEachArm = Instance.withInstance(fun i ->
+  let (code, store) = Instance.ran(i, [ "agent", "--show-prompt" ])
+
+  let (_g, generic) =
+    Instance.ran(i, [ "agent", "--show-prompt", "--tools", "generic" ])
+
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 0, "no key or session is needed")
+      Instance.says(
+        store,
+        "=== tool callers",
+        "the store arm has the store tools")
+
+      Instance.says(
+        store,
+        "=== compaction request",
+        "and the compaction request")
+
+      Instance.says(generic, "=== tool bash", "the generic arm has the shell")
+      Instance.doesNotSay(
+        generic,
+        "=== tool define_fn",
+        "and none of the store tools")
+
+      Instance.says(
+        generic,
+        "through the `dark` binary",
+        "and is told to use the binary") ]))
+
+
+val twoAttempts =
+  "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"t183\", \"name\": \"define_module\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"module\\\": \\\"Me.Half\\\", \\\"source\\\": \\\"let half(n: Int64): Int64 = n / 2\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n=====\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"Done: Me.Half.half.\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n=====\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"t183\", \"name\": \"define_module\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"module\\\": \\\"Me.Halve\\\", \\\"source\\\": \\\"let half(n: Int64): Int64 = n / 2\\\\ntest halvesEvens = half(4) |> Stdlib.Test.equal(2)\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n=====\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"Done: Me.Halve.half, with a test.\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n"
+
+
+test anAttemptThatIsNotDoneStartsAgainOnAFreshBranch =
+  Instance.withInstance(fun i ->
+    let path = Instance.home(i) + "/attempts.replay"
+    let _ = Stdlib.Cli.File.writeText(path, twoAttempts)
+    let (code, out) =
+      Instance.ran(
+        i,
+        [ "agent"
+          "-p"
+          "halve a number"
+          "--replay"
+          path
+          "--checks"
+          "0"
+          "--attempts"
+          "2"
+          "--output-format"
+          "stream-json" ])
+
+    let (_a, first) = Instance.runWithStdin(i, [ "@s1" ], "Me.Halve.half(4)\n")
+
+    let (_b, second) =
+      Instance.runWithStdin(i, [ "@s2" ], "Me.Halve.half(4)\nMe.Half.half(4)\n")
+
+    let (_c, rerun) =
+      Instance.ran(
+        i,
+        [ "agent"
+          "--rerun"
+          "s2"
+          "--checks"
+          "0"
+          "--output-format"
+          "stream-json" ])
+
+    let (_d, generic) =
+      Instance.ran(
+        i,
+        [ "agent", "--rerun", "s2", "--checks", "0", "--tools", "generic" ])
+
+    Stdlib.Test.all(
+      [ Instance.exitedWith(code, 0, "the second attempt answers")
+        Instance.says(
+          out,
+          "attempt 1 (s1) is not done; attempt 2 on a fresh branch",
+          "the first had no tests")
+
+        Instance.says(
+          out,
+          "\"session_id\":\"s2\"",
+          "the second attempt is kept")
+
+        Instance.says(
+          out,
+          "\"num_turns\":4",
+          "the turns of both attempts count")
+
+        Instance.says(
+          first,
+          "not found",
+          "the first attempt's branch does not have the second's work")
+
+        Instance.says(second, "1 2", "the kept branch has its own work")
+
+        Instance.says(second, "error", "and not the abandoned attempt's")
+
+        Instance.says(
+          rerun,
+          "rerun of s2 as s3: 1 tool results, 0 differ",
+          "a rerun on today's code answers the same")
+
+        Instance.says(
+          generic,
+          "1 differ",
+          "a rerun without the store tools does not")
+
+        Instance.says(
+          generic,
+          "now no tool named define_module",
+          "and says which result changed") ]))
+
+
+test mergeLandsOnlyTheKeptAttempt = Instance.withInstance(fun i ->
+  let path = Instance.home(i) + "/attempts.replay"
+  let _ = Stdlib.Cli.File.writeText(path, twoAttempts)
+  let (code, out) =
+    Instance.ran(
+      i,
+      [ "agent"
+        "-p"
+        "halve a number"
+        "--replay"
+        path
+        "--checks"
+        "0"
+        "--attempts"
+        "2"
+        "--merge" ])
+
+  let (_k, kept) = Instance.ran(i, [ "eval", "Me.Halve.half(8)" ])
+
+  let (_d, dropped) = Instance.ran(i, [ "eval", "Me.Half.half(8)" ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 0, "the second attempt answers")
+      Instance.says(
+        out,
+        "merged session-s2 into main",
+        "the kept attempt is merged")
+
+      Instance.says(kept, "4", "its work is on main")
+
+      Instance.says(dropped, "not found", "the abandoned attempt's is not") ]))
+
+
+val scratchThenReal =
+  "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"t183\", \"name\": \"define_module\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"module\\\": \\\"Me.Scratch\\\", \\\"source\\\": \\\"let probe(): Int64 = 1\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n=====\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"t183\", \"name\": \"dark\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"command\\\": \\\"delete Me.Scratch.probe -y\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n=====\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"t183\", \"name\": \"define_module\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"module\\\": \\\"Me.Real\\\", \\\"source\\\": \\\"let two(): Int64 = 2\\\\ntest isTwo = two() |> Stdlib.Test.equal(2)\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n=====\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"Done: Me.Real.two, with a test.\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n"
+
+
+test aDeletedScratchModuleIsNotPartOfTheWork = Instance.withInstance(fun i ->
+  let path = Instance.home(i) + "/scratch.replay"
+  let _ = Stdlib.Cli.File.writeText(path, scratchThenReal)
+  let (code, out) =
+    Instance.ran(
+      i,
+      [ "agent"
+        "-p"
+        "two"
+        "--replay"
+        path
+        "--checks"
+        "1"
+        "--output-format"
+        "stream-json" ])
+
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 0, "the session answers")
+      Instance.doesNotSay(
+        out,
+        "Before this is accepted as done",
+        "the deleted scratch module needs no tests")
+
+      Instance.says(out, "\"num_turns\":4", "no turn was spent on it") ]))
+
+
+val testsElsewhere =
+  "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"t183\", \"name\": \"define_module\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"module\\\": \\\"Me.Calc\\\", \\\"source\\\": \\\"let add(a: Int64, b: Int64): Int64 = a + b\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n=====\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"t183\", \"name\": \"define_module\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"module\\\": \\\"Me.CalcTests\\\", \\\"source\\\": \\\"test adds = Me.Calc.add(1, 2) |> Stdlib.Test.equal(3)\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n=====\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"Done: Me.Calc.add, tested in Me.CalcTests.\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n"
+
+
+test testsInAModuleOfTheirOwnCount = Instance.withInstance(fun i ->
+  let path = Instance.home(i) + "/elsewhere.replay"
+  let _ = Stdlib.Cli.File.writeText(path, testsElsewhere)
+  let (code, out) =
+    Instance.ran(
+      i,
+      [ "agent"
+        "-p"
+        "add"
+        "--replay"
+        path
+        "--checks"
+        "1"
+        "--output-format"
+        "stream-json" ])
+
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 0, "the session answers")
+      Instance.doesNotSay(
+        out,
+        "Before this is accepted as done",
+        "Me.CalcTests covers Me.Calc")
+
+      Instance.says(out, "\"num_turns\":3", "no turn was spent on it") ]))
+
+
+val discardScratch =
+  "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"t183\", \"name\": \"define_module\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"module\\\": \\\"Me.Probe\\\", \\\"source\\\": \\\"let probe(): Int64 = 1\\\\nlet other(): Int64 = 2\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n=====\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"t183\", \"name\": \"discard\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"name\\\": \\\"Me.Probe\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n=====\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"t183\", \"name\": \"define_module\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"module\\\": \\\"Me.Real\\\", \\\"source\\\": \\\"let two(): Int64 = 2\\\\ntest isTwo = two() |> Stdlib.Test.equal(2)\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n=====\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"Done: Me.Real.two, with a test.\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n"
+
+
+test discardRemovesScratchInOneCall = Instance.withInstance(fun i ->
+  let path = Instance.home(i) + "/discard.replay"
+  let _ = Stdlib.Cli.File.writeText(path, discardScratch)
+  let (code, out) =
+    Instance.ran(
+      i,
+      [ "agent"
+        "-p"
+        "two"
+        "--replay"
+        path
+        "--checks"
+        "1"
+        "--output-format"
+        "stream-json" ])
+
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 0, "the session answers")
+      Instance.says(out, "dropped Me.Probe.probe", "the scratch items go")
+
+      Instance.says(
+        out,
+        "dropped Me.Probe.other",
+        "all of them, in the one call")
+
+      Instance.doesNotSay(
+        out,
+        "Before this is accepted as done",
+        "nothing is left to test")
+
+      Instance.says(out, "\"num_turns\":4", "no turn was spent on it") ]))
+
+
+val exitIsAnAnswer =
+  "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"t183\", \"name\": \"dark\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"command\\\": \\\"import - /Me.Cli\\\\n  let main(args: List<String>): Int64 =\\\\n    match args with\\\\n    | [] ->\\\\n      Stdlib.printLine(\\\\\\\"usage: cli <name>\\\\\\\")\\\\n      1\\\\n    | [n] ->\\\\n      Stdlib.printLine(\\\\\\\"hi \\\\\\\" + n)\\\\n      0\\\\n    | _ -> 2\\\\n  test usage = main([]) |> Stdlib.Test.equal(1)\\\\nrun Me.Cli.main\\\\nrun Me.Cli.main Ada\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n=====\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"Done: Me.Cli.main.\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n"
+
+
+test aProgramsExitCodeDoesNotStopTheBatch = Instance.withInstance(fun i ->
+  let path = Instance.home(i) + "/exit.replay"
+  let _ = Stdlib.Cli.File.writeText(path, exitIsAnAnswer)
+  let (code, out) =
+    Instance.ran(
+      i,
+      [ "agent"
+        "-p"
+        "cli"
+        "--replay"
+        path
+        "--checks"
+        "0"
+        "--output-format"
+        "stream-json" ])
+
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 0, "the session answers")
+      Instance.says(out, "exit 1", "the usage path answered with its exit code")
+      Instance.says(out, "hi Ada", "and the batch went on to the next run")
+      Instance.says(out, "3 ok, 0 failed, 0 skipped", "every statement ran")
+      Instance.doesNotSay(
+        out,
+        "the values in run",
+        "a chosen exit code is not a crash") ]))
+
+
+test thePromptCarriesTheReferenceAndTheSandbox = Instance.withInstance(fun i ->
+  let (_c, store) = Instance.ran(i, [ "agent", "--show-prompt", "--sandbox" ])
+  let (_g, plain) = Instance.ran(i, [ "agent", "--show-prompt" ])
+  Stdlib.Test.all(
+    [ Instance.says(
+        store,
+        "The Dark reference (`docs for-ai`)",
+        "the reference is in the prompt")
+
+      Instance.says(
+        store,
+        "Your bash runs in a sandbox",
+        "the sandbox is described under --sandbox")
+
+      Instance.doesNotSay(
+        plain,
+        "Your bash runs in a sandbox",
+        "and only then") ]))
+
+
+test aFailedRunNamesTheTraceItLeft =
+  let reply =
+    Cli.Sessions.Reply
+      { n = 1
+        kind = "command"
+        status = "error"
+        lines =
+          [ "Error: Cannot divide by 0"
+            "trace 827051ce: dark traces show Me.Tw.average 827051ce" ] }
+
+  let outcome =
+    Cli.Sessions.Batch.Outcome
+      { replies = [ reply ], ms = 0, checks = [], watches = [], moved = None }
+
+  Cli.Agent.Store.failedTraces(outcome) |> Stdlib.Test.equal([ "827051ce" ])
