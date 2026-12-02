@@ -269,13 +269,15 @@ module MatchPattern =
     | PT.MPUInt16(_, i) -> RT.MPUInt16 i, symbols, rc
     | PT.MPInt32(_, i) -> RT.MPInt32 i, symbols, rc
     | PT.MPUInt32(_, i) -> RT.MPUInt32 i, symbols, rc
-    | PT.MPInt64(_, i) -> RT.MPInt64 i, symbols, rc
+    | PT.MPInt64(_, i)
+    | PT.MPInt64Suffixed(_, i) -> RT.MPInt64 i, symbols, rc
     | PT.MPUInt64(_, i) -> RT.MPUInt64 i, symbols, rc
     | PT.MPInt128(_, i) -> RT.MPInt128 i, symbols, rc
     | PT.MPUInt128(_, i) -> RT.MPUInt128 i, symbols, rc
     | PT.MPBigInt(_, i) -> RT.MPBigInt i, symbols, rc
 
-    | PT.MPFloat64(_, sign, whole, frac) ->
+    | PT.MPFloat64(_, sign, whole, frac)
+    | PT.MPFloat64Suffixed(_, sign, whole, frac) ->
       RT.MPFloat64(makeFloat sign whole frac), symbols, rc
     | PT.MPFloat32(_, sign, whole, frac) ->
       RT.MPFloat32(makeFloat32 sign whole frac), symbols, rc
@@ -732,7 +734,8 @@ module Expr =
     | PT.EInt8(_id, num) -> justLoadDval (RT.DInt8 num)
     | PT.EInt16(_id, num) -> justLoadDval (RT.DInt16 num)
     | PT.EInt32(_id, num) -> justLoadDval (RT.DInt32 num)
-    | PT.EInt64(_id, num) -> justLoadDval (RT.DInt64 num)
+    | PT.EInt64(_id, num)
+    | PT.EInt64Suffixed(_id, num) -> justLoadDval (RT.DInt64 num)
     | PT.EInt128(_id, num) -> justLoadDval (RT.DInt128 num)
     | PT.EBigInt(_id, num) -> justLoadDval (RT.Dval.bigInt num)
     | PT.EUInt8(_id, num) -> justLoadDval (RT.DUInt8 num)
@@ -741,7 +744,8 @@ module Expr =
     | PT.EUInt64(_id, num) -> justLoadDval (RT.DUInt64 num)
     | PT.EUInt128(_id, num) -> justLoadDval (RT.DUInt128 num)
 
-    | PT.EFloat64(_id, sign, whole, fraction) ->
+    | PT.EFloat64(_id, sign, whole, fraction)
+    | PT.EFloat64Suffixed(_id, sign, whole, fraction) ->
       let whole = if whole = "" then "0" else whole
       let fraction = if fraction = "" then "0" else fraction
       justLoadDval (RT.DFloat64(makeFloat sign whole fraction))

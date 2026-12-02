@@ -64,10 +64,12 @@ test exprsIntLiterals =
 
       roundTrip("int literal 1u128", "1u128", "1u128")
 
-      // the 64-bit spellings print as the default they mean
-      roundTrip("int literal 1s", "1s", "1")
+      // a suffix keeps its type, so `1s64` is not printed as a bare `1`
+      roundTrip("int literal 1s", "1s", "1s64")
 
-      roundTrip("int literal 1s64", "1s64", "1")
+      roundTrip("int literal 1s64", "1s64", "1s64")
+
+      roundTrip("int literal -1s64", "-1s64", "-1s64")
 
       roundTrip("int literal 1u", "1u", "1u64")
 
@@ -88,7 +90,9 @@ test exprsIntLiterals =
 
 test exprsFloat32AndDecimalLiterals =
   Stdlib.Test.all(
-    [ roundTrip("float literal 1.5f64", "1.5f64", "1.5")
+    [ roundTrip("float literal 1.5f64", "1.5f64", "1.5f64")
+
+      roundTrip("float literal -1.5f64", "-1.5f64", "-1.5f64")
 
       roundTrip("float literal 1e5", "1e5", "100000.0")
 

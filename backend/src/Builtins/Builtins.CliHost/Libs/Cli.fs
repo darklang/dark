@@ -934,6 +934,15 @@ let private withLiteralTypes
               fns = fns script.submodules.fns
               values = values script.submodules.values } }
 
+/// The bodies of the script's own fns and values.
+let private declaredBodies
+  (script : Utils.CliScript.PTCliScriptModule)
+  : List<PT.Expr> =
+  ((script.fns @ script.submodules.fns)
+   |> List.map (fun (fn : PT.PackageFn.PackageFn) -> fn.body))
+  @ ((script.values @ script.submodules.values)
+     |> List.map (fun (value : PT.PackageValue.PackageValue) -> value.body))
+
 /// Whether a bare number in the code could take a type other than Int64 or Float64: any in a
 /// declaration, whose declared type is a slot, and one in the top-level code next to anything but
 /// other bare numbers and operators. `1 + 2` is an Int64 whatever happens.
@@ -944,12 +953,7 @@ let private needsLiteralTypes (script : Utils.CliScript.PTCliScriptModule) : boo
     | PT.EFloat64 _ -> true
     | PT.EInfix(_, _, lhs, rhs, _) -> arithmetic lhs && arithmetic rhs
     | _ -> false
-  let declarations =
-    ((script.fns @ script.submodules.fns)
-     |> List.map (fun (fn : PT.PackageFn.PackageFn) -> fn.body))
-    @ ((script.values @ script.submodules.values)
-       |> List.map (fun (value : PT.PackageValue.PackageValue) -> value.body))
-  List.exists LibDB.AstTransformer.hasBareNumber declarations
+  List.exists LibDB.AstTransformer.hasBareNumber (declaredBodies script)
   || script.exprs
      |> List.exists (fun e ->
        LibDB.AstTransformer.hasBareNumber e && not (arithmetic e))
@@ -965,12 +969,17 @@ let private hasStatements (script : Utils.CliScript.PTCliScriptModule) : bool =
     | [] -> false
     | PT.EStatement _ :: _ -> true
     | expr :: rest -> go (PTAst.subExprs expr @ rest)
-  let declared =
-    ((script.fns @ script.submodules.fns)
-     |> List.map (fun (fn : PT.PackageFn.PackageFn) -> fn.body))
-    @ ((script.values @ script.submodules.values)
-       |> List.map (fun (value : PT.PackageValue.PackageValue) -> value.body))
-  List.length script.exprs > 1 || go script.exprs || go declared
+  List.length script.exprs > 1 || go script.exprs || go (declaredBodies script)
+
+/// Whether the code annotates a let, as in `let x: UInt8 = 1`. Only the check sees an
+/// annotation: nothing at run time would notice `let x: String = 1`.
+let private hasLetAnnotation (script : Utils.CliScript.PTCliScriptModule) : bool =
+  let rec go (pending : List<PT.Expr>) : bool =
+    match pending with
+    | [] -> false
+    | PT.ELet(_, _, Some _, _, _) :: _ -> true
+    | expr :: rest -> go (PTAst.subExprs expr @ rest)
+  go script.exprs || go (declaredBodies script)
 
 /// Parse guest source, then type-check it before any of it runs.
 let private prepareGuest
@@ -982,7 +991,7 @@ let private prepareGuest
   task {
     match parse with
     | Ok script ->
-      let strict = hasStatements script
+      let strict = hasStatements script || hasLetAnnotation script
       if strict || needsLiteralTypes script then
         let! (refusal, literals) = checkGuest state input script
         match refusal with

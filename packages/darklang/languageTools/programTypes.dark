@@ -207,6 +207,9 @@ type MatchPattern =
 
   | MPInt64(ID, Int64)
 
+  /// `5s64`. A bare `5` is `MPInt64`, which takes its type from the matched value.
+  | MPInt64Suffixed(ID, Int64)
+
   | MPUInt64(ID, UInt64)
 
   | MPInt128(ID, Int128)
@@ -216,6 +219,9 @@ type MatchPattern =
   | MPBigInt(ID, BigInt)
 
   | MPFloat64(ID, Sign, String, String)
+
+  /// `1.5f64`. A bare `1.5` is `MPFloat64`.
+  | MPFloat64Suffixed(ID, Sign, String, String)
 
   | MPFloat32(ID, Sign, String, String)
 
@@ -331,6 +337,10 @@ type Expr =
 
   | EInt64(ID, Int64)
 
+  /// `5s64`, which stays an Int64. A bare `5` is `EInt64`, and takes its type from where it
+  /// stands when saved.
+  | EInt64Suffixed(ID, Int64)
+
   | EUInt64(ID, UInt64)
 
   | EInt128(ID, Int128)
@@ -343,6 +353,9 @@ type Expr =
   // floats. The float is split as we want to preserve what the user entered.
   // Strings are used as numbers lose the leading zeros (eg 7.00007)
   | EFloat64(ID, Sign, String, String)
+
+  /// `1.5f64`, which stays a Float64. A bare `1.5` is `EFloat64`.
+  | EFloat64Suffixed(ID, Sign, String, String)
 
   /// A decimal literal, `19.99dec`; the value keeps its written scale
   | EDecimal(ID, Decimal)
@@ -435,11 +448,13 @@ module Expr =
     | EInt32(id, _)
     | EUInt32(id, _)
     | EInt64(id, _)
+    | EInt64Suffixed(id, _)
     | EUInt64(id, _)
     | EInt128(id, _)
     | EUInt128(id, _)
     | EBigInt(id, _)
     | EFloat64(id, _, _, _)
+    | EFloat64Suffixed(id, _, _, _)
     | EFloat32(id, _, _, _)
     | EDecimal(id, _)
     | EChar(id, _)

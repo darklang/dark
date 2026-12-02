@@ -81,7 +81,8 @@ let preflight
                | _ -> None))
         ),
         true
-      | PT.EInt64(_, n) -> Known.Number n, true
+      | PT.EInt64(_, n)
+      | PT.EInt64Suffixed(_, n) -> Known.Number n, true
       | PT.EBool(_, b) -> Known.Bool b, true
       | PT.EUnit _ -> Known.Unit, true
       | PT.EArg(_, index) ->

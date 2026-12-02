@@ -196,6 +196,11 @@ type MatchPattern =
   | MPInt128 of Range * intPart : (Range * System.Int128) * suffixPart : Range
   | MPUInt128 of Range * intPart : (Range * System.UInt128) * suffixPart : Range
   | MPFloat64 of Range * isNegative : bool * whole : string * fraction : string
+  | MPFloat64Suffixed of
+    Range *
+    isNegative : bool *
+    whole : string *
+    fraction : string
   | MPFloat32 of Range * isNegative : bool * whole : string * fraction : string
   | MPDecimal of Range * decimal
   | MPBool of Range * bool
@@ -271,6 +276,7 @@ let rec mpRange (p : MatchPattern) : Range =
   | MPInt128(r, _, _)
   | MPUInt128(r, _, _)
   | MPFloat64(r, _, _, _)
+  | MPFloat64Suffixed(r, _, _, _)
   | MPFloat32(r, _, _, _)
   | MPDecimal(r, _)
   | MPBool(r, _)
@@ -318,6 +324,12 @@ and Expr =
   | EInt128 of Range * intPart : (Range * System.Int128) * suffixPart : Range
   | EUInt128 of Range * intPart : (Range * System.UInt128) * suffixPart : Range
   | EFloat64 of Range * isNegative : bool * whole : string * fraction : string
+  /// `1.5f64`; a bare `1.5` is `EFloat64`
+  | EFloat64Suffixed of
+    Range *
+    isNegative : bool *
+    whole : string *
+    fraction : string
   | EFloat32 of Range * isNegative : bool * whole : string * fraction : string
   | EDecimal of Range * decimal
   | EChar of
@@ -670,6 +682,7 @@ let exprRange (e : Expr) : Range =
   | EInt128(r, _, _)
   | EUInt128(r, _, _)
   | EFloat64(r, _, _, _)
+  | EFloat64Suffixed(r, _, _, _)
   | EFloat32(r, _, _, _)
   | EDecimal(r, _)
   | EChar(r, _, _, _)

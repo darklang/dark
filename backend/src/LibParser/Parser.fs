@@ -521,13 +521,18 @@ let checkBareMinMagnitude (state : ParserState) (i : int) : unit =
     | TInt128 v -> v = System.Int128.MinValue
     | _ -> false
   if isMinMagnitude then
+    let hint =
+      match tok state i with
+      | TInt64 _ when Seq.forall System.Char.IsDigit (txt state i) ->
+        $"write it negated: -{txt state i}; {Lexer.bareNumberPastInt64}"
+      | _ -> $"write it negated: -{txt state i}"
     errFull
       state
       DiagnosticCode.intRange
       i
       $"integer literal {txt state i} is out of range (this magnitude is only valid negated: -{txt state i})"
       []
-      (Some $"write it negated: -{txt state i}")
+      (Some hint)
 
 // Expressions and patterns validate the source's decimal precision before
 // constructing written digits. Formatting never determines literal acceptance
@@ -560,6 +565,35 @@ let floatParts (state : ParserState) (i : int) (v : float) : string * string =
     i
     "binary64"
     (FloatLiteral.parse (withoutSuffix "f64" (txt state i)) v)
+
+let private hasF64Suffix (state : ParserState) (i : int) : bool =
+  (txt state i).EndsWith "f64"
+
+let float64Expr
+  (state : ParserState)
+  (i : int)
+  (r : WT.Range)
+  (isNegative : bool)
+  (whole : string)
+  (frac : string)
+  : WT.Expr =
+  if hasF64Suffix state i then
+    WT.EFloat64Suffixed(r, isNegative, whole, frac)
+  else
+    WT.EFloat64(r, isNegative, whole, frac)
+
+let float64Pattern
+  (state : ParserState)
+  (i : int)
+  (r : WT.Range)
+  (isNegative : bool)
+  (whole : string)
+  (frac : string)
+  : WT.MatchPattern =
+  if hasF64Suffix state i then
+    WT.MPFloat64Suffixed(r, isNegative, whole, frac)
+  else
+    WT.MPFloat64(r, isNegative, whole, frac)
 
 let float32Parts (state : ParserState) (i : int) (v : float32) : string * string =
   literalParts
@@ -1546,7 +1580,7 @@ and parsePatternBaseInner (state : ParserState) (i : int) : WT.MatchPattern * in
       (WT.MPInt128(r, (span (rng state i) digits, -v), suffix), i + 2)
     | TFloat64 v ->
       let (whole, frac) = floatParts state (i + 1) v
-      (WT.MPFloat64(r, true, whole, frac), i + 2)
+      (float64Pattern state (i + 1) r true whole frac, i + 2)
     | TFloat32 v ->
       let (whole, frac) = float32Parts state (i + 1) v
       (WT.MPFloat32(r, true, whole, frac), i + 2)
@@ -1557,7 +1591,7 @@ and parsePatternBaseInner (state : ParserState) (i : int) : WT.MatchPattern * in
   | TFloat64 v ->
     let r = rng state i
     let (whole, frac) = floatParts state i v
-    (WT.MPFloat64(r, v < 0.0, whole, frac), i + 1)
+    (float64Pattern state i r (v < 0.0) whole frac, i + 1)
   | TFloat32 v ->
     let r = rng state i
     let (whole, frac) = float32Parts state i v
@@ -2737,7 +2771,7 @@ and parsePrimary (state : ParserState) (i : int) : WT.Expr * int =
       (WT.EInt128(r, (span (rng state i) digits, -v), suffix), i + 2)
     | TFloat64 v ->
       let (whole, frac) = floatParts state (i + 1) v
-      (WT.EFloat64(r, true, whole, frac), i + 2)
+      (float64Expr state (i + 1) r true whole frac, i + 2)
     | TFloat32 v ->
       let (whole, frac) = float32Parts state (i + 1) v
       (WT.EFloat32(r, true, whole, frac), i + 2)
@@ -2751,7 +2785,7 @@ and parsePrimary (state : ParserState) (i : int) : WT.Expr * int =
   | TFloat64 v ->
     let r = rng state i
     let (whole, frac) = floatParts state i v
-    (WT.EFloat64(r, v < 0.0, whole, frac), i + 1)
+    (float64Expr state i r (v < 0.0) whole frac, i + 1)
   | TFloat32 v ->
     let r = rng state i
     let (whole, frac) = float32Parts state i v

@@ -1161,6 +1161,7 @@ let private rangeInvariantTests =
     | WT.EInt128 _
     | WT.EUInt128 _
     | WT.EFloat64 _
+    | WT.EFloat64Suffixed _
     | WT.EFloat32 _
     | WT.EDecimal _
     | WT.EChar _

@@ -26,7 +26,7 @@ A backslash in a "..." string or a '...' char starts an escape.
 
 Hex digits may be upper or lower case. Each escape names a Unicode code point,
 not a byte: "\xff" is "ÿ", which UTF-8 stores as the two bytes 195 191. To
-write raw bytes, use `Stdlib.Bytes.fromList([ 255u8 ])`.
+write raw bytes, use `Stdlib.Bytes.fromList([ 255 ])`.
 
 There are no octal escapes. `\0` is NUL on its own, so "\012" is NUL followed
 by "12".

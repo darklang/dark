@@ -17,11 +17,13 @@ let rec subExprs (expr : Expr) : List<Expr> =
   | EInt32 _
   | EUInt32 _
   | EInt64 _
+  | EInt64Suffixed _
   | EUInt64 _
   | EInt128 _
   | EUInt128 _
   | EBigInt _
   | EFloat64 _
+  | EFloat64Suffixed _
   | EFloat32 _
   | EDecimal _
   | EChar _
@@ -87,11 +89,13 @@ let rec symbolsUsedInExpr (expr : Expr) : Set<string> =
   | EInt32 _
   | EUInt32 _
   | EInt64 _
+  | EInt64Suffixed _
   | EUInt64 _
   | EInt128 _
   | EUInt128 _
   | EBigInt _
   | EFloat64 _
+  | EFloat64Suffixed _
   | EFloat32 _
   | EDecimal _
   | EChar _ -> Set.empty
@@ -200,11 +204,13 @@ let rec unqualifiedResolvedNamesInExpr (expr : Expr) : Set<string> =
   | EInt32 _
   | EUInt32 _
   | EInt64 _
+  | EInt64Suffixed _
   | EUInt64 _
   | EInt128 _
   | EUInt128 _
   | EBigInt _
   | EFloat64 _
+  | EFloat64Suffixed _
   | EFloat32 _
   | EDecimal _
   | EChar _ -> Set.empty

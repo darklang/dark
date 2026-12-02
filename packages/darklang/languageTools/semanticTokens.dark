@@ -492,7 +492,9 @@ module MatchPattern =
       numberTokens(intPartRange, suffixPartRange)
     // 12z, its suffix part of the number
     | MPBigInt(_, (intPartRange, _)) -> [ makeToken(intPartRange, TokenType.Number) ]
-    | MPFloat64(range, _sign, _whole, _fraction) -> [ makeToken(range, TokenType.Number) ]
+    | MPFloat64(range, _sign, _whole, _fraction)
+    | MPFloat64Suffixed(range, _sign, _whole, _fraction) ->
+      [ makeToken(range, TokenType.Number) ]
     | MPFloat32(range, _sign, _whole, _fraction) -> [ makeToken(range, TokenType.Number) ]
     | MPDecimal(range, _d) -> [ makeToken(range, TokenType.Number) ]
     | MPBool(range, _b) -> [ makeToken(range, TokenType.Keyword) ]
@@ -745,7 +747,10 @@ module Expr =
     // 12z, its suffix part of the number
     | EBigInt(_, (intPartRange, _)) -> [ makeToken(intPartRange, TokenType.Number) ]
     // 12.0
-    | EFloat64(range, _sign, _whole, _fraction) -> [ makeToken(range, TokenType.Number) ]
+    | EFloat64(range, _sign, _whole, _fraction)
+    // 12.0f64
+    | EFloat64Suffixed(range, _sign, _whole, _fraction) ->
+      [ makeToken(range, TokenType.Number) ]
     // 12.0f32
     | EFloat32(range, _sign, _whole, _fraction) -> [ makeToken(range, TokenType.Number) ]
     // 19.99dec

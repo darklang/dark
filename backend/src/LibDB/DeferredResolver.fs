@@ -301,11 +301,13 @@ and private reResolveExpr
   | PT.EInt32 _
   | PT.EUInt32 _
   | PT.EInt64 _
+  | PT.EInt64Suffixed _
   | PT.EUInt64 _
   | PT.EInt128 _
   | PT.EUInt128 _
   | PT.EBigInt _
   | PT.EFloat64 _
+  | PT.EFloat64Suffixed _
   | PT.EFloat32 _
   | PT.EDecimal _
   | PT.EChar _

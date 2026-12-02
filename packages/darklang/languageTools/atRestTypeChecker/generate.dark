@@ -266,11 +266,13 @@ let isNonExpansive(expr: ProgramTypes.Expr): Bool =
   | EInt32(_, _) -> true
   | EUInt32(_, _) -> true
   | EInt64(_, _) -> true
+  | EInt64Suffixed(_, _) -> true
   | EUInt64(_, _) -> true
   | EInt128(_, _) -> true
   | EUInt128(_, _) -> true
   | EBigInt(_, _) -> true
   | EFloat64(_, _, _, _) -> true
+  | EFloat64Suffixed(_, _, _, _) -> true
   | EFloat32(_, _, _, _) -> true
   | EDecimal(_, _) -> true
   | EChar(_, _) -> true
@@ -368,12 +370,14 @@ let matchPattern(
   | MPInt32(id, _) -> literal(id, Model.Ty.TInt32)
   | MPUInt32(id, _) -> literal(id, Model.Ty.TUInt32)
   | MPInt64(id, n) -> ([], number(id, expected, Site.MatchPattern, Model.NumberLiteral.Integer(n)))
+  | MPInt64Suffixed(id, _) -> literal(id, Model.Ty.TInt64)
   | MPUInt64(id, _) -> literal(id, Model.Ty.TUInt64)
   | MPInt128(id, _) -> literal(id, Model.Ty.TInt128)
   | MPUInt128(id, _) -> literal(id, Model.Ty.TUInt128)
   | MPBigInt(id, _) -> literal(id, Model.Ty.TBigInt)
   | MPFloat64(id, sign, whole, fraction) ->
     ([], number(id, expected, Site.MatchPattern, Model.NumberLiteral.Float(sign, whole, fraction)))
+  | MPFloat64Suffixed(id, _, _, _) -> literal(id, Model.Ty.TFloat64)
   | MPFloat32(id, _, _, _) -> literal(id, Model.Ty.TFloat32)
   | MPDecimal(id, _) -> literal(id, Model.Ty.TDecimal)
   | MPChar(id, _) -> literal(id, Model.Ty.TChar)
@@ -526,11 +530,13 @@ let patternIds(pattern: ProgramTypes.MatchPattern): List<Int64> =
   | MPInt32(id, _) -> [ id ]
   | MPUInt32(id, _) -> [ id ]
   | MPInt64(id, _) -> [ id ]
+  | MPInt64Suffixed(id, _) -> [ id ]
   | MPUInt64(id, _) -> [ id ]
   | MPInt128(id, _) -> [ id ]
   | MPUInt128(id, _) -> [ id ]
   | MPBigInt(id, _) -> [ id ]
   | MPFloat64(id, _, _, _) -> [ id ]
+  | MPFloat64Suffixed(id, _, _, _) -> [ id ]
   | MPFloat32(id, _, _, _) -> [ id ]
   | MPDecimal(id, _) -> [ id ]
   | MPChar(id, _) -> [ id ]
@@ -639,6 +645,7 @@ let infer(scope: Scope, expr: ProgramTypes.Expr): (Model.Ty * Model.Constraint) 
         resultOf(id),
         Model.NumberLiteral.Float(sign, whole, fraction),
         Site.Expression))
+  | EFloat64Suffixed(_, _, _, _) -> (Model.Ty.TFloat64, nothing())
   | EFloat32(_, _, _, _) -> (Model.Ty.TFloat32, nothing())
   | EDecimal(_, _) -> (Model.Ty.TDecimal, nothing())
   | ESelf(id) -> inferSelf(scope, id)
@@ -648,6 +655,7 @@ let infer(scope: Scope, expr: ProgramTypes.Expr): (Model.Ty * Model.Constraint) 
   | EUInt16(_, _) -> (Model.Ty.TUInt16, nothing())
   | EInt32(_, _) -> (Model.Ty.TInt32, nothing())
   | EUInt32(_, _) -> (Model.Ty.TUInt32, nothing())
+  | EInt64Suffixed(_, _) -> (Model.Ty.TInt64, nothing())
   | EUInt64(_, _) -> (Model.Ty.TUInt64, nothing())
   | EInt128(_, _) -> (Model.Ty.TInt128, nothing())
   | EUInt128(_, _) -> (Model.Ty.TUInt128, nothing())
@@ -1150,11 +1158,12 @@ let constantDictKey(expr: ProgramTypes.Expr): Option<String> =
   | EInt32(_, n) -> Some(Stdlib.display(n))
   | EUInt32(_, n) -> Some(Stdlib.display(n))
   | EInt64(_, n) -> Some(Stdlib.display(n))
+  | EInt64Suffixed(_, n) -> Some(Stdlib.display(n))
   | EUInt64(_, n) -> Some(Stdlib.display(n))
   | EInt128(_, n) -> Some(Stdlib.display(n))
   | EUInt128(_, n) -> Some(Stdlib.display(n))
   | EBigInt(_, n) -> Some(Stdlib.display(n))
-  | EFloat64(_, sign, whole, fraction) ->
+  | EFloat64(_, sign, whole, fraction) | EFloat64Suffixed(_, sign, whole, fraction) ->
     let sign =
       match sign with
       | Negative -> "-"

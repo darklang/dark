@@ -623,15 +623,70 @@ module ContextualLiterals =
           "let g(): List<UInt8> = Stdlib.List.push([ 1u8 ], 2u8)") ])
 
 
+  /// Whether <param source>'s `g` checks, and how many of its bare numbers took a type other
+  /// than Int64 or Float64.
+  let checkedRetyping(source: String): (String * Int64) =
+    let retyped =
+      match parsePackageOps(source) with
+      | Error(_) -> -1
+      | Ok(ops) ->
+        let report = LanguageTools.AtRestTypeChecker.checkPackageOps(ops)
+        match itemNamed(ops, "g") with
+        | Some(target) ->
+          match Stdlib.List.findFirst(report.items, fun i ->
+                  i.item == target) with
+          | Some(item) ->
+            item.resolutions
+            |> Stdlib.List.filter(fun r ->
+              match r with
+              | Literal(_, _) -> true
+              | _ -> false)
+            |> Stdlib.List.length
+          | None -> -1
+        | None -> -1
+
+    (check(source, "g"), retyped)
+
+
   test noContextIsInt64 =
     Stdlib.Test.all(
-      [ sameAs("let g(): Int64 = 5", "let g(): Int64 = 5s64")
+      [ checkedRetyping("let g(): Int64 = 5")
+        |> Stdlib.Test.equal(("checked:", 0))
 
-        sameAs("let g(): Bool = 1 == 1", "let g(): Bool = 1s64 == 1s64")
+        checkedRetyping("let g(): Bool = 1 == 1")
+        |> Stdlib.Test.equal(("checked:", 0))
 
-        sameAs(
-          "let g(): Int64 = Stdlib.List.length(Stdlib.List.repeat(3, 0))",
-          "let g(): Int64 = Stdlib.List.length(Stdlib.List.repeat(3, 0s64))") ])
+        checkedRetyping(
+          "let g(): Int64 = Stdlib.List.length(Stdlib.List.repeat(3, 0))")
+        |> Stdlib.Test.equal(("checked:", 0)) ])
+
+
+  // A suffix keeps its type: `1s64` and `1.5f64` are not bare numbers.
+  test suffixesKeepTheirType =
+    Stdlib.Test.all(
+      [ check("let g(): Int32 = 1s32 + 1s64", "g")
+        |> Stdlib.Test.equal("failed:TypeMismatch")
+
+        check("let f(x: Int32): Int32 = x\nlet g(): Int32 = f(1s64)", "g")
+        |> Stdlib.Test.equal("failed:TypeMismatch")
+
+        check(
+          "let f(x: Float32): Float32 = x\nlet g(): Float32 = f(1.5f64)",
+          "g")
+        |> Stdlib.Test.equal("failed:TypeMismatch")
+
+        check(
+          "let g(c: UInt8): Bool =\n  match c with\n  | 1s64 -> true\n  | _ -> false",
+          "g")
+        |> Stdlib.Test.equal("failed:TypeMismatch")
+
+        check(
+          "let g(c: Float32): Bool =\n  match c with\n  | 1.5f64 -> true\n  | _ -> false",
+          "g")
+        |> Stdlib.Test.equal("failed:TypeMismatch")
+
+        checkedRetyping("let g(): Int64 = 1s64 + 1")
+        |> Stdlib.Test.equal(("checked:", 0)) ])
 
 
   test outOfRange =
@@ -649,7 +704,27 @@ module ContextualLiterals =
           [ "NumberOutOfRange: `200` doesn't fit in Int8 (-128 to 127)" ])
 
         check("let g(): Float32 = 1e39", "g")
-        |> Stdlib.Test.equal("failed:NumberOutOfRange") ])
+        |> Stdlib.Test.equal("failed:NumberOutOfRange")
+
+        // a Float32 keeps every digit written, as `16777217.0f32` must
+        issues("let g(): Float32 = 16777217.0", "g")
+        |> Stdlib.Test.equal(
+          [ "NumberOutOfRange: `16777217.0` would be 16777216.0 as a Float32, losing digits written" ])
+
+        check("let g(): Float32 = 1e-50", "g")
+        |> Stdlib.Test.equal("failed:NumberOutOfRange")
+
+        check("let g(): Float32 = 0.3000000119209289", "g")
+        |> Stdlib.Test.equal("failed:NumberOutOfRange")
+
+        check("let g(): Float32 = 0.30000001192092896", "g")
+        |> Stdlib.Test.equal("checked:")
+
+        check("let g(): Float32 = 3.4028235e38", "g")
+        |> Stdlib.Test.equal("checked:")
+
+        check("let g(): Float32 = 1.4e-45", "g")
+        |> Stdlib.Test.equal("checked:") ])
 
 
   // An integer never fills a Float64, nor a float a Decimal.

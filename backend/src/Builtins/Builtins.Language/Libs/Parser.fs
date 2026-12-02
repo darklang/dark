@@ -410,6 +410,16 @@ module WrittenTypesToDarkTypes =
         "MPFloat64",
         [ rangeToDT r; signDval; DString whole; DString frac ]
       )
+    | WT.MPFloat64Suffixed(r, neg, whole, frac) ->
+      let st = signTypeName ()
+      let signDval = DEnum(st, st, [], (if neg then "Negative" else "Positive"), [])
+      DEnum(
+        t,
+        t,
+        [],
+        "MPFloat64Suffixed",
+        [ rangeToDT r; signDval; DString whole; DString frac ]
+      )
     | WT.MPFloat32(r, neg, whole, frac) ->
       let st = signTypeName ()
       let signDval = DEnum(st, st, [], (if neg then "Negative" else "Positive"), [])
@@ -662,6 +672,16 @@ module WrittenTypesToDarkTypes =
         t,
         [],
         "EFloat64",
+        [ rangeToDT r; signDval; DString whole; DString frac ]
+      )
+    | WT.EFloat64Suffixed(r, neg, whole, frac) ->
+      let st = signTypeName ()
+      let signDval = DEnum(st, st, [], (if neg then "Negative" else "Positive"), [])
+      DEnum(
+        t,
+        t,
+        [],
+        "EFloat64Suffixed",
         [ rangeToDT r; signDval; DString whole; DString frac ]
       )
     | WT.EFloat32(r, neg, whole, frac) ->

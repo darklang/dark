@@ -1322,12 +1322,15 @@ let matchPatternBare(
   | MPInt32(id, i) -> Stdlib.display(i) + suffix(id, "s32")
   | MPUInt32(id, i) -> Stdlib.display(i) + suffix(id, "u32")
   | MPInt64(_id, i) -> Stdlib.display(i)
+  | MPInt64Suffixed(_id, i) -> Stdlib.display(i) + "s64"
   | MPUInt64(id, i) -> Stdlib.display(i) + suffix(id, "u64")
   | MPInt128(id, i) -> Stdlib.display(i) + suffix(id, "s128")
   | MPUInt128(id, i) -> Stdlib.display(i) + suffix(id, "u128")
   | MPBigInt(id, i) -> Stdlib.display(i) + suffix(id, "z")
   | MPFloat64(_id, sign, whole, remainder) ->
     PrettyPrinter.sign(sign) + floatDigits(whole, remainder)
+  | MPFloat64Suffixed(_id, sign, whole, remainder) ->
+    PrettyPrinter.sign(sign) + floatDigits(whole, remainder) + "f64"
   | MPFloat32(id, sign, whole, remainder) ->
     PrettyPrinter.sign(sign) + floatDigits(whole, remainder) + suffix(id, "f32")
   | MPDecimal(_id, d) -> $"{Stdlib.display(d)}dec"
@@ -2220,11 +2223,13 @@ let patternId(p: LanguageTools.ProgramTypes.MatchPattern): Int64 =
   | MPInt32(id, _) -> id
   | MPUInt32(id, _) -> id
   | MPInt64(id, _) -> id
+  | MPInt64Suffixed(id, _) -> id
   | MPUInt64(id, _) -> id
   | MPInt128(id, _) -> id
   | MPUInt128(id, _) -> id
   | MPBigInt(id, _) -> id
   | MPFloat64(id, _, _, _) -> id
+  | MPFloat64Suffixed(id, _, _, _) -> id
   | MPFloat32(id, _, _, _) -> id
   | MPDecimal(id, _) -> id
   | MPChar(id, _) -> id
@@ -2948,12 +2953,15 @@ let exprString(ctx: Context, e: LanguageTools.ProgramTypes.Expr): String =
   | EInt32(id, i) -> Stdlib.display(i) + suffix(ctx, id, "s32")
   | EUInt32(id, i) -> Stdlib.display(i) + suffix(ctx, id, "u32")
   | EInt64(_id, i) -> Stdlib.display(i)
+  | EInt64Suffixed(_id, i) -> Stdlib.display(i) + "s64"
   | EUInt64(id, i) -> Stdlib.display(i) + suffix(ctx, id, "u64")
   | EInt128(id, i) -> Stdlib.display(i) + suffix(ctx, id, "s128")
   | EUInt128(id, i) -> Stdlib.display(i) + suffix(ctx, id, "u128")
   | EBigInt(id, i) -> Stdlib.display(i) + suffix(ctx, id, "z")
   | EFloat64(_id, sign, whole, remainder) ->
     PrettyPrinter.sign(sign) + floatDigits(whole, remainder)
+  | EFloat64Suffixed(_id, sign, whole, remainder) ->
+    PrettyPrinter.sign(sign) + floatDigits(whole, remainder) + "f64"
   | EFloat32(id, sign, whole, remainder) ->
     PrettyPrinter.sign(sign) + floatDigits(whole, remainder) + suffix(ctx, id, "f32")
   | EDecimal(_id, d) -> $"{Stdlib.display(d)}dec"
