@@ -146,6 +146,12 @@ module Declarations =
         check("type E = | A | A", "E")
         |> Stdlib.Test.equal("failed:DuplicateTypeMember")
 
+        check("type E = | Pair(item: Int64, item: String)", "E")
+        |> Stdlib.Test.equal("failed:DuplicateTypeMember")
+
+        check("type E = | A(item: Int64) | B(item: String)", "E")
+        |> Stdlib.Test.equal("checked:")
+
         check("let f<'a, 'a>(x: 'a): 'a = x", "f")
         |> Stdlib.Test.equal("failed:DuplicateTypeParameter") ])
 
