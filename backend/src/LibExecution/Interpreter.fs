@@ -1768,7 +1768,7 @@ module ReplayPolicy =
           match a with
           | DString path when Host.fileChangedSince path since && warned.Add path ->
             System.Console.Error.WriteLine(
-              $"resume: step {ord} read {path}, which has changed since this run was "
+              $"warning: resume: step {ord} read {path}, which has changed since this run was "
               + "recorded; the run continues on what it read then"
             )
           | _ -> ()

@@ -457,25 +457,21 @@ let execute(state: AppState, args: List<String>): AppState =
             | [] ->
               let noun = if plural then "topics" else "topic"
               let hint = nearHint(Topics.allTopics(), unknown)
-              Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.error($"Unknown {noun}: {names}{hint}"))
+              printErr($"Unknown {noun}: {names}{hint}")
               Stdlib.printErrorLine("")
               Stdlib.printErrorLine(Topics.formatTopicList())
             | _ ->
               let noun = if plural then "parts" else "part"
               let hint = nearHint(Stdlib.List.concat(topic.subtopics, Topics.allTopics()), unknown)
-              Stdlib.printErrorLine(
-                Stdlib.Cli.UI.Colors.error($"Unknown {noun} of docs {topic.name}: {names}{hint}"))
-
+              printErr($"Unknown {noun} of docs {topic.name}: {names}{hint}")
               Stdlib.printErrorLine("")
-
               Stdlib.printErrorLine(Topics.formatSubtopicList(topic))
-
               Stdlib.printErrorLine("Any other topic from `docs` can be added too.")
 
             failed(state)
       | None ->
         let hint = nearHint(Topics.allTopics(), [ topicName ])
-        Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.error($"Unknown topic: {topicName}{hint}"))
+        printErr($"Unknown topic: {topicName}{hint}")
         Stdlib.printErrorLine("")
         Stdlib.printErrorLine(Topics.formatTopicList())
         failed(state)

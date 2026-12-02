@@ -66,7 +66,7 @@ let state (packageManager : RT.PackageManager) =
     // error, which prints that sentence once.
     match exn with
     | :? Exception.StoreConditionException -> ()
-    | _ -> printException "Internal error" metadata exn
+    | _ -> printException "internal error" metadata exn
 
   Exe.createState
     (builtinsLazy.Force())
@@ -343,8 +343,9 @@ let private installSuspendOnInterrupt
         args.Cancel <- true
         let prefix = (string id).Substring(0, 8)
         System.Console.Error.WriteLine ""
+        System.Console.Error.WriteLine "stopped; the run is kept."
         System.Console.Error.WriteLine
-          $"stopped; the run is kept. Take it up again with: dark traces resume {prefix}"
+          $"  hint: dark traces resume {prefix} takes it up again"
         exit 130
       | None -> ()
   )
@@ -663,7 +664,7 @@ let private runCli (args : string[]) : int =
               ""
 
           System.Console.Error.WriteLine
-            $"This build ships a different version of {shown}{more}{cascade}. Kept yours; \
+            $"warning: This build ships a different version of {shown}{more}{cascade}. Kept yours; \
               the build's is still in the log.")
 
     // `--branch <branch>` / `--branch=<branch>`, a name, an id or an id prefix: pick the branch for
@@ -698,8 +699,9 @@ let private runCli (args : string[]) : int =
 
     match branchFlag with
     | Some(Error(), _, _) ->
+      System.Console.Error.WriteLine "error: --branch needs a branch name or id"
       System.Console.Error.WriteLine
-        "--branch needs a branch name or id: `dark --branch <branch> <command>` (or `--branch=<branch>`)"
+        "  usage: dark --branch <branch> <command>   (or `--branch=<branch>`)"
       exit 1
     | _ -> ()
 
@@ -727,17 +729,17 @@ let private runCli (args : string[]) : int =
 
     match valueAfterTrace with
     | Some v ->
+      System.Console.Error.WriteLine $"error: --trace takes no value ('{v}')"
       System.Console.Error.WriteLine
-        $"--trace takes no value ('{v}'). Recording is on or off: `dark --trace <command>`"
+        "  hint: `dark --trace <command>` records this one, `dark --no-trace <command>` does not,"
       System.Console.Error.WriteLine
-        "records this one, `dark --no-trace <command>` does not, and `dark traces record on`"
-      System.Console.Error.WriteLine "changes the setting itself."
+        "  and `dark traces record on` changes the setting itself."
       exit 1
     | None -> ()
 
     if Array.contains "--trace" args && Array.contains "--no-trace" args then
       System.Console.Error.WriteLine
-        "--trace and --no-trace ask for opposite things; pick one"
+        "error: --trace and --no-trace ask for opposite things; pick one"
       exit 1
 
     let traceFlag =
@@ -768,11 +770,11 @@ let private runCli (args : string[]) : int =
       match LibDB.BranchSelection.select flagName envName with
       | Error(LibDB.BranchSelection.AmbiguousPrefix prefix) ->
         System.Console.Error.WriteLine
-          $"'{prefix}' matches more than one branch; use more of the id, or its name"
+          $"error: '{prefix}' matches more than one branch; use more of the id, or its name"
         exit 1
       | Error(LibDB.BranchSelection.UnknownId id) ->
-        System.Console.Error.WriteLine
-          $"no branch with id {id} in this store; `dark branches` lists yours"
+        System.Console.Error.WriteLine $"error: no branch with id {id} in this store"
+        System.Console.Error.WriteLine "  hint: `dark branches` lists yours"
         exit 1
       | Ok selection ->
         selection.created
@@ -1028,7 +1030,7 @@ let private runCli (args : string[]) : int =
     // sentence written for whoever ran the command, so all that is left is to print it.
     match Exception.findStoreCondition e with
     | Some s ->
-      System.Console.Error.WriteLine s.Message
+      System.Console.Error.WriteLine $"error: {s.Message}"
       1
     | None ->
 
@@ -1045,7 +1047,7 @@ let private runCli (args : string[]) : int =
             describe (depth + 1) ex.InnerException
         if depth = 0 && not (isNull ex.StackTrace) then
           System.Console.Error.WriteLine $"Stack trace:\n{ex.StackTrace}"
-      System.Console.Error.WriteLine "Error starting Darklang CLI:"
+      System.Console.Error.WriteLine "internal error: Darklang CLI could not start:"
       describe 0 e
       1
 
@@ -1123,7 +1125,7 @@ let main (args : string[]) : int =
             | _ -> runCli args
           with e ->
             System.Console.Error.WriteLine
-              $"Error starting Darklang CLI: {e.Message}"
+              $"internal error: Darklang CLI could not start: {e.Message}"
             1),
       LibExecution.HostEvents.threadStackBytes,
       IsBackground = false,

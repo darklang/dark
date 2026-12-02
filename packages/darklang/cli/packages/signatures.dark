@@ -412,7 +412,7 @@ let executeFiltered(
     | [] -> ()
     | names ->
       let shown = Stdlib.String.join(names, ", ")
-      Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint($"Did you mean {shown}?"))
+      printHint($"Did you mean {shown}?")
 
     failed(state)
   else
@@ -438,9 +438,8 @@ let executeFiltered(
 
     Stdlib.printLine(Stdlib.Cli.UI.Colors.hint(summary))
     if hiddenTestItems > 0 then
-      Stdlib.printErrorLine(
-        Stdlib.Cli.UI.Colors.hint(
-          $"{Stdlib.display(hiddenTestItems)} test helpers left out; --include-tests shows them."))
+      printHint(
+        $"{Stdlib.display(hiddenTestItems)} test helpers left out; --include-tests shows them.")
 
     state
 
@@ -527,9 +526,7 @@ let execute(state: AppState, args: List<String>): AppState =
           listing(acc, Some(filter)))
 
     if finalState.exitCode == 0 && Stdlib.Bool.not(parsed.includeTypes) then
-      Stdlib.printErrorLine(
-        Stdlib.Cli.UI.Colors.hint(
-          "Use --types to include type definitions. `view <name>` shows source/docs."))
+      printHint("--types includes type definitions; `dark view <name>` shows source and docs.")
 
     finalState
 

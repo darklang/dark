@@ -186,7 +186,7 @@ test scriptArgumentsAndExitCodes = Instance.withInstance(fun i ->
         [],
         [ "--allow", "env-read HOME" ],
         2,
-        "Flags for `run` go before the name") ]
+        "flags for `run` go before the name") ]
 
   let path = $"{Instance.home(i)}/contract.dark"
   let contract =
@@ -541,9 +541,9 @@ test runtimeChecksUseTheSelectedBranch = Instance.withInstance(fun i ->
       main
       switched
       // `text`: the branch's body is stored once with `String.Display.display`'s.
-      Stdlib.String.trim(rejected)
+      Stdlib.Cli.Tui.Text.stripSgr(Stdlib.String.trim(rejected))
       |> Stdlib.Test.equal(
-        "Error: ScriptChecking.accept's 1st parameter `text` expects String, but got Int64 (7). Try wrapping it with `Stdlib.display`.")
+        "error: ScriptChecking.accept's 1st parameter `text` expects String, but got Int64 (7). Try wrapping it with `Stdlib.display`.")
 
       accepted ]))
 
@@ -557,9 +557,9 @@ test runtimeErrorsDescribePackageArguments = Instance.withInstance(fun i ->
 
   Stdlib.Test.all(
     [ Instance.exitedWith(code, 1, "a runtime error exits nonzero")
-      Stdlib.String.trim(out)
+      Stdlib.Cli.Tui.Text.stripSgr(Stdlib.String.trim(out))
       |> Stdlib.Test.equal(
-        "Error: Darklang.Stdlib.List.length's 1st parameter `list` expects List<_>, but got String (\"not a list\")")
+        "error: Darklang.Stdlib.List.length's 1st parameter `list` expects List<_>, but got String (\"not a list\")")
 
       Instance.doesNotSay(out, "Static type check failed", "no static gate") ]))
 
@@ -707,10 +707,7 @@ test misplacedAllowNoteOnlyOnFailure = Instance.withInstance(fun i ->
   let (code, out) = Instance.ran(i, [ "run", path, "--allow", "env-read HOME" ])
   Stdlib.Test.all(
     [ Instance.exitedWith(code, 0, "succeeds")
-      Instance.doesNotSay(
-        out,
-        "Flags for `run` go before the name",
-        "no note") ]))
+      Instance.doesNotSay(out, "go before the name", "no note") ]))
 
 
 /// The `dark run --allow` rules a function's process denial offers, pasted into a
@@ -842,10 +839,9 @@ test scriptLambdaFramesGiveTheirLines = Instance.withInstance(fun i ->
   let (code, out) = Instance.ran(i, [ "run", path ])
   Stdlib.Test.all(
     [ Instance.exitedWith(code, 1, "boom fails")
-      Instance.says(
-        out,
-        "Script error: Cannot unwrap None\n  in boom\n",
-        "the error, then where")
+      Instance.says(out, "error: Cannot unwrap None", "the error")
+
+      Instance.says(out, "\n  in boom\n", "then where")
 
       Instance.says(
         out,
@@ -1035,14 +1031,18 @@ test failedRunsNameTheirTrace = Cli.Tests.Traces.withTraces(fun i ->
         evalId != "" && evalId != runId,
         "each run left its own trace")
 
-      Instance.says(evalErr, $"dark traces show {evalId}", "eval names it")
+      Instance.says(
+        evalErr,
+        $"hint: dark traces show {evalId}",
+        "eval names it")
+
       Stdlib.Test.equal(
         Stdlib.List.length(Stdlib.String.split(evalErr, evalId)),
         2)
 
       Instance.doesNotSay(evalOut, "trace ", "stdout keeps only the answer")
       Instance.exitedWith(runCode, 1, "the run failed")
-      Instance.says(runErr, $"dark traces show {runId}", "run names it")
+      Instance.says(runErr, $"hint: dark traces show {runId}", "run names it")
       Instance.doesNotSay(
         runOut,
         "trace ",

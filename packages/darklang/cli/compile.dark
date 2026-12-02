@@ -1195,7 +1195,12 @@ let execute(state: AppState, args: List<String>): AppState =
 
     { state with exitCode = output.exitCode }
   | Error(message) ->
-    printErr(message)
+    match Stdlib.String.stripPrefix(message, "Usage: ") with
+    | Some(_) ->
+      printErr("`dark compile` takes a function, `--run <expression>` or `--check <fn>...`.")
+      Stderr.usage(message)
+    | None -> printErr(message)
+
     { state with exitCode = 1 }
 
 

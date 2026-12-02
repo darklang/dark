@@ -18,6 +18,13 @@ let refuse(state: AppState, msg: String): AppState =
   failed(state)
 
 
+/// Print <param problem> as an error with <param usage> under it, and exit 1.
+let refuseUsage(state: AppState, problem: String, usage: String): AppState =
+  printErr(problem)
+  Stderr.usage(usage)
+  failed(state)
+
+
 /// The line to print when the WHOLE list comes back with nothing.
 ///
 /// "no traces found" reads as "nothing ran", and with recording off that is the wrong
@@ -40,9 +47,7 @@ let printRecordingOffHint(): Unit =
   if Tracing.Store.enabled() then
     ()
   else
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.dimText(
-        "  recording is off, so nothing is kept to search: `dark traces record on`"))
+    printHint("recording is off, so nothing is kept to search: `dark traces record on`")
 
 
 /// What to leave out when printing a trace's log. The log is a SEQUENCE of impure calls, in the
@@ -269,8 +274,7 @@ let rootFn(branchId: Uuid, trace: Tracing.Trace): Option<String> =
 let slowNotice(traceId: Uuid): Option<String> =
   if Tracing.Store.enabled() && Stdlib.Cli.Sys.isTerminal(2) then
     let short = Text.shortIdText(Stdlib.display(traceId))
-    Some(
-      Stdlib.Cli.UI.Colors.dimText($"taking more than 1s; follow with: dark traces follow {short}"))
+    Some(View.formatHint($"taking more than 1s; follow with: dark traces follow {short}"))
   else
     None
 
@@ -290,13 +294,9 @@ let printFailedTrace(traceId: Uuid, rerun: Option<String>): Unit =
     then
       let _ = LanguageTools.LocalStore.configSet("trace.offHintShown", today)
       let command = Stdlib.Option.withDefault(rerun, "<command>")
-      Stdlib.printErrorLine(
-        Stdlib.Cli.UI.Colors.dimText($"rerun with a trace: dark --trace {command}"))
-
-      Stdlib.printErrorLine(
-        Stdlib.Cli.UI.Colors.dimText("or record every run: dark traces record on"))
-  | Some(_) ->
-    Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText($"dark traces show {Text.shortIdText(id)}"))
+      printHint($"rerun with a trace: dark --trace {command}")
+      printHint("or record every run: dark traces record on")
+  | Some(_) -> printHint($"dark traces show {Text.shortIdText(id)}")
 
 
 /// <param args> as a shell would need them typed: a word with nothing special in it as it is.
@@ -446,9 +446,16 @@ let execute(state: AppState, args: List<String>): AppState =
       match args with
       | [] -> executeList(state, 50)
       | ["list"] -> executeList(state, 20)
-      | ["list", "--fn"] -> refuse(state, "Usage: traces list --fn <name> [limit] [--json]")
+      | ["list", "--fn"] ->
+        refuseUsage(
+          state,
+          "`--fn` needs a function name.",
+          "Usage: traces list --fn <name> [limit] [--json]")
       | ["list", "--route"] ->
-        refuse(state, "Usage: traces list --route <substring> [limit] [--json]")
+        refuseUsage(
+          state,
+          "`--route` needs a substring.",
+          "Usage: traces list --route <substring> [limit] [--json]")
       | ["list", limitStr] ->
         match Stdlib.Int64.parse(limitStr) with
         | Ok(limit) -> executeList(state, limit)
@@ -476,7 +483,11 @@ let execute(state: AppState, args: List<String>): AppState =
       | ["tail"] -> executeTail(state, None, 1)
       // Flag-without-arg case must precede the `[ "tail", nStr ]` arm
       // (which would otherwise treat "--route" as a malformed N).
-      | ["tail", "--route"] -> refuse(state, "Usage: traces tail [N] --route <substring>")
+      | ["tail", "--route"] ->
+        refuseUsage(
+          state,
+          "`--route` needs a substring.",
+          "Usage: traces tail [N] --route <substring>")
       | ["tail", nStr] ->
         match Stdlib.Int64.parse(nStr) with
         | Ok(n) -> executeTail(state, None, n)
@@ -726,31 +737,73 @@ let execute(state: AppState, args: List<String>): AppState =
       // Focused usage messages for the remaining "flag without arg" cases
       // that don't conflict with positional-catching arms higher up
       // (the list/tail variants are handled inline above).
-      | ["follow", "--route"] -> refuse(state, "Usage: traces follow --route <substring> [--json]")
+      | ["follow", "--route"] ->
+        refuseUsage(
+          state,
+          "`--route` needs a substring.",
+          "Usage: traces follow --route <substring> [--json]")
       // Focused usage messages for arity-1 commands when invoked with no
       // argument. Better than dumping the full multi-page help — the user
       // ran a known command, just forgot the id/path.
-      | ["rerun"] -> refuse(state, "Usage: traces rerun <trace-id>")
+      | ["rerun"] ->
+        refuseUsage(
+          state,
+          "`dark traces rerun` needs a trace id.",
+          "Usage: traces rerun <trace-id>")
       | ["delete"] ->
-        refuse(state, "Usage: traces delete <trace-id> | --all | --keep <N> | --before <duration>")
-      | ["find"] -> refuse(state, "Usage: traces find <pattern> [limit] [--inspect] [--json]")
+        refuseUsage(
+          state,
+          "`dark traces delete` needs a trace id, `--all`, `--keep <N>` or `--before <duration>`.",
+          "Usage: traces delete <trace-id> | --all | --keep <N> | --before <duration>")
+      | ["find"] ->
+        refuseUsage(
+          state,
+          "`dark traces find` needs a pattern.",
+          "Usage: traces find <pattern> [limit] [--inspect] [--json]")
       // Catch any other malformed follow invocation — anything not matched
       // by the earlier specific arms (e.g. `traces follow --fake-arg`).
       | ["follow", ...] ->
-        refuse(state, "Usage: traces follow [<trace> | --route <substring>] [--json]")
+        refuseUsage(
+          state,
+          "`dark traces follow` does not take those arguments.",
+          "Usage: traces follow [<trace> | --route <substring>] [--json]")
       // Catch malformed arity-1 invocations (e.g. `traces rerun <id> --fake-arg`)
       // that the strict-length arms above missed.
-      | ["rerun", ...] -> refuse(state, "Usage: traces rerun <trace-id>")
-      | ["delete", ...] ->
-        refuse(state, "Usage: traces delete <trace-id> | --all | --keep <N> | --before <duration>")
-      | ["tail", ...] -> refuse(state, "Usage: traces tail [N] [--route <substring>]")
-      | ["list", ...] ->
-        refuse(
+      | ["rerun", ...] ->
+        refuseUsage(
           state,
+          "`dark traces rerun` does not take those arguments.",
+          "Usage: traces rerun <trace-id>")
+      | ["delete", ...] ->
+        refuseUsage(
+          state,
+          "`dark traces delete` does not take those arguments.",
+          "Usage: traces delete <trace-id> | --all | --keep <N> | --before <duration>")
+      | ["tail", ...] ->
+        refuseUsage(
+          state,
+          "`dark traces tail` does not take those arguments.",
+          "Usage: traces tail [N] [--route <substring>]")
+      | ["list", ...] ->
+        refuseUsage(
+          state,
+          "`dark traces list` does not take those arguments.",
           "Usage: traces list [limit] | list --fn <substring> [limit] [--json] | list --route <substring> [limit] [--json]")
-      | ["find", ...] -> refuse(state, "Usage: traces find <pattern> [limit] [--inspect] [--json]")
-      | ["hotspots", ...] -> refuse(state, "Usage: traces hotspots [trace-limit] [--json]")
-      | ["stats", ...] -> refuse(state, "Usage: traces stats [limit] [--json]")
+      | ["find", ...] ->
+        refuseUsage(
+          state,
+          "`dark traces find` does not take those arguments.",
+          "Usage: traces find <pattern> [limit] [--inspect] [--json]")
+      | ["hotspots", ...] ->
+        refuseUsage(
+          state,
+          "`dark traces hotspots` does not take those arguments.",
+          "Usage: traces hotspots [trace-limit] [--json]")
+      | ["stats", ...] ->
+        refuseUsage(
+          state,
+          "`dark traces stats` does not take those arguments.",
+          "Usage: traces stats [limit] [--json]")
       | _ ->
         // If the first token isn't a known subcommand, surface that
         // explicitly before dumping help so a typo'd `traces lst` doesn't
@@ -1591,12 +1644,9 @@ let executeReplay(state: AppState, traceID: String): AppState =
   match input with
   | None ->
     printErr($"no kept trace has the id {traceID}, or it has no CLI input to run again")
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.dimText("  inspect the recorded log, or run the original code again"))
-
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.dimText(
-        $"  for a served request, `dark traces show <fn> {Text.shortIdText(traceID)}` shows what it did"))
+    Stderr.note("  inspect the recorded log, or run the original code again")
+    printHint(
+      $"for a served request, `dark traces show <fn> {Text.shortIdText(traceID)}` shows what it did")
 
     failed(state)
   | Some(input) ->

@@ -10,7 +10,8 @@ let execute(state: AppState, args: List<String>): AppState =
   match Stdlib.List.filter(args, fun arg -> arg != "--skip-expressions") with
   | [sourcePath, modulePath] -> ModuleCommand.readAndSave(state, modulePath, sourcePath, mode)
   | _ ->
-    printErr("Usage: import <file|-> <module> [--skip-expressions]")
+    printErr("`dark import` takes a file and a module.")
+    Stderr.line("  usage: dark import <file|-> <module> [--skip-expressions]")
     failed(state)
 
 

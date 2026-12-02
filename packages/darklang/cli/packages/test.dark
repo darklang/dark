@@ -353,7 +353,7 @@ val addUsage = "Usage: test add <location> <body> | <source-file> | - [--descrip
 /// Print why `test add` saved nothing, with its usage, and fail the command.
 let addFailed(state: AppState, message: String): AppState =
   printErr(message)
-  Stdlib.printErrorLine(addUsage)
+  Stderr.usage(addUsage)
   { state with exitCode = 1 }
 
 
@@ -500,15 +500,15 @@ let execute(state: AppState, args: List<String>): AppState =
       printErr("test from-trace was handed no trace id")
       failed(state)
     | Ok(_) ->
-      printErr(
-        "test from-trace takes one trace: `dark traces list 1 | dark test from-trace - <name>`")
-
+      printErr("test from-trace takes one trace.")
+      printHint("`dark traces list 1 | dark test from-trace - <name>` hands it the newest")
       failed(state)
     | Error(e) ->
       printErr(e)
       failed(state)
   | ["from-trace", ...] ->
-    printErr("Usage: test from-trace <trace> <name>   (`-` reads the trace id from stdin)")
+    printErr("`dark test from-trace` takes a trace and a test name.")
+    Stderr.usage("Usage: test from-trace <trace> <name>   (`-` reads the trace id from stdin)")
     failed(state)
   | ["run", ...runArgs] -> runTests(state, runArgs)
   | ["count", ...countArgs] -> countTests(state, countArgs)
@@ -537,14 +537,14 @@ let runTests(state: AppState, args: List<String>): AppState =
   match parseRunOptions(defaults, args) with
   | Error(message) ->
     printErr(message)
-    Stdlib.printErrorLine(usage)
+    Stderr.usage(usage)
     { state with exitCode = 1 }
   | Ok(options) when Stdlib.List.any(options.filters, isScript) ->
     match options.filters with
     | [path] -> runScriptTests(state, options, path)
     | _ ->
       printErr("test run takes one script, or test names and modules, not both")
-      Stdlib.printErrorLine(usage)
+      Stderr.usage(usage)
       { state with exitCode = 1 }
   | Ok(options) ->
     let seed = Stdlib.Option.withDefault(options.seed, freshSeed())
@@ -1198,7 +1198,7 @@ let countTests(state: AppState, args: List<String>): AppState =
 
   let badArgs(message: String): AppState =
     printErr(message)
-    Stdlib.printErrorLine(usage)
+    Stderr.usage(usage)
     { state with exitCode = 1 }
 
   match rest with

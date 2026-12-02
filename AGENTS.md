@@ -295,6 +295,29 @@ rule. Every primitive still needs a real Dark caller; unused primitives are remo
    that before `execute` runs and refuses anything else with exit 1, so `execute` never sees an
    unknown flag or a word too many and does not check for them itself.
 
+### Errors, warnings and hints on stderr
+
+A problem says so in words, so a log or colour-stripped output still shows it. Use the
+helpers in `cli/core.dark`; never write the prefix yourself:
+
+- `printErr` -> `error: <one sentence>`: the command could not do what was asked.
+- `printWarning` -> `warning: ...`: it did, but something deserves a look.
+- `printHint` -> `  hint: ...`: a line that says what to run next. Anything else under an
+  error (detail, a list, the rest of a sentence) is a plain `Stderr.note`; progress stays
+  unmarked.
+- `Stderr.usage(usage)` prints a command's `Usage:` text as `  usage: dark ...`, under the
+  error that says what was wrong.
+
+```
+error: no branch "zzznope".
+  hint: `dark branches` lists them.
+warning: Foo.bar is deprecated. Use Foo.baz instead.
+```
+
+F# that writes to stderr directly spells the same prefixes. A test
+(`backend/tests/Tests/MessageShape.Tests.fs`) fails on a literal `"Error:"`, `"Warning:"`,
+`"Hint:"` or `"Usage:"` printed under `packages/darklang/cli`.
+
 ## Style
 
 `///` for doc comments on types, DU cases and fns, in both F# and Dark. `//` for inline

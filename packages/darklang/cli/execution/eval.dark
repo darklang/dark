@@ -189,7 +189,7 @@ let executeUnder(
           state
         | Ok(None) -> state
         | Error(message) ->
-          Stdlib.printErrorLine($"Error: {message}")
+          Stdlib.printErrorLine(message)
           let rerun =
             match args with
             | ["-"] -> None

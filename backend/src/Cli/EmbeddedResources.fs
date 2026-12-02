@@ -97,7 +97,7 @@ let writeCompiler (target : string) : int =
         File.Move(partial, target, true)
         0
       with e ->
-        eprintfn $"{e.Message}"
+        eprintfn $"error: {e.Message}"
         1
     finally
       if File.Exists partial then File.Delete partial
@@ -239,7 +239,7 @@ let private reseedFromEmbedded (dbPath : string) : bool * List<HeldBinding> =
 
   let failed (e : exn) : bool =
     System.Console.Error.WriteLine(
-      $"could not top up the package store: {e.Message}"
+      $"warning: could not top up the package store: {e.Message}"
     )
     false
 
@@ -553,7 +553,7 @@ let extract () : Extracted =
           cmd.ExecuteNonQuery() |> ignore<int>
         with e ->
           System.Console.Error.WriteLine(
-            $"could not record which ops came from this build: {e.Message}"
+            $"warning: could not record which ops came from this build: {e.Message}"
           )
 
         let readmePath = Path.Combine(darklangDir, "README.md")

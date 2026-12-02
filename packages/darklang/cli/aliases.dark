@@ -282,11 +282,11 @@ let executeAdd(state: AppState, name: String, fnName: String): AppState =
             printOk($"{name} -> {describe(target)}  ({file})")
             match target with
             | Follows(qualifiedName) ->
-              printHint($"  it follows {qualifiedName}, so edits on main show up")
-            | Script(_) -> printHint("  it runs the file as it is each time, so edits show up")
+              Stderr.note($"  it follows {qualifiedName}, so edits on main show up")
+            | Script(_) -> Stderr.note("  it runs the file as it is each time, so edits show up")
 
             if Stdlib.Bool.not(onPath(dir, path)) then
-              printHint($"  {dir} isn't on your PATH yet; `dark install` puts it there")
+              printHint($"{dir} isn't on your PATH yet; `dark install` puts it there")
 
             state
 
@@ -366,7 +366,7 @@ let executeList(state: AppState): AppState =
     match list(dir) with
     | [] ->
       printOk("no aliases yet.")
-      printHint("  dark alias add <name> <fn>   run a fn of yours from any terminal")
+      printHint("`dark alias add <name> <fn>` runs a fn of yours from any terminal.")
       state
     | aliases ->
       let checked =
@@ -385,7 +385,7 @@ let executeList(state: AppState): AppState =
         |> Stdlib.List.length
 
       if broken > 0 then
-        printHint("  ! won't run as it is; `dark alias add` it again, or `dark alias rm` it")
+        Stderr.note("  ! won't run as it is; `dark alias add` it again, or `dark alias rm` it")
 
       state
 
@@ -434,7 +434,7 @@ let executeRemove(state: AppState, name: String): AppState =
     let file = $"{dir}/{name}"
     if Stdlib.Bool.not(validName(name)) || Stdlib.Option.isNone(read(file)) then
       printErr($"no alias named {name}.")
-      printHint("  `dark alias ls` lists them.")
+      printHint("`dark alias ls` lists them.")
       failed(state)
     else
       match Stdlib.Cli.File.delete(file) with
@@ -448,7 +448,7 @@ let executeRemove(state: AppState, name: String): AppState =
 
 let notAForm(state: AppState, args: List<String>): AppState =
   printErr($"""`dark alias {Stdlib.String.join(args, " ")}` isn't a form of this command.""")
-  printHint("  dark alias | dark alias add <name> <fn> | dark alias rm <name>|--all")
+  Stderr.usage("dark alias | dark alias add <name> <fn> | dark alias rm <name>|--all")
   failed(state)
 
 

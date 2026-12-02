@@ -202,7 +202,7 @@ let exitIfOutOfMemory (ex : exn) : unit =
     if System.Threading.Interlocked.Exchange(&exitingForMemory, 1) = 0 then
       try
         System.Console.Error.WriteLine
-          "dark ran out of memory and stopped; whatever it was doing did not finish. Free some memory, or use a machine with more, and run it again."
+          "error: dark ran out of memory and stopped; whatever it was doing did not finish. Free some memory, or use a machine with more, and run it again."
       with _ ->
         ()
     exit 4

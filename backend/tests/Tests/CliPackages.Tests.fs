@@ -1471,7 +1471,7 @@ let sub(x: Int64, y: Int64): Int64 = x - y
           shows
             state
             [ "run"; "Tests.RunFn.sub"; "1"; "2" ]
-            "Tests.RunFn.sub takes (x: Int64, y: Int64); `run` passes the words as a List<String>. Call it with: dark eval 'Tests.RunFn.sub(…)'"
+            "Tests.RunFn.sub takes (x: Int64, y: Int64); `run` passes the words as a List<String>.\n  hint: call it with: dark eval 'Tests.RunFn.sub(…)'"
             "other parameters are refused with the signature"
         do!
           exits

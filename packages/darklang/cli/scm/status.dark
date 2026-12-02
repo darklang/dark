@@ -65,9 +65,8 @@ let executePretty(state: AppState): AppState =
 
     // Nothing in a clean tree is yours, so say the constraints stand on their own.
     if s.constraints > 0 then
-      Stdlib.printErrorLine(
-        Stdlib.Cli.UI.Colors.hint(
-          $"""  {Text.plural(s.constraints, "standing constraint")} in the store -> `dark constraints`"""))
+      printHint(
+        $"""{Text.plural(s.constraints, "standing constraint")} in the store: `dark constraints`""")
   else
     let parts =
       Stdlib.List.concat(
@@ -100,13 +99,11 @@ let executePretty(state: AppState): AppState =
       printOk(
         $"""draft: {Text.plural(s.ops, "op")}, no changed names (no new version: restores, deprecations, docs, acks)""")
 
-      Stdlib.printErrorLine(
-        Stdlib.Cli.UI.Colors.hint("  -> `dark commit` to review + commit (it asks first)"))
+      printHint("`dark commit` to review + commit (it asks first)")
     else
       printOk($"""draft: {Stdlib.String.join(parts, ", ")}""")
 
-    if s.conflicts > 0 then
-      Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint("  -> `dark conflicts` to review them"))
+    if s.conflicts > 0 then printHint("`dark conflicts` to review them")
 
     // Split what this draft caused from what was already there: on a store with standing
     // constraints, one number reads as "your edit broke N things".
@@ -117,15 +114,13 @@ let executePretty(state: AppState): AppState =
         else
           $"{Stdlib.display(s.constraintsFromDraft)} from this draft"
 
-      Stdlib.printErrorLine(
-        Stdlib.Cli.UI.Colors.hint(
-          $"""  {Text.plural(s.constraints, "constraint")} outstanding, {mine} -> `dark constraints`"""))
+      printHint(
+        $"""{Text.plural(s.constraints, "constraint")} outstanding, {mine}: `dark constraints`""")
 
     if s.changed > 0 || s.removed > 0 then
       // "it asks first": to a git reflex, commit is the one verb you do not run to look, and the
       // review screen is exactly where the names this line withholds live.
-      Stdlib.printErrorLine(
-        Stdlib.Cli.UI.Colors.hint("  -> `dark commit` to review + commit (it asks first)"))
+      printHint("`dark commit` to review + commit (it asks first)")
 
   // Store health, reported here rather than behind a verb: a check you have to remember to run is a check
   // nobody runs. Silent when the store is fine, which is almost always. On stderr, as a warning: the
@@ -133,8 +128,8 @@ let executePretty(state: AppState): AppState =
   match SCM.StoreHealth.problems() with
   | [] -> ()
   | problems ->
-    printErr("store problems:")
-    problems |> Stdlib.List.iter(fun p -> printErr($"  {p.text}"))
+    printWarning("store problems:")
+    problems |> Stdlib.List.iter(fun p -> Stderr.line($"  {p.text}"))
 
     // Two different remedies, and offering the wrong one is worse than offering none: a reload is a full
     // rebuild, and someone who runs it against a damaged LOG spends it to watch the same line come back.
