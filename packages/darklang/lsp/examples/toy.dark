@@ -62,5 +62,5 @@ let server(): Server<Unit, Parsed> =
             completion = Some(Completion { triggers = [], items = names, resolve = None }) } }
 
 
-let main(_args: List<String>): Int64 =
+let main(_args: List<String>): UInt8 =
   run(server())

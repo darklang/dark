@@ -78,7 +78,7 @@ let server(live: Bool): Lsp.Server<State, Analysis.Analysis> =
           Lsp.Wake { on = Stdlib.Host.EventSpec.Timer(idleCheckMs), run = idle } ] }
 
 
-let run(live: Bool): Int64 =
+let run(live: Bool): UInt8 =
   Lsp.run(server(live))
 
 

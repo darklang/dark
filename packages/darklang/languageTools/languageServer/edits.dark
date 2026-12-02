@@ -36,7 +36,7 @@ let save(branchId: Uuid, uri: String, text: String): Json =
             state,
             "/" + Stdlib.String.join(path, "."),
             text,
-            Cli.Packages.ModuleCommand.SaveMode.Module)))
+            Cli.Packages.ModuleCommand.SaveMode.Import)))
     | None -> None
 
   match outcome with

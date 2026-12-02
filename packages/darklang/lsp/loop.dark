@@ -28,7 +28,7 @@ type Loop<'s, 'a> =
     shuttingDown: Bool
 
     /// `exit` came, or stdin ended: the exit code to stop with.
-    stopped: Option<Int64> }
+    stopped: Option<UInt8> }
 
 
 /// How long typing must pause before the changed documents are analysed.
@@ -88,7 +88,7 @@ let reply(id: JsonRpc.Id, result: Result<Json, JsonRpc.Error>): Unit =
   send(JsonRpc.Message.Response(Some(id), result))
 
 
-let turn(server: Server<'s, 'a>, loop: Loop<'s, 'a>): Int64 =
+let turn(server: Server<'s, 'a>, loop: Loop<'s, 'a>): UInt8 =
   match loop.stopped with
   | Some(code) -> code
   | None -> turn(server, wake(server, loop))

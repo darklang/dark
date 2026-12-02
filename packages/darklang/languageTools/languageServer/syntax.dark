@@ -63,7 +63,7 @@ let children(n: Node): List<Node> =
     | ERecordUpdate(_, record, updates, _, _, _) ->
       Stdlib.List.prepend(Stdlib.List.map(updates, fun((_, _, e)) -> Node.E(e)), Node.E(record))
     | EEnum(_, _, _, fields, _) -> exprs(fields)
-    | ELet(_, _, value, body, _, _) -> [ Node.E(value), Node.E(body) ]
+    | ELet(_, _, _, value, body, _, _) -> [ Node.E(value), Node.E(body) ]
     | EUnwrap(_, inner, _) -> [ Node.E(inner) ]
     | ERecordFieldAccess(_, inner, _, _) -> [ Node.E(inner) ]
     | EIf(_, cond, thenExpr, elseExpr, _, _, _) ->
@@ -234,7 +234,7 @@ let walk(env: List<(String * Range)>, n: Node): List<Occurrence> =
 
   match n with
   | E(EVariable(r, name)) -> use(r, name)
-  | E(ELet(_, pat, value, body, _, _)) ->
+  | E(ELet(_, pat, _, value, body, _, _)) ->
     Stdlib.List.concat(walk(env, Node.E(value)), scoped(letBinds(pat), [ Node.E(body) ]))
   | E(ELambda(_, pats, body, _, _)) ->
     scoped(
@@ -309,7 +309,7 @@ let scopeIn(
     if inside(c) then scopeIn(inner, c, line, character) else env
 
   match n with
-  | E(ELet(_, pat, value, body, _, _)) ->
+  | E(ELet(_, pat, _, value, body, _, _)) ->
     if inside(Node.E(value)) then
       scopeIn(env, Node.E(value), line, character)
     else
@@ -390,7 +390,7 @@ let bindsIn(n: Node): List<(String * Range * Hint)> =
       Hint.Shows)
 
   match n with
-  | E(ELet(_, pat, value, body, _, _)) ->
+  | E(ELet(_, pat, _, value, body, _, _)) ->
     Stdlib.List.flatten(
       [ bindsIn(Node.E(value)), tagged(letBinds(pat), Hint.Shows), bindsIn(Node.E(body)) ])
   | E(ELambda(_, pats, body, _, _)) -> Stdlib.List.concat(lambda(pats), bindsIn(Node.E(body)))

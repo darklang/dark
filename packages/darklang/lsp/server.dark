@@ -241,6 +241,6 @@ module Code =
 
 /// Serve the editor on stdin and stdout until it goes. The exit code is 0 after `shutdown` then
 /// `exit`, and 1 when the editor left without `shutdown`, as the protocol says.
-let run(server: Server<'s, 'a>): Int64 =
+let run(server: Server<'s, 'a>): UInt8 =
   log($"{server.name} language server started")
   Loop.turn(server, Loop.start(server))
