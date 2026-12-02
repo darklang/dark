@@ -399,12 +399,20 @@ let sameLiteral(a: ProgramTypes.MatchPattern, b: ProgramTypes.MatchPattern): Boo
   | MPUInt16(_, x), MPUInt16(_, y) -> x == y
   | MPInt32(_, x), MPInt32(_, y) -> x == y
   | MPUInt32(_, x), MPUInt32(_, y) -> x == y
-  | MPInt64(_, x), MPInt64(_, y) -> x == y
+  | (MPInt64(_, x), MPInt64(_, y))
+  | (MPInt64(_, x), MPInt64Suffixed(_, y))
+  | (MPInt64Suffixed(_, x), MPInt64(_, y))
+  | (MPInt64Suffixed(_, x), MPInt64Suffixed(_, y)) ->
+    x == y
   | MPUInt64(_, x), MPUInt64(_, y) -> x == y
   | MPInt128(_, x), MPInt128(_, y) -> x == y
   | MPUInt128(_, x), MPUInt128(_, y) -> x == y
   | MPBigInt(_, x), MPBigInt(_, y) -> x == y
-  | MPFloat64(_, s1, w1, f1), MPFloat64(_, s2, w2, f2) -> s1 == s2 && w1 == w2 && f1 == f2
+  | (MPFloat64(_, s1, w1, f1), MPFloat64(_, s2, w2, f2))
+  | (MPFloat64(_, s1, w1, f1), MPFloat64Suffixed(_, s2, w2, f2))
+  | (MPFloat64Suffixed(_, s1, w1, f1), MPFloat64(_, s2, w2, f2))
+  | (MPFloat64Suffixed(_, s1, w1, f1), MPFloat64Suffixed(_, s2, w2, f2)) ->
+    s1 == s2 && w1 == w2 && f1 == f2
   | MPFloat32(_, s1, w1, f1), MPFloat32(_, s2, w2, f2) -> s1 == s2 && w1 == w2 && f1 == f2
   | MPDecimal(_, x), MPDecimal(_, y) -> x == y
   | MPChar(_, x), MPChar(_, y) -> x == y

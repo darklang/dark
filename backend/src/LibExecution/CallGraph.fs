@@ -219,7 +219,8 @@ let private analyzeWith
   let rec walk env argsInScope expr =
     let visit = walk env argsInScope
     match expr with
-    | PT.EInt64(_, n) -> Argument.Int64 n
+    | PT.EInt64(_, n)
+    | PT.EInt64Suffixed(_, n) -> Argument.Int64 n
     // A bare number the save gave a smaller type is the same number.
     | PT.EInt8(_, n) -> Argument.Int64(int64 n)
     | PT.EUInt8(_, n) -> Argument.Int64(int64 n)

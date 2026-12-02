@@ -311,6 +311,9 @@ let writeMatchPattern (w : BinaryWriter) (pattern : PT.MatchPattern) =
   | PT.MPInt64(_id, value) ->
     w.Write 2uy
     w.Write value
+  | PT.MPInt64Suffixed(_id, value) ->
+    w.Write 26uy
+    w.Write value
   | PT.MPUInt64(_id, value) ->
     w.Write 3uy
     w.Write value
@@ -349,6 +352,11 @@ let writeMatchPattern (w : BinaryWriter) (pattern : PT.MatchPattern) =
     Common.String.write w value
   | PT.MPFloat64(_id, sign, whole, fractional) ->
     w.Write 15uy
+    PTC.Sign.write w sign
+    Common.String.write w whole
+    Common.String.write w fractional
+  | PT.MPFloat64Suffixed(_id, sign, whole, fractional) ->
+    w.Write 27uy
     PTC.Sign.write w sign
     Common.String.write w whole
     Common.String.write w fractional
@@ -462,6 +470,9 @@ let writeExpr (mode : HashRefMode) (w : BinaryWriter) (expr : PT.Expr) =
   | PT.EInt64(_id, value) ->
     w.Write 0uy
     w.Write value
+  | PT.EInt64Suffixed(_id, value) ->
+    w.Write 40uy
+    w.Write value
   | PT.EUInt64(_id, value) ->
     w.Write 1uy
     w.Write value
@@ -500,6 +511,11 @@ let writeExpr (mode : HashRefMode) (w : BinaryWriter) (expr : PT.Expr) =
     Common.String.write w value
   | PT.EFloat64(_id, sign, whole, fractional) ->
     w.Write 13uy
+    PTC.Sign.write w sign
+    Common.String.write w whole
+    Common.String.write w fractional
+  | PT.EFloat64Suffixed(_id, sign, whole, fractional) ->
+    w.Write 41uy
     PTC.Sign.write w sign
     Common.String.write w whole
     Common.String.write w fractional

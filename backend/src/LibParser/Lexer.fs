@@ -135,6 +135,10 @@ let unescape (source : string) : string =
 let hasInvalidEscape (content : string) : bool =
   if not (content.Contains '\\') then false else badEscapeFrom content 0
 
+/// What a number too big for a bare literal needs: the bare form is read as an Int64 first.
+let bareNumberPastInt64 =
+  "a number past Int64 takes its type's suffix: u64, s128, u128 or z"
+
 // The scanners below are tail-recursive, so they compile to loops: no mutable, and no
 // allocation.
 
@@ -675,6 +679,8 @@ let tokenize
       match tryParse digits with
       | true, value -> Some(Ok(token value))
       | _ when digits = minMagnitude -> Some(Ok(token minValue))
+      | _ when suffix = "" ->
+        Some(Error $"out of range for Int64: {digits}; {bareNumberPastInt64}")
       | _ -> Some(Error $"out of range for {typeName}: {digits}{suffix}")
     match suffix with
     | ""

@@ -690,7 +690,7 @@ test numberLiterals =
 
       golden(
         "18446744073709551616",
-        [ "out of range for Int64: 18446744073709551616" ])
+        [ "out of range for Int64: 18446744073709551616; a number past Int64 takes its type's suffix: u64, s128, u128 or z" ])
 
       clean("18446744073709551615u")
       clean("-9223372036854775808s64") ])

@@ -81,6 +81,64 @@ let integerRange(t: Model.Ty): Option<(Int64 * Int64)> =
   | _ -> None
 
 
+/// Whether <param f> keeps every digit of <param whole>.<param fraction>, as the parser asks of
+/// `1.5f32`: within half a unit of the last digit, a tie going to an even last digit, and not
+/// zero unless the digits are.
+let float32Keeps(f: Float32, whole: String, fraction: String): Bool =
+  // Every BigInt is built from an Int64: a reload runs this before its bare numbers are typed,
+  // and the formatter would drop a `z` that the save doesn't need.
+  let big(n: Int64): BigInt = Stdlib.BigInt.fromInt64(n)
+  let power(base: Int64, n: Int64): BigInt =
+    Stdlib.List.fold(Stdlib.List.range(1, n), big(1), fun(acc, _) -> acc * big(base))
+
+  // The zeros ending a whole number were not written: `3.4e38` comes here as 34 and 37 zeros.
+  let trimmed(digits: BigInt, place: Int64): (BigInt * Int64) =
+    if digits != big(0) && digits % big(10) == big(0) then
+      trimmed(digits / big(10), place + 1)
+    else
+      (digits, place)
+
+  let written =
+    match Stdlib.BigInt.parse(fraction) with
+    | Ok(n) when n == big(0) ->
+      Stdlib.BigInt.parse(whole) |> Stdlib.Result.map(fun w -> trimmed(w, 0))
+    | _ ->
+      Stdlib.BigInt.parse(whole + fraction)
+      |> Stdlib.Result.map(fun d -> (d, 0 - Stdlib.String.length(fraction)))
+
+  match written with
+  | Error(_) -> true
+  | Ok((digits, place)) ->
+    // f is significand * 2^exponent exactly
+    let bits = Stdlib.UInt32.toInt64(Stdlib.Float32.toBits(f)) % 2147483648
+    let biased = bits / 8388608
+    let (significand, exponent) =
+      if biased == 0 then
+        (bits % 8388608, -149)
+      else
+        (bits % 8388608 + 8388608, biased - 150)
+
+    // f is numerator / denominator, the digits are digits * 10^place: both over one denominator
+    let (numerator, denominator) =
+      if exponent >= 0 then
+        (big(significand) * power(2, exponent), big(1))
+      else
+        (big(significand), power(2, 0 - exponent))
+
+    let (numerator, digitsOver, unit) =
+      if place >= 0 then
+        (numerator, digits * power(10, place) * denominator, power(10, place) * denominator)
+      else
+        (numerator * power(10, 0 - place), digits * denominator, denominator)
+
+    let gap = numerator - digitsOver
+    let twice = (if gap < big(0) then big(0) - gap else gap) * big(2)
+    if digits != big(0) && numerator == big(0) then
+      false
+    else
+      twice < unit || twice == unit && digits % big(2) == big(0)
+
+
 /// The largest value of an integer type, written out.
 let integerMax(t: Model.Ty): String =
   match t with

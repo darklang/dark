@@ -2445,17 +2445,24 @@ let literal(
         let written = $"{minus}{whole}.{fraction}"
         // Not `Float32.checkedParse`: a reload runs this on the stdlib before its own numbers
         // are typed, and `Float32.isFinite` has one.
-        let finite =
-          match Stdlib.Float32.parse(written) with
-          | Ok(f) ->
-            let d = Stdlib.Float32.toFloat64(f)
-            d - d == 0.0
-          | Error(_) -> false
-
-        if finite then
-          Some(took(s))
-        else
-          Some(outOfRange(written, "-3.4028235e38", "3.4028235e38"))
+        match Stdlib.Float32.parse(written) with
+        | Ok(f) ->
+          let d = Stdlib.Float32.toFloat64(f)
+          if d - d != 0.0 then
+            Some(outOfRange(written, "-3.4028235e38", "3.4028235e38"))
+          else if Types.float32Keeps(f, whole, fraction) then
+            Some(took(s))
+          else
+            Some(
+              addFinding(
+                s,
+                Types.definiteError(
+                  IssueCode.NumberOutOfRange,
+                  nodeId,
+                  some(subject),
+                  none(),
+                  Context.NumberLosesDigits(written, Stdlib.display(f)))))
+        | Error(_) -> Some(outOfRange(written, "-3.4028235e38", "3.4028235e38"))
       | _ -> Some(unify(s, nodeId, site, subject, Model.Ty.TFloat64))
 
 

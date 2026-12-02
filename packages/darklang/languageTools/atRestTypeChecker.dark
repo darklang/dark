@@ -356,6 +356,9 @@ type Context =
   /// A bare number, as written, and the smallest and largest values of the type it was given
   | NumberOutOfRange(value: String, min: String, max: String)
 
+  /// A bare number, as written, and the Float32 it would round to: not every digit written
+  | NumberLosesDigits(value: String, rounded: String)
+
 
 type Issue =
   { code: IssueCode
@@ -844,6 +847,7 @@ let contextToStringWith(
   | BitwiseNotOperandNotInteger -> "Bitwise NOT requires an integer operand"
   | CheckerUnavailable(detail) -> $"The at-rest checker could not run: {detail}"
   | NumberOutOfRange(value, min, max) -> $"`{value}` doesn't fit ({min} to {max})"
+  | NumberLosesDigits(value, rounded) -> $"`{value}` would be {rounded}"
   | TraitNeeded(traitHash, method) ->
     let traitName =
       match customTypeName(traitHash) with
@@ -1050,6 +1054,8 @@ let issueToStringWith(customTypeName: ProgramTypes.Hash -> Option<String>, issue
       $"{typ} can't be negative: `{value}`"
     else
       $"`{value}` doesn't fit in {typ} ({min} to {max})"
+  | NumberLosesDigits(value, rounded), _, _ ->
+    $"`{value}` would be {rounded} as a Float32, losing digits written"
   | EnumRequiredForPattern, InvalidPattern, _ when Stdlib.Option.isSome(issue.expected) ->
     let matched =
       issue.expected

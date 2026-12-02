@@ -171,6 +171,8 @@ type MatchPattern =
 
   | MPFloat64(Range, Sign, String, String)
 
+  | MPFloat64Suffixed(Range, Sign, String, String)
+
   | MPFloat32(Range, Sign, String, String)
 
   | MPDecimal(Range, Decimal)
@@ -307,6 +309,9 @@ type Expr =
   | EBigInt(Range, intPart: Range * BigInt)
 
   | EFloat64(Range, Sign, String, String)
+
+  /// `1.5f64`; a bare `1.5` is `EFloat64`
+  | EFloat64Suffixed(Range, Sign, String, String)
 
   | EFloat32(Range, Sign, String, String)
 
@@ -454,6 +459,7 @@ module Expr =
     | EUInt128(range, _, _) -> range
     | EBigInt(range, _) -> range
     | EFloat64(range, _, _, _) -> range
+    | EFloat64Suffixed(range, _, _, _) -> range
     | EFloat32(range, _, _, _) -> range
     | EDecimal(range, _) -> range
     | EString(range, _, _, _, _) -> range

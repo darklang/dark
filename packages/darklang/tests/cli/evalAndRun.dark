@@ -1077,6 +1077,23 @@ test bareNumbersTakeTheirSlotsType = Instance.withInstance(fun i ->
         "and the message says why") ]))
 
 
+/// An annotated let is checked even in a single expression: nothing at run time would notice
+/// `let x: String = 1`.
+test evalChecksLetAnnotations = Instance.withInstance(fun i ->
+  let (code, out) = Instance.ran(i, [ "eval", "let x: String = 1 in x" ])
+  Stdlib.Test.all(
+    [ prints(i, [ "eval", "let x: UInt8 = 5 in x" ], "5u8")
+      Instance.exitedWith(
+        code,
+        1,
+        "a value that isn't the annotated type is refused")
+
+      Instance.says(
+        out,
+        "In the annotated let: expected String, got Int64",
+        "and the message says why") ]))
+
+
 /// A script's own fn gives a bare number its return type, as a saved fn does.
 test scriptFnsTypeTheirBareNumbers = Instance.withInstance(fun i ->
   let path = script(i, "sized.dark", "let f(): UInt8 = 7\nf()")

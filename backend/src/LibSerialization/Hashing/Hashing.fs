@@ -241,6 +241,7 @@ module Hashing =
     // leaves / no Expr children / no bound names: unchanged
     | PT.EBigInt _
     | PT.EInt64 _
+    | PT.EInt64Suffixed _
     | PT.EUInt64 _
     | PT.EInt8 _
     | PT.EUInt8 _
@@ -253,6 +254,7 @@ module Hashing =
     | PT.EBool _
     | PT.EChar _
     | PT.EFloat64 _
+    | PT.EFloat64Suffixed _
     | PT.EFloat32 _
     | PT.EDecimal _
     | PT.EUnit _

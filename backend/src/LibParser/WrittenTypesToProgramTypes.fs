@@ -250,11 +250,13 @@ let matchPatternID (p : PT.MatchPattern) : id =
   | PT.MPInt32(id, _)
   | PT.MPUInt32(id, _)
   | PT.MPInt64(id, _)
+  | PT.MPInt64Suffixed(id, _)
   | PT.MPUInt64(id, _)
   | PT.MPInt128(id, _)
   | PT.MPUInt128(id, _)
   | PT.MPBigInt(id, _)
   | PT.MPFloat64(id, _, _, _)
+  | PT.MPFloat64Suffixed(id, _, _, _)
   | PT.MPFloat32(id, _, _, _)
   | PT.MPDecimal(id, _)
   | PT.MPChar(id, _)
@@ -295,6 +297,8 @@ module MatchPattern =
     | WT.MPEnum(_, _, (_, caseName), fieldPats) ->
       let (finalContext, convertedPats) = fieldPats |> foldMapContext toPT context
       (finalContext, PT.MPEnum(gid (), caseName, convertedPats))
+    | WT.MPInt64(_, (_, i), suffix) when suffix.start <> suffix.end_ ->
+      (context, PT.MPInt64Suffixed(gid (), i))
     | WT.MPInt64(_, (_, i), _) -> (context, PT.MPInt64(gid (), i))
     | WT.MPUInt64(_, (_, i), _) -> (context, PT.MPUInt64(gid (), i))
     | WT.MPInt8(_, (_, i), _) -> (context, PT.MPInt8(gid (), i))
@@ -326,6 +330,9 @@ module MatchPattern =
        ))
     | WT.MPFloat64(_, neg, w, f) ->
       (context, PT.MPFloat64(gid (), (if neg then Negative else Positive), w, f))
+    | WT.MPFloat64Suffixed(_, neg, w, f) ->
+      (context,
+       PT.MPFloat64Suffixed(gid (), (if neg then Negative else Positive), w, f))
     | WT.MPFloat32(_, neg, w, f) ->
       (context, PT.MPFloat32(gid (), (if neg then Negative else Positive), w, f))
     | WT.MPDecimal(_, d) -> (context, PT.MPDecimal(gid (), d))
@@ -460,6 +467,8 @@ module Expr =
          | Some(_, s) -> String.normalize s
          | None -> "")
       )
+    | WT.EInt64(_, (_, num), suffix) when suffix.start <> suffix.end_ ->
+      PT.EInt64Suffixed(gid (), num)
     | WT.EInt64(_, (_, num), _) -> PT.EInt64(gid (), num)
     | WT.EUInt64(_, (_, num), _) -> PT.EUInt64(gid (), num)
     | WT.EInt8(_, (_, num), _) -> PT.EInt8(gid (), num)
@@ -479,6 +488,13 @@ module Expr =
       PT.EString(gid (), segments)
     | WT.EFloat64(_, neg, whole, fraction) ->
       PT.EFloat64(gid (), (if neg then Negative else Positive), whole, fraction)
+    | WT.EFloat64Suffixed(_, neg, whole, fraction) ->
+      PT.EFloat64Suffixed(
+        gid (),
+        (if neg then Negative else Positive),
+        whole,
+        fraction
+      )
     | WT.EFloat32(_, neg, whole, fraction) ->
       PT.EFloat32(gid (), (if neg then Negative else Positive), whole, fraction)
     | WT.EDecimal(_, d) -> PT.EDecimal(gid (), d)

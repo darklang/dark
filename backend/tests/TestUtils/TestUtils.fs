@@ -736,12 +736,18 @@ module Expect =
       | EInt32(_, v), EInt32(_, v') -> check path v v'
       | EUInt32(_, v), EUInt32(_, v') -> check path v v'
       | EInt64(_, v), EInt64(_, v') -> check path v v'
+      | EInt64Suffixed(_, v), EInt64Suffixed(_, v') -> check path v v'
       | EUInt64(_, v), EUInt64(_, v') -> check path v v'
       | EInt128(_, v), EInt128(_, v') -> check path v v'
       | EUInt128(_, v), EUInt128(_, v') -> check path v v'
       | EBigInt(_, v), EBigInt(_, v') -> check path v v'
 
       | EFloat64(_, sign, whole, part), EFloat64(_, sign', whole', part') ->
+        check path sign sign'
+        check path whole whole'
+        check path part part'
+      | EFloat64Suffixed(_, sign, whole, part),
+        EFloat64Suffixed(_, sign', whole', part') ->
         check path sign sign'
         check path whole whole'
         check path part part'
@@ -866,6 +872,7 @@ module Expect =
       | EInt32 _, _
       | EUInt32 _, _
       | EInt64 _, _
+      | EInt64Suffixed _, _
       | EUInt64 _, _
       | EInt128 _, _
       | EUInt128 _, _
@@ -877,6 +884,7 @@ module Expect =
       | EValue _, _
       | EBool _, _
       | EFloat64 _, _
+      | EFloat64Suffixed _, _
       | EFloat32 _, _
       | EDecimal _, _
       | ELet _, _

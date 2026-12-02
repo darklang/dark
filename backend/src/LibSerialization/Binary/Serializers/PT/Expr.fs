@@ -145,6 +145,10 @@ module MatchPattern =
       w.Write 2uy
       w.Write id
       w.Write value
+    | MPInt64Suffixed(id, value) ->
+      w.Write 26uy
+      w.Write id
+      w.Write value
     | MPUInt64(id, value) ->
       w.Write 3uy
       w.Write id
@@ -195,6 +199,12 @@ module MatchPattern =
       String.write w value
     | MPFloat64(id, sign, whole, fractional) ->
       w.Write 15uy
+      w.Write id
+      Sign.write w sign
+      String.write w whole
+      String.write w fractional
+    | MPFloat64Suffixed(id, sign, whole, fractional) ->
+      w.Write 27uy
       w.Write id
       Sign.write w sign
       String.write w whole
@@ -266,6 +276,10 @@ module MatchPattern =
       let id = r.ReadUInt64()
       let value = r.ReadInt64()
       MPInt64(id, value)
+    | 26uy ->
+      let id = r.ReadUInt64()
+      let value = r.ReadInt64()
+      MPInt64Suffixed(id, value)
     | 3uy ->
       let id = r.ReadUInt64()
       let value = r.ReadUInt64()
@@ -320,6 +334,12 @@ module MatchPattern =
       let whole = String.read r
       let fractional = String.read r
       MPFloat64(id, sign, whole, fractional)
+    | 27uy ->
+      let id = r.ReadUInt64()
+      let sign = Sign.read r
+      let whole = String.read r
+      let fractional = String.read r
+      MPFloat64Suffixed(id, sign, whole, fractional)
     | 23uy ->
       let id = r.ReadUInt64()
       let sign = Sign.read r
@@ -492,6 +512,10 @@ module Expr =
       w.Write 0uy
       w.Write id
       w.Write value
+    | EInt64Suffixed(id, value) ->
+      w.Write 40uy
+      w.Write id
+      w.Write value
     | EUInt64(id, value) ->
       w.Write 1uy
       w.Write id
@@ -546,6 +570,12 @@ module Expr =
       String.write w value
     | EFloat64(id, sign, whole, fractional) ->
       w.Write 13uy
+      w.Write id
+      Sign.write w sign
+      String.write w whole
+      String.write w fractional
+    | EFloat64Suffixed(id, sign, whole, fractional) ->
+      w.Write 41uy
       w.Write id
       Sign.write w sign
       String.write w whole
@@ -710,6 +740,10 @@ module Expr =
       let id = r.ReadUInt64()
       let value = r.ReadInt64()
       EInt64(id, value)
+    | 40uy ->
+      let id = r.ReadUInt64()
+      let value = r.ReadInt64()
+      EInt64Suffixed(id, value)
     | 1uy ->
       let id = r.ReadUInt64()
       let value = r.ReadUInt64()
@@ -764,6 +798,12 @@ module Expr =
       let whole = String.read r
       let fractional = String.read r
       EFloat64(id, sign, whole, fractional)
+    | 41uy ->
+      let id = r.ReadUInt64()
+      let sign = Sign.read r
+      let whole = String.read r
+      let fractional = String.read r
+      EFloat64Suffixed(id, sign, whole, fractional)
     | 37uy ->
       let id = r.ReadUInt64()
       let sign = Sign.read r
