@@ -213,6 +213,21 @@ test exprsNulBraceAndHexEscapes =
       decodesToString("decoded \\0 is NUL", "\"\\0\"", "\u0000")
       roundTrip("string NUL escape prints as \\u0000", "\"\\0\"", "\"\\u0000\"")
       decodesToChar("decoded '\\0' is NUL", "'\\0'", "\u0000")
+      decodesToString(
+        "decoded \\0 before a letter is NUL",
+        "\"\\0a\"",
+        "\u0000a")
+
+      rejected(
+        "\\0 before a digit is an error",
+        "\"\\012\"",
+        "Parse error at line 1, column 1: Invalid escape in string literal: `\\0` can't be followed by a digit; for NUL then digits, write `\\u0000` before the digits")
+
+      rejected(
+        "\\0 before a digit in interpolation is an error",
+        "$\"{1}\\09\"",
+        "Parse error at line 1, column 1: Invalid escape in interpolated string: `\\0` can't be followed by a digit; for NUL then digits, write `\\u0000` before the digits")
+
       decodesToString("decoded \\{ is {", "\"\\{\"", "{")
       roundTrip("string \\{ prints as {", "\"\\{\"", "\"{\"")
       decodesToString("decoded \\} is }", "\"\\}\"", "}")

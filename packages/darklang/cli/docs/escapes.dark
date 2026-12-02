@@ -29,8 +29,9 @@ not a byte. \x stops at \x7F, so "\xe2\x80\x83" is an error rather than three
 stray characters: write "\u2003" for the character, or use
 `Stdlib.Bytes.fromList([ 226, 128, 131 ])` for the bytes.
 
-There are no octal escapes. `\0` is NUL on its own, so "\012" is NUL followed
-by "12".
+There are no octal escapes. `\0` followed by a digit is an error, since other
+languages read "\012" as a newline or a form feed. For NUL then "12", write
+"\u000012".
 
 ## Mistakes are errors
   "a\qb"   error[PARSE-ESCAPE]: Invalid escape sequence or codepoint in string literal

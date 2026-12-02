@@ -78,6 +78,12 @@ let private decodeEscape
     | '"' -> Some(2, "\"")
     | '\'' -> Some(2, "'")
     | '/' -> Some(2, "/")
+    // `"\012"` is octal in some languages and decimal in others, so it is neither here
+    | '0' when
+      escapeStartIndex + 2 < sourceLength
+      && System.Char.IsAsciiDigit source[escapeStartIndex + 2]
+      ->
+      None
     | '0' -> Some(2, "\000")
     | '{' -> Some(2, "{")
     | '}' -> Some(2, "}")
