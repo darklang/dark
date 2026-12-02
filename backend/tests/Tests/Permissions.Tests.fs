@@ -487,6 +487,64 @@ let capturedAccessCannotWidenCaller =
       "a narrow capture constrains a wide applying frame"
   }
 
+/// In deep recursion through callbacks, each level's permissions are combined with the
+/// previous level's, which has the same restrictions. Adding those again at every level
+/// would make the list grow with the depth.
+let constrainingByRestrictionsAlreadyThereAddsNone =
+  test "constraining by restrictions already in place adds none" {
+    let restricted = Permission.Access.start Permission.Policy.denyAll
+    let first =
+      restricted
+      |> Permission.Access.constrainBy (
+        Permission.Access.start Permission.Policy.allowAll
+      )
+    let size (access : Permission.Access) =
+      Permission.Access.layers access |> List.length
+    // Combine each level with the one before it, as the recursion does
+    let rec deeper
+      (previous : Permission.Access)
+      (current : Permission.Access)
+      depth
+      =
+      if depth = 0 then
+        current
+      else
+        deeper
+          current
+          (current |> Permission.Access.constrainBy previous)
+          (depth - 1)
+    // Only 20 levels: if restrictions were added again, the list would grow so fast that 50
+    // levels would run out of memory instead of failing
+    let deep = deeper restricted first 20
+    Expect.equal
+      (size deep)
+      (size first)
+      "20 levels deep, no restriction was added twice"
+    Expect.isFalse
+      (Permission.Access.allows Permission.Request.clock deep)
+      "and the restrictions still apply"
+  }
+
+let constrainingByCapturePreservesDenialOrder =
+  test "shared restrictions keep the captured denial first" {
+    let captured =
+      Permission.Access.start Permission.Policy.allowAll
+      |> Permission.Access.restrict Permission.Layer.Run Permission.Policy.denyAll
+    let current =
+      captured
+      |> Permission.Access.restrict
+        (Permission.Layer.Value "example")
+        (Permission.Policy.create
+          [ Permission.Rule.All ]
+          [ Permission.Rule.Effect Effect.Effect.Clock ])
+    let combined = current |> Permission.Access.constrainBy captured
+    Expect.equal
+      (Permission.Access.check Permission.Request.clock combined)
+      (Permission.Decision.Denied
+        { layer = Permission.Layer.Run; reason = Permission.PolicyDenial.NotAllowed })
+      "the captured run restriction explains the denial"
+  }
+
 let materializedValuesCaptureCallablesRecursively =
   test "materialized values capture nested callables" {
     let denyAll = Permission.Access.start Permission.Policy.denyAll
@@ -791,6 +849,51 @@ let private getWhenUp (port : int) : Task<int * string> =
     return! attempt ()
   }
 
+/// Whether <param p> says it is listening on <param port> before its output ends.
+let rec private saysListening
+  (p : System.Diagnostics.Process)
+  (port : int)
+  (token : System.Threading.CancellationToken)
+  : Task<bool> =
+  task {
+    match! p.StandardOutput.ReadLineAsync(token) with
+    | null -> return false
+    | line when line.Contains $"Listening on http://127.0.0.1:{port}" -> return true
+    | _ -> return! saysListening p port token
+  }
+
+/// What <param start> starts on a fresh port, once it says it is listening there. A probed port
+/// is free only until something binds it, and the suite's other servers probe too: one that bound
+/// it first would answer this test's requests. A server that could not bind tries another port.
+let private listeningOnAFreshPort
+  (start : int -> Task<System.Diagnostics.Process>)
+  : Task<int * System.Diagnostics.Process> =
+  let rec attempt (triesLeft : int) =
+    task {
+      let port = Tests.HttpServer.allocateFreePort ()
+      let! p = start port
+      p.ErrorDataReceived.Add(ignore<System.Diagnostics.DataReceivedEventArgs>)
+      p.BeginErrorReadLine()
+      use cts = new System.Threading.CancellationTokenSource(60_000)
+      let! listening =
+        task {
+          try
+            return! saysListening p port cts.Token
+          with _ ->
+            CliInstance.stop p
+            return
+              failtest $"nothing said it was listening on {port} within a minute"
+        }
+      if listening then
+        p.StandardOutput.ReadToEndAsync() |> ignore<Task<string>>
+        return (port, p)
+      else
+        CliInstance.stop p
+        if triesLeft = 0 then failtest "no fresh port could be bound"
+        return! attempt (triesLeft - 1)
+    }
+  attempt 3
+
 /// `serve <param flags>` picks up a policy change and an approval made while it runs.
 let private serveFollowsApprovalsAndPolicy (flags : List<string>) =
   CliInstance.instanceTest
@@ -820,16 +923,24 @@ let private serveFollowsApprovalsAndPolicy (flags : List<string>) =
           CliInstance.runWithExit i [ "commit"; "Tests.Follow"; "-y" ]
         Expect.equal code 0L $"committed:\n{committed}"
 
-        let port = Tests.HttpServer.allocateFreePort ()
-        let! granted, grantCode =
-          CliInstance.runWithExit
-            i
-            [ "permissions"; "allow"; "http-server"; "127.0.0.1"; string port ]
-        Expect.equal grantCode 0L granted
-        let server =
-          CliInstance.start
-            i
-            ([ "serve"; "Tests.Follow.router"; "--port"; string port ] @ flags)
+        let! port, server =
+          listeningOnAFreshPort (fun port ->
+            task {
+              let! granted, grantCode =
+                CliInstance.runWithExit
+                  i
+                  [ "permissions"
+                    "allow"
+                    "http-server"
+                    "127.0.0.1"
+                    string port ]
+              Expect.equal grantCode 0L granted
+              return
+                CliInstance.startUndrained
+                  i
+                  ([ "serve"; "Tests.Follow.router"; "--port"; string port ]
+                   @ flags)
+            })
         try
           let! (status, body) = getWhenUp port
           Expect.equal
@@ -889,7 +1000,6 @@ let private runAllowCoversItsServer =
         System.IO.Directory.CreateDirectory data |> ignore<System.IO.DirectoryInfo>
         let note = System.IO.Path.Combine(data, "note.txt")
         System.IO.File.WriteAllText(note, "from the file")
-        let port = Tests.HttpServer.allocateFreePort ()
         let author (name : string) (body : string) =
           task {
             let! (out, code) = CliInstance.runWithExit i [ "fn"; name; body ]
@@ -899,17 +1009,21 @@ let private runAllowCoversItsServer =
           author
             "Tests.RunAllow.handler"
             $"(req: Stdlib.Http.Request): Stdlib.Http.Response =\n  Stdlib.Http.responseWithText(200, Stdlib.Result.withDefault(Stdlib.Cli.FileSystem.readFileAsString(\"{note}\"), \"unreadable\"))"
-        do!
-          author
-            "Tests.RunAllow.main"
-            $"(): Unit =\n  match Stdlib.Net.Port.fromInt64({port}) with\n  | Ok(p) ->\n    let config = {{ Stdlib.HttpServer.Config.defaults(p) with middleware = [] }}\n    let _ = Stdlib.HttpServer.serve(config, Tests.RunAllow.handler, fun _ -> ())\n    ()\n  | Error(_) -> ()"
-        let server =
-          CliInstance.start
-            i
-            [ "run"
-              "--allow"
-              $"http-server 127.0.0.1 {port}; file read '{data}'"
-              "Tests.RunAllow.main" ]
+        let! port, server =
+          listeningOnAFreshPort (fun port ->
+            task {
+              do!
+                author
+                  "Tests.RunAllow.main"
+                  $"(): Unit =\n  match Stdlib.Net.Port.fromInt64({port}) with\n  | Ok(p) ->\n    let config = {{ Stdlib.HttpServer.Config.defaults(p) with middleware = [] }}\n    let _ = Stdlib.HttpServer.serve(config, Tests.RunAllow.handler, fun _ -> Stdlib.printLine(\"Listening on http://127.0.0.1:{port}\"))\n    ()\n  | Error(_) -> ()"
+              return
+                CliInstance.startUndrained
+                  i
+                  [ "run"
+                    "--allow"
+                    $"http-server 127.0.0.1 {port}; file read '{data}'"
+                    "Tests.RunAllow.main" ]
+            })
         try
           let! (status, body) = getWhenUp port
           Expect.equal
@@ -975,14 +1089,131 @@ let private serveBindsTheGivenPort =
         let! (committed, code) =
           CliInstance.runWithExit i [ "commit"; "Tests.ServePort"; "-y" ]
         Expect.equal code 0L committed
-        let port = Tests.HttpServer.allocateFreePort ()
-        let server =
-          CliInstance.start
-            i
-            [ "serve"; "Tests.ServePort.router"; "--port"; string port ]
+        let! port, server =
+          listeningOnAFreshPort (fun port ->
+            Task.FromResult(
+              CliInstance.startUndrained
+                i
+                [ "serve"; "Tests.ServePort.router"; "--port"; string port ]
+            ))
         try
           let! (status, body) = getWhenUp port
           Expect.equal (status, body) (200, "up") "the server answers"
+        finally
+          CliInstance.stop server
+      })
+
+/// `serve` on a router whose `/slow` writes <param started> and then sleeps <param ms>; every
+/// other path answers `fast` at once.
+let private startSlowServer (i : CliInstance.T) (started : string) (ms : int) =
+  task {
+    let! (saved, code) =
+      CliInstance.runWithExit
+        i
+        [ "fn"
+          "Tests.Drain.router"
+          $"(req: Stdlib.Http.Request): Stdlib.Http.Response =\n  if Stdlib.String.contains(req.url, \"/slow\") then\n    let _ = Stdlib.Cli.FileSystem.writeFile(\"{started}\", Stdlib.Utf8.encode(\"\"))\n    let _ = Stdlib.Cli.Posix.sleep({ms}.0)\n    Stdlib.Http.responseWithText(200, \"slow\")\n  else\n    Stdlib.Http.responseWithText(200, \"fast\")" ]
+    Expect.equal code 0L saved
+    let! (committed, code) =
+      CliInstance.runWithExit i [ "commit"; "Tests.Drain"; "-y" ]
+    Expect.equal code 0L committed
+    let! (allowed, code) =
+      CliInstance.runWithExit
+        i
+        [ "permissions"; "allow"; $"clock; file write {started}" ]
+    Expect.equal code 0L allowed
+    return!
+      listeningOnAFreshPort (fun port ->
+        Task.FromResult(
+          CliInstance.startUndrained
+            i
+            [ "serve"; "Tests.Drain.router"; "--port"; string port ]
+        ))
+  }
+
+let private untilExists (path : string) : Task<unit> =
+  task {
+    let deadline = System.DateTime.UtcNow.AddMinutes 1.0
+    while not (System.IO.File.Exists path) && System.DateTime.UtcNow < deadline do
+      do! Task.Delay 20
+    Expect.isTrue (System.IO.File.Exists path) "the slow request reached its handler"
+  }
+
+let private terminate (p : System.Diagnostics.Process) : unit =
+  Expect.isOk (LibExecution.HostPosix.kill p.Id 15) "SIGTERM sent"
+
+let private exitWithin (seconds : int) (p : System.Diagnostics.Process) : Task<int> =
+  task {
+    use cts = new System.Threading.CancellationTokenSource(seconds * 1000)
+    do! p.WaitForExitAsync(cts.Token)
+    return p.ExitCode
+  }
+
+/// A service manager stops `serve` with SIGTERM; the request it is serving still gets its answer.
+let private serveFinishesItsRequestOnSigterm =
+  CliInstance.instanceTest
+    "a SIGTERM'd serve answers the request it is serving, then exits 0"
+    (fun i ->
+      task {
+        let started =
+          System.IO.Path.Combine(System.IO.Path.GetDirectoryName i.dir, "started")
+        let! port, server = startSlowServer i started 2000
+        try
+          use client = new System.Net.Http.HttpClient()
+          let slow = client.GetStringAsync($"http://127.0.0.1:{port}/slow")
+          do! untilExists started
+          terminate server
+          let! body = slow
+          Expect.equal body "slow" "the request in flight is answered"
+          let! code = exitWithin 30 server
+          Expect.equal code 0 "and then the server exits cleanly"
+        finally
+          CliInstance.stop server
+      })
+
+/// Ask for `/` until the server answers 503, as a draining one does.
+let rec private untilRefused
+  (client : System.Net.Http.HttpClient)
+  (port : int)
+  (triesLeft : int)
+  : Task<unit> =
+  task {
+    let! response = client.GetAsync($"http://127.0.0.1:{port}/")
+    match int response.StatusCode with
+    | 503 -> ()
+    | _ when triesLeft > 0 ->
+      do! Task.Delay 20
+      return! untilRefused client port (triesLeft - 1)
+    | other -> failtest $"a new request got {other}, not 503"
+  }
+
+/// While it drains, `serve` refuses new requests, and a second SIGTERM ends it at once.
+let private serveStopsAtOnceOnASecondSigterm =
+  CliInstance.instanceTest
+    "a draining serve refuses new requests, and a second SIGTERM ends it at once"
+    (fun i ->
+      task {
+        let started =
+          System.IO.Path.Combine(System.IO.Path.GetDirectoryName i.dir, "started")
+        let! port, server = startSlowServer i started 60_000
+        try
+          use client = new System.Net.Http.HttpClient()
+          let slow = client.GetAsync($"http://127.0.0.1:{port}/slow")
+          do! untilExists started
+          terminate server
+          do! untilRefused client port 500
+          terminate server
+          let! code = exitWithin 5 server
+          Expect.equal code 143 "the second SIGTERM ends it"
+          let! failed =
+            task {
+              try
+                let! _ = slow
+                return false
+              with _ ->
+                return true
+            }
+          Expect.isTrue failed "the request it was still serving is dropped"
         finally
           CliInstance.stop server
       })
@@ -1623,7 +1854,11 @@ let tests =
       runAllowCoversItsServer
       serveChecksAScriptFnInItsMiddleware
       serveBindsTheGivenPort
+      serveFinishesItsRequestOnSigterm
+      serveStopsAtOnceOnASecondSigterm
       httpDenialOffersTheHost
       noArgumentsHasExactRule
       capturedAccessCannotWidenCaller
+      constrainingByRestrictionsAlreadyThereAddsNone
+      constrainingByCapturePreservesDenialOrder
       materializedValuesCaptureCallablesRecursively ]

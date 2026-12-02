@@ -15,11 +15,11 @@ let traitTakesTheName(
   : Option<String> =
   match LanguageTools.PackageManager.Trait.find(branchId, location) with
   | Some(_) ->
-    Option.Some(
+    Some(
       Stdlib.String.join(
         Stdlib.List.append(Stdlib.List.prepend(location.modules, location.owner), location.name),
         "."))
-  | None -> Option.None
+  | None -> None
 
 
 let execute(state: AppState, args: List<String>): AppState =
@@ -76,7 +76,7 @@ let createImplInline(state: AppState, modulePath: String, definition: String): A
       "" ]
 
   // a synthetic item below the module, so the module path follows the same rules as `fn`,
-  // `type` and `module`. `.` means here.
+  // `type` and `import`. `.` means here.
   let locationStr = if modulePath == "." then "__impl__" else modulePath + ".__impl__"
   authorInline(
     state,
@@ -85,16 +85,14 @@ let createImplInline(state: AppState, modulePath: String, definition: String): A
     hint,
     fun(baseLocation, declaration) ->
       match declaration with
-      | Impl(implDecl) ->
-        Option.Some(saveImpl(state, baseLocation, implDecl, implSource(definition)))
-      | _ -> Option.None)
+      | Impl(implDecl) -> Some(saveImpl(state, baseLocation, implDecl))
+      | _ -> None)
 
 
 let saveImpl(
   state: AppState,
   baseLocation: LanguageTools.ProgramTypes.PackageLocation,
-  implDecl: LanguageTools.WrittenTypes.ImplDeclaration.ImplDeclaration,
-  given: String)
+  implDecl: LanguageTools.WrittenTypes.ImplDeclaration.ImplDeclaration)
   : AppState =
   // The item's own location: the member path's last segment is the trait.
   let memberPath =
@@ -141,7 +139,6 @@ let saveImpl(
       location,
       LanguageTools.ProgramTypes.ItemKind.TraitImpl,
       "implementation",
-      given,
       0,
       fun ctx ->
         // Lower from the MODULE the impl is written in; `implWithOps` builds
@@ -166,9 +163,9 @@ let saveImpl(
             Stdlib.Cli.UI.Colors.hint(
               "  `dark search <name> --trait` finds one; `dark trait` writes one; `docs traits` explains them."))
 
-          Option.None
+          None
         else
-          Option.Some((ops, packageImpl.hash, unresolvedNames)))
+          Some((ops, packageImpl.hash, unresolvedNames)))
 
 
 let help(_state: AppState): String =
@@ -214,7 +211,7 @@ let help(_state: AppState): String =
     ""
     "  # Conditional, for a generic type: a Box of anything printable is printable."
     "  # Type params lead. A generic type is declared in a module:"
-    "  dark module /Me.Boxes - <<'EOF'"
+    "  dark import - /Me.Boxes <<'EOF'"
     "  type Box<'a> = { item: 'a }"
     "  impl<'a: Display> Display for Box<'a> ="
     "    let display(b: Box<'a>): String = \"box of \" + Stdlib.display(b.item)"

@@ -9,8 +9,11 @@ module Darklang.Cli
 
 type SubAppAction =
   | Continue
+
   | Save
+
   | Exit
+
   /// Hand off to another command (e.g. a browser launching a foreground app), replacing this page.
   | LaunchCommand(String)
 
@@ -18,21 +21,26 @@ type SubAppAction =
 type SubApp =
   { onKey: (Stdlib.Cli.Stdin.Key.Key, Stdlib.Cli.Stdin.Modifiers.Modifiers, Option<String>) ->
     (SubAppAction * SubApp)
+
     onDisplay: Unit -> Unit
+
     /// Persist, and return the app as it stands afterwards.
     ///
     /// Returns a `SubApp` rather than `Unit` because saving can fail (a full disk, a read-only home) and
     /// the only place that can say so is the app itself, on the frame after the write.
     onSave: Unit -> SubApp
+
     /// Restore the app's terminal surface when the CLI exits on Ctrl-C,
     /// bypassing the app's own exit action. Safe when already stopped.
     onTerminate: Unit -> Unit
+
     /// Re-take the terminal after another page owned it (see `pageStack`).
     ///
     /// The returned SubApp must hold a freshly started terminal session: the retained one is stale, because
     /// whatever ran on top tore the surface down when it stopped. Diffing against that stale view would
     /// paint garbage, so resuming repaints from scratch.
     onResume: Unit -> SubApp
+
     /// The package store changed under the page (an edit from another process, a pull). The page
     /// re-reads what it shows, or ignores it, and presents.
     onStoreChanged: LanguageTools.Live.Change -> SubApp }
@@ -47,42 +55,61 @@ type Page =
 
 type AppState =
   { isExiting: Bool
+
     prompt: Prompt.State
+
     packageData: Packages.State
+
     currentPage: Page
+
     /// Pages to return to, innermost first. A SubApp that launches another page (e.g. the workbench opening a
     /// foreground app) pushes itself here; when the launched page exits, we pop back instead of quitting.
     pageStack: List<Page>
+
     /// The branch this session is on, `SCM.Branch.mainBranchId` for main. A NAME is what you type; the
     /// entry point resolves it once.
     currentBranchId: Uuid
+
     accountID: Option<Uuid>
+
     /// Retained presentation state while the main prompt owns an inline region.
     promptTerminal: Option<Stdlib.Cli.Tui.TerminalSession.State>
+
     /// True when invoked from the command line (not the interactive REPL)
     nonInteractive: Bool
+
     /// Cached completion hint — skip recompute when prompt text unchanged
     cachedHintInput: String
+
     cachedHintValue: String
+
     /// Completion results for the current *context* (command + completed args), which is what an expensive
     /// completion actually depends on. Keyed by `Registry.completionContextKey`, so it survives every
     /// keystroke of the word being typed rather than being thrown away on each character.
     cachedCompletionKey: String
+
     cachedCompletionItems: List<Completion.CompletionItem>
+
     /// The last partial token filtered and what it produced, so the next keystroke can narrow from it
     /// instead of re-filtering the whole context list. Empty partial means "no usable base".
     cachedFilterPartial: String
+
     cachedFilterItems: List<Completion.CompletionItem>
+
     /// Cached command list and option strings — built once at startup
     allCommandsCache: List<Registry.CommandHandler>
+
     commandOptionsCache: List<String>
+
     /// When true, write telemetry to rundir/logs/telemetry.jsonl
     telemetryEnabled: Bool
+
     /// What the process exits with in non-interactive use. 0 unless a command sets it: an unknown
     /// command, a failed `eval`, and the `--json` failure paths do, so scripts and agents can
     /// branch on the exit rather than parse prose. (Most commands still report failure in prose
     /// only; they set this as they are touched.)
-    exitCode: Int64
+    exitCode: UInt8
+
     /// How the command being run prints its answer; `Registry.executeCommand` sets it per command.
     output: Output.Mode }
 
@@ -163,6 +190,7 @@ module Stderr =
 type Confirm =
   /// Ask, and take only `y` as yes.
   | Ask
+
   /// Go ahead without asking: the command line said `-y` or `--yes`.
   | Assume
 
@@ -239,7 +267,7 @@ let resolveStartingBranch(): Uuid =
 
 let initState(): AppState =
   // No accounts: approval scoping is the only thing that still takes one, and it takes None.
-  let accountID = Option.None
+  let accountID = None
   let branchId = resolveStartingBranch()
   let commands = Registry.allCommands()
   AppState
@@ -250,7 +278,7 @@ let initState(): AppState =
       pageStack = []
       currentBranchId = branchId
       accountID = accountID
-      promptTerminal = Option.None
+      promptTerminal = None
       nonInteractive = false
       cachedHintInput = ""
       cachedHintValue = ""
@@ -260,13 +288,12 @@ let initState(): AppState =
       cachedFilterItems = []
       allCommandsCache = commands
       commandOptionsCache = commandOptions(commands)
-      telemetryEnabled = Stdlib.Env.get("DARK_TELEMETRY") == Option.Some("1")
+      telemetryEnabled = Stdlib.Env.get("DARK_TELEMETRY") == Some("1")
       exitCode = 0
       output = Output.Mode.Pretty }
 
 
 type Msg =
-  | ProcessInput(String)
   | KeyPressed(
     key: Stdlib.Cli.Stdin.Key.Key,
     modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers,
@@ -288,11 +315,16 @@ module ExecutionError =
   /// and the function whose approval was checked (None for the instance policy).
   type PermissionDenied =
     { error: LanguageTools.RuntimeTypes.RuntimeError.Error
+
       resource: String
+
       rule: Option<String>
+
       /// For a process, the rule allowing that program with any arguments.
       anyArgsRule: Option<String>
+
       entry: Option<String>
+
       callStack: List<LanguageTools.RuntimeTypes.ExecutionPoint> }
 
 
@@ -300,20 +332,25 @@ module ExecutionError =
   /// structured payload — no flattening to strings at the boundary.
   type ExecutionError =
     | Parse(LanguageTools.Parser.CliScript.ParseError)
+
     /// A definite type error found before anything ran, and where each node the report
     /// names starts in the source: (node id, line, column), both 1-based.
     | TypeCheck(
       report: LanguageTools.AtRestTypeChecker.Report,
       locations: List<(UInt64 * Int64 * Int64)>)
+
     /// `lambdaLines`: the line each lambda in the stack starts on, by its node id, when the
     /// script's source has it.
     | Runtime(
       error: LanguageTools.RuntimeTypes.RuntimeError.Error,
       callStack: List<LanguageTools.RuntimeTypes.ExecutionPoint>,
       lambdaLines: List<(UInt64 * Int64)>)
+
     | Denied(PermissionDenied)
+
     /// The user cancelled a permission prompt.
     | Cancelled
+
     | Unhandled(Unhandled)
 
 
@@ -323,7 +360,7 @@ module ExecutionError =
   let nameSuggestion(branchId: Uuid, rte: LanguageTools.RuntimeTypes.RuntimeError.Error): String =
     match rte with
     | ParseTimeNameResolution(originalName, NotFound) ->
-      match Packages.Errors.didYouMeanText(Packages.Errors.didYouMean(branchId, originalName)) with
+      match LanguageTools.Suggest.sentence(Packages.Errors.didYouMean(branchId, originalName)) with
       | "" -> ""
       | text -> ". " + text
     | _ -> ""
@@ -357,10 +394,10 @@ module ExecutionError =
       match folderRules with
       | Some(rules) ->
         if Stdlib.List.length(rules) > 1 then
-          Option.Some(Stdlib.String.join(rules, "; "))
+          Some(Stdlib.String.join(rules, "; "))
         else
-          Option.None
-      | None -> Option.None
+          None
+      | None -> None
 
     let rememberRule =
       match readAndWrite with
@@ -371,8 +408,7 @@ module ExecutionError =
       match approved with
       | None ->
         $"`{name}` has no remembered approval. Remember this access:\n  dark permissions approve {name} {quote(rememberRule)}"
-      | Some(version)
-        when Option.Some(version) != Permissions.Command.latestVersion(branchId, name) ->
+      | Some(version) when Some(version) != Permissions.Command.latestVersion(branchId, name) ->
         $"`{name}` changed since it was approved. Review the new version:\n  dark permissions update {name}"
       | Some(_) ->
         $"The approval for `{name}` does not cover it. Show its access:\n  dark permissions show {name}"
@@ -458,23 +494,100 @@ module ExecutionError =
     | _ -> message
 
 
-  /// Skip entry-only stacks: they add no useful detail to a missing-name error.
-  let hasReadableFrames(frames: List<LanguageTools.RuntimeTypes.ExecutionPoint>): Bool =
-    Stdlib.List.any(frames, fun frame ->
-      match frame with
-      | Function(_) -> true
-      | _ -> false)
+  /// What a run started from, which decides whether its source lines mean anything to the reader.
+  type Entry =
+    /// A script file or `run -`: its lines are the user's, so a crash there is shown by line.
+    | Script
+
+    /// A saved function or an `eval`: the source is a one-line call the reader did not write.
+    | Call
 
 
-  /// Permission denials already explain the resource and how to allow access.
-  /// Keep their frames in the structured error for diagnostics, without printing
-  /// an internal stack.
-  let printCallStack(branchId: Uuid, error: ExecutionError): Unit =
+  /// One function a crash went through: the user's own, or Darklang's.
+  type Frame =
+    | Yours(String)
+    | Darklang(String)
+
+
+  /// Where a crash happened, innermost first: "  in X", then "  called from Y" for each caller.
+  /// Only the user's own code, plus the Darklang function it called if the crash was inside one.
+  /// A crash with none of the user's code in it, such as one inside Darklang itself, shows
+  /// Darklang's functions instead. Empty for an error that is not a crash.
+  let whereLines(branchId: Uuid, error: ExecutionError, entry: Entry): List<String> =
     match error with
-    | Runtime(_, frames, lambdaLines) when hasReadableFrames(frames) ->
-      let rendered = PrettyPrinter.RuntimeTypes.callStackAt(branchId, frames, lambdaLines)
-      Stdlib.printErrorLine($"{rendered}\n")
-    | _ -> ()
+    | Runtime(_, frames, lambdaLines) ->
+      let fnFrame(hash: LanguageTools.RuntimeTypes.Hash, describe: String -> String): Frame =
+        let name = describe(PrettyPrinter.RuntimeTypes.FQFnName.package(branchId, hash))
+        match LanguageTools.PackageManager.Function.locations(
+                branchId,
+                PrettyPrinter.RuntimeTypes.ptHash(hash)) with
+        | [loc, ...] ->
+          if loc.owner == "Darklang" then
+            // `Stdlib.Int64.Divide.divide`, as code writes it.
+            Frame.Darklang(
+              Stdlib.String.stripPrefix(name, "Darklang.") |> Stdlib.Option.withDefault(name))
+          else
+            Frame.Yours(name)
+        | [] -> Frame.Yours(name)
+
+      let frameOf(frame: LanguageTools.RuntimeTypes.ExecutionPoint): Option<Frame> =
+        match frame with
+        | Function(Package(hash)) -> Some(fnFrame(hash, fun name -> name))
+        | Lambda(_, _, Some(Function(Package(hash)))) ->
+          Some(fnFrame(hash, fun name -> $"a lambda in {name}"))
+        | Lambda(_, id, Some(Source)) ->
+          match entry with
+          | Call -> None
+          | Script ->
+            match Stdlib.List.findFirst(lambdaLines, fun((lambdaId, _)) -> lambdaId == id) with
+            | Some((_, line)) -> Some(Frame.Yours($"line {Stdlib.display(line)} of the script"))
+            | None -> None
+        | _ -> None
+
+      let isDarklang(frame: Frame): Bool =
+        match frame with
+        | Darklang(_) -> true
+        | Yours(_) -> false
+
+      let nameOf(frame: Frame): String =
+        match frame with
+        | Darklang(name) -> name
+        | Yours(name) -> name
+
+      let innermostFirst =
+        frames
+        |> Stdlib.List.reverse
+        |> Stdlib.List.filterMap(frameOf)
+
+      let yours = innermostFirst |> Stdlib.List.filter(fun f -> Stdlib.Bool.not(isDarklang(f)))
+      let names =
+        match yours with
+        | [] -> Stdlib.List.map(innermostFirst, nameOf)
+        | _ ->
+          // The Darklang function the user's code called, when the crash was inside it.
+          match Stdlib.List.last(Stdlib.List.takeWhile(innermostFirst, isDarklang)) with
+          | Some(called) -> Stdlib.List.map(Stdlib.List.prepend(yours, called), nameOf)
+          | None -> Stdlib.List.map(yours, nameOf)
+
+      // Consecutive repeats are one line with a count, so deep recursion stays readable.
+      let grouped =
+        names
+        |> Stdlib.List.fold([], fun(acc, name) ->
+          match acc with
+          | [(last, count), ...rest] ->
+            if last == name then
+              Stdlib.List.prepend(rest, (last, count + 1))
+            else
+              Stdlib.List.prepend(acc, (name, 1))
+          | [] -> [ (name, 1) ])
+        |> Stdlib.List.reverse
+        |> Stdlib.List.map(fun((name, count)) ->
+          if count == 1 then name else $"{name} (×{Stdlib.display(count)})")
+
+      grouped
+      |> Stdlib.List.indexedMap(fun(index, name) ->
+        if index == 0 then $"  in {name}" else $"  called from {name}")
+    | _ -> []
 
 
 module View =

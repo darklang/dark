@@ -9,15 +9,20 @@ type Comment =
   { /// The 0-based line of the code it goes above: the next line of code. For one that
     /// goes after code, the line it is on.
     row: Int64
+
     /// The 0-based line the comment itself is on.
     line: Int64
+
     /// After code on the same line, rather than on a line of its own above it.
     trailing: Bool
+
     /// The id of the node it goes with: for one on its own line, the one the next line of code
     /// starts; for one after code, the last to end before it. Empty if there is none.
     node: String
+
     /// The source had a blank line before it.
     blankBefore: Bool
+
     /// From the `//` on, as written.
     text: String }
 
@@ -27,41 +32,57 @@ type Comment =
 type RawComment =
   { /// From the `//` on, as written.
     text: String
+
     /// Where it starts, 0-based.
     line: Int64
+
     column: Int64
+
     /// The line the last thing before it ended on, a comment or code; -1 at the start.
     previousLine: Int64
+
     /// The token before it, as written, and the line that token ends on; "" and -1 at the start.
     previousToken: String
+
     previousEnd: Int64
+
     /// The line the code after it starts on, and where that token and the rest of that line's
-    /// first few start, packed (`row * 1000000 + column`).
+    /// first few start, packed (`row * 1000000 + column`); for a line `name =`, where the value
+    /// below it starts too.
     nextLine: Int64
+
     nextStarts: List<Int64> }
 
 
-/// A local fn as written, `let f(x: T): R =`. Lowering keeps only the lambda.
+/// A local fn as written, `let f(x: T): R =`, and its `///` lines. Lowering keeps only the lambda.
 type LocalFn =
   { parameters: List<(String * ProgramTypes.TypeReference)>
-    returnType: Option<ProgramTypes.TypeReference> }
+    returnType: Option<ProgramTypes.TypeReference>
+    description: String }
 
 
 type Item =
   /// `module Name =` and what it holds, or, with <field header>, the `module A.B` that
   /// opens a file and holds the rest of it.
   | Module(name: String, header: Bool, declarations: List<Declaration>)
+
   | Fn(name: String, fn: ProgramTypes.PackageFn.PackageFn)
+
   | Type(name: String, typ: ProgramTypes.PackageType.PackageType)
+
   | Value(name: String, value: ProgramTypes.PackageValue.PackageValue)
+
   | Test(name: String, test: ProgramTypes.PackageTest.PackageTest)
+
   | Trait(name: String, trait_: ProgramTypes.Trait.Trait)
+
   /// The impl, the module its methods live in (owner first), and its methods as the block
   /// wrote them.
   | Impl(
     implementation: ProgramTypes.TraitImpl.TraitImpl,
     memberPath: List<String>,
     members: List<ImplMember>)
+
   /// Printed as written: a trailing expression, or something lowering refused.
   | Verbatim
 
@@ -70,43 +91,59 @@ type Item =
 type ImplMember =
   /// `let show(p: Point): String = ...`, declared in the block.
   | Declared(name: String, fn: ProgramTypes.PackageFn.PackageFn)
+
   /// `let add = Stdlib.String.append`: a method that is a fn from elsewhere.
   | Named(name: String)
 
 
 type Declaration =
   { item: Item
+
     /// Its content hash, which leaves out ids, positions and comments; empty for a module and for
     /// what is printed as written.
     meaning: String
+
     /// The 0-based lines it spans in the source, its `///` lines included.
     row: Int64
+
     endRow: Int64
+
     /// The column its code starts at: its indentation.
     column: Int64
+
     /// Where those lines start and end in the source text.
     startOffset: Int64
+
     endOffset: Int64 }
 
 
 type File =
   { declarations: List<Declaration>
+
     /// The source, as read.
     text: String
+
     rawComments: List<RawComment>
+
     /// Every expression, pattern and pipe stage a comment could belong to (one starting where code
     /// after a comment does, or ending on a comment's line): its id and where it starts and ends,
     /// packed (`row * 1000000 + column`), in the order lowering noted them, a node's parts before
     /// it.
     ranges: List<(String * Int64 * Int64)>
+
     /// The signature of each local fn, by the id of the lambda it lowers to.
     localFns: Dict<String, LocalFn>
+
     /// The ids of the strings written between triple quotes.
     tripleQuoted: List<String>
+
     /// What lowering a list written with `...` left; see `PrettyPrinter.ProgramTypes.Context.spreads`.
     spreads: Dict<String, String>
-    /// How each plain string and char literal was written, by node id.
+
+    /// How each plain string and char literal and each `(+)` was written, by node id, and, keyed
+    /// `fun <id>`, the parameters of a lambda with a blank `___` one.
     spellings: Dict<String, String>
+
     /// The text between the interpolations of each `$"..."`, as written, by node id.
     textParts: Dict<String, List<String>> }
 
@@ -114,8 +151,8 @@ type File =
 /// A formatted file.
 type Formatted =
   { text: String
-    /// The declarations printed as written: the ones the printer can't print yet (traits and
-    /// impls), and any where printing would have lost a comment.
+
+    /// The declarations printed as written: any where printing would have lost a comment.
     asWritten: List<String> }
 
 
@@ -260,7 +297,13 @@ let docLines(source: String): List<String> =
 let docLinesOf(lines: List<String>): List<String> =
   lines
   |> Stdlib.List.filter(fun l -> Stdlib.String.contains(l, "///"))
-  |> Stdlib.List.map(fun l -> Stdlib.String.trim(l))
+  |> Stdlib.List.map(fun l ->
+    let t = Stdlib.String.trim(l)
+    // A record's first field has its `///` after the `{`.
+    if Stdlib.String.startsWith(t, "{ ///") then
+      Stdlib.String.dropFirst(t, 2)
+    else
+      t)
   |> Stdlib.List.filter(fun l -> Stdlib.String.startsWith(l, "///"))
 
 
@@ -286,7 +329,7 @@ let declarationName(file: File, d: Declaration): String =
 
 /// <param s> with every line that has text indented by <param n> spaces.
 let indentLines(s: String, n: Int64): String =
-  let pad = Stdlib.String.repeat(" ", n)
+  let pad = Stdlib.String.checkedRepeat(" ", n) |> Stdlib.Result.withDefault("")
   s
   |> Stdlib.String.split("\n")
   |> Stdlib.List.map(fun l -> if l == "" then l else pad + l)
@@ -376,6 +419,7 @@ type FnLayout =
 let declaration(
   branchId: Uuid,
   known: PrettyPrinter.ProgramTypes.KnownBindings,
+  bare: Dict<String, Bool>,
   width: Int64,
   file: File,
   path: List<String>,
@@ -423,21 +467,22 @@ let declaration(
         trailingComments = byKey(trailingInside, fun c -> c.node)
         compactFnBody = layout == FnLayout.Compact
         hasComments = Stdlib.Bool.not(Stdlib.List.isEmpty(inside))
-        knownBindings = Option.Some(known) }
+        knownBindings = Some(known)
+        bareNumbers = Some(bare) }
 
   let asWritten(): (String * String * List<String>) =
     (aboveText, sourceOf(file, d), [ declarationName(file, d) ])
 
   let printed =
     match d.item with
-    | Fn(name, fn) -> Option.Some(PrettyPrinter.ProgramTypes.packageFnNamed(ctx, name, fn))
-    | Type(name, t) -> Option.Some(PrettyPrinter.ProgramTypes.packageTypeNamed(ctx, name, t))
-    | Value(name, v) -> Option.Some(PrettyPrinter.ProgramTypes.packageValueNamed(ctx, name, v))
-    | Test(name, t) -> Option.Some(PrettyPrinter.ProgramTypes.packageTestNamed(ctx, name, t))
-    | Trait(name, t) -> Option.Some(PrettyPrinter.ProgramTypes.packageTraitNamed(ctx, name, t))
-    | Impl(i, memberPath, members) -> Option.Some(implBlock(ctx, memberPath, i, members))
-    | Module(_, _, _) -> Option.None
-    | Verbatim -> Option.None
+    | Fn(name, fn) -> Some(PrettyPrinter.ProgramTypes.packageFnNamed(ctx, name, fn))
+    | Type(name, t) -> Some(PrettyPrinter.ProgramTypes.packageTypeNamed(ctx, name, t))
+    | Value(name, v) -> Some(PrettyPrinter.ProgramTypes.packageValueNamed(ctx, name, v))
+    | Test(name, t) -> Some(PrettyPrinter.ProgramTypes.packageTestNamed(ctx, name, t))
+    | Trait(name, t) -> Some(PrettyPrinter.ProgramTypes.packageTraitNamed(ctx, name, t))
+    | Impl(i, memberPath, members) -> Some(implBlock(ctx, memberPath, i, members))
+    | Module(_, _, _) -> None
+    | Verbatim -> None
 
   match d.item with
   | Module(name, header, inner) ->
@@ -450,17 +495,19 @@ let declaration(
 
     let innerPath = Stdlib.List.concat(path, Stdlib.String.split(name, "."))
     if header then
-      let (body, names) = declarations(branchId, known, width, file, innerPath, own, inner)
+      let (body, names) = declarations(branchId, known, bare, width, file, innerPath, own, inner)
       (aboveText, docText + $"module {name}\n\n" + body, names)
     else
-      let (body, names) = declarations(branchId, known, width - 2, file, innerPath, own, inner)
+      let (body, names) =
+        declarations(branchId, known, bare, width - 2, file, innerPath, own, inner)
+
       (aboveText, docText + $"module {name} =\n" + indentLines(body, 2), names)
   | _ ->
     match printed with
     | Some(text) ->
       // Every comment has to have found its place; one left out means printing as written.
-      // So does every `///` line: one the declaration can't store, on an enum case's field or a
-      // local fn, isn't printed.
+      // So does every `///` line: one the declaration can't store, inside a type reference, say,
+      // isn't printed.
       if
         Stdlib.List.all(inside, fun c -> Stdlib.String.contains(text, c.text))
         && docLines(text) == docLinesOf(lines)
@@ -491,6 +538,7 @@ let widthFor(width: Int64, path: List<String>, d: Declaration): Int64 =
 let declarations(
   branchId: Uuid,
   known: PrettyPrinter.ProgramTypes.KnownBindings,
+  bare: Dict<String, Bool>,
   width: Int64,
   file: File,
   path: List<String>,
@@ -523,6 +571,7 @@ let declarations(
             declaration(
               branchId,
               known,
+              bare,
               widthFor(width, path, d),
               file,
               path,
@@ -535,12 +584,12 @@ let declarations(
             && Stdlib.List.isEmpty(names)
             && Stdlib.Bool.not(Stdlib.String.contains(text, "\n"))
           then
-            Option.Some((above, text, names))
+            Some((above, text, names))
           else
-            Option.None
+            None
         else
-          Option.None
-      | _ -> Option.None)
+          None
+      | _ -> None)
 
   // The length of the run of short fns each one is in.
   let runs =
@@ -574,7 +623,16 @@ let declarations(
       match s with
       | Some(compact) when run >= 3 -> compact
       | _ ->
-        declaration(branchId, known, widthFor(width, path, d), file, path, FnLayout.Spaced, own, d))
+        declaration(
+          branchId,
+          known,
+          bare,
+          widthFor(width, path, d),
+          file,
+          path,
+          FnLayout.Spaced,
+          own,
+          d))
 
   // One blank line between two declarations that each fit on a line, and two otherwise, or
   // between all of a run of tests when any of the run takes several lines.
@@ -614,6 +672,37 @@ let declarations(
     |> Stdlib.List.flatten
 
   (text, names)
+
+
+/// The bodies in <param ds>, modules' included, as the ops that would add them, for asking the
+/// checker about their numbers. The parse gives every declaration the same placeholder hash, so
+/// each gets one of its own; what they name resolved to the store, or doesn't count.
+let opsIn(ds: List<Declaration>): List<ProgramTypes.PackageOp> =
+  bodiesIn(ds)
+  |> Stdlib.List.indexedMap(fun(i, op) ->
+    let hash = ProgramTypes.Hash.Hash($"format-{Stdlib.display(i)}")
+    match op with
+    | AddFn(fn) -> ProgramTypes.PackageOp.AddFn({ fn with hash = hash })
+    | AddValue(v) -> ProgramTypes.PackageOp.AddValue({ v with hash = hash })
+    | AddTest(t) -> ProgramTypes.PackageOp.AddTest({ t with hash = hash })
+    | other -> other)
+
+
+let bodiesIn(ds: List<Declaration>): List<ProgramTypes.PackageOp> =
+  ds
+  |> Stdlib.List.map(fun d ->
+    match d.item with
+    | Module(_, _, inner) -> bodiesIn(inner)
+    | Fn(_, fn) -> [ ProgramTypes.PackageOp.AddFn(fn) ]
+    | Value(_, v) -> [ ProgramTypes.PackageOp.AddValue(v) ]
+    | Test(_, t) -> [ ProgramTypes.PackageOp.AddTest(t) ]
+    | Impl(_, _, members) ->
+      Stdlib.List.filterMap(members, fun m ->
+        match m with
+        | Declared(_, fn) -> Some(ProgramTypes.PackageOp.AddFn(fn))
+        | Named(_) -> None)
+    | _ -> [])
+  |> Stdlib.List.flatten
 
 
 /// The package references printed in <param ds>, declared at <param path>, by the module
@@ -675,7 +764,7 @@ let parse(source: String): Result<File, String> =
 /// parser's complaint.
 let source(branchId: Uuid, width: Int64, source: String): Result<Formatted, String> =
   match parse(source) with
-  | Error(e) -> Result.Error(e)
+  | Error(e) -> Error(e)
   | Ok(file) ->
     let comments = placeComments(file)
     let bindings = PrettyPrinter.ProgramTypes.knownBindings(branchId, namesIn(source))
@@ -688,7 +777,15 @@ let source(branchId: Uuid, width: Int64, source: String): Result<Formatted, Stri
               referencesIn([], file.declarations)) }
 
     let (body, asWritten) =
-      declarations(branchId, known, width, file, [], comments, file.declarations)
+      declarations(
+        branchId,
+        known,
+        AtRestTypeChecker.Suffixes.droppable(branchId, opsIn(file.declarations)),
+        width,
+        file,
+        [],
+        comments,
+        file.declarations)
 
     // Comments after the last line of code.
     let lastRow =
@@ -713,8 +810,8 @@ let source(branchId: Uuid, width: Int64, source: String): Result<Formatted, Stri
     let docsAfter = docLines(text)
     if before == after && docsBefore == docsAfter then
       match meaningChange(file, text) with
-      | None -> Result.Ok(Formatted { text = text, asWritten = asWritten })
-      | Some(e) -> Result.Error(e)
+      | None -> Ok(Formatted { text = text, asWritten = asWritten })
+      | Some(e) -> Error(e)
     else
       let lost =
         Stdlib.List.concat(before, docsBefore)
@@ -723,40 +820,85 @@ let source(branchId: Uuid, width: Int64, source: String): Result<Formatted, Stri
         |> Stdlib.List.head
         |> Stdlib.Option.withDefault("(their order)")
 
-      Result.Error($"formatting would change its comments, starting with: {lost}")
+      Error($"formatting would change its comments, starting with: {lost}")
 
 
-/// Each declaration in <param ds> with what it means, a module's by what is in it.
-let meanings(file: File, path: String, ds: List<Declaration>): List<(String * String)> =
+/// Each declaration in <param ds> by its full name, a module's by what is in it.
+let named(file: File, path: String, ds: List<Declaration>): List<(String * Declaration)> =
   ds
   |> Stdlib.List.map(fun d ->
     let name = path + declarationName(file, d)
     match d.item with
-    | Module(_, _, inner) -> meanings(file, name + ".", inner)
-    | _ -> [ (name, d.meaning) ])
+    | Module(_, _, inner) -> named(file, name + ".", inner)
+    | _ -> [ (name, d) ])
   |> Stdlib.List.flatten
+
+
+/// What <param d> stores once saved. The save gives a bare number the type its slot wants,
+/// which the parse alone can't see, so a suffix the printer dropped leaves this the same.
+let stored(d: Declaration): String =
+  // Stabilizing rehashes only an item bound to a name, so each gets one.
+  let bound =
+    opsIn([ d ])
+    |> Stdlib.List.indexedMap(fun(i, op) ->
+      // an impl's methods are several items, so each gets its own name
+      let at =
+        ProgramTypes.PackageLocation
+          { owner = "Format", modules = [], name = $"item{Stdlib.display(i)}" }
+
+      match op with
+      | AddFn(fn) ->
+        [ op, ProgramTypes.PackageOp.SetName(at, ProgramTypes.Reference.PackageFn(fn.hash), None) ]
+      | AddValue(v) ->
+        [ op
+          ProgramTypes.PackageOp.SetName(at, ProgramTypes.Reference.PackageValue(v.hash), None) ]
+      | AddTest(t) ->
+        [ op, ProgramTypes.PackageOp.SetName(at, ProgramTypes.Reference.PackageTest(t.hash), None) ]
+      | _ -> [ op ])
+    |> Stdlib.List.flatten
+
+  let hashes = fun () ->
+    let (resolved, _) = PackageManager.resolveTraitCalls(bound)
+    PackageManager.stabilizeHashes(resolved)
+    |> Stdlib.List.filterMap(fun op ->
+      match op with
+      | AddFn(fn) -> Some(fn.hash)
+      | AddValue(v) -> Some(v.hash)
+      | AddTest(t) -> Some(t.hash)
+      | _ -> None)
+    |> Stdlib.List.map(ProgramTypes.hashToString)
+    |> Stdlib.String.join(" ")
+
+  match d.item with
+  | Fn(_, _) | Value(_, _) | Test(_, _) -> hashes()
+  // the impl's own header, then its declared methods as their fns are stored
+  | Impl(implementation, _, _) ->
+    Stdlib.inspect({ implementation with hash = ProgramTypes.Hash.Hash("") }) + " " + hashes()
+  | _ -> d.meaning
 
 
 /// Why <param formatted> can't replace <param file>: the first declaration it would change the
 /// meaning of, or that it doesn't parse. None when every declaration means what it did.
 let meaningChange(file: File, formatted: String): Option<String> =
   if formatted == file.text then
-    Option.None
+    None
   else
     match parse(formatted) with
-    | Error(e) -> Option.Some($"formatting would leave it not parsing: {e}")
+    | Error(e) -> Some($"formatting would leave it not parsing: {e}")
     | Ok(after) ->
-      let was = meanings(file, "", file.declarations)
-      let now = meanings(after, "", after.declarations)
-      if was == now then
-        Option.None
-      else
-        let first =
-          Stdlib.List.zipShortest(was, now)
-          |> Stdlib.List.findFirst(fun pair ->
-            let (w, n) = pair
-            w != n)
-          |> Stdlib.Option.map(fun pair -> Stdlib.Tuple2.first(Stdlib.Tuple2.first(pair)))
-          |> Stdlib.Option.withDefault("the declarations after the last one it keeps")
+      let was = named(file, "", file.declarations)
+      let now = named(after, "", after.declarations)
+      let first =
+        Stdlib.List.zipShortest(was, now)
+        |> Stdlib.List.findFirst(fun pair ->
+          let ((wName, w), (nName, n)) = pair
+          wName != nName || w.meaning != n.meaning && stored(w) != stored(n))
+        |> Stdlib.Option.map(fun pair -> Stdlib.Tuple2.first(Stdlib.Tuple2.first(pair)))
 
-        Option.Some($"formatting would change what {first} means")
+      match first with
+      | Some(name) -> Some($"formatting would change what {name} means")
+      | None ->
+        if Stdlib.List.length(was) == Stdlib.List.length(now) then
+          None
+        else
+          Some("formatting would change what the declarations after the last one it keeps means")

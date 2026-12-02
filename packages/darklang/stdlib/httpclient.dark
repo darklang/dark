@@ -3,9 +3,12 @@ module Darklang.Stdlib.HttpClient
 type BadHeader =
   // Occurs whrn a header key is empty. eg. [ ("", "") ]
   | EmptyKey
+
   | InvalidContentType
+
   /// Occurs when a header name holds a character not allowed in an HTTP token, eg. [ ("X A", "") ]
   | InvalidName
+
   /// Occurs when a header value holds a CR, LF or NUL, eg. [ ("X-A", "a\r\nB: c") ]
   | InvalidValue
 
@@ -13,14 +16,19 @@ type BadHeader =
 type BadUrlDetails =
   /// Occurs when the URI scheme is not allowed. eg. "ftp://darklang.com"
   | UnsupportedProtocol
+
   /// Occurs when the host is not allowed. eg. "http://0"
   | InvalidHost
+
   /// The host is this machine, eg. "http://127.0.0.1:8080", which `http.loopback` opens
   | Loopback
+
   /// The host is on a private network, eg. "http://192.168.1.5", which `http.private` opens
   | PrivateNetwork
+
   /// Occurs when the URI does not conform to the format specified by RFC 2396. eg. "{ ] nonsense ^#( :"
   | InvalidUri
+
   /// Occurs when the request contains invalid headers. eg.A request to "http://google.com" with [("Metadata-Flavor", "Google")] header
   | InvalidRequest
 
@@ -35,27 +43,37 @@ type NetworkTarget =
 type NetworkFailure =
   /// Hostname lookup failed.
   | DnsFailure(NetworkTarget)
+
   /// The target is a host and optional port. Guard refusals omit details.
   | ConnectionFailure(NetworkTarget, Option<String>)
+
   /// Request authority and I/O error.
   | IoFailure(String, String)
 
 
 type RequestError =
   | BadUrl(BadUrlDetails)
+
   /// Occurs when the request is cancelled due to a timeout
   | Timeout
+
   | BadHeader(BadHeader)
+
   /// A DNS, connection, or I/O failure.
   | NetworkError(NetworkFailure)
+
   /// Occurs when the TLS handshake fails, eg. the server's certificate can't be verified. The message says why.
   | TlsError(String)
+
   /// Occurs when the request method is not invalid.
   | BadMethod
+
   /// Occurs when a request was redirected more times than <fn Middleware.followRedirects> allows
   | TooManyRedirects
+
   /// Occurs when a response's body is not what it was read as, eg. text that is not UTF-8 (<fn Response.text>). The message says why.
   | Decode(String)
+
   /// Occurs when a response's body is not JSON of the type it was read as (<fn Response.json>)
   | BadJson(Json.ParseError.ParseError)
 
@@ -109,6 +127,7 @@ impl Display for RequestError =
 type RetryPolicy =
   { /// How many times it may be sent in all.
     attempts: Int64
+
     /// The wait before the first retry, doubled for each one after.
     delayMs: Int64 }
 
@@ -119,21 +138,29 @@ type RetryPolicy =
 /// over them all (<fn client>).
 type Request =
   { method: String
+
     url: String
+
     headers: List<(String * String)>
+
     body: Bytes
+
     /// How long the exchange may take in milliseconds, redirects and retries included: all of
     /// it for a buffered response, and until the last response's headers arrive for a stream.
     /// {{None}} is 30 seconds, and 0 is no limit. Set by <fn Middleware.timeout>.
     timeoutMs: Option<Int64>
+
     /// How many redirects to follow; {{None}} follows none. Set by <fn Middleware.followRedirects>.
     redirects: Option<Int64>
+
     /// {{None}} sends it once. Set by <fn Middleware.retry>.
     retry: Option<RetryPolicy>
+
     /// Headers that go only to one origin, as {{(origin, name, value)}}: added when the request
     /// is sent, to the url it is sent to, unless it carries that header already. Set by
     /// <fn Middleware.headerFor> and <fn Middleware.bearer>.
     originHeaders: List<(String * String * String)>
+
     /// Whether the host undoes a gzip or brotli {{Content-Encoding}} on the body. Set by
     /// <fn Middleware.decompress>.
     decompress: Bool }
@@ -147,9 +174,9 @@ module Request =
         url = url
         headers = headers
         body = body
-        timeoutMs = Option.None
-        redirects = Option.None
-        retry = Option.None
+        timeoutMs = None
+        redirects = None
+        retry = None
         originHeaders = []
         decompress = false }
 
@@ -172,10 +199,10 @@ module Request =
       req.originHeaders
       |> List.filterMap(fun h ->
         let (o, name, value) = h
-        if Option.isSome(origin) && Option.Some(o) == origin && Bool.not(has(name)) then
-          Option.Some((name, value))
+        if Option.isSome(origin) && Some(o) == origin && Bool.not(has(name)) then
+          Some((name, value))
         else
-          Option.None)
+          None)
 
     { req with headers = List.flatten([ req.headers, added ]) }
 
@@ -210,8 +237,11 @@ module Request =
 /// <fn Response.header> looks one up whatever its case.
 type Response<'body> =
   { statusCode: Int64
+
     headers: List<(String * String)>
+
     body: 'body
+
     /// Where the response came from: the request's url, or where its redirects led.
     url: String }
 
@@ -224,7 +254,7 @@ module Response =
     response.headers
     |> List.filterMap(fun pair ->
       let (k, v) = pair
-      if String.toLowercase(k) == wanted then Option.Some(v) else Option.None)
+      if String.toLowercase(k) == wanted then Some(v) else None)
 
 
   /// The value of the response header <param name>, matched case-insensitively, so a lookup of
@@ -237,14 +267,14 @@ module Response =
   /// The body as UTF-8 text, or {{Decode}} saying why it is not.
   let text(response: Response<Bytes>): Result<String, RequestError> =
     match Utf8.decode(response.body) with
-    | Ok(s) -> Result.Ok(s)
-    | Error(e) -> Result.Error(RequestError.Decode(e))
+    | Ok(s) -> Ok(s)
+    | Error(e) -> Error(RequestError.Decode(e))
 
 
   let __json(body: Bytes): Result<'a, RequestError> =
     match Utf8.decode(body) with
     | Ok(s) -> Json.parse<'a>(s) |> Result.mapError(fun e -> RequestError.BadJson(e))
-    | Error(e) -> Result.Error(RequestError.Decode(e))
+    | Error(e) -> Error(RequestError.Decode(e))
 
 
   /// The body as JSON of type <typeParam a>, or {{BadJson}} saying where it is not:
@@ -360,11 +390,11 @@ module Middleware =
             | Ok(r) ->
               match f(r.body) with
               | Ok(body) ->
-                Result.Ok(
+                Ok(
                   Response
                     { statusCode = r.statusCode, headers = r.headers, body = body, url = r.url })
-              | Error(e) -> Result.Error(e)
-            | Error(e) -> Result.Error(e))))
+              | Error(e) -> Error(e)
+            | Error(e) -> Error(e))))
 
 
   /// A middleware that turns every response's body into another type with <param f>, or
@@ -405,7 +435,7 @@ module Middleware =
     (fun next ->
        (fun req ->
           if __hasEmptyName(req) then
-            Result.Error(RequestError.BadHeader(BadHeader.EmptyKey))
+            Error(RequestError.BadHeader(BadHeader.EmptyKey))
           else
             next(req)))
 
@@ -425,7 +455,7 @@ module Middleware =
   /// which the host enforces: past it the answer is {{Timeout}}. For a stream it covers the
   /// headers, not the body. 0 is no limit. Listed after another, it wins.
   let timeout(ms: Int64): Middleware<'body, 'body> =
-    onRequest(fun req -> { req with timeoutMs = Option.Some(ms) })
+    onRequest(fun req -> { req with timeoutMs = Some(ms) })
 
 
   /// Adds the header <param name>: <param value> to every request that does not already carry
@@ -465,9 +495,9 @@ module Middleware =
           | Some(p) -> p
           | None -> if scheme == "https" then 443 else 80
 
-        Option.Some(scheme + "://" + String.toLowercase(host) + ":" + display(port))
-      | _ -> Option.None
-    | Error(_) -> Option.None
+        Some(scheme + "://" + String.toLowercase(host) + ":" + display(port))
+      | _ -> None
+    | Error(_) -> None
 
 
   /// The header <param name>: <param value> on every request to <param origin> (a url; only
@@ -497,7 +527,7 @@ module Middleware =
   /// network guard again for each hop, so a GET through it is still in flight. In the default
   /// stack, with 10; listed after it, `followRedirects(0)` turns them off.
   let followRedirects(max: Int64): Middleware<'body, 'body> =
-    onRequest(fun req -> { req with redirects = Option.Some(max) })
+    onRequest(fun req -> { req with redirects = Some(max) })
 
 
   let __decompressed(req: Request): Request =
@@ -536,7 +566,7 @@ module Middleware =
   /// another, it wins.
   let retry(attempts: Int64, delayMs: Int64): Middleware<'body, 'body> =
     onRequest(fun req ->
-      { req with retry = Option.Some(RetryPolicy { attempts = attempts, delayMs = delayMs }) })
+      { req with retry = Some(RetryPolicy { attempts = attempts, delayMs = delayMs }) })
 
 
   /// The stack <fn request>, <fn get> and the rest send through: trim header names, refuse an
@@ -553,12 +583,12 @@ module Middleware =
 let __defaults(req: Request): Result<Request, RequestError> =
   let req = Middleware.__trimmed(req)
   if Middleware.__hasEmptyName(req) then
-    Result.Error(RequestError.BadHeader(BadHeader.EmptyKey))
+    Error(RequestError.BadHeader(BadHeader.EmptyKey))
   else
     let req = Middleware.__decompressed(req)
     match req.redirects with
-    | Some(_) -> Result.Ok(req)
-    | None -> Result.Ok({ req with redirects = Option.Some(Middleware.defaultRedirects) })
+    | Some(_) -> Ok(req)
+    | None -> Ok({ req with redirects = Some(Middleware.defaultRedirects) })
 
 
 /// A <type Send> through <param middlewares>, over <fn sendRaw>:
@@ -605,7 +635,7 @@ let request(
   : Result<Response<Bytes>, RequestError> =
   match __defaults(Request.make(method, uri, headers, body)) with
   | Ok(req) -> sendRaw(req)
-  | Error(e) -> Result.Error(e)
+  | Error(e) -> Error(e)
 
 
 let get(uri: String, headers: List<(String * String)>): Result<Response<Bytes>, RequestError> =
@@ -656,16 +686,16 @@ let stream(
   : Result<Response<Stream<Bytes>>, RequestError> =
   match __defaults(Request.make(method, uri, headers, body)) with
   | Ok(req) -> streamRaw(req)
-  | Error(e) -> Result.Error(e)
+  | Error(e) -> Error(e)
 
 
 /// Returns a header <type (String*String))> with {{'authorization'}} created using HTTP basic auth
 let basicAuth(username: String, password: String): Result<(String * String), String> =
   if String.contains(username, "-") then
-    Result.Error("Username cannot contain a hyphen")
+    Error("Username cannot contain a hyphen")
   else
     let encoded = Base64.encodeText($"{username}:{password}")
-    Result.Ok(("authorization", $"basic {encoded}"))
+    Ok(("authorization", $"basic {encoded}"))
 
 
 /// Returns a header <type (String*String))> with {{'authorization'}} set to <param token>
@@ -769,9 +799,9 @@ module Sse =
       __applyLine(d, e, i, h, line))
 
     if hasData then
-      Option.Some(Event { data = data, eventType = eventType, id = id })
+      Some(Event { data = data, eventType = eventType, id = id })
     else
-      Option.None
+      None
 
 
   let __decodeLine(bytes: Bytes): String =
@@ -787,7 +817,7 @@ module Sse =
     state: ParseState)
     : Option<(Event * (Stream<Bytes> * ParseState))> =
     // 10u8 = '\n'
-    match Bytes.indexOf(state.pending, 10u8) with
+    match Bytes.indexOf(state.pending, 10) with
     | Some(at) ->
       let line = __decodeLine(Bytes.take(state.pending, at))
       let pending = Bytes.drop(state.pending, at + 1)
@@ -796,7 +826,7 @@ module Sse =
         match __tryEmitBlock(state.currentLines, state.lastId) with
         | Some(event) ->
           let nextState = ParseState { lastId = event.id, currentLines = [], pending = pending }
-          Option.Some((event, (chunks, nextState)))
+          Some((event, (chunks, nextState)))
         | None ->
           // Block had no data; reset and keep reading.
           __pullNextEvent(
@@ -823,15 +853,15 @@ module Sse =
             List.append(state.currentLines, __decodeLine(state.pending))
 
         if List.isEmpty(lines) then
-          Option.None
+          None
         else
           match __tryEmitBlock(lines, state.lastId) with
           | Some(event) ->
             let nextState =
               ParseState { lastId = event.id, currentLines = [], pending = Bytes.empty }
 
-            Option.Some((event, (chunks, nextState)))
-          | None -> Option.None
+            Some((event, (chunks, nextState)))
+          | None -> None
 
 
   /// Parse an SSE body into a stream of Events. Lazy: events

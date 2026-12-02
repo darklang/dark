@@ -521,13 +521,18 @@ let checkBareMinMagnitude (state : ParserState) (i : int) : unit =
     | TInt128 v -> v = System.Int128.MinValue
     | _ -> false
   if isMinMagnitude then
+    let hint =
+      match tok state i with
+      | TInt64 _ when Seq.forall System.Char.IsDigit (txt state i) ->
+        $"write it negated: -{txt state i}; {Lexer.bareNumberPastInt64}"
+      | _ -> $"write it negated: -{txt state i}"
     errFull
       state
       DiagnosticCode.intRange
       i
       $"integer literal {txt state i} is out of range (this magnitude is only valid negated: -{txt state i})"
       []
-      (Some $"write it negated: -{txt state i}")
+      (Some hint)
 
 // Expressions and patterns validate the source's decimal precision before
 // constructing written digits. Formatting never determines literal acceptance
@@ -560,6 +565,35 @@ let floatParts (state : ParserState) (i : int) (v : float) : string * string =
     i
     "binary64"
     (FloatLiteral.parse (withoutSuffix "f64" (txt state i)) v)
+
+let private hasF64Suffix (state : ParserState) (i : int) : bool =
+  (txt state i).EndsWith "f64"
+
+let float64Expr
+  (state : ParserState)
+  (i : int)
+  (r : WT.Range)
+  (isNegative : bool)
+  (whole : string)
+  (frac : string)
+  : WT.Expr =
+  if hasF64Suffix state i then
+    WT.EFloat64Suffixed(r, isNegative, whole, frac)
+  else
+    WT.EFloat64(r, isNegative, whole, frac)
+
+let float64Pattern
+  (state : ParserState)
+  (i : int)
+  (r : WT.Range)
+  (isNegative : bool)
+  (whole : string)
+  (frac : string)
+  : WT.MatchPattern =
+  if hasF64Suffix state i then
+    WT.MPFloat64Suffixed(r, isNegative, whole, frac)
+  else
+    WT.MPFloat64(r, isNegative, whole, frac)
 
 let float32Parts (state : ParserState) (i : int) (v : float32) : string * string =
   literalParts
@@ -1546,7 +1580,7 @@ and parsePatternBaseInner (state : ParserState) (i : int) : WT.MatchPattern * in
       (WT.MPInt128(r, (span (rng state i) digits, -v), suffix), i + 2)
     | TFloat64 v ->
       let (whole, frac) = floatParts state (i + 1) v
-      (WT.MPFloat64(r, true, whole, frac), i + 2)
+      (float64Pattern state (i + 1) r true whole frac, i + 2)
     | TFloat32 v ->
       let (whole, frac) = float32Parts state (i + 1) v
       (WT.MPFloat32(r, true, whole, frac), i + 2)
@@ -1557,7 +1591,7 @@ and parsePatternBaseInner (state : ParserState) (i : int) : WT.MatchPattern * in
   | TFloat64 v ->
     let r = rng state i
     let (whole, frac) = floatParts state i v
-    (WT.MPFloat64(r, v < 0.0, whole, frac), i + 1)
+    (float64Pattern state i r (v < 0.0) whole frac, i + 1)
   | TFloat32 v ->
     let r = rng state i
     let (whole, frac) = float32Parts state i v
@@ -2098,6 +2132,7 @@ and parseLet (state : ParserState) (i : int) : WT.Expr * int =
     (WT.ELet(
       span keywordLet (WT.exprRange body),
       pat,
+      None,
       lambda,
       body,
       keywordLet,
@@ -2105,20 +2140,12 @@ and parseLet (state : ParserState) (i : int) : WT.Expr * int =
      ),
      p)
   | _ ->
-    // Local value annotations are not part of Dark. Consume the type for recovery,
-    // but reject the source instead of silently discarding it.
-    let afterAnno =
+    let (typeAnnotation, afterAnno) =
       if tok state j = TColon then
-        state.diagnostics.Add
-          { code = DiagnosticCode.unexpected
-            severity = DiagError
-            range = rng state j
-            message = "Value annotations are not supported"
-            related = []
-            hint = Some "remove ': Type' from this value binding" }
-        snd (parseTypeRef state (j + 1))
+        let (typ, k) = parseTypeRef state (j + 1)
+        (Some typ, k)
       else
-        j
+        (None, j)
     let (symbolEquals, k) =
       if tok state afterAnno = TEquals then
         (rng state afterAnno, afterAnno + 1)
@@ -2133,7 +2160,7 @@ and parseLet (state : ParserState) (i : int) : WT.Expr * int =
     let m = if tok state m = TIn then m + 1 else m
     let (body, p) = parseBlock state m
     let range = span keywordLet (rng state (p - 1))
-    (WT.ELet(range, pat, value, body, keywordLet, symbolEquals), p)
+    (WT.ELet(range, pat, typeAnnotation, value, body, keywordLet, symbolEquals), p)
 
 // left-assoc binary level
 // --- infix expressions: one precedence-climbing loop ---
@@ -2744,7 +2771,7 @@ and parsePrimary (state : ParserState) (i : int) : WT.Expr * int =
       (WT.EInt128(r, (span (rng state i) digits, -v), suffix), i + 2)
     | TFloat64 v ->
       let (whole, frac) = floatParts state (i + 1) v
-      (WT.EFloat64(r, true, whole, frac), i + 2)
+      (float64Expr state (i + 1) r true whole frac, i + 2)
     | TFloat32 v ->
       let (whole, frac) = float32Parts state (i + 1) v
       (WT.EFloat32(r, true, whole, frac), i + 2)
@@ -2758,7 +2785,7 @@ and parsePrimary (state : ParserState) (i : int) : WT.Expr * int =
   | TFloat64 v ->
     let r = rng state i
     let (whole, frac) = floatParts state i v
-    (WT.EFloat64(r, v < 0.0, whole, frac), i + 1)
+    (float64Expr state i r (v < 0.0) whole frac, i + 1)
   | TFloat32 v ->
     let r = rng state i
     let (whole, frac) = float32Parts state i v
@@ -4353,14 +4380,16 @@ and parseEnumField
     ({ range = span lblR (WT.typeReferenceRange typ)
        typ = typ
        label = Some(lblR, lbl)
-       symbolColon = Some colon },
+       symbolColon = Some colon
+       description = docOf state i },
      j)
   | _ ->
     let (typ, j) = parseType state i
     ({ range = WT.typeReferenceRange typ
        typ = typ
        label = None
-       symbolColon = None },
+       symbolColon = None
+       description = docOf state i },
      j)
 
 /// A case's fields go in parentheses, separated by commas, as a constructor's do:
@@ -5018,7 +5047,7 @@ let parseScript (source : string) : ParseResult =
 let parsePackage (source : string) : ParseResult =
   parseRecovering ItemScope.Module (withPurpose Validation.Package) source
 
-/// Parse source for `dark module`. Keep declarations that pass syntax and package
+/// Parse source for `dark import`. Keep declarations that pass syntax and package
 /// checks, and return diagnostics for the whole source.
 let parsePackagePartialSave (source : string) : ParseResult =
   try

@@ -6,15 +6,20 @@ module Darklang.LanguageTools.ScriptTests
 /// directly.
 type BelowLet =
   { test: String
+
     /// where the test names the first of `calls`, or the `let` itself
     range: Parser.Range
+
     /// When `usesLet`, the script's functions from the one the test names to the one that uses
     /// the `let`, empty when the test uses it directly. Otherwise the one function the test names.
     calls: List<String>
+
     /// Whether `calls` reaches the `let`. If not, the `let` is the first top-level one, which
     /// `calls` is below.
     usesLet: Bool
+
     letName: String
+
     /// counted from 1
     letLine: Int64 }
 
@@ -33,9 +38,9 @@ let belowLet(sourceFile: WrittenTypes.SourceFile.SourceFile): List<BelowLet> =
     sourceFile.declarations
     |> Stdlib.List.filterMap(fun d ->
       match d with
-      | Function(f) -> Option.Some(f.name.name)
-      | Value(v) -> Option.Some(v.name.name)
-      | _ -> Option.None)
+      | Function(f) -> Some(f.name.name)
+      | Value(v) -> Some(v.name.name)
+      | _ -> None)
 
   let locals =
     Stdlib.List.fold(sourceFile.exprsToEval, Dict {}, fun(acc, e) -> statementLocals(acc, e))
@@ -55,7 +60,7 @@ let belowLet(sourceFile: WrittenTypes.SourceFile.SourceFile): List<BelowLet> =
       |> Stdlib.List.filterMap(fun((name, range)) ->
         match pathToLet(locals, [], name) with
         | Some((calls, letName, letLine)) ->
-          Option.Some(
+          Some(
             BelowLet
               { test = t.name.name
                 range = range
@@ -66,7 +71,7 @@ let belowLet(sourceFile: WrittenTypes.SourceFile.SourceFile): List<BelowLet> =
         | None ->
           match Stdlib.Dict.get(locals, name) with
           | Some(Fn(_)) ->
-            Option.Some(
+            Some(
               BelowLet
                 { test = t.name.name
                   range = range
@@ -74,30 +79,30 @@ let belowLet(sourceFile: WrittenTypes.SourceFile.SourceFile): List<BelowLet> =
                   usesLet = false
                   letName = firstName
                   letLine = firstLine })
-          | _ -> Option.None)
+          | _ -> None)
       |> Stdlib.List.head
-    | _ -> Option.None)
+    | _ -> None)
 
 
 /// The first name a chain of top-level statements binds with `let`, and its line.
 let firstLet(e: WrittenTypes.Expr): Option<(String * Int64)> =
   match e with
-  | ELet(_, pattern, _, rest, keywordLet, _) ->
+  | ELet(_, pattern, _, _, rest, keywordLet, _) ->
     match letBindings(pattern) with
-    | [name, ...] -> Option.Some((name, keywordLet.start.row + 1))
+    | [name, ...] -> Some((name, keywordLet.start.row + 1))
     | [] -> firstLet(rest)
   | EStatement(_, _, next) -> firstLet(next)
-  | _ -> Option.None
+  | _ -> None
 
 
 /// The names a chain of top-level statements binds, added to <param acc>.
 let statementLocals(acc: Dict<String, Local>, e: WrittenTypes.Expr): Dict<String, Local> =
   match e with
-  | ELet(_, LPVariable(_, name), ELambda(_, params, body, _, _), rest, _, _) ->
+  | ELet(_, LPVariable(_, name), _, ELambda(_, params, body, _, _), rest, _, _) ->
     let uses = used(Stdlib.List.flatten(Stdlib.List.map(params, letBindings)), body)
     let acc = Stdlib.Dict.set(acc, name, Local.Fn(uses |> Stdlib.List.map(Stdlib.Tuple2.first)))
     statementLocals(acc, rest)
-  | ELet(_, pattern, _, rest, keywordLet, _) ->
+  | ELet(_, pattern, _, _, rest, keywordLet, _) ->
     let line = keywordLet.start.row + 1
     let acc =
       Stdlib.List.fold(letBindings(pattern), acc, fun(acc, name) ->
@@ -116,12 +121,12 @@ let pathToLet(
   name: String)
   : Option<(List<String> * String * Int64)> =
   match Stdlib.Dict.get(locals, name) with
-  | Some(Let(line)) -> Option.Some(([], name, line))
+  | Some(Let(line)) -> Some(([], name, line))
   | Some(Fn(uses)) when Stdlib.Bool.not(Stdlib.List.contains(seen, name)) ->
     firstPathToLet(locals, Stdlib.List.append(seen, name), uses)
     |> Stdlib.Option.map(fun((calls, letName, line)) ->
       (Stdlib.List.prepend(calls, name), letName, line))
-  | _ -> Option.None
+  | _ -> None
 
 
 let firstPathToLet(
@@ -130,10 +135,10 @@ let firstPathToLet(
   names: List<String>)
   : Option<(List<String> * String * Int64)> =
   match names with
-  | [] -> Option.None
+  | [] -> None
   | [name, ...rest] ->
     match pathToLet(locals, seen, name) with
-    | Some(path) -> Option.Some(path)
+    | Some(path) -> Some(path)
     | None -> firstPathToLet(locals, seen, rest)
 
 
@@ -163,7 +168,7 @@ let used(bound: List<String>, e: WrittenTypes.Expr): List<(String * Parser.Range
   match e with
   | EVariable(range, n) -> name(n, range)
   | EFnName(range, q) when Stdlib.List.isEmpty(q.modules) -> name(q.fn.name, range)
-  | ELet(_, pattern, value, body, _, _) ->
+  | ELet(_, pattern, _, value, body, _, _) ->
     Stdlib.List.concat(
       used(bound, value),
       used(Stdlib.List.concat(bound, letBindings(pattern)), body))

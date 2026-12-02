@@ -6,15 +6,21 @@ module Darklang.Cli
 module Registry =
   type CommandHandler =
     { name: String
+
       description: String
+
       aliases: List<String>
+
       /// What it takes on the command line, checked before `execute` is called (see `Accepts`). A
       /// function, not a value: every start builds this table, and only the command being run should
       /// pay for building its declaration.
       accepts: Unit -> Accepts.Accepts
+
       execute: (AppState, List<String>) -> AppState
+
       /// Pure: returns the help text; callers decide where it goes.
       help: AppState -> String
+
       complete: (AppState, List<String>) -> List<Completion.CompletionItem> }
 
 
@@ -69,6 +75,8 @@ module Registry =
 
   let acceptsEval(): Accepts.Accepts = Accepts.text(1)
 
+  let acceptsCompile(): Accepts.Accepts = Accepts.text(1)
+
 
   let acceptsView(): Accepts.Accepts =
     Accepts.freeText(0, [ "--raw", "--ast", "--instructions", "--instrs", "--include-tests" ])
@@ -114,10 +122,11 @@ module Registry =
           "run",
           Accepts.withValues(
             [ "--jobs", "--seed" ],
-            Accepts.freeText(0, [ "--force", "--brief", "--json" ])))
+            Accepts.freeText(0, [ "--force", "--brief", "--verbose", "--json" ])))
 
         ("count", Accepts.withValues([ "--for" ], Accepts.freeText(0, [])))
-        ("add", Accepts.text(2)) ],
+        ("add", Accepts.text(2))
+        ("from-trace", Accepts.freeText(0, [])) ],
       Accepts.nothing())
 
 
@@ -140,7 +149,7 @@ module Registry =
 
   let acceptsImpl(): Accepts.Accepts = Accepts.text(2)
 
-  let acceptsModule(): Accepts.Accepts = Accepts.between(2, 2, [])
+  let acceptsImport(): Accepts.Accepts = Accepts.between(2, 2, [ "--skip-expressions" ])
 
   let acceptsEdit(): Accepts.Accepts = Accepts.between(1, 2, [ "--patch" ])
 
@@ -248,6 +257,10 @@ module Registry =
       Accepts.between(1, 1, [ "--live", "--no-live", "--dev" ]))
 
 
+  let acceptsRequest(): Accepts.Accepts =
+    Accepts.withValues([ "--header", "--body", "--allow" ], Accepts.between(3, 3, []))
+
+
   let acceptsDocs(): Accepts.Accepts =
     Accepts.subcommands(
       [ (
@@ -313,17 +326,13 @@ module Registry =
         [ "-y", "--yes", "--ignore-dependents", "--force", "--dry-run", "--json" ]))
 
 
-  let acceptsExportSeed(): Accepts.Accepts =
-    Accepts.between(1, 1, [])
-
-
   let acceptsTraces(): Accepts.Accepts =
     Accepts.everywhere(
       [ "-y", "--yes", "--json", "--inspect", "--full" ],
       [ "--iteration" ],
       Accepts.subcommands(
         [ ("list", Accepts.withValues([ "--fn", "--route" ], Accepts.upTo(1, [])))
-          ("follow", Accepts.withValues([ "--route" ], Accepts.nothing()))
+          ("follow", Accepts.withValues([ "--route" ], Accepts.upTo(1, [])))
           ("stats", Accepts.upTo(1, []))
           ("tail", Accepts.withValues([ "--route" ], Accepts.upTo(1, [])))
           ("find", Accepts.text(1))
@@ -413,6 +422,16 @@ module Registry =
 
   let acceptsWorkbench(): Accepts.Accepts =
     Accepts.flagsOnly([ "--live" ])
+
+
+  let acceptsAlias(): Accepts.Accepts =
+    Accepts.subcommands(
+      [ ("ls", Accepts.nothing())
+        ("list", Accepts.nothing())
+        ("add", Accepts.between(2, 2, []))
+        ("rm", Accepts.upTo(1, [ "--all" ]))
+        ("remove", Accepts.upTo(1, [ "--all" ])) ],
+      Accepts.nothing())
 
 
   let allCommands(): List<CommandHandler> =
@@ -544,6 +563,15 @@ module Registry =
         Eval.complete)
 
       (
+        "compile",
+        "Compile a package fn to a native executable (experimental)",
+        [],
+        acceptsCompile,
+        Compile.execute,
+        Compile.help,
+        Compile.complete)
+
+      (
         "view",
         "View details of a module, type, value, fn, trait, impl or test",
         [],
@@ -643,13 +671,13 @@ module Registry =
         Packages.ImplCommand.complete)
 
       (
-        "module",
-        "Define multiple package declarations",
+        "import",
+        "Import a file of declarations into a module",
         [],
-        acceptsModule,
-        Packages.ModuleCommand.execute,
-        Packages.ModuleCommand.help,
-        Packages.ModuleCommand.complete)
+        acceptsImport,
+        Packages.Import.execute,
+        Packages.Import.help,
+        Packages.Import.complete)
 
       (
         "edit",
@@ -872,6 +900,15 @@ module Registry =
         Http.Serve.complete)
 
       (
+        "request",
+        "Call a router once, without a server",
+        [],
+        acceptsRequest,
+        Http.Request.execute,
+        Http.Request.help,
+        Http.Request.complete)
+
+      (
         "docs",
         "Browse in-CLI documentation",
         [ "doc", "man" ],
@@ -906,15 +943,6 @@ module Registry =
         Packages.Delete.execute,
         Packages.Delete.help,
         Packages.Delete.complete)
-
-      (
-        "export-seed",
-        "Export minimal seed.db from current database",
-        [],
-        acceptsExportSeed,
-        ExportSeed.execute,
-        ExportSeed.help,
-        ExportSeed.complete)
 
       (
         "traces",
@@ -954,6 +982,15 @@ module Registry =
 
       ("ops", "Read this instance's op log", [], acceptsOps, Ops.execute, Ops.help, Ops.complete)
       (
+        "alias",
+        "Put your own functions on your PATH as commands",
+        [ "aliases" ],
+        acceptsAlias,
+        Aliases.execute,
+        Aliases.help,
+        Aliases.complete)
+
+      (
         "ps",
         "What is running: this instance's processes, then other Darks on this machine",
         [ "processes" ],
@@ -981,20 +1018,32 @@ module Registry =
           complete = complete })
 
 
-  let findCommandIn(commands: List<CommandHandler>, name: String): CommandHandler =
-    let allMatches =
-      let nameMatches = commands |> Stdlib.List.filter(fun cmd -> cmd.name == name)
-
-      let aliasMatches =
+  /// The command called <param name>, or with it as an alias, or else the names near it. No two
+  /// commands share a name or an alias (`commandNamesAreUnique`), so the first match is the only one.
+  let findCommand(
+    commands: List<CommandHandler>,
+    name: String)
+    : Result<CommandHandler, List<String>> =
+    match commands
+          |> Stdlib.List.findFirst(fun cmd ->
+            cmd.name == name || Stdlib.List.contains(cmd.aliases, name)) with
+    | Some(handler) -> Ok(handler)
+    | None ->
+      let names =
         commands
-        |> Stdlib.List.filter(fun cmd -> Stdlib.List.any(cmd.aliases, fun alias -> alias == name))
+        |> Stdlib.List.map(fun cmd -> Stdlib.List.prepend(cmd.aliases, cmd.name))
+        |> Stdlib.List.flatten
 
-      Stdlib.List.concat(nameMatches, aliasMatches)
+      // `import` used to be `module`, too far apart for an edit-distance match
+      let means = if name == "module" then [ "import" ] else []
+      Error(LanguageTools.Suggest.near(name, names, means))
 
-    match allMatches with
-    | [handler] -> handler
-    | [handler, ...] -> handler
-    | [] ->
+
+  /// <fn findCommand>, with a command that refuses to run in place of a name that is none.
+  let findCommandIn(commands: List<CommandHandler>, name: String): CommandHandler =
+    match findCommand(commands, name) with
+    | Ok(handler) -> handler
+    | Error(near) ->
       CommandHandler
         { name = name
           description = "Unknown command"
@@ -1003,15 +1052,11 @@ module Registry =
           accepts = (fun () -> Accepts.text(0))
           execute =
             (fun(state, args) ->
-               let names =
-                 commands
-                 |> Stdlib.List.map(fun cmd -> Stdlib.List.prepend(cmd.aliases, cmd.name))
-                 |> Stdlib.List.flatten
+               Stdlib.printErrorLine(
+                 View.formatError($"Unknown command: {name}.{Accepts.nearHint(near)}"))
 
-               let hint = Accepts.didYouMean(name, names)
-               Stdlib.printErrorLine(View.formatError($"Unknown command: {name}.{hint}"))
                Stdlib.printErrorLine("Use 'help' to see available commands.")
-               { state with exitCode = 1 })
+               { state with exitCode = 2 })
           help = (fun _state -> $"No help available for command: {name}")
           complete = (fun(_state, _args) -> []) }
 
@@ -1058,14 +1103,14 @@ module Registry =
 
       // What the command takes is declared beside it (`accepts`), and checked here, once, before it
       // runs: a flag it does not have, a word past the last it takes, or nothing where it needs
-      // something. A refusal exits 1 and the command never sees the arguments. The usage is not
-      // repeated here; `--help` has it.
+      // something. A refusal exits 2, not the 1 of a failure, and the command never sees the
+      // arguments. The usage is not repeated here; `--help` has it.
       let accepts = handler.accepts
       match Accepts.check(name, accepts(), args) with
       | Some(why) ->
         printErr(why)
         printHint($"  `dark {name} --help` shows what it takes.")
-        { state with exitCode = 1 }
+        { state with exitCode = 2 }
       | None ->
         // A `--` with no flag-like word after it changes nothing, so it goes, and commands that
         // match their words by position never see it. One before a word like `-foo` stays, for
@@ -1145,7 +1190,7 @@ module Registry =
           "trait"
           "impl"
           "impls"
-          "module"
+          "import"
           "edit"
           "rename"
           "hash"
@@ -1167,20 +1212,15 @@ module Registry =
           "ops" ])
 
       ("Branches", [ "branch", "branches", "switch", "merge", "rebase", "diff", "log", "resolve" ])
-      ("Execution", [ "run-script", "eval", "ps", "traces", "serve", "format" ])
+      (
+        "Execution",
+        [ "run-script", "eval", "compile", "alias", "ps", "traces", "serve", "request", "format" ])
+
       ("Installation", [ "install", "update", "uninstall", "version", "install-status" ])
       ("Security", [ "effects", "permissions" ])
       (
         "Utilities",
-        [ "clear"
-          "help"
-          "docs"
-          "quit"
-          "builtins"
-          "export-seed"
-          "workbench"
-          "backups"
-          "config" ]) ]
+        [ "clear", "help", "docs", "quit", "builtins", "workbench", "backups", "config" ]) ]
 
 
   let formatCommandGroup(
@@ -1194,11 +1234,11 @@ module Registry =
         match Stdlib.List.findFirst(commands, fun cmd -> cmd.name == name) with
         | Some(cmd) ->
           match cmd.aliases with
-          | [] -> Option.Some($"  {cmd.name} - {cmd.description}")
+          | [] -> Some($"  {cmd.name} - {cmd.description}")
           | aliases ->
             let aliasText = Stdlib.String.join(aliases, ", ")
-            Option.Some($"  {cmd.name} ({aliasText}) - {cmd.description}")
-        | None -> Option.None)
+            Some($"  {cmd.name} ({aliasText}) - {cmd.description}")
+        | None -> None)
 
     let commandLines = Stdlib.String.join(formattedCommands, "\n")
     $"{groupName}:\n{commandLines}"

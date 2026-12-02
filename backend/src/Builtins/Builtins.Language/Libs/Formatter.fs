@@ -81,10 +81,29 @@ let private nodesStartingAt (ranges : Ranges) (p : Tok.Pos) : List<id> =
   |> Seq.map (fun kv -> kv.Key)
   |> List.ofSeq
 
+/// Where the code after the comments before token <param k> starts: that token and the rest of
+/// its line, up to three more. A line that is `name =`, its value on the lines below, also
+/// gives where the value starts: that is the node the comment goes with.
+let private startsAfter (tokens : Lex.SpannedToken[]) (k : int) : List<Tok.Pos> =
+  let row = tokens[k].range.start.row
+  let onLine =
+    [ k .. min (k + 3) (tokens.Length - 1) ]
+    |> List.filter (fun j -> tokens[j].range.start.row = row)
+  let last = List.max onLine
+  let valueBelow =
+    if
+      tokens[last].text = "="
+      && last + 1 < tokens.Length
+      && tokens[last + 1].range.start.row > row
+    then
+      [ last + 1 ]
+    else
+      []
+  onLine @ valueBelow |> List.map (fun j -> tokens[j].range.start)
+
 /// Every `//` comment and what is around it: the token before it (its text, and the line it ends
-/// on), the line the last thing before it ended on, and where the code after it starts -- the
-/// next token and the rest of that token's line, up to three more. `Formatter.placeComments`
-/// decides from these which code each one goes with.
+/// on), the line the last thing before it ended on, and where the code after it starts
+/// (`startsAfter`). `Formatter.placeComments` decides from these which code each one goes with.
 let private rawComments (tokens : Lex.SpannedToken[]) : List<Dval> =
   let isComment (c : Lex.Trivia) =
     c.kind = Lex.LineComment || c.kind = Lex.BlockComment
@@ -97,10 +116,7 @@ let private rawComments (tokens : Lex.SpannedToken[]) : List<Dval> =
           else
             "", -1L
         let nextStarts =
-          [ for j in k .. min (k + 3) (tokens.Length - 1) do
-              if tokens[j].range.start.row = token.range.start.row then
-                yield DInt64(packed tokens[j].range.start) ]
-          |> Dval.list KTInt64
+          startsAfter tokens k |> List.map (packed >> DInt64) |> Dval.list KTInt64
         let (_, found) =
           token.leadingTrivia
           |> List.fold
@@ -138,12 +154,90 @@ let private commentSpots
   for k in 0 .. tokens.Length - 1 do
     let token = tokens[k]
     if List.exists isComment token.leadingTrivia then
-      for j in k .. min (k + 3) (tokens.Length - 1) do
-        if tokens[j].range.start.row = token.range.start.row then
-          starts.Add(packed tokens[j].range.start) |> ignore<bool>
+      for p in startsAfter tokens k do
+        starts.Add(packed p) |> ignore<bool>
       for c in token.leadingTrivia do
         if isComment c then rows.Add(int64 c.range.start.row) |> ignore<bool>
   (starts, rows)
+
+
+/// Every field and case of a type's body, every field of a case, an alias's type, and a fn's
+/// parameters, with where each is. They have no ids, so each goes by the key the printer looks its
+/// comments up by: `field name`, `case Name`, `case Name 0`, `alias`, `param name`. Only unique
+/// within its declaration, which is all placing needs: a declaration's comments are placed among
+/// its own nodes.
+let rec private typeParts (ds : List<WT.Declaration>) : List<string * WT.Range> =
+  ds
+  |> List.collect (fun d ->
+    match d with
+    | WT.DModule m -> typeParts m.declarations
+    | WT.DFunction fn ->
+      fn.parameters
+      |> List.choose (fun p ->
+        match p with
+        | WT.FPNormal(range, name, _, _, _, _, _) ->
+          Some($"param {name.name}", { range with start = name.range.start })
+        | WT.FPUnit _ -> None)
+    | WT.DType { definition = WT.TDAlias typ } ->
+      [ ("alias", WT.typeReferenceRange typ) ]
+    | WT.DType { definition = WT.TDRecord fields } ->
+      fields |> List.map (fun (f, _) -> ($"field {snd f.name}", f.range))
+    | WT.DType { definition = WT.TDEnum cases } ->
+      cases
+      |> List.collect (fun (pipe, c) ->
+        let name = snd c.name
+        ($"case {name}", { c.range with start = pipe.start })
+        :: (c.fields |> List.mapi (fun i f -> ($"case {name} {i}", f.range))))
+    | _ -> [])
+
+
+/// Every `else` alone on its line that a comment is above, keyed `else <id>` by its `if`: the
+/// smallest node around it. The comment prints above the `else`, not in the branch below it.
+let private elseWords
+  (tokens : Lex.SpannedToken[])
+  (ranges : Ranges)
+  (asked : WT.Range -> bool)
+  : List<string * WT.Range> =
+  [ for k in 0 .. tokens.Length - 2 do
+      let t = tokens[k]
+      if
+        t.text = "else"
+        && tokens[k + 1].range.start.row > t.range.end_.row
+        && asked t.range
+      then
+        let at = packed t.range.start
+        let around =
+          ranges
+          |> Seq.filter (fun kv ->
+            packed kv.Value.start < at && packed kv.Value.end_ > at)
+          |> List.ofSeq
+        if not (List.isEmpty around) then
+          let ifNode =
+            around
+            |> List.minBy (fun kv -> packed kv.Value.end_ - packed kv.Value.start)
+          yield ($"else {ifNode.Key}", t.range) ]
+
+
+/// Every list's `]` that a comment is above, keyed `] <id>` by the smallest node around it: the
+/// list. The comment prints above the `]`, after the list's last item.
+let private closingBrackets
+  (tokens : Lex.SpannedToken[])
+  (ranges : Ranges)
+  (asked : WT.Range -> bool)
+  : List<string * WT.Range> =
+  [ for t in tokens do
+      if t.token = Tok.TRBracket && asked t.range then
+        let at = packed t.range.start
+        let around =
+          ranges
+          |> Seq.filter (fun kv ->
+            packed kv.Value.start < at && packed kv.Value.end_ > at)
+          |> List.ofSeq
+        if not (List.isEmpty around) then
+          let list =
+            around
+            |> List.minBy (fun kv -> packed kv.Value.end_ - packed kv.Value.start)
+          yield ($"] {list.Key}", t.range) ]
 
 
 let private declRange (d : WT.Declaration) : WT.Range =
@@ -347,7 +441,8 @@ let rec private declarations
         DInt64(int64 (ctx.lineStarts[last] + String.lengthInEgcs ctx.lines[last])) ])
 
 
-/// The signature of each local fn, `let f(x: T): R =`, by the id of the lambda it lowered to.
+/// The signature and `///` lines of each local fn, `let f(x: T): R =`, by the id of the lambda
+/// it lowered to.
 ///
 /// The parser keeps only the lambda, so the types are read back from the tokens: the
 /// parameter list and return type are parsed again as a fn header, and lowered where the fn is.
@@ -386,10 +481,10 @@ let private localFns
             | Tok.TEquals when depth = 0 -> equals <- j
             | _ -> ()
             j <- j + 1
-          if equals > 0 then yield (k + 2, equals)
+          if equals > 0 then yield (k, k + 2, equals)
         | _ -> () ]
   candidates
-  |> List.choose (fun (openParen, equals) ->
+  |> List.choose (fun (letAt, openParen, equals) ->
     let openPos = tokens[openParen].range.start
     let header =
       source.Substring(
@@ -446,7 +541,9 @@ let private localFns
               (if hasReturn then
                  Dval.optionSome typeRefKT (PT2DT.TypeReference.toDT returnType)
                else
-                 Dval.optionNone typeRefKT) ]
+                 Dval.optionNone typeRefKT)
+              "description",
+              DString(tokens[letAt].docComment |> Option.defaultValue "") ]
         Some(string lambdaId, localFn)
       | _ -> None
     | _ -> None)
@@ -524,24 +621,60 @@ let private spreads
 /// How each plain string and char literal was written, quotes included, by node id, and which
 /// calls were written as `-x` or `~x`: lowering
 /// keeps only the text, and `"\u001b"` should print back as `"\u001b"`, not as another escape.
+/// Also each lambda written as an operator, `(+)`, and, keyed `fun <id>`, the parameters of each
+/// one written with a blank `___`, which lowering drops.
 let private spellings
   (tokens : Lex.SpannedToken[])
   (ranges : Ranges)
   : List<string * Dval> =
+  let indexAt = System.Collections.Generic.Dictionary<int64, int>()
+  tokens |> Array.iteri (fun i t -> indexAt[packed t.range.start] <- i)
+  // The parameters after the `fun` at <param i>, as written, if one of them is `___`.
+  let blankParams (i : int) : Option<string> =
+    let rec arrow (j : int) (depth : int) =
+      if j >= tokens.Length then
+        None
+      else
+        match tokens[j].token with
+        | Tok.TLParen -> arrow (j + 1) (depth + 1)
+        | Tok.TRParen -> arrow (j + 1) (depth - 1)
+        | Tok.TArrow when depth = 0 -> Some j
+        | _ -> arrow (j + 1) depth
+    match arrow (i + 1) 0 with
+    | Some j when tokens[i + 1 .. j - 1] |> Array.exists (fun t -> t.text = "___") ->
+      let text =
+        tokens[i + 1 .. j - 1]
+        |> Array.map (fun t -> if t.token = Tok.TComma then ", " else t.text)
+        |> String.concat ""
+      Some(if text.StartsWith("(") then text else " " + text)
+    | _ -> None
   ranges
-  |> Seq.choose (fun kv ->
+  |> Seq.collect (fun kv ->
     match tokenStartingAt tokens kv.Value.start with
     | Some t ->
       let whole = t.range.end_ = kv.Value.end_
+      let i = indexAt[packed t.range.start]
       match t.token with
       | Tok.TStringLit _ when whole && not (t.text.StartsWith("\"\"\"")) ->
-        Some(string kv.Key, DString t.text)
-      | Tok.TCharLit _ when whole -> Some(string kv.Key, DString t.text)
+        [ (string kv.Key, DString t.text) ]
+      | Tok.TCharLit _ when whole -> [ (string kv.Key, DString t.text) ]
       // `-x` and `~x` lower to a call of the trait method; the call starts at the operator.
       | Tok.TMinus
-      | Tok.TBitNot -> Some(string kv.Key, DString t.text)
-      | _ -> None
-    | None -> None)
+      | Tok.TBitNot -> [ (string kv.Key, DString t.text) ]
+      // `(+)` lowers to `fun(a, b) -> a + b`, which spans the brackets.
+      | Tok.TLParen when
+        i + 2 < tokens.Length
+        && tokens[i + 2].token = Tok.TRParen
+        && tokens[i + 2].range.end_ = kv.Value.end_
+        && not (tokens[i + 1].text |> Seq.exists System.Char.IsLetterOrDigit)
+        ->
+        [ (string kv.Key, DString("(" + tokens[i + 1].text + ")")) ]
+      | Tok.TFun ->
+        match blankParams i with
+        | Some text -> [ ($"fun {kv.Key}", DString text) ]
+        | None -> []
+      | _ -> []
+    | None -> [])
   |> List.ofSeq
 
 
@@ -650,17 +783,17 @@ let private parse (state : ExecutionState) (source : string) : Result<Dval, stri
     // The range of every node a comment could belong to, in the order lowering noted them: a
     // node's parts before it.
     let (starts, rows) = commentSpots tokens
+    let asked (r : WT.Range) =
+      starts.Contains(packed r.start) || rows.Contains(int64 r.end_.row)
     let ranges =
-      ctx.ranges
-      |> Seq.filter (fun kv ->
-        starts.Contains(packed kv.Value.start)
-        || rows.Contains(int64 kv.Value.end_.row))
-      |> Seq.map (fun kv ->
-        DTuple(
-          DString(string kv.Key),
-          DInt64(packed kv.Value.start),
-          [ DInt64(packed kv.Value.end_) ]
-        ))
+      Seq.append
+        (ctx.ranges |> Seq.map (fun kv -> (string kv.Key, kv.Value)))
+        (typeParts sf.declarations
+         @ elseWords tokens ctx.ranges asked
+         @ closingBrackets tokens ctx.ranges asked)
+      |> Seq.filter (fun (_, r) -> asked r)
+      |> Seq.map (fun (key, r) ->
+        DTuple(DString key, DInt64(packed r.start), [ DInt64(packed r.end_) ]))
       |> List.ofSeq
     // The strings written between triple quotes, which lowering doesn't keep.
     let tripleQuoted =

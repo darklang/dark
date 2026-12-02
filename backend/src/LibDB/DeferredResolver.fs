@@ -301,11 +301,13 @@ and private reResolveExpr
   | PT.EInt32 _
   | PT.EUInt32 _
   | PT.EInt64 _
+  | PT.EInt64Suffixed _
   | PT.EUInt64 _
   | PT.EInt128 _
   | PT.EUInt128 _
   | PT.EBigInt _
   | PT.EFloat64 _
+  | PT.EFloat64Suffixed _
   | PT.EFloat32 _
   | PT.EDecimal _
   | PT.EChar _
@@ -338,10 +340,11 @@ and private reResolveExpr
     let cases = List.map (reResolveMatchCase contextModules pm) cases
     PT.EMatch(id, arg, cases)
 
-  | PT.ELet(id, pat, value, body) ->
+  | PT.ELet(id, pat, typ, value, body) ->
+    let typ = Option.map (reResolveTypeRef contextModules pm) typ
     let value = reResolveExpr contextModules pm value
     let body = reResolveExpr contextModules pm body
-    PT.ELet(id, pat, value, body)
+    PT.ELet(id, pat, typ, value, body)
 
   | PT.EList(id, items) ->
     let items = List.map (reResolveExpr contextModules pm) items

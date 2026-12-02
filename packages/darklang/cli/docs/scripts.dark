@@ -29,9 +29,9 @@ Then run it:
   dark run greet.dark
   # prints usage on stderr; exits 2
 
-No import or commit is needed. Declarations in the file can use each other and
+No commit is needed. Declarations in the file can use each other and
 packages on the selected branch. Running the file does not save its declarations
-into your package tree.
+into your package tree; `dark import <file> <module> --skip-expressions` does.
 
 ## Arguments
 
@@ -66,9 +66,9 @@ stops the run before any test starts:
 ## Results and exit codes
 
 Expressions run in order. Each must return Unit, except the last, which may return
-an Int64 exit code from 0 to 255: 0 for success, anything else a failure. A
-number outside 0-255 fails the run with exit 1. A final Unit means success, so
-this is a complete script:
+an exit code from 0 to 255: 0 for success, anything else a failure. A UInt8 or an
+Int64; an Int64 outside 0-255 fails the run with exit 1. A final Unit means success,
+so this is a complete script:
 
   Stdlib.printLine("Hello")
 
@@ -105,4 +105,22 @@ Cancellation stops the run; earlier effects are not undone. Noninteractive runs
 fail with guidance without prompting. Explicit denies cannot be overridden.
 `--sandbox` adds a deny-all run policy; it does not provide OS isolation.
 See `dark help run-script` for all permission options.
+
+## A command of your own
+
+`dark alias add <name> <fn>` puts a package function on your PATH as <name>: a
+short script in ~/.darklang/bin, beside the installed dark, that runs
+`dark --branch main run <fn>` with its arguments. A .dark file works too:
+`dark alias add greet greet.dark` runs the file as it is each time.
+
+  dark alias add greet Me.Tools.greet
+  greet Ada
+
+An alias runs under the instance policy, like `dark run`: what a script would be
+refused, it is refused, and at a terminal it offers to save the rule.
+
+An alias always runs main's version, whichever branch you are on. It follows the
+name, so an edit shows up once it is on main. `dark alias` lists them,
+`dark alias rm <name>` (or `--all`) removes them, and `dark uninstall` takes them
+with ~/.darklang. See `dark help alias`.
 """

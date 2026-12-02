@@ -16,13 +16,16 @@ module Darklang.Cli.Repl
 /// A session binding: the name, the source it stands for, and what that source last evaluated to.
 type Binding =
   { name: String
+
     /// Source text - either a captured literal or the original expression (see `captured`). This is what
     /// gets re-injected as the `let` chain.
     source: String
+
     /// What to show for this binding: its value. For a captured binding that IS the source, since the
     /// source is a literal. For an uncaptured one the source is an expression, and the pane shows what it
     /// evaluated to rather than repeating text already visible in the log on the left.
     value: String
+
     /// True when `source` is the value itself, false when it's the expression that recomputes it.
     captured: Bool }
 
@@ -162,19 +165,19 @@ let parseLetBinding(text: String): Option<(String * String)> =
   // A statement may legitimately span lines - `splitStatements` has already separated a pasted chain, so
   // anything still multi-line here is one wrapped declaration and its right-hand side wraps with it.
   if Stdlib.Bool.not(Stdlib.String.startsWith(trimmed, "let ")) then
-    Option.None
+    None
   else
     let body = Stdlib.String.dropFirst(trimmed, 4)
     match Stdlib.String.indexOf(body, "=") with
-    | None -> Option.None
+    | None -> None
     | Some(i) ->
       let name = Stdlib.String.trim(Stdlib.String.first(body, i))
       let rhs = Stdlib.String.trim(Stdlib.String.dropFirst(body, i + 1))
       // `let x == y` is a comparison typo, not a binding; and an empty right-hand side isn't one either.
       if isSimpleName(name) && rhs != "" && Stdlib.Bool.not(Stdlib.String.startsWith(rhs, "=")) then
-        Option.Some((name, rhs))
+        Some((name, rhs))
       else
-        Option.None
+        None
 
 
 /// The `let` chain that re-establishes a session's bindings, in binding order, ready to be prefixed to an
@@ -253,6 +256,6 @@ let captureExpr(bindings: List<Binding>, branchId: Uuid, name: String, rhs: Stri
 let readCaptured(output: String): Option<String> =
   let trimmed = Stdlib.String.trim(output)
   if Stdlib.String.startsWith(trimmed, "ok:") then
-    Option.Some(Stdlib.String.dropFirst(trimmed, 3))
+    Some(Stdlib.String.dropFirst(trimmed, 3))
   else
-    Option.None
+    None

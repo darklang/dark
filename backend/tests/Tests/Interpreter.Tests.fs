@@ -342,6 +342,12 @@ module SyncUnify =
         RT.ValueType.Known RT.KTInt64,
         RT.DictMap.empty
       )
+      RT.DDict(
+        RT.ValueType.Known RT.KTString,
+        RT.ValueType.Known RT.KTString,
+        RT.DictMap.empty
+      )
+      RT.DDict(RT.ValueType.Unknown, RT.ValueType.Unknown, RT.DictMap.empty)
       RT.DTuple(RT.DInt64 1L, RT.DString "s", [])
       RT.DTuple(RT.DInt64 1L, RT.DString "s", [ RT.DBool true ]) ]
 
@@ -471,7 +477,7 @@ module AliasChecks =
         { typeParams = parameters; definition = RT.TypeDeclaration.Alias target } }
 
   let private typesFor target : RT.Types =
-    { package = fun _ -> (Some(declaration aliasName [] target)) }
+    RT.Types.ofPackage (fun _ -> Some(declaration aliasName [] target))
 
   let private check types expected actual =
     TC.checkFnParam
@@ -538,15 +544,14 @@ module AliasChecks =
               ),
               RT.DEnum(targetName, targetName, [], "Case", []) ]
           for definition, actual in cases do
-            let types : RT.Types =
-              { package =
-                  fun hash ->
-                    if RT.FQTypeName.Package hash = aliasName then
-                      (Some(declaration aliasName [] target))
-                    else
-                      (Some
-                        { hash = hash
-                          declaration = { typeParams = []; definition = definition } }) }
+            let types =
+              RT.Types.ofPackage (fun hash ->
+                if RT.FQTypeName.Package hash = aliasName then
+                  (Some(declaration aliasName [] target))
+                else
+                  (Some
+                    { hash = hash
+                      declaration = { typeParams = []; definition = definition } }))
             let accepted = check types alias actual
             Expect.equal
               accepted
@@ -574,18 +579,17 @@ module AliasChecks =
         }
         testTask "generic alias chains do not cache call-specific bindings" {
           let expected = reference aliasName [ RT.TVariable "call" ]
-          let types : RT.Types =
-            { package =
-                fun hash ->
-                  let decl =
-                    if RT.FQTypeName.Package hash = aliasName then
-                      declaration
-                        aliasName
-                        [ "a" ]
-                        (reference targetName [ RT.TVariable "a" ])
-                    else
-                      declaration targetName [ "b" ] (RT.TList(RT.TVariable "b"))
-                  (Some decl) }
+          let types =
+            RT.Types.ofPackage (fun hash ->
+              let decl =
+                if RT.FQTypeName.Package hash = aliasName then
+                  declaration
+                    aliasName
+                    [ "a" ]
+                    (reference targetName [ RT.TVariable "a" ])
+                else
+                  declaration targetName [ "b" ] (RT.TList(RT.TVariable "b"))
+              (Some decl))
           for actual in
             [ RT.DList(VT.known RT.KTInt64, RT.Items([ RT.DInt64 1L ]))
               RT.DList(VT.known RT.KTString, RT.Items([ RT.DString "text" ])) ] do
@@ -600,15 +604,14 @@ module AliasChecks =
         }
         testTask "a missing alias-chain endpoint is retried" {
           let mutable available = false
-          let types : RT.Types =
-            { package =
-                fun hash ->
-                  if RT.FQTypeName.Package hash = aliasName then
-                    (Some(declaration aliasName [] (reference targetName [])))
-                  elif available then
-                    (Some(declaration targetName [] RT.TInt64))
-                  else
-                    None }
+          let types =
+            RT.Types.ofPackage (fun hash ->
+              if RT.FQTypeName.Package hash = aliasName then
+                (Some(declaration aliasName [] (reference targetName [])))
+              elif available then
+                (Some(declaration targetName [] RT.TInt64))
+              else
+                None)
           let _ = RT.TypeReference.unwrapAlias types alias
           Expect.equal
             (RT.TypeReference.tryResolvedAlias types alias)
@@ -1609,10 +1612,100 @@ module Reload =
       [ check "a found answer" LibDB.Caching.withCache (Some 1)
         check "a remembered miss" LibDB.Caching.withNegativeCache None ]
 
+  let aliasChecksFollowAnEdit =
+    testTask "a fn's checks through an alias follow an edit of the alias" {
+      let author target =
+        authorIntoMain
+          $"module Darklang.{m}.Alias\n\ntype Id = {target}\n\nlet echo(x: Id): Id = x"
+      let callWith (state : RT.ExecutionState) hash arg =
+        LibExecution.Execution.executeApplicable
+          state
+          state.access
+          (applicableFor hash)
+          (NEList.singleton arg)
+      let expectAccepted state hash arg (message : string) =
+        task {
+          match! callWith state hash arg with
+          | Ok result -> Expect.equal result arg message
+          | Error(rte, _) -> failtest $"{message}: the call raised {rte}"
+        }
+      let expectRejected state hash arg (idHash : PT.Hash) =
+        task {
+          let (PT.Hash idHash) = idHash
+          match! callWith state hash arg with
+          | Error(RTE.Apply(RTE.Applications.FnParameterNotExpectedType(_,
+                                                                        _,
+                                                                        _,
+                                                                        Some(RT.TCustomType({ resolved = Ok declared },
+                                                                                            [])),
+                                                                        _,
+                                                                        _,
+                                                                        _)),
+                  _) ->
+            Expect.equal
+              declared
+              (RT.FQTypeName.fqPackage idHash)
+              "the error names the alias as written"
+          | other -> failtest $"expected a parameter type error, got {other}"
+        }
+
+      let state = executionStateFor pmPT false
+      let! v1 = author "Int64"
+      let echo1 = hashBoundTo v1 "echo"
+      do! expectAccepted state echo1 (RT.DInt64 1L) "Id is Int64"
+      do! expectRejected state echo1 (RT.DString "a") (hashBoundTo v1 "Id")
+
+      let! v2 = author "String"
+      let echo2 = hashBoundTo v2 "echo"
+      Expect.notEqual echo1 echo2 "the fn's hash follows the alias's"
+      do! expectAccepted state echo2 (RT.DString "a") "Id is now String"
+      do! expectRejected state echo2 (RT.DInt64 1L) (hashBoundTo v2 "Id")
+
+      do!
+        expectAccepted
+          state
+          echo1
+          (RT.DInt64 1L)
+          "the old version still takes an Int64"
+    }
+
+  /// A fn's call data remembers whether it is a harmful deprecation as of the package
+  /// generation. Marking it harmful moves the generation on, so the next call halts.
+  let harmfulAfterItsFirstCall =
+    testTask "a fn marked harmful after its first call halts the next one" {
+      let n = int64 (System.Random.Shared.Next(1_000, 1_000_000_000))
+      let! ops = authorIntoMain $"module Darklang.{m}\n\nlet harmed(): Int64 = {n}"
+      let hash = hashBoundTo ops "harmed"
+      let state = executionStateFor pmPT false
+      let! before = call state (applicableFor hash)
+      Expect.equal before (RT.DInt64 n) "it runs before it is marked"
+
+      let (PT.Hash h) = hash
+      let generation = state.fns.implGeneration () + 1
+      let marked =
+        { state with
+            fns =
+              { state.fns with
+                  isHarmful = fun _ fn -> fn = RT.Hash h
+                  implGeneration = fun () -> generation } }
+      match!
+        LibExecution.Execution.executeApplicable
+          marked
+          marked.access
+          (applicableFor hash)
+          (NEList.singleton RT.DUnit)
+      with
+      | Error(RTE.DeprecatedItemHalted _, _) -> ()
+      | other -> failtest $"expected the call to halt, got {other}"
+    }
+
   let tests =
     testList
       "Reload"
-      [ heldReferencesKeepTheirHash; lookupStillRunningAtAnEditIsNotKept ]
+      [ heldReferencesKeepTheirHash
+        lookupStillRunningAtAnEditIsNotKept
+        aliasChecksFollowAnEdit
+        harmfulAfterItsFirstCall ]
 
 
 /// A bounded fn remembers that its bounds held, so it does not prove them again on every call.
@@ -2752,6 +2845,7 @@ module VMReuse =
             typeSymbolTable = RT.TST.empty
             runId = 0L
             frameId = System.Guid.Empty
+            frameDepth = 0
             outer = ValueNone }
 
       let again = RT.VMState.reuseFor (vm, None, instrData, 1)

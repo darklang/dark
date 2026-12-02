@@ -6,6 +6,20 @@
 # gate's `set -e`, traps and exits stay its own.
 # shellcheck disable=SC2329  # the functions are invoked by the runner, not from this file
 
+# a setup step: quiet when it works; when it fails, what it said and how it ended
+quietly() {
+  local out rc=0
+  out=$("$@" 2>&1) || rc=$?
+  ((rc == 0)) && return 0
+  printf '%s\n' "$out"
+  if ((rc > 128)); then
+    echo "setup step killed by signal $((rc - 128)) (exit $rc): $*"
+  else
+    echo "setup step failed (exit $rc): $*"
+  fi
+  exit "$rc"
+}
+
 # --- first-day: a new user's first day, on a PUBLISHED binary and a store that does not exist ---
 # Every other gate copies rundir/data.db, a developer's store, which skips the whole bootstrap
 # path (the embedded seed, the package-DB grow, the first commit against an empty history); when
@@ -249,9 +263,9 @@ gate_backups_restore() {
   echo "== a wiped store comes back from it"
   # Wipe: the fn is gone. Then restore, and it is back. `-y`, since a piped stdin cannot answer.
   x discard -y > /dev/null
-  want "the fn is gone after the wipe" "not found" "$(x eval 'BK.T.kept()' | tail -1)"
+  want "the fn is gone after the wipe" "not found" "$(x eval 'BK.T.kept()')"
   want "restore asks first" "Restore not done" "$(x backups restore "$name" < /dev/null)"
-  want "the store is still the wiped one" "not found" "$(x eval 'BK.T.kept()' | tail -1)"
+  want "the store is still the wiped one" "not found" "$(x eval 'BK.T.kept()')"
   want "restore with -y" "^restored $name" "$(x backups restore "$name" -y)"
   want "and the fn is back" "^4242$" "$(x eval 'BK.T.kept()' | tail -1)"
   want "and the wiped store was put aside, not lost" "pre-restore" "$(x backups)"
@@ -304,7 +318,9 @@ gate_old_store_resets() {
   DB="$ROOT/.darklang/data.db"
 
   scripts/testing/_copy-store "$DB"
-  sqlite3 "$DB" "DELETE FROM config_v0;"
+  # the dev store's own traces go too: with 200 of them, retention drops the gate's older one
+  sqlite3 "$DB" "DELETE FROM config_v0; DELETE FROM traces; DELETE FROM trace_fn_calls; DELETE FROM trace_fns;
+    DELETE FROM trace_loops; DELETE FROM trace_blobs; DELETE FROM trace_cli_invocations;"
   sqlite3 "$DB" "
     DROP TABLE package_ops;
     CREATE TABLE package_ops (id TEXT PRIMARY KEY, op_blob BLOB NOT NULL, applied INTEGER NOT NULL DEFAULT 0,
@@ -422,6 +438,91 @@ gate_reload_is_reproducible() {
   echo "  and the second resolved $moved trait call op(s)."
 }
 
+# --- package-edits-apply: a dev build lands an edit, a removal and a deleted file without a reload ---
+# `apply-package-edits` diffs packages/ against the text the store was loaded from. Own rundir and
+# own copy of packages/, so neither the dev store nor the tree moves.
+#
+# Gate, not an F# test: it needs a store a whole reload filled, and that reload's record of its files.
+gate_package_edits_apply() {
+  set -euo pipefail
+
+  HOME=$(realpath -m rundir/package-edits); export HOME; WORK="$HOME/.darklang"
+  rm -rf "$HOME"
+  mkdir -p "$WORK/logs" "$HOME/root"
+  scripts/testing/_copy-store "$WORK/data.db"
+  cp rundir/data.db.package-sources.json "$WORK/"
+  cp -r packages "$HOME/root/"
+  ln -s "$PWD/backend" "$HOME/root/backend"
+  export DARK_CONFIG_ROOT_DIR="$HOME/root"
+
+  # CI builds only the Release LocalExec and passes the published CLI in.
+  LOCAL_EXEC=backend/Build/out/LocalExec/Debug/net11.0/LocalExec
+  [[ -x "$LOCAL_EXEC" ]] || LOCAL_EXEC=backend/Build/out/LocalExec/Release/net11.0/publish/LocalExec
+  CLI="$PWD/${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}"
+
+  # A published CLI tops a store up from the seed it embeds the first time it opens it, and that
+  # seed can hold ops the dev store does not. That has to happen before the record is relied on,
+  # not during the first `answer`; a store it changed gets a full reload, as the build would do.
+  "$CLI" branches > /dev/null 2>&1
+  if ! "$LOCAL_EXEC" apply-package-edits > "$WORK/logs/settle.log" 2>&1; then
+    "$LOCAL_EXEC" reload-packages > "$WORK/logs/settle.log" 2>&1
+  fi
+
+  # A module of its own each run: removing the same version twice is the same op, which folds nothing.
+  M="EditProbe$RANDOM$RANDOM"
+  PROBE="$HOME/root/packages/darklang/editProbe.dark"
+  probe() {  # probe <declaration...>: the probe file, holding these
+    { printf 'module Darklang.%s\n' "$M"; printf '\n%s\n' "$@"; } > "$PROBE"
+  }
+
+  # apply <what> <expected line>: the build's step, which must take the path the line names.
+  apply() {
+    local said
+    said=$("$LOCAL_EXEC" apply-package-edits 2>&1 | grep -E '^packages: ' || true)
+    if [[ "$said" != *"$2"* ]]; then
+      echo "package-edits-apply: $1: expected '$2', got: ${said:-(no packages: line)}"
+      exit 1
+    fi
+  }
+  # answer <expr> <expected>: what the store now says.
+  answer() {
+    local got
+    got=$("$CLI" eval "$1" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' || true)
+    if [[ "$got" != *"$2"* ]]; then
+      echo "package-edits-apply: \`$1\` should give '$2', got: $got"
+      exit 1
+    fi
+  }
+
+  probe 'let a(): Int64 = 1' 'let b(): Int64 = 2'
+  apply "a new file" "applied 2 declaration(s) from 1 file(s)"
+  answer "Darklang.$M.a()" 1
+
+  probe 'let a(): Int64 = 5' 'let b(): Int64 = 2'
+  apply "an edit" "applied 1 declaration(s) from 1 file(s)"
+  answer "Darklang.$M.a()" 5
+
+  probe 'let a(): Int64 = 5'
+  apply "a removed declaration" "removed 1"
+  answer "Darklang.$M.b()" "not found"
+  answer "Darklang.$M.a()" 5
+
+  # Something still calls what goes: the full reload is what reports that.
+  probe 'let a(): Int64 = 5' 'let c(): Int64 = a() + 1'
+  apply "a caller" "applied 1 declaration(s)"
+  probe 'let c(): Int64 = a() + 1'
+  apply "a removal with a live caller" "full reload: 1 live item(s) still use what was removed"
+  answer "Darklang.$M.c()" 6
+
+  rm "$PROBE"
+  apply "a deleted file" "removed 2"
+  answer "Darklang.$M.a()" "not found"
+  answer "Darklang.$M.c()" "not found"
+
+  echo "package-edits-apply: an edit, a removal and a deleted file land without a reload;"
+  echo "  a removal something still uses falls back to it."
+}
+
 # --- trait-checker-vs-dispatch: the checker and dispatch agree on which impls exist ---
 # An implementation is a candidate only while a name binds it AND it is not deprecated. Dispatch
 # applies both filters; so does the save-time resolver. The checker's visible-impl set applied
@@ -453,14 +554,13 @@ gate_trait_checker_vs_dispatch() {
 
   # A field name nobody else would write: a record's hash IS its identity, so a shared shape
   # would hand us somebody's leftover implementations. See docs/internals.md, Traits.
-  $CLI type Stachu.Dep.Dt "= { gateDeprecatedOnly: Int64 }" >/dev/null
-  $CLI impl Stachu.Dep \
-    "Stdlib.Add for Dt = let add(a: Dt, b: Dt): Dt = Stachu.Dep.Dt { gateDeprecatedOnly = a.gateDeprecatedOnly + b.gateDeprecatedOnly }" \
-    >/dev/null
+  quietly $CLI type Stachu.Dep.Dt "= { gateDeprecatedOnly: Int64 }"
+  quietly $CLI impl Stachu.Dep \
+    "Stdlib.Add for Dt = let add(a: Dt, b: Dt): Dt = Stachu.Dep.Dt { gateDeprecatedOnly = a.gateDeprecatedOnly + b.gateDeprecatedOnly }"
 
   # While it is live, the save is fine and so is the call. Both halves matter: a gate that only
   # checked the refusal would pass against a checker that refused everything.
-  $CLI fn Stachu.Dep.sumLive - >/dev/null <<'DARK'
+  quietly $CLI fn Stachu.Dep.sumLive - <<'DARK'
 (a: Stachu.Dep.Dt, b: Stachu.Dep.Dt): Int64 =
   (a + b).gateDeprecatedOnly
 DARK
@@ -470,7 +570,7 @@ DARK
     exit 1
   fi
 
-  $CLI deprecate impl Stachu.Dep.Dt.Add --reason 'gate' --yes >/dev/null
+  quietly $CLI deprecate impl Stachu.Dep.Dt.Add --reason 'gate' --yes
 
   # Dispatch's answer, first, so the rest of the gate is measuring a real retirement and not a
   # deprecate that did nothing.
@@ -523,16 +623,16 @@ DARK
     scripts/testing/_copy-store "$W2/data.db"
     sqlite3 "$W2/data.db" 'DELETE FROM config_v0;' 2>/dev/null || true
 
-    $CLI trait Stachu.Fit.Show "<'a> = let show(v: 'a): String" >/dev/null
+    quietly $CLI trait Stachu.Fit.Show "<'a> = let show(v: 'a): String"
 
     intImpl() {
-      $CLI impl Stachu.FitInt - >/dev/null <<'DARK'
+      quietly $CLI impl Stachu.FitInt - <<'DARK'
 Stachu.Fit.Show for Stdlib.Option.Option<Int64> =
   let show(v: Stdlib.Option.Option<Int64>): String = "INT"
 DARK
     }
     strImpl() {
-      $CLI impl Stachu.FitStr - >/dev/null <<'DARK'
+      quietly $CLI impl Stachu.FitStr - <<'DARK'
 Stachu.Fit.Show for Stdlib.Option.Option<String> =
   let show(v: Stdlib.Option.Option<String>): String = "STR"
 DARK
@@ -614,10 +714,10 @@ gate_trait_choice_survives_rival() {
 
   clean() { sed 's/\x1b\[[0-9;]*m//g'; }
 
-  $CLI type Stachu.Rival.Pt "= { gateRivalOnly: Int64 }" >/dev/null
+  quietly $CLI type Stachu.Rival.Pt "= { gateRivalOnly: Int64 }"
   $CLI impl Stachu.Rival \
     "Display for Pt = let display(p: Pt): String = Stdlib.display(p.gateRivalOnly)" >/dev/null
-  $CLI module Stachu.Rival - >/dev/null <<'DARK'
+  quietly $CLI import - Stachu.Rival <<'DARK'
 let display<'a: Stdlib.Display>(v: 'a): String =
   Stdlib.Display.display(v)
 
@@ -634,9 +734,8 @@ DARK
 
   # A NEWER implementation for the same type: it wins any run-time dispatch, which is
   # exactly why the saved call must not be asking.
-  $CLI impl Stachu.RivalNewer \
-    "Stdlib.Display for Stachu.Rival.Pt = let display(p: Stachu.Rival.Pt): String = \"RIVAL\"" \
-    >/dev/null
+  quietly $CLI impl Stachu.RivalNewer \
+    "Stdlib.Display for Stachu.Rival.Pt = let display(p: Stachu.Rival.Pt): String = \"RIVAL\""
 
   after=$($CLI eval 'Stachu.Rival.callIt()' | clean)
   if [[ "$after" == *RIVAL* ]]; then
@@ -665,7 +764,7 @@ DARK
 
 # --- trait-choice-any-batching: the choice is recorded however the saves were batched ---
 # `trait-choice-survives-rival` saves the implementation first and the calls after. A person
-# writing one file saves the trait, its implementations and their callers in ONE `dark module`,
+# writing one file saves the trait, its implementations and their callers in ONE `dark import`,
 # and the checker used to see only what the store held before that save. So the same code was
 # protected or not depending on how it was batched: saved with its trait, every trait call in
 # the batch was left to run-time dispatch (`toString` included); saved with its implementations,
@@ -722,7 +821,7 @@ gate_trait_choice_any_batching() {
 
   save() {
     local out
-    out=$($CLI module "/$1" - < "$2" 2>&1 | clean)
+    out=$($CLI import - "/$1" < "$2" 2>&1 | clean)
     # The success line, not the word anywhere in what the save printed.
     if ! grep -q '^✓ Defined ' <<<"$out"; then
       echo "trait-choice-any-batching: saving /$1 failed:"
@@ -820,11 +919,11 @@ gate_trait_deprecation_is_per_branch() {
   clean() { sed 's/\x1b\[[0-9;]*m//g'; }
 
   # A field name nobody else would write: a record's hash IS its identity. See docs/internals.md, Traits.
-  $CLI type Stachu.BDep.Pt "= { gateBranchDepOnly: Int64 }" >/dev/null
-  $CLI trait Stachu.BDep.Show "<'a> = let show(v: 'a): String" >/dev/null
+  quietly $CLI type Stachu.BDep.Pt "= { gateBranchDepOnly: Int64 }"
+  quietly $CLI trait Stachu.BDep.Show "<'a> = let show(v: 'a): String"
   $CLI impl Stachu.BDep \
     "Stachu.BDep.Show for Pt = let show(p: Pt): String = \"FIRST\"" >/dev/null
-  $CLI impl Stachu.BDepRival - >/dev/null <<'DARK'
+  quietly $CLI impl Stachu.BDepRival - <<'DARK'
 Stachu.BDep.Show for Stachu.BDep.Pt =
   let show(p: Stachu.BDep.Pt): String = "RIVAL"
 DARK
@@ -839,10 +938,10 @@ DARK
   fi
 
   # A branch sees main's items only once they are committed.
-  $CLI commit -m 'gate: the pair' --yes >/dev/null
-  $CLI branch create gate-dep >/dev/null
+  quietly $CLI commit -m 'gate: the pair' --yes
+  quietly $CLI branch create gate-dep
 
-  $CLI deprecate impl Stachu.BDepRival.Pt.Show --reason 'gate' --yes >/dev/null
+  quietly $CLI deprecate impl Stachu.BDepRival.Pt.Show --reason 'gate' --yes
 
   # The display half, which was right all along.
   viewed=$($CLI view Stachu.BDepRival.Pt.Show 2>&1 | clean || true)
@@ -865,7 +964,7 @@ DARK
   fi
 
   # And main is untouched by a deprecation authored on a branch.
-  $CLI switch main >/dev/null
+  quietly $CLI switch main
   after_main=$($CLI eval 'Stachu.BDep.Show.show(Stachu.BDep.Pt { gateBranchDepOnly = 1 })' | clean)
   if [[ "$after_main" != RIVAL ]]; then
     echo "trait-deprecation-is-per-branch: a deprecation authored on a branch reached MAIN."
@@ -902,19 +1001,19 @@ gate_trait_pin_across_branches() {
   clean() { sed 's/\x1b\[[0-9;]*m//g'; }
 
   # A field name nobody else would write: a record's hash IS its identity. See docs/internals.md, Traits.
-  $CLI type Stachu.Pin.Thing "= { gatePinOnly: Int64 }" >/dev/null
-  $CLI trait Stachu.Pin.Tr "<'a> = let go(v: 'a): Int64" >/dev/null
-  $CLI impl Stachu.PinA - >/dev/null <<'DARK'
+  quietly $CLI type Stachu.Pin.Thing "= { gatePinOnly: Int64 }"
+  quietly $CLI trait Stachu.Pin.Tr "<'a> = let go(v: 'a): Int64"
+  quietly $CLI impl Stachu.PinA - <<'DARK'
 Stachu.Pin.Tr for Stachu.Pin.Thing =
   let go(v: Stachu.Pin.Thing): Int64 = 1
 DARK
-  $CLI impl Stachu.PinB - >/dev/null <<'DARK'
+  quietly $CLI impl Stachu.PinB - <<'DARK'
 Stachu.Pin.Tr for Stachu.Pin.Thing =
   let go(v: Stachu.Pin.Thing): Int64 = 2
 DARK
 
   # B is newer, so a call saved on main pins B.
-  $CLI fn Stachu.Pin.callIt - >/dev/null <<'DARK'
+  quietly $CLI fn Stachu.Pin.callIt - <<'DARK'
 (): Int64 =
   Stachu.Pin.Tr.go(Stachu.Pin.Thing { gatePinOnly = 0 })
 DARK
@@ -926,11 +1025,11 @@ DARK
   fi
 
   # A branch sees main's items only once they are committed.
-  $CLI commit -m 'gate: the pin fixture' --yes >/dev/null
-  $CLI branch create gate-pin >/dev/null
+  quietly $CLI commit -m 'gate: the pin fixture' --yes
+  quietly $CLI branch create gate-pin
 
   # The rival arrives on the branch, newer than both.
-  $CLI impl Stachu.PinC - >/dev/null <<'DARK'
+  quietly $CLI impl Stachu.PinC - <<'DARK'
 Stachu.Pin.Tr for Stachu.Pin.Thing =
   let go(v: Stachu.Pin.Thing): Int64 = 3
 DARK
@@ -954,17 +1053,17 @@ DARK
   fi
 
   # --- fixture 2: deprecation inherits down and can be overridden up ---
-  $CLI switch main >/dev/null
-  $CLI type Stachu.Pin.Other "= { gatePinOtherOnly: Int64 }" >/dev/null
-  $CLI impl Stachu.PinD - >/dev/null <<'DARK'
+  quietly $CLI switch main
+  quietly $CLI type Stachu.Pin.Other "= { gatePinOtherOnly: Int64 }"
+  quietly $CLI impl Stachu.PinD - <<'DARK'
 Stachu.Pin.Tr for Stachu.Pin.Other =
   let go(v: Stachu.Pin.Other): Int64 = 10
 DARK
-  $CLI impl Stachu.PinE - >/dev/null <<'DARK'
+  quietly $CLI impl Stachu.PinE - <<'DARK'
 Stachu.Pin.Tr for Stachu.Pin.Other =
   let go(v: Stachu.Pin.Other): Int64 = 20
 DARK
-  $CLI commit -m 'gate: the deprecation fixture' --yes >/dev/null
+  quietly $CLI commit -m 'gate: the deprecation fixture' --yes
 
   other() { $CLI eval 'Stachu.Pin.Tr.go(Stachu.Pin.Other { gatePinOtherOnly = 0 })' | clean; }
 
@@ -974,15 +1073,15 @@ DARK
     exit 1
   fi
 
-  $CLI deprecate impl Stachu.PinE.Other.Tr --reason 'gate' --yes >/dev/null
+  quietly $CLI deprecate impl Stachu.PinE.Other.Tr --reason 'gate' --yes
   if [[ "$(other)" != 10 ]]; then
     echo "trait-pin-across-branches: deprecating on main did not retire the implementation there."
     exit 1
   fi
 
   # Down: a branch forked after that deprecation is committed sees it.
-  $CLI commit -m 'gate: the deprecation' --yes >/dev/null
-  $CLI branch create gate-pin-dep >/dev/null
+  quietly $CLI commit -m 'gate: the deprecation' --yes
+  quietly $CLI branch create gate-pin-dep
   if [[ "$(other)" != 10 ]]; then
     echo "trait-pin-across-branches: a branch does not inherit a deprecation made on main."
     echo "  Expected 10, got: $(other)"
@@ -990,14 +1089,14 @@ DARK
   fi
 
   # Up: the branch says "not here", and main is untouched by it.
-  $CLI undeprecate Stachu.PinE.Other.Tr >/dev/null
+  quietly $CLI undeprecate Stachu.PinE.Other.Tr
   if [[ "$(other)" != 20 ]]; then
     echo "trait-pin-across-branches: a branch cannot undeprecate what main deprecated."
     echo "  Expected 20 on the branch, got: $(other)"
     exit 1
   fi
 
-  $CLI switch main >/dev/null
+  quietly $CLI switch main
   if [[ "$(other)" != 10 ]]; then
     echo "trait-pin-across-branches: a branch's undeprecate reached MAIN."
     echo "  Expected 10 on main, got: $(other)"
@@ -1104,7 +1203,7 @@ EOF
 }
 
 # --- package-tests: every package test in packages/, through `dark test run` ---------------------
-# The package suite as a person runs it, on a copy of the store, so a red package test fails CI
+# The package suite as a person runs it, so a red package test fails CI
 # instead of waiting for someone to run `dark test run` by hand. The F# harness limits each command
 # to 2 minutes, so this suite has its own CI step and timeout. It runs in CI's build job using the
 # NativeAOT binary already built there, since every test starts a fresh process.
@@ -1118,7 +1217,13 @@ gate_package_tests() {
   CLI="$PWD/${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}"
   ROOT=$(realpath -m rundir/package-tests)
 
-  rm -rf "$ROOT"; mkdir -p "$ROOT/.darklang"
+  # The run's home holds its store and, as its temporary directory, every worker's: a layer links
+  # within one filesystem, and a killed run leaves nothing the next run does not remove.
+  RUN_HOME="${TMPDIR:-/tmp}/dark-package-tests"
+  STORE="$RUN_HOME/.darklang"
+  rm -rf "$ROOT" "$RUN_HOME"; mkdir -p "$ROOT" "$STORE" "$RUN_HOME/tmp"
+  . scripts/testing/_disk-use
+  disk_use_start "$ROOT/disk-use"
 
   # The processes the tests start: about a thousand isolated tests each start a worker, and many
   # of those start the CLI again, a dozen or more times for an SCM test. A Debug CLI spends most
@@ -1136,27 +1241,53 @@ gate_package_tests() {
     fi
   fi
 
-  scripts/testing/_copy-store "$ROOT/.darklang/data.db"
-  sqlite3 "$ROOT/.darklang/data.db" 'DELETE FROM config_v0;'
+  # The run's store is a layer (scripts/testing/layer-store) over one copy of the store built from
+  # packages/, as the F# suite's, so its workers and their instances are layers too, and nothing
+  # copies the store again. Never the dev store: a developer's drafts, branches and traces would
+  # make a local run differ from CI. CI's dev store is built from packages/ in this job.
+  if [[ -v CI ]]; then
+    scripts/testing/_copy-store "$STORE/data.db"
+  elif [[ "$CLI" == */Release/* ]]; then
+    scripts/testing/_test-store --published "$STORE/data.db"
+  else
+    scripts/testing/_test-store "$STORE/data.db"
+  fi
+  sqlite3 "$STORE/data.db" 'DELETE FROM config_v0; PRAGMA journal_mode=WAL;' > /dev/null
   # This disposable installation has its own policy and home. Tests must
   # succeed without grants on the saved installation policy.
-  export HOME="$ROOT"
+  export HOME="$RUN_HOME" TMPDIR="$RUN_HOME/tmp"
   # The workers and the CLI fixtures start this binary; the fixtures' default path is relative
   # to the repo root, which is not where every caller runs.
   export DARK_CLI_UNDER_TEST="$CHILD_CLI"
 
+  # The CLI's first command does its first-run work (a published one stamps the store and tops it
+  # up from its seed) in the file every test's store shares, as the F# suite's template does, so
+  # a test's store and the one check-store-bindings compares it to have the same tables.
   "$CLI" permissions clear < /dev/null > /dev/null
+  sqlite3 "$STORE/data.db" 'PRAGMA wal_checkpoint(TRUNCATE);' > /dev/null
+  mv "$STORE/data.db" "$STORE/base.db"
+  touch "$STORE/base.db-layer"
+  shared=$(sha256sum < "$STORE/base.db")
+  scripts/testing/layer-store "$STORE/base.db" "$STORE/data.db"
 
   set +e
   # Every line goes to the log. Shown: failures with their messages as they happen, the slowest
   # tests and the verdict, and a count every 250 passes, which keeps CI's no-output timeout from
   # stopping a running suite. Unbuffered throughout so a failure appears when it happens.
-  "$CLI" test run --force < /dev/null 2>&1 | sed -u 's/\x1b\[[0-9;]*m//g' | tee "$ROOT/test.log" \
+  "$CLI" test run --force --verbose < /dev/null 2>&1 | sed -u 's/\x1b\[[0-9;]*m//g' | tee "$ROOT/test.log" \
     | awk '/^Running: / { next }
            /^PASS / { if (++passed % 250 == 0) { print passed " passed so far"; fflush() } next }
            { print; fflush() }'
   status=${PIPESTATUS[0]}
   set -e
+  if [[ "$(sha256sum < "$STORE/base.db")" != "$shared" ]]; then
+    echo "package-tests: a test changed the file every test's store shares, so later tests may" \
+      "have started from its writes. Something checkpointed a layer; see \"Test stores are" \
+      "layers\" in docs/internals.md." >&2
+    status=1
+  fi
+  rm -rf "$RUN_HOME"
+  disk_use_report package-tests "$ROOT/disk-use"
 
   verdict=$(grep -E '[0-9,]+ passed, [0-9,]+ failed' "$ROOT/test.log" | tail -1 || true)
   if [[ -z "$verdict" ]]; then
@@ -1179,7 +1310,6 @@ gate_package_tests() {
 # DARK_FORMAT_ALL=1 also proves formatting is safe when packages/ isn't formatted: it formats a
 # copy, loads the copy into its own store, and requires every name to hash as it does from the
 # tree as written and a second run to change nothing. That is the check the sweep is made with.
-# The files scripts/formatting/dark-format-skip lists are left as written, and not checked.
 gate_dark_format() {
   set -euo pipefail
   . scripts/formatting/_dark-format-scope
@@ -1190,7 +1320,7 @@ gate_dark_format() {
   scripts/testing/_copy-store "$WORK/data.db"
   CLI=${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}
   [[ $CLI = /* ]] || CLI=$PWD/$CLI
-  "$CLI" permissions allow file read "$PWD/packages" </dev/null >/dev/null
+  quietly "$CLI" permissions allow file read "$PWD/packages" </dev/null
 
   local all=${DARK_FORMAT_ALL:-}
   local files=()
@@ -1198,6 +1328,7 @@ gate_dark_format() {
     if changed=$(dark_format_changed_dark_files); then
       [[ -z "$changed" ]] || mapfile -t files <<<"$changed"
     else
+      echo "dark-format: checking every .dark file (no merge-base with main, or the change touches the formatter)"
       all=1
     fi
   fi
@@ -1207,7 +1338,7 @@ gate_dark_format() {
       echo "dark-format: no .dark file changed."
       return 0
     fi
-    if ! DOTNET_gcServer=1 "$CLI" format --check "${files[@]}" </dev/null > "$WORK/logs/check.log" 2>&1; then
+    if ! dark_format_run "$CLI" format --check "${files[@]}" </dev/null > "$WORK/logs/check.log" 2>&1; then
       echo "dark-format: \`dark format\` would change these; run it on them:"
       grep -v -e ": formatted$" -e "^[0-9]* not formatted, " "$WORK/logs/check.log" | head -20
       exit 1
@@ -1224,15 +1355,14 @@ gate_dark_format() {
     [[ -e "$entry" && "$(basename "$entry")" != packages ]] && ln -s "$entry" "$ROOT/"
   done
   cp -r packages "$ROOT/packages"
-  "$CLI" permissions allow file read+write "$ROOT" </dev/null >/dev/null
+  quietly "$CLI" permissions allow file read+write "$ROOT" </dev/null
   local all_files=()
   while IFS= read -r f; do
     all_files+=("$ROOT/$f")
   done < <(dark_format_all)
 
   start=$(date +%s)
-  # A collector per core (as `scripts/formatting/format` does): the cores otherwise wait on one.
-  DOTNET_gcServer=1 "$CLI" format "${all_files[@]}" </dev/null > "$WORK/logs/fmt-1.log" 2>&1 \
+  dark_format_run "$CLI" format "${all_files[@]}" </dev/null > "$WORK/logs/fmt-1.log" 2>&1 \
     || { echo "dark-format: dark format failed:"; grep -v "formatted" "$WORK/logs/fmt-1.log" | tail -20; exit 1; }
   took=$(( $(date +%s) - start ))
   first=$(tail -1 "$WORK/logs/fmt-1.log")
@@ -1248,7 +1378,11 @@ gate_dark_format() {
        WHERE live = 1 AND draft = 0 ORDER BY 1, 2, 3, 4, 5"
   }
 
-  ./scripts/build/reload-packages > "$WORK/logs/reload-as-written.log" 2>&1
+  if ! ./scripts/build/reload-packages > "$WORK/logs/reload-as-written.log" 2>&1; then
+    echo "dark-format: packages/ as written doesn't load:"
+    tail -20 "$WORK/logs/reload-as-written.log"
+    exit 1
+  fi
   written=$(hashes)
 
   # The load rewrites package-ref-hashes.txt in the tree it loads, which here is the checkout's.
@@ -1271,7 +1405,7 @@ gate_dark_format() {
     exit 1
   fi
 
-  "$CLI" format "${all_files[@]}" </dev/null > "$WORK/logs/fmt-2.log" 2>&1 || true
+  dark_format_run "$CLI" format "${all_files[@]}" </dev/null > "$WORK/logs/fmt-2.log" 2>&1 || true
   again=$(tail -1 "$WORK/logs/fmt-2.log")
   if [[ "$again" != "0 formatted, "* ]]; then
     echo "dark-format: formatting a formatted tree changed it again: $again"

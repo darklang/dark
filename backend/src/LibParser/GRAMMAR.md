@@ -37,8 +37,12 @@ Elsewhere, `'…'` is a char literal.
 ### Number literals
 
 A number is digits, an optional fraction (`.digits`) and exponent
-(`e[±]digits`), then a suffix glued on that names its type. The type is decided
-here, by the literal alone; nothing infers it from context.
+(`e[±]digits`), then an optional suffix glued on that names its type. A number
+with a suffix has that type wherever it stands: `1s32 + 1s64` is an error. A
+number without one takes its type from where it stands when the code is saved or
+run, and must fit it: `f(40)`, where `f` takes a UInt16, is stored as
+`f(40u16)`, and `let x: UInt8 = 300` is an error. Where nothing decides, it is an
+Int64, or a Float64 if it has a fraction or exponent.
 
 | type | literal | | type | literal |
 |---|---|---|---|---|
@@ -52,7 +56,8 @@ here, by the literal alone; nothing infers it from context.
 | Decimal | `19.99dec` | | | |
 
 `z` is for ℤ, the integers: `1z` is the arbitrary-precision `BigInt`, with no size
-limit. A bare integer is an Int64 and a bare fraction or exponent is a Float64.
+limit. A bare integer must fit in Int64 as written; a larger one needs its
+suffix (`18446744073709551615u64`).
 The float suffixes also take a whole number (`1f32`, `1f64`, `1dec`); the
 integer suffixes never take a fraction or exponent (`1.5s8` is an error).
 
@@ -255,9 +260,8 @@ reference.
 A nested function let lowers to a let-bound lambda. Each parameter must be
 annotated, as in a top-level fn; the return annotation is optional. Both are
 dropped when it lowers, so neither is checked.
-Local bindings and value declarations do not accept annotations. Write
-`let x = value` locally or `val x = value` at declaration scope, without
-`: Type`.
+A local binding may be annotated: `let x: UInt8 = 0`, and so may a value
+declaration: `val x: UInt8 = 0`. The annotation is stored and checked.
 
 ### Enum constructors
 

@@ -32,7 +32,9 @@ type private RegexError =
   | InvalidPattern of message : string * position : int
   /// A construct that needs backtracking, which this engine does not do.
   | UnsupportedSyntax of construct : string
-  /// A match boundary falls between the two halves of a surrogate pair.
+  /// A match starts or ends in the middle of a character that is stored as two
+  /// units (an emoji, or anything past U+FFFF). An empty match there is skipped,
+  /// not an error.
   | InvalidUnicodeMatch
   | MatchLimitExceeded
 
@@ -91,6 +93,32 @@ type private Positions(s : string) =
     else
       let k = System.Array.BinarySearch(this.Starts, i)
       if k >= 0 then k else ~~~k
+
+
+/// Turns a UTF-16 offset in one string into a codepoint position. A codepoint past
+/// U+FFFF, such as an emoji, takes two UTF-16 units (a surrogate pair), so the
+/// position is the offset minus the number of pairs before it. The pairs are found
+/// the first time a position is asked for.
+type private Codepoints(s : string) =
+  let pairs =
+    lazy
+      (let found = ResizeArray<int>()
+       for i in 1 .. s.Length - 1 do
+         if
+           System.Char.IsLowSurrogate s[i] && System.Char.IsHighSurrogate s[i - 1]
+         then
+           found.Add i
+       found.ToArray())
+
+  /// The codepoint position of UTF-16 offset `i`. `i` must not be in the middle of
+  /// a pair.
+  member _.At(i : int) : int =
+    let pairs = pairs.Value
+    if pairs.Length = 0 then
+      i
+    else
+      let k = System.Array.BinarySearch(pairs, i)
+      i - (if k >= 0 then k else ~~~k)
 
 
 /// Compiled patterns, shared by every call on every thread; an immutable map would
@@ -211,6 +239,7 @@ let private scan
   (firstOnly : bool)
   : Result<List<Dval> * List<Dval>, RegexError> =
   let positions = Positions(input)
+  let codepoints = Codepoints(input)
   let rangeType = rangeTypeName ()
   let captureType = captureTypeName ()
   let matchType = matchTypeName ()
@@ -237,6 +266,16 @@ let private scan
           "end", DInt64(int64 (positions.Ceiling finish)) ]
     )
 
+  let codepointRange (start : int) (finish : int) : Dval =
+    DRecord(
+      rangeType,
+      rangeType,
+      [],
+      RecordFields.ofList
+        [ "start", DInt64(int64 (codepoints.At start))
+          "end", DInt64(int64 (codepoints.At finish)) ]
+    )
+
   let capture (g : Group) : Option<Dval> =
     if g.Success then
       Some(
@@ -245,7 +284,9 @@ let private scan
           captureType,
           [],
           RecordFields.ofList
-            [ "text", DString g.Value; "range", range g.Index (g.Index + g.Length) ]
+            [ "text", DString g.Value
+              "range", range g.Index (g.Index + g.Length)
+              "codepointRange", codepointRange g.Index (g.Index + g.Length) ]
         )
       )
     else
@@ -272,6 +313,7 @@ let private scan
       RecordFields.ofList
         [ "text", DString m.Value
           "range", range m.Index (m.Index + m.Length)
+          "codepointRange", codepointRange m.Index (m.Index + m.Length)
           "captures", Dval.list optionCaptureKT captures
           "namedCaptures", Dval.stringDict optionCaptureKT named ]
     )
@@ -280,6 +322,9 @@ let private scan
     let rec go (m : Match) (last : int) pieces matches =
       if not m.Success then
         Ok(List.rev (DString(input.Substring last) :: pieces), List.rev matches)
+      // Skip an empty match in the middle of a two-unit character, like an emoji.
+      elif m.Length = 0 && splitsPair input m.Index then
+        go (m.NextMatch()) last pieces matches
       // Group 0 is the match itself.
       elif Seq.forall validGroup (m.Groups :> seq<Group>) then
         go
@@ -312,7 +357,10 @@ let private scanPieces
     let mutable e = regex.EnumerateMatches input
     while not stop && e.MoveNext() do
       let m = e.Current
-      if splitsPair input m.Index || splitsPair input (m.Index + m.Length) then
+      // Skip an empty match in the middle of a two-unit character, like an emoji.
+      if m.Length = 0 && splitsPair input m.Index then
+        ()
+      elif splitsPair input m.Index || splitsPair input (m.Index + m.Length) then
         broken <- true
         stop <- true
       else

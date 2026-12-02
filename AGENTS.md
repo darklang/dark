@@ -192,6 +192,11 @@ tree is behind, and a plain build will not catch it up (see "After `--optimize`,
 rebuild the debug tree" in `docs/agent-traps.md`). While iterating on one group, stay in Debug -- a
 filtered run is seconds either way.
 
+Test stores are layers: hard links to one shared file, each test's writes kept in its own WAL.
+Open one only through `LibDB.Sqlite.openConnection`, `Tests.CliInstance.Store` or
+`scripts/testing/layer-sqlite3`. A bare `sqlite3` or a checkpoint writes one test's changes into
+every other test's store. The rules are in `docs/internals.md`, "Test stores are layers".
+
 A Release Cli embeds `rundir/seed.db`, so `--optimize` exports it from the dev store first when
 it is missing or older than the store (under a second, with the Debug LocalExec the container's
 first build left behind). CI exports its own. By hand it is
@@ -310,8 +315,7 @@ the files changed against main, or all of them when the formatter changed; `--al
 a header that fits in 100 columns is on one line, a short `if` is inline, enum cases go one
 per line, and blank lines inside a body follow from what the statements are. Comments stay
 where you put them. It never changes what the code means: formatting `packages/` leaves every
-hash as it was, and CI checks that. `scripts/formatting/dark-format-skip` lists what it leaves as
-written: the language tests, which exist to parse each way of writing a construct.
+hash as it was, and CI checks that.
 
 Don't take a Bool that callers pass as a bare `true`/`false`; use a two-case enum named
 for what it means (see #6150). `backend/tests/bool-flag-sites.txt` lists the calls left, and a

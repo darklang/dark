@@ -7,9 +7,6 @@ open Prelude
 type NameValidator<'name> = 'name -> unit
 type NamePrinter<'name> = 'name -> string
 
-// Lowercase starting letter for modules and users
-let modulePattern = @"^[A-Z][a-z0-9A-Z_]*$"
-//let typeNamePattern = @"^[A-Z][a-z0-9A-Z_]*$"
 let fnNamePattern = @"^[a-z][a-z0-9A-Z_']*$"
 let builtinNamePattern = @"^(__|[a-z])[a-z0-9A-Z_]\w*$"
 let valueNamePattern = @"^[a-z][a-z0-9A-Z_']*$"
@@ -273,12 +270,16 @@ type MatchPattern =
   | MPInt32 of id * int32
   | MPUInt32 of id * uint32
   | MPInt64 of id * int64
+  /// `5s64`. A bare `5` is `MPInt64`, which takes its type from the matched value.
+  | MPInt64Suffixed of id * int64
   | MPUInt64 of id * uint64
   | MPInt128 of id * System.Int128
   | MPUInt128 of id * System.UInt128
   | MPBigInt of id * bigint
 
   | MPFloat64 of id * Sign * string * string
+  /// `1.5f64`. A bare `1.5` is `MPFloat64`.
+  | MPFloat64Suffixed of id * Sign * string * string
   | MPFloat32 of id * Sign * string * string
 
   /// The decimal itself; it carries the written scale, so `1.10m` stays 1.10.
@@ -410,6 +411,9 @@ type Expr =
   | EInt32 of id * int32
   | EUInt32 of id * uint32
   | EInt64 of id * int64
+  /// `5s64`, which stays an Int64. A bare `5` is `EInt64`, and takes its type from where it
+  /// stands when saved.
+  | EInt64Suffixed of id * int64
   | EUInt64 of id * uint64
   | EInt128 of id * System.Int128
   | EUInt128 of id * System.UInt128
@@ -419,6 +423,9 @@ type Expr =
   // floats. The float is split as we want to preserve what the user entered.
   // Strings are used as numbers lose the leading zeros (eg 7.00007)
   | EFloat64 of id * Sign * whole : string * part : string
+
+  /// `1.5f64`, which stays a Float64. A bare `1.5` is `EFloat64`.
+  | EFloat64Suffixed of id * Sign * whole : string * part : string
 
   /// Single precision, written with an `f` suffix (`1.5f`). Same shape as
   /// `EFloat64`, so what the user typed is kept.
@@ -464,7 +471,9 @@ type Expr =
   // let str = expr1
   // expr2
   // </code>
-  | ELet of id * LetPattern * Expr * Expr
+  //
+  // `let x: UInt8 = 0` keeps its annotation, which the at-rest checker reads.
+  | ELet of id * LetPattern * typ : Option<TypeReference> * Expr * Expr
 
   // Reference some local variable by name
   //
@@ -643,10 +652,6 @@ module InfixFnName =
       ComparisonEquals
       ComparisonNotEquals ]
 
-  /// Recognize the infix operator implemented by a builtin.
-  let tryFromBuiltinName (builtinName : string) : Option<InfixFnName> =
-    all |> List.tryFind (fun name -> toBuiltinName name = builtinName)
-
   /// The unary `!` builtin the parser lowers boolean NOT to.
   let boolNotBuiltinName = "boolNot"
 
@@ -663,6 +668,7 @@ module Expr =
     | EInt32(id, _)
     | EUInt32(id, _)
     | EInt64(id, _)
+    | EInt64Suffixed(id, _)
     | EUInt64(id, _)
     | EInt128(id, _)
     | EUInt128(id, _)
@@ -670,10 +676,11 @@ module Expr =
     | EChar(id, _)
     | EString(id, _)
     | EFloat64(id, _, _, _)
+    | EFloat64Suffixed(id, _, _, _)
     | EFloat32(id, _, _, _)
     | EDecimal(id, _)
     | EValue(id, _)
-    | ELet(id, _, _, _)
+    | ELet(id, _, _, _, _)
     | EUnwrap(id, _)
     | EIf(id, _, _, _)
     | EInfix(id, _, _, _, _)

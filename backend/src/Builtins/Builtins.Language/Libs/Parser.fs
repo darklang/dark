@@ -410,6 +410,16 @@ module WrittenTypesToDarkTypes =
         "MPFloat64",
         [ rangeToDT r; signDval; DString whole; DString frac ]
       )
+    | WT.MPFloat64Suffixed(r, neg, whole, frac) ->
+      let st = signTypeName ()
+      let signDval = DEnum(st, st, [], (if neg then "Negative" else "Positive"), [])
+      DEnum(
+        t,
+        t,
+        [],
+        "MPFloat64Suffixed",
+        [ rangeToDT r; signDval; DString whole; DString frac ]
+      )
     | WT.MPFloat32(r, neg, whole, frac) ->
       let st = signTypeName ()
       let signDval = DEnum(st, st, [], (if neg then "Negative" else "Positive"), [])
@@ -664,6 +674,16 @@ module WrittenTypesToDarkTypes =
         "EFloat64",
         [ rangeToDT r; signDval; DString whole; DString frac ]
       )
+    | WT.EFloat64Suffixed(r, neg, whole, frac) ->
+      let st = signTypeName ()
+      let signDval = DEnum(st, st, [], (if neg then "Negative" else "Positive"), [])
+      DEnum(
+        t,
+        t,
+        [],
+        "EFloat64Suffixed",
+        [ rangeToDT r; signDval; DString whole; DString frac ]
+      )
     | WT.EFloat32(r, neg, whole, frac) ->
       let st = signTypeName ()
       let signDval = DEnum(st, st, [], (if neg then "Negative" else "Positive"), [])
@@ -701,7 +721,7 @@ module WrittenTypesToDarkTypes =
           exprToDT l
           exprToDT rt ]
       )
-    | WT.ELet(r, pat, value, body, kwLet, symEq) ->
+    | WT.ELet(r, pat, typ, value, body, kwLet, symEq) ->
       DEnum(
         t,
         t,
@@ -709,6 +729,9 @@ module WrittenTypesToDarkTypes =
         "ELet",
         [ rangeToDT r
           letPatternToDT pat
+          Dval.option
+            (KTCustomType(tn WTRefs.typeReference, []))
+            (typ |> Option.map typeReferenceToDT)
           exprToDT value
           exprToDT body
           rangeToDT kwLet
@@ -1287,7 +1310,7 @@ module WrittenTypesToDarkTypes =
         [ "range", rangeToDT f.range
           "typ", typeReferenceToDT f.typ
           "label", labelDval
-          "description", DString ""
+          "description", DString f.description
           "symbolColon", colonDval ]
     )
 

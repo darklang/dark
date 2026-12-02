@@ -37,7 +37,8 @@ let rec noTracing : RT.Tracing.Tracing =
     replayEffect = fun _ _ _ -> RT.Tracing.ReplayStep.PerformOnwards
     viewEffect = None
     forProcess = fun _ -> noTracing
-    forChunk = fun () -> { tracing = noTracing; take = fun _ _ -> () } }
+    forChunk =
+      fun () -> { tracing = noTracing; take = (fun _ _ -> ()); mayRead = true } }
 
 
 let noTestContext : RT.TestContext =
@@ -82,7 +83,7 @@ let createState
     random = HostRandom.Real
 
     builtins = builtins
-    types = { package = pm.getType }
+    types = RT.Types.ofPackage pm.getType
     traits = { trait_ = pm.getTrait }
     values = { builtIn = builtins.values; package = pm.getValue }
     blobs = { get = pm.getBytes; persist = pm.persistBytes }
@@ -97,7 +98,7 @@ let createState
 
     allowHarmful = false
 
-    spreadChild = false
+    computeOnly = RT.ComputeOnly.No
     spread = RT.SpreadSettings.defaults ()
     exec = RT.ExecSettings.defaults ()
 
@@ -207,7 +208,7 @@ let exitIfOutOfMemory (ex : exn) : unit =
     exit 4
 
 /// Recognize exceptions from stack checks, including wrappers added by sort comparers.
-let rec private isOutOfStack (ex : exn) : bool =
+let rec isOutOfStack (ex : exn) : bool =
   match ex with
   | :? System.InsufficientExecutionStackException -> true
   | _ -> not (isNull ex.InnerException) && isOutOfStack ex.InnerException
@@ -259,13 +260,6 @@ let executeExpr
   : Task<RT.ExecutionResult> =
   execute exeState (None, instrs)
 
-let executeToplevel
-  (exeState : RT.ExecutionState)
-  (tlid : tlid)
-  (instrs : RT.Instructions)
-  : Task<RT.ExecutionResult> =
-  execute exeState (Some tlid, instrs)
-
 /// What a run with no reason to wait answered: a value, a printer over values with no read in
 /// flight, a scheduler's policy. One that has to wait anyway is a bug, raised here rather than
 /// waited for: the thread that would wait may be the one that has to finish it.
@@ -273,7 +267,7 @@ let now (running : Task<'a>) : 'a =
   if running.IsCompleted then
     running.Result
   else
-    Exception.raiseInternal "a run that cannot wait had to wait" []
+    Exception.raiseInternal "a value was read before it was ready" []
 
 
 /// What a package `val` may do while it is evaluated: nothing with an effect. Whatever the
@@ -407,7 +401,8 @@ let private applyInstrsFor (argCount : int) : struct (RT.InstrData * int) =
             resultReg = 0
             // Synthesised, not compiled from anyone's source, so there is nothing to point at.
             symbols = RT.DebugSymbols.emptyLazy
-            quick = RT.QuickOps.None }
+            quick = RT.QuickOps.None
+            directCalls = Array.empty }
         struct (instrData, n + 2)
     )
 
@@ -639,7 +634,7 @@ let applyCatching
     try
       match! executeApplicable1 state access applicable arg with
       | Ok result -> return Ok result
-      | Error(rte, _) when state.spreadChild -> return RT.raiseRTE rte
+      | Error(rte, _) when state.computeOnly.Limits -> return RT.raiseRTE rte
       | Error(RTE.UncaughtException(message, _), _) when message = outOfStackMessage ->
         return Error OutOfStack
       | Error(rte, _) ->
@@ -647,7 +642,7 @@ let applyCatching
         return Error(Failed message)
     // In a chunk it falls through; out of memory is caught where the chunk's process fails
     // (`Scheduler.Fail`).
-    with ex when not state.spreadChild ->
+    with ex when not state.computeOnly.Limits ->
       exitIfOutOfMemory ex
       return Error(Failed ex.Message)
   }
@@ -706,16 +701,6 @@ let dvalToRepr (state : RT.ExecutionState) (dval : RT.Dval) : Task<string> =
     [ RT2DT.Dval.toDT dval ]
 
 
-let typeRefToString
-  (state : RT.ExecutionState)
-  (typeRef : RT.TypeReference)
-  : Task<string> =
-  callStringPrinter
-    state
-    (PackageRefs.Fn.PrettyPrinter.RuntimeTypes.typeReference ())
-    "typeRef"
-    [ RT2DT.TypeReference.toDT typeRef ]
-
 let dvalToTypeName (state : RT.ExecutionState) (dval : RT.Dval) : Task<string> =
   callStringPrinter
     state
@@ -723,17 +708,6 @@ let dvalToTypeName (state : RT.ExecutionState) (dval : RT.Dval) : Task<string> =
     "typeName"
     [ RT2DT.Dval.toDT dval ]
 
-
-
-let executionPointToString
-  (state : RT.ExecutionState)
-  (ep : RT.ExecutionPoint)
-  : Task<string> =
-  callStringPrinter
-    state
-    (PackageRefs.Fn.PrettyPrinter.RuntimeTypes.executionPoint ())
-    "execution point"
-    [ RT2DT.ExecutionPoint.toDT ep ]
 
 
 let callStackString

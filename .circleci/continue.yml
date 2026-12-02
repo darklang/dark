@@ -49,6 +49,11 @@ parameters:
   docs-only:
     type: boolean
     default: false
+  # Set by .circleci/config.yml on a branch or PR that changes backend/src/Wasm/. See
+  # backend/src/Wasm/deploy/ci-changed.
+  wasm-changed:
+    type: boolean
+    default: false
 
   # The release matrix (NativeAOT, every OS) runs only on a pushed tag. Set this
   # to true to run it on every push to a branch as well, which is how it was
@@ -341,15 +346,49 @@ jobs:
       - run:
           name: Run migrations to create database
           command: python3 .circleci/collect_diagnostics.py --run migrations -- scripts/run-local-exec --published migrations run
+      # Branches and PRs start from the seed main cut at their base, and apply the package files
+      # changed since. Main reloads packages/ and keeps the seed it cuts as an artifact
+      # (scripts/fetch-seed finds it there).
+      - unless:
+          condition:
+            equal: [main, << pipeline.git.branch >>]
+          steps:
+            - run:
+                name: Find the seed at this branch's base on main
+                command: |
+                  main="+refs/heads/main:refs/remotes/origin/main"
+                  git fetch -q --shallow-since="30 days ago" origin "$main" "$CIRCLE_SHA1" \
+                    || git fetch -q --shallow-since="30 days ago" origin "$main" "refs/pull/${CIRCLE_PULL_REQUEST##*/}/head" \
+                    || true
+                  { cat package-set.txt; scripts/fetch-seed --base || echo none; } > ../seed-base
+                  tail -n1 ../seed-base
+            - restore_cache:
+                keys:
+                  - v1-seed-{{ checksum "../seed-base" }}
       - run:
           name: Load packages into database
-          command: python3 .circleci/collect_diagnostics.py --run packages -- scripts/build/reload-packages --published
+          command: python3 .circleci/collect_diagnostics.py --run packages -- scripts/build/prepare-package-set --published
+      - unless:
+          condition:
+            equal: [main, << pipeline.git.branch >>]
+          steps:
+            - save_cache:
+                paths:
+                  - /home/dark/.darklang/seeds
+                key: v1-seed-{{ checksum "../seed-base" }}
       - assert-clean-worktree
       # The CLI embeds this seed, and the F# tests get their own copy of it instead of parsing
       # the same sources again.
       - run:
           name: Export the seed the CLI embeds
-          command: python3 .circleci/collect_diagnostics.py --run seed -- scripts/run-local-exec --published export-seed rundir/seed.db
+          command: python3 .circleci/collect_diagnostics.py --run seed -- scripts/run-local-exec --published export-seed rundir/seed.db "$(git rev-parse HEAD)"
+      - when:
+          condition:
+            equal: [main, << pipeline.git.branch >>]
+          steps:
+            - run:
+                name: Pack the seed
+                command: scripts/build/pack-seed rundir/seed.db /tmp/seed/seed.tar.gz
 
       # The host CLI, the way we ship it: `--mode=auto` resolves to NativeAOT on linux-x64. It is
       # a compile check, the binary the gates and package tests run, and the one the
@@ -375,7 +414,7 @@ jobs:
       - run:
           name: Run F# tests
           command: |
-            # --split runs the sequenced tests in two processes alongside the parallel ones.
+            # --split runs the sequenced tests in three processes alongside the parallel ones.
             DARK_TEST_CLI="$PWD/$(ls clis/darklang-*-linux-x64)" \
             DARK_CONFIG_PACKAGES_SOURCE=seed python3 .circleci/collect_diagnostics.py \
               --run backend-tests -- timeout 20m scripts/run-fsharp-tests --published --split
@@ -400,6 +439,7 @@ jobs:
             export CLI="clis/darklang-alpha-$(git rev-parse HEAD | cut -c 1-10)-linux-x64"
             # The gates print a summary when they finish; the package tests stream, which
             # keeps the step's no-output timer quiet while both run.
+            set +e
             (
               timeout 15m scripts/testing/gates ci --parallel
               ci_status=$?
@@ -410,7 +450,6 @@ jobs:
               [[ "$ci_status" -eq 0 && "$first_day_status" -eq 0 ]]
             ) > /tmp/gates-ci.log 2>&1 &
             gates=$!
-            set +e
             timeout 20m scripts/testing/gates package-tests
             package_tests=$?
             wait "$gates"
@@ -422,6 +461,14 @@ jobs:
 
       # Neither the tests nor a gate may write to the source tree.
       - assert-clean-worktree
+      # Kept even when the build fails; scripts/fetch-seed only reads passing builds'.
+      - when:
+          condition:
+            equal: [main, << pipeline.git.branch >>]
+          steps:
+            - store_artifacts:
+                path: /tmp/seed
+                destination: seed
       - show-large-files-and-directories
       - store-ci-diagnostics
       # The binary is ~37 MB a build, uncompressed. Kept only on a failure, so the binary that
@@ -494,6 +541,31 @@ jobs:
             # anywhere else has only the embedded copy.
             - backend/src/LibExecution/package-ref-hashes.txt
 
+  # The static darkc a Linux release CLI embeds for `dark compile`, for one architecture: the
+  # one a recent release carries when it was built from the same pin, else built from the
+  # pinned commit. A GitHub release, unlike a cache, is something only a release can write
+  # (see the top of this file). A machine executor, for the docker that darklang/compiler's
+  # tools/static/build compiles it in.
+  build-darkc:
+    parameters:
+      resource_class:
+        type: string
+    machine:
+      image: ubuntu-2404:current
+    resource_class: << parameters.resource_class >>
+    steps:
+      - checkout
+      - run:
+          name: Take the static darkc from a release, or build it
+          command: |
+            out="darkc/darkc-linux-$(uname -m)"
+            scripts/compiler/released "linux-$(uname -m)" "$out" || scripts/compiler/build-static "$out"
+          no_output_timeout: 30m
+      - persist_to_workspace:
+          root: "."
+          paths:
+            - darkc/darkc-linux-*
+
   # The runtimes built as ReadyToRun instead of AOT:
   # - linux-arm: AOT for armv7 needs a newer glibc than we support.
   # - osx-x64: R2R doesn't need a Mac, so it's built here, where it costs far less.
@@ -556,7 +628,16 @@ jobs:
             ./scripts/build/build-release-cli-exes.sh \
               --mode=aot \
               --seed=seed.db \
+              --darkc-dir=darkc \
               --runtimes=linux-musl-x64,linux-musl-arm64
+      - run:
+          name: The musl artifacts carry the compiler
+          command: |
+            D="$(mktemp -d)"
+            "$(ls clis/darklang-*-linux-musl-x64)" --write-compiler "$D/x64"
+            "$D/x64" --version
+            qemu-aarch64 "$(ls clis/darklang-*-linux-musl-arm64)" --write-compiler "$D/arm64"
+            qemu-aarch64 "$D/arm64" --version
       # Natively runnable here, unlike the cross-built targets: this job *is*
       # Alpine. The binary no longer needs that, which the next step checks.
       - run:
@@ -637,11 +718,13 @@ jobs:
             export HOME="$(mktemp -d)"
             H=/etc/hostname
             # busybox `stat`, the same fields coreutils gives; `pwd -P` is the shell's.
-            want_stat="Ok(Stdlib.Cli.Posix.StatResult { mode: $((16#$(stat -c %f $H))), size: $(stat -c %s $H), mtimeSec: $(stat -c %Y $H) })"
+            # The stat fields come back as one line of numbers, whatever eval does with records.
+            want_stat="Ok(\"$((16#$(stat -c %f $H))) $(stat -c %s $H) $(stat -c %Y $H)\")"
             want_cwd="Ok(\"$(pwd -P)\")"
+            fields='fun s -> $"{Stdlib.Cli.Posix.FileMode.toInt64(s.mode)} {s.size} {s.mtimeSec}"'
             check() {
               "$@" permissions allow all > /dev/null
-              "$@" eval 'Stdlib.Cli.Posix.stat("/etc/hostname")' | tee /tmp/stat.out
+              "$@" eval "Stdlib.Cli.Posix.stat(\"$H\") |> Stdlib.Result.map($fields)" | tee /tmp/stat.out
               grep -qxF "$want_stat" /tmp/stat.out
               "$@" eval 'Stdlib.Cli.Posix.getCwd()' | tee /tmp/cwd.out
               grep -qxF "$want_cwd" /tmp/cwd.out
@@ -655,6 +738,18 @@ jobs:
     steps:
       - checkout
       - attach_workspace: { at: "." }
+      # The darkc it embeds, taken or built as build-darkc does. OCaml compiles natively only,
+      # so it is built on a Mac, and here rather than in a job of its own, so a release that
+      # takes it starts no other Mac. CircleCI has no Intel Macs, and darkc has no x86-64 macOS
+      # backend, so osx-x64 carries none.
+      - run:
+          name: Take darkc from a release, or build it
+          command: |
+            scripts/compiler/released macos-arm64 darkc/darkc-macos-arm64 || {
+              HOMEBREW_NO_AUTO_UPDATE=1 brew install opam gmp sqlite pkg-config
+              scripts/compiler/build-macos darkc/darkc-macos-arm64
+            }
+          no_output_timeout: 30m
       # build-sqlite.sh writes to app/backend/src/Cli/lib relative to ~, so
       # the checkout has to live at ~/app here the same as it does in the
       # container. That's what working_directory on the executor is for.
@@ -676,7 +771,18 @@ jobs:
             ./scripts/build/build-release-cli-exes.sh \
               --mode=aot \
               --seed=seed.db \
+              --darkc-dir=darkc \
               --runtimes=osx-arm64
+      - run:
+          name: The osx-arm64 artifact carries a compiler that compiles
+          command: |
+            B="$PWD/$(ls clis/darklang-*-osx-arm64)"
+            export HOME="$(mktemp -d)"
+            cd "$HOME"
+            "$B" --write-compiler "$HOME/darkc"
+            "$HOME/darkc" --version
+            otool -L "$HOME/darkc"
+            test "$("$B" compile --run '1 + 2' < /dev/null)" = 3
       - run:
           name: Validate the osx-arm64 artifact
           command: |
@@ -751,6 +857,83 @@ jobs:
   #     - darkcheckout
   #     - run: ./scripts/deployment/tag-release
 
+  # The browser CLI from this commit, for the preview host (backend/src/Wasm/README.md). The
+  # AOT publish is the cost, so the job halts first unless the build would be deployed: a
+  # release tag, or a branch with an open PR, in a project that holds the deploy token.
+  build-wasm:
+    executor: in-container
+    resource_class: xlarge
+    steps:
+      - darkcheckout
+      # A release always builds: it gates publish-release-clis.
+      - run:
+          name: Would this build be deployed?
+          command: |
+            [[ -n "${CIRCLE_TAG:-}" ]] || backend/src/Wasm/deploy/preview/ci-deploy.sh --decide || circleci-agent step halt
+      - setup-app
+      - run: ./scripts/build/_dotnet-wrapper restore --locked-mode fsdark.sln
+      - run:
+          name: Build LocalExec for migrations (debug mode fine)
+          command: ./scripts/build/_dotnet-wrapper build src/LocalExec/LocalExec.fsproj
+      - run:
+          name: Run migrations to create database
+          command: scripts/run-local-exec migrations run
+      - run:
+          name: Load packages into database
+          command: scripts/build/reload-packages
+      - run:
+          name: Publish the wasm site and its store (a fresh migration, so it never held a secret)
+          no_output_timeout: 30m
+          command: backend/src/Wasm/build.sh
+      # From ~/.darklang, not the `rundir` link: a job attaching it can't write through that link.
+      - persist_to_workspace:
+          root: /home/dark/.darklang
+          paths:
+            - wasm-repl/wwwroot
+
+  # Puts the site on the preview host; ci-deploy.sh has the rules. Project env vars:
+  # PREVIEW_FLY_API_TOKEN (`fly tokens create deploy -a dark-preview`) and, for the PR
+  # comment, PREVIEW_GITHUB_TOKEN (pull request write).
+  deploy-preview:
+    executor: simple-executor
+    steps:
+      - run:
+          name: Install deploy dependencies
+          # ci-deploy.sh and host.sh are bash and use curl, jq, gzip and git; alpine has none of
+          # them, and without bash every step here would fail with 127.
+          command: apk add --no-cache bash git openssh-client curl jq gzip
+      - checkout
+      - run:
+          name: Was this build published?
+          command: |
+            backend/src/Wasm/deploy/preview/ci-deploy.sh --decide || { rc=$?; [[ $rc == 3 ]] || exit $rc; circleci-agent step halt; }
+      - attach_workspace: { at: "." }
+      - run:
+          name: Install flyctl
+          command: |
+            curl -L https://fly.io/install.sh | sh
+            echo 'export PATH="$HOME/.fly/bin:$PATH"' >> "$BASH_ENV"
+      - run:
+          name: Deploy the preview
+          command: backend/src/Wasm/deploy/preview/ci-deploy.sh wasm-repl/wwwroot
+
+  # How much of the newest release compiles with the darkc it carries. A report, never a gate.
+  compile-report:
+    docker:
+      - image: alpine:3.22@sha256:bfe7ceb9f09ec0566c48fb93356e45a47a00be5a1dd14fa5b909e7709c66b034
+    # large for its 8 GB: darkc's stdlib preparation wants about 6
+    resource_class: large
+    steps:
+      - run: apk add --no-cache bash git python3
+      - shallow-checkout
+      - run:
+          name: Check every public fn
+          command: scripts/compiler/compile-report /tmp/compile-report
+          # dark prints nothing until every fn is answered
+          no_output_timeout: 2h
+      - store_artifacts:
+          path: /tmp/compile-report
+
 workflows:
   build-and-deploy:
     unless:
@@ -758,6 +941,7 @@ workflows:
         - << pipeline.parameters.superseded-by >>
         - << pipeline.parameters.proven-by >>
         - << pipeline.parameters.docs-only >>
+        - equal: [scheduled_pipeline, << pipeline.trigger_source >>]
     jobs:
       - build
 
@@ -774,6 +958,22 @@ workflows:
       #         only: main
       #     requires: [ok-to-deploy]
 
+  # The browser CLI for an open PR that changes backend/src/Wasm/, on the preview host. Its own
+  # workflow and not a gate: a broken wasm publish is a red job, not a blocked PR.
+  wasm:
+    when: << pipeline.parameters.wasm-changed >>
+    jobs:
+      - build-wasm
+      - deploy-preview:
+          requires: [build-wasm]
+
+
+  # A scheduled pipeline on main runs this and no build.
+  compile-report:
+    when:
+      equal: [scheduled_pipeline, << pipeline.trigger_source >>]
+    jobs:
+      - compile-report
 
   superseded:
     when: << pipeline.parameters.superseded-by >>
@@ -819,9 +1019,16 @@ workflows:
             branches:
               ignore: /.*/
 
+      - build-darkc:
+          filters: *release-filters
+          matrix:
+            alias: build-darkc
+            parameters:
+              resource_class: [large, arm.large]
+
       - build-cli-linux-musl:
           filters: *release-filters
-          requires: [seed-db]
+          requires: [seed-db, build-darkc]
 
       - build-cli-macos:
           filters: *release-filters
@@ -838,6 +1045,14 @@ workflows:
       # release, and without a tag it has no version to give it. Main gets
       # its releases by scripts/deployment/release pushing one, not through
       # this filter.
+      # The browser build gates the release. Its deploy, to latest/ on the preview host,
+      # follows the release and does not gate it, so a Fly outage cannot hold back the CLIs.
+      - build-wasm:
+          filters: *release-filters
+      - deploy-preview:
+          filters: *release-filters
+          requires: [publish-release-clis]
+
       - publish-release-clis:
           context: github-release
           filters:
@@ -849,3 +1064,4 @@ workflows:
             - build-cli-linux-musl
             - build-cli-macos
             - build-cli-r2r-extras
+            - build-wasm

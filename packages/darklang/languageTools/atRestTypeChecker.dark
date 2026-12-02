@@ -41,62 +41,106 @@ type Verdict =
 
 type IssueCode =
   | TypeMismatch
+
   | OccursCheckFailed
+
   | UnknownVariable
+
   | InvalidArgumentIndex
+
   | NotCallable
+
   /// A call gives a function fewer arguments than it takes. Dark has no partial
   /// application; a lambda says which arguments come later.
   | TooFewArguments
+
   /// A call gives a function more arguments than it takes. A function that a call
   /// returns is called by a call of its own: `f(a)(b)`.
   | TooManyArguments
+
   | ExplicitTypeArgumentCountMismatch
+
   | InvalidPattern
+
   | DuplicatePatternBinding
+
   | UnknownRecordField
+
   | UnknownTupleElement
+
   | MissingRecordField
+
   | DuplicateRecordField
+
   | DuplicateDictKey
+
   | UnknownEnumCase
+
   | EnumFieldCountMismatch
+
   | InvalidInfixOperand
+
   | DuplicateTypeParameter
+
   | DuplicateTypeMember
+
   | UnsupportedDictKeyType
+
   | InvalidUnwrap
+
   /// A bound or trait method call at a concrete type with no impl visible for it
   | MissingImpl
+
   /// A bound at a type param of the enclosing fn that does not declare it
   | UnboundTypeParameter
+
   /// More than one impl fits
   | AmbiguousImpl
+
   /// An impl leaves out a trait method, or names one the trait lacks
   | ImplMethodSet
+
   /// An impl's method fn does not have the trait method's signature at the self type
   | ImplMethodSignature
+
   | UnresolvedTypeName
+
   | UnresolvedFunctionName
+
   | UnresolvedValueName
+
   /// `impl Show for Point` where nothing called `Show` is visible
   | UnresolvedTraitName
+
   | MissingTypeDeclaration
+
   | MissingFunctionSignature
+
   | MissingValueSignature
+
   | AliasCycle
+
   | UnknownDeclaredTypeVariable
+
   | AmbiguousType
+
   | NonExhaustiveMatch
+
   /// A match case that earlier cases already cover, so it never runs
   | UnreachableMatchCase
+
+  /// A bare number that doesn't fit the type its slot wants
+  | NumberOutOfRange
+
   | UnsupportedConstruct
 
 
 /// A function or value the checker names in an issue.
 type NameRef =
   | Builtin(String, Int64)
+
   | Package(ProgramTypes.Hash)
+
   /// A trait method, by the trait type's hash and the method name
   | TraitMethod(ProgramTypes.Hash, String)
 
@@ -104,36 +148,67 @@ type NameRef =
 /// Where in the item the checker was working when it found something.
 type Site =
   | LambdaReturnValue
+
   /// An impl's method fn against the trait method's signature at the self type
   | ImplMethodSignatureSite
+
   | FunctionReturnValue
+
   | UnwrappedError
+
   | ValueBody
+
+  /// The value of a `let` with a type annotation
+  | LetAnnotation
+
   | TestBody
+
   | Expression
+
   | StatementBeforeFinalExpression
+
   | FunctionApplication
+
   /// An argument by its zero-based position, and the called function's name as written, when
   /// the call is to a name
   | FunctionArgument(Int64, Option<String>)
+
   | IfWithoutElse
+
   | RecordFieldAccess
+
   | InterpolatedSegment
+
   | UnitLetPattern
+
   | TupleLetPattern
+
   | MatchPattern
+
   | ListPattern
+
   | ListConsPattern
+
   | TupleMatchPattern
+
   | OrPatternBinding
+
   | PipelineInput
+
   | PipelineFunction
+
   | PipelineVariable
+
   | PipelineEnumInput
+
   | PipelineBooleanOperator
+
   | PipelineStringConcatenation
+
   | PipelineComparison
+
   | PipelineNumericOperator
+
   /// The right side of an operator, which must be the left side's type
   | OperatorOperand(ProgramTypes.InfixFnName)
 
@@ -151,14 +226,23 @@ type DuplicateSite =
 /// What the checker could not pin down when it reports an ambiguous type.
 type AmbiguousSubject =
   | NumericOperand
+
   | PipelineNumericOperand
+
   | UnaryMinusOperand
+
   | BitwiseNotOperand
+
   | RecordType
+
   | EnumPatternType
+
   | DictKeyType
+
   | CalleeType
+
   | ItemType
+
   /// A bound whose type is still unknown at the end of the item
   | ConstrainedType
 
@@ -179,51 +263,101 @@ type UntrustedBuiltin =
 /// look the hash up and say what the author called it.
 type Context =
   | InStringInterpolation(Context)
+
   | NoDetail
+
   | At(Site)
+
   | Unresolved(List<String>)
+
   | TypeUnavailable(ProgramTypes.Hash)
+
   | TraitUnavailable(ProgramTypes.Hash)
+
   /// The trait method an impl gets wrong, and what is wrong with it
   | ImplMethod(ProgramTypes.Hash, String, String)
+
   | FunctionUnavailable(NameRef)
+
   | ValueUnavailable(NameRef)
+
   | Identifier(String)
+
   | Identifiers(List<String>)
+
+  /// A case written for an enum that has no such case, and the cases it has.
+  | UnknownCase(String, List<String>)
+
   | Duplicate(String, DuplicateSite)
+
   | Ambiguous(AmbiguousSubject)
+
   | Untrusted(NameRef, UntrustedBuiltin)
+
   /// The trait a bound or method call needed an impl of
   | TraitNeeded(ProgramTypes.Hash, Option<String>)
+
   /// A value used as a function, named as written when available.
   | NonCallableValue(Option<String>)
+
   | Arity(Int64, Int64)
+
   /// A call's source name, when available, and its expected and given counts.
   | FunctionArgumentCount(Option<String>, Int64, Int64)
+
   | NamedArity(String, Int64, Int64)
+
   | TypeArity(ProgramTypes.Hash, Int64, Int64)
+
   | ArgumentIndex(Int64)
+
   | UncoveredPattern(Option<String>)
+
   | UnreachableCase
+
   | InfixOperandUnsupported(ProgramTypes.InfixFnName)
+
   | RecordRequiredForConstruction
+
   | RecordRequiredForFieldAccess
+
   | RecordRequiredForUpdate
+
   | EnumRequiredForConstruction
+
   | EnumRequiredForPattern
+
   | SelfOutsideFunction
+
   | UnwrapRequiresFunction
+
   | UnwrapRequiresOptionOrResult
+
   | UnwrapRequiresMatchingReturnType
+
   | OrPatternBindingsDiffer
+
   | DuplicateBindingId
+
   | DuplicateInferenceId
+
   | ExplicitTypeArgumentsOnNonNamedFunction
+
   | AliasCycleReferenced
+
   | DeclarationTooDeep
+
   | UnaryMinusOperandNotSignedNumeric
+
   | BitwiseNotOperandNotInteger
+
   | CheckerUnavailable(String)
+
+  /// A bare number, as written, and the smallest and largest values of the type it was given
+  | NumberOutOfRange(value: String, min: String, max: String)
+
+  /// A bare number, as written, and the Float32 it would round to: not every digit written
+  | NumberLosesDigits(value: String, rounded: String)
 
 
 type Issue =
@@ -236,9 +370,13 @@ type Issue =
 
 type ItemReport =
   { item: ProgramTypes.Reference
+
     verdict: Verdict
+
     diagnostics: List<Issue>
+
     warnings: List<Issue>
+
     /// Which implementation each trait call in this item resolved to. Save-time resolution
     /// is the only caller that reads it; everything that reports to a PERSON reads the
     /// three fields above and ignores this one.
@@ -261,6 +399,7 @@ type Report =
 type CheckFailure =
   /// Nesting deep enough to exhaust the native stack.
   | TooDeep
+
   /// Any other runtime error, rendered.
   | Failed(message: String)
 
@@ -304,7 +443,7 @@ let guarded(check: 'a -> Report, input: 'a): Report =
   match guard(check, input) with
   | Ok(report) -> report
   | Error(failure) ->
-    let warning = failureIssue(Option.None, failure)
+    let warning = failureIssue(None, failure)
 
     // This arm empties the WHOLE batch, so say why; callers read `items`, not this.
     // stderr, never stdout: the language server reaches this from its diagnostics, and its stdout
@@ -334,8 +473,8 @@ let failureIssue(nodeId: Option<UInt64>, failure: CheckFailure): Issue =
   Issue
     { code = IssueCode.UnsupportedConstruct
       nodeId = nodeId
-      expected = Option.None
-      actual = Option.None
+      expected = None
+      actual = None
       context = context }
 
 
@@ -395,7 +534,7 @@ let staticTypeToStringWith(
 
 
 let staticTypeToString(typ: StaticType): String =
-  staticTypeToStringWith((fun _ -> Option.None), typ)
+  staticTypeToStringWith((fun _ -> None), typ)
 
 
 let issueCodeToString(code: IssueCode): String =
@@ -439,6 +578,7 @@ let issueCodeToString(code: IssueCode): String =
   | AmbiguousType -> "AmbiguousType"
   | NonExhaustiveMatch -> "NonExhaustiveMatch"
   | UnreachableMatchCase -> "UnreachableMatchCase"
+  | NumberOutOfRange -> "NumberOutOfRange"
   | UnsupportedConstruct -> "UnsupportedConstruct"
 
 
@@ -474,6 +614,7 @@ let siteToString(site: Site): String =
   | FunctionReturnValue -> "the function's return value"
   | UnwrappedError -> "the error returned by ?"
   | ValueBody -> "the value's body"
+  | LetAnnotation -> "the annotated let"
   | TestBody -> "the test's body"
   | Expression -> "this expression"
   | StatementBeforeFinalExpression -> "the statement before the final expression"
@@ -549,6 +690,25 @@ let untrustedBuiltinToString(reason: UntrustedBuiltin): String =
 /// <param customTypeName> resolves a content hash to whatever the reader calls it;
 /// pass one that knows the current branch and the messages name types and functions
 /// the way the author wrote them.
+/// `Shape has no case named 'Circl'. Did you mean `Circle`?` With no case near what was
+/// written, a short enum's cases are listed instead.
+let unknownCaseToString(enumName: String, written: String, cases: List<String>): String =
+  let quoted = cases |> Stdlib.List.map(fun c -> $"`{c}`")
+  let advice =
+    match Suggest.sentence(Suggest.near(written, cases, [])) with
+    | "" ->
+      match Stdlib.List.reverse(quoted) with
+      | [] -> ""
+      | [only] -> $" Its only case is {only}."
+      | [last, ...restReversed] when Stdlib.List.length(cases) <= 8 ->
+        let rest = Stdlib.String.join(Stdlib.List.reverse(restReversed), ", ")
+        $" Its cases are {rest} and {last}."
+      | _ -> ""
+    | sentence -> " " + sentence
+
+  $"{enumName} has no case named '{written}'.{advice}"
+
+
 let contextToStringWith(
   customTypeName: ProgramTypes.Hash -> Option<String>,
   actualName: Option<String>,
@@ -615,6 +775,7 @@ let contextToStringWith(
     match code with
     | MissingRecordField -> $"Record is missing {noun}: {quoted}"
     | _ -> quoted
+  | UnknownCase(written, cases) -> unknownCaseToString("The enum", written, cases)
   | Duplicate(ident, site) -> $"'{ident}' is {duplicateSiteToString(site)} more than once"
   | Ambiguous(subject) ->
     $"Cannot determine {ambiguousSubjectToString(subject)}; add a type annotation"
@@ -685,6 +846,8 @@ let contextToStringWith(
   | UnaryMinusOperandNotSignedNumeric -> "Unary minus requires a signed integer or Float64 operand"
   | BitwiseNotOperandNotInteger -> "Bitwise NOT requires an integer operand"
   | CheckerUnavailable(detail) -> $"The at-rest checker could not run: {detail}"
+  | NumberOutOfRange(value, min, max) -> $"`{value}` doesn't fit ({min} to {max})"
+  | NumberLosesDigits(value, rounded) -> $"`{value}` would be {rounded}"
   | TraitNeeded(traitHash, method) ->
     let traitName =
       match customTypeName(traitHash) with
@@ -737,11 +900,11 @@ let mixedNumbersHint(left: String, right: String): String =
 
   let integer =
     if right == "Float64" && Stdlib.List.contains(integers, left) then
-      Option.Some(left)
+      Some(left)
     else if left == "Float64" && Stdlib.List.contains(integers, right) then
-      Option.Some(right)
+      Some(right)
     else
-      Option.None
+      None
 
   match integer with
   | Some(name) ->
@@ -855,6 +1018,7 @@ let issueToStringWith(customTypeName: ProgramTypes.Hash -> Option<String>, issue
     | (TypeMismatch, At(FunctionReturnValue))
     | (TypeMismatch, At(LambdaReturnValue))
     | (TypeMismatch, At(ValueBody))
+    | (TypeMismatch, At(LetAnnotation))
     | (TypeMismatch, At(Expression))
     | (TypeMismatch, At(OperatorOperand(_)))
     | (TypeMismatch, At(PipelineStringConcatenation)) ->
@@ -876,10 +1040,22 @@ let issueToStringWith(customTypeName: ProgramTypes.Hash -> Option<String>, issue
 
   let actualName =
     match issue.actual with
-    | Some(actual) -> Option.Some(staticTypeToStringWith(customTypeName, actual))
-    | None -> Option.None
+    | Some(actual) -> Some(staticTypeToStringWith(customTypeName, actual))
+    | None -> None
 
   match issue.context, issue.code, actualName with
+  | NumberOutOfRange(value, min, max), _, _ ->
+    let typ =
+      issue.expected
+      |> Stdlib.Option.map(fun t -> staticTypeToStringWith(customTypeName, t))
+      |> Stdlib.Option.withDefault("its type")
+
+    if min == "0" && Stdlib.String.startsWith(value, "-") then
+      $"{typ} can't be negative: `{value}`"
+    else
+      $"`{value}` doesn't fit in {typ} ({min} to {max})"
+  | NumberLosesDigits(value, rounded), _, _ ->
+    $"`{value}` would be {rounded} as a Float32, losing digits written"
   | EnumRequiredForPattern, InvalidPattern, _ when Stdlib.Option.isSome(issue.expected) ->
     let matched =
       issue.expected
@@ -890,6 +1066,13 @@ let issueToStringWith(customTypeName: ProgramTypes.Hash -> Option<String>, issue
       "An enum pattern requires an enum type"
     else
       $"An enum pattern such as `Ok(x)` or `Some(x)` cannot match a {matched}"
+  | UnknownCase(written, cases), _, _ when Stdlib.Option.isSome(issue.expected) ->
+    let enumName =
+      issue.expected
+      |> Stdlib.Option.map(fun t -> staticTypeToStringWith(customTypeName, t))
+      |> Stdlib.Option.withDefault("The enum")
+
+    unknownCaseToString(enumName, written, cases)
   | At(InterpolatedSegment), TypeMismatch, Some(actual) ->
     $"String interpolation conversion must return String; got {actual}."
   | At(OperatorOperand(operation)), TypeMismatch, Some(right)
@@ -911,4 +1094,4 @@ let issueToStringWith(customTypeName: ProgramTypes.Hash -> Option<String>, issue
 
 
 let issueToString(issue: Issue): String =
-  issueToStringWith((fun _ -> Option.None), issue)
+  issueToStringWith((fun _ -> None), issue)

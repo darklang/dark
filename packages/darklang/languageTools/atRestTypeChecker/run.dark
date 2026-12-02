@@ -6,11 +6,16 @@ module Darklang.LanguageTools.AtRestTypeChecker.Run
 /// Repeated operations for the same declaration share one entry.
 type Candidates =
   { types: Dict<ProgramTypes.Hash, ProgramTypes.PackageType.PackageType>
+
     values: Dict<ProgramTypes.Hash, ProgramTypes.PackageValue.PackageValue>
+
     fns: Dict<ProgramTypes.Hash, ProgramTypes.PackageFn.PackageFn>
+
     impls: Dict<ProgramTypes.Hash, ProgramTypes.TraitImpl.TraitImpl>
+
     /// Not checked themselves, but their methods are what calls in this batch are typed against
     traits: Dict<ProgramTypes.Hash, ProgramTypes.Trait.Trait>
+
     tests: Dict<ProgramTypes.Hash, ProgramTypes.PackageTest.PackageTest> }
 
 
@@ -113,12 +118,15 @@ let collectItemReferences(
 /// prepared, built once (`baseFor`).
 type Base =
   { env: Model.Environment
+
     /// When true, the pool is the whole branch and closed (every type, fn signature and value in
     /// it refers only to things in it), so <param env> also holds every pool value's scheme and a
     /// piece loads nothing the pool holds. Its fns' bodies are covered only because every fn they
     /// can call is in the pool too. When false, pieces load their closures as before.
     closed: Bool
+
     pool: Environment.Closure
+
     /// Each pool value's outcome, worked out once in <param env>. Empty unless closed.
     values: Dict<ProgramTypes.Hash, Items.Outcome> }
 
@@ -132,7 +140,7 @@ type Base =
 /// content-addressed. A caller that has no branch in hand goes through `checkPackageOps`
 /// below, which answers about main.
 let checkPackageOpsOn(branchId: Uuid, ops: List<ProgramTypes.PackageOp>): Report =
-  checkPackageOpsFrom(Environment.emptyClosure(), Option.None, branchId, ops)
+  checkPackageOpsFrom(Environment.emptyClosure(), None, branchId, ops)
 
 
 /// `checkPackageOpsOn`, taking dependencies from <param pool> before the store (see
@@ -187,7 +195,7 @@ let checkPackageOpsFrom(
     collectItemReferences(
       types,
       (fun t -> ProgramTypes.Reference.PackageType(t.hash)),
-      (fun t -> Option.None),
+      (fun t -> None),
       fun t -> Environment.declarationRefs(t.declaration))
 
   let (fns, signatureRefs, signatureFailures) =
@@ -251,7 +259,7 @@ let checkPackageOpsFrom(
     collectItemReferences(
       impls,
       (fun i -> ProgramTypes.Reference.PackageTraitImpl(i.hash)),
-      (fun _ -> Option.None),
+      (fun _ -> None),
       fun i -> Impls.refsOf(candidates.traits, i))
 
   let dependencyRefs =
@@ -324,7 +332,7 @@ let checkPackageOpsFrom(
       let reference = ProgramTypes.Reference.PackageTraitImpl(i.hash)
       match guard((fun i -> Impls.check(implEnv, batchFns, i)), i) with
       | Ok(outcome) -> (reference, outcome)
-      | Error(failure) -> (reference, Items.checkerFailureOutcome(Option.None, failure)))
+      | Error(failure) -> (reference, Items.checkerFailureOutcome(None, failure)))
 
   let results =
     Stdlib.List.flatten([ checked, implChecked, typeFailures, signatureFailures, implFailures ])
@@ -376,7 +384,7 @@ let checkReferences(
   load: ProgramTypes.Reference -> Option<ProgramTypes.PackageOp>,
   references: List<ProgramTypes.Reference>)
   : Report =
-  checkReferencesFrom(Environment.emptyClosure(), Option.None, branchId, load, references)
+  checkReferencesFrom(Environment.emptyClosure(), None, branchId, load, references)
 
 
 /// `checkReferences`, taking dependencies from <param pool> before the store and starting from
@@ -394,16 +402,15 @@ let checkReferencesFrom(
     fun((ops, failures), reference) ->
       let loaded =
         match guard(load, reference) with
-        | Ok(Some(op)) -> Result.Ok(op)
+        | Ok(Some(op)) -> Ok(op)
         | Ok(None) ->
-          Result.Error(
-            CheckFailure.Failed("Declaration unavailable while loading branch candidates"))
-        | Error(failure) -> Result.Error(failure)
+          Error(CheckFailure.Failed("Declaration unavailable while loading branch candidates"))
+        | Error(failure) -> Error(failure)
 
       match loaded with
       | Ok(op) -> (Stdlib.List.prepend(ops, op), failures)
       | Error(failure) ->
-        let outcome = Items.checkerFailureOutcome(Option.None, failure)
+        let outcome = Items.checkerFailureOutcome(None, failure)
         let item =
           ItemReport
             { item = reference
@@ -437,9 +444,9 @@ let checkQuery(branchId: Uuid, query: ProgramTypes.Search.SearchQuery): Report =
         Stdlib.List.map(tests, fun((_, hash)) -> ProgramTypes.Reference.PackageTest(hash)) ])
 
   let unique = Stdlib.List.unique(references)
-  // In pieces across the cores, the way the package reload splits the same check in
-  // `TraitCalls.resolveIn`. Safe because every piece loads from the store or the shared pool, so
-  // it sees what another piece holds. Explicit until `List.map` spreads by itself.
+  // In pieces, which spread across the cores by themselves, the way the package reload splits
+  // the same check in `TraitCalls.resolveIn`. Safe because every piece loads from the store or
+  // the shared pool, so it sees what another piece holds.
   let size =
     Stdlib.max(
       64,
@@ -482,28 +489,9 @@ let checkQuery(branchId: Uuid, query: ProgramTypes.Search.SearchQuery): Report =
 
   match Stdlib.List.chunkBySize(unique, size) with
   | Ok(chunks) ->
-    // No more pieces in flight than there are workers to run them. Spawning more runs them no
-    // faster, since the extras take turns, and each one loads its declarations first and holds
-    // them until it finishes: the whole branch in memory at once.
-    // Each lane takes every `lanes`th piece in turn; the reports go back in piece order.
-    let lanes = Stdlib.max(1, Stdlib.min(Stdlib.List.length(chunks), Exec.workers()))
-    let numbered = Stdlib.List.indexedMap(chunks, fun(i, chunk) -> (i, chunk))
-
-    // A fold, not a map: a map is a list op the runtime may spread across cores by itself, and
-    // a spread chunk refuses the store reads every piece makes, so the lane's pieces would run
-    // twice at best.
-    (Stdlib.List.checkedRange(0, lanes - 1) |> Stdlib.Result.withDefault([]))
-    |> Stdlib.List.parallelMap(fun lane ->
-      numbered
-      |> Stdlib.List.filter(fun((i, _)) ->
-        (Stdlib.Int64.checkedMod(i, lanes) |> Stdlib.Result.withDefault(0)) == lane)
-      |> Stdlib.List.fold([], fun(done, (i, chunk)) ->
-        Stdlib.List.prepend(
-          done,
-          (i, checkReferencesFrom(pool, base, branchId, loadCandidate, chunk)))))
-    |> Stdlib.List.flatten
-    |> Stdlib.List.sortBy(fun((i, _)) -> i)
-    |> Stdlib.List.map(fun((_, report)) -> report.items)
+    chunks
+    |> Stdlib.List.map(fun chunk ->
+      (checkReferencesFrom(pool, base, branchId, loadCandidate, chunk)).items)
     |> Stdlib.List.flatten
     |> reportItems
   | Error(_) -> checkReferencesFrom(pool, base, branchId, loadCandidate, unique)
@@ -547,11 +535,11 @@ let baseFor(branchId: Uuid, pool: Environment.Closure, wholeBranch: Bool): Optio
 
     if closed then
       let (env, outcomes) = Items.checkValues(env, Stdlib.Dict.values(pool.values))
-      Option.Some(Base { env = env, closed = true, pool = pool, values = outcomes })
+      Some(Base { env = env, closed = true, pool = pool, values = outcomes })
     else
-      Option.Some(Base { env = env, closed = false, pool = pool, values = Dict {} })
+      Some(Base { env = env, closed = false, pool = pool, values = Dict {} })
   else
-    Option.None
+    None
 
 
 /// Load these types, values, and fns by signature, into a closure for `checkReferencesFrom`.

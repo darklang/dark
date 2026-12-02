@@ -148,6 +148,7 @@ let rec unifyValueTypeSync
   if unifiesTrivially expected actual then
     Unified tst
   else
+    System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
     match expected with
     // Same reasoning as the hoisted case in `unifyValueType`, and deliberately the same logic: most
     // arguments bind a type variable, and most rebind it to what it already held.
@@ -270,7 +271,7 @@ let rec unifyValueType
   if unifiesTrivially expected actual then
     (Ok tst)
   else
-
+    System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
     match expected with
     // Hoisted out of the match below because it is the hot path. ~88% of calls are into functions
     // whose signature has a type variable, and `unifiesTrivially` never claims one, so nearly every
@@ -451,36 +452,12 @@ let unify
     | Error path -> path |> Error
     | Ok updatedTst -> Ok updatedTst
 
-/// Resolved declarations for types with no type arguments, which is nearly all of them.
+/// A type with no type arguments, which is nearly all of them, is resolved once per `Types`
+/// (`Types.resolved`): type-checking a record or enum argument resolves its declaration, and
+/// anything that passes records around pays it constantly.
 ///
-/// Type-checking a record or enum argument resolves its declaration, which otherwise goes to the
-/// package manager on every call. Anything that passes records around pays it constantly.
-///
-/// Keyed on the `Types` instance as well as the name. Keying on the name alone looks safe -- an
-/// `FQTypeName` is a content hash, so the same name should mean the same declaration -- but it is
-/// not: tests mint their own package managers and reuse names across different declarations.
-/// Scoping per `Types` costs nothing in practice, since a server has one for the life of the
-/// process.
-///
-/// Only the non-alias branch is cached: resolving an alias depends on the caller's type symbol
-/// table, so its answer isn't a function of the name.
-let private resolvedTypeCache =
-  System.Runtime.CompilerServices.ConditionalWeakTable<Types, System.Collections.Concurrent.ConcurrentDictionary<FQTypeName.FQTypeName, FQTypeName.FQTypeName *
-  List<string * ValueType> *
-  TypeDeclaration.Definition>>()
-
-let private cacheFor (types : Types) =
-  let mutable d = Unchecked.defaultof<_>
-  if resolvedTypeCache.TryGetValue(types, &d) then
-    d
-  else
-    let fresh =
-      System.Collections.Concurrent.ConcurrentDictionary<FQTypeName.FQTypeName, FQTypeName.FQTypeName *
-      List<string * ValueType> *
-      TypeDeclaration.Definition>()
-    resolvedTypeCache.AddOrUpdate(types, fresh)
-    fresh
-
+/// An alias is cached only when it has no type params of its own: one that has them resolves
+/// through the caller's type symbol table, so its answer isn't a function of the name.
 // CLEANUP I wonder if this can/should happen in PT2RT instead of during interpretation
 let rec resolveType
   (types : Types)
@@ -491,7 +468,7 @@ let rec resolveType
   // : (typeName * typeArgs * def)
   : FQTypeName.FQTypeName * List<string * ValueType> * TypeDeclaration.Definition =
   let mutable cached = Unchecked.defaultof<_>
-  if List.isEmpty typeArgs && (cacheFor types).TryGetValue(typeName, &cached) then
+  if List.isEmpty typeArgs && types.resolved.TryGetValue(typeName, &cached) then
     // Once warm this is where nearly every call lands.
     cached
   else
@@ -528,8 +505,13 @@ let rec resolveType
                   | None -> (targetParam, vt)
                 | _ -> (targetParam, vt))
 
-            resolveType types threadID tst innerTypeName []
-            |> (fun (resolvedName, _, def) -> (resolvedName, mappedInnerArgsVT, def))
+            let result =
+              resolveType types threadID tst innerTypeName []
+              |> (fun (resolvedName, _, def) ->
+                (resolvedName, mappedInnerArgsVT, def))
+            if List.isEmpty typeArgs && List.isEmpty decl.typeParams then
+              types.resolved[typeName] <- result
+            result
 
         | _ -> RTE.TypeNotFound typeName |> raiseRTE
 
@@ -541,7 +523,7 @@ let rec resolveType
             List.zip decl.typeParams typeArgs
 
         let result = (typeName, typeArgsVT, definition)
-        if List.isEmpty typeArgs then (cacheFor types)[typeName] <- result
+        if List.isEmpty typeArgs then types.resolved[typeName] <- result
         result
 
 
@@ -594,7 +576,7 @@ let private unifyDval
 ///
 /// `ValueNone` on anything unresolved *or* mismatched, so the full check still produces the error
 /// message and the path that describes where the mismatch was.
-let rec private unifyTypeArgs
+let private unifyTypeArgs
   (tst : TypeSymbolTable)
   (declared : List<TypeReference>)
   (actual : List<ValueType>)
@@ -746,6 +728,7 @@ let rec private knownFits
   (expected : TypeReference)
   (known : KnownType)
   : bool =
+  System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
   match expected with
   | TVariable name ->
     match tst.TryFind name with
@@ -756,6 +739,10 @@ let rec private knownFits
     | KTList elem ->
       (match expected with
        | TList inner -> valueTypeFits tst inner elem
+       | _ -> false)
+    | KTDict(key, value) ->
+      (match expected with
+       | TDict(k, v) -> valueTypeFits tst k key && valueTypeFits tst v value
        | _ -> false)
     | KTTuple(a, b, rest) ->
       (match expected with
@@ -780,7 +767,11 @@ and private valueTypeFits
   : bool =
   match actual with
   | ValueType.Known k -> knownFits tst expected k
-  | ValueType.Unknown -> false
+  // The unifier binds a type variable to `Unknown` only when it is not bound already.
+  | ValueType.Unknown ->
+    match expected with
+    | TVariable name -> (tst.TryFind name).IsSome
+    | _ -> true
 
 /// `valueTypeFits` for each of a type's arguments, or a tuple's parts after the second.
 and private valueTypesFit
@@ -797,9 +788,9 @@ and private valueTypesFit
 
 
 /// `fitsWithNothingToBind` for a package fn's argument, which is checked on every call. Also
-/// `Bytes`, and a list whose element type is known and is the declared one (`List<(Int64 * Doc)>`):
-/// the unifier reads a list's element type and not its items, so this answers as it would. One
-/// whose element type is not known yet (`[]`), or names an alias, is left to the unifier.
+/// `Bytes`, and a list or dict whose element types are the declared ones (`List<(Int64 * Doc)>`):
+/// the unifier reads those types and not the items, so this answers as it would. One whose element
+/// type names an alias is left to the unifier.
 ///
 /// Also a record or enum of exactly the declared type whose type arguments are known and declared
 /// (`Option<Doc>`): equal names mean the declared type is not an alias (see `tryUnifyGeneral`).
@@ -816,7 +807,11 @@ let rec argFitsWithNothingToBind
      | _ -> false)
   | TList inner ->
     (match actual with
-     | DList(ValueType.Known elem, _) -> knownFits tst inner elem
+     | DList(elem, _) -> valueTypeFits tst inner elem
+     | _ -> false)
+  | TDict(k, v) ->
+    (match actual with
+     | DDict(key, value, _) -> valueTypeFits tst k key && valueTypeFits tst v value
      | _ -> false)
   | TCustomType({ resolved = Ok(FQTypeName.Package(Hash declared)) }, declaredArgs) ->
     (match actual with
@@ -828,6 +823,7 @@ let rec argFitsWithNothingToBind
   | TTuple(ea, eb, eRest) ->
     (match actual with
      | DTuple(a, b, rest) ->
+       System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
        argFitsWithNothingToBind tst ea a
        && argFitsWithNothingToBind tst eb b
        && argsFitWithNothingToBind tst eRest rest
@@ -871,6 +867,7 @@ and private tryUnifyGeneral
   (expected : TypeReference)
   (actual : Dval)
   : TypeSymbolTable voption =
+  System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
   match actual with
   // A read still in flight unifies with anything, by being unknown: `Promise<t>` is `t`. Only a
   // result ever arrives here as one (a wrapper handing back a builtin's result unlooked-at; a

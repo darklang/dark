@@ -12,13 +12,17 @@ module Darklang.LanguageTools.AtRestTypeChecker.Generate
 /// names to either a shared type or a reusable scheme identified by its binding node.
 type Scope =
   { locals: Dict<String, Model.Binder>
+
     /// Package function parameter types, indexed by zero-based EArg positions.
     arguments: List<Model.Ty>
+
     /// The enclosing package function's type, used for recursive ESelf references.
     self: Option<Model.Ty>
+
     /// Declared type-parameter names and their types, for converting explicit
     /// type arguments written within this scope.
     typeVariables: Dict<String, Model.Ty>
+
     /// Return type of the nearest function or lambda, used to check early returns
     /// from ?. None means ? is outside a function and invalid.
     returns: Option<Model.Ty> }
@@ -27,12 +31,7 @@ type Scope =
 /// Start a scope for an expression outside any function, with no local bindings,
 /// declared type parameters, positional arguments, or return type for ?.
 let emptyScope(): Scope =
-  Scope
-    { locals = Dict {}
-      arguments = []
-      self = Option.None
-      typeVariables = Dict {}
-      returns = Option.None }
+  Scope { locals = Dict {}, arguments = [], self = None, typeVariables = Dict {}, returns = None }
 
 
 // --------------------
@@ -92,12 +91,12 @@ let equal(id: Int64, site: Site, expected: Model.Ty, actual: Model.Ty): Model.Co
 
 /// Attach a known syntax-node ID to a finding.
 let at(id: Int64): Option<Int64> =
-  Option.Some(id)
+  Some(id)
 
 
 /// Omit an expected or actual type when a finding does not describe a type mismatch.
 let noType(): Option<Model.Ty> =
-  Option.None
+  None
 
 
 /// Return each repeated name once, for duplicate-name diagnostics.
@@ -177,15 +176,17 @@ let resolvedFn(
   name: ProgramTypes.NameResolution<ProgramTypes.FQFnName.FQFnName>)
   : Option<ProgramTypes.FQFnName.FQFnName> =
   match name.resolved with
-  | Ok(resolved) -> Option.Some(resolved.name)
-  | Error(_) -> Option.None
+  | Ok(resolved) -> Some(resolved.name)
+  | Error(_) -> None
 
 
 /// Return a version-0 builtin's name for special-rule lookup. Return an empty
 /// string for package functions or other versions, so they do not match these rules.
 let builtinName(fn: ProgramTypes.FQFnName.FQFnName): String =
   match fn with
-  | Builtin(b) -> if b.version == 0s32 then b.name else ""
+  // Widened rather than compared with a bare `0`: a reload runs this before its numbers are
+  // typed, when that `0` is still an Int64.
+  | Builtin(b) -> if Stdlib.Int64.fromInt32(b.version) == 0 then b.name else ""
   | Package(_) -> ""
   // Not a builtin, so it has no builtin name. Callers use this to recognise the operator
   // builtins and a trait method is never one of those.
@@ -197,25 +198,25 @@ let builtinName(fn: ProgramTypes.FQFnName.FQFnName): String =
 /// aligned with ProgramTypes.InfixFnName.toBuiltinName, which maps the other way.
 let operatorOf(name: String): Option<ProgramTypes.InfixFnName> =
   match name with
-  | "add" -> Option.Some(ProgramTypes.InfixFnName.ArithmeticPlus)
-  | "subtract" -> Option.Some(ProgramTypes.InfixFnName.ArithmeticMinus)
-  | "multiply" -> Option.Some(ProgramTypes.InfixFnName.ArithmeticMultiply)
-  | "divide" -> Option.Some(ProgramTypes.InfixFnName.ArithmeticDivide)
-  | "modulo" -> Option.Some(ProgramTypes.InfixFnName.ArithmeticModulo)
-  | "power" -> Option.Some(ProgramTypes.InfixFnName.ArithmeticPower)
-  | "bitwiseAnd" -> Option.Some(ProgramTypes.InfixFnName.BitwiseAnd)
-  | "bitwiseOr" -> Option.Some(ProgramTypes.InfixFnName.BitwiseOr)
-  | "bitwiseXor" -> Option.Some(ProgramTypes.InfixFnName.BitwiseXor)
-  | "shiftLeft" -> Option.Some(ProgramTypes.InfixFnName.ShiftLeft)
-  | "shiftRight" -> Option.Some(ProgramTypes.InfixFnName.ShiftRight)
-  | "greaterThan" -> Option.Some(ProgramTypes.InfixFnName.ComparisonGreaterThan)
-  | "greaterThanOrEqualTo" -> Option.Some(ProgramTypes.InfixFnName.ComparisonGreaterThanOrEqual)
-  | "lessThan" -> Option.Some(ProgramTypes.InfixFnName.ComparisonLessThan)
-  | "lessThanOrEqualTo" -> Option.Some(ProgramTypes.InfixFnName.ComparisonLessThanOrEqual)
-  | "stringAppend" -> Option.Some(ProgramTypes.InfixFnName.StringConcat)
-  | "equals" -> Option.Some(ProgramTypes.InfixFnName.ComparisonEquals)
-  | "notEquals" -> Option.Some(ProgramTypes.InfixFnName.ComparisonNotEquals)
-  | _ -> Option.None
+  | "add" -> Some(ProgramTypes.InfixFnName.ArithmeticPlus)
+  | "subtract" -> Some(ProgramTypes.InfixFnName.ArithmeticMinus)
+  | "multiply" -> Some(ProgramTypes.InfixFnName.ArithmeticMultiply)
+  | "divide" -> Some(ProgramTypes.InfixFnName.ArithmeticDivide)
+  | "modulo" -> Some(ProgramTypes.InfixFnName.ArithmeticModulo)
+  | "power" -> Some(ProgramTypes.InfixFnName.ArithmeticPower)
+  | "bitwiseAnd" -> Some(ProgramTypes.InfixFnName.BitwiseAnd)
+  | "bitwiseOr" -> Some(ProgramTypes.InfixFnName.BitwiseOr)
+  | "bitwiseXor" -> Some(ProgramTypes.InfixFnName.BitwiseXor)
+  | "shiftLeft" -> Some(ProgramTypes.InfixFnName.ShiftLeft)
+  | "shiftRight" -> Some(ProgramTypes.InfixFnName.ShiftRight)
+  | "greaterThan" -> Some(ProgramTypes.InfixFnName.ComparisonGreaterThan)
+  | "greaterThanOrEqualTo" -> Some(ProgramTypes.InfixFnName.ComparisonGreaterThanOrEqual)
+  | "lessThan" -> Some(ProgramTypes.InfixFnName.ComparisonLessThan)
+  | "lessThanOrEqualTo" -> Some(ProgramTypes.InfixFnName.ComparisonLessThanOrEqual)
+  | "stringAppend" -> Some(ProgramTypes.InfixFnName.StringConcat)
+  | "equals" -> Some(ProgramTypes.InfixFnName.ComparisonEquals)
+  | "notEquals" -> Some(ProgramTypes.InfixFnName.ComparisonNotEquals)
+  | _ -> None
 
 
 /// Identify operator builtins that need special operand checks. When used as
@@ -265,11 +266,13 @@ let isNonExpansive(expr: ProgramTypes.Expr): Bool =
   | EInt32(_, _) -> true
   | EUInt32(_, _) -> true
   | EInt64(_, _) -> true
+  | EInt64Suffixed(_, _) -> true
   | EUInt64(_, _) -> true
   | EInt128(_, _) -> true
   | EUInt128(_, _) -> true
   | EBigInt(_, _) -> true
   | EFloat64(_, _, _, _) -> true
+  | EFloat64Suffixed(_, _, _, _) -> true
   | EFloat32(_, _, _, _) -> true
   | EDecimal(_, _) -> true
   | EChar(_, _) -> true
@@ -296,7 +299,7 @@ let isNonExpansive(expr: ProgramTypes.Expr): Bool =
   | EIf(_, _, _, _) -> false
   | EPipe(_, _, _) -> false
   | EMatch(_, _, _) -> false
-  | ELet(_, _, _, _) -> false
+  | ELet(_, _, _, _, _) -> false
   | EApply(_, _, _, _) -> false
   | EInfix(_, _, _, _, _) -> false
   | ERecordFieldAccess(_, _, _) -> false
@@ -366,12 +369,15 @@ let matchPattern(
   | MPUInt16(id, _) -> literal(id, Model.Ty.TUInt16)
   | MPInt32(id, _) -> literal(id, Model.Ty.TInt32)
   | MPUInt32(id, _) -> literal(id, Model.Ty.TUInt32)
-  | MPInt64(id, _) -> literal(id, Model.Ty.TInt64)
+  | MPInt64(id, n) -> ([], number(id, expected, Site.MatchPattern, Model.NumberLiteral.Integer(n)))
+  | MPInt64Suffixed(id, _) -> literal(id, Model.Ty.TInt64)
   | MPUInt64(id, _) -> literal(id, Model.Ty.TUInt64)
   | MPInt128(id, _) -> literal(id, Model.Ty.TInt128)
   | MPUInt128(id, _) -> literal(id, Model.Ty.TUInt128)
   | MPBigInt(id, _) -> literal(id, Model.Ty.TBigInt)
-  | MPFloat64(id, _, _, _) -> literal(id, Model.Ty.TFloat64)
+  | MPFloat64(id, sign, whole, fraction) ->
+    ([], number(id, expected, Site.MatchPattern, Model.NumberLiteral.Float(sign, whole, fraction)))
+  | MPFloat64Suffixed(id, _, _, _) -> literal(id, Model.Ty.TFloat64)
   | MPFloat32(id, _, _, _) -> literal(id, Model.Ty.TFloat32)
   | MPDecimal(id, _) -> literal(id, Model.Ty.TDecimal)
   | MPChar(id, _) -> literal(id, Model.Ty.TChar)
@@ -524,11 +530,13 @@ let patternIds(pattern: ProgramTypes.MatchPattern): List<Int64> =
   | MPInt32(id, _) -> [ id ]
   | MPUInt32(id, _) -> [ id ]
   | MPInt64(id, _) -> [ id ]
+  | MPInt64Suffixed(id, _) -> [ id ]
   | MPUInt64(id, _) -> [ id ]
   | MPInt128(id, _) -> [ id ]
   | MPUInt128(id, _) -> [ id ]
   | MPBigInt(id, _) -> [ id ]
   | MPFloat64(id, _, _, _) -> [ id ]
+  | MPFloat64Suffixed(id, _, _, _) -> [ id ]
   | MPFloat32(id, _, _, _) -> [ id ]
   | MPDecimal(id, _) -> [ id ]
   | MPChar(id, _) -> [ id ]
@@ -562,6 +570,9 @@ let patternIds(pattern: ProgramTypes.MatchPattern): List<Int64> =
 /// the body. For other expressions, infer their type and then require it to match.
 let check(scope: Scope, expected: Model.Ty, site: Site, expr: ProgramTypes.Expr): Model.Constraint =
   match expr with
+  | EInt64(id, n) -> number(id, expected, site, Model.NumberLiteral.Integer(n))
+  | EFloat64(id, sign, whole, fraction) ->
+    number(id, expected, site, Model.NumberLiteral.Float(sign, whole, fraction))
   | ELambda(id, patterns, body) ->
     let parameters = lambdaParameters(id, patterns)
     let ret = var(id, Model.Role.Return)
@@ -578,6 +589,18 @@ let check(scope: Scope, expected: Model.Ty, site: Site, expr: ProgramTypes.Expr)
     all([ constraints, equal(ProgramTypes.Expr.toID(expr), site, expected, actual) ])
 
 
+/// A number written without a suffix, in a slot that wants <param expected>.
+let number(
+  id: Int64,
+  expected: Model.Ty,
+  site: Site,
+  value: Model.NumberLiteral)
+  : Model.Constraint =
+  all(
+    [ equal(id, site, expected, resultOf(id))
+      Model.Constraint.Literal(id, resultOf(id), value, site) ])
+
+
 /// Return an expression's type and requirements that the solver must establish.
 /// Unknown components are linked by node IDs; literals supply their types directly.
 ///
@@ -590,11 +613,14 @@ let infer(scope: Scope, expr: ProgramTypes.Expr): (Model.Ty * Model.Constraint) 
   | EArg(id, index) -> inferArg(scope, id, index)
   | EFnName(id, name, _, typeArgs) -> useFunction(scope, id, name, typeArgs, resultOf(id))
   | EString(_, segments) -> inferString(scope, segments)
-  | ELet(id, pattern, value, body) -> inferLet(scope, id, pattern, value, body)
+  | ELet(id, pattern, typ, value, body) -> inferLet(scope, id, pattern, typ, value, body)
   | EPipe(_, lhs, parts) -> inferPipe(scope, lhs, parts)
   | ERecordFieldAccess(id, record, field) -> inferFieldAccess(scope, id, record, field)
   | EMatch(id, arg, cases) -> inferMatch(scope, id, arg, cases)
-  | EInt64(_, _) -> (Model.Ty.TInt64, nothing())
+  | EInt64(id, n) ->
+    (
+      resultOf(id),
+      Model.Constraint.Literal(id, resultOf(id), Model.NumberLiteral.Integer(n), Site.Expression))
   | EBigInt(_, _) -> (Model.Ty.TBigInt, nothing())
   | EList(id, elements) -> inferList(scope, id, elements)
   | EIf(id, condition, thenExpr, elseExpr) -> inferIf(scope, id, condition, thenExpr, elseExpr)
@@ -611,7 +637,15 @@ let infer(scope: Scope, expr: ProgramTypes.Expr): (Model.Ty * Model.Constraint) 
   | ERecordUpdate(id, record, updates) -> inferRecordUpdate(scope, id, record, updates)
   | EDict(id, entries) -> inferDict(scope, id, entries)
   | EChar(_, _) -> (Model.Ty.TChar, nothing())
-  | EFloat64(_, _, _, _) -> (Model.Ty.TFloat64, nothing())
+  | EFloat64(id, sign, whole, fraction) ->
+    (
+      resultOf(id),
+      Model.Constraint.Literal(
+        id,
+        resultOf(id),
+        Model.NumberLiteral.Float(sign, whole, fraction),
+        Site.Expression))
+  | EFloat64Suffixed(_, _, _, _) -> (Model.Ty.TFloat64, nothing())
   | EFloat32(_, _, _, _) -> (Model.Ty.TFloat32, nothing())
   | EDecimal(_, _) -> (Model.Ty.TDecimal, nothing())
   | ESelf(id) -> inferSelf(scope, id)
@@ -621,6 +655,7 @@ let infer(scope: Scope, expr: ProgramTypes.Expr): (Model.Ty * Model.Constraint) 
   | EUInt16(_, _) -> (Model.Ty.TUInt16, nothing())
   | EInt32(_, _) -> (Model.Ty.TInt32, nothing())
   | EUInt32(_, _) -> (Model.Ty.TUInt32, nothing())
+  | EInt64Suffixed(_, _) -> (Model.Ty.TInt64, nothing())
   | EUInt64(_, _) -> (Model.Ty.TUInt64, nothing())
   | EInt128(_, _) -> (Model.Ty.TInt128, nothing())
   | EUInt128(_, _) -> (Model.Ty.TUInt128, nothing())
@@ -698,10 +733,10 @@ let inferApply(
 
     let calleeName =
       match callee with
-      | EFnName(_, name, _, _) -> Option.Some(name.originalName)
-      | EValue(_, name) -> Option.Some(name.originalName)
-      | EVariable(_, name) -> Option.Some([ name ])
-      | _ -> Option.None
+      | EFnName(_, name, _, _) -> Some(name.originalName)
+      | EValue(_, name) -> Some(name.originalName)
+      | EVariable(_, name) -> Some([ name ])
+      | _ -> None
 
     let (resultType, applyConstraints) = apply(scope, id, calleeType, calleeName, [], args)
     (resultType, all([ calleeConstraints, applyConstraints ]))
@@ -721,17 +756,30 @@ let inferString(
   (Model.Ty.TString, all(constraints))
 
 
-/// Infer the bound value, check its pattern, and then infer the body with the new names.
-/// When isNonExpansive permits a generic binding, save a scheme for each name before
-/// checking its uses. Other bindings keep one type shared across all uses.
+/// Infer the bound value, or check it against the annotation, check its pattern, and then
+/// infer the body with the new names. When isNonExpansive permits a generic binding, save a
+/// scheme for each name before checking its uses. Other bindings keep one type shared across
+/// all uses.
 let inferLet(
   scope: Scope,
   id: Int64,
   pattern: ProgramTypes.LetPattern,
+  typ: Option<ProgramTypes.TypeReference>,
   value: ProgramTypes.Expr,
   body: ProgramTypes.Expr)
   : (Model.Ty * Model.Constraint) =
-  let (valueType, valueConstraints) = inferLetValue(scope, pattern, value)
+  let (valueType, valueConstraints) =
+    match typ with
+    | Some(t) ->
+      let (annotated, problems) = Types.fromReference(scope.typeVariables, at(id), t)
+      (
+        annotated,
+        all(
+          [ reports(problems)
+            Model.Constraint.WellFormed(at(id), annotated)
+            check(scope, annotated, Site.LetAnnotation, value) ]))
+    | None -> inferLetValue(scope, pattern, value)
+
   let (bindings, patternConstraints) = letPattern(valueType, pattern)
   if isNonExpansive(value) then
     let inScope = Stdlib.Dict.values(scope.locals)
@@ -939,7 +987,7 @@ let inferLambda(
   : (Model.Ty * Model.Constraint) =
   let parameters = lambdaParameters(id, patterns)
   let (bindings, patternConstraints) = letPatterns(parameters, patterns)
-  let (bodyScope, bindProblems) = bind(scope, Option.None, bindings)
+  let (bodyScope, bindProblems) = bind(scope, None, bindings)
   let (bodyType, bodyConstraints) = infer(withLambdaReturn(bodyScope, id), body)
   (
     Model.Ty.TFn(parameters, bodyType),
@@ -950,7 +998,7 @@ let inferLambda(
 /// inherited from the outer function. Captured parameters are accessed by name;
 /// an EArg node inside the lambda must not read an outer function's slot.
 let withLambdaReturn(scope: Scope, id: Int64): Scope =
-  { scope with arguments = [], returns = Option.Some(var(id, Model.Role.Return)) }
+  { scope with arguments = [], returns = Some(var(id, Model.Role.Return)) }
 
 
 /// Require the lambda's return-type unknown to match its body's inferred result.
@@ -1055,7 +1103,7 @@ let inferRecordUpdate(
           IssueCode.DuplicateRecordField,
           at(id),
           noType(),
-          Option.Some(recordType),
+          Some(recordType),
           Context.Duplicate(name, DuplicateSite.InRecordUpdate))))
 
   let slots = Stdlib.List.indexedMap(updates, fun(i, (name, _)) -> (name, part(id, i)))
@@ -1096,33 +1144,34 @@ let constantDictKey(expr: ProgramTypes.Expr): Option<String> =
   let joined(parts: List<ProgramTypes.Expr>): Option<String> =
     let keys = Stdlib.List.map(parts, fun part -> constantDictKey(part))
     if Stdlib.List.all(keys, fun k -> Stdlib.Option.isSome(k)) then
-      Option.Some(Stdlib.String.join(Stdlib.List.filterMap(keys, fun k -> k), ", "))
+      Some(Stdlib.String.join(Stdlib.List.filterMap(keys, fun k -> k), ", "))
     else
-      Option.None
+      None
 
   match expr with
-  | EUnit(_) -> Option.Some("()")
-  | EBool(_, b) -> Option.Some(Stdlib.display(b))
-  | EInt8(_, n) -> Option.Some(Stdlib.display(n))
-  | EUInt8(_, n) -> Option.Some(Stdlib.display(n))
-  | EInt16(_, n) -> Option.Some(Stdlib.display(n))
-  | EUInt16(_, n) -> Option.Some(Stdlib.display(n))
-  | EInt32(_, n) -> Option.Some(Stdlib.display(n))
-  | EUInt32(_, n) -> Option.Some(Stdlib.display(n))
-  | EInt64(_, n) -> Option.Some(Stdlib.display(n))
-  | EUInt64(_, n) -> Option.Some(Stdlib.display(n))
-  | EInt128(_, n) -> Option.Some(Stdlib.display(n))
-  | EUInt128(_, n) -> Option.Some(Stdlib.display(n))
-  | EBigInt(_, n) -> Option.Some(Stdlib.display(n))
-  | EFloat64(_, sign, whole, fraction) ->
+  | EUnit(_) -> Some("()")
+  | EBool(_, b) -> Some(Stdlib.display(b))
+  | EInt8(_, n) -> Some(Stdlib.display(n))
+  | EUInt8(_, n) -> Some(Stdlib.display(n))
+  | EInt16(_, n) -> Some(Stdlib.display(n))
+  | EUInt16(_, n) -> Some(Stdlib.display(n))
+  | EInt32(_, n) -> Some(Stdlib.display(n))
+  | EUInt32(_, n) -> Some(Stdlib.display(n))
+  | EInt64(_, n) -> Some(Stdlib.display(n))
+  | EInt64Suffixed(_, n) -> Some(Stdlib.display(n))
+  | EUInt64(_, n) -> Some(Stdlib.display(n))
+  | EInt128(_, n) -> Some(Stdlib.display(n))
+  | EUInt128(_, n) -> Some(Stdlib.display(n))
+  | EBigInt(_, n) -> Some(Stdlib.display(n))
+  | EFloat64(_, sign, whole, fraction) | EFloat64Suffixed(_, sign, whole, fraction) ->
     let sign =
       match sign with
       | Negative -> "-"
       | Positive -> ""
 
     match Stdlib.Float64.parse(sign + whole + "." + fraction) with
-    | Ok(f) -> if f == 0.0 then Option.Some("0.0") else Option.Some(Stdlib.display(f))
-    | Error(_) -> Option.None
+    | Ok(f) -> if f == 0.0 then Some("0.0") else Some(Stdlib.display(f))
+    | Error(_) -> None
   | EFloat32(_, sign, whole, fraction) ->
     let sign =
       match sign with
@@ -1130,29 +1179,30 @@ let constantDictKey(expr: ProgramTypes.Expr): Option<String> =
       | Positive -> ""
 
     match Stdlib.Float32.parse(sign + whole + "." + fraction) with
+    // widened, as in `builtinName`
     | Ok(f) ->
-      if f == 0.0f32 then
-        Option.Some("0.0f32")
+      if Stdlib.Float32.toFloat64(f) == 0.0 then
+        Some("0.0f32")
       else
-        Option.Some(Stdlib.display(f) + "f32")
-    | Error(_) -> Option.None
+        Some(Stdlib.display(f) + "f32")
+    | Error(_) -> None
   // normalised, so `1.10dec` and `1.1dec` are one key, as they are one value under `==`
-  | EDecimal(_, d) -> Option.Some(Stdlib.display(Stdlib.Decimal.normalize(d)))
-  | EChar(_, c) -> Option.Some(quote("'", c))
+  | EDecimal(_, d) -> Some(Stdlib.display(Stdlib.Decimal.normalize(d)))
+  | EChar(_, c) -> Some(quote("'", c))
   | EString(_, segments) ->
     let texts = Stdlib.List.map(segments, fun segment ->
       match segment with
-      | StringText(text) -> Option.Some(text)
-      | StringInterpolation(_) -> Option.None)
+      | StringText(text) -> Some(text)
+      | StringInterpolation(_) -> None)
 
     if Stdlib.List.all(texts, fun t -> Stdlib.Option.isSome(t)) then
-      Option.Some(quote("\"", Stdlib.String.join(Stdlib.List.filterMap(texts, fun t -> t), "")))
+      Some(quote("\"", Stdlib.String.join(Stdlib.List.filterMap(texts, fun t -> t), "")))
     else
-      Option.None
+      None
   | ETuple(_, first, second, rest) ->
     joined(Stdlib.List.concat([ first, second ], rest)) |> Stdlib.Option.map(fun k -> "(" + k + ")")
   | EList(_, items) -> joined(items) |> Stdlib.Option.map(fun k -> "[" + k + "]")
-  | _ -> Option.None
+  | _ -> None
 
 
 /// Give all entries one shared key type and one shared value type. After checking
@@ -1255,24 +1305,23 @@ let specialApplication(
         | [arg] ->
           if builtin == "unwrap" then
             let (argType, argConstraints) = infer(scope, arg)
-            Option.Some(
+            Some(
               (
                 resultOf(id),
                 all([ argConstraints, Model.Constraint.Unwrap(id, fn, argType, resultOf(id)) ])))
           else if builtin == "negate" then
             let (argType, argConstraints) = infer(scope, arg)
-            Option.Some(
-              (argType, all([ argConstraints, Model.Constraint.Negate(id, argType, false) ])))
+            Some((argType, all([ argConstraints, Model.Constraint.Negate(id, argType, false) ])))
           else if builtin == "bitwiseNot" then
             let (argType, argConstraints) = infer(scope, arg)
-            Option.Some(
+            Some(
               (argType, all([ argConstraints, Model.Constraint.BitwiseNot(id, argType, false) ])))
           else
-            Option.None
+            None
         | [lhs, rhs] ->
           match operatorOf(builtin) with
           | Some(operation) ->
-            Option.Some(
+            Some(
               inferInfix(
                 scope,
                 id,
@@ -1281,12 +1330,12 @@ let specialApplication(
                 rhs,
                 ProgramTypes.FQFnName.ImplChoice.Unknown,
                 false))
-          | None -> Option.None
-        | _ -> Option.None
+          | None -> None
+        | _ -> None
       else
-        Option.None
-    | None -> Option.None
-  | _ -> Option.None
+        None
+    | None -> None
+  | _ -> None
 
 
 /// Generate a requirement that target match a named function's signature with
@@ -1533,17 +1582,17 @@ let inferPipePart(
           match args with
           | [] ->
             if builtin == "unwrap" then
-              Option.Some((resultOf(id), Model.Constraint.Unwrap(id, fn, input, resultOf(id))))
+              Some((resultOf(id), Model.Constraint.Unwrap(id, fn, input, resultOf(id))))
             else if builtin == "negate" then
-              Option.Some((input, Model.Constraint.Negate(id, input, false)))
+              Some((input, Model.Constraint.Negate(id, input, false)))
             else if builtin == "bitwiseNot" then
-              Option.Some((input, Model.Constraint.BitwiseNot(id, input, false)))
+              Some((input, Model.Constraint.BitwiseNot(id, input, false)))
             else
-              Option.None
+              None
           | [rhs] ->
             match operatorOf(builtin) with
             | Some(operation) ->
-              Option.Some(
+              Some(
                 inferPipePart(
                   scope,
                   input,
@@ -1553,11 +1602,11 @@ let inferPipePart(
                     rhs,
                     ProgramTypes.FQFnName.ImplChoice.Unknown),
                   false))
-            | None -> Option.None
-          | _ -> Option.None
+            | None -> None
+          | _ -> None
         else
-          Option.None
-      | None -> Option.None
+          None
+      | None -> None
 
     match special with
     | Some(result) -> result
@@ -1568,13 +1617,7 @@ let inferPipePart(
         useFunction(scope, id, name, typeArgs, var(id, Model.Role.Callee))
 
       let (resultType, applyConstraints) =
-        apply(
-          scope,
-          id,
-          fnType,
-          Option.Some(name.originalName),
-          [ (input, Site.PipelineFunction) ],
-          args)
+        apply(scope, id, fnType, Some(name.originalName), [ (input, Site.PipelineFunction) ], args)
 
       (resultType, all([ fnConstraints, applyConstraints ]))
   | EPipeEnum(id, typeName, caseName, fields) ->
@@ -1619,7 +1662,7 @@ let inferPipePart(
           (callee, Model.Constraint.UseLocal(id, key, callee))
 
       let (resultType, applyConstraints) =
-        apply(scope, id, fnType, Option.None, [ (input, Site.PipelineVariable) ], args)
+        apply(scope, id, fnType, None, [ (input, Site.PipelineVariable) ], args)
 
       (resultType, all([ fnConstraints, applyConstraints ]))
     | None ->

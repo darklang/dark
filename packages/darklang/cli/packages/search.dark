@@ -15,29 +15,29 @@ val displayCap = 20
 // more; it lands on `Add`, since `+` is what joins strings now.
 let operatorAlias(query: String): Option<String> =
   match Stdlib.String.trim(query) with
-  | "+" -> Option.Some("Add")
-  | "++" -> Option.Some("Add")
-  | "-" -> Option.Some("Subtract")
-  | "*" -> Option.Some("Multiply")
-  | "/" -> Option.Some("Divide")
-  | "%" -> Option.Some("Modulo")
-  | "**" -> Option.Some("Power")
-  | "&" -> Option.Some("BitwiseAnd")
-  | "|" -> Option.Some("BitwiseOr")
-  | "^" -> Option.Some("BitwiseXor")
-  | "~" -> Option.Some("BitwiseNot")
-  | "<<" -> Option.Some("ShiftLeft")
-  | ">>" -> Option.Some("ShiftRight")
-  | "<" -> Option.Some("Compare")
-  | "<=" -> Option.Some("Compare")
-  | ">" -> Option.Some("Compare")
-  | ">=" -> Option.Some("Compare")
-  | "==" -> Option.Some("equals")
-  | "!=" -> Option.Some("notEquals")
-  | "!" -> Option.Some("not")
-  | "&&" -> Option.Some("and")
-  | "||" -> Option.Some("or")
-  | _ -> Option.None
+  | "+" -> Some("Add")
+  | "++" -> Some("Add")
+  | "-" -> Some("Subtract")
+  | "*" -> Some("Multiply")
+  | "/" -> Some("Divide")
+  | "%" -> Some("Modulo")
+  | "**" -> Some("Power")
+  | "&" -> Some("BitwiseAnd")
+  | "|" -> Some("BitwiseOr")
+  | "^" -> Some("BitwiseXor")
+  | "~" -> Some("BitwiseNot")
+  | "<<" -> Some("ShiftLeft")
+  | ">>" -> Some("ShiftRight")
+  | "<" -> Some("Compare")
+  | "<=" -> Some("Compare")
+  | ">" -> Some("Compare")
+  | ">=" -> Some("Compare")
+  | "==" -> Some("equals")
+  | "!=" -> Some("notEquals")
+  | "!" -> Some("not")
+  | "&&" -> Some("and")
+  | "||" -> Some("or")
+  | _ -> None
 
 
 /// For a query that names an operator as a function, `Int64.mod`, the operator it is: there is no
@@ -137,7 +137,27 @@ let wordSynonyms(word: String): List<String> =
   | "tostring" -> [ "display" ]
   | "torepr" -> [ "inspect" ]
   | "repr" -> [ "inspect" ]
+  | "async" | "task" | "promise" | "future" | "coroutine" | "goroutine" ->
+    [ "Exec.spawn", "Exec.await" ]
+  | "thread" | "parallel" | "concurrent" | "concurrency" -> [ "List.map", "Exec.spawn" ]
+  | "mutex" | "lock" | "semaphore" -> [ "Cli.File.withLock" ]
+  | "channel" | "channels" | "mailbox" -> [ "Exec.spawn", "Exec.await" ]
   | _ -> []
+
+
+/// What a query reaching for something Dark does not have should read instead.
+let conceptNote(query: String): Option<String> =
+  let words = queryTokens(query)
+  if Stdlib.List.any(words, fun w -> w == "channel" || w == "channels" || w == "mailbox") then
+    Some(
+      "  (Dark has no channels: `Exec.spawn` runs a function beside yours and `Exec.await` takes its result; `dark docs processes` has more)")
+  else if
+    Stdlib.List.any(words, fun w -> w == "thread" || w == "parallel" || w == "concurrent")
+  then
+    Some(
+      "  (`List.map` spreads across cores and overlaps reads by itself; `dark docs processes` has more)")
+  else
+    None
 
 
 // What a whole query may also mean, for words that mean something only together.
@@ -199,15 +219,21 @@ let synonymQueries(query: String): List<(String * String)> =
 // A query read once for ranking, since a search ranks every result against it.
 type Ranker =
   { item: String
+
     joined: String
+
     // Each word ranks too, unless the query is dotted: `List.map` names its item last.
     words: List<String>
+
     // The names and modules its synonyms stand for, lowercased: `length` for `size`,
     // and `datetime` with `now` for `current time`.
     synonymNames: List<String>
+
     synonymModules: List<String>
+
     // The words, then the synonym names: what a name is ranked by beside the item token.
     names: List<String>
+
     // How many items call each result, by its full path.
     uses: Dict<String, Int64> }
 
@@ -322,13 +348,24 @@ let usageKey(uses: Dict<String, Int64>, path: String): String =
   Stdlib.String.padStart(Stdlib.display(999999 - capped), '0', 6)
 
 
+// A match rank as one sort key digit: Darklang's own code (the CLI, the tools) after every
+// other name match, though before what matches only in its docs.
+let matchKey(rank: Int64, owner: String, modules: List<String>): Int64 =
+  if rank == 4 then
+    8
+  else if tier(owner, modules) == "2" then
+    rank + 4
+  else
+    rank
+
+
 // Sort key: match quality first, then whether the module is named by the query,
 // then the tier, then how many items call it, and finally the full path for
 // deterministic ordering. Each part is fixed-width, so plain string ordering under
 // `sortBy` gives the intended result.
 let rankKey(ranker: Ranker, owner: String, modules: List<String>, name: String): String =
   let lowerName = Stdlib.String.toLowercase(name)
-  let mr = Stdlib.display(rankInModule(ranker, modules, lowerName))
+  let mr = Stdlib.display(matchKey(rankInModule(ranker, modules, lowerName), owner, modules))
   let mh = Stdlib.display(moduleHit(ranker, modules, lowerName))
   let path =
     [ [ owner ], modules, [ name ] ]
@@ -447,72 +484,72 @@ let bestModuleRank(query: String, modules: List<List<String>>): Int64 =
 // common ones and the type's own name for every builtin type.
 let typeWord(word: String): Option<String> =
   match Stdlib.String.toLowercase(word) with
-  | "string" -> Option.Some("string")
-  | "str" -> Option.Some("string")
-  | "text" -> Option.Some("string")
-  | "int" -> Option.Some("int64")
-  | "integer" -> Option.Some("int64")
-  | "number" -> Option.Some("int64")
-  | "int64" -> Option.Some("int64")
-  | "float" -> Option.Some("float64")
-  | "float64" -> Option.Some("float64")
-  | "double" -> Option.Some("float64")
-  | "bool" -> Option.Some("bool")
-  | "boolean" -> Option.Some("bool")
-  | "char" -> Option.Some("char")
-  | "character" -> Option.Some("char")
-  | "bytes" -> Option.Some("bytes")
-  | "binary" -> Option.Some("bytes")
-  | "list" -> Option.Some("list")
-  | "array" -> Option.Some("list")
-  | "dict" -> Option.Some("dict")
-  | "dictionary" -> Option.Some("dict")
-  | "datetime" -> Option.Some("datetime")
-  | "date" -> Option.Some("datetime")
-  | "uuid" -> Option.Some("uuid")
-  | "unit" -> Option.Some("unit")
-  | "decimal" -> Option.Some("decimal")
-  | "bigint" -> Option.Some("bigint")
-  | "float32" -> Option.Some("float32")
-  | "int8" -> Option.Some("int8")
-  | "uint8" -> Option.Some("uint8")
-  | "int16" -> Option.Some("int16")
-  | "uint16" -> Option.Some("uint16")
-  | "int32" -> Option.Some("int32")
-  | "uint32" -> Option.Some("uint32")
-  | "uint64" -> Option.Some("uint64")
-  | "int128" -> Option.Some("int128")
-  | "uint128" -> Option.Some("uint128")
-  | _ -> Option.None
+  | "string" -> Some("string")
+  | "str" -> Some("string")
+  | "text" -> Some("string")
+  | "int" -> Some("int64")
+  | "integer" -> Some("int64")
+  | "number" -> Some("int64")
+  | "int64" -> Some("int64")
+  | "float" -> Some("float64")
+  | "float64" -> Some("float64")
+  | "double" -> Some("float64")
+  | "bool" -> Some("bool")
+  | "boolean" -> Some("bool")
+  | "char" -> Some("char")
+  | "character" -> Some("char")
+  | "bytes" -> Some("bytes")
+  | "binary" -> Some("bytes")
+  | "list" -> Some("list")
+  | "array" -> Some("list")
+  | "dict" -> Some("dict")
+  | "dictionary" -> Some("dict")
+  | "datetime" -> Some("datetime")
+  | "date" -> Some("datetime")
+  | "uuid" -> Some("uuid")
+  | "unit" -> Some("unit")
+  | "decimal" -> Some("decimal")
+  | "bigint" -> Some("bigint")
+  | "float32" -> Some("float32")
+  | "int8" -> Some("int8")
+  | "uint8" -> Some("uint8")
+  | "int16" -> Some("int16")
+  | "uint16" -> Some("uint16")
+  | "int32" -> Some("int32")
+  | "uint32" -> Some("uint32")
+  | "uint64" -> Some("uint64")
+  | "int128" -> Some("int128")
+  | "uint128" -> Some("uint128")
+  | _ -> None
 
 
 // The <fn typeWord> spelling of a type, for the types a word can name.
 let typeWordOf(t: LanguageTools.ProgramTypes.TypeReference): Option<String> =
   match t with
-  | TString -> Option.Some("string")
-  | TInt64 -> Option.Some("int64")
-  | TFloat64 -> Option.Some("float64")
-  | TBool -> Option.Some("bool")
-  | TChar -> Option.Some("char")
-  | TBytes -> Option.Some("bytes")
-  | TList(_) -> Option.Some("list")
-  | TDict(_, _) -> Option.Some("dict")
-  | TDateTime -> Option.Some("datetime")
-  | TUuid -> Option.Some("uuid")
-  | TUnit -> Option.Some("unit")
-  | TDecimal -> Option.Some("decimal")
-  | TBigInt -> Option.Some("bigint")
-  | TFloat32 -> Option.Some("float32")
-  | TInt8 -> Option.Some("int8")
-  | TUInt8 -> Option.Some("uint8")
-  | TInt16 -> Option.Some("int16")
-  | TUInt16 -> Option.Some("uint16")
-  | TInt32 -> Option.Some("int32")
-  | TUInt32 -> Option.Some("uint32")
-  | TUInt64 -> Option.Some("uint64")
-  | TInt128 -> Option.Some("int128")
-  | TUInt128 -> Option.Some("uint128")
-  | _ -> Option.None
+  | TString -> Some("string")
+  | TInt64 -> Some("int64")
+  | TFloat64 -> Some("float64")
+  | TBool -> Some("bool")
+  | TChar -> Some("char")
+  | TBytes -> Some("bytes")
+  | TList(_) -> Some("list")
+  | TDict(_, _) -> Some("dict")
+  | TDateTime -> Some("datetime")
+  | TUuid -> Some("uuid")
+  | TUnit -> Some("unit")
+  | TDecimal -> Some("decimal")
+  | TBigInt -> Some("bigint")
+  | TFloat32 -> Some("float32")
+  | TInt8 -> Some("int8")
+  | TUInt8 -> Some("uint8")
+  | TInt16 -> Some("int16")
+  | TUInt16 -> Some("uint16")
+  | TInt32 -> Some("int32")
+  | TUInt32 -> Some("uint32")
+  | TUInt64 -> Some("uint64")
+  | TInt128 -> Some("int128")
+  | TUInt128 -> Some("uint128")
+  | _ -> None
 
 
 // How a <fn typeWord> spelling is written in Dark, for the section header.
@@ -547,23 +584,23 @@ let typeQuery(query: String): Option<(String * String)> =
 
   let pair = fun(a, b) ->
     match typeWord(a), typeWord(b) with
-    | Some(source), Some(target) -> Option.Some((source, target))
-    | _ -> Option.None
+    | Some(source), Some(target) -> Some((source, target))
+    | _ -> None
 
   match words with
   | [a, "to", b] -> pair(a, b)
   | [a, "->", b] -> pair(a, b)
-  | _ -> Option.None
+  | _ -> None
 
 
 // Whether a function's result is <param target>, bare or as the first type
 // argument of what it returns: `Result<Int64, _>` or `Option<Int64>`.
 let returnsType(target: String, t: LanguageTools.ProgramTypes.TypeReference): Bool =
-  if typeWordOf(t) == Option.Some(target) then
+  if typeWordOf(t) == Some(target) then
     true
   else
     match t with
-    | TCustomType(_, [arg, ...]) -> typeWordOf(arg) == Option.Some(target)
+    | TCustomType(_, [arg, ...]) -> typeWordOf(arg) == Some(target)
     | _ -> false
 
 
@@ -586,7 +623,7 @@ let takesAndReturns(
   match item.entity.parameters with
   | [] -> false
   | [first, ...] ->
-    typeWordOf(first.typ) == Option.Some(source) && returnsType(target, item.entity.returnType)
+    typeWordOf(first.typ) == Some(source) && returnsType(target, item.entity.returnType)
 
 
 // The sort key of a function for a by-type query. One named for converting comes
@@ -628,30 +665,6 @@ let byType(
 
 
 // ---- When nothing matched ----
-// Names within a couple of typos of <param word>, closest first: `lenght` is
-// `length`. One edit for a short word, two for a longer one, so a short word does
-// not suggest every other short word. Only names starting with the same letter are
-// measured: a typo rarely starts a word, and measuring every name is slow.
-let nearNames(word: String, names: List<String>): List<String> =
-  let w = Stdlib.String.toLowercase(word)
-  let len = Stdlib.String.length(w)
-  let limit = if len <= 4 then 1 else 2
-  let initial = Stdlib.String.first(w, 1)
-  names
-  |> Stdlib.List.filter(fun n ->
-    let diff = Stdlib.String.length(n) - len
-    diff <= limit
-    && diff >= 0 - limit
-    && Stdlib.String.toLowercase(Stdlib.String.first(n, 1)) == initial)
-  |> Stdlib.List.unique
-  |> Stdlib.List.filterMap(fun n ->
-    let d = Config.editDistance(w, Stdlib.String.toLowercase(n))
-    if d <= limit && d > 0 then Option.Some((d, n)) else Option.None)
-  |> Stdlib.List.sortBy(fun((d, n)) -> $"{Stdlib.display(d)}{n}")
-  |> Stdlib.List.map(fun((_, n)) -> n)
-  |> Stdlib.List.take(3)
-
-
 // The names of everything a search from <param currentModule> could find.
 let namesUnder(branchId: Uuid, currentModule: List<String>): List<String> =
   let query =
@@ -682,12 +695,84 @@ type NothingFound =
   { // Each word of a several-word query, and how many items it finds alone. Empty
     // for a one-word query.
     wordCounts: List<(String * Int64)>
+
     // Each word that finds nothing, and the names it may be a typo of.
     didYouMean: List<(String * List<String>)>
-    fallback: Option<FallbackSuggestions> }
+
+    fallback: Option<FallbackSuggestions>
+
+    // Closest matches when nothing has every word: each name, with the words it matched.
+    partial: List<(String * List<String>)> }
 
 
-val nothingToTry = NothingFound { wordCounts = [], didYouMean = [], fallback = Option.None }
+val nothingToTry = NothingFound { wordCounts = [], didYouMean = [], fallback = None, partial = [] }
+
+
+// TODO: this only helps when nothing has every word. Searches like "parse json text" or
+// "convert string to integer" still miss the function people want. Ideas, cheapest first:
+// 1. Add the words people type to the docs of the functions missed (`Int64.parse`,
+//    `DateTime.now`, `Json.parse`, `List.any`...), and add those questions to the test
+//    `plainQuestionsFindTheFunctionNeeded`.
+// 2. Score every search the same way (e.g. BM25): rarer words count more, the name more than
+//    the docs. This function does a rough version of that for misses only.
+// 3. A few synonyms, like integer -> Int64 and directory -> Dir. It's a list to maintain,
+//    so keep it short.
+/// The closest matches when nothing has every word: items matching two or more of the words,
+/// best first. Rarer words count for more, so `shell` (26 matches) outweighs `and` (1,372).
+let bestPartialMatches(
+  ranker: Ranker,
+  perWord: List<(String * LanguageTools.ProgramTypes.Search.SearchResults)>,
+  limit: Int64)
+  : List<(String * List<String>)> =
+  // The commonest word in the query weighs 1, a word matching a quarter as many items 2.
+  let commonest =
+    perWord
+    |> Stdlib.List.map(fun((_, results)) -> itemCount(results))
+    |> Stdlib.List.fold(1, fun(acc, n) -> Stdlib.max(acc, n))
+    |> Stdlib.Int64.toFloat64
+
+  // Each match: the item's tier, its sort key, its name, the word, and what the word scores.
+  // A word in the item's name, not just its docs, counts double.
+  let scored(
+    word: String,
+    weight: Float64,
+    item: LanguageTools.ProgramTypes.LocatedItem<'a>)
+    : (String * (String * String * String * Float64)) =
+    let loc = item.location
+    let (key, name) = suggestionWithSortKey(ranker, item)
+    let inName =
+      Stdlib.String.contains(Stdlib.String.toLowercase(loc.name), Stdlib.String.toLowercase(word))
+
+    (name, (tier(loc.owner, loc.modules), key, word, if inName then weight * 2.0 else weight))
+
+  let matches =
+    perWord
+    |> Stdlib.List.map(fun((word, results)) ->
+      let count = Stdlib.Int64.toFloat64(Stdlib.max(itemCount(results), 1))
+      let weight = Stdlib.Float64.sqrt(commonest / count)
+      Stdlib.List.flatten(
+        [ results.fns |> Stdlib.List.map(fun item -> scored(word, weight, item))
+          results.types |> Stdlib.List.map(fun item -> scored(word, weight, item))
+          results.values |> Stdlib.List.map(fun item -> scored(word, weight, item)) ]))
+    |> Stdlib.List.flatten
+
+  matches
+  |> Stdlib.List.fold(Dict {}, fun(acc, entry) ->
+    let (name, (itemTier, key, word, weight)) = entry
+    let (_, _, words, score) =
+      Stdlib.Dict.get(acc, name) |> Stdlib.Option.withDefault((itemTier, key, [], 0.0))
+
+    if Stdlib.List.contains(words, word) then
+      acc
+    else
+      Stdlib.Dict.set(acc, name, (itemTier, key, Stdlib.List.append(words, word), score + weight)))
+  |> Stdlib.Dict.toList
+  |> Stdlib.List.filter(fun((_, (_, _, words, _))) -> Stdlib.List.length(words) >= 2)
+  // The standard library first, as in an ordinary search, then the best score.
+  |> Stdlib.List.sortBy(fun((name, (itemTier, key, _, score))) ->
+    (itemTier, 0.0 - score, key, name))
+  |> Stdlib.List.take(limit)
+  |> Stdlib.List.map(fun((name, (_, _, words, _))) -> (name, words))
 
 
 // What to try when <param query> found nothing. Each word of a several-word query
@@ -698,34 +783,81 @@ let nothingFound(
   query: LanguageTools.ProgramTypes.Search.SearchQuery)
   : NothingFound =
   let words = queryWords(query.text)
-  let countFor = fun word ->
+  let dotted = Stdlib.String.contains(query.text, ".")
+  let resultsFor = fun word ->
     let found =
       LanguageTools.PackageManager.Search.search(branchId, { query with text = word })
       |> Query.withoutInternal
 
     let (kept, _) = withoutTestHelpers(found)
-    itemCount(kept)
+    kept
 
-  let several = Stdlib.List.length(words) > 1
+  let several = Stdlib.Bool.not(dotted) && Stdlib.List.length(words) > 1
+  let perWord = if several then words |> Stdlib.List.map(fun w -> (w, resultsFor(w))) else []
+
   let counts =
     if several then
-      words |> Stdlib.List.map(fun w -> (w, countFor(w)))
+      perWord |> Stdlib.List.map(fun((w, results)) -> (w, itemCount(results)))
     else
       [ (query.text, 0) ]
 
+  let partial = if several then bestPartialMatches(rankerFor(query.text), perWord, 5) else []
+
   let didYouMean =
-    match Stdlib.List.filter(counts, fun((_, n)) -> n == 0) with
-    | [] -> []
-    | missing ->
-      let names = namesUnder(branchId, query.currentModule)
-      missing
-      |> Stdlib.List.filterMap(fun((w, _)) ->
-        match nearNames(w, names) with
-        | [] -> Option.None
-        | near -> Option.Some((w, near)))
+    if dotted then
+      match nearestFullNames(branchId, query) with
+      | [] -> []
+      | near -> [ (query.text, near) ]
+    else
+      match Stdlib.List.filter(counts, fun((_, n)) -> n == 0) with
+      | [] -> []
+      | missing ->
+        let names = namesUnder(branchId, query.currentModule)
+        missing
+        |> Stdlib.List.filterMap(fun((w, _)) ->
+          match LanguageTools.Suggest.near(w, names, []) with
+          | [] -> None
+          | near -> Some((w, near)))
 
   NothingFound
-    { wordCounts = if several then counts else [], didYouMean = didYouMean, fallback = Option.None }
+    { wordCounts = if several then counts else []
+      didYouMean = didYouMean
+      fallback = None
+      partial = partial }
+
+
+/// Real names near a dotted <param query> that found nothing: what <fn Errors.didYouMean> makes of
+/// it, or else the best matches for its last part. Its other parts are module names, and taken a
+/// word at a time they only matched words: `Stdio` for `Stdlib`.
+let nearestFullNames(
+  branchId: Uuid,
+  query: LanguageTools.ProgramTypes.Search.SearchQuery)
+  : List<String> =
+  let parts =
+    query.text
+    |> Stdlib.String.split(".")
+    |> Stdlib.List.filter(fun p -> Stdlib.Bool.not(Stdlib.String.isEmpty(p)))
+
+  match Errors.didYouMean(branchId, parts) with
+  | [] ->
+    match Stdlib.List.last(parts) with
+    | None -> []
+    | Some(item) ->
+      let found =
+        LanguageTools.PackageManager.Search.search(branchId, { query with text = item })
+        |> Query.withoutInternal
+
+      let (kept, _) = withoutTestHelpers(found)
+      let ranker = rankerFor(item)
+      Stdlib.List.flatten(
+        [ kept.fns |> Stdlib.List.map(fun i -> suggestionWithSortKey(ranker, i))
+          kept.types |> Stdlib.List.map(fun i -> suggestionWithSortKey(ranker, i))
+          kept.values |> Stdlib.List.map(fun i -> suggestionWithSortKey(ranker, i)) ])
+      |> Stdlib.List.sortBy(fun((key, _)) -> key)
+      |> Stdlib.List.map(Stdlib.Tuple2.second)
+      |> Stdlib.List.unique
+      |> Stdlib.List.take(3)
+  | names -> names
 
 
 // <type NothingFound> as hint lines.
@@ -753,6 +885,17 @@ let nothingFoundLines(found: NothingFound): List<String> =
       let forWord = if several then $" (for `{w}`)" else ""
       $"  Did you mean {shown}?{forWord}")
 
+  let partial =
+    match found.partial with
+    | [] -> []
+    | matches ->
+      let rows =
+        matches
+        |> Stdlib.List.map(fun((name, words)) ->
+          $"    {name}  (matches {Stdlib.String.join(words, ", ")})")
+
+      Stdlib.List.prepend(rows, "  Closest, matching some of the words:")
+
   match found.fallback with
   | Some(matches) ->
     let names =
@@ -761,7 +904,7 @@ let nothingFoundLines(found: NothingFound): List<String> =
       |> Stdlib.String.join(", ")
 
     [ $"  Without `{matches.dropped}`: {names}" ]
-  | None -> Stdlib.List.concat(alone, typos)
+  | None -> Stdlib.List.flatten([ partial, alone, typos ])
 
 
 let docBlock(desc: String, indent: String): String =
@@ -897,11 +1040,11 @@ let parseArgs(args: List<String>): ParsedArgs =
       entityTypes = entityTypes
       limit =
         match FlagParser.getOption(p, "--limit") with
-        | None -> Option.Some(displayCap)
+        | None -> Some(displayCap)
         | Some(value) ->
           match Stdlib.Int64.parse(value) with
-          | Ok(n) when n > 0 -> Option.Some(n)
-          | _ -> Option.None
+          | Ok(n) when n > 0 -> Some(n)
+          | _ -> None
       batch = FlagParser.hasFlag(p, "--batch")
       exactMatch = FlagParser.hasFlag(p, "--exact")
       withDocs = FlagParser.hasFlag(p, "--with-docs")
@@ -1053,7 +1196,18 @@ let jsonOutput(
           alsoSearched |> Stdlib.List.map(fun q -> Stdlib.AltJson.Json.String(q))))
 
       ("wordCounts", Stdlib.AltJson.Json.Array(wordCountRows))
-      ("didYouMean", Stdlib.AltJson.Json.Array(didYouMeanRows)) ]
+      ("didYouMean", Stdlib.AltJson.Json.Array(didYouMeanRows))
+      (
+        "partial",
+        Stdlib.AltJson.Json.Array(
+          found.partial
+          |> Stdlib.List.map(fun((name, words)) ->
+            Stdlib.AltJson.Json.Object(
+              [ ("name", Stdlib.AltJson.Json.String(name))
+                (
+                  "matched",
+                  Stdlib.AltJson.Json.Array(
+                    words |> Stdlib.List.map(fun w -> Stdlib.AltJson.Json.String(w)))) ])))) ]
 
   Stdlib.AltJson.format(Stdlib.AltJson.Json.Object(Stdlib.List.concat(fields, fallbackFields)))
 
@@ -1105,9 +1259,12 @@ let shallowScope(
         || Stdlib.String.contains(p, "/")))
 
   let moduleAt = fun path ->
-    match Traversal.traverse(branchId, location, Stdlib.String.join(path, ".")) with
-    | Ok(Module(m)) -> Option.Some(m)
-    | _ -> Option.None
+    match Traversal.applyPathFrom(
+            branchId,
+            location,
+            Traversal.parsePath(Stdlib.String.join(path, "."))) with
+    | Ok(Module(m)) -> Some(m)
+    | _ -> None
 
   if Stdlib.Bool.not(isPath) then
     (here, query)
@@ -1226,11 +1383,11 @@ let fallbackSuggestions(
   if
     query.exactMatch || Stdlib.String.contains(query.text, ".") || Stdlib.List.length(words) < 3
   then
-    Option.None
+    None
   else
     words
     |> Stdlib.List.take(3)
-    |> Stdlib.List.fold(Option.None, fun(found, droppedWord) ->
+    |> Stdlib.List.fold(None, fun(found, droppedWord) ->
       match found with
       | Some(_) -> found
       | None ->
@@ -1255,8 +1412,8 @@ let fallbackSuggestions(
           |> Stdlib.List.take(Stdlib.min(3, cap))
 
         match names with
-        | [] -> Option.None
-        | _ -> Option.Some(FallbackSuggestions { dropped = droppedWord, names = names }))
+        | [] -> None
+        | _ -> Some(FallbackSuggestions { dropped = droppedWord, names = names }))
 
 
 let executeQuery(state: AppState, args: List<String>): AppState =
@@ -1282,7 +1439,7 @@ let executeQuery(state: AppState, args: List<String>): AppState =
       Stdlib.printErrorLine("")
       Stdlib.printErrorLine(usage)
       failed(state)
-    else if parsed.limit == Option.None then
+    else if parsed.limit == None then
       printErr("Error: --limit requires a positive integer")
       failed(state)
     else
@@ -1415,7 +1572,6 @@ let executeQuery(state: AppState, args: List<String>): AppState =
               "Matching deprecated modules are hidden. Use --include-deprecated to show them.")
 
         let results = { results with submodules = visibleModules }
-
         // `bytes to string`: the Stdlib functions by what they take and return. They
         // print in a section of their own, so they leave the name matches.
         let wantsFns =
@@ -1510,18 +1666,24 @@ let executeQuery(state: AppState, args: List<String>): AppState =
           if totalResults > 0 then
             nothingToTry
           else
-            let fallback = fallbackSuggestions(query, resultCap, fun text ->
-              let (visible, _, _) =
-                visibleResults(
-                  LanguageTools.PackageManager.Search.search(
-                    state.currentBranchId,
-                    { query with text = text }))
+            // The closest matches weigh every word; dropping one word at a time is the older
+            // fallback, used when they find nothing.
+            let missed = nothingFound(state.currentBranchId, query)
+            if Stdlib.Bool.not(Stdlib.List.isEmpty(missed.partial)) then
+              missed
+            else
+              let fallback = fallbackSuggestions(query, resultCap, fun text ->
+                let (visible, _, _) =
+                  visibleResults(
+                    LanguageTools.PackageManager.Search.search(
+                      state.currentBranchId,
+                      { query with text = text }))
 
-              visible)
+                visible)
 
-            match fallback with
-            | Some(_) -> { nothingToTry with fallback = fallback }
-            | None -> nothingFound(state.currentBranchId, query)
+              match fallback with
+              | Some(_) -> { nothingToTry with fallback = fallback }
+              | None -> missed
 
         if parsed.asJson then
           let shownTyped =
@@ -1551,6 +1713,10 @@ let executeQuery(state: AppState, args: List<String>): AppState =
           operatorHint(state.currentBranchId, rawQueryText)
           hiddenTestsHint(hiddenTests)
           hiddenHelpersHint(hiddenHelpers)
+          match conceptNote(queryText) with
+          | Some(note) -> Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint(note))
+          | None -> ()
+
           nothingFoundLines(found)
           |> Stdlib.List.iter(fun line -> Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint(line)))
 
@@ -1575,6 +1741,10 @@ let executeQuery(state: AppState, args: List<String>): AppState =
               |> Stdlib.String.join(", ")
 
             Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint($"  (also searched {shown})"))
+
+          match conceptNote(queryText) with
+          | Some(note) -> Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint(note))
+          | None -> ()
 
           if parsed.mode == DisplayMode.Detailed then Stdlib.printLine("")
           match typeQuery(searchText) with
@@ -1732,7 +1902,7 @@ let execute(state: AppState, args: List<String>): AppState =
     if
       Stdlib.Bool.not(several)
       || Stdlib.Bool.not(Stdlib.List.isEmpty(parsed.parseErrors))
-      || parsed.limit == Option.None
+      || parsed.limit == None
     then
       executeQuery(state, args)
     else if Stdlib.List.isEmpty(parsed.queryParts) then

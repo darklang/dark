@@ -266,7 +266,7 @@ type Scheduler(quantum : int64, policy : Policy) =
   /// What a finished process finished WITH, kept until somebody takes it.
   ///
   /// `processes` is the display table and is capped, which is fine for `ps` and wrong for
-  /// `await`: `List.parallelMap` over five hundred elements spawns five hundred children, and
+  /// `await`: `Exec.parallelMap` over five hundred elements spawns five hundred children, and
   /// the first of them are long forgotten by the time the awaits reach them. So the answer
   /// outlives the row. An entry goes when it is taken; one nobody ever takes (a dropped
   /// handle) is evicted oldest-first past `keepResults`, far enough out that only a real leak
@@ -405,7 +405,8 @@ type Scheduler(quantum : int64, policy : Policy) =
           { instructions = List.toArray rootInstrs
             resultReg = program.resultIn
             symbols = lazy rootSymbols
-            quick = RT.QuickOps.None }
+            quick = RT.QuickOps.None
+            directCalls = Array.empty }
         RT.VMState.reuseFor (spare, tlid, instrData, program.registerCount)
       | ValueNone ->
         match stats with

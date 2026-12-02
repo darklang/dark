@@ -187,7 +187,7 @@ test aMergeCountsWhatItFlipped =
   Stdlib.Test.all(
     [ Authoring.ok(setup)
       pending > 0 |> Stdlib.Test.equal(true)
-      first |> Stdlib.Test.equal(Stdlib.Result.Result.Ok(pending))
+      first |> Stdlib.Test.equal(Ok(pending))
       second |> Stdlib.Test.equal("nothing to merge") ])
 
 
@@ -218,6 +218,31 @@ test authoringOnAMergedBranchIsRefused =
       wasMerged |> Stdlib.Test.equal(true)
       refused |> Stdlib.Test.equal("refused")
       isMerged() |> Stdlib.Test.equal(true) ])
+
+
+// A name bound to content nobody stored would resolve and find nothing, so the store refuses it.
+test bindingANameToContentNobodyStoredIsRefused =
+  let ghost =
+    LanguageTools.ProgramTypes.Reference.PackageFn(
+      LanguageTools.ProgramTypes.Hash.Hash(Stdlib.String.repeat("a", 64)))
+
+  let added =
+    SCM.PackageOps.add(
+      Authoring.main(),
+      [ LanguageTools.ProgramTypes.PackageOp.SetName(
+          Authoring.loc("Ghost", "f"),
+          ghost,
+          None) ])
+
+  let refused =
+    match added with
+    | Ok(_) -> "accepted"
+    | Error(e) ->
+      if Stdlib.String.contains(e, "no such content") then "refused" else e
+
+  Stdlib.Test.all(
+    [ refused |> Stdlib.Test.equal("refused")
+      (SCM.StoreHealth.counts()).danglingBindings |> Stdlib.Test.equal(0) ])
 
 
 // `liveBindingFor` is THE branch-aware binding read: the chain first, then main. A plain
@@ -262,9 +287,7 @@ test liveBindingsForAgreesWithTheOneNameRead =
         Stdlib.Result.andThen(
           SCM.PackageOps.add(
             b,
-            [ LanguageTools.ProgramTypes.PackageOp.Unbind(
-                filterLoc,
-                Stdlib.Option.Option.None) ]),
+            [ LanguageTools.ProgramTypes.PackageOp.Unbind(filterLoc, None) ]),
           fun _ -> onMain("LiveBindManyMainDraft", "7"))))
 
   let locs =
@@ -397,7 +420,7 @@ test retaggingOntoTheParentCarriesTheNameBases =
       childBefore |> Stdlib.Test.equal([ "foo" ])
 
       (retagged |> Stdlib.Result.map(fun n -> n > 0))
-      |> Stdlib.Test.equal(Stdlib.Result.Result.Ok(true))
+      |> Stdlib.Test.equal(Ok(true))
 
       names(parent) |> Stdlib.Test.equal([ "foo" ])
 

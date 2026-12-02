@@ -63,8 +63,11 @@ let private ownEvaluationFailures
       byHash || Set.contains e.location addedValueLocations)
 
 let private failureText (failures : List<LibDB.Seed.ValueEvaluationError>) : string =
+  // Show the value's name and leave out its hash. The value was not saved, so the
+  // hash points at nothing.
   failures
-  |> List.map LibDB.Seed.ValueEvaluationError.toString
+  |> List.map (fun e ->
+    if e.location = "" then e.message else $"{e.location}: {e.message}")
   |> String.concat "\n"
 
 
@@ -136,7 +139,10 @@ let private authorOpsWith
       // Refresh main's draft: re-resolve names and recompute SCC-aware hashes now that new items
       // exist. This is the forward-ref case: an earlier draft item that references THIS one.
       if branchId.IsMain then
-        let _refreshed = LibDB.WipRefresh.refresh pm
+        let _refreshed =
+          LibDB.WipRefresh.refreshRetyping
+            (TraitCalls.retype exeState branchId pm)
+            pm
         ()
 
       // Evaluate the values whose result is still missing, once, with no effects allowed

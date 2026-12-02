@@ -64,7 +64,7 @@ let hasKeys(
 
 /// The keys of `search --json`. The hint keys are there, empty, when something matched.
 val searchKeys =
-  [ "query", "results", "alsoSearched", "wordCounts", "didYouMean" ]
+  [ "query", "results", "alsoSearched", "wordCounts", "didYouMean", "partial" ]
 
 
 /// A list that answers `{}` or `null` when it is empty is the same break as a missing key.
@@ -228,6 +228,16 @@ test emptyAnswersKeepTheirShape = Instance.withInstance(fun i ->
                Stdlib.Bool.not(
                  Stdlib.List.isEmpty(rows(field(j, "didYouMean")))),
                "suggests a name")) ])
+
+      // A question in plain words: no item has every word, so the closest are offered.
+      check(
+        i,
+        [ "search", "run a shell command and get its output", "--json" ],
+        [ (fun j -> rowsHaveKeys(field(j, "partial"), [ "matched", "name" ]))
+          (fun j ->
+             isTrue(
+               Stdlib.Bool.not(Stdlib.List.isEmpty(rows(field(j, "partial")))),
+               "offers partial matches")) ])
 
       check(
         i,
@@ -652,6 +662,8 @@ test deprecateAndDeleteAnswerInJson = Instance.withInstance(fun i ->
       step(i, [ "fn", "Tests.JsonDep.alone", "() : Int64 = 7204" ])
 
       step(i, [ "fn", "Tests.JsonDep.newer", "() : Int64 = 7205" ])
+
+      step(i, [ "commit", "json fixture", "-y" ])
       check(
         i,
         [ "deprecate"
@@ -740,6 +752,7 @@ test deleteModuleAnswersInJson = Instance.withInstance(fun i ->
         i,
         [ "fn", "Tests.JsonDeleteBatch.Nested.second", "(): Int64 = 2574" ])
 
+      step(i, [ "commit", "json fixture", "-y" ])
       check(
         i,
         [ "delete", "Tests.JsonDeleteBatch", "--json" ],
@@ -879,6 +892,6 @@ test searchJsonRanksAndLimitsLikeText = Instance.withInstance(fun i ->
            [ results
              |> Stdlib.List.head
              |> Stdlib.Option.map(fun r -> string(r, "name"))
-             |> Stdlib.Test.equal(Option.Some("Darklang.Stdlib.List.map"))
+             |> Stdlib.Test.equal(Some("Darklang.Stdlib.List.map"))
 
              Stdlib.List.length(fns) |> Stdlib.Test.equal(2) ])) ]))

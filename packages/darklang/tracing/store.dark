@@ -19,9 +19,9 @@ let enabled(): Bool =
 /// `None` when nothing is stored, in which case the environment or the default decides.
 let storedSetting(): Option<Bool> =
   match LanguageTools.LocalStore.configGet("trace.record") with
-  | Some("on") -> Option.Some(true)
-  | Some("off") -> Option.Some(false)
-  | _ -> Option.None
+  | Some("on") -> Some(true)
+  | Some("off") -> Some(false)
+  | _ -> None
 
 
 /// Turn recording on or off for this instance: the stored setting, plus this process, so a
@@ -166,12 +166,15 @@ let hashNamed(branchId: Uuid, fnName: String): String =
 /// What a function cost in one recorded run.
 type TimeInFn =
   { traceId: String
+
     /// How many times the run called it.
     calls: Int64
+
     /// Wall clock inside it, in microseconds, counted from the outermost call only, so a
     /// recursive function is not counted once per level. 0 for a function answered without a
     /// frame of its own (a forwarder to a builtin).
     totalUs: Int64
+
     /// The longest of those outermost calls.
     slowestUs: Int64 }
 
@@ -188,18 +191,24 @@ let timeInNamed(branchId: Uuid, fnName: String, limit: Int64): List<TimeInFn> =
 /// that share a parent and a `callSite`, numbered by `pass` in the order they ran.
 type ViewFrame =
   { id: String
+
     parent: String
+
     /// The SITE: the thing a trace can enter more than once. A lambda's own expression id, or
     /// a hash of a function's name. Frames sharing one are the iterations of a loop, whether
     /// that loop is a `List.map` going round or a function calling itself.
     callSite: Int64
+
     /// "source" | "function" | "lambda"
     kind: String
+
     /// The callee's hash, for a `function` frame. "" otherwise.
     callee: String
+
     /// The order this frame was pushed, across the whole view. `pass` counts within one call
     /// site and cannot order frames at different sites; this can.
     ord: Int64
+
     /// What this entry was given, in order. Empty for a frame outside the window the view
     /// keeps, which is how the arguments cost what the values cost rather than more.
     args: List<LanguageTools.RuntimeTypes.Dval> }
@@ -212,8 +221,11 @@ type ViewFrame =
 let viewTraceTree(
   /// The CLI passes the logged-in account. None keeps the caller's account.
   accountID: Option<Uuid>,
+
   branchId: Uuid,
+
   traceID: String,
+
   /// Extra iterations to keep, as (site, which one, counting from 0). A view holds the first
   /// and last few of each site; this is how one in between is reached, by running the view
   /// again and asking for it. `[]` for an ordinary view.
@@ -265,8 +277,8 @@ let viewTrace(
 /// back up to six ids, enough to tell "one more" from "several more"; the message shows five.
 let resolveID(input: String): Result<String, String> =
   match (query(TraceQuery.IdsStartingWith(input))).ids with
-  | [fullID] -> Result.Ok(fullID)
-  | [] -> Result.Error($"no trace whose id starts with {input} -- `dark traces` lists them")
+  | [fullID] -> Ok(fullID)
+  | [] -> Error($"no trace whose id starts with {input} -- `dark traces` lists them")
   | candidates ->
     // Six were asked for, so a sixth means "at least one more", not "one more".
     let shown = Stdlib.List.take(candidates, 5)
@@ -276,7 +288,7 @@ let resolveID(input: String): Result<String, String> =
       |> Stdlib.List.map(fun id -> $"  {Stdlib.String.first(id, 12)}")
       |> Stdlib.String.join("\n")
 
-    Result.Error($"more than one trace starts with {input}; give more of the id:\n{body}{suffix}")
+    Error($"more than one trace starts with {input}; give more of the id:\n{body}{suffix}")
 
 
 /// Per-fn totals over the last <param traceLimit> traces:

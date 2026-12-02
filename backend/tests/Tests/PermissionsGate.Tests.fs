@@ -397,7 +397,9 @@ let guestCannotGrantRunAccess =
          RT.DBool false
          RT.DBool false
          LibExecution.PermissionsToDarkTypes.Policy.toDT P.Policy.allowAll
-         LibExecution.Dval.optionNone RT.KTUnit |]
+         LibExecution.Dval.optionNone RT.KTUnit
+         LibExecution.Dval.optionNone RT.KTUuid
+         LibExecution.Dval.optionNone RT.KTString |]
     let mutable refused = false
     try
       let! _ =
@@ -422,7 +424,9 @@ let guestCannotGrantEvalAccess =
          RT.DUuid(System.Guid.NewGuid())
          RT.DString "1"
          RT.DBool false
-         LibExecution.PermissionsToDarkTypes.Policy.toDT P.Policy.allowAll |]
+         LibExecution.PermissionsToDarkTypes.Policy.toDT P.Policy.allowAll
+         LibExecution.Dval.optionNone RT.KTUuid
+         LibExecution.Dval.optionNone RT.KTString |]
     let mutable refused = false
     try
       let! _ =
@@ -491,17 +495,14 @@ let guestStatesCannotManagePolicies =
 
 let guestFileApiCannotReachPolicyStore =
   testTask "guest filesystem access cannot reach host policy state" {
-    let exeState = executionStateFor TestValues.pm false
-    let vm = dummyVM ()
     match LibDB.LocalFile.path "policies.bin" with
     | Error message -> Expect.equal 1 2 message
     | Ok policyPath ->
       let assertDenied (path : string) (explanation : string) : unit =
-        try
-          LibExecution.PermissionCheck.requireFileWrite exeState vm path
-          Expect.equal 1 2 "expected the protected-path denial"
-        with RT.RuntimeErrorException(RTE.Error.UncaughtException(message, _)) ->
+        match LibExecution.Host.fileGuard true path with
+        | Some message ->
           Expect.stringContains message "protected host policy state" explanation
+        | None -> Expect.equal 1 2 "expected the protected-path denial"
       assertDenied
         policyPath
         "instance allow-all cannot authorize writing its own policy"

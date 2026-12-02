@@ -227,6 +227,7 @@ let writeTypeReference
   (w : BinaryWriter)
   (t : PT.TypeReference)
   : unit =
+  System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
   match t with
   | PT.TInt64 -> w.Write 0uy
   | PT.TUInt64 -> w.Write 1uy
@@ -283,6 +284,7 @@ let writeTypeReference
 // =====================
 
 let writeLetPattern (w : BinaryWriter) (pattern : PT.LetPattern) =
+  System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
   match pattern with
   | PT.LPVariable(_id, name) ->
     w.Write 0uy
@@ -297,6 +299,7 @@ let writeLetPattern (w : BinaryWriter) (pattern : PT.LetPattern) =
 
 
 let writeMatchPattern (w : BinaryWriter) (pattern : PT.MatchPattern) =
+  System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
   match pattern with
   | PT.MPVariable(_id, name) ->
     w.Write 0uy
@@ -307,6 +310,9 @@ let writeMatchPattern (w : BinaryWriter) (pattern : PT.MatchPattern) =
     Common.List.write w writeMatchPattern fieldPats
   | PT.MPInt64(_id, value) ->
     w.Write 2uy
+    w.Write value
+  | PT.MPInt64Suffixed(_id, value) ->
+    w.Write 26uy
     w.Write value
   | PT.MPUInt64(_id, value) ->
     w.Write 3uy
@@ -346,6 +352,11 @@ let writeMatchPattern (w : BinaryWriter) (pattern : PT.MatchPattern) =
     Common.String.write w value
   | PT.MPFloat64(_id, sign, whole, fractional) ->
     w.Write 15uy
+    PTC.Sign.write w sign
+    Common.String.write w whole
+    Common.String.write w fractional
+  | PT.MPFloat64Suffixed(_id, sign, whole, fractional) ->
+    w.Write 27uy
     PTC.Sign.write w sign
     Common.String.write w whole
     Common.String.write w fractional
@@ -454,9 +465,13 @@ let writePipeExpr (mode : HashRefMode) (w : BinaryWriter) (pipeExpr : PT.PipeExp
 
 
 let writeExpr (mode : HashRefMode) (w : BinaryWriter) (expr : PT.Expr) =
+  System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
   match expr with
   | PT.EInt64(_id, value) ->
     w.Write 0uy
+    w.Write value
+  | PT.EInt64Suffixed(_id, value) ->
+    w.Write 40uy
     w.Write value
   | PT.EUInt64(_id, value) ->
     w.Write 1uy
@@ -499,6 +514,11 @@ let writeExpr (mode : HashRefMode) (w : BinaryWriter) (expr : PT.Expr) =
     PTC.Sign.write w sign
     Common.String.write w whole
     Common.String.write w fractional
+  | PT.EFloat64Suffixed(_id, sign, whole, fractional) ->
+    w.Write 41uy
+    PTC.Sign.write w sign
+    Common.String.write w whole
+    Common.String.write w fractional
   | PT.EFloat32(_id, sign, whole, fractional) ->
     w.Write 37uy
     PTC.Sign.write w sign
@@ -511,9 +531,15 @@ let writeExpr (mode : HashRefMode) (w : BinaryWriter) (expr : PT.Expr) =
   | PT.EValue(_id, nameRes) ->
     w.Write 15uy
     writeNameResolution (writeFQValueName mode) w nameRes
-  | PT.ELet(_id, pattern, rhs, body) ->
+  | PT.ELet(_id, pattern, None, rhs, body) ->
     w.Write 16uy
     writeLetPattern w pattern
+    writeExpr mode w rhs
+    writeExpr mode w body
+  | PT.ELet(_id, pattern, Some typ, rhs, body) ->
+    w.Write 39uy
+    writeLetPattern w pattern
+    writeTypeReference mode w typ
     writeExpr mode w rhs
     writeExpr mode w body
   | PT.EIf(_id, cond, thenExpr, elseExpr) ->

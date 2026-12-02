@@ -20,10 +20,13 @@ module Darklang.LanguageTools.Parser.RoundTrip.Tests
 type Parsed =
   { /// The tree with the real content hashes in place of the parser's placeholders
     tree: LanguageTools.ProgramTypes.SourceFile.SourceFile
+
     /// The declarations' ops, with real hashes
     ops: List<LanguageTools.ProgramTypes.PackageOp>
+
     /// One content hash per top-level expression
     exprHashes: List<String>
+
     unresolved: List<
       (List<String> * LanguageTools.ProgramTypes.NameResolutionError)> }
 
@@ -46,12 +49,12 @@ let exprsAsValues(
 
     [ LanguageTools.ProgramTypes.PackageOp.AddValue(
         LanguageTools.ProgramTypes.PackageValue.PackageValue
-          { hash = placeholder, body = e, description = "", typ = Option.None })
+          { hash = placeholder, body = e, description = "", typ = None })
 
       LanguageTools.ProgramTypes.PackageOp.SetName(
         location,
         LanguageTools.ProgramTypes.Reference.PackageValue(placeholder),
-        Stdlib.Option.Option.None) ])
+        None) ])
   |> Stdlib.List.flatten
 
 
@@ -60,19 +63,13 @@ let addedHash(
   op: LanguageTools.ProgramTypes.PackageOp)
   : Stdlib.Option.Option<String> =
   match op with
-  | AddType(t) ->
-    Stdlib.Option.Option.Some(LanguageTools.ProgramTypes.hashToString(t.hash))
-  | AddValue(v) ->
-    Stdlib.Option.Option.Some(LanguageTools.ProgramTypes.hashToString(v.hash))
-  | AddFn(f) ->
-    Stdlib.Option.Option.Some(LanguageTools.ProgramTypes.hashToString(f.hash))
-  | AddTrait(t) ->
-    Stdlib.Option.Option.Some(LanguageTools.ProgramTypes.hashToString(t.hash))
-  | AddTraitImpl(i) ->
-    Stdlib.Option.Option.Some(LanguageTools.ProgramTypes.hashToString(i.hash))
-  | AddTest(t) ->
-    Stdlib.Option.Option.Some(LanguageTools.ProgramTypes.hashToString(t.hash))
-  | _ -> Stdlib.Option.Option.None
+  | AddType(t) -> Some(LanguageTools.ProgramTypes.hashToString(t.hash))
+  | AddValue(v) -> Some(LanguageTools.ProgramTypes.hashToString(v.hash))
+  | AddFn(f) -> Some(LanguageTools.ProgramTypes.hashToString(f.hash))
+  | AddTrait(t) -> Some(LanguageTools.ProgramTypes.hashToString(t.hash))
+  | AddTraitImpl(i) -> Some(LanguageTools.ProgramTypes.hashToString(i.hash))
+  | AddTest(t) -> Some(LanguageTools.ProgramTypes.hashToString(t.hash))
+  | _ -> None
 
 
 /// Swap each parsed item for its stabilized self, found by its placeholder hash.
@@ -83,7 +80,7 @@ let restabilize(
   let look = fun op ->
     match addedHash(op) with
     | Some(h) -> Stdlib.Dict.get(stable, h)
-    | None -> Stdlib.Option.Option.None
+    | None -> None
 
   match decl with
   | Type(t) ->
@@ -163,7 +160,8 @@ let restabilize(
 
 /// Real content hashes for <param ops> and the file's expressions, and the tree rewritten to use
 /// them. The parser hands out placeholder hashes named after locations, which the store does not
-/// index, so a tree printed with them would show hashes where its names should be.
+/// index, so a tree printed with them would show hashes where its names should be. Resolved first,
+/// as a save does, so a bare number has the type it would be stored with.
 let stabilize(
   tree: LanguageTools.ProgramTypes.SourceFile.SourceFile,
   ops: List<LanguageTools.ProgramTypes.PackageOp>)
@@ -172,13 +170,18 @@ let stabilize(
      List<String>) =
   let exprOps = exprsAsValues(tree.exprsToEval)
   let all = Stdlib.List.flatten([ ops, exprOps ])
-  let stableAll = LanguageTools.PackageManager.stabilizeHashes(all)
+  let stableAll =
+    all
+    |> LanguageTools.PackageManager.resolveTraitCalls
+    |> Stdlib.Tuple2.first
+    |> LanguageTools.PackageManager.stabilizeHashes
+
   let byPlaceholder =
     Stdlib.List.zipShortest(all, stableAll)
     |> Stdlib.List.filterMap(fun((before, after)) ->
       match addedHash(before) with
-      | Some(h) -> Stdlib.Option.Option.Some((h, after))
-      | None -> Stdlib.Option.Option.None)
+      | Some(h) -> Some((h, after))
+      | None -> None)
     |> Stdlib.Dict.fromList
 
   let stableExprs =
@@ -243,8 +246,8 @@ let sameTypeIds(
     like
     |> Stdlib.List.filterMap(fun op ->
       match op with
-      | AddType(t) -> Stdlib.Option.Option.Some(t.id)
-      | _ -> Stdlib.Option.Option.None)
+      | AddType(t) -> Some(t.id)
+      | _ -> None)
 
   let (_, reversed) = Stdlib.List.fold(ops, (ids, []), fun(state, op) ->
     let (remaining, acc) = state
@@ -268,9 +271,7 @@ let parseOnAs(
   like: List<LanguageTools.ProgramTypes.PackageOp>)
   : Stdlib.Result.Result<Parsed, String> =
   match LanguageTools.Parser.Parse.initialParseAs(kind, source) with
-  | Error(e) ->
-    Stdlib.Result.Result.Error(
-      LanguageTools.Parser.Parse.ParseError.toString(e))
+  | Error(e) -> Error(LanguageTools.Parser.Parse.ParseError.toString(e))
   | Ok(parsedFile) ->
     let (tree, ops, unresolved) =
       LanguageTools.WrittenTypesToProgramTypes.parsedFileAsSourceFile(
@@ -279,8 +280,7 @@ let parseOnAs(
 
     let (stableTree, stableOps, exprHashes) =
       stabilize(tree, sameTypeIds(ops, like))
-
-    Stdlib.Result.Result.Ok(
+    Ok(
       Parsed
         { tree = stableTree
           ops = stableOps
@@ -314,12 +314,12 @@ let bindings(ops: List<LanguageTools.ProgramTypes.PackageOp>): List<String> =
       let path =
         Stdlib.String.join(Stdlib.List.prepend(loc.modules, loc.owner), ".")
 
-      Stdlib.Option.Option.Some(
+      Some(
         $"bind {kind} {path}.{loc.name} {LanguageTools.ProgramTypes.hashToString(hash)}")
     | _ ->
       match addedHash(op) with
-      | Some(h) -> Stdlib.Option.Option.Some("content " + h)
-      | None -> Stdlib.Option.Option.None)
+      | Some(h) -> Some("content " + h)
+      | None -> None)
 
 
 let problemUnless(same: Bool, label: String, what: String): List<String> =
@@ -465,7 +465,8 @@ let decoded(e: LanguageTools.ProgramTypes.Expr): String =
         // itself here: this helper checks escape decoding, not execution.
         match inner with
         | EApply(_, EFnName(_, name, _, _), [], [literal])
-          when name.originalName == [ "Darklang", "Stdlib", "Display", "display" ] ->
+          when name.originalName
+               == [ "Darklang", "Stdlib", "Display", "display" ] ->
           decoded(literal)
         | _ -> decoded(inner))
     |> Stdlib.String.join("")
@@ -612,11 +613,11 @@ let runsDeclaredFn(
       |> Stdlib.List.filterMap(fun op ->
         match op with
         | SetName(loc, PackageFn(_), _) ->
-          Stdlib.Option.Option.Some(
+          Some(
             Stdlib.String.join(
               Stdlib.List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ]),
               "."))
-        | _ -> Stdlib.Option.Option.None)
+        | _ -> None)
 
     match fnNames with
     | [fnName] ->

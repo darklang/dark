@@ -10,17 +10,6 @@ let indent(s: String): String =
   |> Stdlib.String.join("\n")
 
 
-let indentByLevel(level: Int64, s: String): String =
-  let indentStr = Stdlib.String.checkedRepeat("  ", level) |> Stdlib.Result.withDefault("")
-  s
-  |> Stdlib.String.split("\n")
-  |> Stdlib.List.map(fun line ->
-    match line with
-    | "" -> ""
-    | line -> indentStr + line)
-  |> Stdlib.String.join("\n")
-
-
 let sign(s: LanguageTools.Sign): String =
   match s with
   | Positive -> ""
@@ -116,7 +105,7 @@ let __escapeGrapheme(g: String, quote: String): String =
     codepoints
     |> Stdlib.List.indexedMap(fun(i, cp) ->
       let one =
-        Stdlib.Char.fromCodepoint(Stdlib.UInt32.fromInt64(cp) |> Stdlib.Option.withDefault(0u32))
+        Stdlib.Char.fromCodepoint(Stdlib.UInt32.fromInt64(cp) |> Stdlib.Option.withDefault(0))
         |> Stdlib.Option.map(Stdlib.display)
         |> Stdlib.Option.withDefault("")
 
@@ -299,10 +288,15 @@ let shortenName(
 /// without the printer changing.
 type Palette =
   { string_: String
+
     number: String
+
     typeName: String
+
     caseName: String
+
     keyword: String
+
     /// Emitted after every painted piece, so it has to end whatever the others start.
     reset: String }
 
@@ -320,8 +314,7 @@ module Palette =
 /// pane, a piped stdout and a test with the only difference being the record passed in. That is also what
 /// makes the printers safely nestable: an inner call cannot disagree with its caller about the rules.
 type DisplayOptions =
-  {
-    /// Columns available for the whole line, counted from column 0. A printer that starts partway
+  { /// Columns available for the whole line, counted from column 0. A printer that starts partway
     /// along a line accounts for that itself; this is the page width, not the room remaining.
     width: Int64
 
@@ -338,8 +331,7 @@ type DisplayOptions =
 
     /// Stop descending past this depth and print a marker instead. `None` means print it all. Traces and
     /// error messages want a shallow cap; `eval` generally doesn't.
-    maxDepth: Stdlib.Option.Option<Int64>
-  }
+    maxDepth: Option<Int64> }
 
 
 module DisplayOptions =
@@ -356,13 +348,8 @@ module DisplayOptions =
         // other field here is a literal, which is why this was the only one affected.
         palette =
           Palette
-            { string_ = ""
-              number = ""
-              typeName = ""
-              caseName = ""
-              keyword = ""
-              reset = "" }
-        maxDepth = Stdlib.Option.Option.None }
+            { string_ = "", number = "", typeName = "", caseName = "", keyword = "", reset = "" }
+        maxDepth = None }
 
 
   /// The defaults, printed from inside `path`.

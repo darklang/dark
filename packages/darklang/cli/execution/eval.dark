@@ -15,23 +15,33 @@ let evaluateValue(
   expr: String,
   harmful: Harmful)
   : Result<'a, ExecutionError.ExecutionError> =
-  evaluateValueUnder(accountID, branchId, expr, harmful, noGrants())
+  evaluateValueUnder(accountID, branchId, expr, harmful, noGrants(), None)
 
 
-/// <fn evaluateValue> with <param grants> allowed for this evaluation only (`eval --allow`).
+/// <fn evaluateValue> with <param grants> allowed for this evaluation only (`eval --allow`),
+/// recorded as <param traceId> when recording is on (None picks an id). A run that names its
+/// trace says how to follow it once it has gone a second, at a terminal.
 let evaluateValueUnder(
   accountID: Option<Uuid>,
   branchId: Uuid,
   expr: String,
   harmful: Harmful,
-  grants: LanguageTools.Permissions.Policy)
+  grants: LanguageTools.Permissions.Policy,
+  traceId: Option<Uuid>)
   : Result<'a, ExecutionError.ExecutionError> =
   let allowHarmful =
     match harmful with
     | Allow -> true
     | Halt -> false
 
-  Builtin.cliEvaluateExpression(accountID, branchId, expr, allowHarmful, grants)
+  Builtin.cliEvaluateExpression(
+    accountID,
+    branchId,
+    expr,
+    allowHarmful,
+    grants,
+    traceId,
+    traceId |> Stdlib.Option.andThen(fun id -> Tracing.slowNotice(id)))
 
 
 let noGrants(): LanguageTools.Permissions.Policy =
@@ -46,7 +56,7 @@ let evaluateRaw(
   currentModule: List<String>,
   harmful: Harmful)
   : Result<Option<String>, ExecutionError.ExecutionError> =
-  evaluateRawUnder(accountID, branchId, expr, currentModule, harmful, noGrants())
+  evaluateRawUnder(accountID, branchId, expr, currentModule, harmful, noGrants(), None)
 
 
 /// <fn evaluateRaw> with <param grants> allowed for this evaluation only.
@@ -56,24 +66,20 @@ let evaluateRawUnder(
   expr: String,
   currentModule: List<String>,
   harmful: Harmful,
-  grants: LanguageTools.Permissions.Policy)
+  grants: LanguageTools.Permissions.Policy,
+  traceId: Option<Uuid>)
   : Result<Option<String>, ExecutionError.ExecutionError> =
-  match evaluateValueUnder(accountID, branchId, expr, harmful, grants) with
+  match evaluateValueUnder(accountID, branchId, expr, harmful, grants, traceId) with
   | Ok(value) ->
     // Unit has no output, and a string prints without its quotes.
     match LanguageTools.RuntimeTypes.reflect(value) with
-    | DUnit -> Result.Ok(Option.None)
-    | DString(text) -> Result.Ok(Option.Some(text))
+    | DUnit -> Ok(None)
+    | DString(text) -> Ok(Some(text))
     | dv ->
       let (width, _rows) = Terminal.getSize()
       let color = Stdlib.Cli.Sys.isTerminal(1)
-      Result.Ok(Option.Some(Terminal.renderValue(branchId, width, color, currentModule, dv)))
-  | Error(error) ->
-    match error with
-    | Runtime(_, _, _) -> ExecutionError.printCallStack(branchId, error)
-    | _ -> ()
-
-    Result.Error(error)
+      Ok(Some(Terminal.renderValue(branchId, width, color, currentModule, dv)))
+  | Error(error) -> Error(error)
 
 
 /// Evaluate `expr` and hand back what it produced: `Ok (Some printed)` for a value, `Ok None` for something
@@ -81,14 +87,15 @@ let evaluateRawUnder(
 /// what this returns, and the workbench REPL keeps it as state. Takes the whole expression as one string,
 /// so a multi-line let-chain survives.
 let evaluate(state: AppState, expr: String, harmful: Harmful): Result<Option<String>, String> =
-  evaluateUnder(state, expr, harmful, noGrants())
+  evaluateUnder(state, expr, harmful, noGrants(), None)
 
 
 let evaluateUnder(
   state: AppState,
   expr: String,
   harmful: Harmful,
-  grants: LanguageTools.Permissions.Policy)
+  grants: LanguageTools.Permissions.Policy,
+  traceId: Option<Uuid>)
   : Result<Option<String>, String> =
   // Where the user is standing, so the printed value spells names the way they would.
   let currentModule = Packages.Traversal.getCurrentModulePath(state.packageData.currentLocation)
@@ -98,10 +105,13 @@ let evaluateUnder(
           expr,
           currentModule,
           harmful,
-          grants) with
-  | Ok(result) -> Result.Ok(result)
+          grants,
+          traceId) with
+  | Ok(result) -> Ok(result)
   | Error(err) ->
-    Result.Error(ExecutionError.formatForTerminal(state.accountID, state.currentBranchId, err))
+    let message = ExecutionError.formatForTerminal(state.accountID, state.currentBranchId, err)
+    let lines = ExecutionError.whereLines(state.currentBranchId, err, ExecutionError.Entry.Call)
+    Error(Stdlib.String.join(Stdlib.List.prepend(lines, message), "\n"))
 
 
 let execute(state: AppState, args: List<String>): AppState =
@@ -153,22 +163,24 @@ let executeUnder(
     let expr =
       match args with
       | ["-"] -> Stdlib.Cli.Stdin.readAll()
-      | parts -> Result.Ok(Stdlib.String.join(parts, " "))
+      | parts -> Ok(Stdlib.String.join(parts, " "))
 
     match expr with
     | Error(message) ->
       printErr(message)
       failed(state)
     | Ok(expr) ->
+      let traceId = Stdlib.Uuid.generate()
       let (stats, outcome) =
         if wantStats then
           let harness = LanguageTools.Perf.floor()
           let (raw, result) =
-            LanguageTools.Perf.measure(fun () -> evaluateUnder(state, expr, harmful, grants))
+            LanguageTools.Perf.measure(fun () ->
+              evaluateUnder(state, expr, harmful, grants, Some(traceId)))
 
-          (Option.Some(LanguageTools.Perf.minus(raw, harness)), result)
+          (Some(LanguageTools.Perf.minus(raw, harness)), result)
         else
-          (Option.None, evaluateUnder(state, expr, harmful, grants))
+          (None, evaluateUnder(state, expr, harmful, grants, Some(traceId)))
 
       let newState =
         match outcome with
@@ -178,6 +190,12 @@ let executeUnder(
         | Ok(None) -> state
         | Error(message) ->
           Stdlib.printErrorLine($"Error: {message}")
+          let rerun =
+            match args with
+            | ["-"] -> None
+            | _ -> Some("eval " + Tracing.shellWords(args))
+
+          Tracing.printFailedTrace(traceId, rerun)
           { state with exitCode = 1 }
 
       match stats with

@@ -101,6 +101,14 @@ type T =
 
     /// Whether this run gets a row of its own. A view does not: looking at a run is not a run.
     enabled : bool
+
+    /// Write the calls from position n on that are not stored yet, so the trace can be read
+    /// while the run goes on. Answers the position to start from next time.
+    flushSoFar : int -> int
+
+    /// `storeTraceResults` for a run whose calls before position n are stored already, by
+    /// `flushSoFar`: it adds the rest rather than writing the whole log again.
+    storeAfter : int -> RT.ExecutionState -> unit
   }
 
 
@@ -289,6 +297,12 @@ type TracerState =
     /// Events past `maxEvents`, counted so the trace can say it was truncated rather than
     /// quietly looking complete.
     mutable dropped : int
+    /// How many bytes one trace may hold (`RT.Tracing.Caps.maxBytes`); 0 is no cap.
+    maxBytes : int64
+    /// What the calls written so far weigh, against `maxBytes`.
+    mutable written : int64
+    /// A write hit `maxBytes`: nothing more is kept, and later calls count as `dropped`.
+    mutable full : bool
     /// The next `seq`, handed out as events complete.
     mutable nextSeq : int64
     /// The next effectful-call ordinal per process, handed out as calls are made.
@@ -329,11 +343,14 @@ type TracerState =
   }
 
 
-let private newState (maxEvents : int) (resuming : string) : TracerState =
+let private newState (caps : RT.Tracing.Caps) (resuming : string) : TracerState =
   { events = System.Collections.Generic.List<CompletedEvent>()
-    maxEvents = maxEvents
+    maxEvents = caps.maxEvents
     fns = System.Collections.Generic.Dictionary()
     dropped = 0
+    maxBytes = caps.maxBytes
+    written = 0L
+    full = false
     nextSeq = 0L
     ordinals = System.Collections.Generic.Dictionary()
     replay = System.Collections.Generic.Dictionary()
@@ -418,7 +435,9 @@ let private nextOrdinal (state : TracerState) (pid : System.Guid) : int64 =
 /// Keep an event unless we are at the cap. Under `sync`; `seq` is assigned here, so the order of
 /// `seq` is the order of completion across every process writing this trace.
 let private addEvent (state : TracerState) (ev : CompletedEvent) : unit =
-  if state.maxEvents = 0 || state.events.Count < state.maxEvents then
+  if
+    not state.full && (state.maxEvents = 0 || state.events.Count < state.maxEvents)
+  then
     let seq = state.nextSeq
     state.nextSeq <- seq + 1L
     state.events.Add { ev with seq = seq }
@@ -521,6 +540,7 @@ module Redact =
   /// (`url`), wherever they sit inside it. That covers a request's arguments, the `Response`
   /// a request returns, a served `Request`, and the `Response` its handler answered.
   let rec http (dv : RT.Dval) : RT.Dval =
+    System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
     match dv with
     | RT.DString s -> RT.DString(url s)
     | RT.DList(vt, RT.Items(items)) when
@@ -676,15 +696,23 @@ module Races =
     | _ -> answer
 
 
-/// A spread chunk's hooks for this trace: loop passes and function spans of its own, with no
-/// lock, added to the trace and to the spreading process's `spans` when the chunk is taken.
+/// A spread chunk's hooks for this trace: loop passes, function spans and store reads of its own,
+/// with no lock, added to the trace and to the spreading process's `spans` when the chunk is
+/// taken. A read takes a slot when it is made and its ordinal when the chunk is taken, so the
+/// log numbers it as the spreading process would have.
 let private chunkOf
   (state : TracerState)
+  (pid : System.Guid)
   (spans : ProcessSpans)
   (parent : RT.Tracing.Tracing)
   : RT.Tracing.ChunkTrace =
   let passes = System.Collections.Generic.Dictionary<int64, int>()
   let own = ProcessSpans()
+  let reads =
+    ResizeArray<voption<struct (RT.FQFnName.FQFnName *
+    RT.Tracing.CallMeta *
+    NEList<RT.Dval> *
+    RT.Dval)>>()
   let rec tracing () : RT.Tracing.Tracing =
     { parent with
         storeFrameEntry =
@@ -698,8 +726,22 @@ let private chunkOf
         noteFunction = countCall own
         enterFunction = enter own
         leaveFunction = leave own
+        nextEffect =
+          fun () ->
+            reads.Add ValueNone
+            int64 (reads.Count - 1)
+        storeFnResult =
+          fun name meta args result ->
+            if meta.ord >= 0L then
+              reads[int meta.ord] <- ValueSome(struct (name, meta, args, result))
         forProcess = fun _ -> tracing () }
   let take _ _ =
+    for read in reads do
+      let ord = lock state.sync (fun () -> nextOrdinal state pid)
+      match read with
+      | ValueSome(struct (name, meta, args, result)) ->
+        parent.storeFnResult name { meta with ord = ord } args result
+      | ValueNone -> ()
     lock state.sync (fun () ->
       for KeyValue(key, n) in passes do
         state.loopPasses[key] <-
@@ -717,7 +759,7 @@ let private chunkOf
             { calls = span.cost.calls + chunk.cost.calls
               ticks = span.cost.ticks + chunk.cost.ticks
               slowest = max span.cost.slowest chunk.cost.slowest })
-  { tracing = tracing (); take = take }
+  { tracing = tracing (); take = take; mayRead = state.resuming = "" }
 
 
 let rec private executionTracingFor
@@ -795,7 +837,7 @@ let rec private executionTracingFor
                 state.replayEnded.Add pid |> ignore<bool>
                 RT.Tracing.ReplayStep.PerformOnwards))
       forProcess = executionTracingFor state
-      forChunk = fun () -> chunkOf state spans (executionTracingFor state pid) }
+      forChunk = fun () -> chunkOf state pid spans (executionTracingFor state pid) }
 
 
 /// What the run spent in each function, across its processes. A process's spans are its own, so
@@ -821,9 +863,42 @@ let private addedUpByFunction
   |> List.ofSeq
 
 
+/// The OS process running a trace: its pid, and when it started, so a pid the OS has since
+/// handed to another process does not count as the run's.
+module Owner =
+  let private startOf (pid : int64) : Option<string> =
+    try
+      if System.OperatingSystem.IsLinux() then
+        // Field 22 of /proc/<pid>/stat, counted from after the `)` that ends the command name,
+        // which may itself hold spaces.
+        let stat = System.IO.File.ReadAllText $"/proc/{pid}/stat"
+        Some(stat.Substring(stat.LastIndexOf ')' + 2).Split(' ')[19])
+      else
+        let p = System.Diagnostics.Process.GetProcessById(int pid)
+        Some(string (p.StartTime.ToUniversalTime().Ticks))
+    with _ ->
+      None
+
+  let private me : Lazy<Option<int64 * string>> =
+    lazy
+      (let pid = int64 System.Environment.ProcessId
+       startOf pid |> Option.map (fun start -> pid, start))
+
+  let current () : Option<int64 * string> = me.Force()
+
+  let alive (pid : int64) (start : string) : bool = startOf pid = Some start
+
+  let params' () : List<string * Microsoft.Data.Sqlite.SqliteParameter> =
+    match current () with
+    | Some(pid, start) ->
+      [ "ownerPid", Sql.int64 pid; "ownerStart", Sql.string start ]
+    | None -> [ "ownerPid", Sql.dbnull; "ownerStart", Sql.dbnull ]
+
+
 /// Keeps the trace tables bounded: after a store, the oldest traces past the caps go, except
 /// one a RUNNING, suspended or pinned run needs (its log is what `resume` replays, and a
-/// running one is still being written) and the newest run of each of the most recent entries,
+/// running one is still being written; a run whose process is gone is marked `lost` first and
+/// goes like any other) and the newest run of each of the most recent entries,
 /// which the count cap alone never drops. `trace.keep` is how many traces to keep (200 unset;
 /// a served request is one), `trace.maxMb` how many megabytes they may hold, input, logged
 /// calls and captured blobs together (256 unset); 0 disables a cap. Both are store config keys the
@@ -907,6 +982,28 @@ module TraceRetention =
   /// server answered 100 distinct paths, every one of them the newest of its own entry.
   let floorEntries = 20
 
+  /// Mark `lost` each running trace whose process is gone, so retention can drop it. A row with
+  /// no owner (a served request, or one written before owners were kept) is left as it is.
+  let markLost () : unit =
+    let gone =
+      Sql.query
+        "SELECT id, owner_pid, owner_start FROM traces
+         WHERE status = 'running' AND owner_pid IS NOT NULL AND owner_start IS NOT NULL"
+      |> Sql.executeRows (fun read ->
+        read.string "id", read.int64 "owner_pid", read.string "owner_start")
+      |> List.filter (fun (_, pid, start) -> not (Owner.alive pid start))
+
+    if not (List.isEmpty gone) then
+      let updated =
+        NodaTime.Text.InstantPattern.ExtendedIso.Format(NodaTime.Instant.now ())
+      Sql.executeTransactionSync
+        [ "UPDATE traces SET status = 'lost', updated = @updated
+           WHERE id = @id AND status = 'running'",
+          gone
+          |> List.map (fun (id, _, _) ->
+            [ "id", Sql.string id; "updated", Sql.string updated ]) ]
+      |> ignore<List<int>>
+
   /// Drop the oldest traces past `keepTraces` and `bytes` (`None`: no cap on that axis), never
   /// one a running, suspended or pinned run needs, never the newest over the byte cap alone, and
   /// never the newest run of an entry over the COUNT cap alone. Returns how many went.
@@ -920,6 +1017,7 @@ module TraceRetention =
   /// floored trace: one huge recording should not be kept forever because it is the newest of
   /// its kind.
   let prune (keepTraces : Option<int64>) (bytes : Option<int64>) : int =
+    markLost ()
     // Newest first, with each trace's byte weight (its own `bytes` column), whether it is
     // suspended or pinned, and its entry.
     let rows =
@@ -1026,14 +1124,205 @@ module TraceStorage =
   let private serializeDval (id : string) (dv : RT.Dval) : byte[] =
     BinarySer.RT.Dval.serialize id dv
 
+  /// What one write holds: the calls, each with its arguments serialized and its result's
+  /// hash, the blobs they need, and what all that weighs.
+  type Batch =
+    { calls : List<CompletedEvent * byte[] * string>
+      blobs : List<string * byte[]>
+      weight : int64 }
+
+  /// Each call's arguments, and the hash of its result, with the results themselves by hash.
+  ///
+  /// Every result lives in the trace's blobs, once per distinct value, and its row holds the
+  /// value's hash. A type check reads the same items and gets the same small answers over and
+  /// over, so most rows of a heavy trace share a handful of values.
+  ///
+  /// Stops at the first call that would take the batch past <param budget> bytes: its
+  /// arguments, its result unless already kept, and the bytes it captured (<param captured>, one
+  /// list per call). The count cap alone let ten thousand calls with big arguments fill gigabytes.
+  let serializeEvents
+    (budget : int64)
+    (events : CompletedEvent[])
+    (captured : List<string * byte[]>[])
+    : Batch =
+    let blobs = System.Collections.Generic.Dictionary<string, byte[]>()
+    // A by-hash read that found its item is serialized once per hash asked: an item IS its
+    // hash, so a later `Some` for the same hash is the same item. Anything else is serialized
+    // every time, since a `None` can turn into the item later in the run.
+    let foundByAsk = System.Collections.Generic.Dictionary<string, string>()
+    let calls = ResizeArray()
+    let mutable weight = 0L
+    let mutable i = 0
+    let mutable fits = true
+    while fits && i < events.Length do
+      let ev = events[i]
+      let argsBytes = serializeArgs ev.args
+      let ask =
+        match ev.result with
+        | RT.DEnum(_, _, _, "Some", [ _ ]) when
+          Set.contains ev.fnName Redact.fromTheStore
+          ->
+          Some(ev.fnName + ":" + System.Convert.ToBase64String argsBytes)
+        | _ -> None
+      let known =
+        match ask with
+        | Some a ->
+          match foundByAsk.TryGetValue a with
+          | true, hash -> Some hash
+          | _ -> None
+        | None -> None
+      let (hash, result) =
+        match known with
+        | Some hash -> hash, []
+        | None ->
+          let bytes = serializeDval "trace_fn_calls.result" ev.result
+          let hash = Bytes.sha256Hex bytes
+          hash, [ hash, bytes ]
+      let fresh =
+        (result @ captured[i])
+        |> List.distinctBy fst
+        |> List.filter (fun (h, _) -> not (blobs.ContainsKey h))
+      let w =
+        int64 argsBytes.Length
+        + (fresh |> List.sumBy (fun (_, bytes) -> int64 bytes.Length))
+      if weight + w > budget then
+        fits <- false
+      else
+        for (h, bytes) in fresh do
+          blobs[h] <- bytes
+        ask |> Option.iter (fun a -> foundByAsk[a] <- hash)
+        calls.Add((ev, argsBytes, hash))
+        weight <- weight + w
+        i <- i + 1
+    { calls = List.ofSeq calls
+      blobs = blobs |> Seq.map (fun kv -> kv.Key, kv.Value) |> List.ofSeq
+      weight = weight }
+
+  // Skip the INSERT when empty: fumble rejects zero-param-row prepared statements, hit when a
+  // trace errors before any call fires.
+  //
+  // `parent_call_id` and `lambda_expr_id` stay NULL and `kind` stays 'builtin': the log is a
+  // sequence of impure calls, not a tree of frames. The columns stay because `08-traces.sql`
+  // has merged and is frozen.
+  let private eventStatements
+    (insert : string)
+    (traceIdStr : string)
+    (serializedEvents : List<CompletedEvent * byte[] * string>)
+    =
+    match serializedEvents with
+    | [] -> []
+    | _ ->
+      [ $"{insert} INTO trace_fn_calls
+          (trace_id, call_id, parent_call_id, kind, fn_hash,
+           lambda_expr_id, args, result, duration_ms, process_id, seq, ord)
+         VALUES
+          (@traceId, @callId, NULL, 'builtin', @fnHash,
+           NULL, @args, @result, @durationMs, @processId, @seq, @ord)",
+        serializedEvents
+        |> List.map (fun (ev, argsBytes, resultHash) ->
+          [ "traceId", Sql.string traceIdStr
+            "callId", Sql.string ev.callId
+            "fnHash", Sql.string ev.fnName
+            "args", Sql.bytes argsBytes
+            // The hash of the result, which is in `trace_blobs`.
+            "result", Sql.string resultHash
+            "durationMs", Sql.int64 ev.durationMs
+            "processId",
+            (if ev.processId = System.Guid.Empty then
+               Sql.string ""
+             else
+               Sql.string (string ev.processId))
+            "seq", Sql.int64 ev.seq
+            "ord", Sql.int64 ev.ord ]) ]
+
+  let private blobStatements (traceIdStr : string) (blobs : List<string * byte[]>) =
+    match blobs with
+    | [] -> []
+    | _ ->
+      [ "INSERT OR REPLACE INTO trace_blobs (trace_id, hash, bytes)
+         VALUES (@traceId, @hash, @bytes)",
+        blobs
+        |> List.map (fun (hash, bytes) ->
+          [ "traceId", Sql.string traceIdStr
+            "hash", Sql.string hash
+            "bytes", Sql.bytes bytes ]) ]
+
+  // HOW MANY TIMES EACH LOOP WENT ROUND. One row per loop, not per pass.
+  //
+  // This is the whole of what anyone asks of a recorded run's shape, and it is asked for one
+  // reason: a view recomputes values by replaying, so it can only show the passes it REACHES.
+  // Without this a run whose log was capped, or which was suspended mid-loop, reports "pass 3
+  // of 3" about a loop that went round five times. A row per frame would be 8,523 of them for a
+  // 2000-iteration loop.
+  let private loopStatements
+    (traceIdStr : string)
+    (loopPasses : System.Collections.Generic.Dictionary<int64, int>)
+    =
+    match List.ofSeq loopPasses with
+    | [] -> []
+    | passes ->
+      [ "INSERT OR REPLACE INTO trace_loops (trace_id, call_site, passes)
+         VALUES (@traceId, @callSite, @passes)",
+        passes
+        |> List.map (fun (KeyValue(callSite, n)) ->
+          [ "traceId", Sql.string traceIdStr
+            "callSite", Sql.string (string callSite)
+            "passes", Sql.int64 (int64 n) ]) ]
+
+  // Which functions the run went through (`trace_fns`), by name AND by the hash the run actually
+  // went through, with what it spent in each. `INSERT OR REPLACE`, not IGNORE: a resume rewrites
+  // its trace in place, and its live half may have gone through a newer hash for a name already
+  // there.
+  let private fnStatements (traceIdStr : string) (fns : List<RT.Hash * FnCost>) =
+    let micros (ticks : int64) : int64 =
+      int64 (
+        float ticks * 1_000_000.0 / float System.Diagnostics.Stopwatch.Frequency
+      )
+    match fns with
+    | [] -> []
+    | _ ->
+      [ "INSERT OR REPLACE INTO trace_fns
+           (trace_id, fn_name, fn_hash, calls, total_us, slowest_us)
+         VALUES (@traceId, @fnName, @fnHash, @calls, @totalUs, @slowestUs)",
+        fns
+        |> List.map (fun (hash, cost) ->
+          [ "traceId", Sql.string traceIdStr
+            "fnName", Sql.string (fnNameToSimpleString (RT.FQFnName.Package hash))
+            "fnHash", Sql.string (string hash)
+            "calls", Sql.int64 cost.calls
+            "totalUs", Sql.int64 (micros cost.ticks)
+            "slowestUs", Sql.int64 (micros cost.slowest) ]) ]
+
+  /// Add the calls a running trace made since its last write, and where it stands in its
+  /// functions and loops, to what is stored already. The row is the one the run made at its
+  /// start; `store` rewrites the whole trace when the run ends. A call already stored is left
+  /// alone, so a write that lands after a suspend's `store` changes nothing.
+  let append
+    (traceID : AT.TraceID.T)
+    (batch : Batch)
+    (fns : List<RT.Hash * FnCost>)
+    (loopPasses : System.Collections.Generic.Dictionary<int64, int>)
+    : unit =
+    let traceIdStr = string traceID
+    Sql.executeTransactionSync (
+      eventStatements "INSERT OR IGNORE" traceIdStr batch.calls
+      @ fnStatements traceIdStr fns
+      @ loopStatements traceIdStr loopPasses
+      @ blobStatements traceIdStr batch.blobs
+      // weighed as it goes, so retention sees a run that never gets to its final store
+      @ [ "UPDATE traces SET bytes = bytes + @n WHERE id = @traceId",
+          [ [ "traceId", Sql.string traceIdStr; "n", Sql.int64 batch.weight ] ] ]
+    )
+    |> ignore<List<int>>
+
   let store
     (traceID : AT.TraceID.T)
     (handlerDesc : string)
     (inputVarName : string)
     (inputDval : RT.Dval)
-    /// The blobs the trace captured, one per hash. Kept in `trace_blobs`, with the trace.
+    /// The blobs the input captured, one per hash. Kept in `trace_blobs`, with the trace.
     (blobs : List<string * byte[]>)
-    (events : List<CompletedEvent>)
+    (batch : Batch)
     (fns : List<RT.Hash * FnCost>)
     /// How many times each loop went round, by the lambda's expression id.
     (loopPasses : System.Collections.Generic.Dictionary<int64, int>)
@@ -1042,6 +1331,8 @@ module TraceStorage =
     (durationMs : int64)
     /// The retention caps the pass after this store applies.
     (caps : RT.Tracing.Caps)
+    /// How many of the run's calls are stored already; <param batch> holds the ones after them.
+    (stored : int)
     : unit =
     if TraceDetail.current () = TraceDetail.Off then
       ()
@@ -1053,46 +1344,8 @@ module TraceStorage =
 
       let inputBytes = serializeDval "traces.input_value" inputDval
 
-      // Every result lives in the trace's blobs, once per distinct value, and its row holds
-      // the value's hash. A type check reads the same items and gets the same small answers
-      // over and over, so most rows of a heavy trace share a handful of values.
-      let results = System.Collections.Generic.Dictionary<string, byte[]>()
-      // A by-hash read that found its item is serialized once per hash asked: an item IS its
-      // hash, so a later `Some` for the same hash is the same item. Anything else is serialized
-      // every time, since a `None` can turn into the item later in the run.
-      let foundByAsk = System.Collections.Generic.Dictionary<string, string>()
-      let keep (ev : CompletedEvent) : string =
-        let bytes = serializeDval "trace_fn_calls.result" ev.result
-        let hash = Bytes.sha256Hex bytes
-        results[hash] <- bytes
-        hash
-      let serializedEvents =
-        events
-        |> List.map (fun ev ->
-          let argsBytes = serializeArgs ev.args
-          let hash =
-            match ev.result with
-            | RT.DEnum(_, _, _, "Some", [ _ ]) when
-              Set.contains ev.fnName Redact.fromTheStore
-              ->
-              let ask = ev.fnName + ":" + System.Convert.ToBase64String argsBytes
-              match foundByAsk.TryGetValue ask with
-              | true, hash -> hash
-              | _ ->
-                let hash = keep ev
-                foundByAsk[ask] <- hash
-                hash
-            | _ -> keep ev
-          (ev, argsBytes, hash))
-      let blobs =
-        blobs @ (results |> Seq.map (fun kv -> kv.Key, kv.Value) |> List.ofSeq)
-
-      // Count input, calls and blobs here. The upsert adds the saved CLI input.
-      let weight =
-        int64 inputBytes.Length
-        + (serializedEvents
-           |> List.sumBy (fun (_, a, h) -> int64 a.Length + int64 h.Length))
-        + (blobs |> List.sumBy (fun (_, b) -> int64 b.Length))
+      let serializedEvents = batch.calls
+      let blobs = blobs @ batch.blobs
 
       let accountIDSql =
         match accountID with
@@ -1100,8 +1353,9 @@ module TraceStorage =
         | None -> Sql.dbnull
 
       // DELETE-before-INSERT on trace_fn_calls matches the upsert on traces, so re-running
-      // store for a trace replaces rather than accumulates. Input is stored inline on the row.
-      // account_id is nullable: anonymous / outer-CLI runs leave it NULL.
+      // store for a trace replaces rather than accumulates; with calls stored already, it adds
+      // the rest. Input is stored inline on the row. account_id is nullable: anonymous /
+      // outer-CLI runs leave it NULL.
       //
       // An UPSERT that names only the recorder's own columns, NOT `INSERT OR REPLACE`: the row
       // is usually already there, written by `Traces.create` when the run started, and it
@@ -1114,127 +1368,57 @@ module TraceStorage =
            input_name, input_value, account_id, status, updated, duration_ms, bytes)
          VALUES
           (@id, 0, @handlerDesc, @timestamp,
-           @inputName, @inputValue, @accountId, 'done', @timestamp, @durationMs, @bytes)
+           @inputName, @inputValue, @accountId, 'done', @timestamp, @durationMs, 0)
          ON CONFLICT(id) DO UPDATE SET
            handler_desc = excluded.handler_desc,
            input_name = excluded.input_name,
            input_value = excluded.input_value,
            account_id = excluded.account_id,
            updated = excluded.updated,
-           duration_ms = excluded.duration_ms,
-           bytes = excluded.bytes
-             + COALESCE(
-                 (SELECT LENGTH(CAST(source AS BLOB)) + COALESCE(LENGTH(args), 0)
-                  FROM trace_cli_invocations WHERE trace_id = traces.id),
-                 0)",
+           duration_ms = excluded.duration_ms",
           [ [ "id", Sql.string traceIdStr
               "handlerDesc", Sql.string handlerDesc
               "timestamp", Sql.string timestamp
               "inputName", Sql.string inputVarName
               "inputValue", Sql.bytes inputBytes
               "accountId", accountIDSql
-              "durationMs", Sql.int64 durationMs
-              "bytes", Sql.int64 weight ] ]
+              "durationMs", Sql.int64 durationMs ] ] ]
 
-          "DELETE FROM trace_fn_calls WHERE trace_id = @traceId", [ traceIdParam ]
-          "DELETE FROM trace_loops WHERE trace_id = @traceId", [ traceIdParam ]
-          "DELETE FROM trace_blobs WHERE trace_id = @traceId", [ traceIdParam ] ]
+      let replaced =
+        if stored = 0 then
+          [ "DELETE FROM trace_fn_calls WHERE trace_id = @traceId", [ traceIdParam ]
+            "DELETE FROM trace_loops WHERE trace_id = @traceId", [ traceIdParam ]
+            "DELETE FROM trace_blobs WHERE trace_id = @traceId", [ traceIdParam ] ]
+        else
+          []
 
-      let bytesStmt =
-        match blobs with
-        | [] -> []
-        | _ ->
-          [ "INSERT OR REPLACE INTO trace_blobs (trace_id, hash, bytes)
-             VALUES (@traceId, @hash, @bytes)",
-            blobs
-            |> List.map (fun (hash, bytes) ->
-              [ "traceId", Sql.string traceIdStr
-                "hash", Sql.string hash
-                "bytes", Sql.bytes bytes ]) ]
-
-      // Skip the events INSERT when empty: fumble rejects zero-param-row
-      // prepared statements, hit when a trace errors before any call fires.
-      // The DELETE above still runs.
-      let eventStmt =
-        match events with
-        | [] -> []
-        | _ ->
-          // `parent_call_id` and `lambda_expr_id` stay NULL and `kind` stays 'builtin': the log
-          // is a sequence of impure calls, not a tree of frames. The columns stay because
-          // `08-traces.sql` has merged and is frozen.
-          [ "INSERT INTO trace_fn_calls
-            (trace_id, call_id, parent_call_id, kind, fn_hash,
-             lambda_expr_id, args, result, duration_ms, process_id, seq, ord)
-           VALUES
-            (@traceId, @callId, NULL, 'builtin', @fnHash,
-             NULL, @args, @result, @durationMs, @processId, @seq, @ord)",
-            serializedEvents
-            |> List.map (fun (ev, argsBytes, resultHash) ->
-              [ "traceId", Sql.string traceIdStr
-                "callId", Sql.string ev.callId
-                "fnHash", Sql.string ev.fnName
-                "args", Sql.bytes argsBytes
-                // The hash of the result, which is in `trace_blobs`.
-                "result", Sql.string resultHash
-                "durationMs", Sql.int64 ev.durationMs
-                "processId",
-                (if ev.processId = System.Guid.Empty then
-                   Sql.string ""
-                 else
-                   Sql.string (string ev.processId))
-                "seq", Sql.int64 ev.seq
-                "ord", Sql.int64 ev.ord ]) ]
-
-      // HOW MANY TIMES EACH LOOP WENT ROUND. One row per loop, not per pass.
-      //
-      // This is the whole of what anyone asks of a recorded run's shape, and it is asked for
-      // one reason: a view recomputes values by replaying, so it can only show the passes it
-      // REACHES. Without this a run whose log was capped, or which was suspended mid-loop,
-      // reports "pass 3 of 3" about a loop that went round five times.
-      //
-      // One number per loop rather than a row per frame: the only question anyone asks of a
-      // recorded run's shape is how many times a loop went round, and a row per frame is 8,523
-      // of them for a 2000-iteration loop.
-      let loopStmt =
-        match List.ofSeq loopPasses with
-        | [] -> []
-        | passes ->
-          [ "INSERT OR REPLACE INTO trace_loops (trace_id, call_site, passes)
-             VALUES (@traceId, @callSite, @passes)",
-            passes
-            |> List.map (fun (KeyValue(callSite, n)) ->
-              [ "traceId", Sql.string traceIdStr
-                "callSite", Sql.string (string callSite)
-                "passes", Sql.int64 (int64 n) ]) ]
-
-      // Which functions the run went through (`trace_fns`), by name AND by the hash the run
-      // actually went through, with what it spent in each. `INSERT OR REPLACE`, not IGNORE: a
-      // resume rewrites its trace in place, and its live half may have gone through a newer hash
-      // for a name already there.
-      let micros (ticks : int64) : int64 =
-        int64 (
-          float ticks * 1_000_000.0 / float System.Diagnostics.Stopwatch.Frequency
-        )
-      let fnStmt =
-        match fns with
-        | [] -> []
-        | _ ->
-          [ "INSERT OR REPLACE INTO trace_fns
-               (trace_id, fn_name, fn_hash, calls, total_us, slowest_us)
-             VALUES (@traceId, @fnName, @fnHash, @calls, @totalUs, @slowestUs)",
-            fns
-            |> List.map (fun (hash, cost) ->
-              [ "traceId", Sql.string traceIdStr
-                "fnName",
-                Sql.string (fnNameToSimpleString (RT.FQFnName.Package hash))
-                "fnHash", Sql.string (string hash)
-                "calls", Sql.int64 cost.calls
-                "totalUs", Sql.int64 (micros cost.ticks)
-                "slowestUs", Sql.int64 (micros cost.slowest) ]) ]
+      // What the trace weighs, counted once everything is written, since part of it may have
+      // been written before: input, calls, blobs and the saved CLI input.
+      let weight =
+        [ "UPDATE traces SET bytes = LENGTH(input_value)
+             + (SELECT COALESCE(SUM(LENGTH(args) + LENGTH(result)), 0)
+                FROM trace_fn_calls WHERE trace_id = @traceId)
+             + (SELECT COALESCE(SUM(LENGTH(bytes)), 0)
+                FROM trace_blobs WHERE trace_id = @traceId)
+             + COALESCE(
+                 (SELECT LENGTH(CAST(source AS BLOB)) + COALESCE(LENGTH(args), 0)
+                  FROM trace_cli_invocations WHERE trace_id = @traceId),
+                 0)
+           WHERE id = @traceId",
+          [ traceIdParam ] ]
 
       let _ =
         Sql.executeTransactionSync (
-          baseStatements @ eventStmt @ fnStmt @ loopStmt @ bytesStmt
+          baseStatements
+          @ replaced
+          @ eventStatements
+              (if stored = 0 then "INSERT" else "INSERT OR IGNORE")
+              traceIdStr
+              serializedEvents
+          @ fnStatements traceIdStr fns
+          @ loopStatements traceIdStr loopPasses
+          @ blobStatements traceIdStr blobs
+          @ weight
         )
       TraceRetention.run caps |> ignore<int>
 
@@ -1260,26 +1444,31 @@ let prepareDvalForStorage
     | _ -> promoteBytes dv)
 
 
-/// Walk every captured Dval through [prepareDvalForStorage]. Mutates
-/// `state.events` in place; returns the prepared input dval and the blobs the trace keeps,
-/// one per hash.
+/// Walk every captured Dval through [prepareDvalForStorage]. Mutates <param events> in place;
+/// returns the prepared input dval, the blobs the input keeps, and the blobs each call keeps.
 let private prepareTraceForStorage
   (inputDval : RT.Dval)
   (events : CompletedEvent[])
-  : RT.Dval * List<string * byte[]> =
-  let blobs = System.Collections.Generic.Dictionary<string, byte[]>()
-  let keep (hash : string) (bytes : byte[]) : unit =
-    blobs[hash] <- bytes
-    (())
-  let prep = prepareDvalForStorage keep
-  let preparedInput = prep inputDval
-  for i in 0 .. events.Length - 1 do
-    let ev = events[i]
-    let preparedArgs = ev.args |> List.map prep
-    let preparedResult = prep ev.result
-    events[i] <- { ev with args = preparedArgs; result = preparedResult }
+  : RT.Dval * List<string * byte[]> * List<string * byte[]>[] =
+  let collect () =
+    let blobs = ResizeArray<string * byte[]>()
+    let prep = prepareDvalForStorage (fun hash bytes -> blobs.Add((hash, bytes)))
+    prep, blobs
+  let (prepInput, inputBlobs) = collect ()
+  let preparedInput = prepInput inputDval
+  let captured =
+    events
+    |> Array.mapi (fun i ev ->
+      let (prep, blobs) = collect ()
+      events[i] <-
+        { ev with args = ev.args |> List.map prep; result = prep ev.result }
+      List.ofSeq blobs)
+  (preparedInput, List.ofSeq inputBlobs |> List.distinctBy fst, captured)
 
-  (preparedInput, blobs |> Seq.map (fun kv -> kv.Key, kv.Value) |> List.ofSeq)
+
+/// The bytes the calls may still take: what `maxBytes` leaves after <param written>.
+let private budget (state : TracerState) (written : int64) : int64 =
+  if state.maxBytes = 0L then System.Int64.MaxValue else state.maxBytes - written
 
 
 /// Shared helper: store a trace to SQLite with error handling. Runs
@@ -1293,6 +1482,7 @@ let private storeTrace
   (inputVarName : string)
   (inputDval : RT.Dval)
   (state : TracerState)
+  (stored : int)
   (exeState : RT.ExecutionState)
   : unit =
   // Trace detail OFF must be a true no-op: `prepareTraceForStorage` (below) hashes every captured
@@ -1306,46 +1496,67 @@ let private storeTrace
     use _span = Telemetry.span "trace.store" [ "traceId", traceIdStr ]
     // A copy taken under the lock: a run suspended by Ctrl-C stores while its processes may
     // still be recording, and the copy is what gets prepared and written.
-    let struct (events, dropped, nextSeq, fns, loopPasses) =
+    let struct (events, dropped, nextSeq, fns, loopPasses, written) =
       lock state.sync (fun () ->
-        struct (state.events.ToArray(),
+        struct (state.events.GetRange(stored, state.events.Count - stored).ToArray(),
                 state.dropped,
                 state.nextSeq,
                 addedUpByFunction state.fns,
-                System.Collections.Generic.Dictionary(state.loopPasses)))
-    if dropped > 0 then
-      Telemetry.event
-        "trace.truncated"
-        [ "kept", string events.Length; "dropped", string dropped ]
+                System.Collections.Generic.Dictionary(state.loopPasses),
+                (if stored = 0 then 0L else state.written)))
     try
-      let (preparedInput, blobs) = prepareTraceForStorage inputDval events
+      let (preparedInput, blobs, captured) = prepareTraceForStorage inputDval events
+      let batch = TraceStorage.serializeEvents (budget state written) events captured
+      let cut = events.Length - batch.calls.Length
+      let missed = dropped + cut
+      if missed > 0 then
+        Telemetry.event
+          "trace.truncated"
+          [ "kept", string batch.calls.Length; "dropped", string missed ]
+      // A truncated trace carries a final marker row rather than just ending. Without it the trace
+      // reads as complete, and "the call I'm looking for isn't here" is indistinguishable from "it
+      // never happened" -- which is the one thing a debugging aid must never be ambiguous about.
+      let batch : TraceStorage.Batch =
+        if missed = 0 then
+          batch
+        else
+          let why =
+            if cut > 0 || state.full then
+              $"over trace.maxMb {state.maxBytes / (1024L * 1024L)}"
+            else
+              $"cap {state.maxEvents}, raise with DARK_CONFIG_TRACE_MAX_EVENTS"
+          let marker =
+            TraceStorage.serializeEvents
+              System.Int64.MaxValue
+              [| { callId = newCallId ()
+                   fnName =
+                     $"trace truncated: {missed} further calls not recorded ({why})"
+                   args = []
+                   result = RT.DUnit
+                   durationMs = 0L
+                   processId = System.Guid.Empty
+                   seq = nextSeq
+                   ord = -1L } |]
+              [| [] |]
+          { calls = batch.calls @ marker.calls
+            blobs = batch.blobs @ marker.blobs
+            weight = batch.weight + marker.weight }
       TraceStorage.store
         traceID
         handlerDesc
         inputVarName
         preparedInput
         blobs
-        // A truncated trace carries a final marker row rather than just ending. Without it the trace
-        // reads as complete, and "the call I'm looking for isn't here" is indistinguishable from "it
-        // never happened" -- which is the one thing a debugging aid must never be ambiguous about.
-        (if dropped > 0 then
-           (List.ofArray events)
-           @ [ { callId = newCallId ()
-                 fnName =
-                   $"trace truncated: {dropped} further calls not recorded (cap {state.maxEvents}, raise with DARK_CONFIG_TRACE_MAX_EVENTS)"
-                 args = []
-                 result = RT.DUnit
-                 durationMs = 0L
-                 processId = System.Guid.Empty
-                 seq = nextSeq
-                 ord = -1L } ]
-         else
-           List.ofArray events)
+        batch
         fns
         loopPasses
         exeState.accountID
         state.elapsed.ElapsedMilliseconds
         caps
+        stored
+      lock state.sync (fun () ->
+        state.written <- written + batch.weight
+        if cut > 0 then state.full <- true)
     with ex ->
       let inner =
         match ex.InnerException with
@@ -1360,6 +1571,48 @@ let private storeTrace
           "message", ex.Message ]
 
 
+/// Write what <param state> has recorded from call <param from> on, beside what is stored,
+/// a thousand calls at a time, so a full log is never copied and serialized at once. Answers
+/// where the next write starts. A failed write is reported and retried next time. Once the
+/// trace is full nothing more is written, and the run's last store marks it truncated.
+let private flushSoFar
+  (traceID : AT.TraceID.T)
+  (state : TracerState)
+  (from : int)
+  : int =
+  let upTo = lock state.sync (fun () -> state.events.Count)
+  let rec write (from : int) : int =
+    if from >= upTo || state.full then
+      from
+    else
+      let struct (events, fns, loopPasses, written) =
+        lock state.sync (fun () ->
+          struct (state.events.GetRange(from, min 1000 (upTo - from)).ToArray(),
+                  addedUpByFunction state.fns,
+                  System.Collections.Generic.Dictionary(state.loopPasses),
+                  state.written))
+      let result =
+        try
+          let (_, _, captured) = prepareTraceForStorage RT.DUnit events
+          let batch =
+            TraceStorage.serializeEvents (budget state written) events captured
+          TraceStorage.append traceID batch fns loopPasses
+          lock state.sync (fun () ->
+            state.written <- state.written + batch.weight
+            if batch.calls.Length < events.Length then state.full <- true)
+          Ok batch.calls.Length
+        with ex ->
+          Error ex
+      match result with
+      | Ok kept -> write (from + kept)
+      | Error ex ->
+        Telemetry.event
+          "trace.flushFailed"
+          [ "traceId", string traceID; "message", ex.Message ]
+        from
+  write from
+
+
 let createCliTracer
   (caps : RT.Tracing.Caps)
   (traceID : AT.TraceID.T)
@@ -1367,7 +1620,7 @@ let createCliTracer
   (inputVarName : string)
   (inputDval : RT.Dval)
   : T =
-  let state = newState caps.maxEvents ""
+  let state = newState caps ""
 
   // With detail off, collect nothing. `storeTrace` refuses to write in that case, so installing the
   // hooks anyway means building an event per frame and holding every argument and result alive for the
@@ -1378,13 +1631,16 @@ let createCliTracer
   if TraceDetail.current () = TraceDetail.Off then
     { enabled = false
       executionTracing = Exe.noTracing
-      storeTraceResults = fun _ -> () }
+      storeTraceResults = fun _ -> ()
+      flushSoFar = fun from -> from
+      storeAfter = fun _ _ -> () }
   else
     { enabled = true
       executionTracing = executionTracingFor state System.Guid.Empty
       storeTraceResults =
-        fun exeState ->
-          storeTrace caps traceID description inputVarName inputDval state exeState }
+        storeTrace caps traceID description inputVarName inputDval state 0
+      flushSoFar = flushSoFar traceID state
+      storeAfter = storeTrace caps traceID description inputVarName inputDval state }
 
 
 /// A CLI tracer that replays a stored log: every effectful call whose `(process, ordinal)` the
@@ -1406,8 +1662,7 @@ let createReplayTracer
   (inputDval : RT.Dval)
   (log : List<System.Guid * int64 * RT.Tracing.ReplayStep * RecordedCall>)
   : T =
-  let state =
-    newState caps.maxEvents ((string (AT.TraceID.toUUID traceID)).Substring(0, 8))
+  let state = newState caps ((string (AT.TraceID.toUUID traceID)).Substring(0, 8))
   // Each recorded spawn's child, by the process that spawned it and the spawn's ordinal.
   let spawnedAt =
     log
@@ -1467,8 +1722,12 @@ let createReplayTracer
       { executionTracingFor state System.Guid.Empty with
           forProcess = tracingFor System.Guid.Empty }
     storeTraceResults =
-      fun exeState ->
-        storeTrace caps traceID description inputVarName inputDval state exeState }
+      storeTrace caps traceID description inputVarName inputDval state 0
+    // A resume's stored log is the recorded run's until the resume ends and rewrites it, so
+    // nothing is added to it on the way.
+    flushSoFar = fun from -> from
+    storeAfter =
+      fun _ -> storeTrace caps traceID description inputVarName inputDval state 0 }
 
 
 /// One frame the replay walked: what made it, what it runs, and what it was given.
@@ -1547,6 +1806,9 @@ let createViewTracer
   /// This is how one in the middle of a long loop is reached: the view runs again asking for
   /// it. Empty for an ordinary view.
   (focus : List<struct (int64 * int)>)
+  /// False while the run is still going, or when it stopped before it could say: its log is
+  /// only the part written so far, so a call past its end has not happened yet.
+  (logIsWhole : bool)
   : T =
   // Every recorded result for a key, in the order it was recorded, rather than just the last.
   //
@@ -1561,6 +1823,9 @@ let createViewTracer
   // When the queue runs out the last recorded value is served again. That is the old behaviour,
   // kept deliberately: replaying against code that now calls something more times than the
   // recording did should degrade to a repeated value rather than stop the whole view.
+  //
+  // Not for a log that is not whole. There a missing answer means the run had not got that far,
+  // and serving the last one again spins a loop that polls an effect forever.
   let answers =
     System.Collections.Generic.Dictionary<string, System.Collections.Generic.Queue<RT.Dval>>()
   let lastAnswer = System.Collections.Generic.Dictionary<string, RT.Dval>()
@@ -1613,8 +1878,11 @@ let createViewTracer
           // Either the code now makes this call more often than the recording did, or it never
           // made it at all. The first degrades to the last recorded value; the second has no
           // answer and the view stops there and says which call stopped it.
-          Lookup.tryFindV key lastAnswer
-          |> ValueOption.map RT.Tracing.ReplayStep.Serve)
+          if logIsWhole then
+            Lookup.tryFindV key lastAnswer
+            |> ValueOption.map RT.Tracing.ReplayStep.Serve
+          else
+            ValueNone)
 
   // Which iterations of one call site keep their values: the first few and the last few.
   //
@@ -1782,4 +2050,6 @@ let createViewTracer
   // its own, and what makes the store a no-op.
   { enabled = false
     storeTraceResults = fun _ -> ()
+    flushSoFar = fun from -> from
+    storeAfter = fun _ _ -> ()
     executionTracing = viewTracing () }

@@ -134,18 +134,18 @@ test unknownPartsAreNamed = Instance.withInstance(fun i ->
 // `Stdlib.inspect`, and that lists, tuples and Unit have no `Display`. If that changes, the
 // sentence needs changing.
 test displayAdviceHolds = Instance.withInstance(fun i ->
-  let (code, out) = Instance.ran(i, [ "eval", "Stdlib.display([1, 2])" ])
+  let (code, out) =
+    Instance.ran(i, [ "--no-trace", "eval", "Stdlib.display([1, 2])" ])
+
   Stdlib.Test.all(
     [ Instance.exitedWith(code, 1, "a list has no Display")
       Stdlib.String.trim(out)
       |> Stdlib.Test.equal(
         "Error: List<Int64> has no implementation of Darklang.Stdlib.Display. Write `impl Display for List<Int64> = ...`, or run `dark impls Display` to see which types do. `Stdlib.inspect` shows any value")
 
-      Stdlib.display(Stdlib.Option.Option.Some(3))
-      |> Stdlib.Test.equal("Some(3)")
+      Stdlib.display(Some(3)) |> Stdlib.Test.equal("Some(3)")
 
-      Stdlib.display<Result<Int64, String>>(Stdlib.Result.Result.Ok(3))
-      |> Stdlib.Test.equal("Ok(3)")
+      Stdlib.display<Result<Int64, String>>(Ok(3)) |> Stdlib.Test.equal("Ok(3)")
 
       Stdlib.inspect([ 1, 2 ]) |> Stdlib.Test.equal("[1, 2]")
 
@@ -171,7 +171,6 @@ test listedFunctionsExist =
       "Stdlib.Float64.round"
       "Stdlib.String.fromChar"
       "Stdlib.Json.serialize"
-      "Stdlib.List.parallelMap"
       "Stdlib.Int64.random"
       "Stdlib.Cli.Posix.sleep"
       "Stdlib.DateTime.now"
@@ -197,3 +196,15 @@ test listedFunctionsExist =
         Stdlib.Test.expect(
           Stdlib.List.all(names, fun n -> Stdlib.String.contains(page, n)),
           "the page names each one") ]))
+
+
+test unknownTopicSuggestsTheNearest =
+  let near = fun name ->
+    Cli.Docs.Command.Topics.near(Cli.Docs.Command.Topics.allTopics(), name)
+
+  Stdlib.Test.all(
+    [ near("recrods") |> Stdlib.Test.equal([ "records" ])
+      near("sytnax") |> Stdlib.Test.equal([ "syntax" ])
+      near("for-ia") |> Stdlib.Test.equal([ "for-ai" ])
+      near("HttpClient") |> Stdlib.Test.equal([ "http-client" ])
+      near("zzzzzz") |> Stdlib.Test.equal([]) ])

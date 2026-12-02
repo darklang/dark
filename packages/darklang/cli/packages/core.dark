@@ -65,7 +65,7 @@ let formatLocation(location: PackageLocation): String =
 /// attached to the front; both come off, leading ones only, since the `=` in
 /// `(x: Int64) : Int64 = x` is the body's. A lone `-` reads stdin, so the separate
 /// argument has to go first. A lone argument naming a file that exists reads the
-/// file, the way `module` does; a definition is never one token, so the two cannot
+/// file, the way `import` does; a definition is never one token, so the two cannot
 /// be confused.
 let definitionFromArgs(args: List<String>): Result<String, String> =
   let withoutSeparator =
@@ -78,42 +78,46 @@ let definitionFromArgs(args: List<String>): Result<String, String> =
   // A file, when the one argument could be one: a declaration has spaces, a path here does
   // not, and asking the host about a declaration-shaped "path" that is longer than a file
   // name may fail closed (the link check treats what it cannot inspect as a link).
-  | [path] when if Stdlib.String.contains(path, " ") then false else Stdlib.Cli.File.exists(path) ->
+  | [path]
+    when if Stdlib.String.contains(path, " ") then
+           false
+         else
+           Stdlib.Cli.File.exists(path) ->
     match Stdlib.Cli.File.readText(path) with
-    | Ok(source) -> Result.Ok(source)
-    | Error(_) -> Result.Ok(path)
+    | Ok(source) -> Ok(source)
+    | Error(_) -> Ok(path)
   | parts ->
     let joined = Stdlib.String.join(parts, " ") |> Stdlib.String.trim
     if Stdlib.String.startsWith(joined, "=") then
-      Result.Ok(Stdlib.String.dropFirst(joined, 1) |> Stdlib.String.trim)
+      Ok(Stdlib.String.dropFirst(joined, 1) |> Stdlib.String.trim)
     else
-      Result.Ok(joined)
+      Ok(joined)
 
 
 /// <fn definitionFromArgs>, and the text of a `--description <text>` among <param args>: the doc
 /// `fn`, `type`, `val`, `trait` and `test add` give what they save.
 let definitionAndDescription(args: List<String>): Result<(String * Option<String>), String> =
   match takeDescription(args) with
-  | Error(message) -> Result.Error(message)
+  | Error(message) -> Error(message)
   | Ok((description, rest)) ->
     match definitionFromArgs(rest) with
-    | Error(message) -> Result.Error(message)
-    | Ok(definition) -> Result.Ok((definition, description))
+    | Error(message) -> Error(message)
+    | Ok(definition) -> Ok((definition, description))
 
 
 /// The last `--description <text>` in <param args>, and the arguments without it.
 let takeDescription(args: List<String>): Result<(Option<String> * List<String>), String> =
   match args with
-  | [] -> Result.Ok((Option.None, []))
-  | ["--description"] -> Result.Error("`--description` needs a value.")
+  | [] -> Ok((None, []))
+  | ["--description"] -> Error("`--description` needs a value.")
   | ["--description", text, ...rest] ->
     match takeDescription(rest) with
-    | Ok((None, others)) -> Result.Ok((Option.Some(Stdlib.String.trim(text)), others))
+    | Ok((None, others)) -> Ok((Some(Stdlib.String.trim(text)), others))
     | other -> other
   | [arg, ...rest] ->
     match takeDescription(rest) with
-    | Ok((description, others)) -> Result.Ok((description, Stdlib.List.prepend(others, arg)))
-    | Error(message) -> Result.Error(message)
+    | Ok((description, others)) -> Ok((description, Stdlib.List.prepend(others, arg)))
+    | Error(message) -> Error(message)
 
 
 /// Where the code of <param definition> starts: past blank lines and `//` comment lines, so a
@@ -171,21 +175,19 @@ let authoredDocs(
   ops
   |> Stdlib.List.filterMap(fun op ->
     match op with
-    | AddFn(fn) -> Option.Some(docsOfFn(fn))
-    | AddType(t) -> Option.Some(docsOfType(t))
-    | AddValue(v) -> Option.Some([ (LanguageTools.ProgramTypes.DocPart.WholeItem, v.description) ])
+    | AddFn(fn) -> Some(docsOfFn(fn))
+    | AddType(t) -> Some(docsOfType(t))
+    | AddValue(v) -> Some([ (LanguageTools.ProgramTypes.DocPart.WholeItem, v.description) ])
     | AddTrait(t) ->
-      Option.Some(
+      Some(
         Stdlib.List.prepend(
           t.methods
           |> Stdlib.List.map(fun m ->
             (LanguageTools.ProgramTypes.DocPart.RecordField(m.name), m.description)),
           (LanguageTools.ProgramTypes.DocPart.WholeItem, t.description)))
-    | AddTraitImpl(i) ->
-      Option.Some([ (LanguageTools.ProgramTypes.DocPart.WholeItem, i.description) ])
-    | AddTest(test) ->
-      Option.Some([ (LanguageTools.ProgramTypes.DocPart.WholeItem, test.description) ])
-    | _ -> Option.None)
+    | AddTraitImpl(i) -> Some([ (LanguageTools.ProgramTypes.DocPart.WholeItem, i.description) ])
+    | AddTest(test) -> Some([ (LanguageTools.ProgramTypes.DocPart.WholeItem, test.description) ])
+    | _ -> None)
   |> Stdlib.List.flatten
 
 
@@ -272,28 +274,23 @@ let updateDocsThatChanged(
       let (part, text) = pair
       match docAt(current, part) with
       // A part the declaration does not have is not an edit to anything.
-      | None -> Option.None
+      | None -> None
       | Some(currentText) ->
         if currentText == text then
-          Option.None
+          None
         // Silence is not a statement that the existing words are wrong. Clearing a doc is sayable
         // (the op takes an empty text), just not by omitting one.
         else if text == "" then
-          Option.None
+          None
         else
           let previous =
             if currentText == "" then
-              Option.None
+              None
             else
-              Option.Some(LanguageTools.ProgramTypes.hashOfText(currentText))
+              Some(LanguageTools.ProgramTypes.hashOfText(currentText))
 
-          Option.Some(
-            LanguageTools.ProgramTypes.PackageOp.UpdateDoc(
-              location,
-              part,
-              text,
-              previous,
-              Option.None)))
+          Some(
+            LanguageTools.ProgramTypes.PackageOp.UpdateDoc(location, part, text, previous, None)))
 
   if Stdlib.List.isEmpty(updates) then
     false
@@ -309,21 +306,31 @@ let updateDocsThatChanged(
 /// propagated.
 type Committed =
   { isUpdate: Bool
+
     /// Anything happened at all: a new item, a new version, a doc change, or a revert.
     landed: Bool
+
     /// The name went back to a version it held before.
     reverted: Bool
+
     boundHash: LanguageTools.ProgramTypes.Hash
+
     followed: Propagate.Followed
+
     /// The save's own type error, named, if it has one.
     ownIssue: Option<String>
+
     /// The node the issue in <field ownIssue> is about, which may carry where it is.
     ownIssueNode: Option<UInt64>
+
     /// How many issues there are besides the one in <field ownIssue>.
     otherIssues: Int64
+
     /// Another name that already held the version this name now holds.
     sameAs: Option<LanguageTools.ProgramTypes.PackageLocation>
+
     report: LanguageTools.AtRestTypeChecker.Report
+
     unresolvedTraitCalls: List<(String * List<LanguageTools.PackageManager.UnresolvedTraitCall>)> }
 
 
@@ -367,7 +374,7 @@ let commitAuthored(
     let docOnly = isUpdate && Stdlib.Bool.not(movedVersion) && docsChanged
     let sameAs =
       if isUpdate && Stdlib.Bool.not(movedVersion) then
-        Option.None
+        None
       else
         LanguageTools.PackageManager.itemLocations(branchId, kind, boundHash)
         |> Stdlib.List.filter(fun other -> other != location)
@@ -379,7 +386,7 @@ let commitAuthored(
     let reverted =
       isUpdate
       && Stdlib.Bool.not(movedVersion)
-      && Stdlib.List.head(previousHashes) != Option.Some(boundHash)
+      && Stdlib.List.head(previousHashes) != Some(boundHash)
 
     // What actually happened, rather than "Updated" for everything. An edit that lands on the hash
     // it already had and carries no new text saved NOTHING, and re-running the same authoring
@@ -417,10 +424,10 @@ let commitAuthored(
         // left behind, and only the first issue is shown
         let issues = Stdlib.List.concat(report.diagnostics, report.warnings)
         match issues with
-        | [] -> Option.Some("it failed the type check")
+        | [] -> Some("it failed the type check")
         | [issue, ...rest] ->
           // The CODE as well as the message. `dark docs traits` names these codes, they are
-          // what somebody searches for, and `dark module` prints them through
+          // what somebody searches for, and `dark import` prints them through
           // `AtRestCheck.printSaveReport`, so a `fn` or an `impl` dropping them made the two
           // paths disagree about what a refused save says. It costs one bracketed word on a
           // line that already exists, so the save is still two lines.
@@ -432,12 +439,14 @@ let commitAuthored(
               branchId,
               issue,
               PrettyPrinter.ProgramTypes.PackageLocation.packageLocation,
-              LanguageTools.AtRestTypeChecker.issueToStringWith(
-                (fun hash -> AtRestCheck.customTypeName(branchId, hash)),
+              AtRestCheck.issueMessage(
+                branchId,
+                Stdlib.List.prepend(location.modules, location.owner),
+                [],
                 issue))
 
-          Option.Some(first)
-      | _ -> Option.None
+          Some(first)
+      | _ -> None
 
     let ownIssueNode =
       match report.verdict with
@@ -445,7 +454,7 @@ let commitAuthored(
         Stdlib.List.concat(report.diagnostics, report.warnings)
         |> Stdlib.List.head
         |> Stdlib.Option.andThen(fun issue -> issue.nodeId)
-      | _ -> Option.None
+      | _ -> None
 
     let otherIssues =
       match report.verdict with
@@ -454,7 +463,7 @@ let commitAuthored(
         if all > 1 then all - 1 else 0
       | _ -> 0
 
-    Result.Ok(
+    Ok(
       Committed
         { isUpdate = isUpdate
           landed = landed
@@ -467,7 +476,7 @@ let commitAuthored(
           sameAs = sameAs
           report = report
           unresolvedTraitCalls = authored.unresolvedTraitCalls })
-  | Error(msg) -> Result.Error(msg)
+  | Error(msg) -> Error(msg)
 
 
 /// What `fn`, `type`, `val` and `trait` share before saving: resolve <param locationStr>, parse the
@@ -486,7 +495,10 @@ let authorInline(
       LanguageTools.WrittenTypes.SourceFile.SourceFileDeclaration) ->
     Option<AppState>)
   : AppState =
-  match Location.parseRelativeTo(state.packageData.currentLocation, locationStr) with
+  match Location.parseFrom(
+          state.currentBranchId,
+          state.packageData.currentLocation,
+          locationStr) with
   | Error(msg) ->
     printErr($"Invalid location: {msg}")
     failed(state)
@@ -498,12 +510,12 @@ let authorInline(
       match tree with
       | Some(SourceFile(sourceFile)) ->
         if Errors.reportParseErrors(diagnostics) || Errors.reportTrailing(sourceFile) then
-          Option.Some(failed(state))
+          Some(failed(state))
         else
           match sourceFile.declarations with
           | [declaration] -> save(location, declaration)
-          | _ -> Option.None
-      | None -> Option.None
+          | _ -> None
+      | None -> None
 
     match saved with
     | Some(result) -> result
@@ -519,7 +531,7 @@ let deprecatedHashBeforeSave(
   kind: LanguageTools.ProgramTypes.ItemKind)
   : Option<LanguageTools.ProgramTypes.Hash> =
   match SCM.Propagation.hashOn(branchId, location, kind) with
-  | None -> Option.None
+  | None -> None
   | Some(hash) ->
     LanguageTools.PackageManager.currentDeprecation(branchId, location, hash, kind)
     |> Stdlib.Option.map(fun _ -> hash)
@@ -534,98 +546,27 @@ let deprecationSaveNote(
   : Option<(Bool * String)> =
   let name = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location)
   match SCM.Propagation.hashOn(branchId, location, kind) with
-  | None -> Option.None
+  | None -> None
   | Some(current) ->
     let unchanged = current == previous
     match LanguageTools.PackageManager.currentDeprecation(branchId, location, current, kind) with
     | Some(_) ->
       let status = if unchanged then "unchanged and still deprecated" else "still deprecated"
-      Option.Some((unchanged, $"{name} is {status}. Use `dark restore {name}` to reactivate it."))
+      Some((unchanged, $"{name} is {status}. Use `dark restore {name}` to reactivate it."))
     | None when Stdlib.Bool.not(unchanged) ->
-      Option.Some((false, $"The new definition of {name} is active."))
-    | _ -> Option.None
-
-
-/// Whether <param given> holds <param stored> as written, at any one indent. Trailing spaces and
-/// blank lines don't count.
-let holdsAsWritten(given: String, stored: String): Bool =
-  let lines(text: String): List<String> =
-    Stdlib.String.split(text, "\n")
-    |> Stdlib.List.map(Stdlib.String.trimEnd)
-    |> Stdlib.List.filter(fun line -> line != "")
-
-  let givenText = "\n" + Stdlib.String.join(lines(given), "\n") + "\n"
-  let storedLines = lines(stored)
-  match Stdlib.List.head(storedLines) with
-  | None -> true
-  | Some(first) ->
-    lines(given)
-    |> Stdlib.List.any(fun line ->
-      let indent = Stdlib.String.dropLast(line, Stdlib.String.length(Stdlib.String.trimStart(line)))
-      Stdlib.String.trimStart(line) == first
-      && Stdlib.String.contains(
-        givenText,
-        "\n"
-        + (storedLines
-           |> Stdlib.List.map(fun l -> indent + l)
-           |> Stdlib.String.join("\n"))
-        + "\n"))
-
-
-/// Declarations as one source, each under the submodule path it is paired with, one `module`
-/// block per submodule.
-let inModules(entries: List<(List<String> * String)>): String =
-  // (submodule, entries below it), or (None, a declaration here), in order of first mention
-  entries
-  |> Stdlib.List.fold([], fun(groups, (path, text)) ->
-    match path with
-    | [] -> Stdlib.List.append(groups, (Option.None, [ ([], text) ]))
-    | [name, ...rest] ->
-      if Stdlib.List.any(groups, fun((g, _)) -> g == Option.Some(name)) then
-        groups
-        |> Stdlib.List.map(fun((g, inside)) ->
-          if g == Option.Some(name) then
-            (g, Stdlib.List.append(inside, (rest, text)))
-          else
-            (g, inside))
-      else
-        Stdlib.List.append(groups, (Option.Some(name), [ (rest, text) ])))
-  |> Stdlib.List.map(fun((g, inside)) ->
-    match g, inside with
-    | Some(name), _ ->
-      let body =
-        Stdlib.String.split(inModules(inside), "\n")
-        |> Stdlib.List.map(fun line -> if line == "" then line else "  " + line)
-        |> Stdlib.String.join("\n")
-
-      $"module {name} =\n{body}"
-    | None, [(_, text)] -> text
-    | None, _ -> "")
-  |> Stdlib.String.join("\n\n")
-
-
-/// Print the declarations of <param stored> that the save reformatted from <param given>, so the
-/// next edit can start from them without a `view`. Each comes with the submodule path it sits
-/// in below the saved module, and is printed inside that submodule so it can be sent back.
-let printReformatted(stored: List<(List<String> * String)>, given: String): Unit =
-  match stored |> Stdlib.List.filter(fun((_, s)) -> Stdlib.Bool.not(holdsAsWritten(given, s))) with
-  | [] -> ()
-  | changed ->
-    printQuiet("stored as:")
-    Stdlib.printLine(inModules(changed))
+      Some((false, $"The new definition of {name} is active."))
+    | _ -> None
 
 
 /// Shared tail of the authoring flow: build the name-resolution context, convert the written
 /// declaration, check unresolved names, take the previous hashes, save, report, and repoint
-/// dependents. `kindWord` fills the output lines ("function" | "type" | "value"). <param given> is
-/// the source that was parsed. `convert` answers None to refuse, having said why; nothing is
-/// written, and the command fails.
+/// dependents. `kindWord` fills the output lines ("function" | "type" | "value"). `convert`
+/// answers None to refuse, having said why; nothing is written, and the command fails.
 let saveAuthored(
   state: AppState,
   location: LanguageTools.ProgramTypes.PackageLocation,
   kind: LanguageTools.ProgramTypes.ItemKind,
   kindWord: String,
-  given: String,
   firstLineShift: Int64,
   convert:
     LanguageTools.NameResolver.NRContext ->
@@ -693,7 +634,7 @@ let saveAuthored(
             | None -> ""
 
           Stdlib.printLine($"{glyph} {action} {kindWord} {fullPath}{alsoNamed}")
-        else if deprecationNote == Option.None then
+        else if deprecationNote == None then
           Stdlib.printLine(
             Stdlib.Cli.UI.Colors.hint($"= {kindWord} {fullPath} is unchanged; nothing was saved"))
 
@@ -708,7 +649,7 @@ let saveAuthored(
         |> Stdlib.Option.toList
         |> Stdlib.List.iter(fun((_, message)) -> Stdlib.printLine(message))
 
-        let sourceShift = Stdlib.UInt64.fromInt64(firstLineShift) |> Stdlib.Option.withDefault(0u64)
+        let sourceShift = Stdlib.UInt64.fromInt64(firstLineShift) |> Stdlib.Option.withDefault(0)
         AtRestCheck.printUnresolvedTraitCalls(committed.unresolvedTraitCalls, sourceShift)
         match ownIssue with
         | Some(why) ->
@@ -729,18 +670,6 @@ let saveAuthored(
         | None -> ()
 
         Propagate.printFollowed(followed)
-        if landed then
-          View.moduleDecl(
-            state.currentBranchId,
-            Stdlib.List.prepend(location.modules, location.owner),
-            kind,
-            location.name)
-          |> Stdlib.Option.toList
-          |> Stdlib.List.map(fun text -> ([], text))
-          |> printReformatted(given)
-        else
-          ()
-
         if Stdlib.Option.isSome(ownIssue) then failed(state) else state
       | Error(msg) ->
         let fullPath = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location)

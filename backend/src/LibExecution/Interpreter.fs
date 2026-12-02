@@ -800,9 +800,14 @@ let inline private takeFrame
   : CallFrame =
   let pool = vm.framePool
   let free = if registerCount < pool.Count then pool[registerCount] else null
+  let depth =
+    match parent with
+    | ValueSome(struct (p, _, _)) -> p.depth + 1
+    | ValueNone -> 0
   if not (isNull free) && free.Count > 0 then
     let f = free.Pop()
     f.id <- id
+    f.depth <- depth
     f.parent <- parent
     f.executionPoint <- executionPoint
     f.access <- access
@@ -818,6 +823,7 @@ let inline private takeFrame
     f
   else
     { id = id
+      depth = depth
       parent = parent
       executionPoint = executionPoint
       access = access
@@ -885,17 +891,18 @@ let takeFrameId (vm : VMState) : uuid = nextFrameId vm
 /// up from 1 and root frames are random.
 let private wholeRun = System.Guid.Empty
 
+/// Whether the frame <param id>, pushed at <param depth>, is still on the stack. One
+/// lookup in `VMState.stackAt`, so the check costs the same however deep the stack is.
+let private onStackAt (vm : VMState) (depth : int) (id : uuid) : bool =
+  depth <= vm.currentFrame.depth
+  && depth < vm.stackAt.Length
+  && vm.stackAt[depth].id.Equals id
+
 /// Whether the fn that set up this check is still running. Once it returns, its
 /// types no longer apply, so a lambda kept and called later is not checked.
-let rec private onStack (frame : CallFrame) (id : uuid) : bool =
-  frame.id.Equals id
-  || (match frame.parent with
-      | ValueSome(struct (parent, _, _)) -> onStack parent id
-      | ValueNone -> false)
-
 let inline private isLive (vm : VMState) (x : LambdaReturnExpectation) : bool =
   x.runId = vm.runId
-  && (x.frameId = wholeRun || onStack vm.currentFrame x.frameId)
+  && (x.frameId = wholeRun || onStackAt vm x.frameDepth x.frameId)
 
 /// Drops the checks whose fn has already returned, and gives back the rest.
 let rec private liveExpectation
@@ -1041,6 +1048,7 @@ let private expectLambdaReturns
   (args : Dval[])
   (tst : TypeSymbolTable)
   (frameId : uuid)
+  (frameDepth : int)
   : unit =
   // A callback that takes too many arguments needs no check here: in
   // `List.filter(xs, fun x y -> true)`, filter passes one argument and the call
@@ -1064,6 +1072,7 @@ let private expectLambdaReturns
             typeSymbolTable = tst
             runId = vm.runId
             frameId = frameId
+            frameDepth = frameDepth
             outer = liveExpectation vm l.expectedReturn }
         args[i] <- DApplicable(AppLambda { l with expectedReturn = ValueSome e })
       | _ -> ()
@@ -1394,27 +1403,67 @@ let private isLogged (fn : BuiltInFn) : bool =
         ))
 
 
-/// What a spread chunk may not call (`ExecutionState.spreadChild`), and so what makes a callable
-/// impure for a list op deciding whether to spread it: anything that takes an effect ordinal, and
-/// the three awaits. Those are not logged but are order-sensitive all the same: an answer is
-/// TAKEN once its row has gone (`Scheduler.TakeResult`), so two elements awaiting one handle
-/// would swap which of them finds it gone.
+/// A read of the package store and nothing else. A spread chunk may make it: the spread checks
+/// that the store did not change under its chunks (`Spread`), so a chunk reads what a serial run
+/// would. Files, the environment and HTTP have no such check, so their reads stay refused.
+let readsStoreOnly (fn : BuiltInFn) : bool =
+  Set.contains Effects.Effect.PackageRead fn.callEffects
+  && Set.forall
+    (fun e -> e = Effects.Effect.PackageRead || e = Effects.Effect.Raise)
+    fn.callEffects
+
+/// Logged calls whose answer is fixed for the life of the process, so a chunk may make them
+/// whenever it likes: the host's builtin tables, and a sort that may apply a person's `Compare`
+/// (whose own calls are refused or allowed on their own).
+let private fixedForProcess : Set<string> =
+  set [ "getBuiltinFn"; "getAllBuiltinFns"; "getAllBuiltinValues"; "listSort" ]
+
+/// What a spread chunk may not call (`ExecutionState.computeOnly`), and so what makes a callable
+/// impure for a list op deciding whether to spread it: anything that takes an effect ordinal but a
+/// store read, and the three awaits. Those are not logged but are order-sensitive all the same:
+/// an answer is TAKEN once its row has gone (`Scheduler.TakeResult`), so two elements awaiting
+/// one handle would swap which of them finds it gone.
 ///
 /// One rule for both the refusal and the prediction (`Spread`, `LibDB.PackagePermissions.purity`),
 /// so the two cannot disagree. Not `callEffects`: that is about permission, this is about order.
 let spreadRefuses (fn : BuiltInFn) : bool =
-  isLogged fn || Set.contains fn.name.name awaitsElsewhere
+  (isLogged fn && not (readsStoreOnly fn))
+  || Set.contains fn.name.name awaitsElsewhere
+
+/// Whether a process that may only compute refuses this call. A store read is made only in a
+/// chunk that can check the store, and only when the policy already allows it: a chunk asks
+/// nothing and records no denial, so the serial run does that, once.
+let private refusedComputing
+  (exeState : ExecutionState)
+  (vm : VMState)
+  (fn : BuiltInFn)
+  : bool =
+  match exeState.computeOnly with
+  | ComputeOnly.No -> false
+  | ComputeOnly.Yes -> spreadRefuses fn || readsStoreOnly fn
+  | ComputeOnly.WithStoreReads snapshot ->
+    (spreadRefuses fn && not (Set.contains fn.name.name fixedForProcess))
+    || (readsStoreOnly fn
+        && not (
+          PermissionCheck.allowsBuiltinEffects
+            exeState
+            vm
+            fn.callEffects
+            fn.name.name
+          && (snapshot.Force() |> ignore<int64>
+              true)
+        ))
 
 
 /// A builtin for which every check `invokeBuiltin` makes before the body is known to pass: no
 /// effects (nothing to permit), not `Impure` (nothing to stop in a test runner), nothing a spread
 /// child refuses, and so nothing logged (no effect ordinal, nothing a view or a replay answers).
-/// Also no type variables and no callback, so a call needs no type bindings and no callback check.
-/// Most of the standard library, `String.length` and the like. Worked out once per forwarder
+/// Also no explicit type params and no callback, so a call needs no callback check, and any type
+/// variable it has is its own, bound from its arguments (`List.getAt`'s `'a`). Most of the standard
+/// library, `String.length` and the like. Worked out once per forwarder
 /// (`PackageFnCallData.plainPure`).
 let private isPlainPure (fn : BuiltInFn) : bool =
   List.isEmpty fn.typeParams
-  && not (FreeTVars.builtinHasAny fn)
   && not (hasFnParam fn.parameters)
   && not (Effects.performsAny fn.callEffects)
   && fn.previewable <> Impure
@@ -1822,10 +1871,11 @@ let private invokeBuiltinAuthorized
     else
       0L
   if not plainPure then
-    // A spread child computes and nothing else. Anything that would take an effect ordinal stops
-    // it here, before the permission check (so no denial is recorded) and before the call; the
-    // spreader sees the failure and runs this part again in the original process, in order.
-    if exeState.spreadChild && spreadRefuses fn then
+    // A spread child computes, and reads the store if it is a chunk that can. Anything else that
+    // would take an effect ordinal stops it here, before the permission check (so no denial is
+    // recorded) and before the call; the spreader sees the failure and runs this part again in
+    // the original process, in order.
+    if refusedComputing exeState vm fn then
       RTE.Applications.EffectWhereOnlyComputing(FQFnName.Builtin fn.name)
       |> RTE.Apply
       |> raiseRTE
@@ -1927,6 +1977,12 @@ let private invokeBuiltinAuthorized
         body
 
     match body with
+    // A chunk's read that has to wait would be a read in flight, which belongs to the spreading
+    // process: the chunk stops, and the serial run makes the read there.
+    | Pending.Wait _ when exeState.computeOnly.Limits && readsStoreOnly fn ->
+      RTE.Applications.EffectWhereOnlyComputing(FQFnName.Builtin fn.name)
+      |> RTE.Apply
+      |> raiseRTE
     | Pending.Wait t ->
       let owns = not (callReadsOnly fn allArgs)
       // `allArgs` is the frame's reused argument buffer. A read handed back as a promise lets the
@@ -1982,7 +2038,7 @@ let private invokeBuiltin exeState vm fn tst typeArgs allArgs plainPure =
   match exeState.requestPermission with
   | _ when
     exeState.requestPermission.IsNone
-    || exeState.spreadChild
+    || exeState.computeOnly.Limits
     || exeState.test.inRunner
     || not (Set.exists (fun e -> not (Effects.isScoped e)) fn.callEffects)
     ->
@@ -2040,6 +2096,7 @@ let private completeBuiltin
             allArgs
             tst
             vm.currentFrame.id
+            vm.currentFrame.depth
     | _ -> ()
     invokeBuiltin exeState vm fn tst ctx.typeArgs allArgs false
 
@@ -2698,6 +2755,64 @@ let private quickOpsFor (instrData : InstrData) : QuickOp[] =
       (quicken generation instrData.instructions).Ops
 
 
+/// The plain pure builtins (`isPlainPure`) <param instrs> call by name with nothing bound before
+/// (`tryCallDirect`'s conditions), each at its `Apply`'s index, as `tryCallPlainBuiltin` would
+/// find it in <param builtins>. Empty when there are none.
+let private directCalls
+  (builtins : Dictionary<FQFnName.Builtin, BuiltInFn>)
+  (instrs : Instruction array)
+  : DirectCall[] =
+  let callAt (i : int) : DirectCall =
+    if i = 0 then
+      null
+    else
+      match instrs[i - 1], instrs[i] with
+      | LoadVal(fnReg,
+                (DApplicable(AppNamedFn({ name = FQFnName.Builtin b } as fn)) as loaded)),
+        Apply(_, callee, [], args) when
+        callee = fnReg
+        && fn.access.IsNone
+        && List.isEmpty fn.argsSoFar
+        && List.isEmpty fn.typeArgs
+        && List.isEmpty fn.boundImpls
+        && TST.isEmpty fn.typeSymbolTable
+        ->
+        match Lookup.tryFindV b builtins with
+        | ValueSome bi when
+          NEList.length args = List.length bi.parameters && isPlainPure bi
+          ->
+          DirectCall(loaded, bi, builtins)
+        | _ -> null
+      | _ -> null
+  let calls = Array.init instrs.Length callAt
+  if Array.forall isNull calls then Array.empty else calls
+
+
+/// <param t> with each alias in it, at any depth, replaced by what it names. `seen` stops an
+/// alias whose target mentions itself, as a recursive type's field can.
+let rec private withoutAliases
+  (types : Types)
+  (seen : Set<FQTypeName.FQTypeName>)
+  (t : TypeReference)
+  : TypeReference =
+  let inner = withoutAliases types seen
+  match t with
+  | TCustomType({ resolved = Ok name } as written, args) when
+    not (Set.contains name seen)
+    ->
+    match Types.find types name |> Option.map _.definition with
+    | Some(TypeDeclaration.Alias _) ->
+      withoutAliases types (Set.add name seen) (TypeReference.unwrapAlias types t)
+    | _ -> TCustomType(written, List.map inner args)
+  | TCustomType(written, args) -> TCustomType(written, List.map inner args)
+  | TTuple(a, b, rest) -> TTuple(inner a, inner b, List.map inner rest)
+  | TList item -> TList(inner item)
+  | TDict(k, v) -> TDict(inner k, inner v)
+  | TStream item -> TStream(inner item)
+  | TFn(args, ret) -> TFn(NEList.map inner args, inner ret)
+  | other -> other
+
+
 /// Cached data needed to enter a package function. Built once per function to
 /// avoid rebuilding its instructions and permission layers on every call.
 let private packageFnCallData
@@ -2710,6 +2825,20 @@ let private packageFnCallData
   else
     let instructions = List.toArray fn.body.instructions
     let thinWrapper = thinWrapperOf exeState fn
+    let paramList = FreeTVars.paramsOfPackage fn
+    // The parameters that take a callback. A named type, like `Check`, may be an
+    // alias of a function type.
+    let fnParams =
+      fn.parameters
+      |> NEList.toList
+      |> List.indexed
+      |> List.choose (fun (i, p) ->
+        let typ =
+          match p.typ with
+          | TCustomType _ -> TypeReference.unwrapAlias exeState.types p.typ
+          | t -> t
+        callbackParam i p.name typ)
+      |> Array.ofList
     let d : PackageFnCallData =
       { instrData =
           { instructions = instructions
@@ -2717,24 +2846,18 @@ let private packageFnCallData
             // A package function's frame carries the table that maps its instructions back to
             // the expressions they came from.
             symbols = fn.symbols
-            quick = quicken (PackageRefs.currentGeneration ()) instructions }
+            quick = quicken (PackageRefs.currentGeneration ()) instructions
+            directCalls = directCalls exeState.fns.builtIn instructions }
         policy = { owner = null; name = None; policy = None }
         freeTVars = FreeTVars.ofPackage fn
-        paramList = FreeTVars.paramsOfPackage fn
+        paramList = paramList
         executionPoint = FreeTVars.packageExecutionPoint fn.hash
-        // The parameters that take a callback. A named type, like `Check`, may be an
-        // alias of a function type.
-        fnParams =
-          fn.parameters
-          |> NEList.toList
-          |> List.indexed
-          |> List.choose (fun (i, p) ->
-            let typ =
-              match p.typ with
-              | TCustomType _ -> TypeReference.unwrapAlias exeState.types p.typ
-              | t -> t
-            callbackParam i p.name typ)
-          |> Array.ofList
+        checkedParams =
+          paramList
+          |> List.map (fun p ->
+            { p with typ = withoutAliases exeState.types Set.empty p.typ })
+        checkedReturnType = withoutAliases exeState.types Set.empty fn.returnType
+        fnParams = fnParams
         thinWrapper = thinWrapper
         plainPure =
           match thinWrapper with
@@ -2744,9 +2867,34 @@ let private packageFnCallData
           match thinWrapper with
           | ValueSome biFn -> fastOpTagOf biFn.name
           | ValueNone -> ValueNone
+        plainEntry =
+          Array.isEmpty fnParams && thinWrapper.IsNone && List.isEmpty fn.bounds
+        harmful =
+          // The generation first, so a fold during the lookup leaves this stale, not wrong.
+          let generation = exeState.fns.implGeneration ()
+          struct (exeState.branchId,
+                  generation,
+                  exeState.fns.isHarmful exeState.branchId fn.hash)
         fn = fn }
     exeState.packageFnCallCache[fn.hash] <- d
     d
+
+
+/// `isHarmful` for a fn called before: the answer worked out with its call data, while the branch
+/// and the package generation are the ones it was worked out for.
+let private isHarmfulHere
+  (exeState : ExecutionState)
+  (callData : PackageFnCallData)
+  (pkg : FQFnName.Package)
+  : bool =
+  let struct (branch, generation, harmful) = callData.harmful
+  if
+    obj.ReferenceEquals(branch, exeState.branchId)
+    && generation = exeState.fns.implGeneration ()
+  then
+    harmful
+  else
+    exeState.fns.isHarmful exeState.branchId pkg
 
 
 /// The first non-bundled function establishes an invocation's approval.
@@ -2848,6 +2996,7 @@ let private expectCallbackReturns
       frame.registers
       frame.typeSymbolTable
       frame.id
+      frame.depth
 
 /// Whether the result of the `Apply` at <param i> - 1, in register <param cur>, is what the frame
 /// returns: only copies of it and forward jumps come after, and they end with it in
@@ -3024,7 +3173,7 @@ let private packageFrame
       callData.executionPoint
       access
       callData.instrData
-      (ValueSome fn.returnType)
+      (ValueSome callData.checkedReturnType)
       ValueNone
       tst
       boundImpls
@@ -3254,7 +3403,7 @@ let private callPackageViaFrame
   // no zip.
   let pkgTcAlloc = allocNow vm
   let alreadyApplied = List.length applicable.argsSoFar
-  let pkgParams = callData.paramList |> List.skip alreadyApplied
+  let pkgParams = callData.checkedParams |> List.skip alreadyApplied
   recordStage vm ApplyStage.PkgTypeCheckArgs pkgTcAlloc
 
   let pkgTcRunAlloc = allocNow vm
@@ -3263,7 +3412,8 @@ let private callPackageViaFrame
   tst <- pkgTst
   recordStage vm ApplyStage.PkgTypeCheckRun pkgTcRunAlloc
 
-  // What the quick check left: parameters whose check needs the type store.
+  // What the quick check left: parameters whose check needs the type store. Checked against the
+  // written types, so a failure names what the fn declared.
   let tst =
     if List.isEmpty pkgRestPs || ArgSeq.isEmpty pkgRestArgs then
       tst
@@ -3274,7 +3424,7 @@ let private callPackageViaFrame
         applicable.name
         tst
         pkgNextI
-        pkgRestPs
+        (List.skip pkgNextI callData.paramList)
         (ArgSeq.toList pkgRestArgs)
 
   // A bounded fn: the bounds are part of the declared parameter types, checked here at entry like
@@ -3756,6 +3906,7 @@ let lambdaMemoMax = 1024
 /// The instructions a lambda's frame runs. Same shared InstrData the per-VM cache holds; this is a
 /// reference to it, not a copy.
 let private lambdaInstrDataFor
+  (exeState : ExecutionState)
   (vm : VMState)
   (exprId : id)
   (foundLambda : LambdaImpl)
@@ -3786,7 +3937,8 @@ let private lambdaInstrDataFor
                 | true, table -> table
                 | false, _ -> Map.empty
               lambdas = Map.empty }
-        quick = quicken (PackageRefs.currentGeneration ()) instructions }
+        quick = quicken (PackageRefs.currentGeneration ()) instructions
+        directCalls = directCalls exeState.fns.builtIn instructions }
     if vm.lambdaInstrDataCache.Count >= lambdaMemoMax then
       vm.lambdaInstrDataCache.Clear()
     vm.lambdaInstrDataCache[exprId] <- struct (foundLambda, d)
@@ -3855,7 +4007,7 @@ let inline private pushLambdaFrame
   recordStage vm ApplyStage.LambdaExecPoint lambdaEpAlloc
 
   // Resolved here so the loop never has to look it up.
-  let lambdaInstrData = lambdaInstrDataFor vm exprId foundLambda
+  let lambdaInstrData = lambdaInstrDataFor exeState vm exprId foundLambda
 
   let newFrame =
     takeFrame
@@ -3905,8 +4057,18 @@ let inline private pushLambdaFrame
   newFrame
 
 
+/// Record <param frame> in `VMState.stackAt` at its depth, as it becomes the current frame.
+let inline private noteOnStack (vm : VMState) (frame : CallFrame) : unit =
+  let d = frame.depth
+  if d >= vm.stackAt.Length then
+    let grown = Array.create (max (d + 1) (vm.stackAt.Length * 2)) frame
+    System.Array.Copy(vm.stackAt, grown, vm.stackAt.Length)
+    vm.stackAt <- grown
+  vm.stackAt[d] <- frame
+
 /// Make a freshly built frame the current one.
 let inline private pushFrame (vm : VMState) (frame : CallFrame) : unit =
+  noteOnStack vm frame
   vm.currentFrame <- frame
 
 /// The package fn `pkg`, or the runtime error that there is none.
@@ -4179,7 +4341,7 @@ let private lambdaRunsInPlace
   && (liveExpectation vm appLambda.expectedReturn).IsNone
   && frame.registers.Length = foundLambda.instructions.registerCount
   && obj.ReferenceEquals(
-    lambdaInstrDataFor vm appLambda.exprId foundLambda,
+    lambdaInstrDataFor exeState vm appLambda.exprId foundLambda,
     frame.instrData
   )
 
@@ -4521,8 +4683,9 @@ let private applyBuiltin
 /// A forwarder's call to a plain pure builtin (`isPlainPure`), with exactly its arguments, none of
 /// them a read in flight and nothing applied before: the arguments, read into the frame's buffer,
 /// and the symbol table after checking them against the builtin's parameters. That is all
-/// `callBuiltinResolvedSlow` would do before `invokeBuiltin` for such a builtin: there are no type
-/// variables to shadow or bind and no callback to check.
+/// `callBuiltinResolvedSlow` would do before `invokeBuiltin` for such a builtin: its type variables
+/// are bound from these arguments alone, as that path binds them once it has shadowed the
+/// caller's, and there is no callback to check.
 ///
 /// `ValueNone` when a check needs the type store; the call then takes the ordinary path, which
 /// reads and checks the arguments again from the start.
@@ -4535,6 +4698,11 @@ let private plainPureCallArgs
   (fn : BuiltInFn)
   : struct (Dval[] * TypeSymbolTable) voption =
   let args = ArgSeq.toArrayFor currentFrame (ArgSeq.ofNE registers newArgRegs)
+  let tst =
+    if FreeTVars.builtinHasAny fn then
+      inferBiParams TST.empty fn.parameters args 0
+    else
+      tst
   let struct (_, unchecked, _, checkedTst) =
     checkBiParams types 0 fn.parameters args 0 tst
   if List.isEmpty unchecked then
@@ -4546,6 +4714,7 @@ let private plainPureCallArgs
 /// Whether each argument in the registers fits its parameter with nothing to bind, and there is
 /// one argument per parameter.
 let rec private argsFitParams
+  (tst : TypeSymbolTable)
   (ps : List<PackageFn.Parameter>)
   (registers : Dval array)
   (reg : Register)
@@ -4554,17 +4723,35 @@ let rec private argsFitParams
   match ps with
   | [] -> false
   | p :: pRest ->
-    TypeChecker.argFitsWithNothingToBind TST.empty p.typ registers[reg]
+    TypeChecker.argFitsWithNothingToBind tst p.typ registers[reg]
     && (match rest with
         | [] -> List.isEmpty pRest
-        | r :: rRest -> argsFitParams pRest registers r rRest)
+        | r :: rRest -> argsFitParams tst pRest registers r rRest)
+
+/// The type variables a package fn's arguments in the registers bind, as `callPackageViaFrame`
+/// infers them.
+let rec private inferPkgRegs
+  (acc : TypeSymbolTable)
+  (ps : List<PackageFn.Parameter>)
+  (registers : Dval array)
+  (reg : Register)
+  (rest : List<Register>)
+  : TypeSymbolTable =
+  match ps with
+  | [] -> acc
+  | p :: pRest ->
+    let acc = inferTVarsFromDval acc p.typ registers[reg]
+    match rest with
+    | [] -> acc
+    | r :: rRest -> inferPkgRegs acc pRest registers r rRest
 
 
 /// A call from the run loop of a package fn already called once, with nothing to it but its
-/// arguments: no type args, nothing applied or captured before, no bounds or type variables, no
-/// callback to check, not a forwarder, and each argument fitting its parameter by its case. Its
-/// frame is built straight from the registers and pushed, or for a self tail call the calling
-/// frame is refilled. `false`, with nothing done, for anything else, which takes the general path.
+/// arguments: no type args, nothing applied or captured before, no bounds, no callback to check,
+/// not a forwarder, and each argument fitting its parameter by its case once its type variables
+/// are inferred. Its frame is built straight from the registers and pushed, or for a self tail
+/// call the calling frame is refilled. `false`, with nothing done, for anything else, which takes
+/// the general path.
 let private tryCallKnown
   (exeState : ExecutionState)
   (vm : VMState)
@@ -4584,21 +4771,39 @@ let private tryCallKnown
     false
   else
     let fn = callData.fn
+    let bound =
+      if not callData.plainEntry || Set.isEmpty callData.freeTVars then
+        TST.empty
+      else
+        inferPkgRegs
+          TST.empty
+          callData.paramList
+          registers
+          newArgRegs.head
+          newArgRegs.tail
     if
-      callData.fnParams.Length > 0
-      || callData.thinWrapper.IsSome
-      || not (List.isEmpty fn.bounds)
-      || not (Set.isEmpty callData.freeTVars)
+      not callData.plainEntry
       || not (
-        argsFitParams callData.paramList registers newArgRegs.head newArgRegs.tail
+        argsFitParams
+          bound
+          callData.checkedParams
+          registers
+          newArgRegs.head
+          newArgRegs.tail
       )
-      || (exeState.fns.isHarmful exeState.branchId pkg && not exeState.allowHarmful)
+      || (isHarmfulHere exeState callData pkg && not exeState.allowHarmful)
     then
       false
     else
       let access = packageEntryAccess exeState callData named pkg currentFrame.access
+      let generic = not (Set.isEmpty callData.freeTVars)
+      let tst =
+        if not generic then currentFrame.typeSymbolTable
+        elif TST.isEmpty currentFrame.typeSymbolTable then bound
+        else calleeTst currentFrame callData.freeTVars bound
       if
         obj.ReferenceEquals(callData.instrData, currentFrame.instrData)
+        && not (generic && FreeTVars.returnHasAny fn)
         && runsInPlace exeState vm currentFrame putResultIn
       then
         refill
@@ -4607,7 +4812,7 @@ let private tryCallKnown
           currentFrame
           fn
           access
-          currentFrame.typeSymbolTable
+          tst
           []
           (ArgSeq.ofNE registers newArgRegs)
         vm.frameToPush <- ValueSome currentFrame
@@ -4618,7 +4823,7 @@ let private tryCallKnown
             vm
             callData
             access
-            currentFrame.typeSymbolTable
+            tst
             []
             putResultIn
             (currentFrame.programCounter + 1)
@@ -4642,23 +4847,16 @@ let private tryCallKnown
 /// none of them a read in flight: the arguments are checked and the body runs, as the general
 /// path would end up doing, without its context. `ValueNone`, with nothing done, for anything
 /// else, which takes the general path.
-let private tryCallPlainBuiltin
+let private callPlainBuiltin
   (exeState : ExecutionState)
   (vm : VMState)
   (currentFrame : CallFrame)
   (registers : Dval array)
   (putResultIn : Register)
-  (b : FQFnName.Builtin)
+  (fn : BuiltInFn)
   (newArgRegs : NEList<Register>)
   : ApplyOutcome voption =
-  let mutable fn = Unchecked.defaultof<BuiltInFn>
-  if
-    vm.stats.enabled
-    || not (exeState.fns.builtIn.TryGetValue(b, &fn))
-    || NEList.length newArgRegs <> List.length fn.parameters
-    || anyPromiseIn registers newArgRegs
-    || not (isPlainPure fn)
-  then
+  if vm.stats.enabled || anyPromiseIn registers newArgRegs then
     ValueNone
   else
     match
@@ -4689,6 +4887,24 @@ let private tryCallPlainBuiltin
       | dv ->
         Registers.set registers putResultIn dv
         ValueSome ApplyDone
+
+/// `callPlainBuiltin` of the builtin named <param b>, if it is plain pure and given all its
+/// arguments.
+let private tryCallPlainBuiltin
+  (exeState : ExecutionState)
+  (vm : VMState)
+  (currentFrame : CallFrame)
+  (registers : Dval array)
+  (putResultIn : Register)
+  (b : FQFnName.Builtin)
+  (newArgRegs : NEList<Register>)
+  : ApplyOutcome voption =
+  match Lookup.tryFindV b exeState.fns.builtIn with
+  | ValueSome fn when
+    NEList.length newArgRegs = List.length fn.parameters && isPlainPure fn
+    ->
+    callPlainBuiltin exeState vm currentFrame registers putResultIn fn newArgRegs
+  | _ -> ValueNone
 
 
 /// An `Apply` of a named fn with nothing captured, applied or bound before: a known package fn
@@ -4750,7 +4966,12 @@ let private callPackageKnown
     && List.isEmpty fn.bounds
     && Set.isEmpty callData.freeTVars
     && callData.thinWrapper.IsNone
-    && argsFitParams callData.paramList registers newArgRegs.head newArgRegs.tail
+    && argsFitParams
+      TST.empty
+      callData.checkedParams
+      registers
+      newArgRegs.head
+      newArgRegs.tail
   then
     let n = NEList.length fn.parameters
     completePackage
@@ -4788,10 +5009,16 @@ let private applyPackageFn
   (ctx : ApplyContext)
   (pkg : FQFnName.Package)
   : ApplyOutcome =
+  let mutable callData = Unchecked.defaultof<PackageFnCallData>
+  let known = exeState.packageFnCallCache.TryGetValue(pkg, &callData)
   // Harmful-deprecation runtime halt.
   // Checked before even fetching the fn so the error is surfaced
   // whether or not the fn definition is still available.
-  let isHarmful = exeState.fns.isHarmful exeState.branchId pkg
+  let isHarmful =
+    if known then
+      isHarmfulHere exeState callData pkg
+    else
+      exeState.fns.isHarmful exeState.branchId pkg
   if isHarmful && not exeState.allowHarmful then
     RTE.DeprecatedItemHalted pkg |> raiseRTE
   // A forwarder whose builtin is already known needs neither the fn nor the package call
@@ -4815,10 +5042,8 @@ let private applyPackageFn
   // so none of them ever matched. Taking it out turned the optimisation on for the whole
   // standard library.
   //
-  // Looked up once, here, for both the wrapper and the call below: a fn that has been called
+  // Looked up once, above, for both the wrapper and the call below: a fn that has been called
   // before needs neither the fetch nor another look in this cache.
-  let mutable callData = Unchecked.defaultof<PackageFnCallData>
-  let known = exeState.packageFnCallCache.TryGetValue(pkg, &callData)
   let earlyWrapper =
     if
       List.isEmpty typeArgs
@@ -5475,9 +5700,18 @@ let private frameReturnTypeCheckFull
   | Ok _ -> ()
   | Error _path ->
     let expectedVT = TypeReference.toVT exeState.types tst expectedReturnType
+    // A package fn's frame checks against its return type with the aliases resolved; the error
+    // names the type as written.
+    let declared =
+      match fnName with
+      | FQFnName.Package hash ->
+        match exeState.packageFnCallCache.TryGetValue hash with
+        | true, callData -> callData.fn.returnType
+        | _ -> expectedReturnType
+      | _ -> expectedReturnType
     RuntimeError.Applications.FnResultNotExpectedType(
       fnName,
-      Some expectedReturnType,
+      Some declared,
       expectedVT,
       Dval.toValueType resultOfFrame,
       resultOfFrame
@@ -5948,8 +6182,25 @@ let private runFrames (exeState : ExecutionState) (vm : VMState) : FrameStep =
         // or the callee returns to the wrong instruction.
         currentFrame.programCounter <- counter
 
+        let calls = instrData.directCalls
+        let call = if calls.Length > 0 then calls[counter] else null
         let direct =
           match registers[thingToCallReg] with
+          // The builtin `directCalls` found for this `Apply`, still in the register its `LoadVal`
+          // filled, and in this state's table.
+          | callee when
+            not (isNull call)
+            && obj.ReferenceEquals(callee, call.Callee)
+            && obj.ReferenceEquals(call.Builtins, exeState.fns.builtIn)
+            ->
+            callPlainBuiltin
+              exeState
+              vm
+              currentFrame
+              registers
+              putResultIn
+              (call.Builtin :?> BuiltInFn)
+              newArgRegs
           | DApplicable(AppNamedFn named) when List.isEmpty typeArgs ->
             tryCallDirect
               exeState
@@ -6041,12 +6292,12 @@ let private runFrames (exeState : ExecutionState) (vm : VMState) : FrameStep =
         // hasn't run, so the error gives its type as unknown.
         | Or(createTo, operand, skipRhs) ->
           match registers[operand] with
-          | DBool true ->
-            Registers.set registers createTo (DBool true)
+          | DBool true as b ->
+            Registers.set registers createTo b
             match skipRhs with
             | Some skip -> counter <- counter + skip
             | None -> ()
-          | DBool false -> Registers.set registers createTo (DBool false)
+          | DBool false as b -> Registers.set registers createTo b
           | DPromise p -> parkOnRead vm registers operand p &retry &force &forceReg
           | v ->
             let err =
@@ -6057,12 +6308,12 @@ let private runFrames (exeState : ExecutionState) (vm : VMState) : FrameStep =
             raiseRTE (RTE.Bool err)
         | And(createTo, operand, skipRhs) ->
           match registers[operand] with
-          | DBool false ->
-            Registers.set registers createTo (DBool false)
+          | DBool false as b ->
+            Registers.set registers createTo b
             match skipRhs with
             | Some skip -> counter <- counter + skip
             | None -> ()
-          | DBool true -> Registers.set registers createTo (DBool true)
+          | DBool true as b -> Registers.set registers createTo b
           | DPromise p -> parkOnRead vm registers operand p &retry &force &forceReg
           | v ->
             let err =
@@ -6369,6 +6620,7 @@ let private runFrames (exeState : ExecutionState) (vm : VMState) : FrameStep =
     | ValueSome frame ->
       vm.frameToPush <- ValueNone
       currentFrame.programCounter <- counter
+      noteOnStack vm frame
       vm.currentFrame <- frame
       currentFrame <- frame
       registers <- frame.registers
@@ -6463,10 +6715,9 @@ let private receiverImpl
     // rather than by `select`. `select` breaks a tie by the stamp of the op that added the
     // implementation, which is the right answer for rivals of ONE trait (they share a
     // signature, so the pick is invisible) and the wrong one across two: `p.describe`
-    // would silently mean whichever trait was written later. The at-rest checker has no
-    // receiver-call rule of its own yet: it reports any receiver call on a value without
-    // that field as a field-access error, ambiguous or not, so this is the only place the
-    // ambiguity is named.
+    // would silently mean whichever trait was written later. The at-rest checker's
+    // `receiverCall` accepts a call only when exactly one trait matches; an ambiguous one
+    // it reports as a field-access error, so this is the only place the ambiguity is named.
     let applicable = Traits.applicable candidates self
     let traits = applicable |> List.map (fun c -> c.trait_) |> List.distinct
     match traits with
@@ -6722,6 +6973,8 @@ let private returnFromFrame
       | ValueSome(parent, _, _) -> vm.currentFrame <- parent
       | ValueNone -> ()
       let out = currentFrame.continuation resultOfFrame
+      // The continuation may have run other frames at this depth; put this one back
+      noteOnStack vm currentFrame
       vm.currentFrame <- currentFrame
       ValueSome out
     | _ -> ValueNone

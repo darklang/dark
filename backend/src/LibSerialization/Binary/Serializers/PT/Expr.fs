@@ -87,6 +87,7 @@ module Infix =
 
 module LetPattern =
   let rec write (w : BinaryWriter) (pattern : LetPattern) =
+    System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
     match pattern with
     | LPVariable(id, name) ->
       w.Write 0uy
@@ -106,6 +107,7 @@ module LetPattern =
       w.Write id
 
   let rec read (r : BinaryReader) : LetPattern =
+    System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
     match r.ReadByte() with
     | 0uy ->
       let id = r.ReadUInt64()
@@ -128,6 +130,7 @@ module LetPattern =
 
 module MatchPattern =
   let rec write (w : BinaryWriter) (pattern : MatchPattern) =
+    System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
     match pattern with
     | MPVariable(id, name) ->
       w.Write 0uy
@@ -140,6 +143,10 @@ module MatchPattern =
       List.write w write fieldPats
     | MPInt64(id, value) ->
       w.Write 2uy
+      w.Write id
+      w.Write value
+    | MPInt64Suffixed(id, value) ->
+      w.Write 26uy
       w.Write id
       w.Write value
     | MPUInt64(id, value) ->
@@ -196,6 +203,12 @@ module MatchPattern =
       Sign.write w sign
       String.write w whole
       String.write w fractional
+    | MPFloat64Suffixed(id, sign, whole, fractional) ->
+      w.Write 27uy
+      w.Write id
+      Sign.write w sign
+      String.write w whole
+      String.write w fractional
     | MPFloat32(id, sign, whole, fractional) ->
       w.Write 23uy
       w.Write id
@@ -248,6 +261,7 @@ module MatchPattern =
         fields
 
   let rec read (r : BinaryReader) : MatchPattern =
+    System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
     match r.ReadByte() with
     | 0uy ->
       let id = r.ReadUInt64()
@@ -262,6 +276,10 @@ module MatchPattern =
       let id = r.ReadUInt64()
       let value = r.ReadInt64()
       MPInt64(id, value)
+    | 26uy ->
+      let id = r.ReadUInt64()
+      let value = r.ReadInt64()
+      MPInt64Suffixed(id, value)
     | 3uy ->
       let id = r.ReadUInt64()
       let value = r.ReadUInt64()
@@ -316,6 +334,12 @@ module MatchPattern =
       let whole = String.read r
       let fractional = String.read r
       MPFloat64(id, sign, whole, fractional)
+    | 27uy ->
+      let id = r.ReadUInt64()
+      let sign = Sign.read r
+      let whole = String.read r
+      let fractional = String.read r
+      MPFloat64Suffixed(id, sign, whole, fractional)
     | 23uy ->
       let id = r.ReadUInt64()
       let sign = Sign.read r
@@ -482,9 +506,14 @@ module PipeExpr =
 
 module Expr =
   let rec write (w : BinaryWriter) (expr : Expr) =
+    System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
     match expr with
     | EInt64(id, value) ->
       w.Write 0uy
+      w.Write id
+      w.Write value
+    | EInt64Suffixed(id, value) ->
+      w.Write 40uy
       w.Write id
       w.Write value
     | EUInt64(id, value) ->
@@ -545,6 +574,12 @@ module Expr =
       Sign.write w sign
       String.write w whole
       String.write w fractional
+    | EFloat64Suffixed(id, sign, whole, fractional) ->
+      w.Write 41uy
+      w.Write id
+      Sign.write w sign
+      String.write w whole
+      String.write w fractional
     | EFloat32(id, sign, whole, fractional) ->
       w.Write 37uy
       w.Write id
@@ -562,10 +597,17 @@ module Expr =
       w.Write 15uy
       w.Write id
       NameResolution.write FQValueName.write w nameRes
-    | ELet(id, pattern, rhs, body) ->
+    | ELet(id, pattern, None, rhs, body) ->
       w.Write 16uy
       w.Write id
       LetPattern.write w pattern
+      write w rhs
+      write w body
+    | ELet(id, pattern, Some typ, rhs, body) ->
+      w.Write 39uy
+      w.Write id
+      LetPattern.write w pattern
+      TypeReference.write w typ
       write w rhs
       write w body
     | EIf(id, cond, thenExpr, elseExpr) ->
@@ -692,11 +734,16 @@ module Expr =
       w.Write index
 
   let rec read (r : BinaryReader) : Expr =
+    System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
     match r.ReadByte() with
     | 0uy ->
       let id = r.ReadUInt64()
       let value = r.ReadInt64()
       EInt64(id, value)
+    | 40uy ->
+      let id = r.ReadUInt64()
+      let value = r.ReadInt64()
+      EInt64Suffixed(id, value)
     | 1uy ->
       let id = r.ReadUInt64()
       let value = r.ReadUInt64()
@@ -751,6 +798,12 @@ module Expr =
       let whole = String.read r
       let fractional = String.read r
       EFloat64(id, sign, whole, fractional)
+    | 41uy ->
+      let id = r.ReadUInt64()
+      let sign = Sign.read r
+      let whole = String.read r
+      let fractional = String.read r
+      EFloat64Suffixed(id, sign, whole, fractional)
     | 37uy ->
       let id = r.ReadUInt64()
       let sign = Sign.read r
@@ -772,7 +825,14 @@ module Expr =
       let pattern = LetPattern.read r
       let rhs = read r
       let body = read r
-      ELet(id, pattern, rhs, body)
+      ELet(id, pattern, None, rhs, body)
+    | 39uy ->
+      let id = r.ReadUInt64()
+      let pattern = LetPattern.read r
+      let typ = TypeReference.read r
+      let rhs = read r
+      let body = read r
+      ELet(id, pattern, Some typ, rhs, body)
     | 17uy ->
       let id = r.ReadUInt64()
       let cond = read r

@@ -19,9 +19,6 @@ let execute(state: AppState, args: List<String>): AppState =
   let long = Stdlib.List.any(args, fun a -> a == "--long" || a == "--full")
   let filteredArgs = args |> Stdlib.List.filter(fun a -> a != "--long" && a != "--full")
   match filteredArgs with
-  | [] ->
-    Stdlib.printLine("Usage: hash <location>")
-    state
   | [locationStr, ...] ->
     let branchId = state.currentBranchId
     match Traversal.traverse(branchId, state.packageData.currentLocation, locationStr) with
@@ -31,7 +28,7 @@ let execute(state: AppState, args: List<String>): AppState =
     | Ok(location) ->
       let found =
         match location with
-        | Module(_) -> Option.None
+        | Module(_) -> None
         | Type(loc) ->
           LanguageTools.PackageManager.Type.find(branchId, loc)
           |> Stdlib.Option.map(fun h -> ("type", h))

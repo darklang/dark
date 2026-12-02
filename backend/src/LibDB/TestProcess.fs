@@ -142,117 +142,37 @@ module WorkerResult =
 let private runs =
   System.Collections.Concurrent.ConcurrentDictionary<System.Guid, Host.FileSnapshot>()
 
-type private TestHashes =
-  System.Collections.Concurrent.ConcurrentDictionary<string, unit>
-
-/// The tests in each run that wrote to the shared store and ran again on a copy.
-let private reruns =
-  System.Collections.Concurrent.ConcurrentDictionary<System.Guid, TestHashes>()
-
-let withStoreSnapshot
-  (snapshot : Host.FileSnapshot)
-  (run : System.Guid -> Task<'a>)
-  : Task<'a> =
-  task {
-    use snapshot = snapshot
-    let id = System.Guid.NewGuid()
-    runs[id] <- snapshot
-    try
-      return! run id
-    finally
-      runs.TryRemove id |> ignore<bool * Host.FileSnapshot>
-      reruns.TryRemove id |> ignore<bool * TestHashes>
-  }
-
-/// Whether the test with this hash wrote to the run's shared store and so ran
-/// again on a copy.
-let reranIn (id : System.Guid) (testHash : string) : bool =
-  match reruns.TryGetValue id with
-  | true, tests -> tests.ContainsKey testHash
-  | false, _ -> false
-
-let private changedInRun (id : System.Guid) : bool =
-  match runs.TryGetValue id with
-  | true, snapshot -> snapshot.Changed()
-  | false, _ -> false
+/// Each run's starting store when this runner's store is a layer: a layer over it as the run
+/// started, which the run's workers' layers link to instead of its snapshot (`layerFromRun`).
+let private twins =
+  System.Collections.Concurrent.ConcurrentDictionary<System.Guid, Result<string, string>>()
 
 let copyFromRun (id : System.Guid) (target : string) : Result<unit, string> =
   match runs.TryGetValue id with
   | true, snapshot -> snapshot.CopyTo target
   | false, _ -> Error "The package test run has already ended"
 
-/// Link <param target> to the run's snapshot, read-only and shared with the other
-/// workers. Return an error if the snapshot can't be shared.
-let private linkFromRun (id : System.Guid) (target : string) : Result<unit, string> =
-  match runs.TryGetValue id with
-  | true, snapshot -> snapshot.LinkTo target
-  | false, _ -> Error "The package test run has already ended"
-
 /// Where a worker's store comes from.
 type Store =
-  /// A private writable copy, made by the supplied function.
-  | Copy of (string -> Result<unit, string>)
-  /// The snapshot of the test run with this id, linked read-only for every
-  /// worker. A worker that tries to write to it runs again on a private copy;
-  /// only the second result is used. If linking fails, the worker starts on a copy.
-  | Shared of run : System.Guid
+  /// A layer over this process's own store when that is a layer, else a private writable copy,
+  /// made by the supplied function.
+  | Own of (string -> Result<unit, string>)
+  /// A layer over the starting store of the test run with this id (`layerFromRun`). If that
+  /// fails, the worker starts on a copy.
+  | Layered of run : System.Guid
 
-/// Detect refused writes through SQLite's error log, even when a test catches
-/// or ignores the error. The runner uses the marker to retry on a private copy.
-module SharedStoreWrites =
-  let private gate = obj ()
-  let mutable private marker : Option<string> = None
-
-  let private mark (why : string) : unit =
-    lock gate (fun () ->
-      match marker with
-      | Some path ->
-        marker <- None
-        // The runner checks only whether the file exists. Its contents explain
-        // why the test needs a retry.
-        System.IO.File.WriteAllText(path, why)
-      | None -> ())
-
-  // Kept here so the collector can't free it while SQLite still calls it.
-  let private log =
-    SQLitePCL.strdelegate_log (fun _ code message ->
-      // SQLITE_READONLY, with or without an extended code.
-      if code &&& 0xff = 8 then mark message)
-
-  /// A worker on the shared store finds this link beside its store. It points
-  /// outside the worker's directory, so the runner can check it after cleanup.
-  let markerIn (storeDir : string) : string =
-    System.IO.Path.Combine(storeDir, "data.db-wrote")
-
-  /// If the store directory under HOME has a marker link, write through it on the
-  /// first refused write, or if the watcher can't be installed. Call before opening
-  /// any database, to register SQLite's log callback. Any `dark` process the worker
-  /// starts shares its HOME, so it watches too.
-  let watchIfShared () : unit =
-    let link = markerIn (LibConfig.StoreLocation.defaultDirectory ())
-    if not (isNull (System.IO.FileInfo link).LinkTarget) then
-      marker <- Some link
-      SQLitePCL.Batteries_V2.Init()
-      // If writes can't be detected, request a retry on a private copy.
-      if SQLitePCL.raw.sqlite3_config_log (log, null) <> 0 then
-        mark "Could not watch for writes"
-
-/// Put the test store at <param path> in <param journalMode> and set <param settings> in it.
+/// Put the test store at <param path> in WAL mode and set <param settings> in it.
 ///
 /// Nothing here is synced: a test store is thrown away, never recovered after a crash. On a
 /// busy disk the syncs were most of what it cost to start a test on a copy.
-let private setConfig
-  (path : string)
-  (journalMode : string)
-  (settings : List<string * string>)
-  : unit =
+let private setConfig (path : string) (settings : List<string * string>) : unit =
   let builder = Microsoft.Data.Sqlite.SqliteConnectionStringBuilder()
   builder.DataSource <- path
   builder.Pooling <- false
   use connection = new Microsoft.Data.Sqlite.SqliteConnection(builder.ToString())
   connection.Open()
   use pragmas = connection.CreateCommand()
-  pragmas.CommandText <- $"PRAGMA synchronous=OFF; PRAGMA journal_mode={journalMode}"
+  pragmas.CommandText <- "PRAGMA synchronous=OFF; PRAGMA journal_mode=WAL"
   pragmas.ExecuteNonQuery() |> ignore<int>
   for key, value in settings do
     use command = connection.CreateCommand()
@@ -267,24 +187,142 @@ let private setConfig
 /// Disable automatic publishing only in the disposable copy. WAL already, which is what the
 /// worker would switch it to.
 let private prepareStore (path : string) : unit =
-  setConfig path "WAL" [ "live.autopush", "off" ]
+  setConfig path [ "live.autopush", "off" ]
 
-/// Prepare the run's starting store with its branch and autopush settings so
-/// workers can read those settings without writing at startup.
-///
-/// Use rollback journal mode to avoid WAL sidecar files for the shared snapshot.
-/// Backups from the shared store were observed to hang with read-only WAL in this
-/// setup. Sql.initializeConnection switches writable copies back to WAL.
+let private hardLink (source : string) (target : string) : Result<unit, string> =
+  try
+    let psi = System.Diagnostics.ProcessStartInfo("ln")
+    psi.ArgumentList.Add source
+    psi.ArgumentList.Add target
+    psi.UseShellExecute <- false
+    psi.RedirectStandardError <- true
+    use p = System.Diagnostics.Process.Start psi
+    let err = p.StandardError.ReadToEnd()
+    p.WaitForExit()
+    if p.ExitCode = 0 then Ok() else Error err
+  with e ->
+    Error e.Message
+
+/// Make <param link> a layer (scripts/testing/layer-store) over the layer <param source>, as it is
+/// now. Its marker names the file with nothing in its WAL, as layer-store's do.
+let private linkWithWal (source : string) (link : string) : Result<unit, string> =
+  hardLink source link
+  |> Result.map (fun () ->
+    if System.IO.File.Exists(source + "-wal") then
+      System.IO.File.Copy(source + "-wal", link + "-wal")
+    let named = System.IO.File.ReadAllText(source + "-layer")
+    System.IO.File.WriteAllText(
+      link + "-layer",
+      (if named = "" then source else named)
+    ))
+
+/// Run <param id>'s starting store, which every worker's store is a layer over: the runner's twin
+/// (`twins`) when it has one, else the run's snapshot.
+let private startOf (id : System.Guid) : Result<string, string> =
+  match twins.TryGetValue id with
+  | true, twin -> twin
+  | false, _ ->
+    match runs.TryGetValue id with
+    | true, snapshot -> snapshot.Path()
+    | false, _ -> Error "The package test run has already ended"
+
+/// Make <param target> a layer (scripts/testing/layer-store) over run <param id>'s starting store.
+let private layerFromRun
+  (id : System.Guid)
+  (target : string)
+  : Result<unit, string> =
+  startOf id |> Result.bind (fun start -> linkWithWal start target)
+
+/// A layer over this runner's store as it is now, in a directory of its own.
+let private layerOverOwn () : Result<string, string> =
+  let dir = System.IO.Directory.CreateTempSubdirectory("dark-layer-").FullName
+  let path = System.IO.Path.Combine(dir, "data.db")
+  let made = linkWithWal LibDB.Sqlite.currentDbPath path
+  if Result.isError made then System.IO.Directory.Delete(dir, true)
+  made |> Result.map (fun () -> path)
+
+let withStoreSnapshot
+  (snapshot : Host.FileSnapshot)
+  (run : System.Guid -> Task<'a>)
+  : Task<'a> =
+  task {
+    use snapshot = snapshot
+    let id = System.Guid.NewGuid()
+    runs[id] <- snapshot
+    if LibDB.Sqlite.isLayer LibDB.Sqlite.currentDbPath then
+      twins[id] <- layerOverOwn ()
+    try
+      return! run id
+    finally
+      runs.TryRemove id |> ignore<bool * Host.FileSnapshot>
+      match twins.TryRemove id with
+      | true, Ok path ->
+        try
+          System.IO.Directory.Delete(System.IO.Path.GetDirectoryName path, true)
+        with _ ->
+          ()
+      | _ -> ()
+  }
+
+/// Where this process keeps its starting stores, removed as it exits.
+let private keptIn =
+  lazy
+    (let dir =
+      System.IO.Directory.CreateTempSubdirectory("dark-snapshot-kept-").FullName
+     System.AppDomain.CurrentDomain.ProcessExit.Add(fun _ ->
+       try
+         System.IO.Directory.Delete(dir, true)
+       with _ ->
+         ())
+     dir)
+
+/// The last starting store this process made, by the store and branch it was made from, with the
+/// store's data version as it was made. A run on a store that has not changed since links to it
+/// instead of making another. Only the last is kept.
+let private kept =
+  System.Collections.Generic.Dictionary<string * System.Guid, int64 * string>()
+
+/// A starting store for a run on <param branchId>, made from the live store now or kept from an
+/// earlier run while the live store has not changed.
+let private startingStore (branchId : System.Guid) : Result<string, string> =
+  lock kept (fun () ->
+    let key = LibDB.Sqlite.currentDbPath, branchId
+    // read before the store is: a write in between makes the next run make its own
+    let version = LibDB.Sqlite.DataVersion.current ()
+    match kept.TryGetValue key with
+    | true, (madeAt, file) when madeAt = version -> Ok file
+    | _ ->
+      for KeyValue(_, (_, old)) in kept do
+        System.IO.File.Delete old
+      kept.Clear()
+      let file =
+        System.IO.Path.Combine(keptIn.Force(), $"{System.Guid.NewGuid()}.db")
+      LibDB.Sqlite.Backup.toTestBaseline file
+      |> Result.map (fun () ->
+        setConfig
+          file
+          [ "live.autopush", "off"; "current_branch", string branchId ]
+        kept[key] <- (version, file)
+        file))
+
+/// The run's starting store: the live store without its traces, a layer root (`-layer` empty) so
+/// that each worker's store is a link to it, never a copy. It records the run's branch and has
+/// automatic publishing off.
 let createRunSnapshot
   (branchId : System.Guid)
   (path : string)
   : Result<unit, string> =
-  LibDB.Sqlite.Backup.toTestBaseline path
-  |> Result.map (fun () ->
-    setConfig
-      path
-      "DELETE"
-      [ "live.autopush", "off"; "current_branch", string branchId ])
+  startingStore branchId
+  |> Result.bind (fun file ->
+    match hardLink file path with
+    | Ok() -> Ok()
+    | Error _ ->
+      try
+        System.IO.File.Copy(file, path)
+        Ok()
+      with e ->
+        Error e.Message)
+  |> Result.map (fun () -> System.IO.File.WriteAllText(path + "-layer", ""))
 
 
 type Outcome =
@@ -294,14 +332,10 @@ type Outcome =
     result : Option<Dval>
     cleanupErrors : List<string> }
 
-/// Run one worker. <param shared> records whether it used the shared snapshot;
-/// if linking fails, it uses a private copy. A worker using the shared snapshot
-/// creates <param marker>, through a link beside its store, when SQLite refuses a
-/// write or the watcher can't start.
-let private runOnce
+/// Run one worker. The request and result travel separately from stdout. The host owns the
+/// temporary directory and process tree, and reports cleanup failures even after success.
+let run
   (store : Store)
-  (marker : string)
-  (shared : bool ref)
   (state : ExecutionState)
   (vm : VMState)
   (access : Permissions.Access)
@@ -339,31 +373,27 @@ let private runOnce
         let copyTo copy = copy db |> Result.map (fun () -> prepareStore db)
         let ready =
           match store with
-          | Copy copy -> copyTo copy
-          | Shared run ->
-            match linkFromRun run db with
-            | Ok() ->
-              shared.Value <- true
-              System.IO.File.CreateSymbolicLink(
-                SharedStoreWrites.markerIn (path ".darklang"),
-                marker
-              )
-              |> ignore<System.IO.FileSystemInfo>
-              Ok()
+          | Own copy ->
+            if LibDB.Sqlite.isLayer LibDB.Sqlite.currentDbPath then
+              linkWithWal LibDB.Sqlite.currentDbPath db
+            else
+              copyTo copy
+          | Layered run ->
+            match layerFromRun run db with
+            | Ok() -> Ok()
             | Error _ -> copyTo (copyFromRun run)
         ready
         |> Result.map (fun () ->
           let spec : Host.ProcessWorkspace =
             { program = executable
               arguments =
-                [ "--entry-point"
-                  "#" + workerHash
-                  "--branch"
+                [ "--branch"
                   string branchId
                   path "request.bin"
                   path "result.bin" ]
               environment =
-                [ "DARK_MATTER_WRITE_SECRET", None
+                [ "DARK_TEST_WORKER", Some workerHash
+                  "DARK_MATTER_WRITE_SECRET", None
                   "DARK_BRANCH", None
                   "DARK_CONFIG_DB_NAME", Some "data.db"
                   "HOME", Some dir
@@ -398,62 +428,4 @@ let private runOnce
       | _ -> return Error "Invalid isolated test response"
     with e ->
       return Error $"Isolated test failed: {e.Message}"
-  }
-
-/// The request and result travel separately from stdout. The host owns the
-/// temporary directory and process tree, and reports cleanup failures even after success.
-let run
-  (store : Store)
-  (state : ExecutionState)
-  (vm : VMState)
-  (access : Permissions.Access)
-  (branchId : System.Guid)
-  (workerHash : string)
-  (request : Request)
-  (timeoutMs : int)
-  (columns : int)
-  (rows : int)
-  : Task<Result<Outcome, string>> =
-  task {
-    // Keep the marker outside the workspace so it survives cleanup. Check it
-    // even if the worker failed or timed out after attempting a write.
-    let marker =
-      System.IO.Path.Combine(
-        System.IO.Path.GetTempPath(),
-        $"dark-test-{System.Guid.NewGuid()}.wrote"
-      )
-    let shared = ref false
-    let once store =
-      runOnce
-        store
-        marker
-        shared
-        state
-        vm
-        access
-        branchId
-        workerHash
-        request
-        timeoutMs
-        columns
-        rows
-    let! outcome = once store
-    let wrote = shared.Value && System.IO.File.Exists marker
-    if wrote then System.IO.File.Delete marker
-    match store with
-    // Checked after every reader, so the failure lands on the test that was
-    // running when it happened, not only on the ones that start after.
-    | Shared run when shared.Value && changedInRun run ->
-      return
-        Error
-          "The run's shared store changed while this test was reading it, so this \
-           and every later test fail. Something running then made it writable."
-    | Shared run when wrote ->
-      match request.target with
-      | Target.PackageTest(testHash, _) ->
-        reruns.GetOrAdd(run, (fun _ -> TestHashes()))[testHash] <- ()
-      | Target.TestCallback _ -> ()
-      shared.Value <- false
-      return! once (Copy(copyFromRun run))
-    | _ -> return outcome
   }

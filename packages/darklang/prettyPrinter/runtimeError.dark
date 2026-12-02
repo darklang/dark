@@ -26,37 +26,52 @@ module RuntimeError =
   type ErrorSegment =
     // -- Basic types
     | String(String)
+
     | Int64(Int64)
-    | Ordinal(Int64) // 1st, 2nd, etc
-    | IndefiniteArticle // "a" or "an" (chosen based on the next segment)
-    | Count(Int64, singular: ErrorSegment, plural: ErrorSegment) // 2 errors, 1 error, etc
+
+    | Ordinal(Int64)  // 1st, 2nd, etc
+
+    | IndefiniteArticle  // "a" or "an" (chosen based on the next segment)
+
+    | Count(Int64, singular: ErrorSegment, plural: ErrorSegment)  // 2 errors, 1 error, etc
 
     // -- Functions
     | FunctionName(FQFnName)
+
     /// Description from StdLib description fields.
     /// Note: may include markers like `<param name>`, to be parsed and displayed differently.
     | Description(String)
+
     | ParamName(String)
+
     | InlineParamName(String)
 
     // -- Types
     | TypeName(FQTypeName)
+
     | ShortTypeName(FQTypeName)
+
     | TraitName(LanguageTools.RuntimeTypes.FQTraitName.FQTraitName)
+
     | ShortTraitName(LanguageTools.RuntimeTypes.FQTraitName.FQTraitName)
+
     /// ". `Stdlib.inspect` shows any value" when the trait is `Stdlib.Display`, else nothing
     | InspectHint(LanguageTools.RuntimeTypes.FQTraitName.FQTraitName)
+
     | TypeReference(TypeReference)
+
     | TypeOfValue(Dval)
+
     | ValueType(ValueType)
+
     /// A value type together with the type reference it was declared as. One
     /// content hash can be bound to several names, so the declaration is the
     /// only thing that says which of them the author meant.
-    | DeclaredValueType(
-      Stdlib.Option.Option<LanguageTools.RuntimeTypes.TypeReference>,
-      ValueType)
-    | FieldName(String) // records and enums
-    | InlineFieldName(String) // records and enums
+    | DeclaredValueType(Option<LanguageTools.RuntimeTypes.TypeReference>, ValueType)
+
+    | FieldName(String)  // records and enums
+
+    | InlineFieldName(String)  // records and enums
 
     // -- Values
     | ValueName(FQValueName)
@@ -64,10 +79,12 @@ module RuntimeError =
     // -- Variables
     //| DBName(String)
     | VarName(String)
+
     | InlineVarName(String)
 
     // -- Dvals
-    | InlineValue(Dval) // possibly shortened to be shown inline
+    | InlineValue(Dval)  // possibly shortened to be shown inline
+
     | FullValue(Dval)
 
     | LetPattern(LetPattern)
@@ -199,10 +216,10 @@ module RuntimeError =
   let joinWithStringHint(left: ValueType, right: ValueType): ErrorSegments =
     let other =
       match left, right with
-      | Known(KTString), Known(KTString) -> Option.None
-      | Known(KTString), other -> Option.Some(other)
-      | other, Known(KTString) -> Option.Some(other)
-      | _ -> Option.None
+      | Known(KTString), Known(KTString) -> None
+      | Known(KTString), other -> Some(other)
+      | other, Known(KTString) -> Some(other)
+      | _ -> None
 
     match other with
     | Some(vt) when displayHint(vt) != "" ->
@@ -274,9 +291,7 @@ module RuntimeError =
 
   // The only exhaustive match over RuntimeError on the Dark side. A new RuntimeError case needs an
   // arm here, and Dark says nothing at build time: the first error of that kind raises right here.
-  let toSegments(
-    e: LanguageTools.RuntimeTypes.RuntimeError.Error)
-    : ErrorSegments =
+  let toSegments(e: LanguageTools.RuntimeTypes.RuntimeError.Error): ErrorSegments =
     match e with
     | Bool(err) ->
       match err with
@@ -284,7 +299,6 @@ module RuntimeError =
       // F# names these fields (gotRight, gotLeft), but the interpreter passes the left
       // operand first, as it does for `&&`.
       | OrOnlySupportsBooleans(left, right) -> boolOperandSegments("||", left, right)
-
       | ConditionRequiresBool(actualValueType, actualValue) ->
         [ ES.String("Encountered a condition that must be a Bool, but got ")
           ES.IndefiniteArticle
@@ -292,15 +306,14 @@ module RuntimeError =
           ES.String(" (")
           ES.FullValue(actualValue)
           ES.String(")") ]
-
     | BigInt(DivideByZeroError) -> [ ES.String("Cannot divide by 0") ]
     | BigInt(OutOfRange(kind, value)) ->
       [ ES.String(outOfRangeReason(kind) + ": "), ES.FullValue(value) ]
-    | DecimalOutOfRange -> [ ES.String("Decimal result is out of range (larger than 79228162514264337593543950335)") ]
+    | DecimalOutOfRange ->
+      [ ES.String("Decimal result is out of range (larger than 79228162514264337593543950335)") ]
     | BigInt(NegativeExponent) -> [ ES.String("Cannot raise integer to a negative exponent") ]
     | BigInt(NegativeModulus) -> [ ES.String("Cannot evaluate modulus against a negative number") ]
     | BigInt(ZeroModulus) -> [ ES.String("Cannot evaluate modulus against 0") ]
-
     | String(NonStringInInterpolation(vt, dv)) ->
       [ ES.String("Expected String in string interpolation, got ")
         ES.IndefiniteArticle
@@ -308,7 +321,6 @@ module RuntimeError =
         ES.String(" (")
         ES.InlineValue(dv)
         ES.String($") instead{displayHint(vt)}") ]
-
     | List(TriedToAddMismatchedData(index, expectedType, actualType, actualValue)) ->
       [ ES.String("Cannot add ")
         ES.IndefiniteArticle
@@ -319,14 +331,12 @@ module RuntimeError =
         ES.ValueType(expectedType)
         ES.String(". Failed at index ")
         ES.Int64(Stdlib.Int64.fromInt32(index))
-        ES.String(".")]
-
+        ES.String(".") ]
     | List(CannotSort(value)) ->
       [ ES.String("Cannot sort ")
         ES.FullValue(value)
         ES.String(". Bytes, functions and streams have no order;")
         ES.String(" use List.sortBy with a key that has one.") ]
-
     | Dict(err) ->
       match err with
       | TriedToAddMismatchedData(key, expectedType, actualType, actualValue) ->
@@ -358,16 +368,13 @@ module RuntimeError =
           ES.String(" has type ")
           ES.ValueType(actualType)
           ES.String(".") ]
-
     | Let(PatternDoesNotMatch(dval, pat)) ->
       [ ES.String("Could not deconstruct value ")
         ES.FullValue(dval)
         ES.String(" into pattern ")
         ES.LetPattern(pat) ]
-
     | VariableNotFound(attemptedVarName) ->
       [ ES.String($"There is no variable named: {attemptedVarName}") ]
-
     | EqualityCheckOnIncompatibleTypes(left, right) ->
       Stdlib.List.concat(
         [ ES.String("Cannot perform equality check on ")
@@ -375,7 +382,6 @@ module RuntimeError =
           ES.String(" and ")
           ES.ValueType(right) ],
         mixedNumbersHint(left, right))
-
     | NumericOperationOnIncompatibleTypes(left, right) ->
       Stdlib.List.concat(
         [ ES.String("Cannot perform numeric operation on ")
@@ -383,60 +389,43 @@ module RuntimeError =
           ES.String(" and ")
           ES.ValueType(right) ],
         Stdlib.List.concat(joinWithStringHint(left, right), mixedNumbersHint(left, right)))
-
     | IfConditionNotBool(actualValue, actualValueType) ->
       [ ES.String("If condition must be a Bool, but got ")
         ES.ValueType(actualValueType)
         ES.String(" (")
         ES.FullValue(actualValue)
         ES.String(")") ]
-
     | Match(err) ->
       match err with
       | MatchUnmatched(unmatchedValue) ->
-          [ ES.String("No matching case found for value ")
-            ES.FullValue(unmatchedValue)
-            ES.String(" in match expression") ]
-
+        [ ES.String("No matching case found for value ")
+          ES.FullValue(unmatchedValue)
+          ES.String(" in match expression") ]
     | ParseTimeNameResolution(originalName, err) ->
       let nameStr = Stdlib.String.join(originalName, ".")
-
       match err with
-      | NotFound ->
-        [ ES.String(nameStr + " not found") ]
-      | InvalidName -> [ES.String(nameStr + " is not a valid name")]
-
+      | NotFound -> [ ES.String(nameStr + " not found") ]
+      | InvalidName -> [ ES.String(nameStr + " is not a valid name") ]
     | TypeNotFound(name) ->
-      [ ES.String("Type ")
-        ES.TypeName(name)
-        ES.String(" couldn't be found") ]
+      [ ES.String("Type "), ES.TypeName(name), ES.String(" couldn't be found") ]
     | ValueNotFound(name) ->
-      [ ES.String("Value ")
-        ES.ValueName(name)
-        ES.String(" couldn't be found") ]
+      [ ES.String("Value "), ES.ValueName(name), ES.String(" couldn't be found") ]
     | FnNotFound(name) ->
-      [ ES.String("Function ")
-        ES.FunctionName(name)
-        ES.String(" couldn't be found") ]
-
+      [ ES.String("Function "), ES.FunctionName(name), ES.String(" couldn't be found") ]
     | WrongNumberOfTypeArgsForType(typeName, expected, actual) ->
       [ ES.TypeName(typeName)
         ES.String(" expects ")
         ES.Count(expected, ES.String("type argument"), ES.String("type arguments"))
         ES.String(", but got ")
         ES.Count(actual, ES.String("type argument"), ES.String("type arguments")) ]
-
     | DeprecatedItemHalted(_target) ->
       [ ES.String("Refusing to run a function marked Harmful. ")
         ES.String("Pass --allow-harmful to run/eval if you really meant to.") ]
-
     | Record(err) ->
       match err with
       // -- Creation --
       | CreationTypeNotRecord(name) ->
-        [ ES.String("Expected a record, but ")
-          ES.TypeName(name)
-          ES.String(" is not one") ]
+        [ ES.String("Expected a record, but "), ES.TypeName(name), ES.String(" is not one") ]
       | CreationEmptyKey -> [ ES.String("Empty key in record creation") ]
       | CreationMissingField(fieldName) ->
         [ ES.String("Missing field ")
@@ -469,7 +458,6 @@ module RuntimeError =
           ES.IndefiniteArticle
           ES.ValueType(actualType)
           ES.String(")") ]
-
       // -- Update --
       | UpdateNotRecord(actualType) ->
         [ ES.String("Cannot apply a record-update to ")
@@ -501,10 +489,8 @@ module RuntimeError =
           ES.IndefiniteArticle
           ES.ValueType(actualType)
           ES.String(")") ]
-
       // -- Field Access --
-      | FieldAccessEmptyFieldName ->
-        [ ES.String("Field name is empty") ]
+      | FieldAccessEmptyFieldName -> [ ES.String("Field name is empty") ]
       | FieldAccessFieldNotFound(fieldName) ->
         [ ES.String("Tried to access field ")
           ES.FieldName(fieldName)
@@ -521,8 +507,6 @@ module RuntimeError =
         [ ES.String($"Tried to access element .{fieldName} of a tuple with ")
           ES.Int64(tupleLength)
           ES.String(" elements; tuple elements are numbered from .1") ]
-
-
     | Enum(err) ->
       match err with
       | ConstructionWrongNumberOfFields(typeName, caseName, expectedFieldCount, actualFieldCount) ->
@@ -534,13 +518,11 @@ module RuntimeError =
           ES.FieldName(caseName)
           ES.String(", but got ")
           ES.Int64(actualFieldCount) ]
-
       | ConstructionCaseNotFound(typeName, caseName) ->
         [ ES.String("There is no case named ")
           ES.FieldName(caseName)
           ES.String(" in ")
           ES.TypeName(typeName) ]
-
       | ConstructionFieldOfWrongType(caseName, fieldIndex, declaredType, expectedType, actualType, actualValue) ->
         [ ES.String("Failed to create enum. ")
           ES.String("Expected ")
@@ -554,12 +536,12 @@ module RuntimeError =
           ES.String(" (")
           ES.FullValue(actualValue)
           ES.String(")") ]
-
     | Unwrap(err) ->
       match err with
       | GotNone -> [ ES.String("Cannot unwrap None") ]
       | GotError(err) -> [ ES.String("Cannot unwrap Error: "), ES.FullValue(err) ]
-      | NonOptionOrResult(actual) -> [ ES.String("Can only unwrap Options and Results, yet got "), ES.FullValue(actual) ]
+      | NonOptionOrResult(actual) ->
+        [ ES.String("Can only unwrap Options and Results, yet got "), ES.FullValue(actual) ]
       | UnwrapContainerMismatch(actual) ->
         let (got, returns, convert) =
           match actual with
@@ -569,6 +551,7 @@ module RuntimeError =
             else
               ("a Result", "an Option", "Stdlib.Result.toOption")
           | _ -> ("a value", "a different container", "a conversion")
+
         [ ES.String($"`?` got {got} (")
           ES.FullValue(actual)
           ES.String("), but the enclosing function or lambda ")
@@ -583,7 +566,6 @@ module RuntimeError =
       | MultipleArgs(args) ->
         [ ES.String("Unwrap expects a single argument, but got ")
           ES.Int64(Stdlib.List.length(args)) ]
-
     | Apply(err) ->
       match err with
       | ExpectedApplicableButNot(actualTyp, _) ->
@@ -591,7 +573,6 @@ module RuntimeError =
           ES.IndefiniteArticle
           ES.ValueType(actualTyp)
           ES.String(" value as a function.") ]
-
       | WrongNumberOfTypeArgsForFn(fn, expected, actual) ->
         [ ES.FunctionName(fn)
           ES.String(" expects ")
@@ -635,9 +616,6 @@ module RuntimeError =
           ES.String(" (")
           ES.FullValue(actualValue)
           ES.String(")" + stringExpectedHint(expectedType, actualType)) ]
-
-
-
       | LambdaResultNotExpectedType(fnName, paramIndex, paramName, declaredType, expectedType, actualType, actualValue) ->
         [ ES.FunctionName(fnName)
           ES.String("'s ")
@@ -650,35 +628,28 @@ module RuntimeError =
           ES.FullValue(actualValue)
           ES.String("), but should return ")
           ES.DeclaredValueType(declaredType, expectedType) ]
-
-      | CannotApplyTypeArgsToLambda ->
-        [ ES.String("Cannot apply type arguments to a lambda") ]
-
+      | CannotApplyTypeArgsToLambda -> [ ES.String("Cannot apply type arguments to a lambda") ]
       | TooManyArgsForLambda(_lambdaExprId, expected, actual) ->
         [ ES.String("Lambda expects ")
           ES.Count(expected, ES.String("argument"), ES.String("arguments"))
           ES.String(", but got ")
           ES.Count(actual, ES.String("argument"), ES.String("arguments")) ]
-
       | TooFewArgsForLambda(_lambdaExprId, expected, actual) ->
         [ ES.String("Lambda expects ")
           ES.Count(expected, ES.String("argument"), ES.String("arguments"))
           ES.String(", but got ")
           ES.Count(actual, ES.String("argument"), ES.String("arguments")) ]
-
       | LambdaNotAvailable(_lambdaExprId) ->
         [ ES.String("This lambda was made by an earlier run and its instructions ")
           ES.String("belong to that run, so it can't be called here. ")
           ES.String("Store a named function (`let f() = ...`) instead, ")
           ES.String("which is rebuilt per call.") ]
-
       | EffectWhereOnlyComputing(fn) ->
         [ ES.FunctionName(fn)
           ES.String(" has effects, but it was called from a function that may only compute: ")
           ES.String("one that runs apart from the program, when a response arrives ")
           ES.String("(`HttpClient.Middleware.onResponse`'s). Take the effect where you use the ")
           ES.String("response instead.") ]
-
     | Statement(err) ->
       match err with
       | FirstExpressionMustBeUnit(_exprId, expectedTypes, actualType, actualValue) ->
@@ -689,14 +660,14 @@ module RuntimeError =
           ES.String(" (")
           ES.FullValue(actualValue)
           ES.String("). Discard a value with `let _ = ...`") ]
-
     | Json(err) ->
       match err with
       | UnsupportedType(typ) ->
         [ ES.String("Unsupported type in JSON: ")
           ES.TypeReference(typ)
           // Named as the caller wrote them: the builtins behind them are internal.
-          ES.String(". Some types are not supported in Json serialization, and cannot be used as type arguments to Stdlib.Json.parse or Stdlib.Json.serialize") ]
+          ES.String(
+            ". Some types are not supported in Json serialization, and cannot be used as type arguments to Stdlib.Json.parse or Stdlib.Json.serialize") ]
       | CannotSerializeValue(dv) ->
         let why =
           match dv with
@@ -707,11 +678,8 @@ module RuntimeError =
           | _ -> []
 
         Stdlib.List.concat(
-          [ ES.String("Cannot serialize ")
-            ES.FullValue(dv)
-            ES.String(" into JSON") ],
+          [ ES.String("Cannot serialize "), ES.FullValue(dv), ES.String(" into JSON") ],
           why)
-
     | Trait(err) ->
       match err with
       | MissingImpl(trait_, self) ->
@@ -734,7 +702,9 @@ module RuntimeError =
           ES.TraitName(trait_)
           ES.String(" for ")
           ES.ValueType(self)
-          ES.String(" exist, and there is no record of which came first, so none is used. `dark impls ")
+          ES.String(
+            " exist, and there is no record of which came first, so none is used. `dark impls ")
+
           ES.ShortTraitName(trait_)
           ES.String("` lists them; `dark deprecate impl <name>` retires one") ]
       | MethodAmbiguous(method_, self, traits) ->
@@ -742,7 +712,8 @@ module RuntimeError =
         [ ES.ValueType(self)
           ES.String($" has more than one `{method_}`: ")
           ES.String(Stdlib.display(Stdlib.List.length(traits)))
-          ES.String($" traits declare it. Say which one you mean, as `SomeTrait.{method_}(value)`") ]
+          ES.String(
+            $" traits declare it. Say which one you mean, as `SomeTrait.{method_}(value)`") ]
       | SelfTypeUnknown(trait_, method_) ->
         [ ES.ShortTraitName(trait_)
           ES.String($".{method_} has no argument to read a type from, so it cannot tell which ")
@@ -759,19 +730,17 @@ module RuntimeError =
           ES.ShortTraitName(trait_)
           ES.String("` lists them") ]
       | TraitNotFound(trait_) ->
-        [ ES.String("Trait ")
-          ES.TraitName(trait_)
-          ES.String(" is not on this branch") ]
-
+        [ ES.String("Trait "), ES.TraitName(trait_), ES.String(" is not on this branch") ]
     | CLI(err) ->
       match err with
       | NoExpressionsToExecute ->
-        [ ES.String("Nothing to evaluate. Add a final expression after your declarations. For a .dark script, use `main(args)` to call your function, or `0` to exit successfully. See `dark docs scripts`.") ]
+        [ ES.String(
+            "Nothing to evaluate. Add a final expression after your declarations. For a .dark script, use `main(args)` to call your function, or `0` to exit successfully. See `dark docs scripts`.") ]
       | NonIntReturned(returnedValue) ->
         [ ES.String("Script must finish with an Int64 exit code (0 succeeds) or Unit; got ")
           ES.FullValue(returnedValue)
-          ES.String(". A main function is not called automatically: finish with `main(args)` to call it. See `dark docs scripts`.") ]
-
+          ES.String(
+            ". A main function is not called automatically: finish with `main(args)` to call it. See `dark docs scripts`.") ]
     | TrustedCommandOnly(action) ->
       let text =
         match action with
@@ -783,7 +752,6 @@ module RuntimeError =
           $"code cannot change `{key}`, which decides what code may reach or what traces record. To change it yourself: `dark config set {key} on|off`"
 
       [ ES.String($"permission denied: {text}") ]
-
     | UncaughtException(msg, metadata) ->
       let withMetadata =
         match metadata with
@@ -791,14 +759,11 @@ module RuntimeError =
         | metadata ->
           let metadataStrings =
             Stdlib.List.map(metadata, fun((key, value)) ->
-              ES.String($"\n  {key}: {(__json<Dval>(value))}"))
+              ES.String($"\n  {key}: {__json<Dval>(value)}"))
 
           Stdlib.List.prepend(metadataStrings, ES.String("\nMetadata:"))
 
-      Stdlib.List.concat(
-        [ ES.String("Uncaught exception: "), ES.String(msg) ],
-        withMetadata)
-
+      Stdlib.List.concat([ ES.String("Uncaught exception: "), ES.String(msg) ], withMetadata)
     // Its own sentence and nothing else: it is a refusal, written for whoever ran the command.
     | Condition(message) -> [ ES.String(message) ]
 

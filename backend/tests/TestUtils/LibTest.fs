@@ -156,6 +156,27 @@ let fns () : List<BuiltInFn> =
       callEffects = Set.empty
       deprecated = NotDeprecated }
 
+    /// A store read that first blocks its thread until the test releases `gate` (0: no gate),
+    /// then records what it read in `Trace`: a test commits while a spread chunk sits between
+    /// starting and reading.
+    { name = fn "testBlockedConfigGet" 0
+      typeParams = []
+      parameters = [ Param.make "gate" TInt64 ""; Param.make "key" TString "" ]
+      returnType = TypeReference.option TString
+      description =
+        "Blocks until the test releases the gate, then reads a config key."
+      fn =
+        (function
+        | _, _, _, [| DInt64 n; DString key |] ->
+          if n <> 0L then (Gates.wait n).Wait()
+          let value = LibDB.Config.get key
+          Trace.record (Option.defaultValue "-" value)
+          Dval.option KTString (Option.map DString value)
+        | _ -> incorrectArgs ())
+      previewable = Impure
+      callEffects = set [ LibExecution.Effects.Effect.PackageRead ]
+      deprecated = NotDeprecated }
+
     /// A read that has to wait: `PackageRead` is an ambient read effect, and the gate is what it
     /// waits on. The interpreter hands it back as a promise, and the test decides when it lands.
     { name = fn "testRead" 0

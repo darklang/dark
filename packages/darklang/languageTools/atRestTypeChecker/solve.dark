@@ -7,21 +7,29 @@ module Darklang.LanguageTools.AtRestTypeChecker.Solve
 /// Each operation returns an updated copy with new type assignments or findings.
 type State =
   { env: Model.Environment
+
     /// Types assigned to inference variables; assignments may refer to other variables.
     subst: Dict<Model.Var, Model.Ty>
+
     /// Counter for Fresh variables, separate from unknowns identified by syntax nodes.
     nextVariableId: Int64
+
     /// Reusable local type schemes, keyed by the pattern node that introduced each name.
     schemes: Dict<Int64, Model.Scheme>
+
     /// Requirements waiting for more type information, most recently queued first.
     waiting: List<Model.Constraint>
+
     /// Match-coverage requirements saved for Items to check after type inference.
     /// Some may move into a generic scheme to be checked at each use instead.
     coverage: List<Model.Constraint>
+
     /// Set once the depth warning has been recorded, so siblings do not repeat it.
     gaveUpOnDepth: Bool
+
     /// Errors and warnings accumulated so far, with new findings prepended.
     findings: List<Model.Finding>
+
     /// Which implementation each trait call resolved to, most recent first. Unlike
     /// findings these do not affect the verdict: they are what the caller asked the
     /// check FOR, when that caller is save-time resolution rather than a person.
@@ -73,12 +81,12 @@ let fresh(s: State): (Model.Ty * State) =
 
 /// Omit an expected or actual type from a finding.
 let none(): Option<Model.Ty> =
-  Option.None
+  None
 
 
 /// Include an expected or actual type in a finding.
 let some(t: Model.Ty): Option<Model.Ty> =
-  Option.Some(t)
+  Some(t)
 
 
 /// Follow replacements and outer aliases, adding expansion problems to the state.
@@ -137,8 +145,7 @@ let deferDictKeys(s: State, at: Int64, keys: List<Model.Ty>): State =
   Stdlib.List.fold(keys, s, fun(s, key) ->
     let key = zonk(s, key)
     if
-      Types.isUsableDictKey(s.env, [], key)
-      && Stdlib.Bool.not(Stdlib.Dict.isEmpty(Types.freeVars(s.subst, key)))
+      Types.isUsableDictKey(s.env, [], key) && Stdlib.Dict.size(Types.freeVars(s.subst, key)) > 0
     then
       queueDeferred(s, Model.Constraint.DictKey(at, key))
     else
@@ -533,6 +540,7 @@ let mapConstraintTypes(mapType: Model.Ty -> Model.Ty, c: Model.Constraint): Mode
   | Propagate(at, operand, inner, returned) ->
     Model.Constraint.Propagate(at, mapType(operand), mapType(inner), mapType(returned))
   | Covers(at, scrutinee, cases, ids) -> Model.Constraint.Covers(at, mapType(scrutinee), cases, ids)
+  | Literal(at, typ, value, site) -> Model.Constraint.Literal(at, mapType(typ), value, site)
   | other -> other
 
 
@@ -565,6 +573,7 @@ let constraintVars(s: State, c: Model.Constraint): Dict<Model.Var, Bool> =
   | Unwrap(_, _, arg, result) -> into(into(Dict {}, arg), result)
   | Propagate(_, operand, inner, returned) -> into(into(into(Dict {}, operand), inner), returned)
   | Covers(_, scrutinee, _, _) -> into(Dict {}, scrutinee)
+  | Literal(_, typ, _, _) -> into(Dict {}, typ)
   | _ -> Dict {}
 
 
@@ -581,7 +590,18 @@ let schemeFreeVars(s: State, scheme: Model.Scheme): Dict<Model.Var, Bool> =
 let schemeFor(s: State, ty: Model.Ty, scope: List<Model.Binder>): (Model.Scheme * State) =
   let s = solvePendingConstraints(s)
   let ty = zonk(s, ty)
-  let inScope = Stdlib.List.fold(scope, Dict {}, fun(found, binder) ->
+  // A bare number the binding holds has one type, decided by its uses: `let z = 0` then `f(z)`
+  // makes it f's.
+  let held = heldVars(s, ty)
+  let heldLiterals = Stdlib.List.fold(s.waiting, Dict {}, fun(found, c) ->
+    match c with
+    | Literal(_, t, _, _) ->
+      match Types.walk(s.subst, t) with
+      | TVar(v) when Stdlib.Dict.containsKey(held, v) -> Stdlib.Dict.set(found, v, true)
+      | _ -> found
+    | _ -> found)
+
+  let inScope = Stdlib.List.fold(scope, heldLiterals, fun(found, binder) ->
     match binder with
     | Mono(t) -> Stdlib.Dict.merge(found, Types.freeVars(s.subst, t))
     | Poly(other) ->
@@ -599,6 +619,46 @@ let schemeFor(s: State, ty: Model.Ty, scope: List<Model.Binder>): (Model.Scheme 
   // Unknowns connected to outer bindings must remain shared. Making them fresh
   // would disconnect this binding from checks that still belong to its enclosing scope.
   let pinned = pinnedBy(inScope, pending)
+
+  // One in a fn the binding holds can't vary with the fn's uses either, and nothing else will
+  // decide it: it is decided here, as with nothing around it. `fun g -> g(1)` takes an Int64 fn.
+  let loose =
+    s.waiting
+    |> Stdlib.List.filter(fun c ->
+      match c with
+      | Literal(_, t, _, _) ->
+        match Types.walk(s.subst, t) with
+        | TVar(v) -> Stdlib.Bool.not(Stdlib.Dict.containsKey(pinned, v))
+        | _ -> false
+      | _ -> false)
+
+  match loose with
+  | [] -> schemeOver(s, ty, pending, pinned)
+  | _ -> schemeFor(defaultLiteralsIn(s, loose), ty, scope)
+
+
+/// The unknowns a value of <param ty> holds: those outside any fn type in it.
+let heldVars(s: State, ty: Model.Ty): Dict<Model.Var, Bool> =
+  let all(tys: List<Model.Ty>): Dict<Model.Var, Bool> =
+    Stdlib.List.fold(tys, Dict {}, fun(found, t) -> Stdlib.Dict.merge(found, heldVars(s, t)))
+
+  match Types.walk(s.subst, ty) with
+  | TVar(v) -> Stdlib.Dict.set(Dict {}, v, true)
+  | TList(inner) -> heldVars(s, inner)
+  | TStream(inner) -> heldVars(s, inner)
+  | TDict(key, value) -> all([ key, value ])
+  | TTuple(first, second, rest) -> all(Stdlib.List.concat([ first, second ], rest))
+  | TCustom(_, args) -> all(args)
+  | _ -> Dict {}
+
+
+/// <fn schemeFor> once its bare numbers are settled.
+let schemeOver(
+  s: State,
+  ty: Model.Ty,
+  pending: List<(Model.Constraint * Dict<Model.Var, Bool>)>,
+  pinned: Dict<Model.Var, Bool>)
+  : (Model.Scheme * State) =
   let notPinned(vars: Dict<Model.Var, Bool>): Dict<Model.Var, Bool> =
     Stdlib.Dict.filter(vars, fun(v, _) -> Stdlib.Bool.not(Stdlib.Dict.containsKey(pinned, v)))
 
@@ -677,7 +737,7 @@ let generalize(s: State, key: Int64, ty: Model.Ty, scope: List<Model.Binder>): S
     let s =
       addFinding(
         s,
-        Types.warning(IssueCode.UnsupportedConstruct, Option.Some(key), Context.DuplicateBindingId))
+        Types.warning(IssueCode.UnsupportedConstruct, Some(key), Context.DuplicateBindingId))
 
     let invalidScheme = Model.Scheme { quantified = [], typ = Model.Ty.TError, constraints = [] }
     { s with schemes = Stdlib.Dict.set(s.schemes, key, invalidScheme) }
@@ -699,7 +759,7 @@ let zonkConstraint(s: State, c: Model.Constraint): Model.Constraint =
 let solve(s: State, c: Model.Constraint): State =
   match c with
   | All(constraints) -> solveAll(s, constraints)
-  | Equal(at, site, expected, actual) -> unify(s, Option.Some(at), site, expected, actual)
+  | Equal(at, site, expected, actual) -> unify(s, Some(at), site, expected, actual)
   | _ -> solveOther(s, c)
 
 
@@ -712,7 +772,7 @@ let solveAll(s: State, constraints: List<Model.Constraint>): State =
     match c with
     | All(inner) -> solveAll(solveAll(s, inner), rest)
     | Equal(at, site, expected, actual) ->
-      solveAll(unify(s, Option.Some(at), site, expected, actual), rest)
+      solveAll(unify(s, Some(at), site, expected, actual), rest)
     | _ -> solveAll(solveOther(s, c), rest)
 
 
@@ -727,7 +787,7 @@ let solveOther(s: State, c: Model.Constraint): State =
     match Stdlib.Dict.get(s.schemes, key) with
     | Some(scheme) ->
       let (t, s) = instantiate(s, scheme)
-      unify(s, Option.Some(at), Site.Expression, t, target)
+      unify(s, Some(at), Site.Expression, t, target)
     | None -> markUnknownsAsError(s, target)
   | NewRecord(at, typeName, typeArgs, fields, result) ->
     newRecord(s, at, typeName, typeArgs, fields, result)
@@ -748,14 +808,19 @@ let solveOther(s: State, c: Model.Constraint): State =
 type DeferredRequirement =
   /// The subject is used in a record update.
   | RecordType
+
   /// The subject is called as a function; its parameter count is still unknown.
   | CallableType
+
   /// The subject is used by an operator that requires a numeric type.
   | NumericType
+
   /// Accessing or updating this field constrains its type.
   | FieldType(String, Model.Ty)
+
   /// A pattern names this enum case and constrains its payload types.
   | CaseFields(String, List<Model.Ty>)
+
   /// unwrap or ? extracts a payload of this type from the subject.
   | UnwrappedType(Model.Ty)
 
@@ -846,7 +911,7 @@ let relateUnwrapCase(
   inner: Model.Ty,
   caseName: String)
   : State =
-  let nodeId = Option.Some(at)
+  let nodeId = Some(at)
   if caseName == "Some" || caseName == "None" then
     unify(s, nodeId, Site.MatchPattern, Model.Ty.TCustom(s.env.optionType, [ inner ]), subject)
   else if caseName == "Ok" || caseName == "Error" then
@@ -880,12 +945,12 @@ let relateDeferred(s: State, current: DeferredUse, previous: DeferredUse): State
       s,
       Types.definiteError(
         IssueCode.TypeMismatch,
-        Option.Some(current.at),
+        Some(current.at),
         none(),
         none(),
         Context.At(current.site)))
   else
-    let nodeId = Option.Some(current.at)
+    let nodeId = Some(current.at)
     match current.requirement, previous.requirement with
     | FieldType(name, typ), FieldType(oldName, oldType) ->
       if name == oldName then unify(s, nodeId, current.site, oldType, typ) else s
@@ -918,9 +983,9 @@ let relateDeferred(s: State, current: DeferredUse, previous: DeferredUse): State
 let queueDeferred(s: State, c: Model.Constraint): State =
   let unwrapped =
     match c with
-    | Unwrap(at, _, subject, result) -> Option.Some((at, subject, result))
-    | Propagate(at, operand, inner, _) -> Option.Some((at, operand, inner))
-    | _ -> Option.None
+    | Unwrap(at, _, subject, result) -> Some((at, subject, result))
+    | Propagate(at, operand, inner, _) -> Some((at, operand, inner))
+    | _ -> None
 
   let s =
     match unwrapped with
@@ -931,7 +996,7 @@ let queueDeferred(s: State, c: Model.Constraint): State =
           let finding =
             Types.definiteError(
               IssueCode.OccursCheckFailed,
-              Option.Some(at),
+              Some(at),
               some(subject),
               some(result),
               Context.At(Site.Expression))
@@ -1011,9 +1076,9 @@ let trySolveDeferred(s: State, c: Model.Constraint): Option<State> =
   | Unwrap(at, fn, arg, result) -> unwrap(s, at, fn, arg, result)
   | Propagate(at, operand, inner, returned) -> checkUnwrapReturn(s, c, at, operand, inner, returned)
   | DictKey(at, key) -> dictKey(s, at, key)
-  | Apply(at, callee, name, args, result) ->
-    Option.Some(applyArguments(s, at, callee, name, args, result))
-  | _ -> Option.Some(solve(s, c))
+  | Apply(at, callee, name, args, result) -> Some(applyArguments(s, at, callee, name, args, result))
+  | Literal(at, typ, value, site) -> literal(s, at, typ, value, site)
+  | _ -> Some(solve(s, c))
 
 
 /// Reject a dictionary key containing a forbidden type as soon as one is known.
@@ -1023,19 +1088,20 @@ let dictKey(s: State, at: Int64, key: Model.Ty): Option<State> =
   if Stdlib.Bool.not(Types.isUsableDictKey(s.env, [], key)) then
     // A known forbidden component proves the key invalid even when other
     // components are unknown. Preserve those unknowns in the reported type.
-    Option.Some(
+    Some(
       addFinding(
         s,
         Types.definiteError(
           IssueCode.UnsupportedDictKeyType,
-          Option.Some(at),
-          Option.None,
-          Option.Some(key),
+          Some(at),
+          None,
+          Some(key),
           Context.NoDetail)))
-  else if Stdlib.Dict.isEmpty(Types.freeVars(s.subst, key)) then
-    Option.Some(s)
+  // `size`, not `isEmpty`, which reads a value: a reload runs this before values are evaluated.
+  else if Stdlib.Dict.size(Types.freeVars(s.subst, key)) == 0 then
+    Some(s)
   else
-    Option.None
+    None
 
 
 /// Follow pending field, enum-payload, and unwrap relationships from a dictionary
@@ -1085,7 +1151,7 @@ let checkReachableKeyTypes(
                     s,
                     Types.definiteError(
                       IssueCode.UnsupportedDictKeyType,
-                      Option.Some(at),
+                      Some(at),
                       none(),
                       some(subject),
                       Context.NoDetail)),
@@ -1121,13 +1187,11 @@ let checkDeferredKeys(s: State): State =
 /// from ?. Report remaining checks as warnings and clear the queue. Mark dependent
 /// result types unavailable where another warning would only repeat the problem.
 let reportUnsolvedConstraints(s: State): State =
-  let s = inferUnwrapReturnTypes(solvePendingConstraints(s))
+  let s = defaultLiterals(inferUnwrapReturnTypes(solvePendingConstraints(s)))
   let pending = Stdlib.List.reverse(s.waiting)
   Stdlib.List.fold(pending, { s with waiting = [] }, fun(s, c) ->
     let ambiguous(at: Int64, subject: AmbiguousSubject): State =
-      addFinding(
-        s,
-        Types.warning(IssueCode.AmbiguousType, Option.Some(at), Context.Ambiguous(subject)))
+      addFinding(s, Types.warning(IssueCode.AmbiguousType, Some(at), Context.Ambiguous(subject)))
 
     match c with
     | GetField(at, _, _, result) ->
@@ -1152,7 +1216,7 @@ let reportUnsolvedConstraints(s: State): State =
           s,
           Types.warning(
             IssueCode.UnsupportedConstruct,
-            Option.Some(at),
+            Some(at),
             Context.Untrusted(Types.fnNameRef(fn), UntrustedBuiltin.UnwrapArgumentUnknown))),
         result)
     | Propagate(at, _, inner, _) ->
@@ -1161,10 +1225,42 @@ let reportUnsolvedConstraints(s: State): State =
           s,
           Types.warning(
             IssueCode.UnsupportedConstruct,
-            Option.Some(at),
+            Some(at),
             Context.UnwrapRequiresOptionOrResult)),
         inner)
     | _ -> s)
+
+
+/// A bare number nothing gave a type to is an Int64, or a Float64. Operators on it, and calls
+/// waiting on it, are decided after.
+let defaultLiterals(s: State): State =
+  defaultLiteralsIn(s, s.waiting)
+
+
+/// <fn defaultLiterals> for the bare numbers among <param constraints>.
+let defaultLiteralsIn(s: State, constraints: List<Model.Constraint>): State =
+  let unknown =
+    constraints
+    |> Stdlib.List.filterMap(fun c ->
+      match c with
+      | Literal(at, typ, value, _) ->
+        match Types.walk(s.subst, typ) with
+        | TVar(_) -> Some((at, typ, value))
+        | _ -> None
+      | _ -> None)
+
+  match unknown with
+  | [] -> s
+  | _ ->
+    unknown
+    |> Stdlib.List.fold(s, fun(s, (at, typ, value)) ->
+      let fallback =
+        match value with
+        | Integer(_) -> Model.Ty.TInt64
+        | Float(_, _, _) -> Model.Ty.TFloat64
+
+      unify(s, Some(at), Site.Expression, fallback, typ))
+    |> solvePendingConstraints
 
 
 /// If a lambda's return type is still unknown, use a known ? operand to choose
@@ -1178,7 +1274,7 @@ let inferUnwrapReturnTypes(s: State): State =
     | Propagate(at, operand, _, returned) ->
       match Types.walk(s.subst, returned) with
       | TVar(_) ->
-        let nodeId = Option.Some(at)
+        let nodeId = Some(at)
         let (operandType, s) = expand(s, nodeId, operand)
         match unwrapContainer(s, operandType) with
         | OptionOf(_) ->
@@ -1219,7 +1315,7 @@ let useFunction(
   typeArgs: List<Model.Ty>,
   target: Model.Ty)
   : State =
-  let nodeId = Option.Some(at)
+  let nodeId = Some(at)
   let untrusted(reason: UntrustedBuiltin): State =
     markUnknownsAsError(
       addFinding(
@@ -1327,19 +1423,19 @@ let useValue(
   name: ProgramTypes.FQValueName.FQValueName,
   target: Model.Ty)
   : State =
-  let nodeId = Option.Some(at)
+  let nodeId = Some(at)
   let found =
     match name with
     | Package(hash) ->
       match Stdlib.Dict.get(s.env.values, hash) with
-      | Some(scheme) -> Option.Some(instantiate(s, scheme))
-      | None -> Option.None
+      | Some(scheme) -> Some(instantiate(s, scheme))
+      | None -> None
     | Builtin(_) ->
       match Environment.builtinValueType(name) with
       | Some(typ) ->
         let (converted, problems) = Types.fromReference(Dict {}, nodeId, typ)
-        Option.Some((converted, addFindings(s, problems)))
-      | None -> Option.None
+        Some((converted, addFindings(s, problems)))
+      | None -> None
 
   match found with
   | Some((t, s)) ->
@@ -1364,7 +1460,7 @@ let useValue(
 /// aliases Int64, Tag<t> no longer contains t. Return an empty list when expansion
 /// fails, since an unavailable type cannot prove a containment cycle here.
 let containedUnknowns(s: State, at: Int64, t: Model.Ty): List<Model.Var> =
-  match Types.expandDeep(s.env, s.subst, Option.Some(at), [], t) with
+  match Types.expandDeep(s.env, s.subst, Some(at), [], t) with
   | Ok(expanded) -> Stdlib.Dict.keys(Types.freeVars(s.subst, expanded))
   | Error(_) -> []
 
@@ -1380,8 +1476,8 @@ let wouldContainItself(s: State, at: Int64, v: Model.Var, contents: List<Model.T
 
   let contains(subject: Model.Ty, types: List<Model.Ty>): Option<(Model.Var * List<Model.Var>)> =
     match Types.walk(s.subst, subject) with
-    | TVar(c) -> Option.Some((c, unknowns(types)))
-    | _ -> Option.None
+    | TVar(c) -> Some((c, unknowns(types)))
+    | _ -> None
 
   let waiting =
     s.waiting
@@ -1391,7 +1487,7 @@ let wouldContainItself(s: State, at: Int64, v: Model.Var, contents: List<Model.T
         contains(callee, Stdlib.List.prepend(Stdlib.List.map(applied, fun((t, _)) -> t), gives))
       | Unwrap(_, _, subject, result) -> contains(subject, [ result ])
       | Propagate(_, operand, inner, _) -> contains(operand, [ inner ])
-      | _ -> Option.None)
+      | _ -> None)
 
   let edges =
     Stdlib.List.prepend(waiting, (v, unknowns(contents)))
@@ -1430,7 +1526,7 @@ let selfApplication(s: State, at: Int64, callee: Model.Ty, args: List<(Model.Ty 
     s,
     Types.error(
       IssueCode.OccursCheckFailed,
-      Option.Some(at),
+      Some(at),
       some(callee),
       Stdlib.List.head(Stdlib.List.map(args, fun((t, _)) -> t)),
       Context.At(Site.FunctionApplication)))
@@ -1450,7 +1546,7 @@ let applyArguments(
   args: List<(Model.Ty * Site)>,
   result: Model.Ty)
   : State =
-  let nodeId = Option.Some(at)
+  let nodeId = Some(at)
   let (callee, s) = expand(s, nodeId, callee)
   match callee with
   | TFn(parameters, ret) ->
@@ -1508,7 +1604,7 @@ let waitApplication(
 
     match previous with
     | Some(Apply(_, _, _, oldArgs, oldResult)) ->
-      let nodeId = Option.Some(at)
+      let nodeId = Some(at)
       let s = unifyArguments(s, nodeId, Stdlib.List.map(oldArgs, fun((t, _)) -> t), args)
       let expected = Types.count(oldArgs)
       let given = Types.count(args)
@@ -1585,25 +1681,22 @@ let instantiateType(
   typeName: ProgramTypes.Hash,
   typeArgs: List<Model.Ty>)
   : Option<(Model.Ty * State)> =
-  let nodeId = Option.Some(at)
+  let nodeId = Some(at)
   match Types.declaration(s.env, typeName) with
-  | None -> Option.None
+  | None -> None
   | Some(decl) ->
     let (args, s) = typeArguments(s, nodeId, decl.typeParams, typeArgs)
     let typ = Model.Ty.TCustom(typeName, args)
     // Check the declaration and its dependencies here too. A constructed value
     // may be discarded without its type ever appearing in the enclosing signature.
-    Option.Some((typ, validateType(s, nodeId, typ)))
+    Some((typ, validateType(s, nodeId, typ)))
 
 
 /// Report that a required type declaration was not loaded into the environment.
 let missingType(s: State, at: Int64, typeName: ProgramTypes.Hash): State =
   addFinding(
     s,
-    Types.warning(
-      IssueCode.MissingTypeDeclaration,
-      Option.Some(at),
-      Context.TypeUnavailable(typeName)))
+    Types.warning(IssueCode.MissingTypeDeclaration, Some(at), Context.TypeUnavailable(typeName)))
 
 
 /// Check record construction against its declaration and assign the result type.
@@ -1617,7 +1710,7 @@ let newRecord(
   fields: List<(String * Model.Ty)>,
   result: Model.Ty)
   : State =
-  let nodeId = Option.Some(at)
+  let nodeId = Some(at)
   match instantiateType(s, at, typeName, typeArgs) with
   | None ->
     markAllUnknownsAsError(
@@ -1705,7 +1798,7 @@ let newEnum(
   fields: List<(Model.Ty * Site)>,
   result: Model.Ty)
   : State =
-  let nodeId = Option.Some(at)
+  let nodeId = Some(at)
   let fieldTypes = Stdlib.List.map(fields, fun((t, _)) -> t)
   match instantiateType(s, at, typeName, typeArgs) with
   | None ->
@@ -1727,7 +1820,7 @@ let newEnum(
               nodeId,
               some(enumType),
               none(),
-              Context.Identifier(caseName)))
+              Context.UnknownCase(caseName, Stdlib.List.map(cases, fun case -> case.name))))
         | Some(case) ->
           match Stdlib.List.zip(case.fields, fields) with
           | Ok(pairs) ->
@@ -1769,7 +1862,7 @@ let newEnum(
 let tupleIndexOfFieldName(field: String): Option<Int64> =
   let chars = Stdlib.String.toList(field)
   match chars with
-  | [] -> Option.None
+  | [] -> None
   | [c, ...] ->
     if
       c != '0'
@@ -1778,7 +1871,89 @@ let tupleIndexOfFieldName(field: String): Option<Int64> =
     then
       Stdlib.Result.toOption(Stdlib.Int64.parse(field))
     else
-      Option.None
+      None
+
+
+/// `x.display` where x has no field `display`: a call to the trait method of that name, with x
+/// as its first argument, as the runtime runs it. Only when exactly one trait has that method
+/// and an implementation for x's type; otherwise None, and the caller reports the field error.
+let receiverCall(
+  s: State,
+  at: Int64,
+  subject: Model.Ty,
+  field: String,
+  result: Model.Ty)
+  : Option<State> =
+  let nodeId = Some(at)
+  let (visible, env) = Environment.withVisibleTraits(s.env)
+  let hashes =
+    Stdlib.List.concat(
+      Stdlib.Dict.values(visible),
+      Stdlib.Dict.values(env.batchTraits) |> Stdlib.List.map(fun t -> t.hash))
+    |> Stdlib.List.unique
+
+  let (matching, env) =
+    hashes
+    |> Stdlib.List.fold(([], env), fun((found, env), hash) ->
+      let declares =
+        match Environment.traitFor(env, hash) with
+        | Some(trait_) -> Stdlib.List.any(trait_.methods, fun m -> m.name == field)
+        | None -> false
+
+      if declares then
+        match subject with
+        // `v.display` where `v: 'a`: the caller picks the type, so leave the implementation to
+        // them, as `Stdlib.display(v)` does.
+        | TRigid(_) -> (Stdlib.List.prepend(found, hash), env)
+        | _ ->
+          let (impls, env) = Environment.implsOfTrait(env, hash)
+          if Stdlib.List.any(impls, fun((self, _)) -> Types.headMatches(self, subject)) then
+            (Stdlib.List.prepend(found, hash), env)
+          else
+            (found, env)
+      else
+        (found, env))
+
+  let s = { s with env = env }
+  match matching with
+  | [traitHash] ->
+    let method =
+      ProgramTypes.FQFnName.TraitMethod
+        { trait_ = traitHash, method_ = field, implFn = ProgramTypes.FQFnName.ImplChoice.Unknown }
+
+    let (callable, env) = Environment.traitCallable(s.env, method)
+    let s = { s with env = env }
+    match callable with
+    | Declared(t) ->
+      match t.parameters with
+      | [self, ...rest] ->
+        let (_, mapping, s) = instantiateParams(s, nodeId, t.typeParams, [])
+        let self = Types.substituteRigid(mapping, self)
+        let returnType = Types.substituteRigid(mapping, t.returnType)
+        let s = unify(s, nodeId, Site.Expression, self, subject)
+        match rest with
+        | [] -> Some(unify(s, nodeId, Site.Expression, returnType, result))
+        | _ ->
+          let rest = rest |> Stdlib.List.map(fun p -> Types.substituteRigid(mapping, p))
+          Some(unify(s, nodeId, Site.Expression, Model.Ty.TFn(rest, returnType), result))
+      | [] -> None
+    | _ -> None
+  | _ -> None
+
+
+/// No field by that name: try it as a method call (<fn receiverCall>), else report
+/// <param finding>.
+let fieldOrReceiver(
+  s: State,
+  at: Int64,
+  subject: Model.Ty,
+  field: String,
+  result: Model.Ty,
+  finding: Model.Finding)
+  : Option<State> =
+  match receiverCall(s, at, subject, field, result) with
+  | Some(s) -> Some(s)
+  | None -> Some(markUnknownsAsError(addFinding(s, finding), result))
 
 
 /// Resolve a tuple position or declared record field and connect its type to result.
@@ -1791,28 +1966,29 @@ let getField(
   field: String,
   result: Model.Ty)
   : Option<State> =
-  let nodeId = Option.Some(at)
+  let nodeId = Some(at)
   let (subject, s) = expand(s, nodeId, record)
   match subject with
-  | TVar(_) -> Option.None
-  | TError -> Option.Some(markUnknownsAsError(s, result))
+  | TVar(_) -> None
+  | TError -> Some(markUnknownsAsError(s, result))
   | TTuple(first, second, rest) ->
     let elements = Stdlib.List.concat([ first, second ], rest)
     match tupleIndexOfFieldName(field)
           |> Stdlib.Option.andThen(fun n -> Stdlib.List.getAt(elements, n - 1)) with
-    | Some(element) -> Option.Some(unify(s, nodeId, Site.RecordFieldAccess, element, result))
+    | Some(element) -> Some(unify(s, nodeId, Site.RecordFieldAccess, element, result))
     | None ->
-      Option.Some(
-        markUnknownsAsError(
-          addFinding(
-            s,
-            Types.definiteError(
-              IssueCode.UnknownTupleElement,
-              nodeId,
-              none(),
-              some(record),
-              Context.Identifier(field))),
-          result))
+      fieldOrReceiver(
+        s,
+        at,
+        subject,
+        field,
+        result,
+        Types.definiteError(
+          IssueCode.UnknownTupleElement,
+          nodeId,
+          none(),
+          some(record),
+          Context.Identifier(field)))
   | _ ->
     let (found, s) = declarationFor(s, nodeId, subject)
     match found with
@@ -1822,46 +1998,49 @@ let getField(
         match Stdlib.List.findFirst(fields, fun f -> f.name == field) with
         | Some(declared) ->
           let (t, s) = fieldType(s, nodeId, decl.typeParams, args, declared.typ)
-          Option.Some(unify(s, nodeId, Site.RecordFieldAccess, t, result))
+          Some(unify(s, nodeId, Site.RecordFieldAccess, t, result))
         | None ->
-          Option.Some(
-            markUnknownsAsError(
-              addFinding(
-                s,
-                Types.definiteError(
-                  IssueCode.UnknownRecordField,
-                  nodeId,
-                  none(),
-                  some(record),
-                  Context.Identifier(field))),
-              result))
+          fieldOrReceiver(
+            s,
+            at,
+            subject,
+            field,
+            result,
+            Types.definiteError(
+              IssueCode.UnknownRecordField,
+              nodeId,
+              none(),
+              some(record),
+              Context.Identifier(field)))
       | _ ->
-        Option.Some(
-          markUnknownsAsError(
-            addFinding(
-              s,
-              Types.definiteError(
-                IssueCode.TypeMismatch,
-                nodeId,
-                none(),
-                some(record),
-                Context.RecordRequiredForFieldAccess)),
-            result))
+        fieldOrReceiver(
+          s,
+          at,
+          subject,
+          field,
+          result,
+          Types.definiteError(
+            IssueCode.TypeMismatch,
+            nodeId,
+            none(),
+            some(record),
+            Context.RecordRequiredForFieldAccess))
     | None ->
       // A declared generic parameter must work for every allowed caller type,
       // so it cannot assume record fields exist. Only inference variables can
       // wait for a more specific type, and they were handled above.
-      Option.Some(
-        markUnknownsAsError(
-          addFinding(
-            s,
-            Types.definiteError(
-              IssueCode.TypeMismatch,
-              nodeId,
-              none(),
-              some(record),
-              Context.RecordRequiredForFieldAccess)),
-          result))
+      fieldOrReceiver(
+        s,
+        at,
+        subject,
+        field,
+        result,
+        Types.definiteError(
+          IssueCode.TypeMismatch,
+          nodeId,
+          none(),
+          some(record),
+          Context.RecordRequiredForFieldAccess))
 
 
 /// Require a record and check each updated field against its declared type.
@@ -1873,19 +2052,19 @@ let updateRecord(
   record: Model.Ty,
   fields: List<(String * Model.Ty)>)
   : Option<State> =
-  let nodeId = Option.Some(at)
+  let nodeId = Some(at)
   let (subject, s) = expand(s, nodeId, record)
   let slots = Stdlib.List.map(fields, fun((_, t)) -> t)
   match subject with
-  | TVar(_) -> Option.None
-  | TError -> Option.Some(markAllUnknownsAsError(s, slots))
+  | TVar(_) -> None
+  | TError -> Some(markAllUnknownsAsError(s, slots))
   | _ ->
     let (found, s) = declarationFor(s, nodeId, subject)
     match found with
     | Some((_, args, decl)) ->
       match decl.definition with
       | Record(declared) ->
-        Option.Some(
+        Some(
           Stdlib.List.fold(fields, s, fun(s, (name, slot)) ->
             match Stdlib.List.findFirst(declared, fun f -> f.name == name) with
             | Some(field) ->
@@ -1901,7 +2080,7 @@ let updateRecord(
                   some(record),
                   Context.Identifier(name)))))
       | _ ->
-        Option.Some(
+        Some(
           markAllUnknownsAsError(
             addFinding(
               s,
@@ -1913,7 +2092,7 @@ let updateRecord(
                 Context.RecordRequiredForUpdate)),
             slots))
     | None ->
-      Option.Some(
+      Some(
         markAllUnknownsAsError(
           addFinding(
             s,
@@ -1936,14 +2115,14 @@ let enumPattern(
   caseName: String,
   fields: List<Model.Ty>)
   : Option<State> =
-  let nodeId = Option.Some(at)
+  let nodeId = Some(at)
   let (subject, s) = expand(s, nodeId, scrutinee)
   let failWith(s: State, finding: Model.Finding): Option<State> =
-    Option.Some(markAllUnknownsAsError(addFinding(s, finding), fields))
+    Some(markAllUnknownsAsError(addFinding(s, finding), fields))
 
   match subject with
-  | TVar(_) -> Option.None
-  | TError -> Option.Some(markAllUnknownsAsError(s, fields))
+  | TVar(_) -> None
+  | TError -> Some(markAllUnknownsAsError(s, fields))
   | _ ->
     let (found, s) = declarationFor(s, nodeId, subject)
     match found with
@@ -1959,11 +2138,11 @@ let enumPattern(
               nodeId,
               some(scrutinee),
               none(),
-              Context.Identifier(caseName)))
+              Context.UnknownCase(caseName, Stdlib.List.map(cases, fun case -> case.name))))
         | Some(case) ->
           match Stdlib.List.zip(case.fields, fields) with
           | Ok(pairs) ->
-            Option.Some(
+            Some(
               Stdlib.List.fold(pairs, s, fun(s, (declared, slot)) ->
                 let (t, s) = fieldType(s, nodeId, decl.typeParams, args, declared.typ)
                 unify(s, nodeId, Site.MatchPattern, t, slot)))
@@ -2000,39 +2179,11 @@ let enumPattern(
 // Check operator operands, builtin unwrap, and postfix ?.
 // --------------------
 
-/// Recognize integer types of every supported width, plus Float64 and Decimal.
-let isNumeric(t: Model.Ty): Bool =
-  match t with
-  | TInt8
-  | TUInt8
-  | TInt16
-  | TUInt16
-  | TInt32
-  | TUInt32
-  | TInt64
-  | TUInt64
-  | TInt128
-  | TUInt128
-  | TBigInt
-  | TFloat64
-  | TFloat32
-  | TDecimal ->
-    true
-  | _ -> false
-
-
-/// Recognize signed integers, Float64 and Decimal, the types accepted by unary minus.
-let isSignedNumeric(t: Model.Ty): Bool =
-  match t with
-  | TInt8 | TInt16 | TInt32 | TInt64 | TInt128 | TBigInt | TFloat64 | TFloat32 | TDecimal -> true
-  | _ -> false
-
-
 /// <param subject> as `implApplies` needs it: every inference variable and alias resolved at
 /// every depth. `expand` only decides the head, so `Box { f = 1 }` is still `Box<?t>` there.
 /// An expansion that fails leaves the aliases, which can only cost a match, never invent one.
 let decidedSubject(s: State, subject: Model.Ty): Model.Ty =
-  match Types.expandDeep(s.env, s.subst, Option.None, [], subject) with
+  match Types.expandDeep(s.env, s.subst, None, [], subject) with
   | Ok(expanded) -> expanded
   | Error(_) -> zonk(s, subject)
 
@@ -2063,7 +2214,7 @@ let recordImplChoice(
   candidates: List<(Model.Ty * ProgramTypes.Hash)>,
   record: Bool)
   : Option<State> =
-  let nodeId = Option.Some(at)
+  let nodeId = Some(at)
   let missing(): State =
     // `MissingImpl` rather than anything operator-specific: under traits an operand a type
     // cannot take is the ordinary absence of an implementation, and it reads the same way as
@@ -2075,30 +2226,30 @@ let recordImplChoice(
         nodeId,
         none(),
         some(subject),
-        Context.TraitNeeded(traitHash, Option.Some(method_))))
+        Context.TraitNeeded(traitHash, Some(method_))))
 
   if Stdlib.List.isEmpty(candidates) then
     // The trait has no implementations at all, anywhere. That is a store they have not
     // reached rather than a type that cannot do this, and saying otherwise would report every
     // `+` in the tree at once.
-    Option.Some(s)
+    Some(s)
   else
     let byHead =
       candidates |> Stdlib.List.filter(fun((self, _)) -> Types.headMatches(self, subject))
 
     if Stdlib.List.isEmpty(byHead) then
-      Option.Some(missing())
+      Some(missing())
     else if Stdlib.Bool.not(Types.fullyResolved(s.subst, subject)) then
-      Option.None
+      None
     else
       let decided = decidedSubject(s, subject)
       let applies = byHead |> Stdlib.List.filter(fun((self, _)) -> Types.implApplies(self, decided))
       if Stdlib.List.isEmpty(applies) then
-        Option.Some(missing())
+        Some(missing())
       else if Stdlib.Bool.not(record) then
-        Option.Some(s)
+        Some(s)
       else
-        Option.Some(
+        Some(
           addResolution(
             s,
             Model.Resolution.Call(
@@ -2119,15 +2270,15 @@ let traitCallFor(
   method_: String,
   self: Model.Ty)
   : Option<State> =
-  let nodeId = Option.Some(at)
+  let nodeId = Some(at)
   let (subject, s) = expand(s, nodeId, self)
   match subject with
   // The arguments have not decided the self type yet.
-  | TVar(_) -> Option.None
-  | TError -> Option.Some(s)
+  | TVar(_) -> None
+  | TError -> Some(s)
   // Inside a bounded generic: the caller's type argument decides, and the bound is the
   // promise that something will.
-  | TRigid(param) -> Option.Some(addResolution(s, Model.Resolution.Deferred(at, param)))
+  | TRigid(param) -> Some(addResolution(s, Model.Resolution.Deferred(at, param)))
   | _ ->
     let (candidates, env) = Environment.implsOfTrait(s.env, traitHash)
     recordImplChoice({ s with env = env }, at, traitHash, method_, subject, candidates, true)
@@ -2145,17 +2296,16 @@ let callerBoundFor(
   traitHash: ProgramTypes.Hash,
   supplied: Model.Ty)
   : Option<State> =
-  let nodeId = Option.Some(at)
+  let nodeId = Some(at)
   let (subject, s) = expand(s, nodeId, supplied)
   match subject with
   // The arguments have not decided the type argument yet.
-  | TVar(_) -> Option.None
-  | TError -> Option.Some(s)
+  | TVar(_) -> None
+  | TError -> Some(s)
   // The type argument is one of THIS item's own parameters, so the obligation is passed along
   // rather than discharged. That is what threads a bound through a generic calling a generic.
   | TRigid(fromParam) ->
-    Option.Some(
-      addResolution(s, Model.Resolution.CallerBoundDeferred(at, param, traitHash, fromParam)))
+    Some(addResolution(s, Model.Resolution.CallerBoundDeferred(at, param, traitHash, fromParam)))
   | _ ->
     let (candidates, env) = Environment.implsOfTrait(s.env, traitHash)
     let s = { s with env = env }
@@ -2169,11 +2319,11 @@ let callerBoundFor(
     // with it because what gets recorded differs: a bound records which implementation the
     // type ARGUMENT implied, not which one the call runs.
     if Stdlib.List.isEmpty(candidates) then
-      Option.Some(s)
+      Some(s)
     else if Stdlib.List.isEmpty(byHead) then
       // Nothing of this shape meets the bound, and no argument can change that, so refuse now
       // rather than waiting and downgrading a definite error to Incomplete.
-      Option.Some(
+      Some(
         addFinding(
           s,
           Types.definiteError(
@@ -2181,13 +2331,13 @@ let callerBoundFor(
             nodeId,
             none(),
             some(subject),
-            Context.TraitNeeded(traitHash, Option.None))))
+            Context.TraitNeeded(traitHash, None))))
     else if Stdlib.Bool.not(Types.fullyResolved(s.subst, subject)) then
-      Option.None
+      None
     else if Stdlib.List.isEmpty(applies) then
       // The right shape but the wrong arguments: the type argument does not meet the callee's
       // bound, which is why a call INTO a bounded function can be refused at save now.
-      Option.Some(
+      Some(
         addFinding(
           s,
           Types.definiteError(
@@ -2195,9 +2345,9 @@ let callerBoundFor(
             nodeId,
             none(),
             some(subject),
-            Context.TraitNeeded(traitHash, Option.None))))
+            Context.TraitNeeded(traitHash, None))))
     else
-      Option.Some(
+      Some(
         addResolution(
           s,
           Model.Resolution.CallerBound(
@@ -2216,11 +2366,11 @@ let operandFor(
   operand: Model.Ty,
   record: Bool)
   : Option<State> =
-  let nodeId = Option.Some(at)
+  let nodeId = Some(at)
   let (subject, s) = expand(s, nodeId, operand)
   match subject with
-  | TVar(_) -> Option.None
-  | TError -> Option.Some(s)
+  | TVar(_) -> None
+  | TError -> Some(s)
   // The operand is one of the enclosing item's OWN type parameters, so this item cannot say
   // which implementation runs and it is not supposed to: the bound on that parameter is the
   // promise that one exists, and the caller's type argument decides which. Record the
@@ -2228,8 +2378,8 @@ let operandFor(
   // and report every bounded generic in the tree as missing one.
   | TRigid(param) ->
     match Environment.infixTraitOf(s.env, operation) with
-    | Some(_) when record -> Option.Some(addResolution(s, Model.Resolution.Deferred(at, param)))
-    | _ -> Option.Some(s)
+    | Some(_) when record -> Some(addResolution(s, Model.Resolution.Deferred(at, param)))
+    | _ -> Some(s)
   | _ ->
     let (found, env) = Environment.infixImplsFor(s.env, operation)
     let s = { s with env = env }
@@ -2238,9 +2388,82 @@ let operandFor(
     // structural equality for every value, and an operator whose trait hash is not generated
     // yet answers the same way, which is what keeps a tree whose refs are missing from
     // reporting every operator as an error.
-    | None -> Option.Some(s)
+    | None -> Some(s)
     | Some((traitHash, method_, candidates)) ->
       recordImplChoice(s, at, traitHash, method_, subject, candidates, record)
+
+
+/// A number written without a suffix, once its slot's type <param typ> is known: which type it
+/// takes, or why it can't. This is the one place that says which numeric types a bare number
+/// may become and what fits in each.
+let literal(
+  s: State,
+  at: Int64,
+  typ: Model.Ty,
+  value: Model.NumberLiteral,
+  site: Site)
+  : Option<State> =
+  let nodeId = Some(at)
+  let (subject, s) = expand(s, nodeId, typ)
+  let took(s: State): State =
+    match subject with
+    | TInt64 | TFloat64 -> s
+    | _ -> addResolution(s, Model.Resolution.Literal(at, subject))
+
+  let outOfRange(written: String, min: String, max: String): State =
+    addFinding(
+      s,
+      Types.definiteError(
+        IssueCode.NumberOutOfRange,
+        nodeId,
+        some(subject),
+        none(),
+        Context.NumberOutOfRange(written, min, max)))
+
+  match subject with
+  | TVar(_) -> None
+  | TError -> Some(s)
+  | _ ->
+    match value with
+    | Integer(n) ->
+      match Types.integerRange(subject) with
+      | Some((min, max)) ->
+        if n >= min && n <= max then
+          Some(took(s))
+        else
+          Some(outOfRange(Stdlib.display(n), Stdlib.display(min), Types.integerMax(subject)))
+      | None -> Some(unify(s, nodeId, site, subject, Model.Ty.TInt64))
+    | Float(sign, whole, fraction) ->
+      match subject with
+      | TFloat64 -> Some(s)
+      | TFloat32 ->
+        let minus =
+          match sign with
+          | Negative -> "-"
+          | Positive -> ""
+
+        let written = $"{minus}{whole}.{fraction}"
+        // Not `Float32.checkedParse`: a reload runs this on the stdlib before its own numbers
+        // are typed, and `Float32.isFinite` has one.
+        match Stdlib.Float32.parse(written) with
+        | Ok(f) ->
+          let d = Stdlib.Float32.toFloat64(f)
+          if d - d != 0.0 then
+            Some(outOfRange(written, "-3.4028235e38", "3.4028235e38"))
+          else if Types.float32Keeps(f, whole, fraction) then
+            Some(took(s))
+          else
+            Some(
+              addFinding(
+                s,
+                Types.definiteError(
+                  IssueCode.NumberOutOfRange,
+                  nodeId,
+                  some(subject),
+                  none(),
+                  Context.NumberLosesDigits(written, Stdlib.display(f)))))
+        | Error(_) -> Some(outOfRange(written, "-3.4028235e38", "3.4028235e38"))
+      | _ -> Some(unify(s, nodeId, site, subject, Model.Ty.TFloat64))
 
 
 /// `-x` and `~x` are calls to `Negate.negate` and `BitwiseNot.bitwiseNot`, checked as the
@@ -2253,14 +2476,14 @@ let unaryOperatorCall(
   self: Model.Ty)
   : Option<Model.Constraint> =
   let isOperator(key: String): Bool =
-    Stdlib.Dict.get(env.infixTrait, key) == Option.Some(Option.Some((traitHash, method_)))
+    Stdlib.Dict.get(env.infixTrait, key) == Some(Some((traitHash, method_)))
 
   if isOperator("unary -") then
-    Option.Some(Model.Constraint.Negate(at, self, true))
+    Some(Model.Constraint.Negate(at, self, true))
   else if isOperator("unary ~") then
-    Option.Some(Model.Constraint.BitwiseNot(at, self, true))
+    Some(Model.Constraint.BitwiseNot(at, self, true))
   else
-    Option.None
+    None
 
 
 /// Require a signed integer or Float64 for unary minus, waiting if its type is unknown.
@@ -2277,25 +2500,25 @@ let bitwiseNot(s: State, at: Int64, operand: Model.Ty, record: Bool): Option<Sta
 /// predicate over types: `Stdlib.abs` takes `'a` under a `Negate` bound, and a bound is a
 /// promise to be deferred, not a type to be recognised.
 let unaryOperand(s: State, at: Int64, operand: Model.Ty, key: String, record: Bool): Option<State> =
-  let nodeId = Option.Some(at)
+  let nodeId = Some(at)
   let (subject, s) = expand(s, nodeId, operand)
   match subject with
-  | TVar(_) -> Option.None
-  | TError -> Option.Some(s)
+  | TVar(_) -> None
+  | TError -> Some(s)
   // The enclosing item's own type parameter: its caller decides, and the bound is the promise
   // that something will. Exactly what `operandFor` does for the binary operators.
   | TRigid(param) ->
     if record then
-      Option.Some(addResolution(s, Model.Resolution.Deferred(at, param)))
+      Some(addResolution(s, Model.Resolution.Deferred(at, param)))
     else
-      Option.Some(s)
+      Some(s)
   | _ ->
     let (found, env) = Environment.unaryImplsFor(s.env, key)
     let s = { s with env = env }
     match found with
     // Not a trait yet, or the refs are not generated: say nothing rather than refuse
     // everything.
-    | None -> Option.Some(s)
+    | None -> Some(s)
     | Some((traitHash, method_, candidates)) ->
       recordImplChoice(s, at, traitHash, method_, subject, candidates, record)
 
@@ -2310,25 +2533,25 @@ let unwrap(
   arg: Model.Ty,
   result: Model.Ty)
   : Option<State> =
-  let nodeId = Option.Some(at)
+  let nodeId = Some(at)
   let (subject, s) = expand(s, nodeId, arg)
   match subject with
-  | TVar(_) -> Option.None
-  | TError -> Option.Some(markUnknownsAsError(s, result))
+  | TVar(_) -> None
+  | TError -> Some(markUnknownsAsError(s, result))
   | TCustom(name, args) ->
     match args with
     | [inner] ->
       if name == s.env.optionType then
-        Option.Some(unify(s, nodeId, Site.Expression, inner, result))
+        Some(unify(s, nodeId, Site.Expression, inner, result))
       else
-        Option.Some(unwrapUnknown(s, at, fn, result))
+        Some(unwrapUnknown(s, at, fn, result))
     | [ok, _] ->
       if name == s.env.resultType then
-        Option.Some(unify(s, nodeId, Site.Expression, ok, result))
+        Some(unify(s, nodeId, Site.Expression, ok, result))
       else
-        Option.Some(unwrapUnknown(s, at, fn, result))
-    | _ -> Option.Some(unwrapUnknown(s, at, fn, result))
-  | _ -> Option.Some(unwrapUnknown(s, at, fn, result))
+        Some(unwrapUnknown(s, at, fn, result))
+    | _ -> Some(unwrapUnknown(s, at, fn, result))
+  | _ -> Some(unwrapUnknown(s, at, fn, result))
 
 
 /// Warn that the checker cannot determine this unwrap call's result and mark
@@ -2344,7 +2567,7 @@ let unwrapUnknown(
       s,
       Types.warning(
         IssueCode.UnsupportedConstruct,
-        Option.Some(at),
+        Some(at),
         Context.Untrusted(Types.fnNameRef(fn), UntrustedBuiltin.UnwrapArgumentUnknown))),
     result)
 
@@ -2353,8 +2576,10 @@ let unwrapUnknown(
 type UnwrapContainer =
   /// Some carries a value; None can be returned early without a payload.
   | OptionOf(value: Model.Ty)
+
   /// Ok carries a value; Error's payload must match the enclosing return type's error payload.
   | ResultOf(value: Model.Ty, error: Model.Ty)
+
   /// Not a standard Option or Result with the expected number of type arguments.
   | NotContainer
 
@@ -2378,9 +2603,7 @@ let unwrapContainer(s: State, t: Model.Ty): UnwrapContainer =
 
 /// Report a definite postfix-? error at the operator's node with the supplied reason.
 let invalidUnwrap(s: State, at: Int64, context: Context): State =
-  addFinding(
-    s,
-    Types.definiteError(IssueCode.InvalidUnwrap, Option.Some(at), none(), none(), context))
+  addFinding(s, Types.definiteError(IssueCode.InvalidUnwrap, Some(at), none(), none(), context))
 
 
 /// Check postfix ?: connect inner to the operand's successful payload, and require
@@ -2397,22 +2620,22 @@ let checkUnwrapReturn(
   inner: Model.Ty,
   returned: Model.Ty)
   : Option<State> =
-  let nodeId = Option.Some(at)
+  let nodeId = Some(at)
   let (operandType, s) = expand(s, nodeId, operand)
   match operandType with
-  | TError -> Option.Some(markUnknownsAsError(s, inner))
+  | TError -> Some(markUnknownsAsError(s, inner))
   | TVar(_) ->
     let (returnedType, s) = expand(s, nodeId, returned)
     match returnedType with
-    | TVar(_) -> Option.None
-    | TError -> Option.Some(markUnknownsAsError(s, inner))
+    | TVar(_) -> None
+    | TError -> Some(markUnknownsAsError(s, inner))
     | _ ->
       match unwrapContainer(s, returnedType) with
       | OptionOf(_) ->
-        Option.Some(
+        Some(
           unify(s, nodeId, Site.Expression, Model.Ty.TCustom(s.env.optionType, [ inner ]), operand))
       | ResultOf(_, error) ->
-        Option.Some(
+        Some(
           unify(
             s,
             nodeId,
@@ -2420,7 +2643,7 @@ let checkUnwrapReturn(
             Model.Ty.TCustom(s.env.resultType, [ inner, error ]),
             operand))
       | NotContainer ->
-        Option.Some(
+        Some(
           markUnknownsAsError(
             invalidUnwrap(s, at, Context.UnwrapRequiresMatchingReturnType),
             inner))
@@ -2428,8 +2651,7 @@ let checkUnwrapReturn(
     let operandContainer = unwrapContainer(s, operandType)
     match operandContainer with
     | NotContainer ->
-      Option.Some(
-        markUnknownsAsError(invalidUnwrap(s, at, Context.UnwrapRequiresOptionOrResult), inner))
+      Some(markUnknownsAsError(invalidUnwrap(s, at, Context.UnwrapRequiresOptionOrResult), inner))
     | _ ->
       let s =
         match operandContainer with
@@ -2441,11 +2663,11 @@ let checkUnwrapReturn(
       match returnedType with
       // The payload assignment above is useful even while the return type is
       // unknown. Keep the updated state and queue the remaining check ourselves.
-      | TVar(_) -> Option.Some(queueDeferred(s, c))
-      | TError -> Option.Some(s)
+      | TVar(_) -> Some(queueDeferred(s, c))
+      | TError -> Some(s)
       | _ ->
         match operandContainer, unwrapContainer(s, returnedType) with
-        | OptionOf(_), OptionOf(_) -> Option.Some(s)
+        | OptionOf(_), OptionOf(_) -> Some(s)
         | ResultOf(_, error), ResultOf(_, returnedError) ->
-          Option.Some(unify(s, nodeId, Site.UnwrappedError, returnedError, error))
-        | _ -> Option.Some(invalidUnwrap(s, at, Context.UnwrapRequiresMatchingReturnType))
+          Some(unify(s, nodeId, Site.UnwrappedError, returnedError, error))
+        | _ -> Some(invalidUnwrap(s, at, Context.UnwrapRequiresMatchingReturnType))

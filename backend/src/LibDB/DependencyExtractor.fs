@@ -142,11 +142,13 @@ let private extract (roots : List<Work>) : List<Dependency> =
       | PT.MPInt32 _
       | PT.MPUInt32 _
       | PT.MPInt64 _
+      | PT.MPInt64Suffixed _
       | PT.MPUInt64 _
       | PT.MPInt128 _
       | PT.MPUInt128 _
       | PT.MPBigInt _
       | PT.MPFloat64 _
+      | PT.MPFloat64Suffixed _
       | PT.MPFloat32 _
       | PT.MPDecimal _
       | PT.MPChar _
@@ -212,11 +214,13 @@ let private extract (roots : List<Work>) : List<Dependency> =
       | PT.EInt32 _
       | PT.EUInt32 _
       | PT.EInt64 _
+      | PT.EInt64Suffixed _
       | PT.EUInt64 _
       | PT.EInt128 _
       | PT.EUInt128 _
       | PT.EBigInt _
       | PT.EFloat64 _
+      | PT.EFloat64Suffixed _
       | PT.EFloat32 _
       | PT.EDecimal _
       | PT.EChar _
@@ -242,9 +246,10 @@ let private extract (roots : List<Work>) : List<Dependency> =
         cases |> List.rev |> List.iter (MatchCase >> work.Push)
         work.Push(Expr arg)
 
-      | PT.ELet(_, _pattern, value, body) ->
+      | PT.ELet(_, _pattern, typ, value, body) ->
         work.Push(Expr body)
         work.Push(Expr value)
+        typ |> Option.iter (TypeRef >> work.Push)
 
       | PT.EList(_, items) -> pushExprsInOrder items
 
@@ -324,10 +329,6 @@ let private extract (roots : List<Work>) : List<Dependency> =
         work.Push(Expr first)
 
   List.rev dependencies
-
-
-/// Extract all references from an expression without recursive stack use.
-let extractFromExpr (expr : PT.Expr) : List<Dependency> = extract [ Expr expr ]
 
 
 /// A bound `'a: Show<X>` references the trait and its type args.

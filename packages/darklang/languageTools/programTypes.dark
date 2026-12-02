@@ -67,10 +67,12 @@ module FQFnName =
   type ImplChoice =
     /// The save picked it; stored code goes on running it
     | Chosen(ResolvedName<Package>)
+
     /// The self type is this type param of the item the call sits in, so the
     /// implementation is whatever the caller's type argument implies, and the
     /// caller records it.
     | FromTypeParam(String)
+
     /// Nothing to say. Only code parsed and run without being saved gets here.
     | Unknown
 
@@ -79,9 +81,12 @@ module FQFnName =
   /// param `param` owing `trait_`, what this call's type argument implies.
   type BoundImpl =
     { param: String
+
       trait_: FQTraitName.Package
+
       /// One entry per method of the trait: the callee's body may call any of them
       method_: String
+
       choice: ImplChoice }
 
 
@@ -119,36 +124,56 @@ type TypeReference =
   | TVariable(String)
 
   | TUnit
+
   | TBool
+
   | TInt8
+
   | TUInt8
+
   | TInt16
+
   | TUInt16
+
   | TInt32
+
   | TUInt32
+
   | TInt64
+
   | TUInt64
+
   | TInt128
+
   | TUInt128
+
   | TBigInt
+
   | TFloat64
+
   | TFloat32
+
   | TDecimal
+
   | TChar
+
   | TString
+
   | TDateTime
+
   | TUuid
+
   | TBytes
+
   | TStream(TypeReference)
 
   | TList(TypeReference)
+
   | TTuple(TypeReference, TypeReference, List<TypeReference>)
+
   | TDict(key: TypeReference, value: TypeReference)
 
-  | TCustomType(
-    NameResolution<FQTypeName.FQTypeName>,
-    typeArgs: List<TypeReference>)
-
+  | TCustomType(NameResolution<FQTypeName.FQTypeName>, typeArgs: List<TypeReference>)
 
   | TFn(List<TypeReference>, TypeReference)
 
@@ -163,31 +188,62 @@ type LetPattern =
 /// Used for pattern matching in a match statement
 type MatchPattern =
   | MPVariable(ID, String)
+
   | MPUnit(ID)
+
   | MPBool(ID, Bool)
+
   | MPInt8(ID, Int8)
+
   | MPUInt8(ID, UInt8)
+
   | MPInt16(ID, Int16)
+
   | MPUInt16(ID, UInt16)
+
   | MPInt32(ID, Int32)
+
   | MPUInt32(ID, UInt32)
+
   | MPInt64(ID, Int64)
+
+  /// `5s64`. A bare `5` is `MPInt64`, which takes its type from the matched value.
+  | MPInt64Suffixed(ID, Int64)
+
   | MPUInt64(ID, UInt64)
+
   | MPInt128(ID, Int128)
+
   | MPUInt128(ID, UInt128)
+
   | MPBigInt(ID, BigInt)
+
   | MPFloat64(ID, Sign, String, String)
+
+  /// `1.5f64`. A bare `1.5` is `MPFloat64`.
+  | MPFloat64Suffixed(ID, Sign, String, String)
+
   | MPFloat32(ID, Sign, String, String)
+
   | MPDecimal(ID, Decimal)
+
   | MPChar(ID, String)
+
   | MPString(ID, String)
+
   | MPList(ID, List<MatchPattern>)
+
   | MPListCons(ID, head: MatchPattern, tail: MatchPattern)
+
   | MPTuple(ID, MatchPattern, MatchPattern, List<MatchPattern>)
+
   | MPEnum(ID, caseName: String, fieldPats: List<MatchPattern>)
+
   | MPOr(ID, List<MatchPattern>)
+
   /// `pattern as name`: matches what `pattern` matches and binds the whole value
   | MPAs(ID, pattern: MatchPattern, name: String)
+
   /// `{ name = p, … }`: matches a record whose named fields match their patterns.
   /// Fields left out are ignored; `{ name }` arrives as `name = name`.
   | MPRecord(ID, fields: List<(String * MatchPattern)>)
@@ -238,11 +294,8 @@ type StringSegment =
 
 type PipeExpr =
   | EPipeVariable(ID, String, List<Expr>)
-
   | EPipeLambda(ID, List<LetPattern>, Expr)
-
   | EPipeInfix(ID, Infix, Expr, FQFnName.ImplChoice)
-
   | EPipeFnCall(
     ID,
     NameResolution<FQFnName.FQFnName>,
@@ -250,7 +303,6 @@ type PipeExpr =
     args: List<Expr>,
     /// As `EFnName`: what this call worked out for the callee's bounds.
     boundImpls: List<FQFnName.BoundImpl>)
-
   | EPipeEnum(
     ID,
     typeName: NameResolution<FQTypeName.FQTypeName>,
@@ -269,25 +321,42 @@ type Expr =
   | EUnit(ID)
 
   // simple data
-
   | EBool(ID, Bool)
 
   | EInt8(ID, Int8)
+
   | EUInt8(ID, UInt8)
+
   | EInt16(ID, Int16)
+
   | EUInt16(ID, UInt16)
+
   | EInt32(ID, Int32)
+
   | EUInt32(ID, UInt32)
+
   | EInt64(ID, Int64)
+
+  /// `5s64`, which stays an Int64. A bare `5` is `EInt64`, and takes its type from where it
+  /// stands when saved.
+  | EInt64Suffixed(ID, Int64)
+
   | EUInt64(ID, UInt64)
+
   | EInt128(ID, Int128)
+
   | EUInt128(ID, UInt128)
+
   | EBigInt(ID, BigInt)
 
   // Allow the user to have arbitrarily big numbers, even if they don't make sense as
   // floats. The float is split as we want to preserve what the user entered.
   // Strings are used as numbers lose the leading zeros (eg 7.00007)
   | EFloat64(ID, Sign, String, String)
+
+  /// `1.5f64`, which stays a Float64. A bare `1.5` is `EFloat64`.
+  | EFloat64Suffixed(ID, Sign, String, String)
+
   /// A decimal literal, `19.99dec`; the value keeps its written scale
   | EDecimal(ID, Decimal)
 
@@ -300,11 +369,10 @@ type Expr =
 
   | EString(ID, List<StringSegment>)
 
-
   // structures of data
   | EList(ID, List<Expr>)
 
-  | EDict(ID, List<Expr * Expr>)
+  | EDict(ID, List<(Expr * Expr)>)
 
   | ETuple(ID, Expr, Expr, List<Expr>)
 
@@ -312,46 +380,41 @@ type Expr =
     ID,
     typeName: NameResolution<FQTypeName.FQTypeName>,
     typeArgs: List<TypeReference>,
-    fields: List<String * Expr>)
+    fields: List<(String * Expr)>)
 
   | EEnum(
     ID,
     typeName: NameResolution<FQTypeName.FQTypeName>,
-    typeArgs : List<TypeReference>,
+    typeArgs: List<TypeReference>,
     caseName: String,
     fields: List<Expr>)
 
   // declaring and accessing variables
-  | ELet(ID, LetPattern, Expr, Expr)
+  | ELet(ID, LetPattern, Option<TypeReference>, Expr, Expr)
+
   | ERecordFieldAccess(ID, Expr, String)
+
   | EVariable(ID, String)
+
   | EArg(ID, Int64)
+
   | EValue(ID, NameResolution<FQValueName.FQValueName>)
 
   // control flow
   | EUnwrap(ID, Expr)
-  | EIf(
-    ID,
-    cond: Expr,
-    thenExpr: Expr,
-    elseExpr: Stdlib.Option.Option<Expr>)
+
+  | EIf(ID, cond: Expr, thenExpr: Expr, elseExpr: Option<Expr>)
 
   | EMatch(ID, arg: Expr, cases: List<MatchCase>)
 
   | EPipe(ID, Expr, List<PipeExpr>)
-
 
   // function calls
   /// `a + b`. `implFn` is what a trait-method name carries: the fn the implementation chosen
   /// when this was SAVED names for the operator's method, so the operator goes on meaning what
   /// it meant. `Unknown` for the operators that are no trait method (`==`, `!=`, `&&`, `||`)
   /// and where the operand type is only known at run time.
-  | EInfix(
-    ID,
-    Infix,
-    Expr,
-    Expr,
-    implFn: FQFnName.ImplChoice)
+  | EInfix(ID, Infix, Expr, Expr, implFn: FQFnName.ImplChoice)
 
   | ELambda(ID, List<LetPattern>, Expr)
 
@@ -366,7 +429,7 @@ type Expr =
     List<FQFnName.BoundImpl>,
     typeArgs: List<TypeReference>)
 
-  | ERecordUpdate(ID, record: Expr, updates: List<String * Expr>)
+  | ERecordUpdate(ID, record: Expr, updates: List<(String * Expr)>)
 
   | EStatement(ID, first: Expr, next: Expr)
 
@@ -385,16 +448,18 @@ module Expr =
     | EInt32(id, _)
     | EUInt32(id, _)
     | EInt64(id, _)
+    | EInt64Suffixed(id, _)
     | EUInt64(id, _)
     | EInt128(id, _)
     | EUInt128(id, _)
     | EBigInt(id, _)
     | EFloat64(id, _, _, _)
+    | EFloat64Suffixed(id, _, _, _)
     | EFloat32(id, _, _, _)
     | EDecimal(id, _)
     | EChar(id, _)
     | EString(id, _)
-    | ELet(id, _, _, _)
+    | ELet(id, _, _, _, _)
     | EIf(id, _, _, _)
     | EInfix(id, _, _, _, _)
     | ELambda(id, _, _)
@@ -422,10 +487,13 @@ module Expr =
 // details about possible replacements/alternatives, and reasoning
 type Deprecation<'name> =
   | NotDeprecated
+
   /// The exact same thing is available under a new, preferred name
   | RenamedTo('name)
+
   /// This has been deprecated and has a replacement we can suggest
   | ReplacedBy('name)
+
   /// This has been deprecated and not replaced, provide a message for the user
   | DeprecatedBecause(String)
 
@@ -526,8 +594,10 @@ module TypeDeclaration =
 
   type TypeDeclaration =
     { typeParams: List<String>
+
       /// `type Set<'a: Compare> = ...`
       bounds: List<Bound>
+
       definition: Definition }
 
 
@@ -558,11 +628,17 @@ module PackageFn =
 
   type PackageFn =
     { hash: FQFnName.Package
+
       body: Expr
+
       typeParams: List<String>
+
       parameters: List<Parameter>
+
       returnType: TypeReference
+
       description: String
+
       /// `'a: Show + Compare` on the type params; part of the content hash. Checked
       /// at fn entry by the interpreter and statically by the at-rest checker.
       bounds: List<Bound> }
@@ -573,22 +649,31 @@ module Trait =
   /// One method's signature; no body (the impls have those).
   type Method =
     { name: String
+
       typeParams: List<String>
+
       /// `let convert<'b: Compare> (v: 'a) : 'b`: what the method's own type params owe, on
       /// top of the trait's bound on the self type
       bounds: List<Bound>
+
       parameters: List<PackageFn.Parameter>
+
       returnType: TypeReference
+
       description: String }
 
 
   type Trait =
     { hash: FQTraitName.Package
+
       /// The first is the self type
       typeParams: List<String>
+
       /// Supertraits, as bounds on the params
       bounds: List<Bound>
+
       methods: List<Method>
+
       description: String }
 
 
@@ -597,16 +682,23 @@ module Trait =
 module TraitImpl =
   type TraitImpl =
     { hash: Hash
+
       trait_: NameResolution<FQTraitName.FQTraitName>
+
       /// The trait's non-self type args
       traitTypeArgs: List<TypeReference>
+
       /// What the impl is for: `Point`, `Int64`, `List<'a>`
       self: TypeReference
+
       /// `impl<'a: Show> Show for List<'a>`: the impl's own params and bounds
       typeParams: List<String>
+
       bounds: List<Bound>
+
       /// method name and the fn that implements it, in the trait's order
       methods: List<(String * NameResolution<FQFnName.FQFnName>)>
+
       description: String }
 
 
@@ -653,13 +745,13 @@ module ItemKind =
   /// nobody anticipated becomes a function: the copy in `SCM.Deps` fell through to `Fn`.
   let fromString(s: String): Option<ItemKind> =
     match s with
-    | "fn" -> Option.Some(ItemKind.Fn)
-    | "type" -> Option.Some(ItemKind.Type)
-    | "value" -> Option.Some(ItemKind.Value)
-    | "trait" -> Option.Some(ItemKind.Trait)
-    | "impl" -> Option.Some(ItemKind.TraitImpl)
-    | "test" -> Option.Some(ItemKind.Test)
-    | _ -> Option.None
+    | "fn" -> Some(ItemKind.Fn)
+    | "type" -> Some(ItemKind.Type)
+    | "value" -> Some(ItemKind.Value)
+    | "trait" -> Some(ItemKind.Trait)
+    | "impl" -> Some(ItemKind.TraitImpl)
+    | "test" -> Some(ItemKind.Test)
+    | _ -> None
 
 
 /// A reference to a specific package item by content hash.
@@ -709,8 +801,10 @@ module Reference =
 type DeprecationKind =
   /// A different item (different hash) should be used instead.
   | WithReplacement(replacement: Reference)
+
   /// Actively dangerous — runtime halts on invocation by default.
   | Harmful
+
   /// The item remains callable and has no named replacement.
   | Deprecated
 
@@ -731,10 +825,12 @@ type DecisionKind =
   /// already exists and folds nothing. Binds with source='resolution' and closes the conflict as
   /// `overridden`.
   | Override(target: Reference)
+
   /// Used by `dark undo` to bring back an earlier edit.
   /// Restore both the declaration's content and the names its references used.
   /// `revision` records which edit we returned to, so the next undo can go further back.
   | Restore(revision: Uuid, target: Reference, names: List<(Reference * Option<PackageLocation>)>)
+
   /// A standing finding has been seen and accepted. Closes it as `acked`, and binds nothing.
   | Ack(findingId: String)
 
@@ -745,11 +841,15 @@ type DecisionKind =
 /// hash too, so before these there was no op that could carry an edit to one.
 type DocPart =
   | WholeItem
+
   | RecordField(fieldName: String)
+
   | EnumCase(caseName: String)
+
   /// By POSITION, not name: a parameter's name is not in the identity hash, so a name would not
   /// survive the version it was written against. Field and case names ARE hashed.
   | Parameter(parameterIndex: Int64)
+
   /// A parameter's NAME, which is not in the identity hash either: two names holding one body
   /// each show the parameter names they were written with.
   | ParameterName(parameterIndex: Int64)
@@ -760,9 +860,9 @@ module DocPart =
   /// build cannot read. Must agree with `LibDB.Docs.partKey`, which writes them.
   let fromKey(key: String): Option<DocPart> =
     match Stdlib.String.split(key, ":") with
-    | ["item"] -> Option.Some(DocPart.WholeItem)
-    | ["record-field", name] -> Option.Some(DocPart.RecordField(name))
-    | ["enum-case", name] -> Option.Some(DocPart.EnumCase(name))
+    | ["item"] -> Some(DocPart.WholeItem)
+    | ["record-field", name] -> Some(DocPart.RecordField(name))
+    | ["enum-case", name] -> Some(DocPart.EnumCase(name))
     | ["parameter", index] ->
       Stdlib.Int64.parse(index)
       |> Stdlib.Result.toOption
@@ -771,7 +871,7 @@ module DocPart =
       Stdlib.Int64.parse(index)
       |> Stdlib.Result.toOption
       |> Stdlib.Option.map(fun i -> DocPart.ParameterName(i))
-    | _ -> Option.None
+    | _ -> None
 
 
   /// How it reads in a listing: which part of the declaration is being described.
@@ -797,11 +897,17 @@ type ReferenceNamesSnapshot =
 
 type PackageOp =
   | AddType(PackageType.PackageType)
+
   | AddValue(PackageValue.PackageValue)
+
   | AddFn(PackageFn.PackageFn)
+
   | AddTrait(Trait.Trait)
+
   | AddTraitImpl(TraitImpl.TraitImpl)
+
   | AddTest(PackageTest.PackageTest)
+
   /// Bind a name (location) to a piece of content (target).
   ///
   /// `previous` is the hash this binding REPLACED, or None when the location was empty (or when whoever
@@ -809,10 +915,12 @@ type PackageOp =
   /// BOTH name no predecessor are two independent creations, which is a conflict; one that names the
   /// other's hash is an ordinary edit, which is not.
   | SetName(location: PackageLocation, target: Reference, previous: Option<Hash>)
+
   /// A name stops existing. Unlists whatever is live at the location and nothing else: the content stays
   /// reachable by hash. `previous` is the hash it unbound. Not a Deprecate: a deprecated name still
   /// resolves, an unbound one does not.
   | Unbind(location: PackageLocation, previous: Option<Hash>)
+
   /// Author-initiated deprecation of a NAME, and the content it held. Keyed on the location, like
   /// `UpdateDoc`, because content is shared: deprecating `Probe.v = 5` leaves every other `= 5` alone.
   ///
@@ -826,8 +934,10 @@ type PackageOp =
     kind: DeprecationKind,
     message: String,
     restating: Option<String>)
+
   /// Clear any prior deprecation of `target` at `location`.
   | Undeprecate(location: PackageLocation, target: Reference, restating: Option<String>)
+
   /// What the thing at a NAME says about itself, or one named part of it.
   ///
   /// Scoped to a location, not to content, and that is the point: content is shared. Ten names hold
@@ -844,6 +954,7 @@ type PackageOp =
     text: String,
     previous: Option<Hash>,
     restating: Option<String>)
+
   /// Save which name each package reference uses in this declaration.
   /// For example, `double` and `twice` can point to the same function hash.
   /// Renaming `double` should update calls to `double`, leaving calls to `twice` alone.
@@ -855,6 +966,7 @@ type PackageOp =
     target: Reference,
     names: List<(Reference * Option<PackageLocation>)>,
     restating: Option<String>)
+
   /// Rename an item and update the names its callers use, all in one operation.
   /// `references` includes saved names for the callers and the item being moved.
   | Rename(
@@ -863,6 +975,7 @@ type PackageOp =
     target: Reference,
     references: List<ReferenceNamesSnapshot>,
     stamp: String)
+
   /// A human's judgment about a NAME, recorded so that it travels. Overriding a binding and acking a
   /// finding are one class of act -- someone decided something about a location, and it has to hold on
   /// every machine -- so they are one op differing by `kind`. `id` is what makes each decision distinct,
@@ -879,10 +992,10 @@ module PackageOp =
   let bindingOps(op: PackageOp): List<PackageOp> =
     match op with
     | Rename(oldLocation, newLocation, target, _, _) ->
-      [ PackageOp.Unbind(oldLocation, Option.Some(Reference.hash(target)))
-        PackageOp.SetName(newLocation, target, Option.None) ]
+      [ PackageOp.Unbind(oldLocation, Some(Reference.hash(target)))
+        PackageOp.SetName(newLocation, target, None) ]
     | Decision(_, location, _, Restore(_, target, _)) ->
-      [ PackageOp.SetName(location, target, Option.None) ]
+      [ PackageOp.SetName(location, target, None) ]
     | _ -> [ op ]
 
 
@@ -891,8 +1004,7 @@ module PackageOp =
   /// The stored operation stays `SetReferenceNames`.
   let draftOps(op: PackageOp): List<PackageOp> =
     match op with
-    | SetReferenceNames(location, target, _, _) ->
-      [ PackageOp.SetName(location, target, Option.None) ]
+    | SetReferenceNames(location, target, _, _) -> [ PackageOp.SetName(location, target, None) ]
     | _ -> bindingOps(op)
 
 
@@ -916,8 +1028,7 @@ module Search =
 
   /// Query parameters for searching packages
   type SearchQuery =
-    {
-      /// i.e. "Darklang.Stdlib"
+    { /// i.e. "Darklang.Stdlib"
       currentModule: List<String>
 
       /// i.e. "List" or "map"
@@ -929,19 +1040,18 @@ module Search =
       entityTypes: List<EntityType>
 
       /// if true, require exact matches for names and modules instead of fuzzy matching
-      exactMatch: Bool
-    }
+      exactMatch: Bool }
 
 
   /// Results from a package search
   type SearchResults =
-    { submodules: List<List<String>> // [ [ "List"], ["String", "List"] ]
-      types : List<LocatedItem<ProgramTypes.PackageType.PackageType>>
-      values : List<LocatedItem<ProgramTypes.PackageValue.PackageValue>>
-      fns : List<LocatedItem<ProgramTypes.PackageFn.PackageFn>>
-      traits : List<LocatedItem<ProgramTypes.Trait.Trait>>
-      impls : List<LocatedItem<ProgramTypes.TraitImpl.TraitImpl>>
-      tests : List<LocatedItem<ProgramTypes.PackageTest.PackageTest>> }
+    { submodules: List<List<String>>  // [ [ "List"], ["String", "List"] ]
+      types: List<LocatedItem<PackageType.PackageType>>
+      values: List<LocatedItem<PackageValue.PackageValue>>
+      fns: List<LocatedItem<PackageFn.PackageFn>>
+      traits: List<LocatedItem<Trait.Trait>>
+      impls: List<LocatedItem<TraitImpl.TraitImpl>>
+      tests: List<LocatedItem<PackageTest.PackageTest>> }
 
 
 /// Functionality written in Dark stored and managed outside of user space
@@ -977,32 +1087,32 @@ module PackageManager =
       { findType =
           (fun((branchId, location)) ->
              match types |> Stdlib.List.findFirst(fun t -> t.location == location) with
-             | Some(t) -> Option.Some(t.entity.hash)
+             | Some(t) -> Some(t.entity.hash)
              | None -> pm.findType((branchId, location)))
         findValue =
           (fun((branchId, location)) ->
              match values |> Stdlib.List.findFirst(fun v -> v.location == location) with
-             | Some(v) -> Option.Some(v.entity.hash)
+             | Some(v) -> Some(v.entity.hash)
              | None -> pm.findValue((branchId, location)))
         findFn =
           (fun((branchId, location)) ->
              match fns |> Stdlib.List.findFirst(fun f -> f.location == location) with
-             | Some(f) -> Option.Some(f.entity.hash)
+             | Some(f) -> Some(f.entity.hash)
              | None -> pm.findFn((branchId, location)))
         getType =
           (fun id ->
              match types |> Stdlib.List.findFirst(fun t -> t.entity.hash == id) with
-             | Some(t) -> Option.Some(t.entity)
+             | Some(t) -> Some(t.entity)
              | None -> pm.getType(id))
         getValue =
           (fun id ->
              match values |> Stdlib.List.findFirst(fun v -> v.entity.hash == id) with
-             | Some(v) -> Option.Some(v.entity)
+             | Some(v) -> Some(v.entity)
              | None -> pm.getValue(id))
         getFn =
           (fun id ->
              match fns |> Stdlib.List.findFirst(fun f -> f.entity.hash == id) with
-             | Some(f) -> Option.Some(f.entity)
+             | Some(f) -> Some(f.entity)
              | None -> pm.getFn(id))
         findTrait = pm.findTrait
         getTrait = pm.getTrait
@@ -1015,57 +1125,57 @@ module PackageManager =
       ops
       |> Stdlib.List.filterMap(fun op ->
         match op with
-        | AddType(t) -> Option.Some((t.hash, t))
-        | _ -> Option.None)
+        | AddType(t) -> Some((t.hash, t))
+        | _ -> None)
 
     let valuesByID =
       ops
       |> Stdlib.List.filterMap(fun op ->
         match op with
-        | AddValue(v) -> Option.Some((v.hash, v))
-        | _ -> Option.None)
+        | AddValue(v) -> Some((v.hash, v))
+        | _ -> None)
 
     let fnsByID =
       ops
       |> Stdlib.List.filterMap(fun op ->
         match op with
-        | AddFn(f) -> Option.Some((f.hash, f))
-        | _ -> Option.None)
+        | AddFn(f) -> Some((f.hash, f))
+        | _ -> None)
 
     let traitsByID =
       ops
       |> Stdlib.List.filterMap(fun op ->
         match op with
-        | AddTrait(t) -> Option.Some((t.hash, t))
-        | _ -> Option.None)
+        | AddTrait(t) -> Some((t.hash, t))
+        | _ -> None)
 
     let traitLocationMap =
       ops
       |> Stdlib.List.filterMap(fun op ->
         match op with
-        | SetName(loc, PackageTrait(hash), _) -> Option.Some((loc, hash))
-        | _ -> Option.None)
+        | SetName(loc, PackageTrait(hash), _) -> Some((loc, hash))
+        | _ -> None)
 
     let typeLocationMap =
       ops
       |> Stdlib.List.filterMap(fun op ->
         match op with
-        | SetName(loc, PackageType(hash), _) -> Option.Some((loc, hash))
-        | _ -> Option.None)
+        | SetName(loc, PackageType(hash), _) -> Some((loc, hash))
+        | _ -> None)
 
     let valueLocationMap =
       ops
       |> Stdlib.List.filterMap(fun op ->
         match op with
-        | SetName(loc, PackageValue(hash), _) -> Option.Some((loc, hash))
-        | _ -> Option.None)
+        | SetName(loc, PackageValue(hash), _) -> Some((loc, hash))
+        | _ -> None)
 
     let fnLocationMap =
       ops
       |> Stdlib.List.filterMap(fun op ->
         match op with
-        | SetName(loc, PackageFn(hash), _) -> Option.Some((loc, hash))
-        | _ -> Option.None)
+        | SetName(loc, PackageFn(hash), _) -> Some((loc, hash))
+        | _ -> None)
 
     // Create PackageManager that looks up in ops first, then falls back to basePM
     PackageManager
@@ -1077,7 +1187,7 @@ module PackageManager =
                      loc == location) with
              | Some(tuple) ->
                let (_, id) = tuple
-               Option.Some(id)
+               Some(id)
              | None -> basePM.findType((branchId, location)))
         findValue =
           (fun((branchId, location)) ->
@@ -1087,7 +1197,7 @@ module PackageManager =
                      loc == location) with
              | Some(tuple) ->
                let (_, id) = tuple
-               Option.Some(id)
+               Some(id)
              | None -> basePM.findValue((branchId, location)))
         findFn =
           (fun((branchId, location)) ->
@@ -1097,7 +1207,7 @@ module PackageManager =
                      loc == location) with
              | Some(tuple) ->
                let (_, id) = tuple
-               Option.Some(id)
+               Some(id)
              | None -> basePM.findFn((branchId, location)))
         getType =
           (fun id ->
@@ -1107,7 +1217,7 @@ module PackageManager =
                      tid == id) with
              | Some(tuple) ->
                let (_, t) = tuple
-               Option.Some(t)
+               Some(t)
              | None -> basePM.getType(id))
         getValue =
           (fun id ->
@@ -1117,7 +1227,7 @@ module PackageManager =
                      vid == id) with
              | Some(tuple) ->
                let (_, v) = tuple
-               Option.Some(v)
+               Some(v)
              | None -> basePM.getValue(id))
         getFn =
           (fun id ->
@@ -1127,7 +1237,7 @@ module PackageManager =
                      fid == id) with
              | Some(tuple) ->
                let (_, f) = tuple
-               Option.Some(f)
+               Some(f)
              | None -> basePM.getFn(id))
         findTrait =
           (fun((branchId, location)) ->
@@ -1137,7 +1247,7 @@ module PackageManager =
                      loc == location) with
              | Some(tuple) ->
                let (_, id) = tuple
-               Option.Some(id)
+               Some(id)
              | None -> basePM.findTrait((branchId, location)))
         getTrait =
           (fun id ->
@@ -1147,7 +1257,7 @@ module PackageManager =
                      tid == id) with
              | Some(tuple) ->
                let (_, t) = tuple
-               Option.Some(t)
+               Some(t)
              | None -> basePM.getTrait(id))
         search = basePM.search }
 
@@ -1164,14 +1274,20 @@ type Definitions =
 module SourceFile =
   type Declaration =
     | Type(PackageType.PackageType)
+
     | Value(PackageValue.PackageValue)
+
     | Function(PackageFn.PackageFn)
+
     | Trait(Trait.Trait)
+
     /// The impl item; its method fns are separate `Function` declarations
     | Impl(TraitImpl.TraitImpl)
+
     | Test(PackageTest.PackageTest)
+
     // db and handlers
-    | Module(Definitions) // re-evaluate if this makes sense to be here
+    | Module(Definitions)  // re-evaluate if this makes sense to be here
 
 
   type SourceFile =

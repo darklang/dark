@@ -24,8 +24,10 @@ let diagnostics(code: String): List<(Range * String)> =
 type ParseError =
   /// The parser's syntax diagnostics, as (range, message) pairs, in source order. Never empty.
   | Syntax(diagnostics: List<(Range * String)>)
+
   /// The tokenizer failed outright, so there is no tree and nothing more specific to say.
   | NoTree
+
   /// `parsePTExpr` wants exactly one expression, and the source held this many.
   | NotOneExpression(count: Int64)
 
@@ -63,9 +65,9 @@ let initialParse(code: String): Result<WrittenTypes.ParsedFile, ParseError> =
 /// tests are allowed.
 let initialParseAs(kind: FileKind, code: String): Result<WrittenTypes.ParsedFile, ParseError> =
   match parse(kind, code) with
-  | Some(parsedFile), [] -> Result.Ok(parsedFile)
-  | None, [] -> Result.Error(ParseError.NoTree)
-  | _, diagnostics -> Result.Error(ParseError.Syntax(diagnostics))
+  | Some(parsedFile), [] -> Ok(parsedFile)
+  | None, [] -> Error(ParseError.NoTree)
+  | _, diagnostics -> Error(ParseError.Syntax(diagnostics))
 
 
 let parsePTExpr(code: String): Result<ProgramTypes.Expr, ParseError> =
@@ -89,7 +91,7 @@ let parsePTExprInContext(
   currentFnName: List<String>,
   paramNames: List<String>,
   code: String)
-  : Stdlib.Result.Result<ProgramTypes.Expr, ParseError> =
+  : Result<ProgramTypes.Expr, ParseError> =
   match code |> initialParse with
   | Ok(sourceFile) ->
     let exprs =
@@ -112,22 +114,16 @@ let parsePTExprInContext(
 
     let wtCtx =
       WrittenTypesToProgramTypes.Context
-        { currentFnName =
-            if Stdlib.List.isEmpty(currentFnName) then
-              Stdlib.Option.Option.None
-            else
-              Stdlib.Option.Option.Some(currentFnName)
+        { currentFnName = if Stdlib.List.isEmpty(currentFnName) then None else Some(currentFnName)
           argMap = argMap
           localBindings = [] }
 
     match exprs with
-    | [ expr ] ->
+    | [expr] ->
       let (expr, _) = WrittenTypesToProgramTypes.Expr.toPT(ctx, wtCtx, expr)
-      expr |> Stdlib.Result.Result.Ok
-    | _ ->
-      ParseError.NotOneExpression(Stdlib.List.length(exprs))
-      |> Stdlib.Result.Result.Error
-  | Error(e) -> Stdlib.Result.Result.Error(e)
+      expr |> Result.Ok
+    | _ -> ParseError.NotOneExpression(Stdlib.List.length(exprs)) |> Result.Error
+  | Error(e) -> Error(e)
 
 
 let parsePTSourceFileWithOps(
@@ -140,14 +136,14 @@ let parsePTSourceFileWithOps(
       WrittenTypesToProgramTypes.parsedFileAsSourceFile(branchId, parsedFile)
 
     (sourceFile, ops) |> Result.Ok
-  | Error(e) -> Result.Error(e)
+  | Error(e) -> Error(e)
 
 
 /// Parse package declarations into written types, or return syntax diagnostics.
 let packageToWrittenTypes(source: String): Result<WrittenTypes.ParsedFile, List<(Range * String)>> =
   match parse(FileKind.Package, source) with
-  | Some(parsedFile), [] -> Result.Ok(parsedFile)
-  | _, diagnostics -> Result.Error(diagnostics)
+  | Some(parsedFile), [] -> Ok(parsedFile)
+  | _, diagnostics -> Error(diagnostics)
 
 
 /// Convert a top-level declaration to a module member for shared lowering.
@@ -197,7 +193,7 @@ let packageSourceToOps(
   match packageToWrittenTypes(source) with
   | Error(diagnostics) ->
     let messages = Stdlib.List.map(diagnostics, fun((_, message)) -> message)
-    Result.Error(Stdlib.String.join(messages, "; "))
+    Error(Stdlib.String.join(messages, "; "))
   | Ok(SourceFile(sourceFile)) ->
     let rootModule =
       WrittenTypes.ModuleDeclaration.ModuleDeclaration
@@ -216,11 +212,11 @@ let packageSourceToOps(
 
     let (ops, unresolvedNames) = moduleToPackageOps(context, rootModule)
     if Stdlib.List.isEmpty(unresolvedNames) then
-      Result.Ok(ops)
+      Ok(ops)
     else
       let names =
         unresolvedNames
         |> Stdlib.List.map(fun((_, parts, _)) -> Stdlib.String.join(parts, "."))
         |> Stdlib.List.unique
 
-      Result.Error("unresolved: " + Stdlib.String.join(names, ", "))
+      Error("unresolved: " + Stdlib.String.join(names, ", "))

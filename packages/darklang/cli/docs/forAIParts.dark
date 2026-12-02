@@ -15,15 +15,15 @@ refuses a save.
 
 Create several declarations in one batch:
 
-  module /Me.Example - <<'EOF'
+  import - /Me.Example <<'EOF'
   type State = { count: Int64 }
   let double(n: Int64): Int64 = n * 2
   let main(n: Int64): Int64 = double(n)
   EOF
 
-A module save reports parse errors and exits 1. Declarations the parser can
+An import reports parse errors and exits 1. Declarations the parser can
 recover and validate are still saved as WIP. Send a corrected declaration with
-`edit` for an existing item, `fn` for a new function, or `module` for any subset.
+`edit` for an existing item, `fn` for a new function, or `import` for any subset.
 
 For one function, stdin accepts a complete declaration; the shorter signature
 and body fragment remains valid:
@@ -43,7 +43,7 @@ type is checked); `let` declares functions. Inside a function, local values use
 `let`. Nested helpers annotate every parameter
 (the return type is optional; neither is checked): `let helper(x: Int64): Int64 = ...`.
 
-`fn`, `type`, `val` and `module` run the at-rest type checker on what they save
+`fn`, `type`, `val` and `import` run the at-rest type checker on what they save
 and print its findings; the save goes through regardless (WIP is yours to break).
 Updating existing items also re-checks their visible transitive dependents after
 all propagation finishes and lists any that have definite type errors. Reports
@@ -113,7 +113,7 @@ Once every block matches, the result follows the usual edit rules: syntax errors
 stop the save; type errors can be saved as drafts with a nonzero exit code.
 Errors return the current declaration on stdout, including any draft that was saved.
 
-`view --raw` prints code you can pass to `edit` or `module`. Plain `view` adds
+`view --raw` prints code you can pass to `edit` or `import`. Plain `view` adds
 information for a person reading the code. `edit <name>` with no file opens
 $EDITOR; the file and stdin forms work without a terminal.
 
@@ -166,7 +166,7 @@ let tests(): String =
 Tests are ordinary Dark declarations stored separately from production
 functions. They must return `Stdlib.Test.Result`:
 
-  module /Me.Example.Tests - <<'EOF'
+  import - /Me.Example.Tests <<'EOF'
   test doubles =
     Me.Example.double(4)
     |> Stdlib.Test.equal(8)
@@ -207,10 +207,8 @@ Every test execution runs in its own disposable process with an isolated store.
 Ordinary `test name = ...` declarations provide isolation automatically, including
 for tests that change the local store, branches, or environment. Safe cached
 passes can still be reused. One starting snapshot per `test run` command is
-shared read-only; a test that writes to it reruns on a private copy and is marked
-`(reran on a copy)`, so anything it does outside its own home and temporary
-directory happens twice. A command answered entirely from cache creates no
-snapshot. Nested workers start from their calling test's current store.
+shared: each worker's store is a layer over it, with its own writes kept apart.
+A command answered entirely from cache creates no snapshot. Nested workers start from their calling test's current store.
 Use `Stdlib.Test.Process.run` only when a test needs custom process options or
 must inspect a child's output, result, or exit status.
 
@@ -350,8 +348,21 @@ The loop, then:
   dark traces record on            keep a record of every run (off by default)
   dark run thing.dark              ... so this run is kept, with what it did
   dark traces                      the runs, newest first
-  dark traces show <fn>            that function's code, with the values from
-                                   the newest run that went through it
+  dark traces show <fn> <id>       that function's code, with the values from
+                                   that run (without <id>, the newest one)
+
+While recording, a failed run ends with `dark traces show <id>`: run that
+before guessing at the cause. At a terminal, a run still going after a second
+says how to follow it. A served request answers with the id in its
+`x-darklang-trace-id` header. `dark traces follow <id>` prints a long run's
+calls as it makes them, and `traces show` works on a run that is still going.
+
+`Stdlib.Tracing.log("user", id)` adds a field to the run's trace: `traces inspect`
+lists it under `logged`, and `traces find` searches it.
+
+`dark test from-trace <id> <name>` turns a recorded `eval` of one pure call into
+a test called <name> expecting the same answer; `dark traces list 1 | dark test
+from-trace - <name>` does it for the newest run.
 
 `traces show` is the one that replaces a print statement. It replays the run
 with every impure call answered from what was recorded, so nothing is performed
@@ -402,9 +413,9 @@ previous one serving. `ps --watch` and `traces show <fn> --watch` are live
 views over the same host loop. The workbench shows `// = value` beside calls
 from the last recorded run.
 
-Every run is a process: reads run at once with no code change, writes keep order
-(overlap them with `List.parallelMap` or `Exec.spawn`/`await`), `Stdlib.await(x)`
-waits here; `Exec.spawn`/`await`/`cancel` when you want control;
+Every run is a process. Write `List.map`: it spreads across cores, and reads run
+at once. Writes keep order. `Stdlib.await(x)` waits here; `Exec` is for writes,
+timeouts and background work.
 `ps` shows what is running on the machine, `traces resume <id>` picks a Ctrl-C'd
 run back up, `traces fork` branches one. `docs processes` and `docs live` have the
 details.
@@ -471,7 +482,8 @@ committed can be rewritten, only superseded.
 ## Deprecation
   deprecate <name> [options]                  # the name still resolves
     options: --replacement <name> or --block-execution (functions only)
-  delete <name> [options]                     # deprecate with a live-dependents check
+  delete <name> [options]                     # deprecate with a live-dependents check;
+                                              # never-committed items are discarded
     options: --ignore-dependents; --force = --ignore-dependents + --yes
   deprecate/delete ... --json                 # one object; without --yes, a dry run
   undeprecate <name>                          # clear it, any kind, harmful included
@@ -501,11 +513,12 @@ let syntax(): String =
   method is called through the trait, not the type: `Stdlib.Add.add(1, 2)`, or
   receiver first, `x.display`.
   `view Stdlib.Int64` lists the type's impls with where each method is called.
-- A bare integer is an `Int64` and a bare `1.5` a `Float64`; numeric operands must
+- A bare number takes the numeric type its place needs: `1 + 1s32` is `2s32`. With
+  nothing to go by, `1` is an `Int64` and `1.5` a `Float64`. Numeric operands must
   have one type. Other number types take a suffix (table in Critical Syntax).
   As a type, `Int` means `Int64` and `Float` means `Float64`.
-- Local values use `let max = 6` without annotations; package values use `val`,
-  optionally typed: `val max: Int64 = 6`.
+- Local values use `let max = 6`, optionally typed: `let max: UInt8 = 6`; package
+  values use `val`, typed the same way: `val max: Int64 = 6`.
 - A keyword (type, match, in, ...; `docs syntax` lists them) is a name in
   backticks: let `type` = "json". After a `.` and as a record field name it
   needs none: r.type, Metadata { type = "json" }.
@@ -571,7 +584,7 @@ let syntax(): String =
   `Int64`, which wraps on overflow. `"a" + "b"` is `"ab"`.
   `19.99dec` is a `Decimal`: exact base-10, the type for money; `Stdlib.Decimal.round`,
   `roundWith` (a `RoundingMode`), `floor`, `ceiling`, `power`, `parse`, `toParts`.
-- Number literals. The suffix decides the type; nothing infers it:
+- Number literals. A suffix decides the type; a bare number takes its place's type:
     1, 1s, 1s64   Int64          1u, 1u64   UInt64
     1s8 1s16 1s32 1s128          1u8 1u16 1u32 1u128
     1z            BigInt         1.5, 1e5, 1.5f64   Float64

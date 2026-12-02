@@ -222,6 +222,36 @@ let private runStopsWhenStdoutCloses =
           Tests.CliInstance.stop p
     })
 
+/// `Stdout.writeBytes` writes every byte value as it is, in order with the text around it.
+let private stdoutBytesArriveUnchanged =
+  Tests.CliInstance.instanceTest "bytes written to stdout arrive unchanged" (fun i ->
+    task {
+      let everyByte = [| for b in 0..255 -> byte b |]
+      let script = System.IO.Path.Combine(i.dir, "bytes.dark")
+      System.IO.File.WriteAllText(
+        script,
+        "let _ = Stdlib.print(\"<\")\n"
+        + "let _ =\n"
+        + "  Stdlib.Cli.Stdout.writeBytes(\n"
+        + $"    Stdlib.Base64.decode(\"{System.Convert.ToBase64String everyByte}\")\n"
+        + "    |> Builtin.unwrap)\n"
+        + "let _ = Stdlib.print(\">\")\n"
+        + "0\n"
+      )
+      let p = Tests.CliInstance.startUndrained i [ "run"; script ]
+      try
+        use written = new System.IO.MemoryStream()
+        do! p.StandardOutput.BaseStream.CopyToAsync written
+        Expect.isTrue (p.WaitForExit 30000) "the run ends"
+        Expect.equal p.ExitCode 0 $"and succeeds: {p.StandardError.ReadToEnd()}"
+        Expect.equal
+          (written.ToArray())
+          (Array.concat [ [| byte '<' |]; everyByte; [| byte '>' |] ])
+          "every byte value arrives as it was written, between the text around it"
+      finally
+        Tests.CliInstance.stop p
+    })
+
 let private testHelpCommand =
   instanceTest "help command" (fun state ->
     task {
@@ -257,27 +287,46 @@ let private registeredCommands (state : Target) : Task<List<string>> =
 
 /// Displaying a commit's ops must not fetch all of them.
 ///
-/// The seed commit holds about twelve thousand. Taking the whole list and keeping the first handful
+/// A baseline commit holds thousands. Taking the whole list and keeping the first handful
 /// deserializes every blob to discard almost all of them, which in the workbench is a freeze on a
 /// keypress. Asserted on the OUTPUT, not a stopwatch: if the cap goes, so does "showing the first 50".
+///
+/// The test makes its own big commit: which commit in the store is big depends on how the store was
+/// built (a reload, or a seed with a reload on top).
 let private showingACommitDoesNotFetchEveryOp =
   instanceTest
     "showing a big commit's ops is capped, not fetched whole"
     (fun state ->
       task {
+        let file =
+          System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(),
+            $"dark-big-commit-{System.Guid.NewGuid()}.dark"
+          )
+        let source =
+          [ 1..60 ]
+          |> List.map (fun i -> $"let f{i}(): Int64 =\n  {i}\n")
+          |> String.concat "\n"
+        System.IO.File.WriteAllText(file, source)
+        try
+          let! _ = runCli state [ "import"; file; "Tests.BigCommit" ]
+          let! _ = runCli state [ "commit"; "sixty fns"; "-y" ]
+          ()
+        finally
+          System.IO.File.Delete file
+
         let! commits = runCli state [ "commits"; "--json" ]
-        // The baseline commit is the one with thousands of ops: the last row, oldest first.
-        let hashes =
-          commits.Split("\"hash\":\"")
-          |> Array.skip 1
-          |> Array.map (fun (s : string) -> s.Split('"')[0])
-        let hash = hashes[hashes.Length - 1]
+        let hash =
+          use doc = System.Text.Json.JsonDocument.Parse(commits)
+          doc.RootElement.EnumerateArray()
+          |> Seq.find (fun c -> c.GetProperty("message").GetString() = "sixty fns")
+          |> fun c -> c.GetProperty("hash").GetString()
 
         let! shown = runCli state [ "show"; hash ]
         Expect.stringContains
           shown
           "showing the first 50 of"
-          "the op list is capped and says so, rather than printing thousands"
+          "the op list is capped and says so, rather than printing every op"
       })
 
 
@@ -288,10 +337,6 @@ let private showingACommitDoesNotFetchEveryOp =
 // discarded the whole draft because the junk was ignored. Each test below states one part of
 // that, by name. Where a command departs from it, the departure is written down beside the test
 // with what the command does instead, and that is asserted too, or said plainly not to run.
-
-/// A Dark string literal holding <param s>.
-let private darkString (s : string) : string =
-  "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n") + "\""
 
 /// An empty grant is not a grant, and must not report that it is.
 let private permissionsRefusesAnEmptyRule =
@@ -555,7 +600,7 @@ let private httpRuleWithTrailingStarMatches =
     })
 
 
-/// A doc-only edit through `dark module` lands, as it does through `dark fn`.
+/// A doc-only edit through `dark import` lands, as it does through `dark fn`.
 ///
 /// Docs are not part of the content hash, so an edit that changes only a `///` line leaves every
 /// item on the hash it had, and the module path, which never wrote the `UpdateDoc` the single-item
@@ -563,7 +608,7 @@ let private httpRuleWithTrailingStarMatches =
 /// doc changed, because a module saves a batch and one item's words must not land on the other.
 let private moduleDocOnlyEditLands =
   instanceTest
-    "a doc-only edit through dark module lands on the item it was made to"
+    "a doc-only edit through dark import lands on the item it was made to"
     (fun state ->
       task {
         let write (text : string) =
@@ -576,11 +621,11 @@ let private moduleDocOnlyEditLands =
         let! _ =
           runCli
             state
-            [ "module"; "/Tests.HonestDocs"; write (source "First wording.") ]
+            [ "import"; write (source "First wording."); "/Tests.HonestDocs" ]
         let! saved =
           runCli
             state
-            [ "module"; "/Tests.HonestDocs"; write (source "Second wording.") ]
+            [ "import"; write (source "Second wording."); "/Tests.HonestDocs" ]
 
         let! viewA = runCli state [ "view"; "Tests.HonestDocs.docA" ]
         Expect.stringContains
@@ -645,6 +690,7 @@ let tests : List<Test> =
     stdinThatIsNotUtf8IsRefused
     processTitleSaysWhatRuns
     runStopsWhenStdoutCloses
+    stdoutBytesArriveUnchanged
     testHelpCommand
     showingACommitDoesNotFetchEveryOp
     permissionsRefusesAnEmptyRule

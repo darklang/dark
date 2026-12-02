@@ -10,7 +10,7 @@ let plain(text: String): String =
 
 
 /// A command's exit code, stdout and stderr, trimmed and without colour.
-let plainStreams(i: Instance.T, args: List<String>): (Int64 * String * String) =
+let plainStreams(i: Instance.T, args: List<String>): (UInt8 * String * String) =
   let (code, out, err) = Instance.streams(i, args)
   (code, plain(out), plain(err))
 
@@ -100,7 +100,7 @@ test saveWarningsDryRunNotesAndPreviewsGoToStderr =
         Instance.exitedWith(dryCode, 0, "the dry run answered")
         Instance.says(
           dryOut,
-          "Would deprecate fn Tests.Streams.f",
+          "Would discard fn Tests.Streams.f",
           "the preview is the answer")
 
         Instance.doesNotSay(dryOut, "dry-run", "the dry-run note is not")
@@ -111,11 +111,11 @@ test saveWarningsDryRunNotesAndPreviewsGoToStderr =
           "nobody could confirm, so it refused")
 
         same(deleteOut, "", "and stdout is empty")
-        Instance.says(deleteErr, "Will deprecate", "the preview is on stderr")
+        Instance.says(deleteErr, "Discard not done", "the refusal is on stderr")
 
         Instance.says(
           deleteErr,
-          "`dark delete Tests.Streams.f -y` does it without asking",
+          "`dark discard Tests.Streams.f -y` does it without asking",
           "with the flag that gets past the prompt") ]))
 
 
@@ -141,34 +141,30 @@ let streamFault(
 
   let wrong =
     match expected with
-    | Silent ->
-      if text != "" then
-        Stdlib.Option.Option.Some($"{name} not empty: {first}")
-      else
-        Stdlib.Option.Option.None
+    | Silent -> if text != "" then Some($"{name} not empty: {first}") else None
     | Says(s) ->
       if Stdlib.String.contains(text, s) then
-        Stdlib.Option.Option.None
+        None
       else
-        Stdlib.Option.Option.Some($"{name} lacks \"{s}\": {first}")
-    | Any -> Stdlib.Option.Option.None
+        Some($"{name} lacks \"{s}\": {first}")
+    | Any -> None
 
   match wrong with
-  | Some(w) -> Stdlib.Option.Option.Some(w)
+  | Some(w) -> Some(w)
   | None ->
     match other with
     | Says(s) ->
       if Stdlib.String.contains(text, s) then
-        Stdlib.Option.Option.Some($"{name} also has \"{s}\"")
+        Some($"{name} also has \"{s}\"")
       else
-        Stdlib.Option.Option.None
-    | _ -> Stdlib.Option.Option.None
+        None
+    | _ -> None
 
 
 /// The top-level commands in the forms people type, in order, each with its exit code and what
 /// lands on stdout and stderr. The rows build on each other: the fn saved first is the one `view`,
 /// `deps` and `rename` name later.
-val streamRows: List<(List<String> * Int64 * Stream * Stream)> =
+val streamRows: List<(List<String> * UInt8 * Stream * Stream)> =
   [ ([ "branches" ], 0, Stream.Silent, Stream.Says("no branches"))
     (
       [ "fn", "Tests.Rows.f", "(x: Int64): Int64 = x + 1" ],
@@ -231,7 +227,7 @@ val streamRows: List<(List<String> * Int64 * Stream * Stream)> =
     ([ "eval", "Tests.Rows.f(1)" ], 0, Stream.Says("2"), Stream.Silent)
     ([ "eval", "1 / 0" ], 1, Stream.Silent, Stream.Says("Cannot divide by 0"))
     (
-      [ "test", "run", "Tests.Rows.t" ],
+      [ "test", "run", "--verbose", "Tests.Rows.t" ],
       0,
       Stream.Says("PASS Tests.Rows.t"),
       Stream.Says("Running: Tests.Rows.t"))
@@ -390,16 +386,24 @@ val streamRows: List<(List<String> * Int64 * Stream * Stream)> =
       Stream.Silent,
       Stream.Says("nothing matching zzznope"))
 
-    ([ "constraints" ], 0, Stream.Says("no constraints"), Stream.Silent)
-    ([ "conflicts" ], 0, Stream.Says("no conflicts"), Stream.Silent)
+    ([ "constraints" ], 0, Stream.Silent, Stream.Says("no constraints"))
+    ([ "conflicts" ], 0, Stream.Silent, Stream.Says("no conflicts"))
+    ([ "backups" ], 0, Stream.Silent, Stream.Says("no backups yet"))
+    ([ "backups", "now" ], 0, Stream.Says("copied the store"), Stream.Silent)
     (
-      [ "backups" ],
+      [ "backups", "prune", "0" ],
+      1,
+      Stream.Says("PRUNING"),
+      Stream.Says("Prune not done"))
+
+    (
+      [ "backups", "prune", "0", "-y" ],
       0,
-      Stream.Says("no backups yet"),
-      Stream.Says("`dark backups now`"))
+      Stream.Says("PRUNING"),
+      Stream.Says("deleted 1 backup"))
 
     ([ "ps", "--json" ], 0, Stream.Says("thisInstance"), Stream.Silent)
-    ([ "ack", "--all" ], 0, Stream.Says("nothing to ack"), Stream.Silent)
+    ([ "ack", "--all" ], 0, Stream.Silent, Stream.Says("nothing to ack"))
     (
       [ "branch", "create", "main" ],
       1,
@@ -481,16 +485,20 @@ val streamRows: List<(List<String> * Int64 * Stream * Stream)> =
       Stream.Says("back on the version"),
       Stream.Silent)
 
-    ([ "discard" ], 1, Stream.Silent, Stream.Says("DISCARDING"))
+    (
+      [ "discard" ],
+      1,
+      Stream.Says("DISCARDING"),
+      Stream.Says("Discard not done"))
+
     (
       [ "discard", "-y" ],
       0,
-      Stream.Says("discarded"),
-      Stream.Says("DISCARDING"))
+      Stream.Says("DISCARDING"),
+      Stream.Says("discarded"))
 
     ([ "ack" ], 1, Stream.Silent, Stream.Says("dark ack --all"))
-    ([ "module" ], 1, Stream.Silent, Stream.Says("needs 2 arguments"))
-    ([ "export-seed" ], 1, Stream.Silent, Stream.Says("needs an argument"))
+    ([ "import" ], 2, Stream.Silent, Stream.Says("needs 2 arguments"))
     ([ "workbench" ], 1, Stream.Silent, Stream.Says("unavailable"))
     ([], 1, Stream.Silent, Stream.Says("unavailable"))
     ([ "uninstall" ], 1, Stream.Silent, Stream.Says("`dark uninstall -y`"))
@@ -501,7 +509,28 @@ val streamRows: List<(List<String> * Int64 * Stream * Stream)> =
       Stream.Silent,
       Stream.Says("Script not found"))
 
-    ([ "zzznope" ], 1, Stream.Silent, Stream.Says("Unknown command")) ]
+    ([ "hash" ], 2, Stream.Silent, Stream.Says("needs an argument"))
+    ([ "find-values" ], 2, Stream.Silent, Stream.Says("needs an argument"))
+    (
+      [ "find-values", "a", "b", "c" ],
+      2,
+      Stream.Silent,
+      Stream.Says("does not take `c`"))
+
+    (
+      [ "test", "zzznope" ],
+      2,
+      Stream.Silent,
+      Stream.Says("does not take `zzznope`"))
+
+    (
+      [ "eval"
+        "Darklang.Cli.LiveView.Runner.run(\"d\", \"Me.Nope.step\", 0, 10, false)" ],
+      0,
+      Stream.Says("1"),
+      Stream.Says("d: no function named Me.Nope.step"))
+
+    ([ "zzznope" ], 2, Stream.Silent, Stream.Says("Unknown command")) ]
 
 
 test eachCommandKeepsItsStreams = Instance.withInstance(fun i ->
@@ -512,10 +541,9 @@ test eachCommandKeepsItsStreams = Instance.withInstance(fun i ->
       let (status, stdout, stderr) = plainStreams(i, args)
       let exitFault =
         if status != code then
-          Stdlib.Option.Option.Some(
-            $"exit {Stdlib.display(status)}, not {Stdlib.display(code)}")
+          Some($"exit {Stdlib.display(status)}, not {Stdlib.display(code)}")
         else
-          Stdlib.Option.Option.None
+          None
 
       let cmd = Stdlib.String.join(args, " ")
       [ exitFault

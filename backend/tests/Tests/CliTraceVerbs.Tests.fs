@@ -401,12 +401,20 @@ let private aChildLoggedBeforeItsSpawnStillReplays =
 
 /// A resume answers a child's sleep from the log, so it finishes at once, and a race the run
 /// lost to time would now go the other way. The log says how the run came out of it, and the
-/// resume comes out the same.
+/// resume comes out the same. On a virtual clock, so the run's own race goes one way however
+/// slowly a loaded machine runs `busy`.
 let private aResumeComesOutOfARaceAsTheRunDid =
   cliTestWithFreshTraces
     "a resume comes out of awaitWithin and select the way the run did"
     (fun state ->
       task {
+        let state =
+          InProcess
+            { executionState state with
+                clock =
+                  LibExecution.HostClock.startingAt (
+                    NodaTime.SystemClock.Instance.GetCurrentInstant()
+                  ) }
         let awaitWithin =
           "let slow = Stdlib.Exec.spawn(fun () -> (let _ = Stdlib.Cli.Posix.sleep(500.0) in 1))\nlet early = Stdlib.Exec.awaitWithin(50, slow)\nlet _ = Stdlib.Exec.await(slow)\nStdlib.display(early)"
         let select =
@@ -506,6 +514,43 @@ let private retentionKeepsTheNewestAndTheSuspended =
         Expect.isTrue
           (rows |> List.forall (fun e -> List.contains (string e.id) traces))
           "every listed execution still has its trace: the rows went together"
+      })
+
+
+let private retentionDropsAKilledRun =
+  cliTestWithFreshTraces
+    "retention drops a run whose process is gone, never one still running"
+    (fun state ->
+      task {
+        let calls (id : System.Guid) =
+          Sql.query "SELECT COUNT(*) AS n FROM trace_fn_calls WHERE trace_id = @id"
+          |> Sql.parameters [ "id", Sql.string (string id) ]
+          |> Sql.executeRow (fun read -> read.int64 "n")
+        let! _ = runCli state [ "eval"; "Stdlib.printLine(\"killed\")" ]
+        let! killed = latest ()
+        // This process's pid with another start time: a pid the OS has handed on.
+        Sql.query
+          "UPDATE traces SET status = 'running', bytes = 0, owner_start = 'gone'
+           WHERE id = @id"
+        |> Sql.parameters [ "id", Sql.uuid killed.id ]
+        |> Sql.executeStatement
+        let! _ = runCli state [ "eval"; "1" ]
+        let! live = latest ()
+        Traces.setStatus live.id Traces.Running
+        let! _ = runCli state [ "eval"; "2" ]
+        let! _ = runCli state [ "eval"; "3" ]
+        Expect.isGreaterThan (calls killed.id) 0L "the killed run left its calls"
+        let _ = LibDB.Tracing.TraceRetention.prune (Some 1L) None
+        let traces =
+          Sql.query "SELECT id FROM traces"
+          |> Sql.executeRows (fun read -> read.string "id")
+        Expect.isFalse
+          (List.contains (string killed.id) traces)
+          "the killed run's trace went"
+        Expect.equal (calls killed.id) 0L "and its calls with it"
+        Expect.isTrue
+          (List.contains (string live.id) traces)
+          "the running one is kept"
       })
 
 
@@ -1403,6 +1448,7 @@ let private viewMatchesUnsavedBytes =
         (System.Collections.Generic.Dictionary())
         (System.Collections.Generic.Dictionary())
         []
+        true
     let lookup = tracer.executionTracing.viewEffect |> Option.get
     match lookup "read" [| nested |] with
     | ValueSome(RT.Tracing.ReplayStep.Serve value) ->
@@ -1416,8 +1462,40 @@ let private viewMatchesUnsavedBytes =
   }
 
 
+let private viewOfAnUnfinishedLogStopsAtItsEnd =
+  testTask "a view of a run still going stops where its log ends" {
+    let args =
+      RT.DList(LibExecution.ValueType.unknownTODO, RT.Items [ RT.DInt64 1L ])
+    let serialized =
+      LibSerialization.Binary.Serialization.RT.Dval.serialize "test" args
+    let lookupFor logIsWhole =
+      let tracer =
+        LibDB.Tracing.createViewTracer
+          [ "poll", serialized, RT.DInt64 42L ]
+          (System.Collections.Generic.Dictionary())
+          (System.Collections.Generic.Dictionary())
+          (System.Collections.Generic.Dictionary())
+          []
+          logIsWhole
+      tracer.executionTracing.viewEffect |> Option.get
+    let whole = lookupFor true
+    let partial = lookupFor false
+    for lookup in [ whole; partial ] do
+      match lookup "poll" [| RT.DInt64 1L |] with
+      | ValueSome(RT.Tracing.ReplayStep.Serve(RT.DInt64 42L)) -> ()
+      | other -> failtest $"expected the recorded answer, got {other}"
+    match whole "poll" [| RT.DInt64 1L |] with
+    | ValueSome(RT.Tracing.ReplayStep.Serve(RT.DInt64 42L)) -> ()
+    | other -> failtest $"a finished run serves its last answer again, got {other}"
+    match partial "poll" [| RT.DInt64 1L |] with
+    | ValueNone -> ()
+    | other -> failtest $"a run still going has no answer past its log, got {other}"
+  }
+
+
 let tests =
   [ viewMatchesUnsavedBytes
+    viewOfAnUnfinishedLogStopsAtItsEnd
     scriptOrEvalInputPersistence
     legacyScriptDoesNotGuessItsInput
     resumeNamesServedRequests
@@ -1431,6 +1509,7 @@ let tests =
     aFunctionThatRanAndWentIsNotATypo
     deletingATraceTakesItsLoopCounts
     retentionKeepsTheNewestAndTheSuspended
+    retentionDropsAKilledRun
     retentionKeepsTheNewestOfEachEntry
     manualDeletesSweepOrphanedRows
     byteCapSparesTheRunThatTrippedIt

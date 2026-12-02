@@ -244,7 +244,7 @@ test callsStayOrdered =
     Stdlib.display(Stdlib.Test.counterValue()))
   |> Stdlib.Test.equal(Stdlib.List.map(Stdlib.List.range(1, 200), fun n -> Stdlib.display(n)))
 test sharesWithChildren =
-  let _ = Stdlib.List.parallelMap(Stdlib.List.range(1, 8), fun _ ->
+  let _ = Stdlib.Exec.parallelMap(Stdlib.List.range(1, 8), fun _ ->
     Stdlib.List.iter(Stdlib.List.range(1, 200), fun _ -> Stdlib.Test.incrementCounter()))
   Stdlib.Test.counterValue() |> Stdlib.Test.equal(1600)
 test stopsAfterError =

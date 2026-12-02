@@ -77,8 +77,7 @@ let moduleRows(
         |> Stdlib.List.map(fun r -> r.location.name)
         |> Stdlib.List.unique
 
-      { ctx with
-          knownBindings = Option.Some(PrettyPrinter.ProgramTypes.knownBindings(branchId, names)) }
+      { ctx with knownBindings = Some(PrettyPrinter.ProgramTypes.knownBindings(branchId, names)) }
     else
       ctx
 
@@ -157,7 +156,7 @@ let moduleRows(
     if descriptions == Descriptions.Show then
       Packages.Test.lastOutcomes(branchId, results.tests |> Stdlib.List.map(fun t -> t.entity.hash))
     else
-      results.tests |> Stdlib.List.map(fun _ -> Option.None)
+      results.tests |> Stdlib.List.map(fun _ -> None)
 
   let testItems =
     Stdlib.List.zipShortest(results.tests, testOutcomes)
@@ -173,18 +172,6 @@ let moduleRows(
 
   Stdlib.List.flatten(
     [ moduleItems, typeItems, traitItems, valItems, fnItems, implItems, testItems ])
-
-
-/// How many names the draft touches -- the same number the Changes list shows.
-///
-/// Items, not ops: authoring one value emits two ops (AddValue + SetName), so an op count would say
-/// "2 changes" above a list titled "Changes . 1". Ops are the right unit for a commit's size; items
-/// are the right unit for "how much have I changed".
-///
-/// No branch to pass: `SCM.Draft.read ()` resolves through the process branch overlay, which `onBranch`
-/// keeps in step with `state.branchId`. For any OTHER branch, ask `draftBindingsFor` by id.
-let wipItemCount(): Int64 =
-  Stdlib.List.length((SCM.Draft.read()).bindings)
 
 
 /// The glyph a Changes row leads with, by what the row is: a fn, a type, a
@@ -893,18 +880,18 @@ let forceScmRefresh(state: State): State =
 let refreshLiveValues(next: State): State =
   let selectedFn =
     if next.activeView != vMatter then
-      Option.None
+      None
     else
       match Stdlib.List.getAt(next.items, next.selected) with
       | Some(item) when Stdlib.Bool.not(item.isModule) && item.kind == "fn" ->
-        Option.Some(
+        Some(
           LanguageTools.ProgramTypes.PackageLocation
             { owner =
                 Stdlib.List.head(Packages.modulePathOf(next.location))
                 |> Stdlib.Option.withDefault("")
               modules = Stdlib.List.drop(Packages.modulePathOf(next.location), 1)
               name = item.name })
-      | _ -> Option.None
+      | _ -> None
 
   match selectedFn with
   | None -> { next with liveValues = Stdlib.Dict.empty, liveFor = "", liveNote = "" }
@@ -934,7 +921,11 @@ let refreshLiveValues(next: State): State =
                   v.byExpr
                   |> Stdlib.Dict.map(fun(_, dv) ->
                     PrettyPrinter.RuntimeTypes.dvalOneLine(next.branchId, 40, dv))
-                note = Stdlib.Option.withDefault(v.skipped, "") }
+                // Which run the values are from, since nothing else on the page says so.
+                note =
+                  match v.skipped with
+                  | Some(why) -> why
+                  | None -> $"values from trace {Text.shortIdText(run.id)}" }
 
         { next with
             liveValues = live.values

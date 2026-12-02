@@ -61,7 +61,10 @@ def run(start, bash, lower_priority=False):
 # Build logic
 ###################
 def pretty_print(msg, color):
-  print(f"\x1b[6;30;{str(color)}m\n$ {msg}\x1b[0m")
+  if os.environ.get("NO_COLOR"):
+    print(f"\n$ {msg}")
+  else:
+    print(f"\x1b[6;30;{str(color)}m\n$ {msg}\x1b[0m")
 
 
 def run_backend(start, bash):
@@ -233,7 +236,7 @@ def reload_all_packages(may_apply):
     return True
   if may_apply and not optimize and _reloadstamp.applied(inputs, apply_package_edits):
     return True
-  ok = run_backend(start, f"scripts/build/reload-packages {configuration}")
+  ok = run_backend(start, f"scripts/build/prepare-package-set {configuration}")
   if ok:
     _reloadstamp.record(inputs)
   return ok

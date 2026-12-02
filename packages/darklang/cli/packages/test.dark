@@ -9,8 +9,11 @@ module Darklang.Cli.Packages.Test
 /// for display, while runtime failures are never stored.
 type Outcome =
   | Passed
+
   | Failed(messages: List<String>)
+
   | RuntimeFailed(message: String)
+
   /// A `Stdlib.Test.table`: each row is its own test, in a group named after the test.
   | Rows(rows: List<(String * Outcome)>)
 
@@ -50,14 +53,18 @@ type Timing =
 
 type Counts =
   { passed: Int64
+
     failed: Int64
+
     cached: Int64
+
     ran: Int64
+
     /// Of those that ran, how many needed their own process and store copy.
     isolated: Int64
-    /// Of those isolated, how many wrote to the shared store and reran on a copy.
-    reran: Int64
+
     timings: List<Timing>
+
     /// Each test reported so far, latest first, for `--json`.
     results: List<TestJson> }
 
@@ -93,7 +100,7 @@ let testJson(name: String, outcome: Outcome, cached: Bool): TestJson =
 
 
 val usage =
-  "Usage: test run [--force] [--brief] [--json] [--jobs <count>] [--seed <n>] [name-or-module ... | <script>.dark]\n       test count [--for <item>] [module]\n       test add <location> <body> | <source-file> | - [--description <text>]"
+  "Usage: test run [--force] [--brief | --verbose] [--json] [--jobs <count>] [--seed <n>] [name-or-module ... | <script>.dark]\n       test count [--for <item>] [module]\n       test add <location> <body> | <source-file> | - [--description <text>]\n       test from-trace <trace> <name>"
 
 
 let fullPath(
@@ -232,7 +239,7 @@ let resultKey(
 let storedOutcome(cache: CacheContext, testHash: LanguageTools.ProgramTypes.Hash): Option<Outcome> =
   match LanguageTools.PackageManager.Test.storedResult(resultKey(cache, testHash)) with
   | Some(json) -> Stdlib.Json.parse<Outcome>(json) |> Stdlib.Result.toOption
-  | None -> Option.None
+  | None -> None
 
 
 let storeOutcome(
@@ -251,7 +258,7 @@ let storeOutcome(
 let lastOutcome(branchId: Uuid, testHash: LanguageTools.ProgramTypes.Hash): Option<Outcome> =
   match cacheContext(branchId) with
   | Some(cache) -> storedOutcome(cache, testHash) |> Stdlib.Option.map(summary)
-  | None -> Option.None
+  | None -> None
 
 
 /// <fn lastOutcome> for each of <param testHashes>, in order, for a listing: the cache key is
@@ -272,7 +279,7 @@ let lastOutcomes(
         |> Stdlib.Option.andThen(fun json ->
           Stdlib.Json.parse<Outcome>(json) |> Stdlib.Result.toOption)
         |> Stdlib.Option.map(summary))
-    | None -> testHashes |> Stdlib.List.map(fun _ -> Option.None)
+    | None -> testHashes |> Stdlib.List.map(fun _ -> None)
 
 
 /// Run <param test> now, ignoring the cache, and say how it went.
@@ -319,9 +326,7 @@ let isCacheable(test: LanguageTools.ProgramTypes.PackageTest.PackageTest, cacheS
   mayCache(test) && cacheSafe
 
 
-/// <param reran>: the test wrote to the shared store, so this is its run on a copy.
-let printOutcome(name: String, outcome: Outcome, reran: Bool): Unit =
-  let name = if reran then $"{name} (reran on a copy)" else name
+let printOutcome(name: String, outcome: Outcome): Unit =
   match outcome with
   | Passed -> Stdlib.printLine(Stdlib.Cli.UI.Colors.success($"PASS {name}"))
   | Failed(messages) ->
@@ -332,7 +337,7 @@ let printOutcome(name: String, outcome: Outcome, reran: Bool): Unit =
   | RuntimeFailed(message) ->
     Stdlib.printLine(Stdlib.Cli.UI.Colors.error($"ERROR {name}"))
     Stdlib.printLine(Stdlib.Cli.UI.Colors.dimText($"  {message}"))
-  | Rows(_) -> reported(name, outcome) |> Stdlib.List.iter(fun((n, o)) -> printOutcome(n, o, reran))
+  | Rows(_) -> reported(name, outcome) |> Stdlib.List.iter(fun((n, o)) -> printOutcome(n, o))
 
 
 let isPassed(outcome: Outcome): Bool =
@@ -362,7 +367,10 @@ let addTest(
   definition: String,
   description: Option<String>)
   : AppState =
-  match Location.parseRelativeTo(state.packageData.currentLocation, locationStr) with
+  match Location.parseFrom(
+          state.currentBranchId,
+          state.packageData.currentLocation,
+          locationStr) with
   | Error(msg) -> addFailed(state, $"Invalid location: {msg}")
   | Ok(location) ->
     let trimmed = Stdlib.String.trim(definition)
@@ -396,7 +404,6 @@ let addTest(
               location,
               LanguageTools.ProgramTypes.ItemKind.Test,
               "test",
-              fullSource,
               0,
               fun ctx ->
                 let (packageTest, unresolvedNames) =
@@ -409,10 +416,70 @@ let addTest(
                     LanguageTools.ProgramTypes.PackageOp.SetName(
                       location,
                       LanguageTools.ProgramTypes.Reference.PackageTest(packageTest.hash),
-                      Option.None) ]
+                      None) ]
 
-                Option.Some((ops, packageTest.hash, unresolvedNames)))
+                Some((ops, packageTest.hash, unresolvedNames)))
         | _ -> addFailed(state, "Expected exactly one test declaration")
+
+
+/// The body of the test `test from-trace` writes for <param trace>. The trace has to be an `eval`
+/// of one line that finished, made no impure call and answered a value with a literal form; the
+/// test is that line, expected to answer the same again.
+let testFromTrace(branchId: Uuid, trace: Tracing.Trace): Result<String, String> =
+  let short = Text.shortIdText(trace.id)
+  let effects =
+    match Tracing.Store.view(trace.id) with
+    | Some(data) ->
+      data.functionCalls
+      |> Stdlib.List.filter(fun c -> c.ord >= 0 && c.fnName != TraceVerbs.logBuiltin)
+    | None -> []
+
+  match trace.scriptOrEvalInput, trace.status, trace.result with
+  | Some(Eval(source, _)), Done, Some(answer) ->
+    match effects with
+    | [first, ...] ->
+      Error(
+        $"{short} made impure calls ({first.fnName} first), so a test of it would make them again")
+    | [] ->
+      if Stdlib.String.contains(Stdlib.String.trim(source), "\n") then
+        Error($"{short} evaluated more than one line; a test takes one call")
+      else
+        match LanguageTools.RuntimeTypesToProgramTypes.dvalToExpr(branchId, answer) with
+        | Error(why) -> Error($"{short} answered a value with no literal form: {why}")
+        | Ok(expr) ->
+          let expected =
+            PrettyPrinter.ProgramTypes.expr(
+              PrettyPrinter.ProgramTypes.Context.forBranch(branchId),
+              expr)
+
+          Ok($"({Stdlib.String.trim(source)}) |> Stdlib.Test.equal({expected})")
+  | Some(Eval(_, _)), Done, None -> Error($"{short} answered nothing to check")
+  | Some(Eval(_, _)), status, _ ->
+    Error($"{short} is {TraceVerbs.statusText(status)}; only a finished run becomes a test")
+  | Some(Script(_, _, _, _)), _, _ ->
+    Error($"{short} ran a script; a test is made from an `eval` of one call")
+  | None, _, _ -> Error($"{short} was a served request; a test is made from an `eval`")
+
+
+/// `test from-trace <id> <name>`: one trace, as a test called <param name>.
+let addFromTrace(state: AppState, ref: String, name: String): AppState =
+  let found =
+    Location.parseFrom(state.currentBranchId, state.packageData.currentLocation, name)
+    |> Stdlib.Result.mapError(fun msg -> $"Invalid location: {msg}")
+    |> Stdlib.Result.andThen(fun location ->
+      match Rename.referenceAt(state.currentBranchId, location) with
+      | Some(_) ->
+        let shown = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location)
+        Error($"{shown} already names something; pick another name")
+      | None -> TraceVerbs.find(ref))
+    |> Stdlib.Result.andThen(fun trace ->
+      testFromTrace(state.currentBranchId, trace) |> Stdlib.Result.map(fun t -> (trace, t)))
+
+  match found with
+  | Error(e) ->
+    printErr(e)
+    failed(state)
+  | Ok((trace, body)) -> addTest(state, name, body, Some($"From trace {trace.id}."))
 
 
 let execute(state: AppState, args: List<String>): AppState =
@@ -426,14 +493,28 @@ let execute(state: AppState, args: List<String>): AppState =
         addFailed(state, "test add needs a body after the location")
       else
         addTest(state, location, definition, description)
+  | ["from-trace", ref, name] ->
+    match References.read([ ref ]) with
+    | Ok([id]) -> addFromTrace(state, id, name)
+    | Ok([]) ->
+      printErr("test from-trace was handed no trace id")
+      failed(state)
+    | Ok(_) ->
+      printErr(
+        "test from-trace takes one trace: `dark traces list 1 | dark test from-trace - <name>`")
+
+      failed(state)
+    | Error(e) ->
+      printErr(e)
+      failed(state)
+  | ["from-trace", ...] ->
+    printErr("Usage: test from-trace <trace> <name>   (`-` reads the trace id from stdin)")
+    failed(state)
   | ["run", ...runArgs] -> runTests(state, runArgs)
   | ["count", ...countArgs] -> countTests(state, countArgs)
   | [] ->
     Stdlib.printLine(help(state))
     state
-  | _ ->
-    Stdlib.printLine(usage)
-    { state with exitCode = 1 }
 
 
 /// `dark test run [--force] [--jobs <count>] [--seed <n>] [filters]`: run the matching tests,
@@ -448,9 +529,9 @@ let runTests(state: AppState, args: List<String>): AppState =
     RunOptions
       { force = false
         json = false
-        brief = false
+        brief = Stdlib.Bool.not(Stdlib.Cli.Sys.isTerminal(1))
         jobs = if cores < 16 then cores else 16
-        seed = Option.None
+        seed = None
         filters = [] }
 
   match parseRunOptions(defaults, args) with
@@ -551,8 +632,8 @@ let runScriptTestsIn(
     ops
     |> Stdlib.List.filterMap(fun op ->
       match op with
-      | SetName(location, _, _) -> Option.Some(location)
-      | _ -> Option.None)
+      | SetName(location, _, _) -> Some(location)
+      | _ -> None)
 
   let taken =
     locations
@@ -604,40 +685,47 @@ let freshSeed(): Int64 =
 
 type RunOptions =
   { force: Bool
+
     /// Print one JSON answer instead of a line per test.
     json: Bool
-    /// Show failures and the final counts without progress or passing rows.
+
+    /// Show failures and the final counts without progress or passing rows. On by default when
+    /// stdout is not a terminal.
     brief: Bool
+
     jobs: Int64
+
     seed: Option<Int64>
+
     filters: List<String> }
 
 
 let parseRunOptions(options: RunOptions, args: List<String>): Result<RunOptions, String> =
   match args with
-  | [] -> Result.Ok(options)
+  | [] -> Ok(options)
   | ["--force", ...rest] -> parseRunOptions({ options with force = true }, rest)
   | ["--json", ...rest] -> parseRunOptions({ options with json = true }, rest)
   | ["--brief", ...rest] -> parseRunOptions({ options with brief = true }, rest)
+  | ["--verbose", ...rest] -> parseRunOptions({ options with brief = false }, rest)
   | ["--jobs", value, ...rest] ->
     match Stdlib.Int64.parse(value) with
     | Ok(jobs) when jobs > 0 -> parseRunOptions({ options with jobs = jobs }, rest)
-    | _ -> Result.Error("--jobs needs a positive whole number")
-  | ["--jobs"] -> Result.Error("--jobs needs a positive whole number")
+    | _ -> Error("--jobs needs a positive whole number")
+  | ["--jobs"] -> Error("--jobs needs a positive whole number")
   | [arg, ...rest] when Stdlib.String.startsWith(arg, "--jobs=") ->
     let value = Stdlib.String.dropFirst(arg, 7)
     parseRunOptions(options, Stdlib.List.concat([ "--jobs", value ], rest))
   | ["--seed", value, ...rest] ->
     match Stdlib.Int64.parse(value) with
-    | Ok(seed) -> parseRunOptions({ options with seed = Option.Some(seed) }, rest)
-    | Error(_) -> Result.Error("--seed needs a whole number")
-  | ["--seed"] -> Result.Error("--seed needs a whole number")
+    | Ok(seed) -> parseRunOptions({ options with seed = Some(seed) }, rest)
+    | Error(_) -> Error("--seed needs a whole number")
+  | ["--seed"] -> Error("--seed needs a whole number")
   | [arg, ...rest] when Stdlib.String.startsWith(arg, "--seed=") ->
     let value = Stdlib.String.dropFirst(arg, 7)
     parseRunOptions(options, Stdlib.List.concat([ "--seed", value ], rest))
   | [arg, ...rest] ->
     if Stdlib.String.startsWith(arg, "-") then
-      Result.Error($"Unknown option: {arg}")
+      Error($"Unknown option: {arg}")
     else
       parseRunOptions({ options with filters = Stdlib.List.prepend(options.filters, arg) }, rest)
 
@@ -651,7 +739,6 @@ type FinishedTest =
     outcome: Outcome
     wasCached: Bool
     inProcess: Bool
-    reran: Bool
     ms: Int64 }
 
 
@@ -677,10 +764,7 @@ let finishTest(
   if Stdlib.Bool.not(options.json) then
     tests
     |> Stdlib.List.iter(fun((name, outcome)) ->
-      if options.brief && isPassed(outcome) then
-        ()
-      else
-        printOutcome(name, outcome, finished.reran))
+      if options.brief && isPassed(outcome) then () else printOutcome(name, outcome))
 
   let results =
     if options.json then
@@ -701,7 +785,6 @@ let finishTest(
       cached = counts.cached + (if finished.wasCached then n else 0)
       ran = counts.ran + (if finished.wasCached then 0 else n)
       isolated = counts.isolated + (if finished.wasCached || finished.inProcess then 0 else n)
-      reran = counts.reran + (if finished.reran then n else 0)
       timings =
         if finished.wasCached then
           counts.timings
@@ -732,15 +815,15 @@ let runSelected(
   | [(item, cacheSafe), ...rest] when Stdlib.List.length(running) < options.jobs ->
     let cachedResult =
       if options.force then
-        Option.None
+        None
       else
         match cache with
         | Some(context) when mayCache(item.entity) ->
           match storedOutcome(context, item.entity.hash) with
           | Some(outcome) when isPassed(outcome) && isCacheable(item.entity, cacheSafe) ->
-            Option.Some(outcome)
-          | _ -> Option.None
-        | _ -> Option.None
+            Some(outcome)
+          | _ -> None
+        | _ -> None
 
     match cachedResult with
     | Some(outcome) ->
@@ -752,7 +835,6 @@ let runSelected(
             outcome = outcome
             wasCached = true
             inProcess = false
-            reran = false
             ms = 0 }
 
       runSelected(
@@ -780,7 +862,6 @@ let runSelected(
             outcome = outcome
             wasCached = false
             inProcess = inProcess
-            reran = LanguageTools.PackageManager.Test.reran(run, item.entity.hash)
             ms = Stdlib.DateTime.__monotonicMilliseconds() - started })
 
       runSelected(run, branchId, options, cache, rest, Stdlib.List.prepend(running, handle), counts)
@@ -889,9 +970,9 @@ let groupedTests(
   SCM.Deps.dependentsFor(branchId, [ (group, LanguageTools.ProgramTypes.ItemKind.Fn) ])
   |> Stdlib.List.filterMap(fun((_, loc, kind)) ->
     if kind == LanguageTools.ProgramTypes.ItemKind.Test then
-      Option.Some(Stdlib.List.prepend(loc.modules, loc.owner))
+      Some(Stdlib.List.prepend(loc.modules, loc.owner))
     else
-      Option.None)
+      None)
   |> Stdlib.List.unique
   |> Stdlib.List.map(fun modules -> liveTests(branchId, modules, ""))
   |> Stdlib.List.flatten
@@ -921,10 +1002,7 @@ let testItemsUnder(
   found
   |> Stdlib.List.filterMap(fun item ->
     let path = Stdlib.String.split(groupedPath(item), ".")
-    if Stdlib.List.take(path, depth) == prefix then
-      Option.Some((path, item))
-    else
-      Option.None)
+    if Stdlib.List.take(path, depth) == prefix then Some((path, item)) else None)
 
 
 let runTestsInRun(
@@ -941,15 +1019,7 @@ let runTestsInRun(
       Stdlib.List.map(selected, fun item -> item.entity.hash))
 
   let initial =
-    Counts
-      { passed = 0
-        failed = 0
-        cached = 0
-        ran = 0
-        isolated = 0
-        reran = 0
-        timings = []
-        results = [] }
+    Counts { passed = 0, failed = 0, cached = 0, ran = 0, isolated = 0, timings = [], results = [] }
 
   let counts =
     runSelected(
@@ -981,16 +1051,8 @@ let runTestsInRun(
         printSlowest(counts.timings)
         Stdlib.printLine("")
 
-      // Said only when it happened, so a run where every test started writing
-      // shows up here rather than only as a slower run.
-      let reranNote =
-        if counts.reran == 0 then
-          ""
-        else
-          $"; {Stdlib.display(counts.reran)} wrote to the store and reran on a copy"
-
       Stdlib.printLine(
-        $"{countLine(total)}: {Stdlib.display(counts.passed)} passed, {Stdlib.display(counts.failed)} failed; {Stdlib.display(counts.ran)} ran, {Stdlib.display(counts.cached)} cached; {Stdlib.display(counts.isolated)} isolated{reranNote}")
+        $"{countLine(total)}: {Stdlib.display(counts.passed)} passed, {Stdlib.display(counts.failed)} failed; {Stdlib.display(counts.ran)} ran, {Stdlib.display(counts.cached)} cached; {Stdlib.display(counts.isolated)} isolated")
 
       if counts.failed > 0 then
         let seed = Stdlib.display(run.seed)
@@ -1063,7 +1125,7 @@ let deepestShared(prefix: List<String>, tests: List<(List<String> * Int64)>): Li
       if Stdlib.List.length(path) > depth + 1 then
         Stdlib.List.getAt(path, depth)
       else
-        Option.None)
+        None)
     |> Stdlib.List.unique
 
   match next with
@@ -1130,9 +1192,9 @@ let countTests(state: AppState, args: List<String>): AppState =
   let branchId = state.currentBranchId
   let (forItem, rest) =
     match args with
-    | ["--for", item, ...rest] -> (Option.Some(item), rest)
-    | [moduleArg, "--for", item] -> (Option.Some(item), [ moduleArg ])
-    | _ -> (Option.None, args)
+    | ["--for", item, ...rest] -> (Some(item), rest)
+    | [moduleArg, "--for", item] -> (Some(item), [ moduleArg ])
+    | _ -> (None, args)
 
   let badArgs(message: String): AppState =
     printErr(message)
@@ -1181,9 +1243,9 @@ let countTests(state: AppState, args: List<String>): AppState =
             dependents
             |> Stdlib.List.filterMap(fun((depLoc, depKind)) ->
               if depKind == LanguageTools.ProgramTypes.ItemKind.Test then
-                Option.Some((Deps.fqnOf(depLoc), true))
+                Some((Deps.fqnOf(depLoc), true))
               else
-                Option.None)
+                None)
             |> Stdlib.Dict.fromList
 
           let using =
@@ -1222,7 +1284,8 @@ let help(_state: AppState): String =
     "Tests run in parallel, one per core, up to 16 at once. A test that analysis"
     "shows is pure (no effect, only pure builtins) runs inside this process;"
     "any other gets a fresh process and its own store copy."
-    "Use --brief to print failures and the final counts."
+    "When stdout is not a terminal, only failures and the final counts are printed,"
+    "as with --brief; --verbose prints every test, as at a terminal."
     "Use --jobs <count> to change the limit, or --jobs 1 to run serially."
     "Tests start in name order; results are printed as they finish. --json prints"
     "one answer at the end instead: each test's name, status (passed, failed or"
@@ -1266,7 +1329,14 @@ let help(_state: AppState): String =
     "  EOF"
     "The body may be given alone or as a whole `test name = ...` declaration;"
     "it lands in your draft like `fn` and `val`. --description <text> documents it:"
-    "  test add MyApp.Math.Tests.doubles 'MyApp.Math.double(4) |> Stdlib.Test.equal(8)' --description \"Doubling four gives eight.\"" ]
+    "  test add MyApp.Math.Tests.doubles 'MyApp.Math.double(4) |> Stdlib.Test.equal(8)' --description \"Doubling four gives eight.\""
+    ""
+    "A test from a recorded run:"
+    "  test from-trace 0123abcd doubleOf21"
+    "  dark traces list 1 | dark test from-trace - doubleOf21"
+    "An `eval` of one line that made no impure call becomes a test of that line,"
+    "expecting the answer it gave. The name is relative to where you are, like `fn`."
+    "`-` reads the trace id from stdin, the first word of its line." ]
   |> Stdlib.String.join("\n")
 
 
@@ -1275,7 +1345,7 @@ let complete(_state: AppState, args: List<String>): List<Completion.CompletionIt
   | [] -> [ "run", "count", "add" ] |> Stdlib.List.map(Completion.simple)
   | ["run", ...runArgs] ->
     let partial = Stdlib.Option.withDefault(Stdlib.List.last(runArgs), "")
-    [ "--force", "--brief", "--json", "--jobs" ]
+    [ "--force", "--brief", "--verbose", "--json", "--jobs" ]
     |> Stdlib.List.filter(fun flag -> Stdlib.String.startsWith(flag, partial))
     |> Stdlib.List.map(Completion.simple)
   | ["add", ...] -> []

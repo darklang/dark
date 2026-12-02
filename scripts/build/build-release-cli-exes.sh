@@ -10,6 +10,7 @@
 #   ./scripts/build/build-release-cli-exes.sh --runtimes=linux-x64,osx-arm64  # Build for specific runtimes
 #   ./scripts/build/build-release-cli-exes.sh --mode=aot         # NativeAOT publish (see below)
 #   ./scripts/build/build-release-cli-exes.sh --seed=path/to.db  # Use a pre-exported seed
+#   ./scripts/build/build-release-cli-exes.sh --darkc-dir=DIR    # Embed the compiler (see below)
 #   ./scripts/build/build-release-cli-exes.sh --rebuild          # Publish even if clis/ has this build
 #   ./scripts/build/build-release-cli-exes.sh --reuse-libraries  # Compile only Cli (see below)
 #
@@ -29,6 +30,11 @@
 # (an arm64 mac targeting osx-x64) is allowed and left to ilc to accept or
 # reject; cross-OS is refused up front, because the failure is otherwise a
 # confusing link error several minutes in.
+#
+# The compiler: only GitHub release builds pass --darkc-dir. Each Linux x64 or arm64 runtime
+# then embeds DIR/darkc-linux-<x86_64|aarch64> (`scripts/compiler/build-static` builds one), and
+# osx-arm64 embeds DIR/darkc-macos-arm64 (`scripts/compiler/build-macos`); a missing one is an
+# error. Other runtimes, and every build without --darkc-dir, embed none.
 #
 # A runtime whose binary in clis/ was built from this exact input is not built again:
 # same tree (uncommitted and untracked files included), commit, seed, sqlite archive,
@@ -53,6 +59,7 @@ GZIP_OUTPUT=false
 # `--mode=r2r` is the explicit fast path.
 MODE="auto"
 SEED_PATH=""
+DARKC_DIR=""
 DRY_RUN=false
 REBUILD=false
 REUSE_LIBRARIES=false
@@ -70,10 +77,6 @@ for arg in "$@"; do
     --runtimes=*)
       RUNTIMES_ARG="${arg#*=}"
       ;;
-    --cross-compile)
-      # Legacy flag - treat as --runtimes=all
-      RUNTIMES_ARG="all"
-      ;;
     --gzip)
       GZIP_OUTPUT=true
       ;;
@@ -90,6 +93,9 @@ for arg in "$@"; do
       # the export isn't safe against concurrent use of the store, and doing it
       # N times is N chances to embed a corrupt seed.
       SEED_PATH="${arg#*=}"
+      ;;
+    --darkc-dir=*)
+      DARKC_DIR="${arg#*=}"
       ;;
     --reuse-libraries)
       # Compile only Cli, against the Release libraries an earlier build in this tree left
@@ -271,6 +277,16 @@ sha256_of() {
   fi
 }
 
+# The darkc a runtime embeds with --darkc-dir, or nothing.
+darkc_for() {
+  [[ -n "$DARKC_DIR" ]] || return 0
+  case "$1" in
+    linux-x64|linux-musl-x64) echo "$DARKC_DIR/darkc-linux-x86_64" ;;
+    linux-arm64|linux-musl-arm64) echo "$DARKC_DIR/darkc-linux-aarch64" ;;
+    osx-arm64) echo "$DARKC_DIR/darkc-macos-arm64" ;;
+  esac
+}
+
 # Everything that goes into one runtime's binary, one `name value` per line. The tree
 # covers the source, the package locks and global.json; the rest are inputs git ignores, or
 # that come from the build host.
@@ -294,6 +310,7 @@ build_key() {
   echo "package-ref-hashes $(sha256_of backend/src/LibExecution/package-ref-hashes.txt)"
   echo "sqlite $(sha256_of "backend/src/Cli/lib/libe_sqlite3-$rt.a")"
   echo "runtime $rt"
+  echo "darkc $(sha256_of "$(darkc_for "$rt")")"
   echo "mode $rt_mode"
   echo "gzip $GZIP_OUTPUT"
   echo "host $(uname -sm)"
@@ -308,6 +325,16 @@ output_for_runtime() {
   if [[ "$GZIP_OUTPUT" == "true" ]]; then out="$out.gz"; fi
   echo "$out"
 }
+
+for rt in $runtimes; do
+  darkc="$(darkc_for "$rt")"
+  if [[ -n "$darkc" && ! -f "$darkc" ]]; then
+    builder=build-static
+    [[ "$rt" == osx-* ]] && builder=build-macos
+    echo "--darkc-dir=$DARKC_DIR has no $(basename "$darkc") for $rt. scripts/compiler/$builder builds it."
+    exit 1
+  fi
+done
 
 # Leave out each runtime already built from this exact input, before the seed export, the
 # SQLite archives and the publish, which are what take the time.
@@ -392,6 +419,15 @@ build_for_runtime() {
   local reuse_args=()
   if [[ "$REUSE_LIBRARIES" == "true" ]]; then
     reuse_args=(/p:BuildProjectReferences=false)
+  fi
+
+  local darkc darkc_args=()
+  darkc="$(darkc_for "$rt")"
+  if [[ -n "$darkc" ]]; then
+    mkdir -p rundir/compiler
+    dotnet fsi scripts/build/compress-seed.fsx "$darkc" "rundir/compiler/darkc-$rt.br"
+    darkc_args=("/p:DarkcBr=$PWD/rundir/compiler/darkc-$rt.br")
+    echo "  embedding $darkc"
   fi
 
   if [[ "$rt_mode" == "aot" ]]; then
@@ -485,6 +521,7 @@ build_for_runtime() {
       ${cross_args[@]+"${cross_args[@]}"} \
       ${static_args[@]+"${static_args[@]}"} \
       ${reuse_args[@]+"${reuse_args[@]}"} \
+      ${darkc_args[@]+"${darkc_args[@]}"} \
       --self-contained true \
       --runtime "$rt"
   else
@@ -497,6 +534,7 @@ build_for_runtime() {
       /p:PublishTrimmed=true \
       /p:PublishReadyToRun=true \
       ${reuse_args[@]+"${reuse_args[@]}"} \
+      ${darkc_args[@]+"${darkc_args[@]}"} \
       --self-contained true \
       --runtime "$rt"
   fi

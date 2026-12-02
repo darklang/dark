@@ -9,14 +9,17 @@
 /// them, each a process running the same builtin serially over its stretch, and collects them in
 /// order. What it may change is time and CPU, never what the program does (`docs/processes.md`):
 ///
-/// - **Only computation runs in a chunk.** A chunk's process runs with `spreadChild`, under which
-///   any call `Interpreter.spreadRefuses` is refused before it does anything. Purity is observed,
-///   not predicted, over everything the callable reaches.
+/// - **Only computation and store reads run in a chunk.** A chunk's process runs with
+///   `computeOnly`, under which any call `Interpreter.spreadRefuses` is refused before it does
+///   anything. Purity is observed, not predicted, over everything the callable reaches.
+/// - **Every chunk taken read one store.** The store's version is read before a chunk's first
+///   read, and again before each chunk is taken; a chunk that saw it move runs again here, as do
+///   the ones after it.
 /// - **The first chunk that did not finish runs again, here.** At the first chunk that failed for
 ///   any reason, the later ones are cancelled and the spreading process carries on serially from
 ///   that chunk's first element, so an effect happens in its place and an error is raised by the
 ///   element and frames that raise it serially. Nothing in a chunk may turn its failure into a
-///   value: a builtin that catches its callee's failure re-raises under `spreadChild`.
+///   value: a builtin that catches its callee's failure re-raises under `computeOnly`.
 /// - **A chunk checks the callable's results as serially** (`Interpreter.checksInChunk`), and
 ///   what its copies of the checks learn comes back in order (`Interpreter.learnFromChunk`).
 /// - **A recorded chunk records apart** (`Tracing.forChunk`), and what it recorded is added to
@@ -45,7 +48,7 @@ let minRemaining = 2
 let eligible (state : ExecutionState) : bool =
   state.spread.on
   && not state.clock.IsVirtual
-  && not state.spreadChild
+  && not state.computeOnly.Limits
   && not state.tracing.collectExprValues
   && Option.isNone state.tracing.viewEffect
   && state.exec.workers > 1
@@ -457,6 +460,8 @@ type private Stopped =
   | AllFinished
   | FoundAt of found : int * answer : Dval
   | FailedAt of failed : int
+  /// The store changed while this chunk ran.
+  | MovedAt of moved : int
 
 /// A list op's chunk: a list of results.
 let private listAnswer (answer : Dval) : ChunkAnswer =
@@ -471,8 +476,9 @@ let private holdsRead (args : List<Dval>) : bool =
     | DList(_, xs) -> DvalList.exists Pending.isPromise xs
     | other -> Pending.isPromise other)
 
-/// What a chunk may spend before it is stopped and its stretch runs here: several times what its
-/// elements cost so far, and never more than the spreading process has left under its own caps.
+/// What a chunk may spend before it is stopped and its stretch runs here: several times what the
+/// whole spread was projected to cost, so one dear element among cheap ones does not stop it, and
+/// never more than the spreading process has left under its own caps.
 let private capsFor
   (me : Option<Sched.Process>)
   (perElement : int64)
@@ -507,6 +513,12 @@ let private runChunks
   let builtin = FQFnName.Builtin(FQFnName.builtin builtinName 0)
   let recording = state.tracing.collectFrames
   let bytesPerElement = probe.BytesPerElement()
+  let storeVersion = HostEvents.sources.storeVersion
+  let snapshot = storeVersion |> Option.map (fun version -> lazy (version ()))
+  let moved () =
+    match snapshot, storeVersion with
+    | Some s, Some version when s.IsValueCreated -> version () <> s.Value
+    | _ -> false
 
   // Already asked to stop: no chunk is worth starting.
   match me with
@@ -529,7 +541,7 @@ let private runChunks
 
   let procs =
     chunks
-    |> List.map (fun (struct (offset, chunk, args)) ->
+    |> List.map (fun (struct (offset, _, args)) ->
       let entry =
         AppNamedFn
           { name = builtin
@@ -544,9 +556,16 @@ let private runChunks
       let struct (chunkApp, copies) = Interpreter.checksInChunk runId checks app
       let trace =
         if recording then ValueSome(state.tracing.forChunk ()) else ValueNone
+      let mayRead =
+        match trace with
+        | ValueSome t -> t.mayRead
+        | ValueNone -> not state.tracing.traceEffects
       let childState =
         { state with
-            spreadChild = true
+            computeOnly =
+              match snapshot with
+              | Some s when mayRead -> ComputeOnly.WithStoreReads s
+              | _ -> ComputeOnly.Yes
             tracing =
               match trace with
               | ValueSome t -> t.tracing
@@ -562,7 +581,7 @@ let private runChunks
           vm.activeAccess,
           ?stats = InterpreterStats.ForChunk vm.stats,
           runId = runId,
-          caps = capsFor me probe.PerElement bytesPerElement (DvalList.length chunk)
+          caps = capsFor me probe.PerElement bytesPerElement count
         )
       state.spread.counts.Add SpreadCount.Chunks
       // Collected through this, so its slot is back before the op goes on: a map right after
@@ -627,19 +646,22 @@ let private runChunks
         do! released
         let! result = p.completion.Task
         sched.TakeResult p.id |> ignore<Option<ExecutionResult>>
-        let answer =
-          match result with
-          | Ok answer when Interpreter.learnFromChunk atSpawn checks copies ->
-            answerOf answer
-          | _ -> NotAnAnswer
-        match answer with
-        | Finished xs ->
-          taken i p trace
-          return! collect (i + 1) (xs :: acc)
-        | Found dv ->
-          taken i p trace
-          return (List.rev acc, FoundAt(i, dv))
-        | NotAnAnswer -> return (List.rev acc, FailedAt i)
+        if moved () then
+          return (List.rev acc, MovedAt i)
+        else
+          let answer =
+            match result with
+            | Ok answer when Interpreter.learnFromChunk atSpawn checks copies ->
+              answerOf answer
+            | _ -> NotAnAnswer
+          match answer with
+          | Finished xs ->
+            taken i p trace
+            return! collect (i + 1) (xs :: acc)
+          | Found dv ->
+            taken i p trace
+            return (List.rev acc, FoundAt(i, dv))
+          | NotAnAnswer -> return (List.rev acc, FailedAt i)
       }
 
   task {
@@ -671,6 +693,12 @@ let private runChunks
         m.spreadFellBack.Add(keyOf app) |> ignore<bool>
       | _ -> ()
       cancelFrom (failedAt + 1)
+      return { results = results; leftoverIndex = offset; found = ValueNone }
+    // Not the callable's doing, so it is not remembered.
+    | MovedAt movedAt ->
+      state.spread.counts.Add SpreadCount.Fallbacks
+      let struct (offset, _, _, _, _) = procs[movedAt]
+      cancelFrom (movedAt + 1)
       return { results = results; leftoverIndex = offset; found = ValueNone }
   }
 
@@ -903,11 +931,11 @@ let walk (op : Walk<'acc>) (empty : 'acc) (items : DvalList) : Dval =
 // middleware would make every GET wait where it is sent, and `List.map(urls, get)` would run one
 // request at a time. So its call is a read (`Interpreter.callReadsOnly`), handed back in flight,
 // and this is its body: wait for the read, then apply `f` in a process of its own, as a chunk is
-// (`spreadChild`). It runs whenever the read lands, by which time the program has moved on, so an
+// (`computeOnly`). It runs whenever the read lands, by which time the program has moved on, so an
 // effect there would land out of order; a chunk refuses it before it does anything
 // (`EffectWhereOnlyComputing`), and the refusal is what the read fails with, where the program
 // waits for it. A read that has landed already, and a plain value, are applied at once, on this
-// thread, but under the same `spreadChild` state a chunk runs with: no process is spawned for a
+// thread, but under the `computeOnly` state a chunk that cannot read runs with: no process is spawned for a
 // value already here, and whether `f` may take an effect still never depends on the method or
 // on how fast the read was.
 
@@ -933,7 +961,7 @@ let whenLanded
   (read : Dval)
   : Dval =
   let access = vm.activeAccess
-  let childState = { state with spreadChild = true }
+  let childState = { state with computeOnly = ComputeOnly.Yes }
   let answer (result : ExecutionResult) =
     match result with
     | Ok v -> v

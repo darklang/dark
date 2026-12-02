@@ -37,8 +37,7 @@ let formattedComments(
 
 test keepsEveryCommentInOrder =
   formattedComments(commented)
-  |> Stdlib.Test.equal(
-    Stdlib.Result.Result.Ok(LanguageTools.Formatter.commentTexts(commented)))
+  |> Stdlib.Test.equal(Ok(LanguageTools.Formatter.commentTexts(commented)))
 
 
 test findsTheComments =
@@ -47,7 +46,7 @@ test findsTheComments =
   |> Stdlib.Test.equal(10)
 
 
-// A `///` where nothing stores it: on an enum case's field, and on a local fn.
+// A `///` on an enum case's field and one on a local fn.
 val unstoredDocs =
   """module Darklang.Tests.FormatSample
 
@@ -65,11 +64,57 @@ let area(s: Shape): Int64 =
 """
 
 
-test keepsDocCommentsNothingStores =
+test keepsBothDocs =
   LanguageTools.Formatter.source(SCM.Branch.mainBranchId, 100, unstoredDocs)
   |> Stdlib.Result.map(fun f -> LanguageTools.Formatter.docLines(f.text))
+  |> Stdlib.Test.equal(Ok([ "/// the width", "/// the area of a box" ]))
+
+
+test printsNeitherAsWritten =
+  LanguageTools.Formatter.source(SCM.Branch.mainBranchId, 100, unstoredDocs)
+  |> Stdlib.Result.map(fun f -> f.asWritten)
+  |> Stdlib.Test.equal(Ok([]))
+
+
+// A local fn's `///` lines stay above it.
+val localFnDoc =
+  """module Darklang.Tests.FormatSample
+
+let area(w: Int64, h: Int64)
+  : Int64 =
+  /// the area of a box
+  ///
+  /// in square units
+  let boxArea(w: Int64, h: Int64): Int64 = w * h
+  boxArea(w, h)
+"""
+
+
+test placesALocalFnsDoc =
+  LanguageTools.Formatter.source(SCM.Branch.mainBranchId, 100, localFnDoc)
+  |> Stdlib.Result.map(fun f -> (f.text, f.asWritten))
   |> Stdlib.Test.equal(
-    Stdlib.Result.Result.Ok([ "/// the width", "/// the area of a box" ]))
+    Ok(
+      (
+        """module Darklang.Tests.FormatSample
+
+let area(w: Int64, h: Int64): Int64 =
+  /// the area of a box
+  ///
+  /// in square units
+  let boxArea(w: Int64, h: Int64): Int64 = w * h
+  boxArea(w, h)
+""",
+        [])))
+
+
+test aLocalFnsDocKeepsTheFnsHash =
+  LanguageTools.Formatter.parse(localFnDoc)
+  |> Stdlib.Result.map(fun file ->
+    LanguageTools.Formatter.meaningChange(
+      file,
+      "module Darklang.Tests.FormatSample\n\nlet area(w: Int64, h: Int64): Int64 =\n  /// the area of a box\n  ///\n  /// in square units\n  let boxArea(w: Int64, h: Int64): Int64 = w * h\n  boxArea(w, h)\n"))
+  |> Stdlib.Test.equal(Ok(None))
 
 
 // What lowering doesn't keep comes back as written: a spread, an escape, a float's exponent.
@@ -83,13 +128,386 @@ let f(xs: List<Int64>): List<Int64> =
 val esc = "\u001b[0m"
 
 val big = 6.02e22
+
+val small = 5e-324
+
+val smallWithZero = -1.50e-7
+
+val notSmall = 0.000001
 """
 
 
 test keepsSpreadsEscapesAndFloats =
   LanguageTools.Formatter.source(SCM.Branch.mainBranchId, 100, keptAsWritten)
   |> Stdlib.Result.map(fun f -> f.text)
-  |> Stdlib.Test.equal(Stdlib.Result.Result.Ok(keptAsWritten))
+  |> Stdlib.Test.equal(Ok(keptAsWritten))
+
+
+// A comment in a type's body stays where it is: above a case, a field or a case's field, after
+// one or after an alias's type, or set off with a blank line.
+val typeBodyComments =
+  """module Darklang.Tests.FormatSample
+
+type Shape =
+  // the empty one
+  | Dot  // a point
+
+  | Box(
+    // the width
+    Int64,
+    Int64)
+
+  // set off
+  | Ring
+
+
+type Point =
+  { // across
+    x: Int64  // right
+
+    // down
+    y: Int64 }
+
+
+type Id = Int64  // a row's
+"""
+
+
+test placesCommentsInTypeBodies =
+  LanguageTools.Formatter.source(SCM.Branch.mainBranchId, 100, typeBodyComments)
+  |> Stdlib.Result.map(fun f -> (f.text, f.asWritten))
+  |> Stdlib.Test.equal(Ok((typeBodyComments, [])))
+
+
+// A record's first field takes its `///` onto the `{` line.
+val firstFieldDoc =
+  """module Darklang.Tests.FormatSample
+
+type Person =
+  {
+    /// the name
+    name: String
+    /// the age
+    age: Int64
+  }
+"""
+
+
+val firstFieldDocFormatted =
+  """module Darklang.Tests.FormatSample
+
+type Person =
+  { /// the name
+    name: String
+
+    /// the age
+    age: Int64 }
+"""
+
+
+test movesTheFirstFieldsDocOntoTheBrace =
+  [ firstFieldDoc, firstFieldDocFormatted ]
+  |> Stdlib.List.map(fun source ->
+    LanguageTools.Formatter.source(SCM.Branch.mainBranchId, 100, source)
+    |> Stdlib.Result.map(fun f -> (f.text, f.asWritten)))
+  |> Stdlib.Test.equal(
+    [ Ok((firstFieldDocFormatted, [])), Ok((firstFieldDocFormatted, [])) ])
+
+
+// A comment above a field whose value starts on the line below goes with that field.
+val commentAboveFieldValueBelow =
+  """module Darklang.Tests.FormatSample
+
+type R =
+  { a: Int64
+    b: Int64 }
+
+
+let r(x: Int64): R =
+  R
+    { a = 1
+      // the long one
+      b =
+        let y = x + 1
+        y * 2 }
+"""
+
+
+test placesACommentAboveAFieldWhoseValueIsBelow =
+  LanguageTools.Formatter.source(
+    SCM.Branch.mainBranchId,
+    100,
+    commentAboveFieldValueBelow)
+  |> Stdlib.Result.map(fun f -> (f.text, f.asWritten))
+  |> Stdlib.Test.equal(Ok((commentAboveFieldValueBelow, [])))
+
+
+// A comment between an or-pattern's alternatives stays above the one it was written above.
+val commentBetweenAlternatives =
+  """module Darklang.Tests.FormatSample
+
+type Code =
+  | A
+  | B
+  | C
+  | D
+
+
+let isWarning(code: Code): Bool =
+  match code with
+  | A
+  | B
+  // the last warning
+  | C ->
+    true
+  | D -> false
+"""
+
+
+test placesACommentBetweenOrPatternAlternatives =
+  LanguageTools.Formatter.source(
+    SCM.Branch.mainBranchId,
+    100,
+    commentBetweenAlternatives)
+  |> Stdlib.Result.map(fun f -> (f.text, f.asWritten))
+  |> Stdlib.Test.equal(Ok((commentBetweenAlternatives, [])))
+
+
+// A comment on one field of a record puts a blank line between all of them.
+val commentAboveOneMember =
+  """module Darklang.Tests.FormatSample
+
+type Point =
+  { x: Int64
+    // down
+    y: Int64
+    z: Int64 }
+
+type Shape =
+  | Dot
+  /// four sides
+  | Box
+  | Ring
+
+type Size =
+  { w: Int64  // across
+
+    h: Int64 }
+
+type Turn =
+  | Left  // anticlockwise
+  | Right
+"""
+
+
+test aCommentAboveOneMemberSpacesThemAll =
+  LanguageTools.Formatter.source(
+    SCM.Branch.mainBranchId,
+    100,
+    commentAboveOneMember)
+  |> Stdlib.Result.map(fun f -> f.text)
+  |> Stdlib.Test.equal(
+    Ok(
+      """module Darklang.Tests.FormatSample
+
+type Point =
+  { x: Int64
+
+    // down
+    y: Int64
+
+    z: Int64 }
+
+
+type Shape =
+  | Dot
+
+  /// four sides
+  | Box
+
+  | Ring
+
+
+type Size =
+  { w: Int64  // across
+    h: Int64 }
+
+
+type Turn =
+  | Left  // anticlockwise
+  | Right
+"""))
+
+
+// A comment above or after a fn's parameter stays with it.
+val commentOnAParameter =
+  """module Darklang.Tests.FormatSample
+
+let lower(
+  owner: String,  // who owns it
+  // empty = no self-context
+  currentFnName: List<String>,
+  code: String): Int64 =
+  0
+"""
+
+
+test placesACommentAboveAParameter =
+  LanguageTools.Formatter.source(
+    SCM.Branch.mainBranchId,
+    100,
+    commentOnAParameter)
+  |> Stdlib.Result.map(fun f -> (f.text, f.asWritten))
+  |> Stdlib.Test.equal(
+    Ok(
+      (
+        """module Darklang.Tests.FormatSample
+
+let lower(
+  owner: String,  // who owns it
+  // empty = no self-context
+  currentFnName: List<String>,
+  code: String)
+  : Int64 =
+  0
+""",
+        [])))
+
+
+test aCommentAboveAParameterKeepsTheFnsHash =
+  LanguageTools.Formatter.parse(commentOnAParameter)
+  |> Stdlib.Result.map(fun file ->
+    LanguageTools.Formatter.meaningChange(
+      file,
+      "module Darklang.Tests.FormatSample\n\nlet lower(\n  owner: String,  // who owns it\n  // empty = no self-context\n  currentFnName: List<String>,\n  code: String)\n  : Int64 =\n  0\n"))
+  |> Stdlib.Test.equal(Ok(None))
+
+
+// A comment above an `else` stays above it.
+val commentAboveElse =
+  """module Darklang.Tests.FormatSample
+
+let pick(isAModule: Bool)
+  : Int64 =
+  if isAModule then
+    1
+  // not a module
+  else
+    let x = 2
+    x + 1
+"""
+
+
+test placesACommentAboveAnElse =
+  LanguageTools.Formatter.source(SCM.Branch.mainBranchId, 100, commentAboveElse)
+  |> Stdlib.Result.map(fun f -> (f.text, f.asWritten))
+  |> Stdlib.Test.equal(
+    Ok(
+      (
+        """module Darklang.Tests.FormatSample
+
+let pick(isAModule: Bool): Int64 =
+  if isAModule then
+    1
+  // not a module
+  else
+    let x = 2
+    x + 1
+""",
+        [])))
+
+
+test aCommentAboveAnElseKeepsTheFnsHash =
+  LanguageTools.Formatter.parse(commentAboveElse)
+  |> Stdlib.Result.map(fun file ->
+    LanguageTools.Formatter.meaningChange(
+      file,
+      "module Darklang.Tests.FormatSample\n\nlet pick(isAModule: Bool): Int64 =\n  if isAModule then\n    1\n  // not a module\n  else\n    let x = 2\n    x + 1\n"))
+  |> Stdlib.Test.equal(Ok(None))
+
+
+// A comment above a list's `]` stays there, under the last item.
+val commentAboveListEnd =
+  """module Darklang.Tests.FormatSample
+
+let parts(name: String): List<String> =
+  [ "Missing field "
+    name
+    // " in "
+    // typeName
+    ]
+"""
+
+
+test placesACommentAboveAListsEnd =
+  LanguageTools.Formatter.source(
+    SCM.Branch.mainBranchId,
+    100,
+    commentAboveListEnd)
+  |> Stdlib.Result.map(fun f -> (f.text, f.asWritten))
+  |> Stdlib.Test.equal(
+    Ok(
+      (
+        """module Darklang.Tests.FormatSample
+
+let parts(name: String): List<String> =
+  [ "Missing field "
+    name
+    // " in "
+    // typeName
+    ]
+""",
+        [])))
+
+
+test aCommentAboveAListsEndKeepsTheFnsHash =
+  LanguageTools.Formatter.parse(commentAboveListEnd)
+  |> Stdlib.Result.map(fun file ->
+    LanguageTools.Formatter.meaningChange(
+      file,
+      "module Darklang.Tests.FormatSample\n\nlet parts(name: String): List<String> =\n  [ \"Missing field \"\n    name\n    // \" in \"\n    // typeName\n    ]\n"))
+  |> Stdlib.Test.equal(Ok(None))
+
+
+// An operator written as a fn, `(+)`, and a blank `___` parameter stay as written.
+val alternateSpellings =
+  """module Darklang.Tests.FormatSample
+
+let f(xs: List<Int64>): Bool =
+  let add = (+)
+  let inc = (fun(x, ___) -> x + 1)
+  (==)(Stdlib.List.fold(xs, 0, (+)), add(1, Stdlib.List.length(Stdlib.List.map(xs, inc))))
+"""
+
+
+test keepsAlternateSpellings =
+  LanguageTools.Formatter.source(
+    SCM.Branch.mainBranchId,
+    100,
+    alternateSpellings)
+  |> Stdlib.Result.map(fun f -> (f.text, f.asWritten))
+  |> Stdlib.Test.equal(
+    Ok(
+      (
+        """module Darklang.Tests.FormatSample
+
+let f(xs: List<Int64>): Bool =
+  let add = (+)
+  let inc = fun(x, ___) -> x + 1
+  (==)(
+    Stdlib.List.fold(xs, 0, (+)),
+    add(1, Stdlib.List.length(Stdlib.List.map(xs, inc))))
+""",
+        [])))
+
+
+test alternateSpellingsKeepTheFnsHash =
+  LanguageTools.Formatter.parse(alternateSpellings)
+  |> Stdlib.Result.map(fun file ->
+    LanguageTools.Formatter.meaningChange(
+      file,
+      "module Darklang.Tests.FormatSample\n\nlet f(xs: List<Int64>): Bool =\n  let add = (+)\n  let inc = fun(x, ___) -> x + 1\n  (==)(\n    Stdlib.List.fold(xs, 0, (+)),\n    add(1, Stdlib.List.length(Stdlib.List.map(xs, inc))))\n"))
+  |> Stdlib.Test.equal(Ok(None))
 
 
 // A `let` inside a list keeps its parentheses, or the items after it would be lines of its block.
@@ -108,7 +526,7 @@ let f(): List<Int64> =
 test keepsParenthesesOnALetInAList =
   LanguageTools.Formatter.source(SCM.Branch.mainBranchId, 100, letInList)
   |> Stdlib.Result.map(fun f -> f.text)
-  |> Stdlib.Test.equal(Stdlib.Result.Result.Ok(letInList))
+  |> Stdlib.Test.equal(Ok(letInList))
 
 
 test formattingTwiceChangesNothing =
@@ -167,7 +585,7 @@ let brokenChainProblems(context: String): List<String> =
       |> Stdlib.Result.map(fun f -> f.text)
 
     match format(source) with
-    | Error(e) -> Option.Some($"{op}: {e}")
+    | Error(e) -> Some($"{op}: {e}")
     | Ok(once) ->
       let broken =
         once
@@ -176,11 +594,11 @@ let brokenChainProblems(context: String): List<String> =
           Stdlib.String.startsWith(Stdlib.String.trim(l), $"{op} "))
 
       if Stdlib.Bool.not(broken) then
-        Option.Some($"{op}: not broken before the operator")
-      else if format(once) != Stdlib.Result.Result.Ok(once) then
-        Option.Some($"{op}: formatting again changes it")
+        Some($"{op}: not broken before the operator")
+      else if format(once) != Ok(once) then
+        Some($"{op}: formatting again changes it")
       else
-        Option.None)
+        None)
 
 
 test keepsABrokenChainInAnArgumentList =
@@ -220,9 +638,8 @@ test refusesToChangeWhatCodeMeans =
       file,
       "module Darklang.Tests.FormatSample\n\nlet f(a: Int64, b: Int64): List<Int64> =\n  [ a\n    - b ]\n"))
   |> Stdlib.Test.equal(
-    Stdlib.Result.Result.Ok(
-      Option.Some(
-        "formatting would change what Darklang.Tests.FormatSample.f means")))
+    Ok(
+      Some("formatting would change what Darklang.Tests.FormatSample.f means")))
 
 
 test acceptsTheSameMeaningLaidOutAnotherWay =
@@ -231,7 +648,29 @@ test acceptsTheSameMeaningLaidOutAnotherWay =
     LanguageTools.Formatter.meaningChange(
       file,
       "module Darklang.Tests.FormatSample\n\nlet f(a: Int64, b: Int64): List<Int64> =\n  [ a\n      - b ]\n"))
-  |> Stdlib.Test.equal(Stdlib.Result.Result.Ok(Option.None))
+  |> Stdlib.Test.equal(Ok(None))
+
+
+test acceptsADroppedSuffixTheSaveWritesBack =
+  LanguageTools.Formatter.parse(
+    "module Darklang.Tests.FormatSample\n\nlet f(): Float64 = Stdlib.Int16.sqrt(4s16)\n")
+  |> Stdlib.Result.map(fun file ->
+    LanguageTools.Formatter.meaningChange(
+      file,
+      "module Darklang.Tests.FormatSample\n\nlet f(): Float64 = Stdlib.Int16.sqrt(4)\n"))
+  |> Stdlib.Test.equal(Ok(None))
+
+
+test refusesADroppedSuffixTheSaveWouldNotWriteBack =
+  LanguageTools.Formatter.parse(
+    "module Darklang.Tests.FormatSample\n\nlet f(): List<Int16> = [ 4s16 ]\n")
+  |> Stdlib.Result.map(fun file ->
+    LanguageTools.Formatter.meaningChange(
+      file,
+      "module Darklang.Tests.FormatSample\n\nlet f(): List<Int16> = [ 4 + 0 ]\n"))
+  |> Stdlib.Test.equal(
+    Ok(
+      Some("formatting would change what Darklang.Tests.FormatSample.f means")))
 
 
 test refusesWhatDoesNotParse =
@@ -242,4 +681,35 @@ test refusesWhatDoesNotParse =
       "module Darklang.Tests.FormatSample\n\nlet f(a: Int64, b: Int64): List<Int64> =\n  [ a -\n")
     |> Stdlib.Option.map(fun e ->
       Stdlib.String.startsWith(e, "formatting would leave it not parsing")))
-  |> Stdlib.Test.equal(Stdlib.Result.Result.Ok(Option.Some(true)))
+  |> Stdlib.Test.equal(Ok(Some(true)))
+
+
+// `Some`, `None`, `Ok` and `Error` read back as Stdlib's Option and Result from any module, a test
+// module too, so they print bare. Another type's `Error` keeps its type.
+val bareCases =
+  """module Darklang.Tests.FormatSample
+
+val a = Stdlib.Option.Option.Some(1)
+
+val b = Stdlib.Result.Result.Error("no")
+
+val c = Option.None
+
+val d = Stdlib.Cli.UI.Node.Severity.Error
+"""
+
+
+test printsStdlibCasesBare =
+  match LanguageTools.Formatter.source(
+          SCM.Branch.mainBranchId,
+          100,
+          bareCases) with
+  | Ok(f) ->
+    [ "val a = Some(1)"
+      "val b = Error(\"no\")"
+      "val c = None"
+      "val d = Stdlib.Cli.UI.Node.Severity.Error" ]
+    |> Stdlib.List.filter(fun line ->
+      Stdlib.Bool.not(Stdlib.String.contains(f.text, line)))
+    |> Stdlib.Test.equal([])
+  | Error(e) -> Stdlib.Test.fail(e)

@@ -13,11 +13,15 @@ module Darklang.Cli.Commit
 /// Parsed `dark commit` arguments: everything non-flag is the message.
 type Args =
   { message: String
+
     autoConfirm: Bool
+
     /// `--include=` names, empty when committing the whole draft.
     include: List<String>
+
     /// Commit even though something in the draft references a name that does not resolve.
     allowUnresolved: Bool
+
     /// Commit even though the at-rest type check found definite errors in the draft.
     allowTypeErrors: Bool }
 
@@ -240,14 +244,20 @@ let widest(names: List<String>): Int64 =
 /// a human are never looking at differently-derived versions of the same commit.
 type Review =
   { changed: List<SCM.Conflicts.Binding>
+
     withPrevious: List<(SCM.Conflicts.Binding * List<LanguageTools.ProgramTypes.Hash>)>
+
     items: List<ScmJson.ChangedItem>
+
     /// Fully-qualified names the draft removes.
     removed: List<String>
+
     propagates: List<SCM.PackageOps.Repoint>
+
     /// Names that reference an old version and WON'T follow, because they belong to another owner. An outcome, not a
     /// warning: leaving a reference behind is a thing you decide, and this is where you see you decided it.
     conflicts: List<SCM.Conflicts.Conflict>
+
     branch: String }
 
 
@@ -289,9 +299,9 @@ let selectedReview(state: AppState, all: Review, names: List<String>): Review =
             words
             |> Stdlib.List.filterMap(fun word ->
               if Stdlib.Option.isNone(word.binding) then
-                Option.Some(SCM.Conflicts.fqn(word.owner, word.modules, word.name))
+                Some(SCM.Conflicts.fqn(word.owner, word.modules, word.name))
               else
-                Option.None) }
+                None) }
 
 
 /// Validate the versions selected for this commit, including historical callers
@@ -334,11 +344,10 @@ let commitSelected(
   names: List<String>)
   : Result<(String * Int64 * Int64), String> =
   match SCM.PartialCommit.plan(names) with
-  | Error(e) -> Result.Error(e)
+  | Error(e) -> Error(e)
   | Ok((opIds, pulledIn)) ->
     if Stdlib.List.isEmpty(opIds) then
-      Result.Error(
-        "that selection has nothing to commit -- `dark status` shows what the draft holds.")
+      Error("that selection has nothing to commit -- `dark status` shows what the draft holds.")
     else
       let moved = propagateAll(state, r)
 
@@ -357,8 +366,8 @@ let commitSelected(
       // A selection that matched rows and then committed none of them means the ids went stale between
       // planning and stamping. Say so rather than report a commit that holds nothing.
       | Error(Refused(NothingToCommit)) ->
-        Result.Error("nothing was committed -- the draft moved while this ran. Try again.")
-      | Error(e) -> Result.Error(SCM.Actions.failureMessage(e))
+        Error("nothing was committed -- the draft moved while this ran. Try again.")
+      | Error(e) -> Error(SCM.Actions.failureMessage(e))
       | Ok(c) ->
         let _ =
           if Stdlib.List.isEmpty(pulledIn) then
@@ -368,7 +377,7 @@ let commitSelected(
             Stderr.ok(
               $"  also committed (needed by what you named): {Stdlib.String.join(pulledIn, ", ")}")
 
-        Result.Ok((c.hash, c.stamped, moved))
+        Ok((c.hash, c.stamped, moved))
 
 
 /// Commit the whole draft. Propagate FIRST, so the repoint ops land in this commit rather than dangling as
@@ -385,8 +394,8 @@ let commit(state: AppState, r: Review, message: String): Result<(String * Int64 
           message,
           SCM.Actions.CommitScope.Whole,
           SCM.PackageOps.Namings.Collapse) with
-  | Ok(c) -> Result.Ok((c.hash, c.stamped, moved))
-  | Error(e) -> Result.Error(SCM.Actions.failureMessage(e))
+  | Ok(c) -> Ok((c.hash, c.stamped, moved))
+  | Error(e) -> Error(SCM.Actions.failureMessage(e))
 
 
 let executeJson(state: AppState, args: List<String>): AppState =
@@ -523,9 +532,7 @@ let refuseTypeErrors(parsed: Args): Bool =
         | Failed ->
           let label = Packages.Typecheck.itemLabel(branchId, item.item)
           Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.error($"    {label}:"))
-          Stdlib.List.concat(
-            Packages.AtRestCheck.issueLines(branchId, item.diagnostics),
-            Packages.AtRestCheck.issueLines(branchId, item.warnings))
+          Packages.AtRestCheck.itemIssueLines(branchId, item, [])
           |> Stdlib.List.iter(fun line ->
             Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.error($"    {line}")))
         | _ -> ())

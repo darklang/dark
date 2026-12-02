@@ -18,17 +18,17 @@ let declarationName(
   decl: LanguageTools.WrittenTypes.ModuleDeclaration.Declaration)
   : Option<String> =
   match decl with
-  | Type(typ) -> Option.Some(typ.name.name)
-  | Function(fn) -> Option.Some(fn.name.name)
-  | Value(value) -> Option.Some(value.name.name)
-  | Trait(t) -> Option.Some(t.name.name)
+  | Type(typ) -> Some(typ.name.name)
+  | Function(fn) -> Some(fn.name.name)
+  | Value(value) -> Some(value.name.name)
+  | Trait(t) -> Some(t.name.name)
   // An impl's location is `<Type>.<Trait>` beneath the module it is written in
   | Impl(i) ->
-    Option.Some(
+    Some(
       $"{LanguageTools.WrittenTypesToProgramTypes.ImplDeclaration.typeReferenceHeadName(i.forType)}.{i.trait_.typ.name}")
-  | Test(test) -> Option.Some(test.name.name)
-  | SubModule(modul) -> Option.Some(Stdlib.Tuple2.second(modul.name))
-  | Expr(_) -> Option.None
+  | Test(test) -> Some(test.name.name)
+  | SubModule(modul) -> Some(Stdlib.Tuple2.second(modul.name))
+  | Expr(_) -> None
 
 
 /// Return every declaration path that occurs more than once in the input.
@@ -88,21 +88,26 @@ let landDocEdits(branchId: Uuid, ops: List<LanguageTools.ProgramTypes.PackageOp>
               LanguageTools.ProgramTypes.Reference.hash(bound),
               [ add ])
           then
-            Option.Some(location.name)
+            Some(location.name)
           else
-            Option.None
-        | None -> Option.None
-      | None -> Option.None
-    | _ -> Option.None)
+            None
+        | None -> None
+      | None -> None
+    | _ -> None)
   |> Stdlib.List.length
 
 
 /// Save rules for module input.
 type SaveMode =
-  /// `dark module` can save the declarations that passed parsing.
-  | Module
+  /// `dark import` can save the declarations that passed parsing, and refuses a script.
+  | Import
+
+  /// `dark import --skip-expressions`, which leaves a script's expressions out.
+  | ImportSkippingExpressions
+
   /// `dark edit`, which saves one declaration through its module.
   | Edit
+
   /// `defineBundled`, for the dev build.
   | DevBuild
 
@@ -124,9 +129,75 @@ let leftOver(branchId: Uuid, home: List<String>, defined: List<String>): List<(S
   |> Stdlib.List.unique
 
 
+/// The declarations in <param source> that a partial save dropped, by name: what a full parse
+/// recovers that <param kept> does not have.
+let unparsedNames(
+  source: String,
+  kept: List<(List<String> * LanguageTools.WrittenTypes.ModuleDeclaration.Declaration)>)
+  : List<String> =
+  let path = fun((modules, decl)) ->
+    declarationName(decl) |> Stdlib.Option.map(fun name -> Stdlib.List.append(modules, name))
+
+  let keptPaths = Stdlib.List.filterMap(kept, path)
+  match LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.Package, source) with
+  | Some(SourceFile(sourceFile)), _ ->
+    sourceFile.declarations
+    |> Stdlib.List.map(LanguageTools.Parser.Parse.toModuleDeclaration)
+    |> (fun decls -> collectDecls([], decls))
+    |> Stdlib.List.filterMap(fun((modules, decl)) ->
+      let usable =
+        match decl with
+        | Type(_) -> true
+        | Function(_) -> true
+        | Value(_) -> true
+        | _ -> false
+
+      match path((modules, decl)) with
+      | Some(p) when usable && Stdlib.Bool.not(Stdlib.List.contains(keptPaths, p)) ->
+        Stdlib.List.last(p)
+      | _ -> None)
+  | _ -> []
+
+
+/// Where the expressions a script runs are, when <param source> is a script.
+let scriptExpressions(source: String): List<LanguageTools.Parser.Range> =
+  match LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.Script, source) with
+  | Some(SourceFile(file)), [] ->
+    file.exprsToEval |> Stdlib.List.map(LanguageTools.WrittenTypes.Expr.range)
+  | _ -> []
+
+
+/// Name each expression an import left out of <param source>, and how to run `main`.
+let printLeftOut(
+  source: String,
+  leftOut: List<LanguageTools.Parser.Range>,
+  home: String,
+  definedNames: List<String>)
+  : Unit =
+  let lines = Stdlib.String.split(source, "\n")
+  leftOut
+  |> Stdlib.List.iter(fun range ->
+    let text =
+      Stdlib.List.getAt(lines, range.start.row)
+      |> Stdlib.Option.withDefault("")
+      |> Stdlib.String.dropFirst(range.start.column)
+      |> Stdlib.String.trim
+
+    let line = Stdlib.display(range.start.row + 1)
+    printHint(
+      $"  left out line {line}, `{Text.oneLineAt(60, text)}`: a module holds declarations, not expressions"))
+
+  if
+    Stdlib.Bool.not(Stdlib.List.isEmpty(leftOut)) && Stdlib.List.contains(definedNames, "main")
+  then
+    printHint($"  run it with `dark run {home}.main`")
+  else
+    ()
+
+
 let save(state: AppState, modulePath: String, source: String, mode: SaveMode): AppState =
   let bundled = mode == SaveMode.DevBuild
-  let moduleCommand = mode == SaveMode.Module
+  let moduleCommand = mode == SaveMode.Import || mode == SaveMode.ImportSkippingExpressions
   let kind =
     if moduleCommand then
       LanguageTools.Parser.FileKind.PackagePartialSave
@@ -134,10 +205,29 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
       LanguageTools.Parser.FileKind.Package
 
   let (parsed, diagnostics) = LanguageTools.Parser.Parse.parse(kind, source)
+  let scriptLines =
+    if moduleCommand then
+      scriptExpressions(source)
+      |> Stdlib.List.filter(fun range -> Stdlib.List.any(diagnostics, fun((r, _)) -> r == range))
+    else
+      []
+
+  let leftOut = if mode == SaveMode.ImportSkippingExpressions then scriptLines else []
+  let diagnostics =
+    diagnostics
+    |> Stdlib.List.filter(fun((range, _)) -> Stdlib.Bool.not(Stdlib.List.contains(leftOut, range)))
+
   let parseFailed = Errors.reportParseErrors(diagnostics)
+  let refusedScript = mode == SaveMode.Import && Stdlib.Bool.not(Stdlib.List.isEmpty(scriptLines))
+  if refusedScript then
+    printHint("  `--skip-expressions` saves the declarations and leaves the expressions out")
+  else
+    ()
+
   let state = if parseFailed then failed(state) else state
+  let saves = Stdlib.Bool.not(refusedScript) && (moduleCommand || Stdlib.Bool.not(parseFailed))
   match parsed with
-  | Some(SourceFile(sourceFile)) when moduleCommand || Stdlib.Bool.not(parseFailed) ->
+  | Some(SourceFile(sourceFile)) when saves ->
     let declarations =
       let moduleDecls =
         sourceFile.declarations |> Stdlib.List.map(LanguageTools.Parser.Parse.toModuleDeclaration)
@@ -160,7 +250,10 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
       // Resolve a synthetic item path below the requested module so the
       // module path follows the same rules as `fn`, `type`, and `val`.
       let locationInput = modulePath + ".__module__"
-      match Location.parseRelativeTo(state.packageData.currentLocation, locationInput) with
+      match Location.parseFrom(
+              state.currentBranchId,
+              state.packageData.currentLocation,
+              locationInput) with
       | Error(message) ->
         printErr($"Invalid module location: {message}")
         failed(state)
@@ -205,7 +298,7 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
           // Stabilize and store the module as one mutually recursive batch.
           match SCM.PackageOps.addAuthored(branchId, ops) with
           | Error(message) ->
-            printErr($"Failed to define module: {message}")
+            printErr($"Not saved: {message}")
             { state with exitCode = 1 }
           | Ok(authored) ->
             let report = authored.report
@@ -241,8 +334,8 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
                 match op with
                 // Three fields, and a two-field pattern silently matches nothing rather than
                 // failing to compile.
-                | SetName(location, _, _) -> Option.Some(location.name)
-                | _ -> Option.None)
+                | SetName(location, _, _) -> Some(location.name)
+                | _ -> None)
 
             let count = Stdlib.List.length(definedNames) - unchangedDeprecated
 
@@ -274,8 +367,8 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
               | Edit, [_], [item] ->
                 let loc = item.location
                 let parts = Stdlib.List.prepend(loc.modules, loc.owner)
-                Option.Some(Stdlib.String.join(Stdlib.List.append(parts, loc.name), "."))
-              | _ -> Option.None
+                Some(Stdlib.String.join(Stdlib.List.append(parts, loc.name), "."))
+              | _ -> None
 
             if count > 0 || unchangedDeprecated == 0 then
               let summary =
@@ -302,10 +395,9 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
                       |> Stdlib.Option.andThen(fun u -> Stdlib.List.head(u.previous))
 
                     match LanguageTools.PackageManager.Function.find(branchId, location) with
-                    | Some(now) when previous != Option.Some(now) ->
-                      Option.Some((location, previous, now))
-                    | _ -> Option.None
-                  | _ -> Option.None)
+                    | Some(now) when previous != Some(now) -> Some((location, previous, now))
+                    | _ -> None
+                  | _ -> None)
 
             savedFns
             |> Stdlib.List.iter(fun((location, previous, now)) ->
@@ -328,16 +420,18 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
 
             if parseFailed then
               printHint("  Fix and resend only the declarations that failed to parse.")
-              printHint("  Use `module` for one or more declarations or `fn` for a function.")
+              printHint("  Use `import` for one or more declarations or `fn` for a function.")
               printHint("  Use `edit` only if the item already had a saved version.")
             else
               ()
 
-            AtRestCheck.printUnresolvedTraitCalls(authored.unresolvedTraitCalls, 0u64)
+            printLeftOut(source, leftOut, Stdlib.String.join(home, "."), definedNames)
+            AtRestCheck.printUnresolvedTraitCalls(authored.unresolvedTraitCalls, 0)
 
             // main's at-rest type check reports on every save; keep it ahead of propagation
             // so a type error is on screen before anything follows the change.
-            AtRestCheck.printSaveReport(branchId, report)
+            let unparsed = if parseFailed then unparsedNames(source, declarations) else []
+            AtRestCheck.printSaveReport(branchId, report, unparsed)
             match updatedName, report.verdict with
             | Some(_), Checked -> Propagate.printEditPropagation(followed)
             | _ -> Propagate.printFollowed(followed)
@@ -383,35 +477,6 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
                   $"  still in {shown} from an earlier save: {names}\n"
                   + $"  `delete {kind} {shown}.{name} --yes` takes one out"))
 
-            // Only what this save changed: a resent module is otherwise reprinted whole.
-            (if bundled then [] else ops)
-            |> Stdlib.List.filterMap(fun op ->
-              match op with
-              | SetName(location, reference, _) ->
-                let kind = LanguageTools.ProgramTypes.Reference.kind(reference)
-                let previous =
-                  updates
-                  |> Stdlib.List.findFirst(fun u -> u.location == location)
-                  |> Stdlib.Option.map(fun u -> u.previous)
-                  |> Stdlib.Option.withDefault([])
-
-                match SCM.Propagation.hashOn(branchId, location, kind) with
-                | Some(now) when Stdlib.Bool.not(Stdlib.List.contains(previous, now)) ->
-                  let path = Stdlib.List.prepend(location.modules, location.owner)
-                  // an impl sits under its type's name but is written in the type's module
-                  let writtenIn =
-                    if kind == LanguageTools.ProgramTypes.ItemKind.TraitImpl then
-                      Stdlib.List.dropLast(path)
-                    else
-                      path
-
-                  View.moduleDecl(branchId, path, kind, location.name)
-                  |> Stdlib.Option.map(fun text ->
-                    (Stdlib.List.drop(writtenIn, Stdlib.List.length(home)), text))
-                | _ -> Option.None
-              | _ -> Option.None)
-            |> printReformatted(source)
-
             if Stdlib.List.isEmpty(missing) then
               state
             else
@@ -451,50 +516,12 @@ let readAndSaveEdit(state: AppState, modulePath: String, sourcePath: String): Ap
   readAndSave(state, modulePath, sourcePath, SaveMode.Edit)
 
 
-let execute(state: AppState, args: List<String>): AppState =
-  match args with
-  | [modulePath, sourcePath] -> readAndSave(state, modulePath, sourcePath, SaveMode.Module)
-  | _ ->
-    printErr("Usage: module <module> <source-file|->")
-    failed(state)
-
-
-/// `module` for `LocalExec apply-package-edits`, which lands the dev build's edits to `packages/` on
+/// `import` for `LocalExec apply-package-edits`, which lands the dev build's edits to `packages/` on
 /// main in place of a reload. An unresolved name fails it, leaving that to the reload. The dependents
 /// that follow are not type-checked: for a core function that is most of the time, and a reload
 /// doesn't check them either.
-let defineBundled(modulePath: String, source: String): Int64 =
+let defineBundled(modulePath: String, source: String): UInt8 =
   let state =
     { Cli.initState() with nonInteractive = true, currentBranchId = SCM.Branch.mainBranchId }
 
   (save(state, modulePath, source, SaveMode.DevBuild)).exitCode
-
-
-let help(_state: AppState): String =
-  [ "Define a module from multiple package declarations"
-    ""
-    "Usage: module <module> <source-file|->"
-    ""
-    "The source may contain functions, types, values, tests, and nested modules."
-    "Valid declarations are saved as WIP in one batch; the at-rest"
-    "type check is reported and `commit` refuses definite type errors."
-    "Parse errors exit 1. Declarations the parser can recover and validate are"
-    "still saved. Fix the rejected declarations and send only those."
-    "Definite type errors and unresolved names exit 1; declarations remain saved"
-    "as drafts. Other incomplete checks warn and exit 0."
-    "Saving again replaces what the source has; names it no longer has stay and"
-    "are listed, for `delete`."
-    ""
-    "Example:"
-    "  dark module /Me.Example - <<'EOF'"
-    "  val greeting: String = \"hello\""
-    "  let double(n: Int64): Int64 = n * 2"
-    "  let quadruple(n: Int64): Int64 = double(double(n))"
-    "  test doubles = double(4) |> Stdlib.Test.equal(8)"
-    "  EOF"
-    "  dark eval 'Me.Example.quadruple(5)'" ]
-  |> Stdlib.String.join("\n")
-
-
-let complete(_state: AppState, _args: List<String>): List<Completion.CompletionItem> =
-  []

@@ -9,7 +9,7 @@ module VT = ValueType
 module PT = ProgramTypes
 
 module Hash =
-  let toRT (PT.Hash h) : RT.Hash = RT.Hash h
+  let toRT (PT.Hash h) : RT.Hash = RT.Hash(System.String.Intern h)
 
 module FQTypeName =
   module Package =
@@ -269,13 +269,15 @@ module MatchPattern =
     | PT.MPUInt16(_, i) -> RT.MPUInt16 i, symbols, rc
     | PT.MPInt32(_, i) -> RT.MPInt32 i, symbols, rc
     | PT.MPUInt32(_, i) -> RT.MPUInt32 i, symbols, rc
-    | PT.MPInt64(_, i) -> RT.MPInt64 i, symbols, rc
+    | PT.MPInt64(_, i)
+    | PT.MPInt64Suffixed(_, i) -> RT.MPInt64 i, symbols, rc
     | PT.MPUInt64(_, i) -> RT.MPUInt64 i, symbols, rc
     | PT.MPInt128(_, i) -> RT.MPInt128 i, symbols, rc
     | PT.MPUInt128(_, i) -> RT.MPUInt128 i, symbols, rc
     | PT.MPBigInt(_, i) -> RT.MPBigInt i, symbols, rc
 
-    | PT.MPFloat64(_, sign, whole, frac) ->
+    | PT.MPFloat64(_, sign, whole, frac)
+    | PT.MPFloat64Suffixed(_, sign, whole, frac) ->
       RT.MPFloat64(makeFloat sign whole frac), symbols, rc
     | PT.MPFloat32(_, sign, whole, frac) ->
       RT.MPFloat32(makeFloat32 sign whole frac), symbols, rc
@@ -356,10 +358,6 @@ module MatchPattern =
           let pat, patSymbols, patRc = toRT Map.empty rc pat
           (pat, patSymbols, patRc))
 
-      // Find the highest register count needed across all patterns
-      // to make sure we allocate enough registers to handle any of the patterns
-      let maxRc = patternsWithSymbols |> List.map (fun (_, _, rc) -> rc) |> List.max
-
       // build a consistent symbol-to-register mapping across all patterns
       // maintains consistency by using the same register for the same symbol across patterns
       let commonSymbolMapping =
@@ -382,14 +380,38 @@ module MatchPattern =
             (Map.empty, rc)
           |> fst // take just the mapping, discard the final nextFreeRegister since we don't need it anymore
 
+      // The common registers take [rc, rc + commonCount), so every other register
+      // moves up past them. Left in place, a later `_` or unshared name could
+      // write over a common one, as in `A(l, _, _) | B(l, _, _)`.
+      let commonCount = Map.count commonSymbolMapping
+
+      let maxRc = patternsWithSymbols |> List.map (fun (_, _, rc) -> rc) |> List.max
+
       // Update all patterns to use the consistent register mapping.
       // For each variable pattern encountered:
       // - If the variable appears in all patterns (is in commonSymbolMapping),
       //   replace its register with the common register assigned to that symbol
-      // - Otherwise, leave its original register unchanged
+      // - Otherwise, move it past the common registers
       let patternsWithConsistentRegisters =
         patternsWithSymbols
         |> List.map (fun (pat, symbolMap, _) ->
+          let commonRegs =
+            commonSymbolMapping
+            |> Map.keys
+            |> Seq.choose (fun name -> Map.tryFind name symbolMap)
+            |> Seq.toList
+
+          // packed right after the common block, so no register goes unused
+          let remap reg =
+            match
+              Map.tryFindKey (fun _ v -> v = reg) symbolMap
+              |> Option.bind (fun name -> Map.tryFind name commonSymbolMapping)
+            with
+            | Some commonReg -> commonReg
+            | None ->
+              let commonBelow =
+                commonRegs |> List.filter (fun r -> r < reg) |> List.length
+              reg + commonCount - commonBelow
           let rec updateRegisters pattern =
             match pattern with
             | RT.MPUnit -> RT.MPUnit
@@ -410,14 +432,7 @@ module MatchPattern =
             | RT.MPDecimal d -> RT.MPDecimal d
             | RT.MPChar c -> RT.MPChar c
             | RT.MPString s -> RT.MPString s
-            | RT.MPVariable reg ->
-              // when we find a variable, check if it should use a common register
-              match Map.tryFindKey (fun _ v -> v = reg) symbolMap with
-              | Some varName ->
-                match Map.tryFind varName commonSymbolMapping with
-                | Some commonReg -> RT.MPVariable commonReg
-                | None -> pattern
-              | None -> pattern
+            | RT.MPVariable reg -> RT.MPVariable(remap reg)
             | RT.MPList pats -> RT.MPList(List.map updateRegisters pats)
             | RT.MPListCons(head, tail) ->
               RT.MPListCons(updateRegisters head, updateRegisters tail)
@@ -434,13 +449,7 @@ module MatchPattern =
                 List.map (fun (name, pat) -> (name, updateRegisters pat)) fields
               )
             | RT.MPOr patterns -> RT.MPOr(NEList.map updateRegisters patterns)
-            | RT.MPAs(inner, reg) ->
-              let reg =
-                match Map.tryFindKey (fun _ v -> v = reg) symbolMap with
-                | Some varName ->
-                  Map.tryFind varName commonSymbolMapping |> Option.defaultValue reg
-                | None -> reg
-              RT.MPAs(updateRegisters inner, reg)
+            | RT.MPAs(inner, reg) -> RT.MPAs(updateRegisters inner, remap reg)
           updateRegisters pat)
 
       let patterns =
@@ -539,7 +548,7 @@ module UnwrapReturnCheck =
       | _ -> None
     match expr with
     | PT.EEnum(_, name, _, _, _) -> optionOrResultType name
-    | PT.ELet(_, _, _, body) -> fromBody body
+    | PT.ELet(_, _, _, _, body) -> fromBody body
     | PT.EStatement(_, _, next) -> fromBody next
     | PT.EIf(_, _, thenExpr, Some elseExpr) -> fromBranches [ thenExpr; elseExpr ]
     | PT.EMatch(_, _, cases) -> cases |> List.map _.rhs |> fromBranches
@@ -579,9 +588,9 @@ module Expr =
     // mutual recursion between nested fns.
     let rec laterNestedFnNames (e : PT.Expr) : Set<string> =
       match e with
-      | PT.ELet(_, PT.LPVariable(_, n), PT.ELambda _, rest) ->
+      | PT.ELet(_, PT.LPVariable(_, n), _, PT.ELambda _, rest) ->
         Set.add n (laterNestedFnNames rest)
-      | PT.ELet(_, _, _, rest) -> laterNestedFnNames rest
+      | PT.ELet(_, _, _, _, rest) -> laterNestedFnNames rest
       | _ -> Set.empty
 
     // Compile a lambda. If `selfNameCandidate` is set and the body uses that
@@ -725,7 +734,8 @@ module Expr =
     | PT.EInt8(_id, num) -> justLoadDval (RT.DInt8 num)
     | PT.EInt16(_id, num) -> justLoadDval (RT.DInt16 num)
     | PT.EInt32(_id, num) -> justLoadDval (RT.DInt32 num)
-    | PT.EInt64(_id, num) -> justLoadDval (RT.DInt64 num)
+    | PT.EInt64(_id, num)
+    | PT.EInt64Suffixed(_id, num) -> justLoadDval (RT.DInt64 num)
     | PT.EInt128(_id, num) -> justLoadDval (RT.DInt128 num)
     | PT.EBigInt(_id, num) -> justLoadDval (RT.Dval.bigInt num)
     | PT.EUInt8(_id, num) -> justLoadDval (RT.DUInt8 num)
@@ -734,7 +744,8 @@ module Expr =
     | PT.EUInt64(_id, num) -> justLoadDval (RT.DUInt64 num)
     | PT.EUInt128(_id, num) -> justLoadDval (RT.DUInt128 num)
 
-    | PT.EFloat64(_id, sign, whole, fraction) ->
+    | PT.EFloat64(_id, sign, whole, fraction)
+    | PT.EFloat64Suffixed(_id, sign, whole, fraction) ->
       let whole = if whole = "" then "0" else whole
       let fraction = if fraction = "" then "0" else fraction
       justLoadDval (RT.DFloat64(makeFloat sign whole fraction))
@@ -844,7 +855,7 @@ module Expr =
     // whether the body actually recurses on `f` (vs. shadowing by a param, or
     // rebinding an outer `f`, which capture instead), then bind `f` for the
     // continuation.
-    | PT.ELet(_id, PT.LPVariable(_, name), (PT.ELambda(lid, pats, lbody)), cont) ->
+    | PT.ELet(_id, PT.LPVariable(_, name), _, (PT.ELambda(lid, pats, lbody)), cont) ->
       let lambdaInstrs =
         compileLambda symbols rc lid pats lbody (Some name) (laterNestedFnNames cont)
       let symbols = Map.add name lambdaInstrs.resultIn symbols
@@ -854,7 +865,7 @@ module Expr =
         resultIn = contInstrs.resultIn }
 
     // let x = 1
-    | PT.ELet(_id, pat, expr, body) ->
+    | PT.ELet(_id, pat, _, expr, body) ->
       let exprInstrs = toRT symbols rc currentFnName expr
       let patInstr, newSymbols, rcAfterPat =
         LetPattern.toInstr exprInstrs.resultIn exprInstrs.registerCount pat

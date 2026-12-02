@@ -49,63 +49,71 @@ let cliBinary(): String =
 let makeDir(): Stdlib.Result.Result<String, String> =
   let r = root()
   match Stdlib.Cli.Unix.ensureDirectoryExists(r) with
-  | Error(e) -> Stdlib.Result.Result.Error($"could not create {r}: {e}")
+  | Error(e) -> Error($"could not create {r}: {e}")
   | Ok(_) ->
     match Stdlib.Cli.Posix.mkdtemp($"{r}/") with
-    | Error(e) ->
-      Stdlib.Result.Result.Error(
-        $"could not create a dir in {r}: {Stdlib.display(e)}")
+    | Error(e) -> Error($"could not create a dir in {r}: {Stdlib.display(e)}")
     | Ok(instanceHome) ->
       let dir = instanceHome + "/.darklang"
       match Stdlib.Cli.Unix.ensureDirectoryExists(dir) with
-      | Error(e) -> Stdlib.Result.Result.Error($"could not create {dir}: {e}")
-      | Ok(_) -> Stdlib.Result.Result.Ok(dir)
+      | Error(e) -> Error($"could not create {dir}: {e}")
+      | Ok(_) -> Ok(dir)
 
 
-/// A fresh instance. Fails with a message rather than half-existing.
-let create(): Stdlib.Result.Result<T, String> =
+/// A fresh instance whose store starts as `src`, with a file of its own when `ownFile`.
+///
+/// Without `ownFile` the store is a layer (`scripts/testing/layer-store`): it shares the source's
+/// file and keeps its own changes in its WAL, so it costs no copy.
+///
+/// Then clear the store's config. It would otherwise inherit the dev store's current branch and
+/// identity, so if the dev store is on a branch, every test instance starts there instead of on
+/// main. Clear all of it, not just the branch keys.
+///
+/// And clear its traces: the source store holds other tests' runs, some still going, so an
+/// instance would otherwise start with traces it never made.
+///
+/// The trace tables are listed first and cleared by a second sqlite3 once the first has exited.
+/// Piped, both open the store at once, and one can find it locked; the pipe hid that, and the
+/// instance kept the source's traces.
+let seeded(ownFile: Bool): Stdlib.Result.Result<T, String> =
   let src = seedFrom()
   if Stdlib.Cli.Unix.fileExists(src) then
     match makeDir() with
-    | Error(e) -> Stdlib.Result.Result.Error(e)
+    | Error(e) -> Error(e)
     | Ok(dir) ->
-      // `.backup` while the store has writes in its WAL, and a read lock rather than a
-      // write one, so this is safe against a dev store something else is using. With
-      // nothing in the WAL the file is the whole store, and `cp` costs a third of the
-      // CPU of a page-by-page backup. A run's shared snapshot is read-only, hence the
-      // `chmod`.
-      //
-      // Then clear the copy's config. It would otherwise inherit the dev store's current
-      // branch and identity, so if the dev store is on a branch, every test instance
-      // starts there instead of on main. Clear all of it, not just the branch keys.
-      //
-      // And clear its traces: the source store holds other tests' runs, some still going,
-      // so an instance would otherwise start with traces it never made.
-      //
-      // Unsynced, and switched to WAL here rather than by its first command: a sync on the
-      // copy's first write sends the whole fresh copy to disk, and an instance is thrown
-      // away anyway.
-      //
-      // The trace tables are listed first and cleared by a second sqlite3 once the first has
-      // exited. Piped, both open the copy at once, and one can find it locked; the pipe hid
-      // that, and the instance kept the source's traces.
       let db = $"{dir}/data.db"
+      let start =
+        if ownFile then
+          $"sqlite3 -cmd '.timeout 10000' {src} '.backup {db}'"
+        else
+          $"scripts/testing/layer-store {src} {db}"
+
+      let sql = "scripts/testing/layer-sqlite3"
       let traceTables =
-        $"sqlite3 {db} \"SELECT 'DELETE FROM ' || name || ';' FROM sqlite_master WHERE type = 'table' AND name LIKE 'trace%'\""
+        $"{sql} {db} \"SELECT 'DELETE FROM ' || name || ';' FROM sqlite_master WHERE type = 'table' AND name LIKE 'trace%'\""
 
       let copy =
         Stdlib.Cli.Unix.executeInDirectoryWithOutput(
           ".",
-          $"if [ -s {src}-wal ]; then sqlite3 -cmd '.timeout 10000' {src} '.backup {db}'; else cp {src} {db} && chmod u+w {db}; fi && clear=$({traceTables}) && sqlite3 -cmd 'PRAGMA synchronous=OFF' {db} \"PRAGMA journal_mode=WAL; DELETE FROM config_v0; $clear\" >/dev/null")
+          $"{start} && clear=$({traceTables}) && {sql} -cmd 'PRAGMA synchronous=OFF' {db} \"PRAGMA journal_mode=WAL; DELETE FROM config_v0; $clear\" >/dev/null")
 
       if copy.exitCode != 0 then
-        Stdlib.Result.Result.Error(
-          $"could not seed {dir} from {src}: {copy.stderr}")
+        Error($"could not seed {dir} from {src}: {copy.stderr}")
       else
-        Stdlib.Result.Result.Ok(T { dir = dir, cli = cliBinary() })
+        Ok(T { dir = dir, cli = cliBinary() })
   else
-    Stdlib.Result.Result.Error(
-      $"no store to seed an instance from at {src}; build first")
+    Error($"no store to seed an instance from at {src}; build first")
+
+
+/// A fresh instance. Fails with a message rather than half-existing.
+let create(): Stdlib.Result.Result<T, String> =
+  seeded(false)
+
+
+/// `create`, for a test about the store file itself (its size, its mode, a checkpoint), which a
+/// layer shares with other instances.
+let createWithOwnFile(): Stdlib.Result.Result<T, String> =
+  seeded(true)
 
 
 let home(i: T): String =
@@ -147,7 +155,7 @@ type Call =
 
 /// `args` with nothing piped in, no extra environment and no terminal.
 let command(args: List<String>): Call =
-  Call { args = args, stdin = Stdlib.Option.Option.None, env = [], tty = false }
+  Call { args = args, stdin = None, env = [], tty = false }
 
 
 /// Run one command in this instance. `call` is the same with a failure to start folded in.
@@ -194,14 +202,14 @@ let tryCall(
       e)
 
 
-/// A command's exit code and both streams. `-1`, with the reason on stderr, when it could not
-/// start at all.
+/// A command's exit code and both streams. `127`, as in a shell, with the reason on stderr,
+/// when it could not start at all.
 let call(i: T, c: Call): Stdlib.Cli.Process.Output =
   match tryCall(i, c) with
   | Ok(out) -> out
   | Error(e) ->
     Stdlib.Cli.Process.Output
-      { exitCode = -1, stdout = "", stderr = $"could not run: {e}" }
+      { exitCode = 127, stdout = "", stderr = $"could not run: {e}" }
 
 
 let run(
@@ -212,10 +220,8 @@ let run(
 
 
 /// A command with `source` piped into it: its exit code and both streams. See `ran`.
-let runWithStdin(i: T, args: List<String>, source: String): (Int64 * String) =
-  let out =
-    call(i, { command(args) with stdin = Stdlib.Option.Option.Some(source) })
-
+let runWithStdin(i: T, args: List<String>, source: String): (UInt8 * String) =
+  let out = call(i, { command(args) with stdin = Some(source) })
   (out.exitCode, out.stdout + out.stderr)
 
 
@@ -235,35 +241,53 @@ let output(i: T, args: List<String>): String =
       if stderr == "" then "" else $"ERROR: {stderr}"
 
 
-/// Runs `f` against a fresh instance and disposes it, whatever `f` decided.
-///
-/// Ordinary results dispose immediately. A runtime error escapes to the enclosing
-/// isolation worker, whose host also removes these nested instance directories.
-let withInstance(f: T -> Stdlib.Test.Result): Stdlib.Test.Result =
-  match create() with
+/// Fails if the instance's store binds a name to a hash with no body, as it is or after a
+/// re-fold of its log.
+let checkBindings(i: T): Stdlib.Test.Result =
+  let out =
+    Stdlib.Cli.Unix.executeInDirectoryWithOutput(
+      ".",
+      $"scripts/testing/check-store-bindings {i.dir}/data.db {seedFrom()} {i.cli}")
+
+  if out.exitCode == 0 then
+    Stdlib.Test.Result.Pass
+  else
+    Stdlib.Test.fail(
+      $"the store's bindings are broken: {out.stdout}{out.stderr}")
+
+
+let checked(
+  created: Stdlib.Result.Result<T, String>,
+  f: T -> Stdlib.Test.Result)
+  : Stdlib.Test.Result =
+  match created with
   | Error(e) -> Stdlib.Test.fail(e)
   | Ok(i) ->
-    let result = f(i)
+    let result =
+      match f(i) with
+      | Pass -> checkBindings(i)
+      | failed -> failed
+
     let _ = dispose(i)
     result
 
 
-/// Asserts a command's output contains `needle`.
-let expectContains(
-  i: T,
-  args: List<String>,
-  needle: String)
-  : Stdlib.Test.Result =
-  let out = output(i, args)
-  if Stdlib.String.contains(out, needle) then
-    Stdlib.Test.Result.Pass
-  else
-    let cmd = Stdlib.String.join(args, " ")
-    Stdlib.Test.fail($"`{cmd}` did not mention '{needle}'. It said: {out}")
+/// Runs `f` against a fresh instance and disposes it, whatever `f` decided. A store that `f`
+/// left with a name bound to no body fails the test.
+///
+/// Ordinary results dispose immediately. A runtime error escapes to the enclosing
+/// isolation worker, whose host also removes these nested instance directories.
+let withInstance(f: T -> Stdlib.Test.Result): Stdlib.Test.Result =
+  checked(create(), f)
+
+
+/// `withInstance`, with a store file of its own (`createWithOwnFile`).
+let withOwnFile(f: T -> Stdlib.Test.Result): Stdlib.Test.Result =
+  checked(createWithOwnFile(), f)
 
 
 /// Asserts a command's exit code.
-let expectExit(i: T, args: List<String>, expected: Int64): Stdlib.Test.Result =
+let expectExit(i: T, args: List<String>, expected: UInt8): Stdlib.Test.Result =
   let cmd = Stdlib.String.join(args, " ")
   match run(i, args) with
   | Error(e) -> Stdlib.Test.fail($"`{cmd}` could not run: {e}")
@@ -279,19 +303,19 @@ let expectExit(i: T, args: List<String>, expected: Int64): Stdlib.Test.Result =
 /// A command's exit code and everything it printed, both streams in that order.
 ///
 /// Both streams because a refusal and its advice can land on either, and a test
-/// about what a person sees should not depend on which. `-1` when the command could
-/// not start at all.
-let ran(i: T, args: List<String>): (Int64 * String) =
+/// about what a person sees should not depend on which. 127 when the command could
+/// not start at all, as in a shell.
+let ran(i: T, args: List<String>): (UInt8 * String) =
   match run(i, args) with
-  | Error(e) -> (-1, $"could not run: {e}")
+  | Error(e) -> (127, $"could not run: {e}")
   | Ok(out) -> (out.exitCode, out.stdout + out.stderr)
 
 
 /// A command's exit code, stdout and stderr, each trimmed and kept apart: `said` and `output`
 /// join them, so they can't tell which stream a line went to.
-let streams(i: T, args: List<String>): (Int64 * String * String) =
+let streams(i: T, args: List<String>): (UInt8 * String * String) =
   match run(i, args) with
-  | Error(e) -> (-1, "", $"could not run: {e}")
+  | Error(e) -> (127, "", $"could not run: {e}")
   | Ok(out) ->
     (
       out.exitCode,
@@ -321,7 +345,7 @@ let doesNotSay(out: String, needle: String, why: String): Stdlib.Test.Result =
 
 
 /// A command exited with `expected`; `why` names the case.
-let exitedWith(code: Int64, expected: Int64, why: String): Stdlib.Test.Result =
+let exitedWith(code: UInt8, expected: UInt8, why: String): Stdlib.Test.Result =
   if code == expected then
     Stdlib.Test.Result.Pass
   else

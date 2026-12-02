@@ -35,22 +35,21 @@ let helpTextProblem(text: String): Stdlib.Option.Option<String> =
     |> Stdlib.String.trim
 
   if text == "" then
-    Stdlib.Option.Option.Some("printed nothing")
+    Some("printed nothing")
   else
     match runtimeFailure(text) with
-    | Some(line) ->
-      Stdlib.Option.Option.Some($"printed a runtime error: {line}")
+    | Some(line) -> Some($"printed a runtime error: {line}")
     | None ->
       if soundsLikeMisuse(text) then
-        Stdlib.Option.Option.Some($"sounds like misuse: {first}")
+        Some($"sounds like misuse: {first}")
       // every help opens with what the command is, not with syntax or the name you typed
       else if
         Stdlib.String.startsWith(first, "Usage:")
         || Stdlib.String.startsWith(first, "dark ")
       then
-        Stdlib.Option.Option.Some($"does not start with a summary: {first}")
+        Some($"does not start with a summary: {first}")
       else
-        Stdlib.Option.Option.None
+        None
 
 
 /// What is wrong with `dark <args>` as an answer to a request for help, if anything.
@@ -61,10 +60,10 @@ let helpProblem(
   let cmd = Stdlib.String.join(args, " ")
   let problem =
     match Instance.run(i, args) with
-    | Error(e) -> Stdlib.Option.Option.Some($"could not run: {e}")
+    | Error(e) -> Some($"could not run: {e}")
     | Ok(out) ->
       if out.exitCode != 0 then
-        Stdlib.Option.Option.Some($"exited {Stdlib.display(out.exitCode)}")
+        Some($"exited {Stdlib.display(out.exitCode)}")
       else
         helpTextProblem(out.stdout + out.stderr)
 
@@ -112,9 +111,7 @@ test helpRoutesReachTheHelpText = Instance.withInstance(fun i ->
     [ [ "--help" ], [ "help" ] ]
     |> Stdlib.List.map(fun args ->
       let problem = helpProblem(i, args)
-      Stdlib.Test.expect(
-        problem == Stdlib.Option.Option.None,
-        Stdlib.inspect(problem)))
+      Stdlib.Test.expect(problem == None, Stdlib.inspect(problem)))
 
   Stdlib.Test.all(Stdlib.List.concat(routes, general)))
 
@@ -134,8 +131,8 @@ val notSweepable: List<String> =
     "update"  // ditto, and fetches a build
     "install-status"  // reports on the machine's install, which an instance is not
     "serve"  // binds a port and blocks; its refusals are in refusals.dark
+    "compile"  // needs the native compiler binary, which CI does not build, and binds a port
     "typecheck"  // audits every declaration; swept with a module in jsonShapes.dark
-    "export-seed"  // takes its argument as a path and writes a multi-MB database there
     "clear" ]  // clears the screen, taking the sweep's own output with it
 
 
@@ -154,21 +151,18 @@ let swept(): List<String> =
 let sweepRun(
   i: Instance.T,
   args: List<String>)
-  : (Int64 * String * Stdlib.Option.Option<String>) =
+  : (UInt8 * String * Stdlib.Option.Option<String>) =
   match Instance.run(i, args) with
-  | Error(e) -> (-1, "", Stdlib.Option.Option.Some($"could not run: {e}"))
+  | Error(e) -> (127, "", Some($"could not run: {e}"))
   | Ok(out) ->
     let text = Stdlib.String.trim(out.stdout + out.stderr)
     if text == "" then
-      (out.exitCode, text, Stdlib.Option.Option.Some("said nothing"))
+      (out.exitCode, text, Some("said nothing"))
     else
       match runtimeFailure(text) with
       | Some(line) ->
-        (
-          out.exitCode,
-          text,
-          Stdlib.Option.Option.Some($"printed a runtime error: {line}"))
-      | None -> (out.exitCode, text, Stdlib.Option.Option.None)
+        (out.exitCode, text, Some($"printed a runtime error: {line}"))
+      | None -> (out.exitCode, text, None)
 
 
 let firstLine(text: String): String =
@@ -189,13 +183,12 @@ let didNotExit(
   let refused = code != 0
   let why =
     match problem with
-    | Some(p) -> Stdlib.Option.Option.Some(p)
+    | Some(p) -> Some(p)
     | None ->
       if refused == refusal then
-        Stdlib.Option.Option.None
+        None
       else
-        Stdlib.Option.Option.Some(
-          $"exited {Stdlib.display(code)}: {firstLine(text)}")
+        Some($"exited {Stdlib.display(code)}: {firstLine(text)}")
 
   why |> Stdlib.Option.map(fun w -> $"  dark {cmd} -> {w}")
 
@@ -248,13 +241,12 @@ test everyCommandAnswersWhenBare = Instance.withInstance(fun i ->
       let (code, _, problem) = sweepRun(i, [ cmd ])
       let why =
         match problem with
-        | Some(p) -> Stdlib.Option.Option.Some(p)
+        | Some(p) -> Some(p)
         | None ->
           if code == 0 && Stdlib.List.contains(needing, cmd) then
-            Stdlib.Option.Option.Some(
-              "needs an argument, and exited 0 without one")
+            Some("needs an argument, and exited 0 without one")
           else
-            Stdlib.Option.Option.None
+            None
 
       why |> Stdlib.Option.map(fun w -> $"  dark {cmd} -> {w}"))
 
@@ -413,7 +405,7 @@ val unsafeWithArguments: List<String> =
     "fn"  // authors; the seed is the only fixture the sweep should make
     "val"  // ditto
     "type"  // ditto
-    "module"  // ditto
+    "import"  // ditto
     "trait"  // ditto
     "impl"  // ditto
     "rename"  // moves an item the table names
@@ -446,6 +438,7 @@ let knownGood(
     ("nav", [ "Darklang.Stdlib.List" ])
     ("ls", [ "Darklang.Stdlib.List" ])
     ("eval", [ "1 + 1" ])
+    ("request", [ "Darklang.DemoData.HttpServerTest.router", "GET", "/hello" ])
     ("view", [ fnName ])
     ("tree", [ "Darklang.Stdlib", "--depth", "1" ])
     ("search", [ "mergeFavoring" ])
@@ -470,6 +463,7 @@ let knownGood(
     ("traces", [ "inspect", run ])
     ("conflicts", [ "list" ])
     ("backups", [ "list" ])
+    ("alias", [ "ls" ])
     ("permissions", [ "show", fnName ])
     ("effects", [ fnName ])
     ("typecheck", [ "Darklang.Stdlib.Bool" ])

@@ -346,7 +346,79 @@ let private visibleAtPath =
     Layers.locations
     "t.owner = p.owner AND t.modules = p.modules AND t.item_hash <> ''"
 
+/// Under a module, with no text: the module paths below it, as ranges `idx_locations_modules` and
+/// `idx_locations_name` read directly, one query each. `X.` up to `X/` is every path starting `X.`,
+/// since `/` follows `.`. A path names its module in full (`modules`), or as its owner and the rest.
+let private pathsBelow
+  (query : PT.Search.SearchQuery)
+  : Option<List<string> * List<string * Microsoft.Data.Sqlite.SqliteParameter>> =
+  let below (path : string) = [ Sql.string (path + "."); Sql.string (path + "/") ]
+  if query.text <> "" || query.exactMatch then
+    None
+  else
+    match query.currentModule with
+    | [] -> None
+    | owner :: moduleParts ->
+      let full = String.concat "." query.currentModule
+      let ownersRest =
+        if List.isEmpty moduleParts then
+          ("l.owner = @owner AND l.modules <> ''", [])
+        else
+          ("l.owner = @owner AND l.modules >= @restLo AND l.modules < @restHi",
+           List.zip [ "restLo"; "restHi" ] (below (String.concat "." moduleParts)))
+      Some(
+        [ "l.modules >= @lo AND l.modules < @hi"; fst ownersRest ],
+        List.zip [ "lo"; "hi" ] (below full)
+        @ snd ownersRest
+        @ [ "owner", Sql.string owner ]
+      )
+
+/// The module paths a search names, from the index alone: visible or not, in order.
+let private candidatePaths (query : PT.Search.SearchQuery) : List<string * string> =
+  let (conditions, sqlParams) =
+    match pathsBelow query with
+    | Some ranges -> ranges
+    | None ->
+      let (condition, sqlParams) = submoduleFilter query
+      ([ condition ], sqlParams)
+  // a UNION rather than an OR, so each condition reads its own index
+  conditions
+  |> List.map (fun condition ->
+    $"SELECT DISTINCT l.owner AS owner, l.modules AS modules FROM locations l
+      WHERE l.live = 1 AND {condition}")
+  |> String.concat "\nUNION\n"
+  |> fun union -> union + "\nORDER BY owner, modules"
+  |> Sql.query
+  |> Sql.parameters sqlParams
+  |> Sql.executeRows (fun read -> (read.string "owner", read.string "modules"))
+
+/// Which of <param paths> hold something <param branch> sees, bound.
+let private visiblePaths
+  (branch : PT.BranchId)
+  (paths : List<string * string>)
+  : Set<string * string> =
+  if List.isEmpty paths then
+    Set.empty
+  else
+    overVisible
+      $"""
+      SELECT p.owner AS owner, p.modules AS modules
+      FROM (SELECT json_extract(value, '$[0]') AS owner, json_extract(value, '$[1]') AS modules
+            FROM json_each(@paths)) p
+      WHERE {visibleAtPath}
+      """
+    |> Sql.query
+    |> Sql.parameters (
+      [ "paths", Sql.string (jsonRows (paths |> List.map (fun (o, m) -> [ o; m ]))) ]
+      @ Layers.sqlParams branch true
+    )
+    |> Sql.executeRows (fun read -> (read.string "owner", read.string "modules"))
+    |> Set.ofList
+
 /// The module paths a search names that hold something visible, in order.
+///
+/// The paths come from the index first, and only those are checked against the view: most
+/// modules have no submodules, and then the view is never read.
 let private searchSubmodules
   (branch : PT.BranchId)
   (query : PT.Search.SearchQuery)
@@ -354,26 +426,13 @@ let private searchSubmodules
   if not (wantsModules query) then
     []
   else
-    let (submoduleCondition, sqlParams) = submoduleFilter query
-
-    // The condition is on the module path alone, so it is asked once per distinct path, from the
-    // index, and only the paths that pass are checked against the view. Filtering `visible`
-    // instead checked every row of every module in the store, which made each listing a scan
-    // of all of it.
-    let paths =
-      overVisible
-        $"""
-      SELECT p.owner AS owner, p.modules AS modules
-      FROM (SELECT DISTINCT l.owner, l.modules FROM locations l
-            WHERE l.live = 1 AND {submoduleCondition}) p
-      WHERE {visibleAtPath}
-      ORDER BY p.owner, p.modules
-      """
-      |> Sql.query
-      |> Sql.parameters (sqlParams @ Layers.sqlParams branch true)
-      |> Sql.executeRows (fun read ->
-        modulePathOf (read.string "owner") (read.string "modules"))
-    paths
+    let candidates = candidatePaths query
+    let visible = visiblePaths branch candidates
+    candidates
+    |> List.filter (fun path -> Set.contains path visible)
+    |> List.map (fun (owner, modules) -> modulePathOf owner modules)
+    // `Owner` + `A` and `Owner` + `Owner.A` both name `Owner.A`
+    |> List.distinct
 
 /// `searchSubmodules` reduced to what a listing shows: the segment after the query's module in each
 /// path, distinct and sorted. Reduced here rather than in Dark (it mirrors
@@ -391,13 +450,7 @@ let private searchChildModules
   if not (wantsModules query) then
     []
   else
-    let (submoduleCondition, sqlParams) = submoduleFilter query
-    let candidates =
-      $"SELECT DISTINCT l.owner, l.modules FROM locations l
-        WHERE l.live = 1 AND {submoduleCondition}"
-      |> Sql.query
-      |> Sql.parameters sqlParams
-      |> Sql.executeRows (fun read -> (read.string "owner", read.string "modules"))
+    let candidates = candidatePaths query
 
     // `List.skip` throws past the end; Dark's `List.drop` yields []. Match Dark.
     let rec dropN n (xs : List<string>) =
@@ -423,33 +476,13 @@ let private searchChildModules
         | first :: rest -> Some(segment, first, rest)
         | [] -> None)
 
-    let visibleAmong (paths : List<string * string>) : Set<string * string> =
-      if List.isEmpty paths then
-        Set.empty
-      else
-        overVisible
-          $"""
-      SELECT p.owner AS owner, p.modules AS modules
-      FROM (SELECT json_extract(value, '$[0]') AS owner, json_extract(value, '$[1]') AS modules
-            FROM json_each(@paths)) p
-      WHERE {visibleAtPath}
-      """
-        |> Sql.query
-        |> Sql.parameters (
-          [ "paths",
-            Sql.string (jsonRows (paths |> List.map (fun (o, m) -> [ o; m ]))) ]
-          @ Layers.sqlParams branch true
-        )
-        |> Sql.executeRows (fun read -> (read.string "owner", read.string "modules"))
-        |> Set.ofList
-
     let firstVisible =
-      visibleAmong (bySegment |> List.map (fun (_, first, _) -> first))
+      visiblePaths branch (bySegment |> List.map (fun (_, first, _) -> first))
     let unsettled =
       bySegment
       |> List.filter (fun (_, first, _) -> not (Set.contains first firstVisible))
     let laterVisible =
-      visibleAmong (unsettled |> List.collect (fun (_, _, rest) -> rest))
+      visiblePaths branch (unsettled |> List.collect (fun (_, _, rest) -> rest))
 
     bySegment
     |> List.filter (fun (_, first, rest) ->
@@ -477,13 +510,88 @@ let private searchKinds : List<string * string * PT.Search.EntityType> =
 let private describedAs (contentTable : string) (pattern : string) : string =
   $"l.item_hash IN (SELECT d.hash FROM {contentTable} d WHERE d.description LIKE '%%' || {pattern} || '%%')"
 
-/// Every requested kind's search rows, from one query: for each, the kind's position in
+/// `searchRows` for a module's listing: its direct items, by kind, then by name.
+///
+/// A plain indexed read of every live row at the module, in every layer, ranked here with
+/// `Layers.pick` as point lookups are. The view's CTEs cost more to compile than a listing costs to
+/// run, and listings come a few hundred at a time (`dark compile` checking a kept build).
+let private listingRows
+  (branch : PT.BranchId)
+  (query : PT.Search.SearchQuery)
+  (withDefinition : bool)
+  : List<int64 * Hash * PT.PackageLocation * Option<byte[]>> =
+  let chain = Layers.chainOf branch
+  let requested =
+    searchKinds
+    |> List.indexed
+    |> List.filter (fun (_, (_, _, entityType)) ->
+      query.entityTypes.IsEmpty || List.contains entityType query.entityTypes)
+  // The item's definition, or 1, when its content is stored; NULL when it is not, as the view's
+  // join with the content table drops it.
+  let content =
+    requested
+    |> List.map (fun (_, (itemType, contentTable, _)) ->
+      let read = if withDefinition then "c.pt_def" else "1"
+      $"WHEN '{itemType}' THEN (SELECT {read} FROM {contentTable} c WHERE c.hash = l.item_hash)")
+    |> String.concat "\n"
+  if List.isEmpty requested then
+    []
+  else
+    let rows =
+      $"SELECT l.branch_id, l.draft, l.item_type, l.item_hash, l.owner, l.modules, l.name,
+               CASE l.item_type {content} END AS content
+        FROM locations l
+        WHERE l.live = 1 AND l.modules IN (@rest, @modules)
+          AND (l.owner = @owner OR l.modules = @modules)
+        ORDER BY l.owner, l.modules, l.name"
+      |> Sql.query
+      |> Sql.parameters
+        [ "owner",
+          Sql.string (List.tryHead query.currentModule |> Option.defaultValue "")
+          "rest",
+          Sql.string (
+            match query.currentModule with
+            | _ :: rest -> String.concat "." rest
+            | [] -> ""
+          )
+          "modules", Sql.string (String.concat "." query.currentModule) ]
+      |> Sql.executeRows (fun read ->
+        let location = readLocation read
+        let content =
+          if withDefinition then
+            read.bytesOrNone "content" |> Option.map Some
+          else
+            read.int64OrNone "content" |> Option.map (fun _ -> None)
+        (location,
+         (read.string "branch_id",
+          read.int64 "draft" <> 0L,
+          (read.string "item_type", read.string "item_hash", content))))
+
+    // A name's rows are adjacent, in the order the query gave them.
+    rows
+    |> List.fold
+      (fun runs (location, row) ->
+        match runs with
+        | (at, atKey) :: rest when at = location -> (at, row :: atKey) :: rest
+        | _ -> (location, [ row ]) :: runs)
+      []
+    |> List.rev
+    |> List.choose (fun (location, atKey) ->
+      match Layers.pick chain atKey with
+      | Some(itemType, itemHash, Some definition) when itemHash <> "" ->
+        requested
+        |> List.tryFind (fun (_, (t, _, _)) -> t = itemType)
+        |> Option.map (fun (i, _) -> (int64 i, Hash itemHash, location, definition))
+      | _ -> None)
+    |> List.sortBy (fun (kind, _, _, _) -> kind)
+
+/// Every requested kind's search rows through the view, for any query, from one query: for each, the kind's position in
 /// `searchKinds`, its hash and location, and its definition when <param withDefinition> is set.
 /// A listing wants names and hashes only, and never reads a definition.
 ///
 /// One query rather than one per kind: the view is narrowed to the matching names once, and the
 /// statement is prepared once. Rows come back by kind, then by name.
-let private searchRows
+let private viewRows
   (branch : PT.BranchId)
   (query : PT.Search.SearchQuery)
   (withDefinition : bool)
@@ -626,6 +734,24 @@ let private searchRows
        readLocation read,
        (if withDefinition then Some(read.bytes "pt_def") else None)))
 
+
+/// Every requested kind's search rows: for each, the kind's position in `searchKinds`, its hash and
+/// location, and its definition when <param withDefinition> is set. Rows come back by kind, then by
+/// name.
+let private searchRows
+  (branch : PT.BranchId)
+  (query : PT.Search.SearchQuery)
+  (withDefinition : bool)
+  : List<int64 * Hash * PT.PackageLocation * Option<byte[]>> =
+  if
+    query.text = ""
+    && not query.exactMatch
+    && query.searchDepth = PT.Search.SearchDepth.OnlyDirectDescendants
+    && not (List.isEmpty query.currentModule)
+  then
+    listingRows branch query withDefinition
+  else
+    viewRows branch query withDefinition
 
 /// The rows of one kind, named by its item type, in the order they came.
 let private rowsOf

@@ -14,6 +14,7 @@ module Darklang.Stdlib.Cli.UI.TextField
 
 type State =
   { text: String
+
     /// Grapheme index the cursor sits *before*: 0 is the start, `length text` is the end.
     cursor: Int64 }
 
@@ -22,6 +23,7 @@ type State =
 type Msg =
   /// Enter, with the text as it stands.
   | Submitted(String)
+
   /// Escape. The parent decides whether that discards anything.
   | Cancelled
 
@@ -102,8 +104,7 @@ let isTypeable(c: String): Bool =
   // By code point: CRLF is one Char, and `contains` would not find the "\r" inside it.
   c != ""
   && Bool.not(
-    List.any(String.toCodepoints(c), fun cp ->
-      cp == 9u32 || cp == 10u32 || cp == 13u32 || cp == 27u32))
+    List.any(String.toCodepoints(c), fun cp -> cp == 9 || cp == 10 || cp == 13 || cp == 27))
 
 
 let onKey(state: State, kp: Widget.KeyPress): Widget.Outcome<State, Msg> =
@@ -188,20 +189,20 @@ let renderMaybeFocused(state: State, focus: Focus, placeholder: String, width: I
 /// "done" means for the whole form, not for one field).
 let handleTextKey(state: State, kp: Widget.KeyPress): Option<State> =
   match kp.key with
-  | Backspace -> Option.Some(backspace(state))
-  | Delete -> Option.Some(deleteForward(state))
-  | LeftArrow -> Option.Some(moveLeft(state))
-  | RightArrow -> Option.Some(moveRight(state))
-  | Home -> Option.Some(moveToStart(state))
-  | End -> Option.Some(moveToEnd(state))
-  | Spacebar -> Option.Some(insert(state, " "))
-  | Tab -> Option.None
-  | Enter -> Option.None
-  | Escape -> Option.None
+  | Backspace -> Some(backspace(state))
+  | Delete -> Some(deleteForward(state))
+  | LeftArrow -> Some(moveLeft(state))
+  | RightArrow -> Some(moveRight(state))
+  | Home -> Some(moveToStart(state))
+  | End -> Some(moveToEnd(state))
+  | Spacebar -> Some(insert(state, " "))
+  | Tab -> None
+  | Enter -> None
+  | Escape -> None
   | _ ->
     match kp.char with
-    | Some(c) -> if isTypeable(c) then Option.Some(insert(state, c)) else Option.None
-    | None -> Option.None
+    | Some(c) -> if isTypeable(c) then Some(insert(state, c)) else None
+    | None -> None
 
 
 let view(state: State, region: Layout.Region): List<Layout.Span> =

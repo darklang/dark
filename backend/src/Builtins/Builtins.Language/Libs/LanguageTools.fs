@@ -9,6 +9,7 @@ module Dval = LibExecution.Dval
 module PackageRefs = LibExecution.PackageRefs
 module RT2DT = LibExecution.RuntimeTypesToDarkTypes
 module PermissionsDT = LibExecution.PermissionsToDarkTypes
+module EffectsDT = LibExecution.EffectsToDarkTypes
 module NR = LibExecution.RuntimeTypes.NameResolution
 
 
@@ -55,7 +56,12 @@ let private builtinFnToDT (name : FQFnName.Builtin) (data : BuiltInFn) =
       "typeParams", data.typeParams |> List.map DString |> Dval.list KTString
       "parameters", parameters
       "returnType", RT2DT.TypeReference.toDT data.returnType
-      "purity", purityToDT data.previewable ]
+      "purity", purityToDT data.previewable
+      "effects",
+      data.callEffects
+      |> Set.toList
+      |> List.map EffectsDT.Effect.toDT
+      |> Dval.list (EffectsDT.Effect.knownType ()) ]
   DRecord(builtinFn (), builtinFn (), [], RecordFields.ofList fields)
 
 // Impure though they perform nothing: the builtin table is this binary's, so another release

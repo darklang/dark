@@ -32,8 +32,6 @@ module HandleCommand =
     let files = LoadPackagesFromDisk.files ()
     let ops = LoadPackagesFromDisk.load (Builtins.all ()) files
 
-    // CLEANUP consider checking for duplicates (helps prevent a class of issues)
-
     // What the store holds BEFORE the purge, so the reload can say what it destroyed. A reload
     // replaces the log with what `packages/` produces, so anything else in it -- ops authored
     // here -- does not survive. That is the intended behaviour of a dev
@@ -73,6 +71,12 @@ module HandleCommand =
       ()
 
     fill false ops
+
+    // The checker reads package values (`Dict.isEmpty` reads `Dict.empty`), so evaluate them
+    // before it runs, as a save's store already has. Without this, a check that reaches one fails
+    // and its item keeps no trait choices, unlike the same item saved on its own. Failures are
+    // reported by the evaluation after the last fill.
+    evaluateAllValues (Builtins.all ()) PM.rt |> ignore<Result<unit, _>>
 
     // The checker is written in Dark. Build its execution state after the first fill,
     // when its package items, refs and trait implementations are available.
@@ -114,17 +118,75 @@ module HandleCommand =
       $"The checker runs {Set.count checkerFiles} source file(s) outside the build hash:"
     for file in checkerFiles do
       print $"  {file}"
-    let chosen, _ =
+    let chosen, unchecked, environment =
       LibExecution.HostEvents.runHere (fun () ->
-        Builtins.Matter.Libs.PM.TraitCalls.resolveTraitCalls
-          exeState
-          BranchId.Main
-          PM.pt
-          (Some build)
-          ops)
+        Builtins.Matter.Libs.PM.TraitCalls.resolveForReload exeState PM.pt build ops)
     // The choices are written at the hashes in hand, then moved by the rehash, exactly as the
     // authoring path does it.
     let resolved = LibDB.HashStabilization.computeRealHashes chosen
+
+    // The checker ran on the tree as written. A body it could not check, because code the
+    // checker runs only means what it means once checked (a bare number does), is checked
+    // again on the tree stored resolved, until none is left or none moves.
+    let bodyHash (op : PackageOp) : Option<Hash> =
+      match op with
+      | PackageOp.AddFn f -> Some f.hash
+      | PackageOp.AddValue v -> Some v.hash
+      | PackageOp.AddTest t -> Some t.hash
+      | _ -> None
+    let uncheckedIn (checkedOps : List<int * PackageOp>) (unchecked : Set<Hash>) =
+      checkedOps
+      |> List.choose (fun (i, op) ->
+        match bodyHash op with
+        | Some h when Set.contains h unchecked -> Some i
+        | _ -> None)
+    let asParsed = Array.ofList ops
+    let rec settle (current : List<PackageOp>) (pending : List<int>) =
+      if List.isEmpty pending then
+        current
+      else
+        fill false current
+        let all = Array.ofList current
+        let retry = pending |> List.map (fun i -> (i, all[i]))
+        let retyped, unchecked =
+          LibExecution.HostEvents.runHere (fun () ->
+            Builtins.Matter.Libs.PM.TraitCalls.recheckForReload
+              exeState
+              PM.pt
+              environment
+              (pending |> List.map (fun i -> asParsed[i]))
+              (List.map snd retry))
+        let replaced = List.zip pending retyped |> Map.ofList
+        let next =
+          current
+          |> List.mapi (fun i op -> Map.tryFind i replaced |> Option.defaultValue op)
+          |> LibDB.HashStabilization.computeRealHashes
+        let left = uncheckedIn retry unchecked
+        if List.length left = List.length pending then
+          let names =
+            let at = left |> List.choose (fun i -> bodyHash all[i]) |> Set.ofList
+            current
+            |> List.choose (function
+              | PackageOp.SetName(loc, Reference.PackageFn h, _)
+              | PackageOp.SetName(loc, Reference.PackageValue h, _)
+              | PackageOp.SetName(loc, Reference.PackageTest h, _) when
+                Set.contains h at
+                ->
+                Some(String.concat "." (loc.owner :: loc.modules @ [ loc.name ]))
+              | _ -> None)
+            |> List.truncate 5
+            |> String.concat ", "
+          print
+            $"The checker could not check {List.length left} bodies, even on the resolved tree: {names}"
+          next
+        else
+          settle next left
+    let firstUnchecked = uncheckedIn (List.indexed ops) unchecked
+    // Each one costs a refill and a second look, so a slow reload says why.
+    if not (List.isEmpty firstUnchecked) then
+      print
+        $"The checker could not check {List.length firstUnchecked} bodies on the tree as written; checking them again once it is stored resolved"
+    let resolved = settle resolved firstUnchecked
     // Ops, not items: recording the implementation changes the item's content hash, and every
     // caller's hash moves with it, so the count is larger than the number of calls resolved.
     let changed (after : List<PackageOp>) =
@@ -191,11 +253,14 @@ module HandleCommand =
     with ex ->
       Error $"Migration failed: {ex.Message}"
 
-  let exportSeed (outputPath : string) : Result<unit, string> =
+  let exportSeed (outputPath : string) (cutAt : string) : Result<unit, string> =
     try
-      LibDB.Seed.export outputPath
+      LibDB.Seed.export outputPath cutAt
       let size = System.IO.FileInfo(outputPath).Length / 1024L / 1024L
       print $"Seed exported to {outputPath} ({size} MB)"
+      if PackageEdits.writeSeedRecord outputPath then
+        print
+          $"with the files it was loaded from, in {outputPath}.package-sources.json"
       Ok()
     with ex ->
       Error $"Export failed: {ex.Message}"
@@ -715,7 +780,12 @@ let main (args : string[]) : int =
     | [ "export-seed"; outputPath ] ->
       handleCommand
         $"Exporting seed to {outputPath}"
-        (HandleCommand.exportSeed outputPath)
+        (HandleCommand.exportSeed outputPath "")
+
+    | [ "export-seed"; outputPath; commit ] ->
+      handleCommand
+        $"Exporting seed to {outputPath}"
+        (HandleCommand.exportSeed outputPath commit)
 
     | [ "reachability" ] ->
       handleCommand
@@ -769,7 +839,7 @@ let main (args : string[]) : int =
       print "  apply-package-edits"
       print "  migrations run"
       print "  migrations list"
-      print "  export-seed <output-path>"
+      print "  export-seed <output-path> [<commit>]"
       print "  pm-sweep-blobs"
       print "  reachability"
       print "  raise-sites [--write <baseline>]"

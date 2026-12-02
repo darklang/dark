@@ -8,8 +8,8 @@ let fileIn(
   source: String)
   : Stdlib.Option.Option<WrittenTypes.SourceFile.SourceFile> =
   match LanguageTools.Parser.Parse.parse(kind, source) with
-  | Some(SourceFile(file)), _ -> Stdlib.Option.Option.Some(file)
-  | _ -> Stdlib.Option.Option.None
+  | Some(SourceFile(file)), _ -> Some(file)
+  | _ -> None
 
 
 /// The trailing expressions of a script.
@@ -57,16 +57,16 @@ let typeOf(
   match decls($"type X = {source}") with
   | [Type(t)] ->
     match t.definition with
-    | Alias(typ) -> Stdlib.Option.Option.Some(typ)
-    | _ -> Stdlib.Option.Option.None
-  | _ -> Stdlib.Option.Option.None
+    | Alias(typ) -> Some(typ)
+    | _ -> None
+  | _ -> None
 
 
 /// The body of the one fn a source declares.
 let fnBody(source: String): Stdlib.Option.Option<WrittenTypes.Expr> =
   match decls(source) with
-  | [Function(f)] -> Stdlib.Option.Option.Some(f.body)
-  | _ -> Stdlib.Option.Option.None
+  | [Function(f)] -> Some(f.body)
+  | _ -> None
 
 
 /// The type of the one parameter of the one fn a source declares.
@@ -76,9 +76,9 @@ let fnParamType(
   match decls(source) with
   | [Function(f)] ->
     match f.parameters with
-    | [Normal(p)] -> Stdlib.Option.Option.Some(p.typ)
-    | _ -> Stdlib.Option.Option.None
-  | _ -> Stdlib.Option.Option.None
+    | [Normal(p)] -> Some(p.typ)
+    | _ -> None
+  | _ -> None
 
 
 /// The pattern of each arm of the one `match` a script holds.
@@ -115,8 +115,8 @@ let quoteColumns(
 let calls(source: String): Stdlib.Option.Option<(String * Int64)> =
   match exprs(source) with
   | [EApply(_, EFnName(_, name), [], args)] ->
-    Stdlib.Option.Option.Some((name.fn.name, Stdlib.List.length(args)))
-  | _ -> Stdlib.Option.Option.None
+    Some((name.fn.name, Stdlib.List.length(args)))
+  | _ -> None
 
 
 let shown(source: String): String =
@@ -287,7 +287,7 @@ test namedTestOutcomes =
 
   let notReserved =
     match exprs("let test = 1 in test") with
-    | [ELet(_, _, _, _, _, _)] -> ok()
+    | [ELet(_, _, _, _, _, _, _)] -> ok()
     | _ -> unexpected("let test = 1 in test")
 
   Stdlib.Test.all([ raises, call, notReserved ])
@@ -348,7 +348,7 @@ test simpleExpressions =
 test topLevelLetSequences =
   let source = "let x = 1\nx"
   match decls(source), exprs(source) with
-  | [], [ELet(_, LPVariable(_, "x"), EInt64(_, (_, 1), _), EVariable(_, "x"), _, _)] ->
+  | [], [ELet(_, LPVariable(_, "x"), None, EInt64(_, (_, 1), _), EVariable(_, "x"), _, _)] ->
     ok()
   | _ -> unexpected(source)
 
@@ -418,7 +418,7 @@ test matchPatterns =
 
       match armPatterns(
               "match x with | Ok(5s8) -> 1 | Ok(-4s8) -> 2 | _ -> 3") with
-      | [MPEnum(_, (_, "Ok"), [MPInt8(_, (_, 5s8), _)]), MPEnum(_, (_, "Ok"), [MPInt8(_, (_, -4s8), _)]), _] ->
+      | [MPEnum(_, (_, "Ok"), [MPInt8(_, (_, 5), _)]), MPEnum(_, (_, "Ok"), [MPInt8(_, (_, -4), _)]), _] ->
         ok()
       | _ -> unexpected("sized-int fields")
 
@@ -471,10 +471,10 @@ test operators =
       [ "[...a, ...b]", "[x, ...xs]", "[...xs, x]", "[a, ...b, c]" ]
       |> Stdlib.List.map(calls)
       |> Stdlib.Test.equal(
-        [ Stdlib.Option.Option.Some(("concat", 2))
-          Stdlib.Option.Option.Some(("concat", 2))
-          Stdlib.Option.Option.Some(("concat", 2))
-          Stdlib.Option.Option.Some(("flatten", 1)) ])
+        [ Some(("concat", 2))
+          Some(("concat", 2))
+          Some(("concat", 2))
+          Some(("flatten", 1)) ])
 
       // a lone spread is the list itself
       match exprs("[...xs]") with
@@ -527,7 +527,7 @@ test offside =
       | _ -> unexpected("statement then unit")
 
       match fnBody("let f(): Int64 =\n  let x = 1\n  let y = 2\n  x") with
-      | Some(ELet(_, LPVariable(_, "x"), _, ELet(_, LPVariable(_, "y"), _, EVariable(_, "x"), _, _), _, _)) ->
+      | Some(ELet(_, LPVariable(_, "x"), _, _, ELet(_, LPVariable(_, "y"), _, _, EVariable(_, "x"), _, _), _, _)) ->
         ok()
       | _ -> unexpected("let chain")
 
@@ -543,7 +543,7 @@ test offside =
       // a nested fn declaration is a name-bound lambda
       match fnBody(
               "let f(): Int64 =\n  let g(x: Int64): Int64 = x + 1\n  g(5)") with
-      | Some(ELet(_, LPVariable(_, "g"), ELambda(_, _, EInfix(_, (_, InfixFnCall(ArithmeticPlus)), _, _), _, _), EApply(_, _, _, _), _, _)) ->
+      | Some(ELet(_, LPVariable(_, "g"), _, ELambda(_, _, EInfix(_, (_, InfixFnCall(ArithmeticPlus)), _, _), _, _), EApply(_, _, _, _), _, _)) ->
         ok()
       | _ -> unexpected("nested fn") ])
 
@@ -765,7 +765,7 @@ test functionTypes =
 test literalValues =
   Stdlib.Test.all(
     [ match exprs("-128s8") with
-      | [EInt8(_, (_, v), _)] -> v |> Stdlib.Test.equal(-128s8)
+      | [EInt8(_, (_, v), _)] -> v |> Stdlib.Test.equal(-128)
       | _ -> unexpected("-128s8")
 
       // exponent floats lower to plain digits

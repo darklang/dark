@@ -425,9 +425,9 @@ let private callsToLaterNestedFns
         if m.sourceRanges.ContainsKey id then id else PT.Expr.toID e)
   let rec nestedFns (e : PT.Expr) : List<string * PT.Expr> =
     match e with
-    | PT.ELet(_, PT.LPVariable(_, name), PT.ELambda(_, _, body), rest) ->
+    | PT.ELet(_, PT.LPVariable(_, name), _, PT.ELambda(_, _, body), rest) ->
       (name, body) :: nestedFns rest
-    | PT.ELet(_, _, _, rest)
+    | PT.ELet(_, _, _, _, rest)
     | PT.EStatement(_, _, rest) -> nestedFns rest
     | _ -> []
   let rec firstLaterCall (fns : List<string * PT.Expr>) =
@@ -445,7 +445,7 @@ let private callsToLaterNestedFns
       | _ :: _, PT.ELambda(_, _, body) -> body
       | _ -> e
     match e with
-    | PT.ELet(letId, pat, value, rest) ->
+    | PT.ELet(letId, pat, _, value, rest) ->
       match value, firstLaterCall (nestedFns rest) with
       | PT.ELambda _, _
       | _, None -> None
@@ -784,8 +784,8 @@ module ReplayStop =
 /// item with no location is printed as "Top-level expression".
 let private topLevelHash = PT.Hash "script-top-level"
 
-/// The node ids a report's definite findings point at.
-let private reportedNodeIds (report : Dval) : List<id> =
+/// A report's definite findings.
+let private reportedDiagnostics (report : Dval) : List<Dval> =
   let field name (d : Dval) =
     match d with
     | DRecord(_, _, _, fields) -> RecordFields.tryFind name fields
@@ -796,9 +796,16 @@ let private reportedNodeIds (report : Dval) : List<id> =
     | _ -> []
   list (field "items" report)
   |> List.collect (fun item -> list (field "diagnostics" item))
+
+/// The node ids a report's definite findings point at.
+let private reportedNodeIds (report : Dval) : List<id> =
+  reportedDiagnostics report
   |> List.choose (fun issue ->
-    match field "nodeId" issue with
-    | Some(DEnum(_, _, _, "Some", [ DUInt64 nodeId ])) -> Some nodeId
+    match issue with
+    | DRecord(_, _, _, fields) ->
+      match RecordFields.tryFind "nodeId" fields with
+      | Some(DEnum(_, _, _, "Some", [ DUInt64 nodeId ])) -> Some nodeId
+      | _ -> None
     | _ -> None)
 
 let rec private sequence (exprs : List<PT.Expr>) : PT.Expr =
@@ -807,9 +814,22 @@ let rec private sequence (exprs : List<PT.Expr>) : PT.Expr =
   | [ last ] -> last
   | first :: rest -> PT.EStatement(gid (), first, sequence rest)
 
+/// Whether a report says a bare number doesn't fit its type: refused even in a single
+/// expression, since running it could only fail the same way, less clearly.
+let private numberOutOfRange (report : Dval) : bool =
+  reportedDiagnostics report
+  |> List.exists (fun issue ->
+    match issue with
+    | DRecord(_, _, _, fields) ->
+      match RecordFields.tryFind "code" fields with
+      | Some(DEnum(_, _, _, "NumberOutOfRange", [])) -> true
+      | _ -> false
+    | _ -> false)
+
 /// Type-check a parsed script or eval expression without running any of it. Returns the
 /// checker's report when it found a definite error, which stops the run before its first
-/// effect; otherwise None, and the run goes ahead with its runtime checks.
+/// effect; otherwise None, and the run goes ahead with its runtime checks. Also returns the
+/// type each number written without a suffix takes, by node, as a save would store it.
 ///
 /// The top-level expressions become the body of one temporary function, in order, so each
 /// one but the last must return Unit exactly as it must when they run, and a branch or a
@@ -820,13 +840,11 @@ let rec private sequence (exprs : List<PT.Expr>) : PT.Expr =
 ///
 /// Only a Failed verdict refuses: Incomplete means the checker lacked evidence, not that the
 /// code is wrong, and a checker that cannot answer lets the run go ahead.
-///
-/// Only code with a statement in it is checked (see `hasStatements`).
 let private checkGuest
   (state : RT.ExecutionState)
   (input : LibDB.Traces.ScriptOrEvalInput)
   (script : Utils.CliScript.PTCliScriptModule)
-  : Task<Option<ExecutionError.ExecutionError>> =
+  : Task<Option<ExecutionError.ExecutionError * bool> * Map<id, PT.TypeReference>> =
   task {
     let isScript =
       match input with
@@ -881,6 +899,7 @@ let private checkGuest
           [ DList(VT.customType (PT2DT.PackageOp.typeName ()) [], Items(converted)) ]
       match! Exe.executeFunction state fnName [] args with
       | Ok(DRecord(_, _, _, fields) as report) ->
+        let literals = Builtins.Matter.Libs.PM.TraitCalls.literalTypesIn report
         match RecordFields.tryFind "verdict" fields with
         | Some(DEnum(_, _, _, "Failed", [])) ->
           let locations =
@@ -891,12 +910,62 @@ let private checkGuest
               | true, range ->
                 Some(nodeId, range.start.row + 1, range.start.column + 1)
               | false, _ -> None)
-          return Some(ExecutionError.TypeCheck(report, locations))
-        | _ -> return None
-      | _ -> return None
+          return
+            (Some(
+              ExecutionError.TypeCheck(report, locations),
+              numberOutOfRange report
+             ),
+             literals)
+        | _ -> return (None, literals)
+      | _ -> return (None, Map.empty)
     with _ ->
-      return None
+      return (None, Map.empty)
   }
+
+/// The script's code with each bare number written as the type <param literals> gives it.
+let private withLiteralTypes
+  (literals : Map<id, PT.TypeReference>)
+  (script : Utils.CliScript.PTCliScriptModule)
+  : Utils.CliScript.PTCliScriptModule =
+  if Map.isEmpty literals then
+    script
+  else
+    let mapping = { LibDB.AstTransformer.emptyMapping with literalTypes = literals }
+    let fns = List.map (LibDB.AstTransformer.transformFn mapping)
+    let values = List.map (LibDB.AstTransformer.transformValue mapping)
+    { script with
+        exprs =
+          script.exprs |> List.map (LibDB.AstTransformer.transformBareExpr mapping)
+        fns = fns script.fns
+        values = values script.values
+        submodules =
+          { script.submodules with
+              fns = fns script.submodules.fns
+              values = values script.submodules.values } }
+
+/// The bodies of the script's own fns and values.
+let private declaredBodies
+  (script : Utils.CliScript.PTCliScriptModule)
+  : List<PT.Expr> =
+  ((script.fns @ script.submodules.fns)
+   |> List.map (fun (fn : PT.PackageFn.PackageFn) -> fn.body))
+  @ ((script.values @ script.submodules.values)
+     |> List.map (fun (value : PT.PackageValue.PackageValue) -> value.body))
+
+/// Whether a bare number in the code could take a type other than Int64 or Float64: any in a
+/// declaration, whose declared type is a slot, and one in the top-level code next to anything but
+/// other bare numbers and operators. `1 + 2` is an Int64 whatever happens.
+let private needsLiteralTypes (script : Utils.CliScript.PTCliScriptModule) : bool =
+  let rec arithmetic (expr : PT.Expr) =
+    match expr with
+    | PT.EInt64 _
+    | PT.EFloat64 _ -> true
+    | PT.EInfix(_, _, lhs, rhs, _) -> arithmetic lhs && arithmetic rhs
+    | _ -> false
+  List.exists LibDB.AstTransformer.hasBareNumber (declaredBodies script)
+  || script.exprs
+     |> List.exists (fun e ->
+       LibDB.AstTransformer.hasBareNumber e && not (arithmetic e))
 
 /// Whether one statement runs before another: more than one top-level expression, or a
 /// statement anywhere in the top-level code or the script's own declarations. Only then can an
@@ -909,12 +978,17 @@ let private hasStatements (script : Utils.CliScript.PTCliScriptModule) : bool =
     | [] -> false
     | PT.EStatement _ :: _ -> true
     | expr :: rest -> go (PTAst.subExprs expr @ rest)
-  let declared =
-    ((script.fns @ script.submodules.fns)
-     |> List.map (fun (fn : PT.PackageFn.PackageFn) -> fn.body))
-    @ ((script.values @ script.submodules.values)
-       |> List.map (fun (value : PT.PackageValue.PackageValue) -> value.body))
-  List.length script.exprs > 1 || go script.exprs || go declared
+  List.length script.exprs > 1 || go script.exprs || go (declaredBodies script)
+
+/// Whether the code annotates a let, as in `let x: UInt8 = 1`. Only the check sees an
+/// annotation: nothing at run time would notice `let x: String = 1`.
+let private hasLetAnnotation (script : Utils.CliScript.PTCliScriptModule) : bool =
+  let rec go (pending : List<PT.Expr>) : bool =
+    match pending with
+    | [] -> false
+    | PT.ELet(_, _, Some _, _, _) :: _ -> true
+    | expr :: rest -> go (PTAst.subExprs expr @ rest)
+  go script.exprs || go (declaredBodies script)
 
 /// Parse guest source, then type-check it before any of it runs.
 let private prepareGuest
@@ -926,14 +1000,14 @@ let private prepareGuest
   task {
     match parse with
     | Ok script ->
-      let! refusal =
-        if hasStatements script then
-          checkGuest state input script
-        else
-          Task.FromResult None
-      match refusal with
-      | Some refusal -> return Error refusal
-      | None -> return Ok script
+      let strict = hasStatements script || hasLetAnnotation script
+      if strict || needsLiteralTypes script then
+        let! (refusal, literals) = checkGuest state input script
+        match refusal with
+        | Some(refusal, outOfRange) when strict || outOfRange -> return Error refusal
+        | _ -> return Ok(withLiteralTypes literals script)
+      else
+        return Ok script
     | Error diagnostics ->
       let message =
         match diagnostics with
@@ -958,6 +1032,10 @@ let private guestTry
       return result
     with
     | RuntimeErrorException(rte) ->
+      return resultError (ExecutionError.toDT (toError rte))
+    // e.g. storing a deep result in the trace, which happens after the run
+    | e when Exe.isOutOfStack e ->
+      let rte = RT.RuntimeError.UncaughtException(Exe.outOfStackMessage, [])
       return resultError (ExecutionError.toDT (toError rte))
     | e ->
       // A store condition raised before the run starts (the approved-version check sits in
@@ -994,7 +1072,7 @@ let childState
   : RT.ExecutionState =
   { parentState with
       tracing = tracing
-      types = { package = pm.getType }
+      types = RT.Types.ofPackage pm.getType
       // The script's own traits are grafted onto `pm` too; dispatch reads them here.
       traits = { trait_ = pm.getTrait }
       values = { parentState.values with package = pm.getValue }
@@ -1026,6 +1104,54 @@ let rec private runInOrder
       | Ok _ -> return! runInOrder executeExpression rest
   }
 
+/// How a run is recorded: under which id, and what to print on stderr if it is still going
+/// after a second. `asking` says a prompt is waiting for the person, and the notice waits too.
+type Recording =
+  { traceID : AT.TraceID.T; slowNotice : Option<string>; asking : unit -> bool }
+
+/// A fresh id, and nothing printed.
+let unannounced () : Recording =
+  { traceID = AT.TraceID.create (); slowNotice = None; asking = fun () -> false }
+
+/// Write a recorded run's log as it goes, once a second, so `dark traces follow` and
+/// `traces show` can read a long run before it ends, and print <param slowNotice> at the first
+/// second. A run under a second writes and prints nothing until it ends. Answers what stops it,
+/// which waits for a write in progress and answers how many calls are stored.
+let private flushWhileRunning
+  (tracer : Tracing.T)
+  (slowNotice : Option<string>)
+  (asking : unit -> bool)
+  : unit -> Task<int> =
+  let flushing = new System.Threading.CancellationTokenSource()
+  let rec flushEverySecond (from : int) (notice : Option<string>) : Task<int> =
+    Task
+      .Delay(1000, flushing.Token)
+      .ContinueWith(
+        (fun (waited : Task) ->
+          if waited.IsCanceled then
+            Task.FromResult from
+          else
+            // under the lock that stopping takes, so nothing prints once the run has ended
+            let notice =
+              match notice with
+              | Some _ when asking () -> notice
+              | _ ->
+                notice
+                |> Option.iter (fun text ->
+                  lock flushing (fun () ->
+                    if not flushing.IsCancellationRequested then
+                      NonBlockingConsole.writeErrLine text))
+                None
+            flushEverySecond (tracer.flushSoFar from) notice),
+        TaskContinuationOptions.ExecuteSynchronously
+      )
+      .Unwrap()
+  let flusher = flushEverySecond 0 slowNotice
+  fun () ->
+    lock flushing (fun () -> flushing.Cancel())
+    flusher
+
+
 /// `execute`, with the tracer handed in rather than chosen here.
 ///
 /// A view supplies one (`cliViewTrace`): it answers every effect from a recorded trace's log,
@@ -1036,9 +1162,11 @@ let executeWith
   (parentState : RT.ExecutionState)
   (mod' : Utils.CliScript.PTCliScriptModule)
   (input : LibDB.Traces.ScriptOrEvalInput)
+  (recording : Recording)
   (suppliedTracer : Option<Tracing.T>)
   : Task<RT.ExecutionResult> =
   task {
+    let traceID = recording.traceID
     let types =
       List.concat
         [ mod'.types |> List.map PT2RT.PackageType.toRT
@@ -1103,7 +1231,6 @@ let executeWith
              | _ -> None)
           tracer, Some e.id, Some e.status
         | None ->
-          let traceID = AT.TraceID.create ()
           let tracer =
             Tracing.createCliTracer
               parentState.traceCaps
@@ -1158,6 +1285,11 @@ let executeWith
       LibDB.Traces.Foreground.set
         { id = id; flush = fun () -> tracer.storeTraceResults state })
 
+    let stopFlushing =
+      match executionId with
+      | Some _ -> flushWhileRunning tracer recording.slowNotice recording.asking
+      | None -> fun () -> Task.FromResult 0
+
     match mod'.exprs with
     | [] ->
       return RuntimeError.CLIs.NoExpressionsToExecute |> RuntimeError.CLI |> raiseRTE
@@ -1179,6 +1311,7 @@ let executeWith
           PT.ELet(
             gid (),
             PT.LPWildcard(gid ()),
+            None,
             PT.EValue(
               gid (),
               PT.NameResolution.ok (PT.FQValueName.Package value.hash)
@@ -1244,6 +1377,7 @@ let executeWith
             | Error _ as failed -> return failed
             | Ok _ -> return! runInOrder runEntry exprInstrs
           with ex ->
+            let! _ = stopFlushing ()
             executionId
             |> Option.iter (fun id ->
               if LibDB.Traces.Foreground.clear id then
@@ -1257,6 +1391,7 @@ let executeWith
                 LibDB.Traces.setStatus id status)
             return raise ex
         }
+      let! stored = stopFlushing ()
       // A run a suspend took out of the foreground stores nothing more: the log and the row are
       // what the suspend left, for `resume`. A resume refused at a step it cannot reproduce is
       // left as it was too, log and status: storing would write the replayed prefix over the
@@ -1270,7 +1405,7 @@ let executeWith
         match refused, executionId, priorStatus with
         | Some _, Some id, Some prior -> LibDB.Traces.setStatus id prior
         | _ ->
-          tracer.storeTraceResults state
+          tracer.storeAfter stored state
           // What it answered, beside what it was given: the two halves a run's row is
           // for. A run that failed has no answer to record. Prepared first, like everything
           // else stored: a script can hand back an ephemeral blob.
@@ -1292,7 +1427,7 @@ let execute
   (mod' : Utils.CliScript.PTCliScriptModule)
   (input : LibDB.Traces.ScriptOrEvalInput)
   : Task<RT.ExecutionResult> =
-  executeWith parentState mod' input None
+  executeWith parentState mod' input (unannounced ()) None
 
 /// Create a branch-specific execution state for parsing.
 ///
@@ -1443,6 +1578,7 @@ let private runGuest
   (input : LibDB.Traces.ScriptOrEvalInput)
   (resultOk : Dval -> Dval)
   (resultError : Dval -> Dval)
+  (recording : Recording)
   (mod' : Utils.CliScript.PTCliScriptModule)
   : Task<Dval> =
   let guest = createGuestState exeState callerAccess mod' input
@@ -1462,7 +1598,18 @@ let private runGuest
       load
       exeState.packagePolicy
       (scriptEntryBodies mod')
-  let ask = ask |> Option.map (askThrough branchState callerAccess name)
+  let waiting = ref 0
+  let ask =
+    ask
+    |> Option.map (fun callback rules ->
+      task {
+        System.Threading.Interlocked.Increment(&waiting.contents) |> ignore<int>
+        try
+          return! askThrough branchState callerAccess name callback rules
+        finally
+          System.Threading.Interlocked.Decrement(&waiting.contents) |> ignore<int>
+      })
+  let recording = { recording with asking = fun () -> waiting.Value > 0 }
   let cancelledResult = resultError (ExecutionError.toDT ExecutionError.Cancelled)
   let finish cancelled execResult =
     match execResult with
@@ -1481,10 +1628,19 @@ let private runGuest
     if cancelled () then
       return cancelledResult
     else
-      let! execResult = execute exeState mod' input
+      let! execResult = executeWith exeState mod' input recording None
       return finish cancelled execResult
   }
 
+
+/// How a caller asked a run to be recorded: under its id or a fresh one, with its notice.
+let private recordingOf (traceID : Dval) (slowNotice : Dval) : Recording =
+  { traceID =
+      match C2DT.Option.fromDT D.uuid traceID with
+      | Some id -> AT.TraceID.fromUUID id
+      | None -> AT.TraceID.create ()
+    slowNotice = C2DT.Option.fromDT D.string slowNotice
+    asking = fun () -> false }
 
 /// The body of `cliParseAndExecuteScript`.
 let private runScript
@@ -1501,6 +1657,8 @@ let private runScript
   (sandbox : bool)
   (runGrantsValue : Dval)
   (askValue : Dval)
+  (traceIDValue : Dval)
+  (slowNoticeValue : Dval)
   : Task<Dval> =
   task {
     let ask =
@@ -1582,6 +1740,7 @@ let private runScript
                 input
                 resultOk
                 resultError
+                (recordingOf traceIDValue slowNoticeValue)
                 mod'
           | Error pe -> return resultError (ExecutionError.toDT pe)
         })
@@ -1660,7 +1819,7 @@ let private runIsolated
       task {
         let! outcome =
           LibDB.TestProcess.run
-            (LibDB.TestProcess.Copy LibDB.Sqlite.Backup.toTestBaseline)
+            (LibDB.TestProcess.Own LibDB.Sqlite.Backup.toTestBaseline)
             state
             vm
             access
@@ -1703,7 +1862,8 @@ let replayRun
     | Error _ -> Task.FromResult(Error ReplayStop.InputNoLongerParses)
     | Ok mod' ->
       let viewState = createGuestState exeState callerAccess mod' input
-      finish (fun () -> executeWith viewState mod' input (Some tracer))
+      finish (fun () ->
+        executeWith viewState mod' input (unannounced ()) (Some tracer))
   | None ->
     // A served request: its input is a record, so there is no source to re-run. The handler
     // that served it was recorded on the row, so the replay applies that to the request.
@@ -1817,7 +1977,15 @@ let fns () : List<BuiltInFn> =
             (TypeReference.option (
               TFn(NEList.singleton (TTuple(TString, TList TString, [])), TInt64)
             ))
-            "Trusted UI callback: cancel, allow this run, or remember" ]
+            "Trusted UI callback: cancel, allow this run, or remember"
+          Param.make
+            "traceID"
+            (TypeReference.option TUuid)
+            "the id to record this run under; None picks one"
+          Param.make
+            "slowNotice"
+            (TypeReference.option TString)
+            "printed on stderr if the run is still going after a second, while recording" ]
       returnType =
         TypeReference.result
           (TCustomType(NR.ok (RT2DT.Dval.typeName ()), []))
@@ -1840,7 +2008,9 @@ let fns () : List<BuiltInFn> =
              DBool allowHarmful
              DBool sandbox
              runGrantsValue
-             askValue |] ->
+             askValue
+             traceID
+             slowNotice |] ->
           runScript
             exeState
             callerVM.activeAccess
@@ -1855,6 +2025,8 @@ let fns () : List<BuiltInFn> =
             sandbox
             runGrantsValue
             askValue
+            traceID
+            slowNotice
           |> LibExecution.Pending.ofTask
         | _ -> incorrectArgs ())
       previewable = Impure
@@ -2096,6 +2268,8 @@ let fns () : List<BuiltInFn> =
                     frames
                     lastByExpr
                     focus
+                    (run.status = LibDB.Traces.Done
+                     || run.status = LibDB.Traces.Failed)
                 let! replayed =
                   replayRun
                     exeState
@@ -2137,7 +2311,15 @@ let fns () : List<BuiltInFn> =
           Param.make
             "runGrants"
             (TCustomType(NR.ok (PolicyDT.Policy.typeName ()), []))
-            "Access approved by the user for this evaluation only" ]
+            "Access approved by the user for this evaluation only"
+          Param.make
+            "traceID"
+            (TypeReference.option TUuid)
+            "the id to record this run under; None picks one"
+          Param.make
+            "slowNotice"
+            (TypeReference.option TString)
+            "printed on stderr if the run is still going after a second, while recording" ]
       // Any type: the value is only known once the expression has run.
       returnType = TypeReference.result (TVariable "a") (ExecutionError.typeRef ())
       description =
@@ -2163,7 +2345,9 @@ let fns () : List<BuiltInFn> =
              DUuid branchId
              DString expression
              DBool allowHarmful
-             runGrantsValue |] ->
+             runGrantsValue
+             traceID
+             slowNotice |] ->
           let runGrants = PolicyDT.Policy.fromDT runGrantsValue
           let grants, denies = Permission.Policy.rules runGrants
           if
@@ -2216,7 +2400,14 @@ let fns () : List<BuiltInFn> =
                           deniedRequests = denied
                           runGrants = runGrants
                           access = Permission.Access.grantRun runGrants guest.access }
-                    match! execute exeState mod' input with
+                    match!
+                      executeWith
+                        exeState
+                        mod'
+                        input
+                        (recordingOf traceID slowNotice)
+                        None
+                    with
                     // A bare package fn name escaped the guest's frame, so it captured the
                     // guest's access. It carries nothing else from the guest: drop the capture,
                     // and whoever applies it supplies the access, as for any fn reference it

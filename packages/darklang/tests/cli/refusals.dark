@@ -1,7 +1,7 @@
 /// Refusals: a command that cannot do what was asked leaves stdout empty, says why on stderr, and
-/// exits 1. stdout is the answer or nothing, `--json` included, so `dark x --json | jq` meets an
-/// empty input and the exit code says why; a refusal that exits 0 is success to a shell, a CI step
-/// or an agent.
+/// exits 1, or 2 for arguments it does not take. stdout is the answer or nothing, `--json`
+/// included, so `dark x --json | jq` meets an empty input and the exit code says why; a refusal
+/// that exits 0 is success to a shell, a CI step or an agent.
 module Darklang.Cli.Tests.Refusals
 
 /// Trimmed, with the colour taken out and the lines kept.
@@ -11,9 +11,9 @@ let plain(text: String): String =
 
 
 /// A command's exit code, stdout and stderr, trimmed and without colour.
-let streams(i: Instance.T, args: List<String>): (Int64 * String * String) =
+let streams(i: Instance.T, args: List<String>): (UInt8 * String * String) =
   match Instance.run(i, args) with
-  | Error(e) -> (-1, "", $"could not run: {e}")
+  | Error(e) -> (127, "", $"could not run: {e}")
   | Ok(out) -> (out.exitCode, plain(out.stdout), plain(out.stderr))
 
 
@@ -114,10 +114,6 @@ val refusals: List<(List<String> * String)> =
     (
       [ "undeprecate", "Zzz.Nope.nope" ],
       "Could not resolve Zzz.Nope.nope\n  deprecated items are hidden; `dark ls --include-deprecated` shows them.")
-
-    (
-      [ "export-seed", "/zzznope/dir/seed.db" ],
-      "Error: Export failed: IO_PathNotFound_Path, /zzznope/dir/seed.db")
 
     (
       [ "conflicts", "show", "zzznope", "--json" ],
@@ -222,6 +218,15 @@ val refusals: List<(List<String> * String)> =
       "unknown function: Zzz.Nope.nope")
 
     (
+      [ "permissions"
+        "approve"
+        "--for"
+        "Darklang.Stdlib.List.length"
+        "clock"
+        "--yes" ],
+      "Darklang.Stdlib.List.length ships with Dark and runs under the instance policy, so an approval for it would never be used. Approve a fn of your own that calls it, or allow the access with `permissions allow`.")
+
+    (
       [ "permissions", "update", "Zzz.Nope.nope" ],
       "Zzz.Nope.nope has no remembered approval; run `permissions approve --for Zzz.Nope.nope '<rule>'` first")
 
@@ -293,6 +298,27 @@ val refusals: List<(List<String> * String)> =
       "No function named Tests.NoSuch.router -- is it defined and committed on this branch?")
 
     (
+      [ "request", "Tests.NoSuch.router", "GET", "/" ],
+      "No function named Tests.NoSuch.router -- is it defined and committed on this branch?")
+
+    (
+      [ "request", "Darklang.DemoData.HttpServerTest.router", "FETCH", "/" ],
+      "Unknown method: FETCH (one of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS)")
+
+    (
+      [ "request", "Darklang.DemoData.HttpServerTest.router", "GET", "hello" ],
+      "The path must start with /: hello")
+
+    (
+      [ "request"
+        "Darklang.DemoData.HttpServerTest.router"
+        "GET"
+        "/"
+        "--header"
+        "nocolon" ],
+      "Invalid --header: nocolon (use name:value)")
+
+    (
       [ "merge", "no-such-branch-here" ],
       "no branch \"no-such-branch-here\".\n  `dark branches` lists them.")
 
@@ -309,22 +335,26 @@ val refusals: List<(List<String> * String)> =
       "nothing to commit -- your draft is empty.") ]
 
 
-test eachRefusalSaysWhyOnStderrAndExits1 = Instance.withInstance(fun i ->
+test eachRefusalSaysWhyOnStderrAndExits = Instance.withInstance(fun i ->
   let faults =
     refusals
     |> Stdlib.List.filterMap(fun row ->
       let (args, reason) = row
       let (code, out, err) = streams(i, args)
-      if code == 1 && out == "" && err == reason then
-        Stdlib.Option.Option.None
+      // the registry's own refusal, of arguments the command does not take, ends with this hint
+      let expected =
+        if Stdlib.String.contains(reason, "shows what it takes.") then 2 else 1
+
+      if code == expected && out == "" && err == reason then
+        None
       else
         let cmd = Stdlib.String.join(args, " ")
-        Stdlib.Option.Option.Some(
+        Some(
           $"  dark {cmd} -> exit {Stdlib.display(code)}, stdout {Stdlib.inspect(out)}, stderr {Stdlib.inspect(err)}"))
 
   Stdlib.Test.expect(
     faults == [],
-    "refusals that wrote to stdout, said something else, or did not exit 1:\n"
+    "refusals that wrote to stdout, said something else, or exited wrong:\n"
     + Stdlib.String.join(faults, "\n")))
 
 
@@ -347,7 +377,7 @@ test aDashLedArgumentIsNeverAName = Instance.withInstance(fun i ->
   |> Stdlib.List.map(fun cmd ->
     let (code, out, err) = streams(i, [ cmd, "--zzz-not-a-branch" ])
     Stdlib.Test.all(
-      [ Instance.exitedWith(code, 1, $"dark {cmd} --zzz-not-a-branch refuses")
+      [ Instance.exitedWith(code, 2, $"dark {cmd} --zzz-not-a-branch refuses")
         Stdlib.Test.equal(out, "")
 
         Stdlib.Test.equal(
@@ -388,7 +418,7 @@ test aMistypedFlagOrAStrayWordChangesNothing = Instance.withInstance(fun i ->
 
       Instance.exitedWith(
         discardCode,
-        1,
+        2,
         "discard refuses a flag it does not have")
 
       Instance.exitedWith(keptCode, 0, "and the draft is still there")
@@ -397,3 +427,10 @@ test aMistypedFlagOrAStrayWordChangesNothing = Instance.withInstance(fun i ->
       Instance.exitedWith(xCode, 1, "and saves nothing")
       Instance.exitedWith(fnCode, 1, "fn refuses a word after the definition")
       Instance.exitedWith(fCode, 1, "and saves nothing") ]))
+
+
+/// Looking up a router is not a run: a serve that stops on a name with no fn leaves no trace.
+test aRouterLookupLeavesNoTrace = Instance.withInstance(fun i ->
+  let _ = Instance.ran(i, [ "serve", "Tests.NoSuch.router" ])
+  let (_, listed, _) = Instance.streams(i, [ "traces", "list", "--plain" ])
+  Stdlib.Test.equal(listed, ""))

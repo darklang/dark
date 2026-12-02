@@ -250,11 +250,13 @@ let matchPatternID (p : PT.MatchPattern) : id =
   | PT.MPInt32(id, _)
   | PT.MPUInt32(id, _)
   | PT.MPInt64(id, _)
+  | PT.MPInt64Suffixed(id, _)
   | PT.MPUInt64(id, _)
   | PT.MPInt128(id, _)
   | PT.MPUInt128(id, _)
   | PT.MPBigInt(id, _)
   | PT.MPFloat64(id, _, _, _)
+  | PT.MPFloat64Suffixed(id, _, _, _)
   | PT.MPFloat32(id, _, _, _)
   | PT.MPDecimal(id, _)
   | PT.MPChar(id, _)
@@ -295,6 +297,8 @@ module MatchPattern =
     | WT.MPEnum(_, _, (_, caseName), fieldPats) ->
       let (finalContext, convertedPats) = fieldPats |> foldMapContext toPT context
       (finalContext, PT.MPEnum(gid (), caseName, convertedPats))
+    | WT.MPInt64(_, (_, i), suffix) when suffix.start <> suffix.end_ ->
+      (context, PT.MPInt64Suffixed(gid (), i))
     | WT.MPInt64(_, (_, i), _) -> (context, PT.MPInt64(gid (), i))
     | WT.MPUInt64(_, (_, i), _) -> (context, PT.MPUInt64(gid (), i))
     | WT.MPInt8(_, (_, i), _) -> (context, PT.MPInt8(gid (), i))
@@ -326,6 +330,9 @@ module MatchPattern =
        ))
     | WT.MPFloat64(_, neg, w, f) ->
       (context, PT.MPFloat64(gid (), (if neg then Negative else Positive), w, f))
+    | WT.MPFloat64Suffixed(_, neg, w, f) ->
+      (context,
+       PT.MPFloat64Suffixed(gid (), (if neg then Negative else Positive), w, f))
     | WT.MPFloat32(_, neg, w, f) ->
       (context, PT.MPFloat32(gid (), (if neg then Negative else Positive), w, f))
     | WT.MPDecimal(_, d) -> (context, PT.MPDecimal(gid (), d))
@@ -346,6 +353,11 @@ module MatchPattern =
       (finalContext, PT.MPListCons(gid (), head', tail'))
     | WT.MPOr(_, pats) ->
       let (finalContext, convertedPats) = pats |> foldMapContext toPT context
+      // Each alternative's own, for a comment above its `|`.
+      List.iter2
+        (fun p mp -> noteRange context (matchPatternID mp) (WT.mpRange p))
+        pats
+        convertedPats
       (finalContext,
        PT.MPOr(gid (), NEList.ofListUnsafe "MatchPattern.toPT" [] convertedPats))
     | WT.MPAs(_, inner, _, (_, name)) ->
@@ -455,6 +467,8 @@ module Expr =
          | Some(_, s) -> String.normalize s
          | None -> "")
       )
+    | WT.EInt64(_, (_, num), suffix) when suffix.start <> suffix.end_ ->
+      PT.EInt64Suffixed(gid (), num)
     | WT.EInt64(_, (_, num), _) -> PT.EInt64(gid (), num)
     | WT.EUInt64(_, (_, num), _) -> PT.EUInt64(gid (), num)
     | WT.EInt8(_, (_, num), _) -> PT.EInt8(gid (), num)
@@ -474,6 +488,13 @@ module Expr =
       PT.EString(gid (), segments)
     | WT.EFloat64(_, neg, whole, fraction) ->
       PT.EFloat64(gid (), (if neg then Negative else Positive), whole, fraction)
+    | WT.EFloat64Suffixed(_, neg, whole, fraction) ->
+      PT.EFloat64Suffixed(
+        gid (),
+        (if neg then Negative else Positive),
+        whole,
+        fraction
+      )
     | WT.EFloat32(_, neg, whole, fraction) ->
       PT.EFloat32(gid (), (if neg then Negative else Positive), whole, fraction)
     | WT.EDecimal(_, d) -> PT.EDecimal(gid (), d)
@@ -683,7 +704,7 @@ module Expr =
       let body = toPT finalContext body
       let patsNel = neListOrSingleton (PT.LPUnit(gid ())) ptPats
       PT.ELambda(id, patsNel, body)
-    | WT.ELet(_, pat, rhs, body, _, _) ->
+    | WT.ELet(_, pat, typ, rhs, body, _, _) ->
       let id = gid ()
       // A let binder is not in scope in its rhs. For a let-bound lambda, an
       // unresolved reference to the binding name therefore stays EVariable
@@ -700,10 +721,11 @@ module Expr =
           ->
           { context with currentFnName = None }
         | _ -> context
+      let typ = Option.map typeRefToPT typ
       let rhs = toPT rhsContext rhs
       let (newContext, ptPat) = LetPattern.toPT context pat
       let body = toPT newContext body
-      PT.ELet(id, ptPat, rhs, body)
+      PT.ELet(id, ptPat, typ, rhs, body)
     | WT.EUnwrap(_, operand, _) ->
       let id = gid ()
       let operand = toPT context operand

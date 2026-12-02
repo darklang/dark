@@ -93,7 +93,7 @@ let private archivingABranchCommitsItsEvent =
             "the archive is its own commit"
       })
 
-/// `fn` takes a file as well as text, like `module`. A definition is never one token, so one
+/// `fn` takes a file as well as text, like `import`. A definition is never one token, so one
 /// argument that names a file that exists is the file.
 let private fnReadsItsDefinitionFromAFile =
   instanceTest "fn takes a source file, the way module does" (fun state ->
@@ -141,9 +141,8 @@ let private aMissingNameIsOneLineNotAStackHeader =
         let! deep = runCli state [ "eval"; "Tests.Stk.boom()" ]
         Expect.stringContains
           deep
-          "Call stack"
+          "\n  in Stdlib.Int64.Divide.divide\n  called from Stk.boom"
           $"a failure inside a call still shows where: {deep}"
-        Expect.stringContains deep "Stk.boom" $"naming the frame: {deep}"
         do! discardAll state
         ()
       })
@@ -159,7 +158,7 @@ let private failuresExitNonzero =
         Expect.equal ok 0L "a command that worked exits 0"
         let! (unknownOut, unknown) = runCliWithExit state [ "zzznotacommand" ]
         Expect.stringContains unknownOut "Unknown command" "and says so"
-        Expect.equal unknown 1L "an unknown command exits 1"
+        Expect.equal unknown 2L "an unknown command exits 2"
         let! (evalOut, failed) =
           runCliWithExit state [ "eval"; "Tests.Nope.zzz(1)" ]
         Expect.stringContains evalOut "not found" "the error is still printed"
@@ -244,17 +243,62 @@ let private failedValueSaveLeavesNothingBehind (onBranch : bool) =
           )
         Expect.stringContains
           unwrapped
-          "Nothing was saved"
-          "and says nothing was saved"
+          "Could not save value Tests.SaveHonesty.broken"
+          "the output says which value could not be saved"
 
         let! read = CliInstance.run i [ "eval"; "Tests.SaveHonesty.broken" ]
         Expect.stringContains read "not found" $"the value was never stored: {read}"
+
+        // The failed value must leave no row behind. A row without a result is
+        // evaluated again on every start.
+        use store =
+          new Tests.CliInstance.Store(System.IO.Path.Combine(i.dir, "data.db"))
+        use cmd = store.Connection.CreateCommand()
+        cmd.CommandText <-
+          "SELECT count(*) FROM package_values WHERE rt_dval IS NULL"
+        let unevaluated = cmd.ExecuteScalar() :?> int64
+        Expect.equal unevaluated 0L "no unevaluated value is left in the store"
+      })
+
+/// A listing is what the branch sees: its draft over its own commits over main's. A name renamed
+/// on a branch's draft leaves the branch's listing, and main's still has it.
+let private aListingIsTheBranchsView =
+  instanceTest
+    "a module listing shows the branch's view, not every layer"
+    (fun state ->
+      task {
+        do! author state "Tests.LayerLs.kept" "(x: Int64) : Int64 = x + 1"
+        do! author state "Tests.LayerLs.moved" "(x: Int64) : Int64 = x + 2"
+        do! commit state "layer listing fixture"
+        do! switch state "layer-listing"
+        do! run state [ "rename"; "Tests.LayerLs.moved"; "Tests.LayerLs.arrived" ]
+
+        let! onBranch = runCliPlain state [ "ls"; "Tests.LayerLs" ]
+        Expect.stringContains
+          onBranch
+          "  arrived"
+          "the new name is listed on the branch"
+        Expect.stringContains
+          onBranch
+          "  kept"
+          "main's other name is listed on the branch"
+        Expect.isFalse
+          (onBranch.Contains "  moved")
+          $"the old name is gone from the branch's listing:\n{onBranch}"
+
+        do! onMain state
+        let! onMain = runCliPlain state [ "ls"; "Tests.LayerLs" ]
+        Expect.stringContains onMain "  moved" "main still lists the old name"
+        Expect.isFalse
+          (onMain.Contains "  arrived")
+          $"the branch's draft is not in main's listing:\n{onMain}"
       })
 
 let private deprecationIsReversible =
   instanceTest "delete can be undone" (fun state ->
     task {
       do! author state "Tests.Undep.item" "(x: Int64) : Int64 = x + 4242"
+      do! commit state "undep fixture"
 
       let! _ =
         runCli state [ "delete"; "fn"; "Tests.Undep.item"; "-m"; "t"; "--yes" ]
@@ -554,7 +598,7 @@ let private editChangesAnItemWithoutRetypingIt =
             "9"
             "the sibling in the same module is untouched"
 
-        // And an edit PROPAGATES. `edit` lands through `dark module`, whose op scan picks out `SetName`
+        // And an edit PROPAGATES. `edit` lands through `dark import`, whose op scan picks out `SetName`
         // in a `filterMap`, where a pattern of the wrong arity is a silent no-match: the edit looks fine
         // and no dependent follows.
         do!
@@ -873,11 +917,9 @@ let private aRefreshedDraftKeepsAnAliasBody =
         match state with
         | Instance i -> i.dir
         | InProcess _ -> failtest "needs an instance's store"
-      use conn =
-        new Microsoft.Data.Sqlite.SqliteConnection(
-          $"""Data Source={System.IO.Path.Combine(dir, "data.db")};Pooling=False"""
-        )
-      conn.Open()
+      use store =
+        new Tests.CliInstance.Store(System.IO.Path.Combine(dir, "data.db"))
+      let conn = store.Connection
       use cmd = conn.CreateCommand()
       // what a schema change does: drop the projections and fold the log again on the next start
       cmd.CommandText <-
@@ -904,7 +946,7 @@ let private aRefreshedDraftKeepsAnAliasBody =
 /// indexed name for the callee makes the caller's names ambiguous, so the read needs the caller's
 /// stored body, and the body is gone.
 let private aDependentsReadThatFailsIsReported =
-  instanceTest "deps usedby reports a caller it cannot read" (fun state ->
+  damagedTest "deps usedby reports a caller it cannot read" (fun state ->
     task {
       do! fn state "Tests.DepFail.callee" "(): Int64 = 1"
       do! fn state "Tests.DepFail.caller" "(): Int64 = Tests.DepFail.callee() + 1"
@@ -916,11 +958,8 @@ let private aDependentsReadThatFailsIsReported =
         | Instance i -> i.dir
         | InProcess _ -> failtest "needs an instance's store"
       let db = System.IO.Path.Combine(dir, "data.db")
-      use conn =
-        new Microsoft.Data.Sqlite.SqliteConnection(
-          $"Data Source={db};Pooling=False"
-        )
-      conn.Open()
+      use store = new Tests.CliInstance.Store(db)
+      let conn = store.Connection
       use cmd = conn.CreateCommand()
       cmd.CommandText <-
         "WITH caller AS (SELECT item_hash FROM locations
@@ -958,7 +997,7 @@ let private aDependentsReadThatFailsIsReported =
 /// second indexed name for the callee makes the caller's names ambiguous, so the review reads the
 /// caller's stored body, and the body is gone.
 let private aDependencyReviewThatFailsIsReported =
-  instanceTest "constraints reports a dependency review that fails" (fun state ->
+  damagedTest "constraints reports a dependency review that fails" (fun state ->
     task {
       do! fn state "Tests.DepFail.callee" "(): Int64 = 1"
       do! fn state "Tests.DepFail.caller" "(): Int64 = Tests.DepFail.callee() + 1"
@@ -970,11 +1009,8 @@ let private aDependencyReviewThatFailsIsReported =
         | Instance i -> i.dir
         | InProcess _ -> failtest "needs an instance's store"
       let db = System.IO.Path.Combine(dir, "data.db")
-      use conn =
-        new Microsoft.Data.Sqlite.SqliteConnection(
-          $"Data Source={db};Pooling=False"
-        )
-      conn.Open()
+      use store = new Tests.CliInstance.Store(db)
+      let conn = store.Connection
       use cmd = conn.CreateCommand()
       cmd.CommandText <-
         "WITH caller AS (SELECT item_hash FROM locations
@@ -999,7 +1035,7 @@ let private aDependencyReviewThatFailsIsReported =
         $"couldn't check everything: {why}"
         "naming the check it couldn't run"
       Expect.stringContains
-        (plain out)
+        (plain err)
         "nothing found by the checks that DID run."
         "and not claiming there is nothing to find"
 
@@ -1016,18 +1052,15 @@ let private aDependencyReviewThatFailsIsReported =
 
 /// A store whose deprecation query fails says what SQLite said and exits 1.
 let private aFailingDeprecationQueryIsAStoreError =
-  instanceTest "a deprecation query that fails names the SQL failure" (fun state ->
+  damagedTest "a deprecation query that fails names the SQL failure" (fun state ->
     task {
       let dir =
         match state with
         | Instance i -> i.dir
         | InProcess _ -> failtest "needs an instance's store"
       let db = System.IO.Path.Combine(dir, "data.db")
-      use conn =
-        new Microsoft.Data.Sqlite.SqliteConnection(
-          $"Data Source={db};Pooling=False"
-        )
-      conn.Open()
+      use store = new Tests.CliInstance.Store(db)
+      let conn = store.Connection
       use cmd = conn.CreateCommand()
       cmd.CommandText <- "ALTER TABLE deprecations RENAME TO deprecationsgone"
       cmd.ExecuteNonQuery() |> ignore<int>
@@ -1047,6 +1080,7 @@ let tests : List<Test> =
   [ failedValueSaveLeavesNothingBehind false
     failedValueSaveLeavesNothingBehind true
     deprecationIsReversible
+    aListingIsTheBranchsView
     theWorkedExampleWorks
     editsAreVisibleInTheSameProcess
     deprecationTakesEffectInTheSameProcess

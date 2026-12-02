@@ -537,6 +537,8 @@ module MatchPattern =
       | PT.MPUnit id -> "MPUnit", [ DInt64(int64 id) ]
       | PT.MPBool(id, b) -> "MPBool", [ DInt64(int64 id); DBool b ]
       | PT.MPInt64(id, i) -> "MPInt64", [ DInt64(int64 id); DInt64 i ]
+      | PT.MPInt64Suffixed(id, i) ->
+        "MPInt64Suffixed", [ DInt64(int64 id); DInt64 i ]
       | PT.MPUInt64(id, i) -> "MPUInt64", [ DInt64(int64 id); DUInt64 i ]
       | PT.MPInt8(id, i) -> "MPInt8", [ DInt64(int64 id); DInt8 i ]
       | PT.MPUInt8(id, i) -> "MPUInt8", [ DInt64(int64 id); DUInt8 i ]
@@ -550,6 +552,9 @@ module MatchPattern =
       | PT.MPFloat64(id, sign, whole, remainder) ->
 
         "MPFloat64",
+        [ DInt64(int64 id); Sign.toDT sign; DString whole; DString remainder ]
+      | PT.MPFloat64Suffixed(id, sign, whole, remainder) ->
+        "MPFloat64Suffixed",
         [ DInt64(int64 id); Sign.toDT sign; DString whole; DString remainder ]
       | PT.MPFloat32(id, sign, whole, remainder) ->
         "MPFloat32",
@@ -602,6 +607,8 @@ module MatchPattern =
     | DEnum(_, _, [], "MPUnit", [ DInt64 id ]) -> PT.MPUnit(uint64 id)
     | DEnum(_, _, [], "MPBool", [ DInt64 id; DBool b ]) -> PT.MPBool(uint64 id, b)
     | DEnum(_, _, [], "MPInt64", [ DInt64 id; DInt64 i ]) -> PT.MPInt64(uint64 id, i)
+    | DEnum(_, _, [], "MPInt64Suffixed", [ DInt64 id; DInt64 i ]) ->
+      PT.MPInt64Suffixed(uint64 id, i)
     | DEnum(_, _, [], "MPUInt64", [ DInt64 id; DUInt64 i ]) ->
       PT.MPUInt64(uint64 id, i)
     | DEnum(_, _, [], "MPInt8", [ DInt64 id; DInt8 i ]) -> PT.MPInt8(uint64 id, i)
@@ -624,6 +631,12 @@ module MatchPattern =
             "MPFloat64",
             [ DInt64 id; sign; DString whole; DString remainder ]) ->
       PT.MPFloat64(uint64 id, Sign.fromDT sign, whole, remainder)
+    | DEnum(_,
+            _,
+            [],
+            "MPFloat64Suffixed",
+            [ DInt64 id; sign; DString whole; DString remainder ]) ->
+      PT.MPFloat64Suffixed(uint64 id, Sign.fromDT sign, whole, remainder)
     | DEnum(_,
             _,
             [],
@@ -930,6 +943,7 @@ module Expr =
       // simple data
       | PT.EBool(id, b) -> "EBool", [ DInt64(int64 id); DBool b ]
       | PT.EInt64(id, i) -> "EInt64", [ DInt64(int64 id); DInt64 i ]
+      | PT.EInt64Suffixed(id, i) -> "EInt64Suffixed", [ DInt64(int64 id); DInt64 i ]
       | PT.EUInt64(id, i) -> "EUInt64", [ DInt64(int64 id); DUInt64 i ]
       | PT.EInt8(id, i) -> "EInt8", [ DInt64(int64 id); DInt8 i ]
       | PT.EUInt8(id, i) -> "EUInt8", [ DInt64(int64 id); DUInt8 i ]
@@ -942,6 +956,9 @@ module Expr =
       | PT.EBigInt(id, i) -> "EBigInt", [ DInt64(int64 id); Dval.bigInt i ]
       | PT.EFloat64(id, sign, whole, remainder) ->
         "EFloat64",
+        [ DInt64(int64 id); Sign.toDT sign; DString whole; DString remainder ]
+      | PT.EFloat64Suffixed(id, sign, whole, remainder) ->
+        "EFloat64Suffixed",
         [ DInt64(int64 id); Sign.toDT sign; DString whole; DString remainder ]
       | PT.EFloat32(id, sign, whole, remainder) ->
         "EFloat32",
@@ -1009,8 +1026,13 @@ module Expr =
           DList(VT.known (knownType ()), Items(List.map toDT fields)) ]
 
       // declaring and accessing variables
-      | PT.ELet(id, lp, expr, body) ->
-        "ELet", [ DInt64(int64 id); LetPattern.toDT lp; toDT expr; toDT body ]
+      | PT.ELet(id, lp, typ, expr, body) ->
+        "ELet",
+        [ DInt64(int64 id)
+          LetPattern.toDT lp
+          C2DT.Option.toDT TypeReference.toDT (TypeReference.knownType ()) typ
+          toDT expr
+          toDT body ]
 
       | PT.ERecordFieldAccess(id, expr, fieldName) ->
         "ERecordFieldAccess", [ DInt64(int64 id); toDT expr; DString fieldName ]
@@ -1143,6 +1165,8 @@ module Expr =
     // simple data
     | DEnum(_, _, [], "EBool", [ DInt64 id; DBool b ]) -> PT.EBool(uint64 id, b)
     | DEnum(_, _, [], "EInt64", [ DInt64 id; DInt64 i ]) -> PT.EInt64(uint64 id, i)
+    | DEnum(_, _, [], "EInt64Suffixed", [ DInt64 id; DInt64 i ]) ->
+      PT.EInt64Suffixed(uint64 id, i)
     | DEnum(_, _, [], "EUInt64", [ DInt64 id; DUInt64 i ]) ->
       PT.EUInt64(uint64 id, i)
     | DEnum(_, _, [], "EInt8", [ DInt64 id; DInt8 i ]) -> PT.EInt8(uint64 id, i)
@@ -1165,6 +1189,12 @@ module Expr =
             "EFloat64",
             [ DInt64 id; sign; DString whole; DString remainder ]) ->
       PT.EFloat64(uint64 id, Sign.fromDT sign, whole, remainder)
+    | DEnum(_,
+            _,
+            [],
+            "EFloat64Suffixed",
+            [ DInt64 id; sign; DString whole; DString remainder ]) ->
+      PT.EFloat64Suffixed(uint64 id, Sign.fromDT sign, whole, remainder)
     | DEnum(_,
             _,
             [],
@@ -1241,8 +1271,14 @@ module Expr =
       )
 
     // declaring and accessing variables
-    | DEnum(_, _, [], "ELet", [ DInt64 id; lp; expr; body ]) ->
-      PT.ELet(uint64 id, LetPattern.fromDT lp, fromDT expr, fromDT body)
+    | DEnum(_, _, [], "ELet", [ DInt64 id; lp; typ; expr; body ]) ->
+      PT.ELet(
+        uint64 id,
+        LetPattern.fromDT lp,
+        C2DT.Option.fromDT TypeReference.fromDT typ,
+        fromDT expr,
+        fromDT body
+      )
 
     | DEnum(_, _, [], "ERecordFieldAccess", [ DInt64 id; expr; DString fieldName ]) ->
       PT.ERecordFieldAccess(uint64 id, fromDT expr, fieldName)

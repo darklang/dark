@@ -129,6 +129,7 @@ let private matchBindings (pattern : WT.MatchPattern) : List<string * WT.Range> 
       | WT.MPInt128 _
       | WT.MPUInt128 _
       | WT.MPFloat64 _
+      | WT.MPFloat64Suffixed _
       | WT.MPFloat32 _
       | WT.MPDecimal _
       | WT.MPChar _
@@ -216,6 +217,7 @@ let rec private structuralPatternIssues (pattern : WT.MatchPattern) : List<Issue
   | WT.MPInt128 _
   | WT.MPUInt128 _
   | WT.MPFloat64 _
+  | WT.MPFloat64Suffixed _
   | WT.MPFloat32 _
   | WT.MPDecimal _
   | WT.MPChar _
@@ -239,7 +241,7 @@ let rec private exprIssues (insideFunction : bool) (expr : WT.Expr) : List<Issue
     required
     @ duplicateIssues (patterns |> List.collect letBindings)
     @ exprIssues true body
-  | WT.ELet(_, pattern, value, body, _, _) ->
+  | WT.ELet(_, pattern, _, value, body, _, _) ->
     duplicateIssues (letBindings pattern) @ recurse value @ recurse body
   | WT.EMatch(range, value, cases, _, _) ->
     let required =
@@ -334,6 +336,7 @@ let rec private exprIssues (insideFunction : bool) (expr : WT.Expr) : List<Issue
   | WT.EInt128 _
   | WT.EUInt128 _
   | WT.EFloat64 _
+  | WT.EFloat64Suffixed _
   | WT.EFloat32 _
   | WT.EDecimal _
   | WT.EChar _

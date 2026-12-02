@@ -31,7 +31,7 @@ let upgradeRestoresSeedOperationKinds =
 #endif
         let dbPath = System.IO.Path.Combine(instance.dir, "data.db")
         // Start from the binary's bundled seed, rather than the copied test store.
-        for suffix in [ ""; "-wal"; "-shm" ] do
+        for suffix in [ ""; "-wal"; "-shm"; "-layer" ] do
           System.IO.File.Delete(dbPath + suffix)
         let! initial = Tests.CliInstance.runRaw instance [ "eval"; "1 + 1" ]
         let (code, output, error) = initial
@@ -106,7 +106,7 @@ let testsFollowEditsAcrossOwners =
       do!
         shows
           state
-          [ "test"; "run"; "Tests.TestFollow" ]
+          [ "test"; "run"; "--verbose"; "Tests.TestFollow" ]
           "PASS Tests.TestFollow.halfOf8"
           "the test starts against the current function"
       do! fn state "Vendor.TestFollow.half" "(n: Int64) : Int64 = (n / 3)"
@@ -200,7 +200,7 @@ let cachedTestsRerunWhenWhatTheyUseChanges =
         + ""
         + ""
       )
-      do! run state [ "module"; "Tests.CacheT"; file ]
+      do! run state [ "import"; file; "Tests.CacheT" ]
       System.IO.File.Delete file
 
       do!
@@ -254,7 +254,7 @@ let cachedTestsRerunWhenWhatTheyUseChanges =
       do!
         showsAll
           state
-          [ "test"; "run"; "Tests.CacheT" ]
+          [ "test"; "run"; "--verbose"; "Tests.CacheT" ]
           [ "PASS Tests.CacheT.outerOf1"; "1 ran, 0 cached" ]
           "a change to something the test calls directly reruns it"
       do! discardAll state
@@ -272,7 +272,7 @@ let cachedPassesStayOnTheirBranch =
           $"dark-cache-branch-{System.Guid.NewGuid():N}.dark"
         )
       System.IO.File.WriteAllText(file, "test passes = Stdlib.Test.pass()\n")
-      do! run state [ "module"; "Tests.CacheBranch"; file ]
+      do! run state [ "import"; file; "Tests.CacheBranch" ]
       System.IO.File.Delete file
       do! commit state "cacheable branch test"
 
@@ -337,7 +337,7 @@ let testsWithoutPurityProofAlwaysRun =
         + ""
         + ""
       )
-      do! run state [ "module"; "Tests.CacheSafety"; file ]
+      do! run state [ "import"; file; "Tests.CacheSafety" ]
       System.IO.File.Delete file
 
       do!
@@ -391,7 +391,7 @@ test notEqualMessage =
     Stdlib.Test.expect(Stdlib.String.contains(text, "First"), "type name changed")
 """
         )
-        do! run state [ "module"; "Tests.AssertionCache"; file ]
+        do! run state [ "import"; file; "Tests.AssertionCache" ]
         System.IO.File.Delete file
         for _ in 1..2 do
           do!
@@ -438,12 +438,12 @@ test spaces = Stdlib.Test.group("parsing", Stdlib.Test.expect(false, "spaces"))
 test plain = Stdlib.Test.expect(true, "plain")
 """
       )
-      do! run state [ "module"; "Tests.Grouped"; file ]
+      do! run state [ "import"; file; "Tests.Grouped" ]
       System.IO.File.Delete file
       do!
         showsAll
           state
-          [ "test"; "run"; "Tests.Grouped" ]
+          [ "test"; "run"; "--verbose"; "Tests.Grouped" ]
           [ "PASS Tests.Grouped › parsing › empty"
             "FAIL Tests.Grouped › parsing › spaces"
             "PASS Tests.Grouped.plain"
@@ -453,7 +453,7 @@ test plain = Stdlib.Test.expect(true, "plain")
         do!
           showsAll
             state
-            [ "test"; "run"; filter ]
+            [ "test"; "run"; "--verbose"; filter ]
             [ "PASS Tests.Grouped › parsing › empty"
               "2 tests: 1 passed, 1 failed" ]
             $"the filter {filter} picks the group"
@@ -487,12 +487,12 @@ test halves =
   [ 2, 0 ] |> Stdlib.Test.table(fun n -> Stdlib.Test.expect(4 / n == 2, "not half"))
 """
       )
-      do! run state [ "module"; "Tests.Table"; file ]
+      do! run state [ "import"; file; "Tests.Table" ]
       System.IO.File.Delete file
       do!
         showsAll
           state
-          [ "test"; "run"; "Tests.Table" ]
+          [ "test"; "run"; "--verbose"; "Tests.Table" ]
           [ "PASS Tests.Table.lengths › (\"a\", 1)"
             "FAIL Tests.Table.lengths › (\"abc\", 4)"
             "  Stdlib.Test.expect(Stdlib.String.length(s) == n, \"wrong length\")"
@@ -506,7 +506,7 @@ test halves =
         do!
           showsAll
             state
-            [ "test"; "run"; filter ]
+            [ "test"; "run"; "--verbose"; filter ]
             [ "PASS Tests.Table.lengths › (\"ab\", 2)"
               "1 test: 1 passed, 0 failed" ]
             $"the filter {filter} keeps that row"
@@ -531,12 +531,12 @@ test halves =
       Stdlib.Test.expect(Stdlib.String.length(s) == n, "wrong length")))
 """
       )
-      do! run state [ "module"; "Tests.GroupedTable"; grouped ]
+      do! run state [ "import"; grouped; "Tests.GroupedTable" ]
       System.IO.File.Delete grouped
       do!
         showsAll
           state
-          [ "test"; "run"; "Tests.GroupedTable" ]
+          [ "test"; "run"; "--verbose"; "Tests.GroupedTable" ]
           [ "PASS Tests.GroupedTable › strings › lengths › (\"a\", 1)"
             "FAIL Tests.GroupedTable › strings › lengths › (\"abc\", 4)"
             "  Stdlib.Test.expect(Stdlib.String.length(s) == n, \"wrong length\")"
@@ -545,7 +545,10 @@ test halves =
       do!
         showsAll
           state
-          [ "test"; "run"; "Tests.GroupedTable › strings › lengths › (\"a\", 1)" ]
+          [ "test"
+            "run"
+            "--verbose"
+            "Tests.GroupedTable › strings › lengths › (\"a\", 1)" ]
           [ "PASS Tests.GroupedTable › strings › lengths › (\"a\", 1)"
             "1 test: 1 passed, 0 failed" ]
           "a filter with the group and arguments keeps that row"
@@ -598,11 +601,8 @@ let cachedPassesRequireTheSameBuildAndJudge =
         match state with
         | Instance i ->
           let store = System.IO.Path.Combine(i.dir, "data.db")
-          use conn =
-            new Microsoft.Data.Sqlite.SqliteConnection(
-              $"Data Source={store};Pooling=False"
-            )
-          conn.Open()
+          use opened = new Tests.CliInstance.Store(store)
+          let conn = opened.Connection
           use cmd = conn.CreateCommand()
           cmd.CommandText <- sql
           let moved = cmd.ExecuteNonQuery()
@@ -651,7 +651,7 @@ let testAddAuthorsATest =
       do!
         showsAll
           state
-          [ "test"; "run"; "Tests.AddT" ]
+          [ "test"; "run"; "--verbose"; "Tests.AddT" ]
           [ "PASS Tests.AddT.doubles"; "1 passed" ]
           "and it runs"
       do!
@@ -690,7 +690,7 @@ let testAddAuthorsATest =
           [ "test"; "add"; "Tests.AddT.other"; "test doubles = Stdlib.Test.pass()" ]
           1L
           "a declaration named differently from its target is refused"
-      do! exits state [ "test"; "add" ] 1L "and so is a bare `test add`"
+      do! exits state [ "test"; "add" ] 2L "and so is a bare `test add`"
       do! discardAll state
     })
 
@@ -792,63 +792,10 @@ let isolatedTestDeclarations =
         do! discardAll state
       })
 
-/// `--entry-point` is for ONE invocation. Nothing is stored, so the only thing that can
-/// carry it to the next command is a bug; the test runner relies on that, spawning each
-/// parallel worker as `dark --entry-point #<hash>` (`LibDB.TestProcess`).
-let entryPointOverrideIsForOneInvocation =
-  instanceTest
-    "an --entry-point override applies to that invocation only"
-    (fun state ->
-      task {
-        do! start state
-        let instance =
-          match state with
-          | Instance i -> i
-          | _ -> failtest "requires a disposable CLI instance"
-        let source = System.IO.Path.Combine(instance.dir, "entry-point.dark")
-        System.IO.File.WriteAllText(
-          source,
-          """let alternate(args: List<String>): Int64 =
-  Stdlib.printLine(Stdlib.String.join(args, ","))
-  0
-"""
-        )
-        do!
-          exits
-            state
-            [ "module"; "Tests.EntryPoint"; source ]
-            0L
-            "author an entry point"
-        do!
-          shows
-            state
-            [ "--entry-point"; "Tests.EntryPoint.alternate"; "one"; "two" ]
-            "one,two"
-            "the override gets only its own arguments"
-        do!
-          shows
-            state
-            [ "config"; "list" ]
-            "Common configuration keys"
-            "the next invocation is the shipped CLI again"
-        for args in
-          [ [ "--entry-point" ]
-            [ "--entry-point"; "Tests.EntryPoint.missing" ]
-            [ "--entry-point"; "#invalid" ] ] do
-          let! code, stdout, stderr = Tests.CliInstance.runRaw instance args
-          Expect.equal
-            code
-            1
-            $"a bad entry point fails instead of falling back to the CLI: {stdout} {stderr}"
-          Expect.isFalse
-            (stdout.Contains "one,two")
-            "no fallback for an explicit override"
-      })
-
 /// Pause workers to check that tests run in parallel without exceeding the limit.
 /// When one finishes, the next should start without waiting for the others.
 let packageTestsRespectParallelLimit =
-  instanceTest
+  ownStoreTest
     "package tests overlap within the requested worker limit"
     (fun state ->
       task {
@@ -872,18 +819,10 @@ let packageTestsRespectParallelLimit =
 """         )
             |> String.concat "\n"
           )
-          do! run state [ "module"; "Tests.Parallel"; source ]
+          do! run state [ "import"; source; "Tests.Parallel" ]
           // The runner needs no grants on the saved instance, even to spawn work.
           do! run state [ "permissions"; "clear" ]
           let quote (value : string) = "'" + value.Replace("'", "'\"'\"'") + "'"
-          // Every case writes, so each runs twice: on the run's shared store, which
-          // refuses the write, then on a copy of its own in the same slot. Hold only
-          // the first attempt, so a freed slot can only be refilled by the next
-          // test. Root can't share (it ignores read-only files), so there every
-          // launch is a first attempt.
-          let sharing = LibExecution.HostPosix.getuid () <> 0u
-          let firstAttempt =
-            if sharing then "[ -L \"${HOME}/.darklang/data.db\" ]" else "true"
           for jobs in [ 1; 2 ] do
             let barriers =
               System.IO.Directory
@@ -898,9 +837,7 @@ let packageTestsRespectParallelLimit =
               ("#!/bin/sh\nexport DARK_CLI_UNDER_TEST="
                + quote wrapper
                + "\nfor arg in \"$@\"; do\n"
-               + "  if [ \"$arg\" = \"${HOME}/request.bin\" ] && "
-               + firstAttempt
-               + "; then\n"
+               + "  if [ \"$arg\" = \"${HOME}/request.bin\" ]; then\n"
                + "    barrier="
                + quote barriers
                + "\n"
@@ -971,12 +908,7 @@ let packageTestsRespectParallelLimit =
               output
               "4 passed, 0 failed; 4 ran, 0 cached"
               "every declaration runs once"
-            Expect.equal (started ()).Length 4 "one first attempt per test"
-            if sharing then
-              Expect.stringContains
-                output
-                "4 wrote to the store and reran on a copy"
-                "the summary says every case reran on a copy"
+            Expect.equal (started ()).Length 4 "one worker per test"
           // Ordinary eval still uses the saved deny-all policy. Grant only the
           // read needed for this final check, after all test workers have exited.
           do! run state [ "permissions"; "allow"; "package-read" ]
@@ -988,13 +920,11 @@ let packageTestsRespectParallelLimit =
               "test writes did not reach the parent store"
       })
 
-/// A test that only reads the store runs once, on the shared snapshot; a test that
-/// writes reruns on a copy. Both would pass on copies alone, so count the launches
-/// and the ones that saw a shared store rather than trusting the results. One
-/// reader also starts a nested worker, which copies its store from the shared
-/// snapshot: the path that hung while the snapshot used WAL.
-let testsThatOnlyReadRunOnce =
-  instanceTest "package tests that only read share the store" (fun state ->
+/// A `dark test run` on a store that is not a layer makes one snapshot of it, and every worker's
+/// store, a writer's and a nested worker's too, is a layer over that one file: each launches once.
+/// The run's own store is never linked to or marked a layer.
+let testsShareOneSnapshot =
+  ownStoreTest "package tests share one snapshot of a store of its own" (fun state ->
     task {
       if LibExecution.HostPosix.isPosix then
         do! start state
@@ -1026,13 +956,14 @@ test writer =
   Stdlib.Test.expect(Darklang.LanguageTools.LocalStore.configGet("test.writer-witness") == Stdlib.Option.Option.Some("written"), "write lost")
 """
         )
-        do! run state [ "module"; "Tests.Readers"; source ]
+        do! run state [ "import"; source; "Tests.Readers" ]
         do! run state [ "permissions"; "clear" ]
         let quote (value : string) = "'" + value.Replace("'", "'\"'\"'") + "'"
         let launches =
           System.IO.Directory
             .CreateDirectory(System.IO.Path.Combine(instance.dir, "launches"))
             .FullName
+        let own = System.IO.Path.Combine(instance.dir, "data.db")
         let wrapper = System.IO.Path.Combine(instance.dir, "worker-counter")
         writeExecutableScript
           wrapper
@@ -1040,49 +971,52 @@ test writer =
            + quote wrapper
            + "\nfor arg in \"$@\"; do\n"
            + "  if [ \"$arg\" = \"${HOME}/request.bin\" ]; then\n"
+           + "    stat -c %i "
+           + quote own
+           + " > "
+           + quote launches
+           + "/own\n"
+           + "    store=\"${HOME}/.darklang/data.db\"\n"
+           + "    if [ -e \"$store-layer\" ]; then stat -c %i \"$store\" > "
+           + quote launches
+           + "/layer-$$; fi\n"
            + "    touch "
            + quote launches
            + "/launched-$$\n"
-           + "    if [ -L \"${HOME}/.darklang/data.db\" ]; then touch "
-           + quote launches
-           + "/shared-$$; fi\n"
            + "  fi\ndone\nexec "
            + quote (System.IO.Path.GetFullPath instance.cli)
            + " \"$@\"\n")
         let! output, code =
           runCliWithStatus
             (Instance { instance with cli = wrapper })
-            [ "test"; "run"; "--force"; "Tests.Readers" ]
+            [ "test"; "run"; "--force"; "--verbose"; "Tests.Readers" ]
         Expect.equal code 0 $"the run succeeds: {output}"
         Expect.stringContains
           output
           "5 passed, 0 failed; 5 ran, 0 cached"
           "every test passes"
-        let count pattern = System.IO.Directory.GetFiles(launches, pattern).Length
-        // Root can't share (it ignores read-only files), so there nothing reruns.
-        if LibExecution.HostPosix.getuid () <> 0u then
-          Expect.stringContains
-            output
-            "Tests.Readers.writer (reran on a copy)"
-            $"the writer reran: {output}"
-          Expect.stringContains
-            output
-            "; 1 wrote to the store and reran on a copy"
-            $"only the writer reran: {output}"
-          Expect.equal
-            (count "launched-*")
-            7
-            "one worker per reader, one for the nested run, two for the writer"
-          Expect.equal
-            (count "shared-*")
-            5
-            "every reader and the writer's first attempt saw the shared store"
-        else
-          Expect.isFalse (output.Contains "reran") $"nothing reran: {output}"
-          Expect.equal
-            (count "launched-*")
-            6
-            "one worker per test and the nested run"
+        let files pattern = System.IO.Directory.GetFiles(launches, pattern)
+        Expect.equal
+          (files "launched-*").Length
+          6
+          "one worker per test and one for the nested run"
+        let inodes =
+          files "layer-*"
+          |> Array.map (fun f -> System.IO.File.ReadAllText(f).Trim())
+        Expect.equal inodes.Length 6 "every worker's store is a layer"
+        Expect.equal
+          (Array.distinct inodes).Length
+          1
+          $"every layer links to one file: {inodes}"
+        Expect.isFalse
+          (System.IO.File.Exists(own + "-layer"))
+          "the run's own store is not marked a layer"
+        Expect.notEqual
+          (System.IO.File
+            .ReadAllText(System.IO.Path.Combine(launches, "own"))
+            .Trim())
+          inodes[0]
+          "the layers link to a snapshot, not to the run's own store"
     })
 
 let packageTestsRequireRun =
@@ -1099,7 +1033,7 @@ let packageTestsRequireRun =
           [ "test"; "--force" ]
           [ "test"; "--jobs"; "2" ] ] do
         let! output, code = runCliWithStatus state args
-        Expect.equal code 1 "running tests requires the run subcommand"
+        Expect.equal code 2 "running tests requires the run subcommand"
         Expect.isFalse
           (output.Contains "Running:")
           "invalid commands start no tests"
@@ -1122,7 +1056,10 @@ let packageTestJobsRejectInvalidCounts =
           [ "--jobs"; "no" ]
           [ "--jobs=0" ] ] do
         let! output, code = runCliWithStatus state ("test" :: "run" :: args)
-        Expect.equal code 1 "invalid limits fail the command"
+        Expect.equal
+          code
+          (if args = [ "--jobs" ] then 2 else 1)
+          "invalid limits fail the command"
         Expect.stringContains
           output
           (if args = [ "--jobs" ] then
@@ -1199,7 +1136,7 @@ test expected =
   (if Stdlib.Cli.Sys.isTerminal(0) then 2 else 1) / 0 => raises "Cannot divide by 0"
 """
           )
-          do! run state [ "module"; "Tests.WorkerExit"; file ]
+          do! run state [ "import"; file; "Tests.WorkerExit" ]
           do!
             exits
               state
@@ -1306,7 +1243,7 @@ test isolated =
           do!
             exits
               state
-              [ "module"; "Tests.PermissionUse"; sourceFile ]
+              [ "import"; sourceFile; "Tests.PermissionUse" ]
               0L
               "author functions and their tests"
         finally
@@ -1365,7 +1302,7 @@ let processDenialOffersAnyArguments =
       try
         System.IO.File.WriteAllText(
           sourceFile,
-          "let go(): Int64 =\n"
+          "let go(): UInt8 =\n"
           + "  match Stdlib.Cli.Process.run(\"/bin/echo\", [ \"$(printf injected)\" ]) with\n"
           + "  | Ok(out) -> out.exitCode\n"
           + "  | Error(_) -> 1\n"
@@ -1373,7 +1310,7 @@ let processDenialOffersAnyArguments =
         do!
           exits
             state
-            [ "module"; "Tests.ProcDeny"; sourceFile ]
+            [ "import"; sourceFile; "Tests.ProcDeny" ]
             0L
             "author the runner"
         let call = [ "eval"; "Tests.ProcDeny.go()" ]
@@ -1424,7 +1361,7 @@ let readToo(path: String): String =
         do!
           exits
             state
-            [ "module"; "Tests.FdRead"; sourceFile ]
+            [ "import"; sourceFile; "Tests.FdRead" ]
             0L
             "author the readers"
         let call name = [ "eval"; $"Tests.FdRead.{name}(\"{file}\")" ]
@@ -1489,7 +1426,7 @@ let sub(x: Int64, y: Int64): Int64 = x - y
         do!
           exits
             state
-            [ "module"; "Tests.RunFn"; sourceFile ]
+            [ "import"; sourceFile; "Tests.RunFn" ]
             0L
             "author the program"
         do!
@@ -2323,9 +2260,8 @@ let tests : List<Test> =
     testAddAuthorsATest
     testRunUsesOneStartingStore
     isolatedTestDeclarations
-    entryPointOverrideIsForOneInvocation
     packageTestsRespectParallelLimit
-    testsThatOnlyReadRunOnce
+    testsShareOneSnapshot
     packageTestsRequireRun
     packageTestJobsRejectInvalidCounts
     pureTestsRunInProcess

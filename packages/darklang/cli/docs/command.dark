@@ -32,15 +32,23 @@ module Topics =
           description = "AI agent guide - start here"
           aliases = [ "ai", "agent" ]
           context = "cli"
-          content = Docs.ForAI.content
+          content = ForAI.content
           subtopics = forAISubtopics() }
 
       DocTopic
         { name = "scripts"
           description = "Run .dark files"
-          aliases = [ "script", "run-script", "run" ]
+          aliases = [ "script", "run-script", "run", "alias", "aliases" ]
           context = "cli"
-          content = Docs.Scripts.content
+          content = Scripts.content
+          subtopics = [] }
+
+      DocTopic
+        { name = "compile"
+          description = "Native executables of package fns"
+          aliases = [ "darkc", "executables" ]
+          context = "cli"
+          content = Compile.content
           subtopics = [] }
 
       DocTopic
@@ -48,7 +56,7 @@ module Topics =
           description = "Language syntax reference"
           aliases = [ "lang" ]
           context = "general"
-          content = Docs.Syntax.content
+          content = Syntax.content
           subtopics = [] }
 
       DocTopic
@@ -56,7 +64,7 @@ module Topics =
           description = "Type system overview"
           aliases = []
           context = "general"
-          content = Docs.Types.content
+          content = Types.content
           subtopics = [] }
 
       DocTopic
@@ -64,7 +72,7 @@ module Topics =
           description = "Record types deep dive"
           aliases = []
           context = "general"
-          content = Docs.Records.content
+          content = Records.content
           subtopics = [] }
 
       DocTopic
@@ -72,7 +80,7 @@ module Topics =
           description = "Enums/unions deep dive"
           aliases = [ "unions" ]
           context = "general"
-          content = Docs.Enums.content
+          content = Enums.content
           subtopics = [] }
 
       DocTopic
@@ -80,7 +88,7 @@ module Topics =
           description = "Match expressions"
           aliases = [ "match", "patterns" ]
           context = "general"
-          content = Docs.PatternMatching.content
+          content = PatternMatching.content
           subtopics = [] }
 
       DocTopic
@@ -88,7 +96,7 @@ module Topics =
           description = "Functions and lambdas"
           aliases = [ "fn", "fns" ]
           context = "general"
-          content = Docs.Functions.content
+          content = Functions.content
           subtopics = [] }
 
       DocTopic
@@ -96,7 +104,7 @@ module Topics =
           description = "Traits: declare, implement, call, bound; the operators are traits"
           aliases = [ "trait", "impl", "impls" ]
           context = "general"
-          content = Docs.Traits.content
+          content = Traits.content
           subtopics = [] }
 
       DocTopic
@@ -104,7 +112,7 @@ module Topics =
           description = "Operators reference"
           aliases = [ "ops" ]
           context = "general"
-          content = Docs.Operators.content
+          content = Operators.content
           subtopics = [] }
 
       DocTopic
@@ -112,7 +120,7 @@ module Topics =
           description = "String escapes: what a backslash means in a string or char"
           aliases = [ "escape", "string-escapes" ]
           context = "general"
-          content = Docs.Escapes.content
+          content = Escapes.content
           subtopics = [] }
 
       DocTopic
@@ -120,7 +128,7 @@ module Topics =
           description = "Live: Stdlib module overview (counts + drill-in hints)"
           aliases = [ "lib" ]
           context = "cli"
-          content = Docs.Stdlib.content
+          content = Stdlib.content
           subtopics = [] }
 
       DocTopic
@@ -128,17 +136,17 @@ module Topics =
           description = "CLI commands reference"
           aliases = [ "commands" ]
           context = "cli"
-          content = Docs.CLI.content
+          content = CLI.content
           subtopics = [] }
 
       DocTopic
-        // Not internal: `Stdlib.Cli.Tui` is shipped, and anyone building a full-screen app in
-        // Dark reads this to find out how a view, a frame and a session fit together.
-        { name = "terminal-ui"
+        { // Not internal: `Stdlib.Cli.Tui` is shipped, and anyone building a full-screen app in
+          // Dark reads this to find out how a view, a frame and a session fit together.
+          name = "terminal-ui"
           description = "How the CLI draws: the Tui layer, and why it doesn't flicker"
           aliases = [ "tui" ]
           context = "cli"
-          content = Docs.TerminalUI.content
+          content = TerminalUI.content
           subtopics = [] }
 
       DocTopic
@@ -146,7 +154,7 @@ module Topics =
           description = "Common errors and fixes"
           aliases = []
           context = "general"
-          content = Docs.Errors.content
+          content = Errors.content
           subtopics = [] }
 
       DocTopic
@@ -154,7 +162,7 @@ module Topics =
           description = "HTTP client guide: requests, responses, middleware"
           aliases = [ "client", "middleware" ]
           context = "general"
-          content = Docs.HttpClient.content
+          content = HttpClient.content
           subtopics = [] }
 
       DocTopic
@@ -162,7 +170,7 @@ module Topics =
           description = "HTTP server guide"
           aliases = [ "http", "server" ]
           context = "general"
-          content = Docs.HttpServer.content
+          content = HttpServer.content
           subtopics = [] }
 
       DocTopic
@@ -170,16 +178,9 @@ module Topics =
           description =
             "Things run at once, and what they did: await, Exec, ps, and reading a run back through your code"
           aliases =
-            [ "ps"
-              "traces"
-              "await"
-              "async"
-              "concurrency"
-              "spawn"
-              "resume"
-              "scheduler" ]
+            [ "ps", "traces", "await", "async", "concurrency", "spawn", "resume", "scheduler" ]
           context = "general"
-          content = Docs.Processes.content
+          content = Processes.content
           subtopics = [] }
 
       DocTopic
@@ -187,7 +188,7 @@ module Topics =
           description = "Running things follow your edits: live views, a live serve, live values"
           aliases = [ "views", "live-values" ]
           context = "general"
-          content = Docs.Live.content
+          content = Live.content
           subtopics = [] }
 
       DocTopic
@@ -195,9 +196,8 @@ module Topics =
           description = "Package system"
           aliases = []
           context = "general"
-          content = Docs.Packages.content
+          content = Packages.content
           subtopics = [] }
-
 
       DocTopic
         { name = "scm"
@@ -222,7 +222,7 @@ module Topics =
               // order, so adding it here would be a silent no-op rather than an ambiguity anyone notices.
               "undo" ]
           context = "cli"
-          content = Docs.SCM.content
+          content = SCM.content
           subtopics = [] }
 
       DocTopic
@@ -230,7 +230,7 @@ module Topics =
           description = "Mark package items as deprecated"
           aliases = [ "deprecate", "delete" ]
           context = "cli"
-          content = Docs.Deprecation.content
+          content = Deprecation.content
           subtopics = [] }
 
       // `signatures` is a *live* topic: rendered by querying the package DB
@@ -242,7 +242,7 @@ module Topics =
           description = "Live: stdlib fns + signatures (drill-in for `docs stdlib`)"
           aliases = [ "sigs", "api" ]
           context = "cli"
-          content = fun () -> "Run `docs signatures` to render. See `docs signatures --help`."
+          content = (fun () -> "Run `docs signatures` to render. See `docs signatures --help`.")
           subtopics = [] } ]
 
 
@@ -302,7 +302,7 @@ module Topics =
     let lowerName = Stdlib.String.toLowercase(name)
     match Stdlib.List.findFirst(topics, fun t ->
             Stdlib.String.toLowercase(t.name) == lowerName) with
-    | Some(t) -> Option.Some(t)
+    | Some(t) -> Some(t)
     | None ->
       topics
       |> Stdlib.List.findFirst(fun t ->
@@ -317,17 +317,17 @@ module Topics =
 
 
   let findTopic(name: String): Option<DocTopic> =
-    let topics = allTopics()
-    let lowerName = Stdlib.String.toLowercase(name)
-    let byName =
-      topics |> Stdlib.List.findFirst(fun t -> Stdlib.String.toLowercase(t.name) == lowerName)
+    findIn(allTopics(), name)
 
-    match byName with
-    | Some(t) -> Option.Some(t)
-    | None ->
+
+  /// The names and aliases in <param topics> nearest <param name>, which is none of them.
+  let near(topics: List<DocTopic>, name: String): List<String> =
+    let names =
       topics
-      |> Stdlib.List.findFirst(fun t ->
-        t.aliases |> Stdlib.List.any(fun a -> Stdlib.String.toLowercase(a) == lowerName))
+      |> Stdlib.List.map(fun t -> Stdlib.List.prepend(t.aliases, t.name))
+      |> Stdlib.List.flatten
+
+    LanguageTools.Suggest.near(name, names, [])
 
 
   /// A topic printed from its text, so it can be read together with others.
@@ -335,7 +335,7 @@ module Topics =
   let findStaticTopic(name: String): Option<DocTopic> =
     let live = [ "signatures", "sigs", "api" ]
     if Stdlib.List.contains(live, Stdlib.String.toLowercase(name)) then
-      Option.None
+      None
     else
       findTopic(name)
 
@@ -374,12 +374,25 @@ module Topics =
 let dispatchLive(state: AppState, name: String, rest: List<String>): Option<AppState> =
   let lower = Stdlib.String.toLowercase(name)
   match lower with
-  | "signatures" -> Option.Some(Packages.Signatures.execute(state, rest))
-  | "sigs" -> Option.Some(Packages.Signatures.execute(state, rest))
-  | "api" -> Option.Some(Packages.Signatures.execute(state, rest))
-  | "stdlib" -> Option.Some(StdlibOverview.execute(state, rest))
-  | "lib" -> Option.Some(StdlibOverview.execute(state, rest))
-  | _ -> Option.None
+  | "signatures" -> Some(Packages.Signatures.execute(state, rest))
+  | "sigs" -> Some(Packages.Signatures.execute(state, rest))
+  | "api" -> Some(Packages.Signatures.execute(state, rest))
+  | "stdlib" -> Some(StdlibOverview.execute(state, rest))
+  | "lib" -> Some(StdlibOverview.execute(state, rest))
+  | _ -> None
+
+
+/// ". Did you mean …?" for the <param names> that are none of <param topics>, or "".
+let nearHint(topics: List<Topics.DocTopic>, names: List<String>): String =
+  let near =
+    names
+    |> Stdlib.List.map(fun n -> Topics.near(topics, n))
+    |> Stdlib.List.flatten
+    |> Stdlib.List.unique
+
+  match Accepts.nearHint(near) with
+  | "" -> ""
+  | hint -> "." + hint
 
 
 let execute(state: AppState, args: List<String>): AppState =
@@ -405,18 +418,18 @@ let execute(state: AppState, args: List<String>): AppState =
             rest
             |> Stdlib.List.map(fun name ->
               match Topics.findIn(topic.subtopics, name) with
-              | Some(sub) -> (name, Option.Some((true, sub)))
+              | Some(sub) -> (name, Some((true, sub)))
               | None ->
                 match Topics.findStaticTopic(name) with
-                | Some(other) -> (name, Option.Some((false, other)))
-                | None -> (name, Option.None))
+                | Some(other) -> (name, Some((false, other)))
+                | None -> (name, None))
 
           let unknown =
             pages
             |> Stdlib.List.filterMap(fun((name, page)) ->
               match page with
-              | Some(_) -> Option.None
-              | None -> Option.Some(name))
+              | Some(_) -> None
+              | None -> Some(name))
 
           match unknown with
           | [] ->
@@ -443,13 +456,15 @@ let execute(state: AppState, args: List<String>): AppState =
             match topic.subtopics with
             | [] ->
               let noun = if plural then "topics" else "topic"
-              Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.error($"Unknown {noun}: {names}"))
+              let hint = nearHint(Topics.allTopics(), unknown)
+              Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.error($"Unknown {noun}: {names}{hint}"))
               Stdlib.printErrorLine("")
               Stdlib.printErrorLine(Topics.formatTopicList())
             | _ ->
               let noun = if plural then "parts" else "part"
+              let hint = nearHint(Stdlib.List.concat(topic.subtopics, Topics.allTopics()), unknown)
               Stdlib.printErrorLine(
-                Stdlib.Cli.UI.Colors.error($"Unknown {noun} of docs {topic.name}: {names}"))
+                Stdlib.Cli.UI.Colors.error($"Unknown {noun} of docs {topic.name}: {names}{hint}"))
 
               Stdlib.printErrorLine("")
 
@@ -459,7 +474,8 @@ let execute(state: AppState, args: List<String>): AppState =
 
             failed(state)
       | None ->
-        Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.error($"Unknown topic: {topicName}"))
+        let hint = nearHint(Topics.allTopics(), [ topicName ])
+        Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.error($"Unknown topic: {topicName}{hint}"))
         Stdlib.printErrorLine("")
         Stdlib.printErrorLine(Topics.formatTopicList())
         failed(state)

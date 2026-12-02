@@ -81,14 +81,15 @@ let preflight
                | _ -> None))
         ),
         true
-      | PT.EInt64(_, n) -> Known.Number n, true
+      | PT.EInt64(_, n)
+      | PT.EInt64Suffixed(_, n) -> Known.Number n, true
       | PT.EBool(_, b) -> Known.Bool b, true
       | PT.EUnit _ -> Known.Unit, true
       | PT.EArg(_, index) ->
         List.tryItem index args |> Option.defaultValue Known.Unknown, true
       | PT.EVariable(_, name) ->
         Map.tryFind name env |> Option.defaultValue Known.Unknown, true
-      | PT.ELet(_, pattern, value, body) ->
+      | PT.ELet(_, pattern, _, value, body) ->
         let value, continues = walk entry stack env args value
         if not continues then
           Known.Unknown, false

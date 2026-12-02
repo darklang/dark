@@ -41,8 +41,8 @@ case "${1:-}" in
   --find)   exec python3.12 scripts/testing/_test-explorer.py find "${@:2}" ;;
 esac
 
-# --split runs the sequenced tests in a second process alongside the parallel ones. A
-# filter could leave either half empty, so it is whole-suite only.
+# --split runs the sequenced tests in processes of their own alongside the parallel ones. A
+# filter could leave one of them empty, so it is whole-suite only.
 if [[ "$SPLIT" == "true" && "$FILTERED" == "true" ]]; then
   echo "--split runs the whole suite; it does not take a filter, --shard or --kind." >&2
   exit 1
@@ -88,8 +88,9 @@ if [[ "$FILTERED" != "true" && "$LISTING" != "true" ]]; then
 fi
 
 # Anything still running is a leftover from a crashed run: the lock above means no
-# live run of our own.
+# live run of our own. So are its CLI instances (Tests.CliInstance).
 killall -9 Tests 2>/dev/null || true
+rm -rf "${TMPDIR:-/tmp}"/dark-cli-instances-*
 
 if [[ "$PUBLISHED" == "true" ]]; then
   EXE=Build/out/Tests/Release/net11.0/publish/Tests
@@ -126,8 +127,18 @@ fi
 
 LOGS="${HOME}/.darklang/logs"
 
+# A whole run ends with what it wrote and how full it got /tmp.
+MEASURED=false
+if [[ "$FILTERED" != "true" && "$LISTING" != "true" ]]; then
+  MEASURED=true
+  # shellcheck source=scripts/testing/_disk-use
+  . scripts/testing/_disk-use
+  disk_use_start "$LOGS/disk-use"
+fi
+
 grey="\033[1;30m"
 reset="\033[0m"
+if [[ -n "${NO_COLOR:-}" || ! -t 1 ]]; then grey=""; reset=""; fi
 
 
 # Delete the database file before running tests.
@@ -140,23 +151,8 @@ DB_PATH="${HOME}/.darklang/${DARK_CONFIG_DB_NAME}"
 echo -e "Deleting database file ${grey}(${DB_PATH})${reset}"
 rm -f "$DB_PATH" "$DB_PATH-wal" "$DB_PATH-shm"
 
-# Outside CI, the freshly reloaded store is kept, keyed on everything it is made from, and a
-# later run with the same inputs copies it instead of spending two minutes rebuilding it.
-# Editing only F# tests changes none of these.
-KEPT=""
 if [[ ! -v CI && "${DARK_CONFIG_PACKAGES_SOURCE:-disk}" == "disk" ]]; then
-  KEY=$(
-    { find "backend/$(dirname "$LOCALEXEC")" -maxdepth 1 -type f
-      find packages backend/migrations -type f
-      echo backend/src/LibExecution/package-ref-hashes.txt
-    } | sort | xargs -d '\n' sha256sum | sha256sum | cut -c1-16
-  )
-  KEPT="${HOME}/.darklang/test-store-cache/$KEY.db"
-fi
-
-if [[ -f "$KEPT" ]]; then
-  echo -e "Copying the kept test store ${grey}($KEPT)${reset}"
-  cp "$KEPT" "$DB_PATH"
+  scripts/testing/_test-store $PUBLISHED_FLAG "$DB_PATH"
 else
   # Run the migrations before the other servers start
   echo -e "Running migrations ${grey}($LOGS/test-migrations.log)${reset}"
@@ -164,13 +160,6 @@ else
     DARK_CONFIG_TELEMETRY_EXPORTER=none \
     "${LOCALEXEC}" migrations run > "$LOGS/test-migrations.log" 2>&1
   cd ..
-
-  # Most of a reload is checking trait calls, and the dev store has already checked most of
-  # them. Its cache is keyed on the build and the body, so a stale entry is never used.
-  if [[ -n "$KEPT" ]]; then
-    sqlite3 -cmd '.timeout 10000' "$DB_PATH" "ATTACH '${HOME}/.darklang/data.db' AS dev;
-      INSERT INTO trait_call_resolutions SELECT * FROM dev.trait_call_resolutions;"
-  fi
 
   if [[ "${DARK_CONFIG_PACKAGES_SOURCE:-disk}" == "seed" ]]; then
     # Seed mode: copy seed as test DB, Tests exe auto-grows on startup
@@ -180,29 +169,14 @@ else
       cp "$SEED_PATH" "$DB_PATH"
     else
       echo "ERROR: No seed.db found at $SEED_PATH"
-      echo "Run: ./scripts/run-cli export-seed /home/dark/app/rundir/seed.db"
-      echo "Or:  ./scripts/fetch-seed"
+      echo "Run: ./scripts/run-local-exec export-seed /home/dark/app/rundir/seed.db"
       exit 1
     fi
   else
     # Disk mode: reload packages from .dark files.
     #  Migrations already ran inline above
-    if [[ -v CI ]]; then
-      echo "Reloading packages"
-      ./scripts/build/reload-packages $PUBLISHED_FLAG
-    else
-      echo "Reloading packages"
-      ./scripts/build/reload-packages --test $PUBLISHED_FLAG
-    fi
-  fi
-
-  if [[ -n "$KEPT" ]]; then
-    # Through SQLite rather than cp, which could miss writes still in the WAL. Only the
-    # latest store is kept.
-    rm -rf "$(dirname "$KEPT")"
-    mkdir -p "$(dirname "$KEPT")"
-    sqlite3 "$DB_PATH" ".backup '$KEPT.tmp'"
-    mv "$KEPT.tmp" "$KEPT"
+    echo "Reloading packages"
+    ./scripts/build/reload-packages $PUBLISHED_FLAG
   fi
 fi
 
@@ -280,13 +254,17 @@ src.backup(dst)' "$DB_PATH" "$home/.darklang/${DARK_CONFIG_DB_NAME}"
 }
 
 if [[ "$SPLIT" == "true" ]]; then
-  # Two shares, whole groups each, as even as the groups allow: the sequenced tests in one
-  # process ran well past the parallel ones. These groups take about half of the sequenced
-  # time (on CI: OpsProjections 30s, PackageTests 28s, scheduler 17s, spread 6s); rebalance
-  # here when the timings move. Keep CliTraces and CliTraceVerbs together, in that order.
-  SEQ_SECOND_SHARE=PackageTests,OpsProjections,scheduler,spread
-  start_sequenced sequenced 1 --skip-groups "$SEQ_SECOND_SHARE"
+  # Three shares, whole groups each, as even as the groups allow: the sequenced tests in one
+  # process ran well past the parallel ones. The second share's groups take about half of the
+  # rest (on CI: OpsProjections 30s, PackageTests 28s, scheduler 17s). spread has a share of
+  # its own: on a Debug build it is about 100s, each case forcing work onto every core.
+  # Rebalance here when the timings move. Keep CliTraces and CliTraceVerbs together, in that
+  # order.
+  SEQ_SECOND_SHARE=PackageTests,OpsProjections,scheduler
+  SEQ_THIRD_SHARE=spread
+  start_sequenced sequenced 1 --skip-groups "$SEQ_SECOND_SHARE,$SEQ_THIRD_SHARE"
   start_sequenced sequenced-2 2 --only-groups "$SEQ_SECOND_SHARE"
+  start_sequenced sequenced-3 3 --only-groups "$SEQ_THIRD_SHARE"
   EXPECTO_ARGS+=(--kind parallel)
 fi
 
@@ -312,6 +290,7 @@ fi
 set -e
 
 kill "${HEARTBEAT_PID:-}" 2>/dev/null || true
+if [[ "$MEASURED" == "true" ]]; then disk_use_report fsharp-tests "$LOGS/disk-use"; fi
 
 # Expecto reports a filter that matched nothing as "0 tests run - Success!" and exits
 # 0, which is the worst answer available: you believe you ran a suite you didn't.

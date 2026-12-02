@@ -37,5 +37,5 @@ let content(): String =
   1. Simplify expression
   2. Use eval to test pieces
   3. Check the logs in ~/.darklang/logs/: cli.log has the errors that ended a
-     command, host-audit.jsonl each file, network, environment and process
-     access, and telemetry.jsonl timings when DARK_TELEMETRY=1 is set"""
+     command, host-audit.jsonl each denied or failed file, network,
+     environment and process access, and telemetry.jsonl timings when DARK_TELEMETRY=1 is set"""

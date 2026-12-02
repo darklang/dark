@@ -2,10 +2,10 @@ module Darklang.Cli.Packages.Traversal
 
 // Path segment type for navigation
 type PathSegment =
-  | Root           // Go to root (/)
-  | Here           // Stay here (.)
-  | Up             // Go up one level (..)
-  | Into(String) // Go into a named entity/module
+  | Root  // Go to root (/)
+  | Here  // Stay here (.)
+  | Up  // Go up one level (..)
+  | Into(String)  // Go into a named entity/module
 
 
 let parsePath(pathStr: String): List<PathSegment> =
@@ -64,16 +64,16 @@ let applySegment(
   segment: PathSegment)
   : Result<PackageLocation, String> =
   match segment with
-  | Root -> Result.Ok(PackageLocation.Module([]))
-  | Here -> Result.Ok(location)
+  | Root -> Ok(PackageLocation.Module([]))
+  | Here -> Ok(location)
   | Up ->
     match location with
-    | Module([]) -> Result.Error("Already at root - cannot go to parent")
+    | Module([]) -> Error("Already at root - cannot go to parent")
     | Module(modules) ->
       let newModules = Stdlib.List.dropLast(modules)
-      Result.Ok(PackageLocation.Module(newModules))
+      Ok(PackageLocation.Module(newModules))
     // An item's parent is the module it lives in.
-    | item -> Result.Ok(PackageLocation.Module(modulePathOf(item)))
+    | item -> Ok(PackageLocation.Module(modulePathOf(item)))
   | Into(name) ->
     let currentPath = getCurrentModulePath(location)
     resolveEntity(branchId, currentPath, name)
@@ -85,7 +85,7 @@ let resolveEntity(
   basePath: List<String>,
   name: String)
   : Result<PackageLocation, String> =
-  let (resolved, _implsInside) = resolveEntityKnowing(branchId, basePath, name, Option.None)
+  let (resolved, _implsInside) = resolveEntityKnowing(branchId, basePath, name, None)
   resolved
 
 
@@ -97,8 +97,8 @@ let resolveEntityKnowing(
   branchId: Uuid,
   basePath: List<String>,
   name: String,
-  implsInBase: Stdlib.Option.Option<List<String>>)
-  : (Stdlib.Result.Result<PackageLocation, String> * List<String>) =
+  implsInBase: Option<List<String>>)
+  : (Result<PackageLocation, String> * List<String>) =
   // First see if it's a module. Names and hashes only: whether anything is under `basePath.name`
   // is the whole question, and materializing every definition there as a Dark value to ask it was
   // most of what `ls` and `view` spent.
@@ -133,47 +133,44 @@ let resolveEntityKnowing(
   let implHere =
     if worthSearching then
       match (Query.searchExactImpl(branchId, basePath, name)).impls with
-      | [item, ...] -> Stdlib.Option.Option.Some(item.location)
-      | [] -> Stdlib.Option.Option.None
+      | [item, ...] -> Some(item.location)
+      | [] -> None
     else
-      Stdlib.Option.Option.None
+      None
 
   let resolved =
     match implHere with
-    | Some(loc) -> Stdlib.Result.Result.Ok(PackageLocation.Impl(loc))
+    | Some(loc) -> Ok(PackageLocation.Impl(loc))
     | None ->
+      if isAModule then
+        Ok(PackageLocation.Module(modulePath))
+      // Not a module -- check if it's a type/value/fn
+      else
+        let entityResults = Query.searchExactMatch(branchId, basePath, name)
 
-    if isAModule then
-      Stdlib.Result.Result.Ok(PackageLocation.Module(modulePath))
-    // Not a module -- check if it's a type/value/fn
-    else
-      let entityResults = Query.searchExactMatch(branchId, basePath, name)
-
-      // Access lists directly to avoid type parameter loss
-      match entityResults.types with
-      | [item, ...] -> Stdlib.Result.Result.Ok(PackageLocation.Type(item.location))
-      | [] ->
-        match entityResults.fns with
-        | [item, ...] -> Stdlib.Result.Result.Ok(PackageLocation.Function(item.location))
+        // Access lists directly to avoid type parameter loss
+        match entityResults.types with
+        | [item, ...] -> Ok(PackageLocation.Type(item.location))
         | [] ->
-          match entityResults.values with
-          | [item, ...] -> Stdlib.Result.Result.Ok(PackageLocation.Value(item.location))
+          match entityResults.fns with
+          | [item, ...] -> Ok(PackageLocation.Function(item.location))
           | [] ->
-            match entityResults.traits with
-            | [item, ...] -> Stdlib.Result.Result.Ok(PackageLocation.Trait(item.location))
+            match entityResults.values with
+            | [item, ...] -> Ok(PackageLocation.Value(item.location))
             | [] ->
-              match entityResults.impls with
-              | [item, ...] -> Stdlib.Result.Result.Ok(PackageLocation.Impl(item.location))
+              match entityResults.traits with
+              | [item, ...] -> Ok(PackageLocation.Trait(item.location))
               | [] ->
-                match entityResults.tests with
-                | [item, ...] -> Stdlib.Result.Result.Ok(PackageLocation.Test(item.location))
+                match entityResults.impls with
+                | [item, ...] -> Ok(PackageLocation.Impl(item.location))
                 | [] ->
-                  // The path, not just "Not found": that same sentence otherwise covers a
-                  // typo, an unauthored name, and a path resolved from somewhere unexpected.
-                  let looked =
-                    Stdlib.String.join(Stdlib.List.append(basePath, name), ".")
-
-                  Stdlib.Result.Result.Error($"Not found: {looked}")
+                  match entityResults.tests with
+                  | [item, ...] -> Ok(PackageLocation.Test(item.location))
+                  | [] ->
+                    // The path, not just "Not found": that same sentence otherwise covers a
+                    // typo, an unauthored name, and a path resolved from somewhere unexpected.
+                    let looked = Stdlib.String.join(Stdlib.List.append(basePath, name), ".")
+                    Error($"Not found: {looked}")
 
   (resolved, implsInside)
 
@@ -187,22 +184,22 @@ let applyPath(
   // stored directly in it, which answer the next segment's "is this an implementation?".
   let (result, _listed) =
     segments
-    |> Stdlib.List.fold((Result.Ok(start), Option.None), fun(acc, segment) ->
+    |> Stdlib.List.fold((Ok(start), None), fun(acc, segment) ->
       let (accResult, listed) = acc
       match accResult with
-      | Error(e) -> (Result.Error(e), Option.None)
+      | Error(e) -> (Error(e), None)
       | Ok(loc) ->
         match segment with
         | Into(name) ->
           let basePath = getCurrentModulePath(loc)
           let implsInBase =
             match listed with
-            | Some((path, names)) -> if path == basePath then Option.Some(names) else Option.None
-            | None -> Option.None
+            | Some((path, names)) -> if path == basePath then Some(names) else None
+            | None -> None
 
           let (resolved, implsInside) = resolveEntityKnowing(branchId, basePath, name, implsInBase)
-          (resolved, Option.Some((Stdlib.List.append(basePath, name), implsInside)))
-        | _ -> (applySegment(branchId, loc, segment), Option.None))
+          (resolved, Some((Stdlib.List.append(basePath, name), implsInside)))
+        | _ -> (applySegment(branchId, loc, segment), None))
 
   result
 
@@ -235,8 +232,8 @@ let searchModulesByPrefix(branchId: Uuid, prefixText: String): List<String> =
     | Some(pair) ->
       let (idx, _) = pair
       // Return path up to and including the matching segment
-      Option.Some(Stdlib.List.take(modulePath, idx + 1))
-    | None -> Option.None)
+      Some(Stdlib.List.take(modulePath, idx + 1))
+    | None -> None)
   |> Stdlib.List.unique
   |> Stdlib.List.sort
   |> Stdlib.List.map(fun path -> Stdlib.String.join(path, "."))
@@ -328,7 +325,7 @@ let completePartialPath(
   | [Into(fuzzyPart), ...exactSegmentsReversed] ->
     // Navigate to exact path, then fuzzy search
     let exactSegments = Stdlib.List.reverse(exactSegmentsReversed)
-    match applyPath(branchId, start, exactSegments) with
+    match applyPathFrom(branchId, start, exactSegments) with
     | Error(_) -> []
     | Ok(contextLocation) ->
       let completionItems = getAvailableItems(branchId, contextLocation, fuzzyPart)
@@ -363,11 +360,66 @@ let completePartialPath(
     []
 
 
-// Main traverse function
+/// Whether <param name> is an owner: something at the root, or `Stdlib`, which stands for
+/// `Darklang.Stdlib`.
+let isOwner(branchId: Uuid, name: String): Bool =
+  if name == "Stdlib" then
+    true
+  else
+    let (owners, _, _, _, _, _, _) = Query.allDirectDescendantNames(branchId, [])
+    Stdlib.List.contains(owners, name)
+
+
+/// `applyPath`, except that a path starting with an owner is a full name wherever you are.
+/// Relative is the fallback, for a module that happens to share an owner's name.
+let applyPathFrom(
+  branchId: Uuid,
+  start: PackageLocation,
+  segments: List<PathSegment>)
+  : Result<PackageLocation, String> =
+  match start, segments with
+  | Module([]), _ -> applyPath(branchId, start, segments)
+  | _, [Into(first), ...] when isOwner(branchId, first) ->
+    // `Stdlib` from under `Darklang`, so the place found has its full name.
+    let base =
+      if first == "Stdlib" then
+        PackageLocation.Module([ "Darklang" ])
+      else
+        PackageLocation.Module([])
+
+    match applyPath(branchId, base, segments) with
+    | Ok(loc) -> Ok(loc)
+    | Error(e) ->
+      match applyPath(branchId, start, segments) with
+      | Ok(loc) -> Ok(loc)
+      // The miss as typed: from the root, `Stdlib` is not spelled out.
+      | Error(_) ->
+        if first == "Stdlib" then
+          applyPath(branchId, PackageLocation.Module([]), segments)
+        else
+          Error(e)
+  | _ -> applyPath(branchId, start, segments)
+
+
+/// Where <param path> leads from <param start>. A dotted name that leads nowhere says which code
+/// names are near it, the way an unresolved name in code does (<fn Errors.didYouMean>).
 let traverse(
   branchId: Uuid,
   start: PackageLocation,
   path: String)
   : Result<PackageLocation, String> =
-  let segments = parsePath(path)
-  applyPath(branchId, start, segments)
+  match applyPathFrom(branchId, start, parsePath(path)) with
+  | Ok(loc) -> Ok(loc)
+  | Error(e) ->
+    let dotted =
+      Stdlib.Bool.not(Stdlib.String.contains(path, "/") || Stdlib.String.contains(path, ".."))
+
+    let hint =
+      if dotted && Stdlib.String.startsWith(e, "Not found") then
+        Accepts.nearHint(Errors.didYouMean(branchId, Stdlib.String.split(path, ".")))
+      else
+        ""
+
+    match hint with
+    | "" -> Error(e)
+    | hint -> Error(e + "." + hint)

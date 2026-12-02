@@ -73,6 +73,36 @@ let hasEmbeddedResource (resourceName : string) : bool =
   assembly.GetManifestResourceNames() |> Array.contains resourceName
 
 
+/// `dark --write-compiler <target>`, which `dark compile` runs when it has no darkc yet: write
+/// the darkc a release build embeds to <param target>. Exits 2 when this build has none.
+let writeCompiler (target : string) : int =
+  if not (hasEmbeddedResource "darkc.br") then
+    2
+  else
+    let partial = $"{target}.partial-{Guid.NewGuid()}"
+    try
+      try
+        extractBrotliResource "darkc.br" partial
+        File.SetUnixFileMode(
+          partial,
+          UnixFileMode.UserRead
+          ||| UnixFileMode.UserWrite
+          ||| UnixFileMode.UserExecute
+          ||| UnixFileMode.GroupRead
+          ||| UnixFileMode.GroupExecute
+          ||| UnixFileMode.OtherRead
+          ||| UnixFileMode.OtherExecute
+        )
+        // a rename, so a compile started at the same time never runs half a file
+        File.Move(partial, target, true)
+        0
+      with e ->
+        eprintfn $"{e.Message}"
+        1
+    finally
+      if File.Exists partial then File.Delete partial
+
+
 
 /// Copy the store aside before an upgrade changes anything in it, and say where.
 ///
@@ -218,9 +248,7 @@ let private reseedFromEmbedded (dbPath : string) : bool * List<HeldBinding> =
       extractBrotliResource "data.db.br" temp
 
       if File.Exists temp then
-        use conn =
-          new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={dbPath}")
-        conn.Open()
+        use conn = LibDB.Sqlite.openConnection ($"Data Source={dbPath}")
 
         // Whether this seed has anything for this store, asked BEFORE touching it, so the backup
         // below is taken only when the store is actually about to change.
@@ -374,8 +402,7 @@ let private stampTable =
 
 let private storeStamp (dbPath : string) : string option =
   try
-    use conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={dbPath}")
-    conn.Open()
+    use conn = LibDB.Sqlite.openConnection ($"Data Source={dbPath}")
     use cmd = conn.CreateCommand()
     cmd.CommandText <- stampTable
     Telemetry.count "sql.seed"
@@ -391,8 +418,7 @@ let private storeStamp (dbPath : string) : string option =
 
 let private recordStoreStamp (dbPath : string) (build : string) : unit =
   try
-    use conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={dbPath}")
-    conn.Open()
+    use conn = LibDB.Sqlite.openConnection ($"Data Source={dbPath}")
     use cmd = conn.CreateCommand()
     cmd.CommandText <-
       stampTable
@@ -518,9 +544,7 @@ let extract () : Extracted =
         // Record that all existing ops came from the embedded seed. Future upgrades use this
         // record to distinguish bundled ops from the user's own changes.
         try
-          use conn =
-            new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={dbPath}")
-          conn.Open()
+          use conn = LibDB.Sqlite.openConnection ($"Data Source={dbPath}")
           use cmd = conn.CreateCommand()
           cmd.CommandText <-
             "CREATE TABLE IF NOT EXISTS seed_ops (op_id TEXT PRIMARY KEY) WITHOUT ROWID;

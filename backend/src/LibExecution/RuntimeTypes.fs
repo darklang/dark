@@ -556,6 +556,7 @@ type TypeReference =
 
   member this.isConcrete() : bool =
     let rec isConcrete (t : TypeReference) : bool =
+      System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
       match t with
       | TUnit
       | TBool
@@ -1688,6 +1689,9 @@ and LambdaReturnExpectation =
     mutable typeSymbolTable : TypeSymbolTable
     runId : int64
     frameId : uuid
+    /// The depth of that call's frame, so whether it is still running is one lookup in
+    /// `VMState.stackAt`
+    frameDepth : int
     outer : LambdaReturnExpectation voption
   }
 
@@ -2632,13 +2636,6 @@ and [<Struct; CustomEquality; NoComparison>] DvalList =
       List.item index list.front
     else
       Rrb.get (list.start + index - frontCount) list.back
-
-  /// The value at `index`, if there is one.
-  static member tryItem (index : int64) (list : DvalList) : Dval option =
-    if index < 0L || index >= int64 list.count then
-      None
-    else
-      Some(DvalList.item (int index) list)
 
   /// Without the first `n` values.
   static member drop (n : int) (list : DvalList) : DvalList =
@@ -4366,6 +4363,7 @@ module Dval =
         byValue.AddOrUpdate(vt, result)
         result
     | DTuple(first, second, theRest) ->
+      System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
       ValueType.Known(
         KTTuple(toValueType first, toValueType second, List.map toValueType theRest)
       )
@@ -4423,6 +4421,7 @@ module Dval =
   let rec hasValueType (vt : ValueType) (dv : Dval) : bool =
     match dv with
     | DTuple(first, second, theRest) ->
+      System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
       match vt with
       | ValueType.Known(KTTuple(vFirst, vSecond, vRest)) ->
         hasValueType vFirst first
@@ -4462,6 +4461,7 @@ module Dval =
   /// the reflected `Dval` holds Bytes and is itself a key type. See docs/bytes.md.
   /// A NaN is not equal to itself, so it is not a key, nor is a value holding one.
   let rec isUsableDictKey (dv : Dval) : bool =
+    System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
     match dv with
     | DApplicable _
     | DStream _
@@ -4500,6 +4500,7 @@ module Dval =
 
   /// Whether <param dv> is or holds a NaN, looking where a key comparison would.
   let rec private holdsNaN (dv : Dval) : bool =
+    System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
     match dv with
     | DFloat64 f -> System.Double.IsNaN f
     | DFloat32 f -> System.Single.IsNaN f
@@ -4548,6 +4549,7 @@ module Dval =
     let inline same (a : obj) (b : obj) = obj.ReferenceEquals(a, b)
 
     let rec go (dv : Dval) : Dval =
+      System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
       let substituted = f dv
       match substituted with
       | Some dv' -> dv'
@@ -4871,6 +4873,7 @@ module DebugSymbols =
     (instrs : List<Instruction>)
     : struct (List<Instruction> * DebugSymbols) =
     let rec go lambdas (instrs : List<Instruction>) =
+      System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
       stripFrom instrs lambdas (fun lambdas instr ->
         match instr with
         | CreateLambda(createTo, lambda) ->
@@ -5285,15 +5288,17 @@ module Tracing =
       /// returns are the process's own. `noTracing` answers itself.
       forProcess : System.Guid -> Tracing
       /// Hooks for a spread chunk of this process (`Spread`), recording apart until the chunk
-      /// is taken. A chunk performs no effect, so only frames and functions reach them. A
-      /// tracer that keeps either sets its own: `noTracing`'s keeps nothing.
+      /// is taken. A chunk's only effects are store reads, so frames, functions and those reach
+      /// them. A tracer that keeps any sets its own: `noTracing`'s keeps nothing.
       forChunk : unit -> ChunkTrace
     }
 
   /// What a spread chunk records, and `take`, which adds it to the spreading process's trace as
   /// if that process had run it there: given where its frame ids come from and the frame that
-  /// spread. A chunk that is not taken is dropped.
-  and ChunkTrace = { tracing : Tracing; take : (unit -> uuid) -> uuid -> unit }
+  /// spread. A chunk that is not taken is dropped. `mayRead` is false where a chunk's read could
+  /// not be logged as serially: a resume, whose log answers by the spreading process's ordinals.
+  and ChunkTrace =
+    { tracing : Tracing; take : (unit -> uuid) -> uuid -> unit; mayRead : bool }
 
 
 // -- The VM --
@@ -5339,6 +5344,16 @@ type QuickOps(generation : int, ops : QuickOp[]) =
   /// For instructions that run once, as a root's do: there is nothing to gain from looking.
   static member val None = QuickOps(-1, Array.empty)
 
+/// A plain pure builtin called by name, at its `Apply`'s index: the value its `LoadVal` loads, the
+/// `BuiltInFn` it names and the builtin table that was found in (`Interpreter.directCalls`).
+/// `obj` because `BuiltInFn` and its table are declared after this.
+[<Sealed; AllowNullLiteral>]
+type DirectCall(callee : obj, builtin : obj, builtins : obj) =
+  /// Must still be in the `Apply`'s register.
+  member _.Callee = callee
+  member _.Builtin = builtin
+  member _.Builtins = builtins
+
 /// What `packagePolicy` last answered for a package fn, and the closure and name it was asked with.
 type PackagePolicyMemo =
   { owner : obj; name : Option<string>; policy : Option<Permissions.Policy> }
@@ -5356,6 +5371,10 @@ type InstrData =
 
     /// The operator calls in `instructions` (`Interpreter.quickOpsFor`).
     quick : QuickOps
+
+    /// The plain pure builtins `instructions` call by name (`Interpreter.directCalls`); empty
+    /// when there are none.
+    directCalls : DirectCall[]
   }
 
 /// One activation of a function, lambda or the root script.
@@ -5368,6 +5387,10 @@ type InstrData =
 type CallFrame =
   {
     mutable id : uuid
+
+    /// How many frames are below this one: 0 for the root. It is also this frame's index in
+    /// `VMState.stackAt` while it runs.
+    mutable depth : int
 
     /// (Parent * where to put result in parent * pc of parent to return to)
     ///
@@ -5991,6 +6014,12 @@ type VMState =
     /// Set by the instruction that wants to push a frame, read by the loop that pushes it.
     mutable frameToPush : CallFrame voption
 
+    /// The frame at each depth of the current stack: `stackAt[d]` is the frame at depth `d`,
+    /// for `d` up to `currentFrame.depth`. Slots above that are leftovers and never read. It
+    /// lets the lambda return checks ask "is this frame still running?" in one lookup.
+    /// Grows as needed.
+    mutable stackAt : CallFrame[]
+
     /// Source of frame ids. Per-VM rather than global because a VM's interpreter loop is single-threaded,
     /// so this needs no synchronization -- and a process-global counter would need it: tests run VMs in
     /// parallel, and a non-atomic shared increment hands two frames the same id, which the tracer and
@@ -6103,10 +6132,12 @@ type VMState =
       { instructions = List.toArray rootInstrs
         resultReg = instrs.resultIn
         symbols = lazy rootSymbols
-        quick = QuickOps.None }
+        quick = QuickOps.None
+        directCalls = Array.empty }
 
     let rootCallFrame : CallFrame =
       { id = rootCallFrameID
+        depth = 0
         executionPoint = Source
         access = Permissions.Access.denyAll
         instrData = rootInstrData
@@ -6133,6 +6164,7 @@ type VMState =
       lambdaEpCache = Dictionary()
       stats = stats
       frameToPush = ValueNone
+      stackAt = Array.create 64 rootCallFrame
       frameIdCounter = 0L
       runId = VMRuns.next ()
       budget = -1L
@@ -6186,6 +6218,7 @@ type VMState =
       match vm.pooledRootFrame with
       | ValueSome(frame : CallFrame) ->
         frame.id <- rootCallFrameID
+        frame.depth <- 0
         frame.executionPoint <- Source
         frame.instrData <- instrData
         frame.expectedReturnType <- ValueNone
@@ -6205,6 +6238,7 @@ type VMState =
         frame
       | ValueNone ->
         { id = rootCallFrameID
+          depth = 0
           executionPoint = Source
           instrData = instrData
           expectedReturnType = ValueNone
@@ -6223,6 +6257,7 @@ type VMState =
 
     vm.pooledRootFrame <- ValueSome rootCallFrame
     vm.currentFrame <- rootCallFrame
+    vm.stackAt[0] <- rootCallFrame
     vm.activeAccess <- rootCallFrame.access
     vm.rootInstrData <- struct (tlid, instrData)
     vm.frameToPush <- ValueNone
@@ -6275,6 +6310,26 @@ type SpreadCounts() =
     System.Threading.Interlocked.Increment(&counts[int which]) |> ignore<int64>
   member _.Get(which : SpreadCount) : int64 =
     System.Threading.Interlocked.Read(&counts[int which])
+
+/// What a process may do besides compute (`Interpreter.spreadRefuses`).
+[<RequireQualifiedAccess>]
+type ComputeOnly =
+  /// Anything: an ordinary process.
+  | No
+  /// Compute, and read the package store: a spread chunk. `snapshot` is the store's version as
+  /// of the first read any chunk of the spread makes, which the spread checks again before it
+  /// takes a chunk, so every chunk it takes read one store (`Spread`).
+  | WithStoreReads of snapshot : Lazy<int64>
+  /// Compute and nothing else: a chunk that cannot check the store, and a function of a read
+  /// that lands off the program's order (`Spread.whenLanded`).
+  | Yes
+
+  /// Anything but `No`.
+  member this.Limits : bool =
+    match this with
+    | No -> false
+    | WithStoreReads _
+    | Yes -> true
 
 /// How list ops decide to spread. Set once per run by the host (`exec.spread*`).
 type SpreadSettings =
@@ -6397,6 +6452,12 @@ and PackageFnCallData =
     paramList : List<PackageFn.Parameter>
     executionPoint : ExecutionPoint
 
+    /// The parameters and return type with their aliases replaced by what they name, for the
+    /// checks on every call: a value carries the aliased type's name, so this lets them match it
+    /// directly. A failed check reports the types as written.
+    checkedParams : List<PackageFn.Parameter>
+    checkedReturnType : TypeReference
+
     /// The builtin this fn is a bare forwarder for (`Interpreter.thinWrapperOf`), resolved
     /// against the table of the execution state whose cache holds this, which every state
     /// sharing that cache also has. A call to a forwarder runs the builtin with no frame.
@@ -6408,6 +6469,14 @@ and PackageFnCallData =
 
     /// That builtin's `FastOps` tag, if it is an operator.
     fastOpTag : int voption
+
+    /// No callback parameter, no bounds and not a forwarder: what `Interpreter.tryCallKnown`
+    /// needs of the fn itself.
+    plainEntry : bool
+
+    /// Whether the fn is a harmful deprecation on this branch, as of this package generation:
+    /// what `isHarmful` answers until a fold moves the generation on (`Interpreter.isHarmfulHere`).
+    harmful : struct (Branching.BranchId * int * bool)
 
     /// The fn itself, so a call that finds this needs no fetch. It is content-addressed: the
     /// hash this is cached under always names this fn.
@@ -6589,11 +6658,11 @@ and ExecutionState =
     allowHarmful : bool
 
     /// A process running part of a list op spread across cores (`List.map` and its siblings
-    /// deciding for themselves). Such a process may not make any call that would take an effect
-    /// ordinal (`Interpreter.spreadRefuses`): the call is refused before it does anything, the
-    /// process fails, and the spreader runs that part again serially in the original process,
-    /// where the effect happens in its proper order. Also stops a spread inside a spread.
-    spreadChild : bool
+    /// deciding for themselves). Such a process may not make a call `Interpreter.spreadRefuses`:
+    /// the call is refused before it does anything, the process fails, and the spreader runs
+    /// that part again serially in the original process, where the effect happens in its proper
+    /// order. Also stops a spread inside a spread.
+    computeOnly : ComputeOnly
 
     spread : SpreadSettings
 
@@ -6622,7 +6691,21 @@ and ExecutionState =
   }
 
 
-and Types = { package : FQTypeName.Package -> Option<PackageType.PackageType> }
+/// Made with `Types.ofPackage`, which gives each one its own caches: tests mint their own package
+/// managers and reuse type names across different declarations, so a cache keyed on the name alone
+/// is only right per `Types`.
+and Types =
+  {
+    package : FQTypeName.Package -> Option<PackageType.PackageType>
+    /// Declarations already looked up (`Types.find`).
+    declarations :
+      ConcurrentDictionary<FQTypeName.FQTypeName, Option<TypeDeclaration.T>>
+    /// Types already resolved (`TypeChecker.resolveType`).
+    resolved :
+      ConcurrentDictionary<FQTypeName.FQTypeName, FQTypeName.FQTypeName *
+      List<string * ValueType> *
+      TypeDeclaration.Definition>
+  }
 
 /// Trait lookup by hash. Its one field is named unlike `Types.package` so that a
 /// `{ package = … }` record literal keeps inferring `Types`.
@@ -6659,39 +6742,22 @@ and Functions =
 
 
 module Types =
-  let empty = { package = (fun _ -> None) }
+  let ofPackage
+    (package : FQTypeName.Package -> Option<PackageType.PackageType>)
+    : Types =
+    { package = package
+      declarations = ConcurrentDictionary()
+      resolved = ConcurrentDictionary() }
 
-  /// Declarations already looked up, per `Types` instance.
-  ///
-  /// Without it every lookup made a fresh `Some`, even though the package manager behind it is
-  /// already a cache hit. `unwrapAlias` reaches it constantly.
-  ///
-  /// Keyed on the `Types` instance as well as the name. Keying on the name alone looks safe, since a
-  /// type name is a content hash, and it isn't: tests mint their own package managers and reuse
-  /// names across different declarations. Caching the whole `Option` means a hit allocates nothing.
-  ///
-  /// Concurrent on both levels, and it has to be. `find` had no mutable state before this cache, so
-  /// nothing stopped two threads calling it at once, and plenty do: the test suite runs its cases in
-  /// parallel against one `Types`. A plain `Dictionary` here corrupted itself within seconds under
-  /// that, and a get-then-add on the outer table let two threads build two caches, one of which then
-  /// took writes nobody would ever read.
-  type private DeclCache =
-    System.Collections.Concurrent.ConcurrentDictionary<FQTypeName.FQTypeName, Option<TypeDeclaration.T>>
+  let empty = ofPackage (fun _ -> None)
 
-  let private declCache =
-    System.Runtime.CompilerServices.ConditionalWeakTable<Types, DeclCache>()
-
-  let private newDeclCache =
-    System.Runtime.CompilerServices.ConditionalWeakTable<Types, DeclCache>
-      .CreateValueCallback(fun _ -> DeclCache())
-
+  /// Caching the whole `Option` means a hit allocates nothing. Concurrent, and it has to be: the
+  /// test suite runs its cases in parallel against one `Types`.
   let find
     (types : Types)
     (name : FQTypeName.FQTypeName)
     : Option<TypeDeclaration.T> =
-    // `GetValue`, not a `TryGetValue`/`AddOrUpdate` pair: the pair is not atomic, and this is the
-    // one place the cache for a `Types` is created.
-    let cache = declCache.GetValue(types, newDeclCache)
+    let cache = types.declarations
 
     match Lookup.tryFindV name cache with
     | ValueSome hit -> hit
@@ -6898,6 +6964,7 @@ module TypeReference =
     (tst : TypeSymbolTable)
     (typeRef : TypeReference)
     : ValueType =
+    System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
     match unwrapAlias types typeRef with
     | TStream inner -> ValueType.Known(KTStream(toVT types tst inner))
 
@@ -6926,6 +6993,7 @@ module TypeReference =
 
   /// Convert a KnownType back to a TypeReference
   let rec fromKnownType (kt : KnownType) : TypeReference =
+    System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
     let fromVT (vt : ValueType) : TypeReference =
       match vt with
       | ValueType.Unknown -> TVariable "_"
@@ -6969,6 +7037,7 @@ module TypeReference =
     (tst : TypeSymbolTable)
     (typ : TypeReference)
     : TypeReference =
+    System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
     let r = resolveTypeVariables tst
     match typ with
     | TUnit

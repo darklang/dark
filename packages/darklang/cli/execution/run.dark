@@ -13,20 +13,29 @@ type Approval =
   | Skip
 
 
-/// Unit succeeds; BigInt and Int64 supply the script's exit code.
+/// Unit succeeds; a UInt8, Int64 or BigInt supplies the script's exit code.
 let exitCode(value: LanguageTools.RuntimeTypes.Dval): Result<Int64, ExecutionError.ExecutionError> =
   match value with
-  | DUnit -> Result.Ok(0)
-  | DInt64(code) -> Result.Ok(code)
+  | DUnit -> Ok(0)
+  | DUInt8(code) -> Ok(Stdlib.Int64.fromUInt8(code))
+  | DInt64(code) -> Ok(code)
   // a `BigInt` past Int64 is no exit code the OS could carry, so it fails like any other
-  | DBigInt(code) -> Result.Ok(Stdlib.BigInt.toInt64(code) |> Stdlib.Option.withDefault(1))
+  | DBigInt(code) -> Ok(Stdlib.BigInt.toInt64(code) |> Stdlib.Option.withDefault(1))
   | _ ->
-    Result.Error(
+    Error(
       ExecutionError.ExecutionError.Runtime(
         LanguageTools.RuntimeTypes.RuntimeError.Error.CLI(
           LanguageTools.RuntimeTypes.RuntimeError.CLIs.Error.NonIntReturned(value)),
         [],
         []))
+
+
+/// Whether a fn that returns <param typ> gives the exit code <fn exitCode> reads: Unit is 0,
+/// an Int64 is the code. What `dark compile` asks of an executable's fn before compiling it.
+let givesExitCode(typ: LanguageTools.ProgramTypes.TypeReference): Bool =
+  match typ with
+  | TUnit | TInt64 -> true
+  | _ -> false
 
 
 /// Run a script under its permissions and return its exit code.
@@ -37,7 +46,8 @@ let parseAndExecute(
   code: String,
   args: List<String>,
   options: Options,
-  approval: Approval)
+  approval: Approval,
+  traceId: Uuid)
   : Result<Int64, ExecutionError.ExecutionError> =
   let result =
     Builtin.cliParseAndExecuteScript(
@@ -51,12 +61,17 @@ let parseAndExecute(
       options.grants,
       (match approval with
        | Offer when Stdlib.Bool.not(options.sandbox) && Stdlib.Cli.UI.Prompt.canAsk() ->
-         Option.Some(askPermission)
-       | _ -> Option.None))
+         Some(askPermission)
+       | _ -> None),
+      Some(traceId),
+      (// A resume (`Skip`) records under the trace it resumes, and says so itself.
+       match approval with
+       | Offer -> Tracing.slowNotice(traceId)
+       | Skip -> None))
 
   match result with
   | Ok(value) -> exitCode(value)
-  | Error(error) -> Result.Error(error)
+  | Error(error) -> Error(error)
 
 
 // `run-script <path> [args...]` — execute a Dark script file, or a package function by name.
@@ -75,8 +90,7 @@ let splitArgumentsAfter(
   : (List<String> * List<String>) =
   match remaining with
   | ["--", ...rest] -> (Stdlib.List.reverse(Stdlib.List.prepend(options, "--")), rest)
-  | [flag, value, ...rest]
-    when flag == "--branch" || flag == "--entry-point" || flag == "--allow" ->
+  | [flag, value, ...rest] when flag == "--branch" || flag == "--allow" ->
     splitArgumentsAfter(Stdlib.List.prepend(Stdlib.List.prepend(options, flag), value), rest)
   | [flag, ...rest] when isFlag(flag) ->
     splitArgumentsAfter(Stdlib.List.prepend(options, flag), rest)
@@ -86,7 +100,7 @@ let splitArgumentsAfter(
 /// Whether <param arg> starts with a `-`. By its first byte, not its first character, so a `-`
 /// that a combining mark follows still counts, as it does for the host.
 let isFlag(arg: String): Bool =
-  arg != "-" && Stdlib.String.getByteAt(arg, 0) == Option.Some(45u8)
+  arg != "-" && Stdlib.String.getByteAt(arg, 0) == Some(45)
 
 
 let execute(state: AppState, args: List<String>): AppState =
@@ -94,7 +108,7 @@ let execute(state: AppState, args: List<String>): AppState =
   let asksForHelp =
     Stdlib.List.contains(options, "--help")
     || Stdlib.List.contains(options, "-h")
-    || Stdlib.List.head(args) == Option.Some("help")
+    || Stdlib.List.head(args) == Some("help")
 
   if asksForHelp then
     Registry.executeCommandHelp("run-script", state)
@@ -175,7 +189,16 @@ let executeStdinScript(
   | Error(message) ->
     printErr(message)
     failed(state)
-  | Ok(source) -> runScriptMeasured(state, "-", source, args, options, Approval.Offer, stats)
+  | Ok(source) ->
+    runScriptMeasured(
+      state,
+      "-",
+      source,
+      args,
+      options,
+      Approval.Offer,
+      stats,
+      ExecutionError.Entry.Script)
 
 
 let isNotFound(e: Stdlib.Cli.Posix.Error): Bool =
@@ -203,7 +226,77 @@ let executeScript(
     { state with exitCode = 1 }
   | Ok(script) ->
     let scriptSourceCode = Stdlib.Utf8.decodeWithReplacement(script)
-    runScriptMeasured(state, scriptPath, scriptSourceCode, args, options, Approval.Offer, stats)
+    runScriptMeasured(
+      state,
+      scriptPath,
+      scriptSourceCode,
+      args,
+      options,
+      Approval.Offer,
+      stats,
+      ExecutionError.Entry.Script)
+
+
+/// What a package fn takes when `run` or `compile` uses it as a program's entry.
+type EntryParameters =
+  /// the words after its name, as a List<String>
+  | Words
+
+  | Nothing
+
+
+type Entry =
+  { name: String
+
+    hash: LanguageTools.ProgramTypes.Hash
+
+    parameters: EntryParameters
+
+    /// None when the store has no signature for it
+    returnType: Option<LanguageTools.ProgramTypes.TypeReference> }
+
+
+type EntryError =
+  | NoFn
+
+  /// <param shown> is the parameter list as written: `string: String, padWith: Char`
+  | OtherParameters(shown: String)
+
+
+/// The package fn <param name> as an entry: it takes a List<String> or nothing. The one rule
+/// for `dark run <fn>` and `dark compile <fn>`.
+let entry(branchId: Uuid, name: String): Result<Entry, EntryError> =
+  let fnName = TraceVerbs.canonicalFnName(branchId, name)
+  let location = LanguageTools.ProgramTypes.parsePackageLocation(fnName)
+  match LanguageTools.PackageManager.Function.find(branchId, location) with
+  | None -> Error(EntryError.NoFn)
+  | Some(hash) ->
+    match LanguageTools.PackageManager.Function.getSignature(hash) with
+    | None ->
+      Ok(
+        Entry { name = fnName, hash = hash, parameters = EntryParameters.Words, returnType = None })
+    | Some(fn) ->
+      let entryOf = fun parameters ->
+        Ok(
+          Entry
+            { name = fnName
+              hash = hash
+              parameters = parameters
+              returnType = Some(fn.returnType) })
+
+      match fn.parameters |> Stdlib.List.map(fun p -> p.typ) with
+      | [] | [TUnit] -> entryOf(EntryParameters.Nothing)
+      | [TList(TString)] -> entryOf(EntryParameters.Words)
+      | _ ->
+        let modulePath = Stdlib.List.prepend(location.modules, location.owner)
+        let ctx = Packages.Signatures.rootContext(branchId, modulePath)
+        let shown =
+          fn.parameters
+          |> Stdlib.List.map(fun p ->
+            $"{p.name}: {PrettyPrinter.ProgramTypes.typeReference(ctx, p.typ)}")
+          |> Stdlib.String.join(", ")
+
+        Error(EntryError.OtherParameters(shown))
 
 
 /// Run the package function <param name> the way a script runs: under the same policy, with
@@ -216,19 +309,23 @@ let executePackageFn(
   options: Options,
   stats: Bool)
   : AppState =
-  let branchId = state.currentBranchId
-  let fnName = TraceVerbs.canonicalFnName(branchId, name)
-  let location = LanguageTools.ProgramTypes.parsePackageLocation(fnName)
-  match LanguageTools.PackageManager.Function.find(branchId, location) with
-  | None ->
+  match entry(state.currentBranchId, name) with
+  | Error(NoFn) ->
     Stdlib.printErrorLine($"No script file or function named {name}")
     { state with exitCode = 1 }
-  | Some(hash) ->
+  | Error(OtherParameters(shown)) ->
+    Stdlib.printErrorLine(
+      $"{name} takes ({shown}); `run` passes the words as a List<String>. Call it with: dark eval '{name}(…)'")
+
+    { state with exitCode = 1 }
+  | Ok(found) ->
+    let branchId = state.currentBranchId
+    let location = LanguageTools.ProgramTypes.parsePackageLocation(found.name)
     let deprecation =
       LanguageTools.PackageManager.currentDeprecation(
         branchId,
         location,
-        hash,
+        found.hash,
         LanguageTools.ProgramTypes.ItemKind.Fn)
 
     match deprecation with
@@ -236,32 +333,27 @@ let executePackageFn(
       let replacement = Packages.View.resolveReplacementName(branchId, reference)
       Stdlib.printErrorLine(
         Stdlib.Cli.UI.Colors.warning(
-          $"Warning: {fnName} is deprecated. Use {replacement} instead."))
+          $"Warning: {found.name} is deprecated. Use {replacement} instead."))
     | Some(_) ->
-      Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.warning($"Warning: {fnName} is deprecated."))
+      Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.warning($"Warning: {found.name} is deprecated."))
     | None -> ()
 
-    match LanguageTools.PackageManager.Function.getSignature(hash) with
-    | Some(fn) ->
-      match fn.parameters |> Stdlib.List.map(fun p -> p.typ) with
-      | [] | [TUnit] -> runNullary(state, name, fnName, args, options, stats)
-      | [TList(TString)] ->
-        runScriptMeasured(state, fnName, $"{fnName}(args)", args, options, Approval.Offer, stats)
-      | _ ->
-        let modulePath = Stdlib.List.prepend(location.modules, location.owner)
-        let ctx = Packages.Signatures.rootContext(branchId, modulePath)
-        let shown =
-          fn.parameters
-          |> Stdlib.List.map(fun p ->
-            $"{p.name}: {PrettyPrinter.ProgramTypes.typeReference(ctx, p.typ)}")
-          |> Stdlib.String.join(", ")
+    match Permissions.Command.carryApprovalForward(state.accountID, branchId, found.name) with
+    | Some(note) -> Stdlib.printErrorLine(note)
+    | None -> ()
 
-        Stdlib.printErrorLine(
-          $"{name} takes ({shown}); `run` passes the words as a List<String>. Call it with: dark eval '{name}(…)'")
-
-        { state with exitCode = 1 }
-    | None ->
-      runScriptMeasured(state, fnName, $"{fnName}(args)", args, options, Approval.Offer, stats)
+    match found.parameters with
+    | Nothing -> runNullary(state, name, found.name, args, options, stats)
+    | Words ->
+      runScriptMeasured(
+        state,
+        found.name,
+        $"{found.name}(args)",
+        args,
+        options,
+        Approval.Offer,
+        stats,
+        ExecutionError.Entry.Call)
 
 
 /// <fn executePackageFn> for a function that takes nothing.
@@ -274,7 +366,16 @@ let runNullary(
   stats: Bool)
   : AppState =
   match args with
-  | [] -> runScriptMeasured(state, fnName, $"{fnName}()", args, options, Approval.Offer, stats)
+  | [] ->
+    runScriptMeasured(
+      state,
+      fnName,
+      $"{fnName}()",
+      args,
+      options,
+      Approval.Offer,
+      stats,
+      ExecutionError.Entry.Call)
   | _ ->
     Stdlib.printErrorLine($"{name} takes no arguments")
     { state with exitCode = 1 }
@@ -304,7 +405,7 @@ let askPermission(request: (String * List<String>)): Int64 =
   let fileNote =
     [ (coversChildren, "File paths include children.")
       (writes, "Write access includes creating, overwriting and deleting.") ]
-    |> Stdlib.List.filterMap(fun((shown, note)) -> if shown then Option.Some(note) else Option.None)
+    |> Stdlib.List.filterMap(fun((shown, note)) -> if shown then Some(note) else None)
 
   if Stdlib.List.isEmpty(fileNote) then
     ()
@@ -336,7 +437,11 @@ let askPermission(request: (String * List<String>)): Int64 =
     0
 
 
-let printScriptError(state: AppState, e: ExecutionError.ExecutionError): AppState =
+let printScriptError(
+  state: AppState,
+  e: ExecutionError.ExecutionError,
+  entry: ExecutionError.Entry)
+  : AppState =
   match e with
   // The prompt already said so.
   | Cancelled -> ()
@@ -344,9 +449,10 @@ let printScriptError(state: AppState, e: ExecutionError.ExecutionError): AppStat
     Stdlib.printErrorLine(
       ExecutionError.formatForTerminal(state.accountID, state.currentBranchId, e))
   | _ ->
-    ExecutionError.printCallStack(state.currentBranchId, e)
     let pretty = ExecutionError.formatForTerminal(state.accountID, state.currentBranchId, e)
     Stdlib.printErrorLine($"Script error: {pretty}")
+    Stdlib.List.iter(ExecutionError.whereLines(state.currentBranchId, e, entry), fun line ->
+      Stdlib.printErrorLine(line))
 
   { state with exitCode = 1 }
 
@@ -367,7 +473,15 @@ let runScript(
         sandbox = options.sandbox
         grants = LanguageTools.Permissions.Policy { allow = [], deny = [] } }
 
-  runScriptMeasured(state, scriptPath, code, args, invocation, approval, false)
+  runScriptMeasured(
+    state,
+    scriptPath,
+    code,
+    args,
+    invocation,
+    approval,
+    false,
+    ExecutionError.Entry.Script)
 
 
 /// <fn runScript>, and with <param stats> also what the run cost, the same block `eval --stats`
@@ -380,8 +494,10 @@ let runScriptMeasured(
   args: List<String>,
   options: Options,
   approval: Approval,
-  stats: Bool)
+  stats: Bool,
+  entry: ExecutionError.Entry)
   : AppState =
+  let traceId = Stdlib.Uuid.generate()
   let run = fun () ->
     parseAndExecute(
       state.accountID,
@@ -390,18 +506,30 @@ let runScriptMeasured(
       code,
       args,
       options,
-      approval)
+      approval,
+      traceId)
 
   let (measurement, result) =
     if stats then
       // What the script cost, net of the measuring harness itself: see Perf.floor.
       let harness = LanguageTools.Perf.floor()
       let (raw, result) = LanguageTools.Perf.measure(run)
-      (Option.Some(LanguageTools.Perf.minus(raw, harness)), result)
+      (Some(LanguageTools.Perf.minus(raw, harness)), result)
     else
-      (Option.None, run())
+      (None, run())
 
-  let newState = handleResult(state, result)
+  let newState = handleResult(state, result, entry)
+  match result with
+  | Error(Cancelled) | Ok(_) -> ()
+  | Error(_) ->
+    let rerun =
+      if scriptPath == "-" then
+        None
+      else
+        Some("run " + Tracing.shellWords(Stdlib.List.prepend(args, scriptPath)))
+
+    Tracing.printFailedTrace(traceId, rerun)
+
   noteMisplacedAllow(newState, scriptPath, args)
   match measurement with
   | Some(m) ->
@@ -432,18 +560,22 @@ let noteMisplacedAllow(state: AppState, name: String, args: List<String>): Unit 
 
 
 /// Report the completed run. Permission review happens before the operation.
-let handleResult(state: AppState, result: Result<Int64, ExecutionError.ExecutionError>): AppState =
+let handleResult(
+  state: AppState,
+  result: Result<Int64, ExecutionError.ExecutionError>,
+  entry: ExecutionError.Entry)
+  : AppState =
   match result with
   | Ok(exitCode) when exitCode >= 0 && exitCode <= 255 ->
     // The script chose this code and printed its own reason, as a program in any language does.
-    { state with exitCode = exitCode }
+    { state with exitCode = Stdlib.UInt8.fromInt64(exitCode) |> Stdlib.Option.withDefault(1) }
   | Ok(exitCode) ->
     // the OS keeps only the low 8 bits, so 256 would read as success
     Stdlib.printErrorLine(
       $"Script returned {Stdlib.display(exitCode)}, but an exit code must be 0-255.")
 
     { state with exitCode = 1 }
-  | Error(e) -> printScriptError(state, e)
+  | Error(e) -> printScriptError(state, e, entry)
 
 
 let complete(_state: AppState, args: List<String>): List<Completion.CompletionItem> =

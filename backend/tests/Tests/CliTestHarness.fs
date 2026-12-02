@@ -169,6 +169,26 @@ let runWithTimeout
       timer.Cancel()
   }
 
+/// The CLI dispatch for <param args>. On a virtual clock, as a process on a scheduler of its
+/// own, the way the CLI's main runs it: that clock only moves from a scheduler loop.
+let private executeCliCommand
+  (state : RT.ExecutionState)
+  (args : string list)
+  : Task<RT.ExecutionResult> =
+  let argsDval = args |> List.map RT.DString |> Dval.list RT.KTString
+  let fnName =
+    RT.FQFnName.fqPackage (LibExecution.PackageRefs.Fn.Cli.executeCliCommand ())
+  if state.clock.IsVirtual then
+    Task.Run(fun () ->
+      LibExecution.Scheduler.executeFunction
+        LibExecution.Scheduler.RoundRobin
+        state
+        fnName
+        []
+        (NEList.singleton argsDval))
+  else
+    Exe.executeFunction state fnName [] (NEList.singleton argsDval)
+
 /// Invoke the CLI dispatch with the given args (e.g. `["traces"; "list"]`) and return the
 /// trimmed captured stdout.
 ///
@@ -224,9 +244,6 @@ and private runCliInProcess
   (args : string list)
   : Task<string * string * string * int> =
   task {
-    let argsDval = args |> List.map RT.DString |> Dval.list RT.KTString
-    let fnName =
-      RT.FQFnName.fqPackage (LibExecution.PackageRefs.Fn.Cli.executeCliCommand ())
 
     // Drain prior work queued in NonBlockingConsole, so it stays out of our capture.
     NonBlockingConsole.wait ()
@@ -236,8 +253,7 @@ and private runCliInProcess
 
     try
       let! completed =
-        runWithTimeout runCliTimeout (fun () ->
-          Exe.executeFunction state fnName [] (NEList.singleton argsDval))
+        runWithTimeout runCliTimeout (fun () -> executeCliCommand state args)
 
       match completed with
       | None ->
@@ -256,7 +272,7 @@ and private runCliInProcess
         // reading the buffer or we capture nothing.
         NonBlockingConsole.wait ()
         match result with
-        | Ok(RT.DInt64 status) ->
+        | Ok(RT.DUInt8 status) ->
           let (all, out, err) = NonBlockingConsole.stopCaptureEach ()
           return (all.Trim(), out.Trim(), err.Trim(), int status)
         | Ok other ->
@@ -281,24 +297,6 @@ let runCliCatching
     try
       let! output = runCli target args
       return Ok output
-    with e ->
-      return Error(e.Message.Split('\n')[0])
-  }
-
-/// `runCliCatching`, keeping the exit code.
-///
-/// The sweeps judge a command by what it printed AND by what it told the shell, and those are two
-/// different findings: a command that prints an answer and exits 1 is as wrong as one that
-/// refuses and exits 0. `runCliCatching` threw the status away, so every sweep built on it could
-/// only see half of what it was looking at.
-let runCliCatchingWithStatus
-  (target : Target)
-  (args : string list)
-  : Task<Result<string * int, string>> =
-  task {
-    try
-      let! outcome = runCliWithStatus target args
-      return Ok outcome
     with e ->
       return Error(e.Message.Split('\n')[0])
   }
@@ -497,7 +495,15 @@ let withState (f : Target -> Task<'a>) : Task<'a> =
 /// suites mix these with `instanceTest`s, which run beside everything else. Prefer
 /// `instanceTest` for anything that only reads what a command printed.
 let cliTest (name : string) (body : Target -> Task<unit>) : Test =
-  testSequenced (testTask name { do! withState body })
+  testSequenced (
+    testTask name {
+      do! withState body
+      Expect.equal
+        (LibDB.StoreHealth.counts ()).danglingBindings
+        0L
+        "no name is bound to a hash with no body"
+    }
+  )
 
 /// `cliTest`, but the commands run as a child against a store of this test's own.
 ///
@@ -509,30 +515,33 @@ let instanceTest (name : string) (body : Target -> Task<unit>) : Test =
     let i = Tests.CliInstance.create ()
     try
       do! body (Instance i)
+      Tests.CliInstance.checkBindings i
     finally
       Tests.CliInstance.dispose i
   }
 
-/// `countSql`, against the store the target drives: an instance's own file, opened read-only
-/// through SQLite so whatever is still in its WAL counts, or this process's store.
-///
-/// What lets a test that checks a row or two run on an instance rather than in-process.
-let countSqlIn (target : Target) (sql : string) : Task<int64> =
-  match target with
-  | InProcess _ -> Task.FromResult(countSql sql [])
-  | Instance i ->
-    task {
-      let path = System.IO.Path.Combine(i.dir, "data.db")
-      use conn =
-        new Microsoft.Data.Sqlite.SqliteConnection(
-          $"Data Source={path};Mode=ReadOnly"
-        )
-      conn.Open()
-      use cmd = conn.CreateCommand()
-      cmd.CommandText <- sql
-      let! n = cmd.ExecuteScalarAsync()
-      return System.Convert.ToInt64 n
-    }
+/// `instanceTest` with a store file of its own (`CliInstance.createWithOwnFile`).
+let ownStoreTest (name : string) (body : Target -> Task<unit>) : Test =
+  testTask name {
+    let i = Tests.CliInstance.createWithOwnFile ()
+    try
+      do! body (Instance i)
+      Tests.CliInstance.checkBindings i
+    finally
+      Tests.CliInstance.dispose i
+  }
+
+/// `instanceTest` for a test that breaks its own store by hand, so the bindings check at the end
+/// would only report the damage the test made.
+let damagedTest (name : string) (body : Target -> Task<unit>) : Test =
+  testTask name {
+    let i = Tests.CliInstance.create ()
+    try
+      do! body (Instance i)
+      Tests.CliInstance.checkTemplate ()
+    finally
+      Tests.CliInstance.dispose i
+  }
 
 /// For a test that must start on main and might not end there. The precondition is ASSERTED, not
 /// arranged: a test that silently switched itself back to main would hide whichever earlier test left
@@ -601,20 +610,17 @@ and private runCliWithExitInProcess
   (args : string list)
   : Task<string * int64> =
   task {
-    let argsDval = args |> List.map RT.DString |> Dval.list RT.KTString
-    let fnName =
-      RT.FQFnName.fqPackage (LibExecution.PackageRefs.Fn.Cli.executeCliCommand ())
     NonBlockingConsole.wait ()
 
     if not (NonBlockingConsole.startCapture ()) then
       Tests.failtestf "runCliWithExit: a capture was already open"
 
     try
-      let! result = Exe.executeFunction state fnName [] (NEList.singleton argsDval)
+      let! result = executeCliCommand state args
       NonBlockingConsole.wait ()
       let printed = (NonBlockingConsole.stopCapture ()).Trim()
       match result with
-      | Ok(RT.DInt64 code) -> return (printed, code)
+      | Ok(RT.DUInt8 code) -> return (printed, int64 code)
       | Ok other ->
         return Tests.failtestf "executeCliCommand returned a non-int: %A" other
       | Error(rte, _) -> return Tests.failtestf "runCliWithExit errored: %A" rte

@@ -2,13 +2,19 @@ module Darklang.Stdlib.AltJson
 
 type Json =
   | Null
+
   | Bool(Bool)
+
   // These were originally flattened as a single Number case, to match JSON spec
   // CLEANUP there may be benefits to flattening back to a `Number(JsonNumber)` case, where `JsonNumber = | Integer(Int64) | Float(Float64)`. Not sure if there's a benefit or not, but there was _some_ reason we kept it to the strict single Number case to start.
   | Integer(Int64)
+
   | Float(Float64)
+
   | String(String)
+
   | Array(List<Json>)
+
   | Object(List<(String * Json)>)
 
 
@@ -26,7 +32,7 @@ module ParseError =
     let display = Stdlib.AltJson.ParseError.toString
 
 
-/// Formats <param j> as JSON text, with no whitespace between tokens.
+/// Formats <param j> as JSON text, with no whitespace between tokens: {{[1,null]}}
 let format(j: Json): String =
   match j with
   | Null -> "null"
@@ -41,7 +47,6 @@ let format(j: Json): String =
 
 
 impl Display for Json =
-  /// The JSON text, as <fn format> writes it: {{[1,null]}}
   let display = Stdlib.AltJson.format
 
 
@@ -50,8 +55,8 @@ impl Display for Json =
 /// {{Integer}}, otherwise a {{Float64}}.
 let parse(jsonString: String): Result<Json, ParseError.ParseError> =
   match Parse.document(jsonString) with
-  | Some(json) -> Result.Ok(json)
-  | None -> Result.Error(ParseError.ParseError.NotJson)
+  | Some(json) -> Ok(json)
+  | None -> Error(ParseError.ParseError.NotJson)
 
 
 module Format =
@@ -64,11 +69,16 @@ module Format =
       // The patterns in this module are fixed and valid, and none can stop inside a
       // character, so only input far too large to match in time can fail them.
       if Regex.isMatch(s, needsEscape) |> Result.withDefault(true) then
-        let named = List.fold(namedEscapes, s, fun(acc, (c, e)) -> String.replaceAll(acc, c, e))
-        Regex.findAll(named, control)
-        |> Result.withDefault([])
-        |> List.unique
-        |> List.fold(named, fun(acc, c) -> String.replaceAll(acc, c, controlEscape(c)))
+        if Regex.isMatch(s, nonAscii) |> Result.withDefault(true) then
+          // String.replaceAll works on characters, and a character can be `"` with
+          // a combining mark after it, so outside ASCII escape byte by byte
+          escapeBytes(s)
+        else
+          let named = List.fold(namedEscapes, s, fun(acc, (c, e)) -> String.replaceAll(acc, c, e))
+          Regex.findAll(named, control)
+          |> Result.withDefault([])
+          |> List.unique
+          |> List.fold(named, fun(acc, c) -> String.replaceAll(acc, c, controlEscape(c)))
       else
         s
 
@@ -83,11 +93,57 @@ module Format =
   val control = "[\\x00-\\x1F]"
 
 
+  val nonAscii = "[^\\x00-\\x7F]"
+
+
+  /// <param s>'s escapes made on its UTF-8 bytes: `"`, `\` and the C0 controls are
+  /// single bytes that never occur inside a longer character's encoding.
+  let escapeBytes(s: String): String =
+    let escaped =
+      Utf8.encode(s)
+      |> Bytes.toList
+      |> List.map(fun b ->
+        if b == 34 then
+          [ 92, 34 ]
+        else if b == 92 then
+          [ 92, 92 ]
+        else if b < 32 then
+          Bytes.toList(Utf8.encode(byteEscape(b)))
+        else
+          [ b ])
+      |> List.flatten
+      |> Bytes.fromList
+      |> Utf8.decodeWithReplacement
+
+    escaped
+    |> String.replaceAll("\u2028", "\\u2028")
+    |> String.replaceAll("\u2029", "\\u2029")
+
+
+  /// The escape of one C0 control byte: its short form where JSON has one.
+  let byteEscape(b: UInt8): String =
+    if b == 8 then
+      "\\b"
+    else if b == 12 then
+      "\\f"
+    else if b == 10 then
+      "\\n"
+    else if b == 13 then
+      "\\r"
+    else if b == 9 then
+      "\\t"
+    else
+      "\\u00" + String.toUppercase(Base16.encode(Bytes.fromList([ b ])))
+
+
   /// Each character with an escape of its own, and that escape. The backslash
   /// is first, so the backslashes the others write are not escaped again.
+  /// `\r\n` is one character to `String.replaceAll`, so it has a row of its own,
+  /// ahead of `\r` and `\n`.
   val namedEscapes =
     [ ("\\", "\\\\")
       ("\"", "\\\"")
+      ("\r\n", "\\r\\n")
       ("\b", "\\b")
       ("\f", "\\f")
       ("\n", "\\n")
@@ -184,12 +240,12 @@ module Parse =
   let document(text: String): Option<Json> =
     let tokens = Regex.findAll(text, token) |> Result.withDefault([])
     if String.join(tokens, "") != text then
-      Option.None
+      None
     else
       let significant = List.filter(tokens, fun t -> String.trim(t) != "")
       match value(skipComments(significant)) with
-      | Some((json, rest)) when List.isEmpty(skipComments(rest)) -> Option.Some(json)
-      | _ -> Option.None
+      | Some((json, rest)) when List.isEmpty(skipComments(rest)) -> Some(json)
+      | _ -> None
 
 
   let skipComments(ts: List<String>): List<String> =
@@ -201,19 +257,19 @@ module Parse =
   /// One value. <param ts> starts at its first token.
   let value(ts: List<String>): Option<(Json * List<String>)> =
     match ts with
-    | ["null", ...rest] -> Option.Some((Json.Null, rest))
-    | ["true", ...rest] -> Option.Some((Json.Bool(true), rest))
-    | ["false", ...rest] -> Option.Some((Json.Bool(false), rest))
+    | ["null", ...rest] -> Some((Json.Null, rest))
+    | ["true", ...rest] -> Some((Json.Bool(true), rest))
+    | ["false", ...rest] -> Some((Json.Bool(false), rest))
     | ["[", ...rest] -> items(skipComments(rest), [])
     | ["{", ...rest] -> fields(skipComments(rest), [])
     | [t, ...rest] ->
       match text(t) with
-      | Some(s) -> Option.Some((Json.String(s), rest))
+      | Some(s) -> Some((Json.String(s), rest))
       | None ->
         match number(t) with
-        | Some(n) -> Option.Some((n, rest))
-        | None -> Option.None
-    | [] -> Option.None
+        | Some(n) -> Some((n, rest))
+        | None -> None
+    | [] -> None
 
 
   /// What a string token holds, with its escapes decoded. {{None}} for an
@@ -227,11 +283,11 @@ module Parse =
 
       let decoded = Option.values(pieces)
       if List.length(decoded) == List.length(pieces) then
-        Option.Some(String.join(decoded, ""))
+        Some(String.join(decoded, ""))
       else
-        Option.None
+        None
     else
-      Option.None
+      None
 
 
   /// A run of plain text, a surrogate pair (D800-DBFF then DC00-DFFF), or one
@@ -248,12 +304,12 @@ module Parse =
   /// The text one <var stringPiece> stands for.
   let decode(piece: String): Option<String> =
     if !(Regex.isMatch(piece, "^\\\\") |> Result.withDefault(false)) then
-      Option.Some(piece)
+      Some(piece)
     else if piece == "\\/" then
-      Option.Some("/")
+      Some("/")
     else
       match List.findFirst(Format.namedEscapes, fun((_, e)) -> e == piece) with
-      | Some((c, _)) -> Option.Some(c)
+      | Some((c, _)) -> Some(c)
       | None ->
         let units = Regex.findAll(piece, "[0-9a-fA-F]{4}") |> Result.withDefault([])
         match List.map(units, hexValue) with
@@ -263,7 +319,7 @@ module Parse =
             + (high - firstHighSurrogate) * surrogateSpan
             + (low - firstLowSurrogate))
         | [unit] -> codepointText(unit)
-        | _ -> Option.None
+        | _ -> None
 
 
   /// {{None}} for a surrogate, which is not a scalar a string can hold.
@@ -304,7 +360,7 @@ module Parse =
     else
       // an integer past Int64 is read as a Float64, as JavaScript reads every number
       match Int64.parse(t) with
-      | Ok(i) -> Option.Some(Json.Integer(i))
+      | Ok(i) -> Some(Json.Integer(i))
       | Error(_) ->
         Float64.parse(t)
         |> Result.toOption
@@ -314,22 +370,22 @@ module Parse =
   /// The rest of an array, after its `[`.
   let items(ts: List<String>, acc: List<Json>): Option<(Json * List<String>)> =
     match ts with
-    | ["]", ...rest] when List.isEmpty(acc) -> Option.Some((Json.Array([]), rest))
+    | ["]", ...rest] when List.isEmpty(acc) -> Some((Json.Array([]), rest))
     | _ ->
       match value(ts) with
-      | None -> Option.None
+      | None -> None
       | Some((item, after)) ->
         let acc = List.prepend(acc, item)
         match skipComments(after) with
-        | ["]", ...rest] -> Option.Some((Json.Array(List.reverse(acc)), rest))
+        | ["]", ...rest] -> Some((Json.Array(List.reverse(acc)), rest))
         | [",", ...rest] -> items(skipComments(rest), acc)
-        | _ -> Option.None
+        | _ -> None
 
 
   /// The rest of an object, after its `{`.
   let fields(ts: List<String>, acc: List<(String * Json)>): Option<(Json * List<String>)> =
     match ts with
-    | ["}", ...rest] when List.isEmpty(acc) -> Option.Some((Json.Object([]), rest))
+    | ["}", ...rest] when List.isEmpty(acc) -> Some((Json.Object([]), rest))
     // The colon straight after the key: System.Text.Json refused a comment
     // there, unlike everywhere else.
     | [key, ":", ...rest] ->
@@ -337,29 +393,29 @@ module Parse =
       | Some(k), Some((v, after)) ->
         let acc = List.prepend(acc, (k, v))
         match skipComments(after) with
-        | ["}", ...rest] -> Option.Some((Json.Object(List.reverse(acc)), rest))
+        | ["}", ...rest] -> Some((Json.Object(List.reverse(acc)), rest))
         | [",", ...rest] -> fields(skipComments(rest), acc)
-        | _ -> Option.None
-      | _ -> Option.None
-    | _ -> Option.None
+        | _ -> None
+      | _ -> None
+    | _ -> None
 
 
 /// Reads an exact JSON integer. A Float64 value is never silently truncated or
 /// reinterpreted as an integer, even if its current value is whole.
 let toInt64(j: Json): Option<Int64> =
   match j with
-  | Integer(i) -> Option.Some(i)
-  | _ -> Option.None
+  | Integer(i) -> Some(i)
+  | _ -> None
 
 
 /// Read a JSON number as Float64 only when the conversion is exact.
 let toFloat64(j: Json): Option<Float64> =
   match j with
-  | Float(n) -> Option.Some(n)
+  | Float(n) -> Some(n)
   | Integer(i) ->
     let n = Int64.toFloat64(i)
-    if Int64.fromFloat64(n) == Result.Ok(i) then Option.Some(n) else Option.None
-  | _ -> Option.None
+    if Int64.fromFloat64(n) == Ok(i) then Some(n) else None
+  | _ -> None
 
 
 // ---------------------------------------------------------------------------
@@ -374,9 +430,9 @@ module Helpers =
     match found with
     | Some(pair) ->
       match Tuple2.second(pair) with
-      | String(s) -> Option.Some(s)
-      | _ -> Option.None
-    | None -> Option.None
+      | String(s) -> Some(s)
+      | _ -> None
+    | None -> None
 
 
   /// Get a boolean value from a JSON object's fields
@@ -385,17 +441,17 @@ module Helpers =
     match found with
     | Some(pair) ->
       match Tuple2.second(pair) with
-      | Bool(b) -> Option.Some(b)
-      | _ -> Option.None
-    | None -> Option.None
+      | Bool(b) -> Some(b)
+      | _ -> None
+    | None -> None
 
 
   /// Get a raw JSON value from a JSON object's fields
   let getValue(key: String, fields: List<(String * Json)>): Option<Json> =
     let found = List.findFirst(fields, fun((k, _)) -> k == key)
     match found with
-    | Some(pair) -> Option.Some(Tuple2.second(pair))
-    | None -> Option.None
+    | Some(pair) -> Some(Tuple2.second(pair))
+    | None -> None
 
 
   /// Get an integer value from a JSON object's fields. {{None}} if the key is
@@ -404,7 +460,7 @@ module Helpers =
     let found = List.findFirst(fields, fun((k, _)) -> k == key)
     match found with
     | Some(pair) -> toInt64(Tuple2.second(pair))
-    | None -> Option.None
+    | None -> None
 
 
   /// Read an optional integer while distinguishing an absent or null field
@@ -414,23 +470,23 @@ module Helpers =
     fields: List<(String * Json)>)
     : Result<Option<Int64>, String> =
     match getValue(key, fields) with
-    | None -> Result.Ok(Option.None)
-    | Some(Null) -> Result.Ok(Option.None)
+    | None -> Ok(None)
+    | Some(Null) -> Ok(None)
     | Some(value) ->
       match toInt64(value) with
-      | Some(i) -> Result.Ok(Option.Some(i))
-      | None -> Result.Error($"Invalid JSON integer field: {key}")
+      | Some(i) -> Ok(Some(i))
+      | None -> Error($"Invalid JSON integer field: {key}")
 
 
   /// Get a required integer field. The error distinguishes a missing field
   /// from a field whose value cannot be converted exactly.
   let getInt64Result(key: String, fields: List<(String * Json)>): Result<Int64, String> =
     match getValue(key, fields) with
-    | None -> Result.Error($"Missing JSON integer field: {key}")
+    | None -> Error($"Missing JSON integer field: {key}")
     | Some(value) ->
       match toInt64(value) with
-      | Some(i) -> Result.Ok(i)
-      | None -> Result.Error($"Invalid JSON integer field: {key}")
+      | Some(i) -> Ok(i)
+      | None -> Error($"Invalid JSON integer field: {key}")
 
 
   /// Get an integer field that may be left out. {{Ok}} <param default_> if the
@@ -442,12 +498,12 @@ module Helpers =
     fields: List<(String * Json)>)
     : Result<Int64, String> =
     match getValue(key, fields) with
-    | None -> Result.Ok(default_)
-    | Some(Null) -> Result.Ok(default_)
+    | None -> Ok(default_)
+    | Some(Null) -> Ok(default_)
     | Some(value) ->
       match toInt64(value) with
-      | Some(i) -> Result.Ok(i)
-      | None -> Result.Error($"Invalid JSON integer field: {key}")
+      | Some(i) -> Ok(i)
+      | None -> Error($"Invalid JSON integer field: {key}")
 
 
   /// Get a Float64 field. An integer is converted only if Float64 can hold it
@@ -456,7 +512,7 @@ module Helpers =
     let found = List.findFirst(fields, fun((k, _)) -> k == key)
     match found with
     | Some(pair) -> toFloat64(Tuple2.second(pair))
-    | None -> Option.None
+    | None -> None
 
 
   /// Get an array value from a JSON object's fields (returns [] if not found)

@@ -1,0 +1,269 @@
+/// The native compiler, darkc (darklang/compiler): where it and its cache live, and the
+/// command line each job becomes. Every darkc flag `dark compile` passes is in <fn arguments>.
+module Darklang.Compiler.Darkc
+
+/// The compiler commit this CLI is tested against. `scripts/compiler/build` reads it from here.
+val pinnedCommit = "15d1424ca49c5d967985e88f05a203f7b9e3cd90"
+
+
+let shortPin(): String =
+  Stdlib.String.slice(pinnedCommit, 0, 9) |> Stdlib.Result.withDefault(pinnedCommit)
+
+
+/// `~/.darklang/compiler/<first 9 of the pin>`: darkc and its prepared stdlib. A release dark
+/// writes the darkc it carries here on the first compile; `scripts/compiler/build` builds one here.
+let directory(): String =
+  let home = Stdlib.Cli.Env.home() |> Stdlib.Option.withDefault("")
+  $"{home}/.darklang/compiler/{shortPin()}"
+
+
+/// `~/.darklang/compiler`.
+let root(): String =
+  Stdlib.Cli.Path.parent(directory())
+
+
+/// The directories earlier pins left in <param root>, about 1 GB each with their stdlib: named
+/// as <fn directory> names one, and holding a darkc or a prepared stdlib. Symlinks aren't followed.
+let oldPins(root: String): List<String> =
+  Stdlib.Cli.Dir.listRecursive(root)
+  |> Stdlib.Result.withDefault([])
+  |> Stdlib.List.filterMap(fun file ->
+    match Stdlib.String.stripPrefix(file, $"{root}/")
+          |> Stdlib.Option.map(fun rest -> Stdlib.String.split(rest, "/")) with
+    | Some([pin, "darkc"]) -> Some(pin)
+    | Some([pin, "cache", name])
+      when Stdlib.String.startsWith(name, "stdlib-") && Stdlib.String.endsWith(name, ".bin") ->
+      Some(pin)
+    | _ -> None)
+  |> Stdlib.List.unique
+  |> Stdlib.List.filter(fun pin ->
+    pin != shortPin()
+    && Stdlib.String.length(pin) == 9
+    && Stdlib.List.all(Stdlib.String.toList(pin), fun c ->
+      Stdlib.String.contains("0123456789abcdef", Stdlib.String.fromChar(c))))
+
+
+/// Remove <fn oldPins>, and say which went.
+let removeOldPins(root: String): List<String> =
+  oldPins(root)
+  |> Stdlib.List.filter(fun pin ->
+    Stdlib.Result.isOk(Stdlib.Cli.Dir.deleteRecursive($"{root}/{pin}")))
+
+
+let path(): String =
+  $"{directory()}/darkc"
+
+
+let cacheDir(): String =
+  $"{directory()}/cache"
+
+
+/// darkc writes its prepared stdlib as `stdlib-<target>-<digest>.bin`, and a `.partial`
+/// beside it while it works.
+let stdlibPrepared(): Bool =
+  Stdlib.Cli.FileSystem.listDirectory(cacheDir())
+  |> Stdlib.Result.withDefault([])
+  |> Stdlib.List.any(fun file ->
+    let name = Stdlib.Cli.Path.basename(file)
+    Stdlib.String.startsWith(name, "stdlib-") && Stdlib.String.endsWith(name, ".bin"))
+
+
+/// Where darkc has a backend: Linux x86-64 and arm64, macOS arm64. Elsewhere, the host's
+/// name as the message says it.
+let unsupportedHost(): Option<String> =
+  match Stdlib.Cli.OS.getOS(), Stdlib.Cli.Architecture.getArchitecture() with
+  | Ok(Linux), Ok(X86_64) -> None
+  | Ok(Linux), Ok(Aarch64) -> None
+  | Ok(MacOS), Ok(Arm64) -> None
+  | Ok(Linux), Ok(Arm) -> Some("linux-arm (32-bit)")
+  | Ok(MacOS), Ok(X86_64) -> Some("macOS x86-64")
+  | _ -> Some("this platform")
+
+
+/// Whether the pinned darkc limits a compiled program to the access in its `--policy`. Until
+/// it does, a fn that needs more than stdin, stdout, the clock and randomness isn't compiled.
+val enforcesAccess = false
+
+
+/// The builtins the pinned darkc doesn't have, past those whose effects keep a fn from being an
+/// executable anyway. Check them again when the pin moves.
+val missingBuiltins =
+  [ "applicableTryApply"
+    "atRestCheckGuarded"
+    "cliGetLogDir"
+    "cliTerminalRestoreArm"
+    "cliTerminalRestoreDisarm"
+    "cliTerminalStripSgr"
+    "cliTerminalWrapAtColumn"
+    "cliTerminalWrapWithCursor"
+    "configKeys"
+    "cryptoConstantTimeEquals"
+    "execAwait"
+    "execAwaitWithin"
+    "execSelect"
+    "execWorkerCount"
+    "formatterComments"
+    "gcAllocatedBytes"
+    "getAllBuiltinFns"
+    "getAllBuiltinValues"
+    "getBuiltinFn"
+    "getRuntimeHash"
+    "interpreterStatsEnableDetailedTiming"
+    "interpreterStatsGet"
+    "interpreterStatsReset"
+    "localDbPath"
+    "mathFusedMultiplyAdd"
+    "parse"
+    "permissionNormalizeHttpRule"
+    "pmApplyReferenceNames"
+    "pmOperatorTrait"
+    "pmStabilizeHashes"
+    "reflect"
+    "scmDetect"
+    "scmLwwBeats"
+    "stdinCheckedReadLine"
+    "stdoutCaptureStart"
+    "stdoutCaptureStop"
+    "stdoutWriteBytes"
+    "testCounter"
+    "testOnRealClock"
+    "tracesRecording" ]
+
+
+/// Where the access approved for the fn <param hash> is written for darkc.
+let policyPath(hash: String): String =
+  $"{directory()}/policies/{hash}.json"
+
+
+type Job =
+  /// Write an executable at <param output> that runs the package fn <param entry> as
+  /// `dark run` does: darkc passes it the command-line words and turns its result into the
+  /// exit code.
+  ///
+  /// <param note> is a file whose bytes darkc embeds in the executable (`--note`).
+  | Executable(
+    entry: LanguageTools.ProgramTypes.Hash,
+    output: String,
+    policy: Option<String>,
+    note: Option<String>)
+
+  /// Write an executable at <param output> that prints the value of <param expr>, and list
+  /// each package server path it reads in <param reads>.
+  | Expression(expr: String, output: String, reads: String)
+
+
+type Invocation =
+  { job: Job
+
+    /// -1 for `-q`, 0 by default, 1 to 3 for `-v` to `-vvv`
+    verbosity: Int64
+
+    packageServer: String }
+
+
+let verbosityFlag(verbosity: Int64): List<String> =
+  match verbosity with
+  | 1 -> [ "-v" ]
+  | 2 -> [ "-vv" ]
+  | 3 -> [ "-vvv" ]
+  // darkc's own default prints a line per compile, which `dark compile` says itself
+  | _ -> [ "-q" ]
+
+
+let arguments(invocation: Invocation): List<String> =
+  let common = [ "--cache-dir", cacheDir(), "--package-server", invocation.packageServer ]
+  let job =
+    match invocation.job with
+    | Executable(Hash(hash), output, policy, note) ->
+      let fileFlag = fun(flag, file) ->
+        match file with
+        | Some(path) -> [ flag, path ]
+        | None -> []
+
+      Stdlib.List.flatten(
+        [ verbosityFlag(invocation.verbosity)
+          [ "--json", "--entry", hash, "-o", output ]
+          fileFlag("--policy", policy)
+          fileFlag("--note", note) ])
+    | Expression(expr, output, reads) ->
+      Stdlib.List.concat(
+        verbosityFlag(invocation.verbosity),
+        [ "--reads", reads, "-o", output, "-e", "--", expr ])
+
+  Stdlib.List.concat(common, job)
+
+
+/// Why darkc couldn't compile something, from its `--json` diagnostics.
+type Reason =
+  | MissingBuiltin(name: String)
+
+  | MissingFunction(name: String)
+
+  | MissingType(name: String)
+
+  | UnsupportedFeature(feature: String)
+
+  | NeedsTypeArguments(name: Option<String>)
+
+  | NotAnEntry
+
+  | EntryNotFound
+
+  /// a bad command line, or anything else; the diagnostic's message says what
+  | Other(kind: String)
+
+
+type Diagnostic =
+  { reason: Reason
+
+    /// from the entry or checked name, through package references, to what failed
+    path: List<String>
+
+    /// darkc's own text, for when <param reason> is `Other`
+    message: String }
+
+
+let reasonOf(fields: List<(String * Stdlib.AltJson.Json)>): Reason =
+  let named = Stdlib.AltJson.Helpers.getString("name", fields) |> Stdlib.Option.withDefault("")
+  match Stdlib.AltJson.Helpers.getString("kind", fields) |> Stdlib.Option.withDefault("") with
+  | "missing-builtin" -> Reason.MissingBuiltin(named)
+  | "missing-function" -> Reason.MissingFunction(named)
+  | "missing-type" -> Reason.MissingType(named)
+  | "unsupported-feature" ->
+    Reason.UnsupportedFeature(
+      Stdlib.AltJson.Helpers.getString("feature", fields) |> Stdlib.Option.withDefault(""))
+  | "needs-type-arguments" ->
+    Reason.NeedsTypeArguments(Stdlib.AltJson.Helpers.getString("name", fields))
+  | "not-an-entry" -> Reason.NotAnEntry
+  | "entry-not-found" -> Reason.EntryNotFound
+  | kind -> Reason.Other(kind)
+
+
+let diagnosticOf(fields: List<(String * Stdlib.AltJson.Json)>): Diagnostic =
+  Diagnostic
+    { reason = reasonOf(Stdlib.AltJson.Helpers.getObject("reason", fields))
+      path =
+        Stdlib.AltJson.Helpers.getArray("path", fields)
+        |> Stdlib.List.filterMap(fun step ->
+          match step with
+          | String(text) -> Some(text)
+          | _ -> None)
+      message =
+        Stdlib.AltJson.Helpers.getString("message", fields) |> Stdlib.Option.withDefault("") }
+
+
+let objects(text: String): List<List<(String * Stdlib.AltJson.Json)>> =
+  text
+  |> Stdlib.String.splitOnNewline
+  |> Stdlib.List.filterMap(fun line ->
+    match Stdlib.AltJson.parse(line) with
+    | Ok(Object(fields)) -> Some(fields)
+    | _ -> None)
+
+
+/// The diagnostics darkc wrote to stderr with `--json`. Other lines are skipped.
+let parseDiagnostics(stderr: String): List<Diagnostic> =
+  objects(stderr)
+  |> Stdlib.List.filter(fun fields ->
+    Stdlib.Option.isSome(Stdlib.AltJson.Helpers.getValue("reason", fields)))
+  |> Stdlib.List.map(diagnosticOf)

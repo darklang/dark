@@ -107,8 +107,7 @@ let private count
 let private transact (f : SqliteConnection -> Result<'a, 'e>) : Result<'a, 'e> =
   let result =
     WriteGate.hold (fun () ->
-      use conn = new SqliteConnection(LibDB.Sqlite.connString)
-      conn.Open()
+      use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString)
       // IMMEDIATE (the default here): the write lock is taken at BEGIN, so what the action reads
       // inside is what it writes against.
       use tx = conn.BeginTransaction()
@@ -287,6 +286,8 @@ let private dropOpsOn
 /// Move every op of <param b> onto <param target> and fold them there, in authoring order: what a
 /// merge does. The branch's rows in the layered projections go; the ops write the target's.
 /// An op the target already holds stays the target's and is not folded again; the branch's copy goes.
+/// Except when the target holds it only in its draft and the branch committed it: then the branch's
+/// copy lands, or a discard of that draft would take it out from under what merged.
 let private moveOpsOn
   (conn : SqliteConnection)
   (b : PT.BranchId)
@@ -298,6 +299,13 @@ let private moveOpsOn
       "SELECT id, op_blob FROM package_ops WHERE branch_id = @b ORDER BY origin_ts, rowid"
       [ "@b", box (string b) ]
       (fun r -> (r.GetString 0, r.GetFieldValue<byte[]> 1))
+  let draftOnly =
+    ids
+      conn
+      "SELECT id FROM package_ops WHERE branch_id = @t AND commit_hash IS NULL
+         AND id IN (SELECT id FROM package_ops WHERE branch_id = @b AND commit_hash IS NOT NULL)"
+      [ "@b", box (string b); "@t", box (string target) ]
+  let _ = dropOpsOn conn target draftOnly
   let already =
     ids
       conn
@@ -743,6 +751,27 @@ let discard (branchId : PT.BranchId) (what : DiscardWhat) : Result<int, Failure>
           |> List.filter (fun id -> not (Set.contains id keptIds))
         let n = dropOpsOn conn branchId dropped
         step "discard.ops"
+        // Delete the row of each dropped value that never evaluated and that no name
+        // points at. Left in the store, it would be evaluated again, and fail again,
+        // on every start.
+        let droppedValues =
+          let droppedIds = Set.ofList dropped
+          draft
+          |> List.choose (fun d ->
+            match d.op with
+            | PT.PackageOp.AddValue v when Set.contains d.id droppedIds ->
+              Some(hashText v.hash)
+            | _ -> None)
+        if not (List.isEmpty droppedValues) then
+          let _ =
+            exec
+              conn
+              "DELETE FROM package_values
+               WHERE rt_dval IS NULL
+                 AND hash IN (SELECT value FROM json_each(@hashes))
+                 AND NOT EXISTS (SELECT 1 FROM locations WHERE item_hash = package_values.hash)"
+              [ "@hashes", box (jsonStrings droppedValues) ]
+          ()
         if not branchId.IsMain then
           // Once the branch holds nothing, its fork points describe ops that no longer exist.
           let remaining =
@@ -921,8 +950,7 @@ type Repoint =
 
 /// The ids of <param b>'s draft, as `commit` means it.
 let private draftIds (b : PT.BranchId) : List<string> =
-  use conn = new SqliteConnection(LibDB.Sqlite.connString)
-  conn.Open()
+  use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString)
   let where, ps = draftWhere b
   ids conn ("SELECT p.id FROM package_ops p WHERE " + where) ps
 
@@ -1001,8 +1029,7 @@ let merge
       let name = branchName branchId
       let frontier = ScmOps.query (ScmOps.Own branchId) 0L
       let moved =
-        use conn = new SqliteConnection(LibDB.Sqlite.connString)
-        conn.Open()
+        use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString)
         ownIdsOn conn branchId
       let b = box (string branchId)
       try
@@ -1388,8 +1415,7 @@ let setConflictStatus
 
 /// One recorded conflict by its exact id.
 let conflictById (id : string) : Option<Detect.Conflict> =
-  use conn = new SqliteConnection(LibDB.Sqlite.connString)
-  conn.Open()
+  use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString)
   let found = conflictsOn conn "id = @id" [ "@id", box id ]
   List.tryHead found
 

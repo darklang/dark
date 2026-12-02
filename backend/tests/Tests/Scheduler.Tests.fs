@@ -1456,7 +1456,7 @@ let private viewWaitsForReadsAFailedRunLeft =
     let frames =
       System.Collections.Generic.Dictionary<System.Guid, LibDB.Tracing.ViewFrame>()
     let lastByExpr = System.Collections.Generic.Dictionary<int64, RT.Dval>()
-    let view = LibDB.Tracing.createViewTracer [] collected frames lastByExpr []
+    let view = LibDB.Tracing.createViewTracer [] collected frames lastByExpr [] true
     // The view tracer, collecting as it does, but performing these test reads rather than
     // looking them up in a recorded log, which this run does not have.
     let rec watching () : RT.Tracing.Tracing =
@@ -1658,7 +1658,7 @@ Stdlib.Exec.await(h)"""
   }
 
 /// Writes keep program order, in a map too: the second waits until the first is done. Only
-/// `List.parallelMap` (or `Exec.spawn` then `await`) overlaps them.
+/// `Exec.parallelMap` (or `Exec.spawn` then `await`) overlaps them.
 let private writesOverlapOnlyWhenAsked =
   testTask "writes run one after another unless spawned" {
     Gates.reset ()
@@ -1683,7 +1683,7 @@ let private writesOverlapOnlyWhenAsked =
             spawn
               root
               state
-              "Stdlib.List.parallelMap([ 73, 74 ], fun g -> Builtin.testGateWait(g))"
+              "Stdlib.Exec.parallelMap([ 73, 74 ], fun g -> Builtin.testGateWait(g))"
           let running = runOnThread root q
           waitFor "both writes at once" (fun () -> Gates.waiting () = [ 73L; 74L ])
           Gates.release 73L
@@ -2701,7 +2701,7 @@ let private parkedOnAHostOperation =
     | other ->
       failtest $"expected the process parked on the host operation, got {other}"
     let! result = running
-    Expect.equal (expectOk result "the run") (RT.DInt64 0L) "the run finished"
+    Expect.equal (expectOk result "the run") (RT.DUInt8 0uy) "the run finished"
   }
 
 

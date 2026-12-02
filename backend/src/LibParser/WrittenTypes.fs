@@ -196,6 +196,11 @@ type MatchPattern =
   | MPInt128 of Range * intPart : (Range * System.Int128) * suffixPart : Range
   | MPUInt128 of Range * intPart : (Range * System.UInt128) * suffixPart : Range
   | MPFloat64 of Range * isNegative : bool * whole : string * fraction : string
+  | MPFloat64Suffixed of
+    Range *
+    isNegative : bool *
+    whole : string *
+    fraction : string
   | MPFloat32 of Range * isNegative : bool * whole : string * fraction : string
   | MPDecimal of Range * decimal
   | MPBool of Range * bool
@@ -271,6 +276,7 @@ let rec mpRange (p : MatchPattern) : Range =
   | MPInt128(r, _, _)
   | MPUInt128(r, _, _)
   | MPFloat64(r, _, _, _)
+  | MPFloat64Suffixed(r, _, _, _)
   | MPFloat32(r, _, _, _)
   | MPDecimal(r, _)
   | MPBool(r, _)
@@ -318,6 +324,12 @@ and Expr =
   | EInt128 of Range * intPart : (Range * System.Int128) * suffixPart : Range
   | EUInt128 of Range * intPart : (Range * System.UInt128) * suffixPart : Range
   | EFloat64 of Range * isNegative : bool * whole : string * fraction : string
+  /// `1.5f64`; a bare `1.5` is `EFloat64`
+  | EFloat64Suffixed of
+    Range *
+    isNegative : bool *
+    whole : string *
+    fraction : string
   | EFloat32 of Range * isNegative : bool * whole : string * fraction : string
   | EDecimal of Range * decimal
   | EChar of
@@ -338,6 +350,7 @@ and Expr =
   | ELet of
     Range *
     LetPattern *
+    typeAnnotation : Option<TypeReference> *
     expr : Expr *
     body : Expr *
     keywordLet : Range *
@@ -525,10 +538,14 @@ type RecordFieldSyntax =
   }
 
 type EnumFieldSyntax =
-  { range : Range
+  {
+    range : Range
     typ : TypeReference
     label : Option<Range * string>
-    symbolColon : Option<Range> }
+    symbolColon : Option<Range>
+    /// The `///` written above the field. See `FnParam` for why it is kept.
+    description : string
+  }
 
 type EnumCaseSyntax =
   {
@@ -665,6 +682,7 @@ let exprRange (e : Expr) : Range =
   | EInt128(r, _, _)
   | EUInt128(r, _, _)
   | EFloat64(r, _, _, _)
+  | EFloat64Suffixed(r, _, _, _)
   | EFloat32(r, _, _, _)
   | EDecimal(r, _)
   | EChar(r, _, _, _)
@@ -672,7 +690,7 @@ let exprRange (e : Expr) : Range =
   | EVariable(r, _)
   | EFnName(r, _)
   | EInfix(r, _, _, _)
-  | ELet(r, _, _, _, _, _)
+  | ELet(r, _, _, _, _, _, _)
   | EUnwrap(r, _, _)
   | EApply(r, _, _, _)
   | EList(r, _, _, _)
@@ -852,7 +870,7 @@ let private recordFieldNorm (f : RecordFieldSyntax) : TypeDeclaration.RecordFiel
   { name = snd f.name; typ = f.typ; description = f.description }
 
 let private enumFieldNorm (f : EnumFieldSyntax) : TypeDeclaration.EnumField =
-  { typ = f.typ; label = f.label |> Option.map snd; description = "" }
+  { typ = f.typ; label = f.label |> Option.map snd; description = f.description }
 
 let private enumCaseNorm (c : EnumCaseSyntax) : TypeDeclaration.EnumCase =
   { name = snd c.name
@@ -1021,13 +1039,6 @@ let implMethodDecls (impl : ImplDecl) : List<FnDecl> =
             typeParams = impl.typeParams @ fn.typeParams
             bounds = impl.bounds @ fn.bounds }
     | IAlias _ -> None)
-
-let implMethodFns
-  (owner : string)
-  (memberPath : List<string>)
-  (impl : ImplDecl)
-  : List<PackageFn.PackageFn> =
-  implMethodDecls impl |> List.map (packageFn owner memberPath)
 
 /// The impl item itself. Its location is the member path: the module the method
 /// fns live in IS the impl's name.
