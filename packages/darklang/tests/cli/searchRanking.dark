@@ -215,6 +215,13 @@ test synonyms =
 
       Cli.Packages.Search.synonymQueries("split") |> Stdlib.Test.equal([])
 
+      Cli.Packages.Search.synonymQueries("toString")
+      |> Stdlib.Test.equal([ ("display", "display"), ("inspect", "inspect") ])
+
+      Cli.Packages.Search.storeText("toString") |> Stdlib.Test.equal("tostring")
+
+      Cli.Packages.Search.storeText("readFile") |> Stdlib.Test.equal("readFile")
+
       order(
         "size of string",
         [],
@@ -328,7 +335,12 @@ test plainWordsFindTheObviousFn = Instance.withInstance(fun i ->
       Instance.says(
         first("unix timestamp"),
         "Darklang.Stdlib.DateTime.toSeconds",
-        "unix timestamp") ]))
+        "unix timestamp")
+
+      Instance.doesNotSay(
+        Instance.said(i, [ "search", "toString" ]),
+        "Darklang.Stdlib.Zero",
+        "toString is not split into a search for string") ]))
 
 
 // A module named by the query is asking for what is in it: `table` reaches `Table.print`

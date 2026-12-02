@@ -134,7 +134,7 @@ let wordSynonyms(word: String): List<String> =
   | "concatenate" -> [ "join", "append" ]
   | "replace" -> [ "replaceAll" ]
   | "member" | "mem" | "elem" | "includes" -> [ "contains" ]
-  | "tostring" -> [ "display" ]
+  | "tostring" -> [ "display", "inspect" ]
   | "torepr" -> [ "inspect" ]
   | "repr" -> [ "inspect" ]
   | "async" | "task" | "promise" | "future" | "coroutine" | "goroutine" ->
@@ -158,6 +158,22 @@ let conceptNote(query: String): Option<String> =
       "  (`List.map` spreads across cores and overlaps reads by itself; `dark docs processes` has more)")
   else
     None
+
+
+// The query as the store searches it. A word with a synonym is searched whole, so
+// `toString` is not split into `to` and `string`, which every doc about strings matches.
+let storeText(query: String): String =
+  if Stdlib.String.contains(query, ".") then
+    query
+  else
+    query
+    |> Stdlib.String.split(" ")
+    |> Stdlib.List.map(fun word ->
+      if Stdlib.List.isEmpty(wordSynonyms(word)) then
+        word
+      else
+        Stdlib.String.toLowercase(word))
+    |> Stdlib.String.join(" ")
 
 
 // What a whole query may also mean, for words that mean something only together.
@@ -1488,7 +1504,9 @@ let executeQuery(state: AppState, args: List<String>): AppState =
         let rawResults =
           alsoSearched
           |> Stdlib.List.fold(
-            LanguageTools.PackageManager.Search.search(state.currentBranchId, query),
+            LanguageTools.PackageManager.Search.search(
+              state.currentBranchId,
+              if parsed.exactMatch then query else { query with text = storeText(searchText) }),
             fun(acc, q) ->
               mergeResults(
                 acc,

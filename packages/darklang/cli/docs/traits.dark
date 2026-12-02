@@ -92,6 +92,7 @@ builtin type already has implementations. Yours join with one `impl`.
   Compare                            `< <= > >=`; also `Stdlib.max`, `min`, `clamp`,
                                      `abs`, and `List.sort` on a type of yours
   Display                       `x.display`, `Stdlib.display(x)`
+  Inspect                       `Stdlib.inspect(x)`, for a type that wants its own
   Zero, One                      `Zero.zero<Int64>()`; `Stdlib.sum(seed, xs)` and
                                  `product(seed, xs)` take a seed, so summing an
                                  empty list has an answer
@@ -108,6 +109,17 @@ builtin type already has implementations. Yours join with one `impl`.
   `display` dispatch, so new calls run yours. And `==` is not a trait: equality
   is structural for every value and no type can say otherwise.
   `docs operators` has the operator table.
+
+## display and inspect: there is no toString
+  Turning a value into a String is two jobs, so it is two fns:
+
+    Stdlib.display("a")      // a         text for a person; needs a Display impl
+    Stdlib.inspect("a")      // "a"       structure for a developer; any value
+    Stdlib.display(5)        // 5         where other languages write Int64.toString
+    Stdlib.inspect([1, 2])   // [1, 2]    lists, tuples and Unit have no Display
+
+  String interpolation uses `display`, and `inspect` for a type with no Display,
+  so `$"{x}"` works for any value. `dark search toString` finds both.
 
 ## Which implementation a call runs
   It is decided when you SAVE, not when the call runs. The checker knows the type
