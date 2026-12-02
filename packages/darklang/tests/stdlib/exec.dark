@@ -1,9 +1,9 @@
 module Darklang.Stdlib.Exec.Tests
 
-/// `select` still answers for a handle whose process finished long ago. The
-/// scheduler's display table keeps the last 64 finished processes; the answer is
-/// kept past that, and `select` has to find it there: the package test runner
-/// selects over tests that themselves spawn work.
+/// `select` still answers for a handle whose process finished long ago. A finished
+/// process leaves the scheduler's table and its answer is kept apart until taken, and
+/// `select` has to find it there: the package test runner selects over tests that
+/// themselves spawn work.
 test selectAfterManyOthersFinish =
   let early = Stdlib.Exec.spawn(fun () -> 41 + 1)
   let others =
@@ -13,6 +13,14 @@ test selectAfterManyOthersFinish =
   let _ = Stdlib.List.map(others, fun h -> Stdlib.Exec.await(h))
   let (_, value) = Stdlib.Exec.select([ early ])
   value |> Stdlib.Test.equal(42)
+
+
+/// An await takes the answer, so a long session does not keep every answer it awaited.
+test awaitTakesTheAnswer =
+  let h = Stdlib.Exec.spawn(fun () -> 41 + 1)
+  let _first = Stdlib.Exec.await(h)
+  Stdlib.Exec.await(h)
+  => raises "Uncaught exception: no process has this handle: it was not spawned here, its answer was already awaited, or it finished long enough ago that its answer was dropped"
 
 
 /// `stop` finds a process that is still running, either way of asking: `kill` does not wait

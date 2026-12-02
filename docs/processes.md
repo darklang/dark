@@ -105,7 +105,9 @@ no allocation.
   `EntryExpr`), `parent`, `started`, `status`, `instructionsTaken` (what its
   slices have spent of the budget, the `steps` column in `ps`), `slices` (how many times the
   budget was refilled), the completion F# callers await, and the park state.
-- `Status`: `Runnable | Parked of Parked | Done of Dval | Failed of rte * stack`.
+- `Status`: `Runnable | Parked of Parked | Done | Failed of rte * stack`. A
+  finished process leaves the table; `ps` keeps a summary of the last 64 to
+  finish on each scheduler, and the answer is kept apart until an await takes it.
 - `Parked`: what a parked process waits for, for `ps`. `OnHost op` (a host
   operation the loop is performing: a file read, an HTTP request, a process
   run), `OnBuiltin name` (a `sleep`, the script an `eval` runs),

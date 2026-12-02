@@ -2758,7 +2758,9 @@ let private childrenDieWithTheParent =
       match expectOk result "the parent" with
       | RT.DUuid c -> c
       | other -> failtest $"expected an id, got {other}"
-    let find (id : System.Guid) = s.Find id |> Option.get
+    // a finished process leaves the table, so its `ps` row says how it ended
+    let find (id : System.Guid) =
+      s.Snapshot() |> List.find (fun q -> q.id = id) |> Option.get
     waitFor "the child to be stopped" (fun () ->
       match (find childId).status with
       | Scheduler.Failed _ -> true
@@ -2877,12 +2879,13 @@ Stdlib.Exec.await(h)"""
     | other -> failtest $"the parent never parked on its child: {other}"
     let child : Scheduler.ProcessSummary =
       s.Snapshot() |> List.find (fun q -> q.parent = Some parent.id) |> Option.get
+    let childProcess = s.Find child.id |> Option.get
     Expect.isTrue (s.Kill parent.id) "kill found the parent"
     let! result = running
     match result with
     | Error(RTE.UncaughtException("killed from ps", _), _) -> ()
     | other -> failtest $"expected the parent killed, got {other}"
-    let! childResult = s.Await(s.Find child.id |> Option.get)
+    let! childResult = s.Await childProcess
     match childResult with
     | Error(RTE.UncaughtException("killed from ps", _), _) -> ()
     | other -> failtest $"expected the child killed with it, got {other}"
