@@ -403,7 +403,7 @@ let executeRemoveAll(state: AppState): AppState =
       printOk("no aliases to remove.")
       state
     | aliases ->
-      let failed =
+      let notRemoved =
         aliases
         |> Stdlib.List.filterMap(fun pair ->
           let (name, _) = pair
@@ -411,7 +411,7 @@ let executeRemoveAll(state: AppState): AppState =
           | Ok(_) -> None
           | Error(e) -> Some($"{name}: {Stdlib.display(e)}"))
 
-      match failed with
+      match notRemoved with
       | [] ->
         let names =
           aliases
