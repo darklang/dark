@@ -14,8 +14,7 @@ let int(i: Int64): Sqlite.Value =
 
 
 let changed(n: Int64, rowid: Int64): Result<Sqlite.Changes, Sqlite.Error> =
-  Stdlib.Result.Result.Ok(
-    Sqlite.Changes { rowsAffected = n, lastInsertRowid = rowid })
+  Ok(Sqlite.Changes { rowsAffected = n, lastInsertRowid = rowid })
 
 
 let affected(
@@ -41,7 +40,7 @@ test insertAndQuery = withDb(fun db ->
         "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)",
         [])
       |> affected
-      |> Stdlib.Test.equal(Stdlib.Result.Result.Ok(0))
+      |> Stdlib.Test.equal(Ok(0))
 
       Sqlite.execute(
         db,
@@ -54,7 +53,7 @@ test insertAndQuery = withDb(fun db ->
         "SELECT name FROM users WHERE id > ?1 ORDER BY id",
         [ int(0) ])
       |> Stdlib.Test.equal(
-        Stdlib.Result.Result.Ok(
+        Ok(
           [ Dict { "name": text("Alice") }, Dict { "name": text("Bob") } ])) ]))
 
 
@@ -65,7 +64,7 @@ test valueKinds =
       "SELECT 1 AS i, 1.5 AS r, 2.0 AS whole, 'a' AS t, NULL AS n, X'00FF' AS b",
       [])
     |> Stdlib.Test.equal(
-      Stdlib.Result.Result.Ok(
+      Ok(
         [ Dict { "i": int(1)
                  "r": Sqlite.Value.Real(1.5)
                  "whole": Sqlite.Value.Real(2.0)
@@ -87,7 +86,7 @@ test parametersRoundTrip = withDb(fun db ->
       text("")
       Sqlite.Value.Blob(bytes) ])
   |> Stdlib.Test.equal(
-    Stdlib.Result.Result.Ok(
+    Ok(
       [ Dict { "a": Sqlite.Value.Real(2.0)
                "ta": text("real")
                "b": int(-5)
@@ -107,8 +106,7 @@ test textParametersAreNotSql = withDb(fun db ->
       |> Stdlib.Test.equal(changed(1, 1))
 
       Sqlite.query(db, "SELECT v FROM t", [])
-      |> Stdlib.Test.equal(
-        Stdlib.Result.Result.Ok([ Dict { "v": text(nasty) } ])) ]))
+      |> Stdlib.Test.equal(Ok([ Dict { "v": text(nasty) } ])) ]))
 
 
 test severalStatements =
@@ -125,8 +123,7 @@ test severalStatements =
           "SELECT v FROM t WHERE v = 1; SELECT v FROM t WHERE v = 2",
           [])
         |> Stdlib.Test.equal(
-          Stdlib.Result.Result.Ok(
-            [ Dict { "v": int(1) }, Dict { "v": int(2) } ])) ]))
+          Ok([ Dict { "v": int(1) }, Dict { "v": int(2) } ])) ]))
 
 
 test updateAndDelete = withDb(fun db ->
@@ -141,21 +138,19 @@ test updateAndDelete = withDb(fun db ->
         "UPDATE t SET name = ?1 WHERE id = ?2",
         [ text("z"), int(1) ])
       |> affected
-      |> Stdlib.Test.equal(Stdlib.Result.Result.Ok(1))
+      |> Stdlib.Test.equal(Ok(1))
 
       Sqlite.execute(db, "DELETE FROM t WHERE id > ?1", [ int(1) ])
       |> affected
-      |> Stdlib.Test.equal(Stdlib.Result.Result.Ok(2))
+      |> Stdlib.Test.equal(Ok(2))
 
       Sqlite.query(db, "SELECT name FROM t", [])
-      |> Stdlib.Test.equal(
-        Stdlib.Result.Result.Ok([ Dict { "name": text("z") } ])) ]))
+      |> Stdlib.Test.equal(Ok([ Dict { "name": text("z") } ])) ]))
 
 
 test noRows =
   withDb(fun db ->
-    Sqlite.query(db, "SELECT 1 AS x WHERE 0", [])
-    |> Stdlib.Test.equal(Stdlib.Result.Result.Ok([])))
+    Sqlite.query(db, "SELECT 1 AS x WHERE 0", []) |> Stdlib.Test.equal(Ok([])))
 
 
 test invalidSql =
@@ -187,8 +182,7 @@ test queryCannotWrite = withDb(fun db ->
   Stdlib.Test.all(
     [ failedWith(Sqlite.query(db, "DELETE FROM t RETURNING v", []), "readonly")
       Sqlite.query(db, "SELECT v FROM t", [])
-      |> Stdlib.Test.equal(
-        Stdlib.Result.Result.Ok([ Dict { "v": int(1) } ])) ]))
+      |> Stdlib.Test.equal(Ok([ Dict { "v": int(1) } ])) ]))
 
 
 // a failing statement undoes the ones before it
@@ -202,8 +196,7 @@ test executeIsOneTransaction = withDb(fun db ->
           []),
         "no such table")
 
-      Sqlite.query(db, "SELECT v FROM t", [])
-      |> Stdlib.Test.equal(Stdlib.Result.Result.Ok([])) ]))
+      Sqlite.query(db, "SELECT v FROM t", []) |> Stdlib.Test.equal(Ok([])) ]))
 
 
 // The SQL reaches the one database file only
