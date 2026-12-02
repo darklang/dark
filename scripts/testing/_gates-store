@@ -678,7 +678,7 @@ DARK
   xs |> Stdlib.List.sortBy(fun (_, c) -> -c)
 DARK
 )
-  if [[ "$saved" != *"type error"* || "$saved" == *"[traitcalls]"* ]]; then
+  if [[ "$saved" != *"error: [TypeMismatch]"* || "$saved" == *"[traitcalls]"* ]]; then
     echo "trait-checker-vs-dispatch: a save with a type error should show the type error and no"
     echo "  [traitcalls] line. It answered:"
     echo "    ${saved//$'\n'/$'\n'    }"
