@@ -83,7 +83,8 @@ let private decodeEscape
     | '}' -> Some(2, "}")
     | 'x' ->
       hexInt (escapeStartIndex + 2) 2
-      |> Option.map (fun value -> (4, string (char value))) // \xHH
+      |> Option.filter (fun value -> value <= 0x7F)
+      |> Option.map (fun value -> (4, string (char value))) // \xHH, ASCII only
     // \XHHHH and \uHHHH both denote a Unicode scalar, so both reject surrogates /
     // out-of-range codepoints via `scalar` (a lone `\XD800` is invalid, like `\uD800`)
     | 'X' -> scalar (escapeStartIndex + 2) 4 |> Option.map (fun text -> (6, text)) // \XHHHH
@@ -91,14 +92,14 @@ let private decodeEscape
     | 'U' -> scalar (escapeStartIndex + 2) 8 |> Option.map (fun text -> (10, text)) // \UHHHHHHHH
     | _ -> None
 
-/// Is there an invalid escape in `content` at or after `index`? Tail-recursive, so a loop.
-let rec private badEscapeFrom (content : string) (index : int) : bool =
+/// Where the first invalid escape in `content` at or after `index` starts. Tail-recursive, so a loop.
+let rec private badEscapeFrom (content : string) (index : int) : int option =
   if index >= content.Length then
-    false
+    None
   elif content[index] = '\\' then
     match decodeEscape content index with
     | Some(charsConsumed, _) -> badEscapeFrom content (index + charsConsumed)
-    | None -> true
+    | None -> Some index
   else
     badEscapeFrom content (index + 1)
 
@@ -131,9 +132,9 @@ let unescape (source : string) : string =
       builder.ToString()
   String.normalize decoded
 
-/// Does the raw inner text of a regular string/char contain an invalid escape?
-let hasInvalidEscape (content : string) : bool =
-  if not (content.Contains '\\') then false else badEscapeFrom content 0
+/// Where the first invalid escape in the raw inner text of a regular string/char starts.
+let invalidEscapeAt (content : string) : int option =
+  if not (content.Contains '\\') then None else badEscapeFrom content 0
 
 /// What a number too big for a bare literal needs: the bare form is read as an Int64 first.
 let bareNumberPastInt64 =
@@ -382,10 +383,10 @@ let findInterpExprClose (source : string) (endLimit : int) (startIndex : int) : 
   interpCloseFrom source endLimit startIndex 0
 
 
-let rec private badEscapeInterpFrom (inner : string) (index : int) : bool =
+let rec private badEscapeInterpFrom (inner : string) (index : int) : int option =
   let innerLength = inner.Length
   if index >= innerLength then
-    false
+    None
   elif index + 1 < innerLength && inner[index] = '{' && inner[index + 1] = '{' then
     badEscapeInterpFrom inner (index + 2)
   elif index + 1 < innerLength && inner[index] = '}' && inner[index + 1] = '}' then
@@ -399,14 +400,14 @@ let rec private badEscapeInterpFrom (inner : string) (index : int) : bool =
   elif inner[index] = '\\' then
     match decodeEscape inner index with
     | Some(charsConsumed, _) -> badEscapeInterpFrom inner (index + charsConsumed)
-    | None -> true
+    | None -> Some index
   else
     badEscapeInterpFrom inner (index + 1)
 
-/// Like `hasInvalidEscape`, but for regular `$"…"` interpolated strings.
+/// Like `invalidEscapeAt`, but for regular `$"…"` interpolated strings.
 /// `{{`/`}}` are literal braces and `{ … }` regions are code, so only literal
 /// string text is escape-checked.
-let hasInvalidEscapeInterp (inner : string) : bool = badEscapeInterpFrom inner 0
+let invalidEscapeInterpAt (inner : string) : int option = badEscapeInterpFrom inner 0
 
 let rec private singleCloseBraceFrom
   (inner : string)

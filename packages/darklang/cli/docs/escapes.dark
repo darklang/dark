@@ -19,14 +19,15 @@ A backslash in a "..." string or a '...' char starts an escape.
   "name:\tJo\n"    a tab, then a newline at the end
 
 ## Code points
-  \xHH         2 hex digits    "\x41" is "A"
+  \xHH         2 hex digits    "\x41" is "A", up to \x7F
   \uHHHH       4 hex digits    "\u00e9" is "é"
   \XHHHH       the same as \u
   \UHHHHHHHH   8 hex digits    "\U0001F600" is "😀"
 
 Hex digits may be upper or lower case. Each escape names a Unicode code point,
-not a byte: "\xff" is "ÿ", which UTF-8 stores as the two bytes 195 191. To
-write raw bytes, use `Stdlib.Bytes.fromList([ 255 ])`.
+not a byte. \x stops at \x7F, so "\xe2\x80\x83" is an error rather than three
+stray characters: write "\u2003" for the character, or use
+`Stdlib.Bytes.fromList([ 226, 128, 131 ])` for the bytes.
 
 There are no octal escapes. `\0` is NUL on its own, so "\012" is NUL followed
 by "12".

@@ -1199,11 +1199,10 @@ test trimEnd =
 
       Stdlib.String.trimEnd("foo") |> Stdlib.Test.equal("foo")
 
-      Stdlib.String.trimEnd(" \xe2\x80\x83foo\xe2\x80\x83bar\xe2\x80\x83 ")
-      |> Stdlib.Test.equal(" \xe2\x80\x83foo\xe2\x80\x83bar\xe2\x80\x83")
+      Stdlib.String.trimEnd(" \u2003foo\u2003bar\u2003 ")
+      |> Stdlib.Test.equal(" \u2003foo\u2003bar")
 
-      Stdlib.String.trimEnd(" \xf0\x9f\x98\x84foobar\xf0\x9f\x98\x84 ")
-      |> Stdlib.Test.equal(" \xf0\x9f\x98\x84foobar\xf0\x9f\x98\x84")
+      Stdlib.String.trimEnd(" 😄foobar😄 ") |> Stdlib.Test.equal(" 😄foobar😄")
 
       Stdlib.String.trimEnd("     żółw🧑🏽‍🦰🧑🏻‍🍼✋✋🏻✋🏿   ")
       |> Stdlib.Test.equal("     żółw🧑🏽‍🦰🧑🏻‍🍼✋✋🏻✋🏿")
@@ -1225,11 +1224,11 @@ test trimEnd =
 
 test trimStart =
   Stdlib.Test.all(
-    [ Stdlib.String.trimStart(" \xe2\x80\x83foo\xe2\x80\x83bar\xe2\x80\x83 ")
-      |> Stdlib.Test.equal("\xe2\x80\x83foo\xe2\x80\x83bar\xe2\x80\x83 ")
+    [ Stdlib.String.trimStart(" \u2003foo\u2003bar\u2003 ")
+      |> Stdlib.Test.equal("foo\u2003bar\u2003 ")
 
-      Stdlib.String.trimStart(" \xf0\x9f\x98\x84foobar\xf0\x9f\x98\x84 ")
-      |> Stdlib.Test.equal("\xf0\x9f\x98\x84foobar\xf0\x9f\x98\x84 ")
+      Stdlib.String.trimStart(" 😄foobar😄 ")
+      |> Stdlib.Test.equal("😄foobar😄 ")
 
       Stdlib.String.trimStart("      ") |> Stdlib.Test.equal("")
 
@@ -1308,11 +1307,10 @@ test trim =
       Stdlib.String.trim("          żółw🧑🏽‍🦰🧑🏻‍🍼✋✋🏻✋🏿")
       |> Stdlib.Test.equal("żółw🧑🏽‍🦰🧑🏻‍🍼✋✋🏻✋🏿")
 
-      Stdlib.String.trim(" \xe2\x80\x83foo\xe2\x80\x83bar\xe2\x80\x83 ")
-      |> Stdlib.Test.equal("\xe2\x80\x83foo\xe2\x80\x83bar\xe2\x80\x83")
+      Stdlib.String.trim(" \u2003foo\u2003bar\u2003 ")
+      |> Stdlib.Test.equal("foo\u2003bar")
 
-      Stdlib.String.trim(" \xf0\x9f\x98\x84foobar\xf0\x9f\x98\x84 ")
-      |> Stdlib.Test.equal("\xf0\x9f\x98\x84foobar\xf0\x9f\x98\x84")
+      Stdlib.String.trim(" 😄foobar😄 ") |> Stdlib.Test.equal("😄foobar😄")
 
       Stdlib.String.trim("쉆ꥨ逴皪巌䖑ⱝዓ淋")
       |> Stdlib.Test.equal("쉆ꥨ逴皪巌䖑ⱝዓ淋") ])
