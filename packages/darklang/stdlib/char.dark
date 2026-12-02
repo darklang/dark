@@ -1,10 +1,11 @@
 module Darklang.Stdlib.Char
 
-/// Return <param c> uppercased by Unicode's simple case mapping, one Char to one. A
-/// Char whose uppercase is longer is returned unchanged: {{toUppercase('ß')}} is
-/// {{'ß'}}, where <fn Stdlib.String.toUppercase> gives {{"SS"}}. No language's own
-/// rules apply: {{'i'}} and the Turkish dotless {{'ı'}} both become {{'I'}}. A Char
-/// with no case, such as a digit or an emoji, is returned as it is.
+/// Return <param c> uppercased by Unicode's simple case mapping, one Char to one. A Char
+/// holds one character, so one whose uppercase is longer is returned unchanged:
+/// {{toUppercase('ß')}} is {{'ß'}}, where <fn Stdlib.String.toUppercase> gives {{"SS"}};
+/// uppercase a String when the result is text. No language's own rules apply: {{'i'}} and
+/// the Turkish dotless {{'ı'}} both become {{'I'}}. A Char with no case, such as a digit
+/// or an emoji, is returned as it is.
 let toUppercase(c: Char): Char =
   Builtin.charToUppercase(c)
 
