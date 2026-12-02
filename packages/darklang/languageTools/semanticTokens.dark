@@ -22,6 +22,9 @@ type TokenType =
 
   | String
 
+  /// `\n`, `\u00e9` and the other escapes in a string or char
+  | EscapeSequence
+
   | Number
 
   | ParameterName
@@ -1071,6 +1074,129 @@ module Expr =
       [ Expr.tokenize(first), Expr.tokenize(next) ] |> Stdlib.List.flatten
     // a parse-error hole paints nothing; the code around it still highlights
     | EError(_) -> []
+
+
+// --------------------
+// Escapes
+// --------------------
+
+/// How many characters an escape spans after its `\`, read off <param rest>, the characters
+/// after it. A wrong escape spans what it looks like it means; the parser reports it.
+let __escapeLength(rest: List<String>): Int64 =
+  let hexRun(xs: List<String>, most: Int64): Int64 =
+    xs
+    |> Stdlib.List.take(most)
+    |> Stdlib.List.takeWhile(fun c -> Stdlib.String.contains("0123456789abcdefABCDEF", c))
+    |> Stdlib.List.length
+
+  match rest with
+  | [] -> 0
+  | ["u", "{", ...more] ->
+    match Stdlib.List.take(more, 7) |> Stdlib.List.findFirstIndex(fun c -> c == "}") with
+    | Some(close) -> close + 3
+    | None -> 1
+  | ["x", ...more] -> 1 + hexRun(more, 2)
+  | ["u", ...more] -> 1 + hexRun(more, 4)
+  | ["X", ...more] -> 1 + hexRun(more, 4)
+  | ["U", ...more] -> 1 + hexRun(more, 8)
+  | _ -> 1
+
+
+/// The columns each escape in <param chars> spans, as (start, end), counting from <param column>.
+let __escapeSpans(
+  chars: List<String>,
+  column: Int64,
+  acc: List<(Int64 * Int64)>)
+  : List<(Int64 * Int64)> =
+  match chars with
+  | [] -> Stdlib.List.reverse(acc)
+  | ["\\", ...rest] ->
+    let length = 1 + __escapeLength(rest)
+    __escapeSpans(
+      Stdlib.List.drop(chars, length),
+      column + length,
+      Stdlib.List.prepend(acc, (column, column + length)))
+  | [_, ...rest] -> __escapeSpans(rest, column + 1, acc)
+
+
+/// <param token> cut at <param spans>: `EscapeSequence` tokens for the spans, and the text
+/// between them as it was.
+let __cutAtEscapes(
+  token: SemanticToken,
+  spans: List<(Int64 * Int64)>,
+  from: Int64)
+  : List<SemanticToken> =
+  let piece(startColumn: Int64, endColumn: Int64, tokenType: TokenType): List<SemanticToken> =
+    if startColumn < endColumn then
+      [ SemanticToken
+          { range =
+              { token.range with
+                  start = { token.range.start with column = startColumn }
+                  end_ = { token.range.end_ with column = endColumn } }
+            tokenType = tokenType } ]
+    else
+      []
+
+  match spans with
+  | [] -> piece(from, token.range.end_.column, token.tokenType)
+  | [(startColumn, endColumn), ...rest] ->
+    Stdlib.List.flatten(
+      [ piece(from, startColumn, token.tokenType)
+        piece(startColumn, endColumn, TokenType.EscapeSequence)
+        __cutAtEscapes(token, rest, endColumn) ])
+
+
+/// The text <param range> covers in <param lines>, when it is on one line.
+let __textOn(lines: List<String>, range: Range): String =
+  if range.start.row == range.end_.row then
+    match Stdlib.List.getAt(lines, range.start.row) with
+    | Some(line) ->
+      Stdlib.String.slice(line, range.start.column, range.end_.column)
+      |> Stdlib.Result.withDefault("")
+    | None -> ""
+  else
+    ""
+
+
+/// <param tokens>, in the order `tokenize` gives them, with the escapes in each regular string
+/// and char split out as `EscapeSequence` tokens. Which string a piece of text is in comes from
+/// the quotes and interpolation braces around it: a raw `"""` string has no escapes.
+let withEscapes(source: String, tokens: List<SemanticToken>): List<SemanticToken> =
+  let lines = Stdlib.String.split(source, "\n")
+  let (_, result) =
+    tokens
+    |> Stdlib.List.fold(([], []), fun((open_, acc), token) ->
+      match token.tokenType with
+      | Symbol ->
+        let text = __textOn(lines, token.range)
+        let quote = text == "\"" || text == "'" || text == "\"\"\""
+        let opened =
+          match open_, text with
+          | ["raw", ...rest], _ when quote -> rest
+          | ["quote", ...rest], _ when quote -> rest
+          | _, _ when quote ->
+            Stdlib.List.prepend(open_, if text == "\"\"\"" then "raw" else "quote")
+          | _, "{" -> Stdlib.List.prepend(open_, "brace")
+          | ["brace", ...rest], "}" -> rest
+          | _, _ -> open_
+
+        (opened, Stdlib.List.prepend(acc, token))
+      | String when Stdlib.List.head(open_) == Some("quote") ->
+        let chars =
+          __textOn(lines, token.range)
+          |> Stdlib.String.toList
+          |> Stdlib.List.map(fun c -> Stdlib.display(c))
+
+        let pieces =
+          __cutAtEscapes(
+            token,
+            __escapeSpans(chars, token.range.start.column, []),
+            token.range.start.column)
+
+        (open_, Stdlib.List.concat(Stdlib.List.reverse(pieces), acc))
+      | _ -> (open_, Stdlib.List.prepend(acc, token)))
+
+  Stdlib.List.reverse(result)
 
 
 module ParsedFile =
