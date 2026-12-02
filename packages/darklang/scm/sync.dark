@@ -5,14 +5,19 @@ module Darklang.SCM.Sync
 type Standing =
   { /// "connecting", "connected", "offline", or "refused" when a server turned this machine's token away.
     state: String
+
     /// The other end, as the person named it: a server's address or an ssh host.
     peer: String
+
     /// Changes made here that the other end hasn't said it holds.
     behind: Int64
+
     /// The token only reads: nothing made here goes.
     readOnly: Bool
+
     /// How long ago the other end was last heard from, in seconds.
     lastContactSecondsAgo: Option<Int64>
+
     /// How long the link has been in this state, in seconds.
     stateSecondsAgo: Option<Int64> }
 
