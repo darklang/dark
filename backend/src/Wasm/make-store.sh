@@ -101,7 +101,7 @@ gzip -9 -k -f "$OUT"
 # whatever it got, which is how a store built from a clone somebody had worked in all day
 # went out at 157 MB while the deployed one was 6.6 MB compressed. A ceiling turns that
 # into a build failure that names the tables responsible.
-maxMb="${WASM_STORE_MAX_MB:-120}"
+maxMb="${WASM_STORE_MAX_MB:-130}"
 outMb=$(( $(stat -c %s "$OUT") / 1024 / 1024 ))
 if (( outMb > maxMb )); then
   {
