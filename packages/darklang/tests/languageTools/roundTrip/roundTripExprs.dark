@@ -163,8 +163,6 @@ test exprsStringEscapeRound =
 
       roundTrip("string hex escape \\xHH", "\"\\x41\"", "\"A\"")
 
-      roundTrip("string hex escape \\XHHHH", "\"\\X0041\"", "\"A\"")
-
       roundTrip("string unicode escape \\uHHHH", "\"\\u00E9\"", "\"é\"")
 
       roundTrip("string unicode escape \\UHHHHHHHH", "\"\\U00000041\"", "\"A\"")
@@ -184,8 +182,6 @@ test exprsDecodedValueAssertions =
       decodesToString("decoded \\r is CR", "\"\\r\"", "\r")
 
       decodesToString("decoded \\x41 is A", "\"\\x41\"", "A")
-
-      decodesToString("decoded \\X0041 is A", "\"\\X0041\"", "A")
 
       decodesToString("decoded \\u00E9 is é", "\"\\u00E9\"", "é")
 
@@ -272,7 +268,6 @@ test exprsInterpolationTextSegments =
       decodesToChar("decoded '\\\\' is backslash", "'\\\\'", "\\")
       decodesToChar("decoded '\\'' is single-quote", "'\\''", "'")
       decodesToChar("decoded '\\x41' is A", "'\\x41'", "A")
-      decodesToChar("decoded '\\X0041' is A", "'\\X0041'", "A")
       decodesToChar("decoded '\\u00E9' is é", "'\\u00E9'", "é")
       decodesToChar("decoded '\\U00000041' is A", "'\\U00000041'", "A")
       decodesToChar("decoded '\\/' is /", "'\\/'", "/")
@@ -300,29 +295,34 @@ test exprsInvalidEscapeSequences =
   Stdlib.Test.all(
     [ // Invalid escape sequences are rejected instead of dropped.
       rejected(
+        "\\X is not an escape",
+        "\"\\X0041\"",
+        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in string literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\UHHHHHHHH (see `docs escapes`)")
+
+      rejected(
         "invalid escape in string literal",
         "\"\\d+\"",
-        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in string literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\XHHHH \\UHHHHHHHH (see `docs escapes`)")
+        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in string literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\UHHHHHHHH (see `docs escapes`)")
 
       rejected(
         "invalid escape in interpolation",
         "$\"a\\d+b\"",
-        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in interpolated string; Dark takes \\n \\t \\r \\a \\b \\v \\f \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\XHHHH \\UHHHHHHHH (see `docs escapes`)")
+        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in interpolated string; Dark takes \\n \\t \\r \\a \\b \\v \\f \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\UHHHHHHHH (see `docs escapes`)")
 
       rejected(
         "invalid escape in char literal",
         "'\\d'",
-        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in character literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\XHHHH \\UHHHHHHHH (see `docs escapes`)")
+        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in character literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\UHHHHHHHH (see `docs escapes`)")
 
       rejected(
         "invalid escape in string match pattern",
         "match s with\n| \"\\d+\" -> 1\n| _ -> 0",
-        "Parse error at line 2, column 3: Invalid escape sequence or codepoint in string literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\XHHHH \\UHHHHHHHH (see `docs escapes`)")
+        "Parse error at line 2, column 3: Invalid escape sequence or codepoint in string literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\UHHHHHHHH (see `docs escapes`)")
 
       rejected(
         "invalid escape in char match pattern",
         "match c with\n| '\\d' -> 1\n| _ -> 0",
-        "Parse error at line 2, column 3: Invalid escape sequence or codepoint in character literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\XHHHH \\UHHHHHHHH (see `docs escapes`)")
+        "Parse error at line 2, column 3: Invalid escape sequence or codepoint in character literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\UHHHHHHHH (see `docs escapes`)")
 
       // A constructor pattern's fields go in parentheses, qualified or not.
       rejected(
@@ -380,27 +380,27 @@ test exprsWellFormedEscapes =
       rejected(
         "surrogate codepoint \\uD800",
         "\"\\uD800\"",
-        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in string literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\XHHHH \\UHHHHHHHH (see `docs escapes`)")
+        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in string literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\UHHHHHHHH (see `docs escapes`)")
 
       rejected(
         "surrogate codepoint \\U0000D800",
         "\"\\U0000D800\"",
-        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in string literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\XHHHH \\UHHHHHHHH (see `docs escapes`)")
+        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in string literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\UHHHHHHHH (see `docs escapes`)")
 
       rejected(
         "codepoint above max \\U00110000",
         "\"\\U00110000\"",
-        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in string literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\XHHHH \\UHHHHHHHH (see `docs escapes`)")
+        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in string literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\UHHHHHHHH (see `docs escapes`)")
 
       rejected(
         "surrogate codepoint in char",
         "'\\uD800'",
-        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in character literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\XHHHH \\UHHHHHHHH (see `docs escapes`)")
+        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in character literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\UHHHHHHHH (see `docs escapes`)")
 
       rejected(
         "codepoint above max in char",
         "'\\U00110000'",
-        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in character literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\XHHHH \\UHHHHHHHH (see `docs escapes`)")
+        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in character literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\UHHHHHHHH (see `docs escapes`)")
 
       // Pure syntax-rejection cases (no escape involvement).
       rejected(
