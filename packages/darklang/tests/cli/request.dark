@@ -26,7 +26,7 @@ test theHandlerSeesWhatServeHandsIt = Instance.withInstance(fun i ->
   let source =
     "let router(req: Stdlib.Http.Request): Stdlib.Http.Response =\n"
     + "  let host = Stdlib.Http.Request.header(req, \"Host\") |> Stdlib.Option.withDefault(\"\")\n"
-    + "  Stdlib.Http.responseWithText(200, req.url + \" \" + host)\n"
+    + "  Stdlib.Http.responseWithText(Stdlib.Http.Status.ok, req.url + \" \" + host)\n"
 
   let _ = Instance.runWithStdin(i, [ "import", "-", "/Me.Seen" ], source)
   let (code, out, _) =

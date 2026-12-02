@@ -347,10 +347,13 @@ test completionPickerNarrowHelp =
   let help = CompletionPicker.helpTextAtWidth(width)
   if
     CompletionPicker.supportsSize(
-      Stdlib.Cli.Tui.Size { width = width, height = 2 })
+      Stdlib.Cli.Tui.Size
+        { width = Builtin.unwrap(Stdlib.UInt16.fromInt64(width)), height = 2 })
     && Stdlib.Bool.not(
       CompletionPicker.supportsSize(
-        Stdlib.Cli.Tui.Size { width = width - 1, height = 2 }))
+        Stdlib.Cli.Tui.Size
+          { width = Builtin.unwrap(Stdlib.UInt16.fromInt64(width - 1))
+            height = 2 }))
     && help == CompletionPicker.minimumHelpText
     && Stdlib.String.displayWidth(help) <= width
   then

@@ -78,7 +78,9 @@ let evaluateRawUnder(
     | dv ->
       let (width, _rows) = Terminal.getSize()
       let color = Stdlib.Cli.Sys.isTerminal(1)
-      Ok(Some(Terminal.renderValue(branchId, width, color, currentModule, dv)))
+      Ok(
+        Some(
+          Terminal.renderValue(branchId, Stdlib.Int64.fromUInt16(width), color, currentModule, dv)))
   | Error(error) -> Error(error)
 
 
