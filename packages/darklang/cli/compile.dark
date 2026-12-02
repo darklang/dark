@@ -1066,7 +1066,7 @@ let reportLines(report: Report): List<String> =
 
 
 let reportOutput(report: Report, json: Bool): Stdlib.Cli.Process.Output =
-  let exitCode = if report.compiles == report.fns then 0u8 else 1u8
+  let exitCode = if report.compiles == report.fns then 0 else 1
   if json then
     match Stdlib.Json.checkedSerialize<Report>(report) with
     | Ok(text) ->
