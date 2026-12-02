@@ -18,6 +18,6 @@ let darklangHomeIn(home: String): Result<String, String> =
 ///
 /// Takes a host it doesn't read; every caller already has one.
 let getDarklangHomeDir(_host: Stdlib.Cli.Host.Host): Result<String, String> =
-  match Stdlib.Cli.Unix.getHomeDirectory() with
-  | Ok(home) -> darklangHomeIn(home)
-  | Error(e) -> Error($"couldn't find your home directory: {e}")
+  match Stdlib.Cli.Dir.home() with
+  | Some(home) -> darklangHomeIn(home)
+  | None -> Error("couldn't find your home directory")

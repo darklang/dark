@@ -111,7 +111,7 @@ let runScript(
   path: String,
   script: String)
   : Stdlib.Result.Result<String, String> =
-  match Stdlib.Cli.FileSystem.writeFile(path, Stdlib.Utf8.encode(script)) with
+  match Stdlib.Cli.File.writeBytes(path, Stdlib.Utf8.encode(script)) with
   | Error(e) -> Error($"could not write {path}: {e}")
   | Ok(_) ->
     let outcome =

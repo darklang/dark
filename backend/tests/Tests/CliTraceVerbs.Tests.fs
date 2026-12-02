@@ -309,7 +309,7 @@ let private suspendThenResume =
         let gate = System.IO.Path.Combine(dir, "gate")
         let release () = System.IO.File.WriteAllText(gate, "")
         let program =
-          $"let a = Stdlib.Uuid.generate()\nlet _ = Stdlib.Cli.FileSystem.writeFile(\"{started}\", Stdlib.Utf8.encode(\"\"))\nlet _ = Stdlib.List.fold(Stdlib.List.range(1, 6000), false, fun(opened, _) -> if opened then true else if Stdlib.Result.isOk(Stdlib.Cli.FileSystem.readFile(\"{gate}\")) then true else (let _ = Stdlib.Cli.Posix.sleep(20.0) in false))\nlet b = Stdlib.Uuid.generate()\nStdlib.String.join([ Stdlib.display(a), Stdlib.display(b) ], \" \")"
+          $"let a = Stdlib.Uuid.generate()\nlet _ = Stdlib.Cli.File.writeBytes(\"{started}\", Stdlib.Utf8.encode(\"\"))\nlet _ = Stdlib.List.fold(Stdlib.List.range(1, 6000), false, fun(opened, _) -> if opened then true else if Stdlib.Result.isOk(Stdlib.Cli.File.readBytes(\"{gate}\")) then true else (let _ = Stdlib.Cli.Posix.sleep(20.0) in false))\nlet b = Stdlib.Uuid.generate()\nStdlib.String.join([ Stdlib.display(a), Stdlib.display(b) ], \" \")"
         // The grant lands in the shared store, so it is taken back whatever happens.
         let grant = [ "file"; "read+write"; dir ]
         let! _ = runCli state ([ "permissions"; "allow" ] @ grant)

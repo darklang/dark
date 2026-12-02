@@ -212,7 +212,7 @@ let executeScript(
   options: Options,
   stats: Bool)
   : AppState =
-  match Stdlib.Cli.FileSystem.readFile(scriptPath) with
+  match Stdlib.Cli.File.readBytes(scriptPath) with
   | Error(e) when isNotFound(e) && looksLikePackageName(scriptPath) ->
     executePackageFn(state, scriptPath, args, options, stats)
   | Error(e) ->
@@ -393,7 +393,7 @@ let askPermission(request: (String * List<String>)): Int64 =
 
   let coversChildren = Stdlib.List.any(fileRules, fun rule ->
     match rule with
-    | FileRead(Only(path)) | FileWrite(Only(path)) -> Stdlib.Cli.FileSystem.isDirectory(path)
+    | FileRead(Only(path)) | FileWrite(Only(path)) -> Stdlib.Cli.Dir.exists(path)
     | FileRead(_) | FileWrite(_) -> true
     | _ -> false)
 
@@ -581,12 +581,8 @@ let handleResult(
 let complete(_state: AppState, args: List<String>): List<Completion.CompletionItem> =
   match args with
   | [] ->
-    let files = Stdlib.Cli.FileSystem.getDirectoryContents(".")
-    let currentDir = Stdlib.Cli.FileSystem.currentDirectory()
-    let directories =
-      files
-      |> Stdlib.List.filter(fun name -> Stdlib.Cli.FileSystem.isDirectoryAtPath(currentDir, name))
-
+    let files = Stdlib.Cli.Dir.list(".") |> Stdlib.Result.withDefault([])
+    let directories = files |> Stdlib.List.filter(fun name -> Stdlib.Cli.Dir.exists(name))
     let darkFiles = files |> Stdlib.List.filter(fun name -> Stdlib.String.endsWith(name, ".dark"))
     let allFiles = Stdlib.List.concat(directories, darkFiles)
     allFiles |> Stdlib.List.map(Completion.simple)

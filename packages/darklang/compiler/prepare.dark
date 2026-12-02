@@ -45,7 +45,7 @@ let availableDisk(): Option<Int64> =
   let darklang = Stdlib.Cli.Path.parent(Darkc.root())
   let dir =
     [ Darkc.directory(), darklang, Stdlib.Cli.Path.parent(darklang) ]
-    |> Stdlib.List.findFirst(fun d -> Stdlib.Cli.FileSystem.isDirectory(d))
+    |> Stdlib.List.findFirst(fun d -> Stdlib.Cli.Dir.exists(d))
     |> Stdlib.Option.withDefault("/")
 
   match Stdlib.Cli.Process.run("df", [ "-Pk", dir ]) with

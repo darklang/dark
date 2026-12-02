@@ -13,7 +13,7 @@ let isRunningInstalled(installed: String): Bool =
 
 /// Is there an installed binary at <param installed>?
 let isInstalled(installed: String): Bool =
-  Stdlib.Cli.Unix.fileExists(installed)
+  Stdlib.Cli.File.exists(installed)
 
 
 /// Is this binary the latest release?
@@ -34,12 +34,11 @@ let installFromCurrentBinary(host: Stdlib.Cli.Host.Host): Result<String, String>
     let globalBinDir = $"{darklangHomeDir}/bin/"
     let globalBinaryPath = $"{darklangHomeDir}/bin/dark"
     let copied =
-      match Stdlib.Cli.Unix.ensureDirectoryExists(globalBinDir) with
-      | Ok(_) ->
-        match Stdlib.Cli.Unix.copyFile(currentBinaryPath, globalBinaryPath) with
-        | Ok(_) -> Stdlib.Cli.Unix.grantExecutePermission(globalBinaryPath)
-        | Error(e) -> Error(e)
-      | Error(e) -> Error(e)
+      Stdlib.Cli.Dir.createRecursive(globalBinDir)
+      |> Stdlib.Result.andThen(fun _ -> Stdlib.Cli.File.copy(currentBinaryPath, globalBinaryPath))
+      |> Stdlib.Result.andThen(fun _ ->
+        Stdlib.Cli.File.setPermissions(globalBinaryPath, Stdlib.Cli.Posix.Modes.defaultDir))
+      |> Stdlib.Result.mapError(Stdlib.display)
 
     match copied with
     | Error(e) -> Error(e)

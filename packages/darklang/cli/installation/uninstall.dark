@@ -19,15 +19,23 @@ let uninstallFrom(
     deleteAlias() |> Stdlib.Result.andThen(fun _ -> removeDirectory(dir)))
 
 
+/// `rm -rf`, since a program may not delete the store inside `.darklang` itself.
+let removeTree(dir: String): Result<Unit, String> =
+  match Stdlib.Cli.Process.run("rm", [ "-rf", "--", dir ]) with
+  | Ok(out) when out.exitCode == 0 -> Ok()
+  | Ok(out) -> Error(out.stderr)
+  | Error(e) -> Error(Stdlib.display(e))
+
+
 let runUninstall(host: Stdlib.Cli.Host.Host): Result<Unit, String> =
   let result =
-    match Stdlib.Cli.Unix.getHomeDirectory() with
-    | Ok(home) ->
+    match Stdlib.Cli.Dir.home() with
+    | Some(home) ->
       uninstallFrom(
         home,
         (fun () -> Stdlib.Cli.Unix.deleteAlias(host.defaultShell, "dark")),
-        fun dir -> Stdlib.Cli.Unix.removeDirectory(dir))
-    | Error(e) -> Error($"couldn't find your home directory: {e}")
+        removeTree)
+    | None -> Error("couldn't find your home directory")
 
   match result with
   | Ok(_) -> Ok()

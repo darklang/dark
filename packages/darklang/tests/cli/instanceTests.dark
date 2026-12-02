@@ -48,12 +48,12 @@ test disposeRemovesTheStore =
   | Error(e) -> Stdlib.Test.fail(e)
   | Ok(i) ->
     let store = $"{i.dir}/data.db"
-    if Stdlib.Bool.not(Stdlib.Cli.Unix.fileExists(store)) then
+    if Stdlib.Bool.not(Instance.storeExists(store)) then
       let _ = Instance.dispose(i)
       Stdlib.Test.fail($"a new instance has no store at {store}")
     else
       let _ = Instance.dispose(i)
-      if Stdlib.Cli.Unix.fileExists(store) then
+      if Instance.storeExists(store) then
         Stdlib.Test.fail($"dispose left {store} behind")
       else
         Stdlib.Test.Result.Pass

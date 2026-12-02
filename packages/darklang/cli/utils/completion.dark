@@ -164,7 +164,7 @@ let extendToCommonPrefix(input: String, completions: List<CompletionItem>): Opti
 let addSlashToDirectories(baseDir: String, files: List<String>): List<String> =
   files
   |> Stdlib.List.map(fun file ->
-    if Stdlib.Cli.FileSystem.isDirectoryAtPath(baseDir, file) then
+    if Stdlib.Cli.Dir.exists(Stdlib.Cli.Path.join([ baseDir, file ])) then
       $"{file}/"
     else
       file)
@@ -174,7 +174,7 @@ let addSlashToDirectories(baseDir: String, files: List<String>): List<String> =
 let completeFilesystemPath(partialArg: String): List<String> =
   let currentDir = "."
   if partialArg == "." then
-    addSlashToDirectories(currentDir, Stdlib.Cli.FileSystem.getDirectoryContents("."))
+    addSlashToDirectories(currentDir, Stdlib.Cli.Dir.list(".") |> Stdlib.Result.withDefault([]))
   else if partialArg == ".." then
     [ "../" ]
   else if Stdlib.String.contains(partialArg, "/") then
@@ -188,17 +188,17 @@ let completeFilesystemPath(partialArg: String): List<String> =
         else
           $"{currentDir}/{dirPart}"
 
-      Stdlib.Cli.FileSystem.getDirectoryContents(fullPath)
+      (Stdlib.Cli.Dir.list(fullPath) |> Stdlib.Result.withDefault([]))
       |> Stdlib.List.filter(fun f -> Stdlib.String.startsWith(f, filePart))
       |> Stdlib.List.map(fun f ->
-        if Stdlib.Cli.FileSystem.isDirectoryAtPath(fullPath, f) then
+        if Stdlib.Cli.Dir.exists(Stdlib.Cli.Path.join([ fullPath, f ])) then
           $"{dirPart}{f}/"
         else
           $"{dirPart}{f}")
     | None -> []
   else
     let files =
-      Stdlib.Cli.FileSystem.getDirectoryContents(".")
+      (Stdlib.Cli.Dir.list(".") |> Stdlib.Result.withDefault([]))
       |> Stdlib.List.filter(fun f -> Stdlib.String.startsWith(f, partialArg))
 
     addSlashToDirectories(currentDir, files)

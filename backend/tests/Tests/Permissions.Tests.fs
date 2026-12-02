@@ -739,8 +739,8 @@ let pastedFileRuleReadsOnlyThatFile =
         let! _ =
           pastedRuleAllowsOnlyTheRefusedCall
             i
-            $"Stdlib.Cli.FileSystem.readFile(\"{mine}\")"
-            [ $"Stdlib.Cli.FileSystem.readFile(\"{sibling}\")" ]
+            $"Stdlib.Cli.File.readBytes(\"{mine}\")"
+            [ $"Stdlib.Cli.File.readBytes(\"{sibling}\")" ]
         ()
       })
 
@@ -757,7 +757,7 @@ let fileDenialOffersTheFolderAndTheProfile =
         let write (d : string) name =
           let p = System.IO.Path.Combine(d, name)
           System.IO.File.WriteAllText(p, name)
-          $"Stdlib.Cli.FileSystem.readFile(\"{p}\")"
+          $"Stdlib.Cli.File.readBytes(\"{p}\")"
         let project = dir "project"
         let first = write project "a.csv"
         let second = write project "b.csv"
@@ -914,7 +914,7 @@ let private serveFollowsApprovalsAndPolicy (flags : List<string>) =
         do!
           author
             "Tests.Follow.load"
-            $"(): String = Stdlib.Result.withDefault(Stdlib.Cli.FileSystem.readFileAsString(\"{note}\"), \"unreadable\")"
+            $"(): String = Stdlib.Result.withDefault(Stdlib.Cli.File.readText(\"{note}\"), \"unreadable\")"
         do!
           author
             "Tests.Follow.router"
@@ -1008,7 +1008,7 @@ let private runAllowCoversItsServer =
         do!
           author
             "Tests.RunAllow.handler"
-            $"(req: Stdlib.Http.Request): Stdlib.Http.Response =\n  Stdlib.Http.responseWithText(200, Stdlib.Result.withDefault(Stdlib.Cli.FileSystem.readFileAsString(\"{note}\"), \"unreadable\"))"
+            $"(req: Stdlib.Http.Request): Stdlib.Http.Response =\n  Stdlib.Http.responseWithText(200, Stdlib.Result.withDefault(Stdlib.Cli.File.readText(\"{note}\"), \"unreadable\"))"
         let! port, server =
           listeningOnAFreshPort (fun port ->
             task {
@@ -1112,7 +1112,7 @@ let private startSlowServer (i : CliInstance.T) (started : string) (ms : int) =
         i
         [ "fn"
           "Tests.Drain.router"
-          $"(req: Stdlib.Http.Request): Stdlib.Http.Response =\n  if Stdlib.String.contains(req.url, \"/slow\") then\n    let _ = Stdlib.Cli.FileSystem.writeFile(\"{started}\", Stdlib.Utf8.encode(\"\"))\n    let _ = Stdlib.Cli.Posix.sleep({ms}.0)\n    Stdlib.Http.responseWithText(200, \"slow\")\n  else\n    Stdlib.Http.responseWithText(200, \"fast\")" ]
+          $"(req: Stdlib.Http.Request): Stdlib.Http.Response =\n  if Stdlib.String.contains(req.url, \"/slow\") then\n    let _ = Stdlib.Cli.File.writeBytes(\"{started}\", Stdlib.Utf8.encode(\"\"))\n    let _ = Stdlib.Cli.Posix.sleep({ms}.0)\n    Stdlib.Http.responseWithText(200, \"slow\")\n  else\n    Stdlib.Http.responseWithText(200, \"fast\")" ]
     Expect.equal code 0L saved
     let! (committed, code) =
       CliInstance.runWithExit i [ "commit"; "Tests.Drain"; "-y" ]
@@ -1786,7 +1786,7 @@ let private writeFileNeedsOnlyTheTargetGrant =
           task {
             System.IO.File.WriteAllText(
               script,
-              $"Stdlib.printLine(Stdlib.inspect(Stdlib.Cli.FileSystem.writeFile(\"{path}\", Stdlib.Utf8.encode(\"{content}\"))))"
+              $"Stdlib.printLine(Stdlib.inspect(Stdlib.Cli.File.writeBytes(\"{path}\", Stdlib.Utf8.encode(\"{content}\"))))"
             )
             let! output, code =
               CliInstance.runWithExit i [ "run"; "--allow"; grant; script ]
@@ -1801,7 +1801,7 @@ let private writeFileNeedsOnlyTheTargetGrant =
         let invalid = System.IO.Path.Combine(target, "child", "target.txt")
         System.IO.File.WriteAllText(
           script,
-          $"Stdlib.printLine(Stdlib.inspect(Stdlib.Cli.FileSystem.writeFile(\"{invalid}\", Stdlib.Utf8.encode(\"invalid\")) |> Stdlib.Result.mapError(Stdlib.Cli.Posix.Error.kind)))"
+          $"Stdlib.printLine(Stdlib.inspect(Stdlib.Cli.File.writeBytes(\"{invalid}\", Stdlib.Utf8.encode(\"invalid\")) |> Stdlib.Result.mapError(Stdlib.Cli.Posix.Error.kind)))"
         )
         let! output, code =
           CliInstance.runWithExit

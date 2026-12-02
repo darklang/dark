@@ -19,7 +19,7 @@ let grant(i: Instance.T): Unit =
 
 
 let zshrc(i: Instance.T): String =
-  match Stdlib.Cli.FileSystem.readFile(Instance.home(i) + "/.zshrc") with
+  match Stdlib.Cli.File.readBytes(Instance.home(i) + "/.zshrc") with
   | Ok(bytes) -> Stdlib.Utf8.decodeWithReplacement(bytes)
   | Error(_) -> ""
 

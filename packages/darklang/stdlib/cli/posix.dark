@@ -1249,7 +1249,7 @@ let __accountFieldFromPasswd(lines: List<String>, uid: String, index: Int64): Op
 
 /// Reading the fixed account file uses the ordinary checked filesystem boundary.
 let __accountLookup(uid: String, index: Int64): Option<String> =
-  match FileSystem.readFileAsString("/etc/passwd") with
+  match File.readText("/etc/passwd") with
   | Ok(contents) -> __accountFieldFromPasswd(String.splitOnNewline(contents), uid, index)
   | Error(_) -> None
 

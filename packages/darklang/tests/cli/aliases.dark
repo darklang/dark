@@ -115,7 +115,7 @@ test completion =
     + "/alias-completion-"
     + Stdlib.display(Stdlib.Int64.random(100000, 999999))
 
-  let _ = Stdlib.Cli.Unix.ensureDirectoryExists(dir)
+  let _ = Stdlib.Cli.Dir.createRecursive(dir)
   let _ =
     Stdlib.Cli.File.writeText(
       $"{dir}/greet",
@@ -135,7 +135,7 @@ test completion =
 
         Cli.Aliases.completeIn(dir, [ "ls" ]) |> Stdlib.Test.equal([]) ])
 
-  let _ = Stdlib.Cli.Unix.removeDirectory(dir)
+  let _ = Stdlib.Cli.Dir.deleteRecursive(dir)
   result
 
 
@@ -167,11 +167,11 @@ test aliasRunsTheInstalledDark =
     + "/alias-installed-"
     + Stdlib.display(Stdlib.Int64.random(100000, 999999))
 
-  let _ = Stdlib.Cli.Unix.ensureDirectoryExists(dir)
+  let _ = Stdlib.Cli.Dir.createRecursive(dir)
   let without = Cli.Aliases.darkFor(dir)
   let _ = Stdlib.Cli.File.writeText($"{dir}/dark", "")
   let withInstall = Cli.Aliases.darkFor(dir)
-  let _ = Stdlib.Cli.Unix.removeDirectory(dir)
+  let _ = Stdlib.Cli.Dir.deleteRecursive(dir)
   Stdlib.Test.all(
     [ withInstall |> Stdlib.Test.equal($"{dir}/dark")
       without |> Stdlib.Test.equal(Stdlib.Cli.Sys.currentExecutablePath()) ])
@@ -525,7 +525,7 @@ test aliasRefusesWhatItCannotRun = Instance.withInstance(fun i ->
 // neither, is refused rather than guessed at.
 test aliasRemoveAll = Instance.withInstance(fun i ->
   let _ = define(i, "hello", 0)
-  let _ = Stdlib.Cli.Unix.ensureDirectoryExists(bin(i))
+  let _ = Stdlib.Cli.Dir.createRecursive(bin(i))
   let other = $"{bin(i)}/tool"
   let _ = Stdlib.Cli.File.writeText(other, "#!/bin/sh\necho mine\n")
   let _ = Instance.ran(i, [ "alias", "add", "one", "Tests.Greet.main" ])
@@ -550,7 +550,7 @@ test aliasRemoveAll = Instance.withInstance(fun i ->
 // removed by `alias`, and is not listed as one.
 test aliasLeavesOtherFilesAlone = Instance.withInstance(fun i ->
   let _ = define(i, "hello", 0)
-  let _ = Stdlib.Cli.Unix.ensureDirectoryExists(bin(i))
+  let _ = Stdlib.Cli.Dir.createRecursive(bin(i))
   let other = $"{bin(i)}/tool"
   let _ = Stdlib.Cli.File.writeText(other, "#!/bin/sh\necho mine\n")
   let (addCode, _) =

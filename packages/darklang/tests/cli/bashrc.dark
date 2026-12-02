@@ -19,7 +19,7 @@ let grant(i: Instance.T): Unit =
 
 
 let bashrc(i: Instance.T): String =
-  match Stdlib.Cli.FileSystem.readFile(Instance.home(i) + "/.bashrc") with
+  match Stdlib.Cli.File.readBytes(Instance.home(i) + "/.bashrc") with
   | Ok(bytes) -> Stdlib.Utf8.decodeWithReplacement(bytes)
   | Error(_) -> ""
 

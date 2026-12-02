@@ -10,8 +10,8 @@ module WriteReadRoundtrip =
   test roundtrip =
     Stdlib.Cli.File.withTemp(fun filename ->
       let blob = Stdlib.Utf8.encode(testContents())
-      let written = Stdlib.Cli.FileSystem.writeFile(filename, blob)
-      let readBack = Stdlib.Cli.FileSystem.readFile(filename) |> Builtin.unwrap
+      let written = Stdlib.Cli.File.writeBytes(filename, blob)
+      let readBack = Stdlib.Cli.File.readBytes(filename) |> Builtin.unwrap
       Stdlib.Test.all(
         [ written |> Stdlib.Test.equal(Ok())
           Stdlib.Utf8.decode(readBack)
@@ -25,7 +25,7 @@ module MissingFile =
   test missingFileIsNotFound =
     Stdlib.Cli.File.withTemp(fun filename ->
       let missing = filename + "-does-not-exist"
-      Stdlib.Cli.FileSystem.readFile(missing)
+      Stdlib.Cli.File.readBytes(missing)
       |> Stdlib.Result.mapError(Stdlib.Cli.Posix.Error.kind)
       |> Stdlib.Test.equal(Error(Stdlib.Cli.Posix.ErrorKind.NotFound)))
     |> Builtin.unwrap
@@ -34,22 +34,22 @@ module MissingFile =
   // An empty path names no file, as for the OS; it is not a permission problem.
   test emptyPathIsNotFound =
     Stdlib.Test.all(
-      [ Stdlib.Cli.FileSystem.readFile("")
+      [ Stdlib.Cli.File.readBytes("")
         |> Stdlib.Result.mapError(Stdlib.Cli.Posix.Error.kind)
         |> Stdlib.Test.equal(Error(Stdlib.Cli.Posix.ErrorKind.NotFound))
 
-        Stdlib.Cli.FileSystem.writeFile("", Stdlib.Utf8.encode("x"))
+        Stdlib.Cli.File.writeBytes("", Stdlib.Utf8.encode("x"))
         |> Stdlib.Result.mapError(Stdlib.Cli.Posix.Error.kind)
         |> Stdlib.Test.equal(Error(Stdlib.Cli.Posix.ErrorKind.NotFound))
 
-        Stdlib.Cli.FileSystem.deleteFile("")
+        Stdlib.Cli.File.delete("")
         |> Stdlib.Result.mapError(Stdlib.Cli.Posix.Error.kind)
         |> Stdlib.Test.equal(Error(Stdlib.Cli.Posix.ErrorKind.NotFound)) ])
 
 
   // `Stdlib.display` takes the error as it comes out of a failed read.
   test missingFileDisplay =
-    Stdlib.Cli.FileSystem.readFile("/nonexistent-dark-test-file")
+    Stdlib.Cli.File.readBytes("/nonexistent-dark-test-file")
     |> Stdlib.Result.mapError(Stdlib.display)
     |> Stdlib.Test.equal(Error("No such file or directory"))
 
@@ -79,7 +79,7 @@ module WriteErrors =
   // An existing file cannot be a parent directory. Keep mkdir's structured error.
   test parentIsFile =
     Stdlib.Cli.File.withTemp(fun filename ->
-      Stdlib.Cli.FileSystem.writeFile(
+      Stdlib.Cli.File.writeBytes(
         filename + "/child/file",
         Stdlib.Utf8.encode("x"))
       |> Stdlib.Result.mapError(Stdlib.Cli.Posix.Error.kind)
@@ -93,7 +93,7 @@ module WriteErrors =
       let directory = filename + "-dir"
       let _ = Stdlib.Cli.Dir.create(directory) |> Builtin.unwrap
       let result =
-        Stdlib.Cli.FileSystem.writeFile(directory, Stdlib.Utf8.encode("x"))
+        Stdlib.Cli.File.writeBytes(directory, Stdlib.Utf8.encode("x"))
 
       let _ = Stdlib.Cli.Dir.delete(directory) |> Builtin.unwrap
       result
@@ -106,7 +106,7 @@ module ReadErrors =
   // a directory is not a permission problem
   test readingADirectory =
     Stdlib.Cli.Dir.withTemp(fun dir ->
-      Stdlib.Cli.FileSystem.readFileAsString(dir)
+      Stdlib.Cli.File.readText(dir)
       |> Stdlib.Result.mapError(Stdlib.display)
       |> Stdlib.Test.equal(Error("Is a directory")))
     |> Builtin.unwrap
@@ -114,7 +114,7 @@ module ReadErrors =
 
 module ListErrors =
   test missingDirectory =
-    Stdlib.Cli.FileSystem.listDirectory("/nonexistent-dark-test-dir")
+    Stdlib.Cli.Dir.listFullPaths("/nonexistent-dark-test-dir")
     |> Stdlib.Result.mapError(Stdlib.Cli.Posix.Error.kind)
     |> Stdlib.Test.equal(Error(Stdlib.Cli.Posix.ErrorKind.NotFound))
 
@@ -122,6 +122,6 @@ module ListErrors =
   test existingDirectory =
     Stdlib.Cli.Dir.withTemp(fun dir ->
       let _ = Stdlib.Cli.File.writeText(dir + "/a.txt", "x") |> Builtin.unwrap
-      Stdlib.Cli.FileSystem.listDirectory(dir)
+      Stdlib.Cli.Dir.listFullPaths(dir)
       |> Stdlib.Test.equal(Ok([ dir + "/a.txt" ])))
     |> Builtin.unwrap

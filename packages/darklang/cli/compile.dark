@@ -367,7 +367,7 @@ let executable(
   : Result<Stdlib.Cli.Process.Output, String> =
   let started = Telemetry.now()
   match output with
-  | Some(file) when Stdlib.Cli.FileSystem.isDirectory(file) ->
+  | Some(file) when Stdlib.Cli.Dir.exists(file) ->
     Error($"{file} is a directory. Give -o a file to write.")
   | _ ->
     entry(name)

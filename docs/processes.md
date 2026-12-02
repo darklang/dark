@@ -327,7 +327,7 @@ runs when it is reached, in program order. So
 let pages = List.map(urls, fun u -> HttpClient.get(u, []))  // every GET in flight, at once
 Stdlib.printLine("fetching")                               // a write: runs now
 let first = List.head(pages)                               // the first GET only
-Cli.FileSystem.writeFile(out, first.body)                  // in order
+Cli.File.writeBytes(out, first.body)                  // in order
 ```
 
 and a fold that pushes each response onto a list, a recursion that builds one,

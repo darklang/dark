@@ -168,9 +168,26 @@ let __writeBytes(path: String, content: Bytes): Result<Unit, Posix.Error> =
   | Error(e) -> Error(e)
 
 
-/// Write text to a file, creating it if it doesn't exist or overwriting if it does.
+/// Write <param content> to <param path>, replacing whatever is there and creating any missing
+/// parent directories.
+let writeBytes(path: String, content: Bytes): Result<Unit, Posix.Error> =
+  match __writeBytes(path, content) with
+  | Error(e) ->
+    match Posix.Error.kind(e) with
+    | NotFound ->
+      let parentDir = Path.parent(path)
+      if parentDir == "" || parentDir == "/" then
+        Error(e)
+      else
+        Dir.createRecursive(parentDir) |> Result.andThen(fun _ -> __writeBytes(path, content))
+    | _ -> Error(e)
+  | Ok(()) -> Ok()
+
+
+/// Write text to a file, replacing whatever is there and creating any missing parent
+/// directories.
 let writeText(path: String, content: String): Result<Unit, Posix.Error> =
-  __writeBytes(path, Utf8.encode(content))
+  writeBytes(path, Utf8.encode(content))
 
 
 /// Append text to a file, creating it if it doesn't exist.

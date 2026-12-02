@@ -48,16 +48,23 @@ let cliBinary(): String =
 /// runs draw the same suffix, and one's dispose would delete the other's instance.
 let makeDir(): Stdlib.Result.Result<String, String> =
   let r = root()
-  match Stdlib.Cli.Unix.ensureDirectoryExists(r) with
-  | Error(e) -> Error($"could not create {r}: {e}")
+  match Stdlib.Cli.Dir.createRecursive(r) with
+  | Error(e) -> Error($"could not create {r}: {Stdlib.display(e)}")
   | Ok(_) ->
     match Stdlib.Cli.Posix.mkdtemp($"{r}/") with
     | Error(e) -> Error($"could not create a dir in {r}: {Stdlib.display(e)}")
     | Ok(instanceHome) ->
       let dir = instanceHome + "/.darklang"
-      match Stdlib.Cli.Unix.ensureDirectoryExists(dir) with
-      | Error(e) -> Error($"could not create {dir}: {e}")
+      match Stdlib.Cli.Dir.createRecursive(dir) with
+      | Error(e) -> Error($"could not create {dir}: {Stdlib.display(e)}")
       | Ok(_) -> Ok(dir)
+
+
+/// Is there a store at <param path>? `test -f`, since a program may not stat a store itself.
+let storeExists(path: String): Bool =
+  match Stdlib.Cli.Process.run("test", [ "-f", path ]) with
+  | Ok(out) -> out.exitCode == 0
+  | Error(_) -> false
 
 
 /// A fresh instance whose store starts as `src`, with a file of its own when `ownFile`.
@@ -77,7 +84,7 @@ let makeDir(): Stdlib.Result.Result<String, String> =
 /// instance kept the source's traces.
 let seeded(ownFile: Bool): Stdlib.Result.Result<T, String> =
   let src = seedFrom()
-  if Stdlib.Cli.Unix.fileExists(src) then
+  if storeExists(src) then
     match makeDir() with
     | Error(e) -> Error(e)
     | Ok(dir) ->
@@ -120,9 +127,10 @@ let home(i: T): String =
   Stdlib.Cli.Path.parent(i.dir)
 
 
-/// Remove an instance and everything in it. Safe to call twice.
+/// Remove an instance and everything in it. Safe to call twice. `rm`, since a program may not
+/// delete a store file itself.
 let dispose(i: T): Unit =
-  let _ = Stdlib.Cli.Unix.removeDirectory(home(i))
+  let _ = Stdlib.Cli.Process.run("rm", [ "-rf", "--", home(i) ])
   ()
 
 
