@@ -40,6 +40,11 @@
 - JSON objects should use camelCase
   - in the past, they used snake_case, so we should switch
 
+## Messages on stderr
+
+Errors, warnings and hints open with `error:`, `warning:` and `hint:`, in Dark and in F#. The
+rule and its helpers are in AGENTS.md, "Errors, warnings and hints on stderr".
+
 ## F#
 
 - `ignore` should always use a type signature (this should be enforced by the

@@ -243,7 +243,7 @@ let private failedValueSaveLeavesNothingBehind (onBranch : bool) =
           )
         Expect.stringContains
           unwrapped
-          "Could not save value Tests.SaveHonesty.broken"
+          "error: could not save value Tests.SaveHonesty.broken"
           "the output says which value could not be saved"
 
         let! read = CliInstance.run i [ "eval"; "Tests.SaveHonesty.broken" ]

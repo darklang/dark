@@ -11,7 +11,7 @@ let execute(state: AppState, args: List<String>): AppState =
   | [sourcePath, modulePath] -> ModuleCommand.readAndSave(state, modulePath, sourcePath, mode)
   | _ ->
     printErr("`dark import` takes a file and a module.")
-    Stderr.line("  usage: dark import <file|-> <module> [--skip-expressions]")
+    Stderr.usage("import <file|-> <module> [--skip-expressions]")
     failed(state)
 
 

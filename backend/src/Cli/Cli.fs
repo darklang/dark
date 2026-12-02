@@ -605,7 +605,7 @@ let private runCli (args : string[]) : int =
       with ex when isBinaryFormatFailure ex ->
         let path = LibConfig.Config.dbPath
 
-        [ "This store was written by a build whose serialization format differs from this one, so"
+        [ "error: This store was written by a build whose serialization format differs from this one, so"
           "none of it can be read. Retrying will not help."
           ""
           "  Move it aside and a fresh store grows from this build's seed:"
@@ -952,7 +952,7 @@ let private runCli (args : string[]) : int =
       | Some n -> n
       | None ->
         logError
-          $"main function returned a BigInt outside exit-code range: {RT.DarkBigInt.toBigInt i}"
+          $"internal error: main function returned a BigInt outside exit-code range: {RT.DarkBigInt.toBigInt i}"
         1
 
     match result with
@@ -969,7 +969,7 @@ let private runCli (args : string[]) : int =
       match rte with
       // A condition is a refusal with the sentence that resolves it: print that and nothing else,
       // with no header calling it a runtime error and no call stack under it.
-      | RT.RuntimeError.Condition message -> logError message
+      | RT.RuntimeError.Condition message -> logError $"error: {message}"
       | _ ->
         match
           LibExecution.HostEvents.runHere (fun () ->
@@ -995,19 +995,19 @@ let private runCli (args : string[]) : int =
               ""
 
           logError
-            $"Encountered a Runtime Error:\n{s}{staleStoreHint}\n\n{errorCallStackStr}\n  "
+            $"internal error: Encountered a Runtime Error:\n{s}{staleStoreHint}\n\n{errorCallStackStr}\n  "
 
         | Ok otherVal ->
           let rte = Exe.runtimeErrorDebugString rte
           let otherVal = Dval.toDebugString otherVal
           logError
-            $"Encountered a Runtime Error, stringified it, but somehow a non-string was returned.\nRuntime Error: {rte}\n'Stringified':\n{otherVal}\n{errorCallStackStr}"
+            $"internal error: Encountered a Runtime Error, stringified it, but somehow a non-string was returned.\nRuntime Error: {rte}\n'Stringified':\n{otherVal}\n{errorCallStackStr}"
 
         | Error(newErr, _) ->
           let rte = Exe.runtimeErrorDebugString rte
           let newErr = Exe.runtimeErrorDebugString newErr
           logError
-            $"Encountered a Runtime Error, tried to stringify it, and then _that_ failed.\nOriginal Error: {rte}\n{errorCallStackStr}\n\nError encountered when trying to stringify:\n{newErr}"
+            $"internal error: Encountered a Runtime Error, tried to stringify it, and then _that_ failed.\nOriginal Error: {rte}\n{errorCallStackStr}\n\nError encountered when trying to stringify:\n{newErr}"
 
       1
     | Ok(RT.DUInt8 i) -> int i
@@ -1020,7 +1020,8 @@ let private runCli (args : string[]) : int =
         |> Exe.setInstancePolicy LibExecution.Permissions.Policy.allowAll
       let output =
         LibExecution.HostEvents.runHere (fun () -> Exe.dvalToRepr state dval)
-      logError $"Error: main function must return an int (returned {output})"
+      logError
+        $"internal error: main function must return an int (returned {output})"
       1
 
 

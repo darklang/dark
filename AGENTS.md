@@ -307,6 +307,9 @@ helpers in `cli/core.dark`; never write the prefix yourself:
   unmarked.
 - `Stderr.usage(usage)` prints a command's `Usage:` text as `  usage: dark ...`, under the
   error that says what was wrong.
+- `printErrWrapped` and `printWarningWrapped` wrap a long one at 80 columns. Text that is
+  returned rather than printed takes its marker from `View.errorMarker`, `warningMarker` or
+  `hintMarker`.
 
 ```
 error: no branch "zzznope".
@@ -314,9 +317,9 @@ error: no branch "zzznope".
 warning: Foo.bar is deprecated. Use Foo.baz instead.
 ```
 
-F# that writes to stderr directly spells the same prefixes. A test
-(`backend/tests/Tests/MessageShape.Tests.fs`) fails on a literal `"Error:"`, `"Warning:"`,
-`"Hint:"` or `"Usage:"` printed under `packages/darklang/cli`.
+F# that writes to stderr directly spells the same lower-case prefixes; a crash says
+`internal error:`. `backend/tests/Tests/MessageShape.Tests.fs` fails on a marker spelled by
+hand: in a Dark print under `packages/darklang`, in a CLI string, or in an F# stderr write.
 
 ## Style
 

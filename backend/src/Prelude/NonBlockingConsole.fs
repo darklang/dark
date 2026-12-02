@@ -209,7 +209,7 @@ let private printLoop (s : State) () : unit =
           exit 141
         | e ->
           System.Console.Error.WriteLine(
-            $"Exception in blocking queue thread: {e.Message}"
+            $"internal error: exception in blocking queue thread: {e.Message}"
           )
           false)
 

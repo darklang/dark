@@ -10,7 +10,7 @@ let execute(state: AppState, args: List<String>): AppState =
   if Stdlib.Bool.not(Stdlib.List.isEmpty(flags)) then
     let f = Stdlib.String.join(flags, " ")
     printErr($"undo takes no flags, and {f} isn't a name.")
-    Stderr.line("  usage: dark undo <name>")
+    Stderr.usage("undo <name>")
     failed(state)
   else
     match args with
@@ -66,7 +66,7 @@ let execute(state: AppState, args: List<String>): AppState =
               exitWith(state, followed)
     | _ ->
       printErr("`dark undo` takes one name.")
-      Stderr.line("  usage: dark undo <name>")
+      Stderr.usage("undo <name>")
       Stderr.note("  steps that item back to the version it had before your last change.")
       failed(state)
 

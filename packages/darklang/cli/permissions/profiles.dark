@@ -106,4 +106,6 @@ let resolve(name: String, args: List<String>): Result<LanguageTools.Permissions.
               LanguageTools.Permissions.Rule.Effect(LanguageTools.Permissions.Effect.Runtime) ]
 
         Ok({ policy with allow = Stdlib.List.concat(policy.allow, rules) })
-    | _ -> Error("usage: " + usage(profile))
+    | _ ->
+      let takes = if profile.needsRoot then "one absolute directory" else "no arguments"
+      Error($"profile {name} takes {takes}: dark {usage(profile)}")

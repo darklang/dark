@@ -14,7 +14,7 @@ let execute(state: AppState, args: List<String>): AppState =
       failed(state)
   | _ ->
     printErr("`dark help` takes at most one command.")
-    Stderr.line("  usage: dark help [command]")
+    Stderr.usage("help [command]")
     failed(state)
 
 

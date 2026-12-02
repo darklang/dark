@@ -101,7 +101,7 @@ let execute(state: AppState, args: List<String>): AppState =
       state
   | _ ->
     printErr("`dark effects` takes one function.")
-    Stderr.line("  usage: dark effects <function>")
+    Stderr.usage("effects <function>")
     failed(state)
 
 

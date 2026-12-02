@@ -686,15 +686,14 @@ let saveAuthored(
             | Some(p) -> $" ({p})"
             | None -> ""
 
-          Text.printWrappedErr(
-            Stdlib.Cli.UI.Colors.error,
+          printErrWrapped(
             "  ",
             (let more =
                if committed.otherIssues == 0 then
                  ""
                else
                  $" (and {Stdlib.display(committed.otherIssues)} more)"
-             $"type error: {why}{at}{more}; saved as a draft, `dark commit` will refuse it"))
+             $"{why}{at}{more}; saved as a draft, `dark commit` will refuse it"))
         | None -> ()
 
         committed.warnings
@@ -704,15 +703,11 @@ let saveAuthored(
             | Some(p) -> $" ({p})"
             | None -> ""
 
-          Text.printWrappedErr(Stdlib.Cli.UI.Colors.warning, "  ", $"warning: {message}{at}"))
+          printWarningWrapped("  ", $"{message}{at}"))
 
         Propagate.printFollowed(followed)
         if Stdlib.Option.isSome(ownIssue) then failed(state) else state
       | Error(msg) ->
         let fullPath = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location)
-        Text.printWrappedErr(
-          Stdlib.Cli.UI.Colors.error,
-          "",
-          $"✗ Could not save {kindWord} {fullPath}: {msg}")
-
+        printErrWrapped("", $"could not save {kindWord} {fullPath}: {msg}")
         failed(state)

@@ -522,7 +522,7 @@ let executeUndeprecate(state: AppState, args: List<String>): AppState =
   // Asking for help is not an error, so `help` is plain and only a bare call (which IS a missing
   // argument) shows the usage in red.
   | ["help"] ->
-    Stdlib.printLine("usage: dark undeprecate <name>   (also `dark restore <name>`)")
+    Stdlib.printLine("Usage: dark undeprecate <name>   (also `dark restore <name>`)")
 
     Stdlib.printLine(
       Stdlib.Cli.UI.Colors.hint(
@@ -531,7 +531,7 @@ let executeUndeprecate(state: AppState, args: List<String>): AppState =
     state
   | [] ->
     printErr("`dark undeprecate` needs a name.")
-    Stderr.line("  usage: dark undeprecate <name>   (also `dark restore <name>`)")
+    Stderr.usage("undeprecate <name>   (also `dark restore <name>`)")
     Stdlib.printErrorLine(
       Stdlib.Cli.UI.Colors.hint(
         "  puts a deprecated fn, type, value, trait, impl or test back on the shelf. `dark ls --include-deprecated` finds them."))
@@ -612,7 +612,7 @@ let executeUndeprecate(state: AppState, args: List<String>): AppState =
           failed(state)
   | _ ->
     printErr("`dark undeprecate` takes one name.")
-    Stderr.line("  usage: dark undeprecate <name>")
+    Stderr.usage("undeprecate <name>")
     failed(state)
 
 

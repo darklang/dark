@@ -209,11 +209,12 @@ let execute(state: AppState, args: List<String>): AppState =
     | false, [name] -> Ok((name, None))
     | false, [name, file] -> Ok((name, Some(file)))
     | true, [name, "-"] -> Ok((name, Some("-")))
-    | _ -> Error("usage: dark edit <name> [file|-] or dark edit <name> --patch -")
+    | _ -> Error("edit <name> [file|-] or dark edit <name> --patch -")
 
   match parsedArguments with
-  | Error(e) ->
-    printErr(e)
+  | Error(usage) ->
+    printErr("`dark edit` takes a name, then a file or `-`.")
+    Stderr.usage(usage)
     printHint("`dark edit <name>` opens $EDITOR; with a <file> it applies that.")
     failed(state)
   | Ok((name, fileArg)) ->

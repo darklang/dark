@@ -210,7 +210,7 @@ let executeSwitchTo(state: AppState, branchRef: String, ifMissing: IfMissing): A
 
             if namesake then
               Stderr.note(
-                $"  note: an earlier \"{handle}\" was merged; this one is fresh. `dark branches --all` shows both.")
+                $"  an earlier \"{handle}\" was merged; this one is fresh. `dark branches --all` shows both.")
             else
               ()
           else
@@ -489,8 +489,8 @@ let executeSwitchCmd(state: AppState, args: List<String>): AppState =
   | [id], true -> executeCreate(state, id)
   | _, _ ->
     printErr("`dark switch` takes one branch.")
-    Stderr.line(
-      "  usage: dark switch <branch>, or dark switch -c <new branch>   (`dark switch main` returns to main)")
+    Stderr.usage(
+      "switch <branch>, or dark switch -c <new branch>   (`dark switch main` returns to main)")
 
     failed(state)
 

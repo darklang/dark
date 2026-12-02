@@ -156,7 +156,7 @@ let executeDiffCmd(state: AppState, args: List<String>): AppState =
         fun () -> SCM.PackageOps.branchDiffEntries(branchId))
   | _ ->
     printErr("`dark diff` takes one branch.")
-    Stderr.line("  usage: dark diff <branch> [--source] [--json]")
+    Stderr.usage("diff <branch> [--source] [--json]")
     printHint("`dark branches` lists them.")
     failed(state)
 
@@ -197,5 +197,5 @@ let executeLogCmd(state: AppState, args: List<String>): AppState =
     | id -> logOf(state, SCM.PackageOps.branchName(id))
   | _ ->
     printErr("`dark log` takes at most one branch.")
-    Stderr.line("  usage: dark log [<branch>] [--json]")
+    Stderr.usage("log [<branch>] [--json]")
     failed(state)

@@ -91,7 +91,7 @@ let execute(state: AppState, args: List<String>): AppState =
               { state with exitCode = 1 }
   | _ ->
     printErr("`dark rename` takes a name and a new name.")
-    Stderr.line("  usage: dark rename <name> <new-name>")
+    Stderr.usage("rename <name> <new-name>")
     Stderr.note("  both names are relative to where you are (`dark nav` moves).")
     { state with exitCode = 1 }
 

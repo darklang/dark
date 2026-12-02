@@ -22,6 +22,8 @@ import subprocess
 import sys
 import time
 
+from _rusage import failed_run
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 # PERF_WORKLOADS: another copy of workloads/, which measure-release points at a release's own.
 WORKLOAD = os.path.join(os.environ.get("PERF_WORKLOADS") or os.path.join(ROOT, "scripts", "perf", "workloads"), "ui", "workbench.dark")
@@ -39,7 +41,7 @@ def run(exe, iters, workload="keypress"):
                           stdin=subprocess.DEVNULL, capture_output=True, text=True)
     ms = (time.monotonic() - t0) * 1000
     out = proc.stdout + proc.stderr
-    if proc.returncode != 0 or not re.search(r"first frame|keys=", out) or "Script error" in out:
+    if proc.returncode != 0 or not re.search(r"first frame|keys=", out) or failed_run(out):
         print(out[-2000:])
         sys.exit(f"perf/gate: {os.path.basename(WORKLOAD)} {workload} at {iters} failed; its numbers would mean nothing")
     # Every `sql.` counter is statements, each path under its own name; `sql.total` is a timer.

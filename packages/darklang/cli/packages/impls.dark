@@ -322,7 +322,7 @@ let execute(state: AppState, args: List<String>): AppState =
       state
   | _ ->
     printErr("`dark impls` takes one trait.")
-    Stderr.line("  usage: dark impls <trait> [--json]          e.g. `dark impls Display`")
+    Stderr.usage("impls <trait> [--json]          e.g. `dark impls Display`")
     if json then
       ()
     else

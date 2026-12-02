@@ -152,11 +152,30 @@ let printOk(msg: String): Unit =
   Stdlib.printLine(Stdlib.Cli.UI.Colors.success(msg))
 
 
-let printErr(msg: String): Unit = Stdlib.printErrorLine(View.formatError(msg))
+/// `error: <msg>` on stderr. Every marked line goes through these; AGENTS.md has the rule.
+let printErr(msg: String): Unit =
+  Stdlib.printErrorLine(View.formatError(msg))
 
-let printWarning(msg: String): Unit = Stdlib.printErrorLine(View.formatWarning(msg))
 
-let printHint(msg: String): Unit = Stdlib.printErrorLine(View.formatHint(msg))
+/// `warning: <msg>` on stderr: it worked, but something deserves a look.
+let printWarning(msg: String): Unit =
+  Stdlib.printErrorLine(View.formatWarning(msg))
+
+
+/// `  hint: <msg>` on stderr: what to run next.
+let printHint(msg: String): Unit =
+  Stdlib.printErrorLine(View.formatHint(msg))
+
+
+/// <fn printErr> for a sentence that may run past 80 columns: wrapped, every line under
+/// <param indent>.
+let printErrWrapped(indent: String, msg: String): Unit =
+  Text.printWrappedErr(Stdlib.Cli.UI.Colors.error, indent, View.errorMarker + msg)
+
+
+/// <fn printWarning>, wrapped the same way as <fn printErrWrapped>.
+let printWarningWrapped(indent: String, msg: String): Unit =
+  Text.printWrappedErr(Stdlib.Cli.UI.Colors.warning, indent, View.warningMarker + msg)
 
 
 /// Print <param json> on stdout, or say on stderr why the value has no JSON form. Whether it printed.
@@ -191,7 +210,7 @@ module Stderr =
   /// A command's `Usage: ...` text, under the error that refused it: `  usage: dark ...`, with
   /// any further lines lined up under the first.
   let usage(text: String): Unit =
-    let lead = "  usage: dark "
+    let lead = View.usageMarker
     let pad = Stdlib.String.padStart("", ' ', Stdlib.String.length(lead))
     match Stdlib.String.split(text, "\n") with
     | [] -> ()
@@ -610,17 +629,32 @@ module ExecutionError =
 /// Every line on stderr that is a problem says so in words, and colour only adds to that: under
 /// `NO_COLOR`, in a log or in an agent's transcript the words are all there is.
 module View =
-  let formatError(message: String): String =
-    Stdlib.Cli.UI.Colors.error("error: " + message)
+  /// The command could not do what was asked.
+  val errorMarker = "error: "
 
 
-  let formatWarning(message: String): String =
-    Stdlib.Cli.UI.Colors.warning("warning: " + message)
+  /// It did, but something deserves a look.
+  val warningMarker = "warning: "
 
 
   /// What to run next, under the error or result it follows.
+  val hintMarker = "  hint: "
+
+
+  /// A command's form, under the error that refused it.
+  val usageMarker = "  usage: dark "
+
+
+  let formatError(message: String): String =
+    Stdlib.Cli.UI.Colors.error(errorMarker + message)
+
+
+  let formatWarning(message: String): String =
+    Stdlib.Cli.UI.Colors.warning(warningMarker + message)
+
+
   let formatHint(message: String): String =
-    Stdlib.Cli.UI.Colors.hint("  hint: " + message)
+    Stdlib.Cli.UI.Colors.hint(hintMarker + message)
 
 
   let formatSuccess(message: String): String =

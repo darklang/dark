@@ -360,7 +360,7 @@ let renderAccessReport(name: String, facts: AccessReportFacts): List<String> =
     if facts.complete then
       []
     else
-      [ "  warning: analysis is incomplete; more permissions may be needed." ]
+      [ "  " + View.warningMarker + "analysis is incomplete; more permissions may be needed." ]
 
   let packageLines =
     if Stdlib.List.isEmpty(facts.approvals) then
@@ -896,7 +896,7 @@ let approveNamed(
       let added = Stdlib.Option.withDefault(givenRules, LanguageTools.Permissions.empty())
       if Stdlib.List.isEmpty(added.allow) && Stdlib.List.isEmpty(added.deny) then
         printErr("No permission rules specified.")
-        Stderr.line("  usage: dark permissions approve --for <fn> '<rule>'")
+        Stderr.usage("permissions approve --for <fn> '<rule>'")
         let (effects, complete) = permissionRequirementsForHash(hash)
         if complete && Stdlib.List.isEmpty(effects) then
           Stderr.line("This function needs no permissions, so no approval is necessary.")
