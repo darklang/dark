@@ -351,17 +351,15 @@ let private installSuspendOnInterrupt
 
 /// Record host operations that were denied, rejected or failed in
 /// `rundir/logs/host-audit.jsonl`, its newest lines only (`Telemetry.appendToLog`).
-/// `DARK_AUDIT=all` records the allowed ones too; `DARK_AUDIT=off` skips the file.
+/// Allowed ones are not recorded. Set `DARK_AUDIT=off` to skip this audit file.
 let private installAuditLog () : unit =
-  let mode = System.Environment.GetEnvironmentVariable "DARK_AUDIT"
-  if mode <> "off" then
-    let all = mode = "all"
+  if System.Environment.GetEnvironmentVariable "DARK_AUDIT" <> "off" then
     let logDir = System.IO.Path.Combine(LibConfig.Config.runDir, "logs")
     let logPath = System.IO.Path.Combine(logDir, "host-audit.jsonl")
     let lockObj = obj ()
     LibExecution.Host.setAuditSink (fun op outcome ->
       match outcome with
-      | LibExecution.HostTypes.Outcome.Success _ when not all -> ()
+      | LibExecution.HostTypes.Outcome.Success _ -> ()
       | _ ->
         try
           let line =

@@ -60,7 +60,7 @@ val deniedRead =
   "Stdlib.Cli.File.readText(Stdlib.String.reverse(\"txt.terces/deined/\"))"
 
 
-// By default the audit log keeps what was refused or went wrong, not every allowed access.
+// The audit log keeps what was refused or went wrong, not every allowed access.
 test hostAuditLogKeepsDenialsOnly = Instance.withInstance(fun i ->
   let (okCode, okOut) = Instance.ran(i, [ "eval", "1" ])
 
@@ -76,24 +76,6 @@ test hostAuditLogKeepsDenialsOnly = Instance.withInstance(fun i ->
         log,
         "\"decision\":\"allowed\"",
         "allowed ones are not") ]))
-
-
-test hostAuditLogKeepsEverythingWithAll = Instance.withInstance(fun i ->
-  let out =
-    Instance.call(
-      i,
-      Instance.Call
-        { args = [ "eval", "1" ]
-          stdin = None
-          env = [ ("DARK_AUDIT", "all") ]
-          tty = false })
-
-  Stdlib.Test.all(
-    [ Instance.exitedWith(out.exitCode, 0, $"the eval ({out.stderr})")
-      Instance.says(
-        auditLog(i),
-        "\"decision\":\"allowed\"",
-        "DARK_AUDIT=all logs allowed ones") ]))
 
 
 // The host audit log keeps its newest 64 MB the same way: a job polling for days wrote 40 GB.
