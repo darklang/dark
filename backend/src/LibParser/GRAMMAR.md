@@ -113,7 +113,7 @@ String forms:
 In interpolated strings, `{{` and `}}` are literal braces. Interpolation bodies
 are full expressions and keep real source positions.
 
-Escapes: `\n \t \r \a \b \v \f \\ \" \' \/ \0 \{ \}`, `\xHH`, `\uHHHH`,
+Escapes: `\n \t \r \a \b \v \f \e \\ \" \' \/ \0 \{ \}`, `\xHH`, `\uHHHH`,
 `\u{H…}` (1 to 6 hex digits). Unicode escapes must be scalar values; surrogates and
 values above `0x10FFFF` are invalid.
 

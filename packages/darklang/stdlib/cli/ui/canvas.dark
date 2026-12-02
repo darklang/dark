@@ -87,7 +87,7 @@ let renderSegments(width: Int64, segments: List<Segment>): String =
         (next, start + used))
 
   // A reset at the end so a colour left open by the last segment can't bleed into whatever follows.
-  text + "\u001b[0m"
+  text + "\e[0m"
 
 
 /// Paint one row's spans, in order.

@@ -18,8 +18,8 @@ test oneShotCommandsLeaveKeypadModeAlone = Instance.withInstance(fun i ->
   let out = onTerminal(i, [ ("CLICOLOR_FORCE", "") ], [ "version", "--local" ])
   Stdlib.Test.all(
     [ Instance.says(out, "Darklang CLI", "the version is printed")
-      Instance.doesNotSay(out, "\u001b[?1h", "no keypad mode")
-      Instance.doesNotSay(out, "\u001b=", "no keypad mode") ]))
+      Instance.doesNotSay(out, "\e[?1h", "no keypad mode")
+      Instance.doesNotSay(out, "\e=", "no keypad mode") ]))
 
 
 /// How many times `needle` appears in `out`.
@@ -31,11 +31,11 @@ test noColorLeavesNoStrayReset = Instance.withInstance(fun i ->
   let env = [ ("NO_COLOR", "1"), ("CLICOLOR_FORCE", "") ]
   let value = onTerminal(i, env, [ "--no-trace", "eval", "1" ])
   let status = onTerminal(i, env, [ "status" ])
-  let resets = count(status, "\u001b[0m")
-  let styles = count(status, "\u001b[") - resets
+  let resets = count(status, "\e[0m")
+  let styles = count(status, "\e[") - resets
   Stdlib.Test.all(
     [ Instance.says(value, "1", "the value is printed")
-      Instance.doesNotSay(value, "\u001b", "a plain value has no escape codes")
+      Instance.doesNotSay(value, "\e", "a plain value has no escape codes")
       Instance.says(status, "On branch main", "status answers")
       resets |> Stdlib.Test.equal(styles) ]))
 
@@ -52,14 +52,11 @@ test noColorFlagTakesTheColourOut = Instance.withInstance(fun i ->
   let before = onTerminal(i, env, [ "--no-color", "status" ])
   let after = onTerminal(i, env, [ "status", "--no-color" ])
   Stdlib.Test.all(
-    [ Instance.says(plain, "\u001b[32m", "status is coloured on a terminal")
+    [ Instance.says(plain, "\e[32m", "status is coloured on a terminal")
       Instance.says(before, "On branch main", "status answers")
-      Instance.doesNotSay(before, "\u001b[32m", "--no-color before the command")
+      Instance.doesNotSay(before, "\e[32m", "--no-color before the command")
       Instance.says(after, "On branch main", "status answers")
-      Instance.doesNotSay(
-        after,
-        "\u001b[32m",
-        "--no-color after the command") ]))
+      Instance.doesNotSay(after, "\e[32m", "--no-color after the command") ]))
 
 
 /// Through a pipe `print` removes colour codes. `printAsWritten` keeps them, and so does
@@ -82,11 +79,7 @@ test stdoutBytesAreWrittenAsTheyAre = Instance.withInstance(fun i ->
 
   Stdlib.Test.all(
     [ Instance.says(plain, "red", "print writes the text")
-      Instance.doesNotSay(
-        plain,
-        "\u001b[31m",
-        "print removes the colour in a pipe")
-
-      Instance.says(exact, "\u001b[31mred", "printAsWritten keeps it")
-      Instance.says(bytes, "\u001b[31mred", "writeBytes keeps it")
+      Instance.doesNotSay(plain, "\e[31m", "print removes the colour in a pipe")
+      Instance.says(exact, "\e[31mred", "printAsWritten keeps it")
+      Instance.says(bytes, "\e[31mred", "writeBytes keeps it")
       Instance.says(ordered, "abc", "text and bytes keep their order") ]))

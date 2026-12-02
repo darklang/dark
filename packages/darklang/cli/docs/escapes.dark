@@ -15,8 +15,10 @@ A backslash in a "..." string or a '...' char starts an escape.
   \b   backspace (8)           \/   slash
   \v   vertical tab (11)       \{   {
   \f   form feed (12)          \}   }
+  \e   escape (27)
 
   "name:\tJo\n"    a tab, then a newline at the end
+  "\e[1mhi\e[0m"   "hi" in bold, on a terminal
 
 ## Code points
   \xHH         2 hex digits    "\x41" is "A", up to \x7F

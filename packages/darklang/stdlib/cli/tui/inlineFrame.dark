@@ -13,9 +13,9 @@ let cursorRow(view: View): Int64 =
 let moveRows(fromRow: Int64, toRow: Int64): String =
   let distance = toRow - fromRow
   if distance < 0 then
-    $"\u001b[{display(0 - distance)}A"
+    $"\e[{display(0 - distance)}A"
   else if distance > 0 then
-    $"\u001b[{display(distance)}B"
+    $"\e[{display(distance)}B"
   else
     ""
 
@@ -26,7 +26,7 @@ let moveRows(fromRow: Int64, toRow: Int64): String =
 /// Resets prevent background colors and row styling from leaking.
 let renderContentAtWidth(width: Int64, content: String): String =
   let content = Text.clipToWidth(content, width)
-  "\r\u001b[0m\u001b[K" + content + "\u001b[0m"
+  "\r\e[0m\e[K" + content + "\e[0m"
 
 
 let finishAtCursor(currentRow: Int64, view: View): String =
@@ -37,7 +37,7 @@ let finishAtCursor(currentRow: Int64, view: View): String =
   | Visible(row, column) ->
     let targetRow = max(0, row)
     let targetColumn = max(0, column) + 1
-    moveRows(currentRow, targetRow) + $"\u001b[{display(targetColumn)}G" + "\u001b[?25h"
+    moveRows(currentRow, targetRow) + $"\e[{display(targetColumn)}G" + "\e[?25h"
 
 
 /// Repaint a complete inline region.
@@ -71,7 +71,7 @@ let renderFullAtWidth(width: Int64, previous: Option<View>, next: View): String 
       |> String.join("")
 
     let finalPhysicalRow = repaintHeight - 1
-    "\u001b[?25l" + toTop + painted + finishAtCursor(finalPhysicalRow, next)
+    "\e[?25l" + toTop + painted + finishAtCursor(finalPhysicalRow, next)
 
 
 /// Rewrite changed rows relative to the previous cursor, then place the next
@@ -96,4 +96,4 @@ let renderAtWidth(width: Int64, previous: Option<View>, next: View): String =
             change.row))
 
         let (output, currentRow) = rendered
-        "\u001b[?25l" + output + finishAtCursor(currentRow, next)
+        "\e[?25l" + output + finishAtCursor(currentRow, next)

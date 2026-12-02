@@ -1,146 +1,146 @@
 module Darklang.Stdlib.Cli.UI.Colors
 
 // Basic colors and formatting
-val reset = "\u001b[0m"
+val reset = "\e[0m"
 
-val bold = "\u001b[1m"
+val bold = "\e[1m"
 
-val dim = "\u001b[2m"
+val dim = "\e[2m"
 
-val italic = "\u001b[3m"
+val italic = "\e[3m"
 
-val underline = "\u001b[4m"
+val underline = "\e[4m"
 
-val reverse = "\u001b[7m"
+val reverse = "\e[7m"
 
 // Standard colors
-val black = "\u001b[30m"
+val black = "\e[30m"
 
-val red = "\u001b[31m"
+val red = "\e[31m"
 
-val green = "\u001b[32m"
+val green = "\e[32m"
 
-val yellow = "\u001b[33m"
+val yellow = "\e[33m"
 
-val blue = "\u001b[34m"
+val blue = "\e[34m"
 
-val magenta = "\u001b[35m"
+val magenta = "\e[35m"
 
-val cyan = "\u001b[36m"
+val cyan = "\e[36m"
 
-val white = "\u001b[37m"
+val white = "\e[37m"
 
 // Bright colors
-val brightBlack = "\u001b[90m"
+val brightBlack = "\e[90m"
 
-val brightRed = "\u001b[91m"
+val brightRed = "\e[91m"
 
-val brightGreen = "\u001b[92m"
+val brightGreen = "\e[92m"
 
-val brightYellow = "\u001b[93m"
+val brightYellow = "\e[93m"
 
-val brightBlue = "\u001b[94m"
+val brightBlue = "\e[94m"
 
-val brightMagenta = "\u001b[95m"
+val brightMagenta = "\e[95m"
 
-val brightCyan = "\u001b[96m"
+val brightCyan = "\e[96m"
 
-val brightWhite = "\u001b[97m"
+val brightWhite = "\e[97m"
 
 // Background colors
-val bgBlack = "\u001b[40m"
+val bgBlack = "\e[40m"
 
-val bgRed = "\u001b[41m"
+val bgRed = "\e[41m"
 
-val bgGreen = "\u001b[42m"
+val bgGreen = "\e[42m"
 
-val bgYellow = "\u001b[43m"
+val bgYellow = "\e[43m"
 
-val bgBlue = "\u001b[44m"
+val bgBlue = "\e[44m"
 
-val bgMagenta = "\u001b[45m"
+val bgMagenta = "\e[45m"
 
-val bgCyan = "\u001b[46m"
+val bgCyan = "\e[46m"
 
-val bgWhite = "\u001b[47m"
+val bgWhite = "\e[47m"
 
 // Extended 256-colors (foreground)
-val pink = "\x1b[38;5;213m"
+val pink = "\e[38;5;213m"
 
-val purple = "\x1b[38;5;141m"
+val purple = "\e[38;5;141m"
 
-val orange = "\x1b[38;5;208m"
+val orange = "\e[38;5;208m"
 
 // Background colors
-val grayBg = "\x1b[48;5;236m"
+val grayBg = "\e[48;5;236m"
 
-val purpleBg = "\x1b[48;5;61m"
+val purpleBg = "\e[48;5;61m"
 
-val magentaBg = "\x1b[48;5;134m"
+val magentaBg = "\e[48;5;134m"
 
-val lightPinkBg = "\x1b[48;5;218m"
+val lightPinkBg = "\e[48;5;218m"
 
-val pinkBg = "\x1b[48;5;176m"
+val pinkBg = "\e[48;5;176m"
 
-val blueBg = "\x1b[48;5;38m"
+val blueBg = "\e[48;5;38m"
 
-val greenBg = "\x1b[48;5;115m"
+val greenBg = "\e[48;5;115m"
 
-val yellowBg = "\x1b[48;5;229m"
+val yellowBg = "\e[48;5;229m"
 
-val brownBg = "\x1b[48;5;180m"
+val brownBg = "\e[48;5;180m"
 
-val orangeBg = "\x1b[48;5;222m"
+val orangeBg = "\e[48;5;222m"
 
-val peachBg = "\x1b[48;5;216m"
+val peachBg = "\e[48;5;216m"
 
-val salmonBg = "\x1b[48;5;223m"
+val salmonBg = "\e[48;5;223m"
 
 // Faint washes for diff lines - a tint behind normally-highlighted code, not
 // a colour of its own. 24-bit, because the 256-colour cube has no green or
 // red darker than 22/52, which read as solid bars; a terminal without
 // truecolour ignores these and shows the line with no wash, which is fine.
-val faintGreenBg = "\x1b[48;2;24;44;30m"
+val faintGreenBg = "\e[48;2;24;44;30m"
 
-val faintRedBg = "\x1b[48;2;52;28;32m"
+val faintRedBg = "\e[48;2;52;28;32m"
 
 // Semantic colors for CLI elements
-val commandColor = "\u001b[34m"
+val commandColor = "\e[34m"
 
-val argumentColor = "\u001b[32m"
+val argumentColor = "\e[32m"
 
-val keywordColor = "\u001b[35m"
+val keywordColor = "\e[35m"
 
-val stringColor = "\u001b[33m"
+val stringColor = "\e[33m"
 
-val numberColor = "\u001b[36m"
+val numberColor = "\e[36m"
 
-val commentColor = "\u001b[90m"
+val commentColor = "\e[90m"
 
-val errorColor = "\u001b[31m"
+val errorColor = "\e[31m"
 
-val warningColor = "\u001b[33m"
+val warningColor = "\e[33m"
 
-val successColor = "\u001b[32m"
+val successColor = "\e[32m"
 
-val infoColor = "\u001b[34m"
+val infoColor = "\e[34m"
 
-val hintColor = "\u001b[2m"
+val hintColor = "\e[2m"
 
-val promptColor = "\u001b[97m"
+val promptColor = "\e[97m"
 
-val logoColor = "\u001b[90m"
+val logoColor = "\e[90m"
 
 // Interactive viewing colors
-val primary = "\u001b[94m"  // bright blue for primary elements
+val primary = "\e[94m"  // bright blue for primary elements
 
-val muted = "\u001b[90m"  // dim gray for secondary text
+val muted = "\e[90m"  // dim gray for secondary text
 
-val accent = "\u001b[93m"  // bright yellow for highlights
+val accent = "\e[93m"  // bright yellow for highlights
 
-val selection = "\u001b[103;30m"  // yellow background with black text for selection
+val selection = "\e[103;30m"  // yellow background with black text for selection
 
-val completionSelection = "\u001b[44;97m"  // blue background with white text
+val completionSelection = "\e[44;97m"  // blue background with white text
 
 
 // Helper functions for applying colors
@@ -209,7 +209,7 @@ let italicText(text: String): String = colorize(italic, text)
 
 let underlineText(text: String): String = colorize(underline, text)
 
-let strikethroughText(text: String): String = colorize("\u001b[9m", text)
+let strikethroughText(text: String): String = colorize("\e[9m", text)
 
 let onRed(text: String): String = colorize(bgRed, text)
 

@@ -66,7 +66,7 @@ val answering: List<List<String>> =
 
 
 val decoration: List<String> =
-  [ "\u001b"
+  [ "\e"
     Cli.Glyphs.module_
     Cli.Glyphs.fn
     Cli.Glyphs.trait_

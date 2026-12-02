@@ -99,12 +99,12 @@ test canvasUntouchedRowsAreEmpty =
 // -- Stdlib.Cli.Tui.Text: fitting styled rows to a column count --
 
 test textClipsByColumnsNotCharacters =
-  let clipped = Stdlib.Cli.Tui.Text.clipToWidth("\u001b[31mabcdef", 3)
+  let clipped = Stdlib.Cli.Tui.Text.clipToWidth("\e[31mabcdef", 3)
 
   // SGR carries no width, so 3 columns means 3 visible characters, styling retained.
   if
     Stdlib.Cli.Tui.Text.stripSgr(clipped) == "abc"
-    && Stdlib.String.contains(clipped, "\u001b[31m")
+    && Stdlib.String.contains(clipped, "\e[31m")
   then
     Stdlib.Test.Result.Pass
   else
@@ -124,7 +124,7 @@ test textNeverSplitsAWideGlyph =
 
 test textDropsNonSgrEscapes =
   // A cursor-forward escape in dynamic content must not survive into a row: rows are text, not commands.
-  let clipped = Stdlib.Cli.Tui.Text.clipToWidth("a\u001b[5Cb", 10)
+  let clipped = Stdlib.Cli.Tui.Text.clipToWidth("a\e[5Cb", 10)
   if clipped == "ab" then
     Stdlib.Test.Result.Pass
   else
@@ -133,7 +133,7 @@ test textDropsNonSgrEscapes =
 
 
 test textWrapReappliesStyleAcrossRows =
-  let rows = Stdlib.Cli.Tui.Text.wrapAtColumn("\u001b[31mabcd", 2)
+  let rows = Stdlib.Cli.Tui.Text.wrapAtColumn("\e[31mabcd", 2)
   let first = Stdlib.List.getAt(rows, 0) |> Stdlib.Option.withDefault("")
   let second = Stdlib.List.getAt(rows, 1) |> Stdlib.Option.withDefault("")
 
@@ -142,7 +142,7 @@ test textWrapReappliesStyleAcrossRows =
     Stdlib.List.length(rows) == 2
     && Stdlib.Cli.Tui.Text.stripSgr(first) == "ab"
     && Stdlib.Cli.Tui.Text.stripSgr(second) == "cd"
-    && Stdlib.String.contains(second, "\u001b[31m")
+    && Stdlib.String.contains(second, "\e[31m")
   then
     Stdlib.Test.Result.Pass
   else
@@ -191,7 +191,7 @@ test textFitPadsByColumnsNotCharacters =
 
 test textFitIgnoresStylingWhenPadding =
   // Styling costs no columns, so a styled row pads to what its plain text would.
-  let fitted = Stdlib.Cli.Tui.Text.fitToWidth("\u001b[31mab\u001b[0m", 5)
+  let fitted = Stdlib.Cli.Tui.Text.fitToWidth("\e[31mab\e[0m", 5)
   if Stdlib.Cli.Tui.Text.stripSgr(fitted) == "ab   " then
     Stdlib.Test.Result.Pass
   else
@@ -263,7 +263,7 @@ test sessionTakesAlternateScreenOnFirstPresent =
       Stdlib.Cli.Tui.Size { width = 20, height = 5 },
       fullscreenView([ "hello" ]))
 
-  if Stdlib.String.contains(prepared.output, "\u001b[?1049h") then
+  if Stdlib.String.contains(prepared.output, "\e[?1049h") then
     Stdlib.Test.Result.Pass
   else
     Stdlib.Test.fail(
@@ -303,7 +303,7 @@ test sessionStopRestoresOnlyWhenRunning =
 
   // Stopping a live session leaves the alternate screen; stopping an already-stopped one is a no-op.
   if
-    Stdlib.String.contains(stopped.output, "\u001b[?1049l")
+    Stdlib.String.contains(stopped.output, "\e[?1049l")
     && stoppedAgain.output == ""
   then
     Stdlib.Test.Result.Pass

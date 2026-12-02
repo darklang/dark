@@ -123,7 +123,7 @@ test workbenchItemReaderShowsNoRawEscapes =
       let raw =
         rows
         |> Stdlib.List.filter(fun r ->
-          Stdlib.String.contains(r, "\u001b")
+          Stdlib.String.contains(r, "\e")
           || Stdlib.String.contains(r, "[0m")
           || Stdlib.String.contains(r, "[2m"))
 

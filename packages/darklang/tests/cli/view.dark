@@ -118,7 +118,7 @@ test viewUnknownFlag = Instance.withInstance(fun i ->
 /// in there is a bug rather than a cosmetic complaint: a colour code or a badge line
 /// ends up in whatever the output was piped into.
 test viewRawIsUndecorated = Instance.withInstance(fun i ->
-  let esc = "\u001b"
+  let esc = "\e"
   let raw = Instance.output(i, [ "view", "Stdlib.List.head", "--raw" ])
   let decorated = Instance.output(i, [ "view", "Stdlib.List.head" ])
   if

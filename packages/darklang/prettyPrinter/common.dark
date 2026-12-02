@@ -75,6 +75,8 @@ let __escapeAscii(code: Int64, c: String, quote: String): String =
     "\\f"
   else if code == 13 then
     "\\r"
+  else if code == 27 then
+    "\\e"
   else if c == quote then
     "\\" + c
   else if code < 32 || code == 127 then

@@ -2,7 +2,7 @@ module Darklang.Cli.Clear
 
 let execute(state: AppState, args: List<String>): AppState =
   // Erase the screen, then move the cursor to the top left
-  Stdlib.print("\u001b[2J\u001b[H")
+  Stdlib.print("\e[2J\e[H")
   state
 
 
