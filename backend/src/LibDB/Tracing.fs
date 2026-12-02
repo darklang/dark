@@ -297,6 +297,12 @@ type TracerState =
     /// Events past `maxEvents`, counted so the trace can say it was truncated rather than
     /// quietly looking complete.
     mutable dropped : int
+    /// How many bytes one trace may hold (`RT.Tracing.Caps.maxBytes`); 0 is no cap.
+    maxBytes : int64
+    /// What the calls written so far weigh, against `maxBytes`.
+    mutable written : int64
+    /// A write hit `maxBytes`: nothing more is kept, and later calls count as `dropped`.
+    mutable full : bool
     /// The next `seq`, handed out as events complete.
     mutable nextSeq : int64
     /// The next effectful-call ordinal per process, handed out as calls are made.
@@ -337,11 +343,14 @@ type TracerState =
   }
 
 
-let private newState (maxEvents : int) (resuming : string) : TracerState =
+let private newState (caps : RT.Tracing.Caps) (resuming : string) : TracerState =
   { events = System.Collections.Generic.List<CompletedEvent>()
-    maxEvents = maxEvents
+    maxEvents = caps.maxEvents
     fns = System.Collections.Generic.Dictionary()
     dropped = 0
+    maxBytes = caps.maxBytes
+    written = 0L
+    full = false
     nextSeq = 0L
     ordinals = System.Collections.Generic.Dictionary()
     replay = System.Collections.Generic.Dictionary()
@@ -426,7 +435,9 @@ let private nextOrdinal (state : TracerState) (pid : System.Guid) : int64 =
 /// Keep an event unless we are at the cap. Under `sync`; `seq` is assigned here, so the order of
 /// `seq` is the order of completion across every process writing this trace.
 let private addEvent (state : TracerState) (ev : CompletedEvent) : unit =
-  if state.maxEvents = 0 || state.events.Count < state.maxEvents then
+  if
+    not state.full && (state.maxEvents = 0 || state.events.Count < state.maxEvents)
+  then
     let seq = state.nextSeq
     state.nextSeq <- seq + 1L
     state.events.Add { ev with seq = seq }
@@ -1113,43 +1124,79 @@ module TraceStorage =
   let private serializeDval (id : string) (dv : RT.Dval) : byte[] =
     BinarySer.RT.Dval.serialize id dv
 
+  /// What one write holds: the calls, each with its arguments serialized and its result's
+  /// hash, the blobs they need, and what all that weighs.
+  type Batch =
+    { calls : List<CompletedEvent * byte[] * string>
+      blobs : List<string * byte[]>
+      weight : int64 }
+
   /// Each call's arguments, and the hash of its result, with the results themselves by hash.
   ///
   /// Every result lives in the trace's blobs, once per distinct value, and its row holds the
   /// value's hash. A type check reads the same items and gets the same small answers over and
   /// over, so most rows of a heavy trace share a handful of values.
-  let private serializeEvents
-    (events : List<CompletedEvent>)
-    : List<CompletedEvent * byte[] * string> * List<string * byte[]> =
-    let results = System.Collections.Generic.Dictionary<string, byte[]>()
+  ///
+  /// Stops at the first call that would take the batch past <param budget> bytes: its
+  /// arguments, its result unless already kept, and the bytes it captured (<param captured>, one
+  /// list per call). The count cap alone let ten thousand calls with big arguments fill gigabytes.
+  let serializeEvents
+    (budget : int64)
+    (events : CompletedEvent[])
+    (captured : List<string * byte[]>[])
+    : Batch =
+    let blobs = System.Collections.Generic.Dictionary<string, byte[]>()
     // A by-hash read that found its item is serialized once per hash asked: an item IS its
     // hash, so a later `Some` for the same hash is the same item. Anything else is serialized
     // every time, since a `None` can turn into the item later in the run.
     let foundByAsk = System.Collections.Generic.Dictionary<string, string>()
-    let keep (ev : CompletedEvent) : string =
-      let bytes = serializeDval "trace_fn_calls.result" ev.result
-      let hash = Bytes.sha256Hex bytes
-      results[hash] <- bytes
-      hash
-    let serialized =
-      events
-      |> List.map (fun ev ->
-        let argsBytes = serializeArgs ev.args
-        let hash =
-          match ev.result with
-          | RT.DEnum(_, _, _, "Some", [ _ ]) when
-            Set.contains ev.fnName Redact.fromTheStore
-            ->
-            let ask = ev.fnName + ":" + System.Convert.ToBase64String argsBytes
-            match foundByAsk.TryGetValue ask with
-            | true, hash -> hash
-            | _ ->
-              let hash = keep ev
-              foundByAsk[ask] <- hash
-              hash
-          | _ -> keep ev
-        (ev, argsBytes, hash))
-    serialized, results |> Seq.map (fun kv -> kv.Key, kv.Value) |> List.ofSeq
+    let calls = ResizeArray()
+    let mutable weight = 0L
+    let mutable i = 0
+    let mutable fits = true
+    while fits && i < events.Length do
+      let ev = events[i]
+      let argsBytes = serializeArgs ev.args
+      let ask =
+        match ev.result with
+        | RT.DEnum(_, _, _, "Some", [ _ ]) when
+          Set.contains ev.fnName Redact.fromTheStore
+          ->
+          Some(ev.fnName + ":" + System.Convert.ToBase64String argsBytes)
+        | _ -> None
+      let known =
+        match ask with
+        | Some a ->
+          match foundByAsk.TryGetValue a with
+          | true, hash -> Some hash
+          | _ -> None
+        | None -> None
+      let (hash, result) =
+        match known with
+        | Some hash -> hash, []
+        | None ->
+          let bytes = serializeDval "trace_fn_calls.result" ev.result
+          let hash = Bytes.sha256Hex bytes
+          hash, [ hash, bytes ]
+      let fresh =
+        (result @ captured[i])
+        |> List.distinctBy fst
+        |> List.filter (fun (h, _) -> not (blobs.ContainsKey h))
+      let w =
+        int64 argsBytes.Length
+        + (fresh |> List.sumBy (fun (_, bytes) -> int64 bytes.Length))
+      if weight + w > budget then
+        fits <- false
+      else
+        for (h, bytes) in fresh do
+          blobs[h] <- bytes
+        ask |> Option.iter (fun a -> foundByAsk[a] <- hash)
+        calls.Add((ev, argsBytes, hash))
+        weight <- weight + w
+        i <- i + 1
+    { calls = List.ofSeq calls
+      blobs = blobs |> Seq.map (fun kv -> kv.Key, kv.Value) |> List.ofSeq
+      weight = weight }
 
   // Skip the INSERT when empty: fumble rejects zero-param-row prepared statements, hit when a
   // trace errors before any call fires.
@@ -1252,18 +1299,19 @@ module TraceStorage =
   /// alone, so a write that lands after a suspend's `store` changes nothing.
   let append
     (traceID : AT.TraceID.T)
-    (blobs : List<string * byte[]>)
-    (events : List<CompletedEvent>)
+    (batch : Batch)
     (fns : List<RT.Hash * FnCost>)
     (loopPasses : System.Collections.Generic.Dictionary<int64, int>)
     : unit =
     let traceIdStr = string traceID
-    let (serializedEvents, results) = serializeEvents events
     Sql.executeTransactionSync (
-      eventStatements "INSERT OR IGNORE" traceIdStr serializedEvents
+      eventStatements "INSERT OR IGNORE" traceIdStr batch.calls
       @ fnStatements traceIdStr fns
       @ loopStatements traceIdStr loopPasses
-      @ blobStatements traceIdStr (blobs @ results)
+      @ blobStatements traceIdStr batch.blobs
+      // weighed as it goes, so retention sees a run that never gets to its final store
+      @ [ "UPDATE traces SET bytes = bytes + @n WHERE id = @traceId",
+          [ [ "traceId", Sql.string traceIdStr; "n", Sql.int64 batch.weight ] ] ]
     )
     |> ignore<List<int>>
 
@@ -1272,9 +1320,9 @@ module TraceStorage =
     (handlerDesc : string)
     (inputVarName : string)
     (inputDval : RT.Dval)
-    /// The blobs the trace captured, one per hash. Kept in `trace_blobs`, with the trace.
+    /// The blobs the input captured, one per hash. Kept in `trace_blobs`, with the trace.
     (blobs : List<string * byte[]>)
-    (events : List<CompletedEvent>)
+    (batch : Batch)
     (fns : List<RT.Hash * FnCost>)
     /// How many times each loop went round, by the lambda's expression id.
     (loopPasses : System.Collections.Generic.Dictionary<int64, int>)
@@ -1283,7 +1331,7 @@ module TraceStorage =
     (durationMs : int64)
     /// The retention caps the pass after this store applies.
     (caps : RT.Tracing.Caps)
-    /// How many of the run's calls are stored already; <param events> are the ones after them.
+    /// How many of the run's calls are stored already; <param batch> holds the ones after them.
     (stored : int)
     : unit =
     if TraceDetail.current () = TraceDetail.Off then
@@ -1296,8 +1344,8 @@ module TraceStorage =
 
       let inputBytes = serializeDval "traces.input_value" inputDval
 
-      let (serializedEvents, results) = serializeEvents events
-      let blobs = blobs @ results
+      let serializedEvents = batch.calls
+      let blobs = blobs @ batch.blobs
 
       let accountIDSql =
         match accountID with
@@ -1396,26 +1444,31 @@ let prepareDvalForStorage
     | _ -> promoteBytes dv)
 
 
-/// Walk every captured Dval through [prepareDvalForStorage]. Mutates
-/// `state.events` in place; returns the prepared input dval and the blobs the trace keeps,
-/// one per hash.
+/// Walk every captured Dval through [prepareDvalForStorage]. Mutates <param events> in place;
+/// returns the prepared input dval, the blobs the input keeps, and the blobs each call keeps.
 let private prepareTraceForStorage
   (inputDval : RT.Dval)
   (events : CompletedEvent[])
-  : RT.Dval * List<string * byte[]> =
-  let blobs = System.Collections.Generic.Dictionary<string, byte[]>()
-  let keep (hash : string) (bytes : byte[]) : unit =
-    blobs[hash] <- bytes
-    (())
-  let prep = prepareDvalForStorage keep
-  let preparedInput = prep inputDval
-  for i in 0 .. events.Length - 1 do
-    let ev = events[i]
-    let preparedArgs = ev.args |> List.map prep
-    let preparedResult = prep ev.result
-    events[i] <- { ev with args = preparedArgs; result = preparedResult }
+  : RT.Dval * List<string * byte[]> * List<string * byte[]>[] =
+  let collect () =
+    let blobs = ResizeArray<string * byte[]>()
+    let prep = prepareDvalForStorage (fun hash bytes -> blobs.Add((hash, bytes)))
+    prep, blobs
+  let (prepInput, inputBlobs) = collect ()
+  let preparedInput = prepInput inputDval
+  let captured =
+    events
+    |> Array.mapi (fun i ev ->
+      let (prep, blobs) = collect ()
+      events[i] <-
+        { ev with args = ev.args |> List.map prep; result = prep ev.result }
+      List.ofSeq blobs)
+  (preparedInput, List.ofSeq inputBlobs |> List.distinctBy fst, captured)
 
-  (preparedInput, blobs |> Seq.map (fun kv -> kv.Key, kv.Value) |> List.ofSeq)
+
+/// The bytes the calls may still take: what `maxBytes` leaves after <param written>.
+let private budget (state : TracerState) (written : int64) : int64 =
+  if state.maxBytes = 0L then System.Int64.MaxValue else state.maxBytes - written
 
 
 /// Shared helper: store a trace to SQLite with error handling. Runs
@@ -1443,47 +1496,67 @@ let private storeTrace
     use _span = Telemetry.span "trace.store" [ "traceId", traceIdStr ]
     // A copy taken under the lock: a run suspended by Ctrl-C stores while its processes may
     // still be recording, and the copy is what gets prepared and written.
-    let struct (events, dropped, nextSeq, fns, loopPasses) =
+    let struct (events, dropped, nextSeq, fns, loopPasses, written) =
       lock state.sync (fun () ->
         struct (state.events.GetRange(stored, state.events.Count - stored).ToArray(),
                 state.dropped,
                 state.nextSeq,
                 addedUpByFunction state.fns,
-                System.Collections.Generic.Dictionary(state.loopPasses)))
-    if dropped > 0 then
-      Telemetry.event
-        "trace.truncated"
-        [ "kept", string events.Length; "dropped", string dropped ]
+                System.Collections.Generic.Dictionary(state.loopPasses),
+                (if stored = 0 then 0L else state.written)))
     try
-      let (preparedInput, blobs) = prepareTraceForStorage inputDval events
+      let (preparedInput, blobs, captured) = prepareTraceForStorage inputDval events
+      let batch = TraceStorage.serializeEvents (budget state written) events captured
+      let cut = events.Length - batch.calls.Length
+      let missed = dropped + cut
+      if missed > 0 then
+        Telemetry.event
+          "trace.truncated"
+          [ "kept", string batch.calls.Length; "dropped", string missed ]
+      // A truncated trace carries a final marker row rather than just ending. Without it the trace
+      // reads as complete, and "the call I'm looking for isn't here" is indistinguishable from "it
+      // never happened" -- which is the one thing a debugging aid must never be ambiguous about.
+      let batch : TraceStorage.Batch =
+        if missed = 0 then
+          batch
+        else
+          let why =
+            if cut > 0 || state.full then
+              $"over trace.maxMb {state.maxBytes / (1024L * 1024L)}"
+            else
+              $"cap {state.maxEvents}, raise with DARK_CONFIG_TRACE_MAX_EVENTS"
+          let marker =
+            TraceStorage.serializeEvents
+              System.Int64.MaxValue
+              [| { callId = newCallId ()
+                   fnName =
+                     $"trace truncated: {missed} further calls not recorded ({why})"
+                   args = []
+                   result = RT.DUnit
+                   durationMs = 0L
+                   processId = System.Guid.Empty
+                   seq = nextSeq
+                   ord = -1L } |]
+              [| [] |]
+          { calls = batch.calls @ marker.calls
+            blobs = batch.blobs @ marker.blobs
+            weight = batch.weight + marker.weight }
       TraceStorage.store
         traceID
         handlerDesc
         inputVarName
         preparedInput
         blobs
-        // A truncated trace carries a final marker row rather than just ending. Without it the trace
-        // reads as complete, and "the call I'm looking for isn't here" is indistinguishable from "it
-        // never happened" -- which is the one thing a debugging aid must never be ambiguous about.
-        (if dropped > 0 then
-           (List.ofArray events)
-           @ [ { callId = newCallId ()
-                 fnName =
-                   $"trace truncated: {dropped} further calls not recorded (cap {state.maxEvents}, raise with DARK_CONFIG_TRACE_MAX_EVENTS)"
-                 args = []
-                 result = RT.DUnit
-                 durationMs = 0L
-                 processId = System.Guid.Empty
-                 seq = nextSeq
-                 ord = -1L } ]
-         else
-           List.ofArray events)
+        batch
         fns
         loopPasses
         exeState.accountID
         state.elapsed.ElapsedMilliseconds
         caps
         stored
+      lock state.sync (fun () ->
+        state.written <- written + batch.weight
+        if cut > 0 then state.full <- true)
     with ex ->
       let inner =
         match ex.InnerException with
@@ -1500,7 +1573,8 @@ let private storeTrace
 
 /// Write what <param state> has recorded from call <param from> on, beside what is stored,
 /// a thousand calls at a time, so a full log is never copied and serialized at once. Answers
-/// where the next write starts. A failed write is reported and retried next time.
+/// where the next write starts. A failed write is reported and retried next time. Once the
+/// trace is full nothing more is written, and the run's last store marks it truncated.
 let private flushSoFar
   (traceID : AT.TraceID.T)
   (state : TracerState)
@@ -1508,23 +1582,29 @@ let private flushSoFar
   : int =
   let upTo = lock state.sync (fun () -> state.events.Count)
   let rec write (from : int) : int =
-    if from >= upTo then
+    if from >= upTo || state.full then
       from
     else
-      let struct (events, fns, loopPasses) =
+      let struct (events, fns, loopPasses, written) =
         lock state.sync (fun () ->
           struct (state.events.GetRange(from, min 1000 (upTo - from)).ToArray(),
                   addedUpByFunction state.fns,
-                  System.Collections.Generic.Dictionary(state.loopPasses)))
-      let written =
+                  System.Collections.Generic.Dictionary(state.loopPasses),
+                  state.written))
+      let result =
         try
-          let (_, blobs) = prepareTraceForStorage RT.DUnit events
-          TraceStorage.append traceID blobs (List.ofArray events) fns loopPasses
-          Ok()
+          let (_, _, captured) = prepareTraceForStorage RT.DUnit events
+          let batch =
+            TraceStorage.serializeEvents (budget state written) events captured
+          TraceStorage.append traceID batch fns loopPasses
+          lock state.sync (fun () ->
+            state.written <- state.written + batch.weight
+            if batch.calls.Length < events.Length then state.full <- true)
+          Ok batch.calls.Length
         with ex ->
           Error ex
-      match written with
-      | Ok() -> write (from + events.Length)
+      match result with
+      | Ok kept -> write (from + kept)
       | Error ex ->
         Telemetry.event
           "trace.flushFailed"
@@ -1540,7 +1620,7 @@ let createCliTracer
   (inputVarName : string)
   (inputDval : RT.Dval)
   : T =
-  let state = newState caps.maxEvents ""
+  let state = newState caps ""
 
   // With detail off, collect nothing. `storeTrace` refuses to write in that case, so installing the
   // hooks anyway means building an event per frame and holding every argument and result alive for the
@@ -1582,8 +1662,7 @@ let createReplayTracer
   (inputDval : RT.Dval)
   (log : List<System.Guid * int64 * RT.Tracing.ReplayStep * RecordedCall>)
   : T =
-  let state =
-    newState caps.maxEvents ((string (AT.TraceID.toUUID traceID)).Substring(0, 8))
+  let state = newState caps ((string (AT.TraceID.toUUID traceID)).Substring(0, 8))
   // Each recorded spawn's child, by the process that spawned it and the spawn's ordinal.
   let spawnedAt =
     log

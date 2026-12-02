@@ -345,6 +345,57 @@ test deleteGivesFreedSpaceBack = withTracesInOwnFile(fun i ->
         $"the file shrank by the freed third: {Stdlib.display(before)} -> {Stdlib.display(after)}") ]))
 
 
+/// One run may not take more than `trace.maxMb`: the count cap alone let ten thousand calls
+/// with big arguments fill gigabytes. Past it the log stops and says so.
+test aTraceStopsAtTheByteCap = withTracesInOwnFile(fun i ->
+  let db = $"{i.dir}/data.db"
+  let capped = step(i, [ "config", "set", "trace.maxMb", "1" ])
+
+  // six calls of 300 KB each: twice the cap
+  let ran =
+    step(
+      i,
+      [ "eval"
+        "let s = Stdlib.String.repeat(\"x\", 300000)\nStdlib.List.range(1, 6) |> Stdlib.List.map(fun _ -> Stdlib.printLine(s)) |> Stdlib.List.length" ])
+
+  let shown = Instance.said(i, [ "traces", "inspect", short(latestId(i)) ])
+  let weight =
+    (Stdlib.Cli.Unix.executeInDirectoryWithOutput(
+       ".",
+       $"sqlite3 {db} 'SELECT bytes FROM traces'")).stdout
+    |> Stdlib.String.trim
+    |> Stdlib.Int64.parse
+    |> Stdlib.Result.withDefault(-1)
+
+  Stdlib.Test.all(
+    [ capped
+      ran
+      Instance.says(shown, "trace truncated", "the log says it stopped")
+      Instance.says(shown, "over trace.maxMb 1", "and why")
+      Instance.says(shown, "printLine", "the calls before the cap are kept")
+      Stdlib.Test.expect(
+        weight > 0 && weight <= 1048576 + 4096,
+        $"the trace stays near the cap: {Stdlib.display(weight)} bytes") ]))
+
+
+/// Under the cap nothing is cut.
+test aTraceUnderTheByteCapIsWhole = withTraces(fun i ->
+  let capped = step(i, [ "config", "set", "trace.maxMb", "1" ])
+
+  let ran =
+    step(
+      i,
+      [ "eval"
+        "Stdlib.List.range(1, 6) |> Stdlib.List.map(fun x -> Stdlib.printLine(Stdlib.display(x))) |> Stdlib.List.length" ])
+
+  let shown = Instance.said(i, [ "traces", "inspect", short(latestId(i)) ])
+  Stdlib.Test.all(
+    [ capped
+      ran
+      Instance.says(shown, "printLine", "the calls are there")
+      Instance.doesNotSay(shown, "trace truncated", "and nothing is cut") ]))
+
+
 /// A test run shares one read-only store. A run on it with recording on still answers, and
 /// leaves the store as it found it.
 test evalOnAReadOnlyStoreAnswersAndRecordsNothing = withTracesInOwnFile(fun i ->
