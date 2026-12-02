@@ -73,7 +73,7 @@ let replaceAll(s: String, searchFor: String, replaceWith: String): String =
 /// its locale, and no language's own rules apply: {{"i"}} becomes {{"I"}}, never the
 /// Turkish {{"İ"}}. Characters with no case, emoji among them, are left as they are.
 /// <fn Stdlib.Char.toUppercase> maps one Char to one Char instead, and leaves
-/// {{'ß'}} alone.
+/// {{'ß'}} alone, since {{"SS"}} is two characters.
 let toUppercase(s: String): String =
   Builtin.stringToUppercase(s)
 

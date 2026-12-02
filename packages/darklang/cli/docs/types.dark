@@ -13,6 +13,11 @@ let content(): String =
   Bool     true, false
   Char     'a'
 
+  A Char holds one character, so it changes case one to one; a String uses the
+  full mapping and can grow. As in Java and Haskell, the two differ for a few:
+    Stdlib.String.toUppercase("straße")   // "STRASSE"
+    Stdlib.Char.toUppercase('ß')          // 'ß'
+
 ## Option
   Type: Stdlib.Option.Option<Int64>
   Construct: Some(5), None
