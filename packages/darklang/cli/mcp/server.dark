@@ -84,10 +84,10 @@ let respond(
 /// The reply to one line, if it wants one.
 let handle(line: String, runner: Tools.Runner): Option<String> =
   match Protocol.parse(line) with
-  | Request(id, method, params) -> Option.Some(respond(id, method, params, runner))
-  | Invalid(id, code, message) -> Option.Some(Protocol.error(id, code, message))
-  | Notification(_) -> Option.None
-  | Response -> Option.None
+  | Request(id, method, params) -> Some(respond(id, method, params, runner))
+  | Invalid(id, code, message) -> Some(Protocol.error(id, code, message))
+  | Notification(_) -> None
+  | Response -> None
 
 
 /// A child's output as text, without colour: `CLICOLOR_FORCE` would otherwise reach the model.
@@ -108,7 +108,7 @@ let childRunner(): Tools.Runner =
                    self,
                    call.args,
                    Stdlib.Utf8.encode(call.stdin),
-                   Option.Some(call.timeoutMs)) with
+                   Some(call.timeoutMs)) with
            | Ok(output) ->
              Tools.Outcome.Exited(output.exitCode, unstyled(output.stdout), unstyled(output.stderr))
            | Error(ProcessTimedOut) -> Tools.Outcome.TimedOut(call.timeoutMs)

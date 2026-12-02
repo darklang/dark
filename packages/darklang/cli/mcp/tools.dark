@@ -13,7 +13,7 @@ type Call =
 
 /// What a child `dark` did.
 type Outcome =
-  | Exited(code: Int64, stdout: String, stderr: String)
+  | Exited(code: UInt8, stdout: String, stderr: String)
   | TimedOut(ms: Int64)
   | NotStarted(Stdlib.Cli.Posix.Error)
 
@@ -63,38 +63,38 @@ val maxTimeoutMs = 600000
 
 let text(args: List<(String * Stdlib.AltJson.Json)>, key: String): Result<Option<String>, String> =
   match Stdlib.AltJson.Helpers.getValue(key, args) with
-  | None -> Result.Ok(Option.None)
-  | Some(Null) -> Result.Ok(Option.None)
-  | Some(String(s)) -> Result.Ok(Option.Some(s))
-  | Some(_) -> Result.Error($"`{key}` must be a string")
+  | None -> Ok(None)
+  | Some(Null) -> Ok(None)
+  | Some(String(s)) -> Ok(Some(s))
+  | Some(_) -> Error($"`{key}` must be a string")
 
 
 let requiredText(args: List<(String * Stdlib.AltJson.Json)>, key: String): Result<String, String> =
   match text(args, key) with
-  | Ok(Some(s)) when Stdlib.String.trim(s) != "" -> Result.Ok(s)
-  | Ok(_) -> Result.Error($"`{key}` is required")
-  | Error(e) -> Result.Error(e)
+  | Ok(Some(s)) when Stdlib.String.trim(s) != "" -> Ok(s)
+  | Ok(_) -> Error($"`{key}` is required")
+  | Error(e) -> Error(e)
 
 
 /// A list of strings; a single string counts as a list of one.
 let texts(args: List<(String * Stdlib.AltJson.Json)>, key: String): Result<List<String>, String> =
   match Stdlib.AltJson.Helpers.getValue(key, args) with
-  | None -> Result.Ok([])
-  | Some(Null) -> Result.Ok([])
-  | Some(String(s)) -> Result.Ok([ s ])
+  | None -> Ok([])
+  | Some(Null) -> Ok([])
+  | Some(String(s)) -> Ok([ s ])
   | Some(Array(items)) ->
     let strings =
       items
       |> Stdlib.List.filterMap(fun item ->
         match item with
-        | String(s) -> Option.Some(s)
-        | _ -> Option.None)
+        | String(s) -> Some(s)
+        | _ -> None)
 
     if Stdlib.List.length(strings) == Stdlib.List.length(items) then
-      Result.Ok(strings)
+      Ok(strings)
     else
-      Result.Error($"`{key}` must be a list of strings")
-  | Some(_) -> Result.Error($"`{key}` must be a list of strings")
+      Error($"`{key}` must be a list of strings")
+  | Some(_) -> Error($"`{key}` must be a list of strings")
 
 
 let flag(
@@ -103,26 +103,26 @@ let flag(
   default_: Bool)
   : Result<Bool, String> =
   match Stdlib.AltJson.Helpers.getValue(key, args) with
-  | None -> Result.Ok(default_)
-  | Some(Null) -> Result.Ok(default_)
-  | Some(Bool(b)) -> Result.Ok(b)
-  | Some(_) -> Result.Error($"`{key}` must be true or false")
+  | None -> Ok(default_)
+  | Some(Null) -> Ok(default_)
+  | Some(Bool(b)) -> Ok(b)
+  | Some(_) -> Error($"`{key}` must be true or false")
 
 
 let number(args: List<(String * Stdlib.AltJson.Json)>, key: String): Result<Option<Int64>, String> =
   match Stdlib.AltJson.Helpers.getValue(key, args) with
-  | None -> Result.Ok(Option.None)
-  | Some(Null) -> Result.Ok(Option.None)
-  | Some(Integer(n)) -> Result.Ok(Option.Some(n))
-  | Some(_) -> Result.Error($"`{key}` must be an integer")
+  | None -> Ok(None)
+  | Some(Null) -> Ok(None)
+  | Some(Integer(n)) -> Ok(Some(n))
+  | Some(_) -> Error($"`{key}` must be an integer")
 
 
 let timeout(args: List<(String * Stdlib.AltJson.Json)>): Result<Int64, String> =
   match number(args, "timeoutMs") with
-  | Ok(None) -> Result.Ok(defaultTimeoutMs)
-  | Ok(Some(ms)) when ms > 0 && ms <= maxTimeoutMs -> Result.Ok(ms)
-  | Ok(Some(_)) -> Result.Error($"`timeoutMs` must be between 1 and {maxTimeoutMs}")
-  | Error(e) -> Result.Error(e)
+  | Ok(None) -> Ok(defaultTimeoutMs)
+  | Ok(Some(ms)) when ms > 0 && ms <= maxTimeoutMs -> Ok(ms)
+  | Ok(Some(_)) -> Error($"`timeoutMs` must be between 1 and {maxTimeoutMs}")
+  | Error(e) -> Error(e)
 
 
 /// `--allow` for a run: the rules joined the way `run --allow "a; b"` takes them.
@@ -139,7 +139,7 @@ let call(args: List<String>): Call =
 // ── replies ──
 
 let refused(message: String): Reply =
-  Reply { text = message, isError = true, data = Option.None }
+  Reply { text = message, isError = true, data = None }
 
 
 /// The rule a permission denial suggests, as `allow` takes it.
@@ -158,7 +158,7 @@ let trimEnd(s: String): String =
 
 /// stdout, then stderr under a marker, then the exit code when it is not 0. Empty parts are left
 /// out, and a call that said nothing says so.
-let plainText(code: Int64, stdout: String, stderr: String): String =
+let plainText(code: UInt8, stdout: String, stderr: String): String =
   let parts =
     [ trimEnd(stdout)
       if Stdlib.String.trim(stderr) == "" then "" else "[stderr]\n" + trimEnd(stderr)
@@ -190,7 +190,7 @@ let plain(outcome: Outcome): Reply =
         $"\n[to allow this for one call, retry with allow: [\"{rule}\"]]"
       | _ -> ""
 
-    Reply { text = plainText(code, stdout, stderr) + hint, isError = code != 0, data = Option.None }
+    Reply { text = plainText(code, stdout, stderr) + hint, isError = code != 0, data = None }
   | _ -> notRun(outcome)
 
 
@@ -244,8 +244,8 @@ let testReply(outcome: Outcome): Reply =
       jsonLine(stdout)
       |> Stdlib.Option.andThen(fun line ->
         match Stdlib.Json.parse<TestReport>(line) with
-        | Ok(report) -> Option.Some((line, report))
-        | Error(_) -> Option.None)
+        | Ok(report) -> Some((line, report))
+        | Error(_) -> None)
 
     match parsed with
     | Some((_, report)) ->
@@ -265,9 +265,9 @@ let testReply(outcome: Outcome): Reply =
         { text = testText(report)
           isError = report.failed > 0 || code != 0
           data =
-            Option.Some(
+            Some(
               Stdlib.AltJson.Json.Object(
-                [ ("exitCode", Stdlib.AltJson.Json.Integer(code))
+                [ ("exitCode", Stdlib.AltJson.Json.Integer(Stdlib.UInt8.toInt64(code)))
                   ("tests", Stdlib.AltJson.Json.Integer(Stdlib.List.length(report.tests)))
                   ("passed", Stdlib.AltJson.Json.Integer(report.passed))
                   ("failed", Stdlib.AltJson.Json.Integer(report.failed))
@@ -297,8 +297,8 @@ let typecheckReply(outcome: Outcome): Reply =
       jsonLine(stdout)
       |> Stdlib.Option.andThen(fun line ->
         match Stdlib.Json.parse<TypecheckReport>(line) with
-        | Ok(report) -> Option.Some((line, report))
-        | Error(_) -> Option.None)
+        | Ok(report) -> Some((line, report))
+        | Error(_) -> None)
 
     match parsed with
     | Some((_, report)) ->
@@ -331,9 +331,9 @@ let typecheckReply(outcome: Outcome): Reply =
         { text = Stdlib.String.join(Stdlib.List.append(items, summary), "\n")
           isError = report.failed > 0 || code != 0
           data =
-            Option.Some(
+            Some(
               Stdlib.AltJson.Json.Object(
-                [ ("exitCode", Stdlib.AltJson.Json.Integer(code))
+                [ ("exitCode", Stdlib.AltJson.Json.Integer(Stdlib.UInt8.toInt64(code)))
                   ("verdict", Stdlib.AltJson.Json.String(report.verdict))
                   ("checked", Stdlib.AltJson.Json.Integer(report.checked))
                   ("failed", Stdlib.AltJson.Json.Integer(report.failed))
@@ -369,7 +369,7 @@ let docsCall(args: List<(String * Stdlib.AltJson.Json)>, runner: Runner): Result
     else
       Stdlib.List.concat([ "docs", "signatures" ], modules)
 
-  Result.Ok(plain(runner.run(call(words))))
+  Ok(plain(runner.run(call(words))))
 
 
 let searchCall(args: List<(String * Stdlib.AltJson.Json)>, runner: Runner): Result<Reply, String> =
@@ -378,19 +378,19 @@ let searchCall(args: List<(String * Stdlib.AltJson.Json)>, runner: Runner): Resu
   let withDocs = (flag(args, "withDocs", false))?
   let limit = (number(args, "limit"))?
   if queries == [] then
-    Result.Error("`queries` needs at least one search")
+    Error("`queries` needs at least one search")
   else
     let kindWords =
       match kind with
-      | None -> Result.Ok([])
-      | Some("fn") -> Result.Ok([ "--fn" ])
-      | Some("type") -> Result.Ok([ "--type" ])
-      | Some("val") -> Result.Ok([ "--val" ])
-      | Some("value") -> Result.Ok([ "--val" ])
-      | Some("trait") -> Result.Ok([ "--trait" ])
-      | Some("impl") -> Result.Ok([ "--impl" ])
-      | Some("test") -> Result.Ok([ "--test" ])
-      | Some(other) -> Result.Error($"`kind` is fn, type, val, trait, impl or test, not `{other}`")
+      | None -> Ok([])
+      | Some("fn") -> Ok([ "--fn" ])
+      | Some("type") -> Ok([ "--type" ])
+      | Some("val") -> Ok([ "--val" ])
+      | Some("value") -> Ok([ "--val" ])
+      | Some("trait") -> Ok([ "--trait" ])
+      | Some("impl") -> Ok([ "--impl" ])
+      | Some("test") -> Ok([ "--test" ])
+      | Some(other) -> Error($"`kind` is fn, type, val, trait, impl or test, not `{other}`")
 
     let kindWords = kindWords?
     let docsWords = if withDocs then [ "--with-docs" ] else []
@@ -403,17 +403,17 @@ let searchCall(args: List<(String * Stdlib.AltJson.Json)>, runner: Runner): Resu
     let words =
       Stdlib.List.flatten([ [ "search" ], batch, queries, kindWords, docsWords, limitWords ])
 
-    Result.Ok(plain(runner.run(call(words))))
+    Ok(plain(runner.run(call(words))))
 
 
 let viewCall(args: List<(String * Stdlib.AltJson.Json)>, runner: Runner): Result<Reply, String> =
   let names = (texts(args, "names"))?
   let raw = (flag(args, "raw", true))?
   if names == [] then
-    Result.Error("`names` needs at least one name")
+    Error("`names` needs at least one name")
   else
     let words = Stdlib.List.flatten([ [ "view" ], names, if raw then [ "--raw" ] else [] ])
-    Result.Ok(plain(runner.run(call(words))))
+    Ok(plain(runner.run(call(words))))
 
 
 let saveCall(args: List<(String * Stdlib.AltJson.Json)>, runner: Runner): Result<Reply, String> =
@@ -423,7 +423,7 @@ let saveCall(args: List<(String * Stdlib.AltJson.Json)>, runner: Runner): Result
   let path = modulePath(name)
   let saved =
     runner.run(
-      Call { args = [ "module", path, "-" ], stdin = source, timeoutMs = defaultTimeoutMs })
+      Call { args = [ "import", "-", path ], stdin = source, timeoutMs = defaultTimeoutMs })
 
   let reply = plain(saved)
   match saved with
@@ -440,17 +440,17 @@ let saveCall(args: List<(String * Stdlib.AltJson.Json)>, runner: Runner): Result
 
     match tested.data with
     | Some(_) when count > 0 ->
-      Result.Ok(
+      Ok(
         Reply
           { text = reply.text + "\n\n[tests]\n" + tested.text
             isError = reply.isError || tested.isError
             data =
-              Option.Some(
+              Some(
                 Stdlib.AltJson.Json.Object(
                   [ ("save", Stdlib.AltJson.Json.String(reply.text))
                     ("tests", Stdlib.AltJson.Json.Object(fields)) ])) })
-    | _ -> Result.Ok(reply)
-  | _ -> Result.Ok(reply)
+    | _ -> Ok(reply)
+  | _ -> Ok(reply)
 
 
 let editCall(args: List<(String * Stdlib.AltJson.Json)>, runner: Runner): Result<Reply, String> =
@@ -459,7 +459,7 @@ let editCall(args: List<(String * Stdlib.AltJson.Json)>, runner: Runner): Result
   let source = (text(args, "source"))?
   match patch, source with
   | Some(patch), None ->
-    Result.Ok(
+    Ok(
       plain(
         runner.run(
           Call
@@ -467,11 +467,11 @@ let editCall(args: List<(String * Stdlib.AltJson.Json)>, runner: Runner): Result
               stdin = patch
               timeoutMs = defaultTimeoutMs })))
   | None, Some(source) ->
-    Result.Ok(
+    Ok(
       plain(
         runner.run(
           Call { args = [ "edit", name, "-" ], stdin = source, timeoutMs = defaultTimeoutMs })))
-  | _ -> Result.Error("give `patch` or `source`, not both")
+  | _ -> Error("give `patch` or `source`, not both")
 
 
 let runCall(args: List<(String * Stdlib.AltJson.Json)>, runner: Runner): Result<Reply, String> =
@@ -481,7 +481,7 @@ let runCall(args: List<(String * Stdlib.AltJson.Json)>, runner: Runner): Result<
   let allow = (texts(args, "allow"))?
   let ms = (timeout(args))?
   let words = Stdlib.List.flatten([ [ "run" ], allowWords(allow), [ "--", fn ], programArgs ])
-  Result.Ok(
+  Ok(
     plain(
       runner.run(
         Call { args = words, stdin = Stdlib.Option.withDefault(stdin, ""), timeoutMs = ms })))
@@ -492,7 +492,7 @@ let evalCall(args: List<(String * Stdlib.AltJson.Json)>, runner: Runner): Result
   let allow = (texts(args, "allow"))?
   let ms = (timeout(args))?
   let words = Stdlib.List.flatten([ [ "eval" ], allowWords(allow), [ "--", expr ] ])
-  Result.Ok(plain(runner.run(Call { args = words, stdin = "", timeoutMs = ms })))
+  Ok(plain(runner.run(Call { args = words, stdin = "", timeoutMs = ms })))
 
 
 let testCall(args: List<(String * Stdlib.AltJson.Json)>, runner: Runner): Result<Reply, String> =
@@ -502,7 +502,7 @@ let testCall(args: List<(String * Stdlib.AltJson.Json)>, runner: Runner): Result
     Stdlib.List.flatten(
       [ [ "test", "run", target, "--json" ], if force then [ "--force" ] else [] ])
 
-  Result.Ok(testReply(runner.run(call(words))))
+  Ok(testReply(runner.run(call(words))))
 
 
 let typecheckCall(
@@ -510,16 +510,16 @@ let typecheckCall(
   runner: Runner)
   : Result<Reply, String> =
   let target = (requiredText(args, "target"))?
-  Result.Ok(typecheckReply(runner.run(call([ "typecheck", target, "--json" ]))))
+  Ok(typecheckReply(runner.run(call([ "typecheck", target, "--json" ]))))
 
 
 let statusCall(_args: List<(String * Stdlib.AltJson.Json)>, runner: Runner): Result<Reply, String> =
-  Result.Ok(plain(runner.run(call([ "status" ]))))
+  Ok(plain(runner.run(call([ "status" ]))))
 
 
 let commitCall(args: List<(String * Stdlib.AltJson.Json)>, runner: Runner): Result<Reply, String> =
   let message = (requiredText(args, "message"))?
-  Result.Ok(plain(runner.run(call([ "commit", message, "-y" ]))))
+  Ok(plain(runner.run(call([ "commit", message, "-y" ]))))
 
 
 /// `permissions` subcommands that change what code may do. The server never grants; a person or
@@ -542,14 +542,15 @@ let darkCall(args: List<(String * Stdlib.AltJson.Json)>, runner: Runner): Result
   let stdin = (text(args, "stdin"))?
   let ms = (timeout(args))?
   match words with
-  | [] -> Result.Error("`args` needs a command, e.g. [\"traces\", \"list\"]")
-  | ["mcp", ...] -> Result.Error("`mcp` is this server")
+  | [] -> Error("`args` needs a command, e.g. [\"traces\", \"list\"]")
+  | ["mcp", ...] -> Error("`mcp` is this server")
   | [command, sub, ...]
-    when (command == "permissions" || command == "perms") && Stdlib.List.contains(policyEdits, sub) ->
-    Result.Error(
+    when (command == "permissions" || command == "perms")
+         && Stdlib.List.contains(policyEdits, sub) ->
+    Error(
       $"This server does not change permissions. Run `dark {command} {sub} ...` from a shell, where it is reviewed, or pass `allow` to `run` or `eval` for one call.")
   | _ ->
-    Result.Ok(
+    Ok(
       plain(
         runner.run(
           Call { args = words, stdin = Stdlib.Option.withDefault(stdin, ""), timeoutMs = ms })))
@@ -591,7 +592,7 @@ let all(): List<Tool> =
     Tool
       { name = "save"
         description =
-          "Save Dark declarations (fns, types, vals, tests) into a module, all at once; saving again replaces them. The same as `dark module /<module> -` with `source` on stdin. Then, unless `test` is false, runs the tests under that module (put tests in `<module>.Tests`). Type errors are reported and the save is kept as a draft."
+          "Save Dark declarations (fns, types, vals, tests) into a module, all at once; saving again replaces them. The same as `dark import - /<module>` with `source` on stdin. Then, unless `test` is false, runs the tests under that module (put tests in `<module>.Tests`). Type errors are reported and the save is kept as a draft."
         params =
           [ p("module", ParamKind.Text, true, "e.g. Me.Greet or Me.Greet.Tests")
             p("source", ParamKind.Text, true, "the declarations, as Dark source")

@@ -156,8 +156,8 @@ let runWithInput(
         | [stdin, stdout, stderr] ->
           let deadline =
             match timeoutMs with
-            | None -> Option.None
-            | Some(ms) -> Option.Some(DateTime.__monotonicMilliseconds() + ms)
+            | None -> None
+            | Some(ms) -> Some(DateTime.__monotonicMilliseconds() + ms)
 
           __childFeed(
             child,
@@ -170,7 +170,7 @@ let runWithInput(
             __childEmpty(),
             false,
             false)
-        | _ -> Result.Error(Posix.Error.BadKernelReply))
+        | _ -> Error(Posix.Error.BadKernelReply))
 
     __childFinish(child, result))
   |> Result.map(fun result ->
@@ -557,7 +557,7 @@ let __childFeed(
   if Bytes.length(pending) == 0 then
     let closed =
       match Builtin.runtimeChildClosePort(child, 0) with
-      | Error(4) -> Result.Ok()
+      | Error(4) -> Ok()
       | result -> result |> Result.mapError(Posix.__fromErrno)
 
     closed
@@ -571,11 +571,11 @@ let __childFeed(
 
     if expired then
       let _ = __childKillChild(child)
-      Result.Error(Posix.Error.ProcessTimedOut)
+      Error(Posix.Error.ProcessTimedOut)
     else
       let written =
         match __childWrite(stdin, pending) with
-        | Error(e) when Posix.Error.kind(e) == Posix.ErrorKind.BrokenPipe -> Result.Ok(Bytes.empty)
+        | Error(e) when Posix.Error.kind(e) == Posix.ErrorKind.BrokenPipe -> Ok(Bytes.empty)
         | result -> result
 
       written
@@ -590,10 +590,10 @@ let __childFeed(
             let error = __childAppend(error, errChunk)
             let polled =
               if Bytes.length(pending) == 0 then
-                Result.Ok()
+                Ok()
               else
                 __childPoll(
-                  __childDescriptors(Option.Some(stdin), stdout, stderr, pending, outEOF, errEOF),
+                  __childDescriptors(Some(stdin), stdout, stderr, pending, outEOF, errEOF),
                   100)
 
             polled

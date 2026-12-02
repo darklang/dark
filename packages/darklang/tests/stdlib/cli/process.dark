@@ -269,9 +269,10 @@ test runWithInputFeedsStdin =
            Stdlib.Utf8.encode("hello\nthere\n"),
            None) with
    | Ok(o) ->
-     (o.exitCode,
-      Stdlib.Utf8.decodeWithReplacement(o.stdout),
-      Stdlib.Utf8.decodeWithReplacement(o.stderr))
+     (
+       o.exitCode,
+       Stdlib.Utf8.decodeWithReplacement(o.stdout),
+       Stdlib.Utf8.decodeWithReplacement(o.stderr))
    | Error(_) -> (255, "", ""))
   |> Stdlib.Test.equal((3, "HELLO\nTHERE\n", "done\n"))
 
@@ -297,7 +298,7 @@ test runWithInputChildIgnoresStdin =
            Stdlib.Utf8.encode(Stdlib.String.repeat("y", 200000)),
            None) with
    | Ok(o) -> o.exitCode
-   | Error(_) -> -1)
+   | Error(_) -> 255)
   |> Stdlib.Test.equal(0)
 
 
@@ -308,6 +309,6 @@ test runWithInputTimesOut =
             [ "-c", "sleep 2" ],
             Stdlib.Utf8.encode("x"),
             Some(50)) with
-    | Error(Stdlib.Cli.Posix.Error.ProcessTimedOut) -> true
+    | Error(ProcessTimedOut) -> true
     | _ -> false)
   |> Stdlib.Test.equal(true)

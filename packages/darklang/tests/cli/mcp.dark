@@ -20,7 +20,7 @@ let saver(testJson: String): Cli.Mcp.Tools.Runner =
     { run =
         (fun call ->
            match call.args with
-           | ["module", path, "-"] ->
+           | ["import", "-", path] ->
              Cli.Mcp.Tools.Outcome.Exited(
                0,
                $"✓ Defined 2 declarations in {path}",
@@ -162,21 +162,20 @@ test refusesWhatIsNotAMessage =
 
 test answersWithTheClientsVersion =
   Stdlib.Test.all(
-    [ Cli.Mcp.Protocol.version(Stdlib.Option.Option.Some("2025-03-26"))
+    [ Cli.Mcp.Protocol.version(Some("2025-03-26"))
       |> Stdlib.Test.equal("2025-03-26")
 
-      Cli.Mcp.Protocol.version(Stdlib.Option.Option.Some("1999-01-01"))
+      Cli.Mcp.Protocol.version(Some("1999-01-01"))
       |> Stdlib.Test.equal("2025-11-25")
 
-      Cli.Mcp.Protocol.version(Stdlib.Option.Option.None)
-      |> Stdlib.Test.equal("2025-11-25") ])
+      Cli.Mcp.Protocol.version(None) |> Stdlib.Test.equal("2025-11-25") ])
 
 
 test notificationsGetNoReply =
   Cli.Mcp.handle(
     "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
     echo())
-  |> Stdlib.Test.equal(Stdlib.Option.Option.None)
+  |> Stdlib.Test.equal(None)
 
 
 test unknownMethodsAndToolsAreErrors =
@@ -337,7 +336,7 @@ test saveSendsSourceOnStdin =
     [ ("module", s("Me.A"))
       ("source", s("let f(): Int64 = 1"))
       ("test", Stdlib.AltJson.Json.Bool(false)) ])
-  |> Stdlib.Test.equal(("module /Me.A -\n[stderr]\nlet f(): Int64 = 1", false))
+  |> Stdlib.Test.equal(("import - /Me.A\n[stderr]\nlet f(): Int64 = 1", false))
 
 
 test editTakesAPatchOrSource =
@@ -487,7 +486,7 @@ test aSessionInAnInstance = Instance.withInstance(fun i ->
     out
     |> Stdlib.String.splitOnNewline
     |> Stdlib.List.filter(fun line -> Stdlib.String.startsWith(line, "{"))
-    |> Stdlib.List.map(fun line -> replyJson(Stdlib.Option.Option.Some(line)))
+    |> Stdlib.List.map(fun line -> replyJson(Some(line)))
 
   let texts =
     replies
@@ -505,11 +504,9 @@ test aSessionInAnInstance = Instance.withInstance(fun i ->
 
       Stdlib.List.getAt(texts, 1)
       |> Stdlib.Test.equal(
-        Stdlib.Option.Option.Some(
+        Some(
           "✓ Defined 1 declaration in /Me.Greet\n  effects of main: stdin, stdout, raise"))
 
-      Stdlib.List.getAt(texts, 2)
-      |> Stdlib.Test.equal(Stdlib.Option.Option.Some("Hello, Ada a,-b"))
+      Stdlib.List.getAt(texts, 2) |> Stdlib.Test.equal(Some("Hello, Ada a,-b"))
 
-      Stdlib.List.getAt(texts, 3)
-      |> Stdlib.Test.equal(Stdlib.Option.Option.Some("2")) ]))
+      Stdlib.List.getAt(texts, 3) |> Stdlib.Test.equal(Some("2")) ]))

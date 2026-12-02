@@ -16,10 +16,13 @@ val invalidParams = -32602
 type Message =
   /// Wants a reply carrying `id` exactly as it came.
   | Request(id: Stdlib.AltJson.Json, method: String, params: List<(String * Stdlib.AltJson.Json)>)
+
   /// Wants no reply.
   | Notification(method: String)
+
   /// A reply to a request of ours. The server sends none, so these are dropped.
   | Response
+
   /// Not a message: answered with this error.
   | Invalid(id: Stdlib.AltJson.Json, code: Int64, message: String)
 
