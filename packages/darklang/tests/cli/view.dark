@@ -336,3 +336,35 @@ test findValuesTakesTheNamesViewTakes = Instance.withInstance(fun i ->
         Stdlib.Tuple2.second(full),
         "Type not found",
         "and fully qualified") ]))
+
+
+/// An edited value is found by its type at its new version only. The old version keeps its row
+/// and the name it had, which is how `dark help` came to show a guide line from before an edit.
+test anEditedValueIsFoundByTypeOnce = Instance.withInstance(fun i ->
+  let _ = Instance.output(i, [ "type", "/Tests.Edited.T", "= { x: Int64 }" ])
+
+  let _ =
+    Instance.output(
+      i,
+      [ "val", "/Tests.Edited.v", "= Tests.Edited.T { x = 1 }" ])
+
+  let _ =
+    Instance.output(
+      i,
+      [ "val", "/Tests.Edited.v", "= Tests.Edited.T { x = 2 }" ])
+
+  let byType =
+    "let b = Darklang.SCM.Branch.mainBranchId\n"
+    + "let at = Darklang.LanguageTools.ProgramTypes.PackageLocation\n"
+    + "  { owner = \"Tests\", modules = [ \"Edited\" ], name = \"T\" }\n"
+    + "let t = Darklang.LanguageTools.PackageManager.Type.find(b, at) |> Builtin.unwrap\n"
+    + "Darklang.LanguageTools.PackageManager.Value.findByType(b, \"\", t)\n"
+    + "|> Stdlib.List.map(fun f -> f.value)"
+
+  let found = Instance.output(i, [ "eval", "--allow", "native", byType ])
+  Stdlib.Test.all(
+    [ Instance.says(found, "x: 2", $"the new version: {found}")
+      Instance.doesNotSay(found, "x: 1", "and not the old one")
+      Stdlib.Test.equal(
+        Instance.output(i, [ "find-values", "Tests.Edited.T" ]),
+        "Tests.Edited.v") ]))
