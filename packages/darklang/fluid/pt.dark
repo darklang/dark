@@ -2052,8 +2052,12 @@ val maxSearchCandidates = 5
 /// module; a fuzzy fallback at the root is wide and capped, so `List.ma` at the root never reaches
 /// `List.map`. So: split what was typed into module segments and a last segment, search under a few
 /// roots (as written, under Darklang, under Darklang.Stdlib), and let `ranked` sort the union.
-let searchRoots(): List<List<String>> =
-  [ [], [ "Darklang" ], [ "Darklang", "Stdlib" ] ]
+/// With no module typed, the root search already holds everything the other two would find.
+let searchRoots(modules: List<String>): List<List<String>> =
+  if Stdlib.List.isEmpty(modules) then
+    [ [] ]
+  else
+    [ [], [ "Darklang" ], [ "Darklang", "Stdlib" ] ]
 
 
 let searchFor(typed: String): LanguageTools.ProgramTypes.Search.SearchResults =
@@ -2073,7 +2077,7 @@ let searchFor(typed: String): LanguageTools.ProgramTypes.Search.SearchResults =
 
     LanguageTools.PackageManager.Search.search(SCM.Branch.mainBranchId, query)
 
-  let all = searchRoots() |> Stdlib.List.map(fun root -> one(root))
+  let all = searchRoots(modules) |> Stdlib.List.map(fun root -> one(root))
   LanguageTools.ProgramTypes.Search.SearchResults
     { submodules = []
       types = []
@@ -2094,13 +2098,13 @@ let searchFor(typed: String): LanguageTools.ProgramTypes.Search.SearchResults =
 let dedupe(
   items: List<LanguageTools.ProgramTypes.LocatedItem<'a>>)
   : List<LanguageTools.ProgramTypes.LocatedItem<'a>> =
-  let (_, kept) = Stdlib.List.fold(items, ([], []), fun(acc, item) ->
+  let (_, kept) = Stdlib.List.fold(items, (Stdlib.Dict.empty, []), fun(acc, item) ->
     let (seen, out) = acc
     let name = locationName(item.location)
-    if Stdlib.List.contains(seen, name) then
+    if Stdlib.Dict.containsKey(seen, name) then
       (seen, out)
     else
-      (Stdlib.List.prepend(seen, name), Stdlib.List.prepend(out, item)))
+      (Stdlib.Dict.set(seen, name, ()), Stdlib.List.prepend(out, item)))
 
   Stdlib.List.reverse(kept)
 
