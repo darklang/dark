@@ -99,11 +99,9 @@ let landDocEdits(branchId: Uuid, ops: List<LanguageTools.ProgramTypes.PackageOp>
 
 /// Save rules for module input.
 type SaveMode =
-  /// `dark import` can save the declarations that passed parsing, and refuses a script.
-  | Import
-
-  /// `dark import --skip-expressions`, which leaves a script's expressions out.
-  | ImportSkippingExpressions
+  /// `dark import <file>` saves the declarations that passed parsing and leaves a script's
+  /// expressions out. The file is the one `dark run` runs, `-` for stdin.
+  | Import(String)
 
   /// `dark edit`, which saves one declaration through its module.
   | Edit
@@ -167,37 +165,43 @@ let scriptExpressions(source: String): List<LanguageTools.Parser.Range> =
   | _ -> []
 
 
-/// Name each expression an import left out of <param source>, and how to run `main`.
-let printLeftOut(
-  source: String,
-  leftOut: List<LanguageTools.Parser.Range>,
-  home: String,
-  definedNames: List<String>)
-  : Unit =
-  let lines = Stdlib.String.split(source, "\n")
-  leftOut
-  |> Stdlib.List.iter(fun range ->
+/// Say in one line that an import left a script's expressions out of <param source>, and how
+/// to run the file.
+let printLeftOut(source: String, leftOut: List<LanguageTools.Parser.Range>, mode: SaveMode): Unit =
+  let run =
+    match mode with
+    | Import("-") -> "; `dark run -` runs a script from stdin"
+    | Import(path) -> $"; `dark run {path}` runs the file"
+    | _ -> ""
+
+  match leftOut with
+  | [] -> ()
+  | [range] ->
     let text =
-      Stdlib.List.getAt(lines, range.start.row)
+      Stdlib.String.split(source, "\n")
+      |> Stdlib.List.getAt(range.start.row)
       |> Stdlib.Option.withDefault("")
       |> Stdlib.String.dropFirst(range.start.column)
       |> Stdlib.String.trim
 
     let line = Stdlib.display(range.start.row + 1)
-    Stderr.note(
-      $"  left out line {line}, `{Text.oneLineAt(60, text)}`: a module holds declarations, not expressions"))
+    printHint($"`{Text.oneLineAt(40, text)}` on line {line} was not saved{run}")
+  | _ ->
+    let lines =
+      leftOut
+      |> Stdlib.List.map(fun range -> Stdlib.display(range.start.row + 1))
+      |> Stdlib.String.join(", ")
 
-  if
-    Stdlib.Bool.not(Stdlib.List.isEmpty(leftOut)) && Stdlib.List.contains(definedNames, "main")
-  then
-    printHint($"run it with `dark run {home}.main`")
-  else
-    ()
+    printHint($"the expressions on lines {lines} were not saved{run}")
 
 
 let save(state: AppState, modulePath: String, source: String, mode: SaveMode): AppState =
   let bundled = mode == SaveMode.DevBuild
-  let moduleCommand = mode == SaveMode.Import || mode == SaveMode.ImportSkippingExpressions
+  let moduleCommand =
+    match mode with
+    | Import(_) -> true
+    | _ -> false
+
   let kind =
     if moduleCommand then
       LanguageTools.Parser.FileKind.PackagePartialSave
@@ -212,20 +216,14 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
     else
       []
 
-  let leftOut = if mode == SaveMode.ImportSkippingExpressions then scriptLines else []
   let diagnostics =
     diagnostics
-    |> Stdlib.List.filter(fun((range, _)) -> Stdlib.Bool.not(Stdlib.List.contains(leftOut, range)))
+    |> Stdlib.List.filter(fun((range, _)) ->
+      Stdlib.Bool.not(Stdlib.List.contains(scriptLines, range)))
 
   let parseFailed = Errors.reportParseErrors(diagnostics)
-  let refusedScript = mode == SaveMode.Import && Stdlib.Bool.not(Stdlib.List.isEmpty(scriptLines))
-  if refusedScript then
-    printHint("`--skip-expressions` saves the declarations and leaves the expressions out")
-  else
-    ()
-
   let state = if parseFailed then failed(state) else state
-  let saves = Stdlib.Bool.not(refusedScript) && (moduleCommand || Stdlib.Bool.not(parseFailed))
+  let saves = moduleCommand || Stdlib.Bool.not(parseFailed)
   match parsed with
   | Some(SourceFile(sourceFile)) when saves ->
     let declarations =
@@ -425,7 +423,7 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
             else
               ()
 
-            printLeftOut(source, leftOut, Stdlib.String.join(home, "."), definedNames)
+            printLeftOut(source, scriptLines, mode)
             AtRestCheck.printUnresolvedTraitCalls(authored.unresolvedTraitCalls, 0)
 
             // main's at-rest type check reports on every save; keep it ahead of propagation
