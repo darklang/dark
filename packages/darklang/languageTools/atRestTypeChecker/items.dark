@@ -384,8 +384,8 @@ let checkValue(
     s.env)
 
 
-/// Check duplicate type parameters and member names, then include validation
-/// problems from this type declaration and the declarations it depends on.
+/// Check duplicate type parameters, member names and enum field labels, then include
+/// validation problems from this type declaration and the declarations it depends on.
 let checkType(env: Model.Environment, packageType: ProgramTypes.PackageType.PackageType): Outcome =
   let none = None
   let decl = packageType.declaration
@@ -394,6 +394,16 @@ let checkType(env: Model.Environment, packageType: ProgramTypes.PackageType.Pack
     | Alias(_) -> []
     | Record(fields) -> Stdlib.List.map(fields, fun f -> f.name)
     | Enum(cases) -> Stdlib.List.map(cases, fun c -> c.name)
+
+  let labelProblems =
+    match decl.definition with
+    | Enum(cases) ->
+      Stdlib.List.map(cases, fun c ->
+        duplicateProblems(
+          Stdlib.List.filterMap(c.fields, fun f -> f.label),
+          DuplicateSite.InTypeDeclaration,
+          IssueCode.DuplicateTypeMember))
+    | _ -> []
 
   let (closure, _) = Declarations.declarationProblemsFor(env, packageType.hash)
   let found = Stdlib.List.reverse(closure)
@@ -409,6 +419,7 @@ let checkType(env: Model.Environment, packageType: ProgramTypes.PackageType.Pack
           DuplicateSite.InTypeDeclaration,
           IssueCode.DuplicateTypeMember)
 
+        Generate.all(labelProblems)
         Generate.reports(Stdlib.List.reverse(found)) ])
 
   let s = Solve.solve(Solve.start(env), constraints)
