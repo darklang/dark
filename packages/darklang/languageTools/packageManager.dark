@@ -254,6 +254,8 @@ module Value =
 
   /// Every value of the custom type <param typeHash> named on <param branchId>, evaluated.
   /// <param namespace_> keeps only names under that dotted prefix; `""` keeps all of them.
+  /// Only a name that holds the value now counts: an edited value's old version keeps its
+  /// row and the name it once had, and `locations` falls back to that name.
   let findByType(branchId: Uuid, namespace_: String, typeHash: ProgramTypes.Hash): List<Found<'a>> =
     let prefix = if namespace_ == "" then [] else Stdlib.String.split(namespace_, ".")
     let valueType =
@@ -265,7 +267,11 @@ module Value =
 
     findByValueType(valueType)
     |> Stdlib.List.filterMap(fun hash ->
-      match pickLocation(PickContext.empty, locations(branchId, hash)) with
+      let current =
+        locations(branchId, hash)
+        |> Stdlib.List.filter(fun location -> find(branchId, location) == Some(hash))
+
+      match pickLocation(PickContext.empty, current) with
       | Some(location) ->
         let path = Stdlib.List.prepend(location.modules, location.owner)
         if Stdlib.List.take(path, Stdlib.List.length(prefix)) == prefix then
