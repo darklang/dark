@@ -38,7 +38,7 @@ let parseLocation(name: String): Option<LanguageTools.ProgramTypes.PackageLocati
 
 let json(body: Option<Result<String, Stdlib.Json.SerializeError.SerializeError>>): Response =
   match body with
-  | Some(Ok(text)) -> Stdlib.Http.responseWithJson(200, text)
+  | Some(Ok(text)) -> Stdlib.Http.responseWithJson(Stdlib.Http.Status.ok, text)
   | Some(Error(e)) -> Stdlib.Http.serverError(Stdlib.display(e))
   | None -> Stdlib.Http.notFound()
 
@@ -169,7 +169,7 @@ let router(req: Request): Response =
 
   let isKind = fun kind -> Stdlib.List.contains([ "type", "value", "function" ], kind)
   match req.method, segments with
-  | "GET", ["ping"] -> Stdlib.Http.responseWithText(200, "pong")
+  | "GET", ["ping"] -> Stdlib.Http.responseWithText(Stdlib.Http.Status.ok, "pong")
   | "GET", ["search"] -> search(req)
   | "GET", [kind, "find", _] when isKind(kind) -> find(kind, req)
   | "GET", [kind, "get", "with-location", _] when isKind(kind) -> withLocation(kind, req)

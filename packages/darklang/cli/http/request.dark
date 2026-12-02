@@ -108,12 +108,8 @@ let callExpression(
 
 
 let responseLines(response: Stdlib.Http.Response): List<String> =
-  let reason =
-    match Stdlib.Http.Status.fromInt64(response.statusCode) with
-    | Ok(status) -> Stdlib.Http.Status.reason(status)
-    | Error(_) -> ""
-
-  let status = Stdlib.String.trim($"{response.statusCode} {reason}")
+  let reason = Stdlib.Http.Status.reason(response.statusCode)
+  let status = Stdlib.String.trim($"{Stdlib.display(response.statusCode)} {reason}")
   // the server's own header, which a handler's replaces
   let ownServer =
     Stdlib.List.any(response.headers, fun((name, _)) -> Stdlib.String.toLowercase(name) == "server")

@@ -918,7 +918,7 @@ let private serveFollowsApprovalsAndPolicy (flags : List<string>) =
         do!
           author
             "Tests.Follow.router"
-            "(req: Stdlib.Http.Request): Stdlib.Http.Response =\n  Stdlib.Http.responseWithText(200, Tests.Follow.load())"
+            "(req: Stdlib.Http.Request): Stdlib.Http.Response =\n  Stdlib.Http.responseWithText(Stdlib.Http.Status.ok, Tests.Follow.load())"
         let! (committed, code) =
           CliInstance.runWithExit i [ "commit"; "Tests.Follow"; "-y" ]
         Expect.equal code 0L $"committed:\n{committed}"
@@ -1008,7 +1008,7 @@ let private runAllowCoversItsServer =
         do!
           author
             "Tests.RunAllow.handler"
-            $"(req: Stdlib.Http.Request): Stdlib.Http.Response =\n  Stdlib.Http.responseWithText(200, Stdlib.Result.withDefault(Stdlib.Cli.FileSystem.readFileAsString(\"{note}\"), \"unreadable\"))"
+            $"(req: Stdlib.Http.Request): Stdlib.Http.Response =\n  Stdlib.Http.responseWithText(Stdlib.Http.Status.ok, Stdlib.Result.withDefault(Stdlib.Cli.FileSystem.readFileAsString(\"{note}\"), \"unreadable\"))"
         let! port, server =
           listeningOnAFreshPort (fun port ->
             task {
@@ -1084,7 +1084,7 @@ let private serveBindsTheGivenPort =
             i
             [ "fn"
               "Tests.ServePort.router"
-              "(req: Stdlib.Http.Request): Stdlib.Http.Response =\n  Stdlib.Http.responseWithText(200, \"up\")" ]
+              "(req: Stdlib.Http.Request): Stdlib.Http.Response =\n  Stdlib.Http.responseWithText(Stdlib.Http.Status.ok, \"up\")" ]
         Expect.equal code 0L saved
         let! (committed, code) =
           CliInstance.runWithExit i [ "commit"; "Tests.ServePort"; "-y" ]
@@ -1112,7 +1112,7 @@ let private startSlowServer (i : CliInstance.T) (started : string) (ms : int) =
         i
         [ "fn"
           "Tests.Drain.router"
-          $"(req: Stdlib.Http.Request): Stdlib.Http.Response =\n  if Stdlib.String.contains(req.url, \"/slow\") then\n    let _ = Stdlib.Cli.FileSystem.writeFile(\"{started}\", Stdlib.Utf8.encode(\"\"))\n    let _ = Stdlib.Cli.Posix.sleep({ms}.0)\n    Stdlib.Http.responseWithText(200, \"slow\")\n  else\n    Stdlib.Http.responseWithText(200, \"fast\")" ]
+          $"(req: Stdlib.Http.Request): Stdlib.Http.Response =\n  if Stdlib.String.contains(req.url, \"/slow\") then\n    let _ = Stdlib.Cli.FileSystem.writeFile(\"{started}\", Stdlib.Utf8.encode(\"\"))\n    let _ = Stdlib.Cli.Posix.sleep({ms}.0)\n    Stdlib.Http.responseWithText(Stdlib.Http.Status.ok, \"slow\")\n  else\n    Stdlib.Http.responseWithText(Stdlib.Http.Status.ok, \"fast\")" ]
     Expect.equal code 0L saved
     let! (committed, code) =
       CliInstance.runWithExit i [ "commit"; "Tests.Drain"; "-y" ]

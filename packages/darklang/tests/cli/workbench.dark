@@ -1063,7 +1063,9 @@ let frameAt(
   : List<String> =
   (Cli.Workbench.viewAtSize(
      state,
-     Stdlib.Cli.Tui.Size { width = width, height = height })).rows
+     Stdlib.Cli.Tui.Size
+       { width = Builtin.unwrap(Stdlib.UInt16.fromInt64(width))
+         height = Builtin.unwrap(Stdlib.UInt16.fromInt64(height)) })).rows
   |> Stdlib.List.map(Stdlib.Cli.Tui.Text.stripSgr)
 
 
@@ -1156,7 +1158,7 @@ test noWorkbenchRowOverflowsItsFrame = Instance.withInstance(fun i ->
     let code =
       "let st = Darklang.Cli.Workbench.initialState(Darklang.SCM.Branch.mainBranchId, Stdlib.Option.Option.None, \"i\", Darklang.Cli.Workbench.Updates.Manual) in\n"
       + "let s = Darklang.Cli.Workbench.refreshScmStatus(st, st) in\n"
-      + $"let over = fun v -> (Darklang.Cli.Workbench.viewAtSize({{ s with activeView = v }}, Darklang.Stdlib.Cli.Tui.Size {{ width = {Stdlib.display(width)}, height = 24 }})).rows |> Stdlib.List.filter(fun r -> Darklang.Stdlib.Cli.Tui.Text.styledWidth(r) > {Stdlib.display(width)}) |> Stdlib.List.length in\n"
+      + $"let over = fun v -> (Darklang.Cli.Workbench.viewAtSize({{ s with activeView = v }}, Darklang.Stdlib.Cli.Tui.Size {{ width = {Stdlib.display(width)}u16, height = 24u16 }})).rows |> Stdlib.List.filter(fun r -> Darklang.Stdlib.Cli.Tui.Text.styledWidth(r) > {Stdlib.display(width)}) |> Stdlib.List.length in\n"
       + "[ over(0), over(1), over(3), over(4), over(6), over(7), over(8), over(9) ]"
 
     Instance.output(i, [ "eval", code ])
