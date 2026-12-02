@@ -580,34 +580,6 @@ let walk(frontier: List<String>, graph: Dict<String, Calls>): Dict<String, Calls
       Stdlib.Dict.merge(graph, Stdlib.Dict.fromList(found)))
 
 
-/// The calls from the end of one of <param paths> to a builtin compiled code doesn't have,
-/// nearest first: the fns by hash, and the builtin. Each path runs back to the checked fn.
-let missingPath(
-  graph: Dict<String, Calls>,
-  paths: List<List<String>>,
-  seen: Dict<String, Bool>)
-  : Option<(List<String> * String)> =
-  match paths with
-  | [] -> None
-  | [path, ...rest] ->
-    let h = Stdlib.List.head(path) |> Stdlib.Option.withDefault("")
-
-    let calls =
-      Stdlib.Dict.get(graph, h) |> Stdlib.Option.withDefault(Calls { fns = [], builtins = [] })
-
-    match calls.builtins
-          |> Stdlib.List.findFirst(fun b ->
-            Stdlib.List.contains(Compiler.Darkc.missingBuiltins, b)) with
-    | Some(b) -> Some((Stdlib.List.reverse(path), b))
-    | None ->
-      let next =
-        calls.fns
-        |> Stdlib.List.filter(fun c -> Stdlib.Bool.not(Stdlib.Dict.containsKey(seen, c)))
-        |> Stdlib.List.map(fun c -> Stdlib.List.prepend(path, c))
-
-      missingPath(graph, Stdlib.List.concat(rest, next), Stdlib.Dict.set(seen, h, true))
-
-
 let nameOf(hash: String): String =
   LanguageTools.PackageManager.Function.locations(
     Compiler.PackageServer.branchId,
@@ -617,24 +589,74 @@ let nameOf(hash: String): String =
   |> Stdlib.Option.withDefault(hash)
 
 
-/// <param row>, failed when it reaches a builtin compiled code doesn't have.
-let withMissing(row: CheckRow): CheckRow =
+/// The fns among <param hashes> that Dark's type checker fails. Its answers are kept by hash for
+/// this dark, so only code it hasn't seen is checked again.
+let typeErrors(hashes: List<String>): List<String> =
+  let path = Compiler.Builds.path("types", [])
+  let kept =
+    Stdlib.Cli.File.readText(path)
+    |> Stdlib.Result.toOption
+    |> Stdlib.Option.andThen(fun text ->
+      Stdlib.Json.parse<Dict<String, Bool>>(text) |> Stdlib.Result.toOption)
+    |> Stdlib.Option.withDefault(Stdlib.Dict.empty)
+
+  let fresh =
+    hashes |> Stdlib.List.filter(fun h -> Stdlib.Bool.not(Stdlib.Dict.containsKey(kept, h)))
+
+  let answers =
+    match fresh with
+    | [] -> kept
+    | _ ->
+      let ops =
+        fresh
+        |> Stdlib.List.filterMap(fun h ->
+          LanguageTools.PackageManager.Function.get(LanguageTools.ProgramTypes.Hash.Hash(h))
+          |> Stdlib.Option.map(fun fn -> LanguageTools.ProgramTypes.PackageOp.AddFn(fn)))
+
+      let failed =
+        (LanguageTools.AtRestTypeChecker.checkPackageOpsOn(
+           Compiler.PackageServer.branchId,
+           ops)).items
+        |> Stdlib.List.filterMap(fun item ->
+          match item.verdict, item.item with
+          | Failed, PackageFn(hash) -> Some(LanguageTools.ProgramTypes.hashToString(hash))
+          | _ -> None)
+
+      let answers =
+        Stdlib.List.fold(fresh, kept, fun(answers, h) ->
+          Stdlib.Dict.set(answers, h, Stdlib.List.contains(failed, h)))
+
+      Compiler.Builds.ensureDirectory()
+      let _ =
+        Stdlib.Json.checkedSerialize<Dict<String, Bool>>(answers)
+        |> Stdlib.Result.map(fun text -> Stdlib.Cli.File.writeText(path, text))
+
+      answers
+
+  hashes |> Stdlib.List.filter(fun h -> Stdlib.Dict.get(answers, h) == Some(true))
+
+
+/// <param row>, failed when it reaches something that keeps it from compiling.
+let withBlockers(row: CheckRow): CheckRow =
   match row.verdict, row.hash with
   | Compiles, Some(hash) ->
-    match missingPath(walk([ hash ], Stdlib.Dict.empty), [ [ hash ] ], Stdlib.Dict.empty) with
-    | Some(([_, ...callees], builtin)) ->
-      let path =
-        Stdlib.List.flatten(
-          [ [ row.name ], Stdlib.List.map(callees, nameOf), [ $"Builtin.{builtin}" ] ])
+    match (report(row.name, [ (row.name, hash) ])).blockers with
+    | [] -> row
+    | blockers ->
+      let message =
+        blockers
+        |> Stdlib.List.map(fun b ->
+          let why =
+            Stdlib.String.stripPrefix(b.why, "not yet: ") |> Stdlib.Option.withDefault(b.why)
+
+          $"reaches {b.name} ({why})")
+        |> Stdlib.String.join("; ")
 
       { row with
           verdict =
             Verdict.Fails(
               Compiler.Darkc.Diagnostic
-                { reason = Compiler.Darkc.Reason.MissingBuiltin($"Builtin.{builtin}")
-                  path = path
-                  message = "" }) }
-    | _ -> row
+                { reason = Compiler.Darkc.Reason.Other("static"), path = [], message = message }) }
   | _ -> row
 
 
@@ -791,28 +813,36 @@ type Visits =
 
 
 let callees(graph: Dict<String, Calls>, h: String): List<String> =
-  Stdlib.Dict.get(graph, h)
-  |> Stdlib.Option.map(fun calls -> calls.fns)
-  |> Stdlib.Option.withDefault([])
-  |> Stdlib.List.filter(fun c -> Stdlib.Dict.containsKey(graph, c))
+  match Stdlib.Dict.get(graph, h) with
+  | Some(calls) -> calls.fns
+  | None -> []
+
+
+/// The builtins in <param blocked> that the fn <param h> itself calls, by name, each with why.
+let ownBlockers(
+  graph: Dict<String, Calls>,
+  blocked: Dict<String, String>,
+  h: String)
+  : Dict<String, String> =
+  match Stdlib.Dict.get(graph, h) with
+  | Some(calls) ->
+    calls.builtins
+    |> Stdlib.List.filterMap(fun b ->
+      Stdlib.Dict.get(blocked, b) |> Stdlib.Option.map(fun why -> ($"Builtin.{b}", why)))
+    |> Stdlib.Dict.fromList
+  | None -> Stdlib.Dict.empty
 
 
 /// <param visits> once <param h> and everything it calls is visited: Tarjan's walk, so fns that
 /// call each other in a circle are done together, and everything is done once.
 let visit(
   graph: Dict<String, Calls>,
-  own: Dict<String, Dict<String, String>>,
+  own: String -> Dict<String, String>,
   h: String,
   visits: Visits)
   : Visits =
   let turn = visits.turn
-  let backOf = fun(visits, f) -> Stdlib.Dict.get(visits.back, f) |> Stdlib.Option.withDefault(turn)
-  let lower = fun(visits, earlier) ->
-    if earlier < backOf(visits, h) then
-      { visits with back = Stdlib.Dict.set(visits.back, h, earlier) }
-    else
-      visits
-
+  let calls = callees(graph, h)
   let visits =
     { visits with
         turn = turn + 1
@@ -820,18 +850,25 @@ let visit(
         back = Stdlib.Dict.set(visits.back, h, turn)
         pending = Stdlib.List.prepend(visits.pending, h) }
 
-  let visits = Stdlib.List.fold(callees(graph, h), visits, fun(visits, c) ->
-    match Stdlib.Dict.get(visits.turns, c) with
-    | None ->
-      let visits = visit(graph, own, c, visits)
-      lower(visits, backOf(visits, c))
-    | Some(cTurn) ->
-      if Stdlib.Dict.containsKey(visits.reached, c) then
-        visits
-      else
-        lower(visits, cTurn))
+  let visits = Stdlib.List.fold(calls, visits, fun(visits, c) ->
+    let earlier =
+      match Stdlib.Dict.get(visits.turns, c) with
+      | None ->
+        let visits = visit(graph, own, c, visits)
+        (visits, Stdlib.Dict.get(visits.back, c))
+      | Some(cTurn) ->
+        if Stdlib.Dict.containsKey(visits.reached, c) then
+          (visits, None)
+        else
+          (visits, Some(cTurn))
 
-  if backOf(visits, h) != turn then
+    match earlier with
+    | visits, Some(e)
+      when e < (Stdlib.Dict.get(visits.back, h) |> Stdlib.Option.withDefault(turn)) ->
+      { visits with back = Stdlib.Dict.set(visits.back, h, e) }
+    | visits, _ -> visits)
+
+  if Stdlib.Dict.get(visits.back, h) != Some(turn) then
     visits
   else
     // h and the fns opened after it call each other round to h: they reach the same things
@@ -840,15 +877,12 @@ let visit(
 
     let circle = Stdlib.List.take(visits.pending, count + 1)
     let blockers = Stdlib.List.fold(circle, Stdlib.Dict.empty, fun(acc, f) ->
-      let acc =
-        Stdlib.Dict.merge(
-          acc,
-          Stdlib.Dict.get(own, f) |> Stdlib.Option.withDefault(Stdlib.Dict.empty))
-
-      Stdlib.List.fold(callees(graph, f), acc, fun(acc, c) ->
+      let callsOfF = if f == h then calls else callees(graph, f)
+      Stdlib.List.fold(callsOfF, Stdlib.Dict.merge(acc, own(f)), fun(acc, c) ->
         match Stdlib.Dict.get(visits.reached, c) with
-        | Some(theirs) -> Stdlib.Dict.merge(acc, theirs)
-        | None -> acc))
+        | Some(theirs) when Stdlib.Bool.not(Stdlib.Dict.isEmpty(theirs)) ->
+          Stdlib.Dict.merge(acc, theirs)
+        | _ -> acc))
 
     { visits with
         pending = Stdlib.List.drop(visits.pending, count + 1)
@@ -857,21 +891,13 @@ let visit(
             Stdlib.Dict.set(reached, f, blockers)) }
 
 
-/// Each fn's blockers in <param graph> from <param roots>: the builtins it and every fn it
-/// reaches call that <param blocked> names, each with why.
+/// Each fn's blockers in <param graph> from <param roots>: what <param own> says stands in its
+/// own way and in that of every fn it reaches, each with why.
 let reach(
   graph: Dict<String, Calls>,
-  blocked: Dict<String, String>,
+  own: String -> Dict<String, String>,
   roots: List<String>)
   : Dict<String, Dict<String, String>> =
-  let own =
-    graph
-    |> Stdlib.Dict.map(fun(_, calls) ->
-      calls.builtins
-      |> Stdlib.List.filterMap(fun b ->
-        Stdlib.Dict.get(blocked, b) |> Stdlib.Option.map(fun why -> ($"Builtin.{b}", why)))
-      |> Stdlib.Dict.fromList)
-
   let start =
     Visits
       { turn = 0
@@ -880,14 +906,11 @@ let reach(
         pending = []
         reached = Stdlib.Dict.empty }
 
-  let visits =
-    roots
-    |> Stdlib.List.filter(fun h -> Stdlib.Dict.containsKey(graph, h))
-    |> Stdlib.List.fold(start, fun(visits, h) ->
-      if Stdlib.Dict.containsKey(visits.turns, h) then
-        visits
-      else
-        visit(graph, own, h, visits))
+  let visits = Stdlib.List.fold(roots, start, fun(visits, h) ->
+    if Stdlib.Dict.containsKey(visits.turns, h) then
+      visits
+    else
+      visit(graph, own, h, visits))
 
   visits.reached
 
@@ -921,14 +944,12 @@ type Report =
 
 
 /// The module <param scope>'s <param fns>, by name with their hashes, counted: each fn against
-/// every builtin in <param blocked> it reaches in <param graph>.
+/// every blocker it reaches, by <param reached>.
 let summarize(
   scope: String,
   fns: List<(String * String)>,
-  graph: Dict<String, Calls>,
-  blocked: Dict<String, String>)
+  reached: Dict<String, Dict<String, String>>)
   : Report =
-  let reached = reach(graph, blocked, Stdlib.List.map(fns, fun((_, hash)) -> hash))
   let rows =
     fns
     |> Stdlib.List.map(fun((name, hash)) ->
@@ -971,8 +992,40 @@ let summarize(
 /// Whether each of the module <param scope>'s <param fns> compiles, and what holds the rest
 /// back, read from their code and what it calls.
 let report(scope: String, fns: List<(String * String)>): Report =
-  let graph = walk(Stdlib.List.map(fns, fun((_, hash)) -> hash), Stdlib.Dict.empty)
-  summarize(scope, fns, graph, blockedBuiltins())
+  let roots = Stdlib.List.map(fns, fun((_, hash)) -> hash)
+  let graph = walk(roots, Stdlib.Dict.empty)
+  let blocked = blockedBuiltins()
+  let reached = reach(graph, (fun h -> ownBlockers(graph, blocked, h)), roots)
+
+  // the type checker reads only fns that reach nothing else, and one it fails stops every fn
+  // that reaches it
+  let clean =
+    reached
+    |> Stdlib.Dict.filter(fun(_, blockers) -> Stdlib.Dict.isEmpty(blockers))
+    |> Stdlib.Dict.keys
+
+  let failed =
+    typeErrors(clean)
+    |> Stdlib.List.map(fun h ->
+      (h, Stdlib.Dict.singleton(nameOf(h), "not yet: Dark's type checker fails it")))
+    |> Stdlib.Dict.fromList
+
+  if Stdlib.Dict.isEmpty(failed) then
+    summarize(scope, fns, reached)
+  else
+    let cleanGraph =
+      clean
+      |> Stdlib.List.filterMap(fun h ->
+        Stdlib.Dict.get(graph, h) |> Stdlib.Option.map(fun c -> (h, c)))
+      |> Stdlib.Dict.fromList
+
+    let typed =
+      reach(
+        cleanGraph,
+        (fun h -> Stdlib.Dict.get(failed, h) |> Stdlib.Option.withDefault(Stdlib.Dict.empty)),
+        clean)
+
+    summarize(scope, fns, Stdlib.Dict.merge(reached, typed))
 
 
 /// How many blockers the text shows.
@@ -1026,7 +1079,7 @@ let reportOutput(report: Report, json: Bool): Stdlib.Cli.Process.Output =
 /// Whether each package fn or value in <param names> compiles, and why not; for one module's
 /// name, or none, <fn report>. Read from the code, without starting darkc.
 let check(names: List<String>, json: Bool): Stdlib.Cli.Process.Output =
-  let rows = names |> Stdlib.List.map(fun name -> withMissing(precheck(name)))
+  let rows = names |> Stdlib.List.map(fun name -> withBlockers(precheck(name)))
   let fnRows = fun () ->
     rows
     |> Stdlib.List.iter(fun row ->

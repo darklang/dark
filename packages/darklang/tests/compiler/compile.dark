@@ -254,14 +254,20 @@ test checkAnswersInstanceOnlyFnsItself =
   |> Stdlib.Test.equal([ "needs dark", "not found" ])
 
 
-test aFnThatReachesWhatCompiledCodeLacksSaysWhere =
+test aFnThatReachesWhatCompiledCodeLacksSaysSo =
   Cli.Compile.precheck($"{fixtures}.fused")
-  |> Cli.Compile.withMissing
+  |> Cli.Compile.withBlockers
   |> Cli.Compile.rowColumns
   |> Stdlib.Test.equal(
     (
       "not yet",
-      "compiled code doesn't have Builtin.mathFusedMultiplyAdd, via Darklang.Stdlib.Math.fusedMultiplyAdd -> Builtin.mathFusedMultiplyAdd"))
+      "reaches Builtin.mathFusedMultiplyAdd (compiled code doesn't have it)"))
+
+
+test theTypeCheckerFailsWhatItFails =
+  let wrong = fnHash("Darklang.Language.Tests.Apply.derrorFn")
+  Cli.Compile.typeErrors([ wrong, fnHash($"{fixtures}.hello") ])
+  |> Stdlib.Test.equal([ wrong ])
 
 
 test checkLinesLineUp =
@@ -685,8 +691,15 @@ val someFns =
   [ ("A.a", "a"), ("A.b", "b"), ("A.p", "p"), ("A.y", "y"), ("A.ok", "ok") ]
 
 
+let someReached(): Dict<String, Dict<String, String>> =
+  Cli.Compile.reach(
+    someGraph,
+    (fun h -> Cli.Compile.ownBlockers(someGraph, someBlocked, h)),
+    Stdlib.List.map(someFns, fun((_, hash)) -> hash))
+
+
 test aFnCountsAgainstEveryBlockerItReaches =
-  let report = Cli.Compile.summarize("A", someFns, someGraph, someBlocked)
+  let report = Cli.Compile.summarize("A", someFns, someReached())
   (report.fns, report.compiles, report.blockers)
   |> Stdlib.Test.equal(
     (
@@ -704,7 +717,7 @@ test aFnCountsAgainstEveryBlockerItReaches =
 
 
 test eachRowSaysWhatItReaches =
-  (Cli.Compile.summarize("A", someFns, someGraph, someBlocked)).rows
+  (Cli.Compile.summarize("A", someFns, someReached())).rows
   |> Stdlib.List.map(fun r -> (r.name, r.blockers))
   |> Stdlib.Test.equal(
     [ ("A.a", [ "Builtin.pmFind", "Builtin.x" ])
@@ -715,8 +728,7 @@ test eachRowSaysWhatItReaches =
 
 
 test aReportSaysHowManyCompileAndWhatBlocksTheRest =
-  Cli.Compile.reportLines(
-    Cli.Compile.summarize("A", someFns, someGraph, someBlocked))
+  Cli.Compile.reportLines(Cli.Compile.summarize("A", someFns, someReached()))
   |> Stdlib.Test.equal(
     [ "A: 1 of 5 fns compile, 4 don't."
       ""

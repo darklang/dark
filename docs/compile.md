@@ -52,9 +52,9 @@ The fn and every package fn, type and value it uses are read from this instance'
 main branch. Most of the stdlib compiles. `dark compile --check <fn>...` says, for
 each fn, whether it compiles and if not, why; `--json` gives one object per fn. It
 reads what each fn calls from its code and doesn't start the compiler: a fn doesn't
-compile when it reaches a builtin whose effects an executable can't have, or one the
-pinned compiler doesn't have (`Compiler.Darkc.missingBuiltins`). Only
-`dark compile <fn>` gets the compiler's own answer.
+compile when it reaches a builtin whose effects an executable can't have, one the
+pinned compiler doesn't have (`Compiler.Darkc.missingBuiltins`), or a fn Dark's type
+checker fails. Only `dark compile <fn>` gets the compiler's own answer.
 
 ```text
 compiles      Stdlib.English.toOrdinal   no effects
@@ -119,7 +119,6 @@ its answer for each fn there too, by the fn's hash.
 ```text
 darkc --cache-dir D --package-server URL -q --json --entry <fn hash> -o <file> [--policy <file>] --note <file>
 darkc --cache-dir D --package-server URL -q --reads <file> -o <file> -e -- <expression>
-darkc --cache-dir D --package-server URL --check --json <name>...
 ```
 
 The entry is the fn's hash. darkc passes it the command-line words and turns its

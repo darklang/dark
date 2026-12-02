@@ -19,6 +19,8 @@
 1 Darklang.Cli.Compile.runExpression Darklang.Stdlib.Cli.Process.run
 1 Darklang.Cli.Compile.sayAbout Darklang.Stdlib.Cli.File.readBytes
 1 Darklang.Cli.Compile.startServer Darklang.Stdlib.Exec.awaitWithin
+1 Darklang.Cli.Compile.typeErrors Darklang.Stdlib.Cli.File.readText
+1 Darklang.Cli.Compile.typeErrors Darklang.Stdlib.Cli.File.writeText
 1 Darklang.Cli.Compile.unpackEmbedded Darklang.Stdlib.Cli.Process.run
 1 Darklang.Cli.Compile.waitShowingProgress Darklang.Stdlib.Exec.await
 1 Darklang.Cli.Compile.waitShowingProgress Darklang.Stdlib.Exec.awaitWithin

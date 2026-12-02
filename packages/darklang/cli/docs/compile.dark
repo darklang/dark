@@ -51,8 +51,8 @@ what holds the rest back, by how many of its fns reach each one:
            ...
 
 A fn counts against everything it reaches, so the counts overlap. `--check`
-reads the code without starting the compiler; `dark compile <fn>` is the
-compiler's own answer.
+reads the code and type-checks it without starting the compiler; `dark compile
+<fn>` is the compiler's own answer.
 
 ## Platforms
 
