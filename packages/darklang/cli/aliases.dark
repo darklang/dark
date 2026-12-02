@@ -243,7 +243,7 @@ let executeAdd(state: AppState, name: String, fnName: String): AppState =
   match binDir() with
   | Error(e) ->
     printErr(e)
-    exitWith(state, false)
+    failed(state)
   | Ok(dir) ->
     let file = $"{dir}/{name}"
     let path = Stdlib.Cli.Env.get("PATH") |> Stdlib.Option.withDefault("")
@@ -251,20 +251,20 @@ let executeAdd(state: AppState, name: String, fnName: String): AppState =
       printErr(
         $"\"{name}\" can't be a command name: use letters, digits, - _ and ., not starting with - or .")
 
-      exitWith(state, false)
+      failed(state)
     else if Stdlib.Cli.File.exists(file) && Stdlib.Option.isNone(read(file)) then
       printErr($"{file} is already there and isn't an alias, so it stays.")
-      exitWith(state, false)
+      failed(state)
     else
       match alreadyOnPath(name, dir) with
       | Some(other) ->
         printErr($"{name} is already a command on your PATH ({other}/{name}); pick another name.")
-        exitWith(state, false)
+        failed(state)
       | None ->
         match targetFor(state, fnName) with
         | Error(e) ->
           printErr(e)
-          exitWith(state, false)
+          failed(state)
         | Ok(target) ->
           let written =
             Stdlib.Cli.Unix.ensureDirectoryExists(dir)
@@ -278,7 +278,7 @@ let executeAdd(state: AppState, name: String, fnName: String): AppState =
           match written with
           | Error(e) ->
             printErr($"couldn't write {file}: {e}")
-            exitWith(state, false)
+            failed(state)
           | Ok(_) ->
             printOk($"{name} -> {describe(target)}  ({file})")
             match target with
@@ -362,7 +362,7 @@ let executeList(state: AppState): AppState =
   match binDir() with
   | Error(e) ->
     printErr(e)
-    exitWith(state, false)
+    failed(state)
   | Ok(dir) ->
     match list(dir) with
     | [] ->
@@ -396,7 +396,7 @@ let executeRemoveAll(state: AppState): AppState =
   match binDir() with
   | Error(e) ->
     printErr(e)
-    exitWith(state, false)
+    failed(state)
   | Ok(dir) ->
     match list(dir) with
     | [] ->
@@ -422,7 +422,7 @@ let executeRemoveAll(state: AppState): AppState =
         state
       | problems ->
         problems |> Stdlib.List.iter(fun p -> printErr($"couldn't remove {p}"))
-        exitWith(state, false)
+        failed(state)
 
 
 /// `dark alias rm <name>`
@@ -430,13 +430,13 @@ let executeRemove(state: AppState, name: String): AppState =
   match binDir() with
   | Error(e) ->
     printErr(e)
-    exitWith(state, false)
+    failed(state)
   | Ok(dir) ->
     let file = $"{dir}/{name}"
     if Stdlib.Bool.not(validName(name)) || Stdlib.Option.isNone(read(file)) then
       printErr($"no alias named {name}.")
       printHint("  `dark alias ls` lists them.")
-      exitWith(state, false)
+      failed(state)
     else
       match Stdlib.Cli.File.delete(file) with
       | Ok(_) ->
@@ -444,13 +444,13 @@ let executeRemove(state: AppState, name: String): AppState =
         state
       | Error(e) ->
         printErr($"couldn't remove {file}: {Stdlib.display(e)}")
-        exitWith(state, false)
+        failed(state)
 
 
 let notAForm(state: AppState, args: List<String>): AppState =
   printErr($"""`dark alias {Stdlib.String.join(args, " ")}` isn't a form of this command.""")
   printHint("  dark alias | dark alias add <name> <fn> | dark alias rm <name>|--all")
-  exitWith(state, false)
+  failed(state)
 
 
 let execute(state: AppState, args: List<String>): AppState =
