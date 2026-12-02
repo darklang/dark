@@ -60,7 +60,8 @@ type Entry =
 type Status =
   | Runnable
   | Parked of Parked
-  | Done of RT.Dval
+  /// What it finished with is kept for its awaiter only (`TakeResult`), not here.
+  | Done
   | Failed of RTE.Error * RT.CallStack
 
 /// Why a process was stopped, read at its next step.
@@ -258,19 +259,18 @@ type Scheduler(quantum : int64, policy : Policy) =
   /// fresh VM is five dictionaries and an empty frame pool, and a server spawning a process per
   /// request pays for every frame push again without this. Under `sync`; a handful is enough.
   let spareVMs = System.Collections.Generic.Stack<RT.VMState>()
-  /// Finished processes, oldest first, so the table does not grow without bound: `ps` keeps the
-  /// last `keepFinished` for a person to look at, and a server's requests do not pile up in it.
-  let finished = System.Collections.Generic.Queue<ProcessId>()
+  /// The last `keepFinished` processes to finish, oldest first, for a person reading `ps`. A
+  /// summary each: a finished process leaves `processes`, and its VM and answer go with it.
+  let finished = System.Collections.Generic.Queue<ProcessSummary>()
   let keepFinished = 64
 
   /// What a finished process finished WITH, kept until somebody takes it.
   ///
-  /// `processes` is the display table and is capped, which is fine for `ps` and wrong for
-  /// `await`: `Exec.parallelMap` over five hundred elements spawns five hundred children, and
-  /// the first of them are long forgotten by the time the awaits reach them. So the answer
-  /// outlives the row. An entry goes when it is taken; one nobody ever takes (a dropped
-  /// handle) is evicted oldest-first past `keepResults`, far enough out that only a real leak
-  /// reaches it.
+  /// A process leaves `processes` when it finishes, and `Exec.parallelMap` over five hundred
+  /// elements awaits the first of its children long after they finished. So the answer outlives
+  /// the process. An entry goes when it is taken, which an await does; one nobody ever takes (a
+  /// dropped handle) is evicted oldest-first past `keepResults`, far enough out that only a real
+  /// leak reaches it.
   let finishedResults =
     System.Collections.Concurrent.ConcurrentDictionary<ProcessId, RT.ExecutionResult>()
   let resultOrder = System.Collections.Generic.Queue<ProcessId>()
@@ -661,7 +661,7 @@ type Scheduler(quantum : int64, policy : Policy) =
       watched
       |> List.filter (fun pid ->
         match this.Find pid with
-        | Some { status = Done _ }
+        | Some { status = Done }
         | Some { status = Failed _ }
         | None -> true
         | Some _ -> false)
@@ -874,7 +874,7 @@ type Scheduler(quantum : int64, policy : Policy) =
   member private this.Finish(p : Process, result : RT.ExecutionResult) : unit =
     p.status <-
       match result with
-      | Ok dv -> Done dv
+      | Ok _ -> Done
       | Error(rte, stack) -> Failed(rte, stack)
     p.pendingResume <- None
     p.parkedTask <- null
@@ -895,9 +895,10 @@ type Scheduler(quantum : int64, policy : Policy) =
         ->
         spareVMs.Push p.vm
       | _ -> ()
-      finished.Enqueue p.id
+      processes.Remove p.id |> ignore<bool>
+      finished.Enqueue(this.SummaryOf p)
       while finished.Count > keepFinished do
-        processes.Remove(finished.Dequeue()) |> ignore<bool>
+        finished.Dequeue() |> ignore<ProcessSummary>
       if p.keepsResult then
         finishedResults[p.id] <- result
         resultOrder.Enqueue p.id
@@ -1229,7 +1230,7 @@ type Scheduler(quantum : int64, policy : Policy) =
           c.parent = Some pid
           && c.stop.IsNone
           && (match c.status with
-              | Done _
+              | Done
               | Failed _ -> false
               | _ -> true))
         |> List.ofSeq)
@@ -1285,12 +1286,12 @@ type Scheduler(quantum : int64, policy : Policy) =
       allocated = p.allocated
       inflight =
         (match p.status with
-         | Done _
+         | Done
          | Failed _ -> 0
          | _ -> Volatile.Read &p.vm.inflight)
       frames =
         match p.status with
-        | Done _
+        | Done
         | Failed _ -> []
         | _ ->
           try
@@ -1300,7 +1301,9 @@ type Scheduler(quantum : int64, policy : Policy) =
 
   /// `Snapshot`, for this scheduler's own table.
   member this.SnapshotHere() : list<ProcessSummary> =
-    lock sync (fun () -> processes.Values |> Seq.map this.SummaryOf |> List.ofSeq)
+    lock sync (fun () ->
+      (processes.Values |> Seq.map this.SummaryOf |> List.ofSeq)
+      @ List.ofSeq finished)
 
 
 /// A root scheduler and its workers: N more schedulers, each looping on a thread of its own, so

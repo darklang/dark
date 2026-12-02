@@ -69,7 +69,7 @@ let private statusToDT (status : Scheduler.Status) : Dval =
   match status with
   | Scheduler.Runnable -> case "Runnable" []
   | Scheduler.Parked parked -> case "Parked" [ parkedToDT parked ]
-  | Scheduler.Done _ -> case "Done" []
+  | Scheduler.Done -> case "Done" []
   | Scheduler.Failed(rte, _) -> case "Failed" [ RT2DT.RuntimeError.toDT rte ]
 
 let private entryToDT (entry : Scheduler.Entry) : Dval =
@@ -196,12 +196,12 @@ let private resultOf (vm : VMState) (result : ExecutionResult) : Dval =
     vm.nestedCallStack <- stack
     raiseRTE rte
 
-/// A handle nothing answers to: never spawned on this instance, or finished so long ago that
-/// even its answer has been dropped.
+/// A handle nothing answers to: never spawned on this instance, already awaited, or finished so
+/// long ago that even its answer has been dropped.
 let private noSuchProcess () : RuntimeError.Error =
   RuntimeError.UncaughtException(
-    "no process has this handle: it was not spawned here, or it finished long enough ago "
-    + "that its answer was dropped",
+    "no process has this handle: it was not spawned here, its answer was already awaited, "
+    + "or it finished long enough ago that its answer was dropped",
     []
   )
 
@@ -233,11 +233,26 @@ let private parkOn (p : Scheduler.Process) : unit =
   | Some me -> me.parkHint <- ValueSome(Scheduler.OnProcess p.id)
   | None -> ()
 
+/// `p`'s answer, now its awaiter's: the copy kept for a later await goes, so a long session does
+/// not hold every answer it ever awaited.
+let private taken
+  (sched : Scheduler.Scheduler)
+  (p : Scheduler.Process)
+  (result : ExecutionResult)
+  : ExecutionResult =
+  sched.TakeResult p.id |> ignore<Option<ExecutionResult>>
+  result
+
 /// Wait for `p`, parking the calling process when there is one.
-let private awaitProcess (vm : VMState) (p : Scheduler.Process) : Dval =
+let private awaitProcess
+  (sched : Scheduler.Scheduler)
+  (vm : VMState)
+  (p : Scheduler.Process)
+  : Dval =
   let task = p.completion.Task
   if not task.IsCompletedSuccessfully then parkOn p
-  task |> LibExecution.Pending.map (resultOf vm)
+  task
+  |> LibExecution.Pending.map (fun result -> resultOf vm (taken sched p result))
 
 
 let fns () : List<BuiltInFn> =
@@ -383,8 +398,9 @@ let fns () : List<BuiltInFn> =
       fn =
         (function
         | _, vm, _, [| handle |] ->
-          match find Scheduler.Scheduler.CurrentOrShared (pidOfHandle handle) with
-          | Running p -> awaitProcess vm p
+          let sched = Scheduler.Scheduler.CurrentOrShared
+          match find sched (pidOfHandle handle) with
+          | Running p -> awaitProcess sched vm p
           | Finished result -> (resultOf vm result)
         | _ -> incorrectArgs ())
       previewable = Impure
@@ -418,7 +434,7 @@ let fns () : List<BuiltInFn> =
           | Running p ->
             let task = p.completion.Task
             if task.IsCompletedSuccessfully then
-              (some task.Result)
+              (some (taken sched p task.Result))
             elif ms <= 0L then
               (optionOfAny None)
             else
@@ -426,7 +442,7 @@ let fns () : List<BuiltInFn> =
               sched.AwaitWithin(p, int ms, state.clock)
               |> LibExecution.Pending.map (fun result ->
                 match result with
-                | Some result -> some result
+                | Some result -> some (taken sched p result)
                 | None -> optionOfAny None)
         | _ -> incorrectArgs ())
       previewable = Impure
@@ -483,7 +499,7 @@ let fns () : List<BuiltInFn> =
             |> raiseRTE
           | None, _ ->
             let answer (h : Dval, p : Scheduler.Process) : Dval =
-              DTuple(h, resultOf vm p.completion.Task.Result, []) // landed
+              DTuple(h, resultOf vm (taken s p p.completion.Task.Result), []) // landed
             match
               procs |> List.tryFind (fun (_, p) -> p.completion.Task.IsCompleted)
             with

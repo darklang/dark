@@ -586,7 +586,7 @@ let private cancelledLeavesNothing =
       |> List.filter (fun c ->
         c.parent = Some p.id
         && (match c.status with
-            | Scheduler.Done _
+            | Scheduler.Done
             | Scheduler.Failed _ -> false
             | _ -> true))
     while not (List.isEmpty (live ())) && System.DateTime.UtcNow < deadline do
