@@ -542,9 +542,8 @@ not a constant; `val` is evaluated once. If the body doesn't depend on anything,
 `guarded` empties the whole batch, and the reload records no trait-call resolutions and still
 prints Success. Use a function there.
 
-**Value declarations take no type annotation.** `val xs = [...]`, not `val xs : List<String> = [...]`,
-which fails with "Value annotations are not supported". Local lets take one (`let x: UInt8 = 0`),
-function bindings do too, and nested functions require them.
+**A nested function's parameters must be annotated**, as in a top-level fn. Values and local lets
+may be annotated too: `val xs: List<String> = [...]`, `let x: UInt8 = 0`.
 
 **For deep tree walks in Dark, avoid recursion inside builtin callbacks.** For example,
 `Stdlib.List.map(children, fun child -> visit(child))` starts a nested interpreter run at

@@ -517,8 +517,8 @@ let syntax(): String =
   nothing to go by, `1` is an `Int64` and `1.5` a `Float64`. Numeric operands must
   have one type. Other number types take a suffix (table in Critical Syntax).
   As a type, `Int` means `Int64` and `Float` means `Float64`.
-- Local values use `let max = 6` without annotations; package values use `val`,
-  optionally typed: `val max: Int64 = 6`.
+- Local values use `let max = 6`, optionally typed: `let max: UInt8 = 6`; package
+  values use `val`, typed the same way: `val max: Int64 = 6`.
 - A keyword (type, match, in, ...; `docs syntax` lists them) is a name in
   backticks: let `type` = "json". After a `.` and as a record field name it
   needs none: r.type, Metadata { type = "json" }.
