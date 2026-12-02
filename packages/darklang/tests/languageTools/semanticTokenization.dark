@@ -1165,3 +1165,54 @@ test tokenizeTestDeclaration =
           (TokenType.Symbol, (0, 11), (0, 13))
           (TokenType.Keyword, (0, 14), (0, 20))
           (TokenType.String, (0, 21), (0, 27)) ]) ])
+
+
+/// The string and escape tokens of <param text>, with escapes split out.
+let stringParts(text: String): List<(TokenType * (Int64 * Int64))> =
+  let tokens =
+    text
+    |> LanguageTools.Parser.Parse.toWrittenTypes
+    |> Builtin.unwrap
+    |> LanguageTools.SemanticTokens.ParsedFile.tokenize
+
+  LanguageTools.SemanticTokens.withEscapes(text, tokens)
+  |> Stdlib.List.filter(fun token ->
+    token.tokenType == TokenType.String
+    || token.tokenType == TokenType.EscapeSequence)
+  |> Stdlib.List.map(fun token ->
+    (token.tokenType, (token.range.start.column, token.range.end_.column)))
+
+
+test escapesAreTheirOwnTokens =
+  Stdlib.Test.all(
+    [ "val s = \"a\\nb\\u00e9\""
+      |> stringParts
+      |> Stdlib.Test.equal(
+        [ (TokenType.String, (9, 10))
+          (TokenType.EscapeSequence, (10, 12))
+          (TokenType.String, (12, 13))
+          (TokenType.EscapeSequence, (13, 19)) ])
+
+      "val c = '\\x41'"
+      |> stringParts
+      |> Stdlib.Test.equal([ (TokenType.EscapeSequence, (9, 13)) ])
+
+      // a raw string has no escapes
+      "val r = \"\"\"a\\nb\"\"\""
+      |> stringParts
+      |> Stdlib.Test.equal([ (TokenType.String, (11, 15)) ])
+
+      // the text after an interpolation is still in the string it started in
+      "val i = $\"a{\"\\t\"}\\n\""
+      |> stringParts
+      |> Stdlib.Test.equal(
+        [ (TokenType.String, (10, 11))
+          (TokenType.EscapeSequence, (13, 15))
+          (TokenType.EscapeSequence, (17, 19)) ])
+
+      "val i = $\"\"\"a{\"\\t\"}\\n\"\"\""
+      |> stringParts
+      |> Stdlib.Test.equal(
+        [ (TokenType.String, (12, 13))
+          (TokenType.EscapeSequence, (15, 17))
+          (TokenType.String, (19, 21)) ]) ])

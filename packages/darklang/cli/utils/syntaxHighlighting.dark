@@ -9,6 +9,7 @@ let tokenTypeToCliColor(tokenType: LanguageTools.SemanticTokens.TokenType): Stri
   | TypeName -> Stdlib.Cli.UI.Colors.brightBlue
   | Operator -> Stdlib.Cli.UI.Colors.brightMagenta
   | String -> Stdlib.Cli.UI.Colors.stringColor
+  | EscapeSequence -> Stdlib.Cli.UI.Colors.brightYellow
   | Number -> Stdlib.Cli.UI.Colors.numberColor
   | ParameterName -> Stdlib.Cli.UI.Colors.brightBlue
   | VariableName -> Stdlib.Cli.UI.Colors.white
@@ -125,5 +126,6 @@ let highlightCode(sourceCode: String): String =
   // the uncolored source.
   match LanguageTools.Parser.Parse.toWrittenTypes(sourceCode) with
   | Some(parsedFile) ->
-    applyTokenColors(sourceCode, LanguageTools.SemanticTokens.ParsedFile.tokenize(parsedFile))
+    let tokens = LanguageTools.SemanticTokens.ParsedFile.tokenize(parsedFile)
+    applyTokenColors(sourceCode, LanguageTools.SemanticTokens.withEscapes(sourceCode, tokens))
   | None -> sourceCode
