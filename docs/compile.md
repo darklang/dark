@@ -50,7 +50,11 @@ files, the environment or the network, or starts programs, is refused for now.
 
 The fn and every package fn, type and value it uses are read from this instance's
 main branch. Most of the stdlib compiles. `dark compile --check <fn>...` says, for
-each fn, whether it compiles and if not, why; `--json` gives one object per fn.
+each fn, whether it compiles and if not, why; `--json` gives one object per fn. It
+reads what each fn calls from its code and doesn't start the compiler: a fn doesn't
+compile when it reaches a builtin whose effects an executable can't have, or one the
+pinned compiler doesn't have (`Compiler.Darkc.missingBuiltins`). Only
+`dark compile <fn>` gets the compiler's own answer.
 
 ```text
 compiles      Stdlib.English.toOrdinal   no effects
@@ -59,12 +63,8 @@ not yet       Me.Tools.cat               reads files, via Darklang.Stdlib.Cli.Fi
 ```
 
 Given a module, or nothing for every package, it counts the module's fns and ranks what holds
-the rest back: each builtin, fn or type in the way, by how many of the module's fns reach it. A
-fn counts against everything it reaches, so the counts overlap. What each fn calls is read from
-its code, and darkc is asked only about fns that reach nothing in the way, several darkc
-processes at once; `--json` gives the whole report. What each fn calls and darkc's answer are
-kept by its hash in the pin's `builds/`, so a second check reads and asks only about code that
-changed.
+the rest back: each builtin in the way, by how many of the module's fns reach it. A fn counts
+against everything it reaches, so the counts overlap; `--json` gives the whole report.
 
 ## The command
 
