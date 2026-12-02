@@ -21,7 +21,7 @@ A backslash in a "..." string or a '...' char starts an escape.
 ## Code points
   \xHH         2 hex digits    "\x41" is "A", up to \x7F
   \uHHHH       4 hex digits    "\u00e9" is "é"
-  \UHHHHHHHH   8 hex digits    "\U0001F600" is "😀"
+  \u{H…}       1 to 6 digits   "\u{1F600}" is "😀"
 
 Hex digits may be upper or lower case. Each escape names a Unicode code point,
 not a byte. \x stops at \x7F, so "\xe2\x80\x83" is an error rather than three
@@ -37,7 +37,7 @@ languages read "\012" as a newline or a form feed. For NUL then "12", write
 
 An unknown letter, too few hex digits ("\x4") and a code point that isn't a
 Unicode scalar value (a surrogate like "\uD800", or anything above
-"\U0010FFFF") are all errors. The backslash is never kept as a literal; write
+"\u{10FFFF}") are all errors. The backslash is never kept as a literal; write
 \\ for one.
 
 ## Chars

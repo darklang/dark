@@ -83,10 +83,12 @@ let __escapeAscii(code: Int64, c: String, quote: String): String =
     c
 
 
-/// Code point <param cp> as an escape: `\uXXXX`, or `\UXXXXXXXX` past 16 bits.
+/// Code point <param cp> as an escape: `\uXXXX`, or `\u{XXXXX}` past 16 bits.
 let __codepointEscape(cp: Int64): String =
-  if cp > 65535 then
-    "\\U" + __hexDigits(cp, 8, "")
+  if cp > 1048575 then
+    "\\u{" + __hexDigits(cp, 6, "") + "}"
+  else if cp > 65535 then
+    "\\u{" + __hexDigits(cp, 5, "") + "}"
   else
     "\\u" + __hexDigits(cp, 4, "")
 

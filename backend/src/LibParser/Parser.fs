@@ -615,7 +615,7 @@ let stripDelims (raw : string) (lead : string) (close : string) : string =
   if b > a then raw.Substring(a, b - a) else ""
 
 let private escapeForms =
-  """; Dark takes \n \t \r \a \b \v \f \0 \\ \" \' \/ \{ \} \xHH \uHHHH \UHHHHHHHH (see `docs escapes`)"""
+  """; Dark takes \n \t \r \a \b \v \f \0 \\ \" \' \/ \{ \} \xHH \uHHHH \u{H…} (see `docs escapes`)"""
 
 let private isHexDigit (c : char) = System.Uri.IsHexDigit c
 
@@ -2626,7 +2626,7 @@ and parseInterpString (state : ParserState) (i : int) : WT.Expr * int =
       go <- false
     // skip `\X` so an escaped quote `\"` doesn't end the string (regular only)
     elif fullText[k] = '\\' && not triple && k + 1 < m then
-      k <- k + 2
+      k <- k + Lexer.escapeLength fullText k
     elif fullText[k] = '{' && k + 1 < m && fullText[k + 1] = '{' then
       k <- k + 2
     elif fullText[k] = '}' && k + 1 < m && fullText[k + 1] = '}' then

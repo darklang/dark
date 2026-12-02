@@ -91,9 +91,28 @@ let private decodeEscape
       hexInt (escapeStartIndex + 2) 2
       |> Option.filter (fun value -> value <= 0x7F)
       |> Option.map (fun value -> (4, string (char value))) // \xHH, ASCII only
+    | 'u' when
+      escapeStartIndex + 2 < sourceLength && source[escapeStartIndex + 2] = '{'
+      ->
+      // \u{H…}: 1 to 6 hex digits
+      let digitsStart = escapeStartIndex + 3
+      let closeIndex =
+        source.IndexOf('}', digitsStart, min 7 (sourceLength - digitsStart))
+      let digitCount = closeIndex - digitsStart
+      if digitCount >= 1 then
+        scalar digitsStart digitCount
+        |> Option.map (fun text -> (digitCount + 4, text))
+      else
+        None
     | 'u' -> scalar (escapeStartIndex + 2) 4 |> Option.map (fun text -> (6, text)) // \uHHHH (BMP)
-    | 'U' -> scalar (escapeStartIndex + 2) 8 |> Option.map (fun text -> (10, text)) // \UHHHHHHHH
     | _ -> None
+
+/// How far a scanner skips at the `\` at `source[index]`: the whole escape, so the braces of
+/// `\u{…}` aren't read as interpolation.
+let escapeLength (source : string) (index : int) : int =
+  match decodeEscape source index with
+  | Some(charsConsumed, _) -> charsConsumed
+  | None -> 2
 
 /// Where the first invalid escape in `content` at or after `index` starts. Tail-recursive, so a loop.
 let rec private badEscapeFrom (content : string) (index : int) : int option =
@@ -433,7 +452,7 @@ let rec private singleCloseBraceFrom
   elif inner[index] = '}' then
     true
   elif inner[index] = '\\' && not isRaw && index + 1 < innerLength then
-    singleCloseBraceFrom inner isRaw (index + 2)
+    singleCloseBraceFrom inner isRaw (index + escapeLength inner index)
   else
     singleCloseBraceFrom inner isRaw (index + 1)
 
@@ -764,7 +783,7 @@ let tokenize
       elif
         input[scanIndex] = '\\' && scanIndex + 1 < inputLength && not isTripleQuoted
       then
-        loop (scanIndex + 2)
+        loop (scanIndex + escapeLength input scanIndex)
       // `{{` / `}}` are escaped literal braces, not an interpolation
       elif
         input[scanIndex] = '{'
