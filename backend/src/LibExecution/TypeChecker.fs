@@ -1150,22 +1150,23 @@ module DvalCreator =
 
   /// The element type <param remaining> agree on, merged into <param typ>; raises at the
   /// first element that does not, or that cannot be kept in order.
-  let rec private setElementType
-    (threadID : ThreadID)
+  let private setElementType
+    (_threadID : ThreadID)
     (typ : ValueType)
     (remaining : List<Dval>)
     : ValueType =
-    match remaining with
-    | [] -> typ
-    | dv :: rest ->
-      Dval.assertUsableSetElement dv
-      let dvalType = Dval.toValueType dv
-      match VT.merge typ dvalType with
-      | Ok newType -> setElementType threadID newType rest
-      | Error() ->
-        RTE.Sets.Error.TriedToAddMismatchedData(typ, dvalType, dv)
-        |> RTE.Error.Set
-        |> raiseRTE
+    remaining
+    |> List.fold
+      (fun typ dv ->
+        Dval.assertUsableSetElement dv
+        let dvalType = Dval.toValueType dv
+        match VT.merge typ dvalType with
+        | Ok newType -> newType
+        | Error() ->
+          RTE.Sets.Error.TriedToAddMismatchedData(typ, dvalType, dv)
+          |> RTE.Error.Set
+          |> raiseRTE)
+      typ
 
   /// A set of <param items>, typed by what they agree on. A repeated item is kept
   /// once. Items are compared, so none can be a read in flight: callers land them
