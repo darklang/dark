@@ -11,7 +11,7 @@ test styledWidth =
       Stdlib.Cli.Tui.Text.styledWidth(colored("abc")) |> Stdlib.Test.equal(3)
       // A non-SGR CSI (erase-line) must still be skipped whole, and contribute no
       // width.
-      Stdlib.Cli.Tui.Text.styledWidth("\u001b[2Ka") |> Stdlib.Test.equal(1) ])
+      Stdlib.Cli.Tui.Text.styledWidth("\e[2Ka") |> Stdlib.Test.equal(1) ])
 
 
 test stripSgr =

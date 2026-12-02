@@ -101,7 +101,7 @@ let renderTreeList(
         let descStyled =
           if item.desc == "" then
             ""
-          else if Stdlib.String.contains(item.desc, "\u001b") then
+          else if Stdlib.String.contains(item.desc, "\e") then
             item.desc
           else
             Stdlib.Cli.UI.Colors.dimText(item.desc)

@@ -615,7 +615,7 @@ let stripDelims (raw : string) (lead : string) (close : string) : string =
   if b > a then raw.Substring(a, b - a) else ""
 
 let private escapeForms =
-  """; Dark takes \n \t \r \a \b \v \f \0 \\ \" \' \/ \{ \} \xHH \uHHHH \u{H…} (see `docs escapes`)"""
+  """; Dark takes \n \t \r \a \b \v \f \e \0 \\ \" \' \/ \{ \} \xHH \uHHHH \u{H…} (see `docs escapes`)"""
 
 let private isHexDigit (c : char) = System.Uri.IsHexDigit c
 

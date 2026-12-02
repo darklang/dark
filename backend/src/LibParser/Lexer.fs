@@ -74,6 +74,7 @@ let private decodeEscape
     | 'b' -> Some(2, string (char 8)) // backspace
     | 'v' -> Some(2, string (char 11)) // vertical tab
     | 'f' -> Some(2, string (char 12)) // form feed
+    | 'e' -> Some(2, string (char 27)) // escape, for terminal codes
     | '\\' -> Some(2, "\\")
     | '"' -> Some(2, "\"")
     | '\'' -> Some(2, "'")

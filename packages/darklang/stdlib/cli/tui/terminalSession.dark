@@ -24,19 +24,19 @@ type Prepared =
 
 
 module Ansi =
-  val enterAlternateScreen = "\u001b[?1049h"
+  val enterAlternateScreen = "\e[?1049h"
 
-  val exitAlternateScreen = "\u001b[?1049l"
+  val exitAlternateScreen = "\e[?1049l"
 
-  val showCursor = "\u001b[?25h"
+  val showCursor = "\e[?25h"
 
-  val resetStyle = "\u001b[0m"
+  val resetStyle = "\e[0m"
 
-  val resetScrollRegion = "\u001b[r"
+  val resetScrollRegion = "\e[r"
 
-  val beginSynchronizedOutput = "\u001b[?2026h"
+  val beginSynchronizedOutput = "\e[?2026h"
 
-  val endSynchronizedOutput = "\u001b[?2026l"
+  val endSynchronizedOutput = "\e[?2026l"
 
 
   val restoreInlineModes =

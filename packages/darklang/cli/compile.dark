@@ -87,11 +87,11 @@ let waitShowingProgress(
   : Result<Stdlib.Cli.Process.Output, Stdlib.Cli.Posix.Error> =
   match Stdlib.Exec.awaitWithin(1000, run) with
   | Some(result) ->
-    Stdlib.printError("\r\x1b[K")
+    Stdlib.printError("\r\e[K")
     result
   | None ->
     if Compiler.Darkc.stdlibPrepared() then
-      Stdlib.printError("\r\x1b[K")
+      Stdlib.printError("\r\e[K")
       Stdlib.Exec.await(run)
     else
       Stdlib.printError($"\r{label}... {Stdlib.display(div(Telemetry.elapsedMs(started), 1000))} s")

@@ -1993,7 +1993,7 @@ test slugify =
       |> Stdlib.Test.equal("bcdefghij-k-lm-n-opq")
 
       Stdlib.String.slugify(
-        "a\x10b\x11c\x12d\x13e\x14f\x15g\x16h\x17i\x18j\x19k\x1Al\x1Bm\x1Cn\x1Do\x1Ep\x1Fq")
+        "a\x10b\x11c\x12d\x13e\x14f\x15g\x16h\x17i\x18j\x19k\x1Al\em\x1Cn\x1Do\x1Ep\x1Fq")
       |> Stdlib.Test.equal("abcdefghijklmnopq")
 
       Stdlib.String.slugify("!\"#$%&'()*+,-./") |> Stdlib.Test.equal("-")
