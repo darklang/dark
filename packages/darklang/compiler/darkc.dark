@@ -3,7 +3,7 @@
 module Darklang.Compiler.Darkc
 
 /// The compiler commit this CLI is tested against. `scripts/compiler/build` reads it from here.
-val pinnedCommit = "a9b1163313f5176de455ffcf78e68f4750c81e06"
+val pinnedCommit = "15d1424ca49c5d967985e88f05a203f7b9e3cd90"
 
 
 let shortPin(): String =
@@ -85,6 +85,51 @@ let unsupportedHost(): Option<String> =
 val enforcesAccess = false
 
 
+/// The builtins the pinned darkc doesn't have, past those whose effects keep a fn from being an
+/// executable anyway. Check them again when the pin moves.
+val missingBuiltins =
+  [ "applicableTryApply"
+    "atRestCheckGuarded"
+    "cliGetLogDir"
+    "cliTerminalRestoreArm"
+    "cliTerminalRestoreDisarm"
+    "cliTerminalStripSgr"
+    "cliTerminalWrapAtColumn"
+    "cliTerminalWrapWithCursor"
+    "configKeys"
+    "cryptoConstantTimeEquals"
+    "execAwait"
+    "execAwaitWithin"
+    "execSelect"
+    "execWorkerCount"
+    "formatterComments"
+    "gcAllocatedBytes"
+    "getAllBuiltinFns"
+    "getAllBuiltinValues"
+    "getBuiltinFn"
+    "getRuntimeHash"
+    "interpreterStatsEnableDetailedTiming"
+    "interpreterStatsGet"
+    "interpreterStatsReset"
+    "localDbPath"
+    "mathFusedMultiplyAdd"
+    "parse"
+    "permissionNormalizeHttpRule"
+    "pmApplyReferenceNames"
+    "pmOperatorTrait"
+    "pmStabilizeHashes"
+    "reflect"
+    "scmDetect"
+    "scmLwwBeats"
+    "stdinCheckedReadLine"
+    "stdoutCaptureStart"
+    "stdoutCaptureStop"
+    "stdoutWriteBytes"
+    "testCounter"
+    "testOnRealClock"
+    "tracesRecording" ]
+
+
 /// Where the access approved for the fn <param hash> is written for darkc.
 let policyPath(hash: String): String =
   $"{directory()}/policies/{hash}.json"
@@ -105,9 +150,6 @@ type Job =
   /// Write an executable at <param output> that prints the value of <param expr>, and list
   /// each package server path it reads in <param reads>.
   | Expression(expr: String, output: String, reads: String)
-
-  /// Whether each package fn or value compiles: one JSON object per name on stdout.
-  | Check(names: List<String>)
 
 
 type Invocation =
@@ -147,7 +189,6 @@ let arguments(invocation: Invocation): List<String> =
       Stdlib.List.concat(
         verbosityFlag(invocation.verbosity),
         [ "--reads", reads, "-o", output, "-e", "--", expr ])
-    | Check(names) -> Stdlib.List.concat([ "--check", "--json" ], names)
 
   Stdlib.List.concat(common, job)
 
@@ -180,16 +221,6 @@ type Diagnostic =
 
     /// darkc's own text, for when <param reason> is `Other`
     message: String }
-
-
-/// One line of `darkc --check --json`.
-type CheckReport =
-  { name: String
-
-    /// "compiles", "failed" or "undetermined"
-    status: String
-
-    diagnostic: Option<Diagnostic> }
 
 
 let reasonOf(fields: List<(String * Stdlib.AltJson.Json)>): Reason =
@@ -236,19 +267,3 @@ let parseDiagnostics(stderr: String): List<Diagnostic> =
   |> Stdlib.List.filter(fun fields ->
     Stdlib.Option.isSome(Stdlib.AltJson.Helpers.getValue("reason", fields)))
   |> Stdlib.List.map(diagnosticOf)
-
-
-let parseCheckReports(stdout: String): List<CheckReport> =
-  objects(stdout)
-  |> Stdlib.List.filterMap(fun fields ->
-    match Stdlib.AltJson.Helpers.getString("name", fields), Stdlib.AltJson.Helpers.getString(
-            "status",
-            fields) with
-    | Some(name), Some(status) ->
-      let diagnostic =
-        match Stdlib.AltJson.Helpers.getValue("diagnostic", fields) with
-        | Some(Object(d)) -> Some(diagnosticOf(d))
-        | _ -> None
-
-      Some(CheckReport { name = name, status = status, diagnostic = diagnostic })
-    | _ -> None)

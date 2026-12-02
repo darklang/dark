@@ -50,7 +50,11 @@ files, the environment or the network, or starts programs, is refused for now.
 
 The fn and every package fn, type and value it uses are read from this instance's
 main branch. Most of the stdlib compiles. `dark compile --check <fn>...` says, for
-each fn, whether it compiles and if not, why; `--json` gives one object per fn.
+each fn, whether it compiles and if not, why; `--json` gives one object per fn. It
+reads what each fn calls from its code and doesn't start the compiler: a fn doesn't
+compile when it reaches a builtin whose effects an executable can't have, one the
+pinned compiler doesn't have (`Compiler.Darkc.missingBuiltins`), or a fn Dark's type
+checker fails. Only `dark compile <fn>` gets the compiler's own answer.
 
 ```text
 compiles      Stdlib.English.toOrdinal   no effects
@@ -58,16 +62,21 @@ needs dark    Me.Tools.listFns           reads the package store, via ...
 not yet       Me.Tools.cat               reads files, via Darklang.Stdlib.Cli.File.readText -> ...
 ```
 
+Given a module, or nothing for every package, it counts the module's fns and ranks what holds
+the rest back: each builtin in the way, by how many of the module's fns reach it. A fn counts
+against everything it reaches, so the counts overlap; `--json` gives the whole report.
+
 ## The command
 
 ```text
-dark compile <fn>                       build it, kept in dark's build cache; stdout is its path
-dark compile <fn> -o <file>             and write it to <file>
-dark compile --run <expression>         compile, run, print what it prints
-dark compile --check [--json] <fn>...   does each fn compile
-  -q                                    nothing on stderr
-  -v, -vv, -vvv                         also what made the build, the compiler's passes, their times,
-                                        every intermediate form
+dark compile <fn>                         build it, kept in dark's build cache; stdout is its path
+dark compile <fn> -o <file>               and write it to <file>
+dark compile --run <expression>           compile, run, print what it prints
+dark compile --check [--json] <fn>...     does each fn compile
+dark compile --check [--json] [<module>]  how many of its fns compile, and what blocks the rest
+  -q                                      nothing on stderr
+  -v, -vv, -vvv                           also what made the build, the compiler's passes, their times,
+                                          every intermediate form
 ```
 
 ## Platforms
@@ -110,7 +119,6 @@ its answer for each fn there too, by the fn's hash.
 ```text
 darkc --cache-dir D --package-server URL -q --json --entry <fn hash> -o <file> [--policy <file>] --note <file>
 darkc --cache-dir D --package-server URL -q --reads <file> -o <file> -e -- <expression>
-darkc --cache-dir D --package-server URL --check --json <name>...
 ```
 
 The entry is the fn's hash. darkc passes it the command-line words and turns its

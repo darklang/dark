@@ -38,7 +38,10 @@ type BuiltinFunction =
 
     returnType: RuntimeTypes.TypeReference
 
-    purity: BuiltinFunctionPurity }
+    purity: BuiltinFunctionPurity
+
+    /// what calling it may do, as `dark effects` names it
+    effects: List<Permissions.Effect> }
 
 
 /// Every builtin fn this runtime has. The list is built fresh on each call,
