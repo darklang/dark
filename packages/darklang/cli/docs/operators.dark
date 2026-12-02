@@ -50,8 +50,8 @@ let content(): String =
   `&` and, `|` or, `^` xor, `<<`/`>>` shift, `~x` NOT (two's complement).
   Traits like the rest: `&` is `BitwiseAnd`, `|` `BitwiseOr`, `^` `BitwiseXor`, `~` `BitwiseNot`,
   `<<` `ShiftLeft`, `>>` `ShiftRight`, so your own type can implement them.
-  Both operands must be the same integer type, including the shift count:
-  `1 << 4`, not `1 << 4s8`.
+  Both operands must be the same integer type, including the shift count. A bare
+  number takes the other side's type: `1 << 4s8` is `16s8`, but `1u8 << 4s8` is an error.
   Fixed-width results wrap, and so does the shift count: it is taken modulo the bit
   width, as in Rust and C#. `1u8 << 9u8` is `2u8` (a shift by 1, not 0), and
   `1s8 << -1s8` shifts by 7. `>>` on a signed type keeps the sign.

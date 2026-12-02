@@ -513,7 +513,8 @@ let syntax(): String =
   method is called through the trait, not the type: `Stdlib.Add.add(1, 2)`, or
   receiver first, `x.display`.
   `view Stdlib.Int64` lists the type's impls with where each method is called.
-- A bare integer is an `Int64` and a bare `1.5` a `Float64`; numeric operands must
+- A bare number takes the numeric type its place needs: `1 + 1s32` is `2s32`. With
+  nothing to go by, `1` is an `Int64` and `1.5` a `Float64`. Numeric operands must
   have one type. Other number types take a suffix (table in Critical Syntax).
   As a type, `Int` means `Int64` and `Float` means `Float64`.
 - Local values use `let max = 6` without annotations; package values use `val`,
@@ -583,7 +584,7 @@ let syntax(): String =
   `Int64`, which wraps on overflow. `"a" + "b"` is `"ab"`.
   `19.99dec` is a `Decimal`: exact base-10, the type for money; `Stdlib.Decimal.round`,
   `roundWith` (a `RoundingMode`), `floor`, `ceiling`, `power`, `parse`, `toParts`.
-- Number literals. The suffix decides the type; nothing infers it:
+- Number literals. A suffix decides the type; a bare number takes its place's type:
     1, 1s, 1s64   Int64          1u, 1u64   UInt64
     1s8 1s16 1s32 1s128          1u8 1u16 1u32 1u128
     1z            BigInt         1.5, 1e5, 1.5f64   Float64
