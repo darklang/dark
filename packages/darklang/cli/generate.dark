@@ -108,7 +108,7 @@ let generatorArgs(opts: Options): List<(String * String)> =
 /// `  stored ./order.json as bytes 7f3a1c9e (412 B)`: the one line for bytes that just
 /// landed in the store, whoever put them there.
 let printStoredBytes(verb: String, what: String, hash: String, size: Int64): Unit =
-  printHint($"  {verb} {what} as bytes {Stdlib.String.first(hash, 8)} ({Stdlib.display(size)} B)")
+  Stderr.note($"  {verb} {what} as bytes {Stdlib.String.first(hash, 8)} ({Stdlib.display(size)} B)")
 
 
 /// GET <param url> and store the body. Prints the `fetched` line. The CLI does the
@@ -230,7 +230,7 @@ let argumentSource(
   | TList(TBytes) ->
     // A directory: every file in it, stored, in name order so the saved fn reads the
     // same on every run.
-    if Stdlib.Bool.not(Stdlib.Cli.FileSystem.isDirectory(arg)) then
+    if Stdlib.Bool.not(Stdlib.Cli.Dir.exists(arg)) then
       Error($"parameter `{param.name}` takes a directory of files, and {arg} is not one")
     else
       match Stdlib.Cli.Dir.listFullPaths(arg) with
@@ -238,7 +238,7 @@ let argumentSource(
       | Ok(paths) ->
         let files =
           paths
-          |> Stdlib.List.filter(fun p -> Stdlib.Bool.not(Stdlib.Cli.FileSystem.isDirectory(p)))
+          |> Stdlib.List.filter(fun p -> Stdlib.Bool.not(Stdlib.Cli.Dir.exists(p)))
           |> Stdlib.List.sort
 
         let stored =
@@ -256,7 +256,7 @@ let argumentSource(
         | Ok([]) -> Error($"{arg} has no files in it")
         | Ok(inputs) ->
           let count = Text.plural(Stdlib.List.length(inputs), "file")
-          printHint($"  stored {count} from {arg}")
+          Stderr.note($"  stored {count} from {arg}")
           Ok("[ " + Stdlib.String.join(inputs, ", ") + " ]")
   | TInt64 ->
     match Stdlib.Int64.parse(arg) with
@@ -354,7 +354,7 @@ let refreshSaved(
       | Error(e) -> Error(e)
       | Ok(source) ->
         if Stdlib.String.contains(source, newHash) then
-          printHint("  unchanged since it was last fetched")
+          Stderr.note("  unchanged since it was last fetched")
           Ok()
         else
           // The old hash is the 64 hex characters inside the quotes after
@@ -383,7 +383,7 @@ let refreshSaved(
             | Error(ParseErrors(_)) -> Error("the rewritten generator did not parse")
             | Error(Message(m)) -> Error(m)
             | Ok(_) ->
-              printHint($"  updated {fullName(generator)}: the document moved")
+              Stderr.note($"  updated {fullName(generator)}: the document moved")
               Ok()
 
 
@@ -393,12 +393,12 @@ let printRun(run: Generate.Run, target: String): Unit =
   if run.source == "" then
     ()
   else
-    printHint($"  would stage into {target}:")
+    Stderr.note($"  would stage into {target}:")
     Stdlib.printLine(run.source)
 
   run.artifacts
   |> Stdlib.List.iter(fun((path, text)) ->
-    printHint($"  would write {path}:")
+    Stderr.note($"  would write {path}:")
     Stdlib.printLine(text))
 
 
@@ -420,7 +420,7 @@ let stageRun(
   target: String,
   run: Generate.Run)
   : AppState =
-  printHint($"  ran {fullName(generator)} into {target}:")
+  Stderr.note($"  ran {fullName(generator)} into {target}:")
   match Packages.ModuleCommand.stageSource(
           state.currentBranchId,
           state.packageData.currentLocation,
@@ -444,14 +444,14 @@ let stageRun(
         | _ -> true)
 
     if Stdlib.List.isEmpty(changed) then
-      printHint("  nothing to do: every output already holds this content")
+      Stderr.note("  nothing to do: every output already holds this content")
     else
       ()
 
     if Stdlib.List.isEmpty(staged.missing) then
       state
     else
-      printErr($"""  not defined: {Stdlib.String.join(staged.missing, ", ")}""")
+      printErr($"""not defined: {Stdlib.String.join(staged.missing, ", ")}""")
       { state with exitCode = 1 }
 
 
@@ -463,7 +463,7 @@ let writeArtifacts(dir: String, artifacts: List<(String * String)>): Result<Unit
     match Stdlib.Cli.File.writeText(full, text) with
     | Ok(_) ->
       let size = Stdlib.String.length(text)
-      printHint($"  wrote {full} ({Stdlib.display(size)} B)")
+      Stderr.note($"  wrote {full} ({Stdlib.display(size)} B)")
       Ok()
     | Error(err) -> Error($"could not write {full}: {Stdlib.display(err)}"))
   |> Stdlib.Result.collect
@@ -484,7 +484,7 @@ let runSaved(
   | Ok(run) ->
     if Stdlib.Bool.not(Stdlib.List.isEmpty(run.errors)) then
       printErr($"{fullName(generator)} has nothing to stage:")
-      run.errors |> Stdlib.List.iter(fun e -> printErr($"  {e}"))
+      run.errors |> Stdlib.List.iter(fun e -> Stderr.note($"  {e}"))
       { state with exitCode = 1 }
     else
       let target =
@@ -529,11 +529,11 @@ let regenerateAt(branchId: Uuid, generator: LanguageTools.ProgramTypes.PackageLo
     | Some(fn) ->
       if isSavedGenerator(branchId, fn) then
         match evaluateSaved(None, branchId, generator) with
-        | Error(message) -> printErr($"  {fullName(generator)} did not re-run: {message}")
+        | Error(message) -> printWarning($"{fullName(generator)} did not re-run: {message}")
         | Ok(run) ->
           if Stdlib.Bool.not(Stdlib.List.isEmpty(run.errors)) then
-            printErr($"  {fullName(generator)} re-ran with nothing to stage:")
-            run.errors |> Stdlib.List.iter(fun e -> printErr($"    {e}"))
+            printWarning($"{fullName(generator)} re-ran with nothing to stage:")
+            run.errors |> Stdlib.List.iter(fun e -> Stderr.note($"  {e}"))
           else
             let target = if run.into == "" then modulePathOf(generator) else run.into
             // No cursor to be relative to: the target is spelled in full.
@@ -545,8 +545,8 @@ let regenerateAt(branchId: Uuid, generator: LanguageTools.ProgramTypes.PackageLo
                     run.source,
                     Packages.ModuleCommand.StagedBy.Regeneration) with
             | Error(ParseErrors(_)) ->
-              printErr($"  {fullName(generator)} re-ran but its output did not parse")
-            | Error(Message(message)) -> printErr($"  {fullName(generator)} re-ran: {message}")
+              printWarning($"{fullName(generator)} re-ran but its output did not parse")
+            | Error(Message(message)) -> printWarning($"{fullName(generator)} re-ran: {message}")
             | Ok(staged) ->
               let moved =
                 staged.outcomes
@@ -559,7 +559,7 @@ let regenerateAt(branchId: Uuid, generator: LanguageTools.ProgramTypes.PackageLo
               match moved with
               | [] -> ()
               | _ ->
-                printHint(
+                Stderr.note(
                   $"  regenerated by {fullName(generator)}: " + Stdlib.String.join(moved, ", "))
       else
         ()
@@ -676,20 +676,20 @@ let runLibrary(
       let got = Stdlib.String.join(args, " ")
       let name = shortName(library)
       printErr($"{name} takes its arguments by name: {expectedText}")
-      printHint($"  nothing takes {got} on its own.")
+      Stderr.note($"  nothing takes {got} on its own.")
       { state with exitCode = 1 }
     else if Stdlib.Bool.not(Stdlib.List.isEmpty(unknown)) then
       let unknownText = Stdlib.String.join(unknown, ", ")
       let name = shortName(library)
       printErr($"{name} has no {unknownText}")
-      printHint($"  it takes {expectedText}.")
+      Stderr.note($"  it takes {expectedText}.")
       { state with exitCode = 1 }
     else if Stdlib.Bool.not(Stdlib.List.isEmpty(missing)) then
       let missingText = Stdlib.String.join(missing, ", ")
       let usage = Stdlib.String.join(missing, " ")
       let name = shortName(library)
       printErr($"{name} needs {missingText}")
-      printHint($"  generate {name} {usage} --into {modulePath}")
+      Stderr.usage($"generate {name} {usage} --into {modulePath}")
       { state with exitCode = 1 }
     else
       let typeArgs = typeFlags |> Stdlib.List.filterMap(lookup)
@@ -788,7 +788,7 @@ let runLibrary(
               state
             else
               printErr("nothing to stage:")
-              run.errors |> Stdlib.List.iter(fun e -> printErr($"  {e}"))
+              run.errors |> Stdlib.List.iter(fun e -> Stderr.note($"  {e}"))
               { state with exitCode = 1 }
         else
           match Packages.ModuleCommand.stageSource(
@@ -810,7 +810,7 @@ let runLibrary(
               | [(_, Updated)] -> "updated"
               | _ -> "wrote"
 
-            printHint($"  {verb} {modulePath}.{name}")
+            Stderr.note($"  {verb} {modulePath}.{name}")
             let savedPath = "/" + modulePath + "." + name
             let here = state.packageData.currentLocation
             match Packages.Location.parseRelativeTo(here, savedPath) with
@@ -857,9 +857,7 @@ let execute(state: AppState, args: List<String>): AppState =
   match parseOptions(args) with
   | Error(message) ->
     printErr(message)
-    printHint(
-      "  usage: generate <libraryFn> <args...> --into Owner.Module | generate <savedGenerator>")
-
+    Stderr.usage("generate <libraryFn> <args...> --into Owner.Module | generate <savedGenerator>")
     { state with exitCode = 1 }
   | Ok(opts) ->
     match opts.positional with
@@ -897,7 +895,7 @@ let execute(state: AppState, args: List<String>): AppState =
               | _ -> true)
 
           if Stdlib.Bool.not(Stdlib.List.isEmpty(needs)) then
-            printHint(
+            Stderr.note(
               $"  {fullName(location)} needs "
               + Permissions.Command.requirementSummary(needs)
               + "; the instance policy decides whether it gets it")
