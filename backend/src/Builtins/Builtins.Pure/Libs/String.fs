@@ -101,6 +101,26 @@ let fns () : List<BuiltInFn> =
       deprecated = NotDeprecated }
 
 
+    { name = fn "stringFromList" 0
+      typeParams = []
+      parameters = [ Param.make "lst" (TList TChar) "" ]
+      returnType = TString
+      description = "Returns the Characters in the list as one string"
+      fn =
+        (function
+        | _, _, _, [| DList(_, Items lst) |] ->
+          lst
+          |> List.map (function
+            | DChar c -> c
+            | _ -> incorrectArgs ())
+          |> String.joinNormalized ""
+          |> DString
+        | _ -> incorrectArgs ())
+      previewable = Pure
+      callEffects = Set.empty
+      deprecated = NotDeprecated }
+
+
     { name = fn "stringReplaceAll" 0
       typeParams = []
       parameters =

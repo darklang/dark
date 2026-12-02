@@ -236,7 +236,7 @@ let join(l: List<String>, separator: String): String =
 
 /// Returns the list of characters as a string
 let fromList(lst: List<Char>): String =
-  join(List.map(lst, fun c -> display(c)), "")
+  Builtin.stringFromList(lst)
 
 
 /// Converts a <type Char> to a <type String>
