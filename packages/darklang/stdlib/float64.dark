@@ -145,24 +145,24 @@ let __roundToText(x: Float64, places: Int64): String =
       places
 
   let bits = BigInt.fromUInt64(toBits(x))
-  let unit = 2z ** 52z
-  let biased = bits / unit % 2048z
+  let unit = 2 ** 52
+  let biased = bits / unit % 2048
   let fraction = bits % unit
   let (mantissa, exponent) =
-    if biased == 0z then (fraction, -1074z) else (fraction + unit, biased - 1075z)
+    if biased == 0 then (fraction, -1074) else (fraction + unit, biased - 1075)
 
   // x * 10^places as the fraction num / den
   let p = BigInt.fromInt64(places)
-  let num2 = if exponent > 0z then 2z ** exponent else 1z
-  let den2 = if exponent < 0z then 2z ** (0z - exponent) else 1z
-  let num10 = if p > 0z then 10z ** p else 1z
-  let den10 = if p < 0z then 10z ** (0z - p) else 1z
+  let num2 = if exponent > 0 then 2 ** exponent else 1
+  let den2 = if exponent < 0 then 2 ** (0 - exponent) else 1
+  let num10 = if p > 0 then 10 ** p else 1
+  let den10 = if p < 0 then 10 ** (0 - p) else 1
   let num = mantissa * num2 * num10
   let den = den2 * den10
   let kept = num / den
-  let twice = num % den * 2z
-  let kept = if twice > den || twice == den && kept % 2z == 1z then kept + 1z else kept
-  let sign = if bits >= 2z ** 63z then "-" else ""
+  let twice = num % den * 2
+  let kept = if twice > den || twice == den && kept % 2 == 1 then kept + 1 else kept
+  let sign = if bits >= 2 ** 63 then "-" else ""
   $"{sign}{kept}e{0 - places}"
 
 

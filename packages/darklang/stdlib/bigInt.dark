@@ -265,12 +265,12 @@ impl Display for BigInt =
 
 impl Zero for BigInt =
   let zero(): BigInt =
-    0z
+    0
 
 
 impl One for BigInt =
   let one(): BigInt =
-    1z
+    1
 
 
 /// The most bits <fn BigInt.checkedPower> and <fn BigInt.checkedShiftLeft> compute a result
@@ -283,15 +283,15 @@ val maxPowerBits = 8388608z
 /// 1 MB, which is <param exponent> times the bits in <param base>; this is checked
 /// before computing anything. {{0}}, {{1}} and {{-1}} take any exponent.
 let checkedPower(base: BigInt, exponent: BigInt): Result<BigInt, Math.PowerError> =
-  if exponent < 0z then
+  if exponent < 0 then
     Error(Math.PowerError.NegativeExponent)
-  else if exponent == 0z || base == 0z || base == 1z || base == -1z then
+  else if exponent == 0 || base == 0 || base == 1 || base == -1 then
     Ok(base ** exponent)
   else
-    let magnitude = if base < 0z then -base else base
+    let magnitude = if base < 0 then -base else base
     // bits(magnitude) * exponent <= maxPowerBits exactly when magnitude has no bit at
     // or past maxPowerBits / exponent: one shift, without counting the bits
-    if magnitude >> maxPowerBits / exponent == 0z then
+    if magnitude >> maxPowerBits / exponent == 0 then
       Ok(base ** exponent)
     else
       Error(Math.PowerError.ResultTooLarge)
@@ -303,7 +303,7 @@ let checkedPower(base: BigInt, exponent: BigInt): Result<BigInt, Math.PowerError
 /// Divides <param a> by <param b>, rounding towards zero, or
 /// {{Error DivisionByZero}} where `/` raises.
 let checkedDivide(a: BigInt, b: BigInt): Result<BigInt, Math.DivisionError> =
-  if b == 0z then Error(Math.DivisionError.DivisionByZero) else Ok(a / b)
+  if b == 0 then Error(Math.DivisionError.DivisionByZero) else Ok(a / b)
 
 
 /// What is left after dividing <param value> by <param divisor>, rounding towards
@@ -311,7 +311,7 @@ let checkedDivide(a: BigInt, b: BigInt): Result<BigInt, Math.DivisionError> =
 /// {{Error DivisionByZero}} if <param divisor> is {{0}}.
 /// Use <fn BigInt.checkedMod> to wrap around into {{0 <= res < b}} instead.
 let checkedRemainder(value: BigInt, divisor: BigInt): Result<BigInt, Math.DivisionError> =
-  if divisor == 0z then
+  if divisor == 0 then
     Error(Math.DivisionError.DivisionByZero)
   else
     Ok(value - value / divisor * divisor)
@@ -320,9 +320,9 @@ let checkedRemainder(value: BigInt, divisor: BigInt): Result<BigInt, Math.Divisi
 /// <param a> wrapped around so that {{0 <= res < b}}, or where `%` raises,
 /// {{Error ZeroModulus}} or {{Error NegativeModulus}}
 let checkedMod(a: BigInt, b: BigInt): Result<BigInt, Math.ModulusError> =
-  if b == 0z then
+  if b == 0 then
     Error(Math.ModulusError.ZeroModulus)
-  else if b < 0z then
+  else if b < 0 then
     Error(Math.ModulusError.NegativeModulus)
   else
     Ok(a % b)
@@ -331,15 +331,15 @@ let checkedMod(a: BigInt, b: BigInt): Result<BigInt, Math.ModulusError> =
 /// <param a> shifted left by <param count> bits, or {{Error NegativeCount}} where `<<`
 /// raises. {{Error ResultTooLarge}} if the result would take more than 1 MB.
 let checkedShiftLeft(a: BigInt, count: BigInt): Result<BigInt, Math.ShiftError> =
-  if count < 0z then
+  if count < 0 then
     Error(Math.ShiftError.NegativeCount)
-  else if a == 0z then
-    Ok(0z)
+  else if a == 0 then
+    Ok(0)
   else if count > maxPowerBits then
     Error(Math.ShiftError.ResultTooLarge)
   else
-    let magnitude = if a < 0z then -a else a
-    if magnitude >> maxPowerBits - count == 0z then
+    let magnitude = if a < 0 then -a else a
+    if magnitude >> maxPowerBits - count == 0 then
       Ok(a << count)
     else
       Error(Math.ShiftError.ResultTooLarge)
@@ -349,10 +349,10 @@ let checkedShiftLeft(a: BigInt, count: BigInt): Result<BigInt, Math.ShiftError> 
 /// {{Error NegativeCount}} where `>>` raises. A count past every bit gives {{0}}, or {{-1}}
 /// for a negative <param a>.
 let checkedShiftRight(a: BigInt, count: BigInt): Result<BigInt, Math.ShiftError> =
-  if count < 0z then
+  if count < 0 then
     Error(Math.ShiftError.NegativeCount)
-  else if count > 2147483647z then
+  else if count > 2147483647 then
     // `>>` takes an Int32 count; every bit is gone long before this
-    Ok(if a < 0z then -1z else 0z)
+    Ok(if a < 0 then -1 else 0)
   else
     Ok(a >> count)

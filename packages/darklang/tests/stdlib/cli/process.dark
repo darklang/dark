@@ -216,15 +216,15 @@ test emptyInputDoesNotBlock =
 
 
 test invalidChildPoll =
-  Builtin.runtimeChildPoll(-1z) |> Stdlib.Test.equal(Error(9))
+  Builtin.runtimeChildPoll(-1) |> Stdlib.Test.equal(Error(9))
 
 
 test invalidChildDescriptors =
-  Builtin.runtimeChildDescriptors(-1z) |> Stdlib.Test.equal(Error(9))
+  Builtin.runtimeChildDescriptors(-1) |> Stdlib.Test.equal(Error(9))
 
 
 test invalidChildClose =
-  Builtin.runtimeChildClose(-1z) |> Stdlib.Test.equal(Error(9))
+  Builtin.runtimeChildClose(-1) |> Stdlib.Test.equal(Error(9))
 
 
 test reportsOS =

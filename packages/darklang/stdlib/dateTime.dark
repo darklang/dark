@@ -554,7 +554,7 @@ let addMonths(d: DateTime, months: Int64): DateTime =
 let __checkedOffset(ticks: Int64, count: BigInt, unit: Int64): Result<DateTime, Math.Overflow> =
   let total = BigInt.fromInt64(ticks) + count * BigInt.fromInt64(unit)
   // -9998-01-01T00:00:00Z and 9999-12-31T23:59:59.9999999Z
-  if total < -3776735808000000000z || total > 2534023007999999999z then
+  if total < -3776735808000000000 || total > 2534023007999999999 then
     Error(Math.Overflow.Overflow)
   else
     match BigInt.toInt64(total) with
@@ -571,7 +571,7 @@ let checkedAddSeconds(d: DateTime, seconds: Int64): Result<DateTime, Math.Overfl
 /// A <type DateTime> <param seconds> seconds before <param d>, as <fn DateTime.subtractSeconds>
 /// returns, or {{Error Overflow}} past the DateTime range
 let checkedSubtractSeconds(d: DateTime, seconds: Int64): Result<DateTime, Math.Overflow> =
-  __checkedOffset(__ticks(d), 0z - BigInt.fromInt64(seconds), __ticksPerSecond())
+  __checkedOffset(__ticks(d), 0 - BigInt.fromInt64(seconds), __ticksPerSecond())
 
 
 /// The <type DateTime> <param seconds> seconds after the Unix epoch, as
@@ -589,7 +589,7 @@ let checkedAddMilliseconds(d: DateTime, milliseconds: Int64): Result<DateTime, M
 /// A <type DateTime> <param milliseconds> milliseconds before <param d>, as
 /// <fn DateTime.subtractMilliseconds> returns, or {{Error Overflow}} past the DateTime range
 let checkedSubtractMilliseconds(d: DateTime, milliseconds: Int64): Result<DateTime, Math.Overflow> =
-  __checkedOffset(__ticks(d), 0z - BigInt.fromInt64(milliseconds), __ticksPerMillisecond())
+  __checkedOffset(__ticks(d), 0 - BigInt.fromInt64(milliseconds), __ticksPerMillisecond())
 
 
 /// The <type DateTime> <param milliseconds> milliseconds after the Unix epoch, as

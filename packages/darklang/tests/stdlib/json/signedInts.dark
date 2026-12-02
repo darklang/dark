@@ -4,21 +4,21 @@ module BigInt =
   module Basic =
     test serialize =
       Stdlib.Test.all(
-        [ Stdlib.Json.serialize<BigInt>(0z) |> Stdlib.Test.equal("0")
-          Stdlib.Json.serialize<BigInt>(12345z) |> Stdlib.Test.equal("12345")
-          Stdlib.Json.serialize<BigInt>(-12345z)
+        [ Stdlib.Json.serialize<BigInt>(0) |> Stdlib.Test.equal("0")
+          Stdlib.Json.serialize<BigInt>(12345) |> Stdlib.Test.equal("12345")
+          Stdlib.Json.serialize<BigInt>(-12345)
           |> Stdlib.Test.equal("-12345") ])
 
 
     test parse =
       Stdlib.Test.all(
-        [ Stdlib.Json.parse<BigInt>("0") |> Stdlib.Test.equal(Result.Ok(0z))
+        [ Stdlib.Json.parse<BigInt>("0") |> Stdlib.Test.equal(Result.Ok(0))
 
           Stdlib.Json.parse<BigInt>("12345")
-          |> Stdlib.Test.equal(Result.Ok(12345z))
+          |> Stdlib.Test.equal(Result.Ok(12345))
 
           Stdlib.Json.parse<BigInt>("-12345")
-          |> Stdlib.Test.equal(Result.Ok(-12345z)) ])
+          |> Stdlib.Test.equal(Result.Ok(-12345)) ])
 
 
   module Huge =
@@ -68,22 +68,22 @@ module BigInt =
       Stdlib.Test.all(
         [ // integer-valued decimal/exponent forms are accepted, parsed EXACTLY
           // (the same forms the fixed-width int parsers accept)
-          Stdlib.Json.parse<BigInt>("0.0") |> Stdlib.Test.equal(Result.Ok(0z))
+          Stdlib.Json.parse<BigInt>("0.0") |> Stdlib.Test.equal(Result.Ok(0))
 
-          Stdlib.Json.parse<BigInt>("-1.0") |> Stdlib.Test.equal(Result.Ok(-1z))
+          Stdlib.Json.parse<BigInt>("-1.0") |> Stdlib.Test.equal(Result.Ok(-1))
 
           Stdlib.Json.parse<BigInt>("1.2E2")
-          |> Stdlib.Test.equal(Result.Ok(120z))
+          |> Stdlib.Test.equal(Result.Ok(120))
 
           Stdlib.Json.parse<BigInt>("1.2E+2")
-          |> Stdlib.Test.equal(Result.Ok(120z))
+          |> Stdlib.Test.equal(Result.Ok(120))
 
           Stdlib.Json.parse<BigInt>("1200E-1")
-          |> Stdlib.Test.equal(Result.Ok(120z))
+          |> Stdlib.Test.equal(Result.Ok(120))
 
           // exact even past 2^53
           Stdlib.Json.parse<BigInt>("9007199254740993.0")
-          |> Stdlib.Test.equal(Result.Ok(9007199254740993z)) ])
+          |> Stdlib.Test.equal(Result.Ok(9007199254740993)) ])
 
 
   module Errors =
@@ -137,7 +137,7 @@ module BigInt =
     test parse =
       // ...but zero with an extreme negative exponent is still exactly zero
       Stdlib.Json.parse<BigInt>("0e-2147483648")
-      |> Stdlib.Test.equal(Result.Ok(0z))
+      |> Stdlib.Test.equal(Result.Ok(0))
 
 
 module Int64 =

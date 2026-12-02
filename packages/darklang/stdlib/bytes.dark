@@ -57,9 +57,9 @@ let __signed(bits: UInt64, width: Int64): BigInt =
   let n = BigInt.fromUInt64(bits)
   let half =
     match width with
-    | 1 -> 128z
-    | 2 -> 32768z
-    | 4 -> 2147483648z
+    | 1 -> 128
+    | 2 -> 32768
+    | 4 -> 2147483648
     | _ -> 9223372036854775808z
 
   if n >= half then n - half - half else n

@@ -129,15 +129,15 @@ test toString =
 
 test parts =
   Stdlib.Test.all(
-    [ Stdlib.Decimal.toParts(1.10dec) |> Stdlib.Test.equal((110z, 2))
+    [ Stdlib.Decimal.toParts(1.10dec) |> Stdlib.Test.equal((110, 2))
 
-      Stdlib.Decimal.toParts(-0.5dec) |> Stdlib.Test.equal((-5z, 1))
+      Stdlib.Decimal.toParts(-0.5dec) |> Stdlib.Test.equal((-5, 1))
 
-      Stdlib.Decimal.fromParts(1999z, 2) |> Stdlib.Test.equal(Some(19.99dec))
+      Stdlib.Decimal.fromParts(1999, 2) |> Stdlib.Test.equal(Some(19.99dec))
 
-      Stdlib.Decimal.fromParts(1z, 29) |> Stdlib.Test.equal(None)
+      Stdlib.Decimal.fromParts(1, 29) |> Stdlib.Test.equal(None)
 
-      Stdlib.Decimal.fromParts(1z, -1) |> Stdlib.Test.equal(None)
+      Stdlib.Decimal.fromParts(1, -1) |> Stdlib.Test.equal(None)
 
       Stdlib.Decimal.fromParts(79228162514264337593543950336z, 0)
       |> Stdlib.Test.equal(None) ])
@@ -230,9 +230,9 @@ test truncate =
 
 test conversions =
   Stdlib.Test.all(
-    [ Stdlib.Decimal.toBigInt(-2.9dec) |> Stdlib.Test.equal(-2z)
-      Stdlib.Decimal.toBigInt(19.99dec) |> Stdlib.Test.equal(19z)
-      Stdlib.Decimal.fromBigInt(42z) |> Stdlib.Test.equal(Some(42dec))
+    [ Stdlib.Decimal.toBigInt(-2.9dec) |> Stdlib.Test.equal(-2)
+      Stdlib.Decimal.toBigInt(19.99dec) |> Stdlib.Test.equal(19)
+      Stdlib.Decimal.fromBigInt(42) |> Stdlib.Test.equal(Some(42dec))
       Stdlib.Decimal.toFloat64(0.5dec) |> Stdlib.Test.equal(0.5)
       Stdlib.Decimal.fromFloat64(0.1) |> Stdlib.Test.equal(Some(0.1dec))
       Stdlib.Decimal.fromFloat64(0.0 / 0.0) |> Stdlib.Test.equal(None) ])
@@ -622,9 +622,9 @@ val storedDecimals =
 test storedValuesKeepTheirScale =
   Stdlib.List.map(storedDecimals, Stdlib.Decimal.toParts)
   |> Stdlib.Test.equal(
-    [ (1990z, 2)
-      (-110z, 2)
-      (1z, 28)
+    [ (1990, 2)
+      (-110, 2)
+      (1, 28)
       (10000000000000000000000000000z, 28)
       (79228162514264337593543950335z, 0)
       (-79228162514264337593543950335z, 0) ])

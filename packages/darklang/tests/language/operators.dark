@@ -175,7 +175,7 @@ test shifts =
       64 >> 3 |> Stdlib.Test.equal(8)
       1s8 << 2s8 |> Stdlib.Test.equal(4s8)
       128u8 >> 7u8 |> Stdlib.Test.equal(1u8)
-      1z << 100z |> Stdlib.Test.equal(1267650600228229401496703205376z)
+      1 << 100 |> Stdlib.Test.equal(1267650600228229401496703205376z)
       1z << 100z >> 99z |> Stdlib.Test.equal(2z)
       // fixed-width shifts wrap; `BigInt` grows instead
       1 << 64 |> Stdlib.Test.equal(1)

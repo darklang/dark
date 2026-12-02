@@ -761,11 +761,11 @@ test nonStringKeysKeyOrdering =
       |> Stdlib.Test.equal([ -3, 0, 2 ])
 
       Stdlib.Dict.keys(
-        Dict { 9223372036854775808z: 1, 9223372036854775807z: 2, 0z: 3 })
-      |> Stdlib.Test.equal([ 0z, 9223372036854775807z, 9223372036854775808z ])
+        Dict { 9223372036854775808z: 1, 9223372036854775807: 2, 0: 3 })
+      |> Stdlib.Test.equal([ 0, 9223372036854775807, 9223372036854775808z ])
 
-      Stdlib.Dict.keys(Dict { -9223372036854775809z: 1, 0z: 2 })
-      |> Stdlib.Test.equal([ -9223372036854775809z, 0z ])
+      Stdlib.Dict.keys(Dict { -9223372036854775809z: 1, 0: 2 })
+      |> Stdlib.Test.equal([ -9223372036854775809z, 0 ])
 
       Stdlib.Dict.keys(Dict { [ 2 ]: 1, [ 1, 9 ]: 2, []: 3 })
       |> Stdlib.Test.equal([ [], [ 1, 9 ], [ 2 ] ]) ])

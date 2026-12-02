@@ -43,10 +43,10 @@ test literals =
        | _ -> false)
       |> Stdlib.Test.equal(true)
 
-      (match promote(LanguageTools.RuntimeTypes.Dval.DBigInt(42z)) with
+      (match promote(LanguageTools.RuntimeTypes.Dval.DBigInt(42)) with
        | Ok(EBigInt(_, i)) -> i
-       | _ -> -1z)
-      |> Stdlib.Test.equal(42z)
+       | _ -> -1)
+      |> Stdlib.Test.equal(42)
 
       (match promote(LanguageTools.RuntimeTypes.Dval.DInt64(7)) with
        | Ok(EInt64(_, i)) -> i
