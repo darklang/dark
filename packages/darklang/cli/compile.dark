@@ -1066,14 +1066,17 @@ let reportLines(report: Report): List<String> =
 
 
 let reportOutput(report: Report, json: Bool): Stdlib.Cli.Process.Output =
-  let text =
-    if json then
-      Stdlib.Json.checkedSerialize<Report>(report) |> Stdlib.Result.withDefault("")
-    else
-      Stdlib.String.join(reportLines(report), "\n")
-
-  Stdlib.Cli.Process.Output
-    { exitCode = if report.compiles == report.fns then 0 else 1, stdout = text + "\n", stderr = "" }
+  let exitCode = if report.compiles == report.fns then 0 else 1
+  if json then
+    match Stdlib.Json.checkedSerialize<Report>(report) with
+    | Ok(text) ->
+      Stdlib.Cli.Process.Output { exitCode = exitCode, stdout = text + "\n", stderr = "" }
+    | Error(e) ->
+      Stdlib.Cli.Process.Output
+        { exitCode = 1, stdout = "", stderr = $"couldn't write the report as JSON: {e}\n" }
+  else
+    let text = Stdlib.String.join(reportLines(report), "\n")
+    Stdlib.Cli.Process.Output { exitCode = exitCode, stdout = text + "\n", stderr = "" }
 
 
 /// Whether each package fn or value in <param names> compiles, and why not; for one module's
