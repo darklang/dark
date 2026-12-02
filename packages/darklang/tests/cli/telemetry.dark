@@ -46,3 +46,29 @@ test telemetryLogRotatesPast64MB = Instance.withInstance(fun i ->
        | Ok(n) -> n > 0 && n < 1048576
        | Error(_) -> false)
       |> Stdlib.Test.equal(true) ]))
+
+
+// The host audit log keeps its newest 64 MB the same way: a job polling for days wrote 40 GB.
+test hostAuditLogRotatesPast64MB = Instance.withInstance(fun i ->
+  let log = i.dir + "/logs/host-audit.jsonl"
+  let sizeOf(path: String): String =
+    (Stdlib.Cli.Unix.executeInDirectoryWithOutput(
+       ".",
+       $"wc -c < {Stdlib.Cli.Unix.quote(path)}")).stdout
+    |> Stdlib.String.trim
+
+  let prepared =
+    Stdlib.Cli.Unix.executeInDirectoryWithOutput(
+      ".",
+      $"mkdir -p {Stdlib.Cli.Unix.quote(i.dir)}/logs && dd if=/dev/zero of={Stdlib.Cli.Unix.quote(log)} bs=1 count=0 seek=67108865 2>/dev/null && printf old > {Stdlib.Cli.Unix.quote(log + ".1")}")
+
+  let (code, out) = Instance.ran(i, [ "eval", "1" ])
+  Stdlib.Test.all(
+    [ prepared.exitCode |> Stdlib.Test.equal(0)
+      Instance.exitedWith(code, 0, $"the eval ({out})")
+      sizeOf(log + ".1") |> Stdlib.Test.equal("67108865")
+
+      (match Stdlib.Int64.parse(sizeOf(log)) with
+       | Ok(n) -> n > 0 && n < 1048576
+       | Error(_) -> false)
+      |> Stdlib.Test.equal(true) ]))

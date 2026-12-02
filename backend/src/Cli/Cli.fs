@@ -350,7 +350,8 @@ let private installSuspendOnInterrupt
   )
 
 /// Record host-operation decisions for troubleshooting and review in
-/// `rundir/logs/host-audit.jsonl`. Set `DARK_AUDIT=off` to skip this audit file.
+/// `rundir/logs/host-audit.jsonl`, its newest lines only (`Telemetry.appendToLog`). Set
+/// `DARK_AUDIT=off` to skip this audit file.
 let private installAuditLog () : unit =
   if System.Environment.GetEnvironmentVariable "DARK_AUDIT" <> "off" then
     let logPath =
@@ -360,7 +361,7 @@ let private installAuditLog () : unit =
       try
         let line =
           LibExecution.HostTypes.auditLine System.DateTime.UtcNow op outcome
-        lock lockObj (fun () -> System.IO.File.AppendAllText(logPath, line + "\n"))
+        lock lockObj (fun () -> Telemetry.appendToLog logPath line)
       with _ ->
         ())
 
