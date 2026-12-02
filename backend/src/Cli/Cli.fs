@@ -349,20 +349,28 @@ let private installSuspendOnInterrupt
       | None -> ()
   )
 
-/// Record host-operation decisions for troubleshooting and review in
-/// `rundir/logs/host-audit.jsonl`. Set `DARK_AUDIT=off` to skip this audit file.
+/// Record host operations that were denied, rejected or failed in
+/// `rundir/logs/host-audit.jsonl`, its newest lines only (`Telemetry.appendToLog`).
+/// Allowed ones are not recorded. Set `DARK_AUDIT=off` to skip this audit file.
 let private installAuditLog () : unit =
   if System.Environment.GetEnvironmentVariable "DARK_AUDIT" <> "off" then
-    let logPath =
-      System.IO.Path.Combine(LibConfig.Config.runDir, "logs", "host-audit.jsonl")
+    let logDir = System.IO.Path.Combine(LibConfig.Config.runDir, "logs")
+    let logPath = System.IO.Path.Combine(logDir, "host-audit.jsonl")
     let lockObj = obj ()
     LibExecution.Host.setAuditSink (fun op outcome ->
-      try
-        let line =
-          LibExecution.HostTypes.auditLine System.DateTime.UtcNow op outcome
-        lock lockObj (fun () -> System.IO.File.AppendAllText(logPath, line + "\n"))
-      with _ ->
-        ())
+      match outcome with
+      | LibExecution.HostTypes.Outcome.Success _ -> ()
+      | _ ->
+        try
+          let line =
+            LibExecution.HostTypes.auditLine System.DateTime.UtcNow op outcome
+          lock lockObj (fun () ->
+            // a fresh home has no logs dir yet
+            System.IO.Directory.CreateDirectory logDir
+            |> ignore<System.IO.DirectoryInfo>
+            Telemetry.appendToLog logPath line)
+        with _ ->
+          ())
 
 /// What `ps`, `top` and htop show for this process (`setProcessTitle`), as (name, command line).
 /// The command line says what runs: the fn, the script, the router and its port, the expression.

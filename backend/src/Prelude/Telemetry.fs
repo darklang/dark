@@ -31,22 +31,25 @@ let isEnabled () : bool = logPath <> ""
 /// Write a raw JSON line to the telemetry log (thread-safe via lock).
 let private writeLock = obj ()
 
-/// Past this the log moves to `<path>.1`, replacing the one before, so the two never hold much
+/// Past this a log moves to `<path>.1`, replacing the one before, so the two never hold much
 /// more than twice it.
 let private maxLogBytes = 64L * 1024L * 1024L
 
+/// Add a line to the log at <param path>, keeping it to its newest lines (`maxLogBytes`). The
+/// caller holds a lock.
+let appendToLog (path : string) (line : string) : unit =
+  try
+    if System.IO.FileInfo(path).Length > maxLogBytes then
+      System.IO.File.Move(path, path + ".1", true)
+  with _ ->
+    ()
+  try
+    System.IO.File.AppendAllText(path, line + "\n")
+  with _ ->
+    ()
+
 let private writeLine (line : string) : unit =
-  if logPath <> "" then
-    lock writeLock (fun () ->
-      try
-        if System.IO.FileInfo(logPath).Length > maxLogBytes then
-          System.IO.File.Move(logPath, logPath + ".1", true)
-      with _ ->
-        ()
-      try
-        System.IO.File.AppendAllText(logPath, line + "\n")
-      with _ ->
-        ())
+  if logPath <> "" then lock writeLock (fun () -> appendToLog logPath line)
 
 /// Convert a Stopwatch-tick DELTA to microseconds.
 ///
