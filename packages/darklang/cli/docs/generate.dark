@@ -4,7 +4,7 @@ let content(): String =
   """# Generators
 
 A generator is a fn that writes Dark. It returns `Generate.Run`, a module's worth
-of source text, and `dark generate` stages that source the way `module` stages a
+of source text, and `dark generate` stages that source the way `import` stages a
 file you typed: parsed, resolved, hashed, type-checked at rest, propagated. What a
 generator makes is a type or a fn like any other. Nothing is "generated" as a kind.
 

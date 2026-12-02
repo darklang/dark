@@ -194,7 +194,7 @@ let shortName(location: LanguageTools.ProgramTypes.PackageLocation): String =
     full
 
 
-/// The module path of a location, as `--into` and `dark module` spell it.
+/// The module path of a location, as `--into` and `dark import` spell it.
 let modulePathOf(location: LanguageTools.ProgramTypes.PackageLocation): String =
   Stdlib.String.join(Stdlib.List.prepend(location.modules, location.owner), ".")
 
@@ -931,7 +931,7 @@ let help(_state: AppState): String =
     "The first form writes a saved generator into the module (a zero-arg fn whose"
     "body is the call you gave, with any file argument stored and named by hash)"
     "and runs it. The second form runs one again. Both stage the output through"
-    "the same path as `module`, so the at-rest check reports on it and `status`"
+    "the same path as `import`, so the at-rest check reports on it and `status`"
     "counts it."
     ""
     "Arguments are named after the library fn's parameters (`--name`, `--sample`),"
