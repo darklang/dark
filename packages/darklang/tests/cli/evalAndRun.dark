@@ -800,7 +800,7 @@ test aCrashShowsTheDarklangFunctionItHappenedIn = Instance.withInstance(fun i ->
 
 /// A script that builds a value a million levels deep and then does `last` with it. Deep enough
 /// to run out of stack in a Release build too, whose frames are smaller.
-let runDeep(i: Instance.T, name: String, last: String): (Int64 * String) =
+let runDeep(i: Instance.T, name: String, last: String): (UInt8 * String) =
   let source =
     "type Chain =\n  | End\n  | Link(Chain)\n\nlet deep =\n  Stdlib.List.fold(Stdlib.List.range(1, 1000000), Chain.End, fun(acc, _i) -> Chain.Link(acc))\n"
     + last
