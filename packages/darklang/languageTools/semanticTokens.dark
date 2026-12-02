@@ -832,18 +832,19 @@ module Expr =
         // }
         [ makeToken(symbolCloseBrace, TokenType.Symbol) ] ]
       |> Stdlib.List.flatten
-
     | ESet(_range, items, keywordSet, symbolOpenBrace, symbolCloseBrace) ->
       [ // Set
         [ makeToken(keywordSet, TokenType.Keyword) ]
         // {
         [ makeToken(symbolOpenBrace, TokenType.Symbol) ]
         // 1, 2, 3
-        items |> Stdlib.List.map(fun item -> Expr.tokenize(item)) |> Stdlib.List.flatten
+        items
+        |> Stdlib.List.map(fun item -> Expr.tokenize(item))
+        |> Stdlib.List.flatten
+
         // }
         [ makeToken(symbolCloseBrace, TokenType.Symbol) ] ]
       |> Stdlib.List.flatten
-
     // (1, 2, 3)
     | ETuple(range, first, symbolComma, second, rest, symbolOpenParen, symbolCloseParen) ->
       let rest =

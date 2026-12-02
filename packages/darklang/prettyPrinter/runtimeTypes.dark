@@ -494,8 +494,7 @@ let declaredKnownType(
     $"Stream<{declaredValueType(branchId, Some(dInner), inner)}>"
   | KTList(inner), Some(TList(dInner)) ->
     $"List<{declaredValueType(branchId, Some(dInner), inner)}>"
-  | KTSet(inner), Some(TSet(dInner)) ->
-    $"Set<{declaredValueType(branchId, Some(dInner), inner)}>"
+  | KTSet(inner), Some(TSet(dInner)) -> $"Set<{declaredValueType(branchId, Some(dInner), inner)}>"
   | KTDict(key, value), Some(TDict(dKey, dValue)) ->
     let k = declaredValueType(branchId, Some(dKey), key)
     let v = declaredValueType(branchId, Some(dValue), value)

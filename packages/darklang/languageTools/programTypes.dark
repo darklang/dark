@@ -172,6 +172,7 @@ type TypeReference =
   | TTuple(TypeReference, TypeReference, List<TypeReference>)
 
   | TDict(key: TypeReference, value: TypeReference)
+
   | TSet(TypeReference)
 
   | TCustomType(NameResolution<FQTypeName.FQTypeName>, typeArgs: List<TypeReference>)

@@ -201,7 +201,7 @@ test compoundElements =
       |> Stdlib.Test.equal(1)
 
       Stdlib.Dict.get(Dict { Set { 1 }: "one" }, Set { 1 })
-      |> Stdlib.Test.equal(Stdlib.Option.Option.Some("one")) ])
+      |> Stdlib.Test.equal(Some("one")) ])
 
 
 test json =
@@ -212,11 +212,10 @@ test json =
       Stdlib.Json.serialize<Set<String>>(Set {}) |> Stdlib.Test.equal("[]")
 
       Stdlib.Json.parse<Set<Int64>>("[3,1,2]")
-      |> Stdlib.Test.equal(Stdlib.Result.Result.Ok(Set { 1, 2, 3 }))
+      |> Stdlib.Test.equal(Ok(Set { 1, 2, 3 }))
 
       // a repeated element is kept once, as `fromList` keeps it
-      Stdlib.Json.parse<Set<Int64>>("[1,1]")
-      |> Stdlib.Test.equal(Stdlib.Result.Result.Ok(Set { 1 }))
+      Stdlib.Json.parse<Set<Int64>>("[1,1]") |> Stdlib.Test.equal(Ok(Set { 1 }))
 
       Stdlib.Result.isError(Stdlib.Json.parse<Set<Int64>>("{}"))
       |> Stdlib.Test.equal(true) ])

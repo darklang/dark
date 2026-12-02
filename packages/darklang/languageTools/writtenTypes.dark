@@ -100,14 +100,7 @@ module TypeReference =
       symbolComma: Range,
       value: TypeReference,
       closeBrace: Range)
-
-    | TSet(
-      Range,
-      keywordSet: Range,
-      openBracket: Range,
-      typ: TypeReference,
-      closeBracket: Range)
-
+    | TSet(Range, keywordSet: Range, openBracket: Range, typ: TypeReference, closeBracket: Range)
     | TTuple(
       Range,
       first: TypeReference,
