@@ -1202,8 +1202,7 @@ test trimEnd =
       Stdlib.String.trimEnd(" \u2003foo\u2003bar\u2003 ")
       |> Stdlib.Test.equal(" \u2003foo\u2003bar")
 
-      Stdlib.String.trimEnd(" 😄foobar😄 ")
-      |> Stdlib.Test.equal(" 😄foobar😄")
+      Stdlib.String.trimEnd(" 😄foobar😄 ") |> Stdlib.Test.equal(" 😄foobar😄")
 
       Stdlib.String.trimEnd("     żółw🧑🏽‍🦰🧑🏻‍🍼✋✋🏻✋🏿   ")
       |> Stdlib.Test.equal("     żółw🧑🏽‍🦰🧑🏻‍🍼✋✋🏻✋🏿")
@@ -1311,8 +1310,7 @@ test trim =
       Stdlib.String.trim(" \u2003foo\u2003bar\u2003 ")
       |> Stdlib.Test.equal("foo\u2003bar")
 
-      Stdlib.String.trim(" 😄foobar😄 ")
-      |> Stdlib.Test.equal("😄foobar😄")
+      Stdlib.String.trim(" 😄foobar😄 ") |> Stdlib.Test.equal("😄foobar😄")
 
       Stdlib.String.trim("쉆ꥨ逴皪巌䖑ⱝዓ淋")
       |> Stdlib.Test.equal("쉆ꥨ逴皪巌䖑ⱝዓ淋") ])
