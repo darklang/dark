@@ -20,11 +20,11 @@ let darwin(code: Int64): Stdlib.Cli.Posix.Errno =
 // Raw syscalls refuse bad descriptors and arguments with their errno
 test syscallErrnos =
   Stdlib.Test.all(
-    [ Builtin.syscallRead(-1z, 1) |> Stdlib.Test.equal(Error(9))
-      Builtin.syscallRead(-1z, -1) |> Stdlib.Test.equal(Error(22))
-      Builtin.syscallClose(-1z) |> Stdlib.Test.equal(Error(9))
-      Builtin.syscallLseek(-1z, 0, 0) |> Stdlib.Test.equal(Error(9))
-      Builtin.syscallFlock(-1z, 2) |> Stdlib.Test.equal(Error(9))
+    [ Builtin.syscallRead(-1, 1) |> Stdlib.Test.equal(Error(9))
+      Builtin.syscallRead(-1, -1) |> Stdlib.Test.equal(Error(22))
+      Builtin.syscallClose(-1) |> Stdlib.Test.equal(Error(9))
+      Builtin.syscallLseek(-1, 0, 0) |> Stdlib.Test.equal(Error(9))
+      Builtin.syscallFlock(-1, 2) |> Stdlib.Test.equal(Error(9))
       Stdlib.Test.expect(Builtin.syscallGetpid() > 0, "getpid is positive")
       Stdlib.Test.expect(Builtin.syscallGetuid() >= 0, "getuid is not negative")
       Builtin.syscallUnlinkAt("/dark-syscall-missing-entry", 0)
@@ -82,7 +82,7 @@ test readlinkAtTruncates =
     let _ = Stdlib.Cli.Posix.symlink("abcdef", link)
     Builtin.syscallReadlinkAt(link, 2)
     |> Stdlib.Result.map(Stdlib.Bytes.toList))
-  |> Stdlib.Test.equal(Ok(Ok([ 97u8, 98u8 ])))
+  |> Stdlib.Test.equal(Ok(Ok([ 97, 98 ])))
 
 
 // The cwd and readlink wrappers grow their buffer until the result fits
@@ -93,7 +93,7 @@ test bufferGrowth =
            if count == 2 then Error(34) else Ok(Stdlib.Utf8.encode("/x\0"))),
         2)
       |> Stdlib.Result.map(Stdlib.Bytes.toList)
-      |> Stdlib.Test.equal(Ok([ 47u8, 120u8, 0u8 ]))
+      |> Stdlib.Test.equal(Ok([ 47, 120, 0 ]))
 
       Stdlib.Cli.Posix.__pathReadlinkWith(
         (fun count ->
@@ -105,7 +105,7 @@ test bufferGrowth =
              Error(22)),
         2)
       |> Stdlib.Result.map(Stdlib.Bytes.toList)
-      |> Stdlib.Test.equal(Ok([ 97u8, 98u8, 99u8 ]))
+      |> Stdlib.Test.equal(Ok([ 97, 98, 99 ]))
 
       Stdlib.Cli.Posix.__pathReadlinkWith((fun _ -> Ok(Stdlib.Bytes.empty)), 0)
       |> Stdlib.Test.equal(Error(posixError(22))) ])
@@ -121,18 +121,18 @@ test kernelSignedField =
     Stdlib.Cli.Posix.__kernelSignedField(Stdlib.Bytes.fromList(bytes), 0, width)
 
   Stdlib.Test.all(
-    [ field([ 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8 ], 8)
+    [ field([ 255, 255, 255, 255, 255, 255, 255, 255 ], 8)
       |> Stdlib.Test.equal(Ok(-1))
 
-      field([ 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 128u8 ], 8)
+      field([ 0, 0, 0, 0, 0, 0, 0, 128 ], 8)
       |> Stdlib.Test.equal(Ok(-9223372036854775808))
 
-      field([ 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 127u8 ], 8)
+      field([ 255, 255, 255, 255, 255, 255, 255, 127 ], 8)
       |> Stdlib.Test.equal(Ok(9223372036854775807))
 
-      field([ 255u8, 255u8, 255u8, 255u8 ], 4) |> Stdlib.Test.equal(Ok(-1))
+      field([ 255, 255, 255, 255 ], 4) |> Stdlib.Test.equal(Ok(-1))
 
-      field([ 1u8, 2u8, 3u8 ], 8)
+      field([ 1, 2, 3 ], 8)
       |> Stdlib.Test.equal(Error(Stdlib.Cli.Posix.Error.BadKernelReply)) ])
 
 
@@ -314,7 +314,7 @@ test publicWrappers =
       |> Stdlib.Result.map(fun path -> Stdlib.String.startsWith(path, "/"))
       |> Stdlib.Test.equal(Ok(true))
 
-      Stdlib.Cli.Posix.fdRead(Stdlib.Cli.Posix.Fd { __fd = -1z }, 1)
+      Stdlib.Cli.Posix.fdRead(Stdlib.Cli.Posix.Fd { __fd = -1 }, 1)
       |> Stdlib.Result.mapError(Stdlib.display)
       |> Stdlib.Test.equal(Error("Bad file descriptor")) ])
 

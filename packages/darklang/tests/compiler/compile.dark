@@ -517,7 +517,7 @@ test anExpressionBuildIsReusedWhileItsReadsHold =
 /// compiler runs: the exit code, stdout, the stderr line, and what <param output> holds.
 let withKeptHello(
   output: Option<String>)
-  : Result<(Int64 * String * String * Option<String>), String> =
+  : Result<(UInt8 * String * String * Option<String>), String> =
   let name = $"{fixtures}.hello"
   Cli.Compile.entry(name)
   |> Stdlib.Result.andThen(fun found ->

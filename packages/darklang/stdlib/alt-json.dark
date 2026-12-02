@@ -103,11 +103,11 @@ module Format =
       Utf8.encode(s)
       |> Bytes.toList
       |> List.map(fun b ->
-        if b == 34u8 then
-          [ 92u8, 34u8 ]
-        else if b == 92u8 then
-          [ 92u8, 92u8 ]
-        else if b < 32u8 then
+        if b == 34 then
+          [ 92, 34 ]
+        else if b == 92 then
+          [ 92, 92 ]
+        else if b < 32 then
           Bytes.toList(Utf8.encode(byteEscape(b)))
         else
           [ b ])
@@ -122,15 +122,15 @@ module Format =
 
   /// The escape of one C0 control byte: its short form where JSON has one.
   let byteEscape(b: UInt8): String =
-    if b == 8u8 then
+    if b == 8 then
       "\\b"
-    else if b == 12u8 then
+    else if b == 12 then
       "\\f"
-    else if b == 10u8 then
+    else if b == 10 then
       "\\n"
-    else if b == 13u8 then
+    else if b == 13 then
       "\\r"
-    else if b == 9u8 then
+    else if b == 9 then
       "\\t"
     else
       "\\u00" + String.toUppercase(Base16.encode(Bytes.fromList([ b ])))

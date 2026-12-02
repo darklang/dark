@@ -453,7 +453,7 @@ test rerunEvaluatesTheRecordedInputAgain = withTraces(fun i ->
     match Instance.run(i, [ "traces", "rerun", id ]) with
     | Ok(o) ->
       (o.exitCode, Stdlib.String.trim(o.stdout), Stdlib.String.trim(o.stderr))
-    | Error(e) -> (-1, "", e)
+    | Error(e) -> (127, "", e)
 
   Stdlib.Test.all(
     [ ran

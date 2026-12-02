@@ -43,10 +43,10 @@ test literals =
        | _ -> false)
       |> Stdlib.Test.equal(true)
 
-      (match promote(LanguageTools.RuntimeTypes.Dval.DBigInt(42z)) with
+      (match promote(LanguageTools.RuntimeTypes.Dval.DBigInt(42)) with
        | Ok(EBigInt(_, i)) -> i
-       | _ -> -1z)
-      |> Stdlib.Test.equal(42z)
+       | _ -> -1)
+      |> Stdlib.Test.equal(42)
 
       (match promote(LanguageTools.RuntimeTypes.Dval.DInt64(7)) with
        | Ok(EInt64(_, i)) -> i
@@ -68,7 +68,7 @@ test literals =
 
       // A Float32's own shortest digits, not the widened Float64's
       // 0.10000000149011612
-      (match promote(LanguageTools.RuntimeTypes.Dval.DFloat32(0.1f32)) with
+      (match promote(LanguageTools.RuntimeTypes.Dval.DFloat32(0.1)) with
        | Ok(EFloat32(_, _sign, w, f)) -> w + "." + f
        | _ -> "FAIL")
       |> Stdlib.Test.equal("0.1")

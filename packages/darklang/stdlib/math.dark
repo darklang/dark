@@ -364,13 +364,13 @@ let __hypotOfSubnormals(a: Float64, b: Float64): Float64 =
   let squared = a * a + b * b
   let root = __sqrtFloor(squared, a + b)
   // (root + 0.5)^2 = root * (root + 1) + 0.25. squared is an integer.
-  let rounded = if squared > root * (root + 1z) then root + 1z else root
-  Float64.fromBits(BigInt.toUInt64(rounded) |> Option.withDefault(0u64))
+  let rounded = if squared > root * (root + 1) then root + 1 else root
+  Float64.fromBits(BigInt.toUInt64(rounded) |> Option.withDefault(0))
 
 
 /// The integer square root of a positive number, starting from a positive upper bound.
 let __sqrtFloor(squared: BigInt, upper: BigInt): BigInt =
-  let next = (upper + squared / upper) / 2z
+  let next = (upper + squared / upper) / 2
   if next >= upper then upper else __sqrtFloor(squared, next)
 
 
@@ -422,7 +422,7 @@ let truncatedRemainder(x: Float64, y: Float64): Float64 =
     // remainder is (mx * 2^(ex - ey)) mod my, times 2^ey
     let (mx, ex) = Float64.__significandAndExponent(__abs(x))
     let (my, ey) = Float64.__significandAndExponent(__abs(y))
-    let r = mx * 2z ** BigInt.fromInt64(ex - ey) % my
+    let r = mx * 2 ** BigInt.fromInt64(ex - ey) % my
     copySign(Float64.scaleByPowerOfTwo(BigInt.toFloat64(r), ey), x)
 
 

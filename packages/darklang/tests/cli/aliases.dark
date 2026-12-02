@@ -214,7 +214,7 @@ let greetSource(greeting: String, code: Int64): String =
 
 
 /// Author `/Tests.Greet.main` in <param i> with this greeting and exit code.
-let define(i: Instance.T, greeting: String, code: Int64): (Int64 * String) =
+let define(i: Instance.T, greeting: String, code: Int64): (UInt8 * String) =
   let file = Instance.home(i) + "/greet.dark"
   let _ = Stdlib.Cli.File.writeText(file, greetSource(greeting, code))
   Instance.ran(i, [ "import", file, "/Tests.Greet" ])
@@ -225,12 +225,12 @@ let bin(i: Instance.T): String =
 
 
 /// Run the alias <param name> the way a shell would, as this instance's user.
-let runAlias(i: Instance.T, name: String): (Int64 * String) =
+let runAlias(i: Instance.T, name: String): (UInt8 * String) =
   match Stdlib.Cli.Process.runWithEnv(
           $"{bin(i)}/{name}",
           [ "world" ],
           Instance.env(i)) with
-  | Error(e) -> (-1, $"could not run: {e}")
+  | Error(e) -> (127, $"could not run: {e}")
   | Ok(out) -> (out.exitCode, out.stdout + out.stderr)
 
 
@@ -271,7 +271,7 @@ test aliasFollowsTheName = Instance.withInstance(fun i ->
 
 /// Author `/Tests.Where.main` in <param i>: it prints <param greeting> and whether the process
 /// it runs in is on main.
-let defineWhere(i: Instance.T, greeting: String): (Int64 * String) =
+let defineWhere(i: Instance.T, greeting: String): (UInt8 * String) =
   let file = Instance.home(i) + "/where.dark"
   let source =
     [ "let main(args: List<String>): Int64 ="
@@ -320,7 +320,7 @@ test aliasRunsMainWhateverTheBranch = Instance.withInstance(fun i ->
 
 /// Author `/Tests.Reader.main` in <param i>: it prints the file at <param file>, exit 0, or exits 5
 /// when the read is refused as an error value.
-let defineReader(i: Instance.T, file: String): (Int64 * String) =
+let defineReader(i: Instance.T, file: String): (UInt8 * String) =
   let source =
     [ "let main(args: List<String>): Int64 ="
       $"  match Stdlib.Cli.File.readText(\"{file}\") with"

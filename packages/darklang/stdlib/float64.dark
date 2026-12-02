@@ -20,15 +20,15 @@ val negativeInfinity = -1.0 / 0.0
 // A Float64's 64 bits are 1 sign bit, then 11 exponent bits, then 52 fraction bits
 
 /// The sign bit, bit 63
-val __signBit: UInt64 = 1u64 << 63u64
+val __signBit: UInt64 = 1 << 63
 
 
 /// The 52 fraction bits, the lowest
-val __fractionBits: UInt64 = (1u64 << 52u64) - 1u64
+val __fractionBits: UInt64 = (1 << 52) - 1
 
 
 /// Every bit but the sign
-val __allButSignBit: UInt64 = __signBit - 1u64
+val __allButSignBit: UInt64 = __signBit - 1
 
 
 /// Every bit but the exponent's: the sign and the fraction
@@ -145,24 +145,24 @@ let __roundToText(x: Float64, places: Int64): String =
       places
 
   let bits = BigInt.fromUInt64(toBits(x))
-  let unit = 2z ** 52z
-  let biased = bits / unit % 2048z
+  let unit = 2 ** 52
+  let biased = bits / unit % 2048
   let fraction = bits % unit
   let (mantissa, exponent) =
-    if biased == 0z then (fraction, -1074z) else (fraction + unit, biased - 1075z)
+    if biased == 0 then (fraction, -1074) else (fraction + unit, biased - 1075)
 
   // x * 10^places as the fraction num / den
   let p = BigInt.fromInt64(places)
-  let num2 = if exponent > 0z then 2z ** exponent else 1z
-  let den2 = if exponent < 0z then 2z ** (0z - exponent) else 1z
-  let num10 = if p > 0z then 10z ** p else 1z
-  let den10 = if p < 0z then 10z ** (0z - p) else 1z
+  let num2 = if exponent > 0 then 2 ** exponent else 1
+  let den2 = if exponent < 0 then 2 ** (0 - exponent) else 1
+  let num10 = if p > 0 then 10 ** p else 1
+  let den10 = if p < 0 then 10 ** (0 - p) else 1
   let num = mantissa * num2 * num10
   let den = den2 * den10
   let kept = num / den
-  let twice = num % den * 2z
-  let kept = if twice > den || twice == den && kept % 2z == 1z then kept + 1z else kept
-  let sign = if bits >= 2z ** 63z then "-" else ""
+  let twice = num % den * 2
+  let kept = if twice > den || twice == den && kept % 2 == 1 then kept + 1 else kept
+  let sign = if bits >= 2 ** 63 then "-" else ""
   $"{sign}{kept}e{0 - places}"
 
 
@@ -173,11 +173,11 @@ let nextUp(a: Float64): Float64 =
     a
   else if a == 0.0 then
     // after 0.0 or -0.0 comes the smallest positive number
-    fromBits(1u64)
+    fromBits(1)
   else if a > 0.0 then
-    fromBits(toBits(a) + 1u64)
+    fromBits(toBits(a) + 1)
   else
-    fromBits(toBits(a) - 1u64)
+    fromBits(toBits(a) - 1)
 
 
 /// Returns the largest <type Float64> less than <param a>. The next before the
@@ -187,11 +187,11 @@ let nextDown(a: Float64): Float64 =
     a
   else if a == 0.0 then
     // before 0.0 or -0.0 comes the negative number closest to zero
-    fromBits(__signBit | 1u64)
+    fromBits(__signBit | 1)
   else if a > 0.0 then
-    fromBits(toBits(a) - 1u64)
+    fromBits(toBits(a) - 1)
   else
-    fromBits(toBits(a) + 1u64)
+    fromBits(toBits(a) + 1)
 
 
 /// Returns {{a * 2^exponent}}, exact unless it overflows to an infinity or loses
@@ -232,8 +232,8 @@ let scaleByPowerOfTwo(a: Float64, exponent: Int64): Float64 =
         else
           (target + 1023, 1.0)
 
-      let fieldBits = UInt64.fromInt64(field) |> Option.withDefault(0u64)
-      fromBits(toBits(a) & __allButExponentBits | fieldBits << 52u64) * scale
+      let fieldBits = UInt64.fromInt64(field) |> Option.withDefault(0)
+      fromBits(toBits(a) & __allButExponentBits | fieldBits << 52) * scale
 
 
 /// Returns the power of two <param a> lies within, {{floor(log2(|a|))}}, read from its
@@ -253,7 +253,7 @@ let binaryExponent(a: Float64): Option<Int64> =
 /// The 11-bit exponent field of <param a>, which holds the exponent plus 1023: 0 for zero
 /// and subnormal numbers, 2047 for infinities and NaN
 let __exponentField(a: Float64): Int64 =
-  UInt64.toInt64(toBits(a) >> 52u64 & 2047u64) |> Option.withDefault(0)
+  UInt64.toInt64(toBits(a) >> 52 & 2047) |> Option.withDefault(0)
 
 
 /// A finite, non-negative <param a> as an integer significand m and a power of two e, so
@@ -265,7 +265,7 @@ let __significandAndExponent(a: Float64): (BigInt * Int64) =
     // subnormal: no implicit leading 1 bit, and the smallest exponent
     (BigInt.fromUInt64(fraction), -1074)
   else
-    (BigInt.fromUInt64(fraction + (1u64 << 52u64)), field - 1075)
+    (BigInt.fromUInt64(fraction + (1 << 52)), field - 1075)
 
 
 impl Add for Float64 =
