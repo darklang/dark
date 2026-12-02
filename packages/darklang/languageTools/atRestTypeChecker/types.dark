@@ -89,14 +89,14 @@ let float32Keeps(f: Float32, whole: String, fraction: String): Bool =
   // and the formatter would drop a `z` that the save doesn't need.
   let big(n: Int64): BigInt = Stdlib.BigInt.fromInt64(n)
   let power(base: Int64, n: Int64): BigInt =
-    Stdlib.List.fold(Stdlib.List.range(1, n), big(1), fun(acc, _) -> acc * big(base))
+    if n <= 0 then big(1) else big(base) * power(base, n - 1)
 
   // The zeros ending a whole number were not written: `3.4e38` comes here as 34 and 37 zeros.
   let trimmed(digits: BigInt, place: Int64): (BigInt * Int64) =
-    if digits != big(0) && digits % big(10) == big(0) then
-      trimmed(digits / big(10), place + 1)
-    else
-      (digits, place)
+    let rest = Stdlib.BigInt.checkedRemainder(digits, big(10))
+    match Stdlib.BigInt.checkedDivide(digits, big(10)) with
+    | Ok(tens) when digits != big(0) && rest == Ok(big(0)) -> trimmed(tens, place + 1)
+    | _ -> (digits, place)
 
   let written =
     match Stdlib.BigInt.parse(fraction) with
@@ -136,7 +136,7 @@ let float32Keeps(f: Float32, whole: String, fraction: String): Bool =
     if digits != big(0) && numerator == big(0) then
       false
     else
-      twice < unit || twice == unit && digits % big(2) == big(0)
+      twice < unit || twice == unit && Stdlib.BigInt.checkedRemainder(digits, big(2)) == Ok(big(0))
 
 
 /// The largest value of an integer type, written out.
