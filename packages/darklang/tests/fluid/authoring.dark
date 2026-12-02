@@ -293,7 +293,7 @@ module MenuQuality =
         Stdlib.Test.equal(
           MenuQuality.menu([ "L", "i", "s", "t", ".", "m", "a", "p" ])
           |> Stdlib.List.head,
-          Stdlib.Option.Option.Some("Stdlib.List.map")) ])
+          Some("Stdlib.List.map")) ])
 
 
 module MenuKeys =
@@ -2756,7 +2756,7 @@ module AnEnumCaseIsNamedTheWayItIsWritten =
             Stdlib.List.concat(
               AnEnumCaseIsNamedTheWayItIsWritten.ok(),
               [ " ", "x", "<Esc>" ])),
-          "Result.Ok(x)")
+          "Ok(x)")
 
         // Every tail names it, including the bare case that always worked.
         Stdlib.Test.equal(
@@ -3368,14 +3368,14 @@ module AQualifiedNameTheStoreDoesNotKnowStillSettles =
             Stdlib.List.concat(
               Fixtures.chars("Stdlib.Option.None"),
               [ "<Esc>", "<Esc>" ])),
-          "Option.None")
+          "None")
 
         Stdlib.Test.equal(
           Fixtures.program(
             Stdlib.List.concat(
               Fixtures.chars("[Stdlib.Option.None, 1]"),
               [ "<Esc>", "<Esc>" ])),
-          "[ Option.None, 1 ]") ])
+          "[ None, 1 ]") ])
 
 
 module ADrawnKeywordIsNotAValueEither =
@@ -3528,15 +3528,15 @@ module LeavingAnItemSettlesWhatWasTypedInIt =
 
         Stdlib.Test.equal(
           Fixtures.program(Fixtures.chars("[Stdlib.Option.None]")),
-          "[ Option.None ]")
+          "[ None ]")
 
         Stdlib.Test.equal(
           Fixtures.program(Fixtures.chars("(Stdlib.Option.None, 1)")),
-          "(Option.None, 1)")
+          "(None, 1)")
 
         Stdlib.Test.equal(
           Fixtures.program(Fixtures.chars("[Stdlib.Option.None, 1]")),
-          "[ Option.None, 1 ]")
+          "[ None, 1 ]")
 
         // A `)` around one thing is still a group, and it still settles what is inside it.
         Stdlib.Test.equal(Fixtures.program(Fixtures.chars("(zork)")), "zork") ])
@@ -3641,28 +3641,28 @@ module AnEnumConstructorCanBeTypedAsPrinted =
             Stdlib.List.concat(
               Fixtures.chars("Stdlib.Option.None"),
               [ "<Esc>", "<Esc>" ])),
-          "Option.None")
+          "None")
 
         Stdlib.Test.equal(
           Fixtures.program(
             Stdlib.List.concat(
               Fixtures.chars("Stdlib.Option.Some 1"),
               [ "<Esc>", "<Esc>" ])),
-          "Option.Some(1)")
+          "Some(1)")
 
         Stdlib.Test.equal(
           Fixtures.program(
             Stdlib.List.concat(
               Fixtures.chars("Stdlib.Option.Some(1)"),
               [ "<Esc>", "<Esc>" ])),
-          "Option.Some(1)")
+          "Some(1)")
 
         Stdlib.Test.equal(
           Fixtures.program(
             Stdlib.List.concat(
               Fixtures.chars("Stdlib.Result.Ok 1"),
               [ "<Esc>", "<Esc>" ])),
-          "Result.Ok(1)")
+          "Ok(1)")
 
         // Finding the candidate was only half of it. The menu labels one the way the printer would write it
         // from HERE, so someone typing the printed form of something declared further away types MORE segments
@@ -4198,7 +4198,7 @@ module AConstructorHasTheArityItsCaseDeclares =
             Stdlib.List.concat(
               Fixtures.chars("Ok 1"),
               [ "<Enter>", "2", "<Esc>", "<Esc>" ])),
-          "Result.Ok(1)\n2")
+          "Ok(1)\n2")
 
         // The same key, the same position, every shape: this is the pin the earlier ones could not be, because
         // one example cannot show that another disagrees.
@@ -5458,7 +5458,7 @@ module AQualifiedRecordDoesNotCommitOnASpace =
         // An enum constructor still commits on a space: it has no delimiter of its own to wait for.
         Stdlib.Test.equal(
           Fixtures.program(Fixtures.chars("Stdlib.Option.Some 1 ")),
-          "Option.Some(1)") ])
+          "Some(1)") ])
 
 
 module ABlankChoosesNothingUntilYouSaySo =
@@ -6015,7 +6015,7 @@ module ACallToSomethingLocalCanBeSpelledWithParens =
             Stdlib.List.concat(
               Fixtures.chars("Stdlib.Option.Some(1"),
               [ "<Esc>", "<Esc>" ])),
-          "Option.Some(1)") ])
+          "Some(1)") ])
 
 
 module TypingTheBarsThePrinterWrites =

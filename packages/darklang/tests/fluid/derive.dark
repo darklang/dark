@@ -49,13 +49,13 @@ module Fixtures =
             [ case(
                 "Circle",
                 [ enumField(
-                    Stdlib.Option.Option.Some("radius"),
+                    Some("radius"),
                     LanguageTools.ProgramTypes.TypeReference.TInt64) ])
 
               case(
                 "Cube",
                 [ enumField(
-                    Stdlib.Option.Option.None,
+                    None,
                     LanguageTools.ProgramTypes.TypeReference.TInt64) ])
 
               case("Point", []) ]) }

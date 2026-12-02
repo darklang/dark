@@ -33,6 +33,7 @@ type Step<'s> =
 
   /// Hand off to a foreground command; the CLI returns to this page (at this state) when it exits.
   | Launch('s, String)
+
   /// Run an external program on this terminal (`$EDITOR`) and come straight back.
   | RunProgram('s, String, List<String>)
 

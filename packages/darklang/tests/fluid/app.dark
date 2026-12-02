@@ -29,13 +29,13 @@ module Fixtures =
         bodyRows = 20
         bodyCols = 100
         inspectorOpen = false
-        evaluated = Stdlib.Option.Option.None
-        textMode = Stdlib.Option.Option.None
+        evaluated = None
+        textMode = None
         savedRoot = editor.root
         confirmingExit = false
-        pendingEdit = Stdlib.Option.Option.None
-        demo = Stdlib.Option.Option.None
-        demoPick = Stdlib.Option.Option.None
+        pendingEdit = None
+        demo = None
+        demoPick = None
         helpOpen = false }
 
 
@@ -494,7 +494,7 @@ module ValueOnDemand =
 
     { Fixtures.stateOf(ed) with
         inspectorOpen = true
-        evaluated = Stdlib.Option.Option.Some((at, answer)) }
+        evaluated = Some((at, answer)) }
 
 
   let screenOf(st: Fluid.App.State): String =
@@ -538,7 +538,7 @@ module ValueOnDemand =
           Stdlib.String.contains(
             ValueOnDemand.screenOf(
               { ValueOnDemand.withValue("1 + 2 * 3", [ "<Esc>" ], "7", []) with
-                  evaluated = Stdlib.Option.Option.None }),
+                  evaluated = None }),
             "VALUE"),
           false)
 
@@ -573,7 +573,7 @@ module NewShapesSurviveTextMode =
 
         Stdlib.Test.equal(
           NewShapesSurviveTextMode.roundTrip("Result.Ok(1)"),
-          "Result.Ok(1)")
+          "Ok(1)")
 
         Stdlib.Test.equal(
           NewShapesSurviveTextMode.roundTrip(
@@ -676,7 +676,7 @@ module TextEditKeepsHistory =
   let applied(): Fluid.App.State =
     let st =
       { Fixtures.stateOf(TextEditKeepsHistory.typed()) with
-          textMode = Stdlib.Option.Option.Some(("1 + 9", 0, [])) }
+          textMode = Some(("1 + 9", 0, [])) }
 
     match Fluid.App.textModeKey(
             st,
@@ -686,7 +686,7 @@ module TextEditKeepsHistory =
             Stdlib.Cli.Stdin.Key.Key.S,
             Stdlib.Cli.Stdin.Modifiers.Modifiers
               { ctrl = true, shift = false, alt = false },
-            Stdlib.Option.Option.None) with
+            None) with
     | Stay(s) -> s
     | _ -> st
 
@@ -699,8 +699,7 @@ module TextEditKeepsHistory =
           "1 + 9")
 
         Stdlib.Test.equal(
-          (TextEditKeepsHistory.applied()).textMode
-          == Stdlib.Option.Option.None,
+          (TextEditKeepsHistory.applied()).textMode == None,
           true)
 
         // ...and undo peels the text edit rather than finding an empty history.
@@ -823,7 +822,7 @@ module EvaluatingReclaimsTheScreen =
             Stdlib.Cli.Stdin.Key.Key.NoName,
             Stdlib.Cli.Stdin.Modifiers.Modifiers
               { ctrl = false, alt = false, shift = false },
-            Stdlib.Option.Option.Some("j")) with
+            Some("j")) with
     | Repaint(_) -> "repaint"
     | Stay(_) -> "stay"
     | Save(_) -> "save"
@@ -845,7 +844,7 @@ module EvaluatingReclaimsTheScreen =
             Stdlib.Cli.Stdin.Key.Key.NoName,
             Stdlib.Cli.Stdin.Modifiers.Modifiers
               { ctrl = false, alt = false, shift = false },
-            Stdlib.Option.Option.Some("?")) with
+            Some("?")) with
     | Repaint(_) -> "repaint"
     | Stay(_) -> "stay"
     | _ -> "other"
@@ -876,7 +875,7 @@ module LeavingAsksAboutUnsavedWork =
             Stdlib.Cli.Stdin.Key.Key.NoName,
             Stdlib.Cli.Stdin.Modifiers.Modifiers
               { ctrl = false, alt = false, shift = false },
-            Stdlib.Option.Option.Some("q")) with
+            Some("q")) with
     | Exit(_) -> "exit"
     | Stay(_) -> "stay"
     | Repaint(_) -> "repaint"
@@ -890,7 +889,7 @@ module LeavingAsksAboutUnsavedWork =
             Stdlib.Cli.Stdin.Key.Key.Escape,
             Stdlib.Cli.Stdin.Modifiers.Modifiers
               { ctrl = false, alt = false, shift = false },
-            Stdlib.Option.Option.None) with
+            None) with
     | Exit(_) -> "exit"
     | Stay(_) -> "stay"
     | Repaint(_) -> "repaint"
@@ -905,7 +904,7 @@ module LeavingAsksAboutUnsavedWork =
             Stdlib.Cli.Stdin.Key.Key.NoName,
             Stdlib.Cli.Stdin.Modifiers.Modifiers
               { ctrl = false, alt = false, shift = false },
-            Stdlib.Option.Option.Some("k")) with
+            Some("k")) with
     | Stay(next) -> next.confirmingExit
     | _ -> true
 
@@ -974,7 +973,7 @@ module TextModeWorksOnAShell =
             Stdlib.Cli.Stdin.Key.Key.E,
             Stdlib.Cli.Stdin.Modifiers.Modifiers
               { ctrl = true, alt = false, shift = false },
-            Stdlib.Option.Option.None) with
+            None) with
     | Stay(next) ->
       match next.textMode with
       | Some((src, _, at)) -> Fluid.Path.toString(at) + " => " + src
@@ -1322,7 +1321,7 @@ module TextModeKeepsItsKeysOnScreen =
               Stdlib.Cli.Stdin.Key.Key.E,
               Stdlib.Cli.Stdin.Modifiers.Modifiers
                 { alt = false, ctrl = true, shift = false },
-              Stdlib.Option.Option.None)),
+              None)),
           "")
 
         // ...and typing in text mode clears what the last keystroke there said.
@@ -1336,7 +1335,7 @@ module TextModeKeepsItsKeysOnScreen =
               Stdlib.Cli.Stdin.Key.Key.NoName,
               Stdlib.Cli.Stdin.Modifiers.Modifiers
                 { alt = false, ctrl = false, shift = false },
-              Stdlib.Option.Option.Some("3"))),
+              Some("3"))),
           "") ])
 
 
@@ -1692,7 +1691,7 @@ module QuestionMarkCycles =
             Stdlib.Cli.Stdin.Key.Key.NoName,
             Stdlib.Cli.Stdin.Modifiers.Modifiers
               { ctrl = false, alt = false, shift = false },
-            Stdlib.Option.Option.Some(ch)) with
+            Some(ch)) with
     | Repaint(s) -> s
     | Stay(s) -> s
     | _ -> st
@@ -1799,14 +1798,14 @@ module TheExitWarningLeavesWithTheFlag =
     TheExitWarningLeavesWithTheFlag.press(
       TheExitWarningLeavesWithTheFlag.unsaved(),
       Stdlib.Cli.Stdin.Key.Key.Escape,
-      Stdlib.Option.Option.None)
+      None)
 
 
   let thenMoved(): Fluid.App.State =
     TheExitWarningLeavesWithTheFlag.press(
       TheExitWarningLeavesWithTheFlag.asked(),
       Stdlib.Cli.Stdin.Key.Key.NoName,
-      Stdlib.Option.Option.Some("j"))
+      Some("j"))
 
 
   test theExitWarningLeavesWithTheFlag =

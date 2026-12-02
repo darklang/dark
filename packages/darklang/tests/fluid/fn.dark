@@ -464,15 +464,13 @@ module BuiltinNamesRoundTrip =
         // side dropped, so a builtin value could not be rebuilt even in principle.
         Stdlib.Test.equal(
           Fluid.PT.builtinFromHash("builtin:listLength_v0"),
-          Stdlib.Option.Option.Some(("listLength", 0s32)))
+          Some(("listLength", 0)))
 
         Stdlib.Test.equal(
           Fluid.PT.builtinFromHash("builtin:intAdd_v2"),
-          Stdlib.Option.Option.Some(("intAdd", 2s32)))
+          Some(("intAdd", 2)))
 
-        Stdlib.Test.equal(
-          Fluid.PT.builtinFromHash("abc123"),
-          Stdlib.Option.Option.None) ])
+        Stdlib.Test.equal(Fluid.PT.builtinFromHash("abc123"), None) ])
 
 
 module NullaryFunctionsDrawTheirParens =
@@ -699,13 +697,13 @@ module ANewFunctionPrintsUnderItsName =
       [ // CLEANUP the move to call syntax changed this; it was "let triple (n: Int): Int ="
         Stdlib.Test.equal(
           ANewFunctionPrintsUnderItsName.printed(
-            Stdlib.Option.Option.Some(ANewFunctionPrintsUnderItsName.loc())),
+            Some(ANewFunctionPrintsUnderItsName.loc())),
           "let <hash:>(n: Int64): Int64 =")
 
         // With nothing to go on it still says so, rather than inventing a name.
         // CLEANUP the move to call syntax changed this; it was "let <hash:> (n: Int): Int ="
         Stdlib.Test.equal(
-          ANewFunctionPrintsUnderItsName.printed(Stdlib.Option.Option.None),
+          ANewFunctionPrintsUnderItsName.printed(None),
           "let <hash:>(n: Int64): Int64 =")
 
         // And a STORED function is unaffected: its hash has a location, so the fallback never runs.

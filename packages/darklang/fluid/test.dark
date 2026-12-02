@@ -14,12 +14,12 @@ let mods(ctrl: Bool, shift: Bool): Stdlib.Cli.Stdin.Modifiers.Modifiers =
 
 
 let named(key: Stdlib.Cli.Stdin.Key.Key, ctrl: Bool, shift: Bool): Stdlib.Cli.UI.Widget.KeyPress =
-  Stdlib.Cli.UI.Widget.press(key, mods(ctrl, shift), Option.None)
+  Stdlib.Cli.UI.Widget.press(key, mods(ctrl, shift), None)
 
 
 let printable(c: String): Stdlib.Cli.UI.Widget.KeyPress =
   // The kernel dispatches printable keys by `char`; the `key` is informational.
-  Stdlib.Cli.UI.Widget.press(Stdlib.Cli.Stdin.Key.Key.NoName, mods(false, false), Option.Some(c))
+  Stdlib.Cli.UI.Widget.press(Stdlib.Cli.Stdin.Key.Key.NoName, mods(false, false), Some(c))
 
 
 let keyOf(s: String): Stdlib.Cli.UI.Widget.KeyPress =

@@ -18,13 +18,20 @@ type Snapshot =
 
 type State =
   { reg: Registry
+
     root: Slot
+
     caret: Caret
+
     mode: Mode
+
     /// Layout width the caret is resolved against. The widget sets it from the region on every view.
     width: Int64
+
     history: List<Snapshot>
+
     future: List<Snapshot>
+
     /// Which candidate is selected, or NOTHING CHOSEN when negative.
     ///
     /// A blank arrives with nothing chosen. The menu on a fresh hole is "everything that could go here",
@@ -32,23 +39,31 @@ type State =
     /// something arbitrary, or -- as it did -- refuse, while the status line said `Enter accept`. Typing
     /// picks the first match, because typing is intent; arrowing picks one; until then, none.
     completionIndex: Int64
+
     /// The completion menu for the current caret, computed once per keystroke (a store search is
     /// expensive and was being run several times a frame). Read this everywhere; refresh it after a key.
     menu: List<Candidate>
+
     /// The menu was dismissed with Escape and stays hidden until the next edit. `candidates` returns [].
     menuDismissed: Bool
+
     /// The command palette (NAV): open?, the filter typed so far, which action is highlighted.
     paletteOpen: Bool
+
     paletteFilter: String
+
     paletteIndex: Int64
+
     /// The last node yanked (NAV `y`), to put elsewhere (NAV `p`). A whole subtree, not text.
     /// The nodes last yanked or cut, to put elsewhere. A LIST, because a selection can be a run of
     /// siblings; empty when there is nothing to put. One node is the ordinary case and stays a
     /// one-element list rather than a separate shape.
     clipboard: List<Node>
+
     /// The text run currently being typed into, so a run of characters is ONE undo step rather than one
     /// per keystroke. `None` outside a typing run; any structural edit or Esc clears it.
     lastTyped: Option<String>
+
     /// The character typed by the PREVIOUS keystroke, or None if the last key was not a character.
     ///
     /// Only one rule reads it, and it needs it: `||` and `|>` are two-character tokens whose first half
@@ -59,9 +74,13 @@ type State =
     /// exactly as it would if Enter had made the arm instead. The two are the same document, the same
     /// caret, and different intentions, so the only thing that separates them is which key came before.
     lastChar: Option<String>
+
     message: String
+
     docVersion: Int64
+
     drawn: Option<(Int64 * Int64 * List<Layout.Row>)>
+
     /// The other end of a SIBLING RANGE, when one is being made. `V` sets it to the caret's own node;
     /// `J`/`K` then move the caret and the selection is every sibling between the two.
     ///
@@ -72,6 +91,7 @@ type State =
     ///
     /// Cleared by anything that leaves the list, by Escape, and by any edit.
     anchor: Option<Path>
+
     /// The deepest path `h` has climbed out of, so `l` can climb back INTO it.
     ///
     /// `navChild` takes the first child, which from a `let` is the pattern -- a leaf. So expand then
@@ -89,6 +109,7 @@ type State =
 type Msg =
   /// Esc at NAV level: the user wants out.
   | Back
+
   /// Ctrl-S: the document as it is.
   | Save(Slot)
 
@@ -125,13 +146,13 @@ let init(reg: Registry, root: Slot, width: Int64): State =
       paletteFilter = ""
       paletteIndex = 0
       clipboard = []
-      lastTyped = Option.None
-      lastChar = Option.None
+      lastTyped = None
+      lastChar = None
       message = ""
       docVersion = 0
-      drawn = Option.None
-      anchor = Option.None
-      descent = Option.None }
+      drawn = None
+      anchor = None
+      descent = None }
   |> (fun s -> { s with menu = computeCandidates(s) })
 
 
@@ -144,7 +165,7 @@ let withLayout(st: State): (State * List<Layout.Row>) =
   | Some((v, w, rows)) when v == st.docVersion && w == st.width -> (st, rows)
   | _ ->
     let rows = layout(st)
-    ({ st with drawn = Option.Some((st.docVersion, st.width, rows)) }, rows)
+    ({ st with drawn = Some((st.docVersion, st.width, rows)) }, rows)
 
 
 let withCells(st: State): (State * List<(Int64 * Int64 * Layout.Cell)>) =
@@ -175,8 +196,8 @@ let undo(st: State): State =
         caret = snap.caret
         history = rest
         future = Stdlib.List.prepend(st.future, now)
-        lastTyped = Option.None
-        lastChar = Option.None
+        lastTyped = None
+        lastChar = None
         message = "" }
 
 
@@ -191,8 +212,8 @@ let redo(st: State): State =
         caret = snap.caret
         future = rest
         history = Stdlib.List.prepend(st.history, now)
-        lastTyped = Option.None
-        lastChar = Option.None
+        lastTyped = None
+        lastChar = None
         message = "" }
 
 
@@ -207,12 +228,12 @@ let commit(st: State, edits: List<Edit>, caret: Caret): State =
       message = ""
       // A structural edit lands somewhere new, usually a blank, so nothing is chosen there yet.
       completionIndex = -1
-      lastTyped = Option.None
-      lastChar = Option.None
+      lastTyped = None
+      lastChar = None
       menuDismissed = false
       // An edit invalidates the `h`/`l` trail: it is a path into a tree that has just changed shape.
-      anchor = Option.None
-      descent = Option.None }
+      anchor = None
+      descent = None }
 
 
 /// Apply typing edits, coalescing consecutive characters in the SAME text run into one undo step. The
@@ -220,7 +241,7 @@ let commit(st: State, edits: List<Edit>, caret: Caret): State =
 /// not one letter. `runKey` identifies the run (a path plus slot); a different run, or any structural
 /// edit, starts a new undo step.
 let commitRun(st: State, runKey: String, edits: List<Edit>, caret: Caret): State =
-  let continuing = st.lastTyped == Option.Some(runKey)
+  let continuing = st.lastTyped == Some(runKey)
   let base = if continuing then st else remember(st)
   { base with
       root = Edit.applyAll(base.root, edits)
@@ -228,7 +249,7 @@ let commitRun(st: State, runKey: String, edits: List<Edit>, caret: Caret): State
       caret = caret
       message = ""
       completionIndex = 0
-      lastTyped = Option.Some(runKey)
+      lastTyped = Some(runKey)
       menuDismissed = false }
 
 
@@ -239,13 +260,13 @@ let commitRun(st: State, runKey: String, edits: List<Edit>, caret: Caret): State
 let firstEditable(path: Path, n: Node): Caret =
   let inSlot(slotCaret: Caret, childPath: Path, s: Slot): Option<Caret> =
     match s with
-    | Empty(_) -> Option.Some(slotCaret)
-    | Partial(text, _) -> Option.Some({ slotCaret with offset = Stdlib.String.length(text) })
+    | Empty(_) -> Some(slotCaret)
+    | Partial(text, _) -> Some({ slotCaret with offset = Stdlib.String.length(text) })
     | Filled(child) ->
       let c = firstEditable(childPath, child)
       match c.part with
-      | OnNode -> Option.None
-      | _ -> Option.Some(c)
+      | OnNode -> None
+      | _ -> Some(c)
 
   let found =
     n.fields
@@ -254,9 +275,9 @@ let firstEditable(path: Path, n: Node): Caret =
       match fld with
       | Text(t) ->
         if Stdlib.String.startsWith(name, "_") then
-          Option.None
+          None
         else
-          Option.Some(Caret.inText(path, name, 0))
+          Some(Caret.inText(path, name, 0))
       | One(s) -> inSlot(Caret.inSlot(path, name, 0), Path.child(path, name), s)
       | Many(items, _) ->
         items
@@ -275,13 +296,13 @@ let firstEditable(path: Path, n: Node): Caret =
 let lastEditable(path: Path, n: Node): Caret =
   let inSlot(slotCaret: Caret, childPath: Path, s: Slot): Option<Caret> =
     match s with
-    | Empty(_) -> Option.Some(slotCaret)
-    | Partial(text, _) -> Option.Some({ slotCaret with offset = Stdlib.String.length(text) })
+    | Empty(_) -> Some(slotCaret)
+    | Partial(text, _) -> Some({ slotCaret with offset = Stdlib.String.length(text) })
     | Filled(child) ->
       let c = lastEditable(childPath, child)
       match c.part with
-      | OnNode -> Option.None
-      | _ -> Option.Some(c)
+      | OnNode -> None
+      | _ -> Some(c)
 
   let found =
     n.fields
@@ -291,9 +312,9 @@ let lastEditable(path: Path, n: Node): Caret =
       match fld with
       | Text(t) ->
         if Stdlib.String.startsWith(name, "_") then
-          Option.None
+          None
         else
-          Option.Some(Caret.inText(path, name, Stdlib.String.length(t)))
+          Some(Caret.inText(path, name, Stdlib.String.length(t)))
       | One(s) -> inSlot(Caret.inSlot(path, name, 0), Path.child(path, name), s)
       | Many(items, _) ->
         items
@@ -330,21 +351,21 @@ let textUnder(st: State): Option<String> =
   | InText(slot) ->
     match nodeAtPath(st.root, st.caret.node) with
     | Some(n) -> Node.text(n, slot)
-    | None -> Option.None
+    | None -> None
   | _ ->
     match Caret.slotPath(st.caret) with
     | Some(sp) ->
       match slotAtPath(st.root, sp) with
-      | Some(Partial(text, _)) -> Option.Some(text)
-      | _ -> Option.None
-    | None -> Option.None
+      | Some(Partial(text, _)) -> Some(text)
+      | _ -> None
+    | None -> None
 
 
 /// The slot the caret is on (hole or partial), if any.
 let slotUnder(st: State): Option<Slot> =
   match Caret.slotPath(st.caret) with
   | Some(sp) -> slotAtPath(st.root, sp)
-  | None -> Option.None
+  | None -> None
 
 
 let sameTag(t: Layout.Tag, c: Caret): Bool =
@@ -369,8 +390,8 @@ let caretForCell(c: Layout.Cell, atEnd: Bool): Option<Caret> =
       else
         0
 
-    Option.Some(Caret { node = t.node, part = t.part, offset = offset })
-  | None -> Option.None
+    Some(Caret { node = t.node, part = t.part, offset = offset })
+  | None -> None
 
 
 // --- Motion ---
@@ -519,7 +540,7 @@ let moveVertical(st: State, delta: Int64): State =
 
         let pick =
           match leftOf with
-          | Some(x) -> Option.Some(x)
+          | Some(x) -> Some(x)
           | None -> Stdlib.List.head(onRow)
 
         match pick with
@@ -568,7 +589,7 @@ let holeCarets(st: State): List<Caret> =
     let (_, _, c) = rc
     match c.style with
     | Hole -> caretForCell(c, false)
-    | _ -> Option.None)
+    | _ -> None)
 
 
 let nextHole(st: State): State =
@@ -585,7 +606,7 @@ let nextHole(st: State): State =
 
   let pick =
     match after with
-    | Some(x) -> Option.Some(x)
+    | Some(x) -> Some(x)
     | None ->
       // Wrap around.
       cells
@@ -619,7 +640,7 @@ let prevHole(st: State): State =
 
   let pick =
     match before with
-    | Some(x) -> Option.Some(x)
+    | Some(x) -> Some(x)
     | None ->
       cells
       |> Stdlib.List.indexedMap(fun(i, rc) -> (i, rc))
@@ -686,7 +707,7 @@ let unwrapActions(n: Node, path: Path): List<Action> =
       if childOfType(child) then
         [ Action
             { name = "unwrap to " + name
-              key = Option.None
+              key = None
               doc = "replace this with its " + name
               applies = (fun _ -> true)
               run = (fun _ -> Slot.Filled(child)) } ]
@@ -700,16 +721,16 @@ let unwrapActions(n: Node, path: Path): List<Action> =
         match s with
         | Filled(child) ->
           if childOfType(child) then
-            Option.Some(
+            Some(
               Action
                 { name = "unwrap to " + name + "[" + Stdlib.display(i) + "]"
-                  key = Option.None
+                  key = None
                   doc = "replace this with that element"
                   applies = (fun _ -> true)
                   run = (fun _ -> Slot.Filled(child)) })
           else
-            Option.None
-        | _ -> Option.None)
+            None
+        | _ -> None)
     | _ -> []
 
   n.fields
@@ -771,9 +792,9 @@ let applyAction(st: State, action: Action): State =
 /// lists everything and has to keep working whatever a spec has bound.
 let actionForKey(st: State, ch: String): Option<Action> =
   if ch == "" || ch == ":" then
-    Option.None
+    None
   else
-    paletteActions(st) |> Stdlib.List.findFirst(fun a -> a.key == Option.Some(ch))
+    paletteActions(st) |> Stdlib.List.findFirst(fun a -> a.key == Some(ch))
 
 
 let runPaletteAction(st: State): State =
@@ -857,15 +878,14 @@ let tableRowTarget(st: State, delta: Int64): Option<Option<Path>> =
             let target = i + delta
             let count = Stdlib.List.length(Node.items(parent, slotName))
             if target >= 0 && target < count then
-              Option.Some(
-                Option.Some(Stdlib.List.flatten([ prefix, [ Step.Item(slotName, target) ], rest ])))
+              Some(Some(Stdlib.List.flatten([ prefix, [ Step.Item(slotName, target) ], rest ])))
             else
-              Option.Some(Option.None)
+              Some(None)
           else
-            Option.None
-        | None -> Option.None
-      | None -> Option.None
-    | _ -> Option.None)
+            None
+        | None -> None
+      | None -> None
+    | _ -> None)
   |> Stdlib.List.head
 
 
@@ -892,12 +912,12 @@ let tableColumnTarget(st: State, delta: Int64): Option<Path> =
               Stdlib.List.getAt(cols, target)
               |> Stdlib.Option.map(fun c -> Stdlib.List.concat(rowPath, [ Step.Into(c) ]))
             else
-              Option.None
-          | None -> Option.None
-        | None -> Option.None
-      | None -> Option.None
-    | _ -> Option.None
-  | _ -> Option.None
+              None
+          | None -> None
+        | None -> None
+      | None -> None
+    | _ -> None
+  | _ -> None
 
 
 /// Reading order, one node along.
@@ -923,7 +943,7 @@ let navByReadingOrder(st: State, delta: Int64): State =
 
 let navBy(st: State, delta: Int64): State =
   // Reading-order motion abandons the trail, which describes where `h` came from and is now a lie.
-  let st = { st with descent = Option.None }
+  let st = { st with descent = None }
   match tableRowTarget(st, delta) with
   | Some(Some(p)) -> { st with caret = navCaretFor(st.root, p) }
   // Off the end of a table. The two directions are deliberately not symmetric, and the existing pins had
@@ -971,19 +991,19 @@ let selectedPaths(st: State): List<Path> =
         |> Stdlib.List.indexedMap(fun(k, p) -> (k, p))
         |> Stdlib.List.filterMap(fun kp ->
           let (k, p) = kp
-          if k >= lo && k <= hi then Option.Some(p) else Option.None)
+          if k >= lo && k <= hi then Some(p) else None)
       | _ -> [ here ]
 
 
 /// Start a sibling range at the caret, or drop the one in progress.
 let toggleAnchor(st: State): State =
   match st.anchor with
-  | Some(_) -> { st with anchor = Option.None, message = "range dropped" }
+  | Some(_) -> { st with anchor = None, message = "range dropped" }
   | None ->
     if Stdlib.List.isEmpty(navPath(st)) then
       { st with message = "nothing to select here" }
     else
-      { st with anchor = Option.Some(navPath(st)), message = "range from here; J/K to extend" }
+      { st with anchor = Some(navPath(st)), message = "range from here; J/K to extend" }
 
 
 /// The next or previous SIBLING: another child of the same parent, in drawing order.
@@ -1001,13 +1021,11 @@ let toggleAnchor(st: State): State =
 /// At either end it stays put. `h` is the key for going out, and a sibling walk that silently climbed would
 /// do something different every few presses when you held it down.
 let navSibling(st: State, delta: Int64): State =
-  let st = { st with descent = Option.None }
+  let st = { st with descent = None }
   let here = navPath(st)
   match Path.parent(here) with
   | Some(parentPath) ->
-    let sibs =
-      nodePaths(st.root) |> Stdlib.List.filter(fun p -> Path.parent(p) == Option.Some(parentPath))
-
+    let sibs = nodePaths(st.root) |> Stdlib.List.filter(fun p -> Path.parent(p) == Some(parentPath))
     let idx =
       sibs
       |> Stdlib.List.indexedMap(fun(i, p) -> (i, p))
@@ -1040,8 +1058,8 @@ let navParent(st: State): State =
         if Path.isPrefixOf(here, d) && Stdlib.List.length(d) > Stdlib.List.length(here) then
           st.descent
         else
-          Option.Some(here)
-      | None -> Option.Some(here)
+          Some(here)
+      | None -> Some(here)
 
     match Path.parent(here) with
     | Some(p) -> { st with caret = navCaretFor(st.root, p), descent = remembered }
@@ -1059,10 +1077,10 @@ let navChild(st: State): State =
       match st.descent with
       | Some(d) ->
         if Path.isPrefixOf(here, d) && Stdlib.List.length(d) > Stdlib.List.length(here) then
-          Option.Some(Stdlib.List.take(d, Stdlib.List.length(here) + 1))
+          Some(Stdlib.List.take(d, Stdlib.List.length(here) + 1))
         else
-          Option.None
-      | None -> Option.None
+          None
+      | None -> None
 
     let firstChild =
       nodePaths(st.root)
@@ -1070,7 +1088,7 @@ let navChild(st: State): State =
         Stdlib.List.length(p) == Stdlib.List.length(here) + 1 && Path.isPrefixOf(here, p))
 
     match match remembered with
-          | Some(d) -> Option.Some(d)
+          | Some(d) -> Some(d)
           | None -> firstChild with
     | Some(p) -> { st with caret = navCaretFor(st.root, p) }
     | None -> st
@@ -1128,8 +1146,8 @@ let expectForSlot(st: State, path: Path): Expect =
             |> Stdlib.Option.andThen(fun n -> Registry.find(st.reg, n.kind))
             |> Stdlib.Option.andThen(fun spec -> Node.slot(spec.empty, slot))
             |> Stdlib.Option.andThen(fun sl -> Slot.expect(sl))
-          | _ -> Option.None
-        | None -> Option.None
+          | _ -> None
+        | None -> None
 
       match fromParent with
       | Some(e) -> e
@@ -1138,7 +1156,7 @@ let expectForSlot(st: State, path: Path): Expect =
         | Filled(n) ->
           // The TYPE, not the specific case, so a change can become anything of that type -- not another
           // node of the same constructor.
-          let typeLevel = Kind { typ = n.kind.typ, case = Option.None }
+          let typeLevel = Kind { typ = n.kind.typ, case = None }
           let label =
             match Path.last(path) with
             | Some(Into(slot)) -> slot
@@ -1200,8 +1218,8 @@ let clearNode(st: State): State =
         |> Stdlib.List.reverse
         |> Stdlib.List.filterMap(fun p ->
           match Path.parent(p), Path.last(p) with
-          | Some(par), Some(Item(slot, i)) -> Option.Some(Edit.RemoveItem(par, slot, i))
-          | _ -> Option.None)
+          | Some(par), Some(Item(slot, i)) -> Some(Edit.RemoveItem(par, slot, i))
+          | _ -> None)
 
       let st1 =
         commit(
@@ -1213,7 +1231,7 @@ let clearNode(st: State): State =
 
       { st1 with
           caret = navCaretFor(st1.root, firstPath)
-          anchor = Option.None
+          anchor = None
           message = "cleared " + Stdlib.display(Stdlib.List.length(paths)) + " nodes" }
     | _ -> { st with message = "nothing to clear" }
   else
@@ -1310,8 +1328,7 @@ let clipboardSummary(ns: List<Node>): String =
 let yankNode(st: State): State =
   match selectedNodes(st) with
   | [] -> { st with message = "nothing to yank" }
-  | ns ->
-    { st with clipboard = ns, anchor = Option.None, message = "yanked " + clipboardSummary(ns) }
+  | ns -> { st with clipboard = ns, anchor = None, message = "yanked " + clipboardSummary(ns) }
 
 
 /// Put the clipboard node into the slot under the caret (a hole, a partial, or over a node).
@@ -1463,15 +1480,15 @@ let wrapRuleFor(reg: Registry, n: Node, c: String): Option<WrapRule> =
     match Registry.findExact(reg, n.kind) with
     | Some(spec) ->
       spec.wrapRules |> Stdlib.List.findFirst(fun r -> charClassMatches(reg.syntax, r.onChar, c))
-    | None -> Option.None
+    | None -> None
 
   match own with
-  | Some(r) -> Option.Some(r)
+  | Some(r) -> Some(r)
   | None ->
     match Registry.findTypeLevel(reg, n.kind) with
     | Some(spec) ->
       spec.wrapRules |> Stdlib.List.findFirst(fun r -> charClassMatches(reg.syntax, r.onChar, c))
-    | None -> Option.None
+    | None -> None
 
 
 /// The wrap rule a spec carries under a given NAME, rather than the one a character matches. Some rules
@@ -1482,14 +1499,14 @@ let wrapRuleNamed(reg: Registry, n: Node, name: String): Option<WrapRule> =
   let own =
     match Registry.findExact(reg, n.kind) with
     | Some(spec) -> spec.wrapRules |> Stdlib.List.findFirst(fun r -> r.onChar == name)
-    | None -> Option.None
+    | None -> None
 
   match own with
-  | Some(r) -> Option.Some(r)
+  | Some(r) -> Some(r)
   | None ->
     match Registry.findTypeLevel(reg, n.kind) with
     | Some(spec) -> spec.wrapRules |> Stdlib.List.findFirst(fun r -> r.onChar == name)
-    | None -> Option.None
+    | None -> None
 
 
 /// The item slot that typing `c` OPENS on this node, when the spec claims the character and the list is
@@ -1516,14 +1533,14 @@ let opensItemSlot(reg: Registry, n: Node, c: String): Option<String> =
     |> Stdlib.Option.map(fun pair ->
       let (_onChar, itemSlot) = pair
       itemSlot)
-  | None -> Option.None
+  | None -> None
 
 
 /// Is the caret in the operator slot of a node made by a wrap rule?
 let inOpSlot(reg: Registry, n: Node, slot: String): Option<WrapRule> =
   match Registry.findTypeLevel(reg, n.kind) with
   | Some(spec) -> spec.wrapRules |> Stdlib.List.findFirst(fun r -> r.opSlot == slot)
-  | None -> Option.None
+  | None -> None
 
 
 /// What typing `c` into a hole with expectation `e` creates, if a spec says: the node, and whether the
@@ -1535,11 +1552,11 @@ let holeFill(reg: Registry, e: Expect, c: String): Option<(Node * Bool)> =
     |> Stdlib.List.findFirst(fun r -> ruleMatches(reg.syntax, r, c))
     |> Stdlib.Option.andThen(fun r ->
       match r.fill with
-      | Node(n) -> Option.Some((n, false))
-      | WithChar(f) -> Option.Some((f(c, e), true))
+      | Node(n) -> Some((n, false))
+      | WithChar(f) -> Some((f(c, e), true))
       // Nothing to build. `holeAbsorbs` is the question for that, asked before this one.
-      | Absorb -> Option.None)
-  | None -> Option.None
+      | Absorb -> None)
+  | None -> None
 
 
 /// Does a spec say this character is swallowed in this hole?
@@ -1580,7 +1597,7 @@ let holeAbsorbs(reg: Registry, e: Expect, c: String): Bool =
 let operandsOf(reg: Registry, n: Node): Option<Operands> =
   match Registry.find(reg, n.kind) with
   | Some(spec) -> spec.operands
-  | None -> Option.None
+  | None -> None
 
 
 let isBinary(reg: Registry, n: Node): Bool =
@@ -1591,7 +1608,7 @@ let isBinary(reg: Registry, n: Node): Bool =
 let emptiedCollapseOf(reg: Registry, n: Node): Option<(String * String)> =
   match Registry.find(reg, n.kind) with
   | Some(spec) -> spec.collapsesWhenEmptied
-  | None -> Option.None
+  | None -> None
 
 
 /// The closing behaviour this node's spec declares, if it has one. See `Spec.Closer`.
@@ -1603,7 +1620,7 @@ let emptiedCollapseOf(reg: Registry, n: Node): Option<(String * String)> =
 let closerOf(reg: Registry, n: Node): Option<Closer> =
   match Registry.find(reg, n.kind) with
   | Some(spec) -> spec.closer
-  | None -> Option.None
+  | None -> None
 
 
 /// Does the container AT `path` hold exactly one thing, with item `i` being it, and is its one-item form
@@ -1629,7 +1646,7 @@ let soloTupleHere(st: State, path: Path, slot: String, i: Int64): Bool =
 
 let soloTupleAncestor(st: State, from: Path): Option<Path> =
   match Path.parent(from) with
-  | None -> Option.None
+  | None -> None
   | Some(parent) ->
     match Path.last(from), nodeAtPath(st.root, parent) with
     | Some(Item(slot, i)), Some(pn) ->
@@ -1659,9 +1676,9 @@ let soloTupleAncestor(st: State, from: Path): Option<Path> =
       // item, closed before the later items exist. Patterns had it too, via `MPTuple`.
       if isTuple && slot == "items" then
         if caretItemFilled && Stdlib.List.length(filled) == 1 then
-          Option.Some(parent)
+          Some(parent)
         else
-          Option.None
+          None
       else
         soloTupleAncestor(st, parent)
     | _ -> soloTupleAncestor(st, parent)
@@ -1859,22 +1876,20 @@ let clearsDrawnKeyword(st: State): Option<State> =
     // keyword. Same fix, and the same sentence, as the nine `typeOne` branches that already stand down
     // inside content.
     if inContentText(st) then
-      Option.None
+      None
     else
       match nodeAtPath(st.root, st.caret.node) with
       | Some(n) ->
         let old = Node.text(n, slot) |> Stdlib.Option.withDefault("")
         if
-          old != ""
-          && st.caret.offset >= Stdlib.String.length(old)
-          && prevKeyword(st) == Option.Some(old)
+          old != "" && st.caret.offset >= Stdlib.String.length(old) && prevKeyword(st) == Some(old)
         then
           let e = Expect.ofKind(Kind.named(Kind.typeName(n.kind)), "pattern")
           let st1 = commit(st, [ Edit.Replace(st.caret.node, Slot.Empty(e)) ], st.caret)
-          Option.Some({ st1 with caret = navCaretFor(st1.root, st.caret.node), mode = Mode.Insert })
+          Some({ st1 with caret = navCaretFor(st1.root, st.caret.node), mode = Mode.Insert })
         else
-          Option.None
-      | None -> Option.None
+          None
+      | None -> None
   // ...and the other half of the same question. A PATTERN hole becomes a node the moment you press a
   // letter, which is the case above; an EXPRESSION hole stays a partial, and that is this one. `if` draws
   // its own `then`, and typing the one you can see left `Partial "then"` in the branch -- which Enter
@@ -1891,7 +1906,7 @@ let clearsDrawnKeyword(st: State): Option<State> =
   // `| Delayed of ofInt`. `Caret.slotPath` already answers for both; only the match arm was missing.
   | InSlot(_) -> clearsPartialKeyword(st)
   | InItem(_, _) -> clearsPartialKeyword(st)
-  | _ -> Option.None
+  | _ -> None
 
 
 /// The half of `clearsDrawnKeyword` that works on a PARTIAL, whichever kind of slot holds it.
@@ -1911,15 +1926,15 @@ let clearsPartialKeyword(st: State): Option<State> =
       if
         typed != ""
         && st.caret.offset >= Stdlib.String.length(typed)
-        && prevKeyword(st) == Option.Some(typed)
+        && prevKeyword(st) == Some(typed)
         && Stdlib.Option.isNone(exactCandidate(st))
       then
         let st1 = commit(st, [ Edit.Replace(sp, was) ], st.caret)
-        Option.Some({ st1 with caret = { st.caret with offset = 0 } })
+        Some({ st1 with caret = { st.caret with offset = 0 } })
       else
-        Option.None
-    | _ -> Option.None
-  | None -> Option.None
+        None
+    | _ -> None
+  | None -> None
 
 
 /// Type one grapheme. A paste (many graphemes at once) is decomposed by `typeChar` into a sequence of
@@ -1935,8 +1950,8 @@ let glyphAfterCaretIn(rows: List<Layout.Row>, st: State): Option<String> =
       |> Stdlib.String.toList
       |> Stdlib.List.getAt(col)
       |> Stdlib.Option.map(fun ch -> Stdlib.display(ch))
-    | None -> Option.None
-  | None -> Option.None
+    | None -> None
+  | None -> None
 
 
 let glyphAfterCaret(st: State): Option<String> =
@@ -1956,8 +1971,8 @@ let nextNonSpaceGlyphIn(rows: List<Layout.Row>, st: State): Option<String> =
       |> Stdlib.List.map(fun ch -> Stdlib.display(ch))
       |> Stdlib.List.filter(fun g -> g != " ")
       |> Stdlib.List.head
-    | None -> Option.None
-  | None -> Option.None
+    | None -> None
+  | None -> None
 
 
 let nextNonSpaceGlyph(st: State): Option<String> =
@@ -1985,20 +2000,17 @@ let nextPunctIn(rows: List<Layout.Row>, st: State): Option<String> =
         else if Stdlib.String.trim(c.text) == "" || mine(c) then
           (ends, best)
         else
-          (ends, Option.Some(c))
+          (ends, Some(c))
 
-      let (_, cell) = Stdlib.List.fold(r, (0, Option.None), step)
+      let (_, cell) = Stdlib.List.fold(r, (0, None), step)
       cell
 
     (match Stdlib.List.getAt(rows, row) with
      | Some(r) -> firstOfRow(r, col)
-     | None -> Option.None)
+     | None -> None)
     |> Stdlib.Option.andThen(fun c ->
-      if c.style == Layout.Style.Punct then
-        Option.Some(Stdlib.String.trim(c.text))
-      else
-        Option.None)
-  | None -> Option.None
+      if c.style == Layout.Style.Punct then Some(Stdlib.String.trim(c.text)) else None)
+  | None -> None
 
 
 /// The first non-space glyph drawn to the LEFT of the caret on its row, if any. The mirror of
@@ -2015,8 +2027,8 @@ let prevNonSpaceGlyphIn(rows: List<Layout.Row>, st: State): Option<String> =
       |> Stdlib.List.map(fun ch -> Stdlib.display(ch))
       |> Stdlib.List.filter(fun g -> g != " ")
       |> Stdlib.List.last
-    | None -> Option.None
-  | None -> Option.None
+    | None -> None
+  | None -> None
 
 
 let prevNonSpaceGlyph(st: State): Option<String> =
@@ -2050,32 +2062,32 @@ let prevDrawnIn(rows: List<Layout.Row>, st: State): Option<Layout.Cell> =
           && Stdlib.Bool.not(mine(c))
           && c.style != Layout.Style.Punct
         then
-          (ends, Option.Some(c))
+          (ends, Some(c))
         else
           (ends, best)
 
-      let (_, cell) = Stdlib.List.fold(r, (0, Option.None), step)
+      let (_, cell) = Stdlib.List.fold(r, (0, None), step)
       cell
 
     let onRow =
       match Stdlib.List.getAt(rows, row) with
       | Some(r) -> lastOfRow(r, col)
-      | None -> Option.None
+      | None -> None
 
     let cell =
       match onRow with
-      | Some(c) -> Option.Some(c)
+      | Some(c) -> Some(c)
       | None ->
         Stdlib.List.range(0, row - 1)
         |> Stdlib.List.reverse
         |> Stdlib.List.filterMap(fun i ->
           match Stdlib.List.getAt(rows, i) with
           | Some(r) -> lastOfRow(r, 100000)
-          | None -> Option.None)
+          | None -> None)
         |> Stdlib.List.head
 
     cell
-  | None -> Option.None
+  | None -> None
 
 
 let prevDrawn(st: State): Option<Layout.Cell> =
@@ -2088,9 +2100,9 @@ let prevKeywordIn(rows: List<Layout.Row>, st: State): Option<String> =
   prevDrawnIn(rows, st)
   |> Stdlib.Option.andThen(fun c ->
     if c.style == Layout.Style.Keyword then
-      Option.Some(Stdlib.String.trim(c.text))
+      Some(Stdlib.String.trim(c.text))
     else
-      Option.None)
+      None)
 
 
 let prevKeyword(st: State): Option<String> =
@@ -2124,34 +2136,34 @@ let nextKeywordIn(rows: List<Layout.Row>, st: State): Option<String> =
         else if Stdlib.String.trim(c.text) == "" || mine(c) || c.style == Layout.Style.Punct then
           (ends, best)
         else
-          (ends, Option.Some(c))
+          (ends, Some(c))
 
-      let (_, cell) = Stdlib.List.fold(r, (0, Option.None), step)
+      let (_, cell) = Stdlib.List.fold(r, (0, None), step)
       cell
 
     let onRow =
       match Stdlib.List.getAt(rows, row) with
       | Some(r) -> firstOfRow(r, col)
-      | None -> Option.None
+      | None -> None
 
     let cell =
       match onRow with
-      | Some(c) -> Option.Some(c)
+      | Some(c) -> Some(c)
       | None ->
         Stdlib.List.range(row + 1, Stdlib.List.length(rows) - 1)
         |> Stdlib.List.filterMap(fun i ->
           match Stdlib.List.getAt(rows, i) with
           | Some(r) -> firstOfRow(r, 0)
-          | None -> Option.None)
+          | None -> None)
         |> Stdlib.List.head
 
     cell
     |> Stdlib.Option.andThen(fun c ->
       if c.style == Layout.Style.Keyword then
-        Option.Some(Stdlib.String.trim(c.text))
+        Some(Stdlib.String.trim(c.text))
       else
-        Option.None)
-  | None -> Option.None
+        None)
+  | None -> None
 
 
 let nextKeyword(st: State): Option<String> =
@@ -2173,37 +2185,34 @@ let prevPunctIn(rows: List<Layout.Row>, st: State): Option<String> =
         let (x, best) = acc
         let ends = x + c.width
         if ends <= upto && Stdlib.String.trim(c.text) != "" && Stdlib.Bool.not(mine(c)) then
-          (ends, Option.Some(c))
+          (ends, Some(c))
         else
           (ends, best)
 
-      let (_, cell) = Stdlib.List.fold(r, (0, Option.None), step)
+      let (_, cell) = Stdlib.List.fold(r, (0, None), step)
       cell
 
     let onRow =
       match Stdlib.List.getAt(rows, row) with
       | Some(r) -> lastOfRow(r, col)
-      | None -> Option.None
+      | None -> None
 
     let cell =
       match onRow with
-      | Some(c) -> Option.Some(c)
+      | Some(c) -> Some(c)
       | None ->
         Stdlib.List.range(0, row - 1)
         |> Stdlib.List.reverse
         |> Stdlib.List.filterMap(fun i ->
           match Stdlib.List.getAt(rows, i) with
           | Some(r) -> lastOfRow(r, 100000)
-          | None -> Option.None)
+          | None -> None)
         |> Stdlib.List.head
 
     cell
     |> Stdlib.Option.andThen(fun c ->
-      if c.style == Layout.Style.Punct then
-        Option.Some(Stdlib.String.trim(c.text))
-      else
-        Option.None)
-  | None -> Option.None
+      if c.style == Layout.Style.Punct then Some(Stdlib.String.trim(c.text)) else None)
+  | None -> None
 
 
 let prevPunct(st: State): Option<String> =
@@ -2282,19 +2291,19 @@ let regroupTarget(st: State, from: Path): Option<Path> =
     | None -> false
 
   if hereRotates then
-    Option.Some(from)
+    Some(from)
   else
     match Path.parent(from) with
-    | None -> Option.None
+    | None -> None
     | Some(parentPath) -> regroupTarget(st, parentPath)
 
 
 let regroupRight(st: State): Option<State> =
   match regroupTarget(st, navPath(st)) with
-  | None -> Option.None
+  | None -> None
   | Some(aPath) ->
     match nodeAtPath(st.root, aPath) with
-    | None -> Option.None
+    | None -> None
     | Some(a) ->
       match operandsOf(st.reg, a) with
       | Some(ops) ->
@@ -2307,11 +2316,11 @@ let regroupRight(st: State): Option<State> =
               let newA = Node.setField(a, ops.left, Field.One(lRight))
               let rotated = Node.setField(l, lOps.right, Field.One(Slot.Filled(newA)))
               let st1 = commit(st, [ Edit.Replace(aPath, Slot.Filled(rotated)) ], st.caret)
-              Option.Some({ st1 with caret = navCaretFor(st1.root, aPath) })
-            | _ -> Option.None
-          | None -> Option.None
-        | _ -> Option.None
-      | _ -> Option.None
+              Some({ st1 with caret = navCaretFor(st1.root, aPath) })
+            | _ -> None
+          | None -> None
+        | _ -> None
+      | _ -> None
 
 
 /// Ungroup: `1 - (3 + 2)` becomes `(1 - 3) + 2`. The other direction, and the same rotation
@@ -2337,19 +2346,19 @@ let ungroupTarget(st: State, from: Path): Option<Path> =
     | None -> false
 
   if hereRotates then
-    Option.Some(from)
+    Some(from)
   else
     match Path.parent(from) with
-    | None -> Option.None
+    | None -> None
     | Some(parentPath) -> ungroupTarget(st, parentPath)
 
 
 let ungroupLeft(st: State): Option<State> =
   match ungroupTarget(st, navPath(st)) with
-  | None -> Option.None
+  | None -> None
   | Some(aPath) ->
     match nodeAtPath(st.root, aPath) with
-    | None -> Option.None
+    | None -> None
     | Some(a) ->
       match operandsOf(st.reg, a) with
       | Some(ops) ->
@@ -2362,17 +2371,17 @@ let ungroupLeft(st: State): Option<State> =
               let newA = Node.setField(a, ops.right, Field.One(rLeft))
               let rotated = Node.setField(r, rOps.left, Field.One(Slot.Filled(newA)))
               let st1 = commit(st, [ Edit.Replace(aPath, Slot.Filled(rotated)) ], st.caret)
-              Option.Some({ st1 with caret = navCaretFor(st1.root, aPath) })
-            | _ -> Option.None
-          | None -> Option.None
-        | _ -> Option.None
-      | _ -> Option.None
+              Some({ st1 with caret = navCaretFor(st1.root, aPath) })
+            | _ -> None
+          | None -> None
+        | _ -> None
+      | _ -> None
 
 
 /// The enclosing interpolated string and the segment index the caret is under, if any. Handles both being
 /// directly in a text segment and being down inside an interpolation's expression.
 let enclosingStringSeg(reg: Registry, root: Slot, path: Path): Option<(Path * Int64)> =
-  let (_, found) = Stdlib.List.fold(path, (0, Option.None), fun(acc, step) ->
+  let (_, found) = Stdlib.List.fold(path, (0, None), fun(acc, step) ->
     let (idx, best) = acc
     match step with
     // The slot NAME comes off the spec too, not just the kind: a DSL that calls its parts `pieces` is
@@ -2382,11 +2391,7 @@ let enclosingStringSeg(reg: Registry, root: Slot, path: Path): Option<(Path * In
       match nodeAtPath(root, prefix) with
       | Some(n) ->
         match segmentsOf(reg, n) with
-        | Some(seg) ->
-          if seg.slot == slot then
-            (idx + 1, Option.Some((prefix, i)))
-          else
-            (idx + 1, best)
+        | Some(seg) -> if seg.slot == slot then (idx + 1, Some((prefix, i))) else (idx + 1, best)
         | None -> (idx + 1, best)
       | None -> (idx + 1, best)
     | _ -> (idx + 1, best))
@@ -2400,16 +2405,16 @@ let enclosingStringSeg(reg: Registry, root: Slot, path: Path): Option<(Path * In
 let handleStringI(st: State, c: String): Option<State> =
   let caret = st.caret
   match enclosingStringSeg(st.reg, st.root, caret.node) with
-  | None -> Option.None
+  | None -> None
   | Some((ePath, i)) ->
     match nodeAtPath(st.root, ePath) with
-    | None -> Option.None
+    | None -> None
     | Some(eNode) ->
       // Every name below comes off the spec. Each one used to be a literal here, which meant a DSL could
       // declare its content segmented and still only work if it happened to call its parts `segments`,
       // its text `text` and its hole `expr`.
       match segmentsOf(st.reg, eNode) with
-      | None -> Option.None
+      | None -> None
       | Some(seg) ->
         let segType =
           Node.itemExpect(eNode, seg.slot)
@@ -2422,7 +2427,7 @@ let handleStringI(st: State, c: String): Option<State> =
         let directText =
           match caret.part with
           | InText(slot) ->
-            slot == seg.textSlot && Path.last(caret.node) == Option.Some(Step.Item(seg.slot, i))
+            slot == seg.textSlot && Path.last(caret.node) == Some(Step.Item(seg.slot, i))
           | _ -> false
 
         let segNode =
@@ -2441,9 +2446,9 @@ let handleStringI(st: State, c: String): Option<State> =
 
           let onlySeg = Stdlib.List.length(Node.items(eNode, seg.slot)) == 1
           if text == "" && onlySeg && caret.offset == 0 then
-            Option.Some(st)
+            Some(st)
           else
-            Option.Some({ st with caret = Caret.afterNode(ePath) })
+            Some({ st with caret = Caret.afterNode(ePath) })
         else if c == st.reg.syntax.interpolationOpen && directText then
           let segPath = Path.item(ePath, seg.slot, i)
           let text =
@@ -2470,7 +2475,7 @@ let handleStringI(st: State, c: String): Option<State> =
                 Edit.InsertItem(ePath, seg.slot, i + 2, Slot.Filled(tail)) ],
               caret)
 
-          Option.Some(
+          Some(
             { st1 with caret = Caret.inSlot(Path.item(ePath, seg.slot, i + 1), seg.holeSlot, 0) })
         else if
           c == st.reg.syntax.interpolationClose
@@ -2489,13 +2494,13 @@ let handleStringI(st: State, c: String): Option<State> =
             // left `name` an unresolved partial the caret had already left behind, and the whole document
             // refused to lower -- while the same string without the closing `}` lowered fine.
             let settled = resolvePartial(st) |> Stdlib.Option.withDefault(st)
-            Option.Some(
+            Some(
               { settled with
                   caret = Caret.inText(Path.item(ePath, seg.slot, i + 1), seg.textSlot, 0) })
           else
-            Option.None
+            None
         else
-          Option.None
+          None
 
 
 let typeOne(st: State, c: String): State =
@@ -3046,11 +3051,11 @@ let openItemsAfterSettle(st: State, sp: Path, c: String): Option<State> =
         let each = Node.itemExpect(rn, itemSlot) |> Stdlib.Option.withDefault(Expect.any("field"))
         let item = newItemForSlot(st, rn, itemSlot, each)
         let st1 = commit(st, [ Edit.InsertItem(sp, itemSlot, 0, item) ], st.caret)
-        Option.Some({ st1 with caret = firstEditableIn(Path.item(sp, itemSlot, 0), item) })
-      | None -> Option.None
+        Some({ st1 with caret = firstEditableIn(Path.item(sp, itemSlot, 0), item) })
+      | None -> None
     else
-      Option.None
-  | None -> Option.None
+      None
+  | None -> None
 
 
 let typeOneRaw(st: State, c: String): State =
@@ -3073,7 +3078,7 @@ let typeOneRaw(st: State, c: String): State =
       //
       // What stays in the kernel is what is true of any language: the list must be EMPTY (otherwise the
       // character means whatever it means after a filled list) and it must actually be a Many.
-      let openFields = if atEnd then opensItemSlot(st.reg, n, c) else Option.None
+      let openFields = if atEnd then opensItemSlot(st.reg, n, c) else None
       // Space at the end of a completed leaf means "done here" -> advance to the next hole, so you can type
       // `let x <space> 1 <space> body` close to writing it as text. A STRING body (slot "body") keeps its
       // spaces; everything else (names, digits, float parts) treats space as "next".
@@ -3244,10 +3249,7 @@ let typeOneRaw(st: State, c: String): State =
           // The closing quote is what ends a string, and it has its own rule. From after it the caret is
           // AfterNode and `"abc" + "def"` wraps exactly as it always did.
           let inString = slot == "body"
-          match if atEnd && Stdlib.Bool.not(inString) then
-                  wrapRuleFor(st.reg, n, c)
-                else
-                  Option.None with
+          match if atEnd && Stdlib.Bool.not(inString) then wrapRuleFor(st.reg, n, c) else None with
           // An infix operator wraps the node precedence says it should, not always the one under the caret.
           | Some(rule) -> applyWrap(st, caret, n, rule, c)
           | None ->
@@ -3294,8 +3296,7 @@ let typeOneRaw(st: State, c: String): State =
         // A rule that CONTINUES the node's text does not apply here: the caret is past the node, and the
         // character is the start of whatever comes next. `let a = 1 let b = ...` is where that showed.
         match wrapRuleFor(st.reg, n, c)
-              |> Stdlib.Option.andThen(fun r ->
-                if r.continuesText then Option.None else Option.Some(r)) with
+              |> Stdlib.Option.andThen(fun r -> if r.continuesText then None else Some(r)) with
         // Through `applyWrap`, so precedence picks WHAT gets wrapped. This branch used to wrap
         // `caret.node` itself, which is the node you are standing after and not always the one the
         // operator takes: after `x * 2 <space>`, a `+` wrapped just the `2` and gave `x * (2 + 3)`.
@@ -3340,7 +3341,7 @@ let typeOneRaw(st: State, c: String): State =
               | None -> false
 
             match if itemHasHoles(st, caret) || appliesHere then
-                    Option.None
+                    None
                   else
                     addSiblingNotPastAFullOne(st) with
             | Some(added) -> typeOne(added, c)
@@ -3455,7 +3456,7 @@ let typeOneRaw(st: State, c: String): State =
             | Some(Partial(t, _)) -> t
             | _ -> ""
 
-          let duplicatesNextKeyword = typedText != "" && nextKeyword(st) == Option.Some(typedText)
+          let duplicatesNextKeyword = typedText != "" && nextKeyword(st) == Some(typedText)
 
           // The LABEL this slot already carries, typed back. `Size {` arrives with `width` and `height`
           // written in it, so typing the printed `Size { width = 1 }` had the space commit the menu's best
@@ -3467,7 +3468,7 @@ let typeOneRaw(st: State, c: String): State =
           // local called `width` is a real thing to write and reads identically up to here; the NEXT key
           // says which was meant, `=` for the label (the rule in `typeOne`) and anything else for the
           // variable.
-          let duplicatesLabel = typedText != "" && labelForSlot(st, sp) == Option.Some(typedText)
+          let duplicatesLabel = typedText != "" && labelForSlot(st, sp) == Some(typedText)
 
           // The keyword that opens an optional slot of the construct you are standing in. `when` typed in a
           // match arm's right-hand side is the arm's guard, not a variable called `when`, and the arm's
@@ -3513,8 +3514,7 @@ let typeOneRaw(st: State, c: String): State =
             let cands = candidates(st) |> Stdlib.List.filter(fun c -> c.takesSpace)
             let exact =
               exactCandidate(st)
-              |> Stdlib.Option.andThen(fun c ->
-                if c.takesSpace then Option.Some(c) else Option.None)
+              |> Stdlib.Option.andThen(fun c -> if c.takesSpace then Some(c) else None)
 
             // A variable named EXACTLY what was typed outranks a keyword this is merely a prefix of.
             //
@@ -3556,7 +3556,7 @@ let typeOneRaw(st: State, c: String): State =
               // decision, and `l ` built a `let` where it used to leave `l` alone.
               let taken =
                 match exact with
-                | Some(c) -> Option.Some(c)
+                | Some(c) -> Some(c)
                 | None -> Stdlib.List.head(cands)
 
               match taken with
@@ -3618,7 +3618,7 @@ let typeChar(st: State, c: String): State =
   // Recorded AFTER the keystroke, because `commit` clears it: making the sibling that a lead punct starts
   // is a structural edit, and it would wipe the very fact the next character needs.
   if Stdlib.String.length(c) <= 1 then
-    { typeOne(st, c) with lastChar = Option.Some(c) }
+    { typeOne(st, c) with lastChar = Some(c) }
   else
     // A run of characters arrives as ONE key press: the reader coalesces fast typing (and pastes) into a
     // single event. The completion menu is a cache refreshed once per key press, so folding the run
@@ -3633,7 +3633,7 @@ let typeChar(st: State, c: String): State =
     Stdlib.List.fold(Stdlib.String.toList(c), st, fun(acc, g) ->
       let ch = Stdlib.display(g)
       let ready = if ch == " " then refreshMenu(acc) else acc
-      { typeOne(ready, ch) with lastChar = Option.Some(ch) })
+      { typeOne(ready, ch) with lastChar = Some(ch) })
 
 
 /// The text slot a leaf carries its content in, if it's the kind we can merge by concatenation: an int's
@@ -3641,7 +3641,7 @@ let typeChar(st: State, c: String): State =
 let mergeSlotOf(reg: Registry, n: Node): Option<String> =
   match Registry.find(reg, n.kind) with
   | Some(spec) -> spec.textSlot
-  | None -> Option.None
+  | None -> None
 
 
 let isIdentifierChar(c: String): Bool =
@@ -3730,7 +3730,7 @@ let keywordOpenedSlots(pieces: List<Piece>): List<(String * String)> =
 /// side, and it is the arm that has the guard.
 let opensKeywordSlot(st: State, sp: Path, typed: String): Option<(Path * String)> =
   if typed == "" then
-    Option.None
+    None
   else
     match Path.parent(sp) with
     | Some(parentPath) ->
@@ -3743,13 +3743,13 @@ let opensKeywordSlot(st: State, sp: Path, typed: String): Option<(Path * String)
             let (slot, word) = pair
             word == typed
             && Stdlib.List.isEmpty(Node.items(pn, slot))
-            && Path.last(sp) != Option.Some(Step.Into(slot)))
+            && Path.last(sp) != Some(Step.Into(slot)))
           |> Stdlib.Option.map(fun pair ->
             let (slot, _) = pair
             (parentPath, slot))
-        | None -> Option.None
-      | None -> Option.None
-    | None -> Option.None
+        | None -> None
+      | None -> None
+    | None -> None
 
 
 let textClassOf(reg: Registry, k: Kind, slot: String): Option<TextClass> =
@@ -3765,7 +3765,7 @@ let textClassOf(reg: Registry, k: Kind, slot: String): Option<TextClass> =
         c)
 
     match declared with
-    | Some(c) -> Option.Some(c)
+    | Some(c) -> Some(c)
     | None ->
       // A slot drawn with `NameText` is a name, and the spec said so by choosing that piece. An operator
       // is never part of one, so `Stdlib.printLine` then `+` used to give the single name
@@ -3775,10 +3775,10 @@ let textClassOf(reg: Registry, k: Kind, slot: String): Option<TextClass> =
       // Derived rather than repeated in each spec, because `NameText` already carries the fact. A DSL
       // that wants something else still says so with an explicit `textClasses` entry, which wins above.
       if drawsAsName(spec.pieces, slot) then
-        Option.Some(TextClass.Word(("<nameStart>", "<qualifiedName>")))
+        Some(TextClass.Word(("<nameStart>", "<qualifiedName>")))
       else
-        Option.None
-  | None -> Option.None
+        None
+  | None -> None
 
 
 /// Whether `t` is text this class allows.
@@ -3823,10 +3823,10 @@ let textSlotRejection(
   match textClassOf(reg, n.kind, slot) with
   | Some(cls) ->
     if textFits(reg, cls, next, true) then
-      Option.None
+      None
     else
       match cls with
-      | Chars(klass) -> Option.Some($"`{c}` isn't part of {classDescription(klass)}")
+      | Chars(klass) -> Some($"`{c}` isn't part of {classDescription(klass)}")
       // Which half turned it away decides what to say. A `(` is not a name character at all; a digit is
       // one, and is only wrong where it landed.
       | Word((firstKlass, restKlass)) ->
@@ -3836,14 +3836,14 @@ let textSlotRejection(
           | [] -> false
 
         if startsIt && Stdlib.Bool.not(charClassMatches(reg.syntax, firstKlass, c)) then
-          Option.Some($"{classDescription(firstKlass)} can't start with `{c}`")
+          Some($"{classDescription(firstKlass)} can't start with `{c}`")
         else
-          Option.Some($"`{c}` isn't part of {classDescription(restKlass)}")
+          Some($"`{c}` isn't part of {classDescription(restKlass)}")
       // A keyword slot stays a keyword the whole way in: `t`, `tr`, `tru`, `true` are all prefixes,
       // `trueL` is not. Typing a letter after `true` used to be accepted, and `fromDoc` then read the
       // result as `false` without a word.
-      | OneOf(words) -> Option.Some($"`{c}` doesn't make {Stdlib.String.join(words, " or ")}")
-  | None -> Option.None
+      | OneOf(words) -> Some($"`{c}` doesn't make {Stdlib.String.join(words, " or ")}")
+  | None -> None
 
 
 /// A mergeable operand contributes (kind, slot-name, text): a filled int/variable by its content, a
@@ -3853,14 +3853,10 @@ let operandMerge(reg: Registry, s: Slot): Option<(Option<Kind> * Option<String> 
   | Filled(n) ->
     match mergeSlotOf(reg, n) with
     | Some(sn) ->
-      Option.Some(
-        (
-          Option.Some(n.kind),
-          mergeSlotOf(reg, n),
-          Node.text(n, sn) |> Stdlib.Option.withDefault("")))
-    | None -> Option.None
-  | Partial(t, _) -> Option.Some((Option.None, Option.None, t))
-  | Empty(_) -> Option.None
+      Some((Some(n.kind), mergeSlotOf(reg, n), Node.text(n, sn) |> Stdlib.Option.withDefault("")))
+    | None -> None
+  | Partial(t, _) -> Some((None, None, t))
+  | Empty(_) -> None
 
 
 /// Whether concatenated text is a valid literal of this kind. Guards against merging `1` with a
@@ -3898,11 +3894,11 @@ let mergeSlots(reg: Registry, a: Slot, b: Slot): Option<(Node * Int64)> =
     | Some(k), Some(slotName) ->
       let joined = at_ + bt
       if kindsAgree && mergedTextValid(reg, k, slotName, joined) then
-        Option.Some((Node.make(k, [ (slotName, Field.Text(joined)) ]), Stdlib.String.length(at_)))
+        Some((Node.make(k, [ (slotName, Field.Text(joined)) ]), Stdlib.String.length(at_)))
       else
-        Option.None
-    | _ -> Option.None
-  | _ -> Option.None
+        None
+    | _ -> None
+  | _ -> None
 
 
 let collapseInfix(st: State, p: Path, n: Node): State =
@@ -3953,8 +3949,8 @@ let constructTargetSlot(reg: Registry, n: Node): Option<Slot> =
   | Some(spec) ->
     match spec.collapsesTo with
     | Some(slot) -> Node.slot(n, slot)
-    | None -> Option.None
-  | None -> Option.None
+    | None -> None
+  | None -> None
 
 
 /// Nothing has been typed anywhere in this node: every slot is a hole (or a structural child that is itself
@@ -4005,7 +4001,7 @@ let collapsesToHole(n: Node): Bool =
 let tryCollapseConstruct(st: State): Option<State> =
   let caret = st.caret
   if caret.offset != 0 then
-    Option.None
+    None
   else
     match nodeAtPath(st.root, caret.node) with
     | Some(n) ->
@@ -4015,9 +4011,9 @@ let tryCollapseConstruct(st: State): Option<State> =
       | Some(target) ->
         if atStart then
           let st1 = commit(st, [ Edit.Replace(caret.node, target) ], caret)
-          Option.Some({ st1 with caret = navCaretFor(st1.root, caret.node), mode = Mode.Insert })
+          Some({ st1 with caret = navCaretFor(st1.root, caret.node), mode = Mode.Insert })
         else
-          Option.None
+          None
       | None ->
         // No survivor to collapse to, but an empty collection still has to go somewhere: back to the
         // hole it came from.
@@ -4028,10 +4024,10 @@ let tryCollapseConstruct(st: State): Option<State> =
               [ Edit.Replace(caret.node, Slot.Empty(expectForSlot(st, caret.node))) ],
               caret)
 
-          Option.Some({ st1 with caret = navCaretFor(st1.root, caret.node), mode = Mode.Insert })
+          Some({ st1 with caret = navCaretFor(st1.root, caret.node), mode = Mode.Insert })
         else
-          Option.None
-    | None -> Option.None
+          None
+    | None -> None
 
 
 /// Backspace at the start of a list/tuple element deletes the separator before it, merging the two
@@ -4040,12 +4036,12 @@ let tryCollapseConstruct(st: State): Option<State> =
 let tryMergeListItems(st: State): Option<State> =
   let caret = st.caret
   if caret.offset != 0 then
-    Option.None
+    None
   else
     match Path.last(caret.node) with
     | Some(Item(slot, i)) ->
       if i <= 0 then
-        Option.None
+        None
       else
         match Path.parent(caret.node) with
         | Some(parentPath) ->
@@ -4062,7 +4058,7 @@ let tryMergeListItems(st: State): Option<State> =
               | Some(cl) -> cl.slot == slot && Stdlib.Bool.not(cl.soloIsGroup)
               | None -> false
 
-            match if mergesByConcat then Node.field(parent, slot) else Option.None with
+            match if mergesByConcat then Node.field(parent, slot) else None with
             | Some(Many(items, _)) ->
               // Only from the very start of item i, and only if it and its neighbour actually fuse.
               let atStart =
@@ -4073,7 +4069,7 @@ let tryMergeListItems(st: State): Option<State> =
               match Stdlib.List.getAt(items, i - 1), Stdlib.List.getAt(items, i) with
               | Some(prev), Some(cur) ->
                 if Stdlib.Bool.not(atStart) then
-                  Option.None
+                  None
                 else
                   match mergeSlots(st.reg, prev, cur) with
                   | Some((merged, off)) ->
@@ -4086,13 +4082,13 @@ let tryMergeListItems(st: State): Option<State> =
                           Edit.RemoveItem(parentPath, slot, i) ],
                         caret)
 
-                    Option.Some({ st1 with caret = Caret.inText(prevPath, sn, off) })
-                  | None -> Option.None
-              | _ -> Option.None
-            | _ -> Option.None
-          | None -> Option.None
-        | None -> Option.None
-    | _ -> Option.None
+                    Some({ st1 with caret = Caret.inText(prevPath, sn, off) })
+                  | None -> None
+              | _ -> None
+            | _ -> None
+          | None -> None
+        | None -> None
+    | _ -> None
 
 
 /// Backspace on the empty trailing hole of a binary construct collapses it to its primary operand: an
@@ -4104,7 +4100,7 @@ let tryMergeListItems(st: State): Option<State> =
 let tryCollapseBinary(st: State): Option<State> =
   let caret = st.caret
   if caret.offset != 0 then
-    Option.None
+    None
   else
     match nodeAtPath(st.root, caret.node) with
     | Some(n) ->
@@ -4125,8 +4121,8 @@ let tryCollapseBinary(st: State): Option<State> =
             | Some(kn) -> lastEditable(caret.node, kn)
             | None -> navCaretFor(st1.root, caret.node)
 
-          Option.Some({ st1 with caret = caret2, mode = Mode.Insert })
-        | None -> Option.None
+          Some({ st1 with caret = caret2, mode = Mode.Insert })
+        | None -> None
 
       // A `Many` trigger fires only when it holds exactly ONE item and that item is empty, which is what
       // a fresh pipe stage looks like. Emptying the last of several steps is a step being deleted, not
@@ -4147,9 +4143,9 @@ let tryCollapseBinary(st: State): Option<State> =
         if onEmptySlot(trigger) || onEmptyItems(trigger) then
           collapseTo(survivor)
         else
-          Option.None
-      | None -> Option.None
-    | None -> Option.None
+          None
+      | None -> None
+    | None -> None
 
 
 /// Backspace in an empty `${}` interpolation removes it and merges the text segments on either side back
@@ -4163,18 +4159,18 @@ let tryCollapseInterp(st: State): Option<State> =
         | _ -> false)
 
   if Stdlib.Bool.not(inEmptyExpr) then
-    Option.None
+    None
   else
     match enclosingStringSeg(st.reg, st.root, caret.node) with
-    | None -> Option.None
+    | None -> None
     | Some((ePath, i)) ->
       if i < 1 then
-        Option.None
+        None
       else
         match nodeAtPath(st.root, ePath) with
         | Some(eNode) ->
           match segmentsOf(st.reg, eNode) with
-          | None -> Option.None
+          | None -> None
           | Some(seg) ->
             let segs = Node.items(eNode, seg.slot)
             let segAt(j: Int64): Option<Node> =
@@ -4206,13 +4202,13 @@ let tryCollapseInterp(st: State): Option<State> =
                     Edit.RemoveItem(ePath, seg.slot, i) ],
                   caret)
 
-              Option.Some(
+              Some(
                 { st1 with
                     caret = Caret.inText(prevPath, seg.textSlot, Stdlib.String.length(before))
                     mode = Mode.Insert })
             else
-              Option.None
-        | None -> Option.None
+              None
+        | None -> None
 
 
 let backspace(st: State): State =
@@ -4509,7 +4505,7 @@ let exactCandidate(st: State): Option<Candidate> =
     |> Stdlib.List.findFirst(fun c ->
       let l = Stdlib.String.toLowercase(c.label)
       l == t || Stdlib.String.endsWith(t, "." + l))
-  | _ -> Option.None
+  | _ -> None
 
 
 /// Is the caret on a partial (text typed but not resolved)? Tab commits a candidate only here; on a
@@ -4633,8 +4629,8 @@ let offeredCandidates(st: State): List<Candidate> =
         |> Stdlib.List.filterMap(fun o ->
           let (segs, cs) = o
           match segs with
-          | [first, ...rest] -> if first == slot then Option.Some((rest, cs)) else Option.None
-          | [] -> Option.None)
+          | [first, ...rest] -> if first == slot then Some((rest, cs)) else None
+          | [] -> None)
 
       let stillPending =
         advanced
@@ -4646,7 +4642,7 @@ let offeredCandidates(st: State): List<Candidate> =
         advanced
         |> Stdlib.List.filterMap(fun o ->
           let (segs, cs) = o
-          if Stdlib.List.isEmpty(segs) then Option.Some(cs) else Option.None)
+          if Stdlib.List.isEmpty(segs) then Some(cs) else None)
         |> Stdlib.List.flatten
 
       match Node.slotAt(n, stp) with
@@ -4672,7 +4668,7 @@ let offeredCandidates(st: State): List<Candidate> =
       pending
       |> Stdlib.List.filterMap(fun o ->
         let (segs, cs) = o
-        if segs == [ slotName ] then Option.Some(cs) else Option.None)
+        if segs == [ slotName ] then Some(cs) else None)
       |> Stdlib.List.flatten
 
     let own =
@@ -4714,7 +4710,7 @@ let scopeCandidates(st: State, e: Expect, typed: String): List<Candidate> =
 let selectedCandidate(st: State): Option<Candidate> =
   let cs = candidates(st)
   match cs with
-  | [] -> Option.None
+  | [] -> None
   | _ ->
     // Negative is "nothing chosen", which is what a blank starts as, so nothing can be committed by
     // accident before you have said anything.
@@ -4725,8 +4721,8 @@ let selectedCandidate(st: State): Option<Candidate> =
     // taking the first has been the behaviour and is pinned. The generic menu is what must not presume.
     if st.completionIndex < 0 then
       match Stdlib.List.head(cs) with
-      | Some(c) -> if c.fromContext then Option.Some(c) else Option.None
-      | None -> Option.None
+      | Some(c) -> if c.fromContext then Some(c) else None
+      | None -> None
     else
       Stdlib.List.getAt(cs, Stdlib.clamp(st.completionIndex, 0, Stdlib.List.length(cs) - 1))
 
@@ -4762,7 +4758,7 @@ let isIdentChar(c: String): Bool =
 /// to the end of the new node's text.
 let resolvePartial(st: State): Option<State> =
   match Caret.slotPath(st.caret) with
-  | None -> Option.None
+  | None -> None
   | Some(sp) ->
     match slotAtPath(st.root, sp) with
     | Some(Partial(typed, was)) ->
@@ -4804,19 +4800,18 @@ let resolvePartial(st: State): Option<State> =
         // hole. Two ways to settle the same name, two different landings, and only one construct in the
         // language has enough holes to tell them apart.
         match exactCandidate(st)
-              |> Stdlib.Option.andThen(fun c ->
-                if c.takesSpace then Option.Some(c) else Option.None) with
+              |> Stdlib.Option.andThen(fun c -> if c.takesSpace then Some(c) else None) with
         | Some(c) ->
           let st1 = commit(st, [ Edit.Replace(sp, Slot.Filled(c.node)) ], st.caret)
-          Option.Some({ st1 with caret = landAfterCommit(sp, c.node) })
+          Some({ st1 with caret = landAfterCommit(sp, c.node) })
         | None ->
           match spec.resolve(typed) with
           | Some(n) ->
             let st1 = commit(st, [ Edit.Replace(sp, Slot.Filled(n)) ], st.caret)
-            Option.Some({ st1 with caret = landAfterCommit(sp, n) })
-          | None -> Option.None
-      | None -> Option.None
-    | _ -> Option.None
+            Some({ st1 with caret = landAfterCommit(sp, n) })
+          | None -> None
+      | None -> None
+    | _ -> None
 
 
 /// Replace the partial under the caret with the selected candidate.
@@ -4890,20 +4885,20 @@ let cycleCandidate(st: State, delta: Int64): State =
 /// Enter-to-add: from a match arm's body it finds the `cases` list; from a list element it finds the list.
 let enclosingListItem(c: Caret): Option<(Path * String * Int64)> =
   match c.part with
-  | InItem(slot, i) -> Option.Some((c.node, slot, i))
+  | InItem(slot, i) -> Some((c.node, slot, i))
   | _ ->
     // The last `Item` step in the caret's node path is the nearest enclosing list element.
-    let (_, found) = Stdlib.List.fold(c.node, (0, Option.None), fun(acc, step) ->
+    let (_, found) = Stdlib.List.fold(c.node, (0, None), fun(acc, step) ->
       let (idx, best) = acc
       match step with
-      | Item(slot, i) -> (idx + 1, Option.Some((idx, slot, i)))
+      | Item(slot, i) -> (idx + 1, Some((idx, slot, i)))
       | Into(_) -> (idx + 1, best))
 
     match found with
     | Some((atIdx, slot, i)) ->
       let parentPath = Stdlib.List.take(c.node, atIdx)
-      Option.Some((parentPath, slot, i))
-    | None -> Option.None
+      Some((parentPath, slot, i))
+    | None -> None
 
 
 /// EVERY enclosing list item, nearest first. A node can be inside several: a field of a case of an enum,
@@ -4995,10 +4990,10 @@ let leadPunctOf(st: State, parent: Node, slot: String): Option<String> =
   let fromSpec(spec: Option<Spec>): Option<String> =
     match spec with
     | Some(sp) -> Project.itemLeadPunct(sp.pieces, slot)
-    | None -> Option.None
+    | None -> None
 
   match fromSpec(Registry.findExact(st.reg, parent.kind)) with
-  | Some(p) -> Option.Some(p)
+  | Some(p) -> Some(p)
   | None -> fromSpec(Registry.findTypeLevel(st.reg, parent.kind))
 
 
@@ -5007,10 +5002,10 @@ let slotLeadPunctOf(st: State, parent: Node, slot: String): Option<String> =
   let fromSpec(spec: Option<Spec>): Option<String> =
     match spec with
     | Some(sp) -> Project.slotLeadPunct(sp.pieces, slot)
-    | None -> Option.None
+    | None -> None
 
   match fromSpec(Registry.findExact(st.reg, parent.kind)) with
-  | Some(p) -> Option.Some(p)
+  | Some(p) -> Some(p)
   | None -> fromSpec(Registry.findTypeLevel(st.reg, parent.kind))
 
 
@@ -5083,7 +5078,7 @@ let lastNodePathUnder(root: Slot, itemPath: Path): Option<Path> =
     nodePaths(s)
     |> Stdlib.List.map(fun p -> Stdlib.List.concat(itemPath, p))
     |> Stdlib.List.last
-  | None -> Option.None
+  | None -> None
 
 
 /// Typing a list's lead punctuation AGAIN, in the fresh empty item it just made, means the OPERATOR was
@@ -5104,7 +5099,7 @@ let statementPipeRevision(st: State, c: String): Option<State> =
   match st.caret.part with
   | InSlot(slot) ->
     if st.caret.offset != 0 then
-      Option.None
+      None
     else
       match nodeAtPath(st.root, st.caret.node) with
       | Some(n) ->
@@ -5115,18 +5110,18 @@ let statementPipeRevision(st: State, c: String): Option<State> =
           let fromSpec(spec: Option<Spec>): Option<(String * String)> =
             match spec with
             | Some(sp) -> sp.sequence
-            | None -> Option.None
+            | None -> None
 
           match fromSpec(Registry.findExact(st.reg, n.kind)) with
-          | Some(p) -> Option.Some(p)
+          | Some(p) -> Some(p)
           | None -> fromSpec(Registry.findTypeLevel(st.reg, n.kind))
 
         match seq with
-        | None -> Option.None
+        | None -> None
         | Some(pair) ->
           let (beforeSlot, nextSlot) = pair
           if slot != nextSlot then
-            Option.None
+            None
           else
             match Node.slot(n, nextSlot), Node.slot(n, beforeSlot) with
             | Some(Empty(_)), Some(Filled(firstNode)) ->
@@ -5136,11 +5131,11 @@ let statementPipeRevision(st: State, c: String): Option<State> =
                 let st1 =
                   commit(st, [ Edit.Replace(st.caret.node, Slot.Filled(wrapped)) ], st.caret)
 
-                Option.Some({ st1 with caret = landAfterCommit(st.caret.node, wrapped) })
-              | None -> Option.None
-            | _ -> Option.None
-      | None -> Option.None
-  | _ -> Option.None
+                Some({ st1 with caret = landAfterCommit(st.caret.node, wrapped) })
+              | None -> None
+            | _ -> None
+      | None -> None
+  | _ -> None
 
 
 /// A list whose items are led by an OPERATOR punct -- a match's arms are led by `|` -- reads an operator
@@ -5169,7 +5164,7 @@ let statementPipeRevision(st: State, c: String): Option<State> =
 /// trigger on, and a colon typed into a filled tuple is refused as it always was.
 let paramFromTupleRevision(st: State, c: String): Option<State> =
   if c != ":" then
-    Option.None
+    None
   else
     // The caret is somewhere inside the return slot's tuple. Walk to the tuple and to the function.
     let caret = st.caret
@@ -5242,18 +5237,17 @@ let paramFromTupleRevision(st: State, c: String): Option<State> =
               | None -> fnNode
 
             let st2 = commit(st1, [ Edit.Replace(fnPath, Slot.Filled(withParams)) ], caret)
-            Option.Some(
-              { st2 with caret = Caret.inSlot(Path.item(fnPath, "params", idx), "type", 0) })
+            Some({ st2 with caret = Caret.inSlot(Path.item(fnPath, "params", idx), "type", 0) })
           else
-            Option.None
-        | _ -> Option.None
-      | _ -> Option.None
-    | _ -> Option.None
+            None
+        | _ -> None
+      | _ -> None
+    | _ -> None
 
 
 let leadPunctRevision(st: State, c: String): Option<State> =
   if inContentText(st) then
-    Option.None
+    None
   else
     match enclosingListItem(st.caret) with
     | Some((parentPath, slot, i)) ->
@@ -5282,7 +5276,7 @@ let leadPunctRevision(st: State, c: String): Option<State> =
         // the first half of an `||`. So `match n with` and three arms typed the way the printer writes them
         // failed from the second arm on -- and so did the `x || y` this rule exists for, since its `|` never
         // survived either.
-        let followsTheLeadPunct = st.lastChar == Option.Some(lead)
+        let followsTheLeadPunct = st.lastChar == Some(lead)
 
         // Not "and the fresh item is the LAST one", which is what this used to say. An arm typed at the end
         // of the FINAL arm appends, and the revision fired; the same keys at the end of any EARLIER arm
@@ -5320,21 +5314,21 @@ let leadPunctRevision(st: State, c: String): Option<State> =
                     st.caret)
 
                 if rule.opSlot == "" then
-                  Option.Some(typeOne({ st1 with caret = landAfterCommit(targetPath, wrapped) }, c))
+                  Some(typeOne({ st1 with caret = landAfterCommit(targetPath, wrapped) }, c))
                 else
                   let opLen =
                     Node.text(wrapped, rule.opSlot)
                     |> Stdlib.Option.withDefault("")
                     |> Stdlib.String.length
 
-                  Option.Some({ st1 with caret = Caret.inText(targetPath, rule.opSlot, opLen) })
-              | None -> Option.None
-            | None -> Option.None
-          | None -> Option.None
+                  Some({ st1 with caret = Caret.inText(targetPath, rule.opSlot, opLen) })
+              | None -> None
+            | None -> None
+          | None -> None
         else
-          Option.None
-      | None -> Option.None
-    | None -> Option.None
+          None
+      | None -> None
+    | None -> None
 
 
 /// The whole expression that ENDS where the caret is.
@@ -5412,11 +5406,11 @@ let slotRefusesSequence(st: State, p: Path): Bool =
 /// does nothing.
 let sequenceHere(st: State): Option<State> =
   if Stdlib.Bool.not(Stdlib.List.isEmpty(blanks(st.root))) then
-    Option.None
+    None
   else
     let targetPath = statementTarget(st, st.caret.node)
     if slotRefusesSequence(st, targetPath) then
-      Option.None
+      None
     else
       match nodeAtPath(st.root, targetPath) with
       | Some(target) ->
@@ -5424,9 +5418,9 @@ let sequenceHere(st: State): Option<State> =
         | Some(rule) ->
           let wrapped = rule.wrap(target, "\n")
           let st1 = commit(st, [ Edit.Replace(targetPath, Slot.Filled(wrapped)) ], st.caret)
-          Option.Some({ st1 with caret = landAfterCommit(targetPath, wrapped) })
-        | None -> Option.None
-      | None -> Option.None
+          Some({ st1 with caret = landAfterCommit(targetPath, wrapped) })
+        | None -> None
+      | None -> None
 
 
 /// Typing that character at the end of a finished item starts the next one.
@@ -5440,7 +5434,7 @@ let sequenceHere(st: State): Option<State> =
 /// type a name you have not settled and it is a PARTIAL, whose caret is in the slot rather than any text.
 let atEndOfItem(st: State, parentPath: Path, slot: String, i: Int64): Bool =
   let lastPath = lastNodePathUnder(st.root, Path.item(parentPath, slot, i))
-  let onLastNode = lastPath == Option.Some(st.caret.node)
+  let onLastNode = lastPath == Some(st.caret.node)
   // Being AFTER a container is being after everything in it.
   let afterLastNode =
     match lastPath with
@@ -5474,10 +5468,10 @@ let sepPunctOf(st: State, parent: Node, slot: String): Option<String> =
   let fromSpec(spec: Option<Spec>): Option<String> =
     match spec with
     | Some(sp) -> Project.itemSepPunct(sp.pieces, slot)
-    | None -> Option.None
+    | None -> None
 
   match fromSpec(Registry.findExact(st.reg, parent.kind)) with
-  | Some(p) -> Option.Some(p)
+  | Some(p) -> Some(p)
   | None -> fromSpec(Registry.findTypeLevel(st.reg, parent.kind))
 
 
@@ -5580,7 +5574,7 @@ let itemHasHoles(st: State, c: Caret): Bool =
 /// there, which is the case the commit path cannot see.
 let addSiblingOnEnter(st: State): Option<State> =
   if inArgSlotsList(st, st.caret) || itemIsBlank(st, st.caret) then
-    Option.None
+    None
   else
     addSibling(st)
 
@@ -5590,17 +5584,17 @@ let segmentsOf(reg: Registry, n: Node): Option<Segments> =
   let fromSpec(spec: Option<Spec>): Option<Segments> =
     match spec with
     | Some(sp) -> sp.segments
-    | None -> Option.None
+    | None -> None
 
   match fromSpec(Registry.findExact(reg, n.kind)) with
-  | Some(p) -> Option.Some(p)
+  | Some(p) -> Some(p)
   | None -> fromSpec(Registry.findTypeLevel(reg, n.kind))
 
 
 /// Is `n` the literal-TEXT part of the segmented construct `parent`, rather than an embedded hole?
 let isTextSegment(reg: Registry, parent: Node, n: Node): Bool =
   match segmentsOf(reg, parent) with
-  | Some(seg) -> n.kind.case == Option.Some(seg.textCase)
+  | Some(seg) -> n.kind.case == Some(seg.textCase)
   | None -> false
 
 
@@ -5620,7 +5614,7 @@ let punctToNextSlot(st: State, c: String): Bool =
       match Registry.find(st.reg, n.kind) with
       | Some(spec) ->
         match Project.nextChildSlotAfter(spec.pieces, slot) with
-        | Some(next) -> Project.slotLeadPunct(spec.pieces, next) == Option.Some(c)
+        | Some(next) -> Project.slotLeadPunct(spec.pieces, next) == Some(c)
         | None -> false
       | None -> false
     | None -> false
@@ -5641,7 +5635,7 @@ let punctBeforeMySlot(st: State, c: String): Bool =
     match nodeAtPath(st.root, st.caret.node) with
     | Some(n) ->
       match Registry.find(st.reg, n.kind) with
-      | Some(spec) -> Project.slotLeadPunct(spec.pieces, slot) == Option.Some(c)
+      | Some(spec) -> Project.slotLeadPunct(spec.pieces, slot) == Some(c)
       | None -> false
     | None -> false
 
@@ -5672,31 +5666,31 @@ let labelForSlot(st: State, sp: Path): Option<String> =
       let fromSpec(spec: Option<Spec>): Option<String> =
         match spec with
         | Some(sp2) -> Project.labelTextSlot(sp2.pieces, valueSlot)
-        | None -> Option.None
+        | None -> None
 
       (match fromSpec(Registry.findExact(st.reg, parent.kind)) with
-       | Some(ns) -> Option.Some(ns)
+       | Some(ns) -> Some(ns)
        | None -> fromSpec(Registry.findTypeLevel(st.reg, parent.kind)))
       |> Stdlib.Option.andThen(fun ns -> Node.text(parent, ns))
-      |> Stdlib.Option.andThen(fun t -> if t == "" then Option.None else Option.Some(t))
-    | None -> Option.None
-  | _ -> Option.None
+      |> Stdlib.Option.andThen(fun t -> if t == "" then None else Some(t))
+    | None -> None
+  | _ -> None
 
 
 /// The bare text sitting in a slot: what is still being typed, or the content of a leaf that settled.
 let slotLeafText(st: State, sp: Path): Option<String> =
   match slotAtPath(st.root, sp) with
-  | Some(Partial(t, _)) -> Option.Some(t)
+  | Some(Partial(t, _)) -> Some(t)
   | Some(Filled(n)) -> mergeSlotOf(st.reg, n) |> Stdlib.Option.andThen(fun ms -> Node.text(n, ms))
-  | _ -> Option.None
+  | _ -> None
 
 
 /// The slot the caret is working in, whether it is standing in one, typing in a leaf inside one, or
 /// sitting just after it. `Caret.slotPath` only answers the first.
 let caretSlotPath(c: Caret): Option<Path> =
   match c.part with
-  | AfterNode -> Option.Some(c.node)
-  | InText(_) -> Option.Some(c.node)
+  | AfterNode -> Some(c.node)
+  | InText(_) -> Some(c.node)
   | _ -> Caret.slotPath(c)
 
 
@@ -5707,7 +5701,7 @@ let itemSepBeforeMe(st: State, c: String): Bool =
   match Stdlib.List.head(enclosingListItems(st.caret)) with
   | Some((parentPath, slot, _)) ->
     match nodeAtPath(st.root, parentPath) with
-    | Some(parent) -> sepPunctOf(st, parent, slot) == Option.Some(c)
+    | Some(parent) -> sepPunctOf(st, parent, slot) == Some(c)
     | None -> false
   | None -> false
 
@@ -5723,7 +5717,7 @@ let sepPunctSibling(st: State, c: String): Option<State> =
     let (parentPath, slot, i) = entry
     match nodeAtPath(st.root, parentPath) with
     | Some(parent) ->
-      sepPunctOf(st, parent, slot) == Option.Some(c) && atEndOfItem(st, parentPath, slot, i)
+      sepPunctOf(st, parent, slot) == Some(c) && atEndOfItem(st, parentPath, slot, i)
     | None -> false)
   |> Stdlib.List.head
   |> Stdlib.Option.andThen(fun entry ->
@@ -5746,7 +5740,7 @@ let sepPunctSibling(st: State, c: String): Option<State> =
       | Some(Filled(child)) ->
         // To the next HOLE in it, not its first editable text: a record field's first editable is its NAME,
         // which is already written, so `;` landed the caret in `height` and typing put digits in the name.
-        Option.Some({ st with caret = landAfterCommit(Path.item(parentPath, slot, i + 1), child) })
+        Some({ st with caret = landAfterCommit(Path.item(parentPath, slot, i + 1), child) })
       | _ -> addSiblingAt(st, parentPath, slot, i)
     else
       addSiblingAt(st, parentPath, slot, i))
@@ -5808,13 +5802,12 @@ let addSiblingAt(st: State, parentPath: Path, slot: String, i: Int64): Option<St
         | None -> false
 
       if capped then
-        Option.None
+        None
       else
         // If the next element is already an empty hole (e.g. a tuple's second slot), move to it rather
         // than inserting a new one. Otherwise add a sibling after this one.
         match Stdlib.List.getAt(items, i + 1) with
-        | Some(Empty(_)) ->
-          Option.Some({ st with caret = Caret.inItem(parentPath, slot, i + 1, 0) })
+        | Some(Empty(_)) -> Some({ st with caret = Caret.inItem(parentPath, slot, i + 1, 0) })
         | _ ->
           let item = newItemForSlot(st, n, slot, each)
           let st1 = commit(st, [ Edit.InsertItem(parentPath, slot, i + 1, item) ], st.caret)
@@ -5823,9 +5816,9 @@ let addSiblingAt(st: State, parentPath: Path, slot: String, i: Int64): Option<St
             | Filled(child) -> firstEditable(Path.item(parentPath, slot, i + 1), child)
             | _ -> Caret.inItem(parentPath, slot, i + 1, 0)
 
-          Option.Some({ st1 with caret = caret })
-    | _ -> Option.None
-  | None -> Option.None
+          Some({ st1 with caret = caret })
+    | _ -> None
+  | None -> None
 
 
 /// Start the next item in the nearest list that will take one.
@@ -5836,7 +5829,7 @@ let addSiblingAt(st: State, parentPath: Path, slot: String, i: Int64): Option<St
 /// Stopping there meant Enter opened a statement inside the arm rather than starting the next arm.
 let addSibling(st: State): Option<State> =
   enclosingListItems(st.caret)
-  |> Stdlib.List.fold(Option.None, fun(acc, entry) ->
+  |> Stdlib.List.fold(None, fun(acc, entry) ->
     match acc with
     | Some(_) -> acc
     | None ->
@@ -5880,7 +5873,7 @@ let addSiblingRefusal(st: State): String =
 /// keystroke arriving somewhere it had never arrived before.
 let addSiblingNotPastAFullOne(st: State): Option<State> =
   enclosingListItems(st.caret)
-  |> Stdlib.List.fold((false, Option.None), fun(acc, entry) ->
+  |> Stdlib.List.fold((false, None), fun(acc, entry) ->
     let (stopped, found) = acc
     if stopped then
       acc
@@ -5890,8 +5883,8 @@ let addSiblingNotPastAFullOne(st: State): Option<State> =
       | None ->
         let (parentPath, slot, i) = entry
         match addSiblingAt(st, parentPath, slot, i) with
-        | Some(next) -> (true, Option.Some(next))
-        | None -> (listIsFull(st, parentPath, slot), Option.None))
+        | Some(next) -> (true, Some(next))
+        | None -> (listIsFull(st, parentPath, slot), None))
   |> (fun r ->
         let (_stopped, found) = r
         found)
@@ -6252,7 +6245,7 @@ let onKeyPalette(st: State, kp: Stdlib.Cli.UI.Widget.KeyPress): Outcome =
 /// has been bound.
 let commandForKey(st: State, ch: String): Option<Command> =
   if ch == "" || ch == ":" then
-    Option.None
+    None
   else
     st.reg.keymap
     |> Stdlib.List.findFirst(fun b -> b.key == ch)
@@ -6330,11 +6323,11 @@ let onKeyNav(st: State, kp: Stdlib.Cli.UI.Widget.KeyPress): Outcome =
         // keymap is a bigger change than it reads like.
         let bound =
           match actionForKey(st, ch) with
-          | Some(a) -> Option.Some(applyAction(st, a))
+          | Some(a) -> Some(applyAction(st, a))
           | None ->
             match commandForKey(st, ch) with
-            | Some(c) -> Option.Some(runCommand(st, c))
-            | None -> Option.None
+            | Some(c) -> Some(runCommand(st, c))
+            | None -> None
 
         match bound with
         | Some(s2) -> handled(s2)
@@ -6476,7 +6469,7 @@ let onKeyNavRun(st: State, kp: Stdlib.Cli.UI.Widget.KeyPress, run: String): Outc
     match o with
     | Emitted(_, _) -> acc
     | _ ->
-      let one = Stdlib.Cli.UI.Widget.press(kp.key, kp.modifiers, Option.Some(Stdlib.display(g)))
+      let one = Stdlib.Cli.UI.Widget.press(kp.key, kp.modifiers, Some(Stdlib.display(g)))
       match onKeyNav(s, one) with
       | Handled(s2) -> (s2, Stdlib.Cli.UI.Widget.Outcome.Handled(s2))
       | Emitted(s2, m) -> (s2, Stdlib.Cli.UI.Widget.Outcome.Emitted(s2, m))
@@ -6519,7 +6512,7 @@ let keyMoves(kp: Stdlib.Cli.UI.Widget.KeyPress): Bool =
 
 
 let onKey(st0: State, kp: Stdlib.Cli.UI.Widget.KeyPress): Outcome =
-  let st = if keyMoves(kp) then { st0 with lastTyped = Option.None } else st0
+  let st = if keyMoves(kp) then { st0 with lastTyped = None } else st0
   let raw =
     match st.mode with
     | Insert -> onKeyInsert(st, kp)

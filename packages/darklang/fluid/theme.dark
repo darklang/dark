@@ -7,21 +7,35 @@ module Darklang.Fluid.Theme
 
 type Theme =
   { plain: String
+
     keyword: String
+
     punct: String
+
     literal: String
+
     name: String
+
     label: String
+
     hole: String
+
     partial: String
+
     dim: String
+
     error: String
+
     /// The NAV-selected node. Reverse video reads on monochrome and e-ink, which is why it's the default.
     selection: String
+
     breadcrumb: String
+
     hint: String
+
     /// Popover / palette background and the highlighted row.
     menu: String
+
     menuSelected: String }
 
 

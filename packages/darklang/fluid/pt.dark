@@ -187,7 +187,7 @@ let elseBranch(inner: Slot): Node =
 ///
 /// One predicate because it is one fact. The pair used to be one rule and a missing one.
 let isIfNode(n: Node): Bool =
-  n.kind.case == Option.Some("EIf")
+  n.kind.case == Some("EIf")
 
 
 let elseBranchSpec(): Spec =
@@ -295,29 +295,28 @@ let typeNameResolution(
   // UNRESOLVED name, which is a thing ProgramTypes already models and the printer already prints (it
   // writes the original name back out).
   if hash == "" then
-    Result.Ok(
+    Ok(
       LanguageTools.ProgramTypes.NameResolution
         { originalName = Stdlib.String.split(name, ".")
-          resolved = Result.Error(LanguageTools.ProgramTypes.NameResolutionError.NotFound) })
+          resolved = Error(LanguageTools.ProgramTypes.NameResolutionError.NotFound) })
   else
-    Result.Ok(
+    Ok(
       LanguageTools.ProgramTypes.NameResolution
         { originalName = Stdlib.String.split(name, ".")
           resolved =
-            Result.Ok(
+            Ok(
               LanguageTools.ProgramTypes.ResolvedName
                 { name =
                     LanguageTools.ProgramTypes.FQTypeName.FQTypeName.Package(
                       LanguageTools.ProgramTypes.Hash.Hash(hash))
-                  location =
-                    Option.Some(LanguageTools.ProgramTypes.parsePackageLocation(name)) }) })
+                  location = Some(LanguageTools.ProgramTypes.parsePackageLocation(name)) }) })
 
 
 /// `builtin:listLength_v0` back into its parts. The `_v` suffix is written by the two `toDoc` sides, and
 /// a builtin name never contains one, so splitting on the LAST is unambiguous.
 let builtinFromHash(hash: String): Option<(String * Int32)> =
   if Stdlib.Bool.not(Stdlib.String.startsWith(hash, "builtin:")) then
-    Option.None
+    None
   else
     let body = Stdlib.String.dropFirst(hash, 8)
     match Stdlib.String.lastIndexOf(body, "_v") with
@@ -325,9 +324,9 @@ let builtinFromHash(hash: String): Option<(String * Int32)> =
       let name = Stdlib.String.first(body, i)
       let versionText = Stdlib.String.dropFirst(body, i + 2)
       match Stdlib.Int32.parse(versionText) with
-      | Ok(v) -> Option.Some((name, v))
-      | Error(_) -> Option.None
-    | None -> Option.None
+      | Ok(v) -> Some((name, v))
+      | Error(_) -> None
+    | None -> None
 
 
 /// A doc comment with its inline markers unwrapped: `<param fn>` reads as `fn`.
@@ -355,14 +354,14 @@ let stripDocMarkup(s: String): String =
 let typeDocs(hash: String, shown: String): Option<(String * String * String)> =
   match LanguageTools.PackageManager.Type.get(LanguageTools.ProgramTypes.Hash.Hash(hash)) with
   | Some(t) ->
-    Option.Some(
+    Some(
       (
         shown,
         Stdlib.Pretty.render(
           40,
           PrettyPrinter.ProgramTypes.customTypeDoc(printerContext(), t.declaration)),
         stripDocMarkup(t.description)))
-  | None -> Option.None
+  | None -> None
 
 
 /// What a node's hash points at: the name to show, its signature, and its doc comment.
@@ -382,7 +381,7 @@ let nodeDocs(n: Node): Option<(String * String * String)> =
   | Some("EApply") ->
     match Node.slot(n, "fn") with
     | Some(Filled(c)) -> nodeDocs(c)
-    | _ -> Option.None
+    | _ -> None
   | Some("EFnName") ->
     let hash = textOf(n, "_hash")
     match builtinFromHash(hash) with
@@ -403,26 +402,26 @@ let nodeDocs(n: Node): Option<(String * String * String)> =
           |> Stdlib.String.join(" ")
 
         let ret = PrettyPrinter.RuntimeTypes.typeReference(SCM.Branch.mainBranchId, f.returnType)
-        Option.Some(("Builtin." + bname, params + " -> " + ret, stripDocMarkup(f.description)))
-      | None -> Option.None
+        Some(("Builtin." + bname, params + " -> " + ret, stripDocMarkup(f.description)))
+      | None -> None
     | None ->
       match LanguageTools.PackageManager.Function.get(
               LanguageTools.ProgramTypes.Hash.Hash(hash)) with
       | Some(fn) ->
-        Option.Some(
+        Some(
           (
             displayName(textOf(n, "name")),
             PrettyPrinter.ProgramTypes.PackageFn.signature(ctx, fn),
             stripDocMarkup(fn.description)))
-      | None -> Option.None
+      | None -> None
   | Some("EValue") ->
     match LanguageTools.PackageManager.Value.get(
             LanguageTools.ProgramTypes.Hash.Hash(textOf(n, "_hash"))) with
-    | Some(v) -> Option.Some((displayName(textOf(n, "name")), "", stripDocMarkup(v.description)))
-    | None -> Option.None
+    | Some(v) -> Some((displayName(textOf(n, "name")), "", stripDocMarkup(v.description)))
+    | None -> None
   | Some("ERecord") -> typeDocs(textOf(n, "_typeHash"), displayName(textOf(n, "type")))
   | Some("EEnum") -> typeDocs(textOf(n, "_typeHash"), displayName(textOf(n, "type")))
-  | _ -> Option.None
+  | _ -> None
 
 
 let fnNameResolution(
@@ -432,7 +431,7 @@ let fnNameResolution(
   LanguageTools.ProgramTypes.NameResolution<LanguageTools.ProgramTypes.FQFnName.FQFnName>,
   String> =
   if hash == "" then
-    Result.Error("unresolved function name: " + name)
+    Error("unresolved function name: " + name)
   else if Stdlib.String.startsWith(hash, "trait:") then
     // `trait:<trait hash>:<method>`. The implementation is not kept: a save prints and parses again,
     // and the parse picks it.
@@ -443,11 +442,11 @@ let fnNameResolution(
         |> Stdlib.List.dropLast
         |> Stdlib.String.join(".")
 
-      Result.Ok(
+      Ok(
         LanguageTools.ProgramTypes.NameResolution
           { originalName = Stdlib.String.split(name, ".")
             resolved =
-              Result.Ok(
+              Ok(
                 LanguageTools.ProgramTypes.ResolvedName
                   { name =
                       LanguageTools.ProgramTypes.FQFnName.FQFnName.TraitMethod(
@@ -456,8 +455,8 @@ let fnNameResolution(
                             method_ = method_
                             implFn = LanguageTools.ProgramTypes.FQFnName.ImplChoice.Unknown })
                     location =
-                      Option.Some(LanguageTools.ProgramTypes.parsePackageLocation(traitName)) }) })
-    | _ -> Result.Error("trait method without a method: " + name)
+                      Some(LanguageTools.ProgramTypes.parsePackageLocation(traitName)) }) })
+    | _ -> Error("trait method without a method: " + name)
   else if Stdlib.String.startsWith(hash, "builtin:") then
     // A builtin resolves to itself, with no package location -- which is what the printer expects when it
     // writes `Builtin.listLength`. This used to refuse, so every stdlib wrapper (`let length list =
@@ -465,30 +464,29 @@ let fnNameResolution(
     match builtinFromHash(hash) with
     | Some(pair) ->
       let (bname, version) = pair
-      Result.Ok(
+      Ok(
         LanguageTools.ProgramTypes.NameResolution
           { originalName = Stdlib.String.split(name, ".")
             resolved =
-              Result.Ok(
+              Ok(
                 LanguageTools.ProgramTypes.ResolvedName
                   { name =
                       LanguageTools.ProgramTypes.FQFnName.FQFnName.Builtin(
                         LanguageTools.ProgramTypes.FQFnName.Builtin
                           { name = bname, version = version })
-                    location = Option.None }) })
-    | None -> Result.Error("builtin name without a version: " + name)
+                    location = None }) })
+    | None -> Error("builtin name without a version: " + name)
   else
-    Result.Ok(
+    Ok(
       LanguageTools.ProgramTypes.NameResolution
         { originalName = Stdlib.String.split(name, ".")
           resolved =
-            Result.Ok(
+            Ok(
               LanguageTools.ProgramTypes.ResolvedName
                 { name =
                     LanguageTools.ProgramTypes.FQFnName.FQFnName.Package(
                       LanguageTools.ProgramTypes.Hash.Hash(hash))
-                  location =
-                    Option.Some(LanguageTools.ProgramTypes.parsePackageLocation(name)) }) })
+                  location = Some(LanguageTools.ProgramTypes.parsePackageLocation(name)) }) })
 
 
 let infixText(i: LanguageTools.ProgramTypes.Infix): String =
@@ -529,7 +527,7 @@ let infixTexts(): List<String> =
 
 let infixOfText(s: String): Option<LanguageTools.ProgramTypes.Infix> =
   let fn(n: LanguageTools.ProgramTypes.InfixFnName): Option<LanguageTools.ProgramTypes.Infix> =
-    Option.Some(LanguageTools.ProgramTypes.Infix.InfixFnCall(n))
+    Some(LanguageTools.ProgramTypes.Infix.InfixFnCall(n))
 
   match s with
   | "+" -> fn(LanguageTools.ProgramTypes.InfixFnName.ArithmeticPlus)
@@ -550,12 +548,11 @@ let infixOfText(s: String): Option<LanguageTools.ProgramTypes.Infix> =
   | "<<" -> fn(LanguageTools.ProgramTypes.InfixFnName.ShiftLeft)
   | ">>" -> fn(LanguageTools.ProgramTypes.InfixFnName.ShiftRight)
   | "&&" ->
-    Option.Some(
+    Some(
       LanguageTools.ProgramTypes.Infix.BinOp(LanguageTools.ProgramTypes.BinaryOperation.BinOpAnd))
   | "||" ->
-    Option.Some(
-      LanguageTools.ProgramTypes.Infix.BinOp(LanguageTools.ProgramTypes.BinaryOperation.BinOpOr))
-  | _ -> Option.None
+    Some(LanguageTools.ProgramTypes.Infix.BinOp(LanguageTools.ProgramTypes.BinaryOperation.BinOpOr))
+  | _ -> None
 
 
 // --- To the document ---
@@ -740,8 +737,8 @@ let unwrapDisplay(e: Expr): Expr =
 let wrapDisplay(e: Expr): Result<Expr, String> =
   match LanguageTools.Parser.Parse.parsePTExpr("$\"{()}\"") with
   | Ok(EString(_, [StringInterpolation(EApply(_, displayFn, [], _))])) ->
-    Result.Ok(Expr.EApply(gid(), displayFn, [], [ e ]))
-  | _ -> Result.Error("cannot resolve Stdlib.Display.display")
+    Ok(Expr.EApply(gid(), displayFn, [], [ e ]))
+  | _ -> Error("cannot resolve Stdlib.Display.display")
 
 
 let pipeToDoc(p: PipeExpr): Node =
@@ -779,16 +776,16 @@ let allText(segments: List<LanguageTools.ProgramTypes.StringSegment>): Option<St
     segments
     |> Stdlib.List.map(fun seg ->
       match seg with
-      | StringText(t) -> Option.Some(t)
-      | StringInterpolation(_) -> Option.None)
+      | StringText(t) -> Some(t)
+      | StringInterpolation(_) -> None)
 
   if parts |> Stdlib.List.all(fun p -> Stdlib.Option.isSome(p)) then
-    Option.Some(
+    Some(
       parts
       |> Stdlib.List.filterMap(fun p -> p)
       |> Stdlib.String.join(""))
   else
-    Option.None
+    None
 
 
 /// Replace `EArg i` with the i-th parameter name and `ESelf` with the function name, as `EVariable`s, so
@@ -818,8 +815,8 @@ let namedArgs(paramNames: List<String>, selfName: String, e: Expr): Expr =
       { pat = c.pat
         whenCondition =
           match c.whenCondition with
-          | Some(w) -> Option.Some(go(w))
-          | None -> Option.None
+          | Some(w) -> Some(go(w))
+          | None -> None
         rhs = go(c.rhs) }
 
   match e with
@@ -855,7 +852,7 @@ let namedArgs(paramNames: List<String>, selfName: String, e: Expr): Expr =
         let (n, v) = nv
         (n, go(v))))
   | EEnum(id, tn, ta, c, fs) -> Expr.EEnum(id, tn, ta, c, fs |> Stdlib.List.map(fun x -> go(x)))
-  | ELet(id, p, v, b) -> Expr.ELet(id, p, go(v), go(b))
+  | ELet(id, p, t, v, b) -> Expr.ELet(id, p, t, go(v), go(b))
   | ERecordFieldAccess(id, r, f) -> Expr.ERecordFieldAccess(id, go(r), f)
   | EIf(id, c, t, el) ->
     Expr.EIf(
@@ -863,8 +860,8 @@ let namedArgs(paramNames: List<String>, selfName: String, e: Expr): Expr =
       go(c),
       go(t),
       (match el with
-       | Some(x) -> Option.Some(go(x))
-       | None -> Option.None))
+       | Some(x) -> Some(go(x))
+       | None -> None))
   | EMatch(id, a, cs) -> Expr.EMatch(id, go(a), cs |> Stdlib.List.map(fun c -> goCase(c)))
   | EPipe(id, first, steps) ->
     Expr.EPipe(id, go(first), steps |> Stdlib.List.map(fun st -> goPipe(st)))
@@ -930,7 +927,7 @@ let toDoc(e: Expr): Node =
           Stdlib.List.map(Stdlib.List.flatten([ [ a, b ], rest ]), fun x -> toDoc(x)),
           exprExpect("item")) ])
   | EVariable(_, name) -> Node.make(exprKind("EVariable"), [ text("name", name) ])
-  | ELet(_, pat, value, body) ->
+  | ELet(_, pat, _, value, body) ->
     Node.make(
       exprKind("ELet"),
       [ one("pat", letPatToDoc(pat)), one("value", toDoc(value)), one("body", toDoc(body)) ])
@@ -1059,9 +1056,9 @@ let toDoc(e: Expr): Node =
 let slotExpr(n: Node, name: String): Result<Expr, String> =
   match Node.slot(n, name) with
   | Some(Filled(child)) -> fromDoc(child)
-  | Some(Empty(e)) -> Result.Error("hole: " + e.label)
-  | Some(Partial(t, _)) -> Result.Error("unresolved: " + t)
-  | None -> Result.Error("missing slot " + name)
+  | Some(Empty(e)) -> Error("hole: " + e.label)
+  | Some(Partial(t, _)) -> Error("unresolved: " + t)
+  | None -> Error("missing slot " + name)
 
 
 let itemExprs(n: Node, name: String): Result<List<Expr>, String> =
@@ -1069,8 +1066,8 @@ let itemExprs(n: Node, name: String): Result<List<Expr>, String> =
   |> Stdlib.List.map(fun s ->
     match s with
     | Filled(child) -> fromDoc(child)
-    | Empty(e) -> Result.Error("hole: " + e.label)
-    | Partial(t, _) -> Result.Error("unresolved: " + t))
+    | Empty(e) -> Error("hole: " + e.label)
+    | Partial(t, _) -> Error("unresolved: " + t))
   |> Stdlib.Result.collect
 
 
@@ -1080,32 +1077,32 @@ let textOf(n: Node, name: String): String =
 
 let letPatFromDoc(n: Node): Result<LetPattern, String> =
   match n.kind.case with
-  | Some("LPUnit") -> Result.Ok(LetPattern.LPUnit(gid()))
-  | Some("LPWildcard") -> Result.Ok(LetPattern.LPWildcard(gid()))
-  | Some("LPVariable") -> Result.Ok(LetPattern.LPVariable(gid(), textOf(n, "name")))
+  | Some("LPUnit") -> Ok(LetPattern.LPUnit(gid()))
+  | Some("LPWildcard") -> Ok(LetPattern.LPWildcard(gid()))
+  | Some("LPVariable") -> Ok(LetPattern.LPVariable(gid(), textOf(n, "name")))
   | Some("LPTuple") ->
     let items =
       Node.items(n, "items")
       |> Stdlib.List.map(fun s ->
         match s with
         | Filled(child) -> letPatFromDoc(child)
-        | Empty(e) -> Result.Error("hole: " + e.label)
-        | Partial(t, _) -> Result.Error("unresolved: " + t))
+        | Empty(e) -> Error("hole: " + e.label)
+        | Partial(t, _) -> Error("unresolved: " + t))
       |> Stdlib.Result.collect
 
     match items with
-    | Ok([a, b, ...rest]) -> Result.Ok(LetPattern.LPTuple(gid(), a, b, rest))
-    | Ok(_) -> Result.Error("a tuple pattern needs two items")
-    | Error(err) -> Result.Error(err)
-  | _ -> Result.Error("not a let pattern: " + Kind.toString(n.kind))
+    | Ok([a, b, ...rest]) -> Ok(LetPattern.LPTuple(gid(), a, b, rest))
+    | Ok(_) -> Error("a tuple pattern needs two items")
+    | Error(err) -> Error(err)
+  | _ -> Error("not a let pattern: " + Kind.toString(n.kind))
 
 
 let letPatSlot(n: Node, name: String): Result<LetPattern, String> =
   match Node.slot(n, name) with
   | Some(Filled(child)) -> letPatFromDoc(child)
-  | Some(Empty(e)) -> Result.Error("hole: " + e.label)
-  | Some(Partial(t, _)) -> Result.Error("unresolved: " + t)
-  | None -> Result.Error("missing slot " + name)
+  | Some(Empty(e)) -> Error("hole: " + e.label)
+  | Some(Partial(t, _)) -> Error("unresolved: " + t)
+  | None -> Error("missing slot " + name)
 
 
 let slotResults(items: List<Slot>, f: Node -> Result<'a, String>): Result<List<'a>, String> =
@@ -1113,13 +1110,13 @@ let slotResults(items: List<Slot>, f: Node -> Result<'a, String>): Result<List<'
   |> Stdlib.List.map(fun s ->
     match s with
     | Filled(child) -> f(child)
-    | Empty(e) -> Result.Error("hole: " + e.label)
-    | Partial(t, _) -> Result.Error("unresolved: " + t))
+    | Empty(e) -> Error("hole: " + e.label)
+    | Partial(t, _) -> Error("unresolved: " + t))
   |> Stdlib.Result.collect
 
 
 let matchPatFromDoc(n: Node): Result<MatchPattern, String> =
-  let ok(p: MatchPattern): Result<MatchPattern, String> = Result.Ok(p)
+  let ok(p: MatchPattern): Result<MatchPattern, String> = Ok(p)
   let items(name: String): Result<List<MatchPattern>, String> =
     slotResults(Node.items(n, name), fun c -> matchPatFromDoc(c))
 
@@ -1131,11 +1128,11 @@ let matchPatFromDoc(n: Node): Result<MatchPattern, String> =
   | Some("MPInt") ->
     match Stdlib.Int64.parse(textOf(n, "digits")) with
     | Ok(i) -> ok(MatchPattern.MPInt64(gid(), i))
-    | Error(_) -> Result.Error("not an Int64: " + textOf(n, "digits"))
+    | Error(_) -> Error("not an Int64: " + textOf(n, "digits"))
   | Some("MPInt64") ->
     match Stdlib.Int64.parse(textOf(n, "digits")) with
     | Ok(i) -> ok(MatchPattern.MPInt64(gid(), i))
-    | Error(_) -> Result.Error("not an Int64: " + textOf(n, "digits"))
+    | Error(_) -> Error("not an Int64: " + textOf(n, "digits"))
   | Some("MPFloat64") ->
     let whole = textOf(n, "whole")
     let (sign, digits) =
@@ -1151,53 +1148,53 @@ let matchPatFromDoc(n: Node): Result<MatchPattern, String> =
   | Some("MPInt8") ->
     match Stdlib.Int8.parse(digits) with
     | Ok(i) -> ok(MatchPattern.MPInt8(gid(), i))
-    | Error(_) -> Result.Error("not an Int8: " + digits)
+    | Error(_) -> Error("not an Int8: " + digits)
   | Some("MPUInt8") ->
     match Stdlib.UInt8.parse(digits) with
     | Ok(i) -> ok(MatchPattern.MPUInt8(gid(), i))
-    | Error(_) -> Result.Error("not an UInt8: " + digits)
+    | Error(_) -> Error("not an UInt8: " + digits)
   | Some("MPInt16") ->
     match Stdlib.Int16.parse(digits) with
     | Ok(i) -> ok(MatchPattern.MPInt16(gid(), i))
-    | Error(_) -> Result.Error("not an Int16: " + digits)
+    | Error(_) -> Error("not an Int16: " + digits)
   | Some("MPUInt16") ->
     match Stdlib.UInt16.parse(digits) with
     | Ok(i) -> ok(MatchPattern.MPUInt16(gid(), i))
-    | Error(_) -> Result.Error("not an UInt16: " + digits)
+    | Error(_) -> Error("not an UInt16: " + digits)
   | Some("MPInt32") ->
     match Stdlib.Int32.parse(digits) with
     | Ok(i) -> ok(MatchPattern.MPInt32(gid(), i))
-    | Error(_) -> Result.Error("not an Int32: " + digits)
+    | Error(_) -> Error("not an Int32: " + digits)
   | Some("MPUInt32") ->
     match Stdlib.UInt32.parse(digits) with
     | Ok(i) -> ok(MatchPattern.MPUInt32(gid(), i))
-    | Error(_) -> Result.Error("not an UInt32: " + digits)
+    | Error(_) -> Error("not an UInt32: " + digits)
   | Some("MPUInt64") ->
     match Stdlib.UInt64.parse(digits) with
     | Ok(i) -> ok(MatchPattern.MPUInt64(gid(), i))
-    | Error(_) -> Result.Error("not an UInt64: " + digits)
+    | Error(_) -> Error("not an UInt64: " + digits)
   | Some("MPInt128") ->
     match Stdlib.Int128.parse(digits) with
     | Ok(i) -> ok(MatchPattern.MPInt128(gid(), i))
-    | Error(_) -> Result.Error("not an Int128: " + digits)
+    | Error(_) -> Error("not an Int128: " + digits)
   | Some("MPUInt128") ->
     match Stdlib.UInt128.parse(digits) with
     | Ok(i) -> ok(MatchPattern.MPUInt128(gid(), i))
-    | Error(_) -> Result.Error("not an UInt128: " + digits)
+    | Error(_) -> Error("not an UInt128: " + digits)
   | Some("MPBigInt") ->
     match Stdlib.BigInt.parse(digits) with
     | Ok(i) -> ok(MatchPattern.MPBigInt(gid(), i))
-    | Error(_) -> Result.Error("not a BigInt: " + digits)
+    | Error(_) -> Error("not a BigInt: " + digits)
   | Some("MPDecimal") ->
     match Stdlib.Decimal.parse(digits) with
     | Ok(d) -> ok(MatchPattern.MPDecimal(gid(), d))
-    | Error(_) -> Result.Error("not a Decimal: " + digits)
+    | Error(_) -> Error("not a Decimal: " + digits)
   | Some("MPAs") ->
     match Node.slot(n, "pattern") with
     | Some(Filled(p)) ->
       matchPatFromDoc(p)
       |> Stdlib.Result.map(fun inner -> MatchPattern.MPAs(gid(), inner, textOf(n, "name")))
-    | _ -> Result.Error("hole: as pattern")
+    | _ -> Error("hole: as pattern")
   | Some("MPRecord") ->
     slotResults(Node.items(n, "fields"), fun c -> patFieldFromDoc(c))
     |> Stdlib.Result.map(fun fs -> MatchPattern.MPRecord(gid(), fs))
@@ -1206,7 +1203,7 @@ let matchPatFromDoc(n: Node): Result<MatchPattern, String> =
   | Some("MPList") ->
     // A list whose last item is `...rest` is a cons chain ending in `rest`.
     match Stdlib.List.last(Node.items(n, "items")) with
-    | Some(Filled(last)) when last.kind.case == Option.Some("MPSpread") ->
+    | Some(Filled(last)) when last.kind.case == Some("MPSpread") ->
       let rest =
         match textOf(last, "name") with
         | "" -> "_"
@@ -1224,50 +1221,50 @@ let matchPatFromDoc(n: Node): Result<MatchPattern, String> =
     | Some(Filled(h)), Some(Filled(t)) ->
       match matchPatFromDoc(h), matchPatFromDoc(t) with
       | Ok(hp), Ok(tp) -> ok(MatchPattern.MPListCons(gid(), hp, tp))
-      | Error(err), _ -> Result.Error(err)
-      | _, Error(err) -> Result.Error(err)
-    | _ -> Result.Error("hole: list pattern")
+      | Error(err), _ -> Error(err)
+      | _, Error(err) -> Error(err)
+    | _ -> Error("hole: list pattern")
   | Some("MPTuple") ->
     match items("items") with
     | Ok([a, b, ...rest]) -> ok(MatchPattern.MPTuple(gid(), a, b, rest))
-    | Ok(_) -> Result.Error("a tuple pattern needs two items")
-    | Error(err) -> Result.Error(err)
+    | Ok(_) -> Error("a tuple pattern needs two items")
+    | Error(err) -> Error(err)
   | Some("MPEnum") ->
     items("fields")
     |> Stdlib.Result.map(fun ps -> MatchPattern.MPEnum(gid(), textOf(n, "case"), ps))
   | Some("MPOr") -> items("alts") |> Stdlib.Result.map(fun ps -> MatchPattern.MPOr(gid(), ps))
-  | _ -> Result.Error("not a match pattern: " + Kind.toString(n.kind))
+  | _ -> Error("not a match pattern: " + Kind.toString(n.kind))
 
 
 let patFieldFromDoc(n: Node): Result<(String * MatchPattern), String> =
   let name = textOf(n, "name")
   match n.kind.case with
-  | Some("PatFieldShort") -> Result.Ok((name, MatchPattern.MPVariable(gid(), name)))
+  | Some("PatFieldShort") -> Ok((name, MatchPattern.MPVariable(gid(), name)))
   | _ ->
     match Node.slot(n, "pat") with
     | Some(Filled(p)) -> matchPatFromDoc(p) |> Stdlib.Result.map(fun pat -> (name, pat))
-    | _ -> Result.Error("hole: field pattern")
+    | _ -> Error("hole: field pattern")
 
 
 let caseFromDoc(n: Node): Result<MatchCase, String> =
   let pat =
     match Node.slot(n, "pat") with
     | Some(Filled(p)) -> matchPatFromDoc(p)
-    | Some(Empty(e)) -> Result.Error("hole: " + e.label)
-    | Some(Partial(t, _)) -> Result.Error("unresolved: " + t)
-    | None -> Result.Error("missing pattern")
+    | Some(Empty(e)) -> Error("hole: " + e.label)
+    | Some(Partial(t, _)) -> Error("unresolved: " + t)
+    | None -> Error("missing pattern")
 
   let whenCond =
     match Node.items(n, "when") with
-    | [] -> Result.Ok(Option.None)
-    | [Filled(w)] -> fromDoc(w) |> Stdlib.Result.map(fun x -> Option.Some(x))
-    | _ -> Result.Error("hole: when")
+    | [] -> Ok(None)
+    | [Filled(w)] -> fromDoc(w) |> Stdlib.Result.map(fun x -> Some(x))
+    | _ -> Error("hole: when")
 
   match pat, whenCond, slotExpr(n, "rhs") with
-  | Ok(p), Ok(w), Ok(r) -> Result.Ok(MatchCase { pat = p, whenCondition = w, rhs = r })
-  | Error(err), _, _ -> Result.Error(err)
-  | _, Error(err), _ -> Result.Error(err)
-  | _, _, Error(err) -> Result.Error(err)
+  | Ok(p), Ok(w), Ok(r) -> Ok(MatchCase { pat = p, whenCondition = w, rhs = r })
+  | Error(err), _, _ -> Error(err)
+  | _, Error(err), _ -> Error(err)
+  | _, _, Error(err) -> Error(err)
 
 
 let recordFieldFromDoc(n: Node): Result<(String * Expr), String> =
@@ -1276,9 +1273,9 @@ let recordFieldFromDoc(n: Node): Result<(String * Expr), String> =
 
 let pairFromDoc(n: Node): Result<(Expr * Expr), String> =
   match slotExpr(n, "key"), slotExpr(n, "value") with
-  | Ok(k), Ok(v) -> Result.Ok((k, v))
-  | Error(err), _ -> Result.Error(err)
-  | _, Error(err) -> Result.Error(err)
+  | Ok(k), Ok(v) -> Ok((k, v))
+  | Error(err), _ -> Error(err)
+  | _, Error(err) -> Error(err)
 
 
 let segmentFromDoc(n: Node): Result<StringSegment, String> =
@@ -1286,7 +1283,7 @@ let segmentFromDoc(n: Node): Result<StringSegment, String> =
   | Some("StringText") ->
     // Undoing what `segmentToDoc` did: the doubled braces come back to single ones before the escapes are
     // undone, in the reverse order they were applied.
-    Result.Ok(
+    Ok(
       StringSegment.StringText(
         textOf(n, "text")
         |> (fun t ->
@@ -1297,7 +1294,7 @@ let segmentFromDoc(n: Node): Result<StringSegment, String> =
     slotExpr(n, "expr")
     |> Stdlib.Result.andThen(fun e -> wrapDisplay(e))
     |> Stdlib.Result.map(fun e -> StringSegment.StringInterpolation(e))
-  | _ -> Result.Error("not a string segment")
+  | _ -> Error("not a string segment")
 
 
 let pipeFromDoc(n: Node): Result<PipeExpr, String> =
@@ -1307,12 +1304,12 @@ let pipeFromDoc(n: Node): Result<PipeExpr, String> =
     |> Stdlib.Result.map(fun es -> PipeExpr.EPipeVariable(gid(), textOf(n, "name"), es))
   | Some("EPipeLambda") ->
     match slotResults(Node.items(n, "params"), fun c -> letPatFromDoc(c)), slotExpr(n, "body") with
-    | Ok(ps), Ok(b) -> Result.Ok(PipeExpr.EPipeLambda(gid(), ps, b))
-    | Error(err), _ -> Result.Error(err)
-    | _, Error(err) -> Result.Error(err)
+    | Ok(ps), Ok(b) -> Ok(PipeExpr.EPipeLambda(gid(), ps, b))
+    | Error(err), _ -> Error(err)
+    | _, Error(err) -> Error(err)
   | Some("EPipeInfix") ->
     match infixOfText(textOf(n, "op")) with
-    | None -> Result.Error("not an operator: " + textOf(n, "op"))
+    | None -> Error("not an operator: " + textOf(n, "op"))
     | Some(op) ->
       slotExpr(n, "expr")
       |> Stdlib.Result.map(fun e ->
@@ -1321,20 +1318,20 @@ let pipeFromDoc(n: Node): Result<PipeExpr, String> =
     match fnNameResolution(textOf(n, "name"), textOf(n, "_hash")), itemExprs(n, "args") with
     | Ok(nr), Ok(es) ->
       match Types.itemTypes(n, "typeArgs") with
-      | Ok(tas) -> Result.Ok(PipeExpr.EPipeFnCall(gid(), nr, tas, es, []))
-      | Error(err) -> Result.Error(err)
-    | Error(err), _ -> Result.Error(err)
-    | _, Error(err) -> Result.Error(err)
+      | Ok(tas) -> Ok(PipeExpr.EPipeFnCall(gid(), nr, tas, es, []))
+      | Error(err) -> Error(err)
+    | Error(err), _ -> Error(err)
+    | _, Error(err) -> Error(err)
   | Some("EPipeEnum") ->
     match typeNameResolution(textOf(n, "type"), textOf(n, "_typeHash")), itemExprs(n, "fields") with
-    | Ok(tnr), Ok(es) -> Result.Ok(PipeExpr.EPipeEnum(gid(), tnr, textOf(n, "case"), es))
-    | Error(err), _ -> Result.Error(err)
-    | _, Error(err) -> Result.Error(err)
-  | _ -> Result.Error("not a pipe step: " + Kind.toString(n.kind))
+    | Ok(tnr), Ok(es) -> Ok(PipeExpr.EPipeEnum(gid(), tnr, textOf(n, "case"), es))
+    | Error(err), _ -> Error(err)
+    | _, Error(err) -> Error(err)
+  | _ -> Error("not a pipe step: " + Kind.toString(n.kind))
 
 
 let fromDoc(n: Node): Result<Expr, String> =
-  let ok(e: Expr): Result<Expr, String> = Result.Ok(e)
+  let ok(e: Expr): Result<Expr, String> = Ok(e)
   match n.kind.case with
   | Some("EUnit") -> ok(Expr.EUnit(gid()))
   | Some("EBool") ->
@@ -1343,52 +1340,52 @@ let fromDoc(n: Node): Result<Expr, String> =
     | "false" -> ok(Expr.EBool(gid(), false))
     // Anything else silently became `false` here, which is the worst answer: the document said one
     // thing and the program said another. A bad int has always said so.
-    | other -> Result.Error("not a Bool: " + other)
+    | other -> Error("not a Bool: " + other)
   | Some("EInt") -> intLiteral(textOf(n, "digits"))
   | Some("EBigInt") ->
     match Stdlib.BigInt.parse(textOf(n, "digits")) with
     | Ok(i) -> ok(Expr.EBigInt(gid(), i))
-    | Error(_) -> Result.Error("not a BigInt: " + textOf(n, "digits"))
+    | Error(_) -> Error("not a BigInt: " + textOf(n, "digits"))
   | Some("EInt64") ->
     match Stdlib.Int64.parse(textOf(n, "digits")) with
     | Ok(i) -> ok(Expr.EInt64(gid(), i))
-    | Error(_) -> Result.Error("not an Int64: " + textOf(n, "digits"))
+    | Error(_) -> Error("not an Int64: " + textOf(n, "digits"))
   | Some("EInt8") ->
     match Stdlib.Int8.parse(textOf(n, "digits")) with
     | Ok(i) -> ok(Expr.EInt8(gid(), i))
-    | Error(_) -> Result.Error("not an Int8: " + textOf(n, "digits"))
+    | Error(_) -> Error("not an Int8: " + textOf(n, "digits"))
   | Some("EUInt8") ->
     match Stdlib.UInt8.parse(textOf(n, "digits")) with
     | Ok(i) -> ok(Expr.EUInt8(gid(), i))
-    | Error(_) -> Result.Error("not an UInt8: " + textOf(n, "digits"))
+    | Error(_) -> Error("not an UInt8: " + textOf(n, "digits"))
   | Some("EInt16") ->
     match Stdlib.Int16.parse(textOf(n, "digits")) with
     | Ok(i) -> ok(Expr.EInt16(gid(), i))
-    | Error(_) -> Result.Error("not an Int16: " + textOf(n, "digits"))
+    | Error(_) -> Error("not an Int16: " + textOf(n, "digits"))
   | Some("EUInt16") ->
     match Stdlib.UInt16.parse(textOf(n, "digits")) with
     | Ok(i) -> ok(Expr.EUInt16(gid(), i))
-    | Error(_) -> Result.Error("not an UInt16: " + textOf(n, "digits"))
+    | Error(_) -> Error("not an UInt16: " + textOf(n, "digits"))
   | Some("EInt32") ->
     match Stdlib.Int32.parse(textOf(n, "digits")) with
     | Ok(i) -> ok(Expr.EInt32(gid(), i))
-    | Error(_) -> Result.Error("not an Int32: " + textOf(n, "digits"))
+    | Error(_) -> Error("not an Int32: " + textOf(n, "digits"))
   | Some("EUInt32") ->
     match Stdlib.UInt32.parse(textOf(n, "digits")) with
     | Ok(i) -> ok(Expr.EUInt32(gid(), i))
-    | Error(_) -> Result.Error("not an UInt32: " + textOf(n, "digits"))
+    | Error(_) -> Error("not an UInt32: " + textOf(n, "digits"))
   | Some("EUInt64") ->
     match Stdlib.UInt64.parse(textOf(n, "digits")) with
     | Ok(i) -> ok(Expr.EUInt64(gid(), i))
-    | Error(_) -> Result.Error("not an UInt64: " + textOf(n, "digits"))
+    | Error(_) -> Error("not an UInt64: " + textOf(n, "digits"))
   | Some("EInt128") ->
     match Stdlib.Int128.parse(textOf(n, "digits")) with
     | Ok(i) -> ok(Expr.EInt128(gid(), i))
-    | Error(_) -> Result.Error("not an Int128: " + textOf(n, "digits"))
+    | Error(_) -> Error("not an Int128: " + textOf(n, "digits"))
   | Some("EUInt128") ->
     match Stdlib.UInt128.parse(textOf(n, "digits")) with
     | Ok(i) -> ok(Expr.EUInt128(gid(), i))
-    | Error(_) -> Result.Error("not an UInt128: " + textOf(n, "digits"))
+    | Error(_) -> Error("not an UInt128: " + textOf(n, "digits"))
   | Some("EFloat64") ->
     let whole = textOf(n, "whole")
     let (sign, digits) =
@@ -1404,7 +1401,7 @@ let fromDoc(n: Node): Result<Expr, String> =
   | Some("EDecimal") ->
     match Stdlib.Decimal.parse(textOf(n, "digits")) with
     | Ok(d) -> ok(Expr.EDecimal(gid(), d))
-    | Error(_) -> Result.Error("not a Decimal: " + textOf(n, "digits"))
+    | Error(_) -> Error("not a Decimal: " + textOf(n, "digits"))
   | Some("EUnwrap") -> slotExpr(n, "inner") |> Stdlib.Result.map(fun e -> Expr.EUnwrap(gid(), e))
   | Some("EChar") -> ok(Expr.EChar(gid(), TextEdit.unescape(textOf(n, "char"))))
   | Some("EString") ->
@@ -1416,58 +1413,58 @@ let fromDoc(n: Node): Result<Expr, String> =
   | Some("EList") ->
     match itemExprs(n, "items") with
     | Ok(items) -> ok(Expr.EList(gid(), items))
-    | Error(err) -> Result.Error(err)
+    | Error(err) -> Error(err)
   | Some("ETuple") ->
     match itemExprs(n, "items") with
     | Ok([a, b, ...rest]) -> ok(Expr.ETuple(gid(), a, b, rest))
-    | Ok(_) -> Result.Error("a tuple needs two items")
-    | Error(err) -> Result.Error(err)
+    | Ok(_) -> Error("a tuple needs two items")
+    | Error(err) -> Error(err)
   | Some("EVariable") -> ok(Expr.EVariable(gid(), textOf(n, "name")))
   | Some("ELet") ->
     match letPatSlot(n, "pat"), slotExpr(n, "value"), slotExpr(n, "body") with
-    | Ok(p), Ok(v), Ok(b) -> ok(Expr.ELet(gid(), p, v, b))
-    | Error(err), _, _ -> Result.Error(err)
-    | _, Error(err), _ -> Result.Error(err)
-    | _, _, Error(err) -> Result.Error(err)
+    | Ok(p), Ok(v), Ok(b) -> ok(Expr.ELet(gid(), p, None, v, b))
+    | Error(err), _, _ -> Error(err)
+    | _, Error(err), _ -> Error(err)
+    | _, _, Error(err) -> Error(err)
   | Some("EIf") ->
     // No branch, or a branch nobody wrote into, is None either way.
     let elseResult =
       match Stdlib.List.head(Node.items(n, "else")) with
       | Some(Filled(branch)) ->
         match Node.slot(branch, "expr") with
-        | Some(Filled(child)) -> fromDoc(child) |> Stdlib.Result.map(fun x -> Option.Some(x))
-        | Some(Partial(t, _)) -> Result.Error("unresolved: " + t)
-        | _ -> Result.Ok(Option.None)
-      | _ -> Result.Ok(Option.None)
+        | Some(Filled(child)) -> fromDoc(child) |> Stdlib.Result.map(fun x -> Some(x))
+        | Some(Partial(t, _)) -> Error("unresolved: " + t)
+        | _ -> Ok(None)
+      | _ -> Ok(None)
 
     match slotExpr(n, "cond"), slotExpr(n, "then"), elseResult with
     | Ok(c), Ok(t), Ok(el) -> ok(Expr.EIf(gid(), c, t, el))
-    | Error(err), _, _ -> Result.Error(err)
-    | _, Error(err), _ -> Result.Error(err)
-    | _, _, Error(err) -> Result.Error(err)
+    | Error(err), _, _ -> Error(err)
+    | _, Error(err), _ -> Error(err)
+    | _, _, Error(err) -> Error(err)
   | Some("EInfix") ->
     match infixOfText(textOf(n, "op")) with
-    | None -> Result.Error("not an operator: " + textOf(n, "op"))
+    | None -> Error("not an operator: " + textOf(n, "op"))
     | Some(op) ->
       match slotExpr(n, "left"), slotExpr(n, "right") with
       | Ok(l), Ok(r) ->
         ok(Expr.EInfix(gid(), op, l, r, LanguageTools.ProgramTypes.FQFnName.ImplChoice.Unknown))
-      | Error(err), _ -> Result.Error(err)
-      | _, Error(err) -> Result.Error(err)
+      | Error(err), _ -> Error(err)
+      | _, Error(err) -> Error(err)
   | Some("ELambda") ->
     let params =
       Node.items(n, "params")
       |> Stdlib.List.map(fun s ->
         match s with
         | Filled(child) -> letPatFromDoc(child)
-        | Empty(e) -> Result.Error("hole: " + e.label)
-        | Partial(t, _) -> Result.Error("unresolved: " + t))
+        | Empty(e) -> Error("hole: " + e.label)
+        | Partial(t, _) -> Error("unresolved: " + t))
       |> Stdlib.Result.collect
 
     match params, slotExpr(n, "body") with
     | Ok(ps), Ok(b) -> ok(Expr.ELambda(gid(), ps, b))
-    | Error(err), _ -> Result.Error(err)
-    | _, Error(err) -> Result.Error(err)
+    | Error(err), _ -> Error(err)
+    | _, Error(err) -> Error(err)
   | Some("EApply") ->
     match slotExpr(n, "fn"), itemExprs(n, "args") with
     | Ok(f), Ok(args) ->
@@ -1475,9 +1472,9 @@ let fromDoc(n: Node): Result<Expr, String> =
       | Ok(tas) ->
         let args = if Stdlib.List.isEmpty(args) then [ Expr.EUnit(gid()) ] else args
         ok(Expr.EApply(gid(), f, tas, args))
-      | Error(err) -> Result.Error(err)
-    | Error(err), _ -> Result.Error(err)
-    | _, Error(err) -> Result.Error(err)
+      | Error(err) -> Error(err)
+    | Error(err), _ -> Error(err)
+    | _, Error(err) -> Error(err)
   | Some("EFnName") ->
     // Resolved names come back by hash; a name typed in the editor and not yet resolved is an error here,
     // until completion (which knows the hash) is wired to package search.
@@ -1486,39 +1483,39 @@ let fromDoc(n: Node): Result<Expr, String> =
   | Some("EStatement") ->
     match slotExpr(n, "first"), slotExpr(n, "next") with
     | Ok(a), Ok(b) -> ok(Expr.EStatement(gid(), a, b))
-    | Error(err), _ -> Result.Error(err)
-    | _, Error(err) -> Result.Error(err)
+    | Error(err), _ -> Error(err)
+    | _, Error(err) -> Error(err)
   | Some("EStringI") ->
     slotResults(Node.items(n, "segments"), fun c -> segmentFromDoc(c))
     |> Stdlib.Result.map(fun segs -> Expr.EString(gid(), segs))
   | Some("EMatch") ->
     match slotExpr(n, "arg"), slotResults(Node.items(n, "cases"), fun c -> caseFromDoc(c)) with
     | Ok(a), Ok(cs) -> ok(Expr.EMatch(gid(), a, cs))
-    | Error(err), _ -> Result.Error(err)
-    | _, Error(err) -> Result.Error(err)
+    | Error(err), _ -> Error(err)
+    | _, Error(err) -> Error(err)
   | Some("EPipe") ->
     match slotExpr(n, "first"), slotResults(Node.items(n, "steps"), fun c -> pipeFromDoc(c)) with
     | Ok(f), Ok(steps) -> ok(Expr.EPipe(gid(), f, steps))
-    | Error(err), _ -> Result.Error(err)
-    | _, Error(err) -> Result.Error(err)
+    | Error(err), _ -> Error(err)
+    | _, Error(err) -> Error(err)
   | Some("ERecord") ->
     match typeNameResolution(textOf(n, "type"), textOf(n, "_typeHash")), slotResults(
             Node.items(n, "fields"),
             fun c -> recordFieldFromDoc(c)) with
     | Ok(tnr), Ok(fields) -> ok(Expr.ERecord(gid(), tnr, [], fields))
-    | Error(err), _ -> Result.Error(err)
-    | _, Error(err) -> Result.Error(err)
+    | Error(err), _ -> Error(err)
+    | _, Error(err) -> Error(err)
   | Some("ERecordUpdate") ->
     match slotExpr(n, "record"), slotResults(Node.items(n, "updates"), fun c ->
             recordFieldFromDoc(c)) with
     | Ok(r), Ok(updates) -> ok(Expr.ERecordUpdate(gid(), r, updates))
-    | Error(err), _ -> Result.Error(err)
-    | _, Error(err) -> Result.Error(err)
+    | Error(err), _ -> Error(err)
+    | _, Error(err) -> Error(err)
   | Some("EEnum") ->
     match typeNameResolution(textOf(n, "type"), textOf(n, "_typeHash")), itemExprs(n, "fields") with
     | Ok(tnr), Ok(fields) -> ok(Expr.EEnum(gid(), tnr, [], textOf(n, "case"), fields))
-    | Error(err), _ -> Result.Error(err)
-    | _, Error(err) -> Result.Error(err)
+    | Error(err), _ -> Error(err)
+    | _, Error(err) -> Error(err)
   | Some("EDict") ->
     slotResults(Node.items(n, "pairs"), fun c -> pairFromDoc(c))
     |> Stdlib.Result.map(fun pairs -> Expr.EDict(gid(), pairs))
@@ -1528,7 +1525,7 @@ let fromDoc(n: Node): Result<Expr, String> =
   | Some("EValue") ->
     let hash = textOf(n, "_hash")
     if hash == "" then
-      Result.Error("unresolved value name: " + textOf(n, "name"))
+      Error("unresolved value name: " + textOf(n, "name"))
     else if Stdlib.String.startsWith(hash, "builtin:") then
       match builtinFromHash(hash) with
       | Some(pair) ->
@@ -1539,33 +1536,32 @@ let fromDoc(n: Node): Result<Expr, String> =
             LanguageTools.ProgramTypes.NameResolution
               { originalName = Stdlib.String.split(textOf(n, "name"), ".")
                 resolved =
-                  Result.Ok(
+                  Ok(
                     LanguageTools.ProgramTypes.ResolvedName
                       { name =
                           LanguageTools.ProgramTypes.FQValueName.FQValueName.Builtin(
                             LanguageTools.ProgramTypes.FQValueName.Builtin
                               { name = bname, version = version })
-                        location = Option.None }) }))
-      | None -> Result.Error("builtin name without a version: " + textOf(n, "name"))
+                        location = None }) }))
+      | None -> Error("builtin name without a version: " + textOf(n, "name"))
     else
       let nr =
         LanguageTools.ProgramTypes.NameResolution
           { originalName = Stdlib.String.split(textOf(n, "name"), ".")
             resolved =
-              Result.Ok(
+              Ok(
                 LanguageTools.ProgramTypes.ResolvedName
                   { name =
                       LanguageTools.ProgramTypes.FQValueName.FQValueName.Package(
                         LanguageTools.ProgramTypes.Hash.Hash(hash))
                     location =
-                      Option.Some(
-                        LanguageTools.ProgramTypes.parsePackageLocation(textOf(n, "name"))) }) }
+                      Some(LanguageTools.ProgramTypes.parsePackageLocation(textOf(n, "name"))) }) }
 
       ok(Expr.EValue(gid(), nr))
   | Some("Opaque") ->
     LanguageTools.Parser.Parse.parsePTExpr(textOf(n, "source"))
     |> Stdlib.Result.mapError(fun e -> LanguageTools.Parser.Parse.ParseError.toString(e))
-  | _ -> Result.Error("not an expression node: " + Kind.toString(n.kind))
+  | _ -> Error("not an expression node: " + Kind.toString(n.kind))
 
 
 // --- Specs ---
@@ -1619,7 +1615,7 @@ let recordFromName(n: Node, c: String): Node =
         || locationName(item.location) == name
         || displayName(locationName(item.location)) == name)
     else
-      Option.None
+      None
 
   match found with
   | Some(item) ->
@@ -1677,10 +1673,10 @@ let intLiteral(text: String): Result<Expr, String> =
     if Stdlib.String.endsWith(text, suffix) then
       let digits = Stdlib.String.dropLast(text, Stdlib.String.length(suffix))
       match parse(digits) with
-      | Some(e) -> Option.Some(Result.Ok(e))
-      | None -> Option.Some(Result.Error("not a number: " + text))
+      | Some(e) -> Some(Ok(e))
+      | None -> Some(Error("not a number: " + text))
     else
-      Option.None
+      None
 
   let widths =
     [ (
@@ -1779,8 +1775,8 @@ let intLiteral(text: String): Result<Expr, String> =
   | Some(r) -> r
   | None ->
     match Stdlib.Int64.parse(text) with
-    | Ok(i) -> Result.Ok(Expr.EInt64(gid(), i))
-    | Error(_) -> Result.Error("not an Int64: " + text)
+    | Ok(i) -> Ok(Expr.EInt64(gid(), i))
+    | Error(_) -> Error("not an Int64: " + text)
 
 
 /// `.` at the end of a whole number makes it a float and drops into the fraction, so `1.5` types
@@ -2165,7 +2161,7 @@ let recordCandidates(typed: String): List<Candidate> =
         // Both forms settle as a name now and both are wrapped by the `{`. Enter and Tab are untouched:
         // they commit the SELECTION through `commitCandidate` rather than the keyword-filtered list, so a
         // record is still one keystroke away when you mean it.
-        Option.Some(
+        Some(
           Spec.candidateNotOnSpace(
             displayName(name),
             "{ " + summary + " }",
@@ -2174,7 +2170,7 @@ let recordCandidates(typed: String): List<Candidate> =
               [ text("type", name)
                 text("_typeHash", hash)
                 ("fields", Field.Many(fieldSlots, fieldExpect())) ])))
-      | _ -> Option.None)
+      | _ -> None)
     |> Stdlib.List.take(3)
 
 
@@ -2185,7 +2181,7 @@ let recordCandidates(typed: String): List<Candidate> =
 /// a function, and both start with a capital.
 /// An `if` has at most one `else`. Constant, unlike the enum below.
 let elseMaxItems(_n: Node, slot: String): Option<Int64> =
-  if slot == "else" then Option.Some(1) else Option.None
+  if slot == "else" then Some(1) else None
 
 
 /// A call takes however many arguments the FUNCTION declares. The completion builds the apply with one
@@ -2200,15 +2196,15 @@ let elseMaxItems(_n: Node, slot: String): Option<Int64> =
 /// what it happens to hold would stop the call ever being filled in.
 let applyMaxItems(n: Node, slot: String): Option<Int64> =
   if slot != "args" then
-    Option.None
+    None
   else
     match Node.slot(n, "fn") with
     | Some(Filled(fnNode)) ->
       if textOf(fnNode, "_hash") != "" then
-        Option.Some(Stdlib.List.length(Node.items(n, "args")))
+        Some(Stdlib.List.length(Node.items(n, "args")))
       else
-        Option.None
-    | _ -> Option.None
+        None
+    | _ -> None
 
 
 /// An enum constructor's fields are however many the CASE declares, so the node is the only thing that
@@ -2229,16 +2225,16 @@ let applyMaxItems(n: Node, slot: String): Option<Int64> =
 /// one would stop it ever being filled.
 let recordMaxItems(n: Node, slot: String): Option<Int64> =
   if slot == "fields" && textOf(n, "_typeHash") != "" then
-    Option.Some(Stdlib.List.length(Node.items(n, "fields")))
+    Some(Stdlib.List.length(Node.items(n, "fields")))
   else
-    Option.None
+    None
 
 
 let enumMaxItems(n: Node, slot: String): Option<Int64> =
   if slot == "fields" && textOf(n, "_typeHash") != "" then
-    Option.Some(Stdlib.List.length(Node.items(n, "fields")))
+    Some(Stdlib.List.length(Node.items(n, "fields")))
   else
-    Option.None
+    None
 
 
 /// A pattern's enum fields are capped at the case's arity, the same way an expression's are. They were
@@ -2253,7 +2249,7 @@ let matchPatEnumMaxItems(n: Node, slot: String): Option<Int64> =
   if slot == "fields" then
     Stdlib.Result.toOption(Stdlib.Int64.parse(textOf(n, "_arity")))
   else
-    Option.None
+    None
 
 
 let looksLikeATypeName(typed: String): Bool =
@@ -2412,17 +2408,16 @@ let completeMatchPat(_e: Expect, typed: String): List<Candidate> =
 
 let resolveMatchPatPartial(typed: String): Option<Node> =
   if isIdentifier(typed) then
-    Option.Some(Node.make(matchPatKind("MPVariable"), [ text("name", typed) ]))
+    Some(Node.make(matchPatKind("MPVariable"), [ text("name", typed) ]))
   // `...rest` (or a bare `...`) as the last item of a list pattern: the rest of the list.
   else if typed == "..." then
-    Option.Some(Node.make(matchPatKind("MPSpread"), [ text("name", "") ]))
+    Some(Node.make(matchPatKind("MPSpread"), [ text("name", "") ]))
   else if
     Stdlib.String.startsWith(typed, "...") && isIdentifier(Stdlib.String.dropFirst(typed, 3))
   then
-    Option.Some(
-      Node.make(matchPatKind("MPSpread"), [ text("name", Stdlib.String.dropFirst(typed, 3)) ]))
+    Some(Node.make(matchPatKind("MPSpread"), [ text("name", Stdlib.String.dropFirst(typed, 3)) ]))
   else
-    Option.None
+    None
 
 
 let enumCandidates(typed: String): List<Candidate> =
@@ -2527,12 +2522,12 @@ let isIdentifier(t: String): Bool =
 /// Nothing was wrong with the structure underneath. `{ r` Tab `x` Tab `1` always built the right update.
 let resolveRecordField(typed: String): Option<Node> =
   if isIdentifier(typed) then
-    Option.Some(
+    Some(
       Node.make(
         Kind.named(recordFieldType),
         [ text("name", typed), ("value", Field.One(Slot.Empty(exprExpect("value")))) ]))
   else
-    Option.None
+    None
 
 
 let isQualifiedName(t: String): Bool =
@@ -2554,9 +2549,9 @@ let isQualifiedName(t: String): Bool =
 /// one long word. Every builtin wrapper body in the store is written that way.
 let resolveExprPartial(typed: String): Option<Node> =
   if isQualifiedName(typed) then
-    Option.Some(Node.make(exprKind("EVariable"), [ text("name", typed) ]))
+    Some(Node.make(exprKind("EVariable"), [ text("name", typed) ]))
   else
-    Option.None
+    None
 
 
 /// A bare name typed where a dict PAIR is expected: `Dict a` gives `Dict { a: <value> }`.
@@ -2568,12 +2563,12 @@ let resolveExprPartial(typed: String): Option<Node> =
 let resolveDictPair(typed: String): Option<Node> =
   match resolveExprPartial(typed) with
   | Some(key) ->
-    Option.Some(
+    Some(
       Node.make(
         Kind.named(dictPairType),
         [ ("key", Field.One(Slot.Filled(key)))
           ("value", Field.One(Slot.Empty(exprExpect("value")))) ]))
-  | None -> Option.None
+  | None -> None
 
 
 /// `xs |> zork 1`: an argument after a settled pipe variable.
@@ -2601,12 +2596,12 @@ let argToPipeVariable(n: Node, c: String): Node =
 /// landed. One question, answered on one side.
 let resolvePipePartial(typed: String): Option<Node> =
   if isQualifiedName(typed) then
-    Option.Some(
+    Some(
       Node.make(
         pipeKind("EPipeVariable"),
         [ text("name", typed), ("args", Field.Many([], exprExpect("arg"))) ]))
   else
-    Option.None
+    None
 
 
 /// Rank search hits for what was typed: a name that ends with it first, then one that contains it, then
@@ -2621,15 +2616,15 @@ let rankFor(typed: String, name: String): Option<Int64> =
     |> Stdlib.Option.withDefault(x)
 
   if Stdlib.String.endsWith(n, t) then
-    Option.Some(0)
+    Some(0)
   else if Stdlib.String.startsWith(lastOf(n), lastOf(t)) && Stdlib.String.contains(n, t) then
-    Option.Some(1)
+    Some(1)
   else if Stdlib.String.startsWith(lastOf(n), lastOf(t)) then
-    Option.Some(2)
+    Some(2)
   else if Stdlib.String.contains(n, t) then
-    Option.Some(3)
+    Some(3)
   else
-    Option.None
+    None
 
 
 let ranked(
@@ -2674,20 +2669,20 @@ let pipeTypeSpec(): Spec =
       maxItems = Spec.noMaxItems
       noSequence = []
       opensItems = []
-      closer = Option.None
-      operands = Option.None
-      segments = Option.None
-      sequence = Option.None
-      collapsesTo = Option.None
-      collapsesWhenEmptied = Option.None
-      textSlot = Option.None
+      closer = None
+      operands = None
+      segments = None
+      sequence = None
+      collapsesTo = None
+      collapsesWhenEmptied = None
+      textSlot = None
       bindsNames = false
       completions = [ Spec.candidate("fun", "lambda step", emptyPipeLambda()) ]
       complete = completePipeStep
       resolve = resolvePipePartial
       binders = Spec.noBinders
       offers = Spec.noOffers
-      scopeCandidate = Option.Some(pipeVariableNode)
+      scopeCandidate = Some(pipeVariableNode)
       actions = []
       empty = emptyPipeLambda()
       summary = exprSummary }
@@ -2758,15 +2753,15 @@ let declaredTypeOfValue(v: Node): Option<Node> =
   match v.kind.case with
   | Some("ERecord") ->
     match textOf(v, "_typeHash") with
-    | "" -> Option.None
+    | "" -> None
     | h ->
-      Option.Some(
+      Some(
         Node.make(
           Types.typeKind("TCustomType"),
           [ text("name", textOf(v, "type"))
             text("_hash", h)
             ("args", Field.Many([], Types.typeExpect("type arg"))) ]))
-  | _ -> Option.None
+  | _ -> None
 
 
 /// A `let` binds its pattern's names in the body, and carries the value's type when the value has one.
@@ -2780,11 +2775,11 @@ let letBinders(n: Node): List<(List<Binding> * List<String>)> =
   let valueType =
     match Node.slot(n, "value") with
     | Some(Filled(v)) -> declaredTypeOfValue(v)
-    | _ -> Option.None
+    | _ -> None
 
   let binds =
     match names, valueType with
-    | [nm], Some(t) -> [ Binding { name = nm, typ = Option.Some(t) } ]
+    | [nm], Some(t) -> [ Binding { name = nm, typ = Some(t) } ]
     | _ -> names |> Stdlib.List.map(fun nm -> Spec.bound(nm))
 
   [ (binds, [ "body" ]) ]
@@ -2888,7 +2883,7 @@ let ifToMatch(n: Node): Slot =
   let elseSlot =
     match Stdlib.List.head(Node.items(n, "else")) with
     | Some(Filled(branch)) -> Node.slot(branch, "expr")
-    | _ -> Option.None
+    | _ -> None
 
   Slot.Filled(
     Node.make(
@@ -2907,7 +2902,7 @@ let ifToMatch(n: Node): Slot =
 let ifActions(): List<Action> =
   [ Action
       { name = "convert to match"
-        key = Option.Some("m")
+        key = Some("m")
         doc = "match on the condition"
         applies = anyExpr
         run = ifToMatch } ]
@@ -2916,28 +2911,28 @@ let ifActions(): List<Action> =
 let exprActions(): List<Action> =
   [ Action
       { name = "wrap in let"
-        key = Option.None
+        key = None
         doc = "let ... = ...  above this"
         applies = anyExpr
         run = wrapInLet }
 
     Action
       { name = "wrap in match"
-        key = Option.None
+        key = None
         doc = "match on this"
         applies = anyExpr
         run = wrapInMatch }
 
     Action
       { name = "wrap in if"
-        key = Option.None
+        key = None
         doc = "if this then ... else ..."
         applies = anyExpr
         run = wrapInIf }
 
     Action
       { name = "pipe into"
-        key = Option.Some(">")
+        key = Some(">")
         doc = "this |> ..."
         applies = anyExpr
         run = wrapInPipe } ]
@@ -2976,12 +2971,12 @@ let typeHashOfExpr(scope: List<Binding>, n: Node): Option<String> =
       | Some(t) ->
         if t.kind == Types.typeKind("TCustomType") then
           match textOf(t, "_hash") with
-          | "" -> Option.None
-          | h -> Option.Some(h)
+          | "" -> None
+          | h -> Some(h)
         else
-          Option.None
-      | None -> Option.None
-    | None -> Option.None
+          None
+      | None -> None
+    | None -> None
   | Some("ERecordFieldAccess") ->
     match Node.slot(n, "record") with
     | Some(Filled(target)) ->
@@ -2996,22 +2991,22 @@ let typeHashOfExpr(scope: List<Binding>, n: Node): Option<String> =
               match f.typ with
               | TCustomType(nr, _) ->
                 match typeHashOf(nr) with
-                | "" -> Option.None
-                | fh -> Option.Some(fh)
-              | _ -> Option.None
-            | None -> Option.None
-          | _ -> Option.None
-        | None -> Option.None
-      | None -> Option.None
-    | _ -> Option.None
-  | _ -> Option.None
+                | "" -> None
+                | fh -> Some(fh)
+              | _ -> None
+            | None -> None
+          | _ -> None
+        | None -> None
+      | None -> None
+    | _ -> None
+  | _ -> None
 
 
 /// The hash of the custom type the node in `slot` is declared to be.
 let typeHashOfSlot(scope: List<Binding>, n: Node, slot: String): Option<String> =
   match Node.slot(n, slot) with
   | Some(Filled(c)) -> typeHashOfExpr(scope, c)
-  | _ -> Option.None
+  | _ -> None
 
 
 let matchOffers(scope: List<Binding>, n: Node): List<(List<Candidate> * List<String>)> =
@@ -3074,8 +3069,8 @@ let namesTaken(n: Node, slot: String): List<String> =
     match s with
     | Filled(c) ->
       let nm = textOf(c, "name")
-      if nm == "" then Option.None else Option.Some(nm)
-    | _ -> Option.None)
+      if nm == "" then None else Some(nm)
+    | _ -> None)
 
 
 /// A record LITERAL knows its own type: the hash is on the node, so there is no scope to consult. This is
@@ -3159,7 +3154,10 @@ let exprTypeSpec(): Spec =
           // `-` on an empty hole starts a negative number: the digits accumulate (and `.` still makes it a
           // float), so `-5` and `-5.5` are literals, not an unresolvable partial.
           HoleRule { onChar = "-", fill = HoleFill.WithChar(intFromDigit) }
-          HoleRule { onChar = "'", fill = HoleFill.Node(Node.make(exprKind("EChar"), [ text("char", "") ])) }
+          HoleRule
+            { onChar = "'"
+              fill = HoleFill.Node(Node.make(exprKind("EChar"), [ text("char", "") ])) }
+
           HoleRule { onChar = "\"", fill = HoleFill.WithChar(stringFromQuote) }
           HoleRule { onChar = "$", fill = HoleFill.WithChar(stringInterpFromDollar) }
           HoleRule { onChar = "[", fill = HoleFill.WithChar(listFromBracket) }
@@ -3170,23 +3168,46 @@ let exprTypeSpec(): Spec =
       maxItems = Spec.noMaxItems
       noSequence = []
       opensItems = []
-      closer = Stdlib.Option.Option.None
-      operands = Stdlib.Option.Option.None
-      segments = Stdlib.Option.Option.None
-      sequence = Stdlib.Option.Option.None
-      collapsesTo = Stdlib.Option.Option.None
-      collapsesWhenEmptied = Stdlib.Option.Option.None
-      textSlot = Stdlib.Option.Option.None
+      closer = None
+      operands = None
+      segments = None
+      sequence = None
+      collapsesTo = None
+      collapsesWhenEmptied = None
+      textSlot = None
       bindsNames = false
       wrapRules =
-        [ WrapRule { onChar = "|", wrap = wrapPipe, opSlot = "", nextSlot = "steps", continuesText = false }
+        [ WrapRule
+            { onChar = "|"
+              wrap = wrapPipe
+              opSlot = ""
+              nextSlot = "steps"
+              continuesText = false }
+
           // Enter after a finished expression starts the next STATEMENT, which is what a newline means
           // between two expressions in this language. A wrap rule and not kernel behaviour, because
           // "a newline sequences two things" is a fact about Darklang: a DSL whose newline means
           // something else says so here.
-          WrapRule { onChar = "<newline>", wrap = wrapStatement, opSlot = "", nextSlot = "next", continuesText = false }
-          WrapRule { onChar = ".", wrap = wrapFieldAccess, opSlot = "field", nextSlot = "field", continuesText = false }
-          WrapRule { onChar = "<operator>", wrap = wrapInfix, opSlot = "op", nextSlot = "right", continuesText = false } ]
+          WrapRule
+            { onChar = "<newline>"
+              wrap = wrapStatement
+              opSlot = ""
+              nextSlot = "next"
+              continuesText = false }
+
+          WrapRule
+            { onChar = "."
+              wrap = wrapFieldAccess
+              opSlot = "field"
+              nextSlot = "field"
+              continuesText = false }
+
+          WrapRule
+            { onChar = "<operator>"
+              wrap = wrapInfix
+              opSlot = "op"
+              nextSlot = "right"
+              continuesText = false } ]
       // Everything that can go in an expression hole, named the way a person would say it, with the
       // keystroke that gets there faster.
       //
@@ -3203,19 +3224,41 @@ let exprTypeSpec(): Spec =
           Spec.candidate("if", "conditional", emptyIf())
           Spec.candidate("match", "pattern match", emptyMatch())
           Spec.candidate("fun", "lambda   \\", emptyLambda())
-          Spec.suggestion("int", "a whole number   0-9", Node.make(exprKind("EInt"), [ text("digits", "") ]))
-          Spec.suggestion("string", "text   \"", Node.make(exprKind("EString"), [ text("body", "") ]))
+          Spec.suggestion(
+            "int",
+            "a whole number   0-9",
+            Node.make(exprKind("EInt"), [ text("digits", "") ]))
+
+          Spec.suggestion(
+            "string",
+            "text   \"",
+            Node.make(exprKind("EString"), [ text("body", "") ]))
+
           Spec.suggestion("list", "a list   [", listFromBracket("[", exprExpect("item")))
+
           Spec.suggestion("tuple", "a tuple   (", tupleFromParen("(", exprExpect("item")))
+
           // The record LITERAL is not here on purpose: `ERecord` needs a resolved type hash, so it is
           // built by completing on the type's NAME. `{` and this entry are the update form, which needs
           // nothing resolved.
           // ONE WORD. A label is typed to reach it, and a space settles the partial, so "record update"
           // could only ever be reached by arrowing to it -- typing it gave a variable called `record`
           // applied to something called `update`. The detail column carries the rest of the name.
-          Spec.suggestion("update", "{ r with f = v }   {", recordUpdateFromBrace("{", exprExpect("record")))
-          Spec.suggestion("char", "one character   '", Node.make(exprKind("EChar"), [ text("char", "") ]))
-          Spec.suggestion("interpolation", "text with {holes}   $", stringInterpFromDollar("$", exprExpect("expr")))
+          Spec.suggestion(
+            "update",
+            "{ r with f = v }   {",
+            recordUpdateFromBrace("{", exprExpect("record")))
+
+          Spec.suggestion(
+            "char",
+            "one character   '",
+            Node.make(exprKind("EChar"), [ text("char", "") ]))
+
+          Spec.suggestion(
+            "interpolation",
+            "text with {holes}   $",
+            stringInterpFromDollar("$", exprExpect("expr")))
+
           // A candidate rather than a suggestion: `Dict` is the word the drawing already uses, so it is
           // reached the way `let` and `match` are, by typing it and settling.
           Spec.candidate("Dict", "a dict   Dict { k: v }", emptyDict())
@@ -3226,7 +3269,7 @@ let exprTypeSpec(): Spec =
       resolve = resolveExprPartial
       binders = Spec.noBinders
       offers = Spec.noOffers
-      scopeCandidate = Stdlib.Option.Option.Some(variableNode)
+      scopeCandidate = Some(variableNode)
       actions = exprActions()
       empty = Node.make(exprKind("EUnit"), [])
       summary = exprSummary }
@@ -3238,9 +3281,9 @@ let exprTypeSpec(): Spec =
 /// `tuple` -- could be listed and never reached.
 let resolveLetPatPartial(typed: String): Option<Node> =
   if isIdentifier(typed) then
-    Option.Some(Node.make(letPatKind("LPVariable"), [ text("name", typed) ]))
+    Some(Node.make(letPatKind("LPVariable"), [ text("name", typed) ]))
   else
-    Option.None
+    None
 
 
 let letPatTypeSpec(): Spec =
@@ -3273,20 +3316,20 @@ let letPatTypeSpec(): Spec =
       maxItems = Spec.noMaxItems
       noSequence = []
       opensItems = []
-      closer = Option.None
-      operands = Option.None
-      segments = Option.None
-      sequence = Option.None
-      collapsesTo = Option.None
-      collapsesWhenEmptied = Option.None
-      textSlot = Option.None
+      closer = None
+      operands = None
+      segments = None
+      sequence = None
+      collapsesTo = None
+      collapsesWhenEmptied = None
+      textSlot = None
       bindsNames = true
       completions = [ Spec.candidate("()", "unit pattern", Node.make(letPatKind("LPUnit"), [])) ]
       complete = Spec.noCompletions
       resolve = resolveLetPatPartial
       binders = Spec.noBinders
       offers = Spec.noOffers
-      scopeCandidate = Option.None
+      scopeCandidate = None
       actions = []
       empty = Node.make(letPatKind("LPWildcard"), [])
       summary = exprSummary }
@@ -3362,40 +3405,86 @@ let matchPatTypeSpec(): Spec =
   Spec
     { kind = Kind.named(matchPatType)
       pieces = [ Piece.Dim("?pattern") ]
+      // Lowercase only. A CAPITALISED letter falls through to a partial, which is what lets completion
+      // run and offer the constructor with a hole per field. It used to make an `MPVariable` on the
+      // first keystroke, so the slot was Filled and `computeCandidates` -- which only pools candidates
+      // for a Partial or an Empty -- never asked. `match r with | Ok v ->`, the form the stdlib writes
+      // most, silently became `| Ok -> v`.
       holeRules =
-        // Lowercase only. A CAPITALISED letter falls through to a partial, which is what lets completion
-        // run and offer the constructor with a hole per field. It used to make an `MPVariable` on the
-        // first keystroke, so the slot was Filled and `computeCandidates` -- which only pools candidates
-        // for a Partial or an Empty -- never asked. `match r with | Ok v ->`, the form the stdlib writes
-        // most, silently became `| Ok -> v`.
         [ HoleRule { onChar = "<lowerStart>", fill = HoleFill.WithChar(matchPatVarFromLetter) }
           HoleRule { onChar = "<digit>", fill = HoleFill.WithChar(matchPatIntFromDigit) }
           HoleRule { onChar = "-", fill = HoleFill.WithChar(matchPatIntFromDigit) }
-          HoleRule { onChar = "'", fill = HoleFill.Node(Node.make(matchPatKind("MPChar"), [ text("char", "") ])) }
-          HoleRule { onChar = "\"", fill = HoleFill.Node(Node.make(matchPatKind("MPString"), [ text("body", "") ])) }
-          HoleRule { onChar = "[", fill = HoleFill.Node(Node.make(matchPatKind("MPList"), [ ("items", Field.Many([ Slot.Empty(matchPatExpect("pattern")) ], matchPatExpect("pattern"))) ])) }
-          HoleRule { onChar = "(", fill = HoleFill.Node(Node.make(matchPatKind("MPTuple"), [ ("items", Field.Many([ Slot.Empty(matchPatExpect("a")), Slot.Empty(matchPatExpect("b")) ], matchPatExpect("pattern"))) ])) } ]
+          HoleRule
+            { onChar = "'"
+              fill = HoleFill.Node(Node.make(matchPatKind("MPChar"), [ text("char", "") ])) }
+
+          HoleRule
+            { onChar = "\""
+              fill = HoleFill.Node(Node.make(matchPatKind("MPString"), [ text("body", "") ])) }
+
+          HoleRule
+            { onChar = "["
+              fill =
+                HoleFill.Node(
+                  Node.make(
+                    matchPatKind("MPList"),
+                    [ (
+                        "items",
+                        Field.Many(
+                          [ Slot.Empty(matchPatExpect("pattern")) ],
+                          matchPatExpect("pattern"))) ])) }
+
+          HoleRule
+            { onChar = "("
+              fill =
+                HoleFill.Node(
+                  Node.make(
+                    matchPatKind("MPTuple"),
+                    [ (
+                        "items",
+                        Field.Many(
+                          [ Slot.Empty(matchPatExpect("a")), Slot.Empty(matchPatExpect("b")) ],
+                          matchPatExpect("pattern"))) ])) } ]
       textClasses = []
       maxItems = Spec.noMaxItems
       noSequence = []
       opensItems = []
-      closer = Stdlib.Option.Option.None
-      operands = Stdlib.Option.Option.None
-      segments = Stdlib.Option.Option.None
-      sequence = Stdlib.Option.Option.None
-      collapsesTo = Stdlib.Option.Option.None
-      collapsesWhenEmptied = Stdlib.Option.Option.None
-      textSlot = Stdlib.Option.Option.None
+      closer = None
+      operands = None
+      segments = None
+      sequence = None
+      collapsesTo = None
+      collapsesWhenEmptied = None
+      textSlot = None
       bindsNames = true
       wrapRules =
-        [ WrapRule { onChar = "|", wrap = wrapMatchOr, opSlot = "", nextSlot = "alts", continuesText = false }
-          WrapRule { onChar = ":", wrap = wrapListCons, opSlot = "", nextSlot = "tail", continuesText = false } ]
+        [ WrapRule
+            { onChar = "|"
+              wrap = wrapMatchOr
+              opSlot = ""
+              nextSlot = "alts"
+              continuesText = false }
+
+          WrapRule
+            { onChar = ":"
+              wrap = wrapListCons
+              opSlot = ""
+              nextSlot = "tail"
+              continuesText = false } ]
       // The same gap the expression hole had. `|` and `:` stay out: they are WRAP rules, not hole rules,
       // so an or-pattern and a cons act on a pattern you already have rather than being something you
       // pick from an empty hole. The data said that before I had to decide it.
       completions =
-        [ Spec.candidate("true", "Bool", Node.make(matchPatKind("MPBool"), [ text("value", "true") ]))
-          Spec.candidate("false", "Bool", Node.make(matchPatKind("MPBool"), [ text("value", "false") ]))
+        [ Spec.candidate(
+            "true",
+            "Bool",
+            Node.make(matchPatKind("MPBool"), [ text("value", "true") ]))
+
+          Spec.candidate(
+            "false",
+            "Bool",
+            Node.make(matchPatKind("MPBool"), [ text("value", "false") ]))
+
           Spec.candidate("()", "unit", Node.make(matchPatKind("MPUnit"), [])) ]
       complete = completeMatchPat
       // A capitalised name that matches no constructor is still a legal pattern variable, so an
@@ -3403,7 +3492,7 @@ let matchPatTypeSpec(): Spec =
       resolve = resolveMatchPatPartial
       binders = Spec.noBinders
       offers = Spec.noOffers
-      scopeCandidate = Stdlib.Option.Option.None
+      scopeCandidate = None
       actions = []
       empty = Node.make(matchPatKind("MPVariable"), [ text("name", "_") ])
       summary = exprSummary }
@@ -3433,7 +3522,7 @@ let hasNoGuard(n: Node): Bool =
 let caseActions(): List<Action> =
   [ Action
       { name = "add a guard"
-        key = Option.None
+        key = None
         doc = "| pat when <cond> -> ..."
         applies = hasNoGuard
         run = addGuard } ]
@@ -3472,12 +3561,12 @@ let consPieces(): List<Piece> =
     Piece.Space
     Piece.Choose(
       "tail",
-      (fun n -> n.kind.case == Option.Some("MPListConsRest")),
+      (fun n -> n.kind.case == Some("MPListConsRest")),
       [ Piece.Slot("tail") ],
       [ Piece.Punct("...")
         Piece.Choose(
           "tail",
-          (fun n -> n.kind.case == Option.Some("MPVariable") && textOf(n, "name") == "_"),
+          (fun n -> n.kind.case == Some("MPVariable") && textOf(n, "name") == "_"),
           [],
           [ Piece.Slot("tail") ]) ]) ]
 
@@ -3501,7 +3590,7 @@ let isOrOrAs(n: Node): Bool =
 
 
 let isAs(n: Node): Bool =
-  n.kind.case == Option.Some("MPAs")
+  n.kind.case == Some("MPAs")
 
 
 let moreSpecs(): List<Spec> =
@@ -3599,7 +3688,7 @@ let moreSpecs(): List<Spec> =
               Piece.Line
               Piece.Punct("}") ]) ],
         Node.make(matchPatKind("MPRecord"), [ ("fields", Field.Many([], patFieldExpect())) ])),
-      Closer { char = "}", slot = "fields", whenEmpty = Option.None, soloIsGroup = false })
+      Closer { char = "}", slot = "fields", whenEmpty = None, soloIsGroup = false })
 
     Spec.withTextClasses(
       simpleOf(
@@ -3638,7 +3727,7 @@ let moreSpecs(): List<Spec> =
         Node.make(
           matchPatKind("MPList"),
           [ ("items", Field.Many([], matchPatExpect("pattern"))) ])),
-      Closer { char = "]", slot = "items", whenEmpty = Option.None, soloIsGroup = false })
+      Closer { char = "]", slot = "items", whenEmpty = None, soloIsGroup = false })
 
     simpleOf(
       matchPatKind("MPListCons"),
@@ -3680,7 +3769,7 @@ let moreSpecs(): List<Spec> =
               Field.Many(
                 [ Slot.Empty(matchPatExpect("a")), Slot.Empty(matchPatExpect("b")) ],
                 matchPatExpect("pattern"))) ])),
-      Closer { char = ")", slot = "items", whenEmpty = Option.Some("MPUnit"), soloIsGroup = true })
+      Closer { char = ")", slot = "items", whenEmpty = Some("MPUnit"), soloIsGroup = true })
 
     Spec.opensItemsOn(
       simpleOf(
@@ -3809,7 +3898,7 @@ let moreSpecs(): List<Spec> =
                 Piece.Space
                 // a lone tuple parameter keeps its own brackets: `fun (a, b)` is two parameters
                 Piece.ParenIfEach("params", [ Piece.Space ], fun n ->
-                  n.kind.case == Option.Some("LPTuple"))
+                  n.kind.case == Some("LPTuple"))
 
                 Piece.Space
                 Piece.Punct("->")
@@ -4178,7 +4267,7 @@ let baseSpecs(): List<Spec> =
           listFromBracket("[", exprExpect("item"))),
         [ "items" ]),
       // An empty one stays a LIST with nothing in it, and `[x]` is a perfectly good list, so no grouping.
-      Closer { char = "]", slot = "items", whenEmpty = Option.None, soloIsGroup = false })
+      Closer { char = "]", slot = "items", whenEmpty = None, soloIsGroup = false })
 
     Spec.closesWith(
       Spec.withNoSequence(
@@ -4195,7 +4284,7 @@ let baseSpecs(): List<Spec> =
           tupleFromParen("(", exprExpect("item"))),
         [ "items" ]),
       // An empty one is `()`, and a one-item one is a GROUP, because Darklang has no one-tuples.
-      Closer { char = ")", slot = "items", whenEmpty = Option.Some("EUnit"), soloIsGroup = true })
+      Closer { char = ")", slot = "items", whenEmpty = Some("EUnit"), soloIsGroup = true })
 
     Spec.withTextClasses(
       Spec.withWrapRules(
@@ -4397,8 +4486,7 @@ let baseSpecs(): List<Spec> =
               Field.Many(
                 [ Slot.Empty(letPatExpect("a")), Slot.Empty(letPatExpect("b")) ],
                 letPatExpect("pattern"))) ])),
-      Closer
-        { char = ")", slot = "items", whenEmpty = Option.Some("LPUnit"), soloIsGroup = true }) ]
+      Closer { char = ")", slot = "items", whenEmpty = Some("LPUnit"), soloIsGroup = true }) ]
 
 
 // The doc-line spec lives with the expressions rather than with the function shell, because a function, a
@@ -4525,21 +4613,21 @@ module Types =
     |> Stdlib.List.map(fun s ->
       match s with
       | Filled(c) -> fromDoc(c)
-      | Empty(e) -> Result.Error("hole: " + e.label)
-      | Partial(t, _) -> Result.Error("unresolved: " + t))
+      | Empty(e) -> Error("hole: " + e.label)
+      | Partial(t, _) -> Error("unresolved: " + t))
     |> Stdlib.Result.collect
 
 
   let slotType(n: Node, name: String): Result<TypeReference, String> =
     match Node.slot(n, name) with
     | Some(Filled(c)) -> fromDoc(c)
-    | Some(Empty(e)) -> Result.Error("hole: " + e.label)
-    | Some(Partial(t, _)) -> Result.Error("unresolved: " + t)
-    | None -> Result.Error("missing " + name)
+    | Some(Empty(e)) -> Error("hole: " + e.label)
+    | Some(Partial(t, _)) -> Error("unresolved: " + t)
+    | None -> Error("missing " + name)
 
 
   let fromDoc(n: Node): Result<TypeReference, String> =
-    let ok(t: TypeReference): Result<TypeReference, String> = Result.Ok(t)
+    let ok(t: TypeReference): Result<TypeReference, String> = Ok(t)
     match n.kind.case with
     | Some("TVariable") -> ok(TypeReference.TVariable(textOf(n, "name")))
     | Some("TUnit") -> ok(TypeReference.TUnit)
@@ -4568,24 +4656,24 @@ module Types =
     | Some("TDict") ->
       match slotType(n, "key"), slotType(n, "value") with
       | Ok(k), Ok(v) -> ok(TypeReference.TDict(k, v))
-      | Error(e), _ -> Result.Error(e)
-      | _, Error(e) -> Result.Error(e)
+      | Error(e), _ -> Error(e)
+      | _, Error(e) -> Error(e)
     | Some("TTuple") ->
       match itemTypes(n, "items") with
       | Ok([a, b, ...rest]) -> ok(TypeReference.TTuple(a, b, rest))
-      | Ok(_) -> Result.Error("a tuple type needs two members")
-      | Error(e) -> Result.Error(e)
+      | Ok(_) -> Error("a tuple type needs two members")
+      | Error(e) -> Error(e)
     | Some("TFn") ->
       match itemTypes(n, "args"), slotType(n, "ret") with
       | Ok(args), Ok(ret) -> ok(TypeReference.TFn(args, ret))
-      | Error(e), _ -> Result.Error(e)
-      | _, Error(e) -> Result.Error(e)
+      | Error(e), _ -> Error(e)
+      | _, Error(e) -> Error(e)
     | Some("TCustomType") ->
       match typeNameResolution(textOf(n, "name"), textOf(n, "_hash")), itemTypes(n, "args") with
       | Ok(nr), Ok(targs) -> ok(TypeReference.TCustomType(nr, targs))
-      | Error(e), _ -> Result.Error(e)
-      | _, Error(e) -> Result.Error(e)
-    | _ -> Result.Error("not a type: " + Kind.toString(n.kind))
+      | Error(e), _ -> Error(e)
+      | _, Error(e) -> Error(e)
+    | _ -> Error("not a type: " + Kind.toString(n.kind))
 
 
   // --- Specs ---
@@ -4641,7 +4729,7 @@ module Types =
   /// Is this node a function type? The printer brackets one only when it is nested inside another, so
   /// this is the test the TFn spec hands to ParenIf.
   let isFnType(n: Node): Bool =
-    n.kind.case == Option.Some("TFn")
+    n.kind.case == Some("TFn")
 
 
   let typeVarFromLetter(c: String, e: Expect): Node =
@@ -4660,13 +4748,13 @@ module Types =
 
     // `Int` and `Float` are the short names the parser takes for Int64 and Float64.
     if typed == "Int" then
-      Option.Some(primNode("TInt64"))
+      Some(primNode("TInt64"))
     else if typed == "Float" then
-      Option.Some(primNode("TFloat64"))
+      Some(primNode("TFloat64"))
     else if isIdentifier(bare) && Stdlib.String.toLowercase(bare) == bare then
-      Option.Some(Node.make(typeKind("TVariable"), [ text("name", bare) ]))
+      Some(Node.make(typeKind("TVariable"), [ text("name", bare) ]))
     else
-      Option.None
+      None
 
 
   let primCandidates(): List<Candidate> =
@@ -4719,7 +4807,7 @@ module Types =
         holeRules =
           [ HoleRule
               { onChar = "'"
-                fill = HoleFill.Node(Node.make(typeKind("TVariable"), [ PT.text("name", "") ])) }
+                fill = HoleFill.Node(Node.make(typeKind("TVariable"), [ text("name", "") ])) }
 
             HoleRule
               { onChar = "["
@@ -4751,23 +4839,23 @@ module Types =
         maxItems = Spec.noMaxItems
         noSequence = []
         opensItems = []
-        closer = Option.None
-        operands = Option.None
-        segments = Option.None
-        sequence = Option.None
-        collapsesTo = Option.None
-        collapsesWhenEmptied = Option.None
-        textSlot = Option.None
+        closer = None
+        operands = None
+        segments = None
+        sequence = None
+        collapsesTo = None
+        collapsesWhenEmptied = None
+        textSlot = None
         bindsNames = false
         completions = Stdlib.List.concat(primCandidates(), containerCandidates())
         complete = completeType
         resolve = resolveTypePartial
         binders = Spec.noBinders
         offers = Spec.noOffers
-        scopeCandidate = Option.None
+        scopeCandidate = None
         actions = []
         empty = primNode("TInt64")
-        summary = PT.exprSummary }
+        summary = exprSummary }
 
 
   /// `Name<...>`: the argument list breaks exactly the way the printer's `wrapExprs` does -- brackets on
@@ -4956,16 +5044,16 @@ module Fn =
 
   let paramFromDoc(n: Node): Result<Parameter, String> =
     if n.kind == unitParamKind() then
-      Result.Ok(
+      Ok(
         LanguageTools.ProgramTypes.PackageFn.Parameter
           { name = "_", typ = LanguageTools.ProgramTypes.TypeReference.TUnit, description = "" })
     else
       match Types.slotType(n, "type") with
       | Ok(t) ->
-        Result.Ok(
+        Ok(
           LanguageTools.ProgramTypes.PackageFn.Parameter
             { name = textOf(n, "name"), typ = t, description = "" })
-      | Error(e) -> Result.Error(e)
+      | Error(e) -> Error(e)
 
 
   /// Rebuild a PackageFn from `orig` (for the fields the document doesn't edit) plus the document's
@@ -4976,32 +5064,32 @@ module Fn =
       |> Stdlib.List.map(fun s ->
         match s with
         | Filled(c) -> paramFromDoc(c)
-        | Empty(e) -> Result.Error("hole: " + e.label)
-        | Partial(t, _) -> Result.Error("unresolved: " + t))
+        | Empty(e) -> Error("hole: " + e.label)
+        | Partial(t, _) -> Error("unresolved: " + t))
       |> Stdlib.Result.collect
 
     let ret =
       match Node.slot(n, "ret") with
       | Some(Filled(c)) -> Types.fromDoc(c)
-      | _ -> Result.Error("the return type is a hole")
+      | _ -> Error("the return type is a hole")
 
     let body =
       match Node.slot(n, "body") with
       | Some(Filled(c)) -> PT.fromDoc(c)
-      | _ -> Result.Error("the body is a hole")
+      | _ -> Error("the body is a hole")
 
     let tps =
       Node.items(n, "typeParams")
       |> Stdlib.List.map(fun s ->
         match s with
-        | Filled(c) -> Result.Ok(textOf(c, "name"))
-        | Empty(e) -> Result.Error("hole: " + e.label)
-        | Partial(t, _) -> Result.Error("unresolved: " + t))
+        | Filled(c) -> Ok(textOf(c, "name"))
+        | Empty(e) -> Error("hole: " + e.label)
+        | Partial(t, _) -> Error("unresolved: " + t))
       |> Stdlib.Result.collect
 
     match params, ret, body, tps with
     | Ok(ps), Ok(r), Ok(b), Ok(tp) ->
-      Result.Ok(
+      Ok(
         (
           textOf(n, "name"),
           { orig with
@@ -5012,10 +5100,10 @@ module Fn =
               returnType = r
               body = b
               description = docText(n) }))
-    | Error(e), _, _, _ -> Result.Error(e)
-    | _, Error(e), _, _ -> Result.Error(e)
-    | _, _, Error(e), _ -> Result.Error(e)
-    | _, _, _, Error(e) -> Result.Error(e)
+    | Error(e), _, _, _ -> Error(e)
+    | _, Error(e), _, _ -> Error(e)
+    | _, _, Error(e), _ -> Error(e)
+    | _, _, _, Error(e) -> Error(e)
 
 
   // --- Specs ---
@@ -5124,16 +5212,16 @@ module Fn =
         | Filled(c) ->
           let name = textOf(c, "name")
           if name == "" then
-            Option.None
+            None
           else
-            Option.Some(
+            Some(
               Binding
                 { name = name
                   typ =
                     match Node.slot(c, "type") with
-                    | Some(Filled(t)) -> Option.Some(t)
-                    | _ -> Option.None })
-        | _ -> Option.None)
+                    | Some(Filled(t)) -> Some(t)
+                    | _ -> None })
+        | _ -> None)
 
     [ (bindings, [ "body" ]) ]
 
@@ -5160,21 +5248,21 @@ module Fn =
   let fnActions(): List<Action> =
     [ Action
         { name = "add a parameter"
-          key = Option.Some("(")
+          key = Some("(")
           doc = "one more (name: Type)"
           applies = (fun _ -> true)
           run = addParam }
 
       Action
         { name = "add a type parameter"
-          key = Option.Some("<")
+          key = Some("<")
           doc = "one more <'a>"
           applies = (fun _ -> true)
           run = addTypeParam }
 
       Action
         { name = "takes nothing"
-          key = Option.None
+          key = None
           doc = "back to ()"
           applies = (fun _ -> true)
           run = clearParams } ]
@@ -5347,18 +5435,18 @@ module TypeDecl =
     |> Stdlib.List.map(fun s ->
       match s with
       | Filled(c) -> Types.fromDoc(c)
-      | Empty(e) -> Result.Error("hole: " + e.label)
-      | Partial(t, _) -> Result.Error("unresolved: " + t))
+      | Empty(e) -> Error("hole: " + e.label)
+      | Partial(t, _) -> Error("unresolved: " + t))
     |> Stdlib.Result.collect
 
 
   let recordFieldFromDoc(n: Node): Result<RecordField, String> =
     match Types.slotType(n, "type") with
     | Ok(t) ->
-      Result.Ok(
+      Ok(
         LanguageTools.ProgramTypes.TypeDeclaration.RecordField
           { name = textOf(n, "name"), typ = t, description = textOf(n, "_doc") })
-    | Error(e) -> Result.Error(e)
+    | Error(e) -> Error(e)
 
 
   let enumFieldFromDoc(n: Node): Result<EnumField, String> =
@@ -5370,10 +5458,10 @@ module TypeDecl =
         |> Stdlib.Option.andThen(fun s -> Slot.node(s))
         |> Stdlib.Option.map(fun ln -> textOf(ln, "name"))
 
-      Result.Ok(
+      Ok(
         LanguageTools.ProgramTypes.TypeDeclaration.EnumField
           { typ = t, label = label, description = textOf(n, "_doc") })
-    | Error(e) -> Result.Error(e)
+    | Error(e) -> Error(e)
 
 
   let enumCaseFromDoc(n: Node): Result<EnumCase, String> =
@@ -5382,31 +5470,31 @@ module TypeDecl =
       |> Stdlib.List.map(fun s ->
         match s with
         | Filled(c) -> enumFieldFromDoc(c)
-        | Empty(e) -> Result.Error("hole: " + e.label)
-        | Partial(t, _) -> Result.Error("unresolved: " + t))
+        | Empty(e) -> Error("hole: " + e.label)
+        | Partial(t, _) -> Error("unresolved: " + t))
       |> Stdlib.Result.collect
 
     match efs with
     | Ok(fields) ->
-      Result.Ok(
+      Ok(
         LanguageTools.ProgramTypes.TypeDeclaration.EnumCase
           { name = textOf(n, "name"), fields = fields, description = textOf(n, "_doc") })
-    | Error(e) -> Result.Error(e)
+    | Error(e) -> Error(e)
 
 
   let defFromDoc(n: Node): Result<Def, String> =
     match n.kind.case with
     | Some("Alias") ->
       match Types.slotType(n, "type") with
-      | Ok(t) -> Result.Ok(Def.Alias(t))
-      | Error(e) -> Result.Error(e)
+      | Ok(t) -> Ok(Def.Alias(t))
+      | Error(e) -> Error(e)
     | Some("Record") ->
       Node.items(n, "fields")
       |> Stdlib.List.map(fun s ->
         match s with
         | Filled(c) -> recordFieldFromDoc(c)
-        | Empty(e) -> Result.Error("hole: " + e.label)
-        | Partial(t, _) -> Result.Error("unresolved: " + t))
+        | Empty(e) -> Error("hole: " + e.label)
+        | Partial(t, _) -> Error("unresolved: " + t))
       |> Stdlib.Result.collect
       |> Stdlib.Result.map(fun fs -> Def.Record(fs))
     | Some("Enum") ->
@@ -5414,11 +5502,11 @@ module TypeDecl =
       |> Stdlib.List.map(fun s ->
         match s with
         | Filled(c) -> enumCaseFromDoc(c)
-        | Empty(e) -> Result.Error("hole: " + e.label)
-        | Partial(t, _) -> Result.Error("unresolved: " + t))
+        | Empty(e) -> Error("hole: " + e.label)
+        | Partial(t, _) -> Error("unresolved: " + t))
       |> Stdlib.Result.collect
       |> Stdlib.Result.map(fun cs -> Def.Enum(cs))
-    | _ -> Result.Error("not a type definition: " + Kind.toString(n.kind))
+    | _ -> Error("not a type definition: " + Kind.toString(n.kind))
 
 
   /// Rebuild a PackageType from `orig` plus the document's params and definition. Returns the name too.
@@ -5431,7 +5519,7 @@ module TypeDecl =
     let def =
       match Node.slot(n, "def") with
       | Some(Filled(c)) -> defFromDoc(c)
-      | _ -> Result.Error("the definition is a hole")
+      | _ -> Error("the definition is a hole")
 
     match def with
     | Ok(d) ->
@@ -5443,8 +5531,8 @@ module TypeDecl =
                 Stdlib.List.contains(params, b.param))
             definition = d }
 
-      Result.Ok((textOf(n, "name"), { orig with declaration = decl, description = docText(n) }))
-    | Error(e) -> Result.Error(e)
+      Ok((textOf(n, "name"), { orig with declaration = decl, description = docText(n) }))
+    | Error(e) -> Error(e)
 
 
   // --- specs ---
@@ -5474,25 +5562,25 @@ module TypeDecl =
   /// "what does this text mean here", and for these two kinds it had none.
   let resolveCase(typed: String): Option<Node> =
     if isIdentifier(typed) then
-      Option.Some(
+      Some(
         Node.make(k("EnumCase"), [ text("name", typed), ("fields", Field.Many([], efExpect())) ]))
     else
-      Option.None
+      None
 
 
   let resolveField(typed: String): Option<Node> =
     if isIdentifier(typed) then
-      Option.Some(
+      Some(
         Node.make(
           k("RecordField"),
           [ text("name", typed), ("type", Field.One(Slot.Empty(Types.typeExpect("type")))) ]))
     else
-      Option.None
+      None
 
 
   let specs(): List<Spec> =
     [ Spec.withTextClasses(
-        (simpleT(
+        simpleT(
           "Type",
           [ Piece.Each("doc", [])
             Piece.Group(
@@ -5502,9 +5590,11 @@ module TypeDecl =
                 Piece.EachWrapped("params", "<", [ Piece.Punct(","), Piece.Space ], ">")
                 Piece.Space
                 Piece.Punct("=") ])
+
             Piece.Nest(2, [ Piece.HardLine, Piece.Slot("def") ]) ],
-          emptyDocFor("Unnamed"))),
-        PT.nameClass())
+          emptyDocFor("Unnamed")),
+        nameClass())
+
       // A declaration's own type params carry the quote too: the printer writes `type Option<'v>`, and
       // Fluid drew `type Option<v>`. The CASES were already right, because those are TypeReferences.
       // The name takes identifier characters only, so the `'` the piece already draws is REFUSED rather
@@ -5512,10 +5602,17 @@ module TypeDecl =
       // slot it went in as text: `<''a>`. A refusal that says why beats a silent second quote, and the
       // class is the same one every other name slot uses.
       Spec.withTextClasses(
-        simpleT("TypeParam", [ Piece.Punct("'"), Piece.Text("name", Layout.Style.Name) ], Node.make(k("TypeParam"), [ PT.text("name", "") ])),
-        [ ("name", Darklang.Fluid.TextClass.Word(("<nameStart>", "<identifier>"))) ])
+        simpleT(
+          "TypeParam",
+          [ Piece.Punct("'"), Piece.Text("name", Layout.Style.Name) ],
+          Node.make(k("TypeParam"), [ text("name", "") ])),
+        [ ("name", TextClass.Word(("<nameStart>", "<identifier>"))) ])
+
       // definition: a hole here offers record / enum / alias
-      { (Spec.simple(Kind.named(ns + ".Def"), [ Piece.Dim("?definition") ], Node.make(k("Record"), [ ("fields", Field.Many([], fieldExpect())) ]))) with
+      { Spec.simple(
+          Kind.named(ns + ".Def"),
+          [ Piece.Dim("?definition") ],
+          Node.make(k("Record"), [ ("fields", Field.Many([], fieldExpect())) ])) with
           // A definition hole took no punctuation at all: `{` and `|` accumulated as text, and the three
           // shapes were reachable only by NAME from the menu. That made it the one construct in the
           // language where the character you can see in the drawing does not build the thing -- an
@@ -5527,15 +5624,44 @@ module TypeDecl =
           holeRules =
             [ HoleRule
                 { onChar = "{"
-                  fill = HoleFill.Node(Node.make(k("Record"), [ ("fields", Field.Many([ Slot.Empty(fieldExpect()) ], fieldExpect())) ])) }
+                  fill =
+                    HoleFill.Node(
+                      Node.make(
+                        k("Record"),
+                        [ ("fields", Field.Many([ Slot.Empty(fieldExpect()) ], fieldExpect())) ])) }
+
               HoleRule
                 { onChar = "|"
-                  fill = HoleFill.Node(Node.make(k("Enum"), [ ("cases", Field.Many([ Slot.Empty(caseExpect2()) ], caseExpect2())) ])) } ]
+                  fill =
+                    HoleFill.Node(
+                      Node.make(
+                        k("Enum"),
+                        [ (
+                            "cases",
+                            Field.Many([ Slot.Empty(caseExpect2()) ], caseExpect2())) ])) } ]
           completions =
-            [ Spec.candidate("record", "{ fields }", Node.make(k("Record"), [ ("fields", Field.Many([ Slot.Empty(fieldExpect()) ], fieldExpect())) ]))
-              Spec.candidate("enum", "| cases", Node.make(k("Enum"), [ ("cases", Field.Many([ Slot.Empty(caseExpect2()) ], caseExpect2())) ]))
-              Spec.candidate("alias", "= a type", Node.make(k("Alias"), [ ("type", Field.One(Slot.Empty(Types.typeExpect("type")))) ])) ]
-          summary = PT.exprSummary }
+            [ Spec.candidate(
+                "record",
+                "{ fields }",
+                Node.make(
+                  k("Record"),
+                  [ ("fields", Field.Many([ Slot.Empty(fieldExpect()) ], fieldExpect())) ]))
+
+              Spec.candidate(
+                "enum",
+                "| cases",
+                Node.make(
+                  k("Enum"),
+                  [ ("cases", Field.Many([ Slot.Empty(caseExpect2()) ], caseExpect2())) ]))
+
+              Spec.candidate(
+                "alias",
+                "= a type",
+                Node.make(
+                  k("Alias"),
+                  [ ("type", Field.One(Slot.Empty(Types.typeExpect("type")))) ])) ]
+          summary = exprSummary }
+
       simpleT(
         "Record",
         [ Piece.Punct("{")
@@ -5543,41 +5669,63 @@ module TypeDecl =
           Piece.Nest(2, [ Piece.Each("fields", [ Piece.HardLine ]) ])
           Piece.Space
           Piece.Punct("}") ],
-        Node.make(k("Record"), [ ("fields", Field.Many([ Slot.Empty(fieldExpect()) ], fieldExpect())) ]))
+        Node.make(
+          k("Record"),
+          [ ("fields", Field.Many([ Slot.Empty(fieldExpect()) ], fieldExpect())) ]))
+
       simpleT(
         "Enum",
         [ Piece.EachWith("cases", [ Piece.Punct("|"), Piece.Space ], [ Piece.HardLine ]) ],
-        Node.make(k("Enum"), [ ("cases", Field.Many([ Slot.Empty(caseExpect2()) ], caseExpect2())) ]))
-      simpleT("Alias", [ Piece.Slot("type") ], Node.make(k("Alias"), [ ("type", Field.One(Slot.Empty(Types.typeExpect("type")))) ]))
-      { (simpleT(
+        Node.make(
+          k("Enum"),
+          [ ("cases", Field.Many([ Slot.Empty(caseExpect2()) ], caseExpect2())) ]))
+
+      simpleT(
+        "Alias",
+        [ Piece.Slot("type") ],
+        Node.make(k("Alias"), [ ("type", Field.One(Slot.Empty(Types.typeExpect("type")))) ]))
+
+      { simpleT(
           "RecordField",
-          [ Piece.FieldText("name", Layout.Style.Name), Piece.Punct(":"), Piece.Space, Piece.Slot("type") ],
-          Node.make(k("RecordField"), [ PT.text("name", ""), ("type", Field.One(Slot.Empty(Types.typeExpect("type")))) ]))) with
+          [ Piece.FieldText("name", Layout.Style.Name)
+            Piece.Punct(":")
+            Piece.Space
+            Piece.Slot("type") ],
+          Node.make(
+            k("RecordField"),
+            [ text("name", ""), ("type", Field.One(Slot.Empty(Types.typeExpect("type")))) ])) with
           resolve = resolveField
-          textClasses = PT.nameClass() }
+          textClasses = nameClass() }
+
       // A space after the case name opens its first field, and the ` of` is DRAWN rather than typed:
       // `| Delayed` then a space gives `| Delayed of <type>`, and Enter from inside that field
       // adds the next one, separated by the `*` the spec draws. `of` is a keyword nobody has to spell.
-      { (Spec.opensItemsOn(
-          (simpleT(
+      { Spec.opensItemsOn(
+          simpleT(
             "EnumCase",
-            [ Piece.Text("name", Layout.Style.Name), Piece.EachWrapped("fields", "(", [ Piece.Punct(","), Piece.Line ], ")") ],
-            Node.make(k("EnumCase"), [ PT.text("name", ""), ("fields", Field.Many([], efExpect())) ]))),
-          [ (" ", "fields") ])) with
+            [ Piece.Text("name", Layout.Style.Name)
+              Piece.EachWrapped("fields", "(", [ Piece.Punct(","), Piece.Line ], ")") ],
+            Node.make(k("EnumCase"), [ text("name", ""), ("fields", Field.Many([], efExpect())) ])),
+          [ (" ", "fields") ]) with
           resolve = resolveCase
-          textClasses = PT.nameClass() }
+          textClasses = nameClass() }
+
       simpleT(
         "EnumField",
         // A function type in an enum case gets brackets: the case's fields are a `*` product, and
         // `| WithChar of String -> Expect -> Node` reads as one arrow chain rather than one field.
         [ Piece.Each("label", []), Piece.ParenIfSlot("type", Types.isFnType) ],
-        Node.make(k("EnumField"), [ ("label", Field.Many([], efLabelExpect())), ("type", Field.One(Slot.Empty(Types.typeExpect("type")))) ]))
+        Node.make(
+          k("EnumField"),
+          [ ("label", Field.Many([], efLabelExpect()))
+            ("type", Field.One(Slot.Empty(Types.typeExpect("type")))) ]))
+
       Spec.withTextClasses(
-        (simpleT(
+        simpleT(
           "EnumFieldLabel",
           [ Piece.FieldText("name", Layout.Style.Name), Piece.Punct(":"), Piece.Space ],
-          Node.make(k("EnumFieldLabel"), [ PT.text("name", "") ]))),
-        PT.nameClass()) ]
+          Node.make(k("EnumFieldLabel"), [ text("name", "") ])),
+        nameClass()) ]
 
 
 // ============================================================================
@@ -5619,10 +5767,9 @@ module Value =
     match Node.slot(n, "body") with
     | Some(Filled(c)) ->
       match PT.fromDoc(c) with
-      | Ok(body) ->
-        Result.Ok((textOf(n, "name"), { orig with body = body, description = docText(n) }))
-      | Error(e) -> Result.Error(e)
-    | _ -> Result.Error("the value's body is a hole")
+      | Ok(body) -> Ok((textOf(n, "name"), { orig with body = body, description = docText(n) }))
+      | Error(e) -> Error(e)
+    | _ -> Error("the value's body is a hole")
 
 
   let specs(): List<Spec> =

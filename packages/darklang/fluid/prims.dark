@@ -225,22 +225,19 @@ let opaqueSummary(n: Node): String =
 let rowTypeOf(n: Node): Option<String> =
   let kindOf(s: Slot): Option<Kind> =
     match s with
-    | Filled(c) -> Option.Some(c.kind)
-    | _ -> Option.None
+    | Filled(c) -> Some(c.kind)
+    | _ -> None
 
   match Node.items(n, "items") |> Stdlib.List.map(kindOf) with
-  | [] -> Option.None
+  | [] -> None
   | [first, ...rest] ->
     match first with
     | Some(k) ->
       match k.typ with
       | Named(name) when Stdlib.Option.isNone(k.case) ->
-        if rest |> Stdlib.List.all(fun o -> o == Option.Some(k)) then
-          Option.Some(name)
-        else
-          Option.None
-      | _ -> Option.None
-    | None -> Option.None
+        if rest |> Stdlib.List.all(fun o -> o == Some(k)) then Some(name) else None
+      | _ -> None
+    | None -> None
 
 
 let rowsAgreeOnAType(n: Node): Bool =
@@ -268,20 +265,20 @@ let specs(): List<Spec> =
         maxItems = Spec.noMaxItems
         noSequence = []
         opensItems = []
-        closer = Option.None
-        operands = Option.None
-        segments = Option.None
-        sequence = Option.None
-        collapsesTo = Option.None
-        collapsesWhenEmptied = Option.None
-        textSlot = Option.None
+        closer = None
+        operands = None
+        segments = None
+        sequence = None
+        collapsesTo = None
+        collapsesWhenEmptied = None
+        textSlot = None
         bindsNames = false
         completions = []
         complete = Spec.noCompletions
         resolve = Spec.noResolve
         binders = Spec.noBinders
         offers = Spec.noOffers
-        scopeCandidate = Option.None
+        scopeCandidate = None
         actions = []
         empty = intNode("")
         summary = intSummary }
@@ -299,20 +296,20 @@ let specs(): List<Spec> =
         maxItems = Spec.noMaxItems
         noSequence = []
         opensItems = []
-        closer = Option.None
-        operands = Option.None
-        segments = Option.None
-        sequence = Option.None
-        collapsesTo = Option.None
-        collapsesWhenEmptied = Option.None
-        textSlot = Option.None
+        closer = None
+        operands = None
+        segments = None
+        sequence = None
+        collapsesTo = None
+        collapsesWhenEmptied = None
+        textSlot = None
         bindsNames = false
         completions = []
         complete = Spec.noCompletions
         resolve = Spec.noResolve
         binders = Spec.noBinders
         offers = Spec.noOffers
-        scopeCandidate = Option.None
+        scopeCandidate = None
         actions = []
         empty = stringNode("")
         summary = stringSummary }
@@ -347,27 +344,27 @@ let specs(): List<Spec> =
           maxItems = Spec.noMaxItems
           noSequence = []
           opensItems = []
-          closer = Option.None
-          operands = Option.None
-          segments = Option.None
-          sequence = Option.None
-          collapsesTo = Option.None
-          collapsesWhenEmptied = Option.None
-          textSlot = Option.None
+          closer = None
+          operands = None
+          segments = None
+          sequence = None
+          collapsesTo = None
+          collapsesWhenEmptied = None
+          textSlot = None
           bindsNames = false
           completions = []
           complete = Spec.noCompletions
           resolve = Spec.noResolve
           binders = Spec.noBinders
           offers = Spec.noOffers
-          scopeCandidate = Option.None
+          scopeCandidate = None
           actions = []
           empty = listNode([], Expect.any("item"))
           summary = listSummary } with
         actions =
           [ Action
               { name = "see as a grid"
-                key = Option.None
+                key = None
                 doc = "one row per record, one column per field"
                 applies = rowsAgreeOnAType
                 run =

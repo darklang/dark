@@ -10,15 +10,20 @@ module Darklang.Fluid
 type Part =
   /// The node as a whole (NAV level).
   | OnNode
+
   /// Inside the text run in field `slot`; `offset` counts graphemes from its start.
   | InText(slot: String)
+
   /// On the hole or partial in single slot `slot`; `offset` is inside the partial's text, 0 for a hole.
   | InSlot(slot: String)
+
   /// On the hole or partial that is item `i` of list `slot`.
   | InItem(slot: String, i: Int64)
+
   /// Just after this whole node, in its parent's scope. Where the caret lands after stepping past a
   /// closing delimiter, so the next comma or element targets the enclosing list, not the one just closed.
   | AfterNode
+
   /// Not a place the caret can be: punctuation a node DRAWS, tagged so the node's extent includes it.
   ///
   /// `AfterNode` is located by walking to the end of the cells belonging to a node, and punctuation used
@@ -62,12 +67,9 @@ module Caret =
   let slotPath(c: Caret): Option<Path> =
     match c.part with
     | InSlot(slot) ->
-      if slot == "" && c.node == [] then
-        Option.Some([])
-      else
-        Option.Some(Path.child(c.node, slot))
-    | InItem(slot, i) -> Option.Some(Path.item(c.node, slot, i))
-    | _ -> Option.None
+      if slot == "" && c.node == [] then Some([]) else Some(Path.child(c.node, slot))
+    | InItem(slot, i) -> Some(Path.item(c.node, slot, i))
+    | _ -> None
 
 
   let isInsert(c: Caret): Bool =

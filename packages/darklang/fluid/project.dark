@@ -180,11 +180,11 @@ let nodePower(n: Node): Int64 =
 
 /// Does a node need parentheses as a function argument?
 let argNeedsParens(n: Node): Bool =
-  let isApplication = n.kind.case == Option.Some("EApply")
+  let isApplication = n.kind.case == Some("EApply")
   // A lambda draws its own parentheses, so the argument position must not add a second pair. This flag
   // was in the shared rule already, put there for the printer, and Fluid passed `false` because its
   // lambda did not carry them. Now it does, and the two say the same thing for the same reason.
-  let selfParenthesises = n.kind.case == Option.Some("ELambda")
+  let selfParenthesises = n.kind.case == Some("ELambda")
   if isApplication then
     true
   else if selfParenthesises then
@@ -264,8 +264,8 @@ let itemLeadPunct(ps: List<Piece>, slotName: String): Option<String> =
         before
         |> Stdlib.List.filterMap(fun b ->
           match b with
-          | Punct(t) -> Option.Some(t)
-          | _ -> Option.None)
+          | Punct(t) -> Some(t)
+          | _ -> None)
       else
         []
     | Group(inner) -> itemLeadPunct(inner, slotName) |> Stdlib.Option.toList
@@ -289,8 +289,8 @@ let itemSepPunct(ps: List<Piece>, slotName: String): Option<String> =
     sep
     |> Stdlib.List.filterMap(fun b ->
       match b with
-      | Punct(t) -> Option.Some(t)
-      | _ -> Option.None)
+      | Punct(t) -> Some(t)
+      | _ -> None)
 
   ps
   |> Stdlib.List.map(fun p ->
@@ -405,12 +405,12 @@ let punctTexts(ps: List<Piece>): List<String> =
 /// and the answer is about the punctuation between ITEMS, which is a different fact.
 let childSlotOf(p: Piece): Option<String> =
   match p with
-  | Slot(s) -> Option.Some(s)
-  | ParenIfSlot(s, _) -> Option.Some(s)
-  | OperandSlot(s, _) -> Option.Some(s)
-  | ParenLowSlot(s) -> Option.Some(s)
-  | FieldTargetSlot(s) -> Option.Some(s)
-  | _ -> Option.None
+  | Slot(s) -> Some(s)
+  | ParenIfSlot(s, _) -> Some(s)
+  | OperandSlot(s, _) -> Some(s)
+  | ParenLowSlot(s) -> Some(s)
+  | FieldTargetSlot(s) -> Some(s)
+  | _ -> None
 
 
 /// The text slot a spec draws as the LABEL of `valueSlot`: the last name-ish text written before it.
@@ -423,15 +423,15 @@ let labelScan(
   valueSlot: String,
   seen: Option<String>)
   : (Option<String> * Option<String>) =
-  Stdlib.List.fold(ps, (seen, Option.None), fun(acc, p) ->
+  Stdlib.List.fold(ps, (seen, None), fun(acc, p) ->
     let (last, found) = acc
     if Stdlib.Option.isSome(found) then
       acc
     else
       match p with
-      | NameText(s, _) -> (Option.Some(s), found)
-      | FieldText(s, _) -> (Option.Some(s), found)
-      | Text(s, _) -> (Option.Some(s), found)
+      | NameText(s, _) -> (Some(s), found)
+      | FieldText(s, _) -> (Some(s), found)
+      | Text(s, _) -> (Some(s), found)
       | Group(inner) -> labelScan(inner, valueSlot, last)
       | Choose(_, _, a, b) -> labelScan(Stdlib.List.concat(a, b), valueSlot, last)
       | WhenEmpty(_, a, b) -> labelScan(Stdlib.List.concat(a, b), valueSlot, last)
@@ -444,7 +444,7 @@ let labelScan(
 
 
 let labelTextSlot(ps: List<Piece>, valueSlot: String): Option<String> =
-  let (_, found) = labelScan(ps, valueSlot, Option.None)
+  let (_, found) = labelScan(ps, valueSlot, None)
   found
 
 
@@ -462,13 +462,13 @@ let slotPunctScan(
   slotName: String,
   seen: Option<String>)
   : (Option<String> * Option<String>) =
-  Stdlib.List.fold(ps, (seen, Option.None), fun(acc, p) ->
+  Stdlib.List.fold(ps, (seen, None), fun(acc, p) ->
     let (last, found) = acc
     if Stdlib.Option.isSome(found) then
       acc
     else
       match p with
-      | Punct(t) -> (Option.Some(t), found)
+      | Punct(t) -> (Some(t), found)
       | Group(inner) -> slotPunctScan(inner, slotName, last)
       | Choose(_, _, a, b) -> slotPunctScan(Stdlib.List.concat(a, b), slotName, last)
       | WhenEmpty(_, a, b) -> slotPunctScan(Stdlib.List.concat(a, b), slotName, last)
@@ -476,7 +476,7 @@ let slotPunctScan(
       | Nest(_, inner) -> slotPunctScan(inner, slotName, last)
       | _ ->
         match childSlotOf(p) with
-        | Some(s) -> if s == slotName then (last, last) else (Option.None, found)
+        | Some(s) -> if s == slotName then (last, last) else (None, found)
         | None -> acc)
 
 
@@ -508,11 +508,11 @@ let nextChildSlotAfter(ps: List<Piece>, slotName: String): Option<String> =
   let all = childSlotsInOrder(ps)
   match Stdlib.List.findFirstIndex(all, fun s -> s == slotName) with
   | Some(i) -> Stdlib.List.getAt(all, i + 1)
-  | None -> Option.None
+  | None -> None
 
 
 let slotLeadPunct(ps: List<Piece>, slotName: String): Option<String> =
-  let (_, found) = slotPunctScan(ps, slotName, Option.None)
+  let (_, found) = slotPunctScan(ps, slotName, None)
   found
 
 

@@ -538,7 +538,7 @@ module NamesReadTheWayThePrinterWritesThem =
 
         Stdlib.Test.equal(
           NamesReadTheWayThePrinterWritesThem.roundTrip("Ok(1)"),
-          "Result.Ok(1)")
+          "Ok(1)")
 
         Stdlib.Test.equal(
           NamesReadTheWayThePrinterWritesThem.screen(
@@ -548,7 +548,7 @@ module NamesReadTheWayThePrinterWritesThem =
         Stdlib.Test.equal(
           NamesReadTheWayThePrinterWritesThem.roundTrip(
             "Stdlib.Option.Option.Some(1)"),
-          "Option.Some(1)")
+          "Some(1)")
 
         Stdlib.Test.equal(
           NamesReadTheWayThePrinterWritesThem.screen(
@@ -843,14 +843,14 @@ module EnumConstructorsCanBeBuilt =
             RecordsCanBeBuilt.reg(),
             RecordsCanBeBuilt.hole(),
             [ "O", "k", "<Enter>", "1", "<Esc>", "<Esc>" ]),
-          "Result.Ok(1)")
+          "Ok(1)")
 
         Stdlib.Test.equal(
           Fluid.PT.Test.program(
             RecordsCanBeBuilt.reg(),
             RecordsCanBeBuilt.hole(),
             [ "N", "o", "n", "e", "<Enter>", "<Esc>", "<Esc>" ]),
-          "Option.None")
+          "None")
 
         // Two characters is enough for a case, because `Ok` is two. The general search still wants three.
         Stdlib.Test.equal(
@@ -1030,7 +1030,7 @@ module NewShapesCompose =
               "2"
               "<Esc>"
               "<Esc>" ]),
-          "Result.Ok(Stdlib.Cli.Tui.Size { width = 1, height = 2 })")
+          "Ok(Stdlib.Cli.Tui.Size { width = 1, height = 2 })")
 
         // Undo peels a record field the way it peels anything else.
         Stdlib.Test.equal(
@@ -1585,12 +1585,12 @@ module EveryNodeHasASpec =
       match Fluid.slotAtPath(root, p) with
       | Some(Filled(n)) ->
         match Fluid.Registry.findExact(reg, n.kind) with
-        | Some(_) -> Stdlib.Option.Option.None
+        | Some(_) -> None
         | None ->
           match Fluid.Registry.findTypeLevel(reg, n.kind) with
-          | Some(_) -> Stdlib.Option.Option.None
-          | None -> Stdlib.Option.Option.Some(Fluid.Kind.toString(n.kind))
-      | _ -> Stdlib.Option.Option.None)
+          | Some(_) -> None
+          | None -> Some(Fluid.Kind.toString(n.kind))
+      | _ -> None)
 
 
   test everyNodeHasASpec =
@@ -2039,12 +2039,12 @@ module AMatchOffersItsScrutineesCases =
         LanguageTools.ProgramTypes.NameResolution
           { originalName = [ "Option" ]
             resolved =
-              Stdlib.Result.Result.Ok(
+              Ok(
                 LanguageTools.ProgramTypes.ResolvedName
                   { name =
                       LanguageTools.ProgramTypes.FQTypeName.FQTypeName.Package(
                         h)
-                    location = Stdlib.Option.Option.Some(loc) }) },
+                    location = Some(loc) }) },
         [])
     | None -> LanguageTools.ProgramTypes.TypeReference.TInt64
 
@@ -2266,12 +2266,12 @@ module FieldAccessOffersTheFields =
         LanguageTools.ProgramTypes.NameResolution
           { originalName = [ "Size" ]
             resolved =
-              Stdlib.Result.Result.Ok(
+              Ok(
                 LanguageTools.ProgramTypes.ResolvedName
                   { name =
                       LanguageTools.ProgramTypes.FQTypeName.FQTypeName.Package(
                         h)
-                    location = Stdlib.Option.Option.Some(loc) }) },
+                    location = Some(loc) }) },
         [])
     | None -> LanguageTools.ProgramTypes.TypeReference.TInt64
 
@@ -2820,12 +2820,12 @@ module MatchingOnAFieldOffersToo =
         LanguageTools.ProgramTypes.NameResolution
           { originalName = [ "ItemReport" ]
             resolved =
-              Stdlib.Result.Result.Ok(
+              Ok(
                 LanguageTools.ProgramTypes.ResolvedName
                   { name =
                       LanguageTools.ProgramTypes.FQTypeName.FQTypeName.Package(
                         h)
-                    location = Stdlib.Option.Option.Some(loc) }) },
+                    location = Some(loc) }) },
         [])
     | None -> LanguageTools.ProgramTypes.TypeReference.TInt64
 
@@ -3417,8 +3417,9 @@ module EveryDrawingIsTheProgram =
 
 
   /// "" when the body is fine or is not a fair question; the printed body when its drawing is not it.
-  let verdict(e: Darklang.LanguageTools.ProgramTypes.Expr): String =
-    let printed = Darklang.PrettyPrinter.ProgramTypes.expr(EveryDrawingIsTheProgram.ctx80(), e)
+  let verdict(e: LanguageTools.ProgramTypes.Expr): String =
+    let printed =
+      PrettyPrinter.ProgramTypes.expr(EveryDrawingIsTheProgram.ctx80(), e)
 
     if Stdlib.Bool.not(EveryDrawingIsTheProgram.survives(e, printed)) then
       ""
@@ -3430,7 +3431,10 @@ module EveryDrawingIsTheProgram =
     // and never rechecked.
     else
       let drawn =
-        Darklang.Fluid.Debug.render(Fixtures.reg(), 80, Darklang.Fluid.Slot.Filled(Darklang.Fluid.PT.toDoc(e)))
+        Fluid.Debug.render(
+          Fixtures.reg(),
+          80,
+          Fluid.Slot.Filled(Fluid.PT.toDoc(e)))
 
       if EveryDrawingIsTheProgram.survives(e, drawn) then "" else printed
 
@@ -3786,22 +3790,20 @@ module TypingAConstructorResolvesIt =
     Stdlib.Test.all(
       [ Stdlib.Test.equal(
           TypingAConstructorResolvesIt.typed("Stdlib.Option.Some 1"),
-          "Option.Some(1)")
+          "Some(1)")
 
         Stdlib.Test.equal(
           TypingAConstructorResolvesIt.typed("Stdlib.Option.None "),
-          "Option.None")
+          "None")
 
         Stdlib.Test.equal(
           TypingAConstructorResolvesIt.typed("Stdlib.Result.Ok 1"),
-          "Result.Ok(1)")
+          "Ok(1)")
 
         // ...and the short spelling is real source: it parses, and printing it again is stable.
-        Stdlib.Test.equal(
-          Fixtures.roundTrip("Option.Some(1)"),
-          "Option.Some(1)")
+        Stdlib.Test.equal(Fixtures.roundTrip("Option.Some(1)"), "Some(1)")
 
-        Stdlib.Test.equal(Fixtures.roundTrip("Result.Ok(1)"), "Result.Ok(1)") ])
+        Stdlib.Test.equal(Fixtures.roundTrip("Result.Ok(1)"), "Ok(1)") ])
 
 
 module TypingThePrintedFormBack =

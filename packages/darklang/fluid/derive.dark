@@ -10,7 +10,7 @@ type TypeReference = LanguageTools.ProgramTypes.TypeReference
 /// The expectation for a slot of this type.
 let expectFor(t: TypeReference, label: String): Expect =
   let withKind(k: Kind): Expect =
-    Expect { kind = Option.Some(k), typ = Option.Some(t), label = label, optional = false }
+    Expect { kind = Some(k), typ = Some(t), label = label, optional = false }
 
   match t with
   | TBigInt -> withKind(Prims.intKind())
@@ -45,18 +45,18 @@ let typeNameOf(
   | Ok(r) ->
     match r.location with
     | Some(loc) ->
-      Option.Some(
+      Some(
         Stdlib.String.join(Stdlib.List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ]), "."))
     | None ->
       if Stdlib.List.isEmpty(nr.originalName) then
-        Option.None
+        None
       else
-        Option.Some(Stdlib.String.join(nr.originalName, "."))
+        Some(Stdlib.String.join(nr.originalName, "."))
   | Error(_) ->
     if Stdlib.List.isEmpty(nr.originalName) then
-      Option.None
+      None
     else
-      Option.Some(Stdlib.String.join(nr.originalName, "."))
+      Some(Stdlib.String.join(nr.originalName, "."))
 
 
 /// The short name to show: the last segment.
@@ -119,20 +119,20 @@ let recordSpec(
       maxItems = Spec.noMaxItems
       noSequence = []
       opensItems = []
-      closer = Option.None
-      operands = Option.None
-      segments = Option.None
-      sequence = Option.None
-      collapsesTo = Option.None
-      collapsesWhenEmptied = Option.None
-      textSlot = Option.None
+      closer = None
+      operands = None
+      segments = None
+      sequence = None
+      collapsesTo = None
+      collapsesWhenEmptied = None
+      textSlot = None
       bindsNames = false
       completions = [ Spec.candidate(shortName(typeName), "record", empty) ]
       complete = Spec.noCompletions
       resolve = Spec.noResolve
       binders = Spec.noBinders
       offers = Spec.noOffers
-      scopeCandidate = Option.None
+      scopeCandidate = None
       actions = []
       empty = empty
       summary = recordSummary }
@@ -191,20 +191,20 @@ let caseSpec(typeName: String, c: LanguageTools.ProgramTypes.TypeDeclaration.Enu
       maxItems = Spec.noMaxItems
       noSequence = []
       opensItems = []
-      closer = Option.None
-      operands = Option.None
-      segments = Option.None
-      sequence = Option.None
-      collapsesTo = Option.None
-      collapsesWhenEmptied = Option.None
-      textSlot = Option.None
+      closer = None
+      operands = None
+      segments = None
+      sequence = None
+      collapsesTo = None
+      collapsesWhenEmptied = None
+      textSlot = None
       bindsNames = false
       completions = []
       complete = Spec.noCompletions
       resolve = Spec.noResolve
       binders = Spec.noBinders
       offers = Spec.noOffers
-      scopeCandidate = Option.None
+      scopeCandidate = None
       actions = []
       empty = empty
       summary = caseSummary }
@@ -241,20 +241,20 @@ let enumTypeSpec(
       maxItems = Spec.noMaxItems
       noSequence = []
       opensItems = []
-      closer = Option.None
-      operands = Option.None
-      segments = Option.None
-      sequence = Option.None
-      collapsesTo = Option.None
-      collapsesWhenEmptied = Option.None
-      textSlot = Option.None
+      closer = None
+      operands = None
+      segments = None
+      sequence = None
+      collapsesTo = None
+      collapsesWhenEmptied = None
+      textSlot = None
       bindsNames = false
       completions = candidates
       complete = Spec.noCompletions
       resolve = Spec.noResolve
       binders = Spec.noBinders
       offers = Spec.noOffers
-      scopeCandidate = Option.None
+      scopeCandidate = None
       actions = []
       empty = empty
       summary = caseSummary }
@@ -274,9 +274,9 @@ let tableKindFor(typeName: String): Kind =
 /// `Darklang.Acme.Log` back out of `[Darklang.Acme.Log]`, so the row type's own spec gets derived too.
 let tableRowTypeName(typeName: String): Option<String> =
   if Stdlib.String.startsWith(typeName, "[") && Stdlib.String.endsWith(typeName, "]") then
-    Option.Some(Stdlib.String.dropLast(Stdlib.String.dropFirst(typeName, 1), 1))
+    Some(Stdlib.String.dropLast(Stdlib.String.dropFirst(typeName, 1), 1))
   else
-    Option.None
+    None
 
 
 /// A list of records drawn as a GRID: one row per item, one column per field, each column as wide as
@@ -288,30 +288,35 @@ let tableRowTypeName(typeName: String): Option<String> =
 /// row nodes are the records themselves, whose slots are named the same way.
 let tableSpec(
   typeName: String,
-  fields: List<Darklang.LanguageTools.ProgramTypes.TypeDeclaration.RecordField>)
+  fields: List<LanguageTools.ProgramTypes.TypeDeclaration.RecordField>)
   : Spec =
   let kind = tableKindFor(typeName)
   let empty =
     Node.make(
       kind,
       [ ("items", Field.Many([], Expect.ofKind(Kind.named(typeName), shortName(typeName)))) ])
-  { (Spec.simple(kind, [ Piece.Table("items", fields |> Stdlib.List.map(fun f -> f.name)) ], empty)) with
-      summary = (fun n -> (Stdlib.display(Stdlib.List.length(Node.items(n, "items")))) + " rows")
+
+  { Spec.simple(
+      kind,
+      [ Piece.Table("items", fields |> Stdlib.List.map(fun f -> f.name)) ],
+      empty) with
+      summary = (fun n -> Stdlib.display(Stdlib.List.length(Node.items(n, "items"))) + " rows")
       // The grid is the only place a value document draws something the printer would not, so there has
       // to be a way back. It is a KIND change and nothing else: the same items, the same slot name, so
       // the two drawings are two readings of one document rather than two documents.
       actions =
         [ Action
             { name = "see as a list"
-              key = Stdlib.Option.Option.None
+              key = None
               doc = "one record per line, the way it prints"
               applies = (fun _ -> true)
               run =
                 (fun n ->
-                  Slot.Filled(
-                    Prims.listNode(
-                      Node.items(n, "items"),
-                      Node.itemExpect(n, "items") |> Stdlib.Option.withDefault(Expect.any("item"))))) } ] }
+                   Slot.Filled(
+                     Prims.listNode(
+                       Node.items(n, "items"),
+                       Node.itemExpect(n, "items")
+                       |> Stdlib.Option.withDefault(Expect.any("item"))))) } ] }
 
 
 let specsFor(

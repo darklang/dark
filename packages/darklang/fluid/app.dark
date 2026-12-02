@@ -8,18 +8,22 @@ module Darklang.Fluid.App
 type Target =
   /// A demo or a bare `fluid expr`: nothing to save to.
   | Scratch
+
   /// A package function's body: the original fn, its location, and where the body sits in the document.
   | FnBody(
     fn: LanguageTools.ProgramTypes.PackageFn.PackageFn,
     location: LanguageTools.ProgramTypes.PackageLocation)
+
   /// A package type's declaration: the original type and its location.
   | TypeDef(
     typ: LanguageTools.ProgramTypes.PackageType.PackageType,
     location: LanguageTools.ProgramTypes.PackageLocation)
+
   /// A package value's body.
   | ValueDef(
     value: LanguageTools.ProgramTypes.PackageValue.PackageValue,
     location: LanguageTools.ProgramTypes.PackageLocation)
+
   /// A RUNTIME value, drawn from what an expression produced. It has nowhere to save to, and that is
   /// the open design question rather than an oversight: the other four targets are all CODE -- a
   /// function body, a declaration, a value's body expression -- and a value is none of those. A case
@@ -33,8 +37,7 @@ let demoEnumDecl(): Slot =
   let field(
     t: LanguageTools.ProgramTypes.TypeReference)
     : LanguageTools.ProgramTypes.TypeDeclaration.EnumField =
-    LanguageTools.ProgramTypes.TypeDeclaration.EnumField
-      { typ = t, label = Option.None, description = "" }
+    LanguageTools.ProgramTypes.TypeDeclaration.EnumField { typ = t, label = None, description = "" }
 
   let case(
     nm: String,
@@ -91,46 +94,62 @@ let demoLabels(): List<String> =
 
 type State =
   { editor: Editor.State
+
     title: String
+
     scroll: Int64
+
     /// The leftmost column on screen. A projection can hold a line no width will break -- a doc comment
     /// is one long token -- so the pane moves sideways rather than cutting at the border with no sign.
     hscroll: Int64
+
     target: Target
+
     theme: Theme.Theme
+
     /// Rows the body had at the last key, so scrolling can be computed outside `view`.
     bodyRows: Int64
+
     /// Columns it had, for the same reason, so horizontal scrolling is decided the same way.
     bodyCols: Int64
+
     /// The last thing `v` evaluated: the node it was asked about, and what came back. Kept rather than
     /// recomputed, because evaluating is RUNNING THE CODE -- doing that on every keystroke would fire
     /// whatever effects the expression has while you are still typing it.
     evaluated: Option<(Path * String)>
+
     /// The context panel, off by default. The redesign's bet: the code is the hero and deserves the full
     /// width, with the panel there when you ask for it. What it used to show always is now either at the
     /// caret (completions) or in the status line (what's expected here).
     inspectorOpen: Bool
+
     /// When Some, we've dropped into plain-text editing: the pretty-printed source, the caret offset into
     /// it, and the path it came from (the selected node in NAV, the whole document otherwise). Confirm
     /// re-parses and splices it back at that path; cancel discards it.
     textMode: Option<(String * Int64 * Path)>
+
     /// The document as it was when it was last SAVED (or opened). Leaving compares against this, so
     /// closing an editor with unfinished work in it asks first.
     savedRoot: Slot
+
     /// Set when leaving was refused because of unsaved work, so the next press goes through. Cleared by
     /// `afterKey`, which every other key funnels through, so it never survives more than one keystroke.
     confirmingExit: Bool
+
     /// A file handed to `$EDITOR`, waiting to be read back. Set when the editor is launched and cleared by
     /// `refresh` when the CLI hands the terminal back -- the read cannot happen in `view`, which has to be
     /// a pure function of state for frame diffing to be sound.
     pendingEdit: Option<String>
+
     /// Which entry of the demo gallery is showing, if this editor was opened by `fluid demo`. `]` and `[`
     /// walk the gallery, so trying the different things Fluid can project is one command and two keys
     /// rather than one command per example.
     demo: Option<Int64>
+
     /// The gallery list, when it is showing. `Stdlib.Cli.UI.Picker` already does this job -- labels in, a
     /// chosen index out -- so this is the widget rather than another list-with-a-cursor.
     demoPick: Option<Stdlib.Cli.UI.Picker.State>
+
     /// The full key reference, drawn over the document. Separate from `inspectorOpen` because the panel is
     /// CONTEXT (what you are on, what you can do here) and this is REFERENCE (everything there is,
     /// including the mode you are not in), and a sidebar a third of the screen wide cannot hold both.
@@ -274,10 +293,9 @@ let fnTarget(name: String): Result<(Slot * Target), String> =
   match LanguageTools.PackageManager.Function.find(branchId, location) with
   | Some(hash) ->
     match LanguageTools.PackageManager.Function.get(hash) with
-    | Some(fn) ->
-      Result.Ok((Slot.Filled(PT.Fn.toDoc(location.name, fn)), Target.FnBody(fn, location)))
-    | None -> Result.Error($"no function with that hash: {name}")
-  | None -> Result.Error($"no function named {name}")
+    | Some(fn) -> Ok((Slot.Filled(PT.Fn.toDoc(location.name, fn)), Target.FnBody(fn, location)))
+    | None -> Error($"no function with that hash: {name}")
+  | None -> Error($"no function named {name}")
 
 
 /// A function that does not exist yet, as a document to fill in.
@@ -322,9 +340,9 @@ let loadDemo(st: State, i: Int64): State =
         scroll = 0
         hscroll = 0
         savedRoot = root
-        evaluated = Option.None
-        demo = Option.Some(i)
-        demoPick = Option.None
+        evaluated = None
+        demo = Some(i)
+        demoPick = None
         helpOpen = false }
   | None -> st
 
@@ -393,7 +411,7 @@ let newValueTarget(location: LanguageTools.ProgramTypes.PackageLocation): (Slot 
       { hash = LanguageTools.ProgramTypes.Hash.Hash("")
         body = LanguageTools.ProgramTypes.Expr.EUnit(0)
         description = ""
-        typ = Option.None }
+        typ = None }
 
   (Slot.Filled(PT.Value.emptyDocFor(location.name)), Target.ValueDef(blank, location))
 
@@ -473,9 +491,9 @@ let valueTargetFor(
 /// design that had a conversion (`Value.ofDval`) and no way to reach it.
 let evalTarget(source: String): Result<(Registry * Slot * Target), String> =
   let branchId = SCM.Branch.mainBranchId
-  match Cli.Eval.evaluateToDval(Option.None, branchId, source) with
-  | Ok(dval) -> Result.Ok(valueTargetFor(branchId, source, dval))
-  | Error(err) -> Result.Error(Cli.ExecutionError.toString(Option.None, branchId, err))
+  match Cli.Eval.evaluateToDval(None, branchId, source) with
+  | Ok(dval) -> Ok(valueTargetFor(branchId, source, dval))
+  | Error(err) -> Error(Cli.ExecutionError.toString(None, branchId, err))
 
 
 /// `fluid eval <source>`: evaluate, then edit the value.
@@ -502,9 +520,9 @@ let typeTarget(name: String): Result<(Slot * Target), String> =
   | Some(hash) ->
     match LanguageTools.PackageManager.Type.get(hash) with
     | Some(pt) ->
-      Result.Ok((Slot.Filled(PT.TypeDecl.toDoc(location.name, pt)), Target.TypeDef(pt, location)))
-    | None -> Result.Error($"no type with that hash: {name}")
-  | None -> Result.Error($"no type named {name}")
+      Ok((Slot.Filled(PT.TypeDecl.toDoc(location.name, pt)), Target.TypeDef(pt, location)))
+    | None -> Error($"no type with that hash: {name}")
+  | None -> Error($"no type named {name}")
 
 
 let editType(cliState: Cli.AppState, name: String): Cli.AppState =
@@ -522,9 +540,9 @@ let valueTarget(name: String): Result<(Slot * Target), String> =
   | Some(hash) ->
     match LanguageTools.PackageManager.Value.get(hash) with
     | Some(pv) ->
-      Result.Ok((Slot.Filled(PT.Value.toDoc(location.name, pv)), Target.ValueDef(pv, location)))
-    | None -> Result.Error($"no value with that hash: {name}")
-  | None -> Result.Error($"no value named {name}")
+      Ok((Slot.Filled(PT.Value.toDoc(location.name, pv)), Target.ValueDef(pv, location)))
+    | None -> Error($"no value with that hash: {name}")
+  | None -> Error($"no value named {name}")
 
 
 let editValue(cliState: Cli.AppState, name: String): Cli.AppState =
@@ -566,7 +584,7 @@ let saveContext(
   { PrettyPrinter.ProgramTypes.Context.forModule(
       SCM.Branch.mainBranchId,
       Stdlib.List.prepend(location.modules, location.owner)) with
-      preferredLocation = Option.Some(location) }
+      preferredLocation = Some(location) }
 
 
 /// Apply reconstructed source in place, through the same ops path `dark module` uses
@@ -579,8 +597,8 @@ let applyAt(
     "/" + Stdlib.String.join(Stdlib.List.concat([ location.owner ], location.modules), ".")
 
   match Cli.Packages.ModuleCommand.applySource(SCM.Branch.mainBranchId, moduleArg, source) with
-  | Ok(_) -> Result.Ok(location.name)
-  | Error(err) -> Result.Error(err)
+  | Ok(_) -> Ok(location.name)
+  | Error(err) -> Error(err)
 
 
 /// The source a save would write, and where it would write it -- separated from the writing so the
@@ -595,9 +613,9 @@ let valueSourceFor(
     match PT.Value.fromDoc(pv, n) with
     | Ok((name, updated)) ->
       let target = saveLocation(location, name)
-      Result.Ok((target, PrettyPrinter.ProgramTypes.packageValue(saveContext(target), updated)))
-    | Error(err) -> Result.Error(err)
-  | _ -> Result.Error("nothing to save")
+      Ok((target, PrettyPrinter.ProgramTypes.packageValue(saveContext(target), updated)))
+    | Error(err) -> Error(err)
+  | _ -> Error("nothing to save")
 
 
 let saveValue(
@@ -607,7 +625,7 @@ let saveValue(
   : Result<String, String> =
   match valueSourceFor(pv, location, root) with
   | Ok((target, source)) -> applyAt(target, source)
-  | Error(err) -> Result.Error(err)
+  | Error(err) -> Error(err)
 
 
 let typeSourceFor(
@@ -620,9 +638,9 @@ let typeSourceFor(
     match PT.TypeDecl.fromDoc(pt, n) with
     | Ok((name, updated)) ->
       let target = saveLocation(location, name)
-      Result.Ok((target, PrettyPrinter.ProgramTypes.packageType(saveContext(target), updated)))
-    | Error(err) -> Result.Error(err)
-  | _ -> Result.Error("nothing to save")
+      Ok((target, PrettyPrinter.ProgramTypes.packageType(saveContext(target), updated)))
+    | Error(err) -> Error(err)
+  | _ -> Error("nothing to save")
 
 
 let saveType(
@@ -632,7 +650,7 @@ let saveType(
   : Result<String, String> =
   match typeSourceFor(pt, location, root) with
   | Ok((target, source)) -> applyAt(target, source)
-  | Error(err) -> Result.Error(err)
+  | Error(err) -> Error(err)
 
 
 /// Reconstruct a package function's source with the edited signature and body, and say where it goes.
@@ -646,9 +664,9 @@ let fnSourceFor(
     match PT.Fn.fromDoc(fn, n) with
     | Ok((name, updated)) ->
       let target = saveLocation(location, name)
-      Result.Ok((target, PrettyPrinter.ProgramTypes.packageFn(saveContext(target), updated)))
-    | Error(err) -> Result.Error(err)
-  | _ -> Result.Error("nothing to save")
+      Ok((target, PrettyPrinter.ProgramTypes.packageFn(saveContext(target), updated)))
+    | Error(err) -> Error(err)
+  | _ -> Error("nothing to save")
 
 
 /// Reconstruct a package function's source with the edited body and apply it in place, through the same
@@ -660,7 +678,7 @@ let saveFnBody(
   : Result<String, String> =
   match fnSourceFor(fn, location, root) with
   | Ok((target, source)) -> applyAt(target, source)
-  | Error(err) -> Result.Error(err)
+  | Error(err) -> Error(err)
 
 
 /// The three regions the editor draws into: the framed code pane, the context panel, and the document
@@ -715,13 +733,13 @@ let initialWith(reg: Registry, title: String, root: Slot, target: Target): State
       bodyRows = docArea.rows
       bodyCols = docArea.cols
       inspectorOpen = false
-      evaluated = Option.None
-      textMode = Option.None
+      evaluated = None
+      textMode = None
       savedRoot = root
       confirmingExit = false
-      pendingEdit = Option.None
-      demo = Option.None
-      demoPick = Option.None
+      pendingEdit = None
+      demo = None
+      demoPick = None
       helpOpen = false }
 
 
@@ -751,13 +769,13 @@ let initialFor(title: String, root: Slot, target: Target): State =
       bodyRows = docArea.rows
       bodyCols = docArea.cols
       inspectorOpen = false
-      evaluated = Option.None
-      textMode = Option.None
+      evaluated = None
+      textMode = None
       savedRoot = root
       confirmingExit = false
-      pendingEdit = Option.None
-      demo = Option.None
-      demoPick = Option.None
+      pendingEdit = None
+      demo = None
+      demoPick = None
       helpOpen = false }
 
 
@@ -1126,10 +1144,10 @@ let docToSourceResult(root: Slot): Result<String, String> =
   match root with
   | Filled(n) ->
     match PT.fromDoc(n) with
-    | Ok(e) -> Result.Ok(PrettyPrinter.ProgramTypes.expr(PT.printerContext(), e))
-    | Error(err) -> Result.Error(err)
-  | Empty(_) -> Result.Ok("")
-  | Partial(t, _) -> Result.Error($"finish typing `{t}` first")
+    | Ok(e) -> Ok(PrettyPrinter.ProgramTypes.expr(PT.printerContext(), e))
+    | Error(err) -> Error(err)
+  | Empty(_) -> Ok("")
+  | Partial(t, _) -> Error($"finish typing `{t}` first")
 
 
 /// The current document as Dark source; empty when it can't be printed. For callers that have a document
@@ -1172,26 +1190,26 @@ let docContainsCase(root: Slot, cases: List<String>): Bool =
 /// It's a guard on the observed failure, not a real validity check; that wants parser-level errors.
 let textEditProblem(src: String, root: Slot): Option<String> =
   if docContainsCase(root, [ "Opaque" ]) then
-    Option.Some("that text didn't parse cleanly")
+    Some("that text didn't parse cleanly")
   else if
     docContainsCase(root, [ "EUnit", "MPUnit" ])
     && Stdlib.Bool.not(Stdlib.String.contains(src, "()"))
   then
-    Option.Some("that text didn't parse cleanly (it filled in `()`)")
+    Some("that text didn't parse cleanly (it filled in `()`)")
   else if
     docContainsCase(root, [ "LPWildcard", "MPWildcard" ])
     && Stdlib.Bool.not(Stdlib.String.contains(src, "_"))
   then
-    Option.Some("that text didn't parse cleanly (it filled in `_`)")
+    Some("that text didn't parse cleanly (it filled in `_`)")
   else
-    Option.None
+    None
 
 
 /// Parse edited text back into a document, or the parse error.
 let sourceToDoc(src: String): Result<Slot, String> =
   match LanguageTools.Parser.Parse.parsePTExpr(src) with
-  | Ok(e) -> Result.Ok(Slot.Filled(PT.toDoc(e)))
-  | Error(err) -> Result.Error(LanguageTools.Parser.Parse.ParseError.toString(err))
+  | Ok(e) -> Ok(Slot.Filled(PT.toDoc(e)))
+  | Error(err) -> Error(LanguageTools.Parser.Parse.ParseError.toString(err))
 
 
 /// Keys while in plain-text editing: type/backspace/newline edit the buffer; Ctrl-S re-parses it back into
@@ -1211,7 +1229,7 @@ let textModeKey(
     // a parse error means the complaint stays on screen while you fix it, and reads as though the fix had
     // not taken.
     Cli.Component.Step.Stay(
-      { st with textMode = Option.Some((b, c, path)), editor = { st.editor with message = "" } })
+      { st with textMode = Some((b, c, path)), editor = { st.editor with message = "" } })
 
   let len = Stdlib.String.length(buf)
   // A multi-line buffer needs vertical and line-wise motion. Without it the caret could only walk one
@@ -1250,9 +1268,7 @@ let textModeKey(
   match key with
   | Escape ->
     Cli.Component.Step.Stay(
-      { st with
-          textMode = Option.None
-          editor = { st.editor with message = "text edit cancelled" } })
+      { st with textMode = None, editor = { st.editor with message = "text edit cancelled" } })
   | LeftArrow -> stay(buf, Stdlib.max(0, caret - 1))
   | RightArrow -> stay(buf, Stdlib.min(len, caret + 1))
   | UpArrow -> vertical(false)
@@ -1284,7 +1300,7 @@ let textModeKey(
             let spliced = Editor.commit(st.editor, [ Edit.Replace(path, root) ], st.editor.caret)
             Cli.Component.Step.Stay(
               { st with
-                  textMode = Option.None
+                  textMode = None
                   editor =
                     { spliced with
                         caret = Editor.navCaretFor(spliced.root, path)
@@ -1315,10 +1331,7 @@ let textModeKey(
             // `vi /tmp/x` is a command named `vi /tmp/x` that does not exist. `RunProgram` spawns a real
             // program with the real terminal.
             let editor = Stdlib.Cli.Env.get("EDITOR") |> Stdlib.Option.withDefault("vi")
-            Cli.Component.Step.RunProgram(
-              { st with pendingEdit = Option.Some(tmp) },
-              editor,
-              [ tmp ])
+            Cli.Component.Step.RunProgram({ st with pendingEdit = Some(tmp) }, editor, [ tmp ])
       | _ -> Cli.Component.Step.Stay(st)
     else
       match keyChar with
@@ -1359,26 +1372,25 @@ let evaluateSelection(st: State): State =
         | None -> err
       | _ -> err
 
-    { st with evaluated = Option.Some((scope, "can't evaluate that: " + short)) }
+    { st with evaluated = Some((scope, "can't evaluate that: " + short)) }
   | Ok(src) ->
     if Stdlib.String.trim(src) == "" then
-      { st with evaluated = Option.Some((scope, "nothing to evaluate")) }
+      { st with evaluated = Some((scope, "nothing to evaluate")) }
     else
       // allowHarmful stays FALSE: this runs while someone is editing, and an editor should not be a way to
       // set off the dangerous things by accident.
       let answer =
         match Cli.Eval.evaluateRaw(
-                Option.None,
+                None,
                 SCM.Branch.mainBranchId,
                 src,
                 [],
                 Cli.Eval.Harmful.Halt) with
         | Ok(Some(printed)) -> printed
         | Ok(None) -> "(no value)"
-        | Error(e) ->
-          "error: " + Cli.ExecutionError.toString(Option.None, SCM.Branch.mainBranchId, e)
+        | Error(e) -> "error: " + Cli.ExecutionError.toString(None, SCM.Branch.mainBranchId, e)
 
-      { st with evaluated = Option.Some((scope, answer)) }
+      { st with evaluated = Some((scope, answer)) }
 
 
 let onKey(
@@ -1392,11 +1404,11 @@ let onKey(
   | Some(pick) ->
     // The gallery owns the keyboard while it is up, the way the palette does.
     match Stdlib.Cli.UI.Picker.onKey(pick, kp) with
-    | Handled(p2) -> Cli.Component.Step.Stay({ st with demoPick = Option.Some(p2) })
+    | Handled(p2) -> Cli.Component.Step.Stay({ st with demoPick = Some(p2) })
     | Emitted(_p, msg) ->
       match msg with
       | Chose(i) -> Cli.Component.Step.Repaint(loadDemo(st, i))
-      | Cancelled -> Cli.Component.Step.Stay({ st with demoPick = Option.None })
+      | Cancelled -> Cli.Component.Step.Stay({ st with demoPick = None })
     | Ignored -> Cli.Component.Step.Stay(st)
   | None ->
     match st.textMode with
@@ -1406,7 +1418,7 @@ let onKey(
       // half-finished name doesn't make the document unprintable; if it still can't print, say why rather than
       // opening an empty buffer over the top of real work.
       if
-        keyChar == Option.Some("v")
+        keyChar == Some("v")
         && st.editor.mode == Editor.Mode.Nav
         && Stdlib.Bool.not(st.editor.paletteOpen)
       then
@@ -1421,7 +1433,7 @@ let onKey(
         let opened = { evaluateSelection(st) with inspectorOpen = true }
         Cli.Component.Step.Repaint(afterKey(opened, opened.editor))
       else if
-        keyChar == Option.Some("]")
+        keyChar == Some("]")
         && st.editor.mode == Editor.Mode.Nav
         && Stdlib.Bool.not(st.editor.paletteOpen)
         && Stdlib.Option.isSome(st.demo)
@@ -1429,7 +1441,7 @@ let onKey(
         // Back to the gallery, sitting on whatever is showing rather than at the top.
         let at = st.demo |> Stdlib.Option.withDefault(0)
         let pick = Stdlib.Cli.UI.Picker.moveTo(Stdlib.Cli.UI.Picker.make(demoLabels()), at)
-        Cli.Component.Step.Stay({ st with demoPick = Option.Some(pick) })
+        Cli.Component.Step.Stay({ st with demoPick = Some(pick) })
       else if st.helpOpen && st.editor.mode == Editor.Mode.Nav then
         // The reference owns the keyboard while it is up, and ANY key dismisses it. A reference you have to
         // work out how to close is a reference people stop opening, and there is nothing in it to interact
@@ -1437,7 +1449,7 @@ let onKey(
         let closed = { st with helpOpen = false }
         Cli.Component.Step.Stay(afterKey(closed, closed.editor))
       else if
-        keyChar == Option.Some("?")
+        keyChar == Some("?")
         && st.editor.mode == Editor.Mode.Nav
         && Stdlib.Bool.not(st.editor.paletteOpen)
       then
@@ -1470,7 +1482,7 @@ let onKey(
         // or a value -- rather than refusing. A type declaration still has none, and still says so.
         let target =
           match docToSourceResult(scoped) with
-          | Ok(src) -> Option.Some((src, scope))
+          | Ok(src) -> Some((src, scope))
           | Error(_) ->
             Editor.nodePaths(settled.root)
             |> Stdlib.List.filter(fun p -> Path.isPrefixOf(scope, p) && p != scope)
@@ -1483,9 +1495,9 @@ let onKey(
               match slotAtPath(settled.root, p) with
               | Some(Filled(innerNode)) ->
                 match docToSourceResult(Slot.Filled(innerNode)) with
-                | Ok(src) -> Option.Some((src, p))
-                | Error(_) -> Option.None
-              | _ -> Option.None)
+                | Ok(src) -> Some((src, p))
+                | Error(_) -> None
+              | _ -> None)
             |> Stdlib.List.head
 
         match target with
@@ -1496,9 +1508,7 @@ let onKey(
           // structural keystroke said would sit on top of `Ctrl-S apply  Ctrl-O $EDITOR  Esc cancel` for the
           // whole visit -- and those keys are the only place text mode's contract is written down.
           Cli.Component.Step.Stay(
-            { st with
-                editor = { settled with message = "" }
-                textMode = Option.Some((src, 0, at)) })
+            { st with editor = { settled with message = "" }, textMode = Some((src, 0, at)) })
         | None ->
           match docToSourceResult(scoped) with
           | Error(err) ->
@@ -1565,7 +1575,7 @@ let refresh(prev: State, next: State): State =
   match next.pendingEdit with
   | None -> next
   | Some(path) ->
-    let cleared = { next with pendingEdit = Option.None }
+    let cleared = { next with pendingEdit = None }
     match Stdlib.Cli.File.readText(path) with
     | Error(e) ->
       { cleared with
@@ -1576,7 +1586,7 @@ let refresh(prev: State, next: State): State =
         // The caret goes to the start rather than being guessed at: the text came from another program and
         // the old offset means nothing in it.
         { cleared with
-            textMode = Option.Some((Stdlib.String.trimEnd(text), 0, p))
+            textMode = Some((Stdlib.String.trimEnd(text), 0, p))
             editor = { cleared.editor with message = "back from $EDITOR" } }
       | None -> cleared
 
@@ -1609,7 +1619,7 @@ let execute(cliState: Cli.AppState, args: List<String>): Cli.AppState =
     let loaded = loadDemo(st0, 0)
     launchPrepared(
       cliState,
-      { loaded with demoPick = Option.Some(Stdlib.Cli.UI.Picker.make(demoLabels())) })
+      { loaded with demoPick = Some(Stdlib.Cli.UI.Picker.make(demoLabels())) })
   | ["demo", "table"] -> launchInRegistry(cliState, demoRegistry(), "example grid", demoGrid())
   | ["expr"] -> launchWith(cliState, "scratch expression", Slot.Empty(PT.exprExpect("expression")))
   | ["expr", ...rest] ->

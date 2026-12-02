@@ -65,22 +65,22 @@ let unescape(s: String): String =
     | None -> 0
 
   let controlChar = fun n ->
-    Stdlib.Char.fromCodepoint(Stdlib.UInt32.fromInt64(n) |> Stdlib.Option.withDefault(32u32))
+    Stdlib.Char.fromCodepoint(Stdlib.UInt32.fromInt64(n) |> Stdlib.Option.withDefault(32))
     |> Stdlib.Option.map(fun c -> Stdlib.String.fromChar(c))
 
   let simpleEscape = fun ch ->
     match ch with
-    | "n" -> Option.Some("\n")
-    | "t" -> Option.Some("\t")
-    | "r" -> Option.Some("\r")
+    | "n" -> Some("\n")
+    | "t" -> Some("\t")
+    | "r" -> Some("\r")
     | "a" -> controlChar(7)
     | "b" -> controlChar(8)
     | "v" -> controlChar(11)
     | "f" -> controlChar(12)
-    | "\\" -> Option.Some("\\")
-    | "\"" -> Option.Some("\"")
-    | "'" -> Option.Some("'")
-    | _ -> Option.None
+    | "\\" -> Some("\\")
+    | "\"" -> Some("\"")
+    | "'" -> Some("'")
+    | _ -> None
 
   // mode: 0 plain, 1 after a backslash, 2 want the first hex digit of `\xNN`, 3 the second
   let step = fun(st, c) ->

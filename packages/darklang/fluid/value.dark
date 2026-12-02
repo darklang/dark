@@ -51,7 +51,7 @@ let typeKeyName(branchId: Uuid, t: LanguageTools.RuntimeTypes.FQTypeName.FQTypeN
     let locations = LanguageTools.PackageManager.Type.locations(branchId, hash)
     match LanguageTools.PackageManager.pickLocation(
             LanguageTools.PackageManager.PickContext
-              { currentModule = [], preferredLocation = Option.None },
+              { currentModule = [], preferredLocation = None },
             locations) with
     | Some(l) ->
       Stdlib.String.join(Stdlib.List.flatten([ [ l.owner ], l.modules, [ l.name ] ]), ".")
@@ -107,7 +107,7 @@ let ofDval(branchId: Uuid, v: Dval): Node =
     // table". A list of anything else, or of records that disagree about their type, stays a list.
     let rowType =
       match items with
-      | [] -> Option.None
+      | [] -> None
       | [first, ...] ->
         match first with
         | DRecord(_, t, _, _) ->
@@ -119,8 +119,8 @@ let ofDval(branchId: Uuid, v: Dval): Node =
               | DRecord(_, t2, _, _) -> typeKeyName(branchId, t2) == name
               | _ -> false)
 
-          if allSame then Option.Some(name) else Option.None
-        | _ -> Option.None
+          if allSame then Some(name) else None
+        | _ -> None
 
     let rows = items |> Stdlib.List.map(fun i -> Slot.Filled(ofDval(branchId, i)))
     match rowType with
@@ -207,63 +207,63 @@ let typeHashFor(
           branchId,
           LanguageTools.ProgramTypes.parsePackageLocation(typeName)) with
   | Some(h) ->
-    Option.Some(
+    Some(
       LanguageTools.RuntimeTypes.FQTypeName.FQTypeName.Package(
         LanguageTools.RuntimeTypes.Hash.Hash(LanguageTools.ProgramTypes.hashToString(h))))
-  | None -> Option.None
+  | None -> None
 
 
 /// An integer leaf, back in the width it came from.
 let intOfWidth(width: String, digits: String): Result<Dval, String> =
-  let bad(): Result<Dval, String> = Result.Error("not a " + width + ": " + digits)
+  let bad(): Result<Dval, String> = Error("not a " + width + ": " + digits)
   match width with
   | "Int8" ->
     match Stdlib.Int8.parse(digits) with
-    | Ok(i) -> Result.Ok(Dval.DInt8(i))
+    | Ok(i) -> Ok(Dval.DInt8(i))
     | Error(_) -> bad()
   | "UInt8" ->
     match Stdlib.UInt8.parse(digits) with
-    | Ok(i) -> Result.Ok(Dval.DUInt8(i))
+    | Ok(i) -> Ok(Dval.DUInt8(i))
     | Error(_) -> bad()
   | "Int16" ->
     match Stdlib.Int16.parse(digits) with
-    | Ok(i) -> Result.Ok(Dval.DInt16(i))
+    | Ok(i) -> Ok(Dval.DInt16(i))
     | Error(_) -> bad()
   | "UInt16" ->
     match Stdlib.UInt16.parse(digits) with
-    | Ok(i) -> Result.Ok(Dval.DUInt16(i))
+    | Ok(i) -> Ok(Dval.DUInt16(i))
     | Error(_) -> bad()
   | "Int32" ->
     match Stdlib.Int32.parse(digits) with
-    | Ok(i) -> Result.Ok(Dval.DInt32(i))
+    | Ok(i) -> Ok(Dval.DInt32(i))
     | Error(_) -> bad()
   | "UInt32" ->
     match Stdlib.UInt32.parse(digits) with
-    | Ok(i) -> Result.Ok(Dval.DUInt32(i))
+    | Ok(i) -> Ok(Dval.DUInt32(i))
     | Error(_) -> bad()
   | "Int64" ->
     match Stdlib.Int64.parse(digits) with
-    | Ok(i) -> Result.Ok(Dval.DInt64(i))
+    | Ok(i) -> Ok(Dval.DInt64(i))
     | Error(_) -> bad()
   | "UInt64" ->
     match Stdlib.UInt64.parse(digits) with
-    | Ok(i) -> Result.Ok(Dval.DUInt64(i))
+    | Ok(i) -> Ok(Dval.DUInt64(i))
     | Error(_) -> bad()
   | "Int128" ->
     match Stdlib.Int128.parse(digits) with
-    | Ok(i) -> Result.Ok(Dval.DInt128(i))
+    | Ok(i) -> Ok(Dval.DInt128(i))
     | Error(_) -> bad()
   | "UInt128" ->
     match Stdlib.UInt128.parse(digits) with
-    | Ok(i) -> Result.Ok(Dval.DUInt128(i))
+    | Ok(i) -> Ok(Dval.DUInt128(i))
     | Error(_) -> bad()
   | "BigInt" ->
     match Stdlib.BigInt.parse(digits) with
-    | Ok(i) -> Result.Ok(Dval.DBigInt(i))
+    | Ok(i) -> Ok(Dval.DBigInt(i))
     | Error(_) -> bad()
   | _ ->
     match Stdlib.Int64.parse(digits) with
-    | Ok(i) -> Result.Ok(Dval.DInt64(i))
+    | Ok(i) -> Ok(Dval.DInt64(i))
     | Error(_) -> bad()
 
 
@@ -276,28 +276,28 @@ let toDval(branchId: Uuid, n: Node): Result<Dval, String> =
   let slotValue(slot: Slot, what: String): Result<Dval, String> =
     match slot with
     | Filled(child) -> toDval(branchId, child)
-    | Empty(e) -> Result.Error("hole: " + e.label)
-    | Partial(t, _) -> Result.Error("unresolved: " + t)
+    | Empty(e) -> Error("hole: " + e.label)
+    | Partial(t, _) -> Error("unresolved: " + t)
 
   let text(slot: String): String = Node.text(n, slot) |> Stdlib.Option.withDefault("")
   match Kind.typeName(n.kind) with
-  | "Unit" -> Result.Ok(Dval.DUnit)
-  | "Bool" -> Result.Ok(Dval.DBool(text("value") == "true"))
-  | "String" -> Result.Ok(Dval.DString(text("body")))
+  | "Unit" -> Ok(Dval.DUnit)
+  | "Bool" -> Ok(Dval.DBool(text("value") == "true"))
+  | "String" -> Ok(Dval.DString(text("body")))
   | "Int" -> intOfWidth(text("_w"), text("digits"))
   | "Float" ->
     let whole = text("whole")
     let frac = text("fraction")
     match Stdlib.Float64.parse(whole + "." + (if frac == "" then "0" else frac)) with
-    | Ok(f) -> Result.Ok(Dval.DFloat64(f))
-    | Error(_) -> Result.Error("not a float: " + whole + "." + frac)
+    | Ok(f) -> Ok(Dval.DFloat64(f))
+    | Error(_) -> Error("not a float: " + whole + "." + frac)
   | "Dict" ->
     // Drawn, but not rebuilt. A dict key in the runtime is a whole Dval (`DictKey of Dval`), and the
     // Dark mirror writes that as `Dict<Dval, Dval>` -- which Dark's own string-keyed `Dict` cannot
     // hold, so a dict cannot be constructed from Dark at all, never mind round-tripped. Refusing by
     // name beats falling through to "not a type in this branch: Dict", which is what it did.
-    Result.Error("a dict cannot be rebuilt yet: its keys are values, not text")
-  | "Opaque" -> Result.Error("nothing to rebuild from: " + text("source"))
+    Error("a dict cannot be rebuilt yet: its keys are values, not text")
+  | "Opaque" -> Error("nothing to rebuild from: " + text("source"))
   | "List" ->
     Node.items(n, "items")
     |> Stdlib.List.map(fun s -> slotValue(s, "item"))
@@ -307,9 +307,9 @@ let toDval(branchId: Uuid, n: Node): Result<Dval, String> =
     match Node.items(n, "items")
           |> Stdlib.List.map(fun s -> slotValue(s, "item"))
           |> Stdlib.Result.collect with
-    | Ok([a, b, ...rest]) -> Result.Ok(Dval.DTuple(a, b, rest))
-    | Ok(_) -> Result.Error("a tuple needs two members")
-    | Error(e) -> Result.Error(e)
+    | Ok([a, b, ...rest]) -> Ok(Dval.DTuple(a, b, rest))
+    | Ok(_) -> Error("a tuple needs two members")
+    | Error(e) -> Error(e)
   | typeName when Stdlib.Option.isSome(Derive.tableRowTypeName(typeName)) ->
     // A grid is a LIST. The table kind is a drawing decision and nothing else; the value it came from
     // and the value it goes back to are the same `DList` a plain list would give.
@@ -322,7 +322,7 @@ let toDval(branchId: Uuid, n: Node): Result<Dval, String> =
     // from the store by the same name the kind carries, which is why that name is the full location and
     // not the shortened one.
     match typeHashFor(branchId, typeName) with
-    | None -> Result.Error("not a type in this branch: " + typeName)
+    | None -> Error("not a type in this branch: " + typeName)
     | Some(hash) ->
       match n.kind.case with
       | Some(caseName) ->
@@ -335,7 +335,7 @@ let toDval(branchId: Uuid, n: Node): Result<Dval, String> =
           let (name, fld) = f
           match fld with
           | One(s) -> slotValue(s, name)
-          | _ -> Result.Error("an enum field is one slot: " + name))
+          | _ -> Error("an enum field is one slot: " + name))
         |> Stdlib.Result.collect
         |> Stdlib.Result.map(fun vs -> Dval.DEnum(hash, hash, [], caseName, vs))
       | None ->
@@ -347,7 +347,7 @@ let toDval(branchId: Uuid, n: Node): Result<Dval, String> =
           let (name, fld) = f
           match fld with
           | One(s) -> slotValue(s, name) |> Stdlib.Result.map(fun v -> (name, v))
-          | _ -> Result.Error("a record field is one slot: " + name))
+          | _ -> Error("a record field is one slot: " + name))
         |> Stdlib.Result.collect
         |> Stdlib.Result.map(fun pairs -> Dval.DRecord(hash, hash, [], Stdlib.Dict.fromList(pairs)))
 

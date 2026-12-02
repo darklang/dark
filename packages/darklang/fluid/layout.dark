@@ -32,16 +32,25 @@ type Tag =
 /// A document: text plus the places it may be broken. See `Stdlib.Pretty.Doc` for the break semantics.
 type Doc =
   | Empty
+
   /// Text nobody can put a caret in: punctuation, keywords, decoration.
   | Text(Style, String)
+
   /// Text that displays a part of a node. Never broken across lines; the caret offset indexes into it.
   | Tagged(Tag, Style, String)
+
   | Line
+
   | HardLine
+
   | SoftLine
+
   | Concat(Doc, Doc)
+
   | Nest(Int64, Doc)
+
   | Group(Doc)
+
   /// Laid out FLAT whatever the width. Wadler has no such combinator because Wadler lays out text whose
   /// MEANING doesn't depend on where the breaks fall. Inside a string literal it does: the expressions in
   /// `$"a {f x} b"` broke like any other call, and the newline and its indentation landed INSIDE the
@@ -57,8 +66,11 @@ type Mode =
 /// One run on one row.
 type Cell =
   { text: String
+
     style: Style
+
     tag: Option<Tag>
+
     /// Display width, measured once.
     width: Int64 }
 
@@ -236,7 +248,7 @@ let newline(acc: Acc, indent: Int64): Acc =
   let finished = Stdlib.List.prepend(acc.rows, Stdlib.List.reverse(acc.cur))
   let padded =
     if indent > 0 then
-      [ cell(Style.Plain, Option.None, Stdlib.String.repeat(" ", indent)) ]
+      [ cell(Style.Plain, None, Stdlib.String.repeat(" ", indent)) ]
     else
       []
 
@@ -249,12 +261,12 @@ let renderLoop(width: Int64, acc: Acc, items: List<(Int64 * Mode * Doc)>): Acc =
   | [(i, m, d), ...rest] ->
     match d with
     | Empty -> renderLoop(width, acc, rest)
-    | Text(style, s) -> renderLoop(width, emit(acc, cell(style, Option.None, s)), rest)
-    | Tagged(tag, style, s) -> renderLoop(width, emit(acc, cell(style, Option.Some(tag), s)), rest)
+    | Text(style, s) -> renderLoop(width, emit(acc, cell(style, None, s)), rest)
+    | Tagged(tag, style, s) -> renderLoop(width, emit(acc, cell(style, Some(tag), s)), rest)
     | HardLine -> renderLoop(width, newline(acc, i), rest)
     | Line ->
       match m with
-      | Flat -> renderLoop(width, emit(acc, cell(Style.Plain, Option.None, " ")), rest)
+      | Flat -> renderLoop(width, emit(acc, cell(Style.Plain, None, " ")), rest)
       | Break -> renderLoop(width, newline(acc, i), rest)
     | SoftLine ->
       match m with
@@ -401,13 +413,13 @@ let locate(rows: List<Row>, node: Path, part: Part, offset: Int64): Option<(Int6
     // Just past the last cell belonging to this node's subtree.
     rows
     |> Stdlib.List.indexedMap(fun(r, row) ->
-      let (_, out) = Stdlib.List.fold(row, (0, Option.None), fun(acc, c) ->
+      let (_, out) = Stdlib.List.fold(row, (0, None), fun(acc, c) ->
         let (col, best) = acc
         let nextCol = col + c.width
         match c.tag with
         | Some(t) ->
           if Path.isPrefixOf(node, t.node) then
-            (nextCol, Option.Some((r, nextCol)))
+            (nextCol, Some((r, nextCol)))
           else
             (nextCol, best)
         | None -> (nextCol, best))
@@ -435,11 +447,11 @@ let locate(rows: List<Row>, node: Path, part: Part, offset: Int64): Option<(Int6
 /// The tagged cell under (row, col), with the grapheme offset into it. For clicks and for vertical motion.
 let cellAt(rows: List<Row>, row: Int64, col: Int64): Option<(Tag * Int64)> =
   match Stdlib.List.getAt(rows, row) with
-  | None -> Option.None
+  | None -> None
   | Some(cells) ->
     let walk(remaining: List<Cell>, start: Int64): Option<(Tag * Int64)> =
       match remaining with
-      | [] -> Option.None
+      | [] -> None
       | [c, ...rest] ->
         if col >= start && col < start + c.width then
           match c.tag with
@@ -452,8 +464,8 @@ let cellAt(rows: List<Row>, row: Int64, col: Int64): Option<(Tag * Int64)> =
               |> Stdlib.List.last
               |> Stdlib.Option.withDefault(0)
 
-            Option.Some((t, idx))
-          | None -> Option.None
+            Some((t, idx))
+          | None -> None
         else
           walk(rest, start + c.width)
 

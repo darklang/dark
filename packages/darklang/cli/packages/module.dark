@@ -520,7 +520,7 @@ let readAndSaveEdit(state: AppState, modulePath: String, sourcePath: String): Ap
 /// that is not the prompt (the Fluid editor's save). The count of names defined, or why not.
 let applySource(branchId: Uuid, modulePath: String, source: String): Result<Int64, String> =
   match LanguageTools.Parser.Parse.packageToWrittenTypes(source) with
-  | Error(_) -> Result.Error("could not parse the reconstructed source")
+  | Error(_) -> Error("could not parse the reconstructed source")
   | Ok(SourceFile(sourceFile)) ->
     let moduleDecls =
       sourceFile.declarations |> Stdlib.List.map(LanguageTools.Parser.Parse.toModuleDeclaration)
@@ -528,12 +528,12 @@ let applySource(branchId: Uuid, modulePath: String, source: String): Result<Int6
     let declarations = collectDecls([], moduleDecls)
     let duplicateNames = duplicateDeclarationNames(declarations)
     if Stdlib.List.isEmpty(declarations) then
-      Result.Error("no declarations")
+      Error("no declarations")
     else if Stdlib.Bool.not(Stdlib.List.isEmpty(duplicateNames)) then
-      Result.Error("duplicate declaration names: " + Stdlib.String.join(duplicateNames, ", "))
+      Error("duplicate declaration names: " + Stdlib.String.join(duplicateNames, ", "))
     else
       match Location.parseRelativeTo(PackageLocation.Module([]), modulePath + ".__module__") with
-      | Error(message) -> Result.Error(message)
+      | Error(message) -> Error(message)
       | Ok(baseLocation) ->
         let rootModule =
           LanguageTools.WrittenTypes.ModuleDeclaration.ModuleDeclaration
@@ -552,11 +552,11 @@ let applySource(branchId: Uuid, modulePath: String, source: String): Result<Int6
 
         let (ops, unresolvedNames) = LanguageTools.Parser.Parse.moduleToPackageOps(ctx, rootModule)
         if Stdlib.Bool.not(Stdlib.List.isEmpty(unresolvedNames)) then
-          Result.Error($"unresolved names: {Stdlib.display(Stdlib.List.length(unresolvedNames))}")
+          Error($"unresolved names: {Stdlib.display(Stdlib.List.length(unresolvedNames))}")
         else
           let updates = Propagate.updatedItems(branchId, ops)
           match SCM.PackageOps.addAuthored(branchId, ops) with
-          | Error(message) -> Result.Error(message)
+          | Error(message) -> Error(message)
           | Ok(_report) ->
             let _ = Propagate.repointSaved(branchId, updates, Propagate.FollowerCheck.Check)
             let _ = landDocEdits(branchId, ops)

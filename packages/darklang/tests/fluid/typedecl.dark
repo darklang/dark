@@ -26,7 +26,7 @@ module Fixtures =
     t: LanguageTools.ProgramTypes.TypeReference)
     : LanguageTools.ProgramTypes.TypeDeclaration.EnumField =
     LanguageTools.ProgramTypes.TypeDeclaration.EnumField
-      { typ = t, label = Stdlib.Option.Option.None, description = "" }
+      { typ = t, label = None, description = "" }
 
 
   let ecase(
@@ -253,7 +253,7 @@ module EnumFieldLabelsSurvive =
     t: LanguageTools.ProgramTypes.TypeReference)
     : LanguageTools.ProgramTypes.TypeDeclaration.EnumField =
     LanguageTools.ProgramTypes.TypeDeclaration.EnumField
-      { typ = t, label = Stdlib.Option.Option.Some(label), description = "" }
+      { typ = t, label = Some(label), description = "" }
 
 
   let dictish(): LanguageTools.ProgramTypes.PackageType.PackageType =
@@ -1723,7 +1723,7 @@ module AFieldsDocCommentRidesAlong =
   let ef(d: String): LanguageTools.ProgramTypes.TypeDeclaration.EnumField =
     LanguageTools.ProgramTypes.TypeDeclaration.EnumField
       { typ = LanguageTools.ProgramTypes.TypeReference.TInt64
-        label = Stdlib.Option.Option.None
+        label = None
         description = d }
 
 

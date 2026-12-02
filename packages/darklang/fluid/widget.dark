@@ -138,10 +138,10 @@ let caretScreenPosIn(
     if
       r - scroll >= 0 && r - scroll < region.rows && c - hscroll >= 0 && c - hscroll < region.cols
     then
-      Option.Some((screenRow, screenCol))
+      Some((screenRow, screenCol))
     else
-      Option.None
-  | None -> Option.None
+      None
+  | None -> None
 
 
 let caretScreenPos(

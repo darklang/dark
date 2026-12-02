@@ -22,7 +22,7 @@ module Fixtures =
       { hash = LanguageTools.ProgramTypes.Hash.Hash("cafe")
         body = body
         description = ""
-        typ = Option.None }
+        typ = None }
 
 
   let strVal(): LanguageTools.ProgramTypes.PackageValue.PackageValue =
@@ -256,7 +256,7 @@ module AValueIsADocument =
         // Every integer width draws as the same leaf. On screen `1` is `1` whichever width it came from, and
         // the width lives in the type; going back is where it matters.
         Stdlib.Test.equal(
-          AValueIsADocument.draw(LanguageTools.RuntimeTypes.Dval.DInt8(7s8)),
+          AValueIsADocument.draw(LanguageTools.RuntimeTypes.Dval.DInt8(7)),
           "7")
 
         Stdlib.Test.equal(
@@ -378,7 +378,7 @@ module AValueGoesBack =
         // same `_`-prefix convention `_hash` and `_doc` use, skipped by drawing and by `firstEditable`.
         // Without it an `Int8` came back an `Int`, which is a type error at the far end and nothing on screen.
         Stdlib.Test.equal(
-          AValueGoesBack.rt(LanguageTools.RuntimeTypes.Dval.DInt8(7s8)),
+          AValueGoesBack.rt(LanguageTools.RuntimeTypes.Dval.DInt8(7)),
           "same")
 
         Stdlib.Test.equal(
@@ -386,7 +386,7 @@ module AValueGoesBack =
           "same")
 
         Stdlib.Test.equal(
-          AValueGoesBack.rt(LanguageTools.RuntimeTypes.Dval.DUInt128(9u128)),
+          AValueGoesBack.rt(LanguageTools.RuntimeTypes.Dval.DUInt128(9)),
           "same")
 
         // The float leaf draws `whole` and `fraction` as two slots. Putting the whole rendering in the first
@@ -791,19 +791,19 @@ module AWidthNeedsSomethingToComeFrom =
     Stdlib.Test.all(
       [ Stdlib.Test.equal(
           AWidthNeedsSomethingToComeFrom.retyped(
-            LanguageTools.RuntimeTypes.Dval.DInt8(7s8),
+            LanguageTools.RuntimeTypes.Dval.DInt8(7),
             []),
           "DInt8 7")
 
         Stdlib.Test.equal(
           AWidthNeedsSomethingToComeFrom.retyped(
-            LanguageTools.RuntimeTypes.Dval.DInt8(7s8),
+            LanguageTools.RuntimeTypes.Dval.DInt8(7),
             [ "i", "9", "<Esc>" ]),
           "DInt8 97")
 
         Stdlib.Test.equal(
           AWidthNeedsSomethingToComeFrom.retyped(
-            LanguageTools.RuntimeTypes.Dval.DInt8(7s8),
+            LanguageTools.RuntimeTypes.Dval.DInt8(7),
             [ "c", "9", "9", "<Esc>" ]),
           "DInt 99") ])
 
@@ -897,19 +897,12 @@ module AValueDrawsTheWayItPrints =
                   []) ])),
           "same")
 
-        // An ENUM does not agree, and the disagreement is not Fluid's. There are two printers: the one that
-        // writes a value for a terminal (`dvalToReprForTerminal`, what `dark eval` prints) says `Some(1)`, and
-        // the one that writes SOURCE says `Option.Some(1)`. Fluid draws a VALUE, so it follows the first, and
-        // `dark eval` and `dark fluid eval` agree on every enum I have compared.
-        //
-        // Pinned as a difference rather than deleted, because a pin that quietly drops the case it disagrees
-        // with is how a comparison stops being one. If the two printers are ever reconciled, this fails and
-        // says so.
+        // An enum agrees too: both printers write `Some(1)`.
         Stdlib.Test.equal(
           AValueDrawsTheWayItPrints.agrees(
             AValueOfAStoredType.some(
               LanguageTools.RuntimeTypes.Dval.DInt64(1))),
-          "DIFF fluid=Some(1) printer=Option.Some(1)") ])
+          "same") ])
 
 
 module ADictKeyIsAValue =
@@ -1078,11 +1071,9 @@ module AListOfRecordsIsAGrid =
         // drawing as a list.
         Stdlib.Test.equal(
           Fluid.Derive.tableRowTypeName("[Acme.Log]"),
-          Stdlib.Option.Option.Some("Acme.Log"))
+          Some("Acme.Log"))
 
-        Stdlib.Test.equal(
-          Fluid.Derive.tableRowTypeName("Acme.Log"),
-          Stdlib.Option.Option.None)
+        Stdlib.Test.equal(Fluid.Derive.tableRowTypeName("Acme.Log"), None)
 
         Stdlib.Test.equal(
           AListOfRecordsIsAGrid.rt(

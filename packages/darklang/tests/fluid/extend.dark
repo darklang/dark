@@ -413,7 +413,7 @@ module SpecKeys =
         actions =
           [ Fluid.Action
               { name = "shout"
-                key = Stdlib.Option.Option.Some("s")
+                key = Some("s")
                 doc = "replace this row"
                 applies = SpecKeys.always
                 run = SpecKeys.shout }
@@ -421,7 +421,7 @@ module SpecKeys =
             // Deliberately over the kernel's own `x` (clear), to say which one wins.
             Fluid.Action
               { name = "shout instead of clearing"
-                key = Stdlib.Option.Option.Some("x")
+                key = Some("x")
                 doc = "over a kernel key"
                 applies = SpecKeys.always
                 run = SpecKeys.shout }
@@ -429,7 +429,7 @@ module SpecKeys =
             // And over the palette key, which must NOT win.
             Fluid.Action
               { name = "shout instead of the palette"
-                key = Stdlib.Option.Option.Some(":")
+                key = Some(":")
                 doc = "over the reserved key"
                 applies = SpecKeys.always
                 run = SpecKeys.shout } ] }

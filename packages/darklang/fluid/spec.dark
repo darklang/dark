@@ -17,62 +17,80 @@ module Darklang.Fluid
 type Piece =
   /// The node's text field `slot`, editable. Shown as its name, dimmed, when empty.
   | Text(slot: String, style: Layout.Style)
+
   /// Like `Text`, but an empty slot draws NOTHING (just a caret anchor) rather than its name. For text
   /// inside delimiters that already show where you are: an empty string used to read as `"body"`, an
   /// empty char as `'char'`, and a string's trailing segment put a dim `text` inside the quotes.
   | QuietText(slot: String, style: Layout.Style)
+
   /// A text slot holding a RECORD FIELD name, drawn the way source has to spell it: backticks around a
   /// name that isn't a bare identifier, so a field literally called `type` reads as ``type`` and not as
   /// the keyword. The printer has had this since it started emitting source you could parse back; Fluid
   /// drew the raw text, so `p.``type``` came out `p.type`. Both go through `formatFieldName`, so there is
   /// one answer to "how is this name written" rather than two.
   | FieldText(slot: String, style: Layout.Style)
+
   /// A text slot holding a fully-qualified NAME, drawn the way the pretty-printer would write it here.
   /// The document keeps the full name -- that is the thing's identity, and shortening what is STORED
   /// makes `Result.Ok` come back as `Result..Ok` -- so the shortening happens on the way to the screen.
   | NameText(slot: String, style: Layout.Style)
+
   /// A child slot, parenthesised only when `needsParens` says so. The general form of the specific
   /// parenthesising pieces above: a function type is written bare and gets brackets only when it is
   /// NESTED in another function type, which is a fact about the CHILD, so the spec supplies the test.
   /// (A named package function, like every other function a spec carries.)
   | ParenIfSlot(slot: String, needsParens: Node -> Bool)
+
   /// `Each`, with the same conditional parenthesising applied to every item.
   | ParenIfEach(slot: String, sep: List<Piece>, needsParens: Node -> Bool)
+
   /// A list of records drawn as a GRID: one row per item, one column per named field, with a header and
   /// every column as wide as its widest cell. This is the one piece whose drawing isn't a line of text --
   /// a column's width depends on its SIBLINGS, which no Wadler combinator can express, so it is measured
   /// and padded before it is emitted. Cells stay tagged, so the caret still lands in them.
   | Table(slot: String, columns: List<String>)
+
   /// Punctuation nobody can put a caret in.
   | Punct(String)
+
   | Keyword(String)
+
   /// The node's own name (a type name, an enum case): not editable text, but it anchors the node, so a
   /// NAV caret on a node with nothing else to show lands here.
   | Label(String)
+
   | Dim(String)
+
   /// Project the single child slot `slot` here.
   | Slot(String)
+
   /// Project every item of list `slot`, with `sep` between items.
   | Each(slot: String, sep: List<Piece>)
+
   /// Like `Each`, but each item is parenthesised when it needs it as a function argument (a call, an
   /// operator expression, a lambda) -- so `f (g x) (a + b)` reads right. For EApply / pipe-call args.
   | ArgSlots(slot: String, sep: List<Piece>)
+
   /// A single child slot rendered as an operator operand: parenthesised by precedence against the parent
   /// operator (`(1 + 2) * 3`, but `1 + 2 * 3`). `isRight` picks the associativity tie-break side.
   | OperandSlot(slot: String, isRight: Bool)
+
   /// A single child slot that must be parenthesised when it is a construct that would swallow what
   /// follows it (an if/match/let/lambda/pipe). For a position with a trailing keyword -- the condition
   /// before `then`, the scrutinee before `with` -- so `if (match ...) then` reads right.
   | ParenLowSlot(slot: String)
+
   /// A single child slot rendered as a field-access target: parenthesised unless it's a plain variable or
   /// another field access, matching the pretty-printer (`r.x`, `r.a.b`, but `([1]).x`, `(f x).y`).
   | FieldTargetSlot(slot: String)
+
   /// A break that is soft, unless the node in `slot` is one that must not be flattened onto the line.
   ///
   /// `if a then if b then c else d` is ambiguous written flat: read back, the `else` attaches to the
   /// INNER if whatever it was written for. So a construct is allowed to say "this particular child has
   /// to go on its own line", without giving up flattening everywhere else.
   | LineOrHard(slot: String, mustBreak: Node -> Bool)
+
   /// Two layouts for one node, picked by what is IN a slot.
   ///
   /// `LineOrHard` chooses a BREAK that way; this chooses the surrounding shape, which is what an `else`
@@ -83,6 +101,7 @@ type Piece =
   /// The static queries below (separators, lead punctuation, table columns) read BOTH branches, because
   /// they ask what a spec can say rather than what it says for one node. Only the projection picks.
   | Choose(slot: String, pick: Node -> Bool, whenTrue: List<Piece>, whenFalse: List<Piece>)
+
   /// Two layouts for one node, picked by whether a LIST slot is empty.
   ///
   /// `Choose` answers a question about a single child and cannot do this: it reads `Node.slot`, which
@@ -94,25 +113,34 @@ type Piece =
   /// no pairs both survived and it drew `Dict {  }`. Every language has a few of these and a DSL with its
   /// own brackets will want the same.
   | WhenEmpty(slot: String, whenEmpty: List<Piece>, otherwise: List<Piece>)
+
   /// `Each`, with `before` emitted in front of every item (a pipe's `|> `, a match arm's `| `), so a
   /// hole item still shows what it is.
   | EachWith(slot: String, before: List<Piece>, sep: List<Piece>)
+
   /// `Each`, between `openP` and `closeP`, and nothing at all when the list is empty (`<T>` type args,
   /// `(a, b)` enum fields).
   | EachWrapped(slot: String, openP: String, sep: List<Piece>, closeP: String)
+
   /// One line if it fits, otherwise break every Line/SoftLine directly inside.
   | Group(List<Piece>)
+
   /// One line WHATEVER the width. For content where a break would change the meaning and not just the
   /// shape: the expressions inside an interpolated string, which are part of a string literal.
   | Flat(List<Piece>)
+
   /// Indent by `n` after each break inside.
   | Nest(Int64, List<Piece>)
+
   /// A space when flat, a newline when the group breaks.
   | Line
+
   /// Always a newline.
   | HardLine
+
   /// Nothing when flat, a newline when the group breaks.
   | SoftLine
+
   | Space
 
 
@@ -134,12 +162,17 @@ type Binding =
 
 type Candidate =
   { label: String
+
     detail: String
+
     valid: Validity
+
     node: Node
+
     /// Is this a reserved word, which no variable can be named? Consulted by TAB, which settles what you
     /// typed and takes the top candidate, and by the decision about which candidate a menu commit means.
     keyword: Bool
+
     /// May a SPACE take this one?
     ///
     /// Split out of `keyword`, which was doing both jobs. They agree everywhere except a record: it has
@@ -148,6 +181,7 @@ type Candidate =
     /// space used to commit a whole record with its `{` already drawn, so the `{` you typed next opened a
     /// record UPDATE in whichever hole the caret had landed in.
     takesSpace: Bool
+
     /// Did this come from the DOCUMENT rather than from the spec's fixed list?
     ///
     /// On an untouched hole the menu is mostly "everything that could go here", and Enter there means
@@ -161,8 +195,10 @@ type Candidate =
 type HoleFill =
   /// This node, as is. The caret goes to its first editable part.
   | Node(Node)
+
   /// A named function of the character and the hole's expectation. The caret goes after the character.
   | WithChar((String, Expect) -> Node)
+
   /// Swallow the character and leave the hole alone.
   ///
   /// For punctuation a language writes but does not MEAN in this position. A pipe stage's bracket is
@@ -185,9 +221,13 @@ type HoleRule =
 /// `nextSlot` and types there.
 type WrapRule =
   { onChar: String
+
     wrap: (Node, String) -> Node
+
     opSlot: String
+
     nextSlot: String
+
     /// Does this character CONTINUE the node's text, rather than follow the node?
     ///
     /// An operator follows: `[1]` then `+` wraps the whole list, and it does so from the caret sitting
@@ -207,10 +247,12 @@ type WrapRule =
 /// case that proves it.
 type TextClass =
   | Chars(String)
+
   /// A first character and then the rest, each its own class. A name is not just "name characters": a
   /// digit is one of them and a name cannot start with one, and a class applied character by character
   /// has no way to say so.
   | Word(String * String)
+
   | OneOf(List<String>)
 
 
@@ -230,7 +272,9 @@ type Action =
 /// shape as `Segments` before it: declarable in part, which reads as declarable and is not.
 type Operands =
   { left: String
+
     right: String
+
     /// The text slot holding the operator itself.
     op: String }
 
@@ -248,11 +292,15 @@ type Operands =
 type Segments =
   { /// The list slot holding the parts.
     slot: String
+
     /// The case of a part that is literal text, and the text slot inside it.
     textCase: String
+
     textSlot: String
+
     /// The case of a part that is an embedded hole, and the slot inside it.
     holeCase: String
+
     holeSlot: String }
 
 
@@ -273,29 +321,37 @@ type Segments =
 type Closer =
   { /// The character that closes it.
     char: String
+
     /// The item list it closes.
     slot: String
+
     /// What an ALL-EMPTY one becomes: another case of the same type (a tuple becomes its unit), or
     /// `None` for "itself, with the list emptied" (a list becomes `[]`).
     whenEmpty: Option<String>
+
     /// Is a one-item form indistinguishable from a grouping? Tuples yes, lists no.
     soloIsGroup: Bool }
 
 
 type Spec =
   { kind: Kind
+
     /// Projection order and shape. Static: a node's variable parts are `Each` over its lists.
     pieces: List<Piece>
+
     /// Applied when typing into a hole that expects this kind (or this type, for a type-level spec).
     holeRules: List<HoleRule>
+
     /// Applied when typing at the end of a node of this type (type-level spec only).
     wrapRules: List<WrapRule>
+
     /// What each TEXT slot accepts, as (slot, class) pairs. A slot not named here takes anything.
     ///
     /// This was two lists of PT kinds in the kernel, one for the digit slots and one for the name slots,
     /// and both carried a note saying they belonged here. A kernel that knows what an `EFloat`'s `whole`
     /// is made of is a kernel that only edits Darklang.
     textClasses: List<(String * TextClass)>
+
     /// Slots that hold AT MOST this many items, by slot name.
     ///
     /// A `Many` is usually a sequence you grow, but not always: an `if`'s `else` is a Many holding zero
@@ -310,6 +366,7 @@ type Spec =
     /// and the spec cannot. `Ok 1` then Enter grew `Result.Ok(1, 2)` -- a two-field `Ok` -- and that
     /// lowered without complaint.
     maxItems: (Node, String) -> Option<Int64>
+
     /// Slots where a NEWLINE does not start a statement.
     ///
     /// Enter at the end of a finished expression wraps it in an `EStatement`, which is what you want in a
@@ -323,6 +380,7 @@ type Spec =
     /// Named here rather than checked for in the kernel so a DSL with its own bracketed construct can say
     /// the same thing about its own slots.
     noSequence: List<String>
+
     /// Characters that OPEN an empty item list on this node, as (character, slot) pairs.
     ///
     /// Some nodes carry a list they do not have yet, and one keystroke at the end of their text is how
@@ -335,8 +393,10 @@ type Spec =
     /// The kernel keeps the part that is not about any language: only an EMPTY list opens, and only from
     /// the end of a text slot. The spec says which character and which slot.
     opensItems: List<(String * String)>
+
     /// What this node's closing character does, when it has one. See `Closer`.
     closer: Option<Closer>
+
     /// The slots holding a binary operator's operands, left first.
     ///
     /// Precedence is already spec data, so the kernel knows how tightly things bind. What the ROTATIONS
@@ -344,6 +404,7 @@ type Spec =
     /// about the language's arithmetic. With both, a DSL that declares its own infix gets the precedence
     /// parenthesising and the `(`/`)` grouping without the kernel naming it.
     operands: Option<Operands>
+
     /// A construct whose CONTENT is a list of alternating literal-text and embedded-expression parts:
     /// the list slot, then the kind-case that holds the literal text.
     ///
@@ -359,6 +420,7 @@ type Spec =
     /// back together when the hole between them goes. All four are about the shape and none is about
     /// strings.
     segments: Option<Segments>
+
     /// A construct that is a SEQUENCE of two: the slot holding what came before, then the slot holding
     /// what comes next. Darklang's is `EStatement`, which a newline builds.
     ///
@@ -371,6 +433,7 @@ type Spec =
     /// piping a let's VALUE from the body position would be wrong, because a body is not a continuation of
     /// a value. Only the construct knows, so the construct says.
     sequence: Option<(String * String)>
+
     /// The slot this construct COLLAPSES to when its keyword is deleted: a let and a lambda to their
     /// body, an if to its then-branch, a match to its scrutinee. Backspace at the start of an untouched
     /// construct leaves that child behind, so a keyword typed by mistake is one keystroke to undo.
@@ -379,6 +442,7 @@ type Spec =
     /// no fields), and says in its own comment that anything a DSL builds the same way gets the key for
     /// free. This half was a list of four kind names, so it did not.
     collapsesTo: Option<String>
+
     /// `(trigger, survivor)`: emptying `trigger` and pressing backspace again collapses this node to
     /// `survivor`. An infix `1 + <>` goes back to `1`, a cons `h :: <>` to `h`, a pipe `a |> <>` to `a`.
     ///
@@ -391,6 +455,7 @@ type Spec =
     /// `trigger` may be a `One` slot or a `Many` field; the Many case fires when it holds exactly one
     /// item and that item is empty, which is what a fresh pipe stage looks like.
     collapsesWhenEmptied: Option<(String * String)>
+
     /// The one text slot a LEAF keeps its bare content in: an int's digits, a variable's name.
     ///
     /// It is what two of these merge through when the thing between them is deleted (`12 + 34` with the
@@ -403,6 +468,7 @@ type Spec =
     /// pattern kinds look like they want it too and nobody put them there. That is now one line in a
     /// spec rather than an edit to the editor, so it can wait for someone who wants it.
     textSlot: Option<String>
+
     /// Does a hole of this kind INTRODUCE a name rather than reference one?
     ///
     /// A space or a Tab commits an unambiguous keyword PREFIX, which is how `le` becomes `let`. That is
@@ -414,17 +480,22 @@ type Spec =
     /// `true`. Declared rather than detected: `binders` says where names are VISIBLE, not where they are
     /// born, and "has no scopeCandidate" catches type holes too.
     bindsNames: Bool
+
     /// Fixed candidates for a hole or partial expecting this kind: enum cases, keywords.
     completions: List<Candidate>
+
     /// Computed candidates, given the typed text: names in scope, package search.
     complete: (Expect, String) -> List<Candidate>
+
     /// What a partial becomes when the user types past it or leaves it without picking a candidate: an
     /// identifier becomes a variable, say. `None` keeps the partial. Type-level specs only.
     resolve: String -> Option<Node>
+
     /// The names this node binds, and which of its slots they are visible in. `let` binds its pattern's
     /// names in `body`; a lambda binds its params in `body`; a match case binds its pattern in `rhs` and
     /// `when`. The kernel walks these down the path to the caret to know what is in scope.
     binders: Node -> List<(List<Binding> * List<String>)>
+
     /// Candidates this node SUGGESTS inside the slots named, given what is in scope where it sits.
     ///
     /// Where `binders` says what a node adds to scope, this says what fits below it. A `match` knows its
@@ -435,12 +506,16 @@ type Spec =
     /// The kernel walks these on the way down, the same walk it does for binders, and drops anything whose
     /// kind the hole did not ask for.
     offers: (List<Binding>, Node) -> List<(List<Candidate> * List<String>)>
+
     /// Turn an in-scope name into a node (a variable reference). Set on the type-level spec of a kind
     /// whose holes should offer the names in scope. `None` means "this kind has no notion of variables".
     scopeCandidate: Option<String -> Node>
+
     actions: List<Action>
+
     /// The node with every slot a hole.
     empty: Node
+
     /// One line, for breadcrumbs and collapsed display.
     summary: Node -> String }
 
@@ -450,7 +525,7 @@ module Spec =
 
   let noCompletions(e: Expect, typed: String): List<Candidate> = []
 
-  let noResolve(typed: String): Option<Node> = Option.None
+  let noResolve(typed: String): Option<Node> = None
 
   let noBinders(n: Node): List<(List<Binding> * List<String>)> = []
 
@@ -459,7 +534,7 @@ module Spec =
 
   /// A name with no declared type, which is what a `let` or a lambda parameter gives you.
   let bound(name: String): Binding =
-    Binding { name = name, typ = Option.None }
+    Binding { name = name, typ = None }
 
 
   let noActions(): List<Action> =
@@ -481,20 +556,20 @@ module Spec =
         maxItems = noMaxItems
         noSequence = []
         opensItems = []
-        closer = Option.None
-        operands = Option.None
-        segments = Option.None
-        sequence = Option.None
-        collapsesTo = Option.None
-        collapsesWhenEmptied = Option.None
-        textSlot = Option.None
+        closer = None
+        operands = None
+        segments = None
+        sequence = None
+        collapsesTo = None
+        collapsesWhenEmptied = None
+        textSlot = None
         bindsNames = false
         completions = []
         complete = noCompletions
         resolve = noResolve
         binders = noBinders
         offers = noOffers
-        scopeCandidate = Option.None
+        scopeCandidate = None
         actions = []
         empty = empty
         summary = summaryByKind }
@@ -519,7 +594,7 @@ module Spec =
 
 
   let noMaxItems(_n: Node, _slot: String): Option<Int64> =
-    Option.None
+    None
 
 
   let withMaxItems(spec: Spec, f: (Node, String) -> Option<Int64>): Spec =
@@ -538,13 +613,13 @@ module Spec =
 
   /// A spec that says what its closing character does.
   let closesWith(spec: Spec, cl: Closer): Spec =
-    { spec with closer = Option.Some(cl) }
+    { spec with closer = Some(cl) }
 
 
   /// A spec that says which of its slots are the operands of a binary operator, and which holds the
   /// operator itself.
   let withOperands(spec: Spec, left: String, right: String, op: String): Spec =
-    { spec with operands = Option.Some(Operands { left = left, right = right, op = op }) }
+    { spec with operands = Some(Operands { left = left, right = right, op = op }) }
 
 
   /// A spec that says its content is text with embedded holes.
@@ -558,7 +633,7 @@ module Spec =
     : Spec =
     { spec with
         segments =
-          Option.Some(
+          Some(
             Segments
               { slot = slot
                 textCase = textCase
@@ -569,22 +644,22 @@ module Spec =
 
   /// A spec that says it is a sequence of two: what came before, then what comes next.
   let withSequence(spec: Spec, before: String, next: String): Spec =
-    { spec with sequence = Option.Some((before, next)) }
+    { spec with sequence = Some((before, next)) }
 
 
   /// A spec that says which of its children survives when the construct is deleted.
   let collapsingTo(spec: Spec, slot: String): Spec =
-    { spec with collapsesTo = Option.Some(slot) }
+    { spec with collapsesTo = Some(slot) }
 
 
   /// A spec that collapses to `survivor` when `trigger` is emptied and backspaced again.
   let collapsingWhenEmptied(spec: Spec, trigger: String, survivor: String): Spec =
-    { spec with collapsesWhenEmptied = Option.Some((trigger, survivor)) }
+    { spec with collapsesWhenEmptied = Some((trigger, survivor)) }
 
 
   /// A spec for a leaf that keeps its content in one text slot. See `textSlot`.
   let withTextSlot(spec: Spec, slot: String): Spec =
-    { spec with textSlot = Option.Some(slot) }
+    { spec with textSlot = Some(slot) }
 
 
   /// A spec whose holes introduce names rather than reference them.
@@ -595,10 +670,7 @@ module Spec =
   /// A slot that is capped at whatever it already holds: fixed by a declaration somewhere, not by the
   /// person typing. An enum case's fields are the case in point.
   let fixedSlot(slot: String, n: Node, asked: String): Option<Int64> =
-    if asked == slot then
-      Option.Some(Stdlib.List.length(Node.items(n, slot)))
-    else
-      Option.None
+    if asked == slot then Some(Stdlib.List.length(Node.items(n, slot))) else None
 
 
   let withBinders(spec: Spec, f: Node -> List<(List<Binding> * List<String>)>): Spec =
@@ -613,7 +685,7 @@ module Spec =
 
 
   let withScopeCandidate(spec: Spec, f: String -> Node): Spec =
-    { spec with scopeCandidate = Option.Some(f) }
+    { spec with scopeCandidate = Some(f) }
 
 
   let candidate(label: String, detail: String, node: Node): Candidate =
@@ -685,19 +757,25 @@ type Syntax =
   { /// Characters that begin or extend an infix operator. `<operator>` in a hole or wrap rule means one
     /// of these.
     operatorChars: List<String>
+
     /// Closers you can type past when the editor has already drawn them.
     closingDelimiters: List<String>
+
     /// Punctuation drawn between a name and what follows it, which typing skips over rather than
     /// inserting: a let's `=`, an annotation's `:`.
     separators: List<String>
+
     /// A string literal's own closer, typed INSIDE the string to step out of it. Separate from
     /// `closingDelimiters` because those are all closers you can type past, and a `'` typed inside a
     /// string is a literal apostrophe rather than the end of anything.
     stringDelimiter: String
+
     /// What opens and closes an interpolation inside a string. These were spelled `{` and `}` in the
     /// kernel, so a language whose strings interpolate with something else could not say so.
     interpolationOpen: String
+
     interpolationClose: String
+
     /// Which closer goes with which opener, as (open, close) pairs.
     ///
     /// Everything else about brackets is answered by the DRAWING -- the closer is on screen, so typing it
@@ -730,19 +808,33 @@ module Syntax =
 /// in the spec and the keymap only names it.
 type Command =
   | NavNext
+
   | NavPrev
+
   | NavParent
+
   | NavChild
+
   | NavSiblingNext
+
   | NavSiblingPrev
+
   | Delete
+
   | Yank
+
   | Put
+
   | AddSibling
+
   | Undo
+
   | Redo
+
   | ToggleAnchor
+
   | EnterInsert
+
   /// An action from the spec of the node under the caret, by name.
   | RunAction(String)
 
@@ -784,13 +876,17 @@ module Command =
 /// looking at says. Empty means "nowhere in particular", and everything comes out fully qualified.
 type Registry =
   { specs: List<Spec>
+
     syntax: Syntax
+
     currentModule: List<String>
+
     /// Keys bound for the whole document, consulted AFTER the caret's own spec and before the kernel's
     /// own chain. Specific beats general: a kind that binds a key on its own nodes is saying something
     /// about those nodes, and a document keymap that silently overrode it would make that kind's actions
     /// unreachable with nothing on screen to say why.
     keymap: List<KeyBinding>
+
     /// `specs` again, keyed for lookup. Derived, never edited: `ofList` and `add` build it and nothing
     /// else may set it.
     ///
@@ -887,14 +983,14 @@ module Registry =
 
 
   let findTypeLevel(reg: Registry, kind: Kind): Option<Spec> =
-    let typeLevel = Kind { typ = kind.typ, case = Option.None }
+    let typeLevel = Kind { typ = kind.typ, case = None }
     Stdlib.Dict.get(reg.index, indexKey(typeLevel))
 
 
   /// Exact, then type-level.
   let find(reg: Registry, kind: Kind): Option<Spec> =
     match findExact(reg, kind) with
-    | Some(s) -> Option.Some(s)
+    | Some(s) -> Some(s)
     | None -> findTypeLevel(reg, kind)
 
 
@@ -902,4 +998,4 @@ module Registry =
   let forExpect(reg: Registry, e: Expect): Option<Spec> =
     match e.kind with
     | Some(k) -> find(reg, k)
-    | None -> Option.None
+    | None -> None

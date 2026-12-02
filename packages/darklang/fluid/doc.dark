@@ -17,6 +17,7 @@ module Darklang.Fluid
 type TypeKey =
   /// A fully-qualified type name, e.g. "Darklang.LanguageTools.ProgramTypes.Expr" or "Acme.Color".
   | Named(String)
+
   /// "String", "Int", "Bool", "Float", "Char", "Uuid", "DateTime", "Unit".
   | Prim(String)
 
@@ -29,15 +30,15 @@ type Kind =
 
 module Kind =
   let prim(name: String): Kind =
-    Kind { typ = TypeKey.Prim(name), case = Option.None }
+    Kind { typ = TypeKey.Prim(name), case = None }
 
 
   let named(name: String): Kind =
-    Kind { typ = TypeKey.Named(name), case = Option.None }
+    Kind { typ = TypeKey.Named(name), case = None }
 
 
   let ofCase(name: String, case: String): Kind =
-    Kind { typ = TypeKey.Named(name), case = Option.Some(case) }
+    Kind { typ = TypeKey.Named(name), case = Some(case) }
 
 
   let typeName(k: Kind): String =
@@ -99,15 +100,15 @@ type Expect =
 
 module Expect =
   let any(label: String): Expect =
-    Expect { kind = Option.None, typ = Option.None, label = label, optional = false }
+    Expect { kind = None, typ = None, label = label, optional = false }
 
 
   let ofKind(k: Kind, label: String): Expect =
-    Expect { kind = Option.Some(k), typ = Option.None, label = label, optional = false }
+    Expect { kind = Some(k), typ = None, label = label, optional = false }
 
 
   let ofType(t: LanguageTools.ProgramTypes.TypeReference, label: String): Expect =
-    Expect { kind = Option.None, typ = Option.Some(t), label = label, optional = false }
+    Expect { kind = None, typ = Some(t), label = label, optional = false }
 
 
   let optionalOf(e: Expect): Expect =
@@ -129,8 +130,10 @@ type Field =
   /// Fluid's strings a special case everywhere. A field whose name starts with `_` is hidden data (a
   /// resolved hash behind a name): never projected, never a caret stop.
   | Text(String)
+
   /// A single child slot.
   | One(Slot)
+
   /// An ordered list of child slots, all expected to be `each`.
   | Many(items: List<Slot>, each: Expect)
 
@@ -138,8 +141,10 @@ type Field =
 /// What is in a slot.
 type Slot =
   | Filled(Node)
+
   /// A hole: nothing here yet, but we know what should be.
   | Empty(Expect)
+
   /// Text typed over this slot, and the slot as it was before (a hole or a node), so backing out
   /// restores it exactly.
   | Partial(text: String, was: Slot)
@@ -154,17 +159,17 @@ module Slot =
 
   let node(s: Slot): Option<Node> =
     match s with
-    | Filled(n) -> Option.Some(n)
+    | Filled(n) -> Some(n)
     | Partial(_, was) -> node(was)
-    | Empty(_) -> Option.None
+    | Empty(_) -> None
 
 
   /// The expectation of this slot, if it is (or was, under a partial) a hole.
   let expect(s: Slot): Option<Expect> =
     match s with
-    | Empty(e) -> Option.Some(e)
+    | Empty(e) -> Some(e)
     | Partial(_, was) -> expect(was)
-    | Filled(_) -> Option.None
+    | Filled(_) -> None
 
 
   let isPartial(s: Slot): Bool =
@@ -200,8 +205,8 @@ module Path =
 
   let parent(p: Path): Option<Path> =
     match p with
-    | [] -> Option.None
-    | _ -> Option.Some(Stdlib.List.dropLast(p))
+    | [] -> None
+    | _ -> Some(Stdlib.List.dropLast(p))
 
 
   let last(p: Path): Option<Step> =
@@ -245,14 +250,14 @@ module Node =
 
   let text(n: Node, name: String): Option<String> =
     match field(n, name) with
-    | Some(Text(t)) -> Option.Some(t)
-    | _ -> Option.None
+    | Some(Text(t)) -> Some(t)
+    | _ -> None
 
 
   let slot(n: Node, name: String): Option<Slot> =
     match field(n, name) with
-    | Some(One(s)) -> Option.Some(s)
-    | _ -> Option.None
+    | Some(One(s)) -> Some(s)
+    | _ -> None
 
 
   let items(n: Node, name: String): List<Slot> =
@@ -263,8 +268,8 @@ module Node =
 
   let itemExpect(n: Node, name: String): Option<Expect> =
     match field(n, name) with
-    | Some(Many(_, each)) -> Option.Some(each)
-    | _ -> Option.None
+    | Some(Many(_, each)) -> Some(each)
+    | _ -> None
 
 
   let setField(n: Node, name: String, fld: Field): Node =
@@ -306,20 +311,20 @@ module Node =
 /// Walk a path from a root slot.
 let slotAtPath(root: Slot, path: Path): Option<Slot> =
   match path with
-  | [] -> Option.Some(root)
+  | [] -> Some(root)
   | [step, ...rest] ->
     match Slot.node(root) with
     | Some(n) ->
       match Node.slotAt(n, step) with
       | Some(s) -> slotAtPath(s, rest)
-      | None -> Option.None
-    | None -> Option.None
+      | None -> None
+    | None -> None
 
 
 let nodeAtPath(root: Slot, path: Path): Option<Node> =
   match slotAtPath(root, path) with
   | Some(s) -> Slot.node(s)
-  | None -> Option.None
+  | None -> None
 
 
 /// Replace the slot at `path`, rebuilding the spine above it.
@@ -351,13 +356,18 @@ let updateNodeAtPath(root: Slot, path: Path, f: Node -> Node): Slot =
 type Edit =
   /// Replace the text run `slot` of the node at `node`.
   | SetText(node: Path, slot: String, text: String)
+
   /// Fill, clear or partial the single slot `slot` of the node at `node`.
   | SetSlot(node: Path, slot: String, Slot)
+
   /// Replace item `i` of list `slot`.
   | SetItem(node: Path, slot: String, i: Int64, Slot)
+
   /// Insert before item `i` of list `slot` (`i` = length appends).
   | InsertItem(node: Path, slot: String, i: Int64, Slot)
+
   | RemoveItem(node: Path, slot: String, i: Int64)
+
   /// Replace whatever is at `path` (the root when `path` is `[]`).
   | Replace(path: Path, Slot)
 
@@ -431,6 +441,7 @@ let holes(root: Slot): List<(Path * Expect)> =
 type Blank =
   /// An empty slot: `â¨bodyâ©`.
   | AtSlot(Path)
+
   /// A text field with nothing in it: the name of a parameter that has just been added.
   | AtText(Path, String)
 
