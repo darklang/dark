@@ -170,7 +170,7 @@ let analysePending(server: Server<'s, 'a>, loop: Loop<'s, 'a>): Loop<'s, 'a> =
     let documents = Stdlib.Dict.mapValues(session.documents, fun doc ->
       match doc.analysis with
       | Pending ->
-        let analysed = Builtin.applicableTryApply((fun d -> analyser.analyse(session, d)), doc)
+        let analysed = LanguageTools.Live.apply((fun d -> analyser.analyse(session, d)), doc)
         let (analysis, diagnostics) =
           match analysed with
           | Ok(a) -> (Analysed.Ready(a), analyser.diagnostics(a))
@@ -332,7 +332,7 @@ let request(
         loop
       | Some(m) ->
         let session = loop.session
-        let answer = fun () -> Builtin.applicableTryApply((fun p -> m.answer(session, p)), params)
+        let answer = fun () -> LanguageTools.Live.apply((fun p -> m.answer(session, p)), params)
         if m.writes then
           finish(id, answer())
           loop

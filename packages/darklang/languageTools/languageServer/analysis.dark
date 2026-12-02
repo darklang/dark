@@ -359,7 +359,7 @@ let live(branchId: Uuid, doc: Document): Option<Lens.Live> =
   match Names.storeFn(doc.uri) with
   | None -> None
   | Some(loc) ->
-    match Builtin.applicableTryApply((fun text -> Lens.live(branchId, loc, text)), doc.text) with
+    match Live.apply((fun text -> Lens.live(branchId, loc, text)), doc.text) with
     | Ok(live) -> live
     | Error(e) ->
       Lsp.log($"live values for {doc.uri} failed: {e}")
