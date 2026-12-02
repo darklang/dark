@@ -31,32 +31,33 @@ let compare(
         |> Stdlib.Test.all ])
 
 
-// fixedHome supplies stable Home rows, independent of branches and commit ages.
+// Fixed Home rows: these screenshots test layout and key handling, not the
+// developer's branches or how long ago the store was reloaded.
+let homeItems(): List<Cli.Workbench.BodyItem> =
+  let row(name: String, kind: String, desc: String): Cli.Workbench.BodyItem =
+    Cli.Workbench.BodyItem
+      { name = name, kind = kind, isModule = false, desc = desc }
+
+  [ Cli.Workbench.homeHeader("this branch")
+    row("● main", "home-here", "nothing uncommitted · last commit 1m ago")
+    Cli.Workbench.homeHeader("")
+    Cli.Workbench.homeHeader("recent commits")
+    row("package reload (baseline)", "home-commit", "system · 1m ago")
+    Cli.Workbench.homeHeader("")
+    Cli.Workbench.homeHeader("branches")
+    row("● main", "home-branch", "current · 1m ago") ]
+
+
+let fixedHome(s: Cli.Workbench.State): Cli.Workbench.State =
+  if s.activeView == Cli.Workbench.vHome then
+    { s with items = homeItems() }
+  else
+    s
+
+
 // The child runs with COLUMNS=80, LINES=24 and detached stdin.
 // Expected rows come from goldenview.expected.
 let goldenviewRender(): Unit =
-  // Fixed view inputs: these screenshots test layout and key handling, not the
-  // developer's branches or how long ago the store was reloaded.
-  let homeItems(): List<Cli.Workbench.BodyItem> =
-    let row(name: String, kind: String, desc: String): Cli.Workbench.BodyItem =
-      Cli.Workbench.BodyItem
-        { name = name, kind = kind, isModule = false, desc = desc }
-
-    [ Cli.Workbench.homeHeader("this branch")
-      row("● main", "home-here", "nothing uncommitted · last commit 1m ago")
-      Cli.Workbench.homeHeader("")
-      Cli.Workbench.homeHeader("recent commits")
-      row("package reload (baseline)", "home-commit", "system · 1m ago")
-      Cli.Workbench.homeHeader("")
-      Cli.Workbench.homeHeader("branches")
-      row("● main", "home-branch", "current · 1m ago") ]
-
-  let fixedHome(s: Cli.Workbench.State): Cli.Workbench.State =
-    if s.activeView == Cli.Workbench.vHome then
-      { s with items = homeItems() }
-    else
-      s
-
   // Every row of a workbench view at three sizes, for diffing a render change against.
   //
   // Not a benchmark. `compose`, `composeRow`, `overlay` and `renderSegments` decide what a frame
@@ -186,28 +187,6 @@ test goldenview = compare(goldenviewRender, goldenviewExpected)
 // and commit ages. The child runs with COLUMNS=80, LINES=24 and detached stdin.
 // Expected rows come from goldenkeys.expected.
 let goldenkeysRender(): Unit =
-  // Fixed view inputs: these screenshots test layout and key handling, not the
-  // developer's branches or how long ago the store was reloaded.
-  let homeItems(): List<Cli.Workbench.BodyItem> =
-    let row(name: String, kind: String, desc: String): Cli.Workbench.BodyItem =
-      Cli.Workbench.BodyItem
-        { name = name, kind = kind, isModule = false, desc = desc }
-
-    [ Cli.Workbench.homeHeader("this branch")
-      row("● main", "home-here", "nothing uncommitted · last commit 1m ago")
-      Cli.Workbench.homeHeader("")
-      Cli.Workbench.homeHeader("recent commits")
-      row("package reload (baseline)", "home-commit", "system · 1m ago")
-      Cli.Workbench.homeHeader("")
-      Cli.Workbench.homeHeader("branches")
-      row("● main", "home-branch", "current · 1m ago") ]
-
-  let fixedHome(s: Cli.Workbench.State): Cli.Workbench.State =
-    if s.activeView == Cli.Workbench.vHome then
-      { s with items = homeItems() }
-    else
-      s
-
   // A workbench view after each key of a navigation sequence, for diffing a change against.
   //
   // `goldenview.dark` renders the initial state only, so it says nothing about the key handlers. This
