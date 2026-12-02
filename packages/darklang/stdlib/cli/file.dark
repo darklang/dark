@@ -155,8 +155,9 @@ let readLastLines(path: String, count: Int64): Result<List<String>, Posix.Error>
             if total <= count then Ok(lines) else Ok(List.drop(lines, total - count))))
 
 
-/// Write bytes, completing short writes and preserving the first I/O error.
-let __writeBytes(path: String, content: Bytes): Result<Unit, Posix.Error> =
+/// Write <param content> to <param path>, replacing whatever is there. The parent directory
+/// must exist.
+let writeBytes(path: String, content: Bytes): Result<Unit, Posix.Error> =
   let flags = Posix.OpenFlags.wronly() | Posix.OpenFlags.creat() | Posix.OpenFlags.trunc()
   match Posix.openFile(path, flags, Posix.Modes.defaultFile) with
   | Ok(fd) ->
@@ -168,24 +169,7 @@ let __writeBytes(path: String, content: Bytes): Result<Unit, Posix.Error> =
   | Error(e) -> Error(e)
 
 
-/// Write <param content> to <param path>, replacing whatever is there and creating any missing
-/// parent directories.
-let writeBytes(path: String, content: Bytes): Result<Unit, Posix.Error> =
-  match __writeBytes(path, content) with
-  | Error(e) ->
-    match Posix.Error.kind(e) with
-    | NotFound ->
-      let parentDir = Path.parent(path)
-      if parentDir == "" || parentDir == "/" then
-        Error(e)
-      else
-        Dir.createRecursive(parentDir) |> Result.andThen(fun _ -> __writeBytes(path, content))
-    | _ -> Error(e)
-  | Ok(()) -> Ok()
-
-
-/// Write text to a file, replacing whatever is there and creating any missing parent
-/// directories.
+/// Write text to a file, replacing whatever is there. The parent directory must exist.
 let writeText(path: String, content: String): Result<Unit, Posix.Error> =
   writeBytes(path, Utf8.encode(content))
 

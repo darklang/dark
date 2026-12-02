@@ -1,5 +1,6 @@
 1 Darklang.Cli.Aliases.alreadyOnPath Darklang.Stdlib.Cli.execute
 1 Darklang.Cli.Aliases.binDir Darklang.Stdlib.Cli.Dir.home
+1 Darklang.Cli.Aliases.executeAdd Darklang.Stdlib.Cli.Dir.createRecursive
 1 Darklang.Cli.Aliases.executeAdd Darklang.Stdlib.Cli.File.setPermissions
 1 Darklang.Cli.Aliases.executeAdd Darklang.Stdlib.Cli.File.writeText
 1 Darklang.Cli.Aliases.executeList Darklang.Stdlib.Cli.File.readText

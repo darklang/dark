@@ -18,10 +18,12 @@ let readFishConfig(): Result<String, String> =
 
 /// Overwrite what's in the config.fish file
 let overwriteFishConfig(content: String): Result<Unit, String> =
-  // `writeBytes` makes `~/.config/fish` if it isn't there yet.
+  // `~/.config/fish` may not be there yet.
   __rcPath()
   |> Result.andThen(fun path ->
-    File.writeBytes(path, Utf8.encode(content)) |> Result.mapError(display))
+    Dir.createRecursive(Path.parent(path))
+    |> Result.andThen(fun _ -> File.writeBytes(path, Utf8.encode(content)))
+    |> Result.mapError(display))
 
 
 /// Delete an alias from config.fish

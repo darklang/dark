@@ -76,7 +76,7 @@ module AreIdentical =
 
 
 module WriteErrors =
-  // An existing file cannot be a parent directory. Keep mkdir's structured error.
+  // An existing file cannot be a parent directory.
   test parentIsFile =
     Stdlib.Cli.File.withTemp(fun filename ->
       Stdlib.Cli.File.writeBytes(
@@ -87,7 +87,18 @@ module WriteErrors =
     |> Builtin.unwrap
 
 
-  // Parent creation succeeds, but opening a directory as a file fails.
+  // the parent directory must exist; writing does not create it
+  test missingParentIsNotFound =
+    Stdlib.Cli.File.withTemp(fun filename ->
+      Stdlib.Cli.File.writeBytes(
+        filename + "-missing/file",
+        Stdlib.Utf8.encode("x"))
+      |> Stdlib.Result.mapError(Stdlib.Cli.Posix.Error.kind)
+      |> Stdlib.Test.equal(Error(Stdlib.Cli.Posix.ErrorKind.NotFound)))
+    |> Builtin.unwrap
+
+
+  // Opening a directory as a file fails.
   test targetIsDirectory =
     Stdlib.Cli.File.withTemp(fun filename ->
       let directory = filename + "-dir"

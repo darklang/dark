@@ -267,7 +267,9 @@ let executeAdd(state: AppState, name: String, fnName: String): AppState =
           exitWith(state, false)
         | Ok(target) ->
           let written =
-            Stdlib.Cli.File.writeText(file, script(darkFor(dir), target))
+            Stdlib.Cli.Dir.createRecursive(dir)
+            |> Stdlib.Result.andThen(fun _ ->
+              Stdlib.Cli.File.writeText(file, script(darkFor(dir), target)))
             |> Stdlib.Result.andThen(fun _ ->
               Stdlib.Cli.File.setPermissions(file, Stdlib.Cli.Posix.Modes.defaultDir))
             |> Stdlib.Result.mapError(fun e -> Stdlib.display(e))
