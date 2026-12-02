@@ -215,6 +215,9 @@ test synonyms =
 
       Cli.Packages.Search.synonymQueries("split") |> Stdlib.Test.equal([])
 
+      Cli.Packages.Search.synonymQueries("toString")
+      |> Stdlib.Test.equal([ ("display", "display"), ("inspect", "inspect") ])
+
       order(
         "size of string",
         [],

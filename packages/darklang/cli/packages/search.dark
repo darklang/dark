@@ -134,7 +134,7 @@ let wordSynonyms(word: String): List<String> =
   | "concatenate" -> [ "join", "append" ]
   | "replace" -> [ "replaceAll" ]
   | "member" | "mem" | "elem" | "includes" -> [ "contains" ]
-  | "tostring" -> [ "display" ]
+  | "tostring" -> [ "display", "inspect" ]
   | "torepr" -> [ "inspect" ]
   | "repr" -> [ "inspect" ]
   | "async" | "task" | "promise" | "future" | "coroutine" | "goroutine" ->
