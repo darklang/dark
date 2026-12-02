@@ -173,7 +173,7 @@ let installRelease(host: Stdlib.Cli.Host.Host, pinned: Option<String>): Result<S
         match pathResult with
         | Ok(_) -> ()
         | Error(e) ->
-          Stdlib.printErrorLine(
+          printWarning(
             $"Couldn't add {binDir} to your PATH ({e}). Add it in your shell's config to run `dark` from anywhere.")
 
         Ok(release.tag)

@@ -423,8 +423,9 @@ let execute(state: AppState, args: List<String>): AppState =
   else
     match filteredArgs with
     | [] ->
-      [ Stdlib.Cli.UI.Colors.error("Usage: deps <subcommand> <path>")
-        ""
+      printErr("`dark deps` needs a subcommand and a path.")
+      Stderr.usage("deps <subcommand> <path>")
+      [ ""
         "Subcommands:"
         "  uses <path>         - Show what the item uses (dependencies)"
         "  usedby <path>       - Show what uses the item (dependents)"
@@ -485,6 +486,9 @@ let execute(state: AppState, args: List<String>): AppState =
 
         answer(pretty, result, Direction.Both)
     | _ ->
+      printErr(
+        $"""`dark deps {Stdlib.String.join(filteredArgs, " ")}` isn't a form of this command.""")
+
       Stdlib.printErrorLine(help(state))
       failed(state)
 

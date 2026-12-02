@@ -175,9 +175,7 @@ let execute(cliState: AppState, args: List<String>): AppState =
     // Say where to go next. Without a terminal this is a dead end otherwise, and the callers that land
     // here most often are scripts and agents, which have no way to guess that everything the workbench
     // does is also a command.
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.hint(
-        "  Everything it shows is a command too: `dark help`, or `dark docs for-ai`."))
+    printHint("everything it shows is a command too: `dark help`, or `dark docs for-ai`.")
 
     // A refusal: the workbench did not open, so a script or an agent must not read it as done.
     { cliState with isExiting = true, exitCode = 1 }

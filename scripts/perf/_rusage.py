@@ -14,9 +14,16 @@ moves less, and `_paired.py` interleaves two binaries so what is left moves both
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+
+
+def failed_run(output):
+    """Whether `dark run` printed a script error: `error:` (or a parse `error[CODE]`) opening a
+    line, or `Script error:` from a binary older than that."""
+    return "Script error:" in output or re.search(r"(?m)^(\x1b\[[0-9;]*m)*error[:\[]", output) is not None
 
 
 def run(argv, env=None, cwd=None):
@@ -31,7 +38,7 @@ def run(argv, env=None, cwd=None):
         text = out.read().decode("utf-8", "replace")
     # `dark run` exits 0 when the script itself fails; see the same check in _bench.py.
     rc = proc.returncode
-    if rc == 0 and "Script error:" in text:
+    if rc == 0 and failed_run(text):
         rc = 1
     # ru_maxrss is in KB on Linux.
     return usage.ru_utime + usage.ru_stime, usage.ru_maxrss / 1024, rc, text

@@ -31,6 +31,8 @@ import subprocess
 import sys
 import time
 
+from _rusage import failed_run
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 RUNDIR = os.path.join(ROOT, "rundir")
 PERFDIR = os.path.join(RUNDIR, "perf")
@@ -293,7 +295,7 @@ def run_once(binary, argv, trace, telemetry, fixture="UNSET"):
     # run is fast, so it would pass as a good measurement.
     rc = proc.returncode
     both = proc.stdout + proc.stderr
-    if rc == 0 and "Script error:" in both:
+    if rc == 0 and failed_run(both):
         rc = 1
     return wall_ms, rc, read_telemetry(tel_path) if telemetry else {}
 

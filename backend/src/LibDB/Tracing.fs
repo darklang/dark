@@ -1563,7 +1563,7 @@ let private storeTrace
         | null -> ""
         | e -> $" ({e.Message})"
       System.Console.Error.WriteLine
-        $"[tracing] Failed to store trace: {ex.Message}{inner}"
+        $"warning: could not store the trace: {ex.Message}{inner}"
       Telemetry.event
         "trace.storeFailed"
         [ "traceId", traceIdStr

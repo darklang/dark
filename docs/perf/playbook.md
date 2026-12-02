@@ -289,8 +289,8 @@ though its allocation column repeats to 0.1 KB.
   milliseconds and cannot see a sub-millisecond win at all.
 
 - `dark run` exits 0 when the script fails, and a failing run is fast. `bench` reads the
-  output for "Script error" and refuses the pair, but anything else that times a run has to
-  look. An older binary cannot read a policy file a newer one wrote with a new effect name
+  output for a line opening with `error:` (`Script error:` from an older binary) and refuses
+  the pair, but anything else that times a run has to look. An older binary cannot read a policy file a newer one wrote with a new effect name
   (missing or corrupt policy fails closed), so its runs are denied at once and the newer binary
   reads as slower. Two things to check before believing an A/B between binaries of different ages: that both
   arms print the workload's own `elapsed_ms`, and that `rundir/policy` was written by a binary

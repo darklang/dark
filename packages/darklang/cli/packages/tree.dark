@@ -96,10 +96,7 @@ let displayTableOfContents(): Unit =
       Stdlib.printLine("")
     | None -> ())
 
-  Stdlib.printErrorLine(
-    Stdlib.Cli.UI.Colors.hint("Use 'tree <path>' to explore a specific package"))
-
-  Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint("Use 'tree --depth=N' for deeper views (max 10)"))
+  printHint("`dark tree <path>` explores one package; `dark tree --depth=N` goes deeper (max 10)")
 
 
 let execute(state: AppState, args: List<String>): AppState =
@@ -152,7 +149,7 @@ let execute(state: AppState, args: List<String>): AppState =
 
       match startLocation with
       | Error(e) ->
-        Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.error($"Cannot show a tree: {e}"))
+        printErr($"Cannot show a tree: {e}")
         failed(state)
       | Ok(startLocation) ->
         // Load deprecation sets once for the whole tree render.

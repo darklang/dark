@@ -39,13 +39,13 @@ let runUninstall(host: Stdlib.Cli.Host.Host): Result<Unit, String> =
 
   match result with
   | Ok(_) -> Ok()
-  | Error(err) -> Error($"Error uninstalling dark: {err}")
+  | Error(err) -> Error($"couldn't uninstall dark: {err}")
 
 
 let execute(state: AppState, args: List<String>): AppState =
   match Stdlib.Cli.Host.getRuntimeHost() with
   | Error(e) ->
-    Stdlib.printErrorLine(e)
+    printErr(e)
     failed(state)
   | Ok(host) ->
     let confirm =
@@ -57,7 +57,7 @@ let execute(state: AppState, args: List<String>): AppState =
       // Exit after successful uninstall since the executable is being removed
       { state with isExiting = true }
     | Error(e) ->
-      Stdlib.printErrorLine(View.formatError(e))
+      printErr(e)
       failed(state)
 
 

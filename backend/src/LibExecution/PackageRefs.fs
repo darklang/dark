@@ -47,7 +47,8 @@ let private warnOnce =
   System.Collections.Concurrent.ConcurrentDictionary<string, bool>()
 
 let private warn (msg : string) : unit =
-  if warnOnce.TryAdd(msg, true) then System.Console.Error.WriteLine msg
+  if warnOnce.TryAdd(msg, true) then
+    System.Console.Error.WriteLine $"warning: {msg}"
 
 let private loadHashes () : Map<string, string> =
   let sourceTreePath =

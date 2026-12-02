@@ -115,8 +115,8 @@ let private detailToDT (p : Scheduler.ProcessSummary) : Dval =
 /// What stderr says once when `exec.policy` cannot be used for a turn: the setting, what went
 /// wrong, and how to put it back.
 let policyComplaint (policy : string) (what : string) : string =
-  $"exec.policy: {policy} {what}; round robin for this turn. "
-  + "`dark config unset exec.policy` resets it."
+  $"warning: exec.policy: {policy} {what}; round robin for this turn.\n"
+  + "  hint: `dark config unset exec.policy` resets it."
 
 /// A scheduling policy written in Dark, as the scheduler's `Chooser`: `fn` takes the runnable
 /// processes (`List<LanguageTools.Exec.Summary>`, oldest first) and answers `Some id` to step next, or

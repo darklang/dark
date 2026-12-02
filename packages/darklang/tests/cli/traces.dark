@@ -67,7 +67,7 @@ let short(id: String): String =
   Stdlib.String.first(id, 8)
 
 
-/// The trace a failed `eval` or `run` named on stderr, in the `dark traces show <id>` it ends
+/// The trace a failed `eval` or `run` named on stderr, in the `hint: dark traces show <id>` it ends
 /// with; "" when it named none.
 let printedId(err: String): String =
   Stdlib.String.split(err, "\n")
@@ -78,7 +78,7 @@ let printedId(err: String): String =
       |> Stdlib.String.replaceAll(Stdlib.Cli.UI.Colors.reset, "")
 
     match Stdlib.String.split(Stdlib.String.trim(line), " ") with
-    | ["dark", "traces", "show", id] -> Some(id)
+    | ["hint:", "dark", "traces", "show", id] -> Some(id)
     | _ -> None)
   |> Stdlib.List.head
   |> Stdlib.Option.withDefault("")
@@ -1118,7 +1118,7 @@ test aSlowRunAtATerminalSaysHowToFollowIt = withTraces(fun i ->
     [ Instance.doesNotSay(quick, "follow", $"a quick run says nothing: {quick}")
       Instance.says(
         slow,
-        $"taking more than 1s; follow with: dark traces follow {id}",
+        $"hint: taking more than 1s; follow with: dark traces follow {id}",
         $"a slow one says how to follow it: {slow}")
 
       Stdlib.Test.equal(
@@ -1180,12 +1180,12 @@ test aFailedRunSaysHowToRecordOnce = Instance.withInstance(fun i ->
 
       Instance.says(
         first,
-        "rerun with a trace: dark --trace eval '1 / 0'",
+        "hint: rerun with a trace: dark --trace eval '1 / 0'",
         $"the first failure says how for this run: {out}")
 
       Instance.says(
         first,
-        "or record every run: dark traces record on",
+        "hint: or record every run: dark traces record on",
         $"and for every run: {out}")
 
       Instance.doesNotSay(
@@ -1397,7 +1397,10 @@ test testFromTraceNeedsAName = withTraces(fun i ->
   Stdlib.Test.all(
     [ ran
       Instance.exitedWith(code, 1, "refused")
-      Instance.says(out, "Usage: test from-trace <trace> <name>", out) ]))
+      Instance.says(
+        out,
+        "  usage: dark test from-trace <trace> <name>",
+        out) ]))
 
 
 test testFromTraceReadsAnIdFromAPipe = withTraces(fun i ->

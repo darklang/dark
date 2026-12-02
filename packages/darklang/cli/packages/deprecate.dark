@@ -522,7 +522,7 @@ let executeUndeprecate(state: AppState, args: List<String>): AppState =
   // Asking for help is not an error, so `help` is plain and only a bare call (which IS a missing
   // argument) shows the usage in red.
   | ["help"] ->
-    Stdlib.printLine("usage: dark undeprecate <name>   (also `dark restore <name>`)")
+    Stdlib.printLine("Usage: dark undeprecate <name>   (also `dark restore <name>`)")
 
     Stdlib.printLine(
       Stdlib.Cli.UI.Colors.hint(
@@ -530,7 +530,8 @@ let executeUndeprecate(state: AppState, args: List<String>): AppState =
 
     state
   | [] ->
-    printErr("usage: dark undeprecate <name>   (also `dark restore <name>`)")
+    printErr("`dark undeprecate` needs a name.")
+    Stderr.usage("undeprecate <name>   (also `dark restore <name>`)")
     Stdlib.printErrorLine(
       Stdlib.Cli.UI.Colors.hint(
         "  puts a deprecated fn, type, value, trait, impl or test back on the shelf. `dark ls --include-deprecated` finds them."))
@@ -549,19 +550,12 @@ let executeUndeprecate(state: AppState, args: List<String>): AppState =
 
     match resolved with
     | [] ->
-      Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.error($"Could not resolve {target}"))
-
-      Stdlib.printErrorLine(
-        Stdlib.Cli.UI.Colors.hint(
-          "  deprecated items are hidden; `dark ls --include-deprecated` shows them."))
-
+      printErr($"Could not resolve {target}")
+      printHint("deprecated items are hidden; `dark ls --include-deprecated` shows them.")
       failed(state)
     | [_, _, ...] ->
       printErr($"{target} names more than one kind of item")
-      Stdlib.printErrorLine(
-        Stdlib.Cli.UI.Colors.hint(
-          "  say which: `dark deprecate <fn|type|value|trait|impl> <name>`"))
-
+      printHint("say which: `dark deprecate <fn|type|value|trait|impl> <name>`")
       failed(state)
     | [found] ->
       let itemKind = found.itemKind
@@ -617,7 +611,8 @@ let executeUndeprecate(state: AppState, args: List<String>): AppState =
           printErr($"Undeprecate failed: {e}")
           failed(state)
   | _ ->
-    printErr("usage: dark undeprecate <name>")
+    printErr("`dark undeprecate` takes one name.")
+    Stderr.usage("undeprecate <name>")
     failed(state)
 
 

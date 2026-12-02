@@ -164,8 +164,8 @@ let deleteItem(
           printErr(
             $"""{Text.plural(depCount, "live dependent")} still {if depCount == 1 then "references" else "reference"} this item.""")
 
-          Stdlib.printErrorLine(
-            $"Use `deprecate` to give them time to migrate, or pass {dependentsOverride(parsed)}.")
+          printHint(
+            $"`dark deprecate` gives them time to migrate, or pass {dependentsOverride(parsed)}.")
 
           failed(state)
         else if fresh then
@@ -336,7 +336,7 @@ let deleteModuleItems(
   let count = Text.plural(total, "item")
   if Stdlib.Bool.not(Stdlib.List.isEmpty(outside)) && Stdlib.Bool.not(parsed.ignoreDependents) then
     printErr($"Used from outside {shown}: " + Stdlib.String.join(outside, ", "))
-    Stdlib.printErrorLine($"Pass {dependentsOverride(parsed)} to delete it anyway.")
+    printHint($"Pass {dependentsOverride(parsed)} to delete it anyway.")
     failed(state)
   else
     let names =

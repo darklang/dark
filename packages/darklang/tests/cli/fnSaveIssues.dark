@@ -12,12 +12,12 @@ test theRootIssueComesFirst = Instance.withInstance(fun i ->
   Stdlib.Test.all(
     [ Instance.says(
         out,
-        "type error: [TypeMismatch]",
+        "error: [TypeMismatch]",
         "the mismatch is the issue shown")
 
       Instance.doesNotSay(
         out,
-        "type error: [AmbiguousType]",
+        "[AmbiguousType]",
         "not the knock-on ambiguity") ]))
 
 

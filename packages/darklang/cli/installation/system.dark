@@ -47,7 +47,7 @@ let installFromCurrentBinary(host: Stdlib.Cli.Host.Host): Result<String, String>
       match Stdlib.Cli.Unix.addToPath(host.defaultShell, "$HOME/.darklang/bin/") with
       | Ok(_) -> ()
       | Error(e) ->
-        Stdlib.printErrorLine(
+        printWarning(
           $"Couldn't add {globalBinDir} to your PATH ({e}). Add it in your shell's config to run `dark` from anywhere.")
 
       Ok($"Installed to {globalBinaryPath}. The 'dark' command should now be available.")

@@ -360,7 +360,7 @@ let renderAccessReport(name: String, facts: AccessReportFacts): List<String> =
     if facts.complete then
       []
     else
-      [ "  Warning: analysis is incomplete; more permissions may be needed." ]
+      [ "  " + View.warningMarker + "analysis is incomplete; more permissions may be needed." ]
 
   let packageLines =
     if Stdlib.List.isEmpty(facts.approvals) then
@@ -607,9 +607,7 @@ let showVersionRequirements(
   Stdlib.printLine(Stdlib.Cli.UI.Colors.boldText(name))
   Stdlib.printLines(approvalMetadataLines(hash, previousVersion, requirements))
   if Stdlib.Bool.not(complete) then
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.warning(
-        "  Analysis is incomplete; more permissions may be needed at runtime."))
+    printWarning("Analysis is incomplete; more permissions may be needed at runtime.")
   else
     ()
 
@@ -653,7 +651,7 @@ let profile(args: List<String>): Bool =
           commitInstancePolicy(expected, policy)
           Stdlib.printLine(Stdlib.Cli.UI.Colors.success($"✓ applied profile {name}"))
         else
-          Stderr.hint("Preview only. Repeat with --yes to apply.")
+          Stderr.note("Preview only. Repeat with --yes to apply.")
 
         true
 
@@ -794,7 +792,7 @@ let approvalReviewReasonText(reason: LanguageTools.Permissions.ApprovalReviewRea
 
 let approvalFailureText(failure: LanguageTools.Permissions.ApprovalFailure): String =
   match failure with
-  | Refused(message) -> Stdlib.Cli.UI.Colors.error(message)
+  | Refused(message) -> View.formatError(message)
   | ContractChanged(diffs) ->
     Stdlib.Cli.UI.Colors.warning(
       "Review notes:\n"
@@ -898,12 +896,12 @@ let approveNamed(
       let added = Stdlib.Option.withDefault(givenRules, LanguageTools.Permissions.empty())
       if Stdlib.List.isEmpty(added.allow) && Stdlib.List.isEmpty(added.deny) then
         printErr("No permission rules specified.")
-        Stderr.line("Usage: permissions approve --for <fn> '<rule>'")
+        Stderr.usage("permissions approve --for <fn> '<rule>'")
         let (effects, complete) = permissionRequirementsForHash(hash)
         if complete && Stdlib.List.isEmpty(effects) then
           Stderr.line("This function needs no permissions, so no approval is necessary.")
         else
-          Stderr.hint($"Use `permissions requirements {name}` to inspect its requirements.")
+          printHint($"Use `permissions requirements {name}` to inspect its requirements.")
 
         false
       else
@@ -1123,7 +1121,7 @@ let removeNamedRules(
     match removeApprovalRules(policy, Stdlib.List.map(rules, canonicalRule)) with
     | Error(message) ->
       printErr(message)
-      Stderr.hint($"Use `permissions show {name}` to see its rules.")
+      printHint($"Use `permissions show {name}` to see its rules.")
       failed(state)
     | Ok(edited) ->
       removeSavedAccess(
@@ -1268,9 +1266,8 @@ let execute(state: AppState, args: List<String>): AppState =
       Stdlib.printLines(approvals)
 
     if approvalsStale() then
-      Stdlib.printErrorLine(
-        Stdlib.Cli.UI.Colors.warning(
-          "! approval analysis changed since these were approved; re-review with `permissions update <fn>`"))
+      printWarning("approval analysis changed since these were approved.")
+      printHint("`dark permissions update <fn>` re-reviews one.")
     else
       ()
 

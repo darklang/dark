@@ -243,7 +243,7 @@ let private failedValueSaveLeavesNothingBehind (onBranch : bool) =
           )
         Expect.stringContains
           unwrapped
-          "Could not save value Tests.SaveHonesty.broken"
+          "error: could not save value Tests.SaveHonesty.broken"
           "the output says which value could not be saved"
 
         let! read = CliInstance.run i [ "eval"; "Tests.SaveHonesty.broken" ]
@@ -988,7 +988,7 @@ let private aDependentsReadThatFailsIsReported =
         Expect.equal status 1 $"{ran} fails, got: {out} / {err}"
         Expect.stringContains (plain err) why $"{ran} names what it couldn't read"
         Expect.isFalse
-          (err.Contains "Internal error" || err.Contains "Uncaught exception")
+          (err.Contains "internal error" || err.Contains "Uncaught exception")
           $"{ran} reports rather than raising, got: {err}"
     })
 

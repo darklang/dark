@@ -160,7 +160,7 @@ test aTypeErrorIsSavedButRefusesToCommit =
     [ says(
         dark,
         [ "fn", "Tests.App.bad", "(): Int64 = \"text\"" ],
-        "type error",
+        "error: [TypeMismatch]",
         "the save warns")
 
       same(draft(dark), [ "new Tests.App.bad" ], "but the function is saved")

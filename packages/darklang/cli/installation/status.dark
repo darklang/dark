@@ -3,7 +3,7 @@ module Darklang.Cli.Installation.Status
 let execute(state: AppState, args: List<String>): AppState =
   match Stdlib.Cli.Host.getRuntimeHost() with
   | Error(e) ->
-    Stdlib.printErrorLine(e)
+    printErr(e)
     failed(state)
   | Ok(host) ->
     let version = Helpers.versionInfoWithUpdateCheck()

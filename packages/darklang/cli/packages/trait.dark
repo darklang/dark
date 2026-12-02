@@ -17,7 +17,7 @@ let execute(state: AppState, args: List<String>): AppState =
       failed(state)
     | Ok((inlineDefinition, description)) ->
       if Stdlib.String.isEmpty(inlineDefinition) then
-        [ Stdlib.Cli.UI.Colors.error("Error: Trait definition required")
+        [ View.formatError("Trait definition required")
           ""
           "Pass the definition inline, a file that holds it, or `-` to read from stdin:"
           "  trait <location> <type params and methods>"
@@ -51,7 +51,7 @@ let createTraitInline(
   description: Option<String>)
   : AppState =
   let hint =
-    [ Stdlib.Cli.UI.Colors.error("Expected exactly one trait declaration")
+    [ View.formatError("Expected exactly one trait declaration")
       ""
       "Example:"
       "  dark trait Me.Demo.Show \"<'a> = let show(v: 'a): String\""
@@ -67,10 +67,7 @@ let createTraitInline(
       | Trait(t) when t.name.name != location.name ->
         let actual = t.name.name
         printErr($"Trait name `{actual}` does not match target `{location.name}`")
-        Stdlib.printErrorLine(
-          Stdlib.Cli.UI.Colors.hint(
-            $"Rename it to `trait {location.name}<...> = ...`, or change the target."))
-
+        printHint($"rename it to `trait {location.name}<...> = ...`, or change the target.")
         Some(failed(state))
       | Trait(t) ->
         let t = { t with description = Stdlib.Option.withDefault(description, t.description) }

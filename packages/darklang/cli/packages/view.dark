@@ -806,9 +806,7 @@ let printTraceHintWith(branchId: Uuid, location: PackageLocation, after: String)
       let n = Stdlib.List.length(traces)
       let count = if n == 25 then "25 or more traces" else Text.plural(n, "trace")
       Stdlib.printErrorLine("")
-
-      Stdlib.printErrorLine(
-        Stdlib.Cli.UI.Colors.dimText($"{count} went through this: dark traces show {name}{after}"))
+      printHint($"{count} went through this: dark traces show {name}{after}")
 
 
 let printTraceHint(branchId: Uuid, location: PackageLocation): Unit =
@@ -816,7 +814,7 @@ let printTraceHint(branchId: Uuid, location: PackageLocation): Unit =
 
 
 /// View one item: <param pathArg>, or the current location when there is none. <param failure>
-/// starts the line that says it is not there.
+/// goes before the line that says it is not there.
 let viewOne(
   state: AppState,
   pathArg: Option<String>,
@@ -836,7 +834,7 @@ let viewOne(
 
   match locationResult with
   | Error(errorMsg) ->
-    Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.error($"{failure}: {errorMsg}"))
+    printErr(failure + errorMsg)
     // Nonzero: `dark view X` in a script is asking a question whose answer here is "there is no
     // such thing", and a zero exit says the opposite to everything downstream of it.
     { state with exitCode = 1 }
@@ -863,7 +861,7 @@ let viewOne(
 let execute(state: AppState, args: List<String>): AppState =
   match parseArgs(args) with
   | Error(e) ->
-    Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.error($"Cannot view: {e}"))
+    printErr(e)
     Stdlib.printErrorLine(help(state))
     { state with exitCode = 1 }
   | Ok(parsed) ->
@@ -877,11 +875,11 @@ let execute(state: AppState, args: List<String>): AppState =
       | Raw -> Stdlib.printLine($"// {p}")
       | _ -> Stdlib.printLine(Stdlib.Cli.UI.Colors.boldText($"# {p}"))
 
-      viewOne(acc, Some(p), mode, includeTests, $"Cannot view {p}")
+      viewOne(acc, Some(p), mode, includeTests, $"{p}: ")
 
     match paths with
-    | [] -> viewOne(state, None, mode, includeTests, "Cannot view")
-    | [p] -> viewOne(state, Some(p), mode, includeTests, "Cannot view")
+    | [] -> viewOne(state, None, mode, includeTests, "")
+    | [p] -> viewOne(state, Some(p), mode, includeTests, "")
     | [first, ...rest] ->
       rest
       |> Stdlib.List.fold(viewNamed(state, first), fun(acc, p) ->

@@ -288,7 +288,7 @@ let repointSaved(
 /// Report which dependents followed the save or failed their type check.
 let printFollowed(followed: Followed): Unit =
   match followed.failure with
-  | Some(e) -> Text.printWrappedErr(Stdlib.Cli.UI.Colors.error, "  ", $"propagation failed: {e}")
+  | Some(e) -> printErrWrapped("  ", $"propagation failed: {e}")
   | None ->
     match followed.broken with
     | [] ->
@@ -308,19 +308,15 @@ let printFollowed(followed: Followed): Unit =
           "  ",
           $"{Stdlib.display(count)} dependents follow: {shown}{rest}")
     | [(name, why)] ->
-      Text.printWrappedErr(Stdlib.Cli.UI.Colors.error, "  ", $"{name} no longer type-checks")
-      Text.printWrappedErr(Stdlib.Cli.UI.Colors.error, "    ", why)
+      printWarningWrapped("  ", $"{name} no longer type-checks")
+      Text.printWrappedErr(Stdlib.Cli.UI.Colors.warning, "    ", why)
     | broken ->
       let count = Stdlib.display(Stdlib.List.length(broken))
-      Text.printWrappedErr(
-        Stdlib.Cli.UI.Colors.error,
-        "  ",
-        $"{count} dependents no longer type-check:")
-
+      printWarningWrapped("  ", $"{count} dependents no longer type-check:")
       broken
       |> Stdlib.List.iter(fun((name, why)) ->
-        Text.printWrappedErr(Stdlib.Cli.UI.Colors.error, "  ", $"- {name}")
-        Text.printWrappedErr(Stdlib.Cli.UI.Colors.error, "    ", why))
+        Text.printWrappedErr(Stdlib.Cli.UI.Colors.warning, "  ", $"- {name}")
+        Text.printWrappedErr(Stdlib.Cli.UI.Colors.warning, "    ", why))
 
 
 /// Report the propagation result for a single declaration edit.

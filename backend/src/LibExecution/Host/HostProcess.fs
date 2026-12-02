@@ -16,7 +16,7 @@ let launchOwnedProcess (program : string) (args : List<string>) : int =
     match HostPosix.execInNewSession program args with
     | Error(_, message) ->
       System.Console.Error.WriteLine
-        $"Could not launch child process worker: {message}"
+        $"error: could not launch child process worker: {message}"
       127
     | Ok() -> 0 // exec does not return on success
   else

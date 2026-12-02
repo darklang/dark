@@ -440,7 +440,7 @@ let executeScriptOrEval(state: AppState, input: Tracing.ScriptOrEvalInput): AppS
       state
     | Ok(None) -> state
     | Error(message) ->
-      printErr($"Error: {message}")
+      Stdlib.printErrorLine(message)
       { state with exitCode = 1 }
   | Script(filename, source, args, options) ->
     Run.runScript(state, filename, source, args, options, Run.Approval.Skip)
@@ -458,7 +458,7 @@ let resume(state: AppState, prefix: String): AppState =
         printErr(
           $"{Text.shortIdText(e.id)} was a served request ({e.entry}); resume only re-runs eval and scripts.")
 
-        Stderr.line($"  `dark traces show <fn> {Text.shortIdText(e.id)}` shows what it did.")
+        printHint($"`dark traces show <fn> {Text.shortIdText(e.id)}` shows what it did.")
       else
         printErr(
           $"{Text.shortIdText(e.id)} has no complete CLI invocation to resume; inspect its log or run the code again.")
@@ -472,7 +472,7 @@ let resume(state: AppState, prefix: String): AppState =
         match movedSince(state.currentBranchId, e.id) with
         | [] -> ()
         | moved ->
-          Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.warning("  edited since this ran:"))
+          printWarning("edited since this ran:")
           Stdlib.List.iter(moved, fun name ->
             Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText($"    {name}")))
 
@@ -495,7 +495,7 @@ let fork(prefix: String, at: Option<Int64>): Bool =
     match Tracing.Store.fork(e.id, at) with
     | Ok(child) ->
       Stdlib.printLine($"forked {Text.shortIdText(e.id)} as {Text.shortIdText(child)}")
-      Stderr.line($"  resume it with: dark traces resume {Text.shortIdText(child)}")
+      printHint($"resume it with: dark traces resume {Text.shortIdText(child)}")
       true
     | Error(msg) ->
       printErr(msg)
@@ -1179,10 +1179,7 @@ let showCode(
         Stdlib.Cli.UI.Colors.dimText(
           "  a build re-authors the store from the .dark files, so anything authored by hand goes"))
 
-      Stdlib.printErrorLine(
-        Stdlib.Cli.UI.Colors.dimText(
-          "  its runs are still kept: dark traces calls <fn>, then dark traces inspect <id>"))
-
+      printHint("its runs are still kept: dark traces calls <fn>, then dark traces inspect <id>")
       { state with exitCode = 1 }
   else
     let chosen =
@@ -1494,7 +1491,5 @@ let showCode(
                         "       nothing to show for this one: it returned before those lines "
                         + $"ran, or it is past the {kept} the view keeps values for")))
 
-              Stdlib.printErrorLine(
-                Stdlib.Cli.UI.Colors.dimText("       --iteration <loop>:<n> for another one"))
-
+              printHint("--iteration <loop>:<n> for another one")
               state
