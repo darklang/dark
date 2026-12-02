@@ -1325,7 +1325,7 @@ let matchPatternBare(
   | MPUInt64(id, i) -> Stdlib.display(i) + suffix(id, "u64")
   | MPInt128(id, i) -> Stdlib.display(i) + suffix(id, "s128")
   | MPUInt128(id, i) -> Stdlib.display(i) + suffix(id, "u128")
-  | MPBigInt(_id, i) -> Stdlib.display(i) + "z"
+  | MPBigInt(id, i) -> Stdlib.display(i) + suffix(id, "z")
   | MPFloat64(_id, sign, whole, remainder) ->
     PrettyPrinter.sign(sign) + floatDigits(whole, remainder)
   | MPFloat32(id, sign, whole, remainder) ->
@@ -2951,7 +2951,7 @@ let exprString(ctx: Context, e: LanguageTools.ProgramTypes.Expr): String =
   | EUInt64(id, i) -> Stdlib.display(i) + suffix(ctx, id, "u64")
   | EInt128(id, i) -> Stdlib.display(i) + suffix(ctx, id, "s128")
   | EUInt128(id, i) -> Stdlib.display(i) + suffix(ctx, id, "u128")
-  | EBigInt(_id, i) -> Stdlib.display(i) + "z"
+  | EBigInt(id, i) -> Stdlib.display(i) + suffix(ctx, id, "z")
   | EFloat64(_id, sign, whole, remainder) ->
     PrettyPrinter.sign(sign) + floatDigits(whole, remainder)
   | EFloat32(id, sign, whole, remainder) ->

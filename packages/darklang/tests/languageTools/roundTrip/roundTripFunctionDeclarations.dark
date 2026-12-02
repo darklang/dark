@@ -129,6 +129,16 @@ test suffixesOnlyWhereNeeded =
         "let half(): Float32 =\n  0.5")
 
       roundTrip(
+        "a BigInt",
+        "let isNegative(n: BigInt): Bool = n < 0z",
+        "let isNegative(n: BigInt): Bool =\n  n < 0")
+
+      roundTrip(
+        "a BigInt past Int64",
+        "let big(): BigInt = 9223372036854775808z",
+        "let big(): BigInt =\n  9223372036854775808z")
+
+      roundTrip(
         "kept where nothing says",
         "let count(): Int64 = Stdlib.List.length([ 1u8 ])",
         "let count(): Int64 =\n  Stdlib.List.length([ 1u8 ])")

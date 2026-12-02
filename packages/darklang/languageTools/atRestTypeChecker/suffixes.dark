@@ -84,6 +84,7 @@ let bareExpr(e: ProgramTypes.Expr): Option<(ProgramTypes.Expr * Model.Ty)> =
   | EUInt64(id, n) -> int(id, Stdlib.display(n), Model.Ty.TUInt64)
   | EInt128(id, n) -> int(id, Stdlib.display(n), Model.Ty.TInt128)
   | EUInt128(id, n) -> int(id, Stdlib.display(n), Model.Ty.TUInt128)
+  | EBigInt(id, n) -> int(id, Stdlib.display(n), Model.Ty.TBigInt)
   | EFloat32(id, sign, whole, fraction) ->
     Some((ProgramTypes.Expr.EFloat64(id, sign, whole, fraction), Model.Ty.TFloat32))
   | _ -> None
@@ -111,6 +112,7 @@ let barePatternOf(
   | MPUInt64(id, n) -> int(id, Stdlib.display(n), Model.Ty.TUInt64)
   | MPInt128(id, n) -> int(id, Stdlib.display(n), Model.Ty.TInt128)
   | MPUInt128(id, n) -> int(id, Stdlib.display(n), Model.Ty.TUInt128)
+  | MPBigInt(id, n) -> int(id, Stdlib.display(n), Model.Ty.TBigInt)
   | MPFloat32(id, sign, whole, fraction) ->
     Some((id, ProgramTypes.MatchPattern.MPFloat64(id, sign, whole, fraction), Model.Ty.TFloat32))
   | _ -> None
