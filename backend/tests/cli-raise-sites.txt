@@ -34,7 +34,6 @@
 1 Darklang.Cli.Format.settle Darklang.Stdlib.Cli.File.writeText
 1 Darklang.Cli.Generate.argumentSource Darklang.Stdlib.Cli.Dir.listFullPaths
 1 Darklang.Cli.Generate.argumentSource Darklang.Stdlib.List.sort
-1 Darklang.Cli.Generate.fetchToBytes Darklang.Stdlib.HttpClient.get
 1 Darklang.Cli.Generate.writeArtifacts Darklang.Stdlib.Cli.File.writeText
 1 Darklang.Cli.Installation.Config.getDarklangHomeDir Darklang.Stdlib.Cli.Dir.home
 1 Darklang.Cli.Installation.Download.installRelease Darklang.Stdlib.Cli.Unix.addToPath

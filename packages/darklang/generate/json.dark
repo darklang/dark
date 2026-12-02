@@ -13,19 +13,28 @@ module Darklang.Generate.Json
 /// What a JSON value looks like, once the whole sample has been seen.
 type Shape =
   | Int
+
   | Float
+
   | String
+
   | Bool
+
   /// Only ever `null`: beside another shape it makes that one optional, alone it is a
   /// field whose type the sample never showed.
   | Null
+
   | List(Shape)
+
   /// Fields in the order the sample first showed them.
   | Record(List<(String * Shape)>)
+
   | Optional(Shape)
+
   /// Nothing to go on: an empty array's elements, a field no sample carried a value for.
   /// Unifies AWAY, since anything known is better information.
   | Any
+
   /// Samples disagree: a number here, a string there. Absorbing, unlike `Any`: a third
   /// sample agreeing with one side does not settle it, and a fold that let it be
   /// overwritten answered differently depending on the order the files were read in.
@@ -150,12 +159,12 @@ let toModel(parent: String, shape: Shape): (Model.Shape * List<Model.Record>) =
         let (m, fieldRecords) = toModel(name + Source.typeName(key), fieldShape)
         let note =
           match fieldShape with
-          | Conflict -> Option.Some("the samples disagree about this field; String is a guess")
-          | Any -> Option.Some("the sample did not pin this down")
-          | Null -> Option.Some("only ever null in the sample")
-          | Optional(Any) -> Option.Some("null or absent in the sample")
-          | List(Any) -> Option.Some("the sample's array was empty")
-          | _ -> Option.None
+          | Conflict -> Some("the samples disagree about this field; String is a guess")
+          | Any -> Some("the sample did not pin this down")
+          | Null -> Some("only ever null in the sample")
+          | Optional(Any) -> Some("null or absent in the sample")
+          | List(Any) -> Some("the sample's array was empty")
+          | _ -> None
 
         let field = Model.Field { name = fieldName, key = key, shape = m, note = note }
         (Stdlib.List.append(acc, field), Stdlib.List.concat(records, fieldRecords)))
@@ -169,13 +178,13 @@ let toModel(parent: String, shape: Shape): (Model.Shape * List<Model.Record>) =
 /// The shape of one JSON document's bytes, or why there is none.
 let shapeOfDocument(sample: Bytes): Result<Shape, String> =
   match text("sample", sample) with
-  | Error(e) -> Result.Error(e)
+  | Error(e) -> Error(e)
   | Ok(t) ->
     match Stdlib.AltJson.parse(t) with
     | Error(e) ->
       let why = Stdlib.AltJson.ParseError.toString(e)
-      Result.Error($"the sample did not parse as JSON: {why}")
-    | Ok(json) -> Result.Ok(shapeOf(json))
+      Error($"the sample did not parse as JSON: {why}")
+    | Ok(json) -> Ok(shapeOf(json))
 
 
 /// The module for a root shape: its records, and a `parse` fn over the root.

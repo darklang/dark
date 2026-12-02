@@ -120,21 +120,21 @@ let exampleSource(
           $"{printed} = {example}")
         |> Stdlib.String.join(", ")
 
-      Option.Some($"{fullName} {{ {assignments} }}")
+      Some($"{fullName} {{ {assignments} }}")
     | Enum(cases) ->
       match cases with
-      | [] -> Option.None
+      | [] -> None
       | [first, ...] ->
         match first.fields with
-        | [] -> Option.Some($"{fullName}.{first.name}")
+        | [] -> Some($"{fullName}.{first.name}")
         | fs ->
           let args =
             fs
             |> Stdlib.List.map(fun f -> exampleExpr(ctx, f.typ, first.name))
             |> Stdlib.String.join(", ")
 
-          Option.Some($"{fullName}.{first.name}({args})")
-    | Alias(_) -> Option.None
+          Some($"{fullName}.{first.name}({args})")
+    | Alias(_) -> None
 
   body
   |> Stdlib.Option.map(fun b ->

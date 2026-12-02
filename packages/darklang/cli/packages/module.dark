@@ -535,8 +535,10 @@ type StageError =
 type Outcome =
   /// Nothing was bound here before.
   | New
+
   /// The name was bound to different content.
   | Updated
+
   /// The name already held exactly this content.
   | Unchanged
 
@@ -545,11 +547,14 @@ type Outcome =
 type Staged =
   { /// Every name the batch bound, as the ops recorded it (not as the source asked).
     definedNames: List<String>
+
     /// Declarations the source asked for that no op bound.
     missing: List<String>
+
     /// Per bound name, in source order, what happened to it. A generator re-run reads
     /// this to say `+`, `~` or `=` per output, and to know when there was nothing to do.
     outcomes: List<(String * Outcome)>
+
     report: LanguageTools.AtRestTypeChecker.Report }
 
 
@@ -572,8 +577,8 @@ let outcomesOf(
           else
             Outcome.Updated
 
-      Option.Some((location.name, outcome))
-    | _ -> Option.None)
+      Some((location.name, outcome))
+    | _ -> None)
 
 
 /// <fn define> for a caller that wants what happened rather than printed lines: `generate`
@@ -587,7 +592,7 @@ let stageSource(
   by: StagedBy)
   : Result<Staged, StageError> =
   match LanguageTools.Parser.Parse.packageToWrittenTypes(source) with
-  | Error(diagnostics) -> Result.Error(StageError.ParseErrors(diagnostics))
+  | Error(diagnostics) -> Error(StageError.ParseErrors(diagnostics))
   | Ok(SourceFile(sourceFile)) ->
     let moduleDecls =
       sourceFile.declarations |> Stdlib.List.map(LanguageTools.Parser.Parse.toModuleDeclaration)
@@ -595,15 +600,15 @@ let stageSource(
     let declarations = collectDecls([], moduleDecls)
     let duplicateNames = duplicateDeclarationNames(declarations)
     if Stdlib.List.isEmpty(declarations) then
-      Result.Error(StageError.Message("Package source contains no declarations"))
+      Error(StageError.Message("Package source contains no declarations"))
     else if Stdlib.Bool.not(Stdlib.List.isEmpty(duplicateNames)) then
-      Result.Error(
+      Error(
         StageError.Message(
           "Package source contains duplicate declaration names: "
           + Stdlib.String.join(duplicateNames, ", ")))
     else
       match Location.parseRelativeTo(currentLocation, modulePath + ".__module__") with
-      | Error(message) -> Result.Error(StageError.Message($"Invalid module location: {message}"))
+      | Error(message) -> Error(StageError.Message($"Invalid module location: {message}"))
       | Ok(baseLocation) ->
         let rootModule =
           LanguageTools.WrittenTypes.ModuleDeclaration.ModuleDeclaration
@@ -632,7 +637,7 @@ let stageSource(
 
         let home = Stdlib.List.prepend(baseLocation.modules, baseLocation.owner)
         if Errors.reportUnresolvedNames(branchId, home, unresolvedNames) then
-          Result.Error(StageError.Message("unresolved names; nothing was defined"))
+          Error(StageError.Message("unresolved names; nothing was defined"))
         else
           let stored =
             match by with
@@ -640,11 +645,10 @@ let stageSource(
             | Regeneration -> SCM.PackageOps.addRegenerated(branchId, ops)
 
           match stored with
-          | Error(message) ->
-            Result.Error(StageError.Message($"Failed to define module: {message}"))
+          | Error(message) -> Error(StageError.Message($"Failed to define module: {message}"))
           | Ok(authored) ->
             let report = authored.report
-            AtRestCheck.printSaveReport(branchId, report)
+            AtRestCheck.printSaveReport(branchId, report, [])
 
             // Only what moved propagates. A name re-bound to the content it already held (a
             // generator re-run that came out the same) has no dependents to repoint, and
@@ -653,8 +657,8 @@ let stageSource(
               outcomes
               |> Stdlib.List.filterMap(fun((name, outcome)) ->
                 match outcome with
-                | Unchanged -> Option.Some(name)
-                | _ -> Option.None)
+                | Unchanged -> Some(name)
+                | _ -> None)
 
             let moved =
               updates
@@ -667,8 +671,8 @@ let stageSource(
               ops
               |> Stdlib.List.filterMap(fun op ->
                 match op with
-                | SetName(location, _, _) -> Option.Some(location.name)
-                | _ -> Option.None)
+                | SetName(location, _, _) -> Some(location.name)
+                | _ -> None)
 
             let missing =
               declarations
@@ -681,7 +685,7 @@ let stageSource(
 
                 Stdlib.Bool.not(Stdlib.List.contains(definedNames, leaf)))
 
-            Result.Ok(
+            Ok(
               Staged
                 { definedNames = definedNames
                   missing = missing

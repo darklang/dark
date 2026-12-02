@@ -41,10 +41,10 @@ let parseOptions(args: List<String>): Result<Options, String> =
   // The fold carries the flag waiting for its value, "" when none is.
   args
   |> Stdlib.List.fold(
-    Result.Ok((Options { switches = [], named = [], positional = [] }, "")),
+    Ok((Options { switches = [], named = [], positional = [] }, "")),
     fun(acc, arg) ->
       match acc with
-      | Error(e) -> Result.Error(e)
+      | Error(e) -> Error(e)
       | Ok((opts, waiting)) ->
         let withNamed(key: String, value: String): Options =
           { opts with named = Stdlib.List.append(opts.named, (key, value)) }
@@ -57,15 +57,15 @@ let parseOptions(args: List<String>): Result<Options, String> =
           // silently would blame whichever flag got eaten.
           if Stdlib.String.startsWith(arg, "--") then
             let takes = flagTakes(waiting)
-            Result.Error($"--{waiting} needs {takes}, and {arg} is another flag")
+            Error($"--{waiting} needs {takes}, and {arg} is another flag")
           else if alreadyGiven(waiting) then
-            Result.Error($"--{waiting} was given twice")
+            Error($"--{waiting} was given twice")
           else
-            Result.Ok((withNamed(waiting, arg), ""))
+            Ok((withNamed(waiting, arg), ""))
         else if Stdlib.String.startsWith(arg, "--") then
           let flag = Stdlib.String.dropFirst(arg, 2)
           if Stdlib.List.contains(switchFlags, flag) then
-            Result.Ok(({ opts with switches = Stdlib.List.append(opts.switches, flag) }, ""))
+            Ok(({ opts with switches = Stdlib.List.append(opts.switches, flag) }, ""))
           else
             // `--key=value` here; `--key value` waits for the next argument.
             match Stdlib.String.indexOf(flag, "=") with
@@ -73,19 +73,19 @@ let parseOptions(args: List<String>): Result<Options, String> =
               let key = Stdlib.String.first(flag, at)
               let value = Stdlib.String.dropFirst(flag, at + 1)
               if alreadyGiven(key) then
-                Result.Error($"--{key} was given twice")
+                Error($"--{key} was given twice")
               else
-                Result.Ok((withNamed(key, value), ""))
-            | None -> Result.Ok((opts, flag))
+                Ok((withNamed(key, value), ""))
+            | None -> Ok((opts, flag))
         else
-          Result.Ok(({ opts with positional = Stdlib.List.append(opts.positional, arg) }, "")))
+          Ok(({ opts with positional = Stdlib.List.append(opts.positional, arg) }, "")))
   |> (fun r ->
         match r with
-        | Error(e) -> Result.Error(e)
-        | Ok((opts, "")) -> Result.Ok(opts)
+        | Error(e) -> Error(e)
+        | Ok((opts, "")) -> Ok(opts)
         | Ok((_, waiting)) ->
           let takes = flagTakes(waiting)
-          Result.Error($"--{waiting} needs {takes}"))
+          Error($"--{waiting} needs {takes}"))
 
 
 /// The value of `--<key>`, if it was given.
@@ -116,23 +116,23 @@ let printStoredBytes(verb: String, what: String, hash: String, size: Int64): Uni
 /// the document is what the saved fn names.
 let fetchToBytes(url: String): Result<String, String> =
   match Stdlib.HttpClient.get(url, []) with
-  | Error(e) -> Result.Error($"could not fetch {url}: {Stdlib.HttpClient.toString(e)}")
+  | Error(e) -> Error($"could not fetch {url}: {Stdlib.HttpClient.toString(e)}")
   | Ok(response) ->
     if response.statusCode >= 200 && response.statusCode < 300 then
       let hash = Stdlib.Bytes.persist(response.body)
       printStoredBytes("fetched", url, hash, Stdlib.Bytes.length(response.body))
-      Result.Ok(hash)
+      Ok(hash)
     else
-      Result.Error($"could not fetch {url}: it answered {Stdlib.display(response.statusCode)}")
+      Error($"could not fetch {url}: it answered {Stdlib.display(response.statusCode)}")
 
 
 /// The URL a saved generator was fetched from, recorded in its doc comment.
 let fetchedFrom(fn: LanguageTools.ProgramTypes.PackageFn.PackageFn): Option<String> =
   let marker = "fetched from "
   if Stdlib.String.startsWith(fn.description, marker) then
-    Option.Some(Stdlib.String.dropFirst(fn.description, Stdlib.String.length(marker)))
+    Some(Stdlib.String.dropFirst(fn.description, Stdlib.String.length(marker)))
   else
-    Option.None
+    None
 
 
 /// The hash `Darklang.Generate.Run` is bound to, so a fn's return type can be
@@ -215,26 +215,26 @@ let argumentSource(
       Stdlib.String.startsWith(arg, "http://") || Stdlib.String.startsWith(arg, "https://")
 
     if looksLikeUrl then
-      Result.Error(
+      Error(
         $"parameter `{param.name}` takes a file, not a URL; `--fetch <url>` takes "
         + "the document from the network")
     else if Stdlib.Bool.not(Stdlib.Cli.File.exists(arg)) then
-      Result.Error($"parameter `{param.name}` takes a file, and {arg} does not exist")
+      Error($"parameter `{param.name}` takes a file, and {arg} does not exist")
     else
       match Stdlib.Cli.File.readBytes(arg) with
-      | Error(err) -> Result.Error($"could not read {arg}: {Stdlib.display(err)}")
+      | Error(err) -> Error($"could not read {arg}: {Stdlib.display(err)}")
       | Ok(bytes) ->
         let hash = Stdlib.Bytes.persist(bytes)
         printStoredBytes("stored", arg, hash, Stdlib.Bytes.length(bytes))
-        Result.Ok($"Darklang.Generate.input(\"{hash}\")")
+        Ok($"Darklang.Generate.input(\"{hash}\")")
   | TList(TBytes) ->
     // A directory: every file in it, stored, in name order so the saved fn reads the
     // same on every run.
     if Stdlib.Bool.not(Stdlib.Cli.FileSystem.isDirectory(arg)) then
-      Result.Error($"parameter `{param.name}` takes a directory of files, and {arg} is not one")
+      Error($"parameter `{param.name}` takes a directory of files, and {arg} is not one")
     else
       match Stdlib.Cli.Dir.listFullPaths(arg) with
-      | Error(err) -> Result.Error($"could not list {arg}: {Stdlib.display(err)}")
+      | Error(err) -> Error($"could not list {arg}: {Stdlib.display(err)}")
       | Ok(paths) ->
         let files =
           paths
@@ -245,26 +245,26 @@ let argumentSource(
           files
           |> Stdlib.List.map(fun path ->
             match Stdlib.Cli.File.readBytes(path) with
-            | Error(err) -> Result.Error($"could not read {path}: {Stdlib.display(err)}")
+            | Error(err) -> Error($"could not read {path}: {Stdlib.display(err)}")
             | Ok(bytes) ->
               let hash = Stdlib.Bytes.persist(bytes)
-              Result.Ok($"Darklang.Generate.input(\"{hash}\")"))
+              Ok($"Darklang.Generate.input(\"{hash}\")"))
           |> Stdlib.Result.collect
 
         match stored with
-        | Error(e) -> Result.Error(e)
-        | Ok([]) -> Result.Error($"{arg} has no files in it")
+        | Error(e) -> Error(e)
+        | Ok([]) -> Error($"{arg} has no files in it")
         | Ok(inputs) ->
           let count = Text.plural(Stdlib.List.length(inputs), "file")
           printHint($"  stored {count} from {arg}")
-          Result.Ok("[ " + Stdlib.String.join(inputs, ", ") + " ]")
+          Ok("[ " + Stdlib.String.join(inputs, ", ") + " ]")
   | TInt64 ->
     match Stdlib.Int64.parse(arg) with
-    | Ok(n) -> Result.Ok(Stdlib.display(n))
-    | Error(_) -> Result.Error($"parameter `{param.name}` takes a whole number, not {arg}")
-  | TString -> Result.Ok($"\"{PrettyPrinter.escapeSpecialCharacters(arg)}\"")
+    | Ok(n) -> Ok(Stdlib.display(n))
+    | Error(_) -> Error($"parameter `{param.name}` takes a whole number, not {arg}")
+  | TString -> Ok($"\"{PrettyPrinter.escapeSpecialCharacters(arg)}\"")
   | _ ->
-    Result.Error(
+    Error(
       $"parameter `{param.name}` has a type `generate` cannot take from the "
       + "command line (only String, Int64, Bytes and List<Bytes>); write the saved generator "
       + "by hand with `fn` and run it with `generate <name>`")
@@ -307,8 +307,8 @@ let evaluateRun(
   expr: String)
   : Result<Generate.Run, String> =
   match Eval.evaluateValue(accountID, branchId, expr, Eval.Harmful.Halt) with
-  | Ok(run) -> Result.Ok(run)
-  | Error(err) -> Result.Error(ExecutionError.toString(accountID, branchId, err))
+  | Ok(run) -> Ok(run)
+  | Error(err) -> Error(ExecutionError.toString(accountID, branchId, err))
 
 
 /// Run a saved generator on <param branchId> and hand back what it produced.
@@ -343,37 +343,35 @@ let refreshSaved(
   : Result<Unit, String> =
   match fetchedFrom(fn) with
   | None ->
-    Result.Error(
+    Error(
       $"{fullName(generator)} was not made with --fetch, so there is no URL to " + "refresh from")
   | Some(url) ->
     match fetchToBytes(url) with
-    | Error(e) -> Result.Error(e)
+    | Error(e) -> Error(e)
     | Ok(newHash) ->
       let branchId = state.currentBranchId
       match Packages.View.rawSource(branchId, Packages.PackageLocation.Function(generator)) with
-      | Error(e) -> Result.Error(e)
+      | Error(e) -> Error(e)
       | Ok(source) ->
         if Stdlib.String.contains(source, newHash) then
           printHint("  unchanged since it was last fetched")
-          Result.Ok()
+          Ok()
         else
           // The old hash is the 64 hex characters inside the quotes after
           // `Generate.input`; the printer may break the line between the two.
           let marker = "Generate.input"
           let oldHash =
             match Stdlib.String.indexOf(source, marker) with
-            | None -> Option.None
+            | None -> None
             | Some(at) ->
               let after = Stdlib.String.dropFirst(source, at + Stdlib.String.length(marker))
               match Stdlib.String.indexOf(after, "\"") with
-              | None -> Option.None
-              | Some(q) ->
-                Option.Some(Stdlib.String.first(Stdlib.String.dropFirst(after, q + 1), 64))
+              | None -> None
+              | Some(q) -> Some(Stdlib.String.first(Stdlib.String.dropFirst(after, q + 1), 64))
 
           match oldHash with
           | None ->
-            Result.Error(
-              $"{fullName(generator)} does not read a stored document; nothing to refresh")
+            Error($"{fullName(generator)} does not read a stored document; nothing to refresh")
           | Some(oldHash) ->
             let rewritten = Stdlib.String.replaceAll(source, oldHash, newHash)
             match Packages.ModuleCommand.stageSource(
@@ -382,11 +380,11 @@ let refreshSaved(
                     "/" + modulePathOf(generator),
                     rewritten,
                     Packages.ModuleCommand.StagedBy.Author) with
-            | Error(ParseErrors(_)) -> Result.Error("the rewritten generator did not parse")
-            | Error(Message(m)) -> Result.Error(m)
+            | Error(ParseErrors(_)) -> Error("the rewritten generator did not parse")
+            | Error(Message(m)) -> Error(m)
             | Ok(_) ->
               printHint($"  updated {fullName(generator)}: the document moved")
-              Result.Ok()
+              Ok()
 
 
 /// What a run WOULD do, for `--dry-run`: the source it would stage and the files it
@@ -466,8 +464,8 @@ let writeArtifacts(dir: String, artifacts: List<(String * String)>): Result<Unit
     | Ok(_) ->
       let size = Stdlib.String.length(text)
       printHint($"  wrote {full} ({Stdlib.display(size)} B)")
-      Result.Ok()
-    | Error(err) -> Result.Error($"could not write {full}: {Stdlib.display(err)}"))
+      Ok()
+    | Error(err) -> Error($"could not write {full}: {Stdlib.display(err)}"))
   |> Stdlib.Result.collect
   |> Stdlib.Result.map(fun _ -> ())
 
@@ -505,9 +503,9 @@ let runSaved(
         // nothing else touches the disk. A propagation re-run never reaches here.
         let files =
           match run.artifacts, flagValue(opts, "out") with
-          | [], _ -> Result.Ok()
+          | [], _ -> Ok()
           | _, None ->
-            Result.Error(
+            Error(
               $"{fullName(generator)} writes files, and no `--out` was given. "
               + "`--out <dir>` says where they go, or `--print` shows them.")
           | artifacts, Some(dir) -> writeArtifacts(dir, artifacts)
@@ -530,7 +528,7 @@ let regenerateAt(branchId: Uuid, generator: LanguageTools.ProgramTypes.PackageLo
     | None -> ()
     | Some(fn) ->
       if isSavedGenerator(branchId, fn) then
-        match evaluateSaved(Option.None, branchId, generator) with
+        match evaluateSaved(None, branchId, generator) with
         | Error(message) -> printErr($"  {fullName(generator)} did not re-run: {message}")
         | Ok(run) ->
           if Stdlib.Bool.not(Stdlib.List.isEmpty(run.errors)) then
@@ -598,16 +596,15 @@ let runLibrary(
   let intoProblem =
     if Stdlib.Bool.not(returnsRun(state.currentBranchId, fn)) then
       let name = shortName(library)
-      Option.Some($"{name} is not a generator: it returns something other than Generate.Run")
+      Some($"{name} is not a generator: it returns something other than Generate.Run")
     else
       match flagValue(opts, "into") with
-      | None ->
-        Option.Some("a library generator needs `--into Owner.Module` to say where its output goes")
+      | None -> Some("a library generator needs `--into Owner.Module` to say where its output goes")
       | Some(path) ->
         if Stdlib.List.length(Stdlib.String.split(path, ".")) < 2 then
-          Option.Some($"`--into {path}` needs an owner and a module, like `--into Acme.Orders`")
+          Some($"`--into {path}` needs an owner and a module, like `--into Acme.Orders`")
         else
-          Option.None
+          None
 
   // Type parameters come first on the command line, then the value parameters that
   // take an argument. A `Unit` parameter takes none; with `--fetch`, the first
@@ -615,7 +612,7 @@ let runLibrary(
   let typeParams = fn.typeParams
   let fetchedParam =
     match flagValue(opts, "fetch") with
-    | None -> Option.None
+    | None -> None
     | Some(_) ->
       fn.parameters
       |> Stdlib.List.findFirst(fun p ->
@@ -629,7 +626,7 @@ let runLibrary(
     |> Stdlib.List.filter(fun p ->
       match p.typ with
       | TUnit -> false
-      | _ -> Option.Some(p.name) != fetchedParam)
+      | _ -> Some(p.name) != fetchedParam)
 
   // Every argument is named after the parameter it fills: `--name Order`,
   // `--sample ./order.json`; a type parameter is `--type` when there is one, or
@@ -711,15 +708,14 @@ let runLibrary(
 
       let fetched =
         match flagValue(opts, "fetch"), fetchedParam with
-        | Some(url), Some(_) -> fetchToBytes(url) |> Stdlib.Result.map(fun h -> Option.Some(h))
+        | Some(url), Some(_) -> fetchToBytes(url) |> Stdlib.Result.map(fun h -> Some(h))
         | Some(_), None ->
-          Result.Error(
-            $"--fetch needs a Bytes parameter to land in, and {fullName(library)} has none")
-        | None, _ -> Result.Ok(Option.None)
+          Error($"--fetch needs a Bytes parameter to land in, and {fullName(library)} has none")
+        | None, _ -> Ok(None)
 
       let rendered =
         match fetched with
-        | Error(e) -> Result.Error(e)
+        | Error(e) -> Error(e)
         | Ok(_) ->
           Stdlib.List.zipShortest(valueParams, valueArgs)
           |> Stdlib.List.map(fun((p, a)) -> argumentSource(p, a))
@@ -749,7 +745,7 @@ let runLibrary(
             match p.typ with
             | TUnit -> (acc, remaining)
             | _ ->
-              if Option.Some(p.name) == fetchedParam then
+              if Some(p.name) == fetchedParam then
                 let h = fetchedHash |> Stdlib.Option.withDefault("")
                 (Stdlib.List.append(acc, $"Darklang.Generate.input(\"{h}\")"), remaining)
               else
@@ -842,17 +838,17 @@ let findFn(
     candidates
     |> Stdlib.List.filterMap(fun candidate ->
       match Packages.Location.parseRelativeTo(here, candidate) with
-      | Error(_) -> Option.None
+      | Error(_) -> None
       | Ok(location) ->
         match LanguageTools.PackageManager.Function.find(branchId, location) with
-        | None -> Option.None
-        | Some(hash) -> Option.Some((location, hash)))
+        | None -> None
+        | Some(hash) -> Some((location, hash)))
     |> Stdlib.List.head
 
   match found with
-  | Some(pair) -> Result.Ok(pair)
+  | Some(pair) -> Ok(pair)
   | None ->
-    Result.Error(
+    Error(
       $"no generator named {name}. `docs generate` lists the library ones; a saved "
       + "generator is a fn in one of your own modules.")
 

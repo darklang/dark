@@ -18,15 +18,18 @@ type Run =
     /// (`Acme.Orders`). A library generator leaves it empty; `dark generate --into`
     /// fills it, and a saved generator's own module is the default.
     into: String
+
     /// A module's worth of Dark source: types, fns, values. Staged through the same
     /// path as `dark module`, so it has to parse and resolve like typed code.
     source: String
+
     /// Why there is nothing worth staging, when there is not. A generator reports
     /// its own problems here (an input that would not parse, a shape it cannot
     /// express) rather than failing, so a saved generator keeps a plain `Run`
     /// signature and the CLI can print the reasons. Non-empty means `source` is not
     /// staged.
     errors: List<String>
+
     /// Files rather than package items: a relative path and its text, for output
     /// that lives outside the store (a `.d.ts` for an editor, a schema for another
     /// system). Written by `dark generate --out <dir>`; a propagation re-run does
@@ -68,24 +71,24 @@ let input(hash: String): Bytes =
 /// nouns for one file.
 let text(noun: String, input: Bytes): Result<String, String> =
   if Stdlib.Bytes.length(input) == 0 then
-    Result.Error($"the {noun} is empty; a missing file reads as empty")
+    Error($"the {noun} is empty; a missing file reads as empty")
   else
     match Stdlib.Utf8.decode(input) with
-    | Ok(t) -> Result.Ok(t)
-    | Error(_) -> Result.Error($"the {noun} is not UTF-8 text")
+    | Ok(t) -> Ok(t)
+    | Error(_) -> Error($"the {noun} is not UTF-8 text")
 
 
 /// The JSON object at the top of a bytes input, for the generators that read one.
 let jsonObject(noun: String, input: Bytes): Result<List<(String * Stdlib.AltJson.Json)>, String> =
   match text(noun, input) with
-  | Error(e) -> Result.Error(e)
+  | Error(e) -> Error(e)
   | Ok(t) ->
     match Stdlib.AltJson.parse(t) with
     | Error(e) ->
       let why = Stdlib.AltJson.ParseError.toString(e)
-      Result.Error($"the {noun} did not parse as JSON: {why}")
-    | Ok(Object(fields)) -> Result.Ok(fields)
-    | Ok(_) -> Result.Error($"the {noun}'s top level is not an object")
+      Error($"the {noun} did not parse as JSON: {why}")
+    | Ok(Object(fields)) -> Ok(fields)
+    | Ok(_) -> Error($"the {noun}'s top level is not an object")
 
 
 /// The items directly inside a module, with the printer context that spells a sibling
@@ -102,8 +105,7 @@ let moduleItems(
   let branchId = SCM.Branches.current()
   let segments = Stdlib.String.split(source, ".")
   match segments with
-  | [_] ->
-    Result.Error($"{source} is an owner, not a module; name a module under it, like Acme.Core")
+  | [_] -> Error($"{source} is an owner, not a module; name a module under it, like Acme.Core")
   | _ ->
     let query =
       LanguageTools.ProgramTypes.Search.SearchQuery
@@ -115,7 +117,7 @@ let moduleItems(
 
     let results = LanguageTools.PackageManager.Search.search(branchId, query)
     let ctx = PrettyPrinter.ProgramTypes.Context.forModule(branchId, segments)
-    Result.Ok((ctx, results))
+    Ok((ctx, results))
 
 
 /// Why a generator that reads a type cannot read this one. Three of them refuse it, and
@@ -254,16 +256,23 @@ module Source =
 module Model =
   type Shape =
     | Int
+
     | Float
+
     | String
+
     | Bool
+
     /// Not pinned down by the input: `String`, and the field carries a note saying so.
     /// It has to be a type `Stdlib.Json.parse` can read, which rules out a JSON-value
     /// union: a document that puts something else there fails with the field named,
     /// which is the honest outcome for a guess.
     | Any
+
     | List(Shape)
+
     | Optional(Shape)
+
     /// A record emitted in the same run (or already in the module), by type name.
     | Named(String)
 
@@ -271,9 +280,12 @@ module Model =
   type Field =
     { /// An identifier for the field, for a generator that builds expressions from it.
       name: String
+
       /// The key as the data spells it, which is what the declaration carries.
       key: String
+
       shape: Shape
+
       note: Option<String> }
 
 

@@ -138,7 +138,7 @@ let fromSample(name: String, sample: Bytes): Run =
           |> Stdlib.List.map(fun((h, field, column, optional)) ->
             let t = typeText(column)
             let t = if optional then $"Stdlib.Option.Option<{t}>" else t
-            let note = if field != h then Option.Some($"column \"{h}\"") else Option.None
+            let note = if field != h then Some($"column \"{h}\"") else None
             Source.field(field, t, note))
 
         // fromFields: one `let` per column, each a Result, threaded with match.
@@ -165,12 +165,14 @@ let fromSample(name: String, sample: Bytes): Run =
         // failing column the one named, as the doc comment below promises.
         let assemble =
           Stdlib.List.reverse(names)
-          |> Stdlib.List.fold($"Stdlib.Result.Result.Ok({typeName} {{ "
-                              + (names
-                                 |> Stdlib.List.map(fun n -> $"{n} = {n}")
-                                 |> Stdlib.String.join(", "))
-                              + " })", fun(inner, n) ->
-            $"match {n} with\n  | Error(e) -> Stdlib.Result.Result.Error(e)\n  | Ok({n}) ->\n  {inner}")
+          |> Stdlib.List.fold(
+            $"Stdlib.Result.Result.Ok({typeName} {{ "
+            + (names
+               |> Stdlib.List.map(fun n -> $"{n} = {n}")
+               |> Stdlib.String.join(", "))
+            + " })",
+            fun(inner, n) ->
+              $"match {n} with\n  | Error(e) -> Stdlib.Result.Result.Error(e)\n  | Ok({n}) ->\n  {inner}")
 
         let fromFields =
           Stdlib.String.join(

@@ -34,14 +34,21 @@ let arr(key: String, fields: List<(String * Stdlib.AltJson.Json)>): List<Stdlib.
 /// One operation, as a fn over the client.
 type Operation =
   { method: String
+
     path: String
+
     name: String
+
     pathParams: List<String>
+
     queryParams: List<String>
+
     /// The request body's shape, resolved through the aliases (a schema that is not
     /// an object, like `Pets = array of Pet`, is used as its underlying shape).
     body: Option<Model.Shape>
+
     response: Option<Model.Shape>
+
     summary: String }
 
 
@@ -65,7 +72,7 @@ let operationsOf(
 
       let isMethod = Stdlib.List.contains([ "get", "post", "put", "patch", "delete" ], method)
       if Stdlib.Bool.not(isMethod) then
-        Option.None
+        None
       else
         let fallbackName =
           method
@@ -87,29 +94,27 @@ let operationsOf(
             match p with
             | Object(fs) ->
               match str("name", fs), str("in", fs) with
-              | Some(n), Some(place) -> Option.Some((n, place))
-              | _ -> Option.None
-            | _ -> Option.None)
+              | Some(n), Some(place) -> Some((n, place))
+              | _ -> None
+            | _ -> None)
 
         let inPlace(place: String): List<String> =
-          params_
-          |> Stdlib.List.filterMap(fun((n, w)) ->
-            if w == place then Option.Some(n) else Option.None)
+          params_ |> Stdlib.List.filterMap(fun((n, w)) -> if w == place then Some(n) else None)
 
         // The shape a `schema` names: an inline schema by its shape (nested records
         // are dropped here; operations are expected to use named schemas), a `$ref`
         // by name, unless the name is an alias for a plain shape.
         let shapeIn(schema: List<(String * Stdlib.AltJson.Json)>): Option<Model.Shape> =
           if Stdlib.List.isEmpty(schema) then
-            Option.None
+            None
           else
             let (shape, _, _) = JsonSchema.schemaShape("Inline", schema)
             match shape with
             | Named(n) ->
               match aliases |> Stdlib.List.findFirst(fun((a, _)) -> a == n) with
-              | Some((_, aliased)) -> Option.Some(aliased)
-              | None -> Option.Some(shape)
-            | other -> Option.Some(other)
+              | Some((_, aliased)) -> Some(aliased)
+              | None -> Some(shape)
+            | other -> Some(other)
 
         let jsonSchemaOf(
           content: List<(String * Stdlib.AltJson.Json)>)
@@ -122,13 +127,13 @@ let operationsOf(
           [ "200", "201", "default" ]
           |> Stdlib.List.filterMap(fun code ->
             match obj(code, responses) with
-            | [] -> Option.None
-            | r -> Option.Some(r))
+            | [] -> None
+            | r -> Some(r))
           |> Stdlib.List.head
           |> Stdlib.Option.withDefault([])
 
         let response = shapeIn(jsonSchemaOf(obj("content", okResponse)))
-        Option.Some(
+        Some(
           Operation
             { method = Stdlib.String.toUppercase(method)
               path = path
@@ -257,11 +262,10 @@ let parsed(
   (List<(String * Stdlib.AltJson.Json)> * List<(String * Model.Shape)> * List<Model.Record>),
   String> =
   match jsonObject("spec", spec) with
-  | Error(e) ->
-    Result.Error(e + ". A YAML document has to be converted first (`yq -o json openapi.yaml`)")
+  | Error(e) -> Error(e + ". A YAML document has to be converted first (`yq -o json openapi.yaml`)")
   | Ok(doc) ->
     if Stdlib.List.isEmpty(obj("paths", doc)) then
-      Result.Error("the spec has no `paths`, so it is not an OpenAPI document")
+      Error("the spec has no `paths`, so it is not an OpenAPI document")
     else
       // Object schemas become records; anything else (`Pets = array of Pet`) is an
       // alias, used as its underlying shape wherever it is referenced, since a wrapper
@@ -284,20 +288,17 @@ let parsed(
         |> Stdlib.List.filterMap(fun((typeName, schema)) ->
           if isAlias(schema) then
             let (shape, _, _) = JsonSchema.schemaShape(typeName, schema)
-            Option.Some((typeName, shape))
+            Some((typeName, shape))
           else
-            Option.None)
+            None)
 
       let records =
         named
         |> Stdlib.List.filterMap(fun((typeName, schema)) ->
-          if isAlias(schema) then
-            Option.None
-          else
-            Option.Some(JsonSchema.recordOf(typeName, schema)))
+          if isAlias(schema) then None else Some(JsonSchema.recordOf(typeName, schema)))
         |> Stdlib.List.flatten
 
-      Result.Ok((doc, aliases, records))
+      Ok((doc, aliases, records))
 
 
 /// A client for the API described by <param spec>, an OpenAPI 3.x document as JSON.

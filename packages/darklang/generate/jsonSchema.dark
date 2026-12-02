@@ -40,44 +40,44 @@ let schemaShape(
       |> Stdlib.Option.withDefault(ref)
       |> Source.typeName
 
-    (Model.Shape.Named(name), [], Option.None)
+    (Model.Shape.Named(name), [], None)
   | None ->
     let combinator =
       [ "oneOf", "anyOf", "allOf" ]
       |> Stdlib.List.findFirst(fun k -> Stdlib.Bool.not(Stdlib.List.isEmpty(arr(k, schema))))
 
     match combinator with
-    | Some(k) -> (Model.Shape.Any, [], Option.Some($"`{k}` in the document; left as raw JSON"))
+    | Some(k) -> (Model.Shape.Any, [], Some($"`{k}` in the document; left as raw JSON"))
     | None ->
       match str("type", schema) with
-      | Some("integer") -> (Model.Shape.Int, [], Option.None)
-      | Some("number") -> (Model.Shape.Float, [], Option.None)
-      | Some("boolean") -> (Model.Shape.Bool, [], Option.None)
+      | Some("integer") -> (Model.Shape.Int, [], None)
+      | Some("number") -> (Model.Shape.Float, [], None)
+      | Some("boolean") -> (Model.Shape.Bool, [], None)
       | Some("string") ->
         match arr("enum", schema) with
-        | [] -> (Model.Shape.String, [], Option.None)
+        | [] -> (Model.Shape.String, [], None)
         | values ->
           let names =
             values
             |> Stdlib.List.filterMap(fun v ->
               match v with
-              | String(s) -> Option.Some(s)
-              | _ -> Option.None)
+              | String(s) -> Some(s)
+              | _ -> None)
             |> Stdlib.String.join(", ")
 
-          (Model.Shape.String, [], Option.Some($"one of: {names}"))
+          (Model.Shape.String, [], Some($"one of: {names}"))
       | Some("array") ->
         let (item, nested, note) = schemaShape(parent, obj("items", schema))
         (Model.Shape.List(item), nested, note)
       | Some("object") ->
         let records = recordOf(parent, schema)
-        (Model.Shape.Named(parent), records, Option.None)
+        (Model.Shape.Named(parent), records, None)
       | _ ->
         if Stdlib.List.isEmpty(obj("properties", schema)) then
-          (Model.Shape.Any, [], Option.Some("the document gives no type"))
+          (Model.Shape.Any, [], Some("the document gives no type"))
         else
           let records = recordOf(parent, schema)
-          (Model.Shape.Named(parent), records, Option.None)
+          (Model.Shape.Named(parent), records, None)
 
 
 /// The record for an object schema named <param name>, first, followed by the
@@ -88,8 +88,8 @@ let recordOf(name: String, schema: List<(String * Stdlib.AltJson.Json)>): List<M
     arr("required", schema)
     |> Stdlib.List.filterMap(fun v ->
       match v with
-      | String(s) -> Option.Some(s)
-      | _ -> Option.None)
+      | String(s) -> Some(s)
+      | _ -> None)
 
   let (fields, nested) =
     obj("properties", schema)

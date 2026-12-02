@@ -230,7 +230,7 @@ module Topics =
           description = "Generators: fns that write Dark, staged like typed code"
           aliases = [ "generators", "generator", "metaprogramming", "codegen" ]
           context = "cli"
-          content = Docs.Generate.content
+          content = Generate.content
           subtopics = [] }
 
       DocTopic

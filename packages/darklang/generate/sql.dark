@@ -54,10 +54,10 @@ let nextToken(s: String): (String * String) =
   let chars = Stdlib.String.toList(trimmed)
   let closing =
     match chars with
-    | ['"', ...] -> Option.Some('"')
-    | ['`', ...] -> Option.Some('`')
-    | ['[', ...] -> Option.Some(']')
-    | _ -> Option.None
+    | ['"', ...] -> Some('"')
+    | ['`', ...] -> Some('`')
+    | ['[', ...] -> Some(']')
+    | _ -> None
 
   let token =
     match closing with
@@ -96,7 +96,7 @@ let splitTopLevel(s: String): List<String> =
 /// The text between the first `(` and its matching `)`, and the text before it.
 let balanced(s: String): Option<(String * String)> =
   match Stdlib.String.indexOf(s, "(") with
-  | None -> Option.None
+  | None -> None
   | Some(start) ->
     let before = Stdlib.String.first(s, start)
     let after = Stdlib.String.dropFirst(s, start + 1)
@@ -115,10 +115,7 @@ let balanced(s: String): Option<(String * String)> =
         else
           (depth, Stdlib.List.append(acc, c), false))
 
-    if found then
-      Option.Some((before, Stdlib.String.fromList(body)))
-    else
-      Option.None
+    if found then Some((before, Stdlib.String.fromList(body))) else None
 
 
 let columnType(declared: String): ColumnType =
@@ -152,7 +149,7 @@ let isTableConstraint(definition: String): Bool =
 
 let parseColumn(definition: String): Option<Column> =
   if isTableConstraint(definition) then
-    Option.None
+    None
   else
     let (rawName, rest) = nextToken(definition)
     let (rawType, constraints) = nextToken(rest)
@@ -166,7 +163,7 @@ let parseColumn(definition: String): Option<Column> =
     let required =
       Stdlib.String.contains(lower, "not null") || Stdlib.String.contains(lower, "primary key")
 
-    Option.Some(
+    Some(
       Column { name = stripQuotes(rawName), typ = columnType(declaredType), required = required })
 
 
@@ -186,7 +183,7 @@ let tablesOf(dump: String): List<Table> =
   |> Stdlib.List.filterMap(fun at ->
     let after = Stdlib.String.dropFirst(dump, at + Stdlib.String.length(marker))
     match balanced(after) with
-    | None -> Option.None
+    | None -> None
     | Some((head, body)) ->
       let headLower = Stdlib.String.toLowercase(head)
       let nameText =
@@ -197,9 +194,9 @@ let tablesOf(dump: String): List<Table> =
       let name = stripQuotes(nameText)
       let columns = splitTopLevel(body) |> Stdlib.List.filterMap(parseColumn)
       if name == "" || Stdlib.List.isEmpty(columns) then
-        Option.None
+        None
       else
-        Option.Some(Table { name = name, columns = columns }))
+        Some(Table { name = name, columns = columns }))
 
 
 let typeText(c: Column): String =
@@ -235,7 +232,7 @@ let tableSource(t: Table): String =
     t.columns
     |> Stdlib.List.map(fun c ->
       let field = Source.identifier(c.name)
-      let note = if field != c.name then Option.Some($"column \"{c.name}\"") else Option.None
+      let note = if field != c.name then Some($"column \"{c.name}\"") else None
       Source.field(field, typeText(c), note))
 
   Source.recordType(name, fields)
