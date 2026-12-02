@@ -91,6 +91,17 @@ module RoundTrips =
           Fixtures.roundTrip("let (a, b) = (1, 2)\na"),
           Fixtures.printed("let (a, b) = (1, 2)\na"))
 
+        // A let keeps its type annotation.
+        Stdlib.Test.equal(
+          Fixtures.roundTrip("let x: Int64 = 1\nx"),
+          Fixtures.printed("let x: Int64 = 1\nx"))
+
+        Stdlib.Test.equal(
+          Fixtures.roundTrip(
+            "let xs: List<Stdlib.Option.Option<Int64>> = []\nxs"),
+          Fixtures.printed(
+            "let xs: List<Stdlib.Option.Option<Int64>> = []\nxs"))
+
         Stdlib.Test.equal(Fixtures.roundTrip("3.25"), Fixtures.printed("3.25"))
 
         Stdlib.Test.equal(
@@ -293,7 +304,11 @@ module Rendering =
         // a branch the program does not have -- and this pin recorded that as the intended behaviour, which is a
         // pin doing its job: the choice was deliberate, and changing it had to be deliberate too. A FRESHLY
         // TYPED if still offers the hole; see TheElseIsOptional for both halves.
-        Stdlib.Test.equal(Fixtures.render("if x then 1", 60), "if x then 1") ])
+        Stdlib.Test.equal(Fixtures.render("if x then 1", 60), "if x then 1")
+
+        Stdlib.Test.equal(
+          Fixtures.render("let x: Int64 = 1\nx", 60),
+          "let x: Int64 = 1\nx") ])
 
 
 module Editing =

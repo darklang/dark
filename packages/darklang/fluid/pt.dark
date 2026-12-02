@@ -927,10 +927,18 @@ let toDoc(e: Expr): Node =
           Stdlib.List.map(Stdlib.List.flatten([ [ a, b ], rest ]), fun x -> toDoc(x)),
           exprExpect("item")) ])
   | EVariable(_, name) -> Node.make(exprKind("EVariable"), [ text("name", name) ])
-  | ELet(_, pat, _, value, body) ->
+  | ELet(_, pat, annotation, value, body) ->
+    let annotations =
+      match annotation with
+      | Some(t) -> [ Types.toDoc(t) ]
+      | None -> []
+
     Node.make(
       exprKind("ELet"),
-      [ one("pat", letPatToDoc(pat)), one("value", toDoc(value)), one("body", toDoc(body)) ])
+      [ one("pat", letPatToDoc(pat))
+        many("type", annotations, Types.typeExpect("type"))
+        one("value", toDoc(value))
+        one("body", toDoc(body)) ])
   | EIf(_, cond, thenExpr, elseExpr) ->
     // Zero branches when the program has none, so nothing is drawn for it.
     let elseItems =
@@ -1421,11 +1429,19 @@ let fromDoc(n: Node): Result<Expr, String> =
     | Error(err) -> Error(err)
   | Some("EVariable") -> ok(Expr.EVariable(gid(), textOf(n, "name")))
   | Some("ELet") ->
-    match letPatSlot(n, "pat"), slotExpr(n, "value"), slotExpr(n, "body") with
-    | Ok(p), Ok(v), Ok(b) -> ok(Expr.ELet(gid(), p, None, v, b))
-    | Error(err), _, _ -> Error(err)
-    | _, Error(err), _ -> Error(err)
-    | _, _, Error(err) -> Error(err)
+    let annotation =
+      match Types.itemTypes(n, "type") with
+      | Ok([]) -> Ok(None)
+      | Ok([t]) -> Ok(Some(t))
+      | Ok(_) -> Error("a let takes one type")
+      | Error(err) -> Error(err)
+
+    match letPatSlot(n, "pat"), annotation, slotExpr(n, "value"), slotExpr(n, "body") with
+    | Ok(p), Ok(t), Ok(v), Ok(b) -> ok(Expr.ELet(gid(), p, t, v, b))
+    | Error(err), _, _, _ -> Error(err)
+    | _, Error(err), _, _ -> Error(err)
+    | _, _, Error(err), _ -> Error(err)
+    | _, _, _, Error(err) -> Error(err)
   | Some("EIf") ->
     // No branch, or a branch nobody wrote into, is None either way.
     let elseResult =
@@ -1871,6 +1887,7 @@ let emptyLet(): Node =
   Node.make(
     exprKind("ELet"),
     [ ("pat", Field.One(Slot.Empty(letPatExpect("name"))))
+      ("type", Field.Many([], Types.typeExpect("type")))
       ("value", Field.One(Slot.Empty(exprExpect("value"))))
       ("body", Field.One(Slot.Empty(exprExpect("body")))) ])
 
@@ -2182,6 +2199,11 @@ let recordCandidates(typed: String): List<Candidate> =
 /// An `if` has at most one `else`. Constant, unlike the enum below.
 let elseMaxItems(_n: Node, slot: String): Option<Int64> =
   if slot == "else" then Some(1) else None
+
+
+/// A let has at most one type annotation.
+let letMaxItems(_n: Node, slot: String): Option<Int64> =
+  if slot == "type" then Some(1) else None
 
 
 /// A call takes however many arguments the FUNCTION declares. The completion builds the apply with one
@@ -2742,8 +2764,8 @@ let namesFromItems(n: Node, slot: String, extract: Node -> List<String>): List<S
   |> Stdlib.List.flatten
 
 
-// A `let`, a lambda parameter and a match pattern all bind a NAME and declare no type, so they bind
-// `Spec.bound`. A function's parameters are the ones that carry a declared type; see `Fn.fnBinders`.
+// A lambda parameter and a match pattern bind a NAME and declare no type, so they bind `Spec.bound`;
+// a `let` declares one only when annotated. A function's parameters are the ones that carry a declared type; see `Fn.fnBinders`.
 /// The type of a value the document already knows the type of, as a type NODE, for a binder to carry.
 ///
 /// A record literal is the case that matters: it stores the hash of the type it is. Nothing else here
@@ -2773,8 +2795,9 @@ let declaredTypeOfValue(v: Node): Option<Node> =
 let letBinders(n: Node): List<(List<Binding> * List<String>)> =
   let names = namesFromSlot(n, "pat", letPatNames)
   let valueType =
-    match Node.slot(n, "value") with
-    | Some(Filled(v)) -> declaredTypeOfValue(v)
+    match Node.items(n, "type"), Node.slot(n, "value") with
+    | [Filled(t)], _ -> Some(t)
+    | _, Some(Filled(v)) -> declaredTypeOfValue(v)
     | _ -> None
 
   let binds =
@@ -2848,6 +2871,7 @@ let wrapInLet(n: Node): Slot =
     Node.make(
       exprKind("ELet"),
       [ ("pat", Field.One(Slot.Empty(letPatExpect("name"))))
+        ("type", Field.Many([], Types.typeExpect("type")))
         ("value", Field.One(Slot.Empty(exprExpect("value"))))
         ("body", Field.One(Slot.Filled(n))) ]))
 
@@ -4328,6 +4352,8 @@ let baseSpecs(): List<Spec> =
       [ Piece.Keyword("let")
         Piece.Space
         Piece.Slot("pat")
+        // `: T` only when the let has an annotation.
+        Piece.WhenEmpty("type", [], [ Piece.Punct(":"), Piece.Space, Piece.Each("type", []) ])
         Piece.Space
         Piece.Punct("=")
         Piece.Group([ Piece.Nest(2, [ Piece.Line, Piece.Slot("value") ]) ])
@@ -4338,7 +4364,8 @@ let baseSpecs(): List<Spec> =
           Spec.withBinders(sp, letBinders)
           // Backspace at the start of an untouched `let` leaves the BODY behind. The four constructs with an
           // obvious survivor used to be a list of kind names in the kernel; each says so itself now.
-          |> (fun sp -> Spec.collapsingTo(sp, "body")))
+          |> (fun sp -> Spec.collapsingTo(sp, "body"))
+          |> (fun sp -> { sp with maxItems = letMaxItems }))
 
     simpleExpr(
       "EIf",
