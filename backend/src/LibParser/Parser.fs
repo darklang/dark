@@ -623,7 +623,9 @@ let private isHexDigit (c : char) = System.Uri.IsHexDigit c
 /// escape is a known mistake, else the escapes Dark takes.
 let private escapeMessage (what : string) (content : string) (index : int) : string =
   let rest = content.Substring(index + 1)
-  if
+  if rest.Length >= 2 && rest[0] = '0' && System.Char.IsAsciiDigit rest[1] then
+    $"Invalid escape in {what}: `\\0` can't be followed by a digit; for NUL then digits, write `\\u0000` before the digits"
+  elif
     rest.Length >= 3 && rest[0] = 'x' && isHexDigit rest[1] && isHexDigit rest[2]
   then
     let digits = rest.Substring(1, 2)
