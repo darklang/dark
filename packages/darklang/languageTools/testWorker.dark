@@ -28,12 +28,12 @@ let main(args: List<String>): Int64 =
         else
           branch
 
-      let access = Stdlib.Cli.FileSystem.readFile(Stdlib.Cli.Path.join([ dir, "access.bin" ]))
-      let request = Stdlib.Cli.FileSystem.readFile(requestPath)
+      let access = Stdlib.Cli.File.readBytes(Stdlib.Cli.Path.join([ dir, "access.bin" ]))
+      let request = Stdlib.Cli.File.readBytes(requestPath)
       match access, request with
       | Ok(access), Ok(request) ->
         let (result, code) = execute(request, access)
-        match Stdlib.Cli.FileSystem.overwriteFile(resultPath, result) with
+        match Stdlib.Cli.File.writeBytes(resultPath, result) with
         | Ok(()) -> code
         | Error(error) ->
           Stdlib.printLine(Stdlib.display(error))

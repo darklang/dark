@@ -59,7 +59,7 @@ test stateAndEnvironmentAreIsolated =
       Stdlib.Test.all(
         [ output.exitCode |> Stdlib.Test.equal(0)
           childDb |> Stdlib.Test.notEqual(parentDb)
-          Stdlib.Cli.FileSystem.pathExists(childDb) |> Stdlib.Test.equal(false)
+          Stdlib.Cli.File.exists(childDb) |> Stdlib.Test.equal(false)
           LanguageTools.LocalStore.configGet(key) |> Stdlib.Test.equal(None)
           SCM.PackageOps.currentBranch() |> Stdlib.Test.equal(parentBranch)
           match clean with
@@ -98,7 +98,7 @@ test runtimeFailureStillRemovesSnapshot =
         Stdlib.String.contains(childDb, "/dark-test-")
         |> Stdlib.Test.equal(true)
 
-        Stdlib.Cli.FileSystem.pathExists(childDb) |> Stdlib.Test.equal(false) ])
+        Stdlib.Cli.File.exists(childDb) |> Stdlib.Test.equal(false) ])
 
 
 let assertionFailure(): Stdlib.Test.Result =

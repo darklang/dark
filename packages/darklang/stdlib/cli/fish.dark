@@ -1,17 +1,29 @@
 module Darklang.Stdlib.Cli.Fish
 
+/// Where config.fish is, or why there is no home to find it in.
+let __rcPath(): Result<String, String> =
+  match Dir.home() with
+  | Some(home) -> Ok(Path.join([ home, ".config/fish/config.fish" ]))
+  | None -> Error("couldn't find your home directory")
+
+
 /// Read the content of config.fish file
 let readFishConfig(): Result<String, String> =
-  FileSystem.readFile("$HOME/.config/fish/config.fish")
-  |> Result.map(Utf8.decodeWithReplacement)
-  |> Result.mapError(display)
+  __rcPath()
+  |> Result.andThen(fun path ->
+    File.readBytes(path)
+    |> Result.map(Utf8.decodeWithReplacement)
+    |> Result.mapError(display))
 
 
 /// Overwrite what's in the config.fish file
 let overwriteFishConfig(content: String): Result<Unit, String> =
-  // `writeFile`, which makes `~/.config/fish` if it isn't there yet.
-  FileSystem.writeFile("$HOME/.config/fish/config.fish", Utf8.encode(content))
-  |> Result.mapError(display)
+  // `~/.config/fish` may not be there yet.
+  __rcPath()
+  |> Result.andThen(fun path ->
+    Dir.createRecursive(Path.parent(path))
+    |> Result.andThen(fun _ -> File.writeBytes(path, Utf8.encode(content)))
+    |> Result.mapError(display))
 
 
 /// Delete an alias from config.fish
@@ -43,10 +55,7 @@ let addToPath(dir: String): Result<Unit, String> =
   // A missing rc file is an empty one: a fresh account often has none, and refusing here used to
   // fail an install after the binary was already in place.
   let existing =
-    if FileSystem.pathExists("$HOME/.config/fish/config.fish") then
-      readFishConfig()
-    else
-      Ok("")
+    __rcPath() |> Result.andThen(fun path -> if File.exists(path) then readFishConfig() else Ok(""))
 
   match existing with
   | Ok(content) ->

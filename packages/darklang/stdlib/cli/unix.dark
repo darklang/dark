@@ -8,31 +8,6 @@ let quote(s: String): String =
   Process.shellQuote(s)
 
 
-let removeFile(path: String): Result<Unit, String> =
-  executeWithUnitOrStdErr($"rm -- {quote(path)}")
-
-
-/// Quoted, and never "" or "/".
-let removeDirectory(path: String): Result<Unit, String> =
-  if path == "" || path == "/" then
-    Error($"refusing to remove '{path}'")
-  else
-    executeWithUnitOrStdErr($"rm -rf -- {quote(path)}")
-
-
-let ensureDirectoryExists(path: String): Result<Unit, String> =
-  executeWithUnitOrStdErr($"mkdir -p -- {quote(path)}")
-
-
-/// Grants execute permissions to <param path>, respecting the current umask (`chmod +x`).
-/// If successful, returns {{Ok ()}}; otherwise returns {{Error <var stderr>}}.
-let grantExecutePermission(path: String): Result<Unit, String> =
-  // macOS chmod does not accept -- after +x. Add ./ to paths starting with -
-  // so chmod treats them as file names on both macOS and Linux.
-  let operand = if String.startsWith(path, "-") then $"./{path}" else path
-  executeWithUnitOrStdErr($"chmod +x {quote(operand)}")
-
-
 /// Executes a command in the given directory and redirects output to a file.
 let executeInDirectoryAndRedirectToFile(
   directory: String,
@@ -54,13 +29,6 @@ let executeInDirectoryWithBytes(directory: String, command: String): ExecutionBy
   executeBytes($"cd -- {quote(directory)} && {command}")
 
 
-/// Checks if two files are identical.
-let areFilesIdentical(file1: String, file2: String): Bool =
-  match executeWithUnitOrStdErr($"diff -q -- {quote(file1)} {quote(file2)}") with
-  | Ok(_) -> true
-  | Error(_) -> false
-
-
 /// Shows a unified, colored diff between two files.
 let showDiff(expectedFile: String, actualFile: String): ExecutionOutcome =
   execute($"diff --unified=3 --color=always -- {quote(expectedFile)} {quote(actualFile)}")
@@ -76,23 +44,6 @@ let isCommandAvailable(tool: String): Bool =
 /// Finds the full path of a command using `which`.
 let findCommandPath(tool: String): ExecutionOutcome =
   execute($"which {quote(tool)}")
-
-
-/// Copies a file from source to destination path
-let copyFile(sourcePath: String, destPath: String): Result<Unit, String> =
-  executeWithUnitOrStdErr($"cp -- {quote(sourcePath)} {quote(destPath)}")
-
-
-/// Checks if a file exists at the given path.
-let fileExists(filePath: String): Bool =
-  match executeWithUnitOrStdErr($"test -f {quote(filePath)}") with
-  | Ok(_) -> true
-  | Error(_) -> false
-
-
-/// Resolves a relative path to an absolute path.
-let getAbsolutePath(relativePath: String): ExecutionOutcome =
-  execute($"realpath -- {quote(relativePath)}")
 
 
 /// Adds an alias to the user's default shell configuration file.
@@ -120,13 +71,3 @@ let addToPath(shell: Shell.Shell, dir: String): Result<Unit, String> =
   | Bash -> Bash.addToPath(dir)
   | Zsh -> Zsh.addToPath(dir)
   | Fish -> Fish.addToPath(dir)
-
-
-/// Gets the home directory of the current user using $HOME environment variable.
-let getHomeDirectory(): Result<String, String> =
-  let dir = execute("echo $HOME")
-  if dir.exitCode == 0 then
-    let dir = dir.stdout |> String.trim
-    Ok(dir)
-  else
-    Error(dir.stderr)

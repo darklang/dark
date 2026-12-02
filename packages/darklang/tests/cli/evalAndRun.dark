@@ -945,7 +945,7 @@ test evalAllowGrantsForOneEvaluation = Instance.withInstance(fun i ->
   let _ =
     Stdlib.Cli.File.writeText(
       source,
-      "let size(path: String): Int64 =\n  match Stdlib.Cli.FileSystem.readFile(path) with\n  | Ok(b) -> Stdlib.Bytes.length(b)\n  | Error(_) -> -1\n")
+      "let size(path: String): Int64 =\n  match Stdlib.Cli.File.readBytes(path) with\n  | Ok(b) -> Stdlib.Bytes.length(b)\n  | Error(_) -> -1\n")
 
   let _ = Instance.ran(i, [ "import", source, "/Me.Reader" ])
   let call = $"Me.Reader.size(\"{target}\")"

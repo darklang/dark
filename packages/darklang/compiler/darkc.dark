@@ -61,7 +61,7 @@ let cacheDir(): String =
 /// darkc writes its prepared stdlib as `stdlib-<target>-<digest>.bin`, and a `.partial`
 /// beside it while it works.
 let stdlibPrepared(): Bool =
-  Stdlib.Cli.FileSystem.listDirectory(cacheDir())
+  Stdlib.Cli.Dir.listFullPaths(cacheDir())
   |> Stdlib.Result.withDefault([])
   |> Stdlib.List.any(fun file ->
     let name = Stdlib.Cli.Path.basename(file)

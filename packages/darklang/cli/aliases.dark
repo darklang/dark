@@ -97,9 +97,9 @@ let onPath(dir: String, path: String): Bool =
 
 /// Where the aliases live: `<home>/.darklang/bin`.
 let binDir(): Result<String, String> =
-  match Stdlib.Cli.Unix.getHomeDirectory() with
-  | Error(e) -> Error($"couldn't find your home directory: {e}")
-  | Ok(home) -> Installation.Config.darklangHomeIn(home) |> Stdlib.Result.map(fun d -> $"{d}/bin")
+  match Stdlib.Cli.Dir.home() with
+  | None -> Error("couldn't find your home directory")
+  | Some(home) -> Installation.Config.darklangHomeIn(home) |> Stdlib.Result.map(fun d -> $"{d}/bin")
 
 
 /// What the alias at <param file> runs, or None when the file is not an alias.
@@ -267,13 +267,12 @@ let executeAdd(state: AppState, name: String, fnName: String): AppState =
           exitWith(state, false)
         | Ok(target) ->
           let written =
-            Stdlib.Cli.Unix.ensureDirectoryExists(dir)
+            Stdlib.Cli.Dir.createRecursive(dir)
             |> Stdlib.Result.andThen(fun _ ->
-              Stdlib.Cli.File.writeText(file, script(darkFor(dir), target))
-              |> Stdlib.Result.mapError(fun e -> Stdlib.display(e)))
+              Stdlib.Cli.File.writeText(file, script(darkFor(dir), target)))
             |> Stdlib.Result.andThen(fun _ ->
-              Stdlib.Cli.File.setPermissions(file, Stdlib.Cli.Posix.Modes.defaultDir)
-              |> Stdlib.Result.mapError(fun e -> Stdlib.display(e)))
+              Stdlib.Cli.File.setPermissions(file, Stdlib.Cli.Posix.Modes.defaultDir))
+            |> Stdlib.Result.mapError(fun e -> Stdlib.display(e))
 
           match written with
           | Error(e) ->

@@ -71,8 +71,7 @@ Can fail:
   Stdlib.Int64.parse(s)   Stdlib.Float64.parse(s)                // Result
   Stdlib.String.slice(s, from, to)                               // Result
   Stdlib.Utf8.decode(bytes)   Stdlib.Json.parse<Profile>(text)   // Result
-  Stdlib.Cli.FileSystem.readFileAsString(path)                   // Result<String, Posix.Error>
-  Stdlib.Cli.FileSystem.writeFile(path, Stdlib.Utf8.encode(s))   // Result
+  Stdlib.Cli.File.readText(path)   Stdlib.Cli.File.writeText(path, s)    // Result<_, Posix.Error>
   Stdlib.HttpClient.get(url, [("user-agent", "me")])             // Result; then r.statusCode, r.body
   Stdlib.List.getAt(xs, i)   Stdlib.List.randomElement(xs)       // Option
   Stdlib.Dict.get(d, k)                                          // Option; Stdlib.Dict.set(d, k, v) adds
@@ -91,7 +90,8 @@ Always give a value:
 Easy to miss:
   Stdlib.Cli.Process.run("git", ["status"])      // Result; out.exitCode, out.stdout, no shell
   Stdlib.Csv.parse(text)   Stdlib.Crypto.sha256(bytes)   Stdlib.Html.escapeHtml(s)
-  Stdlib.Cli.Dir.createRecursive(path)   Stdlib.Cli.FileSystem.listDirectory(dir)  // full paths
+  Stdlib.Cli.File.exists(path)   Stdlib.Cli.Dir.exists(path)   Stdlib.Cli.Dir.createRecursive(path)
+  Stdlib.Cli.Dir.listFullPaths(dir)   // files live in Cli.File, directories in Cli.Dir
   Stdlib.DateTime.format(d, "%Y-%m-%d")          // % directives, not yyyy-MM-dd
 
 ## Common slips

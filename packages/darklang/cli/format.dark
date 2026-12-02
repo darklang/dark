@@ -4,8 +4,8 @@ module Darklang.Cli.Format
 /// The `.dark` files at <param path>: the file itself, or every one under the directory, in
 /// order.
 let darkFiles(path: String): List<String> =
-  if Stdlib.Cli.FileSystem.isDirectory(path) then
-    Stdlib.Cli.FileSystem.listDirectory(path)
+  if Stdlib.Cli.Dir.exists(path) then
+    Stdlib.Cli.Dir.listFullPaths(path)
     |> Stdlib.Result.withDefault([])
     |> Stdlib.List.sort
     |> Stdlib.List.map(fun p -> darkFiles(p))
@@ -97,8 +97,7 @@ let execute(state: AppState, args: List<String>): AppState =
     printErr("Usage: format [--check] <file-or-directory>...")
     { state with exitCode = 1 }
   | paths ->
-    match paths
-          |> Stdlib.List.filter(fun p -> Stdlib.Bool.not(Stdlib.Cli.FileSystem.pathExists(p))) with
+    match paths |> Stdlib.List.filter(fun p -> Stdlib.Bool.not(Stdlib.Cli.File.exists(p))) with
     | [missing, ...] ->
       printErr($"Nothing at {missing}.")
       { state with exitCode = 1 }

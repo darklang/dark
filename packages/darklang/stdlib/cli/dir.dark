@@ -32,6 +32,11 @@ let listFullPaths(path: String): Result<List<String>, Posix.Error> =
   |> Result.map(fun entries -> entries |> List.map(fun name -> Path.join([ cleanPath, name ])))
 
 
+/// Is there a directory at <param path>?
+let exists(path: String): Bool =
+  Posix.isDirectory(path)
+
+
 /// Remove an empty directory.
 let delete(path: String): Result<Unit, Posix.Error> =
   Posix.rmdir(path)

@@ -1347,11 +1347,11 @@ let approvedFunctionReadsAFile =
       System.IO.File.WriteAllText(file, "read through an fd")
       let source =
         """let readIt(path: String): String =
-  match Stdlib.Cli.FileSystem.readFileAsString(path) with
+  match Stdlib.Cli.File.readText(path) with
   | Ok(text) -> text
   | Error(_) -> "could not read"
 let readToo(path: String): String =
-  match Stdlib.Cli.FileSystem.readFileAsString(path) with
+  match Stdlib.Cli.File.readText(path) with
   | Ok(text) -> text
   | Error(_) -> "could not read"
 """

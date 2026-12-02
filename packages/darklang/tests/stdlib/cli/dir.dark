@@ -14,7 +14,7 @@ test recursiveListingCanBeReadWithSymlinks =
     |> Stdlib.Result.map(fun paths ->
       paths
       |> Stdlib.List.map(fun path ->
-        match Stdlib.Cli.FileSystem.readFile(path) with
+        match Stdlib.Cli.File.readBytes(path) with
         | Ok(bytes) ->
           (path == file || path == link)
           && bytes == Stdlib.Utf8.encode("contents")
