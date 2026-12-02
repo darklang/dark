@@ -1378,7 +1378,11 @@ gate_dark_format() {
        WHERE live = 1 AND draft = 0 ORDER BY 1, 2, 3, 4, 5"
   }
 
-  if ! ./scripts/build/reload-packages > "$WORK/logs/reload-as-written.log" 2>&1; then
+  # CI builds only the Release LocalExec.
+  local published=()
+  [[ -x backend/Build/out/LocalExec/Debug/net11.0/LocalExec ]] || published=(--published)
+
+  if ! ./scripts/build/reload-packages "${published[@]}" > "$WORK/logs/reload-as-written.log" 2>&1; then
     echo "dark-format: packages/ as written doesn't load:"
     tail -20 "$WORK/logs/reload-as-written.log"
     exit 1
@@ -1388,7 +1392,7 @@ gate_dark_format() {
   # The load rewrites package-ref-hashes.txt in the tree it loads, which here is the checkout's.
   refs=backend/src/LibExecution/package-ref-hashes.txt
   cp "$refs" "$WORK/package-ref-hashes.txt"
-  if ! DARK_CONFIG_ROOT_DIR="$ROOT" ./scripts/build/reload-packages \
+  if ! DARK_CONFIG_ROOT_DIR="$ROOT" ./scripts/build/reload-packages "${published[@]}" \
     > "$WORK/logs/reload-formatted.log" 2>&1; then
     cp "$WORK/package-ref-hashes.txt" "$refs"
     echo "dark-format: the formatted tree doesn't load:"
