@@ -1195,25 +1195,27 @@ test aFailedRunSaysHowToRecordOnce = Instance.withInstance(fun i ->
 
 
 // A run's log is written as it goes: while it runs, `inspect` reads the calls it has made so far,
-// `show` reads the code that far, and `follow` prints its calls until it ends.
+// `show` reads the code that far, and `follow` prints its calls until it ends. The run waits on
+// its stdin, a fifo the test writes to once `inspect` and `show` have read it.
 test aLongRunCanBeReadWhileItGoes = withTraces(fun i ->
   let made =
     step(
       i,
       [ "fn"
         "Tests.Long.go"
-        "(n: Int64): Int64 =\n  let a = n + 1\n  Stdlib.printLine(\"first\")\n  Stdlib.Cli.Posix.sleep(4000.0)\n  Stdlib.printLine(\"second\")\n  a * 2" ])
+        "(n: Int64): Int64 =\n  let a = n + 1\n  Stdlib.printLine(\"first\")\n  let _ = Stdlib.Cli.Stdin.readLine()\n  Stdlib.printLine(\"second\")\n  a * 2" ])
 
   let out =
     inShell(
       i,
-      "dark eval 'Tests.Long.go(4)' >/dev/null 2>&1 & pid=$!; "
-      + "for n in $(seq 100); do id=$(dark traces list 1 --plain | cut -f1 | cut -c1-8); [ -n \"$id\" ] && break; sleep 0.1; done; "
+      "gate=$(dirname $db)/gate; mkfifo $gate; exec 3<>$gate; "
+      + "dark eval 'Tests.Long.go(4)' <&3 >/dev/null 2>&1 & pid=$!; "
+      + "for n in $(seq 300); do id=$(dark traces list 1 --plain | cut -f1 | cut -c1-8); [ -n \"$id\" ] && break; sleep 0.1; done; "
       + "[ -n \"$id\" ] || { echo 'no trace id'; kill $pid; exit 1; }; "
-      + "for n in $(seq 100); do dark traces inspect $id 2>&1 | grep -q first && break; sleep 0.1; done; "
+      + "for n in $(seq 300); do dark traces inspect $id 2>&1 | grep -q first && break; sleep 0.1; done; "
       + "echo '== inspect'; dark traces inspect $id 2>&1; "
       + "echo '== show'; dark traces show Tests.Long.go $id 2>&1; echo \"show exit $?\"; "
-      + "echo '== follow'; dark traces follow $id 2>&1; echo \"follow exit $?\"; wait $pid")
+      + "echo '== follow'; (sleep 1; echo go >&3) & dark traces follow $id 2>&1; echo \"follow exit $?\"; wait $pid")
 
   let part(name: String): String =
     Stdlib.String.split(out, "== ")
