@@ -21,7 +21,6 @@ A backslash in a "..." string or a '...' char starts an escape.
 ## Code points
   \xHH         2 hex digits    "\x41" is "A", up to \x7F
   \uHHHH       4 hex digits    "\u00e9" is "é"
-  \XHHHH       the same as \u
   \UHHHHHHHH   8 hex digits    "\U0001F600" is "😀"
 
 Hex digits may be upper or lower case. Each escape names a Unicode code point,

@@ -91,9 +91,6 @@ let private decodeEscape
       hexInt (escapeStartIndex + 2) 2
       |> Option.filter (fun value -> value <= 0x7F)
       |> Option.map (fun value -> (4, string (char value))) // \xHH, ASCII only
-    // \XHHHH and \uHHHH both denote a Unicode scalar, so both reject surrogates /
-    // out-of-range codepoints via `scalar` (a lone `\XD800` is invalid, like `\uD800`)
-    | 'X' -> scalar (escapeStartIndex + 2) 4 |> Option.map (fun text -> (6, text)) // \XHHHH
     | 'u' -> scalar (escapeStartIndex + 2) 4 |> Option.map (fun text -> (6, text)) // \uHHHH (BMP)
     | 'U' -> scalar (escapeStartIndex + 2) 8 |> Option.map (fun text -> (10, text)) // \UHHHHHHHH
     | _ -> None
