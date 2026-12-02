@@ -19,3 +19,20 @@ test theRootIssueComesFirst = Instance.withInstance(fun i ->
         out,
         "type error: [AmbiguousType]",
         "not the knock-on ambiguity") ]))
+
+
+// a warning that points at a likely bug shows on save; the save still succeeds
+test aMissingMatchCaseShowsOnSave = Instance.withInstance(fun i ->
+  let (code, out) =
+    Instance.ran(
+      i,
+      [ "fn"
+        "Me.MissingCase.f"
+        "(x: Option<Int64>): Int64 =\nmatch x with\n| Some(v) -> v" ])
+
+  Stdlib.Test.all(
+    [ code |> Stdlib.Test.equal(0)
+      Instance.says(
+        out,
+        "warning: [NonExhaustiveMatch] missing match case for `None`",
+        "the missing case is named") ]))

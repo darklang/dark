@@ -220,7 +220,7 @@ module Patterns =
 
         issues(restrictive(), "f")
         |> Stdlib.Test.equal(
-          [ "NonExhaustiveMatch: Match is not exhaustive; an uncovered pattern is A(false)" ])
+          [ "NonExhaustiveMatch: missing match case for `A(false)`: add an arm for it, or `| _ -> ...` to catch every other value" ])
 
         check(
           "let f(x: Stdlib.Option.Option<Int64>): Int64 = match x with | Some(y) -> y",
@@ -246,7 +246,7 @@ module Patterns =
 
         issues(tree([ "  | Leaf -> 0" ]), "f")
         |> Stdlib.Test.equal(
-          [ "NonExhaustiveMatch: Match is not exhaustive; an uncovered pattern is Node(…)" ])
+          [ "NonExhaustiveMatch: missing match case for `Node(…)`: add an arm for it, or `| _ -> ...` to catch every other value" ])
 
         check(tree([ "  | Leaf -> 0", "  | Node(Leaf) -> 1" ]), "f")
         |> Stdlib.Test.equal("incomplete:NonExhaustiveMatch")
@@ -368,7 +368,7 @@ module Patterns =
 
         issues(account([ "  | { status = Active } -> 1" ], "Int64"), "f")
         |> Stdlib.Test.equal(
-          [ "NonExhaustiveMatch: Match is not exhaustive; an uncovered pattern is { status = Inactive }" ])
+          [ "NonExhaustiveMatch: missing match case for `{ status = Inactive }`: add an arm for it, or `| _ -> ...` to catch every other value" ])
 
         check(account([ "  | { age = 30 } -> 1" ], "Int64"), "f")
         |> Stdlib.Test.equal("incomplete:NonExhaustiveMatch")

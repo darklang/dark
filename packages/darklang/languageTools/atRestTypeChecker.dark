@@ -818,8 +818,10 @@ let contextToStringWith(
   | ArgumentIndex(index) -> $"There is no argument at index {Stdlib.display(index)}"
   | UncoveredPattern(witness) ->
     match witness with
-    | Some(witness) -> $"Match is not exhaustive; an uncovered pattern is {witness}"
-    | None -> "Match is not exhaustive; values outside the listed patterns are not covered"
+    | Some(witness) ->
+      $"missing match case for `{witness}`: add an arm for it, or `| _ -> ...` to catch every other value"
+    | None ->
+      "some values match no case: add arms for them, or `| _ -> ...` to catch every other value"
   | UnreachableCase -> "This case can never match; earlier cases already match every value it would"
   | InfixOperandUnsupported(operation) ->
     let symbol = PrettyPrinter.ProgramTypes.infixFnName(operation)

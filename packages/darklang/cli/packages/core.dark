@@ -331,6 +331,9 @@ type Committed =
 
     report: LanguageTools.AtRestTypeChecker.Report
 
+    /// Warnings that point at a likely bug, with their code, and the node each is about.
+    warnings: List<(String * Option<UInt64>)>
+
     unresolvedTraitCalls: List<(String * List<LanguageTools.PackageManager.UnresolvedTraitCall>)> }
 
 
@@ -463,6 +466,30 @@ let commitAuthored(
         if all > 1 then all - 1 else 0
       | _ -> 0
 
+    // only warnings that are likely a bug; the ones about what the checker can't prove yet
+    // would be noise on every save
+    let warnings =
+      match report.verdict with
+      | Failed -> []
+      | _ ->
+        report.warnings
+        |> Stdlib.List.filter(fun issue ->
+          match issue.code with
+          | NonExhaustiveMatch -> true
+          | _ -> false)
+        |> Stdlib.List.map(fun issue ->
+          let message =
+            "["
+            + LanguageTools.AtRestTypeChecker.issueCodeToString(issue.code)
+            + "] "
+            + AtRestCheck.issueMessage(
+              branchId,
+              Stdlib.List.prepend(location.modules, location.owner),
+              [],
+              issue)
+
+          (message, issue.nodeId))
+
     Ok(
       Committed
         { isUpdate = isUpdate
@@ -475,6 +502,7 @@ let commitAuthored(
           otherIssues = otherIssues
           sameAs = sameAs
           report = report
+          warnings = warnings
           unresolvedTraitCalls = authored.unresolvedTraitCalls })
   | Error(msg) -> Error(msg)
 
@@ -668,6 +696,15 @@ let saveAuthored(
                  $" (and {Stdlib.display(committed.otherIssues)} more)"
              $"type error: {why}{at}{more}; saved as a draft, `dark commit` will refuse it"))
         | None -> ()
+
+        committed.warnings
+        |> Stdlib.List.iter(fun((message, node)) ->
+          let at =
+            match AtRestCheck.positionShifted(node, sourceShift) with
+            | Some(p) -> $" ({p})"
+            | None -> ""
+
+          Text.printWrappedErr(Stdlib.Cli.UI.Colors.warning, "  ", $"warning: {message}{at}"))
 
         Propagate.printFollowed(followed)
         if Stdlib.Option.isSome(ownIssue) then failed(state) else state
