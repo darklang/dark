@@ -109,11 +109,13 @@ test scriptDeclarationsKeepTheirIdentity = Instance.withInstance(fun i ->
         "true")
 
       // A script type with the same shape as a package type is still a different type.
-      prints(
-        i,
-        [ "eval"
-          "type MyErr = | BadFormat\nlet f(e: Darklang.Stdlib.BigInt.ParseError): Int64 = 41\nf(MyErr.BadFormat)" ],
-        "ERROR: Error: f's 1st parameter `e` expects Darklang.Stdlib.BigInt.ParseError, but got MyErr (MyErr.BadFormat)")
+      Instance.says(
+        Instance.output(
+          i,
+          [ "eval"
+            "type MyErr = | BadFormat\nlet f(e: Darklang.Stdlib.BigInt.ParseError): Int64 = 41\nf(MyErr.BadFormat)" ]),
+        "f's 1st parameter `e` expects Darklang.Stdlib.BigInt.ParseError, but got MyErr (MyErr.BadFormat)",
+        "a script type is not the package type of the same shape")
 
       // So are two script types of the same shape.
       prints(

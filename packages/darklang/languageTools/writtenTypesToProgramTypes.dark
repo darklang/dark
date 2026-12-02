@@ -1209,7 +1209,7 @@ module TypeDeclaration =
     (
       ProgramTypes.PackageType.PackageType
         { hash = ProgramTypes.Hash.Hash("")
-          id = Option.None
+          id = None
           description = d.description
           declaration = declaration },
       unresolvedNames)

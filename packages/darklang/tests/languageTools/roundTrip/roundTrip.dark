@@ -280,6 +280,7 @@ let parseOnAs(
 
     let (stableTree, stableOps, exprHashes) =
       stabilize(tree, sameTypeIds(ops, like))
+
     Ok(
       Parsed
         { tree = stableTree
