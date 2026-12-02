@@ -142,153 +142,161 @@ test exprsFloatLiterals =
       roundTrip("hello tab world", "\"hello\\tworld\"", "\"hello\\tworld\"") ])
 
 
-test exprsStringEscapeRound =
+/// One row of <test escapes>.
+type EscapeCase =
+  /// The literal decodes to the second text and prints back as the third.
+  | Decodes(String, String, String)
+
+  /// The literal is refused with the message.
+  | Refused(String, String)
+
+
+/// The escapes Dark takes, as an error that refuses another one lists them.
+val takes =
+  "Dark takes \\n \\t \\r \\a \\b \\v \\f \\e \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\u{H…} (see `docs escapes`)"
+
+
+/// The message for a backslash that starts no escape Dark takes, in <param where>.
+let invalid(where: String): String =
+  $"Parse error at line 1, column 1: Invalid escape sequence or codepoint in {where}; {takes}"
+
+
+let escapeCase(row: EscapeCase): Stdlib.Test.Result =
+  match row with
+  | Decodes(source, text, printed) ->
+    match LanguageTools.Parser.Parse.parsePTExpr(source) with
+    | Ok(e) ->
+      Stdlib.Test.all(
+        [ decoded(e) |> Stdlib.Test.equal(text)
+          roundTrip(source, source, printed) ])
+    | Error(e) ->
+      Stdlib.Test.fail(
+        $"{source}: parse error: {LanguageTools.Parser.Parse.ParseError.toString(e)}")
+  | Refused(source, message) -> rejected(source, source, message)
+
+
+// Every escape in each literal it can be in: what it decodes to and how it prints back, or the
+// error that refuses it. `docs escapes` lists the same set.
+test escapes =
+  [ EscapeCase.Decodes("\"\\n\"", "\n", "\"\\n\"")
+    EscapeCase.Decodes("\"\\t\"", "\t", "\"\\t\"")
+    EscapeCase.Decodes("\"\\r\"", "\r", "\"\\r\"")
+    EscapeCase.Decodes("\"\\a\"", "\u0007", "\"\\a\"")
+    EscapeCase.Decodes("\"\\b\"", "\u0008", "\"\\b\"")
+    EscapeCase.Decodes("\"\\v\"", "\u000B", "\"\\v\"")
+    EscapeCase.Decodes("\"\\f\"", "\u000C", "\"\\f\"")
+    EscapeCase.Decodes("\"\\e[0m\"", "\u001B[0m", "\"\\e[0m\"")
+    EscapeCase.Decodes("\"\\0\"", "\u0000", "\"\\u0000\"")
+    EscapeCase.Decodes("\"\\0a\"", "\u0000a", "\"\\u0000a\"")
+    EscapeCase.Decodes("\"\\\\\"", "\\", "\"\\\\\"")
+    EscapeCase.Decodes("\"\\\"\"", "\"", "\"\\\"\"")
+    EscapeCase.Decodes("\"\\'\"", "'", "\"'\"")
+    EscapeCase.Decodes("\"\\/\"", "/", "\"/\"")
+    EscapeCase.Decodes("\"\\{\"", "{", "\"{\"")
+    EscapeCase.Decodes("\"\\}\"", "}", "\"}\"")
+    EscapeCase.Decodes("\"\\x41\"", "A", "\"A\"")
+    EscapeCase.Decodes("\"\\x1b\"", "\u001B", "\"\\e\"")
+    EscapeCase.Decodes("\"\\x7F\"", "\u007F", "\"\\u007F\"")
+    EscapeCase.Decodes("\"\\u00E9\"", "é", "\"é\"")
+    EscapeCase.Decodes("\"\\u001b[0m\"", "\u001B[0m", "\"\\e[0m\"")
+    EscapeCase.Decodes("\"\\u{41}\"", "A", "\"A\"")
+    EscapeCase.Decodes("\"\\u{1F600}\"", "😀", "\"😀\"")
+    EscapeCase.Decodes("\"a\\u{1F3FB}\"", "a\u{1F3FB}", "\"a\\u{1F3FB}\"")
+    EscapeCase.Decodes("\"\\u{10FFFF}\"", "\u{10FFFF}", "\"\u{10FFFF}\"")
+    EscapeCase.Decodes("\"\"\"a\\nb\"\"\"", "a\\nb", "\"a\\\\nb\"")
+    EscapeCase.Decodes("'\\n'", "\n", "'\\n'")
+    EscapeCase.Decodes("'\\t'", "\t", "'\\t'")
+    EscapeCase.Decodes("'\\r'", "\r", "'\\r'")
+    EscapeCase.Decodes("'\\a'", "\u0007", "'\\a'")
+    EscapeCase.Decodes("'\\b'", "\u0008", "'\\b'")
+    EscapeCase.Decodes("'\\v'", "\u000B", "'\\v'")
+    EscapeCase.Decodes("'\\f'", "\u000C", "'\\f'")
+    EscapeCase.Decodes("'\\e'", "\u001B", "'\\e'")
+    EscapeCase.Decodes("'\\0'", "\u0000", "'\\u0000'")
+    EscapeCase.Decodes("'\\\\'", "\\", "'\\\\'")
+    EscapeCase.Decodes("'\\''", "'", "'\\''")
+    EscapeCase.Decodes("'\\\"'", "\"", "'\"'")
+    EscapeCase.Decodes("'\\/'", "/", "'/'")
+    EscapeCase.Decodes("'\\{'", "{", "'{'")
+    EscapeCase.Decodes("'\\}'", "}", "'}'")
+    EscapeCase.Decodes("'\\x41'", "A", "'A'")
+    EscapeCase.Decodes("'\\u00E9'", "é", "'é'")
+    EscapeCase.Decodes("'\\u{41}'", "A", "'A'")
+    EscapeCase.Decodes("'\\u{1F600}'", "😀", "'😀'")
+    EscapeCase.Decodes("$\"a\\nb {\"x\"}\"", "a\nb x", "$\"a\\nb {\"x\"}\"")
+    EscapeCase.Decodes(
+      "$\"\\e[1m{\"x\"}\\e[0m\"",
+      "\u001B[1mx\u001B[0m",
+      "$\"\\e[1m{\"x\"}\\e[0m\"")
+
+    EscapeCase.Decodes("$\"\\0{\"x\"}\"", "\u0000x", "$\"\\u0000{\"x\"}\"")
+    EscapeCase.Decodes("$\"\\{{\"x\"}\\}\"", "{x}", "$\"{{{\"x\"}}}\"")
+    EscapeCase.Decodes(
+      "$\"{{x}} is {\"5\"}\"",
+      "{x} is 5",
+      "$\"{{x}} is {\"5\"}\"")
+
+    EscapeCase.Decodes("$\"\\x41{\"x\"}\"", "Ax", "$\"A{\"x\"}\"")
+    EscapeCase.Decodes("$\"\\u00E9{\"x\"}\"", "éx", "$\"é{\"x\"}\"")
+    EscapeCase.Decodes(
+      "$\"a\\u{41}{\"x\"}\\u{7D}\"",
+      "aAx}",
+      "$\"aA{\"x\"}}}\"")
+
+    EscapeCase.Refused(
+      "\"\\x80\"",
+      "Parse error at line 1, column 1: Invalid escape in string literal: `\\x80` is past `\\x7F`; write `\\u0080` for the character, or use `Stdlib.Bytes` for bytes")
+
+    EscapeCase.Refused(
+      "'\\xE9'",
+      "Parse error at line 1, column 1: Invalid escape in character literal: `\\xE9` is past `\\x7F`; write `\\u00E9` for the character, or use `Stdlib.Bytes` for bytes")
+
+    EscapeCase.Refused(
+      "$\"a\\xff{1}\"",
+      "Parse error at line 1, column 1: Invalid escape in interpolated string: `\\xff` is past `\\x7F`; write `\\u00ff` for the character, or use `Stdlib.Bytes` for bytes")
+
+    EscapeCase.Refused(
+      "\"\\012\"",
+      "Parse error at line 1, column 1: Invalid escape in string literal: `\\0` can't be followed by a digit; for NUL then digits, write `\\u0000` before the digits")
+
+    EscapeCase.Refused(
+      "$\"{1}\\09\"",
+      "Parse error at line 1, column 1: Invalid escape in interpolated string: `\\0` can't be followed by a digit; for NUL then digits, write `\\u0000` before the digits")
+
+    EscapeCase.Refused("\"\\x4\"", invalid("string literal"))
+    EscapeCase.Refused("\"\\u00e\"", invalid("string literal"))
+    EscapeCase.Refused("\"\\X0041\"", invalid("string literal"))
+    EscapeCase.Refused("\"\\U0001F600\"", invalid("string literal"))
+    EscapeCase.Refused("\"\\uD800\"", invalid("string literal"))
+    EscapeCase.Refused("\"\\u{D800}\"", invalid("string literal"))
+    EscapeCase.Refused("'\\uD800'", invalid("character literal"))
+    EscapeCase.Refused("\"\\u{110000}\"", invalid("string literal"))
+    EscapeCase.Refused("'\\u{110000}'", invalid("character literal"))
+    EscapeCase.Refused("\"\\u{}\"", invalid("string literal"))
+    EscapeCase.Refused("\"\\u{0000041}\"", invalid("string literal"))
+    EscapeCase.Refused("\"\\u{41\"", invalid("string literal"))
+    EscapeCase.Refused("\"\\d+\"", invalid("string literal"))
+    EscapeCase.Refused("$\"a\\d+b\"", invalid("interpolated string"))
+    EscapeCase.Refused("'\\d'", invalid("character literal"))
+    EscapeCase.Refused(
+      "match s with\n| \"\\d+\" -> 1\n| _ -> 0",
+      "Parse error at line 2, column 3: Invalid escape sequence or codepoint in string literal; "
+      + takes)
+
+    EscapeCase.Refused(
+      "match c with\n| '\\d' -> 1\n| _ -> 0",
+      "Parse error at line 2, column 3: Invalid escape sequence or codepoint in character literal; "
+      + takes)
+
+    EscapeCase.Refused(
+      "\"a\\",
+      "Parse error at line 1, column 1: unterminated string literal") ]
+  |> Stdlib.Test.table(escapeCase)
+
+
+test exprsStringLiteralsAndInterpolation =
   Stdlib.Test.all(
-    [ // string-escape round-trips: parser decodes, pretty-printer re-encodes.
-      roundTrip("string newline escape", "\"a\\nb\"", "\"a\\nb\"")
-
-      roundTrip("string quote escape", "\"a\\\"b\"", "\"a\\\"b\"")
-
-      roundTrip("string backslash escape", "\"a\\\\b\"", "\"a\\\\b\"")
-
-      roundTrip("string bell escape", "\"\\a\"", "\"\\a\"")
-
-      roundTrip("string backspace escape", "\"\\b\"", "\"\\b\"")
-
-      roundTrip("string form-feed escape", "\"\\f\"", "\"\\f\"")
-
-      roundTrip("string vertical-tab escape", "\"\\v\"", "\"\\v\"")
-
-      roundTrip("string escape-character escape", "\"\\e[0m\"", "\"\\e[0m\"")
-
-      roundTrip(
-        "ESC written as \\u001b prints as \\e",
-        "\"\\u001b[0m\"",
-        "\"\\e[0m\"")
-
-      roundTrip("string carriage-return escape", "\"\\r\"", "\"\\r\"")
-
-      roundTrip("string hex escape \\xHH", "\"\\x41\"", "\"A\"")
-
-      roundTrip("string unicode escape \\uHHHH", "\"\\u00E9\"", "\"é\"")
-
-      roundTrip("string unicode escape \\u{…}", "\"\\u{41}\"", "\"A\"")
-
-      roundTrip(
-        "above-BMP code point after ASCII prints as \\u{…}",
-        "\"a\\u{1F3FB}\"",
-        "\"a\\u{1F3FB}\"")
-
-      roundTrip("string forward-slash escape", "\"\\/\"", "\"/\"")
-
-      roundTrip(
-        "string single-quote escape in double quotes",
-        "\"\\'\"",
-        "\"'\"") ])
-
-
-test exprsDecodedValueAssertions =
-  Stdlib.Test.all(
-    [ // Decoded-value assertions: prove the byte/char actually decoded, not
-      // just that it survived a symmetric round-trip through the pretty-printer.
-      decodesToString("decoded \\r is CR", "\"\\r\"", "\r")
-      decodesToString("decoded \\e is ESC", "\"\\e\"", "\u001b")
-      decodesToChar("decoded '\\e' is ESC", "'\\e'", "\u001b")
-      decodesToString("decoded \\x41 is A", "\"\\x41\"", "A")
-
-      decodesToString("decoded \\u00E9 is é", "\"\\u00E9\"", "é")
-
-      decodesToString("decoded \\u{41} is A", "\"\\u{41}\"", "A")
-
-      decodesToString("decoded \\u{10FFFF}", "\"\\u{10FFFF}\"", "\u{10FFFF}")
-
-      decodesToString(
-        "decoded \\u{…} in interpolation",
-        "$\"a\\u{41}{\"x\"}\\u{7D}\"",
-        "aAx}")
-
-      decodesToString("decoded \\/ is /", "\"\\/\"", "/")
-
-      decodesToString("decoded \\' in string is '", "\"\\'\"", "'")
-
-      decodesToString("decoded \\n is LF", "\"a\\nb\"", "a\nb")
-
-      decodesToString("decoded \\t is HT", "\"a\\tb\"", "a\tb")
-
-      decodesToString("decoded \\\\ is backslash", "\"a\\\\b\"", "a\\b")
-
-      decodesToString("decoded above-BMP \\u{1F600}", "\"\\u{1F600}\"", "😀") ])
-
-
-test exprsNulBraceAndHexEscapes =
-  Stdlib.Test.all(
-    [ // `\0`, `\{`, `\}` and `\x`: what each decodes to and how it prints back.
-      decodesToString("decoded \\0 is NUL", "\"\\0\"", "\u0000")
-      roundTrip("string NUL escape prints as \\u0000", "\"\\0\"", "\"\\u0000\"")
-      decodesToChar("decoded '\\0' is NUL", "'\\0'", "\u0000")
-      decodesToString(
-        "decoded \\0 before a letter is NUL",
-        "\"\\0a\"",
-        "\u0000a")
-
-      rejected(
-        "\\0 before a digit is an error",
-        "\"\\012\"",
-        "Parse error at line 1, column 1: Invalid escape in string literal: `\\0` can't be followed by a digit; for NUL then digits, write `\\u0000` before the digits")
-
-      rejected(
-        "\\0 before a digit in interpolation is an error",
-        "$\"{1}\\09\"",
-        "Parse error at line 1, column 1: Invalid escape in interpolated string: `\\0` can't be followed by a digit; for NUL then digits, write `\\u0000` before the digits")
-
-      decodesToString("decoded \\{ is {", "\"\\{\"", "{")
-      roundTrip("string \\{ prints as {", "\"\\{\"", "\"{\"")
-      decodesToString("decoded \\} is }", "\"\\}\"", "}")
-      roundTrip("string \\} prints as }", "\"\\}\"", "\"}\"")
-      decodesToString(
-        "decoded \\{ in interpolation is {",
-        "$\"a\\{b {\"x\"}\"",
-        "a{b x")
-
-      decodesToString("decoded \\x41 is A", "\"\\x41\"", "A")
-
-      decodesToString("decoded \\x7F is DEL", "\"\\x7F\"", "\u007F")
-
-      // above 7F, `\x` reads as a byte to most people, so it is an error
-      rejected(
-        "\\x80 is past \\x7F",
-        "\"\\x80\"",
-        "Parse error at line 1, column 1: Invalid escape in string literal: `\\x80` is past `\\x7F`; write `\\u0080` for the character, or use `Stdlib.Bytes` for bytes")
-
-      rejected(
-        "\\xE9 in a char is past \\x7F",
-        "'\\xE9'",
-        "Parse error at line 1, column 1: Invalid escape in character literal: `\\xE9` is past `\\x7F`; write `\\u00E9` for the character, or use `Stdlib.Bytes` for bytes")
-
-      rejected(
-        "\\xff in interpolation is past \\x7F",
-        "$\"a\\xff{1}\"",
-        "Parse error at line 1, column 1: Invalid escape in interpolated string: `\\xff` is past `\\x7F`; write `\\u00ff` for the character, or use `Stdlib.Bytes` for bytes") ])
-
-
-test exprsInterpolationTextSegments =
-  Stdlib.Test.all(
-    [ // Interpolation text segments decode escapes too.
-      decodesToString(
-        "decoded interpolation with escape",
-        "$\"a\\nb {\"x\"}\"",
-        "a\nb x")
-
-      // Char literals: decode covers all the same shapes the string side does.
-      decodesToChar("decoded '\\n' is LF", "'\\n'", "\n")
-      decodesToChar("decoded '\\r' is CR", "'\\r'", "\r")
-      decodesToChar("decoded '\\\\' is backslash", "'\\\\'", "\\")
-      decodesToChar("decoded '\\'' is single-quote", "'\\''", "'")
-      decodesToChar("decoded '\\x41' is A", "'\\x41'", "A")
-      decodesToChar("decoded '\\u00E9' is é", "'\\u00E9'", "é")
-      decodesToChar("decoded '\\u{41}' is A", "'\\u{41}'", "A")
-      decodesToChar("decoded '\\/' is /", "'\\/'", "/")
-      roundTrip(
+    [ roundTrip(
         "string match pattern with escape",
         "match s with\n| \"a\\nb\" -> 1\n| _ -> 0",
         "match s with\n| \"a\\nb\" -> 1\n| _ -> 0")
@@ -308,40 +316,9 @@ test exprsInterpolationTextSegments =
         "$\"a\\nb {name}\"") ])
 
 
-test exprsInvalidEscapeSequences =
+test exprsConstructorPatternFields =
   Stdlib.Test.all(
-    [ // Invalid escape sequences are rejected instead of dropped.
-      rejected(
-        "\\X is not an escape",
-        "\"\\X0041\"",
-        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in string literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\e \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\u{H…} (see `docs escapes`)")
-
-      rejected(
-        "invalid escape in string literal",
-        "\"\\d+\"",
-        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in string literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\e \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\u{H…} (see `docs escapes`)")
-
-      rejected(
-        "invalid escape in interpolation",
-        "$\"a\\d+b\"",
-        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in interpolated string; Dark takes \\n \\t \\r \\a \\b \\v \\f \\e \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\u{H…} (see `docs escapes`)")
-
-      rejected(
-        "invalid escape in char literal",
-        "'\\d'",
-        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in character literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\e \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\u{H…} (see `docs escapes`)")
-
-      rejected(
-        "invalid escape in string match pattern",
-        "match s with\n| \"\\d+\" -> 1\n| _ -> 0",
-        "Parse error at line 2, column 3: Invalid escape sequence or codepoint in string literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\e \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\u{H…} (see `docs escapes`)")
-
-      rejected(
-        "invalid escape in char match pattern",
-        "match c with\n| '\\d' -> 1\n| _ -> 0",
-        "Parse error at line 2, column 3: Invalid escape sequence or codepoint in character literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\e \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\u{H…} (see `docs escapes`)")
-
-      // A constructor pattern's fields go in parentheses, qualified or not.
+    [ // A constructor pattern's fields go in parentheses, qualified or not.
       rejected(
         "enum-case match pattern with a spaced field",
         "match x with\n| Ok n -> 1\n| _ -> 0",
@@ -389,58 +366,9 @@ test parseErrorMessageCountsFromOne =
   | Ok(_) -> Stdlib.Test.fail("parsed, but should have been rejected")
 
 
-test exprsWellFormedEscapes =
+test exprsGarbageAndMultilineStrings =
   Stdlib.Test.all(
-    [ // Well-formed escapes that are not valid Unicode scalars are rejected:
-      // - surrogate range (D800..DFFF)
-      // - above the Unicode max (>0x10FFFF)
-      rejected(
-        "surrogate codepoint \\uD800",
-        "\"\\uD800\"",
-        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in string literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\e \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\u{H…} (see `docs escapes`)")
-
-      rejected(
-        "surrogate codepoint \\u{D800}",
-        "\"\\u{D800}\"",
-        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in string literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\e \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\u{H…} (see `docs escapes`)")
-
-      rejected(
-        "codepoint above max \\u{110000}",
-        "\"\\u{110000}\"",
-        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in string literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\e \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\u{H…} (see `docs escapes`)")
-
-      rejected(
-        "surrogate codepoint in char",
-        "'\\uD800'",
-        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in character literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\e \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\u{H…} (see `docs escapes`)")
-
-      rejected(
-        "codepoint above max in char",
-        "'\\u{110000}'",
-        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in character literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\e \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\u{H…} (see `docs escapes`)")
-
-      rejected(
-        "\\U is not an escape",
-        "\"\\U0001F600\"",
-        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in string literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\e \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\u{H…} (see `docs escapes`)")
-
-      rejected(
-        "empty \\u{}",
-        "\"\\u{}\"",
-        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in string literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\e \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\u{H…} (see `docs escapes`)")
-
-      rejected(
-        "seven digits in \\u{…}",
-        "\"\\u{0000041}\"",
-        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in string literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\e \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\u{H…} (see `docs escapes`)")
-
-      rejected(
-        "unclosed \\u{",
-        "\"\\u{41\"",
-        "Parse error at line 1, column 1: Invalid escape sequence or codepoint in string literal; Dark takes \\n \\t \\r \\a \\b \\v \\f \\e \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\u{H…} (see `docs escapes`)")
-
-      // Pure syntax-rejection cases (no escape involvement).
-      rejected(
+    [ rejected(
         "garbage tokens produce a parse error",
         "@@@",
         "Parse error at line 1, column 1: '@' is not Dark; join lists with `[...a, ...b]`")
