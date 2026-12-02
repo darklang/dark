@@ -14,14 +14,14 @@ test nameUnderCursor =
     [ LanguageTools.LanguageServer.Names.at(text, 1, 10)
       |> Stdlib.Option.map(fun n -> (n.parts, n.whole, n.start, n.end))
       |> Stdlib.Test.equal(
-        Option.Some(([ "Stdlib", "List" ], "Stdlib.List.map", 2, 13)))
+        Some(([ "Stdlib", "List" ], "Stdlib.List.map", 2, 13)))
 
       LanguageTools.LanguageServer.Names.at(text, 1, 16)
       |> Stdlib.Option.map(fun n -> n.parts)
-      |> Stdlib.Test.equal(Option.Some([ "Stdlib", "List", "map" ]))
+      |> Stdlib.Test.equal(Some([ "Stdlib", "List", "map" ]))
 
       LanguageTools.LanguageServer.Names.at(text, 1, 1)
-      |> Stdlib.Test.equal(Option.None) ])
+      |> Stdlib.Test.equal(None) ])
 
 
 test storeUris =
@@ -39,7 +39,7 @@ test storeUris =
 
       LanguageTools.LanguageServer.Names.parseUri(uri)
       |> Stdlib.Test.equal(
-        Option.Some(
+        Some(
           LanguageTools.LanguageServer.Names.StoreDoc.Item(
             loc,
             LanguageTools.ProgramTypes.ItemKind.Fn)))
@@ -47,15 +47,15 @@ test storeUris =
       LanguageTools.LanguageServer.Names.parseUri(
         "darkfs:/Darklang/Stdlib/List.dark")
       |> Stdlib.Test.equal(
-        Option.Some(
+        Some(
           LanguageTools.LanguageServer.Names.StoreDoc.Module(
             [ "Darklang", "Stdlib", "List" ])))
 
       LanguageTools.LanguageServer.Names.parseUri("darkfs:/A/b.nonsense.dark")
-      |> Stdlib.Test.equal(Option.None)
+      |> Stdlib.Test.equal(None)
 
       LanguageTools.LanguageServer.Names.parseUri("file:///a.dark")
-      |> Stdlib.Test.equal(Option.None) ])
+      |> Stdlib.Test.equal(None) ])
 
 
 test docMarkup =
@@ -80,13 +80,13 @@ test localsFollowScope =
     |> Stdlib.Option.withDefault(0)
 
   Stdlib.Test.all(
-    [ bindingOf(1, 10) |> Stdlib.Test.equal(Option.Some((0, 6)))
-      bindingOf(2, 19) |> Stdlib.Test.equal(Option.Some((2, 14)))
-      bindingOf(4, 15) |> Stdlib.Test.equal(Option.Some((4, 9)))
-      bindingOf(4, 19) |> Stdlib.Test.equal(Option.Some((0, 6)))
+    [ bindingOf(1, 10) |> Stdlib.Test.equal(Some((0, 6)))
+      bindingOf(2, 19) |> Stdlib.Test.equal(Some((2, 14)))
+      bindingOf(4, 15) |> Stdlib.Test.equal(Some((4, 9)))
+      bindingOf(4, 19) |> Stdlib.Test.equal(Some((0, 6)))
       count(0, 6) |> Stdlib.Test.equal(3)
       // Outside any local: a keyword.
-      bindingOf(1, 3) |> Stdlib.Test.equal(Option.None) ])
+      bindingOf(1, 3) |> Stdlib.Test.equal(None) ])
 
 
 test orPatternBindsOnce =
@@ -96,7 +96,7 @@ test orPatternBindsOnce =
 
   LanguageTools.LanguageServer.Syntax.localAt(file, 2, 24)
   |> Stdlib.Option.map(fun((b, all)) -> (start(b), Stdlib.List.length(all)))
-  |> Stdlib.Test.equal(Option.Some(((2, 7), 3)))
+  |> Stdlib.Test.equal(Some(((2, 7), 3)))
 
 
 test foldsAndSelection =
@@ -105,7 +105,7 @@ test foldsAndSelection =
 
   let file = parse(text)
   let folds =
-    LanguageTools.LanguageServer.Syntax.folds(Option.Some(file), text)
+    LanguageTools.LanguageServer.Syntax.folds(Some(file), text)
     |> Stdlib.List.map(fun f -> (f.startLine, f.endLine, f.comment))
 
   Stdlib.Test.all(
@@ -137,17 +137,17 @@ test callUnderCursor =
   Stdlib.Test.all(
     [ LanguageTools.LanguageServer.Completion.callAt(
         "f(Stdlib.String.padStart(s, \"a, b\", ")
-      |> Stdlib.Test.equal(Option.Some(("Stdlib.String.padStart", 2, false)))
+      |> Stdlib.Test.equal(Some(("Stdlib.String.padStart", 2, false)))
 
       LanguageTools.LanguageServer.Completion.callAt(
         "xs\n  |> Stdlib.List.map(")
-      |> Stdlib.Test.equal(Option.Some(("Stdlib.List.map", 0, true)))
+      |> Stdlib.Test.equal(Some(("Stdlib.List.map", 0, true)))
 
       LanguageTools.LanguageServer.Completion.callAt("g(h(1), [2, 3], ")
-      |> Stdlib.Test.equal(Option.Some(("g", 2, false)))
+      |> Stdlib.Test.equal(Some(("g", 2, false)))
 
       LanguageTools.LanguageServer.Completion.callAt("let x = 1")
-      |> Stdlib.Test.equal(Option.None) ])
+      |> Stdlib.Test.equal(None) ])
 
 
 test scopeAtCursor =
@@ -222,7 +222,7 @@ test extendingOurHover =
         version = 1
         text = text
         analysis = Lsp.Analysed.Pending
-        previous = Option.None }
+        previous = None }
 
   let session =
     Lsp.Session
@@ -235,13 +235,11 @@ test extendingOurHover =
     | Some(h) ->
       h(session, doc, Lsp.Position { line = line, character = character })
       |> Stdlib.Option.map(fun h -> h.markdown)
-    | None -> Option.None
+    | None -> None
 
   Stdlib.Test.all(
-    [ hover(0, 4)
-      |> Stdlib.Test.equal(Option.Some("Something to come back to."))
+    [ hover(0, 4) |> Stdlib.Test.equal(Some("Something to come back to."))
 
       // a parameter is still ours to describe
       hover(1, 25)
-      |> Stdlib.Test.equal(
-        Option.Some("```darklang\n(parameter) x: Int64\n```")) ])
+      |> Stdlib.Test.equal(Some("```darklang\n(parameter) x: Int64\n```")) ])

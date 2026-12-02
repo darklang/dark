@@ -9,9 +9,11 @@ module Darklang.LanguageTools.LanguageServer
 
 type State =
   { branchId: Uuid
+
     /// The branch `dark switch` last stored for this instance, as stored: a switch in a
     /// terminal changes it, and the server follows.
     storedBranch: String
+
     /// Under `dark lsp --live`: the version of `answerLive` each request runs, followed as the
     /// store changes and kept on the last one that type-checks.
     live: Option<Live.LastGood> }
@@ -24,32 +26,29 @@ type Document = Lsp.Document<Analysis.Analysis>
 
 let handlers(): Lsp.Handlers<State, Analysis.Analysis> =
   { Lsp.noHandlers() with
-      hover = Option.Some(Hover.hover)
-      definition = Option.Some(Navigation.definition)
-      implementation = Option.Some(Navigation.implementation)
-      references = Option.Some(Navigation.references)
-      highlights = Option.Some(Navigation.highlights)
+      hover = Some(Hover.hover)
+      definition = Some(Navigation.definition)
+      implementation = Some(Navigation.implementation)
+      references = Some(Navigation.references)
+      highlights = Some(Navigation.highlights)
       completion =
-        Option.Some(
+        Some(
           Lsp.Completion
-            { triggers = [ "." ]
-              items = Completion.complete
-              resolve = Option.Some(Completion.resolve) })
+            { triggers = [ "." ], items = Completion.complete, resolve = Some(Completion.resolve) })
       signatureHelp =
-        Option.Some(Lsp.SignatureHelp { triggers = [ "(", "," ], signature = Completion.signature })
-      symbols = Option.Some(Symbols.outline)
-      workspaceSymbols = Option.Some(Symbols.workspace)
-      folding = Option.Some(Syntax.folding)
-      selection = Option.Some(Syntax.selection)
-      semanticTokens =
-        Option.Some(Lsp.SemanticTokens { legend = Tokens.legend, tokens = Tokens.tokens })
-      inlayHints = Option.Some(Lens.inlayHints)
-      codeLenses = Option.Some(Lens.codeLenses)
-      codeActions = Option.Some(Actions.codeActions)
-      formatting = Option.Some(Edits.formatting)
-      links = Option.Some(Navigation.links)
-      prepareRename = Option.Some(Edits.prepareRename)
-      rename = Option.Some(Edits.rename) }
+        Some(Lsp.SignatureHelp { triggers = [ "(", "," ], signature = Completion.signature })
+      symbols = Some(Symbols.outline)
+      workspaceSymbols = Some(Symbols.workspace)
+      folding = Some(Syntax.folding)
+      selection = Some(Syntax.selection)
+      semanticTokens = Some(Lsp.SemanticTokens { legend = Tokens.legend, tokens = Tokens.tokens })
+      inlayHints = Some(Lens.inlayHints)
+      codeLenses = Some(Lens.codeLenses)
+      codeActions = Some(Actions.codeActions)
+      formatting = Some(Edits.formatting)
+      links = Some(Navigation.links)
+      prepareRename = Some(Edits.prepareRename)
+      rename = Some(Edits.rename) }
 
 
 /// Dark's own requests, and the call hierarchy, which the handler record does not cover.
@@ -66,12 +65,11 @@ let server(live: Bool): Lsp.Server<State, Analysis.Analysis> =
           storedBranch = storedBranch()
           live =
             if live then
-              Option.Some(Live.refresh(branchId, Live.start(answerLiveLocation)))
+              Some(Live.refresh(branchId, Live.start(answerLiveLocation)))
             else
-              Option.None }) with
+              None }) with
       analyser =
-        Option.Some(
-          Lsp.Analyser { analyse = Analysis.analyse, diagnostics = (fun a -> a.diagnostics) })
+        Some(Lsp.Analyser { analyse = Analysis.analyse, diagnostics = (fun a -> a.diagnostics) })
       handlers = handlers()
       methods = methods()
       middleware = if live then [ answeredLive ] else []
@@ -204,7 +202,7 @@ let answerLive(
   let ours = Stdlib.List.concat(Lsp.Methods.ofHandlers("dark", handlers()), methods())
   match Stdlib.List.findFirst(ours, fun m -> m.name == name) with
   | Some(m) -> m.answer(session, params)
-  | None -> Result.Error(JsonRpc.error(JsonRpc.Code.methodNotFound, $"{name} is not supported"))
+  | None -> Error(JsonRpc.error(JsonRpc.Code.methodNotFound, $"{name} is not supported"))
 
 
 /// Middleware: answer with the store's version of the method; when that fails, this one answers.

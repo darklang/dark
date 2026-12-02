@@ -10,7 +10,9 @@ type Json = Stdlib.AltJson.Json
 /// label).
 type Live =
   { runId: String
+
     hints: List<(Int64 * Int64 * String)>
+
     /// Why there are no values when the run was too large to replay; empty otherwise.
     note: String }
 
@@ -29,7 +31,7 @@ let printContext(
       branchId,
       Stdlib.List.prepend(loc.modules, loc.owner)) with
       width = PrettyPrinter.ProgramTypes.sourceWidth
-      preferredLocation = Option.Some(loc) }
+      preferredLocation = Some(loc) }
 
 
 /// The newest run through the function at <param loc>, by id: what decides whether its
@@ -47,9 +49,9 @@ let printedWithValues(
   : Option<(String * String)> =
   match PackageManager.Function.find(branchId, loc)
         |> Stdlib.Option.andThen(fun h -> PackageManager.Function.get(h)) with
-  | None -> Option.None
+  | None -> None
   | Some(fn) ->
-    let values = Live.Values.replayWithin(replayLimitMs, 500, Option.None, branchId, run)
+    let values = Live.Values.replayWithin(replayLimitMs, 500, None, branchId, run)
     let rendered =
       Stdlib.Dict.map(values.byExpr, fun(_, dv) ->
         PrettyPrinter.RuntimeTypes.dvalOneLine(branchId, 40, dv))
@@ -63,7 +65,7 @@ let printedWithValues(
       | _, Some(why) -> why
       | None, None -> ""
 
-    Option.Some((plain, if note == "" then annotated else annotated + "\n// " + note))
+    Some((plain, if note == "" then annotated else annotated + "\n// " + note))
 
 
 /// The live values for the document of the function at <param loc>, when <param text> is the
@@ -71,13 +73,13 @@ let printedWithValues(
 /// values adds at the end of a line becomes a hint there.
 let live(branchId: Uuid, loc: ProgramTypes.PackageLocation, text: String): Option<Live> =
   match Live.Values.newestRun(branchId, loc) with
-  | None -> Option.None
+  | None -> None
   | Some(run) ->
     match printedWithValues(branchId, loc, run) with
-    | None -> Option.None
+    | None -> None
     | Some((plain, annotated)) ->
       if Stdlib.String.trimEnd(plain) != Stdlib.String.trimEnd(text) then
-        Option.None
+        None
       else
         let hints =
           Stdlib.List.zipShortest(Lsp.Text.lines(plain), Lsp.Text.lines(annotated))
@@ -105,8 +107,7 @@ let live(branchId: Uuid, loc: ProgramTypes.PackageLocation, text: String): Optio
           | _, [first, ...] -> [ (0, Lsp.Text.width(first), note) ]
           | _, [] -> []
 
-        Option.Some(
-          Live { runId = run.id, hints = Stdlib.List.concat(hints, noteHint), note = note })
+        Some(Live { runId = run.id, hints = Stdlib.List.concat(hints, noteHint), note = note })
 
 
 /// Inlay hints: the type of each `let` and lambda parameter, and in a store function the value
@@ -121,7 +122,7 @@ let inlayHints(_session: Session, doc: Document, _range: Lsp.Range): List<Lsp.In
         Lsp.InlayHint
           { position = Analysis.position(at)
             label = label
-            kind = Option.Some(Lsp.InlayHintKind.Type)
+            kind = Some(Lsp.InlayHintKind.Type)
             paddingLeft = false })
 
     let values =
@@ -133,7 +134,7 @@ let inlayHints(_session: Session, doc: Document, _range: Lsp.Range): List<Lsp.In
             { position = Lsp.Position { line = line, character = column }
               // The editor's own padding is narrow; a space keeps `* 2` and `= 40` apart.
               label = " " + label
-              kind = Option.None
+              kind = None
               paddingLeft = true })
       | None -> []
 
@@ -157,7 +158,7 @@ let microsText(us: Int64): String =
 let timing(branchId: Uuid, loc: ProgramTypes.PackageLocation): Option<String> =
   let runs = Tracing.Store.timeInNamed(branchId, Live.entryName(loc), 40)
   match runs with
-  | [] -> Option.None
+  | [] -> None
   | [last, ...] ->
     let sorted =
       runs
@@ -176,7 +177,7 @@ let timing(branchId: Uuid, loc: ProgramTypes.PackageLocation): Option<String> =
       else
         Stdlib.display(count) + " runs"
 
-    Option.Some($"{countText} · last {microsText(last.totalUs)} · median {microsText(median)}")
+    Some($"{countText} · last {microsText(last.totalUs)} · median {microsText(median)}")
 
 
 /// "pure", or the effects it may have: what `dark effects` says.

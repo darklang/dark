@@ -12,7 +12,7 @@ let session(text: String): Lsp.Session<Unit, Parsed> =
         version = 1
         text = text
         analysis = Lsp.Analysed.Ready(Lsp.Examples.Toy.parse(text))
-        previous = Option.None }
+        previous = None }
 
   Lsp.Session
     { state = ()
@@ -54,7 +54,7 @@ test capabilitiesFollowTheHandlers =
       has("definitionProvider") |> Stdlib.Test.equal(false)
 
       Lsp.Read.bool(caps, [ "completionProvider", "resolveProvider" ])
-      |> Stdlib.Test.equal(Option.Some(false)) ])
+      |> Stdlib.Test.equal(Some(false)) ])
 
 
 test handlersAnswerTheirMethods =
@@ -98,8 +98,8 @@ test methodsAndMiddlewareCompose =
   let mine =
     Lsp.Method
       { name = "textDocument/hover"
-        capability = Option.Some(("hoverProvider", Json.Bool(true)))
-        answer = (fun(_, _) -> Result.Ok(Json.String("mine")))
+        capability = Some(("hoverProvider", Json.Bool(true)))
+        answer = (fun(_, _) -> Ok(Json.String("mine")))
         writes = false }
 
   let s = session("a = 1\nb = a\n")
@@ -133,7 +133,7 @@ test utf16Columns =
       |> Stdlib.Test.equal("cd\ne")
 
       Lsp.Text.wordAt("x = abc_1 + y", Lsp.Position { line = 0, character = 6 })
-      |> Stdlib.Test.equal(Option.Some("abc_1")) ])
+      |> Stdlib.Test.equal(Some("abc_1")) ])
 
 
 test tokenEncoding =

@@ -28,9 +28,9 @@ let warning(line: Int64): Diagnostic =
   Diagnostic
     { range = Lsp.line(line)
       severity = Severity.Warning
-      code = Option.None
+      code = None
       message = "expected `name = value`"
-      data = Option.None }
+      data = None }
 
 
 let hover(_: Session<Unit, Parsed>, doc: Document<Parsed>, at: Position): Option<Hover> =
@@ -38,9 +38,8 @@ let hover(_: Session<Unit, Parsed>, doc: Document<Parsed>, at: Position): Option
   | Some(parsed), Some(word) ->
     parsed.lines
     |> Stdlib.List.findFirst(fun l -> l.name == word)
-    |> Stdlib.Option.map(fun l ->
-      Hover { markdown = $"`{l.name}` is {l.value}", range = Option.None })
-  | _ -> Option.None
+    |> Stdlib.Option.map(fun l -> Hover { markdown = $"`{l.name}` is {l.value}", range = None })
+  | _ -> None
 
 
 let names(_: Session<Unit, Parsed>, doc: Document<Parsed>, _: Position): List<CompletionItem> =
@@ -53,15 +52,14 @@ let names(_: Session<Unit, Parsed>, doc: Document<Parsed>, _: Position): List<Co
 let server(): Server<Unit, Parsed> =
   { Lsp.server("toy", ()) with
       analyser =
-        Option.Some(
+        Some(
           Analyser
             { analyse = (fun(_, doc) -> parse(doc.text))
               diagnostics = (fun parsed -> Stdlib.List.map(parsed.bad, warning)) })
       handlers =
         { noHandlers() with
-            hover = Option.Some(hover)
-            completion =
-              Option.Some(Completion { triggers = [], items = names, resolve = Option.None }) } }
+            hover = Some(hover)
+            completion = Some(Completion { triggers = [], items = names, resolve = None }) } }
 
 
 let main(_args: List<String>): Int64 =

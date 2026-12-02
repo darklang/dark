@@ -18,24 +18,22 @@ let symbol(
 
 let ofDeclaration(d: WrittenTypes.ModuleDeclaration.Declaration): Option<Lsp.DocumentSymbol> =
   match d with
-  | Function(f) ->
-    Option.Some(symbol(f.name.name, Lsp.SymbolKind.Function, f.range, f.name.range, []))
-  | Type(t) -> Option.Some(symbol(t.name.name, Lsp.SymbolKind.Struct, t.range, t.name.range, []))
-  | Value(v) -> Option.Some(symbol(v.name.name, Lsp.SymbolKind.Variable, v.range, v.name.range, []))
-  | Test(t) -> Option.Some(symbol(t.name.name, Lsp.SymbolKind.Method, t.range, t.name.range, []))
-  | Trait(t) ->
-    Option.Some(symbol(t.name.name, Lsp.SymbolKind.Interface, t.range, t.name.range, []))
-  | Impl(i) -> Option.Some(symbol("impl", Lsp.SymbolKind.Class, i.range, i.keywordImpl, []))
+  | Function(f) -> Some(symbol(f.name.name, Lsp.SymbolKind.Function, f.range, f.name.range, []))
+  | Type(t) -> Some(symbol(t.name.name, Lsp.SymbolKind.Struct, t.range, t.name.range, []))
+  | Value(v) -> Some(symbol(v.name.name, Lsp.SymbolKind.Variable, v.range, v.name.range, []))
+  | Test(t) -> Some(symbol(t.name.name, Lsp.SymbolKind.Method, t.range, t.name.range, []))
+  | Trait(t) -> Some(symbol(t.name.name, Lsp.SymbolKind.Interface, t.range, t.name.range, []))
+  | Impl(i) -> Some(symbol("impl", Lsp.SymbolKind.Class, i.range, i.keywordImpl, []))
   | SubModule(m) ->
     let (nameRange, name) = m.name
-    Option.Some(
+    Some(
       symbol(
         name,
         Lsp.SymbolKind.Module,
         m.range,
         nameRange,
         Stdlib.List.filterMap(m.declarations, ofDeclaration)))
-  | Expr(_) -> Option.None
+  | Expr(_) -> None
 
 
 /// The outline of a document, from its parsed declarations.

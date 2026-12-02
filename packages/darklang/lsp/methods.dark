@@ -13,12 +13,12 @@ let method(
   Method
     { name = name
       capability = capability
-      answer = (fun(session, params) -> Result.Ok(answer(session, params)))
+      answer = (fun(session, params) -> Ok(answer(session, params)))
       writes = false }
 
 
 let provides(key: String): Option<(String * Json)> =
-  Option.Some((key, Json.Bool(true)))
+  Some((key, Json.Bool(true)))
 
 
 /// The open document the params name, or <param otherwise> when it is not open.
@@ -78,7 +78,7 @@ let onWhole(
   match handler with
   | None -> []
   | Some(h) ->
-    [ method(name, Option.Some(capability), fun(session, params) ->
+    [ method(name, Some(capability), fun(session, params) ->
         onDocument(session, params, Json.Array([]), fun doc -> array(h(session, doc), write))) ]
 
 
@@ -94,7 +94,7 @@ let completion(c: Option<Completion<'s, 'a>>): List<Method<'s, 'a>> =
     let items =
       method(
         "textDocument/completion",
-        Option.Some(("completionProvider", capability)),
+        Some(("completionProvider", capability)),
         fun(session, params) ->
           onPosition(session, params, Json.Null, fun(doc, p) ->
             Json.Object(
@@ -104,7 +104,7 @@ let completion(c: Option<Completion<'s, 'a>>): List<Method<'s, 'a>> =
     let resolve =
       match c.resolve with
       | Some(r) ->
-        [ method("completionItem/resolve", Option.None, fun(session, params) ->
+        [ method("completionItem/resolve", None, fun(session, params) ->
             Write.completionItem(r(session, Read.completionItem(params)))) ]
       | None -> []
 
@@ -122,7 +122,7 @@ let signatureHelp(s: Option<SignatureHelp<'s, 'a>>): List<Method<'s, 'a>> =
 
     [ method(
         "textDocument/signatureHelp",
-        Option.Some(("signatureHelpProvider", capability)),
+        Some(("signatureHelpProvider", capability)),
         fun(session, params) ->
           onPosition(session, params, Json.Null, fun(doc, p) ->
             orNull(s.signature(session, doc, p), Write.signature))) ]
@@ -150,10 +150,10 @@ let semanticTokens(t: Option<SemanticTokens<'s, 'a>>): List<Method<'s, 'a>> =
 
     [ method(
         "textDocument/semanticTokens/full",
-        Option.Some(("semanticTokensProvider", capability)),
+        Some(("semanticTokensProvider", capability)),
         answer)
 
-      method("textDocument/semanticTokens/range", Option.None, answer) ]
+      method("textDocument/semanticTokens/range", None, answer) ]
 
 
 /// Every handler that is set, as its method.
@@ -225,7 +225,7 @@ let ofHandlers(source: String, h: Handlers<'s, 'a>): List<Method<'s, 'a>> =
       let capability = Json.Object([ ("codeActionKinds", Write.strings([ "quickfix" ])) ])
       [ method(
           "textDocument/codeAction",
-          Option.Some(("codeActionProvider", capability)),
+          Some(("codeActionProvider", capability)),
           fun(session, params) ->
             match Read.at(params, [ "range" ]) |> Stdlib.Option.andThen(Read.range) with
             | None -> Json.Array([])
@@ -241,7 +241,7 @@ let ofHandlers(source: String, h: Handlers<'s, 'a>): List<Method<'s, 'a>> =
     match h.prepareRename with
     | None -> []
     | Some(f) ->
-      [ method("textDocument/prepareRename", Option.None, fun(session, params) ->
+      [ method("textDocument/prepareRename", None, fun(session, params) ->
           onPosition(session, params, Json.Null, fun(doc, p) ->
             orNull(f(session, doc, p), Write.range))) ]
 
@@ -254,7 +254,7 @@ let ofHandlers(source: String, h: Handlers<'s, 'a>): List<Method<'s, 'a>> =
 
       [ Method
           { name = "textDocument/rename"
-            capability = Option.Some(("renameProvider", capability))
+            capability = Some(("renameProvider", capability))
             writes = true
             answer =
               (fun(session, params) ->
@@ -265,7 +265,7 @@ let ofHandlers(source: String, h: Handlers<'s, 'a>): List<Method<'s, 'a>> =
                            Stdlib.Dict.get(session.documents, uri)), Read.at(params, [ "position" ])
                          |> Stdlib.Option.andThen(Read.position) with
                    | Some(doc), Some(p) -> f(session, doc, p, newName)
-                   | _ -> Result.Error("the document is not open")
+                   | _ -> Error("the document is not open")
 
                  edit
                  |> Stdlib.Result.map(Write.workspaceEdit)

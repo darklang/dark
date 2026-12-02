@@ -7,14 +7,19 @@ type Json = Stdlib.AltJson.Json
 
 type Analysis =
   { parsed: Option<WrittenTypes.ParsedFile>
+
     diagnostics: List<Lsp.Diagnostic>
+
     /// The type the checker gave each `let` and lambda parameter, and where to show it: just
     /// after the name.
     typeHints: List<(Parser.Point * String)>
+
     /// The declarations the document lowers to, and the checker's report on each, for the next
     /// analysis to keep where a declaration's hash did not change.
     ops: List<ProgramTypes.PackageOp>
+
     checked: List<AtRestTypeChecker.ItemReport>
+
     /// For a store function's document: the values its newest run gave each call.
     live: Option<Lens.Live> }
 
@@ -40,7 +45,7 @@ let diagnostic(
   message: String)
   : Lsp.Diagnostic =
   Lsp.Diagnostic
-    { range = range(r), severity = severity, code = code, message = message, data = Option.None }
+    { range = range(r), severity = severity, code = code, message = message, data = None }
 
 
 // --- the checker's findings, placed on the items they are about ---
@@ -62,8 +67,8 @@ let rangesIn(
     m.declarations
     |> Stdlib.List.filterMap(fun d ->
       match d with
-      | SubModule(sub) -> Option.Some(rangesIn(sub, pick))
-      | _ -> Option.None)
+      | SubModule(sub) -> Some(rangesIn(sub, pick))
+      | _ -> None)
     |> Stdlib.List.flatten
 
   Stdlib.List.concat(direct, nested)
@@ -71,20 +76,20 @@ let rangesIn(
 
 let fnRange(d: WrittenTypes.ModuleDeclaration.Declaration): Option<Parser.Range> =
   match d with
-  | Function(f) -> Option.Some(WrittenTypes.Expr.range(f.body))
-  | _ -> Option.None
+  | Function(f) -> Some(WrittenTypes.Expr.range(f.body))
+  | _ -> None
 
 
 let valueRange(d: WrittenTypes.ModuleDeclaration.Declaration): Option<Parser.Range> =
   match d with
-  | Value(v) -> Option.Some(WrittenTypes.Expr.range(v.body))
-  | _ -> Option.None
+  | Value(v) -> Some(WrittenTypes.Expr.range(v.body))
+  | _ -> None
 
 
 let typeRange(d: WrittenTypes.ModuleDeclaration.Declaration): Option<Parser.Range> =
   match d with
-  | Type(t) -> Option.Some(t.range)
-  | _ -> Option.None
+  | Type(t) -> Some(t.range)
+  | _ -> None
 
 
 /// The written declarations and their lowered forms pair up in order, kind by kind.
@@ -170,12 +175,12 @@ let issueDiagnostic(
     diagnostic(
       severity,
       r,
-      Option.Some(AtRestTypeChecker.issueCodeToString(issue.code)),
+      Some(AtRestTypeChecker.issueCodeToString(issue.code)),
       AtRestTypeChecker.issueToString(issue))
 
   match issue.context with
   | UncoveredPattern(Some(missing)) ->
-    { d with data = Option.Some(Json.Object([ ("missing", Json.String(missing)) ])) }
+    { d with data = Some(Json.Object([ ("missing", Json.String(missing)) ])) }
   | _ -> d
 
 
@@ -231,7 +236,7 @@ let typeText(branchId: Uuid, t: AtRestTypeChecker.StaticType): Option<String> =
          |> Stdlib.Option.map(fun l -> l.name)),
       t)
 
-  if Stdlib.String.contains(text, "'") then Option.None else Option.Some(text)
+  if Stdlib.String.contains(text, "'") then None else Some(text)
 
 
 /// The checker's binding types placed on the written names. The two sides list a body's locals in
@@ -282,10 +287,10 @@ let typeHints(
 
 let hashOf(op: ProgramTypes.PackageOp): Option<ProgramTypes.Hash> =
   match op with
-  | AddType(t) -> Option.Some(t.hash)
-  | AddValue(v) -> Option.Some(v.hash)
-  | AddFn(f) -> Option.Some(f.hash)
-  | _ -> Option.None
+  | AddType(t) -> Some(t.hash)
+  | AddValue(v) -> Some(v.hash)
+  | AddFn(f) -> Some(f.hash)
+  | _ -> None
 
 
 /// The checker's report on <param ops>. A declaration's hash covers its body and every name it
@@ -331,7 +336,7 @@ let check(
 
   let report =
     AtRestTypeChecker.guarded(
-      (fun o -> AtRestTypeChecker.Run.checkPackageOpsFrom(pool, Option.None, branchId, o)),
+      (fun o -> AtRestTypeChecker.Run.checkPackageOpsFrom(pool, None, branchId, o)),
       fresh)
 
   let keptReports =
@@ -352,13 +357,13 @@ let check(
 /// fails.
 let live(branchId: Uuid, doc: Document): Option<Lens.Live> =
   match Names.storeFn(doc.uri) with
-  | None -> Option.None
+  | None -> None
   | Some(loc) ->
     match Builtin.applicableTryApply((fun text -> Lens.live(branchId, loc, text)), doc.text) with
     | Ok(live) -> live
     | Error(e) ->
       Lsp.log($"live values for {doc.uri} failed: {e}")
-      Option.None
+      None
 
 
 /// Parse, resolve and check the document, with names resolved from where it is.
@@ -371,12 +376,11 @@ let analyse(session: Session, doc: Document): Analysis =
   let ctx = Names.context(branchId, doc.uri)
   let (parsed, syntax) = Parser.Parse.parse(Parser.FileKind.Script, doc.text)
   let syntaxDiagnostics =
-    Stdlib.List.map(syntax, fun((r, message)) ->
-      diagnostic(Lsp.Severity.Error, r, Option.None, message))
+    Stdlib.List.map(syntax, fun((r, message)) -> diagnostic(Lsp.Severity.Error, r, None, message))
 
   let empty =
     Analysis
-      { parsed = Option.None
+      { parsed = None
         diagnostics = syntaxDiagnostics
         typeHints = []
         ops = []
@@ -402,18 +406,18 @@ let analyse(session: Session, doc: Document): Analysis =
           diagnostic(
             Lsp.Severity.Warning,
             r,
-            Option.None,
+            None,
             PrettyPrinter.ProgramTypes.NameResolutionError.error(name, err)))
 
       { empty with
-          parsed = Option.Some(file)
+          parsed = Some(file)
           diagnostics =
             Stdlib.List.flatten(
               [ syntaxDiagnostics, names, checkerDiagnostics(sf.range, srcs, report) ])
           typeHints = typeHints(branchId, file, srcs, report)
           ops = ops
           checked = report.items }
-    | _ -> { empty with parsed = Option.Some(file) }
+    | _ -> { empty with parsed = Some(file) }
 
 
 /// The document's parse: the analysis's, or a fresh one while typing has not paused.

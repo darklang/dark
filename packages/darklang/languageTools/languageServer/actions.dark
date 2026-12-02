@@ -150,9 +150,9 @@ let addCase(
 
   let chosen =
     match around, matches with
-    | Some(m), _ -> Option.Some(m)
-    | None, [only] -> Option.Some(only)
-    | _ -> Option.None
+    | Some(m), _ -> Some(m)
+    | None, [only] -> Some(only)
+    | _ -> None
 
   match chosen with
   | Some(EMatch(_, _, cases, _, _)) ->

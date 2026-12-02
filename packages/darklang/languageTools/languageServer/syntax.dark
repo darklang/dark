@@ -49,8 +49,8 @@ let children(n: Node): List<Node> =
       segments
       |> Stdlib.List.filterMap(fun s ->
         match s with
-        | StringInterpolation(_, inner, _, _) -> Option.Some(Node.E(inner))
-        | StringText(_, _) -> Option.None)
+        | StringInterpolation(_, inner, _, _) -> Some(Node.E(inner))
+        | StringText(_, _) -> None)
     | EList(_, items, _, _) -> items |> Stdlib.List.map(fun((item, _)) -> Node.E(item))
     | EDict(_, entries, _, _, _) ->
       entries
@@ -103,8 +103,8 @@ let fnBody(f: WrittenTypes.FnDeclaration.FnDeclaration): Body =
     f.parameters
     |> Stdlib.List.filterMap(fun p ->
       match p with
-      | Normal(p) -> Option.Some((p.name.name, p.name.range))
-      | Unit(_) -> Option.None)
+      | Normal(p) -> Some((p.name.name, p.name.range))
+      | Unit(_) -> None)
 
   Body { range = f.range, params = params, body = f.body }
 
@@ -287,13 +287,13 @@ let localAt(
   : Option<(Range * List<Occurrence>)> =
   // A local never leaves its declaration, so only the one around the position is walked.
   match bodies(file) |> Stdlib.List.findFirst(fun b -> contains(b.range, line, character)) with
-  | None -> Option.None
+  | None -> None
   | Some(b) ->
     let (env, bound) = bind([], b.params)
     let all = Stdlib.List.concat(bound, walk(env, Node.E(b.body)))
     match Stdlib.List.findFirst(all, fun o -> contains(o.range, line, character)) with
-    | None -> Option.None
-    | Some(o) -> Option.Some((o.binding, Stdlib.List.filter(all, fun x -> x.binding == o.binding)))
+    | None -> None
+    | Some(o) -> Some((o.binding, Stdlib.List.filter(all, fun x -> x.binding == o.binding)))
 
 
 /// The locals in scope at <param line>:<param character> inside <param n>, nearest first.
@@ -554,12 +554,12 @@ let commentFolds(text: String): List<Fold> =
     |> Stdlib.String.splitOnNewline
     |> Stdlib.List.indexedMap(fun(i, l) ->
       (i, Stdlib.String.startsWith(Stdlib.String.trimStart(l), "//")))
-    |> Stdlib.List.fold(([], Option.None), fun((folds, current), (i, isComment)) ->
+    |> Stdlib.List.fold(([], None), fun((folds, current), (i, isComment)) ->
       match current, isComment with
-      | None, true -> (folds, Option.Some((i, i)))
-      | Some((start, _)), true -> (folds, Option.Some((start, i)))
-      | Some((start, last)), false -> (Stdlib.List.append(folds, (start, last)), Option.None)
-      | None, false -> (folds, Option.None))
+      | None, true -> (folds, Some((i, i)))
+      | Some((start, _)), true -> (folds, Some((start, i)))
+      | Some((start, last)), false -> (Stdlib.List.append(folds, (start, last)), None)
+      | None, false -> (folds, None))
 
   let runs =
     match current with

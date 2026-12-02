@@ -34,6 +34,7 @@ type State =
     /// findings these do not affect the verdict: they are what the caller asked the
     /// check FOR, when that caller is save-time resolution rather than a person.
     resolutions: List<Model.Resolution>
+
     /// Each local and the type it was bound with, most recent first (`Bound`).
     bound: List<(Int64 * String * Model.Ty)> }
 

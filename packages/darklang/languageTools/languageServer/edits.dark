@@ -26,18 +26,18 @@ let save(branchId: Uuid, uri: String, text: String): Json =
   let outcome =
     match Names.parseUri(uri) with
     | Some(Item(loc, _)) ->
-      Option.Some(
+      Some(
         quietly(fun () ->
           Cli.Packages.ModuleCommand.saveEdit(state, Cli.Packages.Edit.moduleArgFor(loc), text)))
     | Some(Module(path)) ->
-      Option.Some(
+      Some(
         quietly(fun () ->
           Cli.Packages.ModuleCommand.save(
             state,
             "/" + Stdlib.String.join(path, "."),
             text,
             Cli.Packages.ModuleCommand.SaveMode.Module)))
-    | None -> Option.None
+    | None -> None
 
   match outcome with
   | Some((saved, said)) ->
@@ -117,13 +117,13 @@ let renameItem(
   let old = Names.itemLocation(item)
   let renamed = { old with name = newName }
   if Stdlib.Bool.not(isIdentifier(newName)) then
-    Result.Error($"{newName} is not a name")
+    Error($"{newName} is not a name")
   else
     match Cli.Packages.Rename.referenceAt(branchId, renamed) with
-    | Some(_) -> Result.Error($"{Live.entryName(renamed)} already names something")
+    | Some(_) -> Error($"{Live.entryName(renamed)} already names something")
     | None ->
       match Cli.Packages.Rename.referenceAt(branchId, old) with
-      | None -> Result.Error($"nothing is named {Live.entryName(old)}")
+      | None -> Error($"nothing is named {Live.entryName(old)}")
       | Some(reference) ->
         let inDocs =
           openDocs
@@ -137,8 +137,8 @@ let renameItem(
         match SCM.PackageOps.add(
                 branchId,
                 Cli.Packages.Rename.ops(branchId, old, renamed, reference)) with
-        | Ok(_) -> Result.Ok(Lsp.WorkspaceEdit { changes = inDocs })
-        | Error(e) -> Result.Error($"could not rename: {e}")
+        | Ok(_) -> Ok(Lsp.WorkspaceEdit { changes = inDocs })
+        | Error(e) -> Error($"could not rename: {e}")
 
 
 /// A local within its document, or a package item store-wide.
@@ -151,16 +151,16 @@ let rename(
   match Analysis.localAt(doc, at) with
   | Some((_, occurrences)) ->
     if isIdentifier(newName) then
-      Result.Ok(
+      Ok(
         Lsp.WorkspaceEdit
           { changes =
               [ (doc.uri, Stdlib.List.map(occurrences, fun o -> textEdit(o.range, newName))) ] })
     else
-      Result.Error($"{newName} is not a name")
+      Error($"{newName} is not a name")
   | None ->
     match Names.itemAt(session, doc, at) with
     | Some(item) -> renameItem(session.state.branchId, item, newName, Names.openDocs(session))
-    | None -> Result.Error("there is no name here to rename")
+    | None -> Error("there is no name here to rename")
 
 
 /// Where a rename would apply: the local or the name under the cursor, the last segment of a
@@ -175,11 +175,11 @@ let prepareRename(session: Session, doc: Document, at: Lsp.Position): Option<Lsp
     match Names.itemAt(session, doc, at), Names.at(doc.text, at.line, at.character) with
     | Some(item), Some(name) ->
       let short = (Names.itemLocation(item)).name
-      if Stdlib.List.last(name.parts) == Option.Some(short) then
-        Option.Some(
+      if Stdlib.List.last(name.parts) == Some(short) then
+        Some(
           Lsp.Range
             { start = Lsp.Position { line = at.line, character = name.end - Lsp.Text.width(short) }
               end = Lsp.Position { line = at.line, character = name.end } })
       else
-        Option.None
-    | _ -> Option.None
+        None
+    | _ -> None

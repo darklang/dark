@@ -49,9 +49,13 @@ type Severity =
 
 type Diagnostic =
   { range: Range
+
     severity: Severity
+
     code: Option<String>
+
     message: String
+
     /// Kept by the editor and sent back with a code action request.
     data: Option<Json> }
 
@@ -75,16 +79,24 @@ type CompletionKind =
 
 type CompletionItem =
   { label: String
+
     kind: CompletionKind
+
     /// Beside the label, the parameters say.
     detail: Option<String>
+
     /// After the detail, dimmer: a return type.
     description: Option<String>
+
     sortText: Option<String>
+
     /// Inserted instead of the label, with `${1:name}` placeholders.
     snippet: Option<String>
+
     documentation: Option<String>
+
     command: Option<Command>
+
     /// Kept by the editor and sent back to resolve the item.
     data: Json }
 
@@ -92,6 +104,7 @@ type CompletionItem =
 type ParameterInformation =
   { /// [start, end) of the parameter in the signature's label, in UTF-16 units.
     label: (Int64 * Int64)
+
     documentation: Option<String> }
 
 
@@ -163,10 +176,14 @@ type CodeLens =
 
 type CodeAction =
   { title: String
+
     /// `quickfix`, `refactor`, ...
     kind: String
+
     diagnostics: List<Diagnostic>
+
     preferred: Bool
+
     edit: WorkspaceEdit }
 
 
@@ -188,12 +205,12 @@ let completion(label: String, kind: CompletionKind): CompletionItem =
   CompletionItem
     { label = label
       kind = kind
-      detail = Option.None
-      description = Option.None
-      sortText = Option.None
-      snippet = Option.None
-      documentation = Option.None
-      command = Option.None
+      detail = None
+      description = None
+      sortText = None
+      snippet = None
+      documentation = None
+      command = None
       data = Json.Null }
 
 
@@ -201,30 +218,30 @@ let completion(label: String, kind: CompletionKind): CompletionItem =
 module Read =
   let at(json: Json, path: List<String>): Option<Json> =
     match path with
-    | [] -> Option.Some(json)
+    | [] -> Some(json)
     | [key, ...rest] ->
       match json with
       | Object(fields) ->
         Stdlib.AltJson.Helpers.getValue(key, fields) |> Stdlib.Option.andThen(fun j -> at(j, rest))
-      | _ -> Option.None
+      | _ -> None
 
 
   let string(json: Json, path: List<String>): Option<String> =
     match at(json, path) with
-    | Some(String(s)) -> Option.Some(s)
-    | _ -> Option.None
+    | Some(String(s)) -> Some(s)
+    | _ -> None
 
 
   let int(json: Json, path: List<String>): Option<Int64> =
     match at(json, path) with
-    | Some(Integer(n)) -> Option.Some(n)
-    | _ -> Option.None
+    | Some(Integer(n)) -> Some(n)
+    | _ -> None
 
 
   let bool(json: Json, path: List<String>): Option<Bool> =
     match at(json, path) with
-    | Some(Bool(b)) -> Option.Some(b)
-    | _ -> Option.None
+    | Some(Bool(b)) -> Some(b)
+    | _ -> None
 
 
   let list(json: Json, path: List<String>): List<Json> =
@@ -235,15 +252,15 @@ module Read =
 
   let position(json: Json): Option<Position> =
     match int(json, [ "line" ]), int(json, [ "character" ]) with
-    | Some(line), Some(character) -> Option.Some(Position { line = line, character = character })
-    | _ -> Option.None
+    | Some(line), Some(character) -> Some(Position { line = line, character = character })
+    | _ -> None
 
 
   let range(json: Json): Option<Range> =
     match at(json, [ "start" ]) |> Stdlib.Option.andThen(position), at(json, [ "end" ])
           |> Stdlib.Option.andThen(position) with
-    | Some(s), Some(e) -> Option.Some(Range { start = s, end = e })
-    | _ -> Option.None
+    | Some(s), Some(e) -> Some(Range { start = s, end = e })
+    | _ -> None
 
 
   let severity(n: Int64): Severity =

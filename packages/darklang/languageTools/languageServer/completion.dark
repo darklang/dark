@@ -35,10 +35,7 @@ let typed(before: String): (List<String> * String) =
     |> Stdlib.Result.withDefault([])
     |> Stdlib.List.last
     |> Stdlib.Option.andThen(fun m ->
-      if m.range.end == Lsp.Text.width(before) then
-        Option.Some(m.text)
-      else
-        Option.None)
+      if m.range.end == Lsp.Text.width(before) then Some(m.text) else None)
 
   match atEnd
         |> Stdlib.Option.map(fun t -> Stdlib.String.split(t, "."))
@@ -48,7 +45,7 @@ let typed(before: String): (List<String> * String) =
 
 
 let item(label: String, kind: Lsp.CompletionKind, sort: String, data: Json): Lsp.CompletionItem =
-  { Lsp.completion(label, kind) with sortText = Option.Some(sort + label), data = data }
+  { Lsp.completion(label, kind) with sortText = Some(sort + label), data = data }
 
 
 let snippetParam(i: Int64, name: String): String =
@@ -78,11 +75,11 @@ let fnItem(
       |> Stdlib.String.join(", ")
 
     { plain with
-        detail = Option.Some("(" + Stdlib.String.join(params, ", ") + ")")
-        description = Option.Some(PrettyPrinter.ProgramTypes.typeReference(ctx, fn.returnType))
-        snippet = Option.Some(loc.name + "(" + snippet + ")")
+        detail = Some("(" + Stdlib.String.join(params, ", ") + ")")
+        description = Some(PrettyPrinter.ProgramTypes.typeReference(ctx, fn.returnType))
+        snippet = Some(loc.name + "(" + snippet + ")")
         command =
-          Option.Some(
+          Some(
             Lsp.Command
               { title = "", command = "editor.action.triggerParameterHints", arguments = [] }) }
 
@@ -165,7 +162,7 @@ let candidates(ctx: NameResolver.NRContext, modules: List<String>): List<List<St
   NameResolver.namesToTry(
     ctx.owner,
     ctx.currentModule,
-    NameResolver.GenericName { modules = modules, name = "x", version = 0s32 })
+    NameResolver.GenericName { modules = modules, name = "x", version = 0 })
   |> Stdlib.List.map(fun n -> n.modules)
   |> Stdlib.List.unique
 
@@ -179,11 +176,11 @@ let declared(file: Option<WrittenTypes.ParsedFile>): List<Lsp.CompletionItem> =
       Syntax.declarations(file)
       |> Stdlib.List.filterMap(fun d ->
         match d with
-        | Function(f) -> Option.Some((f.name.name, Lsp.CompletionKind.Function))
-        | Value(v) -> Option.Some((v.name.name, Lsp.CompletionKind.Constant))
-        | Type(t) -> Option.Some((t.name.name, Lsp.CompletionKind.Struct))
-        | SubModule(m) -> Option.Some((Stdlib.Tuple2.second(m.name), Lsp.CompletionKind.Module))
-        | _ -> Option.None)
+        | Function(f) -> Some((f.name.name, Lsp.CompletionKind.Function))
+        | Value(v) -> Some((v.name.name, Lsp.CompletionKind.Constant))
+        | Type(t) -> Some((t.name.name, Lsp.CompletionKind.Struct))
+        | SubModule(m) -> Some((Stdlib.Tuple2.second(m.name), Lsp.CompletionKind.Module))
+        | _ -> None)
 
   names |> Stdlib.List.map(fun((name, kind)) -> item(name, kind, "1", Json.Null))
 
@@ -244,11 +241,11 @@ let resolve(session: Session, completion: Lsp.CompletionItem): Lsp.CompletionIte
       let parts = Stdlib.List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ])
       Names.resolve(Names.context(branchId, ""), parts)
       |> Stdlib.Option.andThen(fun found ->
-        if Names.itemKind(found) == kind then Option.Some(found) else Option.None)
-    | _ -> Option.None
+        if Names.itemKind(found) == kind then Some(found) else None)
+    | _ -> None
 
   match found with
-  | Some(found) -> { completion with documentation = Option.Some(Hover.describe(branchId, found)) }
+  | Some(found) -> { completion with documentation = Some(Hover.describe(branchId, found)) }
   | None -> completion
 
 
@@ -268,12 +265,12 @@ let callAt(before: String): Option<(String * Int64 * Bool)> =
 
 let callIn(chars: List<Char>, depth: Int64, commas: Int64): Option<(String * Int64 * Bool)> =
   match chars with
-  | [] -> Option.None
+  | [] -> None
   | [c, ...rest] ->
     match Stdlib.String.fromChar(c) with
     | "\"" -> inString(rest, depth, commas)
     | ")" | "]" | "}" -> callIn(rest, depth + 1, commas)
-    | "[" | "{" -> if depth == 0 then Option.None else callIn(rest, depth - 1, commas)
+    | "[" | "{" -> if depth == 0 then None else callIn(rest, depth - 1, commas)
     | "(" ->
       if depth > 0 then
         callIn(rest, depth - 1, commas)
@@ -285,13 +282,13 @@ let callIn(chars: List<Char>, depth: Int64, commas: Int64): Option<(String * Int
 
         let (modules, name) = typed(before)
         if name == "" then
-          Option.None
+          None
         else
           let full = Stdlib.String.join(Stdlib.List.append(modules, name), ".")
           let prior =
             Stdlib.String.dropLast(before, Stdlib.String.length(full)) |> Stdlib.String.trimEnd
 
-          Option.Some((full, commas, Stdlib.String.endsWith(prior, "|>")))
+          Some((full, commas, Stdlib.String.endsWith(prior, "|>")))
     | "," -> callIn(rest, depth, if depth == 0 then commas + 1 else commas)
     | _ -> callIn(rest, depth, commas)
 
@@ -299,7 +296,7 @@ let callIn(chars: List<Char>, depth: Int64, commas: Int64): Option<(String * Int
 /// Inside a string, read backwards: skip to its opening quote.
 let inString(chars: List<Char>, depth: Int64, commas: Int64): Option<(String * Int64 * Bool)> =
   match chars with
-  | [] -> Option.None
+  | [] -> None
   | [c, ...rest] ->
     if Stdlib.String.fromChar(c) == "\"" then
       callIn(rest, depth, commas)
@@ -310,7 +307,7 @@ let inString(chars: List<Char>, depth: Int64, commas: Int64): Option<(String * I
 let signature(session: Session, doc: Document, at: Lsp.Position): Option<Lsp.Signature> =
   let ctx = Names.context(session.state.branchId, doc.uri)
   match callAt(Lsp.Text.before(doc.text, at, 30)) with
-  | None -> Option.None
+  | None -> None
   | Some((name, commas, piped)) ->
     match Names.resolve(ctx, Stdlib.String.split(name, ".")) with
     | Some(Fn(found)) ->
@@ -334,12 +331,9 @@ let signature(session: Session, doc: Document, at: Lsp.Position): Option<Lsp.Sig
           (Stdlib.List.append(acc, (at, at + w)), at + w + 2))
 
       let docOf(description: String): Option<String> =
-        if description == "" then
-          Option.None
-        else
-          Option.Some(Hover.markdownOfDoc(description))
+        if description == "" then None else Some(Hover.markdownOfDoc(description))
 
-      Option.Some(
+      Some(
         Lsp.Signature
           { label =
               prefix
@@ -352,4 +346,4 @@ let signature(session: Session, doc: Document, at: Lsp.Position): Option<Lsp.Sig
               |> Stdlib.List.map(fun((span, p)) ->
                 Lsp.ParameterInformation { label = span, documentation = docOf(p.description) })
             activeParameter = if piped then commas + 1 else commas })
-    | _ -> Option.None
+    | _ -> None

@@ -382,6 +382,7 @@ type ItemReport =
     /// item at a time, and a resolution is only meaningful against the node ids of the
     /// item it came from.
     resolutions: List<Model.Resolution>
+
     /// The type each local in this item was bound with: what an editor shows beside a `let`
     /// or a lambda parameter. In the order the checker met them.
     bindings: List<Binding> }

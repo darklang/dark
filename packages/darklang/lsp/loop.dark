@@ -15,12 +15,18 @@ type Answer = Result<Result<Json, JsonRpc.Error>, String>
 
 type Loop<'s, 'a> =
   { session: Session<'s, 'a>
+
     reader: JsonRpc.Framing.Reader
+
     watch: LanguageTools.Live.Watch
+
     methods: Dict<String, Method<'s, 'a>>
+
     inFlight: List<(JsonRpc.Id * Stdlib.Exec.Handle<Answer>)>
+
     /// `shutdown` came; only `exit` is answered now.
     shuttingDown: Bool
+
     /// `exit` came, or stdin ended: the exit code to stop with.
     stopped: Option<Int64> }
 
@@ -71,7 +77,7 @@ let start(server: Server<'s, 'a>): Loop<'s, 'a> =
         |> Stdlib.Dict.fromList
       inFlight = []
       shuttingDown = false
-      stopped = Option.None }
+      stopped = None }
 
 
 let send(message: JsonRpc.Message): Unit =
@@ -79,7 +85,7 @@ let send(message: JsonRpc.Message): Unit =
 
 
 let reply(id: JsonRpc.Id, result: Result<Json, JsonRpc.Error>): Unit =
-  send(JsonRpc.Message.Response(Option.Some(id), result))
+  send(JsonRpc.Message.Response(Some(id), result))
 
 
 let turn(server: Server<'s, 'a>, loop: Loop<'s, 'a>): Int64 =
@@ -134,7 +140,7 @@ let wake(server: Server<'s, 'a>, loop: Loop<'s, 'a>): Loop<'s, 'a> =
     | None -> loop
   | StdinClosed ->
     log("stdin closed; stopping")
-    { loop with stopped = Option.Some(if loop.shuttingDown then 0 else 1) }
+    { loop with stopped = Some(if loop.shuttingDown then 0 else 1) }
   | ExecDone(done) -> answered(loop, done)
   | Timer ->
     if analysing then
@@ -176,12 +182,12 @@ let analysePending(server: Server<'s, 'a>, loop: Loop<'s, 'a>): Loop<'s, 'a> =
               [ Diagnostic
                   { range = Range { start = start, end = start }
                     severity = Severity.Error
-                    code = Option.None
+                    code = None
                     message = $"The analysis failed: {e}"
-                    data = Option.None } ])
+                    data = None } ])
 
-        publish(server.name, doc.uri, Option.Some(doc.version), diagnostics)
-        { doc with analysis = analysis, previous = Option.None }
+        publish(server.name, doc.uri, Some(doc.version), diagnostics)
+        { doc with analysis = analysis, previous = None }
       | _ -> doc)
 
     { loop with session = { session with documents = documents } }
@@ -214,9 +220,9 @@ let setDocument(loop: Loop<'s, 'a>, uri: String, version: Int64, text: String): 
     match Stdlib.Dict.get(loop.session.documents, uri) with
     | Some(doc) ->
       match doc.analysis with
-      | Ready(a) -> Option.Some(a)
+      | Ready(a) -> Some(a)
       | _ -> doc.previous
-    | None -> Option.None
+    | None -> None
 
   let doc =
     Document
@@ -268,7 +274,7 @@ let synced(server: Server<'s, 'a>, loop: Loop<'s, 'a>, method: String, params: J
     | _ -> loop
   | "textDocument/didClose" ->
     // An empty list clears the closed document's squiggles.
-    publish(server.name, uri, Option.None, [])
+    publish(server.name, uri, None, [])
     { loop with
         session =
           { loop.session with documents = Stdlib.Dict.remove(loop.session.documents, uri) } }
@@ -302,17 +308,14 @@ let request(
   params: Json)
   : Loop<'s, 'a> =
   if loop.shuttingDown then
-    reply(
-      id,
-      Result.Error(JsonRpc.error(JsonRpc.Code.invalidRequest, "the server is shutting down")))
-
+    reply(id, Error(JsonRpc.error(JsonRpc.Code.invalidRequest, "the server is shutting down")))
     loop
   else
     match method with
     | "initialize" ->
       reply(
         id,
-        Result.Ok(
+        Ok(
           Json.Object(
             [ ("capabilities", capabilities(Stdlib.Dict.values(loop.methods)))
               ("serverInfo", Json.Object([ ("name", Json.String(server.name)) ])) ])))
@@ -320,15 +323,12 @@ let request(
       let client = Read.at(params, [ "capabilities" ]) |> Stdlib.Option.withDefault(Json.Null)
       { loop with session = { loop.session with client = client } }
     | "shutdown" ->
-      reply(id, Result.Ok(Json.Null))
+      reply(id, Ok(Json.Null))
       { loop with shuttingDown = true }
     | _ ->
       match Stdlib.Dict.get(loop.methods, method) with
       | None ->
-        reply(
-          id,
-          Result.Error(JsonRpc.error(JsonRpc.Code.methodNotFound, $"{method} is not supported")))
-
+        reply(id, Error(JsonRpc.error(JsonRpc.Code.methodNotFound, $"{method} is not supported")))
         loop
       | Some(m) ->
         let session = loop.session
@@ -348,7 +348,7 @@ let finish(id: JsonRpc.Id, answer: Answer): Unit =
   | Ok(result) -> reply(id, result)
   | Error(e) ->
     log($"a request failed: {e}")
-    reply(id, Result.Error(JsonRpc.error(JsonRpc.Code.internalError, e)))
+    reply(id, Error(JsonRpc.error(JsonRpc.Code.internalError, e)))
 
 
 /// A request answered beside the loop has its answer.
@@ -366,7 +366,7 @@ let cancel(loop: Loop<'s, 'a>, id: JsonRpc.Id): Loop<'s, 'a> =
   | None -> loop
   | Some((_, handle)) ->
     let _ = Stdlib.Exec.cancel(handle)
-    reply(id, Result.Error(JsonRpc.error(Code.requestCancelled, "cancelled")))
+    reply(id, Error(JsonRpc.error(Code.requestCancelled, "cancelled")))
     { loop with inFlight = Stdlib.List.filter(loop.inFlight, fun((i, _)) -> i != id) }
 
 
@@ -377,7 +377,7 @@ let notification(
   params: Json)
   : Loop<'s, 'a> =
   match method with
-  | "exit" -> { loop with stopped = Option.Some(if loop.shuttingDown then 0 else 1) }
+  | "exit" -> { loop with stopped = Some(if loop.shuttingDown then 0 else 1) }
   | "$/cancelRequest" ->
     match Read.at(params, [ "id" ]) |> Stdlib.Option.andThen(JsonRpc.idOfJson) with
     | Some(id) -> cancel(loop, id)

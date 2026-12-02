@@ -15,7 +15,7 @@ let read(branchId: Uuid, params: Json): Json =
     | Some([uri, traceId]) ->
       Names.storeFn(uri)
       |> Stdlib.Option.andThen(fun loc -> Lens.traceDocument(branchId, loc, traceId))
-    | _ -> Option.None
+    | _ -> None
 
   match text with
   | Some(text) -> Json.String(text)
@@ -27,8 +27,8 @@ let tree(branchId: Uuid, params: Json): Json =
     Lsp.Read.list(params, [ "path" ])
     |> Stdlib.List.filterMap(fun s ->
       match s with
-      | String(s) -> Option.Some(s)
-      | _ -> Option.None)
+      | String(s) -> Some(s)
+      | _ -> None)
 
   Tree.children(branchId, path)
 
@@ -55,8 +55,8 @@ let methods(): List<Lsp.Method<State, Analysis.Analysis>> =
     : Lsp.Method<State, Analysis.Analysis> =
     Lsp.Method
       { name = name
-        capability = Option.None
-        answer = (fun(session, params) -> Result.Ok(answer(session.state.branchId, params)))
+        capability = None
+        answer = (fun(session, params) -> Ok(answer(session.state.branchId, params)))
         writes = writes }
 
   [ method("dark/fs/read", false, read)

@@ -27,22 +27,22 @@ val legend =
 
 let index(t: TokenType): Option<Int64> =
   match t with
-  | Symbol -> Option.None
-  | Keyword -> Option.Some(0)
-  | ModuleName -> Option.Some(1)
-  | TypeName -> Option.Some(2)
-  | Operator -> Option.Some(3)
-  | String -> Option.Some(4)
-  | Number -> Option.Some(5)
-  | ParameterName -> Option.Some(6)
-  | VariableName -> Option.Some(7)
-  | FunctionName -> Option.Some(8)
-  | Comment -> Option.Some(9)
-  | TypeParameter -> Option.Some(10)
-  | EnumMember -> Option.Some(11)
-  | Property -> Option.Some(12)
-  | Method -> Option.Some(13)
-  | RegularExpression -> Option.Some(14)
+  | Symbol -> None
+  | Keyword -> Some(0)
+  | ModuleName -> Some(1)
+  | TypeName -> Some(2)
+  | Operator -> Some(3)
+  | String -> Some(4)
+  | Number -> Some(5)
+  | ParameterName -> Some(6)
+  | VariableName -> Some(7)
+  | FunctionName -> Some(8)
+  | Comment -> Some(9)
+  | TypeParameter -> Some(10)
+  | EnumMember -> Some(11)
+  | Property -> Some(12)
+  | Method -> Some(13)
+  | RegularExpression -> Some(14)
 
 
 /// One token on one line. A token over several lines, a multi-line string, becomes one per line.

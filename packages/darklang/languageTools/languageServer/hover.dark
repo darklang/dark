@@ -115,7 +115,7 @@ let describe(branchId: Uuid, item: Names.Item): String =
 
 
 let markdown(value: String, r: Parser.Range): Lsp.Hover =
-  Lsp.Hover { markdown = value, range = Option.Some(Analysis.range(r)) }
+  Lsp.Hover { markdown = value, range = Some(Analysis.range(r)) }
 
 
 /// The built-in types, and where their functions are.
@@ -177,22 +177,10 @@ let describeDeclared(text: String, file: WrittenTypes.ParsedFile, name: String):
   Syntax.declarations(file)
   |> Stdlib.List.filterMap(fun d ->
     match d with
-    | Function(f) ->
-      if f.name.name == name then
-        Option.Some((f.range, f.description))
-      else
-        Option.None
-    | Value(v) ->
-      if v.name.name == name then
-        Option.Some((v.range, v.description))
-      else
-        Option.None
-    | Type(t) ->
-      if t.name.name == name then
-        Option.Some((t.range, t.description))
-      else
-        Option.None
-    | _ -> Option.None)
+    | Function(f) -> if f.name.name == name then Some((f.range, f.description)) else None
+    | Value(v) -> if v.name.name == name then Some((v.range, v.description)) else None
+    | Type(t) -> if t.name.name == name then Some((t.range, t.description)) else None
+    | _ -> None)
   |> Stdlib.List.head
   |> Stdlib.Option.map(fun((r, description)) ->
     let first = Names.lineOf(text, r.start.row) |> Stdlib.String.trimEnd
@@ -219,9 +207,9 @@ let describeModule(branchId: Uuid, path: List<String>): Option<String> =
         count(Stdlib.List.length(subs), "modules") ])
 
   match parts with
-  | [] -> Option.None
+  | [] -> None
   | _ ->
-    Option.Some(
+    Some(
       codeBlock("module " + Stdlib.String.join(path, "."))
       + "\n\n"
       + Stdlib.String.join(parts, ", "))
@@ -248,10 +236,10 @@ let hover(session: Session, doc: Document, at: Lsp.Position): Option<Lsp.Hover> 
         markdown(describeLocal(doc.text, f, binding), r)))
 
   match local with
-  | Some(found) -> Option.Some(found)
+  | Some(found) -> Some(found)
   | None ->
     match Names.at(doc.text, line, character) with
-    | None -> Option.None
+    | None -> None
     | Some(name) ->
       let r =
         Parser.Range
@@ -259,12 +247,12 @@ let hover(session: Session, doc: Document, at: Lsp.Position): Option<Lsp.Hover> 
             end_ = Parser.Point { row = line, column = name.end } }
 
       match Names.resolve(ctx, name.parts) with
-      | Some(item) -> Option.Some(markdown(describe(ctx.branchId, item), r))
+      | Some(item) -> Some(markdown(describe(ctx.branchId, item), r))
       | None ->
         let declared =
           match file, name.parts with
           | Some(f), [only] -> describeDeclared(doc.text, f, only)
-          | _ -> Option.None
+          | _ -> None
 
         let builtin =
           match name.parts with
@@ -272,7 +260,7 @@ let hover(session: Session, doc: Document, at: Lsp.Position): Option<Lsp.Hover> 
             builtinTypes
             |> Stdlib.List.findFirst(fun((n, _)) -> n == only)
             |> Stdlib.Option.map(fun((n, d)) -> codeBlock(n) + "\n\n" + d)
-          | _ -> Option.None
+          | _ -> None
 
         let modules() =
           let (owners, _, _, _, _, _, _) =
@@ -287,6 +275,6 @@ let hover(session: Session, doc: Document, at: Lsp.Position): Option<Lsp.Hover> 
           |> Stdlib.List.head
 
         match declared, builtin with
-        | Some(d), _ -> Option.Some(markdown(d, r))
-        | _, Some(b) -> Option.Some(markdown(b, r))
+        | Some(d), _ -> Some(markdown(d, r))
+        | _, Some(b) -> Some(markdown(b, r))
         | None, None -> modules() |> Stdlib.Option.map(fun m -> markdown(m, r))

@@ -33,7 +33,7 @@ let at(text: String, line: Int64, character: Int64): Option<NameAt> =
   let matches = namesOn(lineOf(text, line))
   match Stdlib.List.findFirst(matches, fun m ->
           m.range.start <= character && character <= m.range.end) with
-  | None -> Option.None
+  | None -> None
   | Some(m) ->
     // Keep the segments that start at or before the cursor.
     let segments = Stdlib.String.split(m.text, ".")
@@ -50,8 +50,7 @@ let at(text: String, line: Int64, character: Int64): Option<NameAt> =
       | Some((seg, pos)) -> pos + Stdlib.String.length(seg)
       | None -> m.range.end
 
-    Option.Some(
-      NameAt { parts = parts, whole = m.text, line = line, start = m.range.start, end = end })
+    Some(NameAt { parts = parts, whole = m.text, line = line, start = m.range.start, end = end })
 
 
 /// What a name can be bound to.
@@ -105,24 +104,24 @@ let moduleUri(path: List<String>): String =
 let parseUri(uri: String): Option<StoreDoc> =
   match Stdlib.String.stripPrefix(uri, "darkfs:/")
         |> Stdlib.Option.andThen(fun p -> Stdlib.String.stripSuffix(p, ".dark")) with
-  | None -> Option.None
+  | None -> None
   | Some(path) ->
     match Stdlib.String.splitLast(path, ".") with
     | None ->
       match Stdlib.String.split(path, "/") with
-      | [""] -> Option.None
-      | segments -> Option.Some(StoreDoc.Module(segments))
+      | [""] -> None
+      | segments -> Some(StoreDoc.Module(segments))
     | Some((path, ext)) ->
       match ProgramTypes.ItemKind.fromString(ext), Stdlib.String.split(path, "/") with
       | Some(kind), [owner, ...rest] ->
         match Stdlib.List.splitLast(rest) with
         | Some((modules, name)) ->
-          Option.Some(
+          Some(
             StoreDoc.Item(
               ProgramTypes.PackageLocation { owner = owner, modules = modules, name = name },
               kind))
-        | None -> Option.None
-      | _ -> Option.None
+        | None -> None
+      | _ -> None
 
 
 /// The module a store document's names resolve from, owner first. An impl is stored under its
@@ -159,8 +158,8 @@ let located(
   : Option<ProgramTypes.LocatedItem<'a>> =
   match location, entity with
   | Some(location), Some(entity) ->
-    Option.Some(ProgramTypes.LocatedItem { entity = entity, location = location })
-  | _ -> Option.None
+    Some(ProgramTypes.LocatedItem { entity = entity, location = location })
+  | _ -> None
 
 
 /// The package item <param parts> names, trying a function, then a type, a value and a trait,
@@ -175,8 +174,8 @@ let resolve(ctx: NameResolver.NRContext, parts: List<String>): Option<Item> =
       | Package(hash) ->
         located(r.location, PackageManager.Function.get(hash))
         |> Stdlib.Option.map(fun i -> Item.Fn(i))
-      | _ -> Option.None
-    | Error(_) -> Option.None
+      | _ -> None
+    | Error(_) -> None
 
   match fn with
   | Some(_) -> fn
@@ -194,7 +193,7 @@ let resolve(ctx: NameResolver.NRContext, parts: List<String>): Option<Item> =
         | Package(hash) ->
           located(r.location, PackageManager.Value.get(hash))
           |> Stdlib.Option.map(fun i -> Item.Value(i))
-        | _ -> Option.None
+        | _ -> None
       | Error(_) ->
         match (NameResolver.TraitName.resolve(ctx, name)).resolved with
         | Ok(r) ->
@@ -202,13 +201,13 @@ let resolve(ctx: NameResolver.NRContext, parts: List<String>): Option<Item> =
           | Package(hash) ->
             located(r.location, PackageManager.Trait.get(hash))
             |> Stdlib.Option.map(fun i -> Item.Trait(i))
-        | Error(_) -> Option.None
+        | Error(_) -> None
 
 
 /// The source of the store document at <param uri>, printed as `dark view --raw` prints it.
 let source(branchId: Uuid, uri: String): Option<String> =
   match parseUri(uri) with
-  | None -> Option.None
+  | None -> None
   | Some(Module(path)) -> Cli.Packages.View.moduleSource(branchId, path) |> Stdlib.Result.toOption
   | Some(Item(loc, kind)) ->
     Cli.Packages.View.moduleDecl(
@@ -221,8 +220,8 @@ let source(branchId: Uuid, uri: String): Option<String> =
 /// The store function a document shows, when it shows one.
 let storeFn(uri: String): Option<ProgramTypes.PackageLocation> =
   match parseUri(uri) with
-  | Some(Item(loc, Fn)) -> Option.Some(loc)
-  | _ -> Option.None
+  | Some(Item(loc, Fn)) -> Some(loc)
+  | _ -> None
 
 
 /// The package item named under <param at>.

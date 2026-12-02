@@ -21,7 +21,9 @@ type Error =
 type Message =
   /// Wants a `Response` with the same id.
   | Request(id: Id, method: String, params: Json)
+
   | Notification(method: String, params: Json)
+
   /// `id` is None only when the message it answers could not be read.
   | Response(id: Option<Id>, result: Result<Json, Error>)
 
@@ -40,7 +42,7 @@ module Code =
 
 
 let error(code: Int64, message: String): Error =
-  Error { code = code, message = message, data = Option.None }
+  Error { code = code, message = message, data = None }
 
 
 let idToJson(id: Id): Json =
@@ -51,9 +53,9 @@ let idToJson(id: Id): Json =
 
 let idOfJson(json: Json): Option<Id> =
   match json with
-  | Integer(n) -> Option.Some(Id.Number(n))
-  | String(s) -> Option.Some(Id.Text(s))
-  | _ -> Option.None
+  | Integer(n) -> Some(Id.Number(n))
+  | String(s) -> Some(Id.Text(s))
+  | _ -> None
 
 
 let toJson(message: Message): Json =
@@ -95,7 +97,7 @@ let format(message: Message): String =
 /// One message from its JSON, or the response that says why it is not one.
 let ofJson(json: Json): Result<Message, Message> =
   let invalid(id: Option<Id>, why: String): Result<Message, Message> =
-    Result.Error(Message.Response(id, Result.Error(error(Code.invalidRequest, why))))
+    Error(Message.Response(id, Error(error(Code.invalidRequest, why))))
 
   match json with
   | Object(fields) ->
@@ -103,15 +105,14 @@ let ofJson(json: Json): Result<Message, Message> =
     let params = get("params") |> Stdlib.Option.withDefault(Json.Null)
     let id = get("id") |> Stdlib.Option.andThen(idOfJson)
     match get("jsonrpc"), get("method"), get("id") with
-    | Some(String("2.0")), Some(String(method)), None ->
-      Result.Ok(Message.Notification(method, params))
+    | Some(String("2.0")), Some(String(method)), None -> Ok(Message.Notification(method, params))
     | Some(String("2.0")), Some(String(method)), Some(_) ->
       match id with
-      | Some(id) -> Result.Ok(Message.Request(id, method, params))
-      | None -> invalid(Option.None, "an id must be a number or a string")
+      | Some(id) -> Ok(Message.Request(id, method, params))
+      | None -> invalid(None, "an id must be a number or a string")
     | Some(String("2.0")), None, Some(_) ->
       match id, get("result"), get("error") with
-      | Some(id), Some(result), _ -> Result.Ok(Message.Response(Option.Some(id), Result.Ok(result)))
+      | Some(id), Some(result), _ -> Ok(Message.Response(Some(id), Ok(result)))
       | _, _, Some(Object(e)) ->
         let code =
           match Stdlib.AltJson.Helpers.getValue("code", e) with
@@ -121,10 +122,10 @@ let ofJson(json: Json): Result<Message, Message> =
         let message =
           Stdlib.AltJson.Helpers.getString("message", e) |> Stdlib.Option.withDefault("")
 
-        Result.Ok(
+        Ok(
           Message.Response(
             id,
-            Result.Error(
+            Error(
               Error
                 { code = code
                   message = message
@@ -132,7 +133,7 @@ let ofJson(json: Json): Result<Message, Message> =
       | _ -> invalid(id, "a response needs a result or an error")
     | Some(String("2.0")), _, _ -> invalid(id, "a request needs a method")
     | _ -> invalid(id, "\"jsonrpc\" must be \"2.0\"")
-  | _ -> invalid(Option.None, "a message must be an object")
+  | _ -> invalid(None, "a message must be an object")
 
 
 /// A body as it arrived: one message, or a batch of them. Each is a message, or the response
@@ -145,13 +146,9 @@ type Body =
 let parse(text: String): Body =
   match Stdlib.Json.parse<Json>(text) with
   | Error(_) ->
-    Body.One(
-      Result.Error(
-        Message.Response(Option.None, Result.Error(error(Code.parseError, "Parse error")))))
+    Body.One(Error(Message.Response(None, Error(error(Code.parseError, "Parse error")))))
   | Ok(Array([])) ->
-    Body.One(
-      Result.Error(
-        Message.Response(Option.None, Result.Error(error(Code.invalidRequest, "an empty batch")))))
+    Body.One(Error(Message.Response(None, Error(error(Code.invalidRequest, "an empty batch")))))
   | Ok(Array(items)) -> Body.Batch(Stdlib.List.map(items, ofJson))
   | Ok(json) -> Body.One(ofJson(json))
 
@@ -162,14 +159,14 @@ let answer(text: String, handle: Message -> Option<Message>): Option<String> =
   let one(item: Result<Message, Message>): Option<Message> =
     match item with
     | Ok(message) -> handle(message)
-    | Error(reply) -> Option.Some(reply)
+    | Error(reply) -> Some(reply)
 
   match parse(text) with
   | One(item) -> one(item) |> Stdlib.Option.map(format)
   | Batch(items) ->
     match Stdlib.List.filterMap(items, one) with
-    | [] -> Option.None
-    | replies -> Option.Some(Stdlib.AltJson.format(Json.Array(Stdlib.List.map(replies, toJson))))
+    | [] -> None
+    | replies -> Some(Stdlib.AltJson.format(Json.Array(Stdlib.List.map(replies, toJson))))
 
 
 /// Bodies over a byte stream, each after a `Content-Length` header in bytes and a blank line:
@@ -182,7 +179,7 @@ module Framing =
     | Body(length: Int64)
 
 
-  val start = Reader.Header(Option.None)
+  val start = Reader.Header(None)
 
 
   /// What the reader asks stdin for next.
@@ -196,17 +193,17 @@ module Framing =
   /// (`Content-Type`) are skipped; a blank line before any length leaves the reader where it was.
   let step(reader: Reader, text: String): (Reader * Option<String>) =
     match reader with
-    | Body(_) -> (start, Option.Some(text))
+    | Body(_) -> (start, Some(text))
     | Header(length) ->
       if text == "" then
         match length with
-        | Some(n) -> (Reader.Body(n), Option.None)
-        | None -> (reader, Option.None)
+        | Some(n) -> (Reader.Body(n), None)
+        | None -> (reader, None)
       else
         match Stdlib.String.stripPrefix(text, "Content-Length:")
               |> Stdlib.Option.map(fun n -> Stdlib.Int64.parse(Stdlib.String.trim(n))) with
-        | Some(Ok(n)) -> (Reader.Header(Option.Some(n)), Option.None)
-        | _ -> (reader, Option.None)
+        | Some(Ok(n)) -> (Reader.Header(Some(n)), None)
+        | _ -> (reader, None)
 
 
   let frame(body: String): String =

@@ -24,6 +24,7 @@ type Outcome =
     /// that Incomplete declarations pin too would make the checker's own uncertainty
     /// permanent, which is the opposite of what pinning is for.
     resolutions: List<Model.Resolution>
+
     /// Each local and its type, whatever the verdict.
     bindings: List<Binding> }
 
