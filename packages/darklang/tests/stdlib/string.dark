@@ -1904,7 +1904,7 @@ test toCodepoints =
       |> Stdlib.Test.equal([ 128105, 8205, 128103 ])
 
       // 0, the top of Latin-1, and the largest codepoint.
-      Stdlib.String.toCodepoints("\u0000ÿ\U0010FFFF")
+      Stdlib.String.toCodepoints("\u0000ÿ\u{10FFFF}")
       |> Stdlib.Test.equal([ 0, 255, 1114111 ]) ])
 
 

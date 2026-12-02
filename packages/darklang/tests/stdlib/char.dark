@@ -339,7 +339,7 @@ test toCodepointBoundaries =
   Stdlib.Test.all(
     [ Stdlib.Char.toCodepoint('\u0000') |> Stdlib.Test.equal(Some(0))
       Stdlib.Char.toCodepoint('ÿ') |> Stdlib.Test.equal(Some(255))
-      Stdlib.Char.toCodepoint('\U0010FFFF') |> Stdlib.Test.equal(Some(1114111))
+      Stdlib.Char.toCodepoint('\u{10FFFF}') |> Stdlib.Test.equal(Some(1114111))
       Stdlib.Char.toAsciiCode('\u0000') |> Stdlib.Test.equal(Some(0))
       Stdlib.Char.toAsciiCode('\u007F') |> Stdlib.Test.equal(Some(127))
       Stdlib.Char.toAsciiCode('\u0080') |> Stdlib.Test.equal(None) ])
