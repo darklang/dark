@@ -207,9 +207,9 @@ test exprsDecodedValueAssertions =
         "😀") ])
 
 
-test exprsNulBraceAndHighHexEscapes =
+test exprsNulBraceAndHexEscapes =
   Stdlib.Test.all(
-    [ // `\0`, `\{`, `\}` and `\x` above 7F: what each decodes to and how it prints back.
+    [ // `\0`, `\{`, `\}` and `\x`: what each decodes to and how it prints back.
       decodesToString("decoded \\0 is NUL", "\"\\0\"", "\u0000")
       roundTrip("string NUL escape prints as \\u0000", "\"\\0\"", "\"\\u0000\"")
       decodesToChar("decoded '\\0' is NUL", "'\\0'", "\u0000")
@@ -222,13 +222,25 @@ test exprsNulBraceAndHighHexEscapes =
         "$\"a\\{b {\"x\"}\"",
         "a{b x")
 
-      decodesToString(
-        "decoded \\xE9 is the code point é, not a byte",
-        "\"\\xE9\"",
-        "é")
+      decodesToString("decoded \\x41 is A", "\"\\x41\"", "A")
 
-      roundTrip("string \\xE9 prints as é", "\"\\xE9\"", "\"é\"")
-      decodesToString("decoded \\xFF is ÿ", "\"\\xFF\"", "ÿ") ])
+      decodesToString("decoded \\x7F is DEL", "\"\\x7F\"", "\u007F")
+
+      // above 7F, `\x` reads as a byte to most people, so it is an error
+      rejected(
+        "\\x80 is past \\x7F",
+        "\"\\x80\"",
+        "Parse error at line 1, column 1: Invalid escape in string literal: `\\x80` is past `\\x7F`; write `\\u0080` for the character, or use `Stdlib.Bytes` for bytes")
+
+      rejected(
+        "\\xE9 in a char is past \\x7F",
+        "'\\xE9'",
+        "Parse error at line 1, column 1: Invalid escape in character literal: `\\xE9` is past `\\x7F`; write `\\u00E9` for the character, or use `Stdlib.Bytes` for bytes")
+
+      rejected(
+        "\\xff in interpolation is past \\x7F",
+        "$\"a\\xff{1}\"",
+        "Parse error at line 1, column 1: Invalid escape in interpolated string: `\\xff` is past `\\x7F`; write `\\u00ff` for the character, or use `Stdlib.Bytes` for bytes") ])
 
 
 test exprsInterpolationTextSegments =

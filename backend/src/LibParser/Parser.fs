@@ -617,23 +617,43 @@ let stripDelims (raw : string) (lead : string) (close : string) : string =
 let private escapeForms =
   """; Dark takes \n \t \r \a \b \v \f \0 \\ \" \' \/ \{ \} \xHH \uHHHH \XHHHH \UHHHHHHHH (see `docs escapes`)"""
 
+let private isHexDigit (c : char) = System.Uri.IsHexDigit c
+
+/// What to say about the invalid escape at `content[index]` in a `what`: the fix, when the
+/// escape is a known mistake, else the escapes Dark takes.
+let private escapeMessage (what : string) (content : string) (index : int) : string =
+  let rest = content.Substring(index + 1)
+  if
+    rest.Length >= 3 && rest[0] = 'x' && isHexDigit rest[1] && isHexDigit rest[2]
+  then
+    let digits = rest.Substring(1, 2)
+    $"Invalid escape in {what}: `\\x{digits}` is past `\\x7F`; write `\\u00{digits}` for the character, or use `Stdlib.Bytes` for bytes"
+  else
+    $"Invalid escape sequence or codepoint in {what}{escapeForms}"
+
 let validateLiterals (state : ParserState) : unit =
   for vi in 0 .. state.tokenCount - 1 do
     match state.toks[vi].token with
     | TStringLit _ when not ((txt state vi).StartsWith "\"\"\"") ->
-      if Lexer.hasInvalidEscape (stripDelims (txt state vi) "\"" "\"") then
+      let content = stripDelims (txt state vi) "\"" "\""
+      match Lexer.invalidEscapeAt content with
+      | Some index ->
         err
           state
           DiagnosticCode.escape
           vi
-          $"Invalid escape sequence or codepoint in string literal{escapeForms}"
+          (escapeMessage "string literal" content index)
+      | None -> ()
     | TCharLit _ ->
-      if Lexer.hasInvalidEscape (stripDelims (txt state vi) "'" "'") then
+      let content = stripDelims (txt state vi) "'" "'"
+      match Lexer.invalidEscapeAt content with
+      | Some index ->
         err
           state
           DiagnosticCode.escape
           vi
-          $"Invalid escape sequence or codepoint in character literal{escapeForms}"
+          (escapeMessage "character literal" content index)
+      | None -> ()
       match state.toks[vi].token with
       | TCharLit value when Option.isNone (String.toEgcChar value) ->
         err
@@ -644,12 +664,14 @@ let validateLiterals (state : ParserState) : unit =
       | _ -> ()
     | TInterpString when not ((txt state vi).StartsWith "$\"\"\"") ->
       let inner = stripDelims (txt state vi) "$\"" "\""
-      if Lexer.hasInvalidEscapeInterp inner then
+      match Lexer.invalidEscapeInterpAt inner with
+      | Some index ->
         err
           state
           DiagnosticCode.escape
           vi
-          $"Invalid escape sequence or codepoint in interpolated string{escapeForms}"
+          (escapeMessage "interpolated string" inner index)
+      | None -> ()
       if Lexer.hasSingleCloseBraceInterp inner false then
         err
           state
