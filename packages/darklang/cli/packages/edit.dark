@@ -218,7 +218,9 @@ let execute(state: AppState, args: List<String>): AppState =
   | Error(usage) ->
     printErr("`dark edit` takes a name, then a file or `-`.")
     Stderr.usage(usage)
-    printHint("`dark edit <name>` opens the editor, `--text` opens $EDITOR; with a <file> it applies that.")
+    printHint(
+      "`dark edit <name>` opens the editor, `--text` opens $EDITOR; with a <file> it applies that.")
+
     failed(state)
   | Ok((name, fileArg)) ->
     match Traversal.traverse(branchId, state.packageData.currentLocation, name) with
@@ -298,9 +300,7 @@ let editInEditor(
           // is left alone and so is the file, so a long edit is not thrown away on a
           // stray exit code.
           printErr($"`{editor}` exited {Stdlib.display(code)}; nothing applied.")
-          Stdlib.printErrorLine(
-            Stdlib.Cli.UI.Colors.dimText($"  Your edit is still at {path}."))
-
+          Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText($"  Your edit is still at {path}."))
           state
         | Ok(_) ->
           match Stdlib.Cli.File.readText(path) with
