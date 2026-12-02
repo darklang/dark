@@ -48,6 +48,54 @@ test telemetryLogRotatesPast64MB = Instance.withInstance(fun i ->
       |> Stdlib.Test.equal(true) ]))
 
 
+/// The instance's audit log so far.
+let auditLog(i: Instance.T): String =
+  (Stdlib.Cli.Unix.executeInDirectoryWithOutput(
+     ".",
+     $"cat {Stdlib.Cli.Unix.quote(i.dir + "/logs/host-audit.jsonl")}")).stdout
+
+
+/// A path built at runtime, so the read is denied inside the call and goes through the host.
+val deniedRead =
+  "Stdlib.Cli.File.readText(Stdlib.String.reverse(\"txt.terces/deined/\"))"
+
+
+// By default the audit log keeps what was refused or went wrong, not every allowed access.
+test hostAuditLogKeepsDenialsOnly = Instance.withInstance(fun i ->
+  let (okCode, okOut) = Instance.ran(i, [ "eval", "1" ])
+
+  let (deniedCode, deniedOut) =
+    Instance.ran(i, [ "--no-trace", "eval", deniedRead ])
+
+  let log = auditLog(i)
+  Stdlib.Test.all(
+    [ Instance.exitedWith(okCode, 0, $"the plain eval ({okOut})")
+      Instance.exitedWith(deniedCode, 1, $"the denied eval ({deniedOut})")
+      Instance.says(log, "\"decision\":\"denied\"", "the denial is logged")
+      Instance.doesNotSay(
+        log,
+        "\"decision\":\"allowed\"",
+        "allowed ones are not") ]))
+
+
+test hostAuditLogKeepsEverythingWithAll = Instance.withInstance(fun i ->
+  let out =
+    Instance.call(
+      i,
+      Instance.Call
+        { args = [ "eval", "1" ]
+          stdin = None
+          env = [ ("DARK_AUDIT", "all") ]
+          tty = false })
+
+  Stdlib.Test.all(
+    [ Instance.exitedWith(out.exitCode, 0, $"the eval ({out.stderr})")
+      Instance.says(
+        auditLog(i),
+        "\"decision\":\"allowed\"",
+        "DARK_AUDIT=all logs allowed ones") ]))
+
+
 // The host audit log keeps its newest 64 MB the same way: a job polling for days wrote 40 GB.
 test hostAuditLogRotatesPast64MB = Instance.withInstance(fun i ->
   let log = i.dir + "/logs/host-audit.jsonl"
@@ -62,10 +110,10 @@ test hostAuditLogRotatesPast64MB = Instance.withInstance(fun i ->
       ".",
       $"mkdir -p {Stdlib.Cli.Unix.quote(i.dir)}/logs && dd if=/dev/zero of={Stdlib.Cli.Unix.quote(log)} bs=1 count=0 seek=67108865 2>/dev/null && printf old > {Stdlib.Cli.Unix.quote(log + ".1")}")
 
-  let (code, out) = Instance.ran(i, [ "eval", "1" ])
+  let (code, out) = Instance.ran(i, [ "--no-trace", "eval", deniedRead ])
   Stdlib.Test.all(
     [ prepared.exitCode |> Stdlib.Test.equal(0)
-      Instance.exitedWith(code, 0, $"the eval ({out})")
+      Instance.exitedWith(code, 1, $"the denied eval ({out})")
       sizeOf(log + ".1") |> Stdlib.Test.equal("67108865")
 
       (match Stdlib.Int64.parse(sizeOf(log)) with
