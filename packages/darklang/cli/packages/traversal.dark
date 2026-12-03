@@ -423,3 +423,29 @@ let traverse(
     match hint with
     | "" -> Error(e)
     | hint -> Error(e + "." + hint)
+
+
+/// <param location> as the type it names, when it is a module that is also a type's name.
+///
+/// A type with an impl is also a module, because the impl is named under it (`Box.Display`), so
+/// the path resolves to the module. A command that takes one item (`view --raw`, `edit`) means
+/// the type; anything else is returned as it is.
+let preferType(branchId: Uuid, location: PackageLocation): PackageLocation =
+  match location with
+  | Module(path) ->
+    match path, Stdlib.List.last(path) with
+    | [owner, _, ...], Some(name) ->
+      let modules =
+        path
+        |> Stdlib.List.drop(1)
+        |> Stdlib.List.dropLast
+
+      let results = Query.searchExactMatch(branchId, Stdlib.List.prepend(modules, owner), name)
+      if Stdlib.List.isEmpty(results.types) then
+        location
+      else
+        PackageLocation.Type(
+          LanguageTools.ProgramTypes.PackageLocation
+            { owner = owner, modules = modules, name = name })
+    | _ -> location
+  | _ -> location
