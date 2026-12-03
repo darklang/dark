@@ -287,6 +287,21 @@ and at a terminal it offers to save the access it needs. It takes no
 `--allow`: everything after its name goes to the function or script. Grant
 what it needs once with `dark permissions allow`.
 
+### Run a script as a program
+
+A script whose first line starts with `#!` runs on its own. `dark run` and
+`dark test run` skip that line:
+
+```
+#!/usr/bin/env -S dark run
+Stdlib.printLine("Hello")
+```
+
+```bash
+chmod +x hello.dark
+./hello.dark
+```
+
 ### List and remove aliases
 
 ```bash

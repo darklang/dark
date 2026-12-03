@@ -571,6 +571,7 @@ let runScriptTests(state: AppState, options: RunOptions, path: String): AppState
     printErr($"Can't read {path}")
     { state with exitCode = 1 }
   | Ok(source) ->
+    let source = Run.withoutShebang(source)
     match LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.Script, source) with
     | Some(SourceFile(sourceFile)), [] ->
       match LanguageTools.ScriptTests.belowLet(sourceFile) with

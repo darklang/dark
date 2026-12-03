@@ -204,6 +204,17 @@ let isNotFound(e: Stdlib.Cli.Posix.Error): Bool =
   Stdlib.Cli.Posix.Error.kind(e) == Stdlib.Cli.Posix.ErrorKind.NotFound
 
 
+/// <param source> with a first line starting `#!` left blank, so a script made executable with
+/// `#!/usr/bin/env -S dark run` runs, and its errors keep their line numbers.
+let withoutShebang(source: String): String =
+  if Stdlib.String.startsWith(source, "#!") then
+    match Stdlib.Regex.findMatch(source, Stdlib.Regex.ofPattern("\\r?\\n")) with
+    | Ok(Some(newline)) -> Stdlib.String.dropFirst(source, newline.range.start)
+    | _ -> ""
+  else
+    source
+
+
 let executeScript(
   state: AppState,
   scriptPath: String,
@@ -224,7 +235,7 @@ let executeScript(
     // so in the exit code is the only part a script or an agent can read.
     { state with exitCode = 1 }
   | Ok(script) ->
-    let scriptSourceCode = Stdlib.Utf8.decodeWithReplacement(script)
+    let scriptSourceCode = withoutShebang(Stdlib.Utf8.decodeWithReplacement(script))
     runScriptMeasured(
       state,
       scriptPath,

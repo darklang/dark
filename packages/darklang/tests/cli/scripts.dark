@@ -202,6 +202,51 @@ test scriptTestsSeeDeclarationsOnly = Instance.withInstance(fun i ->
         "nothing the run saved is left in the draft") ]))
 
 
+/// A script made executable with a `#!` line runs with `dark run` and `dark test run`, and an
+/// error below the line keeps its line number.
+test scriptWithShebangRuns = Instance.withInstance(fun i ->
+  let path = $"{Instance.home(i)}/hello.dark"
+  let _ =
+    Stdlib.Cli.File.writeText(
+      path,
+      "#!/usr/bin/env -S dark run\ntest t = Stdlib.Test.equal(1, 1)\nStdlib.printLine(\"hi\")\n")
+
+  let broken = $"{Instance.home(i)}/broken.dark"
+  let _ = Stdlib.Cli.File.writeText(broken, "#!/usr/bin/env -S dark run\n)\n")
+  let (runCode, runOut) = Instance.ran(i, [ "run", path ])
+  let (testCode, testOut) = Instance.ran(i, [ "test", "run", path ])
+  let (_, brokenOut) = Instance.ran(i, [ "run", broken ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(runCode, 0, $"ran: {runOut}")
+      Instance.says(runOut, "hi", "the script printed")
+      Instance.exitedWith(testCode, 0, $"tested: {testOut}")
+      Instance.says(brokenOut, "at 2:1", "the error is on line 2") ]))
+
+
+test scriptWithCrlfShebangRuns = Instance.withInstance(fun i ->
+  let path = $"{Instance.home(i)}/crlf.dark"
+  let _ =
+    Stdlib.Cli.File.writeText(
+      path,
+      "#!/usr/bin/env -S dark run\r\ntest t = Stdlib.Test.equal(1, 1)\r\nStdlib.printLine(\"hello from CRLF\")\r\n")
+
+  let (runCode, runOut) = Instance.ran(i, [ "run", path ])
+  let (testCode, testOut) = Instance.ran(i, [ "test", "run", path ])
+  let _ = Stdlib.Cli.File.writeText(path, "#!/usr/bin/env -S dark run\r\n)\n")
+  let (brokenCode, brokenOut) = Instance.ran(i, [ "run", path ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(runCode, 0, $"ran: {runOut}")
+      Instance.says(runOut, "hello from CRLF", "the body still runs")
+      Instance.exitedWith(testCode, 0, $"tested: {testOut}")
+
+      Instance.exitedWith(
+        brokenCode,
+        1,
+        "mixed line endings keep the invalid code")
+
+      Instance.says(brokenOut, "at 2:1", "the error is on line 2") ]))
+
+
 /// A script test that names something missing from the standard library is refused, and the
 /// refusal says no test ran: a test run saves nothing, so "nothing was saved" would mislead.
 test scriptTestWithMissingStdlibNameRunsNothing = Instance.withInstance(fun i ->
