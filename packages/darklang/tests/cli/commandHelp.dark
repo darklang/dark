@@ -84,7 +84,7 @@ test descriptionsFitInEightyColumns =
 test helpListsCommandsByGroup = Instance.withInstance(fun i ->
   let output = Instance.output(i, [ "help" ])
   Stdlib.Test.all(
-    [ Instance.says(output, "Packages:", "help is grouped by category")
+    [ Instance.says(output, "Changes:", "help is grouped by category")
       Instance.says(output, "  nav (cd) -", "the nav row")
       Instance.says(output, "  ls (dir) -", "the ls row")
       Instance.says(output, "  version (--version, -v) -", "the version row")

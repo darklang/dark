@@ -1173,31 +1173,37 @@ module Registry =
   // registered command is in no group, and when a group names a command that is not.
   let commandGroups(): List<(String * List<String>)> =
     [ (
-        "Packages",
+        "Looking around",
         [ "nav"
           "ls"
-          "view"
           "tree"
+          "view"
           "back"
           "search"
-          "typecheck"
-          "test"
           "find-values"
           "deps"
-          "val"
-          "fn"
+          "impls"
+          "hash"
+          "builtins" ])
+
+      (
+        "Writing code",
+        [ "fn"
           "type"
+          "val"
           "trait"
           "impl"
-          "impls"
           "import"
           "edit"
           "rename"
-          "hash"
+          "format"
           "deprecate"
           "delete"
           "undeprecate" ])
 
+      ("Checking", [ "typecheck", "test" ])
+      ("Running code", [ "eval", "run-script", "compile", "alias", "ps", "traces" ])
+      ("Serving HTTP", [ "serve", "request" ])
       (
         "Changes",
         [ "status"
@@ -1212,15 +1218,9 @@ module Registry =
           "ops" ])
 
       ("Branches", [ "branch", "branches", "switch", "merge", "rebase", "diff", "log", "resolve" ])
-      (
-        "Execution",
-        [ "run-script", "eval", "compile", "alias", "ps", "traces", "serve", "request", "format" ])
-
       ("Installation", [ "install", "update", "uninstall", "version", "install-status" ])
       ("Security", [ "effects", "permissions" ])
-      (
-        "Utilities",
-        [ "clear", "help", "docs", "quit", "builtins", "workbench", "backups", "config" ]) ]
+      ("Utilities", [ "clear", "help", "docs", "quit", "workbench", "backups", "config" ]) ]
 
 
   let formatCommandGroup(
