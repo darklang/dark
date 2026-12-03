@@ -16,7 +16,7 @@ test wireRoundTrips =
         Interpreter.Dval.DList(
           [ Interpreter.Dval.DUnit
             Interpreter.Dval.DBool(true)
-            Interpreter.Dval.DInt8(-5s8)
+            Interpreter.Dval.DInt8(-5)
             Interpreter.Dval.DUInt64(18446744073709551615u64)
             Interpreter.Dval.DInt128(
               -170141183460469231731687303715884105728s128)
@@ -40,7 +40,7 @@ test wireRoundTrips =
             "e",
             "Some\u0001",
             [ Interpreter.Dval.DUuid(Stdlib.Uuid.generate()) ]),
-          [ Interpreter.Dval.DBytes(Stdlib.Bytes.fromList([ 0u8, 255u8 ])) ]))
+          [ Interpreter.Dval.DBytes(Stdlib.Bytes.fromList([ 0, 255 ])) ]))
       |> Stdlib.Test.equal(true)
 
       Interpreter.Wire.encode(
@@ -55,7 +55,7 @@ test spawnAndAwait =
     [ eval("Stdlib.Exec.await(Stdlib.Exec.spawn(fun () -> 1 + 2))")
       |> Stdlib.Test.equal("3")
 
-      eval("Stdlib.List.parallelMap([1, 2, 3], fun x -> x * 2)")
+      eval("Stdlib.Exec.parallelMap([1, 2, 3], fun x -> x * 2)")
       |> Stdlib.Test.equal("[2, 4, 6]")
 
       eval(

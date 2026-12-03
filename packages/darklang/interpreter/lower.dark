@@ -25,7 +25,7 @@ type Scope =
 /// What a lambda body returns, when its last expression says: "Option", "Result" or "".
 let returnKind(e: PT): String =
   match e with
-  | ELet(_, _, _, body) -> returnKind(body)
+  | ELet(_, _, _, _, body) -> returnKind(body)
   | EIf(_, _, thenExpr, _) -> returnKind(thenExpr)
   | EMatch(_, _, cases) ->
     match cases with
@@ -98,7 +98,7 @@ let matchVars(p: MatchPattern): List<String> =
 
 
 let builtinKey(name: String, version: Int32): String =
-  if version == 0s32 then name else name + "_v" + $"{version}"
+  if version == 0 then name else name + "_v" + $"{version}"
 
 
 /// A type's hash with aliases followed.
@@ -158,6 +158,12 @@ let bindingsThrough(names: Names, h: String, args: List<TypeRef>): Dict<String, 
       | Error(_) -> Dict {}
     | _ -> mine
   | None -> Dict {}
+
+
+let float64Const(sign: LanguageTools.Sign, whole: String, fraction: String): Code =
+  match parseFloat(sign, whole, fraction) with
+  | Some(f) -> Code.Const(Dval.DFloat64(f))
+  | None -> fail(Fail.badLiteral(floatText(sign, whole, fraction)))
 
 
 let parseFloat(sign: LanguageTools.Sign, whole: String, fraction: String): Option<Float64> =
@@ -451,14 +457,13 @@ let expr(names: Names, scope: Scope, e: PT): Code =
   | EInt32(_, n) -> Code.Const(Dval.DInt32(n))
   | EUInt32(_, n) -> Code.Const(Dval.DUInt32(n))
   | EInt64(_, n) -> Code.Const(Dval.DInt64(n))
+  | EInt64Suffixed(_, n) -> Code.Const(Dval.DInt64(n))
   | EUInt64(_, n) -> Code.Const(Dval.DUInt64(n))
   | EInt128(_, n) -> Code.Const(Dval.DInt128(n))
   | EUInt128(_, n) -> Code.Const(Dval.DUInt128(n))
   | EBigInt(_, n) -> Code.Const(Dval.DBigInt(n))
-  | EFloat64(_, sign, whole, fraction) ->
-    match parseFloat(sign, whole, fraction) with
-    | Some(f) -> Code.Const(Dval.DFloat64(f))
-    | None -> fail(Fail.badLiteral(floatText(sign, whole, fraction)))
+  | EFloat64(_, sign, whole, fraction) -> float64Const(sign, whole, fraction)
+  | EFloat64Suffixed(_, sign, whole, fraction) -> float64Const(sign, whole, fraction)
   | EFloat32(_, sign, whole, fraction) ->
     match parseFloat(sign, whole, fraction) with
     | Some(f) -> Code.Const(Dval.DFloat32(Stdlib.Float32.fromFloat64(f)))
@@ -507,7 +512,7 @@ let expr(names: Names, scope: Scope, e: PT): Code =
 
         Code.MakeEnumChecked(t, caseName, Stdlib.List.zipShortest(fts, all(names, scope, fields)))
     | Error(err) -> fail(err)
-  | ELet(_, pat, value, body) ->
+  | ELet(_, pat, _, value, body) ->
     match pat, value with
     | LPVariable(_, name), ELambda(_, pats, lbody) ->
       let recursive = Stdlib.Bool.not(Stdlib.Dict.containsKey(scope.locals, name))

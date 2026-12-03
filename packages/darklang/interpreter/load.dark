@@ -64,7 +64,7 @@ let fnNameRefs(
     | Ok(r) ->
       match r.name with
       | Builtin(b) ->
-        let key = if b.version == 0s32 then b.name else b.name + "_v" + $"{b.version}"
+        let key = if b.version == 0 then b.name else b.name + "_v" + $"{b.version}"
         [ Ref.RBuiltin(key) ]
       | Package(h) -> [ Ref.RFn(hashOf(h)) ]
       | TraitMethod(tm) ->
@@ -111,7 +111,7 @@ let refs(acc: List<Ref>, e: PT): List<Ref> =
     Stdlib.List.fold(fields, Stdlib.List.concat(typeRefs(typeName), acc), fun(a, (_, v)) ->
       refs(a, v))
   | EEnum(_, typeName, _, _, fields) -> refsAll(Stdlib.List.concat(typeRefs(typeName), acc), fields)
-  | ELet(_, _, value, body) -> refs(refs(acc, value), body)
+  | ELet(_, _, _, value, body) -> refs(refs(acc, value), body)
   | ERecordFieldAccess(_, r, name) -> refs([ Ref.RMethod(name), ...acc ], r)
   | EValue(_, name) ->
     match name.resolved with

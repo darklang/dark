@@ -177,6 +177,10 @@ let bindMatch(pat: MatchPattern, v: Dval, env: Env): Option<Env> =
     match v with
     | DInt64(x) -> if x == n then Some(env) else None
     | _ -> None
+  | MPInt64Suffixed(_, n) ->
+    match v with
+    | DInt64(x) -> if x == n then Some(env) else None
+    | _ -> None
   | MPUInt64(_, n) ->
     match v with
     | DUInt64(x) -> if x == n then Some(env) else None
@@ -194,6 +198,10 @@ let bindMatch(pat: MatchPattern, v: Dval, env: Env): Option<Env> =
     | DBigInt(x) -> if x == n then Some(env) else None
     | _ -> None
   | MPFloat64(_, sign, whole, fraction) ->
+    match v with
+    | DFloat64(x) -> if floatMatches(sign, whole, fraction, x) then Some(env) else None
+    | _ -> None
+  | MPFloat64Suffixed(_, sign, whole, fraction) ->
     match v with
     | DFloat64(x) -> if floatMatches(sign, whole, fraction, x) then Some(env) else None
     | _ -> None
@@ -654,7 +662,8 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
           match Stdlib.List.getAt(rest, n - 3) with
           | Some(x) -> x
           | None -> stop(Fail.tupleIndex(field, Stdlib.List.length(rest) + 2))
-        | Error(_) -> receiverCall(ctx, v, field, Fail.tupleIndex(field, Stdlib.List.length(rest) + 2))
+        | Error(_) ->
+          receiverCall(ctx, v, field, Fail.tupleIndex(field, Stdlib.List.length(rest) + 2))
     | DStop(_) -> v
     | _ -> receiverCall(ctx, v, field, Fail.notARecord(v))
   | Update(record, updates) ->

@@ -27,21 +27,21 @@ let fib(n: Int64): Int64 =
 /// Eight spawned processes, each fib(<param n>).
 let spawnWork(n: Int64): Int64 =
   Stdlib.List.range(1, 8)
-  |> Stdlib.List.parallelMap(fun i -> fib(n) + i)
+  |> Stdlib.Exec.parallelMap(fun i -> fib(n) + i)
   |> Stdlib.List.fold(0, fun(acc, x) -> acc + x)
 
 
 /// Eight spawned processes, each recursing <param n> deep.
 let spawnDeep(n: Int64): Int64 =
   Stdlib.List.range(1, 8)
-  |> Stdlib.List.parallelMap(fun i -> burn(n, i))
+  |> Stdlib.Exec.parallelMap(fun i -> burn(n, i))
   |> Stdlib.List.fold(0, fun(acc, x) -> (acc + x) % 1000003)
 
 
 /// <param n> spawned processes, each waiting 100 ms on a timer.
 let sleeps(n: Int64): Int64 =
   Stdlib.List.range(1, n)
-  |> Stdlib.List.parallelMap(fun i ->
+  |> Stdlib.Exec.parallelMap(fun i ->
     Stdlib.Cli.Posix.sleep(100.0)
     i)
   |> Stdlib.List.length
@@ -50,7 +50,7 @@ let sleeps(n: Int64): Int64 =
 /// <param n> spawned processes that each answer at once: what a spawn and an await cost.
 let spawnMany(n: Int64): Int64 =
   Stdlib.List.range(1, n)
-  |> Stdlib.List.parallelMap(fun i -> i * 2)
+  |> Stdlib.Exec.parallelMap(fun i -> i * 2)
   |> Stdlib.List.fold(0, fun(acc, x) -> acc + x)
 
 
