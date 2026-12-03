@@ -37,6 +37,14 @@ let strings(vs: List<Dval>): Option<List<String>> =
   | _ -> None
 
 
+/// The text of each `Char` in <param vs>, if all are.
+let charTexts(vs: List<Dval>): Option<List<String>> =
+  match vs with
+  | [] -> Some([])
+  | [DChar(c), ...rest] -> charTexts(rest) |> Stdlib.Option.map(fun cs -> [ c, ...cs ])
+  | _ -> None
+
+
 let toChar(s: String): Option<Char> =
   Stdlib.String.head(s)
 
@@ -105,16 +113,16 @@ let multiply(args: Args): R =
 let isIntZero(v: Dval): Bool =
   match v with
   | DInt64(n) -> n == 0
-  | DInt8(n) -> n == 0s8
-  | DUInt8(n) -> n == 0u8
-  | DInt16(n) -> n == 0s16
-  | DUInt16(n) -> n == 0u16
-  | DInt32(n) -> n == 0s32
-  | DUInt32(n) -> n == 0u32
-  | DUInt64(n) -> n == 0u64
-  | DInt128(n) -> n == 0s128
-  | DUInt128(n) -> n == 0u128
-  | DBigInt(n) -> n == 0z
+  | DInt8(n) -> n == 0
+  | DUInt8(n) -> n == 0
+  | DInt16(n) -> n == 0
+  | DUInt16(n) -> n == 0
+  | DInt32(n) -> n == 0
+  | DUInt32(n) -> n == 0
+  | DUInt64(n) -> n == 0
+  | DInt128(n) -> n == 0
+  | DUInt128(n) -> n == 0
+  | DBigInt(n) -> n == 0
   | DDecimal(d) -> d == 0.0dec
   | _ -> false
 
@@ -123,11 +131,11 @@ let isIntZero(v: Dval): Bool =
 let isNegative(v: Dval): Bool =
   match v with
   | DInt64(n) -> n < 0
-  | DInt8(n) -> n < 0s8
-  | DInt16(n) -> n < 0s16
-  | DInt32(n) -> n < 0s32
-  | DInt128(n) -> n < 0s128
-  | DBigInt(n) -> n < 0z
+  | DInt8(n) -> n < 0
+  | DInt16(n) -> n < 0
+  | DInt32(n) -> n < 0
+  | DInt128(n) -> n < 0
+  | DBigInt(n) -> n < 0
   | DDecimal(d) -> d < 0.0dec
   | _ -> false
 
@@ -271,7 +279,7 @@ let bitwise(name: String): Builtin =
        | A2(DInt128(a), DInt128(b)) -> Ok(Dval.DInt128(a << b))
        | A2(DUInt128(a), DUInt128(b)) -> Ok(Dval.DUInt128(a << b))
        | A2(DBigInt(a), DBigInt(b)) ->
-         if b < 0z || b > 2147483647z then
+         if b < 0 || b > 2147483647 then
            Eval.raise(Fail.shiftCount(b))
          else
            Ok(Dval.DBigInt(a << b))
@@ -290,7 +298,7 @@ let bitwise(name: String): Builtin =
        | A2(DInt128(a), DInt128(b)) -> Ok(Dval.DInt128(a >> b))
        | A2(DUInt128(a), DUInt128(b)) -> Ok(Dval.DUInt128(a >> b))
        | A2(DBigInt(a), DBigInt(b)) ->
-         if b < 0z || b > 2147483647z then
+         if b < 0 || b > 2147483647 then
            Eval.raise(Fail.shiftCount(b))
          else
            Ok(Dval.DBigInt(a >> b))
@@ -1116,6 +1124,14 @@ let string(name: String): Builtin =
        | A3(DString(s), DInt64(from), DInt64(to)) ->
          Ok(optionOf(ctx, slice(s, from, to) |> Stdlib.Option.map(fun x -> Dval.DString(x))))
        | _ -> bad(name, args))
+  | "stringFromList" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DList(items)) ->
+         match charTexts(items) with
+         | Some(cs) -> Ok(Dval.DString(Stdlib.String.join(cs, "")))
+         | None -> bad(name, args)
+       | _ -> bad(name, args))
   | "stringToList" ->
     (fun(_ctx, args) ->
        match args with
@@ -1611,17 +1627,62 @@ let regexRange(ctx: Ctx, r: Stdlib.Regex.Range): Dval =
     Stdlib.Dict.fromList([ ("start", Dval.DInt64(r.start)), ("end", Dval.DInt64(r.end)) ]))
 
 
-let regexCapture(ctx: Ctx, c: Stdlib.Regex.Capture): Dval =
+/// Where <param text> lies, in codepoints of the input, given its range <param r> in
+/// characters. darkc's Stdlib predates a match's `codepointRange`, so the table works it
+/// out. <param chars> is the input's characters, or None when each is one codepoint and the
+/// ranges agree. A match may start inside a character (the `\n` of `\r\n`), so it is found
+/// among the codepoints of the characters it covers.
+let codepointRange(
+  ctx: Ctx,
+  chars: Option<List<String>>,
+  text: String,
+  r: Stdlib.Regex.Range)
+  : Dval =
+  match chars with
+  | None -> regexRange(ctx, r)
+  | Some(chars) ->
+    let before = codepointsIn(Stdlib.List.take(chars, r.start))
+    let covered = Stdlib.List.take(Stdlib.List.drop(chars, r.start), r.end - r.start)
+    let span = Stdlib.String.toCodepoints(Stdlib.String.join(covered, ""))
+    let wanted = Stdlib.String.toCodepoints(text)
+    let offset = offsetIn(span, wanted, 0)
+    let length = Stdlib.List.length(wanted)
+    regexRange(ctx, Stdlib.Regex.Range { start = before + offset, end = before + offset + length })
+
+
+let codepointsIn(chars: List<String>): Int64 =
+  Stdlib.List.length(Stdlib.String.toCodepoints(Stdlib.String.join(chars, "")))
+
+
+/// the first index at which <param wanted> starts in <param span>, or 0
+let offsetIn(span: List<UInt32>, wanted: List<UInt32>, i: Int64): Int64 =
+  match span with
+  | [] -> 0
+  | [_, ...rest] ->
+    if Stdlib.List.take(span, Stdlib.List.length(wanted)) == wanted then
+      i
+    else
+      offsetIn(rest, wanted, i + 1)
+
+
+let regexCapture(ctx: Ctx, chars: Option<List<String>>, c: Stdlib.Regex.Capture): Dval =
   Dval.DRecord(
     Eval.namedType(ctx, "Darklang.Stdlib.Regex.Capture"),
-    Stdlib.Dict.fromList([ ("text", Dval.DString(c.text)), ("range", regexRange(ctx, c.range)) ]))
+    Stdlib.Dict.fromList(
+      [ ("text", Dval.DString(c.text))
+        ("range", regexRange(ctx, c.range))
+        ("codepointRange", codepointRange(ctx, chars, c.text, c.range)) ]))
 
 
-let regexCaptureOption(ctx: Ctx, c: Option<Stdlib.Regex.Capture>): Dval =
-  optionOf(ctx, Stdlib.Option.map(c, fun x -> regexCapture(ctx, x)))
+let regexCaptureOption(
+  ctx: Ctx,
+  chars: Option<List<String>>,
+  c: Option<Stdlib.Regex.Capture>)
+  : Dval =
+  optionOf(ctx, Stdlib.Option.map(c, fun x -> regexCapture(ctx, chars, x)))
 
 
-let regexMatch(ctx: Ctx, m: Stdlib.Regex.Match): Dval =
+let regexMatch(ctx: Ctx, chars: Option<List<String>>, m: Stdlib.Regex.Match): Dval =
   let named =
     m.namedCaptures
     |> Stdlib.Dict.toList
@@ -1629,14 +1690,18 @@ let regexMatch(ctx: Ctx, m: Stdlib.Regex.Match): Dval =
       Stdlib.Dict.set(
         d,
         Keys.keyOf(Dval.DString(k)),
-        (Dval.DString(k), regexCaptureOption(ctx, c))))
+        (Dval.DString(k), regexCaptureOption(ctx, chars, c))))
 
   Dval.DRecord(
     Eval.namedType(ctx, "Darklang.Stdlib.Regex.Match"),
     Stdlib.Dict.fromList(
       [ ("text", Dval.DString(m.text))
         ("range", regexRange(ctx, m.range))
-        ("captures", Dval.DList(Stdlib.List.map(m.captures, fun c -> regexCaptureOption(ctx, c))))
+        ("codepointRange", codepointRange(ctx, chars, m.text, m.range))
+        (
+          "captures",
+          Dval.DList(Stdlib.List.map(m.captures, fun c -> regexCaptureOption(ctx, chars, c))))
+
         ("namedCaptures", Dval.DDict(named)) ]))
 
 
@@ -1655,12 +1720,18 @@ let regex(ctx: Ctx, args: Args): R =
   | AN([DString(pattern), DBool(ci), DBool(ml), DString(input), DBool(firstOnly), DBool(withMatches)]) ->
     match Builtin.regexScan(pattern, ci, ml, input, firstOnly, withMatches) with
     | Ok((texts, matches)) ->
+      let chars =
+        if Stdlib.String.length(input) == Stdlib.List.length(Stdlib.String.toCodepoints(input)) then
+          None
+        else
+          Some(Stdlib.List.map(Stdlib.String.toList(input), fun c -> Stdlib.String.fromChar(c)))
+
       Ok(
         Eval.ok(
           ctx,
           Dval.DTuple(
             Dval.DList(Stdlib.List.map(texts, fun t -> Dval.DString(t))),
-            Dval.DList(Stdlib.List.map(matches, fun m -> regexMatch(ctx, m))),
+            Dval.DList(Stdlib.List.map(matches, fun m -> regexMatch(ctx, chars, m))),
             [])))
     | Error(e) -> Ok(Eval.error(ctx, regexError(ctx, e)))
   | _ -> bad("regexScan", args)
@@ -1678,7 +1749,7 @@ let ticksInRange(ticks: Int64, count: Int64, unit: Int64): Bool =
   let total =
     Stdlib.BigInt.fromInt64(ticks) + Stdlib.BigInt.fromInt64(count) * Stdlib.BigInt.fromInt64(unit)
 
-  total >= -3776736672000000000z && total <= 2534023007999999999z
+  total >= -3776736672000000000 && total <= 2534023007999999999
 
 
 /// The UTC time <param ticks> ticks of 100 ns after 1970-01-01, as ISO 8601: milliseconds when
@@ -2099,6 +2170,7 @@ let entries(): List<(String * Builtin)> =
       "stringSplit"
       "stringJoin"
       "stringSlice"
+      "stringFromList"
       "stringToList"
       "stringToCodepoints"
       "stringCodepointLength"
