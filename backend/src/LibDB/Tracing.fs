@@ -530,14 +530,17 @@ module Redact =
         |> String.concat "&"
       url.Substring(0, q + 1) + query + url.Substring queryEnd
 
+  /// A header, `(name, value)`, or a header for one origin, `(origin, name, value)`, as a
+  /// request's `originHeaders` hold them.
   let private isHeader (dv : RT.Dval) : bool =
     match dv with
-    | RT.DTuple(RT.DStr _, RT.DStr _, []) -> true
+    | RT.DTuple(RT.DStr _, RT.DStr _, [])
+    | RT.DTuple(RT.DStr _, RT.DStr _, [ RT.DStr _ ]) -> true
     | _ -> false
 
   /// An HTTP value as a trace stores it: in every header list (a list of (name, value)
-  /// pairs) a secret header's value is replaced, and so are the credentials in every string
-  /// (`url`), wherever they sit inside it. That covers a request's arguments, the `Response`
+  /// pairs, or of (origin, name, value) triples) a secret header's value is replaced.
+  /// Credentials in request URLs and header origins are replaced by `url`. That covers a request's arguments, the `Response`
   /// a request returns, a served `Request`, and the `Response` its handler answered.
   let rec http (dv : RT.Dval) : RT.Dval =
     System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
@@ -550,6 +553,9 @@ module Redact =
         match item with
         | RT.DTuple(RT.DString name, _, []) when isSecretName name ->
           RT.DTuple(RT.DString name, RT.DString redacted, [])
+        | RT.DTuple(RT.DString origin, RT.DString name, [ RT.DString value ]) ->
+          let value = if isSecretName name then redacted else value
+          RT.DTuple(RT.DString(url origin), RT.DString name, [ RT.DString value ])
         | other -> other
       RT.DList(vt, RT.Items(List.map redactOne items))
     | RT.DRecord(tn, original, typeArgs, fields) ->
