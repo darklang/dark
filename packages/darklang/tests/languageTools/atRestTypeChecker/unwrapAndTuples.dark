@@ -491,3 +491,28 @@ module TupleAccess =
           "let f(r: Counted): Int64 = (fun t -> t.1.count)((r, 3))" ]),
       "f")
     |> Stdlib.Test.equal("checked:")
+
+
+// ----------------------------------------------------------------------------------
+// A match checked against what its context expects
+// ----------------------------------------------------------------------------------
+
+module MatchAgainstExpected =
+  // With the return type declared, the arm that disagrees with it is the one at fault, not the
+  // arms after a wrong first arm. Inferred alone, the first arm decided the type, and the error
+  // named the two correct arms and suggested wrapping them in `Stdlib.display`.
+  test theWrongArmIsReported =
+    issues(
+      "let f(p: Int64): Int64 = match p with\n  | 0 -> \"zero\"\n  | 1 -> 1\n  | _ -> 2",
+      "f")
+    |> Stdlib.Test.equal(
+      [ "TypeMismatch: In this expression: expected Int64, got String" ])
+
+
+  // The same through a `let` before the match.
+  test throughALetBody =
+    issues(
+      "let f(p: Int64): Int64 =\n  let q = p + 1\n  match q with\n  | 0 -> \"zero\"\n  | _ -> 2",
+      "f")
+    |> Stdlib.Test.equal(
+      [ "TypeMismatch: In this expression: expected Int64, got String" ])
