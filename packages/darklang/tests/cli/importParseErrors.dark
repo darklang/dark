@@ -61,24 +61,22 @@ test callerOfUnparsedSiblingSaysSo = Instance.withInstance(fun i ->
       Instance.doesNotSay(out, "not in scope", "not a missing variable") ]))
 
 
-test expressionAtModuleScopeIsRefused = Instance.withInstance(fun i ->
+test expressionsAtModuleScopeAreNotSaved = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/stray.dark"
   let _ =
-    Stdlib.Cli.File.writeAtomic(path, "let ok(): Int64 = 1\n42\n")
+    Stdlib.Cli.File.writeAtomic(path, "let ok(): Int64 = 1\n42\nok()\n")
     |> Builtin.unwrap
 
   let (code, out) = Instance.ran(i, [ "import", path, "/Me.Stray" ])
   Stdlib.Test.all(
-    [ Instance.exitedWith(code, 1, "the invalid standalone expression")
+    [ Instance.exitedWith(code, 0, "the declaration is saved")
       Instance.says(
         out,
-        "line 2, column 1: Expressions are not allowed in package files",
-        "the original diagnostic")
+        $"hint: the expressions on lines 2, 3 were not saved; `dark run {path}` runs the file",
+        "one line for both expressions")
 
-      Instance.says(out, "--skip-expressions", "the flag")
-
-      Instance.says(out, "Nothing was saved.", "the refusal")
-      Instance.expectExit(i, [ "view", "Me.Stray.ok" ], 1) ]))
+      Instance.doesNotSay(out, "Expressions are not allowed", "no parse error")
+      Instance.expectExit(i, [ "view", "Me.Stray.ok" ], 0) ]))
 
 
 test missingDelimiterDoesNotRejectTheNextDeclaration =

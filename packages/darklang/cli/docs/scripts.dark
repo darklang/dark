@@ -31,7 +31,8 @@ Then run it:
 
 No commit is needed. Declarations in the file can use each other and
 packages on the selected branch. Running the file does not save its declarations
-into your package tree; `dark import <file> <module> --skip-expressions` does.
+into your package tree; `dark import <file> <module>` does, and leaves the
+top-level expressions out.
 
 ## Arguments
 

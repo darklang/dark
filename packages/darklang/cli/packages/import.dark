@@ -1,24 +1,23 @@
 module Darklang.Cli.Packages.Import
 
 let execute(state: AppState, args: List<String>): AppState =
-  let mode =
-    if Stdlib.List.contains(args, "--skip-expressions") then
-      ModuleCommand.SaveMode.ImportSkippingExpressions
-    else
-      ModuleCommand.SaveMode.Import
-
-  match Stdlib.List.filter(args, fun arg -> arg != "--skip-expressions") with
-  | [sourcePath, modulePath] -> ModuleCommand.readAndSave(state, modulePath, sourcePath, mode)
+  match args with
+  | [sourcePath, modulePath] ->
+    ModuleCommand.readAndSave(
+      state,
+      modulePath,
+      sourcePath,
+      ModuleCommand.SaveMode.Import(sourcePath))
   | _ ->
     printErr("`dark import` takes a file and a module.")
-    Stderr.usage("import <file|-> <module> [--skip-expressions]")
+    Stderr.usage("import <file|-> <module>")
     failed(state)
 
 
 let help(_state: AppState): String =
   [ "Import a file of declarations into a module"
     ""
-    "Usage: import <file|-> <module> [--skip-expressions]"
+    "Usage: import <file|-> <module>"
     ""
     "The file may contain functions, types, values, tests, and nested modules."
     "Valid declarations are saved as WIP in one batch; the at-rest"
@@ -30,8 +29,8 @@ let help(_state: AppState): String =
     "Saving again replaces what the file has; names it no longer has stay and"
     "are listed, for `delete`."
     ""
-    "A script's top-level expressions, such as a `main([])` call, are refused."
-    "  --skip-expressions   save the declarations and name each expression left out"
+    "A script's top-level expressions, such as a `main(args)` call, are not saved;"
+    "`dark run <file>` runs them."
     ""
     "Example:"
     "  dark import - /Me.Example <<'EOF'"
