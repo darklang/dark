@@ -72,6 +72,10 @@ let splitIntSuffix(inp: Input, i: Int64): (Range * Range) =
 
 
 /// A float literal's whole and fraction digits, with no exponent: `1.5e2` is ("150", "0").
+let zeros(count: Int64): String =
+  Stdlib.String.checkedRepeat("0", count) |> Stdlib.Result.withDefault("")
+
+
 let floatParts(text: String): (String * String) =
   let lower = Stdlib.String.toLowercase(text)
   let (mantissa, powerText) =
@@ -93,9 +97,9 @@ let floatParts(text: String): (String * String) =
   let total = Stdlib.String.length(allDigits)
   let (w, f) =
     if point <= 0 then
-      ("0", Stdlib.String.repeat("0", 0 - point) + allDigits)
+      ("0", zeros(0 - point) + allDigits)
     else if point >= total then
-      (allDigits + Stdlib.String.repeat("0", point - total), "0")
+      (allDigits + zeros(point - total), "0")
     else
       (Stdlib.String.first(allDigits, point), Stdlib.String.dropFirst(allDigits, point))
 
@@ -174,6 +178,10 @@ let minMagnitudeHint(inp: Input, i: Int64, t: String): String =
     else
       $"write it negated: -{t}"
   | _ -> $"write it negated: -{t}"
+
+
+let negDecimal(v: Decimal): Decimal =
+  Stdlib.Decimal.checkedMultiply(v, -1dec) |> Stdlib.Result.withDefault(v)
 
 
 let negInt8(v: Int8): Int8 =
@@ -479,7 +487,7 @@ let negativePattern(inp: Input, st: St, i: Int64): (MatchPattern * St) =
   | TFloat32 ->
     let (w, f) = floatParts(floatText(inp, i + 1, "f32"))
     (WrittenTypes.MatchPattern.MPFloat32(r, Sign.Negative, w, f), next)
-  | TDecimal(v) -> (WrittenTypes.MatchPattern.MPDecimal(r, -v), next)
+  | TDecimal(v) -> (WrittenTypes.MatchPattern.MPDecimal(r, negDecimal(v)), next)
   | _ ->
     (
       WrittenTypes.MatchPattern.MPError(Core.rng(inp, i)),

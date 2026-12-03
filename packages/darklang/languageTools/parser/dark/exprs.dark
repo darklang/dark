@@ -897,7 +897,7 @@ let negative(inp: Input, st: St): (Expr * St) =
   | TFloat32 ->
     let (w, f) = Patterns.floatParts(Patterns.floatText(inp, i + 1, "f32"))
     (WrittenTypes.Expr.EFloat32(r, Sign.Negative, w, f), next)
-  | TDecimal(v) -> (WrittenTypes.Expr.EDecimal(r, -v), next)
+  | TDecimal(v) -> (WrittenTypes.Expr.EDecimal(r, Patterns.negDecimal(v)), next)
   | _ -> prefixCall(inp, st, [ "Stdlib", "Negate" ], "negate")
 
 

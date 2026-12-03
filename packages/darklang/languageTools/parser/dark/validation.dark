@@ -105,14 +105,24 @@ let duplicatePatternIssues(p: MatchPattern): List<Diagnostic> =
   | other -> duplicates(matchBindings(other))
 
 
+/// Whether <param a> and <param b> hold the same names, as many times each, in any order.
+let sameNames(a: List<String>, b: List<String>): Bool =
+  Stdlib.List.length(a) == Stdlib.List.length(b)
+  && Stdlib.List.all(a, fun n -> timesIn(a, n) == timesIn(b, n))
+
+
+let timesIn(names: List<String>, name: String): Int64 =
+  Stdlib.List.length(Stdlib.List.filter(names, fun n -> n == name))
+
+
 let structuralPatternIssues(p: MatchPattern): List<Diagnostic> =
   let all = fun ps -> Stdlib.List.flatten(Stdlib.List.map(ps, structuralPatternIssues))
   match p with
   | MPOr(range, []) -> [ issue(range, "An or-pattern must have at least one alternative") ]
   | MPOr(_, [first, ...rest]) ->
-    let firstNames = Stdlib.List.sort(usableNames(first))
+    let firstNames = usableNames(first)
     let unequal = Stdlib.List.filterMap(rest, fun alternative ->
-      if Stdlib.List.sort(usableNames(alternative)) == firstNames then
+      if sameNames(usableNames(alternative), firstNames) then
         None
       else
         Some(

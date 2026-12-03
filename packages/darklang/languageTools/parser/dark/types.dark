@@ -395,7 +395,7 @@ let dictType(inp: Input, st: St): (TypeReference * St) =
     then
       // `Dict<V>`, the old one-argument form: one error, and the dict it meant
       let written =
-        Stdlib.List.range(i + 2, j - 1)
+        Lexer.indexesFrom(i + 2, j - 1, [])
         |> Stdlib.List.map(fun t ->
           let gap = t > i + 2 && (Core.rng(inp, t)).start != (Core.rng(inp, t - 1)).end_
           (if gap then " " else "") + Core.txt(inp, t))
