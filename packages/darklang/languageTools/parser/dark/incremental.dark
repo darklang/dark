@@ -247,14 +247,14 @@ let main(args: List<String>): Int64 =
   let paths =
     match args with
     | [listFile, ...] ->
-      Stdlib.Cli.FileSystem.readFileAsString(listFile)
+      Stdlib.Cli.File.readText(listFile)
       |> Stdlib.Result.withDefault("")
       |> Stdlib.String.splitOnNewline
       |> Stdlib.List.filter(fun p -> p != "")
     | [] -> []
 
   let rows = Stdlib.List.filterMap(paths, fun path ->
-    match Stdlib.Cli.FileSystem.readFileAsString(path) with
+    match Stdlib.Cli.File.readText(path) with
     | Ok(source) ->
       let text =
         Stdlib.String.split(source, "\n")

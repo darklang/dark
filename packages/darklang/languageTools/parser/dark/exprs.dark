@@ -407,6 +407,7 @@ let letFn(inp: Input, st: St, keywordLet: Range, pat: LetPattern): (Expr * St) =
     WrittenTypes.Expr.ELet(
       Core.span(keywordLet, exprRange(body)),
       pat,
+      None,
       lambda,
       body,
       keywordLet,
@@ -416,20 +417,12 @@ let letFn(inp: Input, st: St, keywordLet: Range, pat: LetPattern): (Expr * St) =
 
 let letValue(inp: Input, st: St, keywordLet: Range, pat: LetPattern): (Expr * St) =
   let j = st.index
-  let st1 =
+  let (typeAnnotation, st1) =
     if Core.tok(inp, j) == TokenKind.TColon then
-      let st0 =
-        Core.errAt(
-          st,
-          Core.Code.Unexpected,
-          Core.rng(inp, j),
-          "Value annotations are not supported",
-          Some("remove ': Type' from this value binding"))
-
-      let (_, s) = Types.typeRef(inp, Core.at(st0, j + 1))
-      s
+      let (typ, s) = Types.typeRef(inp, Core.at(st, j + 1))
+      (Some(typ), s)
     else
-      st
+      (None, st)
 
   let (symbolEquals, st2) = Core.expect(inp, st1, TokenKind.TEquals, "'=' in let binding")
   let (value, st3) = block(inp, st2)
@@ -442,7 +435,7 @@ let letValue(inp: Input, st: St, keywordLet: Range, pat: LetPattern): (Expr * St
   let (body, st5) = block(inp, st4)
   let p = st5.index
   let range = Core.span(keywordLet, Core.rng(inp, p - 1))
-  (WrittenTypes.Expr.ELet(range, pat, value, body, keywordLet, symbolEquals), st5)
+  (WrittenTypes.Expr.ELet(range, pat, typeAnnotation, value, body, keywordLet, symbolEquals), st5)
 
 
 // --- infix operators ---
@@ -900,12 +893,20 @@ let negative(inp: Input, st: St): (Expr * St) =
   | TInt128(v) -> (WrittenTypes.Expr.EInt128(r, (d, Patterns.negInt128(v)), suffix), next)
   | TFloat64 ->
     let (w, f) = Patterns.floatParts(Patterns.floatText(inp, i + 1, "f64"))
-    (WrittenTypes.Expr.EFloat64(r, Sign.Negative, w, f), next)
+    (float64Expr(inp, i + 1, r, Sign.Negative, w, f), next)
   | TFloat32 ->
     let (w, f) = Patterns.floatParts(Patterns.floatText(inp, i + 1, "f32"))
     (WrittenTypes.Expr.EFloat32(r, Sign.Negative, w, f), next)
   | TDecimal(v) -> (WrittenTypes.Expr.EDecimal(r, -v), next)
   | _ -> prefixCall(inp, st, [ "Stdlib", "Negate" ], "negate")
+
+
+/// `1.5f64` keeps its suffix; a bare `1.5` is `EFloat64`.
+let float64Expr(inp: Input, i: Int64, r: Range, sign: Sign, w: String, f: String): Expr =
+  if Patterns.hasF64Suffix(inp, i) then
+    WrittenTypes.Expr.EFloat64Suffixed(r, sign, w, f)
+  else
+    WrittenTypes.Expr.EFloat64(r, sign, w, f)
 
 
 let primary(inp: Input, st0: St): (Expr * St) =
@@ -919,7 +920,7 @@ let primary(inp: Input, st0: St): (Expr * St) =
     | TMinus -> negative(inp, st)
     | TFloat64 ->
       let (w, f) = Patterns.floatParts(Patterns.floatText(inp, i, "f64"))
-      (WrittenTypes.Expr.EFloat64(r, Sign.Positive, w, f), Core.at(st, i + 1))
+      (float64Expr(inp, i, r, Sign.Positive, w, f), Core.at(st, i + 1))
     | TFloat32 ->
       let (w, f) = Patterns.floatParts(Patterns.floatText(inp, i, "f32"))
       (WrittenTypes.Expr.EFloat32(r, Sign.Positive, w, f), Core.at(st, i + 1))
