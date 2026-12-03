@@ -741,7 +741,7 @@ module Registry =
 
       (
         "discard",
-        "Drop your draft: everything authored since the last commit",
+        "Drop your draft, or with a name, just that item's uncommitted changes",
         [ "reset" ],
         acceptsDiscard,
         Discard.execute,
