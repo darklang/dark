@@ -1015,6 +1015,52 @@ let fns () : List<BuiltInFn> =
       deprecated = NotDeprecated }
 
 
+    { name = fn "listUniqueBy" 0
+      typeParams = []
+      parameters =
+        [ Param.moved "list" (TList varA) ""
+          Param.makeWithArgs "fn" (TFn(NEList.singleton varA, varB)) "" [ "elem" ] ]
+      returnType = TList varA
+      description =
+        "Returns <param list> with only the first value for each key <param fn> gives, keys "
+        + "compared as a Dict compares its keys"
+      fn =
+        (function
+        | _, vm, [], [| DList(vt, items); DApplicable app |] ->
+          // Keys are kept as a Dict keeps them, so a key no Dict can hold raises what
+          // `Dict.set` raises, at the same value.
+          let rec next
+            (kept : List<Dval>)
+            (keyType : ValueType)
+            (seen : DictMap)
+            (rest : DvalList)
+            : Dval =
+            if DvalList.isEmpty rest then
+              DList(vt, DvalList.ofRevList kept)
+            else
+              let elem = DvalList.head rest
+              let rest = DvalList.tail rest
+              Interpreter.requestApply vm app elem ValueNone (fun key ->
+                Interpreter.withValue vm key (fun key ->
+                  Dval.assertUsableDictKey key
+                  if DictMap.containsKey key seen then
+                    next kept keyType seen rest
+                  else
+                    let struct (keyType, _, seen) =
+                      TypeChecker.DvalCreator.dictAddEntry
+                        keyType
+                        VT.bool
+                        seen
+                        key
+                        (DBool true)
+                    next (elem :: kept) keyType seen rest))
+          next [] VT.unknown DictMap.empty items
+        | _ -> incorrectArgs ())
+      previewable = Pure
+      callEffects = Set.empty
+      deprecated = NotDeprecated }
+
+
     ]
 
 

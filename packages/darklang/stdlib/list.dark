@@ -253,14 +253,7 @@ let interleave(lA: List<'a>, lB: List<'a>): List<'a> =
 /// {{NaN}}) raises.
 /// Takes O(n²) time (O(n log n) in the interpreter).
 let uniqueBy(list: List<'a>, fn: 'a -> 'b): List<'a> =
-  list
-  |> fold(([], Dict {}), fun((unique, seen), value) ->
-    let uniqueValue = fn(value)
-    if Dict.containsKey(seen, uniqueValue) then
-      (unique, seen)
-    else
-      (prepend(unique, value), Dict.set(seen, uniqueValue, true)))
-  |> (fun((uniqueValues, _)) -> uniqueValues |> reverse)
+  Builtin.listUniqueBy(list, fn)
 
 
 /// Returns the passed list, with only unique values. The first occurrence of
