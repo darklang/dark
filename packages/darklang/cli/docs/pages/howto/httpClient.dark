@@ -1,0 +1,709 @@
+module Darklang.Cli.Docs.Pages.HowTo.HttpClient
+
+val aliases = [ "client", "middleware" ]
+
+
+val page =
+  """# HTTP Client
+
+How to make HTTP requests, send and receive JSON, stream responses, and
+configure HTTP clients in Dark.
+
+## Make a GET request
+
+@Stdlib.HttpClient.get takes a URL and a list of request headers. Pass `[]`
+when you have none:
+
+```
+match Stdlib.HttpClient.get("https://example.com/hello", []) with
+| Ok(response) -> Stdlib.printLine(Stdlib.display(response.statusCode))
+| Error(e) -> Stdlib.printErrorLine(Stdlib.HttpClient.toString(e))
+```
+
+Requests return a `Result`: `Ok(response)` or `Error(requestError)`. A 404 or
+500 is still `Ok`; see "Check the response status". Requests also need
+permission; see "Grant HTTP permissions".
+
+To try the examples against a server on this machine, first run
+`dark config set http.loopback on`; see "Access local and private networks".
+
+## Send a POST request
+
+@Stdlib.HttpClient.post takes a URL, headers, and a body. Request bodies are
+`Bytes`, so encode text as UTF-8:
+
+```
+let body = Stdlib.Utf8.encode("Hello")
+
+match Stdlib.HttpClient.post(
+        "https://api.example.com/notes",
+        [ Stdlib.HttpClient.ContentType.plainText ],
+        body) with
+| Ok(response) -> Stdlib.printLine(Stdlib.display(response.statusCode))
+| Error(e) -> Stdlib.printErrorLine(Stdlib.HttpClient.toString(e))
+```
+
+Match on the result, as here. A script that ends on the `Result` itself exits
+1, because a script's last value must be an exit code or `Unit`.
+
+`Stdlib.HttpClient.ContentType` has a header for each common content type:
+
+| Value       | Content-Type sent                   |
+|-------------|-------------------------------------|
+| `plainText` | `text/plain; charset=utf-8`         |
+| `json`      | `application/json`                  |
+| `html`      | `text/html; charset=utf-8`          |
+| `form`      | `application/x-www-form-urlencoded` |
+
+To send a record as JSON, see "Send JSON".
+
+## Use other HTTP methods
+
+`put` takes the same arguments as `post`. `delete`, `head`, and `options` take
+only a URL. Their shapes, with your own `url`, `headers`, and `body`:
+
+```text
+Stdlib.HttpClient.put(url, headers, body)
+Stdlib.HttpClient.delete(url)
+Stdlib.HttpClient.head(url)
+Stdlib.HttpClient.options(url)
+```
+
+For another method, such as `PATCH`, or to send headers with a `DELETE`, use
+@Stdlib.HttpClient.request. It takes the method, URL, headers, and body; use
+@Stdlib.Bytes.empty when there is no body:
+
+```text
+Stdlib.HttpClient.request("PATCH", url, headers, body)
+```
+
+## Grant HTTP permissions
+
+A request needs permission for its method and URL. Without it, Dark stops the
+program with a runtime error that gives the command to run:
+
+```text
+error: permission denied by instance policy:
+  GET https://example.com:443/hello is not allowed.
+
+To allow:
+  dark permissions allow http GET 'https://example.com:443/hello'
+```
+
+The message goes on with a note for agents, left out here. The rule names the
+port, such as `:443` for HTTPS, even when the request URL does not.
+
+A denial is not an `Error` value, so matching on the request's result does not
+catch it.
+
+### Grant persistent permissions
+
+`dark permissions allow` grants permission to code running in this instance,
+until you remove it:
+
+```bash
+dark permissions allow http GET 'https://example.com:443/hello'
+```
+
+A rule names an HTTP method and a URL. A path ending in `/*` covers the paths
+under it. The query string doesn't count: a rule for `/data` covers
+`/data?a=1` too.
+
+### Grant permissions for a single run
+
+`--allow` grants permission for one run only:
+
+```bash
+dark run --allow "http GET https://api.example.com/*" report.dark
+```
+
+## Access local and private networks
+
+Requests to this machine, such as `http://127.0.0.1:8080`, and to private
+networks, such as `http://192.168.1.5`, are blocked by default. A blocked
+request returns `Error(BadUrl(Loopback))` or `Error(BadUrl(PrivateNetwork))`.
+
+To allow them:
+
+```bash
+dark config set http.loopback on
+dark config set http.private on
+```
+
+These settings do not grant HTTP permissions. Each request still needs
+permission for its method and URL.
+
+## Read a response
+
+A response has this type:
+
+```
+type Stdlib.HttpClient.Response<'body> =
+  { statusCode: Int64
+    headers: List<String * String>
+    body: 'body
+    url: String }
+```
+
+| Field        | Description                                                         |
+|--------------|---------------------------------------------------------------------|
+| `statusCode` | The HTTP status code.                                               |
+| `headers`    | Name-value pairs, as the server sent them.                          |
+| `body`       | `Bytes`, a `Stream<Bytes>` from `stream`, or what middleware made.  |
+| `url`        | Where the response came from, after any redirects.                  |
+
+The default client decompresses gzip and Brotli bodies and removes the
+`Content-Encoding` and `Content-Length` headers that described them.
+
+### Check the response status
+
+The status code does not decide between `Ok` and `Error`: a 404 or 500 is
+still `Ok(response)`. Check `response.statusCode` before treating the body as
+a successful answer:
+
+```
+if response.statusCode >= 200 && response.statusCode < 300 then
+  Stdlib.printLine("ok")
+else
+  Stdlib.printErrorLine("HTTP " + Stdlib.display(response.statusCode))
+```
+
+### Read a text response
+
+@Stdlib.HttpClient.Response.text decodes the body as UTF-8:
+
+```
+match Stdlib.HttpClient.Response.text(response) with
+| Ok(text) -> Stdlib.printLine(text)
+| Error(e) -> Stdlib.printErrorLine(Stdlib.HttpClient.toString(e))
+```
+
+It always uses UTF-8, whatever the `Content-Type` header says. Invalid UTF-8
+returns `Decode`.
+
+### Read a JSON response
+
+@Stdlib.HttpClient.Response.json decodes the body into a Dark type. Define
+the type you expect and pass it as a type argument:
+
+```
+type User = { name: String }
+
+match Stdlib.HttpClient.get("https://api.example.com/users/1", []) with
+| Ok(response) ->
+  if response.statusCode >= 200 && response.statusCode < 300 then
+    match Stdlib.HttpClient.Response.json<User>(response) with
+    | Ok(user) -> Stdlib.printLine(user.name)
+    | Error(e) -> Stdlib.printErrorLine(Stdlib.HttpClient.toString(e))
+  else
+    Stdlib.printErrorLine("HTTP " + Stdlib.display(response.statusCode))
+| Error(e) -> Stdlib.printErrorLine(Stdlib.HttpClient.toString(e))
+```
+
+It decodes UTF-8 first, then parses the JSON. Invalid UTF-8 returns `Decode`;
+invalid JSON, or a value that does not match the type, returns `BadJson`.
+
+### Read response headers
+
+`Response.header` returns the first value of a header, and `Response.headers`
+returns every value. Both match the name in any case:
+
+```
+Stdlib.HttpClient.Response.header(response, "content-type")
+Stdlib.HttpClient.Response.headers(response, "Set-Cookie")
+```
+
+The first might return `Some("text/plain; charset=utf-8")`. A header the server
+sent twice, such as `Set-Cookie`, is two pairs in `response.headers`, and two
+values from `headers`.
+
+## Send JSON
+
+Serialize your value, encode it as UTF-8, and send it with the JSON content
+type:
+
+```
+type Message = { text: String }
+
+let message = Message { text = "Hello" }
+let body = Stdlib.Utf8.encode(Stdlib.Json.serialize(message))
+
+match Stdlib.HttpClient.post(
+  "https://api.example.com/messages",
+  [ Stdlib.HttpClient.ContentType.json ],
+  body) with
+| Ok(response) -> Stdlib.printLine(Stdlib.display(response.statusCode))
+| Error(e) -> Stdlib.printErrorLine(Stdlib.HttpClient.toString(e))
+```
+
+`ContentType.json` only sets the `Content-Type` header. It does not serialize
+or encode the body.
+
+## Stream a response
+
+@Stdlib.HttpClient.stream reads a response as it arrives, without holding the
+whole body in memory. It takes the method, URL, headers, and body:
+
+```
+Stdlib.HttpClient.stream("GET", url, headers, Stdlib.Bytes.empty)
+```
+
+The response body is a `Stream<Bytes>`, in chunks of up to 64 KB.
+
+### Read chunks one at a time
+
+@Stdlib.Stream.next returns the next chunk and the rest of the stream. This
+prints the size of each chunk until the stream ends:
+
+```
+let readChunks(chunks: Stream<Bytes>): Unit =
+  match Stdlib.Stream.next(chunks) with
+  | Some((chunk, rest)) ->
+    Stdlib.printLine(Stdlib.display(Stdlib.Bytes.length(chunk)))
+    readChunks(rest)
+  | None -> ()
+
+match Stdlib.HttpClient.stream("GET", url, [], Stdlib.Bytes.empty) with
+| Ok(response) -> readChunks(response.body)
+| Error(e) -> Stdlib.printErrorLine(Stdlib.HttpClient.toString(e))
+```
+
+### Read the whole stream
+
+@Stdlib.Stream.toBytes reads every chunk and joins them into one `Bytes`
+value. It holds the whole body in memory, so do not use it on a stream that
+never ends.
+
+### Save a response to a file
+
+To save a body, write `response.body` with @Stdlib.Cli.File.writeBytes. That
+needs `file write` permission for the path, such as
+`--allow "file write /downloads"`.
+
+### Close a stream
+
+A stream holds its connection until it is read to the end or closed. To stop
+early, pass the body to @Stdlib.Stream.close:
+
+```
+Stdlib.Stream.close(response.body)
+```
+
+A stream left idle between reads for a minute gives its connection back, and
+a later read that needs more data fails. The idle timer is paused while a read
+is waiting for data.
+
+### Streaming timeouts
+
+`stream` returns once the final response headers arrive. The request's
+timeout covers that wait, including redirects and retries, but not reading the
+body. Reading the body can fail after `stream` has returned `Ok`.
+
+## Read Server-Sent Events
+
+@Stdlib.HttpClient.Sse.parse turns a streamed body into a stream of
+Server-Sent Events. Each event has `data`, `eventType`, and `id`, and arrives
+as soon as the server finishes sending it. This prints each event's data:
+
+```
+let printEvents(events: Stream<Stdlib.HttpClient.Sse.Event>): Unit =
+  match Stdlib.Stream.next(events) with
+  | Some((event, rest)) ->
+    Stdlib.printLine(event.data)
+    printEvents(rest)
+  | None -> ()
+
+match Stdlib.HttpClient.stream("GET", url, [], Stdlib.Bytes.empty) with
+| Ok(response) -> printEvents(Stdlib.HttpClient.Sse.parse(response.body))
+| Error(e) -> Stdlib.printErrorLine(Stdlib.HttpClient.toString(e))
+```
+
+## Make concurrent requests
+
+A buffered GET or HEAD with no request body runs concurrently with the code
+after it. The program waits where it first uses the result. Mapping `get` over
+a list of URLs therefore runs the requests concurrently:
+
+```
+Stdlib.List.map(urls, fun url -> Stdlib.HttpClient.get(url, []))
+```
+
+Other requests, including every call to `stream`, run in program order.
+Middleware that reads the result before returning it also makes the caller
+wait; see "Wait only when you need to".
+
+### Configure connection limits
+
+At most 50 connections go to one host at a time, and further requests wait
+their turn. Open streams count toward this limit. To change it:
+
+```bash
+dark config set http.maxConnectionsPerHost 100
+```
+
+## Configure an HTTP client
+
+@Stdlib.HttpClient.client builds a reusable client from a list of middleware
+in @Stdlib.HttpClient.Middleware. A middleware wraps the function that sends a
+request, so it can change the request, the response, or how the request is
+sent. Requests pass through the list in order; responses pass back in reverse.
+
+This client has a base URL, a bearer token, a five-second timeout, and
+retries. `token` is your bearer token:
+
+```
+let send =
+  Stdlib.HttpClient.client(
+    Stdlib.List.flatten(
+      [ Stdlib.HttpClient.Middleware.defaults()
+        [ Stdlib.HttpClient.Middleware.baseUrl("https://api.example.com/v1/")
+          Stdlib.HttpClient.Middleware.bearer("https://api.example.com", token)
+          Stdlib.HttpClient.Middleware.timeout(5000)
+          Stdlib.HttpClient.Middleware.retry(3, 200) ] ]))
+
+send(Stdlib.HttpClient.Request.make("GET", "users", [], Stdlib.Bytes.empty))
+```
+
+`client` returns a sending function. Build a request with `Request.make` and
+pass it in.
+
+### Use the default middleware
+
+`get`, `post`, `request`, and `stream` use `Middleware.defaults()`, which:
+
+- trims header names and refuses an empty one,
+- follows up to 10 redirects, and
+- decompresses gzip and Brotli bodies.
+
+Start your list with `Middleware.defaults()`, as above, to keep these.
+
+### Override default settings
+
+For `timeout`, `followRedirects`, and `retry`, the one listed last is used. A
+`timeoutMs`, `redirects`, or `retry` you set on the request record is used
+over all of them.
+
+### Create a client without middleware
+
+`client([])` adds no middleware:
+
+```
+let send = Stdlib.HttpClient.client([])
+```
+
+A request made with `Request.make` then follows no redirects, makes no
+retries, and does not decompress the response, unless you set those fields.
+The default timeout, network restrictions, and permission checks still apply.
+`streamClient` builds the same kind of client for streams.
+
+### Set a base URL
+
+`Middleware.baseUrl` resolves relative request URLs against a base URL:
+
+```
+Stdlib.HttpClient.Middleware.baseUrl("https://api.example.com/v1/")
+```
+
+| Request URL                 | Sent to                            |
+|-----------------------------|------------------------------------|
+| `users`                     | `https://api.example.com/v1/users` |
+| `/users`                    | `https://api.example.com/users`    |
+| `https://example.com/users` | `https://example.com/users`        |
+
+A leading slash starts from the root of the host, not from the base URL's
+path. An absolute URL is sent as it is.
+
+### Add authentication
+
+`Middleware.bearer` sends `Authorization: Bearer <token>`:
+
+```
+Stdlib.HttpClient.Middleware.bearer("https://api.example.com", token)
+```
+
+`Middleware.headerFor` sends any other credential, such as an API key:
+
+```
+Stdlib.HttpClient.Middleware.headerFor("https://api.example.com", "X-Api-Key", apiKey)
+```
+
+Both send the header only to the given origin: its scheme, host, and port.
+The origin is checked on every send, redirects included, so the credential
+never goes to another origin.
+
+Give the origin as a URL, with its scheme. One without, such as
+`api.example.com`, fails every request with `BadOrigin`, so the request is not
+sent without its credential.
+
+### Add default request headers
+
+`Middleware.header` adds a header to every request that does not already
+have one:
+
+```
+Stdlib.HttpClient.Middleware.header("User-Agent", "MyApp")
+```
+
+Unlike `headerFor`, it sends the header wherever the request goes, so use it
+only for headers that are not secret.
+
+### Set a timeout
+
+`Middleware.timeout` sets a time limit in milliseconds. Past it, the request
+returns `Timeout`. The default is 30 seconds, and `timeout(0)` removes the
+limit:
+
+```
+Stdlib.HttpClient.Middleware.timeout(5000)
+```
+
+The limit covers the whole exchange, including redirects and retries:
+
+| Request   | The timeout covers                                  |
+|-----------|-----------------------------------------------------|
+| Buffered  | Sending the request and reading the whole body.     |
+| Streaming | Sending the request until the final headers arrive. |
+
+### Retry failed requests
+
+Retries are off by default. `Middleware.retry` takes the number of attempts in
+all and the first delay in milliseconds:
+
+```
+Stdlib.HttpClient.Middleware.retry(3, 200)
+```
+
+This allows one request and up to two retries, the first after about 200
+milliseconds. Only GET, HEAD, PUT, DELETE, OPTIONS, and TRACE are retried;
+other methods are sent once, because sending a POST twice can do its work
+twice.
+
+A request is retried after a `NetworkError`, or a response with status 429,
+502, 503, or 504. A `Timeout` is not retried, since it means the time limit is
+spent.
+
+A valid `Retry-After` header on the response sets the wait, up to one minute.
+Otherwise the wait doubles from the first delay, with some jitter, also up to
+one minute. Retries share the request's timeout: if the next wait would pass
+it, the client returns the last response or error. So running out of retries
+can still return `Ok(response)` with an unsuccessful status.
+
+### Configure redirects
+
+The default client follows up to 10 redirects: responses with status 301,
+302, 303, 307, or 308 and a valid `Location` header. One more returns
+`TooManyRedirects`. `Middleware.followRedirects` changes the limit, and `0`
+turns redirects off while keeping the other defaults:
+
+```
+Stdlib.HttpClient.client(
+  Stdlib.List.append(
+    Stdlib.HttpClient.Middleware.defaults(),
+    Stdlib.HttpClient.Middleware.followRedirects(0)))
+```
+
+Following a redirect can change the method:
+
+| Status   | Method sent next                              |
+|----------|-----------------------------------------------|
+| 301, 302 | A POST becomes a GET. Other methods are kept. |
+| 303      | Anything but a GET or HEAD becomes a GET.     |
+| 307, 308 | The method and body are kept.                 |
+
+When the method becomes GET, the body and its content headers are removed.
+
+When a redirect leaves the origin, the `Authorization`, `Cookie`, and
+`Proxy-Authorization` headers are removed. Other headers you pass are kept, so
+send a credential with `headerFor` or `bearer`; see "Add authentication".
+
+Each redirect destination needs permission for the method sent to it.
+
+### Normalize response header names
+
+`Middleware.lowercaseNames()` lowercases every response header name. You only
+need it to compare names yourself: `Response.header` and `Response.headers`
+already match in any case.
+
+### Decompress responses
+
+`Middleware.decompress()` asks for a gzip or Brotli body and decompresses it,
+removing the `Content-Encoding` and `Content-Length` headers that described
+it. `Middleware.defaults()` already includes it.
+
+### Decode responses automatically
+
+The middleware in a client's list keep the body as `Bytes`. A middleware that
+changes the body's type wraps a client instead. `Middleware.json` decodes
+every response as JSON of the type you give:
+
+```
+let users = (Stdlib.HttpClient.Middleware.json<List<User>>())(send)
+```
+
+Here `send` is the client from "Configure an HTTP client", and `User` is the
+record from "Read a JSON response". Calling `users(request)` returns:
+
+```
+Result<Response<List<User>>, RequestError>
+```
+
+`Middleware.decode` applies your own function to each body. This client's
+response body is the original body's length in bytes:
+
+```
+let lengths =
+  (Stdlib.HttpClient.Middleware.decode(fun b -> Ok(Stdlib.Bytes.length(b))))(send)
+```
+
+If the function returns `Error(message)`, the request returns
+`Decode(message)`. The function can only compute; it cannot print or have
+other effects.
+
+## Write custom middleware
+
+A middleware takes a sending function and returns a new one. These are the
+types, with names shortened from `Stdlib.HttpClient`:
+
+```
+type Request =
+  { method: String
+    url: String
+    headers: List<String * String>
+    body: Bytes
+    timeoutMs: Option<Int64>
+    redirects: Option<Int64>
+    retry: Option<RetryPolicy>
+    originHeaders: List<String * String * String>
+    decompress: Bool }
+
+type RetryPolicy = { attempts: Int64, delayMs: Int64 }
+type Send<'body> = Request -> Result<Response<'body>, RequestError>
+type Middleware<'inner, 'outer> = Send<'inner> -> Send<'outer>
+```
+
+### Change requests and responses
+
+Three helpers in @Stdlib.HttpClient.Middleware build the common kinds:
+
+| Helper          | What it does                                                     |
+|-----------------|------------------------------------------------------------------|
+| `onRequest(f)`  | Applies `f` to every request.                                    |
+| `onResponse(f)` | Applies `f` to every response. `f` can only compute.             |
+| `tap(f)`        | Calls `f(request, result)` with the final result. `f` may print. |
+
+### Log requests and responses
+
+To write one yourself, take the next sending function and return a new one.
+This middleware logs the method, URL, and final status or error:
+
+```
+let logged(): Stdlib.HttpClient.Middleware<Bytes, Bytes> =
+  fun next ->
+    fun req ->
+      let r = next(req)
+      let status =
+        match r with
+        | Ok(response) -> Stdlib.display(response.statusCode)
+        | Error(e) -> Stdlib.HttpClient.toString(e)
+      Stdlib.printLine(req.method + " " + req.url + " " + status)
+      r
+```
+
+### Wait only when you need to
+
+A middleware that reads the result before returning it makes the caller wait
+for the response. `logged` reads it to get the status, and so does `tap`, so a
+GET sent through either no longer runs concurrently with the code after it.
+
+`onResponse` does not wait: its function runs when the response arrives. That
+is why it can only compute, and printing inside it fails the request. To log
+responses, use `tap`, a middleware such as `logged`, or print where you use
+the response.
+
+### What middleware can't bypass
+
+No middleware can get around:
+
+- HTTP permission checks,
+- the block on this machine and on private networks, or
+- the refusal of CR, LF, or NUL characters in a header.
+
+These are checked again for every redirect and retry.
+
+## Handle errors
+
+Not every failure is an `Error`:
+
+| Failure                                    | Result                |
+|--------------------------------------------|-----------------------|
+| An unsuccessful status, such as 404 or 500 | `Ok(response)`        |
+| A network, request, or decoding failure    | `Error(requestError)` |
+| A permission denial                        | A runtime error       |
+
+A request returns `Error` when it fails, when the body cannot be read
+completely, or when decoding fails. Part of the response may have arrived
+before the error.
+
+### Request errors
+
+| Error                   | Meaning                                                       |
+|-------------------------|---------------------------------------------------------------|
+| `BadUrl(details)`       | The URL is invalid, or points at a blocked address.           |
+| `BadHeader(details)`    | A request header is invalid.                                  |
+| `BadMethod`             | The HTTP method is invalid.                                   |
+| `Timeout`               | The request passed its time limit.                            |
+| `NetworkError(failure)` | A DNS, connection, or I/O failure.                            |
+| `TlsError(message)`     | The TLS handshake failed.                                     |
+| `TooManyRedirects`      | There were more redirects than allowed.                       |
+| `Decode(message)`       | The body could not be decoded.                                |
+| `BadJson(error)`        | The body is not JSON, or does not match the type asked for.   |
+| `BadOrigin(origin)`     | `headerFor` or `bearer` was given an origin that isn't a URL. |
+
+### Display error messages
+
+@Stdlib.HttpClient.toString turns an error into a sentence, as the examples
+above do. A connection failure, for example, reads:
+
+```text
+Could not connect to 127.0.0.1:9091: Connection refused
+```
+"""
+
+
+val reviewedReferences: List<(String * String)> =
+  [ ("Stdlib.Bytes.empty", "9b2bd7b1b7f48483a04cd94fd9f93d4fcf12f069091b45dd13ac9eb9c50b7f59")
+    (
+      "Stdlib.Cli.File.writeBytes",
+      "e887b04a1b2d9ac0335b9b396f84e65857c922b3637968513f0c419cac5bf604")
+
+    (
+      "Stdlib.HttpClient.Middleware",
+      "a93a2579879b1851c236130016e69e7701afea46dc7c49d6c3fdf43d795eb642")
+
+    (
+      "Stdlib.HttpClient.Response.json",
+      "2e029fa805832609493b51087d69d4726b8f72a6537f00be2802bd3041ee6ce3")
+
+    (
+      "Stdlib.HttpClient.Response.text",
+      "f12f0e7051850fb9807ece9fb79e53e75c6d72bbac7e28e25f3f6498eb7ffc63")
+
+    (
+      "Stdlib.HttpClient.Sse.parse",
+      "effc8de1a713119f50ac2b062591ec4aa6291030e547baec954c8c7ea8685de8")
+
+    ("Stdlib.HttpClient.client", "39bb1bf269ce6b413b5581ddbd46826670824fd7bfdd5d9359ed173702681d5d")
+    ("Stdlib.HttpClient.get", "aa34931ce9039a3959c12365b486c6cccb9da34dc4fe8cc22ee39d7601face1f")
+    ("Stdlib.HttpClient.post", "5f55ccb83115bbd0cef412c4767ef86bc638c411d628b365026db8ed0887f46b")
+    (
+      "Stdlib.HttpClient.request",
+      "61e17568f4f212136f7f14e79163d93296e1dbe50679548c00e47565b65b1c7c")
+
+    ("Stdlib.HttpClient.stream", "e9ed9cb75a900fbae6780c2407e70044131eaa7d6f65965616f2f1d7caf78654")
+    (
+      "Stdlib.HttpClient.toString",
+      "b0d2f44272f988e7583dc946cb705ab68f000da3489a56173d1f0a03e3068990")
+
+    ("Stdlib.Stream.close", "fe1dbdf53d0e41777c984fddf06c99a0e370f40d26847a5c676e5f69c23857ca")
+    ("Stdlib.Stream.next", "19053979ad193633a5d76e1805c48f120a0cd90f7e422d62ba00366fe7cf579f")
+    ("Stdlib.Stream.toBytes", "f0459e06fd3bf453303c883181a519dece7f2f8c11a40e2f3827d4e6b43d6ee0") ]

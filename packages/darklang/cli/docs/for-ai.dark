@@ -9,7 +9,20 @@ let content(): String =
 Saved code lives in a persistent package tree, not in files. Use your own namespace;
 `Darklang` is reserved.
 
+## Finding functions
+
+The functions this page lists exist. Before using one it doesn't, check the name
+rather than guess; one call checks all of them:
+
+  search --batch --exact --fn --brief Stdlib.List.map Stdlib.Json.parse
+  search --fn --limit 3 "get a value from a dictionary"
+  docs signatures Stdlib.String          # a module you will use a lot: every fn, typed
+
+`view <name>` shows one item's code and docs.
+
 ## Build, run, test
+
+Import related declarations in one batch rather than saving them one at a time:
 
   import - /MyApp.Greet <<'EOF'
   let greeting(name: String): String = "Hello, " + name
@@ -24,16 +37,9 @@ Saved code lives in a persistent package tree, not in files. Use your own namesp
   EOF
   run MyApp.Greet.main Ada               # args = ["Ada"]; stdin is piped in as usual
   test run MyApp.Greet
-  edit MyApp.Greet.greeting --patch - <<'PATCH'   # lines exactly as `view <name> --raw` shows
-  @@
-   let greeting(name: String): String =
-  -  "Hello, " + name
-  +  "Hi, " + name
-  PATCH
-  rename MyApp.Greet.greeting MyApp.Greet.salutation   # updates callers
-  search --batch --exact --fn --brief Stdlib.List.map Stdlib.Json.parse
-  search --fn --limit 3 "get a value from a dictionary"
-  docs signatures Stdlib.String          # every function in a module
+
+If an import reports errors, it still saved what it could parse. Send only the
+broken declaration again, with `edit` or `fn`, not the whole batch.
 
 For a one-off, write a script: plain statements, no module or `main`. It saves
 nothing, gets its arguments as `args`, and its last value is the exit code (Unit is
@@ -46,10 +52,25 @@ nothing, gets its arguments as `args`, and its last value is the exit code (Unit
 Use a module for code you will rerun, test, edit or serve. `import <file> /Me.X`
 saves a script's declarations into one, and leaves its expressions out.
 
+## Editing existing code
+
+Read the item with `view <name> --raw` before writing a patch: a patch's context
+lines must match that text exactly.
+
+  view MyApp.Greet.greeting --raw
+  edit MyApp.Greet.greeting --patch - <<'PATCH'
+  @@
+   let greeting(name: String): String =
+  -  "Hello, " + name
+  +  "Hi, " + name
+  PATCH
+  rename MyApp.Greet.greeting MyApp.Greet.salutation   # updates callers
+
 ## Permissions
 
 Printing, reading stdin, the clock and random numbers need no permission. Anything else
-needs `--allow <rule>` on `run`, before the function name:
+needs a rule: one `dark permissions allow` already granted, or `--allow <rule>` on `run`,
+before the function name:
 
   run --allow "file read $PWD" --allow "file write $PWD" MyApp.Report.main sales.csv
                                          # $PWD: this folder and below
@@ -59,53 +80,75 @@ needs `--allow <rule>` on `run`, before the function name:
 `serve` takes no `--allow`; allow what it needs first: `permissions allow http-server
 127.0.0.1 <port>`, and `permissions allow file read <dir>` / `file write <dir>`.
 
+A `permissions allow` grant persists for all code in the instance. Grant up front only
+what the task needs, such as the port for `serve`. When Dark denies access, submit the
+exact command from the error through your runner's approval flow rather than running it
+to get past the denial. `docs for-ai permissions` has the details.
+
 Effects are inferred, never declared; a save lists them (`effects: none`). Keep pure
 code pure: pass in what reads, writes or fetches as an argument instead of calling it.
 
 ## Functions most programs need
 
-Anything that can fail returns a Result or an Option: unwrap with `match`,
+Most functions that can fail return a Result or an Option: unwrap with `match`,
 `Stdlib.Result.withDefault(r, x)`, or `r?` in a function that returns a Result.
+A few operations raise a runtime error instead: `/` or `%` by 0, and an integer
+`**` with a negative exponent. Check the operand first.
 
 Can fail:
   Stdlib.Int64.parse(s)   Stdlib.Float64.parse(s)                // Result
   Stdlib.String.slice(s, from, to)                               // Result
   Stdlib.Utf8.decode(bytes)   Stdlib.Json.parse<Profile>(text)   // Result
   Stdlib.Cli.File.readText(path)   Stdlib.Cli.File.writeText(path, s)    // Result<_, Posix.Error>
-  Stdlib.HttpClient.get(url, [("user-agent", "me")])             // Result; then r.statusCode, r.body
+  Stdlib.HttpClient.get(url, [("user-agent", "me")])             // Result; r.statusCode, r.body
+  Stdlib.HttpClient.Response.text(r)                             // Result; r.body is Bytes, this is text
   Stdlib.List.getAt(xs, i)   Stdlib.List.randomElement(xs)       // Option
   Stdlib.Dict.get(d, k)                                          // Option; Stdlib.Dict.set(d, k, v) adds
   Stdlib.Cli.Stdin.readLineOrEnd()                               // Option; None at end of input
+  Stdlib.Decimal.round(19.999dec, 2)                             // Result: Ok(20.00dec)
 
-Always give a value:
+Return a plain value (no Result or Option):
   Stdlib.String.split(s, ",")   Stdlib.String.join(xs, ",")   Stdlib.String.trim(s)
   Stdlib.List.contains(xs, x)   Stdlib.String.fromChar(c)   Stdlib.Json.serialize<Profile>(v)
   Stdlib.Int64.toFloat64(n)   Stdlib.Float64.round(x)            // round gives an Int64
   Stdlib.Int64.random(1, 6)                                      // both ends included
   Stdlib.DateTime.now()   Stdlib.DateTime.subtractMs(later, earlier)    // gap in ms, an Int64
   Stdlib.Cli.Posix.sleep(1000.0)                                 // ms, as a Float64
-  Stdlib.Decimal.round(19.999dec, 2)      // Ok(20.00dec). To round, use Decimal
   Stdlib.List.indexedMap(xs, fun(i, x) -> $"{i}: {x}")   Stdlib.max(a, b)   Stdlib.abs(n)
+  Stdlib.Dict.update(d, k, fun old -> Some(...))                // old is an Option; None removes
+  Stdlib.List.sortBy(xs, fun x -> (x.rank, x.id))               // tuple keys sort in order;
+                                                                 // then Stdlib.List.reverse for descending
 
 Easy to miss:
   Stdlib.Cli.Process.run("git", ["status"])      // Result; out.exitCode, out.stdout, no shell
-  Stdlib.Csv.parse(text)   Stdlib.Crypto.sha256(bytes)   Stdlib.Html.escapeHtml(s)
-  Stdlib.Cli.File.exists(path)   Stdlib.Cli.Dir.exists(path)   Stdlib.Cli.Dir.createRecursive(path)
-  Stdlib.Cli.Dir.listFullPaths(dir)   // files live in Cli.File, directories in Cli.Dir
-  Stdlib.DateTime.format(d, "%Y-%m-%d")          // % directives, not yyyy-MM-dd
+  Stdlib.Csv.parse(text)                         // Result<List<List<String>>, ...>
+  Stdlib.Crypto.sha256(bytes)   Stdlib.Html.escapeHtml(s)   // sha256 gives Bytes, not hex
+  Stdlib.Cli.File.exists(path)   Stdlib.Cli.Dir.exists(path)   // Bool; relative to the current dir
+  Stdlib.Cli.Dir.createRecursive(path)           // Result
+  Stdlib.Cli.Dir.listFullPaths(dir)              // Result; files are in Cli.File, folders in Cli.Dir
+  Stdlib.Json.serialize(v)                       // an enum case is {"Case":[fields]}
+  Stdlib.DateTime.format(d, "%Y-%m-%d")          // Result; % directives, not yyyy-MM-dd
 
 ## Common slips
 
 - `$"{x}"` shows any value; there is no `Int64.toString`. Inside `{…}` never write `\"…\"`.
-- Commas between record fields, never `;`. A lambda takes no type annotations.
+- A lambda takes no type annotations: `fun x -> x + 1`, not `fun (x: Int64) -> ...`.
 - A Dict type names both key and value: `Dict<String, Float64>`; an empty one is `Dict {}`.
 - `{ s with count = 1 }` updates a record. `Some((a, b))` keeps the tuple's parentheses.
 - `|>` passes the first argument; an `if` or `match` on its left needs parentheses.
 - An HTTP request runs in the background until used. To time one, `Stdlib.await(...)` it
   before reading the clock again.
 
+## Output, exit codes and logs
+
 Output read by a program (shell, pipe) is plain: one record per line, tab-separated fields.
-An unknown command, or arguments a command does not take, exit 2; a failure exits 1.
+Prefer `--json` where a command takes it (`docs cli` lists which) over parsing tables.
+
+An unknown command, or arguments a command does not take, exit 2; a failure exits 1. A
+nonzero exit does not mean nothing was saved: read the output for what was.
+
+Several agents sharing a store: use `--branch <name>` on each command. `switch` is
+stored in the store, so it moves every agent using it.
 
 Logs in ~/.darklang/logs/: cli.log (errors that ended a command), host-audit.jsonl
 (denied or failed file, network, env and process access), telemetry.jsonl (DARK_TELEMETRY=1).

@@ -1,0 +1,461 @@
+module Darklang.Cli.Docs.Pages.Reference.Syntax
+
+val aliases = [ "lang" ]
+
+
+// The keyword list comes from the parser, so the page computes its text.
+val page =
+  """# Syntax
+
+## Basics
+
+### Comments
+
+```dark typecheck
+// The UI displays durations in minutes.
+/// Converts minutes to seconds.
+let toSeconds(minutes: Int64): Int64 = minutes * 60
+```
+
+Single-line comments start with `//` and extend to the end of the line.
+Doc comments use `///` on each line and appear immediately above the
+declaration they document.
+
+### Identifiers and keywords
+
+Unquoted identifiers start with a letter or an underscore (`_`) and can contain
+letters, digits, underscores, and apostrophes. A name can't contain spaces,
+so write `hello_world` or `helloWorld`.
+
+Dark reserves these keywords.
+
+```
+"""
+  + Stdlib.String.join(LanguageTools.Parser.keywords, ", ")
+  + """
+```
+
+Put a keyword in backticks to use it as a name.
+
+```dark
+let `type` = "json"
+
+`type`
+// => "json"
+```
+
+Backticks are optional for a record field or a name after a `.`.
+
+```dark
+type Metadata = { type: String }
+let metadata = Metadata { type = "json" }
+
+metadata.type
+// => "json"
+```
+
+Contextual keywords are treated as ordinary identifiers except in specific
+contexts. These include `module` and `test` at the start of declarations,
+`for` in trait implementations (`impl X for T`), `as` in patterns, and
+`Dict` and `List` when followed by `<`.
+
+### Indentation and blocks
+
+```dark
+let doublePlusOne(n: Int64): Int64 =
+  let doubled = n * 2
+  doubled + 1
+
+doublePlusOne(5)
+// => 11
+```
+
+Dark is whitespace-sensitive and uses indentation to define blocks.
+Expressions within a block must align at the same indentation level.
+Returning to the outer indentation level ends the block.
+
+Expressions are evaluated in order, and the last expression determines
+the block's value. All preceding standalone expressions must return `Unit`.
+Use `let _ = expression` to discard a value.
+
+These rules apply to function bodies, lambdas, `if` and `match` branches,
+and the top level of a script.
+
+### Local bindings
+
+```dark
+let greeting = "hello"
+greeting
+// => "hello"
+```
+
+A `let` binding gives a value a name you can use in later expressions.
+
+## Literals
+
+A literal represents a value directly, such as `42` or `"hello"`.
+
+### Numbers
+
+A number without a suffix takes the numeric type its place needs. With nothing
+to go by, an integer is `Int64` and a number with a decimal point or exponent is
+`Float64`. A bare integer never becomes a float, and two suffixes must agree:
+`1 + 2.0` and `1s32 + 1s16` are errors.
+
+```dark
+1 + 1s32     // => 2s32
+1 << 4s8     // => 16s8
+```
+
+Fixed-width integer suffixes use `s` for signed and `u` for unsigned. The digits
+specify the width in bits. The suffixes `s` and `u` alone mean 64 bits.
+See `dark docs types` for type descriptions.
+
+```
+Type      Literal examples
+Int8      1s8
+Int16     1s16
+Int32     1s32
+Int64     1, 1s, 1s64
+Int128    1s128
+UInt8     1u8
+UInt16    1u16
+UInt32    1u32
+UInt64    1u, 1u64
+UInt128   1u128
+BigInt    1z
+Float32   1.5f32
+Float64   1.5, 1e5, 1.5f64
+Decimal   19.99dec
+```
+
+`BigInt` has no fixed bit width. `Decimal` literals cannot use exponent notation.
+
+### Strings and chars
+
+```dark
+let name = "Dark"
+
+"hello" + " world"     // => "hello world"
+$"hello, {name}"       // => "hello, Dark"
+'a'                    // => 'a'
+```
+
+A `String` uses double quotes and a `Char` uses single quotes. `+` joins two
+strings. String interpolation uses `$"{expression}"`. The parser rejects `++`.
+
+See `dark docs escapes` for escapes and raw strings.
+
+### Booleans and unit
+
+A `Bool` is `true` or `false`. The `Unit` type has one value, written `()`.
+
+## Data structures
+
+### Lists
+
+```dark
+[1, 2, 3]    // => [1, 2, 3]
+```
+
+```dark
+[
+  1
+  2
+  3
+]
+// => [1, 2, 3]
+```
+
+```dark
+[0, ...[1, 2]]    // => [0, 1, 2]
+```
+
+Commas or newlines separate list items. A semicolon, as in `[1; 2; 3]`, is a
+parse error. `...xs` spreads the items of `xs` into the new list.
+
+### Tuples
+
+```dark
+let pair = (1, "a")
+
+pair.1    // => 1
+pair.2    // => "a"
+```
+
+A tuple holds a fixed number of values, which can have different types.
+Position-based access starts at 1.
+
+### Dicts
+
+```dark
+Dict { "a": 1, "b": 2 }
+// => { "a": 1, "b": 2 }
+```
+
+A dict maps keys to values. If a key appears twice, the later value wins.
+`dark typecheck` warns when the same key is written twice.
+
+```dark typecheck
+let prices(): Dict<String, Int64> = Dict { "pen": 1, "pen": 2 }
+// warns: [DuplicateDictKey] '"pen"' is used as a key more than once
+```
+
+### Records
+
+```dark
+type Point =
+  { x: Int64
+    y: Int64 }
+
+let point = Point { x = 1, y = 2 }
+let moved = { point with x = 3 }
+
+(point.x, moved.x, moved.y)
+// => (1, 3, 2)
+```
+
+A record groups related values into named fields. Its type declaration lists
+each field and its type. Use `record.field` to read a field.
+
+A record update such as `{ record with field = value }` creates a new record
+by replacing the field values you specify.
+
+See `dark docs records`.
+
+### Enums
+
+```dark
+type Shape =
+  | Dot
+  | Circle(Float64)
+  | Rectangle(Int64, Int64)
+
+(Shape.Dot, Shape.Circle(1.0), Shape.Rectangle(2, 3))
+// => (Shape.Dot, Shape.Circle(1.0), Shape.Rectangle(2, 3))
+```
+
+An enum type defines a set of named cases, each of which may contain fields.
+Construct an enum value using `Type.Case`, with field values enclosed in
+parentheses.
+
+The cases `Some`, `None`, `Ok`, and `Error` can be used without a type qualifier.
+Cases with fields still require parentheses, as in `Some(5)`. `Some 5` gives a
+parse error.
+
+See `dark docs enums`.
+
+## Functions
+
+### Declarations
+
+```dark typecheck
+let add(a: Int64, b: Int64): Int64 = a + b
+```
+
+Declare a package function using `let`, followed by its name, typed parameters
+in parentheses, a return type after `:`, and a body after `=`.
+
+### Function calls
+
+```dark
+let multiply(a: Int64, b: Int64): Int64 = a * b
+let zero(): Int64 = 0
+
+multiply(2, 3)    // => 6
+zero()            // => 0
+```
+
+Put call arguments in parentheses and separate them with commas. A call with
+no arguments still uses `()`. A space-separated call such as `multiply 2 3`
+gives a parse error. See `dark docs errors` for common parse errors.
+
+### Lambdas
+
+```dark
+let double = fun x -> x * 2
+let doubleSum =
+  fun(a, b) ->
+    let sum = a + b
+    sum * 2
+
+double(4)          // => 8
+doubleSum(1, 2)    // => 6
+```
+
+A lambda is an anonymous function. It starts with `fun` and puts its body
+after `->`. Use parentheses for two or more parameters.
+
+### Generic functions
+
+```dark
+let identity<'a>(value: 'a): 'a = value
+
+identity(3)                 // => 3
+identity<String>("hello")    // => "hello"
+```
+
+A type variable such as `'a` lets a function work with different types.
+Dark can infer the type argument from a call, or you can supply it in angle
+brackets.
+
+See `dark docs functions` for more function syntax.
+
+### Trait calls
+
+```dark
+let show<'a: Display>(value: 'a): String = value.display
+
+show(5)
+// => "5"
+```
+
+Use `value.method` to call a trait function with the value first. See
+`dark docs traits` for trait declarations and implementations.
+
+## Control flow
+
+### `if`, `elif`, and `else`
+
+```dark
+if 3 > 0 then "positive" else "non-positive"    // => "positive"
+if 3 > 0 then ()                             // => ()
+```
+
+```dark
+let x = 0
+
+if x > 0 then
+  "positive"
+elif x == 0 then
+  "zero"
+else
+  "negative"
+// => "zero"
+```
+
+An `if` expression evaluates to the value of the selected branch. Use `elif`
+to check additional conditions and `else` to provide a fallback.
+
+All branches must return the same type. Without an `else`, the branches must
+return `Unit`.
+
+### Pattern matching
+
+```dark
+match Some(12) with
+| Some(0) | None -> "nothing"
+| Some(n) when n > 9 -> "big"
+| Some(_) -> "small"
+// => "big"
+```
+
+A `match` expression evaluates the first branch whose pattern matches and
+whose guard, if present, is true. Use `|` to combine alternative patterns
+and `when` to add a guard.
+
+See `dark docs pattern-matching` for more patterns.
+
+### Early returns with `?`
+
+```dark
+let next(value: Option<Int64>): Option<Int64> =
+  Some(value? + 1)
+
+next(Some(2))    // => Some(3)
+next(None)       // => None
+```
+
+`value?` gives the value inside an `Ok` or a `Some`. For an `Error` or a `None`,
+the function or lambda around it returns that at once. `?` only works inside a
+function or a lambda.
+
+See `dark docs operators` for where `?` binds and which return types it supports.
+
+## Operators
+
+### Arithmetic
+
+`+`, `-`, `*`, and `/` add, subtract, multiply, and divide. `%` is modulus,
+and `**` raises a number to a power.
+
+### Comparison
+
+`==` checks equality and `!=` checks inequality. Use `<`, `<=`, `>`, and
+`>=` to compare ordered values.
+
+### Logical operators
+
+`!` negates a `Bool`. `&&` means both operands must be true, and `||` means
+at least one must be true. Both evaluate the right operand only when needed.
+
+### Pipes
+
+```dark
+let subtract(a: Int64, b: Int64): Int64 = a - b
+
+8
+|> subtract(3)
+|> subtract(2)
+// => 3
+```
+
+`value |> f(arg)` means `f(value, arg)`. In a chain, each result becomes
+the first argument of the next call. Put an `if` or `match` in parentheses
+to pipe its result, as in `(if ready then x else y) |> f`.
+
+### Precedence
+
+Precedence determines how operators group. For example, `2 + 3 * 4` groups
+as `2 + (3 * 4)`. Use parentheses to make the grouping explicit.
+See `dark docs operators` for the full precedence table.
+
+## Modules and declarations
+
+### Package modules
+
+```dark typecheck
+module MyApp.Shop
+
+type Item = { price: Int64, quantity: Int64 }
+
+val tax = 2
+
+let total(item: Item): Int64 =
+  let subtotal = item.price * item.quantity
+  subtotal + tax
+
+test totalAddsTax = Stdlib.Test.equal(total(Item { price = 3, quantity = 2 }), 8)
+```
+
+A package module starts with the `module` keyword followed by its name.
+It can contain types, values, functions, and tests.
+
+### Module-level values
+
+Use `val` for a module-level value, as in `val tax = 2`. See `dark docs values`
+for type annotations, evaluation, and updates.
+
+### Qualified names
+
+The `Stdlib.` prefix in @Stdlib.String.length omits the owner name `Darklang.`.
+When calling a function under a different owner, include the owner in its name.
+
+Bindings hold values. Use a module name such as `Stdlib.String` directly when
+qualifying a call. See `dark docs functions` for how calls resolve names.
+
+### Test declarations
+
+```dark typecheck
+test addition = Stdlib.Test.equal(2 + 2, 4)
+```
+
+`test name = expression` declares a package test.
+Add `=> raises "message"` after the expression to test for a runtime error
+with that message. Run package tests with `dark test run`.
+"""
+
+
+val reviewedReferences: List<(String * String)> =
+  [ ("Stdlib.String.length", "4b6ea6344caa39ff4acbefa77b5f09c0201043c4c6b771cbc2fb2d715b1b282a")
+    ("Stdlib.Test.equal", "59e2352de3c47acc1c5979cb939e5f6be8c43bad9a1ef2ec5ab01e7fe312f2a8") ]

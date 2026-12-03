@@ -1,0 +1,169 @@
+module Darklang.Cli.Docs.Pages.Concept.TerminalUi
+
+val aliases = [ "tui" ]
+
+
+val page =
+  """# Terminal UI
+
+Everything the CLI draws goes through one layer, `Darklang.Stdlib.Cli.Tui`: the
+workbench, `nav`, the editor, the prompt, and the completion picker. Read this
+before you write a view or change the renderer.
+
+## Three layers
+
+A view is a value. It holds the rows to show, the cursor, and a mode. A row is
+plain text with colour and style codes (SGR), and nothing else: it can't move
+the cursor or clear the screen. Coordinates start at zero.
+
+```
+type View = { rows: List<String>, cursor: Cursor, mode: ViewMode }
+```
+
+A frame is the difference between two views. `Frame` and `InlineFrame` compare
+the previous view with the next one, and produce one string of terminal updates.
+
+A session does the writing. `TerminalSession` holds the previous view and the
+size of the terminal. It decides between a full repaint and a diff, writes once,
+and knows how to restore the terminal.
+
+```
+Stdlib.Cli.Tui          View, Size, Cursor, ViewMode
+  Text                  widths, clipping, wrapping, removing unsafe codes
+  Layout                blankRows, fitRows, viewport
+  Frame                 diffing for a full screen
+  InlineFrame           diffing for a few rows at the cursor
+  TerminalSession       starting, stopping, and restoring the terminal
+  TerminalSupport       whether a terminal UI can run here
+```
+
+## Two modes
+
+- `Fullscreen` takes the alternate screen and places each row by its number.
+  The workbench, `nav`, and the editor use it.
+- `Inline` takes a few rows where the cursor is, and keeps the scrollback. It
+  places rows from where the previous frame left the cursor. The prompt and the
+  completion picker use it.
+
+## Widgets and components
+
+`Stdlib.Cli.UI` builds a screen out of parts, on top of `Tui`.
+
+A widget owns a piece of the screen. It is a module with a `State` and two
+functions:
+
+```
+view:  's -> Region -> List<Span>
+onKey: 's -> KeyPress -> Outcome
+```
+
+- A parent keeps the widget's state in a field, and calls the two functions.
+- `view` returns spans and prints nothing, so a parent can put a widget
+  anywhere.
+- `onKey` can answer `Ignored`. A widget sees each key first, and its parent
+  handles the keys it ignores. So a parent can own Tab while its text field has
+  the keyboard.
+- A widget tells its parent something by returning a message. A parent doesn't
+  read a widget's state.
+
+A widget must not print. The renderer may call `view` more than once to compare
+frames, and a print inside it breaks the diff.
+
+A component is a widget that owns the terminal for a while. `Component.launch`
+starts the terminal, draws after each change, and restores the terminal at the
+end. Use it, and don't write that loop again.
+
+```
+Stdlib.Cli.UI
+  Widget          KeyPress and Outcome
+  Layout          Region, Span, SizeRequest, vstack, hstack
+  Canvas          turns spans into rows
+  Box             a pane with a border and a title
+  SplitPane       two panes side by side
+  ListView        a scrolling list with a scrollbar
+  Picker          a list to choose from
+  TextField       one line of text with a cursor
+  Editor          a multiline text buffer
+  Confirm         a yes or no question over the screen
+  Chrome          the title, help, and message lines around an app
+  Colors          the palette
+```
+
+## Why it doesn't flicker
+
+Five things prevent flicker. A view gets all of them. If you change the
+renderer, keep them.
+
+1. The screen is never cleared as a whole. Clearing and repainting makes the
+   terminal go blank first. Only the `clear` command clears the screen.
+2. Only the rows that changed are written. When nothing changed and the cursor
+   didn't move, nothing is written. Moving down a list rewrites two rows.
+3. Each frame is one write. The renderer builds one string and prints it once,
+   so a half-drawn frame is never on screen.
+4. Each update is wrapped in the synchronized output markers, `ESC [ ?2026h`
+   and `ESC [ ?2026l`. A terminal that supports them shows the update all at
+   once, and other terminals ignore them.
+5. The cursor is hidden during the update.
+
+Each row is written in this order:
+
+```
+fullscreen:  ESC[{row};1H  ESC[0m  ESC[K  {content}  ESC[0m  \r
+inline:      \r            ESC[0m  ESC[K  {content}  ESC[0m
+```
+
+- The row is erased before it is written. Erasing after would wipe the last
+  cell of a row that fills the width.
+- The reset comes before the erase, so blank cells don't take a background
+  colour.
+- The reset at the end closes any style the row left open.
+- The `\r` at the end stops the terminal wrapping before the next update.
+
+## Measuring text
+
+@Stdlib.String.displayWidth counts terminal columns. @Stdlib.String.length
+counts characters, which is a different number: `界` is one character and two
+columns wide.
+
+```dark
+Stdlib.String.length("界")          // => 1
+Stdlib.String.displayWidth("界")    // => 2
+```
+
+Use `displayWidth` for plain text, and `Tui.Text.styledWidth` for a row that has
+style codes in it. Don't pass a row with style codes to `displayWidth`.
+
+A Dark `Char` is a whole character as a reader sees it, so clipping a row can't
+cut a flag or a family emoji in half.
+
+## Rules for a view
+
+1. A row holds text and style codes only.
+2. A view function is pure. To use something from outside, read it when the
+   state changes and keep it in the state.
+3. Write once per frame. Don't call `printLine` while a session is running.
+4. Measure with `displayWidth` or `styledWidth`, never with `length`.
+5. Before you print to the scrollback, give the inline rows back with
+   `stopInlineWithView`. Printing over them corrupts them.
+6. Draw when the state changes, not on every pass of the loop.
+
+## Safety
+
+- Text is cleaned when a row is clipped. Style codes are kept and every other
+  control sequence is removed. So a package name or description can't move your
+  cursor or reset your terminal.
+- `TerminalSession.armRestoreGuard` registers how to restore the terminal before
+  a session starts, so the terminal is restored even when the process is killed.
+- `TerminalSupport.current()` refuses to write control sequences when stdin or
+  stdout is not a terminal, or when `TERM` is unset, `dumb`, or unknown. A piped
+  command prints plain text.
+- When the terminal is resized, the loop reads the new size and repaints.
+"""
+
+
+val reviewedReferences: List<(String * String)> =
+  [ (
+      "Stdlib.String.displayWidth",
+      "ce10e1fd40087faa3d36efcbf18b568a057699dc022d5fde02f47093d51002ec")
+
+    ("Stdlib.String.length", "4b6ea6344caa39ff4acbefa77b5f09c0201043c4c6b771cbc2fb2d715b1b282a") ]

@@ -1,0 +1,236 @@
+module Darklang.Cli.Docs.Pages.Concept.Traits
+
+val aliases = [ "trait", "impl", "impls" ]
+
+
+val page =
+  """# Traits
+
+A trait defines a set of functions that a type can implement. When a trait
+function is called, Dark selects an implementation for the type involved.
+
+Many standard library operations use traits. For example, `+` uses `Add`,
+`<` uses `Compare`, and human-readable text uses `Display`.
+
+Dark provides implementations of standard library traits for supported built-in
+types. You can implement existing traits for your own types or declare new traits.
+
+## Implementing a trait
+
+```dark
+type Distance = { meters: Int64 }
+
+impl Display for Distance =
+  let display(d: Distance): String = $"{d.meters} m"
+
+impl Add for Distance =
+  let add(a: Distance, b: Distance): Distance =
+    Distance { meters = a.meters + b.meters }
+
+let distance = Distance { meters = 5 }
+
+Display.display(distance)          // => "5 m"
+distance.display                   // => "5 m"
+$"total: {distance + distance}"    // => "total: 10 m"
+```
+
+Use `impl Trait for Type` to implement a trait for a type. Provide every function
+declared by the trait, with matching signatures.
+
+A member can also name an existing function with the required signature.
+
+```dark
+type Distance = { meters: Int64 }
+
+let distanceToText(d: Distance): String = $"{d.meters} m"
+
+impl Display for Distance =
+  let display = distanceToText
+
+Display.display(Distance { meters = 5 })
+// => "5 m"
+```
+
+## Declaring a trait
+
+A trait declares function signatures without bodies. Its first type parameter
+identifies the type an implementation is for. This example uses `3.0` as an
+approximation of pi.
+
+```dark
+type Circle = { radius: Float64 }
+
+trait Area<'a> =
+  let area(shape: 'a): Float64
+
+impl Area for Circle =
+  let area(c: Circle): Float64 = 3.0 * c.radius * c.radius
+
+Area.area(Circle { radius = 2.0 })
+// => 12.0
+```
+
+## Calling trait functions
+
+Trait functions can be called through the trait or using value-first syntax.
+Value-first syntax passes the value as the first argument.
+
+```dark
+let count = 5
+
+Display.display(count)    // => "5"
+count.display             // => "5"
+```
+
+If a type implements multiple traits that declare a function with the same name,
+a value-first call is ambiguous.
+
+```
+Gadget has more than one `describe`: 2 traits declare it. Say which one you mean, as `SomeTrait.describe(value)`
+```
+
+Use the trait name explicitly, such as `SomeTrait.describe(value)`, to select
+the intended function.
+
+## Trait bounds
+
+A trait bound restricts a type variable to types that implement a particular
+trait. Use `+` to require multiple traits.
+
+```dark
+let describe<'a: Display>(value: 'a): String =
+  "value: " + value.display
+
+let bigger<'a: Compare + Display>(a: 'a, b: 'a): String =
+  if a > b then a.display else b.display
+
+describe(5)     // => "value: 5"
+bigger(3, 9)    // => "9"
+```
+
+If a type lacks a required implementation, the call gets a `MissingImpl`
+type error. For example, `List<Int64>` has no standard `Display` implementation.
+
+```
+let show(items: List<Int64>): String = Stdlib.display(items)
+```
+
+```
+[MissingImpl] List<Int64> has no implementation of Darklang.Stdlib.Display, and this function requires one (`'a: Darklang.Stdlib.Display`). `Stdlib.inspect` shows any value.
+```
+
+## Generic implementations
+
+An implementation can apply to multiple types through type parameters and
+trait bounds. This example provides `Area` for lists whose element type
+implements `Area`.
+
+```dark
+type Square = { side: Float64 }
+
+trait Area<'a> =
+  let area(shape: 'a): Float64
+
+impl Area for Square =
+  let area(s: Square): Float64 = s.side * s.side
+
+impl<'a: Area> Area for List<'a> =
+  let area(shapes: List<'a>): Float64 =
+    Stdlib.sum(0.0, Stdlib.List.map(shapes, fun s -> Area.area(s)))
+
+Area.area([Square { side = 1.0 }, Square { side = 2.0 }])
+// => 5.0
+```
+
+## Implementation selection
+
+A saved implementation is available throughout its branch. When two live
+implementations target the same trait and type, new calls use the newer
+implementation. Dark reports the conflict in `dark constraints`.
+
+Adding a newer implementation can affect existing calls differently.
+
+```
+Saved call                         Behaviour after a newer implementation is added
+Stdlib.Display.display(distance)   Keeps the implementation selected when saved
+Stdlib.display(distance)           Keeps the implementation selected when saved
+distance.display                   Uses the newer implementation
+```
+
+Run `dark impls <Trait>` to see the available implementations and which one a new
+call will use. To resolve a conflict, deprecate the implementation you want to
+retire. See `dark docs deprecation` for how this affects existing code.
+
+### Built-in implementations
+
+You can define implementations of standard library traits for built-in types.
+Some operations use built-in implementations, including `+` on two `Int64`
+values and @Stdlib.display on an `Int64`.
+
+## Trait identity
+
+A trait's identity comes from its definition, including its type parameters,
+bounds, and method declarations. Several package names can refer to the same
+trait definition.
+
+## Package names
+
+Traits and implementations are package items. Dark names an implementation
+using where it was declared, its type, and its trait. An `impl Display for
+Distance` in `Acme` has these names when it defines its method inline.
+
+```
+Acme.Distance.Display           implementation
+Acme.Distance.Display.display   implementation function
+```
+
+An unqualified trait name such as `Area` is resolved in the current module and
+its enclosing modules, followed by the standard library. You can declare an
+implementation wherever it fits in your package tree.
+
+## Validation errors
+
+Dark checks implementations and trait requirements when you save code.
+
+```
+MissingImpl           A type lacks a required implementation
+ImplMethodSet         An implementation omits or adds a method
+ImplMethodSignature   An implementation method has the wrong signature
+```
+
+An implementation with a method-set or signature error is saved as a draft.
+`dark commit` refuses drafts with type errors by default.
+
+## Working with traits
+
+Use `dark trait` to save a trait declaration and `dark impl` to save an
+implementation. Create the type first.
+
+```
+dark type Acme.Circle '{ radius: Float64 }'
+dark trait Acme.Area "<'a> = let area(shape: 'a): Float64"
+dark impl Acme "Area for Circle = let area(c: Circle): Float64 = 3.0 * c.radius * c.radius"
+```
+
+Use these commands to find and inspect traits and implementations.
+
+```
+dark ls Acme                       list package items in a module
+dark view Acme.Circle.Area         view an implementation
+dark ls Acme.Circle.Area           list implementation functions
+dark view Acme.Circle.Area.area    view an implementation function
+dark impls Display                 list implementations of a trait
+dark search Area --trait           search for traits
+dark search Area --impl            search for implementations
+dark constraints                   report implementation conflicts
+```
+
+See `dark docs stdlib-traits` for the traits provided by the standard library
+and `dark docs operators` for operator syntax and behaviour.
+"""
+
+
+val reviewedReferences: List<(String * String)> =
+  [ ("Stdlib.List.map", "0528ba2cd165f1d42d77628e08f486643594fc04bee0887af63747594f0bd6c2")
+    ("Stdlib.display", "48f8f46889c997672ee46fc0aaeb7691009a5f1c75b4bb903466aa132680a20b")
+    ("Stdlib.sum", "e091806814a6a82e827276598a49ec68d0fbd644663b86220a7f4809bdfa8cfb") ]

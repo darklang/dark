@@ -1,0 +1,240 @@
+module Darklang.Cli.Docs.Pages.Concept.Scm
+
+val aliases =
+  [ "git"
+    "vcs"
+    "commits"
+    "commit"
+    "propagate"
+    "propagation"
+    "branch"
+    "branches"
+    "merge"
+    "rebase"
+    "conflicts"
+    "constraints"
+    "draft"
+    "undo" ]
+
+
+val page =
+  """# Source control
+
+Dark keeps the history of your functions, types, and values. It works
+differently from git in two ways, so read the first section before the commands.
+
+## Two things to know first
+
+An edit is live as soon as you save it. There is no staging area and no build
+step. Your saved edits are your draft: they run, and you can still change or
+drop them. `dark commit` records the draft as a commit, which makes it history.
+
+An item is stored under a hash of its code. Editing a function makes a new item,
+and the old one stays in the store. A name points at an item, and an edit moves
+the name to the new one.
+
+A doc comment is not part of the hash. Editing one, with `--description`, is
+still a change that you commit.
+
+## A worked example
+
+```
+$ dark fn Ux.Money.cents "(d: Int64) : Int64 = (d * 100)"
+$ dark fn Ux.Money.total "(a: Int64) : Int64 = Ux.Money.cents(a)"
+$ dark eval "Ux.Money.total(3)"
+300
+$ dark commit "money helpers" -y
+  CHANGED (2)
+    + fn    Ux.Money.cents  new
+    + fn    Ux.Money.total  new
+  commit 5f65092c -- 4 ops.
+```
+
+Here the functions ran before they were committed. Now edit `cents`:
+
+```
+$ dark fn Ux.Money.cents "(d: Int64) : Int64 = (d * 1000)"
+✓ Updated function Ux.Money.cents
+  Ux.Money.total follows
+$ dark eval "Ux.Money.total(3)"
+3000
+$ dark undo Ux.Money.cents
+Ux.Money.cents is back on the version before that edit (48e10029).
+$ dark eval "Ux.Money.total(3)"
+300
+```
+
+## Propagation
+
+When you edit an item, everything that uses it follows at once: its callers,
+their callers, and so on, whoever owns them. You don't choose which callers
+follow, and there is no command to upgrade one.
+
+Propagation stays on the branch you edited. `main` and other branches don't
+change.
+
+The commit review marks what you changed with `~` and what followed with `>`:
+
+```
+  CHANGED (2)
+    ~ fn    Ux.Money.cents  updated
+    > fn    Ux.Money.total  updated, followed
+```
+
+`dark deps <name>` shows what an item uses and what uses it.
+
+## Your draft
+
+```
+dark status                       the branch, what changed, and what followed
+dark commit "<message>"           review the draft, then commit it
+dark commit "<message>" -y        commit without asking
+dark commit "<message>" --include=A,B    commit only these and what they need
+dark discard                      drop the whole draft (-y to skip the question)
+dark undo <name>                  move one item back to its previous version
+dark commits                      the commits, newest first
+dark show <id>                    what a commit holds
+```
+
+`discard` drops every uncommitted edit. `undo` moves one name back one version,
+and the code that followed the edit moves back with it. Neither destroys
+anything: every version stays in the store.
+
+A commit checks the types in your draft, and refuses a draft that has a type
+error. `dark commit --allow-type-errors` commits it anyway.
+
+`commit`, `discard`, `merge`, and `branch archive` ask before they act. Without a
+terminal they do nothing and exit 1, so a script passes `-y`.
+
+## Branches
+
+A branch is a layer over its parent. Its edits can't be seen from the parent
+until it merges. A branch sees only the committed work of its parent, so a draft
+on `main` can't be seen from a branch.
+
+```
+dark branch                    the branch you are on
+dark branch create <name>      start a branch from this one, and switch to it
+dark switch -c <name>          the same
+dark switch <name>             move to a branch; `dark switch main` goes back
+dark branches                  list the branches
+dark branch archive <name>     discard a branch and its unmerged work
+dark diff <name>               what a branch changes, compared with its parent
+dark log [<name>]              a branch's changes, oldest first
+```
+
+You name a branch on the command line. Underneath, it has an id, so renaming a
+branch keeps its work. `dark branches` shows both.
+
+## Working on two branches at once
+
+`dark switch` changes the branch for every `dark` process that uses this store.
+One terminal's switch moves all the others.
+
+To use a branch without switching, name it for one command, or for one shell:
+
+```
+dark --branch fix-a eval "Ux.Money.total(3)"
+DARK_BRANCH=fix-a dark eval "Ux.Money.total(3)"
+```
+
+Agents and terminals that work at the same time must use one of these.
+
+`--branch` with a new name creates the branch, with `main` as its parent.
+`switch -c` makes the branch you are on the parent. A branch with child branches
+can't merge:
+
+```
+couldn't merge: branch has active children -- merge or archive them first
+```
+
+## Merge and rebase
+
+```
+dark merge <name> [-y]     add the branch's changes to its parent
+dark rebase <name>         take the parent's current state as the branch's new base
+```
+
+A branch with uncommitted edits can't merge. Commit or discard them first.
+
+After you merge the branch you are on, you are on its parent. A merged branch
+stays in `dark branches`, marked as merged, and `diff` and `log` still work on
+it. You can't switch to it.
+
+## Conflicts
+
+A conflict is a name that both the branch and its parent changed. A conflict
+never stops a merge. The later edit wins, and the other version is kept and
+recorded for you to review:
+
+```
+$ dark merge fix-a -y
+Merged 4 op(s) from branch "fix-a" into its parent.
+2 conflict(s) auto-resolved by recency and recorded -- the losing version is kept, not dropped.
+  -> `dark conflicts` to review the 2 auto-pick(s)
+```
+
+Every machine picks the same winner. When two edits have the same time, the
+hash decides.
+
+```
+dark conflicts                      the picks you haven't reviewed
+dark conflicts show <id>            both versions
+dark conflicts ack <id>             keep the pick
+dark conflicts override <id> A|B    take the other version (A is yours, B is the one that arrived)
+dark conflicts branch <branch>      a branch's conflicts, before you merge it
+dark resolve <branch> <name> mine|theirs    settle one name on a branch
+```
+
+`dark resolve` settles a name before the merge. `mine` keeps the branch's
+version, and `theirs` keeps the parent's. It adds an edit to the branch, which
+you commit before you merge.
+
+## Constraints
+
+A constraint is a standing problem in your store. Dark reports constraints when
+you ask, and a commit does not check them.
+
+```
+dark constraints                  what is outstanding
+dark constraints --kind <kind>    one kind
+dark ack <id>... [--why "..."]    leave it for now (`dark ack --all` for all)
+dark constraints resolve <id>... [--as <how>]    fix it
+```
+
+There are three kinds:
+
+- `stale-usage`: an item still uses a version that its name no longer points
+  at. `dark constraints resolve --as repoint` fixes it.
+- `kind-changed`: a name is now a different kind of thing, such as a value where
+  there was a function. Edit the code that uses it, or ack it.
+- `rival-implementations`: a type has two implementations of one trait. Calls
+  use the later one. Deprecate one, or ack it.
+
+## The op log
+
+Every change is an op in a log that only grows. The package tree is built from
+the log.
+
+```
+dark ops              the recent ops this branch can see
+dark ops <n>          the n most recent
+dark ops show <id>    what one op does
+```
+
+## JSON for scripts and agents
+
+`status`, `commit`, `deps`, `conflicts`, `constraints`, `commits`, and `branches`
+take `--json`. It holds the same data as the usual output.
+
+`dark commit "<message>" --json` without `-y` commits nothing. It reports what a
+commit would do, and exits 1.
+
+`dark ack --all` and `dark constraints resolve --all --as repoint` work on every
+finding. When one fails, the rest still run, and each reports its own result.
+
+## What is not versioned
+
+Runtime state, files outside Dark, and your local config, such as the current
+branch.
+"""

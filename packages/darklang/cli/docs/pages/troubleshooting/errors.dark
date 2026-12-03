@@ -1,0 +1,382 @@
+module Darklang.Cli.Docs.Pages.Troubleshooting.Errors
+
+val aliases = [ "error", "troubleshooting" ]
+
+
+val page =
+  """# Common errors
+
+Common errors, what causes them, and how to fix them.
+
+## Parse errors
+
+Parse errors report the line and column where parsing failed, often with a hint
+showing the expected syntax.
+
+### Function calls without parentheses
+
+```
+error[PARSE-UNEXPECTED] at 1:1: arguments go in parentheses, separated by commas
+  hint: write `Stdlib.List.map(a, b)` rather than `Stdlib.List.map a b`
+```
+
+Enclose function arguments in parentheses and separate them with commas:
+`f(a, b)`.
+
+### Enum fields without parentheses
+
+```
+error[PARSE-UNEXPECTED] at 1:1: a constructor's fields go in parentheses, separated by commas
+```
+
+Write `Some(5)` rather than `Some 5`. Patterns use the same syntax:
+`| Some(x) ->`.
+
+### Incorrect separators
+
+```
+error[PARSE-EXPECTED] at 1:3: Dark separates list items with commas: `[a, b]`
+```
+
+Separate list items and record fields with commas or newlines, not semicolons.
+
+### Anonymous records
+
+```
+error[PARSE-EXPECTED] at 1:1: Anonymous records are not supported; use a named record type
+```
+
+Declare a record type and name it when building a value:
+
+```dark
+type Point = { x: Int64, y: Int64 }
+
+(Point { x = 1, y = 2 }).y
+// => 2
+```
+
+### Unsupported concatenation operator
+
+```
+error[LEX] at 1:5: '++' is not Dark; join Strings with `+`
+```
+
+Use `+` to concatenate strings and @Stdlib.List.concat to concatenate lists.
+
+### Incomplete expression
+
+```
+error[PARSE-EXPECTED] at 3:1: expected an expression, found end of file
+```
+
+Check for unfinished expressions, such as a `let` binding with no expression
+after `=`. If the expression appears complete, check its indentation.
+
+### Invalid escape sequence
+
+```
+error[PARSE-ESCAPE] at 1:1: Invalid escape sequence or codepoint in string literal; Dark takes \n \t \r \a \b \v \f \e \0 \\ \" \' \/ \{ \} \xHH \uHHHH \u{H…} (see `docs escapes`)
+```
+
+Check that the escape is one Dark supports, and that a hexadecimal escape has
+the required number of digits. Two escapes say more:
+
+```
+error[PARSE-ESCAPE] at 1:1: Invalid escape in string literal: `\xff` is past `\x7F`; write `\u00ff` for the character, or use `Stdlib.Bytes` for bytes
+error[PARSE-ESCAPE] at 1:1: Invalid escape in string literal: `\0` can't be followed by a digit; for NUL then digits, write `\u0000` before the digits
+```
+
+Use `\\` for a literal backslash. See `dark docs escapes` for every escape.
+
+## Name resolution errors
+
+### Name not found
+
+```
+error: List.map not found. Did you mean `Stdlib.List.map`?
+```
+
+Use the qualified name @Stdlib.List.map. Check spelling and capitalization.
+Use `dark search <term>` to find an item by name.
+
+### Invalid package name
+
+```
+error: PACKAGE.Darklang.Stdlib.List.length is not a valid name
+```
+
+Remove the `PACKAGE.` prefix. Use @Darklang.Stdlib.List.length or
+@Stdlib.List.length.
+
+### Unqualified enum case
+
+```
+error: There is no variable named: Red
+```
+
+In an expression, qualify custom enum cases with their type name. Only `Some`,
+`None`, `Ok`, and `Error` can be used without a type qualifier. A `match`
+pattern may leave the type off: `| Red ->`.
+
+```dark
+type Color =
+  | Red
+  | Green
+
+Color.Red == Color.Green
+// => false
+```
+
+## Type errors
+
+`dark run` and `dark eval` type-check script code containing more than one
+statement before executing it. A definite type error prevents execution, even if
+the expression containing it would not be reached.
+
+Saving a package item reports its type errors and keeps it as a draft:
+
+```
+! Created function MyApp.label
+  error: [TypeMismatch] In the function's return value: expected String, got
+  Int64 (wrap it in `Stdlib.display`) (line 1, column 22); saved as a draft,
+  `dark commit` will refuse it
+```
+
+### Commit refused
+
+```
+error: cannot commit: the at-rest type check found definite errors.
+    MyApp.label:
+      - [TypeMismatch] In the function's return value: expected String, got Int64 (wrap it in `Stdlib.display`) (line 1, column 32)
+  hint: fix them, or `dark commit --allow-type-errors` to record them as-is.
+```
+
+Fix each listed item and commit again. See `dark docs scm` for how drafts and
+commits work.
+
+### Incorrect argument order
+
+```
+error: Darklang.Stdlib.List.map's 2nd parameter `fn` expects _ -> _, but got List<Int64> ([1, 2])
+```
+
+Collection functions generally take the collection first, followed by
+additional arguments.
+
+```dark
+Stdlib.List.map([1, 2], fun x -> x + 1)
+// => [2, 3]
+```
+
+Use `dark view <name>` or `dark docs signatures <module>` to check function
+signatures.
+
+### Incorrect argument type
+
+```
+error: Darklang.Stdlib.printLine's 1st parameter `str` expects String, but got Int64 (5). Try wrapping it with `Stdlib.display`.
+```
+
+Convert the value to a `String` using @Stdlib.display.
+
+```dark
+Stdlib.display(5)
+// => "5"
+```
+
+Other type mismatches may require wrapping a value:
+
+- `Option<Int64>`: use `Some(5)` instead of `5`.
+- `List<Int64>`: use `[5]` instead of `5`.
+
+### Incorrect number of enum fields
+
+```
+error: Expected 1 field in Darklang.Stdlib.Option.Option.`Some`, but got 2
+```
+
+`Some(1, 2)` supplies two fields, but `Some` expects one. To wrap a tuple, use
+`Some((1, 2))`. Patterns require the same parentheses.
+
+```dark
+match Some((1, 2)) with
+| Some((a, b)) -> a + b
+| None -> 0
+// => 3
+```
+
+## Operator errors
+
+### Mixed numeric types
+
+```
+error: Cannot perform numeric operation on Int64 and Float64. Both sides must be the same type. Write the number with a decimal point, as `5.0`, or convert with `Stdlib.Int64.toFloat64(n)`.
+```
+
+Convert the operands to the same numeric type before performing the operation.
+
+```dark
+5.0 + 2.5
+// => 7.5
+```
+
+### Concatenating strings with other types
+
+```
+error: Cannot perform numeric operation on String and Int64. To join them, make the Int64 a String with `Stdlib.display`, or interpolate it: `$"total: {n}"`.
+```
+
+Use @Stdlib.display or string interpolation.
+
+```dark
+let n = 5
+
+"total: " + Stdlib.display(n)    // => "total: 5"
+$"total: {n}"                    // => "total: 5"
+```
+
+### Unsupported operator
+
+```
+error: List<Int64> has no implementation of Darklang.Stdlib.Add. Write `impl Add for List<Int64> = ...`, or run `dark impls Add` to see which types do
+```
+
+The type does not implement the trait the operator needs. Use
+@Stdlib.List.concat to concatenate lists. Bitwise operators are not supported
+on `Float64`. See `dark docs operators` for supported operators and operand
+types.
+
+### Invalid arithmetic operations
+
+```
+error: Cannot divide by 0
+error: Cannot evaluate modulus against 0
+error: Cannot raise integer to a negative exponent
+```
+
+Check the divisor or exponent before performing the operation.
+
+Integer overflow behaves differently: the result wraps around rather than
+producing an error.
+
+```dark
+2 ** 63
+// => -9223372036854775808
+```
+
+## Trait errors
+
+### Missing implementation
+
+When code runs:
+
+```
+error: List<Int64> has no implementation of Darklang.Stdlib.Display. Write `impl Display for List<Int64> = ...`, or run `dark impls Display` to see which types do. `Stdlib.inspect` shows any value
+```
+
+When a package item is saved or type-checked:
+
+```
+[MissingImpl] List<Int64> has no implementation of Darklang.Stdlib.Display, and this function requires one (`'a: Darklang.Stdlib.Display`). `Stdlib.inspect` shows any value.
+```
+
+The type does not implement a required trait. Use `dark impls <Trait>` to see
+which types do. Provide an implementation, or use a function that does not
+require the trait: for example, @Stdlib.inspect instead of @Stdlib.display.
+
+### Incorrect implementation functions
+
+```
+! Created implementation MyApp.Bad.Int64.Show
+  error: [ImplMethodSet] The implementation does not provide `show`, which
+  MyApp.Show declares (and 1 more); saved as a draft, `dark commit` will refuse
+  it
+```
+
+The implementation omits a function the trait declares, or includes one it does
+not declare. Provide exactly the functions declared by the trait.
+
+### Incorrect implementation signature
+
+```
+! Created implementation MyApp.Bad.Int64.Show
+  error: [ImplMethodSignature] The fn given for `show` does not have
+  MyApp.Show.show's signature at this type (the return type differs): expected
+  (Int64) -> String, got (Int64) -> Int64; saved as a draft, `dark commit` will
+  refuse it
+```
+
+An implementation function's signature does not match the trait declaration.
+Use `dark view <Trait>` to inspect the required signatures.
+
+### Ambiguous trait call
+
+```
+Gadget has more than one `describe`: 2 traits declare it. Say which one you mean, as `SomeTrait.describe(value)`
+```
+
+More than one trait implemented for the type declares a function with that
+name. Write `SomeTrait.describe(value)` instead of `value.describe` to pick the
+trait. See `dark docs traits` for more on implementations and bounds.
+
+## Permission errors
+
+```
+error: permission denied by instance policy:
+  reading env `HOME` is not allowed.
+
+To allow:
+  dark permissions allow env read 'HOME'
+```
+
+Code that reads files or the environment, uses the network, or starts a process
+needs permission. The error prints the exact command that allows the access.
+`dark permissions` shows what this instance allows, and `dark effects <fn>` shows
+what a function might do before you run it.
+
+## Unexpected results
+
+### Bitwise OR inside a match arm
+
+Inside a `match` expression, `|` can start another match arm. Parenthesize
+expressions that use the bitwise OR operator inside an arm.
+
+```dark
+match 1 with
+| 1 -> (1 | 2)
+| _ -> 0
+// => 3
+```
+
+Without the parentheses, the result is `1`.
+
+## Finding the cause
+
+- Reduce the expression to the smallest example that reproduces the error.
+- Evaluate individual expressions with `dark eval '<expression>'`.
+- Use `dark view <name>` to check an item's definition and signature.
+- Use `dark search <term>` to find available package items.
+- Use `dark typecheck` to check declarations on the current branch.
+- Read the logs in `~/.darklang/logs/`:
+
+```
+cli.log             the errors that ended a command
+host-audit.jsonl    each denied or failed access to a file, the network, the
+                    environment, or a process
+telemetry.jsonl     timings, written when DARK_TELEMETRY=1 is set
+```
+
+Past 64 MB a log moves to `<name>.1`, replacing the one there, and starts again.
+"""
+
+
+val reviewedReferences: List<(String * String)> =
+  [ (
+      "Darklang.Stdlib.List.length",
+      "75a676ea3b21de4810832d9e7ec2e0d40e0e3d6e7dfd5d48e4f26f3034a9e356")
+
+    ("Stdlib.List.concat", "13187de1079be31927137101367a0e1a147baa81d06b584c5fa4bad5e484b6a3")
+    ("Stdlib.List.length", "75a676ea3b21de4810832d9e7ec2e0d40e0e3d6e7dfd5d48e4f26f3034a9e356")
+    ("Stdlib.List.map", "0528ba2cd165f1d42d77628e08f486643594fc04bee0887af63747594f0bd6c2")
+    ("Stdlib.display", "48f8f46889c997672ee46fc0aaeb7691009a5f1c75b4bb903466aa132680a20b")
+    ("Stdlib.inspect", "57ecb045ad47a19e3b67039c1c18c5dd9713e205e7e98860b0486f269e90808f") ]

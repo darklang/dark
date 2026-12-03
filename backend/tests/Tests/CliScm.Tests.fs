@@ -348,37 +348,52 @@ let private tokenize (line : string) : List<string> =
   tokens |> List.ofSeq
 
 /// One step of a worked example: what to run, and what the doc claims comes back.
-type private ExampleStep = { args : List<string>; expected : Option<string> }
+type private ExampleStep = { args : List<string>; expected : List<string> }
 
-/// Parse the `## Worked example` block: indented lines, with an optional `# claim` after
-/// the command. A claim's ` -- ` tail is prose, so only the part before it is asserted.
+/// Runs of whitespace as one space, and no colour codes, so a claim matches output whose
+/// columns are aligned differently from the page or whose glyphs are coloured.
+let private collapseSpaces (s : string) : string =
+  let plain =
+    System.Text.RegularExpressions.Regex.Replace(s, "\u001b\\[[0-9;]*m", "")
+  System.Text.RegularExpressions.Regex.Replace(plain.Trim(), @"\s+", " ")
+
+/// A hash in a line (`commit 5f65092c`, `(48e10029)`) is not a claim: it depends on more
+/// than the example's code.
+let private namesAHash (line : string) : bool =
+  System.Text.RegularExpressions.Regex.IsMatch(line, @"\b[0-9a-f]{8}\b")
+
+/// Parse the `## A worked example` section: fenced transcripts, where a `$ dark ...` line
+/// is a command and the lines after it, up to the next command or the fence's end, are
+/// what it prints.
 let private parseWorkedExample (doc : string) : List<ExampleStep> =
   let lines = doc.Split('\n') |> Array.toList
 
-  let block =
-    lines
-    |> List.skipWhile (fun l -> not (l.StartsWith "## Worked example"))
-    |> List.skip 1
-    |> List.takeWhile (fun l -> not (l.StartsWith "## "))
+  let section =
+    match
+      lines |> List.skipWhile (fun l -> not (l.StartsWith "## A worked example"))
+    with
+    | [] -> []
+    | _heading :: rest -> rest |> List.takeWhile (fun l -> not (l.StartsWith "## "))
 
-  block
-  |> List.choose (fun line ->
+  let steps = System.Collections.Generic.List<ExampleStep>()
+
+  // `dark docs` renders a fence as an indented block, so a line is a command, output, or
+  // prose between the blocks; prose comes after a fence closes and before the next command.
+  for line in section do
     let trimmed = line.Trim()
-    if trimmed = "" then
-      None
-    else
-      let (cmd, claim) =
-        match trimmed.IndexOf " #" with
-        | -1 -> (trimmed, None)
-        | i ->
-          let rest = trimmed.Substring(i + 2).Trim()
-          let claim =
-            match rest.IndexOf " -- " with
-            | -1 -> rest
-            | j -> rest.Substring(0, j)
-          (trimmed.Substring(0, i).Trim(), Some(claim.Trim()))
+    let isCode = line.StartsWith "  " || trimmed.StartsWith "```"
 
-      Some { args = tokenize cmd; expected = claim })
+    if trimmed.StartsWith "$ dark " then
+      steps.Add { args = tokenize (trimmed.Substring 7); expected = [] }
+    elif
+      isCode && trimmed <> "" && not (trimmed.StartsWith "```") && steps.Count > 0
+    then
+      if not (namesAHash trimmed) then
+        let last = steps[steps.Count - 1]
+        steps[steps.Count - 1] <-
+          { last with expected = last.expected @ [ collapseSpaces trimmed ] }
+
+  steps |> List.ofSeq
 
 /// Remove what a previous run of the example left behind. Not tidiness: ops are content-addressed,
 /// so re-authoring the example's first version dedups to nothing, leaving a clean draft that makes
@@ -417,7 +432,10 @@ let private theWorkedExampleWorks =
       let! doc = runCli state [ "docs"; "scm" ]
       let steps = parseWorkedExample doc
 
-      Expect.isGreaterThan (List.length steps) 8 "the example was found and parsed"
+      Expect.isGreaterThanOrEqual
+        (List.length steps)
+        8
+        "the example was found and parsed"
 
       let mutable failures : List<string> = []
 
@@ -425,18 +443,12 @@ let private theWorkedExampleWorks =
         let! output = runCli state step.args
         let cmd = String.concat " " step.args
 
-        match step.expected with
-        | None -> ()
-        | Some claim ->
-          // A comma-separated claim is several substrings: some outputs are several
-          // lines, and a doc reads better as "CHANGED (1), STAYING BEHIND (1)".
-          let parts =
-            claim.Split(',') |> Array.toList |> List.map (fun s -> s.Trim())
+        let printed = collapseSpaces output
 
-          for part in parts do
-            if part <> "" && not (output.Contains part) then
-              let got = output.Replace("\n", " | ")
-              failures <- $"  `{cmd}` claims \"{part}\", got \"{got}\"" :: failures
+        for claim in step.expected do
+          if not (printed.Contains claim) then
+            let got = output.Replace("\n", " | ")
+            failures <- $"  `{cmd}` claims \"{claim}\", got \"{got}\"" :: failures
 
       do! resetWorkedExample ()
 

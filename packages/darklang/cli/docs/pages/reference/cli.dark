@@ -1,0 +1,117 @@
+module Darklang.Cli.Docs.Pages.Reference.Cli
+
+val aliases = [ "commands" ]
+
+
+/// <param alias> list as the suffix of a command line: ` (alias: wb)`.
+let aliasSuffix(aliases: List<String>): String =
+  match aliases with
+  | [] -> ""
+  | [alias] -> $" (alias: {alias})"
+  | aliases -> " (aliases: " + Stdlib.String.join(aliases, ", ") + ")"
+
+
+/// Whether <param accepts> takes <param flag>, on the command or on any of its subcommands.
+let takesFlag(accepts: Accepts.Accepts, flag: String): Bool =
+  match accepts with
+  | Takes(shape) -> Stdlib.List.contains(shape.flags, flag)
+  | Subcommands(named, otherwise) ->
+    Stdlib.List.contains(otherwise.flags, flag)
+    || Stdlib.List.any(named, fun((_, sub)) -> takesFlag(sub, flag))
+
+
+/// The commands that take `--json`, by name, in registry order, wrapped at 80 columns.
+let jsonCommands(): String =
+  let names =
+    Registry.allCommands()
+    |> Stdlib.List.filter(fun command -> takesFlag(command.accepts(), "--json"))
+    |> Stdlib.List.map(fun command -> $"`{command.name}`")
+
+  let lines =
+    names
+    |> Stdlib.List.fold([], fun(lines, name) ->
+      match lines with
+      | [] -> [ name ]
+      | [current, ...rest] ->
+        let joined = current + ", " + name
+        if Stdlib.String.length(joined) + 1 > 80 then
+          Stdlib.List.prepend(Stdlib.List.prepend(rest, current + ","), name)
+        else
+          Stdlib.List.prepend(rest, joined))
+
+  lines
+  |> Stdlib.List.reverse
+  |> Stdlib.String.join("\n")
+
+
+/// Every command, in the groups `dark help` shows, from the registry: name, description and aliases.
+let commandIndex(): String =
+  let commands = Registry.allCommands()
+  let groups = Registry.commandGroups()
+  let width =
+    groups
+    |> Stdlib.List.map(fun((_, names)) -> names)
+    |> Stdlib.List.flatten
+    |> Stdlib.List.map(Stdlib.String.length)
+    |> Stdlib.List.max
+    |> Stdlib.Option.withDefault(0)
+
+  groups
+  |> Stdlib.List.map(fun((groupName, names)) ->
+    let lines =
+      names
+      |> Stdlib.List.filterMap(fun name ->
+        match Stdlib.List.findFirst(commands, fun command -> command.name == name) with
+        | None -> None
+        | Some(command) ->
+          let column = Stdlib.String.padEnd(command.name, ' ', width + 2)
+          Some(column + command.description + aliasSuffix(command.aliases)))
+      |> Stdlib.String.join("\n")
+
+    $"## {groupName}\n\n```\n{lines}\n```")
+  |> Stdlib.String.join("\n\n")
+
+
+val page =
+  """# CLI commands
+
+`dark help` lists all commands. `dark help <command>` shows a command's
+arguments and flags. Running `dark` without arguments opens the workbench.
+
+Source control in Dark differs from git; see `dark docs scm` before using the
+Changes and Branches commands.
+
+## Global flags
+
+```
+--branch <name>       run a command on another branch without switching to it
+--no-input            never prompt (same as DARK_NO_INPUT=1)
+--no-color            no colour (same as NO_COLOR=1)
+--plain               tab-separated records, one per line
+--pretty              human-readable text with headers and formatting
+--trace, --no-trace   record a trace of this run, or don't
+-h, --help            general or command-specific help
+```
+
+Global flags can go anywhere on the line: `dark --plain status` is the same as
+`dark status --plain`.
+
+`--branch` applies only to the current command. Use `dark switch <name>` to
+change the branch for the commands after it.
+
+## Output
+
+In a terminal, output is formatted for reading (`pretty`). When piped or
+redirected, it is tab-separated records, one per line (`plain`).
+
+Set `DARK_OUTPUT=plain` or `DARK_OUTPUT=pretty` to change the default. Use
+`--plain` or `--pretty` to override it for one command.
+
+`--json` prints one JSON value, and wins over `--plain` and `--pretty`. It is
+not a global flag. These commands take it:
+
+"""
+  + jsonCommands()
+  + "\n\n"
+  + commandIndex()
+  + "\n"

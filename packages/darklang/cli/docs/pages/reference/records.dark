@@ -1,4 +1,4 @@
-module Darklang.Cli.Docs.Pages.Records
+module Darklang.Cli.Docs.Pages.Reference.Records
 
 val page =
   """# Records

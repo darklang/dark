@@ -1,0 +1,165 @@
+module Darklang.Cli.Docs.Pages.HowTo.Compile
+
+val aliases = [ "darkc", "executables" ]
+
+
+val page =
+  """# Compiling to an executable
+
+`dark compile <fn>` turns a Dark function into a native executable that does
+what `dark run <fn>` does. The executable runs on its own, without `dark`, so it
+has no package store and no traces. Compiling is experimental.
+
+## Compile a function
+
+Pass the function's full name, and `-o` to name the executable:
+
+```text
+$ dark compile Me.Tools.hello -o hello
+hello
+341 KB, 2.1 s.
+
+$ ./hello
+Hello, World!
+```
+
+`Me.Tools.hello` is the function in the next section. A function that reads
+files, the environment or the network can't be compiled yet; see "What it
+can't do yet" below.
+
+## Choose a function to compile
+
+A function compiles if `dark run` could run it. It takes a `List<String>`, the
+command-line arguments, or nothing, and returns an `Int64`, the exit code, or
+`Unit`, for exit code 0. Its name doesn't matter:
+
+```
+let hello(args: List<String>): Int64 =
+  Stdlib.printLine("Hello, World!")
+  0
+```
+
+Any other function is refused, with its signature:
+
+```text
+Me.Tools.add takes (earg1: Int64, earg2: Int64); an executable's fn takes List<String> or nothing, as for `dark run`.
+```
+
+## Compile and run an expression
+
+`dark compile --run` compiles an expression, runs it, and prints what
+`dark eval` would:
+
+```bash
+dark compile --run '1 + 2'
+```
+
+## What an executable can do
+
+An executable can read stdin, write to the terminal, read the clock, and use
+randomness. A function that needs anything else is refused before anything
+compiles, and the message shows the calls that lead to what it needs.
+`dark effects <fn>` lists what a function may do.
+
+### What it can never do
+
+These exist only inside Dark, so an executable will never have them. Use
+`dark run` for a function that needs them:
+
+- reading or changing the package store,
+- reading or recording traces, and
+- using Dark's own runtime state.
+
+### What it can't do yet
+
+Compiled code can't enforce permissions yet, so every other access is off for
+now:
+
+- reading or writing files,
+- reading or setting environment variables,
+- making HTTP requests or serving HTTP,
+- starting programs,
+- running work concurrently, and
+- calling into the Dark host.
+
+## Check whether a function compiles
+
+`dark compile --check` answers for one or more functions without starting the
+compiler:
+
+```text
+$ dark compile --check Stdlib.English.toOrdinal Me.Tools.listFns
+compiles      Stdlib.English.toOrdinal   no effects
+needs dark    Me.Tools.listFns           reads the package store, via ...
+```
+
+It exits with code 1 if any of them won't compile. `--json` gives one object
+for each function:
+
+```bash
+dark compile --check --json Stdlib.English.toOrdinal Me.Tools.listFns
+```
+
+`--check` reads and type-checks the code; only `dark compile <fn>` runs the
+compiler itself, so a function that passes `--check` can still fail to compile.
+
+### Check a module or every package
+
+Given a module, `--check` counts its functions and ranks what keeps the rest
+from compiling, by how many functions reach each blocker:
+
+```text
+$ dark compile --check Darklang.Cli
+Darklang.Cli: 1005 of 1954 fns compile, 949 don't.
+
+  fns reaching  blocker              why
+           437  Builtin.pmLocations  needs dark: reads the package store
+           ...
+```
+
+A function counts against every blocker it reaches, so the counts overlap.
+`dark compile --check` with no name checks every package.
+
+## Supported platforms
+
+| Operating system | Architecture    |
+|------------------|-----------------|
+| Linux            | x86-64, arm64   |
+| macOS            | arm64           |
+
+On any other platform, `dark compile` says it isn't available.
+
+## Set up the compiler
+
+The compiler lives at `~/.darklang/compiler/<commit>/darkc`. A release build of
+`dark` carries one and puts it there on the first compile. In the Dark
+repository, `scripts/compiler/build` builds one.
+
+Without a compiler, `dark compile` stops and says where it looked:
+
+```text
+No compiler at ~/.darklang/compiler/0fc327b37/darkc. `scripts/compiler/build` in the dark repo builds one there.
+```
+
+The first compile asks before it prepares the compiler's standard library in
+`cache/`. That takes about a minute and 60 MB, once for each compiler.
+
+## Manage compiled executables
+
+Each build is kept in the compiler's `builds/` folder. `dark compile` prints the
+build's path, and `-o` also writes the executable to the file you name.
+
+Run the same command again after changing the code to rebuild it. When the code
+hasn't changed, `dark compile` reuses the build and says so.
+
+### See what made an executable
+
+Add `-v` to `dark compile` to print the build's path and what made it:
+
+```bash
+dark compile Me.Tools.hello -v
+```
+
+The executable records what made it, too. On Linux, `readelf -n ./hello` shows
+it.
+"""

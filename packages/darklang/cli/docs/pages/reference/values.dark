@@ -1,0 +1,50 @@
+module Darklang.Cli.Docs.Pages.Reference.Values
+
+val page =
+  """# Package values
+
+A package value is an immutable value declared with `val`. Other code can
+refer to it by name. Use `let` for local bindings.
+
+## Declaration and references
+
+```dark typecheck
+val limit = 5
+val nextLimit: Int64 = limit + 1
+```
+
+Within the same module, refer to a package value by its name. A full name
+such as `Me.limit` also works from other modules. A package value can live
+directly under an owner or inside a module. See `dark docs packages` for
+package naming.
+
+Dark infers the type when you omit the annotation and checks the expression
+against any annotation you supply. An annotation can specify the element type
+of an empty collection, as in `val labels: List<String> = []`.
+
+## Evaluation
+
+Dark evaluates the expression after `=` and stores the result. References
+read the stored result.
+
+The expression can refer to other package values and call pure functions.
+Evaluation fails if the expression attempts an effect, such as reading a file.
+
+## Updating a package value
+
+```
+$ dark val /Me.limit '5'
+$ dark eval 'Me.limit'
+5
+
+$ dark val /Me.limit '8'
+$ dark eval 'Me.limit'
+8
+```
+
+Save a new definition under the same name to update a package value. Dark
+moves the name to the new version and updates references to use it.
+
+See `dark help val` for command options and `dark docs scm` for how package
+changes are tracked.
+"""
