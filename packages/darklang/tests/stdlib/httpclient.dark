@@ -807,81 +807,96 @@ test baseUrlResolves =
       |> Stdlib.Test.equal("GET https://other.test/x none") ])
 
 
-/// `__echo` of the request as it reaches the host, its origin headers added.
-let __echoFinal(
+/// Answers 200 with the request's url as its body and its origin headers as its headers, each
+/// as {{("origin name", value)}}. Which of them a send carries is the host's to decide, for each
+/// url it goes to (`HttpClient.Tests.fs`, `OriginHeaderTests`).
+let __echoOrigins(
   req: Stdlib.HttpClient.Request)
   : Stdlib.Result.Result<
   Stdlib.HttpClient.Response<Bytes>,
   Stdlib.HttpClient.RequestError> =
-  __echo(Stdlib.HttpClient.Request.__final(req))
+  let headers =
+    req.originHeaders
+    |> Stdlib.List.map(fun h ->
+      let (origin, name, value) = h
+      (origin + " " + name, value))
+
+  __response(200, headers, req.url)
 
 
-test bearerOnlyToItsOrigin =
-  let via = fun url ->
+test bearerRecordsItsOrigin =
+  let via = fun origin ->
     __through(
-      [ Stdlib.HttpClient.Middleware.bearer("https://api.example.com", "t0k") ],
-      __echoFinal,
-      __request(url, []))
+      [ Stdlib.HttpClient.Middleware.bearer(origin, "t0k") ],
+      __echoOrigins,
+      __request("https://api.example.com/a", []))
     |> __headers
 
   Stdlib.Test.all(
-    [ via("https://api.example.com/a")
-      |> Stdlib.Test.equal([ ("Authorization", "Bearer t0k") ])
+    [ via("https://api.example.com")
+      |> Stdlib.Test.equal(
+        [ ("https://api.example.com:443 Authorization", "Bearer t0k") ])
 
-      via("https://API.example.com:443/b")
-      |> Stdlib.Test.equal([ ("Authorization", "Bearer t0k") ])
+      via("https://API.example.com/some/path")
+      |> Stdlib.Test.equal(
+        [ ("https://api.example.com:443 Authorization", "Bearer t0k") ])
 
-      via("http://api.example.com/a") |> Stdlib.Test.equal([])
+      via("http://api.example.com")
+      |> Stdlib.Test.equal(
+        [ ("http://api.example.com:80 Authorization", "Bearer t0k") ])
 
-      via("https://api.example.com.evil.test/a") |> Stdlib.Test.equal([])
+      via("https://api.example.com:8443")
+      |> Stdlib.Test.equal(
+        [ ("https://api.example.com:8443 Authorization", "Bearer t0k") ])
 
-      via("https://api.example.com:8443/a") |> Stdlib.Test.equal([]) ])
+      via("https://[2001:db8::1]/some/path")
+      |> Stdlib.Test.equal(
+        [ ("https://[2001:db8::1]:443 Authorization", "Bearer t0k") ])
+
+      // An origin that is not a url fails the request instead of sending it without the header.
+      __through(
+        [ Stdlib.HttpClient.Middleware.bearer("api.example.com", "t0k") ],
+        __echoOrigins,
+        __request("https://api.example.com/a", []))
+      |> Stdlib.Test.equal(
+        Error(Stdlib.HttpClient.RequestError.BadOrigin("api.example.com"))) ])
 
 
-test bearerSeesTheUrlTheRequestIsSentTo =
+test headerForRecordsItsOrigin =
+  __through(
+    [ Stdlib.HttpClient.Middleware.headerFor(
+        "https://api.example.com",
+        "X-Api-Key",
+        "k3y") ],
+    __echoOrigins,
+    __request("https://other.example.com/a", [ ("Accept", "*/*") ]))
+  |> __headers
+  |> Stdlib.Test.equal([ ("https://api.example.com:443 X-Api-Key", "k3y") ])
+
+
+test bearerListedBeforeOrAfterBaseUrl =
   let via = fun middlewares ->
-    __through(middlewares, __echoFinal, __request("users", [])) |> __headers
+    match __through(middlewares, __echoOrigins, __request("users", [])) with
+    | Ok(r) -> (Stdlib.Utf8.decodeWithReplacement(r.body), r.headers)
+    | Error(e) -> (Stdlib.HttpClient.toString(e), [])
+
+  let expected =
+    (
+      "https://api.example.com/v1/users",
+      [ ("https://api.example.com:443 Authorization", "Bearer t0k") ])
 
   Stdlib.Test.all(
     [ via(
         [ Stdlib.HttpClient.Middleware.bearer("https://api.example.com", "t0k")
           Stdlib.HttpClient.Middleware.baseUrl("https://api.example.com/v1/") ])
-      |> Stdlib.Test.equal([ ("Authorization", "Bearer t0k") ])
+      |> Stdlib.Test.equal(expected)
 
       via(
         [ Stdlib.HttpClient.Middleware.baseUrl("https://api.example.com/v1/")
           Stdlib.HttpClient.Middleware.bearer(
             "https://api.example.com",
             "t0k") ])
-      |> Stdlib.Test.equal([ ("Authorization", "Bearer t0k") ])
-
-      // One the request carries is kept.
-      __through(
-        [ Stdlib.HttpClient.Middleware.bearer(
-            "https://api.example.com",
-            "t0k") ],
-        __echoFinal,
-        __request("https://api.example.com/", [ ("authorization", "Basic x") ]))
-      |> __headers
-      |> Stdlib.Test.equal([ ("authorization", "Basic x") ]) ])
-
-
-test headerForOnlyToItsOrigin =
-  let via = fun url ->
-    __through(
-      [ Stdlib.HttpClient.Middleware.headerFor(
-          "https://api.example.com",
-          "X-Api-Key",
-          "k3y") ],
-      __echoFinal,
-      __request(url, []))
-    |> __headers
-
-  Stdlib.Test.all(
-    [ via("https://api.example.com/a")
-      |> Stdlib.Test.equal([ ("X-Api-Key", "k3y") ])
-
-      via("https://other.example.com/a") |> Stdlib.Test.equal([]) ])
+      |> Stdlib.Test.equal(expected) ])
 
 
 /// Answers 200 with what the request asks of the host beyond one send, as its body.

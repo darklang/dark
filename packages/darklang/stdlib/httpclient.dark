@@ -77,6 +77,11 @@ type RequestError =
   /// Occurs when a response's body is not JSON of the type it was read as (<fn Response.json>)
   | BadJson(Json.ParseError.ParseError)
 
+  /// Occurs when <fn Middleware.headerFor> or <fn Middleware.bearer> was given an origin that is
+  /// not a url with a scheme and host, eg. "api.example.com". Every request through it fails,
+  /// rather than going out without the credential.
+  | BadOrigin(String)
+
 
 // TODO: move this into a RequestError module, along with the type
 let toString(e: RequestError): String =
@@ -117,6 +122,8 @@ let toString(e: RequestError): String =
   | TooManyRedirects -> "Too many redirects"
   | Decode(message) -> message
   | BadJson(e) -> display(e)
+  | BadOrigin(origin) ->
+    $"`{origin}` is not an origin; headerFor and bearer take a url such as https://api.example.com"
 
 
 impl Display for RequestError =
@@ -156,9 +163,9 @@ type Request =
     /// {{None}} sends it once. Set by <fn Middleware.retry>.
     retry: Option<RetryPolicy>
 
-    /// Headers that go only to one origin, as {{(origin, name, value)}}: added when the request
-    /// is sent, to the url it is sent to, unless it carries that header already. Set by
-    /// <fn Middleware.headerFor> and <fn Middleware.bearer>.
+    /// Headers that go only to one origin, as {{(origin, name, value)}}. The host adds one to
+    /// each send whose url has that origin, redirects and retries included, unless the send
+    /// carries that header already. Set by <fn Middleware.headerFor> and <fn Middleware.bearer>.
     originHeaders: List<(String * String * String)>
 
     /// Whether the host undoes a gzip or brotli {{Content-Encoding}} on the body. Set by
@@ -179,32 +186,6 @@ module Request =
         retry = None
         originHeaders = []
         decompress = false }
-
-
-  /// <param req> as it goes to the host: its <type Request> {{originHeaders}} added for the url
-  /// it is going to.
-  let __final(req: Request): Request =
-    match req.originHeaders with
-    | [] -> req
-    | _ -> __addOriginHeaders(req)
-
-
-  let __addOriginHeaders(req: Request): Request =
-    let origin = Middleware.__origin(req.url)
-    let has = fun name ->
-      List.any(req.headers, fun h ->
-        String.toLowercase(Tuple2.first(h)) == String.toLowercase(name))
-
-    let added =
-      req.originHeaders
-      |> List.filterMap(fun h ->
-        let (o, name, value) = h
-        if Option.isSome(origin) && Some(o) == origin && Bool.not(has(name)) then
-          Some((name, value))
-        else
-          None)
-
-    { req with headers = List.flatten([ req.headers, added ]) }
 
 
   /// <param req>, after the middleware, with what <param caller> set itself put back: a value
@@ -317,7 +298,6 @@ let __retryArgs(req: Request): (Int64 * Int64) =
 /// in flight at once, up to 50 connections to any one host. Any other request is a write and
 /// runs in program order.
 let sendRaw(req: Request): Result<Response<Bytes>, RequestError> =
-  let req = Request.__final(req)
   let (retries, delayMs) = __retryArgs(req)
   Builtin.httpClientRequest(
     req.method,
@@ -328,14 +308,14 @@ let sendRaw(req: Request): Result<Response<Bytes>, RequestError> =
     Option.withDefault(req.redirects, 0),
     retries,
     delayMs,
-    req.decompress)
+    req.decompress,
+    req.originHeaders)
 
 
 /// <fn sendRaw>, with the body as a lazy stream: in program order, and the timeout covers the
 /// headers, not the body, so a long-lived stream is not cut off. A stream holds its connection
 /// until it is drained or closed, and counts against the host's 50 until then.
 let streamRaw(req: Request): Result<Response<Stream<Bytes>>, RequestError> =
-  let req = Request.__final(req)
   let (retries, delayMs) = __retryArgs(req)
   Builtin.httpClientStream(
     req.method,
@@ -346,7 +326,8 @@ let streamRaw(req: Request): Result<Response<Stream<Bytes>>, RequestError> =
     Option.withDefault(req.redirects, 0),
     retries,
     delayMs,
-    req.decompress)
+    req.decompress,
+    req.originHeaders)
 
 
 module Middleware =
@@ -495,7 +476,16 @@ module Middleware =
           | Some(p) -> p
           | None -> if scheme == "https" then 443 else 80
 
-        Some(scheme + "://" + String.toLowercase(host) + ":" + display(port))
+        Some(
+          Url.toString(
+            { u with
+                scheme = Some(scheme)
+                userinfo = None
+                host = Some(String.toLowercase(host))
+                port = Some(port)
+                path = ""
+                query = None
+                fragment = None }))
       | _ -> None
     | Error(_) -> None
 
@@ -503,14 +493,16 @@ module Middleware =
   /// The header <param name>: <param value> on every request to <param origin> (a url; only
   /// its scheme, host and port count), and on no other, so a key never goes to a host a
   /// redirect or a typo points at: an {{X-Api-Key}}, say, which <fn header> would send
-  /// anywhere. Decided against the url the request is finally sent to, so it can be listed
-  /// before or after <fn baseUrl>. One the request already carries is kept.
+  /// anywhere. The host decides it for each url the request is sent to, redirects included, so
+  /// it can be listed before or after <fn baseUrl>. One the request already carries is kept.
+  /// An origin that is not a url, such as {{"api.example.com"}}, fails every request with
+  /// {{BadOrigin}}.
   let headerFor(origin: String, name: String, value: String): Middleware<'body, 'body> =
     match __origin(origin) with
     | Some(wanted) ->
       onRequest(fun req ->
         { req with originHeaders = List.append(req.originHeaders, (wanted, name, value)) })
-    | None -> (fun next -> next)
+    | None -> (fun _next -> (fun _req -> Error(RequestError.BadOrigin(origin))))
 
 
   /// {{Authorization: Bearer <param token>}} on every request to <param origin>, and on no
@@ -523,7 +515,7 @@ module Middleware =
   /// is {{TooManyRedirects}}, and 0 follows none. As fetch and curl -L do, a POST after a 301
   /// or 302, and anything but a GET or HEAD after a 303, becomes a GET with no body; otherwise
   /// the method and body are kept. {{Authorization}}, {{Cookie}} and {{Proxy-Authorization}} are
-  /// dropped when a hop leaves the origin. The host follows them, checking your grants and the
+  /// dropped when a hop leaves the origin, and a <fn headerFor> header goes only to its origin. The host follows them, checking your grants and the
   /// network guard again for each hop, so a GET through it is still in flight. In the default
   /// stack, with 10; listed after it, `followRedirects(0)` turns them off.
   let followRedirects(max: Int64): Middleware<'body, 'body> =

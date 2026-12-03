@@ -134,6 +134,18 @@ let private parseHeaders (reqHeaders : List<Dval>) : List<string * string> =
     | DTuple(DString k, DString v, []) -> (k, v)
     | _ -> Exception.raiseInternal "a header is not a pair of strings" [])
 
+let originHeadersType = TList(TTuple(TString, TString, [ TString ]))
+
+/// The `(origin, name, value)` list, as `Stdlib.HttpClient.Middleware.headerFor` wrote it.
+let private parseOriginHeaders
+  (items : List<Dval>)
+  : List<string * string * string> =
+  items
+  |> List.map (fun item ->
+    match item with
+    | DTuple(DString o, DString n, [ DString v ]) -> (o, n, v)
+    | _ -> Exception.raiseInternal "an origin header is not three strings" [])
+
 open LibExecution.Builtin.Shortcuts
 
 
@@ -189,7 +201,11 @@ let private parameters =
     Param.make
       "decompress"
       TBool
-      "Undo a gzip or brotli Content-Encoding on the body" ]
+      "Undo a gzip or brotli Content-Encoding on the body"
+    Param.make
+      "originHeaders"
+      originHeadersType
+      "Headers for one origin only, as {{(origin, name, value)}}: added to each send, redirects and retries included, whose url has that origin and does not carry that header already" ]
 
 /// Milliseconds as the host takes them. Past `Int32.MaxValue` (24 days) is as good as forever.
 let private clampMs (ms : int64) : int =
@@ -198,6 +214,34 @@ let private clampMs (ms : int64) : int =
 /// One send of an exchange.
 type Hop =
   { method : string; uri : string; headers : List<string * string>; body : byte[] }
+
+let private originOf (uri : System.Uri) =
+  (uri.Scheme.ToLowerInvariant(), uri.IdnHost.ToLowerInvariant(), uri.Port)
+
+/// The headers `hop` goes out with: its own, and each of `originHeaders` whose origin is the
+/// hop's, unless the hop carries one of that name already. Decided on every send, so a header
+/// meant for one origin is not sent where a redirect leads elsewhere.
+let headersFor
+  (originHeaders : List<string * string * string>)
+  (hop : Hop)
+  : List<string * string> =
+  match originHeaders with
+  | [] -> hop.headers
+  | _ ->
+    match System.Uri.TryCreate(hop.uri, System.UriKind.Absolute) with
+    | true, uri ->
+      let here = originOf uri
+      let has name =
+        hop.headers
+        |> List.exists (fun (k, _) -> String.equalsCaseInsensitive k name)
+      let added =
+        originHeaders
+        |> List.choose (fun (origin, name, value) ->
+          match System.Uri.TryCreate(origin, System.UriKind.Absolute) with
+          | true, o when originOf o = here && not (has name) -> Some(name, value)
+          | _ -> None)
+      hop.headers @ added
+    | _ -> hop.headers
 
 /// What the request asks of its exchange beyond the first send. `deadline` is on
 /// `Environment.TickCount64`, `None` for no limit.
@@ -222,9 +266,6 @@ let private withoutHeaders
   headers
   |> List.filter (fun (k, _) ->
     not (List.exists (String.equalsCaseInsensitive k) names))
-
-let private originOf (uri : System.Uri) =
-  (uri.Scheme.ToLowerInvariant(), uri.IdnHost.ToLowerInvariant(), uri.Port)
 
 /// The next send after `status`, when it is a redirect with a `Location`: there, resolved against
 /// where this one went. As fetch and curl -L do, a POST after a 301 or 302, and anything but a
@@ -441,7 +482,8 @@ let private run
        DInt64 redirects
        DInt64 retries
        DInt64 retryDelayMs
-       DBool decompress |] ->
+       DBool decompress
+       DList(_, Items(originHeaders)) |] ->
     let overall =
       match timeout with
       | DEnum(_, _, _, "Some", [ DInt64 ms ]) -> ms
@@ -460,7 +502,12 @@ let private run
       match result with
       | Ok(hop, r) -> answer hop.uri r
       | Error e -> failed e
-    let operation hop timeoutMs = operation hop timeoutMs decompress
+    let originHeaders = parseOriginHeaders originHeaders
+    let operation hop timeoutMs =
+      operation
+        { hop with headers = headersFor originHeaders hop }
+        timeoutMs
+        decompress
     Bytes.withBytes state bodyRef (fun body ->
       { method = method; uri = uri; headers = headers; body = body }
       |> exchange state vm policy operation expect head drop finish)
