@@ -209,6 +209,23 @@ type DraftDiffJson =
     removed: List<String> }
 
 
+/// One changed name in `dark diff <branch> --source --json`: the fields `diff --json` gives, plus
+/// the definition the name has on the branch.
+type BranchDiffSourceJson =
+  { name: String
+
+    kind: String
+
+    change: String
+
+    parentHash: String
+
+    hash: String
+
+    /// The definition at `hash`, as `diff --source` prints it.
+    source: String }
+
+
 /// Classify what an update did to a name. Shared by the pretty CHANGED line and the JSON, so they can't
 /// disagree about whether a signature moved.
 let changeKind(
