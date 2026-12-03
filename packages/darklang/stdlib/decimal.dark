@@ -398,6 +398,11 @@ let fromFloat32(f: Float32): Option<Decimal> =
   | Error(_) -> None
 
 
+/// 10 to the power <param n>, for the small shifts <fn parse> makes; 1 for <param n> of 0 or less.
+let __tenToThe(n: BigInt): BigInt =
+  if n <= 0 then 1 else 10 * __tenToThe(n - 1)
+
+
 /// Parse <param s> as a decimal, keeping the places written:
 /// {{Decimal.parse("19.99") == Ok(19.99dec)}}, {{Decimal.parse("-1.10")}} keeps 2 places.
 /// Accepts an exponent ({{"1.5e3"}}, {{"1e-5"}}), the form <fn Float64.toString> uses
@@ -459,9 +464,11 @@ let parse(s: String): Result<Decimal, ParseError> =
 
         let parts =
           if places < 0 then
-            fromParts(unscaled * 10 ** (0 - places), 0)
+            fromParts(unscaled * __tenToThe(0 - places), 0)
           else
-            fromParts(unscaled, Builtin.unwrap(BigInt.toInt64(places)))
+            match BigInt.toInt64(places) with
+            | Some(p) -> fromParts(unscaled, p)
+            | None -> None
 
         match parts with
         | Some(d) -> Ok(d)

@@ -473,8 +473,8 @@ let chunkText(chunks: List<String>, from: Int64, to: Int64): String =
   if from >= to then
     ""
   else
-    let first = from / chunkSize
-    let last = (to - 1) / chunkSize
+    let first = chunkIndex(from)
+    let last = chunkIndex(to - 1)
     let piece = fun k ->
       let chunk = Builtin.listGetAt(chunks, k) |> Stdlib.Option.withDefault("")
       let a = if k == first then from - k * chunkSize else 0
@@ -484,7 +484,17 @@ let chunkText(chunks: List<String>, from: Int64, to: Int64): String =
     if first == last then
       piece(first)
     else
-      Stdlib.String.join(Stdlib.List.map(Stdlib.List.range(first, last), piece), "")
+      Stdlib.String.join(Stdlib.List.map(indexesFrom(first, last, []), piece), "")
+
+
+/// The chunk holding codepoint <param i>.
+let chunkIndex(i: Int64): Int64 =
+  Stdlib.Int64.checkedDivide(i, chunkSize) |> Stdlib.Result.withDefault(0)
+
+
+/// <param first> to <param last>, ascending.
+let indexesFrom(first: Int64, last: Int64, acc: List<Int64>): List<Int64> =
+  if last < first then acc else indexesFrom(first, last - 1, [ last, ...acc ])
 
 
 /// The text of codepoints [<param from>, <param to>).
