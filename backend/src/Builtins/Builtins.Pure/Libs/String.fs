@@ -458,6 +458,29 @@ let fns () : List<BuiltInFn> =
       deprecated = NotDeprecated }
 
 
+    { name = fn "stringCharAt" 0
+      typeParams = []
+      parameters = [ Param.make "str" TString ""; Param.make "index" TInt64 "" ]
+      returnType = TypeReference.option TChar
+      description =
+        "Returns {{Some}} the character at <param index> (0-based, EGC, not byte), or {{None}} if "
+        + "<param index> is negative or past the end."
+      fn =
+        (function
+        | _, _, _, [| DString s; DInt64 index |] ->
+          let found =
+            if index = System.Int64.MaxValue then
+              None
+            else
+              String.sliceEgcs s index (index + 1L)
+              |> Option.bind (fun c -> String.egcs c |> List.tryHead)
+          found |> Option.map Dval.char |> Dval.option KTChar
+        | _ -> incorrectArgs ())
+      previewable = Pure
+      callEffects = Set.empty
+      deprecated = NotDeprecated }
+
+
     { name = fn "stringStripPrefix" 0
       typeParams = []
       parameters =

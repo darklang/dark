@@ -435,24 +435,13 @@ let splitOnNewline(str: String): List<String> =
 
 /// Returns {{Some char}} of the first character of <param str>, or returns {{None}} if <param str> is empty.
 let head(str: String): Option<Char> =
-  str
-  |> first(1)
-  |> toList
-  |> List.head
+  charAt(str, 0)
 
 
 /// Returns {{Some c}} for the character at <param index> (0-based, EGC, not
 /// byte), or {{None}} if <param index> is negative or past the end.
 let charAt(str: String, index: Int64): Option<Char> =
-  match Int64.checkedAdd(index, 1) with
-  | Ok(next) ->
-    match slice(str, index, next) with
-    | Ok(c) ->
-      c
-      |> toList
-      |> List.head
-    | Error(_) -> None
-  | Error(_) -> None
+  Builtin.stringCharAt(str, index)
 
 
 /// Orders two strings by code point: negative when <param a> sorts first, 0 when they

@@ -2257,3 +2257,38 @@ test stripsMatchTheirDarkVersions =
         (fun((s, sep)) -> Stdlib.String.stripSuffix(s, sep)),
         fun((s, sep)) -> oldStripSuffix(s, sep))
       |> Stdlib.Test.equal([]) ])
+
+
+let oldCharAt(str: String, index: Int64): Option<Char> =
+  match Stdlib.Int64.checkedAdd(index, 1) with
+  | Ok(next) ->
+    match Stdlib.String.slice(str, index, next) with
+    | Ok(c) -> Stdlib.List.head(Stdlib.String.toList(c))
+    | Error(_) -> None
+  | Error(_) -> None
+
+
+let oldHead(str: String): Option<Char> =
+  Stdlib.List.head(Stdlib.String.toList(Stdlib.String.first(str, 1)))
+
+
+test charAtMatchesItsDarkVersion =
+  let strings = Stdlib.List.map(pairs(150), fun((s, _)) -> s)
+  let indexes =
+    [ -9223372036854775807, -1, 0, 1, 2, 5, 7, 8, 9223372036854775807 ]
+
+  let rows =
+    Stdlib.List.flatten(
+      Stdlib.List.map(strings, fun s ->
+        Stdlib.List.map(indexes, fun i -> (s, i))))
+
+  Stdlib.Test.all(
+    [ disagreements(
+        rows,
+        (fun((s, i)) -> Stdlib.String.charAt(s, i)),
+        fun((s, i)) -> oldCharAt(s, i))
+      |> Stdlib.Test.equal([])
+
+      disagreements(strings, (fun s -> Stdlib.String.head(s)), fun s ->
+        oldHead(s))
+      |> Stdlib.Test.equal([]) ])
