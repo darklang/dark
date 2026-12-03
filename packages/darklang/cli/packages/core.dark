@@ -631,7 +631,13 @@ let saveAuthored(
     // Not `Some(a, b, c)`: that pattern never matches an Option holding a 3-tuple.
     let (ops, hash, unresolvedNames) = converted
     let home = Stdlib.List.prepend(location.modules, location.owner)
-    if Errors.reportUnresolvedNames(state.currentBranchId, home, unresolvedNames) then
+    if
+      Errors.reportUnresolvedNames(
+        state.currentBranchId,
+        home,
+        "nothing was saved",
+        unresolvedNames)
+    then
       failed(state)
     else
       let previouslyDeprecated = deprecatedHashBeforeSave(state.currentBranchId, location, kind)
