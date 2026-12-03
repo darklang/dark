@@ -184,15 +184,7 @@ let split(string: String, separator: String): List<String> =
 /// occurrences of the separator — useful for parsing `key=value` rows where the value
 /// may itself contain `=`. Returns {{None}} if the separator is empty or not found.
 let splitFirst(string: String, separator: String): Option<(String * String)> =
-  if separator == "" then
-    None
-  else
-    match indexOf(string, separator) with
-    | None -> None
-    | Some(i) ->
-      let before = first(string, i)
-      let after = dropFirst(string, i + length(separator))
-      Some((before, after))
+  Builtin.stringSplitFirst(string, separator)
 
 
 /// Splits <param string> in two at the **last** <param separator>.
@@ -201,15 +193,7 @@ let splitFirst(string: String, separator: String): Option<(String * String)> =
 /// Returns {{None}} if <param separator> is not in the string, or is empty.
 /// See <fn splitFirst> to split at the first one instead.
 let splitLast(string: String, separator: String): Option<(String * String)> =
-  if separator == "" then
-    None
-  else
-    match lastIndexOf(string, separator) with
-    | None -> None
-    | Some(i) ->
-      let before = first(string, i)
-      let after = dropFirst(string, i + length(separator))
-      Some((before, after))
+  Builtin.stringSplitLast(string, separator)
 
 
 /// Splits <param string> at <param separator> into **at most** <param n> pieces.
@@ -218,15 +202,7 @@ let splitLast(string: String, separator: String): Option<(String * String)> =
 /// the separator. If <param n> <= 1, the separator is empty, or the separator
 /// is not found, returns {{[string]}} unchanged.
 let splitN(string: String, separator: String, n: Int64): List<String> =
-  if n <= 1 || separator == "" then
-    [ string ]
-  else
-    match indexOf(string, separator) with
-    | None -> [ string ]
-    | Some(i) ->
-      let before = first(string, i)
-      let rest = dropFirst(string, i + length(separator))
-      List.prepend(String.splitN(rest, separator, n - 1), before)
+  Builtin.stringSplitN(string, separator, n)
 
 
 /// Combines a list of strings with the provided separator

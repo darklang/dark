@@ -2051,3 +2051,176 @@ test headUsesWholeGraphemes =
 test mapRejectsNonCharResult =
   Stdlib.String.map("👨‍❤️‍💋‍👨👩‍👩‍👧‍👦🏳️‍⚧️‍️🇵🇷", fun _ -> 5)
   => raises "Darklang.Stdlib.String.map's 2nd parameter `fn` returned Int64 (5), but should return Char"
+
+
+// The fns below were written in Dark before they became builtins. Each property test runs the
+// builtin and the old Dark version over the same strings, built from pieces where clusters are
+// easy to get wrong: combining marks, regional indicators, ZWJ sequences, skin tones, CRLF,
+// Hangul jamo and an Indic conjunct.
+let decoded(bytes: List<UInt8>): String =
+  Stdlib.Utf8.decodeWithReplacement(Stdlib.Bytes.fromList(bytes))
+
+
+let pieces(): List<String> =
+  [ "a"
+    "b"
+    "|"
+    "="
+    "ab"
+    " "
+    decoded([ 195, 169 ])
+    decoded([ 204, 129 ])
+    "e"
+    decoded([ 240, 159, 135, 181 ])
+    decoded([ 240, 159, 135, 183 ])
+    decoded([ 240, 159, 145, 141 ])
+    decoded([ 240, 159, 143, 189 ])
+    decoded([ 226, 128, 141 ])
+    decoded([ 240, 159, 145, 169 ])
+    "\r"
+    "\n"
+    "\r\n"
+    decoded([ 225, 132, 128 ])
+    decoded([ 225, 133, 161 ])
+    decoded([ 224, 164, 149 ])
+    decoded([ 224, 165, 141 ]) ]
+
+
+/// The next number from a fixed linear congruential sequence, so every run checks the same
+/// strings.
+let nextSeed(seed: Int64): Int64 =
+  (seed * 1103515245 + 12345) % 2147483648
+
+
+/// A string of up to <param most> pieces, and the seed after it.
+let piecesString(seed: Int64, most: Int64): (String * Int64) =
+  let all = pieces()
+  let count = seed % (most + 1)
+  let (parts, seedAfter) = Stdlib.List.fold(
+    Stdlib.List.range(1, count),
+    ([], nextSeed(seed)),
+    fun((acc, s), _) ->
+      let piece =
+        Stdlib.List.getAt(all, s / 7 % Stdlib.List.length(all))
+        |> Stdlib.Option.withDefault("a")
+
+      (Stdlib.List.prepend(acc, piece), nextSeed(s)))
+
+  (Stdlib.String.join(parts, ""), seedAfter)
+
+
+/// <param n> (subject, separator) pairs: subjects of up to 8 pieces, separators of 1 or 2.
+let pairs(n: Int64): List<(String * String)> =
+  let (rows, _) = Stdlib.List.fold(
+    Stdlib.List.range(1, n),
+    ([], 42),
+    fun((acc, seed), _) ->
+      let (subject, s1) = piecesString(seed, 8)
+      let (sep, s2) = piecesString(s1, 2)
+      let sep = if sep == "" then "|" else sep
+
+      // half of the separators are taken from the subject, so they are found
+      let sep =
+        if s2 % 2 == 0 then
+          let len = Stdlib.String.length(subject)
+          let from = if len == 0 then 0 else s2 / 3 % len
+          Stdlib.String.slice(
+            subject,
+            from,
+            Stdlib.min(len, from + 1 + s2 / 5 % 2))
+          |> Stdlib.Result.withDefault(sep)
+        else
+          sep
+
+      (Stdlib.List.prepend(acc, (subject, sep)), nextSeed(s2)))
+
+  rows
+
+
+/// The rows where <param new> and <param old> disagree, with what each said.
+let disagreements(
+  rows: List<'a>,
+  new: 'a -> 'b,
+  old: 'a -> 'b)
+  : List<('a * 'b * 'b)> =
+  Stdlib.List.filterMap(rows, fun row ->
+    let n = new(row)
+    let o = old(row)
+    if n == o then None else Some((row, n, o)))
+
+
+let oldSplitFirst(
+  string: String,
+  separator: String)
+  : Option<(String * String)> =
+  if separator == "" then
+    None
+  else
+    match Stdlib.String.indexOf(string, separator) with
+    | None -> None
+    | Some(i) ->
+      Some(
+        (
+          Stdlib.String.first(string, i),
+          Stdlib.String.dropFirst(string, i + Stdlib.String.length(separator))))
+
+
+let oldSplitLast(string: String, separator: String): Option<(String * String)> =
+  if separator == "" then
+    None
+  else
+    match Stdlib.String.lastIndexOf(string, separator) with
+    | None -> None
+    | Some(i) ->
+      Some(
+        (
+          Stdlib.String.first(string, i),
+          Stdlib.String.dropFirst(string, i + Stdlib.String.length(separator))))
+
+
+let oldSplitN(string: String, separator: String, n: Int64): List<String> =
+  if n <= 1 || separator == "" then
+    [ string ]
+  else
+    match Stdlib.String.indexOf(string, separator) with
+    | None -> [ string ]
+    | Some(i) ->
+      let before = Stdlib.String.first(string, i)
+      let rest =
+        Stdlib.String.dropFirst(string, i + Stdlib.String.length(separator))
+
+      Stdlib.List.prepend(oldSplitN(rest, separator, n - 1), before)
+
+
+test splitsMatchTheirDarkVersions =
+  let rows = pairs(400)
+  let counts = [ -1, 0, 1, 2, 3, 9 ]
+  let splitNRows =
+    Stdlib.List.flatten(
+      Stdlib.List.map(counts, fun n ->
+        Stdlib.List.map(rows, fun((s, sep)) -> (s, sep, n))))
+
+  Stdlib.Test.all(
+    [ disagreements(
+        rows,
+        (fun((s, sep)) -> Stdlib.String.splitFirst(s, sep)),
+        fun((s, sep)) -> oldSplitFirst(s, sep))
+      |> Stdlib.Test.equal([])
+
+      disagreements(
+        rows,
+        (fun((s, sep)) -> Stdlib.String.splitLast(s, sep)),
+        fun((s, sep)) -> oldSplitLast(s, sep))
+      |> Stdlib.Test.equal([])
+
+      disagreements(
+        splitNRows,
+        (fun((s, sep, n)) -> Stdlib.String.splitN(s, sep, n)),
+        fun((s, sep, n)) -> oldSplitN(s, sep, n))
+      |> Stdlib.Test.equal([])
+
+      disagreements(
+        [ ("", "") ],
+        (fun((s, sep)) -> Stdlib.String.splitN(s, sep, 3)),
+        fun((s, sep)) -> oldSplitN(s, sep, 3))
+      |> Stdlib.Test.equal([]) ])

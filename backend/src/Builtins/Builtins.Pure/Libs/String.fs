@@ -54,6 +54,42 @@ let private utf8ByteAt (s : string) (index : int64) : byte option =
     found
 
 
+/// The UTF-16 offset of the first whole-cluster `needle` in `s`, or -1. `needle` is not empty.
+let private firstMatch (s : string) (needle : string) : int =
+  if String.isCharwise s then
+    s.IndexOf(needle, System.StringComparison.Ordinal)
+  else
+    let mutable offset = 0
+    let mutable index = 0
+    String.nextEgcMatch s needle 0 &offset &index
+
+
+/// The UTF-16 offset of the last whole-cluster `needle` in `s`, or -1. `needle` is not empty.
+let private lastMatch (s : string) (needle : string) : int =
+  if String.isCharwise s then
+    s.LastIndexOf(needle, System.StringComparison.Ordinal)
+  else
+    let mutable offset = 0
+    let mutable index = 0
+    let mutable last = -1
+    let mutable at = String.nextEgcMatch s needle 0 &offset &index
+    while at >= 0 do
+      last <- at
+      at <- String.nextEgcMatch s needle (at + 1) &offset &index
+    last
+
+
+/// `Some (before, after)` around the `sep` at UTF-16 offset `at`, or `None` when `at` is -1.
+let private splitAround (s : string) (sep : string) (at : int) : Dval =
+  let pair = KTTuple(VT.string, VT.string, [])
+  if at < 0 then
+    Dval.optionNone pair
+  else
+    let before = DString(s.Substring(0, at))
+    let after = DString(s.Substring(at + sep.Length))
+    Dval.optionSome pair (DTuple(before, after, []))
+
+
 let fns () : List<BuiltInFn> =
   [ { name = fn "stringDisplayWidth" 0
       typeParams = []
@@ -416,6 +452,72 @@ let fns () : List<BuiltInFn> =
           match String.sliceEgcs s firstD lastD with
           | Some sliced -> Dval.optionSome KTString (DString sliced)
           | None -> Dval.optionNone KTString
+        | _ -> incorrectArgs ())
+      previewable = Pure
+      callEffects = Set.empty
+      deprecated = NotDeprecated }
+
+
+    { name = fn "stringSplitFirst" 0
+      typeParams = []
+      parameters =
+        [ Param.make "string" TString ""; Param.make "separator" TString "" ]
+      returnType = TypeReference.option (TTuple(TString, TString, []))
+      description =
+        "Returns {{Some}} what comes before and after the first <param separator> in "
+        + "<param string>, or {{None}} if the separator is empty or not there."
+      fn =
+        (function
+        | _, _, _, [| DString s; DString sep |] ->
+          (if sep = "" then -1 else firstMatch s sep) |> splitAround s sep
+        | _ -> incorrectArgs ())
+      previewable = Pure
+      callEffects = Set.empty
+      deprecated = NotDeprecated }
+
+
+    { name = fn "stringSplitLast" 0
+      typeParams = []
+      parameters =
+        [ Param.make "string" TString ""; Param.make "separator" TString "" ]
+      returnType = TypeReference.option (TTuple(TString, TString, []))
+      description =
+        "Returns {{Some}} what comes before and after the last <param separator> in "
+        + "<param string>, or {{None}} if the separator is empty or not there."
+      fn =
+        (function
+        | _, _, _, [| DString s; DString sep |] ->
+          (if sep = "" then -1 else lastMatch s sep) |> splitAround s sep
+        | _ -> incorrectArgs ())
+      previewable = Pure
+      callEffects = Set.empty
+      deprecated = NotDeprecated }
+
+
+    { name = fn "stringSplitN" 0
+      typeParams = []
+      parameters =
+        [ Param.make "string" TString ""
+          Param.make "separator" TString ""
+          Param.make "n" TInt64 "" ]
+      returnType = TList TString
+      description =
+        "Splits <param string> at <param separator> into at most <param n> pieces, the last "
+        + "keeping any further separators. Just <param string> if <param n> is 1 or less, or the "
+        + "separator is empty or not there."
+      fn =
+        (function
+        | _, _, _, [| DString s; DString sep; DInt64 n |] ->
+          let rec go (rest : string) (n : int64) (acc : List<string>) =
+            let at = if n <= 1L || sep = "" then -1 else firstMatch rest sep
+            if at < 0 then
+              List.rev (rest :: acc)
+            else
+              go
+                (rest.Substring(at + sep.Length))
+                (n - 1L)
+                (rest.Substring(0, at) :: acc)
+          go s n [] |> List.map DString |> Dval.list KTString
         | _ -> incorrectArgs ())
       previewable = Pure
       callEffects = Set.empty
