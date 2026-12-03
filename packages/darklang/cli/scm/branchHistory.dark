@@ -150,10 +150,28 @@ let executeDiffCmd(state: AppState, args: List<String>): AppState =
     match resolveRef(id) with
     | None -> failed(state)
     | Some(branchId) ->
-      Output.answer(
-        state,
-        (fun () -> executeDiff(state, id, Source.showIf(Stdlib.List.contains(args, "--source")))),
-        fun () -> SCM.PackageOps.branchDiffEntries(branchId))
+      let source = Source.showIf(Stdlib.List.contains(args, "--source"))
+      let pretty = fun () -> executeDiff(state, id, source)
+      match source, state.output with
+      // Asked for, the definitions are the answer. They span lines, so plain output can't put
+      // one record per line; it prints the listing instead of dropping them without a word.
+      | Show, Plain -> pretty()
+      | Show, _ ->
+        Output.answer(state, pretty, fun () ->
+          SCM.PackageOps.branchDiffEntries(branchId)
+          |> Stdlib.List.map(fun e ->
+            let leaf =
+              Stdlib.Option.withDefault(Stdlib.List.last(Stdlib.String.split(e.name, ".")), e.name)
+
+            ScmJson.BranchDiffSourceJson
+              { name = e.name
+                kind = e.kind
+                change = e.change
+                parentHash = e.parentHash
+                hash = e.hash
+                source = Conflicts.renderItem(branchId, e.kind, e.hash, leaf) }))
+      | Hide, _ ->
+        Output.answer(state, pretty, fun () -> SCM.PackageOps.branchDiffEntries(branchId))
   | _ ->
     printErr("`dark diff` takes one branch.")
     Stderr.usage("diff <branch> [--source] [--json]")
