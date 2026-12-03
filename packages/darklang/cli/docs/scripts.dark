@@ -124,4 +124,15 @@ An alias always runs main's version, whichever branch you are on. It follows the
 name, so an edit shows up once it is on main. `dark alias` lists them,
 `dark alias rm <name>` (or `--all`) removes them, and `dark uninstall` takes them
 with ~/.darklang. See `dark help alias`.
+
+## A script as a program
+
+A script whose first line starts with `#!` runs on its own. `dark run` and
+`dark test run` skip that line:
+
+  #!/usr/bin/env -S dark run
+  Stdlib.printLine("Hello")
+
+  chmod +x hello.dark
+  ./hello.dark
 """
