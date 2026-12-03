@@ -2224,3 +2224,36 @@ test splitsMatchTheirDarkVersions =
         (fun((s, sep)) -> Stdlib.String.splitN(s, sep, 3)),
         fun((s, sep)) -> oldSplitN(s, sep, 3))
       |> Stdlib.Test.equal([]) ])
+
+
+let oldStripPrefix(subject: String, prefix: String): Option<String> =
+  let n = Stdlib.String.length(prefix)
+  if Stdlib.String.first(subject, n) == prefix then
+    Some(Stdlib.String.dropFirst(subject, n))
+  else
+    None
+
+
+let oldStripSuffix(subject: String, suffix: String): Option<String> =
+  let len = Stdlib.String.length(subject)
+  let start = len - Stdlib.String.length(suffix)
+  if start >= 0 && Stdlib.String.dropFirst(subject, start) == suffix then
+    Some(Stdlib.String.first(subject, start))
+  else
+    None
+
+
+test stripsMatchTheirDarkVersions =
+  let rows = pairs(400)
+  Stdlib.Test.all(
+    [ disagreements(
+        rows,
+        (fun((s, sep)) -> Stdlib.String.stripPrefix(s, sep)),
+        fun((s, sep)) -> oldStripPrefix(s, sep))
+      |> Stdlib.Test.equal([])
+
+      disagreements(
+        rows,
+        (fun((s, sep)) -> Stdlib.String.stripSuffix(s, sep)),
+        fun((s, sep)) -> oldStripSuffix(s, sep))
+      |> Stdlib.Test.equal([]) ])

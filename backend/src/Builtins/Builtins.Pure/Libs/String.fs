@@ -458,6 +458,50 @@ let fns () : List<BuiltInFn> =
       deprecated = NotDeprecated }
 
 
+    { name = fn "stringStripPrefix" 0
+      typeParams = []
+      parameters =
+        [ Param.make "subject" TString ""; Param.make "prefix" TString "" ]
+      returnType = TypeReference.option TString
+      description =
+        "Returns {{Some}} <param subject> without <param prefix> at its start, or {{None}} if it "
+        + "does not start with <param prefix> (as whole characters)."
+      fn =
+        (function
+        | _, _, _, [| DString subject; DString prefix |] ->
+          if String.startsWithEgcs subject prefix then
+            Dval.optionSome KTString (DString(subject.Substring prefix.Length))
+          else
+            Dval.optionNone KTString
+        | _ -> incorrectArgs ())
+      previewable = Pure
+      callEffects = Set.empty
+      deprecated = NotDeprecated }
+
+
+    { name = fn "stringStripSuffix" 0
+      typeParams = []
+      parameters =
+        [ Param.make "subject" TString ""; Param.make "suffix" TString "" ]
+      returnType = TypeReference.option TString
+      description =
+        "Returns {{Some}} <param subject> without <param suffix> at its end, or {{None}} if it "
+        + "does not end with <param suffix> (as whole characters)."
+      fn =
+        (function
+        | _, _, _, [| DString subject; DString suffix |] ->
+          if String.endsWithEgcs subject suffix then
+            Dval.optionSome
+              KTString
+              (DString(subject.Substring(0, subject.Length - suffix.Length)))
+          else
+            Dval.optionNone KTString
+        | _ -> incorrectArgs ())
+      previewable = Pure
+      callEffects = Set.empty
+      deprecated = NotDeprecated }
+
+
     { name = fn "stringSplitFirst" 0
       typeParams = []
       parameters =

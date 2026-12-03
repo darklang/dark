@@ -370,20 +370,14 @@ let endsWith(subject: String, suffix: String): Bool =
 /// Example: {{stripPrefix "--verbose" "--"}} returns {{Some "verbose"}}.
 /// Returns {{None}} if <param subject> does not start with <param prefix>.
 let stripPrefix(subject: String, prefix: String): Option<String> =
-  let n = length(prefix)
-  if first(subject, n) == prefix then Some(dropFirst(subject, n)) else None
+  Builtin.stringStripPrefix(subject, prefix)
 
 
 /// Removes <param suffix> from the end of <param subject>.
 /// Example: {{stripSuffix "notes.txt" ".txt"}} returns {{Some "notes"}}.
 /// Returns {{None}} if <param subject> does not end with <param suffix>.
 let stripSuffix(subject: String, suffix: String): Option<String> =
-  let len = length(subject)
-  let start = len - length(suffix)
-  if start >= 0 && dropFirst(subject, start) == suffix then
-    Some(first(subject, start))
-  else
-    None
+  Builtin.stringStripSuffix(subject, suffix)
 
 
 /// Returns {{Some index}} of the first <param searchFor> in <param str>, counted in
