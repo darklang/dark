@@ -2031,6 +2031,74 @@ module RedirectTests =
         } ]
 
 
+/// Which headers meant for one origin a send carries (`Libs.HttpClient.headersFor`), decided
+/// for each hop, so a redirect to another origin leaves them behind.
+module OriginHeaderTests =
+  module C = Builtins.Http.Client.Libs.HttpClient
+
+  let private hop uri headers : C.Hop =
+    { method = "GET"; uri = uri; headers = headers; body = [||] }
+
+  let private key = [ "https://api.example.com:443", "X-Api-Key", "k3y" ]
+
+  let private sent uri headers = C.headersFor key (hop uri headers)
+
+  let tests =
+    testList
+      "origin headers"
+      [ test "a header goes to its origin only" {
+          let k = [ "X-Api-Key", "k3y" ]
+          Expect.equal (sent "https://api.example.com/a" []) k "its origin"
+          Expect.equal
+            (sent "https://API.example.com:443/b" [])
+            k
+            "whatever the case, with the port spelled out"
+          Expect.equal (sent "http://api.example.com/a" []) [] "not over http"
+          Expect.equal
+            (sent "https://api.example.com.evil.test/a" [])
+            []
+            "not to a host that only starts with it"
+          Expect.equal
+            (sent "https://api.example.com:8443/a" [])
+            []
+            "not to another port"
+          Expect.equal
+            (sent "https://api.example.com/a" [ "x-api-key", "mine" ])
+            [ "x-api-key", "mine" ]
+            "one the request carries is kept"
+        }
+        test "an IPv6 header matches the address and port" {
+          let key = [ "https://[2001:db8::1]:443", "X-Api-Key", "k3y" ]
+          let sent uri = C.headersFor key (hop uri [])
+          Expect.equal
+            (sent "https://[2001:0db8:0:0:0:0:0:1]/a")
+            [ "X-Api-Key", "k3y" ]
+            "the same address and the default port"
+          Expect.equal
+            (sent "https://[2001:db8::1]:8443/a")
+            []
+            "a different port gets no header"
+        }
+        test "a redirect to another origin leaves it behind" {
+          let first = hop "https://api.example.com/a" [ "Accept", "*/*" ]
+          let after location =
+            match C.redirectOf first 302 [ "Location", location ] with
+            | Some next -> C.headersFor key next
+            | None -> failtest "expected a hop"
+          Expect.equal
+            (C.headersFor key first)
+            [ "Accept", "*/*"; "X-Api-Key", "k3y" ]
+            "the first send carries it"
+          Expect.equal
+            (after "https://evil.test/steal")
+            [ "Accept", "*/*" ]
+            "another host does not get it"
+          Expect.equal
+            (after "/b")
+            [ "Accept", "*/*"; "X-Api-Key", "k3y" ]
+            "the same origin still does"
+        } ]
+
 let tests =
   [ versions |> List.map (fun v -> testList v (testsFromFiles v))
     [ StreamDvalTests.tests
@@ -2043,7 +2111,8 @@ let tests =
       TimeoutTests.tests
       TimeoutTests.perRequestTests
       HeaderValidationTests.tests
-      RedirectTests.tests ] ]
+      RedirectTests.tests
+      OriginHeaderTests.tests ] ]
   |> List.concat
   |> testList "HttpClient"
   |> testSequencedGroup "httpclient"
