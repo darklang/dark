@@ -222,7 +222,8 @@ let execute(state: AppState, args: List<String>): AppState =
     | Error(e) ->
       printErr($"Cannot edit {name}: {e}")
       failed(state)
-    | Ok(location) ->
+    | Ok(resolved) ->
+      let location = Traversal.preferType(branchId, resolved)
       match itemLocation(location) with
       | None ->
         printErr($"{name} is a module. `dark edit` takes one fn, type, value, trait, impl or test.")
