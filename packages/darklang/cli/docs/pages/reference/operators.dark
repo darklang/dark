@@ -1,4 +1,7 @@
-module Darklang.Cli.Docs.Pages.Operators
+module Darklang.Cli.Docs.Pages.Reference.Operators
+
+val aliases = [ "ops" ]
+
 
 val page =
   """# Operators
@@ -15,8 +18,10 @@ val page =
 2 ** 3    // => 8
 ```
 
-Both operands must have the same type. Darklang doesn't automatically convert
-between numeric types. `1.0 + 2.0` works, and `1 + 2.0` gives a type error.
+Both operands must have the same type. Darklang doesn't convert between numeric
+types, but a number without a suffix takes the other side's type: `1 + 1s32` is
+`2s32`. A bare integer never becomes a float, so `1.0 + 2.0` works and `1 + 2.0`
+gives a type error.
 
 You can also use `+` to concatenate strings.
 
@@ -50,11 +55,11 @@ Stdlib.Decimal.power(1.1dec, 2)    // => 1.21dec
 
 ### Overflow
 
-- **Fixed-width integers** wrap on overflow. The same rule applies to the smallest value
+- Fixed-width integers wrap on overflow. The same rule applies to the smallest value
   of any signed fixed-width integer type.
-- **BigInt** (`1z`) has no fixed bit width, so it doesn't wrap.
-- **Float32 and Float64** can give infinity when a result is too large to represent.
-- **Decimal** (`19.99dec`) can have up to 28 digits after the decimal point. If a
+- BigInt (`1z`) has no fixed bit width, so it doesn't wrap.
+- Float32 and Float64 can give infinity when a result is too large to represent.
+- Decimal (`19.99dec`) can have up to 28 digits after the decimal point. If a
   calculation gives a result outside Decimal's range, you get an error.
 
 ```dark

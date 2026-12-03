@@ -1,0 +1,256 @@
+module Darklang.Cli.Docs.Pages.Reference.StdlibTraits
+
+val page =
+  """# Standard library traits
+
+The standard library provides traits for arithmetic, bitwise operations,
+ordering, value formatting, and identity values.
+
+See `dark docs traits` for declaring, implementing, and calling traits.
+
+## Available traits
+
+### Arithmetic
+
+```
+Trait      Operator
+Add        a + b
+Subtract   a - b
+Multiply   a * b
+Divide     a / b
+Modulo     a % b
+Power      a ** b
+Negate     -a
+```
+
+### Bitwise operations
+
+```
+Trait        Operator
+BitwiseAnd   a & b
+BitwiseOr    a | b
+BitwiseXor   a ^ b
+BitwiseNot   ~a
+ShiftLeft    a << b
+ShiftRight   a >> b
+```
+
+### Ordering
+
+```
+Trait     Operators
+Compare   <, <=, >, >=
+```
+
+### Value formatting
+
+```
+Trait     Purpose
+Display   Human-readable text
+Inspect   A developer-readable representation of a value
+```
+
+### Identity values
+
+```
+Trait   Purpose
+Zero    Zero or empty value
+One     Multiplicative identity
+```
+
+Use `dark view` to inspect a trait such as @Stdlib.Display and `dark impls`
+to list its implementations.
+
+```
+dark view Stdlib.Display
+dark impls Display
+```
+
+## Arithmetic and bitwise traits
+
+Arithmetic, bitwise, and shift operators correspond to standard library
+traits. Implement the corresponding trait to use an operator with your own
+type. For example, `a + b` corresponds to `Add.add(a, b)`.
+
+```dark
+type Distance = { meters: Int64 }
+
+impl Add for Distance =
+  let add(a: Distance, b: Distance): Distance =
+    Distance { meters = a.meters + b.meters }
+
+Distance { meters = 5 } + Distance { meters = 3 }
+// => Distance { meters: 8 }
+```
+
+An operator that requires a missing implementation reports an error.
+
+```
+Bool has no implementation of Darklang.Stdlib.Add. Write `impl Add for Bool = ...`, or run `dark impls Add` to see which types do
+```
+
+Equality operators `==` and `!=` compare values directly using Dark's built-in
+equality rules. See `dark docs operators` for operand types, restrictions,
+and precedence.
+
+## Compare
+
+`Compare` defines the ordering of a type's values. Numbers, `String`, `Char`,
+and `DateTime` implement it.
+
+The ordering operators `<`, `<=`, `>`, and `>=` use `Compare`. So do functions
+such as @Stdlib.max, @Stdlib.min, @Stdlib.clamp, and @Stdlib.List.sort.
+
+```dark
+"apple" < "banana"          // => true
+Stdlib.max(3, 9)            // => 9
+Stdlib.min("a", "b")        // => "a"
+Stdlib.clamp(15, 0, 10)     // => 10
+```
+
+```
+dark view Stdlib.Compare
+dark impls Compare
+```
+
+## Display
+
+There is no `toString`. Turning a value into a `String` is two jobs, so it is two
+functions: @Stdlib.display gives text for a person, and @Stdlib.inspect gives
+structure for a developer. `dark search toString` finds both.
+
+`Display` defines the human-readable representation of a value.
+@Stdlib.display requires the value's type to implement `Display`.
+String interpolation also uses `Display` when available.
+
+```dark
+Stdlib.display(5)    // => "5"
+$"value: {5}"        // => "value: 5"
+```
+
+Implement `Display` for a custom type to control how its values are displayed.
+
+```dark
+type Distance = { meters: Int64 }
+
+impl Display for Distance =
+  let display(d: Distance): String = $"{d.meters} m"
+
+let distance = Distance { meters = 5 }
+
+Stdlib.display(distance)    // => "5 m"
+$"Distance: {distance}"     // => "Distance: 5 m"
+```
+
+When a type has no `Display` implementation, interpolation falls back to
+@Stdlib.inspect.
+
+```dark
+$"items: {[1, 2]}"
+// => "items: [1, 2]"
+```
+
+Use `dark impls Display` to list its implementations.
+
+## Inspect
+
+Every value has a default inspect representation, accessible through
+@Stdlib.inspect. Implement `Inspect` for a type to override that representation.
+
+```dark
+Stdlib.inspect("a")      // => "\"a\""
+Stdlib.inspect([1, 2])   // => "[1, 2]"
+```
+
+```dark
+type Distance = { meters: Int64 }
+
+impl Inspect for Distance =
+  let inspect(d: Distance): String = $"Distance({d.meters})"
+
+let distance = Distance { meters = 5 }
+
+(Stdlib.inspect(distance), $"value: {distance}")
+// => ("Distance(5)", "value: Distance(5)")
+```
+
+### Display and Inspect
+
+```
+                       Display               Inspect
+Purpose                Human-readable text   Developer-readable representation
+Function               Stdlib.display(x)     Stdlib.inspect(x)
+Implementation         Required              Optional
+String interpolation   Used when available   Used as a fallback
+```
+
+Use `dark impls Inspect` to list its implementations.
+
+## Zero and One
+
+`Zero` provides a type's zero or empty value. `One` provides its multiplicative
+identity. `Zero` is available for numeric types, `String`, `List`, and `Dict`.
+
+`Zero.zero` and `One.one` take no value arguments. Supply the type explicitly
+in a concrete call, or let a generic function's trait bound supply it.
+
+```dark
+Zero.zero<Int64>()      // => 0
+One.one<Int64>()        // => 1
+Zero.zero<String>()     // => ""
+```
+
+```dark
+let zeroOf<'a: Zero>(): 'a = Zero.zero()
+
+zeroOf<Int64>()
+// => 0
+```
+
+Calling `Zero.zero()` on its own produces this error.
+
+```
+Zero.zero has no argument to read a type from, so it cannot tell which type you mean. Name it: `Zero.zero<Int64>(...)`
+```
+
+```
+dark view Stdlib.Zero
+dark view Stdlib.One
+dark impls Zero
+dark impls One
+```
+
+## Sum and product
+
+@Stdlib.sum and @Stdlib.product take an explicit starting value. That value is
+the result when the list is empty.
+
+```dark
+Stdlib.sum(0, [1, 2, 3])     // => 6
+Stdlib.product(1, [2, 3])    // => 6
+Stdlib.sum(0, [])            // => 0
+Stdlib.product(1, [])        // => 1
+```
+
+A generic function with the appropriate bounds can use `Zero` or `One` for a
+starting value. `sum` requires `Add`, and `product` requires `Multiply`.
+
+## Related documentation
+
+- `dark docs traits` for trait declarations, bounds, and implementation selection.
+- `dark docs operators` for operators, supported types, and precedence.
+- `dark docs types` for built-in types.
+- `dark docs deprecation` for deprecating trait implementations.
+"""
+
+
+val reviewedReferences: List<(String * String)> =
+  [ ("Stdlib.Display", "d686c67777d19bde05b5440e58cf51097b117f07428e63f01e86b1896f8838bc")
+    ("Stdlib.List.sort", "adf7a967406dcc5ced02609e8246e39f8e68c82ce21e1f03f58e791801360424")
+    ("Stdlib.clamp", "a8c8b8ffceca584750ba962461e36561bdbe5306078b62ceabf3702e3a60638f")
+    ("Stdlib.display", "48f8f46889c997672ee46fc0aaeb7691009a5f1c75b4bb903466aa132680a20b")
+    ("Stdlib.inspect", "57ecb045ad47a19e3b67039c1c18c5dd9713e205e7e98860b0486f269e90808f")
+    ("Stdlib.max", "94f5bb36200214fcedee7e7d638a91c3f9711ce415527a351b78701a2a2986f0")
+    ("Stdlib.min", "30ec682d42096510117d85e953c628d0989802d63490c80acedcdb7904b6a27b")
+    ("Stdlib.product", "eb21c922644f178396335b2d2b69e509c94ae2e9979b486665eae8ab2cdd8b5f")
+    ("Stdlib.sum", "e091806814a6a82e827276598a49ec68d0fbd644663b86220a7f4809bdfa8cfb") ]

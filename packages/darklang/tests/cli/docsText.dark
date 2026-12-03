@@ -21,7 +21,8 @@ test everyPageIsUpToDate =
   | _ -> Stdlib.Test.fail(Stdlib.String.join(failures, "\n"))
 
 
-/// A page is found from its file alone: id from the module name, title from its heading.
+/// A page is found from its file alone: id from the module name, title from its heading, and
+/// kind from the folder it is in.
 test pagesAreFoundByThemselves =
   match Cli.Docs.RenderAndCheckPages.findPage(
           SCM.PackageOps.currentBranch(),
@@ -33,7 +34,11 @@ test pagesAreFoundByThemselves =
 
         Stdlib.Test.equal(
           page.module_,
-          [ "Darklang", "Cli", "Docs", "Pages", "Operators" ]) ])
+          [ "Darklang", "Cli", "Docs", "Pages", "Reference", "Operators" ])
+
+        Stdlib.Test.equal(
+          Cli.Docs.RenderAndCheckPages.pageKind(page),
+          "reference") ])
 
 
 test docsCheckReportsIssuesAndSetsExitCode =
@@ -41,7 +46,7 @@ test docsCheckReportsIssuesAndSetsExitCode =
     let check = fun args -> Instance.ran(instance, [ "docs", "check", ...args ])
     let (cleanCode, clean) = check([ "operators" ])
     let (allCleanCode, _) = check([])
-    let (unknownCode, unknown) = check([ "syntax" ])
+    let (unknownCode, unknown) = check([ "for-ai" ])
 
     // Shadow the name used in the text page with a different function.
     let (saveCode, _) =
@@ -79,7 +84,7 @@ test docsCheckReportsIssuesAndSetsExitCode =
         Instance.exitedWith(unknownCode, 1, "a topic with no checks fails")
         Instance.says(
           unknown,
-          "No checks for docs page `syntax`",
+          "No checks for docs page `for-ai`",
           "the unavailable check names the topic")
 
         Instance.exitedWith(saveCode, 0, "the function override was saved")
@@ -100,6 +105,35 @@ test docsCheckReportsIssuesAndSetsExitCode =
           allReview,
           "operators:",
           "all-pages mode names the affected page") ]))
+
+
+/// The cli page is an index built from the registry: its descriptions and aliases, and the
+/// commands that declare `--json`.
+test cliIndexComesFromTheRegistry = Instance.withInstance(fun instance ->
+  let (docsCode, docs) = Instance.ran(instance, [ "docs", "cli", "--md" ])
+  let description =
+    match Cli.Registry.findCommand(
+            Cli.Registry.allCommands(),
+            "find-values") with
+    | Ok(command) -> command.description
+    | Error(_) -> "find-values is not registered"
+
+  Stdlib.Test.all(
+    [ Instance.exitedWith(docsCode, 0, "the generated CLI index renders")
+      Instance.says(
+        docs,
+        description,
+        "the index shows the registry's description")
+
+      Instance.says(
+        docs,
+        "(alias: cd)",
+        "the index includes aliases from the registry")
+
+      Instance.says(
+        docs,
+        "`status`",
+        "the index lists the commands that take --json") ]))
 
 
 /// The Markdown form: names as code spans, examples in ```dark fences, no `@` and no status line.
@@ -191,6 +225,150 @@ test namesAndExamplesAreFoundInText =
             [ ("1 + 1", "2"), ("2 * 3", "6") ])
 
           Cli.Docs.RenderAndCheckPages.Block.Code("|> ||") ]) ])
+
+
+/// Lines in a block that are not checks are setup: each check runs after them, so a block can
+/// define something once and check several calls, each with its own `// =>`.
+/// `val aliases` beside a page's `page` lets it be found by those names too.
+test pagesAreFoundByTheirAliases =
+  let branchId = SCM.PackageOps.currentBranch()
+  let idFor = fun name ->
+    Cli.Docs.RenderAndCheckPages.findPage(branchId, name)
+    |> Stdlib.Option.map(fun page -> page.id)
+
+  Stdlib.Test.all(
+    [ Stdlib.Test.equal(idFor("match"), Some("pattern-matching"))
+      Stdlib.Test.equal(idFor("patterns"), Some("pattern-matching"))
+      Stdlib.Test.equal(idFor("pattern-matching"), Some("pattern-matching"))
+      Stdlib.Test.equal(idFor("no-such-page"), None) ])
+
+
+/// A ```dark typecheck block runs the type checker on its code and must get exactly the warnings
+/// its `// warns: ` lines say.
+test typecheckBlocksCompareWarnings =
+  let branchId = SCM.PackageOps.currentBranch()
+  let code =
+    "let f(x: Option<Int64>): Int64 =\n  match x with\n  | Some(v) -> v"
+
+  let right =
+    "[NonExhaustiveMatch] missing match case for `None`: add an arm for it, or `| _ -> ...` to catch every other value"
+
+  let blocks =
+    Cli.Docs.RenderAndCheckPages.parsePageBlocks(
+      $"```dark typecheck\n{code}\n// warns: {right}\n```")
+
+  let messages = fun expected ->
+    Cli.Docs.RenderAndCheckPages.problemsWithTypecheck(
+      branchId,
+      [],
+      code,
+      expected)
+    |> Stdlib.List.map(fun p -> p.message)
+
+  Stdlib.Test.all(
+    [ Stdlib.Test.equal(
+        blocks,
+        [ Cli.Docs.RenderAndCheckPages.Block.TypecheckExample(
+            $"{code}\n// warns: {right}",
+            code,
+            [ right ]) ])
+
+      Stdlib.Test.equal(messages([ right ]), [])
+      // A wrong or missing warning is reported, with what the checker said instead.
+      Stdlib.Test.expect(
+        Stdlib.List.length(messages([ "[NonExhaustiveMatch] something else" ]))
+        == 1,
+        "a different warning is reported")
+
+      Stdlib.Test.expect(
+        Stdlib.List.length(messages([])) == 1,
+        "an unexpected warning is reported") ])
+
+
+test docTypecheckingUsesTheSelectedBranch =
+  Instance.withInstance(fun instance ->
+    let (branchCode, branchOut) =
+      Instance.ran(instance, [ "branch", "create", "docs-impl" ])
+
+    let source =
+      "type Vec = { x: Int64 }\nimpl Stdlib.Add for Vec =\n  let add(a: Vec, b: Vec): Vec = Vec { x = a.x + b.x }"
+
+    let (importCode, importOut) =
+      Instance.runWithStdin(
+        instance,
+        [ "--branch", "docs-impl", "import", "-", "/Me.DocsImpl" ],
+        source)
+
+    let declaration =
+      "let add(a: Me.DocsImpl.Vec, b: Me.DocsImpl.Vec): Me.DocsImpl.Vec = a + b"
+
+    let expr =
+      [ "let branch = Darklang.SCM.PackageOps.currentBranch()"
+        $"let warnings = Darklang.Cli.Docs.RenderAndCheckPages.typecheckWarnings(branch, {Stdlib.inspect(declaration)})"
+        "match warnings with | Ok([]) -> true | _ -> false" ]
+      |> Stdlib.String.join("\n")
+
+    let (checkCode, checks) =
+      Instance.ran(instance, [ "--branch", "docs-impl", "eval", expr ])
+
+    Stdlib.Test.all(
+      [ Instance.exitedWith(branchCode, 0, branchOut)
+        Instance.exitedWith(importCode, 0, importOut)
+        Instance.exitedWith(checkCode, 0, checks)
+        Stdlib.Test.equal(Stdlib.String.trim(checks), "true") ]))
+
+
+/// `dark docs cli` lists every command the CLI registers, so a new command has to be added to it.
+test cliPageListsEveryCommand =
+  match Cli.Docs.RenderAndCheckPages.findPage(
+          SCM.PackageOps.currentBranch(),
+          "cli") with
+  | None -> Stdlib.Test.fail("the cli page was not found under Docs.Pages")
+  | Some(page) ->
+    let missing =
+      Cli.Registry.allCommands()
+      |> Stdlib.List.map(fun command -> command.name)
+      |> Stdlib.List.filter(fun name ->
+        // the name as a whole word, not as part of a longer one
+        let asWord = "(^|[^a-z-])" + name + "([^a-z-]|$)"
+        Stdlib.Regex.isMatch(page.text, asWord) != Ok(true))
+
+    match missing with
+    | [] -> Stdlib.Test.Result.Pass
+    | _ ->
+      Stdlib.Test.fail(
+        "`dark docs cli` does not list: " + Stdlib.String.join(missing, ", "))
+
+
+test checksRunAfterTheSetupAboveThem =
+  let block =
+    Cli.Docs.RenderAndCheckPages.parseExampleBlock(
+      [ "let double = fun x -> x * 2"
+        ""
+        "double(2)    // => 4"
+        "double(5)    // => 11" ])
+
+  match block with
+  | Example(code, checks) ->
+    let problems =
+      Cli.Docs.RenderAndCheckPages.problemsWithExample(
+        SCM.PackageOps.currentBranch(),
+        [],
+        code,
+        checks)
+      |> Stdlib.List.map(fun p -> p.message)
+
+    Stdlib.Test.all(
+      [ Stdlib.Test.equal(
+          checks,
+          [ ("let double = fun x -> x * 2\n\ndouble(2)", "4")
+            ("let double = fun x -> x * 2\n\ndouble(5)", "11") ])
+
+        // The right call passes; the wrong one is reported, named by its own line.
+        Stdlib.Test.equal(
+          problems,
+          [ "example `double(5)`: the output changed.\n    page shows: 11\n    it returns: 10" ]) ])
+  | _ -> Stdlib.Test.fail("a ```dark block should be an example")
 
 
 test crlfPagesRunExamples =
@@ -362,7 +540,7 @@ let showPage(instance: Instance.T): String =
 
 
 /// Install a literal review value in the isolated store, as a package reload would.
-let loadTestReview(instance: Instance.T): Int64 =
+let loadTestReview(instance: Instance.T): UInt8 =
   let entries =
     Instance.said(
       instance,
@@ -424,10 +602,9 @@ test pageNoticesChanges = Instance.withInstance(fun instance ->
         "the page explains how to confirm new references")
 
       Instance.exitedWith(firstReview, 0, "the first review value was loaded")
-      Instance.says(
-        fresh,
-        "t: up to date",
-        "once its names are recorded, a page is up to date")
+      Stdlib.Test.expect(
+        Stdlib.Bool.not(Stdlib.String.contains(fresh, "up to date")),
+        "once its names are recorded, a page shows no status line")
 
       Instance.says(
         fresh,

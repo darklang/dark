@@ -1,0 +1,219 @@
+module Darklang.Cli.Docs.Pages.Concept.Processes
+
+val aliases = [ "ps", "traces", "await", "async", "concurrency", "spawn", "resume", "scheduler" ]
+
+
+val page =
+  """# Processes
+
+Everything Dark runs is a process that the runtime owns. A process can run
+beside others, be paused, be looked at, be stopped, and be picked up again
+later. Most of this happens without you writing anything.
+
+## Things run at once without extra code
+
+Mapping over a list spreads the work across idle cores, and reads run at the
+same time. Writes keep the order of your program.
+
+```
+let pages = Stdlib.List.map(urls, fun u -> Stdlib.HttpClient.get(u, []))
+Stdlib.printLine("fetching")
+let count = Stdlib.List.length(pages)
+```
+
+Here all the requests are sent at once. The print is a write, so it runs right
+away, in order. The last line looks at the results, so it waits for all of them.
+
+A read is a call that only reads: a file, the environment, a package, or an HTTP
+GET or HEAD. Anything else runs in order.
+
+@Stdlib.await waits for a value where you call it, where otherwise the program
+would wait at the value's first use.
+
+## Background work
+
+The functions in `Stdlib.Exec` run writes at the same time, set time limits, and
+run work in the background.
+
+```dark
+let h = Stdlib.Exec.spawn(fun () -> 1 + 1)
+
+Stdlib.Exec.await(h)                 // => 2
+Stdlib.Exec.awaitWithin(500, h)      // => Some(2)
+```
+
+```
+Stdlib.Exec.spawn(f)                  run f in the background, and return a handle
+Stdlib.Exec.await(h)                  wait for it
+Stdlib.Exec.awaitWithin(500, h)       wait up to 500 ms; None when the time runs out
+Stdlib.Exec.select([ h1, h2 ])        the first to finish: its handle and its result
+Stdlib.Exec.cancel(h)                 stop it, and the processes it started
+Stdlib.Exec.parallelMap(urls, post)   run writes at once; results keep the list's order
+```
+
+A spawned process stops when its parent stops. It runs with the access of the
+process that spawned it, and spawning needs no permission.
+
+## See what is running
+
+```
+$ dark ps
+this instance (pid 71300)
+id        what it runs                    status   steps
+--------  ------------------------------  -------  -----
+d9385b0f  Darklang.Cli.executeCliCommand  running  0
+
+other Dark processes on this machine
+  (none)
+```
+
+```
+dark ps --watch                 the same, updating; up/down, c cancel, k kill, esc
+dark ps show <id> [--full]      one process: status, memory, call stack
+dark ps cancel <id> | <pid>     stop it; what it is doing on the host finishes first
+dark ps kill <id> | <pid>       stop it now, for a process stuck in a call
+```
+
+A tight loop can't freeze a terminal UI or a server. Each process gets a turn,
+and then the others run.
+
+## Traces
+
+A trace is the record of one run. Dark can keep one for every `dark eval`,
+`dark run`, and served request. Other commands, such as `dark status`, are never
+recorded.
+
+Recording is off by default. Turn it on in one of three ways:
+
+```
+dark traces record on            for this installation
+dark config set trace.record on  the same setting
+dark --trace <command>           for one command (--no-trace for the opposite)
+```
+
+## See a function's values from a run
+
+`dark traces show` takes a function. It prints the function's code with the
+values from its newest run beside each line:
+
+```
+$ dark eval 'Stdlib.List.map([1, 2, 3], fun n -> Me.Demo.double(n))'
+[2, 4, 6]
+
+$ dark traces show Me.Demo.double
+trace 82ebcc95  eval  just now
+given  Stdlib.List.map([1, 2, 3], fun n -> Me.Demo.double(n))
+let double(x: Int64): Int64 =
+  x * 2 // = 6
+
+  double: showing iteration 3 of 3
+       --iteration <loop>:<n> for another one
+```
+
+A function called in a loop has one set of values for each time round the loop.
+The output shows one at a time and says which. Recursion counts as a loop.
+
+```
+dark traces show <fn> [<id>]            a run's values; the newest run unless you give an id
+dark traces show <fn> --iteration map:2 another time round a loop
+dark traces show <fn> --watch           a panel that updates as runs arrive and as you edit
+dark traces show <fn> --json            the same for an agent
+dark traces show <fn> --json --full     with no limit on a value's length
+```
+
+With `--json`, each value is cut at 2,000 characters unless you pass `--full`,
+and the output says how much was cut.
+
+## A trace stores effects, and values are computed
+
+A trace holds what each effect was given and what it returned: what the run
+read, wrote, sent, and received. It does not hold the value of anything pure.
+
+`traces show` runs the function again. Every effect is answered from the trace,
+and none is performed. Three things follow:
+
+- The values follow your edits. Fix a function, look again, and you see the new
+  values against the old recorded effects, with no new run.
+- A function with no effects still has values.
+- The code shown is the code as it is now.
+
+A replay can stop where the recorded run did not, because the code changed. The
+output says which of two things happened:
+
+```
+the replay stopped here: <error>         the code raised an error; debug it
+the replay stopped: the store has ...    the code changed since the run
+```
+
+In the second case, `dark traces inspect <id>` still works. It reads the trace
+and runs nothing. With `--json`, the same answer is in `problem.drift`.
+
+Dark finds a function's runs by its hash and by its name. The hash finds runs of
+the same code under any name. The name finds runs of the function before an
+edit changed its hash.
+
+## Find, resume, and keep traces
+
+```
+dark traces                     the traces kept here, newest first
+dark traces calls <fn>          the runs that went through a function
+dark traces fns [n]             the functions that recent runs went through
+dark traces inspect <id>        one trace: what it ran, and what it did, in order
+dark traces resume <id>         carry on where it stopped
+dark traces fork <id> [--at <n>]    a new trace from any point of an old one
+dark traces pin <id>            keep it when older traces are dropped
+```
+
+`dark view <fn>` ends with how many runs went through the function.
+
+A resume answers what already happened from the trace, and then runs live. It
+prints again what the old trace printed. It stops if the trace holds something
+it can't have again, such as an operating system process or an open stream. It
+warns when a file it read has changed.
+
+The oldest traces are dropped when there are more than `trace.keep` traces, or
+more than `trace.maxMb` MB. Three kinds of trace are kept past `trace.keep`:
+
+- a running or suspended trace
+- a pinned trace
+- the newest trace of each recent kind of run, such as `eval` or `GET /hello`
+
+## What a trace keeps secret
+
+- HTTP credentials are stored as `[redacted]`. This covers any header or query
+  parameter whose name contains auth, cookie, key, token, secret, password,
+  session, or credential, and the `user:password@` part of a URL.
+- The value an environment read returned is not stored. A resume reads the
+  environment again.
+
+Everything else is stored as it was:
+
+- The code you ran. A credential typed into an `eval` or a script is stored.
+- The result of the run. If the run returns a secret, the secret is stored, even
+  one it read from the environment.
+- A file the run read, a request or response body, and what the run printed.
+
+## Settings
+
+```
+dark config set trace.record on|off        keep a record of every run (default off)
+dark config set trace.keep <n>             how many traces to keep (default 200)
+dark config set trace.maxMb <n>            how many MB of traces to keep (default 256)
+dark config set exec.workers <n>           worker threads (default one per core)
+dark config set exec.spread on|off         spread list work across cores (default on)
+dark config set http.requestTimeoutMs <n>  a server cancels a slower handler (default 30000)
+dark config set exec.maxInstructions <n>   stop a process past this many instructions
+dark config set exec.maxBytes <n>          stop a process past this many bytes
+```
+
+`dark --no-spread <command>` turns spreading off for one command.
+
+See `dark docs live` for how running code follows your edits.
+"""
+
+
+val reviewedReferences: List<(String * String)> =
+  [ ("Stdlib.Exec.await", "07a4141bffd78ad67c3298a32519334f31ba530e287ec4a66500fddfd8f24006")
+    ("Stdlib.Exec.awaitWithin", "c38839ed044a877b59ffe28b395e24881679292e2d2a9cf643626cd2d07ddff6")
+    ("Stdlib.Exec.spawn", "304f1b4ee665e97836b61062a94f16f001dff0c48aa1a6c0f0879b74c4fab05a")
+    ("Stdlib.await", "d39515c9ea549ada907867aaa02ec541f4be94ddac45b5fe43f6e5b4b150c706") ]

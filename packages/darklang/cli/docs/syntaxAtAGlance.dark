@@ -10,8 +10,9 @@ Dark reads like F#, but a draft written as F# fails to save:
 - Calls: `f(a, b)`, `Ok(x)`; never `f a b` or `Ok x`.
 - Commas between list items and record fields, or one per line; never `;`.
 - Lambdas: `fun x ->`, `fun(acc, x) ->`; one pair is `fun((a, b)) ->`.
-- `val` at module level, `let` inside a function. Your own case: `Shape.Circle(1.0)`.
-  `Stdlib.Bool.not(b)`, never `not b`. An integer is `200`, never `200L`.
+- `val` at module level, `let` inside a function. Your own case: `Shape.Circle(1.0)`;
+  a pattern may drop the type: `| Circle(r) ->`.
+  `!b` or `Stdlib.Bool.not(b)`, never `not b`. An integer is `200`, never `200L`.
 
   "n = " + Stdlib.display(n)   $"n = {n}"      `+` joins; there is no `<Type>.toString`
   2   -7   1.5   255u8   3s32   10z   9.5dec   bare: its place's type, else Int64
@@ -21,15 +22,17 @@ Dark reads like F#, but a draft written as F# fails to save:
   Stdlib.List.append(xs, x)                    add one item at the end
   Stdlib.List.map(xs, fun x -> x + 1)          the list comes first
   Ok(n)   Error(e)   Some(x)   None            fields go in parentheses
-  | Ok(n) -> ...   | [x, ...rest] -> ...       the same shapes in a match
+  | Ok(n) -> ...   | [x, ...rest] -> ...       patterns take the same parentheses
   type Shape = | Dot | Circle(Float64) | Rect(Float64, Float64)
   let f(p: String * Int64): Option<String * Int64> = Some(p)   tuple types use `*`
   let down(n: Int64): Int64 = if n <= 0 then 0 else down(n - 1)
-  val limit: Int64 = 6                         a module value: `val`, not `let`; `: Int64` is optional
+  val limit: Int64 = 6                         a module value; `: Int64` is optional
 
 A function calls itself by name; there is no `rec` keyword. Each statement goes
-on its own line, and every line of a block but the last returns Unit. Name your
-own types apart from the built-in ones (`Unit`, `String`, `Int64`, ...).
+on its own line. A `let` line is fine anywhere; any other line before the last
+must return Unit, or be discarded with `let _ =`. The last line is the block's
+result. Name your own
+types apart from the built-in ones (`Unit`, `String`, `Int64`, ...).
 
 `docs syntax` has the full rules.
 """

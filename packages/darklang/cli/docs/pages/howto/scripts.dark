@@ -1,0 +1,310 @@
+module Darklang.Cli.Docs.Pages.HowTo.Scripts
+
+val aliases = [ "script", "run-script", "run", "alias", "aliases" ]
+
+
+val page =
+  """# Running .dark scripts
+
+`dark run <file> [args...]` runs the code in a `.dark` file. New to Dark?
+`dark docs for-ai` opens with the syntax at a glance.
+
+Scripts are for one-off tasks and quick experiments. Code you will run again,
+such as a tool or a game, belongs in a module with tests: save it to your
+packages, and run its functions by name.
+
+## Write and run a script
+
+Save this as `greet.dark`:
+
+```
+match args with
+| [ name ] ->
+  Stdlib.printLine("Hello, " + name)
+  0
+| _ ->
+  Stdlib.printErrorLine("Usage: dark run greet.dark <name>")
+  2
+```
+
+Then run it:
+
+```text
+$ dark run greet.dark "Ada Lovelace"
+Hello, Ada Lovelace
+
+$ dark run greet.dark
+Usage: dark run greet.dark <name>
+```
+
+The first run prints the greeting and exits with code 0. The second prints its
+usage on stderr and exits with code 2.
+
+Running a script needs no commit and saves nothing to your packages. Its
+declarations can use each other and the packages on the current branch. To add
+them to your package tree, run `dark import <file> <module>`; the top-level
+expressions are left out.
+
+A script needs an expression to run. A file that is empty, or that holds only
+declarations, fails:
+
+```text
+error: Nothing to evaluate. Add a final expression after your declarations. For a .dark script, use `main(args)` to call your function, or `0` to exit successfully. See `dark docs scripts`.
+```
+
+## Pass arguments to a script
+
+`args` is a `List<String>` holding the arguments after the file path, in order.
+It is `[]` when there are none. Quote an argument to keep its spaces, as with
+`"Ada Lovelace"` above, and pass `""` for an empty string.
+
+Options for `dark run` itself, such as `--allow`, go before the file path.
+Everything after the path is passed to the script, flags included, so here
+`args` is `[ "--verbose" ]`:
+
+```bash
+dark run --allow "file read /reports" report.dark --verbose
+```
+
+If the file path starts with a dash, put `--` before it.
+
+## Define functions in a script
+
+A script can declare functions and call them from its top-level expressions.
+No function runs unless an expression calls it, and no name is special:
+
+```
+let greet(name: String): Unit =
+  Stdlib.printLine("Hello, " + name)
+
+greet("Ada")
+greet("Grace")
+```
+
+### Order functions around a top-level let
+
+A top-level `let` changes what the functions around it can do:
+
+- A function above the first top-level `let` can't use a top-level variable.
+  Pass it what it needs as an argument.
+- A function below a top-level `let` can use that variable, but it can only
+  call functions defined above itself.
+
+Put `type` and `val` declarations above the first top-level `let`, too. Below
+it, one stops the parse with `expected an expression, found 'type'`.
+
+Calling a function defined further down gives an error like this. Move the
+called function above the one that calls it:
+
+```text
+error[SCRIPT-NESTED-FORWARD-CALL] at 2:26: `a` calls `b`, which is defined below it. The `let` on line 1 is a statement, so the functions after it are nested, and a nested function can only call the ones above it.
+```
+
+## Write and run tests
+
+A script can hold tests, written as in a package. Save this as `double.dark`:
+
+```
+let double(x: Int64): Int64 = x * 2
+
+test doubles = Stdlib.Test.equal(double(4), 8)
+```
+
+Run its tests with `dark test run`:
+
+```bash
+dark test run double.dark
+```
+
+The tests can use the file's functions, types, and `val`s, and no top-level
+statement runs. `dark run` skips the tests.
+
+### Keep tests above the first top-level let
+
+A test can't use a top-level `let`, or call a function defined below the first
+one. Either stops the run before any test starts.
+
+A test that reaches a top-level variable gives an error like this. Make the
+value a `val` if it is a constant, or pass it as an argument:
+
+```text
+error[SCRIPT-TEST-USES-LET] at 1:39: `totalForEast` calls `total`, which uses the top-level `let rows` on line 3.
+  hint: make it a `val` if it's a constant, or pass it to `total` as an argument
+```
+
+A test that calls a function below a top-level `let` gives an error like this.
+Move the function above the first top-level `let`:
+
+```text
+error[SCRIPT-TEST-BELOW-LET] at 1:33: `greets` calls `greet`, which is defined below the top-level `let rows` on line 2.
+  hint: move `greet` above line 2
+```
+
+## Set the exit code
+
+The top-level expressions run in order. Each must return `Unit`, except the
+last, which decides how the script exits:
+
+| Last expression             | Exit code          |
+|-----------------------------|--------------------|
+| `Unit`                      | 0, for success     |
+| A `UInt8`                   | That value         |
+| An `Int64` from 0 to 255    | That value         |
+| An `Int64` outside 0 to 255 | 1, for failure     |
+
+So a script that only prints something exits with 0, and one that ends with
+`1` fails:
+
+```
+Stdlib.printErrorLine("Something went wrong")
+1
+```
+
+A parse error, a runtime error, a permission denial, or a missing file also
+exits with a nonzero code.
+
+`dark eval '<expression>'` prints its result and exits with 0 whenever
+evaluation succeeds, even when the result is a nonzero integer. To set an exit
+code, use a script.
+
+## Write output
+
+Print results with @Stdlib.printLine, and everything else, such as usage,
+progress, and errors, with @Stdlib.printErrorLine. Results then go to stdout
+and the rest to stderr, so another command can read just the results:
+
+```bash
+dark run greet.dark Ada | next
+```
+
+Here `next` receives only the greeting. Runtime errors go to stderr too.
+
+## Read input
+
+Pipe data into a script and read it a line at a time with
+@Stdlib.Cli.Stdin.readLineOrEnd, which returns `None` at the end. Save this as
+`sort.dark`:
+
+```
+let readAll(acc: List<String>): List<String> =
+  match Stdlib.Cli.Stdin.readLineOrEnd() with
+  | Some(line) -> readAll([ line, ...acc ])
+  | None -> acc
+
+Stdlib.List.iter(Stdlib.List.sort(Stdlib.List.unique(readAll([]))), fun line ->
+  Stdlib.printLine(line))
+```
+
+```bash
+printf 'b\na\nb\n' | dark run sort.dark
+```
+
+Reading stdin needs no permission. `dark run -` reads the script itself from
+stdin, so a script run that way can't read piped data too.
+
+## Grant permissions
+
+A script runs under your installation's permission policy, as `dark eval`
+does. Reading files, the environment, or the network may need permission; see
+`dark permissions`. If the script already has the access it needs, there is
+nothing to do.
+
+### Grant permissions for a single run
+
+`--allow` grants access for one run:
+
+```bash
+dark run --allow "file read /reports" report.dark
+```
+
+This lets the script read files in `/reports` and the folders under it, for
+this run only. The grant is not saved. A file rule needs an absolute path, such
+as `/home/me/data`.
+
+### Approve permissions at a terminal
+
+At a terminal, `dark` asks before the script starts about the access it can
+see the script needs. You can:
+
+- allow it for this run,
+- remember it for this version of the code, or
+- cancel.
+
+Access it could not see in advance is asked about when the script reaches it,
+so a run can ask more than once. Cancelling stops the run, and what the script
+already did is not undone.
+
+Remembered access belongs to the script and the versions of the code it uses.
+`dark permissions approved` lists it under the name `script:/absolute/path`.
+
+### Run without a terminal
+
+Without a terminal, `dark` can't ask. A run that needs access it doesn't have
+fails, and says what to grant.
+
+No grant, at a terminal or with `--allow`, overrides an explicit deny rule.
+
+### Run a script without permissions
+
+`--sandbox` denies all access for one run, even printing to stdout. Use it to
+check that code runs without needing any access:
+
+```bash
+dark run --sandbox report.dark
+```
+
+It does not isolate the script from the operating system. `dark help
+run-script` lists every permission option.
+
+## Create a reusable command
+
+`dark alias add` puts a package function or a `.dark` file on your `PATH` as a
+command. It writes a short script to `~/.darklang/bin`, beside the installed
+`dark`.
+
+### Alias a package function
+
+```bash
+dark alias add greet Me.Tools.greet
+greet Ada
+```
+
+`greet Ada` runs `dark --branch main run Me.Tools.greet Ada`. An alias always
+runs the version on `main`, whichever branch you are on, and follows the name,
+so an edit reaches it once it is on `main`.
+
+### Alias a script
+
+```bash
+dark alias add greet greet.dark
+greet Ada
+```
+
+The alias runs the file as it is at each call.
+
+An alias of either kind runs under the same permission policy as `dark run`,
+and at a terminal it offers to save the access it needs. It takes no
+`--allow`: everything after its name goes to the function or script. Grant
+what it needs once with `dark permissions allow`.
+
+### List and remove aliases
+
+```bash
+dark alias
+dark alias rm greet
+dark alias rm --all
+```
+
+`dark alias` lists them, `dark alias rm` removes one, and `--all` removes every
+alias. `dark uninstall` removes them along with `~/.darklang`. See
+`dark help alias`.
+"""
+
+
+val reviewedReferences: List<(String * String)> =
+  [ (
+      "Stdlib.Cli.Stdin.readLineOrEnd",
+      "9fe5f48f33cf7457d9f8e67641b0ed393cfa3d21954b47fa8c7cb7b393085037")
+
+    ("Stdlib.printErrorLine", "4e9f1d1e4167eb4ed8a9db64293dc0de343c6260f94ca97b7bcb732d01c837a4")
+    ("Stdlib.printLine", "fe7e62b4c383dd5b149f1526fb3331a32ef81d68d8c65d4f8287a38250d99770") ]

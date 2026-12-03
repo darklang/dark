@@ -1,0 +1,247 @@
+module Darklang.Cli.Docs.Pages.Reference.Functions
+
+val aliases = [ "fn", "fns" ]
+
+
+val page =
+  """# Functions
+
+Functions are defined with `let`, followed by a name, the parameters in
+parentheses, and the return type. They return the value of the last expression
+in their body.
+
+```dark
+let total(price: Int64, count: Int64): Int64 =
+  let subtotal = price * count
+  let shipping = 5
+  subtotal + shipping
+
+total(10, 3)
+// => 35
+```
+
+Functions must have a type for each parameter and for the return value.
+`let total(price, count) = ...` and `let total price count = ...` are both parse
+errors.
+
+## Calls
+
+Calls are written as the function's name, followed by the arguments in
+parentheses, separated by commas.
+
+```dark
+Stdlib.String.length("hello")    // => 5
+Stdlib.max(3, 9)                 // => 9
+```
+
+Calls must pass every argument. Calling @Stdlib.max with one argument is an
+error:
+
+```
+Darklang.Stdlib.max expects 2 arguments, but got 1 argument; to supply the rest later, write a lambda
+```
+
+Functions with no parameters still need `()`, both where they are defined and
+where they are called. Without the `()`, `greeting` is not called. It is the
+function as a value, which can be passed around and called later, but
+`greeting + "!"` is an error.
+
+A fixed value with no parameters is written with `val` instead: `val motto = "hi"`
+is used as `motto`, with no `()`.
+
+```dark
+let greeting(): String = "hello"
+
+greeting()
+// => "hello"
+```
+
+To chain function calls, use `|>` to pass each result as the first argument to
+the next call. See `dark docs operators` for examples.
+
+### Function name resolution
+
+Suppose this code is inside a function in `Darklang.Stdlib.List`.
+
+```dark
+let clamp = fun(value, _low, _high) -> value
+clamp(15, 0, 10)
+// => 15
+```
+
+When Darklang sees `clamp(15, 0, 10)`, it first checks for a parameter or local
+variable named `clamp`. Here, the local variable holds a lambda, so Darklang
+calls that lambda.
+
+If you remove the `let` line, Darklang looks for `clamp` in the current module
+first, then works its way up through the parent modules until it finds a match.
+Here, it finds @Stdlib.clamp in `Darklang.Stdlib`, and the call returns `10`.
+
+From `Darklang.Stdlib.List`, you can write `String.length("hello")`. Darklang
+tries that path relative to the current module first, then finds
+@Stdlib.String.length under the shared parent, `Darklang.Stdlib`.
+
+Use the full name, starting with the owner, to call a function under another
+owner. A full name also lets you choose the package function when a local
+variable has the same name.
+
+## Unit
+
+Functions that are called to print or write something, rather than to compute a
+value, return `()`, which has the type `Unit`. `Unit` is used where other
+languages use `void`, but `()` is a real value.
+
+```dark typecheck
+let log(message: String): Unit = Stdlib.printLine(message)
+```
+
+## Nested functions
+
+A nested function is defined inside another function. You can use its name only
+within the block where it’s defined. Nested functions are useful for helpers
+that no other function needs.
+
+```dark
+let priceWithTax(price: Int64): Int64 =
+  let rate = 2
+  let tax(amount: Int64): Int64 = amount * rate / 10
+  price + tax(price)
+
+priceWithTax(100)
+// => 120
+```
+
+Nested functions are different from top-level functions in three ways:
+
+- The return type is optional: `let tax(amount: Int64) = amount * rate / 10` works.
+- They can't call a function defined below them in the same body. If two
+  functions need to call each other, make them top-level functions.
+- Currently, the types written on them are not checked.
+
+## Recursion
+
+Functions can call themselves. There is no `rec` keyword.
+
+```dark
+let factorial(n: Int64): Int64 = if n <= 1 then 1 else n * factorial(n - 1)
+
+factorial(5)
+// => 120
+```
+
+Top-level functions can call each other. This is called mutual recursion.
+Here, `isEven` and `isOdd` take turns counting down to zero.
+
+```dark
+let isEven(n: Int64): Bool = if n == 0 then true else isOdd(n - 1)
+let isOdd(n: Int64): Bool = if n == 0 then false else isEven(n - 1)
+
+isEven(4)
+// => true
+```
+
+## Lambdas
+
+Lambdas are functions with no name, written `fun parameters -> body`.
+
+For example, @Stdlib.List.map applies a lambda to each element of a list.
+
+```dark
+Stdlib.List.map([1, 2, 3], fun n -> n + 1)
+// => [2, 3, 4]
+```
+
+Their parameters have no type annotations.
+
+```dark
+(fun x -> x + 1)(5)                 // => 6
+(fun(a, b) -> a + b)(1, 2)          // => 3
+(fun () -> 5)()                     // => 5
+```
+
+Two or more parameters go in parentheses: `fun(a, b) ->`, not `fun a b ->`.
+
+Lambdas can use the values around them:
+
+```dark
+let n = 10
+let addN = fun x -> x + n
+
+addN(1)
+// => 11
+```
+
+To take one tuple and destructure it, add a second pair of parentheses:
+
+```dark
+(fun((a, b)) -> a + b)((1, 2))
+// => 3
+```
+
+## Function values
+
+You can pass a function as an argument. Use its name without `()` or write a
+lambda inline.
+
+```dark
+let double(x: Int64): Int64 = x * 2
+
+Stdlib.List.map([1, 2, 3], double)             // => [2, 4, 6]
+Stdlib.List.map([1, 2, 3], fun x -> x * 2)     // => [2, 4, 6]
+```
+
+Function types are written with `->`. Several parameters go in parentheses.
+
+```dark
+let apply(f: Int64 -> Int64, x: Int64): Int64 = f(x)
+let combine(f: (Int64, Int64) -> Int64, a: Int64, b: Int64): Int64 = f(a, b)
+
+apply(fun n -> n * 3, 4)                 // => 12
+combine(fun(x, y) -> x * y, 3, 4)        // => 12
+```
+
+Dark has no partial application. To supply some arguments now and the rest later,
+write a lambda:
+
+```dark
+let atLeastFive = fun x -> Stdlib.max(5, x)
+
+atLeastFive(3)    // => 5
+atLeastFive(8)    // => 8
+```
+
+## Generics
+
+A generic function uses a type variable such as `'a` in its signature so the
+same function can work with different types.
+
+```dark
+let first(items: List<'a>): Option<'a> = Stdlib.List.head(items)
+
+first([7, 8])        // => Some(7)
+first(["a", "b"])    // => Some("a")
+first<Int64>([7, 8]) // => Some(7)
+```
+
+You can declare the type parameter explicitly by writing `let first<'a>` at the
+start of the definition. When calling the function, you can supply a type
+argument as in `first<Int64>([7, 8])` or let Darklang infer it as in `first([7, 8])`.
+
+## Doc comments
+
+Describe what a function does in a `///` comment above its definition.
+Run `dark view <function>` to read the comment.
+
+```dark typecheck
+/// Converts minutes to seconds.
+let toSeconds(minutes: Int64): Int64 = minutes * 60
+```
+"""
+
+
+val reviewedReferences: List<(String * String)> =
+  [ ("Stdlib.List.head", "fc9c89a84004cee8d48c21051adfb660812121972d0f41c3590e204e4d1ae7cd")
+    ("Stdlib.List.map", "0528ba2cd165f1d42d77628e08f486643594fc04bee0887af63747594f0bd6c2")
+    ("Stdlib.String.length", "4b6ea6344caa39ff4acbefa77b5f09c0201043c4c6b771cbc2fb2d715b1b282a")
+    ("Stdlib.clamp", "a8c8b8ffceca584750ba962461e36561bdbe5306078b62ceabf3702e3a60638f")
+    ("Stdlib.max", "94f5bb36200214fcedee7e7d638a91c3f9711ce415527a351b78701a2a2986f0") ]

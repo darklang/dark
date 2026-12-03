@@ -1,0 +1,275 @@
+module Darklang.Cli.Docs.Pages.Reference.PatternMatching
+
+val aliases = [ "match", "patterns" ]
+
+
+val page =
+  """# Pattern matching
+
+A `match` is like a chain of `if`/`else`: it compares a value against patterns,
+from top to bottom, and runs the first arm that matches.
+
+```dark
+match 1 with
+| 0 -> "zero"
+| 1 -> "one"
+// => "one"
+```
+
+Each arm is written `| pattern -> result`, and every arm must return the same
+type.
+
+If no arm matches, like `7` here, the program stops with the error
+`No matching case found`. To catch every other value, you can add `_` as the last
+arm. It matches any value:
+
+```dark
+match 7 with
+| 0 -> "zero"
+| 1 -> "one"
+| _ -> "many"
+// => "many"
+```
+
+A pattern can also contain a variable, like `n` in `Some(n)`:
+
+```dark
+match Some(5) with
+| Some(n) -> n + 1
+| None -> 0
+// => 6
+```
+
+Here `Some(n)` matches `Some(5)`, so `n` is `5`, and the arm returns `5 + 1`.
+
+You can match against:
+
+- a literal: `0`, `1.5`, `2.5dec`, `"hi"`, `'x'`, `true`, `()`
+- a variable, like `n`, or `_` for any value
+- a list: `[]`, `[x]`, `[head, ...tail]`
+- a tuple: `(a, b)`
+- an enum case: `Some(n)`, `Ok(x)`
+- a record: `{ name = "Jo", age }`
+- an or-pattern, several patterns at once: `"sat" | "sun"`
+- an as-pattern, to keep the whole matched value in a variable: `Some(_) as found`
+
+Patterns can go inside other patterns, like `Some((a, b))`.
+
+Any other kind of value, such as a Dict, Bytes, a DateTime, or a Uuid, has no
+pattern of its own. Match it with a variable or `_`. To check it further, see
+Guards.
+
+## Literal, variable, and `_` patterns
+
+A literal is a value you write out, like `0` or `"hi"`. It matches exactly that
+value. It works for numbers, strings, characters, booleans, and unit (`()`).
+
+A variable, like `word`, matches any value and lets the arm use it:
+
+```dark
+match "bye" with
+| "hi" -> "a greeting"
+| word -> "not a greeting: " + word
+// => "not a greeting: bye"
+```
+
+`_` matches any value too, for when the arm doesn't need it:
+
+```dark
+match "bye" with
+| "hi" -> "a greeting"
+| _ -> "something else"
+// => "something else"
+```
+
+## List patterns
+
+- `[]` matches an empty list
+- `[x]` matches a list with exactly one item
+- `[head, ...tail]` matches a list with at least one item; `tail` is the rest
+- `[a, b, ...]` matches a list with at least two items; a bare `...` ignores the rest
+
+`...` can only go last.
+
+```dark
+let describe =
+  fun items ->
+    match items with
+    | [] -> "empty"
+    | [_] -> "one item"
+    | [first, ...rest] -> $"starts with {first}, then {Stdlib.List.length(rest)} more"
+
+describe([])           // => "empty"
+describe([1])          // => "one item"
+describe([1, 2, 3])    // => "starts with 1, then 2 more"
+```
+
+## Tuple patterns
+
+A tuple pattern has a pattern for each value, in the same order:
+
+```dark
+match (2, 3) with
+| (a, b) -> a + b
+// => 5
+```
+
+Here `(a, b)` matches `(2, 3)`, so `a` is `2` and `b` is `3`.
+
+## Enum patterns
+
+To match an enum case, write its name. If the case has fields, add a pattern for
+each field in parentheses: `Ok(x)`, not `Ok x`. You can leave out the type name:
+`Result.Ok(x)` and `Ok(x)` mean the same thing.
+
+```dark
+let describe =
+  fun result ->
+    match result with
+    | Ok(data) -> $"got {data}"
+    | Error(e) -> $"failed: {e}"
+
+describe(Ok(1))               // => "got 1"
+describe(Error("timeout"))    // => "failed: timeout"
+```
+
+Note: if a case's field is a tuple, write two pairs of parentheses:
+`Some((a, b))`, not `Some(a, b)`. The outer parentheses belong to `Some`, and the
+inner ones are the tuple `(a, b)`.
+
+```dark
+match Some((1, 2)) with
+| Some((a, b)) -> a + b
+| None -> 0
+// => 3
+```
+
+To define your own enum types, see `dark docs enums`.
+
+## Record patterns
+
+A record pattern lists fields in braces. You only need to list the fields you
+care about.
+
+Each field is written one of two ways:
+
+- `name = "Jo"` matches only when `name` is `"Jo"`
+- `age` matches any age, and puts it in a variable called `age`
+
+```dark
+type Person = { name: String, age: Int64 }
+
+let describe =
+  fun person ->
+    match person with
+    | { name = "Jo", age } -> $"Jo is {age}"
+    | { name } -> name
+
+describe(Person { name = "Jo", age = 30 })    // => "Jo is 30"
+describe(Person { name = "Al", age = 41 })    // => "Al"
+```
+
+If a pattern uses a field the record doesn't have, like `height` for a `Person`,
+saving the code reports an error.
+
+To define your own record types, see `dark docs records`.
+
+## Or-patterns
+
+An or-pattern is several patterns separated by `|`. The arm runs if any of them
+matches.
+
+```dark
+match "sat" with
+| "sat" | "sun" -> "weekend"
+| _ -> "weekday"
+// => "weekend"
+```
+
+Each pattern must use the same variables, so the arm can use them whichever one
+matched. `Ok(x) | Error(x)` works, but `Ok(x) | Error(y)` is an error:
+
+```dark
+match Error(4) with
+| Ok(x) | Error(x) -> x
+// => 4
+```
+
+An or-pattern can also go inside another pattern, like `Some(1 | 2)`:
+
+```dark
+match Some(2) with
+| Some(1 | 2) -> "one or two"
+| _ -> "other"
+// => "one or two"
+```
+
+## As-patterns
+
+An as-pattern is a pattern followed by `as` and a variable. It matches the
+pattern, and puts the whole matched value in the variable:
+
+```dark
+match [1, 2] with
+| [first, ...] as all -> (first, all)
+| [] -> (0, [])
+// => (1, [1, 2])
+```
+
+`as` applies to everything before it in the arm. In `| A | B as x`, `x` is
+whichever of `A` or `B` matched.
+
+To use `as` on one part of a tuple, put parentheses around that part:
+
+```dark
+match ([1, 2], "other") with
+| (([first, ...] as all), _) -> (first, all)
+| _ -> (0, [])
+// => (1, [1, 2])
+```
+
+Here `first` is `1`, and `all` is the whole list `[1, 2]`.
+
+## Guards
+
+A guard is a condition added to an arm with `when`. The arm runs only if the
+pattern matches and the condition is true. If not, matching moves on to the next
+arm.
+
+```dark
+match (3, 7) with
+| (a, b) when a > b -> "the first is bigger"
+| (a, b) when a < b -> "the second is bigger"
+| _ -> "they are equal"
+// => "the second is bigger"
+```
+
+Here the first arm's pattern matches, but `3 > 7` is false, so matching moves on
+to the second arm.
+
+## Exhaustive matches
+
+A `match` is exhaustive when it handles every possible value. If it misses one,
+Dark warns you about it:
+
+An arm with a guard might not run, so it doesn't make a `match` exhaustive.
+
+## Destructuring with `let`
+
+A `let` can destructure a tuple, putting each value into its own variable:
+
+```dark
+let (a, b) = (1, 2)
+a + b
+// => 3
+```
+
+Here `a` is `1` and `b` is `2`.
+
+Only some patterns work in a `let`: a variable, `_`, `()`, or a tuple. To match a
+list, a record, or an enum case, use a `match` instead.
+"""
+
+
+val reviewedReferences: List<(String * String)> =
+  [ ("Stdlib.List.length", "75a676ea3b21de4810832d9e7ec2e0d40e0e3d6e7dfd5d48e4f26f3034a9e356") ]
