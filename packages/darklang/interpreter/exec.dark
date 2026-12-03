@@ -101,7 +101,12 @@ let await(h: Dval, waitMs: Int64): Result<Option<Dval>, Stop> =
       | Ok(Some(text)) -> fromAnswer(text) |> Stdlib.Result.map(fun v -> Some(v))
       | Ok(None) -> Ok(None)
       | Error(10) -> Error(Stop.Raise(Fail.builtin("execAwait", "the process was stopped")))
-      | Error(_) -> Error(Stop.Raise(Fail.builtin("execAwait", "no process has this handle")))
+      | Error(_) ->
+        Error(
+          Stop.Raise(
+            Fail.builtin(
+              "execAwait",
+              "no process has this handle: it was not spawned here, its answer was already awaited, or it finished long enough ago that its answer was dropped")))
     | _ -> Error(Stop.Raise(Fail.builtin("execAwait", "not a handle")))
   | _ -> Error(Stop.Raise(Fail.builtin("execAwait", "not a handle")))
 
@@ -285,7 +290,7 @@ let littleEndian(n: Int64, count: Int64, acc: List<UInt8>): List<UInt8> =
   if count == 0 then
     Stdlib.List.reverse(acc)
   else
-    let b = Stdlib.UInt8.fromInt64(n % 256) |> Stdlib.Option.withDefault(0u8)
+    let b = Stdlib.UInt8.fromInt64(n % 256) |> Stdlib.Option.withDefault(0)
     littleEndian(n / 256, count - 1, [ b, ...acc ])
 
 
