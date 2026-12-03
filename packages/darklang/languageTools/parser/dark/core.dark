@@ -652,7 +652,31 @@ let spacedHint(name: String, shown: List<String>): String =
 
 
 val escapeForms =
-  "; Dark takes \\n \\t \\r \\a \\b \\v \\f \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\XHHHH \\UHHHHHHHH (see `docs escapes`)"
+  "; Dark takes \\n \\t \\r \\a \\b \\v \\f \\e \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\u{H…} (see `docs escapes`)"
+
+
+/// What to say about the invalid escape at <param index> of <param content> in a <param what>:
+/// the fix, when the escape is a known mistake, else the escapes Dark takes.
+let escapeMessage(what: String, content: String, index: Int64): String =
+  let src = Lexer.source(content)
+  let afterSlash = Lexer.at(src, index + 1)
+  let nulThenDigit = afterSlash == 48 && Lexer.isDigitAt(src, index + 2)
+  let pastAscii = afterSlash == 120 && Stdlib.Option.isSome(Lexer.hexValue(src, index + 2, 2))
+  if nulThenDigit then
+    "Invalid escape in "
+    + what
+    + ": `\\0` can't be followed by a digit; for NUL then digits, write `\\u0000` before the digits"
+  else if pastAscii then
+    let digits = Lexer.text(src, index + 2, index + 4)
+    "Invalid escape in "
+    + what
+    + ": `\\x"
+    + digits
+    + "` is past `\\x7F`; write `\\u00"
+    + digits
+    + "` for the character, or use `Stdlib.Bytes` for bytes"
+  else
+    "Invalid escape sequence or codepoint in " + what + escapeForms
 
 
 /// Escapes, one-grapheme chars and lone `}` in every literal, before parsing.
@@ -663,25 +687,13 @@ let validateLiterals(inp: Input): List<Diagnostic> =
 let literalIssues(t: Token): List<Diagnostic> =
   match t.kind with
   | TStringLit(_) ->
-    if
-      Stdlib.Bool.not(Stdlib.String.startsWith(t.text, "\"\"\""))
-      && Lexer.hasInvalidEscape(Lexer.stripDelims(t.text, "\"", "\""))
-    then
-      [ tokenDiag(
-          t,
-          Code.Escape,
-          "Invalid escape sequence or codepoint in string literal" + escapeForms) ]
-    else
+    if Stdlib.String.startsWith(t.text, "\"\"\"") then
       []
+    else
+      escapeIssues(t, "string literal", Lexer.stripDelims(t.text, "\"", "\""))
   | TCharLit(value) ->
     Stdlib.List.concat(
-      (if Lexer.hasInvalidEscape(Lexer.stripDelims(t.text, "'", "'")) then
-         [ tokenDiag(
-             t,
-             Code.Escape,
-             "Invalid escape sequence or codepoint in character literal" + escapeForms) ]
-       else
-         []),
+      escapeIssues(t, "character literal", Lexer.stripDelims(t.text, "'", "'")),
       if Stdlib.String.length(value) == 1 then
         []
       else
@@ -700,15 +712,18 @@ let literalIssues(t: Token): List<Diagnostic> =
   | _ -> []
 
 
+let escapeIssues(t: Token, what: String, content: String): List<Diagnostic> =
+  match Lexer.invalidEscapeAt(content) with
+  | Some(index) -> [ tokenDiag(t, Code.Escape, escapeMessage(what, content, index)) ]
+  | None -> []
+
+
 let interpIssues(t: Token, inner: String): List<Diagnostic> =
   Stdlib.List.concat(
-    (if Lexer.hasInvalidEscapeInterp(inner) then
-       [ tokenDiag(
-           t,
-           Code.Escape,
-           "Invalid escape sequence or codepoint in interpolated string" + escapeForms) ]
-     else
-       []),
+    (match Lexer.invalidEscapeInterpAt(inner) with
+     | Some(index) ->
+       [ tokenDiag(t, Code.Escape, escapeMessage("interpolated string", inner, index)) ]
+     | None -> []),
     if Lexer.hasSingleCloseBraceInterp(inner, false) then
       [ tokenDiag(
           t,

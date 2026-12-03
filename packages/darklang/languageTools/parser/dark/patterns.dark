@@ -41,6 +41,7 @@ let mpRange(p: MatchPattern): Range =
   | MPUInt128(r, _, _) -> r
   | MPBigInt(r, _) -> r
   | MPFloat64(r, _, _, _) -> r
+  | MPFloat64Suffixed(r, _, _, _) -> r
   | MPFloat32(r, _, _, _) -> r
   | MPDecimal(r, _) -> r
   | MPChar(r, _, _, _) -> r
@@ -160,21 +161,31 @@ let checkBareMinMagnitude(inp: Input, st: St, i: Int64): St =
       i,
       $"integer literal {t} is out of range (this magnitude is only valid negated: -{t})",
       [],
-      Some($"write it negated: -{t}"))
+      Some(minMagnitudeHint(inp, i, t)))
   else
     st
 
 
+let minMagnitudeHint(inp: Input, i: Int64, t: String): String =
+  match Core.tok(inp, i) with
+  | TInt64(_) ->
+    if Lexer.allDigits(t) then
+      $"write it negated: -{t}; {Lexer.bareNumberPastInt64}"
+    else
+      $"write it negated: -{t}"
+  | _ -> $"write it negated: -{t}"
+
+
 let negInt8(v: Int8): Int8 =
-  if v == Stdlib.Int8.minValue then v else 0s8 - v
+  if v == Stdlib.Int8.minValue then v else 0 - v
 
 
 let negInt16(v: Int16): Int16 =
-  if v == Stdlib.Int16.minValue then v else 0s16 - v
+  if v == Stdlib.Int16.minValue then v else 0 - v
 
 
 let negInt32(v: Int32): Int32 =
-  if v == Stdlib.Int32.minValue then v else 0s32 - v
+  if v == Stdlib.Int32.minValue then v else 0 - v
 
 
 let negInt64(v: Int64): Int64 =
@@ -182,7 +193,7 @@ let negInt64(v: Int64): Int64 =
 
 
 let negInt128(v: Int128): Int128 =
-  if v == Stdlib.Int128.minValue then v else 0s128 - v
+  if v == Stdlib.Int128.minValue then v else 0 - v
 
 
 // --- let patterns ---
@@ -438,6 +449,18 @@ let intPattern(inp: Input, st: St, i: Int64): Option<(MatchPattern * St)> =
   | _ -> None
 
 
+let hasF64Suffix(inp: Input, i: Int64): Bool =
+  Stdlib.String.endsWith(Core.txt(inp, i), "f64")
+
+
+/// `1.5f64` keeps its suffix; a bare `1.5` is `MPFloat64`.
+let float64Pattern(inp: Input, i: Int64, r: Range, sign: Sign, w: String, f: String): MatchPattern =
+  if hasF64Suffix(inp, i) then
+    WrittenTypes.MatchPattern.MPFloat64Suffixed(r, sign, w, f)
+  else
+    WrittenTypes.MatchPattern.MPFloat64(r, sign, w, f)
+
+
 let negativePattern(inp: Input, st: St, i: Int64): (MatchPattern * St) =
   let r = Core.span(Core.rng(inp, i), Core.rng(inp, i + 1))
   let (digits, suffix) = splitIntSuffix(inp, i + 1)
@@ -452,7 +475,7 @@ let negativePattern(inp: Input, st: St, i: Int64): (MatchPattern * St) =
   | TInt128(v) -> (WrittenTypes.MatchPattern.MPInt128(r, (d, negInt128(v)), suffix), next)
   | TFloat64 ->
     let (w, f) = floatParts(floatText(inp, i + 1, "f64"))
-    (WrittenTypes.MatchPattern.MPFloat64(r, Sign.Negative, w, f), next)
+    (float64Pattern(inp, i + 1, r, Sign.Negative, w, f), next)
   | TFloat32 ->
     let (w, f) = floatParts(floatText(inp, i + 1, "f32"))
     (WrittenTypes.MatchPattern.MPFloat32(r, Sign.Negative, w, f), next)
@@ -475,7 +498,7 @@ let patternBaseInner(inp: Input, st0: St): (MatchPattern * St) =
     | TMinus -> negativePattern(inp, st, i)
     | TFloat64 ->
       let (w, f) = floatParts(floatText(inp, i, "f64"))
-      (WrittenTypes.MatchPattern.MPFloat64(r, Sign.Positive, w, f), Core.at(st, i + 1))
+      (float64Pattern(inp, i, r, Sign.Positive, w, f), Core.at(st, i + 1))
     | TFloat32 ->
       let (w, f) = floatParts(floatText(inp, i, "f32"))
       (WrittenTypes.MatchPattern.MPFloat32(r, Sign.Positive, w, f), Core.at(st, i + 1))

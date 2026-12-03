@@ -153,7 +153,7 @@ let exprIssues(insideFunction: Bool, e: Expr): List<Diagnostic> =
   match e with
   | EError(range) -> [ issue(range, "A recovered expression cannot be lowered") ]
   | ELambda(range, pats, body, _, _) -> lambdaIssues(range, pats, body)
-  | ELet(_, pat, value, body, _, _) ->
+  | ELet(_, pat, _, value, body, _, _) ->
     Stdlib.List.flatten([ duplicates(letBindings(pat)), r(value), r(body) ])
   | EMatch(range, value, cases, _, _) ->
     let required =

@@ -65,7 +65,7 @@ let row(name: String, tokens: Int64, f: Unit -> 'a): Unit =
   $measure
 let paths = [ $paths ]
 Stdlib.List.iter(paths, fun p ->
-  let src = Stdlib.Cli.FileSystem.readFileAsString(p) |> Stdlib.Result.withDefault("")
+  let src = Stdlib.Cli.File.readText(p) |> Stdlib.Result.withDefault("")
   let kind = Darklang.LanguageTools.Parser.Dark.Parity.kindFor(p)
   let tokens = Stdlib.List.length((Darklang.LanguageTools.Parser.Dark.Lexer.lex(src)).tokens)
   (if "$pass" == "time" then Stdlib.printLine(\$"{p}: {Stdlib.String.length(src)} chars, {tokens} tokens") else ())

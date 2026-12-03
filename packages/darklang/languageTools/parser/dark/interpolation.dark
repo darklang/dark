@@ -78,7 +78,7 @@ let segments(
   else if atClose(scan, k) then
     (flushText(scan, contentsRev, textStart, k), true, st)
   else if Lexer.at(src, k) == Lexer.backslash && Stdlib.Bool.not(scan.triple) && k + 1 < m then
-    segments(inp, st, scan, textStart, k + 2, contentsRev)
+    segments(inp, st, scan, textStart, k + Lexer.escapeLength(src, k), contentsRev)
   else if Lexer.isChar(src, k, '{') && k + 1 < m && Lexer.isChar(src, k + 1, '{') then
     segments(inp, st, scan, textStart, k + 2, contentsRev)
   else if Lexer.isChar(src, k, '}') && k + 1 < m && Lexer.isChar(src, k + 1, '}') then
