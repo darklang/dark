@@ -647,7 +647,9 @@ let runScriptTestsIn(
   if Stdlib.Bool.not(Stdlib.List.isEmpty(taken)) then
     printErr($"`{scriptModule}` already holds names on this branch; a script's tests run under it")
     { state with exitCode = 1 }
-  else if Errors.reportUnresolvedNames(branchId, [ scriptModule ], unresolvedNames) then
+  else if
+    Errors.reportUnresolvedNames(branchId, [ scriptModule ], "no test ran", unresolvedNames)
+  then
     { state with exitCode = 1 }
   else
     let draftBefore = SCM.PackageOps.draftEntriesFor(branchId) |> Stdlib.List.map(fun e -> e.id)

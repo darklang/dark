@@ -283,7 +283,9 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
         let (ops, unresolvedNames) = LanguageTools.Parser.Parse.moduleToPackageOps(ctx, rootModule)
         let updates = Propagate.updatedItems(branchId, ops)
         let home = Stdlib.List.prepend(baseLocation.modules, baseLocation.owner)
-        let refused = Errors.reportUnresolvedNames(branchId, home, unresolvedNames)
+        let refused =
+          Errors.reportUnresolvedNames(branchId, home, "nothing was saved", unresolvedNames)
+
         if bundled && Stdlib.Bool.not(Stdlib.List.isEmpty(unresolvedNames)) then
           failed(state)
         else if refused then
