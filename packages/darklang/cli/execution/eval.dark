@@ -109,7 +109,9 @@ let evaluateUnder(
           traceId) with
   | Ok(result) -> Ok(result)
   | Error(err) ->
-    let message = ExecutionError.formatForTerminal(state.accountID, state.currentBranchId, err)
+    let message =
+      ExecutionError.formatForTerminal(state.accountID, state.currentBranchId, "eval", err)
+
     let lines = ExecutionError.whereLines(state.currentBranchId, err, ExecutionError.Entry.Call)
     Error(Stdlib.String.join(Stdlib.List.prepend(lines, message), "\n"))
 

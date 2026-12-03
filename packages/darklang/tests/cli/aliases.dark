@@ -451,7 +451,7 @@ test aliasRunsUnderTheInstancePolicy = Instance.withInstance(fun i ->
 
       Instance.says(
         aliasOut,
-        "dark permissions approve Tests.Reader.main",
+        "dark permissions approve --for Tests.Reader.main",
         "and the approval that would allow it")
 
       Instance.doesNotSay(aliasOut, "read: secret", "nothing was read")

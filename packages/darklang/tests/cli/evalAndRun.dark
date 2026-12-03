@@ -710,8 +710,8 @@ test misplacedAllowNoteOnlyOnFailure = Instance.withInstance(fun i ->
       Instance.doesNotSay(out, "go before the name", "no note") ]))
 
 
-/// The `dark run --allow` rules a function's process denial offers, pasted into a
-/// shell, allow what they say: the exact one that argv and no other, the wider one any.
+/// The `--allow` rules a function's process denial offers, pasted into a shell, allow
+/// what they say: the exact one that argv and no other, the wider one any.
 test processDenialHintsPasteIntoRun = Instance.withInstance(fun i ->
   let source =
     script(
@@ -724,13 +724,13 @@ test processDenialHintsPasteIntoRun = Instance.withInstance(fun i ->
     Instance.said(i, [ "eval", "Tests.ProcHints.echo(\"a b\")" ])
     |> Stdlib.Cli.Tui.Text.stripSgr
 
-  // what `dark` receives when the `dark run --allow` hint after `label` is pasted
-  // into a shell
+  // what `dark` receives when the `dark eval --allow` hint after `label` is pasted
+  // into a shell; the denial came from `eval`, so the hint names it
   let pasted = fun label ->
     let hint =
       Stdlib.String.splitFirst(denied, label)
       |> Stdlib.Option.andThen(fun((_, rest)) ->
-        Stdlib.String.splitFirst(rest, "dark run --allow "))
+        Stdlib.String.splitFirst(rest, "dark eval --allow "))
       |> Stdlib.Option.andThen(fun((_, rest)) ->
         Stdlib.String.splitFirst(rest, " …"))
 

@@ -406,6 +406,7 @@ module ExecutionError =
   let entryDenial(
     accountID: Option<Uuid>,
     branchId: Uuid,
+    command: String,
     name: String,
     resource: String,
     rule: String,
@@ -442,7 +443,7 @@ module ExecutionError =
     let why =
       match approved with
       | None ->
-        $"`{name}` has no remembered approval. Remember this access:\n  dark permissions approve {name} {quote(rememberRule)}"
+        $"`{name}` has no remembered approval. Remember this access:\n  dark permissions approve --for {name} {quote(rememberRule)}"
       | Some(version) when Some(version) != Permissions.Command.latestVersion(branchId, name) ->
         $"`{name}` changed since it was approved. Review the new version:\n  dark permissions update {name}"
       | Some(_) ->
@@ -451,27 +452,29 @@ module ExecutionError =
     let anyArgs =
       match anyArgsRule with
       | Some(wider) ->
-        $"\n\nFor one run, this program with any arguments:\n  dark run --allow {Stdlib.Cli.Process.shellQuote(wider)} …"
+        $"\n\nFor one run, this program with any arguments:\n  dark {command} --allow {Stdlib.Cli.Process.shellQuote(wider)} …"
         + "\n  (for a shell, that is any command)"
       | None -> ""
 
     let wholeHost =
       match LanguageTools.Permissions.hostWideHttpRule(rule) with
-      | Some(hostRule) -> $"\n\nFor any path on that host:\n  dark run --allow {quote(hostRule)} …"
+      | Some(hostRule) ->
+        $"\n\nFor any path on that host:\n  dark {command} --allow {quote(hostRule)} …"
       | None -> ""
 
     let oneRun =
       match readAndWrite, pathRule with
       | Some(both), _ ->
-        $"It reads and writes files. For one run, both in that folder:\n  dark run --allow {quote(both)} …"
+        $"It reads and writes files. For one run, both in that folder:\n  dark {command} --allow {quote(both)} …"
       | None, Some(pathRule) ->
-        $"For one run, this path with any query:\n  dark run --allow {quote(pathRule)} …"
-        + $"\n\nFor this exact request only:\n  dark run --allow {quote(rule)} …"
-      | None, None -> $"For one run:\n  dark run --allow {quote(rule)} …"
+        $"For one run, this path with any query:\n  dark {command} --allow {quote(pathRule)} …"
+        + $"\n\nFor this exact request only:\n  dark {command} --allow {quote(rule)} …"
+      | None, None -> $"For one run:\n  dark {command} --allow {quote(rule)} …"
 
     let folder =
       match readAndWrite, folderRules with
-      | None, Some([one]) -> $"\n\nFor everything in its folder:\n  dark run --allow {quote(one)} …"
+      | None, Some([one]) ->
+        $"\n\nFor everything in its folder:\n  dark {command} --allow {quote(one)} …"
       | _ -> ""
 
     // Other access it needs that these suggestions do not cover.
@@ -493,7 +496,14 @@ module ExecutionError =
     $"permission denied:\n  {resource} is not allowed.\n\n{why}\n\n{oneRun}{folder}{anyArgs}{wholeHost}{alsoNeeds}"
 
 
-  let toString(accountID: Option<Uuid>, branchId: Uuid, err: ExecutionError): String =
+  /// <param command> is the command the user ran (`run`, `eval`, `request`). A denial's `--allow`
+  /// suggestions name it, so they can be pasted back as written.
+  let toString(
+    accountID: Option<Uuid>,
+    branchId: Uuid,
+    command: String,
+    err: ExecutionError)
+    : String =
     match err with
     | Parse(pe) -> LanguageTools.Parser.CliScript.ParseError.toString(pe)
     | TypeCheck(report, locations) -> Packages.AtRestCheck.scriptReport(branchId, report, locations)
@@ -503,11 +513,29 @@ module ExecutionError =
     | Denied(denied) ->
       match denied.entry, denied.rule with
       | Some(name), Some(rule) ->
-        entryDenial(accountID, branchId, name, denied.resource, rule, denied.anyArgsRule)
+        entryDenial(accountID, branchId, command, name, denied.resource, rule, denied.anyArgsRule)
       | _ ->
-        match denied.error with
-        | UncaughtException(message, []) -> message
-        | error -> PrettyPrinter.RuntimeTypes.RuntimeError.toString(branchId, error)
+        match denied.error, denied.rule with
+        | UncaughtException(message, []), Some(rule)
+          when Stdlib.String.startsWith(message, "permission denied by instance policy:") ->
+          // The policy's message only suggests permanent rules. Add the one-run `--allow` form
+          // after its "To allow:" paragraph.
+          let oneRun =
+            $"For one run only:\n  dark {command} --allow {Stdlib.Cli.Process.shellQuote(rule)} …"
+
+          let paragraphs =
+            message
+            |> Stdlib.String.split("\n\n")
+            |> Stdlib.List.map(fun paragraph ->
+              if Stdlib.String.startsWith(paragraph, "To allow:") then
+                [ paragraph, oneRun ]
+              else
+                [ paragraph ])
+            |> Stdlib.List.flatten
+
+          Stdlib.String.join(paragraphs, "\n\n")
+        | UncaughtException(message, []), _ -> message
+        | error, _ -> PrettyPrinter.RuntimeTypes.RuntimeError.toString(branchId, error)
     | Cancelled -> "Cancelled."
     | Unhandled(u) ->
       match u.metadata with
@@ -522,8 +550,13 @@ module ExecutionError =
 
 
   /// An error for the terminal. A parse error already starts with the parser's `error[CODE]`.
-  let formatForTerminal(accountID: Option<Uuid>, branchId: Uuid, err: ExecutionError): String =
-    let message = toString(accountID, branchId, err)
+  let formatForTerminal(
+    accountID: Option<Uuid>,
+    branchId: Uuid,
+    command: String,
+    err: ExecutionError)
+    : String =
+    let message = toString(accountID, branchId, command, err)
     match err with
     | Parse(_) | Cancelled | Unhandled(_) -> message
     | Denied(_) -> Text.stylePermissionError(message)
