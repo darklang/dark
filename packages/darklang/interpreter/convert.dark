@@ -110,7 +110,10 @@ let toRT(v: Dval): RTDval =
       Stdlib.List.map(fields, fun x -> toRT(x)))
   | DStream(_) ->
     LanguageTools.RuntimeTypes.Dval.DStreamStub(LanguageTools.RuntimeTypes.ValueType.Unknown)
-  // darkc can't build an RT lambda (it reads the record as having other fields); its text
+  | DLambda(_) ->
+    LanguageTools.RuntimeTypes.Dval.DApplicable(
+      LanguageTools.RuntimeTypes.Applicable.AppLambda(
+        LanguageTools.RuntimeTypes.ApplicableLambda { exprId = 0u, closedRegisters = [], typeSymbolTable = Dict {} }))
   | _ -> LanguageTools.RuntimeTypes.Dval.DString("<fn>")
 
 
