@@ -243,10 +243,15 @@ let requestErrorOf(ctx: Ctx, e: Stdlib.HttpClient.RequestError): Dval =
 
 let http(ctx: Ctx, args: Args): R =
   match args with
-  | AN([DString(method), DString(url), DList(headerItems), DBytes(body), timeout, DInt64(redirects), DInt64(retries), DInt64(delayMs), DBool(decompress)]) ->
+  | AN([DString(method), DString(url), DList(headerItems), DBytes(body), timeout, DInt64(redirects), DInt64(retries), DInt64(delayMs), DBool(decompress), DList(originItems)]) ->
     let headers = Stdlib.List.filterMap(headerItems, fun h ->
       match h with
       | DTuple(DString(k), DString(v), []) -> Some((k, v))
+      | _ -> None)
+
+    let originHeaders = Stdlib.List.filterMap(originItems, fun h ->
+      match h with
+      | DTuple(DString(o), DString(k), [DString(v)]) -> Some((o, k, v))
       | _ -> None)
 
     let timeoutMs =
@@ -269,7 +274,7 @@ let http(ctx: Ctx, args: Args): R =
           timeoutMs = timeoutMs
           redirects = Some(redirects)
           retry = retry
-          originHeaders = []
+          originHeaders = originHeaders
           decompress = decompress }
 
     match Stdlib.HttpClient.sendRaw(req) with
