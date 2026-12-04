@@ -728,17 +728,14 @@ effect is, and it is the smallest log a trace can be resumed, forked or
 previewed from, so there is no middle setting to pick: anything less than the
 log is a row you can read and nothing you can do.
 
-Three ways to ask for it, narrowest first, and each is the one that beats the
-one after it:
+Two ways to ask for it, narrowest first, and the first beats the second:
 
 - `dark --trace <command>`, or `--no-trace`, for one command.
 - `trace.record` in the store's config, written by `dark traces record on` or
   `dark config set trace.record on`, for this instance until changed. The host
-  reads it at startup (`TraceDetail.resolve`).
-- `DARK_CONFIG_TRACE_DETAIL=on` for a whole environment. Our dev containers
-  and CI set it, so a clone records and a gate can assert on what a command
-  did. A stored setting beats it, because the environment is a container-wide
-  default and the stored one is a decision somebody made in this store.
+  reads it at startup (`TraceDetail.resolve`). A dev store starts with it on
+  (`scripts/build/run-migrations`), so a clone records and a gate can assert on
+  what a command did.
 
 **Pure calls are not stored, at any setting.** Recording every frame and
 lambda as well costs 300x the bytes (0.59 MB against 0.002 MB for the same ten

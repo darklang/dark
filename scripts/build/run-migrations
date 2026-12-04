@@ -51,3 +51,9 @@ fi
 
 echo -e "Running migrations (${grey}${MIGRATIONS_LOG}${reset})"
 "${LOCALEXEC_EXE}" migrations run > "${MIGRATIONS_LOG}" 2>&1
+
+# Recording is off in a shipped binary until somebody asks, and on in a dev store: a clone is
+# where you want `dark traces` to have your own morning in it, and CI's gates assert on what a
+# command did. Only when unset, so a store that said `traces record off` keeps it.
+sqlite3 "${HOME}/.darklang/${DARK_CONFIG_DB_NAME:-data.db}" \
+  "INSERT OR IGNORE INTO config_v0 (key, value) VALUES ('trace.record', 'on')"

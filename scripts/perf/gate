@@ -109,16 +109,10 @@ fi
 
 TELEMETRY=$(telemetry_path)
 
-# Recording off: a dev shell sets it on, a user's run has it off, and with it on the interpreter
-# holds every argument and result alive for the whole run.
-#
-# `--no-trace`, not just the environment variable, and this is load-bearing. The ladder in
-# `LibDB/Tracing.fs` is env, then the store's `trace.record`, then the flag, and a STORED setting
-# beats the environment by design. So on any store where somebody has run `dark traces record on`,
-# the env var below is silently overridden and the gate measures a recording run, about a fifth of
-# the budget. The flag pins the setting for the run and beats both.
+# Recording off: a dev store has it on, a user's run has it off, and with it on the interpreter
+# holds every argument and result alive for the whole run. `--no-trace` beats the store's setting.
 run_script() {
-  DARK_TELEMETRY=1 DARK_CONFIG_TRACE_DETAIL=off "$EXE" --no-trace run "$1"
+  DARK_TELEMETRY=1 "$EXE" --no-trace run "$1"
 }
 
 # The first run grows the store from the embedded seed, so it isn't counted in steady's number. It
@@ -130,7 +124,7 @@ run_script() {
 # Both are pinned here so the reading is the same on any box. Allocation doesn't move with either.
 # The values are hex with no 0x: with one, .NET ignores the setting without saying so.
 COLD=$(DOTNET_GCgen0size=1000000 DOTNET_GCHeapHardLimit=180000000 \
-  DARK_TELEMETRY=1 DARK_CONFIG_TRACE_DETAIL=off \
+  DARK_TELEMETRY=1 \
   python3 ./scripts/perf/_rusage.py "$EXE" --no-trace run "$WORKLOAD") || exit 2
 COLD_PEAK_MB=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["peak_rss_mb"])' "$COLD")
 COLD_ALLOC=$(python3 ./scripts/perf/_total-alloc.py "$TELEMETRY") || exit 2

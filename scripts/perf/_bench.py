@@ -5,9 +5,8 @@ A number you can't reproduce is not a measurement. Four things go wrong without 
 
   - The store drifts. Traces and ops accumulate run over run, so the same command gets slower for reasons
     that have nothing to do with the code. Every run here starts from a byte-identical fixture.
-  - DARK_CONFIG_TRACE_DETAIL turns recording on or off (`off` by default, `on` in our dev
-    containers and in CI), and a trace per run lands in every number. Pinned explicitly here,
-    and reported.
+  - Recording is on in a dev store and off in a user's, and a trace per run lands in every
+    number. Pinned explicitly here with `--trace`/`--no-trace`, and reported.
   - The box is shared. A datapoint taken while a neighbour compiles is noise wearing a number's
     clothes, so we refuse to record one.
   - Measure-A, change code, measure-B drifts. Comparisons here interleave two binaries A,B,A,B and report
@@ -278,9 +277,6 @@ def run_once(binary, argv, trace, telemetry, fixture="UNSET"):
     env = dict(os.environ)
     env["HOME"] = home_for(binary)
     os.makedirs(env["HOME"], exist_ok=True)
-    # Pinned, never inherited: config/dev turns tracing off and config/circleci turns it on, so a run
-    # that doesn't say otherwise measures whichever path its environment happened to hand it.
-    env["DARK_CONFIG_TRACE_DETAIL"] = trace
     if telemetry:
         env["DARK_TELEMETRY"] = "1"
     else:
@@ -288,7 +284,7 @@ def run_once(binary, argv, trace, telemetry, fixture="UNSET"):
 
     t0 = time.perf_counter()
     proc = subprocess.run(
-        [binary] + argv, capture_output=True, text=True, env=env, cwd=ROOT
+        [binary, "--trace" if trace == "on" else "--no-trace"] + argv, capture_output=True, text=True, env=env, cwd=ROOT
     )
     wall_ms = (time.perf_counter() - t0) * 1000.0
     # `dark run` exits 0 when the SCRIPT fails (a permission denial, a runtime error), and a failing

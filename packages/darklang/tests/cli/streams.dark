@@ -530,6 +530,8 @@ val streamRows: List<(List<String> * UInt8 * Stream * Stream)> =
 
 
 test eachCommandKeepsItsStreams = Instance.withInstance(fun i ->
+  // the trace rows are about a store that records, as a dev store does
+  let _ = Instance.ran(i, [ "traces", "record", "on" ])
   let faults =
     streamRows
     |> Stdlib.List.map(fun row ->

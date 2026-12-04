@@ -10,6 +10,3 @@ DARK_CONFIG_TEST_HTTPCLIENT_SERVER_PORT=10030
 # Logging
 DARK_CONFIG_DEFAULT_LOGGER=console
 
-# Feature flag defaults
-# CI is a dev environment: record, so a gate can assert on what a command actually did.
-DARK_CONFIG_TRACE_DETAIL=on

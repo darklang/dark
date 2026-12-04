@@ -21,15 +21,13 @@ module BinarySer = LibSerialization.Binary.Serialization
 ///         what a resume answers from, what a fork branches, and what `dark traces show`
 ///         reads to put a run's values beside your code.
 ///
-/// Off is the default, so nothing is recorded until someone asks for it. Three ways to ask,
+/// Off is the default, so nothing is recorded until someone asks for it. Two ways to ask,
 /// narrowest first:
 ///
 ///   `dark --trace <command>`     this one command (and `--no-trace` for the opposite)
 ///   `trace.record` in config     this instance, until changed (`dark traces record on`)
-///   `DARK_CONFIG_TRACE_DETAIL`   every run under this environment: our dev containers and CI
 ///
-/// A stored setting beats the environment, because the environment here is a container-wide
-/// default and the stored one is a decision somebody made in this store.
+/// A dev store starts with `trace.record` on (`scripts/build/run-migrations`).
 ///
 /// What is NOT stored, at any setting: the pure calls. The view re-runs pure code against
 /// the recorded impure answers, so a pure value is recomputed rather than kept. Storing them
@@ -58,26 +56,17 @@ module TraceDetail =
     | Off -> "off"
     | On -> "on"
 
-  let private readEnv () : T =
-    match System.Environment.GetEnvironmentVariable "DARK_CONFIG_TRACE_DETAIL" with
-    | null
-    | "" -> Off
-    | s ->
-      // A typo records nothing rather than something, matching the default: recording is
-      // opt-in, so an unreadable opt-in has not happened.
-      parse s |> Option.defaultValue Off
-
   /// What this process records, worked out once at startup: `--trace` / `--no-trace` for this
-  /// run, else the store's `trace.record` as the host read it, else the environment. An unset or
-  /// unreadable stored value leaves the environment's answer standing.
+  /// run, else the store's `trace.record` as the host read it, else off. An unreadable stored
+  /// value records nothing: recording is opt-in, so an unreadable opt-in has not happened.
   let resolve (flag : Option<T>) (stored : Option<string>) : T =
     match flag with
     | Some level -> level
-    | None -> stored |> Option.bind parse |> Option.defaultWith readEnv
+    | None -> stored |> Option.bind parse |> Option.defaultValue Off
 
   /// Process-wide rather than per run, because a session that is already open picks up
   /// `traces record on|off` without waiting for the next command.
-  let mutable private level : T = readEnv ()
+  let mutable private level : T = Off
 
   let current () : T = level
 
