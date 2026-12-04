@@ -2556,6 +2556,14 @@ let entries(): List<(String * Builtin)> =
         | A1(DString(text)) -> Ok(Dval.DInt64(Stdlib.String.displayWidth(text)))
         | _ -> bad("stringDisplayWidth", args))
 
+      named("x509PemCertificatePublicKey", fun(ctx, args) ->
+        match args with
+        | A1(DString(pem)) ->
+          match Stdlib.X509.pemCertificatePublicKey(pem) with
+          | Ok(key) -> okOf(ctx, Dval.DString(key))
+          | Error(e) -> errorOf(ctx, Dval.DString(e))
+        | _ -> bad("x509PemCertificatePublicKey", args))
+
       named("parse", fun(ctx, args) -> Host.asked(ctx, "parse", args))
 
       named("value:parserKeywords", fun(ctx, args) -> Host.asked(ctx, "value:parserKeywords", args))
