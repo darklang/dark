@@ -5781,22 +5781,22 @@ type InterpreterStats =
       tstSizeSum = 0L
       tstSizeMax = 0L }
 
-  /// The one instance every VM shares while counting is off.
+  /// The one instance every VM shares. Off unless `dark profile` turned it on (`Profiler.start`),
+  /// which then reads every VM's counts from this one set.
   ///
-  /// Every write to these counters is behind `if vm.stats.enabled`, so with telemetry off nothing
+  /// Every write to these counters is behind `if vm.stats.enabled`, so with it off nothing
   /// ever touches them -- and a fresh set is thirteen `Dictionary`s and seven arrays. That is
   /// invisible while a process builds one VM, and it is not: `executeApplicable` builds one per
   /// lambda application, so a `List.map` over a long list built one per element.
-  static member val private sharedDisabled =
-    InterpreterStats.fresh (false, false, ValueNone)
+  static member val Shared = InterpreterStats.fresh (false, false, ValueNone)
 
   static member create() =
-    if Telemetry.isEnabled () then
+    if Telemetry.isEnabled () && not InterpreterStats.Shared.enabled then
       let s = InterpreterStats.fresh (true, false, ValueNone)
       InterpreterStatsSink.add (box s)
       s
     else
-      InterpreterStats.sharedDisabled
+      InterpreterStats.Shared
 
   /// A counting set for one VM, read by whoever made it. For a host or test that wants the
   /// counts of one run and nothing else running at the same time.

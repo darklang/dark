@@ -463,6 +463,14 @@ let private runCli (args : string[]) : int =
       else
         None, args
 
+    // `dark profile <command…>`: the command, with the interpreter's counters and per-call timing
+    // on, then a report (`Profile.fs`). `dark profile --help` is the `profile` command's help.
+    let profiling, args =
+      match List.ofArray args with
+      | "profile" :: ("--help" | "-h" | "help") :: _ -> false, args
+      | "profile" :: _ -> true, args[1..]
+      | _ -> false, args
+
     // Measure startup before cli.total, including runtime and assembly loading.
     let telemetryEnabled =
       match System.Environment.GetEnvironmentVariable "DARK_TELEMETRY" with
@@ -850,6 +858,9 @@ let private runCli (args : string[]) : int =
        | None, None, Some id -> string id
        | None, None, None -> "")
 
+    let profileStarted = System.DateTime.UtcNow
+    if profiling then LibExecution.Profiler.start ()
+
     let result =
       Telemetry.time "cli.execute" [] (fun () ->
         LibExecution.HostEvents.runHere (fun () ->
@@ -863,6 +874,13 @@ let private runCli (args : string[]) : int =
 
     Telemetry.time "cli.consoleWait" [] NonBlockingConsole.wait
 
+    if profiling then
+      Profile.report
+        (branchId |> Option.defaultValue PT.BranchId.Main)
+        commandLine
+        profileStarted
+        (LibExecution.Profiler.finish ())
+
     // Startup instrumentation, inert when telemetry is off; read it with
     // `scripts/perf/view-telemetry.py`. The counters say how many package items this run decoded,
     // which is only useful next to the spans.
@@ -872,6 +890,7 @@ let private runCli (args : string[]) : int =
     // Total the interpreter counters across every VM. A VM is per-`executeFunction` and the stats
     // hang off it, so without the sink the object is gone before anything could ask.
     if Telemetry.isEnabled () then
+      // Under `dark profile` every VM counted into the shared set instead.
       let stats =
         RT.InterpreterStatsSink.all
         |> Seq.choose (fun o ->
@@ -879,6 +898,7 @@ let private runCli (args : string[]) : int =
           | :? RT.InterpreterStats as s -> Some s
           | _ -> None)
         |> Seq.toList
+        |> fun sets -> if profiling then RT.InterpreterStats.Shared :: sets else sets
 
       // Per-opcode allocation. Names come from reflection over the Instruction DU, so tag order
       // can't drift out of sync with a hand-written list.
