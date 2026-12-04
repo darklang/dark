@@ -86,6 +86,22 @@ let typeRefs(
   | Error(_) -> []
 
 
+/// Every custom type <param t> names.
+let typeRefRefs(acc: List<Ref>, t: LanguageTools.ProgramTypes.TypeReference): List<Ref> =
+  match t with
+  | TCustomType(name, args) -> typeRefsAll(Stdlib.List.concat(typeRefs(name), acc), args)
+  | TStream(inner) -> typeRefRefs(acc, inner)
+  | TList(inner) -> typeRefRefs(acc, inner)
+  | TTuple(a, b, rest) -> typeRefsAll(acc, [ a, b, ...rest ])
+  | TDict(k, v) -> typeRefRefs(typeRefRefs(acc, k), v)
+  | TFn(args, ret) -> typeRefsAll(typeRefRefs(acc, ret), args)
+  | _ -> acc
+
+
+let typeRefsAll(acc: List<Ref>, ts: List<LanguageTools.ProgramTypes.TypeReference>): List<Ref> =
+  Stdlib.List.fold(ts, acc, fun(a, t) -> typeRefRefs(a, t))
+
+
 let implRefs(implFn: LanguageTools.ProgramTypes.FQFnName.ImplChoice): List<Ref> =
   match implFn with
   | Chosen(r) -> [ Ref.RFn(hashOf(r.name)) ]
@@ -111,7 +127,13 @@ let refs(acc: List<Ref>, e: PT): List<Ref> =
     Stdlib.List.fold(fields, Stdlib.List.concat(typeRefs(typeName), acc), fun(a, (_, v)) ->
       refs(a, v))
   | EEnum(_, typeName, _, _, fields) -> refsAll(Stdlib.List.concat(typeRefs(typeName), acc), fields)
-  | ELet(_, _, _, value, body) -> refs(refs(acc, value), body)
+  | ELet(_, _, annotation, value, body) ->
+    let acc =
+      match annotation with
+      | Some(t) -> typeRefRefs(acc, t)
+      | None -> acc
+
+    refs(refs(acc, value), body)
   | ERecordFieldAccess(_, r, name) -> refs([ Ref.RMethod(name), ...acc ], r)
   | EValue(_, name) ->
     match name.resolved with
@@ -138,14 +160,15 @@ let refs(acc: List<Ref>, e: PT): List<Ref> =
       | EPipeVariable(_, _, args) -> refsAll(a, args)
       | EPipeLambda(_, _, body) -> refs(a, body)
       | EPipeInfix(_, _, rhs, implFn) -> refs(Stdlib.List.concat(implRefs(implFn), a), rhs)
-      | EPipeFnCall(_, name, _, args, boundImpls) ->
-        refsAll(Stdlib.List.concat(fnNameRefs(name, boundImpls), a), args)
+      | EPipeFnCall(_, name, typeArgs, args, boundImpls) ->
+        refsAll(typeRefsAll(Stdlib.List.concat(fnNameRefs(name, boundImpls), a), typeArgs), args)
       | EPipeEnum(_, typeName, _, fields) ->
         refsAll(Stdlib.List.concat(typeRefs(typeName), a), fields))
   | EInfix(_, _, l, r, implFn) -> refs(refs(Stdlib.List.concat(implRefs(implFn), acc), l), r)
   | ELambda(_, _, body) -> refs(acc, body)
-  | EApply(_, f, _, args) -> refsAll(refs(acc, f), args)
-  | EFnName(_, name, boundImpls, _) -> Stdlib.List.concat(fnNameRefs(name, boundImpls), acc)
+  | EApply(_, f, typeArgs, args) -> refsAll(typeRefsAll(refs(acc, f), typeArgs), args)
+  | EFnName(_, name, boundImpls, typeArgs) ->
+    typeRefsAll(Stdlib.List.concat(fnNameRefs(name, boundImpls), acc), typeArgs)
   | ERecordUpdate(_, r, updates) ->
     Stdlib.List.fold(updates, refs(acc, r), fun(a, (_, v)) -> refs(a, v))
   | EStatement(_, a, b) -> refs(refs(acc, a), b)
@@ -209,7 +232,11 @@ let visit(w: Walk, r: Ref): Walk =
       w
     else
       match LanguageTools.PackageManager.Function.get(LanguageTools.ProgramTypes.Hash.Hash(h)) with
-      | Some(fn) -> visitAll({ w with fns = Stdlib.Dict.set(w.fns, h, fn) }, refs([], fn.body))
+      | Some(fn) ->
+        let signature =
+          typeRefsAll([], [ fn.returnType, ...Stdlib.List.map(fn.parameters, fun p -> p.typ) ])
+
+        visitAll({ w with fns = Stdlib.Dict.set(w.fns, h, fn) }, refs(signature, fn.body))
       | None -> w
   | RValue(h) ->
     if Stdlib.Dict.containsKey(w.values, h) then
@@ -228,8 +255,16 @@ let visit(w: Walk, r: Ref): Walk =
       | Some(t) ->
         let w = { w with types = Stdlib.Dict.set(w.types, h, t) }
         match t.declaration.definition with
-        | Alias(TCustomType(name, _)) -> visitAll(w, typeRefs(name))
-        | _ -> w
+        | Alias(target) -> visitAll(w, typeRefRefs([], target))
+        | Record(fields) -> visitAll(w, typeRefsAll([], Stdlib.List.map(fields, fun f -> f.typ)))
+        | Enum(cases) ->
+          visitAll(
+            w,
+            typeRefsAll(
+              [],
+              cases
+              |> Stdlib.List.map(fun c -> Stdlib.List.map(c.fields, fun f -> f.typ))
+              |> Stdlib.List.flatten))
       | None -> w
   | RTrait(h) ->
     if Stdlib.Dict.containsKey(w.traits, h) then

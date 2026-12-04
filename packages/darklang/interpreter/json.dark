@@ -855,6 +855,38 @@ let wholeText(lexeme: String): Option<String> =
       None
 
 
+/// <param lexeme> as a Decimal, when one holds it exactly: its digits kept, as `19.90`.
+let decimalOfLexeme(lexeme: String): Option<Decimal> =
+  let lower = Stdlib.String.toLowercase(lexeme)
+  let (mantissa, exponent) =
+    match Stdlib.String.split(lower, "e") with
+    | [m, e] -> (m, Stdlib.Int64.parse(Stdlib.String.replaceAll(e, "+", "")) |> Stdlib.Result.toOption)
+    | _ -> (lower, Some(0))
+
+  let (whole, fraction) =
+    match Stdlib.String.split(mantissa, ".") with
+    | [w, f] -> (w, f)
+    | _ -> (mantissa, "")
+
+  match exponent with
+  | Some(e) when e > -100 && e < 100 ->
+    let scale = Stdlib.String.length(fraction) - e
+    let digits = whole + fraction
+    let digits = if scale < 0 then digits + Stdlib.String.repeat("0", 0 - scale) else digits
+    match Stdlib.BigInt.parse(digits) with
+    | Ok(unscaled) -> decimalOfParts(unscaled, if scale < 0 then 0 else scale)
+    | Error(_) -> None
+  | _ -> None
+
+
+/// As `Decimal.fromParts`, first dropping trailing zeros a scale past 28 cannot keep.
+let decimalOfParts(unscaled: BigInt, scale: Int64): Option<Decimal> =
+  if scale > 28 && unscaled % 10z == 0z then
+    decimalOfParts(unscaled / 10z, scale - 1)
+  else
+    Stdlib.Decimal.fromParts(unscaled, scale)
+
+
 let intOfLexeme(t: TypeRef, lexeme: String): Option<Dval> =
   if
     Stdlib.String.contains(lexeme, ".")
@@ -915,6 +947,15 @@ let intOfWhole(t: TypeRef, lexeme: String): Option<Dval> =
 
 
 /// <param j> read as a value of <param t> at <param path>; Error is the ParseError.
+/// `yyyy-MM-ddTHH:mm:ssZ`, with or without `.fff`: the shapes F# reads a DateTime from.
+let isInstantText(s: String): Bool =
+  let at(i: Int64): String = Builtins.slice(s, i, i + 1) |> Stdlib.Option.withDefault("")
+  match Stdlib.String.length(s) with
+  | 20 -> at(10) == "T" && at(19) == "Z"
+  | 24 -> at(10) == "T" && at(19) == "." && at(23) == "Z"
+  | _ -> false
+
+
 let read(ctx: Ctx, t: TypeRef, j: Node, path: Path): P =
   let t = unalias(ctx, t)
   match t, j with
@@ -931,6 +972,21 @@ let read(ctx: Ctx, t: TypeRef, j: Node, path: Path): P =
       | Error(_) -> cantMatch(ctx, t, j, path)
     else
       cantMatch(ctx, t, j, path)
+  | TFloat32, JNumber(lexeme) ->
+    match Stdlib.Float32.parse(lexeme) with
+    | Ok(f) -> Ok(Dval.DFloat32(f))
+    | Error(_) -> cantMatch(ctx, t, j, path)
+  | TFloat32, JString(s) ->
+    if s == "NaN" || s == "Infinity" || s == "-Infinity" then
+      match Stdlib.Float32.parse(s) with
+      | Ok(f) -> Ok(Dval.DFloat32(f))
+      | Error(_) -> cantMatch(ctx, t, j, path)
+    else
+      cantMatch(ctx, t, j, path)
+  | TDecimal, JNumber(lexeme) ->
+    match decimalOfLexeme(lexeme) with
+    | Some(d) -> Ok(Dval.DDecimal(d))
+    | None -> cantMatch(ctx, t, j, path)
   | TString, JString(s) -> Ok(Dval.DString(s))
   | TChar, JString(s) ->
     if Stdlib.String.length(s) == 1 then
@@ -941,6 +997,7 @@ let read(ctx: Ctx, t: TypeRef, j: Node, path: Path): P =
     match Stdlib.Uuid.parse(s) with
     | Ok(u) -> Ok(Dval.DUuid(u))
     | Error(_) -> cantMatch(ctx, t, j, path)
+  | TDateTime, JString(s) when Stdlib.Bool.not(isInstantText(s)) -> cantMatch(ctx, t, j, path)
   | TDateTime, JString(s) ->
     match Stdlib.DateTime.parse(s) with
     | Ok(d) -> Ok(Dval.DDateTime(Stdlib.DateTime.__ticks(d)))
@@ -975,6 +1032,10 @@ let read(ctx: Ctx, t: TypeRef, j: Node, path: Path): P =
       match optionOf(ctx, t, Dval.DUnit) with
       | Some(inner) -> readOption(ctx, t, inner, j, path)
       | None -> readCustom(ctx, t, j, path)
+  | TVariable(_), _ -> Error(parseErrorOf(ctx, "UnsupportedType", [ rtType(ctx, t) ]))
+  | TFn(_, _), _ -> Error(parseErrorOf(ctx, "UnsupportedType", [ rtType(ctx, t) ]))
+  | TBytes, _ -> Error(parseErrorOf(ctx, "UnsupportedType", [ rtType(ctx, t) ]))
+  | TStream(_), _ -> Error(parseErrorOf(ctx, "UnsupportedType", [ rtType(ctx, t) ]))
   | _, JNumber(lexeme) ->
     match intOfLexeme(t, lexeme) with
     | Some(v) -> Ok(v)
@@ -982,23 +1043,39 @@ let read(ctx: Ctx, t: TypeRef, j: Node, path: Path): P =
   | _, _ -> cantMatch(ctx, t, j, path)
 
 
+/// An `Option` that isn't a record field: `null` is `None` and any other value is the `Some`.
+/// Where the inner type can write `null` itself, only the tagged form is read.
 let readOption(ctx: Ctx, t: TypeRef, inner: TypeRef, j: Node, path: Path): P =
+  if writesNull(ctx, inner) then
+    readDeclared(ctx, unalias(ctx, t), j, path)
+  else
+    match j with
+    | JNull -> Ok(Eval.none(ctx))
+    | _ -> someOrTagged(ctx, t, inner, j, path)
+
+
+/// A present `Option` record field: `null` is `None`, or `Some` of the inner type's `null`
+/// where it has one, and any other value is the `Some`.
+let readOptionField(ctx: Ctx, t: TypeRef, inner: TypeRef, j: Node, path: Path): P =
   match j with
   | JNull ->
     if writesNull(ctx, inner) then
-      cantMatch(ctx, t, j, path)
+      read(ctx, inner, j, path) |> Stdlib.Result.map(fun v -> Eval.some(ctx, v))
     else
       Ok(Eval.none(ctx))
-  | JObject([("None", JArray([]))]) -> Ok(Eval.none(ctx))
-  | JObject([("Some", JArray([x]))]) ->
-    match read(ctx, inner, x, path) with
-    | Ok(v) -> Ok(Eval.some(ctx, v))
-    | Error(_) ->
-      if writesNull(ctx, inner) then
-        cantMatch(ctx, t, j, path)
-      else
-        read(ctx, inner, j, path) |> Stdlib.Result.map(fun v -> Eval.some(ctx, v))
-  | _ -> read(ctx, inner, j, path) |> Stdlib.Result.map(fun v -> Eval.some(ctx, v))
+  | _ -> someOrTagged(ctx, t, inner, j, path)
+
+
+/// <param j> as the `Some`, or else the tagged form: a record with a field named `Some` reads
+/// as that record.
+let someOrTagged(ctx: Ctx, t: TypeRef, inner: TypeRef, j: Node, path: Path): P =
+  match read(ctx, inner, j, path) with
+  | Ok(v) -> Ok(Eval.some(ctx, v))
+  | Error(e) ->
+    match j with
+    | JObject([("Some", _)]) -> readDeclared(ctx, unalias(ctx, t), j, path)
+    | JObject([("None", _)]) -> readDeclared(ctx, unalias(ctx, t), j, path)
+    | _ -> Error(e)
 
 
 /// The `fromJson` fn of the FromJson impl for the type with hash <param h>.
@@ -1088,46 +1165,85 @@ let readDeclared(ctx: Ctx, t: TypeRef, j: Node, path: Path): P =
         | Ok(d) ->
           let ft = Types.substitute(bindings, f.typ)
           let fieldPath = [ part(ctx, "Field", [ Dval.DString(f.name) ]), ...path ]
-          match Stdlib.List.findFirst(fields, fun((k, _)) -> k == f.name) with
-          | Some((_, x)) ->
-            read(ctx, ft, x, fieldPath) |> Stdlib.Result.map(fun v -> Stdlib.Dict.set(d, f.name, v))
-          | None ->
-            match optionOf(ctx, ft, Dval.DUnit) with
-            | Some(_) -> Ok(Stdlib.Dict.set(d, f.name, Eval.none(ctx)))
-            | None ->
+          let found = Stdlib.List.filter(fields, fun((k, _)) -> k == f.name)
+          let value =
+            match found, optionOf(ctx, ft, Dval.DUnit) with
+            | [], Some(_) -> Ok(Eval.none(ctx))
+            | [], None ->
+              Error(parseErrorOf(ctx, "RecordMissingField", [ Dval.DString(f.name), Dval.DList(path) ]))
+            | [(_, x)], Some(inner) -> readOptionField(ctx, ft, inner, x, fieldPath)
+            | [(_, x)], None -> read(ctx, ft, x, fieldPath)
+            | _ ->
               Error(
-                parseErrorOf(
-                  ctx,
-                  "RecordMissingField",
-                  [ Dval.DString(f.name), Dval.DList(path) ])))
+                parseErrorOf(ctx, "RecordDuplicateField", [ Dval.DString(f.name), Dval.DList(path) ]))
+
+          value |> Stdlib.Result.map(fun v -> Stdlib.Dict.set(d, f.name, v)))
       |> Stdlib.Result.map(fun d -> Dval.DRecord(h, d))
     | _ -> cantMatch(ctx, t, j, path)
   | Some((h, Enum(cases), bindings)) ->
     match j with
-    | JObject([(caseName, JArray(args))]) ->
+    | JObject([(caseName, x)]) ->
       match Stdlib.List.findFirst(cases, fun c -> c.name == caseName) with
       | Some(c) ->
-        if Stdlib.List.length(c.fields) == Stdlib.List.length(args) then
-          readAll(
-            ctx,
-            indexed(
-              ctx,
-              path,
-              Stdlib.List.zipShortest(
-                Stdlib.List.map(c.fields, fun f -> Types.substitute(bindings, f.typ)),
-                args)),
-            [])
-          |> Stdlib.Result.map(fun vs -> Dval.DEnum(h, caseName, vs))
-        else
-          cantMatch(ctx, t, j, path)
+        let casePath = [ part(ctx, "Field", [ Dval.DString(caseName) ]), ...path ]
+        match x with
+        | JArray(args) -> readCase(ctx, h, c, bindings, args, casePath)
+        | _ -> cantMatch(ctx, t, x, casePath)
       | None ->
         Error(
           parseErrorOf(
             ctx,
             "EnumInvalidCasename",
             [ rtType(ctx, t), Dval.DString(caseName), Dval.DList(path) ]))
+    | JObject([]) -> cantMatch(ctx, t, j, path)
+    | JObject(many) ->
+      Error(
+        parseErrorOf(
+          ctx,
+          "EnumTooManyCases",
+          [ rtType(ctx, t)
+            Dval.DList(Stdlib.List.map(many, fun((k, _)) -> Dval.DString(k)))
+            Dval.DList(path) ]))
     | _ -> cantMatch(ctx, t, j, path)
   | _ -> cantMatch(ctx, t, j, path)
+
+
+/// The fields of enum case <param c>: those both sides have, then a missing or extra one.
+let readCase(
+  ctx: Ctx,
+  h: String,
+  c: LanguageTools.ProgramTypes.TypeDeclaration.EnumCase,
+  bindings: Dict<String, TypeRef>,
+  args: List<Node>,
+  casePath: Path)
+  : P =
+  let expected = Stdlib.List.length(c.fields)
+  let actual = Stdlib.List.length(args)
+  let types = Stdlib.List.map(c.fields, fun f -> Types.substitute(bindings, f.typ))
+  match readAll(ctx, indexed(ctx, casePath, Stdlib.List.zipShortest(types, args)), []) with
+  | Error(e) -> Error(e)
+  | Ok(vs) ->
+    if expected > actual then
+      match Stdlib.List.getAt(c.fields, actual) with
+      | Some(f) ->
+        Error(
+          parseErrorOf(
+            ctx,
+            "EnumMissingField",
+            [ rtType(ctx, f.typ), Dval.DInt64(actual), Dval.DList(casePath) ]))
+      | None -> Ok(Dval.DEnum(h, c.name, vs))
+    else if expected < actual then
+      match Stdlib.List.getAt(args, expected) with
+      | Some(x) ->
+        Error(
+          parseErrorOf(
+            ctx,
+            "EnumExtraField",
+            [ Dval.DString(nodeText(x))
+              Dval.DList([ part(ctx, "Index", [ Dval.DInt64(expected) ]), ...casePath ]) ]))
+      | None -> Ok(Dval.DEnum(h, c.name, vs))
+    else
+      Ok(Dval.DEnum(h, c.name, vs))
 
 
 /// <param v> shaped as `LanguageTools.RuntimeTypes.Dval`, as far as `SerializeError`'s
