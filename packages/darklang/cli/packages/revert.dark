@@ -1,0 +1,78 @@
+module Darklang.Cli.Packages.Revert
+
+// `dark revert <name> <commit>` puts a name back on the version it held at that commit. Every
+// version stays in the store, so this is one `SetName`, saved the way an edit is: dependents
+// follow, and `dark undo` steps back off it.
+
+/// What `dark fn` and friends call a <param kind> in their output.
+let kindWord(kind: LanguageTools.ProgramTypes.ItemKind): String =
+  match kind with
+  | Fn -> "function"
+  | Type -> "type"
+  | Value -> "value"
+  | Trait -> "trait"
+  | TraitImpl -> "impl"
+  | Test -> "test"
+
+
+let execute(state: AppState, args: List<String>): AppState =
+  match args with
+  | [name, commit] ->
+    let branchId = state.currentBranchId
+    match Location.parseFrom(branchId, state.packageData.currentLocation, name) with
+    | Error(e) ->
+      printErr($"the name to revert: {e}")
+      failed(state)
+    | Ok(location) ->
+      let dotted = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location)
+      match Rename.referenceAt(branchId, location), SCM.Commits.byHashPrefix(commit) with
+      | None, _ ->
+        printErr($"nothing here is named {dotted}.")
+        printHint("`dark ls` lists what is; `dark search <text>` looks wider.")
+        failed(state)
+      | _, None ->
+        printErr($"no commit starts with {commit}.")
+        printHint("`dark commits` lists them.")
+        failed(state)
+      | Some(current), Some(found) ->
+        let currentHash = LanguageTools.ProgramTypes.Reference.hash(current)
+        match SCM.PackageOps.bindingAsOfCommit(location, found.hash) with
+        | None ->
+          printErr($"{dotted} held nothing at {commit}.")
+          printHint("`dark commits` lists the commits; `dark show <commit>` what one changed.")
+          failed(state)
+        | Some(old) when old == LanguageTools.ProgramTypes.hashToString(currentHash) ->
+          printOk($"{dotted} already holds what it held at {commit} -- nothing to do.")
+          state
+        | Some(old) ->
+          let kind = LanguageTools.ProgramTypes.Reference.kind(current)
+          let hash = LanguageTools.ProgramTypes.Hash.Hash(old)
+          let ops =
+            [ LanguageTools.ProgramTypes.PackageOp.SetName(
+                location,
+                LanguageTools.ProgramTypes.Reference.fromHashAndKind(hash, kind),
+                Some(currentHash)) ]
+
+          saveAuthored(state, location, kind, kindWord(kind), 0, fun _ -> Some((ops, hash, [])))
+  | _ ->
+    printErr("`dark revert` takes a name and a commit.")
+    Stderr.usage("revert <name> <commit>")
+    failed(state)
+
+
+let help(_state: AppState): String =
+  [ "dark revert <name> <commit>"
+    ""
+    "  Puts the name back on the version it held at that commit, or at the latest"
+    "  commit before it that bound it. Saved like an edit: callers follow, `dark"
+    "  undo` steps back off it, and `dark commit` records it."
+    ""
+    "  dark revert Stdlib.List.map 1a2b3c4d" ]
+  |> Stdlib.String.join("\n")
+
+
+let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =
+  match args with
+  | [] -> Nav.complete(state, args)
+  | [_] -> Nav.complete(state, args)
+  | _ -> []

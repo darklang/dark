@@ -55,6 +55,9 @@ type Query =
   /// What the branch sees BENEATH itself -- its ancestors' committed work -- at each name it
   /// recorded a base for; a name bound to nothing there reads hash "".
   | AboveBases of branch : PT.BranchId
+  /// What this name was bound to as of this commit: by the newest op in the commit or one of its
+  /// ancestors; a removal reads hash "".
+  | AtCommit of commit : string * Name
 
 
 /// One answer row. Which fields are filled depends on the query; the rest are ""
@@ -313,6 +316,24 @@ let query (q : Query) : List<Binding> =
           { r with
               originTs = orEmpty read "ts"
               previous = read.stringOrNone "previous" }))
+
+  | AtCommit(commit, n) ->
+    run "WITH RECURSIVE ancestry(h) AS (
+         SELECT @commit
+         UNION
+         SELECT c.parent FROM commits c JOIN ancestry a ON c.hash = a.h WHERE c.parent <> ''
+       )
+       SELECT l.owner, l.modules, l.name, l.item_type, l.item_hash FROM locations l
+       JOIN package_ops p ON p.id = l.op_id
+       WHERE l.owner = @owner AND l.modules = @modules AND l.name = @name
+         AND p.commit_hash IN (SELECT h FROM ancestry)
+       ORDER BY p.origin_ts DESC, p.seq DESC
+       LIMIT 1" (("commit", Sql.string commit) :: nameParams n) (fun read ->
+      nameOnly read
+      |> Option.map (fun r ->
+        { r with
+            itemType = orEmpty read "item_type"
+            hash = orEmpty read "item_hash" }))
 
   | AboveBases b ->
     run

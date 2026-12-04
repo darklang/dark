@@ -1,0 +1,74 @@
+/// `dark revert <name> <commit>`: putting a name back on the version it held at a commit.
+/// The helpers are in `helpers.dark`.
+module Darklang.SCM.Tests.Cli
+
+test revertPutsANameBackOnItsVersionAtACommit = scenario(fun dark ->
+  let first =
+    [ saveNumber(dark, "Tests.Revert.a", "1")
+      save(dark, "Tests.Revert.caller", "(): Int64 = Tests.Revert.a() + 10")
+      commit(dark, "one") ]
+
+  let one = newestCommit(dark)
+  let second =
+    [ saveNumber(dark, "Tests.Revert.a", "2")
+      commit(dark, "two")
+      saveNumber(dark, "Tests.Revert.a", "3")
+      commit(dark, "three")
+      evals(
+        dark,
+        "Tests.Revert.caller()",
+        "13",
+        "the caller follows the newest version") ]
+
+  let short = Stdlib.String.first(one, 8)
+  let third =
+    [ says(
+        dark,
+        [ "revert", "Tests.Revert.a", short ],
+        "back to an earlier version",
+        "a revert is reported like a save that went back")
+
+      evals(
+        dark,
+        "Tests.Revert.a()",
+        "1",
+        "the name holds the version from that commit")
+
+      evals(dark, "Tests.Revert.caller()", "11", "and its caller follows it")
+      says(
+        dark,
+        [ "revert", "Tests.Revert.a", short ],
+        "nothing to do",
+        "reverting again changes nothing")
+
+      refuses(
+        dark,
+        [ "revert", "Tests.Revert.nope", short ],
+        "nothing here is named",
+        "a name that holds nothing is refused")
+
+      refuses(
+        dark,
+        [ "revert", "Tests.Revert.a", "ffffffffffff" ],
+        "no commit starts with",
+        "an unknown commit is refused")
+
+      run(dark, [ "undo", "Tests.Revert.a" ])
+      evals(dark, "Tests.Revert.a()", "3", "undo steps back off a revert") ]
+
+  Stdlib.List.flatten([ first, second, third ]))
+
+
+test revertRefusesANameThatHeldNothingAtTheCommit = scenario(fun dark ->
+  let first = [ saveNumber(dark, "Tests.Revert.x", "1"), commit(dark, "one") ]
+  let one = newestCommit(dark)
+  let second =
+    [ saveNumber(dark, "Tests.Revert.y", "2")
+      commit(dark, "two")
+      refuses(
+        dark,
+        [ "revert", "Tests.Revert.y", one ],
+        "held nothing at",
+        "a name added after the commit has nothing to go back to") ]
+
+  Stdlib.List.concat(first, second))

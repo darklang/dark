@@ -159,6 +159,8 @@ module Registry =
 
   let acceptsGrep(): Accepts.Accepts = Accepts.between(2, 2, [])
 
+  let acceptsRevert(): Accepts.Accepts = Accepts.between(2, 2, [])
+
   let acceptsHash(): Accepts.Accepts = Accepts.between(1, 1, [ "--long", "--full" ])
 
   let acceptsStatus(): Accepts.Accepts = Accepts.flagsOnly([ "--json" ])
@@ -720,6 +722,15 @@ module Registry =
         Packages.Rename.complete)
 
       (
+        "revert",
+        "Put a name back on the version it held at a commit",
+        [],
+        acceptsRevert,
+        Packages.Revert.execute,
+        Packages.Revert.help,
+        Packages.Revert.complete)
+
+      (
         "hash",
         "Show hash of a package item",
         [],
@@ -1214,6 +1225,7 @@ module Registry =
           "edit"
           "rename"
           "format"
+          "revert"
           "deprecate"
           "delete"
           "undeprecate" ])

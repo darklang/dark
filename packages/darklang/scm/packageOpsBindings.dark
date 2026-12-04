@@ -200,6 +200,22 @@ let liveBindingsFor(
     |> Stdlib.Dict.fromEntries
 
 
+/// The hash <param loc> held as of the commit <param commitHash>, that commit included; None when it
+/// held nothing then.
+let bindingAsOfCommit(
+  loc: LanguageTools.ProgramTypes.PackageLocation,
+  commitHash: String)
+  : Option<String> =
+  Bindings.query(
+    Bindings.BindingFilter.AtCommit(
+      commitHash,
+      loc.owner,
+      Stdlib.String.join(loc.modules, "."),
+      loc.name))
+  |> Stdlib.List.head
+  |> Stdlib.Option.andThen(fun row -> if row.hash == "" then None else Some(row.hash))
+
+
 /// <fn liveBindingFor> on the branch this process stands on.
 let liveBindingAt(loc: LanguageTools.ProgramTypes.PackageLocation): Option<Conflicts.Binding> =
   liveBindingFor(currentBranch(), loc)
