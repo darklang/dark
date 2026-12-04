@@ -258,7 +258,7 @@ from the first state that asks for it. No environment variable shadows it.
 ## Entry points
 
 - `Cli.fs` `main`: the entry function is the root process of a fresh scheduler
-  that traces on the main thread until it finishes. (`DARK_SCHEDULER=off`, in
+  that traces on the main thread until it finishes. (`dark --no-scheduler`, in
   `Cli.fs`, runs the function as a plain unscheduled `execute`; a bisect
   switch for whoever is asking whether an oddity is the scheduler's, not a
   setting.)
@@ -528,10 +528,9 @@ ask for it.
 `exec.spreadCrossover <instructions>` (0 spreads anything with two elements
 left) and `exec.spreadMinChunk`, beside the other `exec.*` settings. And
 `exec.spreadPredict on`, which makes a map skip code known to reach an effect
-instead of trying it and falling back. And `DARK_SPREAD_REPORT=1`, a
-diagnostic switch like `DARK_SCHEDULER`, which prints at exit how many spreads
-ran, fell back, and were predicted each way: the way to tell a run that spread
-from one that matched serial without spreading.
+instead of trying it and falling back. Under telemetry, a `spread` event at exit
+says how many spreads ran, fell back, and were predicted each way: the way to
+tell a run that spread from one that matched serial without spreading.
 `scripts/perf/workloads/probes/spread.dark` is the grid the defaults came
 from.
 
@@ -1202,7 +1201,7 @@ rest of this file is what the system does; this section is how to move around in
   Processes pane in `cli/workbench/views-misc.dark` paints the same rows).
 - `Cli/Cli.fs`: `main` through the scheduler,
   `workerCount`/`installPolicy`, `installStoreVersionSource`, the Ctrl-C
-  suspend, `DARK_SCHEDULER=off`.
+  suspend, `--no-scheduler`.
 
 Where live meets the scheduler, for whoever changes one side and has to walk the other:
 `Stdlib.Host.await` and its `EventSpec`/`Event` types (`stdlib/hostAwait.dark`), the host
@@ -1213,7 +1212,7 @@ test harness's `loopDriver`/`stepOn`/`pushKey`/`pushTick` over `Scheduler.PushEv
 `cli/ps.dark` and the workbench's Processes pane over `Exec.list`/`inspect`/`cancel`; live
 values (`noteValue` and `storeExprResult` in `Interpreter.fs`, `DebugSymbols` in
 `RuntimeTypes.fs`, `Tracing.createViewTracer`); and `Cli/Cli.fs`, where main-through-the-scheduler sits beside
-`DARK_SCHEDULER=off`.
+`--no-scheduler`.
 
 ### Rules that bite
 

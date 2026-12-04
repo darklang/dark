@@ -186,6 +186,8 @@ let execute
   (noSpread : bool)
   /// `--test-worker <hash>`: the package test runner's worker fn (`LibDB.TestProcess`).
   (testWorker : Option<string>)
+  /// `--no-scheduler`.
+  (noScheduler : bool)
   (args : List<string>)
   : Task<RT.ExecutionResult> =
   task {
@@ -240,29 +242,28 @@ let execute
               (Map.tryFind "trace.maxMb" settings) }
     // The CLI's top level is a process: the scheduler runs on this thread until it finishes,
     // stepping whatever else gets spawned meanwhile (a script under `eval`, an `apps` daemon).
-    // `DARK_SCHEDULER=off` is a bisect switch back to a plain run, for finding out whether an
+    // `--no-scheduler` is a bisect switch back to a plain run, for finding out whether an
     // oddity is the scheduler's; not a setting, not documented for users.
-    if System.Environment.GetEnvironmentVariable "DARK_SCHEDULER" = "off" then
+    if noScheduler then
       let! result = Exe.executeFunction (tracedUnder Map.empty) fnName [] args
       return result
     else
       installStoreVersionSource ()
-      // `DARK_SPREAD_REPORT=1` says at exit how many spreads ran and how many fell back: the way to
-      // tell a run that spread from one that matched serial without spreading. A diagnostic
-      // switch like `DARK_SCHEDULER`, not a setting.
-      if System.Environment.GetEnvironmentVariable "DARK_SPREAD_REPORT" = "1" then
-        // Not `eprintfn`: printf formats by reflection, which the AOT binary does not have.
+      // How many spreads ran and how many fell back, as a telemetry event at exit: the way to
+      // tell a run that spread from one that matched serial without spreading.
+      if Telemetry.isEnabled () then
         let counted = state.spread.counts.Get
         System.AppDomain.CurrentDomain.ProcessExit.Add(fun _ ->
-          System.Console.Error.WriteLine(
-            $"spread: {counted RT.SpreadCount.Spreads} spreads, "
-            + $"{counted RT.SpreadCount.Fallbacks} fell back; predicted "
-            + $"{counted RT.SpreadCount.PredictedPure} pure, "
-            + $"{counted RT.SpreadCount.PredictedImpure} impure, "
-            + $"{counted RT.SpreadCount.PredictedUnknown} unknown, "
-            + $"{counted RT.SpreadCount.PredictionFailures} analyses failed; "
-            + $"{counted RT.SpreadCount.NoChunks} ran serially for want of a worker"
-          ))
+          Telemetry.event
+            "spread"
+            [ "spreads", string (counted RT.SpreadCount.Spreads)
+              "fallbacks", string (counted RT.SpreadCount.Fallbacks)
+              "predictedPure", string (counted RT.SpreadCount.PredictedPure)
+              "predictedImpure", string (counted RT.SpreadCount.PredictedImpure)
+              "predictedUnknown", string (counted RT.SpreadCount.PredictedUnknown)
+              "predictionFailures",
+              string (counted RT.SpreadCount.PredictionFailures)
+              "noChunks", string (counted RT.SpreadCount.NoChunks) ])
       match Map.tryFind "http.maxConnectionsPerHost" settings with
       | Some v ->
         match System.Int32.TryParse v with
@@ -759,6 +760,9 @@ let private runCli (args : string[]) : int =
     // ruling spreading out of a bisect in one step.
     let noSpread = Array.contains "--no-spread" args
 
+    // `--no-scheduler`: run the entry fn as a plain unscheduled `execute` (see `execute`).
+    let noScheduler = Array.contains "--no-scheduler" args
+
     // Which branch this process runs on: `--branch`, then `DARK_BRANCH`, then the stored
     // `current_branch`. The order lives in `LibDB.BranchSelection`, where it has a test; this is where
     // the outcome gets SAID. A name we don't have is created and announced, because a typo would
@@ -824,6 +828,7 @@ let private runCli (args : string[]) : int =
           a <> "--trace"
           && a <> "--no-trace"
           && a <> "--no-spread"
+          && a <> "--no-scheduler"
           && a <> "--no-input"
           && a <> "--no-color"
           && a <> "--json")
@@ -854,6 +859,7 @@ let private runCli (args : string[]) : int =
             traceFlag
             noSpread
             testWorker
+            noScheduler
             (Array.toList args)))
 
     Telemetry.time "cli.consoleWait" [] NonBlockingConsole.wait
