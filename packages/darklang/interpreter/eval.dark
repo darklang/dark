@@ -106,7 +106,7 @@ let bindLet(pat: LetPattern, v: Dval, env: Env): Result<Env, Stop> =
   | LPUnit(_) ->
     match v with
     | DUnit -> Ok(env)
-    | _ -> raise(Fail.letPatternMismatch(v))
+    | _ -> raise(Fail.letPatternMismatch(v, pat))
   | LPTuple(_, first, second, rest) ->
     match v with
     | DTuple(a, b, more) ->
@@ -115,8 +115,8 @@ let bindLet(pat: LetPattern, v: Dval, env: Env): Result<Env, Stop> =
         let env = (bindLet(second, b, env))?
         bindLets(rest, more, env)
       else
-        raise(Fail.letPatternMismatch(v))
-    | _ -> raise(Fail.letPatternMismatch(v))
+        raise(Fail.letPatternMismatch(v, pat))
+    | _ -> raise(Fail.letPatternMismatch(v, pat))
 
 
 let bindLets(pats: List<LetPattern>, vs: List<Dval>, env: Env): Result<Env, Stop> =
@@ -349,11 +349,17 @@ let dictKey(k: Dval): Result<String, Stop> =
 let sameShapes(vs: List<Dval>): Result<Unit, Stop> =
   match vs with
   | [] -> Ok()
-  | [first, ...rest] ->
-    let expected = shapeOf(first)
-    match Stdlib.List.findFirst(rest, fun v -> shapeOf(v) != expected) with
-    | Some(v) -> raise(Fail.mismatchedData(expected, v))
-    | None -> Ok()
+  | [first, ...rest] -> unlikeFirst(first, rest, 1)
+
+
+let unlikeFirst(first: Dval, vs: List<Dval>, i: Int64): Result<Unit, Stop> =
+  match vs with
+  | [] -> Ok()
+  | [v, ...rest] ->
+    if sameType(first, v) then
+      unlikeFirst(first, rest, i + 1)
+    else
+      raise(Fail.mismatchedAt(first, i, v))
 
 
 let hasNaN(v: Dval): Bool =
@@ -405,11 +411,11 @@ let dictAddKey(
     match like with
     | Some((k0, v0)) ->
       if shapeOf(k0) != shapeOf(k) then
-        raise(Fail.mismatchedData(shapeOf(k0), k))
+        raise(Fail.mismatchedKey(k0, k))
       else if
         shapeOf(v0) != shapeOf(v) && Stdlib.Bool.not(Reads.isPromise(v0) || Reads.isPromise(v))
       then
-        raise(Fail.mismatchedData(shapeOf(v0), v))
+        raise(Fail.mismatchedValue(k, v0, v))
       else
         Ok(Stdlib.Dict.set(d, key, (k, v)))
     | None -> Ok(Stdlib.Dict.set(d, key, (k, v)))
@@ -569,7 +575,7 @@ let branch(
     | Some(e) -> eval(ctx, frame, env, e)
     | None -> Dval.DUnit
   | DStop(_) -> c
-  | _ -> stop(Fail.conditionNotBool(c))
+  | _ -> stop(Fail.conditionRequiresBool(c))
 
 
 /// The less frequent cases of <fn eval>, kept apart so neither fn grows too large to compile.
@@ -784,9 +790,11 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
   | MakeEnumChecked(t, caseName, fields) ->
     match evalAll(ctx, frame, env, Stdlib.List.map(fields, fun((_, c)) -> c)) with
     | Ok(vs) ->
-      match Stdlib.List.findFirst(Stdlib.List.zipShortest(fields, vs), fun(((ft, _), v)) ->
-              Stdlib.Bool.not(Types.fitsType(ctx, ft, v))) with
-      | Some(((ft, _), v)) -> stop(Fail.fieldTypeMismatch(t, caseName, Types.unaliased(ctx, ft), v))
+      match Stdlib.List.findFirst(
+              Stdlib.List.indexedMap(Stdlib.List.zipShortest(fields, vs), fun(i, ((ft, _), v)) ->
+                (i, ft, v)),
+              fun((_, ft, v)) -> Stdlib.Bool.not(Types.fitsType(ctx, ft, v))) with
+      | Some((i, ft, v)) -> stop(Fail.enumFieldMismatch(caseName, i, Types.unaliased(ctx, ft), v))
       | None -> Dval.DEnum(t, caseName, vs)
     | Error(s) -> Dval.DStop(s)
   | _ -> stop(Fail.notYet("a case eval handles"))
@@ -1101,9 +1109,9 @@ let unwrap(ctx: Ctx, v: Dval): Dval =
           Dval.DStop(Stop.Return(v))
       | _ -> Dval.DStop(Stop.Return(v))
     else
-      stop(Fail.unwrapNeedsOptionOrResult(v))
+      stop(Fail.unwrapOperand(v))
   | DStop(_) -> v
-  | _ -> stop(Fail.unwrapNeedsOptionOrResult(v))
+  | _ -> stop(Fail.unwrapOperand(v))
 
 
 // -- trait impls the caller chose --
@@ -1850,7 +1858,7 @@ let callTraitMethod(ctx: Ctx, trait_: String, method_: String, args: List<Dval>)
       if method_ == "display" then
         inspectValue(ctx, first)
       else
-        stop(Fail.noImpl(trait_, method_))
+        stop(Fail.missingImpl(trait_, first))
   | [] -> stop(Fail.noImpl(trait_, method_))
 
 
