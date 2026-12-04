@@ -142,11 +142,6 @@ let needsYouCount(p: Picture): Int64 =
 // deletes exactly the rows the dropped ops wrote and re-lists what they superseded. An op this build
 // cannot decode is never deleted: what is skipped for reading must never be dropped for writing.
 
-/// Drop the in-memory package caches, for a caller that knows the store moved under it.
-let invalidateCaches(): Unit =
-  Builtin.scmInvalidateCaches()
-
-
 /// Drop main's draft entirely. Returns how many ops went.
 let discardAll(): Result<Int64, String> =
   PackageOps.discardOn(Branch.mainBranchId, Actions.DiscardWhat.All)

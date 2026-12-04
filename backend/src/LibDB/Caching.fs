@@ -34,6 +34,18 @@ let invalidateAll () : unit =
   for clear in clearActions do
     clear ()
 
+/// What `storeVersion` read last; -1 before the first read.
+let mutable private seenVersion = -1L
+
+/// The store's change counter (`Sqlite.DataVersion`). When it moved since the last read, another
+/// process wrote, so every cache is dropped before the answer goes back. Our own writes drop them
+/// as they fold.
+let storeVersion () : int64 =
+  let now = Sqlite.DataVersion.current ()
+  let before = System.Threading.Interlocked.Exchange(&seenVersion, now)
+  if before <> -1L && before <> now then invalidateAll ()
+  now
+
 /// A lookup can finish after a save clears the cache and put an old answer back.
 /// Check whether the cache was cleared while we were looking up the answer, and again
 /// after adding it. We might remove a newer answer too, but it can be looked up again.

@@ -24,7 +24,8 @@ resolves per request, and why a daemon written as one long-running fn needs a re
 
 ## The signal (how a process learns)
 
-`LibDB.Sqlite.DataVersion.current ()`, `Builtin.storeVersion`, `LanguageTools.Live.version`.
+`LibDB.Sqlite.DataVersion.current ()`, read through `LibDB.Caching.storeVersion` (which drops the
+name caches when it moved), `Builtin.storeVersion`, `LanguageTools.Live.version`.
 
 `PRAGMA data_version` is a per-connection counter that moves when a commit lands
 through any OTHER connection, in this process or another. LibDB opens a pooled
@@ -68,9 +69,9 @@ back on every poll cost 400 ms a poll.
 The watch's next instant and ids come from the rows that poll read, not from the log
 read again, so an op that lands between the two reads is still ahead of the watch.
 
-`poll` drops the name caches (`LibDB.Caching.invalidateAll`, via
-`SCM.Draft.invalidateCaches`) BEFORE reporting a change, so the caller's next name
-lookup sees the store as it is. That is the whole reload.
+Reading the store's version drops the name caches (`LibDB.Caching.storeVersion` calls
+`invalidateAll` when the counter moved), so by the time `poll` reports a change the caller's
+next name lookup sees the store as it is. That is the whole reload.
 
 ## Which caches drop, which survive
 
@@ -196,7 +197,7 @@ fired: `Key(KeyRead)` (the runtime's read: a key, a paste, a burst with its repe
 count), `StoreChanged(Live.Change)`, `Timer`, `ExecDone(id)` (a process finished; ask
 `Exec.await` how). It is `Builtin.hostAwait` (`docs/processes.md`: under the scheduler
 the calling process parks on the event queue, fed by a reader thread, timers and a
-store poll over `LibDB.Sqlite.DataVersion`; outside a scheduler the thread is held,
+store poll over `LibDB.Caching.storeVersion`; outside a scheduler the thread is held,
 polling) plus one thing the runtime cannot do: say which ops landed. The poll posts that
 the store MOVED; `await` describes it with `Live.poll` from the watch the loop passed in,
 and hands back the moved watch with the event (`Awaited { watch; event }`); a move that

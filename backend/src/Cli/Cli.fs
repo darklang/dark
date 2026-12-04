@@ -78,11 +78,10 @@ let state (packageManager : RT.PackageManager) =
 
 
 
-/// The store-change source for the scheduler's poll: `LibDB.Sqlite.DataVersion`, one held
-/// connection per store, since `PRAGMA data_version` answers per connection.
+/// The store-change source for the scheduler's poll: `LibDB.Caching.storeVersion`, which also
+/// drops the package caches when another process wrote.
 let private installStoreVersionSource () : unit =
-  LibExecution.HostEvents.sources.storeVersion <-
-    Some LibDB.Sqlite.DataVersion.current
+  LibExecution.HostEvents.sources.storeVersion <- Some LibDB.Caching.storeVersion
 
 /// The store's startup settings, read in one query (each `Config.get` is a round trip of about
 /// 8 KB, and the allocation gate counts startup): the `exec.*` knobs, the HTTP client's

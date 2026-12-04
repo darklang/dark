@@ -321,28 +321,6 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
 
 
 
-    // Dark edits `locations` directly on the surgical discard path, which is the one place outside the
-    // fold that does. The in-memory caches key on what that table says, so whoever changes it has to say
-    // so; F# does this inline (`Caching.invalidateAll`), and Dark needs the same reach.
-    { name = fn "scmInvalidateCaches" 0
-      typeParams = []
-      parameters = [ Param.make "unit" TUnit "" ]
-      returnType = TUnit
-      description =
-        "Drop the in-memory package caches, after a write that changed `locations` "
-        + "without going through the fold."
-      fn =
-        (function
-        | _, _, _, [| DUnit |] ->
-          LibDB.Caching.invalidateAll ()
-          DUnit
-        | _ -> incorrectArgs ())
-      previewable = Impure
-      callEffects = set [ Effect.Runtime ]
-      deprecated = NotDeprecated }
-
-
-
     ]
 
 

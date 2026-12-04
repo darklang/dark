@@ -19,7 +19,8 @@ module Darklang.LanguageTools.Live
 
 /// The store's change counter as this process sees it. It moves whenever a commit lands through another
 /// connection, in this process or in another one. Only "same as before" or "moved" means anything, and
-/// only within one process; the number itself does not.
+/// only within one process; the number itself does not. When it moved, the host drops its name caches
+/// before answering, so a name resolved after this sees the store as it is.
 let version(): Int64 =
   Builtin.storeVersion()
 
@@ -179,9 +180,9 @@ let dedupeTouched(touched: List<Touched>): List<Touched> =
   touched |> Stdlib.List.uniqueBy(fun t -> (t.location, t.kind))
 
 
-/// When something did land, the name caches are dropped BEFORE the change is reported, so the caller's
-/// next name lookup sees the store as it is. That is the whole reload: nothing else has to happen for a
-/// name resolved after this to answer with the new hash.
+/// The name caches are dropped by <fn version> as soon as it sees the store move, so the caller's next
+/// name lookup sees the store as it is. That is the whole reload: nothing else has to happen for a name
+/// resolved after this to answer with the new hash.
 let poll(w: Watch): (Watch * Option<Change>) =
   let now = version()
   if now == w.version then
@@ -209,7 +210,6 @@ let poll(w: Watch): (Watch * Option<Change>) =
       else
         (next, None)
     else
-      SCM.Draft.invalidateCaches()
       let change =
         if Stdlib.List.length(newIds) >= describeAtMost then
           unknownChange()
@@ -662,10 +662,10 @@ let atRestFailure(hash: ProgramTypes.Hash): Option<AtRestTypeChecker.Report> =
 /// picture, and the error is reported beside it. Nothing is kept between calls: the store's
 /// history is the memory.
 let observe(branchId: Uuid, view: ProgramTypes.PackageLocation): Observation =
-  // "As it is now": the name-keyed caches may hold what a name meant before the last save.
-  // A host learns of a save through `poll`, which drops them; this is the same drop for a
-  // caller that did not wait for the event.
-  SCM.Draft.invalidateCaches()
+  // "As it is now": the name-keyed caches may hold what a name meant before another process's
+  // last save. Reading the store's version drops them if it moved, for a caller that did not wait
+  // for the event.
+  let _ = version()
   let inView(name: String): ProgramTypes.PackageLocation =
     ProgramTypes.PackageLocation
       { owner = view.owner, modules = Stdlib.List.append(view.modules, view.name), name = name }
