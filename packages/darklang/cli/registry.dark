@@ -750,7 +750,7 @@ module Registry =
 
       (
         "discard",
-        "Drop your draft: everything authored since the last commit",
+        "Drop your draft, or with a name, just that item's uncommitted changes",
         [ "reset" ],
         acceptsDiscard,
         Discard.execute,
@@ -1174,40 +1174,42 @@ module Registry =
     summarised + aliasSuffix
 
 
-  // Command groups organized by category, for `dark help`.
-  //
-  // Every registered command belongs to exactly one group. A command in none of them is
-  // swept into an unnamed "Other:" bucket by `getDetailedCommandList`, which reads as a
-  // rendering accident rather than a category. `tests/cli/commandGroups.dark` fails when a newly
-  // registered command is in no group, and when a group names a command that is not.
+  /// Command groups shown in `dark help`. List each registered command exactly once.
+  /// Commands missing from this list appear under "Other".
   let commandGroups(): List<(String * List<String>)> =
     [ (
-        "Packages",
+        "Looking around",
         [ "nav"
           "ls"
-          "view"
           "tree"
+          "view"
           "back"
           "search"
           "grep"
-          "typecheck"
-          "test"
           "find-values"
           "deps"
-          "val"
-          "fn"
+          "impls"
+          "hash"
+          "builtins" ])
+
+      (
+        "Writing code",
+        [ "fn"
           "type"
+          "val"
           "trait"
           "impl"
-          "impls"
           "import"
           "edit"
           "rename"
-          "hash"
+          "format"
           "deprecate"
           "delete"
           "undeprecate" ])
 
+      ("Checking", [ "typecheck", "test" ])
+      ("Running code", [ "eval", "run-script", "compile", "alias", "ps", "traces" ])
+      ("Serving HTTP", [ "serve", "request" ])
       (
         "Changes",
         [ "status"
@@ -1222,15 +1224,9 @@ module Registry =
           "ops" ])
 
       ("Branches", [ "branch", "branches", "switch", "merge", "rebase", "diff", "log", "resolve" ])
-      (
-        "Execution",
-        [ "run-script", "eval", "compile", "alias", "ps", "traces", "serve", "request", "format" ])
-
       ("Installation", [ "install", "update", "uninstall", "version", "install-status" ])
       ("Security", [ "effects", "permissions" ])
-      (
-        "Utilities",
-        [ "clear", "help", "docs", "quit", "builtins", "workbench", "backups", "config" ]) ]
+      ("Utilities", [ "clear", "help", "docs", "quit", "workbench", "backups", "config" ]) ]
 
 
   let formatCommandGroup(

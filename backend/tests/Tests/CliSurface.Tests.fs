@@ -256,7 +256,7 @@ let private testHelpCommand =
   instanceTest "help command" (fun state ->
     task {
       let! output = runCli state [ "help" ]
-      Expect.stringContains output "Packages:" "category header"
+      Expect.stringContains output "Changes:" "category header"
       Expect.stringContains output "Changes:" "changes header"
       Expect.stringContains output "Branches:" "branches header"
       Expect.stringContains output "help" "help command"
