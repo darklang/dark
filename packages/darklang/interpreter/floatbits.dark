@@ -150,24 +150,113 @@ let fusedMultiplyAdd(x: Float64, y: Float64, z: Float64): Float64 =
     let n =
       product * pow2Big(pe - e0) + signed(z < 0.0, Stdlib.BigInt.fromInt64(mz)) * pow2Big(ez - e0)
 
-    if n == 0z then
-      0.0
-    else
-      let a = if n < 0z then 0z - n else n
-      let shift = bitLength(a, 0) - 53
-      let shift = if e0 + shift < -1074 then -1074 - e0 else shift
-      let q =
-        if shift > 0 then
-          let p = pow2Big(shift)
-          let q = a / p
-          let r = a - q * p
-          let half = p / 2z
-          if r > half || (r == half && q % 2z == 1z) then q + 1z else q
-        else
-          a
+    nearest(n, e0)
 
-      let shift = if shift > 0 then shift else 0
-      let magnitude =
-        scale(Stdlib.Int64.toFloat64(Stdlib.BigInt.toInt64(q) |> Stdlib.Option.withDefault(0)), e0 + shift)
 
-      if n < 0z then 0.0 - magnitude else magnitude
+/// The Float64 nearest {{n * 2^e0}}, ties to even.
+let nearest(n: BigInt, e0: Int64): Float64 =
+  if n == 0z then
+    0.0
+  else
+    let a = if n < 0z then 0z - n else n
+    let shift = bitLength(a, 0) - 53
+    let shift = if e0 + shift < -1074 then -1074 - e0 else shift
+    let q =
+      if shift > 0 then
+        let p = pow2Big(shift)
+        let q = a / p
+        let r = a - q * p
+        let half = p / 2z
+        if r > half || (r == half && q % 2z == 1z) then q + 1z else q
+      else
+        a
+
+    let shift = if shift > 0 then shift else 0
+    let magnitude =
+      scale(Stdlib.Int64.toFloat64(Stdlib.BigInt.toInt64(q) |> Stdlib.Option.withDefault(0)), e0 + shift)
+
+    if n < 0z then 0.0 - magnitude else magnitude
+
+
+/// Bits after the point in the fixed-point numbers below: far past Float64's 53, so their
+/// error doesn't reach the rounding.
+let precision(): Int64 = 200
+
+
+/// {{atanh(t)}} for a fixed-point <param t> well inside (-1, 1).
+let atanhFixed(t: BigInt): BigInt =
+  let one = pow2Big(precision())
+  atanhTerms(t, t * t / one, t, 1, one)
+
+
+let atanhTerms(term: BigInt, t2: BigInt, sum: BigInt, k: Int64, one: BigInt): BigInt =
+  let term = term * t2 / one
+  if term == 0z then
+    sum
+  else
+    atanhTerms(term, t2, sum + term / Stdlib.BigInt.fromInt64(2 * k + 1), k + 1, one)
+
+
+let ln2Fixed(): BigInt =
+  2z * atanhFixed(pow2Big(precision()) / 3z)
+
+
+/// {{ln(x)}} in fixed point, for a finite <param x> above 0.
+let lnFixed(x: Float64): BigInt =
+  let (m, e) = parts(x)
+  let mb = Stdlib.BigInt.fromInt64(m)
+  let b = bitLength(mb, 0)
+  // x = f * 2^k with f in [1, 2), and ln(f) = 2 atanh((f - 1) / (f + 1))
+  let one = pow2Big(precision())
+  let f = mb * pow2Big(precision() - b + 1)
+  let k = e + b - 1
+  Stdlib.BigInt.fromInt64(k) * ln2Fixed() + 2z * atanhFixed((f - one) * one / (f + one))
+
+
+let log(x: Float64): Float64 =
+  if x != x || x < 0.0 then
+    Stdlib.Float64.nan
+  else if x == 0.0 then
+    Stdlib.Float64.negativeInfinity
+  else if x - x != 0.0 then
+    x
+  else
+    nearest(lnFixed(x), 0 - precision())
+
+
+let log10(x: Float64): Float64 =
+  if x != x || x < 0.0 then
+    Stdlib.Float64.nan
+  else if x == 0.0 then
+    Stdlib.Float64.negativeInfinity
+  else if x - x != 0.0 then
+    x
+  else
+    nearest(lnFixed(x) * pow2Big(precision()) / lnFixed(10.0), 0 - precision())
+
+
+let exp(x: Float64): Float64 =
+  if x != x then
+    x
+  else if x > 710.0 then
+    Stdlib.Float64.infinity
+  else if x < -746.0 then
+    0.0
+  else if x == 0.0 then
+    1.0
+  else
+    // x = k ln 2 + r with |r| about ln 2 / 2 at most, and exp(x) = exp(r) * 2^k
+    let (m, e) = parts(x)
+    let one = pow2Big(precision())
+    let shift = precision() + e
+    let whole = Stdlib.BigInt.fromInt64(m)
+    let fixed = if shift >= 0 then whole * pow2Big(shift) else whole / pow2Big(0 - shift)
+    let fixed = if x < 0.0 then 0z - fixed else fixed
+    let k = Stdlib.Float64.round(x / 0.6931471805599453)
+    let r = fixed - Stdlib.BigInt.fromInt64(k) * ln2Fixed()
+    nearest(expTerms(one, r, one, 1, one), k - precision())
+
+
+let expTerms(term: BigInt, r: BigInt, sum: BigInt, n: Int64, one: BigInt): BigInt =
+  let term = term * r / one / Stdlib.BigInt.fromInt64(n)
+  if term == 0z then sum else expTerms(term, r, sum + term, n + 1, one)
