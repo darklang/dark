@@ -4,14 +4,20 @@
 /// and passes them in — so any view (the package tree, Changes, History, Docs …) mounts the same list body.
 module Darklang.Stdlib.Cli.UI.ListView
 
+/// The first line `render` shows: the viewport is bottom-anchored, so once the selection passes the
+/// last visible row it scrolls to keep it on screen. A caller with many lines styles only those from
+/// here to `region.rows` further on; the rest are never drawn.
+let firstShown(region: Layout.Region, selected: Int64): Int64 =
+  max(0, selected - region.rows + 1)
+
+
 let render(region: Layout.Region, displayLines: List<String>, selected: Int64): List<Layout.Span> =
   let total = List.length(displayLines)
   if total == 0 then
     []
   else
-    // Bottom-anchored viewport: once the selection passes the last visible row, scroll so it stays on screen.
     let visible = region.rows
-    let scrollOffset = max(0, selected - visible + 1)
+    let scrollOffset = firstShown(region, selected)
 
     // The scrollbar owns the last column when there is one, so a full-width row does not sit under
     // the thumb.

@@ -63,68 +63,73 @@ let renderTreeList(
     // having on both -- `isWip` had one and `isDeprecated` did not.
     let anyWip = Stdlib.Bool.not(Stdlib.List.isEmpty(wipNames))
     let anyDeprecated = Stdlib.Bool.not(Stdlib.List.isEmpty(deprecatedNames))
+    // Only the rows on screen are styled; the others are placeholders that keep the count.
+    let firstShown = Stdlib.Cli.UI.ListView.firstShown(region, state.selected)
     let lines =
       state.items
       |> Stdlib.List.indexedMap(fun(i, item) ->
-        let display = if item.desc == "" then displayOf(item) else fitName(displayOf(item))
-        let fullName = Stdlib.String.join(Stdlib.List.append(modPath, item.name), ".")
-        let isWip = anyWip && Stdlib.List.contains(wipNames, fullName)
-        // A module is uncommitted work's when something under it is: the draft names are full
-        // paths, so "under" is a prefix test.
-        let holdsWip =
-          item.isModule
-          && anyWip
-          && (wipNames |> Stdlib.List.any(fun n -> Stdlib.String.startsWith(n, fullName + ".")))
+        if i < firstShown || i >= firstShown + region.rows then
+          ""
+        else
+          let display = if item.desc == "" then displayOf(item) else fitName(displayOf(item))
+          let fullName = Stdlib.String.join(Stdlib.List.append(modPath, item.name), ".")
+          let isWip = anyWip && Stdlib.List.contains(wipNames, fullName)
+          // A module is uncommitted work's when something under it is: the draft names are full
+          // paths, so "under" is a prefix test.
+          let holdsWip =
+            item.isModule
+            && anyWip
+            && (wipNames |> Stdlib.List.any(fun n -> Stdlib.String.startsWith(n, fullName + ".")))
 
-        let isDeprecated = anyDeprecated && Stdlib.List.contains(deprecatedNames, item.name)
-        let badges =
-          (if isWip then
-             Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.pink, " ●")
-           else
-             "")
-          + (if isDeprecated then
-               Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.yellow, " ⚠")
+          let isDeprecated = anyDeprecated && Stdlib.List.contains(deprecatedNames, item.name)
+          let badges =
+            (if isWip then
+               Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.pink, " ●")
              else
                "")
+            + (if isDeprecated then
+                 Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.yellow, " ⚠")
+               else
+                 "")
 
-        let gap =
-          if item.desc == "" then
-            ""
-          else
-            Stdlib.String.checkedRepeat(
-              " ",
-              Stdlib.max(2, nameCol + 2 - Stdlib.String.displayWidth(display)))
-            |> Stdlib.Result.withDefault("")
-
-        // A description that arrives coloured (a change kind, a diff stat) keeps its colours; a
-        // plain one is dim.
-        let descStyled =
-          if item.desc == "" then
-            ""
-          else if Stdlib.String.contains(item.desc, "\e") then
-            item.desc
-          else
-            Stdlib.Cli.UI.Colors.dimText(item.desc)
-
-        let rest = gap + descStyled + badges
-        if isSectionHeader(item) then
-          // A section label (or a blank spacer), not a row: dim, and never
-          // the cursor (see `selectableRow`).
-          if item.name == "" then "" else "  " + Stdlib.Cli.UI.Colors.dimText(item.name)
-        else if i == state.selected then
-          selectionBar(display, rest, Stdlib.Cli.UI.Focus.fromBool(focused))
-        else
-          // A module holding uncommitted work is grayed rather than bold: not yet part of what
-          // everyone else sees, and the leaf dots inside say exactly what.
-          let name =
-            if holdsWip then
-              Stdlib.Cli.UI.Colors.grayText(display)
-            else if item.isModule then
-              Stdlib.Cli.UI.Colors.boldText(display)
+          let gap =
+            if item.desc == "" then
+              ""
             else
-              display
+              Stdlib.String.checkedRepeat(
+                " ",
+                Stdlib.max(2, nameCol + 2 - Stdlib.String.displayWidth(display)))
+              |> Stdlib.Result.withDefault("")
 
-          "  " + name + rest)
+          // A description that arrives coloured (a change kind, a diff stat) keeps its colours; a
+          // plain one is dim.
+          let descStyled =
+            if item.desc == "" then
+              ""
+            else if Stdlib.String.contains(item.desc, "\e") then
+              item.desc
+            else
+              Stdlib.Cli.UI.Colors.dimText(item.desc)
+
+          let rest = gap + descStyled + badges
+          if isSectionHeader(item) then
+            // A section label (or a blank spacer), not a row: dim, and never
+            // the cursor (see `selectableRow`).
+            if item.name == "" then "" else "  " + Stdlib.Cli.UI.Colors.dimText(item.name)
+          else if i == state.selected then
+            selectionBar(display, rest, Stdlib.Cli.UI.Focus.fromBool(focused))
+          else
+            // A module holding uncommitted work is grayed rather than bold: not yet part of what
+            // everyone else sees, and the leaf dots inside say exactly what.
+            let name =
+              if holdsWip then
+                Stdlib.Cli.UI.Colors.grayText(display)
+              else if item.isModule then
+                Stdlib.Cli.UI.Colors.boldText(display)
+              else
+                display
+
+            "  " + name + rest)
 
     Stdlib.Cli.UI.ListView.render(region, lines, state.selected)
 
