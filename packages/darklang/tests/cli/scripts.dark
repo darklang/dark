@@ -202,6 +202,25 @@ test scriptTestsSeeDeclarationsOnly = Instance.withInstance(fun i ->
         "nothing the run saved is left in the draft") ]))
 
 
+/// A missing standard library name stops script tests. The error says "no test ran".
+test scriptTestWithMissingStdlibNameRunsNothing = Instance.withInstance(fun i ->
+  let path = $"{Instance.home(i)}/missing.dark"
+  let _ =
+    Stdlib.Cli.File.writeText(
+      path,
+      "test t =\n  Stdlib.Nope.x(1) |> Stdlib.Test.equal(1)\n")
+
+  let (code, out) = Instance.ran(i, [ "test", "run", path ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 1, $"refused: {out}")
+      Instance.says(
+        out,
+        "error: Not in the standard library, so no test ran",
+        "says no test ran")
+
+      Instance.doesNotSay(out, "nothing was saved", "not a save") ]))
+
+
 /// A script test that reaches a top-level `let` through a function below it, directly or through
 /// a chain of them, or calls a function below the `let` at all, is refused before any test or
 /// statement runs.

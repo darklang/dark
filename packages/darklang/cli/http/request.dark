@@ -175,12 +175,17 @@ let execute(state: AppState, args: List<String>): AppState =
             state
           | Error(err) ->
             let message =
-              ExecutionError.formatForTerminal(state.accountID, state.currentBranchId, err)
+              ExecutionError.formatForTerminal(
+                state.accountID,
+                state.currentBranchId,
+                "request",
+                err)
 
             let lines =
               ExecutionError.whereLines(state.currentBranchId, err, ExecutionError.Entry.Call)
 
-            printErr(Stdlib.String.join(Stdlib.List.prepend(lines, message), "\n"))
+            // Print the formatted message directly to preserve its error prefix.
+            Stdlib.printErrorLine(Stdlib.String.join(Stdlib.List.prepend(lines, message), "\n"))
             failed(state)
   | None, _ ->
     Stdlib.List.iter(usageLines(), fun line -> Stdlib.printErrorLine(line))

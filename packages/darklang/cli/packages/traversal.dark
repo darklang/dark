@@ -423,3 +423,28 @@ let traverse(
     match hint with
     | "" -> Error(e)
     | hint -> Error(e + "." + hint)
+
+
+/// Return the type when <param location> is a module with a type at the same path.
+///
+/// An impl such as `Box.Display` can make `Box` resolve to a module. `view --raw` and `edit`
+/// use this to select the type.
+let preferType(branchId: Uuid, location: PackageLocation): PackageLocation =
+  match location with
+  | Module(path) ->
+    match path, Stdlib.List.last(path) with
+    | [owner, _, ...], Some(name) ->
+      let modules =
+        path
+        |> Stdlib.List.drop(1)
+        |> Stdlib.List.dropLast
+
+      let results = Query.searchExactMatch(branchId, Stdlib.List.prepend(modules, owner), name)
+      if Stdlib.List.isEmpty(results.types) then
+        location
+      else
+        PackageLocation.Type(
+          LanguageTools.ProgramTypes.PackageLocation
+            { owner = owner, modules = modules, name = name })
+    | _ -> location
+  | _ -> location

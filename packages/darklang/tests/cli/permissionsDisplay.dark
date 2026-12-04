@@ -126,12 +126,18 @@ module Denials =
     "Stdlib.Cli.File.readText(Stdlib.String.reverse(\"txt.terces/deined/\"))"
 
 
-  val packageRemedy =
-    "permission denied:\n  reading `/denied/secret.txt` is not allowed.\n\n`Tests.Denied.readAt` has no remembered approval. Remember this access:\n  dark permissions approve Tests.Denied.readAt \"file read '/denied/secret.txt'\"\n\nFor one run:\n  dark run --allow \"file read '/denied/secret.txt'\" …\n\nFor everything in its folder:\n  dark run --allow \"file read '/denied'\" …"
+  let packageRemedy(command: String): String =
+    "permission denied:\n  reading `/denied/secret.txt` is not allowed.\n\n`Tests.Denied.readAt` has no remembered approval. Remember this access:\n  dark permissions approve --for Tests.Denied.readAt \"file read '/denied/secret.txt'\"\n\nFor one run:\n  dark "
+    + command
+    + " --allow \"file read '/denied/secret.txt'\" …\n\nFor everything in its folder:\n  dark "
+    + command
+    + " --allow \"file read '/denied'\" …"
 
 
-  val instanceRemedy =
-    "permission denied by instance policy:\n  reading `/denied/secret.txt` is not allowed.\n\nTo allow:\n  dark permissions allow file read '/denied/secret.txt'\n\nFor everything in its folder:\n  dark permissions allow file read '/denied'\n\nPreview a policy for working in that folder:\n  dark permissions profile read-only '/denied'\n  This replaces the whole instance policy; add --yes to apply it.\n\nAgents:\n  Submit the exact allow command through your runner's approval flow.\n  The current approval mode applies.\n  After it succeeds, retry only if earlier side effects will not be repeated."
+  let instanceRemedy(command: String): String =
+    "permission denied by instance policy:\n  reading `/denied/secret.txt` is not allowed.\n\nTo allow:\n  dark permissions allow file read '/denied/secret.txt'\n\nFor one run only:\n  dark "
+    + command
+    + " --allow \"file read '/denied/secret.txt'\" …\n\nFor everything in its folder:\n  dark permissions allow file read '/denied'\n\nPreview a policy for working in that folder:\n  dark permissions profile read-only '/denied'\n  This replaces the whole instance policy; add --yes to apply it.\n\nAgents:\n  Submit the exact allow command through your runner's approval flow.\n  The current approval mode applies.\n  After it succeeds, retry only if earlier side effects will not be repeated."
 
 
   // A package fn's denial names the fn and the command that approves it, and leaves
@@ -151,10 +157,10 @@ module Denials =
       [ saved |> Stdlib.Test.equal(0)
 
         deny(i, [ "eval", call ])
-        |> Stdlib.Test.equal((1, "error: " + packageRemedy))
+        |> Stdlib.Test.equal((1, "error: " + packageRemedy("eval")))
 
         runScript(i, $"Stdlib.printLine({call})")
-        |> Stdlib.Test.equal((1, "error: " + packageRemedy)) ]))
+        |> Stdlib.Test.equal((1, "error: " + packageRemedy("run"))) ]))
 
 
   // A function that reads one file and writes another is offered read and write together,
@@ -188,12 +194,12 @@ module Denials =
       [ saved |> Stdlib.Test.equal(0)
         Instance.says(
           out,
-          $"Remember this access:\n  dark permissions approve Tests.Copy.copy {both}",
+          $"Remember this access:\n  dark permissions approve --for Tests.Copy.copy {both}",
           "remembering covers both")
 
         Instance.says(
           out,
-          $"It reads and writes files. For one run, both in that folder:\n  dark run --allow {both}",
+          $"It reads and writes files. For one run, both in that folder:\n  dark eval --allow {both}",
           "and so does one run")
 
         Instance.doesNotSay(
@@ -213,7 +219,43 @@ module Denials =
     Instance.withInstance(fun i ->
       Stdlib.Test.all(
         [ deny(i, [ "eval", readAtRuntime ])
-          |> Stdlib.Test.equal((1, "error: " + instanceRemedy))
+          |> Stdlib.Test.equal((1, "error: " + instanceRemedy("eval")))
 
           runScript(i, $"let _ = {readAtRuntime}\n()")
-          |> Stdlib.Test.equal((1, "error: " + instanceRemedy)) ]))
+          |> Stdlib.Test.equal((1, "error: " + instanceRemedy("run"))) ]))
+
+
+/// A denied request suggests retrying with `dark request --allow`.
+test aRequestDenialNamesRequest = Instance.withInstance(fun i ->
+  let _ =
+    Instance.ran(
+      i,
+      [ "fn"
+        "Tests.DeniedRequest.router"
+        "(req: Stdlib.Http.Request): Stdlib.Http.Response = match Stdlib.Cli.File.readText(\"/denied/r.txt\") with | Ok(s) -> Stdlib.Http.responseWithText(200, s) | Error(_) -> Stdlib.Http.responseWithText(500, \"x\")" ])
+
+  let (code, out) =
+    Instance.ran(i, [ "request", "Tests.DeniedRequest.router", "GET", "/" ])
+
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 1, "the request is denied")
+      Instance.says(
+        out,
+        "dark request --allow",
+        "the suggestion uses the command that ran")
+
+      Stdlib.Test.expect(
+        Stdlib.Bool.not(Stdlib.String.contains(out, "dark run --allow")),
+        "and not `dark run`")
+
+      Instance.says(
+        out,
+        "dark permissions approve --for Tests.DeniedRequest.router",
+        "and the current approve form")
+
+      Instance.says(
+        out,
+        "error: permission denied",
+        "the denial has its marker")
+
+      Instance.doesNotSay(out, "error: error:", "once") ]))

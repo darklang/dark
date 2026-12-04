@@ -412,9 +412,12 @@ let nearbyNames(branchId: Uuid, home: List<String>, originalName: List<String>):
   | _ -> []
 
 
+/// <param outcome> completes "Not in the standard library, so ...".
+/// Use "nothing was saved" for a save and "no test ran" for a test run.
 let reportUnresolvedNames(
   branchId: Uuid,
   home: List<String>,
+  outcome: String,
   unresolvedNames:
     List<
       (LanguageTools.Parser.Range * List<String> * LanguageTools.ProgramTypes.NameResolutionError)>)
@@ -467,7 +470,7 @@ let reportUnresolvedNames(
     Stdlib.printErrorLine("")
 
   if Stdlib.List.isEmpty(reservedNames) |> Stdlib.Bool.not then
-    printErr("Not in the standard library, so nothing was saved")
+    printErr($"Not in the standard library, so {outcome}")
     reservedNames
     |> Stdlib.List.iter(fun((range, originalName, _err)) ->
       let lineNum = range.start.row + 1 |> Stdlib.display

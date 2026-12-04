@@ -50,7 +50,7 @@ let rawSource(branchId: Uuid, location: PackageLocation): Result<String, String>
         let where = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)
         Error($"nothing at {where}")
 
-  match location with
+  match Traversal.preferType(branchId, location) with
   | Module(path) -> moduleSource(branchId, path)
   | Type(loc) -> sourceOf(loc)
   | Value(loc) -> sourceOf(loc)

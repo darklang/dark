@@ -167,3 +167,20 @@ test theFlagsGoAnywhere = Instance.withInstance(fun i ->
         pretty.stdout,
         "On branch main",
         "--pretty over DARK_OUTPUT=plain") ]))
+
+
+/// Branch diffs with `--source` include definitions in piped output and in JSON's `source` field.
+test diffSourceReachesAPipe = Instance.withInstance(fun i ->
+  let _ = authored(i)
+  let (code, out, _) = piped(i, [ "diff", "feature", "--source" ])
+  let json = Instance.said(i, [ "diff", "feature", "--source", "--json" ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 0, "the diff answers")
+      Instance.says(
+        out,
+        "x + 1",
+        "plain output carries the branch's definition")
+
+      Instance.says(json, "\"source\":", "the JSON has a source field")
+
+      Instance.says(json, "x + 1", "holding the definition") ]))

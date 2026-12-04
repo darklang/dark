@@ -132,3 +132,36 @@ test refusedValueIsNotAHash = Instance.withInstance(fun i ->
         "the value")
 
       Instance.doesNotSay(audit, "#", "no hash") ]))
+
+
+/// Only doc comment edits increase the comment count when an import reuses stored code.
+test sharedCodeWithOtherParameterNamesIsNotADocEdit =
+  Instance.withInstance(fun i ->
+    let (_, first) =
+      Instance.runWithStdin(
+        i,
+        [ "import", "-", "/Me.Shared.A" ],
+        "let inc(x: Int64): Int64 = x + 7531")
+
+    let (_, second) =
+      Instance.runWithStdin(
+        i,
+        [ "import", "-", "/Me.Shared.B" ],
+        "let inc(n: Int64): Int64 = n + 7531")
+
+    let (_, documented) =
+      Instance.runWithStdin(
+        i,
+        [ "import", "-", "/Me.Shared.B" ],
+        "/// Adds a constant.\nlet inc(n: Int64): Int64 = n + 7531")
+
+    Stdlib.Test.all(
+      [ Instance.says(first, "Defined 1 declaration", "the first name saves")
+        Stdlib.Test.expect(
+          Stdlib.Bool.not(Stdlib.String.contains(second, "doc comment")),
+          "a recorded parameter name is not called a doc comment")
+
+        Instance.says(
+          documented,
+          "Updated 1 doc comment",
+          "a written doc comment still is") ]))

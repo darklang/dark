@@ -251,7 +251,8 @@ let docAt(
     text)
 
 
-/// Author an `UpdateDoc` for every doc that changed, and say whether there was one.
+/// Write an `UpdateDoc` for each changed part and return the parts that were saved.
+/// Return an empty list if nothing changed or the store rejected the update.
 ///
 /// Called once the save has landed on <param hash>. When that hash was already stored, under this
 /// name or another, the ops just authored folded to nothing, so the docs and parameter names written
@@ -265,7 +266,7 @@ let updateDocsThatChanged(
   kind: LanguageTools.ProgramTypes.ItemKind,
   hash: LanguageTools.ProgramTypes.Hash,
   ops: List<LanguageTools.ProgramTypes.PackageOp>)
-  : Bool =
+  : List<LanguageTools.ProgramTypes.DocPart> =
   let current = currentDocs(branchId, location, kind, hash)
   let written = authoredDocs(ops)
   let updates =
@@ -293,11 +294,16 @@ let updateDocsThatChanged(
             LanguageTools.ProgramTypes.PackageOp.UpdateDoc(location, part, text, previous, None)))
 
   if Stdlib.List.isEmpty(updates) then
-    false
+    []
   else
     match SCM.PackageOps.add(branchId, updates) with
-    | Ok(_) -> true
-    | Error(_) -> false
+    | Ok(_) ->
+      updates
+      |> Stdlib.List.filterMap(fun op ->
+        match op with
+        | UpdateDoc(_, part, _, _, _) -> Some(part)
+        | _ -> None)
+    | Error(_) -> []
 
 
 /// What a save did, decided without printing anything: the CLI's authoring commands print from it
@@ -373,7 +379,11 @@ let commitAuthored(
     // Decided here rather than before the save, because this is where the stabilized hash is
     // finally known: the one in hand until now is the parser's placeholder.
     let movedVersion = Stdlib.Bool.not(Stdlib.List.contains(previousHashes, boundHash))
-    let docsChanged = updateDocsThatChanged(branchId, location, kind, boundHash, ops)
+    let docsChanged =
+      updateDocsThatChanged(branchId, location, kind, boundHash, ops)
+      |> Stdlib.List.isEmpty
+      |> Stdlib.Bool.not
+
     let docOnly = isUpdate && Stdlib.Bool.not(movedVersion) && docsChanged
     let sameAs =
       if isUpdate && Stdlib.Bool.not(movedVersion) then
@@ -621,7 +631,13 @@ let saveAuthored(
     // Not `Some(a, b, c)`: that pattern never matches an Option holding a 3-tuple.
     let (ops, hash, unresolvedNames) = converted
     let home = Stdlib.List.prepend(location.modules, location.owner)
-    if Errors.reportUnresolvedNames(state.currentBranchId, home, unresolvedNames) then
+    if
+      Errors.reportUnresolvedNames(
+        state.currentBranchId,
+        home,
+        "nothing was saved",
+        unresolvedNames)
+    then
       failed(state)
     else
       let previouslyDeprecated = deprecatedHashBeforeSave(state.currentBranchId, location, kind)

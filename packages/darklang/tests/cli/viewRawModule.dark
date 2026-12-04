@@ -127,3 +127,26 @@ test badOptionsExitWithTheReasonOnStderr = Instance.withInstance(fun i ->
         Instance.says(mixed.stderr, "Usage: view [path...]", "the help") ])
   | Error(e), _ -> Stdlib.Test.fail(e)
   | _, Error(e) -> Stdlib.Test.fail(e))
+
+
+/// When `Box.Display` makes `Box` resolve to a module, `view --raw` and `edit` select the type.
+test aTypeWithAnImplIsTheType = Instance.withInstance(fun i ->
+  let source =
+    [ "type Box = { n: Int64 }"
+      "impl Stdlib.Display for Box ="
+      "  let display(b: Box): String = \"box\"" ]
+    |> Stdlib.String.join("\n")
+
+  let (_, _) = Instance.runWithStdin(i, [ "import", "-", "/Me.RawBox" ], source)
+  let (rawCode, raw) = Instance.ran(i, [ "view", "Me.RawBox.Box", "--raw" ])
+  let (editCode, edited) =
+    Instance.runWithStdin(
+      i,
+      [ "edit", "Me.RawBox.Box", "--patch", "-" ],
+      "@@\n type Box =\n-  { n: Int64 }\n+  { n: Int64\n+    m: Int64 }\n")
+
+  Stdlib.Test.all(
+    [ Instance.exitedWith(rawCode, 0, "view --raw finds the type")
+      Instance.says(raw, "type Box =", "and prints its declaration")
+      Instance.exitedWith(editCode, 0, "edit takes the type")
+      Instance.says(edited, "Updated Me.RawBox.Box", "and updates it") ]))

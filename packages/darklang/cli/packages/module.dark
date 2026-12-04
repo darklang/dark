@@ -52,7 +52,8 @@ let duplicateDeclarationNames(
   Stdlib.List.unique(duplicates)
 
 
-/// Write the doc comments a save changed without moving any version, and say how many items that was.
+/// Save doc edits on existing versions and count the items with changed doc comments.
+/// Parameter names are also saved as doc parts.
 ///
 /// Docs are not part of the content hash, so a doc-only edit stores nothing new: every item lands on
 /// the hash it already had and the batch folds to nothing. It has to be said with an `UpdateDoc`, as
@@ -80,17 +81,19 @@ let landDocEdits(branchId: Uuid, ops: List<LanguageTools.ProgramTypes.PackageOp>
       | Some(add) ->
         match Rename.referenceAt(branchId, location) with
         | Some(bound) ->
-          if
+          let docParts =
             updateDocsThatChanged(
               branchId,
               location,
               LanguageTools.ProgramTypes.Reference.kind(reference),
               LanguageTools.ProgramTypes.Reference.hash(bound),
               [ add ])
-          then
-            Some(location.name)
-          else
-            None
+            |> Stdlib.List.filter(fun part ->
+              match part with
+              | ParameterName(_) -> false
+              | _ -> true)
+
+          if Stdlib.List.isEmpty(docParts) then None else Some(location.name)
         | None -> None
       | None -> None
     | _ -> None)
@@ -278,7 +281,9 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
         let (ops, unresolvedNames) = LanguageTools.Parser.Parse.moduleToPackageOps(ctx, rootModule)
         let updates = Propagate.updatedItems(branchId, ops)
         let home = Stdlib.List.prepend(baseLocation.modules, baseLocation.owner)
-        let refused = Errors.reportUnresolvedNames(branchId, home, unresolvedNames)
+        let refused =
+          Errors.reportUnresolvedNames(branchId, home, "nothing was saved", unresolvedNames)
+
         if bundled && Stdlib.Bool.not(Stdlib.List.isEmpty(unresolvedNames)) then
           failed(state)
         else if refused then
