@@ -71,6 +71,7 @@ against everything it reaches, so the counts overlap; `--json` gives the whole r
 ```text
 dark compile <fn>                         build it, kept in dark's build cache; stdout is its path
 dark compile <fn> -o <file>               and write it to <file>
+dark compile <fn> --profile               each run writes a `dark profile` file to rundir/profiles
 dark compile --run <expression>           compile, run, print what it prints
 dark compile --check [--json] <fn>...     does each fn compile
 dark compile --check [--json] [<module>]  how many of its fns compile, and what blocks the rest
@@ -117,7 +118,7 @@ its answer for each fn there too, by the fn's hash.
 `Darklang.Compiler.Darkc` holds every flag `dark compile` passes to darkc:
 
 ```text
-darkc --cache-dir D --package-server URL -q --json --entry <fn hash> -o <file> [--policy <file>] --note <file>
+darkc --cache-dir D --package-server URL -q --json --entry <fn hash> -o <file> [--policy <file>] --note <file> [--profile <dir>]
 darkc --cache-dir D --package-server URL -q --reads <file> -o <file> -e -- <expression>
 ```
 

@@ -21,6 +21,11 @@ refused with their signature.
 `dark compile --run <expression>` compiles an expression, runs it, and prints
 what `dark eval` prints.
 
+`dark compile <fn> --profile` builds one that writes what `dark profile` writes
+each time it runs: a file in the rundir's profiles/, one slice per read of stdin.
+scripts/perf/fnprofile reads it. Names are the compiled ones, so a generic fn
+has its types on the end (List.__map_i64_i64). Linux x86-64 only.
+
 ## What an executable can do
 
 An executable has no store, traces or DB. A fn that reads the package store,

@@ -356,13 +356,20 @@ let keptLine(
   | None -> $"{what} Run it from there, or add -o <file> to write it somewhere else."
 
 
+/// Where a profiled executable writes its profiles: the rundir's profiles/, as `dark profile`.
+let profilesDir(): String =
+  let logs = Telemetry.logDir()
+  (Stdlib.String.stripSuffix(logs, "logs/") |> Stdlib.Option.withDefault(logs)) + "profiles"
+
+
 /// Compile the package fn <param name> to an executable, kept in dark's build cache and copied to
 /// <param output> when there is one. stdout is where it is, and nothing else, so a script can
-/// use it.
+/// use it. With <param profiles>, each run of it writes a `dark profile` file there.
 let executable(
   accountID: Option<Uuid>,
   name: String,
   output: Option<String>,
+  profiles: Option<String>,
   verbosity: Int64)
   : Result<Stdlib.Cli.Process.Output, String> =
   let started = Telemetry.now()
@@ -381,11 +388,19 @@ let executable(
           |> Stdlib.Option.map(fun((_, text)) -> text)
           |> Stdlib.Option.withDefault("")
 
-        let parts = executableParts(found.hash, access)
+        let parts =
+          match profiles with
+          | Some(dir) -> Stdlib.List.append(executableParts(found.hash, access), "profile " + dir)
+          | None -> executableParts(found.hash, access)
+
         let policyLine =
           if access == "" then "none" else Stdlib.String.replaceAll(access, "\n", " ")
 
-        let what = [ $"entry {name} {hash}", $"policy {policyLine}" ]
+        let what =
+          match profiles with
+          | Some(dir) -> [ $"entry {name} {hash}", $"policy {policyLine}", $"profile {dir}" ]
+          | None -> [ $"entry {name} {hash}", $"policy {policyLine}" ]
+
         let label =
           Stdlib.String.split(name, ".")
           |> Stdlib.List.last
@@ -394,7 +409,7 @@ let executable(
         Compiler.Builds.keep(label, parts, what, fun target ->
           Compiler.Builds.withNote(target, what, fun note ->
             withServer(
-              Compiler.Darkc.Job.Executable(found.hash, target, policy, Some(note)),
+              Compiler.Darkc.Job.Executable(found.hash, target, policy, Some(note), profiles),
               verbosity)))
         |> Stdlib.Result.andThen(fun built ->
           match built with
@@ -1124,7 +1139,7 @@ let check(names: List<String>, json: Bool): Stdlib.Cli.Process.Output =
 /// What the command line asks for, once the verbosity flags are taken out.
 type Request =
   /// <param output> is where to copy it, besides dark's build cache
-  | Executable(name: String, output: Option<String>)
+  | Executable(name: String, output: Option<String>, profile: Bool)
 
   | Run(expr: String)
 
@@ -1132,7 +1147,7 @@ type Request =
 
 
 val usage =
-  "Usage: compile <fn> [-o <file>] | compile --run <expression> | compile --check [--json] [<fn>... | <module>]"
+  "Usage: compile <fn> [-o <file>] [--profile] | compile --run <expression> | compile --check [--json] [<fn>... | <module>]"
 
 
 let parse(args: List<String>): Result<Request, String> =
@@ -1144,11 +1159,14 @@ let parse(args: List<String>): Result<Request, String> =
       Request.Check(
         Stdlib.List.filter(rest, fun a -> a != "--json"),
         Stdlib.List.contains(rest, "--json")))
-  | [name] when Stdlib.Bool.not(Stdlib.String.startsWith(name, "-")) ->
-    Ok(Request.Executable(name, None))
-  | [name, "-o", output] -> Ok(Request.Executable(name, Some(output)))
-  | ["-o", output, name] -> Ok(Request.Executable(name, Some(output)))
-  | _ -> Error(usage)
+  | _ ->
+    let profile = Stdlib.List.contains(args, "--profile")
+    match Stdlib.List.filter(args, fun a -> a != "--profile") with
+    | [name] when Stdlib.Bool.not(Stdlib.String.startsWith(name, "-")) ->
+      Ok(Request.Executable(name, None, profile))
+    | [name, "-o", output] -> Ok(Request.Executable(name, Some(output), profile))
+    | ["-o", output, name] -> Ok(Request.Executable(name, Some(output), profile))
+    | _ -> Error(usage)
 
 
 let verbosityFlag(arg: String): Option<Int64> =
@@ -1188,7 +1206,9 @@ let execute(state: AppState, args: List<String>): AppState =
     parse(rest)
     |> Stdlib.Result.andThen(fun request ->
       match request with
-      | Executable(name, output) -> executable(state.accountID, name, output, verbosity)
+      | Executable(name, output, profile) ->
+        let profiles = if profile then Some(profilesDir()) else None
+        executable(state.accountID, name, output, profiles, verbosity)
       | Run(expr) -> runExpression(expr, verbosity)
       | Check(names, json) -> Ok(check(names, json)))
 
@@ -1240,6 +1260,7 @@ let help(_state: AppState): String =
     ""
     "Usage: compile <fn>                         build an executable, kept in dark's build cache"
     "       compile <fn> -o <file>               and write it to <file>"
+    "       compile <fn> --profile               each run writes a `dark profile` file"
     "       compile --run <expression>           compile an expression, run it, print what it prints"
     "       compile --check [--json] <fn>...     does each fn compile, and if not, why not"
     "       compile --check [--json] [<module>]  how many of its fns compile, and what holds the"
@@ -1264,6 +1285,7 @@ let help(_state: AppState): String =
     "Example:"
     "  compile Me.Tools.wc"
     "  compile Me.Tools.wc -o bin/wc"
+    "  compile Me.Tools.wc --profile"
     "  compile --run 'Stdlib.English.toOrdinal(22)'"
     "  compile --check Stdlib.English.toOrdinal Stdlib.Decimal.scale"
     "  compile --check Darklang.Cli" ]

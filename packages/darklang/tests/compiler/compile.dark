@@ -193,7 +193,9 @@ let argumentsFor(job: Compiler.Darkc.Job, verbosity: Int64): List<String> =
 
 test anExecutableIsNamedByItsHash =
   let hash = LanguageTools.ProgramTypes.Hash.Hash("abc123")
-  argumentsFor(Compiler.Darkc.Job.Executable(hash, "./echo", None, None), 1)
+  argumentsFor(
+    Compiler.Darkc.Job.Executable(hash, "./echo", None, None, None),
+    1)
   |> Stdlib.List.drop(4)
   |> Stdlib.Test.equal([ "-v", "--json", "--entry", "abc123", "-o", "./echo" ])
 
@@ -205,7 +207,8 @@ test theApprovedAccessAndTheNoteGoToDarkc =
       hash,
       "./cat",
       Some("/p/abc123.json"),
-      Some("/p/note")),
+      Some("/p/note"),
+      Some("/r/profiles")),
     -1)
   |> Stdlib.List.drop(4)
   |> Stdlib.Test.equal(
@@ -218,7 +221,9 @@ test theApprovedAccessAndTheNoteGoToDarkc =
       "--policy"
       "/p/abc123.json"
       "--note"
-      "/p/note" ])
+      "/p/note"
+      "--profile"
+      "/r/profiles" ])
 
 
 test theCacheAndServerAreSaidEveryTime =
@@ -292,8 +297,19 @@ test noOutputKeepsItInTheCacheOnly =
   [ Cli.Compile.parse([ "Me.Tools.wc" ])
     Cli.Compile.parse([ "Me.Tools.wc", "-o", "bin/wc" ]) ]
   |> Stdlib.Test.equal(
-    [ Ok(Cli.Compile.Request.Executable("Me.Tools.wc", None))
-      Ok(Cli.Compile.Request.Executable("Me.Tools.wc", Some("bin/wc"))) ])
+    [ Ok(Cli.Compile.Request.Executable("Me.Tools.wc", None, false))
+      Ok(
+        Cli.Compile.Request.Executable("Me.Tools.wc", Some("bin/wc"), false)) ])
+
+
+test profileGoesAnywhereAfterTheFn =
+  [ Cli.Compile.parse([ "Me.Tools.wc", "--profile" ])
+    Cli.Compile.parse([ "Me.Tools.wc", "--profile", "-o", "bin/wc" ])
+    Cli.Compile.parse([ "--profile" ]) ]
+  |> Stdlib.Test.equal(
+    [ Ok(Cli.Compile.Request.Executable("Me.Tools.wc", None, true))
+      Ok(Cli.Compile.Request.Executable("Me.Tools.wc", Some("bin/wc"), true))
+      Error(Cli.Compile.usage) ])
 
 
 test checkTakesJson =
@@ -547,7 +563,7 @@ let withKeptHello(
     Compiler.Builds.ensureDirectory()
     let _ = Stdlib.Cli.File.writeText(kept, "kept")
     Compiler.Builds.recordAbout(kept, Compiler.Builds.key(parts), [])
-    let result = Cli.Compile.executable(None, name, output, 0)
+    let result = Cli.Compile.executable(None, name, output, None, 0)
     let copied =
       output
       |> Stdlib.Option.andThen(fun file ->
