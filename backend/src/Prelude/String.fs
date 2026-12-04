@@ -41,20 +41,30 @@ let private singleClusters (s : string) (offset : int) (window : int) : int =
   | -1 -> window
   | i -> i - 1
 
-/// The offset `count` clusters on from the boundary `offset`, or `s.Length` if the text runs out
-/// first. Steps over a run of simple chars at once, so a long text with a few accents or dashes
-/// costs a scan rather than a step per char.
-let rec clusterOffset (s : string) (offset : int) (count : int) : int =
+/// The offset `count` clusters on from the boundary `offset`, and how many of them were left
+/// when the text ran out (0 when it didn't). Steps over a run of simple chars at once, so a long
+/// text with a few accents or dashes costs a scan rather than a step per char.
+let rec private clusterWalk
+  (s : string)
+  (offset : int)
+  (count : int)
+  : struct (int * int) =
   if count <= 0 || offset >= s.Length then
-    offset
+    struct (offset, max 0 count)
   else
     // One char past `count`: whether the last one counted joins the next.
     let window = min (s.Length - offset) (count + 1)
     let run = min count (singleClusters s offset window)
     if run > 0 then
-      clusterOffset s (offset + run) (count - run)
+      clusterWalk s (offset + run) (count - run)
     else
-      clusterOffset s (clusterEnd s offset) (count - 1)
+      clusterWalk s (clusterEnd s offset) (count - 1)
+
+/// The offset `count` clusters on from the boundary `offset`, or `s.Length` if the text runs out
+/// first.
+let clusterOffset (s : string) (offset : int) (count : int) : int =
+  let struct (stop, _) = clusterWalk s offset count
+  stop
 
 /// True when the string's extended grapheme clusters are exactly its chars, so a char-wise
 /// operation gives the same answer as the EGC-correct one.
@@ -156,9 +166,7 @@ let private clampToChars (s : string) (i : int64) : int =
 /// The clusters of `s` from index `first` up to `last`, or None unless
 /// `0 <= first <= last <= ` the number of clusters.
 ///
-/// Reads the text only up to the slice's end, plus one char: what comes after can't move it. The
-/// walk stops at `last`, so only a slice that reaches the end of the text counts the clusters to
-/// check it isn't past it.
+/// Reads the text only up to the slice's end, plus one char: what comes after can't move it.
 let sliceEgcs (s : string) (first : int64) (last : int64) : Option<string> =
   // No string has more clusters than chars.
   if first < 0L || last < first || last > int64 s.Length then
@@ -173,9 +181,9 @@ let sliceEgcs (s : string) (first : int64) (last : int64) : Option<string> =
     then
       Some(s.Substring(int first, int (last - first)))
     else
-      let start = clusterOffset s 0 (int first)
-      let stop = clusterOffset s start (int (last - first))
-      if stop = s.Length && int64 (lengthInEgcs s) < last then
+      let struct (start, short) = clusterWalk s 0 (int first)
+      let struct (stop, shortToo) = clusterWalk s start (int (last - first))
+      if short > 0 || shortToo > 0 then
         None
       else
         Some(s.Substring(start, stop - start))
