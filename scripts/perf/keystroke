@@ -11,6 +11,12 @@
 #                                       key the wall time, instructions and allocation, and the
 #                                       fns that took longest. Timing every call slows each key,
 #                                       so read its latency against another --profile run only.
+#   scripts/perf/keystroke --published  the newest published CLI (or PERF_EXE) instead of the Debug build
+#   scripts/perf/keystroke --before $'2\r'   press 2 then Enter first: the keys move between
+#                                         Darklang's modules in the Code view
+#
+# It prints the first frame (start to the last byte of it), the first key, and the median and
+# worst of the rest.
 #
 # The headless half of the same question -- what building the view costs, without a terminal -- is
 # `scripts/perf/workloads/probes/workbench.dark`, which repeats to ~3% and can be profiled. Reach for this
@@ -24,11 +30,25 @@
 #   - Sizes come from `stty_init` before `spawn`; an `stty` after it does nothing here.
 
 set -euo pipefail
+. ./scripts/perf/_common
+CLI=(./scripts/run-cli)
 WRAP=()
-if [[ "${1:-}" == "--profile" ]]; then
-  WRAP=(profile)
-  shift
-fi
+BEFORE=""
+while [[ "${1:-}" == --* ]]; do
+  case "$1" in
+    --profile) WRAP=(profile); shift ;;
+    --published)
+      EXE="$(release_exe)"
+      if [[ -z "$EXE" ]]; then no_release_exe keystroke; exit 1; fi
+      # PERF_EXE names a binary outright, such as the other arm of an A/B, built from other source.
+      [[ -n "${PERF_EXE:-}" ]] || assert_release_exe_fresh "$EXE" keystroke
+      exe_build_tag "$EXE"
+      CLI=("$EXE")
+      shift ;;
+    --before) BEFORE="$2"; shift 2 ;;
+    *) echo "keystroke: unknown flag $1" >&2; exit 1 ;;
+  esac
+done
 COLS=${1:-120}
 ROWS=${2:-40}
-exec expect -f scripts/perf/_keystroke.expect "$COLS" "$ROWS" "${WRAP[@]}"
+exec expect -f scripts/perf/_keystroke.expect "$COLS" "$ROWS" "$BEFORE" "${CLI[@]}" "${WRAP[@]}"

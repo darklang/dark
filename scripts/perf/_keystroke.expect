@@ -2,50 +2,79 @@
 # Driven by scripts/perf/keystroke; see there for what this measures and why.
 log_user 0
 
-proc drain {secs} { set timeout $secs; expect { -re {.+} { exp_continue } timeout {} } }
+# Read and drop output until a second passes with none, for at most `secs`. Multi-line on purpose: a
+# braced list on one line is read as a single pattern, not as patterns.
+proc drain {secs} {
+  set deadline [expr {[clock seconds] + $secs}]
+  set timeout 1
+  expect {
+    -re {.+} { if {[clock seconds] < $deadline} { exp_continue } }
+    timeout  {}
+  }
+}
 
 set cols [lindex $argv 0]
 set rows [lindex $argv 1]
-# "profile" to run the CLI under `dark profile`
-set wrap [lrange $argv 2 end]
+# Keys to press, one at a time, before measuring; "" to measure on Home.
+set before [lindex $argv 2]
+# The CLI to run, then "profile" to run it under `dark profile`
+set cmd [lrange $argv 3 end]
+set wrap [expr {[lindex $cmd end] eq "profile" ? "profile" : ""}]
 set stty_init "rows $rows columns $cols"
 
+# Time from sending to the last byte of the redraw it caused: the redraw is over once a second
+# passes with nothing more.
+proc settle {t0} {
+  set tlast 0
+  set timeout 20
+  expect {
+    -re {.+} { set tlast [clock microseconds]; set timeout 1; exp_continue }
+    eof      {}
+    timeout  {}
+  }
+  if {$tlast == 0} { return -1 }
+  return [expr {$tlast - $t0}]
+}
+
 set timeout 90
-spawn ./scripts/run-cli {*}$wrap
+set t0 [clock microseconds]
+spawn {*}$cmd
 # An eof branch on every expect: without one a CLI that died reads as a run that produced no
 # output, which looks like a slow keypress rather than a broken harness.
 expect {
-  "quit"   {}
+  "quit"   { set tquit [clock microseconds] }
   eof      { puts "the CLI exited during startup"; exit 1 }
   timeout  { puts "the CLI never finished starting"; exit 1 }
 }
-drain 4
+set startup [settle $t0]
+if {$startup < 0} { set startup [expr {$tquit - $t0}] }
+drain 3
+foreach k [split $before ""] {
+  send -- $k
+  drain 3
+}
 
 set samples {}
 for {set i 0} {$i < 12} {incr i} {
   set key [expr {$i % 2 == 0 ? "\033\[B" : "\033\[A"}]
   set t0 [clock microseconds]
-  set tlast 0
   send -- $key
-  set timeout 20
-  expect {
-    -re {.+} { set tlast [clock microseconds]; set timeout 1; exp_continue }
-    eof      { break }
-    timeout  {}
-  }
-  if {$tlast != 0} { lappend samples [expr {$tlast - $t0}] }
+  set took [settle $t0]
+  if {$took >= 0} { lappend samples $took }
 }
 send -- "\003"
 
-set sorted [lsort -integer $samples]
+if {[llength $samples] < 2} { puts "no samples: the CLI never redrew"; exit 1 }
+proc ms {us} { return [format %.0f [expr {$us/1000.0}]] }
+set first [lindex $samples 0]
+set sorted [lsort -integer [lrange $samples 1 end]]
 set c [llength $sorted]
-if {$c == 0} { puts "no samples: the CLI never redrew"; exit 1 }
 set ms {}
-foreach s $sorted { lappend ms [format %.0f [expr {$s/1000.0}]] }
-puts "${cols}x${rows}: median [lindex $ms [expr {$c/2}]] ms  (n=$c, [lindex $ms 0]-[lindex $ms end])"
+foreach s $sorted { lappend ms [ms $s] }
+puts "${cols}x${rows}: first frame [ms $startup] ms  first key [ms $first] ms  then median [lindex $ms [expr {$c/2}]] ms, worst [lindex $ms end] ms  (n=$c, [lindex $ms 0]-[lindex $ms end])"
 
 # Under `dark profile`, the summary it prints as the CLI exits: one slice per key.
-if {[llength $wrap] > 0} {
+if {$wrap ne ""} {
   set timeout 60
   expect {
     -re {profile  [^\r\n]+} {
