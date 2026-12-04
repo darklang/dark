@@ -563,8 +563,8 @@ let viewEntity(branchId: Uuid, location: PackageLocation, tests: Tests): Unit =
   entityRows(branchId, location, tests) |> Stdlib.printLines
 
 
-/// What `view` shows. Source is the default and the only one that works for every kind of item; the
-/// other two are compiler views of a function.
+/// What `view` shows. Source is the default and the only one that works for every kind of item; `Ast`
+/// is a compiler view of a function.
 type ViewMode =
   | Source
 
@@ -577,16 +577,12 @@ type ViewMode =
   /// The ProgramTypes tree the parser built, before compilation.
   | Ast
 
-  /// The register-machine instructions the function actually runs.
-  | Instructions
-
 
 let modeName(mode: ViewMode): String =
   match mode with
   | Source -> "source"
   | Raw -> "--raw"
   | Ast -> "--ast"
-  | Instructions -> "--instructions"
 
 
 // TODO: neither `--raw` nor `--include-tests` has earned its place, and both should be
@@ -620,8 +616,6 @@ let parseArgs(args: List<String>): Result<(List<String> * ViewMode * Bool), Stri
       match flag with
       | "--raw" -> Ok(ViewMode.Raw)
       | "--ast" -> Ok(ViewMode.Ast)
-      | "--instructions" -> Ok(ViewMode.Instructions)
-      | "--instrs" -> Ok(ViewMode.Instructions)
       | other -> Error($"unknown option `{other}`"))
 
   match modeResult with
@@ -635,8 +629,8 @@ let parseArgs(args: List<String>): Result<(List<String> * ViewMode * Bool), Stri
       Ok((paths, mode, includeTests))
 
 
-/// The function at a location, if the location names one. `--ast` and `--instructions` are function-only
-/// views, and saying which kind of thing you actually pointed at beats a bare "not found".
+/// The function at a location, if the location names one. `--ast` is a function-only
+/// view, and saying which kind of thing you actually pointed at beats a bare "not found".
 let fnAt(
   branchId: Uuid,
   location: PackageLocation)
@@ -679,49 +673,6 @@ let astRows(
       $"{indent}{label} {Stdlib.Cli.UI.Colors.dimText(l.detail)}")
 
 
-/// The disassembly, plus any lambdas defined inside it. Lambdas get their own section rather than being
-/// inlined, because `CreateLambda` is otherwise a dead end in the listing.
-let instructionRows(branchId: Uuid, instrs: LanguageTools.RuntimeTypes.Instructions): List<String> =
-  let renderBody(is: LanguageTools.RuntimeTypes.Instructions): List<String> =
-    let opcodeWidth =
-      is.instructions
-      |> Stdlib.List.map(fun i ->
-        Stdlib.String.length(PrettyPrinter.RuntimeTypes.Instructions.opcode(i)))
-      |> Stdlib.List.fold(0, fun(acc, n) -> if n > acc then n else acc)
-
-    is.instructions
-    |> Stdlib.List.indexedMap(fun(index, i) ->
-      let idx = Stdlib.Cli.UI.Colors.dimText(Stdlib.Text.padStartToWidth(Stdlib.display(index), 4))
-      // Width of the widest opcode actually in this body, not a fixed 22. Most functions use short
-      // opcodes, and a fixed column leaves a corridor of blanks between them and their operands.
-      let op =
-        Stdlib.Cli.UI.Colors.command(
-          Stdlib.Text.padEndToWidth(PrettyPrinter.RuntimeTypes.Instructions.opcode(i), opcodeWidth))
-
-      let ops = PrettyPrinter.RuntimeTypes.Instructions.operands(branchId, index, i)
-      $"  {idx}  {op} {ops}")
-
-  let lambdaSections =
-    PrettyPrinter.RuntimeTypes.Instructions.lambdas(instrs)
-    |> Stdlib.List.map(fun l ->
-      let header = PrettyPrinter.RuntimeTypes.Instructions.header(l.instructions)
-      Stdlib.List.flatten(
-        [ [ ""
-            Stdlib.Cli.UI.Colors.hint($"lambda#{Stdlib.display(l.exprId)}")
-            Stdlib.Cli.UI.Colors.dimText($"  {header}")
-            "" ]
-
-          renderBody(l.instructions) ]))
-    |> Stdlib.List.flatten
-
-  Stdlib.List.flatten(
-    [ [ Stdlib.Cli.UI.Colors.dimText($"  {PrettyPrinter.RuntimeTypes.Instructions.header(instrs)}")
-        "" ]
-
-      renderBody(instrs)
-      lambdaSections ])
-
-
 /// Render one of the compiler views of the function at <param location>.
 let viewCompiled(branchId: Uuid, location: PackageLocation, mode: ViewMode): Unit =
   match fnAt(branchId, location) with
@@ -738,10 +689,6 @@ let viewCompiled(branchId: Uuid, location: PackageLocation, mode: ViewMode): Uni
         | _ -> ""
 
       astRows(branchId, shortName, fn) |> Stdlib.printLines
-    | Instructions ->
-      match Builtin.pmFnInstructions(fn.hash) with
-      | Some(instrs) -> instructionRows(branchId, instrs) |> Stdlib.printLines
-      | None -> printErr("No compiled instructions stored for this function.")
     | Source -> viewEntity(branchId, location, Tests.Hide)
     | Raw -> printRaw(branchId, location)
 
@@ -783,7 +730,7 @@ let resolveHashArg(hash: String): Result<PackageLocation, String> =
       $"no live name binds hash {Stdlib.String.first(hash, 8)} -- `dark show {Stdlib.String.first(hash, 8)}` reads it as an op.")
 
 
-// VIEW command - view modules, functions, types, or constants, as source, AST, or instructions
+// VIEW command - view modules, functions, types, or constants, as source or AST
 /// "3 traces went through this", under a function you are looking at or have just edited.
 ///
 /// The one bridge from the package viewer to `dark traces`. Silent when there are none, since a
@@ -892,7 +839,7 @@ let complete(state: AppState, args: List<String>): List<Completion.CompletionIte
   // Complete the path as before, and offer the view flags once something is typed. Flags are filtered
   // out of the path completion so `view List.last --a` completes the flag, not a package path.
   let flagCompletions(partial: String): List<Completion.CompletionItem> =
-    [ "--raw", "--ast", "--instructions", "--include-tests" ]
+    [ "--raw", "--ast", "--include-tests" ]
     |> Stdlib.List.filter(fun name -> Stdlib.String.startsWith(name, partial))
     |> Stdlib.List.map(fun name -> Completion.simple(name))
 
@@ -906,7 +853,7 @@ let complete(state: AppState, args: List<String>): List<Completion.CompletionIte
 
 
 let help(_state: AppState): String =
-  [ "Usage: view [path...] [--include-tests] [--raw | --ast | --instructions]"
+  [ "Usage: view [path...] [--include-tests] [--raw | --ast]"
     "View a function, type, value, trait, implementation, test or module."
     ""
     "With path: View the specified item with syntax highlighting."
@@ -925,8 +872,6 @@ let help(_state: AppState): String =
     "                    its last result for this build. Nothing is run;"
     "                    `dark test run` runs them."
     "  --ast             The ProgramTypes tree the parser built, before compilation."
-    "  --instructions    The register-machine instructions the function actually runs."
-    "                    Aliased as --instrs."
     ""
     "Examples:"
     "  view                            - View current location"
@@ -937,6 +882,5 @@ let help(_state: AppState): String =
     "  view List.head --raw            - Print just the declaration"
     "  view Me.Example --raw > ex.dark - Save a module as a file `dark import` reads"
     "  view Float64.add --include-tests  - Float64.add and the tests that call it"
-    "  view List.last --ast            - View List.last as a syntax tree"
-    "  view List.map --instructions    - Disassemble List.map" ]
+    "  view List.last --ast            - View List.last as a syntax tree" ]
   |> Stdlib.String.join("\n")

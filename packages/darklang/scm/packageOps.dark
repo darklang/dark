@@ -125,9 +125,8 @@ let takeBackFailedValues(
     $"{why}\n{names} is still in your draft, and taking it back out failed: {e}. `dark discard {names}` removes it."
 
 
-/// The values <param ops> binds whose stored form never got a runtime value: what evaluation
-/// failed on. Asked of the store, by the hash each name holds now, because the save restabilizes
-/// and refreshes hashes after the ones in hand.
+/// The values <param ops> binds that do not evaluate. Asked of the store, by the hash each name
+/// holds now, because the save restabilizes and refreshes hashes after the ones in hand.
 let unevaluatedValuesBoundBy(
   branchId: Uuid,
   ops: List<LanguageTools.ProgramTypes.PackageOp>)
@@ -146,10 +145,11 @@ let unevaluatedValuesBoundBy(
     | _ -> None)
 
 
-/// Whether the value at <param hash> has a stored runtime value: false when its evaluation never ran
-/// or failed, and when there is no such value.
+/// Whether the value at <param hash> evaluates: false when its evaluation fails, and when there is no
+/// such value.
 let valueEvaluated(hash: String): Bool =
-  Builtin.pmValueEvaluated(LanguageTools.ProgramTypes.Hash.Hash(hash))
+  LanguageTools.PackageManager.Value.evaluate(LanguageTools.ProgramTypes.Hash.Hash(hash))
+  |> Stdlib.Option.isSome
 
 
 /// Drop the bindings to exactly these (name, hash) pairs from the draft, leaving the name on

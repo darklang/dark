@@ -437,31 +437,6 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       deprecated = NotDeprecated }
 
 
-    // Whether a stored value has its runtime value, so a save can say which values failed to
-    // evaluate without Dark reading `package_values` itself.
-    { name = fn "pmValueEvaluated" 0
-      typeParams = []
-      parameters =
-        [ Param.make
-            "valueHash"
-            (TCustomType(NR.ok (PT2DT.Hash.typeName ()), []))
-            "Hash of the package value" ]
-      returnType = TBool
-      description =
-        "Returns true if the package value at this hash has been evaluated and its result "
-        + "stored. False if its evaluation never ran or failed, or if there is no such value."
-      fn =
-        (function
-        | _, _, _, [| hashDval |] ->
-          let (PT.Hash h) = PT2DT.Hash.fromDT hashDval
-          let evaluated = RTPM.Value.isEvaluated (Hash h)
-          DBool evaluated
-        | _ -> incorrectArgs ())
-      previewable = Impure
-      callEffects = set [ Effect.PackageRead ]
-      deprecated = NotDeprecated }
-
-
     // Every impl of a trait visible on a branch, as dispatch sees them
     { name = fn "pmImplCandidates" 0
       typeParams = []
@@ -782,36 +757,6 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
               pairs results.tests ]
           )
         | _ -> incorrectArgs ()
-      previewable = Impure
-      callEffects = set [ Effect.PackageRead ]
-      deprecated = NotDeprecated }
-
-
-    // Hands the compiled instruction stream to Dark so it can be rendered there
-    // (`PrettyPrinter.RuntimeTypes.instructions`). Data only: no formatting happens in F#, because a
-    // disassembly listing is exactly the kind of thing Dark should own. The PT side needs no equivalent
-    // builtin -- `pmGet` already returns the tree.
-    { name = fn "pmFnInstructions" 0
-      typeParams = []
-      parameters =
-        [ Param.make "hash" (TCustomType(NR.ok (PT2DT.Hash.typeName ()), [])) "" ]
-      returnType =
-        TypeReference.option (
-          TCustomType(NR.ok (RT2DT.Instructions.typeName ()), [])
-        )
-      description =
-        "Returns the register-machine instructions a package function compiles to, "
-        + "or None if there's no such function."
-      fn =
-        (function
-        | exeState, _, _, [| hashDval |] ->
-          let (PT.Hash hashStr) = PT2DT.Hash.fromDT hashDval
-          match exeState.fns.package (Hash hashStr) with
-          | None -> Dval.optionNone (RT2DT.Instructions.knownType ())
-          | Some rtFn ->
-            RT2DT.Instructions.toDT rtFn.body
-            |> Dval.optionSome (RT2DT.Instructions.knownType ())
-        | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = set [ Effect.PackageRead ]
       deprecated = NotDeprecated }

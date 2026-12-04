@@ -79,7 +79,7 @@ module Registry =
 
 
   let acceptsView(): Accepts.Accepts =
-    Accepts.freeText(0, [ "--raw", "--ast", "--instructions", "--instrs", "--include-tests" ])
+    Accepts.freeText(0, [ "--raw", "--ast", "--include-tests" ])
 
 
   let acceptsTree(): Accepts.Accepts =
