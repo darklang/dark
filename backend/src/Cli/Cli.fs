@@ -183,6 +183,8 @@ let execute
   (traceFlag : Option<LibDB.Tracing.TraceDetail.T>)
   /// `--no-spread`.
   (noSpread : bool)
+  /// `--test-worker <hash>`: the package test runner's worker fn (`LibDB.TestProcess`).
+  (testWorker : Option<string>)
   (args : List<string>)
   : Task<RT.ExecutionResult> =
   task {
@@ -208,14 +210,10 @@ let execute
               state.fns.builtIn
               state.spread.counts }
     let settings = startupSettings ()
-    // The package test runner starts its workers by the worker fn's exact hash (`LibDB.TestProcess`).
     let fnName =
-      match System.Environment.GetEnvironmentVariable "DARK_TEST_WORKER" with
-      | null
-      | "" -> RT.FQFnName.fqPackage (PackageRefs.Fn.Cli.executeCliCommand ())
-      | hash ->
-        // cleared so the commands a test launches get the ordinary CLI
-        System.Environment.SetEnvironmentVariable("DARK_TEST_WORKER", null)
+      match testWorker with
+      | None -> RT.FQFnName.fqPackage (PackageRefs.Fn.Cli.executeCliCommand ())
+      | Some hash ->
         if bundled hash then
           RT.FQFnName.fqPackage hash
         else
@@ -454,6 +452,14 @@ let private runCli (args : string[]) : int =
     // half of `cli.preMain`, and the other half -- the process start time -- costs milliseconds to
     // obtain, so taking this first is what keeps the measurement from including itself.
     let mainEntry = System.DateTime.UtcNow
+
+    // The package test runner starts a worker as `dark --test-worker <hash> ...`, the worker fn's
+    // exact hash (`LibDB.TestProcess`). First, so it can never be a script's argument.
+    let testWorker, args =
+      if args.Length >= 2 && args[0] = "--test-worker" then
+        Some args[1], args[2..]
+      else
+        None, args
 
     // Measure startup before cli.total, including runtime and assembly loading.
     let telemetryEnabled =
@@ -841,7 +847,12 @@ let private runCli (args : string[]) : int =
     let result =
       Telemetry.time "cli.execute" [] (fun () ->
         LibExecution.HostEvents.runHere (fun () ->
-          execute cliPackageManager traceFlag noSpread (Array.toList args)))
+          execute
+            cliPackageManager
+            traceFlag
+            noSpread
+            testWorker
+            (Array.toList args)))
 
     Telemetry.time "cli.consoleWait" [] NonBlockingConsole.wait
 

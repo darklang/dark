@@ -1,4 +1,4 @@
-/// Isolated tests run where the temp directory can't be written.
+/// How isolated tests run: as workers, even where the temp directory can't be written.
 module Darklang.Cli.Tests.TestRunEnvironment
 
 test isolatedTestsRunWithAnUnwritableTempDir = Instance.withInstance(fun i ->
@@ -24,3 +24,15 @@ test isolatedTestsRunWithAnUnwritableTempDir = Instance.withInstance(fun i ->
   Stdlib.Test.all(
     [ Instance.exitedWith(out.exitCode, 0, shown)
       Instance.says(shown, "PASS Me.Printer.prints", "the test ran") ]))
+
+
+/// The runner starts each worker as `dark --test-worker <hash>`; a hash that is not a bundled
+/// fn does not run.
+test aTestWorkerMustBeBundled = Instance.withInstance(fun i ->
+  let (code, out, err) =
+    Instance.streams(i, [ "--test-worker", "0000abcd", "eval", "1 + 2" ])
+
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 1, "refused")
+      Instance.says(err, "Not a bundled fn: 0000abcd", "says why")
+      Instance.doesNotSay(out, "3", "nothing ran") ]))
