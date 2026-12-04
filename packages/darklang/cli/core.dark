@@ -323,7 +323,7 @@ let initState(): AppState =
       cachedFilterItems = []
       allCommandsCache = commands
       commandOptionsCache = commandOptions(commands)
-      telemetryEnabled = Stdlib.Env.get("DARK_TELEMETRY") == Some("1")
+      telemetryEnabled = false
       exitCode = 0
       output = Output.Mode.Pretty }
 

@@ -156,6 +156,9 @@ let executeOptions(
 
       executeOptions(state, rest, script, { options with grants = merged }, stats)
   | ["--stats", ...rest] -> executeOptions(state, rest, script, options, true)
+  // Taken by `Output.modeOf` already.
+  | [flag, ...rest] when Stdlib.List.contains(Output.flags, flag) ->
+    executeOptions(state, rest, script, options, stats)
   | [] | ["--"] ->
     match script with
     | ["-", ...scriptArgs] -> executeStdinScript(state, scriptArgs, options, stats)

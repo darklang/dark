@@ -877,6 +877,26 @@ let tryTerminalWindowSize (fd : int) : Option<int64 * int64> =
     finally
       Marshal.FreeHGlobal buffer
 
+/// `--no-input`: a terminal on stdin becomes `/dev/null`, so nothing in this process or its
+/// children reads the keyboard, and everything that asks whether stdin is a terminal hears no.
+/// Piped stdin is left alone. Before anything reads stdin or asks about it: .NET remembers.
+let detachTerminalStdin () : unit =
+  if not isWasm && not (OperatingSystem.IsWindows()) then
+    let request = if isMac then 0x40087468UL else 0x5413UL // TIOCGWINSZ
+    let buffer = Marshal.AllocHGlobal 8
+    let isTerminal =
+      try
+        ioctl_raw (0, request, buffer) = 0
+      finally
+        Marshal.FreeHGlobal buffer
+    if isTerminal then
+      let nul = open_raw ("/dev/null", O_RDONLY, 0)
+      if nul >= 0 then
+        close_raw 0 |> ignore<int>
+        // F_DUPFD: the lowest free descriptor, which is 0 now.
+        fcntl_raw (nul, 0, 0) |> ignore<int>
+        close_raw nul |> ignore<int>
+
 let fdWrite (fd : int) (data : byte[]) : Result<int, int * string> =
   if isWasm then
     Managed.fdWrite fd data

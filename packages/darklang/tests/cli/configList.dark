@@ -18,7 +18,9 @@ let ranWithEnv(
     Stdlib.Cli.Process.runWithTimeout(
       Instance.commandTimeoutMs,
       "/usr/bin/env",
-      Stdlib.List.concat(envArgs, Stdlib.List.prepend(args, i.cli)))
+      Stdlib.List.concat(
+        envArgs,
+        Stdlib.List.concat([ i.cli, "--pretty" ], args)))
 
   match result with
   | Ok(out) -> out.stdout + out.stderr

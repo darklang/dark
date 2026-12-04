@@ -22,7 +22,7 @@ test telemetryLogRotatesPast64MB = Instance.withInstance(fun i ->
       $"mkdir -p {Stdlib.Cli.Unix.quote(i.dir)}/logs && dd if=/dev/zero of={Stdlib.Cli.Unix.quote(log)} bs=1 count=0 seek=67108865 2>/dev/null && printf old > {Stdlib.Cli.Unix.quote(log + ".1")}")
 
   let envArgs =
-    Stdlib.List.concat(Instance.env(i), [ ("DARK_TELEMETRY", "1") ])
+    Instance.env(i)
     |> Stdlib.List.map(fun pair ->
       let (k, v) = pair
       $"{k}={v}")
@@ -31,7 +31,7 @@ test telemetryLogRotatesPast64MB = Instance.withInstance(fun i ->
     Stdlib.Cli.Process.runWithTimeout(
       Instance.commandTimeoutMs,
       "/usr/bin/env",
-      Stdlib.List.concat(envArgs, [ i.cli, "eval", "1" ]))
+      Stdlib.List.concat(envArgs, [ i.cli, "--telemetry", "eval", "1" ]))
 
   Stdlib.Test.all(
     [ prepared.exitCode |> Stdlib.Test.equal(0)
@@ -51,7 +51,7 @@ test telemetryLogRotatesPast64MB = Instance.withInstance(fun i ->
 // Under telemetry the run says at exit how much list work spread, as a `spread` event.
 test telemetrySaysWhatSpread = Instance.withInstance(fun i ->
   let envArgs =
-    Stdlib.List.concat(Instance.env(i), [ ("DARK_TELEMETRY", "1") ])
+    Instance.env(i)
     |> Stdlib.List.map(fun pair ->
       let (k, v) = pair
       $"{k}={v}")
@@ -62,7 +62,10 @@ test telemetrySaysWhatSpread = Instance.withInstance(fun i ->
       "/usr/bin/env",
       Stdlib.List.concat(
         envArgs,
-        [ i.cli, "eval", "Stdlib.List.map([ 1, 2, 3 ], fun x -> x + 1)" ]))
+        [ i.cli
+          "--telemetry"
+          "eval"
+          "Stdlib.List.map([ 1, 2, 3 ], fun x -> x + 1)" ]))
 
   let log =
     (Stdlib.Cli.Unix.executeInDirectoryWithOutput(

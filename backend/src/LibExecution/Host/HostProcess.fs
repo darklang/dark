@@ -206,19 +206,21 @@ let setProcessLauncher (path : string) : unit =
   processLauncher <- Some(Path.GetFullPath path)
 
 /// CLI hosts launch themselves unless startup configured a different executable.
-let processLauncherPath (overrideVariable : Option<string>) : string =
-  // Resolving the executable is part of the Native process operation, as PATH
-  // resolution is for ProcessRun. It does not add an EnvRead requirement.
-  let overridePath =
-    overrideVariable
-    |> Option.bind (fun name ->
-      match System.Environment.GetEnvironmentVariable name with
-      | null
-      | "" -> None
-      | path -> Some(Path.GetFullPath path))
-  match overridePath |> Option.orElse processLauncher with
+let processLauncherPath () : string =
+  match processLauncher with
   | None -> currentExecutablePath ()
   | Some path -> path
+
+// Set once at startup, by `dark --cli-under-test <path> ...`.
+let mutable private cliUnderTest : Option<string> = None
+
+/// The executable test workers run as, when it is not the launcher.
+let setCliUnderTest (path : string) : unit =
+  cliUnderTest <- Some(Path.GetFullPath path)
+
+/// The executable a test worker runs as: the CLI under test, else the launcher.
+let cliUnderTestPath () : string =
+  cliUnderTest |> Option.defaultWith processLauncherPath
 
 let private startInfo
   (program : string)

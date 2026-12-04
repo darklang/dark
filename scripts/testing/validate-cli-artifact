@@ -15,8 +15,7 @@
 #   1. A reflection-heavy smoke set. These are the paths most likely to break
 #      under trimming: the parser, the interpreter, package loading, the HTTP
 #      client's TLS stack, the HTTP server's request handling.
-#   2. The Dark CLI test suite, pointed at this artifact via DARK_CLI_UNDER_TEST
-#      rather than at the dev wrapper.
+#   2. The Dark CLI test suite, run by this artifact rather than by the dev wrapper.
 #   3. Optionally, an output diff against a second artifact (the R2R build of
 #      the same commit).
 #
@@ -315,7 +314,7 @@ echo ""
 echo "Dark CLI test suite:"
 
 # Native package tests own discovery and failure reporting. The isolated command
-# fixtures drive the artifact selected by DARK_CLI_UNDER_TEST.
+# fixtures drive the artifact running them.
 #
 # Under the same watchdog as every check above, so with stdin from /dev/null and
 # under a watchdog. CI gives each step a pty, and a test command that sees one
@@ -356,10 +355,9 @@ else
   # layers, the bindings check, the expect fixtures) by relative path.
   checkout=$(pwd -P)
   suite_cli() {
-    DARK_CLI_UNDER_TEST="$ARTIFACT" XDG_CONFIG_HOME="$WORKDIR/suite/config" \
+    XDG_CONFIG_HOME="$WORKDIR/suite/config" \
       run_from "$checkout" "$ARTIFACT" "$WORKDIR/suite" "$@"
   }
-  suite_cli permissions allow env read DARK_CLI_UNDER_TEST > /dev/null 2>&1
   for suite_process in /bin/bash /usr/bin/env; do
     suite_cli permissions allow process "$suite_process" > /dev/null 2>&1
   done

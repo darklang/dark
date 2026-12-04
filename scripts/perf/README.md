@@ -38,7 +38,7 @@ reading for the whole expression or script.
 
 Instructions, builtin and package calls, frame pushes, and with per-call timing on (which only
 `dark profile` turns on), time and calls per builtin and per package fn. `dark profile` writes
-them per slice. With `DARK_TELEMETRY=1` every VM counts too, and the exit dump in
+them per slice. With `--telemetry` every VM counts too, and the exit dump in
 `logs/telemetry.jsonl` (under `rundir/` for the dev CLI, `~/.darklang/` for a published one)
 totals them: `vm.stats` has instructions, builtin and package calls, frame pushes, trait
 dispatches and misses, register slots allocated and type-symbol-table sizes; `opcode.*` has bytes

@@ -140,14 +140,11 @@ let drive(
     Error("expect is not installed")
   else
     // Parenthesised: Dark parses pipes greedily, so `Instance.env i |> ...` reads the
-    // qualified name as the pipe's left-hand side and fails. Telemetry is on because its
-    // log is how the script knows the child has started. TERM is set because the pty is a
+    // qualified name as the pipe's left-hand side and fails. TERM is set because the pty is a
     // terminal whatever shell started the test: CircleCI's macOS shell has no TERM, and
     // the workbench rightly refuses to start without one.
     let envPrefix =
-      Stdlib.List.concat(
-        Instance.env(i),
-        [ ("TERM", "xterm-256color"), ("DARK_TELEMETRY", "1") ])
+      Stdlib.List.concat(Instance.env(i), [ ("TERM", "xterm-256color") ])
       |> Stdlib.List.map(fun pair ->
         let (k, v) = pair
         quoted($"{k}={v}"))
@@ -160,7 +157,8 @@ let drive(
 
     let telemetryLog = $"{i.dir}/logs/telemetry.jsonl"
 
-    // The pane size is fixed so a layout assertion means the same thing on every machine;
+    // Telemetry is on because its log is how the script knows the child has started. The pane
+    // size is fixed so a layout assertion means the same thing on every machine;
     // the workbench refuses to start below its minimum. An earlier drive of the same
     // instance left its own log, so it goes first, or that run's line would say this child
     // was ready before it was.
@@ -174,7 +172,7 @@ let drive(
           "set env(LINES) 50"
           "set env(COLUMNS) 200"
           "file delete -force -- " + quoted(telemetryLog)
-          $"spawn /usr/bin/env {envPrefix} {quoted(i.cli)} {argString}" ],
+          $"spawn /usr/bin/env {envPrefix} {quoted(i.cli)} --telemetry {argString}" ],
         awaitStartup(telemetryLog))
 
     let body = steps |> Stdlib.List.map(fun s -> stepLine(s))

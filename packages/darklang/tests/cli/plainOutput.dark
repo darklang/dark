@@ -27,11 +27,7 @@ let authored(i: Instance.T): Unit =
 
 /// What a program sees when it runs `args` with no flag: stdout is a pipe.
 let piped(i: Instance.T, args: List<String>): (UInt8 * String * String) =
-  let out =
-    Instance.call(
-      i,
-      { Instance.command(args) with env = [ ("DARK_OUTPUT", "") ] })
-
+  let out = Instance.call(i, { Instance.command(args) with args = args })
   (out.exitCode, Stdlib.String.trim(out.stdout), Stdlib.String.trim(out.stderr))
 
 
@@ -41,8 +37,8 @@ let atTerminal(i: Instance.T, args: List<String>): (UInt8 * String) =
     Instance.call(
       i,
       { Instance.command(args) with
-          env =
-            [ ("DARK_OUTPUT", ""), ("NO_COLOR", ""), ("CLICOLOR_FORCE", "") ]
+          args = args
+          env = [ ("NO_COLOR", ""), ("CLICOLOR_FORCE", "") ]
           tty = true })
 
   (out.exitCode, Stdlib.String.replaceAll(out.stdout, "\r\n", "\n"))
@@ -154,19 +150,17 @@ test statusPrintsItsFields = Instance.withInstance(fun i ->
 test theFlagsGoAnywhere = Instance.withInstance(fun i ->
   let (_, after, _) = Instance.streams(i, [ "status", "--plain" ])
   let (_, before, _) = Instance.streams(i, [ "--plain", "status" ])
-  let pretty =
-    Instance.call(
-      i,
-      { Instance.command([ "--pretty", "status" ]) with
-          env = [ ("DARK_OUTPUT", "plain") ] })
+  let path = Instance.home(i) + "/args.dark"
+  let _ =
+    Stdlib.Cli.File.writeText(
+      path,
+      "Stdlib.printLine(Stdlib.String.join(args, \",\"))\n0")
 
+  let (_, scriptSaw, _) = Instance.streams(i, [ "--plain", "run", path, "a" ])
   Stdlib.Test.all(
     [ Instance.says(after, "branch\tmain", "--plain after the command")
       before |> Stdlib.Test.equal(after)
-      Instance.says(
-        pretty.stdout,
-        "On branch main",
-        "--pretty over DARK_OUTPUT=plain") ]))
+      scriptSaw |> Stdlib.Test.equal("a") ]))
 
 
 /// Branch diffs with `--source` include definitions in piped output and in JSON's `source` field.

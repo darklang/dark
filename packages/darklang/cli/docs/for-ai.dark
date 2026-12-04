@@ -108,7 +108,7 @@ Output read by a program (shell, pipe) is plain: one record per line, tab-separa
 An unknown command, or arguments a command does not take, exit 2; a failure exits 1.
 
 Logs in ~/.darklang/logs/: cli.log (errors that ended a command), host-audit.jsonl
-(denied or failed file, network, env and process access), telemetry.jsonl (DARK_TELEMETRY=1).
+(denied or failed file, network, env and process access), telemetry.jsonl (`dark --telemetry`).
 
 ## More
   docs for-ai packages | tests | permissions | traces | scm | syntax

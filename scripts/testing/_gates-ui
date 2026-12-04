@@ -134,7 +134,7 @@ gate_prompts_unattended() {
   scripts/testing/_copy-store "$WORK/data.db"
   sqlite3 "$WORK/data.db" 'DELETE FROM config_v0;' 2>/dev/null || true
   CLI_ABS="$PWD/$CLI"
-  unset CI DARK_NO_INPUT
+  unset CI
 
   # Escape sequences stripped: a pty gets colour, and .NET writes a keypad-mode switch on startup.
   pty() {
@@ -147,14 +147,12 @@ gate_prompts_unattended() {
   [[ "$(pty "$CLI_ABS $can_ask" | tail -1)" == "true" ]] || fail "a plain pty should count as a person"
   checked=$((checked + 1))
   # A switch set to "off" is off.
-  for env in "CI=0" "CI=false" "CI=" "DARK_NO_INPUT=0"; do
+  for env in "CI=0" "CI=false" "CI="; do
     [[ "$(pty "env $env $CLI_ABS $can_ask" | tail -1)" == "true" ]] || fail "$env under a pty should still be a person"
     checked=$((checked + 1))
   done
-  for env in "CI=1" "DARK_NO_INPUT=1"; do
-    [[ "$(pty "env $env $CLI_ABS $can_ask" | tail -1)" == "false" ]] || fail "$env under a pty should mean nobody is there"
-    checked=$((checked + 1))
-  done
+  [[ "$(pty "env CI=1 $CLI_ABS $can_ask" | tail -1)" == "false" ]] || fail "CI=1 under a pty should mean nobody is there"
+  checked=$((checked + 1))
   [[ "$(pty "$CLI_ABS --no-input $can_ask" | tail -1)" == "false" ]] || fail "--no-input under a pty should mean nobody is there"
   checked=$((checked + 1))
   [[ "$(pty "$CLI_ABS $can_ask 2>/dev/null" | tail -1)" == "false" ]] \

@@ -11,7 +11,7 @@ So: this takes the last one, and SAYS when there was more than one, rather than 
     python3 scripts/perf/_total-alloc.py <telemetry.jsonl>
 
 Prints the byte count. Exits 2 if there is no such event, which means the run did not finish (or
-did not have DARK_TELEMETRY=1), not that it allocated nothing.
+did not have `--telemetry`), not that it allocated nothing.
 """
 import json
 import sys
@@ -34,7 +34,7 @@ try:
             if record.get("event") == "gc.stats":
                 found.append(int(record["ctx"]["totalAllocatedBytes"]))
 except FileNotFoundError:
-    sys.exit(f"_total-alloc.py: no telemetry at {path} -- was DARK_TELEMETRY=1 set?")
+    sys.exit(f"_total-alloc.py: no telemetry at {path} -- did the run have --telemetry?")
 
 if not found:
     sys.exit(f"_total-alloc.py: no gc.stats event in {path} -- did the run finish?")

@@ -100,7 +100,7 @@ let inShell(i: Instance.T, script: String): String =
     |> Stdlib.String.join(" ")
 
   let prelude =
-    $"darkcmd='env {env} {i.cli}'; dark() {{ $darkcmd \"$@\"; }}; db={i.dir}/data.db; "
+    $"darkcmd='env {env} {i.cli} --pretty'; dark() {{ $darkcmd \"$@\"; }}; db={i.dir}/data.db; "
 
   (Stdlib.Cli.Unix.executeInDirectoryWithOutput(".", prelude + script)).stdout
 
@@ -1152,7 +1152,7 @@ test aSlowRunAtATerminalSaysHowToFollowIt = withTraces(fun i ->
       Stdlib.Test.equal(err, "") ]))
 
 
-// The notice waits while a permission prompt is waiting for an answer. CI and DARK_NO_INPUT are
+// The notice waits while a permission prompt is waiting for an answer. CI is
 // unset, as for a person at a terminal, or nothing asks.
 test theSlowRunNoticeStaysOutOfAPrompt = withTraces(fun i ->
   let path = $"{i.dir}/slow-ask.dark"
@@ -1161,7 +1161,7 @@ test theSlowRunNoticeStaysOutOfAPrompt = withTraces(fun i ->
   let out =
     inShell(
       i,
-      $"(sleep 2.5; printf '1\\r'; sleep 5) | script -qec \"env -u CI -u DARK_NO_INPUT $darkcmd run {path}\" /dev/null")
+      $"(sleep 2.5; printf '1\\r'; sleep 5) | script -qec \"env -u CI $darkcmd run {path}\" /dev/null")
 
   Stdlib.Test.all(
     [ policy

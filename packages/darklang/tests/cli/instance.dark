@@ -34,14 +34,10 @@ let seedFrom(): String =
   LanguageTools.LocalStore.path()
 
 
-/// The binary an instance drives.
-///
-/// NOT `scripts/run-cli`: the wrapper re-enters the container with the container's HOME, so an
-/// instance driven through it uses the dev store.
+/// The binary an instance drives: the one running this test, since a test worker is the dark under
+/// test.
 let cliBinary(): String =
-  match Stdlib.Env.get("DARK_CLI_UNDER_TEST") with
-  | Some(path) -> path
-  | None -> "backend/Build/out/Cli/Debug/net11.0/Cli"
+  Stdlib.Cli.Sys.currentExecutablePath()
 
 
 /// A new `<home>/.darklang`. `mkdtemp` rather than a random suffix: under a seeded test two
@@ -138,10 +134,8 @@ let dispose(i: T): Unit =
 ///
 /// `HOME` (`USERPROFILE` on Windows) moves the store. `DARK_CONFIG_DB_NAME` is named rather than
 /// inherited, since a caller with it set would point the instance at a file it has no copy of.
-/// `DARK_OUTPUT=pretty`: tests read what a person sees, and a pipe would otherwise get plain.
 let env(i: T): List<(String * String)> =
   [ ("DARK_CONFIG_DB_NAME", "data.db")
-    ("DARK_OUTPUT", "pretty")
     ("HOME", home(i))
     ("USERPROFILE", home(i))
     ("XDG_CONFIG_HOME", home(i) + "/config") ]
@@ -161,9 +155,14 @@ type Call =
     tty: Bool }
 
 
-/// `args` with nothing piped in, no extra environment and no terminal.
+/// `args` with nothing piped in, no extra environment and no terminal. `--pretty`: tests read what
+/// a person sees, and a pipe would otherwise get plain.
 let command(args: List<String>): Call =
-  Call { args = args, stdin = None, env = [], tty = false }
+  Call
+    { args = Stdlib.List.prepend(args, "--pretty")
+      stdin = None
+      env = []
+      tty = false }
 
 
 /// Run one command in this instance. `call` is the same with a failure to start folded in.

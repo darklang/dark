@@ -3,14 +3,11 @@ module Darklang.Stdlib.Cli.UI.Prompt
 /// Whether anyone can answer a question here. A terminal alone isn't enough: CI gives every step a
 /// pty nobody types into.
 let canAsk(): Bool =
-  Sys.isTerminal(0)
-  && Sys.isTerminal(2)
-  && Bool.not(Env.isOn("CI"))
-  && Bool.not(Env.isOn("DARK_NO_INPUT"))
+  Sys.isTerminal(0) && Sys.isTerminal(2) && Bool.not(Env.isOn("CI"))
 
 
 let nobodyCanAnswer(): String =
-  "nobody can answer a question here (stdin or stderr isn't a terminal, or --no-input, DARK_NO_INPUT or CI is set)"
+  "can't ask: input isn't interactive (piped, or --no-input)"
 
 
 /// Ask the user for text input. None when nobody can answer, input ends, or the answer is not

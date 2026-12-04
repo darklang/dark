@@ -356,8 +356,7 @@ let run
         access
       writer.Flush()
       let host = LibExecution.PermissionCheck.performHostWithAccess state vm access
-      let! resolved =
-        host (Host.Operation.ProcessLauncherPath(Some "DARK_CLI_UNDER_TEST"))
+      let! resolved = host Host.Operation.ProcessLauncherPath
       let executable =
         match resolved with
         | Ok(Host.Response.Path path) -> path
@@ -401,7 +400,6 @@ let run
                   "USERPROFILE", Some dir
                   "XDG_CONFIG_HOME", Some(path "config")
                   "TMPDIR", Some(path "tmp")
-                  "DARK_CLI_UNDER_TEST", Some executable
                   "COLUMNS", Some(string columns)
                   "LINES", Some(string rows)
                   // The test compares a worker's styled stdout, which a pipe would strip.

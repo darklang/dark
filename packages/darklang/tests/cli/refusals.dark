@@ -256,7 +256,7 @@ val refusals: List<(List<String> * String)> =
     ([ "back" ], "error: No previous location in history")
     (
       [ "traces", "delete", "--before", "1d" ],
-      "error: Delete not done: no terminal to confirm at. `dark traces delete --before 1d -y` does it without asking.")
+      "error: Delete not done: can't ask, input isn't interactive (piped, or --no-input). `dark traces delete --before 1d -y` does it without asking.")
 
     ([ "view", "Zzz.Nope.nope" ], "error: Not found: Zzz")
     (

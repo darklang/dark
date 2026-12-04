@@ -432,6 +432,17 @@ let private processTitle (args : string list) : string * string =
     | [] -> "dark run", "dark run"
   | cmd :: _ as rest -> $"dark {cmd}", oneLine ("dark" :: rest)
 
+/// <param args> as (dark's words, the script and its arguments). Global flags stop at the script
+/// path; later words belong to the script.
+let private splitScript (args : string[]) : string[] * string[] =
+  let split = Builtins.CliHost.Utils.ScriptArguments.split
+  let globalOptions, command = split (Array.toList args)
+  match command with
+  | ("run" | "run-script" as name) :: rest ->
+    let options, script = split rest
+    List.toArray (globalOptions @ [ name ] @ options), List.toArray script
+  | _ -> args, [||]
+
 /// Isolated tests and the store top-up work in the temp dir. Where it can't be written (a
 /// sandbox, a read-only container), point TMPDIR into the rundir, which dark writes anyway.
 let private useWritableTemp () : unit =
@@ -455,8 +466,16 @@ let private runCli (args : string[]) : int =
     // obtain, so taking this first is what keeps the measurement from including itself.
     let mainEntry = System.DateTime.UtcNow
 
-    // The package test runner starts a worker as `dark --test-worker <hash> ...`, the worker fn's
-    // exact hash (`LibDB.TestProcess`). First, so it can never be a script's argument.
+    // `dark --cli-under-test <path> ...`: the package test runner starts its workers as <path>,
+    // not as itself. `dark --test-worker <hash> ...`: a worker, running the worker fn's exact hash
+    // (`LibDB.TestProcess`). First, so neither can ever be a script's argument.
+    let cliUnderTest, args =
+      if args.Length >= 2 && args[0] = "--cli-under-test" then
+        Some args[1], args[2..]
+      else
+        None, args
+    cliUnderTest |> Option.iter LibExecution.HostProcess.setCliUnderTest
+
     let testWorker, args =
       if args.Length >= 2 && args[0] = "--test-worker" then
         Some args[1], args[2..]
@@ -465,17 +484,22 @@ let private runCli (args : string[]) : int =
 
     // `dark profile <command…>`: the command, with the interpreter's counters and per-call timing
     // on, then a report (`Profile.fs`). `dark profile --help` is the `profile` command's help.
+    // After any leading flags: `dark --pretty profile ...`.
     let profiling, args =
-      match List.ofArray args with
+      let flags = args |> Array.takeWhile (fun a -> a.StartsWith "-")
+      match List.ofArray args[flags.Length ..] with
       | "profile" :: ("--help" | "-h" | "help") :: _ -> false, args
-      | "profile" :: _ -> true, args[1..]
+      | "profile" :: _ -> true, Array.append flags args[flags.Length + 1 ..]
       | _ -> false, args
 
+    let bootWords, _ = splitScript args
+
+    // `--no-input`: before anything asks about stdin.
+    if Array.contains "--no-input" bootWords then
+      LibExecution.HostPosix.detachTerminalStdin ()
+
     // Measure startup before cli.total, including runtime and assembly loading.
-    let telemetryEnabled =
-      match System.Environment.GetEnvironmentVariable "DARK_TELEMETRY" with
-      | "1" -> true
-      | _ -> false
+    let telemetryEnabled = Array.contains "--telemetry" bootWords
 
     let preMainMs =
       if telemetryEnabled then
@@ -561,8 +585,8 @@ let private runCli (args : string[]) : int =
       )
 
 
-    // Now safe to access LibConfig paths. Gated on DARK_TELEMETRY, the same switch the Dark side
-    // reads (`initState` in cli/core.dark), so both halves turn on together. Unconditional init would
+    // Now safe to access LibConfig paths. Gated on `--telemetry`, which the Dark side gets too
+    // (`executeCliCommand`), so both halves turn on together. Unconditional init would
     // also leave per-instruction counting on in the hot loop for every run.
     if telemetryEnabled then
       Telemetry.init (
@@ -686,15 +710,7 @@ let private runCli (args : string[]) : int =
     // `--branch <branch>` / `--branch=<branch>`, a name, an id or an id prefix: pick the branch for
     // THIS process: names resolve as that branch sees them, so nothing is switched persistently. Both spellings, because every other CLI takes
     // either. A missing value is an ERROR, not a fall-through to `current_branch`.
-    // Global flags stop at the script path; later flags belong to the script.
-    let args, scriptTail =
-      let split = Builtins.CliHost.Utils.ScriptArguments.split
-      let globalOptions, command = split (Array.toList args)
-      match command with
-      | ("run" | "run-script" as name) :: rest ->
-        let options, script = split rest
-        List.toArray (globalOptions @ [ name ] @ options), List.toArray script
-      | _ -> args, [||]
+    let args, scriptTail = splitScript args
 
     let branchFlag =
       args
@@ -810,17 +826,16 @@ let private runCli (args : string[]) : int =
             $"current branch '{label}' is gone (archived or merged); now on main")
         selection.branchId
 
-    // `--no-input` and `--no-color` become `DARK_NO_INPUT` and `NO_COLOR`, one switch each.
-    // Set before the console's first write, which is when it reads `NO_COLOR`.
-    if Array.contains "--no-input" args then
-      System.Environment.SetEnvironmentVariable("DARK_NO_INPUT", "1")
+    // `--no-color` becomes `NO_COLOR`. Set before the console's first write, which is when it
+    // reads `NO_COLOR`.
     if Array.contains "--no-color" args then
       System.Environment.SetEnvironmentVariable("NO_COLOR", "1")
 
     // Strip the boot flags so none of them reaches the entry-point fn as a positional
     // argument. `--branch` takes a value in its space form, so it goes by index and width;
     // the rest are bare and go by name. `--json` belongs to the command, so it moves after
-    // it: `dark --json status` is `dark status --json`.
+    // it: `dark --json status` is `dark status --json`. `--telemetry` goes first, for
+    // `executeCliCommand` to take.
     let args =
       let withoutBranch =
         match branchFlag with
@@ -838,9 +853,11 @@ let private runCli (args : string[]) : int =
           && a <> "--no-scheduler"
           && a <> "--no-input"
           && a <> "--no-color"
+          && a <> "--telemetry"
           && a <> "--json")
       let json = if Array.contains "--json" args then [| "--json" |] else [||]
-      Array.concat [ rest; json; scriptTail ]
+      let telemetry = if telemetryEnabled then [| "--telemetry" |] else [||]
+      Array.concat [ telemetry; rest; json; scriptTail ]
 
     LibDB.PackageManager.selectBranch (
       branchId |> Option.defaultValue PT.BranchId.Main

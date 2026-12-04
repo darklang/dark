@@ -353,11 +353,7 @@ test deletesRelativeToCurrentModule = Instance.withInstance(fun i ->
   let expression =
     "let initial = Darklang.Cli.initState() in let here = Darklang.Cli.Packages.Nav.execute(initial, [\"/Me.RelativeDelete\"]) in let result = Darklang.Cli.Packages.Delete.execute(here, [\"Nested\", \"--dry-run\"]) in result.exitCode"
 
-  let (code, out) =
-    Instance.ran(
-      i,
-      [ "eval", "--allow", "env read DARK_TELEMETRY", expression ])
-
+  let (code, out) = Instance.ran(i, [ "eval", expression ])
   Stdlib.Test.all(
     [ Instance.exitedWith(code, 0, "the command evaluates")
       Instance.says(

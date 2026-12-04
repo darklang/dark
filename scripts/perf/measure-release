@@ -41,6 +41,7 @@ import gzip
 import hashlib
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -117,6 +118,23 @@ def workloads_dir(ref, scratch):
     return out
 
 
+def takes_telemetry_flag(ref):
+    """Whether the release at `ref` takes `--telemetry`. Older ones read DARK_TELEMETRY=1."""
+    src = subprocess.run(["git", "show", f"{ref}:backend/src/Cli/Cli.fs"], cwd=ROOT,
+                         capture_output=True, text=True)
+    return src.returncode != 0 or '"--telemetry"' in src.stdout
+
+
+TELEMETRY_SHIM = """#!/bin/sh
+# An older release: `--telemetry` becomes DARK_TELEMETRY=1, which it reads instead.
+for a; do
+  shift
+  if [ "$a" = --telemetry ]; then export DARK_TELEMETRY=1; else set -- "$@" "$a"; fi
+done
+exec {real} "$@"
+"""
+
+
 def fresh_copy(exe, where):
     """A copy of `exe` in `where`/bin, and an empty HOME beside it."""
     fresh = os.path.join(where, "bin", os.path.basename(exe))
@@ -127,11 +145,17 @@ def fresh_copy(exe, where):
     return fresh, home
 
 
-def measure(exe, workloads, scratch, log_path):
+def measure(exe, workloads, scratch, log_path, telemetry_flag):
     """Runs the gate on a fresh copy of `exe`. Returns (readings or None, exit code, last lines)."""
     # The gate names the rundir under this HOME, so an older release does not put its store beside
     # the binary. Not a symlink: a release refuses a policy directory reached through one.
     fresh, home = fresh_copy(exe, os.path.join(scratch, "run"))
+    if not telemetry_flag:
+        real = fresh + ".release"
+        os.rename(fresh, real)
+        with open(fresh, "w") as f:
+            f.write(TELEMETRY_SHIM.format(real=shlex.quote(real)))
+        os.chmod(fresh, 0o755)
     out_json = os.path.join(scratch, "readings.json")
     env = dict(os.environ, IN_DEV_CONTAINER="1", PERF_EXE=fresh, PERF_PAIRED_PINNED="1",
                PERF_WORKLOADS=workloads, PERF_HOME=home)
@@ -165,17 +189,22 @@ def main():
             exe = args.release
             row.update(tag=None, publishedAt=None, exe=os.path.abspath(exe))
             ref = args.workloads_from or "current"
+            telemetry_flag = True
         else:
             rel = release_info(args.release)
             row.update(tag=rel["tag"], publishedAt=rel["publishedAt"], commit=rel["commit"],
                        runtime=rel["runtime"])
             exe = fetch(rel)
             ref = args.workloads_from or rel["tag"]
+            telemetry_flag = None
         row["workloadsFrom"] = ref
         log_path = args.log or os.path.join(CACHE, "logs", f"{row['tag'] or 'local'}.log")
         os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="perf-measure-release-") as scratch:
-            data, rc, tail = measure(exe, workloads_dir(ref, scratch), scratch, log_path)
+            workloads = workloads_dir(ref, scratch)
+            if telemetry_flag is None:
+                telemetry_flag = takes_telemetry_flag(rel["tag"])
+            data, rc, tail = measure(exe, workloads, scratch, log_path, telemetry_flag)
         if data:
             row.update(status="ok", pairedReference=data.get("pairedReference"),
                        overBudget=data.get("overBudget", False), missing=data.get("missing", []),
