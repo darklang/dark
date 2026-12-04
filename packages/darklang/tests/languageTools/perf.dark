@@ -81,3 +81,17 @@ test abMeasuresEachSideSeparately =
        3)
    (a.framePushes, b.framePushes))
   |> Stdlib.Test.equal((50, 10))
+
+
+// `Dict.get` forwards to its builtin, so it runs without a frame of its own: only the lambda pushes
+// one. The two signatures name their type variables differently (`'v` and `'a`), which is fine.
+test forwarderPushesNoFrame =
+  (let harness = LanguageTools.Perf.floor()
+   let d = Stdlib.Dict.singleton("a", 1)
+   let (raw, _) =
+     LanguageTools.Perf.measure(fun () ->
+       Stdlib.List.length(
+         Stdlib.List.map(Stdlib.List.range(1, 20), fun _ ->
+           Stdlib.Dict.get(d, "a"))))
+   (LanguageTools.Perf.minus(raw, harness)).framePushes)
+  |> Stdlib.Test.equal(20)

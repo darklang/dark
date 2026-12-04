@@ -2597,29 +2597,54 @@ type private PackageOutcome =
 let private thinWrapperCache =
   System.Collections.Concurrent.ConcurrentDictionary<Hash, FQFnName.Builtin voption>()
 
-/// Structural type equality that ignores the name a type was written as.
+/// Structural type equality that ignores the name a type was written as, and what the type
+/// variables are called.
 ///
 /// `TCustomType` carries the source name beside the resolved hash, and the two sides of a forwarder
 /// spell the same type differently: a builtin's `TypeReference.option varA` has no original name,
 /// where the Dark signature wrapping it says `Option<'a>`. Comparing whole `TypeReference`s rejected
 /// every forwarder whose signature mentions a custom type, `Dict.get` among them.
-let rec private sameType (a : TypeReference) (b : TypeReference) : bool =
+///
+/// Type variables match when they pair up the same way everywhere: `Dict<'k, 'v>` around a builtin's
+/// `Dict<'k, 'a>` is the same signature, `('a, 'a)` around `('a, 'b)` is not. `vars` is the pairing
+/// so far, kept one-to-one.
+let rec private sameType
+  (vars : Map<string, string>)
+  (a : TypeReference)
+  (b : TypeReference)
+  : Option<Map<string, string>> =
   match a, b with
+  | TVariable x, TVariable y ->
+    match Map.tryFind x vars with
+    | Some paired -> if paired = y then Some vars else None
+    | None ->
+      if Map.exists (fun _ v -> v = y) vars then None else Some(Map.add x y vars)
   | TCustomType(aName, aArgs), TCustomType(bName, bArgs) ->
-    aName.resolved = bName.resolved && sameTypes aArgs bArgs
+    if aName.resolved = bName.resolved then sameTypes vars aArgs bArgs else None
   | TStream x, TStream y
-  | TList x, TList y -> sameType x y
+  | TList x, TList y -> sameType vars x y
   | TDict(aKey, aValue), TDict(bKey, bValue) ->
-    sameType aKey bKey && sameType aValue bValue
+    sameTypes vars [ aKey; aValue ] [ bKey; bValue ]
   | TTuple(a1, a2, aRest), TTuple(b1, b2, bRest) ->
-    sameType a1 b1 && sameType a2 b2 && sameTypes aRest bRest
+    sameTypes vars (a1 :: a2 :: aRest) (b1 :: b2 :: bRest)
   | TFn(aArgs, aRet), TFn(bArgs, bRet) ->
-    sameTypes (NEList.toList aArgs) (NEList.toList bArgs) && sameType aRet bRet
-  // Primitives and `TVariable`, where the case itself is the whole of the type.
-  | _ -> a = b
+    sameTypes vars (aRet :: NEList.toList aArgs) (bRet :: NEList.toList bArgs)
+  // Primitives, where the case itself is the whole of the type.
+  | _ -> if a = b then Some vars else None
 
-and private sameTypes (a : List<TypeReference>) (b : List<TypeReference>) : bool =
-  List.length a = List.length b && List.forall2 sameType a b
+and private sameTypes
+  (vars : Map<string, string>)
+  (a : List<TypeReference>)
+  (b : List<TypeReference>)
+  : Option<Map<string, string>> =
+  if List.length a <> List.length b then
+    None
+  else
+    List.fold2
+      (fun acc x y -> Option.bind (fun vars -> sameType vars x y) acc)
+      (Some vars)
+      a
+      b
 
 
 let private detectThinWrapper
@@ -2638,12 +2663,15 @@ let private detectThinWrapper
   // worth having.
   let sameSignature (bi : BuiltInFn) =
     not (Effects.performsAny bi.callEffects)
-    && sameType fn.returnType bi.returnType
-    && List.length bi.parameters = NEList.length fn.parameters
-    && List.forall2
-      (fun (p : PackageFn.Parameter) (bp : BuiltInParam) -> sameType p.typ bp.typ)
-      (NEList.toList fn.parameters)
-      bi.parameters
+    && Option.isSome (
+      sameTypes
+        Map.empty
+        (fn.returnType
+         :: List.map
+           (fun (p : PackageFn.Parameter) -> p.typ)
+           (NEList.toList fn.parameters))
+        (bi.returnType :: List.map (fun (p : BuiltInParam) -> p.typ) bi.parameters)
+    )
 
   match fn.body.instructions with
   | [ LoadVal(loadTo, DApplicable(AppNamedFn named))
