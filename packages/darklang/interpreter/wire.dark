@@ -55,7 +55,7 @@ let push(v: Dval, acc: List<String>): Option<List<String>> =
     Some([ "e" + $"{b}", ...acc ])
   | DDecimal(d) ->
     let (unscaled, scale) = Stdlib.Decimal.toParts(d)
-    Some([ "m" + $"{scale}", "n" + $"{unscaled}", ...acc ])
+    Some([ "n" + $"{unscaled}", "m" + $"{scale}", ...acc ])
   | DChar(c) -> Some([ "c" + escape(c), ...acc ])
   | DString(s) -> Some([ "s" + escape(s), ...acc ])
   | DDateTime(t) -> Some([ "T" + $"{t}", ...acc ])

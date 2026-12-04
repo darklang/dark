@@ -2074,6 +2074,15 @@ let noDescription(_e: RuntimeError): String =
 
 /// The interpreter set up to run <param items>, with the effects in <param allowed>.
 let prepare(items: Items, policy: LanguageTools.Permissions.Policy): Ctx =
+  prepareWith(items, policy, fun(_name, _args) -> None)
+
+
+/// <fn prepare> with <param host> answering host calls (<type Ctx>'s `host`), the values' too.
+let prepareWith(
+  items: Items,
+  policy: LanguageTools.Permissions.Policy,
+  host: (String, List<Dval>) -> Option<Dval>)
+  : Ctx =
   let hashOf = fun h -> Lower.hashOf(h)
   let hostRows = Host.rows()
   // a host row runs through `callHost`, never through its entry's `run`
@@ -2208,6 +2217,7 @@ let prepare(items: Items, policy: LanguageTools.Permissions.Policy): Ctx =
         policy = policy
         testClock = None
         testCounter = None
+        host = host
         describe = noDescription }
 
   // values come deps first, so each one's body sees the values before it

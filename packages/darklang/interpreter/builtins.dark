@@ -2556,6 +2556,12 @@ let entries(): List<(String * Builtin)> =
         | A1(DString(text)) -> Ok(Dval.DInt64(Stdlib.String.displayWidth(text)))
         | _ -> bad("stringDisplayWidth", args))
 
+      named("parse", fun(ctx, args) -> Host.asked(ctx, "parse", args))
+
+      named("value:parserKeywords", fun(ctx, args) -> Host.asked(ctx, "value:parserKeywords", args))
+
+      named("cliTerminalSize", fun(ctx, args) -> Host.asked(ctx, "cliTerminalSize", args))
+
       named("pmTestRaiseRuntimeError", fun(_ctx, args) ->
         match args with
         | A1(DString(message)) -> Eval.raise(Fail.uncaught(message))

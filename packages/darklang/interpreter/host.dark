@@ -103,7 +103,11 @@ let rows(): List<EffectRow> =
     row("syscallSymlink", fileSecond)
     row("syscallKill", plain(Effect.Native))
     row("syscallGetentropy", plain(Effect.Random))
-    row("httpClientRequest", httpRequest) ]
+    row("httpClientRequest", httpRequest)
+    row("pmFind", plain(Effect.PackageRead))
+    row("pmLocations", plain(Effect.PackageRead))
+    row("pmGet", plain(Effect.PackageRead))
+    row("cliEvaluateExpression", plain(Effect.Native)) ]
 
 
 let child(ctx: Ctx, name: String, handle: BigInt, args: Args): R =
@@ -284,6 +288,15 @@ let http(ctx: Ctx, args: Args): R =
   | _ -> Builtins.bad("httpClientRequest", args)
 
 
+/// A builtin only the host running the interpreter has (its store's reads, its parser,
+/// evaluator and terminal): the host's answer, or an error naming the call when it has none.
+let asked(ctx: Ctx, name: String, args: Args): R =
+  let given = Eval.argList(args)
+  match ctx.host(name, given) with
+  | Some(v) -> Ok(v)
+  | None -> Error(Stop.Raise(Answers.missing(name, given)))
+
+
 /// Make the host call <param name>. The gate has allowed it.
 let run(ctx: Ctx, name: String, args: Args): R =
   match name, args with
@@ -325,6 +338,10 @@ let run(ctx: Ctx, name: String, args: Args): R =
 
     Ok(Dval.DDict(Stdlib.Dict.fromList(entries)))
   | "httpClientRequest", _ -> http(ctx, args)
+  | "pmFind", _ -> asked(ctx, name, args)
+  | "pmLocations", _ -> asked(ctx, name, args)
+  | "pmGet", _ -> asked(ctx, name, args)
+  | "cliEvaluateExpression", _ -> asked(ctx, name, args)
   | "runtimeChildStart", A3(DString(program), DList(items), DBool(inherit)) ->
     match Builtins.strings(items) with
     | Some(words) ->
