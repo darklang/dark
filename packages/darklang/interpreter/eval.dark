@@ -2207,6 +2207,7 @@ let prepare(items: Items, policy: LanguageTools.Permissions.Policy): Ctx =
         wellKnown = items.wellKnown
         policy = policy
         testClock = None
+        testCounter = None
         describe = noDescription }
 
   // values come deps first, so each one's body sees the values before it

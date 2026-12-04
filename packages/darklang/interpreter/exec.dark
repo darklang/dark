@@ -216,6 +216,20 @@ let entries(): List<(String * Builtin)> =
            | A1(f) -> Eval.apply({ ctx with testClock = None }, f, [ Dval.DUnit ])
            | _ -> bad("testOnRealClock", args)))
 
+      // a package test's counter, kept by the runtime from where the test started
+      (
+        "testCounter",
+        (fun(ctx, args) ->
+           match (ctx.testCounter, args) with
+           | (Some(start), A1(DBool(increment))) ->
+             Ok(Dval.DInt64(Builtin.runtimeTestCounter(if increment then 1 else 0) - start))
+           | (None, A1(DBool(increment))) ->
+             let fn = if increment then "incrementCounter" else "counterValue"
+             Error(
+               Stop.Raise(
+                 Fail.uncaught($"Stdlib.Test.{fn} requires a running package test")))
+           | _ -> bad("testCounter", args)))
+
       // a read in flight would wait first; every value here has landed, so `f` applies now,
       // in a run that may only compute, as F#'s does
       (

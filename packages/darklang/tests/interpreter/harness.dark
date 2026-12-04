@@ -67,7 +67,8 @@ let runFrom(ctx: Ctx, cases: List<Case>, index: Int64, from: Int64): Unit =
   | [] -> ()
   | [c, ...rest] ->
     if index >= from then
-      Stdlib.printLine(lineFor(index, c, runCase(ctx, c.body)))
+      let test = { ctx with testCounter = Some(Builtin.runtimeTestCounter(0)) }
+      Stdlib.printLine(lineFor(index, c, runCase(test, c.body)))
 
     runFrom(ctx, rest, index + 1, from)
 
