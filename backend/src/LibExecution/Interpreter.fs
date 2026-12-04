@@ -2243,9 +2243,13 @@ let private fastBuiltinOp
       | DStr y -> FastOps.evalStr tag x y
       | DInt64 n -> FastOps.evalStrInt tag x.Value n
       | _ -> ValueNone
-    | DList(vt1, l1) ->
+    | DList(vt1, l1) as a ->
       match registers[secondReg] with
-      | DList(vt2, l2) -> FastOps.evalList tag vt1 l1 vt2 l2
+      | DList(vt2, l2) as b ->
+        if tag = FastOps.listConcat then
+          FastOps.evalList tag vt1 l1 vt2 l2
+        else
+          FastOps.evalEquals tag a b
       // `contains` and `prepend` take a list and a bare value, so they are the entries whose second
       // operand is not constrained by the first's shape.
       | other ->
@@ -2253,7 +2257,10 @@ let private fastBuiltinOp
           FastOps.evalListPrepend vt1 l1 other
         else
           FastOps.evalListContains tag l1 other
-    | DDict(_, _, o) -> FastOps.evalDictGet tag o registers[secondReg]
+    | DDict(_, _, o) as a ->
+      if tag = FastOps.dictGet then FastOps.evalDictGet tag o registers[secondReg]
+      elif Pending.isPromise registers[secondReg] then ValueNone
+      else FastOps.evalEquals tag a registers[secondReg]
     // `==` and `!=` on two scalars of one type, where the builtin's check that the two types
     // match cannot fail. Each of these cases has a field, so it is its own .NET class.
     | DBool _
@@ -2278,6 +2285,12 @@ let private fastBuiltinOp
       ValueSome(
         Dval.bool (Dval.equals a registers[secondReg] = (tag = FastOps.equals))
       )
+    // `==` and `!=` on an enum, a tuple or a record, as in `x == None`. Not when the other side is
+    // a read in flight, which the builtin waits for.
+    | DEnum _
+    | DTuple _
+    | DRecord _ as a when not (Pending.isPromise registers[secondReg]) ->
+      FastOps.evalEquals tag a registers[secondReg]
     | _ -> ValueNone
 
   | [ secondReg; thirdReg ] ->
