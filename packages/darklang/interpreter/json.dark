@@ -744,7 +744,11 @@ let rtType(ctx: Ctx, t: TypeRef): Dval =
 
             ("resolved", resolved) ]))
 
-    Dval.DEnum(h, "TCustomType", [ nr, Dval.DList(Stdlib.List.map(args, fun x -> rtType(ctx, x))) ])
+    // a type arg names the type its alias stands for, as F#'s runtime types do
+    Dval.DEnum(
+      h,
+      "TCustomType",
+      [ nr, Dval.DList(Stdlib.List.map(args, fun x -> rtType(ctx, unalias(ctx, x)))) ])
 
 
 /// The JSON text of <param j>, compact, as a ParseError quotes it.
@@ -1118,6 +1122,8 @@ let readCustom(ctx: Ctx, t: TypeRef, j: Node, path: Path): P =
       let treeType = Eval.namedType(ctx, "Darklang.Stdlib.AltJson.Json")
       match Eval.callFn(ctx, id, [], [ tree(ctx, treeType, j) ]) with
       | Ok(DEnum(_, "Ok", [v])) -> Ok(v)
+      | Ok(DEnum(_, "Error", [DString(message)])) ->
+        Error(parseErrorOf(ctx, "Rejected", [ Dval.DString(message), Dval.DList(path) ]))
       | _ -> cantMatch(ctx, t, j, path)
     | None -> readDeclared(ctx, t, j, path)
 
