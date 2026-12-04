@@ -2522,7 +2522,10 @@ and [<Struct; CustomEquality; NoComparison>] DvalList =
   /// The values in `reversed`, the right way round.
   static member ofRevList(reversed : List<Dval>) : DvalList =
     let count = List.length reversed
-    { count = count; front = []; back = Rrb.ofRevList count reversed; start = 0 }
+    if count <= 32 then
+      { count = count; front = List.rev reversed; back = Rrb.empty; start = 0 }
+    else
+      { count = count; front = []; back = Rrb.ofRevList count reversed; start = 0 }
 
   /// `f 0 .. f (count - 1)`.
   static member init (count : int) (f : int -> Dval) : DvalList =
@@ -2619,15 +2622,21 @@ and [<Struct; CustomEquality; NoComparison>] DvalList =
     { list with count = list.count + 1; back = Rrb.push value list.back }
 
   static member rev(list : DvalList) : DvalList =
-    let chunks = Rrb.emptyChunks list.count
-    list
-    |> DvalList.fold
-      (fun i item ->
-        chunks[i >>> 5][i &&& 31] <- item
-        i - 1)
-      (list.count - 1)
-    |> ignore<int>
-    { count = list.count; front = []; back = Rrb.ofChunks chunks; start = 0 }
+    if list.count <= 32 then
+      { list with
+          front = DvalList.fold (fun acc item -> item :: acc) [] list
+          back = Rrb.empty
+          start = 0 }
+    else
+      let chunks = Rrb.emptyChunks list.count
+      list
+      |> DvalList.fold
+        (fun i item ->
+          chunks[i >>> 5][i &&& 31] <- item
+          i - 1)
+        (list.count - 1)
+      |> ignore<int>
+      { count = list.count; front = []; back = Rrb.ofChunks chunks; start = 0 }
 
   /// The value at `index`, `0 <= index < length`.
   static member item (index : int) (list : DvalList) : Dval =
