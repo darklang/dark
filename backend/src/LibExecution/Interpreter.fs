@@ -2930,7 +2930,8 @@ let private isHarmfulHere
   : bool =
   let struct (branch, generation, harmful) = callData.harmful
   if
-    obj.ReferenceEquals(branch, exeState.branchId)
+    // By value: a state for the same branch can hold its own copy of the id.
+    branch.Guid = exeState.branchId.Guid
     && generation = exeState.fns.implGeneration ()
   then
     harmful
@@ -5676,8 +5677,7 @@ let private tryQuickOp (registers : Dval array) (op : QuickOp) : bool =
 /// A reference union: its cases without data are shared singletons, so the common answers
 /// allocate nothing, and returning one copies a pointer rather than a struct of every case's fields.
 type private FrameStep =
-  /// The block of a frame that cannot hand its result straight to a parent ended: the root, or
-  /// a frame a builtin asked for. The caller returns it.
+  /// The root frame's block ended. The caller returns its result.
   | FrameBlockEnded
   /// A builtin that had to wait. Its result goes in this register.
   | FrameAwaitBuiltin of fbCall : Task<Dval> * fbReg : Register
@@ -6015,10 +6015,138 @@ let private returnToParent
     popFrame exeState vm frame result ValueNone |> ignore<ApplyOutcome>
 
 
+let private bindOneAgain (r : Dval array) (pat : LetPattern) (arg : Dval) : bool =
+  match pat with
+  | LPVariable(reg, _) ->
+    Registers.set r reg arg
+    true
+  | _ -> assignLetPattern r pat arg
+
+/// Bind the arguments of a repeated request into a frame's cleared registers, as
+/// `bindLambdaParams` does for a new frame. `false` on the wrong count or a pattern that does not
+/// match, so the ordinary path can raise the error.
+let private bindAgain
+  (r : Dval array)
+  (pats : List<LetPattern>)
+  (arg : Dval)
+  (second : Dval voption)
+  : bool =
+  match pats with
+  | [ pat ] -> second.IsNone && bindOneAgain r pat arg
+  | [ pat; pat2 ] ->
+    match second with
+    | ValueSome second -> bindOneAgain r pat arg && bindOneAgain r pat2 second
+    | ValueNone -> false
+  | _ -> false
+
+/// The frame of a lambda a builtin asked for has returned, its continuation has answered `out`, and
+/// that answer is a request for the same lambda again (`List.fold`'s next element). Bind the new
+/// arguments and run the frame from the top, rather than popping it and pushing one just like it:
+/// no frame table insert or remove, no pool, no lambda lookups and no live check of its
+/// expectation, which is the parent's and so still applies.
+///
+/// `false`, with nothing changed that the ordinary path does not set again, for anything else:
+/// another lambda, a read in flight, a pattern that does not match, or a view collecting values,
+/// which then sees a frame per element as before.
+let private tryRunAgain
+  (exeState : ExecutionState)
+  (vm : VMState)
+  (frame : CallFrame)
+  (out : Dval)
+  : bool =
+  match frame.appliedLambda with
+  | ValueNone -> false
+  | ValueSome applied ->
+    if
+      exeState.tracing.collectExprValues || hostRequested vm || not (requested vm)
+    then
+      false
+    else
+      match vm.pendingApplicable with
+      | AppLambda requestedLambda when
+        obj.ReferenceEquals(requestedLambda, applied.lambda)
+        ->
+        let arg = vm.pendingArg
+        let second = vm.pendingSecond
+        if
+          (match arg with
+           | DPromise _ -> true
+           | _ -> false)
+          || (match second with
+              | ValueSome(DPromise _) -> true
+              | _ -> false)
+          || Pending.isWait out
+        then
+          false
+        else
+          let r = frame.registers
+          System.Array.Clear(r, 0, r.Length)
+          if not (bindAgain r applied.patterns arg second) then
+            System.Array.Clear(r, 0, r.Length)
+            false
+          else
+            assignRegisters r applied.lambda.closedRegisters
+            match applied.selfRegister with
+            | Some selfReg -> r[selfReg] <- DApplicable(AppLambda applied.lambda)
+            | None -> ()
+            if exeState.tracing.collectFrames then
+              noteRunInPlace
+                exeState
+                vm
+                frame
+                (match second with
+                 | ValueSome s -> [ arg; s ]
+                 | ValueNone -> [ arg ])
+            frame.continuation <- vm.pendingNext
+            frame.programCounter <- 0
+            vm.pendingNext <- Unchecked.defaultof<_>
+            vm.pendingApplicable <- Unchecked.defaultof<_>
+            vm.pendingArg <- DUnit
+            vm.pendingSecond <- ValueNone
+            if vm.stats.enabled then
+              vm.stats.framePushCount <- vm.stats.framePushCount + 1L
+            true
+      | _ -> false
+
+
+/// `popFrame`, unless the frame can run again in place (`tryRunAgain`).
+let private returnFromFrame
+  (exeState : ExecutionState)
+  (vm : VMState)
+  (currentFrame : CallFrame)
+  (resultOfFrame : Dval)
+  : ApplyOutcome =
+  // A frame a builtin asked for a lambda in: its continuation runs first, before the pop, so that
+  // if it asks for the same lambda again this frame can run it again (`tryRunAgain`). It runs as
+  // it would after the pop: under the builtin's access, with the parent current, so an error it
+  // raises names the stack without this frame. Detailed timing wants a push per call, so it
+  // keeps the old order.
+  let earlyOut =
+    match currentFrame.appliedLambda with
+    | ValueSome _ when not (vm.stats.enabled && vm.stats.detailedTiming) ->
+      vm.activeAccess <- currentFrame.requestAccess
+      match currentFrame.parent with
+      | ValueSome(parent, _, _) -> vm.currentFrame <- parent
+      | ValueNone -> ()
+      let out = currentFrame.continuation resultOfFrame
+      // The continuation may have run other frames at this depth; put this one back
+      noteOnStack vm currentFrame
+      vm.currentFrame <- currentFrame
+      ValueSome out
+    | _ -> ValueNone
+  if
+    (match earlyOut with
+     | ValueSome out -> tryRunAgain exeState vm currentFrame out
+     | ValueNone -> false)
+  then
+    ApplyDone
+  else
+    popFrame exeState vm currentFrame resultOfFrame earlyOut
+
+
 /// Run the VM's frames, from the current one, until something needs the caller: a wait, a receiver
-/// call, the budget, or the end of a block whose frame cannot simply hand its result to its parent
-/// (the root, or a frame a builtin asked for). Calls and plain returns switch frames here, so
-/// neither leaves this loop.
+/// call, the budget, or the end of the root frame's block. Calls and returns switch frames here,
+/// a return to a builtin's continuation included, so none of them leaves this loop.
 let private runFrames (exeState : ExecutionState) (vm : VMState) : FrameStep =
   // No local `raiseRTE` alias: F# doesn't lift it out of the loop below, so it becomes a closure
   // over the VM, allocated on every call.
@@ -6707,6 +6835,32 @@ let private runFrames (exeState : ExecutionState) (vm : VMState) : FrameStep =
             if budget = 0L then
               step <- FrameBudget
               going <- false
+          elif currentFrame.parent.IsSome then
+            // A frame a builtin asked for: its result goes to the builtin's continuation here,
+            // which runs the next element in this frame or the next frame, without leaving the
+            // loop. The counter and budget are written back first, as the loop's exit would.
+            currentFrame.programCounter <- counter
+            vm.budget <- budget
+            let result = registers[instrData.resultReg]
+            checkFrameReturnType exeState vm currentFrame result
+            let outcome = returnFromFrame exeState vm currentFrame result
+            budget <- vm.budget
+            statsOn <- vm.stats.enabled
+            currentFrame <- vm.currentFrame
+            registers <- currentFrame.registers
+            counter <- currentFrame.programCounter
+            if not (obj.ReferenceEquals(currentFrame.instrData, instrData)) then
+              instrData <- currentFrame.instrData
+              quick <- if collecting then Array.empty else quickOpsFor instrData
+            match outcome with
+            | AwaitContinuation(ply, reg, pc, next, finish) ->
+              step <- FrameAwaitContinuation(ply, reg, pc, next, finish)
+              going <- false
+            | _ ->
+              if budget > 0L then budget <- budget - 1L
+              if budget = 0L then
+                step <- FrameBudget
+                going <- false
           else
             step <- FrameBlockEnded
             going <- false
@@ -6900,135 +7054,6 @@ let private runRareOpcode
 
 
 
-let private bindOneAgain (r : Dval array) (pat : LetPattern) (arg : Dval) : bool =
-  match pat with
-  | LPVariable(reg, _) ->
-    Registers.set r reg arg
-    true
-  | _ -> assignLetPattern r pat arg
-
-/// Bind the arguments of a repeated request into a frame's cleared registers, as
-/// `bindLambdaParams` does for a new frame. `false` on the wrong count or a pattern that does not
-/// match, so the ordinary path can raise the error.
-let private bindAgain
-  (r : Dval array)
-  (pats : List<LetPattern>)
-  (arg : Dval)
-  (second : Dval voption)
-  : bool =
-  match pats with
-  | [ pat ] -> second.IsNone && bindOneAgain r pat arg
-  | [ pat; pat2 ] ->
-    match second with
-    | ValueSome second -> bindOneAgain r pat arg && bindOneAgain r pat2 second
-    | ValueNone -> false
-  | _ -> false
-
-/// The frame of a lambda a builtin asked for has returned, its continuation has answered `out`, and
-/// that answer is a request for the same lambda again (`List.fold`'s next element). Bind the new
-/// arguments and run the frame from the top, rather than popping it and pushing one just like it:
-/// no frame table insert or remove, no pool, no lambda lookups and no live check of its
-/// expectation, which is the parent's and so still applies.
-///
-/// `false`, with nothing changed that the ordinary path does not set again, for anything else:
-/// another lambda, a read in flight, a pattern that does not match, or a view collecting values,
-/// which then sees a frame per element as before.
-let private tryRunAgain
-  (exeState : ExecutionState)
-  (vm : VMState)
-  (frame : CallFrame)
-  (out : Dval)
-  : bool =
-  match frame.appliedLambda with
-  | ValueNone -> false
-  | ValueSome applied ->
-    if
-      exeState.tracing.collectExprValues || hostRequested vm || not (requested vm)
-    then
-      false
-    else
-      match vm.pendingApplicable with
-      | AppLambda requestedLambda when
-        obj.ReferenceEquals(requestedLambda, applied.lambda)
-        ->
-        let arg = vm.pendingArg
-        let second = vm.pendingSecond
-        if
-          (match arg with
-           | DPromise _ -> true
-           | _ -> false)
-          || (match second with
-              | ValueSome(DPromise _) -> true
-              | _ -> false)
-          || Pending.isWait out
-        then
-          false
-        else
-          let r = frame.registers
-          System.Array.Clear(r, 0, r.Length)
-          if not (bindAgain r applied.patterns arg second) then
-            System.Array.Clear(r, 0, r.Length)
-            false
-          else
-            assignRegisters r applied.lambda.closedRegisters
-            match applied.selfRegister with
-            | Some selfReg -> r[selfReg] <- DApplicable(AppLambda applied.lambda)
-            | None -> ()
-            if exeState.tracing.collectFrames then
-              noteRunInPlace
-                exeState
-                vm
-                frame
-                (match second with
-                 | ValueSome s -> [ arg; s ]
-                 | ValueNone -> [ arg ])
-            frame.continuation <- vm.pendingNext
-            frame.programCounter <- 0
-            vm.pendingNext <- Unchecked.defaultof<_>
-            vm.pendingApplicable <- Unchecked.defaultof<_>
-            vm.pendingArg <- DUnit
-            vm.pendingSecond <- ValueNone
-            if vm.stats.enabled then
-              vm.stats.framePushCount <- vm.stats.framePushCount + 1L
-            true
-      | _ -> false
-
-
-/// `popFrame`, unless the frame can run again in place (`tryRunAgain`).
-let private returnFromFrame
-  (exeState : ExecutionState)
-  (vm : VMState)
-  (currentFrame : CallFrame)
-  (resultOfFrame : Dval)
-  : ApplyOutcome =
-  // A frame a builtin asked for a lambda in: its continuation runs first, before the pop, so that
-  // if it asks for the same lambda again this frame can run it again (`tryRunAgain`). It runs as
-  // it would after the pop: under the builtin's access, with the parent current, so an error it
-  // raises names the stack without this frame. Detailed timing wants a push per call, so it
-  // keeps the old order.
-  let earlyOut =
-    match currentFrame.appliedLambda with
-    | ValueSome _ when not (vm.stats.enabled && vm.stats.detailedTiming) ->
-      vm.activeAccess <- currentFrame.requestAccess
-      match currentFrame.parent with
-      | ValueSome(parent, _, _) -> vm.currentFrame <- parent
-      | ValueNone -> ()
-      let out = currentFrame.continuation resultOfFrame
-      // The continuation may have run other frames at this depth; put this one back
-      noteOnStack vm currentFrame
-      vm.currentFrame <- currentFrame
-      ValueSome out
-    | _ -> ValueNone
-  if
-    (match earlyOut with
-     | ValueSome out -> tryRunAgain exeState vm currentFrame out
-     | ValueNone -> false)
-  then
-    ApplyDone
-  else
-    popFrame exeState vm currentFrame resultOfFrame earlyOut
-
-
 /// Run the rare opcode under the frame's counter. It can wait (a receiver call runs the method),
 /// so it is a task; it writes the VM as it completes, on whatever thread completes it, and the
 /// loop does not look at the VM until it is done.
@@ -7216,41 +7241,30 @@ let executeSync (exeState : ExecutionState) (vm : VMState) : StepOutcome =
     if ValueOption.isNone bail && step.IsBlockEnded then
       let resultOfFrame = registers[instrData.resultReg]
 
-      match currentFrame.parent with
-      | ValueSome _ ->
-        checkFrameReturnType exeState vm currentFrame resultOfFrame
-        match returnFromFrame exeState vm currentFrame resultOfFrame with
-        | AwaitContinuation(t, reg, pc, next, finish) ->
+      // The end of the run forces a read still in flight: nothing leaves as a promise. The
+      // frame stays; once the read lands the block ends again, with a value this time.
+      match resultOfFrame with
+      | DPromise p ->
+        match Promises.settle vm registers instrData.resultReg p with
+        | null ->
+          returnFromFrame exeState vm currentFrame registers[instrData.resultReg]
+          |> ignore<ApplyOutcome>
+        | task ->
           bail <-
             ValueSome(
-              awaitOf exeState vm (FrameAwaitContinuation(t, reg, pc, next, finish))
+              awaitOf exeState vm (FrameAwaitForce(task, instrData.resultReg))
             )
-        | _ -> ()
-      | ValueNone ->
-        // The end of the run forces a read still in flight: nothing leaves as a promise. The
-        // frame stays; once the read lands the block ends again, with a value this time.
-        match resultOfFrame with
-        | DPromise p ->
-          match Promises.settle vm registers instrData.resultReg p with
-          | null ->
-            returnFromFrame exeState vm currentFrame registers[instrData.resultReg]
-            |> ignore<ApplyOutcome>
-          | task ->
-            bail <-
-              ValueSome(
-                awaitOf exeState vm (FrameAwaitForce(task, instrData.resultReg))
-              )
-        | _ ->
-          // A run does not end until every read it made has, and a read nobody looked at
-          // that failed fails the run here, naming the read (the rule a JS unhandled
-          // rejection follows). The frame stays while one is still in flight.
-          match Promises.outstanding vm with
-          | ValueSome p when not p.Task.IsCompleted ->
-            bail <- ValueSome(awaitOf exeState vm (FrameAwaitReads p.Task))
-          | ValueSome p -> raiseReadFailure vm p p.Task
-          | ValueNone ->
-            returnFromFrame exeState vm currentFrame resultOfFrame
-            |> ignore<ApplyOutcome>
+      | _ ->
+        // A run does not end until every read it made has, and a read nobody looked at
+        // that failed fails the run here, naming the read (the rule a JS unhandled
+        // rejection follows). The frame stays while one is still in flight.
+        match Promises.outstanding vm with
+        | ValueSome p when not p.Task.IsCompleted ->
+          bail <- ValueSome(awaitOf exeState vm (FrameAwaitReads p.Task))
+        | ValueSome p -> raiseReadFailure vm p p.Task
+        | ValueNone ->
+          returnFromFrame exeState vm currentFrame resultOfFrame
+          |> ignore<ApplyOutcome>
 
   match bail with
   | ValueSome outcome -> outcome
