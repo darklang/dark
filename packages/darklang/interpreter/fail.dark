@@ -399,10 +399,6 @@ let zeroModulus(): E =
   bigInt(LanguageTools.RuntimeTypes.RuntimeError.BigInts.Error.ZeroModulus)
 
 
-let negativeModulus(): E =
-  bigInt(LanguageTools.RuntimeTypes.RuntimeError.BigInts.Error.NegativeModulus)
-
-
 let negativeExponent(): E =
   bigInt(LanguageTools.RuntimeTypes.RuntimeError.BigInts.Error.NegativeExponent)
 
