@@ -470,11 +470,10 @@ type DivisionError =
   | Overflow
 
 
-/// What `checkedMod` returns, for every integer type and <type Decimal>, where `%` raises:
-/// the modulus must be greater than 0
+/// What `checkedMod` returns, for every integer type and <type Decimal>, where `mod` raises:
+/// on a modulus of 0
 type ModulusError =
   | ZeroModulus
-  | NegativeModulus
 
 
 /// What `checkedPower` returns, for every integer type, where `**` raises on a

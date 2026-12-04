@@ -247,22 +247,22 @@ test operatorNamesSuggestTheOperator =
       Stdlib.String.split(name, "."))
 
   Stdlib.Test.all(
-    [ suggest("Stdlib.Int64.mod") |> Stdlib.Test.equal(Some("a % b"))
+    [ suggest("Stdlib.Int64.modulo") |> Stdlib.Test.equal(Some("a % b"))
       suggest("Int64.modulo") |> Stdlib.Test.equal(Some("a % b"))
       suggest("Stdlib.Float64.pow") |> Stdlib.Test.equal(Some("a ** b"))
-      suggest("Stdlib.String.mod") |> Stdlib.Test.equal(None)
+      suggest("Stdlib.String.modulo") |> Stdlib.Test.equal(None)
       suggest("Stdlib.Int64.zzz") |> Stdlib.Test.equal(None)
-      suggest("mod") |> Stdlib.Test.equal(None) ])
+      suggest("modulo") |> Stdlib.Test.equal(None) ])
 
 
-// `Stdlib.Int64.mod` said only "not found", and searching for it never showed `%`.
-test int64ModSuggestsPercent = Instance.withInstance(fun i ->
-  let evaluated = evalOutcome(i, "Stdlib.Int64.mod(7, 3)")
-  let searched = Instance.said(i, [ "search", "Int64.mod", "--fn" ])
+// `Stdlib.Int64.modulo` said only "not found", and searching for it never showed `%`.
+test int64ModuloSuggestsPercent = Instance.withInstance(fun i ->
+  let evaluated = evalOutcome(i, "Stdlib.Int64.modulo(7, 3)")
+  let searched = Instance.said(i, [ "search", "Int64.modulo", "--fn" ])
   if
     evaluated.exitCode != 0
     && Stdlib.String.contains(evaluated.stderr, "Did you mean `a % b`?")
-    && Stdlib.String.contains(searched, "Int64.mod is the operator: a % b")
+    && Stdlib.String.contains(searched, "Int64.modulo is the operator: a % b")
   then
     Stdlib.Test.Result.Pass
   else

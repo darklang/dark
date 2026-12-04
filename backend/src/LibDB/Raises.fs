@@ -112,12 +112,13 @@ let private intLiteral (e : PT.Expr) : Option<string * int> =
   | _ -> None
 
 /// Whether a literal divisor rules out every case where `impl` raises. On the integers and
-/// BigInt, `/` raises on 0 alone (`MIN / -1` wraps) and `%` on 0 and below (`LibExecution.NumOps`).
+/// BigInt, `/` and `%` raise on 0 alone (`MIN / -1` wraps) (`LibExecution.NumOps`).
 let private divisorRulesOut (impl : string) (divisor : PT.Expr) : bool =
   match intLiteral divisor with
   | Some(t, sign) ->
-    (impl = $"Darklang.Stdlib.{t}.Divide.divide" && sign <> 0)
-    || (impl = $"Darklang.Stdlib.{t}.Modulo.modulo" && sign > 0)
+    (impl = $"Darklang.Stdlib.{t}.Divide.divide"
+     || impl = $"Darklang.Stdlib.{t}.Modulo.modulo")
+    && sign <> 0
   | None -> false
 
 /// The impl an operator calls, when its literal divisor rules out its raising.

@@ -2127,13 +2127,8 @@ module IntOperators =
     elif op = NumOps.divide then
       if b = 0I then Error BigInts.DivideByZeroError else value (bigint.Divide(a, b))
     elif op = NumOps.modulo then
-      if b = 0I then
-        Error BigInts.ZeroModulus
-      elif b < 0I then
-        Error BigInts.NegativeModulus
-      else
-        let r = a % b
-        value (if r < 0I then r + b else r)
+      // the remainder that goes with `/`: it takes the sign of `a`
+      if b = 0I then Error BigInts.ZeroModulus else value (a % b)
     elif op = NumOps.power then
       if b < 0I then
         Error BigInts.NegativeExponent
@@ -2411,13 +2406,7 @@ module NumOperators =
     elif op = NumOps.divide then
       if b = 0I then fails BigInts.DivideByZeroError else value (bigint.Divide(a, b))
     elif op = NumOps.modulo then
-      if b = 0I then
-        fails BigInts.ZeroModulus
-      elif b < 0I then
-        fails BigInts.NegativeModulus
-      else
-        let r = bigint.Remainder(a, b)
-        value (if r < 0I then r + b else r)
+      if b = 0I then fails BigInts.ZeroModulus else value (bigint.Remainder(a, b))
     elif op = NumOps.power then
       if b < 0I then fails BigInts.NegativeExponent
       elif b <= int32Max then value (bigint.Pow(a, int b))
@@ -2648,11 +2637,8 @@ module NumOperators =
     elif op = NumOps.modulo then
       if y = 0m then
         fails BigInts.ZeroModulus
-      elif y < 0m then
-        fails BigInts.NegativeModulus
       else
-        let r = System.Decimal.Remainder(x, y)
-        show (RT.DDecimal(if r < 0m then System.Decimal.Add(r, y) else r))
+        show (RT.DDecimal(System.Decimal.Remainder(x, y)))
     elif op = NumOps.lessThan then
       truth (System.Decimal.Compare(x, y) < 0)
     elif op = NumOps.lessThanOrEqualTo then

@@ -125,7 +125,7 @@ test sqrt =
       Stdlib.UInt16.sqrt(86) |> Stdlib.Test.equal(9.273618495495704) ])
 
 
-/// `%` wraps into [0, b), and raises when b <= 0.
+/// `%` is the remainder that goes with `/`.
 test modulo =
   Stdlib.Test.all(
     [ 15u16 % 5u16 |> Stdlib.Test.equal(0u16)
@@ -138,7 +138,7 @@ test modulo =
 
 test moduloRejectsZero =
   5u16 % 0u16
-  => raises "Cannot evaluate modulus against 0"
+  => raises "Cannot take the remainder of a division by 0"
 
 
 test sum =
@@ -419,7 +419,20 @@ test checkedPower =
       |> Stdlib.Test.equal(Error(Stdlib.Math.PowerError.Overflow)) ])
 
 
-/// `checkedDivide` and `checkedMod` return what `/` and `%` compute, and the reason where they raise.
+/// `mod` is `%` on an unsigned type.
+test mod =
+  Stdlib.Test.all(
+    [ Stdlib.UInt16.mod(15, 6) |> Stdlib.Test.equal(3)
+      Stdlib.UInt16.mod(65535, 7) |> Stdlib.Test.equal(1)
+      Stdlib.UInt16.mod(0, 7) |> Stdlib.Test.equal(0) ])
+
+
+test modRejectsZero =
+  Stdlib.UInt16.mod(5, 0)
+  => raises "Cannot take the remainder of a division by 0"
+
+
+/// `checkedDivide` and `checkedMod` return what `/` and `mod` compute, and the reason where they raise.
 test divisionResults =
   Stdlib.Test.all(
     [ Stdlib.UInt16.checkedDivide(17, 3) |> Stdlib.Test.equal(Ok(5))

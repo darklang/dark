@@ -27,7 +27,7 @@ trait Divide<'a> =
   let divide(a: 'a, b: 'a): 'a
 
 
-/// `a % b`, wrapped so that `0 <= result < b`
+/// `a % b`, the remainder after `a / b`, with `a`'s sign
 trait Modulo<'a> =
   let modulo(a: 'a, b: 'a): 'a
 

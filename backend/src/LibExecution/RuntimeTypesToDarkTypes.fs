@@ -1305,7 +1305,6 @@ module RuntimeError =
         | RuntimeError.BigInts.OutOfRange(kind, value) ->
           "OutOfRange", [ OutOfRangeKind.toDT kind; Dval.toDT value ]
         | RuntimeError.BigInts.NegativeExponent -> "NegativeExponent", []
-        | RuntimeError.BigInts.NegativeModulus -> "NegativeModulus", []
         | RuntimeError.BigInts.ZeroModulus -> "ZeroModulus", []
 
       DEnum(typeName, typeName, [], caseName, fields)
@@ -1321,8 +1320,6 @@ module RuntimeError =
         )
       | DEnum(_, _, [], "NegativeExponent", []) ->
         RuntimeError.BigInts.NegativeExponent
-      | DEnum(_, _, [], "NegativeModulus", []) ->
-        RuntimeError.BigInts.NegativeModulus
       | DEnum(_, _, [], "ZeroModulus", []) -> RuntimeError.BigInts.ZeroModulus
       | _ -> Exception.raiseInternal "Invalid BigInts.Error" []
 

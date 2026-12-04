@@ -10,10 +10,9 @@ type ParseError =
 
 
 impl Modulo for BigInt =
-  /// Returns the result of wrapping <param a> around so that {{0 <= res < b}}.
-  /// The modulus <param b> must be greater than 0.
-  /// Use <fn BigInt.checkedRemainder> if you want the remainder after division, which has
-  /// a different behavior for negative numbers.
+  /// The remainder after <param a> `/` <param b>, with <param a>'s sign:
+  /// {{-7z % 3z == -1z}} and {{7z % -3z == 1z}}. Raises when <param b> is {{0}}.
+  /// Use <fn BigInt.mod> to wrap around into {{0 <= res < b}} instead.
   let modulo(a: BigInt, b: BigInt): BigInt =
     Builtin.modulo(a, b)
 
@@ -309,7 +308,7 @@ let checkedDivide(a: BigInt, b: BigInt): Result<BigInt, Math.DivisionError> =
 /// What is left after dividing <param value> by <param divisor>, rounding towards
 /// zero: negative only if <param value> is, whatever the sign of <param divisor>.
 /// {{Error DivisionByZero}} if <param divisor> is {{0}}.
-/// Use <fn BigInt.checkedMod> to wrap around into {{0 <= res < b}} instead.
+/// `%` as a Result. Use <fn BigInt.mod> to wrap around into {{0 <= res < b}} instead.
 let checkedRemainder(value: BigInt, divisor: BigInt): Result<BigInt, Math.DivisionError> =
   if divisor == 0 then
     Error(Math.DivisionError.DivisionByZero)
@@ -317,15 +316,18 @@ let checkedRemainder(value: BigInt, divisor: BigInt): Result<BigInt, Math.Divisi
     Ok(value - value / divisor * divisor)
 
 
-/// <param a> wrapped around so that {{0 <= res < b}}, or where `%` raises,
-/// {{Error ZeroModulus}} or {{Error NegativeModulus}}
+/// <param a> wrapped around into {{0 <= res < b}} when <param b> is positive, as for a
+/// weekday or a position in a ring: {{BigInt.mod(-1z, 7z) == 6z}}.
+/// The result has <param b>'s sign (floored, like Python's `%`), where `%` gives <param a>'s.
+/// Raises when <param b> is {{0}}; <fn BigInt.checkedMod> returns an Error instead.
+let mod(a: BigInt, b: BigInt): BigInt =
+  let r = a % b
+  if r != 0 && r < 0 != (b < 0) then r + b else r
+
+
+/// <fn BigInt.mod>, or {{Error ZeroModulus}} where it raises
 let checkedMod(a: BigInt, b: BigInt): Result<BigInt, Math.ModulusError> =
-  if b == 0 then
-    Error(Math.ModulusError.ZeroModulus)
-  else if b < 0 then
-    Error(Math.ModulusError.NegativeModulus)
-  else
-    Ok(a % b)
+  if b == 0 then Error(Math.ModulusError.ZeroModulus) else Ok(mod(a, b))
 
 
 /// <param a> shifted left by <param count> bits, or {{Error NegativeCount}} where `<<`

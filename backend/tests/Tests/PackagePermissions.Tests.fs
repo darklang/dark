@@ -774,9 +774,9 @@ module private LiteralDivisors =
         Expect.isTrue (raises (divide (eVar "y"))) "x / y"
       }
 
-      test "a modulus that is a positive literal cannot raise" {
+      test "a modulus that is a literal other than 0 cannot raise" {
         Expect.isFalse (raises (modulo (eInt64 60L))) "x % 60"
-        Expect.isTrue (raises (modulo (eInt64 -60L))) "x % -60"
+        Expect.isFalse (raises (modulo (eInt64 -60L))) "x % -60"
         Expect.isTrue (raises (modulo (eInt64 0L))) "x % 0"
       }
 
