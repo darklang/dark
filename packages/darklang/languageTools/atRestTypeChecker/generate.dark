@@ -584,6 +584,17 @@ let check(scope: Scope, expected: Model.Ty, site: Site, expr: ProgramTypes.Expr)
         patternConstraints
         bindProblems
         check(bodyScope, ret, Site.LambdaReturnValue, body) ])
+  // Check each arm against the type the context expects. If the match were inferred on its own,
+  // its first arm would decide its type: with `: Int64` declared and a first arm of `"zero"`,
+  // every correct arm would be reported instead of the wrong one.
+  | EMatch(id, arg, cases) ->
+    let (actual, constraints) = inferMatch(scope, id, arg, cases)
+    all([ equal(id, site, expected, actual), constraints ])
+  // Pass the expected type through a `let` to its body, so a `match` at the end of the body is
+  // checked the same way.
+  | ELet(id, pattern, typ, value, body) ->
+    let (_, constraints) = inferLet(scope, id, pattern, typ, value, body, Some((expected, site)))
+    constraints
   | _ ->
     let (actual, constraints) = infer(scope, expr)
     all([ constraints, equal(ProgramTypes.Expr.toID(expr), site, expected, actual) ])
@@ -613,7 +624,7 @@ let infer(scope: Scope, expr: ProgramTypes.Expr): (Model.Ty * Model.Constraint) 
   | EArg(id, index) -> inferArg(scope, id, index)
   | EFnName(id, name, _, typeArgs) -> useFunction(scope, id, name, typeArgs, resultOf(id))
   | EString(_, segments) -> inferString(scope, segments)
-  | ELet(id, pattern, typ, value, body) -> inferLet(scope, id, pattern, typ, value, body)
+  | ELet(id, pattern, typ, value, body) -> inferLet(scope, id, pattern, typ, value, body, None)
   | EPipe(_, lhs, parts) -> inferPipe(scope, lhs, parts)
   | ERecordFieldAccess(id, record, field) -> inferFieldAccess(scope, id, record, field)
   | EMatch(id, arg, cases) -> inferMatch(scope, id, arg, cases)
@@ -760,14 +771,23 @@ let inferString(
 /// infer the body with the new names. When isNonExpansive permits a generic binding, save a
 /// scheme for each name before checking its uses. Other bindings keep one type shared across
 /// all uses.
+///
+/// <param bodyExpected>, when the context already knows the type, checks the body against it
+/// instead of inferring it, so the expected type reaches a `match` at the end of the body.
 let inferLet(
   scope: Scope,
   id: Int64,
   pattern: ProgramTypes.LetPattern,
   typ: Option<ProgramTypes.TypeReference>,
   value: ProgramTypes.Expr,
-  body: ProgramTypes.Expr)
+  body: ProgramTypes.Expr,
+  bodyExpected: Option<(Model.Ty * Site)>)
   : (Model.Ty * Model.Constraint) =
+  let bodyOf(bodyScope: Scope): (Model.Ty * Model.Constraint) =
+    match bodyExpected with
+    | Some((expected, site)) -> (expected, check(bodyScope, expected, site, body))
+    | None -> infer(bodyScope, body)
+
   let (valueType, valueConstraints) =
     match typ with
     | Some(t) ->
@@ -797,13 +817,13 @@ let inferLet(
         if name == "_" then nothing() else Model.Constraint.Generalize(key, t, inScope))
 
     let (bodyScope, bindProblems) = bindGeneralized(scope, at(id), bindings)
-    let (bodyType, bodyConstraints) = infer(bodyScope, body)
+    let (bodyType, bodyConstraints) = bodyOf(bodyScope)
     (
       bodyType,
       all([ valueConstraints, patternConstraints, bindProblems, all(generalize), bodyConstraints ]))
   else
     let (bodyScope, bindProblems) = bind(scope, at(id), bindings)
-    let (bodyType, bodyConstraints) = infer(bodyScope, body)
+    let (bodyType, bodyConstraints) = bodyOf(bodyScope)
     (bodyType, all([ valueConstraints, patternConstraints, bindProblems, bodyConstraints ]))
 
 
