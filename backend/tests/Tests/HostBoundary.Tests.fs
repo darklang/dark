@@ -50,10 +50,11 @@ let private bannedHostSubsystemTypes =
 
 /// The POSIX host members an effect-free host-fact builtin may call
 /// directly: process facts and constants that name no resource (docs/effects.md,
-/// "Checked host boundary"). Everything else on `HostPosix` opens a path, a
-/// descriptor, or an environment entry and must go through `Host.perform`.
+/// "Checked host boundary"), and the key reader's wait for stdin, which reads nothing.
+/// Everything else on `HostPosix` opens a path, a descriptor, or an environment entry and must
+/// go through `Host.perform`.
 let private ambientHostPosixMembers =
-  Set.ofList [ "getpid"; "getuid"; "get_LOCK_EX"; "get_LOCK_UN" ]
+  Set.ofList [ "getpid"; "getuid"; "get_LOCK_EX"; "get_LOCK_UN"; "waitForStdin" ]
 
 /// System.Environment is banned member-by-member: NewLine and ProcessorCount
 /// are fine, the environment-variable accessors are host effects.
