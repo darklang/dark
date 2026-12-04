@@ -94,7 +94,21 @@ let decimalOp(op: String, a: Decimal, b: Decimal): R =
     Eval.raise(Fail.decimalOutOfRange())
 
 
-let add(args: Args): R =
+/// An operator's row given what it has no case for: two types, or a type without an impl of
+/// the operator's trait, raised as F#'s trait dispatch raises them.
+let opFailed(ctx: Ctx, name: String, args: Args): R =
+  match args with
+  | A2(a, b) ->
+    if Eval.shapeOf(a) != Eval.shapeOf(b) then
+      Eval.raise(Fail.numericMismatch(a, b))
+    else
+      match Stdlib.List.findFirst(ctx.names.operators, fun((n, _, _)) -> n == name) with
+      | Some((_, t, _)) -> Eval.raise(Fail.missingImpl(t, a))
+      | None -> bad(name, args)
+  | _ -> bad(name, args)
+
+
+let add(ctx: Ctx, args: Args): R =
   match args with
   | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a + b))
   | A2(DInt8(a), DInt8(b)) -> Ok(Dval.DInt8(a + b))
@@ -111,10 +125,10 @@ let add(args: Args): R =
   | A2(DFloat32(a), DFloat32(b)) -> Ok(Dval.DFloat32(a + b))
   | A2(DDecimal(a), DDecimal(b)) -> decimalOp("+", a, b)
   | A2(DString(a), DString(b)) -> Ok(Dval.DString(a + b))
-  | _ -> bad("add", args)
+  | _ -> opFailed(ctx, "add", args)
 
 
-let subtract(args: Args): R =
+let subtract(ctx: Ctx, args: Args): R =
   match args with
   | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a - b))
   | A2(DInt8(a), DInt8(b)) -> Ok(Dval.DInt8(a - b))
@@ -130,10 +144,10 @@ let subtract(args: Args): R =
   | A2(DFloat64(a), DFloat64(b)) -> Ok(Dval.DFloat64(a - b))
   | A2(DFloat32(a), DFloat32(b)) -> Ok(Dval.DFloat32(a - b))
   | A2(DDecimal(a), DDecimal(b)) -> decimalOp("-", a, b)
-  | _ -> bad("subtract", args)
+  | _ -> opFailed(ctx, "subtract", args)
 
 
-let multiply(args: Args): R =
+let multiply(ctx: Ctx, args: Args): R =
   match args with
   | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a * b))
   | A2(DInt8(a), DInt8(b)) -> Ok(Dval.DInt8(a * b))
@@ -149,7 +163,7 @@ let multiply(args: Args): R =
   | A2(DFloat64(a), DFloat64(b)) -> Ok(Dval.DFloat64(a * b))
   | A2(DFloat32(a), DFloat32(b)) -> Ok(Dval.DFloat32(a * b))
   | A2(DDecimal(a), DDecimal(b)) -> decimalOp("*", a, b)
-  | _ -> bad("multiply", args)
+  | _ -> opFailed(ctx, "multiply", args)
 
 
 /// Whether <param v> is a zero of an integer type, which `/` and `%` refuse.
@@ -183,7 +197,7 @@ let isNegative(v: Dval): Bool =
   | _ -> false
 
 
-let divide(args: Args): R =
+let divide(ctx: Ctx, args: Args): R =
   match args with
   | A2(_, b) when isIntZero(b) -> Eval.raise(Fail.divideByZero())
   | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a / b))
@@ -200,10 +214,10 @@ let divide(args: Args): R =
   | A2(DFloat64(a), DFloat64(b)) -> Ok(Dval.DFloat64(a / b))
   | A2(DFloat32(a), DFloat32(b)) -> Ok(Dval.DFloat32(a / b))
   | A2(DDecimal(a), DDecimal(b)) -> decimalOp("/", a, b)
-  | _ -> bad("divide", args)
+  | _ -> opFailed(ctx, "divide", args)
 
 
-let modulo(args: Args): R =
+let modulo(ctx: Ctx, args: Args): R =
   match args with
   | A2(_, b) when isIntZero(b) -> Eval.raise(Fail.zeroModulus())
   | A2(_, b) when isNegative(b) -> Eval.raise(Fail.negativeModulus())
@@ -219,10 +233,10 @@ let modulo(args: Args): R =
   | A2(DUInt128(a), DUInt128(b)) -> Ok(Dval.DUInt128(a % b))
   | A2(DBigInt(a), DBigInt(b)) -> Ok(Dval.DBigInt(a % b))
   | A2(DDecimal(a), DDecimal(b)) -> Ok(Dval.DDecimal(a % b))
-  | _ -> bad("modulo", args)
+  | _ -> opFailed(ctx, "modulo", args)
 
 
-let power(args: Args): R =
+let power(ctx: Ctx, args: Args): R =
   match args with
   | A2(_, b) when isNegative(b) -> Eval.raise(Fail.negativeExponent())
   | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a ** b))
@@ -247,7 +261,7 @@ let power(args: Args): R =
       Ok(Dval.DFloat64(FloatBits.scale(1.0, n)))
     else
       Ok(Dval.DFloat64(a ** b))
-  | _ -> bad("power", args)
+  | _ -> opFailed(ctx, "power", args)
 
 
 let negate(args: Args): R =
@@ -267,7 +281,7 @@ let negate(args: Args): R =
 let bitwise(name: String): Builtin =
   match name with
   | "bitwiseAnd" ->
-    (fun(_ctx, args) ->
+    (fun(ctx, args) ->
        match args with
        | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a & b))
        | A2(DInt8(a), DInt8(b)) -> Ok(Dval.DInt8(a & b))
@@ -279,9 +293,9 @@ let bitwise(name: String): Builtin =
        | A2(DUInt64(a), DUInt64(b)) -> Ok(Dval.DUInt64(a & b))
        | A2(DInt128(a), DInt128(b)) -> Ok(Dval.DInt128(a & b))
        | A2(DUInt128(a), DUInt128(b)) -> Ok(Dval.DUInt128(a & b))
-       | _ -> bad(name, args))
+       | _ -> opFailed(ctx, name, args))
   | "bitwiseOr" ->
-    (fun(_ctx, args) ->
+    (fun(ctx, args) ->
        match args with
        | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a | b))
        | A2(DInt8(a), DInt8(b)) -> Ok(Dval.DInt8(a | b))
@@ -293,9 +307,9 @@ let bitwise(name: String): Builtin =
        | A2(DUInt64(a), DUInt64(b)) -> Ok(Dval.DUInt64(a | b))
        | A2(DInt128(a), DInt128(b)) -> Ok(Dval.DInt128(a | b))
        | A2(DUInt128(a), DUInt128(b)) -> Ok(Dval.DUInt128(a | b))
-       | _ -> bad(name, args))
+       | _ -> opFailed(ctx, name, args))
   | "bitwiseXor" ->
-    (fun(_ctx, args) ->
+    (fun(ctx, args) ->
        match args with
        | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a ^ b))
        | A2(DInt8(a), DInt8(b)) -> Ok(Dval.DInt8(a ^ b))
@@ -307,9 +321,9 @@ let bitwise(name: String): Builtin =
        | A2(DUInt64(a), DUInt64(b)) -> Ok(Dval.DUInt64(a ^ b))
        | A2(DInt128(a), DInt128(b)) -> Ok(Dval.DInt128(a ^ b))
        | A2(DUInt128(a), DUInt128(b)) -> Ok(Dval.DUInt128(a ^ b))
-       | _ -> bad(name, args))
+       | _ -> opFailed(ctx, name, args))
   | "shiftLeft" ->
-    (fun(_ctx, args) ->
+    (fun(ctx, args) ->
        match args with
        | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a << b))
        | A2(DInt8(a), DInt8(b)) -> Ok(Dval.DInt8(a << b))
@@ -326,9 +340,9 @@ let bitwise(name: String): Builtin =
            Eval.raise(Fail.shiftCount(b))
          else
            Ok(Dval.DBigInt(a << b))
-       | _ -> bad(name, args))
+       | _ -> opFailed(ctx, name, args))
   | "shiftRight" ->
-    (fun(_ctx, args) ->
+    (fun(ctx, args) ->
        match args with
        | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a >> b))
        | A2(DInt8(a), DInt8(b)) -> Ok(Dval.DInt8(a >> b))
@@ -345,8 +359,8 @@ let bitwise(name: String): Builtin =
            Eval.raise(Fail.shiftCount(b))
          else
            Ok(Dval.DBigInt(a >> b))
-       | _ -> bad(name, args))
-  | _ -> (fun(_ctx, args) -> bad(name, args))
+       | _ -> opFailed(ctx, name, args))
+  | _ -> (fun(ctx, args) -> bad(name, args))
 
 
 let bitwiseNot(args: Args): R =
@@ -2337,6 +2351,7 @@ let unwrap(args: Args): R =
       else
         Eval.raise(Fail.unwrapError(v))
     | _ -> Eval.raise(Fail.unwrapNone())
+  | A1(v) -> Eval.raise(Fail.unwrapNeedsOptionOrResult(v))
   | _ -> bad("unwrap", args)
 
 
@@ -2479,17 +2494,17 @@ let entries(): List<(String * Builtin)> =
     |> Stdlib.List.map(fun n -> byName(n, bitwise))
 
   let numbers =
-    [ named("add", fun(_ctx, args) -> add(args))
+    [ named("add", fun(ctx, args) -> add(ctx, args))
 
-      named("subtract", fun(_ctx, args) -> subtract(args))
+      named("subtract", fun(ctx, args) -> subtract(ctx, args))
 
-      named("multiply", fun(_ctx, args) -> multiply(args))
+      named("multiply", fun(ctx, args) -> multiply(ctx, args))
 
-      named("divide", fun(_ctx, args) -> divide(args))
+      named("divide", fun(ctx, args) -> divide(ctx, args))
 
-      named("modulo", fun(_ctx, args) -> modulo(args))
+      named("modulo", fun(ctx, args) -> modulo(ctx, args))
 
-      named("power", fun(_ctx, args) -> power(args))
+      named("power", fun(ctx, args) -> power(ctx, args))
 
       named("negate", fun(_ctx, args) -> negate(args))
 

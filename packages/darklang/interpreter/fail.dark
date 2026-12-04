@@ -104,11 +104,11 @@ let matchUnmatched(v: Dval): E =
     LanguageTools.RuntimeTypes.RuntimeError.Matches.Error.MatchUnmatched(rt(v)))
 
 
-let letPatternMismatch(v: Dval): E =
+let letPatternMismatch(v: Dval, pat: LanguageTools.ProgramTypes.LetPattern): E =
   LanguageTools.RuntimeTypes.RuntimeError.Error.Let(
     LanguageTools.RuntimeTypes.RuntimeError.Lets.Error.PatternDoesNotMatch(
       rt(v),
-      LanguageTools.RuntimeTypes.LetPattern.LPWildcard))
+      Convert.letPattern(pat)))
 
 
 let fieldNotFound(field: String): E =
@@ -129,6 +129,12 @@ let nonStringInInterpolation(v: Dval): E =
 let unwrapNeedsOptionOrResult(v: Dval): E =
   LanguageTools.RuntimeTypes.RuntimeError.Error.Unwrap(
     LanguageTools.RuntimeTypes.RuntimeError.Unwraps.Error.NonOptionOrResult(rt(v)))
+
+
+/// `?` on a value that is neither an Option nor a Result.
+let unwrapOperand(v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Unwrap(
+    LanguageTools.RuntimeTypes.RuntimeError.Unwraps.Error.UnwrapOperandNotContainer(rt(v)))
 
 
 let statementNotUnit(v: Dval): E =
@@ -167,6 +173,32 @@ let mismatchedData(_expected: String, v: Dval): E =
     LanguageTools.RuntimeTypes.RuntimeError.Lists.Error.TriedToAddMismatchedData(
       0s32,
       LanguageTools.RuntimeTypes.ValueType.Unknown,
+      vt(v),
+      rt(v)))
+
+
+/// <param v>, at <param index>, can't join a list whose items are like <param first>.
+let mismatchedAt(first: Dval, index: Int64, v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.List(
+    LanguageTools.RuntimeTypes.RuntimeError.Lists.Error.TriedToAddMismatchedData(
+      Stdlib.Int32.fromInt64(index) |> Stdlib.Option.withDefault(0s32),
+      vt(first),
+      vt(v),
+      rt(v)))
+
+
+/// Key <param k> isn't of the type of the dict's keys, which <param first> is.
+let mismatchedKey(first: Dval, k: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Dict(
+    LanguageTools.RuntimeTypes.RuntimeError.Dicts.Error.MismatchedKeyType(vt(first), vt(k), rt(k)))
+
+
+/// Value <param v> at key <param k> isn't of the type of the dict's values, which <param first> is.
+let mismatchedValue(k: Dval, first: Dval, v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Dict(
+    LanguageTools.RuntimeTypes.RuntimeError.Dicts.Error.TriedToAddMismatchedData(
+      rt(k),
+      vt(first),
       vt(v),
       rt(v)))
 
@@ -218,6 +250,12 @@ let enumCaseArity(t: String, caseName: String, expected: Int64, actual: Int64): 
       actual))
 
 
+let numericMismatch(left: Dval, right: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.NumericOperationOnIncompatibleTypes(
+    vt(left),
+    vt(right))
+
+
 let equalityOfDifferentTypes(left: Dval, right: Dval): E =
   LanguageTools.RuntimeTypes.RuntimeError.Error.EqualityCheckOnIncompatibleTypes(
     vt(left),
@@ -228,6 +266,18 @@ let fieldTypeMismatch(_t: String, field: String, expected: TypeRef, v: Dval): E 
   LanguageTools.RuntimeTypes.RuntimeError.Error.Record(
     LanguageTools.RuntimeTypes.RuntimeError.Records.Error.CreationFieldOfWrongType(
       field,
+      None,
+      Convert.declaredType(expected),
+      vt(v),
+      rt(v)))
+
+
+/// Field <param index> of case <param caseName> isn't the declared type.
+let enumFieldMismatch(caseName: String, index: Int64, expected: TypeRef, v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Enum(
+    LanguageTools.RuntimeTypes.RuntimeError.Enums.Error.ConstructionFieldOfWrongType(
+      caseName,
+      index,
       None,
       Convert.declaredType(expected),
       vt(v),
@@ -384,8 +434,8 @@ let boolOp(isOr: Bool, left: Dval, right: Dval): E =
   let e =
     if isOr then
       LanguageTools.RuntimeTypes.RuntimeError.Bools.Error.OrOnlySupportsBooleans(
-        vt(right),
-        vt(left))
+        vt(left),
+        vt(right))
     else
       LanguageTools.RuntimeTypes.RuntimeError.Bools.Error.AndOnlySupportsBooleans(
         vt(left),

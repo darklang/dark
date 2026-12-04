@@ -119,6 +119,19 @@ let typeName(hash: String): LanguageTools.RuntimeTypes.FQTypeName.FQTypeName =
     LanguageTools.RuntimeTypes.Hash.Hash(hash))
 
 
+/// <param p> as the error printer takes it; it prints only names.
+let letPattern(p: LanguageTools.ProgramTypes.LetPattern): LanguageTools.RuntimeTypes.LetPattern =
+  match p with
+  | LPUnit(_) -> LanguageTools.RuntimeTypes.LetPattern.LPUnit
+  | LPVariable(_, name) -> LanguageTools.RuntimeTypes.LetPattern.LPVariable(0s32, name)
+  | LPWildcard(_) -> LanguageTools.RuntimeTypes.LetPattern.LPWildcard
+  | LPTuple(_, first, second, rest) ->
+    LanguageTools.RuntimeTypes.LetPattern.LPTuple(
+      letPattern(first),
+      letPattern(second),
+      Stdlib.List.map(rest, fun x -> letPattern(x)))
+
+
 let fnName(hash: String): LanguageTools.RuntimeTypes.FQFnName.FQFnName =
   LanguageTools.RuntimeTypes.FQFnName.FQFnName.Package(LanguageTools.RuntimeTypes.Hash.Hash(hash))
 
