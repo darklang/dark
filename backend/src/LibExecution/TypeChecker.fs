@@ -828,6 +828,11 @@ let rec argFitsWithNothingToBind
        && argFitsWithNothingToBind tst eb b
        && argsFitWithNothingToBind tst eRest rest
      | _ -> false)
+  // A callable's ValueType is unknown, which the unifier takes for any fn type, binding nothing.
+  | TFn _ ->
+    (match actual with
+     | DApplicable _ -> true
+     | _ -> false)
   | TVariable _ -> fitsWithNothingToBind tst expected actual
   | _ -> primitiveFits expected actual
 
