@@ -1396,7 +1396,7 @@ let badArg(
   substitute: Bool,
   checks: Checks,
   args: Args)
-  : Option<(Int64 * TypeRef * Dval)> =
+  : Option<(Int64 * LanguageTools.RuntimeTypes.ValueType * Dval)> =
   match checks with
   | NoChecks -> None
   | Check(i, t, rest) ->
@@ -1405,9 +1405,9 @@ let badArg(
     if Types.fitsType(ctx, t, v) then
       badArg(ctx, types, substitute, rest, args)
     else
-      Some((i, t, v))
+      Some((i, Convert.declaredType(Types.unaliased(ctx, t)), v))
   | CheckSame(uses, rest) ->
-    match sameVarBreak(args, uses, "") with
+    match sameVarBreak(args, uses, None) with
     | Some(found) -> Some(found)
     | None -> badArg(ctx, types, substitute, rest, args)
   | CheckNamed(i, t, hash, rest) ->
@@ -1415,53 +1415,118 @@ let badArg(
     if Types.fitsNamed(hash, v) then
       badArg(ctx, types, substitute, rest, args)
     else
-      Some((i, if substitute then Types.substitute(types, t) else t, v))
+      let t = if substitute then Types.substitute(types, t) else t
+      Some((i, Convert.declaredType(Types.unaliased(ctx, t)), v))
 
 
 /// The first use of a shared type variable whose shape differs from the ones before it.
 let sameVarBreak(
   args: Args,
-  uses: List<(Int64 * Int64 * TypeRef)>,
-  expected: String)
-  : Option<(Int64 * TypeRef * Dval)> =
+  uses: List<(Int64 * VarAt * TypeRef)>,
+  expected: Option<Dval>)
+  : Option<(Int64 * LanguageTools.RuntimeTypes.ValueType * Dval)> =
   match uses with
   | [] -> None
-  | [(i, how, t), ...rest] ->
+  | [(i, at, t), ...rest] ->
     let v = argAt(args, i)
+    // a read still in flight has no shape yet; it is checked where it lands
     let sample =
-      // a read still in flight has no shape yet; it is checked where it lands
       if Reads.isPromise(v) then
         None
-      else if how == 0 then
-        Some(v)
       else
-        match v with
-        | DList(items) -> Stdlib.List.head(items)
-        | _ -> None
+        varSample(v, at) |> Stdlib.Option.andThen(fun x -> if Reads.isPromise(x) then None else Some(x))
 
-    match sample with
-    | Some(x) ->
-      let shape = shapeOf(x)
-      if expected == "" || expected == shape then
-        sameVarBreak(args, rest, shape)
+    match sample, expected with
+    | Some(x), Some(e) ->
+      if shapeOf(x) == shapeOf(e) then
+        sameVarBreak(args, rest, expected)
       else
-        Some((i, t, v))
-    | None -> sameVarBreak(args, rest, expected)
+        match at with
+        | Whole -> Some((i, Convert.valueType(e), v))
+        | _ -> Some((i, Convert.declaredType(t), v))
+    | Some(x), None -> sameVarBreak(args, rest, Some(x))
+    | None, _ -> sameVarBreak(args, rest, expected)
 
 
-/// Each type variable used by two or more of <param params>, directly or as a list's items.
+/// The part of <param v> at <param at>, if it has one.
+let varSample(v: Dval, at: VarAt): Option<Dval> =
+  match at, v with
+  | Whole, _ -> Some(v)
+  | Item, DList(items) -> Stdlib.List.head(items)
+  | Part(k), DTuple(a, b, rest) -> Stdlib.List.getAt([ a, b, ...rest ], k)
+  | Field(name), DRecord(_, fields) -> Stdlib.Dict.get(fields, name)
+  | CaseField(name, k), DEnum(_, c, fields) -> if c == name then Stdlib.List.getAt(fields, k) else None
+  | _ -> None
+
+
+/// Where in <param t> each type variable sits directly, or one level in: a list's items, a
+/// tuple's parts, a record's fields or an enum case's fields.
+let varsAt(
+  types: Dict<String, PackageType>,
+  t: LanguageTools.ProgramTypes.TypeReference)
+  : List<(String * VarAt)> =
+  match t with
+  | TVariable(v) -> [ (v, VarAt.Whole) ]
+  | TList(TVariable(v)) -> [ (v, VarAt.Item) ]
+  | TTuple(a, b, rest) ->
+    [ a, b, ...rest ]
+    |> Stdlib.List.indexedMap(fun(k, p) ->
+      match p with
+      | TVariable(v) -> Some((v, VarAt.Part(k)))
+      | _ -> None)
+    |> Stdlib.List.filterMap(fun x -> x)
+  | TCustomType(name, typeArgs) ->
+    match name.resolved with
+    | Ok(r) ->
+      match r.name with
+      | Package(h) ->
+        match Stdlib.Dict.get(types, Lower.hashOf(h)) with
+        | Some(decl) ->
+          let params = Stdlib.List.zipShortest(decl.declaration.typeParams, typeArgs)
+
+          match decl.declaration.definition with
+          | Record(fields) ->
+            fields
+            |> Stdlib.List.filterMap(fun f ->
+              argVar(params, f.typ) |> Stdlib.Option.map(fun v -> (v, VarAt.Field(f.name))))
+          | Enum(cases) ->
+            cases
+            |> Stdlib.List.map(fun c ->
+              c.fields
+              |> Stdlib.List.indexedMap(fun(k, f) ->
+                argVar(params, f.typ) |> Stdlib.Option.map(fun v -> (v, VarAt.CaseField(c.name, k))))
+              |> Stdlib.List.filterMap(fun x -> x))
+            |> Stdlib.List.flatten
+          | Alias(_) -> []
+        | None -> []
+    | Error(_) -> []
+  | _ -> []
+
+
+/// The caller's type variable that <param t>, a type param of the declaration, is given as.
+let argVar(
+  params: List<(String * LanguageTools.ProgramTypes.TypeReference)>,
+  t: LanguageTools.ProgramTypes.TypeReference)
+  : Option<String> =
+  match t with
+  | TVariable(tp) ->
+    match Stdlib.List.findFirst(params, fun((name, _)) -> name == tp) with
+    | Some((_, TVariable(v))) -> Some(v)
+    | _ -> None
+  | _ -> None
+
+
+/// Each type variable used by two or more of <param params>.
 let sameVarChecks(
+  types: Dict<String, PackageType>,
   params: List<LanguageTools.ProgramTypes.PackageFn.Parameter>,
   rest: Checks)
   : Checks =
   let uses =
     params
     |> Stdlib.List.indexedMap(fun(i, p) ->
-      match p.typ with
-      | TVariable(v) -> Some((v, (i, 0, p.typ)))
-      | TList(TVariable(v)) -> Some((v, (i, 1, p.typ)))
-      | _ -> None)
-    |> Stdlib.List.filterMap(fun x -> x)
+      varsAt(types, p.typ) |> Stdlib.List.map(fun((v, at)) -> (v, (i, at, p.typ))))
+    |> Stdlib.List.flatten
 
   let vars =
     Stdlib.List.fold(uses, [], fun(acc, (v, _)) ->
@@ -1473,7 +1538,11 @@ let sameVarChecks(
       |> Stdlib.List.filter(fun((u, _)) -> u == v)
       |> Stdlib.List.map(fun((_, use)) -> use)
 
-    if Stdlib.List.length(mine) >= 2 then Checks.CheckSame(mine, acc) else acc)
+    let params =
+      Stdlib.List.fold(mine, [], fun(ps, (i, _, _)) ->
+        if Stdlib.List.contains(ps, i) then ps else [ i, ...ps ])
+
+    if Stdlib.List.length(params) >= 2 then Checks.CheckSame(mine, acc) else acc)
 
 
 /// The fn-typed parameters whose result a lambda can be checked against: a type with no type
@@ -1515,49 +1584,54 @@ let selfTail(ctx: Ctx, frame: Frame, args: Args): Result<(Code * Args), Dval> =
       | _ -> args
 
     match badArg(ctx, Dict {}, false, entry.checks, args) with
-    | Some((i, t, v)) -> Error(argMismatch(entry, i, Types.unaliased(ctx, t), v))
+    | Some((i, t, v)) -> Error(argMismatch(entry, i, t, v))
     | None -> Ok((entry.body, args))
   | None -> Error(stop(Fail.fnNotFound($"#{frame.fn}")))
 
 
-let argMismatch(entry: FnEntry, i: Int64, t: TypeRef, v: Dval): Dval =
+let argMismatch(
+  entry: FnEntry,
+  i: Int64,
+  t: LanguageTools.RuntimeTypes.ValueType,
+  v: Dval)
+  : Dval =
   let name =
     match Stdlib.List.getAt(entry.params, i) with
     | Some((n, _)) -> n
     | None -> ""
 
-  stop(Fail.argTypeMismatch(entry.hash, i, name, t, v))
+  stop(Fail.argNotA(entry.hash, i, name, t, v))
 
 
 /// <param entry>'s body in <param frame>, with its args and result checked against the
 /// declared types, as the F# interpreter checks them.
 let runBody(ctx: Ctx, entry: FnEntry, frame: Frame, generic: Bool, checks: Checks): Dval =
   match badArg(ctx, frame.types, generic, checks, frame.args) with
-  | Some((i, t, v)) ->
-    let name =
-      match Stdlib.List.getAt(entry.params, i) with
-      | Some((n, _)) -> n
-      | None -> ""
-
-    stop(Fail.argTypeMismatch(entry.hash, i, name, Types.unaliased(ctx, t), v))
+  | Some((i, t, v)) -> argMismatch(entry, i, t, v)
   | None ->
-    let result = returned(eval(ctx, frame, Env.EnvEnd, entry.body))
-    if entry.checkReturn || generic then
-      match result with
-      | DStop(_) -> result
-      | _ ->
-        let rt =
-          if generic then
-            Types.substitute(frame.types, entry.returnType)
-          else
-            entry.returnType
+    match brokenBound(ctx, entry.bounds, frame.args) with
+    | Some((trait_, v)) -> stop(Fail.missingImpl(trait_, v))
+    | None -> runChecked(ctx, entry, frame, generic)
 
-        if returnFits(ctx, entry.returnNamed, rt, result) then
-          result
+
+let runChecked(ctx: Ctx, entry: FnEntry, frame: Frame, generic: Bool): Dval =
+  let result = returned(eval(ctx, frame, Env.EnvEnd, entry.body))
+  if entry.checkReturn || generic then
+    match result with
+    | DStop(_) -> result
+    | _ ->
+      let rt =
+        if generic then
+          Types.substitute(frame.types, entry.returnType)
         else
-          stop(Fail.returnTypeMismatch(entry.hash, Types.unaliased(ctx, rt), result))
-    else
-      result
+          entry.returnType
+
+      if returnFits(ctx, entry.returnNamed, rt, result) then
+        result
+      else
+        stop(Fail.returnTypeMismatch(entry.hash, Types.unaliased(ctx, rt), result))
+  else
+    result
 
 
 /// Whether <param result> fits <param rt>; <param named> is the hash it must carry, if that is
@@ -1809,9 +1883,42 @@ let checksOf(
     if isVariable(p.typ) && Stdlib.Bool.not(all) then
       checksOf(types, rest, i + 1, all)
     else
-      match Types.namedHash(types, p.typ) with
+      match Types.checkedHash(types, p.typ) with
       | Some(hash) -> Checks.CheckNamed(i, p.typ, hash, checksOf(types, rest, i + 1, all))
       | None -> Checks.Check(i, p.typ, checksOf(types, rest, i + 1, all))
+
+
+/// <param f>'s bounds on a type param that a parameter is typed as directly.
+let boundsOf(f: LanguageTools.ProgramTypes.PackageFn.PackageFn): List<(Int64 * String)> =
+  Stdlib.List.filterMap(f.bounds, fun b -> boundAt(f.parameters, b))
+
+
+let boundAt(
+  params: List<LanguageTools.ProgramTypes.PackageFn.Parameter>,
+  b: LanguageTools.ProgramTypes.Bound)
+  : Option<(Int64 * String)> =
+  match b.trait_.trait_.resolved with
+  | Ok(r) ->
+    match r.name with
+    | Package(t) ->
+      params
+      |> Stdlib.List.indexedMap(fun(i, p) -> (i, p.typ))
+      |> Stdlib.List.findFirst(fun((_, typ)) ->
+        typ == LanguageTools.ProgramTypes.TypeReference.TVariable(b.param))
+      |> Stdlib.Option.map(fun((i, _)) -> (i, Lower.hashOf(t)))
+  | Error(_) -> None
+
+
+/// The first bound the args break: (the trait, the arg with no impl of it).
+let brokenBound(ctx: Ctx, bounds: List<(Int64 * String)>, args: Args): Option<(String * Dval)> =
+  match bounds with
+  | [] -> None
+  | [(i, trait_), ...rest] ->
+    let v = argAt(args, i)
+    if Stdlib.List.any(ctx.impls, fun((t, self, _)) -> t == trait_ && Types.fits(ctx, self, v)) then
+      brokenBound(ctx, rest, args)
+    else
+      Some((trait_, v))
 
 
 /// "Option" or "Result" when <param t> is one, for `?` in the fn's body.
@@ -1924,12 +2031,14 @@ let prepare(items: Items, policy: LanguageTools.Permissions.Policy): Ctx =
             arity = Stdlib.List.length(f.parameters)
             typeParams = f.typeParams
             params = Stdlib.List.map(f.parameters, fun p -> (p.name, p.typ))
-            checks = sameVarChecks(f.parameters, checksOf(names.types, f.parameters, 0, false))
+            checks =
+              sameVarChecks(names.types, f.parameters, checksOf(names.types, f.parameters, 0, false))
             typedChecks = checksOf(names.types, f.parameters, 0, true)
+            bounds = boundsOf(f)
             returnType = f.returnType
             checkReturn = Stdlib.Bool.not(isVariable(f.returnType))
             returnNamed =
-              Types.namedHash(names.types, f.returnType) |> Stdlib.Option.withDefault("")
+              Types.checkedHash(names.types, f.returnType) |> Stdlib.Option.withDefault("")
             body =
               Lower.fnBody(names, params, returnsOf(items.wellKnown, names, f.returnType), f.body)
             kind =

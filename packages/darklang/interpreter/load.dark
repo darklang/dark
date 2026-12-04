@@ -48,6 +48,15 @@ let hashOf(h: LanguageTools.ProgramTypes.Hash): String =
   | Hash(s) -> s
 
 
+/// The trait <param b> asks for.
+let boundTrait(b: LanguageTools.ProgramTypes.Bound): Option<Ref> =
+  match b.trait_.trait_.resolved with
+  | Ok(r) ->
+    match r.name with
+    | Package(t) -> Some(Ref.RTrait(hashOf(t)))
+  | Error(_) -> None
+
+
 let fnNameRefs(
   name: LanguageTools.ProgramTypes.NameResolution<LanguageTools.ProgramTypes.FQFnName.FQFnName>,
   boundImpls: List<LanguageTools.ProgramTypes.FQFnName.BoundImpl>)
@@ -236,7 +245,11 @@ let visit(w: Walk, r: Ref): Walk =
         let signature =
           typeRefsAll([], [ fn.returnType, ...Stdlib.List.map(fn.parameters, fun p -> p.typ) ])
 
-        visitAll({ w with fns = Stdlib.Dict.set(w.fns, h, fn) }, refs(signature, fn.body))
+        let bounds = Stdlib.List.filterMap(fn.bounds, fun b -> boundTrait(b))
+
+        visitAll(
+          { w with fns = Stdlib.Dict.set(w.fns, h, fn) },
+          refs(Stdlib.List.concat(bounds, signature), fn.body))
       | None -> w
   | RValue(h) ->
     if Stdlib.Dict.containsKey(w.values, h) then

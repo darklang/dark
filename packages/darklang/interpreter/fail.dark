@@ -140,6 +140,15 @@ let statementNotUnit(v: Dval): E =
       rt(v)))
 
 
+/// <param v> has no impl of <param trait_>, which a bound on the called fn asks for.
+let missingImpl(trait_: String, v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Trait(
+    LanguageTools.RuntimeTypes.RuntimeError.Traits.Error.MissingImpl(
+      LanguageTools.RuntimeTypes.FQTraitName.FQTraitName.Package(
+        LanguageTools.RuntimeTypes.Hash.Hash(trait_)),
+      vt(v)))
+
+
 let noImpl(trait_: String, _method: String): E =
   LanguageTools.RuntimeTypes.RuntimeError.Error.Trait(
     LanguageTools.RuntimeTypes.RuntimeError.Traits.Error.MissingImpl(
@@ -232,13 +241,23 @@ let notARecordType(t: String): E =
 
 
 let argTypeMismatch(fn: String, index: Int64, param: String, expected: TypeRef, v: Dval): E =
+  argNotA(fn, index, param, Convert.declaredType(expected), v)
+
+
+let argNotA(
+  fn: String,
+  index: Int64,
+  param: String,
+  expected: LanguageTools.RuntimeTypes.ValueType,
+  v: Dval)
+  : E =
   LanguageTools.RuntimeTypes.RuntimeError.Error.Apply(
     LanguageTools.RuntimeTypes.RuntimeError.Applications.Error.FnParameterNotExpectedType(
       Convert.fnName(fn),
       index,
       param,
       None,
-      Convert.declaredType(expected),
+      expected,
       vt(v),
       rt(v)))
 
