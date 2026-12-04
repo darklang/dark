@@ -61,8 +61,6 @@
     // picks a free one. Container side is 9090-9099 everywhere. Published rather than left
     // to forwardPorts, which only runs when VS Code manages the container.
     "--publish=${localEnv:DARK_PORTS:9090-9099}:9090-9099",
-    "--env",
-    "DARK_HOST_PORT_BASE=${localEnv:DARK_HOST_PORT_BASE:9090}",
     // `DARK_DEV_WATCH=true scripts/dev/start` gets rebuild-on-save back for the life
     // of the container, without a diff to a tracked file.
     "--env",
