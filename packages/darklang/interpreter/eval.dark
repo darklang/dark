@@ -313,6 +313,28 @@ let shapeOf(v: Dval): String =
   | _ -> Types.named(v)
 
 
+/// Whether <param a> and <param b> have one shape, as <fn shapeOf> gives it, without building
+/// it for the common cases.
+let sameShape(a: Dval, b: Dval): Bool =
+  match a, b with
+  | DInt64(_), DInt64(_) -> true
+  | DString(_), DString(_) -> true
+  | DBool(_), DBool(_) -> true
+  | DFloat64(_), DFloat64(_) -> true
+  | DChar(_), DChar(_) -> true
+  | DUnit, DUnit -> true
+  | DList(_), DList(_) -> true
+  | DDict(_), DDict(_) -> true
+  | DRecord(t1, _), DRecord(t2, _) -> t1 == t2
+  | DEnum(t1, _, _), DEnum(t2, _, _) -> t1 == t2
+  | DTuple(a1, b1, r1), DTuple(a2, b2, r2) ->
+    sameShape(a1, a2)
+    && sameShape(b1, b2)
+    && Stdlib.List.length(r1) == Stdlib.List.length(r2)
+    && Stdlib.List.all(Stdlib.List.zipShortest(r1, r2), fun((p, q)) -> sameShape(p, q))
+  | _ -> shapeOf(a) == shapeOf(b)
+
+
 /// Whether <param v> may join <param xs>: of the shape of its first item.
 let sameShapeAs(xs: List<Dval>, v: Dval): Result<Unit, Stop> =
   match Stdlib.List.head(xs) with
@@ -789,14 +811,27 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
   | MakeEnumChecked(t, caseName, fields) ->
     match evalAll(ctx, frame, env, Stdlib.List.map(fields, fun((_, c)) -> c)) with
     | Ok(vs) ->
-      match Stdlib.List.findFirst(
-              Stdlib.List.indexedMap(Stdlib.List.zipShortest(fields, vs), fun(i, ((ft, _), v)) ->
-                (i, ft, v)),
-              fun((_, ft, v)) -> Stdlib.Bool.not(Types.fitsType(ctx, ft, v))) with
+      match unfitField(ctx, fields, vs, 0) with
       | Some((i, ft, v)) -> stop(Fail.enumFieldMismatch(caseName, i, Types.unaliased(ctx, ft), v))
       | None -> Dval.DEnum(t, caseName, vs)
     | Error(s) -> Dval.DStop(s)
   | _ -> stop(Fail.notYet("a case eval handles"))
+
+
+/// The first of <param vs> that doesn't fit its field's type, with its index.
+let unfitField(
+  ctx: Ctx,
+  fields: List<(TypeRef * Code)>,
+  vs: List<Dval>,
+  i: Int64)
+  : Option<(Int64 * TypeRef * Dval)> =
+  match fields, vs with
+  | [(ft, _), ...moreFields], [v, ...moreVs] ->
+    if Types.fitsType(ctx, ft, v) then
+      unfitField(ctx, moreFields, moreVs, i + 1)
+    else
+      Some((i, ft, v))
+  | _ -> None
 
 
 let int64Op(op: Int64, x: Int64, y: Int64): Dval =
@@ -1463,14 +1498,13 @@ let sameVarBreak(
     let v = argAt(args, i)
     // a read still in flight has no shape yet; it is checked where it lands
     let sample =
-      if Reads.isPromise(v) then
-        None
-      else
-        varSample(v, at) |> Stdlib.Option.andThen(fun x -> if Reads.isPromise(x) then None else Some(x))
+      match varSample(v, at) with
+      | Some(x) -> if Reads.isPromise(x) || Reads.isPromise(v) then None else Some(x)
+      | None -> None
 
     match sample, expected with
     | Some(x), Some(e) ->
-      if shapeOf(x) == shapeOf(e) then
+      if sameShape(x, e) then
         sameVarBreak(ctx, args, rest, expected)
       else
         match at with
@@ -1680,9 +1714,12 @@ let runBody(ctx: Ctx, entry: FnEntry, frame: Frame, generic: Bool, checks: Check
   match badArg(ctx, frame.types, generic, checks, frame.args) with
   | Some((i, t, v)) -> argMismatch(ctx, entry, i, t, v)
   | None ->
-    match brokenBound(ctx, entry.bounds, frame.args) with
-    | Some((trait_, v)) -> stop(Fail.missingImpl(trait_, v))
-    | None -> runChecked(ctx, entry, frame, generic)
+    match entry.bounds with
+    | [] -> runChecked(ctx, entry, frame, generic)
+    | bounds ->
+      match brokenBound(ctx, bounds, frame.args) with
+      | Some((trait_, v)) -> stop(Fail.missingImpl(trait_, v))
+      | None -> runChecked(ctx, entry, frame, generic)
 
 
 let runChecked(ctx: Ctx, entry: FnEntry, frame: Frame, generic: Bool): Dval =
