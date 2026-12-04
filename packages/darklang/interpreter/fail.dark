@@ -47,6 +47,12 @@ let invalidName(message: String): E =
     LanguageTools.RuntimeTypes.NameResolutionError.InvalidName)
 
 
+let nameNotFound(message: String): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.ParseTimeNameResolution(
+    [ message ],
+    LanguageTools.RuntimeTypes.NameResolutionError.NotFound)
+
+
 let builtinNotYet(name: String): E =
   uncaught($"builtin {name} is not in the interpreter's table yet")
 
@@ -178,12 +184,17 @@ let mismatchedData(_expected: String, v: Dval): E =
 
 
 /// <param v>, at <param index>, can't join a list whose items are like <param first>.
-let mismatchedAt(first: Dval, index: Int64, v: Dval): E =
+let mismatchedAt(
+  expected: LanguageTools.RuntimeTypes.ValueType,
+  index: Int64,
+  actual: LanguageTools.RuntimeTypes.ValueType,
+  v: Dval)
+  : E =
   LanguageTools.RuntimeTypes.RuntimeError.Error.List(
     LanguageTools.RuntimeTypes.RuntimeError.Lists.Error.TriedToAddMismatchedData(
       Stdlib.Int32.fromInt64(index) |> Stdlib.Option.withDefault(0s32),
-      vt(first),
-      vt(v),
+      expected,
+      actual,
       rt(v)))
 
 
@@ -224,14 +235,43 @@ let recordFieldMissing(_t: String, field: String): E =
     LanguageTools.RuntimeTypes.RuntimeError.Records.Error.CreationMissingField(field))
 
 
-let recordFieldUnknown(_t: String, field: String): E =
+let recordFieldUnknown(update: Bool, field: String): E =
   LanguageTools.RuntimeTypes.RuntimeError.Error.Record(
-    LanguageTools.RuntimeTypes.RuntimeError.Records.Error.CreationFieldNotExpected(field))
+    if update then
+      LanguageTools.RuntimeTypes.RuntimeError.Records.Error.UpdateFieldNotExpected(field)
+    else
+      LanguageTools.RuntimeTypes.RuntimeError.Records.Error.CreationFieldNotExpected(field))
 
 
-let recordFieldDuplicate(_t: String, field: String): E =
+let recordFieldDuplicate(update: Bool, field: String): E =
   LanguageTools.RuntimeTypes.RuntimeError.Error.Record(
-    LanguageTools.RuntimeTypes.RuntimeError.Records.Error.CreationDuplicateField(field))
+    if update then
+      LanguageTools.RuntimeTypes.RuntimeError.Records.Error.UpdateDuplicateField(field)
+    else
+      LanguageTools.RuntimeTypes.RuntimeError.Records.Error.CreationDuplicateField(field))
+
+
+let recordEmptyKey(update: Bool): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Record(
+    if update then
+      LanguageTools.RuntimeTypes.RuntimeError.Records.Error.UpdateEmptyKey
+    else
+      LanguageTools.RuntimeTypes.RuntimeError.Records.Error.CreationEmptyKey)
+
+
+let updateNotRecord(v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Record(
+    LanguageTools.RuntimeTypes.RuntimeError.Records.Error.UpdateNotRecord(vt(v)))
+
+
+let updateFieldMismatch(field: String, expected: TypeRef, v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Record(
+    LanguageTools.RuntimeTypes.RuntimeError.Records.Error.UpdateFieldOfWrongType(
+      field,
+      None,
+      Convert.declaredType(expected),
+      vt(v),
+      rt(v)))
 
 
 let enumCaseUnknown(t: String, caseName: String): E =
@@ -256,10 +296,11 @@ let numericMismatch(left: Dval, right: Dval): E =
     vt(right))
 
 
-let equalityOfDifferentTypes(left: Dval, right: Dval): E =
-  LanguageTools.RuntimeTypes.RuntimeError.Error.EqualityCheckOnIncompatibleTypes(
-    vt(left),
-    vt(right))
+let equalityOfDifferentTypes(
+  left: LanguageTools.RuntimeTypes.ValueType,
+  right: LanguageTools.RuntimeTypes.ValueType)
+  : E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.EqualityCheckOnIncompatibleTypes(left, right)
 
 
 let fieldTypeMismatch(_t: String, field: String, expected: TypeRef, v: Dval): E =
@@ -291,7 +332,7 @@ let notARecordType(t: String): E =
 
 
 let argTypeMismatch(fn: String, index: Int64, param: String, expected: TypeRef, v: Dval): E =
-  argNotA(fn, index, param, Convert.declaredType(expected), v)
+  argNotA(fn, index, param, Convert.declaredType(expected), vt(v), v)
 
 
 let argNotA(
@@ -299,6 +340,7 @@ let argNotA(
   index: Int64,
   param: String,
   expected: LanguageTools.RuntimeTypes.ValueType,
+  actual: LanguageTools.RuntimeTypes.ValueType,
   v: Dval)
   : E =
   LanguageTools.RuntimeTypes.RuntimeError.Error.Apply(
@@ -308,7 +350,7 @@ let argNotA(
       param,
       None,
       expected,
-      vt(v),
+      actual,
       rt(v)))
 
 

@@ -19,7 +19,10 @@ type Scope =
     params: List<String>
 
     /// "Option" or "Result" when the enclosing fn or lambda returns one; else ""
-    returns: String }
+    returns: String
+
+    /// nested fns defined after the one being lowered, which it can't call
+    later: List<String> }
 
 
 /// What a lambda body returns, when its last expression says: "Option", "Result" or "".
@@ -52,6 +55,13 @@ let indexOf(names: List<String>, name: String, i: Int64): Option<Int64> =
   | [n, ...rest] -> if n == name then Some(i) else indexOf(rest, name, i + 1)
 
 
+/// The nested fns <param e> defines first thing, in a row.
+let laterFns(e: PT): List<String> =
+  match e with
+  | ELet(_, LPVariable(_, name), _, ELambda(_, _, _), body) -> [ name, ...laterFns(body) ]
+  | _ -> []
+
+
 /// A name: a local if bound here, else a parameter of the enclosing fn.
 let variable(scope: Scope, name: String): Code =
   if Stdlib.Dict.containsKey(scope.locals, name) then
@@ -59,7 +69,13 @@ let variable(scope: Scope, name: String): Code =
   else
     match indexOf(scope.params, name, 0) with
     | Some(i) -> argCode(i)
-    | None -> Code.Local(name)
+    | None ->
+      if Stdlib.List.contains(scope.later, name) then
+        fail(
+          Fail.nameNotFound(
+            $"`{name}` (forward calls between nested functions aren't supported; use top-level functions instead)"))
+      else
+        Code.Local(name)
 
 
 let argCode(i: Int64): Code =
@@ -455,6 +471,27 @@ let caseFieldTypes(names: Names, t: String, caseName: String): List<TypeRef> =
   | None -> []
 
 
+/// The first of <param written> that is empty, not one of <param declared>, or given twice;
+/// <param update> picks the record-update errors.
+let badField(
+  written: List<String>,
+  declared: List<String>,
+  seen: List<String>,
+  update: Bool)
+  : Option<RuntimeError> =
+  match written with
+  | [] -> None
+  | [n, ...rest] ->
+    if n == "" then
+      Some(Fail.recordEmptyKey(update))
+    else if Stdlib.Bool.not(Stdlib.List.contains(declared, n)) then
+      Some(Fail.recordFieldUnknown(update, n))
+    else if Stdlib.List.contains(seen, n) then
+      Some(Fail.recordFieldDuplicate(update, n))
+    else
+      badField(rest, declared, [ n, ...seen ], update)
+
+
 /// What is wrong with a record of type <param t> given <param written> fields, if anything.
 let recordProblem(names: Names, t: String, written: List<String>): Option<RuntimeError> =
   match Stdlib.Dict.get(names.types, t) with
@@ -462,21 +499,12 @@ let recordProblem(names: Names, t: String, written: List<String>): Option<Runtim
     match decl.declaration.definition with
     | Record(declared) ->
       let declaredNames = Stdlib.List.map(declared, fun f -> f.name)
-      let duplicate =
-        written
-        |> Stdlib.List.findFirst(fun n ->
-          Stdlib.List.length(Stdlib.List.filter(written, fun m -> m == n)) > 1)
-
-      match duplicate with
-      | Some(n) -> Some(Fail.recordFieldDuplicate(t, n))
+      match badField(written, declaredNames, [], false) with
+      | Some(e) -> Some(e)
       | None ->
-        match Stdlib.List.findFirst(written, fun n ->
-                Stdlib.Bool.not(Stdlib.List.contains(declaredNames, n))) with
-        | Some(n) -> Some(Fail.recordFieldUnknown(t, n))
-        | None ->
-          Stdlib.List.findFirst(declaredNames, fun n ->
-            Stdlib.Bool.not(Stdlib.List.contains(written, n)))
-          |> Stdlib.Option.map(fun n -> Fail.recordFieldMissing(t, n))
+        Stdlib.List.findFirst(declaredNames, fun n ->
+          Stdlib.Bool.not(Stdlib.List.contains(written, n)))
+        |> Stdlib.Option.map(fun n -> Fail.recordFieldMissing(t, n))
     | Enum(_) -> Some(Fail.notARecordType(t))
     | _ -> None
   | None -> None
@@ -584,7 +612,7 @@ let expr(names: Names, scope: Scope, e: PT): Code =
         name,
         recursive,
         pats,
-        expr(names, { inner with returns = returnKind(lbody) }, lbody),
+        expr(names, { inner with returns = returnKind(lbody), later = laterFns(body) }, lbody),
         expr(names, bind(scope, [ name ]), body))
     | _ -> Code.Let(pat, expr(names, scope, value), expr(names, bind(scope, letVars(pat)), body))
   | ERecordFieldAccess(_, record, field) -> Code.Field(expr(names, scope, record), field)
@@ -705,7 +733,11 @@ let pipePart(
 
 /// <param body>, the body of a fn with <param params>.
 let fnBody(names: Names, params: List<String>, returns: String, body: PT): Code =
-  tails(expr(names, Scope { locals = Dict {}, params = params, returns = returns }, body))
+  tails(
+    expr(
+      names,
+      Scope { locals = Dict {}, params = params, returns = returns, later = [] },
+      body))
 
 
 /// <param code> with each self-call in tail position made a <fn Code.TailSelf>. Lambdas keep

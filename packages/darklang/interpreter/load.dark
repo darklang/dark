@@ -440,7 +440,14 @@ let locations(w: Walk): List<(String * List<LanguageTools.ProgramTypes.PackageLo
     [ locationsOf("type", Stdlib.Dict.keys(w.types))
       locationsOf("fn", Stdlib.Dict.keys(w.fns))
       locationsOf("value", Stdlib.Dict.keys(w.values))
-      locationsOf("trait", Stdlib.Dict.keys(w.traits)) ])
+      // the operators' traits too, which an operator's error names
+      locationsOf(
+        "trait",
+        Stdlib.List.concat(
+          Stdlib.Dict.keys(w.traits),
+          operators()
+          |> Stdlib.List.map(fun((_, h, _)) -> h)
+          |> Stdlib.List.filter(fun h -> Stdlib.Bool.not(Stdlib.Dict.containsKey(w.traits, h))))) ])
 
 
 let typeNames(

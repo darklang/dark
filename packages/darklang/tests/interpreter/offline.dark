@@ -506,6 +506,25 @@ let numberName(vt: RTValueType): String =
   | _ -> ""
 
 
+/// `"total: " + 5`: how to join a String and a number instead.
+let joinWithStringHint(names: Names, left: RTValueType, right: RTValueType): String =
+  let other =
+    match left, right with
+    | Known(KTString), Known(KTString) -> None
+    | Known(KTString), other -> Some(other)
+    | other, Known(KTString) -> Some(other)
+    | _ -> None
+
+  match other with
+  | Some(t) ->
+    if displayHint(t) != "" then
+      ". To join them, make the " + valueType(names, t)
+      + " a String with `Stdlib.display`, or interpolate it: `$\"total: {n}\"`."
+    else
+      ""
+  | None -> ""
+
+
 let mixedNumbersHint(left: RTValueType, right: RTValueType): String =
   match LanguageTools.AtRestTypeChecker.mixedNumbersHint(numberName(left), numberName(right)) with
   | "" -> ""
@@ -663,4 +682,25 @@ let describe(names: Names, e: RuntimeError): String =
     $"{vt(self)} has no implementation of {traitName(names, trait_)}. Write `impl {short} for {vt(self)} = ...`, or run `dark impls {short}` to see which types do{hint}"
   | UncaughtException(message, _) -> "Uncaught exception: " + message
   | Condition(message) -> message
+  | NumericOperationOnIncompatibleTypes(left, right) ->
+    $"Cannot perform numeric operation on {vt(left)} and {vt(right)}"
+    + joinWithStringHint(names, left, right)
+    + mixedNumbersHint(left, right)
+  | Dict(TriedToAddMismatchedData(key, expected, actual, v)) ->
+    "Cannot add " + withArticle(vt(actual))
+    + $" ({value(v)}) to a dict of {vt(expected)}. Failed at key {value(key)}."
+  | Dict(MismatchedKeyType(expected, actual, key)) ->
+    $"This dict uses keys of type {vt(expected)}, but {value(key)} has type {vt(actual)}."
+  | Enum(ConstructionFieldOfWrongType(caseName, index, decl, expected, actual, v)) ->
+    $"Failed to create enum. Expected {declared(names, decl, expected)} for field {index} in `{caseName}`, but got {vt(actual)} ({value(v)})"
+  | Record(CreationEmptyKey) -> "Empty key in record creation"
+  | Record(UpdateEmptyKey) -> "Empty key in record update"
+  | Record(UpdateNotRecord(t)) -> "Cannot apply a record-update to " + withArticle(vt(t))
+  | Record(UpdateDuplicateField(f)) -> $"Duplicate field `{f}`"
+  | Record(UpdateFieldNotExpected(f)) -> $"No field named `{f}`"
+  | Record(UpdateFieldOfWrongType(f, decl, expected, actual, v)) ->
+    fieldTypeMismatch(names, "updated record", f, decl, expected, actual, v)
+  | Unwrap(UnwrapOperandNotContainer(v)) ->
+    "`?` needs an Option or Result, but got " + inline(names, v) + " ("
+    + withArticle(valueTypeName(names, v)) + ")"
   | _ -> "runtime error (no offline text for this kind)"

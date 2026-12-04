@@ -313,17 +313,6 @@ let shapeOf(v: Dval): String =
   | _ -> Types.named(v)
 
 
-/// The first name given twice in <param pairs>.
-let duplicateName(pairs: List<(String * Code)>, seen: List<String>): Option<String> =
-  match pairs with
-  | [] -> None
-  | [(n, _), ...rest] ->
-    if Stdlib.List.contains(seen, n) then
-      Some(n)
-    else
-      duplicateName(rest, [ n, ...seen ])
-
-
 /// Whether <param v> may join <param xs>: of the shape of its first item.
 let sameShapeAs(xs: List<Dval>, v: Dval): Result<Unit, Stop> =
   match Stdlib.List.head(xs) with
@@ -346,20 +335,20 @@ let dictKey(k: Dval): Result<String, Stop> =
     Ok(Keys.keyOf(k))
 
 
-let sameShapes(vs: List<Dval>): Result<Unit, Stop> =
+let sameShapes(ctx: Ctx, vs: List<Dval>): Result<Unit, Stop> =
   match vs with
   | [] -> Ok()
-  | [first, ...rest] -> unlikeFirst(first, rest, 1)
+  | [first, ...rest] -> unlikeFirst(ctx, first, rest, 1)
 
 
-let unlikeFirst(first: Dval, vs: List<Dval>, i: Int64): Result<Unit, Stop> =
+let unlikeFirst(ctx: Ctx, first: Dval, vs: List<Dval>, i: Int64): Result<Unit, Stop> =
   match vs with
   | [] -> Ok()
   | [v, ...rest] ->
     if sameType(first, v) then
-      unlikeFirst(first, rest, i + 1)
+      unlikeFirst(ctx, first, rest, i + 1)
     else
-      raise(Fail.mismatchedAt(first, i, v))
+      raise(Fail.mismatchedAt(Types.valueType(ctx, first), i, Types.valueType(ctx, v), v))
 
 
 let hasNaN(v: Dval): Bool =
@@ -600,7 +589,7 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
       if Stdlib.List.any(vs, fun v -> Reads.isPromise(v)) then
         Reads.hold(Dval.DList(vs))
       else
-        match sameShapes(vs) with
+        match sameShapes(ctx, vs) with
         | Ok(_) -> Dval.DList(vs)
         | Error(s) -> Dval.DStop(s)
     | Error(s) -> Dval.DStop(s)
@@ -658,7 +647,9 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
           receiverCall(ctx, v, field, Fail.fieldNotFound(field))
     | DTuple(a, b, rest) ->
       // `(t).1` is a tuple's first item
-      if field == "1" then
+      if field == "" then
+        stop(Fail.emptyFieldName())
+      else if field == "1" then
         a
       else if field == "2" then
         b
@@ -676,18 +667,15 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
     let v = Reads.now(eval(ctx, frame, env, record))
     match v with
     | DRecord(t, values) ->
-      match duplicateName(updates, []) with
-      | Some(n) -> stop(Fail.recordFieldDuplicate(t, n))
+      let written = Stdlib.List.map(updates, fun((n, _)) -> n)
+      match Lower.badField(written, Stdlib.Dict.keys(values), [], true) with
+      | Some(e) -> stop(e)
       | None ->
-        match Stdlib.List.findFirst(updates, fun((n, _)) ->
-                Stdlib.Bool.not(Stdlib.Dict.containsKey(values, n))) with
-        | Some((n, _)) -> stop(Fail.recordFieldUnknown(t, n))
-        | None ->
-          let ft = Lower.fieldTypeOf(ctx.names, t)
-          let checked = Stdlib.List.map(updates, fun((n, c)) -> (n, ft(n), c))
-          evalCheckedFields(ctx, frame, env, t, checked, values)
+        let ft = Lower.fieldTypeOf(ctx.names, t)
+        let checked = Stdlib.List.map(updates, fun((n, c)) -> (n, ft(n), c))
+        evalCheckedFields(ctx, frame, env, t, checked, values, true)
     | DStop(_) -> v
-    | _ -> stop(Fail.notARecord(v))
+    | _ -> stop(Fail.updateNotRecord(v))
   | Value(id) ->
     match Stdlib.Dict.get(ctx.values, id) with
     | Some(v) -> v
@@ -786,7 +774,7 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
       | None -> stop(Fail.builtinNotYet($"#{id}"))
     | Error(s) -> Dval.DStop(s)
   | MakeRecordChecked(t, fields) ->
-    Reads.hold(evalCheckedFields(ctx, frame, env, t, fields, Dict {}))
+    Reads.hold(evalCheckedFields(ctx, frame, env, t, fields, Dict {}, false))
   | MakeEnumChecked(t, caseName, fields) ->
     match evalAll(ctx, frame, env, Stdlib.List.map(fields, fun((_, c)) -> c)) with
     | Ok(vs) ->
@@ -848,7 +836,7 @@ let equality(ctx: Ctx, frame: Frame, env: Env, equal: Bool, l: Code, r: Code): D
       if shapeOf(a) == shapeOf(b) then
         Dval.DBool(valueEquals(a, b) == equal)
       else
-        stop(Fail.equalityOfDifferentTypes(a, b))
+        stop(Fail.equalityOfDifferentTypes(Types.valueType(ctx, a), Types.valueType(ctx, b)))
 
 
 /// Whether two values are equal, by hand rather than by `==` on <type Dval>: that `==` would
@@ -1064,7 +1052,8 @@ let evalCheckedFields(
   env: Env,
   t: String,
   fields: List<(String * TypeRef * Code)>,
-  acc: Dict<String, Dval>)
+  acc: Dict<String, Dval>,
+  update: Bool)
   : Dval =
   match fields with
   | [] -> Dval.DRecord(t, acc)
@@ -1074,7 +1063,9 @@ let evalCheckedFields(
     | DStop(_) -> v
     | _ ->
       if Types.fitsType(ctx, ft, v) then
-        evalCheckedFields(ctx, frame, env, t, rest, Stdlib.Dict.set(acc, name, v))
+        evalCheckedFields(ctx, frame, env, t, rest, Stdlib.Dict.set(acc, name, v), update)
+      else if update then
+        stop(Fail.updateFieldMismatch(name, Types.unaliased(ctx, ft), v))
       else
         stop(Fail.fieldTypeMismatch(t, name, Types.unaliased(ctx, ft), v))
 
@@ -1255,13 +1246,13 @@ let lambdaResult(ctx: Ctx, l: Lambda, x: Dval, y: Dval, v: Dval): Dval =
         if Types.fitsType(ctx, rt, v) then
           v
         else
-          lambdaReturnMismatch(fn, param, Convert.declaredType(rt), v)
+          lambdaReturnMismatch(fn, param, Convert.declaredType(rt), Types.valueType(ctx, v), v)
       | LikeArg(i) ->
         let arg = if i == 0 then x else y
         if sameType(arg, v) then
           v
         else
-          lambdaReturnMismatch(fn, param, Convert.valueType(arg), v)
+          lambdaReturnMismatch(fn, param, Types.valueType(ctx, arg), Types.valueType(ctx, v), v)
 
 
 /// Whether <param a> and <param b> can be values of one type, as far as their contents say:
@@ -1290,6 +1281,7 @@ let lambdaReturnMismatch(
   fn: String,
   param: (Int64 * String),
   expected: LanguageTools.RuntimeTypes.ValueType,
+  actual: LanguageTools.RuntimeTypes.ValueType,
   v: Dval)
   : Dval =
   let (index, name) = param
@@ -1301,7 +1293,7 @@ let lambdaReturnMismatch(
         name,
         None,
         expected,
-        Convert.valueType(v),
+        actual,
         Convert.toRT(v))))
 
 
@@ -1415,7 +1407,7 @@ let badArg(
     else
       Some((i, Convert.declaredType(Types.unaliased(ctx, t)), v))
   | CheckSame(uses, rest) ->
-    match sameVarBreak(args, uses, None) with
+    match sameVarBreak(ctx, args, uses, None) with
     | Some(found) -> Some(found)
     | None -> badArg(ctx, types, substitute, rest, args)
   | CheckNamed(i, t, hash, rest) ->
@@ -1429,6 +1421,7 @@ let badArg(
 
 /// The first use of a shared type variable whose shape differs from the ones before it.
 let sameVarBreak(
+  ctx: Ctx,
   args: Args,
   uses: List<(Int64 * VarAt * TypeRef)>,
   expected: Option<Dval>)
@@ -1447,13 +1440,15 @@ let sameVarBreak(
     match sample, expected with
     | Some(x), Some(e) ->
       if shapeOf(x) == shapeOf(e) then
-        sameVarBreak(args, rest, expected)
+        sameVarBreak(ctx, args, rest, expected)
       else
         match at with
-        | Whole -> Some((i, Convert.valueType(e), v))
+        | Whole -> Some((i, Types.valueType(ctx, e), v))
+        | Item ->
+          Some((i, Convert.known(LanguageTools.RuntimeTypes.KnownType.KTList(Types.valueType(ctx, e))), v))
         | _ -> Some((i, Convert.declaredType(t), v))
-    | Some(x), None -> sameVarBreak(args, rest, Some(x))
-    | None, _ -> sameVarBreak(args, rest, expected)
+    | Some(x), None -> sameVarBreak(ctx, args, rest, Some(x))
+    | None, _ -> sameVarBreak(ctx, args, rest, expected)
 
 
 /// The part of <param v> at <param at>, if it has one.
@@ -1556,11 +1551,12 @@ let sameVarChecks(
 /// The fn-typed parameters whose result a lambda can be checked against: a type with no type
 /// variable, or the type variable of one of its own first two args.
 let lambdaReturnsOf(
+  types: Dict<String, PackageType>,
   params: List<LanguageTools.ProgramTypes.PackageFn.Parameter>)
   : List<(Int64 * ResultCheck)> =
   params
   |> Stdlib.List.indexedMap(fun(i, p) ->
-    match p.typ with
+    match fnAlias(types, p.typ) with
     | TFn(args, TVariable(v)) ->
       Stdlib.List.take(args, 2)
       |> Stdlib.List.indexedMap(fun(j, a) -> (j, a))
@@ -1572,6 +1568,25 @@ let lambdaReturnsOf(
     | TFn(_, ret) -> if Types.hasVariable(ret) then None else Some((i, ResultCheck.Fits(ret)))
     | _ -> None)
   |> Stdlib.List.filterMap(fun x -> x)
+
+
+/// <param t>, or the fn type it is an alias of.
+let fnAlias(types: Dict<String, PackageType>, t: TypeRef): TypeRef =
+  match t with
+  | TCustomType(name, []) ->
+    match name.resolved with
+    | Ok(r) ->
+      match r.name with
+      | Package(h) ->
+        match Stdlib.Dict.get(types, Lower.hashOf(h)) with
+        | Some(decl) ->
+          match decl.declaration.definition with
+          | Alias(TFn(_, _) as f) -> f
+          | Alias(TCustomType(_, []) as target) -> fnAlias(types, target)
+          | _ -> t
+        | None -> t
+    | Error(_) -> t
+  | _ -> t
 
 
 let isVariable(t: TypeRef): Bool =
@@ -1592,12 +1607,13 @@ let selfTail(ctx: Ctx, frame: Frame, args: Args): Result<(Code * Args), Dval> =
       | _ -> args
 
     match badArg(ctx, Dict {}, false, entry.checks, args) with
-    | Some((i, t, v)) -> Error(argMismatch(entry, i, t, v))
+    | Some((i, t, v)) -> Error(argMismatch(ctx, entry, i, t, v))
     | None -> Ok((entry.body, args))
   | None -> Error(stop(Fail.fnNotFound($"#{frame.fn}")))
 
 
 let argMismatch(
+  ctx: Ctx,
   entry: FnEntry,
   i: Int64,
   t: LanguageTools.RuntimeTypes.ValueType,
@@ -1608,14 +1624,14 @@ let argMismatch(
     | Some((n, _)) -> n
     | None -> ""
 
-  stop(Fail.argNotA(entry.hash, i, name, t, v))
+  stop(Fail.argNotA(entry.hash, i, name, t, Types.valueType(ctx, v), v))
 
 
 /// <param entry>'s body in <param frame>, with its args and result checked against the
 /// declared types, as the F# interpreter checks them.
 let runBody(ctx: Ctx, entry: FnEntry, frame: Frame, generic: Bool, checks: Checks): Dval =
   match badArg(ctx, frame.types, generic, checks, frame.args) with
-  | Some((i, t, v)) -> argMismatch(entry, i, t, v)
+  | Some((i, t, v)) -> argMismatch(ctx, entry, i, t, v)
   | None ->
     match brokenBound(ctx, entry.bounds, frame.args) with
     | Some((trait_, v)) -> stop(Fail.missingImpl(trait_, v))
@@ -1995,11 +2011,14 @@ let prepare(items: Items, policy: LanguageTools.Permissions.Policy): Ctx =
     |> builtinTable
 
   let fnList = Stdlib.List.indexedMap(items.fns, fun(i, f) -> (i, f))
+  let typeDecls =
+    Stdlib.List.fold(items.types, Dict {}, fun(d, t) -> Stdlib.Dict.set(d, hashOf(t.hash), t))
   let fnIds = Stdlib.Dict.fromList(Stdlib.List.map(fnList, fun((i, f)) -> (hashOf(f.hash), i)))
   let forwards =
     fnList
     // a fn whose lambdas get result checks keeps its own call
-    |> Stdlib.List.filter(fun((_, f)) -> Stdlib.List.isEmpty(lambdaReturnsOf(f.parameters)))
+    |> Stdlib.List.filter(fun((_, f)) ->
+      Stdlib.List.isEmpty(lambdaReturnsOf(typeDecls, f.parameters)))
     |> Stdlib.List.filterMap(fun((i, f)) ->
       forwardsTo(f)
       |> Stdlib.Option.andThen(fun key -> Stdlib.Dict.get(builtinIds, key))
@@ -2023,8 +2042,7 @@ let prepare(items: Items, policy: LanguageTools.Permissions.Policy): Ctx =
             Lower.prim(name) |> Stdlib.Option.map(fun op -> (i, op)))
           |> Stdlib.Dict.fromList
         valueIds = valueIds
-        types =
-          Stdlib.List.fold(items.types, Dict {}, fun(d, t) -> Stdlib.Dict.set(d, hashOf(t.hash), t))
+        types = typeDecls
         operators = items.wellKnown.operators }
 
   let fns =
@@ -2053,7 +2071,7 @@ let prepare(items: Items, policy: LanguageTools.Permissions.Policy): Ctx =
               match Stdlib.Dict.get(forwards, i) with
               | Some((_, b)) -> EntryKind.Forwards(b)
               | None ->
-                match lambdaReturnsOf(f.parameters) with
+                match lambdaReturnsOf(names.types, f.parameters) with
                 | [] -> EntryKind.Runs
                 | returns -> EntryKind.RunsMarking(returns) }))
     |> fnTable
