@@ -291,3 +291,135 @@ let declaredType(t: TypeRef): LanguageTools.RuntimeTypes.ValueType =
             Stdlib.List.map(args, fun x -> declaredType(x))))
     | Error(_) -> LanguageTools.RuntimeTypes.ValueType.Unknown
   | _ -> LanguageTools.RuntimeTypes.ValueType.Unknown
+
+
+// -- `reflect`: a value as a `LanguageTools.RuntimeTypes.Dval`, the way <fn toRT> makes one,
+// built as a value the interpreted program can look at
+
+let rtType(ctx: Ctx, name: String): String =
+  Eval.namedType(ctx, "Darklang.LanguageTools.RuntimeTypes." + name)
+
+
+let rtCase(ctx: Ctx, typeName: String, caseName: String, fields: List<Dval>): Dval =
+  Dval.DEnum(rtType(ctx, typeName), caseName, fields)
+
+
+/// <param hash> as an `FQTypeName.FQTypeName`.
+let reflectedName(ctx: Ctx, hash: String): Dval =
+  rtCase(ctx, "FQTypeName.FQTypeName", "Package", [ rtCase(ctx, "Hash", "Hash", [ Dval.DString(hash) ]) ])
+
+
+/// <fn valueType> of <param v>, as a `ValueType`.
+let reflectedType(ctx: Ctx, v: Dval): Dval =
+  let known = fun(caseName, fields) ->
+    rtCase(ctx, "ValueType", "Known", [ rtCase(ctx, "KnownType", caseName, fields) ])
+
+  let first = fun items ->
+    match items with
+    | [x, ...] -> reflectedType(ctx, x)
+    | [] -> rtCase(ctx, "ValueType", "Unknown", [])
+
+  match v with
+  | DUnit -> known("KTUnit", [])
+  | DBool(_) -> known("KTBool", [])
+  | DInt8(_) -> known("KTInt8", [])
+  | DUInt8(_) -> known("KTUInt8", [])
+  | DInt16(_) -> known("KTInt16", [])
+  | DUInt16(_) -> known("KTUInt16", [])
+  | DInt32(_) -> known("KTInt32", [])
+  | DUInt32(_) -> known("KTUInt32", [])
+  | DInt64(_) -> known("KTInt64", [])
+  | DUInt64(_) -> known("KTUInt64", [])
+  | DInt128(_) -> known("KTInt128", [])
+  | DUInt128(_) -> known("KTUInt128", [])
+  | DBigInt(_) -> known("KTBigInt", [])
+  | DFloat64(_) -> known("KTFloat64", [])
+  | DFloat32(_) -> known("KTFloat32", [])
+  | DDecimal(_) -> known("KTDecimal", [])
+  | DChar(_) -> known("KTChar", [])
+  | DString(_) -> known("KTString", [])
+  | DDateTime(_) -> known("KTDateTime", [])
+  | DUuid(_) -> known("KTUuid", [])
+  | DBytes(_) -> known("KTBytes", [])
+  | DTuple(a, b, rest) ->
+    known(
+      "KTTuple",
+      [ reflectedType(ctx, a)
+        reflectedType(ctx, b)
+        Dval.DList(Stdlib.List.map(rest, fun x -> reflectedType(ctx, x))) ])
+  | DList(items) -> known("KTList", [ first(items) ])
+  | DDict(entries) ->
+    let pairs = Stdlib.Dict.values(entries)
+    known(
+      "KTDict",
+      [ first(Stdlib.List.map(pairs, fun((k, _)) -> k))
+        first(Stdlib.List.map(pairs, fun((_, x)) -> x)) ])
+  | DRecord(t, _) -> known("KTCustomType", [ reflectedName(ctx, t), Dval.DList([]) ])
+  | DEnum(t, _, _) -> known("KTCustomType", [ reflectedName(ctx, t), Dval.DList([]) ])
+  | DStream(_) -> known("KTStream", [ rtCase(ctx, "ValueType", "Unknown", []) ])
+  | _ -> known("KTFn", [ Dval.DList([]), rtCase(ctx, "ValueType", "Unknown", []) ])
+
+
+/// <param v> as <fn toRT> makes it, as a value of type `LanguageTools.RuntimeTypes.Dval`.
+let reflected(ctx: Ctx, v: Dval): Dval =
+  let dval = fun(caseName, fields) -> rtCase(ctx, "Dval", caseName, fields)
+  let text = fun x -> dval("DString", [ Dval.DString(Print.repr(Dict {}, x)) ])
+  match v with
+  | DUnit -> dval("DUnit", [])
+  | DBool(_) -> dval("DBool", [ v ])
+  | DInt8(_) -> dval("DInt8", [ v ])
+  | DUInt8(_) -> dval("DUInt8", [ v ])
+  | DInt16(_) -> dval("DInt16", [ v ])
+  | DUInt16(_) -> dval("DUInt16", [ v ])
+  | DInt32(_) -> dval("DInt32", [ v ])
+  | DUInt32(_) -> dval("DUInt32", [ v ])
+  | DInt64(_) -> dval("DInt64", [ v ])
+  | DUInt64(_) -> dval("DUInt64", [ v ])
+  | DInt128(_) -> dval("DInt128", [ v ])
+  | DUInt128(_) -> dval("DUInt128", [ v ])
+  | DBigInt(_) -> dval("DBigInt", [ v ])
+  | DFloat64(_) -> dval("DFloat64", [ v ])
+  | DFloat32(_) -> dval("DFloat32", [ v ])
+  | DDecimal(_) -> dval("DDecimal", [ v ])
+  | DChar(_) -> dval("DChar", [ v ])
+  | DString(_) -> dval("DString", [ v ])
+  | DDateTime(_) -> dval("DDateTime", [ v ])
+  | DUuid(_) -> dval("DUuid", [ v ])
+  // the runtime types have no Bytes values: their text
+  | DBytes(_) -> text(v)
+  | DTuple(a, b, rest) ->
+    dval(
+      "DTuple",
+      [ reflected(ctx, a)
+        reflected(ctx, b)
+        Dval.DList(Stdlib.List.map(rest, fun x -> reflected(ctx, x))) ])
+  | DList(items) ->
+    let itemType =
+      match items with
+      | [x, ...] -> reflectedType(ctx, x)
+      | [] -> rtCase(ctx, "ValueType", "Unknown", [])
+
+    dval("DList", [ itemType, Dval.DList(Stdlib.List.map(items, fun x -> reflected(ctx, x))) ])
+  | DDict(_) -> text(v)
+  | DRecord(t, fields) ->
+    let reflectedFields =
+      fields
+      |> Stdlib.Dict.toList
+      |> Stdlib.List.map(fun((name, x)) ->
+        let key = Dval.DString(name)
+        (Keys.keyOf(key), (key, reflected(ctx, x))))
+      |> Stdlib.Dict.fromList
+
+    dval(
+      "DRecord",
+      [ reflectedName(ctx, t), reflectedName(ctx, t), Dval.DList([]), Dval.DDict(reflectedFields) ])
+  | DEnum(t, caseName, fields) ->
+    dval(
+      "DEnum",
+      [ reflectedName(ctx, t)
+        reflectedName(ctx, t)
+        Dval.DList([])
+        Dval.DString(caseName)
+        Dval.DList(Stdlib.List.map(fields, fun x -> reflected(ctx, x))) ])
+  | DStream(_) -> dval("DStreamStub", [ rtCase(ctx, "ValueType", "Unknown", []) ])
+  | _ -> dval("DString", [ Dval.DString("<fn>") ])

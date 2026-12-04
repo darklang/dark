@@ -2564,6 +2564,11 @@ let entries(): List<(String * Builtin)> =
           | Error(e) -> errorOf(ctx, Dval.DString(e))
         | _ -> bad("x509PemCertificatePublicKey", args))
 
+      named("reflect", fun(ctx, args) ->
+        match args with
+        | A1(v) -> Ok(Convert.reflected(ctx, v))
+        | _ -> bad("reflect", args))
+
       named("parse", fun(ctx, args) -> Host.asked(ctx, "parse", args))
 
       named("value:parserKeywords", fun(ctx, args) -> Host.asked(ctx, "value:parserKeywords", args))
