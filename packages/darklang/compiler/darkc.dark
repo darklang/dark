@@ -137,11 +137,13 @@ type Job =
   /// exit code.
   ///
   /// <param note> is a file whose bytes darkc embeds in the executable (`--note`).
+  /// <param profile> is a directory each run of it writes a `dark profile` file to (`--profile`).
   | Executable(
     entry: LanguageTools.ProgramTypes.Hash,
     output: String,
     policy: Option<String>,
-    note: Option<String>)
+    note: Option<String>,
+    profile: Option<String>)
 
   /// Write an executable at <param output> that prints the value of <param expr>, and list
   /// each package server path it reads in <param reads>.
@@ -170,7 +172,7 @@ let arguments(invocation: Invocation): List<String> =
   let common = [ "--cache-dir", cacheDir(), "--package-server", invocation.packageServer ]
   let job =
     match invocation.job with
-    | Executable(Hash(hash), output, policy, note) ->
+    | Executable(Hash(hash), output, policy, note, profile) ->
       let fileFlag = fun(flag, file) ->
         match file with
         | Some(path) -> [ flag, path ]
@@ -180,7 +182,8 @@ let arguments(invocation: Invocation): List<String> =
         [ verbosityFlag(invocation.verbosity)
           [ "--json", "--entry", hash, "-o", output ]
           fileFlag("--policy", policy)
-          fileFlag("--note", note) ])
+          fileFlag("--note", note)
+          fileFlag("--profile", profile) ])
     | Expression(expr, output, reads) ->
       Stdlib.List.concat(
         verbosityFlag(invocation.verbosity),
