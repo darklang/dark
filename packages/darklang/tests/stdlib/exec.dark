@@ -62,21 +62,33 @@ test parallelMapOutlivesProcessTable =
     Stdlib.List.map(Stdlib.List.range(1, 500), fun x -> x * 2))
 
 
-// The two above pass if `parallelMap` were `List.map` renamed. This one cannot: each item
-// counts the processes that have NOT finished, and serial execution only ever sees itself
-// and the CLI. Observed concurrency rather than wall clock, so a loaded machine cannot fail
-// it.
+/// Waits until `count` entries are in `dir`, or `deadline` passes.
+let waitForEntries(dir: String, count: Int64, deadline: DateTime): Bool =
+  let present =
+    Stdlib.Cli.Dir.list(dir)
+    |> Stdlib.Result.map(Stdlib.List.length)
+    |> Stdlib.Result.withDefault(0)
+
+  if present >= count then
+    true
+  else if Stdlib.DateTime.greaterThan(Stdlib.DateTime.now(), deadline) then
+    false
+  else
+    let _ = Stdlib.Cli.Posix.sleep(5.0)
+    waitForEntries(dir, count, deadline)
+
+
+// The two above pass if `parallelMap` were `List.map` renamed. This one cannot: each item leaves
+// a file in a shared directory and does not finish until all eight are there, so all eight run at
+// once. Run one at a time, the first item waits for the others until the deadline. Nothing here
+// is timed, so a loaded machine only makes it slower. The deadline is on the real clock, where a
+// sleep takes the time it says.
 test parallelMapRunsConcurrently =
-  Stdlib.List.contains(
-    Stdlib.Exec.parallelMap(Stdlib.List.range(1, 8), fun i ->
-      let burn =
-        Stdlib.List.map(Stdlib.List.range(1, 30000), fun x -> x + 1)
-        |> Stdlib.List.length
-
-      let running =
-        Stdlib.List.filter(LanguageTools.Exec.list(), fun p ->
-          p.status != LanguageTools.Exec.Status.Done)
-
-      Stdlib.List.length(running) > 2),
-    true)
-  |> Stdlib.Test.equal(true)
+  Stdlib.Test.onRealClock(fun () ->
+    Stdlib.Cli.Dir.withTemp(fun dir ->
+      let deadline = Stdlib.DateTime.addSeconds(Stdlib.DateTime.now(), 60)
+      Stdlib.Exec.parallelMap(Stdlib.List.range(1, 8), fun i ->
+        let _ = Stdlib.Cli.File.writeText($"{dir}/{i}", "") |> Builtin.unwrap
+        waitForEntries(dir, 8, deadline))
+      |> Stdlib.Test.equal(Stdlib.List.repeat(8, true))))
+  |> Builtin.unwrap
