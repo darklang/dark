@@ -450,7 +450,18 @@ let eval(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
   | CallBuiltin(id, args) ->
     match evalArgs(ctx, frame, env, args) with
     | AStop(s) -> s
-    | vs -> callBuiltin(ctx, id, vs)
+    | vs ->
+      let result = callBuiltin(ctx, id, vs)
+      match result with
+      | DStop(Raise(_)) ->
+        // a fn that only calls this builtin was called: F# checks its args first
+        match Stdlib.Dict.get(ctx.names.forwarderOf, id) with
+        | Some(fn) ->
+          match findFn(ctx.fns, fn) with
+          | Some(entry) -> forwardFailed(ctx, entry, vs, result)
+          | None -> result
+        | None -> result
+      | _ -> result
   | Arith(op, id, l, r) ->
     let a = eval(ctx, frame, env, l)
     match a with
@@ -1393,11 +1404,15 @@ let enter(ctx: Ctx, entry: FnEntry, boundImpls: List<BoundImpl>, args: Args): Dv
 let forward(ctx: Ctx, entry: FnEntry, builtin: Int64, args: Args): Dval =
   let result = callBuiltin(ctx, builtin, args)
   match result with
-  | DStop(Raise(_)) ->
-    match badArg(ctx, Dict {}, false, entry.checks, args) with
-    | Some((i, t, v)) -> argMismatch(ctx, entry, i, t, v)
-    | None -> result
+  | DStop(Raise(_)) -> forwardFailed(ctx, entry, args, result)
   | _ -> result
+
+
+/// <param result>, which <param entry>'s builtin raised, unless an arg doesn't fit.
+let forwardFailed(ctx: Ctx, entry: FnEntry, args: Args, result: Dval): Dval =
+  match badArg(ctx, Dict {}, false, entry.checks, args) with
+  | Some((i, t, v)) -> argMismatch(ctx, entry, i, t, v)
+  | None -> result
 
 
 /// The first arg that doesn't fit its declared parameter type. <param types> is empty for most
@@ -1803,16 +1818,16 @@ let implFor(ctx: Ctx, name: String, method_: String, v: Dval): Option<Int64> =
 let receiverCall(ctx: Ctx, v: Dval, method_: String, otherwise: RuntimeError): Dval =
   let found =
     ctx.impls
-    |> Stdlib.List.filterMap(fun((_, self, methods)) ->
+    |> Stdlib.List.filterMap(fun((t, self, methods)) ->
       if Types.fits(ctx, self, v) then
         methods
         |> Stdlib.List.findFirst(fun((m, _)) -> m == method_)
-        |> Stdlib.Option.map(fun((_, id)) -> id)
+        |> Stdlib.Option.map(fun((_, id)) -> (t, id))
       else
         None)
 
   match found with
-  | [id] ->
+  | [(_, id)] ->
     match findFn(ctx.fns, id) with
     // a method with more params is applied to the receiver alone
     | Some(entry) when entry.arity > 1 ->
@@ -1820,7 +1835,13 @@ let receiverCall(ctx: Ctx, v: Dval, method_: String, otherwise: RuntimeError): D
         NamedFn
           { callee = Callee.Package(id), boundImpls = [], argsSoFar = [ v ], typeArgs = [] })
     | _ -> callFnArgs(ctx, id, [], Args.A1(v))
-  | _ -> stop(otherwise)
+  | [] -> stop(otherwise)
+  | _ ->
+    let traits = found |> Stdlib.List.map(fun((t, _)) -> t) |> Stdlib.List.unique()
+    if Stdlib.List.length(traits) > 1 then
+      stop(Fail.methodAmbiguous(method_, v, traits))
+    else
+      stop(otherwise)
 
 
 /// <param v> as `Stdlib.inspect` shows it: its type's Inspect impl, or its default form.
@@ -2047,6 +2068,16 @@ let prepare(items: Items, policy: LanguageTools.Permissions.Policy): Ctx =
     Names
       { fnIds = fnIds
         forwards = forwards
+        forwarderOf =
+          forwards
+          |> Stdlib.Dict.toList
+          |> Stdlib.List.map(fun((fn, (_, b))) -> (b, fn))
+          |> Stdlib.List.groupBy(fun((b, _)) -> b)
+          |> Stdlib.List.filterMap(fun((b, fns)) ->
+            match fns with
+            | [(_, fn)] -> Some((b, fn))
+            | _ -> None)
+          |> Stdlib.Dict.fromList
         builtinIds = builtinIds
         typedIds = typedIds
         prims =

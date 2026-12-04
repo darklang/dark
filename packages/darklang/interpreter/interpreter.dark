@@ -530,6 +530,9 @@ type Names =
     /// fn id -> (arity, builtin id), for forwarders
     forwards: Dict<Int64, (Int64 * Int64)>
 
+    /// builtin id -> the one fn that forwards to it, whose params name a bad arg
+    forwarderOf: Dict<Int64, Int64>
+
     builtinIds: Dict<String, Int64>
 
     /// the builtins that go by their type args, by name

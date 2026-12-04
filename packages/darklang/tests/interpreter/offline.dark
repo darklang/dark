@@ -118,7 +118,7 @@ let valueName(names: Names, t: LanguageTools.RuntimeTypes.FQValueName.FQValueNam
 let fnName(names: Names, t: LanguageTools.RuntimeTypes.FQFnName.FQFnName): String =
   match t with
   | Package(h) -> resolve(names, "fn", h)
-  | _ -> "(builtin)"
+  | Builtin(b) -> "Builtin." + b.name
 
 
 // -- types
@@ -680,6 +680,11 @@ let describe(names: Names, e: RuntimeError): String =
         ""
 
     $"{vt(self)} has no implementation of {traitName(names, trait_)}. Write `impl {short} for {vt(self)} = ...`, or run `dark impls {short}` to see which types do{hint}"
+  | Trait(MethodAmbiguous(method_, self, traits)) ->
+    $"{vt(self)} has more than one `{method_}`: {Stdlib.List.length(traits)} traits declare it. Say which one you mean, as `SomeTrait.{method_}(value)`"
+  | Trait(SelfTypeUnknown(trait_, method_)) ->
+    let short = shortTraitName(names, trait_)
+    $"{short}.{method_} has no argument to read a type from, so it cannot tell which type you mean. Name it: `{short}.{method_}<Int64>(...)`"
   | UncaughtException(message, _) -> "Uncaught exception: " + message
   | Condition(message) -> message
   | NumericOperationOnIncompatibleTypes(left, right) ->

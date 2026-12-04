@@ -2352,7 +2352,7 @@ let unwrap(args: Args): R =
         Eval.raise(Fail.unwrapError(v))
     | _ -> Eval.raise(Fail.unwrapNone())
   | A1(v) -> Eval.raise(Fail.unwrapNeedsOptionOrResult(v))
-  | _ -> bad("unwrap", args)
+  | _ -> Eval.raise(Fail.builtinArgCount("unwrap", 1, Eval.argCount(args)))
 
 
 let inspect(ctx: Ctx, args: Args): R =

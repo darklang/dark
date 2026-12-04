@@ -335,7 +335,12 @@ let namedCall(
   args: List<Code>)
   : Code =
   match name.resolved with
-  | Error(_) -> fail(Fail.nameNotResolved(name.originalName))
+  // the args run first, so an error in them comes before this one
+  | Error(_) ->
+    Stdlib.List.fold(
+      Stdlib.List.reverse(args),
+      fail(Fail.nameNotResolved(name.originalName)),
+      fun(rest, a) -> Code.MakeTuple(a, rest, []))
   | Ok(r) ->
     match r.name with
     | Builtin(b) ->
