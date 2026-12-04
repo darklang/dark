@@ -1,0 +1,36 @@
+/// What a host answered to <fn Host.asked>, kept as data for a host that can't answer itself
+/// (a compiled interpreter has no store): each answer keyed by its call, as <fn key> writes it.
+module Darklang.Interpreter.Answers
+
+/// The call of <param name> on <param args>, as text; None for args <fn Wire.encode> can't write.
+let key(name: String, args: List<Dval>): Option<String> =
+  Wire.encode(Dval.DList(args)) |> Stdlib.Option.map(fun w -> name + " " + w)
+
+
+let missingText(): String =
+  "the host has no answer for "
+
+
+/// The error a call with no answer raises.
+let missing(name: String, args: List<Dval>): RuntimeError =
+  Fail.uncaught(missingText() + (key(name, args) |> Stdlib.Option.withDefault(name)))
+
+
+/// The call <param e> says has no answer, if it is <fn missing>'s error.
+let missed(e: RuntimeError): Option<String> =
+  match e with
+  | UncaughtException(message, _) ->
+    if Stdlib.String.startsWith(message, missingText()) then
+      Some(Stdlib.String.dropFirst(message, Stdlib.String.length(missingText())))
+    else
+      None
+  | _ -> None
+
+
+/// A host that answers from <param answers>: (<fn key>, the answer as <fn Wire.encode> wrote it).
+let from(answers: List<(String * String)>): (String, List<Dval>) -> Option<Dval> =
+  let byKey = Stdlib.Dict.fromList(answers)
+  fun(name, args) ->
+    key(name, args)
+    |> Stdlib.Option.andThen(fun k -> Stdlib.Dict.get(byKey, k))
+    |> Stdlib.Option.andThen(fun w -> Wire.decode(w) |> Stdlib.Result.toOption)

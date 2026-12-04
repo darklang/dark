@@ -592,6 +592,10 @@ type Ctx =
     /// None outside a test
     testCounter: Option<Int64>
 
+    /// what only the host running the interpreter can answer: its store's reads, its parser,
+    /// evaluator and terminal (<fn Host.asked>); None when it has no answer
+    host: (String, List<Dval>) -> Option<Dval>
+
     /// an error's text, where a program sees it (`tryApply`, a spawned run's failure): today's
     /// printer reads the store for names, so whoever runs the interpreter picks how
     describe: RuntimeError -> String }

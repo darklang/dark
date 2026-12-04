@@ -48,7 +48,7 @@ let corpus(codes: List<String>): String =
           expectedText = "" })
 
   Stdlib.Json.serialize<Harness.Corpus>(
-    Harness.Corpus { items = items, cases = cases })
+    Harness.Corpus { items = items, cases = cases, answers = [] })
 
 
 /// The corpus for <param codes> with no reference: each case shows what it gives.
@@ -67,4 +67,4 @@ let unchecked(codes: List<String>): String =
       Harness.Case { name = code, body = e, expected = "?", expectedText = "" })
 
   Stdlib.Json.serialize<Harness.Corpus>(
-    Harness.Corpus { items = items, cases = cases })
+    Harness.Corpus { items = items, cases = cases, answers = [] })

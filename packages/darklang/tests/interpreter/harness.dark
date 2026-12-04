@@ -18,7 +18,11 @@ type Case =
 
 type Corpus =
   { items: Items
-    cases: List<Case> }
+    cases: List<Case>
+
+    /// what the store and parser answered to the cases' host calls, for a run with no store
+    /// (<fn Darklang.Interpreter.Answers.from>)
+    answers: List<(String * String)> }
 
 
 /// Whether <param v> is a passing `Stdlib.Test.Result`: `Pass`, or rows that all passed.
@@ -75,22 +79,30 @@ let runFrom(ctx: Ctx, cases: List<Case>, index: Int64, from: Int64): Unit =
 
 /// `main [from] [real]`: the corpus on stdin, one line per case from case <param from> on. The
 /// clock is a test runner's (moved only by sleeps) unless `real` (for timing workloads). Errors
-/// print as `dark` prints them, which reads the store for names.
+/// print as `dark` prints them, which reads the store for names, and the store answers host
+/// calls.
 let main(args: List<String>): Int64 =
-  runWith(args, fun(_names, e) ->
-    PrettyPrinter.RuntimeTypes.RuntimeError.toString(Load.branchId, e))
+  runWith(
+    args,
+    (fun(_names, e) -> PrettyPrinter.RuntimeTypes.RuntimeError.toString(Load.branchId, e)),
+    Some(fun(name, given) -> Live.answer(name, given)))
 
 
-/// <fn main> for the compiled harness, which has no store: names in error text are the ones
-/// the corpus brings.
+/// <fn main> for the compiled harness, which has no store: names in error text and answers to
+/// host calls are the ones the corpus brings.
 let mainCompiled(args: List<String>): Int64 =
-  runWith(args, fun(names, e) -> Offline.describe(names, e))
+  runWith(
+    args,
+    (fun(names, e) -> Offline.describe(names, e)),
+    None)
 
 
-/// <param describeWith> prints an error, given the corpus's names.
+/// <param describeWith> prints an error, given the corpus's names; <param live> answers host
+/// calls, or the corpus's answers do.
 let runWith(
   args: List<String>,
-  describeWith: (Offline.Names, RuntimeError) -> String)
+  describeWith: (Offline.Names, RuntimeError) -> String,
+  live: Option<(String, List<Dval>) -> Option<Dval>>)
   : Int64 =
   let from =
     args
@@ -107,8 +119,13 @@ let runWith(
     match Stdlib.Json.parse<Corpus>(text) with
     | Ok(corpus) ->
       Stdlib.printLine($"start {Stdlib.List.length(corpus.cases)}")
+      let host =
+        match live with
+        | Some(h) -> h
+        | None -> Answers.from(corpus.answers)
+
       let prepared =
-        Eval.prepare(corpus.items, LanguageTools.Permissions.Gate.allowAll())
+        Eval.prepareWith(corpus.items, LanguageTools.Permissions.Gate.allowAll(), host)
 
       let names = Offline.names(corpus.items)
       let ctx =

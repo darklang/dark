@@ -109,4 +109,4 @@ let corpus(runs: List<(String * Int64)>): String =
 
   let w = Load.walk(Stdlib.List.map(cases, fun c -> c.body))
   Stdlib.Json.serialize<Harness.Corpus>(
-    Harness.Corpus { items = Load.items(w), cases = cases })
+    Harness.Corpus { items = Load.items(w), cases = cases, answers = [] })
