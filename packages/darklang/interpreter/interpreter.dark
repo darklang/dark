@@ -407,6 +407,10 @@ type Items =
 
     impls: List<Impl>
 
+    /// (trait, method) for each method no parameter of which has the trait's self type, so a
+    /// call can't read the type from its args
+    selfless: List<(String * String)>
+
     /// hash -> `Owner.Module.name`, for showing values
     typeNames: List<(String * String)>
 
@@ -567,6 +571,9 @@ type Ctx =
 
     /// (trait, what it is for, method -> fn id)
     impls: List<(String * SelfType * List<(String * Int64)>)>
+
+    /// see <type Items>
+    selfless: List<(String * String)>
 
     typeNames: Dict<String, String>
 

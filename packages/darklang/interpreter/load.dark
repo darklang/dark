@@ -328,6 +328,36 @@ let selfType(t: LanguageTools.RuntimeTypes.TypeReference): SelfType =
   | TStream(_) -> SelfType.Named("Stream")
 
 
+let selfless(w: Walk): List<(String * String)> =
+  w.traits
+  |> Stdlib.Dict.keys
+  |> Stdlib.List.map(fun h ->
+    match LanguageTools.PackageManager.Trait.get(LanguageTools.ProgramTypes.Hash.Hash(h)) with
+    | Some(t) ->
+      match t.typeParams with
+      | [self, ..._] ->
+        t.methods
+        |> Stdlib.List.filter(fun m ->
+          Stdlib.Bool.not(Stdlib.List.any(m.parameters, fun p -> mentions(p.typ, self))))
+        |> Stdlib.List.map(fun m -> (h, m.name))
+      | [] -> []
+    | None -> [])
+  |> Stdlib.List.flatten
+
+
+/// Whether <param t> has the type variable <param v> anywhere in it.
+let mentions(t: LanguageTools.ProgramTypes.TypeReference, v: String): Bool =
+  match t with
+  | TVariable(x) -> x == v
+  | TList(x) -> mentions(x, v)
+  | TStream(x) -> mentions(x, v)
+  | TDict(k, x) -> mentions(k, v) || mentions(x, v)
+  | TTuple(a, b, rest) -> Stdlib.List.any([ a, b, ...rest ], fun x -> mentions(x, v))
+  | TCustomType(_, args) -> Stdlib.List.any(args, fun x -> mentions(x, v))
+  | TFn(args, ret) -> mentions(ret, v) || Stdlib.List.any(args, fun x -> mentions(x, v))
+  | _ -> false
+
+
 let impls(w: Walk): List<Impl> =
   w.traits
   |> Stdlib.Dict.keys
@@ -506,6 +536,7 @@ let items(w: Walk): Items =
         |> Stdlib.List.reverse
         |> Stdlib.List.filterMap(fun h -> Stdlib.Dict.get(w.values, h))
       impls = impls(w)
+      selfless = selfless(w)
       typeNames = typeNames(locs)
       locations = locs
       wellKnown =
