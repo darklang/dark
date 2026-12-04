@@ -778,6 +778,11 @@ let schedGetaffinity (pid : int) (count : int) : Result<byte[], int * string> =
 
 let getpid () : int = if isWasm then Environment.ProcessId else getpid_raw ()
 
+/// Wait up to `ms` for stdin to have input; false if the wait itself failed. It reads nothing,
+/// which `Console.KeyAvailable` already polls for, so the key reader may use it under deny-all.
+let waitForStdin (ms : int) : bool =
+  pollDescriptors isMac [ (0, 1) ] ms |> Result.isOk
+
 let getuid () : uint32 = if isWasm then 1000u else getuid_raw ()
 
 /// flock operations

@@ -35,28 +35,50 @@ let renderScrollableLines(
   let maxFit = Stdlib.max(1, region.cols - 1)
 
   // Wrap first, then scroll: `scroll` counts screen rows, so it has to index the wrapped list or
-  // scrolling skips whole tails of long lines.
-  let rows =
-    lines
-    |> Stdlib.List.indexedMap(fun(i, l) ->
-      let disp = Stdlib.List.getAt(display, i) |> Stdlib.Option.withDefault(l)
-      wrapRow(maxFit, disp))
-    |> Stdlib.List.flatten
+  // scrolling skips whole tails of long lines. Only as far as the window reaches, though: a long
+  // page is wrapped down to its last visible row, not to its end.
+  let (rows, count) =
+    wrapRowsUntil(maxFit, lines, display, Stdlib.max(0, scroll) + region.rows, [], 0)
 
-  let len = Stdlib.List.length(rows)
-  let off = Stdlib.min(scroll, Stdlib.max(0, len - 1))
+  let off = Stdlib.min(scroll, Stdlib.max(0, count - 1))
   rows
-  |> Stdlib.List.indexedMap(fun(i, l) -> (i, l))
   |> Stdlib.List.drop(off)
   |> Stdlib.List.take(region.rows)
-  |> Stdlib.List.map(fun pair ->
-    let (i, l) = pair
-    let row = i - off
+  |> Stdlib.List.indexedMap(fun(row, l) ->
     // Belt and braces: a single grapheme wider than the pane can't be wrapped, only cut.
-    // `rows` already carries the DISPLAY text (the `display` lookup happens when they are built and
-    // wrapped), so there is nothing to look up again here -- and `i` indexes wrapped rows, not lines.
     Stdlib.Cli.UI.Layout.at(region, row, colOffset, Stdlib.Cli.Tui.Text.clipMarked(l, maxFit)))
   |> Stdlib.List.flatten
+
+
+/// The wrapped rows of `display` (falling back to `lines` past its end), stopping once there are
+/// `wanted` of them, and how many that was.
+let wrapRowsUntil(
+  maxFit: Int64,
+  lines: List<String>,
+  display: List<String>,
+  wanted: Int64,
+  acc: List<List<String>>,
+  count: Int64)
+  : (List<String> * Int64) =
+  match lines with
+  | [] -> (Stdlib.List.flatten(Stdlib.List.reverse(acc)), count)
+  | [line, ...rest] ->
+    if count >= wanted then
+      (Stdlib.List.flatten(Stdlib.List.reverse(acc)), count)
+    else
+      let (disp, restDisplay) =
+        match display with
+        | [d, ...ds] -> (d, ds)
+        | [] -> (line, [])
+
+      let wrapped = wrapRow(maxFit, disp)
+      wrapRowsUntil(
+        maxFit,
+        rest,
+        restDisplay,
+        wanted,
+        Stdlib.List.prepend(acc, wrapped),
+        count + Stdlib.List.length(wrapped))
 
 
 /// How wide the tree pane should be, as a percent of the body, for the items currently in it.
@@ -347,15 +369,28 @@ let frameWithTitles(
         + (Stdlib.String.checkedRepeat("─", Stdlib.max(0, w - 2)) |> Stdlib.Result.withDefault(""))
         + "╯")
 
+  // Built directly rather than through `Layout.at`, as `Box.draw` does: the position is in the
+  // region by construction, and measuring one bar per row is most of what `at` would cost.
   let bar = paint("│")
+  let barWidth = Stdlib.Cli.Tui.Text.styledWidth(bar)
+  let barAt(row: Int64, col: Int64): Stdlib.Cli.UI.Layout.Span =
+    Stdlib.Cli.UI.Layout.Span { row = row, col = col, text = bar, width = barWidth }
+
+  let left = region.left - 1
+  let right = region.left + w - 2
+  let rule = region.left + ruleCol - 1
   let sides =
-    (Stdlib.List.checkedRange(1, region.rows - 2) |> Stdlib.Result.withDefault([]))
-    |> Stdlib.List.map(fun r ->
-      Stdlib.List.flatten(
-        [ Stdlib.Cli.UI.Layout.at(region, r, 0, bar)
-          Stdlib.Cli.UI.Layout.at(region, r, w - 1, bar)
-          if split then Stdlib.Cli.UI.Layout.at(region, r, ruleCol, bar) else [] ]))
-    |> Stdlib.List.flatten
+    if w < 1 then
+      []
+    else
+      (Stdlib.List.checkedRange(region.top, region.top + region.rows - 3)
+       |> Stdlib.Result.withDefault([]))
+      |> Stdlib.List.map(fun row ->
+        if split then
+          [ barAt(row, left), barAt(row, right), barAt(row, rule) ]
+        else
+          [ barAt(row, left), barAt(row, right) ])
+      |> Stdlib.List.flatten
 
   Stdlib.List.flatten(
     [ Stdlib.Cli.UI.Layout.at(region, 0, 0, top)

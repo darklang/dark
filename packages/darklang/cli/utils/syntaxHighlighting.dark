@@ -37,17 +37,20 @@ let highlightLine(
     // column, so adjacent tokens render as `…reset<next-color>…`
     |> Stdlib.List.sortBy(fun((pos, _)) -> pos)
 
-  // Insert from right to left so earlier insertions do not shift later positions.
-  let reversedInsertions = Stdlib.List.reverse(insertions)
-  let highlighted =
-    reversedInsertions
-    |> Stdlib.List.fold(line, fun(currentLine, (pos, colorCode)) ->
-      if pos >= 0 && pos <= Stdlib.String.length(currentLine) then
-        let before = Stdlib.String.first(currentLine, pos)
-        let after = Stdlib.String.dropFirst(currentLine, pos)
-        before + colorCode + after
+  // Built left to right from slices of the line as it came, so each piece is cut once rather than
+  // the growing line being measured and split again per insertion. A position outside the line is
+  // dropped.
+  let length = Stdlib.String.length(line)
+  let (built, upTo) =
+    insertions
+    |> Stdlib.List.fold(("", 0), fun((out, prev), (pos, colorCode)) ->
+      if pos >= prev && pos <= length then
+        let piece = Stdlib.String.slice(line, prev, pos) |> Stdlib.Result.withDefault("")
+        (out + piece + colorCode, pos)
       else
-        currentLine)
+        (out, prev))
+
+  let highlighted = built + Stdlib.String.dropFirst(line, upTo)
 
   // Close every line with a reset. Overlapping tokens (a Symbol range inside a String range) can leave a
   // color opened but not closed at line end, which then bleeds into whatever prints next. This kills the
@@ -105,15 +108,17 @@ let applyTokenColors(
     |> Stdlib.List.flatten
     |> Stdlib.List.sortBy(fun token -> (token.range.start.row, token.range.start.column))
 
+  // Grouped by row once, rather than every line filtering every token.
+  let byRow =
+    sortedTokens
+    |> Stdlib.List.groupBy(fun token -> token.range.start.row)
+    |> Stdlib.Dict.fromEntries
+
   lines
   |> Stdlib.List.indexedMap(fun(lineIndex, line) ->
-    let lineTokens =
-      sortedTokens |> Stdlib.List.filter(fun token -> token.range.start.row == lineIndex)
-
-    if Stdlib.List.isEmpty(lineTokens) then
-      line
-    else
-      highlightLine(line, lineTokens))
+    match Stdlib.Dict.get(byRow, lineIndex) with
+    | Some(lineTokens) -> highlightLine(line, lineTokens)
+    | None -> line)
   |> Stdlib.String.join("\n")
 
 

@@ -76,6 +76,12 @@ let private burstBudgetMs = 40.0
 /// draining the moment we stash one.
 let mutable private pushedBack : ConsoleKeyInfo option = None
 
+/// Wait up to `ms` for stdin to have something to read, returning as soon as it does. A sleep
+/// in its place added up to `ms` to every key.
+let private waitForInput (ms : int) : unit =
+  if OperatingSystem.IsWindows() || not (LibExecution.HostPosix.waitForStdin ms) then
+    Threading.Thread.Sleep ms
+
 /// Reads the next keypress, the whole text of a paste when one is detected, and how many times the key
 /// repeated within a coalesced burst (1 for an ordinary keypress).
 ///
@@ -122,7 +128,7 @@ let private readKeyOrPaste () : ConsoleKeyInfo * string option * int =
       // instant on a drag-resize and long enough to cost nothing while idle.
       let mutable resized = false
       while not Console.KeyAvailable && not resized do
-        if Resize.takePending () then resized <- true else Threading.Thread.Sleep 15
+        if Resize.takePending () then resized <- true else waitForInput 15
 
       if resized then
         // A key no view acts on: the loop goes round, re-samples the terminal, and repaints.
@@ -438,7 +444,7 @@ let private awaitBlockingPolling (specs : HE.EventSpec list) : HE.HostEvent =
         match wantsStore, versionAt, HE.sources.storeVersion with
         | true, Some before, Some version when version () <> before ->
           result <- Some HE.HostEvent.StoreChanged
-        | _ -> Threading.Thread.Sleep 15
+        | _ -> if wantsKey then waitForInput 15 else Threading.Thread.Sleep 15
   Option.get result
 
 

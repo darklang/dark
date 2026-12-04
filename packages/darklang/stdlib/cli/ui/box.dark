@@ -59,6 +59,7 @@ let draw(region: Layout.Region, title: String, focus: Focus): List<Layout.Span> 
   // One colorized bar, not one per row per side. Every row's border is the same string, and a panel
   // draws it once per row; the borders of a few panels are most of a frame's spans.
   let bar = paint("│")
+  let barWidth = Tui.Text.styledWidth(bar)
 
   // Built directly rather than through `Layout.at`. That helper measures the text, clips it to the
   // region and bounds-checks the position -- right for arbitrary content, all wasted on a
@@ -77,8 +78,8 @@ let draw(region: Layout.Region, title: String, focus: Focus): List<Layout.Span> 
       (List.checkedRange(1, region.rows - 2) |> Result.withDefault([]))
       |> List.map(fun row ->
         let r = top1 + row
-        [ Layout.Span { row = r, col = left1, text = bar }
-          Layout.Span { row = r, col = rightCol, text = bar } ])
+        [ Layout.Span { row = r, col = left1, text = bar, width = barWidth }
+          Layout.Span { row = r, col = rightCol, text = bar, width = barWidth } ])
       |> List.flatten
 
   List.flatten(
