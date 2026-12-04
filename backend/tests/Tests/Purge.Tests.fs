@@ -265,65 +265,66 @@ let everyDeclaredTableExists =
         glob in `Cli.fsproj`."""
   }
 
-/// `Seed.checkpointWal` against a store that has been WRITTEN to.
-///
-/// The write is the test. A checkpoint on an EMPTY log has nothing to do and succeeds on a
-/// read-only connection as readily as on a writable one, so a version of this without the
-/// INSERT would pass against the very bug it exists to catch.
-///
-/// The only other test of `export` below reads
-/// `Seed.fs` as TEXT and asserts the source contains certain `DELETE FROM` strings, which is a
-/// real check on the strip list and cannot observe a runtime failure at all. `export` itself is
-/// never executed by the suite, because it copies `Config.dbPath` and in a test that is the
-/// store the whole suite shares.
-let seedExportFoldsANonEmptyWal =
-  testTask "Seed.checkpointWal folds a non-empty write-ahead log" {
+/// `Seed.exportFrom` against a store whose newest write is still in its WAL, the way a store in use
+/// always is: the seed carries that write, and is one file, out of WAL mode.
+let seedExportCarriesTheWalAndLeavesIt =
+  testTask "Seed.exportFrom carries what is in the WAL and leaves WAL mode" {
     let dir =
       System.IO.Path.Combine(
         System.IO.Path.GetTempPath(),
-        $"dark-seed-checkpoint-{System.Guid.NewGuid()}"
+        $"dark-seed-export-{System.Guid.NewGuid()}"
       )
     System.IO.Directory.CreateDirectory dir |> ignore<System.IO.DirectoryInfo>
-    let dbPath = System.IO.Path.Combine(dir, "scratch.db")
-    let walPath = dbPath + "-wal"
+    let source = System.IO.Path.Combine(dir, "source.db")
+    let seed = System.IO.Path.Combine(dir, "seed.db")
 
-    let exec (connStr : string) (sql : string) : unit =
-      use conn = new SqliteConnection(connStr)
-      conn.Open()
+    let scalar (conn : SqliteConnection) (sql : string) : string =
       use cmd = conn.CreateCommand()
       cmd.CommandText <- sql
-      cmd.ExecuteNonQuery() |> ignore<int>
-
-    let readBack () : string =
-      use conn = new SqliteConnection($"Data Source={dbPath};Mode=ReadOnly")
-      conn.Open()
-      use cmd = conn.CreateCommand()
-      cmd.CommandText <- "SELECT v FROM t"
       string (cmd.ExecuteScalar())
 
     try
-      let rw = $"Data Source={dbPath};Mode=ReadWriteCreate;Cache=Private"
-      exec rw "PRAGMA journal_mode=WAL"
-      exec rw "CREATE TABLE t (v TEXT)"
-      exec rw "INSERT INTO t (v) VALUES ('written')"
+      Expect.equal
+        (Backup.toTestBaseline source)
+        (Ok())
+        "a full-schema store to export"
+
+      // held open and never checkpointed, so the insert stays in the WAL through the export
+      use writer =
+        new SqliteConnection($"Data Source={source};Mode=ReadWrite;Pooling=False")
+      writer.Open()
+      scalar writer "PRAGMA journal_mode=WAL" |> ignore<string>
+      neverCheckpoint writer
+      scalar
+        writer
+        "INSERT INTO commits (hash, branch_id, origin_ts)
+         VALUES ('seed-export-wal-test', '00000000-0000-0000-0000-000000000001', '0')"
+      |> ignore<string>
 
       Expect.isGreaterThan
-        (System.IO.FileInfo walPath).Length
+        (System.IO.FileInfo(source + "-wal")).Length
         0L
-        "the log is non-empty before the checkpoint, which is the only case that can fail"
+        "the write is in the WAL before the export"
 
-      // Raises SqliteException, error 10, `disk I/O error`, if this ever opens read-only again.
-      LibDB.Seed.checkpointWal dbPath
+      LibDB.Seed.exportFrom source seed ""
+
+      use read =
+        new SqliteConnection($"Data Source={seed};Mode=ReadOnly;Pooling=False")
+      read.Open()
 
       Expect.equal
-        (System.IO.FileInfo walPath).Length
-        0L
-        "TRUNCATE leaves the log empty, so a plain file copy of the db carries the write"
-
+        (scalar
+          read
+          "SELECT count(*) FROM commits WHERE hash = 'seed-export-wal-test'")
+        "1"
+        "the seed carries the write that was only in the WAL"
       Expect.equal
-        (readBack ())
-        "written"
-        "the folded write reads back from the main file, which is the point of folding it"
+        (scalar read "PRAGMA journal_mode")
+        "delete"
+        "the seed is out of WAL mode"
+      Expect.isFalse
+        (System.IO.File.Exists(seed + "-wal"))
+        "the seed is one file, with no WAL beside it"
     finally
       System.IO.Directory.Delete(dir, true)
   }
@@ -337,7 +338,7 @@ let tests =
       hashCoupledTablesAreClassified
       logStateProjectionsArePurged
       foldProjectionsArePurged
-      seedExportFoldsANonEmptyWal
+      seedExportCarriesTheWalAndLeavesIt
       seedExportStripsPerInstallState
       seedExportStripsTheBuildersDraft
       everyDeclaredTableExists ]

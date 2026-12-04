@@ -38,55 +38,26 @@ let mutable private warnedAboutUnreadableOps = false
 // Export
 // ---------------------
 
-/// Fold the write-ahead log into the main database file, so that a plain file copy of it
-/// carries everything.
+/// <fn export> from the store at <param sourcePath>, which is only read.
 ///
-/// ReadWrite, not ReadOnly: a checkpoint WRITES (it moves pages into the main file and then
-/// truncates the log), so a read-only connection fails it with SQLite error 10, `disk I/O
-/// error`. That reads as a failing disk and it is not; it is this connection.
-///
-/// It hid for a long time because a checkpoint with an EMPTY log has nothing to do and
-/// succeeds either way. So the export only breaks once the store has been written to, and
-/// then it breaks the release gates, which need a fresh seed.
-///
-/// Separate from `export` so a test can drive it: `export` always copies `Config.dbPath`,
-/// which in a test is the store the whole suite shares, and nothing can point it elsewhere.
-let checkpointWal (dbPath : string) : unit =
-  if LibDB.Sqlite.isLayer dbPath then
-    Exception.raiseInternal "A layer store is never checkpointed" [ "path", dbPath ]
-  use conn =
-    LibDB.Sqlite.openConnection (
-      $"Data Source={dbPath};Mode=ReadWrite;Cache=Private"
-    )
-  use cmd = conn.CreateCommand()
-  cmd.CommandText <- "PRAGMA wal_checkpoint(TRUNCATE);"
-  Telemetry.count "sql.seed"
-  cmd.ExecuteNonQuery() |> ignore<int>
-  conn.Close()
-
-
-/// Export a seed database to the given output path: copy the full source DB, then strip everything
-/// that belongs to the machine that built it rather than to the package set (see the DELETEs below).
-/// <param cutAt> is the git commit the store was loaded at, or "" when nobody said; the seed's
-/// `store_meta` table records it with the op format and the build that cut it.
-let export (outputPath : string) (cutAt : string) : unit =
-  LibExecution.PackageRefs.validate ()
-
-  let sourcePath = LibConfig.Config.dbPath
-
+/// The copy goes through SQLite's backup API, never a file copy: the store runs in WAL mode, so
+/// `data.db` alone can be missing what was last committed, and checkpointing it first is a write to
+/// a store something else may have open.
+let exportFrom (sourcePath : string) (outputPath : string) (cutAt : string) : unit =
   if System.IO.File.Exists outputPath then System.IO.File.Delete outputPath
 
-  checkpointWal sourcePath
+  match StoreBackups.snapshotTo sourcePath outputPath with
+  | Ok _ -> ()
+  | Error e ->
+    Exception.raiseInternal "Could not copy the store to cut a seed" [ "error", e ]
 
-  System.IO.File.Copy(sourcePath, outputPath)
-
-  let connStr = $"Data Source={outputPath};Mode=ReadWriteCreate;Cache=Private"
+  let connStr =
+    $"Data Source={outputPath};Mode=ReadWriteCreate;Cache=Private;Pooling=False"
 
   use conn = LibDB.Sqlite.openConnection (connStr)
 
   use pragmaCmd = conn.CreateCommand()
-  pragmaCmd.CommandText <-
-    "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;"
+  pragmaCmd.CommandText <- "PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;"
   Telemetry.count "sql.seed"
   pragmaCmd.ExecuteNonQuery() |> ignore<int>
 
@@ -184,7 +155,22 @@ let export (outputPath : string) (cutAt : string) : unit =
   Telemetry.count "sql.seed"
   vacuumCmd.ExecuteNonQuery() |> ignore<int>
 
+  // a seed is shipped as one file, so it ends out of WAL mode; a store opens it back in WAL
+  use journalCmd = conn.CreateCommand()
+  journalCmd.CommandText <- "PRAGMA journal_mode=DELETE;"
+  Telemetry.count "sql.seed"
+  journalCmd.ExecuteNonQuery() |> ignore<int>
+
   conn.Close()
+
+
+/// Export a seed database to the given output path: copy the full source DB, then strip everything
+/// that belongs to the machine that built it rather than to the package set (see the DELETEs in
+/// <fn exportFrom>). <param cutAt> is the git commit the store was loaded at, or "" when nobody
+/// said; the seed's `store_meta` table records it with the op format and the build that cut it.
+let export (outputPath : string) (cutAt : string) : unit =
+  LibExecution.PackageRefs.validate ()
+  exportFrom LibConfig.Config.dbPath outputPath cutAt
 
 
 // ---------------------
