@@ -1194,6 +1194,35 @@ let private secretHeadersAreRedacted =
   }
 
 
+/// A request's `originHeaders`, `(origin, name, value)`, are headers too: a bearer token set
+/// with `Middleware.bearer` must not reach the log through them.
+let private originHeadersAreRedacted =
+  testTask "a secret origin header's value is replaced in the stored arguments" {
+    let triple (o : string) (n : string) (v : string) =
+      RT.DTuple(RT.DString o, RT.DString n, [ RT.DString v ])
+    let originHeaders =
+      RT.DList(
+        RT.ValueType.Unknown,
+        RT.Items(
+          [ triple "https://a.test:443" "Authorization" "Bearer abc123"
+            triple "https://user:pass@a.test:443/?token=abc123" "X-Trace" "t1" ]
+        )
+      )
+    let stored =
+      LibDB.Tracing.Redact.args
+        "httpClientRequest"
+        [ RT.DString "GET"; RT.DString "https://a.test/"; originHeaders ]
+    match stored with
+    | [ _; _; RT.DList(_, RT.Items(items)) ] ->
+      Expect.equal
+        items
+        [ triple "https://a.test:443" "Authorization" "[redacted]"
+          triple "https://[redacted]@a.test:443/?token=[redacted]" "X-Trace" "t1" ]
+        "redact secrets in the origin URL and in secret header values"
+    | other -> failtest $"expected three arguments, got {other}"
+  }
+
+
 let private headerList (pairs : List<string * string>) : RT.Dval =
   RT.DList(
     RT.ValueType.Unknown,
@@ -1521,5 +1550,6 @@ let tests =
     replayEchoesAndRefuses
     secretsAreNotInTheLog
     secretHeadersAreRedacted
+    originHeadersAreRedacted
     credentialsAreRedactedByName
     servedRequestsKeepNoCredentials ]
