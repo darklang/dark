@@ -2930,7 +2930,8 @@ let private isHarmfulHere
   : bool =
   let struct (branch, generation, harmful) = callData.harmful
   if
-    obj.ReferenceEquals(branch, exeState.branchId)
+    // By value: a state for the same branch can hold its own copy of the id.
+    branch.Guid = exeState.branchId.Guid
     && generation = exeState.fns.implGeneration ()
   then
     harmful
