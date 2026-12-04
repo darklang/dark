@@ -48,6 +48,43 @@ test telemetryLogRotatesPast64MB = Instance.withInstance(fun i ->
       |> Stdlib.Test.equal(true) ]))
 
 
+// Under telemetry the run says at exit how much list work spread, as a `spread` event.
+test telemetrySaysWhatSpread = Instance.withInstance(fun i ->
+  let envArgs =
+    Stdlib.List.concat(Instance.env(i), [ ("DARK_TELEMETRY", "1") ])
+    |> Stdlib.List.map(fun pair ->
+      let (k, v) = pair
+      $"{k}={v}")
+
+  let ran =
+    Stdlib.Cli.Process.runWithTimeout(
+      Instance.commandTimeoutMs,
+      "/usr/bin/env",
+      Stdlib.List.concat(
+        envArgs,
+        [ i.cli, "eval", "Stdlib.List.map([ 1, 2, 3 ], fun x -> x + 1)" ]))
+
+  let log =
+    (Stdlib.Cli.Unix.executeInDirectoryWithOutput(
+       ".",
+       $"cat {Stdlib.Cli.Unix.quote(i.dir + "/logs/telemetry.jsonl")}")).stdout
+
+  Stdlib.Test.all(
+    [ ran
+      |> Stdlib.Result.map(fun o -> o.exitCode)
+      |> Stdlib.Test.equal(Ok(0))
+
+      Instance.says(log, "\"spread\"", "a spread event")
+      Instance.says(log, "\"fallbacks\"", "with its counts") ]))
+
+
+// `--no-scheduler` runs the command without the scheduler, and the answer is the same.
+test noSchedulerRunsTheSame =
+  Instance.withInstance(fun i ->
+    Instance.output(i, [ "--no-scheduler", "eval", "1 + 2" ])
+    |> Stdlib.Test.equal("3"))
+
+
 /// The instance's audit log so far.
 let auditLog(i: Instance.T): String =
   (Stdlib.Cli.Unix.executeInDirectoryWithOutput(

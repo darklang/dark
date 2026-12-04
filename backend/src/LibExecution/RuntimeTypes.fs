@@ -6294,7 +6294,7 @@ type SpreadCount =
   /// The probe said spread, but not two chunks could start (no free worker or slot).
   | NoChunks = 7
 
-/// What spreading did in one run, for `DARK_SPREAD_REPORT` and tests. Counted from every
+/// What spreading did in one run, for the `spread` telemetry event and tests. Counted from every
 /// process of the run at once, so atomically.
 type SpreadCounts() =
   let counts : int64[] = Array.zeroCreate 8
