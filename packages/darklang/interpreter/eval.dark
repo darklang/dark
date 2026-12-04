@@ -1963,6 +1963,8 @@ let callTraitMethod(ctx: Ctx, trait_: String, method_: String, args: List<Dval>)
     | None ->
       if method_ == "display" then
         inspectValue(ctx, first)
+      else if Stdlib.List.contains(ctx.selfless, (trait_, method_)) then
+        stop(Fail.noImpl(trait_, method_))
       else
         stop(Fail.missingImpl(trait_, first))
   | [] -> stop(Fail.noImpl(trait_, method_))
@@ -2199,6 +2201,7 @@ let prepare(items: Items, policy: LanguageTools.Permissions.Policy): Ctx =
         values = Dict {}
         valueErrors = Dict {}
         impls = impls
+        selfless = items.selfless
         typeNames = Stdlib.Dict.fromList(items.typeNames)
         namedTypes = Stdlib.Dict.fromList(items.wellKnown.types)
         wellKnown = items.wellKnown
