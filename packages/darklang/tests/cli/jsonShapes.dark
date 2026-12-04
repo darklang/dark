@@ -838,7 +838,7 @@ test testRunAnswersWithEveryTest = Instance.withInstance(fun i ->
 /// traces, so the eval's is the only row.
 test bareTracesAnswersInJson = Instance.withInstance(fun i ->
   Stdlib.Test.all(
-    [ step(i, [ "eval", "1 + 1" ])
+    [ step(i, [ "--trace", "eval", "1 + 1" ])
       check(
         i,
         [ "traces", "--json" ],

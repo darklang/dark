@@ -72,8 +72,8 @@ trap cleanup EXIT
 "$EXE" permissions allow env read PERF_HTTP_PORT < /dev/null > /dev/null 2>&1 || true
 "$EXE" permissions allow http-server 127.0.0.1 "$PORT" < /dev/null > /dev/null 2>&1 || true
 
-PERF_HTTP_PORT="$PORT" DARK_TELEMETRY="${PERF_TELEMETRY:-1}" DARK_CONFIG_TRACE_DETAIL=off \
-  "$EXE" run "$SERVER" > "$SERVER_LOG" 2>&1 &
+PERF_HTTP_PORT="$PORT" DARK_TELEMETRY="${PERF_TELEMETRY:-1}" \
+  "$EXE" --no-trace run "$SERVER" > "$SERVER_LOG" 2>&1 &
 SERVER_PID=$!
 
 for _ in $(seq 1 120); do

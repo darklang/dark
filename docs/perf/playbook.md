@@ -314,10 +314,9 @@ no output at all, because `initialized` without `policies.bin` fails closed.
 - **HOME: nothing.** `capabilities.bin` is keyed on HOME and its absence makes the host
   permissive, but `/home/dark/.darklang/` is EMPTY in these containers, so runs are permissive
   either way.
-- **A stored `trace.record`.** The ladder in `LibDB/Tracing.fs` puts the STORED setting above the
-  environment, and `config/dev` sets `DARK_CONFIG_TRACE_DETAIL=on` container-wide, so on any store
-  where somebody ran `dark traces record on`, `DARK_CONFIG_TRACE_DETAIL=off` alone measures a
-  recording run. `gate` passes `--no-trace`, which pins the setting and beats both.
+- **A stored `trace.record`.** A dev store records (`scripts/build/run-migrations` turns
+  `trace.record` on), so a run on it measures a recording run. `gate` passes `--no-trace`, which
+  pins the setting for the run.
 - **Store provenance, and the mechanism is NOT identified.** A store grown by the published
   binary from its own embedded seed reads at budget; any store this dev tree produced reads about
   17% over with recording off. It is not size, not the op count, not dirt, and not config.

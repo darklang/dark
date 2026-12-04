@@ -155,6 +155,7 @@ def fetch_reference(ref):
 
 def env_for(home):
     # The rundir too: an older release keeps its store beside the binary unless told otherwise.
+    # And recording off, which older releases read from the environment.
     env = dict(os.environ, HOME=home, DARK_CONFIG_RUNDIR=os.path.join(home, ".darklang"),
                DARK_CONFIG_TRACE_DETAIL="off")
     env.pop("DARK_TELEMETRY", None)

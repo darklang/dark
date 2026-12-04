@@ -354,6 +354,8 @@ val refusals: List<(List<String> * String)> =
 
 
 test eachRefusalSaysWhyOnStderrAndExits = Instance.withInstance(fun i ->
+  // the trace rows are about a store that records, as a dev store does
+  let _ = Instance.ran(i, [ "traces", "record", "on" ])
   let faults =
     refusals
     |> Stdlib.List.filterMap(fun row ->

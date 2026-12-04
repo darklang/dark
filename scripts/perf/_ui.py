@@ -35,7 +35,7 @@ def run(exe, iters, workload="keypress"):
     telemetry = os.path.join(os.environ["HOME"], ".darklang", "logs", "telemetry.jsonl")
     if os.path.exists(telemetry):
         os.remove(telemetry)
-    env = dict(os.environ, PERF_ITERS=str(iters), PERF_UI=workload, DARK_TELEMETRY="1", DARK_CONFIG_TRACE_DETAIL="off")
+    env = dict(os.environ, PERF_ITERS=str(iters), PERF_UI=workload, DARK_TELEMETRY="1")
     t0 = time.monotonic()
     proc = subprocess.run([exe, "--no-trace", "run", WORKLOAD], env=env, cwd=ROOT,
                           stdin=subprocess.DEVNULL, capture_output=True, text=True)
