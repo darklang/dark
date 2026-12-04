@@ -375,6 +375,8 @@ let namedTypes(): List<(String * String)> =
     ([ "LanguageTools", "RuntimeTypes" ], "NameResolution")
     ([ "LanguageTools", "RuntimeTypes" ], "NameResolutionError")
     ([ "LanguageTools", "RuntimeTypes" ], "Hash")
+    ([ "LanguageTools", "RuntimeTypes" ], "ValueType")
+    ([ "LanguageTools", "RuntimeTypes" ], "KnownType")
     ([ "LanguageTools", "RuntimeTypes", "FQTypeName" ], "FQTypeName")
     ([ "Stdlib", "Json", "ParseError", "JsonPath", "Part" ], "Part")
     ([ "Stdlib", "Regex" ], "Range")
