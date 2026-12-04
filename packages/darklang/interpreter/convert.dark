@@ -70,9 +70,8 @@ let toRT(v: Dval): RTDval =
   | DUInt128(n) -> LanguageTools.RuntimeTypes.Dval.DUInt128(n)
   | DBigInt(n) -> LanguageTools.RuntimeTypes.Dval.DBigInt(n)
   | DFloat64(f) -> LanguageTools.RuntimeTypes.Dval.DFloat64(f)
-  // darkc's copy of the runtime types has no Float32, Decimal or Bytes values: their text
-  | DFloat32(_) -> LanguageTools.RuntimeTypes.Dval.DString(Print.repr(Dict {}, v))
-  | DDecimal(_) -> LanguageTools.RuntimeTypes.Dval.DString(Print.repr(Dict {}, v))
+  | DFloat32(f) -> LanguageTools.RuntimeTypes.Dval.DFloat32(f)
+  | DDecimal(d) -> LanguageTools.RuntimeTypes.Dval.DDecimal(d)
   | DChar(c) ->
     match Stdlib.String.head(c) with
     | Some(ch) -> LanguageTools.RuntimeTypes.Dval.DChar(ch)
@@ -83,6 +82,7 @@ let toRT(v: Dval): RTDval =
     | Ok(d) -> LanguageTools.RuntimeTypes.Dval.DDateTime(d)
     | Error(_) -> LanguageTools.RuntimeTypes.Dval.DString(Builtins.isoOfTicks(t))
   | DUuid(u) -> LanguageTools.RuntimeTypes.Dval.DUuid(u)
+  // the runtime types have no Bytes values: their text
   | DBytes(_) -> LanguageTools.RuntimeTypes.Dval.DString(Print.repr(Dict {}, v))
   | DTuple(a, b, rest) ->
     LanguageTools.RuntimeTypes.Dval.DTuple(
@@ -110,7 +110,7 @@ let toRT(v: Dval): RTDval =
       Stdlib.List.map(fields, fun x -> toRT(x)))
   | DStream(_) ->
     LanguageTools.RuntimeTypes.Dval.DStreamStub(LanguageTools.RuntimeTypes.ValueType.Unknown)
-  // the two engines' copies of the runtime types disagree on a lambda's fields
+  // darkc can't build an RT lambda (it reads the record as having other fields); its text
   | _ -> LanguageTools.RuntimeTypes.Dval.DString("<fn>")
 
 

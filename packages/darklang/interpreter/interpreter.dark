@@ -521,6 +521,8 @@ type VarAt =
   | Part(Int64)
   | Field(String)
   | CaseField(String, Int64)
+  | Key
+  | Value
 
 
 /// What lowering needs to know about the items.
