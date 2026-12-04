@@ -836,17 +836,17 @@ test unwrap =
 
 test unwrapNoneRaises =
   None |> Builtin.unwrap
-  => raises "Cannot unwrap None"
+  => raises "Cannot unwrap None. Handle it with `match`, or give a default with `Stdlib.Option.withDefault`"
 
 
 test unwrapErrorRaises =
   Error(5) |> Builtin.unwrap
-  => raises "Cannot unwrap Error: 5"
+  => raises "Cannot unwrap Error: 5. Handle it with `match`, or give a default with `Stdlib.Result.withDefault`"
 
 
 test unwrapNonOptionRaises =
   true |> Builtin.unwrap
-  => raises "Can only unwrap Options and Results, yet got true"
+  => raises "Only an Option or a Result can be unwrapped, but got true"
 
 
 test unwrapWrongArgCountRaises =

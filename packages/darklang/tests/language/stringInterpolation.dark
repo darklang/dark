@@ -76,7 +76,7 @@ test fallsBackToInspect =
 test unboundVariableRaises =
   let two = 2
   "test 1" == $"test {one}"
-  => raises "There is no variable named: one"
+  => raises "There is no variable named `one`"
 
 
 // --- interpolation scanner and brace escapes ---

@@ -25,7 +25,7 @@ test elseErrorRaises =
 
 test unitConditionRaises =
   if () then "" else ""
-  => raises "Encountered a condition that must be a Bool, but got a Unit (())"
+  => raises "A condition must be a Bool, but got a Unit (())"
 
 
 test conditionErrorRaises =
@@ -35,7 +35,7 @@ test conditionErrorRaises =
 
 test int64ConditionRaises =
   if 5 then "" else ""
-  => raises "Encountered a condition that must be a Bool, but got an Int64 (5)"
+  => raises "A condition must be a Bool, but got an Int64 (5)"
 
 
 test ifWithoutElse =
@@ -48,7 +48,7 @@ test ifWithoutElse =
 
 test ifWithoutElseUnitConditionRaises =
   if () then "msg"
-  => raises "Encountered a condition that must be a Bool, but got a Unit (())"
+  => raises "A condition must be a Bool, but got a Unit (())"
 
 
 test ifWithoutElseThenErrorRaises =

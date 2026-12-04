@@ -833,7 +833,7 @@ module Errors =
   test noMatchingCaseRaises =
     match "nothing matches" with
     | "not this" -> "fail"
-    => raises "No matching case found for value \"nothing matches\" in match expression"
+    => raises "No matching case found for \"nothing matches\". Add a case for it, or `| _ -> ...` to catch every other value"
 
 
   test subjectErrorRaises =
@@ -902,21 +902,21 @@ module TypeErrors =
   test tooManyPatternParamsRaises =
     match TestType.NoArgs with
     | NoArgs(_) -> "wrong number"
-    => raises "No matching case found for value Darklang.Language.Tests.MatchExpressions.TypeErrors.TestType.NoArgs in match expression"
+    => raises "No matching case found for Darklang.Language.Tests.MatchExpressions.TypeErrors.TestType.NoArgs. Add a case for it, or `| _ -> ...` to catch every other value"
 
 
   // enum with fewer pattern params than actual args
   test tooFewPatternParamsRaises =
     match TestType.OneArg(1) with
     | OneArg -> "wrong number"
-    => raises "No matching case found for value Darklang.Language.Tests.MatchExpressions.TypeErrors.TestType.OneArg(1) in match expression"
+    => raises "No matching case found for Darklang.Language.Tests.MatchExpressions.TypeErrors.TestType.OneArg(1). Add a case for it, or `| _ -> ...` to catch every other value"
 
 
   // A single wildcard does not match several fields; (_, _) matches both fields.
   test singleWildcardForTwoFieldsRaises =
     match TestType.PortedTwoArgs(1, 2) with
     | PortedTwoArgs(_) -> "wildcards allowed"
-    => raises "No matching case found for value Darklang.Language.Tests.MatchExpressions.TypeErrors.TestType.PortedTwoArgs(1, 2) in match expression"
+    => raises "No matching case found for Darklang.Language.Tests.MatchExpressions.TypeErrors.TestType.PortedTwoArgs(1, 2). Add a case for it, or `| _ -> ...` to catch every other value"
 
 
   test oneWildcardPerField =
@@ -977,7 +977,7 @@ module GuardClause =
     match -5 with
     | x when y > 0 -> true
     | _ -> false
-    => raises "There is no variable named: y"
+    => raises "There is no variable named `y`"
 
 
   test guardEdgeCases =
@@ -1007,7 +1007,7 @@ module GuardClause =
     match 5 with
     | 2 when x > 2 -> false
     | 3 -> true
-    => raises "No matching case found for value 5 in match expression"
+    => raises "No matching case found for 5. Add a case for it, or `| _ -> ...` to catch every other value"
 
 
 module PatternGrouping =

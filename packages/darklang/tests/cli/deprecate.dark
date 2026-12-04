@@ -17,7 +17,7 @@ test harmfulGate = Instance.withInstance(fun i ->
   Stdlib.Test.all(
     [ Instance.says(
         halted,
-        "Harmful",
+        "blocked from running",
         "a fn marked harmful refuses to run without the flag")
 
       // The halt message names `--allow-harmful`, so the flag has to do what the message promises.
@@ -84,7 +84,10 @@ test harmfulMarksEveryTwin = Instance.withInstance(fun i ->
         "1 other name shares this code and is also marked harmful: Tests.HarmTwins.b",
         "harmful names the others")
 
-      Instance.says(haltedB, "Harmful", "a call through the twin halts")
+      Instance.says(
+        haltedB,
+        "blocked from running",
+        "a call through the twin halts")
 
       Instance.says(
         cleared,

@@ -4044,8 +4044,6 @@ module RuntimeError =
     | EqualityCheckOnIncompatibleTypes of left : ValueType * right : ValueType
     | NumericOperationOnIncompatibleTypes of left : ValueType * right : ValueType
 
-    | IfConditionNotBool of actualValue : Dval * actualValueType : ValueType
-
     | Match of Matches.Error
 
     | ParseTimeNameResolution of originalName : List<string> * NameResolutionError
@@ -4058,11 +4056,6 @@ module RuntimeError =
     /// `Harmful` by a `Deprecate` op. Overridable via `ExecutionState.allowHarmful`
     /// (e.g. `run --allow-harmful`, `eval --allow-harmful`).
     | DeprecatedItemHalted of target : FQFnName.Package
-
-    | WrongNumberOfTypeArgsForType of
-      fn : FQTypeName.FQTypeName *
-      expected : int *
-      actual : int
 
     | Enum of Enums.Error
     | Record of Records.Error

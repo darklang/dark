@@ -1992,9 +1992,6 @@ module RuntimeError =
       | RuntimeError.NumericOperationOnIncompatibleTypes(left, right) ->
         "NumericOperationOnIncompatibleTypes",
         [ ValueType.toDT left; ValueType.toDT right ]
-      | RuntimeError.IfConditionNotBool(actualValue, actualValueType) ->
-        "IfConditionNotBool",
-        [ Dval.toDT actualValue; ValueType.toDT actualValueType ]
       | RuntimeError.Match e -> "Match", [ Matches.toDT e ]
       | RuntimeError.ParseTimeNameResolution(names, e) ->
         "ParseTimeNameResolution",
@@ -2005,9 +2002,6 @@ module RuntimeError =
       | RuntimeError.FnNotFound name -> "FnNotFound", [ FQFnName.toDT name ]
       | RuntimeError.DeprecatedItemHalted target ->
         "DeprecatedItemHalted", [ Hash.toDT target ]
-      | RuntimeError.WrongNumberOfTypeArgsForType(fn, expected, actual) ->
-        "WrongNumberOfTypeArgsForType",
-        [ FQTypeName.toDT fn; dintOfInt expected; dintOfInt actual ]
       | RuntimeError.Record e -> "Record", [ Records.toDT e ]
       | RuntimeError.Enum e -> "Enum", [ Enums.toDT e ]
       | RuntimeError.Apply e -> "Apply", [ Applications.toDT e ]
@@ -2052,11 +2046,6 @@ module RuntimeError =
         ValueType.fromDT left,
         ValueType.fromDT right
       )
-    | DEnum(_, _, [], "IfConditionNotBool", [ actualValue; actualValueType ]) ->
-      RuntimeError.IfConditionNotBool(
-        Dval.fromDT actualValue,
-        ValueType.fromDT actualValueType
-      )
     | DEnum(_, _, [], "Match", [ e ]) -> RuntimeError.Match(Matches.fromDT e)
     | DEnum(_, _, [], "ParseTimeNameResolution", [ names; e ]) ->
       let namesList =
@@ -2078,12 +2067,6 @@ module RuntimeError =
       RuntimeError.FnNotFound(FQFnName.fromDT name)
     | DEnum(_, _, [], "DeprecatedItemHalted", [ target ]) ->
       RuntimeError.DeprecatedItemHalted(Hash.fromDT target)
-    | DEnum(_, _, [], "WrongNumberOfTypeArgsForType", [ fn; expected; actual ]) ->
-      RuntimeError.WrongNumberOfTypeArgsForType(
-        FQTypeName.fromDT fn,
-        D.int expected,
-        D.int actual
-      )
     | DEnum(_, _, [], "Record", [ e ]) -> RuntimeError.Record(Records.fromDT e)
     | DEnum(_, _, [], "Enum", [ e ]) -> RuntimeError.Enum(Enums.fromDT e)
     | DEnum(_, _, [], "Apply", [ e ]) -> RuntimeError.Apply(Applications.fromDT e)

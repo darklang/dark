@@ -8,7 +8,7 @@ test floats =
 
 test missingVariableRaises =
   myvar
-  => raises "There is no variable named: myvar"
+  => raises "There is no variable named `myvar`"
 
 
 // Every expression but the last in a sequence must be Unit.

@@ -250,7 +250,7 @@ module Update =
     test updateOfNonRecordRaises =
       let r = 1
       { r with key = false }
-      => raises "Cannot apply a record-update to an Int64"
+      => raises "Only a record can be updated with `{ ... with ... }`, but this is an Int64"
 
 
     test unknownFieldRaises =
@@ -313,7 +313,7 @@ module FieldAccess =
     test accessOnInt64Raises =
       let x = 6
       x.fieldName
-      => raises "Attempting to perform field access of an Int64, but this only works with records and tuples"
+      => raises "Cannot read a field of an Int64; only records and tuples have fields"
 
 
 // A type argument the first field leaves partial is filled in by a later one.
