@@ -367,14 +367,42 @@ let namedTypes(): List<(String * String)> =
       typeFind("Darklang", modules, name)))
 
 
-let typeNames(w: Walk): List<(String * String)> =
-  w.types
-  |> Stdlib.Dict.keys
-  |> Stdlib.List.filterMap(fun h ->
-    LanguageTools.PackageManager.Type.locations(branchId, LanguageTools.ProgramTypes.Hash.Hash(h))
-    |> Stdlib.List.head
-    |> Stdlib.Option.map(fun loc ->
-      (h, Stdlib.String.join([ loc.owner, ...loc.modules ], ".") + "." + loc.name)))
+let locationsOf(
+  kind: String,
+  hashes: List<String>)
+  : List<(String * List<LanguageTools.ProgramTypes.PackageLocation>)> =
+  Stdlib.List.map(hashes, fun h ->
+    let hash = LanguageTools.ProgramTypes.Hash.Hash(h)
+    let locs =
+      match kind with
+      | "type" -> LanguageTools.PackageManager.Type.locations(branchId, hash)
+      | "fn" -> LanguageTools.PackageManager.Function.locations(branchId, hash)
+      | "value" -> LanguageTools.PackageManager.Value.locations(branchId, hash)
+      | _ -> LanguageTools.PackageManager.Trait.locations(branchId, hash)
+
+    (kind + " " + h, locs))
+
+
+let locations(w: Walk): List<(String * List<LanguageTools.ProgramTypes.PackageLocation>)> =
+  Stdlib.List.flatten(
+    [ locationsOf("type", Stdlib.Dict.keys(w.types))
+      locationsOf("fn", Stdlib.Dict.keys(w.fns))
+      locationsOf("value", Stdlib.Dict.keys(w.values))
+      locationsOf("trait", Stdlib.Dict.keys(w.traits)) ])
+
+
+let typeNames(
+  locations: List<(String * List<LanguageTools.ProgramTypes.PackageLocation>)>)
+  : List<(String * String)> =
+  Stdlib.List.filterMap(locations, fun((key, locs)) ->
+    if Stdlib.String.startsWith(key, "type ") then
+      Stdlib.List.head(locs)
+      |> Stdlib.Option.map(fun loc ->
+        (
+          Stdlib.String.dropFirst(key, 5),
+          Stdlib.String.join([ loc.owner, ...loc.modules ], ".") + "." + loc.name))
+    else
+      None)
 
 
 /// The items reachable from <param exprs>.
@@ -410,6 +438,7 @@ let walk(exprs: List<PT>): Walk =
 
 
 let items(w: Walk): Items =
+  let locs = locations(w)
   Items
     { fns = Stdlib.Dict.values(w.fns)
       types = Stdlib.Dict.values(w.types)
@@ -418,7 +447,8 @@ let items(w: Walk): Items =
         |> Stdlib.List.reverse
         |> Stdlib.List.filterMap(fun h -> Stdlib.Dict.get(w.values, h))
       impls = impls(w)
-      typeNames = typeNames(w)
+      typeNames = typeNames(locs)
+      locations = locs
       wellKnown =
         WellKnown
           { option = typeFind("Darklang", [ "Stdlib", "Option" ], "Option")

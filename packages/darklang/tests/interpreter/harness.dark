@@ -81,15 +81,15 @@ let main(args: List<String>): Int64 =
 
 
 /// <fn main> for the compiled harness, which has no store: names in error text are the ones
-/// the corpus brings, and values print as the interpreter prints them.
+/// the corpus brings.
 let mainCompiled(args: List<String>): Int64 =
   runWith(args, fun(names, e) -> Offline.describe(names, e))
 
 
-/// <param describeWith> prints an error, given the corpus's type names.
+/// <param describeWith> prints an error, given the corpus's names.
 let runWith(
   args: List<String>,
-  describeWith: (Dict<String, String>, RuntimeError) -> String)
+  describeWith: (Offline.Names, RuntimeError) -> String)
   : Int64 =
   let from =
     args
@@ -109,6 +109,7 @@ let runWith(
       let prepared =
         Eval.prepare(corpus.items, LanguageTools.Permissions.Gate.allowAll())
 
+      let names = Offline.names(corpus.items)
       let ctx =
         { prepared with
             testClock =
@@ -116,7 +117,7 @@ let runWith(
                 None
               else
                 Exec.startTestClock()
-            describe = (fun e -> describeWith(prepared.typeNames, e)) }
+            describe = (fun e -> describeWith(names, e)) }
 
       runFrom(ctx, corpus.cases, 0, from)
       Stdlib.printLine($"done {Stdlib.List.length(corpus.cases)}")

@@ -402,6 +402,10 @@ type Items =
     /// hash -> `Owner.Module.name`, for showing values
     typeNames: List<(String * String)>
 
+    /// `type <hash>`, `fn <hash>`, `value <hash>`, `trait <hash>` -> every name it has, for
+    /// error text where there is no store
+    locations: List<(String * List<LanguageTools.ProgramTypes.PackageLocation>)>
+
     wellKnown: WellKnown }
 
 

@@ -1,11 +1,663 @@
-/// Error text for the compiled harness, which has no store: today's printer reads it for names
-/// (and its segments reach the current branch), so only errors that carry their own sentence
-/// print in full here.
+/// Error text for the compiled harness, which has no store: the text `dark` prints
+/// (`PrettyPrinter.RuntimeTypes.RuntimeError`), with the names the corpus brings. darkc swaps in
+/// its own copy of that printer, so this one doesn't go through it; it covers the errors the
+/// interpreter raises.
 module Darklang.Interpreter.Tests.Offline
 
-let describe(_names: Dict<String, String>, e: RuntimeError): String =
+type Location = LanguageTools.ProgramTypes.PackageLocation
+
+type RTHash = LanguageTools.RuntimeTypes.Hash
+
+type RTDval = LanguageTools.RuntimeTypes.Dval
+
+type RTValueType = LanguageTools.RuntimeTypes.ValueType
+
+type RTTypeRef = LanguageTools.RuntimeTypes.TypeReference
+
+type RTTypeName = LanguageTools.RuntimeTypes.FQTypeName.FQTypeName
+
+
+type Names =
+  { /// `type <hash>` and the like -> its locations, as <type Items> carries them
+    locations: Dict<String, List<Location>>
+
+    /// a record type's hash -> its field names in declared order
+    fieldOrder: Dict<String, List<String>> }
+
+
+let names(items: Items): Names =
+  Names
+    { locations = Stdlib.Dict.fromList(items.locations)
+      fieldOrder =
+        items.types
+        |> Stdlib.List.filterMap(fun t ->
+          match t.declaration.definition with
+          | Record(fields) -> Some((Load.hashOf(t.hash), Stdlib.List.map(fields, fun f -> f.name)))
+          | _ -> None)
+        |> Stdlib.Dict.fromList }
+
+
+// -- names
+
+let hashText(h: RTHash): String =
+  match h with
+  | Hash(s) -> s
+
+
+let locs(names: Names, kind: String, h: RTHash): List<Location> =
+  Stdlib.Dict.get(names.locations, kind + " " + hashText(h)) |> Stdlib.Option.withDefault([])
+
+
+/// <fn LanguageTools.PackageManager.pickLocation> with no current module: the shortest path,
+/// the first of those.
+let pick(locations: List<Location>): Option<Location> =
+  match locations with
+  | [] -> None
+  | [first, ...rest] ->
+    Some(
+      Stdlib.List.fold(rest, first, fun(best, l) ->
+        if Stdlib.List.length(l.modules) < Stdlib.List.length(best.modules) then l else best))
+
+
+/// <fn PrettyPrinter.RuntimeTypes.packageName>
+let packageName(l: Location): String =
+  let path = Stdlib.String.join([ l.owner, ...l.modules, l.name ], ".")
+  match l.owner with
+  | "" | "Tests" | "CliScript" -> Stdlib.String.join([ ...l.modules, l.name ], ".")
+  | _ -> path
+
+
+let resolve(names: Names, kind: String, h: RTHash): String =
+  match pick(locs(names, kind, h)) with
+  | Some(l) -> packageName(l)
+  | None -> hashText(h)
+
+
+/// The name ending in what was written, when the hash has several.
+let resolveWritten(names: Names, h: RTHash, written: List<String>): String =
+  let all = locs(names, "type", h)
+  let matching =
+    Stdlib.List.filter(all, fun l ->
+      let full = [ l.owner, ...l.modules, l.name ]
+      Stdlib.List.drop(full, Stdlib.List.length(full) - Stdlib.List.length(written)) == written)
+
+  match pick(if Stdlib.List.isEmpty(matching) then all else matching) with
+  | Some(l) -> packageName(l)
+  | None -> hashText(h)
+
+
+let shortName(names: Names, kind: String, h: RTHash): String =
+  match pick(locs(names, kind, h)) with
+  | Some(l) -> l.name
+  | None -> hashText(h)
+
+
+let typeName(names: Names, t: RTTypeName): String =
+  match t with
+  | Package(h) -> resolve(names, "type", h)
+
+
+let traitName(names: Names, t: LanguageTools.RuntimeTypes.FQTraitName.FQTraitName): String =
+  match t with
+  | Package(h) -> resolve(names, "trait", h)
+
+
+let shortTraitName(names: Names, t: LanguageTools.RuntimeTypes.FQTraitName.FQTraitName): String =
+  match t with
+  | Package(h) -> shortName(names, "trait", h)
+
+
+// `Convert` names fns and values by package hash only
+
+let valueName(names: Names, t: LanguageTools.RuntimeTypes.FQValueName.FQValueName): String =
+  match t with
+  | Package(h) -> resolve(names, "value", h)
+  | _ -> "(builtin)"
+
+
+let fnName(names: Names, t: LanguageTools.RuntimeTypes.FQFnName.FQFnName): String =
+  match t with
+  | Package(h) -> resolve(names, "fn", h)
+  | _ -> "(builtin)"
+
+
+// -- types
+
+let commaJoined(parts: List<String>): String = Stdlib.String.join(parts, ", ")
+
+let angled(parts: List<String>): String =
+  match parts with
+  | [] -> ""
+  | parts -> "<" + commaJoined(parts) + ">"
+
+
+let tupled(parts: List<String>): String = "(" + Stdlib.String.join(parts, " * ") + ")"
+
+
+/// `A -> R`, `(A, B) -> R`; a function on either side keeps its parentheses.
+let fnType(args: List<String>, ret: String): String =
+  let grouped(t: String): String =
+    if Stdlib.String.contains(t, " -> ") then "(" + t + ")" else t
+
+  match args with
+  | [only] -> grouped(only) + " -> " + grouped(ret)
+  | args -> "(" + commaJoined(args) + ") -> " + grouped(ret)
+
+
+let typeReference(names: Names, t: RTTypeRef): String =
+  let go(t: RTTypeRef): String = typeReference(names, t)
+  match t with
+  | TUnit -> "Unit"
+  | TBool -> "Bool"
+  | TInt8 -> "Int8"
+  | TUInt8 -> "UInt8"
+  | TInt16 -> "Int16"
+  | TUInt16 -> "UInt16"
+  | TInt32 -> "Int32"
+  | TUInt32 -> "UInt32"
+  | TInt64 -> "Int64"
+  | TUInt64 -> "UInt64"
+  | TInt128 -> "Int128"
+  | TUInt128 -> "UInt128"
+  | TBigInt -> "BigInt"
+  | TFloat64 -> "Float64"
+  | TFloat32 -> "Float32"
+  | TDecimal -> "Decimal"
+  | TChar -> "Char"
+  | TString -> "String"
+  | TUuid -> "Uuid"
+  | TDateTime -> "DateTime"
+  | TBytes -> "Bytes"
+  | TStream(inner) -> $"Stream<{go(inner)}>"
+  | TTuple(first, second, rest) -> tupled(Stdlib.List.map([ first, second, ...rest ], go))
+  | TList(inner) -> $"List<{go(inner)}>"
+  | TDict(k, v) -> $"Dict<{go(k)}, {go(v)}>"
+  | TCustomType(typ, args) ->
+    let name =
+      match typ.resolved with
+      | Ok(Package(h)) -> resolveWritten(names, h, typ.originalName)
+      | Error(NotFound) -> "not found"
+      | Error(InvalidName) -> "invalid name"
+
+    name + angled(Stdlib.List.map(args, go))
+  | TFn(args, ret) -> fnType(Stdlib.List.map(args, go), go(ret))
+  | TVariable(name) -> "'" + name
+
+
+let knownType(names: Names, t: LanguageTools.RuntimeTypes.KnownType): String =
+  let go(t: RTValueType): String = valueType(names, t)
+  match t with
+  | KTUnit -> "Unit"
+  | KTBool -> "Bool"
+  | KTInt8 -> "Int8"
+  | KTUInt8 -> "UInt8"
+  | KTInt16 -> "Int16"
+  | KTUInt16 -> "UInt16"
+  | KTInt32 -> "Int32"
+  | KTUInt32 -> "UInt32"
+  | KTInt64 -> "Int64"
+  | KTUInt64 -> "UInt64"
+  | KTInt128 -> "Int128"
+  | KTUInt128 -> "UInt128"
+  | KTBigInt -> "BigInt"
+  | KTFloat64 -> "Float64"
+  | KTFloat32 -> "Float32"
+  | KTDecimal -> "Decimal"
+  | KTChar -> "Char"
+  | KTString -> "String"
+  | KTDateTime -> "DateTime"
+  | KTUuid -> "Uuid"
+  | KTBytes -> "Bytes"
+  | KTStream(inner) -> $"Stream<{go(inner)}>"
+  | KTTuple(t1, t2, rest) -> tupled(Stdlib.List.map([ t1, t2, ...rest ], go))
+  | KTList(inner) -> $"List<{go(inner)}>"
+  | KTDict(k, v) -> $"Dict<{go(k)}, {go(v)}>"
+  | KTFn(args, ret) -> fnType(Stdlib.List.map(args, go), go(ret))
+  | KTCustomType(name, args) -> typeName(names, name) + angled(Stdlib.List.map(args, go))
+
+
+let valueType(names: Names, vt: RTValueType): String =
+  match vt with
+  | Known(kt) -> knownType(names, kt)
+  | Unknown -> "_"
+
+
+/// Shape from the value type, names from the declaration where the two line up
+/// (<fn PrettyPrinter.RuntimeTypes.declaredValueType>).
+let declared(names: Names, decl: Option<RTTypeRef>, vt: RTValueType): String =
+  let paired(items: List<RTValueType>, refs: List<RTTypeRef>): List<String> =
+    Stdlib.List.indexedMap(items, fun(i, item) -> declared(names, Stdlib.List.getAt(refs, i), item))
+
+  match vt with
+  | Unknown -> "_"
+  | Known(kt) ->
+    match kt, decl with
+    | KTStream(inner), Some(TStream(d)) -> $"Stream<{declared(names, Some(d), inner)}>"
+    | KTList(inner), Some(TList(d)) -> $"List<{declared(names, Some(d), inner)}>"
+    | KTDict(k, v), Some(TDict(dk, dv)) ->
+      $"Dict<{declared(names, Some(dk), k)}, {declared(names, Some(dv), v)}>"
+    | KTTuple(t1, t2, rest), Some(TTuple(d1, d2, drest)) ->
+      let items = [ t1, t2, ...rest ]
+      let refs = [ d1, d2, ...drest ]
+      if Stdlib.List.length(items) == Stdlib.List.length(refs) then
+        tupled(paired(items, refs))
+      else
+        knownType(names, kt)
+    | KTFn(args, ret), Some(TFn(dArgs, dRet)) ->
+      if Stdlib.List.length(args) == Stdlib.List.length(dArgs) then
+        fnType(paired(args, dArgs), declared(names, Some(dRet), ret))
+      else
+        knownType(names, kt)
+    | KTCustomType(Package(h), args), Some(TCustomType(dName, dArgs)) ->
+      resolveWritten(names, h, dName.originalName) + angled(paired(args, dArgs))
+    | _, _ -> knownType(names, kt)
+
+
+let valueTypeName(names: Names, dv: RTDval): String =
+  match dv with
+  | DUnit -> "Unit"
+  | DBool(_) -> "Bool"
+  | DInt8(_) -> "Int8"
+  | DUInt8(_) -> "UInt8"
+  | DInt16(_) -> "Int16"
+  | DUInt16(_) -> "UInt16"
+  | DInt32(_) -> "Int32"
+  | DUInt32(_) -> "UInt32"
+  | DInt64(_) -> "Int64"
+  | DUInt64(_) -> "UInt64"
+  | DInt128(_) -> "Int128"
+  | DUInt128(_) -> "UInt128"
+  | DBigInt(_) -> "BigInt"
+  | DFloat64(_) -> "Float64"
+  | DChar(_) -> "Char"
+  | DString(_) -> "String"
+  | DDateTime(_) -> "DateTime"
+  | DUuid(_) -> "Uuid"
+  | DTuple(first, second, rest) ->
+    tupled(Stdlib.List.map([ first, second, ...rest ], fun v -> valueTypeName(names, v)))
+  | DList(vt, _) -> $"List<{valueType(names, vt)}>"
+  | DRecord(_, t, args, _) ->
+    typeName(names, t) + angled(Stdlib.List.map(args, fun t -> valueType(names, t)))
+  | DEnum(_, t, args, _, _) ->
+    typeName(names, t) + angled(Stdlib.List.map(args, fun t -> valueType(names, t)))
+  | DStreamStub(vt) -> $"Stream<{valueType(names, vt)}>"
+  // `Convert.toRT` makes no others
+  | _ -> "_"
+
+
+// -- values
+
+let isOptionOrResult(l: Location): Bool =
+  l.owner == "Darklang"
+  && l.modules == [ "Stdlib", l.name ]
+  && (l.name == "Option" || l.name == "Result")
+
+
+/// Whether an enum value shows its case alone: `Some(1)`, but `Color.Red`; and a case whose
+/// type has several names and nothing to choose between them.
+let caseStandsAlone(names: Names, t: RTTypeName): Bool =
+  match t with
+  | Package(h) ->
+    match locs(names, "type", h) with
+    | [] -> false
+    | [ l ] -> isOptionOrResult(l)
+    | _ -> true
+
+
+/// A type's name in a value, from the root module (<fn PrettyPrinter.shortenName>).
+let valueTypeLabel(names: Names, t: RTTypeName): String =
+  match t with
+  | Package(h) ->
+    match pick(locs(names, "type", h)) with
+    | Some(l) ->
+      if isOptionOrResult(l) then
+        l.name
+      else if l.owner == "Darklang" && Stdlib.List.head(l.modules) == Some("Stdlib") then
+        Stdlib.String.join([ ...l.modules, l.name ], ".")
+      else if l.owner == "Tests" || l.owner == "CliScript" || l.owner == "" then
+        Stdlib.String.join([ ...l.modules, l.name ], ".")
+      else
+        Stdlib.String.join([ l.owner, ...l.modules, l.name ], ".")
+    | None -> hashText(h)
+
+
+let fieldOrder(names: Names, t: RTTypeName): List<String> =
+  match t with
+  | Package(h) -> Stdlib.Dict.get(names.fieldOrder, hashText(h)) |> Stdlib.Option.withDefault([])
+
+
+let inOrder(pairs: List<(String * RTDval)>, order: List<String>): List<(String * RTDval)> =
+  let ordered =
+    Stdlib.List.filterMap(order, fun n -> Stdlib.List.findFirst(pairs, fun((k, _)) -> k == n))
+
+  let extra = Stdlib.List.filter(pairs, fun((k, _)) -> Stdlib.Bool.not(Stdlib.List.contains(order, k)))
+  Stdlib.List.concat(ordered, extra)
+
+
+let txt(s: String): Stdlib.Pretty.Doc = Stdlib.Pretty.text(s)
+
+
+/// `[a, b]` on one line when it fits, one per line when not; `{ a, b }` with <param opener>
+/// as a line.
+let wrapped(
+  opening: String,
+  closing: String,
+  opener: Stdlib.Pretty.Doc,
+  parts: List<Stdlib.Pretty.Doc>)
+  : Stdlib.Pretty.Doc =
+  let inner = Stdlib.Pretty.join(parts, Stdlib.Pretty.concat(txt(","), Stdlib.Pretty.line))
+  Stdlib.Pretty.group(
+    Stdlib.Pretty.concat(
+      txt(opening),
+      Stdlib.Pretty.concat(
+        Stdlib.Pretty.nest(2, Stdlib.Pretty.concat(opener, inner)),
+        Stdlib.Pretty.concat(opener, txt(closing)))))
+
+
+/// <fn PrettyPrinter.RuntimeTypes.Dval.toDoc> with the default options.
+let toDoc(names: Names, dv: RTDval): Stdlib.Pretty.Doc =
+  let child(v: RTDval): Stdlib.Pretty.Doc = toDoc(names, v)
+  let typeArgs(args: List<RTValueType>): String =
+    angled(Stdlib.List.map(args, fun t -> valueType(names, t)))
+
+  match dv with
+  | DUnit -> txt("()")
+  | DBool(b) -> txt(if b then "true" else "false")
+  | DChar(c) -> txt("'" + PrettyPrinter.escapeCharLiteral(Stdlib.display(c)) + "'")
+  | DString(s) -> txt("\"" + PrettyPrinter.escapeSpecialCharacters(s) + "\"")
+  | DInt8(i) -> txt($"{i}s8")
+  | DUInt8(i) -> txt($"{i}u8")
+  | DInt16(i) -> txt($"{i}s16")
+  | DUInt16(i) -> txt($"{i}u16")
+  | DInt32(i) -> txt($"{i}s32")
+  | DUInt32(i) -> txt($"{i}u32")
+  | DInt64(i) -> txt($"{i}")
+  | DUInt64(i) -> txt($"{i}u64")
+  | DInt128(i) -> txt($"{i}s128")
+  | DUInt128(i) -> txt($"{i}u128")
+  | DBigInt(i) -> txt($"{i}z")
+  | DFloat64(f) -> txt($"{f}")
+  | DDateTime(d) -> txt($"<DateTime: {d}>")
+  | DUuid(u) -> txt($"<Uuid: {u}>")
+  | DTuple(first, second, rest) ->
+    wrapped("(", ")", Stdlib.Pretty.softLine, Stdlib.List.map([ first, second, ...rest ], child))
+  | DList(_, items) ->
+    if Stdlib.List.isEmpty(items) then
+      txt(valueTypeName(names, dv) + " []")
+    else
+      wrapped("[", "]", Stdlib.Pretty.softLine, Stdlib.List.map(items, child))
+  | DStreamStub(_) -> txt("<stream: stub>")
+  | DEnum(_, t, args, caseName, fields) ->
+    let prefix =
+      if caseStandsAlone(names, t) then "" else valueTypeLabel(names, t) + typeArgs(args) + "."
+
+    match fields with
+    | [] -> txt(prefix + caseName)
+    | fields ->
+      Stdlib.Pretty.concat(
+        txt(prefix + caseName),
+        wrapped("(", ")", Stdlib.Pretty.softLine, Stdlib.List.map(fields, child)))
+  | DRecord(_, t, args, fields) ->
+    let parts =
+      inOrder(Stdlib.Dict.toList(fields), fieldOrder(names, t))
+      |> Stdlib.List.map(fun((k, v)) ->
+        Stdlib.Pretty.concat(txt(PrettyPrinter.formatFieldName(k) + ": "), child(v)))
+
+    Stdlib.Pretty.concat(
+      txt(valueTypeLabel(names, t) + typeArgs(args) + " "),
+      wrapped("{", "}", Stdlib.Pretty.line, parts))
+  | DApplicable(AppNamedFn(f)) -> txt(fnName(names, f.name))
+  | DApplicable(AppLambda(_)) -> txt("(lambda)")
+  // `Convert.toRT` makes no others
+  | _ -> txt("_")
+
+
+let full(names: Names, dv: RTDval): String = Stdlib.Pretty.render(80, toDoc(names, dv))
+
+
+/// The escaped form of the longest prefix of <param chars> that fits in <param room> columns.
+let escapedPrefix(chars: List<Char>, acc: String, room: Int64): String =
+  match chars with
+  | [] -> acc
+  | [c, ...rest] ->
+    let e = PrettyPrinter.escapeSpecialCharacters(Stdlib.String.fromChar(c))
+    let w = Stdlib.String.displayWidth(e)
+    if w > room then acc else escapedPrefix(rest, acc + e, room - w)
+
+
+let letPattern(p: LanguageTools.RuntimeTypes.LetPattern): String =
+  match p with
+  | LPVariable(_, name) -> name
+  | LPWildcard -> "_"
+  | LPUnit -> "()"
+  | LPTuple(first, second, rest) ->
+    "(" + commaJoined(Stdlib.List.map([ first, second, ...rest ], fun q -> letPattern(q))) + ")"
+
+
+/// A value shortened to sit inside a sentence.
+let inline(names: Names, dv: RTDval): String =
+  match dv with
+  | DString(s) ->
+    let escaped = PrettyPrinter.escapeSpecialCharacters(s)
+    if Stdlib.String.displayWidth(escaped) <= 11 then
+      "\"" + escaped + "\""
+    else
+      "\"" + escapedPrefix(Stdlib.String.toList(s), "", 8) + "...\""
+  | dv ->
+    full(names, dv)
+    |> Stdlib.Text.ellipsis(13)
+    |> Stdlib.String.splitOnNewline
+    |> Stdlib.String.join("")
+
+
+// -- errors
+
+let withArticle(word: String): String = Stdlib.English.articleFor(word) + " " + word
+
+let count(n: Int64, singular: String, plural: String): String =
+  $"{n} " + (if n == 1 then singular else plural)
+
+
+let ordinal(n: Int64): String = Stdlib.English.toOrdinal(n)
+
+let displayHint(vt: RTValueType): String =
+  match vt with
+  | Known(KTInt8)
+  | Known(KTUInt8)
+  | Known(KTInt16)
+  | Known(KTUInt16)
+  | Known(KTInt32)
+  | Known(KTUInt32)
+  | Known(KTInt64)
+  | Known(KTUInt64)
+  | Known(KTInt128)
+  | Known(KTUInt128)
+  | Known(KTBigInt)
+  | Known(KTFloat64)
+  | Known(KTFloat32)
+  | Known(KTDecimal)
+  | Known(KTBool)
+  | Known(KTChar)
+  | Known(KTDateTime)
+  | Known(KTUuid) -> ". Try wrapping it with `Stdlib.display`."
+  | _ -> ""
+
+
+let stringExpectedHint(expected: RTValueType, actual: RTValueType): String =
+  match expected with
+  | Known(KTString) -> displayHint(actual)
+  | _ -> ""
+
+
+let numberName(vt: RTValueType): String =
+  match vt with
+  | Known(KTInt8) -> "Int8"
+  | Known(KTUInt8) -> "UInt8"
+  | Known(KTInt16) -> "Int16"
+  | Known(KTUInt16) -> "UInt16"
+  | Known(KTInt32) -> "Int32"
+  | Known(KTUInt32) -> "UInt32"
+  | Known(KTInt64) -> "Int64"
+  | Known(KTUInt64) -> "UInt64"
+  | Known(KTInt128) -> "Int128"
+  | Known(KTUInt128) -> "UInt128"
+  | Known(KTBigInt) -> "BigInt"
+  | Known(KTFloat64) -> "Float64"
+  | _ -> ""
+
+
+let mixedNumbersHint(left: RTValueType, right: RTValueType): String =
+  match LanguageTools.AtRestTypeChecker.mixedNumbersHint(numberName(left), numberName(right)) with
+  | "" -> ""
+  | text -> ". Both sides must be the same type. " + text
+
+
+let boolOperand(names: Names, op: String, left: RTValueType, right: RTValueType): String =
+  let (side, vt) =
+    match left with
+    | Known(KTBool) -> ("right", right)
+    | _ -> ("left", left)
+
+  $"`{op}` only works on Bools, but its {side} side is " + withArticle(valueType(names, vt))
+
+
+let outOfRangeReason(kind: LanguageTools.RuntimeTypes.RuntimeError.BigInts.OutOfRangeKind): String =
+  match kind with
+  | FloatHasNoInteger -> "Float64 has no integer value"
+  | FloatOutsideInt64(min, max) -> $"Float64 out of Int64 range ({min} to {max})"
+  | ShiftCount(max) -> $"Shift count out of range (0 to {max})"
+  | Exponent(max) -> $"Exponent out of range (at most {max})"
+  | RepeatCount(max) -> $"Repeat count out of range (at most {max})"
+  | DateTimeSeconds -> "Seconds out of DateTime range (-9998-01-01 to 9999-12-31)"
+  | DateTimeMilliseconds -> "Milliseconds out of DateTime range (-9998-01-01 to 9999-12-31)"
+  | DateTimeTicks -> "Ticks out of DateTime range (-9998-01-01 to 9999-12-31)"
+  | Port(min, max) -> $"Port out of range ({min} to {max})"
+  | NegativeMaxBodyBytes -> "maxBodyBytes must not be negative"
+  | Int64ToInt32(min, max) -> $"Int64 out of Int32 range ({min} to {max})"
+  | BigIntToInt64(min, max) -> $"BigInt out of Int64 range ({min} to {max})"
+  | BigIntToInt32(min, max) -> $"BigInt out of Int32 range ({min} to {max})"
+
+
+let fieldTypeMismatch(
+  names: Names,
+  what: String,
+  field: String,
+  decl: Option<RTTypeRef>,
+  expected: RTValueType,
+  actual: RTValueType,
+  value: RTDval)
+  : String =
+  $"Failed to create {what}. Expected {declared(names, decl, expected)} for field `{field}`, but got "
+  + inline(names, value)
+  + " ("
+  + withArticle(valueType(names, actual))
+  + ")"
+
+
+/// The text `dark` prints for <param e>, for the errors the interpreter raises; others say
+/// which kind they are.
+let describe(names: Names, e: RuntimeError): String =
+  let vt(t: RTValueType): String = valueType(names, t)
+  let value(v: RTDval): String = full(names, v)
+  let typeArgCount(n: Int64): String = count(n, "type argument", "type arguments")
+  let argCount(n: Int64): String = count(n, "argument", "arguments")
+
   match e with
+  | Bool(AndOnlySupportsBooleans(left, right)) -> boolOperand(names, "&&", left, right)
+  | Bool(OrOnlySupportsBooleans(left, right)) -> boolOperand(names, "||", left, right)
+  | Bool(ConditionRequiresBool(t, v)) ->
+    "Encountered a condition that must be a Bool, but got " + withArticle(vt(t)) + $" ({value(v)})"
+  | BigInt(DivideByZeroError) -> "Cannot divide by 0"
+  | BigInt(OutOfRange(kind, v)) -> outOfRangeReason(kind) + ": " + value(v)
+  | BigInt(NegativeExponent) -> "Cannot raise integer to a negative exponent"
+  | BigInt(NegativeModulus) -> "Cannot evaluate modulus against a negative number"
+  | BigInt(ZeroModulus) -> "Cannot evaluate modulus against 0"
+  | String(NonStringInInterpolation(t, v)) ->
+    "Expected String in string interpolation, got " + withArticle(vt(t))
+    + $" ({inline(names, v)}) instead{displayHint(t)}"
+  | List(TriedToAddMismatchedData(index, expected, actual, v)) ->
+    "Cannot add " + withArticle(vt(actual))
+    + $" ({value(v)}) to a list of {vt(expected)}. Failed at index {Stdlib.Int64.fromInt32(index)}."
+  | List(CannotSort(v)) ->
+    $"Cannot sort {value(v)}. Bytes, functions and streams have no order; use List.sortBy with a key that has one."
+  | Dict(UnsupportedKeyType(_, key)) ->
+    $"Cannot use {value(key)} as a dict key. Functions, streams, and values containing them cannot be keys."
+  | Dict(NaNKey(key)) ->
+    $"Cannot use {value(key)} as a dict key. NaN is not equal to itself, so a key holding it could never be found."
+  | Let(PatternDoesNotMatch(v, pat)) ->
+    $"Could not deconstruct value {value(v)} into pattern {letPattern(pat)}"
+  | VariableNotFound(name) -> $"There is no variable named: {name}"
+  | EqualityCheckOnIncompatibleTypes(left, right) ->
+    $"Cannot perform equality check on {vt(left)} and {vt(right)}" + mixedNumbersHint(left, right)
+  | IfConditionNotBool(v, t) -> $"If condition must be a Bool, but got {vt(t)} ({value(v)})"
+  | Match(MatchUnmatched(v)) -> $"No matching case found for value {value(v)} in match expression"
+  | ParseTimeNameResolution(name, NotFound) -> Stdlib.String.join(name, ".") + " not found"
+  | ParseTimeNameResolution(name, InvalidName) ->
+    Stdlib.String.join(name, ".") + " is not a valid name"
+  | TypeNotFound(name) -> $"Type {typeName(names, name)} couldn't be found"
+  | ValueNotFound(name) -> $"Value {valueName(names, name)} couldn't be found"
+  | FnNotFound(name) -> $"Function {fnName(names, name)} couldn't be found"
+  | Record(CreationTypeNotRecord(name)) -> $"Expected a record, but {typeName(names, name)} is not one"
+  | Record(CreationMissingField(f)) -> $"Missing field `{f}`"
+  | Record(CreationDuplicateField(f)) -> $"Duplicate field `{f}`"
+  | Record(CreationFieldNotExpected(f)) -> $"No field named `{f}`"
+  | Record(CreationFieldOfWrongType(f, decl, expected, actual, v)) ->
+    fieldTypeMismatch(names, "record", f, decl, expected, actual, v)
+  | Record(FieldAccessEmptyFieldName) -> "Field name is empty"
+  | Record(FieldAccessFieldNotFound(f)) -> $"Tried to access field `{f}`, but it doesn't exist"
+  | Record(FieldAccessNotRecord(t)) ->
+    "Attempting to perform field access of " + withArticle(vt(t))
+    + ", but this only works with records and tuples"
+  | Record(FieldAccessTupleIndexOutOfRange(f, length)) ->
+    $"Tried to access element .{f} of a tuple with {length} elements; tuple elements are numbered from .1"
+  | Enum(ConstructionWrongNumberOfFields(t, caseName, expected, actual)) ->
+    $"Expected {count(expected, "field", "fields")} in {typeName(names, t)}.`{caseName}`, but got {actual}"
+  | Enum(ConstructionCaseNotFound(t, caseName)) ->
+    $"There is no case named `{caseName}` in {typeName(names, t)}"
+  | Unwrap(GotNone) -> "Cannot unwrap None"
+  | Unwrap(GotError(v)) -> "Cannot unwrap Error: " + value(v)
+  | Unwrap(NonOptionOrResult(v)) -> "Can only unwrap Options and Results, yet got " + value(v)
+  | Unwrap(UnwrapContainerMismatch(v)) ->
+    let (got, returns, convert) =
+      match v with
+      | DEnum(_, _, _, caseName, _) ->
+        if caseName == "Some" || caseName == "None" then
+          ("an Option", "a Result", "Stdlib.Option.toResult")
+        else
+          ("a Result", "an Option", "Stdlib.Result.toOption")
+      | _ -> ("a value", "a different container", "a conversion")
+
+    $"`?` got {got} ({value(v)}), but the enclosing function or lambda returns {returns}; convert it first with {convert}"
+  | Apply(ExpectedApplicableButNot(t, _)) -> "Cannot call " + withArticle(vt(t)) + " value as a function."
+  | Apply(TooManyArgsForFn(fn, expected, actual)) ->
+    $"{fnName(names, fn)} expects {argCount(expected)}, but got {argCount(actual)}"
+  | Apply(TooFewArgsForFn(fn, expected, actual)) ->
+    $"{fnName(names, fn)} expects {argCount(expected)}, but got {argCount(actual)}; to supply the rest later, write a lambda"
+  | Apply(WrongNumberOfTypeArgsForFn(fn, expected, actual)) ->
+    $"{fnName(names, fn)} expects {typeArgCount(expected)}, but got {typeArgCount(actual)}"
+  | Apply(FnParameterNotExpectedType(fn, i, param, decl, expected, actual, v)) ->
+    $"{fnName(names, fn)}'s {ordinal(i + 1)} parameter `{param}` expects {declared(names, decl, expected)}, but got {vt(actual)} ({value(v)})"
+    + stringExpectedHint(expected, actual)
+  | Apply(FnResultNotExpectedType(fn, decl, expected, actual, v)) ->
+    $"{fnName(names, fn)}'s return value expects {declared(names, decl, expected)}, but got {vt(actual)} ({value(v)})"
+    + stringExpectedHint(expected, actual)
+  | Apply(LambdaResultNotExpectedType(fn, i, param, decl, expected, actual, v)) ->
+    $"{fnName(names, fn)}'s {ordinal(i + 1)} parameter `{param}` returned {vt(actual)} ({value(v)}), but should return {declared(names, decl, expected)}"
+  | Apply(TooManyArgsForLambda(_, expected, actual)) ->
+    $"Lambda expects {argCount(expected)}, but got {argCount(actual)}"
+  | Apply(TooFewArgsForLambda(_, expected, actual)) ->
+    $"Lambda expects {argCount(expected)}, but got {argCount(actual)}"
+  | Statement(FirstExpressionMustBeUnit(_, expected, actual, v)) ->
+    $"A statement before the last must return {vt(expected)}, but this one returned {vt(actual)} ({value(v)}). Discard a value with `let _ = ...`"
+  | Trait(MissingImpl(trait_, self)) ->
+    let short = shortTraitName(names, trait_)
+    let hint =
+      if traitName(names, trait_) == "Darklang.Stdlib.Display" then
+        ". `Stdlib.inspect` shows any value"
+      else
+        ""
+
+    $"{vt(self)} has no implementation of {traitName(names, trait_)}. Write `impl {short} for {vt(self)} = ...`, or run `dark impls {short}` to see which types do{hint}"
   | UncaughtException(message, _) -> "Uncaught exception: " + message
   | Condition(message) -> message
-  | VariableNotFound(name) -> $"There is no variable named: {name}"
-  | _ -> "runtime error"
+  | _ -> "runtime error (no offline text for this kind)"
