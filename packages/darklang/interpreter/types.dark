@@ -164,6 +164,23 @@ let isPrim(t: LanguageTools.ProgramTypes.TypeReference, v: Dval): Bool =
 /// anything; lists and tuples are checked item by item.
 /// The hash a value of <param t> carries, when <param t> is a record or enum type (not an
 /// alias), so checking a value against it is one comparison.
+let isVariable(t: LanguageTools.ProgramTypes.TypeReference): Bool =
+  match t with
+  | TVariable(_) -> true
+  | _ -> false
+
+
+/// <fn namedHash> when the hash is the whole check: type args that say something need the full one.
+let checkedHash(
+  types: Dict<String, PackageType>,
+  t: LanguageTools.ProgramTypes.TypeReference)
+  : Option<String> =
+  match t with
+  | TCustomType(_, args) ->
+    if Stdlib.List.all(args, fun a -> isVariable(a)) then namedHash(types, t) else None
+  | _ -> None
+
+
 let namedHash(
   types: Dict<String, PackageType>,
   t: LanguageTools.ProgramTypes.TypeReference)

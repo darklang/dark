@@ -464,6 +464,9 @@ type FnEntry =
 
     returnType: TypeRef
 
+    /// `'a: Trait` bounds, as (the index of a parameter typed `'a`, the trait's hash)
+    bounds: List<(Int64 * String)>
+
     /// whether the result has a type to check (not just a type variable)
     checkReturn: Bool
 
@@ -506,9 +509,18 @@ type Checks =
   /// a record or enum type (not an alias): the arg must carry <param hash>
   | CheckNamed(index: Int64, typ: TypeRef, hash: String, rest: Checks)
 
-  /// params sharing a type variable: each (arg index, 0 for the arg itself or 1 for a list
-  /// arg's items) must agree in shape where it is known
-  | CheckSame(uses: List<(Int64 * Int64 * TypeRef)>, rest: Checks)
+  /// params sharing a type variable: each (arg index, where in the arg the variable is, the
+  /// param's type) must agree in shape where it is known
+  | CheckSame(uses: List<(Int64 * VarAt * TypeRef)>, rest: Checks)
+
+
+/// Where a type variable sits in a parameter's type.
+type VarAt =
+  | Whole
+  | Item
+  | Part(Int64)
+  | Field(String)
+  | CaseField(String, Int64)
 
 
 /// What lowering needs to know about the items.
