@@ -5,14 +5,16 @@ module Darklang.Cli.Tests.View
 // `view --ast`. These assert on structure rather than exact text.
 
 test viewAst = Instance.withInstance(fun i ->
-  let output = Instance.output(i, [ "view", "Stdlib.List.dropLast", "--ast" ])
+  let output = Instance.output(i, [ "view", "Stdlib.List.dropWhile", "--ast" ])
 
-  // A signature line, then the body tree with its node kinds. `Match`/`Arg` are what `dropLast` is made
+  // A signature line, then the body tree with its node kinds. `Match`/`Arg` are what `dropWhile` is made
   // of.
   // Label and detail are coloured separately, so a row's text isn't contiguous in the output. Match on
   // the pieces rather than on a whole rendered line.
   if
-    Stdlib.String.contains(output, "dropLast<'a> (list: List<'a>) ->")
+    Stdlib.String.contains(
+      output,
+      "dropWhile<'a> (list: List<'a>) (fn: 'a -> Bool) ->")
     && Stdlib.String.contains(output, "Match")
     && Stdlib.String.contains(output, "on Arg #0, 2 cases")
     && Stdlib.String.contains(output, "[head, ...tail]")
