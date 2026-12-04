@@ -387,13 +387,14 @@ let run
           let spec : Host.ProcessWorkspace =
             { program = executable
               arguments =
-                [ "--branch"
+                [ "--test-worker"
+                  workerHash
+                  "--branch"
                   string branchId
                   path "request.bin"
                   path "result.bin" ]
               environment =
-                [ "DARK_TEST_WORKER", Some workerHash
-                  "DARK_MATTER_WRITE_SECRET", None
+                [ "DARK_MATTER_WRITE_SECRET", None
                   "DARK_BRANCH", None
                   "DARK_CONFIG_DB_NAME", Some "data.db"
                   "HOME", Some dir

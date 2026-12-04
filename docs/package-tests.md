@@ -107,10 +107,9 @@ and disables automatic publishing.
 The Dark runner passes an explicit run handle to each execution. Test support
 owns that handle and its snapshot; neither is part of interpreter state.
 
-The runner starts each worker as a CLI process whose `DARK_TEST_WORKER`
-variable names the worker function's exact hash. The CLI runs it only if it is
-a bundled function, and clears the variable, so commands launched by the test
-get the ordinary CLI. The worker is a normal
+The runner starts each worker as `dark --test-worker <hash> ...`, the worker
+function's exact hash. The CLI runs it only if it is a bundled function; the
+commands a test launches get the ordinary CLI. The worker is a normal
 dependency of the runner, so its changes also invalidate cached results.
 The worker reads the request and writes the result. Native support executes the
 exact hash with inherited permissions and preserves runtime values and errors.
