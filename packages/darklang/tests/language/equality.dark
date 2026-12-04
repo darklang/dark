@@ -685,6 +685,26 @@ test unitEqualsFloatRaises =
   => raises "Cannot perform equality check on Unit and Float64"
 
 
+test optionEqualsUnitRaises =
+  None != ()
+  => raises "Cannot perform equality check on Darklang.Stdlib.Option.Option<_> and Unit"
+
+
+test optionsOfDifferentTypesRaise =
+  Some(1) == Some("a")
+  => raises "Cannot perform equality check on Darklang.Stdlib.Option.Option<Int64> and Darklang.Stdlib.Option.Option<String>"
+
+
+test listsOfDifferentTypesRaise =
+  [ 1 ] == [ "a" ]
+  => raises "Cannot perform equality check on List<Int64> and List<String>"
+
+
+test tuplesOfDifferentTypesRaise =
+  (1, "a") != ("a", 1)
+  => raises "Cannot perform equality check on (Int64 * String) and (String * Int64)"
+
+
 // The left operand's error is raised before the right operand is evaluated.
 test leftOperandErrorRaisesBeforeRight =
   1 / 0 != Builtin.unwrap(None)

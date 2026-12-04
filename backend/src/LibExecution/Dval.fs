@@ -823,3 +823,15 @@ let rec toDebugString (dv : Dval) : string =
   | DBytes _ -> "<bytes>"
   | DStream _ -> "<stream>"
   | DPromise _ -> "<promise>"
+
+
+/// `a == b` as the `equals` builtin answers it, or `ValueNone` where the builtin raises: two
+/// values whose types do not merge cannot be compared.
+let equalsIfComparable (a : Dval) (b : Dval) : bool voption =
+  match
+    ValueType.merge
+      (RuntimeTypes.Dval.toValueType a)
+      (RuntimeTypes.Dval.toValueType b)
+  with
+  | Ok _ -> ValueSome(equals a b)
+  | Error _ -> ValueNone

@@ -23,10 +23,11 @@ let varB = TVariable "b"
 /// Shared body for `equals` / `notEquals` builtins — VT-merge type
 /// check + structural compare.
 let private equalsBuiltinImpl (a : Dval) (b : Dval) : bool =
-  let (vtA, vtB) = (Dval.toValueType a, Dval.toValueType b)
-  match ValueType.merge vtA vtB with
-  | Error _ -> RTE.EqualityCheckOnIncompatibleTypes(vtA, vtB) |> raiseRTE
-  | Ok _ -> Dval.equals a b
+  match Dval.equalsIfComparable a b with
+  | ValueSome equal -> equal
+  | ValueNone ->
+    RTE.EqualityCheckOnIncompatibleTypes(Dval.toValueType a, Dval.toValueType b)
+    |> raiseRTE
 
 
 // Polymorphic numeric operators (`+`, `-`, `*`, `/`, `%`, and comparisons).

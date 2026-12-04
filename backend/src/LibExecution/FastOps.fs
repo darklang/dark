@@ -247,6 +247,17 @@ let evalDictGet (tag : int) (o : DictMap) (k : Dval) : Dval voption =
     ValueNone
 
 
+/// `==` and `!=` on any two values: the builtin's own `Dval.equalsIfComparable`. Declines where
+/// the builtin would raise, on two values of types that do not merge.
+let evalEquals (tag : int) (a : Dval) (b : Dval) : Dval voption =
+  if tag = equals || tag = notEquals then
+    match Dval.equalsIfComparable a b with
+    | ValueSome equal -> ValueSome(Dval.bool (equal = (tag = equals)))
+    | ValueNone -> ValueNone
+  else
+    ValueNone
+
+
 /// `Dict.set`: the builtin's own `DvalCreator.tryDictAddEntry`. Declines where the builtin would
 /// raise, so its error is the same with tracing on or off.
 let evalDictSet
