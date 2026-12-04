@@ -89,6 +89,39 @@ let substitute(
     | _ -> t
 
 
+/// <param t> with every alias in it followed, as F# names a type in an error.
+let unaliased(ctx: Ctx, t: LanguageTools.ProgramTypes.TypeReference)
+  : LanguageTools.ProgramTypes.TypeReference =
+  let all(ts: List<LanguageTools.ProgramTypes.TypeReference>): List<LanguageTools.ProgramTypes.TypeReference> =
+    Stdlib.List.map(ts, fun x -> unaliased(ctx, x))
+
+  match t with
+  | TList(inner) -> LanguageTools.ProgramTypes.TypeReference.TList(unaliased(ctx, inner))
+  | TStream(inner) -> LanguageTools.ProgramTypes.TypeReference.TStream(unaliased(ctx, inner))
+  | TTuple(a, b, rest) ->
+    LanguageTools.ProgramTypes.TypeReference.TTuple(unaliased(ctx, a), unaliased(ctx, b), all(rest))
+  | TDict(k, v) ->
+    LanguageTools.ProgramTypes.TypeReference.TDict(unaliased(ctx, k), unaliased(ctx, v))
+  | TFn(args, ret) -> LanguageTools.ProgramTypes.TypeReference.TFn(all(args), unaliased(ctx, ret))
+  | TCustomType(name, args) ->
+    let decl =
+      match name.resolved with
+      | Ok(r) ->
+        match r.name with
+        | Package(h) -> Stdlib.Dict.get(ctx.names.types, Lower.hashOf(h))
+      | Error(_) -> None
+
+    match decl with
+    | Some(d) ->
+      match d.declaration.definition with
+      | Alias(target) ->
+        let bindings = Stdlib.Dict.fromList(Stdlib.List.zipShortest(d.declaration.typeParams, args))
+        unaliased(ctx, substitute(bindings, target))
+      | _ -> LanguageTools.ProgramTypes.TypeReference.TCustomType(name, all(args))
+    | None -> LanguageTools.ProgramTypes.TypeReference.TCustomType(name, all(args))
+  | _ -> t
+
+
 let hasVariable(t: LanguageTools.ProgramTypes.TypeReference): Bool =
   match t with
   | TVariable(_) -> true
@@ -278,7 +311,7 @@ let fitsTypeNow(ctx: Ctx, t: LanguageTools.ProgramTypes.TypeReference, v: Dval):
     | DFn(_) -> true
     | _ -> false
   | TStream(_) -> true
-  | TCustomType(name, _) ->
+  | TCustomType(name, args) ->
     match name.resolved with
     | Ok(r) ->
       match r.name with
@@ -286,12 +319,31 @@ let fitsTypeNow(ctx: Ctx, t: LanguageTools.ProgramTypes.TypeReference, v: Dval):
         let hash = Lower.hashOf(h)
         match Stdlib.Dict.get(ctx.names.types, hash) with
         | Some(decl) ->
+          let bindings =
+            Stdlib.Dict.fromList(Stdlib.List.zipShortest(decl.declaration.typeParams, args))
+
           match decl.declaration.definition with
-          | Alias(target) -> fitsType(ctx, target, v)
-          | _ ->
+          | Alias(target) -> fitsType(ctx, substitute(bindings, target), v)
+          | Record(declared) ->
             match v with
-            | DRecord(vh, _) -> vh == Eval.resolveAlias(ctx, hash)
-            | DEnum(vh, _, _) -> vh == Eval.resolveAlias(ctx, hash)
+            | DRecord(vh, values) ->
+              vh == Eval.resolveAlias(ctx, hash)
+              && (Stdlib.List.isEmpty(args)
+                  || Stdlib.List.all(declared, fun f ->
+                    match Stdlib.Dict.get(values, f.name) with
+                    | Some(fv) -> fitsType(ctx, substitute(bindings, f.typ), fv)
+                    | None -> true))
+            | _ -> false
+          | Enum(cases) ->
+            match v with
+            | DEnum(vh, caseName, fields) ->
+              vh == Eval.resolveAlias(ctx, hash)
+              && (Stdlib.List.isEmpty(args)
+                  || (match Stdlib.List.findFirst(cases, fun c -> c.name == caseName) with
+                      | Some(c) ->
+                        Stdlib.List.all(Stdlib.List.zipShortest(c.fields, fields), fun((f, fv)) ->
+                          fitsType(ctx, substitute(bindings, f.typ), fv))
+                      | None -> true))
             | _ -> false
         | None -> true
     | Error(_) -> true
