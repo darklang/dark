@@ -588,6 +588,10 @@ type Ctx =
     /// sleeps; None for the real one
     testClock: Option<(Int64 * Int64)>
 
+    /// a package test's counter: where the runtime's test count stood when the test started;
+    /// None outside a test
+    testCounter: Option<Int64>
+
     /// an error's text, where a program sees it (`tryApply`, a spawned run's failure): today's
     /// printer reads the store for names, so whoever runs the interpreter picks how
     describe: RuntimeError -> String }
