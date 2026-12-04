@@ -283,6 +283,25 @@ let floatHasNoInteger(f: Float64): E =
     Dval.DFloat64(f))
 
 
+/// <param f> rounded is past Int64.
+let floatOutsideInt64(f: Float64): E =
+  outOfRange(
+    LanguageTools.RuntimeTypes.RuntimeError.BigInts.OutOfRangeKind.FloatOutsideInt64(
+      -9223372036854775807 - 1,
+      9223372036854775807),
+    Dval.DFloat64(f))
+
+
+let decimalOutOfRange(): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.DecimalOutOfRange
+
+
+let repeatCount(count: Int64): E =
+  outOfRange(
+    LanguageTools.RuntimeTypes.RuntimeError.BigInts.OutOfRangeKind.RepeatCount(2147483647),
+    Dval.DInt64(count))
+
+
 /// A date <param count> units of <param unit> ticks from another, past the range.
 let dateOutOfRange(count: Int64, unit: Int64): E =
   let kind =

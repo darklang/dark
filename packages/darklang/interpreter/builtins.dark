@@ -51,6 +51,49 @@ let toChar(s: String): Option<Char> =
 
 // -- numbers --
 
+let pow10(n: Int64): BigInt =
+  if n <= 0 then 1z else 10z * pow10(n - 1)
+
+
+let absBig(n: BigInt): BigInt =
+  if n < 0z then 0z - n else n
+
+
+/// Whether <param numerator> / <param denominator> rounds past 79228162514264337593543950335,
+/// where F#'s Decimal operators raise.
+let decimalPast(numerator: BigInt, denominator: BigInt): Bool =
+  2z * absBig(numerator) >= 158456325028528675187087900671z * absBig(denominator)
+
+
+/// The exact result of <param op> (`+`, `-`, `*`, `/`) on two Decimals, as a fraction.
+let decimalExact(op: String, a: Decimal, b: Decimal): (BigInt * BigInt) =
+  let (ua, sa) = Stdlib.Decimal.toParts(a)
+  let (ub, sb) = Stdlib.Decimal.toParts(b)
+  let s = if sa > sb then sa else sb
+  match op with
+  | "+" -> (ua * pow10(s - sa) + ub * pow10(s - sb), pow10(s))
+  | "-" -> (ua * pow10(s - sa) - ub * pow10(s - sb), pow10(s))
+  | "*" -> (ua * ub, pow10(sa + sb))
+  | _ -> (ua * pow10(sb), ub * pow10(sa))
+
+
+let decimalFits(op: String, a: Decimal, b: Decimal): Bool =
+  let (n, d) = decimalExact(op, a, b)
+  Stdlib.Bool.not(decimalPast(n, d))
+
+
+/// <param a> <param op> <param b>, checked first: F#'s operators raise past the range.
+let decimalOp(op: String, a: Decimal, b: Decimal): R =
+  if decimalFits(op, a, b) then
+    match op with
+    | "+" -> Ok(Dval.DDecimal(a + b))
+    | "-" -> Ok(Dval.DDecimal(a - b))
+    | "*" -> Ok(Dval.DDecimal(a * b))
+    | _ -> Ok(Dval.DDecimal(a / b))
+  else
+    Eval.raise(Fail.decimalOutOfRange())
+
+
 let add(args: Args): R =
   match args with
   | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a + b))
@@ -66,7 +109,7 @@ let add(args: Args): R =
   | A2(DBigInt(a), DBigInt(b)) -> Ok(Dval.DBigInt(a + b))
   | A2(DFloat64(a), DFloat64(b)) -> Ok(Dval.DFloat64(a + b))
   | A2(DFloat32(a), DFloat32(b)) -> Ok(Dval.DFloat32(a + b))
-  | A2(DDecimal(a), DDecimal(b)) -> Ok(Dval.DDecimal(a + b))
+  | A2(DDecimal(a), DDecimal(b)) -> decimalOp("+", a, b)
   | A2(DString(a), DString(b)) -> Ok(Dval.DString(a + b))
   | _ -> bad("add", args)
 
@@ -86,7 +129,7 @@ let subtract(args: Args): R =
   | A2(DBigInt(a), DBigInt(b)) -> Ok(Dval.DBigInt(a - b))
   | A2(DFloat64(a), DFloat64(b)) -> Ok(Dval.DFloat64(a - b))
   | A2(DFloat32(a), DFloat32(b)) -> Ok(Dval.DFloat32(a - b))
-  | A2(DDecimal(a), DDecimal(b)) -> Ok(Dval.DDecimal(a - b))
+  | A2(DDecimal(a), DDecimal(b)) -> decimalOp("-", a, b)
   | _ -> bad("subtract", args)
 
 
@@ -105,7 +148,7 @@ let multiply(args: Args): R =
   | A2(DBigInt(a), DBigInt(b)) -> Ok(Dval.DBigInt(a * b))
   | A2(DFloat64(a), DFloat64(b)) -> Ok(Dval.DFloat64(a * b))
   | A2(DFloat32(a), DFloat32(b)) -> Ok(Dval.DFloat32(a * b))
-  | A2(DDecimal(a), DDecimal(b)) -> Ok(Dval.DDecimal(a * b))
+  | A2(DDecimal(a), DDecimal(b)) -> decimalOp("*", a, b)
   | _ -> bad("multiply", args)
 
 
@@ -156,7 +199,7 @@ let divide(args: Args): R =
   | A2(DBigInt(a), DBigInt(b)) -> Ok(Dval.DBigInt(a / b))
   | A2(DFloat64(a), DFloat64(b)) -> Ok(Dval.DFloat64(a / b))
   | A2(DFloat32(a), DFloat32(b)) -> Ok(Dval.DFloat32(a / b))
-  | A2(DDecimal(a), DDecimal(b)) -> Ok(Dval.DDecimal(a / b))
+  | A2(DDecimal(a), DDecimal(b)) -> decimalOp("/", a, b)
   | _ -> bad("divide", args)
 
 
@@ -1066,7 +1109,11 @@ let string(name: String): Builtin =
   | "stringRepeat" ->
     (fun(_ctx, args) ->
        match args with
-       | A2(DString(s), DInt64(n)) -> Ok(Dval.DString(Stdlib.String.repeat(s, n)))
+       | A2(DString(s), DInt64(n)) ->
+         if n > 2147483647 then
+           Eval.raise(Fail.repeatCount(n))
+         else
+           Ok(Dval.DString(Stdlib.String.repeat(s, n)))
        | _ -> bad(name, args))
   | "stringDropFirst" ->
     (fun(_ctx, args) ->
@@ -1254,6 +1301,16 @@ let toText(name: String, args: Args): R =
   | _ -> bad(name, args)
 
 
+/// <param f> where every rounding of it fits an Int64; the error F# raises otherwise.
+let toInt64Checked(f: Float64): Result<Float64, Stop> =
+  if f != f || f - f != 0.0 then
+    Eval.raise(Fail.floatHasNoInteger(f))
+  else if f >= 9223372036854775808.0 || f < -9223372036854775808.0 then
+    Eval.raise(Fail.floatOutsideInt64(f))
+  else
+    Ok(f)
+
+
 let float(name: String): Builtin =
   match name with
   | "int64ToFloat64" ->
@@ -1264,22 +1321,26 @@ let float(name: String): Builtin =
   | "float64Floor" ->
     (fun(_ctx, args) ->
        match args with
-       | A1(DFloat64(f)) -> Ok(Dval.DInt64(Stdlib.Float64.floor(f)))
+       | A1(DFloat64(f)) ->
+         toInt64Checked(f) |> Stdlib.Result.map(fun f -> Dval.DInt64(Stdlib.Float64.floor(f)))
        | _ -> bad(name, args))
   | "float64Ceiling" ->
     (fun(_ctx, args) ->
        match args with
-       | A1(DFloat64(f)) -> Ok(Dval.DInt64(Stdlib.Float64.ceiling(f)))
+       | A1(DFloat64(f)) ->
+         toInt64Checked(f) |> Stdlib.Result.map(fun f -> Dval.DInt64(Stdlib.Float64.ceiling(f)))
        | _ -> bad(name, args))
   | "float64Round" ->
     (fun(_ctx, args) ->
        match args with
-       | A1(DFloat64(f)) -> Ok(Dval.DInt64(Stdlib.Float64.round(f)))
+       | A1(DFloat64(f)) ->
+         toInt64Checked(f) |> Stdlib.Result.map(fun f -> Dval.DInt64(Stdlib.Float64.round(f)))
        | _ -> bad(name, args))
   | "float64Truncate" ->
     (fun(_ctx, args) ->
        match args with
-       | A1(DFloat64(f)) -> Ok(Dval.DInt64(Stdlib.Float64.truncate(f)))
+       | A1(DFloat64(f)) ->
+         toInt64Checked(f) |> Stdlib.Result.map(fun f -> Dval.DInt64(Stdlib.Float64.truncate(f)))
        | _ -> bad(name, args))
   | "float64Sqrt" ->
     (fun(_ctx, args) ->
