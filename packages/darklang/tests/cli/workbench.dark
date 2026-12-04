@@ -1169,6 +1169,364 @@ test noWorkbenchRowOverflowsItsFrame = Instance.withInstance(fun i ->
       Stdlib.Test.equal(overflowing(120), "[0, 0, 0, 0, 0, 0, 0, 0]") ]))
 
 
+// ── Workbench: frames pinned byte for byte ──
+
+/// A Code view frame from fixed items and a fixed item page: the tree scrolled to `selected`, the
+/// page scrolled to `scroll`, and the page's long lines wrapping. Nothing comes from the store.
+let pinnedCodeState(selected: Int64, scroll: Int64): Cli.Workbench.State =
+  let items =
+    (Stdlib.List.checkedRange(0, 59) |> Stdlib.Result.withDefault([]))
+    |> Stdlib.List.map(fun i ->
+      Cli.Workbench.BodyItem
+        { name = "item" + Stdlib.display(i)
+          kind = "fn"
+          isModule = i % 7 == 0
+          desc = if i % 3 == 0 then "" else "does thing " + Stdlib.display(i) })
+
+  let page =
+    (Stdlib.List.checkedRange(0, 79) |> Stdlib.Result.withDefault([]))
+    |> Stdlib.List.map(fun i ->
+      if i == 0 then
+        Stdlib.Cli.UI.Colors.dimText("a pinned page")
+      else if i % 9 == 0 then
+        let words = Stdlib.String.join(Stdlib.List.repeat(40, "word"), " ")
+        $"long {words} {Stdlib.display(i)}"
+      else
+        "line " + Stdlib.display(i))
+
+  let base =
+    { workbenchState() with
+        activeView = Cli.Workbench.vMatter
+        location = Cli.Packages.PackageLocation.Module([ "Darklang", "Pinned" ])
+        items = items
+        selected = selected
+        detailScroll = scroll }
+
+  { base with
+      previews =
+        [ Cli.Workbench.PreviewCache
+            { key = Cli.Workbench.previewKey(base), lines = page } ] }
+
+
+/// Every row of the pinned frames, at two sizes, styling kept.
+let pinnedCodeFrames(): List<String> =
+  let states =
+    [ ("scrolled tree", pinnedCodeState(50, 0))
+      ("scrolled page", pinnedCodeState(3, 12))
+      ("page past its end", pinnedCodeState(3, 500))
+      (
+        "keymap over it",
+        { pinnedCodeState(50, 0) with
+            overlay = Cli.Workbench.Overlay.Keymap }) ]
+
+  let sizes =
+    [ Stdlib.Cli.Tui.Size { width = 120, height = 40 }
+      Stdlib.Cli.Tui.Size { width = 80, height = 24 } ]
+
+  states
+  |> Stdlib.List.map(fun pair ->
+    let (label, state) = pair
+    sizes
+    |> Stdlib.List.map(fun size ->
+      (Cli.Workbench.viewAtSize(state, size)).rows
+      |> Stdlib.List.indexedMap(fun(i, row) ->
+        $"{label} {Stdlib.display(size.width)} {Stdlib.display(i)}|{row}"))
+    |> Stdlib.List.flatten)
+  |> Stdlib.List.flatten
+
+
+/// The pinned frames: a list scrolled past its first screen, a page scrolled into its wrapped
+/// lines and past its end, and an overlay over all of it. Regenerate the rows from the render
+/// only when the view is meant to change.
+test workbenchCodeFramesArePinned =
+  let actual = pinnedCodeFrames()
+  Stdlib.Test.all(
+    [ Stdlib.List.length(actual)
+      |> Stdlib.Test.equal(Stdlib.List.length(pinnedCodeFramesExpected))
+
+      pinnedCodeFramesExpected
+      |> Stdlib.List.indexedMap(fun(i, expected) ->
+        Stdlib.List.getAt(actual, i) |> Stdlib.Test.equal(Some(expected)))
+      |> Stdlib.Test.all ])
+
+
+val pinnedCodeFramesExpected =
+  [ "scrolled tree 120 0|  \e[1m\e[38;5;141mmain\e[0m\e[2m    test-instance\e[0m\e[0m"
+    "scrolled tree 120 1|  \e[2m1 \e[0m\e[2mHome\e[0m   \e[48;5;61m\e[37m\e[1m 2 Code \e[0m   \e[2m3 \e[0m\e[2mChanges\e[0m    \e[2m4 \e[0m\e[2mREPL\e[0m    \e[2m5 \e[0m\e[2mTraces\e[0m    \e[2m6 \e[0m\e[2mDocs\e[0m \e[0m"
+    "scrolled tree 120 2|\e[90m╭\e[0m\e[90m─ \e[0m\e[1m\e[38;5;141mDarklang › Pinned\e[0m\e[2m · 60 items\e[0m\e[90m ───────\e[0m\e[90m┬\e[0m\e[90m─ \e[0m\e[1mInspect\e[0m\e[90m ─────────────────────────────────────────────────────────────────────\e[0m\e[90m╮\e[0m\e[0m"
+    "scrolled tree 120 3|\e[90m│\e[0m   item16   \e[2mdoes thing 16\e[0m             \e[90m│\e[0m \e[2ma pinned page\e[0m                                                                 \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 4|\e[90m│\e[0m   item17   \e[2mdoes thing 17\e[0m             \e[90m│\e[0m line 1                                                                        \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 5|\e[90m│\e[0m   item18                             \e[90m│\e[0m line 2                                                                        \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 6|\e[90m│\e[0m   item19   \e[2mdoes thing 19\e[0m             \e[90m│\e[0m line 3                                                                        \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 7|\e[90m│\e[0m   item20   \e[2mdoes thing 20\e[0m             \e[90m│\e[0m line 4                                                                        \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 8|\e[90m│\e[0m   \e[1mitem21/\e[0m                            \e[90m│\e[0m line 5                                                                        \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 9|\e[90m│\e[0m   item22   \e[2mdoes thing 22\e[0m             \e[90m│\e[0m line 6                                                                        \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 10|\e[90m│\e[0m   item23   \e[2mdoes thing 23\e[0m             \e[90m│\e[0m line 7                                                                        \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 11|\e[90m│\e[0m   item24                             \e[90m│\e[0m line 8                                                                        \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 12|\e[90m│\e[0m   item25   \e[2mdoes thing 25\e[0m             \e[90m│\e[0m long word word word word word word word word word word word word word word    \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 13|\e[90m│\e[0m   item26   \e[2mdoes thing 26\e[0m             \e[90m│\e[0m   word word word word word word word word word word word word word word word  \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 14|\e[90m│\e[0m   item27                             \e[90m│\e[0m   word word word word word word word word word word word 9                    \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 15|\e[90m│\e[0m   \e[1mitem28/\e[0m  \e[2mdoes thing 28\e[0m             \e[90m│\e[0m line 10                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 16|\e[90m│\e[0m   item29   \e[2mdoes thing 29\e[0m             \e[90m│\e[0m line 11                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 17|\e[90m│\e[0m   item30                             \e[90m│\e[0m line 12                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 18|\e[90m│\e[0m   item31   \e[2mdoes thing 31\e[0m             \e[90m│\e[0m line 13                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 19|\e[90m│\e[0m   item32   \e[2mdoes thing 32\e[0m             \e[90m│\e[0m line 14                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 20|\e[90m│\e[0m   item33                             \e[90m│\e[0m line 15                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 21|\e[90m│\e[0m   item34   \e[2mdoes thing 34\e[0m             \e[90m│\e[0m line 16                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 22|\e[90m│\e[0m   \e[1mitem35/\e[0m  \e[2mdoes thing 35\e[0m             \e[90m│\e[0m line 17                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 23|\e[90m│\e[0m   item36                             \e[90m│\e[0m long word word word word word word word word word word word word word word    \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 24|\e[90m│\e[0m   item37   \e[2mdoes thing 37\e[0m             \e[90m│\e[0m   word word word word word word word word word word word word word word word  \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 25|\e[90m│\e[0m   item38   \e[2mdoes thing 38\e[0m             \e[90m│\e[0m   word word word word word word word word word word word 18                   \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 26|\e[90m│\e[0m   item39                             \e[90m│\e[0m line 19                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 27|\e[90m│\e[0m   item40   \e[2mdoes thing 40\e[0m             \e[90m│\e[0m line 20                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 28|\e[90m│\e[0m   item41   \e[2mdoes thing 41\e[0m             \e[90m│\e[0m line 21                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 29|\e[90m│\e[0m   \e[1mitem42/\e[0m                            \e[90m│\e[0m line 22                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 30|\e[90m│\e[0m   item43   \e[2mdoes thing 43\e[0m             \e[90m│\e[0m line 23                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 31|\e[90m│\e[0m   item44   \e[2mdoes thing 44\e[0m           \e[36m▐\e[0m \e[90m│\e[0m line 24                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 32|\e[90m│\e[0m   item45                             \e[90m│\e[0m line 25                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 33|\e[90m│\e[0m   item46   \e[2mdoes thing 46\e[0m             \e[90m│\e[0m line 26                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 34|\e[90m│\e[0m   item47   \e[2mdoes thing 47\e[0m             \e[90m│\e[0m long word word word word word word word word word word word word word word    \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 35|\e[90m│\e[0m   item48                             \e[90m│\e[0m   word word word word word word word word word word word word word word word  \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 36|\e[90m│\e[0m   \e[1mitem49/\e[0m  \e[2mdoes thing 49\e[0m             \e[90m│\e[0m   word word word word word word word word word word word 27                   \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 37|\e[90m│\e[0m \e[38;5;141m┃ item50\e[0m   \e[2mdoes thing 50\e[0m             \e[90m│\e[0m line 28                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled tree 120 38|\e[90m╰──────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────────╯\e[0m\e[0m"
+    "scrolled tree 120 39|  \e[37m↑↓\e[0m \e[2mmove\e[0m\e[2m · \e[0m\e[37m⏎\e[0m \e[2mopen\e[0m\e[2m · \e[0m\e[37mesc\e[0m \e[2m← Home\e[0m\e[2m · \e[0m\e[37me\e[0m \e[2medit\e[0m\e[2m · \e[0m\e[37mn/t/v\e[0m \e[2mnew fn/type/val\e[0m\e[2m · \e[0m\e[37mT/I\e[0m \e[2mnew trait/impl\e[0m\e[2m · \e[0m\e[37mr\e[0m \e[2mrename\e[0m\e[2m · \e[0m\e[37m?\e[0m \e[2mhelp\e[0m\e[2m · \e[0m\e[37mq\e[0m \e[2mquit\e[0m\e[0m"
+    "scrolled tree 80 0|  \e[1m\e[38;5;141mmain\e[0m\e[2m    test-instance\e[0m\e[0m"
+    "scrolled tree 80 1|\e[90m╭\e[0m\e[90m─ \e[0m\e[1m\e[38;5;141mDarklang › Pinned\e[0m\e[2m · 60\e[0m\e[90m \e[0m\e[90m┬\e[0m\e[90m─ \e[0m\e[1mInspect\e[0m\e[90m ──────────────────────────────────────────\e[0m\e[90m╮\e[0m\e[0m"
+    "scrolled tree 80 2|\e[90m│\e[0m   item31   \e[2mdoes thing\e[0m…  \e[90m│\e[0m \e[2ma pinned page\e[0m                                      \e[90m│\e[0m\e[0m"
+    "scrolled tree 80 3|\e[90m│\e[0m   item32   \e[2mdoes thing\e[0m…  \e[90m│\e[0m line 1                                             \e[90m│\e[0m\e[0m"
+    "scrolled tree 80 4|\e[90m│\e[0m   item33                \e[90m│\e[0m line 2                                             \e[90m│\e[0m\e[0m"
+    "scrolled tree 80 5|\e[90m│\e[0m   item34   \e[2mdoes thing\e[0m…  \e[90m│\e[0m line 3                                             \e[90m│\e[0m\e[0m"
+    "scrolled tree 80 6|\e[90m│\e[0m   \e[1mitem35/\e[0m  \e[2mdoes thing\e[0m…  \e[90m│\e[0m line 4                                             \e[90m│\e[0m\e[0m"
+    "scrolled tree 80 7|\e[90m│\e[0m   item36                \e[90m│\e[0m line 5                                             \e[90m│\e[0m\e[0m"
+    "scrolled tree 80 8|\e[90m│\e[0m   item37   \e[2mdoes thing\e[0m…  \e[90m│\e[0m line 6                                             \e[90m│\e[0m\e[0m"
+    "scrolled tree 80 9|\e[90m│\e[0m   item38   \e[2mdoes thing\e[0m…  \e[90m│\e[0m line 7                                             \e[90m│\e[0m\e[0m"
+    "scrolled tree 80 10|\e[90m│\e[0m   item39                \e[90m│\e[0m line 8                                             \e[90m│\e[0m\e[0m"
+    "scrolled tree 80 11|\e[90m│\e[0m   item40   \e[2mdoes thing\e[0m…  \e[90m│\e[0m long word word word word word word word word       \e[90m│\e[0m\e[0m"
+    "scrolled tree 80 12|\e[90m│\e[0m   item41   \e[2mdoes thing\e[0m…  \e[90m│\e[0m   word word word word word word word word word     \e[90m│\e[0m\e[0m"
+    "scrolled tree 80 13|\e[90m│\e[0m   \e[1mitem42/\e[0m               \e[90m│\e[0m   word word word word word word word word word     \e[90m│\e[0m\e[0m"
+    "scrolled tree 80 14|\e[90m│\e[0m   item43   \e[2mdoes thing\e[0m…  \e[90m│\e[0m   word word word word word word word word word     \e[90m│\e[0m\e[0m"
+    "scrolled tree 80 15|\e[90m│\e[0m   item44   \e[2mdoes thing\e[0m…  \e[90m│\e[0m   word word word word word 9                       \e[90m│\e[0m\e[0m"
+    "scrolled tree 80 16|\e[90m│\e[0m   item45                \e[90m│\e[0m line 10                                            \e[90m│\e[0m\e[0m"
+    "scrolled tree 80 17|\e[90m│\e[0m   item46   \e[2mdoes thing\e[0m…  \e[90m│\e[0m line 11                                            \e[90m│\e[0m\e[0m"
+    "scrolled tree 80 18|\e[90m│\e[0m   item47   \e[2mdoes thing\e[0m…\e[36m▐\e[0m \e[90m│\e[0m line 12                                            \e[90m│\e[0m\e[0m"
+    "scrolled tree 80 19|\e[90m│\e[0m   item48                \e[90m│\e[0m line 13                                            \e[90m│\e[0m\e[0m"
+    "scrolled tree 80 20|\e[90m│\e[0m   \e[1mitem49/\e[0m  \e[2mdoes thing\e[0m…  \e[90m│\e[0m line 14                                            \e[90m│\e[0m\e[0m"
+    "scrolled tree 80 21|\e[90m│\e[0m \e[38;5;141m┃ item50\e[0m   \e[2mdoes thing\e[0m…  \e[90m│\e[0m line 15                                            \e[90m│\e[0m\e[0m"
+    "scrolled tree 80 22|\e[90m╰─────────────────────────┴────────────────────────────────────────────────────╯\e[0m\e[0m"
+    "scrolled tree 80 23|  \e[37m↑↓\e[0m \e[2mmove\e[0m\e[2m · \e[0m\e[37m⏎\e[0m \e[2mopen\e[0m\e[2m · \e[0m\e[37mesc\e[0m \e[2m← Home\e[0m\e[2m · \e[0m\e[37me\e[0m \e[2medit\e[0m\e[2m · \e[0m\e[37m?\e[0m \e[2mhelp\e[0m\e[2m · \e[0m\e[37mq\e[0m \e[2mquit\e[0m\e[0m"
+    "scrolled page 120 0|  \e[1m\e[38;5;141mmain\e[0m\e[2m    test-instance\e[0m\e[0m"
+    "scrolled page 120 1|  \e[2m1 \e[0m\e[2mHome\e[0m   \e[48;5;61m\e[37m\e[1m 2 Code \e[0m   \e[2m3 \e[0m\e[2mChanges\e[0m    \e[2m4 \e[0m\e[2mREPL\e[0m    \e[2m5 \e[0m\e[2mTraces\e[0m    \e[2m6 \e[0m\e[2mDocs\e[0m \e[0m"
+    "scrolled page 120 2|\e[90m╭\e[0m\e[90m─ \e[0m\e[1m\e[38;5;141mDarklang › Pinned\e[0m\e[2m · 60 items\e[0m\e[90m ───────\e[0m\e[90m┬\e[0m\e[90m─ \e[0m\e[1mInspect\e[0m\e[90m ─────────────────────────────────────────────────────────────────────\e[0m\e[90m╮\e[0m\e[0m"
+    "scrolled page 120 3|\e[90m│\e[0m   \e[1mitem0/\e[0m                             \e[90m│\e[0m line 10                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 4|\e[90m│\e[0m   item1    \e[2mdoes thing 1\e[0m            \e[36m▐\e[0m \e[90m│\e[0m line 11                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 5|\e[90m│\e[0m   item2    \e[2mdoes thing 2\e[0m              \e[90m│\e[0m line 12                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 6|\e[90m│\e[0m \e[38;5;141m┃ item3\e[0m                              \e[90m│\e[0m line 13                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 7|\e[90m│\e[0m   item4    \e[2mdoes thing 4\e[0m              \e[90m│\e[0m line 14                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 8|\e[90m│\e[0m   item5    \e[2mdoes thing 5\e[0m              \e[90m│\e[0m line 15                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 9|\e[90m│\e[0m   item6                              \e[90m│\e[0m line 16                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 10|\e[90m│\e[0m   \e[1mitem7/\e[0m   \e[2mdoes thing 7\e[0m              \e[90m│\e[0m line 17                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 11|\e[90m│\e[0m   item8    \e[2mdoes thing 8\e[0m              \e[90m│\e[0m long word word word word word word word word word word word word word word    \e[90m│\e[0m\e[0m"
+    "scrolled page 120 12|\e[90m│\e[0m   item9                              \e[90m│\e[0m   word word word word word word word word word word word word word word word  \e[90m│\e[0m\e[0m"
+    "scrolled page 120 13|\e[90m│\e[0m   item10   \e[2mdoes thing 10\e[0m             \e[90m│\e[0m   word word word word word word word word word word word 18                   \e[90m│\e[0m\e[0m"
+    "scrolled page 120 14|\e[90m│\e[0m   item11   \e[2mdoes thing 11\e[0m             \e[90m│\e[0m line 19                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 15|\e[90m│\e[0m   item12                             \e[90m│\e[0m line 20                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 16|\e[90m│\e[0m   item13   \e[2mdoes thing 13\e[0m             \e[90m│\e[0m line 21                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 17|\e[90m│\e[0m   \e[1mitem14/\e[0m  \e[2mdoes thing 14\e[0m             \e[90m│\e[0m line 22                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 18|\e[90m│\e[0m   item15                             \e[90m│\e[0m line 23                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 19|\e[90m│\e[0m   item16   \e[2mdoes thing 16\e[0m             \e[90m│\e[0m line 24                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 20|\e[90m│\e[0m   item17   \e[2mdoes thing 17\e[0m             \e[90m│\e[0m line 25                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 21|\e[90m│\e[0m   item18                             \e[90m│\e[0m line 26                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 22|\e[90m│\e[0m   item19   \e[2mdoes thing 19\e[0m             \e[90m│\e[0m long word word word word word word word word word word word word word word    \e[90m│\e[0m\e[0m"
+    "scrolled page 120 23|\e[90m│\e[0m   item20   \e[2mdoes thing 20\e[0m             \e[90m│\e[0m   word word word word word word word word word word word word word word word  \e[90m│\e[0m\e[0m"
+    "scrolled page 120 24|\e[90m│\e[0m   \e[1mitem21/\e[0m                            \e[90m│\e[0m   word word word word word word word word word word word 27                   \e[90m│\e[0m\e[0m"
+    "scrolled page 120 25|\e[90m│\e[0m   item22   \e[2mdoes thing 22\e[0m             \e[90m│\e[0m line 28                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 26|\e[90m│\e[0m   item23   \e[2mdoes thing 23\e[0m             \e[90m│\e[0m line 29                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 27|\e[90m│\e[0m   item24                             \e[90m│\e[0m line 30                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 28|\e[90m│\e[0m   item25   \e[2mdoes thing 25\e[0m             \e[90m│\e[0m line 31                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 29|\e[90m│\e[0m   item26   \e[2mdoes thing 26\e[0m             \e[90m│\e[0m line 32                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 30|\e[90m│\e[0m   item27                             \e[90m│\e[0m line 33                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 31|\e[90m│\e[0m   \e[1mitem28/\e[0m  \e[2mdoes thing 28\e[0m             \e[90m│\e[0m line 34                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 32|\e[90m│\e[0m   item29   \e[2mdoes thing 29\e[0m             \e[90m│\e[0m line 35                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 33|\e[90m│\e[0m   item30                             \e[90m│\e[0m long word word word word word word word word word word word word word word    \e[90m│\e[0m\e[0m"
+    "scrolled page 120 34|\e[90m│\e[0m   item31   \e[2mdoes thing 31\e[0m             \e[90m│\e[0m   word word word word word word word word word word word word word word word  \e[90m│\e[0m\e[0m"
+    "scrolled page 120 35|\e[90m│\e[0m   item32   \e[2mdoes thing 32\e[0m             \e[90m│\e[0m   word word word word word word word word word word word 36                   \e[90m│\e[0m\e[0m"
+    "scrolled page 120 36|\e[90m│\e[0m   item33                             \e[90m│\e[0m line 37                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 37|\e[90m│\e[0m   item34   \e[2mdoes thing 34\e[0m             \e[90m│\e[0m line 38                                                                       \e[90m│\e[0m\e[0m"
+    "scrolled page 120 38|\e[90m╰──────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────────╯\e[0m\e[0m"
+    "scrolled page 120 39|  \e[37m↑↓\e[0m \e[2mmove\e[0m\e[2m · \e[0m\e[37m⏎\e[0m \e[2mopen\e[0m\e[2m · \e[0m\e[37mesc\e[0m \e[2m← Home\e[0m\e[2m · \e[0m\e[37me\e[0m \e[2medit\e[0m\e[2m · \e[0m\e[37mn/t/v\e[0m \e[2mnew fn/type/val\e[0m\e[2m · \e[0m\e[37mT/I\e[0m \e[2mnew trait/impl\e[0m\e[2m · \e[0m\e[37mr\e[0m \e[2mrename\e[0m\e[2m · \e[0m\e[37m?\e[0m \e[2mhelp\e[0m\e[2m · \e[0m\e[37mq\e[0m \e[2mquit\e[0m\e[0m"
+    "scrolled page 80 0|  \e[1m\e[38;5;141mmain\e[0m\e[2m    test-instance\e[0m\e[0m"
+    "scrolled page 80 1|\e[90m╭\e[0m\e[90m─ \e[0m\e[1m\e[38;5;141mDarklang › Pinned\e[0m\e[2m · 60\e[0m\e[90m \e[0m\e[90m┬\e[0m\e[90m─ \e[0m\e[1mInspect\e[0m\e[90m ──────────────────────────────────────────\e[0m\e[90m╮\e[0m\e[0m"
+    "scrolled page 80 2|\e[90m│\e[0m   \e[1mitem0/\e[0m              \e[36m▐\e[0m \e[90m│\e[0m   word word word word word word word word word     \e[90m│\e[0m\e[0m"
+    "scrolled page 80 3|\e[90m│\e[0m   item1    \e[2mdoes thing\e[0m…  \e[90m│\e[0m   word word word word word 9                       \e[90m│\e[0m\e[0m"
+    "scrolled page 80 4|\e[90m│\e[0m   item2    \e[2mdoes thing\e[0m…  \e[90m│\e[0m line 10                                            \e[90m│\e[0m\e[0m"
+    "scrolled page 80 5|\e[90m│\e[0m \e[38;5;141m┃ item3\e[0m                 \e[90m│\e[0m line 11                                            \e[90m│\e[0m\e[0m"
+    "scrolled page 80 6|\e[90m│\e[0m   item4    \e[2mdoes thing\e[0m…  \e[90m│\e[0m line 12                                            \e[90m│\e[0m\e[0m"
+    "scrolled page 80 7|\e[90m│\e[0m   item5    \e[2mdoes thing\e[0m…  \e[90m│\e[0m line 13                                            \e[90m│\e[0m\e[0m"
+    "scrolled page 80 8|\e[90m│\e[0m   item6                 \e[90m│\e[0m line 14                                            \e[90m│\e[0m\e[0m"
+    "scrolled page 80 9|\e[90m│\e[0m   \e[1mitem7/\e[0m   \e[2mdoes thing\e[0m…  \e[90m│\e[0m line 15                                            \e[90m│\e[0m\e[0m"
+    "scrolled page 80 10|\e[90m│\e[0m   item8    \e[2mdoes thing\e[0m…  \e[90m│\e[0m line 16                                            \e[90m│\e[0m\e[0m"
+    "scrolled page 80 11|\e[90m│\e[0m   item9                 \e[90m│\e[0m line 17                                            \e[90m│\e[0m\e[0m"
+    "scrolled page 80 12|\e[90m│\e[0m   item10   \e[2mdoes thing\e[0m…  \e[90m│\e[0m long word word word word word word word word       \e[90m│\e[0m\e[0m"
+    "scrolled page 80 13|\e[90m│\e[0m   item11   \e[2mdoes thing\e[0m…  \e[90m│\e[0m   word word word word word word word word word     \e[90m│\e[0m\e[0m"
+    "scrolled page 80 14|\e[90m│\e[0m   item12                \e[90m│\e[0m   word word word word word word word word word     \e[90m│\e[0m\e[0m"
+    "scrolled page 80 15|\e[90m│\e[0m   item13   \e[2mdoes thing\e[0m…  \e[90m│\e[0m   word word word word word word word word word     \e[90m│\e[0m\e[0m"
+    "scrolled page 80 16|\e[90m│\e[0m   \e[1mitem14/\e[0m  \e[2mdoes thing\e[0m…  \e[90m│\e[0m   word word word word word 18                      \e[90m│\e[0m\e[0m"
+    "scrolled page 80 17|\e[90m│\e[0m   item15                \e[90m│\e[0m line 19                                            \e[90m│\e[0m\e[0m"
+    "scrolled page 80 18|\e[90m│\e[0m   item16   \e[2mdoes thing\e[0m…  \e[90m│\e[0m line 20                                            \e[90m│\e[0m\e[0m"
+    "scrolled page 80 19|\e[90m│\e[0m   item17   \e[2mdoes thing\e[0m…  \e[90m│\e[0m line 21                                            \e[90m│\e[0m\e[0m"
+    "scrolled page 80 20|\e[90m│\e[0m   item18                \e[90m│\e[0m line 22                                            \e[90m│\e[0m\e[0m"
+    "scrolled page 80 21|\e[90m│\e[0m   item19   \e[2mdoes thing\e[0m…  \e[90m│\e[0m line 23                                            \e[90m│\e[0m\e[0m"
+    "scrolled page 80 22|\e[90m╰─────────────────────────┴────────────────────────────────────────────────────╯\e[0m\e[0m"
+    "scrolled page 80 23|  \e[37m↑↓\e[0m \e[2mmove\e[0m\e[2m · \e[0m\e[37m⏎\e[0m \e[2mopen\e[0m\e[2m · \e[0m\e[37mesc\e[0m \e[2m← Home\e[0m\e[2m · \e[0m\e[37me\e[0m \e[2medit\e[0m\e[2m · \e[0m\e[37m?\e[0m \e[2mhelp\e[0m\e[2m · \e[0m\e[37mq\e[0m \e[2mquit\e[0m\e[0m"
+    "page past its end 120 0|  \e[1m\e[38;5;141mmain\e[0m\e[2m    test-instance\e[0m\e[0m"
+    "page past its end 120 1|  \e[2m1 \e[0m\e[2mHome\e[0m   \e[48;5;61m\e[37m\e[1m 2 Code \e[0m   \e[2m3 \e[0m\e[2mChanges\e[0m    \e[2m4 \e[0m\e[2mREPL\e[0m    \e[2m5 \e[0m\e[2mTraces\e[0m    \e[2m6 \e[0m\e[2mDocs\e[0m \e[0m"
+    "page past its end 120 2|\e[90m╭\e[0m\e[90m─ \e[0m\e[1m\e[38;5;141mDarklang › Pinned\e[0m\e[2m · 60 items\e[0m\e[90m ───────\e[0m\e[90m┬\e[0m\e[90m─ \e[0m\e[1mInspect\e[0m\e[90m ─────────────────────────────────────────────────────────────────────\e[0m\e[90m╮\e[0m\e[0m"
+    "page past its end 120 3|\e[90m│\e[0m   \e[1mitem0/\e[0m                             \e[90m│\e[0m line 79                                                                       \e[90m│\e[0m\e[0m"
+    "page past its end 120 4|\e[90m│\e[0m   item1    \e[2mdoes thing 1\e[0m            \e[36m▐\e[0m \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 5|\e[90m│\e[0m   item2    \e[2mdoes thing 2\e[0m              \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 6|\e[90m│\e[0m \e[38;5;141m┃ item3\e[0m                              \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 7|\e[90m│\e[0m   item4    \e[2mdoes thing 4\e[0m              \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 8|\e[90m│\e[0m   item5    \e[2mdoes thing 5\e[0m              \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 9|\e[90m│\e[0m   item6                              \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 10|\e[90m│\e[0m   \e[1mitem7/\e[0m   \e[2mdoes thing 7\e[0m              \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 11|\e[90m│\e[0m   item8    \e[2mdoes thing 8\e[0m              \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 12|\e[90m│\e[0m   item9                              \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 13|\e[90m│\e[0m   item10   \e[2mdoes thing 10\e[0m             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 14|\e[90m│\e[0m   item11   \e[2mdoes thing 11\e[0m             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 15|\e[90m│\e[0m   item12                             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 16|\e[90m│\e[0m   item13   \e[2mdoes thing 13\e[0m             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 17|\e[90m│\e[0m   \e[1mitem14/\e[0m  \e[2mdoes thing 14\e[0m             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 18|\e[90m│\e[0m   item15                             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 19|\e[90m│\e[0m   item16   \e[2mdoes thing 16\e[0m             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 20|\e[90m│\e[0m   item17   \e[2mdoes thing 17\e[0m             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 21|\e[90m│\e[0m   item18                             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 22|\e[90m│\e[0m   item19   \e[2mdoes thing 19\e[0m             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 23|\e[90m│\e[0m   item20   \e[2mdoes thing 20\e[0m             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 24|\e[90m│\e[0m   \e[1mitem21/\e[0m                            \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 25|\e[90m│\e[0m   item22   \e[2mdoes thing 22\e[0m             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 26|\e[90m│\e[0m   item23   \e[2mdoes thing 23\e[0m             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 27|\e[90m│\e[0m   item24                             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 28|\e[90m│\e[0m   item25   \e[2mdoes thing 25\e[0m             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 29|\e[90m│\e[0m   item26   \e[2mdoes thing 26\e[0m             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 30|\e[90m│\e[0m   item27                             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 31|\e[90m│\e[0m   \e[1mitem28/\e[0m  \e[2mdoes thing 28\e[0m             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 32|\e[90m│\e[0m   item29   \e[2mdoes thing 29\e[0m             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 33|\e[90m│\e[0m   item30                             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 34|\e[90m│\e[0m   item31   \e[2mdoes thing 31\e[0m             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 35|\e[90m│\e[0m   item32   \e[2mdoes thing 32\e[0m             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 36|\e[90m│\e[0m   item33                             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 37|\e[90m│\e[0m   item34   \e[2mdoes thing 34\e[0m             \e[90m│\e[0m                                                                               \e[90m│\e[0m\e[0m"
+    "page past its end 120 38|\e[90m╰──────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────────╯\e[0m\e[0m"
+    "page past its end 120 39|  \e[37m↑↓\e[0m \e[2mmove\e[0m\e[2m · \e[0m\e[37m⏎\e[0m \e[2mopen\e[0m\e[2m · \e[0m\e[37mesc\e[0m \e[2m← Home\e[0m\e[2m · \e[0m\e[37me\e[0m \e[2medit\e[0m\e[2m · \e[0m\e[37mn/t/v\e[0m \e[2mnew fn/type/val\e[0m\e[2m · \e[0m\e[37mT/I\e[0m \e[2mnew trait/impl\e[0m\e[2m · \e[0m\e[37mr\e[0m \e[2mrename\e[0m\e[2m · \e[0m\e[37m?\e[0m \e[2mhelp\e[0m\e[2m · \e[0m\e[37mq\e[0m \e[2mquit\e[0m\e[0m"
+    "page past its end 80 0|  \e[1m\e[38;5;141mmain\e[0m\e[2m    test-instance\e[0m\e[0m"
+    "page past its end 80 1|\e[90m╭\e[0m\e[90m─ \e[0m\e[1m\e[38;5;141mDarklang › Pinned\e[0m\e[2m · 60\e[0m\e[90m \e[0m\e[90m┬\e[0m\e[90m─ \e[0m\e[1mInspect\e[0m\e[90m ──────────────────────────────────────────\e[0m\e[90m╮\e[0m\e[0m"
+    "page past its end 80 2|\e[90m│\e[0m   \e[1mitem0/\e[0m              \e[36m▐\e[0m \e[90m│\e[0m line 79                                            \e[90m│\e[0m\e[0m"
+    "page past its end 80 3|\e[90m│\e[0m   item1    \e[2mdoes thing\e[0m…  \e[90m│\e[0m                                                    \e[90m│\e[0m\e[0m"
+    "page past its end 80 4|\e[90m│\e[0m   item2    \e[2mdoes thing\e[0m…  \e[90m│\e[0m                                                    \e[90m│\e[0m\e[0m"
+    "page past its end 80 5|\e[90m│\e[0m \e[38;5;141m┃ item3\e[0m                 \e[90m│\e[0m                                                    \e[90m│\e[0m\e[0m"
+    "page past its end 80 6|\e[90m│\e[0m   item4    \e[2mdoes thing\e[0m…  \e[90m│\e[0m                                                    \e[90m│\e[0m\e[0m"
+    "page past its end 80 7|\e[90m│\e[0m   item5    \e[2mdoes thing\e[0m…  \e[90m│\e[0m                                                    \e[90m│\e[0m\e[0m"
+    "page past its end 80 8|\e[90m│\e[0m   item6                 \e[90m│\e[0m                                                    \e[90m│\e[0m\e[0m"
+    "page past its end 80 9|\e[90m│\e[0m   \e[1mitem7/\e[0m   \e[2mdoes thing\e[0m…  \e[90m│\e[0m                                                    \e[90m│\e[0m\e[0m"
+    "page past its end 80 10|\e[90m│\e[0m   item8    \e[2mdoes thing\e[0m…  \e[90m│\e[0m                                                    \e[90m│\e[0m\e[0m"
+    "page past its end 80 11|\e[90m│\e[0m   item9                 \e[90m│\e[0m                                                    \e[90m│\e[0m\e[0m"
+    "page past its end 80 12|\e[90m│\e[0m   item10   \e[2mdoes thing\e[0m…  \e[90m│\e[0m                                                    \e[90m│\e[0m\e[0m"
+    "page past its end 80 13|\e[90m│\e[0m   item11   \e[2mdoes thing\e[0m…  \e[90m│\e[0m                                                    \e[90m│\e[0m\e[0m"
+    "page past its end 80 14|\e[90m│\e[0m   item12                \e[90m│\e[0m                                                    \e[90m│\e[0m\e[0m"
+    "page past its end 80 15|\e[90m│\e[0m   item13   \e[2mdoes thing\e[0m…  \e[90m│\e[0m                                                    \e[90m│\e[0m\e[0m"
+    "page past its end 80 16|\e[90m│\e[0m   \e[1mitem14/\e[0m  \e[2mdoes thing\e[0m…  \e[90m│\e[0m                                                    \e[90m│\e[0m\e[0m"
+    "page past its end 80 17|\e[90m│\e[0m   item15                \e[90m│\e[0m                                                    \e[90m│\e[0m\e[0m"
+    "page past its end 80 18|\e[90m│\e[0m   item16   \e[2mdoes thing\e[0m…  \e[90m│\e[0m                                                    \e[90m│\e[0m\e[0m"
+    "page past its end 80 19|\e[90m│\e[0m   item17   \e[2mdoes thing\e[0m…  \e[90m│\e[0m                                                    \e[90m│\e[0m\e[0m"
+    "page past its end 80 20|\e[90m│\e[0m   item18                \e[90m│\e[0m                                                    \e[90m│\e[0m\e[0m"
+    "page past its end 80 21|\e[90m│\e[0m   item19   \e[2mdoes thing\e[0m…  \e[90m│\e[0m                                                    \e[90m│\e[0m\e[0m"
+    "page past its end 80 22|\e[90m╰─────────────────────────┴────────────────────────────────────────────────────╯\e[0m\e[0m"
+    "page past its end 80 23|  \e[37m↑↓\e[0m \e[2mmove\e[0m\e[2m · \e[0m\e[37m⏎\e[0m \e[2mopen\e[0m\e[2m · \e[0m\e[37mesc\e[0m \e[2m← Home\e[0m\e[2m · \e[0m\e[37me\e[0m \e[2medit\e[0m\e[2m · \e[0m\e[37m?\e[0m \e[2mhelp\e[0m\e[2m · \e[0m\e[37mq\e[0m \e[2mquit\e[0m\e[0m"
+    "keymap over it 120 0|  \e[1m\e[38;5;141mmain\e[0m\e[2m    test-instance\e[0m\e[0m"
+    "keymap over it 120 1|  \e[2m1 \e[0m\e[2mHome\e[0m   \e[48;5;61m\e[37m\e[1m 2 Code \e[0m   \e[2m3 \e[0m\e[2mChanges\e[0m    \e[2m4 \e[0m\e[2mREPL\e[0m    \e[2m5 \e[0m\e[2mTraces\e[0m    \e[2m6 \e[0m\e[2mDocs\e[0m \e[0m"
+    "keymap over it 120 2|\e[90m╭\e[0m\e[90m─ \e[0m\e[1m\e[38;5;141mDarklang › Pinned\e[0m\e[2m · 60 items\e[0m\e[90m ───────\e[0m\e[90m┬\e[0m\e[90m─ \e[0m\e[1mInspect\e[0m\e[90m ─────────────────────────────────────────────────────────────────────\e[0m\e[90m╮\e[0m\e[0m"
+    "keymap over it 120 3|\e[90m│\e[0m   item16   \e[2mdoes thing 16\e[0m             \e[90m│\e[0m \e[2ma pinned page\e[0m                                                                 \e[90m│\e[0m\e[0m"
+    "keymap over it 120 4|\e[90m│\e[0m   item17   \e[2mdoes thing 17\e[0m             \e[90m│\e[0m line 1                                                                        \e[90m│\e[0m\e[0m"
+    "keymap over it 120 5|\e[90m│\e[0m   item18                             \e[90m│\e[0m line 2                                                                        \e[90m│\e[0m\e[0m"
+    "keymap over it 120 6|\e[90m│\e[0m   item19   \e[2mdoes thing 19\e[0m             \e[90m│\e[0m line 3                                                                        \e[90m│\e[0m\e[0m"
+    "keymap over it 120 7|\e[90m│\e[0m \e[38;5;141m╭─\e[0m\e[48;5;61m\e[37m\e[1m Keys \e[0m\e[2m · any key closes \e[0m\e[38;5;141m─────────────────────────────────────────────────────────────────────────────────────────╮\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 8|\e[90m│\e[0m \e[38;5;141m│\e[0m                                                                                                                  \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 9|\e[90m│\e[0m \e[38;5;141m│\e[0m \e[36mGo\e[0m        \e[2m` nav   ←→ walk it   ↓ into the view   ⏎ go   1-8 view   S switch branch   esc one step back, the foote\e[0m\e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 10|\e[90m│\e[0m \e[38;5;141m│\e[0m                                                                                                                  \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 11|\e[90m│\e[0m \e[38;5;141m│\e[0m \e[36mMove\e[0m      \e[2m↑↓ move   home/end top/bottom   ←→ between panes   tab next pane\e[0m                                       \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 12|\e[90m│\e[0m \e[38;5;141m│\e[0m                                                                                                                  \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 13|\e[90m│\e[0m \e[38;5;141m│\e[0m \e[36mOpen\e[0m      \e[2m⏎ into a module / open a row   backspace up a module\e[0m                                                   \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 14|\e[90m│\e[0m \e[38;5;141m│\e[0m                                                                                                                  \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 15|\e[90m│\e[0m \e[38;5;141m│\e[0m \e[36mFind\e[0m      \e[2m/ find   : command   ? this   q quit\e[0m                                                                   \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 16|\e[90m│\e[0m \e[38;5;141m│\e[0m                                                                                                                  \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 17|\e[90m│\e[0m \e[38;5;141m│\e[0m \e[36mReload\e[0m    \e[2mR re-read the store (--live does it for you when something changes elsewhere)\e[0m                          \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 18|\e[90m│\e[0m \e[38;5;141m│\e[0m                                                                                                                  \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 19|\e[90m│\e[0m \e[38;5;141m│\e[0m \e[36mCode\e[0m      \e[2me edit   n new fn   t new type   v new value   T new trait   I new impl   r rename   x traces   L lens \e[0m\e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 20|\e[90m│\e[0m \e[38;5;141m│\e[0m                                                                                                                  \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 21|\e[90m│\e[0m \e[38;5;141m│\e[0m \e[36mREPL\e[0m      \e[2m⏎ type (esc leaves the prompt)   f clear log   x clear session\e[0m                                         \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 22|\e[90m│\e[0m \e[38;5;141m│\e[0m                                                                                                                  \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 23|\e[90m│\e[0m \e[38;5;141m│\e[0m \e[36mHome\e[0m      \e[2m⏎ open / switch to the row's branch   c commit   b new branch   s choose branch   m merge   r rebase   \e[0m\e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 24|\e[90m│\e[0m \e[38;5;141m│\e[0m                                                                                                                  \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 25|\e[90m│\e[0m \e[38;5;141m│\e[0m \e[36mChanges\e[0m   \e[2m⏎ source   c commit   x discard   o/t/a resolve the conflict under the cursor\e[0m                          \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 26|\e[90m│\e[0m \e[38;5;141m│\e[0m                                                                                                                  \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 27|\e[90m│\e[0m \e[38;5;141m│\e[0m \e[36mTraces\e[0m    \e[2m⏎ open   r resume   p pin   x delete   f filter   E errors   P processes\e[0m                               \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 28|\e[90m│\e[0m \e[38;5;141m│\e[0m                                                                                                                  \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 29|\e[90m│\e[0m \e[38;5;141m│\e[0m \e[36mSearch\e[0m    \e[2m↑↓ move   ⏎ jump   esc close\e[0m                                                                           \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 30|\e[90m│\e[0m \e[38;5;141m│\e[0m                                                                                                                  \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 31|\e[90m│\e[0m \e[38;5;141m╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 120 32|\e[90m│\e[0m   item45                             \e[90m│\e[0m line 25                                                                       \e[90m│\e[0m\e[0m"
+    "keymap over it 120 33|\e[90m│\e[0m   item46   \e[2mdoes thing 46\e[0m             \e[90m│\e[0m line 26                                                                       \e[90m│\e[0m\e[0m"
+    "keymap over it 120 34|\e[90m│\e[0m   item47   \e[2mdoes thing 47\e[0m             \e[90m│\e[0m long word word word word word word word word word word word word word word    \e[90m│\e[0m\e[0m"
+    "keymap over it 120 35|\e[90m│\e[0m   item48                             \e[90m│\e[0m   word word word word word word word word word word word word word word word  \e[90m│\e[0m\e[0m"
+    "keymap over it 120 36|\e[90m│\e[0m   \e[1mitem49/\e[0m  \e[2mdoes thing 49\e[0m             \e[90m│\e[0m   word word word word word word word word word word word 27                   \e[90m│\e[0m\e[0m"
+    "keymap over it 120 37|\e[90m│\e[0m \e[38;5;141m┃ item50\e[0m   \e[2mdoes thing 50\e[0m             \e[90m│\e[0m line 28                                                                       \e[90m│\e[0m\e[0m"
+    "keymap over it 120 38|\e[90m╰──────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────────╯\e[0m\e[0m"
+    "keymap over it 120 39|  \e[37m↑↓\e[0m \e[2mmove\e[0m\e[2m · \e[0m\e[37m⏎\e[0m \e[2mopen\e[0m\e[2m · \e[0m\e[37mesc\e[0m \e[2m← Home\e[0m\e[2m · \e[0m\e[37me\e[0m \e[2medit\e[0m\e[2m · \e[0m\e[37mn/t/v\e[0m \e[2mnew fn/type/val\e[0m\e[2m · \e[0m\e[37mT/I\e[0m \e[2mnew trait/impl\e[0m\e[2m · \e[0m\e[37mr\e[0m \e[2mrename\e[0m\e[2m · \e[0m\e[37m?\e[0m \e[2mhelp\e[0m\e[2m · \e[0m\e[37mq\e[0m \e[2mquit\e[0m\e[0m"
+    "keymap over it 80 0|  \e[1m\e[38;5;141mmain\e[0m\e[2m    test-instance\e[0m\e[0m"
+    "keymap over it 80 1|\e[90m╭\e[0m\e[90m─\e[0m\e[38;5;141m╭─\e[0m\e[48;5;61m\e[37m\e[1m Keys \e[0m\e[2m · any key closes \e[0m\e[38;5;141m─────────────────────────────────────────────────╮\e[0m\e[0m"
+    "keymap over it 80 2|\e[90m│\e[0m \e[38;5;141m│\e[0m                                                                          \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 80 3|\e[90m│\e[0m \e[38;5;141m│\e[0m \e[36mGo\e[0m        \e[2m` nav   ←→ walk it   ↓ into the view   ⏎ go   1-8 view   S swit\e[0m\e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 80 4|\e[90m│\e[0m \e[38;5;141m│\e[0m                                                                          \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 80 5|\e[90m│\e[0m \e[38;5;141m│\e[0m \e[36mMove\e[0m      \e[2m↑↓ move   home/end top/bottom   ←→ between panes   tab next pan\e[0m\e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 80 6|\e[90m│\e[0m \e[38;5;141m│\e[0m                                                                          \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 80 7|\e[90m│\e[0m \e[38;5;141m│\e[0m \e[36mOpen\e[0m      \e[2m⏎ into a module / open a row   backspace up a module\e[0m           \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 80 8|\e[90m│\e[0m \e[38;5;141m│\e[0m                                                                          \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 80 9|\e[90m│\e[0m \e[38;5;141m│\e[0m \e[36mFind\e[0m      \e[2m/ find   : command   ? this   q quit\e[0m                           \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 80 10|\e[90m│\e[0m \e[38;5;141m│\e[0m                                                                          \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 80 11|\e[90m│\e[0m \e[38;5;141m│\e[0m \e[36mReload\e[0m    \e[2mR re-read the store (--live does it for you when something chan\e[0m\e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 80 12|\e[90m│\e[0m \e[38;5;141m│\e[0m                                                                          \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 80 13|\e[90m│\e[0m \e[38;5;141m│\e[0m \e[36mCode\e[0m      \e[2me edit   n new fn   t new type   v new value   T new trait   I \e[0m\e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 80 14|\e[90m│\e[0m \e[38;5;141m│\e[0m                                                                          \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 80 15|\e[90m│\e[0m \e[38;5;141m│\e[0m \e[36mREPL\e[0m      \e[2m⏎ type (esc leaves the prompt)   f clear log   x clear session\e[0m \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 80 16|\e[90m│\e[0m \e[38;5;141m│\e[0m                                                                          \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 80 17|\e[90m│\e[0m \e[38;5;141m│\e[0m \e[36mHome\e[0m      \e[2m⏎ open / switch to the row's branch   c commit   b new branch  \e[0m\e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 80 18|\e[90m│\e[0m \e[38;5;141m│\e[0m                                                                          \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 80 19|\e[90m│\e[0m \e[38;5;141m│\e[0m \e[36mChanges\e[0m   \e[2m⏎ source   c commit   x discard   o/t/a resolve the conflict un\e[0m\e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 80 20|\e[90m│\e[0m \e[38;5;141m│\e[0m                                                                          \e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 80 21|\e[90m│\e[0m \e[38;5;141m│\e[0m \e[36mTraces\e[0m    \e[2m⏎ open   r resume   p pin   x delete   f filter   E errors   P \e[0m\e[38;5;141m│\e[0m \e[90m│\e[0m\e[0m"
+    "keymap over it 80 22|\e[90m╰─\e[0m\e[38;5;141m╰──────────────────────────────────────────────────────────────────────────╯\e[0m\e[0m"
+    "keymap over it 80 23|  \e[37m↑↓\e[0m \e[2mmove\e[0m\e[2m · \e[0m\e[37m⏎\e[0m \e[2mopen\e[0m\e[2m · \e[0m\e[37mesc\e[0m \e[2m← Home\e[0m\e[2m · \e[0m\e[37me\e[0m \e[2medit\e[0m\e[2m · \e[0m\e[37m?\e[0m \e[2mhelp\e[0m\e[2m · \e[0m\e[37mq\e[0m \e[2mquit\e[0m\e[0m" ]
+
+
+/// The item page's source colours, pinned: a token after a wide glyph, an escape inside a string,
+/// interpolation, and a line with no tokens at all.
+test itemPageSourceColoursArePinned =
+  let src =
+    "let pinned(name: String, n: Int64): String =\n  // a comment with 世界\n  let w = \"世界\" + name\n  let s = $\"hi {name}\\n\" + \"tab\\there\"\n  if n > 0 then s else Stdlib.String.toUppercase(\"none\")"
+
+  let expected =
+    [ "\e[35mlet\e[0m \e[94mpinned\e[0m\e[34m(\e[0m\e[94mname\e[0m\e[34m:\e[0m \e[94mString\e[0m\e[34m,\e[0m \e[94mn\e[0m\e[34m:\e[0m \e[94mInt64\e[0m\e[34m)\e[0m\e[34m:\e[0m \e[94mString\e[0m \e[34m=\e[0m\e[0m"
+      "  // a comment with 世界"
+      "  \e[35mlet\e[0m \e[37mw\e[0m \e[34m=\e[0m \e[34m\"\e[0m\e[33m世界\e[0m\e[34m\"\e[0m \e[95m+\e[0m \e[37mname\e[0m\e[0m"
+      "  \e[35mlet\e[0m \e[37ms\e[0m \e[34m=\e[0m \e[34m$\e[0m\e[34m\"\e[0m\e[33mhi \e[0m\e[34m{\e[0m\e[37mname\e[0m\e[34m}\e[0m\e[93m\\n\e[0m\e[34m\"\e[0m \e[95m+\e[0m \e[34m\"\e[0m\e[33mtab\e[0m\e[93m\\t\e[0m\e[33mhere\e[0m\e[34m\"\e[0m\e[0m"
+      "  \e[35mif\e[0m \e[37mn\e[0m \e[95m>\e[0m \e[36m0\e[0m \e[35mthen\e[0m \e[37ms\e[0m \e[35melse\e[0m \e[90mStdlib\e[0m.\e[90mString\e[0m.\e[94mtoUppercase\e[0m(\e[34m\"\e[0m\e[33mnone\e[0m\e[34m\"\e[0m)\e[0m" ]
+
+  Cli.SyntaxHighlighting.highlightCode(src)
+  |> Stdlib.String.split("\n")
+  |> Stdlib.Test.equal(expected)
+
+
 // ── Workbench: actions and edits ──
 
 /// The footer an input action leaves, as the workbench would show it.
