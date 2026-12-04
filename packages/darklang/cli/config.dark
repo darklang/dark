@@ -84,6 +84,11 @@ let settings(): List<Setting> =
         byDefault = "off" }
 
     Setting
+      { key = "trace.maxEvents"
+        what = "How many calls one trace keeps; past it they are counted, not kept; 0 = all"
+        byDefault = "10000" }
+
+    Setting
       { key = "trace.keep"
         what = "How many traces to keep, a served request being one; 0 = all"
         byDefault = "200" }

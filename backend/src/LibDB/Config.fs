@@ -73,6 +73,7 @@ let settings : List<string> =
     "http.loopback"
     "http.private"
     "trace.record"
+    "trace.maxEvents"
     "trace.keep"
     "trace.maxMb"
     "instance.name" ]
@@ -105,7 +106,8 @@ let check
     [ "exec.workers"
       "exec.storePollMs"
       "http.requestTimeoutMs"
-      "http.maxConnectionsPerHost" ]
+      "http.maxConnectionsPerHost"
+      "trace.maxEvents" ]
   let int64Keys =
     [ "exec.maxInstructions"
       "exec.maxBytes"
