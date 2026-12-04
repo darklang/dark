@@ -224,7 +224,10 @@ let flatten(list: List<List<'a>>): List<'a> =
 /// Returns a single list containing the values of <param list> separated by <param sep>
 /// Takes O(n) time.
 let interpose(list: List<'a>, sep: 'a): List<'a> =
-  list |> map(fun x -> [ sep, x ]) |> flatten |> drop(1)
+  list
+  |> map(fun x -> [ sep, x ])
+  |> flatten
+  |> drop(1)
 
 
 /// Returns a list with the first value from <param l1> then the first value
@@ -232,7 +235,11 @@ let interpose(list: List<'a>, sep: 'a): List<'a> =
 /// other list.
 /// Takes O(n) time.
 let interleave(lA: List<'a>, lB: List<'a>): List<'a> =
-  let pairs = zipShortest(lA, lB) |> map(fun((a, b)) -> [ a, b ]) |> flatten
+  let pairs =
+    zipShortest(lA, lB)
+    |> map(fun((a, b)) -> [ a, b ])
+    |> flatten
+
   flatten([ pairs, drop(lA, length(lB)), drop(lB, length(lA)) ])
 
 

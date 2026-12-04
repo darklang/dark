@@ -14,7 +14,9 @@ test viewAst = Instance.withInstance(fun i ->
   // Label and detail are coloured separately, so a row's text isn't contiguous in the output. Match on
   // the pieces rather than on a whole rendered line.
   if
-    Stdlib.String.contains(output, "dropWhile<'a> (list: List<'a>) (fn: 'a -> Bool) ->")
+    Stdlib.String.contains(
+      output,
+      "dropWhile<'a> (list: List<'a>) (fn: 'a -> Bool) ->")
     && Stdlib.String.contains(output, "Match")
     && Stdlib.String.contains(output, "on Arg #0, 2 cases")
     && Stdlib.String.contains(output, "[head, ...tail]")
