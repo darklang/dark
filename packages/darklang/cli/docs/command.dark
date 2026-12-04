@@ -24,11 +24,15 @@ module Topics =
 
 
   val signaturesAliases = [ "sigs", "api" ]
+
   val stdlibAliases = [ "lib" ]
+
   val forAIAliases = [ "ai", "agent" ]
 
   val signaturesNames = [ "signatures", ...signaturesAliases ]
+
   val stdlibNames = [ "stdlib", ...stdlibAliases ]
+
   val forAINames = [ "for-ai", ...forAIAliases ]
 
 
@@ -40,19 +44,18 @@ module Topics =
   /// A topic for each page under `Docs.Pages` written as text (`Docs.RenderAndCheckPages`).
   let textPageTopics(): List<DocTopic> =
     let branchId = SCM.PackageOps.currentBranch()
-    RenderAndCheckPages.allPageHeads(branchId)
-    |> Stdlib.List.map(fun head ->
+    RenderAndCheckPages.allPageSummaries(branchId)
+    |> Stdlib.List.map(fun summary ->
       DocTopic
-        { name = head.id
-          description = head.title
-          aliases = RenderAndCheckPages.aliasesIn(branchId, head.module_)
-          category = RenderAndCheckPages.pageCategory(head.module_)
-          // Loaded when opened: a page that computes its text is evaluated only then.
+        { name = summary.id
+          description = summary.title
+          aliases = RenderAndCheckPages.aliasesIn(branchId, summary.modulePath)
+          category = RenderAndCheckPages.pageCategory(summary.modulePath)
           content =
             (fun _ ->
-              match RenderAndCheckPages.findPage(branchId, head.id) with
-              | Some(page) -> RenderAndCheckPages.renderPage(branchId, page)
-              | None -> $"{head.id}: the page could not be loaded")
+               match RenderAndCheckPages.findPage(branchId, summary.id) with
+               | Some(page) -> RenderAndCheckPages.renderPage(branchId, page)
+               | None -> $"{summary.id}: the page could not be loaded")
           subtopics = [] })
 
 
@@ -60,8 +63,8 @@ module Topics =
     DocTopic
       { name = page.id
         description = page.title
-        aliases = RenderAndCheckPages.aliasesIn(branchId, page.module_)
-        category = RenderAndCheckPages.pageCategory(page.module_)
+        aliases = RenderAndCheckPages.aliasesIn(branchId, page.modulePath)
+        category = RenderAndCheckPages.pageCategory(page.modulePath)
         content = (fun _ -> RenderAndCheckPages.renderPage(branchId, page))
         subtopics = [] }
 
@@ -240,7 +243,6 @@ module Topics =
       [ ""
         "Usage: " + Stdlib.Cli.UI.Colors.command("docs <topic>")
         "Run the page checks with " + Stdlib.Cli.UI.Colors.command("docs check [page]")
-        "List pending prose reviews with " + Stdlib.Cli.UI.Colors.command("docs review")
         ""
         "Start with: " + Stdlib.Cli.UI.Colors.command("docs for-ai") ]
 
@@ -274,26 +276,27 @@ let nearHint(topics: List<Topics.DocTopic>, names: List<String>): String =
 
 /// The ids of the pages written as text, for messages.
 let textPageIds(branchId: Uuid): List<String> =
-  RenderAndCheckPages.findPageValues(branchId)
-  |> Stdlib.List.map(fun value -> RenderAndCheckPages.pageIdAt(value.location))
+  RenderAndCheckPages.findPageDeclarations(branchId)
+  |> Stdlib.List.map(fun declaration -> RenderAndCheckPages.pageIdAt(declaration.location))
   |> Stdlib.List.sortBy(fun id -> id)
 
 
-/// Run the docs checks without rendering pages or recording new references.
+/// Check the named page or all pages on the current branch.
 let checkDocs(state: AppState, pageName: Option<String>): AppState =
   let branchId = state.currentBranchId
-  let values = RenderAndCheckPages.findPageValues(branchId)
-  let pageName =
-    pageName
-    |> Stdlib.Option.map(fun name -> RenderAndCheckPages.resolvePageId(branchId, values, name))
+  let declarations = RenderAndCheckPages.findPageDeclarations(branchId)
+  let selected =
+    match pageName with
+    | Some(name) ->
+      RenderAndCheckPages.findPageDeclaration(branchId, declarations, name) |> Stdlib.Option.toList
+    | None -> declarations
 
   let results =
-    values
-    |> Stdlib.List.map(fun value -> (RenderAndCheckPages.pageIdAt(value.location), value))
-    |> Stdlib.List.filter(fun((id, _)) -> pageName == None || pageName == Some(id))
-    |> Stdlib.List.map(fun((id, value)) ->
+    selected
+    |> Stdlib.List.map(fun declaration ->
+      let id = RenderAndCheckPages.pageIdAt(declaration.location)
       let problems =
-        match RenderAndCheckPages.loadPage(value) with
+        match RenderAndCheckPages.loadPage(declaration) with
         | Some(page) -> RenderAndCheckPages.findProblems(branchId, page)
         | None ->
           [ RenderAndCheckPages.Problem
@@ -332,65 +335,6 @@ let checkDocs(state: AppState, pageName: Option<String>): AppState =
     failed(state)
 
 
-let reviewPage(state: AppState, page: RenderAndCheckPages.Page): AppState =
-  let branchId = state.currentBranchId
-  let reviews = Review.reviewsFor(branchId, page)
-  match Review.pending(reviews) with
-  | [] ->
-    Stdlib.printLine($"{page.id}: no pending prose reviews.")
-    state
-  | pending ->
-    Stdlib.printLine(Review.describePending(page.id, pending))
-    let problems = RenderAndCheckPages.findProblems(branchId, page)
-    if Stdlib.Bool.not(Stdlib.List.isEmpty(problems)) then
-      printErr("Fix the page checks before recording a review.")
-      Stdlib.printErrorLine(RenderAndCheckPages.describeProblems(page.id, problems))
-      failed(state)
-    else if Stdlib.Bool.not(Stdlib.Cli.UI.Prompt.canAsk()) then
-      printErr("A terminal is required to confirm a docs review.")
-      failed(state)
-    else if Stdlib.Bool.not(Prompt.confirmExplicit(Confirm.Ask, "Record this review? [y/N]")) then
-      Stderr.note("Review left pending.")
-      failed(state)
-    else if
-      RenderAndCheckPages.findPage(branchId, page.id) != Some(page)
-      || Review.reviewsFor(branchId, page) != reviews
-    then
-      printErr("The page or its dependencies changed during review. Open the review again.")
-      failed(state)
-    else
-      match Review.recordPageReview(page, reviews) with
-      | Ok(message) ->
-        Stdlib.printLine(message)
-        state
-      | Error(message) ->
-        printErr(message)
-        failed(state)
-
-
-let reviewDocs(state: AppState, pageName: Option<String>): AppState =
-  let branchId = state.currentBranchId
-  match pageName with
-  | Some(name) ->
-    match RenderAndCheckPages.findPage(branchId, Stdlib.String.toLowercase(name)) with
-    | Some(page) -> reviewPage(state, page)
-    | None ->
-      printErr($"No docs page named `{name}`.")
-      failed(state)
-  | None ->
-    let pending =
-      RenderAndCheckPages.allPages(branchId)
-      |> Stdlib.List.filterMap(fun page ->
-        match Review.pending(Review.reviewsFor(branchId, page)) with
-        | [] -> None
-        | claims -> Some(Review.describePending(page.id, claims)))
-
-    match pending with
-    | [] -> Stdlib.printLine("No pending docs reviews.")
-    | _ -> Stdlib.printLine(Stdlib.String.join(pending, "\n\n"))
-    state
-
-
 let execute(state: AppState, args: List<String>): AppState =
   match args with
   | [] ->
@@ -398,7 +342,6 @@ let execute(state: AppState, args: List<String>): AppState =
     state
   | ["check", ...rest] ->
     checkDocs(state, Stdlib.List.head(rest) |> Stdlib.Option.map(Stdlib.String.toLowercase))
-  | ["review", ...rest] -> reviewDocs(state, Stdlib.List.head(rest))
   | [topicName, "--md"] ->
     // Markdown, for a `.md` file, the website or an agent. Only pages written with `Docs.RenderAndCheckPages`
     // have it so far.
@@ -415,19 +358,19 @@ let execute(state: AppState, args: List<String>): AppState =
 
 let executeTopic(state: AppState, topicName: String, rest: List<String>): AppState =
   let branchId = state.currentBranchId
-  let pageValues =
+  let pageDeclarations =
     match rest with
-    | [] -> Some(RenderAndCheckPages.findPageValues(branchId))
+    | [] -> Some(RenderAndCheckPages.findPageDeclarations(branchId))
     | _ -> None
 
-  let exactPage =
-    pageValues
-    |> Stdlib.Option.andThen(fun values ->
-      RenderAndCheckPages.findPageNamed(branchId, values, topicName))
+  let matchingPage =
+    pageDeclarations
+    |> Stdlib.Option.andThen(fun declarations ->
+      RenderAndCheckPages.findPageNamed(branchId, declarations, topicName))
 
-  // An exact page name takes precedence when it is the only word.
+  // A single page name or alias takes precedence over a built-in topic.
   let liveState =
-    match exactPage with
+    match matchingPage with
     | Some(_) -> None
     | None -> dispatchLive(state, topicName, rest)
 
@@ -435,14 +378,14 @@ let executeTopic(state: AppState, topicName: String, rest: List<String>): AppSta
   | Some(newState) -> newState
   | None ->
     let topic =
-      match exactPage, pageValues with
+      match matchingPage, pageDeclarations with
       | Some(page), _ -> Some(Topics.topicFromPage(branchId, page))
-      | None, Some(values) ->
+      | None, Some(declarations) ->
         Topics.findTopicWithPage(topicName, fun id ->
           if id == topicName then
             None
           else
-            RenderAndCheckPages.findPageNamed(branchId, values, id)
+            RenderAndCheckPages.findPageNamed(branchId, declarations, id)
             |> Stdlib.Option.map(fun page -> Topics.topicFromPage(branchId, page)))
       | None, None -> Topics.findTopic(topicName)
 
@@ -542,11 +485,6 @@ let help(state: AppState): String =
     + Stdlib.Cli.UI.Colors.command("docs check [page]")
     + "  - Check one page or all pages with checks. Exit 1 if any need attention."
 
-    "  "
-    + Stdlib.Cli.UI.Colors.command("docs review [page]")
-    + "  - List pending prose reviews, or open a page and confirm its claims"
-
-    "    Reviews are saved in the page source. Run scripts/dev/build to load them."
     ""
     Packages.Signatures.help(state) ]
   |> Stdlib.String.join("\n")
@@ -563,22 +501,17 @@ let completeTopics(partial: String): List<Completion.CompletionItem> =
             Stdlib.String.startsWith(Stdlib.String.toLowercase(a), lowerPartial))))
     |> Stdlib.List.map(fun t -> Completion.withDescription(t.name, t.description))
 
-  let actions =
-    [ ("check", "Check docs pages"), ("review", "Review prose claims") ]
-    |> Stdlib.List.filterMap(fun((name, description)) ->
-      if Stdlib.String.startsWith(name, lowerPartial) then
-        Some(Completion.withDescription(name, description))
-      else
-        None)
-
-  [...actions, ...topics]
+  if Stdlib.String.startsWith("check", lowerPartial) then
+    Stdlib.List.prepend(topics, Completion.withDescription("check", "Check docs pages"))
+  else
+    topics
 
 
 let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =
   match args with
   | [] -> completeTopics("")
   | [partial] -> completeTopics(partial)
-  | ["check", partial] | ["review", partial] ->
+  | ["check", partial] ->
     let lowerPartial = Stdlib.String.toLowercase(partial)
     textPageIds(state.currentBranchId)
     |> Stdlib.List.filter(fun id -> Stdlib.String.startsWith(id, lowerPartial))

@@ -198,7 +198,7 @@ A dict maps keys to values. If a key appears twice, the later value wins.
 
 ```dark typecheck
 let prices(): Dict<String, Int64> = Dict { "pen": 1, "pen": 2 }
-// warns: [DuplicateDictKey] '"pen"' is used as a key more than once
+// diagnostic: [DuplicateDictKey] '"pen"' is used as a key more than once
 ```
 
 ### Records

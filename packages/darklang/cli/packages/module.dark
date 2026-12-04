@@ -481,11 +481,14 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
                   + $"  `delete {kind} {shown}.{name} --yes` takes one out"))
 
             if Stdlib.List.isEmpty(missing) then
-              if state.exitCode == 0 then
+              if state.exitCode == 0 && Stdlib.Bool.not(bundled) then
                 let changed =
-                  savedFns
-                  |> Stdlib.List.filterMap(fun((location, previous, now)) ->
-                    previous |> Stdlib.Option.map(fun _ -> (location, now)))
+                  updates
+                  |> Stdlib.List.filterMap(fun item ->
+                    match SCM.Propagation.hashOn(branchId, item.location, item.kind) with
+                    | Some(now) when Stdlib.List.head(item.previous) != Some(now) ->
+                      Some((item.location, now))
+                    | _ -> None)
 
                 Docs.RenderAndCheckPages.printDocsNeedingReview(branchId, changed)
 

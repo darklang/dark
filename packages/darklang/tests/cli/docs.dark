@@ -66,8 +66,11 @@ test docsNameNoRepoPaths =
 
 test docsListsItsTopicsAndPrintsOne = Instance.withInstance(fun i ->
   let (syntaxCode, syntax) = Instance.ran(i, [ "docs", "syntax" ])
+
   let (listingCode, listing) =
-    Instance.ran(i, [ "eval", "Darklang.Cli.Docs.Command.Topics.formatTopicList()" ])
+    Instance.ran(
+      i,
+      [ "eval", "Darklang.Cli.Docs.Command.Topics.formatTopicList()" ])
 
   Stdlib.Test.all(
     [ Instance.says(

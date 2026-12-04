@@ -274,19 +274,18 @@ module Registry =
         Accepts.freeText(
           0,
           [ "--types", "--include-deprecated", "--include-internal", "--include-tests", "--all" ]))
+
     let signatures =
       Docs.Command.Topics.signaturesNames |> Stdlib.List.map(fun name -> (name, signatureArgs))
+
     let stdlib =
       Docs.Command.Topics.stdlibNames |> Stdlib.List.map(fun name -> (name, Accepts.nothing()))
+
     let forAI =
       Docs.Command.Topics.forAINames |> Stdlib.List.map(fun name -> (name, Accepts.freeText(0, [])))
 
     Accepts.subcommands(
-      [ ...signatures
-        ...stdlib
-        ("check", Accepts.upTo(1, []))
-        ("review", Accepts.upTo(1, []))
-        ...forAI ],
+      [ ...signatures, ...stdlib, ("check", Accepts.upTo(1, [])), ...forAI ],
       Accepts.freeText(0, [ "--md" ]))
 
 
