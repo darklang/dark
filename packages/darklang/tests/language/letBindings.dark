@@ -206,10 +206,10 @@ test wildcardCannotBeRead =
 test nonTupleDestructuringRaises =
   let (a, _) = 1
   a
-  => raises "Could not deconstruct value 1 into pattern (a, _)"
+  => raises "1 does not match the pattern (a, _)"
 
 
 test wrongTupleArityRaises =
   let (a, _) = (1, 2, 3)
   a
-  => raises "Could not deconstruct value (1, 2, 3) into pattern (a, _)"
+  => raises "(1, 2, 3) does not match the pattern (a, _)"

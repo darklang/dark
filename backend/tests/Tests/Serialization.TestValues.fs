@@ -149,7 +149,6 @@ module RuntimeTypes =
       RTE.VariableNotFound "x"
       RTE.EqualityCheckOnIncompatibleTypes(vt, vt2)
       RTE.NumericOperationOnIncompatibleTypes(vt, vt2)
-      RTE.IfConditionNotBool(dv, vt)
       RTE.Match(RTE.Matches.MatchUnmatched dv)
       RTE.ParseTimeNameResolution([ "A"; "b" ], RT.NameResolutionError.NotFound)
       RTE.ParseTimeNameResolution([ "a-b" ], RT.NameResolutionError.InvalidName)
@@ -157,7 +156,6 @@ module RuntimeTypes =
       RTE.FnNotFound fnName
       RTE.ValueNotFound(RT.FQValueName.Package hashRT)
       RTE.DeprecatedItemHalted hashRT
-      RTE.WrongNumberOfTypeArgsForType(typeName, 1, 2)
       RTE.Enum(RTE.Enums.ConstructionWrongNumberOfFields(typeName, "C", 1, 2))
       RTE.Enum(RTE.Enums.ConstructionCaseNotFound(typeName, "C"))
       RTE.Enum(RTE.Enums.ConstructionFieldOfWrongType("C", 0, declared, vt, vt2, dv))

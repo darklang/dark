@@ -412,7 +412,7 @@ module Guarded =
     |> Stdlib.Test.equal(
       (
         "incomplete:UnsupportedConstruct",
-        "the at-rest checker failed over a whole batch and reported nothing: Cannot unwrap None\n"))
+        "the at-rest checker failed over a whole batch and reported nothing: Cannot unwrap None. Handle it with `match`, or give a default with `Stdlib.Option.withDefault`\n"))
 
 
 // ----------------------------------------------------------------------------------

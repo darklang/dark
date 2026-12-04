@@ -416,22 +416,6 @@ test bytesShowAPreview =
       |> Stdlib.Test.equal("<Bytes: 0 bytes>") ])
 
 
-// Runtime errors print as sentences. This one was the case the printer had no arm for, and printed
-// as a placeholder followed by its JSON.
-test wrongNumberOfTypeArgsForTypeReadsAsASentence =
-  let rte =
-    LanguageTools.RuntimeTypes.RuntimeError.Error.WrongNumberOfTypeArgsForType(
-      LanguageTools.RuntimeTypes.FQTypeName.FQTypeName.Package(
-        LanguageTools.RuntimeTypes.Hash.Hash("no-such-type")),
-      1,
-      2)
-
-  PrettyPrinter.RuntimeTypes.RuntimeError.toString(SCM.Branch.mainBranchId, rte)
-  |> Stdlib.String.endsWith(
-    " expects 1 type argument, but got 2 type arguments")
-  |> Stdlib.Test.equal(true)
-
-
 // A self-call printed with no fn to name it says so, rather than printing `ESelf` as though it
 // were a name.
 test selfCallOutsideAFunction =

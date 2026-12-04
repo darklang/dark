@@ -26,12 +26,12 @@ module Errors =
   module Builtins =
     test noneWithPayloadRaises =
       None(5)
-      => raises "Expected 0 fields in Darklang.Stdlib.Option.Option.`None`, but got 1"
+      => raises "Darklang.Stdlib.Option.Option.None expects 0 fields, but got 1"
 
 
     test someWithTwoPayloadsRaises =
       Some(5, 6)
-      => raises "Expected 1 field in Darklang.Stdlib.Option.Option.`Some`, but got 2"
+      => raises "Darklang.Stdlib.Option.Option.Some expects 1 field, but got 2"
 
 
   module User =
@@ -49,12 +49,12 @@ module Errors =
 
     test missingPayloadRaises =
       MyEnum.C
-      => raises "Expected 1 field in Darklang.Language.Tests.Enums.Errors.User.MyEnum.`C`, but got 0"
+      => raises "Darklang.Language.Tests.Enums.Errors.User.MyEnum.C expects 1 field, but got 0"
 
 
     test extraPayloadRaises =
       MyEnum.B(5)
-      => raises "Expected 0 fields in Darklang.Language.Tests.Enums.Errors.User.MyEnum.`B`, but got 1"
+      => raises "Darklang.Language.Tests.Enums.Errors.User.MyEnum.B expects 0 fields, but got 1"
 
 
     test matching =
@@ -77,7 +77,7 @@ module Errors =
     test patternWithoutPayloadRaises =
       match MyEnum.C("test") with
       | C -> "unmatched because we didn't provide a space for the field"
-      => raises "No matching case found for value Darklang.Language.Tests.Enums.Errors.User.MyEnum.C(\"test\") in match expression"
+      => raises "No matching case found for Darklang.Language.Tests.Enums.Errors.User.MyEnum.C(\"test\"). Add a case for it, or `| _ -> ...` to catch every other value"
 
 
     test wrongPayloadTypeRaises =
@@ -151,7 +151,7 @@ module MixedCases =
 
   test zMissingFieldRaises =
     EnumOfMixedCases.Z(1)
-    => raises "Expected 2 fields in Darklang.Language.Tests.Enums.MixedCases.EnumOfMixedCases.`Z`, but got 1"
+    => raises "Darklang.Language.Tests.Enums.MixedCases.EnumOfMixedCases.Z expects 2 fields, but got 1"
 
 
   // Test ordering of evaluation
@@ -206,12 +206,12 @@ module TuplesVsNonTuples =
 
   test tupleForTwoFieldsRaises =
     Tuples.NotTuple(("printer broke", 7))
-    => raises "Expected 2 fields in Darklang.Language.Tests.Enums.TuplesVsNonTuples.Tuples.`NotTuple`, but got 1"
+    => raises "Darklang.Language.Tests.Enums.TuplesVsNonTuples.Tuples.NotTuple expects 2 fields, but got 1"
 
 
   test twoFieldsForTupleRaises =
     Tuples.Tuple("printer broke", 7)
-    => raises "Expected 1 field in Darklang.Language.Tests.Enums.TuplesVsNonTuples.Tuples.`Tuple`, but got 2"
+    => raises "Darklang.Language.Tests.Enums.TuplesVsNonTuples.Tuples.Tuple expects 1 field, but got 2"
 
 
 module Recursive =

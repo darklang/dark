@@ -300,7 +300,7 @@ module RuntimeError =
       // operand first, as it does for `&&`.
       | OrOnlySupportsBooleans(left, right) -> boolOperandSegments("||", left, right)
       | ConditionRequiresBool(actualValueType, actualValue) ->
-        [ ES.String("Encountered a condition that must be a Bool, but got ")
+        [ ES.String("A condition must be a Bool, but got ")
           ES.IndefiniteArticle
           ES.ValueType(actualValueType)
           ES.String(" (")
@@ -369,12 +369,9 @@ module RuntimeError =
           ES.ValueType(actualType)
           ES.String(".") ]
     | Let(PatternDoesNotMatch(dval, pat)) ->
-      [ ES.String("Could not deconstruct value ")
-        ES.FullValue(dval)
-        ES.String(" into pattern ")
-        ES.LetPattern(pat) ]
+      [ ES.FullValue(dval), ES.String(" does not match the pattern "), ES.LetPattern(pat) ]
     | VariableNotFound(attemptedVarName) ->
-      [ ES.String($"There is no variable named: {attemptedVarName}") ]
+      [ ES.String("There is no variable named "), ES.VarName(attemptedVarName) ]
     | EqualityCheckOnIncompatibleTypes(left, right) ->
       Stdlib.List.concat(
         [ ES.String("Cannot perform equality check on ")
@@ -389,18 +386,12 @@ module RuntimeError =
           ES.String(" and ")
           ES.ValueType(right) ],
         Stdlib.List.concat(joinWithStringHint(left, right), mixedNumbersHint(left, right)))
-    | IfConditionNotBool(actualValue, actualValueType) ->
-      [ ES.String("If condition must be a Bool, but got ")
-        ES.ValueType(actualValueType)
-        ES.String(" (")
-        ES.FullValue(actualValue)
-        ES.String(")") ]
     | Match(err) ->
       match err with
       | MatchUnmatched(unmatchedValue) ->
-        [ ES.String("No matching case found for value ")
+        [ ES.String("No matching case found for ")
           ES.FullValue(unmatchedValue)
-          ES.String(" in match expression") ]
+          ES.String(". Add a case for it, or `| _ -> ...` to catch every other value") ]
     | ParseTimeNameResolution(originalName, err) ->
       let nameStr = Stdlib.String.join(originalName, ".")
       match err with
@@ -412,15 +403,10 @@ module RuntimeError =
       [ ES.String("Value "), ES.ValueName(name), ES.String(" couldn't be found") ]
     | FnNotFound(name) ->
       [ ES.String("Function "), ES.FunctionName(name), ES.String(" couldn't be found") ]
-    | WrongNumberOfTypeArgsForType(typeName, expected, actual) ->
-      [ ES.TypeName(typeName)
-        ES.String(" expects ")
-        ES.Count(expected, ES.String("type argument"), ES.String("type arguments"))
-        ES.String(", but got ")
-        ES.Count(actual, ES.String("type argument"), ES.String("type arguments")) ]
-    | DeprecatedItemHalted(_target) ->
-      [ ES.String("Refusing to run a function marked Harmful. ")
-        ES.String("Pass --allow-harmful to run/eval if you really meant to.") ]
+    | DeprecatedItemHalted(target) ->
+      [ ES.FunctionName(LanguageTools.RuntimeTypes.FQFnName.FQFnName.Package(target))
+        ES.String(" is deprecated and blocked from running. ")
+        ES.String("To run it anyway, pass `--allow-harmful` to `dark run` or `dark eval`") ]
     | Record(err) ->
       match err with
       // -- Creation --
@@ -460,7 +446,7 @@ module RuntimeError =
           ES.String(")") ]
       // -- Update --
       | UpdateNotRecord(actualType) ->
-        [ ES.String("Cannot apply a record-update to ")
+        [ ES.String("Only a record can be updated with `{ ... with ... }`, but this is ")
           ES.IndefiniteArticle
           ES.ValueType(actualType) ]
       | UpdateEmptyKey -> [ ES.String("Empty key in record update") ]
@@ -499,10 +485,10 @@ module RuntimeError =
           // ES.TypeName typeName
           ]
       | FieldAccessNotRecord(actualType) ->
-        [ ES.String("Attempting to perform field access of ")
+        [ ES.String("Cannot read a field of ")
           ES.IndefiniteArticle
           ES.ValueType(actualType)
-          ES.String(", but this only works with records and tuples") ]
+          ES.String("; only records and tuples have fields") ]
       | FieldAccessTupleIndexOutOfRange(fieldName, tupleLength) ->
         [ ES.String($"Tried to access element .{fieldName} of a tuple with ")
           ES.Int64(tupleLength)
@@ -510,12 +496,11 @@ module RuntimeError =
     | Enum(err) ->
       match err with
       | ConstructionWrongNumberOfFields(typeName, caseName, expectedFieldCount, actualFieldCount) ->
-        [ ES.String("Expected ")
-          ES.Count(expectedFieldCount, ES.String("field"), ES.String("fields"))
-          ES.String(" in ")
-          ES.TypeName(typeName)
+        [ ES.TypeName(typeName)
           ES.String(".")
-          ES.FieldName(caseName)
+          ES.InlineFieldName(caseName)
+          ES.String(" expects ")
+          ES.Count(expectedFieldCount, ES.String("field"), ES.String("fields"))
           ES.String(", but got ")
           ES.Int64(actualFieldCount) ]
       | ConstructionCaseNotFound(typeName, caseName) ->
@@ -538,10 +523,16 @@ module RuntimeError =
           ES.String(")") ]
     | Unwrap(err) ->
       match err with
-      | GotNone -> [ ES.String("Cannot unwrap None") ]
-      | GotError(err) -> [ ES.String("Cannot unwrap Error: "), ES.FullValue(err) ]
+      | GotNone ->
+        [ ES.String("Cannot unwrap None. Handle it with `match`, or give a default with ")
+          ES.String("`Stdlib.Option.withDefault`") ]
+      | GotError(err) ->
+        [ ES.String("Cannot unwrap Error: ")
+          ES.FullValue(err)
+          ES.String(
+            ". Handle it with `match`, or give a default with `Stdlib.Result.withDefault`") ]
       | NonOptionOrResult(actual) ->
-        [ ES.String("Can only unwrap Options and Results, yet got "), ES.FullValue(actual) ]
+        [ ES.String("Only an Option or a Result can be unwrapped, but got "), ES.FullValue(actual) ]
       | UnwrapContainerMismatch(actual) ->
         let (got, returns, convert) =
           match actual with

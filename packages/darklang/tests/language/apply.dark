@@ -217,7 +217,7 @@ module TypedFnValues =
 module InvalidFnCalls =
   test missingFunctionRaises =
     functionWhichDoesntExist(6)
-    => raises "There is no variable named: functionWhichDoesntExist"
+    => raises "There is no variable named `functionWhichDoesntExist`"
 
 
   // errors around type args. Calling with 0 type args is allowed —

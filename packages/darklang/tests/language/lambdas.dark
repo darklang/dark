@@ -120,7 +120,7 @@ test tuplePatternArityRaises =
   let triplets = [ (1, "one", true), (2, "two", false) ]
   let transformer = fun((num, str)) -> $"{Stdlib.display(num)}:{str}"
   Stdlib.List.map(triplets, transformer)
-  => raises "Could not deconstruct value (1, \"one\", true) into pattern (num, str)"
+  => raises "(1, \"one\", true) does not match the pattern (num, str)"
 
 
 test dictMapPatterns =

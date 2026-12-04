@@ -254,7 +254,7 @@ let performInputAction(state: State, inp: InputState): Step =
 
         // Say which path ran when it was not the one you asked for. Falling back to `eval` is what makes
         // `: 1 + 2` work, but when the first word was MEANT as a command the fallback's error answers a
-        // question you did not ask -- you typed `zzqqxx` and got "There is no variable named: zzqqxx",
+        // question you did not ask -- you typed `zzqqxx` and got "There is no variable named `zzqqxx`",
         // which explains the mechanism rather than the mistake.
         let shown =
           if isKnown then
