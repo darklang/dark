@@ -226,6 +226,7 @@ let main (args : string array) : int =
         Tests.ReferenceNames.tests
         Tests.TestBaseline.tests
         Tests.LayerStores.tests
+        Tests.OpSync.tests
         Tests.Stream.tests
         Tests.Permissions.tests
         Tests.PackagePermissions.tests
