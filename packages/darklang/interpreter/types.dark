@@ -89,6 +89,69 @@ let substitute(
     | _ -> t
 
 
+/// The type <param v> shows, with a record's or enum's type args read from its fields where a
+/// field is typed by one directly: `Some(3)` is an `Option<Int64>`, `None` an `Option<_>`.
+let valueType(ctx: Ctx, v: Dval): LanguageTools.RuntimeTypes.ValueType =
+  match v with
+  | DList(items) ->
+    let item =
+      match items with
+      | [first, ...] -> valueType(ctx, first)
+      | [] -> LanguageTools.RuntimeTypes.ValueType.Unknown
+
+    Convert.known(LanguageTools.RuntimeTypes.KnownType.KTList(item))
+  | DTuple(a, b, rest) ->
+    Convert.known(
+      LanguageTools.RuntimeTypes.KnownType.KTTuple(
+        valueType(ctx, a),
+        valueType(ctx, b),
+        Stdlib.List.map(rest, fun x -> valueType(ctx, x))))
+  | DRecord(t, fields) ->
+    customType(ctx, t, fun name -> Stdlib.Dict.get(fields, name), "")
+  | DEnum(t, caseName, fields) ->
+    customType(
+      ctx,
+      t,
+      fun name ->
+        Stdlib.Int64.parse(name)
+        |> Stdlib.Result.toOption
+        |> Stdlib.Option.andThen(fun i -> Stdlib.List.getAt(fields, i)),
+      caseName)
+  | _ -> Convert.valueType(v)
+
+
+/// Type <param t> with each type param read from the field <param field> finds, if one is typed
+/// by it directly; enum fields are found by index in case <param caseName>.
+let customType(
+  ctx: Ctx,
+  t: String,
+  field: String -> Option<Dval>,
+  caseName: String)
+  : LanguageTools.RuntimeTypes.ValueType =
+  let args =
+    match Stdlib.Dict.get(ctx.names.types, t) with
+    | Some(decl) ->
+      let typed =
+        match decl.declaration.definition with
+        | Record(fields) -> Stdlib.List.map(fields, fun f -> (f.name, f.typ))
+        | Enum(cases) ->
+          match Stdlib.List.findFirst(cases, fun c -> c.name == caseName) with
+          | Some(c) -> Stdlib.List.indexedMap(c.fields, fun(i, f) -> ($"{i}", f.typ))
+          | None -> []
+        | Alias(_) -> []
+
+      Stdlib.List.map(decl.declaration.typeParams, fun p ->
+        match Stdlib.List.findFirst(typed, fun((_, ft)) -> ft == LanguageTools.ProgramTypes.TypeReference.TVariable(p)) with
+        | Some((name, _)) ->
+          match field(name) with
+          | Some(x) -> valueType(ctx, x)
+          | None -> LanguageTools.RuntimeTypes.ValueType.Unknown
+        | None -> LanguageTools.RuntimeTypes.ValueType.Unknown)
+    | None -> []
+
+  Convert.known(LanguageTools.RuntimeTypes.KnownType.KTCustomType(Convert.typeName(t), args))
+
+
 /// <param t> with every alias in it followed, as F# names a type in an error.
 let unaliased(ctx: Ctx, t: LanguageTools.ProgramTypes.TypeReference)
   : LanguageTools.ProgramTypes.TypeReference =

@@ -922,13 +922,13 @@ let list(name: String): Builtin =
          Ok(Dval.DList(Stdlib.List.append(xs, v)))
        | _ -> bad(name, args))
   | "listFlatten" ->
-    (fun(_ctx, args) ->
+    (fun(ctx, args) ->
        match args with
        | A1(DList(xss)) ->
          match listsOf(xss, []) with
          | Some(lists) ->
            let flat = Stdlib.List.flatten(lists)
-           (Eval.sameShapes(flat))?
+           (Eval.sameShapes(ctx, flat))?
            Ok(Dval.DList(flat))
          | None -> bad(name, args)
        | _ -> bad(name, args))
