@@ -268,7 +268,7 @@ let updateFieldMismatch(field: String, expected: TypeRef, v: Dval): E =
   LanguageTools.RuntimeTypes.RuntimeError.Error.Record(
     LanguageTools.RuntimeTypes.RuntimeError.Records.Error.UpdateFieldOfWrongType(
       field,
-      None,
+      Convert.declaredRef(expected),
       Convert.declaredType(expected),
       vt(v),
       rt(v)))
@@ -307,7 +307,7 @@ let fieldTypeMismatch(_t: String, field: String, expected: TypeRef, v: Dval): E 
   LanguageTools.RuntimeTypes.RuntimeError.Error.Record(
     LanguageTools.RuntimeTypes.RuntimeError.Records.Error.CreationFieldOfWrongType(
       field,
-      None,
+      Convert.declaredRef(expected),
       Convert.declaredType(expected),
       vt(v),
       rt(v)))
@@ -319,7 +319,7 @@ let enumFieldMismatch(caseName: String, index: Int64, expected: TypeRef, v: Dval
     LanguageTools.RuntimeTypes.RuntimeError.Enums.Error.ConstructionFieldOfWrongType(
       caseName,
       index,
-      None,
+      Convert.declaredRef(expected),
       Convert.declaredType(expected),
       vt(v),
       rt(v)))
@@ -332,13 +332,14 @@ let notARecordType(t: String): E =
 
 
 let argTypeMismatch(fn: String, index: Int64, param: String, expected: TypeRef, v: Dval): E =
-  argNotA(fn, index, param, Convert.declaredType(expected), vt(v), v)
+  argNotA(fn, index, param, Convert.declaredRef(expected), Convert.declaredType(expected), vt(v), v)
 
 
 let argNotA(
   fn: String,
   index: Int64,
   param: String,
+  declared: Option<LanguageTools.RuntimeTypes.TypeReference>,
   expected: LanguageTools.RuntimeTypes.ValueType,
   actual: LanguageTools.RuntimeTypes.ValueType,
   v: Dval)
@@ -348,7 +349,7 @@ let argNotA(
       Convert.fnName(fn),
       index,
       param,
-      None,
+      declared,
       expected,
       actual,
       rt(v)))
@@ -358,7 +359,7 @@ let returnTypeMismatch(fn: String, expected: TypeRef, v: Dval): E =
   LanguageTools.RuntimeTypes.RuntimeError.Error.Apply(
     LanguageTools.RuntimeTypes.RuntimeError.Applications.Error.FnResultNotExpectedType(
       Convert.fnName(fn),
-      None,
+      Convert.declaredRef(expected),
       Convert.declaredType(expected),
       vt(v),
       rt(v)))

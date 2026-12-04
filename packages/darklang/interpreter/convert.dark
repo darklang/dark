@@ -194,6 +194,57 @@ let valueType(v: Dval): LanguageTools.RuntimeTypes.ValueType =
       LanguageTools.RuntimeTypes.KnownType.KTFn([], LanguageTools.RuntimeTypes.ValueType.Unknown))
 
 
+/// <param t> as written, for an error to name a type the way its signature does (two types with
+/// one hash have two names). None where darkc's copy of the runtime types can't hold it.
+let declaredRef(t: TypeRef): Option<LanguageTools.RuntimeTypes.TypeReference> =
+  let all(ts: List<TypeRef>): Option<List<LanguageTools.RuntimeTypes.TypeReference>> =
+    let ys = Stdlib.List.filterMap(ts, fun x -> declaredRef(x))
+    if Stdlib.List.length(ys) == Stdlib.List.length(ts) then Some(ys) else None
+
+  match t with
+  | TUnit -> Some(LanguageTools.RuntimeTypes.TypeReference.TUnit)
+  | TBool -> Some(LanguageTools.RuntimeTypes.TypeReference.TBool)
+  | TInt8 -> Some(LanguageTools.RuntimeTypes.TypeReference.TInt8)
+  | TUInt8 -> Some(LanguageTools.RuntimeTypes.TypeReference.TUInt8)
+  | TInt16 -> Some(LanguageTools.RuntimeTypes.TypeReference.TInt16)
+  | TUInt16 -> Some(LanguageTools.RuntimeTypes.TypeReference.TUInt16)
+  | TInt32 -> Some(LanguageTools.RuntimeTypes.TypeReference.TInt32)
+  | TUInt32 -> Some(LanguageTools.RuntimeTypes.TypeReference.TUInt32)
+  | TInt64 -> Some(LanguageTools.RuntimeTypes.TypeReference.TInt64)
+  | TUInt64 -> Some(LanguageTools.RuntimeTypes.TypeReference.TUInt64)
+  | TInt128 -> Some(LanguageTools.RuntimeTypes.TypeReference.TInt128)
+  | TUInt128 -> Some(LanguageTools.RuntimeTypes.TypeReference.TUInt128)
+  | TBigInt -> Some(LanguageTools.RuntimeTypes.TypeReference.TBigInt)
+  | TFloat64 -> Some(LanguageTools.RuntimeTypes.TypeReference.TFloat64)
+  | TChar -> Some(LanguageTools.RuntimeTypes.TypeReference.TChar)
+  | TString -> Some(LanguageTools.RuntimeTypes.TypeReference.TString)
+  | TDateTime -> Some(LanguageTools.RuntimeTypes.TypeReference.TDateTime)
+  | TUuid -> Some(LanguageTools.RuntimeTypes.TypeReference.TUuid)
+  | TVariable(name) -> Some(LanguageTools.RuntimeTypes.TypeReference.TVariable(name))
+  | TList(x) -> declaredRef(x) |> Stdlib.Option.map(fun y -> LanguageTools.RuntimeTypes.TypeReference.TList(y))
+  | TDict(k, x) ->
+    match declaredRef(k), declaredRef(x) with
+    | Some(a), Some(b) -> Some(LanguageTools.RuntimeTypes.TypeReference.TDict(a, b))
+    | _ -> None
+  | TTuple(a, b, rest) ->
+    match declaredRef(a), declaredRef(b), all(rest) with
+    | Some(x), Some(y), Some(zs) -> Some(LanguageTools.RuntimeTypes.TypeReference.TTuple(x, y, zs))
+    | _ -> None
+  | TCustomType(name, args) ->
+    match name.resolved, all(args) with
+    | Ok(r), Some(ys) ->
+      match r.name with
+      | Package(h) ->
+        Some(
+          LanguageTools.RuntimeTypes.TypeReference.TCustomType(
+            LanguageTools.RuntimeTypes.NameResolution
+              { originalName = name.originalName
+                resolved = Ok(typeName(Lower.hashOf(h))) },
+            ys))
+    | _ -> None
+  | _ -> None
+
+
 /// The value type a declared type <param t> stands for; a type variable is unknown.
 let declaredType(t: TypeRef): LanguageTools.RuntimeTypes.ValueType =
   match t with
