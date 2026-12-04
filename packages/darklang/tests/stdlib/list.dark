@@ -1318,3 +1318,74 @@ test shuffleReachesEveryOrder =
       Stdlib.List.shuffle([ [], [ 1 ] ])
       |> Stdlib.List.length
       |> Stdlib.Test.equal(2) ])
+
+
+// uniqueBy was written in Dark before it became a builtin. This test runs the builtin and the
+// old Dark version over the same lists and asks for the same answers and the same number of
+// calls to the fn it takes.
+let nextSeed(seed: Int64): Int64 =
+  (seed * 1103515245 + 12345) % 2147483648
+
+
+/// <param n> lists of 0 to 30 numbers from 0 to 19, so values repeat.
+let lists(n: Int64): List<List<Int64>> =
+  let (rows, _) = Stdlib.List.fold(
+    Stdlib.List.range(1, n),
+    ([], 7),
+    fun((acc, seed), _) ->
+      let len = seed % 31
+      let (items, after) =
+        Stdlib.List.fold(
+          Stdlib.List.range(1, len),
+          ([], nextSeed(seed)),
+          fun((xs, s), _) ->
+            (Stdlib.List.prepend(xs, s / 11 % 20), nextSeed(s)))
+
+      (Stdlib.List.prepend(acc, items), after))
+
+  rows
+
+
+/// The rows where <param new> and <param old> disagree, with what each said.
+let disagreements(
+  rows: List<'a>,
+  new: 'a -> 'b,
+  old: 'a -> 'b)
+  : List<('a * 'b * 'b)> =
+  Stdlib.List.filterMap(rows, fun row ->
+    let n = new(row)
+    let o = old(row)
+    if n == o then None else Some((row, n, o)))
+
+
+/// How many times <param f> counts, and what it returns.
+let counted(f: Unit -> 'a): (Int64 * 'a) =
+  let before = Stdlib.Test.counterValue()
+  let result = f()
+  (Stdlib.Test.counterValue() - before, result)
+
+
+let oldUniqueBy(list: List<'a>, fn: 'a -> 'b): List<'a> =
+  list
+  |> Stdlib.List.fold(([], Dict {}), fun((unique, seen), value) ->
+    let uniqueValue = fn(value)
+    if Stdlib.Dict.containsKey(seen, uniqueValue) then
+      (unique, seen)
+    else
+      (
+        Stdlib.List.prepend(unique, value),
+        Stdlib.Dict.set(seen, uniqueValue, true)))
+  |> (fun((uniqueValues, _)) -> uniqueValues |> Stdlib.List.reverse)
+
+
+test uniqueByMatchesItsDarkVersion =
+  disagreements(
+    lists(120),
+    (fun l ->
+       counted(fun () ->
+         Stdlib.List.uniqueBy(l, fun x ->
+           Stdlib.Test.incrementCounter(x % 7)))),
+    fun l ->
+      counted(fun () ->
+        oldUniqueBy(l, fun x -> Stdlib.Test.incrementCounter(x % 7))))
+  |> Stdlib.Test.equal([])
