@@ -1254,6 +1254,25 @@ let asRT(ctx: Ctx, v: Dval): Dval =
   | DLambda(_) -> Dval.DEnum(h, "DApplicable", [ Dval.DUnit ])
   | DFn(_) -> Dval.DEnum(h, "DApplicable", [ Dval.DUnit ])
   | DBytes(_) -> Dval.DEnum(h, "DBytes", [ v ])
+  | DDict(entries) ->
+    let keyType =
+      match Stdlib.Dict.values(entries) with
+      | [(k, _), ...] -> Types.named(k)
+      | [] -> ""
+
+    if keyType == "" then
+      Dval.DEnum(h, "DUnit", [])
+    else
+      let known =
+        Dval.DEnum(
+          Eval.namedType(ctx, "Darklang.LanguageTools.RuntimeTypes.ValueType"),
+          "Known",
+          [ Dval.DEnum(
+              Eval.namedType(ctx, "Darklang.LanguageTools.RuntimeTypes.KnownType"),
+              "KT" + keyType,
+              []) ])
+
+      Dval.DEnum(h, "DDict", [ known, known, Dval.DDict(Dict {}) ])
   | _ -> Dval.DEnum(h, "DUnit", [])
 
 

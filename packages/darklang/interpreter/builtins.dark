@@ -518,13 +518,61 @@ let cannotSort(v: Dval): Result<'a, Stop> =
   Eval.raise(Fail.cannotSort(v))
 
 
+let hasUnordered(v: Dval): Bool =
+  match v with
+  | DTuple(a, b, rest) -> Stdlib.List.any([ a, b, ...rest ], fun x -> hasUnordered(x))
+  | DList(xs) -> Stdlib.List.any(xs, fun x -> hasUnordered(x))
+  | DEnum(_, _, fields) -> Stdlib.List.any(fields, fun x -> hasUnordered(x))
+  | _ -> unordered(v)
+
+
+/// The value with no order that comparing <param a> with <param b> gets to, if any.
+let reaches(a: Dval, b: Dval): Option<Dval> =
+  if unordered(a) then
+    Some(a)
+  else
+    match a, b with
+    | DTuple(x1, y1, r1), DTuple(x2, y2, r2) -> firstReached([ x1, y1, ...r1 ], [ x2, y2, ...r2 ])
+    | DList(xs), DList(ys) -> firstReached(xs, ys)
+    | DEnum(_, c1, f1), DEnum(_, c2, f2) -> if c1 == c2 then firstReached(f1, f2) else None
+    | _ -> None
+
+
+let firstReached(xs: List<Dval>, ys: List<Dval>): Option<Dval> =
+  match xs, ys with
+  | [x, ...xr], [y, ...yr] ->
+    match reaches(x, y) with
+    | Some(v) -> Some(v)
+    | None -> if compare(x, y) == 0 then firstReached(xr, yr) else None
+  | _ -> None
+
+
+/// In sorted <param items>, the first value with no order that a neighbour comparison reaches.
+let tieOnUnordered(items: List<Dval>): Option<Dval> =
+  match items with
+  | [a, b, ...rest] ->
+    match reaches(a, b) with
+    | Some(v) -> Some(v)
+    | None -> tieOnUnordered([ b, ...rest ])
+  | _ -> None
+
+
 let sortValues(items: List<Dval>): Result<List<Dval>, Stop> =
   match intRuns(items, Runs.RNil) with
   | Some(runs) -> Ok(intsToList(sortRuns(true, runs), []))
   | None ->
     match Stdlib.List.findFirst(items, fun x -> unordered(x)) with
     | Some(v) -> cannotSort(v)
-    | None -> Ok(sortDvals(items, fun(a, b) -> compare(a, b)))
+    | None ->
+      let sorted = sortDvals(items, fun(a, b) -> compare(a, b))
+      let tie =
+        match items with
+        | [first, ...] -> if hasUnordered(first) then tieOnUnordered(sorted) else None
+        | [] -> None
+
+      match tie with
+      | Some(v) -> cannotSort(v)
+      | None -> Ok(sorted)
 
 
 /// <param items> in order: a record or enum type's own `Compare` orders them as `<` does (the
