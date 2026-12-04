@@ -425,8 +425,22 @@ let executable(
                   stderr = compiled.stderr + line }))))
 
 
+/// Why `dark eval` would refuse to parse <param expr>, if it would. darkc's own parser takes
+/// more (`7L`, `f a b`), so `--run` asks this first.
+let parseRefusal(expr: String): Option<String> =
+  match LanguageTools.Parser.Parse.initialParse(expr) with
+  | Ok(_) -> None
+  | Error(e) -> Some(LanguageTools.Parser.Parse.ParseError.toString(e))
+
+
 /// Compile <param expr>, unless a build of it is kept and nothing it read has changed, and run it.
 let runExpression(expr: String, verbosity: Int64): Result<Stdlib.Cli.Process.Output, String> =
+  match parseRefusal(expr) with
+  | Some(message) -> Error(message)
+  | None -> compileAndRun(expr, verbosity)
+
+
+let compileAndRun(expr: String, verbosity: Int64): Result<Stdlib.Cli.Process.Output, String> =
   Compiler.Builds.keepExpression(expr, fun target ->
     withServer(
       Compiler.Darkc.Job.Expression(expr, target, Compiler.Builds.recordPath(expr)),
