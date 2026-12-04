@@ -17,62 +17,35 @@ iterating.
 
 ## Asking what one thing costs
 
-Before reaching for any of the tools below: `Darklang.LanguageTools.Perf.measure` takes a thunk and
-gives back allocation, time and the interpreter's counters, with whatever the thunk returned.
+Measure from outside the process: Dark code never reads the interpreter's counters, so the same
+code measures the same interpreted and compiled. Put the work in a fn and read its row in
+`dark profile` (below), or, for allocation and instructions per iteration, add a row to the probe
+closest to it in `workloads/probes/` (or a new probe) and run
 
-    let harness = Perf.floor()
-    let (raw, answer) = Perf.measure(fun () -> Stdlib.List.map(input, inc))
-    Perf.render(Perf.minus(raw, harness))
+    scripts/perf/probe scripts/perf/workloads/probes/costs.dark
 
-`floor` is what `measure` costs when the thunk does nothing; subtract it or small readings are
-mostly harness. One primitive on purpose: a function against its replacement, one function across
-five input sizes, a survey of twenty builtins, are all loops over it, which is cheaper than
-curating input sets per function.
+which runs each row at 0 and at N iterations under `dark profile` and takes the difference, so
+parsing and warm-up cancel. Every reading carries the build that produced it, its mode (`debug`,
+`release-r2r`, `release-aot`) and its commit, because the same workload has three different right
+answers. `gate`, `suite` and `probe` print that pair for the binary they ran, and `suite --record`
+stores it.
 
-From the command line, `dark eval --stats <expr>` and `dark run --stats <file>` print the same
-block on stderr, after whatever the expression or script printed. Note what they measure: evaluating an
-expression or running a script parses and resolves it too, and for anything small that is most of
-the allocation, while the instruction count is execution only. Inside a script, `Perf.measure`
-brackets the work alone. Neither counts process startup, which `gate` measures on its own and takes
-off its workload's number (see below).
-
-To compare two pieces of Dark, `Perf.ab(a, b, rounds)` alternates them so drift lands on both
-sides, takes the harness off each reading and keeps the lowest of each field per side:
-
-    let (old, new) = Perf.ab(fun () -> oldWay(input), fun () -> newWay(input), 5)
-    Perf.render(old)
-    Perf.render(new)
-
-Every measurement carries the build that produced it, its mode (`debug`, `release-r2r`,
-`release-aot`) and its commit, because the same workload has three different right answers. `gate`
-and `suite` print the same pair for the binary they ran, and `suite --record` stores it.
+Inside a script, `Darklang.LanguageTools.Perf.measure(runs, f)` times a thunk by the monotonic
+clock and reports the median run; `dark eval --stats` and `dark run --stats` print the same
+reading for the whole expression or script.
 
 ## What the interpreter counts
 
-`InterpreterStats.get ()` returns all of it as one JSON object; `Perf.measure` and `--stats` read
-the first few fields. Counting starts at the first `InterpreterStats.reset ()` (which `measure`
-does), and the per-fn and per-builtin timing only after `InterpreterStats.enableDetailedTiming
-true`, because a clock read can cost more than the call it times.
-
-| Field | What it is |
-| --- | --- |
-| `instructions` | VM instructions executed. Exact for a fixed workload, unlike allocation. |
-| `builtinCalls`, `packageCalls` | Calls into F# builtins and into package fns. |
-| `framePushes` | Call frames pushed: one per package fn or lambda application. |
-| `traitDispatches`, `traitDispatchMisses` | Trait calls resolved at run time, and how many of those missed the cache. |
-| `buildMode`, `buildHash` | Which build: mode and commit (`dev` for a Debug CLI not run through `scripts/run-cli`). |
-| `statSets` | 0: the counters are the whole process. Positive: they are the calling VM's share (see below). |
-| `byOpcode` | Per opcode, bytes allocated and count. |
-| `byStage` | Per region of the Apply path, bytes and count. Read the fine-grained stages; the three `*.total` ones bracket nested execution and can exceed what the process allocated. |
-| `builtinTiming`, `packageFnTiming` | With detailed timing on: nanoseconds and calls, per builtin by name and per package fn by hash. `fnprofile` turns the second into a ranked table with names. |
-
-With telemetry off, every VM shares one counter set and a read sees everything. With
-`DARK_TELEMETRY=1`, each VM gets its own, a read sees one VM's share (`statSets` says so), and the
-process total is in the exit dump in `logs/telemetry.jsonl` (under `rundir/` for the dev CLI,
-`~/.darklang/` for a published one), which `view-telemetry.py` reads. So the more instrumented mode
-tells you less from inside the script. That dump also has what `get` leaves out: allocation and
-calls per builtin by name (`builtinAlloc.*`), register slots allocated, type-symbol-table sizes, and
-the per-opcode totals across every VM.
+Instructions, builtin and package calls, frame pushes, and with per-call timing on (which only
+`dark profile` turns on), time and calls per builtin and per package fn. `dark profile` writes
+them per slice. With `DARK_TELEMETRY=1` every VM counts too, and the exit dump in
+`logs/telemetry.jsonl` (under `rundir/` for the dev CLI, `~/.darklang/` for a published one)
+totals them: `vm.stats` has instructions, builtin and package calls, frame pushes, trait
+dispatches and misses, register slots allocated and type-symbol-table sizes; `opcode.*` has bytes
+and count per opcode; `builtinAlloc.*` allocation and calls per builtin by name; `applyStage.*`
+bytes per region of the Apply path (read the fine-grained stages; the three `*.total` ones bracket
+nested execution and can exceed what the process allocated); `gc.stats` the bytes the process
+allocated and its collections. `view-telemetry.py` reads it.
 
 ## Where the time went: `dark profile`
 

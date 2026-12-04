@@ -1,10 +1,9 @@
 /// Processes, as Dark sees them: the table `dark ps` renders, and spawn, await and cancel over
 /// the scheduler.
 ///
-/// Beside Instrumentation for the same reason that sits beside Reflection: these report on the
-/// system executing the code. Everything here is a copy taken on the scheduler thread through
-/// `Scheduler.Snapshot`; nothing hands Dark a reference into a running VM. Rendering is Dark's
-/// (`cli/ps.dark`).
+/// Beside Reflection for the same reason: these report on the system executing the code.
+/// Everything here is a copy taken on the scheduler thread through `Scheduler.Snapshot`; nothing
+/// hands Dark a reference into a running VM. Rendering is Dark's (`cli/ps.dark`).
 module Builtins.Language.Libs.Exec
 
 open Prelude

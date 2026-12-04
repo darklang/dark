@@ -284,7 +284,7 @@ test splitArgumentsLikeTheHost =
       |> Stdlib.Test.equal(([], [ "–v", "s.dark" ])) ])
 
 
-/// `run --stats` and `eval --stats` report what the run cost on stderr, so stdout carries only
+/// `run --stats` and `eval --stats` say how long the run took on stderr, so stdout carries only
 /// what the script printed or the value. After the path, `--stats` is the script's argument like
 /// any other flag, and reports nothing.
 test statsReportTheCostOnStderr = Instance.withInstance(fun i ->
@@ -305,13 +305,11 @@ test statsReportTheCostOnStderr = Instance.withInstance(fun i ->
   Stdlib.Test.all(
     [ Instance.exitedWith(code, 0, "run --stats succeeds")
       Instance.says(out, "SCRIPT_RAN", "the script still runs")
-      Instance.doesNotSay(out, "allocated ", "stdout is the script's alone")
-      Instance.says(err, "build ", "the build the numbers came from")
-      Instance.says(err, "allocated ", "the allocation")
-      Instance.says(err, "instructions ", "the interpreter's counters")
+      Instance.doesNotSay(out, "time ", "stdout is the script's alone")
+      Instance.says(err, " ms", "the time")
       Instance.exitedWith(evalCode, 0, "eval --stats succeeds")
       Stdlib.String.trim(value) |> Stdlib.Test.equal("3")
-      Instance.says(evalErr, "allocated ", "eval reports on stderr")
+      Instance.says(evalErr, " ms", "eval reports on stderr")
       Instance.exitedWith(
         afterCode,
         0,
@@ -320,7 +318,7 @@ test statsReportTheCostOnStderr = Instance.withInstance(fun i ->
       Instance.says(after, "--stats", "the script received it")
       Instance.doesNotSay(
         after + afterErr,
-        "allocated ",
+        "time ",
         "and nothing was measured") ]))
 
 
