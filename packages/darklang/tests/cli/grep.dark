@@ -1,0 +1,34 @@
+module Darklang.Cli.Tests.Grep
+
+// `dark grep` searches the printed source of live items, under a module when given one.
+
+test grepScopesToAModule =
+  let names =
+    Cli.Packages.Grep.itemsUnder(
+      SCM.Branch.mainBranchId,
+      [ "Darklang", "Cli", "Packages", "Grep" ])
+    |> Stdlib.List.map(fun((loc, _)) -> loc.name)
+
+  (
+    Stdlib.List.contains(names, "matchingLines"),
+    Stdlib.List.contains(names, "map"))
+  |> Stdlib.Test.equal((true, false))
+
+
+test grepFindsTheLineInAnItemsSource =
+  let hits =
+    Cli.Packages.Grep.itemsUnder(
+      SCM.Branch.mainBranchId,
+      [ "Darklang", "Cli", "Packages", "Grep" ])
+    |> Stdlib.List.filter(fun((loc, _)) -> loc.name == "matchingLines")
+    |> Stdlib.List.map(fun((loc, reference)) ->
+      match Cli.Packages.Grep.sourceOf(
+              SCM.Branch.mainBranchId,
+              loc,
+              reference) with
+      | Ok(source) -> Cli.Packages.Grep.matchingLines(source, "String.contains")
+      | Error(_) -> [])
+    |> Stdlib.List.flatten
+    |> Stdlib.List.map(fun((n, _)) -> n)
+
+  hits |> Stdlib.Test.equal([ 5 ])

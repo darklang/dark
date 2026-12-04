@@ -442,6 +442,7 @@ let knownGood(
     ("view", [ fnName ])
     ("tree", [ "Darklang.Stdlib", "--depth", "1" ])
     ("search", [ "mergeFavoring" ])
+    ("grep", [ "withDefault", "Darklang.Stdlib.Option" ])
     ("deps", [ fnName ])
     ("hash", [ fnName ])
     ("status", [ "--json" ])

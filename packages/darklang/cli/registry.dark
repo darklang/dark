@@ -155,6 +155,8 @@ module Registry =
 
   let acceptsRename(): Accepts.Accepts = Accepts.between(2, 2, [])
 
+  let acceptsGrep(): Accepts.Accepts = Accepts.between(2, 2, [])
+
   let acceptsHash(): Accepts.Accepts = Accepts.between(1, 1, [ "--long", "--full" ])
 
   let acceptsStatus(): Accepts.Accepts = Accepts.flagsOnly([ "--json" ])
@@ -597,6 +599,15 @@ module Registry =
         Packages.Search.execute,
         Packages.Search.help,
         Packages.Search.complete)
+
+      (
+        "grep",
+        "Search the source of what is live (`search` looks at names)",
+        [],
+        acceptsGrep,
+        Packages.Grep.execute,
+        Packages.Grep.help,
+        Packages.Grep.complete)
 
       (
         "typecheck",
@@ -1178,6 +1189,7 @@ module Registry =
           "tree"
           "back"
           "search"
+          "grep"
           "typecheck"
           "test"
           "find-values"
