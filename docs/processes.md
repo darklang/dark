@@ -1211,7 +1211,7 @@ Where live meets the scheduler, for whoever changes one side and has to walk the
 `Stdlib.Host.await` and its `EventSpec`/`Event` types (`stdlib/hostAwait.dark`), the host
 loop in `cli/liveview/host.dark` and the workbench loop in `cli/loop.dark`; the store version
 source `HostEvents.sources.storeVersion`, installed from `Cli/Cli.fs` over
-`LibDB.Sqlite.DataVersion`; `Scheduler.SpawnApply` and `AwaitWithin` in `HttpServer.fs`; the
+`LibDB.Caching.storeVersion`; `Scheduler.SpawnApply` and `AwaitWithin` in `HttpServer.fs`; the
 test harness's `loopDriver`/`stepOn`/`pushKey`/`pushTick` over `Scheduler.PushEvent`;
 `cli/ps.dark` and the workbench's Processes pane over `Exec.list`/`inspect`/`cancel`; live
 values (`noteValue` and `storeExprResult` in `Interpreter.fs`, `DebugSymbols` in

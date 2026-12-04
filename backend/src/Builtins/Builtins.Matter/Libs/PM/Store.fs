@@ -234,7 +234,8 @@ let fns () : List<BuiltInFn> =
     // The store-change signal for a process that stays up (a TUI, `serve`, a daemon). See
     // `LibDB.Sqlite.DataVersion`: a counter that moves when a commit lands through any other
     // connection, so a host loop can ask "anything new?" for the cost of one pragma instead of
-    // re-reading the log. Comparable only with an earlier answer from the same process.
+    // re-reading the log. Comparable only with an earlier answer from the same process. When it
+    // moved, the package caches are dropped before it answers (`LibDB.Caching.storeVersion`).
     { name = fn "storeVersion" 0
       typeParams = []
       parameters = [ Param.make "unit" TUnit "" ]
@@ -244,8 +245,7 @@ let fns () : List<BuiltInFn> =
         + "through another connection. Only \"same as before\" or \"moved\" means anything."
       fn =
         (function
-        | _, _, _, [| DUnit |] ->
-          (Dval.dint64 (int64 (LibDB.Sqlite.DataVersion.current ())))
+        | _, _, _, [| DUnit |] -> Dval.dint64 (LibDB.Caching.storeVersion ())
         | _ -> incorrectArgs ())
       previewable = Impure
       // `PackageRead`, like every other question about the package store.
