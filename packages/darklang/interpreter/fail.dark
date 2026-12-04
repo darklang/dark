@@ -161,12 +161,24 @@ let missingImpl(trait_: String, v: Dval): E =
       vt(v)))
 
 
-let noImpl(trait_: String, _method: String): E =
+/// A trait method called with no arg to read the self type from.
+let noImpl(trait_: String, method_: String): E =
   LanguageTools.RuntimeTypes.RuntimeError.Error.Trait(
-    LanguageTools.RuntimeTypes.RuntimeError.Traits.Error.MissingImpl(
+    LanguageTools.RuntimeTypes.RuntimeError.Traits.Error.SelfTypeUnknown(
       LanguageTools.RuntimeTypes.FQTraitName.FQTraitName.Package(
         LanguageTools.RuntimeTypes.Hash.Hash(trait_)),
-      LanguageTools.RuntimeTypes.ValueType.Unknown))
+      method_))
+
+
+/// `v.m` where several traits have a method `m` for <param v>'s type.
+let methodAmbiguous(method_: String, v: Dval, traits: List<String>): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Trait(
+    LanguageTools.RuntimeTypes.RuntimeError.Traits.Error.MethodAmbiguous(
+      method_,
+      vt(v),
+      Stdlib.List.map(traits, fun t ->
+        LanguageTools.RuntimeTypes.FQTraitName.FQTraitName.Package(
+          LanguageTools.RuntimeTypes.Hash.Hash(t)))))
 
 
 let badLiteral(text: String): E =
@@ -457,16 +469,33 @@ let typeArgsToLambda(): E =
 
 
 let fnArgCount(fn: String, expected: Int64, actual: Int64): E =
+  argCount(Convert.fnName(fn), expected, actual)
+
+
+/// The builtin <param name> called with <param actual> args.
+let builtinArgCount(name: String, expected: Int64, actual: Int64): E =
+  argCount(
+    LanguageTools.RuntimeTypes.FQFnName.FQFnName.Builtin(
+      LanguageTools.RuntimeTypes.FQFnName.Builtin { name = name, version = 0s32 }),
+    expected,
+    actual)
+
+
+let argCount(
+  fn: LanguageTools.RuntimeTypes.FQFnName.FQFnName,
+  expected: Int64,
+  actual: Int64)
+  : E =
   if actual < expected then
     LanguageTools.RuntimeTypes.RuntimeError.Error.Apply(
       LanguageTools.RuntimeTypes.RuntimeError.Applications.Error.TooFewArgsForFn(
-        Convert.fnName(fn),
+        fn,
         expected,
         actual))
   else
     LanguageTools.RuntimeTypes.RuntimeError.Error.Apply(
       LanguageTools.RuntimeTypes.RuntimeError.Applications.Error.TooManyArgsForFn(
-        Convert.fnName(fn),
+        fn,
         expected,
         actual))
 

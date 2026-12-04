@@ -163,14 +163,13 @@ let valueType(v: Dval): LanguageTools.RuntimeTypes.ValueType =
   | DUInt128(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTUInt128)
   | DBigInt(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTBigInt)
   | DFloat64(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTFloat64)
-  // darkc's copy of the runtime types has no Float32, Decimal or Bytes types
-  | DFloat32(_) -> LanguageTools.RuntimeTypes.ValueType.Unknown
-  | DDecimal(_) -> LanguageTools.RuntimeTypes.ValueType.Unknown
+  | DFloat32(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTFloat32)
+  | DDecimal(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTDecimal)
   | DChar(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTChar)
   | DString(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTString)
   | DDateTime(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTDateTime)
   | DUuid(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTUuid)
-  | DBytes(_) -> LanguageTools.RuntimeTypes.ValueType.Unknown
+  | DBytes(_) -> known(LanguageTools.RuntimeTypes.KnownType.KTBytes)
   | DTuple(a, b, rest) ->
     known(
       LanguageTools.RuntimeTypes.KnownType.KTTuple(
@@ -216,6 +215,9 @@ let declaredRef(t: TypeRef): Option<LanguageTools.RuntimeTypes.TypeReference> =
   | TUInt128 -> Some(LanguageTools.RuntimeTypes.TypeReference.TUInt128)
   | TBigInt -> Some(LanguageTools.RuntimeTypes.TypeReference.TBigInt)
   | TFloat64 -> Some(LanguageTools.RuntimeTypes.TypeReference.TFloat64)
+  | TFloat32 -> Some(LanguageTools.RuntimeTypes.TypeReference.TFloat32)
+  | TDecimal -> Some(LanguageTools.RuntimeTypes.TypeReference.TDecimal)
+  | TBytes -> Some(LanguageTools.RuntimeTypes.TypeReference.TBytes)
   | TChar -> Some(LanguageTools.RuntimeTypes.TypeReference.TChar)
   | TString -> Some(LanguageTools.RuntimeTypes.TypeReference.TString)
   | TDateTime -> Some(LanguageTools.RuntimeTypes.TypeReference.TDateTime)
@@ -262,13 +264,13 @@ let declaredType(t: TypeRef): LanguageTools.RuntimeTypes.ValueType =
   | TUInt128 -> known(LanguageTools.RuntimeTypes.KnownType.KTUInt128)
   | TBigInt -> known(LanguageTools.RuntimeTypes.KnownType.KTBigInt)
   | TFloat64 -> known(LanguageTools.RuntimeTypes.KnownType.KTFloat64)
-  | TFloat32 -> LanguageTools.RuntimeTypes.ValueType.Unknown
-  | TDecimal -> LanguageTools.RuntimeTypes.ValueType.Unknown
+  | TFloat32 -> known(LanguageTools.RuntimeTypes.KnownType.KTFloat32)
+  | TDecimal -> known(LanguageTools.RuntimeTypes.KnownType.KTDecimal)
   | TChar -> known(LanguageTools.RuntimeTypes.KnownType.KTChar)
   | TString -> known(LanguageTools.RuntimeTypes.KnownType.KTString)
   | TDateTime -> known(LanguageTools.RuntimeTypes.KnownType.KTDateTime)
   | TUuid -> known(LanguageTools.RuntimeTypes.KnownType.KTUuid)
-  | TBytes -> LanguageTools.RuntimeTypes.ValueType.Unknown
+  | TBytes -> known(LanguageTools.RuntimeTypes.KnownType.KTBytes)
   | TList(x) -> known(LanguageTools.RuntimeTypes.KnownType.KTList(declaredType(x)))
   | TDict(k, x) ->
     known(LanguageTools.RuntimeTypes.KnownType.KTDict(declaredType(k), declaredType(x)))
