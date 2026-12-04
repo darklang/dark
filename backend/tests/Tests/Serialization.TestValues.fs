@@ -135,7 +135,6 @@ module RuntimeTypes =
       RTE.BigInt RTE.BigInts.DivideByZeroError
       RTE.BigInt(RTE.BigInts.OutOfRange(RTE.BigInts.Port(0L, 65535L), dv))
       RTE.BigInt RTE.BigInts.NegativeExponent
-      RTE.BigInt RTE.BigInts.NegativeModulus
       RTE.BigInt RTE.BigInts.ZeroModulus
       RTE.DecimalOutOfRange
       RTE.String(RTE.Strings.NonStringInInterpolation(vt, dv))

@@ -312,8 +312,7 @@ module RuntimeError =
     | DecimalOutOfRange ->
       [ ES.String("Decimal result is out of range (larger than 79228162514264337593543950335)") ]
     | BigInt(NegativeExponent) -> [ ES.String("Cannot raise integer to a negative exponent") ]
-    | BigInt(NegativeModulus) -> [ ES.String("Cannot evaluate modulus against a negative number") ]
-    | BigInt(ZeroModulus) -> [ ES.String("Cannot evaluate modulus against 0") ]
+    | BigInt(ZeroModulus) -> [ ES.String("Cannot take the remainder of a division by 0") ]
     | String(NonStringInInterpolation(vt, dv)) ->
       [ ES.String("Expected String in string interpolation, got ")
         ES.IndefiniteArticle

@@ -18,8 +18,7 @@ val bitWidth = 8
 
 
 impl Modulo for UInt8 =
-  /// Returns the result of wrapping <param a> around so that {{0 <= res < b}}.
-  /// The modulus <param b> must be greater than 0.
+  /// The remainder after <param a> `/` <param b>. Raises when <param b> is {{0}}.
   let modulo(a: UInt8, b: UInt8): UInt8 =
     Builtin.modulo(a, b)
 
@@ -324,7 +323,12 @@ let checkedDivide(a: UInt8, b: UInt8): Result<UInt8, Math.DivisionError> =
   if b == 0 then Error(Math.DivisionError.DivisionByZero) else Ok(a / b)
 
 
-/// <param a> wrapped around so that {{0 <= res < b}}, or {{Error ZeroModulus}}
-/// where `%` raises
+/// <param a> wrapped around into {{0 <= res < b}}: the same as `%` on an unsigned type.
+/// Raises when <param b> is {{0}}; <fn UInt8.checkedMod> returns an Error instead.
+let mod(a: UInt8, b: UInt8): UInt8 =
+  a % b
+
+
+/// <fn UInt8.mod>, or {{Error ZeroModulus}} where it raises
 let checkedMod(a: UInt8, b: UInt8): Result<UInt8, Math.ModulusError> =
   if b == 0 then Error(Math.ModulusError.ZeroModulus) else Ok(a % b)

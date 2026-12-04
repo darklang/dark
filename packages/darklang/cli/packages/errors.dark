@@ -232,14 +232,14 @@ let closestNames(branchId: Uuid, originalName: List<String>): List<String> =
 
 
 /// The operator a function name stands for, as (its trait, the trait's method, how it is
-/// written), when the name is that method or a usual word for it: `mod` and `modulo` are `%`.
+/// written), when the name is that method or a usual word for it: `div` and `divide` are `/`.
 let operatorOfName(name: String): Option<(String * String * String)> =
   match Stdlib.String.toLowercase(name) with
   | "add" | "plus" -> Some(("Add", "add", "a + b"))
   | "sub" | "subtract" | "minus" -> Some(("Subtract", "subtract", "a - b"))
   | "mul" | "multiply" | "times" -> Some(("Multiply", "multiply", "a * b"))
   | "div" | "divide" -> Some(("Divide", "divide", "a / b"))
-  | "mod" | "modulo" -> Some(("Modulo", "modulo", "a % b"))
+  | "modulo" -> Some(("Modulo", "modulo", "a % b"))
   | "pow" | "power" -> Some(("Power", "power", "a ** b"))
   | "neg" | "negate" -> Some(("Negate", "negate", "-a"))
   | "shiftleft" -> Some(("ShiftLeft", "shiftLeft", "a << b"))
@@ -254,8 +254,8 @@ let operatorOfName(name: String): Option<(String * String * String)> =
 
 
 /// The operator an unresolved name was reaching for, written out (`a % b`), when its module is a
-/// type with that operator: `Stdlib.Int64.mod` is `%`, since `Int64` implements `Modulo`. A type
-/// without it gets nothing, so `Stdlib.String.mod` is not sent to `%`.
+/// type with that operator: `Stdlib.Int64.modulo` is `%`, since `Int64` implements `Modulo`. A
+/// type without it gets nothing, so `Stdlib.String.modulo` is not sent to `%`.
 let operatorSuggestion(branchId: Uuid, originalName: List<String>): Option<String> =
   match splitLast(originalName) with
   | None -> None

@@ -11,7 +11,8 @@
 /// What each one does on the fixed-width integers:
 /// - `+ - *` wrap around (`127y + 1y == -128y`).
 /// - `/` truncates toward zero and raises on a zero divisor. `MIN / -1` wraps back to `MIN`.
-/// - `%` is Euclidean: `0 <= a % b < b`. It raises on a zero modulus, and on a negative one.
+/// - `%` is the remainder that goes with `/`, so `a == a / b * b + a % b`: it takes the sign of
+///   `a` (`-5 % 2 == -1`, `5 % -2 == 1`). It raises on a zero divisor. `MIN % -1` is 0.
 /// - `**` wraps around. It raises on a negative exponent.
 /// - `<<` and `>>` take the count modulo the width, as .NET does; `>>` is arithmetic on the
 ///   signed types.
@@ -113,8 +114,6 @@ type Outcome =
 // The errors, each built once rather than on every raise.
 let divideByZero = Raises(RuntimeError.BigInt RuntimeError.BigInts.DivideByZeroError)
 let zeroModulus = Raises(RuntimeError.BigInt RuntimeError.BigInts.ZeroModulus)
-let negativeModulus =
-  Raises(RuntimeError.BigInt RuntimeError.BigInts.NegativeModulus)
 let negativeExponent =
   Raises(RuntimeError.BigInt RuntimeError.BigInts.NegativeExponent)
 let outOfRange (kind : RuntimeError.BigInts.OutOfRangeKind) (value : DarkBigInt) =
@@ -190,14 +189,8 @@ let inline binaryOn
   | GreaterThanOrEqualTo -> value (Dval.bool (x >= y))
   | Divide -> if y = zero then fail divideByZero else value (mk (div x y))
   | Modulo ->
-    // Unsigned, `y < zero` and `r < zero` are never true.
-    if y = zero then
-      fail zeroModulus
-    elif y < zero then
-      fail negativeModulus
-    else
-      let r = x % y
-      value (mk (if r < zero then y + r else r))
+    // through `div`, which wraps `MIN / -1`, where `MIN % -1` would throw
+    if y = zero then fail zeroModulus else value (mk (x - div x y * y))
   | Power -> if y < zero then fail negativeExponent else value (mk (pow x y))
   | BitwiseAnd -> value (mk (x &&& y))
   | BitwiseOr -> value (mk (x ||| y))
@@ -442,14 +435,10 @@ let bigIntOp (op : int) (a : DarkBigInt) (b : DarkBigInt) : Outcome =
     else
       Value(Dval.dbigint (DarkBigInt.divide a b))
   | Modulo ->
-    let m = DarkBigInt.toBigInt b
-    if m.IsZero then
+    if DarkBigInt.isZero b then
       zeroModulus
-    elif m.Sign < 0 then
-      negativeModulus
     else
-      let r = DarkBigInt.toBigInt a % m
-      Value(Dval.bigInt (if r.Sign < 0 then m + r else r))
+      Value(Dval.bigInt (DarkBigInt.toBigInt a % DarkBigInt.toBigInt b))
   | Power ->
     let number = DarkBigInt.toBigInt a
     let exp = DarkBigInt.toBigInt b
@@ -547,14 +536,8 @@ let decimalOp (op : int) (x : decimal) (y : decimal) : Outcome =
   | Multiply -> decimalChecked op x y
   | Divide -> if y = 0m then divideByZero else decimalChecked op x y
   | Modulo ->
-    if y = 0m then
-      zeroModulus
-    elif y < 0m then
-      negativeModulus
-    else
-      // exact: a decimal remainder is never rounded, and |r| < y, so y + r fits
-      let r = x % y
-      Value(DDecimal(if r < 0m then y + r else r))
+    // exact: a decimal remainder is never rounded
+    if y = 0m then zeroModulus else Value(DDecimal(x % y))
   | LessThan -> Value(Dval.bool (x < y))
   | LessThanOrEqualTo -> Value(Dval.bool (x <= y))
   | GreaterThan -> Value(Dval.bool (x > y))

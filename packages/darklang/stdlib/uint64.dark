@@ -18,8 +18,7 @@ val bitWidth = 64
 
 
 impl Modulo for UInt64 =
-  /// Returns the result of wrapping <param a> around so that {{0 <= res < b}}.
-  /// The modulus <param b> must be greater than 0
+  /// The remainder after <param a> `/` <param b>. Raises when <param b> is {{0}}.
   let modulo(a: UInt64, b: UInt64): UInt64 =
     Builtin.modulo(a, b)
 
@@ -353,7 +352,12 @@ let checkedDivide(a: UInt64, b: UInt64): Result<UInt64, Math.DivisionError> =
   if b == 0 then Error(Math.DivisionError.DivisionByZero) else Ok(a / b)
 
 
-/// <param a> wrapped around so that {{0 <= res < b}}, or {{Error ZeroModulus}}
-/// where `%` raises
+/// <param a> wrapped around into {{0 <= res < b}}: the same as `%` on an unsigned type.
+/// Raises when <param b> is {{0}}; <fn UInt64.checkedMod> returns an Error instead.
+let mod(a: UInt64, b: UInt64): UInt64 =
+  a % b
+
+
+/// <fn UInt64.mod>, or {{Error ZeroModulus}} where it raises
 let checkedMod(a: UInt64, b: UInt64): Result<UInt64, Math.ModulusError> =
   if b == 0 then Error(Math.ModulusError.ZeroModulus) else Ok(a % b)

@@ -261,9 +261,9 @@ let __powerOf(b: Decimal, n: BigInt): Decimal =
 
 
 impl Modulo for Decimal =
-  /// <param a> wrapped around so that {{0 <= result < b}}, exactly:
-  /// {{-0.5dec % 2dec == 1.5dec}}. The modulus <param b> must be greater than 0.
-  /// Use <fn Decimal.checkedRemainder> for a result with <param a>'s sign.
+  /// The remainder after <param a> `/` <param b>, with <param a>'s sign:
+  /// {{-7dec % 3dec == -1dec}} and {{7dec % -3dec == 1dec}}. Raises when <param b> is {{0}}.
+  /// Use <fn Decimal.mod> to wrap around into {{0 <= res < b}} instead.
   let modulo(a: Decimal, b: Decimal): Decimal =
     Builtin.modulo(a, b)
 
@@ -311,15 +311,18 @@ let __checkedPowerOf(b: Decimal, n: BigInt): Result<Decimal, Math.Overflow> =
       | Ok(square) -> if half * 2 == n then Ok(square) else checkedMultiply(square, b)
 
 
-/// <param a> wrapped around so that {{0 <= res < b}}, or where `%` raises,
-/// {{Error ZeroModulus}} or {{Error NegativeModulus}}
+/// <param a> wrapped around into {{0 <= res < b}} when <param b> is positive, as for a
+/// weekday or a position in a ring: {{Decimal.mod(-1dec, 7dec) == 6dec}}.
+/// The result has <param b>'s sign (floored, like Python's `%`), where `%` gives <param a>'s.
+/// Raises when <param b> is {{0}}; <fn Decimal.checkedMod> returns an Error instead.
+let mod(a: Decimal, b: Decimal): Decimal =
+  let r = a % b
+  if r != 0dec && r < 0dec != (b < 0dec) then r + b else r
+
+
+/// <fn Decimal.mod>, or {{Error ZeroModulus}} where it raises
 let checkedMod(a: Decimal, b: Decimal): Result<Decimal, Math.ModulusError> =
-  if b == 0dec then
-    Error(Math.ModulusError.ZeroModulus)
-  else if b < 0dec then
-    Error(Math.ModulusError.NegativeModulus)
-  else
-    Ok(a % b)
+  if b == 0dec then Error(Math.ModulusError.ZeroModulus) else Ok(mod(a, b))
 
 
 /// What is left after taking whole multiples of <param divisor> out of <param value>,

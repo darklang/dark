@@ -367,7 +367,7 @@ let day(date: DateTime): UInt8 =
 
 /// Returns the weekday of <param date>
 let weekday(date: DateTime): Weekday =
-  __field8((__daysSinceEpoch(date) + 3) % 7 + 1)
+  __field8(Int64.mod(__daysSinceEpoch(date) + 3, 7) + 1)
   |> Weekday.fromNumber
   |> Builtin.unwrap
 

@@ -193,8 +193,9 @@ let fns () : List<BuiltInFn> =
       parameters = [ Param.make "a" varA ""; Param.make "b" varB "" ]
       returnType = varA
       description =
-        "Wraps <param a> around so that {{0 <= res < b}}, for two integers of the same "
-        + "type or two decimals. The modulus <param b> must be greater than 0."
+        "The remainder after dividing <param a> by <param b>, two integers of the same "
+        + "type or two decimals. It has <param a>'s sign, as {{/}} rounds toward zero; "
+        + "a zero <param b> raises a runtime error."
       fn = numeric NumOps.modulo notNumbers
       previewable = Pure
       callEffects = set [ LibExecution.Effects.Effect.Raise ]

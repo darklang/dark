@@ -3756,7 +3756,6 @@ module RuntimeError =
       | DivideByZeroError
       | OutOfRange of kind : OutOfRangeKind * value : Dval
       | NegativeExponent
-      | NegativeModulus
       | ZeroModulus
 
   module Strings =

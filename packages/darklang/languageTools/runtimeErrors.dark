@@ -42,7 +42,6 @@ module BigInts =
     | DivideByZeroError
     | OutOfRange(kind: OutOfRangeKind, value: Dval)
     | NegativeExponent
-    | NegativeModulus
     | ZeroModulus
 
 

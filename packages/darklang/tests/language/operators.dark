@@ -19,7 +19,7 @@ test numericTypes =
       10 / 3 |> Stdlib.Test.equal(3)
       10.0 / 4.0 |> Stdlib.Test.equal(2.5)
       7 % 3 |> Stdlib.Test.equal(1)
-      -8 % 3 |> Stdlib.Test.equal(1)
+      -8 % 3 |> Stdlib.Test.equal(-2)
       2.0 ** 3.0 |> Stdlib.Test.equal(8.0)
       2 ** 3 |> Stdlib.Test.equal(8)
       2.5 < 3.5 |> Stdlib.Test.equal(true)

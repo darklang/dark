@@ -18,10 +18,9 @@ val bitWidth = 128
 
 
 impl Modulo for Int128 =
-  /// Returns the result of wrapping <param a> around so that {{0 <= res < b}}.
-  /// The modulus <param b> must be greater than 0.
-  /// Use <fn Int128.checkedRemainder> if you want the remainder after division, which has
-  /// a different behavior for negative numbers.
+  /// The remainder after <param a> `/` <param b>, with <param a>'s sign:
+  /// {{-7s128 % 3s128 == -1s128}} and {{7s128 % -3s128 == 1s128}}. Raises when <param b> is {{0}}.
+  /// Use <fn Int128.mod> to wrap around into {{0 <= res < b}} instead.
   let modulo(a: Int128, b: Int128): Int128 =
     Builtin.modulo(a, b)
 
@@ -344,7 +343,7 @@ let checkedDivide(a: Int128, b: Int128): Result<Int128, Math.DivisionError> =
 /// What is left after dividing <param value> by <param divisor>, rounding towards
 /// zero: negative only if <param value> is, whatever the sign of <param divisor>.
 /// {{Error DivisionByZero}} if <param divisor> is {{0}}.
-/// Use <fn Int128.checkedMod> to wrap around into {{0 <= res < b}} instead.
+/// `%` as a Result. Use <fn Int128.mod> to wrap around into {{0 <= res < b}} instead.
 let checkedRemainder(value: Int128, divisor: Int128): Result<Int128, Math.DivisionError> =
   if divisor == 0 then
     Error(Math.DivisionError.DivisionByZero)
@@ -352,12 +351,15 @@ let checkedRemainder(value: Int128, divisor: Int128): Result<Int128, Math.Divisi
     Ok(value - value / divisor * divisor)
 
 
-/// <param a> wrapped around so that {{0 <= res < b}}, or where `%` raises,
-/// {{Error ZeroModulus}} or {{Error NegativeModulus}}
+/// <param a> wrapped around into {{0 <= res < b}} when <param b> is positive, as for a
+/// weekday or a position in a ring: {{Int128.mod(-1s128, 7s128) == 6s128}}.
+/// The result has <param b>'s sign (floored, like Python's `%`), where `%` gives <param a>'s.
+/// Raises when <param b> is {{0}}; <fn Int128.checkedMod> returns an Error instead.
+let mod(a: Int128, b: Int128): Int128 =
+  let r = a % b
+  if r != 0 && r < 0 != (b < 0) then r + b else r
+
+
+/// <fn Int128.mod>, or {{Error ZeroModulus}} where it raises
 let checkedMod(a: Int128, b: Int128): Result<Int128, Math.ModulusError> =
-  if b == 0 then
-    Error(Math.ModulusError.ZeroModulus)
-  else if b < 0 then
-    Error(Math.ModulusError.NegativeModulus)
-  else
-    Ok(a % b)
+  if b == 0 then Error(Math.ModulusError.ZeroModulus) else Ok(mod(a, b))

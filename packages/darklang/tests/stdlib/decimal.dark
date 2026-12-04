@@ -427,19 +427,17 @@ test powerOfZeroToANegativeRaises =
 test modulo =
   Stdlib.Test.all(
     [ 5.5dec % 2dec |> Stdlib.Test.equal(1.5dec)
-      -0.5dec % 2dec |> Stdlib.Test.equal(1.5dec)
+      -0.5dec % 2dec |> Stdlib.Test.equal(-0.5dec)
       0.3dec % 0.1dec |> Stdlib.Test.equal(0dec)
       Stdlib.display(10.00dec % 3dec) |> Stdlib.Test.equal("1.00") ])
 
 
 test moduloByZeroRaises =
   1dec % 0dec
-  => raises "Cannot evaluate modulus against 0"
+  => raises "Cannot take the remainder of a division by 0"
 
 
-test moduloByNegativeRaises =
-  1dec % -2dec
-  => raises "Cannot evaluate modulus against a negative number"
+test moduloByNegative = 7dec % -2dec |> Stdlib.Test.equal(1dec)
 
 
 test remainder =
@@ -457,7 +455,21 @@ test remainder =
       |> Stdlib.Test.equal(Error(Stdlib.Math.DivisionError.DivisionByZero)) ])
 
 
-/// `checkedDivide` and `checkedMod` return what `/` and `%` compute, and the reason where
+/// `mod` wraps into [0, b) for a positive b, and has b's sign for a negative one.
+test mod =
+  Stdlib.Test.all(
+    [ Stdlib.Decimal.mod(-0.5dec, 2dec) |> Stdlib.Test.equal(1.5dec)
+      Stdlib.Decimal.mod(5.5dec, 2dec) |> Stdlib.Test.equal(1.5dec)
+      Stdlib.Decimal.mod(5.5dec, -2dec) |> Stdlib.Test.equal(-0.5dec)
+      Stdlib.Decimal.mod(-7dec, 7dec) |> Stdlib.Test.equal(0dec) ])
+
+
+test modRejectsZero =
+  Stdlib.Decimal.mod(5dec, 0dec)
+  => raises "Cannot take the remainder of a division by 0"
+
+
+/// `checkedDivide` and `checkedMod` return what `/` and `mod` compute, and the reason where
 /// they raise.
 test divisionResults =
   Stdlib.Test.all(
@@ -471,8 +483,7 @@ test divisionResults =
       Stdlib.Decimal.checkedMod(1dec, 0dec)
       |> Stdlib.Test.equal(Error(Stdlib.Math.ModulusError.ZeroModulus))
 
-      Stdlib.Decimal.checkedMod(1dec, -2dec)
-      |> Stdlib.Test.equal(Error(Stdlib.Math.ModulusError.NegativeModulus)) ])
+      Stdlib.Decimal.checkedMod(1dec, -2dec) |> Stdlib.Test.equal(Ok(-1dec)) ])
 
 
 /// The checked operators return what the operator computes, and {{Error}} where it raises past

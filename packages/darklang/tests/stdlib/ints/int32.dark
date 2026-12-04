@@ -50,25 +50,23 @@ test remainder =
       |> Stdlib.Test.equal(Error(Stdlib.Math.DivisionError.DivisionByZero)) ])
 
 
-/// `%` wraps into [0, b), and raises when b <= 0.
+/// `%` is the remainder that goes with `/`: it has the dividend's sign.
 test modulo =
   Stdlib.Test.all(
     [ 15s32 % 5s32 |> Stdlib.Test.equal(0s32)
       15s32 % 6s32 |> Stdlib.Test.equal(3s32)
       0s32 % 15s32 |> Stdlib.Test.equal(0s32)
-      -1s32 % 2s32 |> Stdlib.Test.equal(1s32)
-      -754s32 % 53s32 |> Stdlib.Test.equal(41s32)
+      -1s32 % 2s32 |> Stdlib.Test.equal(-1s32)
+      -754s32 % 53s32 |> Stdlib.Test.equal(-12s32)
       222222222s32 % 3s32 |> Stdlib.Test.equal(0s32) ])
 
 
 test moduloRejectsZero =
   5s32 % 0s32
-  => raises "Cannot evaluate modulus against 0"
+  => raises "Cannot take the remainder of a division by 0"
 
 
-test moduloRejectsNegativeDivisor =
-  5s32 % -5s32
-  => raises "Cannot evaluate modulus against a negative number"
+test moduloOfNegativeDivisor = 7s32 % -5s32 |> Stdlib.Test.equal(2s32)
 
 
 /// Wraps on overflow.
@@ -582,7 +580,34 @@ test checkedPower =
       |> Stdlib.Test.equal(Error(Stdlib.Math.PowerError.NegativeExponent)) ])
 
 
-/// `checkedDivide` and `checkedMod` return what `/` and `%` compute, and the reason where they raise.
+/// `mod` wraps into [0, b) for a positive b, and has b's sign for a negative one.
+test mod =
+  Stdlib.Test.all(
+    [ Stdlib.Int32.mod(15, 6) |> Stdlib.Test.equal(3)
+
+      Stdlib.Int32.mod(-1, 7) |> Stdlib.Test.equal(6)
+
+      Stdlib.Int32.mod(-14, 7) |> Stdlib.Test.equal(0)
+
+      Stdlib.Int32.mod(5, -3) |> Stdlib.Test.equal(-1)
+
+      Stdlib.Int32.mod(-5, -3) |> Stdlib.Test.equal(-2)
+
+      Stdlib.Int32.mod(Stdlib.Int32.minValue, -1) |> Stdlib.Test.equal(0)
+
+      Stdlib.Int32.mod(Stdlib.Int32.minValue, Stdlib.Int32.maxValue)
+      |> Stdlib.Test.equal(Stdlib.Int32.maxValue - 1) ])
+
+
+test modRejectsZero =
+  Stdlib.Int32.mod(5, 0)
+  => raises "Cannot take the remainder of a division by 0"
+
+
+test moduloOfMinByMinusOne = Stdlib.Int32.minValue % -1 |> Stdlib.Test.equal(0)
+
+
+/// `checkedDivide` and `checkedMod` return what `/` and `mod` compute, and the reason where they raise.
 test divisionResults =
   Stdlib.Test.all(
     [ Stdlib.Int32.checkedDivide(17, 3) |> Stdlib.Test.equal(Ok(5))
@@ -614,8 +639,7 @@ test divisionResults =
       Stdlib.Int32.checkedMod(5, 0)
       |> Stdlib.Test.equal(Error(Stdlib.Math.ModulusError.ZeroModulus))
 
-      Stdlib.Int32.checkedMod(5, -1)
-      |> Stdlib.Test.equal(Error(Stdlib.Math.ModulusError.NegativeModulus)) ])
+      Stdlib.Int32.checkedMod(5, -3) |> Stdlib.Test.equal(Ok(-1)) ])
 
 
 test checkedSqrt =

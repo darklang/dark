@@ -28,8 +28,10 @@ let content(): String =
   and Float64". `"a" + "b"` is `"ab"`, since String implements Add.
   A type of your own joins with `impl Add for Vec = ...`.
   `/` is integer division on ints, float division on floats.
-  `%` works on the integers and Decimal (the modulus must be > 0). Float64 and Float32 have no
-  Modulo implementation.
+  `%` is the remainder that goes with `/`, as in C, Rust and F#: it has the sign of the left
+  side, `-7 % 3` is `-1` and `7 % -3` is `1`. It works on the integers and Decimal; Float64 and
+  Float32 have no Modulo implementation. To wrap around into `0 <= r < b` (a weekday, a position
+  in a ring), use `Int64.mod(-1, 7)`, which is `6`; every integer type and Decimal has `mod`.
   `**` (power) works on every integer type, Float64 and Float32, and nests right:
   `2 ** 3 ** 2` is `2 ** (3 ** 2)`.
   Unary `-x` negates signed ints, Float64 and Float32; an unsigned type has no Negate
