@@ -396,6 +396,28 @@ test aTraceUnderTheByteCapIsWhole = withTraces(fun i ->
       Instance.doesNotSay(shown, "trace truncated", "and nothing is cut") ]))
 
 
+/// `trace.maxEvents` caps how many calls one trace keeps, and the cut says how to raise it.
+test aTraceStopsAtTheEventCap = withTraces(fun i ->
+  let capped = step(i, [ "config", "set", "trace.maxEvents", "3" ])
+
+  let ran =
+    step(
+      i,
+      [ "eval"
+        "Stdlib.List.range(1, 6) |> Stdlib.List.map(fun x -> Stdlib.printLine(Stdlib.display(x))) |> Stdlib.List.length" ])
+
+  let shown = Instance.said(i, [ "traces", "inspect", short(latestId(i)) ])
+  Stdlib.Test.all(
+    [ capped
+      ran
+      Instance.says(shown, "trace truncated", "the log says it stopped")
+
+      Instance.says(
+        shown,
+        "cap 3, raise with `dark config set trace.maxEvents`",
+        "and how to raise it") ]))
+
+
 /// A test run shares one read-only store. A run on it with recording on still answers, and
 /// leaves the store as it found it.
 test evalOnAReadOnlyStoreAnswersAndRecordsNothing = withTracesInOwnFile(fun i ->

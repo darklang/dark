@@ -102,6 +102,7 @@ let private startupSettings () : Map<string, string> =
         "exec.spreadMinChunk"
         "exec.spreadPredict"
         "http.maxConnectionsPerHost"
+        "trace.maxEvents"
         "trace.keep"
         "trace.maxMb"
         "trace.record" ]
@@ -236,6 +237,7 @@ let execute
       { state with
           traceCaps =
             LibDB.Tracing.TraceRetention.caps
+              (Map.tryFind "trace.maxEvents" settings)
               (Map.tryFind "trace.keep" settings)
               (Map.tryFind "trace.maxMb" settings) }
     // The CLI's top level is a process: the scheduler runs on this thread until it finishes,

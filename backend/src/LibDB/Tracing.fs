@@ -212,22 +212,8 @@ type CompletedEvent =
 /// binary-serialized twice (args and result) at store time. Uncapped, a list-heavy script spends most of
 /// its run and most of its allocation writing the trace rather than executing the program.
 ///
-/// Override with `DARK_CONFIG_TRACE_MAX_EVENTS`; 0 means unlimited, for when you genuinely need the whole
-/// thing and are willing to pay for it.
-module TraceLimits =
-  /// The cap for this process: `DARK_CONFIG_TRACE_MAX_EVENTS`, else the default.
-  let maxEventsFromEnv () : int =
-    match
-      System.Environment.GetEnvironmentVariable "DARK_CONFIG_TRACE_MAX_EVENTS"
-    with
-    | null
-    | "" -> RT.Tracing.defaultCaps.maxEvents
-    | s ->
-      match System.Int32.TryParse s with
-      | true, n when n >= 0 -> n
-      | _ -> RT.Tracing.defaultCaps.maxEvents
-
-
+/// `dark config set trace.maxEvents <n>` overrides it (`TraceRetention.caps`); 0 means unlimited, for
+/// when you genuinely need the whole thing and are willing to pay for it.
 /// Mutable per-trace tracer state. Captures every event in completion order and keeps one open
 /// call stack per process, so children find their parent in their own process's stack.
 ///
@@ -911,14 +897,24 @@ module TraceRetention =
   /// When the last pass ran: the ten-second spacing is per process, whatever its runs.
   let mutable private lastPass = System.DateTime.MinValue
 
-  /// This process's caps, from the store's `trace.keep` and `trace.maxMb` as the host read them
-  /// (a missing or unparseable value keeps the default) and the event cap from the environment.
-  let caps (keepTraces : Option<string>) (maxMb : Option<string>) : RT.Tracing.Caps =
+  /// This process's caps, from the store's `trace.maxEvents`, `trace.keep` and `trace.maxMb` as the
+  /// host read them (a missing or unparseable value keeps the default).
+  let caps
+    (maxEvents : Option<string>)
+    (keepTraces : Option<string>)
+    (maxMb : Option<string>)
+    : RT.Tracing.Caps =
     let parse (v : string) : Option<int64> =
       match System.Int64.TryParse v with
       | true, n when n >= 0L -> Some n
       | _ -> None
-    { maxEvents = TraceLimits.maxEventsFromEnv ()
+    { maxEvents =
+        maxEvents
+        |> Option.bind (fun v ->
+          match System.Int32.TryParse v with
+          | true, n when n >= 0 -> Some n
+          | _ -> None)
+        |> Option.defaultValue RT.Tracing.defaultCaps.maxEvents
       keep =
         keepTraces
         |> Option.bind parse
@@ -1524,7 +1520,7 @@ let private storeTrace
             if cut > 0 || state.full then
               $"over trace.maxMb {state.maxBytes / (1024L * 1024L)}"
             else
-              $"cap {state.maxEvents}, raise with DARK_CONFIG_TRACE_MAX_EVENTS"
+              $"cap {state.maxEvents}, raise with `dark config set trace.maxEvents`"
           let marker =
             TraceStorage.serializeEvents
               System.Int64.MaxValue
