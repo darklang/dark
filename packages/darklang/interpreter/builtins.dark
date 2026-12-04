@@ -220,7 +220,6 @@ let divide(ctx: Ctx, args: Args): R =
 let modulo(ctx: Ctx, args: Args): R =
   match args with
   | A2(_, b) when isIntZero(b) -> Eval.raise(Fail.zeroModulus())
-  | A2(_, b) when isNegative(b) -> Eval.raise(Fail.negativeModulus())
   | A2(DInt64(a), DInt64(b)) -> Ok(Dval.DInt64(a % b))
   | A2(DInt8(a), DInt8(b)) -> Ok(Dval.DInt8(a % b))
   | A2(DUInt8(a), DUInt8(b)) -> Ok(Dval.DUInt8(a % b))
