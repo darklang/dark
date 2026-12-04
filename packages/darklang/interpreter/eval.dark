@@ -537,7 +537,16 @@ let eval(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
     | AStop(s) -> s
     | vs -> callFnArgs(ctx, id, resolveBounds(frame, bounds), vs)
   | If(cond, thenCode, elseCode) ->
-    branch(ctx, frame, env, Reads.now(eval(ctx, frame, env, cond)), thenCode, elseCode)
+    // <fn branch> inline: eval calling eval is what darkc makes a jump
+    let c = Reads.now(eval(ctx, frame, env, cond))
+    match c with
+    | DBool(true) -> eval(ctx, frame, env, thenCode)
+    | DBool(false) ->
+      match elseCode with
+      | Some(e) -> eval(ctx, frame, env, e)
+      | None -> Dval.DUnit
+    | DStop(_) -> c
+    | _ -> stop(Fail.conditionRequiresBool(c))
   | IfInt(op, id, l, k, thenCode, elseCode) ->
     let a = Reads.now(eval(ctx, frame, env, l))
     match a with
