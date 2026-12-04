@@ -1368,7 +1368,7 @@ let enter(ctx: Ctx, entry: FnEntry, boundImpls: List<BoundImpl>, args: Args): Dv
   let actual = argCount(args)
   if actual == entry.arity then
     match entry.kind with
-    | Forwards(builtin) -> callBuiltin(ctx, builtin, args)
+    | Forwards(builtin) -> forward(ctx, entry, builtin, args)
     | Runs ->
       runBody(
         ctx,
@@ -1386,6 +1386,18 @@ let enter(ctx: Ctx, entry: FnEntry, boundImpls: List<BoundImpl>, args: Args): Dv
         entry.checks)
   else
     stop(Fail.fnArgCount(entry.hash, entry.arity, actual))
+
+
+/// A fn that only calls <param builtin>, called without checking its args first; when the
+/// builtin raises, an arg that doesn't fit is what F# reports, as it checks args first.
+let forward(ctx: Ctx, entry: FnEntry, builtin: Int64, args: Args): Dval =
+  let result = callBuiltin(ctx, builtin, args)
+  match result with
+  | DStop(Raise(_)) ->
+    match badArg(ctx, Dict {}, false, entry.checks, args) with
+    | Some((i, t, v)) -> argMismatch(ctx, entry, i, t, v)
+    | None -> result
+  | _ -> result
 
 
 /// The first arg that doesn't fit its declared parameter type. <param types> is empty for most
@@ -1619,12 +1631,13 @@ let argMismatch(
   t: LanguageTools.RuntimeTypes.ValueType,
   v: Dval)
   : Dval =
-  let name =
+  let (name, declared) =
     match Stdlib.List.getAt(entry.params, i) with
-    | Some((n, _)) -> n
-    | None -> ""
+    | Some((n, pt)) ->
+      (n, if Types.hasVariable(pt) then None else Convert.declaredRef(Types.unaliased(ctx, pt)))
+    | None -> ("", None)
 
-  stop(Fail.argNotA(entry.hash, i, name, t, Types.valueType(ctx, v), v))
+  stop(Fail.argNotA(entry.hash, i, name, declared, t, Types.valueType(ctx, v), v))
 
 
 /// <param entry>'s body in <param frame>, with its args and result checked against the
@@ -1699,7 +1712,7 @@ let callFnTypedEntry(
   : Dval =
   if Stdlib.List.length(args) == entry.arity then
     match entry.kind with
-    | Forwards(builtin) -> callBuiltin(ctx, builtin, argsOf(args))
+    | Forwards(builtin) -> forward(ctx, entry, builtin, argsOf(args))
     | _ ->
       let args =
         match entry.kind with
