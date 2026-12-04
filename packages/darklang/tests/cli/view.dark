@@ -2,9 +2,7 @@
 module Darklang.Cli.Tests.View
 
 // ---------------------------------------------------------------- compiler views
-// `view --ast` and `view --instructions`. These assert on structure rather than exact text, because
-// register numbers and instruction counts change whenever the compiler does, and a test that pins them
-// fails on every unrelated codegen improvement.
+// `view --ast`. These assert on structure rather than exact text.
 
 test viewAst = Instance.withInstance(fun i ->
   let output = Instance.output(i, [ "view", "Stdlib.List.dropLast", "--ast" ])
@@ -25,59 +23,12 @@ test viewAst = Instance.withInstance(fun i ->
       $"Expected an AST tree with signature rows and node kinds, got: {output}"))
 
 
-test viewInstructions = Instance.withInstance(fun i ->
-  let output =
-    Instance.output(i, [ "view", "Stdlib.List.prepend", "--instructions" ])
-
-  // `prepend` is a thin wrapper over a builtin, so it must load the builtin and apply it.
-  if
-    Stdlib.String.contains(output, "instructions")
-    && Stdlib.String.contains(output, "registers")
-    && Stdlib.String.contains(output, "LoadVal")
-    && Stdlib.String.contains(output, "Apply")
-    && Stdlib.String.contains(output, "listPrepend")
-  then
-    Stdlib.Test.Result.Pass
-  else
-    Stdlib.Test.fail(
-      $"Expected an instruction listing for List.prepend, got: {output}"))
-
-
-test viewInstructionsShowsLambdas = Instance.withInstance(fun i ->
-  // A listing that stopped at `CreateLambda` would be a dead end, so a lambda gets its own section
-  // below the function that creates it.
-  //
-  // The subject is authored here rather than borrowed from the stdlib. Whether a given stdlib function
-  // compiles to a lambda is an implementation detail: it can become a direct builtin call, and then a
-  // test pointing at it still runs, still fails, and covers nothing.
-  let name = "Tests.CliLambda.keepBig"
-  let _ =
-    Instance.output(
-      i,
-      [ "fn"
-        "/" + name
-        "(xs: List<Int64>) : List<Int64> = Stdlib.List.filter(xs, fun x -> if x > 2 then true else false)" ])
-
-  let output = Instance.output(i, [ "view", name, "--instructions" ])
-  if
-    Stdlib.String.contains(output, "CreateLambda")
-    && Stdlib.String.contains(output, "lambda#")
-    && Stdlib.String.contains(output, "JumpByIfFalse")
-  then
-    Stdlib.Test.Result.Pass
-  else
-    Stdlib.Test.fail(
-      $"Expected the lambda's own listing under {name}'s, got: {output}"))
-
-
 test viewCompilerViewsRejectNonFunctions = Instance.withInstance(fun i ->
-  // Both views are function-only, and saying which kind of thing you pointed at beats "not found".
+  // `--ast` is function-only, and saying which kind of thing you pointed at beats "not found".
   let typeOutput =
     Instance.output(i, [ "view", "Stdlib.Option.Option", "--ast" ])
 
-  let moduleOutput =
-    Instance.output(i, [ "view", "Stdlib.List", "--instructions" ])
-
+  let moduleOutput = Instance.output(i, [ "view", "Stdlib.List", "--ast" ])
   if
     Stdlib.String.contains(typeOutput, "type")
     && Stdlib.String.contains(moduleOutput, "module")
