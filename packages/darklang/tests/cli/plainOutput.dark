@@ -169,8 +169,7 @@ test theFlagsGoAnywhere = Instance.withInstance(fun i ->
         "--pretty over DARK_OUTPUT=plain") ]))
 
 
-/// `diff <branch> --source` asks for the definitions, so a pipe gets them too, and `--json` puts
-/// each one in a `source` field. Dropping them in plain mode left an agent with hashes only.
+/// Branch diffs with `--source` include definitions in piped output and in JSON's `source` field.
 test diffSourceReachesAPipe = Instance.withInstance(fun i ->
   let _ = authored(i)
   let (code, out, _) = piped(i, [ "diff", "feature", "--source" ])

@@ -129,8 +129,7 @@ test badOptionsExitWithTheReasonOnStderr = Instance.withInstance(fun i ->
   | _, Error(e) -> Stdlib.Test.fail(e))
 
 
-/// A type with an impl is also a module (the impl is named `Box.Display`). Its name still means
-/// the type to `view --raw` and `edit`, which take one item.
+/// When `Box.Display` makes `Box` resolve to a module, `view --raw` and `edit` select the type.
 test aTypeWithAnImplIsTheType = Instance.withInstance(fun i ->
   let source =
     [ "type Box = { n: Int64 }"

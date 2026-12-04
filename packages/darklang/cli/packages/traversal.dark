@@ -425,12 +425,10 @@ let traverse(
     | hint -> Error(e + "." + hint)
 
 
-/// If <param location> is a module that shares its name with a type, returns the type. Any other
-/// location is returned unchanged.
+/// Return the type when <param location> is a module with a type at the same path.
 ///
-/// A type with an impl is also a module, because the impl is named under it (`Box.Display`), so
-/// the path `Box` resolves to the module. Commands that take one item (`view --raw`, `edit`)
-/// call this so the name means the type.
+/// An impl such as `Box.Display` can make `Box` resolve to a module. `view --raw` and `edit`
+/// use this to select the type.
 let preferType(branchId: Uuid, location: PackageLocation): PackageLocation =
   match location with
   | Module(path) ->

@@ -52,8 +52,8 @@ let duplicateDeclarationNames(
   Stdlib.List.unique(duplicates)
 
 
-/// Write the doc comments a save changed without moving any version, and say how many items had a
-/// doc comment changed. Parameter names recorded alongside are written but not counted.
+/// Save doc edits on existing versions and count the items with changed doc comments.
+/// Parameter names are also saved as doc parts.
 ///
 /// Docs are not part of the content hash, so a doc-only edit stores nothing new: every item lands on
 /// the hash it already had and the batch folds to nothing. It has to be said with an `UpdateDoc`, as
@@ -81,9 +81,6 @@ let landDocEdits(branchId: Uuid, ops: List<LanguageTools.ProgramTypes.PackageOp>
       | Some(add) ->
         match Rename.referenceAt(branchId, location) with
         | Some(bound) ->
-          // When this code is the same as a stored item except for its parameter names, the new
-          // parameter names are saved as doc parts. That is not a doc comment edit, so they are
-          // left out of the count.
           let docParts =
             updateDocsThatChanged(
               branchId,

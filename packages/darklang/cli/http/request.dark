@@ -184,8 +184,7 @@ let execute(state: AppState, args: List<String>): AppState =
             let lines =
               ExecutionError.whereLines(state.currentBranchId, err, ExecutionError.Entry.Call)
 
-            // formatForTerminal already starts the message with `error:`, so printErr would
-            // print the marker twice.
+            // Print the formatted message directly to preserve its error prefix.
             Stdlib.printErrorLine(Stdlib.String.join(Stdlib.List.prepend(lines, message), "\n"))
             failed(state)
   | None, _ ->

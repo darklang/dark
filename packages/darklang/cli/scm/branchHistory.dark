@@ -153,9 +153,7 @@ let executeDiffCmd(state: AppState, args: List<String>): AppState =
       let source = Source.showIf(Stdlib.List.contains(args, "--source"))
       let pretty = fun () -> executeDiff(state, id, source)
       match source, state.output with
-      // `--source` asks for the definitions. A definition spans several lines, so plain output
-      // cannot print one record per line. Print the same listing as pretty output, so the
-      // definitions are not dropped.
+      // Use the pretty listing in plain mode to show multiline definitions.
       | Show, Plain -> pretty()
       | Show, _ ->
         Output.answer(state, pretty, fun () ->

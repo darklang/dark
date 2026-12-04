@@ -202,8 +202,7 @@ test scriptTestsSeeDeclarationsOnly = Instance.withInstance(fun i ->
         "nothing the run saved is left in the draft") ]))
 
 
-/// A script test that names something missing from the standard library is refused, and the
-/// refusal says no test ran: a test run saves nothing, so "nothing was saved" would mislead.
+/// A missing standard library name stops script tests. The error says "no test ran".
 test scriptTestWithMissingStdlibNameRunsNothing = Instance.withInstance(fun i ->
   let path = $"{Instance.home(i)}/missing.dark"
   let _ =

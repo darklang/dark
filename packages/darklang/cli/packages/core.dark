@@ -251,8 +251,8 @@ let docAt(
     text)
 
 
-/// Author an `UpdateDoc` for every doc that changed, and return the parts it updated (none when
-/// nothing changed or the ops were refused).
+/// Write an `UpdateDoc` for each changed part and return the parts that were saved.
+/// Return an empty list if nothing changed or the store rejected the update.
 ///
 /// Called once the save has landed on <param hash>. When that hash was already stored, under this
 /// name or another, the ops just authored folded to nothing, so the docs and parameter names written

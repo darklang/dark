@@ -225,8 +225,7 @@ module Denials =
           |> Stdlib.Test.equal((1, "error: " + instanceRemedy("run"))) ]))
 
 
-/// A denial names the command that was running: `dark request` takes `--allow` too, so its
-/// suggestions say `dark request --allow`, not `dark run --allow`.
+/// A denied request suggests retrying with `dark request --allow`.
 test aRequestDenialNamesRequest = Instance.withInstance(fun i ->
   let _ =
     Instance.ran(

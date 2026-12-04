@@ -412,8 +412,8 @@ let nearbyNames(branchId: Uuid, home: List<String>, originalName: List<String>):
   | _ -> []
 
 
-/// <param outcome> finishes the error line "Not in the standard library, so ...": pass "nothing
-/// was saved" for a save, "no test ran" for a test run.
+/// <param outcome> completes "Not in the standard library, so ...".
+/// Use "nothing was saved" for a save and "no test ran" for a test run.
 let reportUnresolvedNames(
   branchId: Uuid,
   home: List<String>,

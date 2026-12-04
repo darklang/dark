@@ -496,8 +496,7 @@ module ExecutionError =
     $"permission denied:\n  {resource} is not allowed.\n\n{why}\n\n{oneRun}{folder}{anyArgs}{wholeHost}{alsoNeeds}"
 
 
-  /// <param command> is the command the user ran (`run`, `eval`, `request`). A denial's `--allow`
-  /// suggestions name it, so they can be pasted back as written.
+  /// Format an execution error. Permission hints use <param command> in `--allow` suggestions.
   let toString(
     accountID: Option<Uuid>,
     branchId: Uuid,
@@ -518,8 +517,7 @@ module ExecutionError =
         match denied.error, denied.rule with
         | UncaughtException(message, []), Some(rule)
           when Stdlib.String.startsWith(message, "permission denied by instance policy:") ->
-          // The policy's message only suggests permanent rules. Add the one-run `--allow` form
-          // after its "To allow:" paragraph.
+          // Add the one-run `--allow` suggestion after the policy's "To allow:" paragraph.
           let oneRun =
             $"For one run only:\n  dark {command} --allow {Stdlib.Cli.Process.shellQuote(rule)} …"
 
