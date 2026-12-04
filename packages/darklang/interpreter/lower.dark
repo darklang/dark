@@ -66,6 +66,64 @@ let argCode(i: Int64): Code =
   if i == 0 then Code.Arg0 else Code.Arg(i)
 
 
+let writesResolvedAny(name: String, es: List<PT>): Bool =
+  Stdlib.List.any(es, fun e -> writesResolved(name, e))
+
+
+let isWritten(name: String, n: NameResolution<FQFnName>): Bool =
+  n.originalName == [ name ] && Stdlib.Result.isOk(n.resolved)
+
+
+/// Whether <param e> writes <param name> alone for a fn or value it resolved to.
+let writesResolved(name: String, e: PT): Bool =
+  match e with
+  | EString(_, segments) ->
+    Stdlib.List.any(segments, fun s ->
+      match s with
+      | StringText(_) -> false
+      | StringInterpolation(inner) -> writesResolved(name, inner))
+  | EList(_, items) -> writesResolvedAny(name, items)
+  | EDict(_, entries) ->
+    Stdlib.List.any(entries, fun((k, v)) -> writesResolved(name, k) || writesResolved(name, v))
+  | ETuple(_, a, b, rest) -> writesResolvedAny(name, [ a, b, ...rest ])
+  | ERecord(_, _, _, fields) -> Stdlib.List.any(fields, fun((_, v)) -> writesResolved(name, v))
+  | EEnum(_, _, _, _, fields) -> writesResolvedAny(name, fields)
+  | ELet(_, _, _, value, body) -> writesResolved(name, value) || writesResolved(name, body)
+  | ERecordFieldAccess(_, r, _) -> writesResolved(name, r)
+  | EValue(_, n) -> n.originalName == [ name ] && Stdlib.Result.isOk(n.resolved)
+  | EFnName(_, n, _, _) -> isWritten(name, n)
+  | EUnwrap(_, inner) -> writesResolved(name, inner)
+  | EIf(_, c, t, el) ->
+    writesResolved(name, c)
+    || writesResolved(name, t)
+    || (match el with
+        | Some(x) -> writesResolved(name, x)
+        | None -> false)
+  | EMatch(_, arg, cases) ->
+    writesResolved(name, arg)
+    || Stdlib.List.any(cases, fun c ->
+      writesResolved(name, c.rhs)
+      || (match c.whenCondition with
+          | Some(g) -> writesResolved(name, g)
+          | None -> false))
+  | EPipe(_, lhs, parts) ->
+    writesResolved(name, lhs)
+    || Stdlib.List.any(parts, fun p ->
+      match p with
+      | EPipeVariable(_, _, args) -> writesResolvedAny(name, args)
+      | EPipeLambda(_, _, body) -> writesResolved(name, body)
+      | EPipeInfix(_, _, rhs, _) -> writesResolved(name, rhs)
+      | EPipeFnCall(_, n, _, args, _) -> isWritten(name, n) || writesResolvedAny(name, args)
+      | EPipeEnum(_, _, _, fields) -> writesResolvedAny(name, fields))
+  | EInfix(_, _, l, r, _) -> writesResolved(name, l) || writesResolved(name, r)
+  | ELambda(_, _, body) -> writesResolved(name, body)
+  | EApply(_, f, _, args) -> writesResolved(name, f) || writesResolvedAny(name, args)
+  | ERecordUpdate(_, r, updates) ->
+    writesResolved(name, r) || Stdlib.List.any(updates, fun((_, v)) -> writesResolved(name, v))
+  | EStatement(_, a, b) -> writesResolved(name, a) || writesResolved(name, b)
+  | _ -> false
+
+
 let fail(e: RuntimeError): Code =
   Code.Fail(e)
 
@@ -514,6 +572,10 @@ let expr(names: Names, scope: Scope, e: PT): Code =
     | Error(err) -> fail(err)
   | ELet(_, pat, _, value, body) ->
     match pat, value with
+    | LPVariable(_, name), ELambda(_, _, lbody) when writesResolved(name, lbody) ->
+      fail(
+        Fail.invalidName(
+          $"Nested function name `{name}` (a function or value with this name already exists in scope)"))
     | LPVariable(_, name), ELambda(_, pats, lbody) ->
       let recursive = Stdlib.Bool.not(Stdlib.Dict.containsKey(scope.locals, name))
       let patVars = Stdlib.List.flatten(Stdlib.List.map(pats, fun p -> letVars(p)))
@@ -584,8 +646,14 @@ let expr(names: Names, scope: Scope, e: PT): Code =
     | EFnName(_, name, boundImpls, _) ->
       namedCall(names, name, boundImpls, typeArgs, all(names, scope, args))
     | ESelf(_) -> Code.CallSelf(codeArgs(all(names, scope, args)))
-    | _ -> Code.Apply(expr(names, scope, fnExpr), all(names, scope, args))
-  | EFnName(_, name, boundImpls, _) -> namedRef(names, name, boundImpls)
+    | _ ->
+      match typeArgs with
+      | [] -> Code.Apply(expr(names, scope, fnExpr), all(names, scope, args))
+      | _ -> Code.ApplyTyped(expr(names, scope, fnExpr), all(names, scope, args))
+  | EFnName(_, name, boundImpls, typeArgs) ->
+    match namedRef(names, name, boundImpls), typeArgs with
+    | FnRef(Package(id), bs), [ _, ... ] -> Code.FnRefTyped(id, typeArgs, bs)
+    | code, _ -> code
   | ERecordUpdate(_, record, updates) ->
     Code.Update(
       expr(names, scope, record),

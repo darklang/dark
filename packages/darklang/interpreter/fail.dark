@@ -41,6 +41,12 @@ let nameNotResolved(name: List<String>): E =
     LanguageTools.RuntimeTypes.NameResolutionError.NotFound)
 
 
+let invalidName(message: String): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.ParseTimeNameResolution(
+    [ message ],
+    LanguageTools.RuntimeTypes.NameResolutionError.InvalidName)
+
+
 let builtinNotYet(name: String): E =
   uncaught($"builtin {name} is not in the interpreter's table yet")
 
@@ -318,6 +324,24 @@ let dateOutOfRange(count: Int64, unit: Int64): E =
 let cannotSort(v: Dval): E =
   LanguageTools.RuntimeTypes.RuntimeError.Error.List(
     LanguageTools.RuntimeTypes.RuntimeError.Lists.Error.CannotSort(rt(v)))
+
+
+let typeArgCount(fn: String, expected: Int64, actual: Int64): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Apply(
+    LanguageTools.RuntimeTypes.RuntimeError.Applications.Error.WrongNumberOfTypeArgsForFn(
+      Convert.fnName(fn),
+      expected,
+      actual))
+
+
+let typeArgsTwice(): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Apply(
+    LanguageTools.RuntimeTypes.RuntimeError.Applications.Error.CannotApplyTypeArgsMoreThanOnce)
+
+
+let typeArgsToLambda(): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Apply(
+    LanguageTools.RuntimeTypes.RuntimeError.Applications.Error.CannotApplyTypeArgsToLambda)
 
 
 let fnArgCount(fn: String, expected: Int64, actual: Int64): E =

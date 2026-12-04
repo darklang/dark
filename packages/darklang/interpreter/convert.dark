@@ -48,7 +48,7 @@ let fromRT(v: RTDval): Dval =
   | DEnum(_, runtimeTypeName, _, caseName, fields) ->
     Dval.DEnum(typeHash(runtimeTypeName), caseName, Stdlib.List.map(fields, fun x -> fromRT(x)))
   | DApplicable(_) ->
-    Dval.DFn(NamedFn { callee = Callee.Builtin("<fn>"), boundImpls = [], argsSoFar = [] })
+    Dval.DFn(NamedFn { callee = Callee.Builtin("<fn>"), boundImpls = [], argsSoFar = [], typeArgs = [] })
   | DStreamStub(_) -> Dval.DString("<stream>")
 
 

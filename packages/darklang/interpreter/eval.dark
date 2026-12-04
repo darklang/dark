@@ -727,22 +727,44 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
         | Some(id) -> callFnArgs(ctx, id, [], Args.A2(a, b))
         | None -> callBuiltin(ctx, fallback, Args.A2(a, b))
   | FnRef(callee, bounds) ->
-    Dval.DFn(NamedFn { callee = callee, boundImpls = resolveBounds(frame, bounds), argsSoFar = [] })
+    Dval.DFn(
+      NamedFn
+        { callee = callee
+          boundImpls = resolveBounds(frame, bounds)
+          argsSoFar = []
+          typeArgs = [] })
   | TraitRef(trait_, method_, choice) ->
     let callee =
       match traitImpl(frame, trait_, method_, choice) with
       | Some(id) -> Callee.Package(id)
       | None -> Callee.TraitMethod(trait_, method_)
 
-    Dval.DFn(NamedFn { callee = callee, boundImpls = [], argsSoFar = [] })
+    Dval.DFn(NamedFn { callee = callee, boundImpls = [], argsSoFar = [], typeArgs = [] })
   | Self ->
     if frame.fn >= 0 then
       Dval.DFn(
         NamedFn
-          { callee = Callee.Package(frame.fn), boundImpls = frame.boundImpls, argsSoFar = [] })
+          { callee = Callee.Package(frame.fn)
+            boundImpls = frame.boundImpls
+            argsSoFar = []
+            typeArgs = [] })
     else
       stop(Fail.notYet("ESelf outside a fn"))
   | Fail(e) -> stop(e)
+  | FnRefTyped(id, typeArgs, bounds) ->
+    Dval.DFn(
+      NamedFn
+        { callee = Callee.Package(id)
+          boundImpls = resolveBounds(frame, bounds)
+          argsSoFar = []
+          typeArgs = Stdlib.List.map(typeArgs, fun t -> Types.substitute(frame.types, t)) })
+  | ApplyTyped(f, args) ->
+    let fv = Reads.now(eval(ctx, frame, env, f))
+    match fv with
+    | DStop(_) -> fv
+    | DFn(nf) when Stdlib.Bool.not(Stdlib.List.isEmpty(nf.typeArgs)) -> stop(Fail.typeArgsTwice())
+    | DLambda(_) -> stop(Fail.typeArgsToLambda())
+    | _ -> eval(ctx, frame, env, Code.Apply(f, args))
   | CallFnTyped(id, typeArgs, bounds, args) ->
     match evalAll(ctx, frame, env, args) with
     | Ok(vs) ->
@@ -764,7 +786,7 @@ let evalOther(ctx: Ctx, frame: Frame, env: Env, code: Code): Dval =
     | Ok(vs) ->
       match Stdlib.List.findFirst(Stdlib.List.zipShortest(fields, vs), fun(((ft, _), v)) ->
               Stdlib.Bool.not(Types.fitsType(ctx, ft, v))) with
-      | Some(((ft, _), v)) -> stop(Fail.fieldTypeMismatch(t, caseName, ft, v))
+      | Some(((ft, _), v)) -> stop(Fail.fieldTypeMismatch(t, caseName, Types.unaliased(ctx, ft), v))
       | None -> Dval.DEnum(t, caseName, vs)
     | Error(s) -> Dval.DStop(s)
   | _ -> stop(Fail.notYet("a case eval handles"))
@@ -1046,7 +1068,7 @@ let evalCheckedFields(
       if Types.fitsType(ctx, ft, v) then
         evalCheckedFields(ctx, frame, env, t, rest, Stdlib.Dict.set(acc, name, v))
       else
-        stop(Fail.fieldTypeMismatch(t, name, ft, v))
+        stop(Fail.fieldTypeMismatch(t, name, Types.unaliased(ctx, ft), v))
 
 
 let evalCases(ctx: Ctx, frame: Frame, env: Env, v: Dval, cases: List<Case>): Dval =
@@ -1138,7 +1160,10 @@ let applyValue(ctx: Ctx, f: Dval, args: List<Dval>): Dval =
       | so -> Stdlib.List.concat(so, args)
 
     match nf.callee with
-    | Package(id) -> callFnArgs(ctx, id, nf.boundImpls, argsOf(all))
+    | Package(id) ->
+      match nf.typeArgs with
+      | [] -> callFnArgs(ctx, id, nf.boundImpls, argsOf(all))
+      | ts -> callFnTyped(ctx, id, ts, nf.boundImpls, all)
     | Builtin(id) -> callBuiltin(ctx, id, argsOf(all))
     | TraitMethod(trait_, method_) -> callTraitMethod(ctx, trait_, method_, all)
   | _ -> stop(Fail.notAFunction(f))
@@ -1359,10 +1384,6 @@ let enter(ctx: Ctx, entry: FnEntry, boundImpls: List<BoundImpl>, args: Args): Dv
         Frame { fn = entry.id, args = args, boundImpls = boundImpls, types = Dict {} },
         false,
         entry.checks)
-  else if actual < entry.arity then
-    Dval.DFn(
-      NamedFn
-        { callee = Callee.Package(entry.id), boundImpls = boundImpls, argsSoFar = argList(args) })
   else
     stop(Fail.fnArgCount(entry.hash, entry.arity, actual))
 
@@ -1494,7 +1515,7 @@ let selfTail(ctx: Ctx, frame: Frame, args: Args): Result<(Code * Args), Dval> =
       | _ -> args
 
     match badArg(ctx, Dict {}, false, entry.checks, args) with
-    | Some((i, t, v)) -> Error(argMismatch(entry, i, t, v))
+    | Some((i, t, v)) -> Error(argMismatch(entry, i, Types.unaliased(ctx, t), v))
     | None -> Ok((entry.body, args))
   | None -> Error(stop(Fail.fnNotFound($"#{frame.fn}")))
 
@@ -1518,10 +1539,10 @@ let runBody(ctx: Ctx, entry: FnEntry, frame: Frame, generic: Bool, checks: Check
       | Some((n, _)) -> n
       | None -> ""
 
-    stop(Fail.argTypeMismatch(entry.hash, i, name, t, v))
+    stop(Fail.argTypeMismatch(entry.hash, i, name, Types.unaliased(ctx, t), v))
   | None ->
     let result = returned(eval(ctx, frame, Env.EnvEnd, entry.body))
-    if entry.checkReturn then
+    if entry.checkReturn || generic then
       match result with
       | DStop(_) -> result
       | _ ->
@@ -1534,7 +1555,7 @@ let runBody(ctx: Ctx, entry: FnEntry, frame: Frame, generic: Bool, checks: Check
         if returnFits(ctx, entry.returnNamed, rt, result) then
           result
         else
-          stop(Fail.returnTypeMismatch(entry.hash, rt, result))
+          stop(Fail.returnTypeMismatch(entry.hash, Types.unaliased(ctx, rt), result))
     else
       result
 
@@ -1568,8 +1589,7 @@ let callFnTyped(
 let typeArgCountMismatch(entry: FnEntry, typeArgs: List<TypeRef>): Dval =
   let expected = Stdlib.List.length(entry.typeParams)
   let given = Stdlib.List.length(typeArgs)
-  stop(
-    Fail.builtin(entry.hash, $"expects {expected} type arguments, but got {given} type arguments"))
+  stop(Fail.typeArgCount(entry.hash, expected, given))
 
 
 let callFnTypedEntry(
@@ -1681,7 +1701,14 @@ let receiverCall(ctx: Ctx, v: Dval, method_: String, otherwise: RuntimeError): D
         None)
 
   match found with
-  | [id] -> callFnArgs(ctx, id, [], Args.A1(v))
+  | [id] ->
+    match findFn(ctx.fns, id) with
+    // a method with more params is applied to the receiver alone
+    | Some(entry) when entry.arity > 1 ->
+      Dval.DFn(
+        NamedFn
+          { callee = Callee.Package(id), boundImpls = [], argsSoFar = [ v ], typeArgs = [] })
+    | _ -> callFnArgs(ctx, id, [], Args.A1(v))
   | _ -> stop(otherwise)
 
 

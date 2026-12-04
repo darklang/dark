@@ -143,7 +143,9 @@ type Callee =
 type NamedFn =
   { callee: Callee
     boundImpls: List<BoundImpl>
-    argsSoFar: List<Dval> }
+    argsSoFar: List<Dval>
+    /// given where the fn was named: `f<Int64>`
+    typeArgs: List<TypeRef> }
 
 
 /// How a trait method call finds its impl at run time.
@@ -288,6 +290,12 @@ type Code =
 
   /// a fn's call of itself as the last thing it does: runs in place of the call it is in
   | TailSelf(CodeArgs)
+
+  /// a fn named with its type args as a value: `let h = f<Int64>`
+  | FnRefTyped(fn: Int64, typeArgs: List<TypeRef>, bounds: List<Bound>)
+
+  /// a value called with type args: `h<Int64>(1)`
+  | ApplyTyped(Code, List<Code>)
 
 
 type Dval =

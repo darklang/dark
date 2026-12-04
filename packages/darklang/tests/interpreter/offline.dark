@@ -636,6 +636,8 @@ let describe(names: Names, e: RuntimeError): String =
     $"{fnName(names, fn)} expects {argCount(expected)}, but got {argCount(actual)}; to supply the rest later, write a lambda"
   | Apply(WrongNumberOfTypeArgsForFn(fn, expected, actual)) ->
     $"{fnName(names, fn)} expects {typeArgCount(expected)}, but got {typeArgCount(actual)}"
+  | Apply(CannotApplyTypeArgsMoreThanOnce) -> "Cannot apply type arguments more than once"
+  | Apply(CannotApplyTypeArgsToLambda) -> "Cannot apply type arguments to a lambda"
   | Apply(FnParameterNotExpectedType(fn, i, param, decl, expected, actual, v)) ->
     $"{fnName(names, fn)}'s {ordinal(i + 1)} parameter `{param}` expects {declared(names, decl, expected)}, but got {vt(actual)} ({value(v)})"
     + stringExpectedHint(expected, actual)
