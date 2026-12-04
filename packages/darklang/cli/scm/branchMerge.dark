@@ -94,9 +94,90 @@ type TypeErrors =
   | Allow
 
 
+/// What a merge does with a branch whose tests fail.
+type TestFailures =
+  /// Refuse it, and say how to fix it or how to merge anyway.
+  | Refuse
+
+  /// Merge anyway, deliberately: `--allow-test-failures`.
+  | Allow
+
+
+/// The tests merging <param branchId> could change: the ones it changes, and every test that uses
+/// something it changes, directly or through other code, read on the branch.
+let touchedTests(
+  branchId: Uuid)
+  : Result<
+  List<LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>>,
+  String> =
+  let fqn = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation
+  let changed =
+    SCM.PackageOps.branchDiffEntries(branchId)
+    |> Stdlib.List.filterMap(fun e ->
+      match SCM.Branches.parseFqn(e.name), LanguageTools.ProgramTypes.ItemKind.fromString(
+              e.kind) with
+      | Some((owner, modules, name)), Some(kind) ->
+        Some((SCM.Deps.locationOf(owner, modules, name), kind))
+      | _ -> None)
+
+  match Deps.getTransitiveDependentsOn(branchId, changed) with
+  | Error(e) -> Error(e)
+  | Ok(dependents) ->
+    let names =
+      Stdlib.List.concat(changed, dependents)
+      |> Stdlib.List.filterMap(fun((loc, kind)) ->
+        if kind == LanguageTools.ProgramTypes.ItemKind.Test then
+          Some((fqn(loc), true))
+        else
+          None)
+      |> Stdlib.Dict.fromList
+
+    // Listing every test is the slow part, and most merges touch none.
+    if Stdlib.Dict.isEmpty(names) then
+      Ok([])
+    else
+      Packages.Test.liveTests(branchId, [], "")
+      |> Stdlib.List.filter(fun item -> Stdlib.Dict.containsKey(names, fqn(item.location)))
+      |> Stdlib.List.sortBy(Packages.Test.fullPath)
+      |> Result.Ok
+
+
+/// Run the tests merging <param branchId> touches, the way `dark test run` runs them: in parallel,
+/// reusing cached passes. Whether one failed, or they could not be found.
+let touchedTestsFail(state: AppState, branchId: Uuid, branchRef: String): Bool =
+  match touchedTests(branchId) with
+  | Error(e) ->
+    printErr($"cannot merge \"{branchRef}\": couldn't find the tests it touches: {e}")
+    true
+  | Ok([]) -> false
+  | Ok(tests) ->
+    printQuiet($"  running the {Text.plural(Stdlib.List.length(tests), "test")} it touches:")
+    let options = Packages.Test.defaultRunOptions()
+    let ran =
+      LanguageTools.PackageManager.Test.withStoreSnapshot(
+        branchId,
+        Packages.Test.freshSeed(),
+        fun run ->
+          Packages.Test.runTestsInRun(
+            run,
+            { state with currentBranchId = branchId, exitCode = 0 },
+            options,
+            tests))
+
+    if ran.exitCode == 0 then
+      false
+    else
+      printErr($"cannot merge \"{branchRef}\": tests it touches fail.")
+      printHint(
+        $"fix and commit on the branch, then merge; `dark --branch {branchRef} test run <name>` reruns one.")
+
+      printHint($"`dark merge {branchRef} --allow-test-failures` merges anyway, deliberately.")
+      true
+
+
 /// Merge a branch's work into its parent, gated by `canMerge` (has-changes / no-active-children /
 /// rebased). On success its ops become part of the parent.
-/// The two things a merge refuses, checked in one place so every path into `executeMerge`
+/// The things a merge refuses, checked in one place so every path into `executeMerge`
 /// (bare, named, from the workbench) is gated the same way.
 ///
 /// WIP: a branch's uncommitted ops are work nobody has reviewed. Merging them moves them into
@@ -108,7 +189,16 @@ type TypeErrors =
 /// and main got code that does not typecheck with no record of the decision. Same checker, same
 /// verdict rule (only `Failed`; `Incomplete` is not knowing, which is not the same as knowing it
 /// is wrong), same way past: `--allow-type-errors`, typed out.
-let mergeRefusal(branchId: Uuid, branchRef: String, typeErrors: TypeErrors): Bool =
+///
+/// Tests: the ones the branch touches run, and a failing one refuses the merge the same way, with
+/// `--allow-test-failures` the way past.
+let mergeRefusal(
+  state: AppState,
+  branchId: Uuid,
+  branchRef: String,
+  typeErrors: TypeErrors,
+  testFailures: TestFailures)
+  : Bool =
   let uncommitted = SCM.PackageOps.draftOpCountFor(branchId)
   if uncommitted != 0 then
     printErr($"cannot merge \"{branchRef}\": it has {Text.plural(uncommitted, "uncommitted op")}.")
@@ -116,21 +206,28 @@ let mergeRefusal(branchId: Uuid, branchRef: String, typeErrors: TypeErrors): Boo
       $"commit them (`dark --branch {branchRef} commit \"<message>\"`) or drop them (`dark --branch {branchRef} discard`), then merge.")
 
     true
-  else if typeErrors == TypeErrors.Allow then
-    false
+  else if typeErrors == TypeErrors.Refuse && hasTypeErrors(branchId, branchRef) then
+    true
+  else if testFailures == TestFailures.Refuse then
+    touchedTestsFail(state, branchId, branchRef)
   else
-    let frontier =
-      SCM.Branches.ownFrontierOps(branchId)
-      |> Stdlib.List.map(fun entry -> Stdlib.Tuple2.second(entry))
+    false
 
-    match (SCM.PackageOps.typeCheckOps(frontier)).verdict with
-    | Failed ->
-      printErr($"cannot merge \"{branchRef}\": the at-rest type check found definite errors in it.")
-      printHint("`dark typecheck --failed` lists them; fix and commit on the branch, then merge.")
-      printHint("`dark merge <branch> --allow-type-errors` merges anyway, deliberately.")
-      true
-    | Checked -> false
-    | Incomplete -> false
+
+/// Whether the at-rest type check finds definite errors in <param branchId>'s own work, said if so.
+let hasTypeErrors(branchId: Uuid, branchRef: String): Bool =
+  let frontier =
+    SCM.Branches.ownFrontierOps(branchId)
+    |> Stdlib.List.map(fun entry -> Stdlib.Tuple2.second(entry))
+
+  match (SCM.PackageOps.typeCheckOps(frontier)).verdict with
+  | Failed ->
+    printErr($"cannot merge \"{branchRef}\": the at-rest type check found definite errors in it.")
+    printHint("`dark typecheck --failed` lists them; fix and commit on the branch, then merge.")
+    printHint("`dark merge <branch> --allow-type-errors` merges anyway, deliberately.")
+    true
+  | Checked -> false
+  | Incomplete -> false
 
 
 /// `dark merge <branch>`.
@@ -143,7 +240,8 @@ let executeMerge(
   state: AppState,
   branchRef: String,
   confirm: Confirm,
-  typeErrors: TypeErrors)
+  typeErrors: TypeErrors,
+  testFailures: TestFailures)
   : AppState =
   match resolveRef(branchRef) with
   | None -> failed(state)
@@ -152,7 +250,8 @@ let executeMerge(
     // rather than as "there was nothing to do".
     printOk($"\"{branchRef}\" is already merged into its parent.")
     state
-  | Some(branchId) when mergeRefusal(branchId, branchRef, typeErrors) -> failed(state)
+  | Some(branchId) when mergeRefusal(state, branchId, branchRef, typeErrors, testFailures) ->
+    failed(state)
   | Some(branchId) ->
     // The structural gate runs BEFORE the question. Asking "merge it?" about a branch that cannot
     // merge is a question with one answer, and on a pipe the refusal would come back as a declined
@@ -287,6 +386,10 @@ let mergeHelp(_state: AppState): String =
     "  dark merge --dry-run       show what would land, change nothing"
     "  dark merge <branch> --dry-run"
     "  dark merge --allow-type-errors   merge even with type errors in the branch"
+    "  dark merge --allow-test-failures merge even when its tests fail"
+    ""
+    "  A merge first runs the tests the branch touches: the ones it changes, and"
+    "  every one that uses something it changes. One failing refuses the merge."
     ""
     "  Conflicts do not block a merge. Both sides are folded, the later edit wins by"
     "  recency, and the version that lost is recorded rather than dropped --"
@@ -317,7 +420,12 @@ let bareTargetBranch(verb: String): Result<String, Unit> =
 /// `dark discard` does. Naming a branch is already a deliberate act and goes straight through.
 ///
 /// An explicit yes, not a default-yes: a stray Return or a piped stdin must not move work into main.
-let executeMergeBare(state: AppState, confirm: Confirm, typeErrors: TypeErrors): AppState =
+let executeMergeBare(
+  state: AppState,
+  confirm: Confirm,
+  typeErrors: TypeErrors,
+  testFailures: TestFailures)
+  : AppState =
   match bareTargetBranch("merge") with
   | Error(_) -> failed(state)
   | Ok(name) ->
@@ -333,10 +441,10 @@ let executeMergeBare(state: AppState, confirm: Confirm, typeErrors: TypeErrors):
 
       failed(previewed)
     else
-      executeMerge(previewed, name, Confirm.Assume, typeErrors)
+      executeMerge(previewed, name, Confirm.Assume, typeErrors, testFailures)
 
 
-/// `dark merge [branch] [-y] [--allow-type-errors] [--dry-run]`
+/// `dark merge [branch] [-y] [--allow-type-errors] [--allow-test-failures] [--dry-run]`
 ///
 /// One parse for every combination, rather than an arm per spelling: the arm list missed
 /// `merge <branch> -y` entirely, so the named form had no way to say yes in advance.
@@ -351,16 +459,26 @@ let executeMergeCmd(state: AppState, args: List<String>): AppState =
     else
       TypeErrors.Refuse
 
+  let testFailures =
+    if Stdlib.List.contains(flags, "--allow-test-failures") then
+      TestFailures.Allow
+    else
+      TestFailures.Refuse
+
   let dryRun = Stdlib.List.contains(flags, "--dry-run")
   let unknown =
     flags
     |> Stdlib.List.filter(fun f ->
-      f != "-y" && f != "--yes" && f != "--allow-type-errors" && f != "--dry-run")
+      f != "-y"
+      && f != "--yes"
+      && f != "--allow-type-errors"
+      && f != "--allow-test-failures"
+      && f != "--dry-run")
 
   match unknown with
   | [bad, ...] ->
     printErr($"unknown flag: {bad}")
-    Stderr.usage("merge [branch] [-y] [--allow-type-errors] [--dry-run]")
+    Stderr.usage("merge [branch] [-y] [--allow-type-errors] [--allow-test-failures] [--dry-run]")
     { state with exitCode = 1 }
   | [] ->
     match rest with
@@ -370,12 +488,12 @@ let executeMergeCmd(state: AppState, args: List<String>): AppState =
         | Ok(name) -> executeMergeDryRun(state, name)
         | Error(_) -> failed(state)
       else
-        executeMergeBare(state, confirm, typeErrors)
+        executeMergeBare(state, confirm, typeErrors, testFailures)
     | [id] ->
       if dryRun then
         executeMergeDryRun(state, id)
       else
-        executeMerge(state, id, confirm, typeErrors)
+        executeMerge(state, id, confirm, typeErrors, testFailures)
     | _ ->
       printErr("`dark merge` takes one branch.")
       Stderr.usage("merge <branch>")

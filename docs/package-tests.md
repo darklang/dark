@@ -84,6 +84,14 @@ error occurred.
 
 Errors are returned as structured data so Dark can inspect their type and details.
 
+## When `dark merge` runs them
+
+Before it merges, `dark merge` runs the tests the branch touches: the tests it
+changes, and every test that uses something it changes, directly or through other
+code, read on the branch. They run as `dark test run` runs them, cached passes
+included. A failing one refuses the merge, as a definite type error does;
+`--allow-test-failures` merges anyway.
+
 ## Isolation and permissions
 
 Before the first uncached test runs, `dark test run` takes one snapshot of the package

@@ -362,6 +362,7 @@ let help(_state: AppState): String =
     "  dark switch -c <name>         same as `dark branch create` (or --create)"
     "  dark merge <name>             merge a branch into its parent"
     "  dark merge <name> --allow-type-errors   even with type errors in it"
+    "  dark merge <name> --allow-test-failures even when its tests fail"
     "  dark rebase <name> [--dry-run]  accept the parent's changes into a branch"
     "  dark diff <name>              same as `dark branch diff`"
     "  dark resolve <branch> <name> mine|theirs"
