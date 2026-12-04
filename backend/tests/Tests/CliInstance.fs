@@ -99,8 +99,6 @@ let private childEnv
   psi.Environment["HOME"] <- homeOf dir
   psi.Environment["USERPROFILE"] <- homeOf dir
   psi.Environment["DARK_CONFIG_TELEMETRY_EXPORTER"] <- "none"
-  // tests read what a person sees; a pipe would otherwise get plain output
-  psi.Environment["DARK_OUTPUT"] <- "pretty"
 
 /// Run one command in `dir` and wait, discarding what it said. For preparing the template;
 /// tests use `runRaw`.
@@ -282,9 +280,10 @@ let dispose (i : T) : unit =
 /// loaded box makes each of them slow.
 let private commandTimeout = System.TimeSpan.FromMinutes 5.0
 
-/// Run one command and return (exitCode, stdout, stderr).
+/// Run one command and return (exitCode, stdout, stderr). `--pretty`: tests read what a person
+/// sees, and a pipe would otherwise get plain output.
 let rec runRaw (i : T) (args : string list) : Task<int * string * string> =
-  runRawWithBytes i args None
+  runRawWithBytes i ("--pretty" :: args) None
 
 /// `runRaw`, with `input` written to the command's stdin before it is closed.
 and runRawWithInput
@@ -292,9 +291,12 @@ and runRawWithInput
   (args : string list)
   (input : Option<string>)
   : Task<int * string * string> =
-  runRawWithBytes i args (input |> Option.map System.Text.Encoding.UTF8.GetBytes)
+  runRawWithBytes
+    i
+    ("--pretty" :: args)
+    (input |> Option.map System.Text.Encoding.UTF8.GetBytes)
 
-/// `runRawWithInput`, for input that need not be text.
+/// `runRawWithInput`, for input that need not be text, and `args` exactly as given.
 and runRawWithBytes
   (i : T)
   (args : string list)
@@ -372,6 +374,7 @@ let startUndrainedWithEnv
   : System.Diagnostics.Process =
   let psi = System.Diagnostics.ProcessStartInfo()
   psi.FileName <- i.cli
+  psi.ArgumentList.Add "--pretty"
   for arg in args do
     psi.ArgumentList.Add arg
   psi.UseShellExecute <- false

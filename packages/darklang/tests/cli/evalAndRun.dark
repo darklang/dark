@@ -354,10 +354,13 @@ test rememberedApprovalContinuesOnceAndStaysWithTheScript =
 
     let (redirectedCode, redirected) = Instance.ran(i, [ "run", path ])
     let fixture = "scripts/testing/fixtures/script-permission-approval.expect"
-    let (approvedCode, approved) =
-      Instance.ran(
+    let expected =
+      Instance.call(
         Instance.T { dir = i.dir, cli = "expect" },
-        [ fixture, i.cli, path ])
+        { Instance.command([]) with args = [ fixture, i.cli, path ] })
+
+    let (approvedCode, approved) =
+      (expected.exitCode, expected.stdout + expected.stderr)
 
     // The permission also applies in a new process, without widening defaults.
     let (laterCode, later) = Instance.ran(i, [ "run", path ])

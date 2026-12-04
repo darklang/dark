@@ -218,7 +218,7 @@ test timeoutIsReported =
 
 
 let inheritedEnvironment(): Option<String> =
-  Stdlib.Env.get("DARK_TELEMETRY")
+  Stdlib.Env.get("PATH")
 
 
 test workerInheritsTestPermissions =

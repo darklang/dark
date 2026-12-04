@@ -44,8 +44,8 @@ test logsNameEveryFile =
       Stdlib.Test.expect(
         Stdlib.String.contains(text, "cli.log")
         && Stdlib.String.contains(text, "host-audit.jsonl")
-        && Stdlib.String.contains(text, "DARK_TELEMETRY"),
-        "the docs name cli.log, host-audit.jsonl and DARK_TELEMETRY")))
+        && Stdlib.String.contains(text, "--telemetry"),
+        "the docs name cli.log, host-audit.jsonl and --telemetry")))
 
 
 // `dark docs` is read by people with no checkout of the repository.

@@ -151,7 +151,7 @@ type Operation =
   /// The running binary's path: a read of that path, routed through the door
   /// so builtin assemblies never call host subsystems directly.
   | CurrentExecutablePath
-  | ProcessLauncherPath of overrideVariable : Option<string>
+  | ProcessLauncherPath
   | RuntimeHash
   | EnvGet of name : string
   | EnvList
@@ -404,7 +404,7 @@ let describeOperation (op : Operation) : string =
   | Operation.DirectoryCurrent -> "cwd"
   | Operation.DirectoryList path -> $"dir-list {path}"
   | Operation.CurrentExecutablePath -> "current-executable-path"
-  | Operation.ProcessLauncherPath _ -> "process-launcher-path"
+  | Operation.ProcessLauncherPath -> "process-launcher-path"
   | Operation.RuntimeHash -> "runtime-hash"
   | Operation.EnvGet name -> $"env-get {name}"
   | Operation.EnvList -> "env-list"

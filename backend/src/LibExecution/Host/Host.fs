@@ -369,7 +369,7 @@ let private withChecks
 
 /// Environment variables readable without an `env-read` grant. Each is not a secret and is needed
 /// under deny-all: the permission prompt has to know its terminal, and whether anyone is there.
-let terminalConventions : Set<string> = Set.ofList [ "TERM"; "CI"; "DARK_NO_INPUT" ]
+let terminalConventions : Set<string> = Set.ofList [ "TERM"; "CI" ]
 
 /// Run without further permission checks; still audited.
 let private unchecked (execute : Execute) : Result<Resolved, string> =
@@ -913,11 +913,10 @@ let private resolve (op : Operation) : Result<Resolved, string> =
     // The answer is a path, so it is a read of that path.
     let path = HostProcess.currentExecutablePath ()
     resolveFile read path (fun path -> produce (fun () -> Response.Path path))
-  | Operation.ProcessLauncherPath overrideVariable ->
+  | Operation.ProcessLauncherPath ->
     withChecks
       [ (Permission.Request.native "process launcher", "finding the process launcher") ]
-      (attempt (fun () ->
-        Ok(Response.Path(HostProcess.processLauncherPath overrideVariable))))
+      (attempt (fun () -> Ok(Response.Path(HostProcess.cliUnderTestPath ()))))
   | Operation.RuntimeHash ->
     // Public runtime identity, like the build hash or CPU count. Callers cannot
     // choose a path or read file contents through this operation.
@@ -1023,7 +1022,7 @@ let private resolve (op : Operation) : Result<Resolved, string> =
           task {
             let! outcome =
               HostProcess.runInWorkspace
-                (HostProcess.processLauncherPath None)
+                (HostProcess.processLauncherPath ())
                 prefix
                 prepare
                 timeoutMs

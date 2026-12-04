@@ -74,7 +74,7 @@ read_alloc() {
 # run, which is not what a user's invocation does.
 run_once() {
   rm -f "$TELEMETRY"
-  PERF_ITERS="$2" DARK_TELEMETRY=1 "$EXE" --no-trace run "$1"
+  PERF_ITERS="$2" "$EXE" --telemetry --no-trace run "$1"
 }
 
 # Every workload here reads its iteration count from `PERF_ITERS`, and reading an environment

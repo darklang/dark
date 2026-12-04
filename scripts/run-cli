@@ -53,9 +53,9 @@ export GIT_COMMIT
 # ReadyToRun copy of this Debug CLI, which starts twice as fast, when that copy is current. When
 # it is not, this run starts the Debug CLI as before, and the copy is made in the background
 # for the next one (`scripts/testing/_fast-cli`).
-if [[ "$PUBLISHED" != "true" && "${1:-}" == "test" && -z "${DARK_CLI_UNDER_TEST:-}" ]]; then
+if [[ "$PUBLISHED" != "true" && "${1:-}" == "test" ]]; then
   if FAST_CLI=$(scripts/testing/_fast-cli); then
-    export DARK_CLI_UNDER_TEST="$PWD/$FAST_CLI"
+    set -- --cli-under-test "$PWD/$FAST_CLI" "$@"
   else
     scripts/testing/_fast-cli --refresh || true
   fi

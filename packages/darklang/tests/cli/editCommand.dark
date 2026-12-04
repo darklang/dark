@@ -208,7 +208,9 @@ test editRefusesWhatItCannotEdit = Instance.withInstance(fun i ->
   let noTerminal = Instance.output(i, [ "edit", "Stdlib.List.head" ])
   if
     Stdlib.String.contains(noTerminal, "Cannot open an editor")
-    && Stdlib.String.contains(noTerminal, "not a terminal")
+    && Stdlib.String.contains(
+      noTerminal,
+      "input isn't interactive (piped, or --no-input)")
     && Stdlib.String.contains(noTerminal, "--raw")
     && Stdlib.String.contains(bare, "needs an argument")
     && Stdlib.String.contains(bare, "dark edit --help")

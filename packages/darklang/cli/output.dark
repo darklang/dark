@@ -21,8 +21,8 @@ type Mode =
 val flags = [ "--plain", "--pretty" ]
 
 
-/// The mode one run prints in: `--json`, then `--plain` or `--pretty`, then `DARK_OUTPUT`, and
-/// otherwise pretty only when stdout is a terminal.
+/// The mode one run prints in: `--json`, then `--plain` or `--pretty`, and otherwise pretty only
+/// when stdout is a terminal.
 let modeOf(args: List<String>): Mode =
   if Stdlib.List.contains(args, "--json") then
     Mode.Json
@@ -30,15 +30,10 @@ let modeOf(args: List<String>): Mode =
     Mode.Plain
   else if Stdlib.List.contains(args, "--pretty") then
     Mode.Pretty
+  else if (Stdlib.Cli.Tui.TerminalSupport.currentFacts()).outputIsTerminal then
+    Mode.Pretty
   else
-    match Stdlib.Env.get("DARK_OUTPUT") with
-    | Some("plain") -> Mode.Plain
-    | Some("pretty") -> Mode.Pretty
-    | _ ->
-      if (Stdlib.Cli.Tui.TerminalSupport.currentFacts()).outputIsTerminal then
-        Mode.Pretty
-      else
-        Mode.Plain
+    Mode.Plain
 
 
 /// One field of a row. A tab or newline inside it is written as `\t` or `\n`, so a row stays one

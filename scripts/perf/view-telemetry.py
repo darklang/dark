@@ -8,7 +8,7 @@ Usage:
   ssh rm2 cat /path/to/telemetry.jsonl | ./scripts/view-telemetry.py -
 
 The per-key interpreter numbers come from a `dark profile` of the same session
-(`DARK_TELEMETRY=1 ./scripts/run-cli profile`): --profile reads the newest one in
+(`./scripts/run-cli profile --telemetry`): --profile reads the newest one in
 rundir/profiles, --profile=<path> that one.
 """
 import json, sys, os

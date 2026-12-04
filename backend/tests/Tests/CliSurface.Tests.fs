@@ -151,7 +151,7 @@ let private stdinThatIsNotUtf8IsRefused =
         let! (code, out, _) =
           Tests.CliInstance.runRawWithBytes
             i
-            [ "eval"; "Stdlib.Cli.Stdin.readAll()" ]
+            [ "--pretty"; "eval"; "Stdlib.Cli.Stdin.readAll()" ]
             notUtf8
         Expect.equal code 0 "readAll answers"
         Expect.equal
@@ -160,7 +160,7 @@ let private stdinThatIsNotUtf8IsRefused =
           "an Error naming the first bad byte"
 
         let! (code, out, err) =
-          Tests.CliInstance.runRawWithBytes i [ "eval"; "-" ] notUtf8
+          Tests.CliInstance.runRawWithBytes i [ "--pretty"; "eval"; "-" ] notUtf8
         Expect.equal code 1 "eval - refuses"
         Expect.equal out "" "no answer"
         Expect.stringContains err "stdin is not valid UTF-8: FF" "says why"
@@ -646,7 +646,7 @@ let private moduleDocOnlyEditLands =
 
 /// In the run order CliTraces.Tests.fs composes; sequencing lives there too.
 /// An answer that is not UTF-8 is a no, not a crash. Only a terminal is asked, so `script` gives
-/// `discard` one, with CI's "nobody is here" switches off.
+/// `discard` one, with `CI` off.
 let nonUtf8AnswerIsANo =
   CliInstance.instanceTest "an answer that is not UTF-8 is a no" (fun i ->
     task {
@@ -655,14 +655,7 @@ let nonUtf8AnswerIsANo =
       let! (code, out, err) =
         CliInstance.runRawWithBytes
           { i with cli = "/usr/bin/env" }
-          [ "-u"
-            "CI"
-            "-u"
-            "DARK_NO_INPUT"
-            "script"
-            "-qec"
-            $"{i.cli} discard"
-            "/dev/null" ]
+          [ "-u"; "CI"; "script"; "-qec"; $"{i.cli} discard"; "/dev/null" ]
           (Some [| 0xFFuy; byte '\n' |])
       Expect.equal code 1 $"a no exits 1: {out}{err}"
       Expect.stringContains out "Drop these? [y/N]" "it was asked"

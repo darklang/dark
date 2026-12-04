@@ -277,14 +277,11 @@ def run_once(binary, argv, trace, telemetry, fixture="UNSET"):
     env = dict(os.environ)
     env["HOME"] = home_for(binary)
     os.makedirs(env["HOME"], exist_ok=True)
-    if telemetry:
-        env["DARK_TELEMETRY"] = "1"
-    else:
-        env.pop("DARK_TELEMETRY", None)
 
     t0 = time.perf_counter()
     proc = subprocess.run(
-        [binary, "--trace" if trace == "on" else "--no-trace"] + argv, capture_output=True, text=True, env=env, cwd=ROOT
+        [binary, "--trace" if trace == "on" else "--no-trace"] + (["--telemetry"] if telemetry else []) + argv,
+        capture_output=True, text=True, env=env, cwd=ROOT
     )
     wall_ms = (time.perf_counter() - t0) * 1000.0
     # `dark run` exits 0 when the SCRIPT fails (a permission denial, a runtime error), and a failing

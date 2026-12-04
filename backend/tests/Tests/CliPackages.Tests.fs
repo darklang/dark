@@ -834,9 +834,7 @@ let packageTestsRespectParallelLimit =
               System.IO.Path.Combine(instance.dir, $"worker-barrier-{jobs}")
             writeExecutableScript
               wrapper
-              ("#!/bin/sh\nexport DARK_CLI_UNDER_TEST="
-               + quote wrapper
-               + "\nfor arg in \"$@\"; do\n"
+              ("#!/bin/sh\nfor arg in \"$@\"; do\n"
                + "  if [ \"$arg\" = \"${HOME}/request.bin\" ]; then\n"
                + "    barrier="
                + quote barriers
@@ -845,6 +843,8 @@ let packageTestsRespectParallelLimit =
                + "    while [ ! -f \"$barrier/release-$$\" ] && [ ! -f \"$barrier/release-all\" ]; do sleep 0.02; done\n"
                + "  fi\ndone\nexec "
                + quote (System.IO.Path.GetFullPath instance.cli)
+               + " --cli-under-test "
+               + quote wrapper
                + " \"$@\"\n")
             let started () = System.IO.Directory.GetFiles(barriers, "started-*")
             let waitFor count =
@@ -967,9 +967,7 @@ test writer =
         let wrapper = System.IO.Path.Combine(instance.dir, "worker-counter")
         writeExecutableScript
           wrapper
-          ("#!/bin/sh\nexport DARK_CLI_UNDER_TEST="
-           + quote wrapper
-           + "\nfor arg in \"$@\"; do\n"
+          ("#!/bin/sh\nfor arg in \"$@\"; do\n"
            + "  if [ \"$arg\" = \"${HOME}/request.bin\" ]; then\n"
            + "    stat -c %i "
            + quote own
@@ -985,6 +983,8 @@ test writer =
            + "/launched-$$\n"
            + "  fi\ndone\nexec "
            + quote (System.IO.Path.GetFullPath instance.cli)
+           + " --cli-under-test "
+           + quote wrapper
            + " \"$@\"\n")
         let! output, code =
           runCliWithStatus
@@ -1149,10 +1149,9 @@ test expected =
           writeExecutableScript
             wrapper
             ("#!/bin/sh\n"
-             + "export DARK_CLI_UNDER_TEST="
-             + quote wrapper
-             + "\n"
              + quote (System.IO.Path.GetFullPath instance.cli)
+             + " --cli-under-test "
+             + quote wrapper
              + " \"$@\"\n"
              + "rc=$?\n"
              + "for arg in \"$@\"; do\n"
@@ -1190,15 +1189,14 @@ test expected =
               System.IO.Path.Combine(instance.dir, $"worker-no-result-{workerExit}")
             writeExecutableScript
               wrapper
-              ("#!/bin/sh\n"
-               + "export DARK_CLI_UNDER_TEST="
-               + quote wrapper
-               + "\nfor arg in \"$@\"; do\n"
+              ("#!/bin/sh\nfor arg in \"$@\"; do\n"
                + "  if [ \"$arg\" = \"${HOME}/request.bin\" ]; then\n"
                + "    echo 'worker stdout'\n    echo 'worker stderr' >&2\n"
                + $"    exit {workerExit}\n  fi\ndone\n"
                + "exec "
                + quote (System.IO.Path.GetFullPath instance.cli)
+               + " --cli-under-test "
+               + quote wrapper
                + " \"$@\"\n")
             let wrapped = Instance { instance with cli = wrapper }
             for target in [ "passes"; "expected" ] do

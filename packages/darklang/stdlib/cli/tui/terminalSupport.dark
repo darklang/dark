@@ -25,7 +25,7 @@ let evaluate(facts: Facts): Availability =
     |> String.toLowercase
 
   if Bool.not(facts.inputIsTerminal) then
-    Availability.Unavailable("standard input is not a terminal")
+    Availability.Unavailable("input isn't interactive (piped, or --no-input)")
   else if Bool.not(facts.outputIsTerminal) then
     Availability.Unavailable("standard output is not a terminal")
   else if terminalName == "" then
@@ -46,12 +46,9 @@ let currentFacts(): Facts =
 
 
 /// Check whether an interactive TUI may start in the current terminal. Not refused under `CI`:
-/// tests drive a TUI on CI's pty with scripted keys.
+/// tests drive a TUI on CI's pty with scripted keys. `--no-input` takes stdin off the terminal.
 let current(): Availability =
-  if Env.isOn("DARK_NO_INPUT") then
-    Availability.Unavailable("nobody is at the keyboard (DARK_NO_INPUT or --no-input is set)")
-  else
-    evaluate(currentFacts())
+  evaluate(currentFacts())
 
 
 /// Format an error without terminal control sequences.

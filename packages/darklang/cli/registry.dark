@@ -1322,7 +1322,7 @@ module Registry =
       [ "Global flags:"
         "  --branch <name>       run on that branch, this time only"
         "  --json                answer as JSON, on commands that answer"
-        "  --no-input            never prompt (same as DARK_NO_INPUT=1)"
+        "  --no-input            never prompt or read the keyboard"
         "  --no-color            no colour (same as NO_COLOR=1)"
         "  --plain               one record per line, as when piped"
         "  --pretty              for a person, even when piped"

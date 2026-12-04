@@ -5,10 +5,25 @@
 module Darklang.Cli
 
 let executeCliCommand(args: List<String>): UInt8 =
-  let initialState = initState()
-  // `dark --plain ls` is `dark ls --plain`.
-  let leading = args |> Stdlib.List.takeWhile(fun a -> Stdlib.List.contains(Output.flags, a))
-  let args = Stdlib.List.concat(Stdlib.List.drop(args, Stdlib.List.length(leading)), leading)
+  // `--telemetry` and the output flags may lead. `dark --plain ls` is `dark ls --plain`: before a
+  // `--`, and under `run` before the script path, since what follows those is not flags.
+  let leading =
+    args
+    |> Stdlib.List.takeWhile(fun a -> a == "--telemetry" || Stdlib.List.contains(Output.flags, a))
+
+  let initialState =
+    { initState() with telemetryEnabled = Stdlib.List.contains(leading, "--telemetry") }
+
+  let outputFlags = leading |> Stdlib.List.filter(fun a -> a != "--telemetry")
+  let args =
+    match Stdlib.List.drop(args, Stdlib.List.length(leading)) with
+    | [] -> []
+    | [commandName, ...rest] when commandName == "run" || commandName == "run-script" ->
+      Stdlib.List.flatten([ [ commandName ], outputFlags, rest ])
+    | rest ->
+      let flags = rest |> Stdlib.List.takeWhile(fun a -> a != "--")
+      Stdlib.List.flatten([ flags, outputFlags, Stdlib.List.drop(rest, Stdlib.List.length(flags)) ])
+
   match args with
   | [] ->
     if initialState.telemetryEnabled then Telemetry.logSessionStart()

@@ -243,7 +243,7 @@ test aCommitOnAPipeAsksAndNeedsAMessage = scenario(fun dark ->
     refuses(
       dark,
       [ "commit", "gated" ],
-      "Commit not done: no terminal to confirm at",
+      "Commit not done: can't ask, input isn't interactive (piped, or --no-input)",
       "nothing commits without an answer")
 
     says(dark, [ "status" ], "1 item changed", "and the draft is still there")

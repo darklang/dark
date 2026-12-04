@@ -359,10 +359,10 @@ let noLibcImports =
 
 /// Pinned whole, so a new ungated name shows up in review.
 let ungatedEnvironmentIsExactlyTheTerminalConventions =
-  test "only TERM, CI and DARK_NO_INPUT are readable without an env-read grant" {
+  test "only TERM and CI are readable without an env-read grant" {
     Expect.equal
       LibExecution.Host.terminalConventions
-      (Set.ofList [ "TERM"; "CI"; "DARK_NO_INPUT" ])
+      (Set.ofList [ "TERM"; "CI" ])
       "the ungated set changed"
   }
 

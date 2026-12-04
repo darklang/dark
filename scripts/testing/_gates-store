@@ -87,7 +87,7 @@ gate_first_day() {
 
   # HOME decides the store (`<home>/.darklang`), so a fresh HOME is a fresh install.
   # pretty: this is the walk-through a person at a terminal reads, though stdout is a pipe here
-  dark() { ( cd "$HOMEDIR" && HOME="$HOMEDIR" DARK_OUTPUT=pretty "$ARTIFACT" "$@" 2>&1 ); }
+  dark() { ( cd "$HOMEDIR" && HOME="$HOMEDIR" "$ARTIFACT" --pretty "$@" 2>&1 ); }
   clean() { sed 's/\x1b\[[0-9;]*m//g'; }
 
   # A failure prints its first four lines through a process substitution: `| head` here dies on
@@ -219,7 +219,7 @@ gate_first_day() {
   mkdir -p "$INSTALLED/.darklang/bin"
   cp "$ARTIFACT" "$INSTALLED/.darklang/bin/dark"
   # shellcheck disable=SC2317  # reached through want, which calls `dark`
-  dark() { ( cd "$INSTALLED" && HOME="$INSTALLED" DARK_OUTPUT=pretty "$INSTALLED/.darklang/bin/dark" "$@" 2>&1 ); }
+  dark() { ( cd "$INSTALLED" && HOME="$INSTALLED" "$INSTALLED/.darklang/bin/dark" --pretty "$@" 2>&1 ); }
   want "installed: first run seeds the store" "^2$"  eval '1 + 1'
   want "installed: and it stays seeded"       "^(clean:|draft:)" status
 
@@ -1256,9 +1256,6 @@ gate_package_tests() {
   # This disposable installation has its own policy and home. Tests must
   # succeed without grants on the saved installation policy.
   export HOME="$RUN_HOME" TMPDIR="$RUN_HOME/tmp"
-  # The workers and the CLI fixtures start this binary; the fixtures' default path is relative
-  # to the repo root, which is not where every caller runs.
-  export DARK_CLI_UNDER_TEST="$CHILD_CLI"
 
   # The CLI's first command does its first-run work (a published one stamps the store and tops it
   # up from its seed) in the file every test's store shares, as the F# suite's template does, so
@@ -1274,7 +1271,7 @@ gate_package_tests() {
   # Every line goes to the log. Shown: failures with their messages as they happen, the slowest
   # tests and the verdict, and a count every 250 passes, which keeps CI's no-output timeout from
   # stopping a running suite. Unbuffered throughout so a failure appears when it happens.
-  "$CLI" test run --force --verbose < /dev/null 2>&1 | sed -u 's/\x1b\[[0-9;]*m//g' | tee "$ROOT/test.log" \
+  "$CLI" --cli-under-test "$CHILD_CLI" test run --force --verbose < /dev/null 2>&1 | sed -u 's/\x1b\[[0-9;]*m//g' | tee "$ROOT/test.log" \
     | awk '/^Running: / { next }
            /^PASS / { if (++passed % 250 == 0) { print passed " passed so far"; fflush() } next }
            { print; fflush() }'

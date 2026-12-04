@@ -152,8 +152,9 @@ It presents as a hang, not a failure: no error, no output, and the step killed f
 silence with nothing in the log naming the culprit.
 
 So every prompt goes through `Stdlib.Cli.UI.Prompt.canAsk`, which also needs stderr to be a
-terminal and none of `CI`, `DARK_NO_INPUT` or `--no-input` to be on. A TUI refuses only under
-`DARK_NO_INPUT`/`--no-input`, since the workbench gates drive one on CI's pty.
+terminal and `CI` to be off. `--no-input` points a terminal stdin at `/dev/null`, so prompts
+and TUIs both refuse under it. A TUI doesn't refuse under `CI`, since the workbench gates drive
+one on CI's pty.
 
 Still pass `--yes` for anything unattended, and never test a destructive command without it.
 Reproducing this class needs a real terminal, which `tmux` gives you (see "Interactive CLI

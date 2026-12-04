@@ -14,11 +14,8 @@ test isolatedTestsRunWithAnUnwritableTempDir = Instance.withInstance(fun i ->
   let out =
     Instance.call(
       i,
-      Instance.Call
-        { args = [ "test", "run", "--verbose", "Me.Printer" ]
-          stdin = None
-          env = [ ("TMPDIR", notADir) ]
-          tty = false })
+      { Instance.command([ "test", "run", "--verbose", "Me.Printer" ]) with
+          env = [ ("TMPDIR", notADir) ] })
 
   let shown = Instance.shown(out)
   Stdlib.Test.all(
@@ -29,9 +26,9 @@ test isolatedTestsRunWithAnUnwritableTempDir = Instance.withInstance(fun i ->
 /// The runner starts each worker as `dark --test-worker <hash>`; a hash that is not a bundled
 /// fn does not run.
 test aTestWorkerMustBeBundled = Instance.withInstance(fun i ->
-  let (code, out, err) =
-    Instance.streams(i, [ "--test-worker", "0000abcd", "eval", "1 + 2" ])
-
+  let args = [ "--test-worker", "0000abcd", "eval", "1 + 2" ]
+  let ran = Instance.call(i, { Instance.command(args) with args = args })
+  let (code, out, err) = (ran.exitCode, ran.stdout, ran.stderr)
   Stdlib.Test.all(
     [ Instance.exitedWith(code, 1, "refused")
       Instance.says(err, "Not a bundled fn: 0000abcd", "says why")

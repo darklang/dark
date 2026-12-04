@@ -78,8 +78,7 @@ set -m
 
 start_server() {
   rm -f "$TELEMETRY" "$SERVER_LOG"
-  PERF_HTTP_PORT="$PORT" DARK_TELEMETRY=1 \
-    "$EXE" --no-trace run "$SERVER" > "$SERVER_LOG" 2>&1 &
+  PERF_HTTP_PORT="$PORT" "$EXE" --telemetry --no-trace run "$SERVER" > "$SERVER_LOG" 2>&1 &
   SERVER_PID=$!
 
   for _ in $(seq 1 120); do
