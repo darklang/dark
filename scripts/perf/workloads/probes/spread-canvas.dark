@@ -10,6 +10,9 @@ let smoke = false
 let _smokeNotice =
   if smoke then Stdlib.printLine("SMOKE CHECK: figures are not performance measurements") else ()
 
+let cell = "\u001b[1mcell\u001b[0m and some ordinary text"
+let cellWidth = Darklang.Stdlib.Cli.Tui.Text.styledWidth(cell)
+
 let frame =
   Stdlib.List.range(0, 49)
   |> Stdlib.List.map(fun row ->
@@ -18,7 +21,8 @@ let frame =
       Darklang.Stdlib.Cli.UI.Layout.Span
         { row = row
           col = k * 20
-          text = "\u001b[1mcell\u001b[0m and some ordinary text" }))
+          text = cell
+          width = cellWidth }))
   |> Stdlib.List.flatten
 
 let run(f: Int64 -> Int64, n: Int64): Int64 =

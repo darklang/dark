@@ -11,20 +11,13 @@
 /// so a span carrying CJK, emoji, or SGR colour lands where it should: `界` is one grapheme in two columns.
 module Darklang.Stdlib.Cli.UI.Canvas
 
-/// A placed run of text, with its width measured once.
-type Segment =
-  { col: Int64
-    text: String
-    width: Int64 }
-
-
 /// Lay `next` over `existing`, trimming whatever it covers.
 ///
 /// Spans within a row are painted in the order they were produced, so a later one wins: an overlay draws a
 /// blank band and then its content on top. Where a later span lands inside an earlier one, the earlier one's
 /// right-hand remainder is dropped rather than split. That's indistinguishable in practice, because the only
 /// thing that ever gets covered this way is blank padding, and gaps render as spaces anyway.
-let overlay(existing: List<Segment>, next: Segment): List<Segment> =
+let overlay(existing: List<Layout.Span>, next: Layout.Span): List<Layout.Span> =
   let nextEnd = next.col + next.width
 
   // The common case by far is a span that lands clear of everything already placed: a row is
@@ -44,19 +37,15 @@ let overlay(existing: List<Segment>, next: Segment): List<Segment> =
           Some(seg)
         else if seg.col < next.col then
           let keepWidth = next.col - seg.col
-          Some(
-            Segment
-              { col = seg.col
-                text = Tui.Text.clipToWidth(seg.text, keepWidth)
-                width = keepWidth })
+          Some({ seg with text = Tui.Text.clipToWidth(seg.text, keepWidth), width = keepWidth })
         else
           None)
 
     List.append(kept, next)
 
 
-/// Render placed segments into one row, padding the gaps between them with spaces.
-let renderSegments(width: Int64, segments: List<Segment>): String =
+/// Render placed spans, in column order, into one row, padding the gaps between them with spaces.
+let renderSegments(width: Int64, segments: List<Layout.Span>): String =
   let (text, _endCol) =
     segments
     |> List.fold(("", 0), fun(acc, seg) ->
@@ -64,10 +53,10 @@ let renderSegments(width: Int64, segments: List<Segment>): String =
       if seg.col >= width then
         acc
       else
-        // Inlined rather than `Stdlib.max`, for the reason given in `composeRow` below: it is a call,
-        // and this runs once per segment. Same for the gap -- segments usually butt up against the
-        // one before, so the ordinary case is a `repeat` that returns "" and an append that adds
-        // nothing. Both are skipped when there is no gap to fill.
+        // Inlined rather than `Stdlib.max`: it is a call, and this runs once per segment. Same for
+        // the gap -- segments usually butt up against the one before, so the ordinary case is a
+        // `repeat` that returns "" and an append that adds nothing. Both are skipped when there is
+        // no gap to fill.
         let start = if seg.col > col then seg.col else col
         let room = width - start
         // The common case is a segment that already fits, so don't pay for a clip to find that out.
@@ -90,32 +79,42 @@ let renderSegments(width: Int64, segments: List<Segment>): String =
   text + "\e[0m"
 
 
+/// Whether every segment starts at or after the end of everything before it: in column order, and
+/// nothing covering anything else.
+let inOrderAndClear(segments: List<Layout.Span>): Bool =
+  let (clear, _end) =
+    segments
+    |> List.fold((true, 0), fun(acc, seg) ->
+      let (clearSoFar, endCol) = acc
+      let segEnd = seg.col + seg.width
+      (clearSoFar && seg.col >= endCol, if segEnd > endCol then segEnd else endCol))
+
+  clear
+
+
 /// Paint one row's spans, in order.
-let composeRow(width: Int64, rowSpans: List<Layout.Span>): String =
-  // `renderSegments` walks the segments left to right, so they have to be in column order. `overlay`
-  // appends, and trimming an earlier segment leaves it where it was, so the result is in column order
-  // exactly when the spans arrived that way; the sort only runs for a row that needs it.
-  // `rightmost` is the far edge of everything placed. A span starting at or after it cannot overlap
-  // anything, which is the ordinary case for a row a renderer produced left to right -- and that is
-  // one comparison where `overlay` would run `List.any` over every segment already placed. The two
-  // agree by construction: `overlay`'s no-overlap branch is this append.
-  let (placed, ordered, _lastCol, _rightmost) =
-    rowSpans
-    |> List.fold(([], true, -1, 0), fun(acc, span) ->
-      let (segs, orderedSoFar, lastCol, rightmost) = acc
-      let w = Tui.Text.styledWidth(span.text)
-      let seg = Segment { col = span.col, text = span.text, width = w }
-      let nextPlaced = if span.col >= rightmost then List.append(segs, seg) else overlay(segs, seg)
-      let nextRightmost =
-        let e = span.col + w
-        if e > rightmost then e else rightmost
+let composeRow(width: Int64, spans: List<Layout.Span>): String =
+  // Spans that cover nothing can be painted in any order, so a row of them only needs to be in
+  // column order, which is most rows: a frame's bars come before the content between them, and
+  // sorting puts them back. Only a span that lands on another (an overlay's blank band and what it
+  // draws over it) has to be painted in the order it came.
+  if inOrderAndClear(spans) then
+    renderSegments(width, spans)
+  else
+    let sorted = spans |> List.sortBy(fun span -> span.col)
+    if inOrderAndClear(sorted) then
+      renderSegments(width, sorted)
+    else
+      // `overlay` appends, and trimming leaves a segment where it was, so the result is in column
+      // order exactly when the spans arrived that way.
+      let placed = spans |> List.fold([], fun(acc, span) -> overlay(acc, span))
+      let painted =
+        if inOrderAndClear(placed) then
+          placed
+        else
+          placed |> List.sortBy(fun span -> span.col)
 
-      // While the row is still in order, the last column seen is the highest one, so this needs no
-      // `max` -- and `Stdlib.max` is a package call, which at one per span is not free.
-      (nextPlaced, orderedSoFar && span.col >= lastCol, span.col, nextRightmost))
-
-  let sorted = if ordered then placed else placed |> List.sortBy(fun seg -> seg.col)
-  renderSegments(width, sorted)
+      renderSegments(width, painted)
 
 
 /// Paint spans onto a `height` x `width` grid and return the rows.

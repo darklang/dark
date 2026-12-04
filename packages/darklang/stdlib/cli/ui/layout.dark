@@ -21,8 +21,13 @@ type Region =
 /// Text to place at a zero-based terminal position. `Canvas` paints these onto a grid of rows.
 type Span =
   { row: Int64
+
     col: Int64
-    text: String }
+
+    text: String
+
+    /// The terminal columns `text` occupies, measured once where it is placed.
+    width: Int64 }
 
 
 /// A renderable component that can negotiate its size.
@@ -42,16 +47,19 @@ type Component =
 /// coloured or wide-glyph row is measured correctly: `界` and a ZWJ emoji each occupy 2 columns.
 let at(region: Region, row: Int64, col: Int64, text: String): List<Span> =
   if row >= 0 && row < region.rows && col >= 0 && col < region.cols then
-    [ Span
-        { row = region.top + row - 1
-          col = region.left + col - 1
-          // Clipping is native but not free; most spans already fit, and measuring is one call.
-          text =
-            let room = max(0, region.cols - col)
-            if Tui.Text.styledWidth(text) <= room then
-              text
-            else
-              Tui.Text.clipToWidth(text, room) } ]
+    // Clipping is native but not free; most spans already fit, and measuring is one call.
+    let room = region.cols - col
+    let width = Tui.Text.styledWidth(text)
+    if width <= room then
+      [ Span
+          { row = region.top + row - 1, col = region.left + col - 1, text = text, width = width } ]
+    else
+      let clipped = Tui.Text.clipToWidth(text, room)
+      [ Span
+          { row = region.top + row - 1
+            col = region.left + col - 1
+            text = clipped
+            width = Tui.Text.styledWidth(clipped) } ]
   else
     []
 
