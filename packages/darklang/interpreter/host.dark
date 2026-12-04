@@ -68,6 +68,8 @@ let httpRequest(args: List<Dval>): Request =
 let rows(): List<EffectRow> =
   let row = fun(name, request) -> EffectRow { name = name, request = request }
   [ row("printLine", plain(Effect.Stdout))
+    row("printErrorLine", plain(Effect.Stdout))
+    row("runtimeDelayTicks", plain(Effect.Clock))
     row("runtimeTargetOS", plain(Effect.Runtime))
     row("runtimeTargetArchitecture", plain(Effect.Runtime))
     row("syscallGetpid", plain(Effect.Process))
@@ -291,7 +293,16 @@ let run(ctx: Ctx, name: String, args: Args): R =
   | "runtimeTargetOS", _ -> Ok(Dval.DString(Builtin.runtimeTargetOS()))
   | "runtimeTargetArchitecture", _ -> Ok(Dval.DString(Builtin.runtimeTargetArchitecture()))
   | "syscallGetpid", _ -> Ok(Dval.DInt64(Builtin.syscallGetpid()))
+  | "printErrorLine", A1(DString(s)) ->
+    Stdlib.printErrorLine(s)
+    Ok(Dval.DUnit)
   | "syscallNanosleep", _ -> Exec.sleep(ctx, args)
+  | "runtimeDelayTicks", A1(DInt64(ticks)) ->
+    if ticks <= 0 then
+      Ok(Dval.DUnit)
+    else
+      Exec.sleep(ctx, Args.A2(Dval.DInt64(ticks / 10000000), Dval.DInt64(ticks % 10000000 * 100)))
+      |> Stdlib.Result.map(fun _ -> Dval.DUnit)
   | "syscallClockGettime", A1(DInt64(clock)) when Stdlib.Option.isSome(ctx.testClock) ->
     Exec.testClockReading(ctx, clock)
   | "syscallClockGettime", A1(DInt64(clock)) ->

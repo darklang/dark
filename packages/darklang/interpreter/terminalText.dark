@@ -1,0 +1,281 @@
+/// Measuring, clipping, wrapping and stripping rows that may carry SGR styling: the
+/// `cliTerminal*` builtins, as F#'s `TerminalText` does them, a grapheme cluster at a time.
+/// Positions in a row count pieces: a cluster, or one kept SGR sequence.
+module Darklang.Interpreter.TerminalText
+
+let codepoint(c: String): Int64 =
+  match Stdlib.String.toCodepoints(c) with
+  | [ first, ... ] -> Stdlib.Int64.fromUInt32(first)
+  | [] -> 0
+
+
+let isControl(c: String): Bool =
+  let n = codepoint(c)
+  n < 32 || (n >= 127 && n < 160)
+
+
+let isEscape(c: String): Bool = codepoint(c) == 27
+
+let isCsiFinal(c: String): Bool =
+  let n = codepoint(c)
+  n >= 64 && n <= 126
+
+
+let isSgrParam(c: String): Bool =
+  let n = codepoint(c)
+  (n >= 48 && n <= 57) || c == ";" || c == ":"
+
+
+let clusters(text: String): List<String> =
+  Stdlib.List.map(Stdlib.String.toList(text), fun c -> Stdlib.String.fromChar(c))
+
+
+/// The CSI after `ESC [`: (its text, what follows, whether it is SGR, clusters consumed).
+let csi(cs: List<String>, acc: String, valid: Bool, n: Int64): (String * List<String> * Bool * Int64) =
+  match cs with
+  | [] -> (acc, [], false, n)
+  | [ c, ...rest ] ->
+    if isCsiFinal(c) then
+      (acc + c, rest, valid && c == "m", n + 1)
+    else
+      csi(rest, acc + c, valid && isSgrParam(c), n + 1)
+
+
+/// The escape at the head of <param cs>: a whole CSI, or the ESC alone.
+let escape(cs: List<String>): (String * List<String> * Bool * Int64) =
+  match cs with
+  | [ esc, next, ...rest ] ->
+    if next == "[" then csi(rest, esc + next, true, 2) else (esc, [ next, ...rest ], false, 1)
+  | [ esc ] -> (esc, [], false, 1)
+  | [] -> ("", [], false, 0)
+
+
+let clamp(n: Int64): Int64 =
+  if n > 2147483647 then 2147483647
+  else if n < -2147483648 then -2147483648
+  else n
+
+
+let widthOf(cs: List<String>, total: Int64): Int64 =
+  match cs with
+  | [] -> total
+  | [ c, ...rest ] ->
+    if isEscape(c) then
+      let (_, after, _, _) = escape(cs)
+      widthOf(after, total)
+    else if isControl(c) then
+      widthOf(rest, total)
+    else
+      widthOf(rest, total + Stdlib.String.displayWidth(c))
+
+
+let styledWidth(text: String): Int64 = widthOf(clusters(text), 0)
+
+
+let visible(cs: List<String>, out: List<String>): List<String> =
+  match cs with
+  | [] -> Stdlib.List.reverse(out)
+  | [ c, ...rest ] ->
+    if isEscape(c) then
+      let (_, after, _, _) = escape(cs)
+      visible(after, out)
+    else if isControl(c) then
+      visible(rest, out)
+    else
+      visible(rest, [ c, ...out ])
+
+
+let stripSgr(text: String): String = Stdlib.String.join(visible(clusters(text), []), "")
+
+
+let isReset(sgr: String): Bool = sgr == "\e[m" || sgr == "\e[0m"
+
+/// <param out> (newest first) closed with a reset when styling is still open.
+let closed(out: List<String>, styled: Bool): List<String> =
+  if styled then [ "\e[0m", ...out ] else out
+
+
+let clip(cs: List<String>, out: List<String>, remaining: Int64, styled: Bool): List<String> =
+  match cs with
+  | [] -> out
+  | [ c, ...rest ] ->
+    if remaining <= 0 then
+      closed(out, styled)
+    else if isEscape(c) then
+      let (sequence, after, sgr, _) = escape(cs)
+      if sgr then
+        clip(after, [ sequence, ...out ], remaining, Stdlib.Bool.not(isReset(sequence)))
+      else
+        clip(after, out, remaining, styled)
+    else if isControl(c) then
+      clip(rest, out, remaining, styled)
+    else
+      let w = Stdlib.String.displayWidth(c)
+      if w <= remaining then clip(rest, [ c, ...out ], remaining - w, styled) else closed(out, styled)
+
+
+let clipToWidth(text: String, maxWidth: Int64): String =
+  let width = clamp(maxWidth)
+  if width <= 0 then
+    ""
+  else
+    Stdlib.String.join(Stdlib.List.reverse(clip(clusters(text), [], width, false)), "")
+
+
+/// `completed` is newest first, `current` newest piece first; `activeStyle` is restated on each
+/// new row; `lastSpaceEnd` is just past the row's last space, -1 for none.
+type Wrap =
+  { completed: List<List<String>>
+    completedCount: Int64
+    current: List<String>
+    currentLen: Int64
+    activeStyle: List<String>
+    currentWidth: Int64
+    wrapPending: Bool
+    lastSpaceEnd: Int64
+    widthAtSpaceEnd: Int64
+    cursorRow: Int64
+    cursorAt: Int64 }
+
+
+let wrapFrom(
+  cs: List<String>,
+  width: Int64,
+  cursorIndex: Int64,
+  textLen: Int64,
+  s: Wrap,
+  i: Int64)
+  : (List<List<String>> * Int64 * Int64) =
+  match cs with
+  | [] ->
+    let (row, at) =
+      if s.cursorRow >= 0 || cursorIndex > textLen then
+        (s.cursorRow, s.cursorAt)
+      else if s.wrapPending then
+        (s.completedCount + 1, 0)
+      else
+        (s.completedCount, s.currentLen)
+
+    (Stdlib.List.reverse([ Stdlib.List.reverse(s.current), ...s.completed ]), row, at)
+  | [ c, ...rest ] ->
+    if isEscape(c) then
+      let (sequence, after, sgr, n) = escape(cs)
+      let s =
+        if sgr then
+          { s with
+              current = [ sequence, ...s.current ]
+              currentLen = s.currentLen + 1
+              activeStyle =
+                if sequence == "\e[0m" then [] else Stdlib.List.concat(s.activeStyle, [ sequence ]) }
+        else
+          s
+
+      wrapFrom(after, width, cursorIndex, textLen, s, i + n)
+    else if isControl(c) then
+      wrapFrom(rest, width, cursorIndex, textLen, s, i + 1)
+    else
+      wrapFrom(rest, width, cursorIndex, textLen, wrapStep(c, width, cursorIndex, s, i), i + 1)
+
+
+/// One visible cluster <param c> at text position <param i>.
+let wrapStep(c: String, width: Int64, cursorIndex: Int64, s: Wrap, i: Int64): Wrap =
+  let isSpace = c == " "
+  let charWidth = Stdlib.String.displayWidth(c)
+  let shouldWrap = s.wrapPending || (s.currentWidth > 0 && s.currentWidth + charWidth > width)
+  let dropSpace = isSpace && shouldWrap
+  let styleLen = Stdlib.List.length(s.activeStyle)
+  let s =
+    if Stdlib.Bool.not(shouldWrap) then
+      s
+    else if Stdlib.Bool.not(dropSpace) && s.lastSpaceEnd > styleLen && s.lastSpaceEnd <= s.currentLen then
+      // break at the row's last space; the tail moves down with the styling restated
+      let whole = Stdlib.List.reverse(s.current)
+      let tail = Stdlib.List.drop(whole, s.lastSpaceEnd)
+      let next = Stdlib.List.concat(s.activeStyle, tail)
+      let moved = s.cursorRow >= 0 && s.cursorAt >= s.lastSpaceEnd && s.cursorRow == s.completedCount
+      { s with
+          completed = [ Stdlib.List.take(whole, s.lastSpaceEnd - 1), ...s.completed ]
+          completedCount = s.completedCount + 1
+          current = Stdlib.List.reverse(next)
+          currentLen = Stdlib.List.length(next)
+          currentWidth = s.currentWidth - s.widthAtSpaceEnd
+          lastSpaceEnd = -1
+          widthAtSpaceEnd = 0
+          cursorRow = if moved then s.cursorRow + 1 else s.cursorRow
+          cursorAt = if moved then s.cursorAt - s.lastSpaceEnd + styleLen else s.cursorAt }
+    else
+      { s with
+          completed = [ Stdlib.List.reverse(s.current), ...s.completed ]
+          completedCount = s.completedCount + 1
+          current = Stdlib.List.reverse(s.activeStyle)
+          currentLen = styleLen
+          currentWidth = 0
+          lastSpaceEnd = -1
+          widthAtSpaceEnd = 0 }
+
+  let s =
+    if s.cursorRow < 0 && i >= cursorIndex then
+      { s with cursorRow = s.completedCount, cursorAt = s.currentLen }
+    else
+      s
+
+  let s =
+    if dropSpace then
+      { s with currentWidth = 0 }
+    else
+      { s with
+          current = [ c, ...s.current ]
+          currentLen = s.currentLen + 1
+          currentWidth = s.currentWidth + charWidth }
+
+  let s =
+    if isSpace && Stdlib.Bool.not(dropSpace) then
+      { s with lastSpaceEnd = s.currentLen, widthAtSpaceEnd = s.currentWidth }
+    else
+      s
+
+  { s with wrapPending = s.currentWidth >= width }
+
+
+let wrap(text: String, maxWidth: Int64, cursorIndex: Int64): (List<List<String>> * Int64 * Int64) =
+  let cs = clusters(text)
+  let width = if clamp(maxWidth) < 1 then 1 else clamp(maxWidth)
+  wrapFrom(
+    cs,
+    width,
+    cursorIndex,
+    Stdlib.List.length(cs),
+    Wrap
+      { completed = []
+        completedCount = 0
+        current = []
+        currentLen = 0
+        activeStyle = []
+        currentWidth = 0
+        wrapPending = false
+        lastSpaceEnd = -1
+        widthAtSpaceEnd = 0
+        cursorRow = -1
+        cursorAt = 0 },
+    0)
+
+
+let joinRows(rows: List<List<String>>): List<String> =
+  Stdlib.List.map(rows, fun row -> Stdlib.String.join(row, ""))
+
+
+let wrapAtColumn(text: String, maxWidth: Int64): List<String> =
+  let (rows, _, _) = wrap(text, maxWidth, 2147483647)
+  joinRows(rows)
+
+
+/// <fn wrapAtColumn> over <param before> + <param after>, with the (row, column) of the cursor
+/// between them.
+let wrapWithCursor(before: String, after: String, maxWidth: Int64): (List<String> * Int64 * Int64) =
+  let (rows, row, at) = wrap(before + after, maxWidth, Stdlib.List.length(clusters(before)))
+  let column =
+    match Stdlib.List.getAt(rows, row) with
+    | Some(pieces) -> styledWidth(Stdlib.String.join(Stdlib.List.take(pieces, at), ""))
+    | None -> 0
+
+  (joinRows(rows), row, column)
