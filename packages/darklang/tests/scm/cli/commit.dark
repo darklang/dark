@@ -428,5 +428,5 @@ test aCommitKeepsTheDraftOverAnOlderMergedEdit =
       says(
         dark,
         [ "eval", $"{p}.g()" ],
-        "Harmful",
+        "blocked from running",
         "and so is the draft's deprecation") ])

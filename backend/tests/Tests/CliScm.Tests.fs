@@ -489,7 +489,7 @@ let private deprecationTakesEffectInTheSameProcess =
         shows
           state
           [ "eval"; "Tests.Harm.f(0)" ]
-          "Harmful"
+          "blocked from running"
           "and it halts as soon as it's marked"
 
       let! _ = runCli state [ "undeprecate"; "Tests.Harm.f" ]
