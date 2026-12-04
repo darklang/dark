@@ -567,6 +567,7 @@ let describe(names: Names, e: RuntimeError): String =
   | Bool(OrOnlySupportsBooleans(left, right)) -> boolOperand(names, "||", left, right)
   | Bool(ConditionRequiresBool(t, v)) ->
     "Encountered a condition that must be a Bool, but got " + withArticle(vt(t)) + $" ({value(v)})"
+  | DecimalOutOfRange -> "Decimal result is out of range (larger than 79228162514264337593543950335)"
   | BigInt(DivideByZeroError) -> "Cannot divide by 0"
   | BigInt(OutOfRange(kind, v)) -> outOfRangeReason(kind) + ": " + value(v)
   | BigInt(NegativeExponent) -> "Cannot raise integer to a negative exponent"
