@@ -99,3 +99,75 @@ let fromBits(fmt: Format, bits: UInt64): Float64 =
       scale(1.0 + mant, e - bias(fmt))
 
   if sign == 1 then magnitude * -1.0 else magnitude
+
+
+/// A finite, nonzero <param a> as (m, e), whole m below 2^53, with |a| == m * 2^e.
+let parts(a: Float64): (Int64 * Int64) =
+  let x = if a < 0.0 then 0.0 - a else a
+  let (up, e1) = normalizeUp(x, 0)
+  let (m, e) = normalizeDown(up, e1, -1022)
+  (Stdlib.Float64.truncate(m * pow2(52, 1.0)), e - 52)
+
+
+let pow2Big(n: Int64): BigInt =
+  if n <= 0 then
+    1z
+  else
+    let half = pow2Big(n / 2)
+    if n % 2 == 0 then half * half else half * half * 2z
+
+
+let bitLength(n: BigInt, acc: Int64): Int64 =
+  if n >= 9007199254740992z then
+    bitLength(n / 9007199254740992z, acc + 53)
+  else if n == 0z then
+    acc
+  else
+    bitLength(n / 2z, acc + 1)
+
+
+let signed(negative: Bool, n: BigInt): BigInt = if negative then 0z - n else n
+
+/// {{x * y + z}} rounded once, worked out exactly in BigInt.
+let fusedMultiplyAdd(x: Float64, y: Float64, z: Float64): Float64 =
+  if
+    x - x != 0.0
+    || y - y != 0.0
+    || z - z != 0.0
+    || x == 0.0
+    || y == 0.0
+    || z == 0.0
+  then
+    x * y + z
+  else
+    let (mx, ex) = parts(x)
+    let (my, ey) = parts(y)
+    let (mz, ez) = parts(z)
+    let product =
+      signed((x < 0.0) != (y < 0.0), Stdlib.BigInt.fromInt64(mx) * Stdlib.BigInt.fromInt64(my))
+    let pe = ex + ey
+    let e0 = if pe < ez then pe else ez
+    let n =
+      product * pow2Big(pe - e0) + signed(z < 0.0, Stdlib.BigInt.fromInt64(mz)) * pow2Big(ez - e0)
+
+    if n == 0z then
+      0.0
+    else
+      let a = if n < 0z then 0z - n else n
+      let shift = bitLength(a, 0) - 53
+      let shift = if e0 + shift < -1074 then -1074 - e0 else shift
+      let q =
+        if shift > 0 then
+          let p = pow2Big(shift)
+          let q = a / p
+          let r = a - q * p
+          let half = p / 2z
+          if r > half || (r == half && q % 2z == 1z) then q + 1z else q
+        else
+          a
+
+      let shift = if shift > 0 then shift else 0
+      let magnitude =
+        scale(Stdlib.Int64.toFloat64(Stdlib.BigInt.toInt64(q) |> Stdlib.Option.withDefault(0)), e0 + shift)
+
+      if n < 0z then 0.0 - magnitude else magnitude

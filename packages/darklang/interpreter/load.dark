@@ -351,6 +351,8 @@ let namedTypes(): List<(String * String)> =
     ([ "Stdlib", "Cli", "Posix" ], "Pid")
     ([ "Stdlib", "Cli", "Posix" ], "ExitCode")
     ([ "Stdlib", "Math" ], "OutOfRange")
+    ([ "Stdlib", "Math" ], "Overflow")
+    ([ "Stdlib", "Math" ], "DivisionError")
     ([ "Stdlib", "HttpClient" ], "Response")
     ([ "Stdlib", "HttpClient" ], "RequestError")
     ([ "Stdlib", "HttpClient" ], "BadUrlDetails")

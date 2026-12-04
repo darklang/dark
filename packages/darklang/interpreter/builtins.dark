@@ -1350,6 +1350,42 @@ let float(name: String): Builtin =
   | _ -> (fun(_ctx, args) -> bad(name, args))
 
 
+let stringList(vs: List<String>): Dval =
+  Dval.DList(Stdlib.List.map(vs, fun v -> Dval.DString(v)))
+
+
+let terminalText(name: String): Builtin =
+  match name with
+  | "cliTerminalStyledWidth" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DString(s)) -> Ok(Dval.DInt64(TerminalText.styledWidth(s)))
+       | _ -> bad(name, args))
+  | "cliTerminalClipToWidth" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DString(s), DInt64(w)) -> Ok(Dval.DString(TerminalText.clipToWidth(s, w)))
+       | _ -> bad(name, args))
+  | "cliTerminalStripSgr" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DString(s)) -> Ok(Dval.DString(TerminalText.stripSgr(s)))
+       | _ -> bad(name, args))
+  | "cliTerminalWrapAtColumn" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DString(s), DInt64(w)) -> Ok(stringList(TerminalText.wrapAtColumn(s, w)))
+       | _ -> bad(name, args))
+  | "cliTerminalWrapWithCursor" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A3(DString(before), DString(after), DInt64(w)) ->
+         let (rows, row, column) = TerminalText.wrapWithCursor(before, after, w)
+         Ok(Dval.DTuple(stringList(rows), Dval.DInt64(row), [ Dval.DInt64(column) ]))
+       | _ -> bad(name, args))
+  | _ -> (fun(_ctx, args) -> bad(name, args))
+
+
 // -- bytes, encodings, numbers by type, dates --
 
 let okOf(ctx: Ctx, v: Dval): R =
@@ -1432,6 +1468,50 @@ let toFloat(args: Args): Option<Float64> =
   | A1(DBigInt(n)) -> Some(Stdlib.BigInt.toFloat64(n))
   | A1(DFloat32(f)) -> Some(Stdlib.Float32.toFloat64(f))
   | _ -> None
+
+
+let pow2(n: Int64): Int64 =
+  if n <= 0 then 1 else 2 * pow2(n - 1)
+
+
+let bitLength(n: Int64, acc: Int64): Int64 =
+  if n == 0 then acc else bitLength(n / 2, acc + 1)
+
+
+/// <param n> rounded once to the nearest Float32, ties to even. Going through Float64 would
+/// round twice.
+let float32OfInt64(n: Int64): Float32 =
+  let a = if n < 0 then 0 - n else n
+  let bits = bitLength(a, 0)
+  if n == -9223372036854775807 - 1 || bits <= 24 then
+    Stdlib.Float32.fromFloat64(Stdlib.Int64.toFloat64(n))
+  else
+    let shift = bits - 24
+    let p = pow2(shift)
+    let q = a / p
+    let r = a - q * p
+    let half = p / 2
+    let q = if r > half || (r == half && q % 2 == 1) then q + 1 else q
+    let magnitude = Stdlib.Int64.toFloat64(q) * Stdlib.Int64.toFloat64(p)
+    Stdlib.Float32.fromFloat64(if n < 0 then 0.0 - magnitude else magnitude)
+
+
+let mathError(ctx: Ctx, typeName: String, caseName: String): Dval =
+  Dval.DEnum(Eval.namedType(ctx, "Darklang.Stdlib.Math." + typeName), caseName, [])
+
+
+/// A checked Decimal operator: {{Error Overflow}} where the plain one raises.
+let decimalChecked(name: String, op: String): Builtin =
+  fun(ctx, args) ->
+    match args with
+    | A2(DDecimal(a), DDecimal(b)) ->
+      if decimalFits(op, a, b) then
+        match decimalOp(op, a, b) with
+        | Ok(v) -> okOf(ctx, v)
+        | Error(s) -> Error(s)
+      else
+        errorOf(ctx, mathError(ctx, "Overflow", "Overflow"))
+    | _ -> bad(name, args)
 
 
 let data(name: String): Builtin =
@@ -1596,6 +1676,20 @@ let data(name: String): Builtin =
        match args with
        | A1(DDateTime(t)) -> Ok(Dval.DString(isoOfTicks(t)))
        | _ -> bad(name, args))
+  | "decimalCheckedAdd" -> decimalChecked(name, "+")
+  | "decimalCheckedSubtract" -> decimalChecked(name, "-")
+  | "decimalCheckedMultiply" -> decimalChecked(name, "*")
+  | "decimalCheckedDivide" ->
+    (fun(ctx, args) ->
+       match args with
+       | A2(DDecimal(_), DDecimal(b)) when b == 0.0dec ->
+         errorOf(ctx, mathError(ctx, "DivisionError", "DivisionByZero"))
+       | A2(DDecimal(a), DDecimal(b)) ->
+         if decimalFits("/", a, b) then
+           okOf(ctx, Dval.DDecimal(a / b))
+         else
+           errorOf(ctx, mathError(ctx, "DivisionError", "Overflow"))
+       | _ -> bad(name, args))
   | "decimalToParts" ->
     (fun(_ctx, args) ->
        match args with
@@ -1612,6 +1706,11 @@ let data(name: String): Builtin =
              ctx,
              Stdlib.Decimal.fromParts(unscaled, scale)
              |> Stdlib.Option.map(fun d -> Dval.DDecimal(d))))
+       | _ -> bad(name, args))
+  | "float32FromInt64" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DInt64(n)) -> Ok(Dval.DFloat32(float32OfInt64(n)))
        | _ -> bad(name, args))
   | "float32FromFloat64" ->
     (fun(_ctx, args) ->
@@ -1652,6 +1751,34 @@ let data(name: String): Builtin =
     (fun(_ctx, args) ->
        match args with
        | A1(DFloat64(f)) -> Ok(Dval.DFloat64(Stdlib.Math.tanh(f)))
+       | _ -> bad(name, args))
+  | "mathFusedMultiplyAdd" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A3(DFloat64(x), DFloat64(y), DFloat64(z)) ->
+         Ok(Dval.DFloat64(FloatBits.fusedMultiplyAdd(x, y, z)))
+       | _ -> bad(name, args))
+  | "mathAtan" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A1(DFloat64(f)) -> Ok(Dval.DFloat64(Stdlib.Math.atan(f)))
+       | _ -> bad(name, args))
+  | "mathAtan2" ->
+    (fun(_ctx, args) ->
+       match args with
+       | A2(DFloat64(y), DFloat64(x)) -> Ok(Dval.DFloat64(Stdlib.Math.atan2(y, x)))
+       | _ -> bad(name, args))
+  | "mathAsin" ->
+    (fun(ctx, args) ->
+       match args with
+       | A1(DFloat64(f)) ->
+         Ok(optionOf(ctx, Stdlib.Math.asin(f) |> Stdlib.Option.map(fun r -> Dval.DFloat64(r))))
+       | _ -> bad(name, args))
+  | "mathAcos" ->
+    (fun(ctx, args) ->
+       match args with
+       | A1(DFloat64(f)) ->
+         Ok(optionOf(ctx, Stdlib.Math.acos(f) |> Stdlib.Option.map(fun r -> Dval.DFloat64(r))))
        | _ -> bad(name, args))
   | _ ->
     if Stdlib.String.startsWith(name, "bigIntFrom") then
@@ -2259,6 +2386,14 @@ let entries(): List<(String * Builtin)> =
       "float64Sqrt" ]
     |> Stdlib.List.map(fun n -> byName(n, float))
 
+  let terminal =
+    [ "cliTerminalStyledWidth"
+      "cliTerminalClipToWidth"
+      "cliTerminalStripSgr"
+      "cliTerminalWrapAtColumn"
+      "cliTerminalWrapWithCursor" ]
+    |> Stdlib.List.map(fun n -> byName(n, terminalText))
+
   let texts =
     [ "int64ToString"
       "int8ToString"
@@ -2376,6 +2511,11 @@ let entries(): List<(String * Builtin)> =
       "dateTimeToString"
       "decimalToParts"
       "decimalFromParts"
+      "decimalCheckedAdd"
+      "decimalCheckedSubtract"
+      "decimalCheckedMultiply"
+      "decimalCheckedDivide"
+      "float32FromInt64"
       "float32FromFloat64"
       "float32ToString"
       "mathSin"
@@ -2384,6 +2524,11 @@ let entries(): List<(String * Builtin)> =
       "mathCosh"
       "mathSinh"
       "mathTanh"
+      "mathFusedMultiplyAdd"
+      "mathAtan"
+      "mathAtan2"
+      "mathAsin"
+      "mathAcos"
       "bigIntFromInt8"
       "bigIntFromUInt8"
       "bigIntFromInt16"
@@ -2472,6 +2617,7 @@ let entries(): List<(String * Builtin)> =
       dicts
       strs
       floats
+      terminal
       texts
       ords
       bits
