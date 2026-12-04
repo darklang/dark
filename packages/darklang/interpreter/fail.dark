@@ -9,6 +9,16 @@ let rt(v: Dval): LanguageTools.RuntimeTypes.Dval =
   Convert.toRT(v)
 
 
+/// <param v> carrying the type args of <param t>, its type, as F#'s values do.
+let rtTyped(v: Dval, t: LanguageTools.RuntimeTypes.ValueType): LanguageTools.RuntimeTypes.Dval =
+  match rt(v), t with
+  | DRecord(s, r, [], fields), Known(KTCustomType(_, args)) ->
+    LanguageTools.RuntimeTypes.Dval.DRecord(s, r, args, fields)
+  | DEnum(s, r, [], caseName, fields), Known(KTCustomType(_, args)) ->
+    LanguageTools.RuntimeTypes.Dval.DEnum(s, r, args, caseName, fields)
+  | x, _ -> x
+
+
 let vt(v: Dval): LanguageTools.RuntimeTypes.ValueType =
   Convert.valueType(v)
 
@@ -364,7 +374,7 @@ let argNotA(
       declared,
       expected,
       actual,
-      rt(v)))
+      rtTyped(v, actual)))
 
 
 let returnTypeMismatch(fn: String, expected: TypeRef, v: Dval): E =

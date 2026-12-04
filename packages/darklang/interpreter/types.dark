@@ -120,6 +120,20 @@ let valueType(ctx: Ctx, v: Dval): LanguageTools.RuntimeTypes.ValueType =
   | _ -> Convert.valueType(v)
 
 
+/// <param a>, with what it leaves unknown taken from <param b>.
+let filledIn(
+  a: LanguageTools.RuntimeTypes.ValueType,
+  b: LanguageTools.RuntimeTypes.ValueType)
+  : LanguageTools.RuntimeTypes.ValueType =
+  match a, b with
+  | Unknown, _ -> b
+  | Known(KTList(x)), Known(KTList(y)) ->
+    Convert.known(LanguageTools.RuntimeTypes.KnownType.KTList(filledIn(x, y)))
+  | Known(KTDict(k1, v1)), Known(KTDict(k2, v2)) ->
+    Convert.known(LanguageTools.RuntimeTypes.KnownType.KTDict(filledIn(k1, k2), filledIn(v1, v2)))
+  | _ -> a
+
+
 /// Type <param t> with each type param read from the field <param field> finds, if one is typed
 /// by it directly; enum fields are found by index in case <param caseName>.
 let customType(
@@ -140,13 +154,14 @@ let customType(
           | None -> []
         | Alias(_) -> []
 
+      // each field typed by the param fills in what the ones before it left unknown
       Stdlib.List.map(decl.declaration.typeParams, fun p ->
-        match Stdlib.List.findFirst(typed, fun((_, ft)) -> ft == LanguageTools.ProgramTypes.TypeReference.TVariable(p)) with
-        | Some((name, _)) ->
+        typed
+        |> Stdlib.List.filter(fun((_, ft)) -> ft == LanguageTools.ProgramTypes.TypeReference.TVariable(p))
+        |> Stdlib.List.fold(LanguageTools.RuntimeTypes.ValueType.Unknown, fun(acc, (name, _)) ->
           match field(name) with
-          | Some(x) -> valueType(ctx, x)
-          | None -> LanguageTools.RuntimeTypes.ValueType.Unknown
-        | None -> LanguageTools.RuntimeTypes.ValueType.Unknown)
+          | Some(x) -> filledIn(acc, valueType(ctx, x))
+          | None -> acc))
     | None -> []
 
   Convert.known(LanguageTools.RuntimeTypes.KnownType.KTCustomType(Convert.typeName(t), args))

@@ -1408,11 +1408,15 @@ let forward(ctx: Ctx, entry: FnEntry, builtin: Int64, args: Args): Dval =
   | _ -> result
 
 
-/// <param result>, which <param entry>'s builtin raised, unless an arg doesn't fit.
+/// <param result>, which <param entry>'s builtin raised, unless an arg doesn't fit. A key that
+/// can't be a dict key is refused first, as F# does.
 let forwardFailed(ctx: Ctx, entry: FnEntry, args: Args, result: Dval): Dval =
-  match badArg(ctx, Dict {}, false, entry.checks, args) with
-  | Some((i, t, v)) -> argMismatch(ctx, entry, i, t, v)
-  | None -> result
+  match result with
+  | DStop(Raise(Dict(UnsupportedKeyType(_, _)))) -> result
+  | _ ->
+    match badArg(ctx, Dict {}, false, entry.checks, args) with
+    | Some((i, t, v)) -> argMismatch(ctx, entry, i, t, v)
+    | None -> result
 
 
 /// The first arg that doesn't fit its declared parameter type. <param types> is empty for most
@@ -1486,18 +1490,32 @@ let varSample(v: Dval, at: VarAt): Option<Dval> =
   | Part(k), DTuple(a, b, rest) -> Stdlib.List.getAt([ a, b, ...rest ], k)
   | Field(name), DRecord(_, fields) -> Stdlib.Dict.get(fields, name)
   | CaseField(name, k), DEnum(_, c, fields) -> if c == name then Stdlib.List.getAt(fields, k) else None
+  | Key, DDict(entries) -> Stdlib.Dict.values(entries) |> Stdlib.List.head |> Stdlib.Option.map(fun((k, _)) -> k)
+  | Value, DDict(entries) ->
+    Stdlib.Dict.values(entries) |> Stdlib.List.head |> Stdlib.Option.map(fun((_, v)) -> v)
   | _ -> None
 
 
 /// Where in <param t> each type variable sits directly, or one level in: a list's items, a
-/// tuple's parts, a record's fields or an enum case's fields.
+/// tuple's parts, a record's fields or an enum case's fields; with <param dicts>, a dict's keys
+/// and values (sampling one costs a pass over the dict).
 let varsAt(
   types: Dict<String, PackageType>,
+  dicts: Bool,
   t: LanguageTools.ProgramTypes.TypeReference)
   : List<(String * VarAt)> =
   match t with
   | TVariable(v) -> [ (v, VarAt.Whole) ]
   | TList(TVariable(v)) -> [ (v, VarAt.Item) ]
+  | TDict(k, v) ->
+    if dicts then
+      [ (k, VarAt.Key), (v, VarAt.Value) ]
+      |> Stdlib.List.filterMap(fun((t, at)) ->
+        match t with
+        | TVariable(name) -> Some((name, at))
+        | _ -> None)
+    else
+      []
   | TTuple(a, b, rest) ->
     [ a, b, ...rest ]
     |> Stdlib.List.indexedMap(fun(k, p) ->
@@ -1549,13 +1567,14 @@ let argVar(
 /// Each type variable used by two or more of <param params>.
 let sameVarChecks(
   types: Dict<String, PackageType>,
+  dicts: Bool,
   params: List<LanguageTools.ProgramTypes.PackageFn.Parameter>,
   rest: Checks)
   : Checks =
   let uses =
     params
     |> Stdlib.List.indexedMap(fun(i, p) ->
-      varsAt(types, p.typ) |> Stdlib.List.map(fun((v, at)) -> (v, (i, at, p.typ))))
+      varsAt(types, dicts, p.typ) |> Stdlib.List.map(fun((v, at)) -> (v, (i, at, p.typ))))
     |> Stdlib.List.flatten
 
   let vars =
@@ -2101,8 +2120,13 @@ let prepare(items: Items, policy: LanguageTools.Permissions.Policy): Ctx =
             arity = Stdlib.List.length(f.parameters)
             typeParams = f.typeParams
             params = Stdlib.List.map(f.parameters, fun p -> (p.name, p.typ))
+            // a forwarder's are checked only once its builtin raised, so dicts are looked into
             checks =
-              sameVarChecks(names.types, f.parameters, checksOf(names.types, f.parameters, 0, false))
+              sameVarChecks(
+                names.types,
+                Stdlib.Dict.containsKey(forwards, i),
+                f.parameters,
+                checksOf(names.types, f.parameters, 0, false))
             typedChecks = checksOf(names.types, f.parameters, 0, true)
             bounds = boundsOf(f)
             returnType = f.returnType

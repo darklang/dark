@@ -269,6 +269,8 @@ let valueTypeName(names: Names, dv: RTDval): String =
   | DUInt128(_) -> "UInt128"
   | DBigInt(_) -> "BigInt"
   | DFloat64(_) -> "Float64"
+  | DFloat32(_) -> "Float32"
+  | DDecimal(_) -> "Decimal"
   | DChar(_) -> "Char"
   | DString(_) -> "String"
   | DDateTime(_) -> "DateTime"
@@ -377,6 +379,10 @@ let toDoc(names: Names, dv: RTDval): Stdlib.Pretty.Doc =
   | DUInt128(i) -> txt($"{i}u128")
   | DBigInt(i) -> txt($"{i}z")
   | DFloat64(f) -> txt($"{f}")
+  | DFloat32(f) ->
+    let s = Stdlib.display(f)
+    txt(if Stdlib.Float32.isFinite(f) then s + "f32" else s)
+  | DDecimal(d) -> txt(Stdlib.display(d) + "dec")
   | DDateTime(d) -> txt($"<DateTime: {d}>")
   | DUuid(u) -> txt($"<Uuid: {u}>")
   | DTuple(first, second, rest) ->
