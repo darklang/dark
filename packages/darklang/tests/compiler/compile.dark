@@ -311,6 +311,27 @@ test runTakesAnExpression =
   |> Stdlib.Test.equal(([ "--run", "-1 + 2" ], 1))
 
 
+// darkc's parser takes `7L` and `f a b`; `--run` refuses them as `dark eval` does, before darkc
+// is needed.
+test runRefusesWhatEvalRefuses =
+  Stdlib.Test.all(
+    [ Cli.Compile.runExpression("7L", 0)
+      |> Stdlib.Test.equal(
+        Error(
+          "Parse error at line 1, column 1: invalid number literal: 7L; an Int64 is written `7`"))
+
+      Cli.Compile.runExpression("Stdlib.Int64.mod 7 2", 0)
+      |> Stdlib.Test.equal(
+        Error(
+          "Parse error at line 1, column 1: arguments go in parentheses, separated by commas")) ])
+
+
+test runTakesWhatEvalTakes =
+  [ "7", "Stdlib.Int64.mod(7, 2)", "let x = 3\nx + 1" ]
+  |> Stdlib.List.map(Cli.Compile.parseRefusal)
+  |> Stdlib.Test.equal([ None, None, None ])
+
+
 test verbosityLevels =
   [ [ "Me.Tools.wc" ], [ "-q", "Me.Tools.wc" ], [ "Me.Tools.wc", "-vvv" ] ]
   |> Stdlib.List.map(fun args ->
