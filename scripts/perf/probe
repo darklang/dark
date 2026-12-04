@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+. ./scripts/devcontainer/_assert-in-container "$0" "$@"
+. ./scripts/devcontainer/_lower-priority "$0" "$@"
+
+# Allocation and VM instructions per iteration, row by row, for a probe in workloads/probes/.
+#
+# Measured from outside the process: each row runs twice under `dark profile`, at 0 and at N
+# iterations, and the difference between the two profiles is the row's work. Parsing and the
+# row's warm-up are in both runs and cancel.
+#
+#   scripts/perf/probe scripts/perf/workloads/probes/costs.dark
+#   scripts/perf/probe <probe> --iters 500
+#   scripts/perf/probe <probe> --release
+#   scripts/perf/probe <probe> --cli <path>
+#
+# A probe takes `rows` (print its row labels, one per line) and `<row> <n>` (warm up, then run
+# row <row> n times).
+set -euo pipefail
+cd /home/dark/app
+. ./scripts/perf/_common
+
+EXE="backend/Build/out/Cli/Debug/net11.0/Cli"
+ITERS=200
+PROBE=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --iters) ITERS="$2"; shift 2 ;;
+    --release) EXE=$(release_exe); shift ;;
+    --cli) EXE="$2"; shift 2 ;;
+    -*) echo "unknown flag: $1" >&2; exit 2 ;;
+    *) PROBE="$1"; shift ;;
+  esac
+done
+
+if [[ -z "$PROBE" ]]; then
+  echo "usage: scripts/perf/probe <probe.dark> [--iters N] [--release]" >&2
+  exit 2
+fi
+if [[ ! -x "$EXE" ]]; then
+  echo "perf/probe: no CLI at $EXE" >&2
+  exit 2
+fi
+
+# Prints "<allocated bytes> <instructions>" for one run, from its profile.
+run_once() {
+  local err path
+  err=$("$EXE" profile --no-trace run "$PROBE" "$1" "$2" < /dev/null 2>&1 > /dev/null)
+  path=$(python3 -c 'import sys; sys.path.insert(0, "scripts/perf"); import _profile; print(_profile.path_in(sys.stdin.read()) or "")' <<< "$err")
+  if [[ -z "$path" ]]; then
+    echo "$err" >&2
+    echo "perf/probe: the run wrote no profile -- did it finish?" >&2
+    exit 1
+  fi
+  python3 scripts/perf/_profile.py totals "$path"
+  rm -f "$path"
+}
+
+LABELS=$("$EXE" run "$PROBE" rows < /dev/null 2>&1)
+mapfile -t ROWS <<< "$LABELS"
+# `dark run` exits 0 when the script itself fails, so a probe that does not parse shows up here.
+if grep -q "Script error" <<< "$LABELS"; then
+  echo "$LABELS" >&2
+  exit 1
+fi
+
+echo "measured on $(exe_build_tag "$EXE"), $ITERS iterations per row"
+printf '%14s %14s  %s\n' "bytes/iter" "instrs/iter" row
+for i in "${!ROWS[@]}"; do
+  read -r a0 n0 <<< "$(run_once "$i" 0)"
+  read -r a1 n1 <<< "$(run_once "$i" "$ITERS")"
+  printf '%14s %14s  %s\n' $(((a1 - a0) / ITERS)) $(((n1 - n0) / ITERS)) "${ROWS[$i]}"
+done

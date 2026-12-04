@@ -1,4 +1,4 @@
-// What routing one HTTP request costs: time, and where it goes by package fn.
+// What routing one HTTP request costs, in time.
 //
 // One file rather than two, because the handler table and request below are the whole setup and two
 // copies of them drift apart. Routing only: no socket, no parse, no serialize. The handlers are
@@ -6,8 +6,6 @@
 // `scripts/perf/suite` never touches.
 //
 //   ./scripts/run-cli run scripts/perf/workloads/probes/route.dark
-//   for i in 1 2 3; do ./scripts/run-cli run scripts/perf/workloads/probes/route.dark; done \
-//     | ./scripts/perf/fnprofile --divide 50
 //
 // `scripts/perf/http` measures a whole request including the socket, and is too noisy over a third
 // of a second to resolve a single change; this isolates routing and repeats to ~1%.
@@ -43,26 +41,17 @@ let routeN(i: Int64, acc: Int64): Int64 =
     let resp = Stdlib.HttpServer.routeRequest(handlers, req)
     routeN(i - 1, acc + resp.statusCode)
 
-// Time, with nothing enabled: the interpreter's counters read the allocation counter twice per
-// builtin call, which inflates exactly the per-call figures this is for.
 let _warm = routeN((if smoke then 1 else 200), 0)
 let t0 = Darklang.Cli.Telemetry.now()
 let total = routeN(iterations, 0)
 let elapsed = (Darklang.Cli.Telemetry.now()) - t0
 
-let _ =
-  Stdlib.printLine(
-    ((Stdlib.display(iterations))
-     + " routes, "
-     + (Stdlib.display(elapsed))
-     + " ms, "
-     + (Stdlib.display((elapsed * 1000) / iterations))
-     + " us each (checksum "
-     + (Stdlib.display(total))
-     + ")"))
-
-// Per-fn profile, over fifty routes. Last, because enabling detailed timing perturbs what follows.
-let _on = Darklang.LanguageTools.InterpreterStats.enableDetailedTiming(true)
-let _reset = Darklang.LanguageTools.InterpreterStats.reset()
-let _profile = routeN((if smoke then 1 else 50), 0)
-Stdlib.printLine(Darklang.LanguageTools.InterpreterStats.get())
+Stdlib.printLine(
+  ((Stdlib.display(iterations))
+   + " routes, "
+   + (Stdlib.display(elapsed))
+   + " ms, "
+   + (Stdlib.display((elapsed * 1000) / iterations))
+   + " us each (checksum "
+   + (Stdlib.display(total))
+   + ")"))

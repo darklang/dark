@@ -74,13 +74,32 @@ tells you less from inside the script. That dump also has what `get` leaves out:
 calls per builtin by name (`builtinAlloc.*`), register slots allocated, type-symbol-table sizes, and
 the per-opcode totals across every VM.
 
+## Where the time went: `dark profile`
+
+`dark profile <command…>` runs any command with the interpreter's counters and per-call timing
+on, prints a summary on stderr when it ends and writes the whole profile to
+`rundir/profiles/<time>-<pid>.jsonl` (the summary's first line has the path). Dark code never
+sees any of it: the host switches it on and reads it.
+
+    ./scripts/run-cli profile run scripts/perf/workloads/probes/view.dark
+    ./scripts/run-cli profile eval 'Stdlib.List.map([1, 2, 3], fun x -> x + 1)'
+    ./scripts/run-cli profile                  the interactive CLI: one slice per key
+
+A run is cut into slices at every wait for input, so the interactive CLI gets one per key and
+a command that reads nothing is one slice. The wait itself is in no slice and no fn's time. Each
+slice line in the file has `input` (the key that started it; "" for the first), `wallMs`,
+`instructions`, `frames`, `builtinCalls`, `packageCalls`, `allocBytes` (the whole process), and
+`fns`: per package fn by name and per builtin (`Builtin.<name>`), `calls`, `ns` (a package fn's
+includes its callees), and for a builtin the `allocBytes` of its body. `_profile.py` reads it.
+
 ## The recipe
 
 1. `scripts/dev/build` and get the thing working first.
 2. `scripts/perf/gate` for a quick debug reading (it reports, it does not gate).
 3. Pick a workload that is the shape you are changing, from `workloads/` below.
-4. Probe with `alloc-profile` (what type is eating the heap) or `fnprofile` (which fn the time is
-   in). Once nothing is above ~5%, stop profiling and build a before-and-after instead.
+4. Probe with `alloc-profile` (what type is eating the heap) or `dark profile` and `fnprofile`
+   (which fn the time is in). Once nothing is above ~5%, stop profiling and build a
+   before-and-after instead.
 5. Publish AOT: `scripts/run-local-exec export-seed rundir/seed.db` then
    `scripts/build/build-release-cli-exes.sh --mode=aot`.
 6. `scripts/perf/gate --published` for the budgeted number, `scripts/perf/suite --release` for the
@@ -114,13 +133,17 @@ the per-opcode totals across every VM.
   interleaves two binaries and reports the paired median, which is drift-proof.
 - `http` is allocation and latency per request under concurrency: the only tool here that sees the
   async half of the runtime.
+- `probe` is allocation and VM instructions per iteration for each row of a probe, from two
+  `dark profile` runs at 0 and at N iterations.
 - `keystroke` is one keypress in the interactive CLI, end to end. Needs a TTY, so it drives
-  `expect`. `gate` budgets the headless half of it (see `workloads/ui/` below).
+  `expect`. `--profile` runs the same keys under `dark profile` and prints its per-key summary.
+  `gate` budgets the headless half of it (see `workloads/ui/` below).
 - `alloc-profile` is allocation by type name, from GC allocation-tick events.
-- `fnprofile` ranks per-package-fn time and resolves hashes to names. Feed it three runs: it takes
-  the minimum per call.
+- `fnprofile` ranks package fns and builtins by time, from `dark profile` files (the newest one
+  when none is named). Give it three: it takes the minimum per call.
 - `crosslang` runs the reference workload in node and python, for scale.
-- `view-telemetry.py` shows where a run's time went, from `rundir/logs/telemetry.jsonl`.
+- `view-telemetry.py` shows where a run's time went, from `rundir/logs/telemetry.jsonl`; with
+  `--profile`, the interactive loop's work per key from the same session's `dark profile`.
 - `_common` holds the shared shell helpers: where a published binary is, which mode it is, whether
   it is stale.
 - `_total-alloc.py` is the one parser for "bytes this run allocated", used by `gate` and `suite`.
@@ -150,11 +173,12 @@ Different contracts, which is why they are in different places:
   published binary, whose store may not carry today's wrapper.
 - `workloads/probes/` is hand-run. One file per question (what a view costs, what a lambda
   application costs, where routing time goes, where spreading starts to pay). Run them with
-  `./scripts/run-cli run <file>` and read the output; each file's header says what it answers and
-  how to read it. The `perf-probes-run` gate checks every probe with fewer repetitions by
+  `./scripts/run-cli run <file>` for time, `scripts/perf/probe <file>` for allocation and
+  instructions per row, or `dark profile run <file>` for where the time goes; each file's header
+  says what it answers and how to read it. The `perf-probes-run` gate checks every probe with fewer repetitions by
   running a copy with its `let smoke = false` line set to true. It keeps every workload row,
   list size, canvas size and workbench view; the operation probes use inputs on both sides of
-  their conditional examples. It also runs the allocation and profiling sections. Smoke output
+  their conditional examples. It also runs the profiling sections, and `probe` over one probe. Smoke output
   is labelled and must not be used as a performance measurement. Run by hand, a probe keeps
   its full repetitions. The switch is a constant rather than an environment variable because
   reading one needs `env read`, which the default instance policy prompts for. The gate
