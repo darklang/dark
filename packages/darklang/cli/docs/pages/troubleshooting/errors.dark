@@ -368,15 +368,3 @@ telemetry.jsonl     timings, written under dark --telemetry
 
 Past 64 MB a log moves to `<name>.1`, replacing the one there, and starts again.
 """
-
-
-val reviewedReferences: List<(String * String)> =
-  [ (
-      "Darklang.Stdlib.List.length",
-      "75a676ea3b21de4810832d9e7ec2e0d40e0e3d6e7dfd5d48e4f26f3034a9e356")
-
-    ("Stdlib.List.concat", "13187de1079be31927137101367a0e1a147baa81d06b584c5fa4bad5e484b6a3")
-    ("Stdlib.List.length", "75a676ea3b21de4810832d9e7ec2e0d40e0e3d6e7dfd5d48e4f26f3034a9e356")
-    ("Stdlib.List.map", "0528ba2cd165f1d42d77628e08f486643594fc04bee0887af63747594f0bd6c2")
-    ("Stdlib.display", "48f8f46889c997672ee46fc0aaeb7691009a5f1c75b4bb903466aa132680a20b")
-    ("Stdlib.inspect", "57ecb045ad47a19e3b67039c1c18c5dd9713e205e7e98860b0486f269e90808f") ]

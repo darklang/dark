@@ -96,17 +96,3 @@ to resolve.
 
 See `dark docs stdlib-traits` for more on `Display` and `Inspect`.
 """
-
-
-val reviewedReferences: List<(String * String)> =
-  [ ("Stdlib.Bytes.getAt", "b26abd0b9915124be7a308e61c40ef9fe632624b7fc04050b1b671d9f41ba8ce")
-    ("Stdlib.List.chunkBySize", "81129656733a2b85fdb095d16f1aa80944168dae27115edfbfd87584b12ab8c8")
-    ("Stdlib.List.getAt", "e623f6313ff88cc27441dd56b14a85b09ff19521be508da96f7711aeb5707b2f")
-    ("Stdlib.List.map", "0528ba2cd165f1d42d77628e08f486643594fc04bee0887af63747594f0bd6c2")
-    ("Stdlib.List.removeAt", "4d44aefd656e47939e81648b1f72a693b4f725823ea41f97f285212f9df7bb25")
-    ("Stdlib.List.setAt", "5f29bb1e939d8f1ce080e45ec4bc159be9fb79200f9d5c22fa190524c7a0dae7")
-    ("Stdlib.List.take", "778d115b41c2518faf34894a3d31252d3b039cd2b7d113208f83695115db8d46")
-    ("Stdlib.String.first", "0118e49caa12567d5c29708f34bf544bba4f9e64dbdac04e0a7be818080795fb")
-    ("Stdlib.String.join", "c7b0574dc96a29070c67de09dddb83313f3a2e065ecadcc9d48229b1eef05756")
-    ("Stdlib.display", "48f8f46889c997672ee46fc0aaeb7691009a5f1c75b4bb903466aa132680a20b")
-    ("Stdlib.inspect", "57ecb045ad47a19e3b67039c1c18c5dd9713e205e7e98860b0486f269e90808f") ]

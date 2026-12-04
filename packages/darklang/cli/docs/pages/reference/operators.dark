@@ -47,6 +47,7 @@ Stdlib.Int64.mod(-1, 7)  // => 6
 2.0 ** -1.0        // => 0.5
 ```
 
+<!-- review: @Stdlib.Decimal.power -->
 For a Decimal power, use @Stdlib.Decimal.power, which takes an Int64 exponent.
 
 ```dark
@@ -218,9 +219,7 @@ Use parentheses to make grouping explicit.
 """
 
 
-val reviewedReferences: List<(String * String)> =
-  [ ("Stdlib.Compare", "2993c6f6bca79823e16ddacd95f4c76e5829b35caaf1eed19891ec63a6c8c3eb")
-    ("Stdlib.Decimal.power", "0717c520ae9bf779397726f5ab22fe7e038c7dd3d84a240c0a577d60e075f619")
-    ("Stdlib.Int64.parse", "53732a84d4b6b3f3f94e66e4ad05b3cd71122e3202a5c5d1d01d8a2dc54e0685")
-    ("Stdlib.List.map", "0528ba2cd165f1d42d77628e08f486643594fc04bee0887af63747594f0bd6c2")
-    ("Stdlib.String.length", "4b6ea6344caa39ff4acbefa77b5f09c0201043c4c6b771cbc2fb2d715b1b282a") ]
+val reviewedClaims: List<(String * List<(String * String)>)> =
+  [ (
+      "b3f081ed7b0f0f77fc8f46aa65cef3cb5070c0bd25f87904a680f771ec5e059b",
+      [ ("Stdlib.Decimal.power", "0717c520ae9bf779397726f5ab22fe7e038c7dd3d84a240c0a577d60e075f619") ]) ]

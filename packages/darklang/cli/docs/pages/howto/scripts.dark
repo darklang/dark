@@ -299,12 +299,3 @@ dark alias rm --all
 alias. `dark uninstall` removes them along with `~/.darklang`. See
 `dark help alias`.
 """
-
-
-val reviewedReferences: List<(String * String)> =
-  [ (
-      "Stdlib.Cli.Stdin.readLineOrEnd",
-      "9fe5f48f33cf7457d9f8e67641b0ed393cfa3d21954b47fa8c7cb7b393085037")
-
-    ("Stdlib.printErrorLine", "4e9f1d1e4167eb4ed8a9db64293dc0de343c6260f94ca97b7bcb732d01c837a4")
-    ("Stdlib.printLine", "fe7e62b4c383dd5b149f1526fb3331a32ef81d68d8c65d4f8287a38250d99770") ]

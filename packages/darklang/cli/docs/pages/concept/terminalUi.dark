@@ -159,11 +159,3 @@ cut a flag or a family emoji in half.
   command prints plain text.
 - When the terminal is resized, the loop reads the new size and repaints.
 """
-
-
-val reviewedReferences: List<(String * String)> =
-  [ (
-      "Stdlib.String.displayWidth",
-      "ce10e1fd40087faa3d36efcbf18b568a057699dc022d5fde02f47093d51002ec")
-
-    ("Stdlib.String.length", "4b6ea6344caa39ff4acbefa77b5f09c0201043c4c6b771cbc2fb2d715b1b282a") ]

@@ -66,11 +66,20 @@ test docsNameNoRepoPaths =
 
 test docsListsItsTopicsAndPrintsOne = Instance.withInstance(fun i ->
   let (syntaxCode, syntax) = Instance.ran(i, [ "docs", "syntax" ])
+  let (listingCode, listing) =
+    Instance.ran(i, [ "eval", "Darklang.Cli.Docs.Command.Topics.formatTopicList()" ])
+
   Stdlib.Test.all(
     [ Instance.says(
         Instance.said(i, [ "docs" ]),
         "for-ai",
         "docs lists its topics")
+
+      Instance.exitedWith(listingCode, 0, "listing needs no native permission")
+      Instance.says(
+        Stdlib.Cli.Tui.Text.stripSgr(listing),
+        "cli (commands) - CLI commands",
+        "the computed page's title is listed")
 
       Instance.exitedWith(syntaxCode, 0, "and prints one")
       Instance.says(

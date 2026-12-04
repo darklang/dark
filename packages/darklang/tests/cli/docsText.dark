@@ -4,8 +4,7 @@ module Darklang.Cli.Tests.DocsText
 // page needs. It is found by itself, and it notices when the items it names change: an edit, a
 // changed output, a deprecation and a rename are each reported.
 
-/// Every page in the repo matches the store and was confirmed against it. Review a new page and
-/// record its references with `dark docs mark-reviewed <page>`.
+/// All bundled links and examples pass against the package store.
 test everyPageIsUpToDate =
   let branchId = SCM.PackageOps.currentBranch()
   let failures =
@@ -22,7 +21,7 @@ test everyPageIsUpToDate =
 
 
 /// A page is found from its file alone: id from the module name, title from its heading, and
-/// kind from the folder it is in.
+/// category from the folder it is in.
 test pagesAreFoundByThemselves =
   match Cli.Docs.RenderAndCheckPages.findPage(
           SCM.PackageOps.currentBranch(),
@@ -37,14 +36,14 @@ test pagesAreFoundByThemselves =
           [ "Darklang", "Cli", "Docs", "Pages", "Reference", "Operators" ])
 
         Stdlib.Test.equal(
-          Cli.Docs.RenderAndCheckPages.pageKind(page),
-          "reference") ])
+          Cli.Docs.RenderAndCheckPages.pageCategory(page.module_),
+          Some(Cli.Docs.RenderAndCheckPages.PageCategory.Reference)) ])
 
 
 test docsCheckReportsIssuesAndSetsExitCode =
   Instance.withInstance(fun instance ->
     let check = fun args -> Instance.ran(instance, [ "docs", "check", ...args ])
-    let (cleanCode, clean) = check([ "operators" ])
+    let (cleanCode, clean) = check([ "ops" ])
     let (allCleanCode, _) = check([])
     let (unknownCode, unknown) = check([ "for-ai" ])
 
@@ -65,8 +64,10 @@ test docsCheckReportsIssuesAndSetsExitCode =
 
     let (reviewCode, review) = check([ "operators" ])
     let (allReviewCode, allReview) = check([])
+    let (queueCode, queue) = Instance.ran(instance, [ "docs", "review" ])
+    let (blockedCode, blocked) = Instance.ran(instance, [ "docs", "review", "ops" ])
     Stdlib.Test.all(
-      [ Instance.exitedWith(cleanCode, 0, "a clean text page passes")
+      [ Instance.exitedWith(cleanCode, 0, "a clean text page passes when selected by its alias")
         Instance.says(
           clean,
           "operators: up to date",
@@ -94,11 +95,17 @@ test docsCheckReportsIssuesAndSetsExitCode =
           "Docs need review: operators references Stdlib.Decimal.power.",
           "a change to a prose reference still produces a save notice")
 
-        Instance.exitedWith(reviewCode, 1, "a page that needs review fails")
+        Instance.exitedWith(reviewCode, 1, "a failed example fails the page check")
         Instance.says(
           review,
-          "@Stdlib.Decimal.power changed since this page was confirmed",
-          "the check explains why review is needed")
+          "the output changed",
+          "the check names the failing expectation")
+
+        Instance.exitedWith(queueCode, 0, "the queue can be read before confirmation")
+        Instance.says(queue, "Dependencies changed", "the queue explains why review is due")
+        Instance.says(queue, "which takes an Int64 exponent", "the queue shows the claim")
+        Instance.exitedWith(blockedCode, 1, "a failed example blocks confirmation")
+        Instance.says(blocked, "Fix the page checks", "the review explains what to fix")
 
         Instance.exitedWith(allReviewCode, 1, "all-pages mode also fails")
         Instance.says(
@@ -163,32 +170,50 @@ test shippedPageAsMarkdown =
           "the status line is left out") ])
 
 
-test markReviewedEditsOnlyTheReviewDeclaration =
+test reviewEditsOnlyTheReviewDeclaration =
   let moduleName = "Darklang.Cli.Docs.Pages.Example"
   let page =
-    "module Darklang.Cli.Docs.Pages.Example\n\nval page = \"\"\"# Example\nval reviewedReferences = []\n\"\"\""
+    "module Darklang.Cli.Docs.Pages.Example\n\nval page = \"\"\"# Example\nval reviewedClaims = []\n\"\"\""
 
-  let entries = [ ("Stdlib.String.split", "new") ]
-  let generated = Cli.Docs.RenderAndCheckPages.reviewedReferencesSource(entries)
-  let old = "val reviewedReferences = [(\"Stdlib.String.split\", \"🦊old\")]"
+  let entries = [ ("claim-hash", [("Stdlib.String.split", "new")]) ]
+  let generated = Cli.Docs.Review.reviewedClaimsSource(entries)
+  let old = "val reviewedClaims = [(\"claim-hash\", [(\"Stdlib.String.split\", \"🦊old\")])]"
   let suffix = " // keep this comment\n\nval other = 1\n"
   let existing = page + "\n\n" + old + suffix
   let expected = page + "\n\n" + generated + suffix
   let update = fun source ->
-    Cli.Docs.RenderAndCheckPages.updatePageReviewSource(
+    Cli.Docs.Review.updatePageReviewSource(
       moduleName,
       source,
+      [],
       entries)
 
   let crlf = fun text -> Stdlib.String.replaceAll(text, "\n", "\r\n")
   Stdlib.Test.all(
     [ Stdlib.Test.equal(
         update(page + "\n"),
-        Some(page + "\n\n" + generated + "\n"))
+        Some(Ok(page + "\n\n" + generated + "\n")))
 
-      Stdlib.Test.equal(update(existing), Some(expected))
+      Stdlib.Test.equal(update(existing), Some(Ok(expected)))
 
-      Stdlib.Test.equal(update(crlf(existing)), Some(crlf(expected))) ])
+      Stdlib.Test.equal(update(crlf(existing)), Some(Ok(crlf(expected)))) ])
+
+
+test editedClaimNeedsReviewAgain =
+  let branchId = SCM.PackageOps.currentBranch()
+  match Cli.Docs.RenderAndCheckPages.findPage(branchId, "operators") with
+  | None -> Stdlib.Test.fail("operators page is missing")
+  | Some(page) ->
+    let pending = fun page -> Cli.Docs.Review.reviewsFor(branchId, page) |> Cli.Docs.Review.pending
+    let edited =
+      { page with text = Stdlib.String.replaceAll(page.text, "an Int64 exponent", "an exponent") }
+
+    Stdlib.Test.all(
+      [ Stdlib.Test.equal(pending(page), [])
+        match pending(edited) with
+        | [review] ->
+          Stdlib.Test.equal(review.claim.dependencies, ["Stdlib.Decimal.power"])
+        | reviews -> Stdlib.Test.fail($"Expected one pending claim, got {Stdlib.inspect(reviews)}") ])
 
 
 test namesAndExamplesAreFoundInText =
@@ -377,8 +402,8 @@ test crlfPagesRunExamples =
   let blocks = Cli.Docs.RenderAndCheckPages.parsePageBlocks(text)
   Stdlib.Test.all(
     [ Stdlib.Test.equal(
-        Cli.Docs.RenderAndCheckPages.titleOf(text, ""),
-        "Example")
+        Cli.Docs.RenderAndCheckPages.titleIn(Stdlib.String.splitOnNewline(text)),
+        Some("Example"))
 
       match Cli.Docs.RenderAndCheckPages.problemsInBlocks(
               branchId,
@@ -539,20 +564,6 @@ let showPage(instance: Instance.T): String =
   Instance.said(instance, [ "eval", "--allow", "native", expr ])
 
 
-/// Install a literal review value in the isolated store, as a package reload would.
-let loadTestReview(instance: Instance.T): UInt8 =
-  let entries =
-    Instance.said(
-      instance,
-      [ "eval"
-        "let blocks = Darklang.Cli.Docs.RenderAndCheckPages.parsePageBlocks(Tests.DocsText.page)\nDarklang.Cli.Docs.RenderAndCheckPages.collectCurrentReferenceHashes(Darklang.SCM.PackageOps.currentBranch(), blocks) |> Stdlib.inspect |> Stdlib.print" ])
-
-  Instance.ran(
-    instance,
-    [ "val", "Tests.DocsText.reviewedReferences", "= " + entries ])
-  |> Stdlib.Tuple2.first
-
-
 test pageNoticesChanges = Instance.withInstance(fun instance ->
   let run = fun args -> Instance.ran(instance, args)
   let show = fun () -> showPage(instance)
@@ -569,67 +580,28 @@ test pageNoticesChanges = Instance.withInstance(fun instance ->
         + Stdlib.inspect(
           "Double with @Tests.DocsText.double, starting from @Tests.DocsText.start, kept in @Tests.DocsText.Box. See @Tests.DocsText.helper.\n\n```dark\nTests.DocsText.double(Tests.DocsText.start)\n// => 42\n```\n\n```dark\n// Also see Tests.DocsText.double\n\"Tests.DocsText.double\"\n// => \"Tests.DocsText.double\"\n```") ])
 
-  let unrecorded = show()
-  let reviewHint = "dark docs mark-reviewed t"
-  let firstReview = loadTestReview(instance)
   let fresh = show()
   let _ = run([ "fn", "Tests.DocsText.double", "(x: Int64): Int64 = x + x" ])
-  let fnEdited = show()
   let _ = run([ "val", "Tests.DocsText.start", "= 30" ])
   let valueEdited = show()
-  let _ = run([ "type", "Tests.DocsText.Box", "= { n: Int64, label: String }" ])
-  let typeEdited = show()
   let _ = run([ "delete", "fn", "Tests.DocsText.helper", "--yes" ])
   let deleted = show()
-  let secondReview = loadTestReview(instance)
-  let reviewed = show()
-
-  // An edit nobody reviews, then a rename: both should be reported.
   let _ = run([ "fn", "Tests.DocsText.double", "(x: Int64): Int64 = 2 * x" ])
   let _ = run([ "deprecate", "Tests.DocsText.double", "--yes" ])
   let deprecated = show()
   let _ = run([ "rename", "Tests.DocsText.double", "Tests.DocsText.twice" ])
   let renamed = show()
   Stdlib.Test.all(
-    [ Instance.says(
-        unrecorded,
-        "@Tests.DocsText.double has not been confirmed yet",
-        "names start unrecorded")
-
-      Instance.says(
-        unrecorded,
-        reviewHint,
-        "the page explains how to confirm new references")
-
-      Instance.exitedWith(firstReview, 0, "the first review value was loaded")
-      Stdlib.Test.expect(
-        Stdlib.Bool.not(Stdlib.String.contains(fresh, "up to date")),
-        "once its names are recorded, a page shows no status line")
-
+    [ Instance.doesNotSay(fresh, "has not been confirmed", "plain links need no review record")
       Instance.says(
         fresh,
         "Tests.DocsText.double(Tests.DocsText.start)",
         "the example's code is shown")
 
       Instance.says(
-        fnEdited,
-        "@Tests.DocsText.double changed since this page was confirmed. Read \"Double with Tests.DocsText.double",
-        "editing a fn names the paragraph to read again")
-
-      Instance.says(
-        valueEdited,
-        "@Tests.DocsText.start changed since this page was confirmed",
-        "editing a value is noticed")
-
-      Instance.says(
         valueEdited,
         "it returns: 60",
         "the example's new output is shown")
-
-      Instance.says(
-        typeEdited,
-        "@Tests.DocsText.Box changed since this page was confirmed",
-        "editing a type is noticed")
 
       Instance.exitedWith(
         commitCode,
@@ -641,18 +613,6 @@ test pageNoticesChanges = Instance.withInstance(fun instance ->
         deleted,
         "@Tests.DocsText.helper is deprecated",
         "deleting an item the page names is noticed")
-
-      Stdlib.Test.expect(
-        Stdlib.Bool.not(
-          Stdlib.String.contains(
-            reviewed,
-            "changed since this page was confirmed")),
-        "after `review`, nothing reads as changed")
-
-      Instance.exitedWith(
-        secondReview,
-        0,
-        "the updated review value was loaded")
 
       Instance.says(
         deprecated,
@@ -668,11 +628,6 @@ test pageNoticesChanges = Instance.withInstance(fun instance ->
         renamed,
         "@Tests.DocsText.double was renamed to @Tests.DocsText.twice; change it in the text",
         "a rename asks for the text to say the new name")
-
-      Instance.says(
-        renamed,
-        "@Tests.DocsText.double also changed since this page was confirmed",
-        "an edit before the rename is reported too")
 
       Instance.says(
         renamed,

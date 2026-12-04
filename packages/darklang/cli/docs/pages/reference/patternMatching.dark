@@ -269,7 +269,3 @@ Here `a` is `1` and `b` is `2`.
 Only some patterns work in a `let`: a variable, `_`, `()`, or a tuple. To match a
 list, a record, or an enum case, use a `match` instead.
 """
-
-
-val reviewedReferences: List<(String * String)> =
-  [ ("Stdlib.List.length", "75a676ea3b21de4810832d9e7ec2e0d40e0e3d6e7dfd5d48e4f26f3034a9e356") ]

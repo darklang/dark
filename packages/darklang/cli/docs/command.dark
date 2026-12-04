@@ -13,17 +13,23 @@ module Topics =
   // All available doc topics - maps name to (description, content-fn)
   // Content is stored in Docs submodules
 
-  /// Where a doc topic is relevant: "general" for language docs, useful anywhere, or
-  /// "cli" for CLI workflow and commands. There was a third, "internal", for monorepo and
-  /// F# work; those two pages are repo-facing and moved out of the shipped CLI, so no topic
-  /// carries it any more. See later/packages/darklang/cli/docs/command.dark.internal-topics.
+  /// A text page takes its category from its module. Built-in topics have no page category.
   type DocTopic =
     { name: String
       description: String
       aliases: List<String>
-      context: String
+      category: Option<RenderAndCheckPages.PageCategory>
       content: Unit -> String
       subtopics: List<DocTopic> }
+
+
+  val signaturesAliases = [ "sigs", "api" ]
+  val stdlibAliases = [ "lib" ]
+  val forAIAliases = [ "ai", "agent" ]
+
+  val signaturesNames = [ "signatures", ...signaturesAliases ]
+  val stdlibNames = [ "stdlib", ...stdlibAliases ]
+  val forAINames = [ "for-ai", ...forAIAliases ]
 
 
   /// List built-in topics followed by plain-text pages discovered under `Docs.Pages`.
@@ -40,7 +46,7 @@ module Topics =
         { name = head.id
           description = head.title
           aliases = RenderAndCheckPages.aliasesIn(branchId, head.module_)
-          context = "general"
+          category = RenderAndCheckPages.pageCategory(head.module_)
           // Loaded when opened: a page that computes its text is evaluated only then.
           content =
             (fun _ ->
@@ -55,7 +61,7 @@ module Topics =
       { name = page.id
         description = page.title
         aliases = RenderAndCheckPages.aliasesIn(branchId, page.module_)
-        context = "general"
+        category = RenderAndCheckPages.pageCategory(page.module_)
         content = (fun _ -> RenderAndCheckPages.renderPage(branchId, page))
         subtopics = [] }
 
@@ -64,16 +70,16 @@ module Topics =
     [ DocTopic
         { name = "for-ai"
           description = "AI agent guide - start here"
-          aliases = [ "ai", "agent" ]
-          context = "cli"
+          aliases = forAIAliases
+          category = None
           content = ForAI.content
           subtopics = forAISubtopics() }
 
       DocTopic
         { name = "stdlib"
           description = "Live: Stdlib module overview (counts + drill-in hints)"
-          aliases = [ "lib" ]
-          context = "cli"
+          aliases = stdlibAliases
+          category = None
           content =
             (fun () ->
                "Run `docs stdlib` to list the modules. `docs stdlib-conventions` has the rules they follow.")
@@ -86,8 +92,8 @@ module Topics =
       DocTopic
         { name = "signatures"
           description = "Live: stdlib fns + signatures (drill-in for `docs stdlib`)"
-          aliases = [ "sigs", "api" ]
-          context = "cli"
+          aliases = signaturesAliases
+          category = None
           content = (fun () -> "Run `docs signatures` to render. See `docs signatures --help`.")
           subtopics = [] } ]
 
@@ -138,7 +144,7 @@ module Topics =
       { name = name
         description = description
         aliases = aliases
-        context = "cli"
+        category = None
         content = content
         subtopics = [] }
 
@@ -193,8 +199,7 @@ module Topics =
   /// A topic printed from its text, so it can be read together with others.
   /// `signatures` renders from the store and runs on its own.
   let findStaticTopic(name: String): Option<DocTopic> =
-    let live = [ "signatures", "sigs", "api" ]
-    if Stdlib.List.contains(live, Stdlib.String.toLowercase(name)) then
+    if Stdlib.List.contains(signaturesNames, Stdlib.String.toLowercase(name)) then
       None
     else
       findTopic(name)
@@ -209,25 +214,22 @@ module Topics =
           let joined = Stdlib.String.join(aliases, ", ")
           $" ({joined})"
 
-      let contextTag =
-        match t.context with
-        | "general" -> ""
-        | ctx -> Stdlib.Cli.UI.Colors.dimText($" [{ctx}]")
+      let categoryTag =
+        match t.category with
+        | None -> Stdlib.Cli.UI.Colors.dimText(" [cli]")
+        | Some(_) -> ""
 
-      $"  {Stdlib.Cli.UI.Colors.command(t.name)}{Stdlib.Cli.UI.Colors.dimText(aliasStr)} - {t.description}{contextTag}"
+      $"  {Stdlib.Cli.UI.Colors.command(t.name)}{Stdlib.Cli.UI.Colors.dimText(aliasStr)} - {t.description}{categoryTag}"
 
-    // Text pages are grouped under the kind their folder says (Reference, Concepts, ...).
-    let branchId = SCM.PackageOps.currentBranch()
-    let pages = RenderAndCheckPages.allPages(branchId)
+    let pages = textPageTopics()
     let pageSections =
-      RenderAndCheckPages.pageKinds
-      |> Stdlib.List.map(fun((kind, heading)) ->
-        match pages
-              |> Stdlib.List.filter(fun page -> RenderAndCheckPages.pageKind(page) == kind) with
+      RenderAndCheckPages.pageCategories
+      |> Stdlib.List.map(fun((category, _, heading)) ->
+        match pages |> Stdlib.List.filter(fun page -> page.category == Some(category)) with
         | [] -> []
-        | inKind ->
+        | inCategory ->
           Stdlib.List.prepend(
-            inKind |> Stdlib.List.map(fun page -> topicLine(topicFromPage(branchId, page))),
+            inCategory |> Stdlib.List.map(topicLine),
             Stdlib.Cli.UI.Colors.info(heading + ":"))
           |> Stdlib.List.prepend(""))
       |> Stdlib.List.flatten
@@ -238,6 +240,7 @@ module Topics =
       [ ""
         "Usage: " + Stdlib.Cli.UI.Colors.command("docs <topic>")
         "Run the page checks with " + Stdlib.Cli.UI.Colors.command("docs check [page]")
+        "List pending prose reviews with " + Stdlib.Cli.UI.Colors.command("docs review")
         ""
         "Start with: " + Stdlib.Cli.UI.Colors.command("docs for-ai") ]
 
@@ -248,14 +251,12 @@ module Topics =
 // with access to AppState. Returns Some new-state if `name` is a live topic.
 let dispatchLive(state: AppState, name: String, rest: List<String>): Option<AppState> =
   let lower = Stdlib.String.toLowercase(name)
-  match lower with
-  | "signatures" -> Some(Packages.Signatures.execute(state, rest))
-  | "sigs" -> Some(Packages.Signatures.execute(state, rest))
-  | "api" -> Some(Packages.Signatures.execute(state, rest))
-  | "stdlib" -> Some(StdlibOverview.execute(state, rest))
-  | "lib" -> Some(StdlibOverview.execute(state, rest))
-  | "mark-reviewed" -> Some(markTextPageReviewed(state, rest))
-  | _ -> None
+  if Stdlib.List.contains(Topics.signaturesNames, lower) then
+    Some(Packages.Signatures.execute(state, rest))
+  else if Stdlib.List.contains(Topics.stdlibNames, lower) then
+    Some(StdlibOverview.execute(state, rest))
+  else
+    None
 
 
 /// ". Did you mean …?" for the <param names> that are none of <param topics>, or "".
@@ -281,16 +282,13 @@ let textPageIds(branchId: Uuid): List<String> =
 /// Run the docs checks without rendering pages or recording new references.
 let checkDocs(state: AppState, pageName: Option<String>): AppState =
   let branchId = state.currentBranchId
-  // An alias names its page's id.
+  let values = RenderAndCheckPages.findPageValues(branchId)
   let pageName =
     pageName
-    |> Stdlib.Option.map(fun name ->
-      RenderAndCheckPages.findPage(branchId, name)
-      |> Stdlib.Option.map(fun page -> page.id)
-      |> Stdlib.Option.withDefault(name))
+    |> Stdlib.Option.map(fun name -> RenderAndCheckPages.resolvePageId(branchId, values, name))
 
   let results =
-    RenderAndCheckPages.findPageValues(branchId)
+    values
     |> Stdlib.List.map(fun value -> (RenderAndCheckPages.pageIdAt(value.location), value))
     |> Stdlib.List.filter(fun((id, _)) -> pageName == None || pageName == Some(id))
     |> Stdlib.List.map(fun((id, value)) ->
@@ -334,27 +332,63 @@ let checkDocs(state: AppState, pageName: Option<String>): AppState =
     failed(state)
 
 
-/// `dark docs mark-reviewed <page>`: a person has read the page and it is right, so record what each
-/// `@Name` in it points at now.
-let markTextPageReviewed(state: AppState, args: List<String>): AppState =
-  let ids = fun _ -> textPageIds(state.currentBranchId) |> Stdlib.String.join(", ")
-  match args with
-  | [id] ->
-    match RenderAndCheckPages.findPage(state.currentBranchId, id) with
-    | Some(page) ->
-      match RenderAndCheckPages.markPageReviewed(state.currentBranchId, page) with
+let reviewPage(state: AppState, page: RenderAndCheckPages.Page): AppState =
+  let branchId = state.currentBranchId
+  let reviews = Review.reviewsFor(branchId, page)
+  match Review.pending(reviews) with
+  | [] ->
+    Stdlib.printLine($"{page.id}: no pending prose reviews.")
+    state
+  | pending ->
+    Stdlib.printLine(Review.describePending(page.id, pending))
+    let problems = RenderAndCheckPages.findProblems(branchId, page)
+    if Stdlib.Bool.not(Stdlib.List.isEmpty(problems)) then
+      printErr("Fix the page checks before recording a review.")
+      Stdlib.printErrorLine(RenderAndCheckPages.describeProblems(page.id, problems))
+      failed(state)
+    else if Stdlib.Bool.not(Stdlib.Cli.UI.Prompt.canAsk()) then
+      printErr("A terminal is required to confirm a docs review.")
+      failed(state)
+    else if Stdlib.Bool.not(Prompt.confirmExplicit(Confirm.Ask, "Record this review? [y/N]")) then
+      Stderr.note("Review left pending.")
+      failed(state)
+    else if
+      RenderAndCheckPages.findPage(branchId, page.id) != Some(page)
+      || Review.reviewsFor(branchId, page) != reviews
+    then
+      printErr("The page or its dependencies changed during review. Open the review again.")
+      failed(state)
+    else
+      match Review.recordPageReview(page, reviews) with
       | Ok(message) ->
         Stdlib.printLine(message)
         state
       | Error(message) ->
-        Stdlib.printErrorLine(message)
+        printErr(message)
         failed(state)
+
+
+let reviewDocs(state: AppState, pageName: Option<String>): AppState =
+  let branchId = state.currentBranchId
+  match pageName with
+  | Some(name) ->
+    match RenderAndCheckPages.findPage(branchId, Stdlib.String.toLowercase(name)) with
+    | Some(page) -> reviewPage(state, page)
     | None ->
-      Stdlib.printErrorLine($"No page {id} to review. Pages written as text: {ids()}")
+      printErr($"No docs page named `{name}`.")
       failed(state)
-  | _ ->
-    Stdlib.printErrorLine($"Usage: docs mark-reviewed <page>. Pages written as text: {ids()}")
-    failed(state)
+  | None ->
+    let pending =
+      RenderAndCheckPages.allPages(branchId)
+      |> Stdlib.List.filterMap(fun page ->
+        match Review.pending(Review.reviewsFor(branchId, page)) with
+        | [] -> None
+        | claims -> Some(Review.describePending(page.id, claims)))
+
+    match pending with
+    | [] -> Stdlib.printLine("No pending docs reviews.")
+    | _ -> Stdlib.printLine(Stdlib.String.join(pending, "\n\n"))
+    state
 
 
 let execute(state: AppState, args: List<String>): AppState =
@@ -364,6 +398,7 @@ let execute(state: AppState, args: List<String>): AppState =
     state
   | ["check", ...rest] ->
     checkDocs(state, Stdlib.List.head(rest) |> Stdlib.Option.map(Stdlib.String.toLowercase))
+  | ["review", ...rest] -> reviewDocs(state, Stdlib.List.head(rest))
   | [topicName, "--md"] ->
     // Markdown, for a `.md` file, the website or an agent. Only pages written with `Docs.RenderAndCheckPages`
     // have it so far.
@@ -508,10 +543,10 @@ let help(state: AppState): String =
     + "  - Check one page or all pages with checks. Exit 1 if any need attention."
 
     "  "
-    + Stdlib.Cli.UI.Colors.command("docs mark-reviewed operators")
-    + "  - Save reviewed reference hashes in the source checkout"
+    + Stdlib.Cli.UI.Colors.command("docs review [page]")
+    + "  - List pending prose reviews, or open a page and confirm its claims"
 
-    "    Run scripts/dev/build to load the saved review."
+    "    Reviews are saved in the page source. Run scripts/dev/build to load them."
     ""
     Packages.Signatures.help(state) ]
   |> Stdlib.String.join("\n")
@@ -528,17 +563,22 @@ let completeTopics(partial: String): List<Completion.CompletionItem> =
             Stdlib.String.startsWith(Stdlib.String.toLowercase(a), lowerPartial))))
     |> Stdlib.List.map(fun t -> Completion.withDescription(t.name, t.description))
 
-  if Stdlib.String.startsWith("check", lowerPartial) then
-    Stdlib.List.prepend(topics, Completion.withDescription("check", "Check docs pages"))
-  else
-    topics
+  let actions =
+    [ ("check", "Check docs pages"), ("review", "Review prose claims") ]
+    |> Stdlib.List.filterMap(fun((name, description)) ->
+      if Stdlib.String.startsWith(name, lowerPartial) then
+        Some(Completion.withDescription(name, description))
+      else
+        None)
+
+  [...actions, ...topics]
 
 
 let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =
   match args with
   | [] -> completeTopics("")
   | [partial] -> completeTopics(partial)
-  | ["check", partial] ->
+  | ["check", partial] | ["review", partial] ->
     let lowerPartial = Stdlib.String.toLowercase(partial)
     textPageIds(state.currentBranchId)
     |> Stdlib.List.filter(fun id -> Stdlib.String.startsWith(id, lowerPartial))

@@ -210,10 +210,3 @@ dark config set exec.maxBytes <n>          stop a process past this many bytes
 
 See `dark docs live` for how running code follows your edits.
 """
-
-
-val reviewedReferences: List<(String * String)> =
-  [ ("Stdlib.Exec.await", "07a4141bffd78ad67c3298a32519334f31ba530e287ec4a66500fddfd8f24006")
-    ("Stdlib.Exec.awaitWithin", "c38839ed044a877b59ffe28b395e24881679292e2d2a9cf643626cd2d07ddff6")
-    ("Stdlib.Exec.spawn", "304f1b4ee665e97836b61062a94f16f001dff0c48aa1a6c0f0879b74c4fab05a")
-    ("Stdlib.await", "d39515c9ea549ada907867aaa02ec541f4be94ddac45b5fe43f6e5b4b150c706") ]

@@ -228,9 +228,3 @@ dark constraints                   report implementation conflicts
 See `dark docs stdlib-traits` for the traits provided by the standard library
 and `dark docs operators` for operator syntax and behaviour.
 """
-
-
-val reviewedReferences: List<(String * String)> =
-  [ ("Stdlib.List.map", "0528ba2cd165f1d42d77628e08f486643594fc04bee0887af63747594f0bd6c2")
-    ("Stdlib.display", "48f8f46889c997672ee46fc0aaeb7691009a5f1c75b4bb903466aa132680a20b")
-    ("Stdlib.sum", "e091806814a6a82e827276598a49ec68d0fbd644663b86220a7f4809bdfa8cfb") ]

@@ -73,3 +73,14 @@ test aModuleFilterIsThatModule = Instance.withInstance(fun i ->
     [ Instance.exitedWith(code, 0, "a module filter")
       Instance.says(out, "responseWithJson(", "the module's fns are listed")
       Instance.doesNotSay(out, "## HttpClient", "HttpClient is left out") ]))
+
+
+test aliasesTakeTheSameFlags = Instance.withInstance(fun i ->
+  let run = fun topic ->
+    Instance.ran(i, [ "docs", topic, "--module", "Stdlib.Option", "--types" ])
+
+  let (code, output) = run("signatures")
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 0, output)
+      Stdlib.Test.equal(run("sigs"), (code, output))
+      Stdlib.Test.equal(run("api"), (code, output)) ]))

@@ -81,7 +81,3 @@ The standard library is written in Dark, and you can read it with `dark view`.
 A builtin is a function that is part of the runtime. The standard library wraps
 the builtins, so your code calls the standard library. `dark builtins` lists them.
 """
-
-
-val reviewedReferences: List<(String * String)> =
-  [ ("Stdlib.List.map", "0528ba2cd165f1d42d77628e08f486643594fc04bee0887af63747594f0bd6c2") ]

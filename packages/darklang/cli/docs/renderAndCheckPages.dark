@@ -8,7 +8,7 @@ module Darklang.Cli.Docs.RenderAndCheckPages
 // In a ```dark block, use `// =>` to specify the expected result.
 // In a ```dark typecheck block, write package code and a `// warns: [Code] message` line for each
 // warning `dark typecheck` should give for it.
-// Run `dark docs mark-reviewed <page>` to record the reviewed hashes, then rebuild.
+// Put `<!-- review: @Name -->` on the line before a prose claim to track it in `dark docs review`.
 
 type Page =
   { id: String
@@ -19,6 +19,11 @@ type Page =
 
     /// The module the page is in.
     module_: List<String> }
+
+
+/// A stored page declaration with its package location.
+type PageValue =
+  LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageValue.PackageValue>
 
 
 /// A package item a name points at.
@@ -134,12 +139,8 @@ let findItemByHash(branchId: Uuid, itemHash: String): Option<Item> =
 val pagesModule = [ "Darklang", "Cli", "Docs", "Pages" ]
 
 
-/// The name of the generated value in the page module.
-val reviewedReferencesName = "reviewedReferences"
-
-
-/// Where the review command looks for page source, relative to the checkout root.
-val pageSourceDirectory = "packages/darklang/cli/docs/pages"
+/// The name of the generated review records in the page module.
+val reviewedClaimsName = "reviewedClaims"
 
 
 /// `PatternMatching` as an id: `pattern-matching`.
@@ -149,19 +150,15 @@ let pageIdFromModuleName(moduleName: String): String =
   |> (fun id -> if Stdlib.String.startsWith(id, "-") then Stdlib.String.dropFirst(id, 1) else id)
 
 
-/// The text of the first `# ` line, or <param fallback>.
-let titleOf(text: String, fallback: String): String =
-  Stdlib.String.splitOnNewline(text)
+/// The text of the first `# ` line.
+let titleIn(lines: List<String>): Option<String> =
+  lines
   |> Stdlib.List.findFirst(fun line -> Stdlib.String.startsWith(line, "# "))
   |> Stdlib.Option.map(fun line -> Stdlib.String.dropFirst(line, 2))
-  |> Stdlib.Option.withDefault(fallback)
 
 
 /// The stored declarations of the text pages on this branch.
-let findPageValues(
-  branchId: Uuid)
-  : List<
-  LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageValue.PackageValue>> =
+let findPageValues(branchId: Uuid): List<PageValue> =
   let found =
     LanguageTools.PackageManager.Search.search(
       branchId,
@@ -181,10 +178,7 @@ let pageIdAt(location: LanguageTools.ProgramTypes.PackageLocation): String =
     Stdlib.List.last(location.modules) |> Stdlib.Option.withDefault(location.owner))
 
 
-let loadPage(
-  value:
-    LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageValue.PackageValue>)
-  : Option<Page> =
+let loadPage(value: PageValue): Option<Page> =
   let id = pageIdAt(value.location)
   // A page is a string literal, so its text is read from the stored declaration. Evaluating it
   // would be a native call, which a script rendering the workbench's Docs view is not allowed:
@@ -199,28 +193,43 @@ let loadPage(
   |> Stdlib.Option.map(fun text ->
     Page
       { id = id
-        title = titleOf(text, id)
+        title = Stdlib.String.splitOnNewline(text) |> titleIn |> Stdlib.Option.withDefault(id)
         text = text
         module_ = Stdlib.List.prepend(value.location.modules, value.location.owner) })
 
 
-/// The folder a page sits in under `Docs.Pages`, which says what kind of page it is: `reference`
-/// for `Pages.Reference.Operators`. Empty for a page directly under `Docs.Pages`.
-let pageKind(page: Page): String =
-  match Stdlib.List.drop(page.module_, Stdlib.List.length(pagesModule)) with
-  | [kind, _, ...] -> Stdlib.String.toLowercase(kind)
-  | _ -> ""
+/// The sections used by the docs index.
+type PageCategory =
+  | Tutorial
+  | HowTo
+  | DecisionGuide
+  | Concept
+  | Reference
+  | Troubleshooting
+  | Other
 
 
-/// The kinds of page, in the order the `dark docs` list shows them, with their headings.
-val pageKinds =
-  [ ("tutorial", "Tutorials")
-    ("howto", "How-to")
-    ("decision", "Decision guides")
-    ("concept", "Concepts")
-    ("reference", "Reference")
-    ("troubleshooting", "Troubleshooting")
-    ("", "Other pages") ]
+/// Categories with their module segment and heading, in the order `dark docs` lists them.
+val pageCategories: List<(PageCategory * String * String)> =
+  [ (PageCategory.Tutorial, "tutorial", "Tutorials")
+    (PageCategory.HowTo, "howto", "How-to")
+    (PageCategory.DecisionGuide, "decision", "Decision guides")
+    (PageCategory.Concept, "concept", "Concepts")
+    (PageCategory.Reference, "reference", "Reference")
+    (PageCategory.Troubleshooting, "troubleshooting", "Troubleshooting")
+    (PageCategory.Other, "", "Other pages") ]
+
+
+/// The category of a page under `Docs.Pages`. Pages directly under `Docs.Pages` go under Other.
+let pageCategory(module_: List<String>): Option<PageCategory> =
+  let folder =
+    match Stdlib.List.drop(module_, Stdlib.List.length(pagesModule)) with
+    | [name, _, ...] -> Stdlib.String.toLowercase(name)
+    | _ -> ""
+
+  pageCategories
+  |> Stdlib.List.findFirst(fun((_, name, _)) -> name == folder)
+  |> Stdlib.Option.map(fun((category, _, _)) -> category)
 
 
 let allPages(branchId: Uuid): List<Page> =
@@ -248,29 +257,29 @@ type PageHead =
     module_: List<String> }
 
 
-/// Every page's head, without evaluating a page that computes its text. A listing (`dark docs`,
-/// the workbench's Docs view) needs only titles, and evaluating is a native call that a script
-/// rendering the workbench is not allowed; the page's text is loaded when it is opened.
+/// Read page titles from stored text when it contains a complete heading. This lets listings show
+/// computed pages with a literal heading without evaluating their bodies.
 let allPageHeads(branchId: Uuid): List<PageHead> =
   findPageValues(branchId)
   |> Stdlib.List.filterMap(fun value ->
     let id = pageIdAt(value.location)
     let module_ = Stdlib.List.prepend(value.location.modules, value.location.owner)
+    let storedTitle =
+      leadingText(value.entity.body)
+      |> Stdlib.Option.andThen(fun text ->
+        // A computed page can append more text to the last line.
+        Stdlib.String.splitOnNewline(text) |> Stdlib.List.dropLast |> titleIn)
+
     let title =
-      match leadingText(value.entity.body) with
-      | Some(text) -> Some(titleOf(text, id))
+      match storedTitle with
+      | Some(title) -> Some(title)
       | None -> loadPage(value) |> Stdlib.Option.map(fun page -> page.title)
 
     title |> Stdlib.Option.map(fun t -> PageHead { id = id, title = t, module_ = module_ }))
   |> Stdlib.List.sortBy(fun head -> head.id)
 
 
-let findPageIn(
-  values:
-    List<
-      LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageValue.PackageValue>>,
-  id: String)
-  : Option<Page> =
+let findPageIn(values: List<PageValue>, id: String): Option<Page> =
   values
   |> Stdlib.List.filter(fun value -> pageIdAt(value.location) == id)
   |> Stdlib.List.filterMap(loadPage)
@@ -281,39 +290,55 @@ let findPageIn(
 val aliasesName = "aliases"
 
 
-/// Other names a page answers to: an optional `aliases` list of strings beside its `page`, such
-/// as `val aliases = [ "match", "patterns" ]`. Read from the code, so nothing runs.
-let aliasesIn(branchId: Uuid, module_: List<String>): List<String> =
-  locationOf(Stdlib.List.append(module_, aliasesName))
+/// Read a literal list declared in the page's module.
+let literalListAt(
+  branchId: Uuid,
+  module_: List<String>,
+  name: String)
+  : List<LanguageTools.ProgramTypes.Expr> =
+  locationOf(Stdlib.List.append(module_, name))
   |> Stdlib.Option.andThen(fun loc -> LanguageTools.PackageManager.Value.find(branchId, loc))
   |> Stdlib.Option.andThen(LanguageTools.PackageManager.Value.get)
-  |> Stdlib.Option.map(fun v ->
-    match v.body with
-    | EList(_, items) ->
-      items
-      |> Stdlib.List.filterMap(fun item ->
-        match item with
-        | EString(_, [StringText(alias)]) -> Some(alias)
-        | _ -> None)
+  |> Stdlib.Option.map(fun value ->
+    match value.body with
+    | EList(_, items) -> items
     | _ -> [])
   |> Stdlib.Option.withDefault([])
 
 
+/// Other names a page answers to: an optional `aliases` list of strings beside its `page`, such
+/// as `val aliases = [ "match", "patterns" ]`. Read from the code, so nothing runs.
+let aliasesIn(branchId: Uuid, module_: List<String>): List<String> =
+  literalListAt(branchId, module_, aliasesName)
+  |> Stdlib.List.filterMap(fun item ->
+    match item with
+    | EString(_, [StringText(alias)]) -> Some(alias)
+    | _ -> None)
+
+
+let pageHasAlias(branchId: Uuid, value: PageValue, name: String): Bool =
+  let module_ = Stdlib.List.prepend(value.location.modules, value.location.owner)
+  Stdlib.List.contains(aliasesIn(branchId, module_), name)
+
+
+/// Resolve a page name from its id or aliases without evaluating the page body.
+let resolvePageId(branchId: Uuid, values: List<PageValue>, name: String): String =
+  if Stdlib.List.any(values, fun value -> pageIdAt(value.location) == name) then
+    name
+  else
+    values
+    |> Stdlib.List.findFirst(fun value -> pageHasAlias(branchId, value, name))
+    |> Stdlib.Option.map(fun value -> pageIdAt(value.location))
+    |> Stdlib.Option.withDefault(name)
+
+
 /// The page in <param values> whose id is <param name>, or else whose aliases include it.
-let findPageNamed(
-  branchId: Uuid,
-  values:
-    List<
-      LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageValue.PackageValue>>,
-  name: String)
-  : Option<Page> =
+let findPageNamed(branchId: Uuid, values: List<PageValue>, name: String): Option<Page> =
   match findPageIn(values, name) with
   | Some(page) -> Some(page)
   | None ->
     values
-    |> Stdlib.List.filter(fun value ->
-      let module_ = Stdlib.List.prepend(value.location.modules, value.location.owner)
-      Stdlib.List.contains(aliasesIn(branchId, module_), name))
+    |> Stdlib.List.filter(fun value -> pageHasAlias(branchId, value, name))
     |> Stdlib.List.filterMap(loadPage)
     |> Stdlib.List.head
 
@@ -324,25 +349,34 @@ let findPage(branchId: Uuid, id: String): Option<Page> =
 
 // ---------- reviewed references ----------
 
-/// Read the generated literal directly from its module, including during a function save.
-let checkedNames(branchId: Uuid, module_: List<String>): List<(String * String)> =
-  let value =
-    locationOf(Stdlib.List.append(module_, reviewedReferencesName))
-    |> Stdlib.Option.andThen(fun loc -> LanguageTools.PackageManager.Value.find(branchId, loc))
-    |> Stdlib.Option.andThen(LanguageTools.PackageManager.Value.get)
+/// A hash of a claim and its dependency names, with the reviewed dependency versions.
+type ReviewedClaim = (String * List<(String * String)>)
 
-  match value with
-  | Some(v) ->
-    match v.body with
-    | EList(_, entries) ->
-      entries
-      |> Stdlib.List.filterMap(fun entry ->
-        match entry with
-        | ETuple(_, EString(_, [StringText(name)]), EString(_, [StringText(hash)]), []) ->
-          Some((name, hash))
-        | _ -> None)
-    | _ -> []
-  | None -> []
+
+let referenceVersions(entries: List<LanguageTools.ProgramTypes.Expr>): List<(String * String)> =
+  entries
+  |> Stdlib.List.filterMap(fun entry ->
+    match entry with
+    | ETuple(_, EString(_, [StringText(name)]), EString(_, [StringText(hash)]), []) ->
+      Some((name, hash))
+    | _ -> None)
+
+
+/// Read the review records directly from the stored declarations.
+let reviewedClaims(branchId: Uuid, module_: List<String>): List<ReviewedClaim> =
+  literalListAt(branchId, module_, reviewedClaimsName)
+  |> Stdlib.List.filterMap(fun entry ->
+    match entry with
+    | ETuple(_, EString(_, [StringText(hash)]), EList(_, dependencies), []) ->
+      Some((hash, referenceVersions(dependencies)))
+    | _ -> None)
+
+
+/// Stored versions can help locate a renamed item, including on older pages.
+let checkedNames(branchId: Uuid, module_: List<String>): List<(String * String)> =
+  let versions =
+    reviewedClaims(branchId, module_) |> Stdlib.List.map(Stdlib.Tuple2.second) |> Stdlib.List.flatten
+  [...versions, ...referenceVersions(literalListAt(branchId, module_, "reviewedReferences"))]
 
 
 let checkedHashOf(checked: List<(String * String)>, name: String): Option<String> =
@@ -359,6 +393,39 @@ let findMarkedNames(text: String): List<String> =
   |> Stdlib.Result.withDefault([])
   |> Stdlib.List.map(fun found -> Stdlib.String.dropFirst(found, 1))
   |> Stdlib.List.unique
+
+
+val reviewMarker = "<!-- review:"
+
+
+type Claim =
+  { paragraph: String
+    dependencies: List<String> }
+
+
+/// A review marker applies to the paragraph immediately below it.
+let claimIn(text: String): Option<Claim> =
+  match Stdlib.String.splitOnNewline(text) with
+  | [marker, ...lines]
+    when Stdlib.String.startsWith(marker, reviewMarker) && Stdlib.String.endsWith(marker, "-->") ->
+    let dependencies = findMarkedNames(marker) |> Stdlib.List.sort
+    let paragraph = Stdlib.String.join(lines, "\n")
+    if Stdlib.List.isEmpty(dependencies) || paragraph == "" then
+      None
+    else
+      Some(Claim { paragraph = paragraph, dependencies = dependencies })
+  | _ -> None
+
+
+let claimsIn(blocks: List<Block>): List<Claim> =
+  blocks
+  |> Stdlib.List.filterMap(fun block ->
+    match block with
+    | Paragraph(text) -> claimIn(text)
+    | _ -> None)
+
+
+let claimsInText(text: String): List<Claim> = claimsIn(parsePageBlocks(text))
 
 
 /// <param paragraph> added to <param blocks> as a paragraph, unless it is empty.
@@ -517,6 +584,27 @@ let sourceLineBreaks(source: String): List<Stdlib.Regex.Match> =
   |> Stdlib.Result.withDefault([])
 
 
+/// Convert the parser's UTF-16 column to a character offset for slicing a source string.
+let sourceOffset(
+  source: String,
+  lineBreaks: List<Stdlib.Regex.Match>,
+  point: LanguageTools.Parser.Point)
+  : Int64 =
+  let lineStart =
+    Stdlib.List.getAt(lineBreaks, point.row - 1)
+    |> Stdlib.Option.map(fun lineBreak -> lineBreak.range.end)
+    |> Stdlib.Option.withDefault(0)
+
+  let remaining = Stdlib.String.dropFirst(source, lineStart)
+  let pattern = "\\A.{" + Stdlib.display(point.column) + "}"
+  let prefix =
+    Stdlib.Regex.find(remaining, pattern)
+    |> Stdlib.Result.withDefault(None)
+    |> Stdlib.Option.withDefault("")
+
+  lineStart + Stdlib.String.length(prefix)
+
+
 /// Dotted references backed by parsed identifiers. Literal text and comments have no such tokens.
 let referencesInCode(code: String): List<Stdlib.Regex.Match> =
   match LanguageTools.Parser.Parse.initialParse(code) with
@@ -623,30 +711,25 @@ let renderBlocks(
   checked: List<(String * String)>,
   format: Format)
   : String =
+  let renderCode = fun(fence, code) ->
+    match format with
+    | Terminal -> PrettyPrinter.indent(code)
+    | Markdown -> fence + "\n" + code + "\n```"
+
   blocks
   |> Stdlib.List.map(fun block ->
     match block with
     | Paragraph(text) ->
+      let text = claimIn(text) |> Stdlib.Option.map(fun claim -> claim.paragraph) |> Stdlib.Option.withDefault(text)
       Stdlib.Regex.replaceAllWith(text, namePattern, fun m ->
         let name = currentName(branchId, checked, Stdlib.String.dropFirst(m.text, 1))
         match format with
         | Terminal -> name
         | Markdown -> "`" + name + "`")
       |> Stdlib.Result.withDefault(text)
-    | Example(code, _) ->
-      let code = withCurrentNames(branchId, checked, code)
-      match format with
-      | Terminal -> PrettyPrinter.indent(code)
-      | Markdown -> "```dark\n" + code + "\n```"
-    | TypecheckExample(source, _, _) ->
-      let source = withCurrentNames(branchId, checked, source)
-      match format with
-      | Terminal -> PrettyPrinter.indent(source)
-      | Markdown -> "```dark\n" + source + "\n```"
-    | Code(text) ->
-      match format with
-      | Terminal -> PrettyPrinter.indent(text)
-      | Markdown -> "```\n" + text + "\n```"
+    | Example(code, _) | TypecheckExample(code, _, _) ->
+      renderCode("```dark", withCurrentNames(branchId, checked, code))
+    | Code(text) -> renderCode("```", text)
     | UnclosedFence(source, _) ->
       match format with
       | Terminal -> PrettyPrinter.indent(source)
@@ -666,24 +749,6 @@ let renderMarkdown(branchId: Uuid, page: Page): String =
 
 
 // ---------- finding problems ----------
-
-/// The first words of each paragraph that names <param name>, to say which ones to read.
-let paragraphsNaming(blocks: List<Block>, name: String): String =
-  blocks
-  |> Stdlib.List.filterMap(fun block ->
-    match block with
-    | Paragraph(p) when Stdlib.List.contains(referenceNamesInBlock(block), name) ->
-      let plain = Stdlib.String.replaceAll(p, "@", "")
-      let short =
-        if Stdlib.String.length(plain) > 50 then
-          Stdlib.String.first(plain, 50) + "…"
-        else
-          plain
-
-      Some($"\"{short}\"")
-    | _ -> None)
-  |> Stdlib.String.join(", ")
-
 
 let deprecationOf(branchId: Uuid, item: Item): Option<String> =
   match LanguageTools.PackageManager.currentDeprecation(
@@ -705,45 +770,22 @@ let deprecationOf(branchId: Uuid, item: Item): Option<String> =
 
 let problemsWithName(
   branchId: Uuid,
-  blocks: List<Block>,
   checked: List<(String * String)>,
   name: String)
   : List<Problem> =
-  let broken = fun message -> Problem { severity = Severity.Broken, message = message }
-  let needsReview = fun message -> Problem { severity = Severity.NeedsReview, message = message }
-  let checkedHash = checkedHashOf(checked, name)
   match findItemByName(branchId, name) with
   | None ->
-    match findRenamedItem(branchId, checked, name) with
-    | Some(item) ->
-      let renamed =
-        broken($"@{name} was renamed to @{nameForDocs(item.location)}; change it in the text")
+    let message =
+      match findRenamedItem(branchId, checked, name) with
+      | Some(item) ->
+        $"@{name} was renamed to @{nameForDocs(item.location)}; change it in the text"
+      | None -> $"@{name} names nothing"
 
-      // A rename and an edit can both land before anyone reviews the page: say both.
-      let changed =
-        match checkedHash with
-        | Some(h) when h != item.itemHash ->
-          [ needsReview(
-              $"@{name} also changed since this page was confirmed. Read {paragraphsNaming(blocks, name)}") ]
-        | _ -> []
-
-      Stdlib.List.prepend(changed, renamed)
-    | None -> [ broken($"@{name} names nothing") ]
+    [ Problem { severity = Severity.Broken, message = message } ]
   | Some(item) ->
-    let deprecated =
-      match deprecationOf(branchId, item) with
-      | Some(why) -> [ needsReview($"@{name} is {why}") ]
-      | None -> []
-
-    let changed =
-      match checkedHash with
-      | Some(h) when h == item.itemHash -> []
-      | Some(_) ->
-        [ needsReview(
-            $"@{name} changed since this page was confirmed. Read {paragraphsNaming(blocks, name)}") ]
-      | None -> [ needsReview($"@{name} has not been confirmed yet") ]
-
-    Stdlib.List.concat(deprecated, changed)
+    match deprecationOf(branchId, item) with
+    | Some(why) -> [ Problem { severity = Severity.NeedsReview, message = $"@{name} is {why}" } ]
+    | None -> []
 
 
 /// What <param code> returns, as `Stdlib.inspect` prints it, or why it could not run.
@@ -828,14 +870,25 @@ let referenceProblems(
     |> Stdlib.List.map(fun name ->
       Problem
         { severity = Severity.NeedsReview
-          message = $"{name} is written without @, so the page does not track it; write @{name}" })
+          message = $"{name} is written without @; write @{name} to link it" })
 
   let proseProblems =
     proseReferenceNames(blocks)
-    |> Stdlib.List.map(fun name -> problemsWithName(branchId, blocks, checked, name))
+    |> Stdlib.List.map(fun name -> problemsWithName(branchId, checked, name))
     |> Stdlib.List.flatten
 
-  Stdlib.List.concat(proseProblems, unmarkedProblems)
+  let badMarkers =
+    blocks
+    |> Stdlib.List.filterMap(fun block ->
+      match block with
+      | Paragraph(text) when Stdlib.String.startsWith(text, reviewMarker) && claimIn(text) == None ->
+        Some(
+          Problem
+            { severity = Severity.Broken
+              message = "Put a review marker with at least one @Name immediately above its paragraph." })
+      | _ -> None)
+
+  [...proseProblems, ...unmarkedProblems, ...badMarkers]
 
 
 /// Issues in the parsed blocks, with broken references and examples first.
@@ -863,8 +916,7 @@ let problemsInBlocks(
     |> Stdlib.List.flatten
 
   let problems = Stdlib.List.concat(nameProblems, codeProblems)
-  let broken = problems |> Stdlib.List.filter(fun p -> p.severity == Severity.Broken)
-  let needsReview = problems |> Stdlib.List.filter(fun p -> p.severity == Severity.NeedsReview)
+  let (broken, needsReview) = Stdlib.List.partition(problems, fun p -> p.severity == Severity.Broken)
   Stdlib.List.concat(broken, needsReview)
 
 
@@ -953,18 +1005,10 @@ let renderPage(branchId: Uuid, page: Page): String =
   // A reader needs the status only when something is wrong; `dark docs check` reports clean pages.
   match problems with
   | [] -> body + "\n"
-  | _ ->
-    let status = describeProblems(page.id, problems)
-    let hint =
-      if Stdlib.List.any(problems, fun p -> p.severity == Severity.NeedsReview) then
-        $"\n  once the page is right: dark docs mark-reviewed {page.id}"
-      else
-        ""
-
-    body + "\n\n---\n" + status + hint + "\n"
+  | _ -> body + "\n\n---\n" + describeProblems(page.id, problems) + "\n"
 
 
-// ---------- confirming a page ----------
+// ---------- reviewing references ----------
 
 /// Each referenced name that resolves, with its current hash. For examples the hash is used
 /// to find a renamed reference, and the example's assertions check its behavior.
@@ -974,182 +1018,7 @@ let collectCurrentReferenceHashes(branchId: Uuid, blocks: List<Block>): List<(St
     findItemByName(branchId, name) |> Stdlib.Option.map(fun item -> (name, item.itemHash)))
 
 
-/// Dark source for the reviewed references declaration.
-let reviewedReferencesSource(entries: List<(String * String)>): String =
-  let rows =
-    entries
-    |> Stdlib.List.sortBy(Stdlib.Tuple2.first)
-    |> Stdlib.List.map(fun((name, hash)) ->
-      let name = PrettyPrinter.escapeSpecialCharacters(name)
-      let hash = PrettyPrinter.escapeSpecialCharacters(hash)
-      $"(\"{name}\", \"{hash}\")")
-
-  let header = $"val {reviewedReferencesName}: List<(String * String)> ="
-  match rows with
-  | [] -> header + " []"
-  | _ -> header + "\n  [ " + Stdlib.String.join(rows, "\n    ") + " ]"
-
-
-/// Find the checkout containing this directory so a review updates its package source.
-let findReviewCheckout(directory: String): Option<String> =
-  let pagesDir = Stdlib.Cli.Path.join([ directory, pageSourceDirectory ])
-  let build = Stdlib.Cli.Path.join([ directory, "scripts/dev/build" ])
-  if Stdlib.Cli.Dir.exists(pagesDir) && Stdlib.Cli.File.exists(build) then
-    Some(directory)
-  else
-    let parent = Stdlib.Cli.Path.parent(directory)
-    if directory == parent then None else findReviewCheckout(parent)
-
-
-/// Find a value declared directly in this source module.
-let sourceValue(
-  modul: LanguageTools.WrittenTypes.ModuleDeclaration.ModuleDeclaration,
-  name: String)
-  : Option<LanguageTools.WrittenTypes.ValueDeclaration.ValueDeclaration> =
-  modul.declarations
-  |> Stdlib.List.filterMap(fun declaration ->
-    match declaration with
-    | Value(value) when value.name.name == name -> Some(value)
-    | _ -> None)
-  |> Stdlib.List.head
-
-
-/// Locate the module and its page declaration in source, including inside nested modules.
-let pageModuleInSource(
-  expected: String,
-  prefix: String,
-  modul: LanguageTools.WrittenTypes.ModuleDeclaration.ModuleDeclaration)
-  : Option<
-  (LanguageTools.WrittenTypes.ModuleDeclaration.ModuleDeclaration *
-   LanguageTools.WrittenTypes.ValueDeclaration.ValueDeclaration)> =
-  let name = prefix + Stdlib.Tuple2.second(modul.name)
-  if name == expected then
-    sourceValue(modul, "page") |> Stdlib.Option.map(fun value -> (modul, value))
-  else if Stdlib.String.startsWith(expected, name + ".") then
-    modul.declarations
-    |> Stdlib.List.filterMap(fun declaration ->
-      match declaration with
-      | SubModule(child) -> pageModuleInSource(expected, name + ".", child)
-      | _ -> None)
-    |> Stdlib.List.head
-  else
-    None
-
-
-/// Convert the parser's UTF-16 column to a character offset for slicing a source string.
-let sourceOffset(
-  source: String,
-  lineBreaks: List<Stdlib.Regex.Match>,
-  point: LanguageTools.Parser.Point)
-  : Int64 =
-  let lineStart =
-    Stdlib.List.getAt(lineBreaks, point.row - 1)
-    |> Stdlib.Option.map(fun lineBreak -> lineBreak.range.end)
-    |> Stdlib.Option.withDefault(0)
-
-  let remaining = Stdlib.String.dropFirst(source, lineStart)
-  let pattern = "\\A.{" + Stdlib.display(point.column) + "}"
-  let prefix =
-    Stdlib.Regex.find(remaining, pattern)
-    |> Stdlib.Result.withDefault(None)
-    |> Stdlib.Option.withDefault("")
-
-  lineStart + Stdlib.String.length(prefix)
-
-
-/// Update a matching page's review declaration while preserving its text and other declarations.
-let updatePageReviewSource(
-  moduleName: String,
-  source: String,
-  entries: List<(String * String)>)
-  : Option<String> =
-  let found =
-    match LanguageTools.Parser.Parse.initialParseAs(
-            LanguageTools.Parser.FileKind.Package,
-            source) with
-    | Ok(SourceFile(file)) ->
-      file.declarations
-      |> Stdlib.List.filterMap(fun declaration ->
-        match declaration with
-        | Module(modul) -> pageModuleInSource(moduleName, "", modul)
-        | _ -> None)
-      |> Stdlib.List.head
-    | Error(_) -> None
-
-  found
-  |> Stdlib.Option.map(fun((modul, page)) ->
-    let lineBreaks = sourceLineBreaks(source)
-    let newline =
-      Stdlib.List.head(lineBreaks)
-      |> Stdlib.Option.map(fun m -> m.text)
-      |> Stdlib.Option.withDefault("\n")
-
-    let indent =
-      Stdlib.String.checkedRepeat(" ", page.keywordVal.start.column)
-      |> Stdlib.Result.withDefault("")
-
-    let generated = Stdlib.String.split(reviewedReferencesSource(entries), "\n")
-    let declaration = Stdlib.String.join(generated, newline + indent)
-    match sourceValue(modul, reviewedReferencesName) with
-    | Some(value) ->
-      let start = sourceOffset(source, lineBreaks, value.keywordVal.start)
-      let finish = sourceOffset(source, lineBreaks, value.range.end_)
-      Stdlib.String.first(source, start) + declaration + Stdlib.String.dropFirst(source, finish)
-    | None ->
-      let end_ = modul.range.end_
-      let lastRow = if end_.column == 0 then end_.row - 1 else end_.row
-      match Stdlib.List.getAt(lineBreaks, lastRow) with
-      | Some(lineBreak) ->
-        let boundary = lineBreak.range.end
-        let before = Stdlib.String.first(source, boundary)
-        let after = Stdlib.String.dropFirst(source, boundary)
-        before + newline + indent + declaration + newline + after
-      | None -> source + newline + newline + indent + declaration + newline)
-
-
-/// Record the current reference hashes in the page's source file.
-let markPageReviewed(branchId: Uuid, page: Page): Result<String, String> =
-  let checkout =
-    Stdlib.Cli.Dir.current()
-    |> Stdlib.Result.toOption
-    |> Stdlib.Option.andThen(findReviewCheckout)
-
-  match checkout with
-  | None -> Error("Run dark docs mark-reviewed from the Darklang source checkout.")
-  | Some(root) ->
-    let directory = Stdlib.Cli.Path.join([ root, pageSourceDirectory ])
-    let moduleName = Stdlib.String.join(page.module_, ".")
-    let entries = collectCurrentReferenceHashes(branchId, parsePageBlocks(page.text))
-    let paths =
-      Stdlib.Cli.Dir.listRecursive(directory)
-      |> Stdlib.Result.mapError(fun error -> $"Could not list {directory}: {Stdlib.display(error)}")
-
-    paths
-    |> Stdlib.Result.andThen(fun files ->
-      let matches =
-        files
-        |> Stdlib.List.filter(fun path -> Stdlib.String.endsWith(path, ".dark"))
-        |> Stdlib.List.filterMap(fun path ->
-          match Stdlib.Cli.File.readText(path) with
-          | Error(_) -> None
-          | Ok(source) ->
-            updatePageReviewSource(moduleName, source, entries)
-            |> Stdlib.Option.map(fun updated -> (path, source, updated)))
-
-      match matches with
-      | [(path, source, updated)] ->
-        if source == updated then
-          Ok($"{page.id} is already recorded in {path}.")
-        else
-          Stdlib.Cli.File.writeAtomic(path, updated)
-          |> Stdlib.Result.map(fun _ ->
-            $"Recorded the review for {page.id} in {path}. Run scripts/dev/build to load it.")
-          |> Stdlib.Result.mapError(fun error -> $"Could not write {path}: {Stdlib.display(error)}")
-      | [] -> Error($"Could not find source for {moduleName} in {directory}.")
-      | _ -> Error($"More than one file in {directory} defines {moduleName}.page."))
-
-
-/// Show which pages mention functions changed by this save in prose. Read the literal text so
+/// Show which pages track functions changed by this save. Read the literal text so
 /// saving code never runs a page or its examples. `docs check` also reads any computed prose.
 let printDocsNeedingReview(
   branchId: Uuid,
@@ -1163,7 +1032,8 @@ let printDocsNeedingReview(
       let reviewed = checkedNames(branchId, module_)
       let names =
         leadingText(v.entity.body)
-        |> Stdlib.Option.map(fun text -> proseReferenceNames(parsePageBlocks(text)))
+        |> Stdlib.Option.map(fun text ->
+          claimsInText(text) |> Stdlib.List.map(fun claim -> claim.dependencies) |> Stdlib.List.flatten)
         |> Stdlib.Option.withDefault([])
 
       let affected =

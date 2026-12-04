@@ -242,15 +242,3 @@ starting value. `sum` requires `Add`, and `product` requires `Multiply`.
 - `dark docs types` for built-in types.
 - `dark docs deprecation` for deprecating trait implementations.
 """
-
-
-val reviewedReferences: List<(String * String)> =
-  [ ("Stdlib.Display", "d686c67777d19bde05b5440e58cf51097b117f07428e63f01e86b1896f8838bc")
-    ("Stdlib.List.sort", "adf7a967406dcc5ced02609e8246e39f8e68c82ce21e1f03f58e791801360424")
-    ("Stdlib.clamp", "a8c8b8ffceca584750ba962461e36561bdbe5306078b62ceabf3702e3a60638f")
-    ("Stdlib.display", "48f8f46889c997672ee46fc0aaeb7691009a5f1c75b4bb903466aa132680a20b")
-    ("Stdlib.inspect", "57ecb045ad47a19e3b67039c1c18c5dd9713e205e7e98860b0486f269e90808f")
-    ("Stdlib.max", "94f5bb36200214fcedee7e7d638a91c3f9711ce415527a351b78701a2a2986f0")
-    ("Stdlib.min", "30ec682d42096510117d85e953c628d0989802d63490c80acedcdb7904b6a27b")
-    ("Stdlib.product", "eb21c922644f178396335b2d2b69e509c94ae2e9979b486665eae8ab2cdd8b5f")
-    ("Stdlib.sum", "e091806814a6a82e827276598a49ec68d0fbd644663b86220a7f4809bdfa8cfb") ]

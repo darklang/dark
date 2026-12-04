@@ -454,8 +454,3 @@ test addition = Stdlib.Test.equal(2 + 2, 4)
 Add `=> raises "message"` after the expression to test for a runtime error
 with that message. Run package tests with `dark test run`.
 """
-
-
-val reviewedReferences: List<(String * String)> =
-  [ ("Stdlib.String.length", "4b6ea6344caa39ff4acbefa77b5f09c0201043c4c6b771cbc2fb2d715b1b282a")
-    ("Stdlib.Test.equal", "59e2352de3c47acc1c5979cb939e5f6be8c43bad9a1ef2ec5ab01e7fe312f2a8") ]

@@ -136,10 +136,3 @@ $'''{x}\n'''
 See `dark docs syntax` for other string literal forms.
 """
   |> Stdlib.String.replaceAll("'''", "\"\"\"")
-
-
-val reviewedReferences: List<(String * String)> =
-  [ ("Stdlib.Bytes.fromList", "3a0392d30947a435e3a69a9a6faf887df01189088b45f33c53240c8b914b8c69")
-    ("Stdlib.Bytes.toList", "60265cbbe90f1e5a383e54c7edfbcc08ec849973415d5d5328d0e9765a1a6561")
-    ("Stdlib.String.length", "4b6ea6344caa39ff4acbefa77b5f09c0201043c4c6b771cbc2fb2d715b1b282a")
-    ("Stdlib.Utf8.encode", "48cc7b2672789eba0c31ac1b25a2ab36aef747d54c1cf3447b79318c734ac500") ]

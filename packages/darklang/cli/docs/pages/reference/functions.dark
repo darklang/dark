@@ -237,11 +237,3 @@ Run `dark view <function>` to read the comment.
 let toSeconds(minutes: Int64): Int64 = minutes * 60
 ```
 """
-
-
-val reviewedReferences: List<(String * String)> =
-  [ ("Stdlib.List.head", "fc9c89a84004cee8d48c21051adfb660812121972d0f41c3590e204e4d1ae7cd")
-    ("Stdlib.List.map", "0528ba2cd165f1d42d77628e08f486643594fc04bee0887af63747594f0bd6c2")
-    ("Stdlib.String.length", "4b6ea6344caa39ff4acbefa77b5f09c0201043c4c6b771cbc2fb2d715b1b282a")
-    ("Stdlib.clamp", "a8c8b8ffceca584750ba962461e36561bdbe5306078b62ceabf3702e3a60638f")
-    ("Stdlib.max", "94f5bb36200214fcedee7e7d638a91c3f9711ce415527a351b78701a2a2986f0") ]
