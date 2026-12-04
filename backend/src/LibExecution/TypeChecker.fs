@@ -184,6 +184,10 @@ let rec unifyValueTypeSync
         | Unified tst -> unifyValueTypeSync tst valueT valueV
         | notUnified -> notUnified
       | _ -> Undecided
+    | TSet innerT ->
+      match actual with
+      | ValueType.Known(KTSet innerV) -> unifyValueTypeSync tst innerT innerV
+      | _ -> Undecided
 
     | TTuple(tFirst, tSecond, tRest) ->
       match actual with
@@ -338,6 +342,9 @@ let rec unifyValueType
         r tst (TypeCheckPathPart.ListType :: pathSoFar) innerT innerV
 
       | TList innerT, ValueType.Known(KTList innerV) ->
+        r tst (TypeCheckPathPart.ListType :: pathSoFar) innerT innerV
+
+      | TSet innerT, ValueType.Known(KTSet innerV) ->
         r tst (TypeCheckPathPart.ListType :: pathSoFar) innerT innerV
 
       | TDict(keyT, valueT), ValueType.Known(KTDict(keyV, valueV)) ->
@@ -555,6 +562,10 @@ let private unifyDval
       match unifyValueTypeSync tst keyT keyV with
       | Unified tst -> unifyValueTypeSync tst valueT valueV
       | notUnified -> notUnified
+    | _ -> unifyValueTypeSync tst expected (Dval.toValueType actual)
+  | TSet innerT ->
+    match actual with
+    | DSet(innerV, _) -> unifyValueTypeSync tst innerT innerV
     | _ -> unifyValueTypeSync tst expected (Dval.toValueType actual)
   | _ -> unifyValueTypeSync tst expected (Dval.toValueType actual)
 
@@ -1136,6 +1147,43 @@ module DvalCreator =
         (dict threadID keyType valueType landed))
     else
       made
+
+  /// The element type <param remaining> agree on, merged into <param typ>; raises at the
+  /// first element that does not, or that cannot be kept in order.
+  let private setElementType
+    (_threadID : ThreadID)
+    (typ : ValueType)
+    (remaining : List<Dval>)
+    : ValueType =
+    remaining
+    |> List.fold
+      (fun typ dv ->
+        Dval.assertUsableSetElement dv
+        let dvalType = Dval.toValueType dv
+        match VT.merge typ dvalType with
+        | Ok newType -> newType
+        | Error() ->
+          RTE.Sets.Error.TriedToAddMismatchedData(typ, dvalType, dv)
+          |> RTE.Error.Set
+          |> raiseRTE)
+      typ
+
+  /// A set of <param items>, typed by what they agree on. A repeated item is kept
+  /// once. Items are compared, so none can be a read in flight: callers land them
+  /// first, as a dict's keys are.
+  let set (threadID : ThreadID) (typ : ValueType) (items : List<Dval>) : Dval =
+    let elementType = setElementType threadID typ items
+    DSet(elementType, items |> List.map (fun i -> (i, DUnit)) |> DictMap.ofList)
+
+  /// <param element> added to a set of <param elementType>.
+  let setAdd
+    (threadID : ThreadID)
+    (elementType : ValueType)
+    (elements : DictMap)
+    (element : Dval)
+    : Dval =
+    let elementType = setElementType threadID elementType [ element ]
+    DSet(elementType, DictMap.add element DUnit elements)
 
   /// A list or dict a builtin built around reads, built again from the landed values, so its
   /// element type is worked out and a value of the wrong type raises where it is waited for.

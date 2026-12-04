@@ -93,6 +93,8 @@ type Ty =
 
   | TList(Ty)
 
+  | TSet(Ty)
+
   | TTuple(Ty, Ty, List<Ty>)
 
   | TDict(Ty, Ty)

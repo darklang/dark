@@ -50,6 +50,7 @@ let sizeHint(dv: LanguageTools.RuntimeTypes.Dval): Option<String> =
   | DList(_, items) -> Some($"{Stdlib.display(Stdlib.List.length(items))} items")
   | DDict(_, _, entries) ->
     Some($"{Stdlib.display(Stdlib.List.length(Stdlib.Dict.keys(entries)))} entries")
+  | DSet(_, elements) -> Some($"{Stdlib.display(Stdlib.Set.size(elements))} items")
   | DString(s) -> Some($"{Stdlib.display(Stdlib.String.length(s))} characters")
   | _ -> None
 
