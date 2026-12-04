@@ -77,6 +77,8 @@ module Registry =
 
   let acceptsCompile(): Accepts.Accepts = Accepts.text(1)
 
+  let acceptsProfile(): Accepts.Accepts = Accepts.text(0)
+
 
   let acceptsView(): Accepts.Accepts =
     Accepts.freeText(0, [ "--raw", "--ast", "--include-tests" ])
@@ -563,6 +565,15 @@ module Registry =
         Eval.execute,
         Eval.help,
         Eval.complete)
+
+      (
+        "profile",
+        "Run a command and report where its time went",
+        [],
+        acceptsProfile,
+        Profile.execute,
+        Profile.help,
+        Profile.complete)
 
       (
         "compile",
@@ -1208,7 +1219,7 @@ module Registry =
           "undeprecate" ])
 
       ("Checking", [ "typecheck", "test" ])
-      ("Running code", [ "eval", "run-script", "compile", "alias", "ps", "traces" ])
+      ("Running code", [ "eval", "run-script", "compile", "profile", "alias", "ps", "traces" ])
       ("Serving HTTP", [ "serve", "request" ])
       (
         "Changes",

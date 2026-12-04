@@ -348,10 +348,21 @@ let private parkOnStdin (spec : HE.EventSpec) : Option<Task<HE.StdinResult>> =
 
 
 /// One line of stdin, parked on under a scheduler and read synchronously outside one.
+/// A wait for a line ends a `dark profile` slice (`LibExecution.Profiler`).
 let private readLine () : Task<HE.StdinResult> =
-  match parkOnStdin HE.EventSpec.StdinLine with
-  | Some wait -> wait
-  | None -> Task.FromResult(readStdinFor HE.StdinRequest.Line)
+  let read () =
+    match parkOnStdin HE.EventSpec.StdinLine with
+    | Some wait -> wait
+    | None -> Task.FromResult(readStdinFor HE.StdinRequest.Line)
+  if not (LibExecution.Profiler.isOn ()) then
+    read ()
+  else
+    LibExecution.Profiler.waitingForInput ()
+    task {
+      let! line = read ()
+      LibExecution.Profiler.gotInput "line"
+      return line
+    }
 
 
 /// `Stdlib.Host.EventSpec`, as F#.
@@ -455,6 +466,32 @@ let private awaitBlocking (specs : HE.EventSpec list) : HE.HostEvent =
   | _ -> awaitBlockingPolling specs
 
 
+/// What a read of input answered, to name `dark profile`'s next slice: a key's name, or the
+/// kind of event.
+let private inputName (dv : Dval) : string =
+  let keyName (fields : RecordFields) =
+    match RecordFields.tryFind "key" fields with
+    | Some(DEnum(_, _, _, name, _)) -> name
+    | _ -> "key"
+  match dv with
+  | DRecord(_, _, _, fields) -> keyName fields
+  | DEnum(_, _, _, "Key", [ DRecord(_, _, _, fields) ]) -> keyName fields
+  | DEnum(_, _, _, name, _) -> name
+  | _ -> "input"
+
+/// A read of input, for `dark profile` (`LibExecution.Profiler`): the slice so far ends as the
+/// wait begins, and the next is named after what arrived.
+let private profiledRead (read : unit -> Dval) : Dval =
+  if not (LibExecution.Profiler.isOn ()) then
+    read ()
+  else
+    LibExecution.Profiler.waitingForInput ()
+    read ()
+    |> Pending.andThen (fun dv ->
+      LibExecution.Profiler.gotInput (inputName dv)
+      dv)
+
+
 let fns () : List<BuiltInFn> =
   [ { name = fn "stdinReadKey" 0
       typeParams = []
@@ -473,21 +510,22 @@ let fns () : List<BuiltInFn> =
           // running while it waits; the reader thread posts the key. Redirected stdin never
           // parks: `readKeyOrPaste` answers Escape at once.
           installKeySource ()
-          match
-            Scheduler.Scheduler.Current,
-            Scheduler.Scheduler.CurrentProcess,
-            HE.sources.readKey
-          with
-          | Some s, Some p, Some _ ->
-            s.Subscribe(p, [ HE.EventSpec.Key ])
-            |> Pending.map (fun ev ->
-              match ev with
-              | HE.HostEvent.Key k -> k
-              | other ->
-                Exception.raiseInternal
-                  "readKey woke on something that is not a key"
-                  [ "event", other ])
-          | _ -> (readOneKey ())
+          profiledRead (fun () ->
+            match
+              Scheduler.Scheduler.Current,
+              Scheduler.Scheduler.CurrentProcess,
+              HE.sources.readKey
+            with
+            | Some s, Some p, Some _ ->
+              s.Subscribe(p, [ HE.EventSpec.Key ])
+              |> Pending.map (fun ev ->
+                match ev with
+                | HE.HostEvent.Key k -> k
+                | other ->
+                  Exception.raiseInternal
+                    "readKey woke on something that is not a key"
+                    [ "event", other ])
+            | _ -> (readOneKey ()))
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = set [ Effect.Stdin ]
@@ -560,18 +598,19 @@ let fns () : List<BuiltInFn> =
       fn =
         (function
         | _, _, _, [| DUnit |] ->
-          let reader, _ = input.Force()
-          try
-            (Dval.resultOk
-              KTString
-              KTBytes
-              (DString(String.normalizeOutside (reader.ReadToEnd()))))
-          with :? Text.DecoderFallbackException as e ->
-            let bad =
-              Bytes.newEphemeral (
-                Option.ofObj e.BytesUnknown |> Option.defaultValue [||]
-              )
-            (Dval.resultError KTString KTBytes bad)
+          profiledRead (fun () ->
+            let reader, _ = input.Force()
+            try
+              (Dval.resultOk
+                KTString
+                KTBytes
+                (DString(String.normalizeOutside (reader.ReadToEnd()))))
+            with :? Text.DecoderFallbackException as e ->
+              let bad =
+                Bytes.newEphemeral (
+                  Option.ofObj e.BytesUnknown |> Option.defaultValue [||]
+                )
+              (Dval.resultError KTString KTBytes bad))
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = set [ Effect.Stdin ]
@@ -604,19 +643,21 @@ let fns () : List<BuiltInFn> =
         (function
         | _, _, _, [| DList(_, Items(specs)) |] ->
           let specs = specs |> List.map eventSpecOfDval
+          let isStdin (spec : HE.EventSpec) =
+            match spec with
+            | HE.EventSpec.StdinLine
+            | HE.EventSpec.StdinBytes _ -> true
+            | _ -> false
+          let isInput (spec : HE.EventSpec) = spec = HE.EventSpec.Key || isStdin spec
           if List.contains HE.EventSpec.Key specs then installKeySource ()
-          if
-            specs
-            |> List.exists (fun spec ->
-              match spec with
-              | HE.EventSpec.StdinLine
-              | HE.EventSpec.StdinBytes _ -> true
-              | _ -> false)
-          then
-            installStdinSource ()
-          match Scheduler.Scheduler.Current, Scheduler.Scheduler.CurrentProcess with
-          | Some s, Some p -> s.Subscribe(p, specs) |> Pending.map eventToDval
-          | _ -> (eventToDval (awaitBlocking specs))
+          if List.exists isStdin specs then installStdinSource ()
+          let wait () =
+            match
+              Scheduler.Scheduler.Current, Scheduler.Scheduler.CurrentProcess
+            with
+            | Some s, Some p -> s.Subscribe(p, specs) |> Pending.map eventToDval
+            | _ -> (eventToDval (awaitBlocking specs))
+          if List.exists isInput specs then profiledRead wait else wait ()
         | _ -> incorrectArgs ())
       // Static, so the union of what any spec could need: a key is stdin, a store change is a
       // package read. A `[Timer 10]` alone still declares both; narrowing per call would need

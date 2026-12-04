@@ -11,11 +11,7 @@ let executeCliCommand(args: List<String>): UInt8 =
   let args = Stdlib.List.concat(Stdlib.List.drop(args, Stdlib.List.length(leading)), leading)
   match args with
   | [] ->
-    if initialState.telemetryEnabled then
-      Telemetry.logSessionStart()
-      let _ = LanguageTools.InterpreterStats.reset()
-      ()
-
+    if initialState.telemetryEnabled then Telemetry.logSessionStart()
     let watch = Stdlib.Host.begin()
 
     // `dark` with no args opens the workbench. The workbench owns the alternate screen through

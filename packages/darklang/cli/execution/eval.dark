@@ -121,7 +121,6 @@ let execute(state: AppState, args: List<String>): AppState =
     else
       Harmful.Halt
 
-  // What the expression cost, net of the measuring harness itself: see Perf.floor.
   let wantStats = Stdlib.List.contains(args, "--stats")
   let args = args |> Stdlib.List.filter(fun a -> a != "--allow-harmful" && a != "--stats")
   let (rules, args) = allowRules([], args)
@@ -173,12 +172,11 @@ let executeUnder(
       let traceId = Stdlib.Uuid.generate()
       let (stats, outcome) =
         if wantStats then
-          let harness = LanguageTools.Perf.floor()
-          let (raw, result) =
-            LanguageTools.Perf.measure(fun () ->
+          let (m, result) =
+            LanguageTools.Perf.measure(1, fun () ->
               evaluateUnder(state, expr, harmful, grants, Some(traceId)))
 
-          (Some(LanguageTools.Perf.minus(raw, harness)), result)
+          (Some(m), result)
         else
           (None, evaluateUnder(state, expr, harmful, grants, Some(traceId)))
 
@@ -202,16 +200,8 @@ let executeUnder(
       | Some(m) ->
         // stderr, so stdout carries only the value
         let _ = Stdlib.printErrorLine("")
-
         let _ = Stdlib.printErrorLine(LanguageTools.Perf.render(m))
-
-        // TODO: report the phases instead of warning about them. `cliEvaluateExpression` already
-        // splits `parseCliExpr` from `execute`, so bracketing each would turn this line into two
-        // rows. F# on the eval path, so it wants its own change and its own measurement.
-        let _ =
-          Stdlib.printErrorLine(
-            "  (includes parsing and name resolution; Perf.measure in a script brackets execution alone)")
-
+        let _ = Stdlib.printErrorLine("  (includes parsing and name resolution)")
         newState
       | None -> newState
 
@@ -226,10 +216,7 @@ let help(_state: AppState): String =
     "Evaluate a Dark expression and display the result."
     ""
     "  --allow   allow resources for this evaluation only, as `run --allow` does"
-    "  --stats   also report what it cost: allocation, time, instructions, calls and"
-    "            frame pushes, net of the measuring harness, tagged with the build they"
-    "            came from. Inside a script, call Perf.measure instead: it measures the"
-    "            work rather than the whole process."
+    "  --stats   also report how long it took, on stderr"
     ""
     "Examples:"
     "  eval 1 + 2                     - Arithmetic operations"

@@ -1,0 +1,35 @@
+/// `dark profile <command…>`: run a command and report where its time went. The host does the
+/// measuring (`backend/src/Cli/Profile.fs`) before this package code ever runs, so this command
+/// is reached only from inside a running `dark`, where there is no whole process left to wrap.
+module Darklang.Cli.Profile
+
+let execute(state: AppState, _args: List<String>): AppState =
+  Tracing.refuse(
+    state,
+    "profile wraps a whole `dark` process; run `dark profile <command>` from a shell")
+
+
+let complete(_state: AppState, _args: List<String>): List<Completion.CompletionItem> =
+  []
+
+
+let help(_state: AppState): String =
+  [ "Usage: dark profile [<command> [<args>...]]"
+    ""
+    "Runs the command with the interpreter's counters and per-call timing on. When it"
+    "finishes, prints a summary on stderr and writes the whole profile to a file under"
+    "the rundir's profiles/ (the summary's first line has the path)."
+    ""
+    "The run is cut into slices, a new one at every wait for input, so the interactive"
+    "CLI gets one per key; a command that reads no input is one slice. Each slice has its"
+    "wall time (not counting the wait), VM instructions, frames and allocation, and per"
+    "package fn and builtin, calls and time; a package fn's time includes its callees."
+    ""
+    "Timing every call slows the run, so compare a profile with a profile, never with a"
+    "plain run."
+    ""
+    "Examples:"
+    "  dark profile                       the interactive CLI, one slice per key"
+    "  dark profile eval '1 + 2'"
+    "  dark profile run script.dark" ]
+  |> Stdlib.String.join("\n")

@@ -2823,6 +2823,47 @@ let private spawnedCountsReachTheSpawner =
   }
 
 
+/// What one run of <param code> counted: instructions and frame pushes.
+let private countsOf (code : string) : Task<int64 * int64> =
+  task {
+    let state = executionStateFor pmPT false
+    let! instrs = instrsFor code
+    let stats = RT.InterpreterStats.ForOneVM()
+    do!
+      withWorkers 1 (fun root ->
+        task {
+          let p =
+            root.Spawn(state, (None, instrs), Scheduler.EntryExpr, None, stats)
+          let! result = runOnThread root p
+          expectOk result "the run" |> ignore<RT.Dval>
+        })
+    return (stats.instructionCount, stats.framePushCount)
+  }
+
+/// The counters are exact for a fixed workload, which is what makes `dark profile`'s and the perf
+/// gates' instruction budgets possible: one frame per lambda application, the same every run.
+let private countersAreExact =
+  testTask "the interpreter's counts are the same every run, one frame per lambda" {
+    let mapOver (n : int) =
+      $"Stdlib.List.length(Stdlib.List.map(Stdlib.List.range(1, {n}), fun x -> x + 1))"
+    let! fifty = countsOf (mapOver 50)
+    let! again = countsOf (mapOver 50)
+    let! ten = countsOf (mapOver 10)
+    Expect.equal again fifty "the same counts on every run"
+    Expect.equal (snd fifty - snd ten) 40L "one frame push per element"
+  }
+
+/// `Dict.get` forwards to its builtin, so it runs without a frame of its own: a lambda that calls
+/// it pushes as many frames as one that does not.
+let private forwarderPushesNoFrame =
+  testTask "a fn that forwards to its builtin pushes no frame" {
+    let over (body : string) =
+      $"""(let d = Stdlib.Dict.singleton("a", 1) in Stdlib.List.length(Stdlib.List.map(Stdlib.List.range(1, 20), fun _ -> {body})))"""
+    let! (_, viaGet) = countsOf (over "Stdlib.Dict.get(d, \"a\")")
+    let! (_, plain) = countsOf (over "Stdlib.Option.Option.Some(1)")
+    Expect.equal viaGet plain "Dict.get adds no frame to the lambda's"
+  }
+
 let private awaitWithinTimesOut =
   testTask "awaitWithin gives up on a slow child, which then can be cancelled" {
     Gates.reset ()
@@ -3491,6 +3532,8 @@ let tests =
         cancelLetsTheWaitLand
         childrenDieWithTheParent
         spawnedCountsReachTheSpawner
+        countersAreExact
+        forwarderPushesNoFrame
         awaitWithinTimesOut
         killCascadesHard
         killMidSliceThenPark

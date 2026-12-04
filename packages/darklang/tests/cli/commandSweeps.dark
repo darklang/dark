@@ -461,6 +461,7 @@ let knownGood(
     ("docs", [ "scm" ])
     ("ops", [ "3" ])
     ("ps", [ "--json" ])
+    ("profile", [ "eval", "1 + 1" ])
     ("traces", [ "inspect", run ])
     ("conflicts", [ "list" ])
     ("backups", [ "list" ])

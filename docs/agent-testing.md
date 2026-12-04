@@ -257,7 +257,8 @@ Everything perf lives in `scripts/perf/` (tools) and `docs/perf/` (writing):
     scripts/perf/http        a real server under concurrent load
     scripts/perf/keystroke   one keypress in the interactive CLI, end to end (needs a TTY)
     scripts/perf/alloc-profile   allocation by type name
-    scripts/perf/fnprofile   per-package-fn time, ranked, hashes resolved to names
+    scripts/perf/fnprofile   package-fn and builtin time, ranked, from `dark profile` files
+    scripts/perf/probe       allocation and instructions per row of a probe
     scripts/perf/crosslang   the reference workload in node and python
     scripts/perf/view-telemetry.py  where a run's time went
 

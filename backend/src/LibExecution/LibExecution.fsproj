@@ -51,6 +51,7 @@
     <Compile Include="NumOps.fs" />
     <Compile Include="TypeChecker.fs" />
     <Compile Include="FastOps.fs" />
+    <Compile Include="Profiler.fs" />
     <Compile Include="Interpreter.fs" />
     <Compile Include="AnalysisTypes.fs" />
     <!-- Dev-time, Language Design, Mental Model /-->

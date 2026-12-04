@@ -6,14 +6,16 @@ proc drain {secs} { set timeout $secs; expect { -re {.+} { exp_continue } timeou
 
 set cols [lindex $argv 0]
 set rows [lindex $argv 1]
+# "profile" to run the CLI under `dark profile`
+set wrap [lrange $argv 2 end]
 set stty_init "rows $rows columns $cols"
 
 set timeout 90
-spawn ./scripts/run-cli
+spawn ./scripts/run-cli {*}$wrap
 # An eof branch on every expect: without one a CLI that died reads as a run that produced no
 # output, which looks like a slow keypress rather than a broken harness.
 expect {
-  "synced" {}
+  "quit"   {}
   eof      { puts "the CLI exited during startup"; exit 1 }
   timeout  { puts "the CLI never finished starting"; exit 1 }
 }
@@ -21,7 +23,7 @@ drain 4
 
 set samples {}
 for {set i 0} {$i < 12} {incr i} {
-  set key [expr {$i % 2 == 0 ? "\033\[C" : "\033\[D"}]
+  set key [expr {$i % 2 == 0 ? "\033\[B" : "\033\[A"}]
   set t0 [clock microseconds]
   set tlast 0
   send -- $key
@@ -41,3 +43,18 @@ if {$c == 0} { puts "no samples: the CLI never redrew"; exit 1 }
 set ms {}
 foreach s $sorted { lappend ms [format %.0f [expr {$s/1000.0}]] }
 puts "${cols}x${rows}: median [lindex $ms [expr {$c/2}]] ms  (n=$c, [lindex $ms 0]-[lindex $ms end])"
+
+# Under `dark profile`, the summary it prints as the CLI exits: one slice per key.
+if {[llength $wrap] > 0} {
+  set timeout 60
+  expect {
+    -re {profile  [^\r\n]+} {
+      puts ""
+      puts $expect_out(0,string)
+      expect eof
+      puts -nonewline [string map {"\r" ""} $expect_out(buffer)]
+    }
+    eof     { puts "the CLI exited without a profile"; exit 1 }
+    timeout { puts "the CLI did not exit"; exit 1 }
+  }
+}

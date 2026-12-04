@@ -252,8 +252,8 @@ Same for workloads. Anything under `scripts/perf/workloads/` that builds a CLI v
 against the views as they are today, so it falls behind the moment they change, and a file nothing
 runs falls behind silently. Two rules keep that in check:
 
-- **One workload per subject, not one per question.** `view.dark` reports time, allocation and the
-  per-fn profile from a single setup, because three files sharing a copy of that setup is three
+- **One workload per subject, not one per question.** `view.dark` reports time and allocation from a
+  single setup (`dark profile run` it for the per-fn table), because three files sharing a copy of that setup is three
   things to fix when `viewAtSize` changes. Same for `route.dark`.
 - **Anything that asserts goes in `packages/darklang/tests/`, as a package test.** An
   assertion nobody runs is worse than no assertion: it reads like coverage and isn't. Everything at
@@ -273,10 +273,15 @@ though its allocation column repeats to 0.1 KB.
 
 ## Instruments lie in specific ways
 
-- `view.dark`'s profile section enables stats, and the builtin path then reads the allocation
-  counter twice per call. Per-call figures from it are upper bounds; take absolute numbers from
-  `optime`, which runs with stats off.
-- `fnprofile` reports the minimum per call across however many runs you feed it. Feed it three.
+- `dark profile` turns every counter and a clock read per call on, and the builtin path then reads
+  the allocation counter twice per call. Per-call figures from it are upper bounds; take absolute
+  numbers from a run without it. Compare a profile with a profile.
+- A package fn's time in a profile includes its callees, and a recursive fn's includes itself
+  again for every level, so its total can pass the slice's wall time. Read recursive fns by calls
+  and us/call.
+- `fnprofile` reports the minimum per call across however many profiles you give it. Give it three.
+- The interactive CLI under `dark profile` gets a slice per key: a wait for input ends one and
+  the key that ends the wait names the next. The time spent waiting is in no slice and in no fn.
 - A profiler that keeps one call stack per VM double-counts anything run through `guard`, because
   `guard` runs its callback on a fresh VM (`executeApplicable1`): the caller is charged its
   callee's bytes as well as the callee. Charge per thread, to whatever frame is running when the bytes are allocated, keep

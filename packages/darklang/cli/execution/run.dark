@@ -479,8 +479,8 @@ let runScript(
     ExecutionError.Entry.Script)
 
 
-/// <fn runScript>, and with <param stats> also what the run cost, the same block `eval --stats`
-/// prints. Interactive permission review time is included; use pre-approved access
+/// <fn runScript>, and with <param stats> also how long the run took, as `eval --stats` says
+/// it. Interactive permission review time is included; use pre-approved access
 /// when measuring execution.
 let runScriptMeasured(
   state: AppState,
@@ -506,10 +506,8 @@ let runScriptMeasured(
 
   let (measurement, result) =
     if stats then
-      // What the script cost, net of the measuring harness itself: see Perf.floor.
-      let harness = LanguageTools.Perf.floor()
-      let (raw, result) = LanguageTools.Perf.measure(run)
-      (Some(LanguageTools.Perf.minus(raw, harness)), result)
+      let (m, result) = LanguageTools.Perf.measure(1, run)
+      (Some(m), result)
     else
       (None, run())
 
@@ -530,13 +528,8 @@ let runScriptMeasured(
   | Some(m) ->
     // stderr, as `eval --stats` does, so stdout carries only what the script printed.
     let _ = Stdlib.printErrorLine("")
-
     let _ = Stdlib.printErrorLine(LanguageTools.Perf.render(m))
-
-    let _ =
-      Stdlib.printErrorLine(
-        "  (includes parsing the script; Perf.measure inside it brackets execution alone)")
-
+    let _ = Stdlib.printErrorLine("  (includes parsing the script)")
     newState
   | None -> newState
 
@@ -598,7 +591,7 @@ let help(_state: AppState): String =
     "Examples:"
     "  run-script Me.Todo.main list      - Run a package function"
     "  run-script script.dark a b c      - Run a script file with args"
-    "  run-script --stats script.dark    - Run and report what it cost"
+    "  run-script --stats script.dark    - Run and say how long it took"
     "  run-script - a b < script.dark    - Read the script from stdin"
     ""
     "Everything after the name or path is passed unchanged, including flags and --."
@@ -616,8 +609,5 @@ let help(_state: AppState): String =
     "  --sandbox          - Add a deny-all run policy (not OS containment)."
     "                       By default a script runs under your instance policy (see `permissions`)."
     "  --allow-harmful    - Opt out of Harmful-deprecation halting."
-    "  --stats            - Also report what the run cost: allocation, time, instructions,"
-    "                       calls and frame pushes, net of the measuring harness, tagged"
-    "                       with the build they came from. Includes parsing the script;"
-    "                       call Perf.measure inside it to measure the work alone." ]
+    "  --stats            - Also say how long the run took, parsing included, on stderr." ]
   |> Stdlib.String.join("\n")

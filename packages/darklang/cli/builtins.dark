@@ -58,7 +58,6 @@ val knownGroups =
     ("traces", "Traces")
     ("test", "Test")
     ("runtime", "Runtime")
-    ("interpreter", "Interpreter")
     ("applicable", "Applicable")
     // A misnomer the table cannot fix: these six are `getAllBuiltinFns`, `getBuildHash` and
     // friends, which are reflection rather than a `get` family. The real fix is to rename the

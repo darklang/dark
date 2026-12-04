@@ -1650,11 +1650,11 @@ let private finishBuiltin
       let mutable prev = 0L
       vm.stats.builtinAlloc.TryGetValue(n, &prev) |> ignore<bool>
       vm.stats.builtinAlloc[n] <- prev + d
-  // `sw = 0L` means the bracket never opened: timing was off when this call started and the call
-  // itself turned it on (`interpreterStatsEnableDetailedTiming` is the case). Subtracting from zero
-  // would record the raw tick count as a duration.
+  // `sw = 0L` means the bracket never opened: timing was off when this call started and was turned
+  // on while it ran (`Profiler.start`). Subtracting from zero would record the raw tick count as a
+  // duration.
   if vm.stats.enabled && vm.stats.detailedTiming && sw <> 0L then
-    let elapsed = System.Diagnostics.Stopwatch.GetTimestamp() - sw
+    let elapsed = Profiler.now () - sw
     vm.stats.recordBuiltin (fn.name.name, elapsed)
 
   let biResAlloc = allocNow vm
@@ -1864,10 +1864,7 @@ let private invokeBuiltinAuthorized
   let sw =
     if vm.stats.enabled then
       vm.stats.builtinCallCount <- vm.stats.builtinCallCount + 1L
-      if vm.stats.detailedTiming then
-        System.Diagnostics.Stopwatch.GetTimestamp()
-      else
-        0L
+      if vm.stats.detailedTiming then Profiler.now () else 0L
     else
       0L
   if not plainPure then
@@ -3194,8 +3191,7 @@ let private packageFrame
     vm.stats.registersAllocated <-
       vm.stats.registersAllocated + int64 fn.body.registerCount
     if vm.stats.detailedTiming then
-      vm.framePushTimestamps[newFrameId] <-
-        System.Diagnostics.Stopwatch.GetTimestamp()
+      vm.framePushTimestamps[newFrameId] <- Profiler.now ()
   if exeState.tracing.collectFrames then
     exeState.tracing.storeFrameEntry
       newFrameId
@@ -5915,7 +5911,7 @@ let inline private popFrame
     if vm.stats.enabled && vm.stats.detailedTiming then
       match vm.framePushTimestamps.TryGetValue(currentFrame.id) with
       | true, pushTs ->
-        let elapsed = System.Diagnostics.Stopwatch.GetTimestamp() - pushTs
+        let elapsed = Profiler.now () - pushTs
         match currentFrame.executionPoint with
         | Function(FQFnName.Package(Hash h)) -> vm.stats.recordPackageFn (h, elapsed)
         | _ -> ()

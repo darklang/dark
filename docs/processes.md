@@ -894,7 +894,7 @@ is checked again.
   against the old I/O. Live values (`docs/live.md`) are this, one call at a
   time.
 - A builtin declared `Impure` with no effects (`cliTerminalIsatty`,
-  `interpreterStatsGet`, a stream pull) is logged and answered from the log
+  `tracesRecording`, a stream pull) is logged and answered from the log
   like any other, unless it only orchestrates (applies a callable, awaits);
   `isLogged` in `Interpreter.fs` is the rule. Every pure builtin answers the
   same twice on the same inputs; Dark's dict is an ordered map, so enumeration is deterministic.

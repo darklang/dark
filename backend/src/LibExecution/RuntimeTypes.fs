@@ -5650,7 +5650,7 @@ module InterpreterStatsSink =
 
 
 /// Lightweight interpreter performance counters.
-/// Incremented during execution, read/reset via builtins.
+/// Incremented during execution, read by the host: `dark profile` and the exit telemetry.
 /// Per-builtin timing uses a dictionary keyed by name; overhead is ~1 Stopwatch
 /// call per builtin invocation, only when detailedTiming is true.
 type InterpreterStats =
@@ -5763,8 +5763,8 @@ type InterpreterStats =
       traitDispatchCount = 0L
       traitDispatchMissCount = 0L
       // Off even when counting is on: per-call timing costs a `Stopwatch.GetTimestamp()` each way, which
-      // on some hosts is dearer than the call it is timing. Turn it on deliberately, per run, via
-      // `Builtin.interpreterStatsEnableDetailedTiming`.
+      // on some hosts is dearer than the call it is timing. `dark profile` turns it on for its run
+      // (`Profiler.start`).
       detailedTiming = false
       builtinTiming = Dictionary()
       builtinCounts = Dictionary()
@@ -5781,22 +5781,22 @@ type InterpreterStats =
       tstSizeSum = 0L
       tstSizeMax = 0L }
 
-  /// The one instance every VM shares while counting is off.
+  /// The one instance every VM shares. Off unless `dark profile` turned it on (`Profiler.start`),
+  /// which then reads every VM's counts from this one set.
   ///
-  /// Every write to these counters is behind `if vm.stats.enabled`, so with telemetry off nothing
+  /// Every write to these counters is behind `if vm.stats.enabled`, so with it off nothing
   /// ever touches them -- and a fresh set is thirteen `Dictionary`s and seven arrays. That is
   /// invisible while a process builds one VM, and it is not: `executeApplicable` builds one per
   /// lambda application, so a `List.map` over a long list built one per element.
-  static member val private sharedDisabled =
-    InterpreterStats.fresh (false, false, ValueNone)
+  static member val Shared = InterpreterStats.fresh (false, false, ValueNone)
 
   static member create() =
-    if Telemetry.isEnabled () then
+    if Telemetry.isEnabled () && not InterpreterStats.Shared.enabled then
       let s = InterpreterStats.fresh (true, false, ValueNone)
       InterpreterStatsSink.add (box s)
       s
     else
-      InterpreterStats.sharedDisabled
+      InterpreterStats.Shared
 
   /// A counting set for one VM, read by whoever made it. For a host or test that wants the
   /// counts of one run and nothing else running at the same time.
@@ -5938,10 +5938,8 @@ type InterpreterStats =
     (name : string)
     (elapsedTicks : int64)
     =
-    // Raw ticks, not microseconds. The reporting boundary (`interpreterStatsGet`) documents that these
-    // accumulators hold ticks and converts once there; dividing here both contradicted that -- so the
-    // report multiplied ticks-per-ns by a value already in microseconds and under-reported by 1000x on a
-    // 1 GHz clocksource -- and put a division in the hot path that the comment there says it avoids.
+    // Raw ticks, not microseconds: the report (`Cli/Profile.fs`) converts once, so the hot path has
+    // no division in it.
     match timingDict.TryGetValue(name) with
     | true, v -> timingDict[name] <- v + elapsedTicks
     | false, _ -> timingDict[name] <- elapsedTicks

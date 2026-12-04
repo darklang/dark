@@ -224,6 +224,52 @@ let versionAndStatusAnswer =
           "install-status names the version it is"
     })
 
+/// `dark profile <command>` runs the command as it would run anyway, then says where its time
+/// went on stderr and in a file, with fns by name.
+let profileEval =
+  instanceTest
+    "profile eval prints the value, then a profile and the file it is in"
+    (fun state ->
+      task {
+        let! (out, err, code) =
+          runCliStreams
+            state
+            [ "profile"; "eval"; "Stdlib.List.map([1, 2, 3], fun x -> x + 1)" ]
+        Expect.equal
+          (out, code)
+          ("[2, 3, 4]", 0)
+          "the command's own output, untouched"
+        let first = err.Split('\n')[0]
+        Expect.stringStarts first "profile  " "the summary opens with the file"
+        Expect.stringContains
+          err
+          "Darklang.Cli.Eval.execute"
+          "and names the fns that ran"
+        let path = first.Substring("profile  ".Length).Trim()
+        let lines = System.IO.File.ReadAllLines path
+        let kinds =
+          lines
+          |> Array.map (fun l -> System.Text.Json.JsonDocument.Parse(l).RootElement)
+          |> Array.map (fun e -> e.GetProperty("kind").GetString())
+          |> List.ofArray
+        Expect.equal kinds [ "run"; "slice" ] "no input read, so one slice"
+        let slice = System.Text.Json.JsonDocument.Parse(lines[1]).RootElement
+        Expect.isGreaterThan
+          (slice.GetProperty("instructions").GetInt64())
+          0L
+          "with its work"
+        let calls (name : string) =
+          slice.GetProperty("fns").EnumerateArray()
+          |> Seq.tryFind (fun f -> f.GetProperty("fn").GetString() = name)
+          |> Option.map (fun f -> f.GetProperty("calls").GetInt64())
+        Expect.equal
+          (calls "Darklang.Cli.Eval.execute")
+          (Some 1L)
+          "package fns by name"
+        Expect.isSome (calls "Builtin.listMap") "and builtins"
+      })
+
+
 /// `instance.id` and `instance.name` used to live in `cli-config.json` beside the store, written by
 /// Dark. The runtime moves them into the store the first time anything asks, and makes the id
 /// itself when there is no file.
@@ -2299,11 +2345,82 @@ let private observeAndShow =
       })
 
 
+/// `dark profile` cuts a run at every wait for input: each key gets a slice of its own, named
+/// after it, holding the work done for it and not the wait before it.
+let private profileSlicesAtEachKey =
+  cliTest
+    "a profile has one slice per key, with that key's work and without the wait"
+    (fun target ->
+      task {
+        let state = executionState target
+        let author = author target
+        do!
+          author
+            "Tests.Profile.work"
+            "(n: Int64): Int64 = if n <= 0 then 0 else 1 + Tests.Profile.work(n - 1)"
+        do!
+          author
+            "Tests.Profile.turn"
+            "(n: Int64): Int64 = (let _ = Darklang.Stdlib.Host.await(Darklang.Stdlib.Host.begin(), [ Darklang.Stdlib.Host.EventSpec.Key ]) in Tests.Profile.work(n))"
+        let! (LibExecution.ProgramTypes.Hash work) =
+          findPackageFn "Tests.Profile.work"
+
+        let driver = loopDriver state
+        // The key is pressed a second after the turn starts waiting for it.
+        let turn (n : int64) (key : string) =
+          task {
+            let running = stepOn driver "Tests.Profile.turn" [ RT.DInt64 n ]
+            do! Task.Delay 1000
+            do! pushKey driver key ""
+            let! _ = running
+            return ()
+          }
+
+        LibExecution.Profiler.start ()
+        let! slices =
+          task {
+            try
+              do! turn 5L "A"
+              do! turn 500L "B"
+              return LibExecution.Profiler.finish ()
+            finally
+              LibExecution.Profiler.finish ()
+              |> ignore<list<LibExecution.Profiler.Slice>>
+          }
+
+        Expect.equal
+          (slices |> List.map (fun s -> s.input))
+          [ ""; "A"; "B" ]
+          "a slice before the first key, then one per key"
+        let a = slices[1]
+        let b = slices[2]
+        let calls (s : LibExecution.Profiler.Slice) =
+          match s.packageFns.TryGetValue work with
+          | true, row -> row.calls
+          | false, _ -> 0L
+        Expect.equal
+          (calls a, calls b)
+          (6L, 501L)
+          "each key's slice has its own key's calls"
+        Expect.isGreaterThan
+          (b.instructions - a.instructions)
+          1000L
+          "and its instructions"
+        let second = System.Diagnostics.Stopwatch.Frequency
+        for s in slices do
+          Expect.isLessThan
+            s.ticks
+            second
+            $"slice '{s.input}' leaves out the second spent waiting for its key"
+      })
+
+
 let tests : List<Test> =
   [ waitingLongForTheUpgradeLock
     aWaiterNamesTheHolder
     nothingToGrowDoesNotWait
     versionAndStatusAnswer
+    profileEval
     firstRunAtOnceSetsUpOneStore
     instanceMovesIntoTheStore
     backupsCanBeTaken
@@ -2334,6 +2451,7 @@ let tests : List<Test> =
           treeRendersTheSameEverywhere
           viewFollowsEdits
           nestedLoopsEachSeeAnEdit
+          profileSlicesAtEachKey
           modelSavesAndResumes
           pollIgnoresAnOpUntilItIsApplied
           pollOnABranchSeesTheBranchsOwnSaves
