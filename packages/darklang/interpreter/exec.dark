@@ -140,6 +140,36 @@ let select(hs: List<Dval>): Option<Dval> =
     | _ -> None
 
 
+/// `testRunIsolated`: <param callback> on <param argument> in a forked copy where there is one,
+/// here otherwise. Its output isn't captured: a result, or the error's text on stderr.
+let isolated(ctx: Ctx, callback: Dval, argument: Dval): R =
+  let run = fun () -> answerOf(ctx, Eval.apply(ctx, callback, [ argument ]))
+  let answer =
+    match Builtin.runtimeForkStart(run) with
+    | Ok(token) ->
+      match Builtin.runtimeForkResult(token, -1) with
+      | Ok(Some(text)) -> text
+      | _ -> "ethe isolated copy stopped without answering"
+    | Error(_) -> run()
+
+  let body = Stdlib.String.dropFirst(answer, 1)
+  let decoded =
+    if Stdlib.String.startsWith(answer, "v") then Wire.decode(body) else Error(body)
+
+  let (result, stderr, code) =
+    match decoded with
+    | Ok(v) -> (Builtins.optionOf(ctx, Some(Eval.ok(ctx, v))), "", 0)
+    // as F#'s worker answers a raise: the message as the result's error, and on stderr
+    | Error(text) -> (Builtins.optionOf(ctx, Some(Eval.error(ctx, Dval.DString(text)))), text + "\n", 1)
+
+  Builtins.okOf(
+    ctx,
+    Dval.DTuple(
+      result,
+      Dval.DString(""),
+      [ Dval.DString(stderr), Dval.DInt64(code), Dval.DList([]) ]))
+
+
 let stopProcess(id: Uuid, hard: Bool): Bool =
   if Stdlib.String.startsWith($"{id}", ranPrefix()) then
     true
@@ -215,6 +245,14 @@ let entries(): List<(String * Builtin)> =
            match args with
            | A1(f) -> Eval.apply({ ctx with testClock = None }, f, [ Dval.DUnit ])
            | _ -> bad("testOnRealClock", args)))
+
+      // `Stdlib.Test.Process.run`'s worker
+      (
+        "testRunIsolated",
+        (fun(ctx, args) ->
+           match args with
+           | AN([ _, _, _, _, callback, argument, _ ]) -> isolated(ctx, callback, argument)
+           | _ -> bad("testRunIsolated", args)))
 
       // a package test's counter, kept by the runtime from where the test started
       (
