@@ -1395,7 +1395,17 @@ let float(name: String): Builtin =
        match args with
        | A1(DFloat64(f)) -> Ok(Dval.DFloat64(Stdlib.Float64.sqrt(f)))
        | _ -> bad(name, args))
+  | "float64Log" -> floatFn(name, fun f -> FloatBits.log(f))
+  | "float64Log10" -> floatFn(name, fun f -> FloatBits.log10(f))
+  | "float64Exp" -> floatFn(name, fun f -> FloatBits.exp(f))
   | _ -> (fun(_ctx, args) -> bad(name, args))
+
+
+let floatFn(name: String, f: Float64 -> Float64): Builtin =
+  fun(_ctx, args) ->
+    match args with
+    | A1(DFloat64(x)) -> Ok(Dval.DFloat64(f(x)))
+    | _ -> bad(name, args)
 
 
 let stringList(vs: List<String>): Dval =
@@ -2431,7 +2441,10 @@ let entries(): List<(String * Builtin)> =
       "float64Ceiling"
       "float64Round"
       "float64Truncate"
-      "float64Sqrt" ]
+      "float64Sqrt"
+      "float64Log"
+      "float64Log10"
+      "float64Exp" ]
     |> Stdlib.List.map(fun n -> byName(n, float))
 
   let terminal =
