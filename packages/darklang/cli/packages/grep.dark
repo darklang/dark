@@ -1,0 +1,119 @@
+module Darklang.Cli.Packages.Grep
+
+// `dark search` looks at names; this looks at the source of what is live on your branch. The
+// source is printed from the stored declarations, so `///` docs are searched and `//` comments,
+// which are not stored, are not.
+
+/// Every live item on <param branchId> under the module <param scope> (all of them for `[]`).
+let itemsUnder(
+  branchId: Uuid,
+  scope: List<String>)
+  : List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Reference)> =
+  SCM.PackageOps.liveReferenceSources(branchId)
+  |> Stdlib.List.filter(fun((loc, _)) ->
+    let path = Stdlib.List.prepend(loc.modules, loc.owner)
+    Stdlib.List.take(path, Stdlib.List.length(scope)) == scope)
+  |> Stdlib.List.sortBy(fun((loc, _)) ->
+    PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc))
+
+
+/// The source of the item <param reference> names at <param loc>, as `dark view --raw` prints it.
+let sourceOf(
+  branchId: Uuid,
+  loc: LanguageTools.ProgramTypes.PackageLocation,
+  reference: LanguageTools.ProgramTypes.Reference)
+  : Result<String, String> =
+  let at =
+    match reference with
+    | PackageFn(_) -> PackageLocation.Function(loc)
+    | PackageType(_) -> PackageLocation.Type(loc)
+    | PackageValue(_) -> PackageLocation.Value(loc)
+    | PackageTrait(_) -> PackageLocation.Trait(loc)
+    | PackageTraitImpl(_) -> PackageLocation.Impl(loc)
+    | PackageTest(_) -> PackageLocation.Test(loc)
+
+  View.rawSource(branchId, at)
+
+
+/// The lines of <param source> containing <param text>, as (line number, line).
+let matchingLines(source: String, text: String): List<(Int64 * String)> =
+  Stdlib.String.split(source, "\n")
+  |> Stdlib.List.indexedMap(fun(i, line) -> (i + 1, line))
+  |> Stdlib.List.filter(fun((_, line)) -> Stdlib.String.contains(line, text))
+
+
+let execute(state: AppState, args: List<String>): AppState =
+  match args with
+  | [text, scope] -> search(state, text, Stdlib.String.split(scope, "."))
+  | _ ->
+    // every item's source is printed on each run, which takes a while for a whole owner
+    printErr("`dark grep` takes the text to look for and the module to look in.")
+    Stderr.usage("grep <text> <module>")
+    Stderr.note("  `dark grep <text> Darklang` searches everything Darklang ships, slowly.")
+    failed(state)
+
+
+let search(state: AppState, text: String, scope: List<String>): AppState =
+  let branchId = state.currentBranchId
+  let items = itemsUnder(branchId, scope)
+  if Stdlib.List.isEmpty(items) then
+    printErr($"nothing live under {Stdlib.String.join(scope, ".")}.")
+    printHint("`dark ls` lists modules; a module is spelled the way `dark nav` takes it.")
+    failed(state)
+  else
+    let results =
+      items
+      |> Stdlib.List.map(fun((loc, reference)) ->
+        (
+          PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc),
+          sourceOf(branchId, loc, reference)))
+
+    results
+    |> Stdlib.List.iter(fun((name, source)) ->
+      match source with
+      | Ok(s) ->
+        matchingLines(s, text)
+        |> Stdlib.List.iter(fun((n, line)) ->
+          Stdlib.printLine($"{name}:{Stdlib.display(n)}: {Stdlib.String.trim(line)}"))
+      | Error(_) -> ())
+
+    // an item that could not be printed was not searched, which is not the same as no match
+    let unreadable =
+      results
+      |> Stdlib.List.filterMap(fun((name, source)) ->
+        match source with
+        | Ok(_) -> None
+        | Error(_) -> Some(name))
+
+    match unreadable with
+    | [] -> state
+    | names ->
+      printWarning(
+        $"{Stdlib.display(Stdlib.List.length(names))} item(s) could not be printed, so were not searched:")
+
+      names
+      |> Stdlib.List.take(5)
+      |> Stdlib.List.map(fun n -> "  " + n)
+      |> Stderr.lines
+
+      state
+
+
+let help(_state: AppState): String =
+  [ "dark grep <text> <module>"
+    ""
+    "  Prints name:line: for every line of live source under <module> that contains"
+    "  <text>, on this branch. Plain text, not a pattern. `dark search` searches"
+    "  names instead."
+    ""
+    "  The source is printed from what is stored, so `///` docs are searched and"
+    "  `//` comments are not."
+    ""
+    "  dark grep Stdlib.String.split Darklang.Cli" ]
+  |> Stdlib.String.join("\n")
+
+
+let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =
+  match args with
+  | [_] -> Nav.complete(state, [])
+  | _ -> []
