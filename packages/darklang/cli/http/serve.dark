@@ -133,31 +133,6 @@ let execute(state: AppState, args: List<String>): AppState =
           // Announce only once the port is actually bound (via onListening), so a taken port never prints a
           // "Listening" that then turns out to be false. Requests are logged (Config.defaults puts
           // Middleware.logRequests in the stack), but nothing ever said so — leaving you to wonder whether a request arrived at all.
-          // In the dev container the host reaches this port on a per-clone offset, set as
-          // DARK_HOST_PORT_BASE at startup. Unset outside it, so there's nothing to add.
-          let hostPort =
-            match Stdlib.Env.get("DARK_HOST_PORT_BASE") with
-            | Some(baseStr) ->
-              match Stdlib.Int64.parse(baseStr) with
-              | Ok(hostBase) ->
-                let offset = Stdlib.Net.Port.toInt64(parsed.port) - 9090
-                if offset < 0 || offset > 9 then None else Some(hostBase + offset)
-              | Error(_) -> None
-            | None -> None
-
-          let hostLines =
-            match hostPort with
-            | Some(hostPort) when parsed.address == "0.0.0.0" ->
-              if hostPort == Stdlib.Net.Port.toInt64(parsed.port) then
-                []
-              else
-                [ Stdlib.Cli.UI.Colors.hint(
-                    $"  From the host: http://localhost:{Stdlib.display(hostPort)}") ]
-            | Some(hostPort) when Stdlib.String.startsWith(parsed.address, "127.") ->
-              [ Stdlib.Cli.UI.Colors.hint(
-                  $"  From the host: serve with --bind 0.0.0.0, then http://localhost:{Stdlib.display(hostPort)}") ]
-            | _ -> []
-
           let announce(): Unit =
             let following =
               if parsed.live then
@@ -181,7 +156,7 @@ let execute(state: AppState, args: List<String>): AppState =
                 $"Connections on {parsed.address} only."
 
             let tail = [ Stdlib.Cli.UI.Colors.hint("  " + scope), "Press Ctrl+C to stop", "" ]
-            Stdlib.printLines(Stdlib.List.concat(head, Stdlib.List.concat(hostLines, tail)))
+            Stdlib.printLines(Stdlib.List.concat(head, tail))
 
           let served =
             match parsed.live, LanguageTools.Live.locationOfName(parsed.routerPath) with
