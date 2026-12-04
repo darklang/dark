@@ -416,6 +416,7 @@ val unsafeWithArguments: List<String> =
     "deprecate"  // ditto `delete`, by the other door
     "undeprecate"  // puts one back
     "undo"  // steps a real item back a version
+    "revert"  // puts a real item back on an older version
     "resolve"  // writes a Resolve op
     "ack"  // closes a finding
     "back"  // a one-shot run has no history to go back to, so it refuses

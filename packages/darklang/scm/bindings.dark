@@ -47,6 +47,10 @@ type BindingFilter =
   /// base for. Fills owner, modules, name, hash ("" for nothing there).
   | AboveBases(branchId: Uuid)
 
+  /// What this name was bound to as of this commit: by the newest op in the commit or one of its
+  /// ancestors. Fills owner, modules, name, kind, hash ("" for a removal).
+  | AtCommit(commit: String, owner: String, modules: String, name: String)
+
 
 /// One binding. Which fields a filter fills is said on its case; the rest are ""
 /// (or None).

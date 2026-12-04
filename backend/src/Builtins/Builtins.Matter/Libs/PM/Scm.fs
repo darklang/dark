@@ -97,6 +97,8 @@ let private bindingFilterFromDT (f : Dval) : Bindings.Query =
   | DEnum(_, _, _, "Own", [ DUuid g ]) -> Bindings.Own(br g)
   | DEnum(_, _, _, "BranchHistory", [ DUuid g ]) -> Bindings.BranchHistory(br g)
   | DEnum(_, _, _, "AboveBases", [ DUuid g ]) -> Bindings.AboveBases(br g)
+  | DEnum(_, _, _, "AtCommit", [ DString c; o; m; n ]) ->
+    Bindings.AtCommit(c, bindingName o m n)
   | other -> Exception.raiseInternal "unknown BindingFilter" [ "got", other ]
 
 let private bindingRowToDT (b : Bindings.Binding) : Dval =
