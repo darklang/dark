@@ -95,31 +95,39 @@ let private secureDirectory (directory : string) : unit =
       UnixFileMode.UserRead ||| UnixFileMode.UserWrite ||| UnixFileMode.UserExecute
     )
 
-/// Run `action` while holding the policy directory's cross-process lock.
+/// Run `action` while holding the policy directory's cross-process lock: a `.lock` file in it,
+/// held open with no sharing. The OS drops it when the holder exits, and nothing lives outside
+/// the directory, so a service whose home is hidden can still take it.
 let withExclusiveLock (action : unit -> 'a) : 'a =
   match LibExecution.HostSecurity.policyDirectory () with
   | Error message -> invalidOp message
   | Ok directory ->
     secureDirectory directory
-    // Include the directory in the name so separate users/configurations do
-    // not share a lock.
-    let lockName =
-      let digest =
-        System.Security.Cryptography.SHA256.HashData(
-          System.Text.Encoding.UTF8.GetBytes directory
+    let lockPath = Path.Combine(directory, ".lock")
+    let tryOpen () : Result<FileStream, IOException> =
+      try
+        Ok(
+          new FileStream(
+            lockPath,
+            FileMode.OpenOrCreate,
+            FileAccess.ReadWrite,
+            FileShare.None
+          )
         )
-      "Darklang.policies." + System.Convert.ToHexString(digest, 0, 8)
-    use mutex = new Mutex(false, lockName)
-    try
-      mutex.WaitOne() |> ignore<bool>
-    with :? AbandonedMutexException ->
-      // An abandoned mutex is acquired by this call; atomic writes make it safe
-      // to continue.
-      ()
-    try
-      action ()
-    finally
-      mutex.ReleaseMutex()
+      with :? IOException as e ->
+        Error e
+    // another holder shows up as an IOException whose code differs per OS, so wait on any;
+    // one that isn't a holder stops at the deadline
+    let deadline = DateTime.UtcNow.AddSeconds 10.0
+    let rec acquire () =
+      match tryOpen () with
+      | Ok held -> held
+      | Error e when DateTime.UtcNow > deadline -> raise e
+      | Error _ ->
+        Thread.Sleep 5
+        acquire ()
+    use _lock = acquire ()
+    action ()
 
 /// Return a cheap change stamp for cache invalidation, or `None` when the file
 /// is missing or cannot be inspected.
