@@ -1295,8 +1295,7 @@ let typedEntries(): List<(String * TypedBuiltin)> =
 
            match write(ctx, noneAsNull, t, v) with
            | Ok(s) -> Ok(Dval.DString(s))
-           | Error(bad) ->
-             Builtins.failed("jsonSerialize", "no JSON form for " + Print.repr(ctx.typeNames, bad))
+           | Error(bad) -> Eval.raise(Fail.cannotSerialize(bad))
          | _ -> Builtins.badList("jsonSerialize", args)))
 
     (

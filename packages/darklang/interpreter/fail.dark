@@ -452,6 +452,11 @@ let cannotSort(v: Dval): E =
     LanguageTools.RuntimeTypes.RuntimeError.Lists.Error.CannotSort(rt(v)))
 
 
+let cannotSerialize(v: Dval): E =
+  LanguageTools.RuntimeTypes.RuntimeError.Error.Json(
+    LanguageTools.RuntimeTypes.RuntimeError.Jsons.Error.CannotSerializeValue(rt(v)))
+
+
 let typeArgCount(fn: String, expected: Int64, actual: Int64): E =
   LanguageTools.RuntimeTypes.RuntimeError.Error.Apply(
     LanguageTools.RuntimeTypes.RuntimeError.Applications.Error.WrongNumberOfTypeArgsForFn(
