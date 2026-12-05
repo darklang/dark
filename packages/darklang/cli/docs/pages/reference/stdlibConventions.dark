@@ -1,0 +1,98 @@
+module Darklang.Cli.Docs.Pages.Reference.StdlibConventions
+
+val aliases = [ "conventions" ]
+
+
+val page =
+  """# Standard library conventions
+
+The standard library is `Darklang.Stdlib`. Many of its functions follow shared
+conventions for parameter order, indexing, counts, and value formatting.
+
+## Finding functions
+
+```
+dark docs stdlib                         list standard library modules
+dark docs signatures --module <module>   list function signatures in a module
+dark search <term>                       find items by name
+dark view <name>                         view an item's source and description
+dark tree Darklang.Stdlib --depth=2      explore the module tree
+```
+
+`Stdlib.` is shorthand for `Darklang.Stdlib.`.
+
+## Parameter order
+
+Functions that operate on a collection generally take it as their first
+parameter, followed by any additional arguments.
+
+```dark
+Stdlib.List.map([1, 2, 3], fun x -> x * 2)    // => [2, 4, 6]
+Stdlib.String.join(["a", "b"], "-")           // => "a-b"
+```
+
+This allows a pipe to pass the result of one operation into the next.
+
+```dark
+[1, 2, 3]
+|> Stdlib.List.map(fun x -> x * 2)
+|> Stdlib.List.take(2)
+// => [2, 4]
+```
+
+## Counts
+
+Prefix-taking functions such as @Stdlib.List.take and @Stdlib.String.first
+clamp the count. A count above the length returns the whole list or string.
+A count of zero or less returns an empty list or string.
+
+```dark
+Stdlib.List.take([1, 2, 3], 99)       // => [1, 2, 3]
+Stdlib.List.take([1, 2, 3], -1)       // => List<_> []
+Stdlib.String.first("hello", 99)      // => "hello"
+Stdlib.String.first("hello", 0)      // => ""
+```
+
+## Positions
+
+Positions in lists, strings, and bytes start at 0. Negative positions are
+out of range.
+
+@Stdlib.List.getAt returns `None` for an invalid position.
+@Stdlib.List.setAt, @Stdlib.List.removeAt, and @Stdlib.Bytes.getAt return an
+`Error` for an invalid position.
+
+```dark
+Stdlib.List.getAt([1, 2, 3], 0)        // => Some(1)
+Stdlib.List.getAt([1, 2, 3], 10)       // => None
+Stdlib.List.setAt([1, 2, 3], -1, 9)    // => Error(IndexOutOfBounds)
+Stdlib.List.removeAt([1, 2, 3], 3)     // => Error(IndexOutOfBounds)
+```
+
+## Sizes
+
+@Stdlib.List.chunkBySize requires a positive chunk size. It returns an
+`Error` for a size of zero or less.
+
+```dark
+Stdlib.List.chunkBySize([1, 2, 3], 0)
+// => Error(Stdlib.List.ChunkBySizeError.SizeMustBeGreaterThanZero)
+```
+
+## Turning values into text
+
+@Stdlib.display returns human-readable text for types that implement `Display`.
+@Stdlib.inspect works with any value, including types without a `Display`
+implementation.
+
+```dark
+Stdlib.display(5)       // => "5"
+Stdlib.inspect("a")     // => "\"a\""
+Stdlib.inspect([1])     // => "[1]"
+```
+
+Use @Stdlib.display for integer text. Calls to `Stdlib.Int64.toString` fail
+to resolve.
+
+See `dark docs stdlib-traits` for more on `Display` and `Inspect`.
+"""

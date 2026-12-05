@@ -398,7 +398,8 @@ Declaration forms:
 - `let f(p: T, q: U): R = body` defines a function. Parameters are one
   parenthesized list, each annotated, separated by commas or newlines. `()` is a
   unit parameter. A second list, `let f (p: T) (q: U)`, is an error with a hint.
-- `val x = e` defines a module or test-setup value.
+- `val x = e` defines a module or test-setup value. Add an optional annotation
+  with `val x: T = e`.
 - `test name = body` defines a package test whose body returns
   `Stdlib.Test.Result`. Tests use an allow-all test instance policy; called
   functions inherit that access. Captured restrictions still apply.

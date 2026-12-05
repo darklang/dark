@@ -1,0 +1,111 @@
+module Darklang.Cli.Docs.Pages.Concept.Live
+
+val aliases = [ "views", "live-values" ]
+
+
+val page =
+  """# Live programming
+
+When you save an edit, the things that are running your code change to the new
+version. A save that fails its checks changes nothing: the last good version
+keeps running, and the error is shown beside it.
+
+## Allow it once
+
+To follow an edit, a running process drops its caches. That is off until you
+allow it:
+
+```
+dark permissions allow runtime
+```
+
+Without it, a live view or a live server tells you to run that command.
+
+## What a save prints
+
+A save names the code that follows it:
+
+```
+$ dark val My.Counter.title '"v2"'
+✓ Updated value My.Counter.title
+  My.Counter.render follows
+```
+
+A save that breaks a caller is still saved, and says what broke:
+
+```
+$ dark val My.Counter.title 3
+! Updated value My.Counter.title
+  My.Counter.render no longer type-checks
+    expected String, got Int64 (the right side of `+`)
+```
+
+## A live server
+
+```
+dark serve My.router --live     every request runs the newest router that passes its checks
+dark serve My.router            runs the version found at the start, until you restart
+```
+
+With `--live`, a save that is broken leaves the previous router serving, and the
+server logs why:
+
+```
+[live] Lv.router: still on the last good version; the newest has a type error: expected String, got Int64 (the right side of `+`)
+```
+
+An open browser page reloads when its code changes: every HTML response carries
+a small script that waits for the change. A JSON or image response is not
+touched. Because of that script, `--live` is not for production.
+
+See `dark docs http-server`.
+
+## A live view
+
+A view is a module with a model, and three functions:
+
+```
+module My.Counter
+
+type Model = { count: Int64 }
+
+type Msg =
+  | Inc
+
+let init(): Model = Model { count = 0 }
+
+let update(m: Model, e: Darklang.Cli.LiveView.Host.Event<Msg>): Model = ...
+
+let render(m: Model): Stdlib.Cli.UI.Node.Node<Msg> =
+  Stdlib.Cli.UI.Node.column([ Stdlib.Cli.UI.Node.bold("counter"), ... ])
+```
+
+- `init` makes the first model.
+- `update` takes the model and an event, and returns the next model.
+- `render` turns the model into a tree of nodes.
+
+The tree can be drawn in the terminal, on a web page, or as text, so one view
+works in all three.
+
+Two commands open a view: `dark ps --watch` and `dark traces show <fn> --watch`.
+No command opens a view of your own yet.
+
+A view that is on a broken version keeps its last good frame, with a line under
+it that names the error. Fix the code and the line goes away.
+
+Ctrl-S saves the model as a `val`.
+
+## Live values in the editor
+
+The workbench shows `// = value` beside the calls in a function. The values come
+from the function's last recorded run, replayed through the code as it is now.
+When you edit a function that it calls, the values change without a new run.
+
+See `dark docs processes` for recorded runs.
+
+## How it works
+
+A name points at a hash. A save moves the name to a new hash, and the old hash
+stays. A running host looks its names up again after each change, so it finds
+the new code.
+"""

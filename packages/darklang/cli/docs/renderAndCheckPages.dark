@@ -1,0 +1,934 @@
+module Darklang.Cli.Docs.RenderAndCheckPages
+
+// Define a `page` string under `Darklang.Cli.Docs.Pages` and use a `#` heading for its title.
+// Optionally, `val aliases = [ "other", "names" ]` beside `page` lets `dark docs` find it by those.
+// The module path sets the listing category. For example, `Docs.Pages.Reference.Types` appears
+// under Reference in `dark docs`.
+// Use `@Stdlib.String.split` to track a reference in prose.
+// In a ```dark block, use `// =>` to specify the expected result.
+// In a ```dark typecheck block, use `// diagnostic: [Code] message` for each expected diagnostic.
+
+type Page =
+  { id: String
+
+    title: String
+
+    text: String
+
+    /// The owner followed by the module names.
+    modulePath: List<String> }
+
+
+/// A stored page declaration with its package location.
+type PageDeclaration =
+  LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageValue.PackageValue>
+
+
+/// A package item a name points at.
+type Item =
+  { kind: LanguageTools.ProgramTypes.ItemKind
+    itemHash: String
+    location: LanguageTools.ProgramTypes.PackageLocation }
+
+
+type Block =
+  | Paragraph(text: String)
+
+  /// A ```dark block, shown as written, and each check in it: code and the output its `// => `
+  /// says it returns. A block whose last line is `// => <output>` is one check, the code above
+  /// it; otherwise each line `<code> // => <output>` is one.
+  | Example(code: String, checks: List<(String * String)>)
+
+  /// A ```dark typecheck block with its code and expected diagnostics. `source` includes the
+  /// `// diagnostic:` lines for display. `declaration` is the code the type checker sees.
+  | TypecheckExample(source: String, declaration: String, expectedDiagnostics: List<String>)
+
+  /// A block displayed as text. Markdown export uses an unlabelled fence.
+  | Code(text: String)
+
+  /// An unfinished fence retains its source for display and is reported by the checker.
+  | UnclosedFence(source: String, openingLine: Int64)
+
+
+type Severity =
+  /// The checker could not read a page, run an example, or resolve a reference.
+  | Broken
+
+  /// An expectation or prose reference needs attention, such as a changed result or missing `@`.
+  | NeedsReview
+
+
+type Problem =
+  { severity: Severity
+    message: String }
+
+
+/// `@` followed by a dotted name that starts with a capital, as every owner does:
+/// `@Stdlib.String.split`. So a lone `@`, `@x` and an email address are left alone.
+val namePattern = "@[A-Z][A-Za-z0-9_]*([.][A-Za-z_][A-Za-z0-9_]*)+"
+
+
+// ---------- finding items ----------
+
+val itemKinds =
+  [ LanguageTools.ProgramTypes.ItemKind.Fn
+    LanguageTools.ProgramTypes.ItemKind.Type
+    LanguageTools.ProgramTypes.ItemKind.Value
+    LanguageTools.ProgramTypes.ItemKind.Trait ]
+
+
+/// <param parts> as a location: the first is the owner, the last the item's name.
+let locationOf(parts: List<String>): Option<LanguageTools.ProgramTypes.PackageLocation> =
+  match parts, Stdlib.List.last(parts) with
+  | [owner, _, ...], Some(name) ->
+    let modules =
+      parts
+      |> Stdlib.List.drop(1)
+      |> Stdlib.List.dropLast
+
+    Some(
+      LanguageTools.ProgramTypes.PackageLocation { owner = owner, modules = modules, name = name })
+  | _ -> None
+
+
+/// The item bound at <param location>, whichever kind it is.
+let itemAt(branchId: Uuid, location: LanguageTools.ProgramTypes.PackageLocation): Option<Item> =
+  itemKinds
+  |> Stdlib.List.filterMap(fun kind ->
+    match LanguageTools.PackageManager.findItem(branchId, kind, location) with
+    | Some(Hash(itemHash)) -> Some(Item { kind = kind, itemHash = itemHash, location = location })
+    | None -> None)
+  |> Stdlib.List.head
+
+
+/// Try the written name first, followed by its spelling with the `Darklang.` prefix.
+let locationsForName(name: String): List<LanguageTools.ProgramTypes.PackageLocation> =
+  let parts = Stdlib.String.split(name, ".")
+  [ parts, Stdlib.List.prepend(parts, "Darklang") ] |> Stdlib.List.filterMap(locationOf)
+
+
+let findItemByName(branchId: Uuid, name: String): Option<Item> =
+  locationsForName(name)
+  |> Stdlib.List.filterMap(fun location -> itemAt(branchId, location))
+  |> Stdlib.List.head
+
+
+/// Where the item with <param itemHash> is bound now, under any name.
+let findItemByHash(branchId: Uuid, itemHash: String): Option<Item> =
+  itemKinds
+  |> Stdlib.List.filterMap(fun kind ->
+    let locations =
+      LanguageTools.PackageManager.itemLocations(
+        branchId,
+        kind,
+        LanguageTools.ProgramTypes.Hash.Hash(itemHash))
+
+    match LanguageTools.PackageManager.pickLocation(
+            LanguageTools.PackageManager.PickContext.empty,
+            locations) with
+    | Some(location) -> Some(Item { kind = kind, itemHash = itemHash, location = location })
+    | None -> None)
+  |> Stdlib.List.head
+
+
+// ---------- finding pages ----------
+
+/// Where pages live: one module each, with a `page` value.
+val pagesModule = [ "Darklang", "Cli", "Docs", "Pages" ]
+
+
+/// `PatternMatching` as an id: `pattern-matching`.
+let pageIdFromModuleName(moduleName: String): String =
+  Stdlib.Regex.replaceAllWith(moduleName, "[A-Z]", fun m -> "-" + Stdlib.String.toLowercase(m.text))
+  |> Stdlib.Result.withDefault(moduleName)
+  |> (fun id -> if Stdlib.String.startsWith(id, "-") then Stdlib.String.dropFirst(id, 1) else id)
+
+
+/// The text of the first `# ` line.
+let titleIn(lines: List<String>): Option<String> =
+  lines
+  |> Stdlib.List.findFirst(fun line -> Stdlib.String.startsWith(line, "# "))
+  |> Stdlib.Option.map(fun line -> Stdlib.String.dropFirst(line, 2))
+
+
+/// The stored declarations of the text pages on this branch.
+let findPageDeclarations(branchId: Uuid): List<PageDeclaration> =
+  let found =
+    LanguageTools.PackageManager.Search.search(
+      branchId,
+      LanguageTools.ProgramTypes.Search.SearchQuery
+        { currentModule = pagesModule
+          text = "page"
+          searchDepth = LanguageTools.ProgramTypes.Search.SearchDepth.AllDescendants
+          entityTypes = []
+          exactMatch = true })
+
+  found.values |> Stdlib.List.filter(fun v -> v.location.name == "page")
+
+
+/// The CLI topic id comes from the module containing the page value.
+let pageIdAt(location: LanguageTools.ProgramTypes.PackageLocation): String =
+  pageIdFromModuleName(
+    Stdlib.List.last(location.modules) |> Stdlib.Option.withDefault(location.owner))
+
+
+let loadPage(declaration: PageDeclaration): Option<Page> =
+  let id = pageIdAt(declaration.location)
+  // A page is a string literal, so its text is read from the stored declaration. Evaluating it
+  // would be a native call, which a script rendering the workbench's Docs view is not allowed:
+  // only a page that computes its text pays for that.
+  let pageText =
+    match declaration.entity.body with
+    | EString(_, [StringText(text)]) -> Some(text)
+    | EString(_, []) -> Some("")
+    | _ ->
+      // Let the evaluator infer the type so a missing value can return None.
+      LanguageTools.PackageManager.Value.evaluate(declaration.entity.hash)
+
+  pageText
+  |> Stdlib.Option.map(fun text ->
+    Page
+      { id = id
+        title =
+          Stdlib.String.splitOnNewline(text)
+          |> titleIn
+          |> Stdlib.Option.withDefault(id)
+        text = text
+        modulePath =
+          Stdlib.List.prepend(declaration.location.modules, declaration.location.owner) })
+
+
+/// The sections used by the docs index.
+type PageCategory =
+  | Tutorial
+  | HowTo
+  | DecisionGuide
+  | Concept
+  | Reference
+  | Troubleshooting
+  | Other
+
+
+/// Categories with their module segment and heading, in the order `dark docs` lists them.
+val pageCategories: List<(PageCategory * String * String)> =
+  [ (PageCategory.Tutorial, "tutorial", "Tutorials")
+    (PageCategory.HowTo, "howto", "How-to")
+    (PageCategory.DecisionGuide, "decision", "Decision guides")
+    (PageCategory.Concept, "concept", "Concepts")
+    (PageCategory.Reference, "reference", "Reference")
+    (PageCategory.Troubleshooting, "troubleshooting", "Troubleshooting")
+    (PageCategory.Other, "", "Other pages") ]
+
+
+/// The category of a page under `Docs.Pages`. Pages directly under `Docs.Pages` go under Other.
+let pageCategory(modulePath: List<String>): Option<PageCategory> =
+  let folder =
+    match Stdlib.List.drop(modulePath, Stdlib.List.length(pagesModule)) with
+    | [name, _, ...] -> Stdlib.String.toLowercase(name)
+    | _ -> ""
+
+  pageCategories
+  |> Stdlib.List.findFirst(fun((_, name, _)) -> name == folder)
+  |> Stdlib.Option.map(fun((category, _, _)) -> category)
+
+
+let allPages(branchId: Uuid): List<Page> =
+  findPageDeclarations(branchId)
+  |> Stdlib.List.filterMap(loadPage)
+  |> Stdlib.List.sortBy(fun page -> page.id)
+
+
+/// Read the first string literal from a stored page expression. A literal page gives its whole
+/// text. A computed page such as `"..." + rest()` gives the initial literal without evaluation.
+let leadingStringLiteral(expr: LanguageTools.ProgramTypes.Expr): Option<String> =
+  match expr with
+  | EString(_, [StringText(text)]) -> Some(text)
+  | EString(_, []) -> Some("")
+  | EInfix(_, _, lhs, _, _) -> leadingStringLiteral(lhs)
+  | EPipe(_, lhs, _) -> leadingStringLiteral(lhs)
+  | _ -> None
+
+
+/// The information the docs index needs to list a page.
+type PageSummary =
+  { id: String
+    title: String
+    modulePath: List<String> }
+
+
+/// Read page titles from stored text when it contains a complete heading. This lets listings show
+/// computed pages with a literal heading without evaluating their bodies.
+let allPageSummaries(branchId: Uuid): List<PageSummary> =
+  findPageDeclarations(branchId)
+  |> Stdlib.List.filterMap(fun declaration ->
+    let id = pageIdAt(declaration.location)
+    let modulePath = Stdlib.List.prepend(declaration.location.modules, declaration.location.owner)
+    let storedTitle =
+      leadingStringLiteral(declaration.entity.body)
+      |> Stdlib.Option.andThen(fun text ->
+        // A computed page can append more text to the last line.
+        Stdlib.String.splitOnNewline(text)
+        |> Stdlib.List.dropLast
+        |> titleIn)
+
+    let title =
+      match storedTitle with
+      | Some(title) -> Some(title)
+      | None -> loadPage(declaration) |> Stdlib.Option.map(fun page -> page.title)
+
+    title
+    |> Stdlib.Option.map(fun t -> PageSummary { id = id, title = t, modulePath = modulePath }))
+  |> Stdlib.List.sortBy(fun summary -> summary.id)
+
+
+/// The name of the optional value beside `page` that lists other names the page answers to.
+val aliasesName = "aliases"
+
+
+/// Read a literal list declared in the page's module.
+let literalListAt(
+  branchId: Uuid,
+  modulePath: List<String>,
+  name: String)
+  : List<LanguageTools.ProgramTypes.Expr> =
+  locationOf(Stdlib.List.append(modulePath, name))
+  |> Stdlib.Option.andThen(fun loc -> LanguageTools.PackageManager.Value.find(branchId, loc))
+  |> Stdlib.Option.andThen(LanguageTools.PackageManager.Value.get)
+  |> Stdlib.Option.map(fun value ->
+    match value.body with
+    | EList(_, items) -> items
+    | _ -> [])
+  |> Stdlib.Option.withDefault([])
+
+
+/// Other names a page answers to: an optional `aliases` list of strings beside its `page`, such
+/// as `val aliases = [ "match", "patterns" ]`. Read from the code, so nothing runs.
+let aliasesIn(branchId: Uuid, modulePath: List<String>): List<String> =
+  literalListAt(branchId, modulePath, aliasesName)
+  |> Stdlib.List.filterMap(fun item ->
+    match item with
+    | EString(_, [StringText(alias)]) -> Some(alias)
+    | _ -> None)
+
+
+let pageHasAlias(branchId: Uuid, declaration: PageDeclaration, name: String): Bool =
+  let modulePath = Stdlib.List.prepend(declaration.location.modules, declaration.location.owner)
+  Stdlib.List.contains(aliasesIn(branchId, modulePath), name)
+
+
+/// Choose a page by id first, then by alias. Its body is loaded separately.
+let findPageDeclaration(
+  branchId: Uuid,
+  declarations: List<PageDeclaration>,
+  name: String)
+  : Option<PageDeclaration> =
+  match Stdlib.List.findFirst(declarations, fun declaration ->
+          pageIdAt(declaration.location) == name) with
+  | Some(declaration) -> Some(declaration)
+  | None ->
+    declarations
+    |> Stdlib.List.findFirst(fun declaration -> pageHasAlias(branchId, declaration, name))
+
+
+let findPageNamed(branchId: Uuid, declarations: List<PageDeclaration>, name: String): Option<Page> =
+  findPageDeclaration(branchId, declarations, name) |> Stdlib.Option.andThen(loadPage)
+
+
+let findPage(branchId: Uuid, name: String): Option<Page> =
+  findPageNamed(branchId, findPageDeclarations(branchId), name)
+
+
+// ---------- reading the text ----------
+
+/// Every `@Name` in <param text>, without the `@`, once each.
+let findMarkedNames(text: String): List<String> =
+  Stdlib.Regex.findAll(text, namePattern)
+  |> Stdlib.Result.withDefault([])
+  |> Stdlib.List.map(fun found -> Stdlib.String.dropFirst(found, 1))
+  |> Stdlib.List.unique
+
+
+/// <param paragraph> added to <param blocks> as a paragraph, unless it is empty.
+let withParagraph(blocks: List<Block>, paragraph: List<String>): List<Block> =
+  match paragraph with
+  | [] -> blocks
+  | _ -> Stdlib.List.append(blocks, Block.Paragraph(Stdlib.String.join(paragraph, "\n")))
+
+
+/// The lines of a ```dark block as an example. A last line `// => <output>` makes the code above
+/// it one check; otherwise every line `<code> // => <output>` is a check of its own.
+let parseExampleBlock(codeLines: List<String>): Block =
+  let marker = "// =>"
+  let code = Stdlib.String.join(codeLines, "\n")
+  match Stdlib.List.last(codeLines) with
+  | Some(last) when Stdlib.String.startsWith(Stdlib.String.trim(last), marker) ->
+    let expected =
+      Stdlib.String.trim(
+        Stdlib.String.dropFirst(Stdlib.String.trim(last), Stdlib.String.length(marker)))
+
+    Block.Example(code, [ (Stdlib.String.join(Stdlib.List.dropLast(codeLines), "\n"), expected) ])
+  | _ ->
+    // Each line `<code> // => <output>` is a check. The other lines above it are setup that
+    // the check runs after, so a block can define something once and check several calls.
+    let (_, checks) =
+      codeLines
+      |> Stdlib.List.fold(([], []), fun((setup, checks), line) ->
+        match Stdlib.String.split(line, marker) with
+        | [expr, expected] when Stdlib.String.trim(expr) != "" ->
+          let checkCode =
+            Stdlib.String.join(Stdlib.List.append(setup, Stdlib.String.trim(expr)), "\n")
+
+          (setup, Stdlib.List.append(checks, (checkCode, Stdlib.String.trim(expected))))
+        | _ -> (Stdlib.List.append(setup, line), checks))
+
+    Block.Example(code, checks)
+
+
+/// The marker for an expected diagnostic in a ```dark typecheck block.
+val diagnosticMarker = "// diagnostic:"
+
+
+/// Read the code and expected diagnostics in a ```dark typecheck block.
+let parseTypecheckBlock(lines: List<String>): Block =
+  let hasMarker = fun line -> Stdlib.String.startsWith(Stdlib.String.trim(line), diagnosticMarker)
+  let expected =
+    lines
+    |> Stdlib.List.filter(hasMarker)
+    |> Stdlib.List.map(fun line ->
+      Stdlib.String.trim(
+        Stdlib.String.dropFirst(Stdlib.String.trim(line), Stdlib.String.length(diagnosticMarker))))
+
+  let declaration =
+    lines
+    |> Stdlib.List.filter(fun line -> Stdlib.Bool.not(hasMarker(line)))
+    |> Stdlib.String.join("\n")
+
+  Block.TypecheckExample(Stdlib.String.join(lines, "\n"), declaration, expected)
+
+
+/// Code lines collected since an opening fence.
+type Fence =
+  { opening: String
+    openingLine: Int64
+    lines: List<String> }
+
+
+/// The text as paragraphs, split at blank lines, and fenced blocks, which may hold blank lines.
+let parsePageBlocks(text: String): List<Block> =
+  let (blocks, paragraph, fence) =
+    Stdlib.String.splitOnNewline(text)
+    |> Stdlib.List.indexedMap(fun(row, line) -> (row + 1, line))
+    |> Stdlib.List.fold(([], [], None), fun((blocks, paragraph, fence), (lineNumber, line)) ->
+      let trimmed = Stdlib.String.trim(line)
+      match fence with
+      | Some(openFence) when trimmed == "```" ->
+        let block =
+          if openFence.opening == "```dark" then
+            parseExampleBlock(openFence.lines)
+          else if openFence.opening == "```dark typecheck" then
+            parseTypecheckBlock(openFence.lines)
+          else
+            Block.Code(Stdlib.String.join(openFence.lines, "\n"))
+
+        (Stdlib.List.append(blocks, block), [], None)
+      | Some(openFence) ->
+        let updated = { openFence with lines = Stdlib.List.append(openFence.lines, line) }
+        (blocks, paragraph, Some(updated))
+      | None when Stdlib.String.startsWith(trimmed, "```") ->
+        let openFence = Fence { opening = trimmed, openingLine = lineNumber, lines = [] }
+        (withParagraph(blocks, paragraph), [], Some(openFence))
+      | None when trimmed == "" -> (withParagraph(blocks, paragraph), [], None)
+      | None -> (blocks, Stdlib.List.append(paragraph, line), None))
+
+  match fence with
+  | None -> withParagraph(blocks, paragraph)
+  | Some(openFence) ->
+    let source = Stdlib.String.join([ openFence.opening, ...openFence.lines ], "\n")
+    Stdlib.List.append(blocks, Block.UnclosedFence(source, openFence.openingLine))
+
+
+// ---------- showing a page ----------
+
+/// The hash <param name> held last, whether or not anything is bound there now: the store keeps
+/// every hash each name was bound to.
+let lastHashNamed(branchId: Uuid, name: String): Option<String> =
+  locationsForName(name)
+  |> Stdlib.List.filterMap(fun location ->
+    SCM.Bindings.query(
+      SCM.Bindings.BindingFilter.AuthoringOrder(
+        branchId,
+        location.owner,
+        Stdlib.String.join(location.modules, "."),
+        location.name))
+    |> Stdlib.List.filter(fun row -> row.hash != "")
+    |> Stdlib.List.last
+    |> Stdlib.Option.map(fun row -> row.hash))
+  |> Stdlib.List.head
+
+
+/// Find the current binding of the last version held by an old name.
+let findRenamedItem(branchId: Uuid, name: String): Option<Item> =
+  lastHashNamed(branchId, name) |> Stdlib.Option.andThen(fun hash -> findItemByHash(branchId, hash))
+
+
+/// A location as the docs write it: in full, minus the `Darklang.` every stdlib name starts with.
+let nameForDocs(location: LanguageTools.ProgramTypes.PackageLocation): String =
+  let fullName = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location)
+  if location.owner == "Darklang" then
+    Stdlib.String.dropFirst(fullName, Stdlib.String.length("Darklang."))
+  else
+    fullName
+
+
+/// The name to print for <param name>: as written while it resolves, or the item's new name when
+/// it was renamed.
+let currentName(branchId: Uuid, name: String): String =
+  match findItemByName(branchId, name) with
+  | Some(_) -> name
+  | None ->
+    match findRenamedItem(branchId, name) with
+    | Some(item) -> nameForDocs(item.location)
+    | None -> name
+
+
+/// Line breaks with character offsets, including CRLF.
+let sourceLineBreaks(source: String): List<Stdlib.Regex.Match> =
+  Stdlib.Regex.findAllMatches(source, Stdlib.Regex.ofPattern("\\r?\\n"))
+  |> Stdlib.Result.withDefault([])
+
+
+/// Convert the parser's UTF-16 column to a character offset for slicing a source string.
+let sourceOffset(
+  source: String,
+  lineBreaks: List<Stdlib.Regex.Match>,
+  point: LanguageTools.Parser.Point)
+  : Int64 =
+  let lineStart =
+    Stdlib.List.getAt(lineBreaks, point.row - 1)
+    |> Stdlib.Option.map(fun lineBreak -> lineBreak.range.end)
+    |> Stdlib.Option.withDefault(0)
+
+  let remaining = Stdlib.String.dropFirst(source, lineStart)
+  let pattern = "\\A.{" + Stdlib.display(point.column) + "}"
+  let prefix =
+    Stdlib.Regex.find(remaining, pattern)
+    |> Stdlib.Result.withDefault(None)
+    |> Stdlib.Option.withDefault("")
+
+  lineStart + Stdlib.String.length(prefix)
+
+
+/// Dotted references backed by parsed identifiers. Literal text and comments have no such tokens.
+let referencesInCode(code: String): List<Stdlib.Regex.Match> =
+  match LanguageTools.Parser.Parse.initialParse(code) with
+  | Error(_) -> []
+  | Ok(parsed) ->
+    let lineBreaks = sourceLineBreaks(code)
+    let tokens = LanguageTools.SemanticTokens.ParsedFile.tokenize(parsed)
+    let moduleStarts =
+      tokens
+      |> Stdlib.List.filterMap(fun token ->
+        match token.tokenType with
+        | ModuleName -> Some(sourceOffset(code, lineBreaks, token.range.start))
+        | _ -> None)
+
+    let nameEnds =
+      tokens
+      |> Stdlib.List.filterMap(fun token ->
+        match token.tokenType with
+        | FunctionName | TypeName -> Some(sourceOffset(code, lineBreaks, token.range.end_))
+        | _ -> None)
+
+    Stdlib.Regex.findAllMatches(code, Stdlib.Regex.ofPattern(dottedWordPattern))
+    |> Stdlib.Result.withDefault([])
+    |> Stdlib.List.filter(fun m ->
+      Stdlib.List.contains(moduleStarts, m.range.start)
+      && Stdlib.List.contains(nameEnds, m.range.end))
+
+
+/// Candidate references in one block. Dotted names in Dark examples are resolved by the caller.
+let referenceNamesInBlock(block: Block): List<String> =
+  match block with
+  | Paragraph(text) -> findMarkedNames(text)
+  | Example(code, _) -> referencesInCode(code) |> Stdlib.List.map(fun reference -> reference.text)
+  | TypecheckExample(_, declaration, _) ->
+    referencesInCode(declaration) |> Stdlib.List.map(fun reference -> reference.text)
+  | Code(_) | UnclosedFence(_, _) -> []
+
+
+let pageReferenceNames(blocks: List<Block>): List<String> =
+  blocks
+  |> Stdlib.List.map(referenceNamesInBlock)
+  |> Stdlib.List.flatten
+  |> Stdlib.List.unique
+
+
+/// Linked names in prose paragraphs.
+let proseReferenceNames(blocks: List<Block>): List<String> =
+  blocks
+  |> Stdlib.List.filterMap(fun block ->
+    match block with
+    | Paragraph(text) -> Some(findMarkedNames(text))
+    | _ -> None)
+  |> Stdlib.List.flatten
+  |> Stdlib.List.unique
+
+
+/// Update renamed references so the example can display and run with the current names.
+let rewriteRenamedReferences(branchId: Uuid, code: String): String =
+  // Replacing a later name keeps the offsets of earlier names valid.
+  referencesInCode(code)
+  |> Stdlib.List.reverse
+  |> Stdlib.List.fold(code, fun(printed, reference) ->
+    let name = currentName(branchId, reference.text)
+    if name == reference.text then
+      printed
+    else
+      Stdlib.String.first(printed, reference.range.start)
+      + name
+      + Stdlib.String.dropFirst(printed, reference.range.end))
+
+
+/// Report renamed references that still use the old name in the example's source.
+let problemsWithRenamesInCode(branchId: Uuid, code: String): List<Problem> =
+  referencesInCode(code)
+  |> Stdlib.List.map(fun reference -> reference.text)
+  |> Stdlib.List.unique
+  |> Stdlib.List.filterMap(fun word ->
+    let name = currentName(branchId, word)
+    if name == word then
+      None
+    else
+      Some(
+        Problem
+          { severity = Severity.NeedsReview
+            message = $"`{word}` in an example was renamed to `{name}`; change it in the text" }))
+
+
+/// Who a page is printed for.
+type Format =
+  /// A terminal: names as plain text, examples indented.
+  | Terminal
+
+  /// Markdown uses code spans for names and `dark` fences for both kinds of checked example.
+  | Markdown
+
+
+let renderBlocks(branchId: Uuid, blocks: List<Block>, format: Format): String =
+  let renderCode = fun(fence, code) ->
+    match format with
+    | Terminal -> PrettyPrinter.indent(code)
+    | Markdown -> fence + "\n" + code + "\n```"
+
+  blocks
+  |> Stdlib.List.map(fun block ->
+    match block with
+    | Paragraph(text) ->
+      Stdlib.Regex.replaceAllWith(text, namePattern, fun m ->
+        let name = currentName(branchId, Stdlib.String.dropFirst(m.text, 1))
+        match format with
+        | Terminal -> name
+        | Markdown -> "`" + name + "`")
+      |> Stdlib.Result.withDefault(text)
+    | Example(code, _) | TypecheckExample(code, _, _) ->
+      renderCode("```dark", rewriteRenamedReferences(branchId, code))
+    | Code(text) -> renderCode("```", text)
+    | UnclosedFence(source, _) ->
+      match format with
+      | Terminal -> PrettyPrinter.indent(source)
+      | Markdown -> source)
+  |> Stdlib.String.join("\n\n")
+
+
+/// Export the page body as Markdown.
+let renderMarkdown(branchId: Uuid, page: Page): String =
+  renderBlocks(branchId, parsePageBlocks(page.text), Format.Markdown) + "\n"
+
+
+// ---------- finding problems ----------
+
+let deprecationOf(branchId: Uuid, item: Item): Option<String> =
+  match LanguageTools.PackageManager.currentDeprecation(
+          branchId,
+          item.location,
+          LanguageTools.ProgramTypes.Hash.Hash(item.itemHash),
+          item.kind) with
+  | None -> None
+  | Some((WithReplacement(replacement), _)) ->
+    let replacementHash =
+      match LanguageTools.ProgramTypes.Reference.hash(replacement) with
+      | Hash(h) -> h
+
+    match findItemByHash(branchId, replacementHash) with
+    | Some(r) -> Some($"deprecated; use {nameForDocs(r.location)} instead")
+    | None -> Some("deprecated")
+  | Some(_) -> Some("deprecated")
+
+
+let problemsWithName(branchId: Uuid, name: String): List<Problem> =
+  match findItemByName(branchId, name) with
+  | None ->
+    let message =
+      match findRenamedItem(branchId, name) with
+      | Some(item) -> $"@{name} was renamed to @{nameForDocs(item.location)}; change it in the text"
+      | None -> $"@{name} names nothing"
+
+    [ Problem { severity = Severity.Broken, message = message } ]
+  | Some(item) ->
+    match deprecationOf(branchId, item) with
+    | Some(why) -> [ Problem { severity = Severity.NeedsReview, message = $"@{name} is {why}" } ]
+    | None -> []
+
+
+/// What <param code> returns, as `Stdlib.inspect` prints it, or why it could not run.
+let runExample(branchId: Uuid, code: String): Result<String, String> =
+  match Eval.evaluateValue(None, branchId, code, Eval.Harmful.Halt) with
+  | Ok(value) -> Ok(Stdlib.inspect(value))
+  | Error(error) -> Error(ExecutionError.formatForTerminal(None, branchId, "run", error))
+
+
+let problemsWithExample(
+  branchId: Uuid,
+  code: String,
+  checks: List<(String * String)>)
+  : List<Problem> =
+  let needsReview = fun message -> Problem { severity = Severity.NeedsReview, message = message }
+  let firstLine =
+    Stdlib.String.split(code, "\n")
+    |> Stdlib.List.head
+    |> Stdlib.Option.withDefault("")
+
+  let outputProblems =
+    match checks with
+    | [] ->
+      [ needsReview($"example `{firstLine}` has no `// => ` line, so nothing in it is checked") ]
+    | _ ->
+      checks
+      |> Stdlib.List.map(fun((expr, expectedOutput)) ->
+        // The last line is the one that produces the output, so it names the check.
+        let lastLine =
+          Stdlib.String.split(expr, "\n")
+          |> Stdlib.List.filter(fun line -> Stdlib.String.trim(line) != "")
+          |> Stdlib.List.last
+          |> Stdlib.Option.withDefault("")
+
+        let label = $"example `{Stdlib.String.trim(lastLine)}`"
+        match runExample(branchId, rewriteRenamedReferences(branchId, expr)) with
+        | Error(why) ->
+          [ Problem { severity = Severity.Broken, message = $"{label} does not run:\n    {why}" } ]
+        | Ok(actualOutput) ->
+          if actualOutput == expectedOutput then
+            []
+          else
+            [ needsReview(
+                $"{label} returned a different result.\n    expected: {expectedOutput}\n    actual:   {actualOutput}") ])
+      |> Stdlib.List.flatten
+
+  Stdlib.List.concat(problemsWithRenamesInCode(branchId, code), outputProblems)
+
+
+/// A dotted word, like a name without its `@`: `Stdlib.String.split`.
+val dottedWordPattern = "[A-Za-z_][A-Za-z0-9_]*([.][A-Za-z_][A-Za-z0-9_]*)+"
+
+
+/// Names in the paragraphs written without `@`: dotted words that resolve to a fn,
+/// type or value. The page does not track them, so a change to one would go unnoticed. Words
+/// that resolve to nothing, like `e.g` or `text.dark`, are left alone, and examples are not
+/// paragraphs.
+let unmarkedNames(branchId: Uuid, blocks: List<Block>): List<String> =
+  blocks
+  |> Stdlib.List.map(fun block ->
+    match block with
+    | Paragraph(paragraph) ->
+      let withoutMarked =
+        Stdlib.Regex.replaceAll(paragraph, namePattern, " ") |> Stdlib.Result.withDefault(paragraph)
+
+      Stdlib.Regex.findAll(withoutMarked, dottedWordPattern) |> Stdlib.Result.withDefault([])
+    | _ -> [])
+  |> Stdlib.List.flatten
+  |> Stdlib.List.unique
+  |> Stdlib.List.filter(fun word -> Stdlib.Option.isSome(findItemByName(branchId, word)))
+
+
+/// Check the names referenced from prose without running any of the examples.
+let proseReferenceProblems(branchId: Uuid, blocks: List<Block>): List<Problem> =
+  let unmarkedProblems =
+    unmarkedNames(branchId, blocks)
+    |> Stdlib.List.map(fun name ->
+      Problem
+        { severity = Severity.NeedsReview
+          message = $"{name} is written without @; write @{name} to link it" })
+
+  let proseProblems =
+    proseReferenceNames(blocks)
+    |> Stdlib.List.map(fun name -> problemsWithName(branchId, name))
+    |> Stdlib.List.flatten
+
+  [ ...proseProblems, ...unmarkedProblems ]
+
+
+/// Issues in the parsed blocks, with broken references and examples first.
+let problemsInBlocks(branchId: Uuid, blocks: List<Block>): List<Problem> =
+  let proseProblems = proseReferenceProblems(branchId, blocks)
+  let codeProblems =
+    blocks
+    |> Stdlib.List.map(fun block ->
+      match block with
+      | Example(code, checks) -> problemsWithExample(branchId, code, checks)
+      | TypecheckExample(_, declaration, expected) ->
+        Stdlib.List.concat(
+          problemsWithRenamesInCode(branchId, declaration),
+          problemsWithTypecheck(branchId, declaration, expected))
+      | UnclosedFence(_, line) ->
+        [ Problem
+            { severity = Severity.Broken
+              message =
+                $"Unclosed code fence on line {Stdlib.display(line)}. Add a closing ```." } ]
+      | _ -> [])
+    |> Stdlib.List.flatten
+
+  let problems = Stdlib.List.concat(proseProblems, codeProblems)
+  let (broken, needsReview) =
+    Stdlib.List.partition(problems, fun p -> p.severity == Severity.Broken)
+
+  Stdlib.List.concat(broken, needsReview)
+
+
+/// What the type checker says about <param declaration>, package code, each warning or error as
+/// `dark typecheck` prints it: `[NonExhaustiveMatch] missing match case for ...`.
+let typecheckDiagnostics(branchId: Uuid, declaration: String): Result<List<String>, String> =
+  match LanguageTools.Parser.Parse.packageSourceToOps(
+          branchId,
+          "Docs",
+          [ "Example" ],
+          declaration) with
+  | Error(e) -> Error(e)
+  | Ok(ops) ->
+    let report = LanguageTools.AtRestTypeChecker.checkPackageOpsOn(branchId, ops)
+    report.items
+    |> Stdlib.List.map(fun item ->
+      Stdlib.List.concat(item.diagnostics, item.warnings)
+      |> Stdlib.List.map(fun issue ->
+        let code = LanguageTools.AtRestTypeChecker.issueCodeToString(issue.code)
+        $"[{code}] {LanguageTools.AtRestTypeChecker.issueToString(issue)}"))
+    |> Stdlib.List.flatten
+    |> Result.Ok
+
+
+/// Report any difference between the expected and actual diagnostics.
+let problemsWithTypecheck(
+  branchId: Uuid,
+  declaration: String,
+  expected: List<String>)
+  : List<Problem> =
+  let firstLine =
+    Stdlib.String.split(declaration, "\n")
+    |> Stdlib.List.filter(fun line -> Stdlib.String.trim(line) != "")
+    |> Stdlib.List.head
+    |> Stdlib.Option.withDefault("")
+
+  let label = $"typecheck example `{Stdlib.String.trim(firstLine)}`"
+  let shown = fun diagnostics ->
+    match diagnostics with
+    | [] -> "(no diagnostics)"
+    | _ -> Stdlib.String.join(diagnostics, "\n              ")
+
+  match typecheckDiagnostics(branchId, rewriteRenamedReferences(branchId, declaration)) with
+  | Error(why) ->
+    [ Problem { severity = Severity.Broken, message = $"{label} does not parse:\n    {why}" } ]
+  | Ok(actual) ->
+    if Stdlib.List.sort(actual) == Stdlib.List.sort(expected) then
+      []
+    else
+      [ Problem
+          { severity = Severity.NeedsReview
+            message =
+              $"{label} produced different diagnostics.\n    expected: {shown(expected)}\n    actual:   {shown(actual)}" } ]
+
+
+let findProblems(branchId: Uuid, page: Page): List<Problem> =
+  problemsInBlocks(branchId, parsePageBlocks(page.text))
+
+
+let describeProblems(pageId: String, problems: List<Problem>): String =
+  match problems with
+  | [] -> $"{pageId}: up to date"
+  | _ ->
+    let lines =
+      problems
+      |> Stdlib.List.map(fun p ->
+        let label =
+          match p.severity with
+          | Broken -> "broken"
+          | NeedsReview -> "review"
+
+        $"  {label}  {p.message}")
+      |> Stdlib.String.join("\n")
+
+    $"{pageId}: {Text.plural(Stdlib.List.length(problems), "issue")}\n{lines}"
+
+
+/// Show a page and the status of its references without running or typechecking its examples.
+let renderPage(branchId: Uuid, page: Page): String =
+  let blocks = parsePageBlocks(page.text)
+  let problems = proseReferenceProblems(branchId, blocks)
+  let body = renderBlocks(branchId, blocks, Format.Terminal)
+
+  // A reader needs the status only when something is wrong; `dark docs check` reports clean pages.
+  match problems with
+  | [] -> body + "\n"
+  | _ -> body + "\n\n---\n" + describeProblems(page.id, problems) + "\n"
+
+
+/// Show the prose to review when a linked declaration changes on save.
+let printDocsNeedingReview(
+  branchId: Uuid,
+  changed: List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Hash)>)
+  : Unit =
+  if Stdlib.Bool.not(Stdlib.List.isEmpty(changed)) then
+    let candidates =
+      changed
+      |> Stdlib.List.map(fun((location, hash)) ->
+        let full = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location)
+        (full, nameForDocs(location), location, LanguageTools.ProgramTypes.hashToString(hash)))
+
+    let affected = fun name ->
+      candidates
+      |> Stdlib.List.any(fun((full, short, location, hash)) ->
+        (name == full || name == short)
+        && (findItemByName(branchId, name)
+            |> Stdlib.Option.map(fun item -> (item.location, item.itemHash)))
+           == Some((location, hash)))
+
+    findPageDeclarations(branchId)
+    |> Stdlib.List.iter(fun value ->
+      let paragraphs =
+        leadingStringLiteral(value.entity.body)
+        |> Stdlib.Option.map(parsePageBlocks)
+        |> Stdlib.Option.withDefault([])
+        |> Stdlib.List.filterMap(fun block ->
+          match block with
+          | Paragraph(text) ->
+            match findMarkedNames(text) |> Stdlib.List.filter(affected) with
+            | [] -> None
+            | names -> Some((text, names))
+          | _ -> None)
+
+      if Stdlib.Bool.not(Stdlib.List.isEmpty(paragraphs)) then
+        let names =
+          paragraphs
+          |> Stdlib.List.map(Stdlib.Tuple2.second)
+          |> Stdlib.List.flatten
+          |> Stdlib.List.unique
+          |> Stdlib.String.join(", ")
+
+        let id = pageIdAt(value.location)
+        Stdlib.printErrorLine($"Docs need review: {id} references {names}.")
+        paragraphs
+        |> Stdlib.List.iter(fun((text, _)) ->
+          let excerpt =
+            Stdlib.Regex.replaceAllWith(text, namePattern, fun m ->
+              Stdlib.String.dropFirst(m.text, 1))
+            |> Stdlib.Result.withDefault(text)
+
+          Stdlib.printErrorLine(PrettyPrinter.indent(excerpt))))

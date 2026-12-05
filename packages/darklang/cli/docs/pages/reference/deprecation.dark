@@ -1,0 +1,173 @@
+module Darklang.Cli.Docs.Pages.Reference.Deprecation
+
+val aliases = [ "deprecate", "delete" ]
+
+
+val page =
+  """# Deprecation
+
+Deprecation marks a package item as no longer recommended for use. Its name
+still resolves, and existing code can generally continue to use it.
+
+A deprecation can recommend a replacement or block execution of a function.
+
+## Commands
+
+```
+deprecate [<fn|type|value|trait|impl|test>] <name> [options]
+delete [<fn|type|value|trait|impl|test>] <name> [options]
+delete <module> [options]
+undeprecate <name>    (alias: restore)
+```
+
+Use `deprecate` to discourage further use of an item, `delete` to check for
+live dependents before retiring it, and `undeprecate` to clear a deprecation.
+
+Choose at most one of `--replacement` and `--block-execution` when you deprecate
+an item.
+
+```
+dark deprecate fn Me.Lists.oldMap --replacement Me.Lists.map --reason "rewrite for perf" --yes
+dark deprecate fn Me.Crypto.brokenHash --block-execution --reason "unsafe" --yes
+```
+
+## Options
+
+```
+--replacement <name>     recommend a replacement of the same kind (deprecate only)
+--block-execution        require --allow-harmful to run the function (deprecate only)
+--reason <text>, -m      explain why the item is deprecated
+--yes, -y                skip confirmation
+--dry-run                preview changes without applying them
+--json                   print the result as JSON
+--ignore-dependents      bypass the dependency check (delete only)
+--force                  bypass the dependency check and skip confirmation (delete only)
+```
+
+## Names and code
+
+A deprecation applies to a specific name and the version of the code it
+references. When several names share the same code, Dark reports how many
+other names share it.
+
+```
+1 other name shares this code and is unaffected
+```
+
+An execution block applies to the code itself and reaches every name that
+references it.
+
+A deprecation stays with the version you marked. To mark a newer version
+saved under the same name, deprecate that version separately.
+
+## Deleting an item
+
+For a committed item, `delete` checks for live dependents and then marks the
+item as deprecated. This is what a refusal looks like when an item still uses
+the target.
+
+```
+$ dark delete fn Me.Lists.oldMap --yes
+1 live dependent still references this item.
+Use `deprecate` to give them time to migrate, or pass `--ignore-dependents` / `--force`.
+```
+
+Use `--ignore-dependents` to bypass the dependency check. `--force` also skips
+confirmation.
+
+For an item that was never committed, `delete` discards it as
+`dark discard <name>` would.
+
+`delete <module>` covers the declarations in the module and its nested
+modules. It checks for live dependents outside that module tree.
+
+## Blocking execution
+
+A function deprecated with `--block-execution` is marked as harmful.
+
+```
+$ dark eval "Me.Crypto.brokenHash(1)"
+Error: Refusing to run a function marked Harmful. Pass --allow-harmful to run/eval if you really meant to.
+```
+
+Use `--allow-harmful` with `dark run` or `dark eval` to allow the call.
+
+## Removing a deprecation
+
+Use `undeprecate <name>` or its alias, `restore`, to clear a deprecation.
+Removing an execution block clears it for all names that share the code.
+
+## Finding deprecated items
+
+`dark view` shows the deprecation above the item's definition. It includes
+the recommended replacement and reason when provided.
+
+```
+⚠ DEPRECATED
+   → use Me.Lists.map instead
+   rewrite for perf
+```
+
+`dark ls`, `dark tree`, and `dark search` hide deprecated items by default. Pass
+`--include-deprecated` to list them, marked `deprecated`.
+
+## Branches
+
+A branch inherits its parent's committed deprecations. Use `undeprecate` on
+the branch to clear an inherited deprecation there.
+
+## Trait implementations
+
+Deprecating the last implementation of a trait for a type causes new code
+that needs it to report `MissingImpl` during type checking.
+
+An earlier call through the trait keeps using the implementation it was
+saved with. Generic and value-first calls still need a usable implementation
+at runtime.
+
+```
+Stdlib.Display.display(gadget)    // Direct trait call: continues to work
+Stdlib.display(gadget)            // Generic function: fails at runtime
+gadget.display                    // Value-first call: fails at runtime
+```
+
+Migrate dependent code before deprecating the last implementation.
+
+## JSON output
+
+`deprecate --json` and `delete --json` print a single JSON object.
+
+```json
+{
+  "deprecated": "Me.Lists.oldMap",
+  "itemType": "fn",
+  "kind": "replacement",
+  "replacement": "Me.Lists.map",
+  "message": "rewrite for perf",
+  "names": ["Me.Lists.oldMap"],
+  "dryRun": false
+}
+```
+
+The `kind` field describes the operation.
+
+```
+Kind           Meaning
+deprecated     Plain deprecation
+replacement    Deprecation with a recommended replacement
+harmful        Function execution blocked
+discarded      A never-committed item selected for discard
+```
+
+The `names` field lists the affected names. An execution block includes every
+name that shares the code. A module deletion reports `"itemType": "module"`
+and lists the affected declarations in the module and its nested modules.
+
+An explicit `--dry-run` always previews the operation and sets `dryRun` to
+`true`. With `--json`, pass `--yes` to apply the operation, or `--force` with
+`delete` to bypass the dependent check as well. Otherwise, JSON reports a
+preview with `dryRun` set to `true`.
+
+For a missing item or a refusal due to live dependents, stdout is empty.
+The command reports the error on stderr and exits with status 1.
+"""

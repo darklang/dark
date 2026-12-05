@@ -1,0 +1,83 @@
+module Darklang.Cli.Docs.Pages.Concept.Packages
+
+val page =
+  """# Packages
+
+Dark code is not kept in files. Every function, type, value, trait, and impl is
+a package item, saved in a store on your machine and found by its name.
+
+## Names
+
+A name is an owner, then any number of modules, then the item:
+
+```
+Owner.Module.SubModule.name
+Darklang.Stdlib.List.map
+MyOrg.MyApp.Utils.helper
+MyOrg.helper                  an item needs no module
+```
+
+The owner is yours to choose. `Darklang` is reserved for the standard library.
+
+In code, write a standard library name from `Stdlib`: @Stdlib.List.map. The full
+name, starting with `Darklang`, works too.
+
+`PACKAGE.` in front of a name is internal notation. It is never valid in code
+or in a search.
+
+## Create an item
+
+```
+dark fn MyOrg.MyApp.double '(x: Int64): Int64 = x * 2'
+dark type MyOrg.MyApp.Size '| Small | Large(Int64)'
+dark val MyOrg.MyApp.limit '6'
+```
+
+A saved item can be used at once:
+
+```
+$ dark eval 'MyOrg.MyApp.double(MyOrg.MyApp.limit)'
+12
+```
+
+Running the same command with new code updates the item, and the code that
+uses it follows. See `dark docs scm`.
+
+See `dark docs values` for how Dark evaluates and stores package values.
+
+## Find an item
+
+```
+dark ls MyOrg.MyApp       what a module holds
+dark tree MyOrg           a module and everything under it
+dark search <word>        find an item by name
+dark view <name>          the code of an item
+dark nav <module>         go to a module in the interactive CLI
+```
+
+A package item whose name starts with `__` is an internal helper. Listings,
+search, and completion omit these items by default. Add `--include-internal`
+to `dark ls`, `dark tree`, or `dark search` to see them. Use an internal helper's
+full name to call it or read it with `dark view`.
+
+## An item is its content
+
+Dark stores an item under a hash of its code, and a name points at that hash.
+Two items with the same code are stored once:
+
+```
+$ dark val MyOrg.MyApp.limit '6'
+✓ Created value MyOrg.MyApp.limit (same code as Darklang.Cli.Workbench.baseViewCount, stored once)
+```
+
+Editing an item makes a new one with a new hash, and moves the name to it. The
+old one stays in the store.
+
+## The standard library and builtins
+
+The standard library is written in Dark, and you can read it with `dark view`.
+`dark docs stdlib` lists its modules.
+
+A builtin is a function that is part of the runtime. The standard library wraps
+the builtins, so your code calls the standard library. `dark builtins` lists them.
+"""

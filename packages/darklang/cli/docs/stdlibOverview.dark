@@ -53,4 +53,5 @@ let execute(state: AppState, _args: List<String>): AppState =
   Stdlib.printLine("")
   Stdlib.printLine("Use `docs signatures <module>` for full signatures of one,")
   Stdlib.printLine("or `view <name>` for source + docs of a single item.")
+  Stdlib.printLine("`docs stdlib-conventions` has the rules these functions follow.")
   state
