@@ -1,7 +1,5 @@
 module Darklang.LanguageTools.SemanticTokens.Tests
 
-// TODO: Add additional tests to cover all cases
-
 type TokenType = LanguageTools.SemanticTokens.TokenType
 
 

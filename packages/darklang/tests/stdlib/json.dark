@@ -119,8 +119,6 @@ module Bool =
 
 
 module Float64 =
-  // TODO: review Float64.tests for more values to test against
-
   test serialize =
     Stdlib.Test.all(
       [ Stdlib.Json.serialize<Float64>(0.0) |> Stdlib.Test.equal("0.0")

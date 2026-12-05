@@ -151,7 +151,6 @@ module RoundtripTests =
     let pkg hash = RT.FQTypeName.fqPackage hash
 
     let tests =
-      // CLEANUP backfill with more things from RT
       [ testRoundtripList
           "RT.FQTypeName"
           (pkg (PackageRefs.Type.LanguageTools.RuntimeTypes.FQTypeName.fqTypeName ()))
@@ -235,6 +234,25 @@ module RoundtripTests =
           Expect.isEmpty
             (Set.difference all covered)
             "RuntimeError cases with no value in SerializationTestValues"
+        }
+
+        // streams and promises never reach storage
+        test "RT.Dval values cover every case" {
+          let dvalType = typeof<RT.Dval>
+          let nameOf (dv : RT.Dval) =
+            let (case, _) = FSharpValue.GetUnionFields(dv, dvalType)
+            case.Name
+          let all =
+            FSharpType.GetUnionCases dvalType
+            |> Array.map (fun c -> c.Name)
+            |> Set.ofArray
+            |> Set.remove "DStream"
+            |> Set.remove "DPromise"
+          let covered = V.RuntimeTypes.dvals () |> List.map nameOf |> Set.ofList
+          Expect.equal
+            (Set.difference all covered)
+            Set.empty
+            "Dval cases with no value in sampleDvals"
         } ]
 
 

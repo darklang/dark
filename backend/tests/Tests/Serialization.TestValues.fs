@@ -109,9 +109,7 @@ module RuntimeTypes =
 
       known RT.KnownType.KTBytes ]
 
-  let dvals () : List<RT.Dval> =
-    // TODO: is this exhaustive? I haven't checked.
-    sampleDvals () |> List.map (fun (_, (dv, _)) -> dv)
+  let dvals () : List<RT.Dval> = sampleDvals () |> List.map (fun (_, (dv, _)) -> dv)
 
   let dval () : RT.Dval =
     let typeName = RT.FQTypeName.Package hashRT
@@ -879,9 +877,6 @@ module ProgramTypes =
         ) ]
     )
 
-
-  // TODO: serialize stdlib types?
-  // (also make sure we roundtrip test them)
 
   let packageFn : PackageFn.PackageFn =
     { hash = hashPT
