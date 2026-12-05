@@ -449,20 +449,29 @@ gate_package_edits_apply() {
   HOME=$(realpath -m rundir/package-edits); export HOME; WORK="$HOME/.darklang"
   rm -rf "$HOME"
   mkdir -p "$WORK/logs" "$HOME/root"
-  scripts/testing/_copy-store "$WORK/data.db"
-  cp rundir/data.db.package-sources.json "$WORK/"
-  cp -r packages "$HOME/root/"
-  ln -s "$PWD/backend" "$HOME/root/backend"
-  export DARK_CONFIG_ROOT_DIR="$HOME/root"
 
   # CI builds only the Release LocalExec and passes the published CLI in.
   LOCAL_EXEC=backend/Build/out/LocalExec/Debug/net11.0/LocalExec
   [[ -x "$LOCAL_EXEC" ]] || LOCAL_EXEC=backend/Build/out/LocalExec/Release/net11.0/publish/LocalExec
   CLI="$PWD/${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}"
 
-  # A published CLI tops a store up from the seed it embeds the first time it opens it, and that
-  # seed can hold ops the dev store does not. That has to happen before the record is relied on,
-  # not during the first `answer`; a store it changed gets a full reload, as the build would do.
+  # A published CLI embeds rundir/seed.db, so start from that: the CLI finds nothing to top up,
+  # and the seed's record is written only when it is true. The dev store's record stops being
+  # true once anything writes to the store after a reload, and then the settle below is a full
+  # reload, minutes on a loaded machine.
+  SRC=rundir/data.db
+  if [[ "$CLI" != */Debug/* && -f rundir/seed.db.package-sources.json ]]; then
+    SRC=rundir/seed.db
+  fi
+  DARK_STORE_SRC="$SRC" scripts/testing/_copy-store "$WORK/data.db"
+  cp "$SRC.package-sources.json" "$WORK/data.db.package-sources.json"
+  cp -r packages "$HOME/root/"
+  ln -s "$PWD/backend" "$HOME/root/backend"
+  export DARK_CONFIG_ROOT_DIR="$HOME/root"
+
+  # A published CLI tops a store up from the seed it embeds the first time it opens it. That has
+  # to happen before the record is relied on, not during the first `answer`; a store it changed
+  # gets a full reload, as the build would do.
   "$CLI" branches > /dev/null 2>&1
   if ! "$LOCAL_EXEC" apply-package-edits > "$WORK/logs/settle.log" 2>&1; then
     "$LOCAL_EXEC" reload-packages > "$WORK/logs/settle.log" 2>&1
