@@ -196,27 +196,26 @@ let targetOf(ctx: Ctx, t: Stdlib.HttpClient.NetworkTarget): Dval =
 
 
 let requestErrorOf(ctx: Ctx, e: Stdlib.HttpClient.RequestError): Dval =
-  let plainCase = fun(typeName, caseName) -> enumOf(ctx, typeName, caseName, [])
   match e with
   | BadUrl(d) ->
     let detail =
       match d with
-      | UnsupportedProtocol -> plainCase("BadUrlDetails", "UnsupportedProtocol")
-      | InvalidHost -> plainCase("BadUrlDetails", "InvalidHost")
-      | Loopback -> plainCase("BadUrlDetails", "Loopback")
-      | PrivateNetwork -> plainCase("BadUrlDetails", "PrivateNetwork")
-      | InvalidUri -> plainCase("BadUrlDetails", "InvalidUri")
-      | InvalidRequest -> plainCase("BadUrlDetails", "InvalidRequest")
+      | UnsupportedProtocol -> enumOf(ctx, "BadUrlDetails", "UnsupportedProtocol", [])
+      | InvalidHost -> enumOf(ctx, "BadUrlDetails", "InvalidHost", [])
+      | Loopback -> enumOf(ctx, "BadUrlDetails", "Loopback", [])
+      | PrivateNetwork -> enumOf(ctx, "BadUrlDetails", "PrivateNetwork", [])
+      | InvalidUri -> enumOf(ctx, "BadUrlDetails", "InvalidUri", [])
+      | InvalidRequest -> enumOf(ctx, "BadUrlDetails", "InvalidRequest", [])
 
     enumOf(ctx, "RequestError", "BadUrl", [ detail ])
-  | Timeout -> plainCase("RequestError", "Timeout")
+  | Timeout -> enumOf(ctx, "RequestError", "Timeout", [])
   | BadHeader(d) ->
     let detail =
       match d with
-      | EmptyKey -> plainCase("BadHeader", "EmptyKey")
-      | InvalidContentType -> plainCase("BadHeader", "InvalidContentType")
-      | InvalidName -> plainCase("BadHeader", "InvalidName")
-      | InvalidValue -> plainCase("BadHeader", "InvalidValue")
+      | EmptyKey -> enumOf(ctx, "BadHeader", "EmptyKey", [])
+      | InvalidContentType -> enumOf(ctx, "BadHeader", "InvalidContentType", [])
+      | InvalidName -> enumOf(ctx, "BadHeader", "InvalidName", [])
+      | InvalidValue -> enumOf(ctx, "BadHeader", "InvalidValue", [])
 
     enumOf(ctx, "RequestError", "BadHeader", [ detail ])
   | NetworkError(f) ->
@@ -235,10 +234,11 @@ let requestErrorOf(ctx: Ctx, e: Stdlib.HttpClient.RequestError): Dval =
 
     enumOf(ctx, "RequestError", "NetworkError", [ failure ])
   | TlsError(s) -> enumOf(ctx, "RequestError", "TlsError", [ Dval.DString(s) ])
-  | BadMethod -> plainCase("RequestError", "BadMethod")
-  | TooManyRedirects -> plainCase("RequestError", "TooManyRedirects")
+  | BadMethod -> enumOf(ctx, "RequestError", "BadMethod", [])
+  | TooManyRedirects -> enumOf(ctx, "RequestError", "TooManyRedirects", [])
   | Decode(s) -> enumOf(ctx, "RequestError", "Decode", [ Dval.DString(s) ])
   | BadJson(_) -> enumOf(ctx, "RequestError", "Decode", [ Dval.DString("bad JSON") ])
+  | BadOrigin(s) -> enumOf(ctx, "RequestError", "BadOrigin", [ Dval.DString(s) ])
 
 
 let http(ctx: Ctx, args: Args): R =

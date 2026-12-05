@@ -888,7 +888,7 @@ let equality(ctx: Ctx, frame: Frame, env: Env, equal: Bool, l: Code, r: Code): D
     match b with
     | DStop(_) -> b
     | _ ->
-      if shapeOf(a) == shapeOf(b) then
+      if shapeOf(a) == shapeOf(b) && sameType(a, b) then
         Dval.DBool(valueEquals(a, b) == equal)
       else
         stop(Fail.equalityOfDifferentTypes(Types.valueType(ctx, a), Types.valueType(ctx, b)))
@@ -1140,7 +1140,7 @@ let evalCases(ctx: Ctx, frame: Frame, env: Env, v: Dval, cases: List<Case>): Dva
         | DBool(true) -> eval(ctx, frame, caseEnv, c.rhs)
         | DBool(false) -> evalCases(ctx, frame, env, v, rest)
         | DStop(_) -> g
-        | _ -> stop(Fail.conditionNotBool(g))
+        | _ -> stop(Fail.conditionRequiresBool(g))
 
 
 let unwrap(ctx: Ctx, v: Dval): Dval =
