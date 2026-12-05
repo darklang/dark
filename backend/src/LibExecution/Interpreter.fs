@@ -4136,6 +4136,93 @@ let private builtinFn
   else
     RTE.FnNotFound(FQFnName.Builtin b) |> raiseRTE
 
+/// Whether <param args> fit <param ps> one for one with nothing to bind (`argsFitParams`, for a
+/// list).
+let rec private argListFitsParams
+  (tst : TypeSymbolTable)
+  (ps : List<PackageFn.Parameter>)
+  (args : List<Dval>)
+  : bool =
+  match ps, args with
+  | [], [] -> true
+  | p :: pRest, a :: aRest ->
+    TypeChecker.argFitsWithNothingToBind tst p.typ a
+    && argListFitsParams tst pRest aRest
+  | _ -> false
+
+/// The type variables <param args> bind (`inferPkgRegs`, for a list).
+let rec private inferPkgArgList
+  (acc : TypeSymbolTable)
+  (ps : List<PackageFn.Parameter>)
+  (args : List<Dval>)
+  : TypeSymbolTable =
+  match ps, args with
+  | p :: pRest, a :: aRest ->
+    inferPkgArgList (inferTVarsFromDval acc p.typ a) pRest aRest
+  | _ -> acc
+
+/// A builtin's request (`List.map(xs, f)`) to apply a package fn already called once, with
+/// nothing to it but its arguments, on the terms `tryCallKnown` has for a call from the run loop:
+/// its frame is built straight from <param args>. `ValueNone`, with nothing done, for anything
+/// else, which takes the general path.
+let private tryRequestKnown
+  (exeState : ExecutionState)
+  (vm : VMState)
+  (caller : CallFrame)
+  (reg : Register)
+  (pcAfter : int)
+  (named : ApplicableNamedFn)
+  (pkg : FQFnName.Package)
+  (access : Permissions.Access)
+  (args : List<Dval>)
+  : CallFrame voption =
+  let mutable callData = Unchecked.defaultof<PackageFnCallData>
+  if
+    vm.stats.enabled
+    || exeState.tracing.collectExprValues
+    || not (List.isEmpty named.argsSoFar)
+    || not (List.isEmpty named.typeArgs)
+    || not (TST.isEmpty named.typeSymbolTable)
+    || List.exists Pending.isPromise args
+    || not (exeState.packageFnCallCache.TryGetValue(pkg, &callData))
+  then
+    ValueNone
+  else
+    let bound =
+      if not callData.plainEntry || Set.isEmpty callData.freeTVars then
+        TST.empty
+      else
+        inferPkgArgList TST.empty callData.paramList args
+    if
+      not callData.plainEntry
+      || not (argListFitsParams bound callData.checkedParams args)
+      || (isHarmfulHere exeState callData pkg && not exeState.allowHarmful)
+    then
+      ValueNone
+    else
+      let tst =
+        if Set.isEmpty callData.freeTVars then caller.typeSymbolTable
+        elif TST.isEmpty caller.typeSymbolTable then bound
+        else calleeTst caller callData.freeTVars bound
+      let frame =
+        packageFrame
+          exeState
+          vm
+          callData
+          (packageEntryAccess exeState callData named pkg access)
+          tst
+          []
+          reg
+          pcAfter
+          (if exeState.tracing.collectFrames then landedForTrace args else [])
+      let r = frame.registers
+      let mutable i = 0
+      for a in args do
+        Registers.set r i a
+        i <- i + 1
+      ValueSome frame
+
+
 /// Start a builtin's apply request (`requestApply`): push the callable's frame from `caller`,
 /// with the request's `next` to receive its result and `finish` for the chain's end, and answer
 /// as the `Apply` instruction would. A builtin or
@@ -4235,67 +4322,60 @@ let rec private beginRequest
       match named.name with
       | FQFnName.TraitMethod tm -> implAccess tm access
       | _ -> access
-    // The arguments ride as the applicable's own (`argsSoFar`), with no register arguments: the
-    // call paths rebuild their argument sequence from those two, so a list handed in as the
-    // sequence's prior would be dropped.
-    let named = { named with argsSoFar = named.argsSoFar @ prior }
-    // A trait method is resolved to the fn its impl names, and called as that fn. The type args
-    // named the TRAIT's params; the impl fn infers its own. Waited for in place, like the fn
-    // fetch below.
-    let named =
+    let quick =
       match named.name with
-      | FQFnName.TraitMethod tm ->
-        let implFn =
-          match recordedImpl caller tm with
-          | ValueSome implFn -> implFn
-          | ValueNone ->
-            let resolving =
-              resolveTraitMethod
-                exeState
-                caller
-                tm.trait_
-                tm.method_
-                named.typeArgs
-                tst
-                named.argsSoFar
-            resolving
-        { named with name = FQFnName.Package implFn; typeArgs = [] }
-      | _ -> named
-    let ctx : ApplyContext =
-      { applicable = named
-        typeArgs = named.typeArgs
-        args = { Prior = []; Regs = caller.registers; Head = ValueNone; Tail = [] }
-        tst = tst
-        access = access
-        putResultIn = reg
-        returnPc = pcAfter
-        inPlace = false }
-    match named.name with
-    | FQFnName.Builtin builtin ->
-      let fn = builtinFn exeState builtin
-      vm.activeAccess <- access
-      let call = callBuiltin exeState vm caller ctx fn
-      // The callee may itself have asked for an apply; `drive` sees that first.
-      drive
-        exeState
-        vm
-        caller
-        reg
-        pcAfter
-        next
-        finish
-        (Pending.andThen next call)
-        direct
-    | FQFnName.Package pkg ->
-      let call = callPackage exeState vm caller ctx (packageFn exeState pkg)
-      match call with
-      | PushFrame frame ->
-        frame.continuation <- next
-        frame.finish <- finish
-        frame.requestAccess <- applying
-        if direct then pushFrame vm frame else vm.frameToPush <- ValueSome frame
-        ApplyDone
-      | Completed dv ->
+      | FQFnName.Package pkg ->
+        tryRequestKnown exeState vm caller reg pcAfter named pkg access prior
+      | _ -> ValueNone
+    match quick with
+    | ValueSome frame ->
+      frame.continuation <- next
+      frame.finish <- finish
+      frame.requestAccess <- applying
+      if direct then pushFrame vm frame else vm.frameToPush <- ValueSome frame
+      ApplyDone
+    | ValueNone ->
+      // The arguments ride as the applicable's own (`argsSoFar`), with no register arguments: the
+      // call paths rebuild their argument sequence from those two, so a list handed in as the
+      // sequence's prior would be dropped.
+      let named = { named with argsSoFar = named.argsSoFar @ prior }
+      // A trait method is resolved to the fn its impl names, and called as that fn. The type args
+      // named the TRAIT's params; the impl fn infers its own. Waited for in place, like the fn
+      // fetch below.
+      let named =
+        match named.name with
+        | FQFnName.TraitMethod tm ->
+          let implFn =
+            match recordedImpl caller tm with
+            | ValueSome implFn -> implFn
+            | ValueNone ->
+              let resolving =
+                resolveTraitMethod
+                  exeState
+                  caller
+                  tm.trait_
+                  tm.method_
+                  named.typeArgs
+                  tst
+                  named.argsSoFar
+              resolving
+          { named with name = FQFnName.Package implFn; typeArgs = [] }
+        | _ -> named
+      let ctx : ApplyContext =
+        { applicable = named
+          typeArgs = named.typeArgs
+          args = { Prior = []; Regs = caller.registers; Head = ValueNone; Tail = [] }
+          tst = tst
+          access = access
+          putResultIn = reg
+          returnPc = pcAfter
+          inPlace = false }
+      match named.name with
+      | FQFnName.Builtin builtin ->
+        let fn = builtinFn exeState builtin
+        vm.activeAccess <- access
+        let call = callBuiltin exeState vm caller ctx fn
+        // The callee may itself have asked for an apply; `drive` sees that first.
         drive
           exeState
           vm
@@ -4304,10 +4384,30 @@ let rec private beginRequest
           pcAfter
           next
           finish
-          (Pending.andThen next dv)
+          (Pending.andThen next call)
           direct
-    | FQFnName.TraitMethod _ ->
-      Exception.raiseInternal "trait method left unresolved by beginRequest" []
+      | FQFnName.Package pkg ->
+        let call = callPackage exeState vm caller ctx (packageFn exeState pkg)
+        match call with
+        | PushFrame frame ->
+          frame.continuation <- next
+          frame.finish <- finish
+          frame.requestAccess <- applying
+          if direct then pushFrame vm frame else vm.frameToPush <- ValueSome frame
+          ApplyDone
+        | Completed dv ->
+          drive
+            exeState
+            vm
+            caller
+            reg
+            pcAfter
+            next
+            finish
+            (Pending.andThen next dv)
+            direct
+      | FQFnName.TraitMethod _ ->
+        Exception.raiseInternal "trait method left unresolved by beginRequest" []
 
 /// Drive a continuation's answer: a further request pushes the next frame; a value ends the
 /// chain, into the register at `reg` with the frame's counter moved past the `Apply`; a wait is
