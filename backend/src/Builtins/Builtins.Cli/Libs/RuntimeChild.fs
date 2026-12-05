@@ -165,7 +165,6 @@ let private copyOnly name parameters result kt : BuiltInFn =
     deprecated = NotDeprecated }
 
 let private virtualClockMoved = ref 0L
-let private testCount = ref 0L
 
 let private copyFns () : List<BuiltInFn> =
   let token = Param.make "token" TInt64 "A copy, as runtimeForkStart named it"
@@ -226,12 +225,17 @@ let private copyFns () : List<BuiltInFn> =
       parameters = [ Param.make "add" TInt64 "How much to add; 0 to read" ]
       returnType = TInt64
       description =
-        "A count for tests, shared by everything this program runs: its value after adding <param add>"
+        "This run's test counter, the one Stdlib.Test.incrementCounter counts on in a package test, after adding <param add>; readable outside one too"
       fn =
-        (fun struct (_, _, _, values) ->
+        (fun struct (state, _, _, values) ->
           match values with
           | [| DInt64 add |] ->
-            Dval.dint64 (System.Threading.Interlocked.Add(&testCount.contents, max 0L add))
+            let added =
+              System.Threading.Interlocked.Add(
+                &state.test.sideEffectCount,
+                int (max 0L add)
+              )
+            Dval.dint64 (int64 added)
           | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = Set.empty
