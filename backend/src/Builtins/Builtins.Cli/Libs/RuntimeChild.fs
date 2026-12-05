@@ -164,8 +164,6 @@ let private copyOnly name parameters result kt : BuiltInFn =
     callEffects = set [ Effect.Concurrency ]
     deprecated = NotDeprecated }
 
-let private virtualClockMoved = ref 0L
-
 let private copyFns () : List<BuiltInFn> =
   let token = Param.make "token" TInt64 "A copy, as runtimeForkStart named it"
   let waitMs =
@@ -205,14 +203,14 @@ let private copyFns () : List<BuiltInFn> =
       parameters = [ Param.make "advanceNs" TInt64 "How far to move it; 0 to read" ]
       returnType = TInt64
       description =
-        "A clock for tests that moves only by what sleeps on it: how far it has moved, in ns"
+        "A clock for tests that moves only by what sleeps on it: how far it has moved, in ns, for this run's tests"
       fn =
-        (fun struct (_, _, _, values) ->
+        (fun struct (state, _, _, values) ->
           match values with
           | [| DInt64 advance |] ->
             Dval.dint64 (
               System.Threading.Interlocked.Add(
-                &virtualClockMoved.contents,
+                &state.test.testClockMovedNs,
                 max 0L advance
               )
             )

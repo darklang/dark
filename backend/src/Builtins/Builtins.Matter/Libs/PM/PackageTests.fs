@@ -86,7 +86,7 @@ let private executeWorker
           guest.access
           |> Permissions.Access.constrainBy inherited
           |> Permissions.Access.constrainBy caller.access
-        test = { guest.test with isPackageTest = true; sideEffectCount = 0 } }
+        test = { guest.test with isPackageTest = true; sideEffectCount = 0; testClockMovedNs = 0L } }
   task {
     let! outcome =
       match request.target with
@@ -259,6 +259,7 @@ let private executeInProcessTest
           { guest.test with
               isPackageTest = true
               sideEffectCount = 0
+              testClockMovedNs = 0L
               inRunner = true
               stoppedAtImpure = false } }
   executeTestBody state test
