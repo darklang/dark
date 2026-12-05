@@ -395,6 +395,17 @@ let toDoc(names: Names, dv: RTDval): Stdlib.Pretty.Doc =
     else
       wrapped("[", "]", Stdlib.Pretty.softLine, Stdlib.List.map(items, child))
   | DStreamStub(_) -> txt("<stream: stub>")
+  | DBytes(bytes) ->
+    let n = Stdlib.Bytes.length(bytes)
+    let size = if n == 1 then "1 byte" else $"{n} bytes"
+    match PrettyPrinter.RuntimeTypes.bytesPreview(bytes, 16) with
+    | Some(hex) ->
+      if n == 0 then
+        txt($"<Bytes: {size}>")
+      else
+        let more = if n > 16 then " ..." else ""
+        txt($"<Bytes: {size} {hex}{more}>")
+    | None -> txt($"<Bytes: {size}>")
   | DEnum(_, t, args, caseName, fields) ->
     let prefix =
       if caseStandsAlone(names, t) then "" else valueTypeLabel(names, t) + typeArgs(args) + "."
