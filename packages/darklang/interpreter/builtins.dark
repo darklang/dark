@@ -1680,7 +1680,8 @@ let data(name: String): Builtin =
          Ok(
            optionOf(
              ctx,
-             Stdlib.List.getAt(Stdlib.Bytes.toList(b), i)
+             Stdlib.Bytes.getAt(b, i)
+             |> Stdlib.Result.toOption
              |> Stdlib.Option.map(fun x -> Dval.DUInt8(x))))
        | _ -> bad(name, args))
   | "bytesSlice" ->
@@ -2075,29 +2076,7 @@ let dates(name: String): Builtin =
   | _ -> (fun(_ctx, args) -> bad(name, args))
 
 
-// -- bytes searches, over the byte list --
-
-let indexFrom(bs: List<UInt8>, b: UInt8, i: Int64): Option<Int64> =
-  match bs with
-  | [] -> None
-  | [x, ...rest] -> if x == b then Some(i) else indexFrom(rest, b, i + 1)
-
-
-let startsWithBytes(bs: List<UInt8>, seg: List<UInt8>): Bool =
-  match seg, bs with
-  | [], _ -> true
-  | [s, ...srest], [x, ...xrest] -> s == x && startsWithBytes(xrest, srest)
-  | _ -> false
-
-
-let segmentFrom(bs: List<UInt8>, seg: List<UInt8>, i: Int64): Option<Int64> =
-  if startsWithBytes(bs, seg) then
-    Some(i)
-  else
-    match bs with
-    | [] -> None
-    | [_, ...rest] -> segmentFrom(rest, seg, i + 1)
-
+// -- bytes --
 
 let bytesSlice(b: Bytes, start: Int64, length: Int64): Bytes =
   Stdlib.Bytes.toList(b)
@@ -2106,49 +2085,32 @@ let bytesSlice(b: Bytes, start: Int64, length: Int64): Bytes =
   |> Stdlib.Bytes.fromList
 
 
-let indexOfSegment(data: Bytes, segment: Bytes, start: Int64): Option<Dval> =
-  let bs = Stdlib.Bytes.toList(data)
-  if start >= 0 && start <= Stdlib.List.length(bs) then
-    segmentFrom(Stdlib.List.drop(bs, start), Stdlib.Bytes.toList(segment), start)
-    |> Stdlib.Option.map(fun n -> Dval.DInt64(n))
-  else
-    None
-
-
 let bytesSearch(name: String): Builtin =
   match name with
   | "bytesIndexOf" ->
     (fun(ctx, args) ->
        match args with
        | A3(DBytes(data), DUInt8(b), DInt64(start)) ->
-         let bs = Stdlib.Bytes.toList(data)
-         if start >= 0 && start < Stdlib.List.length(bs) then
-           Ok(
-             optionOf(
-               ctx,
-               indexFrom(Stdlib.List.drop(bs, start), b, start)
-               |> Stdlib.Option.map(fun n -> Dval.DInt64(n))))
-         else
-           Ok(Eval.none(ctx))
+         Ok(optionOf(ctx, Stdlib.Bytes.indexOfFrom(data, b, start) |> Stdlib.Option.map(fun n -> Dval.DInt64(n))))
        | _ -> bad(name, args))
   | "bytesLastIndexOf" ->
     (fun(ctx, args) ->
        match args with
        | A3(DBytes(data), DUInt8(b), DInt64(start)) ->
-         let bs = Stdlib.Bytes.toList(data)
-         if start >= 0 && start < Stdlib.List.length(bs) then
-           let upTo = Stdlib.List.reverse(Stdlib.List.take(bs, start + 1))
-           match indexFrom(upTo, b, 0) with
-           | Some(back) -> Ok(Eval.some(ctx, Dval.DInt64(start - back)))
-           | None -> Ok(Eval.none(ctx))
-         else
-           Ok(Eval.none(ctx))
+         Ok(
+           optionOf(
+             ctx,
+             Stdlib.Bytes.lastIndexOfFrom(data, b, start) |> Stdlib.Option.map(fun n -> Dval.DInt64(n))))
        | _ -> bad(name, args))
   | "bytesIndexOfSegment" ->
     (fun(ctx, args) ->
        match args with
        | A3(DBytes(data), DBytes(segment), DInt64(start)) ->
-         Ok(optionOf(ctx, indexOfSegment(data, segment, start)))
+         Ok(
+           optionOf(
+             ctx,
+             Stdlib.Bytes.indexOfSegmentFrom(data, segment, start)
+             |> Stdlib.Option.map(fun n -> Dval.DInt64(n))))
        | _ -> bad(name, args))
   | "bytesPeek" ->
     (fun(ctx, args) ->
