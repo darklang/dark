@@ -175,6 +175,12 @@ def cpu_of(exe, home, args, runs, expect):
     return total
 
 
+def reference_runs(exe, home, name):
+    args, _, expect = SCENARIOS[name]
+    _, _, rc, text = run([exe, "--no-trace"] + args, env_for(home), ROOT)
+    return rc == 0 and expect in text
+
+
 def batch(pairs, rounds, names):
     """name -> list of per-round ratios, new / reference."""
     ratios = {n: [] for n in names}
@@ -224,6 +230,11 @@ def main():
         # The reference grows its own store first, and that run is not measured.
         cpu_of(ref_exe, ref_home, ["eval", "1 + 2"], 1, "3")
         pairs = [("reference", ref_exe, ref_home), ("new", exe, home)]
+        # the workloads are this tree's, so one can use stdlib the release doesn't have yet.
+        # it's left out until a release has it; this binary failing one still stops the gate.
+        names = [n for n in SCENARIOS if reference_runs(ref_exe, ref_home, n)]
+        if not names:
+            cannot_measure(f"{ref['tag']} can't run any of the scenarios")
 
         medians = {}
 
@@ -238,7 +249,10 @@ def main():
             return over
 
         print(f"CPU against {ref['tag']}, median of {rounds} pairs, limit {limit}x")
-        over = report(batch(pairs, rounds, list(SCENARIOS)), "")
+        for n in SCENARIOS:
+            if n not in names:
+                print(f"{n}: skipped, {ref['tag']} can't run it")
+        over = report(batch(pairs, rounds, names), "")
         if over:
             print("over the limit; measuring those again")
             over = report(batch(pairs, rounds, over), "  (again)")

@@ -229,6 +229,7 @@ def fixture_restore(rundir, fixture=None):
         p = os.path.join(rundir, "data.db" + suffix)
         if os.path.exists(p):
             os.remove(p)
+    os.makedirs(rundir, exist_ok=True)
     shutil.copy2(fixture, os.path.join(rundir, "data.db"))
 
 
@@ -255,7 +256,7 @@ def resolve_bin(name):
     # A path lets you A/B against something published elsewhere (a Release build, an R2R publish)
     # without copying it into the snapshot dir first.
     if "/" in name:
-        p = name if os.path.basename(name) == "Cli" else os.path.join(name, "Cli")
+        p = name if os.path.isfile(name) else os.path.join(name, "Cli")
         if not os.path.exists(p):
             sys.exit(f"no Cli at {p}")
         return os.path.abspath(p)
