@@ -35,6 +35,7 @@ let rec noTracing : RT.Tracing.Tracing =
     enterFunction = fun _ -> ()
     leaveFunction = fun _ -> ()
     replayEffect = fun _ _ _ -> RT.Tracing.ReplayStep.PerformOnwards
+    resumeRecordedAt = None
     viewEffect = None
     forProcess = fun _ -> noTracing
     forChunk =

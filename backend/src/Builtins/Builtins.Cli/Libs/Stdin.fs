@@ -414,7 +414,10 @@ let private eventToDval (ev : HE.HostEvent) : Dval =
 /// Wait for the first of `specs` without a scheduler: the thread is held, polling, exactly
 /// as `readKey` held it. `ExecDone` can never fire here (no scheduler, no processes) and is
 /// ignored; a list of only `ExecDone` specs is an internal error rather than a hang.
-let private awaitBlockingPolling (specs : HE.EventSpec list) : HE.HostEvent =
+let private awaitBlockingPolling
+  (storeVersion : Option<unit -> int64>)
+  (specs : HE.EventSpec list)
+  : HE.HostEvent =
   let wantsKey = List.contains HE.EventSpec.Key specs
   let wantsStore = List.contains HE.EventSpec.StoreChanged specs
   let timer =
@@ -428,7 +431,7 @@ let private awaitBlockingPolling (specs : HE.EventSpec list) : HE.HostEvent =
       "hostAwait outside the scheduler with nothing that can fire"
       []
   let started = Diagnostics.Stopwatch.StartNew()
-  let versionAt = HE.sources.storeVersion |> Option.map (fun v -> v ())
+  let versionAt = storeVersion |> Option.map (fun v -> v ())
   let mutable result = None
   while result.IsNone do
     if
@@ -441,7 +444,7 @@ let private awaitBlockingPolling (specs : HE.EventSpec list) : HE.HostEvent =
       | Some ms when started.ElapsedMilliseconds >= ms ->
         result <- Some(HE.HostEvent.Timer 0L)
       | _ ->
-        match wantsStore, versionAt, HE.sources.storeVersion with
+        match wantsStore, versionAt, storeVersion with
         | true, Some before, Some version when version () <> before ->
           result <- Some HE.HostEvent.StoreChanged
         | _ -> if wantsKey then waitForInput 15 else Threading.Thread.Sleep 15
@@ -451,7 +454,10 @@ let private awaitBlockingPolling (specs : HE.EventSpec list) : HE.HostEvent =
 /// `awaitBlockingPolling`, except that stdin on its own is a plain blocking read. Mixed with
 /// anything else it would need the reader thread, which only a scheduler drains, and nothing
 /// outside one asks for that.
-let private awaitBlocking (specs : HE.EventSpec list) : HE.HostEvent =
+let private awaitBlocking
+  (storeVersion : Option<unit -> int64>)
+  (specs : HE.EventSpec list)
+  : HE.HostEvent =
   let isStdin (spec : HE.EventSpec) =
     match spec with
     | HE.EventSpec.StdinLine
@@ -469,7 +475,7 @@ let private awaitBlocking (specs : HE.EventSpec list) : HE.HostEvent =
     Exception.raiseInternal
       "hostAwait outside the scheduler can wait for stdin only on its own"
       [ "specs", specs ]
-  | _ -> awaitBlockingPolling specs
+  | _ -> awaitBlockingPolling storeVersion specs
 
 
 /// What a read of input answered, to name `dark profile`'s next slice: a key's name, or the
@@ -647,7 +653,7 @@ let fns () : List<BuiltInFn> =
         + "it. The contract every host loop is written against (docs/processes.md)."
       fn =
         (function
-        | _, _, _, [| DList(_, Items(specs)) |] ->
+        | state, _, _, [| DList(_, Items(specs)) |] ->
           let specs = specs |> List.map eventSpecOfDval
           let isStdin (spec : HE.EventSpec) =
             match spec with
@@ -662,7 +668,7 @@ let fns () : List<BuiltInFn> =
               Scheduler.Scheduler.Current, Scheduler.Scheduler.CurrentProcess
             with
             | Some s, Some p -> s.Subscribe(p, specs) |> Pending.map eventToDval
-            | _ -> (eventToDval (awaitBlocking specs))
+            | _ -> (eventToDval (awaitBlocking state.host.storeVersion specs))
           if List.exists isInput specs then profiledRead wait else wait ()
         | _ -> incorrectArgs ())
       // Static, so the union of what any spec could need: a key is stdin, a store change is a

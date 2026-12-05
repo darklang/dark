@@ -46,13 +46,20 @@ type Config =
     cliUnderTest : Option<string>
     /// The rundir whose process table (`HostRegistry`) `ps` reads. `None` lists nothing.
     registry : Option<string>
+    /// Every host operation and its outcome, once each, at the one choke point (`perform`).
+    audit : Operation -> Outcome -> unit
+    /// The store's data version, cheap enough to call five times a second, for the
+    /// scheduler's `StoreChanged` poll and the spreads that check it. `None` never changes.
+    storeVersion : Option<unit -> int64>
   }
 
   static member defaults() : Config =
     { guestHttp = HostHttp.defaultGuest
       processLauncher = None
       cliUnderTest = None
-      registry = None }
+      registry = None
+      audit = fun _ _ -> ()
+      storeVersion = None }
 
 // ── response extractors ───────────────────────────────────────────────────────
 // A builtin knows which shape its operation produces; anything else is an
@@ -1062,13 +1069,6 @@ let private resolve (config : Config) (op : Operation) : Result<Resolved, string
 
 // ── perform ───────────────────────────────────────────────────────────────────
 
-/// Audit sink: every host operation and its outcome, recorded in-process at
-/// the single choke point (`perform`), each operation exactly once. Set by
-/// the host (CLI); a no-op until then.
-let mutable private auditSink : Operation -> Outcome -> unit = fun _ _ -> ()
-
-let setAuditSink (sink : Operation -> Outcome -> unit) : unit = auditSink <- sink
-
 /// Every request in order; the first denial that stands decides. The
 /// suggested fix comes structurally from the denied request, which already
 /// encodes the exact access (read vs write).
@@ -1562,7 +1562,7 @@ let private performWithSession
             | Some denied -> Task.FromResult denied
             | None -> execute resolved.execute
     try
-      auditSink op outcome
+      config.audit op outcome
     with _ ->
       () // auditing must never change the result of a host operation
     return outcome
@@ -1632,7 +1632,7 @@ let performOnClock
           | Some denied -> Task.FromResult denied
           | None -> HostClock.answer v posix |> Task.map Outcome.Success
       try
-        auditSink op outcome
+        config.audit op outcome
       with _ ->
         ()
       return outcome

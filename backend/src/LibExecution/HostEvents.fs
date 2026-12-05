@@ -96,14 +96,12 @@ type Sources =
     /// Block until one key is available and return it as `KeyRead`, or `None` when stdin is not a
     /// terminal (the reader thread then never starts).
     mutable readKey : Option<unit -> RT.Dval>
-    /// The store's current data version, cheap enough to call five times a second.
-    mutable storeVersion : Option<unit -> int64>
     /// Block until one line, or one byte count, of stdin has been read. Called only from the
     /// stdin reader thread, so two reads never interleave.
     mutable readStdin : Option<StdinRequest -> StdinResult>
   }
 
-let sources : Sources = { readKey = None; storeVersion = None; readStdin = None }
+let sources : Sources = { readKey = None; readStdin = None }
 
 
 /// One scheduler's queue, plus the one-shot timers it arms.
@@ -478,10 +476,14 @@ module Shared =
             r)
       r.Request(q, request)
 
-  /// Start delivering `StoreChanged` to `q` every time the store's data version moves, polling
+  /// Start delivering `StoreChanged` to `q` every time <param storeVersion> moves, polling
   /// every `intervalMs`. Idempotent. No-op without a version source.
-  let watchStore (q : Queue) (intervalMs : int) : unit =
-    match sources.storeVersion with
+  let watchStore
+    (storeVersion : Option<unit -> int64>)
+    (q : Queue)
+    (intervalMs : int)
+    : unit =
+    match storeVersion with
     | None -> ()
     | Some version ->
       let p =

@@ -384,6 +384,7 @@ let private aChildLoggedBeforeItsSpawnStillReplays =
         "expression"
         RT.DUnit
         log
+        None
     // The CLI starts the expression; the expression spawns.
     let expression = tracer.executionTracing.forProcess (System.Guid.NewGuid())
     let spawnOrd = expression.nextEffect ()

@@ -158,12 +158,6 @@ type ProcessSummary =
 /// several hundred times a second and an ordinary program almost never does.
 let defaultQuantum = 10_000L
 
-/// Test-only: called by `Subscribe` with the waiting process and the one it waits on, after
-/// the `ExecDone` watcher is registered and before the check for a process already over, so
-/// a test can finish the awaited process in exactly that gap.
-// A test hook, installed by the test that needs it.
-let mutable betweenWatchAndCheck : ProcessId -> ProcessId -> unit = fun _ _ -> ()
-
 /// How many worker schedulers a group starts unless its process's state says otherwise
 /// (`RT.ExecSettings.workers`).
 let defaultWorkers : int = (RT.ExecSettings.defaults ()).workers
@@ -652,7 +646,7 @@ type Scheduler(quantum : int64, policy : Policy) =
     for pid in watched do
       execDoneWatchers.AddOrUpdate(pid, [ this ], (fun _ ws -> this :: ws))
       |> ignore<Scheduler list>
-      betweenWatchAndCheck p.id pid
+      p.exeState.exec.betweenWatchAndCheck p.id pid
     // Asked BEFORE this scheduler's lock is taken. `Find` walks the group and takes every
     // other scheduler's lock, so asking it from inside ours is a lock-order inversion: two
     // workers each awaiting a process on the other deadlock, and both worker loops are gone
@@ -730,7 +724,10 @@ type Scheduler(quantum : int64, policy : Policy) =
             match spec with
             | HE.EventSpec.Key -> HE.Shared.requestKey queue
             | HE.EventSpec.StoreChanged ->
-              HE.Shared.watchStore queue p.exeState.exec.storePollMs
+              HE.Shared.watchStore
+                p.exeState.host.storeVersion
+                queue
+                p.exeState.exec.storePollMs
             | HE.EventSpec.Timer ms ->
               let id = Interlocked.Increment &nextTimerId
               let timer =
