@@ -155,7 +155,7 @@ let unparsedNames(
     declarationName(decl) |> Option.map(fun name -> List.append(modules, name))
 
   let keptPaths = List.filterMap(kept, path)
-  match LanguageTools.Parser.Parse.parseForSave(LanguageTools.Parser.FileKind.Package, source) with
+  match LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.Package, source) with
   | Some(SourceFile(sourceFile)), _ ->
     sourceFile.declarations
     |> List.map(LanguageTools.Parser.Parse.toModuleDeclaration)
@@ -176,7 +176,7 @@ let unparsedNames(
 
 /// Where the expressions a script runs are, when <param source> is a script.
 let scriptExpressions(source: String): List<LanguageTools.Parser.Range> =
-  match LanguageTools.Parser.Parse.parseForSave(LanguageTools.Parser.FileKind.Script, source) with
+  match LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.Script, source) with
   | Some(SourceFile(file)), [] ->
     file.exprsToEval |> List.map(LanguageTools.WrittenTypes.Expr.range)
   | _ -> []
@@ -249,7 +249,7 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
     else
       LanguageTools.Parser.FileKind.Package
 
-  let (parsed, diagnostics) = LanguageTools.Parser.Parse.parseForSave(kind, source)
+  let (parsed, diagnostics) = LanguageTools.Parser.Parse.parse(kind, source)
   let scriptLines =
     if moduleCommand then
       scriptExpressions(source)
