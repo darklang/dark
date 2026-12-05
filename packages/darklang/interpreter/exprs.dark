@@ -1,6 +1,6 @@
 /// Expressions as text, each run by the F# interpreter and by this one, compared by
 /// <fn Print.repr>. Reads the store and runs the F# interpreter, so it runs only in a dark.
-module Darklang.Interpreter.Tests.Exprs
+module Darklang.Interpreter.Exprs
 
 /// What the F# interpreter gives for <param code>, or `error`.
 let fsharp(names: Dict<String, String>, code: String): String =
@@ -25,6 +25,24 @@ let dark(code: String): String =
 
     Harness.runCase(ctx, e)
   | Error(_) -> "error: did not parse"
+
+
+/// `main <expr>...`: what this interpreter gives for each expression, and what the F# one
+/// gives when that differs.
+let main(args: List<String>): Int64 =
+  Stdlib.List.iter(args, fun code ->
+    let ours = dark(code)
+    let theirs =
+      match LanguageTools.Parser.Parse.parsePTExpr(code) with
+      | Ok(e) -> fsharp(Stdlib.Dict.fromList(Load.items(Load.walk([ e ])).typeNames), code)
+      | Error(_) -> "error"
+
+    if theirs == ours || (theirs == "error" && Stdlib.String.startsWith(ours, "error")) then
+      Stdlib.printLine(ours)
+    else
+      Stdlib.printLine($"{ours}\n  F#: {theirs}"))
+
+  0
 
 
 /// The corpus for <param codes>: each expression with what the F# interpreter gives.
@@ -68,3 +86,9 @@ let unchecked(codes: List<String>): String =
 
   Stdlib.Json.serialize<Harness.Corpus>(
     Harness.Corpus { items = items, cases = cases, answers = [] })
+
+
+/// `corpusMain <expr>...`: <fn corpus>, printed, for the compiled harness.
+let corpusMain(args: List<String>): Int64 =
+  Stdlib.printLine(corpus(args))
+  0

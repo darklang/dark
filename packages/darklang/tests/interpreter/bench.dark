@@ -78,3 +78,28 @@ let main(args: List<String>): Int64 =
       0
     | Error(_) -> 2
   | _ -> 2
+
+
+/// One case per (workload, n): `run(workload, n)`, expected to give what it gives
+/// run directly here.
+let corpus(runs: List<(String * Int64)>): String =
+  let cases =
+    runs
+    |> Stdlib.List.filterMap(fun((name, n)) ->
+      Corpus.callOf(
+        "Darklang.Interpreter.Tests.Bench.run",
+        [ LanguageTools.ProgramTypes.Expr.EString(
+            0,
+            [ LanguageTools.ProgramTypes.StringSegment.StringText(name) ])
+
+          LanguageTools.ProgramTypes.Expr.EInt64(0, n) ])
+      |> Stdlib.Option.map(fun body ->
+        Harness.Case
+          { name = $"{name}({n})"
+            body = body
+            expected = $"{run(name, n)}"
+            expectedText = "" }))
+
+  let w = Load.walk(Stdlib.List.map(cases, fun c -> c.body))
+  Stdlib.Json.serialize<Harness.Corpus>(
+    Harness.Corpus { items = Load.items(w), cases = cases, answers = [] })
