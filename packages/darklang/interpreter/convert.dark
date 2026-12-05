@@ -82,8 +82,7 @@ let toRT(v: Dval): RTDval =
     | Ok(d) -> LanguageTools.RuntimeTypes.Dval.DDateTime(d)
     | Error(_) -> LanguageTools.RuntimeTypes.Dval.DString(Builtins.isoOfTicks(t))
   | DUuid(u) -> LanguageTools.RuntimeTypes.Dval.DUuid(u)
-  // the runtime types have no Bytes values: their text
-  | DBytes(_) -> LanguageTools.RuntimeTypes.Dval.DString(Print.repr(Dict {}, v))
+  | DBytes(b) -> LanguageTools.RuntimeTypes.Dval.DBytes(b)
   | DTuple(a, b, rest) ->
     LanguageTools.RuntimeTypes.Dval.DTuple(
       toRT(a),
