@@ -318,8 +318,11 @@ let resolveFnName
     match asTraitMethod with
     | Some nr -> nr
     | None ->
+      let kernelRefused =
+        PT.FQFnName.isKernelCall (NEList.last given)
+        && not (PT.FQFnName.mayCallKernel currentModule)
       resolveGenericName
-        (Some builtinFns)
+        (if kernelRefused then None else Some builtinFns)
         onMissing
         currentModule
         given

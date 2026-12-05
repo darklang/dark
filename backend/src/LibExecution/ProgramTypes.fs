@@ -181,6 +181,13 @@ module FQFnName =
 
   let fqPackage (h : string) : FQFnName = Package(Hash h)
 
+  /// `Builtin.syscallX` is a kernel call. Only `Darklang.Stdlib.Cli.Posix` and the modules
+  /// inside it call one; other code calls the Posix fns that wrap it.
+  let isKernelCall (name : string) : bool = name.StartsWith "syscall"
+
+  let mayCallKernel (modules : List<string>) : bool =
+    List.truncate 4 modules = [ "Darklang"; "Stdlib"; "Cli"; "Posix" ]
+
 
 // In ProgramTypes, names (FnNames, TypeNames, ValueNames) have already been
 // resolved. The user wrote them in WrittenTypes, and the WrittenTypesToProgramTypes

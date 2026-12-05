@@ -1655,6 +1655,67 @@ let tests =
             [ "Me.Probe.f"; "Me.Probe.g" ]
             "f is declared as a fn twice, and g as a fn and a val; h is declared once"
         | Error e -> failtest $"did not parse: {e}")
+      testCase "only Stdlib.Cli.Posix calls a kernel builtin" (fun _ ->
+        let builtins =
+          LibExecution.Builtin.make
+            []
+            [ Builtins.Cli.Libs.Posix.provider
+                "syscallClose"
+                1
+                Set.empty
+                (fun _ _ _ -> RTT.DUnit) ]
+        let ops (caller : string) =
+          $"""module {caller} =
+  let f(fd: BigInt): Int64 = Builtin.syscallClose(fd)
+  val v = Builtin.syscallClose(-1z)"""
+          |> LibParser.Package.parse
+            builtins
+            PT.PackageManager.empty
+            NR.OnMissing.Allow
+          |> Result.defaultWith (fun e -> failtest $"did not parse: {e}")
+          |> LibDB.HashStabilization.computeRealHashes
+        let inside = ops "Darklang.Stdlib.Cli.Posix.Inner"
+        Expect.isEmpty
+          (LibParser.Package.unresolvedCalls inside)
+          "a module inside it can"
+        Expect.equal
+          (LibDB.OpValidation.kernelCallViolation inside)
+          None
+          "and saves"
+        Expect.equal
+          (LibParser.Package.unresolvedCalls (ops "Me.Other"))
+          [ "Me.Other.v calls Builtin.syscallClose, which does not exist"
+            "Me.Other.f calls Builtin.syscallClose, which does not exist" ]
+          "another module cannot name it"
+        Expect.isSome
+          (LibDB.OpValidation.reservedOwnerViolation inside)
+          "nor can user code add its own fn inside it"
+        let movedTo (name : string) =
+          inside
+          |> List.choose (function
+            | PT.PackageOp.SetName(location, target, previous) when
+              location.name = name
+              ->
+              Some(
+                PT.PackageOp.SetName(
+                  { location with owner = "Me"; modules = [ "Other" ] },
+                  target,
+                  previous
+                )
+              )
+            | PT.PackageOp.SetName _ -> None
+            | op -> Some op)
+        Expect.equal
+          (LibDB.OpValidation.kernelCallViolation (movedTo "f"))
+          (Some
+            "Me.Other.f calls Builtin.syscallClose, a kernel call; call the fns in Darklang.Stdlib.Cli.Posix that wrap it")
+          "nor save a fn that calls it"
+        Expect.equal
+          (LibDB.OpValidation.kernelCallViolation (movedTo "v"))
+          (Some
+            "Me.Other.v calls Builtin.syscallClose, a kernel call; call the fns in Darklang.Stdlib.Cli.Posix that wrap it")
+          "or a val")
+
       testTask "a reload refuses package code that calls a missing fn" {
         let! (code, output) =
           reloadOf
