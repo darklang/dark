@@ -66,9 +66,6 @@ let fns () : List<BuiltInFn> =
       description = "The file path of this instance's own package store (data.db)."
       fn =
         (function
-        // `LibDB.Sqlite.currentDbPath`, not `Config.dbPath`: the two differ under a test that
-        // repointed the store, and Dark's SQL has to reach the same file as the F# it is
-        // interleaved with.
         | _, _, _, [| DUnit |] -> (DString LibDB.Sqlite.currentDbPath)
         | _ -> incorrectArgs ())
       previewable = Impure

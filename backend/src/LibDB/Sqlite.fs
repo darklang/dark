@@ -49,19 +49,12 @@ let openConnection (connectionString : string) : SqliteConnection =
     neverCheckpoint conn
   conn
 
-/// The store this process is actually reading and writing, which is `LibConfig.Config.dbPath` except
-/// under a test that repointed it.
-///
-/// Held beside `connString` rather than parsed back out of it, and it is what `Builtin.localDbPath`
-/// answers, so a test that repoints the store with `useStoreForTesting` sees the same path from Dark
-/// as the F# connection uses.
-let mutable currentDbPath = LibConfig.Config.dbPath
+/// The store this process reads and writes, for its whole life. A test that needs another store
+/// runs against an instance of its own (`Tests.CliInstance`).
+let currentDbPath = LibConfig.Config.dbPath
 
-// `mutable` only so tests can repoint LibDB at a fresh store (see `Sql.useStoreForTesting`). Production
-// never rebinds it. Both the Fumble `connect` AND the raw-ADO fold path (`applyOps` opens `new
-// SqliteConnection connString`) read this, so a test swap redirects ALL of LibDB -- inserts, reads, and
-// the fold -- at the instance store.
-let mutable connString = defaultConnString
+/// What both the Fumble `connect` and the raw-ADO fold path (`applyOps`) open.
+let connString = defaultConnString
 
 /// this process's writers to a store queue here, not in SQLite. SQLite's waiters poll (busy handler
 /// up to 100 ms apart, Microsoft.Data.Sqlite's retry 150 ms) and a newcomer tries at once, so under
@@ -77,18 +70,18 @@ module WriteGate =
 /// The test runner's copy of the live store. Every other whole-store copy (backups, snapshots, the
 /// upgrade path's) is `StoreBackups`.
 module Backup =
-  /// Create a database file for tests from the live store: a test run's shared snapshot, or a
-  /// nested test worker's own store. It holds every table's rows but the traces', read in one
-  /// transaction, so it is about the size of the code however large the store has grown: the
-  /// traces and the free pages they leave stay behind. The live store is only read.
-  let toTestBaseline (target : string) : Result<unit, string> =
+  /// Create a database file for tests from the store at <param source>: a test run's shared
+  /// snapshot, or a nested test worker's own store. It holds every table's rows but the traces',
+  /// read in one transaction, so it is about the size of the code however large the store has
+  /// grown: the traces and the free pages they leave stay behind. The source is only read.
+  let toTestBaseline (source : string) (target : string) : Result<unit, string> =
     try
       use connection =
         new SqliteConnection(
           $"Data Source={target};Mode=ReadWriteCreate;Pooling=false"
         )
       connection.Open()
-      // the live store, attached below, may be a layer
+      // the source, attached below, may be a layer
       neverCheckpoint connection
       let command (sql : string) =
         let command = connection.CreateCommand()
@@ -100,8 +93,7 @@ module Backup =
       run "PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF"
       do
         use attach = command "ATTACH @path AS live"
-        attach.Parameters.AddWithValue("@path", currentDbPath)
-        |> ignore<SqliteParameter>
+        attach.Parameters.AddWithValue("@path", source) |> ignore<SqliteParameter>
         attach.ExecuteNonQuery() |> ignore<int>
       run "BEGIN"
       let tables, indexes =
@@ -215,9 +207,7 @@ module Sql =
   let private layered = lazy (isLayer LibConfig.Config.dbPath)
   let private layerGate = obj ()
 
-  // `mutable` only so tests can repoint LibDB at a fresh store (see `useStoreForTesting`). Production
-  // never rebinds it: it stays the default `connString` store for the process's life.
-  let mutable connect = connectTo currentDbPath
+  let connect = connectTo currentDbPath
 
   /// A connection to the store that is opened once and never closed.
   ///
@@ -248,27 +238,6 @@ module Sql =
     |> Sql.executeNonQuery
     |> ignore<Result<int, exn>>
     heldOpen.Force() |> ignore<SqliteConnection>
-
-  /// TEST-ONLY: repoint every LibDB reader and writer, and `Builtin.localDbPath` with them, at the
-  /// store file at <param path> (created if missing). That is what lets a test run true multi-instance
-  /// scenarios: each "instance" is its own store, and you switch the active one by calling this.
-  /// `resetStoreForTesting` restores the default. NOT parallel-safe, since it mutates process-global
-  /// state, so callers must be `testSequenced` and must restore the default when done.
-  ///
-  /// The caller must invalidate the caches after this (`LibDB.Caching.invalidateAll`), which cannot
-  /// happen here because `Caching` compiles after this module. The package managers, one per
-  /// branch, memoize by content hash and branch id, and those are IDENTICAL across two copies of one
-  /// store, so a read after the swap otherwise answers with the other instance's rows.
-  let useStoreForTesting (path : string) : unit =
-    connString <- connStringFor path
-    currentDbPath <- path
-    connect <- connectTo path
-
-  /// TEST-ONLY: restore the default store after `useStoreForTesting`.
-  let resetStoreForTesting () : unit =
-    connString <- defaultConnString
-    currentDbPath <- LibConfig.Config.dbPath
-    connect <- connectTo currentDbPath
 
   /// Count and time every SQL statement this process runs. Each path counts under a `sql.` name
   /// of its own; together they are every statement (`scripts/perf/_ui.py` sums them).

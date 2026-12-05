@@ -1810,7 +1810,9 @@ let private runIsolated
       task {
         let! outcome =
           LibDB.TestProcess.run
-            (LibDB.TestProcess.Own LibDB.Sqlite.Backup.toTestBaseline)
+            (LibDB.TestProcess.Own(
+              LibDB.Sqlite.Backup.toTestBaseline LibDB.Sqlite.currentDbPath
+            ))
             state
             vm
             access
