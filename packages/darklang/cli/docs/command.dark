@@ -397,7 +397,7 @@ let nearHint(topics: List<Topics.DocTopic>, names: List<String>): String =
 
 let execute(state: AppState, args: List<String>): AppState =
   match args with
-  | [] ->
+  | [] | ["list"] ->
     Stdlib.printLine(Topics.formatTopicList())
     state
   | [topicName, ...rest] ->

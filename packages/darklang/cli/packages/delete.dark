@@ -109,6 +109,10 @@ let execute(state: AppState, args: List<String>): AppState =
     | Some(_), None ->
       printErr($"Missing target after '{first}'.")
       failed(state)
+    | None, Some(second) when Stdlib.String.contains(first, ".") ->
+      printErr("`dark delete` takes one name at a time.")
+      printHint($"`dark delete {first}`, then `dark delete {second}`.")
+      failed(state)
     | None, Some(_) ->
       printErr($"'{first}' is not a valid item kind. See `dark help delete`.")
       failed(state)
