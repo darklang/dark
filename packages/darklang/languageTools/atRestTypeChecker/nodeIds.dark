@@ -32,7 +32,7 @@ let patNodes(xs: List<ProgramTypes.MatchPattern>): List<Node> =
 /// Return the node's ID if it is used to identify an inferred type, plus the
 /// child nodes to visit next. Ignore IDs that do not serve this purpose, such as
 /// literal IDs. Solve separately checks the IDs used to identify named let bindings.
-let children(node: Node): (Option<Int64> * List<Node>) =
+let children(node: Node): (Option<UInt64> * List<Node>) =
   // Keep cases that bind variables in separate match arms. Grouping those cases
   // can make the compiler associate a bound name with the wrong value.
   match node with
@@ -161,7 +161,7 @@ let children(node: Node): (Option<Int64> * List<Node>) =
 /// Return the first inference ID encountered twice, or None if all are unique.
 /// Keep the nodes still to visit in a list, so a deeply nested syntax tree does
 /// not require equally deep nesting on the .NET call stack.
-let findDuplicate(pending: List<Node>, seen: Dict<Int64, Bool>): Option<Int64> =
+let findDuplicate(pending: List<Node>, seen: Dict<UInt64, Bool>): Option<UInt64> =
   match pending with
   | [] -> None
   | [node, ...rest] ->
@@ -275,7 +275,7 @@ let pushPats(xs: List<ProgramTypes.MatchPattern>, next: List<Node>): List<Node> 
 /// `children`, arm for arm, without the `(id, children)` pair, the `Some`, the mapped child list
 /// and the append that copied it, each made once per node and read once. Order within a level
 /// does not matter to either use: the depth is per level and the ids are compared as a set.
-let visit(node: Node, ids: List<Int64>, next: List<Node>): (List<Int64> * List<Node>) =
+let visit(node: Node, ids: List<UInt64>, next: List<Node>): (List<UInt64> * List<Node>) =
   // Keep cases that bind variables in separate match arms, as `children` does.
   match node with
   | Expression(e) ->
@@ -475,8 +475,8 @@ let levelsAndIds(
   limit: Int64,
   depth: Int64,
   level: List<Node>,
-  ids: List<Int64>)
-  : (Bool * List<Int64>) =
+  ids: List<UInt64>)
+  : (Bool * List<UInt64>) =
   if Stdlib.List.isEmpty(level) then
     (false, ids)
   else if depth > limit then
@@ -490,7 +490,7 @@ let levelsAndIds(
 
 /// Whether any id appears twice in <param ids>: the native `unique` drops repeats, so a repeat
 /// shows as a shorter list.
-let hasRepeat(ids: List<Int64>): Bool =
+let hasRepeat(ids: List<UInt64>): Bool =
   Stdlib.List.length(Stdlib.List.unique(ids)) != Stdlib.List.length(ids)
 
 

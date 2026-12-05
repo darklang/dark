@@ -16,7 +16,7 @@ module PostfixUnwrap =
       [ inner ])
 
 
-  let unwrapArg(id: Int64): LanguageTools.ProgramTypes.Expr =
+  let unwrapArg(id: UInt64): LanguageTools.ProgramTypes.Expr =
     LanguageTools.ProgramTypes.Expr.EUnwrap(id, arg(id + 1))
 
 

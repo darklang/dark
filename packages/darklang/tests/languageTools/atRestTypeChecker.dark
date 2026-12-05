@@ -287,22 +287,22 @@ let valueNamed(
     { hash = hash(name), body = body, description = "", typ = None }
 
 
-let useValue(id: Int64, name: String): LanguageTools.ProgramTypes.Expr =
+let useValue(id: UInt64, name: String): LanguageTools.ProgramTypes.Expr =
   LanguageTools.ProgramTypes.Expr.EValue(
     id,
     resolved(
       LanguageTools.ProgramTypes.FQValueName.FQValueName.Package(hash(name))))
 
 
-let arg(id: Int64): LanguageTools.ProgramTypes.Expr =
+let arg(id: UInt64): LanguageTools.ProgramTypes.Expr =
   LanguageTools.ProgramTypes.Expr.EArg(id, 0)
 
 
-let unitExpr(id: Int64): LanguageTools.ProgramTypes.Expr =
+let unitExpr(id: UInt64): LanguageTools.ProgramTypes.Expr =
   LanguageTools.ProgramTypes.Expr.EUnit(id)
 
 
-let intExpr(id: Int64, n: Int64): LanguageTools.ProgramTypes.Expr =
+let intExpr(id: UInt64, n: Int64): LanguageTools.ProgramTypes.Expr =
   LanguageTools.ProgramTypes.Expr.EInt64(id, n)
 
 
@@ -333,4 +333,6 @@ let nestedTupleType(depth: Int64): LanguageTools.ProgramTypes.TypeReference =
 
 let nestedListExpr(depth: Int64): LanguageTools.ProgramTypes.Expr =
   Stdlib.List.fold(Stdlib.List.range(1, depth), intExpr(1, 0), fun(e, i) ->
-    LanguageTools.ProgramTypes.Expr.EList(i + 1, [ e ]))
+    LanguageTools.ProgramTypes.Expr.EList(
+      Stdlib.Option.withDefault(Stdlib.Int64.toUInt64(i + 1), 0),
+      [ e ]))

@@ -494,12 +494,12 @@ module LetPattern =
     ensureSufficientExecutionStack ()
     let (caseName, fields) =
       match p with
-      | PT.LPVariable(id, name) -> "LPVariable", [ DInt64(int64 id); DString name ]
-      | PT.LPWildcard id -> "LPWildcard", [ DInt64(int64 id) ]
-      | PT.LPUnit id -> "LPUnit", [ DInt64(int64 id) ]
+      | PT.LPVariable(id, name) -> "LPVariable", [ DUInt64 id; DString name ]
+      | PT.LPWildcard id -> "LPWildcard", [ DUInt64 id ]
+      | PT.LPUnit id -> "LPUnit", [ DUInt64 id ]
       | PT.LPTuple(id, first, second, theRest) ->
         "LPTuple",
-        [ DInt64(int64 id)
+        [ DUInt64 id
           toDT first
           toDT second
           DList(VT.known (knownType ()), Items(List.map toDT theRest)) ]
@@ -510,16 +510,16 @@ module LetPattern =
   let rec fromDT (d : Dval) : PT.LetPattern =
     ensureSufficientExecutionStack ()
     match d with
-    | DEnum(_, _, [], "LPVariable", [ DInt64 id; DString name ]) ->
-      PT.LPVariable(uint64 id, name)
-    | DEnum(_, _, [], "LPWildcard", [ DInt64 id ]) -> PT.LPWildcard(uint64 id)
-    | DEnum(_, _, [], "LPUnit", [ DInt64 id ]) -> PT.LPUnit(uint64 id)
+    | DEnum(_, _, [], "LPVariable", [ DUInt64 id; DString name ]) ->
+      PT.LPVariable(id, name)
+    | DEnum(_, _, [], "LPWildcard", [ DUInt64 id ]) -> PT.LPWildcard(id)
+    | DEnum(_, _, [], "LPUnit", [ DUInt64 id ]) -> PT.LPUnit(id)
     | DEnum(_,
             _,
             [],
             "LPTuple",
-            [ DInt64 id; first; second; DList(_vtTODO, Items(theRest)) ]) ->
-      PT.LPTuple(uint64 id, fromDT first, fromDT second, List.map fromDT theRest)
+            [ DUInt64 id; first; second; DList(_vtTODO, Items(theRest)) ]) ->
+      PT.LPTuple(id, fromDT first, fromDT second, List.map fromDT theRest)
     | _ -> Exception.raiseInternal "Invalid LetPattern" []
 
 
@@ -532,68 +532,64 @@ module MatchPattern =
     ensureSufficientExecutionStack ()
     let (caseName, fields) =
       match p with
-      | PT.MPVariable(id, name) -> "MPVariable", [ DInt64(int64 id); DString name ]
+      | PT.MPVariable(id, name) -> "MPVariable", [ DUInt64 id; DString name ]
 
-      | PT.MPUnit id -> "MPUnit", [ DInt64(int64 id) ]
-      | PT.MPBool(id, b) -> "MPBool", [ DInt64(int64 id); DBool b ]
-      | PT.MPInt64(id, i) -> "MPInt64", [ DInt64(int64 id); DInt64 i ]
-      | PT.MPInt64Suffixed(id, i) ->
-        "MPInt64Suffixed", [ DInt64(int64 id); DInt64 i ]
-      | PT.MPUInt64(id, i) -> "MPUInt64", [ DInt64(int64 id); DUInt64 i ]
-      | PT.MPInt8(id, i) -> "MPInt8", [ DInt64(int64 id); DInt8 i ]
-      | PT.MPUInt8(id, i) -> "MPUInt8", [ DInt64(int64 id); DUInt8 i ]
-      | PT.MPInt16(id, i) -> "MPInt16", [ DInt64(int64 id); DInt16 i ]
-      | PT.MPUInt16(id, i) -> "MPUInt16", [ DInt64(int64 id); DUInt16 i ]
-      | PT.MPInt32(id, i) -> "MPInt32", [ DInt64(int64 id); DInt32 i ]
-      | PT.MPUInt32(id, i) -> "MPUInt32", [ DInt64(int64 id); DUInt32 i ]
-      | PT.MPInt128(id, i) -> "MPInt128", [ DInt64(int64 id); DInt128 i ]
-      | PT.MPUInt128(id, i) -> "MPUInt128", [ DInt64(int64 id); DUInt128 i ]
-      | PT.MPBigInt(id, i) -> "MPBigInt", [ DInt64(int64 id); Dval.bigInt i ]
+      | PT.MPUnit id -> "MPUnit", [ DUInt64 id ]
+      | PT.MPBool(id, b) -> "MPBool", [ DUInt64 id; DBool b ]
+      | PT.MPInt64(id, i) -> "MPInt64", [ DUInt64 id; DInt64 i ]
+      | PT.MPInt64Suffixed(id, i) -> "MPInt64Suffixed", [ DUInt64 id; DInt64 i ]
+      | PT.MPUInt64(id, i) -> "MPUInt64", [ DUInt64 id; DUInt64 i ]
+      | PT.MPInt8(id, i) -> "MPInt8", [ DUInt64 id; DInt8 i ]
+      | PT.MPUInt8(id, i) -> "MPUInt8", [ DUInt64 id; DUInt8 i ]
+      | PT.MPInt16(id, i) -> "MPInt16", [ DUInt64 id; DInt16 i ]
+      | PT.MPUInt16(id, i) -> "MPUInt16", [ DUInt64 id; DUInt16 i ]
+      | PT.MPInt32(id, i) -> "MPInt32", [ DUInt64 id; DInt32 i ]
+      | PT.MPUInt32(id, i) -> "MPUInt32", [ DUInt64 id; DUInt32 i ]
+      | PT.MPInt128(id, i) -> "MPInt128", [ DUInt64 id; DInt128 i ]
+      | PT.MPUInt128(id, i) -> "MPUInt128", [ DUInt64 id; DUInt128 i ]
+      | PT.MPBigInt(id, i) -> "MPBigInt", [ DUInt64 id; Dval.bigInt i ]
       | PT.MPFloat64(id, sign, whole, remainder) ->
 
-        "MPFloat64",
-        [ DInt64(int64 id); Sign.toDT sign; DString whole; DString remainder ]
+        "MPFloat64", [ DUInt64 id; Sign.toDT sign; DString whole; DString remainder ]
       | PT.MPFloat64Suffixed(id, sign, whole, remainder) ->
         "MPFloat64Suffixed",
-        [ DInt64(int64 id); Sign.toDT sign; DString whole; DString remainder ]
+        [ DUInt64 id; Sign.toDT sign; DString whole; DString remainder ]
       | PT.MPFloat32(id, sign, whole, remainder) ->
-        "MPFloat32",
-        [ DInt64(int64 id); Sign.toDT sign; DString whole; DString remainder ]
-      | PT.MPDecimal(id, d) -> "MPDecimal", [ DInt64(int64 id); DDecimal d ]
-      | PT.MPChar(id, c) -> "MPChar", [ DInt64(int64 id); DString c ]
-      | PT.MPString(id, s) -> "MPString", [ DInt64(int64 id); DString s ]
+        "MPFloat32", [ DUInt64 id; Sign.toDT sign; DString whole; DString remainder ]
+      | PT.MPDecimal(id, d) -> "MPDecimal", [ DUInt64 id; DDecimal d ]
+      | PT.MPChar(id, c) -> "MPChar", [ DUInt64 id; DString c ]
+      | PT.MPString(id, s) -> "MPString", [ DUInt64 id; DString s ]
 
       | PT.MPList(id, inner) ->
         "MPList",
-        [ DInt64(int64 id)
-          DList(VT.known (knownType ()), Items(List.map toDT inner)) ]
+        [ DUInt64 id; DList(VT.known (knownType ()), Items(List.map toDT inner)) ]
       | PT.MPListCons(id, head, tail) ->
-        "MPListCons", [ DInt64(int64 id); toDT head; toDT tail ]
+        "MPListCons", [ DUInt64 id; toDT head; toDT tail ]
       | PT.MPTuple(id, first, second, theRest) ->
         "MPTuple",
-        [ DInt64(int64 id)
+        [ DUInt64 id
           toDT first
           toDT second
           DList(VT.known (knownType ()), Items(List.map toDT theRest)) ]
       | PT.MPEnum(id, caseName, fieldPats) ->
         "MPEnum",
-        [ DInt64(int64 id)
+        [ DUInt64 id
           DString caseName
           DList(VT.known (knownType ()), Items(List.map toDT fieldPats)) ]
 
       | PT.MPOr(id, patterns) ->
         let patterns = patterns |> NEList.toList |> List.map toDT
-        "MPOr", [ DInt64(int64 id); DList(VT.known (knownType ()), Items(patterns)) ]
+        "MPOr", [ DUInt64 id; DList(VT.known (knownType ()), Items(patterns)) ]
 
       | PT.MPAs(id, pattern, name) ->
-        "MPAs", [ DInt64(int64 id); toDT pattern; DString name ]
+        "MPAs", [ DUInt64 id; toDT pattern; DString name ]
 
       | PT.MPRecord(id, fields) ->
         let fields =
           fields
           |> List.map (fun (name, pattern) -> DTuple(DString name, toDT pattern, []))
         "MPRecord",
-        [ DInt64(int64 id)
+        [ DUInt64 id
           DList(VT.tuple VT.string (VT.known (knownType ())) [], Items(fields)) ]
 
     DEnum(typeName (), typeName (), [], caseName, fields)
@@ -601,91 +597,84 @@ module MatchPattern =
   let rec fromDT (d : Dval) : PT.MatchPattern =
     ensureSufficientExecutionStack ()
     match d with
-    | DEnum(_, _, [], "MPVariable", [ DInt64 id; DString name ]) ->
-      PT.MPVariable(uint64 id, name)
+    | DEnum(_, _, [], "MPVariable", [ DUInt64 id; DString name ]) ->
+      PT.MPVariable(id, name)
 
-    | DEnum(_, _, [], "MPUnit", [ DInt64 id ]) -> PT.MPUnit(uint64 id)
-    | DEnum(_, _, [], "MPBool", [ DInt64 id; DBool b ]) -> PT.MPBool(uint64 id, b)
-    | DEnum(_, _, [], "MPInt64", [ DInt64 id; DInt64 i ]) -> PT.MPInt64(uint64 id, i)
-    | DEnum(_, _, [], "MPInt64Suffixed", [ DInt64 id; DInt64 i ]) ->
-      PT.MPInt64Suffixed(uint64 id, i)
-    | DEnum(_, _, [], "MPUInt64", [ DInt64 id; DUInt64 i ]) ->
-      PT.MPUInt64(uint64 id, i)
-    | DEnum(_, _, [], "MPInt8", [ DInt64 id; DInt8 i ]) -> PT.MPInt8(uint64 id, i)
-    | DEnum(_, _, [], "MPUInt8", [ DInt64 id; DUInt8 i ]) -> PT.MPUInt8(uint64 id, i)
-    | DEnum(_, _, [], "MPInt16", [ DInt64 id; DInt16 i ]) -> PT.MPInt16(uint64 id, i)
-    | DEnum(_, _, [], "MPUInt16", [ DInt64 id; DUInt16 i ]) ->
-      PT.MPUInt16(uint64 id, i)
-    | DEnum(_, _, [], "MPInt32", [ DInt64 id; DInt32 i ]) -> PT.MPInt32(uint64 id, i)
-    | DEnum(_, _, [], "MPUInt32", [ DInt64 id; DUInt32 i ]) ->
-      PT.MPUInt32(uint64 id, i)
-    | DEnum(_, _, [], "MPInt128", [ DInt64 id; DInt128 i ]) ->
-      PT.MPInt128(uint64 id, i)
-    | DEnum(_, _, [], "MPUInt128", [ DInt64 id; DUInt128 i ]) ->
-      PT.MPUInt128(uint64 id, i)
-    | DEnum(_, _, [], "MPBigInt", [ DInt64 id; (DBigInt _) as intVal ]) ->
-      PT.MPBigInt(uint64 id, Dval.asBigInt intVal)
+    | DEnum(_, _, [], "MPUnit", [ DUInt64 id ]) -> PT.MPUnit(id)
+    | DEnum(_, _, [], "MPBool", [ DUInt64 id; DBool b ]) -> PT.MPBool(id, b)
+    | DEnum(_, _, [], "MPInt64", [ DUInt64 id; DInt64 i ]) -> PT.MPInt64(id, i)
+    | DEnum(_, _, [], "MPInt64Suffixed", [ DUInt64 id; DInt64 i ]) ->
+      PT.MPInt64Suffixed(id, i)
+    | DEnum(_, _, [], "MPUInt64", [ DUInt64 id; DUInt64 i ]) -> PT.MPUInt64(id, i)
+    | DEnum(_, _, [], "MPInt8", [ DUInt64 id; DInt8 i ]) -> PT.MPInt8(id, i)
+    | DEnum(_, _, [], "MPUInt8", [ DUInt64 id; DUInt8 i ]) -> PT.MPUInt8(id, i)
+    | DEnum(_, _, [], "MPInt16", [ DUInt64 id; DInt16 i ]) -> PT.MPInt16(id, i)
+    | DEnum(_, _, [], "MPUInt16", [ DUInt64 id; DUInt16 i ]) -> PT.MPUInt16(id, i)
+    | DEnum(_, _, [], "MPInt32", [ DUInt64 id; DInt32 i ]) -> PT.MPInt32(id, i)
+    | DEnum(_, _, [], "MPUInt32", [ DUInt64 id; DUInt32 i ]) -> PT.MPUInt32(id, i)
+    | DEnum(_, _, [], "MPInt128", [ DUInt64 id; DInt128 i ]) -> PT.MPInt128(id, i)
+    | DEnum(_, _, [], "MPUInt128", [ DUInt64 id; DUInt128 i ]) -> PT.MPUInt128(id, i)
+    | DEnum(_, _, [], "MPBigInt", [ DUInt64 id; (DBigInt _) as intVal ]) ->
+      PT.MPBigInt(id, Dval.asBigInt intVal)
     | DEnum(_,
             _,
             [],
             "MPFloat64",
-            [ DInt64 id; sign; DString whole; DString remainder ]) ->
-      PT.MPFloat64(uint64 id, Sign.fromDT sign, whole, remainder)
+            [ DUInt64 id; sign; DString whole; DString remainder ]) ->
+      PT.MPFloat64(id, Sign.fromDT sign, whole, remainder)
     | DEnum(_,
             _,
             [],
             "MPFloat64Suffixed",
-            [ DInt64 id; sign; DString whole; DString remainder ]) ->
-      PT.MPFloat64Suffixed(uint64 id, Sign.fromDT sign, whole, remainder)
+            [ DUInt64 id; sign; DString whole; DString remainder ]) ->
+      PT.MPFloat64Suffixed(id, Sign.fromDT sign, whole, remainder)
     | DEnum(_,
             _,
             [],
             "MPFloat32",
-            [ DInt64 id; sign; DString whole; DString remainder ]) ->
-      PT.MPFloat32(uint64 id, Sign.fromDT sign, whole, remainder)
-    | DEnum(_, _, [], "MPDecimal", [ DInt64 id; DDecimal d ]) ->
-      PT.MPDecimal(uint64 id, d)
-    | DEnum(_, _, [], "MPChar", [ DInt64 id; DString c ]) -> PT.MPChar(uint64 id, c)
-    | DEnum(_, _, [], "MPString", [ DInt64 id; DString s ]) ->
-      PT.MPString(uint64 id, s)
+            [ DUInt64 id; sign; DString whole; DString remainder ]) ->
+      PT.MPFloat32(id, Sign.fromDT sign, whole, remainder)
+    | DEnum(_, _, [], "MPDecimal", [ DUInt64 id; DDecimal d ]) -> PT.MPDecimal(id, d)
+    | DEnum(_, _, [], "MPChar", [ DUInt64 id; DString c ]) -> PT.MPChar(id, c)
+    | DEnum(_, _, [], "MPString", [ DUInt64 id; DString s ]) -> PT.MPString(id, s)
 
-    | DEnum(_, _, [], "MPList", [ DInt64 id; DList(_vtTODO, Items(inner)) ]) ->
-      PT.MPList(uint64 id, List.map fromDT inner)
-    | DEnum(_, _, [], "MPListCons", [ DInt64 id; head; tail ]) ->
-      PT.MPListCons(uint64 id, fromDT head, fromDT tail)
+    | DEnum(_, _, [], "MPList", [ DUInt64 id; DList(_vtTODO, Items(inner)) ]) ->
+      PT.MPList(id, List.map fromDT inner)
+    | DEnum(_, _, [], "MPListCons", [ DUInt64 id; head; tail ]) ->
+      PT.MPListCons(id, fromDT head, fromDT tail)
     | DEnum(_,
             _,
             [],
             "MPTuple",
-            [ DInt64 id; first; second; DList(_vtTODO, Items(theRest)) ]) ->
-      PT.MPTuple(uint64 id, fromDT first, fromDT second, List.map fromDT theRest)
+            [ DUInt64 id; first; second; DList(_vtTODO, Items(theRest)) ]) ->
+      PT.MPTuple(id, fromDT first, fromDT second, List.map fromDT theRest)
     | DEnum(_,
             _,
             [],
             "MPEnum",
-            [ DInt64 id; DString caseName; DList(_vtTODO, Items(fieldPats)) ]) ->
-      PT.MPEnum(uint64 id, caseName, List.map fromDT fieldPats)
+            [ DUInt64 id; DString caseName; DList(_vtTODO, Items(fieldPats)) ]) ->
+      PT.MPEnum(id, caseName, List.map fromDT fieldPats)
 
-    | DEnum(_, _, [], "MPOr", [ DInt64 id; DList(_vtTODO, Items(patterns)) ]) ->
+    | DEnum(_, _, [], "MPOr", [ DUInt64 id; DList(_vtTODO, Items(patterns)) ]) ->
       let patterns =
         patterns
         |> List.map fromDT
         |> NEList.ofListUnsafe
           "PT2DT.MatchPattern.fromDT expected at least one pattern in MPOr"
           []
-      PT.MPOr(uint64 id, patterns)
+      PT.MPOr(id, patterns)
 
-    | DEnum(_, _, [], "MPAs", [ DInt64 id; pattern; DString name ]) ->
-      PT.MPAs(uint64 id, fromDT pattern, name)
+    | DEnum(_, _, [], "MPAs", [ DUInt64 id; pattern; DString name ]) ->
+      PT.MPAs(id, fromDT pattern, name)
 
-    | DEnum(_, _, [], "MPRecord", [ DInt64 id; DList(_vtTODO, Items(fields)) ]) ->
+    | DEnum(_, _, [], "MPRecord", [ DUInt64 id; DList(_vtTODO, Items(fields)) ]) ->
       let fields =
         fields
         |> List.map (fun field ->
           match field with
           | DTuple(DString name, pattern, []) -> (name, fromDT pattern)
           | _ -> Exception.raiseInternal "Invalid MPRecord field" [])
-      PT.MPRecord(uint64 id, fields)
+      PT.MPRecord(id, fields)
 
     | _ -> Exception.raiseInternal "Invalid MatchPattern" []
 
@@ -825,7 +814,7 @@ module PipeExpr =
       match s with
       | PT.EPipeVariable(id, varName, exprs) ->
         "EPipeVariable",
-        [ DInt64(int64 id)
+        [ DUInt64 id
           DString varName
           DList(VT.known exprKT, Items(List.map exprToDT exprs)) ]
 
@@ -835,18 +824,18 @@ module PipeExpr =
           |> NEList.toList
           |> List.map LetPattern.toDT
           |> Dval.list (LetPattern.knownType ())
-        "EPipeLambda", [ DInt64(int64 id); variables; exprToDT body ]
+        "EPipeLambda", [ DUInt64 id; variables; exprToDT body ]
 
       | PT.EPipeInfix(id, infix, expr, implFn) ->
         "EPipeInfix",
-        [ DInt64(int64 id)
+        [ DUInt64 id
           Infix.toDT infix
           exprToDT expr
           FQFnName.ImplChoice.toDT implFn ]
 
       | PT.EPipeFnCall(id, fnName, typeArgs, args, boundImpls) ->
         "EPipeFnCall",
-        [ DInt64(int64 id)
+        [ DUInt64 id
           NameResolution.toDT (FQFnName.knownType ()) FQFnName.toDT fnName
           DList(
             VT.known (TypeReference.knownType ()),
@@ -860,7 +849,7 @@ module PipeExpr =
 
       | PT.EPipeEnum(id, typeName, caseName, fields) ->
         "EPipeEnum",
-        [ DInt64(int64 id)
+        [ DUInt64 id
           NameResolution.toDT (FQTypeName.knownType ()) FQTypeName.toDT typeName
           DString caseName
           DList(VT.known exprKT, Items(List.map exprToDT fields)) ]
@@ -874,10 +863,10 @@ module PipeExpr =
             _,
             [],
             "EPipeVariable",
-            [ DInt64 id; DString varName; DList(_vtTODO, Items(args)) ]) ->
-      PT.EPipeVariable(uint64 id, varName, args |> List.map exprFromDT)
+            [ DUInt64 id; DString varName; DList(_vtTODO, Items(args)) ]) ->
+      PT.EPipeVariable(id, varName, args |> List.map exprFromDT)
 
-    | DEnum(_, _, [], "EPipeLambda", [ DInt64 id; variables; body ]) ->
+    | DEnum(_, _, [], "EPipeLambda", [ DUInt64 id; variables; body ]) ->
       let variables =
         match variables with
         | DList(_vtTODO, Items(pats)) ->
@@ -888,11 +877,11 @@ module PipeExpr =
             []
         | _ -> Exception.raiseInternal "Invalid variables" []
 
-      PT.EPipeLambda(uint64 id, variables, exprFromDT body)
+      PT.EPipeLambda(id, variables, exprFromDT body)
 
-    | DEnum(_, _, [], "EPipeInfix", [ DInt64 id; infix; expr; implFn ]) ->
+    | DEnum(_, _, [], "EPipeInfix", [ DUInt64 id; infix; expr; implFn ]) ->
       PT.EPipeInfix(
-        uint64 id,
+        id,
         Infix.fromDT infix,
         exprFromDT expr,
         FQFnName.ImplChoice.fromDT implFn
@@ -902,13 +891,13 @@ module PipeExpr =
             _,
             [],
             "EPipeFnCall",
-            [ DInt64 id
+            [ DUInt64 id
               fnName
               DList(_vtTODO1, Items(typeArgs))
               DList(_vtTODO2, Items(args))
               DList(_, Items(boundImpls)) ]) ->
       PT.EPipeFnCall(
-        uint64 id,
+        id,
         NameResolution.fromDT FQFnName.fromDT fnName,
         List.map TypeReference.fromDT typeArgs,
         List.map exprFromDT args,
@@ -919,9 +908,9 @@ module PipeExpr =
             _,
             [],
             "EPipeEnum",
-            [ DInt64 id; typeName; DString caseName; DList(_vtTODO, Items(fields)) ]) ->
+            [ DUInt64 id; typeName; DString caseName; DList(_vtTODO, Items(fields)) ]) ->
       PT.EPipeEnum(
-        uint64 id,
+        id,
         NameResolution.fromDT FQTypeName.fromDT typeName,
         caseName,
         List.map exprFromDT fields
@@ -938,37 +927,35 @@ module Expr =
     ensureSufficientExecutionStack ()
     let (caseName, fields) =
       match e with
-      | PT.EUnit id -> "EUnit", [ DInt64(int64 id) ]
+      | PT.EUnit id -> "EUnit", [ DUInt64 id ]
 
       // simple data
-      | PT.EBool(id, b) -> "EBool", [ DInt64(int64 id); DBool b ]
-      | PT.EInt64(id, i) -> "EInt64", [ DInt64(int64 id); DInt64 i ]
-      | PT.EInt64Suffixed(id, i) -> "EInt64Suffixed", [ DInt64(int64 id); DInt64 i ]
-      | PT.EUInt64(id, i) -> "EUInt64", [ DInt64(int64 id); DUInt64 i ]
-      | PT.EInt8(id, i) -> "EInt8", [ DInt64(int64 id); DInt8 i ]
-      | PT.EUInt8(id, i) -> "EUInt8", [ DInt64(int64 id); DUInt8 i ]
-      | PT.EInt16(id, i) -> "EInt16", [ DInt64(int64 id); DInt16 i ]
-      | PT.EUInt16(id, i) -> "EUInt16", [ DInt64(int64 id); DUInt16 i ]
-      | PT.EInt32(id, i) -> "EInt32", [ DInt64(int64 id); DInt32 i ]
-      | PT.EUInt32(id, i) -> "EUInt32", [ DInt64(int64 id); DUInt32 i ]
-      | PT.EInt128(id, i) -> "EInt128", [ DInt64(int64 id); DInt128 i ]
-      | PT.EUInt128(id, i) -> "EUInt128", [ DInt64(int64 id); DUInt128 i ]
-      | PT.EBigInt(id, i) -> "EBigInt", [ DInt64(int64 id); Dval.bigInt i ]
+      | PT.EBool(id, b) -> "EBool", [ DUInt64 id; DBool b ]
+      | PT.EInt64(id, i) -> "EInt64", [ DUInt64 id; DInt64 i ]
+      | PT.EInt64Suffixed(id, i) -> "EInt64Suffixed", [ DUInt64 id; DInt64 i ]
+      | PT.EUInt64(id, i) -> "EUInt64", [ DUInt64 id; DUInt64 i ]
+      | PT.EInt8(id, i) -> "EInt8", [ DUInt64 id; DInt8 i ]
+      | PT.EUInt8(id, i) -> "EUInt8", [ DUInt64 id; DUInt8 i ]
+      | PT.EInt16(id, i) -> "EInt16", [ DUInt64 id; DInt16 i ]
+      | PT.EUInt16(id, i) -> "EUInt16", [ DUInt64 id; DUInt16 i ]
+      | PT.EInt32(id, i) -> "EInt32", [ DUInt64 id; DInt32 i ]
+      | PT.EUInt32(id, i) -> "EUInt32", [ DUInt64 id; DUInt32 i ]
+      | PT.EInt128(id, i) -> "EInt128", [ DUInt64 id; DInt128 i ]
+      | PT.EUInt128(id, i) -> "EUInt128", [ DUInt64 id; DUInt128 i ]
+      | PT.EBigInt(id, i) -> "EBigInt", [ DUInt64 id; Dval.bigInt i ]
       | PT.EFloat64(id, sign, whole, remainder) ->
-        "EFloat64",
-        [ DInt64(int64 id); Sign.toDT sign; DString whole; DString remainder ]
+        "EFloat64", [ DUInt64 id; Sign.toDT sign; DString whole; DString remainder ]
       | PT.EFloat64Suffixed(id, sign, whole, remainder) ->
         "EFloat64Suffixed",
-        [ DInt64(int64 id); Sign.toDT sign; DString whole; DString remainder ]
+        [ DUInt64 id; Sign.toDT sign; DString whole; DString remainder ]
       | PT.EFloat32(id, sign, whole, remainder) ->
-        "EFloat32",
-        [ DInt64(int64 id); Sign.toDT sign; DString whole; DString remainder ]
-      | PT.EDecimal(id, d) -> "EDecimal", [ DInt64(int64 id); DDecimal d ]
+        "EFloat32", [ DUInt64 id; Sign.toDT sign; DString whole; DString remainder ]
+      | PT.EDecimal(id, d) -> "EDecimal", [ DUInt64 id; DDecimal d ]
 
-      | PT.EChar(id, c) -> "EChar", [ DInt64(int64 id); DString c ]
+      | PT.EChar(id, c) -> "EChar", [ DUInt64 id; DString c ]
       | PT.EString(id, segments) ->
         "EString",
-        [ DInt64(int64 id)
+        [ DUInt64 id
           DList(
             VT.known (StringSegment.knownType ()),
             Items(List.map (StringSegment.toDT toDT) segments)
@@ -977,12 +964,11 @@ module Expr =
       // structures of data
       | PT.EList(id, items) ->
         "EList",
-        [ DInt64(int64 id)
-          DList(VT.known (knownType ()), Items(List.map toDT items)) ]
+        [ DUInt64 id; DList(VT.known (knownType ()), Items(List.map toDT items)) ]
 
       | PT.EDict(id, pairs) ->
         "EDict",
-        [ DInt64(int64 id)
+        [ DUInt64 id
           DList(
             VT.tuple (VT.known (knownType ())) (VT.known (knownType ())) [],
             Items(pairs |> List.map (fun (k, v) -> DTuple(toDT k, toDT v, [])))
@@ -990,7 +976,7 @@ module Expr =
 
       | PT.ETuple(id, first, second, theRest) ->
         "ETuple",
-        [ DInt64(int64 id)
+        [ DUInt64 id
           toDT first
           toDT second
           DList(VT.known (knownType ()), Items(List.map toDT theRest)) ]
@@ -1006,7 +992,7 @@ module Expr =
           )
 
         "ERecord",
-        [ DInt64(int64 id)
+        [ DUInt64 id
           NameResolution.toDT (FQTypeName.knownType ()) FQTypeName.toDT typeName
           DList(
             VT.known (TypeReference.knownType ()),
@@ -1016,7 +1002,7 @@ module Expr =
 
       | PT.EEnum(id, typeName, typeArgs, caseName, fields) ->
         "EEnum",
-        [ DInt64(int64 id)
+        [ DUInt64 id
           NameResolution.toDT (FQTypeName.knownType ()) FQTypeName.toDT typeName
           DList(
             VT.known (TypeReference.knownType ()),
@@ -1028,24 +1014,23 @@ module Expr =
       // declaring and accessing variables
       | PT.ELet(id, lp, typ, expr, body) ->
         "ELet",
-        [ DInt64(int64 id)
+        [ DUInt64 id
           LetPattern.toDT lp
           C2DT.Option.toDT TypeReference.toDT (TypeReference.knownType ()) typ
           toDT expr
           toDT body ]
 
       | PT.ERecordFieldAccess(id, expr, fieldName) ->
-        "ERecordFieldAccess", [ DInt64(int64 id); toDT expr; DString fieldName ]
+        "ERecordFieldAccess", [ DUInt64 id; toDT expr; DString fieldName ]
 
-      | PT.EVariable(id, varName) ->
-        "EVariable", [ DInt64(int64 id); DString varName ]
+      | PT.EVariable(id, varName) -> "EVariable", [ DUInt64 id; DString varName ]
 
-      | PT.EArg(id, index) -> "EArg", [ DInt64(int64 id); Dval.dint64 (int64 index) ]
+      | PT.EArg(id, index) -> "EArg", [ DUInt64 id; Dval.dint64 (int64 index) ]
 
       // control flow
       | PT.EIf(id, cond, thenExpr, elseExpr) ->
         "EIf",
-        [ DInt64(int64 id)
+        [ DUInt64 id
           toDT cond
           toDT thenExpr
           elseExpr |> Option.map toDT |> Dval.option (knownType ()) ]
@@ -1074,11 +1059,11 @@ module Expr =
             ))
           |> Dval.list (KTCustomType(matchCaseTypeName, []))
 
-        "EMatch", [ DInt64(int64 id); toDT arg; cases ]
+        "EMatch", [ DUInt64 id; toDT arg; cases ]
 
       | PT.EPipe(id, expr, pipeExprs) ->
         "EPipe",
-        [ DInt64(int64 id)
+        [ DUInt64 id
           toDT expr
           DList(
             VT.known (PipeExpr.knownType ()),
@@ -1089,7 +1074,7 @@ module Expr =
       // function calls
       | PT.EInfix(id, infix, lhs, rhs, implFn) ->
         "EInfix",
-        [ DInt64(int64 id)
+        [ DUInt64 id
           Infix.toDT infix
           toDT lhs
           toDT rhs
@@ -1101,16 +1086,16 @@ module Expr =
             VT.known (LetPattern.knownType ()),
             Items(pats |> NEList.toList |> List.map LetPattern.toDT)
           )
-        "ELambda", [ DInt64(int64 id); variables; toDT body ]
+        "ELambda", [ DUInt64 id; variables; toDT body ]
 
       | PT.EValue(id, name) ->
         "EValue",
-        [ DInt64(int64 id)
+        [ DUInt64 id
           NameResolution.toDT (FQValueName.knownType ()) FQValueName.toDT name ]
 
       | PT.EApply(id, name, typeArgs, args) ->
         "EApply",
-        [ DInt64(int64 id)
+        [ DUInt64 id
           toDT name
           DList(
             VT.known (TypeReference.knownType ()),
@@ -1123,7 +1108,7 @@ module Expr =
 
       | PT.EFnName(id, name, boundImpls, typeArgs) ->
         "EFnName",
-        [ DInt64(int64 id)
+        [ DUInt64 id
           NameResolution.toDT (FQFnName.knownType ()) FQFnName.toDT name
           DList(
             VT.known (FQFnName.BoundImpl.knownType ()),
@@ -1145,14 +1130,14 @@ module Expr =
             )
           )
 
-        "ERecordUpdate", [ DInt64(int64 id); toDT record; updates ]
+        "ERecordUpdate", [ DUInt64 id; toDT record; updates ]
 
-      | PT.EUnwrap(id, operand) -> "EUnwrap", [ DInt64(int64 id); toDT operand ]
+      | PT.EUnwrap(id, operand) -> "EUnwrap", [ DUInt64 id; toDT operand ]
 
       | PT.EStatement(id, expr, next) ->
-        "EStatement", [ DInt64(int64 id); toDT expr; toDT next ]
+        "EStatement", [ DUInt64 id; toDT expr; toDT next ]
 
-      | PT.ESelf id -> "ESelf", [ DInt64(int64 id) ]
+      | PT.ESelf id -> "ESelf", [ DUInt64 id ]
 
     DEnum(typeName (), typeName (), [], caseName, fields)
 
@@ -1160,79 +1145,73 @@ module Expr =
   let rec fromDT (d : Dval) : PT.Expr =
     ensureSufficientExecutionStack ()
     match d with
-    | DEnum(_, _, [], "EUnit", [ DInt64 id ]) -> PT.EUnit(uint64 id)
+    | DEnum(_, _, [], "EUnit", [ DUInt64 id ]) -> PT.EUnit(id)
 
     // simple data
-    | DEnum(_, _, [], "EBool", [ DInt64 id; DBool b ]) -> PT.EBool(uint64 id, b)
-    | DEnum(_, _, [], "EInt64", [ DInt64 id; DInt64 i ]) -> PT.EInt64(uint64 id, i)
-    | DEnum(_, _, [], "EInt64Suffixed", [ DInt64 id; DInt64 i ]) ->
-      PT.EInt64Suffixed(uint64 id, i)
-    | DEnum(_, _, [], "EUInt64", [ DInt64 id; DUInt64 i ]) ->
-      PT.EUInt64(uint64 id, i)
-    | DEnum(_, _, [], "EInt8", [ DInt64 id; DInt8 i ]) -> PT.EInt8(uint64 id, i)
-    | DEnum(_, _, [], "EUInt8", [ DInt64 id; DUInt8 i ]) -> PT.EUInt8(uint64 id, i)
-    | DEnum(_, _, [], "EInt16", [ DInt64 id; DInt16 i ]) -> PT.EInt16(uint64 id, i)
-    | DEnum(_, _, [], "EUInt16", [ DInt64 id; DUInt16 i ]) ->
-      PT.EUInt16(uint64 id, i)
-    | DEnum(_, _, [], "EInt32", [ DInt64 id; DInt32 i ]) -> PT.EInt32(uint64 id, i)
-    | DEnum(_, _, [], "EUInt32", [ DInt64 id; DUInt32 i ]) ->
-      PT.EUInt32(uint64 id, i)
-    | DEnum(_, _, [], "EInt128", [ DInt64 id; DInt128 i ]) ->
-      PT.EInt128(uint64 id, i)
-    | DEnum(_, _, [], "EUInt128", [ DInt64 id; DUInt128 i ]) ->
-      PT.EUInt128(uint64 id, i)
-    | DEnum(_, _, [], "EBigInt", [ DInt64 id; (DBigInt _) as intVal ]) ->
-      PT.EBigInt(uint64 id, Dval.asBigInt intVal)
+    | DEnum(_, _, [], "EBool", [ DUInt64 id; DBool b ]) -> PT.EBool(id, b)
+    | DEnum(_, _, [], "EInt64", [ DUInt64 id; DInt64 i ]) -> PT.EInt64(id, i)
+    | DEnum(_, _, [], "EInt64Suffixed", [ DUInt64 id; DInt64 i ]) ->
+      PT.EInt64Suffixed(id, i)
+    | DEnum(_, _, [], "EUInt64", [ DUInt64 id; DUInt64 i ]) -> PT.EUInt64(id, i)
+    | DEnum(_, _, [], "EInt8", [ DUInt64 id; DInt8 i ]) -> PT.EInt8(id, i)
+    | DEnum(_, _, [], "EUInt8", [ DUInt64 id; DUInt8 i ]) -> PT.EUInt8(id, i)
+    | DEnum(_, _, [], "EInt16", [ DUInt64 id; DInt16 i ]) -> PT.EInt16(id, i)
+    | DEnum(_, _, [], "EUInt16", [ DUInt64 id; DUInt16 i ]) -> PT.EUInt16(id, i)
+    | DEnum(_, _, [], "EInt32", [ DUInt64 id; DInt32 i ]) -> PT.EInt32(id, i)
+    | DEnum(_, _, [], "EUInt32", [ DUInt64 id; DUInt32 i ]) -> PT.EUInt32(id, i)
+    | DEnum(_, _, [], "EInt128", [ DUInt64 id; DInt128 i ]) -> PT.EInt128(id, i)
+    | DEnum(_, _, [], "EUInt128", [ DUInt64 id; DUInt128 i ]) -> PT.EUInt128(id, i)
+    | DEnum(_, _, [], "EBigInt", [ DUInt64 id; (DBigInt _) as intVal ]) ->
+      PT.EBigInt(id, Dval.asBigInt intVal)
     | DEnum(_,
             _,
             [],
             "EFloat64",
-            [ DInt64 id; sign; DString whole; DString remainder ]) ->
-      PT.EFloat64(uint64 id, Sign.fromDT sign, whole, remainder)
+            [ DUInt64 id; sign; DString whole; DString remainder ]) ->
+      PT.EFloat64(id, Sign.fromDT sign, whole, remainder)
     | DEnum(_,
             _,
             [],
             "EFloat64Suffixed",
-            [ DInt64 id; sign; DString whole; DString remainder ]) ->
-      PT.EFloat64Suffixed(uint64 id, Sign.fromDT sign, whole, remainder)
+            [ DUInt64 id; sign; DString whole; DString remainder ]) ->
+      PT.EFloat64Suffixed(id, Sign.fromDT sign, whole, remainder)
     | DEnum(_,
             _,
             [],
             "EFloat32",
-            [ DInt64 id; sign; DString whole; DString remainder ]) ->
-      PT.EFloat32(uint64 id, Sign.fromDT sign, whole, remainder)
-    | DEnum(_, _, [], "EDecimal", [ DInt64 id; DDecimal d ]) ->
-      PT.EDecimal(uint64 id, d)
-    | DEnum(_, _, [], "EChar", [ DInt64 id; DString c ]) -> PT.EChar(uint64 id, c)
-    | DEnum(_, _, [], "EString", [ DInt64 id; DList(_vtTODO, Items(segments)) ]) ->
-      PT.EString(uint64 id, List.map (StringSegment.fromDT fromDT) segments)
+            [ DUInt64 id; sign; DString whole; DString remainder ]) ->
+      PT.EFloat32(id, Sign.fromDT sign, whole, remainder)
+    | DEnum(_, _, [], "EDecimal", [ DUInt64 id; DDecimal d ]) -> PT.EDecimal(id, d)
+    | DEnum(_, _, [], "EChar", [ DUInt64 id; DString c ]) -> PT.EChar(id, c)
+    | DEnum(_, _, [], "EString", [ DUInt64 id; DList(_vtTODO, Items(segments)) ]) ->
+      PT.EString(id, List.map (StringSegment.fromDT fromDT) segments)
 
 
     // structures of data
-    | DEnum(_, _, [], "EList", [ DInt64 id; DList(_vtTODO, Items(inner)) ]) ->
-      PT.EList(uint64 id, List.map fromDT inner)
-    | DEnum(_, _, [], "EDict", [ DInt64 id; DList(_vtTODO, Items(pairsList)) ]) ->
+    | DEnum(_, _, [], "EList", [ DUInt64 id; DList(_vtTODO, Items(inner)) ]) ->
+      PT.EList(id, List.map fromDT inner)
+    | DEnum(_, _, [], "EDict", [ DUInt64 id; DList(_vtTODO, Items(pairsList)) ]) ->
       let pairs =
         pairsList
         |> List.collect (fun pair ->
           match pair with
           | DTuple(k, v, _) -> [ (fromDT k, fromDT v) ]
           | _ -> [])
-      PT.EDict(uint64 id, pairs)
+      PT.EDict(id, pairs)
 
 
     | DEnum(_,
             _,
             [],
             "ETuple",
-            [ DInt64 id; first; second; DList(_vtTODO, Items(theRest)) ]) ->
-      PT.ETuple(uint64 id, fromDT first, fromDT second, List.map fromDT theRest)
+            [ DUInt64 id; first; second; DList(_vtTODO, Items(theRest)) ]) ->
+      PT.ETuple(id, fromDT first, fromDT second, List.map fromDT theRest)
 
     | DEnum(_,
             _,
             [],
             "ERecord",
-            [ DInt64 id
+            [ DUInt64 id
               typeName
               DList(_vtTODOTypeArgs, Items(typeArgs))
               DList(_vtTODO, Items(fieldsList)) ]) ->
@@ -1244,7 +1223,7 @@ module Expr =
           | DTuple(DString name, expr, _) -> [ (name, fromDT expr) ]
           | _ -> [])
       PT.ERecord(
-        uint64 id,
+        id,
         NameResolution.fromDT FQTypeName.fromDT typeName,
         typeArgs,
         fields
@@ -1255,7 +1234,7 @@ module Expr =
             _,
             [],
             "EEnum",
-            [ DInt64 id
+            [ DUInt64 id
               typeName
               DList(_vtTODOTypeArgs, Items(typeArgs))
               DString caseName
@@ -1263,7 +1242,7 @@ module Expr =
       let typeArgs = List.map TypeReference.fromDT typeArgs
 
       PT.EEnum(
-        uint64 id,
+        id,
         NameResolution.fromDT FQTypeName.fromDT typeName,
         typeArgs,
         caseName,
@@ -1271,30 +1250,29 @@ module Expr =
       )
 
     // declaring and accessing variables
-    | DEnum(_, _, [], "ELet", [ DInt64 id; lp; typ; expr; body ]) ->
+    | DEnum(_, _, [], "ELet", [ DUInt64 id; lp; typ; expr; body ]) ->
       PT.ELet(
-        uint64 id,
+        id,
         LetPattern.fromDT lp,
         C2DT.Option.fromDT TypeReference.fromDT typ,
         fromDT expr,
         fromDT body
       )
 
-    | DEnum(_, _, [], "ERecordFieldAccess", [ DInt64 id; expr; DString fieldName ]) ->
-      PT.ERecordFieldAccess(uint64 id, fromDT expr, fieldName)
+    | DEnum(_, _, [], "ERecordFieldAccess", [ DUInt64 id; expr; DString fieldName ]) ->
+      PT.ERecordFieldAccess(id, fromDT expr, fieldName)
 
-    | DEnum(_, _, [], "EVariable", [ DInt64 id; DString varName ]) ->
-      PT.EVariable(uint64 id, varName)
+    | DEnum(_, _, [], "EVariable", [ DUInt64 id; DString varName ]) ->
+      PT.EVariable(id, varName)
 
-    | DEnum(_, _, [], "EArg", [ DInt64 id; index ]) ->
-      PT.EArg(uint64 id, D.int index)
+    | DEnum(_, _, [], "EArg", [ DUInt64 id; index ]) -> PT.EArg(id, D.int index)
 
     // control flow
-    | DEnum(_, _, [], "EIf", [ DInt64 id; cond; thenExpr; elseExpr ]) ->
+    | DEnum(_, _, [], "EIf", [ DUInt64 id; cond; thenExpr; elseExpr ]) ->
       let elseExpr = C2DT.Option.fromDT fromDT elseExpr
-      PT.EIf(uint64 id, fromDT cond, fromDT thenExpr, elseExpr)
+      PT.EIf(id, fromDT cond, fromDT thenExpr, elseExpr)
 
-    | DEnum(_, _, [], "EMatch", [ DInt64 id; arg; DList(_vtTODO, Items(cases)) ]) ->
+    | DEnum(_, _, [], "EMatch", [ DUInt64 id; arg; DList(_vtTODO, Items(cases)) ]) ->
       let (cases : List<PT.MatchCase>) =
         cases
         |> List.collect (fun case ->
@@ -1313,41 +1291,41 @@ module Expr =
                   rhs = fromDT rhs } ]
             | _ -> []
           | _ -> [])
-      PT.EMatch(uint64 id, fromDT arg, cases)
+      PT.EMatch(id, fromDT arg, cases)
 
-    | DEnum(_, _, [], "EPipe", [ DInt64 id; expr; DList(_vtTODO, Items(pipeExprs)) ]) ->
-      PT.EPipe(uint64 id, fromDT expr, List.map (PipeExpr.fromDT fromDT) pipeExprs)
+    | DEnum(_, _, [], "EPipe", [ DUInt64 id; expr; DList(_vtTODO, Items(pipeExprs)) ]) ->
+      PT.EPipe(id, fromDT expr, List.map (PipeExpr.fromDT fromDT) pipeExprs)
 
     // function calls
-    | DEnum(_, _, [], "EInfix", [ DInt64 id; infix; lhs; rhs; implFn ]) ->
+    | DEnum(_, _, [], "EInfix", [ DUInt64 id; infix; lhs; rhs; implFn ]) ->
       PT.EInfix(
-        uint64 id,
+        id,
         Infix.fromDT infix,
         fromDT lhs,
         fromDT rhs,
         FQFnName.ImplChoice.fromDT implFn
       )
 
-    | DEnum(_, _, [], "ELambda", [ DInt64 id; DList(_vtTODO, Items(pats)); body ]) ->
+    | DEnum(_, _, [], "ELambda", [ DUInt64 id; DList(_vtTODO, Items(pats)); body ]) ->
       let pats =
         pats
         |> List.map LetPattern.fromDT
         |> NEList.ofListUnsafe
           "PT2DT.Expr.fromDT expected at least one bound variable in ELambda"
           []
-      PT.ELambda(uint64 id, pats, fromDT body)
+      PT.ELambda(id, pats, fromDT body)
 
 
     | DEnum(_,
             _,
             [],
             "EApply",
-            [ DInt64 id
+            [ DUInt64 id
               name
               DList(_vtTODO1, Items(typeArgs))
               DList(_vtTODO2, Items(args)) ]) ->
       PT.EApply(
-        uint64 id,
+        id,
         fromDT name,
         List.map TypeReference.fromDT typeArgs,
         args |> NEList.ofListUnsafe "EApply" [] |> NEList.map fromDT
@@ -1357,9 +1335,12 @@ module Expr =
             _,
             [],
             "EFnName",
-            [ DInt64 id; name; DList(_, Items(boundImpls)); DList(_, Items(typeArgs)) ]) ->
+            [ DUInt64 id
+              name
+              DList(_, Items(boundImpls))
+              DList(_, Items(typeArgs)) ]) ->
       PT.EFnName(
-        uint64 id,
+        id,
         NameResolution.fromDT FQFnName.fromDT name,
         List.map FQFnName.BoundImpl.fromDT boundImpls,
         List.map TypeReference.fromDT typeArgs
@@ -1369,7 +1350,7 @@ module Expr =
             _,
             [],
             "ERecordUpdate",
-            [ DInt64 id; record; DList(_vtTODO, Items(head :: tail)) ]) ->
+            [ DUInt64 id; record; DList(_vtTODO, Items(head :: tail)) ]) ->
       let updates =
         NEList.ofList head tail
         |> NEList.map (fun update ->
@@ -1377,18 +1358,18 @@ module Expr =
           | DTuple(DString name, expr, _) -> (name, fromDT expr)
           | _ ->
             Exception.raiseInternal "Invalid record update" [ "update", update ])
-      PT.ERecordUpdate(uint64 id, fromDT record, updates)
+      PT.ERecordUpdate(id, fromDT record, updates)
 
-    | DEnum(_, _, [], "EUnwrap", [ DInt64 id; operand ]) ->
-      PT.EUnwrap(uint64 id, fromDT operand)
+    | DEnum(_, _, [], "EUnwrap", [ DUInt64 id; operand ]) ->
+      PT.EUnwrap(id, fromDT operand)
 
-    | DEnum(_, _, [], "EStatement", [ DInt64 id; expr; next ]) ->
-      PT.EStatement(uint64 id, fromDT expr, fromDT next)
+    | DEnum(_, _, [], "EStatement", [ DUInt64 id; expr; next ]) ->
+      PT.EStatement(id, fromDT expr, fromDT next)
 
-    | DEnum(_, _, [], "EValue", [ DInt64 id; name ]) ->
-      PT.EValue(uint64 id, NameResolution.fromDT FQValueName.fromDT name)
+    | DEnum(_, _, [], "EValue", [ DUInt64 id; name ]) ->
+      PT.EValue(id, NameResolution.fromDT FQValueName.fromDT name)
 
-    | DEnum(_, _, [], "ESelf", [ DInt64 id ]) -> PT.ESelf(uint64 id)
+    | DEnum(_, _, [], "ESelf", [ DUInt64 id ]) -> PT.ESelf(id)
 
     | e -> Exception.raiseInternal "Invalid Expr" [ "e", e ]
 

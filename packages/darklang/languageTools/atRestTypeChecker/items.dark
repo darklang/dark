@@ -34,11 +34,11 @@ let monomorphic(t: Model.Ty): Model.Scheme =
 
 /// Report an error encountered while running the checker as an Incomplete result.
 /// Attach the warning to at when a source node is available, and return no scheme.
-let checkerFailureOutcome(at: Option<Int64>, failure: CheckFailure): Outcome =
+let checkerFailureOutcome(at: Option<UInt64>, failure: CheckFailure): Outcome =
   Outcome
     { verdict = Verdict.Incomplete
       diagnostics = []
-      warnings = [ failureIssue(Stdlib.Option.map(at, fun id -> toUInt64(id)), failure) ]
+      warnings = [ failureIssue(at, failure) ]
       scheme = None
       resolutions = [] }
 
@@ -46,7 +46,7 @@ let checkerFailureOutcome(at: Option<Int64>, failure: CheckFailure): Outcome =
 /// Catch errors from checking one declaration so the rest of the batch can continue.
 /// On failure, return Incomplete and keep the environment from before this check.
 let guardItem(
-  at: Option<Int64>,
+  at: Option<UInt64>,
   env: Model.Environment,
   check: Model.Environment -> (Outcome * Model.Environment))
   : (Outcome * Model.Environment) =
@@ -59,25 +59,13 @@ let guardItem(
 // Turn solver findings into reported issues and a verdict.
 // --------------------
 
-/// Convert the checker's signed node ID to the report's UInt64 representation.
-/// For negative IDs, add 2^64 to preserve the original 64-bit identifier.
-let toUInt64(id: Int64): UInt64 =
-  let n = Stdlib.BigInt.fromInt64(id)
-  let unsigned = if id < 0 then n + 18446744073709551616z else n
-  // A match, not `withDefault(0)`: a reload runs this before its numbers are typed, and the
-  // fallback, never taken, would be an Int64 there.
-  match Stdlib.BigInt.toUInt64(unsigned) with
-  | Some(u) -> u
-  | None -> 0
-
-
 /// Convert a finding to the public report format, replacing type unknowns with
 /// any types the solver determined before formatting expected and actual types.
 let toIssue(s: Solve.State, finding: Model.Finding): Issue =
   let staticType(t: Model.Ty): StaticType = Types.toStatic(Solve.zonk(s, t))
   Issue
     { code = finding.code
-      nodeId = Stdlib.Option.map(finding.at, fun id -> toUInt64(id))
+      nodeId = finding.at
       expected = Stdlib.Option.map(finding.expected, staticType)
       actual = Stdlib.Option.map(finding.actual, staticType)
       context = finding.context }
@@ -136,7 +124,7 @@ let checkCoverage(s: Solve.State): Solve.State =
 /// Finish deferred checks, classify findings, and decide the declaration's verdict.
 /// Generic variables saved in the scheme may remain unknown. Other unknowns in
 /// the declaration's type or an error's evidence prevent a complete check.
-let finish(s: Solve.State, itemAt: Option<Int64>, scheme: Model.Scheme): Outcome =
+let finish(s: Solve.State, itemAt: Option<UInt64>, scheme: Model.Scheme): Outcome =
   let s = checkCoverage(Solve.reportUnsolvedConstraints(s))
   let findings = Stdlib.List.reverse(s.findings)
 
@@ -245,8 +233,8 @@ let checkFunction(
 
 
 /// The call and name ids of each interpolation's implicit `Display.display` in <param body>.
-let interpolationIds(body: ProgramTypes.Expr): List<Int64> =
-  let collect(nodes: List<NodeIds.Node>, ids: List<Int64>): List<Int64> =
+let interpolationIds(body: ProgramTypes.Expr): List<UInt64> =
+  let collect(nodes: List<NodeIds.Node>, ids: List<UInt64>): List<UInt64> =
     match nodes with
     | [] -> ids
     | [node, ...rest] ->
@@ -291,7 +279,7 @@ let interpolationContext(body: ProgramTypes.Expr, outcome: Outcome): Outcome =
     if Stdlib.List.isEmpty(outcome.diagnostics) && Stdlib.List.isEmpty(outcome.warnings) then
       []
     else
-      interpolationIds(body) |> Stdlib.List.map(fun id -> toUInt64(id))
+      interpolationIds(body)
 
   let contextualize(issue: Issue): Issue =
     match issue.nodeId with
@@ -484,7 +472,7 @@ type PendingValue =
 
 /// Use the body's root node as the location for findings about the whole value
 /// or function, including errors encountered while running the checker.
-let bodyNodeId(body: ProgramTypes.Expr): Option<Int64> =
+let bodyNodeId(body: ProgramTypes.Expr): Option<UInt64> =
   Some(ProgramTypes.Expr.toID(body))
 
 

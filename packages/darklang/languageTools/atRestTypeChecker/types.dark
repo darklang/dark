@@ -155,7 +155,7 @@ let integerMax(t: Model.Ty): String =
 /// as a definite failure.
 let error(
   code: IssueCode,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   expected: Option<Model.Ty>,
   actual: Option<Model.Ty>,
   context: Context)
@@ -173,7 +173,7 @@ let error(
 /// types. For example, a list has no record fields even if its element type is unknown.
 let definiteError(
   code: IssueCode,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   expected: Option<Model.Ty>,
   actual: Option<Model.Ty>,
   context: Context)
@@ -184,7 +184,7 @@ let definiteError(
 
 /// Create a warning with a location and context, but no expected or actual type.
 /// Callers supply a warning code classified by isWarning.
-let warning(code: IssueCode, at: Option<Int64>, context: Context): Model.Finding =
+let warning(code: IssueCode, at: Option<UInt64>, context: Context): Model.Finding =
   Model.Finding
     { code = code, at = at, expected = None, actual = None, definite = false, context = context }
 
@@ -448,7 +448,7 @@ let resolvedTrait(
 /// and unmapped parameters produce TError placeholders and warnings at the supplied location.
 let fromReferenceInto(
   mapping: Dict<String, Model.Ty>,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   found: List<Model.Finding>,
   typ: ProgramTypes.TypeReference)
   : (Model.Ty * List<Model.Finding>) =
@@ -513,7 +513,7 @@ let fromReferenceInto(
 /// list. Converted types keep their input order; new findings are prepended to found.
 let fromReferencesInto(
   mapping: Dict<String, Model.Ty>,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   found: List<Model.Finding>,
   typs: List<ProgramTypes.TypeReference>)
   : (List<Model.Ty> * List<Model.Finding>) =
@@ -532,7 +532,7 @@ let fromReferencesInto(
 /// starting with an empty findings list.
 let fromReferences(
   mapping: Dict<String, Model.Ty>,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   typs: List<ProgramTypes.TypeReference>)
   : (List<Model.Ty> * List<Model.Finding>) =
   fromReferencesInto(mapping, at, [], typs)
@@ -542,7 +542,7 @@ let fromReferences(
 /// with an empty findings list.
 let fromReference(
   mapping: Dict<String, Model.Ty>,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   typ: ProgramTypes.TypeReference)
   : (Model.Ty * List<Model.Finding>) =
   fromReferenceInto(mapping, at, [], typ)
@@ -575,7 +575,7 @@ let bindParams(names: List<String>, args: List<Model.Ty>): Option<Dict<String, M
 /// Return the converted type and any findings, or TError with a count mismatch
 /// when the arguments cannot be paired with the declaration's parameters.
 let fieldType(
-  at: Option<Int64>,
+  at: Option<UInt64>,
   typeParams: List<String>,
   typeArgs: List<Model.Ty>,
   typ: ProgramTypes.TypeReference)
@@ -643,7 +643,7 @@ let declaration(
 let expand(
   env: Model.Environment,
   subst: Dict<Model.Var, Model.Ty>,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   ty: Model.Ty)
   : (Model.Ty * List<Model.Finding>) =
   expandFrom(env, subst, at, [], [], ty)
@@ -662,7 +662,7 @@ let blocked(found: List<Model.Finding>, problem: Model.Finding): (Model.Ty * Lis
 let expandFrom(
   env: Model.Environment,
   subst: Dict<Model.Var, Model.Ty>,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   seen: List<ProgramTypes.Hash>,
   found: List<Model.Finding>,
   ty: Model.Ty)
@@ -709,7 +709,7 @@ let expandFrom(
 /// Report a custom type used with the wrong number of arguments, including its
 /// hash and the expected and supplied counts in the diagnostic context.
 let arityMismatch(
-  at: Option<Int64>,
+  at: Option<UInt64>,
   ty: Model.Ty,
   name: ProgramTypes.Hash,
   decl: ProgramTypes.TypeDeclaration.TypeDeclaration,
@@ -734,7 +734,7 @@ let arityMismatch(
 let expandDeep(
   env: Model.Environment,
   subst: Dict<Model.Var, Model.Ty>,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   seen: List<ProgramTypes.Hash>,
   ty: Model.Ty)
   : Result<Model.Ty, Model.Finding> =
@@ -786,7 +786,7 @@ let expandDeep(
 let expandDeepAll(
   env: Model.Environment,
   subst: Dict<Model.Var, Model.Ty>,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   seen: List<ProgramTypes.Hash>,
   tys: List<Model.Ty>,
   done: List<Model.Ty>)
@@ -805,7 +805,7 @@ let expandDeepAll(
 let declarationFor(
   env: Model.Environment,
   subst: Dict<Model.Var, Model.Ty>,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   ty: Model.Ty)
   : (Option<(ProgramTypes.Hash * List<Model.Ty> * ProgramTypes.TypeDeclaration.TypeDeclaration)> *
      List<Model.Finding>) =

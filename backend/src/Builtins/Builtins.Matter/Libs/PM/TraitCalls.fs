@@ -29,10 +29,6 @@ module Dependencies = LibDB.DependencyExtractor
 // --------------------
 
 /// One `LanguageTools.AtRestTypeChecker.Model.Resolution`, as F# sees it.
-///
-/// `at` is widened to `id` here rather than in Dark: node ids are `Int64` throughout the
-/// solver (`Model.Constraint.at` and the rest), and `id` is `uint64`, so the one conversion
-/// belongs at the language boundary where everything else is being decoded anyway.
 type private Resolution =
   | Call of at : id * method_ : string * impls : List<PT.Hash>
   | Deferred of at : id * param : string
@@ -95,7 +91,7 @@ module private Decode =
 
   let private nodeId (d : Dval) : Option<id> =
     match d with
-    | DInt64 i when i >= 0L -> Some(uint64 i)
+    | DUInt64 i -> Some i
     | _ -> None
 
   let resolution (d : Dval) : Option<Resolution> =

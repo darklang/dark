@@ -7,7 +7,7 @@ module Darklang.LanguageTools.AtRestTypeChecker.Tests
 module BindingIds =
   // Build `let x = 1; let y = "s"; x`. The caller chooses y's binding ID
   // so a test can make it collide with x's ID.
-  let body(secondId: Int64): LanguageTools.ProgramTypes.Expr =
+  let body(secondId: UInt64): LanguageTools.ProgramTypes.Expr =
     LanguageTools.ProgramTypes.Expr.ELet(
       1,
       LanguageTools.ProgramTypes.LetPattern.LPVariable(2, "x"),
@@ -78,7 +78,7 @@ module BindingIds =
 
 
 module InferenceIds =
-  let projection(id: Int64): LanguageTools.ProgramTypes.Expr =
+  let projection(id: UInt64): LanguageTools.ProgramTypes.Expr =
     LanguageTools.ProgramTypes.Expr.ELambda(
       id,
       [ LanguageTools.ProgramTypes.LetPattern.LPVariable(id + 1, "x") ],
@@ -91,7 +91,7 @@ module InferenceIds =
   // Build `let (a, b) = (fun x -> x.field, fun x -> x.field); b 1`.
   // If both lambdas share an ID, the checker can mistakenly attach b's field
   // requirement to a and miss the invalid call b 1. Reject the duplicate IDs.
-  let body(secondId: Int64): LanguageTools.ProgramTypes.Expr =
+  let body(secondId: UInt64): LanguageTools.ProgramTypes.Expr =
     LanguageTools.ProgramTypes.Expr.ELet(
       1,
       LanguageTools.ProgramTypes.LetPattern.LPTuple(
