@@ -786,6 +786,31 @@ let uniqueR(items: List<Dval>, seen: List<Dval>): List<Dval> =
       uniqueR(rest, [ x, ...seen ])
 
 
+/// The first of <param items> for each key <param f> gives, keys kept as a dict keeps them, so
+/// a key no dict can hold raises what `Dict.set` raises.
+let uniqueByR(
+  ctx: Ctx,
+  f: Dval,
+  items: List<Dval>,
+  seen: Dict<String, (Dval * Dval)>,
+  kept: List<Dval>)
+  : R =
+  match items with
+  | [] -> Ok(Dval.DList(Stdlib.List.reverse(kept)))
+  | [x, ...rest] ->
+    let k = Reads.now(Eval.apply1V(ctx, f, x))
+    match k with
+    | DStop(s) -> Error(s)
+    | _ ->
+      let key = (Eval.dictKey(k))?
+      if Stdlib.Dict.containsKey(seen, key) then
+        uniqueByR(ctx, f, rest, seen, kept)
+      else
+        match Eval.dictAddKey(seen, key, k, Dval.DBool(true), Stdlib.List.head(Stdlib.Dict.values(seen))) with
+        | Ok(seen) -> uniqueByR(ctx, f, rest, seen, [ x, ...kept ])
+        | Error(s) -> Error(s)
+
+
 let list(name: String): Builtin =
   match name with
   | "listMap" ->
@@ -851,6 +876,11 @@ let list(name: String): Builtin =
     (fun(_ctx, args) ->
        match args with
        | A1(DList(items)) -> Ok(Dval.DList(uniqueR(items, [])))
+       | _ -> bad(name, args))
+  | "listUniqueBy" ->
+    (fun(ctx, args) ->
+       match args with
+       | A2(DList(items), f) -> uniqueByR(ctx, f, items, Dict {}, [])
        | _ -> bad(name, args))
   | "listLength" ->
     (fun(_ctx, args) ->
@@ -2378,6 +2408,7 @@ let entries(): List<(String * Builtin)> =
       "listSortBy"
       "listSort"
       "listUnique"
+      "listUniqueBy"
       "listLength"
       "listIsEmpty"
       "listGetAt"

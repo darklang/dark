@@ -111,10 +111,6 @@ let notAFunction(v: Dval): E =
       rt(v)))
 
 
-let conditionNotBool(v: Dval): E =
-  LanguageTools.RuntimeTypes.RuntimeError.Error.IfConditionNotBool(rt(v), vt(v))
-
-
 let matchUnmatched(v: Dval): E =
   LanguageTools.RuntimeTypes.RuntimeError.Error.Match(
     LanguageTools.RuntimeTypes.RuntimeError.Matches.Error.MatchUnmatched(rt(v)))

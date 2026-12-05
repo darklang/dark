@@ -119,6 +119,7 @@ let fnName(names: Names, t: LanguageTools.RuntimeTypes.FQFnName.FQFnName): Strin
   match t with
   | Package(h) -> resolve(names, "fn", h)
   | Builtin(b) -> "Builtin." + b.name
+  | TraitMethod(tm) -> resolve(names, "trait", tm.trait_) + "." + tm.method_
 
 
 // -- types
