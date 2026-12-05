@@ -1152,6 +1152,20 @@ test aSlowRunAtATerminalSaysHowToFollowIt = withTraces(fun i ->
       Stdlib.Test.equal(err, "") ]))
 
 
+// A terminal UI that holds the screen by the first second gets no notice in its frame.
+test theSlowRunNoticeStaysOutOfATerminalUI = withTraces(fun i ->
+  let path = $"{i.dir}/slow-tui.dark"
+  let _ =
+    Stdlib.Cli.File.writeText(
+      path,
+      "let _ = Stdlib.Cli.Tui.TerminalSession.armRestoreGuard(\"\")\n"
+      + "let _ = Stdlib.Cli.Posix.sleep(1500.0)\n"
+      + "Stdlib.Cli.Tui.TerminalSession.disarmRestoreGuard()\n")
+
+  let out = inShell(i, $"script -qec \"$darkcmd run {path}\" /dev/null")
+  Instance.doesNotSay(out, "taking more than", $"no notice: {out}"))
+
+
 // The notice waits while a permission prompt is waiting for an answer. CI is
 // unset, as for a person at a terminal, or nothing asks.
 test theSlowRunNoticeStaysOutOfAPrompt = withTraces(fun i ->

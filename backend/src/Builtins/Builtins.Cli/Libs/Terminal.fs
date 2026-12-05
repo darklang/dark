@@ -20,6 +20,9 @@ module TerminalRestoreGuard =
 
   let private snapshot () : string option = lock gate (fun () -> restoreSequence)
 
+  /// Whether a terminal UI holds the screen (fullscreen or inline) right now.
+  let isArmed () : bool = (snapshot ()).IsSome
+
   /// Store the fallback restoration sequence after pending output completes.
   ///
   /// Waiting prevents a new fallback from overtaking an earlier terminal
