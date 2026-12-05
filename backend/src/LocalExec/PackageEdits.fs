@@ -49,8 +49,6 @@ let private dotted (parts : List<string>) = String.concat "." parts
 
 let private recordPath () = LibConfig.Config.dbPath + ".package-sources.json"
 
-let private root () = LibConfig.ConfigDsl.absoluteDir "DARK_CONFIG_ROOT_DIR"
-
 let private sha256 (text : string) : string =
   System.Text.Encoding.UTF8.GetBytes text
   |> System.Security.Cryptography.SHA256.HashData
@@ -80,7 +78,10 @@ let writeRecord (files : List<string * string>) : unit =
     w.WriteString("fingerprint", fingerprint)
     w.WriteStartObject("files")
     for (file, text) in files do
-      w.WriteString(System.IO.Path.GetRelativePath(root (), file), text)
+      w.WriteString(
+        System.IO.Path.GetRelativePath(LibConfig.Dirs.sourceRootDir, file),
+        text
+      )
     w.WriteEndObject()
     w.WriteEndObject()
   System.IO.File.Move(path + ".tmp", path, true)
@@ -412,7 +413,7 @@ let private applyEdits () : string =
   let current =
     files
     |> List.map (fun (file, text) ->
-      (System.IO.Path.GetRelativePath(root (), file), text))
+      (System.IO.Path.GetRelativePath(LibConfig.Dirs.sourceRootDir, file), text))
     |> Map.ofList
   let deleted =
     recordedFiles
@@ -515,7 +516,7 @@ let private applyEdits () : string =
       | Error reason -> refuse $"removing declarations failed: {reason}"
 
     let _ = LibDB.Inserts.commitAllAsBaseline "package reload (baseline)"
-    LibDB.PackageRefsGenerator.generate true
+    LibDB.PackageRefsGenerator.generate true LibDB.PackageRefsGenerator.Hold
     match LibDB.Seed.evaluateAllValues (Builtins.all ()) PM.rt with
     | Ok() -> ()
     | Error _ -> refuse "some values failed to evaluate"

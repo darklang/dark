@@ -1,6 +1,3 @@
-# Root directories
-DARK_CONFIG_ROOT_DIR=/home/dark/app
-
 # DB
 DARK_CONFIG_DB_NAME=data.db
 

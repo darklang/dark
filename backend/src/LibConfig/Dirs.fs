@@ -8,19 +8,23 @@ module LibConfig.Dirs
 
 open Prelude
 
-open LibConfig.ConfigDsl
 module Config = LibConfig.Config
-
-// -------------------------
-// Note: if you add or change an env-var in development,
-// you'll probably need to restart the dev container.
-// -------------------------
 
 // -------------------------
 // Root directories - see File.fs and Root type below
 // -------------------------
 
-let sourceRootDir = absoluteDir "DARK_CONFIG_ROOT_DIR"
+let rec private gitRoot (dir : string) : string =
+  if System.IO.Path.Exists(System.IO.Path.Combine(dir, ".git")) then
+    dir
+  else
+    match System.IO.Path.GetDirectoryName dir with
+    | null
+    | "" -> System.Environment.CurrentDirectory
+    | parent -> gitRoot parent
+
+/// The checkout this runs in: the nearest directory up from the working one with a `.git`.
+let sourceRootDir = $"{gitRoot System.Environment.CurrentDirectory}/"
 
 let runDir = Config.runDir
 let logDir = Config.logDir

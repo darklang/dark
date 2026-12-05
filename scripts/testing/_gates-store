@@ -453,6 +453,8 @@ gate_package_edits_apply() {
   # CI builds only the Release LocalExec and passes the published CLI in.
   LOCAL_EXEC=backend/Build/out/LocalExec/Debug/net11.0/LocalExec
   [[ -x "$LOCAL_EXEC" ]] || LOCAL_EXEC=backend/Build/out/LocalExec/Release/net11.0/publish/LocalExec
+  LOCAL_EXEC="$PWD/$LOCAL_EXEC"
+  local_exec() { (cd "$HOME/root" && "$LOCAL_EXEC" "$@"); }
   CLI="$PWD/${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}"
 
   # A published CLI embeds rundir/seed.db, so start from that: the CLI finds nothing to top up,
@@ -467,14 +469,15 @@ gate_package_edits_apply() {
   cp "$SRC.package-sources.json" "$WORK/data.db.package-sources.json"
   cp -r packages "$HOME/root/"
   ln -s "$PWD/backend" "$HOME/root/backend"
-  export DARK_CONFIG_ROOT_DIR="$HOME/root"
+  # LocalExec loads the checkout it runs in, so this is one
+  ln -s "$PWD/.git" "$HOME/root/.git"
 
   # A published CLI tops a store up from the seed it embeds the first time it opens it. That has
   # to happen before the record is relied on, not during the first `answer`; a store it changed
   # gets a full reload, as the build would do.
   "$CLI" branches > /dev/null 2>&1
-  if ! "$LOCAL_EXEC" apply-package-edits > "$WORK/logs/settle.log" 2>&1; then
-    "$LOCAL_EXEC" reload-packages > "$WORK/logs/settle.log" 2>&1
+  if ! local_exec apply-package-edits > "$WORK/logs/settle.log" 2>&1; then
+    local_exec reload-packages > "$WORK/logs/settle.log" 2>&1
   fi
 
   # A module of its own each run: removing the same version twice is the same op, which folds nothing.
@@ -487,7 +490,7 @@ gate_package_edits_apply() {
   # apply <what> <expected line>: the build's step, which must take the path the line names.
   apply() {
     local said
-    said=$("$LOCAL_EXEC" apply-package-edits 2>&1 | grep -E '^packages: ' || true)
+    said=$(local_exec apply-package-edits 2>&1 | grep -E '^packages: ' || true)
     if [[ "$said" != *"$2"* ]]; then
       echo "package-edits-apply: $1: expected '$2', got: ${said:-(no packages: line)}"
       exit 1
@@ -1398,7 +1401,8 @@ gate_dark_format() {
   # The load rewrites package-ref-hashes.txt in the tree it loads, which here is the checkout's.
   refs=backend/src/LibExecution/package-ref-hashes.txt
   cp "$refs" "$WORK/package-ref-hashes.txt"
-  if ! DARK_CONFIG_ROOT_DIR="$ROOT" ./scripts/build/reload-packages "${published[@]}" \
+  # the copy links the checkout's .git, so a reload run there loads the copy
+  if ! (cd "$ROOT" && ./scripts/build/reload-packages "${published[@]}") \
     > "$WORK/logs/reload-formatted.log" 2>&1; then
     cp "$WORK/package-ref-hashes.txt" "$refs"
     echo "dark-format: the formatted tree doesn't load:"

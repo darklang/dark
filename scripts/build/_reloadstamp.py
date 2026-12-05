@@ -72,7 +72,7 @@ def inputs(optimize):
   writes (see `record`):
     - the LocalExec it runs, and every file beside it: its own code, the parser, the checker and
       the builtins with their signatures, all compiled in; and the .NET runtimes it runs on;
-    - its flags: Debug or Release, and every DARK_CONFIG_ setting (the store, the root dir);
+    - its flags: Debug or Release, and every DARK_CONFIG_ setting (the store);
     - every `.dark` file under packages/, a superset of the ones it loads;
     - the schema and its migrations, which the build's migration step applies first;
     - the two scripts between the build and LocalExec.

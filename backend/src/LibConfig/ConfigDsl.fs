@@ -10,14 +10,4 @@ let getEnvExn (name : string) : string =
   | Some s -> s
   | None -> failwith $"Environment variable {name} not set"
 
-// TODO review the usages of this --
-// adjust to actually support different directories for CLI vs Cloud runtimes
-let absoluteDir (name : string) : string =
-  let dir = getEnvExn name
-
-  if not (System.IO.Path.IsPathFullyQualified dir) then
-    failwith ($"FAIL: {name} is not absolute")
-  else
-    $"{dir}/"
-
 let int (name : string) : int = getEnvExn name |> int

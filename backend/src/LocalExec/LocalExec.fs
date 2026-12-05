@@ -24,7 +24,9 @@ let evaluateAllValues = LibDB.Seed.evaluateAllValues
 
 module HandleCommand =
 
-  let reloadPackages () : Result<unit, string> =
+  let reloadPackages
+    (hardened : LibDB.PackageRefsGenerator.Hardened)
+    : Result<unit, string> =
     // Clear cached refs so an old file missing new refs won't block parsing.
     // Keep the disk file to detect changes to protected type hashes.
     LibExecution.PackageRefs.setHashes Map.empty
@@ -67,7 +69,7 @@ module HandleCommand =
       // lookups resolve correctly during value evaluation. The first fill's are
       // pre-resolution hashes, so only the last fill writes the shared file;
       // see `PackageRefsGenerator.generate`.
-      LibDB.PackageRefsGenerator.generate commitBaseline
+      LibDB.PackageRefsGenerator.generate commitBaseline hardened
       ()
 
     fill false ops
@@ -208,7 +210,7 @@ module HandleCommand =
       // Nothing to resolve, so the first fill is the final one; it still needs the baseline commit,
       // and the hash file it did not write.
       let _ = LibDB.Inserts.commitAllAsBaseline "package reload (baseline)"
-      LibDB.PackageRefsGenerator.generate true
+      LibDB.PackageRefsGenerator.generate true hardened
 
     // Evaluate all values now that all definitions are in the DB. As anywhere else, with no
     // effects allowed: a shipped value is evaluated again on every machine that folds it.
@@ -761,7 +763,12 @@ let main (args : string[]) : int =
     | [ "reload-packages" ] ->
       handleCommand
         "Reload packages from `packages` directory"
-        (HandleCommand.reloadPackages ())
+        (HandleCommand.reloadPackages LibDB.PackageRefsGenerator.Hold)
+
+    | [ "reload-packages"; "--repin-hardened" ] ->
+      handleCommand
+        "Reload packages from `packages` directory, letting hardened refs move"
+        (HandleCommand.reloadPackages LibDB.PackageRefsGenerator.Repin)
 
     | [ "apply-package-edits" ] ->
       handleCommand

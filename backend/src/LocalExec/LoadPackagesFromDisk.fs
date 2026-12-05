@@ -56,10 +56,7 @@ let private parseAll
 
 /// Every package source a reload reads, as (path, contents).
 let files () : List<string * string> =
-  System.IO.Path.Combine(
-    LibConfig.ConfigDsl.absoluteDir "DARK_CONFIG_ROOT_DIR",
-    "packages"
-  )
+  System.IO.Path.Combine(LibConfig.Dirs.sourceRootDir, "packages")
   |> listDirectoryRecursive
   |> List.filter (String.contains "_" >> not)
   |> List.filter (fun x -> x |> String.endsWith ".dark")
@@ -189,7 +186,7 @@ let load
   | duplicates ->
     // The ops don't say which file each came from, so parse the files again to find
     // out. This runs only when there is a duplicate to report.
-    let root = LibConfig.ConfigDsl.absoluteDir "DARK_CONFIG_ROOT_DIR"
+    let root = LibConfig.Dirs.sourceRootDir
     let declared : List<string * string * string> =
       filesWithContents
       |> List.collect (fun (path, contents) ->

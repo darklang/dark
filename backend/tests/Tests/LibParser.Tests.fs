@@ -1597,13 +1597,17 @@ let private reloadOf
       System.IO.Directory.CreateDirectory packages |> ignore<System.IO.DirectoryInfo>
       for (name, contents) in files do
         System.IO.File.WriteAllText(System.IO.Path.Combine(packages, name), contents)
-      let psi = System.Diagnostics.ProcessStartInfo(localExec)
+      // LocalExec loads the checkout it runs in
+      System.IO.Directory.CreateDirectory(System.IO.Path.Combine(root, ".git"))
+      |> ignore<System.IO.DirectoryInfo>
+      let psi =
+        System.Diagnostics.ProcessStartInfo(System.IO.Path.GetFullPath localExec)
+      psi.WorkingDirectory <- root
       psi.ArgumentList.Add "reload-packages"
       psi.UseShellExecute <- false
       psi.RedirectStandardOutput <- true
       psi.RedirectStandardError <- true
       psi.Environment["HOME"] <- root
-      psi.Environment["DARK_CONFIG_ROOT_DIR"] <- root
       psi.Environment["DARK_CONFIG_DB_NAME"] <- "data.db"
       psi.Environment["DARK_CONFIG_TELEMETRY_EXPORTER"] <- "none"
       let p = System.Diagnostics.Process.Start psi

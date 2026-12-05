@@ -22,6 +22,7 @@
     <Compile Include="Sqlite.fs" />
     <Compile Include="AppliedOps.fs" />
     <Compile Include="StoreBackups.fs" />
+    <Compile Include="UpgradeLock.fs" />
     <Compile Include="PreparedBatch.fs" />
     <Compile Include="Caching.fs" />
     <Compile Include="Layers.fs" />

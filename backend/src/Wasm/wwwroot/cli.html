@@ -222,7 +222,6 @@
         // workbench would take the alternate screen and hide it.
         if (argv.length > 0 && running) {
           await drain();
-          await invoke("SetEnv", "DARK_CLASSIC", "1");
           term.write("\r\n");
           code = await invoke("RunCli", []);
         }

@@ -104,21 +104,13 @@ let settings(): List<Setting> =
         byDefault = "this machine's hostname" } ]
 
 
-/// The `DARK_CONFIG_*` name the runtime falls back to for <param key> while it is not set.
-let shellSettingOf(key: String): Option<String> =
-  match key with
-  | "http.loopback" -> Some("DARK_CONFIG_HTTP_LOOPBACK")
-  | "http.private" -> Some("DARK_CONFIG_HTTP_PRIVATE")
-  | _ -> None
-
-
 /// One row of `config list`: the value in effect, and where it came from.
 type Current =
   { key: String
 
     value: String
 
-    /// `set`, `env` or `default`
+    /// `set` or `default`
     source: String
 
     what: String }
@@ -131,18 +123,7 @@ let row(s: Setting, value: String, source: String): Current =
 let current(s: Setting): Current =
   match LanguageTools.LocalStore.configGet(s.key) with
   | Some(v) -> row(s, v, "set")
-  | None ->
-    let fromEnv =
-      match shellSettingOf(s.key) with
-      | Some(name) -> Stdlib.Cli.Env.get(name)
-      | None -> None
-
-    match fromEnv with
-    | Some(v) when Stdlib.String.trim(v) != "" ->
-      // the runtime takes only `on`; anything else leaves it off
-      let on = Stdlib.String.toLowercase(Stdlib.String.trim(v)) == "on"
-      row(s, (if on then "on" else "off"), "env")
-    | _ -> row(s, s.byDefault, "default")
+  | None -> row(s, s.byDefault, "default")
 
 
 /// What applies while <param key> is not set, when `config list` says.

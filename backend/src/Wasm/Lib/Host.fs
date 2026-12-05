@@ -469,7 +469,7 @@ module Cli =
           BrowserBuiltins.builtins () ]
         [])
 
-  /// `?env=NAME=value` on the page, for switches like `DARK_CLASSIC=1`.
+  /// `?env=NAME=value` on the page.
   let SetEnv (name : string, value : string) : unit =
     Environment.SetEnvironmentVariable(name, value)
 

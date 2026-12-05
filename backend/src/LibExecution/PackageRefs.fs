@@ -107,7 +107,7 @@ let private loadHashes () : Map<string, string> =
 /// Ordinary pins move all the time: something below them changes, `reload-packages` rewrites the line, the
 /// diff is the review. These are different in kind -- they are depended on by essentially every package, so
 /// their identity moving means something changed underneath the whole tree, or hashing itself is wrong.
-/// The regenerator refuses to rewrite one without `DARK_REPIN_HARDENED=1`.
+/// The regenerator refuses to rewrite one without `reload-packages --repin-hardened`.
 ///
 /// Keep this list SHORT: a pin is hardened because moving it is alarming, not because it is important.
 /// Harden too many and the override flag becomes routine.
