@@ -556,7 +556,7 @@ module Cli =
     if build <> "dev" then CatchUpStore.recordStoreStamp dbPath build
 
   /// Bring a store the page restored up to this build, as the desktop CLI does on upgrade: the
-  /// schema and the release steps (`LibDB.Releases`), then the shipped store's package ops
+  /// schema (`LibDB.StoreSchema`), then the shipped store's package ops
   /// (`CatchUpStore`), then the stamp. Raises on any failure, deliberately: the caller drops the
   /// store rather than run a half-migrated one, which in a tab is worse than starting over.
   let private upgradeRestored (dbPath : string) (shipped : byte[]) : Restored =
@@ -575,9 +575,12 @@ module Cli =
           CatchUpStore.schemaFrom (Reflection.Assembly.GetExecutingAssembly())
         with
         | Some sql ->
-          LibDB.Releases.applySchemaTables sql
-          LibDB.Releases.runPending ()
-          LibDB.Releases.applySchemaIndexes sql
+          match
+            LibDB.StoreSchema.mismatch sql
+            |> Option.orElseWith LibDB.StoreSchema.formatMismatch
+          with
+          | Some reason -> Exception.raiseInternal reason []
+          | None -> LibDB.StoreSchema.apply sql
         | None -> Exception.raiseInternal "this build embeds no schema" []
         // No backup here: the page keeps the restored snapshot aside until this succeeds.
         let held = CatchUpStore.fromRelease dbPath releasePath
@@ -603,13 +606,7 @@ module Cli =
         with e ->
           // The first line: a database error carries its whole stack trace in its message.
           let firstLine (ex : exn) = (ex.Message.Split '\n' |> Array.head).Trim()
-          return
-            Refused(
-              match e with
-              | LibDB.Releases.StepFailed(step, inner) ->
-                $"release step {step}: {firstLine inner}"
-              | e -> firstLine e
-            )
+          return Refused(firstLine e)
     }
 
   /// Fetch the store and bring the package manager up. Idempotent.
