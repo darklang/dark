@@ -172,6 +172,19 @@ test stdlibSuggestionFindsTheRealName =
       suggest("Float64.roundTo")
       |> Stdlib.Test.equal(Some("Stdlib.Decimal.round"))
 
+      suggest("List.push") |> Stdlib.Test.equal(Some("Stdlib.List.append"))
+
+      suggest("Stdlib.Option.getUnsafe")
+      |> Stdlib.Test.equal(Some("Stdlib.Option.withDefault"))
+
+      suggest("Char.fromInt")
+      |> Stdlib.Test.equal(Some("Stdlib.Char.fromCodepoint"))
+
+      suggest("Float.nan") |> Stdlib.Test.equal(Some("Stdlib.Float64.nan"))
+
+      suggest("Stdlib.Int.maxValue")
+      |> Stdlib.Test.equal(Some("Stdlib.Int64.maxValue"))
+
       suggest("Stdlib.Nope.zzz") |> Stdlib.Test.equal(None) ])
 
 

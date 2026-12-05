@@ -60,6 +60,15 @@ let otherLanguageName(name: String): Option<String> =
   | _ -> None
 
 
+/// The Stdlib module for one another language names without its width: `Float.nan` is
+/// `Float64.nan`.
+let otherLanguageModule(name: String): Option<String> =
+  match name with
+  | "Float" | "Double" -> Some("Float64")
+  | "Int" | "Long" -> Some("Int64")
+  | _ -> None
+
+
 /// The conversion written from the other side: `UInt8.toInt64` is `Int64.fromUInt8`, and
 /// `Int64.fromUInt8` is `UInt8.toInt64`. Each as (the module it is in, its name).
 let conversionName(modules: List<String>, name: String): Option<(List<String> * String)> =
@@ -102,9 +111,18 @@ let stdlibSuggestionCandidates(
         | Some((m, n)) -> [ stdlibCandidate(writtenPrefix, m, n) ]
         | None -> []
 
+      let widened =
+        match splitLast(inner) with
+        | Some((outer, m)) ->
+          match otherLanguageModule(m) with
+          | Some(full) -> [ stdlibCandidate(writtenPrefix, Stdlib.List.append(outer, full), name) ]
+          | None -> []
+        | None -> []
+
+      let found = Stdlib.List.concat(converted, widened)
       match otherLanguageName(name) with
-      | Some(other) -> Stdlib.List.append(converted, stdlibCandidate(writtenPrefix, [], other))
-      | None -> converted
+      | Some(other) -> Stdlib.List.append(found, stdlibCandidate(writtenPrefix, [], other))
+      | None -> found
 
     match modules with
     | [] -> []
@@ -141,6 +159,9 @@ let otherLanguageNames(): List<(String * List<String> * String)> =
       "Stdlib.List.flatten(Stdlib.List.map(xs, f))")
 
     ("List", [ "choose", "mapmaybe", "compactmap" ], "Stdlib.List.filterMap")
+    ("List", [ "push", "pushback", "snoc" ], "Stdlib.List.append")
+    ("Option", [ "getunsafe", "unwrap", "get", "value" ], "Stdlib.Option.withDefault")
+    ("Char", [ "fromint", "fromcode", "fromcharcode", "chr" ], "Stdlib.Char.fromCodepoint")
     (
       "List",
       [ "iteri"
