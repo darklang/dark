@@ -119,7 +119,8 @@ let fnName(names: Names, t: LanguageTools.RuntimeTypes.FQFnName.FQFnName): Strin
   match t with
   | Package(h) -> resolve(names, "fn", h)
   | Builtin(b) -> "Builtin." + b.name
-  | TraitMethod(tm) -> resolve(names, "trait", tm.trait_) + "." + tm.method_
+  // a trait method: darkc's RuntimeTypes don't have that case yet
+  | _ -> "a trait method"
 
 
 // -- types
@@ -592,13 +593,12 @@ let describe(names: Names, e: RuntimeError): String =
   | Bool(AndOnlySupportsBooleans(left, right)) -> boolOperand(names, "&&", left, right)
   | Bool(OrOnlySupportsBooleans(left, right)) -> boolOperand(names, "||", left, right)
   | Bool(ConditionRequiresBool(t, v)) ->
-    "Encountered a condition that must be a Bool, but got " + withArticle(vt(t)) + $" ({value(v)})"
+    "A condition must be a Bool, but got " + withArticle(vt(t)) + $" ({value(v)})"
   | DecimalOutOfRange -> "Decimal result is out of range (larger than 79228162514264337593543950335)"
   | BigInt(DivideByZeroError) -> "Cannot divide by 0"
   | BigInt(OutOfRange(kind, v)) -> outOfRangeReason(kind) + ": " + value(v)
   | BigInt(NegativeExponent) -> "Cannot raise integer to a negative exponent"
-  | BigInt(NegativeModulus) -> "Cannot evaluate modulus against a negative number"
-  | BigInt(ZeroModulus) -> "Cannot evaluate modulus against 0"
+  | BigInt(ZeroModulus) -> "Cannot take the remainder of a division by 0"
   | String(NonStringInInterpolation(t, v)) ->
     "Expected String in string interpolation, got " + withArticle(vt(t))
     + $" ({inline(names, v)}) instead{displayHint(t)}"
@@ -612,12 +612,12 @@ let describe(names: Names, e: RuntimeError): String =
   | Dict(NaNKey(key)) ->
     $"Cannot use {value(key)} as a dict key. NaN is not equal to itself, so a key holding it could never be found."
   | Let(PatternDoesNotMatch(v, pat)) ->
-    $"Could not deconstruct value {value(v)} into pattern {letPattern(pat)}"
-  | VariableNotFound(name) -> $"There is no variable named: {name}"
+    $"{value(v)} does not match the pattern {letPattern(pat)}"
+  | VariableNotFound(name) -> $"There is no variable named `{name}`"
   | EqualityCheckOnIncompatibleTypes(left, right) ->
     $"Cannot perform equality check on {vt(left)} and {vt(right)}" + mixedNumbersHint(left, right)
-  | IfConditionNotBool(v, t) -> $"If condition must be a Bool, but got {vt(t)} ({value(v)})"
-  | Match(MatchUnmatched(v)) -> $"No matching case found for value {value(v)} in match expression"
+  | Match(MatchUnmatched(v)) ->
+    $"No matching case found for {value(v)}. Add a case for it, or `| _ -> ...` to catch every other value"
   | ParseTimeNameResolution(name, NotFound) -> Stdlib.String.join(name, ".") + " not found"
   | ParseTimeNameResolution(name, InvalidName) ->
     Stdlib.String.join(name, ".") + " is not a valid name"
@@ -633,17 +633,19 @@ let describe(names: Names, e: RuntimeError): String =
   | Record(FieldAccessEmptyFieldName) -> "Field name is empty"
   | Record(FieldAccessFieldNotFound(f)) -> $"Tried to access field `{f}`, but it doesn't exist"
   | Record(FieldAccessNotRecord(t)) ->
-    "Attempting to perform field access of " + withArticle(vt(t))
-    + ", but this only works with records and tuples"
+    "Cannot read a field of " + withArticle(vt(t)) + "; only records and tuples have fields"
   | Record(FieldAccessTupleIndexOutOfRange(f, length)) ->
     $"Tried to access element .{f} of a tuple with {length} elements; tuple elements are numbered from .1"
   | Enum(ConstructionWrongNumberOfFields(t, caseName, expected, actual)) ->
-    $"Expected {count(expected, "field", "fields")} in {typeName(names, t)}.`{caseName}`, but got {actual}"
+    $"{typeName(names, t)}.{caseName} expects {count(expected, "field", "fields")}, but got {actual}"
   | Enum(ConstructionCaseNotFound(t, caseName)) ->
     $"There is no case named `{caseName}` in {typeName(names, t)}"
-  | Unwrap(GotNone) -> "Cannot unwrap None"
-  | Unwrap(GotError(v)) -> "Cannot unwrap Error: " + value(v)
-  | Unwrap(NonOptionOrResult(v)) -> "Can only unwrap Options and Results, yet got " + value(v)
+  | Unwrap(GotNone) ->
+    "Cannot unwrap None. Handle it with `match`, or give a default with `Stdlib.Option.withDefault`"
+  | Unwrap(GotError(v)) ->
+    "Cannot unwrap Error: " + value(v)
+    + ". Handle it with `match`, or give a default with `Stdlib.Result.withDefault`"
+  | Unwrap(NonOptionOrResult(v)) -> "Only an Option or a Result can be unwrapped, but got " + value(v)
   | Unwrap(UnwrapContainerMismatch(v)) ->
     let (got, returns, convert) =
       match v with
@@ -692,6 +694,14 @@ let describe(names: Names, e: RuntimeError): String =
   | Trait(SelfTypeUnknown(trait_, method_)) ->
     let short = shortTraitName(names, trait_)
     $"{short}.{method_} has no argument to read a type from, so it cannot tell which type you mean. Name it: `{short}.{method_}<Int64>(...)`"
+  | Json(CannotSerializeValue(v)) ->
+    let why =
+      match v with
+      | DDict(keyType, _, _) ->
+        ": JSON object keys must be Strings, but this dict's keys are " + vt(keyType)
+      | _ -> ""
+
+    $"Cannot serialize {value(v)} into JSON" + why
   | UncaughtException(message, _) -> "Uncaught exception: " + message
   | Condition(message) -> message
   | NumericOperationOnIncompatibleTypes(left, right) ->
@@ -707,7 +717,8 @@ let describe(names: Names, e: RuntimeError): String =
     $"Failed to create enum. Expected {declared(names, decl, expected)} for field {index} in `{caseName}`, but got {vt(actual)} ({value(v)})"
   | Record(CreationEmptyKey) -> "Empty key in record creation"
   | Record(UpdateEmptyKey) -> "Empty key in record update"
-  | Record(UpdateNotRecord(t)) -> "Cannot apply a record-update to " + withArticle(vt(t))
+  | Record(UpdateNotRecord(t)) ->
+    "Only a record can be updated with `{ ... with ... }`, but this is " + withArticle(vt(t))
   | Record(UpdateDuplicateField(f)) -> $"Duplicate field `{f}`"
   | Record(UpdateFieldNotExpected(f)) -> $"No field named `{f}`"
   | Record(UpdateFieldOfWrongType(f, decl, expected, actual, v)) ->

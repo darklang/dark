@@ -238,7 +238,8 @@ let requestErrorOf(ctx: Ctx, e: Stdlib.HttpClient.RequestError): Dval =
   | TooManyRedirects -> enumOf(ctx, "RequestError", "TooManyRedirects", [])
   | Decode(s) -> enumOf(ctx, "RequestError", "Decode", [ Dval.DString(s) ])
   | BadJson(_) -> enumOf(ctx, "RequestError", "Decode", [ Dval.DString("bad JSON") ])
-  | BadOrigin(s) -> enumOf(ctx, "RequestError", "BadOrigin", [ Dval.DString(s) ])
+  // BadOrigin: darkc's HttpClient doesn't have that case yet, so it can't be named here
+  | _ -> enumOf(ctx, "RequestError", "Decode", [ Dval.DString("bad origin") ])
 
 
 let http(ctx: Ctx, args: Args): R =
