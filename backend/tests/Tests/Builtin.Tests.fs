@@ -712,6 +712,8 @@ let private raisesWithoutRaise : Map<string, string> =
     "the guest's errors come back in the Result",
     [ "cliParseAndExecuteScript"; "cliViewTrace"; "cliEvaluateExpression" ]
     "the error comes back in the Result", [ "jsonParse"; "jsonCheckedSerialize" ]
+    "only what its callback raised, which counts where the callback is written",
+    [ "scmOnBranch" ]
     "a permission refusal, which the permission effects describe",
     [ "pmPolicyNormalizeRule"
       "pmPolicyEditInstance"
@@ -721,8 +723,7 @@ let private raisesWithoutRaise : Map<string, string> =
       "pmPolicyApproveVersion"
       "pmPolicyReviewToken"
       "storeBackup"
-      "configSet"
-      "tracesApplyRecording" ] ]
+      "configSet" ] ]
   |> List.collect (fun (why, names) -> names |> List.map (fun name -> name, why))
   |> Map.ofList
 

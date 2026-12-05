@@ -79,6 +79,36 @@ test workbenchPaints =
         30))
 
 
+/// A `switch` in a running session moves it: the next command runs on the branch it landed on.
+test aSwitchMovesTheSession =
+  if Stdlib.Bool.not(Interactive.available()) then
+    Stdlib.Test.fail(
+      "expect is not installed, so the interactive tests cannot run")
+  else
+    Instance.withInstance(fun i ->
+      Interactive.expectSteps(
+        i,
+        [],
+        [ Interactive.Step.Await("Home")
+          Interactive.Step.Await("quit")
+          Interactive.Step.Send(":")
+          Interactive.Step.Await("›")
+          Interactive.Step.Send("switch -c session-moves")
+          Interactive.Step.Await("session-moves")
+          Interactive.Step.Send("\r")
+          Interactive.Step.Await("switched to branch")
+          Interactive.Step.Send(":")
+          Interactive.Step.Await("›")
+          Interactive.Step.Send("branch current")
+          Interactive.Step.Await("branch current")
+          Interactive.Step.Send("\r")
+          Interactive.Step.Await("on branch \"session-moves\"")
+          Interactive.Step.Send("\e")
+          Interactive.Step.Await("quit")
+          Interactive.Step.Send("q") ],
+        60))
+
+
 /// The harness tells a running child from one that has exited, on this platform.
 ///
 /// Without /proc (macOS), or with BusyBox's `ps` (Alpine), every child once looked gone,

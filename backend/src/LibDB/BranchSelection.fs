@@ -55,6 +55,12 @@ let remember (branchId : PT.BranchId) : unit =
   Config.set "current_branch" (string branchId)
   Config.set "current_branch_name" label
 
+/// The stored tier as it stands now.
+let stored () : PT.BranchId =
+  Config.get "current_branch"
+  |> Option.bind PT.BranchId.Parse
+  |> Option.defaultValue PT.BranchId.Main
+
 /// Point the stored tier back at main. Said once: left in place, every command from here on would
 /// repeat that the branch is gone.
 let private resetStoredToMain () : unit = remember PT.BranchId.Main

@@ -1109,7 +1109,7 @@ let private previewOfAServedRequest =
         // `cliTest` leaves the suite default, which is `off`; `cliTestWithFreshTraces` is the
         // harness that sets a rung. This test is about what a recorded trace can show, so it
         // needs one.
-        LibDB.Tracing.TraceDetail.set LibDB.Tracing.TraceDetail.On
+        LibDB.Config.set "trace.record" "on"
         try
           do! author "Tests.PrevHttp.page" "(): String = \"hello\""
           do!
@@ -1148,7 +1148,7 @@ let private previewOfAServedRequest =
                     "the handler's own call, with the value that request produced"
                 })
         finally
-          LibDB.Tracing.TraceDetail.set LibDB.Tracing.TraceDetail.Off
+          LibDB.Config.set "trace.record" "off"
       })
 
 

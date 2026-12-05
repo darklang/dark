@@ -553,22 +553,22 @@ let mergedBranchStaysAddressable =
 
 let processOverlaySelects =
   testTask "the branch a process is on resolves its names; leaving it stops that" {
-    PM.selectBranch PT.BranchId.Main // ensure clean start (process-global)
-    let before = (PM.ptForBranch (PM.currentBranchId ())).findFn fooLoc
+    LibDB.BranchSelection.remember PT.BranchId.Main
+    let before = (PM.ptForBranch (LibDB.BranchSelection.stored ())).findFn fooLoc
     Expect.isNone before "no branch active -> foo unresolved (main only)"
 
     let! b = freshBranch "overlaySel" "overlay-sel"
     let! ops = parsePackageOps (branchSource 42)
     let! _ = author b ops
-    PM.selectBranch b
-    let during = (PM.ptForBranch (PM.currentBranchId ())).findFn fooLoc
+    LibDB.BranchSelection.remember b
+    let during = (PM.ptForBranch (LibDB.BranchSelection.stored ())).findFn fooLoc
     Expect.isSome during "on the branch -> foo resolves"
 
     let fromMain = (PM.ptForBranch PT.BranchId.Main).findFn fooLoc
     Expect.isNone fromMain "and main never sees a branch's binding"
 
-    PM.selectBranch PT.BranchId.Main // leave clean for other tests (process-global)
-    let after = (PM.ptForBranch (PM.currentBranchId ())).findFn fooLoc
+    LibDB.BranchSelection.remember PT.BranchId.Main
+    let after = (PM.ptForBranch (LibDB.BranchSelection.stored ())).findFn fooLoc
     Expect.isNone after "back on main -> foo unresolved again"
     do! cleanupBranch b
   }
@@ -900,8 +900,11 @@ let branchPMIsPerBranch =
     let! _ = author (testBranch "pfB") opsB
 
     // Sit on A. This is the state a `dark --branch pfA ...` process boots into.
-    PM.selectBranch (testBranch "pfA")
-    Expect.equal (PM.currentBranchId ()) (testBranch "pfA") "process is on pfA"
+    LibDB.BranchSelection.remember (testBranch "pfA")
+    Expect.equal
+      (LibDB.BranchSelection.stored ())
+      (testBranch "pfA")
+      "process is on pfA"
 
     // Asking about a branch we're NOT on is what the LSP and any daemon will need.
     let aFromA = (PM.ptForBranch (testBranch "pfA")).findFn (fooLocIn "PfA")
@@ -917,19 +920,19 @@ let branchPMIsPerBranch =
     Expect.isNone aFromMain "and main sees neither"
 
     // Switching is a process operation, not a restart: what `dark switch` needs in the REPL.
-    PM.selectBranch (testBranch "pfB")
+    LibDB.BranchSelection.remember (testBranch "pfB")
     Expect.equal
-      (PM.currentBranchId ())
+      (LibDB.BranchSelection.stored ())
       (testBranch "pfB")
       "process moved to pfB without restarting"
     let bAfterSwitch =
-      (PM.ptForBranch (PM.currentBranchId ())).findFn (fooLocIn "PfB")
+      (PM.ptForBranch (LibDB.BranchSelection.stored ())).findFn (fooLocIn "PfB")
     Expect.isSome bAfterSwitch "the active branch followed the switch"
     let aAfterSwitch =
-      (PM.ptForBranch (PM.currentBranchId ())).findFn (fooLocIn "PfA")
+      (PM.ptForBranch (LibDB.BranchSelection.stored ())).findFn (fooLocIn "PfA")
     Expect.isNone aAfterSwitch "and stopped answering about the branch we left"
 
-    PM.selectBranch PT.BranchId.Main // leave clean for other tests (process-global)
+    LibDB.BranchSelection.remember PT.BranchId.Main
     do! cleanupBranch (testBranch "pfA")
     do! cleanupBranch (testBranch "pfB")
   }

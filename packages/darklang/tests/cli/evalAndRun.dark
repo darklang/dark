@@ -664,8 +664,7 @@ test codeCannotChangeTheNetworkGuard = Instance.withInstance(fun i ->
     [ "Darklang.LanguageTools.LocalStore.configSet(\"http.loopback\", \"on\")"
       "Darklang.LanguageTools.LocalStore.configSet(\"http.private\", \"on\")"
       "Darklang.LanguageTools.LocalStore.configSet(\"trace.record\", \"on\")"
-      "Darklang.LanguageTools.LocalStore.configUnset(\"trace.record\")"
-      "Builtin.tracesApplyRecording(false)" ]
+      "Darklang.LanguageTools.LocalStore.configUnset(\"trace.record\")" ]
     |> Stdlib.List.map(fun code -> Instance.ran(i, [ "eval", code ]))
 
   let loopback = Instance.said(i, [ "config", "get", "http.loopback" ])

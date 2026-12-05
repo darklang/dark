@@ -1169,8 +1169,9 @@ module Registry =
           else
             args
 
+        // on the session's branch, which a `switch` earlier in it moved
         let ex = handler.execute
-        ex(state, args)
+        SCM.PackageOps.onBranch(state.currentBranchId, fun () -> ex(state, args))
 
 
   let executeCommandHelp(name: String, state: AppState): AppState =

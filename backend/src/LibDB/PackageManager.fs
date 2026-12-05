@@ -719,16 +719,6 @@ let withExtraOps
   combine opsPM (hide (unboundBy ops) basePM)
 
 
-// THE BRANCH THIS PROCESS IS ON.
-//
-// Resolved once at the CLI entry point from `--branch` / `DARK_BRANCH` / `current_branch`. That is
-// a DEFAULT, not the mechanism: the entry point hands it to `ExecutionState.branchId` and it is
-// passed from there, which is what lets a long-lived process answer about a branch it is not
-// sitting on, and lets `switch` change branch without restarting.
-
-/// The active branch's ID (for authoring routing), or None = author to main.
-let mutable private currentBranchIdOpt : Option<PT.BranchId> = None
-
 /// Resolve a dotted package name or an exact #hash. Names follow updates;
 /// hashes pin a caller to one version. Main only: the boot reads `exec.policy` through this, and
 /// `configSet` checks it, so a policy is refused on set exactly when the boot could not find it.
@@ -753,10 +743,6 @@ let resolveFnRef (dotted : string) : Option<RT.FQFnName.FQFnName> =
         RT.FQFnName.Package(PT2RT.FQFnName.Package.toRT fqPkg))
     | [] -> None
 
-
-/// The branch this process is on. Main when nothing else was selected.
-let currentBranchId () : PT.BranchId =
-  currentBranchIdOpt |> Option.defaultValue PT.BranchId.Main
 
 let private branchPMs =
   System.Collections.Concurrent.ConcurrentDictionary<PT.BranchId, PT.PackageManager>()
@@ -844,9 +830,3 @@ let rt : RT.PackageManager =
         | None -> []
     implSelectionMemo = RT.ImplSelectionMemo.create ()
     implGeneration = Caching.generation }
-
-
-/// Make <branchId> the branch this process is on. Used at boot and by `switch`, so a long-lived
-/// process changes branch without a restart.
-let selectBranch (branchId : PT.BranchId) : unit =
-  currentBranchIdOpt <- if branchId.IsMain then None else Some branchId

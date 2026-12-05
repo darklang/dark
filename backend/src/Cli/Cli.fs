@@ -98,8 +98,7 @@ let private startupSettings () : Map<string, string> =
         "http.maxConnectionsPerHost"
         "trace.maxEvents"
         "trace.keep"
-        "trace.maxMb"
-        "trace.record" ]
+        "trace.maxMb" ]
   with _ ->
     Map.empty
 
@@ -194,7 +193,9 @@ let execute
   (packageManager : RT.PackageManager)
   (host : LibExecution.Host.Config)
   /// `--trace` / `--no-trace`, if this run was given one.
-  (traceFlag : Option<LibDB.Tracing.TraceDetail.T>)
+  (traceFlag : Option<bool>)
+  /// The branch this run starts on.
+  (branchId : PT.BranchId)
   /// `--no-spread`.
   (noSpread : bool)
   /// `--test-worker <hash>`: the package test runner's worker fn (`LibDB.TestProcess`).
@@ -209,9 +210,7 @@ let execute
     // which turn hashes back into names -- answer for this run's branch rather than for main.
     let state =
       Telemetry.time "cli.buildState" [] (fun () ->
-        { state packageManager with
-            branchId = LibDB.PackageManager.currentBranchId ()
-            host = host })
+        { state packageManager with branchId = branchId; host = host })
     // Bundled Darklang functions, for package-approval checks.
     let bundled = LibDB.ProgramTypes.Fn.ownedBy "Darklang"
     let state =
@@ -239,21 +238,13 @@ let execute
       args |> List.map RT.DString |> Dval.list RT.KTString |> NEList.singleton
     // What this run records and keeps, from the flag and the store's `trace.*` settings.
     let tracedUnder (settings : Map<string, string>) : RT.ExecutionState =
-      // A read-only store can't keep a trace, and writing one would fail the command.
-      let stored =
-        if LibDB.Sqlite.isReadOnly LibConfig.Config.dbPath then
-          Some "off"
-        else
-          Map.tryFind "trace.record" settings
-      LibDB.Tracing.TraceDetail.set (
-        LibDB.Tracing.TraceDetail.resolve traceFlag stored
-      )
       { state with
           traceCaps =
-            LibDB.Tracing.TraceRetention.caps
-              (Map.tryFind "trace.maxEvents" settings)
-              (Map.tryFind "trace.keep" settings)
-              (Map.tryFind "trace.maxMb" settings) }
+            { LibDB.Tracing.TraceRetention.caps
+                (Map.tryFind "trace.maxEvents" settings)
+                (Map.tryFind "trace.keep" settings)
+                (Map.tryFind "trace.maxMb" settings) with
+                record = traceFlag } }
     // The CLI's top level is a process: the scheduler runs on this thread until it finishes,
     // stepping whatever else gets spawned meanwhile (a script under `eval`, an `apps` daemon).
     // `--no-scheduler` is a bisect switch back to a plain run, for finding out whether an
@@ -784,8 +775,8 @@ let private runCli (args : string[]) : int =
       exit 1
 
     let traceFlag =
-      if Array.contains "--trace" args then Some LibDB.Tracing.TraceDetail.On
-      elif Array.contains "--no-trace" args then Some LibDB.Tracing.TraceDetail.Off
+      if Array.contains "--trace" args then Some true
+      elif Array.contains "--no-trace" args then Some false
       else None
 
     // `--no-spread`: no list op in this run spreads across cores (`LibExecution.Spread`), for
@@ -868,10 +859,6 @@ let private runCli (args : string[]) : int =
       let telemetry = if telemetryEnabled then [| "--telemetry" |] else [||]
       Array.concat [ telemetry; rest; json; scriptTail ]
 
-    LibDB.PackageManager.selectBranch (
-      branchId |> Option.defaultValue PT.BranchId.Main
-    )
-
     // Listed for `dark ps` from any shell, once the branch is known; the file goes when this
     // process does. The branch is its name where one was given, else the stored id, else main.
     LibExecution.HostRegistry.register
@@ -900,6 +887,7 @@ let private runCli (args : string[]) : int =
                 // record host-operation decisions at the boundary
                 audit = auditLog () }
             traceFlag
+            (branchId |> Option.defaultValue PT.BranchId.Main)
             noSpread
             testWorker
             noScheduler

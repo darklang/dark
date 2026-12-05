@@ -268,9 +268,8 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
     addOpsFn LibDB.Inserts.insertUntrustedOps pm
 
 
-    // Which branch is THIS process on. Set by `--branch <id>` or the persistent
-    // `current_branch`, both resolved in the CLI entry point before any Dark runs. Dark can't read it any
-    // other way: it's process state, not a row, and `configGet "current_branch"` misses the flag form.
+    // Which branch is THIS run on: the boot's `--branch` / `DARK_BRANCH` / `current_branch`, or
+    // the branch an enclosing `scmOnBranch` moved it to.
     { name = fn "scmCurrentBranch" 0
       typeParams = []
       parameters = [ Param.make "unit" TUnit "" ]
@@ -278,11 +277,47 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       description = "The branch this process is on, as an id."
       fn =
         (function
-        | _, _, _, [| DUnit |] ->
-          (DUuid (LibDB.PackageManager.currentBranchId ()).Guid)
+        | state, _, _, [| DUnit |] -> DUuid state.branchId.Guid
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = set [ Effect.PackageRead ]
+      deprecated = NotDeprecated }
+
+
+    { name = fn "scmOnBranch" 0
+      typeParams = [ "a" ]
+      parameters =
+        [ Param.make "branchId" TUuid ""
+          Param.makeWithArgs
+            "f"
+            (TFn(NEList.singleton TUnit, TVariable "a"))
+            ""
+            [ "unit" ] ]
+      returnType = TVariable "a"
+      description =
+        "Runs <param f> on branch <param branchId>: names resolve as that branch sees them, and "
+        + "`scmCurrentBranch` answers it. How a session that switched branch runs its next command."
+      fn =
+        (function
+        | state, vm, _, [| DUuid branchId; DApplicable f |] ->
+          task {
+            let onBranch = { state with branchId = PT.BranchId.Id branchId }
+            match!
+              LibExecution.Execution.executeApplicable1
+                onBranch
+                vm.activeAccess
+                f
+                DUnit
+            with
+            | Ok value -> return value
+            | Error(error, stack) ->
+              vm.nestedCallStack <- stack
+              return raiseRTE error
+          }
+          |> LibExecution.Pending.ofTask
+        | _ -> incorrectArgs ())
+      previewable = Impure
+      callEffects = Set.empty
       deprecated = NotDeprecated }
 
 

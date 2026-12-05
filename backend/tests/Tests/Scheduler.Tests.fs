@@ -641,7 +641,7 @@ let private traceCarriesProcessAndSeq =
               if n == 0 then () else (record(n)
                                       loop(n - 1))
             loop(20))"""
-    LibDB.Tracing.TraceDetail.set LibDB.Tracing.TraceDetail.On
+    LibDB.Config.set "trace.record" "on"
     try
       let traceId = LibExecution.AnalysisTypes.TraceID.create ()
       let tracer =
@@ -694,7 +694,7 @@ let private traceCarriesProcessAndSeq =
           })
     finally
       Trace.take () |> ignore<List<string>>
-      LibDB.Tracing.TraceDetail.set LibDB.Tracing.TraceDetail.Off
+      LibDB.Config.set "trace.record" "off"
   }
 
 

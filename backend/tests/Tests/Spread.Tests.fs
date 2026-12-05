@@ -930,7 +930,7 @@ let private storedAsSerial =
     let! instrs =
       instrsFor
         "(let _ = Builtin.testTrace(\"before\") in (let xs = Stdlib.List.map(Stdlib.List.range(1, 40), fun i -> Stdlib.List.fold(Stdlib.List.range(1, 300), i, fun(a, x) -> a + x)) in (let _ = Builtin.testTrace(\"after\") in xs)))"
-    LibDB.Tracing.TraceDetail.set LibDB.Tracing.TraceDetail.On
+    LibDB.Config.set "trace.record" "on"
     try
       let record (spread : bool) =
         task {
@@ -974,7 +974,7 @@ let private storedAsSerial =
       Expect.equal calls1 calls2 "the same effects, in order"
     finally
       Trace.take () |> ignore<List<string>>
-      LibDB.Tracing.TraceDetail.set LibDB.Tracing.TraceDetail.Off
+      LibDB.Config.set "trace.record" "off"
   }
 
 /// A self tail call and a fold's later steps run in the frame they are in, even while recorded,
@@ -1299,7 +1299,7 @@ let private storeReadsRecordedAsSerial =
     let! instrs =
       instrsFor
         "Stdlib.List.map(Stdlib.List.range(1, 40), fun i -> (let _ = Builtin.testBlockedConfigGet(0, \"test.spread.logged\") in Stdlib.List.fold(Stdlib.List.range(1, 300), i, fun(a, x) -> a + x)))"
-    LibDB.Tracing.TraceDetail.set LibDB.Tracing.TraceDetail.On
+    LibDB.Config.set "trace.record" "on"
     try
       let record (spread : bool) =
         task {
@@ -1333,7 +1333,7 @@ let private storeReadsRecordedAsSerial =
     finally
       Trace.take () |> ignore<List<string>>
       LibDB.Config.unset "test.spread.logged"
-      LibDB.Tracing.TraceDetail.set LibDB.Tracing.TraceDetail.Off
+      LibDB.Config.set "trace.record" "off"
   }
 
 

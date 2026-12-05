@@ -886,9 +886,8 @@ let rename (branchId : PT.BranchId) (name : string) : Result<BranchDone, Failure
     with e ->
       Error(Failed e.Message)
 
-/// Move THIS process onto <param branchId>, and store it as the branch the next command starts on.
+/// Store <param branchId> as the branch the next command starts on. A session moves its own state.
 let switchTo (branchId : PT.BranchId) : BranchDone =
-  PackageManager.selectBranch branchId
   BranchSelection.remember branchId
   { id = branchId; created = false }
 

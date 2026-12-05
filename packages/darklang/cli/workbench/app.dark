@@ -91,13 +91,21 @@ let onStoreChanged(state: State, change: LanguageTools.Live.Change): State =
 /// A FUNCTION, not a `val`: a component holds lambdas, and a lambda cannot be stored. Its
 /// instructions live in the execution that created it, so a stored one is a dangling reference that
 /// dies when applied in a later process. Rebuilt per call instead.
+///
+/// What reads the store runs on the branch the workbench is on, which a switch in it moves.
 let component(): Component.Component<State> =
   Component.Component
     { view = viewAtSize
-      onKey = onKey
+      onKey =
+        (fun(state, key, modifiers, keyChar) ->
+           SCM.PackageOps.onBranch(state.branchId, fun () -> onKey(state, key, modifiers, keyChar)))
       save = Component.noSave
-      refresh = refresh
-      onStoreChanged = onStoreChanged }
+      refresh =
+        (fun(previous, next) ->
+           SCM.PackageOps.onBranch(next.branchId, fun () -> refresh(previous, next)))
+      onStoreChanged =
+        (fun(state, change) ->
+           SCM.PackageOps.onBranch(state.branchId, fun () -> onStoreChanged(state, change))) }
 
 
 // ── CLI command entry ──

@@ -104,14 +104,14 @@ let private testRecordingSettings =
 
           try
             // `off`: no row at all.
-            LibDB.Tracing.TraceDetail.set LibDB.Tracing.TraceDetail.Off
+            LibDB.Config.set "trace.record" "off"
             let! _ = runCli state [ "traces"; "delete"; "--all"; "--yes" ]
             do! run ()
             let afterOff = Traces.list 10
             Expect.isEmpty afterOff "off records nothing"
 
             // `on`: the row with its input and its answer, plus the impure call.
-            LibDB.Tracing.TraceDetail.set LibDB.Tracing.TraceDetail.On
+            LibDB.Config.set "trace.record" "on"
             let! _ = runCli state [ "traces"; "delete"; "--all"; "--yes" ]
             do! run ()
             let afterOn = Traces.list 10
@@ -140,7 +140,7 @@ let private testRecordingSettings =
               failtest
                 $"expected one run with recording on, got {List.length other}"
           finally
-            LibDB.Tracing.TraceDetail.set LibDB.Tracing.TraceDetail.Off
+            LibDB.Config.set "trace.record" "off"
         })
   }
 
@@ -401,7 +401,7 @@ let private testTracesTruncatedStillShowsRoot =
               { executionState state with
                   traceCaps = { RT.Tracing.defaultCaps with maxEvents = 20 } }
           // Set here rather than relying on suite ordering, so this still means something alone.
-          LibDB.Tracing.TraceDetail.set LibDB.Tracing.TraceDetail.On
+          LibDB.Config.set "trace.record" "on"
           try
             let! _ = runCli state [ "traces"; "delete"; "--all"; "--yes" ]
             // Comfortably over the cap of 20, and IMPURE: only impure calls are recorded, so a
@@ -428,7 +428,7 @@ let private testTracesTruncatedStillShowsRoot =
               "and the calls it did keep are still rendered"
           finally
             // Leaving detail on would hand full tracing to every later sequenced suite.
-            LibDB.Tracing.TraceDetail.set LibDB.Tracing.TraceDetail.Off
+            LibDB.Config.set "trace.record" "off"
         })
   }
 

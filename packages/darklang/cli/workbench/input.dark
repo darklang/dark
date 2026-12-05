@@ -244,11 +244,21 @@ let performInputAction(state: State, inp: InputState): Step =
         Step.Launch({ state with input = None }, text)
       else
         let isKnown = Stdlib.List.contains(allNames, cmd)
-        let output = captureOutput(fun () ->
+        let (ran, output) = captureOutputAnd(fun () ->
           if isKnown then
             Registry.executeCommand(cmd, appState, args)
           else
             Registry.executeCommand("eval", appState, words))
+
+        // `: switch X` moves the workbench too
+        let state =
+          if ran.currentBranchId == state.branchId then
+            state
+          else
+            switchWorkbenchBranch(
+              state,
+              ran.currentBranchId,
+              SCM.PackageOps.branchName(ran.currentBranchId))
 
         let body = if Stdlib.String.trim(output) == "" then "(no output)" else output
 
