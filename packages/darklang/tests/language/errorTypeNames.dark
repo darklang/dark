@@ -1,15 +1,9 @@
 module Darklang.Language.Tests.ErrorTypeNames
 
-// Types are content addressed, so one hash can have several names.
 // Stdlib.BigInt.ParseError, Stdlib.Float64.ParseError and Stdlib.Uuid.ParseError all
-// have the shape | BadFormat. The declaration's written name must decide which
-// one a runtime error prints; the hash alone cannot distinguish them.
+// have the shape | BadFormat, and are still three types: each error names its own.
 
 module AmbiguousHash =
-  // The bodies differ on purpose. With the same body these two would be the same
-  // function: their parameter types share a hash, so nothing would distinguish
-  // them, they would collapse to one declaration, and this would test whichever
-  // one survived rather than each of them.
   let takesIntParseError(e: Stdlib.BigInt.ParseError): Int64 =
     1
 
@@ -22,7 +16,6 @@ module AmbiguousHash =
     n
 
 
-  // One hash, three declarations, three names printed.
   test intParamRaises =
     takesIntParseError(5)
     => raises "Darklang.Language.Tests.ErrorTypeNames.AmbiguousHash.takesIntParseError's 1st parameter `e` expects Darklang.Stdlib.BigInt.ParseError, but got Int64 (5)"
@@ -39,9 +32,7 @@ module AmbiguousHash =
 
 
 module NestedInTypeArguments =
-  // The name has to be chosen per position, not once for the whole type. A
-  // `ValueType` is a tree of hashes, so every custom type inside it has the same
-  // problem as the outermost one.
+  // Each position names its own type.
   let takesListOfBigInt(x: List<Stdlib.BigInt.ParseError>): Int64 =
     1
 
@@ -54,7 +45,6 @@ module NestedInTypeArguments =
     3
 
 
-  // The sharpest case: one hash, two positions, two names, in one type.
   let takesPair(x: (Stdlib.BigInt.ParseError * Stdlib.Uuid.ParseError)): Int64 =
     4
 
@@ -160,8 +150,7 @@ module WrittenShort =
 
 
 module UnambiguousHash =
-  // One location, so there is nothing to choose between and the canonical name
-  // is printed however the author spelled it. Type arguments survive either way.
+  // The canonical name is printed however the author spelled it, with its type arguments.
   let takesOption(o: Stdlib.Option.Option<Int64>): Int64 =
     1
 
@@ -172,8 +161,6 @@ module UnambiguousHash =
 
 
 module LocallyDeclared =
-  // This type has no package name, so the declaration supplies its display name.
-  // The unusual field name keeps its content hash distinct from other types in the suite.
   type Celsius =
     { portedCelsiusDegrees: Int64 }
 

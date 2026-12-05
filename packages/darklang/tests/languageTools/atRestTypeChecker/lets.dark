@@ -547,12 +547,22 @@ module LetAnnotations =
 /// A number written without a suffix takes the numeric type its slot wants, decided at save.
 module ContextualLiterals =
   /// The named item's hash once saved: its trait calls and bare numbers resolved, then hashed.
+  /// Every type gets one fixed id, so two parses of the same types declare the same types.
   let storedHash(source: String, name: String): String =
     match parsePackageOps(source) with
     | Error(e) -> e
     | Ok(ops) ->
+      let id =
+        Stdlib.Uuid.parse("00000000-0000-0000-0000-000000000001")
+        |> Stdlib.Result.toOption
+
       let stored =
         ops
+        |> Stdlib.List.map(fun op ->
+          match op with
+          | AddType(t) ->
+            LanguageTools.ProgramTypes.PackageOp.AddType({ t with id = id })
+          | other -> other)
         |> LanguageTools.PackageManager.resolveTraitCalls
         |> Stdlib.Tuple2.first
         |> LanguageTools.PackageManager.stabilizeHashes
