@@ -2446,11 +2446,17 @@ let private middlewareTimeoutReachesTheHost =
     let release = TaskCompletionSource<unit>()
     let serving =
       task {
-        use! client = listener.AcceptTcpClientAsync()
-        let stream = client.GetStream()
-        let buffer = Array.zeroCreate<byte> 4096
-        let! _ = stream.ReadAsync(buffer, 0, buffer.Length)
-        do! release.Task
+        // under load the client can give up before it connects (`Stop` cancels
+        // the accept) or while it sends (the read sees a reset)
+        try
+          use! client = listener.AcceptTcpClientAsync()
+          let stream = client.GetStream()
+          let buffer = Array.zeroCreate<byte> 4096
+          let! _ = stream.ReadAsync(buffer, 0, buffer.Length)
+          do! release.Task
+        with
+        | :? System.Net.Sockets.SocketException
+        | :? System.IO.IOException -> ()
       }
     try
       let started = System.Diagnostics.Stopwatch.StartNew()
