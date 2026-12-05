@@ -137,27 +137,32 @@ gate_prompts_unattended() {
   unset CI
 
   # Escape sequences stripped: a pty gets colour, and .NET writes a keypad-mode switch on startup.
+  # The timeout turns a wait into a failure. It is long because a loaded machine can take tens
+  # of seconds to start a debug CLI, and a run that is only slow must not read as a wait.
   pty() {
-    timeout --kill-after=5 30 script -qec "$1" /dev/null < /dev/null 2>&1 \
+    { timeout --kill-after=5 120 script -qec "$1" /dev/null < /dev/null 2>&1 \
+        || [[ $? != 124 ]] || echo "(timed out after 120s: it waited)"; } \
       | tr -d '\r' | sed -E 's/\x1b\[[0-9;?]*[a-zA-Z]//g; s/\x1b=//g'
   }
-  can_ask='eval "Stdlib.Cli.UI.Prompt.canAsk()"'
   checked=0
+  # $1 under a pty answers $2 on its last line, or the gate fails with $3
+  answers() {
+    local got
+    got=$(pty "$1" | tail -1)
+    [[ "$got" == "$2" ]] || fail "$3 (last line: $got)"
+    checked=$((checked + 1))
+  }
+  can_ask='eval "Stdlib.Cli.UI.Prompt.canAsk()"'
 
-  [[ "$(pty "$CLI_ABS $can_ask" | tail -1)" == "true" ]] || fail "a plain pty should count as a person"
-  checked=$((checked + 1))
+  answers "$CLI_ABS $can_ask" true "a plain pty should count as a person"
   # A switch set to "off" is off.
   for env in "CI=0" "CI=false" "CI="; do
-    [[ "$(pty "env $env $CLI_ABS $can_ask" | tail -1)" == "true" ]] || fail "$env under a pty should still be a person"
-    checked=$((checked + 1))
+    answers "env $env $CLI_ABS $can_ask" true "$env under a pty should still be a person"
   done
-  [[ "$(pty "env CI=1 $CLI_ABS $can_ask" | tail -1)" == "false" ]] || fail "CI=1 under a pty should mean nobody is there"
-  checked=$((checked + 1))
-  [[ "$(pty "$CLI_ABS --no-input $can_ask" | tail -1)" == "false" ]] || fail "--no-input under a pty should mean nobody is there"
-  checked=$((checked + 1))
-  [[ "$(pty "$CLI_ABS $can_ask 2>/dev/null" | tail -1)" == "false" ]] \
-    || fail "with stderr redirected the question can't be seen, so nobody can answer it"
-  checked=$((checked + 1))
+  answers "env CI=1 $CLI_ABS $can_ask" false "CI=1 under a pty should mean nobody is there"
+  answers "$CLI_ABS --no-input $can_ask" false "--no-input under a pty should mean nobody is there"
+  answers "$CLI_ABS $can_ask 2>/dev/null" false \
+    "with stderr redirected the question can't be seen, so nobody can answer it"
 
   "$CLI_ABS" fn PromptsGate.T.x '() : Int64 = 1' >/dev/null 2>&1 < /dev/null || fail "could not author the draft to discard"
   set +e
