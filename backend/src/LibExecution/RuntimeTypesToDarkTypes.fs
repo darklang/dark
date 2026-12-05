@@ -759,7 +759,7 @@ module ApplicableNamedFn =
     match d with
     | DRecord(_, _, _, fields) ->
       { name = FQFnName.fromDT (fields |> D.field "name")
-        typeSymbolTable = TST.empty // TODO
+        typeSymbolTable = TST.empty
         typeArgs = fields |> D.field "typeArgs" |> D.list TypeReference.fromDT
         // Access is runtime-only; Dark values do not carry captured access.
         approvalName = None

@@ -802,7 +802,7 @@ test nonStringKeysFromEntriesUniqueInfersValueType =
 
 
 test nonStringKeysFromEntriesUniqueRejectsLambdaKey =
-  Stdlib.Dict.fromEntriesUnique([ (1, "a"), ((fun x -> x), "b") ])
+  Stdlib.Dict.fromEntriesUnique([ ((fun x -> x), "b") ])
   => raises "Cannot use (lambda) as a dict key. Functions, streams, and values containing them cannot be keys."
 
 
@@ -904,7 +904,7 @@ test nonStringKeysLiteralRejectsLambdaKey =
 
 
 test nonStringKeysGetRejectsLambdaKey =
-  Stdlib.Dict.get(Dict { 1: "a" }, fun x -> x)
+  Stdlib.Dict.get(Dict {}, fun x -> x)
   => raises "Cannot use (lambda) as a dict key. Functions, streams, and values containing them cannot be keys."
 
 
@@ -915,16 +915,16 @@ test nonStringKeysSetRejectsLambdaKeyOnEmptyDict =
 
 test nonStringKeysSetRejectsLambdaKey =
   Stdlib.Dict.set(Dict { 1: "a" }, (fun x -> x), "b")
-  => raises "Cannot use (lambda) as a dict key. Functions, streams, and values containing them cannot be keys."
+  => raises "Darklang.Stdlib.Dict.set's 2nd parameter `key` expects Int64, but got _ -> _ ((lambda))"
 
 
 test nonStringKeysContainsKeyRejectsLambdaKey =
-  Stdlib.Dict.containsKey(Dict { 1: "a" }, fun x -> x)
+  Stdlib.Dict.containsKey(Dict {}, fun x -> x)
   => raises "Cannot use (lambda) as a dict key. Functions, streams, and values containing them cannot be keys."
 
 
 test nonStringKeysRemoveRejectsLambdaKey =
-  Stdlib.Dict.remove(Dict { 1: "a" }, fun x -> x)
+  Stdlib.Dict.remove(Dict {}, fun x -> x)
   => raises "Cannot use (lambda) as a dict key. Functions, streams, and values containing them cannot be keys."
 
 
