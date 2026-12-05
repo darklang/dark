@@ -1,6 +1,6 @@
 /// Builds a <type Harness.Corpus> from package tests, with the F# interpreter's result for
 /// each. Reads the store, so it runs only where there is one.
-module Darklang.Interpreter.Tests.Corpus
+module Darklang.Interpreter.Corpus
 
 type Test = LanguageTools.ProgramTypes.PackageTest.PackageTest
 
@@ -54,6 +54,12 @@ let build(modules: List<String>): String =
 
   Stdlib.Json.serialize<Harness.Corpus>(
     Harness.Corpus { items = items, cases = cases, answers = answers(items, cases) })
+
+
+/// `main <module>...`: <fn build>, printed.
+let main(modules: List<String>): Int64 =
+  Stdlib.printLine(build(modules))
+  0
 
 
 // -- answers to host calls, for a run with no store
@@ -235,28 +241,3 @@ let callOf(
       LanguageTools.ProgramTypes.Expr.EFnName(0, name, [], []),
       [],
       args))
-
-
-/// One case per (workload, n): `Bench.run(workload, n)`, expected to give what it gives
-/// run directly here.
-let bench(runs: List<(String * Int64)>): String =
-  let cases =
-    runs
-    |> Stdlib.List.filterMap(fun((name, n)) ->
-      callOf(
-        "Darklang.Interpreter.Tests.Bench.run",
-        [ LanguageTools.ProgramTypes.Expr.EString(
-            0,
-            [ LanguageTools.ProgramTypes.StringSegment.StringText(name) ])
-
-          LanguageTools.ProgramTypes.Expr.EInt64(0, n) ])
-      |> Stdlib.Option.map(fun body ->
-        Harness.Case
-          { name = $"{name}({n})"
-            body = body
-            expected = $"{Bench.run(name, n)}"
-            expectedText = "" }))
-
-  let w = Load.walk(Stdlib.List.map(cases, fun c -> c.body))
-  Stdlib.Json.serialize<Harness.Corpus>(
-    Harness.Corpus { items = Load.items(w), cases = cases, answers = [] })

@@ -1,7 +1,7 @@
 module Darklang.Interpreter.Exec.Tests
 
 let eval(code: String): String =
-  Interpreter.Tests.Exprs.dark(code)
+  Interpreter.Exprs.dark(code)
 
 
 let roundTrip(v: Interpreter.Dval): Bool =

@@ -1,7 +1,7 @@
 /// Runs a corpus through the interpreter and says, per case, whether it gave what the
 /// F# interpreter gave. Reads the corpus as JSON on stdin, so the same fn runs under the
 /// F# interpreter and as a darkc executable.
-module Darklang.Interpreter.Tests.Harness
+module Darklang.Interpreter.Harness
 
 type Case =
   { name: String
@@ -142,6 +142,6 @@ let runWith(
       0
     | Error(_) ->
       Stdlib.printLine(
-        "the corpus is not valid JSON for Darklang.Interpreter.Tests.Harness.Corpus")
+        "the corpus is not valid JSON for Darklang.Interpreter.Harness.Corpus")
 
       1

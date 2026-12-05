@@ -2,7 +2,7 @@
 /// (`PrettyPrinter.RuntimeTypes.RuntimeError`), with the names the corpus brings. darkc swaps in
 /// its own copy of that printer, so this one doesn't go through it; it covers the errors the
 /// interpreter raises.
-module Darklang.Interpreter.Tests.Offline
+module Darklang.Interpreter.Offline
 
 type Location = LanguageTools.ProgramTypes.PackageLocation
 

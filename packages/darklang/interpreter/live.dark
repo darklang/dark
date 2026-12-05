@@ -1,6 +1,6 @@
 /// <type Darklang.Interpreter.Ctx>'s `host` where there is a store: each call made for real,
 /// its answer turned into an interpreter value. Reads the store, so it runs only under `dark`.
-module Darklang.Interpreter.Tests.Live
+module Darklang.Interpreter.Live
 
 let kindOf(v: Dval): Option<LanguageTools.ProgramTypes.ItemKind> =
   match v with
