@@ -279,15 +279,9 @@ let executeList(state: AppState): AppState =
 
     // `A|B` reads as "the two sides" and says nothing about WHICH, which is why each row above carries
     // "yours" or "theirs" rather than the reader having to hold an ordering in their head.
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.hint("  dark conflicts show <id>      see both versions"))
-
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.hint("  dark conflicts ack <id>       keep the auto-pick"))
-
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.hint("  dark conflicts override <id> A|B   take the other"))
-
+    printNote("  dark conflicts show <id>      see both versions")
+    printNote("  dark conflicts ack <id>       keep the auto-pick")
+    printNote("  dark conflicts override <id> A|B   take the other")
     state
 
 
@@ -295,8 +289,8 @@ let executeList(state: AppState): AppState =
 let executeShow(state: AppState, idPrefix: String): AppState =
   match SCM.Conflicts.getByIdPrefix(idPrefix) with
   | None ->
-    printErr($"no conflict matching \"{idPrefix}\" -- `dark conflicts` to list them.")
-    { state with exitCode = 1 }
+    printError($"no conflict matching \"{idPrefix}\" -- `dark conflicts` to list them.")
+    failed(state)
   | Some(c) ->
     let dotted = SCM.Conflicts.fqn(c.owner, c.modules, c.name)
     let aboutABinding = SCM.Conflicts.aboutABinding(c.kind)
@@ -347,13 +341,13 @@ let executeShow(state: AppState, idPrefix: String): AppState =
 let executeAck(state: AppState, idPrefix: String): AppState =
   match SCM.Conflicts.getByIdPrefix(idPrefix) with
   | None ->
-    printErr($"no conflict matching \"{idPrefix}\" -- `dark conflicts` to list them.")
-    { state with exitCode = 1 }
+    printError($"no conflict matching \"{idPrefix}\" -- `dark conflicts` to list them.")
+    failed(state)
   | Some(c) ->
     match SCM.Conflicts.ack(c.id) with
     | Error(e) ->
-      printErr($"couldn't ack #{c.id}: {e}")
-      { state with exitCode = 1 }
+      printError($"couldn't ack #{c.id}: {e}")
+      failed(state)
     | Ok(_) ->
       let dotted = SCM.Conflicts.fqn(c.owner, c.modules, c.name)
       printOk($"acked #{c.id} ({dotted}) -- the auto-pick stands.")
@@ -379,8 +373,8 @@ let pickCandidate(c: SCM.Conflicts.Conflict, choice: String): Option<SCM.Conflic
 let executeOverride(state: AppState, idPrefix: String, choice: String): AppState =
   match SCM.Conflicts.getByIdPrefix(idPrefix) with
   | None ->
-    printErr($"no conflict matching \"{idPrefix}\" -- `dark conflicts` to list them.")
-    { state with exitCode = 1 }
+    printError($"no conflict matching \"{idPrefix}\" -- `dark conflicts` to list them.")
+    failed(state)
   | Some(c) when Stdlib.Bool.not(SCM.Conflicts.aboutABinding(c.kind)) ->
     // A wording disagreement is settled by SAYING something, not by binding a name: `override A|B`
     // takes one of the two texts, and `override -` shows both and hands the doc back to you, for
@@ -395,19 +389,19 @@ let executeOverride(state: AppState, idPrefix: String, choice: String): AppState
     else
       match pickCandidate(c, choice) with
       | None ->
-        printErr(
+        printError(
           $"no candidate \"{choice}\" on #{c.id} -- use A, B, or - to write a third wording.")
 
-        { state with exitCode = 1 }
+        failed(state)
       | Some(cand) ->
         match SCM.Conflicts.settleWording(state.currentBranchId, c, cand.text) with
         | Ok(_) ->
           printOk($"overrode #{c.id}: {dotted} now says \"{cand.text}\".")
-          Stderr.note("  it's an op, so the choice syncs and holds.")
+          printNote("  it's an op, so the choice syncs and holds.")
           state
         | Error(e) ->
-          printErr($"override failed: {e}")
-          { state with exitCode = 1 }
+          printError($"override failed: {e}")
+          failed(state)
   | Some(c) ->
     let dotted = SCM.Conflicts.fqn(c.owner, c.modules, c.name)
     if choice == "-" then
@@ -423,7 +417,7 @@ let executeOverride(state: AppState, idPrefix: String, choice: String): AppState
     else
       match pickCandidate(c, choice) with
       | None ->
-        printErr(
+        printError(
           $"no candidate \"{choice}\" on #{c.id} -- use A, B, a hash prefix, or - to hand-author.")
 
         failed(state)
@@ -440,11 +434,11 @@ let executeOverride(state: AppState, idPrefix: String, choice: String): AppState
           match SCM.PackageOps.settleConflictByRemoval(state.currentBranchId, c) with
           | Ok(_) ->
             printOk($"took {choice}; {dotted} is unbound again.")
-            Stderr.note("  it's an op, so the removal syncs and holds.")
+            printNote("  it's an op, so the removal syncs and holds.")
             state
           | Error(e) ->
-            printErr($"override failed: {e}")
-            { state with exitCode = 1 }
+            printError($"override failed: {e}")
+            failed(state)
       | Some(cand) ->
         if cand.hash == c.autoResolvedTo then
           printOk(
@@ -459,7 +453,7 @@ let executeOverride(state: AppState, idPrefix: String, choice: String): AppState
 
             state
           | Error(e) ->
-            printErr($"override failed: {e}")
+            printError($"override failed: {e}")
             failed(state)
 
 
@@ -516,7 +510,7 @@ let help(_state: AppState): String =
 /// "That didn't work", on the --json path the same as every other: stdout stays empty, the reason
 /// goes to stderr, and the exit code says it failed. Stdout under --json is the answer or nothing.
 let jsonFailure(state: AppState, msg: String): AppState =
-  printErr(msg)
+  printError(msg)
   failed(state)
 
 
@@ -583,7 +577,7 @@ let walkOne(state: AppState, c: SCM.Conflicts.Conflict, n: Int64, total: Int64):
 
   // A and B are SIDES, not verbs: the auto-pick is whichever of them won on recency, and it can be
   // either. Labelling `a` as "keep" would read as though yours always was the kept one.
-  Stdlib.printError(
+  Stdlib.Cli.Stderr.write(
     Stdlib.Cli.UI.Colors.hint(
       "    [a] take yours / [b] take theirs / [enter] keep the auto-pick / [s] skip / [q] quit: "))
 
@@ -595,20 +589,20 @@ let walkOne(state: AppState, c: SCM.Conflicts.Conflict, n: Int64, total: Int64):
 
   let apply(choice: String, label: String): Unit =
     match pickCandidate(c, choice) with
-    | None -> printErr("    couldn't tell which side you meant; left it pending.")
+    | None -> printError("    couldn't tell which side you meant; left it pending.")
     | Some(cand) ->
       if cand.hash == c.autoResolvedTo then
         // Agreeing with the fold changes no binding, so it is an ack rather than a new op.
         match SCM.Conflicts.ack(c.id) with
         | Ok(_) -> printOk($"    {label} was already the auto-pick; closed without a new op.")
-        | Error(e) -> printErr($"    couldn't close it: {e}")
+        | Error(e) -> printError($"    couldn't close it: {e}")
       else
         // `settleConflict`: the cascade is part of the act (see the
         // non-interactive override above).
         match SCM.PackageOps.settleConflict(state.currentBranchId, c, cand.hash) with
         | Ok(_) ->
           printOk($"    took {label}; {dotted} now binds {SCM.Conflicts.shortHash(cand.hash)}.")
-        | Error(e) -> printErr($"    couldn't apply that: {e}")
+        | Error(e) -> printError($"    couldn't apply that: {e}")
 
   /// The side the auto-pick kept, as the letter this prompt uses.
   let foldPick(): String =
@@ -634,7 +628,7 @@ let walkOne(state: AppState, c: SCM.Conflicts.Conflict, n: Int64, total: Int64):
     apply("B", "theirs")
     true
   | other ->
-    printErr($"    \"{other}\" isn't one of a/b/s/q; left it pending.")
+    printError($"    \"{other}\" isn't one of a/b/s/q; left it pending.")
     true
 
 
@@ -684,29 +678,29 @@ let executePretty(state: AppState, args: List<String>): AppState =
   // A verb typed without its argument is a slip, not a request for the manual: the one line that would
   // fix it should not be buried in `help`.
   | ["show"] ->
-    printErr("show needs a conflict id.")
+    printError("show needs a conflict id.")
     printHint("`dark conflicts` lists them, ids first.")
     failed(state)
   | ["ack"] ->
-    printErr("ack needs a conflict id.")
+    printError("ack needs a conflict id.")
     printHint("`dark conflicts` lists them, ids first.")
     failed(state)
   | ["override", _id] ->
-    printErr("override needs a side: A, B, or a hash prefix.")
+    printError("override needs a side: A, B, or a hash prefix.")
     printHint("`dark conflicts show <id>` prints both versions with their hashes.")
     failed(state)
   | ["override"] ->
-    printErr("override needs a conflict id and a side.")
+    printError("override needs a conflict id and a side.")
     printHint("`dark conflicts` lists them; `show <id>` prints both versions.")
     failed(state)
   | ["branch"] ->
-    printErr("branch needs a branch to preview.")
+    printError("branch needs a branch to preview.")
     printHint("`dark branches` lists them.")
     failed(state)
   // Printing help alone reads as an answer: a typo would look exactly like `conflicts --help`, a
   // command that ran and found nothing.
   | [bad, ...] ->
-    printErr($"conflicts does not understand `{bad}`.")
+    printError($"conflicts does not understand `{bad}`.")
     Stdlib.printErrorLine(help(state))
     failed(state)
 

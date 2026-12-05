@@ -328,7 +328,7 @@ let execute(state: AppState, args: List<String>): AppState =
     | Some(pattern) -> $"Showing {fnCount} functions and {valueText} matching '{pattern}'"
 
   Stdlib.printErrorLine("")
-  Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint(summary))
+  printNote(summary)
   if Stdlib.Bool.not(withSigs) then
     printHint("--with-sigs shows full function signatures; --with-purity tags pure/impure")
 

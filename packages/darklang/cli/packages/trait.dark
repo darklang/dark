@@ -13,11 +13,11 @@ let execute(state: AppState, args: List<String>): AppState =
   | [location, ...definitionParts] ->
     match definitionAndDescription(definitionParts) with
     | Error(message) ->
-      printErr(message)
+      printError(message)
       failed(state)
     | Ok((inlineDefinition, description)) ->
       if Stdlib.String.isEmpty(inlineDefinition) then
-        [ View.formatError("Trait definition required")
+        [ Message.error("Trait definition required")
           ""
           "Pass the definition inline, a file that holds it, or `-` to read from stdin:"
           "  trait <location> <type params and methods>"
@@ -29,7 +29,7 @@ let execute(state: AppState, args: List<String>): AppState =
           "" ]
         |> Stderr.lines
 
-        { state with exitCode = 1 }
+        failed(state)
       else
         createTraitInline(state, location, inlineDefinition, description)
 
@@ -51,7 +51,7 @@ let createTraitInline(
   description: Option<String>)
   : AppState =
   let hint =
-    [ View.formatError("Expected exactly one trait declaration")
+    [ Message.error("Expected exactly one trait declaration")
       ""
       "Example:"
       "  dark trait Me.Demo.Show \"<'a> = let show(v: 'a): String\""
@@ -66,7 +66,7 @@ let createTraitInline(
       match declaration with
       | Trait(t) when t.name.name != location.name ->
         let actual = t.name.name
-        printErr($"Trait name `{actual}` does not match target `{location.name}`")
+        printError($"Trait name `{actual}` does not match target `{location.name}`")
         printHint($"rename it to `trait {location.name}<...> = ...`, or change the target.")
         Some(failed(state))
       | Trait(t) ->

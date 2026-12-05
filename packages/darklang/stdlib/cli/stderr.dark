@@ -1,0 +1,6 @@
+module Darklang.Stdlib.Cli.Stderr
+
+/// Write <param text> to stderr with no newline: a question answered on the same line, or a
+/// progress line redrawn in place.
+let write(text: String): Unit =
+  Builtin.printError(text)

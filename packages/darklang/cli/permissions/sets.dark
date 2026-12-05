@@ -197,7 +197,7 @@ let explain(rules: List<String>): Bool =
       Stdlib.List.flatten([ explanation, [ "", "The starter set grants:" ], parts, [ "" ] ]),
       Stdlib.printErrorLine)
 
-    Stdlib.printError("Grant these now? Change any time with dark permissions. [y/N] ")
+    Stdlib.Cli.Stderr.write("Grant these now? Change any time with dark permissions. [y/N] ")
     let typed =
       Stdlib.Cli.Stdin.checkedReadLine()
       |> Stdlib.Result.withDefault(None)

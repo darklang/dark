@@ -9,7 +9,7 @@ let stylePermissionError(message: String): String =
   |> Stdlib.String.splitOnNewline
   |> Stdlib.List.indexedMap(fun(index, line) ->
     if index == 0 then
-      View.formatError(line)
+      Message.error(line)
     else if Stdlib.String.startsWith(line, "  dark ") then
       Stdlib.Cli.UI.Colors.cyanText(line)
     else if

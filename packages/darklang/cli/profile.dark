@@ -145,14 +145,14 @@ let pathOf(arg: String): String =
 let compareFiles(state: AppState, a: String, b: String): AppState =
   match costs(a), costs(b) with
   | Error(e), _ ->
-    printErr(e)
-    { state with exitCode = 1 }
+    printError(e)
+    failed(state)
   | _, Error(e) ->
-    printErr(e)
-    { state with exitCode = 1 }
+    printError(e)
+    failed(state)
   | Ok(x), Ok(y) ->
-    Stderr.note($"a  {a}")
-    Stderr.note($"b  {b}")
+    printNote($"a  {a}")
+    printNote($"b  {b}")
     compareRows(x, y) |> Stdlib.List.iter(fun line -> Stdlib.printLine(line))
     state
 
@@ -163,8 +163,8 @@ let execute(state: AppState, args: List<String>): AppState =
     match newestFirst() with
     | [b, a, ...] -> compareFiles(state, a, b)
     | _ ->
-      printErr($"compare needs two profiles, and {dir()} has fewer.")
-      { state with exitCode = 1 }
+      printError($"compare needs two profiles, and {dir()} has fewer.")
+      failed(state)
   | ["compare", a, b] -> compareFiles(state, pathOf(a), pathOf(b))
   | ["compare", ...] -> Tracing.refuseUsage(state, "compare takes two profiles, or none.", usage)
   | _ ->

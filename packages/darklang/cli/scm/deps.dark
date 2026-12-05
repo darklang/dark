@@ -74,7 +74,7 @@ let showDependents(
   : Bool =
   match SCM.Deps.dependents(SCM.PackageOps.currentBranch(), [ (targetLoc, targetKind) ]) with
   | Error(e) ->
-    printErr($"Couldn't read the dependents of {entityName}: {e}")
+    printError($"Couldn't read the dependents of {entityName}: {e}")
     false
   | Ok([]) ->
     Stdlib.printErrorLine($"No dependents found for {entityName}")
@@ -170,7 +170,7 @@ let showTransitiveDependents(
   : Bool =
   match getTransitiveDependents(branchId, targetLoc, targetKind) with
   | Error(e) ->
-    printErr($"Couldn't read the dependents of {entityName}: {e}")
+    printError($"Couldn't read the dependents of {entityName}: {e}")
     false
   | Ok([]) ->
     Stdlib.printErrorLine($"Nothing depends on {entityName}")
@@ -212,7 +212,7 @@ let showDependencies(
           location,
           LanguageTools.ProgramTypes.Reference.fromHashAndKind(sourceHash, kind)) with
   | Error(e) ->
-    printErr($"Couldn't read the dependencies of {entityName}: {e}")
+    printError($"Couldn't read the dependencies of {entityName}: {e}")
     false
   | Ok([]) ->
     Stdlib.printErrorLine($"No dependencies found for {entityName}")
@@ -416,7 +416,7 @@ let execute(state: AppState, args: List<String>): AppState =
     else
       match answerOf(branchId, hash, loc, entityType, name, direction, deep) with
       | Error(e) ->
-        printErr(e)
+        printError(e)
         failed(state)
       | Ok(found) -> Output.answer(state, (fun () -> state), fun () -> found)
 
@@ -425,12 +425,12 @@ let execute(state: AppState, args: List<String>): AppState =
   let unknownFlags = filteredArgs |> Stdlib.List.filter(fun a -> Stdlib.String.startsWith(a, "--"))
   if Stdlib.Bool.not(Stdlib.List.isEmpty(unknownFlags)) then
     let f = Stdlib.String.join(unknownFlags, " ")
-    printErr($"deps doesn't understand {f}. The flags are --deep and --json.")
+    printError($"deps doesn't understand {f}. The flags are --deep and --json.")
     failed(state)
   else
     match filteredArgs with
     | [] ->
-      printErr("`dark deps` needs a subcommand and a path.")
+      printError("`dark deps` needs a subcommand and a path.")
       Stderr.usage("deps <subcommand> <path>")
       [ ""
         "Subcommands:"
@@ -448,7 +448,7 @@ let execute(state: AppState, args: List<String>): AppState =
       | Error(errMsg) ->
         // Name what you ASKED for, not just where the path stopped resolving: "Not found: Zzz" is true and
         // unhelpful when you typed `Zzz.Nope.nope`, and both together tell a typo from a missing name.
-        printErr($"Cannot show deps for {pathArg}: {errMsg}")
+        printError($"Cannot show deps for {pathArg}: {errMsg}")
         failed(state)
       | Ok(result) ->
         let (hash, loc, name, entityType) = result
@@ -460,7 +460,7 @@ let execute(state: AppState, args: List<String>): AppState =
       match resolvePath(branchId, state.packageData.currentLocation, pathArg) with
       | Error(errMsg) ->
         // Name what you ASKED for as well as where it stopped resolving; see the `uses` arm.
-        printErr($"Cannot show deps for {pathArg}: {errMsg}")
+        printError($"Cannot show deps for {pathArg}: {errMsg}")
         failed(state)
       | Ok(result) ->
         let (_hash, loc, name, entityType) = result
@@ -476,7 +476,7 @@ let execute(state: AppState, args: List<String>): AppState =
       match resolvePath(branchId, state.packageData.currentLocation, pathArg) with
       | Error(errMsg) ->
         // Name what you ASKED for as well as where it stopped resolving; see the `uses` arm.
-        printErr($"Cannot show deps for {pathArg}: {errMsg}")
+        printError($"Cannot show deps for {pathArg}: {errMsg}")
         failed(state)
       | Ok(result) ->
         let (hash, loc, name, entityType) = result
@@ -493,7 +493,7 @@ let execute(state: AppState, args: List<String>): AppState =
 
         answer(pretty, result, Direction.Both)
     | _ ->
-      printErr(
+      printError(
         $"""`dark deps {Stdlib.String.join(filteredArgs, " ")}` isn't a form of this command.""")
 
       Stdlib.printErrorLine(help(state))

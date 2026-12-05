@@ -168,16 +168,16 @@ let execute(state: AppState, args: List<String>): AppState =
   | ["set", key, value] when Stdlib.List.contains(knownKeys(), key) ->
     match LanguageTools.LocalStore.configSet(key, value) with
     | Error(problem) ->
-      printErr(problem)
-      { state with exitCode = 1 }
+      printError(problem)
+      failed(state)
     | Ok(_) ->
       Stdlib.printLine(Stdlib.Cli.UI.Colors.success($"Set {key} = {value}"))
       state
   | ["unset", key] when Stdlib.List.contains(knownKeys(), key) ->
     match LanguageTools.LocalStore.configUnset(key) with
     | Error(problem) ->
-      printErr(problem)
-      { state with exitCode = 1 }
+      printError(problem)
+      failed(state)
     | Ok(_) ->
       let back =
         match defaultOf(key) with
@@ -187,21 +187,21 @@ let execute(state: AppState, args: List<String>): AppState =
       Stdlib.printLine(Stdlib.Cli.UI.Colors.success($"{key} is back to its default{back}"))
       state
   | ["get", key] ->
-    printErr(unknownKeyMessage(key))
-    { state with exitCode = 1 }
+    printError(unknownKeyMessage(key))
+    failed(state)
   | ["unset", key] ->
-    printErr(unknownKeyMessage(key))
-    { state with exitCode = 1 }
+    printError(unknownKeyMessage(key))
+    failed(state)
   | ["set", key, _] ->
-    printErr(unknownKeyMessage(key))
-    { state with exitCode = 1 }
+    printError(unknownKeyMessage(key))
+    failed(state)
   | [] | ["list"] ->
     let rows = settings() |> Stdlib.List.map(current)
     if wantsJson then
       if printJson(Stdlib.Json.checkedSerialize<List<Current>>(rows)) then
         state
       else
-        { state with exitCode = 1 }
+        failed(state)
     else
       let valueWidth =
         rows
@@ -228,10 +228,10 @@ let execute(state: AppState, args: List<String>): AppState =
 
       state
   | _ ->
-    printErr("Invalid arguments")
+    printError("Invalid arguments")
     Stdlib.printErrorLine("")
     Stdlib.printErrorLine(help(state))
-    { state with exitCode = 1 }
+    failed(state)
 
 
 let complete(_state: AppState, args: List<String>): List<Completion.CompletionItem> =

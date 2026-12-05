@@ -14,13 +14,13 @@ type TraceData = Darklang.Tracing.TraceData
 
 /// Print <param msg> as an error and exit 1.
 let refuse(state: AppState, msg: String): AppState =
-  printErr(msg)
+  printError(msg)
   failed(state)
 
 
 /// Print <param problem> as an error with <param usage> under it, and exit 1.
 let refuseUsage(state: AppState, problem: String, usage: String): AppState =
-  printErr(problem)
+  printError(problem)
   Stderr.usage(usage)
   failed(state)
 
@@ -107,19 +107,19 @@ let parsePositionalErr(input: String, label: String): String =
 /// "Trace not found: --fake-arg".
 let resolveTraceID(input: String): Option<String> =
   if Stdlib.String.startsWith(input, "-") then
-    printErr($"unknown flag: {input}")
+    printError($"unknown flag: {input}")
     None
   else
     // Trim accidental whitespace from copy-paste; never part of a UUID.
     let trimmed = Stdlib.String.trim(input)
     if trimmed == "" then
-      printErr("that is an empty id; `dark traces` lists the traces and their ids")
+      printError("that is an empty id; `dark traces` lists the traces and their ids")
       None
     else
       match Tracing.Store.resolveID(trimmed) with
       | Ok(fullID) -> Some(fullID)
       | Error(msg) ->
-        printErr(msg)
+        printError(msg)
         None
 
 
@@ -274,7 +274,7 @@ let rootFn(branchId: Uuid, trace: Tracing.Trace): Option<String> =
 let slowNotice(traceId: Uuid): Option<String> =
   if Tracing.Store.enabled() && Stdlib.Cli.Sys.isTerminal(2) then
     let short = Text.shortIdText(Stdlib.display(traceId))
-    Some(View.formatHint($"taking more than 1s; follow with: dark traces follow {short}"))
+    Some(Message.hint($"taking more than 1s; follow with: dark traces follow {short}"))
   else
     None
 
@@ -476,7 +476,7 @@ let showFromTrace(
       match Tracing.Store.fnsOf(id) with
       | [only] -> show(state, only)
       | [] ->
-        printErr(
+        printError(
           $"{Text.shortIdText(id)} went through no package function, so there is no code to show")
 
         Stdlib.printErrorLine(
@@ -531,7 +531,7 @@ let execute(state: AppState, args: List<String>): AppState =
   // the page rather than show more. Silently accepting a flag that does nothing is the thing
   // this branch has spent its time removing.
   if wantsFull && Stdlib.Bool.not(wantsJson) then
-    printErr("`--full` is a `--json` flag: the page fits a value to one line of code")
+    printError("`--full` is a `--json` flag: the page fits a value to one line of code")
     Stdlib.printErrorLine(
       Stdlib.Cli.UI.Colors.dimText(
         "  dark traces show <fn> --json --full   the whole of every value"))
@@ -662,7 +662,9 @@ let execute(state: AppState, args: List<String>): AppState =
       // it read it somewhere we wrote.
       | ["log", ...rest] ->
         let tail = Stdlib.String.join(rest, " ")
-        printErr("`traces log` is now `traces inspect`: what the trace was, and what it did")
+        printError(
+          "`traces log` is now `traces inspect`: what the trace was, and what it did")
+
         Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText($"  dark traces inspect {tail}"))
         failed(state)
       // Whether traces are recorded at all, and changing it. The setting lives in this instance's
@@ -752,7 +754,9 @@ let execute(state: AppState, args: List<String>): AppState =
           match Stdlib.Int64.parse(at) with
           | Ok(n) -> TraceVerbs.fork(prefix, Some(n))
           | Error(_) ->
-            printErr($"--at wants a step number, as `traces inspect` numbers its calls, not {at}")
+            printError(
+              $"--at wants a step number, as `traces inspect` numbers its calls, not {at}")
+
             false
 
         exitWith(state, ok)
@@ -807,7 +811,9 @@ let execute(state: AppState, args: List<String>): AppState =
       // Refused by name, like the others: `show` is the verb for the code with its values on it.
       | ["values", ...rest] ->
         let tail = Stdlib.String.join(rest, " ")
-        printErr("`traces values` is `traces show`: the code, with a trace's values beside it")
+        printError(
+          "`traces values` is `traces show`: the code, with a trace's values beside it")
+
         Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText($"  dark traces show {tail}"))
         failed(state)
       | ["calls"] | ["show"] ->
@@ -958,7 +964,7 @@ let execute(state: AppState, args: List<String>): AppState =
         if Stdlib.Bool.not(isKnownHead) then
           match args with
           | [head, ...] ->
-            printErr($"unknown subcommand: {head}")
+            printError($"unknown subcommand: {head}")
             Stdlib.printErrorLine("")
             Stdlib.printErrorLine(help(state))
             failed(state)
@@ -1229,7 +1235,7 @@ let executeFindInspect(state: AppState, pattern: String): AppState =
     let rows = Tracing.Store.find(pattern, 1)
     match rows with
     | [] ->
-      printErr($"no kept trace matches {pattern}")
+      printError($"no kept trace matches {pattern}")
       printRecordingOffHint()
       failed(state)
     | [row, ...] ->
@@ -1446,7 +1452,7 @@ let executeFollowTrace(state: AppState, prefix: String, jsonMode: Bool): AppStat
 let followTrace(branchId: Uuid, traceId: String, after: Int64, jsonMode: Bool): Tracing.Status =
   match Tracing.Store.view(traceId) with
   | None ->
-    printErr($"{Text.shortIdText(traceId)} is gone: it was deleted while this command ran")
+    printError($"{Text.shortIdText(traceId)} is gone: it was deleted while this command ran")
     Tracing.Status.Failed
   | Some(data) ->
     let fresh = data.functionCalls |> Stdlib.List.filter(fun c -> c.ord >= 0 && c.seq > after)
@@ -1760,8 +1766,8 @@ let executeReplay(state: AppState, traceID: String): AppState =
   let input = Tracing.Store.getScriptOrEvalInput(traceID)
   match input with
   | None ->
-    printErr($"no kept trace has the id {traceID}, or it has no CLI input to run again")
-    Stderr.note("  inspect the recorded log, or run the original code again")
+    printError($"no kept trace has the id {traceID}, or it has no CLI input to run again")
+    printNote("  inspect the recorded log, or run the original code again")
     printHint(
       $"for a served request, `dark traces show <fn> {Text.shortIdText(traceID)}` shows what it did")
 

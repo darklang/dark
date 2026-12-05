@@ -242,28 +242,30 @@ let darkFor(dir: String): String =
 let executeAdd(state: AppState, name: String, fnName: String): AppState =
   match binDir() with
   | Error(e) ->
-    printErr(e)
+    printError(e)
     failed(state)
   | Ok(dir) ->
     let file = $"{dir}/{name}"
     let path = Stdlib.Cli.Env.get("PATH") |> Stdlib.Option.withDefault("")
     if Stdlib.Bool.not(validName(name)) then
-      printErr(
+      printError(
         $"\"{name}\" can't be a command name: use letters, digits, - _ and ., not starting with - or .")
 
       failed(state)
     else if Stdlib.Cli.File.exists(file) && Stdlib.Option.isNone(read(file)) then
-      printErr($"{file} is already there and isn't an alias, so it stays.")
+      printError($"{file} is already there and isn't an alias, so it stays.")
       failed(state)
     else
       match alreadyOnPath(name, dir) with
       | Some(other) ->
-        printErr($"{name} is already a command on your PATH ({other}/{name}); pick another name.")
+        printError(
+          $"{name} is already a command on your PATH ({other}/{name}); pick another name.")
+
         failed(state)
       | None ->
         match targetFor(state, fnName) with
         | Error(e) ->
-          printErr(e)
+          printError(e)
           failed(state)
         | Ok(target) ->
           let written =
@@ -276,14 +278,15 @@ let executeAdd(state: AppState, name: String, fnName: String): AppState =
 
           match written with
           | Error(e) ->
-            printErr($"couldn't write {file}: {e}")
+            printError($"couldn't write {file}: {e}")
             failed(state)
           | Ok(_) ->
             printOk($"{name} -> {describe(target)}  ({file})")
             match target with
             | Follows(qualifiedName) ->
-              Stderr.note($"  it follows {qualifiedName}, so edits on main show up")
-            | Script(_) -> Stderr.note("  it runs the file as it is each time, so edits show up")
+              printNote($"  it follows {qualifiedName}, so edits on main show up")
+            | Script(_) ->
+              printNote("  it runs the file as it is each time, so edits show up")
 
             if Stdlib.Bool.not(onPath(dir, path)) then
               printHint($"{dir} isn't on your PATH yet; `dark install` puts it there")
@@ -360,7 +363,7 @@ let listing(aliases: List<(String * String * Option<String>)>): List<String> =
 let executeList(state: AppState): AppState =
   match binDir() with
   | Error(e) ->
-    printErr(e)
+    printError(e)
     failed(state)
   | Ok(dir) ->
     match list(dir) with
@@ -385,7 +388,7 @@ let executeList(state: AppState): AppState =
         |> Stdlib.List.length
 
       if broken > 0 then
-        Stderr.note("  ! won't run as it is; `dark alias add` it again, or `dark alias rm` it")
+        printNote("  ! won't run as it is; `dark alias add` it again, or `dark alias rm` it")
 
       state
 
@@ -394,7 +397,7 @@ let executeList(state: AppState): AppState =
 let executeRemoveAll(state: AppState): AppState =
   match binDir() with
   | Error(e) ->
-    printErr(e)
+    printError(e)
     failed(state)
   | Ok(dir) ->
     match list(dir) with
@@ -420,7 +423,7 @@ let executeRemoveAll(state: AppState): AppState =
         printOk($"removed {Stdlib.display(Stdlib.List.length(aliases))}: {names}")
         state
       | problems ->
-        problems |> Stdlib.List.iter(fun p -> printErr($"couldn't remove {p}"))
+        problems |> Stdlib.List.iter(fun p -> printError($"couldn't remove {p}"))
         failed(state)
 
 
@@ -428,12 +431,12 @@ let executeRemoveAll(state: AppState): AppState =
 let executeRemove(state: AppState, name: String): AppState =
   match binDir() with
   | Error(e) ->
-    printErr(e)
+    printError(e)
     failed(state)
   | Ok(dir) ->
     let file = $"{dir}/{name}"
     if Stdlib.Bool.not(validName(name)) || Stdlib.Option.isNone(read(file)) then
-      printErr($"no alias named {name}.")
+      printError($"no alias named {name}.")
       printHint("`dark alias ls` lists them.")
       failed(state)
     else
@@ -442,12 +445,14 @@ let executeRemove(state: AppState, name: String): AppState =
         printOk($"removed {name}")
         state
       | Error(e) ->
-        printErr($"couldn't remove {file}: {Stdlib.display(e)}")
+        printError($"couldn't remove {file}: {Stdlib.display(e)}")
         failed(state)
 
 
 let notAForm(state: AppState, args: List<String>): AppState =
-  printErr($"""`dark alias {Stdlib.String.join(args, " ")}` isn't a form of this command.""")
+  printError(
+    $"""`dark alias {Stdlib.String.join(args, " ")}` isn't a form of this command.""")
+
   Stderr.usage("dark alias | dark alias add <name> <fn> | dark alias rm <name>|--all")
   failed(state)
 

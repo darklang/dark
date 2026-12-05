@@ -333,11 +333,12 @@ let checkDocs(state: AppState, pageName: Option<String>): AppState =
     match pageName with
     | Some(name) ->
       match Topics.findTopic(name) with
-      | Some(topic) -> printErr($"`docs {topic.name}` is not a text page, so it has no checks.")
-      | None -> printErr($"No docs page `{name}`.{pageNearHint(branchId, name)}")
+      | Some(topic) ->
+        printError($"`docs {topic.name}` is not a text page, so it has no checks.")
+      | None -> printError($"No docs page `{name}`.{pageNearHint(branchId, name)}")
 
       printHint("`dark docs` lists the pages; `dark docs check` checks every one.")
-    | None -> printErr("No docs pages with checks were found.")
+    | None -> printError("No docs pages with checks were found.")
 
     failed(state)
   | [(id, [])], [] ->
@@ -403,7 +404,9 @@ let execute(state: AppState, args: List<String>): AppState =
       Stdlib.print(RenderAndCheckPages.renderMarkdown(state.currentBranchId, page))
       state
     | None ->
-      printErr($"No docs page `{topicName}`.{pageNearHint(state.currentBranchId, topicName)}")
+      printError(
+        $"No docs page `{topicName}`.{pageNearHint(state.currentBranchId, topicName)}")
+
       printHint("`dark docs` lists the pages.")
       failed(state)
   | [topicName, ...rest] -> executeTopic(state, topicName, rest, noPager)
@@ -484,13 +487,13 @@ let executeTopic(state: AppState, topicName: String, rest: List<String>, noPager
           | [] ->
             let noun = if plural then "topics" else "topic"
             let hint = nearHint(Topics.allTopics(), unknown)
-            printErr($"Unknown {noun}: {names}{hint}")
+            printError($"Unknown {noun}: {names}{hint}")
             Stdlib.printErrorLine("")
             Stdlib.printErrorLine(Topics.formatTopicList())
           | _ ->
             let noun = if plural then "parts" else "part"
             let hint = nearHint(Stdlib.List.concat(topic.subtopics, Topics.allTopics()), unknown)
-            printErr($"Unknown {noun} of docs {topic.name}: {names}{hint}")
+            printError($"Unknown {noun} of docs {topic.name}: {names}{hint}")
             Stdlib.printErrorLine("")
             Stdlib.printErrorLine(Topics.formatSubtopicList(topic))
             Stdlib.printErrorLine("Any other topic from `docs` can be added too.")
@@ -498,7 +501,7 @@ let executeTopic(state: AppState, topicName: String, rest: List<String>, noPager
           failed(state)
     | None ->
       let hint = nearHint(Topics.allTopics(), [ topicName ])
-      printErr($"Unknown topic: {topicName}{hint}")
+      printError($"Unknown topic: {topicName}{hint}")
       Stdlib.printErrorLine("")
       Stdlib.printErrorLine(Topics.formatTopicList())
       failed(state)

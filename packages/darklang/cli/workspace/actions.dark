@@ -102,7 +102,7 @@ let commandAction(state: State, command: String, args: List<String>): (State * U
     lines
     |> Stdlib.List.map(fun line -> Stdlib.String.trim(Stdlib.Cli.Tui.Text.stripSgr(line)))
     |> Stdlib.List.findFirst(fun line ->
-      if ok then line != "" else Stdlib.String.startsWith(line, View.errorMarker))
+      if ok then line != "" else Stdlib.String.startsWith(line, Stdlib.Message.errorMarker))
     |> Stdlib.Option.withDefault(
       if ok then "Done" else "Command failed. See the prompt for details.")
 

@@ -362,7 +362,7 @@ let unresolvedTraitCallsText(
         $"    {name}: {callNames}")
       |> Stdlib.String.join("\n")
 
-    View.warningMarker
+    Message.warningMarker
     + "could not choose implementations for these calls:\n"
     + which
     + "\n  This usually follows a name not found or another problem in the same item: "
@@ -461,14 +461,14 @@ let printSaveReport(
   | Failed ->
     Stdlib.List.concat(
       [ ""
-        View.formatError(
+        Message.error(
           "Type check failed. Saved as a draft; "
           + "`dark commit` will refuse it until it is fixed:") ],
       saveReportDetails(branchId, report, unparsed))
     |> Stderr.lines
   | Incomplete ->
     Stdlib.List.concat(
-      [ "", View.formatWarning("Type check was incomplete; saved anyway:") ],
+      [ "", Message.warning("Type check was incomplete; saved anyway:") ],
       saveReportDetails(branchId, report, unparsed))
     |> Stderr.lines
 

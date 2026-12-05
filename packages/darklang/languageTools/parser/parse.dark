@@ -104,7 +104,7 @@ module Diagnostic =
 
     let hint =
       match diagnostic.hint with
-      | Some(hint) -> [ $"  hint: {hint}" ]
+      | Some(hint) -> [ Message.hintMarker + hint ]
       | None -> []
 
     Stdlib.List.flatten(

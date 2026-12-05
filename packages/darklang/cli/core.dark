@@ -150,7 +150,7 @@ let locationStr(state: AppState): String =
 /// found and archived.
 let refuseDashLedName(kind: String, name: String): Bool =
   if Stdlib.String.startsWith(name, "-") then
-    printErr($"\"{name}\" starts with a dash, so it's a flag rather than a {kind} name.")
+    printError($"\"{name}\" starts with a dash, so it's a flag rather than a {kind} name.")
     true
   else
     false
@@ -164,30 +164,20 @@ let printOk(msg: String): Unit =
   Stdlib.printLine(Stdlib.Cli.UI.Colors.success(msg))
 
 
-/// `error: <msg>` on stderr. Every marked line goes through these; AGENTS.md has the rule.
-let printErr(msg: String): Unit =
-  Stdlib.printErrorLine(View.formatError(msg))
-
-
-/// `warning: <msg>` on stderr: it worked, but something deserves a look.
-let printWarning(msg: String): Unit =
-  Stdlib.printErrorLine(View.formatWarning(msg))
-
-
-/// `  hint: <msg>` on stderr: what to run next.
+/// <fn Stdlib.printHint>, for the workbench, which is being replaced.
 let printHint(msg: String): Unit =
-  Stdlib.printErrorLine(View.formatHint(msg))
+  Stdlib.printHint(msg)
 
 
-/// <fn printErr> for a sentence that may run past 80 columns: wrapped, every line under
+/// <fn printError> for a sentence that may run past 80 columns: wrapped, every line under
 /// <param indent>.
 let printErrWrapped(indent: String, msg: String): Unit =
-  Text.printWrappedErr(Stdlib.Cli.UI.Colors.error, indent, View.errorMarker + msg)
+  Text.printWrappedErr(Stdlib.Cli.UI.Colors.error, indent, Message.errorMarker + msg)
 
 
 /// <fn printWarning>, wrapped the same way as <fn printErrWrapped>.
 let printWarningWrapped(indent: String, msg: String): Unit =
-  Text.printWrappedErr(Stdlib.Cli.UI.Colors.warning, indent, View.warningMarker + msg)
+  Text.printWrappedErr(Stdlib.Cli.UI.Colors.warning, indent, Message.warningMarker + msg)
 
 
 /// Print <param json> on stdout, or say on stderr why the value has no JSON form. Whether it printed.
@@ -197,7 +187,7 @@ let printJson(json: Result<String, Stdlib.Json.SerializeError.SerializeError>): 
     Stdlib.printLine(text)
     true
   | Error(e) ->
-    printErr(Stdlib.display(e))
+    printError(Stdlib.display(e))
     false
 
 
@@ -212,11 +202,6 @@ module Stderr =
   let lines(msgs: List<String>): Unit = Stdlib.List.iter(msgs, fun l -> Stdlib.printErrorLine(l))
 
   let ok(msg: String): Unit = Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.success(msg))
-
-
-  /// A dim line with no marker: a note, a list under a hint, the rest of a sentence.
-  let note(msg: String): Unit =
-    Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint(msg))
 
 
   /// A command's `Usage: ...` text, under the error that refused it: `  usage: dark ...`, with
@@ -630,7 +615,7 @@ module ExecutionError =
     match err with
     | Parse(_) | Cancelled | Unhandled(_) -> message
     | Denied(_) -> Text.stylePermissionError(message)
-    | _ -> View.formatError(message)
+    | _ -> Message.error(message)
 
 
   /// What a run started from, which decides whether its source lines mean anything to the reader.
@@ -732,32 +717,8 @@ module ExecutionError =
 /// Every line on stderr that is a problem says so in words, and colour only adds to that: under
 /// `NO_COLOR`, in a log or in an agent's transcript the words are all there is.
 module View =
-  /// The command could not do what was asked.
-  val errorMarker = "error: "
-
-
-  /// It did, but something deserves a look.
-  val warningMarker = "warning: "
-
-
-  /// What to run next, under the error or result it follows.
-  val hintMarker = "  hint: "
-
-
   /// A command's form, under the error that refused it.
   val usageMarker = "  usage: dark "
-
-
-  let formatError(message: String): String =
-    Stdlib.Cli.UI.Colors.error(errorMarker + message)
-
-
-  let formatWarning(message: String): String =
-    Stdlib.Cli.UI.Colors.warning(warningMarker + message)
-
-
-  let formatHint(message: String): String =
-    Stdlib.Cli.UI.Colors.hint(hintMarker + message)
 
 
   let formatSuccess(message: String): String =

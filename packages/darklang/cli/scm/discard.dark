@@ -104,7 +104,7 @@ let dropFromDraft(
 
     true
   | Error(e) ->
-    printErr($"couldn't drop {dotted}: {e}")
+    printError($"couldn't drop {dotted}: {e}")
     false
 
 
@@ -126,7 +126,7 @@ let execute(state: AppState, args: List<String>): AppState =
   | [arg] ->
     match Packages.Location.parseRelativeTo(state.packageData.currentLocation, arg) with
     | Error(e) ->
-      printErr(e)
+      printError(e)
       failed(state)
     | Ok(loc) ->
       let dotted = PropagateCmd.dotted(loc)
@@ -191,7 +191,7 @@ let execute(state: AppState, args: List<String>): AppState =
             branchId,
             Stdlib.List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ])))
       then
-        printErr($"nothing named {dotted}.")
+        printError($"nothing named {dotted}.")
         printHint("`dark status` lists what your draft holds.")
         failed(state)
       else if Stdlib.List.isEmpty(inDraft) && Stdlib.Bool.not(isRenamed) then
@@ -215,7 +215,7 @@ let execute(state: AppState, args: List<String>): AppState =
       else
         failed(state)
   | [_, _, ...] ->
-    printErr("dark discard takes at most one name.")
+    printError("dark discard takes at most one name.")
     printHint("`dark discard` drops the whole draft; `dark discard <name>` drops one item.")
     failed(state)
   | [] ->
@@ -273,7 +273,7 @@ let execute(state: AppState, args: List<String>): AppState =
           Stderr.ok($"discarded {Text.plural(n, "op")} -- {scope} is back to its last commit.")
           state
         | Error(e) ->
-          printErr($"couldn't discard: {e}")
+          printError($"couldn't discard: {e}")
           failed(state)
 
 

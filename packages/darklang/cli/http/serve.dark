@@ -142,19 +142,19 @@ let execute(state: AppState, args: List<String>): AppState =
   match args with
   | [] ->
     printUsage()
-    { state with exitCode = 1 }
+    failed(state)
   | _ ->
     let parsed = parseArgs(args, defaultArgs())
     match parsed.error with
     | Some(err) ->
-      printErr(err)
+      printError(err)
       printUsage()
-      { state with exitCode = 1 }
+      failed(state)
     | None ->
       if parsed.routerPath == "" then
-        printErr("Missing router path.")
+        printError("Missing router path.")
         printUsage()
-        { state with exitCode = 1 }
+        failed(state)
       else
         let portStr = Stdlib.display(parsed.port)
         let maxBytesStr = Stdlib.display(parsed.maxBodyBytes)
@@ -217,11 +217,11 @@ let execute(state: AppState, args: List<String>): AppState =
           match served with
           | Ok(_) -> state
           | Error(msg) ->
-            printErr(msg)
-            { state with exitCode = 1 }
+            printError(msg)
+            failed(state)
         | Error(msg) ->
-          printErr($"{msg} -- is it defined and committed on this branch?")
-          { state with exitCode = 1 }
+          printError($"{msg} -- is it defined and committed on this branch?")
+          failed(state)
 
 
 let help(_state: AppState): String =

@@ -50,7 +50,7 @@ let executeMergePreview(state: AppState, branchRef: String, preview: Preview): A
     let (_, parentName) = parentOf(branchId)
     match SCM.Branches.canMerge(branchId) with
     | Error(r) ->
-      printErr($"would NOT merge: {SCM.Branches.refusalMessage(r)}")
+      printError($"would NOT merge: {SCM.Branches.refusalMessage(r)}")
       failed(state)
     | Ok(_) ->
       printOk($"\"{branchRef}\" would merge into \"{parentName}\".")
@@ -147,7 +147,7 @@ let touchedTests(
 let touchedTestsFail(state: AppState, branchId: Uuid, branchRef: String): Bool =
   match touchedTests(branchId) with
   | Error(e) ->
-    printErr($"cannot merge \"{branchRef}\": couldn't find the tests it touches: {e}")
+    printError($"cannot merge \"{branchRef}\": couldn't find the tests it touches: {e}")
     true
   | Ok([]) -> false
   | Ok(tests) ->
@@ -167,11 +167,13 @@ let touchedTestsFail(state: AppState, branchId: Uuid, branchRef: String): Bool =
     if ran.exitCode == 0 then
       false
     else
-      printErr($"cannot merge \"{branchRef}\": tests it touches fail.")
+      printError($"cannot merge \"{branchRef}\": tests it touches fail.")
       printHint(
         $"fix and commit on the branch, then merge; `dark --branch {branchRef} test run <name>` reruns one.")
 
-      printHint($"`dark merge {branchRef} --allow-test-failures` merges anyway, deliberately.")
+      printHint(
+        $"`dark merge {branchRef} --allow-test-failures` merges anyway, deliberately.")
+
       true
 
 
@@ -201,7 +203,9 @@ let mergeRefusal(
   : Bool =
   let uncommitted = SCM.PackageOps.draftOpCountFor(branchId)
   if uncommitted != 0 then
-    printErr($"cannot merge \"{branchRef}\": it has {Text.plural(uncommitted, "uncommitted op")}.")
+    printError(
+      $"cannot merge \"{branchRef}\": it has {Text.plural(uncommitted, "uncommitted op")}.")
+
     printHint(
       $"commit them (`dark --branch {branchRef} commit \"<message>\"`) or drop them (`dark --branch {branchRef} discard`), then merge.")
 
@@ -222,8 +226,12 @@ let hasTypeErrors(branchId: Uuid, branchRef: String): Bool =
 
   match (SCM.PackageOps.typeCheckOps(frontier)).verdict with
   | Failed ->
-    printErr($"cannot merge \"{branchRef}\": the at-rest type check found definite errors in it.")
-    printHint("`dark typecheck --failed` lists them; fix and commit on the branch, then merge.")
+    printError(
+      $"cannot merge \"{branchRef}\": the at-rest type check found definite errors in it.")
+
+    printHint(
+      "`dark typecheck --failed` lists them; fix and commit on the branch, then merge.")
+
     printHint("`dark merge <branch> --allow-type-errors` merges anyway, deliberately.")
     true
   | Checked -> false
@@ -259,7 +267,7 @@ let executeMerge(
     // this is only about which sentence the person reads.
     match SCM.Branches.canMerge(branchId) with
     | Error(r) ->
-      printErr($"couldn't merge: {SCM.Branches.refusalMessage(r)}")
+      printError($"couldn't merge: {SCM.Branches.refusalMessage(r)}")
       failed(state)
     | Ok(_) ->
       if
@@ -298,7 +306,7 @@ let executeMerge(
 
           { state with currentBranchId = landedOn }
         | Error(e) ->
-          printErr($"couldn't merge: {SCM.PackageOps.mergeErrorMessage(e)}")
+          printError($"couldn't merge: {SCM.PackageOps.mergeErrorMessage(e)}")
           failed(state)
 
 
@@ -315,7 +323,9 @@ let executeRebaseDryRun(state: AppState, branchRef: String): AppState =
   | Some(branchId) when SCM.Branch.isMain(branchId) ->
     // Reachable only when main is NAMED: the bare form goes through `bareTargetBranch`, which has its
     // own message for standing on main. So this describes the ARGUMENT, not where you are.
-    printErr("main is the trunk -- rebase moves a BRANCH onto its parent, and main has none.")
+    printError(
+      "main is the trunk -- rebase moves a BRANCH onto its parent, and main has none.")
+
     failed(state)
   | Some(branchId) ->
     let (_, parentName) = parentOf(branchId)
@@ -333,10 +343,10 @@ let executeRebaseDryRun(state: AppState, branchRef: String): AppState =
         let dotted = SCM.Conflicts.fqn(c.owner, c.modules, c.name)
         Stdlib.printLine(Stdlib.Cli.UI.Colors.dimText($"    ~ {dotted}  [{c.itemType}]")))
 
-    Stderr.note(
+    printNote(
       "  it also brings the parent's other changes, which are not listed here: a branch records bases")
 
-    Stderr.note("  only for names it touched, so those arrive without a conflict.")
+    printNote("  only for names it touched, so those arrive without a conflict.")
     printHint($"`dark rebase {branchRef}` to do it.")
     state
 
@@ -353,7 +363,7 @@ let executeRebase(state: AppState, branchRef: String): AppState =
       reportConflicts(outcome.conflicts)
       state
     | Error(e) ->
-      printErr(e)
+      printError(e)
       failed(state)
 
 
@@ -368,7 +378,7 @@ let executeResolve(state: AppState, branchRef: String, name: String, choice: Str
       printOk(msg)
       state
     | Error(e) ->
-      printErr(e)
+      printError(e)
       failed(state)
 
 
@@ -405,7 +415,7 @@ let mergeHelp(_state: AppState): String =
 let bareTargetBranch(verb: String): Result<String, Unit> =
   match SCM.PackageOps.currentBranch() with
   | id when SCM.Branch.isMain(id) ->
-    printErr($"on main there is no branch to {verb}.")
+    printError($"on main there is no branch to {verb}.")
     Stderr.usage($"{verb} <branch>")
     printHint("`dark branches` lists them.")
     Error()
@@ -474,7 +484,7 @@ let executeMergeCmd(state: AppState, args: List<String>): AppState =
 
   match unknown with
   | [bad, ...] ->
-    printErr($"unknown flag: {bad}")
+    printError($"unknown flag: {bad}")
     Stderr.usage("merge [branch] [-y] [--allow-type-errors] [--allow-test-failures] [--dry-run]")
     { state with exitCode = 1 }
   | [] ->
@@ -492,7 +502,7 @@ let executeMergeCmd(state: AppState, args: List<String>): AppState =
       else
         executeMerge(state, id, confirm, typeErrors, testFailures)
     | _ ->
-      printErr("`dark merge` takes one branch.")
+      printError("`dark merge` takes one branch.")
       Stderr.usage("merge <branch>")
       printHint("`dark branches` lists them.")
       failed(state)
@@ -513,7 +523,7 @@ let executeRebaseCmd(state: AppState, args: List<String>): AppState =
   | [id, "--dry-run"] -> executeRebaseDryRun(state, id)
   | ["--dry-run", id] -> executeRebaseDryRun(state, id)
   | _ ->
-    printErr("`dark rebase` takes one branch.")
+    printError("`dark rebase` takes one branch.")
     Stderr.usage("rebase <branch>")
     printHint("`dark branches` lists them.")
     failed(state)
@@ -524,7 +534,7 @@ let executeResolveCmd(state: AppState, args: List<String>): AppState =
   match args with
   | [id, name, choice] -> executeResolve(state, id, name, choice)
   | _ ->
-    printErr("`dark resolve` takes a branch, a name, and mine or theirs.")
+    printError("`dark resolve` takes a branch, a name, and mine or theirs.")
     Stderr.usage("resolve <branch> <name> mine|theirs")
     printHint("`dark conflicts branch <branch>` shows what's conflicted.")
     failed(state)

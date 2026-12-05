@@ -483,7 +483,7 @@ let reportParseErrors(diagnostics: List<LanguageTools.Parser.Diagnostic>): Bool 
     let lineNum = range.start.row + 1 |> Stdlib.display
     // 1-based column, matching renderDiagnostic and the line number above
     let colNum = range.start.column + 1 |> Stdlib.display
-    printErr($"Parse error at line {lineNum}, column {colNum}: {d.message}")
+    printError($"Parse error at line {lineNum}, column {colNum}: {d.message}")
     match d.hint with
     | Some(hint) -> printHint(hint)
     | None -> ())
@@ -500,7 +500,7 @@ let reportTrailing(sourceFile: LanguageTools.WrittenTypes.SourceFile.SourceFile)
   let decls = Stdlib.List.length(sourceFile.declarations)
   let extra = decls + Stdlib.List.length(sourceFile.exprsToEval) - 1
   if extra > 0 then
-    printErr("There is something after the definition; nothing was saved.")
+    printError("There is something after the definition; nothing was saved.")
     printHint("Quote the whole definition as one argument, or pass `-` and pipe it in.")
     true
   else
@@ -616,7 +616,7 @@ let reportUnresolvedNames(
     Stdlib.printErrorLine("")
 
   if Stdlib.List.isEmpty(reservedNames) |> Stdlib.Bool.not then
-    printErr($"Not in the standard library, so {outcome}")
+    printError($"Not in the standard library, so {outcome}")
     reservedNames
     |> Stdlib.List.iter(fun((range, originalName, _err)) ->
       let lineNum = range.start.row + 1 |> Stdlib.display
@@ -635,7 +635,7 @@ let reportUnresolvedNames(
 
   // Print errors for invalid names (these block creation)
   if Stdlib.List.isEmpty(invalidNames) |> Stdlib.Bool.not then
-    printErr("Invalid names")
+    printError("Invalid names")
     invalidNames
     |> Stdlib.List.iter(fun((range, originalName, _err)) ->
       let lineNum = range.start.row + 1 |> Stdlib.display

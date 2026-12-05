@@ -193,7 +193,7 @@ let execute(state: AppState, args: List<String>): AppState =
     let name = TraceVerbs.canonicalFnName(state.currentBranchId, name)
     match Permissions.Command.resolveVersionArg(state, name) with
     | None ->
-      printErr($"Unknown function: {name}")
+      printError($"Unknown function: {name}")
       failed(state)
     | Some(hash) ->
       printRaiseSites(state, hash)
@@ -202,7 +202,7 @@ let execute(state: AppState, args: List<String>): AppState =
     let name = TraceVerbs.canonicalFnName(state.currentBranchId, name)
     match Permissions.Command.resolveVersionArg(state, name) with
     | None ->
-      printErr($"Unknown function: {name}")
+      printError($"Unknown function: {name}")
       failed(state)
     | Some(hash) ->
       let (complete, reasons) = Effects.reasons(hash)
@@ -216,14 +216,15 @@ let execute(state: AppState, args: List<String>): AppState =
 
       match complete, callbacks with
       | true, _ -> ()
-      | false, [] -> printWarning("some calls could not be resolved, so more effects may occur.")
+      | false, [] ->
+        printWarning("some calls could not be resolved, so more effects may occur.")
       | false, params ->
         Stdlib.printLine(
           $"depends on {Stdlib.String.join(params, ", ")}: whatever the function passed in does")
 
       state
   | _ ->
-    printErr("`dark effects` takes one function, and optionally `raise`.")
+    printError("`dark effects` takes one function, and optionally `raise`.")
     Stderr.usage("effects <function> [raise]")
     failed(state)
 

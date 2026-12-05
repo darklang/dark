@@ -148,10 +148,10 @@ let execute(state: AppState, args: List<String>): AppState =
   let (rules, args) = allowRules([], args)
   match Permissions.Command.replacePolicy([ Stdlib.String.join(rules, ";") ]) with
   | Error(message) ->
-    printErr(message)
+    printError(message)
     failed(state)
   | Ok(grants) when Stdlib.Bool.not(Stdlib.List.isEmpty(grants.deny)) ->
-    printErr("--allow takes allow rules only")
+    printError("--allow takes allow rules only")
     failed(state)
   | Ok(grants) -> executeUnder(state, args, harmful, wantStats, grants)
 
@@ -188,7 +188,7 @@ let executeUnder(
 
     match expr with
     | Error(message) ->
-      printErr(message)
+      printError(message)
       failed(state)
     | Ok(expr) ->
       let traceId = Stdlib.Uuid.generate()
@@ -221,7 +221,7 @@ let executeUnder(
           else
             ()
 
-          { state with exitCode = 1 }
+          failed(state)
 
       match stats with
       | Some(m) ->

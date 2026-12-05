@@ -23,7 +23,7 @@ let executeList(state: AppState): AppState =
   match list() with
   | [] ->
     Stderr.ok("no backups yet.")
-    Stderr.note("  One is taken automatically before an upgrade folds a new seed.")
+    printNote("  One is taken automatically before an upgrade folds a new seed.")
     printHint("`dark backups now` takes one on demand.")
     state
   | [first, ...] as backups ->
@@ -32,10 +32,10 @@ let executeList(state: AppState): AppState =
 
     backups |> Stdlib.List.iter(fun b -> Stdlib.printLine($"  {b.name}  ({Text.bytes(b.bytes)})"))
     Stdlib.printErrorLine("")
-    Stderr.note("  dark backups now             take one now")
-    Stderr.note("  dark backups verify          check each one is whole")
-    Stderr.note("  dark backups restore <name>  put one in place of the store")
-    Stderr.note("  dark backups prune <n>       keep the newest n, delete the rest")
+    printNote("  dark backups now             take one now")
+    printNote("  dark backups verify          check each one is whole")
+    printNote("  dark backups restore <name>  put one in place of the store")
+    printNote("  dark backups prune <n>       keep the newest n, delete the rest")
     state
 
 
@@ -47,21 +47,21 @@ let executeNow(state: AppState): AppState =
     taken |> Stdlib.List.iter(fun b -> printOk($"copied the store to {b.path}"))
     state
   | Error(e) ->
-    printErr($"couldn't copy the store: {e}")
-    { state with exitCode = 1 }
+    printError($"couldn't copy the store: {e}")
+    failed(state)
 
 
 /// `dark backups restore <name> [-y]`. Puts the named backup in place of the store. The store as it is
 /// now is copied aside first (`data.db.pre-restore-<stamp>`), so a restore is itself undoable.
 let executeRestore(state: AppState, name: String, confirm: Confirm): AppState =
   if Stdlib.Bool.not(Stdlib.List.contains(names(), name)) then
-    printErr($"no backup named \"{name}\".")
+    printError($"no backup named \"{name}\".")
     printHint("`dark backups` lists them.")
     failed(state)
   else
     // Warning like DISCARDING: green on "replaces the store" reads as "already fine".
     Stderr.line(Stdlib.Cli.UI.Colors.warning($"  RESTORING {name} replaces the store."))
-    Stderr.note("  the store as it is now is copied aside first, so this is undoable.")
+    printNote("  the store as it is now is copied aside first, so this is undoable.")
     let confirmed =
       Prompt.confirmExplicit(confirm, Stdlib.Cli.UI.Colors.warning("\n  Restore it? [y/N]: "))
 
@@ -85,8 +85,8 @@ let executeRestore(state: AppState, name: String, confirm: Confirm): AppState =
         printHint("start `dark` again: this process is still holding the old store.")
         state
       | Error(e) ->
-        printErr($"{e}.")
-        { state with exitCode = 1 }
+        printError($"{e}.")
+        failed(state)
 
 
 /// `dark backups prune <keep> [-y]`. Deletes the oldest, keeping the newest <keep>. Shows what would go
@@ -95,11 +95,11 @@ let executeRestore(state: AppState, name: String, confirm: Confirm): AppState =
 let executePrune(state: AppState, keepArg: String, confirm: Confirm): AppState =
   match Stdlib.Int64.parse(keepArg) with
   | Error(_) ->
-    printErr($"\"{keepArg}\" isn't a number of backups to keep.")
+    printError($"\"{keepArg}\" isn't a number of backups to keep.")
     failed(state)
   | Ok(keep) ->
     if keep < 0 then
-      printErr("keep a non-negative number of backups.")
+      printError("keep a non-negative number of backups.")
       failed(state)
     else
       let all = names()
@@ -136,7 +136,7 @@ let executePrune(state: AppState, keepArg: String, confirm: Confirm): AppState =
                       LanguageTools.LocalStore.BackupAction.Delete(name)) with
               | Ok(_) -> Some(name)
               | Error(_) ->
-                printErr($"couldn't delete {name}")
+                printError($"couldn't delete {name}")
                 None)
 
           Stderr.ok(
@@ -163,7 +163,7 @@ let executeVerify(state: AppState, which: List<String>): AppState =
           Stdlib.printLine($"  whole  {name}")
           false
         | Error(e) ->
-          printErr(e)
+          printError(e)
           true)
 
     exitWith(state, Stdlib.List.isEmpty(damaged))
@@ -182,15 +182,17 @@ let execute(state: AppState, args: List<String>): AppState =
   | ["restore", name, "-y"] | ["restore", name, "--yes"] ->
     executeRestore(state, name, Confirm.Assume)
   | ["restore"] ->
-    printErr("restore needs a backup's name: `dark backups restore <name>`.")
+    printError("restore needs a backup's name: `dark backups restore <name>`.")
     printHint("`dark backups` lists them.")
     failed(state)
   | ["prune"] ->
-    printErr("prune needs how many to keep: `dark backups prune 3`.")
+    printError("prune needs how many to keep: `dark backups prune 3`.")
     failed(state)
   | _ ->
-    printErr($"""`dark backups {Stdlib.String.join(args, " ")}` isn't a form of this command.""")
-    Stderr.note(
+    printError(
+      $"""`dark backups {Stdlib.String.join(args, " ")}` isn't a form of this command.""")
+
+    printNote(
       "  dark backups | dark backups now | dark backups verify [name] | dark backups restore <name> | dark backups prune <n>")
 
     failed(state)

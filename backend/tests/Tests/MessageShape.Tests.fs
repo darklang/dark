@@ -45,25 +45,26 @@ let private notDarkCode (path : string) =
   || path.StartsWith "packages/darklang/cli/docs/"
 
 /// A Dark print handed a string that starts with its own `Error:`, `Warning:`, `Hint:` or
-/// `Usage:`: `printErr`, `printWarning`, `printHint` and `Stderr.usage` (`cli/core.dark`) add it.
+/// `Usage:`: `Stdlib.printError`, `printWarning`, `printHint` and `Stderr.usage` add it.
 let darkPrints =
   test "Dark prints take their markers from the helpers" {
     Regex(
-      """(printErr|printWarning|printHint|printErrorLine|Stderr\.line|Stderr\.note|refuse\(\s*state,)\(?\s*\$?"{1,3}\s*(Error|Warning|Hint|Usage|Note|error|warning|hint|usage|note|Script error|Internal error)[: ]"""
+      """(printError|printWarning|printHint|printNote|printErrorLine|Stderr\.line|refuse\(\s*state,)\(?\s*\$?"{1,3}\s*(Error|Warning|Hint|Usage|Note|error|warning|hint|usage|note|Script error|Internal error)[: ]"""
     )
     |> find "packages/darklang" ".dark" notDarkCode
     |> failIfAny
-      "these print their own marker; use printErr, printWarning, printHint or Stderr.usage"
+      "these print their own marker; use Stdlib.printError, printWarning, printHint or Stderr.usage"
   }
 
 /// A CLI string that spells `error:`, `warning:`, `hint:`, `usage:` or `note:` itself, at its start
-/// or on a line of its own, outside the markers `View` defines.
+/// or on a line of its own, outside the markers `Stdlib.Message` and `View` define.
 let cliStrings =
-  test "CLI strings take their markers from View" {
+  test "CLI strings take their markers from Stdlib.Message and View" {
     Regex("""("{1,3}|\\n)\s*(error|warning|hint|usage|note):""")
     |> find "packages/darklang/cli" ".dark" notDarkCode
     |> List.filter (fun line -> not (Regex.IsMatch(line, """: val \w+Marker = """)))
-    |> failIfAny "these spell a marker; use the helpers or View's markers"
+    |> failIfAny
+      "these spell a marker; use the helpers or the markers in Stdlib.Message and View"
   }
 
 /// F# that writes to stderr spells the same lower-case markers as the Dark helpers.

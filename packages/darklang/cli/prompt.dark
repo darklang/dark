@@ -24,9 +24,10 @@ let confirmExplicit(confirm: Confirm, question: String): Bool =
 let refuseWithoutTerminal(what: String, commandLine: List<String>): String =
   let command = Stdlib.List.flatten([ [ "dark" ], branchFlag(), commandLine, [ "-y" ] ])
   let why =
-    View.formatError($"{what} not done: can't ask, input isn't interactive (piped, or --no-input).")
+    Message.error(
+      $"{what} not done: can't ask, input isn't interactive (piped, or --no-input).")
 
-  $"{why}\n{View.formatHint($"`{Tracing.shellWords(command)}` does it without asking.")}"
+  $"{why}\n{Message.hint($"`{Tracing.shellWords(command)}` does it without asking.")}"
 
 
 /// `--branch <name>` when this run is not on the branch a plain `dark` would start on.

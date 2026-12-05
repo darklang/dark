@@ -22,8 +22,25 @@ let printErrorLine(str: String): Unit =
   Builtin.printErrorLine(str)
 
 
-let printError(str: String): Unit =
-  Builtin.printError(str)
+/// `error: <param msg>` on stderr: what was asked could not be done.
+let printError(msg: String): Unit =
+  printErrorLine(Message.error(msg))
+
+
+/// `warning: <param msg>` on stderr: it worked, but something deserves a look.
+let printWarning(msg: String): Unit =
+  printErrorLine(Message.warning(msg))
+
+
+/// `  hint: <param msg>` on stderr: what to run next, under the error or result it follows.
+let printHint(msg: String): Unit =
+  printErrorLine(Message.hint(msg))
+
+
+/// A dim line on stderr with no marker: detail under an error, a list under a hint, the rest of a
+/// sentence.
+let printNote(msg: String): Unit =
+  printErrorLine(Message.note(msg))
 
 
 let printLines(lines: List<String>): Unit =
@@ -34,3 +51,30 @@ let printLines(lines: List<String>): Unit =
 /// while working on code, without it landing in the answer on stdout.
 let debug(label: String, value: 'a): Unit =
   printErrorLine($"DEBUG: {label}: {inspect(value)}")
+
+
+/// The lines <fn printError>, <fn printWarning>, <fn printHint> and <fn printNote> print, for text
+/// that is kept or printed later. A problem says so in words; colour only adds to that, and the
+/// console drops it off a terminal or under `NO_COLOR`.
+module Message =
+  val errorMarker = "error: "
+
+  val warningMarker = "warning: "
+
+  val hintMarker = "  hint: "
+
+
+  let error(msg: String): String =
+    Cli.UI.Colors.error(errorMarker + msg)
+
+
+  let warning(msg: String): String =
+    Cli.UI.Colors.warning(warningMarker + msg)
+
+
+  let hint(msg: String): String =
+    Cli.UI.Colors.hint(hintMarker + msg)
+
+
+  let note(msg: String): String =
+    Cli.UI.Colors.hint(msg)

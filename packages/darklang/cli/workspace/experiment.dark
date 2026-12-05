@@ -398,7 +398,7 @@ let experimentTranscript(line: String, cols: Int64): List<String> =
         + Stdlib.String.replaceAll(Stdlib.String.trim(plain), "^t opens it", "Ctrl+T to open")) ]
   else
     let tint =
-      if Stdlib.String.startsWith(Stdlib.String.trimStart(plain), View.errorMarker) then
+      if Stdlib.String.startsWith(Stdlib.String.trimStart(plain), Stdlib.Message.errorMarker) then
         experimentPink
       else
         experimentMint

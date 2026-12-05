@@ -33,11 +33,13 @@ let lookupRef(branchRef: String): Option<Uuid> =
   | Found(id) -> Some(id)
   | NotFound -> None
   | UnknownId(_) ->
-    printErr($"no branch with id {branchRef} in this store.")
+    printError($"no branch with id {branchRef} in this store.")
     printHint("`dark branches` lists the branches here.")
     None
   | Ambiguous ->
-    printErr($"\"{branchRef}\" matches more than one branch -- use more of the id, or its name.")
+    printError(
+      $"\"{branchRef}\" matches more than one branch -- use more of the id, or its name.")
+
     None
 
 
@@ -48,7 +50,7 @@ let resolveRef(branchRef: String): Option<Uuid> =
   match lookupRef(branchRef) with
   | Some(id) -> Some(id)
   | None ->
-    printErr($"no branch \"{branchRef}\".")
+    printError($"no branch \"{branchRef}\".")
     printHint("`dark branches` lists them.")
     None
 
@@ -145,7 +147,10 @@ let executeSwitchTo(state: AppState, branchRef: String, ifMissing: IfMissing): A
     // A leading dash is a mistyped flag or a sweep's argument, never a branch name. Without this
     // arm `dark switch --help` starts a branch called "--help" and moves the store onto it.
     | ref when Stdlib.String.startsWith(ref, "-") ->
-      let _ = printErr($"\"{ref}\" starts with a dash, so it's a flag rather than a branch name.")
+      let _ =
+        printError(
+          $"\"{ref}\" starts with a dash, so it's a flag rather than a branch name.")
+
       let _ = printHint("`dark switch <branch>`, and `dark branches` lists them.")
       SCM.PackageOps.currentBranch()
     | ref when ref == "" || ref == SCM.Branch.mainBranchName ->
@@ -210,7 +215,7 @@ let executeSwitchTo(state: AppState, branchRef: String, ifMissing: IfMissing): A
               |> Stdlib.List.any(fun b -> b.name == handle && b.merged && b.id != branchId)
 
             if namesake then
-              Stderr.note(
+              printNote(
                 $"  an earlier \"{handle}\" was merged; this one is fresh. `dark branches --all` shows both.")
             else
               ()
@@ -245,7 +250,7 @@ let executeRename(state: AppState, branchRef: String, newName: String): AppState
   | None -> failed(state)
   | Some(branchId) ->
     if SCM.Branch.isMain(branchId) then
-      printErr("main is the trunk; it has no name to change.")
+      printError("main is the trunk; it has no name to change.")
       failed(state)
     else
       let was = SCM.PackageOps.branchName(branchId)
@@ -262,7 +267,7 @@ let executeRename(state: AppState, branchRef: String, newName: String): AppState
         printOk($"renamed \"{was}\" to \"{b.name}\". Nothing else moved: references are by id.")
         state
       | Error(e) ->
-        printErr(e)
+        printError(e)
         failed(state)
 
 
@@ -282,11 +287,11 @@ let executeArchive(state: AppState, branchRef: String, confirm: Confirm): AppSta
   | Some(branchId)
     when Stdlib.Bool.not(Stdlib.List.isEmpty(SCM.Branches.activeChildNames(branchId))) ->
     let kids = SCM.Branches.activeChildNames(branchId)
-    printErr(
+    printError(
       $"cannot archive \"{branchRef}\": {Text.plural(Stdlib.List.length(kids), "branch")} still branch off it.")
 
-    kids |> Stdlib.List.iter(fun k -> Stderr.note($"    - {k}"))
-    Stderr.note("  merge or archive them first, and this one can go.")
+    kids |> Stdlib.List.iter(fun k -> printNote($"    - {k}"))
+    printNote("  merge or archive them first, and this one can go.")
     failed(state)
   | Some(branchId) ->
     let entries = SCM.PackageOps.branchDiffEntries(branchId)
@@ -331,7 +336,7 @@ let executeArchive(state: AppState, branchRef: String, confirm: Confirm): AppSta
         else
           state
       | Error(e) ->
-        printErr($"couldn't archive: {e}")
+        printError($"couldn't archive: {e}")
         failed(state)
 
 
@@ -398,7 +403,9 @@ let execute(state: AppState, args: List<String>): AppState =
   | ["rebase", id] -> executeRebase(state, id)
   | ["resolve", id, name, choice] -> executeResolve(state, id, name, choice)
   | [word] ->
-    printErr($"`dark branch` does not take `{word}`.{Accepts.didYouMean(word, knownSubcommands)}")
+    printError(
+      $"`dark branch` does not take `{word}`.{Accepts.didYouMean(word, knownSubcommands)}")
+
     if hasActiveBranchNamed(word) then
       printHint($"to switch to the branch `{word}`, run `dark switch {word}`")
     else
@@ -408,7 +415,9 @@ let execute(state: AppState, args: List<String>): AppState =
     failed(state)
   | _ ->
     // Printing help alone reads as though nothing happened, so say what was not understood first.
-    printErr($"`dark branch {Stdlib.String.join(args, " ")}` isn't a form of this command.")
+    printError(
+      $"`dark branch {Stdlib.String.join(args, " ")}` isn't a form of this command.")
+
     Stdlib.printErrorLine(help(state))
     failed(state)
 
@@ -439,7 +448,7 @@ let hasActiveBranchNamed(name: String): Bool =
 /// already has is refused rather than switched to.
 let executeCreate(state: AppState, name: String): AppState =
   if hasActiveBranchNamed(name) then
-    printErr($"{name} already exists, so it can't be created.")
+    printError($"{name} already exists, so it can't be created.")
     printHint($"`dark switch {name}` goes to it.")
     failed(state)
   else
@@ -467,7 +476,7 @@ let startOrRefuse(name: String, parentId: Uuid, ifMissing: IfMissing): Option<(U
       |> Stdlib.List.map(fun b -> b.name)
       |> Stdlib.List.prepend(SCM.Branch.mainBranchName)
 
-    printErr($"There is no branch named `{name}`.{Accepts.didYouMean(name, names)}")
+    printError($"There is no branch named `{name}`.{Accepts.didYouMean(name, names)}")
     printHint($"to start it: dark switch -c {name}")
     printHint("`dark branches` lists them.")
     None
@@ -477,7 +486,7 @@ let start(name: String, parentId: Uuid): Option<(Uuid * Bool)> =
   match SCM.PackageOps.ensureBranch(name, parentId) with
   | Ok(pair) -> Some(pair)
   | Error(e) ->
-    printErr(SCM.Actions.failureMessage(e))
+    printError(SCM.Actions.failureMessage(e))
     None
 
 
@@ -491,7 +500,7 @@ let executeSwitchCmd(state: AppState, args: List<String>): AppState =
   | [id], false -> executeSwitch(state, id)
   | [id], true -> executeCreate(state, id)
   | _, _ ->
-    printErr("`dark switch` takes one branch.")
+    printError("`dark switch` takes one branch.")
     Stderr.usage(
       "switch <branch>, or dark switch -c <new branch>   (`dark switch main` returns to main)")
 

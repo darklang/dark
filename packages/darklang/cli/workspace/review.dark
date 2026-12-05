@@ -201,7 +201,7 @@ let reviewCommitted(state: State, mode: ReviewMode, message: String): State =
       let why =
         Stdlib.String.split(Stdlib.Cli.Tui.Text.stripSgr(output), "\n")
         |> Stdlib.List.map(fun l -> Stdlib.String.trim(l))
-        |> Stdlib.List.findFirst(fun l -> Stdlib.String.startsWith(l, View.errorMarker))
+        |> Stdlib.List.findFirst(fun l -> Stdlib.String.startsWith(l, Stdlib.Message.errorMarker))
         |> Stdlib.Option.withDefault("That did not commit.")
 
       let went = Stdlib.List.length(mode.changes) - Stdlib.List.length(after.changes)

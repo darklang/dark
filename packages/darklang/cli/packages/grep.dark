@@ -55,7 +55,9 @@ let execute(state: AppState, args: List<String>): AppState =
   | [text] -> searchOwn(state, lookFor(text))
   | [text, scope] -> search(state, lookFor(text), Stdlib.String.split(scope, "."))
   | _ ->
-    printErr("`dark grep` takes the text to look for, and optionally the module to look in.")
+    printError(
+      "`dark grep` takes the text to look for, and optionally the module to look in.")
+
     Stderr.usage("grep [-i] <text> [<module>]")
     failed(state)
 
@@ -67,7 +69,7 @@ let searchOwn(state: AppState, text: String): AppState =
     |> Stdlib.List.filter(fun((loc, _)) -> loc.owner != "Darklang")
 
   if Stdlib.List.isEmpty(items) then
-    printErr("nothing of your own is live on this branch yet.")
+    printError("nothing of your own is live on this branch yet.")
     printHint("`dark grep <text> Darklang` searches what Darklang ships.")
     failed(state)
   else
@@ -84,7 +86,7 @@ let searchOwn(state: AppState, text: String): AppState =
 let search(state: AppState, text: String, scope: List<String>): AppState =
   let items = itemsUnder(state.currentBranchId, scope)
   if Stdlib.List.isEmpty(items) then
-    printErr($"nothing live under {Stdlib.String.join(scope, ".")}.")
+    printError($"nothing live under {Stdlib.String.join(scope, ".")}.")
     printHint("`dark ls` lists modules; a module is spelled the way `dark nav` takes it.")
     failed(state)
   else

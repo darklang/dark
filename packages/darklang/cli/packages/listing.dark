@@ -303,7 +303,7 @@ let execute(state: AppState, args: List<String>): AppState =
   | [pathArg] ->
     match Traversal.traverse(branchId, state.packageData.currentLocation, pathArg) with
     | Error(errorMsg) ->
-      printErr($"Cannot list {pathArg}: {errorMsg}")
+      printError($"Cannot list {pathArg}: {errorMsg}")
       failed(state)
     | Ok(newLocation) ->
       match newLocation with
@@ -316,7 +316,7 @@ let execute(state: AppState, args: List<String>): AppState =
         listModule(state, branchId, asModule, deprecated, internal, showVersions)
       | At(Type(_)) | At(Value(_)) | At(Fn(_)) | At(Trait(_)) | At(Test(_)) ->
         let locationStr = formatLocation(newLocation)
-        printErr($"'{locationStr}' is not a module.")
+        printError($"'{locationStr}' is not a module.")
         printHint("`dark view` shows one item; `dark ls` lists a module.")
 
         // A trait's own question is which types implement it, and `impls` is the only command that

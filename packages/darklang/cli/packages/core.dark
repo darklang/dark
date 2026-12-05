@@ -554,7 +554,7 @@ let authorInline(
           state.packageData.currentLocation,
           locationStr) with
   | Error(msg) ->
-    printErr($"Invalid location: {msg}")
+    printError($"Invalid location: {msg}")
     failed(state)
   | Ok(location) ->
     let (tree, diagnostics) =

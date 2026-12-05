@@ -265,12 +265,12 @@ let printShowWith(branchId: Uuid, prefix: String, ids: Ids): Bool =
 
   match find(prefix) with
   | Error(e) ->
-    printErr(e)
+    printError(e)
     false
   | Ok(p) ->
     match LanguageTools.Exec.inspect(p.id) with
     | None ->
-      printErr(
+      printError(
         $"process {Text.shortId(p.id)} finished while you were asking -- `dark ps` for what is left")
 
       false
@@ -424,8 +424,8 @@ let execute(state: AppState, args: List<String>): AppState =
     match LiveView.Host.openView(state.currentBranchId, view, None, LiveView.Host.Updates.Live) with
     | Ok(_) -> state
     | Error(e) ->
-      printErr(e)
-      { state with exitCode = 1 }
+      printError(e)
+      failed(state)
   | ["show", pid] when Stdlib.Option.isSome(machineByPid(pid)) ->
     exitWith(state, printMachineShow(pid, wantsJson))
   | ["show", prefix] ->
@@ -433,12 +433,12 @@ let execute(state: AppState, args: List<String>): AppState =
       if wantsJson then
         match find(prefix) with
         | Error(e) ->
-          printErr(e)
+          printError(e)
           false
         | Ok(p) ->
           match LanguageTools.Exec.inspect(p.id) with
           | None ->
-            printErr($"process {Text.shortId(p.id)} finished while you were asking")
+            printError($"process {Text.shortId(p.id)} finished while you were asking")
             false
           | Some(d) ->
             let detail =
@@ -461,25 +461,25 @@ let execute(state: AppState, args: List<String>): AppState =
       Stdlib.printLine(msg)
       state
     | Error(e) ->
-      printErr(e)
-      { state with exitCode = 1 }
+      printError(e)
+      failed(state)
   | ["kill", target] ->
     match stop(target, Stdlib.Exec.Stop.Kill) with
     | Ok(msg) ->
       Stdlib.printLine(msg)
       state
     | Error(e) ->
-      printErr(e)
-      { state with exitCode = 1 }
+      printError(e)
+      failed(state)
   | [verb] when Stdlib.List.contains([ "show", "cancel", "kill" ], verb) ->
-    printErr($"ps {verb} needs an id prefix (or a pid) -- `dark ps` lists them")
-    { state with exitCode = 1 }
+    printError($"ps {verb} needs an id prefix (or a pid) -- `dark ps` lists them")
+    failed(state)
   | ["help", ...] ->
     Stdlib.printLine(help(state))
     state
   | [unknown, ...] ->
-    printErr($"ps has no `{unknown}`. `dark ps help` lists what it does have.")
-    { state with exitCode = 1 }
+    printError($"ps has no `{unknown}`. `dark ps help` lists what it does have.")
+    failed(state)
 
 
 let complete(_state: AppState, args: List<String>): List<Completion.CompletionItem> =

@@ -260,9 +260,7 @@ let sayShared(
            |> Stdlib.String.join(", "))
       | CountOnly -> ""
 
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.hint(
-        $"  {Text.plural(n, "other name")} {share} this code and {are} {what}{names}"))
+    printNote($"  {Text.plural(n, "other name")} {share} this code and {are} {what}{names}")
 
 
 /// Whether the item at `location` is marked harmful.
@@ -337,7 +335,7 @@ let moduleNamed(
 let deprecateModule(state: AppState, parsed: ParsedArgs, target: String): AppState =
   match moduleNamed(state, target) with
   | Error(e) ->
-    printErr(e)
+    printError(e)
     failed(state)
   | Ok(m) ->
     let at = LanguageTools.ProgramTypes.PackageLocation.Module(m)
@@ -359,14 +357,14 @@ let deprecateModule(state: AppState, parsed: ParsedArgs, target: String): AppSta
         Stdlib.printLine(Stdlib.Cli.UI.Colors.success($"Deprecated module {path}"))
         state
       | Error(e) ->
-        printErr($"Deprecate failed: {e}")
+        printError($"Deprecate failed: {e}")
         failed(state)
 
 
 let undeprecateModule(state: AppState, target: String): AppState =
   match moduleNamed(state, target) with
   | Error(e) ->
-    printErr(e)
+    printError(e)
     failed(state)
   | Ok(m) ->
     let branchId = state.currentBranchId
@@ -374,9 +372,7 @@ let undeprecateModule(state: AppState, target: String): AppState =
     let path = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(at)
     match LanguageTools.PackageManager.deprecationAt(branchId, at, None) with
     | None ->
-      Stdlib.printErrorLine(
-        Stdlib.Cli.UI.Colors.hint($"module {path} is not deprecated; nothing to undo."))
-
+      printNote($"module {path} is not deprecated; nothing to undo.")
       state
     | Some(_) ->
       let op = LanguageTools.ProgramTypes.PackageOp.Undeprecate(at, None, None)
@@ -385,7 +381,7 @@ let undeprecateModule(state: AppState, target: String): AppState =
         Stdlib.printLine(Stdlib.Cli.UI.Colors.success($"Undeprecated module {path}"))
         state
       | Error(e) ->
-        printErr($"Undeprecate failed: {e}")
+        printError($"Undeprecate failed: {e}")
         failed(state)
 
 
@@ -394,26 +390,26 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
   let branchId = state.currentBranchId
   match parsed.itemType with
   | _ when Stdlib.Bool.not(Stdlib.List.isEmpty(parsed.parseErrors)) ->
-    printErr(FlagParser.parseErrorsMessage(parsed.parseErrors))
+    printError(FlagParser.parseErrorsMessage(parsed.parseErrors))
     Stdlib.printErrorLine(help(state))
     failed(state)
   | None ->
     Stdlib.printLine(help(state))
     failed(state)
   | Some(_) when parsed.blockExecution && Stdlib.Option.isSome(parsed.replacement) ->
-    printErr("Use either --replacement or --block-execution.")
+    printError("Use either --replacement or --block-execution.")
     failed(state)
   | Some("module") when verb == "deprecate" ->
     match parsed.target with
     | Some(target) -> deprecateModule(state, parsed, target)
     | None ->
-      printErr("`dark deprecate module` needs a module path.")
+      printError("`dark deprecate module` needs a module path.")
       failed(state)
   | Some(first) ->
     let currentLoc = state.packageData.currentLocation
     match resolveKindAndTarget(branchId, currentLoc, first, parsed.target) with
     | Error(msg) ->
-      printErr(msg)
+      printError(msg)
       failed(state)
     | Ok(found) ->
       let itemKind = found.itemKind
@@ -447,12 +443,12 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
 
       match replacementResult with
       | Error(msg) ->
-        printErr(msg)
+        printError(msg)
         failed(state)
       | Ok(replacementRef) ->
         match selectKind(itemKind, parsed, replacementRef) with
         | Error(msg) ->
-          printErr(msg)
+          printError(msg)
           failed(state)
         | Ok(deprecationKind) ->
           let fullPathOf = fun name ->
@@ -520,7 +516,7 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
             if parsed.json then
               report(true)
             else
-              Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint("(dry-run, no op emitted)"))
+              printNote("(dry-run, no op emitted)")
               state
           else
             let proceed =
@@ -566,12 +562,12 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
                     Stdlib.printLine(Stdlib.Cli.UI.Colors.success(message))
                     state
                 | None ->
-                  printErr(
+                  printError(
                     "Not deprecated, though the op was written. That is a bug in op restatement -- please report it.")
 
                   failed(state)
               | Error(e) ->
-                printErr($"Deprecation failed: {e}")
+                printError($"Deprecation failed: {e}")
                 failed(state)
             else
               if Stdlib.Cli.UI.Prompt.canAsk() then
@@ -611,11 +607,10 @@ let executeUndeprecate(state: AppState, args: List<String>): AppState =
 
     state
   | [] ->
-    printErr("`dark undeprecate` needs a name.")
+    printError("`dark undeprecate` needs a name.")
     Stderr.usage("undeprecate <name>   (also `dark restore <name>`)")
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.hint(
-        "  puts a deprecated fn, type, value, trait, impl or test back on the shelf. `dark ls --include-deprecated` finds them."))
+    printNote(
+      "  puts a deprecated fn, type, value, trait, impl or test back on the shelf. `dark ls --include-deprecated` finds them.")
 
     failed(state)
   | ["module", target] -> undeprecateModule(state, target)
@@ -632,11 +627,11 @@ let executeUndeprecate(state: AppState, args: List<String>): AppState =
 
     match resolved with
     | [] ->
-      printErr($"Could not resolve {target}")
+      printError($"Could not resolve {target}")
       printHint("deprecated items are hidden; `dark ls --include-deprecated` shows them.")
       failed(state)
     | [_, _, ...] ->
-      printErr($"{target} names more than one kind of item")
+      printError($"{target} names more than one kind of item")
       printHint("say which: `dark deprecate <fn|type|value|trait|impl> <name>`")
       failed(state)
     | [found] ->
@@ -667,9 +662,7 @@ let executeUndeprecate(state: AppState, args: List<String>): AppState =
 
       match cleared with
       | [] ->
-        Stdlib.printErrorLine(
-          Stdlib.Cli.UI.Colors.hint($"{target} is not deprecated; nothing to undo."))
-
+        printNote($"{target} is not deprecated; nothing to undo.")
         state
       | _ ->
         let ops =
@@ -688,15 +681,15 @@ let executeUndeprecate(state: AppState, args: List<String>): AppState =
             Stdlib.printLine(Stdlib.Cli.UI.Colors.success($"Undeprecated {target}"))
             state
           | Some(_) ->
-            printErr(
+            printError(
               "Still deprecated, though the op was written. That is a bug in op restatement -- please report it.")
 
             failed(state)
         | Error(e) ->
-          printErr($"Undeprecate failed: {e}")
+          printError($"Undeprecate failed: {e}")
           failed(state)
   | _ ->
-    printErr("`dark undeprecate` takes one name.")
+    printError("`dark undeprecate` takes one name.")
     Stderr.usage("undeprecate <name>")
     failed(state)
 

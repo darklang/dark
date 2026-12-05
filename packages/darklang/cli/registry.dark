@@ -1117,7 +1117,7 @@ module Registry =
           accepts = (fun () -> Accepts.text(0))
           execute =
             (fun(state, args) ->
-               printErr($"Unknown command: {name}.{Accepts.nearHint(near)}")
+               printError($"Unknown command: {name}.{Accepts.nearHint(near)}")
                printHint("`dark help` lists the commands.")
                { state with exitCode = 2 })
           help = (fun _state -> $"No help available for command: {name}")
@@ -1171,7 +1171,7 @@ module Registry =
       let accepts = handler.accepts
       match Accepts.check(name, accepts(), args) with
       | Some(why) ->
-        printErr(why)
+        printError(why)
         printHint($"`dark {name} --help` shows what it takes.")
         { state with exitCode = 2 }
       | None ->

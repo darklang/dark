@@ -114,7 +114,7 @@ let applySubAppStep(state: AppState, step: (SubAppAction * SubApp)): AppState =
     | MainPrompt ->
       // Wait for a key so the alternate screen does not immediately cover the command output.
       // Read a key instead of a line so Ctrl+C also returns to the workspace.
-      let _ = Stdlib.printError(Stdlib.Cli.UI.Colors.dimText("\n-- any key goes back --"))
+      let _ = Stdlib.Cli.Stderr.write(Stdlib.Cli.UI.Colors.dimText("\n-- any key goes back --"))
       let _ = Stdlib.Cli.Stdin.readKey()
       // Pop the saved page only if the command left the stack at the expected depth.
       let resumed = Page.SubApp(newApp.onResume())

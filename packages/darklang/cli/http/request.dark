@@ -153,23 +153,23 @@ let execute(state: AppState, args: List<String>): AppState =
 
   match parsed.error, parsed.positional with
   | Some(err), _ ->
-    printErr(err)
+    printError(err)
     failed(state)
   | None, [router, method, path] ->
     let method = Stdlib.String.toUppercase(method)
     if Stdlib.Bool.not(Stdlib.List.contains(methods, method)) then
-      printErr($"Unknown method: {method} (one of {Stdlib.String.join(methods, ", ")})")
+      printError($"Unknown method: {method} (one of {Stdlib.String.join(methods, ", ")})")
       failed(state)
     else if Stdlib.Bool.not(Stdlib.String.startsWith(path, "/")) then
-      printErr($"The path must start with /: {path}")
+      printError($"The path must start with /: {path}")
       failed(state)
     else
       match Permissions.Command.replacePolicy([ Stdlib.String.join(parsed.allow, ";") ]) with
       | Error(message) ->
-        printErr(message)
+        printError(message)
         failed(state)
       | Ok(grants) when Stdlib.Bool.not(Stdlib.List.isEmpty(grants.deny)) ->
-        printErr("--allow takes allow rules only")
+        printError("--allow takes allow rules only")
         failed(state)
       | Ok(grants) ->
         let router = TraceVerbs.canonicalFnName(state.currentBranchId, router)
@@ -177,7 +177,9 @@ let execute(state: AppState, args: List<String>): AppState =
               |> Stdlib.Option.andThen(fun l ->
                 LanguageTools.PackageManager.Function.find(state.currentBranchId, l)) with
         | None ->
-          printErr($"No function named {router} -- is it defined and committed on this branch?")
+          printError(
+            $"No function named {router} -- is it defined and committed on this branch?")
+
           failed(state)
         | Some(_) ->
           let expr = callExpression(router, method, path, parsed.headers, parsed.body)

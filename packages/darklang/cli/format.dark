@@ -91,17 +91,17 @@ let execute(state: AppState, args: List<String>): AppState =
       Stdlib.print(formatted.text)
       state
     | Error(e) ->
-      printErr(e)
-      { state with exitCode = 1 }
+      printError(e)
+      failed(state)
   | [] ->
-    printErr("`dark format` needs a file or directory.")
+    printError("`dark format` needs a file or directory.")
     Stderr.usage("format [--check] <file-or-directory>...")
-    { state with exitCode = 1 }
+    failed(state)
   | paths ->
     match paths |> Stdlib.List.filter(fun p -> Stdlib.Bool.not(Stdlib.Cli.File.exists(p))) with
     | [missing, ...] ->
-      printErr($"Nothing at {missing}.")
-      { state with exitCode = 1 }
+      printError($"Nothing at {missing}.")
+      failed(state)
     | [] -> formatAll(state, paths, check, showAsWritten)
 
 
@@ -124,17 +124,17 @@ let formatAll(state: AppState, paths: List<String>, check: Bool, showAsWritten: 
     | Changed -> true
     | _ -> false)
 
-  let failed = count(fun o ->
+  let failedCount = count(fun o ->
     match o with
     | Failed(_) -> true
     | _ -> false)
 
-  let unchanged = Stdlib.List.length(files) - changed - failed
+  let unchanged = Stdlib.List.length(files) - changed - failedCount
   results
   |> Stdlib.List.iter(fun r ->
     let (file, (outcome, asWritten)) = r
     match outcome with
-    | Failed(e) -> printErr($"{file}: {e}")
+    | Failed(e) -> printError($"{file}: {e}")
     | Changed -> if check then Stdlib.printLine($"{file}: not formatted") else ()
     | Unchanged -> ()
 
@@ -150,12 +150,9 @@ let formatAll(state: AppState, paths: List<String>, check: Bool, showAsWritten: 
     else
       $"{Stdlib.display(changed)} formatted, {Stdlib.display(unchanged)} already were"
 
-  let failures = if failed == 0 then "" else $", {Stdlib.display(failed)} failed"
+  let failures = if failedCount == 0 then "" else $", {Stdlib.display(failedCount)} failed"
   printQuiet(summary + failures)
-  if failed > 0 || check && changed > 0 then
-    { state with exitCode = 1 }
-  else
-    state
+  if failedCount > 0 || check && changed > 0 then failed(state) else state
 
 
 let complete(_state: AppState, _args: List<String>): List<Completion.CompletionItem> =

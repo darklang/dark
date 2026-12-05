@@ -65,7 +65,7 @@ let rows(value: 'a): List<String> =
   let options = Stdlib.Json.Options.Options { noneFields = Stdlib.Json.Options.NoneFields.Null }
   match Stdlib.Json.checkedToTreeWith<'a>(options, value) with
   | Error(e) ->
-    printErr(Stdlib.display(e))
+    printError(Stdlib.display(e))
     []
   | Ok(Array(items)) -> items |> Stdlib.List.map(row)
   | Ok(Object(fields)) ->

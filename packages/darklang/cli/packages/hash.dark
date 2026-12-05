@@ -23,8 +23,8 @@ let execute(state: AppState, args: List<String>): AppState =
     let branchId = state.currentBranchId
     match Traversal.traverse(branchId, state.packageData.currentLocation, locationStr) with
     | Error(e) ->
-      printErr(e)
-      { state with exitCode = 1 }
+      printError(e)
+      failed(state)
     | Ok(location) ->
       let found =
         match location with
@@ -57,12 +57,12 @@ let execute(state: AppState, args: List<String>): AppState =
         match location with
         | At(Module(m)) ->
           let dotted = Stdlib.String.join(LanguageTools.ProgramTypes.ModulePath.toNamePath(m), ".")
-          printErr($"{dotted} is a module, and a module has no hash.")
+          printError($"{dotted} is a module, and a module has no hash.")
           printHint("`dark ls` lists what is in it; each item has its own.")
           { state with exitCode = 1 }
         | _ ->
-          printErr($"Not found: {locationStr}")
-          { state with exitCode = 1 }
+          printError($"Not found: {locationStr}")
+          failed(state)
 
 
 let help(_state: AppState): String =

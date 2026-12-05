@@ -46,8 +46,7 @@ let operatorHint(branchId: Uuid, query: String): Unit =
   match Errors.operatorSuggestion(
           branchId,
           Stdlib.String.split(Stdlib.String.trim(query), ".")) with
-  | Some(written) ->
-    Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint($"  ({query} is the operator: {written})"))
+  | Some(written) -> printNote($"  ({query} is the operator: {written})")
   | None -> ()
 
 
@@ -1133,9 +1132,8 @@ let withOptionalDoc(withDocs: Bool, headline: String, desc: String): String =
 let overflowNote(total: Int64, shown: Int64): Unit =
   let extra = total - shown
   if extra > 0 then
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.hint(
-        $"  ... and {Stdlib.display(extra)} more (use --limit {Stdlib.display(total)} to show all; narrow with --exact or `nav` into a module)"))
+    printNote(
+      $"  ... and {Stdlib.display(extra)} more (use --limit {Stdlib.display(total)} to show all; narrow with --exact or `nav` into a module)")
   else
     ()
 
@@ -1426,9 +1424,7 @@ let jsonOutput(
 let hiddenTestsHint(count: Int64): Unit =
   if count > 0 then
     let noun = if count == 1 then "test" else "tests"
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.hint(
-        $"  ({Stdlib.display(count)} {noun} matched; --include-tests shows them)"))
+    printNote($"  ({Stdlib.display(count)} {noun} matched; --include-tests shows them)")
   else
     ()
 
@@ -1437,9 +1433,7 @@ let hiddenTestsHint(count: Int64): Unit =
 let hiddenHelpersHint(count: Int64): Unit =
   if count > 0 then
     let noun = if count == 1 then "test helper" else "test helpers"
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.hint(
-        $"  ({Stdlib.display(count)} {noun} matched; --include-tests shows them)"))
+    printNote($"  ({Stdlib.display(count)} {noun} matched; --include-tests shows them)")
   else
     ()
 
@@ -1633,23 +1627,23 @@ let executeQuery(state: AppState, args: List<String>): AppState =
           currentPage = Page.InteractiveNav(session)
           prompt = Prompt.Editing.clear(state.prompt) }
     | Error(message) ->
-      printErr(message)
+      printError(message)
       failed(state)
   | _ ->
     let parsed = parseArgs(args)
     if Stdlib.Bool.not(Stdlib.List.isEmpty(parsed.parseErrors)) then
-      printErr(FlagParser.parseErrorsMessage(parsed.parseErrors))
+      printError(FlagParser.parseErrorsMessage(parsed.parseErrors))
       Stderr.usage(usage)
       failed(state)
     else if parsed.limit == None then
-      printErr("--limit requires a positive integer")
+      printError("--limit requires a positive integer")
       failed(state)
     else
       let rawQueryText = Stdlib.String.join(parsed.queryParts, " ")
       let aliasKeyword = operatorAlias(rawQueryText)
       let queryText = Stdlib.Option.withDefault(aliasKeyword, rawQueryText)
       if Stdlib.String.isEmpty(queryText) then
-        printErr("Search query cannot be empty")
+        printError("Search query cannot be empty")
         // "everything of this kind" is a listing, not a search, and `--trait` with no query is
         // the natural way to reach for it.
         printHint(
@@ -1783,7 +1777,8 @@ let executeQuery(state: AppState, args: List<String>): AppState =
 
         let printHiddenModulesHint(): Unit =
           if hiddenDeprecatedModules then
-            printHint("Matching deprecated modules are hidden. --include-deprecated shows them.")
+            printHint(
+              "Matching deprecated modules are hidden. --include-deprecated shows them.")
 
         let results = { results with submodules = visibleModules }
         // `bytes to string`: the Stdlib functions by what they take and return. They
@@ -1928,12 +1923,10 @@ let executeQuery(state: AppState, args: List<String>): AppState =
           hiddenTestsHint(hiddenTests)
           hiddenHelpersHint(hiddenHelpers)
           match conceptNote(queryText) with
-          | Some(note) -> Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint(note))
+          | Some(note) -> printNote(note)
           | None -> ()
 
-          nothingFoundLines(found)
-          |> Stdlib.List.iter(fun line -> Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint(line)))
-
+          nothingFoundLines(found) |> Stdlib.List.iter(fun line -> printNote(line))
           Stdlib.printErrorLine("")
         else
           if parsed.mode == DisplayMode.Detailed then
@@ -1941,8 +1934,7 @@ let executeQuery(state: AppState, args: List<String>): AppState =
 
           printHiddenModulesHint()
           match aliasKeyword with
-          | Some(kw) ->
-            Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint($"  ({rawQueryText} is {kw})"))
+          | Some(kw) -> printNote($"  ({rawQueryText} is {kw})")
           | None -> ()
 
           operatorHint(state.currentBranchId, rawQueryText)
@@ -1954,10 +1946,10 @@ let executeQuery(state: AppState, args: List<String>): AppState =
               |> Stdlib.List.map(fun q -> $"`{q}`")
               |> Stdlib.String.join(", ")
 
-            Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint($"  (also searched {shown})"))
+            printNote($"  (also searched {shown})")
 
           match conceptNote(queryText) with
-          | Some(note) -> Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint(note))
+          | Some(note) -> printNote(note)
           | None -> ()
 
           if parsed.mode == DisplayMode.Detailed then Stdlib.printLine("")
@@ -1998,7 +1990,7 @@ let executeQuery(state: AppState, args: List<String>): AppState =
               else
                 $"  (no name matches `{queryText}`; these mention it in their docs)"
 
-            Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint(hint))
+            printNote(hint)
           else
             ()
 
@@ -2139,7 +2131,7 @@ let execute(state: AppState, args: List<String>): AppState =
     then
       executeQuery(state, args)
     else if Stdlib.List.isEmpty(parsed.queryParts) then
-      printErr("Batch search requires at least one query")
+      printError("Batch search requires at least one query")
       Stderr.usage(usage)
       failed(state)
     else

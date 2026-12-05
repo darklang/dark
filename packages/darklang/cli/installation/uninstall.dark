@@ -45,7 +45,7 @@ let runUninstall(host: Stdlib.Cli.Host.Host): Result<Unit, String> =
 let execute(state: AppState, args: List<String>): AppState =
   match Stdlib.Cli.Host.getRuntimeHost() with
   | Error(e) ->
-    printErr(e)
+    printError(e)
     failed(state)
   | Ok(host) ->
     let confirm =
@@ -53,7 +53,7 @@ let execute(state: AppState, args: List<String>): AppState =
 
     match Config.getDarklangHomeDir(host) with
     | Error(e) ->
-      printErr($"refusing to uninstall: {e}")
+      printError($"refusing to uninstall: {e}")
       failed(state)
     | Ok(darklangHomeDir) ->
       if
@@ -68,11 +68,11 @@ let execute(state: AppState, args: List<String>): AppState =
           // Exit after successful uninstall since the executable is being removed
           { state with isExiting = true }
         | Error(e) ->
-          printErr(e)
+          printError(e)
           failed(state)
       else
         if Stdlib.Cli.UI.Prompt.canAsk() then
-          printErr("Uninstall cancelled")
+          printError("Uninstall cancelled")
         else
           Stderr.line(Prompt.refuseWithoutTerminal("Uninstall", state.commandLine))
 

@@ -500,11 +500,11 @@ let executeFiltered(
   // A module exists only through what it holds, so a root that holds nothing is a typo, and
   // "0 fns across 0 modules" would read as an answer. The same goes for a filter.
   if Stdlib.Bool.not(Query.hasContent(searchResults)) then
-    printErr($"no module named {rootName} on this branch")
+    printError($"no module named {rootName} on this branch")
     failed(state)
   else if matchedNothing then
     let needle = Stdlib.Option.withDefault(filterText, "")
-    printErr($"no functions or types in {rootName} match `{needle}`")
+    printError($"no functions or types in {rootName} match `{needle}`")
     match namedLike(rootName, unfiltered.fns, needle) with
     | [] -> ()
     | names ->
@@ -612,7 +612,7 @@ let execute(state: AppState, args: List<String>): AppState =
     isDefaultRoot && Stdlib.List.isEmpty(parsed.filters) && Stdlib.Bool.not(parsed.all)
 
   if Stdlib.Bool.not(Stdlib.List.isEmpty(parsed.parseErrors)) then
-    printErr(FlagParser.parseErrorsMessage(parsed.parseErrors))
+    printError(FlagParser.parseErrorsMessage(parsed.parseErrors))
     Stdlib.printErrorLine(help(state))
     failed(state)
   else if isUnscoped then

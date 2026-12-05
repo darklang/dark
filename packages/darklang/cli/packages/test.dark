@@ -354,9 +354,9 @@ val addUsage = "Usage: test add <location> <body> | <source-file> | - [--descrip
 
 /// Print why `test add` saved nothing, with its usage, and fail the command.
 let addFailed(state: AppState, message: String): AppState =
-  printErr(message)
+  printError(message)
   Stderr.usage(addUsage)
-  { state with exitCode = 1 }
+  failed(state)
 
 
 /// `test add`: author one test at <param locationStr>. <param definition> is
@@ -388,7 +388,7 @@ let addTest(
     | Some(SourceFile(sourceFile)) ->
       // The parser may recover a tree after errors; do not save it.
       if Errors.reportParseErrors(diagnostics) then
-        { state with exitCode = 1 }
+        failed(state)
       else
         match sourceFile.declarations with
         | [Test(written)] ->
@@ -555,7 +555,7 @@ let addFromTrace(state: AppState, ref: String, name: String): AppState =
 
   match found with
   | Error(e) ->
-    printErr(e)
+    printError(e)
     failed(state)
   | Ok((trace, body)) -> addTest(state, name, body, Some($"From trace {trace.id}."))
 
@@ -575,17 +575,17 @@ let execute(state: AppState, args: List<String>): AppState =
     match References.read([ ref ]) with
     | Ok([id]) -> addFromTrace(state, id, name)
     | Ok([]) ->
-      printErr("test from-trace was handed no trace id")
+      printError("test from-trace was handed no trace id")
       failed(state)
     | Ok(_) ->
-      printErr("test from-trace takes one trace.")
+      printError("test from-trace takes one trace.")
       printHint("`dark traces list 1 | dark test from-trace - <name>` hands it the newest")
       failed(state)
     | Error(e) ->
-      printErr(e)
+      printError(e)
       failed(state)
   | ["from-trace", ...] ->
-    printErr("`dark test from-trace` takes a trace and a test name.")
+    printError("`dark test from-trace` takes a trace and a test name.")
     Stderr.usage("Usage: test from-trace <trace> <name>   (`-` reads the trace id from stdin)")
     failed(state)
   | ["run", ...runArgs] -> runTests(state, runArgs)
@@ -602,16 +602,16 @@ let execute(state: AppState, args: List<String>): AppState =
 let runTests(state: AppState, args: List<String>): AppState =
   match parseRunOptions(defaultRunOptions(), args) with
   | Error(message) ->
-    printErr(message)
+    printError(message)
     Stderr.usage(usage)
-    { state with exitCode = 1 }
+    failed(state)
   | Ok(options) when Stdlib.List.any(options.filters, isScript) ->
     match options.filters with
     | [path] -> runScriptTests(state, options, path)
     | _ ->
-      printErr("test run takes one script, or test names and modules, not both")
+      printError("test run takes one script, or test names and modules, not both")
       Stderr.usage(usage)
-      { state with exitCode = 1 }
+      failed(state)
   | Ok(options) ->
     let seed = Stdlib.Option.withDefault(options.seed, freshSeed())
     LanguageTools.PackageManager.Test.withStoreSnapshot(state.currentBranchId, seed, fun run ->
@@ -649,8 +649,8 @@ val scriptModule = "Script"
 let runScriptTests(state: AppState, options: RunOptions, path: String): AppState =
   match Stdlib.Cli.File.readText(path) with
   | Error(_) ->
-    printErr($"Can't read {path}")
-    { state with exitCode = 1 }
+    printError($"Can't read {path}")
+    failed(state)
   | Ok(source) ->
     match LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.Script, source) with
     | Some(SourceFile(sourceFile)), [] ->
@@ -658,10 +658,10 @@ let runScriptTests(state: AppState, options: RunOptions, path: String): AppState
       | [] -> runScriptTestsIn(state, options, sourceFile)
       | belowLet ->
         Stdlib.List.iter(belowLet, fun b -> Stdlib.printErrorLine(belowLetText(b)))
-        { state with exitCode = 1 }
+        failed(state)
     | _, diagnostics ->
       let _ = Errors.reportParseErrors(diagnostics)
-      { state with exitCode = 1 }
+      failed(state)
 
 
 /// A script test that uses a top-level `let` or calls a function below the first one, as a
@@ -681,12 +681,12 @@ let belowLetText(b: LanguageTools.ScriptTests.BelowLet): String =
       | None -> ""
 
     $"error[SCRIPT-TEST-USES-LET] at {at}: `{b.test}` {calls}uses the top-level `let {b.letName}` on line {letLine}.\n"
-    + View.hintMarker
+    + Message.hintMarker
     + $"make it a `val` if it's a constant{passTo}"
   else
     let fn = Stdlib.String.join(b.calls, "")
     $"error[SCRIPT-TEST-BELOW-LET] at {at}: `{b.test}` calls `{fn}`, which is defined below the top-level `let {b.letName}` on line {letLine}.\n"
-    + View.hintMarker
+    + Message.hintMarker
     + $"move `{fn}` above line {letLine}"
 
 
@@ -726,19 +726,21 @@ let runScriptTestsIn(
       Stdlib.Option.isSome(Rename.referenceAt(branchId, location)))
 
   if Stdlib.Bool.not(Stdlib.List.isEmpty(taken)) then
-    printErr($"`{scriptModule}` already holds names on this branch; a script's tests run under it")
-    { state with exitCode = 1 }
+    printError(
+      $"`{scriptModule}` already holds names on this branch; a script's tests run under it")
+
+    failed(state)
   else if
     Errors.reportUnresolvedNames(branchId, [ scriptModule ], "no test ran", unresolvedNames)
   then
-    { state with exitCode = 1 }
+    failed(state)
   else
     let draftBefore = SCM.PackageOps.draftEntriesFor(branchId) |> Stdlib.List.map(fun e -> e.id)
     let result =
       match SCM.PackageOps.addAuthored(branchId, ops) with
       | Error(message) ->
-        printErr($"Couldn't save the script's declarations to run its tests: {message}")
-        { state with exitCode = 1 }
+        printError($"Couldn't save the script's declarations to run its tests: {message}")
+        failed(state)
       | Ok(_) ->
         let options = { options with force = true, filters = [ scriptModule ] }
         LanguageTools.PackageManager.Test.withStoreSnapshot(
@@ -1148,7 +1150,7 @@ let runTestsInRun(
       |> Stdlib.Json.checkedSerialize<RunJson>
       |> printJson
     else if total == 0 then
-      printErr("No package tests matched.")
+      printError("No package tests matched.")
       true
     else
       if Stdlib.Bool.not(options.brief) then
@@ -1166,7 +1168,7 @@ let runTestsInRun(
       true
 
   if Stdlib.Bool.not(printed) || counts.failed > 0 || total == 0 then
-    { state with exitCode = 1 }
+    failed(state)
   else
     state
 
@@ -1319,9 +1321,9 @@ let countTests(state: AppState, args: List<String>): AppState =
     | _ -> (None, args)
 
   let badArgs(message: String): AppState =
-    printErr(message)
+    printError(message)
     Stderr.usage(usage)
-    { state with exitCode = 1 }
+    failed(state)
 
   match rest with
   | [_, _, ...] -> badArgs("test count takes at most one module")
@@ -1345,21 +1347,21 @@ let countTests(state: AppState, args: List<String>): AppState =
     match forItem with
     | None ->
       if Stdlib.List.isEmpty(under) then
-        printErr($"No package tests under {place}.")
-        { state with exitCode = 1 }
+        printError($"No package tests under {place}.")
+        failed(state)
       else
         printCounts(place, prefix, under, groups)
         state
     | Some(item) ->
       match Deps.resolvePath(branchId, state.packageData.currentLocation, item) with
       | Error(message) ->
-        printErr(message)
-        { state with exitCode = 1 }
+        printError(message)
+        failed(state)
       | Ok((_, loc, name, kind)) ->
         match Deps.getTransitiveDependentsFor(branchId, [ (loc, kind) ]) with
         | Error(e) ->
-          printErr($"Couldn't read what uses {name}: {e}")
-          { state with exitCode = 1 }
+          printError($"Couldn't read what uses {name}: {e}")
+          failed(state)
         | Ok(dependents) ->
           let users =
             dependents

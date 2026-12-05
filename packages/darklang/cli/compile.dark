@@ -33,7 +33,7 @@ let memoryNote(): String =
 /// Before darkc builds its stdlib cache, ask; with nobody to ask, go ahead and say so.
 let confirmFirstCompile(verbosity: Int64): Bool =
   if Stdlib.Cli.UI.Prompt.canAsk() then
-    Stdlib.printError(
+    Stdlib.Cli.Stderr.write(
       $"The first compile prepares the compiler's stdlib: about a minute and 60 MB.{memoryNote()} Continue? [Y/n] ")
 
     match Stdlib.Cli.Stdin.checkedReadLine() with
@@ -102,14 +102,16 @@ let waitShowingProgress(
   : Result<Stdlib.Cli.Process.Output, Stdlib.Cli.Posix.Error> =
   match Stdlib.Exec.awaitWithin(1000, run) with
   | Some(result) ->
-    Stdlib.printError("\r\e[K")
+    Stdlib.Cli.Stderr.write("\r\e[K")
     result
   | None ->
     if Compiler.Darkc.stdlibPrepared() then
-      Stdlib.printError("\r\e[K")
+      Stdlib.Cli.Stderr.write("\r\e[K")
       Stdlib.Exec.await(run)
     else
-      Stdlib.printError($"\r{label}... {Stdlib.display(div(Telemetry.elapsedMs(started), 1000))} s")
+      Stdlib.Cli.Stderr.write(
+        $"\r{label}... {Stdlib.display(div(Telemetry.elapsedMs(started), 1000))} s")
+
       waitShowingProgress(run, label, started)
 
 
@@ -376,8 +378,8 @@ let sayAbout(kept: String, verbosity: Int64): Unit =
 
     // the executable says what made it when darkc could embed it; the store says so for every build
     match carried, Compiler.Builds.about(kept) with
-    | Some(note), _ -> Stdlib.printError(note)
-    | None, Some(about) -> Stdlib.printError(about)
+    | Some(note), _ -> Stdlib.Cli.Stderr.write(note)
+    | None, Some(about) -> Stdlib.Cli.Stderr.write(about)
     | None, None -> ()
   else
     ()
@@ -1297,11 +1299,11 @@ let execute(state: AppState, args: List<String>): AppState =
     if Stdlib.String.isEmpty(output.stderr) then
       ()
     else
-      Stdlib.printError(output.stderr)
+      Stdlib.Cli.Stderr.write(output.stderr)
 
     // a signal leaves darkc, or the program it ran, nothing to say
     if output.exitCode > 128 then
-      printErr(
+      printError(
         $"Stopped by signal {Stdlib.display(output.exitCode - 128)} (exit status {Stdlib.display(output.exitCode)}).")
     else
       ()
@@ -1310,16 +1312,18 @@ let execute(state: AppState, args: List<String>): AppState =
   | Error(message) ->
     match Stdlib.String.stripPrefix(message, "Usage: ") with
     | Some(_) ->
-      printErr("`dark compile` takes a function, `--run <expression>` or `--check <fn>...`.")
+      printError(
+        "`dark compile` takes a function, `--run <expression>` or `--check <fn>...`.")
+
       Stderr.usage(message)
     | None ->
       // a parse error already starts with the parser's `error[CODE]`, as `dark eval` shows it
       if Stdlib.String.startsWith(message, "error[") then
         Stdlib.printErrorLine(message)
       else
-        printErr(message)
+        printError(message)
 
-    { state with exitCode = 1 }
+    failed(state)
 
 
 let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =

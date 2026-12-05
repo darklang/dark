@@ -9,12 +9,12 @@ let execute(state: AppState, args: List<String>): AppState =
   | [location, ...definitionParts] ->
     match definitionAndDescription(definitionParts) with
     | Error(message) ->
-      printErr(message)
+      printError(message)
       failed(state)
     | Ok((inlineDefinition, description)) ->
       if Stdlib.String.isEmpty(inlineDefinition) then
         // No body provided - show error
-        [ View.formatError("Function body required")
+        [ Message.error("Function body required")
           ""
           "Pass the body inline, a file that holds it, or `-` to read from stdin:"
           "  fn <location> <parameters and body>"
@@ -31,7 +31,7 @@ let execute(state: AppState, args: List<String>): AppState =
 
         failed(state)
       else if docBeforeParams(inlineDefinition) then
-        printErr(
+        printError(
           "A `///` before the parameters would document the first parameter, not the function.")
 
         printHint(
@@ -76,7 +76,7 @@ let createFnInline(
   description: Option<String>)
   : AppState =
   let hint =
-    [ View.formatError("Expected exactly one function declaration")
+    [ Message.error("Expected exactly one function declaration")
       ""
       "Examples:"
       "  fn double(x: Int64): Int64 = (x * 2)"
@@ -92,7 +92,7 @@ let createFnInline(
       match declaration with
       | Function(writtenFn) when writtenFn.name.name != location.name ->
         let actual = writtenFn.name.name
-        printErr($"Function name `{actual}` does not match target `{location.name}`")
+        printError($"Function name `{actual}` does not match target `{location.name}`")
         printHint($"rename it to `let {location.name} ...`, or change the fn target.")
 
         // Nothing was saved: an agent's authoring loop branches on the exit.
@@ -133,7 +133,7 @@ let createFnInline(
 
               unresolvedBoundNames
               |> Stdlib.List.iter(fun name ->
-                printErr($"There is no trait called {name}.")
+                printError($"There is no trait called {name}.")
                 let alsoAType =
                   LanguageTools.ProgramTypes.ItemLocation.parse(name)
                   |> Stdlib.Option.andThen(fun l ->
@@ -141,9 +141,8 @@ let createFnInline(
                   |> Stdlib.Option.isSome
 
                 if alsoAType then
-                  Stdlib.printErrorLine(
-                    Stdlib.Cli.UI.Colors.hint(
-                      $"  {name} is a type. A bound names a trait: `'a: Display`, not `'a: SomeType`."))
+                  printNote(
+                    $"  {name} is a type. A bound names a trait: `'a: Display`, not `'a: SomeType`.")
                 else
                   printHint(
                     "`dark search <name> --trait` finds one; `dark trait` writes one; `docs traits` explains them.")

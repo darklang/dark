@@ -176,9 +176,11 @@ code, use a script.
 
 ## Write output
 
-Print results with @Stdlib.printLine, and everything else, such as usage,
-progress, and errors, with @Stdlib.printErrorLine. Results then go to stdout
-and the rest to stderr, so another command can read just the results:
+Print results with @Stdlib.printLine. Report problems with @printError,
+@printWarning and @printHint, which print `error: ...`,
+`warning: ...` and `  hint: ...`, and anything else, such as usage and
+progress, with @Stdlib.printErrorLine. Results then go to stdout and the rest
+to stderr, so another command can read just the results:
 
 ```bash
 dark run greet.dark Ada | next

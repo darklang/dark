@@ -907,11 +907,11 @@ let execute(state: AppState, args: List<String>): AppState =
     match Branch.resolveRef(branchRef) with
     | None -> failed(state)
     | Some(branchId) when SCM.Branch.isMain(branchId) ->
-      printErr("main has no parent to review against.")
+      printError("main has no parent to review against.")
       failed(state)
     | Some(branchId) -> answer(record(branchId, branchRef))
   | _ ->
-    printErr("`dark review` takes one branch.")
+    printError("`dark review` takes one branch.")
     Stderr.usage("review [<branch>] [--json]")
     failed(state)
 

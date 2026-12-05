@@ -99,7 +99,7 @@ let execute(state: AppState, args: List<String>): AppState =
   let branchId = state.currentBranchId
   match parsed.itemType, parsed.target with
   | _ when Stdlib.Bool.not(Stdlib.List.isEmpty(parsed.parseErrors)) ->
-    printErr(FlagParser.parseErrorsMessage(parsed.parseErrors))
+    printError(FlagParser.parseErrorsMessage(parsed.parseErrors))
     Stdlib.printErrorLine(help(state))
     failed(state)
   | None, _ ->
@@ -109,14 +109,14 @@ let execute(state: AppState, args: List<String>): AppState =
     match LanguageTools.ProgramTypes.ItemKind.fromString(first), target with
     | Some(kind), Some(name) -> deleteItem(state, first, kind, name, parsed)
     | Some(_), None ->
-      printErr($"Missing target after '{first}'.")
+      printError($"Missing target after '{first}'.")
       failed(state)
     | None, Some(second) when Stdlib.String.contains(first, ".") ->
-      printErr("`dark delete` takes one name at a time.")
+      printError("`dark delete` takes one name at a time.")
       printHint($"`dark delete {first}`, then `dark delete {second}`.")
       failed(state)
     | None, Some(_) ->
-      printErr($"'{first}' is not a valid item kind. See `dark help delete`.")
+      printError($"'{first}' is not a valid item kind. See `dark help delete`.")
       failed(state)
     | None, None ->
       let inferred =
@@ -133,7 +133,9 @@ let execute(state: AppState, args: List<String>): AppState =
           |> Stdlib.List.map(Stdlib.Tuple2.second)
           |> Stdlib.String.join("|")
 
-        printErr($"More than one item is named {first}. Use `dark delete <{kinds}> {first}`.")
+        printError(
+          $"More than one item is named {first}. Use `dark delete <{kinds}> {first}`.")
+
         failed(state)
 
 
@@ -149,12 +151,12 @@ let deleteItem(
   let currentLoc = state.packageData.currentLocation
   match Location.parseRelativeTo(currentLoc, target) with
   | Error(errMsg) ->
-    printErr($"Could not resolve {itemTypeStr} {target}: {errMsg}")
+    printError($"Could not resolve {itemTypeStr} {target}: {errMsg}")
     failed(state)
   | Ok(_) ->
     match Deprecate.resolveLocated(branchId, currentLoc, itemKind, target) with
     | None ->
-      printErr($"Could not resolve {itemTypeStr} {target}")
+      printError($"Could not resolve {itemTypeStr} {target}")
       failed(state)
     | Some((targetLoc, reference)) ->
       let sets = Query.loadDeprecationSets(branchId)
@@ -162,21 +164,21 @@ let deleteItem(
       let fresh = neverCommitted(branchId, targetLoc)
       if Stdlib.Bool.not(fresh) && Query.isDeprecatedAtLocation(sets, targetLoc, hash) then
         let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(targetLoc)
-        printErr($"{name} is already deprecated.")
+        printError($"{name} is already deprecated.")
         failed(state)
       else
         let dependents = liveDependents(targetLoc, itemKind, sets)
         let depCount = Stdlib.List.length(dependents)
         if depCount > 0 && Stdlib.Bool.not(parsed.ignoreDependents) then
-          printErr(
+          printError(
             $"""{Text.plural(depCount, "live dependent")} still {if depCount == 1 then "references" else "reference"} this item:""")
 
           dependents
           |> Stdlib.List.take(10)
-          |> Stdlib.List.iter(fun name -> Stderr.note($"  {name}"))
+          |> Stdlib.List.iter(fun name -> printNote($"  {name}"))
 
           if depCount > 10 then
-            Stderr.note($"  and {Stdlib.display(depCount - 10)} more")
+            printNote($"  and {Stdlib.display(depCount - 10)} more")
           else
             ()
 
@@ -220,11 +222,11 @@ let discardItem(
             names = [ name ]
             dryRun = dryRun })
     | Error(e) ->
-      printErr($"Delete failed: {e}")
+      printError($"Delete failed: {e}")
       failed(state)
   else if parsed.dryRun then
     Stdlib.printLine($"  Would discard {itemTypeStr} {name}: it was never committed.")
-    Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint("(dry-run, no op emitted)"))
+    printNote("(dry-run, no op emitted)")
     state
   else
     Discard.execute(state, if parsed.autoConfirm then [ target, "-y" ] else [ target ])
@@ -286,7 +288,7 @@ let moduleExists(branchId: Uuid, path: List<String>): Bool =
 let deleteModule(state: AppState, name: String, parsed: ParsedArgs): AppState =
   let branchId = state.currentBranchId
   let notFound = fun () ->
-    printErr($"No item or module named {name} was found.")
+    printError($"No item or module named {name} was found.")
     failed(state)
 
   match modulePath(state, name) with
@@ -311,12 +313,14 @@ let deleteModule(state: AppState, name: String, parsed: ParsedArgs): AppState =
 
       match pending with
       | [] ->
-        printErr($"All items in {shown} are already deprecated.")
+        printError($"All items in {shown} are already deprecated.")
         failed(state)
       | _ ->
         deleteModuleItems(state, shown, Stdlib.List.prepend(modules, owner), pending, sets, parsed)
   | Some([owner]) when moduleExists(branchId, [ owner ]) ->
-    printErr($"Won't delete all of {owner} at once; delete one module: delete {owner}.<module>")
+    printError(
+      $"Won't delete all of {owner} at once; delete one module: delete {owner}.<module>")
+
     failed(state)
   | _ -> notFound()
 
@@ -350,7 +354,7 @@ let deleteModuleItems(
   let total = Stdlib.List.length(items)
   let count = Text.plural(total, "item")
   if Stdlib.Bool.not(Stdlib.List.isEmpty(outside)) && Stdlib.Bool.not(parsed.ignoreDependents) then
-    printErr($"Used from outside {shown}: " + Stdlib.String.join(outside, ", "))
+    printError($"Used from outside {shown}: " + Stdlib.String.join(outside, ", "))
     printHint($"Pass {dependentsOverride(parsed)} to delete it anyway.")
     failed(state)
   else
@@ -391,7 +395,7 @@ let deleteModuleItems(
       if parsed.json then
         reportJson()
       else
-        Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint("(dry-run, no op emitted)"))
+        printNote("(dry-run, no op emitted)")
         state
     else if
       Prompt.confirmExplicit(
@@ -431,7 +435,7 @@ let deleteModuleItems(
 
         state
       | Error(e) ->
-        printErr($"Delete failed: {e}")
+        printError($"Delete failed: {e}")
         failed(state)
     else
       if Stdlib.Cli.UI.Prompt.canAsk() then

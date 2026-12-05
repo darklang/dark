@@ -276,22 +276,22 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
     let duplicateNames = duplicateDeclarationNames(declarations)
     if Stdlib.List.isEmpty(declarations) then
       if parseFailed then
-        printErr("Nothing was saved. No declarations could be recovered.")
+        printError("Nothing was saved. No declarations could be recovered.")
       else
-        printErr("Package source contains no declarations")
+        printError("Package source contains no declarations")
 
-      { state with exitCode = 1 }
+      failed(state)
     else if Stdlib.Bool.not(Stdlib.List.isEmpty(duplicateNames)) then
-      printErr("Package source contains duplicate declaration names:")
+      printError("Package source contains duplicate declaration names:")
       duplicateNames |> Stdlib.List.iter(fun name -> Stderr.line($"  - {name}"))
-      { state with exitCode = 1 }
+      failed(state)
     else
       match Location.moduleFrom(
               state.currentBranchId,
               state.packageData.currentLocation,
               modulePath) with
       | Error(message) ->
-        printErr($"Invalid module location: {message}")
+        printError($"Invalid module location: {message}")
         failed(state)
       | Ok(baseLocation) ->
         let basePm = LanguageTools.PackageManager.pm()
@@ -334,8 +334,8 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
           // Stabilize and store the module as one mutually recursive batch.
           match SCM.PackageOps.addAuthored(branchId, ops) with
           | Error(message) ->
-            printErr($"Not saved: {message}")
-            { state with exitCode = 1 }
+            printError($"Not saved: {message}")
+            failed(state)
           | Ok(authored) ->
             let report = authored.report
             let followed =
@@ -470,9 +470,12 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
                 Stdlib.printLine($"  effects of {names}: {summary}"))
 
             if parseFailed then
-              Stderr.note("  Fix and resend only the declarations that failed to parse.")
-              Stderr.note("  Use `import` for one or more declarations or `fn` for a function.")
-              Stderr.note("  Use `edit` only if the item already had a saved version.")
+              printNote("  Fix and resend only the declarations that failed to parse.")
+
+              printNote(
+                "  Use `import` for one or more declarations or `fn` for a function.")
+
+              printNote("  Use `edit` only if the item already had a saved version.")
             else
               ()
 
@@ -528,10 +531,9 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
                   |> Stdlib.List.map(fun((_, n)) -> n)
                   |> Stdlib.String.join(", ")
 
-              Stdlib.printErrorLine(
-                Stdlib.Cli.UI.Colors.hint(
-                  $"  still in {shown} from an earlier save: {names}\n"
-                  + $"  `delete {kind} {shown}.{name} --yes` takes one out"))
+              printNote(
+                $"  still in {shown} from an earlier save: {names}\n"
+                + $"  `delete {kind} {shown}.{name} --yes` takes one out")
 
             if Stdlib.List.isEmpty(missing) then
               if state.exitCode == 0 && bundled then
@@ -547,14 +549,11 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
 
               state
             else
-              printErr($"""not defined: {Stdlib.String.join(missing, ", ")}""")
-              Stdlib.printErrorLine(
-                Stdlib.Cli.UI.Colors.hint(
-                  "  the rest of the module was defined; fix these and run it again."))
-
+              printError($"""not defined: {Stdlib.String.join(missing, ", ")}""")
+              printNote("  the rest of the module was defined; fix these and run it again.")
               failed(state)
   | _ ->
-    if moduleCommand then printErr("Nothing was saved.") else ()
+    if moduleCommand then printError("Nothing was saved.") else ()
     failed(state)
 
 
@@ -568,7 +567,7 @@ let readAndSave(state: AppState, modulePath: String, sourcePath: String, mode: S
 
   match input with
   | Error(message) ->
-    printErr(message)
+    printError(message)
     failed(state)
   | Ok(source) -> save(state, modulePath, source, mode)
 

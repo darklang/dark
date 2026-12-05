@@ -125,7 +125,10 @@ let executeList(state: AppState, args: List<String>): AppState =
   let detected = SCM.Constraints.pending()
 
   // Before the findings: "no constraints" is a claim about what was checked.
-  let _ = detected.blocked |> Stdlib.List.iter(fun b -> printErr($"couldn't check everything: {b}"))
+  let _ =
+    detected.blocked
+    |> Stdlib.List.iter(fun b -> printError($"couldn't check everything: {b}"))
+
   match selectKind(detected.findings, args) with
   | [] ->
     // Says what was CHECKED, not just that nothing turned up, and short enough for a narrow terminal.
@@ -139,15 +142,10 @@ let executeList(state: AppState, args: List<String>): AppState =
     printOk(Text.plural(Stdlib.List.length(findings), "constraint"))
     findings |> Stdlib.List.iter(fun f -> Stdlib.printLine(line(f)))
     Stdlib.printErrorLine("")
+    printNote(
+      "  dark ack <id>... [--why ...]   leave for now (`dark ack --all` for every one)")
 
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.hint(
-        "  dark ack <id>... [--why ...]   leave for now (`dark ack --all` for every one)"))
-
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.hint(
-        "  dark constraints resolve <id>... [--as <how>]   fix it now, naming the fix"))
-
+    printNote("  dark constraints resolve <id>... [--as <how>]   fix it now, naming the fix")
     state
 
 
@@ -225,15 +223,18 @@ let onBranch(): Bool =
 
 let executeAck(state: AppState, args: List<String>): AppState =
   if onBranch() then
-    printErr("constraints are a property of the store, not of a branch -- switch to main to ack.")
-    Stderr.note(
+    printError(
+      "constraints are a property of the store, not of a branch -- switch to main to ack.")
+
+    printNote(
       "  detection runs over main's bindings, so there's nothing branch-local here to answer.")
 
     Cli.failed(state)
   else
     let (targets, missing) = selectTargets(args)
     let why = whyFrom(args)
-    missing |> Stdlib.List.iter(fun m -> printErr($"no constraint matching \"{m}\" -- skipped."))
+    missing
+    |> Stdlib.List.iter(fun m -> printError($"no constraint matching \"{m}\" -- skipped."))
 
     // A skipped id fails the command, once the rest of the batch has run.
     match targets with
@@ -249,12 +250,12 @@ let executeAck(state: AppState, args: List<String>): AppState =
             printOk($"acked #{f.id}  {SCM.Constraints.fqnOf(f.usage)}")
             false
           | Error(e) ->
-            printErr($"couldn't ack #{f.id}: {e}")
+            printError($"couldn't ack #{f.id}: {e}")
             true)
 
       // Both lines are about REFERENCES, which is what every finding here describes.
-      Stderr.note("  an ack comes back if that item later moves to some other old version.")
-      Stderr.note("  Keep the current reference if the older version is deliberate.")
+      printNote("  an ack comes back if that item later moves to some other old version.")
+      printNote("  Keep the current reference if the older version is deliberate.")
       exitWith(state, Stdlib.List.isEmpty(missing) && Stdlib.List.isEmpty(failed))
 
 
@@ -341,16 +342,17 @@ let resolutionFor(
 /// while the finding it answers stays open on main.
 let executeResolve(state: AppState, args: List<String>): AppState =
   if onBranch() then
-    printErr(
+    printError(
       "constraints are a property of the store, not of a branch -- switch to main to resolve.")
 
-    Stderr.note(
+    printNote(
       "  detection runs over main's bindings, so there's nothing branch-local here to answer.")
 
     failed(state)
   else
     let (targets, missing) = selectTargets(args)
-    missing |> Stdlib.List.iter(fun m -> printErr($"no constraint matching \"{m}\" -- skipped."))
+    missing
+    |> Stdlib.List.iter(fun m -> printError($"no constraint matching \"{m}\" -- skipped."))
 
     // A skipped id fails the command, once the rest of the batch has run.
     match targets with
@@ -360,7 +362,7 @@ let executeResolve(state: AppState, args: List<String>): AppState =
     | _ ->
       match resolutionFor(targets, args) with
       | Error(e) ->
-        printErr(e)
+        printError(e)
         printHint("`dark ack <id>...` leaves them for now, which needs no choice.")
         failed(state)
       | Ok(resolution) ->
@@ -376,7 +378,7 @@ let executeResolve(state: AppState, args: List<String>): AppState =
                       [ using ],
                       current) with
               | Error(e) ->
-                printErr($"#{f.id}: {e}")
+                printError($"#{f.id}: {e}")
                 false
               | Ok(_) ->
                 printOk($"resolved #{f.id} as \"{resolution}\"  {SCM.Constraints.fqnOf(f.usage)}")
@@ -424,7 +426,7 @@ let help(_state: AppState): String =
 let executeAckCmd(state: AppState, args: List<String>): AppState =
   match args with
   | [] ->
-    printErr("which findings? `dark ack <id>...`, or `dark ack --all`.")
+    printError("which findings? `dark ack <id>...`, or `dark ack --all`.")
     printHint("`dark constraints` lists them.")
     failed(state)
   | _ -> executeAck(state, args)
@@ -450,15 +452,15 @@ let execute(state: AppState, args: List<String>): AppState =
   | ["ack", ...rest] -> executeAck(state, rest)
   | _ ->
     if Stdlib.Bool.not(listingUnderstands(args)) then
-      printErr($"`dark constraints` doesn't take \"{Stdlib.String.join(args, " ")}\".")
-      Stderr.note(
+      printError($"`dark constraints` doesn't take \"{Stdlib.String.join(args, " ")}\".")
+      printNote(
         "  dark constraints [--kind <kind>] [--json]   list; `resolve` and `ack` take ids")
 
       failed(state)
     else
       match kindArgChecked(args) with
       | Error(why) ->
-        printErr(why)
+        printError(why)
         failed(state)
       | Ok(_) ->
         if Stdlib.List.contains(args, "--json") then

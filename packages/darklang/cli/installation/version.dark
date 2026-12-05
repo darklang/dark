@@ -6,7 +6,7 @@ let execute(state: AppState, args: List<String>): AppState =
   let unknown = args |> Stdlib.List.filter(fun a -> a != "--local")
   match unknown with
   | [bad, ...] ->
-    printErr($"version: unknown option `{bad}`")
+    printError($"version: unknown option `{bad}`")
     Stdlib.printErrorLine(help(state))
     failed(state)
   | [] ->

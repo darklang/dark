@@ -96,7 +96,8 @@ let displayTableOfContents(): Unit =
       Stdlib.printLine("")
     | None -> ())
 
-  printHint("`dark tree <path>` explores one package; `dark tree --depth=N` goes deeper (max 10)")
+  printHint(
+    "`dark tree <path>` explores one package; `dark tree --depth=N` goes deeper (max 10)")
 
 
 let execute(state: AppState, args: List<String>): AppState =
@@ -132,7 +133,7 @@ let execute(state: AppState, args: List<String>): AppState =
 
     match depth with
     | None ->
-      printErr("--depth takes a number from 1 to 10.")
+      printError("--depth takes a number from 1 to 10.")
       failed(state)
     | Some(maxDepth) ->
       let branchId = state.currentBranchId
@@ -149,7 +150,7 @@ let execute(state: AppState, args: List<String>): AppState =
 
       match startLocation with
       | Error(e) ->
-        printErr($"Cannot show a tree: {e}")
+        printError($"Cannot show a tree: {e}")
         failed(state)
       | Ok(startLocation) ->
         // Load deprecation sets once for the whole tree render.

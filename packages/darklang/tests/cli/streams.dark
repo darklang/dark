@@ -51,7 +51,7 @@ test logLinesAndHintsGoToStderr = Instance.withInstance(fun i ->
   Stdlib.Test.all(
     [ Instance.exitedWith(logCode, 0, "the eval succeeded")
       same(logOut, "7", "stdout is the value alone")
-      Instance.says(logErr, "[WARN] careful", "the log line is on stderr")
+      Instance.says(logErr, "warning: careful", "the log line is on stderr")
       Instance.exitedWith(searchCode, 0, "the search answered")
       Instance.says(searchOut, "map", "stdout has the results")
       Instance.doesNotSay(

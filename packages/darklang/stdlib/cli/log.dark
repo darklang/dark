@@ -1,27 +1,27 @@
 /// Every level writes to stderr: a log line is never the answer, so `dark run x.dark | next` carries
-/// only what the program printed with `Stdlib.printLine`.
+/// only what the program printed with `Stdlib.printLine`. The lines look like the CLI's own.
 module Darklang.Stdlib.Cli.Log
 
-/// Log an info message (green prefix)
+/// A plain line.
 let info(msg: String): Unit =
-  printErrorLine($"{UI.Colors.greenText("[INFO]")} {msg}")
+  printErrorLine(msg)
 
 
-/// Log a warning message (yellow prefix)
+/// `warning: <msg>`, as <fn printWarning>.
 let warn(msg: String): Unit =
-  printErrorLine($"{UI.Colors.yellowText("[WARN]")} {msg}")
+  printWarning(msg)
 
 
-/// Log an error message (red prefix)
+/// `error: <msg>`, as <fn printError>.
 let error(msg: String): Unit =
-  printErrorLine($"{UI.Colors.redText("[ERROR]")} {msg}")
+  printError(msg)
 
 
-/// Log a debug message (gray prefix)
+/// `DEBUG: <msg>`, the way <fn Stdlib.debug> writes.
 let debug(msg: String): Unit =
-  printErrorLine($"{UI.Colors.grayText("[DEBUG]")} {msg}")
+  printErrorLine($"DEBUG: {msg}")
 
 
-/// Log a success message (green prefix with checkmark)
+/// A line in the success colour.
 let success(msg: String): Unit =
-  printErrorLine($"{UI.Colors.greenText("[OK]")} {msg}")
+  printErrorLine(UI.Colors.success(msg))

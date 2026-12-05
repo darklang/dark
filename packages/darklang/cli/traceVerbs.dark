@@ -376,7 +376,7 @@ let callJson(branchId: Uuid, call: Darklang.Tracing.FnCall): CallJson =
 let printInspectJson(branchId: Uuid, prefix: String): Bool =
   match find(prefix) with
   | Error(e) ->
-    printErr(e)
+    printError(e)
     false
   | Ok(trace) ->
     let all =
@@ -446,7 +446,7 @@ let executeScriptOrEval(
     | Ok(None) -> state
     | Error(message) ->
       Stdlib.printErrorLine(message)
-      { state with exitCode = 1 }
+      failed(state)
   | Script(filename, source, args, options) ->
     let traceId = resumes |> Stdlib.Option.withDefault(Stdlib.Uuid.generate())
     Run.runScript(state, filename, source, args, options, Run.Approval.Skip, traceId)
@@ -455,21 +455,21 @@ let executeScriptOrEval(
 let resume(state: AppState, prefix: String): AppState =
   match find(prefix) with
   | Error(e) ->
-    printErr(e)
-    { state with exitCode = 1 }
+    printError(e)
+    failed(state)
   | Ok(e) ->
     match e.scriptOrEvalInput with
     | None ->
       if e.servedRequest then
-        printErr(
+        printError(
           $"{Text.shortIdText(e.id)} was a served request ({e.entry}); resume only re-runs eval and scripts.")
 
         printHint($"`dark traces show <fn> {Text.shortIdText(e.id)}` shows what it did.")
       else
-        printErr(
+        printError(
           $"{Text.shortIdText(e.id)} has no complete CLI invocation to resume; inspect its log or run the code again.")
 
-      { state with exitCode = 1 }
+      failed(state)
     | Some(input) ->
       Stdlib.printErrorLine(
         $"resuming {Text.shortIdText(e.id)}: {Text.oneLine(Tracing.Format.inputText(e))}")
@@ -491,7 +491,7 @@ let resume(state: AppState, prefix: String): AppState =
 let fork(prefix: String, at: Option<Int64>): Bool =
   match find(prefix) with
   | Error(e) ->
-    printErr(e)
+    printError(e)
     false
   | Ok(e) ->
     match Tracing.Store.fork(e.id, at) with
@@ -500,7 +500,7 @@ let fork(prefix: String, at: Option<Int64>): Bool =
       printHint($"resume it with: dark traces resume {Text.shortIdText(child)}")
       true
     | Error(msg) ->
-      printErr(msg)
+      printError(msg)
       false
 
 
@@ -515,7 +515,7 @@ type Pinning =
 let pin(prefix: String, pinning: Pinning): Bool =
   match find(prefix) with
   | Error(e) ->
-    printErr(e)
+    printError(e)
     false
   | Ok(e) ->
     if Tracing.Store.setPinned(e.id, pinning == Pinning.Pin) then
@@ -526,7 +526,7 @@ let pin(prefix: String, pinning: Pinning): Bool =
 
       true
     else
-      printErr($"{Text.shortIdText(e.id)} is gone: it was deleted while this command ran")
+      printError($"{Text.shortIdText(e.id)} is gone: it was deleted while this command ran")
       false
 
 
@@ -669,7 +669,7 @@ let showCodeJson(
 
   match chosen with
   | Error(e) ->
-    printErr(e)
+    printError(e)
     false
   | Ok(trace) ->
     // Resolved before anything is replayed, and REFUSED when it does not resolve: the point of
@@ -680,9 +680,9 @@ let showCodeJson(
     | None ->
       // Same two cases the page tells apart: never existed, or ran and has since gone.
       match Tracing.Store.wentThrough(fnName, "", 1) with
-      | [] -> printErr($"no function named {fnName} on this branch")
+      | [] -> printError($"no function named {fnName} on this branch")
       | _ ->
-        printErr(
+        printError(
           $"{fnName} ran, but its code is no longer in this store; `dark traces inspect` still has what it did")
 
       false
@@ -1175,16 +1175,18 @@ let showCode(
     // the name in the index is the only evidence left that this ever ran.
     match Tracing.Store.wentThrough(fnName, "", 1) with
     | [] ->
-      printErr($"no function named {fnName} on this branch")
-      { state with exitCode = 1 }
+      printError($"no function named {fnName} on this branch")
+      failed(state)
     | _ ->
-      printErr($"{fnName} ran, but its code is no longer in this store")
+      printError($"{fnName} ran, but its code is no longer in this store")
       Stdlib.printErrorLine(
         Stdlib.Cli.UI.Colors.dimText(
           "  a build re-authors the store from the .dark files, so anything authored by hand goes"))
 
-      printHint("its runs are still kept: dark traces calls <fn>, then dark traces inspect <id>")
-      { state with exitCode = 1 }
+      printHint(
+        "its runs are still kept: dark traces calls <fn>, then dark traces inspect <id>")
+
+      failed(state)
   else
     let chosen =
       match tracePrefix with
@@ -1192,7 +1194,7 @@ let showCode(
         match find(prefix) with
         | Ok(r) -> Some(r)
         | Error(e) ->
-          printErr(e)
+          printError(e)
           None
       | None ->
         match Tracing.Store.wentThroughNamed(branchId, fnName, 1) with
@@ -1212,20 +1214,22 @@ let showCode(
     // which is an empty answer. Both leave nothing to print, and only the first is a failure.
     | None ->
       match tracePrefix with
-      | Some(_) -> { state with exitCode = 1 }
+      | Some(_) -> failed(state)
       | None -> state
     | Some(trace) ->
       // The function is looked up BEFORE the trace is replayed: a replay is the whole cost of this
       // command, and a typo should not pay it.
       match found with
       | None ->
-        printErr($"no function named {fnName} on this branch")
-        { state with exitCode = 1 }
+        printError($"no function named {fnName} on this branch")
+        failed(state)
       | Some(hash) ->
         match LanguageTools.PackageManager.Function.get(hash) with
         | None ->
-          printErr($"{fnName} resolves to a version this store cannot load; the store is damaged")
-          { state with exitCode = 1 }
+          printError(
+            $"{fnName} resolves to a version this store cannot load; the store is damaged")
+
+          failed(state)
         | Some(fn) ->
           // One call: it loads the trace's log, replays the trace with every effect answered from it
           // and none performed, and hands back what every expression evaluated to, plus the frames
@@ -1277,7 +1281,7 @@ let showCode(
 
           let state =
             match problem with
-            | Some(_) when unfinished(trace.id) == None -> { state with exitCode = 1 }
+            | Some(_) when unfinished(trace.id) == None -> failed(state)
             | _ -> state
 
           // WHICH ITERATION OF EACH LOOP YOU ARE LOOKING AT: `--iteration map:2,fold:2`.
@@ -1322,18 +1326,18 @@ let showCode(
               |> Stdlib.List.head
               |> Stdlib.Option.withDefault(bad)
 
-            printErr($"no loop named `{badName}` here")
+            printError($"no loop named `{badName}` here")
             if names == "" then
               Stdlib.printErrorLine(
                 Stdlib.Cli.UI.Colors.dimText("  this function has no loops in this trace"))
             else
               Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText($"  its loops are: {names}"))
 
-            { state with exitCode = 1 }
+            failed(state)
           | _, [loop, ...] ->
             let n = Stdlib.display(Stdlib.List.length(loop.iterations))
-            printErr($"`{loop.name}` ran {n} times, so that iteration does not exist")
-            { state with exitCode = 1 }
+            printError($"`{loop.name}` ran {n} times, so that iteration does not exist")
+            failed(state)
           | _ ->
             let flat =
               collected

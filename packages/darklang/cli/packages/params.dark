@@ -122,7 +122,7 @@ let execute(state: AppState, args: List<String>): AppState =
 
     match planned with
     | Error(e) ->
-      printErr($"can't change the parameters: {e}.")
+      printError($"can't change the parameters: {e}.")
       { state with exitCode = 1 }
     | Ok((loc, fn, plan, parameters)) ->
       let oldCount = Stdlib.List.length(fn.parameters)
@@ -156,7 +156,7 @@ let execute(state: AppState, args: List<String>): AppState =
 
       match saved with
       | Error(e) ->
-        printErr($"couldn't change the parameters of {fnName}: {e}")
+        printError($"couldn't change the parameters of {fnName}: {e}")
         { state with exitCode = 1 }
       | Ok(followers) ->
         let ctx =
@@ -172,7 +172,7 @@ let execute(state: AppState, args: List<String>): AppState =
         Rename.reportFollowers(branchId, $"{fnName} now takes ({shown}).", followers)
         state
   | _ ->
-    printErr("`dark params` takes a function and its new parameters.")
+    printError("`dark params` takes a function and its new parameters.")
     Stderr.usage("params <fn> <param>...")
     { state with exitCode = 1 }
 

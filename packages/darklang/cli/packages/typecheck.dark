@@ -295,15 +295,15 @@ let jsonReport(
 let execute(state: AppState, args: List<String>): AppState =
   let parsed = parseArgs(args)
   if Stdlib.Bool.not(Stdlib.List.isEmpty(parsed.parseErrors)) then
-    printErr(FlagParser.parseErrorsMessage(parsed.parseErrors))
+    printError(FlagParser.parseErrorsMessage(parsed.parseErrors))
     Stderr.usage(usage)
     failed(state)
   else if Stdlib.List.length(parsed.positionals) > 1 then
-    printErr("typecheck takes at most one module or name to scope the audit to")
+    printError("typecheck takes at most one module or name to scope the audit to")
     Stderr.usage(usage)
     failed(state)
   else if parsed.conflictingFilters then
-    printErr("--all cannot be combined with --failed or --incomplete")
+    printError("--all cannot be combined with --failed or --incomplete")
     Stderr.usage(usage)
     failed(state)
   else
@@ -329,7 +329,7 @@ let execute(state: AppState, args: List<String>): AppState =
     let total = Stdlib.List.length(report.items)
 
     // An audit that found failures says so in its exit code, so a script or a gate can tell.
-    let finished = if totals.failedCount > 0 then { state with exitCode = 1 } else state
+    let finished = if totals.failedCount > 0 then failed(state) else state
 
     // Incomplete with no items is the checker failing over the whole batch, not a branch with
     // nothing in it (that comes back Checked), so it must not report the branch as type-checked.
@@ -337,17 +337,17 @@ let execute(state: AppState, args: List<String>): AppState =
       report.verdict == LanguageTools.AtRestTypeChecker.Verdict.Incomplete
       && Stdlib.List.isEmpty(report.items)
     then
-      printErr("The type audit could not run, so nothing was checked:")
+      printError("The type audit could not run, so nothing was checked:")
       Stderr.lines(AtRestCheck.issueLines(state.currentBranchId, report.warnings))
-      { state with exitCode = 1 }
+      failed(state)
     // A module with nothing in it is not on this branch: modules exist only through what they hold.
     // Answering "checked 0" about a typo read as a clean audit.
     else if
       Stdlib.Bool.not(Stdlib.List.isEmpty(parsed.positionals)) && Stdlib.List.isEmpty(report.items)
     then
       let name = Stdlib.String.join(parsed.positionals, "")
-      printErr($"no module named {name} on this branch")
-      { state with exitCode = 1 }
+      printError($"no module named {name} on this branch")
+      failed(state)
     else if parsed.asJson then
       Stdlib.printLine(
         jsonReport(state.currentBranchId, scope, parsed.outputFilter, report, totals, total))

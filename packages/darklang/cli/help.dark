@@ -18,7 +18,7 @@ let execute(state: AppState, args: List<String>): AppState =
       match Registry.findCommand(state.allCommandsCache, commandName) with
       | Ok(_) -> Registry.executeCommandHelp(commandName, state)
       | Error(near) ->
-        printErr($"No command called `{commandName}`.{Accepts.nearHint(near)}")
+        printError($"No command called `{commandName}`.{Accepts.nearHint(near)}")
         printHint("`dark help` lists them.")
         failed(state)
 
