@@ -760,6 +760,19 @@ let printTraceHint(branchId: Uuid, location: PackageLocation): Unit =
   printTraceHintWith(branchId, location, "")
 
 
+/// A fn's cost in the newest `dark profile` that measured it. Silent when none did.
+let printProfileCost(location: PackageLocation): Unit =
+  match location with
+  | Function(loc) ->
+    let name = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)
+    match Profile.lastCostLine(name) with
+    | Some(line) ->
+      Stdlib.printErrorLine("")
+      Stderr.note(line)
+    | None -> ()
+  | _ -> ()
+
+
 /// View one item: <param pathArg>, or the current location when there is none. <param failure>
 /// goes before the line that says it is not there.
 let viewOne(
@@ -797,7 +810,8 @@ let viewOne(
         { state with exitCode = 1 }
     | Source ->
       viewEntity(branchId, location, Tests.showIf(includeTests))
-      // Show the trace hint only for the human-readable source view.
+      // Show the trace hint and the cost only for the human-readable source view.
+      printProfileCost(location)
       printTraceHint(branchId, location)
       state
     | _ ->
