@@ -3920,6 +3920,15 @@ let private implAccess
   | FQFnName.FromTypeParam _
   | FQFnName.Unknown -> Permissions.Access.forCallersCode access
 
+/// The symbol table a callable runs under: the one it captured over the calling frame's.
+let inline private withCaptured
+  (frameTst : TypeSymbolTable)
+  (captured : TypeSymbolTable)
+  : TypeSymbolTable =
+  if TST.isEmpty captured then frameTst
+  elif TST.isEmpty frameTst then captured
+  else TST.mergeFavoringRight frameTst captured
+
 
 /// Whether a cached execution point says the lambda was written where this one was.
 /// It always does, unless one of them was loaded from storage and doesn't know.
@@ -4001,13 +4010,7 @@ let inline private pushLambdaFrame
   // Hoisted out of the record expression so each piece can be bracketed separately: as one
   // expression, `lambda.frame` reports a single total with no way to attribute it.
   let lambdaTstAlloc = allocNow vm
-  let lambdaTst =
-    if TST.isEmpty appLambda.typeSymbolTable then
-      currentFrame.typeSymbolTable
-    else if TST.isEmpty currentFrame.typeSymbolTable then
-      appLambda.typeSymbolTable
-    else
-      TST.mergeFavoringRight currentFrame.typeSymbolTable appLambda.typeSymbolTable
+  let lambdaTst = withCaptured currentFrame.typeSymbolTable appLambda.typeSymbolTable
   recordStage vm ApplyStage.LambdaTst lambdaTstAlloc
 
   let lambdaEpAlloc = allocNow vm
@@ -4118,6 +4121,19 @@ let private packageFn
   | Some fn -> fn
   | None -> RTE.FnNotFound(FQFnName.Package pkg) |> raiseRTE
 
+/// The builtin `b`, or the runtime error that there is none.
+let private builtinFn
+  (exeState : ExecutionState)
+  (b : FQFnName.Builtin)
+  : BuiltInFn =
+  // `TryGetValue` rather than `Map.find`, which allocates a `Some` on every hit. F#'s Map
+  // implements IDictionary, so the byref overload is available here too.
+  let mutable found = Unchecked.defaultof<BuiltInFn>
+  if exeState.fns.builtIn.TryGetValue(b, &found) then
+    found
+  else
+    RTE.FnNotFound(FQFnName.Builtin b) |> raiseRTE
+
 /// Start a builtin's apply request (`requestApply`): push the callable's frame from `caller`,
 /// with the request's `next` to receive its result and `finish` for the chain's end, and answer
 /// as the `Apply` instruction would. A builtin or
@@ -4208,11 +4224,7 @@ let rec private beginRequest
         pushFrame vm frame
       ApplyDone
   | AppNamedFn named ->
-    let tst =
-      if TST.isEmpty named.typeSymbolTable then
-        caller.typeSymbolTable
-      else
-        TST.mergeFavoringRight caller.typeSymbolTable named.typeSymbolTable
+    let tst = withCaptured caller.typeSymbolTable named.typeSymbolTable
     let access =
       match named.access with
       | Some captured -> applying |> Permissions.Access.constrainBy captured
@@ -4258,11 +4270,9 @@ let rec private beginRequest
         inPlace = false }
     match named.name with
     | FQFnName.Builtin builtin ->
-      let mutable found = Unchecked.defaultof<BuiltInFn>
-      if not (exeState.fns.builtIn.TryGetValue(builtin, &found)) then
-        RTE.FnNotFound(FQFnName.Builtin builtin) |> raiseRTE
+      let fn = builtinFn exeState builtin
       vm.activeAccess <- access
-      let call = callBuiltin exeState vm caller ctx found
+      let call = callBuiltin exeState vm caller ctx fn
       // The callee may itself have asked for an apply; `drive` sees that first.
       drive
         exeState
@@ -4396,10 +4406,7 @@ let private refillLambdaForTailCall
   (access : Permissions.Access)
   : unit =
   // What `pushLambdaFrame` would give the new frame, with this one as its caller.
-  let tst =
-    if TST.isEmpty appLambda.typeSymbolTable then frame.typeSymbolTable
-    else if TST.isEmpty frame.typeSymbolTable then appLambda.typeSymbolTable
-    else TST.mergeFavoringRight frame.typeSymbolTable appLambda.typeSymbolTable
+  let tst = withCaptured frame.typeSymbolTable appLambda.typeSymbolTable
   // Out first, as in `refillForTailCall`: the arguments are in the registers about to be cleared.
   let args = ArgSeq.toArrayFor frame allArgs
   if exeState.tracing.collectFrames then
@@ -4505,18 +4512,16 @@ let private landPackage
     ApplyDone
 
 
-/// `Apply` of a trait method whose implementation the save recorded.
-let private applyRecordedImpl
+/// Call the fn a trait method's impl names, exactly as a direct call would: that fn is what runs
+/// and what traces record.
+let private callImpl
   (exeState : ExecutionState)
   (vm : VMState)
   (currentFrame : CallFrame)
-  (registers : Dval array)
-  (putResultIn : Register)
-  (applicable : ApplicableNamedFn)
   (ctx : ApplyContext)
   (tm : FQFnName.TraitMethod)
-  : ApplyOutcome =
-  let implFn = (recordedImpl currentFrame tm).Value
+  (implFn : FQFnName.Package)
+  : PackageOutcome =
   let implCtx =
     { ctx with
         // The type args named the TRAIT's params (the self type first); the impl fn
@@ -4524,10 +4529,22 @@ let private applyRecordedImpl
         typeArgs = []
         access = implAccess tm ctx.access
         applicable =
-          { applicable with name = FQFnName.Package implFn; typeArgs = [] } }
-  let call : PackageOutcome =
-    callPackage exeState vm currentFrame implCtx (packageFn exeState implFn)
-  landPackage vm registers putResultIn call
+          { ctx.applicable with name = FQFnName.Package implFn; typeArgs = [] } }
+  callPackage exeState vm currentFrame implCtx (packageFn exeState implFn)
+
+
+/// `Apply` of a trait method whose implementation the save recorded.
+let private applyRecordedImpl
+  (exeState : ExecutionState)
+  (vm : VMState)
+  (currentFrame : CallFrame)
+  (registers : Dval array)
+  (putResultIn : Register)
+  (ctx : ApplyContext)
+  (tm : FQFnName.TraitMethod)
+  : ApplyOutcome =
+  callImpl exeState vm currentFrame ctx tm (recordedImpl currentFrame tm).Value
+  |> landPackage vm registers putResultIn
 
 
 /// `Apply` of a trait method dispatched at run time.
@@ -4546,9 +4563,6 @@ let private applyTraitMethod
   : ApplyOutcome =
   let traitHash = tm.trait_
   let methodName = tm.method_
-  // Pick the impl, then call its fn exactly as a direct call would: that fn is what
-  // runs and what traces record.
-  //
   // A mixed-type operator says so up front ("Cannot perform numeric operation on
   // Int64 and Float64") rather than dispatching on the left operand and failing inside
   // the impl's parameter check. Matching builtin numeric pairs never reach here, so
@@ -4623,41 +4637,23 @@ let private applyTraitMethod
     vm.stats.traitDispatchCount <- vm.stats.traitDispatchCount + 1L
     if remembered.IsNone then
       vm.stats.traitDispatchMissCount <- vm.stats.traitDispatchMissCount + 1L
-  let call : PackageOutcome =
+  let implFn =
     match remembered with
-    | ValueSome implFn ->
-      let implCtx =
-        { ctx with
-            // The type args named the TRAIT's params (the self type first); the impl fn
-            // has its own, inferred from the arguments.
-            typeArgs = []
-            access = implAccess tm ctx.access
-            applicable =
-              { applicable with name = FQFnName.Package implFn; typeArgs = [] } }
-      callPackage exeState vm currentFrame implCtx (packageFn exeState implFn)
+    | ValueSome implFn -> implFn
     | ValueNone ->
       let allArgs =
         applicable.argsSoFar
         @ (newArgRegs |> NEList.toList |> List.map (fun r -> registers[r]))
-      let implFn =
-        resolveTraitMethod
-          exeState
-          currentFrame
-          traitHash
-          methodName
-          typeArgs
-          tst
-          allArgs
-      let implCtx =
-        { ctx with
-            // The type args named the TRAIT's params (the self type first); the
-            // impl fn has its own, inferred from the arguments.
-            typeArgs = []
-            access = implAccess tm ctx.access
-            applicable =
-              { applicable with name = FQFnName.Package implFn; typeArgs = [] } }
-      callPackage exeState vm currentFrame implCtx (packageFn exeState implFn)
-  landPackage vm registers putResultIn call
+      resolveTraitMethod
+        exeState
+        currentFrame
+        traitHash
+        methodName
+        typeArgs
+        tst
+        allArgs
+  callImpl exeState vm currentFrame ctx tm implFn
+  |> landPackage vm registers putResultIn
 
 
 /// `Apply` of a builtin.
@@ -4673,49 +4669,43 @@ let private applyBuiltin
   : ApplyOutcome =
   let biTotalAlloc = allocNow vm
   let biLookupAlloc = allocNow vm
-  // `TryGetValue` rather than `Map.find`, which allocates a `Some` on every hit. F#'s Map
-  // implements IDictionary, so the byref overload is available here too.
-  let mutable found = Unchecked.defaultof<BuiltInFn>
-  if not (exeState.fns.builtIn.TryGetValue(builtin, &found)) then
-    RTE.FnNotFound(FQFnName.Builtin builtin) |> raiseRTE
-  else
-    let fn = found
-    recordStage vm ApplyStage.BiFnLookup biLookupAlloc
-    // Builtins push no frame; their permission checks read this instead.
-    vm.activeAccess <- access
-    let call = callBuiltin exeState vm currentFrame ctx fn
-    let outcome =
-      if requested vm then
-        // The builtin asked for a callable to be applied: its frame goes on this stack, and
-        // the builtin's real result comes through the continuation.
-        beginRequest
-          exeState
-          vm
-          currentFrame
-          putResultIn
-          (currentFrame.programCounter + 1)
-          (takeFinish vm)
-          false
-      else
-        match call with
-        | Pending.Wait t ->
-          // A read that has to wait becomes a promise and the frame runs on; anything else
-          // parks the process here, in program order.
-          // A permission question must stop this process before later effects.
-          // Interactive runs await reads; unattended runs keep concurrent reads.
-          if exeState.requestPermission.IsNone && contextReadsOnly fn ctx then
-            match Promises.tryMake vm currentFrame (FQFnName.Builtin fn.name) t with
-            | ValueSome promise ->
-              Registers.set registers putResultIn promise
-              ApplyDone
-            | ValueNone -> AwaitBuiltin(t, putResultIn)
-          else
-            AwaitBuiltin(t, putResultIn)
-        | dv ->
-          Registers.set registers putResultIn dv
-          ApplyDone
-    recordStage vm ApplyStage.BiTotal biTotalAlloc
-    outcome
+  let fn = builtinFn exeState builtin
+  recordStage vm ApplyStage.BiFnLookup biLookupAlloc
+  // Builtins push no frame; their permission checks read this instead.
+  vm.activeAccess <- access
+  let call = callBuiltin exeState vm currentFrame ctx fn
+  let outcome =
+    if requested vm then
+      // The builtin asked for a callable to be applied: its frame goes on this stack, and
+      // the builtin's real result comes through the continuation.
+      beginRequest
+        exeState
+        vm
+        currentFrame
+        putResultIn
+        (currentFrame.programCounter + 1)
+        (takeFinish vm)
+        false
+    else
+      match call with
+      | Pending.Wait t ->
+        // A read that has to wait becomes a promise and the frame runs on; anything else
+        // parks the process here, in program order.
+        // A permission question must stop this process before later effects.
+        // Interactive runs await reads; unattended runs keep concurrent reads.
+        if exeState.requestPermission.IsNone && contextReadsOnly fn ctx then
+          match Promises.tryMake vm currentFrame (FQFnName.Builtin fn.name) t with
+          | ValueSome promise ->
+            Registers.set registers putResultIn promise
+            ApplyDone
+          | ValueNone -> AwaitBuiltin(t, putResultIn)
+        else
+          AwaitBuiltin(t, putResultIn)
+      | dv ->
+        Registers.set registers putResultIn dv
+        ApplyDone
+  recordStage vm ApplyStage.BiTotal biTotalAlloc
+  outcome
 
 
 /// A forwarder's call to a plain pure builtin (`isPlainPure`), with exactly its arguments, none of
@@ -5283,15 +5273,7 @@ let private applyInstructionForced
   | AppNamedFn applicable ->
     // The symbol table the call starts from. `callBuiltin` and `callPackage` take it from here and
     // do the rest: shadowing, inference, checking, invocation.
-    let tst =
-      if TST.isEmpty applicable.typeSymbolTable then
-        currentFrame.typeSymbolTable
-      else if TST.isEmpty currentFrame.typeSymbolTable then
-        applicable.typeSymbolTable
-      else
-        TST.mergeFavoringRight
-          currentFrame.typeSymbolTable
-          applicable.typeSymbolTable
+    let tst = withCaptured currentFrame.typeSymbolTable applicable.typeSymbolTable
 
     let typeArgs =
       match applicable.typeArgs with
@@ -5328,24 +5310,13 @@ let private applyInstructionForced
           returnPc = currentFrame.programCounter + 1
           inPlace = false }
 
-      // the two branches below are near-identical in shape, and so are `callBuiltin`
-      // and `callPackage` behind them: same five steps, different parameter and outcome types.
-      // Unifying them needs `BuiltInParam` and `PackageFn.Parameter` to share an interface.
       match applicable.name with
       // The save chose an implementation and stored the fn it named, so there is nothing to
       // pick: call it exactly as a direct call would. This is the ordinary case for a call
       // whose self type was known when it was written, which is nearly all of them.
       | FQFnName.TraitMethod tm when (recordedImpl currentFrame tm).IsSome ->
         outcome <-
-          applyRecordedImpl
-            exeState
-            vm
-            currentFrame
-            registers
-            putResultIn
-            applicable
-            ctx
-            tm
+          applyRecordedImpl exeState vm currentFrame registers putResultIn ctx tm
       | FQFnName.TraitMethod tm ->
         outcome <-
           applyTraitMethod
