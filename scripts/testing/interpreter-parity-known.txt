@@ -1,0 +1,8 @@
+# Tests the interpreter in Dark still answers differently from the F# one, one a line: the
+# interpreter-parity gate fails when another one differs, or when one of these agrees.
+Darklang.Language.Tests.Aliases.ReflectedTypeNames.enumSourceIsTheAlias
+Darklang.Language.Tests.Aliases.ReflectedTypeNames.recordSourceIsTheAlias
+Darklang.Language.Tests.Lambdas.callStackNamesWhereEachLambdaWasWritten
+Darklang.Language.Tests.Lambdas.foldAccumulatorKeepsItsType
+Darklang.Language.Tests.Lambdas.innerHelpersStricterTypeIsChecked
+Darklang.Language.Tests.Lambdas.nestedMapErrorKeepsBothLambdaFrames

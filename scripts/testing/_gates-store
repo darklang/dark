@@ -1309,12 +1309,12 @@ gate_package_tests() {
 # tree as written and a second run to change nothing. That is the check the sweep is made with.
 # Saves parse with the Dark parser (`Parse.parseForSave`); everything else, and every reload, with
 # the F# one. This checks they agree, tree and diagnostics, on every .dark file outside later/,
-# when a change touches either parser or the tree they build (DARK_PARSER_PARITY_ALL=1: always).
+# when a change touches either parser or the tree they build (`--all`: always).
 gate_dark_parser_parity() {
   set -euo pipefail
   . scripts/formatting/_dark-format-scope
 
-  if [[ -z "${DARK_PARSER_PARITY_ALL:-}" ]] && changed=$(dark_format_changed_files) \
+  if [[ "${1:-}" != "--all" ]] && changed=$(dark_format_changed_files) \
     && ! grep -qE '^(packages/darklang/languageTools/parser/|packages/darklang/languageTools/writtenTypes\.dark$|backend/src/LibParser/|backend/src/Builtins/Builtins\.Language/Libs/Parser\.fs$)' <<<"$changed"; then
     echo "dark-parser-parity: no parser change."
     return 0
@@ -1337,6 +1337,60 @@ gate_dark_parser_parity() {
   fi
   echo "dark-parser-parity: the parsers disagree (TREE: the trees differ; DIAG: the diagnostics):"
   grep -vE '^(same |time: )' "$WORK/logs/parity.log" | head -20
+  exit 1
+}
+
+
+# The interpreter written in Dark (packages/darklang/interpreter), itself run by the F# one, on a
+# fixed set of package tests: each must get the F# test runner's verdict and error text, but for
+# the tests scripts/testing/interpreter-parity-known.txt lists, which must still differ. Runs when
+# a change touches the F# interpreter, its builtins, Stdlib or the Dark interpreter (`--all`:
+# always), so a change that breaks parity fails where it is made.
+gate_interpreter_parity() {
+  set -euo pipefail
+  . scripts/formatting/_dark-format-scope
+
+  if [[ "${1:-}" != "--all" ]] && changed=$(dark_format_changed_files) \
+    && ! grep -qE '^(backend/src/(LibExecution|Builtins)/|packages/darklang/(interpreter|stdlib|prettyPrinter|tests/language)/|packages/darklang/languageTools/runtimeTypes|scripts/testing/interpreter-parity)' <<<"$changed"; then
+    echo "interpreter-parity: no interpreter change."
+    return 0
+  fi
+
+  HOME=$(realpath -m rundir/interpreter-parity); export HOME; WORK="$HOME/.darklang"
+  rm -rf "$HOME"
+  mkdir -p "$WORK/logs"
+  scripts/testing/_copy-store "$WORK/data.db"
+  CLI=${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}
+  [[ $CLI = /* ]] || CLI=$PWD/$CLI
+  KNOWN=$PWD/scripts/testing/interpreter-parity-known.txt
+
+  # shellcheck disable=SC2046  # one module a word
+  "$CLI" run --allow all Darklang.Interpreter.Corpus.main $(grep -v '^#' scripts/testing/interpreter-parity-modules.txt) \
+    </dev/null > "$WORK/corpus.json" 2> "$WORK/logs/corpus.log"
+  "$CLI" run --allow all Darklang.Interpreter.Harness.main < "$WORK/corpus.json" \
+    > "$WORK/logs/parity.log" 2>&1 || true
+
+  if ! grep -q '^done ' "$WORK/logs/parity.log"; then
+    echo "interpreter-parity: the harness stopped early:"
+    tail -5 "$WORK/logs/parity.log"
+    exit 1
+  fi
+  awk -F'\t' '$2 == "diff" || $4 == "text" { print $3 }' "$WORK/logs/parity.log" | sort > "$WORK/differ.txt"
+  grep -v '^#' "$KNOWN" | sort > "$WORK/known.txt"
+  new=$(comm -23 "$WORK/differ.txt" "$WORK/known.txt")
+  fixed=$(comm -13 "$WORK/differ.txt" "$WORK/known.txt")
+  if [[ -z "$new" && -z "$fixed" ]]; then
+    echo "interpreter-parity: $(grep -c $'\tsame\t' "$WORK/logs/parity.log") agree, $(wc -l < "$WORK/known.txt") known to differ"
+    return 0
+  fi
+  if [[ -n "$new" ]]; then
+    echo "interpreter-parity: these now differ from the F# interpreter (scripts/interpreter test <module> shows how):"
+    grep -F -f <(echo "$new") "$WORK/logs/parity.log" | head -20
+  fi
+  if [[ -n "$fixed" ]]; then
+    echo "interpreter-parity: these agree now; take them out of scripts/testing/interpreter-parity-known.txt:"
+    echo "$fixed"
+  fi
   exit 1
 }
 

@@ -44,6 +44,7 @@ GATES=(
   package-edits-apply
   dark-format
   dark-parser-parity
+  interpreter-parity
   trait-choice-survives-rival
   trait-choice-any-batching
   trait-checker-vs-dispatch
@@ -67,7 +68,7 @@ CI_GATES=(workbench-scm workbench-views old-store-resets backups-restore
           trait-choice-survives-rival trait-choice-any-batching trait-checker-vs-dispatch
           trait-deprecation-is-per-branch trait-pin-across-branches
           shipped-tree-typechecks perf-probes-run prompts-unattended dark-format
-          dark-parser-parity package-edits-apply)
+          dark-parser-parity interpreter-parity package-edits-apply)
 
 describe() {
   # shellcheck disable=SC2016  # the backticks are prose, not expansion
@@ -80,7 +81,8 @@ describe() {
     reload-is-reproducible) echo 'two reloads of one tree agree on every op id' ;;
     package-edits-apply)    echo 'a dev build lands an edit, a removal and a deleted file without a reload' ;;
     dark-format)            echo 'the .dark files a change touches are formatted (DARK_FORMAT_ALL=1: all, with the hash proof)' ;;
-    dark-parser-parity)     echo 'the Dark parser and the F# one agree on every .dark file, when a parser changed' ;;
+    dark-parser-parity)     echo 'the Dark parser and the F# one agree on every .dark file, when a parser changed (--all: always)' ;;
+    interpreter-parity)     echo 'the interpreter in Dark agrees with the F# one on a fixed set of tests, when either changed (--all: always)' ;;
     trait-choice-survives-rival) echo 'a saved call keeps its implementation when a newer rival lands' ;;
     trait-choice-any-batching) echo 'the choice is recorded whether trait, impls and callers are saved together or apart' ;;
     trait-checker-vs-dispatch) echo 'the at-rest checker and dispatch agree on which impls apply' ;;

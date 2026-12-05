@@ -1,0 +1,15 @@
+# The package tests scripts/testing/gates interpreter-parity runs through the interpreter in Dark:
+# one module a line, each with every test under it. Kept to a few minutes; `scripts/interpreter
+# test Darklang.Stdlib Darklang.Language.Tests` runs them all.
+Darklang.Language.Tests.Aliases
+Darklang.Language.Tests.Apply
+Darklang.Language.Tests.Enums
+Darklang.Language.Tests.Equality
+Darklang.Language.Tests.ErrorPropagation
+Darklang.Language.Tests.Lambdas
+Darklang.Language.Tests.MatchExpressions
+Darklang.Language.Tests.Records
+Darklang.Language.Tests.Traits
+Darklang.Language.Tests.Unwrap
+Darklang.Stdlib.Option
+Darklang.Stdlib.Result
