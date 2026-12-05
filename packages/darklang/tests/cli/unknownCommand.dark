@@ -45,6 +45,7 @@ test findCommandSuggestsOnAMiss =
       near("tset") |> Stdlib.Test.equal([ "test" ])
       near("dcos") |> Stdlib.Test.equal([ "docs" ])
       near("comit") |> Stdlib.Test.equal([ "commit" ])
+      near("evl") |> Stdlib.Test.equal([ "eval" ])
       near("zzzzzz") |> Stdlib.Test.equal([]) ])
 
 

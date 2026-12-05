@@ -713,3 +713,17 @@ test printsStdlibCasesBare =
       Stdlib.Bool.not(Stdlib.String.contains(f.text, line)))
     |> Stdlib.Test.equal([])
   | Error(e) -> Stdlib.Test.fail(e)
+
+
+// A file without a `module` header is laid out too, not printed as written.
+test formatsAFileWithoutAModuleHeader =
+  LanguageTools.Formatter.source(
+    SCM.Branch.mainBranchId,
+    100,
+    "let   f(x:Int64):Int64=x+1\n\nlet g(x: Int64): Int64 = f(x) * 2\n")
+  |> Stdlib.Result.map(fun f -> (f.text, f.asWritten))
+  |> Stdlib.Test.equal(
+    Ok(
+      (
+        "let f(x: Int64): Int64 =\n  x + 1\n\n\nlet g(x: Int64): Int64 =\n  f(x) * 2\n",
+        [])))

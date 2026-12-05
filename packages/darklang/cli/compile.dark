@@ -440,17 +440,29 @@ let executable(
                   stderr = compiled.stderr + line }))))
 
 
-/// Why `dark eval` would refuse to parse <param expr>, if it would. darkc's own parser takes
-/// more (`7L`, `f a b`), so `--run` asks this first.
-let parseRefusal(expr: String): Option<String> =
+/// Why `dark eval` would refuse <param expr>, if it would: it doesn't parse, or names something
+/// the store doesn't have. darkc takes more (`7L`, `f a b`, `Stdlib.Int64.add`), so `--run` asks
+/// this first.
+let evalRefusal(expr: String): Option<String> =
   match LanguageTools.Parser.Parse.initialParse(expr) with
-  | Ok(_) -> None
   | Error(e) -> Some(LanguageTools.Parser.Parse.ParseError.toString(e))
+  | Ok(_) ->
+    let branchId = Compiler.PackageServer.branchId
+    match LanguageTools.Parser.CliScript.parseForCli(branchId, "Script", "eval", "eval", expr) with
+    | Ok((_, [(_, name, err), ...])) ->
+      let nameStr = Stdlib.String.join(name, ".")
+      match err with
+      | InvalidName -> Some($"{nameStr} is not a valid name.")
+      | NotFound ->
+        match LanguageTools.Suggest.sentence(Packages.Errors.didYouMean(branchId, name)) with
+        | "" -> Some($"{nameStr} not found.")
+        | text -> Some($"{nameStr} not found. {text}")
+    | _ -> None
 
 
 /// Compile <param expr>, unless a build of it is kept and nothing it read has changed, and run it.
 let runExpression(expr: String, verbosity: Int64): Result<Stdlib.Cli.Process.Output, String> =
-  match parseRefusal(expr) with
+  match evalRefusal(expr) with
   | Some(message) -> Error(message)
   | None -> compileAndRun(expr, verbosity)
 
