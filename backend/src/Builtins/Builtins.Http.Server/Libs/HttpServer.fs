@@ -148,7 +148,7 @@ let private extractHeaders (req : HttpListenerRequest) : List<string * string> =
 
 
 /// HSTS, as `Stdlib.HttpServer.Middleware.standardHeaders` adds it.
-let private hstsHeaderValue = "max-age=31536000; includeSubDomains; preload"
+let private hstsHeaderValue = "max-age=31536000; includeSubDomains"
 
 
 /// A POST or PUT with neither a Content-Length nor a chunked body. `HttpListener` answers these

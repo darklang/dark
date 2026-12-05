@@ -13,7 +13,7 @@ test aGetPrintsStatusHeadersAndBody = Instance.withInstance(fun i ->
     [ Instance.exitedWith(code, 0, "a 200")
       Stdlib.Test.equal(
         out,
-        "200 OK\nServer: darklang\nContent-Type: text/plain; charset=utf-8\nStrict-Transport-Security: max-age=31536000; includeSubDomains; preload\n\nHello, World!")
+        "200 OK\nServer: darklang\nContent-Type: text/plain; charset=utf-8\nStrict-Transport-Security: max-age=31536000; includeSubDomains\n\nHello, World!")
 
       Instance.says(
         err,
