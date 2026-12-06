@@ -668,12 +668,14 @@ let deprecationOf(branchId: Uuid, item: Item): Option<String> =
 let problemsWithName(branchId: Uuid, name: String): List<Problem> =
   match findItemByName(branchId, name) with
   | None ->
-    let message =
-      match findRenamedItem(branchId, name) with
-      | Some(item) -> $"@{name} was renamed to @{nameForDocs(item.location)}; change it in the text"
-      | None -> $"@{name} names nothing"
-
-    [ Problem { severity = Severity.Broken, message = message } ]
+    // a rename still shows under its new name, so it needs review, as in an example
+    match findRenamedItem(branchId, name) with
+    | Some(item) ->
+      [ Problem
+          { severity = Severity.NeedsReview
+            message =
+              $"@{name} was renamed to @{nameForDocs(item.location)}; change it in the text" } ]
+    | None -> [ Problem { severity = Severity.Broken, message = $"@{name} names nothing" } ]
   | Some(item) ->
     match deprecationOf(branchId, item) with
     | Some(why) -> [ Problem { severity = Severity.NeedsReview, message = $"@{name} is {why}" } ]
