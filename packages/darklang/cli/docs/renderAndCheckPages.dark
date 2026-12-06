@@ -35,8 +35,8 @@ type Block =
   | Paragraph(text: String)
 
   /// A ```dark block, shown as written, and each check in it: code and the output its `// => `
-  /// says it returns. A block whose last line is `// => <output>` is one check, the code above
-  /// it; otherwise each line `<code> // => <output>` is one.
+  /// says it returns. A last line `// => <output>` checks the code above it, and each line
+  /// `<code> // => <output>` is a check too.
   | Example(code: String, checks: List<(String * String)>)
 
   /// A ```dark typecheck block with its code and expected diagnostics. `source` includes the
@@ -355,33 +355,41 @@ let withParagraph(blocks: List<Block>, paragraph: List<String>): List<Block> =
   | _ -> Stdlib.List.append(blocks, Block.Paragraph(Stdlib.String.join(paragraph, "\n")))
 
 
-/// The lines of a ```dark block as an example. A last line `// => <output>` makes the code above
-/// it one check; otherwise every line `<code> // => <output>` is a check of its own.
+val exampleMarker = "// =>"
+
+
+/// Each line `<code> // => <output>` in <param codeLines> as a check, and the other lines, the
+/// setup. A check runs after the setup above it, so a block can define something once and check
+/// several calls. A line splits at its last marker, so a string holding `// =>` stays in the code.
+let inlineChecks(codeLines: List<String>): (List<String> * List<(String * String)>) =
+  codeLines
+  |> Stdlib.List.fold(([], []), fun((setup, checks), line) ->
+    let parts = Stdlib.String.split(line, exampleMarker)
+    let expr =
+      parts
+      |> Stdlib.List.dropLast
+      |> Stdlib.String.join(exampleMarker)
+
+    match Stdlib.List.last(parts) with
+    | Some(expected) when Stdlib.List.length(parts) > 1 && Stdlib.String.trim(expr) != "" ->
+      let checkCode = Stdlib.String.join(Stdlib.List.append(setup, Stdlib.String.trim(expr)), "\n")
+      (setup, Stdlib.List.append(checks, (checkCode, Stdlib.String.trim(expected))))
+    | _ -> (Stdlib.List.append(setup, line), checks))
+
+
+/// The lines of a ```dark block as an example. Every line `<code> // => <output>` is a check, and
+/// a last line `// => <output>` makes the rest of the code above it one more.
 let parseExampleBlock(codeLines: List<String>): Block =
-  let marker = "// =>"
   let code = Stdlib.String.join(codeLines, "\n")
   match Stdlib.List.last(codeLines) with
-  | Some(last) when Stdlib.String.startsWith(Stdlib.String.trim(last), marker) ->
+  | Some(last) when Stdlib.String.startsWith(Stdlib.String.trim(last), exampleMarker) ->
+    let (setup, checks) = inlineChecks(Stdlib.List.dropLast(codeLines))
     let expected =
       Stdlib.String.trim(
-        Stdlib.String.dropFirst(Stdlib.String.trim(last), Stdlib.String.length(marker)))
+        Stdlib.String.dropFirst(Stdlib.String.trim(last), Stdlib.String.length(exampleMarker)))
 
-    Block.Example(code, [ (Stdlib.String.join(Stdlib.List.dropLast(codeLines), "\n"), expected) ])
-  | _ ->
-    // Each line `<code> // => <output>` is a check. The other lines above it are setup that
-    // the check runs after, so a block can define something once and check several calls.
-    let (_, checks) =
-      codeLines
-      |> Stdlib.List.fold(([], []), fun((setup, checks), line) ->
-        match Stdlib.String.split(line, marker) with
-        | [expr, expected] when Stdlib.String.trim(expr) != "" ->
-          let checkCode =
-            Stdlib.String.join(Stdlib.List.append(setup, Stdlib.String.trim(expr)), "\n")
-
-          (setup, Stdlib.List.append(checks, (checkCode, Stdlib.String.trim(expected))))
-        | _ -> (Stdlib.List.append(setup, line), checks))
-
-    Block.Example(code, checks)
+    Block.Example(code, Stdlib.List.append(checks, (Stdlib.String.join(setup, "\n"), expected)))
+  | _ -> Block.Example(code, Stdlib.Tuple2.second(inlineChecks(codeLines)))
 
 
 /// The marker for an expected diagnostic in a ```dark typecheck block.
@@ -620,15 +628,26 @@ let renderBlocks(branchId: Uuid, blocks: List<Block>, format: Format): String =
     | Terminal -> PrettyPrinter.indent(code)
     | Markdown -> fence + "\n" + code + "\n```"
 
+  let renderNames = fun(text, quote) ->
+    Stdlib.Regex.replaceAllWith(text, namePattern, fun m ->
+      quote(currentName(branchId, Stdlib.String.dropFirst(m.text, 1))))
+    |> Stdlib.Result.withDefault(text)
+
+  let quoted = fun name ->
+    match format with
+    | Terminal -> name
+    | Markdown -> "`" + name + "`"
+
   blocks
   |> Stdlib.List.map(fun block ->
     match block with
     | Paragraph(text) ->
-      Stdlib.Regex.replaceAllWith(text, namePattern, fun m ->
-        let name = currentName(branchId, Stdlib.String.dropFirst(m.text, 1))
-        match format with
-        | Terminal -> name
-        | Markdown -> "`" + name + "`")
+      // a name inside a code span prints plain: the span already quotes it
+      Stdlib.Regex.replaceAllWith(text, "`[^`]*`|" + namePattern, fun m ->
+        if Stdlib.String.startsWith(m.text, "`") then
+          renderNames(m.text, fun name -> name)
+        else
+          renderNames(m.text, quoted))
       |> Stdlib.Result.withDefault(text)
     | Example(code, _) | TypecheckExample(code, _, _) ->
       renderCode("```dark", rewriteRenamedReferences(branchId, code))
@@ -868,16 +887,10 @@ let describeProblems(pageId: String, problems: List<Problem>): String =
     $"{pageId}: {Text.plural(Stdlib.List.length(problems), "issue")}\n{lines}"
 
 
-/// Show a page and the status of its references without running or typechecking its examples.
+/// Show a page for a reader, without running or typechecking its examples. Its status is
+/// `dark docs check`'s to report.
 let renderPage(branchId: Uuid, page: Page): String =
-  let blocks = parsePageBlocks(page.text)
-  let problems = proseReferenceProblems(branchId, blocks)
-  let body = renderBlocks(branchId, blocks, Format.Terminal)
-
-  // A reader needs the status only when something is wrong; `dark docs check` reports clean pages.
-  match problems with
-  | [] -> body + "\n"
-  | _ -> body + "\n\n---\n" + describeProblems(page.id, problems) + "\n"
+  renderBlocks(branchId, parsePageBlocks(page.text), Format.Terminal) + "\n"
 
 
 /// Show the prose to review when a linked declaration changes on save.

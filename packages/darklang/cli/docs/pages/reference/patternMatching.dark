@@ -252,6 +252,13 @@ to the second arm.
 A `match` is exhaustive when it handles every possible value. If it misses one,
 Dark warns you about it:
 
+```dark typecheck
+let orZero(x: Option<Int64>): Int64 =
+  match x with
+  | Some(n) -> n
+// diagnostic: [NonExhaustiveMatch] missing match case for `None`: add an arm for it, or `| _ -> ...` to catch every other value
+```
+
 An arm with a guard might not run, so it doesn't make a `match` exhaustive.
 
 ## Destructuring with `let`

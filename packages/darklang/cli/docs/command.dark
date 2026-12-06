@@ -171,22 +171,22 @@ module Topics =
     |> Stdlib.String.join("\n")
 
 
-  let findTopicWithPage(name: String, findPageTopic: String -> Option<DocTopic>): Option<DocTopic> =
+  /// The text page called <param name> or with it as an alias, in any case.
+  let pageFor(branchId: Uuid, name: String): Option<RenderAndCheckPages.Page> =
+    RenderAndCheckPages.findPage(branchId, Stdlib.String.toLowercase(name))
+
+
+  /// A built-in topic by name, then a text page, then a built-in topic by alias.
+  let findTopic(name: String): Option<DocTopic> =
     let topics = builtInTopics()
     let lowerName = Stdlib.String.toLowercase(name)
+    let branchId = SCM.PackageOps.currentBranch()
     match Stdlib.List.findFirst(topics, fun t -> t.name == lowerName) with
     | Some(topic) -> Some(topic)
     | None ->
-      match findPageTopic(lowerName) with
-      | Some(topic) -> Some(topic)
+      match pageFor(branchId, name) with
+      | Some(page) -> Some(topicFromPage(branchId, page))
       | None -> findIn(topics, name)
-
-
-  let findTopic(name: String): Option<DocTopic> =
-    findTopicWithPage(name, fun id ->
-      let branchId = SCM.PackageOps.currentBranch()
-      RenderAndCheckPages.findPage(branchId, id)
-      |> Stdlib.Option.map(fun page -> topicFromPage(branchId, page)))
 
 
   /// The names and aliases in <param topics> nearest <param name>, which is none of them.
@@ -345,7 +345,7 @@ let execute(state: AppState, args: List<String>): AppState =
   | [topicName, "--md"] ->
     // Markdown, for a `.md` file, the website or an agent. Only pages written with `Docs.RenderAndCheckPages`
     // have it so far.
-    match RenderAndCheckPages.findPage(state.currentBranchId, topicName) with
+    match Topics.pageFor(state.currentBranchId, topicName) with
     | Some(page) ->
       Stdlib.print(RenderAndCheckPages.renderMarkdown(state.currentBranchId, page))
       state
@@ -358,17 +358,12 @@ let execute(state: AppState, args: List<String>): AppState =
 
 let executeTopic(state: AppState, topicName: String, rest: List<String>): AppState =
   let branchId = state.currentBranchId
-  let pageDeclarations =
+  // A single page name or alias takes precedence over a built-in topic.
+  let matchingPage =
     match rest with
-    | [] -> Some(RenderAndCheckPages.findPageDeclarations(branchId))
+    | [] -> Topics.pageFor(branchId, topicName)
     | _ -> None
 
-  let matchingPage =
-    pageDeclarations
-    |> Stdlib.Option.andThen(fun declarations ->
-      RenderAndCheckPages.findPageNamed(branchId, declarations, topicName))
-
-  // A single page name or alias takes precedence over a built-in topic.
   let liveState =
     match matchingPage with
     | Some(_) -> None
@@ -378,16 +373,9 @@ let executeTopic(state: AppState, topicName: String, rest: List<String>): AppSta
   | Some(newState) -> newState
   | None ->
     let topic =
-      match matchingPage, pageDeclarations with
-      | Some(page), _ -> Some(Topics.topicFromPage(branchId, page))
-      | None, Some(declarations) ->
-        Topics.findTopicWithPage(topicName, fun id ->
-          if id == topicName then
-            None
-          else
-            RenderAndCheckPages.findPageNamed(branchId, declarations, id)
-            |> Stdlib.Option.map(fun page -> Topics.topicFromPage(branchId, page)))
-      | None, None -> Topics.findTopic(topicName)
+      match matchingPage with
+      | Some(page) -> Some(Topics.topicFromPage(branchId, page))
+      | None -> Topics.findTopic(topicName)
 
     match topic with
     | Some(topic) ->
