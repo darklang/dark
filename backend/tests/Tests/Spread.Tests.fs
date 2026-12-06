@@ -14,6 +14,7 @@ open LibDB.Sqlite
 open Prelude
 open TestUtils.TestUtils
 
+module PT = LibExecution.ProgramTypes
 module RT = LibExecution.RuntimeTypes
 module PT2RT = LibExecution.ProgramTypesToRuntimeTypes
 module Scheduler = LibExecution.Scheduler
@@ -1337,6 +1338,47 @@ let private storeReadsRecordedAsSerial =
   }
 
 
+/// Seeding reads a value's result at once (`Execution.now`): a value whose list work is worth
+/// spreading must still load, not fail as "read before it was ready".
+let valuesLoadWhenTheirWorkCouldSpread =
+  testTask "a saved value whose list work is worth spreading still loads" {
+    let body =
+      parsePTExpr
+        "Stdlib.List.map(Stdlib.List.range(1, 64), fun i -> Stdlib.List.length(Stdlib.List.map(Stdlib.List.range(1, 400), fun x -> x * i)))"
+    let hash =
+      System.Guid.NewGuid().ToString("N") + System.Guid.NewGuid().ToString("N")
+      |> PT.Hash
+    let value : PT.PackageValue.PackageValue =
+      { hash = hash; body = body; description = ""; typ = None }
+    let location : PT.PackageLocation =
+      { owner = "Test"; modules = [ "SpreadValues" ]; name = "lengths" }
+    let (_ : int64) =
+      LibDB.Inserts.insertAndApplyOps
+        [ PT.PackageOp.AddValue value
+          PT.PackageOp.SetName(location, PT.PackageValue value.hash, None) ]
+
+    let failure =
+      match LibDB.Seed.evaluateAllValues (localBuiltIns pmPT) pmRT with
+      | Ok() -> None
+      | Error errors ->
+        errors |> List.tryFind (fun e -> e.hash = Some hash) |> Option.map _.message
+    Expect.isNone failure "the value loads"
+    let (PT.Hash h) = hash
+    match LibDB.RuntimeTypes.Value.get (RT.Hash h) with
+    | Some { body = RT.DList(_, items) } ->
+      Expect.equal (RT.DvalList.length items) 64 "every element"
+      Expect.equal (RT.DvalList.head items) (RT.DInt64 400L) "each a length"
+    | _ -> failtest "the value was not stored as a list"
+
+    Sql.query "DELETE FROM locations WHERE item_hash = @h"
+    |> Sql.parameters [ "h", Sql.string h ]
+    |> Sql.executeStatement
+    Sql.query "DELETE FROM package_values WHERE hash = @h"
+    |> Sql.parameters [ "h", Sql.string h ]
+    |> Sql.executeStatement
+  }
+
+
 let tests =
   testSequenced (
     testList
@@ -1370,6 +1412,7 @@ let tests =
         inPlaceCallsAreRecorded
         everyListAndDictTest
         busyWorkersStaySerial
+        valuesLoadWhenTheirWorkCouldSpread
         noSlotsStaySerial
         chargesAsSerial
         dearChunksRunHere
