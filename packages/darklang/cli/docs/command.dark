@@ -340,9 +340,10 @@ let checkDocs(state: AppState, pageName: Option<String>): AppState =
 
     state
   | _, _ ->
+    // the report is the output, as `test run`'s is; the exit code says it failed
     failures
     |> Stdlib.List.iter(fun((id, problems)) ->
-      Stdlib.printErrorLine(RenderAndCheckPages.describeProblems(id, problems)))
+      Stdlib.printLine(RenderAndCheckPages.describeProblems(id, problems)))
 
     failed(state)
 

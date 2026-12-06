@@ -71,6 +71,9 @@ test docsCheckReportsIssuesAndSetsExitCode =
           "(base: Decimal, exponent: Int64): Decimal = base + 0.0dec" ])
 
     let (reviewCode, review) = check([ "operators" ])
+    let (_, reviewOut, reviewErr) =
+      Instance.streams(instance, [ "docs", "check", "operators" ])
+
     let (allReviewCode, allReview) = check([])
     Stdlib.Test.all(
       [ Instance.exitedWith(
@@ -127,6 +130,12 @@ test docsCheckReportsIssuesAndSetsExitCode =
           "expected: 1.21dec\n    actual:   1.1dec",
           "the check shows the expected and actual results")
 
+        Instance.says(
+          reviewOut,
+          "operators: 1 issue",
+          "the report goes to stdout")
+
+        Stdlib.Test.equal(reviewErr, "")
         Instance.exitedWith(allReviewCode, 1, "all-pages mode also fails")
         Instance.says(
           allReview,
