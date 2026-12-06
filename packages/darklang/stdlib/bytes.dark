@@ -36,25 +36,38 @@ type Endianness =
   | BigEndian
 
 
-/// The <param width> bytes at <param offset> as one unsigned number, or {{None}} if they don't all fit.
-let __readBits(bytes: Bytes, offset: Int64, width: Int64, endianness: Endianness): Option<UInt64> =
+/// The <param width> bytes at <param offset> as one unsigned number, in <param endianness>
+/// order, or {{None}} if they don't all fit.
+let __readBits(bytes: Bytes, offset: Int64, width: Int64, endianness: Endianness): Option<BigInt> =
   if offset < 0 || offset > length(bytes) - width then
     None
   else
-    let indexes =
+    Some(__bitsFrom(bytes, offset, width, endianness, 0, 0))
+
+
+/// <param acc> followed by the bytes of the read from the <param k>th on.
+let __bitsFrom(
+  bytes: Bytes,
+  offset: Int64,
+  width: Int64,
+  endianness: Endianness,
+  k: Int64,
+  acc: BigInt)
+  : BigInt =
+  if k == width then
+    acc
+  else
+    let i =
       match endianness with
-      | BigEndian -> List.range(offset, offset + width - 1)
-      | LittleEndian -> List.reverse(List.range(offset, offset + width - 1))
+      | BigEndian -> offset + k
+      | LittleEndian -> offset + width - 1 - k
 
-    Some(
-      List.fold(indexes, 0, fun(acc, i) ->
-        let byte = getAt(bytes, i) |> Result.withDefault(0)
-        Builtin.bitwiseOr(acc << 8, UInt64.fromUInt8(byte))))
+    let byte = Builtin.bytesGetAt(bytes, i) |> Option.withDefault(0)
+    __bitsFrom(bytes, offset, width, endianness, k + 1, acc * 256 + BigInt.fromUInt8(byte))
 
 
-/// <param bits> read as a two's-complement number <param width> bytes wide.
-let __signed(bits: UInt64, width: Int64): BigInt =
-  let n = BigInt.fromUInt64(bits)
+/// <param n> read as a two's-complement number <param width> bytes wide.
+let __signed(n: BigInt, width: Int64): BigInt =
   let half =
     match width with
     | 1 -> 128
@@ -113,7 +126,7 @@ let readUInt8(bytes: Bytes, offset: Int64): Result<UInt8, ReadOutOfRange> =
 let readInt8(bytes: Bytes, offset: Int64): Result<Int8, ReadOutOfRange> =
   __inRange(
     __readBits(bytes, offset, 1, Endianness.BigEndian)
-    |> Option.andThen(fun bits -> BigInt.toInt8(__signed(bits, 1))),
+    |> Option.andThen(fun n -> BigInt.toInt8(__signed(n, 1))),
     bytes,
     offset,
     1)
@@ -127,7 +140,7 @@ let readUInt16(
   endianness: Endianness)
   : Result<UInt16, ReadOutOfRange> =
   __inRange(
-    __readBits(bytes, offset, 2, endianness) |> Option.andThen(fun bits -> UInt16.fromUInt64(bits)),
+    __readBits(bytes, offset, 2, endianness) |> Option.andThen(fun n -> BigInt.toUInt16(n)),
     bytes,
     offset,
     2)
@@ -138,7 +151,7 @@ let readUInt16(
 let readInt16(bytes: Bytes, offset: Int64, endianness: Endianness): Result<Int16, ReadOutOfRange> =
   __inRange(
     __readBits(bytes, offset, 2, endianness)
-    |> Option.andThen(fun bits -> BigInt.toInt16(__signed(bits, 2))),
+    |> Option.andThen(fun n -> BigInt.toInt16(__signed(n, 2))),
     bytes,
     offset,
     2)
@@ -152,7 +165,7 @@ let readUInt32(
   endianness: Endianness)
   : Result<UInt32, ReadOutOfRange> =
   __inRange(
-    __readBits(bytes, offset, 4, endianness) |> Option.andThen(fun bits -> UInt32.fromUInt64(bits)),
+    __readBits(bytes, offset, 4, endianness) |> Option.andThen(fun n -> BigInt.toUInt32(n)),
     bytes,
     offset,
     4)
@@ -163,7 +176,7 @@ let readUInt32(
 let readInt32(bytes: Bytes, offset: Int64, endianness: Endianness): Result<Int32, ReadOutOfRange> =
   __inRange(
     __readBits(bytes, offset, 4, endianness)
-    |> Option.andThen(fun bits -> BigInt.toInt32(__signed(bits, 4))),
+    |> Option.andThen(fun n -> BigInt.toInt32(__signed(n, 4))),
     bytes,
     offset,
     4)
@@ -176,7 +189,11 @@ let readUInt64(
   offset: Int64,
   endianness: Endianness)
   : Result<UInt64, ReadOutOfRange> =
-  __inRange(__readBits(bytes, offset, 8, endianness), bytes, offset, 8)
+  __inRange(
+    __readBits(bytes, offset, 8, endianness) |> Option.andThen(fun n -> BigInt.toUInt64(n)),
+    bytes,
+    offset,
+    8)
 
 
 /// Returns {{Ok}} the Int64 in the 8 bytes at <param offset> in <param bytes>,
@@ -184,7 +201,7 @@ let readUInt64(
 let readInt64(bytes: Bytes, offset: Int64, endianness: Endianness): Result<Int64, ReadOutOfRange> =
   __inRange(
     __readBits(bytes, offset, 8, endianness)
-    |> Option.andThen(fun bits -> BigInt.toInt64(__signed(bits, 8))),
+    |> Option.andThen(fun n -> BigInt.toInt64(__signed(n, 8))),
     bytes,
     offset,
     8)
