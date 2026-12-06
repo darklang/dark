@@ -1312,6 +1312,7 @@ module Registry =
           "alias"
           "ps"
           "traces" ])
+
       ("Serving HTTP", [ "serve", "request" ])
       (
         "Changes",

@@ -105,7 +105,6 @@ type Run =
 
 val defaultModel = "claude-opus-5-5"
 
-
 val defaultSmallModel = "claude-haiku-5-5"
 
 
@@ -336,7 +335,9 @@ let taskOf(messages: List<Agent.Message>): String =
     |> Stdlib.Option.withDefault("")
 
   if Stdlib.String.startsWith(first, compactedHead) then
-    let rest = Stdlib.String.trim(Stdlib.String.dropFirst(first, Stdlib.String.length(compactedHead)))
+    let rest =
+      Stdlib.String.trim(Stdlib.String.dropFirst(first, Stdlib.String.length(compactedHead)))
+
     match Stdlib.String.indexOf(rest, "\n\nWhat the store says now") with
     | Some(i) -> Stdlib.String.slice(rest, 0, i) |> Stdlib.Result.withDefault(rest)
     | None -> rest
