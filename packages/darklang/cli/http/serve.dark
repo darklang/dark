@@ -18,6 +18,9 @@ type Args =
     /// to opt into, not something to discover.
     live: Bool
 
+    /// `--allow-host a,b`: names a proxy in front may give as `X-Forwarded-Host`
+    allowHosts: List<String>
+
     error: Option<String> }
 
 
@@ -28,11 +31,13 @@ let defaultArgs(): Args =
       port = Stdlib.Net.Port.httpAlt
       maxBodyBytes = Stdlib.HttpServer.Config.defaultMaxBodyBytes
       live = false
+      allowHosts = []
       error = None }
 
 
 /// Parse a list of args left-to-right. Recognized: a single positional
-/// (the router path), `--bind ADDRESS`, `--port N`, `--max-body-bytes N`, `--live`. Unknown flags or a duplicate
+/// (the router path), `--bind ADDRESS`, `--port N`, `--max-body-bytes N`, `--live`,
+/// `--allow-host NAMES`. Unknown flags or a duplicate
 /// positional -> an error string in `args.error`. `--dev` and `--no-live` were the two halves of
 /// this before it was one flag, and each is refused by name rather than ignored.
 let parseArgs(rest: List<String>, acc: Args): Args =
@@ -54,6 +59,17 @@ let parseArgs(rest: List<String>, acc: Args): Args =
     | Error(_) -> { acc with error = Some($"Invalid --max-body-bytes: {value}") }
     | Ok(n) -> parseArgs(tail, { acc with maxBodyBytes = n })
   | ["--live", ...tail] -> parseArgs(tail, { acc with live = true })
+  | ["--allow-host", value, ...tail] ->
+    let names =
+      value
+      |> Stdlib.String.split(",")
+      |> Stdlib.List.map(fun n -> Stdlib.String.trim(n))
+      |> Stdlib.List.filter(fun n -> n != "")
+
+    if Stdlib.List.isEmpty(names) then
+      { acc with error = Some("Invalid --allow-host: give names, comma-separated") }
+    else
+      parseArgs(tail, { acc with allowHosts = Stdlib.List.concat(acc.allowHosts, names) })
   | ["--no-live", ...] ->
     { acc with
         error = Some("--no-live is what happens anyway: a server follows edits only with --live.") }
@@ -73,6 +89,7 @@ let parseArgs(rest: List<String>, acc: Args): Args =
 
 let usageLines(): List<String> =
   [ "Usage: serve <router-path> [--bind ADDRESS] [--port N] [--max-body-bytes N] [--live]"
+    "             [--allow-host NAMES]"
     ""
     "Arguments:"
     "  router-path        Dotted path to a router fn or value (Request -> Response)"
@@ -84,6 +101,11 @@ let usageLines(): List<String> =
     "                     browser page reloads itself when the version moves. Without it the"
     "                     version resolved at start serves until you restart. Not for"
     "                     production: every HTML response carries a small script."
+    "  --allow-host NAMES Behind a reverse proxy: when its X-Forwarded-Host is one of these"
+    "                     comma-separated names, the handler sees that name as the host. Bound"
+    "                     to 127.0.0.1, the server answers only Host localhost or 127.0.0.1 (a"
+    "                     guard against DNS rebinding), so the proxy sends that Host and names"
+    "                     the client's in X-Forwarded-Host."
     ""
     "Each request runs as a process of its own (`ps` shows them under the server). A handler"
     "past `http.requestTimeoutMs` (config; 30 s unset) is cancelled and answers 504; one that"
@@ -93,7 +115,23 @@ let usageLines(): List<String> =
     "  serve Darklang.DemoData.HttpServerTest.router"
     "  serve Some.Adhoc.Router --port 9000"
     "  serve My.Service.app --port 80 --max-body-bytes 5242880"
-    "  serve My.Site.router --port 9095 --live      # follows your edits while you work" ]
+    "  serve My.Site.router --port 9095 --live      # follows your edits while you work"
+    "  serve My.Site.router --port 9000 --allow-host example.com,www.example.com" ]
+
+
+/// the server config <param args> asks for
+let configFor(args: Args): Stdlib.HttpServer.Config.Config =
+  let base = Stdlib.HttpServer.Config.defaults(args.port)
+  { base with
+      address = args.address
+      maxBodyBytes = args.maxBodyBytes
+      middleware =
+        if Stdlib.List.isEmpty(args.allowHosts) then
+          base.middleware
+        else
+          Stdlib.List.append(
+            base.middleware,
+            Stdlib.HttpServer.Middleware.allowForwardedHost(args.allowHosts)) }
 
 
 let printUsage(): Unit =
@@ -120,9 +158,7 @@ let execute(state: AppState, args: List<String>): AppState =
       else
         let portStr = Stdlib.display(parsed.port)
         let maxBytesStr = Stdlib.display(parsed.maxBodyBytes)
-        let baseConfig = Stdlib.HttpServer.Config.defaults(parsed.port)
-        let config =
-          { baseConfig with address = parsed.address, maxBodyBytes = parsed.maxBodyBytes }
+        let config = configFor(parsed)
 
         // Resolve the router to a callable value (eval of its name) and call serve directly.
         // Resolve BEFORE announcing "Listening" so a bad router name reports cleanly, never a false start.
