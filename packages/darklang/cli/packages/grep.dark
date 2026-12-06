@@ -44,71 +44,106 @@ let matchingLines(source: String, text: String): List<(Int64 * String)> =
 
 let execute(state: AppState, args: List<String>): AppState =
   match args with
+  | [text] -> searchOwn(state, text)
   | [text, scope] -> search(state, text, Stdlib.String.split(scope, "."))
   | _ ->
-    // every item's source is printed on each run, which takes a while for a whole owner
-    printErr("`dark grep` takes the text to look for and the module to look in.")
-    Stderr.usage("grep <text> <module>")
-    Stderr.note("  `dark grep <text> Darklang` searches everything Darklang ships, slowly.")
+    printErr("`dark grep` takes the text to look for, and optionally the module to look in.")
+    Stderr.usage("grep <text> [<module>]")
     failed(state)
 
 
+/// With no module: every owner but Darklang, since printing everything Darklang ships is slow.
+let searchOwn(state: AppState, text: String): AppState =
+  let items =
+    itemsUnder(state.currentBranchId, [])
+    |> Stdlib.List.filter(fun((loc, _)) -> loc.owner != "Darklang")
+
+  if Stdlib.List.isEmpty(items) then
+    printErr("nothing of your own is live on this branch yet.")
+    printHint("`dark grep <text> Darklang` searches what Darklang ships.")
+    failed(state)
+  else
+    let found = searchItems(state, text, items)
+    if found then
+      ()
+    else
+      printHint(
+        "no match in your own code; `dark grep <text> Darklang` also searches what Darklang ships.")
+
+    state
+
+
 let search(state: AppState, text: String, scope: List<String>): AppState =
-  let branchId = state.currentBranchId
-  let items = itemsUnder(branchId, scope)
+  let items = itemsUnder(state.currentBranchId, scope)
   if Stdlib.List.isEmpty(items) then
     printErr($"nothing live under {Stdlib.String.join(scope, ".")}.")
     printHint("`dark ls` lists modules; a module is spelled the way `dark nav` takes it.")
     failed(state)
   else
-    let results =
-      items
-      |> Stdlib.List.map(fun((loc, reference)) ->
-        (
-          PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc),
-          sourceOf(branchId, loc, reference)))
+    let _ = searchItems(state, text, items)
+    state
 
+
+/// Prints every matching line of <param items>; true when there was one.
+let searchItems(
+  state: AppState,
+  text: String,
+  items: List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Reference)>)
+  : Bool =
+  let branchId = state.currentBranchId
+  let results =
+    items
+    |> Stdlib.List.map(fun((loc, reference)) ->
+      (
+        PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc),
+        sourceOf(branchId, loc, reference)))
+
+  let lines =
     results
-    |> Stdlib.List.iter(fun((name, source)) ->
+    |> Stdlib.List.map(fun((name, source)) ->
       match source with
       | Ok(s) ->
         matchingLines(s, text)
-        |> Stdlib.List.iter(fun((n, line)) ->
-          Stdlib.printLine($"{name}:{Stdlib.display(n)}: {Stdlib.String.trim(line)}"))
-      | Error(_) -> ())
+        |> Stdlib.List.map(fun((n, line)) ->
+          $"{name}:{Stdlib.display(n)}: {Stdlib.String.trim(line)}")
+      | Error(_) -> [])
+    |> Stdlib.List.flatten
 
-    // an item that could not be printed was not searched, which is not the same as no match
-    let unreadable =
-      results
-      |> Stdlib.List.filterMap(fun((name, source)) ->
-        match source with
-        | Ok(_) -> None
-        | Error(_) -> Some(name))
+  Stdlib.List.iter(lines, fun line -> Stdlib.printLine(line))
 
-    match unreadable with
-    | [] -> state
-    | names ->
-      printWarning(
-        $"{Stdlib.display(Stdlib.List.length(names))} item(s) could not be printed, so were not searched:")
+  // an item that could not be printed was not searched, which is not the same as no match
+  let unreadable =
+    results
+    |> Stdlib.List.filterMap(fun((name, source)) ->
+      match source with
+      | Ok(_) -> None
+      | Error(_) -> Some(name))
 
-      names
-      |> Stdlib.List.take(5)
-      |> Stdlib.List.map(fun n -> "  " + n)
-      |> Stderr.lines
+  match unreadable with
+  | [] -> ()
+  | names ->
+    printWarning(
+      $"{Stdlib.display(Stdlib.List.length(names))} item(s) could not be printed, so were not searched:")
 
-      state
+    names
+    |> Stdlib.List.take(5)
+    |> Stdlib.List.map(fun n -> "  " + n)
+    |> Stderr.lines
+
+  Stdlib.Bool.not(Stdlib.List.isEmpty(lines))
 
 
 let help(_state: AppState): String =
-  [ "dark grep <text> <module>"
+  [ "dark grep <text> [<module>]"
     ""
     "  Prints name:line: for every line of live source under <module> that contains"
-    "  <text>, on this branch. Plain text, not a pattern. `dark search` searches"
-    "  names instead."
+    "  <text>, on this branch. With no module, it searches your own code: every owner"
+    "  but Darklang. Plain text, not a pattern. `dark search` searches names instead."
     ""
     "  The source is printed from what is stored, so `///` docs are searched and"
     "  `//` comments are not."
     ""
+    "  dark grep parseLine"
     "  dark grep Stdlib.String.split Darklang.Cli" ]
   |> Stdlib.String.join("\n")
 

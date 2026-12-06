@@ -1,6 +1,7 @@
 module Darklang.Cli.Tests.Grep
 
-// `dark grep` searches the printed source of live items, under a module when given one.
+// `dark grep` searches the printed source of live items, under a module when given one,
+// and in your own code (every owner but Darklang) when not.
 
 test grepScopesToAModule =
   let names =
@@ -32,3 +33,20 @@ test grepFindsTheLineInAnItemsSource =
     |> Stdlib.List.map(fun((n, _)) -> n)
 
   hits |> Stdlib.Test.equal([ 5 ])
+
+
+test grepWithNoModuleSearchesYourOwnCode = Instance.withInstance(fun i ->
+  let _ = Instance.ran(i, [ "fn", "Me.Gr.f", "(x: Int64): Int64 = x + 4417" ])
+  let (code, out, _) = Instance.streams(i, [ "grep", "4417" ])
+
+  let (missCode, _, missErr) =
+    Instance.streams(i, [ "grep", "zzq-no-such-text" ])
+
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 0, "one argument is enough")
+      Instance.says(out, "Me.Gr.f:", "the fn of your own that has it")
+      Instance.exitedWith(missCode, 0, "no match is not a failure")
+      Instance.says(
+        missErr,
+        "dark grep <text> Darklang",
+        "and points at the standard library") ]))
