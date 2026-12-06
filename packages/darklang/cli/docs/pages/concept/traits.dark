@@ -13,7 +13,8 @@ Many standard library operations use traits. For example, `+` uses `Add`,
 `<` uses `Compare`, and human-readable text uses `Display`.
 
 Dark provides implementations of standard library traits for supported built-in
-types. You can implement existing traits for your own types or declare new traits.
+types. You can implement existing traits for your own types or declare new
+traits.
 
 ## Implementing a trait
 
@@ -34,8 +35,8 @@ distance.display                   // => "5 m"
 $"total: {distance + distance}"    // => "total: 10 m"
 ```
 
-Use `impl Trait for Type` to implement a trait for a type. Provide every function
-declared by the trait, with matching signatures.
+Use `impl Trait for Type` to implement a trait for a type. Provide every
+function declared by the trait, with matching signatures.
 
 A member can also name an existing function with the required signature.
 
@@ -86,7 +87,8 @@ If a type implements multiple traits that declare a function with the same name,
 a value-first call is ambiguous.
 
 ```
-Gadget has more than one `describe`: 2 traits declare it. Say which one you mean, as `SomeTrait.describe(value)`
+Gadget has more than one `describe`: 2 traits declare it. Say which one you
+  mean, as `SomeTrait.describe(value)`
 ```
 
 Use the trait name explicitly, such as `SomeTrait.describe(value)`, to select
@@ -116,7 +118,9 @@ let show(items: List<Int64>): String = Stdlib.display(items)
 ```
 
 ```
-[MissingImpl] List<Int64> has no implementation of Darklang.Stdlib.Display, and this function requires one (`'a: Darklang.Stdlib.Display`). `Stdlib.inspect` shows any value.
+[MissingImpl] List<Int64> has no implementation of Darklang.Stdlib.Display,
+  and this function requires one (`'a: Darklang.Stdlib.Display`).
+  `Stdlib.inspect` shows any value.
 ```
 
 ## Generic implementations
@@ -151,15 +155,15 @@ implementation. Dark reports the conflict in `dark constraints`.
 Adding a newer implementation can affect existing calls differently.
 
 ```
-Saved call                         Behaviour after a newer implementation is added
-Stdlib.Display.display(distance)   Keeps the implementation selected when saved
-Stdlib.display(distance)           Keeps the implementation selected when saved
+Saved call                         After a newer implementation is added
+Stdlib.Display.display(distance)   Keeps the implementation chosen at save
+Stdlib.display(distance)           Keeps the implementation chosen at save
 distance.display                   Uses the newer implementation
 ```
 
-Run `dark impls <Trait>` to see the available implementations and which one a new
-call will use. To resolve a conflict, deprecate the implementation you want to
-retire. See `dark docs deprecation` for how this affects existing code.
+Run `dark impls <Trait>` to see the available implementations and which one a
+new call will use. To resolve a conflict, deprecate the implementation you want
+to retire. See `dark docs deprecation` for how this affects existing code.
 
 ### Built-in implementations
 
@@ -209,7 +213,8 @@ implementation. Create the type first.
 ```
 dark type Acme.Circle '{ radius: Float64 }'
 dark trait Acme.Area "<'a> = let area(shape: 'a): Float64"
-dark impl Acme "Area for Circle = let area(c: Circle): Float64 = 3.0 * c.radius * c.radius"
+dark impl Acme \
+  "Area for Circle = let area(c: Circle): Float64 = 3.0 * c.radius * c.radius"
 ```
 
 Use these commands to find and inspect traits and implementations.

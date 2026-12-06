@@ -25,9 +25,9 @@ Here all the requests are sent at once. The print is a write, so it runs right
 away, in order. The last line looks at the results, so it waits for all of them.
 
 A read is a builtin call that only reads: a file, the environment, a package, or
-an HTTP GET or HEAD. Anything else runs in order, and so does a function of yours
-that looks at what it read: `List.map(urls, fetchTitle)` fetches one URL at a time.
-@Stdlib.Exec.parallelMap runs `fetchTitle` for every URL at once.
+an HTTP GET or HEAD. Anything else runs in order, and so does a function of
+yours that looks at what it read: `List.map(urls, fetchTitle)` fetches one URL
+at a time. @Stdlib.Exec.parallelMap runs `fetchTitle` for every URL at once.
 
 @Stdlib.await waits for a value where you call it, where otherwise the program
 would wait at the value's first use.
@@ -45,12 +45,12 @@ Stdlib.Exec.awaitWithin(500, h)      // => Some(2)
 ```
 
 ```
-Stdlib.Exec.spawn(f)                  run f in the background, and return a handle
-Stdlib.Exec.await(h)                  wait for it
-Stdlib.Exec.awaitWithin(500, h)       wait up to 500 ms; None when the time runs out
-Stdlib.Exec.select([ h1, h2 ])        the first to finish: its handle and its result
-Stdlib.Exec.cancel(h)                 stop it, and the processes it started
-Stdlib.Exec.parallelMap(urls, post)   run writes at once; results keep the list's order
+Stdlib.Exec.spawn(f)                 run f in the background; returns a handle
+Stdlib.Exec.await(h)                 wait for it
+Stdlib.Exec.awaitWithin(500, h)      wait up to 500 ms; None if time runs out
+Stdlib.Exec.select([ h1, h2 ])       the first done: its handle and its result
+Stdlib.Exec.cancel(h)                stop it, and the processes it started
+Stdlib.Exec.parallelMap(urls, post)  run writes at once; results in list order
 ```
 
 A spawned process stops when its parent stops. It runs with the access of the
@@ -70,10 +70,10 @@ other Dark processes on this machine
 ```
 
 ```
-dark ps --watch                 the same, updating; up/down, c cancel, k kill, esc
-dark ps show <id> [--full]      one process: status, memory, call stack
-dark ps cancel <id> | <pid>     stop it; what it is doing on the host finishes first
-dark ps kill <id> | <pid>       stop it now, for a process stuck in a call
+dark ps --watch              the same, live; up/down, c cancel, k kill, esc
+dark ps show <id> [--full]   one process: status, memory, call stack
+dark ps cancel <id> | <pid>  stop it; host work in progress finishes first
+dark ps kill <id> | <pid>    stop it now, for a process stuck in a call
 ```
 
 A tight loop can't freeze a terminal UI or a server. Each process gets a turn,
@@ -116,9 +116,9 @@ A function called in a loop has one set of values for each time round the loop.
 The output shows one at a time and says which. Recursion counts as a loop.
 
 ```
-dark traces show <fn> [<id>]            a run's values; the newest run unless you give an id
+dark traces show <fn> [<id>]            a run's values (default: the newest)
 dark traces show <fn> --iteration map:2 another time round a loop
-dark traces show <fn> --watch           a panel that updates as runs arrive and as you edit
+dark traces show <fn> --watch           a live panel: new runs, your edits
 dark traces show <fn> --json            the same for an agent
 dark traces show <fn> --json --full     with no limit on a value's length
 ```
@@ -160,7 +160,7 @@ edit changed its hash.
 dark traces                     the traces kept here, newest first
 dark traces calls <fn>          the runs that went through a function
 dark traces fns [n]             the functions that recent runs went through
-dark traces inspect <id>        one trace: what it ran, and what it did, in order
+dark traces inspect <id>        one trace: what it ran and did, in order
 dark traces resume <id>         carry on where it stopped
 dark traces fork <id> [--at <n>]    a new trace from any point of an old one
 dark traces pin <id>            keep it when older traces are dropped
@@ -198,14 +198,14 @@ Everything else is stored as it was:
 ## Settings
 
 ```
-dark config set trace.record on|off        keep a record of every run (default off)
-dark config set trace.keep <n>             how many traces to keep (default 200)
-dark config set trace.maxMb <n>            how many MB of traces to keep (default 256)
-dark config set exec.workers <n>           worker threads (default one per core)
-dark config set exec.spread on|off         spread list work across cores (default on)
-dark config set http.requestTimeoutMs <n>  a server cancels a slower handler (default 30000)
-dark config set exec.maxInstructions <n>   stop a process past this many instructions
-dark config set exec.maxBytes <n>          stop a process past this many bytes
+dark config set trace.record on|off        record every run (default off)
+dark config set trace.keep <n>             traces to keep (default 200)
+dark config set trace.maxMb <n>            MB of traces to keep (default 256)
+dark config set exec.workers <n>           threads (default one per core)
+dark config set exec.spread on|off         list work on all cores (default on)
+dark config set http.requestTimeoutMs <n>  handler time limit (default 30000)
+dark config set exec.maxInstructions <n>   stop a process past n instructions
+dark config set exec.maxBytes <n>          stop a process past n bytes
 ```
 
 `dark --no-spread <command>` turns spreading off for one command.

@@ -43,15 +43,18 @@ $ dark val My.Counter.title 3
 ## A live server
 
 ```
-dark serve My.router --live     every request runs the newest router that passes its checks
-dark serve My.router            runs the version found at the start, until you restart
+dark serve My.router --live   each request runs the newest router that passes
+                              its checks
+dark serve My.router          runs the version found at the start, until you
+                              restart
 ```
 
 With `--live`, a save that is broken leaves the previous router serving, and the
 server logs why:
 
 ```
-[live] Lv.router: still on the last good version; the newest has a type error: expected String, got Int64 (the right side of `+`)
+[live] Lv.router: still on the last good version; the newest has a type error:
+  expected String, got Int64 (the right side of `+`)
 ```
 
 An open browser page reloads when its code changes: every HTML response carries

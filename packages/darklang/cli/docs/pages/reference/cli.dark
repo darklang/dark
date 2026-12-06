@@ -44,7 +44,28 @@ let jsonCommands(): String =
   |> Stdlib.String.join("\n")
 
 
-/// Every command, in the groups `dark help` shows, from the registry: name, description and aliases.
+/// <param text> in lines that fit 78 columns after <param column> spaces, each line after the
+/// first indented to that column. 78, as the page indents its code by two.
+let wrapUnder(column: Int64, text: String): String =
+  let lines =
+    Stdlib.String.split(text, " ")
+    |> Stdlib.List.fold([], fun(lines, word) ->
+      match lines with
+      | [] -> [ word ]
+      | [current, ...rest] ->
+        let joined = current + " " + word
+        if column + Stdlib.String.length(joined) > 78 then
+          Stdlib.List.prepend(Stdlib.List.prepend(rest, current), word)
+        else
+          Stdlib.List.prepend(rest, joined))
+
+  lines
+  |> Stdlib.List.reverse
+  |> Stdlib.String.join("\n" + Stdlib.String.padEnd("", ' ', column))
+
+
+/// Every command, in the groups `dark help` shows, from the registry: name, description and
+/// aliases. A long description wraps under itself, so the page fits 80 columns once indented.
 let commandIndex(): String =
   let commands = Registry.allCommands()
   let groups = Registry.commandGroups()
@@ -65,7 +86,8 @@ let commandIndex(): String =
         | None -> None
         | Some(command) ->
           let column = Stdlib.String.padEnd(command.name, ' ', width + 2)
-          Some(column + command.description + aliasSuffix(command.aliases)))
+          let text = command.description + aliasSuffix(command.aliases)
+          Some(column + wrapUnder(width + 2, text)))
       |> Stdlib.String.join("\n")
 
     $"## {groupName}\n\n```\n{lines}\n```")

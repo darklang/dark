@@ -145,12 +145,12 @@ type Stdlib.HttpClient.Response<'body> =
     url: String }
 ```
 
-| Field        | Description                                                         |
-|--------------|---------------------------------------------------------------------|
-| `statusCode` | The HTTP status code.                                               |
-| `headers`    | Name-value pairs, as the server sent them.                          |
-| `body`       | `Bytes`, a `Stream<Bytes>` from `stream`, or what middleware made.  |
-| `url`        | Where the response came from, after any redirects.                  |
+| Field        | Description                                                   |
+|--------------|---------------------------------------------------------------|
+| `statusCode` | The HTTP status code.                                         |
+| `headers`    | Name-value pairs, as the server sent them.                    |
+| `body`       | `Bytes`, `Stream<Bytes>` from `stream`, or middleware's type. |
+| `url`        | Where the response came from, after any redirects.            |
 
 The default client decompresses gzip and Brotli bodies and removes the
 `Content-Encoding` and `Content-Length` headers that described them.
@@ -361,7 +361,9 @@ let send =
     Stdlib.List.flatten(
       [ Stdlib.HttpClient.Middleware.defaults()
         [ Stdlib.HttpClient.Middleware.baseUrl("https://api.example.com/v1/")
-          Stdlib.HttpClient.Middleware.bearer("https://api.example.com", token)
+          Stdlib.HttpClient.Middleware.bearer(
+            "https://api.example.com",
+            token)
           Stdlib.HttpClient.Middleware.timeout(5000)
           Stdlib.HttpClient.Middleware.retry(3, 200) ] ]))
 
@@ -428,7 +430,10 @@ Stdlib.HttpClient.Middleware.bearer("https://api.example.com", token)
 `Middleware.headerFor` sends any other credential, such as an API key:
 
 ```
-Stdlib.HttpClient.Middleware.headerFor("https://api.example.com", "X-Api-Key", apiKey)
+Stdlib.HttpClient.Middleware.headerFor(
+  "https://api.example.com",
+  "X-Api-Key",
+  apiKey)
 ```
 
 Both send the header only to the given origin: its scheme, host, and port.
@@ -556,7 +561,8 @@ response body is the original body's length in bytes:
 
 ```
 let lengths =
-  (Stdlib.HttpClient.Middleware.decode(fun b -> Ok(Stdlib.Bytes.length(b))))(send)
+  (Stdlib.HttpClient.Middleware.decode(fun b ->
+    Ok(Stdlib.Bytes.length(b))))(send)
 ```
 
 If the function returns `Error(message)`, the request returns
@@ -589,11 +595,11 @@ type Middleware<'inner, 'outer> = Send<'inner> -> Send<'outer>
 
 Three helpers in @Stdlib.HttpClient.Middleware build the common kinds:
 
-| Helper          | What it does                                                     |
-|-----------------|------------------------------------------------------------------|
-| `onRequest(f)`  | Applies `f` to every request.                                    |
-| `onResponse(f)` | Applies `f` to every response. `f` can only compute.             |
-| `tap(f)`        | Calls `f(request, result)` with the final result. `f` may print. |
+| Helper          | What it does                                         |
+|-----------------|------------------------------------------------------|
+| `onRequest(f)`  | Applies `f` to every request.                        |
+| `onResponse(f)` | Applies `f` to every response. `f` can only compute. |
+| `tap(f)`        | Calls `f(request, result)` once done. `f` may print. |
 
 ### Log requests and responses
 
@@ -650,18 +656,18 @@ before the error.
 
 ### Request errors
 
-| Error                   | Meaning                                                       |
-|-------------------------|---------------------------------------------------------------|
-| `BadUrl(details)`       | The URL is invalid, or points at a blocked address.           |
-| `BadHeader(details)`    | A request header is invalid.                                  |
-| `BadMethod`             | The HTTP method is invalid.                                   |
-| `Timeout`               | The request passed its time limit.                            |
-| `NetworkError(failure)` | A DNS, connection, or I/O failure.                            |
-| `TlsError(message)`     | The TLS handshake failed.                                     |
-| `TooManyRedirects`      | There were more redirects than allowed.                       |
-| `Decode(message)`       | The body could not be decoded.                                |
-| `BadJson(error)`        | The body is not JSON, or does not match the type asked for.   |
-| `BadOrigin(origin)`     | `headerFor` or `bearer` was given an origin that isn't a URL. |
+| Error                   | Meaning                                            |
+|-------------------------|----------------------------------------------------|
+| `BadUrl(details)`       | The URL is invalid or points at a blocked address. |
+| `BadHeader(details)`    | A request header is invalid.                       |
+| `BadMethod`             | The HTTP method is invalid.                        |
+| `Timeout`               | The request passed its time limit.                 |
+| `NetworkError(failure)` | A DNS, connection, or I/O failure.                 |
+| `TlsError(message)`     | The TLS handshake failed.                          |
+| `TooManyRedirects`      | There were more redirects than allowed.            |
+| `Decode(message)`       | The body could not be decoded.                     |
+| `BadJson(error)`        | The body is not JSON, or not the type asked for.   |
+| `BadOrigin(origin)`     | A `headerFor` or `bearer` origin isn't a URL.      |
 
 ### Display error messages
 

@@ -54,14 +54,14 @@ terminal.
 
 Hexadecimal digits are case-insensitive.
 
-These escapes represent Unicode code points, not raw bytes. `\x` stops at `\x7F`,
-so `"\xe2\x80\x83"` is an error rather than three stray characters: write
-`"\u2003"` for the character, or use @Stdlib.Bytes.fromList for the bytes. A code
-point past `\x7F` takes more than one byte in UTF-8.
+These escapes represent Unicode code points, not raw bytes. `\x` stops at
+`\x7F`, so `"\xe2\x80\x83"` is an error rather than three stray characters:
+write `"\u2003"` for the character, or use @Stdlib.Bytes.fromList for the bytes.
+A code point past `\x7F` takes more than one byte in UTF-8.
 
 ```dark
-Stdlib.Utf8.encode("\u00ff") |> Stdlib.Bytes.toList          // => [195u8, 191u8]
-Stdlib.Bytes.fromList([ 255u8 ]) |> Stdlib.Bytes.toList    // => [255u8]
+Stdlib.Utf8.encode("\u00ff") |> Stdlib.Bytes.toList      // => [195u8, 191u8]
+Stdlib.Bytes.fromList([ 255u8 ]) |> Stdlib.Bytes.toList  // => [255u8]
 ```
 
 Dark does not support octal escapes. `\0` followed by a digit is an error, since
@@ -85,7 +85,9 @@ Invalid escape sequences produce a parse error. These include:
 - code points above `\u{10FFFF}`
 
 ```
-error[PARSE-ESCAPE] at 1:1: Invalid escape sequence or codepoint in string literal; Dark takes \n \t \r \a \b \v \f \e \0 \\ \" \' \/ \{ \} \xHH \uHHHH \u{H…} (see `docs escapes`)
+error[PARSE-ESCAPE] at 1:1: Invalid escape sequence or codepoint in string
+  literal; Dark takes \n \t \r \a \b \v \f \e \0 \\ \" \' \/ \{ \} \xHH \uHHHH
+  \u{H…} (see `docs escapes`)
 ```
 
 To include a literal backslash in a non-raw string, use `\\`.

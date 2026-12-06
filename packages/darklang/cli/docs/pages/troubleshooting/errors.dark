@@ -16,7 +16,8 @@ showing the expected syntax.
 ### Function calls without parentheses
 
 ```
-error[PARSE-UNEXPECTED] at 1:1: arguments go in parentheses, separated by commas
+error[PARSE-UNEXPECTED] at 1:1: arguments go in parentheses, separated by
+  commas
   hint: write `Stdlib.List.map(a, b)` rather than `Stdlib.List.map a b`
 ```
 
@@ -26,7 +27,8 @@ Enclose function arguments in parentheses and separate them with commas:
 ### Enum fields without parentheses
 
 ```
-error[PARSE-UNEXPECTED] at 1:1: a constructor's fields go in parentheses, separated by commas
+error[PARSE-UNEXPECTED] at 1:1: a constructor's fields go in parentheses,
+  separated by commas
 ```
 
 Write `Some(5)` rather than `Some 5`. Patterns use the same syntax:
@@ -43,7 +45,8 @@ Separate list items and record fields with commas or newlines, not semicolons.
 ### Anonymous records
 
 ```
-error[PARSE-EXPECTED] at 1:1: Anonymous records are not supported; use a named record type
+error[PARSE-EXPECTED] at 1:1: Anonymous records are not supported; use a named
+  record type
 ```
 
 Declare a record type and name it when building a value:
@@ -75,15 +78,19 @@ after `=`. If the expression appears complete, check its indentation.
 ### Invalid escape sequence
 
 ```
-error[PARSE-ESCAPE] at 1:1: Invalid escape sequence or codepoint in string literal; Dark takes \n \t \r \a \b \v \f \e \0 \\ \" \' \/ \{ \} \xHH \uHHHH \u{H…} (see `docs escapes`)
+error[PARSE-ESCAPE] at 1:1: Invalid escape sequence or codepoint in string
+  literal; Dark takes \n \t \r \a \b \v \f \e \0 \\ \" \' \/ \{ \} \xHH \uHHHH
+  \u{H…} (see `docs escapes`)
 ```
 
 Check that the escape is one Dark supports, and that a hexadecimal escape has
 the required number of digits. Two escapes say more:
 
 ```
-error[PARSE-ESCAPE] at 1:1: Invalid escape in string literal: `\xff` is past `\x7F`; write `\u00ff` for the character, or use `Stdlib.Bytes` for bytes
-error[PARSE-ESCAPE] at 1:1: Invalid escape in string literal: `\0` can't be followed by a digit; for NUL then digits, write `\u0000` before the digits
+error[PARSE-ESCAPE] at 1:1: Invalid escape in string literal: `\xff` is past
+  `\x7F`; write `\u00ff` for the character, or use `Stdlib.Bytes` for bytes
+error[PARSE-ESCAPE] at 1:1: Invalid escape in string literal: `\0` can't be
+  followed by a digit; for NUL then digits, write `\u0000` before the digits
 ```
 
 Use `\\` for a literal backslash. See `dark docs escapes` for every escape.
@@ -147,7 +154,8 @@ Saving a package item reports its type errors and keeps it as a draft:
 ```
 error: cannot commit: the at-rest type check found definite errors.
     MyApp.label:
-      - [TypeMismatch] In the function's return value: expected String, got Int64 (wrap it in `Stdlib.display`) (line 1, column 32)
+      - [TypeMismatch] In the function's return value: expected String, got
+        Int64 (wrap it in `Stdlib.display`) (line 1, column 32)
   hint: fix them, or `dark commit --allow-type-errors` to record them as-is.
 ```
 
@@ -157,7 +165,8 @@ commits work.
 ### Incorrect argument order
 
 ```
-error: Darklang.Stdlib.List.map's 2nd parameter `fn` expects _ -> _, but got List<Int64> ([1, 2])
+error: Darklang.Stdlib.List.map's 2nd parameter `fn` expects _ -> _, but got
+  List<Int64> ([1, 2])
 ```
 
 Collection functions generally take the collection first, followed by
@@ -174,7 +183,8 @@ signatures.
 ### Incorrect argument type
 
 ```
-error: Darklang.Stdlib.printLine's 1st parameter `str` expects String, but got Int64 (5). Try wrapping it with `Stdlib.display`.
+error: Darklang.Stdlib.printLine's 1st parameter `str` expects String, but got
+  Int64 (5). Try wrapping it with `Stdlib.display`.
 ```
 
 Convert the value to a `String` using @Stdlib.display.
@@ -210,7 +220,9 @@ match Some((1, 2)) with
 ### Mixed numeric types
 
 ```
-error: Cannot perform numeric operation on Int64 and Float64. Both sides must be the same type. Write the number with a decimal point, as `5.0`, or convert with `Stdlib.Int64.toFloat64(n)`.
+error: Cannot perform numeric operation on Int64 and Float64. Both sides must
+  be the same type. Write the number with a decimal point, as `5.0`, or
+  convert with `Stdlib.Int64.toFloat64(n)`.
 ```
 
 Convert the operands to the same numeric type before performing the operation.
@@ -223,7 +235,9 @@ Convert the operands to the same numeric type before performing the operation.
 ### Concatenating strings with other types
 
 ```
-error: Cannot perform numeric operation on String and Int64. To join them, make the Int64 a String with `Stdlib.display`, or interpolate it: `$"total: {n}"`.
+error: Cannot perform numeric operation on String and Int64. To join them,
+  make the Int64 a String with `Stdlib.display`, or interpolate it:
+  `$"total: {n}"`.
 ```
 
 Use @Stdlib.display or string interpolation.
@@ -238,7 +252,9 @@ $"total: {n}"                    // => "total: 5"
 ### Unsupported operator
 
 ```
-error: List<Int64> has no implementation of Darklang.Stdlib.Add. Write `impl Add for List<Int64> = ...`, or run `dark impls Add` to see which types do
+error: List<Int64> has no implementation of Darklang.Stdlib.Add. Write
+  `impl Add for List<Int64> = ...`, or run `dark impls Add` to see which types
+  do
 ```
 
 The type does not implement the trait the operator needs. Use
@@ -271,13 +287,17 @@ producing an error.
 When code runs:
 
 ```
-error: List<Int64> has no implementation of Darklang.Stdlib.Display. Write `impl Display for List<Int64> = ...`, or run `dark impls Display` to see which types do. `Stdlib.inspect` shows any value
+error: List<Int64> has no implementation of Darklang.Stdlib.Display. Write
+  `impl Display for List<Int64> = ...`, or run `dark impls Display` to see
+  which types do. `Stdlib.inspect` shows any value
 ```
 
 When a package item is saved or type-checked:
 
 ```
-[MissingImpl] List<Int64> has no implementation of Darklang.Stdlib.Display, and this function requires one (`'a: Darklang.Stdlib.Display`). `Stdlib.inspect` shows any value.
+[MissingImpl] List<Int64> has no implementation of Darklang.Stdlib.Display,
+  and this function requires one (`'a: Darklang.Stdlib.Display`).
+  `Stdlib.inspect` shows any value.
 ```
 
 The type does not implement a required trait. Use `dark impls <Trait>` to see
@@ -289,8 +309,8 @@ require the trait: for example, @Stdlib.inspect instead of @Stdlib.display.
 ```
 ! Created implementation MyApp.Bad.Int64.Show
   error: [ImplMethodSet] The implementation does not provide `show`, which
-  MyApp.Show declares (and 1 more); saved as a draft, `dark commit` will refuse
-  it
+  MyApp.Show declares (and 1 more); saved as a draft, `dark commit` will
+  refuse it
 ```
 
 The implementation omits a function the trait declares, or includes one it does
@@ -301,9 +321,9 @@ not declare. Provide exactly the functions declared by the trait.
 ```
 ! Created implementation MyApp.Bad.Int64.Show
   error: [ImplMethodSignature] The fn given for `show` does not have
-  MyApp.Show.show's signature at this type (the return type differs): expected
-  (Int64) -> String, got (Int64) -> Int64; saved as a draft, `dark commit` will
-  refuse it
+  MyApp.Show.show's signature at this type (the return type differs):
+  expected (Int64) -> String, got (Int64) -> Int64; saved as a draft,
+  `dark commit` will refuse it
 ```
 
 An implementation function's signature does not match the trait declaration.
@@ -312,7 +332,8 @@ Use `dark view <Trait>` to inspect the required signatures.
 ### Ambiguous trait call
 
 ```
-Gadget has more than one `describe`: 2 traits declare it. Say which one you mean, as `SomeTrait.describe(value)`
+Gadget has more than one `describe`: 2 traits declare it. Say which one you
+  mean, as `SomeTrait.describe(value)`
 ```
 
 More than one trait implemented for the type declares a function with that
@@ -331,8 +352,8 @@ To allow:
 
 Code that reads files or the environment, uses the network, or starts a process
 needs permission. The error prints the exact command that allows the access.
-`dark permissions` shows what this instance allows, and `dark effects <fn>` shows
-what a function might do before you run it.
+`dark permissions` shows what this instance allows, and `dark effects <fn>`
+shows what a function might do before you run it.
 
 ## Unexpected results
 

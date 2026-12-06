@@ -23,7 +23,8 @@ type Status =
   | Failed(String, Int64)
 ```
 
-You can label fields to describe what they hold. Use the same field order when constructing or matching a case.
+You can label fields to describe what they hold. Use the same field order when
+constructing or matching a case.
 
 Enum fields can contain records, other enums, or the enum itself. Enums can also
 have type parameters, such as `Option<'a>`.
@@ -86,7 +87,10 @@ let describe =
     | Pending -> "waiting"
     | Failed(message, _) -> message
 
-(describe(Status.Done(0)), describe(Status.Done(3)), describe(Status.Failed("Printer offline", 7)))
+let none = describe(Status.Done(0))
+let three = describe(Status.Done(3))
+let failed = describe(Status.Failed("Printer offline", 7))
+(none, three, failed)
 // => ("nothing completed", "done: 3", "Printer offline")
 ```
 
@@ -118,7 +122,10 @@ type Status =
   | Pending
   | Done(count: Int64)
 
-(Status.Done(1) == Status.Done(1), Status.Done(1) == Status.Done(2), Status.Pending == Status.Done(1))
+let sameCount = Status.Done(1) == Status.Done(1)
+let otherCount = Status.Done(1) == Status.Done(2)
+let otherCase = Status.Pending == Status.Done(1)
+(sameCount, otherCount, otherCase)
 // => (true, false, false)
 ```
 """

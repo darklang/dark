@@ -38,7 +38,8 @@ Calls must pass every argument. Calling @Stdlib.max with one argument is an
 error:
 
 ```
-Darklang.Stdlib.max expects 2 arguments, but got 1 argument; to supply the rest later, write a lambda
+Darklang.Stdlib.max expects 2 arguments, but got 1 argument; to supply the
+  rest later, write a lambda
 ```
 
 Functions with no parameters still need `()`, both where they are defined and
@@ -46,8 +47,8 @@ where they are called. Without the `()`, `greeting` is not called. It is the
 function as a value, which can be passed around and called later, but
 `greeting + "!"` is an error.
 
-A fixed value with no parameters is written with `val` instead: `val motto = "hi"`
-is used as `motto`, with no `()`.
+A fixed value with no parameters is written with `val` instead:
+`val motto = "hi"` is used as `motto`, with no `()`.
 
 ```dark
 let greeting(): String = "hello"
@@ -113,7 +114,8 @@ priceWithTax(100)
 
 Nested functions are different from top-level functions in three ways:
 
-- The return type is optional: `let tax(amount: Int64) = amount * rate / 10` works.
+- The return type is optional: `let tax(amount: Int64) = amount * rate / 10`
+  works.
 - They can't call a function defined below them in the same body. If two
   functions need to call each other, make them top-level functions.
 - Currently, the types written on them are not checked.
@@ -200,8 +202,8 @@ apply(fun n -> n * 3, 4)                 // => 12
 combine(fun(x, y) -> x * y, 3, 4)        // => 12
 ```
 
-Dark has no partial application. To supply some arguments now and the rest later,
-write a lambda:
+Dark has no partial application. To supply some arguments now and the rest
+later, write a lambda:
 
 ```dark
 let atLeastFive = fun x -> Stdlib.max(5, x)
@@ -225,7 +227,8 @@ first<Int64>([7, 8]) // => Some(7)
 
 You can declare the type parameter explicitly by writing `let first<'a>` at the
 start of the definition. When calling the function, you can supply a type
-argument as in `first<Int64>([7, 8])` or let Darklang infer it as in `first([7, 8])`.
+argument as in `first<Int64>([7, 8])` or let Darklang infer it as in
+`first([7, 8])`.
 
 ## Doc comments
 

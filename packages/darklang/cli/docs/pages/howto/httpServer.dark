@@ -74,7 +74,8 @@ under `dark serve`; see "Use middleware".
 `--body` gives the body as text, or `-` to read it from stdin:
 
 ```bash
-dark request MyApp.router POST /items --header content-type:application/json --body -
+dark request MyApp.router POST /items \
+  --header content-type:application/json --body -
 ```
 
 ### Write a test
@@ -134,11 +135,11 @@ from one request to the next; to keep data, see "Store data in a file".
 
 The server answers for a handler that does not:
 
-| Condition                                     | Response                                  |
-|-----------------------------------------------|-------------------------------------------|
-| The handler runs past its time limit.         | 504 Gateway Timeout                       |
-| The handler raises an error.                  | 500 Internal Server Error, with the error |
-| The handler is stopped with `dark ps cancel`. | 503 Service Unavailable                   |
+| Condition                      | Response                                  |
+|--------------------------------|-------------------------------------------|
+| Runs past its time limit.      | 504 Gateway Timeout                       |
+| Raises an error.               | 500 Internal Server Error, with the error |
+| Stopped with `dark ps cancel`. | 503 Service Unavailable                   |
 
 The time limit is 30 seconds. To change it, set `http.requestTimeoutMs`:
 
@@ -167,7 +168,8 @@ The path is not a field. @Stdlib.HttpServer.getPath reads it from the URL,
 without the query string:
 
 ```dark
-let req = Stdlib.Http.Request.make("GET", "/users/42?page=2", [], Stdlib.Bytes.empty)
+let req =
+  Stdlib.Http.Request.make("GET", "/users/42?page=2", [], Stdlib.Bytes.empty)
 
 req.method                       // => "GET"
 Stdlib.HttpServer.getPath(req)   // => "/users/42"
@@ -179,7 +181,12 @@ Stdlib.HttpServer.getPath(req)   // => "/users/42"
 `None` when it is missing:
 
 ```dark
-let req = Stdlib.Http.Request.make("GET", "/search?q=red%20shoes&page=2", [], Stdlib.Bytes.empty)
+let req =
+  Stdlib.Http.Request.make(
+    "GET",
+    "/search?q=red%20shoes&page=2",
+    [],
+    Stdlib.Bytes.empty)
 
 Stdlib.Http.Request.queryParam(req, "q")      // => Some("red shoes")
 Stdlib.Http.Request.queryParam(req, "sort")   // => None
@@ -197,7 +204,11 @@ case, as HTTP requires:
 
 ```dark
 let req =
-  Stdlib.Http.Request.make("GET", "/", [ ("Authorization", "Bearer abc") ], Stdlib.Bytes.empty)
+  Stdlib.Http.Request.make(
+    "GET",
+    "/",
+    [ ("Authorization", "Bearer abc") ],
+    Stdlib.Bytes.empty)
 
 Stdlib.Http.Request.header(req, "authorization")   // => Some("Bearer abc")
 Stdlib.Http.Request.header(req, "Cookie")          // => None
@@ -211,7 +222,12 @@ A header sent more than once returns its first value; every pair is in
 The body is `Bytes`. Decode it to read it as text:
 
 ```dark
-let req = Stdlib.Http.Request.make("POST", "/notes", [], Stdlib.Utf8.encode("hello"))
+let req =
+  Stdlib.Http.Request.make(
+    "POST",
+    "/notes",
+    [],
+    Stdlib.Utf8.encode("hello"))
 
 Stdlib.Utf8.decodeWithReplacement(req.body)
 // => "hello"
@@ -224,11 +240,18 @@ type you expect. Answer 400 when it doesn't parse:
 type Note = { text: String }
 
 let createNote(req: Stdlib.Http.Request): Stdlib.Http.Response =
-  match Stdlib.Json.parse<Note>(Stdlib.Utf8.decodeWithReplacement(req.body)) with
-  | Ok(note) -> Stdlib.Http.responseWithJson(201, Stdlib.Json.serialize<Note>(note))
+  let text = Stdlib.Utf8.decodeWithReplacement(req.body)
+  match Stdlib.Json.parse<Note>(text) with
+  | Ok(note) ->
+    Stdlib.Http.responseWithJson(201, Stdlib.Json.serialize<Note>(note))
   | Error(_) -> Stdlib.Http.badRequest("expected a JSON note")
 
-let bad = Stdlib.Http.Request.make("POST", "/notes", [], Stdlib.Utf8.encode("{oops"))
+let bad =
+  Stdlib.Http.Request.make(
+    "POST",
+    "/notes",
+    [],
+    Stdlib.Utf8.encode("{oops"))
 
 (createNote(bad)).statusCode   // => 400
 ```
@@ -272,20 +295,22 @@ The helpers in `Stdlib.Http` take the status first, then the body. Headers, when
 you give them, go between the two. The text, HTML, and JSON helpers set the
 `Content-Type` shown:
 
-| Helper                                       | Status | Headers and body             |
-|----------------------------------------------|--------|------------------------------|
-| `responseWithText(status, text)`             | yours  | `text/plain; charset=utf-8`  |
-| `responseWithHtml(status, html)`             | yours  | `text/html; charset=utf-8`   |
-| `responseWithJson(status, json)`             | yours  | `application/json`           |
-| `responseWithHeaders(status, headers, body)` | yours  | your headers; a `Bytes` body |
-| `response(status, body)`                     | yours  | no headers; a `Bytes` body   |
-| `success(body)`                              | 200    | no headers; a `Bytes` body   |
-| `redirectTo(url)`                            | 302    | `Location: url`              |
-| `badRequest(message)`                        | 400    | the message as the body      |
-| `unauthorized()`                             | 401    | nothing                      |
-| `forbidden()`                                | 403    | nothing                      |
-| `notFound()`                                 | 404    | nothing                      |
-| `serverError(message)`                       | 500    | the message as the body      |
+| Helper                           | Status | Headers and body            |
+|----------------------------------|--------|-----------------------------|
+| `responseWithText(status, text)` | yours  | `text/plain; charset=utf-8` |
+| `responseWithHtml(status, html)` | yours  | `text/html; charset=utf-8`  |
+| `responseWithJson(status, json)` | yours  | `application/json`          |
+| `response(status, body)`         | yours  | no headers; a `Bytes` body  |
+| `success(body)`                  | 200    | no headers; a `Bytes` body  |
+| `redirectTo(url)`                | 302    | `Location: url`             |
+| `badRequest(message)`            | 400    | the message as the body     |
+| `unauthorized()`                 | 401    | nothing                     |
+| `forbidden()`                    | 403    | nothing                     |
+| `notFound()`                     | 404    | nothing                     |
+| `serverError(message)`           | 500    | the message as the body     |
+
+`responseWithHeaders(status, headers, body)` takes your status, your headers,
+and a `Bytes` body.
 
 For example, set a header on a text body by encoding it yourself:
 
@@ -304,7 +329,9 @@ Stdlib.Http.responseWithHeaders(
 type Note = { text: String }
 
 let noteFn(req: Stdlib.Http.Request): Stdlib.Http.Response =
-  Stdlib.Http.responseWithJson(201, Stdlib.Json.serialize(Note { text = "hi" }))
+  Stdlib.Http.responseWithJson(
+    201,
+    Stdlib.Json.serialize(Note { text = "hi" }))
 ```
 
 ### Use HTTP status codes
@@ -343,7 +370,8 @@ Reading and writing a file each need a permission. To try the handler with
 permissions for one request:
 
 ```bash
-dark request MyApp.hits GET / --allow "file read $PWD" --allow "file write $PWD"
+dark request MyApp.hits GET / \
+  --allow "file read $PWD" --allow "file write $PWD"
 ```
 
 To grant them until you remove them, then serve it:
@@ -406,10 +434,10 @@ type Stdlib.HttpServer.Middleware =
 
 `dark serve` and `dark request` run every request through two:
 
-| Middleware                     | What it does                                        |
-|--------------------------------|-----------------------------------------------------|
-| `Middleware.logRequests()`     | Logs the method, path, status, and time on stderr.  |
-| `Middleware.standardHeaders()` | Adds the `Strict-Transport-Security` (HSTS) header. |
+| Middleware                     | What it does                               |
+|--------------------------------|--------------------------------------------|
+| `Middleware.logRequests()`     | Logs method, path, status, time on stderr. |
+| `Middleware.standardHeaders()` | Adds `Strict-Transport-Security` (HSTS).   |
 
 A log line looks like this. It leaves out the query string, which may hold a
 token:
@@ -435,9 +463,11 @@ let main(): Int64 =
           middleware =
             [ Stdlib.HttpServer.Middleware.logRequests()
               Stdlib.HttpServer.Middleware.standardHeaders()
-              Stdlib.HttpServer.Middleware.cors([ "https://app.example.com" ]) ] }
+              Stdlib.HttpServer.Middleware.cors(
+                [ "https://app.example.com" ]) ] }
 
-    match Stdlib.HttpServer.serve(config, MyApp.router, fun () -> Stdlib.printLine("listening")) with
+    let ready = fun () -> Stdlib.printLine("listening")
+    match Stdlib.HttpServer.serve(config, MyApp.router, ready) with
     | Ok(_) -> 0
     | Error(e) ->
       Stdlib.printErrorLine(e)
@@ -511,7 +541,8 @@ add a header to every response:
 
 ```
 Stdlib.HttpServer.Middleware.onResponse(fun r ->
-  { r with headers = Stdlib.List.append(r.headers, ("X-Frame-Options", "DENY")) })
+  { r with
+      headers = Stdlib.List.append(r.headers, ("X-Frame-Options", "DENY")) })
 ```
 
 ### Answer a request in middleware
@@ -533,7 +564,8 @@ let hello(req: Stdlib.Http.Request): Stdlib.Http.Response =
 
 let app = Stdlib.HttpServer.Middleware.wrap([ requireKey() ], hello)
 
-(app(Stdlib.Http.Request.make("GET", "/", [], Stdlib.Bytes.empty))).statusCode   // => 401
+let req = Stdlib.Http.Request.make("GET", "/", [], Stdlib.Bytes.empty)
+app(req).statusCode   // => 401
 ```
 
 List `cors` before a middleware like this one. A browser's preflight request
@@ -557,7 +589,8 @@ let preflight =
   Stdlib.Http.Request.make(
     "OPTIONS",
     "/",
-    [ ("Origin", "https://app.example.com"), ("Access-Control-Request-Method", "PUT") ],
+    [ ("Origin", "https://app.example.com")
+      ("Access-Control-Request-Method", "PUT") ],
     Stdlib.Bytes.empty)
 
 app(preflight).statusCode   // => 204

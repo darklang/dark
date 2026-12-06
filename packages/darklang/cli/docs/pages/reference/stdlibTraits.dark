@@ -86,7 +86,8 @@ Distance { meters = 5 } + Distance { meters = 3 }
 An operator that requires a missing implementation reports an error.
 
 ```
-Bool has no implementation of Darklang.Stdlib.Add. Write `impl Add for Bool = ...`, or run `dark impls Add` to see which types do
+Bool has no implementation of Darklang.Stdlib.Add. Write
+  `impl Add for Bool = ...`, or run `dark impls Add` to see which types do
 ```
 
 Equality operators `==` and `!=` compare values directly using Dark's built-in
@@ -115,8 +116,8 @@ dark impls Compare
 
 ## Display
 
-There is no `toString`. Turning a value into a `String` is two jobs, so it is two
-functions: @Stdlib.display gives text for a person, and @Stdlib.inspect gives
+There is no `toString`. Turning a value into a `String` is two jobs, so it is
+two functions: @Stdlib.display gives text for a person, and @Stdlib.inspect gives
 structure for a developer. `dark search toString` finds both.
 
 `Display` defines the human-readable representation of a value.
@@ -210,7 +211,8 @@ zeroOf<Int64>()
 Calling `Zero.zero()` on its own produces this error.
 
 ```
-Zero.zero has no argument to read a type from, so it cannot tell which type you mean. Name it: `Zero.zero<Int64>(...)`
+Zero.zero has no argument to read a type from, so it cannot tell which type
+  you mean. Name it: `Zero.zero<Int64>(...)`
 ```
 
 ```
@@ -237,7 +239,8 @@ starting value. `sum` requires `Add`, and `product` requires `Multiply`.
 
 ## Related documentation
 
-- `dark docs traits` for trait declarations, bounds, and implementation selection.
+- `dark docs traits` for trait declarations, bounds, and implementation
+  selection.
 - `dark docs operators` for operators, supported types, and precedence.
 - `dark docs types` for built-in types.
 - `dark docs deprecation` for deprecating trait implementations.

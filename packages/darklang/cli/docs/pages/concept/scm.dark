@@ -90,7 +90,7 @@ dark status                       the branch, what changed, and what followed
 dark commit "<message>"           review the draft, then commit it
 dark commit "<message>" -y        commit without asking
 dark commit "<message>" --include=A,B    commit only these and what they need
-dark discard                      drop the whole draft (-y to skip the question)
+dark discard                      drop the whole draft (-y: don't ask)
 dark undo <name>                  move one item back to its previous version
 dark commits                      the commits, newest first
 dark show <id>                    what a commit holds
@@ -103,8 +103,8 @@ anything: every version stays in the store.
 A commit checks the types in your draft, and refuses a draft that has a type
 error. `dark commit --allow-type-errors` commits it anyway.
 
-`commit`, `discard`, `merge`, and `branch archive` ask before they act. Without a
-terminal they do nothing and exit 1, so a script passes `-y`.
+`commit`, `discard`, `merge`, and `branch archive` ask before they act. Without
+a terminal they do nothing and exit 1, so a script passes `-y`.
 
 ## Branches
 
@@ -152,7 +152,7 @@ couldn't merge: branch has active children -- merge or archive them first
 
 ```
 dark merge <name> [-y]     add the branch's changes to its parent
-dark rebase <name>         take the parent's current state as the branch's new base
+dark rebase <name>         make the parent's current state the branch's base
 ```
 
 A branch with uncommitted edits can't merge. Commit or discard them first.
@@ -170,7 +170,8 @@ recorded for you to review:
 ```
 $ dark merge fix-a -y
 Merged 4 op(s) from branch "fix-a" into its parent.
-2 conflict(s) auto-resolved by recency and recorded -- the losing version is kept, not dropped.
+2 conflict(s) auto-resolved by recency and recorded -- the losing version is
+  kept, not dropped.
   -> `dark conflicts` to review the 2 auto-pick(s)
 ```
 
@@ -181,7 +182,8 @@ hash decides.
 dark conflicts                      the picks you haven't reviewed
 dark conflicts show <id>            both versions
 dark conflicts ack <id>             keep the pick
-dark conflicts override <id> A|B    take the other version (A is yours, B is the one that arrived)
+dark conflicts override <id> A|B    take the other version (A is yours, B is
+                                    the one that arrived)
 dark conflicts branch <branch>      a branch's conflicts, before you merge it
 dark resolve <branch> <name> mine|theirs    settle one name on a branch
 ```
@@ -224,8 +226,8 @@ dark ops show <id>    what one op does
 
 ## JSON for scripts and agents
 
-`status`, `commit`, `deps`, `conflicts`, `constraints`, `commits`, and `branches`
-take `--json`. It holds the same data as the usual output.
+`status`, `commit`, `deps`, `conflicts`, `constraints`, `commits`, and
+`branches` take `--json`. It holds the same data as the usual output.
 
 `dark commit "<message>" --json` without `-y` commits nothing. It reports what a
 commit would do, and exits 1.

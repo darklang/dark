@@ -3,6 +3,15 @@ module Darklang.Cli.Docs.Pages.Reference.Syntax
 val aliases = [ "lang" ]
 
 
+/// The parser's keywords on two lines, so the list fits 80 columns.
+let keywordLines(): String =
+  let keywords = LanguageTools.Parser.keywords
+  let half = (Stdlib.List.length(keywords) + 1) / 2
+  let first = Stdlib.String.join(Stdlib.List.take(keywords, half), ", ")
+  let rest = Stdlib.String.join(Stdlib.List.drop(keywords, half), ", ")
+  $"{first},\n{rest}"
+
+
 // The keyword list comes from the parser, so the page computes its text.
 val page =
   """# Syntax
@@ -31,7 +40,7 @@ Dark reserves these keywords.
 
 ```
 """
-  + Stdlib.String.join(LanguageTools.Parser.keywords, ", ")
+  + keywordLines()
   + """
 ```
 
@@ -129,7 +138,8 @@ Float64   1.5, 1e5, 1.5f64
 Decimal   19.99dec
 ```
 
-`BigInt` has no fixed bit width. `Decimal` literals cannot use exponent notation.
+`BigInt` has no fixed bit width. `Decimal` literals cannot use exponent
+notation.
 
 ### Strings and chars
 
@@ -239,9 +249,9 @@ An enum type defines a set of named cases, each of which may contain fields.
 Construct an enum value using `Type.Case`, with field values enclosed in
 parentheses.
 
-The cases `Some`, `None`, `Ok`, and `Error` can be used without a type qualifier.
-Cases with fields still require parentheses, as in `Some(5)`. `Some 5` gives a
-parse error.
+The cases `Some`, `None`, `Ok`, and `Error` can be used without a type
+qualifier. Cases with fields still require parentheses, as in `Some(5)`.
+`Some 5` gives a parse error.
 
 See `dark docs enums`.
 
@@ -370,7 +380,8 @@ next(None)       // => None
 the function or lambda around it returns that at once. `?` only works inside a
 function or a lambda.
 
-See `dark docs operators` for where `?` binds and which return types it supports.
+See `dark docs operators` for where `?` binds and which return types it
+supports.
 
 ## Operators
 
@@ -425,7 +436,8 @@ let total(item: Item): Int64 =
   let subtotal = item.price * item.quantity
   subtotal + tax
 
-test totalAddsTax = Stdlib.Test.equal(total(Item { price = 3, quantity = 2 }), 8)
+test totalAddsTax =
+  Stdlib.Test.equal(total(Item { price = 3, quantity = 2 }), 8)
 ```
 
 A package module starts with the `module` keyword followed by its name.
