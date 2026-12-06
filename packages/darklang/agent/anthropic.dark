@@ -23,19 +23,28 @@ type ToolSpec =
 
 
 /// Nano-dollars per token (dollars per billion): input, output, cache read, cache write (1.25
-/// times input, the five-minute cache). Anthropic's list prices as of October 2026. Integers, so
-/// the sums cannot go wrong the way rounding a float can.
+/// times input, the five-minute cache). Anthropic's list prices as of December 2026. Integers, so
+/// the sums cannot go wrong the way rounding a float can. Haiku's are for prompts up to 100k
+/// tokens, which is where it is used.
 val prices =
-  [ ("claude-opus-5-5", (4000, 20000, 200, 5000)), ("claude-sonnet-5-5", (2000, 10000, 200, 2500)) ]
+  [ ("claude-fable-5-2", (8000, 40000, 200, 10000))
+    ("claude-opus-5-5", (4000, 20000, 200, 5000))
+    ("claude-sonnet-5-5", (2000, 10000, 100, 2500))
+    ("claude-haiku-5-5", (100, 500, 10, 125)) ]
 
 
-/// What <param usage> cost on <param model>, in nano-dollars; None for a model not in `prices`.
+/// What <param usage> cost on <param model>, in nano-dollars, side calls included; None for a
+/// model not in `prices`.
 let costNanos(model: String, usage: Usage): Option<Int64> =
   prices
   |> Stdlib.List.findFirst(fun((m, _p)) -> m == model)
   |> Stdlib.Option.map(fun((_m, p)) ->
     let (input, output, read, write) = p
-    usage.input * input + usage.output * output + usage.cacheRead * read + usage.cacheWrite * write)
+    usage.input * input
+    + usage.output * output
+    + usage.cacheRead * read
+    + usage.cacheWrite * write
+    + usage.elsewhere)
 
 
 /// <fn costNanos> in dollars.
@@ -128,15 +137,22 @@ let request(
   messages: List<Message>)
   : Stdlib.AltJson.Json =
   let n = Stdlib.List.length(tools)
-  obj(
+  // a declined request is re-run on a fallback model chosen by the API; Haiku has none
+  let fallbacks =
+    if Stdlib.String.startsWith(config.model, "claude-haiku") then
+      []
+    else
+      [ ("fallbacks", str("default")) ]
+
+  let fields =
     [ ("model", str(config.model))
       ("max_tokens", Stdlib.AltJson.Json.Integer(config.maxTokens))
       ("stream", Stdlib.AltJson.Json.Bool(true))
       // thinking is adaptive and always on for this model; effort is the dial (its default is medium)
-      ("output_config", obj([ ("effort", str(config.effort)) ]))
-      // a declined request is re-run on a fallback model chosen by the API
-      ("fallbacks", str("default"))
-      (
+      ("output_config", obj([ ("effort", str(config.effort)) ])) ]
+
+  let rest =
+    [ (
         "system",
         Stdlib.AltJson.Json.Array(
           [ withCache(obj([ ("type", str("text")), ("text", str(system)) ])) ]))
@@ -148,7 +164,9 @@ let request(
           |> Stdlib.List.indexedMap(fun(i, t) ->
             toolToJson(t, if i == n - 1 then Breakpoint.CacheLast else Breakpoint.NoBreakpoint))))
 
-      ("messages", messagesToJson(messages)) ])
+      ("messages", messagesToJson(messages)) ]
+
+  obj(Stdlib.List.flatten([ fields, fallbacks, rest ]))
 
 
 let blockFromJson(j: Stdlib.AltJson.Json): Option<Block> =
@@ -230,7 +248,8 @@ let usageFrom(fields: List<(String * Stdlib.AltJson.Json)>, base: Usage): Usage 
     { input = int("input_tokens", base.input)
       output = int("output_tokens", base.output)
       cacheRead = int("cache_read_input_tokens", base.cacheRead)
-      cacheWrite = int("cache_creation_input_tokens", base.cacheWrite) }
+      cacheWrite = int("cache_creation_input_tokens", base.cacheWrite)
+      elsewhere = base.elsewhere }
 
 
 let stopFrom(s: String): StopReason =

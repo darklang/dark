@@ -239,3 +239,16 @@ test editingATestSavesItAsATest =
   |> Stdlib.Test.equal(
     [ "test add Me.T.works -\n  1 |> Stdlib.Test.equal(1)"
       "fn Me.T.f -\n  let f(): Int64 = 1" ])
+
+
+// A test run answers with its failures and its count, not a line per test.
+test aTestRunShowsOnlyFailures =
+  Darklang.Cli.Agent.Tools.quietTests(
+    [ "ok Running: Me.T.a"
+      "Running: Me.T.b"
+      "PASS Me.T.a"
+      "FAIL Me.T.b"
+      "  expected 2, got 3"
+      "2 tests: 1 passed, 1 failed" ])
+  |> Stdlib.Test.equal(
+    [ "ok FAIL Me.T.b", "  expected 2, got 3", "2 tests: 1 passed, 1 failed" ])
