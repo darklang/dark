@@ -342,6 +342,9 @@ let findUncovered(
                 Stdlib.List.prepend(
                   replicate(Stdlib.List.length(rest), Missing.Anything),
                   Missing.Built(constructor, replicate(fieldCount, Missing.Anything))))
+            else if isExhaustive(env, subst, Stdlib.List.concat(fieldTypes, rest), specialized) then
+              // nothing missing under this constructor, so no need to search it
+              None
             else
               findUncovered(
                 env,
