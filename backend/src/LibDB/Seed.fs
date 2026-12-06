@@ -484,7 +484,10 @@ let private valueState
   : RT.ExecutionState =
   let notify _ _ _ _ = ()
   let sendException _ _ _ _ = ()
-  Execution.createState builtins pm Execution.noTracing sendException notify
+  let state =
+    Execution.createState builtins pm Execution.noTracing sendException notify
+  // a value is read with `Execution.now`, so its list ops must not spread to other workers
+  { state with spread = { state.spread with on = false } }
 
 /// A failed evaluation as the message `ValueEvaluationError` carries.
 let private failureMessage
