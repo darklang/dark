@@ -156,10 +156,12 @@ let private testPsShowTakesAPid =
           $"dark-ps-show-{System.Guid.NewGuid()}"
         )
       System.IO.Directory.CreateDirectory dir |> ignore<System.IO.DirectoryInfo>
-      LibExecution.HostRegistry.setDirectory dir
+      let state =
+        let exe = executionState state
+        InProcess { exe with host = { exe.host with registry = Some dir } }
       try
         let command = "dark serve Demo.router --port 9095 --live"
-        LibExecution.HostRegistry.register "dark serve :9095" command "main"
+        LibExecution.HostRegistry.register dir "dark serve :9095" command "main"
         let pid = string System.Environment.ProcessId
         let! (out, status) = runCliWithStatus state [ "ps"; "show"; pid ]
         Expect.equal status 0 $"a registered pid is shown: {out}"
@@ -167,7 +169,6 @@ let private testPsShowTakesAPid =
         let! (_out, missing) = runCliWithStatus state [ "ps"; "show"; "999999" ]
         Expect.equal missing 1 "a pid nothing has is still a refusal"
       finally
-        LibExecution.HostRegistry.setDirectory ""
         System.IO.Directory.Delete(dir, true)
     })
 
@@ -226,8 +227,16 @@ let private testReplayGivesBackTheRecordedAnswer =
             with _ ->
               ()
           }
-        // The guest HTTP guard refuses loopback; opened for the runs, as `http.loopback` does.
-        LibExecution.HostHttp.setGuestConfig LibExecution.HostHttp.devLoopbackConfig
+        // the guest HTTP guard refuses loopback; opened for these runs, as `http.loopback` does
+        let state =
+          let exe = executionState state
+          InProcess
+            { exe with
+                host =
+                  { exe.host with
+                      guestHttp =
+                        LibExecution.HostHttp.profileOf
+                          LibExecution.HostHttp.devLoopbackConfig } }
         let url = $"http://127.0.0.1:{port}/fresh"
         let runs =
           [ "Stdlib.printLine(\"x\")"
@@ -254,7 +263,6 @@ let private testReplayGivesBackTheRecordedAnswer =
           System.IO.File.Delete file
           origin.Stop()
           answering.Wait()
-          installTestHttpConfig ()
         let recorded = Traces.list 50
         Expect.equal
           (List.length recorded)
