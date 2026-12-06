@@ -62,7 +62,7 @@ let __bitsFrom(
       | BigEndian -> offset + k
       | LittleEndian -> offset + width - 1 - k
 
-    let byte = Builtin.bytesGetAt(bytes, i) |> Option.withDefault(0)
+    let byte = getAt(bytes, i) |> Result.withDefault(0)
     __bitsFrom(bytes, offset, width, endianness, k + 1, acc * 256 + BigInt.fromUInt8(byte))
 
 
