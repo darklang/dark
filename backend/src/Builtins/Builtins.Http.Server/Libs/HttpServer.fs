@@ -925,12 +925,9 @@ let private handleRequest
 
 // ───────── listener loop ─────────
 
-// TODO: replace `HttpListener` with raw `TcpListener` + a hand-rolled HTTP/1.1
-// parser. ~80 ms/connection on loopback today; PoC drops it to near-zero.
-// HttpListener gives us free-but-not-cheap defenses (T-E + C-L smuggling,
-// slow-loris timeouts, per-connection caps, malformed-input handling) — all
-// of which the swap PR has to re-implement before going public-facing.
-// See `notes/merge-readiness-report.md` for the dotnet-trace numbers.
+// `HttpListener` stays: a new connection costs about what a raw `TcpListener` does, and it
+// brings the parsing defenses (T-E + C-L smuggling, slow-loris timeouts, size caps, malformed
+// input) a hand-rolled HTTP/1.1 parser would have to re-implement.
 
 
 /// The answer to a request that arrives while the server is stopping.
