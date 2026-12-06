@@ -31,7 +31,9 @@ Import related declarations in one batch rather than saving them one at a time:
     | [ name ] ->
       Stdlib.printLine(greeting(name))
       0
-    | _ -> 2
+    | _ ->
+      Stdlib.printErrorLine("usage: greet <name>")
+      2
   module Tests =
     test hello = MyApp.Greet.greeting("Ada") |> Stdlib.Test.equal("Hello, Ada")
   EOF
