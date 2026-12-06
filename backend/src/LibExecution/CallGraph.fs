@@ -64,7 +64,10 @@ type Analysis =
 /// Version 5 follows a reference to a package value whose stored value holds
 /// only data; every value reference was incomplete before.
 /// Version 6 specializes open effects using call-site argument summaries.
-let analysisVersion = 6
+/// Version 7 follows the fn's own callback called by name inside a lambda, and
+/// a call of a lambda bound to a local name (a nested fn, recursive or not);
+/// both were incomplete before.
+let analysisVersion = 7
 
 module private Analysis =
   let empty : Analysis =
@@ -176,6 +179,22 @@ let callbackParams (fn : PT.PackageFn.PackageFn) : Set<int> =
     | _ -> None)
   |> Set.ofList
 
+/// The names a match pattern binds.
+let rec private matchSymbols (pattern : PT.MatchPattern) : Set<string> =
+  match pattern with
+  | PT.MPVariable(_, name) -> Set.singleton name
+  | PT.MPAs(_, inner, name) -> Set.add name (matchSymbols inner)
+  | PT.MPList(_, items) -> items |> List.map matchSymbols |> Set.unionMany
+  | PT.MPListCons(_, head, tail) -> Set.union (matchSymbols head) (matchSymbols tail)
+  | PT.MPTuple(_, first, second, rest) ->
+    first :: second :: rest |> List.map matchSymbols |> Set.unionMany
+  | PT.MPEnum(_, _, fields) -> fields |> List.map matchSymbols |> Set.unionMany
+  | PT.MPOr(_, patterns) ->
+    patterns |> NEList.toList |> List.map matchSymbols |> Set.unionMany
+  | PT.MPRecord(_, fields) ->
+    fields |> List.map (snd >> matchSymbols) |> Set.unionMany
+  | _ -> Set.empty
+
 /// Discover calls, completeness and symbolic integer arguments in one AST pass.
 /// All branches and deferred bodies contribute calls. Other syntax defaults to
 /// visiting every child and producing an unknown value.
@@ -216,8 +235,14 @@ let private analyzeWith
       note Analysis.callbackEscape
     | _ -> ()
     value
-  let rec walk env argsInScope expr =
-    let visit = walk env argsInScope
+  let isCallback value =
+    match value with
+    | Some(Argument.Parameter i) -> Set.contains i callbacks
+    | _ -> false
+  // `locals` are the names bound to a lambda literal: its body is walked where it is bound, so
+  // calling it by name adds nothing unknown
+  let rec walk env locals argsInScope expr =
+    let visit = walk env locals argsInScope
     match expr with
     | PT.EInt64(_, n)
     | PT.EInt64Suffixed(_, n) -> Argument.Int64 n
@@ -233,15 +258,29 @@ let private analyzeWith
     | PT.EVariable(_, name) ->
       Map.tryFind name env |> Option.defaultValue Argument.Unknown |> argument
     | PT.ELet(_, pattern, _, value, next) ->
-      let value = visit value
+      let bound = PT.LetPattern.symbolsUsed pattern
+      let named =
+        match pattern, value with
+        | PT.LPVariable(_, name), PT.ELambda _ -> Some name
+        | _ -> None
+      // like the compiler: the lambda calls itself by the name unless the name was bound before
+      let recursive =
+        named |> Option.filter (fun name -> not (Map.containsKey name env))
+      let value =
+        match recursive with
+        | Some name -> walk env (Set.add name locals) argsInScope value
+        | None -> visit value
       let env =
-        PT.LetPattern.symbolsUsed pattern
-        |> Set.fold (fun env name -> Map.add name Argument.Unknown env) env
+        bound |> Set.fold (fun env name -> Map.add name Argument.Unknown env) env
       let env =
         match pattern with
         | PT.LPVariable(_, name) -> Map.add name value env
         | _ -> env
-      walk env argsInScope next
+      let locals =
+        match named with
+        | Some name -> Set.add name locals
+        | None -> Set.difference locals bound
+      walk env locals argsInScope next
     | PT.EStatement(_, first, next) ->
       visit first |> ignore<Argument>
       visit next
@@ -255,7 +294,10 @@ let private analyzeWith
       cases
       |> List.map (fun c ->
         // A pattern must not inherit facts from a shadowed local binding.
-        let visitCase = walk Map.empty argsInScope
+        let bound = matchSymbols c.pat
+        let env =
+          bound |> Set.fold (fun env name -> Map.add name Argument.Unknown env) env
+        let visitCase = walk env (Set.difference locals bound) argsInScope
         c.whenCondition |> Option.iter (fun e -> visitCase e |> ignore<Argument>)
         visitCase c.rhs)
       |> Argument.Alternatives
@@ -268,6 +310,11 @@ let private analyzeWith
       match fnExpr with
       | PT.ELambda _ -> ()
       | PT.EArg(_, i) when argsInScope && Set.contains i callbacks -> ()
+      // a lambda names the callback instead of using `EArg`; it is still the caller's
+      | PT.EVariable(_, name) when
+        isCallback (Map.tryFind name env) || Set.contains name locals
+        ->
+        ()
       | _ -> note Analysis.unresolved
       visit fnExpr |> ignore<Argument>
       arguments |> NEList.toList |> List.iter (fun e -> visit e |> ignore<Argument>)
@@ -282,7 +329,7 @@ let private analyzeWith
       let values = [ visit lhs; visit rhs ]
       emit (infixRef infix impl) values |> ignore<Argument>
       Argument.Unknown
-    | PT.ELambda(_, patterns, body) -> lambda env patterns body
+    | PT.ELambda(_, patterns, body) -> lambda env locals patterns body
     | PT.EPipe(_, lhs, parts) ->
       parts
       |> List.fold
@@ -295,9 +342,12 @@ let private analyzeWith
             let values = [ value; visit rhs ]
             emit (infixRef infix impl) values |> ignore<Argument>
             Argument.Unknown
-          | PT.EPipeLambda(_, patterns, body) -> lambda env patterns body
-          | PT.EPipeVariable(_, _, arguments) ->
-            note Analysis.unresolved
+          | PT.EPipeLambda(_, patterns, body) -> lambda env locals patterns body
+          | PT.EPipeVariable(_, name, arguments) ->
+            if
+              not (isCallback (Map.tryFind name env) || Set.contains name locals)
+            then
+              note Analysis.unresolved
             arguments |> List.iter (fun e -> visit e |> ignore<Argument>)
             Argument.Unknown
           | PT.EPipeEnum(_, _, _, fields) ->
@@ -315,15 +365,17 @@ let private analyzeWith
     | _ ->
       Ast.subExprs expr |> List.iter (fun e -> visit e |> ignore<Argument>)
       Argument.Unknown
-  and lambda env patterns body =
-    let env =
+  and lambda env locals patterns body =
+    let bound =
       patterns
       |> NEList.toList
-      |> List.collect (PT.LetPattern.symbolsUsed >> Set.toList)
-      |> List.fold (fun env name -> Map.add name Argument.Unknown env) env
-    walk env false body |> ignore<Argument>
+      |> List.map PT.LetPattern.symbolsUsed
+      |> Set.unionMany
+    let env =
+      bound |> Set.fold (fun env name -> Map.add name Argument.Unknown env) env
+    walk env (Set.difference locals bound) false body |> ignore<Argument>
     Argument.Unknown
-  let returned = walk parameters true expr
+  let returned = walk parameters Set.empty true expr
   { metadata with calls = List.ofSeq sites; returnValue = returned }
 
 /// Calls in an expression, with unknown free variables. The caller supplies

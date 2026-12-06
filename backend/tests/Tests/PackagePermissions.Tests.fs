@@ -338,6 +338,86 @@ let dependencyCallbacksDoNotMakeCallersIncomplete =
       "the lambda it passed is read in full"
   }
 
+let lambdaCallingTheCallbackStaysComplete =
+  test "a lambda calling the callback by name leaves its caller complete" {
+    // `Stdlib.List.all`'s shape: its own lambda calls the callback.
+    let calls (bound : string) =
+      eLambda (gid ()) [ lpVar bound ] (eApply (eVar "f") [] [ eVar bound ])
+    let helper (hash : string) bound =
+      higherOrderFn hash (eApply (eBuiltinFn "listMap" 0) [] [ eArg 0; calls bound ])
+    let caller (hash : string) helperHash =
+      unitFn
+        hash
+        (eApply
+          (ePackageFn helperHash)
+          []
+          [ eArg 0; eLambda (gid ()) [ lpVar "x" ] (eVar "x") ])
+    let fns =
+      [ helper "calls-callback" "x"
+        caller "passes-pure-lambda" "calls-callback"
+        // here `f` is the lambda's own parameter, not the callback
+        helper "calls-shadowed" "f"
+        caller "passes-to-shadowed" "calls-shadowed" ]
+    let result hash =
+      Requirements.forFunction testEffects (closureOf fns) (PT.Hash hash)
+
+    Expect.isTrue
+      (result "passes-pure-lambda").complete
+      "the callback is the lambda the caller passed"
+    Expect.equal
+      (result "passes-pure-lambda").requiredEffects
+      Set.empty
+      "and that lambda does nothing"
+    Expect.isFalse
+      (result "passes-to-shadowed").complete
+      "a lambda parameter named like the callback is unknown"
+  }
+
+let nestedFnCallsStayComplete =
+  test "calling a nested fn, recursive or not, leaves its caller complete" {
+    // `Stdlib.List.findFirstIndex`'s shape: a nested fn calls the callback and itself.
+    let nested =
+      eLambda
+        (gid ())
+        [ lpVar "rest" ]
+        (eStatement
+          (eApply (eVar "f") [] [ eVar "rest" ])
+          (eApply (eVar "from") [] [ eVar "rest" ]))
+    let helper =
+      higherOrderFn
+        "nested-fn"
+        (eLet (lpVar "from") nested (eApply (eVar "from") [] [ eArg 0 ]))
+    // `from` is bound before, so the lambda calls that, not itself
+    let rebinding =
+      higherOrderFn
+        "rebinds-unknown"
+        (eLet
+          (lpVar "from")
+          (eVar "unknown")
+          (eLet (lpVar "from") nested (eApply (eVar "from") [] [ eArg 0 ])))
+    let caller (hash : string) helperHash =
+      unitFn
+        hash
+        (eApply
+          (ePackageFn helperHash)
+          []
+          [ eArg 0; eLambda (gid ()) [ lpVar "x" ] (eVar "x") ])
+    let fns =
+      [ helper
+        rebinding
+        caller "passes-to-nested" "nested-fn"
+        caller "passes-to-rebinding" "rebinds-unknown" ]
+    let result hash =
+      Requirements.forFunction testEffects (closureOf fns) (PT.Hash hash)
+
+    Expect.isTrue
+      (result "passes-to-nested").complete
+      "the nested fn's body was read where it was bound"
+    Expect.isFalse
+      (result "passes-to-rebinding").complete
+      "an earlier binding of the name is what the lambda calls"
+  }
+
 let reviewApprovesACallerOfACallbackTakingDependency =
   testTask "a caller of a callback-taking dependency needs no acknowledgement" {
     // The dependency is incomplete as a root of its own; the caller is not,
@@ -1065,6 +1145,8 @@ let tests =
       passedCallbacksMakeAnalysisIncomplete
       unusedNonCallbackParamsStayComplete
       dependencyCallbacksDoNotMakeCallersIncomplete
+      lambdaCallingTheCallbackStaysComplete
+      nestedFnCallsStayComplete
       reviewApprovesACallerOfACallbackTakingDependency
       reviewAcceptsAnUnchangedContract
       reviewApprovesTheRootUnderExplicitRules
