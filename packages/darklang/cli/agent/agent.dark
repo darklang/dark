@@ -323,12 +323,25 @@ let callModel(run: Run, messages: List<Agent.Message>): (Run * Agent.Event) =
       | Error(why) -> (run, Agent.Event.ModelFailed(why))
 
 
-/// The first prompt of a conversation: the task the person gave.
+val compactedHead = "The conversation so far was compacted. The task, as the person gave it:"
+
+
+/// The first prompt of a conversation: the task the person gave. After a compaction it is read
+/// back out of the compacted message, so a second compaction does not nest the first.
 let taskOf(messages: List<Agent.Message>): String =
-  messages
-  |> Stdlib.List.findFirst(fun m -> m.role == Agent.Role.User && Agent.textOf(m.content) != "")
-  |> Stdlib.Option.map(fun m -> Agent.textOf(m.content))
-  |> Stdlib.Option.withDefault("")
+  let first =
+    messages
+    |> Stdlib.List.findFirst(fun m -> m.role == Agent.Role.User && Agent.textOf(m.content) != "")
+    |> Stdlib.Option.map(fun m -> Agent.textOf(m.content))
+    |> Stdlib.Option.withDefault("")
+
+  if Stdlib.String.startsWith(first, compactedHead) then
+    let rest = Stdlib.String.trim(Stdlib.String.dropFirst(first, Stdlib.String.length(compactedHead)))
+    match Stdlib.String.indexOf(rest, "\n\nWhat the store says now") with
+    | Some(i) -> Stdlib.String.slice(rest, 0, i) |> Stdlib.Result.withDefault(rest)
+    | None -> rest
+  else
+    first
 
 
 /// The session so far as text for the small model: each turn cut short, the oldest dropped past
@@ -380,7 +393,7 @@ let smallNote(
 
 /// The one message that replaces the conversation: the task, what the store says now, and the note.
 let compactedFirst(run: Run, messages: List<Agent.Message>, note: String): Agent.Message =
-  [ "The conversation so far was compacted. The task, as the person gave it:"
+  [ compactedHead
     taskOf(messages)
     Store.stateBlock(run.ctx)
     "A note on the session before the compaction:"

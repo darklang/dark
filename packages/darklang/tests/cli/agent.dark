@@ -85,3 +85,13 @@ test whatAPersonSaysReachesTheAgent = Instance.withInstance(fun i ->
         log,
         "agent says:\n  Made Me.Agent.Test.triple.",
         "the log has what it said") ]))
+
+
+// A second compaction reads the task out of the first, rather than nesting it.
+test theTaskSurvivesACompaction =
+  let compacted =
+    Darklang.Cli.Agent.compactedHead
+    + "\n\nbuild a todo app\n\nWhat the store says now (computed, not remembered):\nBranch: clean"
+
+  Darklang.Cli.Agent.taskOf([ Darklang.Agent.userText(compacted) ])
+  |> Stdlib.Test.equal("build a todo app")
