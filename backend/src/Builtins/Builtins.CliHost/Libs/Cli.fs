@@ -1106,14 +1106,16 @@ let unannounced () : Recording =
 
 /// Write a recorded run's log as it goes, once a second, so `dark traces follow` and
 /// `traces show` can read a long run before it ends, and print <param slowNotice> at the first
-/// second. A run under a second writes and prints nothing until it ends. Answers what stops it,
-/// which waits for a write in progress and answers how many calls are stored.
+/// second, unless a terminal UI holds the screen by then. A run under a second writes and prints
+/// nothing until it ends. Answers what stops it, which waits for a write in progress and answers
+/// how many calls are stored.
 let private flushWhileRunning
   (tracer : Tracing.T)
   (slowNotice : Option<string>)
   (asking : unit -> bool)
   : unit -> Task<int> =
   let flushing = new System.Threading.CancellationTokenSource()
+  let tuiHoldsScreen = Builtins.Cli.Libs.Terminal.TerminalRestoreGuard.isArmed
   let rec flushEverySecond (from : int) (notice : Option<string>) : Task<int> =
     Task
       .Delay(1000, flushing.Token)
@@ -1126,6 +1128,8 @@ let private flushWhileRunning
             let notice =
               match notice with
               | Some _ when asking () -> notice
+              // a line in a terminal UI's frame shifts it a row
+              | Some _ when tuiHoldsScreen () -> None
               | _ ->
                 notice
                 |> Option.iter (fun text ->
