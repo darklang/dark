@@ -441,8 +441,8 @@ let executable(
 
 
 /// Why `dark eval` would refuse <param expr>, if it would: it doesn't parse, or names something
-/// the store doesn't have. darkc takes more (`7L`, `f a b`, `Stdlib.Int64.add`), so `--run` asks
-/// this first.
+/// the store doesn't have. darkc takes more (`7L`, `f a b`, `Stdlib.String.pluralize`), so
+/// `--run` asks this first.
 let evalRefusal(expr: String): Option<String> =
   match LanguageTools.Parser.Parse.initialParse(expr) with
   | Error(e) -> Some(LanguageTools.Parser.Parse.ParseError.toString(e))
@@ -452,10 +452,10 @@ let evalRefusal(expr: String): Option<String> =
     | Ok((_, [(_, name, err), ...])) ->
       let nameStr = Stdlib.String.join(name, ".")
       match err with
-      | InvalidName -> Some($"{nameStr} is not a valid name.")
+      | InvalidName -> Some($"{nameStr} is not a valid name")
       | NotFound ->
         match LanguageTools.Suggest.sentence(Packages.Errors.didYouMean(branchId, name)) with
-        | "" -> Some($"{nameStr} not found.")
+        | "" -> Some($"{nameStr} not found")
         | text -> Some($"{nameStr} not found. {text}")
     | _ -> None
 

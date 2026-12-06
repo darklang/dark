@@ -341,10 +341,13 @@ test runRefusesWhatEvalRefuses =
         Error(
           "Parse error at line 1, column 1: arguments go in parentheses, separated by commas"))
 
-      Cli.Compile.runExpression("Stdlib.Int64.add(1, 2)", 0)
+      Cli.Compile.runExpression("Stdlib.String.pluralize(\"cat\")", 0)
+      |> Stdlib.Test.equal(Error("Stdlib.String.pluralize not found"))
+
+      Cli.Compile.runExpression("Stdlib.String.lenght(\"cat\")", 0)
       |> Stdlib.Test.equal(
         Error(
-          "Stdlib.Int64.add not found. Did you mean `a + b` or `Stdlib.Int64.checkedAdd`?")) ])
+          "Stdlib.String.lenght not found. Did you mean `Stdlib.String.length`?")) ])
 
 
 test runTakesWhatEvalTakes =
