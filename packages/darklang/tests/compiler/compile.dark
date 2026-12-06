@@ -327,8 +327,8 @@ test runTakesAnExpression =
   |> Stdlib.Test.equal(([ "--run", "-1 + 2" ], 1))
 
 
-// darkc's parser takes `7L` and `f a b`; `--run` refuses them as `dark eval` does, before darkc
-// is needed.
+// darkc takes `7L`, `f a b` and names only it knows; `--run` refuses them as `dark eval` does,
+// before darkc is needed.
 test runRefusesWhatEvalRefuses =
   Stdlib.Test.all(
     [ Cli.Compile.runExpression("7L", 0)
@@ -339,12 +339,20 @@ test runRefusesWhatEvalRefuses =
       Cli.Compile.runExpression("Stdlib.Int64.mod 7 2", 0)
       |> Stdlib.Test.equal(
         Error(
-          "Parse error at line 1, column 1: arguments go in parentheses, separated by commas")) ])
+          "Parse error at line 1, column 1: arguments go in parentheses, separated by commas"))
+
+      Cli.Compile.runExpression("Stdlib.String.pluralize(\"cat\")", 0)
+      |> Stdlib.Test.equal(Error("Stdlib.String.pluralize not found"))
+
+      Cli.Compile.runExpression("Stdlib.String.lenght(\"cat\")", 0)
+      |> Stdlib.Test.equal(
+        Error(
+          "Stdlib.String.lenght not found. Did you mean `Stdlib.String.length`?")) ])
 
 
 test runTakesWhatEvalTakes =
   [ "7", "Stdlib.Int64.mod(7, 2)", "let x = 3\nx + 1" ]
-  |> Stdlib.List.map(Cli.Compile.parseRefusal)
+  |> Stdlib.List.map(Cli.Compile.evalRefusal)
   |> Stdlib.Test.equal([ None, None, None ])
 
 

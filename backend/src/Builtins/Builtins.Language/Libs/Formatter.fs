@@ -285,6 +285,8 @@ let rec private declarations
   (path : List<string>)
   (ds : List<WT.Declaration>)
   : List<Dval> =
+  // a file without a `module` header lowers as if it had one, so its fns still get laid out
+  let owned = if List.isEmpty path then [ "Format" ] else path
   ds
   |> List.map (fun d ->
     let range = declRange d
@@ -292,7 +294,7 @@ let rec private declarations
     let onMissing = NRslv.OnMissing.Allow
     let verbatim = (enum (tn Refs.item) "Verbatim" [], "")
     let lowered (f : string -> List<string> -> Dval * string) : Dval * string =
-      match path with
+      match owned with
       | [] -> verbatim
       | owner :: modules ->
         try
@@ -318,7 +320,7 @@ let rec private declarations
             Dval.list (KTCustomType(tn Refs.declaration, [])) inner ],
          "")
       | WT.DFunction fn ->
-        ctx.fnSpans.Add((fn.range, path))
+        ctx.fnSpans.Add((fn.range, owned))
         lowered (fun owner modules ->
           let wt = WT.packageFn owner modules fn
           let pt =
@@ -335,7 +337,7 @@ let rec private declarations
             [ DString fn.name.name; PT2DT.PackageFn.toDT pt ],
            hashed (Hashing.computeFnHash Hashing.Normal pt)))
       | WT.DValue v ->
-        ctx.fnSpans.Add((v.range, path))
+        ctx.fnSpans.Add((v.range, owned))
         lowered (fun owner modules ->
           let wt = WT.packageValue owner modules v
           let pt =
@@ -352,7 +354,7 @@ let rec private declarations
             [ DString v.name.name; PT2DT.PackageValue.toDT pt ],
            hashed (Hashing.computeValueHash Hashing.Normal pt)))
       | WT.DTest t ->
-        ctx.fnSpans.Add((t.range, path))
+        ctx.fnSpans.Add((t.range, owned))
         lowered (fun owner modules ->
           let wt = WT.packageTest owner modules t
           let pt =
