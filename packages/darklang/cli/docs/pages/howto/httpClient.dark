@@ -332,6 +332,10 @@ Other requests, including every call to `stream`, run in program order.
 Middleware that reads the result before returning it also makes the caller
 wait; see "Wait only when you need to".
 
+So does a function of yours that gets a URL and then reads the response:
+`List.map` runs it one URL at a time. @Stdlib.Exec.parallelMap runs it for
+every URL at once, with the results in the list's order.
+
 ### Configure connection limits
 
 At most 50 connections go to one host at a time, and further requests wait
