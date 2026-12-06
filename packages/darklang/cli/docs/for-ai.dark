@@ -140,7 +140,8 @@ Easy to miss:
 - `{ s with count = 1 }` updates a record. `Some((a, b))` keeps the tuple's parentheses.
 - `|>` passes the first argument; an `if` or `match` on its left needs parentheses.
 - An HTTP request runs in the background until used. To time one, `Stdlib.await(...)` it
-  before reading the clock again.
+  before reading the clock again. `List.map` overlaps only bare `HttpClient.get`s; to
+  fetch and read many at once, use `Stdlib.Exec.parallelMap(urls, fetch)`.
 
 ## Output, exit codes and logs
 

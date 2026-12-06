@@ -24,8 +24,10 @@ let count = Stdlib.List.length(pages)
 Here all the requests are sent at once. The print is a write, so it runs right
 away, in order. The last line looks at the results, so it waits for all of them.
 
-A read is a call that only reads: a file, the environment, a package, or an HTTP
-GET or HEAD. Anything else runs in order.
+A read is a builtin call that only reads: a file, the environment, a package, or
+an HTTP GET or HEAD. Anything else runs in order, and so does a function of yours
+that looks at what it read: `List.map(urls, fetchTitle)` fetches one URL at a time.
+@Stdlib.Exec.parallelMap runs `fetchTitle` for every URL at once.
 
 @Stdlib.await waits for a value where you call it, where otherwise the program
 would wait at the value's first use.
