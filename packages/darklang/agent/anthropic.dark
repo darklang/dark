@@ -129,6 +129,14 @@ let toolToJson(t: ToolSpec, breakpoint: Breakpoint): Stdlib.AltJson.Json =
   | NoBreakpoint -> j
 
 
+/// The system prompt's blocks: the shared part with the cache mark, then the session's own part.
+let systemBlocks(system: String): List<Stdlib.AltJson.Json> =
+  let text(t: String): Stdlib.AltJson.Json = obj([ ("type", str("text")), ("text", str(t)) ])
+  match Stdlib.String.split(system, Prompt.cacheSplit) with
+  | [shared, own] -> [ withCache(text(shared)), text(own) ]
+  | _ -> [ withCache(text(Prompt.plain(system))) ]
+
+
 /// The request body. Cache breakpoints on the system prompt, the last tool and the last message.
 let request(
   config: Config,
@@ -154,8 +162,7 @@ let request(
   let rest =
     [ (
         "system",
-        Stdlib.AltJson.Json.Array(
-          [ withCache(obj([ ("type", str("text")), ("text", str(system)) ])) ]))
+        Stdlib.AltJson.Json.Array(systemBlocks(system)))
 
       (
         "tools",

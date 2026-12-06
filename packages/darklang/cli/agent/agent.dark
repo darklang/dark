@@ -852,7 +852,7 @@ let systemPrompt(state: AppState, o: Options, cwd: String, branch: String): Stri
 let showPrompt(state: AppState, o: Options): AppState =
   let cwd = Stdlib.Cli.Posix.getCwd() |> Stdlib.Result.withDefault(".")
   let _ = Stdlib.printLine("=== system prompt")
-  let _ = Stdlib.printLine(systemPrompt(state, o, cwd, "session-s1"))
+  let _ = Stdlib.printLine(Agent.Prompt.plain(systemPrompt(state, o, cwd, "session-s1")))
   let _ =
     toolsFor(o)
     |> Stdlib.List.iter(fun t ->

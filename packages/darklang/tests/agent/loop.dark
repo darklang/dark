@@ -448,3 +448,10 @@ test whatAPersonSaysDuringAnAnswerIsAnsweredFirst =
 
   (Stdlib.List.length(s.messages), s.status, Stdlib.List.last(kinds(commands)))
   |> Stdlib.Test.equal((3, Agent.Status.WaitingForModel, Some("call")))
+
+
+// The part of the system prompt every session shares is cached apart from the session's own part.
+test theSharedPromptIsCachedApart =
+  Agent.Anthropic.systemBlocks("shared" + Agent.Prompt.cacheSplit + "own")
+  |> Stdlib.List.map(fun b -> Stdlib.String.contains(Stdlib.AltJson.format(b), "cache_control"))
+  |> Stdlib.Test.equal([ true, false ])
