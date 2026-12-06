@@ -10,9 +10,6 @@ module RT = LibExecution.RuntimeTypes
 
 open TestUtils.PTShortcuts
 
-// TODO: consider adding an Expect.equalInstructions,
-// which better points out the diffs in the lists
-
 module PM =
   module Types =
     let make hash definition : PT.PackageType.PackageType =

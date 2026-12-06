@@ -1070,7 +1070,6 @@ let interestingDvals () : List<string * RT.Dval * RT.TypeReference> =
        []
      ))
 
-    // TODO: extract what's useful in here, and create smaller tests for each
     ("record2",
      DRecord(
        FQTypeName.Package hash,
@@ -1105,6 +1104,32 @@ let interestingDvals () : List<string * RT.Dval * RT.TypeReference> =
      ),
      TCustomType(NameResolution.ok (FQTypeName.Package hash), []))
     ("dict", Dval.stringDict KTInt64 [ "foo", Dval.int64 5 ], TDict(TString, TInt64))
+    ("namedFn",
+     DApplicable(
+       AppNamedFn
+         { name = FQFnName.fqBuiltin "bigIntParse" 0
+           typeSymbolTable = TST.empty
+           typeArgs = []
+           approvalName = None
+           access = Some LibExecution.Permissions.Access.denyAll
+           argsSoFar = []
+           boundImpls = [] }
+     ),
+     TFn(NEList.singleton TString, TBigInt))
+    ("lambda",
+     DApplicable(
+       AppLambda
+         { exprId = 1234UL
+           impl = NoCode
+           closedRegisters = Captures.ofList [ (0, Dval.int64 5) ]
+           typeSymbolTable = TST.empty
+           access =
+             LibExecution.Permissions.Access.start
+               LibExecution.Permissions.Policy.denyAll
+           expectedReturn = ValueNone
+           writtenIn = ValueNone }
+     ),
+     TFn(NEList.singleton TInt64, TInt64))
     ("dict3",
      Dval.stringDict KTString [ ("type", DString "weird"); ("value", DString "x") ],
      TDict(TString, TString))
@@ -1161,7 +1186,6 @@ let interestingDvals () : List<string * RT.Dval * RT.TypeReference> =
      (TList TUInt8))
     // use image bytes here to test for any weird bytes forms
     ("bytes2",
-     // TODO: deeply nested data
      (LibConfig.File.readfileBytes LibConfig.Dirs.Testdata "sample_image_bytes.png")
      |> Dval.byteArrayToDvalList,
      (TList TUInt8))

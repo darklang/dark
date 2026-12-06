@@ -245,7 +245,6 @@ let fns () : List<BuiltInFn> =
         + "returns the joined string."
       fn =
         (function
-        // TODO add fuzzer to ensure all strings are normalized no matter what we do to them.
         | _, _, _, [| DStr s1; DStr s2 |] -> (DStr(DarkString.append s1 s2))
         | _ -> incorrectArgs ())
       previewable = Pure

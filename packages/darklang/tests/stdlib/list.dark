@@ -927,8 +927,7 @@ test uniqueByRaisesOnNaN =
 
 test unzip =
   Stdlib.Test.all(
-    [ // TODO: more tests, with values of more complex types
-      Stdlib.List.unzip([ (1, 10), (2, 20), (3, 30) ])
+    [ Stdlib.List.unzip([ (1, 10), (2, 20), (3, 30) ])
       |> Stdlib.Test.equal(([ 1, 2, 3 ], [ 10, 20, 30 ]))
 
       Stdlib.List.unzip([ (10, 6) ]) |> Stdlib.Test.equal(([ 10 ], [ 6 ])) ])

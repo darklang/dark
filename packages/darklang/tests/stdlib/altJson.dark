@@ -1,6 +1,5 @@
 module Darklang.Stdlib.AltJson.Tests
 
-// TODO: backfill a _lot_ from json.dark
 // TODO: think - should it be impossible for a JNumber to hold anything that isn't
 // alowed by JSON
 // what about huge strings or something? look into the limitations of JSON per the
