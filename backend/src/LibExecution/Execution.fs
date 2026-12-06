@@ -262,10 +262,12 @@ let executeExpr
   : Task<RT.ExecutionResult> =
   execute exeState (None, instrs)
 
-/// What a run with no reason to wait answered: a value, a printer over values with no read in
-/// flight, a scheduler's policy. One that has to wait anyway is a bug, raised here rather than
-/// waited for: the thread that would wait may be the one that has to finish it.
-let now (running : Task<'a>) : 'a =
+/// What <param run> answers, read at once: a value, a printer over values with no read in
+/// flight, a scheduler's policy. It runs with spreading off, since a list op spread onto other
+/// workers leaves the answer unfinished here. One that has to wait anyway is a bug, raised here
+/// rather than waited for: the thread that would wait may be the one that has to finish it.
+let now (state : RT.ExecutionState) (run : RT.ExecutionState -> Task<'a>) : 'a =
+  let running = run { state with spread = { state.spread with on = false } }
   if running.IsCompleted then
     running.Result
   else
@@ -321,7 +323,9 @@ let evaluatingValueReader
           None
         else
           try
-            match now (evaluateValue (stateWith read) name body) with
+            match
+              now (stateWith read) (fun state -> evaluateValue state name body)
+            with
             | Ok body ->
               let value = Dval.packageValue hash body
               evaluated[hash] <- value

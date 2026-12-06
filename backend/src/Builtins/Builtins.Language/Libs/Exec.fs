@@ -133,29 +133,29 @@ let chooserFor
     if not complained then
       complained <- true
       let name =
-        LibExecution.Execution.now (LibExecution.Execution.fnNameToString state fn)
+        LibExecution.Execution.now state (fun state ->
+          LibExecution.Execution.fnNameToString state fn)
       System.Console.Error.WriteLine(policyComplaint name what)
   fun runnable ->
     let arg =
       DList(ValueType.Known(summaryType ()), Items(runnable |> List.map summaryToDT))
     try
       match
-        LibExecution.Execution.now (
-          LibExecution.Execution.executeFunction state fn [] (NEList.singleton arg)
-        )
+        LibExecution.Execution.now state (fun state ->
+          LibExecution.Execution.executeFunction state fn [] (NEList.singleton arg))
       with
       | Ok(DEnum(_, _, _, "Some", [ DUuid id ])) -> Some id
       | Ok(DEnum(_, _, _, "None", [])) -> None
       | Ok other ->
         let shown =
-          LibExecution.Execution.now (LibExecution.Execution.dvalToRepr state other)
+          LibExecution.Execution.now state (fun state ->
+            LibExecution.Execution.dvalToRepr state other)
         complain $"answered {shown} rather than a process id"
         None
       | Error(rte, _) ->
         let shown =
-          LibExecution.Execution.now (
-            LibExecution.Execution.runtimeErrorMessage state rte
-          )
+          LibExecution.Execution.now state (fun state ->
+            LibExecution.Execution.runtimeErrorMessage state rte)
         complain $"failed ({shown})"
         None
     with ex ->
