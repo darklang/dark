@@ -95,7 +95,7 @@ test docsCheckReportsIssuesAndSetsExitCode =
         Instance.exitedWith(unknownCode, 1, "a topic with no checks fails")
         Instance.says(
           unknown,
-          "No checks for docs page `for-ai`",
+          "error: `docs for-ai` is not a text page, so it has no checks.",
           "the unavailable check names the topic")
 
         Instance.exitedWith(saveCode, 0, "the function override was saved")
@@ -203,6 +203,38 @@ test cliIndexComesFromTheRegistry = Instance.withInstance(fun instance ->
         docs,
         "`status`",
         "the index lists the commands that take --json") ]))
+
+
+/// A name that is no page fails `docs check` and `--md` with an error, a near name and a hint.
+test unknownPagesAreErrors = Instance.withInstance(fun instance ->
+  let (checkCode, check) =
+    Instance.ran(instance, [ "docs", "check", "operatrs" ])
+
+  let (mdCode, md) = Instance.ran(instance, [ "docs", "zzznope", "--md" ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(checkCode, 1, check)
+      Instance.says(
+        check,
+        "error: No docs page `operatrs`.",
+        "check says the page is unknown")
+
+      Instance.says(check, "operators", "and names the nearest page")
+
+      Instance.says(
+        check,
+        "  hint: `dark docs` lists the pages",
+        "and what to run next")
+
+      Instance.exitedWith(mdCode, 1, md)
+      Instance.says(
+        md,
+        "error: No docs page `zzznope`.",
+        "--md says the page is unknown")
+
+      Instance.says(
+        md,
+        "  hint: `dark docs` lists the pages.",
+        "and what to run next") ]))
 
 
 /// The Markdown form: names as code spans, examples in ```dark fences, no `@` and no status line.
@@ -337,6 +369,10 @@ test typecheckBlocksCompareDiagnostics =
             [ right ]) ])
 
       Stdlib.Test.equal(messages([ right ]), [])
+      Stdlib.Test.expect(
+        Stdlib.List.length(messages([ right, right ])) == 1,
+        "a diagnostic expected twice but given once is reported")
+
       // A wrong or missing warning is reported, with what the checker said instead.
       Stdlib.Test.expect(
         Stdlib.List.length(messages([ "[NonExhaustiveMatch] something else" ]))
