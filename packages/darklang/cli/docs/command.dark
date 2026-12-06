@@ -85,7 +85,7 @@ module Topics =
           category = None
           content =
             (fun () ->
-               "Run `docs stdlib` to list the modules. `docs stdlib-conventions` has the rules they follow.")
+               "Run `docs stdlib` to list the modules.\n`docs stdlib-conventions` has the rules they follow.")
           subtopics = [] }
 
       // `signatures` is a *live* topic: rendered by querying the package DB

@@ -12,7 +12,7 @@ such as `List<Int64>`. You can also define your own types with `type`.
 Int8       5s8             an 8-bit signed integer
 Int16      5s16            a 16-bit signed integer
 Int32      5s32            a 32-bit signed integer
-Int64      5, -42          a 64-bit signed integer; a bare integer where nothing decides
+Int64      5, -42          a 64-bit signed integer; a bare integer's default
 Int128     5s128           a 128-bit signed integer
 UInt8      5u8             an 8-bit unsigned integer
 UInt16     5u16            a 16-bit unsigned integer
@@ -20,7 +20,7 @@ UInt32     5u32            a 32-bit unsigned integer
 UInt64     5u64            a 64-bit unsigned integer
 UInt128    5u128           a 128-bit unsigned integer
 BigInt     5z              a whole number with no size limit
-Float64    3.14, -0.5      a number with a fraction; bare, where nothing decides
+Float64    3.14, -0.5      a number with a fraction; a bare one's default
 Float32    1.5f32          a smaller, less precise Float64
 Decimal    19.99dec        exact base-10 arithmetic, for money
 String     "hello"
@@ -53,9 +53,9 @@ Stdlib.Char.toUppercase('ß')           // => 'ß'
 ## Collections
 
 ```
-List<'a>            // items of one type, such as a primitive, custom, or collection type
+List<'a>            // items of one type: primitive, custom, or collection
 Dict<'key, 'value>  // keys of one type mapped to values of one type
-('a * 'b)           // tuple with a fixed number of items that can have different types
+('a * 'b)           // a fixed number of items; types may differ
 Stream<'a>          // items of one type, produced as you read them
 ```
 

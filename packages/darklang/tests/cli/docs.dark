@@ -52,6 +52,20 @@ test logsNameEveryFile =
         "the docs name cli.log, host-audit.jsonl and --telemetry")))
 
 
+// `dark docs` pages fit an 80-column terminal.
+test docsFitIn80Columns =
+  Stdlib.Test.all(
+    Cli.Tests.DocsExamples.pages()
+    |> Stdlib.List.map(fun((name, text)) ->
+      let wide =
+        Stdlib.String.splitOnNewline(text)
+        |> Stdlib.List.filter(fun line -> Stdlib.String.length(line) > 80)
+
+      Stdlib.Test.expect(
+        Stdlib.List.isEmpty(wide),
+        $"""docs {name} has lines over 80 columns:\n{Stdlib.String.join(wide, "\n")}""")))
+
+
 // `dark docs` is read by people with no checkout of the repository.
 test docsNameNoRepoPaths =
   Stdlib.Test.all(
@@ -93,7 +107,7 @@ test docsListsItsTopicsAndPrintsOne = Instance.withInstance(fun i ->
       Instance.exitedWith(syntaxCode, 0, "and prints one")
       Instance.says(
         syntax,
-        Stdlib.String.join(LanguageTools.Parser.keywords, ", "),
+        PrettyPrinter.indent(Cli.Docs.Pages.Reference.Syntax.keywordLines()),
         "which lists the keywords")
 
       Instance.says(

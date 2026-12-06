@@ -6,7 +6,8 @@ module Darklang.Cli.Docs.RenderAndCheckPages
 // under Reference in `dark docs`.
 // Use `@Stdlib.String.split` to track a reference in prose.
 // In a ```dark block, use `// =>` to specify the expected result.
-// In a ```dark typecheck block, use `// diagnostic: [Code] message` for each expected diagnostic.
+// In a ```dark typecheck block, use `// diagnostic: [Code] message` for each expected diagnostic;
+// a `//` line right under one continues it.
 
 type Page =
   { id: String
@@ -396,22 +397,35 @@ let parseExampleBlock(codeLines: List<String>): Block =
 val diagnosticMarker = "// diagnostic:"
 
 
-/// Read the code and expected diagnostics in a ```dark typecheck block.
+/// Read the code and expected diagnostics in a ```dark typecheck block. A `//` line right after
+/// a diagnostic continues it, so a long one fits 80 columns.
 let parseTypecheckBlock(lines: List<String>): Block =
+  let after = fun(line, marker) ->
+    Stdlib.String.trim(
+      Stdlib.String.dropFirst(Stdlib.String.trim(line), Stdlib.String.length(marker)))
+
   let hasMarker = fun line -> Stdlib.String.startsWith(Stdlib.String.trim(line), diagnosticMarker)
-  let expected =
+  let continues = fun line -> Stdlib.String.startsWith(Stdlib.String.trim(line), "//")
+
+  // the flag says whether the line above belongs to a diagnostic
+  let (expected, codeLines, _) =
     lines
-    |> Stdlib.List.filter(hasMarker)
-    |> Stdlib.List.map(fun line ->
-      Stdlib.String.trim(
-        Stdlib.String.dropFirst(Stdlib.String.trim(line), Stdlib.String.length(diagnosticMarker))))
+    |> Stdlib.List.fold(([], [], false), fun((expected, code, inDiagnostic), line) ->
+      match expected with
+      | _ when hasMarker(line) -> ([ after(line, diagnosticMarker), ...expected ], code, true)
+      | [last, ...rest] when inDiagnostic && continues(line) ->
+        ([ last + " " + after(line, "//"), ...rest ], code, true)
+      | _ -> (expected, [ line, ...code ], false))
 
   let declaration =
-    lines
-    |> Stdlib.List.filter(fun line -> Stdlib.Bool.not(hasMarker(line)))
+    codeLines
+    |> Stdlib.List.reverse
     |> Stdlib.String.join("\n")
 
-  Block.TypecheckExample(Stdlib.String.join(lines, "\n"), declaration, expected)
+  Block.TypecheckExample(
+    Stdlib.String.join(lines, "\n"),
+    declaration,
+    Stdlib.List.reverse(expected))
 
 
 /// Code lines collected since an opening fence.

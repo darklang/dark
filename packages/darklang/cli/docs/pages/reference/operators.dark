@@ -29,13 +29,15 @@ You can also use `+` to concatenate strings.
 "a" + "b"    // => "ab"
 ```
 
-- Integer division rounds toward zero. Integer and Decimal division by zero raise an error.
+- Integer division rounds toward zero. Integer and Decimal division by zero
+  raise an error.
 - Float32 and Float64 division by zero can produce infinity or NaN.
-- `%` returns the remainder of division for integers and Decimal. A nonzero remainder has
-  the sign of the left operand. To wrap into `0 <= r < b` for a positive divisor `b`, use
-  `mod` on the corresponding integer type or Decimal. Float32 and Float64 don't support `%`.
-- `**` works on integers and floats. For an integer base, the exponent must be nonnegative.
-  You can use negative exponents with floats.
+- `%` returns the remainder of division for integers and Decimal. A nonzero
+  remainder has the sign of the left operand. To wrap into `0 <= r < b` for a
+  positive divisor `b`, use `mod` on the corresponding integer type or Decimal.
+  Float32 and Float64 don't support `%`.
+- `**` works on integers and floats. For an integer base, the exponent must be
+  nonnegative. You can use negative exponents with floats.
 - Unary `-x` works on signed integers, BigInt, floats, and Decimal.
 
 ```dark
@@ -55,8 +57,8 @@ Stdlib.Decimal.power(1.1dec, 2)    // => 1.21dec
 
 ### Overflow
 
-- Fixed-width integers wrap on overflow. The same rule applies to the smallest value
-  of any signed fixed-width integer type.
+- Fixed-width integers wrap on overflow. The same rule applies to the smallest
+  value of any signed fixed-width integer type.
 - BigInt (`1z`) has no fixed bit width, so it doesn't wrap.
 - Float32 and Float64 can give infinity when a result is too large to represent.
 - Decimal (`19.99dec`) can have up to 28 digits after the decimal point. If a
@@ -69,9 +71,9 @@ Stdlib.Decimal.power(1.1dec, 2)    // => 1.21dec
 
 ## Comparison
 
-Use `==` to check whether two values are equal and `!=` to check whether they are
-different. The values must have compatible types. Darklang compares records field
-by field and lists item by item.
+Use `==` to check whether two values are equal and `!=` to check whether they
+are different. The values must have compatible types. Darklang compares records
+field by field and lists item by item.
 
 Trailing zeros don't affect Decimal equality, and NaN is not equal to itself.
 
@@ -82,7 +84,8 @@ Trailing zeros don't affect Decimal equality, and NaN is not equal to itself.
 ```
 
 `<`, `<=`, `>`, and `>=` use @Stdlib.Compare. Numeric types, String, Char, and
-DateTime all support ordering. Run `dark impls Compare` to see the implementations.
+DateTime all support ordering. Run `dark impls Compare` to see the
+implementations.
 
 ```dark
 "apple" < "banana"    // => true
@@ -93,7 +96,8 @@ DateTime all support ordering. Run `dark impls Compare` to see the implementatio
 Use `!` to negate a Bool, `&&` to check if both operands are true, and `||` to
 check if at least one is true.
 
-Both `&&` and `||` short-circuit. `false && y` and `true || y` don't evaluate `y`.
+Both `&&` and `||` short-circuit. `false && y` and `true || y` don't evaluate
+`y`.
 
 ```dark
 !true            // => false
@@ -108,9 +112,9 @@ All integer types support `&` (AND), `|` (OR), `^` (XOR), `~x` (flip every bit),
 
 Both operands must have the same type, including the shift count. A bare number
 takes the other side's type: `1 << 4s8` is `16s8`, but `1u8 << 4s8` is an error.
-For fixed-width integers, the shift count is taken modulo the bit width, and negative
-shift counts also wrap. BigInt shift counts must be between `0z` and `2147483647z`,
-inclusive.
+For fixed-width integers, the shift count is taken modulo the bit width, and
+negative shift counts also wrap. BigInt shift counts must be between `0z` and
+`2147483647z`, inclusive.
 
 Right shifts (`>>`) preserve the sign bit for signed integers and fill the high
 bits with zeros for unsigned integers.
@@ -165,8 +169,8 @@ let addOne = fun s -> Ok(Stdlib.Int64.parse(s)? + 1)
 
 ## Operators as functions
 
-Put a binary arithmetic, comparison, or bitwise operator in parentheses to use it
-as a function.
+Put a binary arithmetic, comparison, or bitwise operator in parentheses to use
+it as a function.
 
 ```dark
 (+)(2, 3)    // => 5
@@ -179,7 +183,8 @@ own types. See `dark docs traits` for more details.
 ## List spread
 
 Use `...` inside a list literal to insert the items of another list.
-You can spread multiple lists in the same literal. Spreading an empty list adds no items.
+You can spread multiple lists in the same literal. Spreading an empty list adds
+no items.
 
 ```dark
 let xs = [2, 3]
@@ -189,9 +194,9 @@ let xs = [2, 3]
 
 ## Precedence
 
-The operators below are listed from lowest to highest precedence. Binary operators
-with the same precedence group from left to right, except `**`, which groups from
-right to left.
+The operators below are listed from lowest to highest precedence. Binary
+operators with the same precedence group from left to right, except `**`, which
+groups from right to left.
 
 ```
 |>

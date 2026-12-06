@@ -42,7 +42,8 @@ let hello(args: List<String>): Int64 =
 Any other function is refused, with its signature:
 
 ```text
-Me.Tools.add takes (earg1: Int64, earg2: Int64); an executable's fn takes List<String> or nothing, as for `dark run`.
+Me.Tools.add takes (earg1: Int64, earg2: Int64); an executable's fn takes
+  List<String> or nothing, as for `dark run`.
 ```
 
 ## Compile and run an expression
@@ -152,7 +153,8 @@ repository, `scripts/compiler/build` builds one.
 Without a compiler, `dark compile` stops and says where it looked:
 
 ```text
-No compiler at ~/.darklang/compiler/0fc327b37/darkc. `scripts/compiler/build` in the dark repo builds one there.
+No compiler at ~/.darklang/compiler/0fc327b37/darkc. `scripts/compiler/build`
+  in the dark repo builds one there.
 ```
 
 The first compile asks before it prepares the compiler's standard library in

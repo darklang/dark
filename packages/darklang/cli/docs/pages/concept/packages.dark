@@ -57,8 +57,8 @@ dark nav <module>         go to a module in the interactive CLI
 
 A package item whose name starts with `__` is an internal helper. Listings,
 search, and completion omit these items by default. Add `--include-internal`
-to `dark ls`, `dark tree`, or `dark search` to see them. Use an internal helper's
-full name to call it or read it with `dark view`.
+to `dark ls`, `dark tree`, or `dark search` to see them. Use an internal
+helper's full name to call it or read it with `dark view`.
 
 ## An item is its content
 
@@ -67,7 +67,8 @@ Two items with the same code are stored once:
 
 ```
 $ dark val MyOrg.MyApp.limit '6'
-✓ Created value MyOrg.MyApp.limit (same code as Darklang.Cli.Workbench.baseViewCount, stored once)
+✓ Created value MyOrg.MyApp.limit (same code as
+  Darklang.Cli.Workbench.baseViewCount, stored once)
 ```
 
 Editing an item makes a new one with a new hash, and moves the name to it. The
@@ -79,5 +80,6 @@ The standard library is written in Dark, and you can read it with `dark view`.
 `dark docs stdlib` lists its modules.
 
 A builtin is a function that is part of the runtime. The standard library wraps
-the builtins, so your code calls the standard library. `dark builtins` lists them.
+the builtins, so your code calls the standard library. `dark builtins` lists
+them.
 """

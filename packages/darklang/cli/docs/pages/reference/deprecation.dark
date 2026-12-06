@@ -27,21 +27,23 @@ Choose at most one of `--replacement` and `--block-execution` when you deprecate
 an item.
 
 ```
-dark deprecate fn Me.Lists.oldMap --replacement Me.Lists.map --reason "rewrite for perf" --yes
-dark deprecate fn Me.Crypto.brokenHash --block-execution --reason "unsafe" --yes
+dark deprecate fn Me.Lists.oldMap --replacement Me.Lists.map \
+  --reason "rewrite for perf" --yes
+dark deprecate fn Me.Crypto.brokenHash --block-execution \
+  --reason "unsafe" --yes
 ```
 
 ## Options
 
 ```
---replacement <name>     recommend a replacement of the same kind (deprecate only)
---block-execution        require --allow-harmful to run the function (deprecate only)
---reason <text>, -m      explain why the item is deprecated
---yes, -y                skip confirmation
---dry-run                preview changes without applying them
---json                   print the result as JSON
---ignore-dependents      bypass the dependency check (delete only)
---force                  bypass the dependency check and skip confirmation (delete only)
+--replacement <name>  suggest a replacement of the same kind (deprecate only)
+--block-execution     require --allow-harmful to run it (deprecate only)
+--reason <text>, -m   explain why the item is deprecated
+--yes, -y             skip confirmation
+--dry-run             preview changes without applying them
+--json                print the result as JSON
+--ignore-dependents   bypass the dependency check (delete only)
+--force               skip the dependency check and confirmation (delete only)
 ```
 
 ## Names and code
@@ -69,7 +71,8 @@ the target.
 ```
 $ dark delete fn Me.Lists.oldMap --yes
 1 live dependent still references this item.
-Use `deprecate` to give them time to migrate, or pass `--ignore-dependents` / `--force`.
+Use `deprecate` to give them time to migrate, or pass `--ignore-dependents` /
+  `--force`.
 ```
 
 Use `--ignore-dependents` to bypass the dependency check. `--force` also skips
@@ -87,7 +90,8 @@ A function deprecated with `--block-execution` is marked as harmful.
 
 ```
 $ dark eval "Me.Crypto.brokenHash(1)"
-Error: Refusing to run a function marked Harmful. Pass --allow-harmful to run/eval if you really meant to.
+Error: Refusing to run a function marked Harmful. Pass --allow-harmful to
+  run/eval if you really meant to.
 ```
 
 Use `--allow-harmful` with `dark run` or `dark eval` to allow the call.

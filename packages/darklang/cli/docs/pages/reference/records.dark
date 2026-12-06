@@ -3,8 +3,8 @@ module Darklang.Cli.Docs.Pages.Reference.Records
 val page =
   """# Records
 
-Records group related values into named fields. Each field can have a different type.
-Separate fields with commas or write each field on its own line.
+Records group related values into named fields. Each field can have a different
+type. Separate fields with commas or write each field on its own line.
 
 ## Define
 
