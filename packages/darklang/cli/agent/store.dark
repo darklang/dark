@@ -203,7 +203,9 @@ let beforeRuns(ctx: Tools.Context, text: String): List<String> =
 let crashed(r: Sessions.Reply): Bool =
   Stdlib.List.any(r.lines, fun l ->
     let l = Stdlib.String.trim(l)
-    Stdlib.String.startsWith(l, "Call stack") || Stdlib.String.startsWith(l, "Script error"))
+    Stdlib.String.startsWith(l, "Call stack")
+    || Stdlib.String.startsWith(l, "Script error")
+    || Stdlib.String.startsWith(l, "hint: dark traces show "))
 
 
 /// The trace ids a failed `run` reply names.
