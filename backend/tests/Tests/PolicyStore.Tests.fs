@@ -452,6 +452,32 @@ let suiteNeverUsesTheClonesPolicy =
     | Error e -> failtest e
   }
 
+/// The lock is a file in the policy directory. A holder in another process shows up as one more
+/// handle on it, so a second open stands in for that process here.
+let policyLockWaitsForItsHolder =
+  test "the policy lock waits for whoever holds it" {
+    match LibExecution.HostSecurity.policyDirectory () with
+    | Error e -> failtest e
+    | Ok dir ->
+      let lockPath = System.IO.Path.Combine(dir, ".lock")
+      LocalFile.withExclusiveLock (fun () -> ())
+      let held =
+        new System.IO.FileStream(
+          lockPath,
+          System.IO.FileMode.Open,
+          System.IO.FileAccess.ReadWrite,
+          System.IO.FileShare.None
+        )
+      let waiter =
+        System.Threading.Tasks.Task.Run(fun () ->
+          LocalFile.withExclusiveLock (fun () -> 1))
+      System.Threading.Thread.Sleep 200
+      let ranWhileHeld = waiter.IsCompleted
+      held.Dispose()
+      Expect.isFalse ranWhileHeld "it waits while the file is held"
+      Expect.equal (waiter.Result) 1 "and runs once it is let go"
+  }
+
 let tests =
   testList
     "policyStore"
@@ -466,4 +492,5 @@ let tests =
       seedClassifiesTheFileFailClosed
       linkedPolicyAncestorsNeedRoot
       approvalAndReviewedVersionAreOneTransaction
-      reapprovingOneRootLeavesOthersStale ]
+      reapprovingOneRootLeavesOthersStale
+      policyLockWaitsForItsHolder ]
