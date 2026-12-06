@@ -32,7 +32,7 @@ module Registry =
 
 
   let acceptsHelp(): Accepts.Accepts =
-    Accepts.textBetween(0, 1)
+    Accepts.text(0)
 
 
   let acceptsConfig(): Accepts.Accepts =
@@ -129,7 +129,9 @@ module Registry =
         ("count", Accepts.withValues([ "--for" ], Accepts.freeText(0, [])))
         ("add", Accepts.text(2))
         ("from-trace", Accepts.freeText(0, [])) ],
-      Accepts.nothing())
+      Accepts.withValues(
+        [ "--jobs", "--seed" ],
+        Accepts.freeText(0, [ "--force", "--brief", "--verbose", "--json" ])))
 
 
   let acceptsDeps(): Accepts.Accepts =

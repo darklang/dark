@@ -1020,7 +1020,7 @@ test writer =
     })
 
 let packageTestsRequireRun =
-  instanceTest "test shows help and requires run to execute tests" (fun state ->
+  instanceTest "test shows help, and test <names> is test run <names>" (fun state ->
     task {
       for args in [ [ "test" ]; [ "test"; "--help" ]; [ "test"; "run"; "--help" ] ] do
         let! output, code = runCliWithStatus state args
@@ -1029,21 +1029,14 @@ let packageTestsRequireRun =
         Expect.isFalse (output.Contains "Running:") "help starts no tests"
         Expect.isFalse (output.Contains " ran,") "help reports no test results"
       for args in
-        [ [ "test"; "Stdlib.Float64" ]
-          [ "test"; "--force" ]
-          [ "test"; "--jobs"; "2" ] ] do
+        [ [ "test"; "run"; "Tests.NoSuchTestForRunCommand" ]
+          [ "test"; "Tests.NoSuchTestForRunCommand" ] ] do
         let! output, code = runCliWithStatus state args
-        Expect.equal code 2 "running tests requires the run subcommand"
-        Expect.isFalse
-          (output.Contains "Running:")
-          "invalid commands start no tests"
-      let! output, code =
-        runCliWithStatus state [ "test"; "run"; "Tests.NoSuchTestForRunCommand" ]
-      Expect.equal code 1 "a run with no matching tests fails"
-      Expect.stringContains
-        output
-        "No package tests matched."
-        "run reached discovery"
+        Expect.equal code 1 "a run with no matching tests fails"
+        Expect.stringContains
+          output
+          "No package tests matched."
+          "run reached discovery"
     })
 
 let packageTestJobsRejectInvalidCounts =

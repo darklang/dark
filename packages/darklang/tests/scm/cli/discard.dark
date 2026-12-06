@@ -198,3 +198,20 @@ test discardingANewItemTakesItsContentToo =
       saveNumber(dark, "Tests.Discard.good", "2")
       run(dark, [ "discard", "Tests.Discard.bad", "-y" ])
       commit(dark, "the broken item no longer blocks commit") ])
+
+
+test discardOfAModuleDropsItsDraftItems =
+  scenario(fun dark ->
+    [ saveNumber(dark, "Tests.App.kept", "1")
+      commit(dark, "base")
+      saveNumber(dark, "Tests.App.Scratch.a", "2")
+      saveNumber(dark, "Tests.App.Scratch.Deeper.b", "3")
+      saveNumber(dark, "Tests.App.kept", "4")
+      run(dark, [ "discard", "-y", "Tests.App.Scratch" ])
+      notFound(dark, "Tests.App.Scratch.a()", "an item in the module is gone")
+      notFound(dark, "Tests.App.Scratch.Deeper.b()", "and one below it")
+      evals(
+        dark,
+        "Tests.App.kept()",
+        "4",
+        "a draft outside the module stays") ])

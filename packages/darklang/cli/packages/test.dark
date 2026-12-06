@@ -515,6 +515,7 @@ let execute(state: AppState, args: List<String>): AppState =
   | [] ->
     Stdlib.printLine(help(state))
     state
+  | runArgs -> runTests(state, runArgs)
 
 
 /// `dark test run [--force] [--jobs <count>] [--seed <n>] [filters]`: run the matching tests,
@@ -1272,6 +1273,8 @@ let help(_state: AppState): String =
   [ "Run package tests on the current branch, or add one."
     ""
     usage
+    ""
+    "`test <names>` is `test run <names>`."
     ""
     "A test is rerun only when it, anything it uses, or the build changes: a"
     "change to something it uses gives the test itself a new version. Use"

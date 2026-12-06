@@ -1,0 +1,38 @@
+/// Commands as agents guess them: a subcommand after `help`, `test` without `run`, `docs list`,
+/// two names to `delete`, a fn to `typecheck`.
+module Darklang.Cli.Tests.GuessedCommands
+
+test guessedFormsDoWhatTheyLookLike = Instance.withInstance(fun i ->
+  let (helpCode, helpOut) = Instance.ran(i, [ "help", "test", "run" ])
+
+  let (testCode, testOut) = Instance.ran(i, [ "test", "Zzz.Nope" ])
+
+  let (docsCode, docsOut) = Instance.ran(i, [ "docs", "list" ])
+
+  let (deleteCode, deleteOut) =
+    Instance.ran(i, [ "delete", "Me.Zzz.a", "Me.Zzz.b" ])
+
+  let (fnCode, fnOut) = Instance.ran(i, [ "typecheck", "Stdlib.Bool.and" ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(helpCode, 0, "help test run")
+      Instance.says(helpOut, "test from-trace", "help for test")
+      Instance.exitedWith(testCode, 1, "test <name>")
+      Instance.says(
+        testOut,
+        "No package tests matched",
+        "test <name> is test run <name>")
+
+      Instance.exitedWith(docsCode, 0, "docs list")
+      Instance.says(
+        docsOut,
+        "Available documentation topics",
+        "docs list lists the topics")
+
+      Instance.exitedWith(deleteCode, 1, "delete with two names")
+      Instance.says(
+        deleteOut,
+        "`dark delete Me.Zzz.a`, then `dark delete Me.Zzz.b`",
+        "one at a time")
+
+      Instance.exitedWith(fnCode, 0, "typecheck of a fn")
+      Instance.says(fnOut, "checked 1, failed 0", "just that fn") ]))

@@ -26,7 +26,7 @@ type ParsedArgs =
     conflictingFilters: Bool }
 
 
-val usage = "Usage: typecheck [<module>] [--failed] [--incomplete] [--all] [--json]"
+val usage = "Usage: typecheck [<module> | <name>] [--failed] [--incomplete] [--all] [--json]"
 
 
 val argSpec =
@@ -121,6 +121,36 @@ let itemLabelIn(
   | [] -> fallbackLabel(reference)
   | [path] -> path
   | _ -> Stdlib.String.join(paths, ", ")
+
+
+/// Whether <param path> names a fn, type or value, written with or without its owner.
+let namesAnItem(branchId: Uuid, path: List<String>): Bool =
+  match Stdlib.List.last(path) with
+  | None -> false
+  | Some(name) ->
+    let modules = Stdlib.List.dropLast(path)
+    [ modules, Stdlib.List.prepend(modules, "Darklang") ]
+    |> Stdlib.List.any(fun m ->
+      let found = Query.searchExactMatch(branchId, m, name)
+      Stdlib.Bool.not(
+        Stdlib.List.isEmpty(found.fns)
+        && Stdlib.List.isEmpty(found.types)
+        && Stdlib.List.isEmpty(found.values)))
+
+
+/// The audit of one fn, type or value, named by <param path>: its module's audit, cut down to it.
+let itemReport(branchId: Uuid, path: List<String>): LanguageTools.AtRestTypeChecker.Report =
+  let name = Stdlib.String.join(path, ".")
+  let named = fun location ->
+    let full = fullPath(location)
+    full == name || Stdlib.String.endsWith(full, "." + name)
+
+  let report = AtRestCheck.checkModule(branchId, Stdlib.List.dropLast(path))
+  { report with
+      items =
+        report.items
+        |> Stdlib.List.filter(fun item ->
+          Stdlib.List.any(locationsFor(branchId, item.item), named)) }
 
 
 /// The item under every name it has on the branch.
@@ -261,7 +291,7 @@ let execute(state: AppState, args: List<String>): AppState =
     Stderr.usage(usage)
     failed(state)
   else if Stdlib.List.length(parsed.positionals) > 1 then
-    printErr("typecheck takes at most one module to scope the audit to")
+    printErr("typecheck takes at most one module or name to scope the audit to")
     Stderr.usage(usage)
     failed(state)
   else if parsed.conflictingFilters then
@@ -280,7 +310,12 @@ let execute(state: AppState, args: List<String>): AppState =
     let report =
       match scope with
       | [] -> AtRestCheck.checkBranch(state.currentBranchId)
-      | _ -> AtRestCheck.checkModule(state.currentBranchId, scope)
+      | _ ->
+        let inModule = AtRestCheck.checkModule(state.currentBranchId, scope)
+        if Stdlib.List.isEmpty(inModule.items) && namesAnItem(state.currentBranchId, scope) then
+          itemReport(state.currentBranchId, scope)
+        else
+          inModule
 
     let totals = counts(report.items)
     let total = Stdlib.List.length(report.items)
@@ -352,7 +387,8 @@ let help(_state: AppState): String =
     "  --all         List checked, failed, and incomplete declarations"
     "  --json        The same report, typed, for an agent"
     ""
-    "With a <module>, only that module and everything below it is audited."
+    "With a <module>, only that module and everything below it is audited; with the"
+    "<name> of a fn, type or value, only that."
     ""
     "Without a filter, failed and incomplete declarations are listed."
     "--failed and --incomplete may be combined; --all is mutually exclusive." ]

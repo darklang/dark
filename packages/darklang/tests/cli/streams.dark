@@ -515,9 +515,9 @@ val streamRows: List<(List<String> * UInt8 * Stream * Stream)> =
 
     (
       [ "test", "zzznope" ],
-      2,
+      1,
       Stream.Silent,
-      Stream.Says("does not take `zzznope`"))
+      Stream.Says("No package tests matched"))
 
     (
       [ "eval"
