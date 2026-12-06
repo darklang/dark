@@ -63,6 +63,8 @@ CHECK_DATABASES = {
   "gate-dark-format": homes("dark-format"),
   "gate-compilability": homes("compilability"),
   "gate-perf-workloads-run": homes("perf-workloads-run"),
+  "gate-dark-parser-parity": homes("dark-parser-parity"),
+  "gate-interpreter-parity": homes("interpreter-parity"),
 }
 
 
