@@ -350,7 +350,7 @@ let moduleProblems(ctx: Tools.Context, m: String): List<String> =
     match outcome.replies with
     | [r] when r.status == "ok" -> []
     | [r] ->
-      let text = Stdlib.String.join(r.lines, "\n")
+      let text = Stdlib.String.join(Tools.quietTests(r.lines), "\n")
       if Stdlib.String.contains(text, "No package tests matched") then
         match testsOf(ctx, m) with
         | [] -> [ $"{m} has no tests" ]
@@ -392,7 +392,9 @@ let testsElsewhere(ctx: Tools.Context, m: String, tests: List<String>): List<Str
 
   match outcome.replies with
   | [r] when r.status == "ok" -> []
-  | [r] -> [ $"{m}'s tests fail:\n{Stdlib.String.first(Stdlib.String.join(r.lines, "\n"), 1500)}" ]
+  | [r] ->
+    let text = Stdlib.String.join(Tools.quietTests(r.lines), "\n")
+    [ $"{m}'s tests fail:\n{Stdlib.String.first(text, 1500)}" ]
   | _ -> []
 
 

@@ -12,7 +12,7 @@ let reply(blocks: List<Agent.Block>): Agent.Event =
         stop = Agent.StopReason.EndTurn
         usage =
           Agent.Usage
-            { input = 10, output = 5, cacheRead = 0, cacheWrite = 0 } })
+            { input = 10, output = 5, cacheRead = 0, cacheWrite = 0, elsewhere = 0 } })
 
 
 let toolUse(id: String, name: String): Agent.Block =
@@ -179,7 +179,7 @@ test aRecordedStreamFoldsIntoAReply =
           stop = Agent.StopReason.ToolUseStop
           usage =
             Agent.Usage
-              { input = 120, output = 42, cacheRead = 100, cacheWrite = 0 } }))
+              { input = 120, output = 42, cacheRead = 100, cacheWrite = 0, elsewhere = 0 } }))
 
 
 test anErrorEventFailsTheCall =
@@ -304,8 +304,30 @@ test costCountsEveryKindOfToken =
       { input = 1000000
         output = 1000000
         cacheRead = 1000000
-        cacheWrite = 1000000 })
-  |> Stdlib.Test.equal(Some(29.2))
+        cacheWrite = 1000000
+        elsewhere = 500000000 })
+  |> Stdlib.Test.equal(Some(29.7))
+
+
+test haikuIsPriced =
+  Agent.Anthropic.cost(
+    "claude-haiku-5-5",
+    Agent.Usage
+      { input = 1000000
+        output = 1000000
+        cacheRead = 1000000
+        cacheWrite = 1000000
+        elsewhere = 0 })
+  |> Stdlib.Test.equal(Some(0.735))
+
+
+test sidePromptsPickTheirModelByTier =
+  [ Agent.Prompt.modelFor(Agent.Prompt.compactionTier, "claude-opus-5-5", "claude-haiku-5-5")
+    Agent.Prompt.modelFor(Agent.Prompt.Tier.Standard, "claude-opus-5-5", "claude-haiku-5-5")
+    Agent.Prompt.modelFor(Agent.Prompt.Tier.Standard, "claude-haiku-5-5", "claude-haiku-5-5")
+    Agent.Prompt.modelFor(Agent.Prompt.Tier.Frontier, "claude-opus-5-5", "claude-haiku-5-5") ]
+  |> Stdlib.Test.equal(
+    [ "claude-haiku-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5" ])
 
 
 test costIsUnknownForAnUnlistedModel =
@@ -373,7 +395,7 @@ test aLargeContextIsCompactedBeforeTheNextCall =
           stop = Agent.StopReason.ToolUseStop
           usage =
             Agent.Usage
-              { input = 100, output = 5, cacheRead = 900, cacheWrite = 0 } })
+              { input = 100, output = 5, cacheRead = 900, cacheWrite = 0, elsewhere = 0 } })
 
   let start = { Agent.start([], 10) with compactAt = 500 }
   let (s, commands) =

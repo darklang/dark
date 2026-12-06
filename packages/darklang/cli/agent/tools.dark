@@ -612,6 +612,36 @@ let batch(ctx: Context, text: String): (Context * Agent.ToolOutput) =
     (ctx, output)
 
 
+/// A test run's reply without a line per test that ran or passed: the failures and the count are
+/// what the model acts on.
+let quietTests(lines: List<String>): List<String> =
+  let noisy(l: String): Bool =
+    let t = Stdlib.String.trim(l)
+    let t = if Stdlib.String.startsWith(t, "ok ") then Stdlib.String.dropFirst(t, 3) else t
+    Stdlib.String.startsWith(t, "Running: ") || Stdlib.String.startsWith(t, "PASS ")
+
+  let isTestRun =
+    Stdlib.List.any(lines, fun l ->
+      Stdlib.String.contains(l, " passed, ") && Stdlib.String.contains(l, " failed"))
+
+  let kept = lines |> Stdlib.List.filter(fun l -> Stdlib.Bool.not(noisy(l)))
+  let first = Stdlib.List.head(lines) |> Stdlib.Option.withDefault("")
+  if Stdlib.Bool.not(isTestRun) || Stdlib.List.length(kept) == Stdlib.List.length(lines) then
+    lines
+  else if Stdlib.String.startsWith(first, "ok ") then
+    match kept with
+    | [] -> [ "ok" ]
+    | [k, ...rest] ->
+      if Stdlib.String.startsWith(k, "ok") then
+        kept
+      else
+        Stdlib.List.prepend(rest, "ok " + Stdlib.String.trim(k))
+  else
+    match kept with
+    | [] -> [ first ]
+    | _ -> kept
+
+
 /// Run a batch: the session after it, the batch's outcome, and what the model is told. With the
 /// store checks on, the reply also carries what each `run` may do, a failed run's values, and the
 /// earlier evals that answer differently after a write.
@@ -630,7 +660,12 @@ let runBatch(ctx: Context, text: String): (Context * Sessions.Batch.Outcome * Ag
   let ctx = { ctx with app = app, session = record, touched = touched }
   // the model cannot run `dark session show`, so it gets whole replies; `truncate` bounds the total
   let caps = Sessions.Batch.Caps { lines = 2000, chars = outputCap }
-  let lines = Sessions.Batch.renderText(ctx.session.id, caps, outcome)
+  let shown =
+    { outcome with
+        replies =
+          outcome.replies |> Stdlib.List.map(fun r -> { r with lines = quietTests(r.lines) }) }
+
+  let lines = Sessions.Batch.renderText(ctx.session.id, caps, shown)
   let failed = Sessions.Batch.count(outcome, "error") > 0
   let traces =
     if ctx.store then

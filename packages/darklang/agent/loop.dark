@@ -35,7 +35,10 @@ type Usage =
   { input: Int64
     output: Int64
     cacheRead: Int64
-    cacheWrite: Int64 }
+    cacheWrite: Int64
+
+    /// what side calls on other models cost (a compaction note on a small model), in nano-dollars
+    elsewhere: Int64 }
 
 
 type StopReason =
@@ -146,7 +149,7 @@ type State =
 
 
 let noUsage(): Usage =
-  Usage { input = 0, output = 0, cacheRead = 0, cacheWrite = 0 }
+  Usage { input = 0, output = 0, cacheRead = 0, cacheWrite = 0, elsewhere = 0 }
 
 
 let start(messages: List<Message>, maxTurns: Int64): State =
@@ -167,7 +170,8 @@ let addUsage(a: Usage, b: Usage): Usage =
     { input = a.input + b.input
       output = a.output + b.output
       cacheRead = a.cacheRead + b.cacheRead
-      cacheWrite = a.cacheWrite + b.cacheWrite }
+      cacheWrite = a.cacheWrite + b.cacheWrite
+      elsewhere = a.elsewhere + b.elsewhere }
 
 
 let textOf(blocks: List<Block>): String =

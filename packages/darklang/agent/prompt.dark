@@ -3,8 +3,8 @@
 /// new hash.
 module Darklang.Agent.Prompt
 
-/// Which models a section is written for. The composer takes every section at or below the
-/// session's tier.
+/// How capable a model a prompt needs. A system prompt takes every section at or below the main
+/// model's tier; a side prompt (a compaction note) names the tier it runs on, which picks its model.
 type Tier =
   | Small
   | Standard
@@ -94,6 +94,34 @@ val genericSections = [ identityShell, darkSyntax, workflowShell ]
 /// what fails) come from the store; only the intent comes from the model.
 val compaction =
   "The conversation is about to be compacted to save context. Write a note to yourself that replaces it, in at most 300 words: what you tried, what you decided and why, what is left to do, and anything the person said that changes the task. Do not list files or functions you wrote, or whether tests pass: that will be read from the store and given to you. Do not call tools."
+
+
+/// Sent alone to the small model, with the session condensed after it: the handoff note that
+/// stands in for the conversation once it is compacted. Its headings follow Pi's summaries.
+val compactionNote =
+  "You are writing the handoff note for a coding agent whose conversation is being cut short to save context; the agent continues from your note alone. Below is the person's task and the session so far, condensed (tool inputs and outputs are cut). Write at most 300 words under these headings: Goal, Decisions (what was decided and why), Progress (done, in progress, blocked), Next steps, Critical context (exact names, error messages and values the agent will need). Do not say which modules typecheck or whether tests pass: the store reports that. Write the note only."
+
+
+val compactionTier = Tier.Small
+
+
+/// The tier a model works at: what its system prompt includes.
+let tierOf(model: String): Tier =
+  if Stdlib.String.startsWith(model, "claude-haiku") then
+    Tier.Small
+  else if Stdlib.String.startsWith(model, "claude-sonnet") then
+    Tier.Standard
+  else
+    Tier.Frontier
+
+
+/// The model a side prompt at <param tier> runs on: <param small> for small work, Sonnet for
+/// standard work, else <param main>, the session's own model.
+let modelFor(tier: Tier, main: String, small: String): String =
+  match tier with
+  | Small -> small
+  | Standard -> if tierRank(tierOf(main)) <= 1 then main else "claude-sonnet-5-5"
+  | Frontier -> main
 
 
 let tierRank(t: Tier): Int64 =

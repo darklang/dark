@@ -37,6 +37,9 @@ type Options =
 
     model: String
 
+    /// the model side prompts at the small tier run on (the compaction note)
+    smallModel: String
+
     allowed: List<LanguageTools.Permissions.Effect>
 
     resume: Option<String>
@@ -96,10 +99,14 @@ type Run =
     format: Format
     ending: Option<Agent.Ending>
     text: TextShown
-    wait: Int64 }
+    wait: Int64
+    smallModel: String }
 
 
 val defaultModel = "claude-opus-5-5"
+
+
+val defaultSmallModel = "claude-haiku-5-5"
 
 
 /// What a session may do without being asked: read files, read and write packages on its own
@@ -324,28 +331,89 @@ let taskOf(messages: List<Agent.Message>): String =
   |> Stdlib.Option.withDefault("")
 
 
-/// A shorter conversation in place of <param messages>: the task, what the store says now, and the
-/// model's own note on what it tried and what is next. If the note can't be had, the conversation
-/// stays as it was.
-let compact(run: Run, messages: List<Agent.Message>): (Run * List<Agent.Message>) =
-  let ask = Stdlib.List.append(messages, Agent.userText(Agent.Prompt.compaction))
-  let (r, event) = callModel({ run with text = TextShown.AtTheEnd }, ask)
-  let r = { r with text = run.text }
-  match event with
-  | ModelReplied(reply) ->
-    let note = Agent.textOf(reply.content)
-    let loop = { r.loop with usage = Agent.addUsage(r.loop.usage, reply.usage) }
-    let first =
-      [ "The conversation so far was compacted. The task, as the person gave it:"
-        taskOf(messages)
-        Store.stateBlock(r.ctx)
-        "Your own note from before the compaction:"
-        note
-        "Carry on from here." ]
-      |> Stdlib.String.join("\n\n")
+/// The session so far as text for the small model: each turn cut short, the oldest dropped past
+/// what it reads cheaply.
+let condensed(messages: List<Agent.Message>): String =
+  let lines =
+    messages
+    |> Stdlib.List.map(fun m ->
+      m.content
+      |> Stdlib.List.filterMap(fun b ->
+        match b with
+        | Text(t) ->
+          let who = if m.role == Agent.Role.User then "person" else "agent"
+          Some($"[{who}] {Stdlib.String.first(t, 3000)}")
+        | ToolUse(_id, name, input) ->
+          Some($"[call {name}] {Stdlib.String.first(Stdlib.AltJson.format(input), 400)}")
+        | ToolResult(_id, content, isError) ->
+          let tag = if isError then "failed" else "result"
+          Some($"[{tag}] {Stdlib.String.first(content, 600)}")
+        | _ -> None))
+    |> Stdlib.List.flatten
 
-    ({ r with loop = loop }, [ Agent.userText(first) ])
-  | _ -> (r, messages)
+  Stdlib.String.last(Stdlib.String.join(lines, "\n"), 200000)
+
+
+/// The compaction note from the small model, and what it cost in nano-dollars.
+let smallNote(
+  run: Run,
+  config: Agent.Anthropic.Config,
+  messages: List<Agent.Message>)
+  : Option<(String * Int64)> =
+  let model = Agent.Prompt.modelFor(Agent.Prompt.compactionTier, config.model, run.smallModel)
+  let side = { config with model = model, maxTokens = 4000, effort = "low" }
+  let task = "The task:\n" + taskOf(messages)
+  let ask =
+    [ Agent.userText(
+        Stdlib.String.join([ Agent.Prompt.compactionNote, task, condensed(messages) ], "\n\n")) ]
+
+  let system = "You write handoff notes for a coding agent."
+  match Agent.Anthropic.call(side, system, [], ask, fun _t -> ()) with
+  | Ok(reply) ->
+    let note = Agent.textOf(reply.content)
+    if Stdlib.String.trim(note) == "" then
+      None
+    else
+      Some((note, Agent.Anthropic.costNanos(model, reply.usage) |> Stdlib.Option.withDefault(0)))
+  | Error(_) -> None
+
+
+/// The one message that replaces the conversation: the task, what the store says now, and the note.
+let compactedFirst(run: Run, messages: List<Agent.Message>, note: String): Agent.Message =
+  [ "The conversation so far was compacted. The task, as the person gave it:"
+    taskOf(messages)
+    Store.stateBlock(run.ctx)
+    "A note on the session before the compaction:"
+    note
+    "Carry on from here." ]
+  |> Stdlib.String.join("\n\n")
+  |> Agent.userText
+
+
+/// A shorter conversation in place of <param messages>: the task, what the store says now, and a
+/// note on what was tried and what is next. The note comes from the small model, which reads the
+/// session condensed; failing that (or replaying), from the session's own model in the same
+/// conversation. If no note can be had, the conversation stays as it was.
+let compact(run: Run, messages: List<Agent.Message>): (Run * List<Agent.Message>) =
+  let small =
+    match run.provider with
+    | Live(config) -> smallNote(run, config, messages)
+    | _ -> None
+
+  match small with
+  | Some((note, nanos)) ->
+    let usage = { run.loop.usage with elsewhere = run.loop.usage.elsewhere + nanos }
+    ({ run with loop = { run.loop with usage = usage } }, [ compactedFirst(run, messages, note) ])
+  | None ->
+    let ask = Stdlib.List.append(messages, Agent.userText(Agent.Prompt.compaction))
+    let (r, event) = callModel({ run with text = TextShown.AtTheEnd }, ask)
+    let r = { r with text = run.text }
+    match event with
+    | ModelReplied(reply) ->
+      let note = Agent.textOf(reply.content)
+      let loop = { r.loop with usage = Agent.addUsage(r.loop.usage, reply.usage) }
+      ({ r with loop = loop }, [ compactedFirst(r, messages, note) ])
+    | _ -> (r, messages)
 
 
 let save(run: Run): Run =
@@ -419,6 +487,7 @@ let parseArgs(args: List<String>, o: Options): Result<Options, String> =
   | ["-p", ...rest] -> parseArgs(rest, o)
   | ["--print", ...rest] -> parseArgs(rest, o)
   | ["--model", m, ...rest] -> parseArgs(rest, { o with model = m })
+  | ["--small-model", m, ...rest] -> parseArgs(rest, { o with smallModel = m })
   | ["--resume", id, ...rest] -> parseArgs(rest, { o with resume = Some(id) })
   | ["--continue", ...rest] ->
     match Sessions.current() with
@@ -500,6 +569,7 @@ let defaultOptions(): Options =
   Options
     { prompt = ""
       model = defaultModel
+      smallModel = defaultSmallModel
       allowed = defaultAllowed
       resume = None
       fork = None
@@ -511,7 +581,7 @@ let defaultOptions(): Options =
       effort = "high"
       toolset = Toolset.StoreTools
       checks = 2
-      compactAt = 120000
+      compactAt = 60000
       showPrompt = false
       attempts = 1
       rerun = None
@@ -766,7 +836,7 @@ let systemPrompt(state: AppState, o: Options, cwd: String, branch: String): Stri
 
   Agent.Prompt.compose(
     sections,
-    Agent.Prompt.Tier.Frontier,
+    Agent.Prompt.tierOf(o.model),
     [ projectContext(cwd), skillsIndex(cwd) ]
     |> Stdlib.List.filter(fun t -> t != "")
     |> Stdlib.String.join("\n\n"),
@@ -840,7 +910,8 @@ let prepare(state: AppState, o: Options, text: TextShown): Result<Run, String> =
           format = o.format
           ending = None
           text = text
-          wait = o.wait })
+          wait = o.wait
+          smallModel = o.smallModel })
 
 
 /// One prompt, run until the model answers or the run stops. An answer while access requests are
@@ -1177,6 +1248,7 @@ let chat(state: AppState, o: Options): AppState =
 let accepts(): Accepts.Accepts =
   Accepts.withValues(
     [ "--model"
+      "--small-model"
       "--resume"
       "--fork"
       "--branch"
@@ -1207,6 +1279,7 @@ let help(_state: AppState): String =
     "of its own (session-s1, ...): `dark @s1` works in what it built, `dark merge` takes it."
     ""
     "  --model <id>               default claude-opus-5-5"
+    "  --small-model <id>         for side work such as the compaction note; default claude-haiku-5-5"
     "  --effort <level>           how hard it thinks: low, medium, high (default), xhigh, max"
     "  --allow <effects>          also allow these, comma-separated: file-write, process, http, all."
     "                             Without it the agent reads files and reads and writes packages on"
@@ -1223,7 +1296,7 @@ let help(_state: AppState): String =
     "  --tools <set>              store (default): the store's tools and checks; generic: files and bash only"
     "  --checks <n>               when the model says it is done, check the modules it wrote typecheck and"
     "                             have passing tests, and send it back up to n times (default 2; 0 off)"
-    "  --compact-at <tokens>      compact the conversation once a call's input passes this (default 120000)"
+    "  --compact-at <tokens>      compact the conversation once a call's input passes this (default 60000)"
     "  --show-prompt              print everything sent to the model before the conversation, and stop"
     "  --attempts <n>             if an attempt is not done (the done-check), start again on a fresh branch,"
     "                             told what went wrong, up to n in all; the closest to done is kept"
