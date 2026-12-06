@@ -243,7 +243,7 @@ test editingATestSavesItAsATest =
 
 // A test run answers with its failures and its count, not a line per test.
 test aTestRunShowsOnlyFailures =
-  Darklang.Cli.Agent.Tools.quietTests(
+  Cli.Agent.Tools.quietTests(
     [ "ok Running: Me.T.a"
       "Running: Me.T.b"
       "PASS Me.T.a"

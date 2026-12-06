@@ -45,8 +45,8 @@ test theDarkFormsExist =
   [ Stdlib.display(1)
     Stdlib.display(1.5)
     Stdlib.String.fromChar('a')
-    Stdlib.display(Stdlib.Int64.fromUInt8(1u8))
-    Stdlib.display(Stdlib.Int64.fromInt32(2s32))
+    Stdlib.display(Stdlib.Int64.fromUInt8(1))
+    Stdlib.display(Stdlib.Int64.fromInt32(2))
     Stdlib.Base16.encode(Stdlib.Utf8.encode("a")) ]
   |> Stdlib.Test.equal([ "1", "1.5", "a", "1", "2", "61" ])
 

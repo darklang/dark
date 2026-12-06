@@ -268,7 +268,8 @@ let evalLiteral(
     | Error(e) ->
       let k = Stdlib.List.length(Stdlib.String.split(Repl.bindingChain(bindings), "\n")) - 1
       Error(
-        outputLines(ExecutionError.formatForTerminal(state.accountID, state.currentBranchId, "eval", e))
+        outputLines(
+          ExecutionError.formatForTerminal(state.accountID, state.currentBranchId, "eval", e))
         |> Stdlib.List.map(fun l -> shiftLine(l, k))))
 
   (result, outputLines(printed))
@@ -751,6 +752,7 @@ let executeCli(state: AppState, target: String, args: List<String>): AppState =
     args
     |> Stdlib.List.filter(fun a ->
       a != "--continue" && a != "--json" && Stdlib.Bool.not(Stdlib.List.contains(Output.flags, a)))
+
   if Stdlib.Bool.not(Stdlib.List.isEmpty(badFlags)) then
     printErr(
       $"`dark @{target}` takes --continue and --json, not {Stdlib.String.join(badFlags, " ")}")

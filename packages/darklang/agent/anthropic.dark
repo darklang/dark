@@ -160,10 +160,7 @@ let request(
       ("output_config", obj([ ("effort", str(config.effort)) ])) ]
 
   let rest =
-    [ (
-        "system",
-        Stdlib.AltJson.Json.Array(systemBlocks(system)))
-
+    [ ("system", Stdlib.AltJson.Json.Array(systemBlocks(system)))
       (
         "tools",
         Stdlib.AltJson.Json.Array(

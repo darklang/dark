@@ -33,8 +33,11 @@ type Message =
 
 type Usage =
   { input: Int64
+
     output: Int64
+
     cacheRead: Int64
+
     cacheWrite: Int64
 
     /// what side calls on other models cost (a compaction note on a small model), in nano-dollars
@@ -307,6 +310,7 @@ let step(state: State, event: Event): (State * List<Command>) =
   | Compacting, Compacted(messages) ->
     let (s, commands) =
       callModel({ state with messages = messages, lastInput = 0, compactedAt = state.turns })
+
     (s, Stdlib.List.prepend(commands, Command.Save))
   | _ -> (state, [])
 
