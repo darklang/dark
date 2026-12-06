@@ -37,7 +37,7 @@ format_check() {
   # Still fail, so formatting errors cannot pass silently.
   scripts/formatting/format format --fsharp-only
   git diff -- '*.fs' '*.fsi'
-  git checkout -- '*.fs' '*.fsi'
+  git diff --name-only -z -- '*.fs' '*.fsi' | xargs -0r git checkout --
   return "$format_status"
 }
 
