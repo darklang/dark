@@ -35,20 +35,29 @@ let sourceOf(
   View.rawSource(branchId, at)
 
 
-/// The lines of <param source> containing <param text>, as (line number, line).
+/// The lines of <param source> containing <param text>, as (line number, line). All-lowercase
+/// <param text> matches in any case.
 let matchingLines(source: String, text: String): List<(Int64 * String)> =
+  let anyCase = Stdlib.String.toLowercase(text) == text
   Stdlib.String.split(source, "\n")
   |> Stdlib.List.indexedMap(fun(i, line) -> (i + 1, line))
-  |> Stdlib.List.filter(fun((_, line)) -> Stdlib.String.contains(line, text))
+  |> Stdlib.List.filter(fun((_, line)) ->
+    if anyCase then
+      Stdlib.String.contains(Stdlib.String.toLowercase(line), text)
+    else
+      Stdlib.String.contains(line, text))
 
 
 let execute(state: AppState, args: List<String>): AppState =
-  match args with
-  | [text] -> searchOwn(state, text)
-  | [text, scope] -> search(state, text, Stdlib.String.split(scope, "."))
+  // `-i` as in grep; lowercase text already matches any case
+  let anyCase = Stdlib.List.contains(args, "-i")
+  let lookFor = fun text -> if anyCase then Stdlib.String.toLowercase(text) else text
+  match Stdlib.List.filter(args, fun a -> a != "-i") with
+  | [text] -> searchOwn(state, lookFor(text))
+  | [text, scope] -> search(state, lookFor(text), Stdlib.String.split(scope, "."))
   | _ ->
     printErr("`dark grep` takes the text to look for, and optionally the module to look in.")
-    Stderr.usage("grep <text> [<module>]")
+    Stderr.usage("grep [-i] <text> [<module>]")
     failed(state)
 
 
@@ -134,11 +143,12 @@ let searchItems(
 
 
 let help(_state: AppState): String =
-  [ "dark grep <text> [<module>]"
+  [ "dark grep [-i] <text> [<module>]"
     ""
     "  Prints name:line: for every line of live source under <module> that contains"
     "  <text>, on this branch. With no module, it searches your own code: every owner"
-    "  but Darklang. Plain text, not a pattern. `dark search` searches names instead."
+    "  but Darklang. Plain text, not a pattern. All-lowercase text matches any case;"
+    "  -i makes any text do so. `dark search` searches names instead."
     ""
     "  The source is printed from what is stored, so `///` docs are searched and"
     "  `//` comments are not."
