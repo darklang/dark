@@ -60,6 +60,38 @@ test aPostTakesItsBodyFromStdin = Instance.withInstance(fun i ->
       Instance.says(out, "\n\nping \"quoted\" {x}", "the body, as sent") ]))
 
 
+test serveTakesAllowHost =
+  let parse = fun args ->
+    Cli.Http.Serve.parseArgs(args, Cli.Http.Serve.defaultArgs())
+
+  Stdlib.Test.all(
+    [ (parse(
+         [ "My.router"
+           "--allow-host"
+           "a.test, b.test"
+           "--allow-host"
+           "c.test" ])).allowHosts
+      |> Stdlib.Test.equal([ "a.test", "b.test", "c.test" ])
+
+      (parse([ "My.router", "--allow-host", " , " ])).error
+      |> Stdlib.Test.equal(
+        Some("Invalid --allow-host: give names, comma-separated"))
+
+      Cli.Accepts.check(
+        "serve",
+        Cli.Registry.acceptsServe(),
+        [ "My.router", "--allow-host", "a.test" ])
+      |> Stdlib.Test.equal(None)
+
+      Stdlib.List.length(
+        (Cli.Http.Serve.configFor(
+           parse([ "My.router", "--allow-host", "a.test" ]))).middleware)
+      |> Stdlib.Test.equal(
+        Stdlib.List.length(
+          (Cli.Http.Serve.configFor(parse([ "My.router" ]))).middleware)
+        + 1) ])
+
+
 test aRouteTheRouterDoesNotHaveIsItsAnswer = Instance.withInstance(fun i ->
   let (code, out, _) =
     Instance.streams(i, [ "request", router, "GET", "/nope" ])

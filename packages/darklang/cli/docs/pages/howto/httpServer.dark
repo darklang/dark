@@ -493,6 +493,16 @@ requests. `Middleware.trustForwardedProto()` reads the proxy's
 Use it only behind a proxy that sets that header. Without one, any client can
 send the header itself.
 
+### Accept the host name a proxy forwards
+
+A server bound to 127.0.0.1 answers only `Host: localhost` or `127.0.0.1`,
+which keeps a web page from reaching it through DNS rebinding. A proxy in
+front sends that Host and names the client's in `X-Forwarded-Host`.
+`Middleware.allowForwardedHost([ "example.com" ])` (`dark serve --allow-host
+example.com`) makes a listed name the request's host; any other is ignored.
+Set the proxy to send the server's own address as `Host` (`127.0.0.1:9000`)
+and the client's host in `X-Forwarded-Host`.
+
 ### Change requests and responses
 
 `Middleware.onRequest(f)` applies `f` to every request before the handler sees

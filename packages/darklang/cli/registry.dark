@@ -261,7 +261,7 @@ module Registry =
 
   let acceptsServe(): Accepts.Accepts =
     Accepts.withValues(
-      [ "--bind", "--port", "--max-body-bytes" ],
+      [ "--bind", "--port", "--max-body-bytes", "--allow-host" ],
       Accepts.between(1, 1, [ "--live", "--no-live", "--dev" ]))
 
 

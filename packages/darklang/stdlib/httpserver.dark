@@ -259,6 +259,29 @@ module Middleware =
         req)
 
 
+  /// A request whose {{X-Forwarded-Host}} is one of <param names> gets that name as its url's
+  /// host and as its {{Host}} header, as if the proxy in front had passed the client's Host
+  /// through. Any other value is left alone, so a client that reaches the port directly can
+  /// claim one of the names and nothing else. The scheme is left alone too.
+  let allowForwardedHost(names: List<String>): Middleware =
+    let allowed = List.map(names, fun n -> String.toLowercase(n))
+    onRequest(fun req ->
+      let forwarded =
+        req.headers
+        |> List.findFirst(fun h -> String.toLowercase(Tuple2.first(h)) == "x-forwarded-host")
+        |> Option.map(fun h -> String.toLowercase(String.trim(Tuple2.second(h))))
+
+      match forwarded, Url.parse(req.url) with
+      | Some(name), Ok(u) when List.contains(allowed, name) ->
+        let others =
+          List.filter(req.headers, fun h -> String.toLowercase(Tuple2.first(h)) != "host")
+
+        { req with
+            url = Url.toString({ u with host = Some(name), port = None })
+            headers = List.append(others, ("Host", name)) }
+      | _ -> req)
+
+
   /// A line on stderr per request the handler answers: method, path, status and how long it
   /// took, as {{[HttpServer] GET /a 200 3ms}}. The query is left out, since it may carry a
   /// token. In <fn defaults>. A response the server writes itself (a body over the limit, a
