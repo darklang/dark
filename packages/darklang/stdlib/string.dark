@@ -175,6 +175,8 @@ let reverse(string: String): String =
 
 /// Splits a string at the separator, returning a list of strings without the separator.
 /// If the separator is not present, returns a list containing only the initial string.
+/// {{"\r\n"}} is one character, so splitting on {{"\n"}} leaves CRLF lines joined; use
+/// <fn splitOnNewline> for lines.
 let split(string: String, separator: String): List<String> =
   Builtin.stringSplit(string, separator)
 
