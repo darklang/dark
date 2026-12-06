@@ -242,9 +242,13 @@ module Topics =
     let footer =
       [ ""
         "Usage: " + Stdlib.Cli.UI.Colors.command("docs <topic>")
-        "Run the page checks with " + Stdlib.Cli.UI.Colors.command("docs check [page]")
         ""
-        "Start with: " + Stdlib.Cli.UI.Colors.command("docs for-ai") ]
+        "Start with: " + Stdlib.Cli.UI.Colors.command("docs for-ai")
+        ""
+        Stdlib.Cli.UI.Colors.info("For docs maintainers:")
+        "  "
+        + Stdlib.Cli.UI.Colors.command("docs check [page]")
+        + " - run the examples and check the names on the text pages" ]
 
     Stdlib.List.concat(Stdlib.List.concat(header, lines), footer) |> Stdlib.String.join("\n")
 
@@ -281,6 +285,11 @@ let textPageIds(branchId: Uuid): List<String> =
   |> Stdlib.List.sortBy(fun id -> id)
 
 
+/// " Did you mean …?" for a <param name> that is none of the text pages, or "".
+let pageNearHint(branchId: Uuid, name: String): String =
+  Accepts.nearHint(LanguageTools.Suggest.near(name, textPageIds(branchId), []))
+
+
 /// Check the named page or all pages on the current branch.
 let checkDocs(state: AppState, pageName: Option<String>): AppState =
   let branchId = state.currentBranchId
@@ -314,9 +323,12 @@ let checkDocs(state: AppState, pageName: Option<String>): AppState =
   | [], _ ->
     match pageName with
     | Some(name) ->
-      let ids = textPageIds(branchId) |> Stdlib.String.join(", ")
-      Stdlib.printErrorLine($"No checks for docs page `{name}`. Pages with checks: {ids}")
-    | None -> Stdlib.printErrorLine("No docs pages with checks were found.")
+      match Topics.findTopic(name) with
+      | Some(topic) -> printErr($"`docs {topic.name}` is not a text page, so it has no checks.")
+      | None -> printErr($"No docs page `{name}`.{pageNearHint(branchId, name)}")
+
+      printHint("`dark docs` lists the pages; `dark docs check` checks every one.")
+    | None -> printErr("No docs pages with checks were found.")
 
     failed(state)
   | [(id, [])], [] ->
@@ -328,9 +340,10 @@ let checkDocs(state: AppState, pageName: Option<String>): AppState =
 
     state
   | _, _ ->
+    // the report is the output, as `test run`'s is; the exit code says it failed
     failures
     |> Stdlib.List.iter(fun((id, problems)) ->
-      Stdlib.printErrorLine(RenderAndCheckPages.describeProblems(id, problems)))
+      Stdlib.printLine(RenderAndCheckPages.describeProblems(id, problems)))
 
     failed(state)
 
@@ -350,8 +363,8 @@ let execute(state: AppState, args: List<String>): AppState =
       Stdlib.print(RenderAndCheckPages.renderMarkdown(state.currentBranchId, page))
       state
     | None ->
-      let ids = textPageIds(state.currentBranchId) |> Stdlib.String.join(", ")
-      Stdlib.printErrorLine($"{topicName} has no Markdown form yet. Pages that do: {ids}")
+      printErr($"No docs page `{topicName}`.{pageNearHint(state.currentBranchId, topicName)}")
+      printHint("`dark docs` lists the pages.")
       failed(state)
   | [topicName, ...rest] -> executeTopic(state, topicName, rest)
 
@@ -489,8 +502,9 @@ let completeTopics(partial: String): List<Completion.CompletionItem> =
             Stdlib.String.startsWith(Stdlib.String.toLowercase(a), lowerPartial))))
     |> Stdlib.List.map(fun t -> Completion.withDescription(t.name, t.description))
 
+  // the maintainer command comes after the topics readers want
   if Stdlib.String.startsWith("check", lowerPartial) then
-    Stdlib.List.prepend(topics, Completion.withDescription("check", "Check docs pages"))
+    Stdlib.List.append(topics, Completion.withDescription("check", "Check docs pages"))
   else
     topics
 

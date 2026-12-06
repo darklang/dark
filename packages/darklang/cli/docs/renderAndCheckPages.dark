@@ -856,7 +856,15 @@ let problemsWithTypecheck(
   | Error(why) ->
     [ Problem { severity = Severity.Broken, message = $"{label} does not parse:\n    {why}" } ]
   | Ok(actual) ->
-    if Stdlib.List.sort(actual) == Stdlib.List.sort(expected) then
+    // the same diagnostics, each as often, in any order
+    let count = fun(diagnostics, d) ->
+      Stdlib.List.length(Stdlib.List.filter(diagnostics, fun other -> other == d))
+
+    let same =
+      Stdlib.List.length(actual) == Stdlib.List.length(expected)
+      && Stdlib.List.all(actual, fun d -> count(actual, d) == count(expected, d))
+
+    if same then
       []
     else
       [ Problem

@@ -66,6 +66,12 @@ test docsNameNoRepoPaths =
 
 test docsListsItsTopicsAndPrintsOne = Instance.withInstance(fun i ->
   let (syntaxCode, syntax) = Instance.ran(i, [ "docs", "syntax" ])
+  let afterStartWith =
+    Stdlib.String.split(
+      Stdlib.Cli.Tui.Text.stripSgr(Instance.said(i, [ "docs" ])),
+      "Start with:")
+    |> Stdlib.List.last
+    |> Stdlib.Option.withDefault("")
 
   let (listingCode, listing) =
     Instance.ran(
@@ -94,6 +100,11 @@ test docsListsItsTopicsAndPrintsOne = Instance.withInstance(fun i ->
         Instance.said(i, [ "docs", "escapes" ]),
         "\"\"\"a\\nb\"\"\"",
         "the escapes page shows a raw string with its quotes")
+
+      Instance.says(
+        afterStartWith,
+        "docs check [page]",
+        "docs check is listed last, for maintainers")
 
       Instance.says(
         Instance.said(i, [ "docs", "nosuchtopic" ]),
