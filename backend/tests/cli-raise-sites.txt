@@ -32,6 +32,9 @@
 1 Darklang.Cli.Format.darkFiles Darklang.Stdlib.List.sort
 1 Darklang.Cli.Format.formatFiles Darklang.Stdlib.Cli.File.readText
 1 Darklang.Cli.Format.settle Darklang.Stdlib.Cli.File.writeText
+1 Darklang.Cli.Generate.argumentSource Darklang.Stdlib.Cli.Dir.listFullPaths
+1 Darklang.Cli.Generate.argumentSource Darklang.Stdlib.List.sort
+1 Darklang.Cli.Generate.writeArtifacts Darklang.Stdlib.Cli.File.writeText
 1 Darklang.Cli.Installation.Config.getDarklangHomeDir Darklang.Stdlib.Cli.Dir.home
 1 Darklang.Cli.Installation.Download.installRelease Darklang.Stdlib.Cli.Unix.addToPath
 1 Darklang.Cli.Installation.Download.replaceBinary Darklang.Stdlib.Cli.Curl.downloadFileToPath
@@ -91,6 +94,8 @@
 1 Darklang.SCM.Deps.dependentsFor Builtin.unwrap
 1 Darklang.SCM.PartialCommit.stringGt Darklang.Stdlib.List.sort
 2 Darklang.Cli.Compile.runCompiler Darklang.Stdlib.Cli.Process.run
+2 Darklang.Cli.Generate.argumentSource Darklang.Stdlib.Cli.Dir.exists
+2 Darklang.Cli.Generate.argumentSource Darklang.Stdlib.Cli.File.readBytes
 2 Darklang.Cli.Packages.Edit.execute Darklang.Stdlib.Cli.Dir.deleteRecursive
 2 Darklang.Cli.Packages.Signatures.namedLike Darklang.Stdlib.List.sort
 2 Darklang.Compiler.Builds.keepExpression Darklang.Stdlib.Cli.File.writeText
