@@ -499,12 +499,13 @@ let private runCli (args : string[]) : int =
         None, args
 
     // `dark profile <command…>`: the command, with the interpreter's counters and per-call timing
-    // on, then a report (`Profile.fs`). `dark profile --help` is the `profile` command's help.
+    // on, then a report (`Profile.fs`). `dark profile --help` and `dark profile compare` are the
+    // `profile` command's own.
     // After any leading flags: `dark --pretty profile ...`.
     let profiling, args =
       let flags = args |> Array.takeWhile (fun a -> a.StartsWith "-")
       match List.ofArray args[flags.Length ..] with
-      | "profile" :: ("--help" | "-h" | "help") :: _ -> false, args
+      | "profile" :: ("--help" | "-h" | "help" | "compare") :: _ -> false, args
       | "profile" :: _ -> true, Array.append flags args[flags.Length + 1 ..]
       | _ -> false, args
 

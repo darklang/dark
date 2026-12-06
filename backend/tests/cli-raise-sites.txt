@@ -63,6 +63,10 @@
 1 Darklang.Cli.Packages.Traversal.searchModulesByPrefix Darklang.Stdlib.List.sort
 1 Darklang.Cli.Packages.Typecheck.itemLabelIn Darklang.Stdlib.List.sort
 1 Darklang.Cli.Packages.definitionFromArgs Darklang.Stdlib.Cli.File.readText
+1 Darklang.Cli.Profile.costs Darklang.Stdlib.Cli.File.readText
+1 Darklang.Cli.Profile.lastCostLine Darklang.Stdlib.Cli.File.readText
+1 Darklang.Cli.Profile.newestFirst Darklang.Stdlib.Cli.Dir.list
+1 Darklang.Cli.Profile.newestFirst Darklang.Stdlib.List.sort
 1 Darklang.Cli.Ps.signalMachine Darklang.Stdlib.Cli.Posix.kill
 1 Darklang.Cli.Run.askPermission Darklang.Stdlib.Cli.Dir.exists
 1 Darklang.Cli.Run.complete Darklang.Stdlib.Cli.Dir.exists

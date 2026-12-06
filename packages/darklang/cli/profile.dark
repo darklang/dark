@@ -1,20 +1,188 @@
 /// `dark profile <command…>`: run a command and report where its time went. The host does the
-/// measuring (`backend/src/Cli/Profile.fs`) before this package code ever runs, so this command
-/// is reached only from inside a running `dark`, where there is no whole process left to wrap.
+/// measuring (`backend/src/Cli/Profile.fs`) before this package code ever runs. This module reads
+/// the files it writes: `dark profile compare`, and a fn's last cost under `dark view`.
 module Darklang.Cli.Profile
 
-let execute(state: AppState, _args: List<String>): AppState =
-  Tracing.refuse(
-    state,
-    "profile wraps a whole `dark` process; run `dark profile <command>` from a shell")
+/// What one profile measured for one fn, its slices added up. A package fn's time includes its
+/// callees.
+type Cost =
+  { calls: Int64
+    ns: Int64 }
+
+
+/// Where `dark profile` and a profiled executable write their files: the rundir's profiles/.
+let dir(): String =
+  let logs = Telemetry.logDir()
+  (Stdlib.String.stripSuffix(logs, "logs/") |> Stdlib.Option.withDefault(logs)) + "profiles"
+
+
+/// The profile files, newest first: their names start with the time they were taken.
+let newestFirst(): List<String> =
+  Stdlib.Cli.Dir.list(dir())
+  |> Stdlib.Result.withDefault([])
+  |> Stdlib.List.filter(fun f -> Stdlib.String.endsWith(f, ".jsonl"))
+  |> Stdlib.List.sort
+  |> Stdlib.List.reverse
+  |> Stdlib.List.map(fun f -> dir() + "/" + f)
+
+
+/// Each fn's cost in the profile text <param text>.
+let costsIn(text: String): Dict<String, Cost> =
+  Stdlib.String.split(text, "\n")
+  |> Stdlib.List.fold(Dict {}, fun(acc, line) ->
+    match Stdlib.Json.parse<Stdlib.AltJson.Json>(line) with
+    | Ok(Object(fields)) ->
+      Stdlib.AltJson.Helpers.getArray("fns", fields)
+      |> Stdlib.List.fold(acc, fun(acc, row) ->
+        match row with
+        | Object(f) ->
+          match Stdlib.AltJson.Helpers.getString("fn", f) with
+          | Some(name) ->
+            let calls =
+              Stdlib.AltJson.Helpers.getInt64Option("calls", f) |> Stdlib.Option.withDefault(0)
+
+            let ns = Stdlib.AltJson.Helpers.getInt64Option("ns", f) |> Stdlib.Option.withDefault(0)
+            Stdlib.Dict.update(acc, name, fun old ->
+              match old with
+              | Some(c) -> Some(Cost { calls = c.calls + calls, ns = c.ns + ns })
+              | None -> Some(Cost { calls = calls, ns = ns }))
+          | None -> acc
+        | _ -> acc)
+    | _ -> acc)
+
+
+let costs(path: String): Result<Dict<String, Cost>, String> =
+  Stdlib.Cli.File.readText(path)
+  |> Stdlib.Result.mapError(fun _ -> $"no profile at {path}")
+  |> Stdlib.Result.map(fun text -> costsIn(text))
+
+
+/// "12.3": nanoseconds as milliseconds, to a tenth.
+let ms(ns: Int64): String =
+  let tenths = ns / 100000
+  $"{Stdlib.display(tenths / 10)}.{Stdlib.display(tenths - tenths / 10 * 10)}"
+
+
+/// The newest of the last few profiles that measured the fn <param name>, as a line for `view`.
+let lastCostLine(name: String): Option<String> =
+  let needle = $"\"fn\":\"{name}\""
+  newestFirst()
+  |> Stdlib.List.take(5)
+  |> Stdlib.List.fold(None, fun(found, path) ->
+    match found with
+    | Some(_) -> found
+    | None ->
+      match Stdlib.Cli.File.readText(path) with
+      | Ok(text) when Stdlib.String.contains(text, needle) ->
+        Stdlib.Dict.get(costsIn(text), name)
+        |> Stdlib.Option.map(fun c ->
+          let perCall =
+            match Stdlib.Int64.checkedDivide(c.ns, c.calls * 1000) with
+            | Ok(us) when c.calls > 1 -> $", {Stdlib.display(us)} us/call"
+            | _ -> ""
+
+          $"last profile: {Text.plural(c.calls, "call")}, {ms(c.ns)} ms{perCall} ({path})")
+      | _ -> None)
+
+
+/// The rows of `dark profile compare`: each fn's time and calls in <param a> and <param b>, the
+/// biggest change first.
+let compareRows(a: Dict<String, Cost>, b: Dict<String, Cost>): List<String> =
+  let none = Cost { calls = 0, ns = 0 }
+  let rows =
+    Stdlib.List.flatten([ Stdlib.Dict.keys(a), Stdlib.Dict.keys(b) ])
+    |> Stdlib.List.unique
+    |> Stdlib.List.map(fun name ->
+      (
+        name,
+        Stdlib.Dict.get(a, name) |> Stdlib.Option.withDefault(none),
+        Stdlib.Dict.get(b, name) |> Stdlib.Option.withDefault(none)))
+    |> Stdlib.List.sortBy(fun((_, x, y)) ->
+      let d = y.ns - x.ns
+      if d < 0 then d else -d)
+
+  let change(x: Cost, y: Cost): String =
+    if x.ns == 0 then
+      "new"
+    else if y.ns == 0 then
+      "gone"
+    else
+      match Stdlib.Int64.checkedDivide((y.ns - x.ns) * 100, x.ns) with
+      | Ok(pct) when pct > 0 -> $"+{Stdlib.display(pct)}%"
+      | Ok(pct) -> $"{Stdlib.display(pct)}%"
+      | Error(_) -> "new"
+
+  let line(
+    a: String,
+    b: String,
+    delta: String,
+    aCalls: String,
+    bCalls: String,
+    fn: String)
+    : String =
+    [ (a, 10), (b, 10), (delta, 7), (aCalls, 10), (bCalls, 10) ]
+    |> Stdlib.List.map(fun((cell, width)) -> Stdlib.String.padStart(cell, ' ', width))
+    |> Stdlib.String.join(" ")
+    |> (fun cells -> cells + "  " + fn)
+
+  Stdlib.List.flatten(
+    [ [ line("a ms", "b ms", "change", "a calls", "b calls", "fn") ]
+      Stdlib.List.map(rows, fun((name, x, y)) ->
+        line(
+          ms(x.ns),
+          ms(y.ns),
+          change(x, y),
+          Stdlib.display(x.calls),
+          Stdlib.display(y.calls),
+          name)) ])
+
+
+/// A profile named on the command line: a path, or a file name under <fn dir>.
+let pathOf(arg: String): String =
+  if Stdlib.Cli.File.exists(arg) then arg else dir() + "/" + arg
+
+
+let compareFiles(state: AppState, a: String, b: String): AppState =
+  match costs(a), costs(b) with
+  | Error(e), _ ->
+    printErr(e)
+    { state with exitCode = 1 }
+  | _, Error(e) ->
+    printErr(e)
+    { state with exitCode = 1 }
+  | Ok(x), Ok(y) ->
+    Stderr.note($"a  {a}")
+    Stderr.note($"b  {b}")
+    compareRows(x, y) |> Stdlib.List.iter(fun line -> Stdlib.printLine(line))
+    state
+
+
+let execute(state: AppState, args: List<String>): AppState =
+  match args with
+  | ["compare"] ->
+    match newestFirst() with
+    | [b, a, ...] -> compareFiles(state, a, b)
+    | _ ->
+      printErr($"compare needs two profiles, and {dir()} has fewer.")
+      { state with exitCode = 1 }
+  | ["compare", a, b] -> compareFiles(state, pathOf(a), pathOf(b))
+  | ["compare", ...] -> Tracing.refuseUsage(state, "compare takes two profiles, or none.", usage)
+  | _ ->
+    Tracing.refuse(
+      state,
+      "profile wraps a whole `dark` process; run `dark profile <command>` from a shell")
 
 
 let complete(_state: AppState, _args: List<String>): List<Completion.CompletionItem> =
   []
 
 
+val usage: String = "dark profile compare [<a> <b>]"
+
+
 let help(_state: AppState): String =
   [ "Usage: dark profile [<command> [<args>...]]"
+    "       " + usage
     ""
     "Runs the command with the interpreter's counters and per-call timing on. When it"
     "finishes, prints a summary on stderr and writes the whole profile to a file under"
@@ -26,10 +194,13 @@ let help(_state: AppState): String =
     "package fn and builtin, calls and time; a package fn's time includes its callees."
     ""
     "Timing every call slows the run, so compare a profile with a profile, never with a"
-    "plain run."
+    "plain run. `compare` does that: each fn's time and calls in profile a and in b, the"
+    "biggest change first. With no files it compares the two newest. `dark view` of a fn"
+    "shows its cost in the newest profile that measured it."
     ""
     "Examples:"
     "  dark profile                       the interactive CLI, one slice per key"
     "  dark profile eval '1 + 2'"
-    "  dark profile run script.dark" ]
+    "  dark profile run script.dark"
+    "  dark profile compare               the newest profile against the one before" ]
   |> Stdlib.String.join("\n")

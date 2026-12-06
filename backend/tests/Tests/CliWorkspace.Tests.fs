@@ -270,6 +270,41 @@ let profileEval =
       })
 
 
+/// Two profiles compare fn by fn, and `view` shows a fn's cost from the newest one.
+let profileCompareAndView =
+  instanceTest
+    "profile compare lines two profiles up, and view shows a fn's last cost"
+    (fun state ->
+      task {
+        for n in [ 3; 300 ] do
+          let! (_, _, code) =
+            runCliStreams
+              state
+              [ "profile"
+                "eval"
+                $"Stdlib.List.map(Stdlib.List.range(1, {n}), fun x -> x + 1)" ]
+          Expect.equal code 0 "profiled"
+        let! (out, _, code) = runCliStreams state [ "profile"; "compare" ]
+        Expect.equal code 0 $"compare ran: {out}"
+        let row =
+          out.Split('\n')
+          |> Array.tryFind (fun l -> l.EndsWith "  Darklang.Cli.Eval.execute")
+        Expect.isSome row $"a row per fn: {out}"
+        Expect.stringContains out "a calls" "with a header"
+        let! (_, err, code) =
+          runCliStreams state [ "view"; "Darklang.Cli.Eval.execute" ]
+        Expect.equal code 0 "viewed"
+        Expect.stringContains
+          err
+          "last profile: 1 call, "
+          "the fn's last measured cost"
+        let! (_, err, code) =
+          runCliStreams state [ "profile"; "compare"; "nope.jsonl"; "nope.jsonl" ]
+        Expect.equal code 1 "a missing profile is an error"
+        Expect.stringContains err "no profile at" "that says so"
+      })
+
+
 /// `instance.id` and `instance.name` used to live in `cli-config.json` beside the store, written by
 /// Dark. The runtime moves them into the store the first time anything asks, and makes the id
 /// itself when there is no file.
@@ -2421,6 +2456,7 @@ let tests : List<Test> =
     nothingToGrowDoesNotWait
     versionAndStatusAnswer
     profileEval
+    profileCompareAndView
     firstRunAtOnceSetsUpOneStore
     instanceMovesIntoTheStore
     backupsCanBeTaken

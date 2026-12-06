@@ -356,12 +356,6 @@ let keptLine(
   | None -> $"{what} Run it from there, or add -o <file> to write it somewhere else."
 
 
-/// Where a profiled executable writes its profiles: the rundir's profiles/, as `dark profile`.
-let profilesDir(): String =
-  let logs = Telemetry.logDir()
-  (Stdlib.String.stripSuffix(logs, "logs/") |> Stdlib.Option.withDefault(logs)) + "profiles"
-
-
 /// Compile the package fn <param name> to an executable, kept in dark's build cache and copied to
 /// <param output> when there is one. stdout is where it is, and nothing else, so a script can
 /// use it. With <param profiles>, each run of it writes a `dark profile` file there.
@@ -1207,7 +1201,7 @@ let execute(state: AppState, args: List<String>): AppState =
     |> Stdlib.Result.andThen(fun request ->
       match request with
       | Executable(name, output, profile) ->
-        let profiles = if profile then Some(profilesDir()) else None
+        let profiles = if profile then Some(Profile.dir()) else None
         executable(state.accountID, name, output, profiles, verbosity)
       | Run(expr) -> runExpression(expr, verbosity)
       | Check(names, json) -> Ok(check(names, json)))
