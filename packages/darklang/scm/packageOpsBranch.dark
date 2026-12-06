@@ -129,6 +129,12 @@ let currentBranch(): Uuid =
   Branches.current()
 
 
+/// Run <param f> on <param branchId>: names resolve as that branch sees them, and `currentBranch`
+/// answers it. A session that switched branch runs its next command through here.
+let onBranch(branchId: Uuid, f: Unit -> 'a): 'a =
+  Builtin.scmOnBranch(branchId, f)
+
+
 /// The NAME to show for a branch id. Ids are what everything refers to; names are what
 /// people read, so anything user-facing goes through here rather than printing the id.
 let branchName(branchId: Uuid): String =
@@ -214,9 +220,8 @@ let resolveBranch(name: String, parentId: Uuid): Result<(Uuid * Bool), Actions.F
   |> Stdlib.Result.map(fun b -> (b.id, b.created))
 
 
-/// Move THIS process onto <param branchId>, so names resolve as that branch sees them, and store it as
-/// the branch the next command starts on. Returns the branch now
-/// active -- the one call that changes what every later name in the process resolves to.
+/// Store <param branchId> as the branch the next command starts on, and return it. The caller moves its
+/// own state there: a session runs its next command on it (`onBranch`).
 ///
 /// `--branch` is a one-off and never comes through here; it is resolved before any Dark runs.
 let selectBranch(branchId: Uuid): Uuid =

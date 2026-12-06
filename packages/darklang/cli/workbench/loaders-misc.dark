@@ -227,7 +227,17 @@ let loadTraceBodyItems(): List<BodyItem> =
 /// `loadHomeItems`); Matter the packages (with a Values lens); Changes this
 /// branch's uncommitted work; Traces and Docs their own; Scratch renders its
 /// own body (no list). The lens comes from the view state.
+/// On <param branchId> even when the caller is still on the branch it is leaving.
 let itemsForView(
+  view: Int64,
+  branchId: Uuid,
+  location: Packages.PackageLocation,
+  matterLens: Lens)
+  : List<BodyItem> =
+  SCM.PackageOps.onBranch(branchId, fun () -> loadView(view, branchId, location, matterLens))
+
+
+let loadView(
   view: Int64,
   branchId: Uuid,
   location: Packages.PackageLocation,

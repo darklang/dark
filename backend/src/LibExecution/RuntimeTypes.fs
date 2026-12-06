@@ -5216,10 +5216,16 @@ module Tracing =
       keep : int64
       /// Bytes the store's traces may hold (`trace.maxMb`).
       maxBytes : int64
+      /// `--trace` / `--no-trace` for this run. None asks the store's `trace.record` when a run
+      /// starts, so an open session follows `traces record on|off`.
+      record : Option<bool>
     }
 
   let defaultCaps : Caps =
-    { maxEvents = 10_000; keep = 200L; maxBytes = 256L * 1024L * 1024L }
+    { maxEvents = 10_000
+      keep = 200L
+      maxBytes = 256L * 1024L * 1024L
+      record = None }
 
   /// Set of callbacks used to trace the interpreter, and other context needed to run code
   type Tracing =

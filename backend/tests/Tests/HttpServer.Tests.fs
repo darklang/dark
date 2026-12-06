@@ -1004,7 +1004,7 @@ let private responsesNameTheirTrace =
       |> List.map snd
     let requests = [ "/fast", [||]; "/boom", [||] ]
     try
-      LibDB.Tracing.TraceDetail.set LibDB.Tracing.TraceDetail.On
+      LibDB.Config.set "trace.record" "on"
       let! recorded =
         runParsedRequestsAgainst
           HttpServer.defaultMaxBodyBytes
@@ -1020,7 +1020,7 @@ let private responsesNameTheirTrace =
             $"{r.status}: the header names a kept trace"
         | other ->
           failtestf "%s: expected one trace id header, got %A" r.status other
-      LibDB.Tracing.TraceDetail.set LibDB.Tracing.TraceDetail.Off
+      LibDB.Config.set "trace.record" "off"
       let! unrecorded =
         runParsedRequestsAgainst
           HttpServer.defaultMaxBodyBytes
@@ -1031,7 +1031,7 @@ let private responsesNameTheirTrace =
       for r in unrecorded do
         Expect.isEmpty (traceIds r) $"{r.status}: no header without a trace"
     finally
-      LibDB.Tracing.TraceDetail.set LibDB.Tracing.TraceDetail.Off
+      LibDB.Config.set "trace.record" "off"
   }
 
 

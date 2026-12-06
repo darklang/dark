@@ -687,7 +687,7 @@ module Cli =
               $"Kept {List.length kept} of your edits that this version also ships.\r\n"
             )
         | _ -> ()
-        LibDB.PackageManager.selectBranch PT.BranchId.Main
+        LibDB.BranchSelection.remember PT.BranchId.Main
         Browser.log "boot: done"
         booted <- true
     }
@@ -727,7 +727,7 @@ module Cli =
       // policy ... To approve: `permissions approve <fn>`", naming a command a tab cannot run.
       let state =
         { Exe.setInstancePolicy LibExecution.Permissions.Policy.allowAll (state ()) with
-            branchId = LibDB.PackageManager.currentBranchId ()
+            branchId = LibDB.BranchSelection.stored ()
             canManagePolicies = true
             isBundledPackageFn = fun _ -> true }
       let fnName = RT.FQFnName.fqPackage (PackageRefs.Fn.Cli.executeCliCommand ())

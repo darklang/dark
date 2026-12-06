@@ -2,8 +2,8 @@
 ///
 /// Every read is one builtin, `tracesQuery`, asked through `query` with a `TraceQuery`; the
 /// functions below keep the names callers use and pick their field out of the answer. Writes
-/// and the recording switch are a builtin each. Consumers (the CLI `traces` command, the
-/// workbench, dashboards) go through here.
+/// are a builtin each. Consumers (the CLI `traces` command, the workbench, dashboards) go
+/// through here.
 ///
 /// No SQL here: the trace tables belong to F# (`LibDB.Traces`), and every read
 /// and write of them is a builtin.
@@ -24,12 +24,11 @@ let storedSetting(): Option<Bool> =
   | _ -> None
 
 
-/// Turn recording on or off for this instance: the stored setting, plus this process, so a
-/// session that is already open does not have to be restarted. `dark config set trace.record`
-/// is the same setting by the other door, and takes effect on the next command.
+/// Turn recording on or off for this instance. A session that is already open follows it from
+/// its next run.
 let setRecording(on: Bool): Unit =
   let _ = LanguageTools.LocalStore.configSet("trace.record", if on then "on" else "off")
-  Builtin.tracesApplyRecording(on)
+  ()
 
 
 /// What <param q> asks of the trace store. The one way Dark reads it.

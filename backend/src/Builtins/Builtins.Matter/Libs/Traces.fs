@@ -666,42 +666,13 @@ let fns () : List<BuiltInFn> =
         + "since with recording off every query comes back empty whatever ran."
       fn =
         (function
-        | _, _, _, [| DUnit |] ->
-          (LibDB.Tracing.TraceDetail.current () <> LibDB.Tracing.TraceDetail.Off)
+        | state, _, _, [| DUnit |] ->
+          (LibDB.Tracing.TraceDetail.forRun state.traceCaps
+           <> LibDB.Tracing.TraceDetail.Off)
           |> DBool
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-    { name = fn "tracesApplyRecording" 0
-      typeParams = []
-      parameters = [ Param.make "on" TBool "" ]
-      returnType = TUnit
-      description =
-        "Make THIS process record, or stop recording, without waiting for the next command. "
-        + "The lasting setting is `trace.record` in the store's config, which the caller writes "
-        + "first; this is only how a session already running picks it up. Touches nothing "
-        + "persistent and no other process. Like `trace.record`, only the CLI itself may."
-      fn =
-        (function
-        | state, _, _, [| DBool on |] ->
-          if not state.canManagePolicies then
-            RuntimeError.TrustedCommandOnly(
-              RuntimeError.TrustedCommands.PersonOnlySetting "trace.record"
-            )
-            |> raiseRTE
-          LibDB.Tracing.TraceDetail.set (
-            if on then
-              LibDB.Tracing.TraceDetail.On
-            else
-              LibDB.Tracing.TraceDetail.Off
-          )
-          DUnit
-        | _ -> incorrectArgs ())
-      previewable = Impure
-      // Turning recording off hides what this process does, so it is a trace write, not nothing.
-      callEffects = set [ Effect.TraceWrite ]
       deprecated = NotDeprecated }
 
 

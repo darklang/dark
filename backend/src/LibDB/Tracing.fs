@@ -56,23 +56,18 @@ module TraceDetail =
     | Off -> "off"
     | On -> "on"
 
-  /// What this process records, worked out once at startup: `--trace` / `--no-trace` for this
-  /// run, else the store's `trace.record` as the host read it, else off. An unreadable stored
-  /// value records nothing: recording is opt-in, so an unreadable opt-in has not happened.
-  let resolve (flag : Option<T>) (stored : Option<string>) : T =
-    match flag with
-    | Some level -> level
-    | None -> stored |> Option.bind parse |> Option.defaultValue Off
-
-  /// Process-wide rather than per run, because a session that is already open picks up
-  /// `traces record on|off` without waiting for the next command.
-  let mutable private level : T = Off
-
-  let current () : T = level
-
-  /// The host's startup answer (`resolve`), a session applying a setting it has just stored,
-  /// and the test seam. Nothing persistent.
-  let set (l : T) : unit = level <- l
+  /// What a run records: `--trace` / `--no-trace` if it was given one, else the store's
+  /// `trace.record`, read now. A read-only store can't keep a trace. An unreadable stored value
+  /// records nothing: recording is opt-in, so an unreadable opt-in has not happened.
+  let forRun (caps : RT.Tracing.Caps) : T =
+    match caps.record with
+    | Some true -> On
+    | Some false -> Off
+    | None ->
+      if Sqlite.isReadOnly LibConfig.Config.dbPath then
+        Off
+      else
+        Config.get "trace.record" |> Option.bind parse |> Option.defaultValue Off
 
 
 
@@ -919,7 +914,8 @@ module TraceRetention =
         maxMb
         |> Option.bind parse
         |> Option.map (fun n -> n * 1024L * 1024L)
-        |> Option.defaultValue RT.Tracing.defaultCaps.maxBytes }
+        |> Option.defaultValue RT.Tracing.defaultCaps.maxBytes
+      record = None }
 
   /// Test seam: let the next store's pass run however recently the last one did.
   let resetSpacingForTesting () : unit = lastPass <- System.DateTime.MinValue
@@ -1326,93 +1322,89 @@ module TraceStorage =
     /// How many of the run's calls are stored already; <param batch> holds the ones after them.
     (stored : int)
     : unit =
-    if TraceDetail.current () = TraceDetail.Off then
-      ()
-    else
+    let traceIdStr = string traceID
+    let timestamp = NodaTime.Instant.now().ToString()
+    let traceIdParam = [ "traceId", Sql.string traceIdStr ]
 
-      let traceIdStr = string traceID
-      let timestamp = NodaTime.Instant.now().ToString()
-      let traceIdParam = [ "traceId", Sql.string traceIdStr ]
+    let inputBytes = serializeDval "traces.input_value" inputDval
 
-      let inputBytes = serializeDval "traces.input_value" inputDval
+    let serializedEvents = batch.calls
+    let blobs = blobs @ batch.blobs
 
-      let serializedEvents = batch.calls
-      let blobs = blobs @ batch.blobs
+    let accountIDSql =
+      match accountID with
+      | Some a -> Sql.uuid a
+      | None -> Sql.dbnull
 
-      let accountIDSql =
-        match accountID with
-        | Some a -> Sql.uuid a
-        | None -> Sql.dbnull
+    // DELETE-before-INSERT on trace_fn_calls matches the upsert on traces, so re-running
+    // store for a trace replaces rather than accumulates; with calls stored already, it adds
+    // the rest. Input is stored inline on the row. account_id is nullable: anonymous /
+    // outer-CLI runs leave it NULL.
+    //
+    // An UPSERT that names only the recorder's own columns, NOT `INSERT OR REPLACE`: the row
+    // is usually already there, written by `Traces.create` when the run started, and it
+    // carries the run's half -- status, fork lineage, pinned, and the timestamp of the START.
+    // A REPLACE would silently default all of that away on every flush, and a flush happens
+    // on every suspend.
+    let baseStatements =
+      [ "INSERT INTO traces
+        (id, root_tlid, handler_desc, timestamp,
+         input_name, input_value, account_id, status, updated, duration_ms, bytes)
+       VALUES
+        (@id, 0, @handlerDesc, @timestamp,
+         @inputName, @inputValue, @accountId, 'done', @timestamp, @durationMs, 0)
+       ON CONFLICT(id) DO UPDATE SET
+         handler_desc = excluded.handler_desc,
+         input_name = excluded.input_name,
+         input_value = excluded.input_value,
+         account_id = excluded.account_id,
+         updated = excluded.updated,
+         duration_ms = excluded.duration_ms",
+        [ [ "id", Sql.string traceIdStr
+            "handlerDesc", Sql.string handlerDesc
+            "timestamp", Sql.string timestamp
+            "inputName", Sql.string inputVarName
+            "inputValue", Sql.bytes inputBytes
+            "accountId", accountIDSql
+            "durationMs", Sql.int64 durationMs ] ] ]
 
-      // DELETE-before-INSERT on trace_fn_calls matches the upsert on traces, so re-running
-      // store for a trace replaces rather than accumulates; with calls stored already, it adds
-      // the rest. Input is stored inline on the row. account_id is nullable: anonymous /
-      // outer-CLI runs leave it NULL.
-      //
-      // An UPSERT that names only the recorder's own columns, NOT `INSERT OR REPLACE`: the row
-      // is usually already there, written by `Traces.create` when the run started, and it
-      // carries the run's half -- status, fork lineage, pinned, and the timestamp of the START.
-      // A REPLACE would silently default all of that away on every flush, and a flush happens
-      // on every suspend.
-      let baseStatements =
-        [ "INSERT INTO traces
-          (id, root_tlid, handler_desc, timestamp,
-           input_name, input_value, account_id, status, updated, duration_ms, bytes)
-         VALUES
-          (@id, 0, @handlerDesc, @timestamp,
-           @inputName, @inputValue, @accountId, 'done', @timestamp, @durationMs, 0)
-         ON CONFLICT(id) DO UPDATE SET
-           handler_desc = excluded.handler_desc,
-           input_name = excluded.input_name,
-           input_value = excluded.input_value,
-           account_id = excluded.account_id,
-           updated = excluded.updated,
-           duration_ms = excluded.duration_ms",
-          [ [ "id", Sql.string traceIdStr
-              "handlerDesc", Sql.string handlerDesc
-              "timestamp", Sql.string timestamp
-              "inputName", Sql.string inputVarName
-              "inputValue", Sql.bytes inputBytes
-              "accountId", accountIDSql
-              "durationMs", Sql.int64 durationMs ] ] ]
+    let replaced =
+      if stored = 0 then
+        [ "DELETE FROM trace_fn_calls WHERE trace_id = @traceId", [ traceIdParam ]
+          "DELETE FROM trace_loops WHERE trace_id = @traceId", [ traceIdParam ]
+          "DELETE FROM trace_blobs WHERE trace_id = @traceId", [ traceIdParam ] ]
+      else
+        []
 
-      let replaced =
-        if stored = 0 then
-          [ "DELETE FROM trace_fn_calls WHERE trace_id = @traceId", [ traceIdParam ]
-            "DELETE FROM trace_loops WHERE trace_id = @traceId", [ traceIdParam ]
-            "DELETE FROM trace_blobs WHERE trace_id = @traceId", [ traceIdParam ] ]
-        else
-          []
+    // What the trace weighs, counted once everything is written, since part of it may have
+    // been written before: input, calls, blobs and the saved CLI input.
+    let weight =
+      [ "UPDATE traces SET bytes = LENGTH(input_value)
+           + (SELECT COALESCE(SUM(LENGTH(args) + LENGTH(result)), 0)
+              FROM trace_fn_calls WHERE trace_id = @traceId)
+           + (SELECT COALESCE(SUM(LENGTH(bytes)), 0)
+              FROM trace_blobs WHERE trace_id = @traceId)
+           + COALESCE(
+               (SELECT LENGTH(CAST(source AS BLOB)) + COALESCE(LENGTH(args), 0)
+                FROM trace_cli_invocations WHERE trace_id = @traceId),
+               0)
+         WHERE id = @traceId",
+        [ traceIdParam ] ]
 
-      // What the trace weighs, counted once everything is written, since part of it may have
-      // been written before: input, calls, blobs and the saved CLI input.
-      let weight =
-        [ "UPDATE traces SET bytes = LENGTH(input_value)
-             + (SELECT COALESCE(SUM(LENGTH(args) + LENGTH(result)), 0)
-                FROM trace_fn_calls WHERE trace_id = @traceId)
-             + (SELECT COALESCE(SUM(LENGTH(bytes)), 0)
-                FROM trace_blobs WHERE trace_id = @traceId)
-             + COALESCE(
-                 (SELECT LENGTH(CAST(source AS BLOB)) + COALESCE(LENGTH(args), 0)
-                  FROM trace_cli_invocations WHERE trace_id = @traceId),
-                 0)
-           WHERE id = @traceId",
-          [ traceIdParam ] ]
-
-      let _ =
-        Sql.executeTransactionSync (
-          baseStatements
-          @ replaced
-          @ eventStatements
-              (if stored = 0 then "INSERT" else "INSERT OR IGNORE")
-              traceIdStr
-              serializedEvents
-          @ fnStatements traceIdStr fns
-          @ loopStatements traceIdStr loopPasses
-          @ blobStatements traceIdStr blobs
-          @ weight
-        )
-      TraceRetention.run caps |> ignore<int>
+    let _ =
+      Sql.executeTransactionSync (
+        baseStatements
+        @ replaced
+        @ eventStatements
+            (if stored = 0 then "INSERT" else "INSERT OR IGNORE")
+            traceIdStr
+            serializedEvents
+        @ fnStatements traceIdStr fns
+        @ loopStatements traceIdStr loopPasses
+        @ blobStatements traceIdStr blobs
+        @ weight
+      )
+    TraceRetention.run caps |> ignore<int>
 
 
 /// Rewrite a Dval for the trace-storage boundary:
@@ -1480,7 +1472,7 @@ let private storeTrace
   // Trace detail OFF must be a true no-op: `prepareTraceForStorage` (below) hashes every captured
   // ephemeral blob, and a request body can be megabytes. Bail here so neither the walk nor the store
   // runs. This is the single choke point for both the sqlite and CLI tracers (the serve uses the CLI one).
-  if TraceDetail.current () = TraceDetail.Off then
+  if TraceDetail.forRun caps = TraceDetail.Off then
     ()
   else
 
@@ -1620,7 +1612,7 @@ let createCliTracer
   //
   // `Exe.noTracing` leaves everything off, which also lets the interpreter skip its own per-frame
   // per-frame bookkeeping rather than just calling no-op hooks.
-  if TraceDetail.current () = TraceDetail.Off then
+  if TraceDetail.forRun caps = TraceDetail.Off then
     { enabled = false
       executionTracing = Exe.noTracing
       storeTraceResults = fun _ -> ()
