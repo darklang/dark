@@ -32,7 +32,7 @@ test grepFindsTheLineInAnItemsSource =
     |> Stdlib.List.flatten
     |> Stdlib.List.map(fun((n, _)) -> n)
 
-  hits |> Stdlib.Test.equal([ 5 ])
+  hits |> Stdlib.Test.equal([ 9, 11 ])
 
 
 test grepWithNoModuleSearchesYourOwnCode = Instance.withInstance(fun i ->
@@ -50,3 +50,22 @@ test grepWithNoModuleSearchesYourOwnCode = Instance.withInstance(fun i ->
         missErr,
         "dark grep <text> Darklang",
         "and points at the standard library") ]))
+
+
+test grepLowercaseTextMatchesAnyCase =
+  let source = "let Total = 1\nlet total = 2\nlet x = 3"
+  let lines = fun text ->
+    Cli.Packages.Grep.matchingLines(source, text)
+    |> Stdlib.List.map(fun((n, _)) -> n)
+
+  (lines("total"), lines("Total")) |> Stdlib.Test.equal(([ 1, 2 ], [ 1 ]))
+
+
+test grepDashIMatchesAnyCase = Instance.withInstance(fun i ->
+  let _ =
+    Instance.ran(i, [ "fn", "Me.Gr.findTotal", "(x: Int64): Int64 = x + 4417" ])
+
+  let (code, out, _) = Instance.streams(i, [ "grep", "-i", "FINDTOTAL" ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 0, "-i is accepted")
+      Instance.says(out, "Me.Gr.findTotal:", "and matches in any case") ]))
