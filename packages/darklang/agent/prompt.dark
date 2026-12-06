@@ -131,6 +131,17 @@ let tierRank(t: Tier): Int64 =
   | Frontier -> 2
 
 
+/// Between the part of the system prompt every session shares and the part that is this session's
+/// own (its folder, branch and date). The request sends them as two blocks with the cache mark on
+/// the first, so sessions and attempts running at once share the first one's cache.
+val cacheSplit = "\n\n<<cache>>\n\n"
+
+
+/// The system prompt as the model reads it, one text.
+let plain(system: String): String =
+  Stdlib.String.replaceAll(system, cacheSplit, "\n\n")
+
+
 /// The system prompt: every section at or below <param tier>, then where the session is.
 /// <param context> is the project's own instructions (AGENTS.md and the like), or "".
 let compose(
@@ -151,4 +162,6 @@ let compose(
   let where =
     [ $"Working directory: {cwd}\nDark branch: {branch}\nDate: {date}\nThe dark binary, for what must outlive a call (a server, from bash, in the background): {executable} --branch {branch} run ..." ]
 
-  Stdlib.List.flatten([ chosen, project, where ]) |> Stdlib.String.join("\n\n")
+  let stable = Stdlib.String.join(chosen, "\n\n")
+  let rest = Stdlib.List.flatten([ project, where ]) |> Stdlib.String.join("\n\n")
+  stable + cacheSplit + rest
