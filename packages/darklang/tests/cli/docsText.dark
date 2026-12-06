@@ -288,6 +288,58 @@ test exhaustiveMatchesShowTheirWarning =
       "the page has a typecheck block expecting NonExhaustiveMatch")
 
 
+/// A line splits at its last `// =>`, so a string holding one stays in the code.
+test markerInsideAStringStaysInTheCode =
+  Stdlib.Test.equal(
+    Cli.Docs.RenderAndCheckPages.parseExampleBlock(
+      [ "Stdlib.String.length(\"a // => b\") // => 9" ]),
+    Cli.Docs.RenderAndCheckPages.Block.Example(
+      "Stdlib.String.length(\"a // => b\") // => 9",
+      [ ("Stdlib.String.length(\"a // => b\")", "9") ]))
+
+
+/// A block that ends in `// => x` still checks the inline `code // => y` lines above it, and
+/// they are not part of the final check's code.
+test inlineChecksAboveAFinalCheckRun =
+  let block =
+    Cli.Docs.RenderAndCheckPages.parseExampleBlock(
+      [ "1 + 1 // => 999", "2", "// => 2" ])
+
+  Stdlib.Test.all(
+    [ Stdlib.Test.equal(
+        block,
+        Cli.Docs.RenderAndCheckPages.Block.Example(
+          "1 + 1 // => 999\n2\n// => 2",
+          [ ("1 + 1", "999"), ("2", "2") ]))
+
+      match block with
+      | Example(code, checks) ->
+        Stdlib.Test.equal(
+          Cli.Docs.RenderAndCheckPages.problemsWithExample(
+            SCM.PackageOps.currentBranch(),
+            code,
+            checks)
+          |> Stdlib.List.map(fun p -> p.message),
+          [ "example `1 + 1` returned a different result.\n    expected: 999\n    actual:   2" ])
+      | _ -> Stdlib.Test.fail("not an example") ])
+
+
+/// Reading a page shows only the page: a broken link is `docs check`'s to report.
+test readersSeeNoStatus =
+  let page =
+    Cli.Docs.RenderAndCheckPages.Page
+      { id = "t"
+        title = "T"
+        text = "See @Stdlib.String.nope and Stdlib.String.split."
+        modulePath = [ "Tests" ] }
+
+  Stdlib.Test.equal(
+    Cli.Docs.RenderAndCheckPages.renderPage(
+      SCM.PackageOps.currentBranch(),
+      page),
+    "See Stdlib.String.nope and Stdlib.String.split.\n")
+
+
 test namesAndExamplesAreFoundInText =
   let text =
     "Use @Stdlib.String.split, or @Stdlib.String.join.\n\n```dark\nlet x = 1\n\nStdlib.String.split(\"a\", \",\")\n// => [\"a\"]\n```\n\nMail me@example.com and @x alone."
