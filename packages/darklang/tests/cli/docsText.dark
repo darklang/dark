@@ -232,6 +232,62 @@ test shippedPageAsMarkdown =
           "the status line is left out") ])
 
 
+/// A linked name inside a code span stays inside that one span in Markdown.
+test namesInCodeSpansKeepTheSpan =
+  let branchId = SCM.PackageOps.currentBranch()
+  let page =
+    Cli.Docs.RenderAndCheckPages.Page
+      { id = "t"
+        title = "T"
+        text = "Call `@Stdlib.List.map(xs, f)` here, or @Stdlib.List.filter."
+        modulePath = [ "Tests" ] }
+
+  Stdlib.Test.all(
+    [ Stdlib.Test.equal(
+        Cli.Docs.RenderAndCheckPages.renderMarkdown(branchId, page),
+        "Call `Stdlib.List.map(xs, f)` here, or `Stdlib.List.filter`.\n")
+
+      Stdlib.Test.equal(
+        Cli.Docs.RenderAndCheckPages.renderPage(branchId, page),
+        "Call `Stdlib.List.map(xs, f)` here, or Stdlib.List.filter.\n") ])
+
+
+/// `--md` finds a page by any case of its name or alias, as `docs <page>` does.
+test markdownFindsPagesInAnyCase = Instance.withInstance(fun instance ->
+  let (pageCode, page) = Instance.ran(instance, [ "docs", "Operators", "--md" ])
+  let (aliasCode, alias) = Instance.ran(instance, [ "docs", "MATCH", "--md" ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(pageCode, 0, page)
+      Instance.says(page, "# Operators", "the page prints as Markdown")
+      Instance.exitedWith(aliasCode, 0, alias)
+      Instance.says(
+        alias,
+        "# Pattern matching",
+        "an alias in capitals finds its page") ]))
+
+
+/// The exhaustiveness section shows the warning it talks about, as a checked typecheck block.
+test exhaustiveMatchesShowTheirWarning =
+  let branchId = SCM.PackageOps.currentBranch()
+  match Cli.Docs.RenderAndCheckPages.findPage(branchId, "pattern-matching") with
+  | None -> Stdlib.Test.fail("pattern-matching was not found under Docs.Pages")
+  | Some(page) ->
+    let typecheckBlocks =
+      Cli.Docs.RenderAndCheckPages.parsePageBlocks(page.text)
+      |> Stdlib.List.filterMap(fun block ->
+        match block with
+        | TypecheckExample(_, _, expected) -> Some(expected)
+        | _ -> None)
+
+    Stdlib.Test.expect(
+      typecheckBlocks
+      |> Stdlib.List.any(fun expected ->
+        expected
+        |> Stdlib.List.any(fun d ->
+          Stdlib.String.startsWith(d, "[NonExhaustiveMatch]"))),
+      "the page has a typecheck block expecting NonExhaustiveMatch")
+
+
 test namesAndExamplesAreFoundInText =
   let text =
     "Use @Stdlib.String.split, or @Stdlib.String.join.\n\n```dark\nlet x = 1\n\nStdlib.String.split(\"a\", \",\")\n// => [\"a\"]\n```\n\nMail me@example.com and @x alone."

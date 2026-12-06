@@ -620,15 +620,26 @@ let renderBlocks(branchId: Uuid, blocks: List<Block>, format: Format): String =
     | Terminal -> PrettyPrinter.indent(code)
     | Markdown -> fence + "\n" + code + "\n```"
 
+  let renderNames = fun(text, quote) ->
+    Stdlib.Regex.replaceAllWith(text, namePattern, fun m ->
+      quote(currentName(branchId, Stdlib.String.dropFirst(m.text, 1))))
+    |> Stdlib.Result.withDefault(text)
+
+  let quoted = fun name ->
+    match format with
+    | Terminal -> name
+    | Markdown -> "`" + name + "`"
+
   blocks
   |> Stdlib.List.map(fun block ->
     match block with
     | Paragraph(text) ->
-      Stdlib.Regex.replaceAllWith(text, namePattern, fun m ->
-        let name = currentName(branchId, Stdlib.String.dropFirst(m.text, 1))
-        match format with
-        | Terminal -> name
-        | Markdown -> "`" + name + "`")
+      // a name inside a code span prints plain: the span already quotes it
+      Stdlib.Regex.replaceAllWith(text, "`[^`]*`|" + namePattern, fun m ->
+        if Stdlib.String.startsWith(m.text, "`") then
+          renderNames(m.text, fun name -> name)
+        else
+          renderNames(m.text, quoted))
       |> Stdlib.Result.withDefault(text)
     | Example(code, _) | TypecheckExample(code, _, _) ->
       renderCode("```dark", rewriteRenamedReferences(branchId, code))

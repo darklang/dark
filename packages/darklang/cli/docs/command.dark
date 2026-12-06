@@ -345,7 +345,9 @@ let execute(state: AppState, args: List<String>): AppState =
   | [topicName, "--md"] ->
     // Markdown, for a `.md` file, the website or an agent. Only pages written with `Docs.RenderAndCheckPages`
     // have it so far.
-    match RenderAndCheckPages.findPage(state.currentBranchId, topicName) with
+    match RenderAndCheckPages.findPage(
+            state.currentBranchId,
+            Stdlib.String.toLowercase(topicName)) with
     | Some(page) ->
       Stdlib.print(RenderAndCheckPages.renderMarkdown(state.currentBranchId, page))
       state
