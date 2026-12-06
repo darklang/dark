@@ -35,39 +35,38 @@ let private needGrowing (i : CliInstance.T) : unit =
 /// past about 530 retries (54 seconds at the real interval, while another folded a big upgrade on a
 /// busy box) died of a stack overflow. With no pause between retries, a second is thousands of them.
 let waitingLongForTheUpgradeLock =
-  CliInstance.instanceTest
-    "a dark kept waiting thousands of retries for the upgrade lock still runs"
-    (fun i ->
-      task {
-        needGrowing i
-        use held =
-          new System.IO.FileStream(
-            System.IO.Path.Combine(i.dir, "data.db.upgrade-lock"),
-            System.IO.FileMode.OpenOrCreate,
-            System.IO.FileAccess.ReadWrite,
-            System.IO.FileShare.None
-          )
-        let p =
-          CliInstance.startUndrainedWithEnv
-            i
-            [ "DARK_CONFIG_UPGRADE_LOCK_RETRY_MS", "0" ]
-            [ "branches" ]
-        try
-          let stdout = p.StandardOutput.ReadToEndAsync()
-          let! waiting = p.StandardError.ReadLineAsync()
-          Expect.equal
-            waiting
-            "Waiting for another dark to finish upgrading the store..."
-            "it waits on the lock"
-          do! Task.Delay(System.TimeSpan.FromSeconds 1.0)
-          held.Dispose()
-          let! err = p.StandardError.ReadToEndAsync()
-          let! out = stdout
-          do! p.WaitForExitAsync()
-          Expect.equal p.ExitCode 0 $"it runs once the lock is free: {out}\n{err}"
-        finally
-          CliInstance.stop p
-      })
+  testTask
+    "a dark kept waiting thousands of retries for the upgrade lock still gets it" {
+    let dir = System.IO.Directory.CreateTempSubdirectory("upgrade-lock-").FullName
+    try
+      let db = System.IO.Path.Combine(dir, "data.db")
+      let held =
+        new System.IO.FileStream(
+          db + ".upgrade-lock",
+          System.IO.FileMode.OpenOrCreate,
+          System.IO.FileAccess.ReadWrite,
+          System.IO.FileShare.None
+        )
+      let giveUp _ _ : System.IDisposable = failwith "gave up"
+      // a small stack, so a retry that keeps a frame overflows well inside the second
+      let got : Ref<System.IDisposable option> = ref None
+      let waiter =
+        System.Threading.Thread(
+          (fun () -> got.Value <- Some(LibDB.UpgradeLock.acquire 0 giveUp db)),
+          256 * 1024
+        )
+      waiter.Start()
+      do! Task.Delay(System.TimeSpan.FromSeconds 1.0)
+      Expect.isTrue waiter.IsAlive "it waits while the lock is held"
+      held.Dispose()
+      Expect.isTrue
+        (waiter.Join(System.TimeSpan.FromSeconds 10.0))
+        "it gets in once the lock is free"
+      Expect.isSome got.Value "it holds the lock"
+      got.Value |> Option.iter (fun l -> l.Dispose())
+    finally
+      System.IO.Directory.Delete(dir, true)
+  }
 
 /// A waiter names the dark it waits on, from the pid the holder wrote beside the lock.
 let aWaiterNamesTheHolder =

@@ -92,12 +92,18 @@ let initializeFromOps (ops : List<LibExecution.ProgramTypes.PackageOp>) : unit =
   PackageRefs.setHashes (Map.ofList (Map.toList (readExistingFile ()) @ refs))
 
 
+/// Whether a hardened pin may move (`PackageRefs.hardened`).
+type Hardened =
+  | Hold
+  /// `reload-packages --repin-hardened`: the move is meant
+  | Repin
+
 /// Query the DB for all current Darklang-owned locations, make them this process's
 /// hashes, and, when `writeSourceFile`, write `package-ref-hashes.txt` in the source
 /// tree. Only a reload's FINAL state belongs in that file: every process in the
 /// checkout reads it at startup, so an intermediate state written there is a wrong
 /// answer for whoever starts next.
-let generate (writeSourceFile : bool) : unit =
+let generate (writeSourceFile : bool) (hardened : Hardened) : unit =
   // Include keys from disk: this process may not have registered every ref yet.
   let existingKeys = readExistingFile () |> Map.toList |> List.map fst |> Set.ofList
 
@@ -146,8 +152,8 @@ let generate (writeSourceFile : bool) : unit =
   // to, instead of arriving in CI as "the worktree is dirty".
   //
   // The escape hatch is deliberate and deliberately awkward. Sometimes the move IS
-  // correct (the type genuinely changed), and then re-running with the variable
-  // set is the way to say so on purpose.
+  // correct (the type genuinely changed), and then re-running with the flag is the
+  // way to say so on purpose.
   let hardenedMoves =
     merged
     |> List.choose (fun (key, hash) ->
@@ -158,12 +164,7 @@ let generate (writeSourceFile : bool) : unit =
       else
         None)
 
-  let repinAllowed =
-    match System.Environment.GetEnvironmentVariable "DARK_REPIN_HARDENED" with
-    | "1" -> true
-    | _ -> false
-
-  if not (List.isEmpty hardenedMoves) && not repinAllowed then
+  if not (List.isEmpty hardenedMoves) && hardened = Hold then
     let detail =
       hardenedMoves
       |> List.map (fun (key, old, hash) -> $"  {key}\n    was {old}\n    now {hash}")
@@ -172,7 +173,7 @@ let generate (writeSourceFile : bool) : unit =
     Exception.raiseInternal
       ("A hardened package ref moved. These are constructed by name throughout the kernel, so their "
        + "identity moving means something changed underneath the whole tree -- check that before "
-       + "re-pinning. If the move is correct, re-run with DARK_REPIN_HARDENED=1.\n"
+       + "re-pinning. If the move is correct, re-run `scripts/build/reload-packages --repin-hardened`.\n"
        + detail)
       []
 

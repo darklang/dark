@@ -320,8 +320,7 @@ widen nothing else. A setting is needed but not enough: the run still needs a
 grant for the URL, so a missing grant is a raise where a missing setting is
 `Error(BadUrl(InvalidHost))`.
 
-Only the person running Dark sets them, with `dark config set`, or
-`DARK_CONFIG_HTTP_LOOPBACK` / `DARK_CONFIG_HTTP_PRIVATE` for one environment.
+Only the person running Dark sets them, with `dark config set`.
 `configSet` refuses `http.loopback`, `http.private` and `trace.record`
 (`LibDB.Config.personOnly`) unless the CLI itself is the caller
 (`canManagePolicies`), the same line policy edits use. They are settings rather

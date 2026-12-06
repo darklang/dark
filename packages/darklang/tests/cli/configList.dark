@@ -1,32 +1,6 @@
 /// `config list` shows each setting's value and where it came from.
 module Darklang.Cli.Tests.ConfigList
 
-/// Run in the instance with one more environment variable.
-let ranWithEnv(
-  i: Instance.T,
-  name: String,
-  value: String,
-  args: List<String>)
-  : String =
-  let envArgs =
-    Stdlib.List.append(Instance.env(i), (name, value))
-    |> Stdlib.List.map(fun pair ->
-      let (k, v) = pair
-      $"{k}={v}")
-
-  let result =
-    Stdlib.Cli.Process.runWithTimeout(
-      Instance.commandTimeoutMs,
-      "/usr/bin/env",
-      Stdlib.List.concat(
-        envArgs,
-        Stdlib.List.concat([ i.cli, "--pretty" ], args)))
-
-  match result with
-  | Ok(out) -> out.stdout + out.stderr
-  | Error(e) -> $"could not run: {e}"
-
-
 /// The row for <param key>, its words split on runs of spaces.
 let rowOf(out: String, key: String): List<String> =
   out
@@ -53,18 +27,12 @@ test listShowsValueAndSource = Instance.withInstance(fun i ->
   let before = Instance.said(i, [ "config", "list" ])
   let _ = Instance.ran(i, [ "config", "set", "trace.keep", "50" ])
   let after = Instance.said(i, [ "config", "list" ])
-  let fromEnv =
-    ranWithEnv(i, "DARK_CONFIG_HTTP_PRIVATE", "on", [ "config", "list" ])
-
   Stdlib.Test.all(
     [ Stdlib.List.take(rowOf(before, "trace.keep"), 3)
       |> Stdlib.Test.equal([ "trace.keep", "200", "default" ])
 
       Stdlib.List.take(rowOf(after, "trace.keep"), 3)
-      |> Stdlib.Test.equal([ "trace.keep", "50", "set" ])
-
-      Stdlib.List.take(rowOf(fromEnv, "http.private"), 3)
-      |> Stdlib.Test.equal([ "http.private", "on", "env" ]) ]))
+      |> Stdlib.Test.equal([ "trace.keep", "50", "set" ]) ]))
 
 
 test listJson = Instance.withInstance(fun i ->

@@ -510,7 +510,7 @@ class TestReloadStamp(unittest.TestCase):
   def test_a_changed_setting_reloads(self):
     self.tree()
     self.reloaded()
-    with Env(DARK_CONFIG_ROOT_DIR="/somewhere/else"):
+    with Env(DARK_CONFIG_PACKAGES_SOURCE="seed"):
       self.assertTrue(self.reloaded())
 
   def test_a_release_reload_is_not_a_debug_one(self):

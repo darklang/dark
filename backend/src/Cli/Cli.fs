@@ -569,30 +569,21 @@ let private runCli (args : string[]) : int =
     // handlers and package initialisation, so honouring the policy here would let a broad grant
     // switch the guard off.
     //
-    // Stored setting beats the environment, because the environment is a container-wide default
-    // and the stored value is a decision somebody made in this install. Anything other than
-    // `on` leaves it off: an unreadable opt-in has not happened.
+    // Anything other than `on` leaves it off: an unreadable opt-in has not happened.
     // `http.private` is the same shape, one range wider.
-    let requested (key : string) (envVar : string) : bool =
-      let isOn (s : string) = s.Trim().ToLower() = "on"
+    let requested (key : string) : bool =
       let stored =
         try
           LibDB.Config.get key
         with _ ->
           None
       match stored with
-      | Some v -> isOn v
-      | None ->
-        match System.Environment.GetEnvironmentVariable envVar with
-        | null
-        | "" -> false
-        | v -> isOn v
+      | Some v -> v.Trim().ToLower() = "on"
+      | None -> false
 
     let widenings =
-      [ if requested "http.loopback" "DARK_CONFIG_HTTP_LOOPBACK" then
-          LibExecution.HostHttp.loopbackWidening
-        if requested "http.private" "DARK_CONFIG_HTTP_PRIVATE" then
-          LibExecution.HostHttp.privateNetworkWidening ]
+      [ if requested "http.loopback" then LibExecution.HostHttp.loopbackWidening
+        if requested "http.private" then LibExecution.HostHttp.privateNetworkWidening ]
 
     let guestHttp =
       if List.isEmpty widenings then
