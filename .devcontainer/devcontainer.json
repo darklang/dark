@@ -67,6 +67,18 @@
     "DARK_DEV_WATCH=${localEnv:DARK_DEV_WATCH:false}",
     "--hostname",
     "dark-dev",
+    // Names the tests resolve. Docker writes these into /etc/hosts on every start, so they
+    // survive a restart that skips postStartCommand. CI adds them with _setup-hosts.
+    "--add-host=dlio.localhost:127.0.0.1",
+    "--add-host=test.dlio.localhost:127.0.0.1",
+    "--add-host=dark-editor.dlio.localhost:127.0.0.1",
+    "--add-host=dark-repl.dlio.localhost:127.0.0.1",
+    "--add-host=dark-packages.dlio.localhost:127.0.0.1",
+    // the SSRF tests in packages/darklang/tests/stdlib/httpclient.dark: names that resolve to
+    // banned addresses. `.test` is reserved (RFC 6761), so nobody can register them
+    "--add-host=banned-zero.dark.test:0.0.0.0",
+    "--add-host=banned-loopback.dark.test:127.0.0.1",
+    "--add-host=banned-private.dark.test:10.0.0.1",
     "--env-file",
     "config/dev",
     // "--env-file",

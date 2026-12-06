@@ -2,7 +2,10 @@
 
 set -euo pipefail
 
-# Names the container resolves for itself, appended once: this runs on every container start.
+# The `--add-host` names from devcontainer.json, appended to /etc/hosts once. Docker adds them
+# to a dev container itself; this is for CI, and for containers made before those flags.
+
+DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )"/../.. && pwd )"
 
 add_host() {
   local ip="$1" name="$2"
@@ -10,15 +13,7 @@ add_host() {
   echo "${ip} ${name}" | sudo tee -a /etc/hosts > /dev/null
 }
 
-add_host 127.0.0.1 dlio.localhost
-add_host 127.0.0.1 test.dlio.localhost
-add_host 127.0.0.1 dark-editor.dlio.localhost
-add_host 127.0.0.1 dark-repl.dlio.localhost
-add_host 127.0.0.1 dark-packages.dlio.localhost
-
-# For the SSRF tests in packages/darklang/tests/stdlib/httpclient.dark, which
-# check that a hostname resolving to a banned IP is blocked at connect time. `.test` is
-# reserved by RFC 6761, so these can't be registered out from under us.
-add_host 0.0.0.0 banned-zero.dark.test
-add_host 127.0.0.1 banned-loopback.dark.test
-add_host 10.0.0.1 banned-private.dark.test
+grep -oE -- '--add-host=[^"]+' "$DIR/.devcontainer/devcontainer.json" | while IFS= read -r flag; do
+  entry="${flag#--add-host=}"
+  add_host "${entry#*:}" "${entry%%:*}"
+done
