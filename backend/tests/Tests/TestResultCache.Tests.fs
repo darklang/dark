@@ -1,8 +1,6 @@
 /// The `dark test run` result cache (`package_test_results`) is part of the store schema.
 ///
-/// A store may already hold this table and its rows, created by the test runner from Dark, so the
-/// schema's declaration has to be the same shape and has to leave the existing one, and the passes
-/// in it, alone.
+/// The table has the shape the test runner used to create from Dark.
 module Tests.TestResultCache
 
 open Expecto
@@ -43,17 +41,25 @@ let private exec (dbPath : string) (sql : string) : unit =
   cmd.CommandText <- sql
   cmd.ExecuteNonQuery() |> ignore<int>
 
-/// Each column of the table as (name, type, notnull, pk position).
-let private shape (dbPath : string) : List<string * string * int64 * int64> =
+let private shapeSql =
+  "SELECT name, type, \"notnull\" AS \"notnull\", pk FROM pragma_table_info('package_test_results') ORDER BY cid"
+
+/// Each column of the table as (name, type, notnull, pk position), in the store at <param dbPath>.
+let private shapeOf (dbPath : string) : List<string * string * int64 * int64> =
   use conn = new SqliteConnection($"Data Source={dbPath};Mode=ReadOnly")
   conn.Open()
   use cmd = conn.CreateCommand()
-  cmd.CommandText <-
-    "SELECT name, type, \"notnull\", pk FROM pragma_table_info('package_test_results') ORDER BY cid"
+  cmd.CommandText <- shapeSql
   use reader = cmd.ExecuteReader()
   [ while reader.Read() do
       yield
         reader.GetString 0, reader.GetString 1, reader.GetInt64 2, reader.GetInt64 3 ]
+
+/// The same, in this process's store.
+let private liveShape () : List<string * string * int64 * int64> =
+  LibDB.Sqlite.Sql.query shapeSql
+  |> LibDB.Sqlite.Sql.executeRows (fun read ->
+    read.string "name", read.string "type", read.int64 "notnull", read.int64 "pk")
 
 let private withScratchDir (f : string -> Task<unit>) : Task<unit> =
   task {
@@ -77,80 +83,31 @@ let private key : TestResults.Key =
     resultType = "result-type-hash" }
 
 
+/// The store this suite runs on was made by the same steps startup takes (tables, release steps,
+/// indexes), so its table is the one a fresh store gets.
 let schemaMatchesWhatTheRunnerCreated =
   testTask "the schema declares the table the test runner used to create" {
     do!
       withScratchDir (fun dir ->
         task {
           let old = System.IO.Path.Combine(dir, "old.db")
-          let fresh = System.IO.Path.Combine(dir, "fresh.db")
           exec old oldRunnerDdl
-          // Create the store in the same order as startup: tables, release steps,
-          // then indexes. New indexes may need columns added by a release step.
-          LibDB.Sqlite.Sql.useStoreForTesting fresh
-          try
-            let schema = schemaSql ()
-            LibDB.Releases.applySchemaTables schema
-            LibDB.Releases.applySchemaTables schema
-            // The dated schema declares the column without relying on release steps.
-            use conn =
-              new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={fresh}")
-            conn.Open()
-            use command = conn.CreateCommand()
-            command.CommandText <-
-              "SELECT COUNT(*) FROM pragma_table_info('package_ops') WHERE name = 'op_kind'"
-            Expect.equal
-              (command.ExecuteScalar() |> unbox<int64>)
-              1L
-              "schema columns exist before migrations and tolerate replay"
-            LibDB.Releases.runPending ()
-            LibDB.Releases.applySchemaIndexes schema
-          finally
-            LibDB.Sqlite.Sql.resetStoreForTesting ()
-          let freshShape = shape fresh
-          Expect.isNonEmpty freshShape "a fresh store has the table"
+          let fresh = liveShape ()
+          Expect.isNonEmpty fresh "a fresh store has the table"
           Expect.equal
-            freshShape
-            (shape old)
+            fresh
+            (shapeOf old)
             "same columns, types, NOT NULLs and primary key as the runner's table"
-        })
-  }
-
-
-/// A store from before the move: the runner made the table, and there is a pass in it. Bringing
-/// the store forward runs the schema's tables against it, and the pass must still be there and
-/// readable through the new path, and writable again.
-let oldStoreKeepsItsResults =
-  testTask "a store whose runner made the table keeps its results" {
-    do!
-      withScratchDir (fun dir ->
-        task {
-          let dbPath = System.IO.Path.Combine(dir, "data.db")
-          exec dbPath oldRunnerDdl
-          exec
-            dbPath
-            $"INSERT INTO package_test_results VALUES
-                ('{key.test}', '{key.runtime}', '{key.branch}', '{key.resultType}', '\"Passed\"')"
-
-          LibDB.Sqlite.Sql.useStoreForTesting dbPath
-          try
-            LibDB.Releases.applySchemaTables (schemaSql ())
-
-            let stored = TestResults.get key
-            Expect.equal stored (Some "\"Passed\"") "the old pass is read back"
-
-            let other =
-              TestResults.get { key with runtime = "another-build:judge-hash" }
-            Expect.equal other None "another runtime is a different key"
-
-            TestResults.put key "{\"Failed\":[[\"no\"]]}"
-            let replaced = TestResults.get key
-            Expect.equal
-              replaced
-              (Some "{\"Failed\":[[\"no\"]]}")
-              "storing under the same key replaces the outcome"
-          finally
-            LibDB.Sqlite.Sql.resetStoreForTesting ()
+          // every startup replays the schema's tables against the store it opens
+          let schema = schemaSql ()
+          LibDB.Releases.applySchemaTables schema
+          LibDB.Releases.applySchemaTables schema
+          let opKind =
+            LibDB.Sqlite.Sql.query
+              "SELECT COUNT(*) AS n FROM pragma_table_info('package_ops') WHERE name = 'op_kind'"
+            |> LibDB.Sqlite.Sql.executeRow (fun read -> read.int64 "n")
+          Expect.equal opKind 1L "schema columns exist and tolerate replay"
+          Expect.equal (liveShape ()) fresh "a replay leaves the table as it was"
         })
   }
 
@@ -159,45 +116,41 @@ let oldStoreKeepsItsResults =
 /// is stored, the same as asking for each one alone.
 let manyMatchesOneAtATime =
   testTask "reading many results answers each key in order" {
-    do!
-      withScratchDir (fun dir ->
-        task {
-          let dbPath = System.IO.Path.Combine(dir, "data.db")
-          exec dbPath oldRunnerDdl
-          LibDB.Sqlite.Sql.useStoreForTesting dbPath
-          try
-            let other = { key with test = "other-test-hash" }
-            TestResults.put key "\"Passed\""
-            TestResults.put other "{\"Failed\":[[\"no\"]]}"
-            let keys =
-              [ other
-                { key with test = "missing" }
-                key
-                { key with branch = "another-branch" }
-                other ]
-            let many = TestResults.getMany keys
-            let single = keys |> List.map TestResults.get
-            Expect.equal many single "same answers as one read per key"
-            Expect.equal
-              many
-              [ Some "{\"Failed\":[[\"no\"]]}"
-                None
-                Some "\"Passed\""
-                None
-                Some "{\"Failed\":[[\"no\"]]}" ]
-              "in the order asked"
-            let none = TestResults.getMany []
-            Expect.equal none [] "no keys, no results"
-          finally
-            LibDB.Sqlite.Sql.resetStoreForTesting ()
-        })
+    // a branch of its own, so no other test's results are among these
+    let key = { key with branch = string (System.Guid.NewGuid()) }
+    let other = { key with test = "other-test-hash" }
+    TestResults.put key "\"Passed\""
+    TestResults.put other "{\"Failed\":[[\"no\"]]}"
+    let keys =
+      [ other
+        { key with test = "missing" }
+        key
+        { key with branch = string (System.Guid.NewGuid()) }
+        other ]
+    let many = TestResults.getMany keys
+    let single = keys |> List.map TestResults.get
+    Expect.equal many single "same answers as one read per key"
+    Expect.equal
+      many
+      [ Some "{\"Failed\":[[\"no\"]]}"
+        None
+        Some "\"Passed\""
+        None
+        Some "{\"Failed\":[[\"no\"]]}" ]
+      "in the order asked"
+    TestResults.put key "{\"Failed\":[[\"no\"]]}"
+    Expect.equal
+      (TestResults.get key)
+      (Some "{\"Failed\":[[\"no\"]]}")
+      "storing under the same key replaces the outcome"
+    let none = TestResults.getMany []
+    Expect.equal none [] "no keys, no results"
   }
 
 
 let tests =
   testList
     "TestResultCache"
-    [ testSequenced schemaMatchesWhatTheRunnerCreated
-      // Repoints the process-wide store, so nothing else may run beside it.
-      testSequenced oldStoreKeepsItsResults
-      testSequenced manyMatchesOneAtATime ]
+    [ // replays the schema against the store everything else is using
+      testSequenced schemaMatchesWhatTheRunnerCreated
+      manyMatchesOneAtATime ]

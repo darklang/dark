@@ -297,7 +297,7 @@ let private startingStore (branchId : System.Guid) : Result<string, string> =
       kept.Clear()
       let file =
         System.IO.Path.Combine(keptIn.Force(), $"{System.Guid.NewGuid()}.db")
-      LibDB.Sqlite.Backup.toTestBaseline file
+      LibDB.Sqlite.Backup.toTestBaseline LibDB.Sqlite.currentDbPath file
       |> Result.map (fun () ->
         setConfig
           file

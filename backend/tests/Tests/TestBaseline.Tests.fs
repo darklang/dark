@@ -22,9 +22,8 @@ let leavesTracesOut =
     let directory = System.IO.Directory.CreateTempSubdirectory("test-baseline-")
     let source = System.IO.Path.Combine(directory.FullName, "source.db")
     let baseline = System.IO.Path.Combine(directory.FullName, "baseline.db")
-    let original = currentDbPath
     try
-      match Backup.toTestBaseline source with
+      match Backup.toTestBaseline currentDbPath source with
       | Error error -> failtest error
       | Ok() -> ()
       do
@@ -36,10 +35,7 @@ let leavesTracesOut =
            DELETE FROM trace_blobs WHERE trace_id = 'freed'"
         insert.ExecuteNonQuery() |> ignore<int>
 
-      Sql.useStoreForTesting source
-      let copied = Backup.toTestBaseline baseline
-      Sql.useStoreForTesting original
-      match copied with
+      match Backup.toTestBaseline source baseline with
       | Error error -> failtest error
       | Ok() -> ()
 
@@ -65,11 +61,10 @@ let leavesTracesOut =
         (System.IO.FileInfo(source).Length - 7000000L)
         "neither the traces nor their free pages are copied"
     finally
-      Sql.useStoreForTesting original
       try
         directory.Delete true
       with _ ->
         ()
   }
 
-let tests = testSequenced <| testList "TestBaseline" [ leavesTracesOut ]
+let tests = testList "TestBaseline" [ leavesTracesOut ]

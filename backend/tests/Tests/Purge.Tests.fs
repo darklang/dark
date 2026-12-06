@@ -285,7 +285,7 @@ let seedExportCarriesTheWalAndLeavesIt =
 
     try
       Expect.equal
-        (Backup.toTestBaseline source)
+        (Backup.toTestBaseline currentDbPath source)
         (Ok())
         "a full-schema store to export"
 
