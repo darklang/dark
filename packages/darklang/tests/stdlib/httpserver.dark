@@ -177,7 +177,7 @@ test standardHeadersUnlessSet =
       |> Stdlib.Test.equal(
         [ (
             "Strict-Transport-Security",
-            "max-age=31536000; includeSubDomains; preload") ])
+            "max-age=31536000; includeSubDomains") ])
 
       (__run(
          [ Stdlib.HttpServer.Middleware.standardHeaders() ],

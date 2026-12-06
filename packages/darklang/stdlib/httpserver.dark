@@ -221,7 +221,9 @@ module Middleware =
 
   /// HSTS ({{Strict-Transport-Security}}) on every response that does not set it, and on the
   /// responses the server writes itself (a 413, a failed or timed-out handler). In
-  /// <fn defaults>. {{Server: darklang}} is on every response whatever the middleware.
+  /// <fn defaults>. No {{preload}}: that asks browsers to hard-code the domain, which only its
+  /// owner can decide; a handler that wants it sets the header itself. {{Server: darklang}} is
+  /// on every response whatever the middleware.
   let standardHeaders(): Middleware =
     onResponse(fun response ->
       let has =
@@ -235,7 +237,7 @@ module Middleware =
             headers =
               List.append(
                 response.headers,
-                ("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload")) })
+                ("Strict-Transport-Security", "max-age=31536000; includeSubDomains")) })
 
 
   /// A request that came through a proxy speaking https ({{X-Forwarded-Proto: https}}) has its
