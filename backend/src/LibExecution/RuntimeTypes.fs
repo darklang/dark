@@ -4395,17 +4395,22 @@ module Dval =
 
     | DApplicable applicable ->
       match applicable with
-      | AppLambda _lambda ->
-        // TODO something
-        //   KTFn(
-        //     NEList.map (fun _ -> ValueType.Unknown) lambda.parameters,
-        //     ValueType.Unknown
-        //   )
-        //   |> ValueType.Known
-        ValueType.Unknown
+      | AppLambda lambda ->
+        match lambda.impl with
+        | HasCode impl ->
+          match impl.patterns with
+          | [] -> ValueType.Unknown
+          | _ :: rest ->
+            KTFn(
+              { head = ValueType.Unknown
+                tail = List.map (fun _ -> ValueType.Unknown) rest },
+              ValueType.Unknown
+            )
+            |> ValueType.Known
+        // a lambda read back from storage has no code, so no arity either
+        | NoCode -> ValueType.Unknown
 
-      // TODO look up type, etc
-      // (probably forces us to make this fn async?)
+      // its arity is in the fn's signature, which isn't reachable from here
       | AppNamedFn _named -> ValueType.Unknown
 
     | DBytes _ -> ValueType.Known KTBytes

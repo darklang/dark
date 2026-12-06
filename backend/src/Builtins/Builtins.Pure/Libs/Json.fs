@@ -835,7 +835,7 @@ let parse
   (root : JsonElement)
   : Parsed =
 
-  let tst = TST.empty // TODO consider passing this in.. somehow?
+  let tst = TST.empty
 
   /// While collecting, a placeholder: only the holes are wanted.
   let build (f : unit -> Dval) : Dval =

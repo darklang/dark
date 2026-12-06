@@ -12,6 +12,37 @@ test lambdaEquality =
       |> Stdlib.Test.equal(true) ])
 
 
+// a lambda's type is a fn type, so it can't share a list, dict or `==` with a value of another type
+test lambdaListOfOneTypeOnly =
+  Stdlib.Test.all(
+    [ [ (fun x -> x + 1), (fun x -> x * 2) ]
+      |> Stdlib.List.map(fun f -> f(5))
+      |> Stdlib.Test.equal([ 6, 10 ])
+
+      Stdlib.Option.map(Some(fun x -> x), fun f -> f(3))
+      |> Stdlib.Test.equal(Some(3)) ])
+
+
+test lambdaAndStringInOneList =
+  [ (fun x -> x), "a" ]
+  => raises "Cannot add a String (\"a\") to a list of _ -> _. Failed at index 1."
+
+
+test lambdasOfDifferentArityInOneList =
+  [ (fun x -> x), (fun(a, b) -> a) ]
+  => raises "Cannot add a (_, _) -> _ ((lambda)) to a list of _ -> _. Failed at index 1."
+
+
+test lambdaAndStringInOneDict =
+  Stdlib.Dict.fromList([ ("a", (fun x -> x)), ("b", "s") ])
+  => raises "Cannot add a (String * String) ((\"b\", \"s\")) to a list of (String * _ -> _). Failed at index 1."
+
+
+test lambdaComparedWithString =
+  (fun x -> x) == "a"
+  => raises "Cannot perform equality check on _ -> _ and String"
+
+
 test mapRaisesFirstCallbackError =
   let y = fun msg -> Language.Tests.raiseRuntimeError(msg)
   Stdlib.List.map([ "1", "2", "3", "4" ], y)

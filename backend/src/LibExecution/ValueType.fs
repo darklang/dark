@@ -118,6 +118,9 @@ let rec private mergeKnownTypes
         |> Result.collect
         |> Result.map (fun args -> KTCustomType(lName, args))
 
+    | KTFn(lArgs, _), KTFn(rArgs, _) when NEList.length lArgs <> NEList.length rArgs ->
+      Error()
+
     | KTFn(lArgs, lRet), KTFn(rArgs, rRet) ->
       let argsMerged = NEList.map2 merge lArgs rArgs |> Result.collectNE
       let retMerged = merge lRet rRet

@@ -388,6 +388,52 @@ module UserDefinedAliases =
     => raises "Darklang.Stdlib.Json.serialize's 1st parameter `value` expects Darklang.Stdlib.Result.Result<Int64, String>, but got Darklang.Stdlib.Result.Result<_, Int64> (Error(1))"
 
 
+module Generics =
+  type Opt<'t> = Stdlib.Option.Option<'t>
+
+
+  type Reading =
+    { cpu: Opt<Float64>
+      note: Opt<String> }
+
+
+  type Box<'a> =
+    { item: 'a }
+
+
+  type Pair<'a, 'b> =
+    { first: Box<'a>
+      second: Box<'b> }
+
+
+  let parseBox(
+    json: String)
+    : Stdlib.Result.Result<Box<'a>, Stdlib.Json.ParseError.ParseError> =
+    Stdlib.Json.parse<Box<'a>>(json)
+
+
+  // the type a generic fn passes to parse arrives with its type variables already bound
+  test parse =
+    Stdlib.Test.all(
+      [ Stdlib.Json.parse<Reading>(
+          "{\"cpu\":{\"Some\":[1.5]},\"note\":{\"Some\":[\"x\"]}}")
+        |> Stdlib.Test.equal(
+          Result.Ok(Reading { cpu = Opt.Some(1.5), note = Opt.Some("x") }))
+
+        Stdlib.Json.parse<Pair<Int64, String>>(
+          "{\"first\":{\"item\":1},\"second\":{\"item\":\"s\"}}")
+        |> Stdlib.Test.equal(
+          Result.Ok(
+            Pair { first = Box { item = 1 }, second = Box { item = "s" } }))
+
+        parseBox<List<Int64>>("{\"item\":[1,2]}")
+        |> Stdlib.Test.equal(Result.Ok(Box { item = [ 1, 2 ] }))
+
+        parseBox<List<Int64>>("{\"item\":[\"a\"]}")
+        |> Stdlib.Result.isError
+        |> Stdlib.Test.equal(true) ])
+
+
 module Package =
   test serialize =
     Stdlib.Test.all(
