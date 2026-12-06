@@ -21,7 +21,9 @@ each of its samples is three runs added up.
 
 The newest release, not a pin, so nobody has to move a pin when one is cut. It is never the build
 being measured: a release built from this very commit is skipped. A release published halfway
-through a PR's CI moves the reference forward one release. The
+through a PR's CI moves the reference forward one release. Its linux-x64 binary, or the musl one
+when that is all it ships; a newest release with neither stops the gate rather than measuring
+against an older one, which would hide whatever got slower since. The
 pin in budget.json is the fallback: offline, rate-limited or GitHub down, the gate says so in one
 line and measures against it. `GITHUB_TOKEN` (or `GH_TOKEN`), when set, lifts the API's rate
 limit. `DARK_PERF_RELEASES_URL` points the lookup elsewhere; a bad one tries the fallback.
@@ -53,8 +55,8 @@ LISTS = os.path.join(WORKLOADS, "lists.dark")
 BYTES_SCAN = os.path.join(WORKLOADS, "bytes-scan.dark")
 RELEASES_URL = os.environ.get(
     "DARK_PERF_RELEASES_URL", "https://api.github.com/repos/darklang/dark/releases?per_page=10")
-# darklang-alpha-<commit>-linux-x64.gz; the musl build is a different asset.
-ASSET = re.compile(r"^darklang-alpha-([0-9a-f]+)-linux-x64\.gz$")
+# darklang-alpha-<commit>-linux-x64.gz or -linux-musl-x64.gz; newer releases ship only the musl one.
+ASSET = re.compile(r"^darklang-alpha-([0-9a-f]+)-linux(-musl)?-x64\.gz$")
 
 # name -> (CLI arguments, runs per sample, text the output must contain)
 SCENARIOS = {
@@ -80,7 +82,7 @@ def head_commit():
 
 
 def latest_reference(pinned):
-    """The newest published release with a linux-x64 binary, as {tag, asset, sha256}.
+    """The newest published release's linux x64 binary, as {tag, asset, sha256}.
 
     Every release so far is a prerelease, which /releases/latest skips, so this reads the list,
     newest first. Falls back to `pinned`, with one line saying why."""
@@ -110,18 +112,20 @@ def latest_reference(pinned):
     for rel in releases if isinstance(releases, list) else []:
         if rel.get("draft"):
             continue
-        for a in rel.get("assets", []):
-            m = ASSET.match(a.get("name", ""))
-            digest = a.get("digest") or ""
-            if not m or not digest.startswith("sha256:"):
-                continue
-            if head.startswith(m.group(1)):
-                break  # built from the commit being measured: take the one before it
-            return {"tag": rel["tag_name"], "asset": a["name"],
-                    "sha256": digest.removeprefix("sha256:")}
-    print(f"perf/gate: no release on GitHub has a linux-x64 binary to compare with; "
-          f"using {pinned['tag']}, pinned in budget.json")
-    return pinned
+        # glibc first, musl when that is all there is
+        assets = sorted((a for a in rel.get("assets", []) if ASSET.match(a.get("name", ""))),
+                        key=lambda a: "-musl-" in a["name"])
+        if not assets:
+            cannot_measure(f"{rel['tag_name']}, the newest release, has no linux x64 binary to compare with")
+        a = assets[0]
+        if head.startswith(ASSET.match(a["name"]).group(1)):
+            continue  # built from the commit being measured: take the one before it
+        digest = a.get("digest") or ""
+        if not digest.startswith("sha256:"):
+            cannot_measure(f"GitHub lists no sha256 for {a['name']} in {rel['tag_name']}")
+        return {"tag": rel["tag_name"], "asset": a["name"],
+                "sha256": digest.removeprefix("sha256:")}
+    cannot_measure("GitHub listed no release to compare with")
 
 
 def fetch_reference(ref):
