@@ -455,3 +455,28 @@ test theSharedPromptIsCachedApart =
   Agent.Anthropic.systemBlocks("shared" + Agent.Prompt.cacheSplit + "own")
   |> Stdlib.List.map(fun b -> Stdlib.String.contains(Stdlib.AltJson.format(b), "cache_control"))
   |> Stdlib.Test.equal([ true, false ])
+
+
+// A conversation still past compactAt right after a compaction is not compacted again at once.
+test aCompactedConversationIsNotCompactedAgainAtOnce =
+  let big =
+    Agent.Event.ModelReplied(
+      Agent.Reply
+        { content = [ toolUse("t1", "ls") ]
+          stop = Agent.StopReason.ToolUseStop
+          usage =
+            Agent.Usage
+              { input = 100, output = 5, cacheRead = 900, cacheWrite = 0, elsewhere = 0 } })
+
+  let start = { Agent.start([], 10) with compactAt = 500 }
+  let (s, _) =
+    Agent.replay(
+      start,
+      [ Agent.Event.Prompt("hi")
+        big
+        Agent.Event.ToolFinished("t1", output("a"))
+        Agent.Event.Compacted([ Agent.userText("compacted") ])
+        big ])
+
+  let (_after, more) = Agent.step(s, Agent.Event.ToolFinished("t1", output("a")))
+  kinds(more) |> Stdlib.Test.equal([ "show", "save", "call" ])

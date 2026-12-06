@@ -144,6 +144,9 @@ type State =
     /// the input tokens of the last call, cached or not
     lastInput: Int64
 
+    /// the model call the last compaction followed; far below 0 before the first
+    compactedAt: Int64
+
     /// what a person said to the session that the model has not been sent yet
     heard: List<String> }
 
@@ -162,6 +165,7 @@ let start(messages: List<Message>, maxTurns: Int64): State =
       checksLeft = 0
       compactAt = 0
       lastInput = 0
+      compactedAt = -1000
       heard = [] }
 
 
@@ -222,10 +226,20 @@ let withHeard(state: State, blocks: List<Block>): (State * List<Block>) =
   ({ state with heard = [] }, Stdlib.List.concat(blocks, notes))
 
 
+/// Tool rounds a conversation keeps before it may be compacted again. A conversation whose fixed
+/// part (system prompt, tools, the compacted message) is already past `compactAt` would otherwise
+/// compact after every round.
+val roundsBetweenCompactions = 4
+
+
 /// The model's turn is over and every tool result is in: compact first when the context has grown
 /// past `compactAt`, otherwise ask the model again.
 let continueAfterTools(state: State): (State * List<Command>) =
-  if state.compactAt > 0 && state.lastInput > state.compactAt then
+  if
+    state.compactAt > 0
+    && state.lastInput > state.compactAt
+    && state.turns - state.compactedAt >= roundsBetweenCompactions
+  then
     ({ state with status = Status.Compacting }, [ Command.Compact(state.messages) ])
   else
     callModel(state)
@@ -291,7 +305,8 @@ let step(state: State, event: Event): (State * List<Command>) =
     let (s, commands) = callModel(append({ state with checksLeft = state.checksLeft - 1 }, m))
     (s, Stdlib.List.concat([ Command.Show(m), Command.Save ], commands))
   | Compacting, Compacted(messages) ->
-    let (s, commands) = callModel({ state with messages = messages, lastInput = 0 })
+    let (s, commands) =
+      callModel({ state with messages = messages, lastInput = 0, compactedAt = state.turns })
     (s, Stdlib.List.prepend(commands, Command.Save))
   | _ -> (state, [])
 
