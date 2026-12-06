@@ -375,25 +375,29 @@ let private parseWorkedExample (doc : string) : List<ExampleStep> =
     | [] -> []
     | _heading :: rest -> rest |> List.takeWhile (fun l -> not (l.StartsWith "## "))
 
-  let steps = System.Collections.Generic.List<ExampleStep>()
-
   // `dark docs` renders a fence as an indented block, so a line is a command, output, or
   // prose between the blocks; prose comes after a fence closes and before the next command.
-  for line in section do
-    let trimmed = line.Trim()
-    let isCode = line.StartsWith "  " || trimmed.StartsWith "```"
+  // The steps are built newest first.
+  section
+  |> List.fold
+    (fun (steps : List<ExampleStep>) line ->
+      let trimmed = line.Trim()
+      let isCode = line.StartsWith "  " || trimmed.StartsWith "```"
+      let isOutput =
+        isCode
+        && trimmed <> ""
+        && not (trimmed.StartsWith "```")
+        && not (namesAHash trimmed)
 
-    if trimmed.StartsWith "$ dark " then
-      steps.Add { args = tokenize (trimmed.Substring 7); expected = [] }
-    elif
-      isCode && trimmed <> "" && not (trimmed.StartsWith "```") && steps.Count > 0
-    then
-      if not (namesAHash trimmed) then
-        let last = steps[steps.Count - 1]
-        steps[steps.Count - 1] <-
-          { last with expected = last.expected @ [ collapseSpaces trimmed ] }
-
-  steps |> List.ofSeq
+      match steps with
+      | _ when trimmed.StartsWith "$ dark " ->
+        { args = tokenize (trimmed.Substring 7); expected = [] } :: steps
+      | last :: earlier when isOutput ->
+        { last with expected = last.expected @ [ collapseSpaces trimmed ] }
+        :: earlier
+      | _ -> steps)
+    []
+  |> List.rev
 
 /// Remove what a previous run of the example left behind. Not tidiness: ops are content-addressed,
 /// so re-authoring the example's first version dedups to nothing, leaving a clean draft that makes

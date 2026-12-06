@@ -785,8 +785,8 @@ test pageNoticesChanges = Instance.withInstance(fun instance ->
 
       Instance.says(
         renamed,
-        "@Tests.DocsText.double was renamed to @Tests.DocsText.twice; change it in the text",
-        "a rename asks for the text to say the new name")
+        "review  @Tests.DocsText.double was renamed to @Tests.DocsText.twice; change it in the text",
+        "a rename asks for the text to say the new name, as a review")
 
       Instance.says(
         renamed,
