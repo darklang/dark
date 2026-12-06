@@ -251,7 +251,8 @@ test closestNamesAreSpelledNear =
       |> Stdlib.Test.equal([ "Stdlib.String.length" ]) ])
 
 
-// A function name for an operator points at the operator, when the type has it.
+// A function name for an operator points at the operator only when the type has the operator
+// and no fn for it, so no stdlib number type gets it (`ownAddSuggestsPlus` has one that does).
 test operatorNamesSuggestTheOperator =
   let branch = SCM.Branch.mainBranchId
   let suggest = fun name ->
@@ -260,42 +261,88 @@ test operatorNamesSuggestTheOperator =
       Stdlib.String.split(name, "."))
 
   Stdlib.Test.all(
-    [ suggest("Stdlib.Int64.modulo") |> Stdlib.Test.equal(Some("a % b"))
-      suggest("Int64.modulo") |> Stdlib.Test.equal(Some("a % b"))
-      suggest("Stdlib.Float64.pow") |> Stdlib.Test.equal(Some("a ** b"))
+    [ suggest("Stdlib.Int64.modulo") |> Stdlib.Test.equal(None)
+      suggest("Stdlib.Float64.pow") |> Stdlib.Test.equal(None)
       suggest("Stdlib.String.modulo") |> Stdlib.Test.equal(None)
       suggest("Stdlib.Int64.zzz") |> Stdlib.Test.equal(None)
       suggest("modulo") |> Stdlib.Test.equal(None) ])
 
 
-// `Stdlib.Int64.modulo` said only "not found", and searching for it never showed `%`.
-test int64ModuloSuggestsPercent = Instance.withInstance(fun i ->
-  let evaluated = evalOutcome(i, "Stdlib.Int64.modulo(7, 3)")
-  let searched = Instance.said(i, [ "search", "Int64.modulo", "--fn" ])
+// Another word for an operator points at the type's fn of the trait method's name.
+test operatorWordsSuggestTheFn =
+  let branch = SCM.Branch.mainBranchId
+  let named = fun name ->
+    Cli.Packages.Errors.operatorFn(branch, Stdlib.String.split(name, "."))
+
+  Stdlib.Test.all(
+    [ named("Stdlib.Float64.pow")
+      |> Stdlib.Test.equal([ "Stdlib.Float64.power" ])
+
+      named("Int64.mul") |> Stdlib.Test.equal([ "Stdlib.Int64.multiply" ])
+
+      named("Stdlib.String.add") |> Stdlib.Test.equal([])
+
+      named("Stdlib.Int64.zzz") |> Stdlib.Test.equal([]) ])
+
+
+// A type of your own with `impl Add` and no `add` fn: `Tests.Vec.add` points at `+`, on eval
+// and in search.
+test ownAddSuggestsPlus = Instance.withInstance(fun i ->
+  let _ = Instance.output(i, [ "type", "/Tests.Vec.Vec", "{ x: Int64 }" ])
+
+  let _ =
+    Instance.output(
+      i,
+      [ "impl"
+        "/Tests.Vec"
+        "Add for Vec = let add(a: Vec, b: Vec): Vec = Vec { x = a.x + b.x }" ])
+
+  let evaluated =
+    evalOutcome(
+      i,
+      "Tests.Vec.add(Tests.Vec.Vec { x = 1 }, Tests.Vec.Vec { x = 2 })")
+
+  let searched = Instance.said(i, [ "search", "Tests.Vec.add", "--fn" ])
   if
     evaluated.exitCode != 0
-    && Stdlib.String.contains(evaluated.stderr, "Did you mean `a % b`?")
-    && Stdlib.String.contains(searched, "Int64.modulo is the operator: a % b")
+    && Stdlib.String.contains(evaluated.stderr, "Did you mean `a + b`?")
+    && Stdlib.String.contains(searched, "Tests.Vec.add is the operator: a + b")
   then
     Stdlib.Test.Result.Pass
   else
     Stdlib.Test.fail(
-      $"Expected `a % b`; eval={evaluated.stderr}; search={searched}"))
+      $"Expected `a + b`; eval={evaluated.stderr}; search={searched}"))
 
 
-// `Stdlib.Int64.add` pointed only at `+`, which wraps on overflow.
-test int64AddSuggestsCheckedToo = Instance.withInstance(fun i ->
-  let evaluated = evalOutcome(i, "Stdlib.Int64.add(7, 3)")
+// `Stdlib.Int64.modulo` is a fn, so searching for it no longer calls it the operator.
+test int64ModuloIsAFn = Instance.withInstance(fun i ->
+  let evaluated = evalOutcome(i, "Stdlib.Int64.modulo(7, 3)")
+  let searched = Instance.said(i, [ "search", "Int64.modulo", "--fn" ])
+  if
+    evaluated.exitCode == 0
+    && Stdlib.String.trim(evaluated.stdout) == "1"
+    && Stdlib.String.contains(searched, "Int64.modulo")
+    && Stdlib.Bool.not(Stdlib.String.contains(searched, "is the operator"))
+  then
+    Stdlib.Test.Result.Pass
+  else
+    Stdlib.Test.fail(
+      $"Expected 1 and no operator hint; eval={evaluated.stdout}{evaluated.stderr}; search={searched}"))
+
+
+// `Stdlib.Int64.plus` points at `Stdlib.Int64.add`, which wraps on overflow, and at
+// `Stdlib.Int64.checkedAdd`.
+test int64PlusSuggestsAddAndChecked = Instance.withInstance(fun i ->
+  let evaluated = evalOutcome(i, "Stdlib.Int64.plus(7, 3)")
   if
     evaluated.exitCode != 0
     && Stdlib.String.contains(
       evaluated.stderr,
-      "Did you mean `a + b` or `Stdlib.Int64.checkedAdd`?")
+      "Did you mean `Stdlib.Int64.add` or `Stdlib.Int64.checkedAdd`?")
   then
     Stdlib.Test.Result.Pass
   else
-    Stdlib.Test.fail(
-      $"Expected `a + b` and checkedAdd; eval={evaluated.stderr}"))
+    Stdlib.Test.fail($"Expected add and checkedAdd; eval={evaluated.stderr}"))
 
 
 // A misspelt name gets the names spelled near it, on eval and on save.

@@ -25,10 +25,24 @@ impl Modulo for Int128 =
     Builtin.modulo(a, b)
 
 
+/// The remainder after <param a> `/` <param b>, with <param a>'s sign:
+/// {{-7s128 % 3s128 == -1s128}} and {{7s128 % -3s128 == 1s128}}. Raises when <param b> is {{0}}.
+/// Use <fn Int128.mod> to wrap around into {{0 <= res < b}} instead.
+/// Same as `a % b`.
+let modulo(a: Int128, b: Int128): Int128 =
+  a % b
+
+
 impl Add for Int128 =
   /// Adds two 128-bit signed integers together (wraps on overflow)
   let add(a: Int128, b: Int128): Int128 =
     Builtin.add(a, b)
+
+
+/// Adds two 128-bit signed integers together (wraps on overflow)
+/// Same as `a + b`.
+let add(a: Int128, b: Int128): Int128 =
+  a + b
 
 
 impl Subtract for Int128 =
@@ -37,16 +51,34 @@ impl Subtract for Int128 =
     Builtin.subtract(a, b)
 
 
+/// Subtracts two 128-bit signed integers (wraps on overflow)
+/// Same as `a - b`.
+let subtract(a: Int128, b: Int128): Int128 =
+  a - b
+
+
 impl Multiply for Int128 =
   /// Multiplies two 128-bit signed integers (wraps on overflow)
   let multiply(a: Int128, b: Int128): Int128 =
     Builtin.multiply(a, b)
 
 
+/// Multiplies two 128-bit signed integers (wraps on overflow)
+/// Same as `a * b`.
+let multiply(a: Int128, b: Int128): Int128 =
+  a * b
+
+
 impl Divide for Int128 =
   /// Divides two 128-bit signed integers
   let divide(a: Int128, b: Int128): Int128 =
     Builtin.divide(a, b)
+
+
+/// Divides two 128-bit signed integers
+/// Same as `a / b`.
+let divide(a: Int128, b: Int128): Int128 =
+  a / b
 
 
 impl Power for Int128 =
@@ -57,10 +89,24 @@ impl Power for Int128 =
     Builtin.power(base, exponent)
 
 
+/// Raise <param base> to the power of <param exponent>.
+/// Overflow wraps around.
+/// Raises an error if <param exponent> is negative.
+/// Same as `base ** exponent`.
+let power(base: Int128, exponent: Int128): Int128 =
+  base ** exponent
+
+
 impl Negate for Int128 =
   /// Returns the negation of <param a>, {{-a}}. Negating the minimum value wraps back to itself.
   let negate(a: Int128): Int128 =
     Builtin.negate(a)
+
+
+/// Returns the negation of <param a>, {{-a}}. Negating the minimum value wraps back to itself.
+/// Same as `-a`.
+let negate(a: Int128): Int128 =
+  -a
 
 
 impl Compare for Int128 =
@@ -79,6 +125,30 @@ impl Compare for Int128 =
   /// Returns {{true}} if <param a> is greater than or equal to <param b>
   let greaterThanOrEqualTo(a: Int128, b: Int128): Bool =
     Builtin.greaterThanOrEqualTo(a, b)
+
+
+/// Returns {{true}} if <param a> is less than <param b>
+/// Same as `a < b`.
+let lessThan(a: Int128, b: Int128): Bool =
+  a < b
+
+
+/// Returns {{true}} if <param a> is less than or equal to <param b>
+/// Same as `a <= b`.
+let lessThanOrEqualTo(a: Int128, b: Int128): Bool =
+  a <= b
+
+
+/// Returns {{true}} if <param a> is greater than <param b>
+/// Same as `a > b`.
+let greaterThan(a: Int128, b: Int128): Bool =
+  a > b
+
+
+/// Returns {{true}} if <param a> is greater than or equal to <param b>
+/// Same as `a >= b`.
+let greaterThanOrEqualTo(a: Int128, b: Int128): Bool =
+  a >= b
 
 
 /// Get the square root of an <type Int128>
@@ -216,10 +286,22 @@ impl BitwiseAnd for Int128 =
     Builtin.bitwiseAnd(a, b)
 
 
+/// Bitwise AND on two <type Int128> values
+/// Same as `a & b`.
+let bitwiseAnd(a: Int128, b: Int128): Int128 =
+  a & b
+
+
 impl BitwiseOr for Int128 =
   /// Bitwise OR on two <type Int128> values
   let bitwiseOr(a: Int128, b: Int128): Int128 =
     Builtin.bitwiseOr(a, b)
+
+
+/// Bitwise OR on two <type Int128> values
+/// Same as `a | b`.
+let bitwiseOr(a: Int128, b: Int128): Int128 =
+  a | b
 
 
 impl BitwiseXor for Int128 =
@@ -228,10 +310,22 @@ impl BitwiseXor for Int128 =
     Builtin.bitwiseXor(a, b)
 
 
+/// Bitwise XOR on two <type Int128> values
+/// Same as `a ^ b`.
+let bitwiseXor(a: Int128, b: Int128): Int128 =
+  a ^ b
+
+
 impl BitwiseNot for Int128 =
   /// Bitwise NOT on an <type Int128> value
   let bitwiseNot(a: Int128): Int128 =
     Builtin.bitwiseNot(a)
+
+
+/// Bitwise NOT on an <type Int128> value
+/// Same as `~a`.
+let bitwiseNot(a: Int128): Int128 =
+  ~a
 
 
 impl ShiftLeft for Int128 =
@@ -240,10 +334,22 @@ impl ShiftLeft for Int128 =
     Builtin.shiftLeft(a, b)
 
 
+/// Bitwise left shift of an <type Int128> value
+/// Same as `a << b`.
+let shiftLeft(a: Int128, b: Int128): Int128 =
+  a << b
+
+
 impl ShiftRight for Int128 =
   /// Bitwise right shift of an <type Int128> value
   let shiftRight(a: Int128, b: Int128): Int128 =
     Builtin.shiftRight(a, b)
+
+
+/// Bitwise right shift of an <type Int128> value
+/// Same as `a >> b`.
+let shiftRight(a: Int128, b: Int128): Int128 =
+  a >> b
 
 
 impl Display for Int128 =

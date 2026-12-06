@@ -908,3 +908,19 @@ let smallest(): Float64 =
 /// The smallest normal Float64, 2^-1022
 let smallestNormal(): Float64 =
   2.0 ** -1022.0
+
+
+// Each operator also has a fn of its trait method's name: `Stdlib.Float64.add` is `+`.
+test namedOperatorFns =
+  Stdlib.Test.all(
+    [ Stdlib.Float64.add(7.0, 3.0) |> Stdlib.Test.equal(10.0)
+      Stdlib.Float64.subtract(7.0, 3.0) |> Stdlib.Test.equal(4.0)
+      Stdlib.Float64.multiply(7.0, 3.0) |> Stdlib.Test.equal(21.0)
+      Stdlib.Float64.divide(7.0, 2.0) |> Stdlib.Test.equal(3.5)
+      Stdlib.Float64.power(2.0, 3.0) |> Stdlib.Test.equal(8.0)
+      Stdlib.Float64.negate(7.0) |> Stdlib.Test.equal(-7.0)
+      Stdlib.Float64.lessThan(7.0, 3.0) |> Stdlib.Test.equal(false)
+      Stdlib.Float64.lessThanOrEqualTo(7.0, 3.0) |> Stdlib.Test.equal(false)
+      Stdlib.Float64.greaterThan(7.0, 3.0) |> Stdlib.Test.equal(true)
+      Stdlib.Float64.greaterThanOrEqualTo(7.0, 3.0)
+      |> Stdlib.Test.equal(true) ])

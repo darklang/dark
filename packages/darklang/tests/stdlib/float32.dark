@@ -576,3 +576,19 @@ test roundTo =
       |> Stdlib.Test.equal(true)
 
       Stdlib.Float32.roundTo(infinity(), 2) |> Stdlib.Test.equal(infinity()) ])
+
+
+// Each operator also has a fn of its trait method's name: `Stdlib.Float32.add` is `+`.
+test namedOperatorFns =
+  Stdlib.Test.all(
+    [ Stdlib.Float32.add(7.0, 3.0) |> Stdlib.Test.equal(10.0)
+      Stdlib.Float32.subtract(7.0, 3.0) |> Stdlib.Test.equal(4.0)
+      Stdlib.Float32.multiply(7.0, 3.0) |> Stdlib.Test.equal(21.0)
+      Stdlib.Float32.divide(7.0, 2.0) |> Stdlib.Test.equal(3.5)
+      Stdlib.Float32.power(2.0, 3.0) |> Stdlib.Test.equal(8.0)
+      Stdlib.Float32.negate(7.0) |> Stdlib.Test.equal(-7.0)
+      Stdlib.Float32.lessThan(7.0, 3.0) |> Stdlib.Test.equal(false)
+      Stdlib.Float32.lessThanOrEqualTo(7.0, 3.0) |> Stdlib.Test.equal(false)
+      Stdlib.Float32.greaterThan(7.0, 3.0) |> Stdlib.Test.equal(true)
+      Stdlib.Float32.greaterThanOrEqualTo(7.0, 3.0)
+      |> Stdlib.Test.equal(true) ])

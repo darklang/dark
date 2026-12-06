@@ -25,10 +25,24 @@ impl Modulo for Int32 =
     Builtin.modulo(a, b)
 
 
+/// The remainder after <param a> `/` <param b>, with <param a>'s sign:
+/// {{-7s32 % 3s32 == -1s32}} and {{7s32 % -3s32 == 1s32}}. Raises when <param b> is {{0}}.
+/// Use <fn Int32.mod> to wrap around into {{0 <= res < b}} instead.
+/// Same as `a % b`.
+let modulo(a: Int32, b: Int32): Int32 =
+  a % b
+
+
 impl Add for Int32 =
   /// Adds two integers together (wraps on overflow)
   let add(a: Int32, b: Int32): Int32 =
     Builtin.add(a, b)
+
+
+/// Adds two integers together (wraps on overflow)
+/// Same as `a + b`.
+let add(a: Int32, b: Int32): Int32 =
+  a + b
 
 
 impl Subtract for Int32 =
@@ -37,16 +51,34 @@ impl Subtract for Int32 =
     Builtin.subtract(a, b)
 
 
+/// Subtracts two integers (wraps on overflow)
+/// Same as `a - b`.
+let subtract(a: Int32, b: Int32): Int32 =
+  a - b
+
+
 impl Multiply for Int32 =
   /// Multiplies two integers (wraps on overflow)
   let multiply(a: Int32, b: Int32): Int32 =
     Builtin.multiply(a, b)
 
 
+/// Multiplies two integers (wraps on overflow)
+/// Same as `a * b`.
+let multiply(a: Int32, b: Int32): Int32 =
+  a * b
+
+
 impl Divide for Int32 =
   /// Divides two integers
   let divide(a: Int32, b: Int32): Int32 =
     Builtin.divide(a, b)
+
+
+/// Divides two integers
+/// Same as `a / b`.
+let divide(a: Int32, b: Int32): Int32 =
+  a / b
 
 
 impl Power for Int32 =
@@ -57,10 +89,24 @@ impl Power for Int32 =
     Builtin.power(base, exponent)
 
 
+/// Raise <param base> to the power of <param exponent>.
+/// Overflow wraps around.
+/// Raises an error if <param exponent> is negative.
+/// Same as `base ** exponent`.
+let power(base: Int32, exponent: Int32): Int32 =
+  base ** exponent
+
+
 impl Negate for Int32 =
   /// Returns the negation of <param a>, {{-a}}. Negating the minimum value wraps back to itself.
   let negate(a: Int32): Int32 =
     Builtin.negate(a)
+
+
+/// Returns the negation of <param a>, {{-a}}. Negating the minimum value wraps back to itself.
+/// Same as `-a`.
+let negate(a: Int32): Int32 =
+  -a
 
 
 impl Compare for Int32 =
@@ -79,6 +125,30 @@ impl Compare for Int32 =
   /// Returns {{true}} if <param a> is greater than or equal to <param b>
   let greaterThanOrEqualTo(a: Int32, b: Int32): Bool =
     Builtin.greaterThanOrEqualTo(a, b)
+
+
+/// Returns {{true}} if <param a> is less than <param b>
+/// Same as `a < b`.
+let lessThan(a: Int32, b: Int32): Bool =
+  a < b
+
+
+/// Returns {{true}} if <param a> is less than or equal to <param b>
+/// Same as `a <= b`.
+let lessThanOrEqualTo(a: Int32, b: Int32): Bool =
+  a <= b
+
+
+/// Returns {{true}} if <param a> is greater than <param b>
+/// Same as `a > b`.
+let greaterThan(a: Int32, b: Int32): Bool =
+  a > b
+
+
+/// Returns {{true}} if <param a> is greater than or equal to <param b>
+/// Same as `a >= b`.
+let greaterThanOrEqualTo(a: Int32, b: Int32): Bool =
+  a >= b
 
 
 /// Returns a random integer between <param start> and <param end> (inclusive)
@@ -223,10 +293,22 @@ impl BitwiseAnd for Int32 =
     Builtin.bitwiseAnd(a, b)
 
 
+/// Bitwise AND on two <type Int32> values
+/// Same as `a & b`.
+let bitwiseAnd(a: Int32, b: Int32): Int32 =
+  a & b
+
+
 impl BitwiseOr for Int32 =
   /// Bitwise OR on two <type Int32> values
   let bitwiseOr(a: Int32, b: Int32): Int32 =
     Builtin.bitwiseOr(a, b)
+
+
+/// Bitwise OR on two <type Int32> values
+/// Same as `a | b`.
+let bitwiseOr(a: Int32, b: Int32): Int32 =
+  a | b
 
 
 impl BitwiseXor for Int32 =
@@ -235,10 +317,22 @@ impl BitwiseXor for Int32 =
     Builtin.bitwiseXor(a, b)
 
 
+/// Bitwise XOR on two <type Int32> values
+/// Same as `a ^ b`.
+let bitwiseXor(a: Int32, b: Int32): Int32 =
+  a ^ b
+
+
 impl BitwiseNot for Int32 =
   /// Bitwise NOT on an <type Int32> value
   let bitwiseNot(a: Int32): Int32 =
     Builtin.bitwiseNot(a)
+
+
+/// Bitwise NOT on an <type Int32> value
+/// Same as `~a`.
+let bitwiseNot(a: Int32): Int32 =
+  ~a
 
 
 impl ShiftLeft for Int32 =
@@ -247,10 +341,22 @@ impl ShiftLeft for Int32 =
     Builtin.shiftLeft(a, b)
 
 
+/// Bitwise left shift of an <type Int32> value
+/// Same as `a << b`.
+let shiftLeft(a: Int32, b: Int32): Int32 =
+  a << b
+
+
 impl ShiftRight for Int32 =
   /// Bitwise right shift of an <type Int32> value
   let shiftRight(a: Int32, b: Int32): Int32 =
     Builtin.shiftRight(a, b)
+
+
+/// Bitwise right shift of an <type Int32> value
+/// Same as `a >> b`.
+let shiftRight(a: Int32, b: Int32): Int32 =
+  a >> b
 
 
 impl Display for Int32 =

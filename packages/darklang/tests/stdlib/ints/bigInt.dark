@@ -484,3 +484,25 @@ test checkedPowerAtTheLimit =
 
       Stdlib.BigInt.checkedPower(2, 100000000000000000000z)
       |> Stdlib.Test.equal(Error(Stdlib.Math.PowerError.ResultTooLarge)) ])
+
+
+// Each operator also has a fn of its trait method's name: `Stdlib.BigInt.add` is `+`.
+test namedOperatorFns =
+  Stdlib.Test.all(
+    [ Stdlib.BigInt.add(7, 3) |> Stdlib.Test.equal(10)
+      Stdlib.BigInt.subtract(7, 3) |> Stdlib.Test.equal(4)
+      Stdlib.BigInt.multiply(7, 3) |> Stdlib.Test.equal(21)
+      Stdlib.BigInt.divide(7, 2) |> Stdlib.Test.equal(3)
+      Stdlib.BigInt.modulo(7, 3) |> Stdlib.Test.equal(1)
+      Stdlib.BigInt.power(2, 3) |> Stdlib.Test.equal(8)
+      Stdlib.BigInt.negate(7) |> Stdlib.Test.equal(-7)
+      Stdlib.BigInt.lessThan(7, 3) |> Stdlib.Test.equal(false)
+      Stdlib.BigInt.lessThanOrEqualTo(7, 3) |> Stdlib.Test.equal(false)
+      Stdlib.BigInt.greaterThan(7, 3) |> Stdlib.Test.equal(true)
+      Stdlib.BigInt.greaterThanOrEqualTo(7, 3) |> Stdlib.Test.equal(true)
+      Stdlib.BigInt.bitwiseAnd(6, 3) |> Stdlib.Test.equal(2)
+      Stdlib.BigInt.bitwiseOr(6, 3) |> Stdlib.Test.equal(7)
+      Stdlib.BigInt.bitwiseXor(6, 3) |> Stdlib.Test.equal(5)
+      Stdlib.BigInt.bitwiseNot(0) |> Stdlib.Test.equal(-1)
+      Stdlib.BigInt.shiftLeft(1, 4) |> Stdlib.Test.equal(16)
+      Stdlib.BigInt.shiftRight(16, 2) |> Stdlib.Test.equal(4) ])

@@ -25,10 +25,24 @@ impl Modulo for Int8 =
     Builtin.modulo(a, b)
 
 
+/// The remainder after <param a> `/` <param b>, with <param a>'s sign:
+/// {{-7s8 % 3s8 == -1s8}} and {{7s8 % -3s8 == 1s8}}. Raises when <param b> is {{0}}.
+/// Use <fn Int8.mod> to wrap around into {{0 <= res < b}} instead.
+/// Same as `a % b`.
+let modulo(a: Int8, b: Int8): Int8 =
+  a % b
+
+
 impl Add for Int8 =
   /// Adds two 8-bit signed integers together (wraps on overflow)
   let add(a: Int8, b: Int8): Int8 =
     Builtin.add(a, b)
+
+
+/// Adds two 8-bit signed integers together (wraps on overflow)
+/// Same as `a + b`.
+let add(a: Int8, b: Int8): Int8 =
+  a + b
 
 
 impl Subtract for Int8 =
@@ -37,10 +51,22 @@ impl Subtract for Int8 =
     Builtin.subtract(a, b)
 
 
+/// Subtracts two 8-bit signed integers (wraps on overflow)
+/// Same as `a - b`.
+let subtract(a: Int8, b: Int8): Int8 =
+  a - b
+
+
 impl Multiply for Int8 =
   /// Multiplies two 8-bit signed integers (wraps on overflow)
   let multiply(a: Int8, b: Int8): Int8 =
     Builtin.multiply(a, b)
+
+
+/// Multiplies two 8-bit signed integers (wraps on overflow)
+/// Same as `a * b`.
+let multiply(a: Int8, b: Int8): Int8 =
+  a * b
 
 
 impl Power for Int8 =
@@ -51,16 +77,36 @@ impl Power for Int8 =
     Builtin.power(base, exponent)
 
 
+/// Raise <param base> to the power of <param exponent>.
+/// Overflow wraps around.
+/// Raises an error if <param exponent> is negative.
+/// Same as `base ** exponent`.
+let power(base: Int8, exponent: Int8): Int8 =
+  base ** exponent
+
+
 impl Divide for Int8 =
   /// Divides two 8-bit signed integers
   let divide(a: Int8, b: Int8): Int8 =
     Builtin.divide(a, b)
 
 
+/// Divides two 8-bit signed integers
+/// Same as `a / b`.
+let divide(a: Int8, b: Int8): Int8 =
+  a / b
+
+
 impl Negate for Int8 =
   /// Returns the negation of <param a>, {{-a}}. Negating the minimum value wraps back to itself.
   let negate(a: Int8): Int8 =
     Builtin.negate(a)
+
+
+/// Returns the negation of <param a>, {{-a}}. Negating the minimum value wraps back to itself.
+/// Same as `-a`.
+let negate(a: Int8): Int8 =
+  -a
 
 
 impl Compare for Int8 =
@@ -79,6 +125,30 @@ impl Compare for Int8 =
   /// Returns {{true}} if <param a> is greater than or equal to <param b>
   let greaterThanOrEqualTo(a: Int8, b: Int8): Bool =
     Builtin.greaterThanOrEqualTo(a, b)
+
+
+/// Returns {{true}} if <param a> is less than <param b>
+/// Same as `a < b`.
+let lessThan(a: Int8, b: Int8): Bool =
+  a < b
+
+
+/// Returns {{true}} if <param a> is less than or equal to <param b>
+/// Same as `a <= b`.
+let lessThanOrEqualTo(a: Int8, b: Int8): Bool =
+  a <= b
+
+
+/// Returns {{true}} if <param a> is greater than <param b>
+/// Same as `a > b`.
+let greaterThan(a: Int8, b: Int8): Bool =
+  a > b
+
+
+/// Returns {{true}} if <param a> is greater than or equal to <param b>
+/// Same as `a >= b`.
+let greaterThanOrEqualTo(a: Int8, b: Int8): Bool =
+  a >= b
 
 
 /// Returns a random 8-bit signed integer between <param start> and <param end> (inclusive)
@@ -223,10 +293,22 @@ impl BitwiseAnd for Int8 =
     Builtin.bitwiseAnd(a, b)
 
 
+/// Bitwise AND on two <type Int8> values
+/// Same as `a & b`.
+let bitwiseAnd(a: Int8, b: Int8): Int8 =
+  a & b
+
+
 impl BitwiseOr for Int8 =
   /// Bitwise OR on two <type Int8> values
   let bitwiseOr(a: Int8, b: Int8): Int8 =
     Builtin.bitwiseOr(a, b)
+
+
+/// Bitwise OR on two <type Int8> values
+/// Same as `a | b`.
+let bitwiseOr(a: Int8, b: Int8): Int8 =
+  a | b
 
 
 impl BitwiseXor for Int8 =
@@ -235,10 +317,22 @@ impl BitwiseXor for Int8 =
     Builtin.bitwiseXor(a, b)
 
 
+/// Bitwise XOR on two <type Int8> values
+/// Same as `a ^ b`.
+let bitwiseXor(a: Int8, b: Int8): Int8 =
+  a ^ b
+
+
 impl BitwiseNot for Int8 =
   /// Bitwise NOT on an <type Int8> value
   let bitwiseNot(a: Int8): Int8 =
     Builtin.bitwiseNot(a)
+
+
+/// Bitwise NOT on an <type Int8> value
+/// Same as `~a`.
+let bitwiseNot(a: Int8): Int8 =
+  ~a
 
 
 impl ShiftLeft for Int8 =
@@ -247,10 +341,22 @@ impl ShiftLeft for Int8 =
     Builtin.shiftLeft(a, b)
 
 
+/// Bitwise left shift of an <type Int8> value
+/// Same as `a << b`.
+let shiftLeft(a: Int8, b: Int8): Int8 =
+  a << b
+
+
 impl ShiftRight for Int8 =
   /// Bitwise right shift of an <type Int8> value
   let shiftRight(a: Int8, b: Int8): Int8 =
     Builtin.shiftRight(a, b)
+
+
+/// Bitwise right shift of an <type Int8> value
+/// Same as `a >> b`.
+let shiftRight(a: Int8, b: Int8): Int8 =
+  a >> b
 
 
 impl Display for Int8 =

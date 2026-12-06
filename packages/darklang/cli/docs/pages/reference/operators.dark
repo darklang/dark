@@ -29,6 +29,11 @@ You can also use `+` to concatenate strings.
 "a" + "b"    // => "ab"
 ```
 
+Each number type also has its operators as functions named after the trait
+method, such as `Stdlib.Int64.add`, `Stdlib.Float64.power` and
+`Stdlib.UInt8.lessThan`, so you can pass one by name:
+`Stdlib.List.fold([1, 2, 3], 0, Stdlib.Int64.add)` is `6`.
+
 - Integer division rounds toward zero. Integer and Decimal division by zero raise an error.
 - Float32 and Float64 division by zero can produce infinity or NaN.
 - `%` returns the remainder of division for integers and Decimal. A nonzero remainder has

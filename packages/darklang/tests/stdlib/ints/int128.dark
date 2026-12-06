@@ -712,3 +712,25 @@ test limits =
       Stdlib.Int128.bitWidth |> Stdlib.Test.equal(128)
 
       Stdlib.Int128.maxValue + 1 |> Stdlib.Test.equal(Stdlib.Int128.minValue) ])
+
+
+// Each operator also has a fn of its trait method's name: `Stdlib.Int128.add` is `+`.
+test namedOperatorFns =
+  Stdlib.Test.all(
+    [ Stdlib.Int128.add(7, 3) |> Stdlib.Test.equal(10)
+      Stdlib.Int128.subtract(7, 3) |> Stdlib.Test.equal(4)
+      Stdlib.Int128.multiply(7, 3) |> Stdlib.Test.equal(21)
+      Stdlib.Int128.divide(7, 2) |> Stdlib.Test.equal(3)
+      Stdlib.Int128.modulo(7, 3) |> Stdlib.Test.equal(1)
+      Stdlib.Int128.power(2, 3) |> Stdlib.Test.equal(8)
+      Stdlib.Int128.negate(7) |> Stdlib.Test.equal(-7)
+      Stdlib.Int128.lessThan(7, 3) |> Stdlib.Test.equal(false)
+      Stdlib.Int128.lessThanOrEqualTo(7, 3) |> Stdlib.Test.equal(false)
+      Stdlib.Int128.greaterThan(7, 3) |> Stdlib.Test.equal(true)
+      Stdlib.Int128.greaterThanOrEqualTo(7, 3) |> Stdlib.Test.equal(true)
+      Stdlib.Int128.bitwiseAnd(6, 3) |> Stdlib.Test.equal(2)
+      Stdlib.Int128.bitwiseOr(6, 3) |> Stdlib.Test.equal(7)
+      Stdlib.Int128.bitwiseXor(6, 3) |> Stdlib.Test.equal(5)
+      Stdlib.Int128.bitwiseNot(0) |> Stdlib.Test.equal(-1)
+      Stdlib.Int128.shiftLeft(1, 4) |> Stdlib.Test.equal(16)
+      Stdlib.Int128.shiftRight(16, 2) |> Stdlib.Test.equal(4) ])

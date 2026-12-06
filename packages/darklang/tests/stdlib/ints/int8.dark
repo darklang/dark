@@ -638,3 +638,25 @@ test limits =
       Stdlib.Int8.maxValue |> Stdlib.Test.equal(127)
       Stdlib.Int8.bitWidth |> Stdlib.Test.equal(8)
       Stdlib.Int8.maxValue + 1 |> Stdlib.Test.equal(Stdlib.Int8.minValue) ])
+
+
+// Each operator also has a fn of its trait method's name: `Stdlib.Int8.add` is `+`.
+test namedOperatorFns =
+  Stdlib.Test.all(
+    [ Stdlib.Int8.add(7, 3) |> Stdlib.Test.equal(10)
+      Stdlib.Int8.subtract(7, 3) |> Stdlib.Test.equal(4)
+      Stdlib.Int8.multiply(7, 3) |> Stdlib.Test.equal(21)
+      Stdlib.Int8.divide(7, 2) |> Stdlib.Test.equal(3)
+      Stdlib.Int8.modulo(7, 3) |> Stdlib.Test.equal(1)
+      Stdlib.Int8.power(2, 3) |> Stdlib.Test.equal(8)
+      Stdlib.Int8.negate(7) |> Stdlib.Test.equal(-7)
+      Stdlib.Int8.lessThan(7, 3) |> Stdlib.Test.equal(false)
+      Stdlib.Int8.lessThanOrEqualTo(7, 3) |> Stdlib.Test.equal(false)
+      Stdlib.Int8.greaterThan(7, 3) |> Stdlib.Test.equal(true)
+      Stdlib.Int8.greaterThanOrEqualTo(7, 3) |> Stdlib.Test.equal(true)
+      Stdlib.Int8.bitwiseAnd(6, 3) |> Stdlib.Test.equal(2)
+      Stdlib.Int8.bitwiseOr(6, 3) |> Stdlib.Test.equal(7)
+      Stdlib.Int8.bitwiseXor(6, 3) |> Stdlib.Test.equal(5)
+      Stdlib.Int8.bitwiseNot(0) |> Stdlib.Test.equal(-1)
+      Stdlib.Int8.shiftLeft(1, 4) |> Stdlib.Test.equal(16)
+      Stdlib.Int8.shiftRight(16, 2) |> Stdlib.Test.equal(4) ])

@@ -656,3 +656,25 @@ test limits =
       Stdlib.Int32.maxValue |> Stdlib.Test.equal(2147483647)
       Stdlib.Int32.bitWidth |> Stdlib.Test.equal(32)
       Stdlib.Int32.maxValue + 1 |> Stdlib.Test.equal(Stdlib.Int32.minValue) ])
+
+
+// Each operator also has a fn of its trait method's name: `Stdlib.Int32.add` is `+`.
+test namedOperatorFns =
+  Stdlib.Test.all(
+    [ Stdlib.Int32.add(7, 3) |> Stdlib.Test.equal(10)
+      Stdlib.Int32.subtract(7, 3) |> Stdlib.Test.equal(4)
+      Stdlib.Int32.multiply(7, 3) |> Stdlib.Test.equal(21)
+      Stdlib.Int32.divide(7, 2) |> Stdlib.Test.equal(3)
+      Stdlib.Int32.modulo(7, 3) |> Stdlib.Test.equal(1)
+      Stdlib.Int32.power(2, 3) |> Stdlib.Test.equal(8)
+      Stdlib.Int32.negate(7) |> Stdlib.Test.equal(-7)
+      Stdlib.Int32.lessThan(7, 3) |> Stdlib.Test.equal(false)
+      Stdlib.Int32.lessThanOrEqualTo(7, 3) |> Stdlib.Test.equal(false)
+      Stdlib.Int32.greaterThan(7, 3) |> Stdlib.Test.equal(true)
+      Stdlib.Int32.greaterThanOrEqualTo(7, 3) |> Stdlib.Test.equal(true)
+      Stdlib.Int32.bitwiseAnd(6, 3) |> Stdlib.Test.equal(2)
+      Stdlib.Int32.bitwiseOr(6, 3) |> Stdlib.Test.equal(7)
+      Stdlib.Int32.bitwiseXor(6, 3) |> Stdlib.Test.equal(5)
+      Stdlib.Int32.bitwiseNot(0) |> Stdlib.Test.equal(-1)
+      Stdlib.Int32.shiftLeft(1, 4) |> Stdlib.Test.equal(16)
+      Stdlib.Int32.shiftRight(16, 2) |> Stdlib.Test.equal(4) ])

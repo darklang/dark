@@ -86,6 +86,12 @@ impl Negate for Float32 =
     a * -1.0
 
 
+/// Returns the negation of <param a>, {{-a}}
+/// Same as `-a`.
+let negate(a: Float32): Float32 =
+  -a
+
+
 /// Get the square root of a float, correctly rounded
 let sqrt(a: Float32): Float32 =
   fromFloat64(Float64.sqrt(toFloat64(a)))
@@ -127,10 +133,22 @@ impl Add for Float32 =
     Builtin.add(a, b)
 
 
+/// Add <type Float32> <param a> to <type Float32> <param b>
+/// Same as `a + b`.
+let add(a: Float32, b: Float32): Float32 =
+  a + b
+
+
 impl Subtract for Float32 =
   /// Subtract <type Float32> <param b> from <type Float32> <param a>
   let subtract(a: Float32, b: Float32): Float32 =
     Builtin.subtract(a, b)
+
+
+/// Subtract <type Float32> <param b> from <type Float32> <param a>
+/// Same as `a - b`.
+let subtract(a: Float32, b: Float32): Float32 =
+  a - b
 
 
 impl Multiply for Float32 =
@@ -139,16 +157,34 @@ impl Multiply for Float32 =
     Builtin.multiply(a, b)
 
 
+/// Multiply <type Float32> <param a> by <type Float32> <param b>
+/// Same as `a * b`.
+let multiply(a: Float32, b: Float32): Float32 =
+  a * b
+
+
 impl Power for Float32 =
   /// Returns <param base> raised to the power of <param exponent>
   let power(base: Float32, exponent: Float32): Float32 =
     Builtin.power(base, exponent)
 
 
+/// Returns <param base> raised to the power of <param exponent>
+/// Same as `base ** exponent`.
+let power(base: Float32, exponent: Float32): Float32 =
+  base ** exponent
+
+
 impl Divide for Float32 =
   /// Divide <type Float32> <param a> by <type Float32> <param b>
   let divide(a: Float32, b: Float32): Float32 =
     Builtin.divide(a, b)
+
+
+/// Divide <type Float32> <param a> by <type Float32> <param b>
+/// Same as `a / b`.
+let divide(a: Float32, b: Float32): Float32 =
+  a / b
 
 
 // Checked arithmetic. The operators follow IEEE 754 and give NaN or an infinity
@@ -239,6 +275,30 @@ impl Compare for Float32 =
   /// Returns true if a is greater than or equal to b
   let greaterThanOrEqualTo(a: Float32, b: Float32): Bool =
     Builtin.greaterThanOrEqualTo(a, b)
+
+
+/// Returns true if a is less than b
+/// Same as `a < b`.
+let lessThan(a: Float32, b: Float32): Bool =
+  a < b
+
+
+/// Returns true if a is less than or equal to b
+/// Same as `a <= b`.
+let lessThanOrEqualTo(a: Float32, b: Float32): Bool =
+  a <= b
+
+
+/// Returns true if a is greater than b
+/// Same as `a > b`.
+let greaterThan(a: Float32, b: Float32): Bool =
+  a > b
+
+
+/// Returns true if a is greater than or equal to b
+/// Same as `a >= b`.
+let greaterThanOrEqualTo(a: Float32, b: Float32): Bool =
+  a >= b
 
 
 /// If <param value> is within the range given by <param limitA> and <param

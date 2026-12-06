@@ -17,10 +17,24 @@ impl Modulo for BigInt =
     Builtin.modulo(a, b)
 
 
+/// The remainder after <param a> `/` <param b>, with <param a>'s sign:
+/// {{-7z % 3z == -1z}} and {{7z % -3z == 1z}}. Raises when <param b> is {{0}}.
+/// Use <fn BigInt.mod> to wrap around into {{0 <= res < b}} instead.
+/// Same as `a % b`.
+let modulo(a: BigInt, b: BigInt): BigInt =
+  a % b
+
+
 impl Add for BigInt =
   /// Adds two integers together
   let add(a: BigInt, b: BigInt): BigInt =
     Builtin.add(a, b)
+
+
+/// Adds two integers together
+/// Same as `a + b`.
+let add(a: BigInt, b: BigInt): BigInt =
+  a + b
 
 
 impl Subtract for BigInt =
@@ -29,16 +43,34 @@ impl Subtract for BigInt =
     Builtin.subtract(a, b)
 
 
+/// Subtracts two integers
+/// Same as `a - b`.
+let subtract(a: BigInt, b: BigInt): BigInt =
+  a - b
+
+
 impl Multiply for BigInt =
   /// Multiplies two integers
   let multiply(a: BigInt, b: BigInt): BigInt =
     Builtin.multiply(a, b)
 
 
+/// Multiplies two integers
+/// Same as `a * b`.
+let multiply(a: BigInt, b: BigInt): BigInt =
+  a * b
+
+
 impl Divide for BigInt =
   /// Divides two integers, rounding towards zero
   let divide(a: BigInt, b: BigInt): BigInt =
     Builtin.divide(a, b)
+
+
+/// Divides two integers, rounding towards zero
+/// Same as `a / b`.
+let divide(a: BigInt, b: BigInt): BigInt =
+  a / b
 
 
 impl Power for BigInt =
@@ -48,10 +80,23 @@ impl Power for BigInt =
     Builtin.power(base, exponent)
 
 
+/// Raise <param base> to the power of <param exponent>.
+/// Raises an error if <param exponent> is negative.
+/// Same as `base ** exponent`.
+let power(base: BigInt, exponent: BigInt): BigInt =
+  base ** exponent
+
+
 impl Negate for BigInt =
   /// Returns the negation of <param a>, {{-a}}
   let negate(a: BigInt): BigInt =
     Builtin.negate(a)
+
+
+/// Returns the negation of <param a>, {{-a}}
+/// Same as `-a`.
+let negate(a: BigInt): BigInt =
+  -a
 
 
 impl Compare for BigInt =
@@ -70,6 +115,30 @@ impl Compare for BigInt =
   /// Returns {{true}} if <param a> is greater than or equal to <param b>
   let greaterThanOrEqualTo(a: BigInt, b: BigInt): Bool =
     Builtin.greaterThanOrEqualTo(a, b)
+
+
+/// Returns {{true}} if <param a> is less than <param b>
+/// Same as `a < b`.
+let lessThan(a: BigInt, b: BigInt): Bool =
+  a < b
+
+
+/// Returns {{true}} if <param a> is less than or equal to <param b>
+/// Same as `a <= b`.
+let lessThanOrEqualTo(a: BigInt, b: BigInt): Bool =
+  a <= b
+
+
+/// Returns {{true}} if <param a> is greater than <param b>
+/// Same as `a > b`.
+let greaterThan(a: BigInt, b: BigInt): Bool =
+  a > b
+
+
+/// Returns {{true}} if <param a> is greater than or equal to <param b>
+/// Same as `a >= b`.
+let greaterThanOrEqualTo(a: BigInt, b: BigInt): Bool =
+  a >= b
 
 
 /// Get the square root of a <type BigInt>
@@ -226,9 +295,21 @@ impl BitwiseAnd for BigInt =
     Builtin.bitwiseAnd(a, b)
 
 
+/// Bitwise AND on two <type BigInt> values
+/// Same as `a & b`.
+let bitwiseAnd(a: BigInt, b: BigInt): BigInt =
+  a & b
+
+
 impl BitwiseOr for BigInt =
   let bitwiseOr(a: BigInt, b: BigInt): BigInt =
     Builtin.bitwiseOr(a, b)
+
+
+/// Bitwise OR on two <type BigInt> values
+/// Same as `a | b`.
+let bitwiseOr(a: BigInt, b: BigInt): BigInt =
+  a | b
 
 
 impl BitwiseXor for BigInt =
@@ -236,9 +317,21 @@ impl BitwiseXor for BigInt =
     Builtin.bitwiseXor(a, b)
 
 
+/// Bitwise XOR on two <type BigInt> values
+/// Same as `a ^ b`.
+let bitwiseXor(a: BigInt, b: BigInt): BigInt =
+  a ^ b
+
+
 impl BitwiseNot for BigInt =
   let bitwiseNot(a: BigInt): BigInt =
     Builtin.bitwiseNot(a)
+
+
+/// Bitwise NOT on a <type BigInt> value
+/// Same as `~a`.
+let bitwiseNot(a: BigInt): BigInt =
+  ~a
 
 
 impl ShiftLeft for BigInt =
@@ -246,9 +339,21 @@ impl ShiftLeft for BigInt =
     Builtin.shiftLeft(a, b)
 
 
+/// Bitwise left shift of a <type BigInt> value
+/// Same as `a << b`.
+let shiftLeft(a: BigInt, b: BigInt): BigInt =
+  a << b
+
+
 impl ShiftRight for BigInt =
   let shiftRight(a: BigInt, b: BigInt): BigInt =
     Builtin.shiftRight(a, b)
+
+
+/// Bitwise right shift of a <type BigInt> value
+/// Same as `a >> b`.
+let shiftRight(a: BigInt, b: BigInt): BigInt =
+  a >> b
 
 
 /// Returns a random integer between <param start> and <param end> (inclusive)

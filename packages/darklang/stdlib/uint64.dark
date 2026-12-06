@@ -23,10 +23,22 @@ impl Modulo for UInt64 =
     Builtin.modulo(a, b)
 
 
+/// The remainder after <param a> `/` <param b>. Raises when <param b> is {{0}}.
+/// Same as `a % b`.
+let modulo(a: UInt64, b: UInt64): UInt64 =
+  a % b
+
+
 impl Add for UInt64 =
   /// Adds 64-bit unsigned integers together (wraps on overflow)
   let add(a: UInt64, b: UInt64): UInt64 =
     Builtin.add(a, b)
+
+
+/// Adds 64-bit unsigned integers together (wraps on overflow)
+/// Same as `a + b`.
+let add(a: UInt64, b: UInt64): UInt64 =
+  a + b
 
 
 impl Subtract for UInt64 =
@@ -35,16 +47,34 @@ impl Subtract for UInt64 =
     Builtin.subtract(a, b)
 
 
+/// Subtracts 64-bit unsigned integers (wraps on overflow)
+/// Same as `a - b`.
+let subtract(a: UInt64, b: UInt64): UInt64 =
+  a - b
+
+
 impl Multiply for UInt64 =
   /// Multiplies 64-bit unsigned integers (wraps on overflow)
   let multiply(a: UInt64, b: UInt64): UInt64 =
     Builtin.multiply(a, b)
 
 
+/// Multiplies 64-bit unsigned integers (wraps on overflow)
+/// Same as `a * b`.
+let multiply(a: UInt64, b: UInt64): UInt64 =
+  a * b
+
+
 impl Divide for UInt64 =
   /// Divides 64-bit unsigned integers
   let divide(a: UInt64, b: UInt64): UInt64 =
     Builtin.divide(a, b)
+
+
+/// Divides 64-bit unsigned integers
+/// Same as `a / b`.
+let divide(a: UInt64, b: UInt64): UInt64 =
+  a / b
 
 
 impl Power for UInt64 =
@@ -63,6 +93,13 @@ impl Power for UInt64 =
       Builtin.power(base, exponent)
 
 
+/// Raise <param base> to the power of <param exponent>.
+/// Overflow wraps around.
+/// Same as `base ** exponent`.
+let power(base: UInt64, exponent: UInt64): UInt64 =
+  base ** exponent
+
+
 impl Compare for UInt64 =
   /// Returns {{true}} if <param a> is less than <param b>
   let lessThan(a: UInt64, b: UInt64): Bool =
@@ -79,6 +116,30 @@ impl Compare for UInt64 =
   /// Returns {{true}} if <param a> is greater than or equal to <param b>
   let greaterThanOrEqualTo(a: UInt64, b: UInt64): Bool =
     Builtin.greaterThanOrEqualTo(a, b)
+
+
+/// Returns {{true}} if <param a> is less than <param b>
+/// Same as `a < b`.
+let lessThan(a: UInt64, b: UInt64): Bool =
+  a < b
+
+
+/// Returns {{true}} if <param a> is less than or equal to <param b>
+/// Same as `a <= b`.
+let lessThanOrEqualTo(a: UInt64, b: UInt64): Bool =
+  a <= b
+
+
+/// Returns {{true}} if <param a> is greater than <param b>
+/// Same as `a > b`.
+let greaterThan(a: UInt64, b: UInt64): Bool =
+  a > b
+
+
+/// Returns {{true}} if <param a> is greater than or equal to <param b>
+/// Same as `a >= b`.
+let greaterThanOrEqualTo(a: UInt64, b: UInt64): Bool =
+  a >= b
 
 
 /// Returns a random integer between <param start> and <param end> (inclusive)
@@ -247,10 +308,22 @@ impl BitwiseAnd for UInt64 =
     Builtin.bitwiseAnd(a, b)
 
 
+/// Bitwise AND on two <type UInt64> values
+/// Same as `a & b`.
+let bitwiseAnd(a: UInt64, b: UInt64): UInt64 =
+  a & b
+
+
 impl BitwiseOr for UInt64 =
   /// Bitwise OR on two <type UInt64> values
   let bitwiseOr(a: UInt64, b: UInt64): UInt64 =
     Builtin.bitwiseOr(a, b)
+
+
+/// Bitwise OR on two <type UInt64> values
+/// Same as `a | b`.
+let bitwiseOr(a: UInt64, b: UInt64): UInt64 =
+  a | b
 
 
 impl BitwiseXor for UInt64 =
@@ -259,10 +332,22 @@ impl BitwiseXor for UInt64 =
     Builtin.bitwiseXor(a, b)
 
 
+/// Bitwise XOR on two <type UInt64> values
+/// Same as `a ^ b`.
+let bitwiseXor(a: UInt64, b: UInt64): UInt64 =
+  a ^ b
+
+
 impl BitwiseNot for UInt64 =
   /// Bitwise NOT on a <type UInt64> value
   let bitwiseNot(a: UInt64): UInt64 =
     Builtin.bitwiseNot(a)
+
+
+/// Bitwise NOT on a <type UInt64> value
+/// Same as `~a`.
+let bitwiseNot(a: UInt64): UInt64 =
+  ~a
 
 
 impl ShiftLeft for UInt64 =
@@ -271,10 +356,22 @@ impl ShiftLeft for UInt64 =
     Builtin.shiftLeft(a, b)
 
 
+/// Bitwise left shift of a <type UInt64> value
+/// Same as `a << b`.
+let shiftLeft(a: UInt64, b: UInt64): UInt64 =
+  a << b
+
+
 impl ShiftRight for UInt64 =
   /// Bitwise right shift of a <type UInt64> value
   let shiftRight(a: UInt64, b: UInt64): UInt64 =
     Builtin.shiftRight(a, b)
+
+
+/// Bitwise right shift of a <type UInt64> value
+/// Same as `a >> b`.
+let shiftRight(a: UInt64, b: UInt64): UInt64 =
+  a >> b
 
 
 impl Display for UInt64 =

@@ -23,10 +23,22 @@ impl Modulo for UInt32 =
     Builtin.modulo(a, b)
 
 
+/// The remainder after <param a> `/` <param b>. Raises when <param b> is {{0}}.
+/// Same as `a % b`.
+let modulo(a: UInt32, b: UInt32): UInt32 =
+  a % b
+
+
 impl Add for UInt32 =
   /// Adds two 32-bit unsigned integers together (wraps on overflow)
   let add(a: UInt32, b: UInt32): UInt32 =
     Builtin.add(a, b)
+
+
+/// Adds two 32-bit unsigned integers together (wraps on overflow)
+/// Same as `a + b`.
+let add(a: UInt32, b: UInt32): UInt32 =
+  a + b
 
 
 impl Subtract for UInt32 =
@@ -35,10 +47,22 @@ impl Subtract for UInt32 =
     Builtin.subtract(a, b)
 
 
+/// Subtracts two 32-bit unsigned  integers (wraps on overflow)
+/// Same as `a - b`.
+let subtract(a: UInt32, b: UInt32): UInt32 =
+  a - b
+
+
 impl Multiply for UInt32 =
   /// Multiplies two 32-bit unsigned  integers (wraps on overflow)
   let multiply(a: UInt32, b: UInt32): UInt32 =
     Builtin.multiply(a, b)
+
+
+/// Multiplies two 32-bit unsigned  integers (wraps on overflow)
+/// Same as `a * b`.
+let multiply(a: UInt32, b: UInt32): UInt32 =
+  a * b
 
 
 impl Power for UInt32 =
@@ -57,10 +81,23 @@ impl Power for UInt32 =
       Builtin.power(base, exponent)
 
 
+/// Raise <param base> to the power of <param exponent>.
+/// Overflow wraps around.
+/// Same as `base ** exponent`.
+let power(base: UInt32, exponent: UInt32): UInt32 =
+  base ** exponent
+
+
 impl Divide for UInt32 =
   /// Divides two 32-bit unsigned integers
   let divide(a: UInt32, b: UInt32): UInt32 =
     Builtin.divide(a, b)
+
+
+/// Divides two 32-bit unsigned integers
+/// Same as `a / b`.
+let divide(a: UInt32, b: UInt32): UInt32 =
+  a / b
 
 
 impl Compare for UInt32 =
@@ -79,6 +116,30 @@ impl Compare for UInt32 =
   /// Returns {{true}} if <param a> is greater than or equal to <param b>
   let greaterThanOrEqualTo(a: UInt32, b: UInt32): Bool =
     Builtin.greaterThanOrEqualTo(a, b)
+
+
+/// Returns {{true}} if <param a> is less than <param b>
+/// Same as `a < b`.
+let lessThan(a: UInt32, b: UInt32): Bool =
+  a < b
+
+
+/// Returns {{true}} if <param a> is less than or equal to <param b>
+/// Same as `a <= b`.
+let lessThanOrEqualTo(a: UInt32, b: UInt32): Bool =
+  a <= b
+
+
+/// Returns {{true}} if <param a> is greater than <param b>
+/// Same as `a > b`.
+let greaterThan(a: UInt32, b: UInt32): Bool =
+  a > b
+
+
+/// Returns {{true}} if <param a> is greater than or equal to <param b>
+/// Same as `a >= b`.
+let greaterThanOrEqualTo(a: UInt32, b: UInt32): Bool =
+  a >= b
 
 
 /// Returns a random 32-bit unsigned integer between <param start> and <param end> (inclusive)
@@ -218,10 +279,22 @@ impl BitwiseAnd for UInt32 =
     Builtin.bitwiseAnd(a, b)
 
 
+/// Bitwise AND on two <type UInt32> values
+/// Same as `a & b`.
+let bitwiseAnd(a: UInt32, b: UInt32): UInt32 =
+  a & b
+
+
 impl BitwiseOr for UInt32 =
   /// Bitwise OR on two <type UInt32> values
   let bitwiseOr(a: UInt32, b: UInt32): UInt32 =
     Builtin.bitwiseOr(a, b)
+
+
+/// Bitwise OR on two <type UInt32> values
+/// Same as `a | b`.
+let bitwiseOr(a: UInt32, b: UInt32): UInt32 =
+  a | b
 
 
 impl BitwiseXor for UInt32 =
@@ -230,10 +303,22 @@ impl BitwiseXor for UInt32 =
     Builtin.bitwiseXor(a, b)
 
 
+/// Bitwise XOR on two <type UInt32> values
+/// Same as `a ^ b`.
+let bitwiseXor(a: UInt32, b: UInt32): UInt32 =
+  a ^ b
+
+
 impl BitwiseNot for UInt32 =
   /// Bitwise NOT on a <type UInt32> value
   let bitwiseNot(a: UInt32): UInt32 =
     Builtin.bitwiseNot(a)
+
+
+/// Bitwise NOT on a <type UInt32> value
+/// Same as `~a`.
+let bitwiseNot(a: UInt32): UInt32 =
+  ~a
 
 
 impl ShiftLeft for UInt32 =
@@ -242,10 +327,22 @@ impl ShiftLeft for UInt32 =
     Builtin.shiftLeft(a, b)
 
 
+/// Bitwise left shift of a <type UInt32> value
+/// Same as `a << b`.
+let shiftLeft(a: UInt32, b: UInt32): UInt32 =
+  a << b
+
+
 impl ShiftRight for UInt32 =
   /// Bitwise right shift of a <type UInt32> value
   let shiftRight(a: UInt32, b: UInt32): UInt32 =
     Builtin.shiftRight(a, b)
+
+
+/// Bitwise right shift of a <type UInt32> value
+/// Same as `a >> b`.
+let shiftRight(a: UInt32, b: UInt32): UInt32 =
+  a >> b
 
 
 impl Display for UInt32 =

@@ -274,9 +274,40 @@ let operatorOfName(name: String): Option<(String * String * String)> =
   | _ -> None
 
 
-/// The operator an unresolved name was reaching for, written out (`a % b`), when its module is a
-/// type with that operator: `Stdlib.Int64.modulo` is `%`, since `Int64` implements `Modulo`. A
-/// type without it gets nothing, so `Stdlib.String.modulo` is not sent to `%`.
+/// The fn named by <param toName> from the operator's method, in the module of an unresolved name
+/// that names an operator: the method itself (<fn operatorFn>) or its checked sibling.
+let fnBesideOperator(
+  branchId: Uuid,
+  originalName: List<String>,
+  toName: String -> String)
+  : List<String> =
+  match splitLast(originalName) with
+  | None -> []
+  | Some((modules, name)) ->
+    match operatorOfName(name) with
+    | None -> []
+    | Some((_, methodName, _)) ->
+      let wanted = toName(methodName)
+      closestNameModules(modules)
+      |> Stdlib.List.filterMap(fun((written, location)) ->
+        let (_, _, _, fns, _, _, _) = Query.allDirectDescendantNames(branchId, location)
+        if Stdlib.List.contains(fns, wanted) then
+          Some(Stdlib.String.join(Stdlib.List.append(written, wanted), "."))
+        else
+          None)
+      |> Stdlib.List.take(1)
+
+
+/// The type's own fn for an operator, under the trait method's name: `Stdlib.Int64.mul` is
+/// `Stdlib.Int64.multiply`.
+let operatorFn(branchId: Uuid, originalName: List<String>): List<String> =
+  fnBesideOperator(branchId, originalName, fun methodName -> methodName)
+
+
+/// The operator an unresolved name was reaching for, written out (`a + b`), when its module is a
+/// type with that operator and no fn for it: `Stdlib.String.add` is `+`, since `String`
+/// implements `Add`. A type without it gets nothing, so `Stdlib.String.modulo` is not sent to `%`,
+/// and nor is `Stdlib.Int64.mul`, which has <fn operatorFn>.
 let operatorSuggestion(branchId: Uuid, originalName: List<String>): Option<String> =
   match splitLast(originalName) with
   | None -> None
@@ -296,27 +327,18 @@ let operatorSuggestion(branchId: Uuid, originalName: List<String>): Option<Strin
 
             Stdlib.Option.isSome(LanguageTools.PackageManager.findAny(branchId, method)))
 
-      if implemented then Some(written) else None
+      if implemented && Stdlib.List.isEmpty(operatorFn(branchId, originalName)) then
+        Some(written)
+      else
+        None
 
 
 /// The overflow-checked function next to an operator's name, when its module has one:
-/// `Stdlib.Int64.add` is `+`, which wraps, or `Stdlib.Int64.checkedAdd`, which says so.
+/// `Stdlib.Int64.plus` is `Stdlib.Int64.add`, which wraps, or `Stdlib.Int64.checkedAdd`, which
+/// says so.
 let checkedSibling(branchId: Uuid, originalName: List<String>): List<String> =
-  match splitLast(originalName) with
-  | None -> []
-  | Some((modules, name)) ->
-    match operatorOfName(name) with
-    | None -> []
-    | Some((_, methodName, _)) ->
-      let checked = "checked" + Stdlib.String.capitalize(methodName)
-      closestNameModules(modules)
-      |> Stdlib.List.filterMap(fun((written, location)) ->
-        let (_, _, _, fns, _, _, _) = Query.allDirectDescendantNames(branchId, location)
-        if Stdlib.List.contains(fns, checked) then
-          Some(Stdlib.String.join(Stdlib.List.append(written, checked), "."))
-        else
-          None)
-      |> Stdlib.List.take(1)
+  fnBesideOperator(branchId, originalName, fun methodName ->
+    "checked" + Stdlib.String.capitalize(methodName))
 
 
 /// The same name one module further down: `Stdlib.Http.header` is `Stdlib.Http.Request.header`.
@@ -340,18 +362,22 @@ let namesOneModuleDown(branchId: Uuid, originalName: List<String>): List<String>
 
 
 /// What an unresolved name probably meant: the standard-library name it moved to
-/// (<fn stdlibSuggestion>), the operator it is (<fn operatorSuggestion>), the same name one module
+/// (<fn stdlibSuggestion>), the type's fn for the operator it names (<fn operatorFn>), the
+/// operator itself (<fn operatorSuggestion>), the same name one module
 /// down (<fn namesOneModuleDown>), or else the names in its module spelled closest to it.
 let didYouMean(branchId: Uuid, originalName: List<String>): List<String> =
   match stdlibSuggestion(branchId, originalName) with
   | Some(name) -> [ name ]
   | None ->
-    match operatorSuggestion(branchId, originalName) with
-    | Some(written) -> Stdlib.List.concat([ written ], checkedSibling(branchId, originalName))
-    | None ->
-      match namesOneModuleDown(branchId, originalName) with
-      | [] -> closestNames(branchId, originalName)
-      | names -> names
+    match operatorFn(branchId, originalName) with
+    | [] ->
+      match operatorSuggestion(branchId, originalName) with
+      | Some(written) -> Stdlib.List.concat([ written ], checkedSibling(branchId, originalName))
+      | None ->
+        match namesOneModuleDown(branchId, originalName) with
+        | [] -> closestNames(branchId, originalName)
+        | names -> names
+    | named -> Stdlib.List.concat(named, checkedSibling(branchId, originalName))
 
 
 /// Prints every parse diagnostic, so one save shows all there is to fix. Returns true when

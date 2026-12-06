@@ -452,3 +452,24 @@ test limits =
       Stdlib.UInt16.maxValue |> Stdlib.Test.equal(65535)
       Stdlib.UInt16.bitWidth |> Stdlib.Test.equal(16)
       Stdlib.UInt16.maxValue + 1 |> Stdlib.Test.equal(Stdlib.UInt16.minValue) ])
+
+
+// Each operator also has a fn of its trait method's name: `Stdlib.UInt16.add` is `+`.
+test namedOperatorFns =
+  Stdlib.Test.all(
+    [ Stdlib.UInt16.add(7, 3) |> Stdlib.Test.equal(10)
+      Stdlib.UInt16.subtract(7, 3) |> Stdlib.Test.equal(4)
+      Stdlib.UInt16.multiply(7, 3) |> Stdlib.Test.equal(21)
+      Stdlib.UInt16.divide(7, 2) |> Stdlib.Test.equal(3)
+      Stdlib.UInt16.modulo(7, 3) |> Stdlib.Test.equal(1)
+      Stdlib.UInt16.power(2, 3) |> Stdlib.Test.equal(8)
+      Stdlib.UInt16.lessThan(7, 3) |> Stdlib.Test.equal(false)
+      Stdlib.UInt16.lessThanOrEqualTo(7, 3) |> Stdlib.Test.equal(false)
+      Stdlib.UInt16.greaterThan(7, 3) |> Stdlib.Test.equal(true)
+      Stdlib.UInt16.greaterThanOrEqualTo(7, 3) |> Stdlib.Test.equal(true)
+      Stdlib.UInt16.bitwiseAnd(6, 3) |> Stdlib.Test.equal(2)
+      Stdlib.UInt16.bitwiseOr(6, 3) |> Stdlib.Test.equal(7)
+      Stdlib.UInt16.bitwiseXor(6, 3) |> Stdlib.Test.equal(5)
+      Stdlib.UInt16.bitwiseNot(0) |> Stdlib.Test.equal(65535)
+      Stdlib.UInt16.shiftLeft(1, 4) |> Stdlib.Test.equal(16)
+      Stdlib.UInt16.shiftRight(16, 2) |> Stdlib.Test.equal(4) ])

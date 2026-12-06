@@ -639,3 +639,19 @@ test storedValuesKeepTheirScale =
       (10000000000000000000000000000z, 28)
       (79228162514264337593543950335z, 0)
       (-79228162514264337593543950335z, 0) ])
+
+
+// Each operator also has a fn of its trait method's name: `Stdlib.Decimal.add` is `+`.
+test namedOperatorFns =
+  Stdlib.Test.all(
+    [ Stdlib.Decimal.add(7dec, 3dec) |> Stdlib.Test.equal(10dec)
+      Stdlib.Decimal.subtract(7dec, 3dec) |> Stdlib.Test.equal(4dec)
+      Stdlib.Decimal.multiply(7dec, 3dec) |> Stdlib.Test.equal(21dec)
+      Stdlib.Decimal.divide(7dec, 2dec) |> Stdlib.Test.equal(3.5dec)
+      Stdlib.Decimal.modulo(7dec, 3dec) |> Stdlib.Test.equal(1dec)
+      Stdlib.Decimal.negate(7dec) |> Stdlib.Test.equal(-7dec)
+      Stdlib.Decimal.lessThan(7dec, 3dec) |> Stdlib.Test.equal(false)
+      Stdlib.Decimal.lessThanOrEqualTo(7dec, 3dec) |> Stdlib.Test.equal(false)
+      Stdlib.Decimal.greaterThan(7dec, 3dec) |> Stdlib.Test.equal(true)
+      Stdlib.Decimal.greaterThanOrEqualTo(7dec, 3dec)
+      |> Stdlib.Test.equal(true) ])
