@@ -484,17 +484,15 @@ let private valueState
   : RT.ExecutionState =
   let notify _ _ _ _ = ()
   let sendException _ _ _ _ = ()
-  let state =
-    Execution.createState builtins pm Execution.noTracing sendException notify
-  // a value is read with `Execution.now`, so its list ops must not spread to other workers
-  { state with spread = { state.spread with on = false } }
+  Execution.createState builtins pm Execution.noTracing sendException notify
 
 /// A failed evaluation as the message `ValueEvaluationError` carries.
 let private failureMessage
   (state : RT.ExecutionState)
   (rte : RT.RuntimeError.Error)
   : string =
-  let shown = Execution.now (Execution.runtimeErrorMessage state rte)
+  let shown =
+    Execution.now state (fun state -> Execution.runtimeErrorMessage state rte)
   $"evaluation failed - {shown}"
 
 /// What the store keeps for an evaluated value: its bytes saved, so it can be serialized, and
@@ -574,7 +572,8 @@ let evaluateAllValues
     try
       let ptValue = BS.PT.PackageValue.deserialize valueHash ptDefBytes
       match
-        Execution.now (Execution.evaluateValue exeState fullName ptValue.body)
+        Execution.now exeState (fun state ->
+          Execution.evaluateValue state fullName ptValue.body)
       with
       | Error(rte, _callStack) ->
         let message = failureMessage exeState rte

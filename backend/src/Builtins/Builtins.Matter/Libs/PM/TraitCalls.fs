@@ -1097,8 +1097,8 @@ let retype
     ops
   else
     let (retyped, _, _, _, _) =
-      resolveIn exeState branchId pm None None false true (List.map snd numbered)
-      |> Exe.now
+      Exe.now exeState (fun state ->
+        resolveIn state branchId pm None None false true (List.map snd numbered))
     let replaced = List.zip (List.map fst numbered) retyped |> Map.ofList
     ops |> List.mapi (fun i op -> Map.tryFind i replaced |> Option.defaultValue op)
 

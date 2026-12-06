@@ -1379,6 +1379,98 @@ let valuesLoadWhenTheirWorkCouldSpread =
   }
 
 
+/// A script's own value is evaluated on first read and read at once
+/// (`Execution.evaluatingValueReader`): one whose list work is worth spreading still loads.
+let scriptValuesLoadWhenTheirWorkCouldSpread =
+  testTask "a script's value whose list work is worth spreading still loads" {
+    let body =
+      parsePTExpr
+        "Stdlib.List.map(Stdlib.List.range(1, 64), fun i -> Stdlib.List.length(Stdlib.List.map(Stdlib.List.range(1, 400), fun x -> x * i)))"
+    let hash =
+      System.Guid.NewGuid().ToString("N") + System.Guid.NewGuid().ToString("N")
+      |> RT.Hash
+    let stateWith getValue =
+      LibExecution.Execution.createState
+        (localBuiltIns pmPT)
+        { pmRT with getValue = getValue }
+        LibExecution.Execution.noTracing
+        (fun _ _ _ _ -> ())
+        (fun _ _ _ _ -> ())
+      |> spreading true
+    let read =
+      LibExecution.Execution.evaluatingValueReader
+        (fun h -> if h = hash then Some("lengths", body) else None)
+        pmRT.getValue
+        stateWith
+    match read hash with
+    | Some { body = RT.DList(_, items) } ->
+      Expect.equal (RT.DvalList.length items) 64 "every element"
+    | _ -> failtest "the value did not load as a list"
+  }
+
+/// A save retypes the bare numbers in the code it moves by running the checker and reading its
+/// answer at once (`TraitCalls.retype`): the checker's list work may be worth spreading.
+let retypeWhenTheCheckerCouldSpread =
+  testTask
+    "retyping a saved fn's numbers answers when the checker's work could spread" {
+    let fn =
+      testPackageFn
+        []
+        (NEList.singleton "x")
+        (PT.TList PT.TInt64)
+        (parsePTExpr "Stdlib.List.map(Stdlib.List.range(1, 40), fun i -> i + 1)")
+    let state = spreading true (executionStateFor pmPT false)
+    match
+      Builtins.Matter.Libs.PM.TraitCalls.retype
+        state
+        PT.BranchId.Main
+        pmPT
+        [ PT.PackageOp.AddFn fn ]
+    with
+    | [ PT.PackageOp.AddFn _ ] -> ()
+    | other -> failtest $"expected the fn back, got {other}"
+  }
+
+/// The scheduler asks a Dark policy (`exec.policy`) which process runs next and reads its
+/// answer at once (`Exec.chooserFor`): a policy whose list work could spread still answers.
+let policyAnswersWhenItsWorkCouldSpread =
+  testTask "a Dark scheduling policy whose list work could spread still answers" {
+    let state = spreading true (executionStateFor pmPT false)
+    let s = Scheduler.Scheduler(Scheduler.defaultQuantum)
+    let! instrs = instrsFor "1"
+    let ids =
+      List.init 40 (fun _ ->
+        (s.Spawn(state, (None, instrs), Scheduler.EntryExpr, None)).id)
+    let policy =
+      testPackageFn
+        []
+        (NEList.singleton "runnable")
+        (PT.TVariable "a")
+        (parsePTExpr
+          "Stdlib.List.head(Stdlib.List.map(runnable, fun p -> (let n = Stdlib.List.length(Stdlib.List.map(Stdlib.List.range(1, 400), fun x -> x)) in p.id)))")
+    let location : PT.PackageLocation =
+      { owner = "Test"; modules = [ "SpreadPolicy" ]; name = "first" }
+    let (_ : int64) =
+      LibDB.Inserts.insertAndApplyOps
+        [ PT.PackageOp.AddFn policy
+          PT.PackageOp.SetName(location, PT.PackageFn policy.hash, None) ]
+    let (PT.Hash h) = policy.hash
+    let choose =
+      Builtins.Language.Libs.Exec.chooserFor state (RT.FQFnName.Package(RT.Hash h))
+    let runnable = s.Snapshot() |> List.sortBy _.started
+    match choose runnable with
+    | Some id -> Expect.contains ids id "the policy names a runnable process"
+    | None -> failtest "the policy did not answer"
+
+    Sql.query "DELETE FROM locations WHERE item_hash = @h"
+    |> Sql.parameters [ "h", Sql.string h ]
+    |> Sql.executeStatement
+    Sql.query "DELETE FROM package_functions WHERE hash = @h"
+    |> Sql.parameters [ "h", Sql.string h ]
+    |> Sql.executeStatement
+  }
+
+
 let tests =
   testSequenced (
     testList
@@ -1413,6 +1505,9 @@ let tests =
         everyListAndDictTest
         busyWorkersStaySerial
         valuesLoadWhenTheirWorkCouldSpread
+        scriptValuesLoadWhenTheirWorkCouldSpread
+        retypeWhenTheCheckerCouldSpread
+        policyAnswersWhenItsWorkCouldSpread
         noSlotsStaySerial
         chargesAsSerial
         dearChunksRunHere
