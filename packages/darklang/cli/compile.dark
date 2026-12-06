@@ -817,6 +817,11 @@ let moduleFns(name: String): (String * List<(String * String)>) =
 
 /// The builtins an executable can't call, by name, each with why.
 let blockedBuiltins(): Dict<String, String> =
+  let compiled =
+    Compiler.Darkc.builtins
+    |> Stdlib.List.map(fun name -> (name, ()))
+    |> Stdlib.Dict.fromList
+
   LanguageTools.allBuiltinFns()
   |> Stdlib.List.filterMap(fun b ->
     let first = fun kind ->
@@ -828,10 +833,10 @@ let blockedBuiltins(): Dict<String, String> =
       | Some(e), _ -> Some($"needs dark: {Compiler.Access.describe(e)}")
       | None, Some(e) -> Some($"not yet: {Compiler.Access.describe(e)}")
       | None, None ->
-        if Stdlib.List.contains(Compiler.Darkc.missingBuiltins, b.name.name) then
-          Some("not yet: compiled code doesn't have it")
-        else
+        if Stdlib.Dict.containsKey(compiled, b.name.name) then
           None
+        else
+          Some("not yet: compiled code doesn't have it")
 
     why |> Stdlib.Option.map(fun w -> (b.name.name, w)))
   |> Stdlib.Dict.fromList

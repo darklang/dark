@@ -3,7 +3,7 @@
 module Darklang.Compiler.Darkc
 
 /// The compiler commit this CLI is tested against. `scripts/compiler/build` reads it from here.
-val pinnedCommit = "f435ffae2d5007ad5a30cade5ee79205dfb149d9"
+val pinnedCommit = "42d8bd3fb6ac6e991e19e14e279e4273660ba9ab"
 
 
 let shortPin(): String =
@@ -83,47 +83,6 @@ let unsupportedHost(): Option<String> =
 /// Whether the pinned darkc limits a compiled program to the access in its `--policy`. Until
 /// it does, a fn that needs more than stdin, stdout, the clock and randomness isn't compiled.
 val enforcesAccess = false
-
-
-/// The builtins the pinned darkc doesn't have, past those whose effects keep a fn from being an
-/// executable anyway. Check them again when the pin moves.
-val missingBuiltins =
-  [ "applicableTryApply"
-    "atRestCheckGuarded"
-    "cliGetLogDir"
-    "cliTerminalRestoreArm"
-    "cliTerminalRestoreDisarm"
-    "cliTerminalStripSgr"
-    "cliTerminalWrapAtColumn"
-    "cliTerminalWrapWithCursor"
-    "configKeys"
-    "cryptoConstantTimeEquals"
-    "execAwait"
-    "execAwaitWithin"
-    "execSelect"
-    "execWorkerCount"
-    "formatterComments"
-    "getAllBuiltinFns"
-    "getAllBuiltinValues"
-    "getBuiltinFn"
-    "getRuntimeHash"
-    "localDbPath"
-    "mathFusedMultiplyAdd"
-    "parse"
-    "permissionNormalizeHttpRule"
-    "pmApplyReferenceNames"
-    "pmOperatorTrait"
-    "pmStabilizeHashes"
-    "reflect"
-    "scmDetect"
-    "scmLwwBeats"
-    "stdinCheckedReadLine"
-    "stdoutCaptureStart"
-    "stdoutCaptureStop"
-    "stdoutWriteBytes"
-    "testCounter"
-    "testOnRealClock"
-    "tracesRecording" ]
 
 
 /// Where the access approved for the fn <param hash> is written for darkc.

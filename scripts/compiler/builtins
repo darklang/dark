@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Write packages/darklang/compiler/darkcBuiltins.dark, the builtins the pinned darkc has, from
+# `darkc --builtins`. Run it whenever `pinnedCommit` moves.
+#
+# Runs on the HOST: it builds the pinned darkc first, with scripts/compiler/build.
+
+set -euo pipefail
+
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+"$DIR/scripts/compiler/build"
+
+PINNED=$(sed -n 's/^val pinnedCommit = "\([0-9a-f]*\)"$/\1/p' "$DIR/packages/darklang/compiler/darkc.dark")
+OUT="$DIR/rundir/compiler/${PINNED:0:9}"
+NAMES=$("$OUT/darkc" --builtins --cache-dir "$OUT/cache")
+
+{
+  echo "module Darklang.Compiler.Darkc"
+  echo
+  echo "/// The builtins the pinned darkc has, from \`darkc --builtins\`. \`scripts/compiler/builtins\`"
+  echo "/// writes this file; run it when the pin moves."
+  echo "val builtins ="
+  sed '1s/^/  [ "/; 2,$s/^/    "/; s/$/"/; $s/$/ ]/' <<< "$NAMES"
+} > "$DIR/packages/darklang/compiler/darkcBuiltins.dark"
+
+echo "Wrote $(wc -l <<< "$NAMES") builtins to packages/darklang/compiler/darkcBuiltins.dark"

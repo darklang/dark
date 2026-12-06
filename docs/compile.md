@@ -53,8 +53,8 @@ main branch. Most of the stdlib compiles. `dark compile --check <fn>...` says, f
 each fn, whether it compiles and if not, why; `--json` gives one object per fn. It
 reads what each fn calls from its code and doesn't start the compiler: a fn doesn't
 compile when it reaches a builtin whose effects an executable can't have, one the
-pinned compiler doesn't have (`Compiler.Darkc.missingBuiltins`), or a fn Dark's type
-checker fails. Only `dark compile <fn>` gets the compiler's own answer.
+pinned compiler doesn't have (it isn't in `Compiler.Darkc.builtins`), or a fn Dark's
+type checker fails. Only `dark compile <fn>` gets the compiler's own answer.
 
 ```text
 compiles      Stdlib.English.toOrdinal   no effects
