@@ -85,8 +85,8 @@ what the task needs, such as the port for `serve`. When Dark denies access, subm
 exact command from the error through your runner's approval flow rather than running it
 to get past the denial. `docs for-ai permissions` has the details.
 
-Effects are inferred, never declared; a save lists them (`effects: none`). Keep pure
-code pure: pass in what reads, writes or fetches as an argument instead of calling it.
+Effects are inferred, never declared; a save lists them (`effects: none`). Pass in
+what reads or writes to keep code pure.
 
 ## Functions most programs need
 
@@ -133,6 +133,7 @@ Easy to miss:
 
 - `$"{x}"` shows any value; there is no `Int64.toString`. Inside `{…}` never write `\"…\"`.
 - A lambda takes no type annotations: `fun x -> x + 1`, not `fun (x: Int64) -> ...`.
+- `"\r\n"` is one Char; split lines with `Stdlib.String.splitOnNewline(s)`.
 - A Dict type names both key and value: `Dict<String, Float64>`; an empty one is `Dict {}`.
 - `{ s with count = 1 }` updates a record. `Some((a, b))` keeps the tuple's parentheses.
 - `|>` passes the first argument; an `if` or `match` on its left needs parentheses.
