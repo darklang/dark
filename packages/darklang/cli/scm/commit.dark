@@ -721,7 +721,7 @@ let help(_state: AppState): String =
     ""
     "Propagation runs on the way through, so the repoint ops land in"
     "the same commit."
-    "`dark status` is the one-line version of the same thing." ]
+    "`dark status` is the short version of the same thing." ]
   |> Stdlib.String.join("\n")
 
 

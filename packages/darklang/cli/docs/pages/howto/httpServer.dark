@@ -1,0 +1,589 @@
+module Darklang.Cli.Docs.Pages.HowTo.HttpServer
+
+val aliases = [ "http", "server" ]
+
+
+val page =
+  """# HTTP Server
+
+How to define routes, handle requests, build responses, test handlers, and run
+an HTTP server in Dark.
+
+## Write a router
+
+A router is a function that takes a request and returns a response. This one
+answers `GET /hello`:
+
+```
+module MyApp
+
+let helloFn(req: Stdlib.Http.Request): Stdlib.Http.Response =
+  Stdlib.Http.responseWithText(200, "Hello, World!")
+
+val hello =
+  Stdlib.HttpServer.Handler
+    { route = "/hello"
+      method = "GET"
+      handler = helloFn }
+
+val handlers = [ hello ]
+
+let router(req: Stdlib.Http.Request): Stdlib.Http.Response =
+  Stdlib.HttpServer.routeRequest(handlers, req)
+```
+
+A handler pairs a route and a method with a function.
+@Stdlib.HttpServer.routeRequest picks the handler that matches the request's
+path and method. When none does, it answers 404, including for a known path
+asked with another method.
+
+### Define handlers
+
+@Stdlib.HttpServer.get builds the same `Handler` record in less space, and so
+do `post`, `put`, `patch`, and `delete`:
+
+```
+val handlers =
+  [ Stdlib.HttpServer.get("/hello", helloFn)
+    Stdlib.HttpServer.post("/items", createFn)
+    Stdlib.HttpServer.delete("/items/:id", deleteFn) ]
+```
+
+## Test a router without starting a server
+
+`dark request` calls the router once and prints the status, headers, and body.
+It needs no port and no permission to listen:
+
+```text
+$ dark request MyApp.router GET /hello
+200 OK
+Server: darklang
+Content-Type: text/plain; charset=utf-8
+Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
+
+Hello, World!
+```
+
+It also prints the request's log line, such as `[HttpServer] GET /hello 200
+3ms`, on stderr. The request goes through the default middleware, as it would
+under `dark serve`; see "Use middleware".
+
+### Send headers and a request body
+
+`--header` adds a request header, written `name:value`, and can be repeated.
+`--body` gives the body as text, or `-` to read it from stdin:
+
+```bash
+dark request MyApp.router POST /items --header content-type:application/json --body -
+```
+
+### Write a test
+
+A test builds a request with @Stdlib.Http.Request.make and calls the router
+directly:
+
+```
+test hello =
+  let req = Stdlib.Http.Request.make("GET", "/hello", [], Stdlib.Bytes.empty)
+  MyApp.router(req).statusCode |> Stdlib.Test.equal(200)
+```
+
+## Start an HTTP server
+
+Allow the server to listen on its address and port, then start it:
+
+```bash
+dark permissions allow http-server 127.0.0.1 9090
+dark serve MyApp.router --port 9090
+```
+
+`serve` takes the full name of a function in your packages, not a file path.
+`http-server` is another name for `serve`.
+
+### Configure the server
+
+| Option               | Description                        | Default     |
+|----------------------|------------------------------------|-------------|
+| `--port N`           | The port to listen on.             | `8080`      |
+| `--bind ADDRESS`     | The address to listen on.          | `127.0.0.1` |
+| `--max-body-bytes N` | The largest request body accepted. | 30 MB       |
+| `--live`             | Follow your edits; see below.      | Off         |
+
+`--bind 0.0.0.0` listens on every network interface, not just this machine. A
+larger body is answered 413.
+
+### Follow your edits
+
+Without `--live`, the server runs the version of the router it found at the
+start, until you restart it. With `--live`:
+
+- each request runs the newest version of the router that passes its checks,
+- an open browser page reloads when a new version is applied, and
+- a broken save leaves the previous version serving.
+
+`--live` is for development: every HTML response carries a small reload script.
+See `dark docs live`.
+
+### Handle concurrent requests
+
+Each request runs as its own process, so a slow handler holds up no other
+request. `dark ps` lists them under the server. Nothing in memory carries over
+from one request to the next; to keep data, see "Store data in a file".
+
+### Handle timeouts and failures
+
+The server answers for a handler that does not:
+
+| Condition                                     | Response                                  |
+|-----------------------------------------------|-------------------------------------------|
+| The handler runs past its time limit.         | 504 Gateway Timeout                       |
+| The handler raises an error.                  | 500 Internal Server Error, with the error |
+| The handler is stopped with `dark ps cancel`. | 503 Service Unavailable                   |
+
+The time limit is 30 seconds. To change it, set `http.requestTimeoutMs`:
+
+```bash
+dark config set http.requestTimeoutMs 60000
+```
+
+## Read an HTTP request
+
+A request has this type:
+
+```
+type Stdlib.Http.Request =
+  { method: String
+    url: String
+    headers: List<String * String>
+    body: Bytes }
+```
+
+`headers` are name-value pairs, as the client sent them, and `body` is the raw
+bytes.
+
+### Read the method and path
+
+The path is not a field. @Stdlib.HttpServer.getPath reads it from the URL,
+without the query string:
+
+```dark
+let req = Stdlib.Http.Request.make("GET", "/users/42?page=2", [], Stdlib.Bytes.empty)
+
+req.method                       // => "GET"
+Stdlib.HttpServer.getPath(req)   // => "/users/42"
+```
+
+### Read query parameters
+
+@Stdlib.Http.Request.queryParam returns one parameter's decoded value, or
+`None` when it is missing:
+
+```dark
+let req = Stdlib.Http.Request.make("GET", "/search?q=red%20shoes&page=2", [], Stdlib.Bytes.empty)
+
+Stdlib.Http.Request.queryParam(req, "q")      // => Some("red shoes")
+Stdlib.Http.Request.queryParam(req, "sort")   // => None
+```
+
+A parameter given more than once comes back joined with commas.
+@Stdlib.Http.Request.queryParams returns every pair, and
+@Stdlib.Http.parseQueryString takes a URL, such as `req.url`, and returns a
+`Dict` that keeps the last value for each name.
+
+### Read request headers
+
+@Stdlib.Http.Request.header returns a header's value, matching the name in any
+case, as HTTP requires:
+
+```dark
+let req =
+  Stdlib.Http.Request.make("GET", "/", [ ("Authorization", "Bearer abc") ], Stdlib.Bytes.empty)
+
+Stdlib.Http.Request.header(req, "authorization")   // => Some("Bearer abc")
+Stdlib.Http.Request.header(req, "Cookie")          // => None
+```
+
+A header sent more than once returns its first value; every pair is in
+`req.headers`.
+
+### Read the request body
+
+The body is `Bytes`. Decode it to read it as text:
+
+```dark
+let req = Stdlib.Http.Request.make("POST", "/notes", [], Stdlib.Utf8.encode("hello"))
+
+Stdlib.Utf8.decodeWithReplacement(req.body)
+// => "hello"
+```
+
+To read JSON, decode the text, then parse it with @Stdlib.Json.parse into the
+type you expect. Answer 400 when it doesn't parse:
+
+```dark
+type Note = { text: String }
+
+let createNote(req: Stdlib.Http.Request): Stdlib.Http.Response =
+  match Stdlib.Json.parse<Note>(Stdlib.Utf8.decodeWithReplacement(req.body)) with
+  | Ok(note) -> Stdlib.Http.responseWithJson(201, Stdlib.Json.serialize<Note>(note))
+  | Error(_) -> Stdlib.Http.badRequest("expected a JSON note")
+
+let bad = Stdlib.Http.Request.make("POST", "/notes", [], Stdlib.Utf8.encode("{oops"))
+
+(createNote(bad)).statusCode   // => 400
+```
+
+## Use route parameters
+
+A route can name a part of the path with a colon, such as `:id` in
+`/user/:id`. @Stdlib.HttpServer.getPathParam reads it from the request:
+
+```dark
+let userFn(req: Stdlib.Http.Request): Stdlib.Http.Response =
+  match Stdlib.HttpServer.getPathParam(req, "/user/:id", "id") with
+  | Some(id) -> Stdlib.Http.responseWithText(200, $"user {id}")
+  | None -> Stdlib.Http.notFound()
+
+let handlers = [ Stdlib.HttpServer.get("/user/:id", userFn) ]
+
+let get = fun path ->
+  Stdlib.HttpServer.routeRequest(
+    handlers,
+    Stdlib.Http.Request.make("GET", path, [], Stdlib.Bytes.empty))
+
+Stdlib.Utf8.decodeWithReplacement(get("/user/42").body)   // => "user 42"
+get("/nope").statusCode                                   // => 404
+```
+
+### Match a route directly
+
+@Stdlib.HttpServer.matchRoute matches a route against a path without a request.
+It returns a record with `matched`, a `Bool`, and `vars`, the named parts and
+their values:
+
+```dark
+(Stdlib.HttpServer.matchRoute("/user/:id", "/user/42")).matched   // => true
+(Stdlib.HttpServer.matchRoute("/user/:id", "/team/42")).matched   // => false
+```
+
+## Build an HTTP response
+
+The helpers in `Stdlib.Http` take the status first, then the body. Headers, when
+you give them, go between the two. The text, HTML, and JSON helpers set the
+`Content-Type` shown:
+
+| Helper                                       | Status | Headers and body             |
+|----------------------------------------------|--------|------------------------------|
+| `responseWithText(status, text)`             | yours  | `text/plain; charset=utf-8`  |
+| `responseWithHtml(status, html)`             | yours  | `text/html; charset=utf-8`   |
+| `responseWithJson(status, json)`             | yours  | `application/json`           |
+| `responseWithHeaders(status, headers, body)` | yours  | your headers; a `Bytes` body |
+| `response(status, body)`                     | yours  | no headers; a `Bytes` body   |
+| `success(body)`                              | 200    | no headers; a `Bytes` body   |
+| `redirectTo(url)`                            | 302    | `Location: url`              |
+| `badRequest(message)`                        | 400    | the message as the body      |
+| `unauthorized()`                             | 401    | nothing                      |
+| `forbidden()`                                | 403    | nothing                      |
+| `notFound()`                                 | 404    | nothing                      |
+| `serverError(message)`                       | 500    | the message as the body      |
+
+For example, set a header on a text body by encoding it yourself:
+
+```
+Stdlib.Http.responseWithHeaders(
+  200,
+  [ ("Cache-Control", "no-store") ],
+  Stdlib.Utf8.encode("Hello"))
+```
+
+### Return JSON
+
+`responseWithJson` takes JSON text. Serialize your value first:
+
+```
+type Note = { text: String }
+
+let noteFn(req: Stdlib.Http.Request): Stdlib.Http.Response =
+  Stdlib.Http.responseWithJson(201, Stdlib.Json.serialize(Note { text = "hi" }))
+```
+
+### Use HTTP status codes
+
+A status is a plain number from 100 to 599. @Stdlib.Http.Status names the
+common ones, and checks that a number is a status:
+
+```dark
+Stdlib.Http.Status.toInt64(Stdlib.Http.Status.tooManyRequests)   // => 429
+Stdlib.Result.isError(Stdlib.Http.Status.fromInt64(99))          // => true
+```
+
+## Store data in a file
+
+A module `val` is fixed, and each request runs as its own process, so a handler
+keeps nothing between requests. To keep data, write it to a file and read it
+back. This handler counts its hits in `hits.txt`:
+
+```
+let hits(req: Stdlib.Http.Request): Stdlib.Http.Response =
+  let seen =
+    match Stdlib.Cli.File.readText("hits.txt") with
+    | Ok(text) -> Stdlib.Int64.parse(text) |> Stdlib.Result.withDefault(0)
+    | Error(_) -> 0
+
+  let _ = Stdlib.Cli.File.writeText("hits.txt", Stdlib.display(seen + 1))
+
+  Stdlib.Http.responseWithText(200, $"hit {seen + 1}")
+```
+
+A relative path is under the folder the server was started in.
+
+### Grant file permissions
+
+Reading and writing a file each need a permission. To try the handler with
+permissions for one request:
+
+```bash
+dark request MyApp.hits GET / --allow "file read $PWD" --allow "file write $PWD"
+```
+
+To grant them until you remove them, then serve it:
+
+```bash
+dark permissions allow file read $PWD
+dark permissions allow file write $PWD
+dark serve MyApp.hits
+```
+
+The server also needs its `http-server` permission; see "Start an HTTP server".
+
+### Avoid lost updates
+
+Requests run at the same time, so two can read the same old count, and one
+update is lost. Wrap the whole read and write in @Stdlib.Cli.File.withLock so
+that requests take turns:
+
+```
+let bump(): Result<Int64, Stdlib.Cli.Posix.Error> =
+  Stdlib.Cli.File.withLock("hits.lock", fun _ ->
+    let seen =
+      match Stdlib.Cli.File.readText("hits.txt") with
+      | Ok(text) -> Stdlib.Int64.parse(text) |> Stdlib.Result.withDefault(0)
+      | Error(_) -> 0
+
+    let _ = Stdlib.Cli.File.writeText("hits.txt", Stdlib.display(seen + 1))
+    seen + 1)
+
+let hits(req: Stdlib.Http.Request): Stdlib.Http.Response =
+  match bump() with
+  | Ok(count) -> Stdlib.Http.responseWithText(200, $"hit {count}")
+  | Error(e) -> Stdlib.Http.responseWithText(500, Stdlib.display(e))
+```
+
+Lock a file of its own, such as `hits.lock`, and grant `file write` for it.
+`withLock` returns `Ok` with what the function returned, or `Error` if it
+couldn't take the lock.
+
+### Handle file errors
+
+The counter treats any failed read, and any text that is not a number, as zero,
+and it ignores a failed write. For data that matters:
+
+- check @Stdlib.Cli.File.exists before you treat a failed read as an empty
+  file, so that another failure does not look like missing data, and
+- check the result of the write before you answer with success.
+
+## Use middleware
+
+A middleware takes a handler and returns a new one, so it can change the
+request, the response, or answer by itself:
+
+```
+type Stdlib.HttpServer.Middleware =
+  (Http.Request -> Http.Response) -> (Http.Request -> Http.Response)
+```
+
+### The default middleware
+
+`dark serve` and `dark request` run every request through two:
+
+| Middleware                     | What it does                                        |
+|--------------------------------|-----------------------------------------------------|
+| `Middleware.logRequests()`     | Logs the method, path, status, and time on stderr.  |
+| `Middleware.standardHeaders()` | Adds the `Strict-Transport-Security` (HSTS) header. |
+
+A log line looks like this. It leaves out the query string, which may hold a
+token:
+
+```text
+[HttpServer] GET /a 200 3ms
+```
+
+### Serve with your own middleware
+
+`dark serve` always uses the default middleware. To choose your own list, start
+the server from a script with @Stdlib.HttpServer.serve, which takes a
+configuration record, the router, and a function to run once the server is
+listening:
+
+```
+let main(): Int64 =
+  match Stdlib.Net.Port.fromInt64(9092) with
+  | Error(_) -> 2
+  | Ok(port) ->
+    let config =
+      { Stdlib.HttpServer.Config.defaults(port) with
+          middleware =
+            [ Stdlib.HttpServer.Middleware.logRequests()
+              Stdlib.HttpServer.Middleware.standardHeaders()
+              Stdlib.HttpServer.Middleware.cors([ "https://app.example.com" ]) ] }
+
+    match Stdlib.HttpServer.serve(config, MyApp.router, fun () -> Stdlib.printLine("listening")) with
+    | Ok(_) -> 0
+    | Error(e) ->
+      Stdlib.printErrorLine(e)
+      1
+
+main()
+```
+
+@Stdlib.Net.Port.fromInt64 returns `Error` for a number that is not a port;
+@Stdlib.Net.Port.httpAlt is 8080. The script needs permission to listen on
+the port, as `dark serve` does:
+
+```bash
+dark run --allow "http-server 127.0.0.1 9092" server.dark
+```
+
+`serve` blocks until the server stops, and returns `Error` if the port cannot
+be bound. `Config.defaults(port)` listens on
+`127.0.0.1` with a 30 MB body limit; change `address`, `port`, or
+`maxBodyBytes` the same way.
+
+The list replaces the defaults, so keep `logRequests()` and `standardHeaders()`
+in it if you want them. The first middleware listed is the outermost: requests
+pass through the list in order, and responses pass back in reverse.
+
+### Allow cross-origin requests
+
+`Middleware.cors` lets browser pages on the listed origins call the server, or
+pages on any origin with `[ "*" ]`:
+
+```
+Stdlib.HttpServer.Middleware.cors([ "https://app.example.com" ])
+```
+
+For a request from a listed origin, it answers a browser's preflight request
+itself with 204, and adds `Access-Control-Allow-Origin` to every other
+response. A request from another origin goes through unchanged, and the browser
+keeps the response from the page.
+
+### Add request IDs
+
+`Middleware.requestId()` puts an `X-Request-Id` header on each request and its
+response: the client's, if it sent one, or a new one. A log line and a client's
+report can then name the same request.
+
+### See the client's URL behind a proxy
+
+Behind a reverse proxy that serves HTTPS, the server sees plain `http://`
+requests. `Middleware.trustForwardedProto()` reads the proxy's
+`X-Forwarded-Proto: https` header and rewrites the request's URL to the
+`https://` one the client used.
+
+Use it only behind a proxy that sets that header. Without one, any client can
+send the header itself.
+
+### Change requests and responses
+
+`Middleware.onRequest(f)` applies `f` to every request before the handler sees
+it, and `Middleware.onResponse(f)` applies `f` to every response. For example,
+add a header to every response:
+
+```
+Stdlib.HttpServer.Middleware.onResponse(fun r ->
+  { r with headers = Stdlib.List.append(r.headers, ("X-Frame-Options", "DENY")) })
+```
+
+### Answer a request in middleware
+
+A middleware is a function from the next handler to a new handler. Call
+`next(req)` to pass the request on, or return a response to answer it
+yourself. This one refuses requests without an API key:
+
+```dark
+let requireKey(): Stdlib.HttpServer.Middleware =
+  fun next ->
+    fun req ->
+      match Stdlib.Http.Request.header(req, "X-Api-Key") with
+      | Some(_) -> next(req)
+      | None -> Stdlib.Http.unauthorized()
+
+let hello(req: Stdlib.Http.Request): Stdlib.Http.Response =
+  Stdlib.Http.responseWithText(200, "hello")
+
+let app = Stdlib.HttpServer.Middleware.wrap([ requireKey() ], hello)
+
+(app(Stdlib.Http.Request.make("GET", "/", [], Stdlib.Bytes.empty))).statusCode   // => 401
+```
+
+List `cors` before a middleware like this one. A browser's preflight request
+carries no API key, so `cors` has to answer it first.
+
+### Test middleware without a server
+
+`dark request` uses only the default middleware. To try your own, wrap a
+handler with @Stdlib.HttpServer.Middleware.wrap and call it with a request:
+
+```dark
+let okFn(req: Stdlib.Http.Request): Stdlib.Http.Response =
+  Stdlib.Http.responseWithText(200, "ok")
+
+let app =
+  Stdlib.HttpServer.Middleware.wrap(
+    [ Stdlib.HttpServer.Middleware.cors([ "https://app.example.com" ]) ],
+    okFn)
+
+let preflight =
+  Stdlib.Http.Request.make(
+    "OPTIONS",
+    "/",
+    [ ("Origin", "https://app.example.com"), ("Access-Control-Request-Method", "PUT") ],
+    Stdlib.Bytes.empty)
+
+app(preflight).statusCode   // => 204
+```
+
+### Grant middleware permissions
+
+Middleware runs with the server's permissions, and the server checks them
+before it starts. `logRequests` writes to stderr, which, like all terminal
+output, falls under the `stdout` permission; it also reads the `clock`. Both are
+allowed by default, so this matters only when a run takes them away, as
+`--sandbox` does with `stdout`.
+
+### What the server handles itself
+
+Some behaviour belongs to the server, and no middleware changes it:
+
+- the `Server: darklang` header,
+- response compression,
+- the request body limit and the handler time limit, and
+- the responses the server writes itself, such as a 413 for a body that is too
+  large or a 500 for a handler that failed.
+
+Those responses still get a log line, and the HSTS header when
+`standardHeaders()` is in the list.
+
+## Run a complete example
+
+@Darklang.DemoData.HttpServerTest.router is a small server with three routes:
+`GET /`, `GET /hello`, and `POST /echo`. Read it, try a route, then serve it on
+the default port:
+
+```bash
+dark view Darklang.DemoData.HttpServerTest.router
+dark request Darklang.DemoData.HttpServerTest.router GET /hello
+dark permissions allow http-server 127.0.0.1 8080
+dark serve Darklang.DemoData.HttpServerTest.router
+```
+"""

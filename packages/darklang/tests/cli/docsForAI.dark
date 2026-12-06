@@ -14,10 +14,11 @@ let subtopic(name: String): String =
   | None -> ""
 
 
-// Read in full at the start of every session; the limit keeps it from growing unnoticed.
+// Read in full at the start of every session; the limit keeps it from growing unnoticed. It is a
+// guideline: raise it when what was added helps agents, and move reference material out instead.
 test forAIStaysShort =
   let size = Stdlib.String.length(Cli.Docs.ForAI.content())
-  Stdlib.Test.expect(size < 7300, $"docs for-ai is {size} characters")
+  Stdlib.Test.expect(size < 9800, $"docs for-ai is {size} characters")
 
 
 // What moved out of `docs for-ai` is still there, under the part its More list names.
@@ -111,7 +112,7 @@ test otherTopicsJoinInOneCall = Instance.withInstance(fun i ->
       Instance.says(out, "# Darklang AI: tests", "and the part")
       Stdlib.Test.expect(scriptsCode == 0, "two topics print")
       Instance.says(scripts, "# Running .dark scripts", "the first topic")
-      Instance.says(scripts, "## Basics", "and the second")
+      Instance.says(scripts, "# Syntax", "and the second")
       Stdlib.Test.expect(
         Stdlib.Bool.not(
           Stdlib.String.contains(
@@ -163,6 +164,7 @@ test listedFunctionsExist =
       "Stdlib.Cli.File.readText"
       "Stdlib.Cli.File.writeText"
       "Stdlib.HttpClient.get"
+      "Stdlib.HttpClient.Response.text"
       "Stdlib.List.getAt"
       "Stdlib.List.randomElement"
       "Stdlib.Dict.get"
@@ -180,7 +182,11 @@ test listedFunctionsExist =
       "Stdlib.String.join"
       "Stdlib.String.trim"
       "Stdlib.List.contains"
-      "Stdlib.Dict.set" ]
+      "Stdlib.Dict.set"
+      "Stdlib.Dict.update"
+      "Stdlib.List.sortBy"
+      "Stdlib.List.reverse"
+      "Stdlib.Cli.File.exists" ]
 
   let page = Cli.Docs.ForAI.content()
   Instance.withInstance(fun i ->

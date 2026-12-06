@@ -5,6 +5,13 @@ let opening(text: String): String =
   |> Stdlib.String.join("\n")
 
 
+/// The text of a page under `Docs.Pages`, such as `dark docs cli`.
+let pageText(id: String): String =
+  Cli.Docs.RenderAndCheckPages.findPage(SCM.PackageOps.currentBranch(), id)
+  |> Stdlib.Option.map(fun page -> page.text)
+  |> Stdlib.Option.withDefault("")
+
+
 // Readers often stop after the first screen, so the syntax comes first.
 test forAIOpensWithSyntax =
   Stdlib.Test.expect(
@@ -14,19 +21,18 @@ test forAIOpensWithSyntax =
     "docs for-ai opens with the syntax at a glance")
 
 
-test scriptsOpensWithSyntax =
+// The scripts page points there rather than repeating it, so the page stays a plain literal.
+test scriptsPointsToSyntax =
   Stdlib.Test.expect(
     Stdlib.String.contains(
-      opening(Cli.Docs.Scripts.content()),
-      "## Dark syntax at a glance"),
-    "docs scripts opens with the syntax at a glance")
+      opening(pageText("scripts")),
+      "`dark docs for-ai` opens with the syntax"),
+    "docs scripts points to the syntax in its opening")
 
 
 test logsAreUnderTheStore =
   Stdlib.Test.all(
-    [ Cli.Docs.ForAI.content()
-      Cli.Docs.CLI.content()
-      Cli.Docs.Errors.content() ]
+    [ Cli.Docs.ForAI.content(), pageText("errors") ]
     |> Stdlib.List.map(fun text ->
       Stdlib.Test.expect(
         Stdlib.String.contains(text, "~/.darklang/logs/")
@@ -37,9 +43,7 @@ test logsAreUnderTheStore =
 // cli.log has only the errors that ended a command, so each page names the other logs too.
 test logsNameEveryFile =
   Stdlib.Test.all(
-    [ Cli.Docs.ForAI.content()
-      Cli.Docs.CLI.content()
-      Cli.Docs.Errors.content() ]
+    [ Cli.Docs.ForAI.content(), pageText("errors") ]
     |> Stdlib.List.map(fun text ->
       Stdlib.Test.expect(
         Stdlib.String.contains(text, "cli.log")
@@ -62,14 +66,29 @@ test docsNameNoRepoPaths =
 
 test docsListsItsTopicsAndPrintsOne = Instance.withInstance(fun i ->
   let (syntaxCode, syntax) = Instance.ran(i, [ "docs", "syntax" ])
+
+  let (listingCode, listing) =
+    Instance.ran(
+      i,
+      [ "eval", "Darklang.Cli.Docs.Command.Topics.formatTopicList()" ])
+
   Stdlib.Test.all(
     [ Instance.says(
         Instance.said(i, [ "docs" ]),
         "for-ai",
         "docs lists its topics")
 
+      Instance.exitedWith(listingCode, 0, "listing needs no native permission")
+      Instance.says(
+        Stdlib.Cli.Tui.Text.stripSgr(listing),
+        "cli (commands) - CLI commands",
+        "the computed page's title is listed")
+
       Instance.exitedWith(syntaxCode, 0, "and prints one")
-      Instance.says(syntax, "## Keywords", "which lists the keywords")
+      Instance.says(
+        syntax,
+        Stdlib.String.join(LanguageTools.Parser.keywords, ", "),
+        "which lists the keywords")
 
       Instance.says(
         Instance.said(i, [ "docs", "escapes" ]),

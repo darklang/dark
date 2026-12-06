@@ -335,7 +335,7 @@ let traces(): String =
 
 ## Looking at what your code did
 
-**You do not need any of this for something small.** Write it, run it, read the
+You do not need any of this for something small. Write it, run it, read the
 output. Every command below costs a step, and a step you did not need is slower
 than the print statement you were going to write anyway.
 
@@ -366,11 +366,11 @@ from-trace - <name>` does it for the newest run.
 
 `traces show` is the one that replaces a print statement. It replays the run
 with every impure call answered from what was recorded, so nothing is performed
-a second time -- no second charge, no second write -- and the pure code is
-recomputed, so the values are the values of the code as it is NOW. Edit a
+a second time (no second charge, no second write), and the pure code is
+recomputed, so the values are the values of the code as it is now. Edit a
 callee, run it again, and the numbers move without re-running the world.
 
-A line inside a loop carries ONE value, the last time round. To see another
+A line inside a loop carries one value, the last time round. To see another
 iteration, name the loop:
 
   dark traces show <fn> --iteration map:3          that loop's third iteration
@@ -378,11 +378,11 @@ iteration, name the loop:
 
 Names come from the code: `map` and `fold` are the function the lambda was
 passed to. Two of a name are `map` and `map#2`. The footer says which iteration
-each loop is showing. To read a function the run CALLED, just view it:
+each loop is showing. To read a function the run called, just view it:
 `dark traces show <that fn>`.
 
-**For you, do not navigate.** `dark traces show <fn> --json` returns every loop,
-every iteration and all of their values in ONE call, each carrying the
+You don't need to step through iterations. `dark traces show <fn> --json` returns every loop,
+every iteration and all of their values in one call, each carrying the
 `iteration` string a person would type. A person goes a step at a time because several
 answers to one question on one screen is confusing; you have no such problem and
 a round trip costs you more than the bytes do.
@@ -407,7 +407,7 @@ ended non-zero. A permission refusal is non-zero too.
 
 ## Live, and processes
 
-Running things follow your edits WHEN ASKED. `serve <router> --live` runs the
+Running things follow your edits when asked. `serve <router> --live` runs the
 newest router that passes its checks on every request; a broken save keeps the
 previous one serving. `ps --watch` and `traces show <fn> --watch` are live
 views over the same host loop. The workbench shows `// = value` beside calls
@@ -428,38 +428,41 @@ let scm(): String =
 
 ## SCM (version control)
 
-Your edits are LIVE the moment you author them. `commit` doesn't make them
-real -- it reviews them and records them. Before that they're your draft: running,
+Your edits are live the moment you author them. `commit` doesn't make them
+real: it reviews them and records them. Before that they're your draft: running,
 changeable, not yet anyone else's.
 
 Editing an item repoints all its callers immediately, across owners. That's
-PROPAGATION, and it's the one behaviour to know about, because it means a
+propagation, and it's the one behaviour to know about, because it means a
 `status` after one edit can show two changed items.
 
-  status [--json]      what changed, what FOLLOWED, what's waiting
+  status [--json]      what changed, what followed, what's waiting
   commit <msg> [-y]    review + commit; -y skips the prompt
-  commit --json        a dry review -- exactly what committing would do
+  commit --json        a dry review: exactly what committing would do
   discard [-y]         drop the whole draft
-  undo <name>          step ONE item back one version
+  undo <name>          step one item back one version
   deps <name> --json   what it uses and what uses it, each flagged `behind`
   ack --all            leave every constraint finding for now
 
-Every question-answering command takes `--json` (status, commit's dry review,
-conflicts, constraints, branches, diff, deps, search, typecheck), and it's the
-same data the human view renders. `status --json` flags each changed item
+Most commands that answer a question take `--json` (`dark docs cli` lists which),
+and it's the same data the human view renders. `status --json` flags each changed item
 `followed` or not, which is how you tell what you did from what propagation did.
-Authoring commands exit nonzero when nothing was saved (a parse error, a name
-mismatch), so branch on the exit, not on grepping for "error".
-  (see: docs scm -- the full model, branches, merge, conflicts)
+Authoring commands exit nonzero when anything went wrong, even if part of it was
+saved: an import keeps the declarations it could parse, and a type error is saved
+as a draft. Branch on the exit, not on grepping for "error", then read what was
+saved.
+  (see: docs scm for the full model, branches, merge, conflicts)
 
 ## Branches
 
-A branch is its own layer of names over its parent's, in the same store, invisible to main until it merges, and it sees only COMMITTED work from main and its parents -- a draft is private to where it was authored.
+A branch is its own layer of names over its parent's, in the same store. Main can't
+see it until it merges. It sees only committed work from main and its parents:
+a draft is private to where it was authored.
 Several agents on several branches is the case this is built for: one process
 each, and they never see each other's work until someone merges.
 
   dark switch feature              # persists; the next `dark` starts here
-  dark --branch feature <cmd>      # ONE command, without switching
+  dark --branch feature <cmd>      # one command, without switching
   dark branches [--json]           # what exists
   dark diff feature                # what it changes vs its parent
   dark rebase feature              # take the parent's current state
@@ -471,7 +474,7 @@ kept, and `dark conflicts` is where you review it after.
 
 ## Your history
 
-  dark commits                     # THIS branch's commits, newest first
+  dark commits                     # this branch's commits, newest first
   dark ops                         # the op log itself
   dark show <hash>                 # what one commit contains, or what one op does
 
@@ -544,21 +547,21 @@ let syntax(): String =
 - No partial application: a call gives every argument, and too few is an error,
   not a function. To supply the rest later, write a lambda: `fun x -> Stdlib.max(1, x)`.
 - Declarations list their parameters the same way: `let add(a: Int64, b: Int64): Int64 = a + b`.
-- Nested function definitions need PARENTHESIZED, annotated params:
+- Nested function definitions need parenthesized, annotated params:
   `let helper(x: Int64): Int64 = ...`. The return type is optional, and neither
   annotation is checked. The parser desugars this to a local lambda, so
-  use it for task-local helpers. A nested fn can call one defined above it; a FORWARD
+  use it for task-local helpers. A nested fn can call one defined above it; a forward
   reference to one defined below fails, and so does mutual recursion.
 - NO binding modules to variables (`let c = Darklang.Cli.Colors` is invalid --
   modules are not first-class values. Use the full path each time.)
-- Pipe |> feeds the left value as the FIRST argument of the right fn; any
+- Pipe |> feeds the left value as the first argument of the right fn; any
   args in its parentheses come after it: `[1, 2] |> Stdlib.List.map(fun n -> n + 1)`
   is `Stdlib.List.map([1, 2], fun n -> n + 1)`, and `x |> f()` is `f(x)`. You can't
   pipe straight into an operator (`n |> + 1` won't parse), so write `n + 1`, or
   use a lambda mid-pipe: `|> (fun v -> v + 1)`. If the left side is an `if` or
   `match`, wrap it in parentheses: `(if c then a else b) |> fn`.
-- Every line of a block except the last must return Unit; drop any other value with
-  `let _ = f(x)`. `run` and `eval` type-check code with more than one statement first, and
+- A `let` line is fine anywhere in a block; any other line before the last must
+  return Unit, so drop its value with `let _ = f(x)`. `run` and `eval` type-check code with more than one statement first, and
   run none of it when a line drops a value or has another definite type error, even in a
   branch that is not taken.
 - Lists: [1, 2, 3] (commas; a semicolon is a parse error)
@@ -573,17 +576,18 @@ let syntax(): String =
 - Tuple elements by position, counting from 1: `pair.1`, `triple.3`,
   `nested.1.2`. `.0` and past-the-end are errors.
 - String concat: +
-- String interpolation: $"x = {expr}; total = {a + b}" -- uses `Display`,
+- String interpolation: $"x = {expr}; total = {a + b}" uses `Display`,
   as above; the implementation is resolved and recorded when saved.
 - Most operators are traits: `+ - * / % **` and `-x` are Add Subtract Multiply Divide Modulo
   Power Negate; `< <= > >=` are Compare; `& | ^ << >>` and `~x` are BitwiseAnd BitwiseOr
-  BitwiseXor ShiftLeft ShiftRight BitwiseNot. `==` and `!=` are NOT traits: structural on
+  BitwiseXor ShiftLeft ShiftRight BitwiseNot. `==` and `!=` are not traits: structural on
   every value, always, and no type can override them.
-  Operands must match (`1 + 2`, `1.0 + 2.0`; `1 + 2.0` is an error). `/` is
-  integer division on ints, rounding toward zero, float on floats. `%` is the
-  remainder that goes with it, as in C and Rust: `-7 % 3` is `-1`; to wrap
-  around into `0 <= r < b`, `Int64.mod(-1, 7)` is `6`. `**` is power; a bare `1` is an
-  `Int64`, which wraps on overflow. `"a" + "b"` is `"ab"`.
+  Operands must match (`1 + 2` and `1.0 + 2.0` work, and `1 + 2.0` is an error).
+  `/` rounds toward zero on integers and gives a floating-point quotient on floats.
+  `%` returns the remainder, so `-7 % 3` is `-1`. To wrap into `0 <= r < b`, use
+  `mod` with a positive divisor. For example, `Stdlib.Int64.mod(-1, 7)` is `6`.
+  `**` is power. A bare `1` with no expected type is an `Int64`, which wraps on
+  overflow. `"a" + "b"` is `"ab"`.
   `19.99dec` is a `Decimal`: exact base-10, the type for money; `Stdlib.Decimal.round`,
   `roundWith` (a `RoundingMode`), `floor`, `ceiling`, `power`, `parse`, `toParts`.
 - Number literals. A suffix decides the type; a bare number takes its place's type:
@@ -592,7 +596,8 @@ let syntax(): String =
     1z            BigInt         1.5, 1e5, 1.5f64   Float64
     1.5f32        Float32        19.99dec   Decimal (no exponent)
   `z` is for ℤ, the integers: `1z` is a BigInt, with no size limit.
-  Values print with their suffix except Int64 and Float64, so output pastes back as itself.
+  `eval` prints values with their suffix except Int64 and Float64, so its output pastes back as
+  itself. `Stdlib.display` and `$"{x}"` leave the suffix off: `$"{19.90dec}"` is `19.90`.
 - Traits: `impl Add for Vec = let add(a: Vec, b: Vec): Vec = ...` gives Vec
   a `+`; `impl Display for Point = let display(p: Point): String = ...`
   gives `p.display`; your own with `trait Area<'a> = let area(s: 'a): Float64`.
@@ -616,7 +621,7 @@ let syntax(): String =
   | Some(x) -> ...           // match: Case, or Type.Case
   | (Ok(x), Ok(y)) -> ...    // tuple of constructors
   | Some(Ok(v)) -> ...       // constructor of a constructor
-  | Some((a, b)) -> ...      // constructor wrapping a tuple NEEDS its inner parens
+  | Some((a, b)) -> ...      // constructor wrapping a tuple needs its inner parens
   | [x, ...rest] -> ...      // head and rest of a list; `...rest` goes last
 
 ## Name Resolution

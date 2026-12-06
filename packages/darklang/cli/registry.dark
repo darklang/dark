@@ -270,49 +270,25 @@ module Registry =
 
 
   let acceptsDocs(): Accepts.Accepts =
+    let signatureArgs =
+      Accepts.withValues(
+        [ "--module" ],
+        Accepts.freeText(
+          0,
+          [ "--types", "--include-deprecated", "--include-internal", "--include-tests", "--all" ]))
+
+    let signatures =
+      Docs.Command.Topics.signaturesNames |> Stdlib.List.map(fun name -> (name, signatureArgs))
+
+    let stdlib =
+      Docs.Command.Topics.stdlibNames |> Stdlib.List.map(fun name -> (name, Accepts.nothing()))
+
+    let forAI =
+      Docs.Command.Topics.forAINames |> Stdlib.List.map(fun name -> (name, Accepts.freeText(0, [])))
+
     Accepts.subcommands(
-      [ (
-          "signatures",
-          Accepts.withValues(
-            [ "--module" ],
-            Accepts.freeText(
-              0,
-              [ "--types"
-                "--include-deprecated"
-                "--include-internal"
-                "--include-tests"
-                "--all" ])))
-
-        (
-          "sigs",
-          Accepts.withValues(
-            [ "--module" ],
-            Accepts.freeText(
-              0,
-              [ "--types"
-                "--include-deprecated"
-                "--include-internal"
-                "--include-tests"
-                "--all" ])))
-
-        (
-          "api",
-          Accepts.withValues(
-            [ "--module" ],
-            Accepts.freeText(
-              0,
-              [ "--types"
-                "--include-deprecated"
-                "--include-internal"
-                "--include-tests"
-                "--all" ])))
-
-        ("stdlib", Accepts.nothing())
-        ("lib", Accepts.nothing())
-        ("for-ai", Accepts.freeText(0, []))
-        ("ai", Accepts.freeText(0, []))
-        ("agent", Accepts.freeText(0, [])) ],
-      Accepts.freeText(0, []))
+      [ ...signatures, ...stdlib, ("check", Accepts.upTo(1, [])), ...forAI ],
+      Accepts.freeText(0, [ "--md" ]))
 
 
   let acceptsUndo(): Accepts.Accepts =

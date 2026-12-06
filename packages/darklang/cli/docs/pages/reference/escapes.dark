@@ -1,0 +1,138 @@
+module Darklang.Cli.Docs.Pages.Reference.Escapes
+
+val aliases = [ "escape", "string-escapes" ]
+
+
+// A raw string can't hold three double quotes, so the page writes them as three
+// single quotes and swaps them in at the end.
+val page =
+  """# String escapes
+
+Escape sequences represent characters inside string (`"..."`) and char
+(`'...'`) literals. An escape is a backslash followed by a letter, such as `\n`,
+or by a hex code point, such as `\x41`.
+
+```dark
+Stdlib.String.length("name:\tJo\n")
+// => 9
+```
+
+## Single-character escapes
+
+```
+\n   newline (10)            \0   NUL (0)
+\t   tab (9)                 \\   backslash
+\r   carriage return (13)    \"   double quote
+\a   bell (7)                \'   single quote
+\b   backspace (8)           \/   slash
+\v   vertical tab (11)       \{   opening brace
+\f   form feed (12)          \}   closing brace
+\e   escape (27)
+```
+
+```dark
+Stdlib.Utf8.encode("\n\t\r\a\b\v\f\e\0") |> Stdlib.Bytes.toList
+// => [10u8, 9u8, 13u8, 7u8, 8u8, 11u8, 12u8, 27u8, 0u8]
+```
+
+`\e` starts a terminal control sequence: `"\e[1mhi\e[0m"` is `hi` in bold, on a
+terminal.
+
+## Unicode escapes
+
+```
+\xHH       2 hex digits, up to \x7F
+\uHHHH     4 hex digits
+\u{H…}     1 to 6 hex digits
+```
+
+```dark
+"\x41"          // => "A"
+"\u00E9"        // => "é"
+"\u{1F600}"     // => "😀"
+```
+
+Hexadecimal digits are case-insensitive.
+
+These escapes represent Unicode code points, not raw bytes. `\x` stops at `\x7F`,
+so `"\xe2\x80\x83"` is an error rather than three stray characters: write
+`"\u2003"` for the character, or use @Stdlib.Bytes.fromList for the bytes. A code
+point past `\x7F` takes more than one byte in UTF-8.
+
+```dark
+Stdlib.Utf8.encode("\u00ff") |> Stdlib.Bytes.toList          // => [195u8, 191u8]
+Stdlib.Bytes.fromList([ 255u8 ]) |> Stdlib.Bytes.toList    // => [255u8]
+```
+
+Dark does not support octal escapes. `\0` followed by a digit is an error, since
+other languages read `"\012"` as a newline or a form feed. For NUL then `"12"`,
+write `"\u000012"`.
+
+```dark
+Stdlib.Utf8.encode("\u000012") |> Stdlib.Bytes.toList
+// => [0u8, 49u8, 50u8]
+```
+
+## Invalid escapes
+
+Invalid escape sequences produce a parse error. These include:
+
+- unknown escape sequences, such as `"\q"`
+- incomplete hexadecimal escapes, such as `"\x4"`
+- `\x` past `\x7F`, such as `"\xff"`
+- `\0` followed by a digit, such as `"\012"`
+- Unicode surrogate code points, such as `"\uD800"`
+- code points above `\u{10FFFF}`
+
+```
+error[PARSE-ESCAPE] at 1:1: Invalid escape sequence or codepoint in string literal; Dark takes \n \t \r \a \b \v \f \e \0 \\ \" \' \/ \{ \} \xHH \uHHHH \u{H…} (see `docs escapes`)
+```
+
+To include a literal backslash in a non-raw string, use `\\`.
+
+## Char literals
+
+Char literals support the same escape sequences as strings.
+
+```dark
+['\n', '\x41', '\u00E9']
+// => ['\n', 'A', 'é']
+```
+
+## Interpolated strings
+
+Interpolated strings (`$"..."`) support the same escape sequences as regular
+strings. To include literal braces without starting an interpolation, double
+them or escape them.
+
+```dark
+let x = 5
+
+$"{{x}} is {x}"     // => "{x} is 5"
+$"\{x\} is {x}"     // => "{x} is 5"
+```
+
+## Raw strings
+
+Raw strings do not process escape sequences: backslashes are kept as written.
+They are useful for regular expressions, Windows paths, and other text full of
+backslashes.
+
+```dark
+Stdlib.String.length('''a\nb''')
+// => 4
+```
+
+Prefix a raw string with `$` to interpolate without processing escape
+sequences.
+
+```dark
+let x = 5
+
+$'''{x}\n'''
+// => "5\\n"
+```
+
+See `dark docs syntax` for other string literal forms.
+"""
+  |> Stdlib.String.replaceAll("'''", "\"\"\"")

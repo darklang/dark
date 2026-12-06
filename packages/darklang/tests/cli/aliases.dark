@@ -145,17 +145,17 @@ test docsCoverAliases = Instance.withInstance(fun i ->
   Stdlib.Test.all(
     [ Instance.says(
         out,
-        "## A command of your own",
+        "## Create a reusable command",
         "docs alias opens the scripts page")
 
       Instance.says(
         out,
-        "dark alias add <name> <fn>",
+        "dark alias add greet Me.Tools.greet",
         "which shows how to make one")
 
       Instance.says(
         out,
-        "always runs main's version",
+        "An alias always\nruns the version on `main`",
         "and that it runs on main") ]))
 
 
