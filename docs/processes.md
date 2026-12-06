@@ -1200,13 +1200,13 @@ rest of this file is what the system does; this section is how to move around in
   `stdlib/hostAwait.dark`, `cli/ps.dark` (`treeRows` is the tree; the workbench's
   Processes pane in `cli/workbench/views-misc.dark` paints the same rows).
 - `Cli/Cli.fs`: `main` through the scheduler,
-  `workerCount`/`installPolicy`, `installStoreVersionSource`, the Ctrl-C
+  `workerCount`/`installPolicy`, the store-version source on `Host.Config`, the Ctrl-C
   suspend, `--no-scheduler`.
 
 Where live meets the scheduler, for whoever changes one side and has to walk the other:
 `Stdlib.Host.await` and its `EventSpec`/`Event` types (`stdlib/hostAwait.dark`), the host
 loop in `cli/liveview/host.dark` and the workbench loop in `cli/loop.dark`; the store version
-source `HostEvents.sources.storeVersion`, installed from `Cli/Cli.fs` over
+source `Host.Config.storeVersion`, set in `Cli/Cli.fs` to
 `LibDB.Caching.storeVersion`; `Scheduler.SpawnApply` and `AwaitWithin` in `HttpServer.fs`; the
 test harness's `loopDriver`/`stepOn`/`pushKey`/`pushTick` over `Scheduler.PushEvent`;
 `cli/ps.dark` and the workbench's Processes pane over `Exec.list`/`inspect`/`cancel`; live

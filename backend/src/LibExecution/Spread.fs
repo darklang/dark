@@ -513,7 +513,7 @@ let private runChunks
   let builtin = FQFnName.Builtin(FQFnName.builtin builtinName 0)
   let recording = state.tracing.collectFrames
   let bytesPerElement = probe.BytesPerElement()
-  let storeVersion = HostEvents.sources.storeVersion
+  let storeVersion = state.host.storeVersion
   let snapshot = storeVersion |> Option.map (fun version -> lazy (version ()))
   let moved () =
     match snapshot, storeVersion with

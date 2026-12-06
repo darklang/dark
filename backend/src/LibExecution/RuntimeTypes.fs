@@ -5271,6 +5271,9 @@ module Tracing =
       /// the builtin's name and its arguments, so a call the log did not record there is not
       /// handed another call's answer.
       replayEffect : int64 -> string -> Dval[] -> ReplayStep
+      /// When the run being resumed was recorded, so a file read can be compared against it.
+      /// None when nothing is resuming.
+      resumeRecordedAt : Option<System.DateTime>
       /// VIEWING a run rather than resuming it, which is classic's Preview: an effectful call
       /// is answered by its name and arguments from the log, and one the log cannot answer is
       /// NOT performed -- the run stops there instead. `None` when this is an ordinary run.
@@ -6394,13 +6397,18 @@ type ExecSettings =
     /// tick, so a save arrives once however many ops it took, and the interval decides only how
     /// soon you hear about it.
     storePollMs : int
+    /// Test-only: called by `Subscribe` with the waiting process and the one it waits on, after
+    /// the `ExecDone` watcher is registered and before the check for a process already over, so
+    /// a test can finish the awaited process in exactly that gap.
+    betweenWatchAndCheck : System.Guid -> System.Guid -> unit
   }
 
   static member defaults() : ExecSettings =
     { workers = max 1 System.Environment.ProcessorCount
       maxInstructions = 0L
       maxBytes = 0L
-      storePollMs = 25 }
+      storePollMs = 25
+      betweenWatchAndCheck = fun _ _ -> () }
 
 /// A callable a spread fell back from: a lambda by its expression, a named fn by its name.
 [<Struct>]

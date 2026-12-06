@@ -1707,10 +1707,6 @@ module ReplayPolicy =
         "runtimeChildBufferGet"
         "httpClientStream" ]
 
-  /// When the run being resumed was recorded; set by the host that armed the resume, so a
-  /// file read can be compared against it. None when nothing is resuming.
-  let mutable recordedAt : Option<System.DateTime> = None
-
   /// The step a resume was refused at, for the host that ran it: the run's row and log are
   /// left as they were, rather than ending as failed with the replayed prefix stored over the
   /// log. Taken (and cleared) once by the host.
@@ -1739,7 +1735,12 @@ module ReplayPolicy =
     if redirected then $"[replayed] {s}" else $"\u001b[2m{s}\u001b[0m"
 
   /// Run before a logged call's result is handed back. Raises to stop the resume.
-  let beforeServing (fn : BuiltInFn) (ord : int64) (args : Dval[]) : unit =
+  let beforeServing
+    (recordedAt : Option<System.DateTime>)
+    (fn : BuiltInFn)
+    (ord : int64)
+    (args : Dval[])
+    : unit =
     // The runtime's own kernel-backed builtins carry `Native` too, so the effect is no test of
     // reproducibility; the names are. A user-level FFI builtin, when one exists, goes in the set.
     let name = fn.name.name
@@ -1951,7 +1952,8 @@ let private invokeBuiltinAuthorized
     // Not for a view: the echo of a logged print, the refusal at an unreproducible handle
     // and the stale-file warning are all about a RESUME, where the person is taking a run
     // forward. Looking at code should be silent and should never refuse.
-    if not fromView then ReplayPolicy.beforeServing fn ord allArgs
+    if not fromView then
+      ReplayPolicy.beforeServing exeState.tracing.resumeRecordedAt fn ord allArgs
     finishBuiltin exeState vm fn tst allArgs ord traceSw sw bodyAllocBefore result
   // `PerformOnce`: the log deliberately has no answer for this one (a read whose result was
   // redacted out of it), so it is performed for real and the replay goes on. `PerformOnwards`:

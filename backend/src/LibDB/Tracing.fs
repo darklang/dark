@@ -1653,6 +1653,7 @@ let createReplayTracer
   (inputVarName : string)
   (inputDval : RT.Dval)
   (log : List<System.Guid * int64 * RT.Tracing.ReplayStep * RecordedCall>)
+  (recordedAt : Option<System.DateTime>)
   : T =
   let state = newState caps ((string (AT.TraceID.toUUID traceID)).Substring(0, 8))
   // Each recorded spawn's child, by the process that spawned it and the spawn's ordinal.
@@ -1706,13 +1707,16 @@ let createReplayTracer
         unmatched <- rest
         seed pid recorded
       | None, [] -> ())
-    { executionTracingFor state pid with forProcess = tracingFor pid }
+    { executionTracingFor state pid with
+        forProcess = tracingFor pid
+        resumeRecordedAt = recordedAt }
   { enabled = true
     // The root's own hooks (the CLI's process, which makes no effectful calls of its own in a
     // script; the expressions are child processes and go through `forProcess`).
     executionTracing =
       { executionTracingFor state System.Guid.Empty with
-          forProcess = tracingFor System.Guid.Empty }
+          forProcess = tracingFor System.Guid.Empty
+          resumeRecordedAt = recordedAt }
     storeTraceResults =
       storeTrace caps traceID description inputVarName inputDval state 0
     // A resume's stored log is the recorded run's until the resume ends and rewrites it, so

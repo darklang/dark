@@ -1205,6 +1205,16 @@ let executeWith
         match LibDB.Traces.Replay.take () with
         | Some resume ->
           let e = resume.run
+          let recordedAt =
+            match
+              System.DateTime.TryParse(
+                resume.recordedAt,
+                null,
+                System.Globalization.DateTimeStyles.RoundtripKind
+              )
+            with
+            | true, t -> Some(t.ToUniversalTime())
+            | _ -> None
           let tracer =
             Tracing.createReplayTracer
               parentState.traceCaps
@@ -1213,17 +1223,8 @@ let executeWith
               inputName
               inputValue
               resume.log
+              recordedAt
           LibDB.Traces.setStatus e.id LibDB.Traces.Running
-          LibExecution.Interpreter.ReplayPolicy.recordedAt <-
-            (match
-              System.DateTime.TryParse(
-                resume.recordedAt,
-                null,
-                System.Globalization.DateTimeStyles.RoundtripKind
-              )
-             with
-             | true, t -> Some(t.ToUniversalTime())
-             | _ -> None)
           tracer, Some e.id, Some e.status
         | None ->
           let tracer =

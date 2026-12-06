@@ -78,11 +78,6 @@ let state (packageManager : RT.PackageManager) =
 
 
 
-/// The store-change source for the scheduler's poll: `LibDB.Caching.storeVersion`, which also
-/// drops the package caches when another process wrote.
-let private installStoreVersionSource () : unit =
-  LibExecution.HostEvents.sources.storeVersion <- Some LibDB.Caching.storeVersion
-
 /// The store's startup settings, read in one query (each `Config.get` is a round trip of about
 /// 8 KB, and the allocation gate counts startup): the `exec.*` knobs, the HTTP client's
 /// connection cap and the `trace.*` caps.
@@ -146,10 +141,11 @@ let private execFrom
       | true, n when n >= least -> n
       | _ -> otherwise
     | None -> otherwise
-  { workers = atLeast 1 "exec.workers" defaults.workers
-    maxInstructions = cap "exec.maxInstructions"
-    maxBytes = cap "exec.maxBytes"
-    storePollMs = atLeast 10 "exec.storePollMs" defaults.storePollMs }
+  { defaults with
+      workers = atLeast 1 "exec.workers" defaults.workers
+      maxInstructions = cap "exec.maxInstructions"
+      maxBytes = cap "exec.maxBytes"
+      storePollMs = atLeast 10 "exec.storePollMs" defaults.storePollMs }
 
 /// The scheduling policy, an expert setting: `exec.policy` names a Dark function
 /// (`Darklang.LanguageTools.Exec.Policy.youngestFirst`, say) that is asked which runnable process to
@@ -266,7 +262,6 @@ let execute
       let! result = Exe.executeFunction (tracedUnder Map.empty) fnName [] args
       return result
     else
-      installStoreVersionSource ()
       // How many spreads ran and how many fell back, as a telemetry event at exit: the way to
       // tell a run that spread from one that matched serial without spreading.
       if Telemetry.isEnabled () then
@@ -286,7 +281,11 @@ let execute
         { tracedUnder settings with
             spread = spreadFrom settings noSpread state.spread
             exec = execFrom settings state.exec
-            host = hostFrom settings state.host }
+            // the store-change source for the scheduler's poll: `LibDB.Caching.storeVersion`,
+            // which also drops the package caches when another process wrote
+            host =
+              { hostFrom settings state.host with
+                  storeVersion = Some LibDB.Caching.storeVersion } }
       return
         LibExecution.Scheduler.executeFunction
           (policyFrom settings state)
@@ -367,12 +366,16 @@ let private installSuspendOnInterrupt
 /// Record host operations that were denied, rejected or failed in
 /// `rundir/logs/host-audit.jsonl`, its newest lines only (`Telemetry.appendToLog`).
 /// Allowed ones are not recorded. Set `DARK_AUDIT=off` to skip this audit file.
-let private installAuditLog () : unit =
-  if System.Environment.GetEnvironmentVariable "DARK_AUDIT" <> "off" then
+let private auditLog
+  ()
+  : LibExecution.Host.Operation -> LibExecution.Host.Outcome -> unit =
+  if System.Environment.GetEnvironmentVariable "DARK_AUDIT" = "off" then
+    fun _ _ -> ()
+  else
     let logDir = System.IO.Path.Combine(LibConfig.Config.runDir, "logs")
     let logPath = System.IO.Path.Combine(logDir, "host-audit.jsonl")
     let lockObj = obj ()
-    LibExecution.Host.setAuditSink (fun op outcome ->
+    (fun op outcome ->
       match outcome with
       | LibExecution.HostTypes.Outcome.Success _ -> ()
       | _ ->
@@ -550,8 +553,6 @@ let private runCli (args : string[]) : int =
     // Prevent scoped guest file operations from targeting the package store.
     LibExecution.HostSecurity.setPackageDbPath LibConfig.Config.dbPath
 
-    // Record host-operation decisions at the boundary.
-    installAuditLog ()
     use _interrupt = installSuspendOnInterrupt ()
     let shortTitle, title = processTitle (List.ofArray args)
     LibExecution.HostProcess.setProcessTitle shortTitle title
@@ -903,7 +904,9 @@ let private runCli (args : string[]) : int =
                 guestHttp = guestHttp
                 cliUnderTest =
                   cliUnderTest |> Option.map System.IO.Path.GetFullPath
-                registry = Some LibConfig.Config.runDir }
+                registry = Some LibConfig.Config.runDir
+                // record host-operation decisions at the boundary
+                audit = auditLog () }
             traceFlag
             noSpread
             testWorker

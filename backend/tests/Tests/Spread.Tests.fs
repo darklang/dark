@@ -1223,27 +1223,19 @@ let private fallbackIsPerProcess =
 // -- Store reads in a chunk --
 
 /// A chunk reads the store only where the spread can check the store's version, as the CLI does.
-let private withStoreVersion (f : unit -> Task<'a>) : Task<'a> =
-  task {
-    let before = LibExecution.HostEvents.sources.storeVersion
-    LibExecution.HostEvents.sources.storeVersion <- Some DataVersion.current
-    try
-      return! f ()
-    finally
-      LibExecution.HostEvents.sources.storeVersion <- before
-  }
+let private withStoreVersion (state : RT.ExecutionState) : RT.ExecutionState =
+  { state with host = { state.host with storeVersion = Some DataVersion.current } }
 
 let private storeReadsSpread =
   testTask "a body that reads the store spreads and answers as serially" {
-    let state = executionStateFor pmPT false
+    let state = withStoreVersion (executionStateFor pmPT false)
     LibDB.Config.set "test.spread.read" "a"
     let code =
       "Stdlib.List.map(Stdlib.List.range(1, 30), fun i -> (i, Builtin.testBlockedConfigGet(0, \"test.spread.read\")))"
     let! instrs = instrsFor code
     let! ((spread, started), fellBack) =
-      withStoreVersion (fun () ->
-        delta (fallbacks state) (fun () ->
-          delta (spreads state) (fun () -> runInstrs state true instrs)))
+      delta (fallbacks state) (fun () ->
+        delta (spreads state) (fun () -> runInstrs state true instrs))
     let! serial = runInstrs state false instrs
     Trace.take () |> ignore<List<string>>
     LibDB.Config.unset "test.spread.read"
@@ -1258,7 +1250,7 @@ let private storeReadsSpread =
 /// elements, which run here, so the first chunk starts at index 3.
 let private commitWhileChunksRead =
   testTask "a commit while chunks read gives an answer a serial run gives" {
-    let state = executionStateFor pmPT false
+    let state = withStoreVersion (executionStateFor pmPT false)
     let key = "test.spread.race"
     LibDB.Config.set key "old"
     Trace.take () |> ignore<List<string>>
@@ -1266,20 +1258,19 @@ let private commitWhileChunksRead =
       $"Stdlib.List.map(Stdlib.List.range(0, 10), fun i -> Builtin.testBlockedConfigGet((if i == 3 then 91 else 0), \"{key}\"))"
     let! instrs = instrsFor code
     let! (result, fellBack) =
-      withStoreVersion (fun () ->
-        delta (fallbacks state) (fun () ->
-          task {
-            let running = runInstrs state true instrs
-            // Three reads here, then one from a later chunk.
-            let deadline = System.DateTime.UtcNow.AddSeconds 30.0
-            let mutable seen = 0
-            while seen < 4 && System.DateTime.UtcNow < deadline do
-              seen <- seen + List.length (Trace.take ())
-              do! Task.Delay 5
-            LibDB.Config.set key "new"
-            TestUtils.LibTest.Gates.release 91L
-            return! running
-          }))
+      delta (fallbacks state) (fun () ->
+        task {
+          let running = runInstrs state true instrs
+          // Three reads here, then one from a later chunk.
+          let deadline = System.DateTime.UtcNow.AddSeconds 30.0
+          let mutable seen = 0
+          while seen < 4 && System.DateTime.UtcNow < deadline do
+            seen <- seen + List.length (Trace.take ())
+            do! Task.Delay 5
+          LibDB.Config.set key "new"
+          TestUtils.LibTest.Gates.release 91L
+          return! running
+        })
     Trace.take () |> ignore<List<string>>
     LibDB.Config.unset key
     let values =
@@ -1303,7 +1294,7 @@ let private commitWhileChunksRead =
 let private storeReadsRecordedAsSerial =
   testTask
     "a recorded run whose chunks read the store logs the reads a serial run logs" {
-    let (state : RT.ExecutionState) = executionStateFor pmPT false
+    let (state : RT.ExecutionState) = withStoreVersion (executionStateFor pmPT false)
     LibDB.Config.set "test.spread.logged" "a"
     let! instrs =
       instrsFor
@@ -1322,9 +1313,8 @@ let private storeReadsRecordedAsSerial =
               RT.DUnit
           let traced = { state with tracing = tracer.executionTracing }
           let! ((result, moved), fellBack) =
-            withStoreVersion (fun () ->
-              delta (fallbacks state) (fun () ->
-                delta (spreads state) (fun () -> runInstrs traced spread instrs)))
+            delta (fallbacks state) (fun () ->
+              delta (spreads state) (fun () -> runInstrs traced spread instrs))
           tracer.storeTraceResults traced
           let calls =
             Sql.query

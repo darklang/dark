@@ -419,11 +419,12 @@ type LoopDriver =
   { scheduler : LibExecution.Scheduler.Scheduler; state : RT.ExecutionState }
 
 let loopDriver (state : RT.ExecutionState) : LoopDriver =
-  LibExecution.HostEvents.sources.storeVersion <-
-    Some LibDB.Sqlite.DataVersion.current
   { scheduler =
       LibExecution.Scheduler.Scheduler(LibExecution.Scheduler.defaultQuantum)
-    state = state }
+    state =
+      { state with
+          host =
+            { state.host with storeVersion = Some LibDB.Sqlite.DataVersion.current } } }
 
 /// Run the package fn at dotted <param name> as a process on the driver's scheduler.
 let stepOn (d : LoopDriver) (name : string) (args : List<RT.Dval>) : Task<RT.Dval> =
