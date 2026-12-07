@@ -204,10 +204,17 @@ module RuntimeError =
     | _ -> ""
 
 
-  /// <fn displayHint> for a value that went where a String was expected, and nothing otherwise.
-  let stringExpectedHint(expected: ValueType, actual: ValueType): String =
-    match expected with
-    | Known(KTString) -> displayHint(actual)
+  /// <fn displayHint> for a value that went where a String was expected, and how to write a Char
+  /// for a one-character String that went where a Char was expected: `"0"` is `'0'`.
+  let stringExpectedHint(
+    expected: ValueType,
+    actual: ValueType,
+    actualValue: LanguageTools.RuntimeTypes.Dval)
+    : String =
+    match expected, actualValue with
+    | Known(KTString), _ -> displayHint(actual)
+    | Known(KTChar), DString(s) when Stdlib.String.length(s) == 1 && s != "'" ->
+      $". A Char is written in single quotes: `'{s}'`."
     | _ -> ""
 
 
@@ -596,7 +603,7 @@ module RuntimeError =
           ES.ValueType(actualType)
           ES.String(" (")
           ES.FullValue(actualValue)
-          ES.String(")" + stringExpectedHint(expectedType, actualType)) ]
+          ES.String(")" + stringExpectedHint(expectedType, actualType, actualValue)) ]
       | FnResultNotExpectedType(fnName, declaredType, expectedType, actualType, actualValue) ->
         [ ES.FunctionName(fnName)
           ES.String("'s return value expects ")
@@ -605,7 +612,7 @@ module RuntimeError =
           ES.ValueType(actualType)
           ES.String(" (")
           ES.FullValue(actualValue)
-          ES.String(")" + stringExpectedHint(expectedType, actualType)) ]
+          ES.String(")" + stringExpectedHint(expectedType, actualType, actualValue)) ]
       | LambdaResultNotExpectedType(fnName, paramIndex, paramName, declaredType, expectedType, actualType, actualValue) ->
         [ ES.FunctionName(fnName)
           ES.String("'s ")

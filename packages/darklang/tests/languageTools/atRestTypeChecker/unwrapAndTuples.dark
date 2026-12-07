@@ -111,6 +111,13 @@ module PostfixUnwrap =
       [ "TypeMismatch: In the function's return value: expected String, got Int64 (wrap it in `Stdlib.display`)" ])
 
 
+  // A String handed where a Char is expected says how to write a Char.
+  test stringWhereCharExpectedNamesCharSyntax =
+    issues("let f(s: String): Char = s", "f")
+    |> Stdlib.Test.equal(
+      [ "TypeMismatch: In the function's return value: expected Char, got String (a Char is written in single quotes, as `'a'`)" ])
+
+
   // An operator given an Int64 and a Float64 says both sides must match and how to convert.
   test mixedNumbersNameTheOperatorAndTheConversion =
     Stdlib.Test.all(

@@ -19,6 +19,16 @@ test didYouMeanPicksTheNearest =
       Cli.Accepts.didYouMean("x", [ "q" ]) |> Stdlib.Test.equal("") ])
 
 
+// Only run and eval take `--allow`; elsewhere the refusal says how to grant access, not `--allow-host`.
+test allowElsewhereSaysHowToGrant =
+  refusal(
+    "serve",
+    Cli.Accepts.between(1, 1, [ "--allow-host" ]),
+    [ "--allow", "x", "R.router" ])
+  |> Stdlib.Test.equal(
+    "`dark serve` does not take `--allow`. It runs under your permissions; `dark permissions allow <rule>` adds one.")
+
+
 // `findCommand` takes the first command a name or alias matches, so there must be only one.
 test commandNamesAreUnique =
   let words =
