@@ -3,14 +3,10 @@
 /// earlier evals run again after a save, and whether the work is done.
 module Darklang.Cli.Agent.Store
 
-/// Run <param f> standing on the session's branch: names resolve on the process's branch.
+/// Run <param f> on the session's branch, so names resolve as that branch sees them.
 let onBranch(ctx: Tools.Context, f: AppState -> 'a): 'a =
-  let stored = SCM.PackageOps.currentBranch()
   let app = Sessions.enter(ctx.app, ctx.session)
-  let _ = SCM.PackageOps.selectBranch(app.currentBranchId)
-  let result = f(app)
-  let _ = SCM.PackageOps.selectBranch(stored)
-  result
+  SCM.PackageOps.onBranch(app.currentBranchId, fun () -> f(app))
 
 
 val listCap = 40

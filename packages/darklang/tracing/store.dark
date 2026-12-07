@@ -31,11 +31,6 @@ let setRecording(on: Bool): Unit =
   ()
 
 
-/// Record this process's runs, leaving the stored setting alone.
-let recordThisProcess(): Unit =
-  Builtin.tracesApplyRecording(true)
-
-
 /// What <param q> asks of the trace store. The one way Dark reads it.
 let query(q: TraceQuery): TraceAnswer =
   Builtin.tracesQuery(q)
