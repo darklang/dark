@@ -74,12 +74,7 @@ let private scriptOrEvalInputPersistence =
       task {
         let args = [ "a b"; ""; "--help"; "é"; "a\"b\\c" ]
         let script =
-          Traces.RunScript(
-            "a path/脚本.dark",
-            "args",
-            args,
-            { allowHarmful = true; sandbox = true }
-          )
+          Traces.RunScript("a path/脚本.dark", "args", args, { allowHarmful = true })
         for input in [ Traces.EvalExpression("1 + 2", true); script ] do
           let id = storeInvocation (Some input)
           let read = Traces.getCliInput id
@@ -103,8 +98,7 @@ let private scriptOrEvalInputPersistence =
             "filename", Sql.dbnull
             "args", Sql.dbnull
             "allow_harmful", Sql.dbnull
-            "sandbox", Sql.dbnull
-            "sandbox", Sql.int 2 ] do
+            "allow_harmful", Sql.int 2 ] do
           Expect.throws
             (fun () -> setColumn id column bad)
             $"the store refuses a missing or malformed {column}"
@@ -252,7 +246,7 @@ let private rerunIsIndependentOfResult =
             "deleted.dark",
             "if args == [\"saved input\", \"--trace\"] then 7 else 1",
             [ "saved input"; "--trace" ],
-            { Traces.ScriptOptions.defaults with sandbox = true }
+            Traces.ScriptOptions.defaults
           )
         let cases =
           [ Traces.EvalExpression("42", false), 0L, "42"; typedScript, 7L, "" ]

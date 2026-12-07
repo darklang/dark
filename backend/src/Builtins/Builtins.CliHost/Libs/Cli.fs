@@ -1625,15 +1625,9 @@ let private createGuestState
   (input : LibDB.Traces.ScriptOrEvalInput)
   : RT.ExecutionState =
   let options = ScriptOrEvalInput.options input
-  let policy =
-    if options.sandbox then
-      LibExecution.Permissions.Policy.denyAll
-    else
-      LibExecution.Permissions.Policy.allowAll
   let guest =
     PolicyStore.guestState
       parentState.accountID
-      policy
       (ownFns mod')
       { parentState with allowHarmful = options.allowHarmful }
   if parentState.canManagePolicies then
@@ -1787,7 +1781,6 @@ let private runScript
   (code : string)
   (scriptArgs : List<Dval>)
   (allowHarmful : bool)
-  (sandbox : bool)
   (runGrantsValue : Dval)
   (askValue : Dval)
   (traceIDValue : Dval)
@@ -1849,7 +1842,7 @@ let private runScript
               filename,
               code,
               List.map D.string scriptArgs,
-              { allowHarmful = allowHarmful; sandbox = sandbox }
+              { allowHarmful = allowHarmful }
             )
           let! parsedScript =
             prepareGuest
@@ -2100,10 +2093,6 @@ let fns () : List<BuiltInFn> =
             TBool
             "Opt out of Harmful-deprecation halting (see docs/deprecation)"
           Param.make
-            "sandbox"
-            TBool
-            "Run the script body under a deny-all run restriction"
-          Param.make
             "runGrants"
             (TCustomType(NR.ok (PolicyDT.Policy.typeName ()), []))
             "Access approved by the user for this run only"
@@ -2141,7 +2130,6 @@ let fns () : List<BuiltInFn> =
              DString code
              DList(_vtTODO, Items(scriptArgs))
              DBool allowHarmful
-             DBool sandbox
              runGrantsValue
              askValue
              traceID
@@ -2157,7 +2145,6 @@ let fns () : List<BuiltInFn> =
             code
             scriptArgs
             allowHarmful
-            sandbox
             runGrantsValue
             askValue
             traceID

@@ -252,18 +252,6 @@ fails, and says what to grant.
 
 No grant, at a terminal or with `--allow`, overrides an explicit deny rule.
 
-### Run a script without permissions
-
-`--sandbox` denies all access for one run, even printing to stdout. Use it to
-check that code runs without needing any access:
-
-```bash
-dark run --sandbox report.dark
-```
-
-It does not isolate the script from the operating system. `dark help
-run-script` lists every permission option.
-
 ## Create a reusable command
 
 `dark alias add` puts a package function or a `.dark` file on your `PATH` as a

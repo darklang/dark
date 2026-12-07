@@ -153,8 +153,7 @@ saving, the approval is refused and you review again.
 
 `run --allow 'file read /reports' report.dark` grants access for that run only.
 Grants are not saved in traces, so `traces resume` and `traces fork` check
-permissions again. `--sandbox` adds a deny-all run restriction; it is not an OS
-sandbox. There is no warning-only mode.
+permissions again. There is no warning-only mode.
 
 ### Approved code calling other code
 
@@ -420,8 +419,6 @@ also fails the test.
 - This is runtime authorization, not OS isolation. External programs and Native
   operations have the OS access of the user running Dark, and Dark does not
   contain a compromised interpreter or limit resource use.
-- `--sandbox` blocks permission-checked operations, but does not isolate
-  external programs or Native operations.
 - An agent with an unrestricted shell can change Dark's settings just as you can.
 - Reading permission settings needs Native access.
 - Code allowed to read a private file and to contact a website can send the

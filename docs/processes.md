@@ -817,8 +817,7 @@ from the row when Dark asks for it (`Trace.scriptOrEvalInput`).
 `Tracing.Format.inputText` formats it for display.
 
 A trace with no invocation, or one whose arguments do not decode, is refused for
-replay rather than filled in with defaults: guessing could change the input or
-drop a sandbox. That includes traces recorded before the table existed. The
+replay rather than filled in with defaults: guessing could change the input. That includes traces recorded before the table existed. The
 table's CHECKs refuse an incomplete row when it is written.
 Host permission grants are never saved as part of the invocation; current policy
 is checked again.

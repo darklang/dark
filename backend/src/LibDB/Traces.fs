@@ -24,10 +24,10 @@ module AT = LibExecution.AnalysisTypes
 module BinarySer = LibSerialization.Binary.Serialization
 
 /// Saved script options. Permission grants are not saved here.
-type ScriptOptions = { allowHarmful : bool; sandbox : bool }
+type ScriptOptions = { allowHarmful : bool }
 
 module ScriptOptions =
-  let defaults = { allowHarmful = false; sandbox = false }
+  let defaults = { allowHarmful = false }
 
   let typeName () =
     RT.FQTypeName.fqPackage (LibExecution.PackageRefs.Type.Tracing.scriptOptions ())
@@ -38,9 +38,7 @@ module ScriptOptions =
       tn,
       tn,
       [],
-      RT.RecordFields.ofList
-        [ "allowHarmful", RT.DBool options.allowHarmful
-          "sandbox", RT.DBool options.sandbox ]
+      RT.RecordFields.ofList [ "allowHarmful", RT.DBool options.allowHarmful ]
     )
 
 /// Saved input for eval or a script.
@@ -66,8 +64,7 @@ module ScriptOrEvalInput =
 
   let options (input : ScriptOrEvalInput) : ScriptOptions =
     match input with
-    | EvalExpression(_, allowHarmful) ->
-      { ScriptOptions.defaults with allowHarmful = allowHarmful }
+    | EvalExpression(_, allowHarmful) -> { allowHarmful = allowHarmful }
     | RunScript(_, _, _, options) -> options
 
   let toDT (input : ScriptOrEvalInput) : RT.Dval =
@@ -118,7 +115,7 @@ module ScriptOrEvalInput =
 
   /// Prefix invocation columns with `cli_` to avoid name clashes in joins.
   let selectColumns =
-    [ "kind"; "source"; "filename"; "args"; "allow_harmful"; "sandbox" ]
+    [ "kind"; "source"; "filename"; "args"; "allow_harmful" ]
     |> List.map (fun c -> $"cli.{c} AS cli_{c}")
     |> String.concat ", "
 
@@ -129,25 +126,21 @@ module ScriptOrEvalInput =
   /// SQL and parameters for saving a CLI invocation.
   let insertStatement (traceId : System.Guid) (input : ScriptOrEvalInput) =
     let flag (b : bool) = Sql.int (if b then 1 else 0)
-    let kind, filename, args, sandbox =
+    let kind, filename, args =
       match input with
-      | EvalExpression _ -> "eval", Sql.dbnull, Sql.dbnull, Sql.dbnull
-      | RunScript(filename, _, args, options) ->
-        "script",
-        Sql.string filename,
-        Sql.bytes (encodeArgs args),
-        flag options.sandbox
+      | EvalExpression _ -> "eval", Sql.dbnull, Sql.dbnull
+      | RunScript(filename, _, args, _) ->
+        "script", Sql.string filename, Sql.bytes (encodeArgs args)
     "INSERT INTO trace_cli_invocations
-      (trace_id, kind, source, filename, args, allow_harmful, sandbox)
+      (trace_id, kind, source, filename, args, allow_harmful)
      VALUES
-      (@traceId, @kind, @source, @filename, @args, @allowHarmful, @sandbox)",
+      (@traceId, @kind, @source, @filename, @args, @allowHarmful)",
     [ [ "traceId", Sql.uuid traceId
         "kind", Sql.string kind
         "source", Sql.string (source input)
         "filename", filename
         "args", args
-        "allowHarmful", flag (options input).allowHarmful
-        "sandbox", sandbox ] ]
+        "allowHarmful", flag (options input).allowHarmful ] ]
 
   /// Read saved CLI input, or None if any required field is missing or invalid.
   let fromColumns (read : RowReader) : Option<ScriptOrEvalInput> =
@@ -165,18 +158,10 @@ module ScriptOrEvalInput =
         match
           read.stringOrNone "cli_filename",
           read.bytesOrNone "cli_args" |> Option.bind decodeArgs,
-          flag "cli_allow_harmful",
-          flag "cli_sandbox"
+          flag "cli_allow_harmful"
         with
-        | Some filename, Some args, Some allowHarmful, Some sandbox ->
-          Some(
-            RunScript(
-              filename,
-              source,
-              args,
-              { allowHarmful = allowHarmful; sandbox = sandbox }
-            )
-          )
+        | Some filename, Some args, Some allowHarmful ->
+          Some(RunScript(filename, source, args, { allowHarmful = allowHarmful }))
         | _ -> None
       | _ -> None
     with _ ->
@@ -546,8 +531,8 @@ let fork (id : System.Guid) (at : Option<int64>) : Result<System.Guid, string> =
               "cutoff", Sql.int64 cutoff
               "stamp", Sql.string (now ()) ] ]
           "INSERT INTO trace_cli_invocations
-            (trace_id, kind, source, filename, args, allow_harmful, sandbox)
-           SELECT @child, kind, source, filename, args, allow_harmful, sandbox
+            (trace_id, kind, source, filename, args, allow_harmful)
+           SELECT @child, kind, source, filename, args, allow_harmful
            FROM trace_cli_invocations WHERE trace_id = @parent",
           [ [ "child", Sql.uuid childId; "parent", Sql.uuid id ] ]
           "INSERT INTO trace_fn_calls

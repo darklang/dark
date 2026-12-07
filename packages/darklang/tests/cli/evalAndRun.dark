@@ -139,9 +139,9 @@ test scriptArgumentsAndExitCodes = Instance.withInstance(fun i ->
 
       (
         "runner options before path and script flags after it",
-        "if args == [\"--sandbox\", \"--warn-permissions\", \"--allow-harmful\", \"--help\", \"-h\", \"--branch\", \"--trace\", \"--no-trace\", \"--\"] then 0 else 1",
-        [ "--sandbox", "--branch", "main", "--trace" ],
-        [ "--sandbox"
+        "if args == [\"--stats\", \"--warn-permissions\", \"--allow-harmful\", \"--help\", \"-h\", \"--branch\", \"--trace\", \"--no-trace\", \"--\"] then 0 else 1",
+        [ "--allow-harmful", "--branch", "main", "--trace" ],
+        [ "--stats"
           "--warn-permissions"
           "--allow-harmful"
           "--help"
@@ -156,7 +156,7 @@ test scriptArgumentsAndExitCodes = Instance.withInstance(fun i ->
       (
         "global and runner options before path",
         "if args == [\"--no-trace\"] then 0 else 1",
-        [ "--sandbox", "--branch=main", "--trace" ],
+        [ "--allow-harmful", "--branch=main", "--trace" ],
         [ "--no-trace" ],
         0,
         "")
@@ -220,7 +220,7 @@ test scriptArgumentsAndExitCodes = Instance.withInstance(fun i ->
     Stdlib.Cli.File.writeText(path, "Stdlib.printLine(\"SHOULD_NOT_RUN\")\n9")
 
   let help =
-    [ [ "--sandbox", "-h" ], [ "--branch", "main", "--help" ] ]
+    [ [ "--stats", "-h" ], [ "--branch", "main", "--help" ] ]
     |> Stdlib.List.map(fun options ->
       let (code, out) =
         Instance.ran(i, Stdlib.List.flatten([ [ "run" ], options, [ path ] ]))
@@ -255,8 +255,8 @@ test splitArgumentsLikeTheHost =
 
       split([ "s.dark" ]) |> Stdlib.Test.equal(([], [ "s.dark" ]))
 
-      split([ "--sandbox", "s.dark", "--x", "y" ])
-      |> Stdlib.Test.equal(([ "--sandbox" ], [ "s.dark", "--x", "y" ]))
+      split([ "--stats", "s.dark", "--x", "y" ])
+      |> Stdlib.Test.equal(([ "--stats" ], [ "s.dark", "--x", "y" ]))
 
       split([ "--branch", "main", "s.dark" ])
       |> Stdlib.Test.equal(([ "--branch", "main" ], [ "s.dark" ]))
@@ -269,8 +269,8 @@ test splitArgumentsLikeTheHost =
       split([ "--branch=main", "s.dark" ])
       |> Stdlib.Test.equal(([ "--branch=main" ], [ "s.dark" ]))
 
-      split([ "-v", "--", "--sandbox" ])
-      |> Stdlib.Test.equal(([ "-v", "--" ], [ "--sandbox" ]))
+      split([ "-v", "--", "--stats" ])
+      |> Stdlib.Test.equal(([ "-v", "--" ], [ "--stats" ]))
 
       // a lone `-` is the script, read from stdin
       split([ "-", "x" ]) |> Stdlib.Test.equal(([], [ "-", "x" ]))

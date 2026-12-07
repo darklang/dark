@@ -395,7 +395,6 @@ let guestCannotGrantRunAccess =
          RT.DString "()"
          LibExecution.Dval.list RT.KTString []
          RT.DBool false
-         RT.DBool false
          LibExecution.PermissionsToDarkTypes.Policy.toDT P.Policy.allowAll
          LibExecution.Dval.optionNone RT.KTUnit
          LibExecution.Dval.optionNone RT.KTUuid
@@ -480,12 +479,7 @@ let guestStatesCannotManagePolicies =
     let root =
       RT.Hash "0000000000000000000000000000000000000000000000000000000000000000"
     let states =
-      [ "guestState",
-        LibDB.PolicyStore.guestState
-          None
-          LibExecution.Permissions.Policy.allowAll
-          []
-          trusted
+      [ "guestState", LibDB.PolicyStore.guestState None [] trusted
         "testState", LibDB.PolicyStore.testState None trusted
         "rootState with a root",
         LibDB.PolicyStore.rootState trusted trusted.access [ root ] ]

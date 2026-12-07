@@ -467,11 +467,9 @@ let rememberReviewed
 // ── guest execution ───────────────────────────────────────────────────────────
 
 /// Build a guest invocation from instance defaults and named approvals.
-/// Explicit denies and the run policy bound every grant. Guest code cannot
-/// administer policy.
+/// Explicit denies bound every grant. Guest code cannot administer policy.
 let guestState
   (accountID : Option<Guid>)
-  (runPolicy : P.Policy)
   (ownFns : List<RT.Hash>)
   (state : RT.ExecutionState)
   : RT.ExecutionState =
@@ -504,7 +502,6 @@ let guestState
       permissionAccess = fun access -> access
       requestPermission = None }
   |> Execution.setInstancePolicy snapshot.instance
-  |> Execution.restrictRun runPolicy
 
 /// Test runs have an allow-all instance boundary without changing the saved
 /// installation policy. Restrictions captured by a caller still apply.
@@ -512,8 +509,7 @@ let testState
   (accountID : Option<Guid>)
   (state : RT.ExecutionState)
   : RT.ExecutionState =
-  guestState accountID P.Policy.allowAll [] state
-  |> Execution.setInstancePolicy P.Policy.allowAll
+  guestState accountID [] state |> Execution.setInstancePolicy P.Policy.allowAll
 
 /// Disposable test workers and any CLI children they start use the same test
 /// instance policy. Only this serialized copy is widened; never write it back.
@@ -538,5 +534,5 @@ let rootState
   match roots with
   | [] -> state
   | _ ->
-    let guest = guestState state.accountID P.Policy.allowAll [] state
+    let guest = guestState state.accountID [] state
     { guest with access = guest.access |> P.Access.constrainBy invokerAccess }

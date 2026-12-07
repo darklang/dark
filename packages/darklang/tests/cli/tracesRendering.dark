@@ -42,7 +42,7 @@ module Input =
 
   test savedSourceTakesPrecedence =
     let recorded = trace(LanguageTools.RuntimeTypes.Dval.DString("old"))
-    let options = Tracing.ScriptOptions { allowHarmful = false, sandbox = true }
+    let options = Tracing.ScriptOptions { allowHarmful = false }
     Stdlib.Test.all(
       [ { recorded with
             scriptOrEvalInput =
