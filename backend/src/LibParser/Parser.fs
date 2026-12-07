@@ -2957,39 +2957,52 @@ and parsePrimary (state : ParserState) (i : int) : WT.Expr * int =
     // `fun(acc, x) -> …` takes two, and a tuple parameter is `fun((a, b)) -> …`.
     // `fun () -> …` takes the unit value.
     let kwFun = rng state i
-    let (patsRev, k) =
+    let (patsRev, colonsRev, k) =
       match tok state (i + 1) with
       | TLParen when tok state (i + 2) <> TRParen ->
         let openP = rng state (i + 1)
-        let (patsRev, m) = parseLambdaParamList state [] (i + 2)
+        let (patsRev, colonsRev, m) = parseLambdaParamList state [] [] (i + 2)
         if tok state m = TRParen then
-          (patsRev, m + 1)
+          (patsRev, colonsRev, m + 1)
         else
           errUnclosed state m ")" "(" openP
-          (patsRev, m)
+          (patsRev, colonsRev, m)
       | TIdent _
       | TUnderscore
       | TLParen ->
         let (p, k2) = parseLetPattern state (i + 1)
-        ([ p ], k2)
+        let (colonsRev, k2) = skipParamType state false [] k2
+        ([ p ], colonsRev, k2)
       | _ when keywordHint state (i + 1) <> "" ->
         let (p, k2) = parseLetPattern state (i + 1)
-        ([ p ], k2)
-      | _ -> ([], i + 1)
+        ([ p ], [], k2)
+      | _ -> ([], [], i + 1)
     // `fun a b -> …` is not Dark. The parameters are still parsed, so recovery
     // sees the shape the author meant; the diagnostic is what makes it an error.
     let firstExtra = k
-    let (patsRev, k) = parseSpacedLambdaParams state patsRev k
+    let (patsRev, colonsRev, k) = parseSpacedLambdaParams state patsRev colonsRev k
     let patCount = List.length patsRev
-    if k > firstExtra then
-      let shown =
-        placeholders patCount
-        |> List.mapi (fun i p ->
-          match List.tryItem i (List.rev patsRev) with
-          | Some(WT.LPVariable(_, name)) -> name
-          | Some(WT.LPWildcard _) -> "_"
-          | _ -> p)
-      let commaList = String.concat ", " shown
+    let spaced = k > firstExtra
+    let shown =
+      placeholders patCount
+      |> List.mapi (fun i p ->
+        match List.tryItem i (List.rev patsRev) with
+        | Some(WT.LPVariable(_, name)) -> name
+        | Some(WT.LPWildcard _) -> "_"
+        | _ -> p)
+    let commaList = String.concat ", " shown
+    let head = if patCount = 1 then $"fun {commaList} ->" else $"fun({commaList}) ->"
+    // one diagnostic per lambda: the head to write covers every annotation and the spacing
+    match List.rev colonsRev with
+    | firstColon :: _ ->
+      errFull
+        state
+        DiagnosticCode.unexpected
+        firstColon
+        "a lambda's parameters take no type annotation"
+        []
+        (Some $"write `{head}`")
+    | [] when spaced ->
       let spaceList = String.concat " " shown
       errFull
         state
@@ -2999,6 +3012,7 @@ and parsePrimary (state : ParserState) (i : int) : WT.Expr * int =
         []
         (Some
           $"write `fun({commaList}) ->` rather than `fun {spaceList} ->`; a tuple parameter is `fun((a, b)) ->`")
+    | [] -> ()
     if patCount = 0 then errExpectedName state k "at least one lambda parameter"
     let (arrow, m) =
       if tok state k = TArrow then
@@ -3127,54 +3141,72 @@ and parseParen (state : ParserState) (i : int) : WT.Expr * int =
           errUnclosed state m ")" "(" openP
           (folded, m))
 
-// The parameters in a lambda's parentheses from `m`, last first.
+// The parameters in a lambda's parentheses from `m`, last first, with the `:` of each
+// type annotation (an error, reported by the caller).
 and private parseLambdaParamList
   (state : ParserState)
   (patsRev : List<WT.LetPattern>)
+  (colonsRev : List<int>)
   (m : int)
-  : List<WT.LetPattern> * int =
+  : List<WT.LetPattern> * List<int> * int =
   if tok state m = TRParen || tok state m = TEOF then
-    (patsRev, m)
+    (patsRev, colonsRev, m)
   else
     let (p, m2) = parseLetPattern state m
-    // `fun (u: Unit) ->`: say it once and read past the type, so the rest of the lambda
-    // does not turn into a run of follow-on errors
-    let m2 =
-      if tok state m2 = TColon then
-        err
-          state
-          DiagnosticCode.unexpected
-          m2
-          "a lambda's parameters take no type annotation; write `fun u ->`"
-        let (_, afterType) = parseTypeRef state (m2 + 1)
-        afterType
-      else
-        m2
+    let (colonsRev, m2) = skipParamType state true colonsRev m2
     let patsRev = p :: patsRev
     if tok state m2 = TComma then
-      parseLambdaParamList state patsRev (m2 + 1)
+      parseLambdaParamList state patsRev colonsRev (m2 + 1)
     elif m2 > m then
       if tok state m2 <> TRParen then
         errExpected state m2 "',' or ')' in the lambda's parameters"
-        (patsRev, m2)
+        (patsRev, colonsRev, m2)
       else
-        parseLambdaParamList state patsRev m2
+        parseLambdaParamList state patsRev colonsRev m2
     else
-      (patsRev, m)
+      (patsRev, colonsRev, m)
 
-// Space-separated lambda parameters from `k` (`fun a b ->`, an error), prepended to `patsRev`.
+// `x: Int64` in a lambda's parameters: read past the type, so the rest of the lambda does
+// not turn into a run of follow-on errors, and keep where the `:` was. Outside parentheses
+// (`fun x: Int64 -> …`) the type stops before the lambda's `->`.
+and private skipParamType
+  (state : ParserState)
+  (inParens : bool)
+  (colonsRev : List<int>)
+  (m : int)
+  : List<int> * int =
+  if tok state m = TColon then
+    let (_, afterType) =
+      if inParens then parseTypeRef state (m + 1) else parseAtomType state (m + 1)
+    (m :: colonsRev, afterType)
+  else
+    (colonsRev, m)
+
+// Space-separated lambda parameters from `k` (`fun a b ->`, an error), prepended to `patsRev`,
+// with the `:` of each annotated one (`fun (a: Int64) (b: Int64) ->`).
 and private parseSpacedLambdaParams
   (state : ParserState)
   (patsRev : List<WT.LetPattern>)
+  (colonsRev : List<int>)
   (k : int)
-  : List<WT.LetPattern> * int =
+  : List<WT.LetPattern> * List<int> * int =
   match tok state k with
+  | TLParen when tok state (k + 2) = TColon ->
+    let (p, k2) = parseLetPattern state (k + 1)
+    let (colonsRev, k3) = skipParamType state true colonsRev k2
+    let k4 = if tok state k3 = TRParen then k3 + 1 else k3
+    parseSpacedLambdaParams state (p :: patsRev) colonsRev k4
   | TIdent _
   | TUnderscore
   | TLParen ->
     let (p, k2) = parseLetPattern state k
-    parseSpacedLambdaParams state (p :: patsRev) (if k2 = k then k + 1 else k2)
-  | _ -> (patsRev, k)
+    let (colonsRev, k2) = skipParamType state false colonsRev k2
+    parseSpacedLambdaParams
+      state
+      (p :: patsRev)
+      colonsRev
+      (if k2 = k then k + 1 else k2)
+  | _ -> (patsRev, colonsRev, k)
 
 // A parenthesized tuple's elements after its second, from `m`, each with the `,` before it,
 // last first.

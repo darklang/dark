@@ -630,8 +630,15 @@ test messagesSayWhatToWrite =
 
       golden(
         "Stdlib.List.map([ 1 ], fun (x: Int64, y: List<Int64>) -> x)",
-        [ "a lambda's parameters take no type annotation; write `fun u ->`"
-          "a lambda's parameters take no type annotation; write `fun u ->`" ])
+        [ "a lambda's parameters take no type annotation" ])
+
+      golden(
+        "Stdlib.List.fold([ 1 ], 0, fun (acc: Int64) (x: Int64) -> acc + x)",
+        [ "a lambda's parameters take no type annotation" ])
+
+      golden(
+        "Stdlib.List.map([ 1 ], fun x: Int64 -> x + 1)",
+        [ "a lambda's parameters take no type annotation" ])
 
       golden(
         "Dict { \"a\" = 1, \"b\" = Point { x = 1 } }",
