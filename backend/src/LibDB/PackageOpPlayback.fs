@@ -488,10 +488,12 @@ let private liveInLayer
     pLoc cmd location
     layerParams cmd layer)
 
-/// Write a row into <param layer> at <param location>: it becomes the layer's live row there.
-/// <param itemHash> "" for a removal.
+/// Write a row into <param layer> at <param location>: the layer's live row there, or, when
+/// <param live> is false, one that lost to a newer row and is kept for when that one leaves the
+/// layer (a commit, a discard). <param itemHash> "" for a removal.
 let private writeName
   (ctx : Ctx)
+  (live : bool)
   (layer : Layers.Layer)
   (location : PT.PackageLocation)
   (itemHash : string)
@@ -501,14 +503,16 @@ let private writeName
   (opId : System.Guid)
   (previous : Option<string>)
   : unit =
-  Layers.supersede ctx Layers.locations layer (fun cmd -> pLoc cmd location)
+  if live then
+    Layers.supersede ctx Layers.locations layer (fun cmd -> pLoc cmd location)
   exec ctx """
       INSERT INTO locations
         (branch_id, draft, owner, modules, name, item_hash, item_type, origin_ts, source, op_id,
-         previous)
+         previous, live)
       VALUES ($branch, $draft, $owner, $modules, $name, $item_hash, $item_type, $origin_ts, $source,
-              $op_id, $previous)
+              $op_id, $previous, $live)
       """ (fun cmd ->
+    p cmd "$live" (if live then 1L else 0L)
     layerParams cmd layer
     pLoc cmd location
     p cmd "$item_hash" itemHash
@@ -542,19 +546,25 @@ let private applySetName
     | _ -> None
 
   let current = liveInLayer ctx layer location
-  let isStale =
+  // An older binding than the live one arrived late (from a merge or another store): kept, not
+  // live. Same content again keeps the earliest stamp, so the binding's stamp does not depend on
+  // the order its ops arrived in.
+  let live =
     match current, row.ts with
-    | Some("", Some removedTs), Some t -> Lww.unbindBeatsBinding removedTs t
+    | Some("", Some removedTs), Some t ->
+      Some(not (Lww.unbindBeatsBinding removedTs t))
     | Some(curHash, Some curTs), Some t when curHash <> itemHashStr ->
-      Lww.isStale t itemHashStr curTs curHash
-    // Same content again: keep the earliest stamp, so the binding's stamp does not depend on
-    // the order its ops arrived in.
-    | Some(curHash, Some curTs), Some t when curHash = itemHashStr -> t >= curTs
-    | _ -> false
+      Some(not (Lww.isStale t itemHashStr curTs curHash))
+    | Some(curHash, Some curTs), Some t when curHash = itemHashStr ->
+      if t >= curTs then None else Some true
+    | _ -> Some true
 
-  if not isStale then
+  match live with
+  | None -> ()
+  | Some live ->
     writeName
       ctx
+      live
       layer
       location
       itemHashStr
@@ -581,18 +591,18 @@ let private applyUnbind
       not (Lww.unbindBeatsBinding t curTs)
     | _ -> false
 
-  if not isStale then
-    let kind = kindInView ctx layer.branch location
-    writeName
-      ctx
-      layer
-      location
-      ""
-      (kind |> Option.defaultValue (PT.ItemKind.Fn.toString ()))
-      row.ts
-      "op"
-      opId
-      (previous |> Option.map (fun (Hash h) -> h))
+  let kind = kindInView ctx layer.branch location
+  writeName
+    ctx
+    (not isStale)
+    layer
+    location
+    ""
+    (kind |> Option.defaultValue (PT.ItemKind.Fn.toString ()))
+    row.ts
+    "op"
+    opId
+    (previous |> Option.map (fun (Hash h) -> h))
 
 /// Record a deprecation-state change in <param layer>: the newest statement stands, by the op's own
 /// stamp, whatever order the ops arrived in. Keyed on the name and the content it held: another
@@ -628,23 +638,24 @@ let private writeDeprecationState
     | Some standing when standing <> "" -> ts < standing
     | _ -> false
 
-  if not stale then
-    Layers.supersede ctx Layers.deprecations layer bindKey
-    exec ctx """
-        INSERT INTO deprecations
-          (branch_id, draft, owner, modules, name, item_hash, item_kind, state, annotation_blob,
-           origin_ts, op_id)
-        VALUES ($branch, $draft, $owner, $modules, $name, $item_hash, $item_kind, $state, $blob,
-                $origin_ts, $op_id)
-        """ (fun cmd ->
-      layerParams cmd layer
-      bindKey cmd
-      p cmd "$state" state
-      p cmd "$origin_ts" ts
-      p cmd "$op_id" (string opId)
-      match blob with
-      | Some b -> p cmd "$blob" b
-      | None -> p cmd "$blob" System.DBNull.Value)
+  // A late older statement is kept, not live, for when the newer one leaves the layer.
+  if not stale then Layers.supersede ctx Layers.deprecations layer bindKey
+  exec ctx """
+      INSERT INTO deprecations
+        (branch_id, draft, owner, modules, name, item_hash, item_kind, state, annotation_blob,
+         origin_ts, op_id, live)
+      VALUES ($branch, $draft, $owner, $modules, $name, $item_hash, $item_kind, $state, $blob,
+              $origin_ts, $op_id, $live)
+      """ (fun cmd ->
+    layerParams cmd layer
+    bindKey cmd
+    p cmd "$state" state
+    p cmd "$origin_ts" ts
+    p cmd "$op_id" (string opId)
+    p cmd "$live" (if stale then 0L else 1L)
+    match blob with
+    | Some b -> p cmd "$blob" b
+    | None -> p cmd "$blob" System.DBNull.Value)
 
 
 // ------------------------------------------------------------------

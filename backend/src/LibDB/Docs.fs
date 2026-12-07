@@ -600,17 +600,16 @@ let applyUpdateDoc
         text
         (not stale)
 
-    if not stale then
-      Layers.supersede ctx Layers.docs layer bindKey
-      exec
-        ctx
-        "INSERT INTO location_docs
-           (branch_id, draft, owner, modules, name, kind, within, text, origin_ts, op_id)
-         VALUES ($branch, $draft, $owner, $modules, $name, $kind, $within, $text, $ts, $op_id)"
-        (fun cmd ->
-          bindKey cmd
-          p cmd "$branch" (string layer.branch)
-          p cmd "$draft" (if layer.draft then 1L else 0L)
-          p cmd "$text" text
-          p cmd "$ts" ts
-          p cmd "$op_id" (string opId))
+    // A late older statement is kept, not live, for when the newer one leaves the layer.
+    if not stale then Layers.supersede ctx Layers.docs layer bindKey
+    exec ctx "INSERT INTO location_docs
+         (branch_id, draft, owner, modules, name, kind, within, text, origin_ts, op_id, live)
+       VALUES ($branch, $draft, $owner, $modules, $name, $kind, $within, $text, $ts, $op_id,
+               $live)" (fun cmd ->
+      bindKey cmd
+      p cmd "$branch" (string layer.branch)
+      p cmd "$draft" (if layer.draft then 1L else 0L)
+      p cmd "$text" text
+      p cmd "$ts" ts
+      p cmd "$op_id" (string opId)
+      p cmd "$live" (if stale then 0L else 1L))
