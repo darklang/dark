@@ -105,19 +105,20 @@ let private scriptOrEvalInputPersistence =
         let read = Traces.getCliInput id
         Expect.equal read (Some script) "and the invocation is left whole"
 
-        // Removing the retired warning mode preserves recorded invocations.
-        Sql.query
-          "ALTER TABLE trace_cli_invocations ADD COLUMN warn_permissions INTEGER NOT NULL DEFAULT 0"
-        |> Sql.executeStatement
-        LibDB.Releases.removeTraceWarningColumn ()
-        LibDB.Releases.removeTraceWarningColumn ()
-        let afterCleanup = Traces.getCliInput id
-        Expect.equal afterCleanup (Some script) "cleanup preserves the invocation"
-        let obsoleteColumn =
+        // Removing the retired warning mode and sandbox preserves recorded invocations.
+        for column in [ "warn_permissions"; "sandbox" ] do
           Sql.query
-            "SELECT 1 FROM pragma_table_info('trace_cli_invocations') WHERE name = 'warn_permissions'"
-          |> Sql.executeExists
-        Expect.isFalse obsoleteColumn "the retired column is absent"
+            $"ALTER TABLE trace_cli_invocations ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0"
+          |> Sql.executeStatement
+          LibDB.Releases.removeOldTraceOptionColumns ()
+          LibDB.Releases.removeOldTraceOptionColumns ()
+          let afterCleanup = Traces.getCliInput id
+          Expect.equal afterCleanup (Some script) "cleanup preserves the invocation"
+          let obsoleteColumn =
+            Sql.query
+              $"SELECT 1 FROM pragma_table_info('trace_cli_invocations') WHERE name = '{column}'"
+            |> Sql.executeExists
+          Expect.isFalse obsoleteColumn $"the retired {column} column is absent"
 
         // The reader must also reject malformed argument bytes.
         for bad in
