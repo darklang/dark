@@ -22,9 +22,11 @@ rather than guess; one call checks all of them:
 
 ## Build, run, test
 
-Import related declarations in one batch rather than saving them one at a time:
+Save related declarations in one batch; test and run them in the same command.
+`import` exits 1 if anything failed to save or type-check, so `&&` stops there
+(a pipe into `tail` hides it).
 
-  import - /MyApp.Greet <<'EOF'
+  import - /MyApp.Greet <<'EOF' && test run MyApp.Greet && run MyApp.Greet.main Ada
   let greeting(name: String): String = "Hello, " + name
   let main(args: List<String>): Int64 =
     match args with
@@ -37,8 +39,7 @@ Import related declarations in one batch rather than saving them one at a time:
   module Tests =
     test hello = MyApp.Greet.greeting("Ada") |> Stdlib.Test.equal("Hello, Ada")
   EOF
-  run MyApp.Greet.main Ada    # args = ["Ada"]; stdin is piped in as usual
-  test run MyApp.Greet
+  # args = ["Ada"]; stdin is piped in as usual
 
 If an import reports errors, it still saved what it could parse. Send only the
 broken declaration again, with `edit` or `fn`, not the whole batch.
