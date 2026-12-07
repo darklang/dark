@@ -161,7 +161,18 @@ let otherLanguageNames(): List<(String * List<String> * String)> =
     ("List", [ "choose", "mapmaybe", "compactmap" ], "Stdlib.List.filterMap")
     ("List", [ "push", "pushback", "snoc" ], "Stdlib.List.append")
     ("Option", [ "getunsafe", "unwrap", "get", "value" ], "Stdlib.Option.withDefault")
-    ("Char", [ "fromint", "fromcode", "fromcharcode", "chr" ], "Stdlib.Char.fromCodepoint")
+    ("Result", [ "getunsafe", "unwrap", "get", "value" ], "Stdlib.Result.withDefault")
+    ("Option", [ "flatten" ], "Stdlib.Option.join")
+    ("Result", [ "flatten" ], "Stdlib.Result.join")
+    ("Option", [ "orelse" ], "Stdlib.Option.or")
+    ("Result", [ "orelse" ], "Stdlib.Result.or")
+    ("Test", [ "failwith", "failure" ], "Stdlib.Test.fail")
+    ("Json", [ "json" ], "Stdlib.AltJson.Json")
+    (
+      "Char",
+      [ "fromint", "fromint64", "fromint32", "fromuint32", "fromcode", "fromcharcode", "chr" ],
+      "Stdlib.Char.fromCodepoint")
+
     (
       "List",
       [ "iteri"
@@ -185,8 +196,39 @@ let otherLanguageNames(): List<(String * List<String> * String)> =
     ("String", [ "substring", "substr" ], "Stdlib.String.slice") ]
 
 
-/// What to write for a name <fn otherLanguageNames> lists: `List.flatMap` is
-/// `Stdlib.List.flatten(Stdlib.List.map(xs, f))`, and `Bytes.toString` is `Stdlib.Utf8.decode`.
+/// Names with no Stdlib function behind them, and what to write instead: Dark has no
+/// exceptions, so `Stdlib.raise` is a returned `Error`.
+let noSuchFunction(): List<(String * List<String> * String)> =
+  [ ("Stdlib", [ "raise", "throw", "panic", "failwith" ], "Error(message)")
+    ("Result", [ "raise", "throw" ], "Error(message)")
+    ("Error", [ "raise", "throw" ], "Error(message)") ]
+
+
+/// The types Dark has built in, which no module holds: `Stdlib.DateTime.DateTime` is `DateTime`.
+let builtinTypeNames(): List<String> =
+  [ "Int8"
+    "UInt8"
+    "Int16"
+    "UInt16"
+    "Int32"
+    "UInt32"
+    "Int64"
+    "UInt64"
+    "Int128"
+    "UInt128"
+    "Float64"
+    "Bool"
+    "String"
+    "Char"
+    "DateTime"
+    "Uuid"
+    "Bytes"
+    "Unit" ]
+
+
+/// What to write for a name <fn otherLanguageNames> or <fn noSuchFunction> lists: `List.flatMap`
+/// is `Stdlib.List.flatten(Stdlib.List.map(xs, f))`, and `Bytes.toString` is
+/// `Stdlib.Utf8.decode`. A built-in type named after its module is the bare type.
 let guessedName(originalName: List<String>): Option<String> =
   let lastTwo =
     originalName
@@ -196,10 +238,17 @@ let guessedName(originalName: List<String>): Option<String> =
 
   match lastTwo with
   | [name, moduleName] ->
-    otherLanguageNames()
-    |> Stdlib.List.findFirst(fun((m, names, _)) ->
-      Stdlib.String.toLowercase(m) == moduleName && Stdlib.List.contains(names, name))
-    |> Stdlib.Option.map(fun((_, _, instead)) -> instead)
+    let builtinType =
+      builtinTypeNames()
+      |> Stdlib.List.findFirst(fun t -> Stdlib.String.toLowercase(t) == name && name == moduleName)
+
+    match builtinType with
+    | Some(t) -> Some(t)
+    | None ->
+      Stdlib.List.concat(otherLanguageNames(), noSuchFunction())
+      |> Stdlib.List.findFirst(fun((m, names, _)) ->
+        Stdlib.String.toLowercase(m) == moduleName && Stdlib.List.contains(names, name))
+      |> Stdlib.Option.map(fun((_, _, instead)) -> instead)
   | _ -> None
 
 

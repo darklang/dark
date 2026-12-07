@@ -185,6 +185,25 @@ test stdlibSuggestionFindsTheRealName =
       suggest("Stdlib.Int.maxValue")
       |> Stdlib.Test.equal(Some("Stdlib.Int64.maxValue"))
 
+      suggest("Stdlib.Result.unwrap")
+      |> Stdlib.Test.equal(Some("Stdlib.Result.withDefault"))
+
+      suggest("Stdlib.Option.flatten")
+      |> Stdlib.Test.equal(Some("Stdlib.Option.join"))
+
+      suggest("Stdlib.Char.fromInt64")
+      |> Stdlib.Test.equal(Some("Stdlib.Char.fromCodepoint"))
+
+      suggest("Stdlib.Test.failWith")
+      |> Stdlib.Test.equal(Some("Stdlib.Test.fail"))
+
+      suggest("Stdlib.Json.Json")
+      |> Stdlib.Test.equal(Some("Stdlib.AltJson.Json"))
+
+      suggest("Stdlib.DateTime.DateTime") |> Stdlib.Test.equal(Some("DateTime"))
+
+      suggest("Stdlib.raise") |> Stdlib.Test.equal(Some("Error(message)"))
+
       suggest("Stdlib.Nope.zzz") |> Stdlib.Test.equal(None) ])
 
 
