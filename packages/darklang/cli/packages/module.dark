@@ -402,24 +402,35 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
                     | _ -> None
                   | _ -> None)
 
-            savedFns
-            |> Stdlib.List.iter(fun((location, previous, now)) ->
-              let summary =
-                Effects.saveSummary(
-                  previous |> Stdlib.Option.map(LanguageTools.ProgramTypes.hashToString),
-                  LanguageTools.ProgramTypes.hashToString(now))
+            let effects =
+              savedFns
+              |> Stdlib.List.map(fun((location, previous, now)) ->
+                let summary =
+                  Effects.saveSummary(
+                    previous |> Stdlib.Option.map(LanguageTools.ProgramTypes.hashToString),
+                    LanguageTools.ProgramTypes.hashToString(now))
 
-              match updatedName, savedFns with
-              | Some(_), [_] -> Stdlib.printLine($"  effects: {summary}")
-              | _ ->
                 // named below the module just saved, which the line above names
                 let below =
                   Stdlib.List.drop(
                     Stdlib.List.prepend(location.modules, location.owner),
                     Stdlib.List.length(home))
 
-                let name = Stdlib.String.join(Stdlib.List.append(below, location.name), ".")
-                Stdlib.printLine($"  effects of {name}: {summary}"))
+                (Stdlib.String.join(Stdlib.List.append(below, location.name), "."), summary))
+
+            match updatedName, effects with
+            | Some(_), [(_, summary)] -> Stdlib.printLine($"  effects: {summary}")
+            | _ ->
+              // one line per distinct summary: a module of pure helpers is one line, not one each
+              effects
+              |> Stdlib.List.groupBy(Stdlib.Tuple2.second)
+              |> Stdlib.List.iter(fun((summary, named)) ->
+                let names =
+                  named
+                  |> Stdlib.List.map(Stdlib.Tuple2.first)
+                  |> Stdlib.String.join(", ")
+
+                Stdlib.printLine($"  effects of {names}: {summary}"))
 
             if parseFailed then
               Stderr.note("  Fix and resend only the declarations that failed to parse.")
