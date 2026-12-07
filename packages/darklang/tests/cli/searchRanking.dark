@@ -220,7 +220,14 @@ test synonyms =
 
       Cli.Packages.Search.storeText("toString") |> Stdlib.Test.equal("tostring")
 
-      Cli.Packages.Search.storeText("readFile") |> Stdlib.Test.equal("readFile")
+      Cli.Packages.Search.storeText("splitLines")
+      |> Stdlib.Test.equal("splitLines")
+
+      Cli.Packages.Search.synonymQueries("getenv")
+      |> Stdlib.Test.equal([ ("Env.get", "Env.get") ])
+
+      Cli.Packages.Search.synonymQueries("read file")
+      |> Stdlib.Test.equal([ ("Cli.File.readText", "Cli.File.readText") ])
 
       order(
         "size of string",
@@ -337,6 +344,17 @@ test plainWordsFindTheObviousFn = Instance.withInstance(fun i ->
         "Darklang.Stdlib.DateTime.toSeconds",
         "unix timestamp")
 
+      Instance.says(
+        first("environment variable"),
+        "Darklang.Stdlib.Cli.Env.get",
+        "environment variable")
+
+      Instance.says(
+        first("html escape"),
+        "Darklang.Stdlib.Html.escapeHtml",
+        "html escape")
+
+      Instance.says(first("hex"), "Darklang.Stdlib.Base16.encode", "hex")
       Instance.doesNotSay(
         Instance.said(i, [ "search", "toString" ]),
         "Darklang.Stdlib.Zero",

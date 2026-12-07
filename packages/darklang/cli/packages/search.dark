@@ -142,6 +142,10 @@ let wordSynonyms(word: String): List<String> =
   | "thread" | "parallel" | "concurrent" | "concurrency" -> [ "List.map", "Exec.spawn" ]
   | "mutex" | "lock" | "semaphore" -> [ "Cli.File.withLock" ]
   | "channel" | "channels" | "mailbox" -> [ "Exec.spawn", "Exec.await" ]
+  | "env" | "environment" | "getenv" -> [ "Env.get" ]
+  | "readfile" -> [ "Cli.File.readText" ]
+  | "writefile" -> [ "Cli.File.writeText" ]
+  | "hex" -> [ "Base16.encode", "Base16.decode" ]
   | _ -> []
 
 
@@ -185,6 +189,10 @@ let phraseSynonyms(words: List<String>): List<String> =
   | ["random", "number"] -> [ "Int64.random" ]
   | ["random", "int"] -> [ "Int64.random" ]
   | ["random", "integer"] -> [ "Int64.random" ]
+  | ["read", "file"] -> [ "Cli.File.readText" ]
+  | ["write", "file"] -> [ "Cli.File.writeText" ]
+  | ["html", "escape"] -> [ "Html.escapeHtml" ]
+  | ["escape", "html"] -> [ "Html.escapeHtml" ]
   | _ -> []
 
 
