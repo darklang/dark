@@ -125,7 +125,8 @@ let resetIfOlderShape (dbPath : string) : Option<string> =
 // ---------------------
 //
 // APPEND ONLY. A step's name is how a store remembers having run it, so renaming one re-runs it and
-// reordering changes what "already applied" means.
+// reordering changes what "already applied" means. Changing what a step does reaches no store that
+// already ran it: a new shape for an existing table is a new step.
 
 type Step = { name : string; run : unit -> unit }
 
@@ -152,10 +153,13 @@ let populateOpKinds () : unit =
       [ "UPDATE package_ops SET op_kind = @kind WHERE id = @id", updates ]
     |> ignore<List<int>>
 
-/// Remove the obsolete warning-mode column and its CHECK constraints once.
-/// SQLite requires rebuilding the table because its row constraint names the column.
-let removeTraceWarningColumn () : unit =
-  if hasColumn "trace_cli_invocations" "warn_permissions" then
+/// Rebuild `trace_cli_invocations` without the columns of removed run options (`warn_permissions`,
+/// then `sandbox`). SQLite requires rebuilding the table because its row constraint names them.
+let removeOldTraceOptionColumns () : unit =
+  if
+    hasColumn "trace_cli_invocations" "warn_permissions"
+    || hasColumn "trace_cli_invocations" "sandbox"
+  then
     Sql.executeTransactionSync
       [ """CREATE TABLE trace_cli_invocations_current (
   trace_id TEXT PRIMARY KEY,
@@ -180,7 +184,8 @@ let removeTraceWarningColumn () : unit =
     |> ignore<List<int>>
 
 let steps : List<Step> =
-  [ { name = "remove-trace-warning-mode"; run = removeTraceWarningColumn } ]
+  [ { name = "remove-trace-warning-mode"; run = removeOldTraceOptionColumns }
+    { name = "remove-trace-sandbox"; run = removeOldTraceOptionColumns } ]
 
 
 let private alreadyRun () : Set<string> =
