@@ -9,6 +9,52 @@ val page =
 How to define routes, handle requests, build responses, test handlers, and run
 an HTTP server in Dark.
 
+## At a glance
+
+A router that reads JSON, a route parameter and a header:
+
+```
+module Notes
+
+type Note = { text: String }
+
+let create(req: Stdlib.Http.Request): Stdlib.Http.Response =
+  let body = Stdlib.Utf8.decodeWithReplacement(req.body)
+  match Stdlib.Json.parse<Note>(body) with
+  | Ok(note) ->
+    Stdlib.Http.responseWithJson(201, Stdlib.Json.serialize<Note>(note))
+  | Error(_) -> Stdlib.Http.badRequest("expected {\"text\": ...}")
+
+let show(req: Stdlib.Http.Request): Stdlib.Http.Response =
+  let user =
+    Stdlib.Http.Request.header(req, "x-user")
+    |> Stdlib.Option.withDefault("anon")
+  match Stdlib.HttpServer.getPathParam(req, "/notes/:id", "id") with
+  | Some(id) -> Stdlib.Http.responseWithText(200, $"note {id} for {user}")
+  | None -> Stdlib.Http.notFound()
+
+let router(req: Stdlib.Http.Request): Stdlib.Http.Response =
+  Stdlib.HttpServer.routeRequest(
+    [ Stdlib.HttpServer.post("/notes", create)
+      Stdlib.HttpServer.get("/notes/:id", show) ],
+    req)
+```
+
+```text
+dark request Notes.router GET /notes/7 --header x-user:ada  # no server needed
+dark permissions allow http-server 127.0.0.1 9090
+dark serve Notes.router --port 9090
+```
+
+- A request has `method`, `url`, `headers` and `body` (Bytes). The path comes
+  from @Stdlib.HttpServer.getPath, and one query parameter, as an Option, from
+  @Stdlib.Http.Request.queryParam.
+- Answer with `responseWithText`, `responseWithJson` or `responseWithHtml`
+  (status, text), `badRequest(message)`, `notFound()`, or
+  `responseWithHeaders(status, headers, bytes)`, all in `Stdlib.Http`.
+- Each request runs in its own process, so nothing in memory outlives it. Keep
+  data in a file, and wrap a read-change-write in @Stdlib.Cli.File.withLock.
+
 ## Write a router
 
 A router is a function that takes a request and returns a response. This one
