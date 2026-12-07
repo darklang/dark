@@ -1625,20 +1625,14 @@ let rec withValue (vm : VMState) (dv : Dval) (k : Dval -> Dval) : Dval =
   | v -> k v
 
 
-/// Stats, the result type-check and the trace, once a builtin's body has produced a value. Runs
-/// whether or not the body had to wait.
-let private finishBuiltin
-  (exeState : ExecutionState)
+/// A builtin call's stats, once its body has produced a value: its count by name, what it
+/// allocated, and its time.
+let private countBuiltin
   (vm : VMState)
   (fn : BuiltInFn)
-  (tst : TypeSymbolTable)
-  (allArgs : Dval[])
-  (ord : int64)
-  (traceSw : int64)
   (sw : int64)
   (bodyAllocBefore : int64)
-  (result : Dval)
-  : Dval =
+  : unit =
   if vm.stats.enabled then
     let n = fn.name.name
     let mutable calls = 0L
@@ -1657,6 +1651,22 @@ let private finishBuiltin
     let elapsed = Profiler.now () - sw
     vm.stats.recordBuiltin (fn.name.name, elapsed)
 
+
+/// Stats, the result type-check and the trace, once a builtin's body has produced a value. Runs
+/// whether or not the body had to wait.
+let private finishBuiltin
+  (exeState : ExecutionState)
+  (vm : VMState)
+  (fn : BuiltInFn)
+  (tst : TypeSymbolTable)
+  (allArgs : Dval[])
+  (ord : int64)
+  (traceSw : int64)
+  (sw : int64)
+  (bodyAllocBefore : int64)
+  (result : Dval)
+  : Dval =
+  countBuiltin vm fn sw bodyAllocBefore
   let biResAlloc = allocNow vm
   match
     if TypeChecker.argFitsWithNothingToBind tst fn.returnType result then
@@ -1776,20 +1786,28 @@ module ReplayPolicy =
       | None -> ()
 
 
-/// What to do with the final result of a builtin's apply chain made at this call: record it in
-/// the trace, as `finishBuiltin` would have, since the builtin's own return handed back only a
-/// placeholder. Null when nothing records, so an untraced chain allocates nothing for it. Set on
-/// the VM (`pendingFinish`) by `invokeBuiltin`; whoever begins the chain takes it off.
+/// What to do with the final result of a builtin's apply chain made at this call: count it and
+/// record it in the trace, as `finishBuiltin` would have, since the builtin's own return handed
+/// back only a placeholder. Null when nothing counts or records, so a plain chain allocates
+/// nothing for it. Set on the VM (`pendingFinish`) by `invokeBuiltin`; whoever begins the chain
+/// takes it off.
 let private finishFor
   (exeState : ExecutionState)
+  (vm : VMState)
   (fn : BuiltInFn)
   (ord : int64)
   (traceSw : int64)
+  (sw : int64)
+  (bodyAllocBefore : int64)
   (allArgs : Dval[])
   : Dval -> unit =
   if recordsCall exeState.tracing ord then
     let args = Array.copy allArgs
-    fun dv -> traceBuiltinResult exeState fn ord traceSw args dv |> ignore<Dval>
+    fun dv ->
+      countBuiltin vm fn sw bodyAllocBefore
+      traceBuiltinResult exeState fn ord traceSw args dv |> ignore<Dval>
+  elif vm.stats.enabled then
+    fun _ -> countBuiltin vm fn sw bodyAllocBefore
   else
     Unchecked.defaultof<_>
 
@@ -2006,7 +2024,8 @@ let private invokeBuiltinAuthorized
           // has its transform to apply). The call site has moved on; the landing site, where
           // this result would have gone into the register, pushes the frame instead
           // (`landBuiltin`), and what records the chain's result waits for it on the VM.
-          vm.pendingFinish <- finishFor exeState fn ord traceSw allArgs
+          vm.pendingFinish <-
+            finishFor exeState vm fn ord traceSw sw bodyAllocBefore allArgs
           return result
         else
           return
@@ -2026,7 +2045,8 @@ let private invokeBuiltinAuthorized
     // The body asked for an apply (`requestApply`): this is its placeholder, not its result.
     // The result is checked where it is made and reaches the trace through the continuation.
     | result when requested vm ->
-      vm.pendingFinish <- finishFor exeState fn ord traceSw allArgs
+      vm.pendingFinish <-
+        finishFor exeState vm fn ord traceSw sw bodyAllocBefore allArgs
       result
     | result ->
       finishBuiltin exeState vm fn tst allArgs ord traceSw sw bodyAllocBefore result

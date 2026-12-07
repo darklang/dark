@@ -958,6 +958,143 @@ let private needsLiteralTypes (script : Utils.CliScript.PTCliScriptModule) : boo
      |> List.exists (fun e ->
        LibDB.AstTransformer.hasBareNumber e && not (arithmetic e))
 
+/// What the code could meet besides a bare number: a declaration, an expression, or a type.
+type private Reachable =
+  | Declared of PT.TypeReference
+  | Code of PT.Expr
+  | NamedType of PT.FQTypeName.Package
+
+/// Whether a number type the checker could give a bare number, other than Int64 and Float64,
+/// appears anywhere the script's code could get a type from: a suffixed number, an annotation,
+/// its own signatures and types, the signatures of the fns it calls, and every type those name.
+/// Without one, each bare number is an Int64 or a Float64 whatever its slot, and the check that
+/// would say so is most of a short script's run. Anything it can't look into counts as one.
+let private meetsOtherNumbers
+  (state : RT.ExecutionState)
+  (script : Utils.CliScript.PTCliScriptModule)
+  : bool =
+  let pm = LibDB.PackageManager.ptForBranch state.branchId
+  let types = script.types @ script.submodules.types
+  let fns = script.fns @ script.submodules.fns
+  let values = script.values @ script.submodules.values
+  let ownTypes = types |> List.map _.hash |> Set.ofList
+  let ownFns = fns |> List.map _.hash |> Set.ofList
+  let ofDefinition (d : PT.TypeDeclaration.Definition) =
+    match d with
+    | PT.TypeDeclaration.Alias t -> [ Declared t ]
+    | PT.TypeDeclaration.Record fields ->
+      fields |> NEList.toList |> List.map (fun f -> Declared f.typ)
+    | PT.TypeDeclaration.Enum cases ->
+      cases
+      |> NEList.toList
+      |> List.collect (fun c -> c.fields |> List.map (fun f -> Declared f.typ))
+  let ofSignature (fn : PT.PackageFn.PackageFn) =
+    Declared fn.returnType
+    :: (fn.parameters |> NEList.toList |> List.map (fun p -> Declared p.typ))
+  // None: something it can't look into
+  let ofTypeName (name : PT.NameResolution<PT.FQTypeName.FQTypeName>) typeArgs =
+    match name.resolved with
+    | Ok { name = PT.FQTypeName.Package h } ->
+      Some(NamedType h :: List.map Declared typeArgs)
+    | Error _ -> None
+  let ofFnName (name : PT.NameResolution<PT.FQFnName.FQFnName>) typeArgs =
+    match name.resolved with
+    | Ok { name = PT.FQFnName.Package h } when Set.contains h ownFns ->
+      Some(List.map Declared typeArgs)
+    | Ok { name = PT.FQFnName.Package h } ->
+      pm.getFn h
+      |> Option.map (fun fn -> ofSignature fn @ List.map Declared typeArgs)
+    | _ -> None
+  let ofExpr (expr : PT.Expr) : Option<List<Reachable>> =
+    let inner = PTAst.subExprs expr |> List.map Code
+    let more found = found |> Option.map (fun found -> found @ inner)
+    match expr with
+    | PT.EInt8 _
+    | PT.EUInt8 _
+    | PT.EInt16 _
+    | PT.EUInt16 _
+    | PT.EInt32 _
+    | PT.EUInt32 _
+    | PT.EUInt64 _
+    | PT.EInt128 _
+    | PT.EUInt128 _
+    | PT.EBigInt _
+    | PT.EFloat32 _ -> None
+    | PT.EValue(_, name) ->
+      match name.resolved with
+      | Ok { name = PT.FQValueName.Package h } ->
+        pm.getValue h
+        |> Option.map (fun v ->
+          match v.typ with
+          | Some t -> [ Declared t ]
+          | None -> [ Code v.body ])
+      | _ -> None
+    | PT.ELet(_, _, Some t, _, _) -> Some(Declared t :: inner)
+    | PT.EFnName(_, name, _, typeArgs) -> ofFnName name typeArgs |> more
+    | PT.EApply(_, _, typeArgs, _) -> Some(List.map Declared typeArgs @ inner)
+    | PT.ERecord(_, name, typeArgs, _)
+    | PT.EEnum(_, name, typeArgs, _, _) -> ofTypeName name typeArgs |> more
+    | PT.EPipe(_, _, parts) ->
+      parts
+      |> List.fold
+        (fun found part ->
+          match found, part with
+          | None, _ -> None
+          | Some found, PT.EPipeFnCall(_, name, typeArgs, _, _) ->
+            ofFnName name typeArgs |> Option.map (fun more -> found @ more)
+          | Some found, PT.EPipeEnum(_, name, _, _) ->
+            ofTypeName name [] |> Option.map (fun more -> found @ more)
+          | found, _ -> found)
+        (Some inner)
+    | _ -> Some inner
+  let rec go (seen : Set<PT.FQTypeName.Package>) (pending : List<Reachable>) : bool =
+    match pending with
+    | [] -> false
+    | Code expr :: rest ->
+      match ofExpr expr with
+      | Some found -> go seen (found @ rest)
+      | None -> true
+    | Declared t :: rest ->
+      match t with
+      | PT.TInt8
+      | PT.TUInt8
+      | PT.TInt16
+      | PT.TUInt16
+      | PT.TInt32
+      | PT.TUInt32
+      | PT.TUInt64
+      | PT.TInt128
+      | PT.TUInt128
+      | PT.TBigInt
+      | PT.TFloat32 -> true
+      | PT.TStream t
+      | PT.TList t -> go seen (Declared t :: rest)
+      | PT.TTuple(a, b, more) -> go seen (List.map Declared (a :: b :: more) @ rest)
+      | PT.TDict(k, v) -> go seen (Declared k :: Declared v :: rest)
+      | PT.TFn(args, ret) ->
+        go seen (Declared ret :: List.map Declared (NEList.toList args) @ rest)
+      | PT.TCustomType(name, typeArgs) ->
+        match ofTypeName name typeArgs with
+        | Some found -> go seen (found @ rest)
+        | None -> true
+      | _ -> go seen rest
+    | NamedType h :: rest when Set.contains h seen || Set.contains h ownTypes ->
+      go seen rest
+    | NamedType h :: rest ->
+      match pm.getType h with
+      | Some t -> go (Set.add h seen) (ofDefinition t.declaration.definition @ rest)
+      | None -> true
+  not (List.isEmpty script.traits && List.isEmpty script.impls)
+  || go
+    Set.empty
+    (List.concat
+      [ types |> List.collect (fun t -> ofDefinition t.declaration.definition)
+        fns |> List.collect (fun fn -> Code fn.body :: ofSignature fn)
+        values
+        |> List.collect (fun v ->
+          Code v.body :: (v.typ |> Option.map Declared |> Option.toList))
+        script.exprs |> List.map Code ])
+
 /// Whether one statement runs before another: more than one top-level expression, or a
 /// statement anywhere in the top-level code or the script's own declarations. Only then can an
 /// effect run before an error that was in the code all along; a single expression is left to
@@ -992,7 +1129,7 @@ let private prepareGuest
     match parse with
     | Ok script ->
       let strict = hasStatements script || hasLetAnnotation script
-      if strict || needsLiteralTypes script then
+      if strict || (needsLiteralTypes script && meetsOtherNumbers state script) then
         let! (refusal, literals) = checkGuest state input script
         match refusal with
         | Some(refusal, outOfRange) when strict || outOfRange -> return Error refusal

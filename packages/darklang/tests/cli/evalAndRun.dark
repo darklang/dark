@@ -1100,6 +1100,23 @@ test scriptFnsTypeTheirBareNumbers = Instance.withInstance(fun i ->
   Instance.exitedWith(code, 7, "the script exits with f's UInt8"))
 
 
+/// A slot that only a called fn's signature types still types a script's bare number.
+test scriptBareNumbersTakeCalleesTypes = Instance.withInstance(fun i ->
+  let path =
+    script(
+      i,
+      "callee.dark",
+      "let f(): Float64 = Stdlib.UInt8.toFloat64(300)\nf()")
+
+  let (code, out) = Instance.ran(i, [ "run", path ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 1, "a number that doesn't fit is refused")
+      Instance.says(
+        out,
+        "`300` doesn't fit in UInt8 (0 to 255)",
+        "and the message says why") ]))
+
+
 /// A caller saved before the fn it calls, or against an older version of it, takes the fn's
 /// types for its bare numbers when the fn arrives or changes.
 test bareNumbersFollowTheirCallee = Instance.withInstance(fun i ->
