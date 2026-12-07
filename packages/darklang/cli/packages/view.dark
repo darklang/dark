@@ -22,7 +22,7 @@ let resolveReplacementName(branchId: Uuid, ref: LanguageTools.ProgramTypes.Refer
 
 
 /// The declaration alone: no deprecation header, no capabilities line, no colour. For a
-/// module, every declaration directly in it (`moduleSource`).
+/// module, every declaration in it, submodules nested (`moduleSource`).
 /// Feed it to `dark import` or `dark edit` and it round-trips.
 ///
 /// Reading an item and writing it back should be a pipe. Stripping a trailer and a
@@ -113,11 +113,19 @@ let moduleDecl(
       |> Stdlib.Option.map(fun item -> PrettyPrinter.ProgramTypes.packageTest(ctx, item.entity))
 
 
-/// Every declaration directly in the module at <param path>, as one file `dark import` reads
-/// back: types, traits, values, fns, impls, then tests. Submodules are left out; an impl
-/// for one of the module's types is kept, since `dark import` puts it under the type's name.
+/// Every declaration in the module at <param path>, as one file `dark import` reads back:
+/// types, traits, values, fns, impls, tests, then each submodule as a nested `module X =`. An
+/// impl for one of the module's types is printed with the type, since `dark import` puts it
+/// under the type's name.
 let moduleSource(branchId: Uuid, path: List<String>): Result<String, String> =
-  let depSets = Query.loadDeprecationSets(branchId)
+  match moduleParts(branchId, Query.loadDeprecationSets(branchId), path) with
+  | [] ->
+    let name = Stdlib.String.join(path, ".")
+    Error($"nothing is declared in {name}")
+  | parts -> Ok(Stdlib.String.join(parts, "\n\n"))
+
+
+let moduleParts(branchId: Uuid, depSets: Query.DeprecationSets, path: List<String>): List<String> =
   let decls(
     at: List<String>,
     pairs: List<(String * LanguageTools.ProgramTypes.Hash)>,
@@ -128,7 +136,7 @@ let moduleSource(branchId: Uuid, path: List<String>): Result<String, String> =
       Stdlib.Bool.not(Query.isDeprecatedAt(depSets, at, name, hash)))
     |> Stdlib.List.filterMap(fun((name, _)) -> moduleDecl(branchId, at, kind, name))
 
-  let (_, types, values, fns, traits, _, tests) =
+  let (submodules, types, values, fns, traits, _, tests) =
     Query.allDirectDescendantNamesAndHashes(branchId, path)
 
   let impls =
@@ -148,11 +156,16 @@ let moduleSource(branchId: Uuid, path: List<String>): Result<String, String> =
         impls
         decls(path, tests, LanguageTools.ProgramTypes.ItemKind.Test) ])
 
-  match all with
-  | [] ->
-    let name = Stdlib.String.join(path, ".")
-    Error($"no declarations directly in {name} (--raw leaves out submodules)")
-  | _ -> Ok(Stdlib.String.join(all, "\n\n"))
+  let nested =
+    submodules
+    |> Stdlib.List.filterMap(fun sub ->
+      match moduleParts(branchId, depSets, Stdlib.List.append(path, sub)) with
+      | [] -> None
+      | parts ->
+        let body = Stdlib.String.join(parts, "\n\n") |> PrettyPrinter.indent
+        Some($"module {sub} =\n{body}"))
+
+  Stdlib.List.concat(all, nested)
 
 
 /// Print `rawSource`, or say why there is none.
@@ -878,8 +891,8 @@ let help(_state: AppState): String =
     "  --raw             The declaration alone, with no header, badge or colour."
     "                    What `dark import` and `dark edit` accept, so reading an"
     "                    item and writing it back is a pipe. For a module, every"
-    "                    declaration directly in it (not its submodules), as one"
-    "                    file `dark import` reads back."
+    "                    declaration in it, submodules nested, as one file"
+    "                    `dark import` reads back: `view MyApp --raw` is a whole app."
     ""
     "Options (functions only):"
     "  --include-tests   Also list the tests that call the function, each with"
