@@ -56,8 +56,9 @@ saves a script's declarations into one, and leaves its expressions out.
 
 ## Editing existing code
 
-Read the item with `view <name> --raw` before writing a patch: a patch's context
-lines must match that text exactly.
+`view MyApp --raw` prints a whole app, submodules nested; `grep <text>` finds
+lines in your code. Read an item with `view <name> --raw` before writing a
+patch: a patch's context lines must match that text exactly.
 
   view MyApp.Greet.greeting --raw
   edit MyApp.Greet.greeting --patch - <<'PATCH'

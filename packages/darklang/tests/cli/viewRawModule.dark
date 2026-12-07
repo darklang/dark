@@ -56,7 +56,7 @@ test anImplForTheModulesTypeIsPrinted = Instance.withInstance(fun i ->
       Instance.says(raw, "Display for Badge =", "the impl") ]))
 
 
-test submodulesAreLeftOut = Instance.withInstance(fun i ->
+test submodulesAreNested = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/outer.dark"
   let _ =
     Stdlib.Cli.File.writeAtomic(path, "let top(): Int64 = 1") |> Builtin.unwrap
@@ -64,40 +64,53 @@ test submodulesAreLeftOut = Instance.withInstance(fun i ->
   let _ = Instance.ran(i, [ "import", path, "/Me.RawOuter" ])
   let inner = Instance.home(i) + "/inner.dark"
   let _ =
-    Stdlib.Cli.File.writeAtomic(inner, "let deep(): Int64 = 2")
+    Stdlib.Cli.File.writeAtomic(inner, "let deep(): Int64 = top() + 1")
     |> Builtin.unwrap
 
   let _ = Instance.ran(i, [ "import", inner, "/Me.RawOuter.Inner" ])
   let (code, raw) = Instance.ran(i, [ "view", "Me.RawOuter", "--raw" ])
   Stdlib.Test.all(
     [ Instance.exitedWith(code, 0, "view --raw of a module")
-      Instance.says(raw, "let top", "the module's own fn")
-      Instance.doesNotSay(raw, "deep", "the submodule's fn") ]))
+      Instance.says(
+        raw,
+        "let top(): Int64 =\n  1\n\nmodule Inner =\n  let deep",
+        "the submodule, nested") ]))
 
 
-test helpSaysSubmodulesAreLeftOut = Instance.withInstance(fun i ->
+test helpSaysSubmodulesAreNested = Instance.withInstance(fun i ->
   let out = Instance.said(i, [ "help", "view" ])
-  Instance.says(out, "not its submodules", "the module form of --raw"))
+  Instance.says(out, "submodules nested", "the module form of --raw"))
 
 
-// A module with only submodules has nothing for --raw to print: a refusal, not an empty file.
-test aModuleWithNothingDirectlyInItIsRefused = Instance.withInstance(fun i ->
-  let inner = Instance.home(i) + "/inner.dark"
-  let _ =
-    Stdlib.Cli.File.writeAtomic(inner, "let deep(): Int64 = 2")
-    |> Builtin.unwrap
+// A whole app is modules under an owner, with nothing directly in it: --raw prints all of it,
+// and that file imports back as the same app.
+test aWholeAppRoundTrips = Instance.withInstance(fun i ->
+  let model = "type Item = { price: Int64 }"
+  let logic =
+    "let total(items: List<Model.Item>): Int64 =\n  Stdlib.List.fold(items, 0, fun(acc, x) -> acc + x.price)"
 
-  let _ = Instance.ran(i, [ "import", inner, "/Me.RawEmpty.Inner" ])
-  match Instance.run(i, [ "view", "Me.RawEmpty", "--raw" ]) with
-  | Error(e) -> Stdlib.Test.fail(e)
-  | Ok(out) ->
-    Stdlib.Test.all(
-      [ Instance.exitedWith(out.exitCode, 1, "view --raw with nothing to print")
-        out.stdout |> Stdlib.Test.equal("")
-        Instance.says(
-          out.stderr,
-          "no declarations directly in Me.RawEmpty (--raw leaves out submodules)",
-          "the reason, on stderr") ]))
+  let (_, _) =
+    Instance.runWithStdin(i, [ "import", "-", "/Me.RawApp.Model" ], model)
+
+  let (_, _) =
+    Instance.runWithStdin(i, [ "import", "-", "/Me.RawApp.Logic" ], logic)
+
+  let (code, raw) = Instance.ran(i, [ "view", "Me.RawApp", "--raw" ])
+  let (copied, out) =
+    Instance.runWithStdin(i, [ "import", "-", "/Me.RawCopy" ], raw)
+
+  let sum =
+    Instance.said(
+      i,
+      [ "eval"
+        "Me.RawCopy.Logic.total([ Me.RawCopy.Model.Item { price = 2 }, Me.RawCopy.Model.Item { price = 3 } ])" ])
+
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 0, "view --raw of an app")
+      Instance.says(raw, "module Logic =", "one submodule")
+      Instance.says(raw, "module Model =", "and the other")
+      Instance.exitedWith(copied, 0, out)
+      Stdlib.String.trim(sum) |> Stdlib.Test.equal("5") ]))
 
 
 // A refused view says why on stderr and leaves stdout empty, so nothing downstream reads help as source.

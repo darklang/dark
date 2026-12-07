@@ -566,7 +566,7 @@ module Registry =
 
       (
         "view",
-        "View details of a module, type, value, fn, trait, impl or test",
+        "View an item; `view MyApp --raw` prints all of an app's source",
         [],
         acceptsView,
         Packages.View.execute,
