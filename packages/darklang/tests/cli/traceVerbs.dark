@@ -257,33 +257,6 @@ test aResumeWithoutAnEditSaysNothingAboutEdits = Traces.withTraces(fun i ->
         "nothing moved, so nothing is said") ]))
 
 
-/// A sandboxed script stays sandboxed when it is taken up again.
-test resumeAndRerunKeepTheSandbox = Traces.withTraces(fun i ->
-  let path = $"{Instance.home(i)}/sandbox-replay.dark"
-  let _ =
-    Stdlib.Cli.File.writeText(path, "Stdlib.printLine(\"SANDBOX_EFFECT\")\n0")
-
-  let (firstCode, _) = Instance.ran(i, [ "run", "--sandbox", path ])
-  let id = prefix(Traces.latestId(i))
-  // Replay must not need the original file.
-  let _ = Stdlib.Cli.File.delete(path)
-  let verbs =
-    [ "resume", "rerun" ]
-    |> Stdlib.List.map(fun verb ->
-      let (code, out) = Instance.ran(i, [ "traces", verb, id ])
-      Stdlib.Test.all(
-        [ Instance.exitedWith(code, 1, $"{verb} cannot drop the sandbox")
-          Instance.says(out, "run policy", $"{verb} keeps the denial")
-          Stdlib.Test.expect(
-            Stdlib.Bool.not(Stdlib.List.contains(lines(out), "SANDBOX_EFFECT")),
-            $"{verb}: the denied effect never runs: {out}") ]))
-    |> Stdlib.Test.all
-
-  Stdlib.Test.all(
-    [ Instance.exitedWith(firstCode, 1, "the original sandbox blocks stdout")
-      verbs ]))
-
-
 /// A script's arguments are kept with its run, so the view, resume, fork and rerun
 /// all see them without the file.
 test aScriptsArgumentsSurviveViewResumeForkAndRerun = Traces.withTraces(fun i ->

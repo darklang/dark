@@ -164,19 +164,14 @@ let removeTraceWarningColumn () : unit =
   filename TEXT,               -- scripts only
   args BLOB,                   -- scripts only, see ScriptOrEvalInput.encodeArgs
   allow_harmful INTEGER NOT NULL CHECK (allow_harmful IN (0, 1)),
-  sandbox INTEGER CHECK (sandbox IN (0, 1)),                  -- scripts only
   CHECK (
-    (kind = 'eval'
-     AND filename IS NULL AND args IS NULL
-     AND sandbox IS NULL)
-    OR (kind = 'script'
-        AND filename IS NOT NULL AND args IS NOT NULL
-        AND sandbox IS NOT NULL))
+    (kind = 'eval' AND filename IS NULL AND args IS NULL)
+    OR (kind = 'script' AND filename IS NOT NULL AND args IS NOT NULL))
 )""",
         [ [] ]
         """INSERT INTO trace_cli_invocations_current
-             (trace_id, kind, source, filename, args, allow_harmful, sandbox)
-           SELECT trace_id, kind, source, filename, args, allow_harmful, sandbox
+             (trace_id, kind, source, filename, args, allow_harmful)
+           SELECT trace_id, kind, source, filename, args, allow_harmful
            FROM trace_cli_invocations""",
         [ [] ]
         "DROP TABLE trace_cli_invocations", [ [] ]

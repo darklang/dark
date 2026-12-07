@@ -601,8 +601,7 @@ app(preflight).statusCode   // => 204
 Middleware runs with the server's permissions, and the server checks them
 before it starts. `logRequests` writes to stderr, which, like all terminal
 output, falls under the `stdout` permission; it also reads the `clock`. Both are
-allowed by default, so this matters only when a run takes them away, as
-`--sandbox` does with `stdout`.
+allowed by default, so this matters only when a policy denies them.
 
 ### What the server handles itself
 

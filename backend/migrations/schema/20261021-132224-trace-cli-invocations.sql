@@ -4,7 +4,7 @@
 -- Older CLI traces also have no row here.
 --
 -- Columns avoid storing Dval type hashes, which change when package types change.
--- CHECKs reject missing options so replay cannot silently drop a sandbox.
+-- CHECKs reject incomplete rows, so replay never fills in defaults.
 --
 -- CLEANUP consider removing this layer.
 -- Perhaps we could encode this in an ExecutionPoint segment of a trace, instead?
@@ -16,12 +16,7 @@ CREATE TABLE IF NOT EXISTS trace_cli_invocations (
   filename TEXT,               -- scripts only
   args BLOB,                   -- scripts only, see ScriptOrEvalInput.encodeArgs
   allow_harmful INTEGER NOT NULL CHECK (allow_harmful IN (0, 1)),
-  sandbox INTEGER CHECK (sandbox IN (0, 1)),                  -- scripts only
   CHECK (
-    (kind = 'eval'
-     AND filename IS NULL AND args IS NULL
-     AND sandbox IS NULL)
-    OR (kind = 'script'
-        AND filename IS NOT NULL AND args IS NOT NULL
-        AND sandbox IS NOT NULL))
+    (kind = 'eval' AND filename IS NULL AND args IS NULL)
+    OR (kind = 'script' AND filename IS NOT NULL AND args IS NOT NULL))
 );

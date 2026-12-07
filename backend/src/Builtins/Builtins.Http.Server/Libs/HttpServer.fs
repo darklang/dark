@@ -255,12 +255,7 @@ let private guestStateFor
   : ExecutionState =
   match rootOf handler with
   | [] ->
-    let guest =
-      LibDB.PolicyStore.guestState
-        exeState.accountID
-        LibExecution.Permissions.Policy.allowAll
-        []
-        exeState
+    let guest = LibDB.PolicyStore.guestState exeState.accountID [] exeState
     { guest with
         access =
           guest.access |> LibExecution.Permissions.Access.constrainBy invokerAccess }

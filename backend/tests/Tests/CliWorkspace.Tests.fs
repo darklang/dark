@@ -741,7 +741,7 @@ let permissionRemovalCanonicalizesPaths =
 
 let nestedEvaluationKeepsRestrictions =
   Tests.CliInstance.instanceTest
-    "bundled evaluation cannot escape sandbox or caller restrictions"
+    "bundled evaluation cannot escape caller restrictions"
     (fun i ->
       task {
         let path = System.IO.Path.Combine(i.dir, "nested-eval.dark")
@@ -755,10 +755,9 @@ let nestedEvaluationKeepsRestrictions =
           + "| _ -> Stdlib.printLine(\"unexpected result\")"
         )
         let! _ = Tests.CliInstance.run i [ "permissions"; "clear" ]
-        let! output, code =
-          Tests.CliInstance.runWithExit i [ "run"; "--sandbox"; path ]
+        let! output, code = Tests.CliInstance.runWithExit i [ "run"; path ]
         Expect.equal code 1L "the bundled wrapper has no Native exemption"
-        Expect.stringContains output "permission denied" "sandbox denial"
+        Expect.stringContains output "permission denied" "denied"
         let! output, code =
           Tests.CliInstance.runWithExit
             i
@@ -797,30 +796,22 @@ let nestedEvaluationCannotResetCallerAccess =
       })
 
 let temporaryRunApproval =
-  Tests.CliInstance.instanceTest
-    "run grants are temporary and sandbox still restricts"
-    (fun i ->
-      task {
-        let path = System.IO.Path.Combine(i.dir, "grant.dark")
-        System.IO.File.WriteAllText(
-          path,
-          "let _ = Stdlib.Env.get(\"DARK_PERMISSION_RUN\")\n()"
-        )
-        let! _ = Tests.CliInstance.run i [ "permissions"; "clear" ]
-        let! (allowed, code) =
-          Tests.CliInstance.runWithExit
-            i
-            [ "run"; "--allow"; "env read DARK_PERMISSION_RUN"; path ]
-        Expect.equal code 0L $"temporary grant: {allowed}"
-        let! (denied, code) = Tests.CliInstance.runWithExit i [ "run"; path ]
-        Expect.equal code 1L $"the grant was not saved: {denied}"
-        let! (denied, code) =
-          Tests.CliInstance.runWithExit
-            i
-            [ "run"; "--sandbox"; "--allow"; "env read DARK_PERMISSION_RUN"; path ]
-        Expect.equal code 1L $"the run restriction wins: {denied}"
-        Expect.stringContains denied "run policy" "the restriction is named"
-      })
+  Tests.CliInstance.instanceTest "run grants are temporary" (fun i ->
+    task {
+      let path = System.IO.Path.Combine(i.dir, "grant.dark")
+      System.IO.File.WriteAllText(
+        path,
+        "let _ = Stdlib.Env.get(\"DARK_PERMISSION_RUN\")\n()"
+      )
+      let! _ = Tests.CliInstance.run i [ "permissions"; "clear" ]
+      let! (allowed, code) =
+        Tests.CliInstance.runWithExit
+          i
+          [ "run"; "--allow"; "env read DARK_PERMISSION_RUN"; path ]
+      Expect.equal code 0L $"temporary grant: {allowed}"
+      let! (denied, code) = Tests.CliInstance.runWithExit i [ "run"; path ]
+      Expect.equal code 1L $"the grant was not saved: {denied}"
+    })
 
 /// A builtin's callback runs under the access the builtin was called with on every step, not
 /// whatever its last inner builtin (here `List.prepend`'s entry access) left on the VM.

@@ -3,7 +3,6 @@ module Darklang.Cli.Run
 /// Command options. Temporary grants are never stored in a trace.
 type Options =
   { allowHarmful: Bool
-    sandbox: Bool
     grants: LanguageTools.Permissions.Policy }
 
 
@@ -57,11 +56,9 @@ let parseAndExecute(
       code,
       args,
       options.allowHarmful,
-      options.sandbox,
       options.grants,
       (match approval with
-       | Offer when Stdlib.Bool.not(options.sandbox) && Stdlib.Cli.UI.Prompt.canAsk() ->
-         Some(askPermission)
+       | Offer when Stdlib.Cli.UI.Prompt.canAsk() -> Some(askPermission)
        | _ -> None),
       Some(traceId),
       (// A resume (`Skip`) records under the trace it resumes, and says so itself.
@@ -119,7 +116,6 @@ let execute(state: AppState, args: List<String>): AppState =
       script,
       Options
         { allowHarmful = false
-          sandbox = false
           grants = LanguageTools.Permissions.Policy { allow = [], deny = [] } },
       false)
 
@@ -137,17 +133,13 @@ let executeOptions(
   match flags with
   | ["--allow-harmful", ...rest] ->
     executeOptions(state, rest, script, { options with allowHarmful = true }, stats)
-  | ["--sandbox", ...rest] ->
-    executeOptions(state, rest, script, { options with sandbox = true }, stats)
   | ["--allow", rules, ...rest] ->
     match Permissions.Command.replacePolicy([ rules ]) with
     | Error(message) ->
       printErr(message)
       failed(state)
     | Ok(grants) when Stdlib.Bool.not(Stdlib.List.isEmpty(grants.deny)) ->
-      printErr(
-        "--allow takes allow rules only; use --sandbox, or `permissions deny` for the instance policy")
-
+      printErr("--allow takes allow rules only; use `permissions deny` for the instance policy")
       failed(state)
     | Ok(grants) ->
       let merged =
@@ -468,7 +460,6 @@ let runScript(
   let invocation =
     Options
       { allowHarmful = options.allowHarmful
-        sandbox = options.sandbox
         grants = LanguageTools.Permissions.Policy { allow = [], deny = [] } }
 
   runScriptMeasured(
@@ -609,7 +600,6 @@ let help(_state: AppState): String =
     ""
     "Flags (before the path):"
     "  --allow <rules>    - Allow resources for this run only (; separates rules)."
-    "  --sandbox          - Add a deny-all run policy (not OS containment)."
     "                       By default a script runs under your instance policy (see `permissions`)."
     "  --allow-harmful    - Opt out of Harmful-deprecation halting."
     "  --stats            - Also say how long the run took, parsing included, on stderr." ]
