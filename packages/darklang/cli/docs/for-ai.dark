@@ -26,7 +26,7 @@ Save related declarations in one batch; test and run them in the same command.
 `import` exits 1 if anything failed to save or type-check, so `&&` stops there
 (a pipe into `tail` hides it).
 
-  import - /MyApp.Greet <<'EOF' && test run MyApp.Greet && run MyApp.Greet.main Ada
+  import - /Me.Greet <<'EOF' && test run Me.Greet && run Me.Greet.main Ada
   let greeting(name: String): String = "Hello, " + name
   let main(args: List<String>): Int64 =
     match args with
@@ -37,7 +37,7 @@ Save related declarations in one batch; test and run them in the same command.
       Stdlib.printErrorLine("usage: greet <name>")
       2
   module Tests =
-    test hello = MyApp.Greet.greeting("Ada") |> Stdlib.Test.equal("Hello, Ada")
+    test hello = Me.Greet.greeting("Ada") |> Stdlib.Test.equal("Hello, Ada")
   EOF
   # args = ["Ada"]; stdin is piped in as usual
 
@@ -57,18 +57,18 @@ saves a script's declarations into one, and leaves its expressions out.
 
 ## Editing existing code
 
-`view MyApp --raw` prints a whole app, submodules nested; `grep <text>` finds
+`view Me.Greet --raw` prints a whole app, submodules nested; `grep <text>` finds
 lines in your code. Read an item with `view <name> --raw` before writing a
 patch: a patch's context lines must match that text exactly.
 
-  view MyApp.Greet.greeting --raw
-  edit MyApp.Greet.greeting --patch - <<'PATCH'
+  view Me.Greet.greeting --raw
+  edit Me.Greet.greeting --patch - <<'PATCH'
   @@
    let greeting(name: String): String =
   -  "Hello, " + name
   +  "Hi, " + name
   PATCH
-  rename MyApp.Greet.greeting MyApp.Greet.salutation   # updates callers
+  rename Me.Greet.greeting Me.Greet.salutation   # updates callers
 
 ## Permissions
 
@@ -172,9 +172,6 @@ which) over parsing tables.
 An unknown command, or arguments a command does not take, exit 2; a failure
 exits 1. A nonzero exit does not mean nothing was saved: read the output for
 what was.
-
-Several agents sharing a store: use `--branch <name>` on each command. `switch`
-is stored in the store, so it moves every agent using it.
 
 Logs in ~/.darklang/logs/: cli.log (errors that ended a command),
 host-audit.jsonl (denied or failed file, network, env and process access),
