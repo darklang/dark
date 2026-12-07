@@ -211,7 +211,13 @@ let check(name: String, accepts: Accepts, args: List<String>): Option<String> =
         | [_value, ...afterValue] -> walk(name, s, afterValue, words)
         | [] -> Error($"`{a}` needs a value.")
       else
-        let hint = didYouMean(a, Stdlib.List.concat(s.flags, s.valueFlags))
+        // only run and eval take one-run grants; elsewhere a near flag name (`--allow-host`) misleads
+        let hint =
+          if a == "--allow" then
+            " It runs under your permissions; `dark permissions allow <rule>` adds one."
+          else
+            didYouMean(a, Stdlib.List.concat(s.flags, s.valueFlags))
+
         Error($"`dark {name}` does not take `{a}`.{hint}")
 
   let checkShape(name: String, s: Shape, args: List<String>): Option<String> =
