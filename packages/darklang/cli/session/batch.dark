@@ -507,9 +507,7 @@ let run(
   onFailure: OnFailure)
   : (AppState * Session * Outcome) =
   let started = Stdlib.DateTime.now()
-  let stored = SCM.PackageOps.currentBranch()
   let startBranch = branchOf(r)
-  let _ = SCM.PackageOps.selectBranch(startBranch)
   let state = enter(state, r)
   let statements = read(state, text)
   let (endState, endRecord, replies, _failed, touched) =
@@ -548,7 +546,6 @@ let run(
         lastReplies = replies }
 
   let (endRecord, watches) = runWatches(endState, endRecord)
-  let _ = SCM.PackageOps.selectBranch(stored)
   let moved =
     if endBranch != startBranch || endLocation != r.location then
       Some((branchText(endBranch), locationText(endLocation)))

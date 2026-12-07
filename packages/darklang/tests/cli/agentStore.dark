@@ -63,6 +63,7 @@ val failedRun =
 
 test aFailedRunShowsItsValuesAndALongSessionIsCompacted =
   Instance.withInstance(fun i ->
+    let _ = Instance.ran(i, [ "traces", "record", "on" ])
     let path = Instance.home(i) + "/trace.replay"
     let _ = Stdlib.Cli.File.writeText(path, failedRun)
     let (code, out) =

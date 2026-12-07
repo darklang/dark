@@ -62,7 +62,8 @@ typecheck it caused (`docs/sessions.md`). A batch may not change the instance (`
   that saves cleanly, they run again on the new code, and the reply lists the ones whose answer
   changed.
 - **A failed run** answers with the values of the session's own functions in its trace
-  (`traces show <fn> <trace>`), so the model doesn't need print statements.
+  (`traces show <fn> <trace>`), so the model doesn't need print statements. This needs recording
+  on: `dark traces record on`, or `dark --trace agent ...` for one run.
 - **Before a run,** the reply says what the function may do (`effects`).
 - **`callers`, `calls` and `effects`** answer from the store's references and effect analysis.
 

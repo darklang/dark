@@ -889,8 +889,6 @@ let prepare(state: AppState, o: Options, text: TextShown): Result<Run, String> =
   | _, Error(why) -> Error(why)
   | Ok((session, conversation)), Ok(provider) ->
     let session = { session with conversation = Some(conversation) }
-    // a failed run answers with its trace values, so this process records
-    let _ = Tracing.Store.recordThisProcess()
     let _ = Sessions.add(session)
     let branch = Sessions.branchText(Sessions.branchOf(session))
     let system = systemPrompt(state, o, cwd, branch)

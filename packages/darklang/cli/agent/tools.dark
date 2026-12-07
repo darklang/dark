@@ -764,14 +764,10 @@ let defineModule(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.Too
 
 /// The item's source as `view --raw` shows it, or why not.
 let rawSource(ctx: Context, name: String): Result<String, String> =
-  // names resolve on the process's branch, so stand on the session's for the look
-  let stored = SCM.PackageOps.currentBranch()
-  let _ = SCM.PackageOps.selectBranch(ctx.app.currentBranchId)
   let (after, text) =
     Workbench.captureOutputAnd(fun () ->
       Registry.executeCommand("view", { ctx.app with exitCode = 0 }, [ name, "--raw" ]))
 
-  let _ = SCM.PackageOps.selectBranch(stored)
   let out = Sessions.Batch.stripAnsi(text)
   if after.exitCode == 0 then Ok(out) else Error(Stdlib.String.trim(out))
 
