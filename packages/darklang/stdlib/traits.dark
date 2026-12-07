@@ -135,6 +135,17 @@ let min<'a: Compare>(a: 'a, b: 'a): 'a =
   if a < b then a else b
 
 
+/// Whether <param a> sorts before, after or level with <param b>: the comparer
+/// <fn List.sortWith> takes, for any type with a `Compare` impl.
+let compare<'a: Compare>(a: 'a, b: 'a): Ordering =
+  if a < b then
+    Ordering.Less
+  else if a > b then
+    Ordering.Greater
+  else
+    Ordering.Equal
+
+
 /// The distance of <param value> from zero. A fixed-width minimum wraps back to itself, since it
 /// has no positive counterpart: `abs -128s8` is `-128s8`.
 let abs<'a: Compare + Negate + Zero>(value: 'a): 'a =

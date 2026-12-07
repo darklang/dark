@@ -751,14 +751,7 @@ test sort =
 
 
 test sortWith =
-  let ascending = fun(a, b) ->
-    if a < b then
-      Stdlib.Ordering.Less
-    else if a > b then
-      Stdlib.Ordering.Greater
-    else
-      Stdlib.Ordering.Equal
-
+  let ascending = fun(a, b) -> Stdlib.compare(a, b)
   let descending = fun(a, b) -> ascending(b, a)
   let byKey = fun(a, b) ->
     let (ka, _) = a
@@ -767,6 +760,15 @@ test sortWith =
 
   Stdlib.Test.all(
     [ Stdlib.List.sortWith([], ascending) |> Stdlib.Test.equal([])
+
+      Stdlib.compare(1, 2) |> Stdlib.Test.equal(Stdlib.Ordering.Less)
+
+      Stdlib.compare("b", "a") |> Stdlib.Test.equal(Stdlib.Ordering.Greater)
+
+      Stdlib.compare(1.5, 1.5) |> Stdlib.Test.equal(Stdlib.Ordering.Equal)
+
+      Stdlib.List.sortWith([ "b", "c", "a" ], Stdlib.compare)
+      |> Stdlib.Test.equal([ "a", "b", "c" ])
 
       Stdlib.List.sortWith([ 1 ], ascending) |> Stdlib.Test.equal([ 1 ])
 
