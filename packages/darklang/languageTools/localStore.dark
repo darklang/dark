@@ -72,6 +72,10 @@ type BackupAction =
   /// Delete the named backup.
   | Delete(String)
 
+  /// Open the named backup read-only and check every page, and that it holds an op log. The answer
+  /// is the backup if it is whole, else what is wrong with it.
+  | Verify(String)
+
   /// Write a copy of the store to a path outside the folder, such as a store to try a new
   /// release against. A database already there has its contents replaced.
   | SnapshotTo(String)

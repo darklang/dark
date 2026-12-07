@@ -33,6 +33,7 @@ let executeList(state: AppState): AppState =
     backups |> Stdlib.List.iter(fun b -> Stdlib.printLine($"  {b.name}  ({Text.bytes(b.bytes)})"))
     Stdlib.printErrorLine("")
     Stderr.note("  dark backups now             take one now")
+    Stderr.note("  dark backups verify          check each one is whole")
     Stderr.note("  dark backups restore <name>  put one in place of the store")
     Stderr.note("  dark backups prune <n>       keep the newest n, delete the rest")
     state
@@ -144,11 +145,37 @@ let executePrune(state: AppState, keepArg: String, confirm: Confirm): AppState =
           exitWith(state, Stdlib.List.length(deleted) == Stdlib.List.length(doomed))
 
 
+/// `dark backups verify [name]`. Opens each backup, or the named one, and checks it is whole, so a
+/// damaged copy turns up before it is needed.
+let executeVerify(state: AppState, which: List<String>): AppState =
+  let targets = if Stdlib.List.isEmpty(which) then names() else which
+  match targets with
+  | [] ->
+    Stderr.ok("no backups to verify.")
+    state
+  | _ ->
+    let damaged =
+      targets
+      |> Stdlib.List.filter(fun name ->
+        match LanguageTools.LocalStore.backups(
+                LanguageTools.LocalStore.BackupAction.Verify(name)) with
+        | Ok(_) ->
+          Stdlib.printLine($"  whole  {name}")
+          false
+        | Error(e) ->
+          printErr(e)
+          true)
+
+    exitWith(state, Stdlib.List.isEmpty(damaged))
+
+
 let execute(state: AppState, args: List<String>): AppState =
   match args with
   | [] -> executeList(state)
   | ["list"] -> executeList(state)
   | ["now"] -> executeNow(state)
+  | ["verify"] -> executeVerify(state, [])
+  | ["verify", name] -> executeVerify(state, [ name ])
   | ["prune", keep] -> executePrune(state, keep, Confirm.Ask)
   | ["prune", keep, "-y"] | ["prune", keep, "--yes"] -> executePrune(state, keep, Confirm.Assume)
   | ["restore", name] -> executeRestore(state, name, Confirm.Ask)
@@ -164,7 +191,7 @@ let execute(state: AppState, args: List<String>): AppState =
   | _ ->
     printErr($"""`dark backups {Stdlib.String.join(args, " ")}` isn't a form of this command.""")
     Stderr.note(
-      "  dark backups | dark backups now | dark backups restore <name> | dark backups prune <n>")
+      "  dark backups | dark backups now | dark backups verify [name] | dark backups restore <name> | dark backups prune <n>")
 
     failed(state)
 
@@ -173,6 +200,7 @@ let help(_state: AppState): String =
   [ ""
     "  dark backups                      what copies of the store exist"
     "  dark backups now                  take one now"
+    "  dark backups verify [name]        open each one (or the named one) and check it is whole"
     "  dark backups restore <name> [-y]  put one in place of the store (asks first)"
     "  dark backups prune <n> [-y]       keep the newest n, delete the rest (asks first)"
     "  -y, --yes                         skip the question"
@@ -186,5 +214,5 @@ let help(_state: AppState): String =
 
 let complete(_state: AppState, args: List<String>): List<Completion.CompletionItem> =
   match args with
-  | [] -> [ "list", "now", "prune", "restore" ] |> Stdlib.List.map(Completion.simple)
+  | [] -> [ "list", "now", "prune", "restore", "verify" ] |> Stdlib.List.map(Completion.simple)
   | _ -> []
