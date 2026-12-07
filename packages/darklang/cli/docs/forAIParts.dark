@@ -491,7 +491,7 @@ kept, and `dark conflicts` is where you review it after.
 
   dark commits                     # this branch's commits, newest first
   dark ops                         # the op log itself
-  dark show <hash>                 # one commit's contents, or what one op does
+  dark show <hash>...              # what commits changed, as source diffs
 
 Ops are content-addressed and the log is append-only, so nothing you have
 committed can be rewritten, only superseded.

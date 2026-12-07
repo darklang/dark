@@ -485,11 +485,11 @@ let newestOp(dark: Cli.Tests.Instance.T): String =
 
 /// How many lines of `show <newest commit>` set <param name>.
 let timesNewestCommitSets(dark: Cli.Tests.Instance.T, name: String): Int64 =
-  let (_, out, _) = exec(dark, [ "show", newestCommit(dark) ])
+  let (_, out, _) = exec(dark, [ "commits", "1", "--detailed" ])
   out
   |> Stdlib.String.split("\n")
   |> Stdlib.List.filter(fun l ->
-    Stdlib.String.startsWith(l, $"SetName {name} "))
+    Stdlib.String.startsWith(Stdlib.String.trim(l), $"SetName {name} "))
   |> Stdlib.List.length
 
 

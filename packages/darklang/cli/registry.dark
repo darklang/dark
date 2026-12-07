@@ -189,7 +189,7 @@ module Registry =
 
 
   let acceptsShow(): Accepts.Accepts =
-    Accepts.between(1, 1, [])
+    Accepts.freeText(1, [])
 
 
   let acceptsBranch(): Accepts.Accepts =
@@ -759,7 +759,7 @@ module Registry =
 
       (
         "show",
-        "Show what a commit contains, or what one op does",
+        "Show what a commit changed, as source diffs, or what one op does",
         [],
         acceptsShow,
         Commits.executeShow,
