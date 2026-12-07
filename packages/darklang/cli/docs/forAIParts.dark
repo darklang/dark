@@ -441,6 +441,9 @@ the details.
 let scm(): String =
   """# Darklang AI: scm
 
+Several agents sharing a store: use `--branch <name>` on each command. `switch`
+is stored in the store, so it moves every agent using it.
+
 ## SCM (version control)
 
 Your edits are live the moment you author them. `commit` doesn't make them
