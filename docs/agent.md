@@ -80,9 +80,10 @@ writes outside the working directory, processes that outlive the call).
   must typecheck and have tests that pass; tests in another module that use a module's items count
   for it, and a module whose items were all removed is skipped. If not, the problems go back as a user message, up to
   `--checks` times (default 2).
-- Once a call's input passes `--compact-at` tokens (default 120,000), the conversation is
+- Once a call's input passes `--compact-at` tokens (default 60,000), the conversation is
   replaced by one message: the task, what the store says now (modules, their checks, the kept
-  evals), and a note the model writes on request (`Darklang.Agent.Prompt.compaction`).
+  evals), and a note under fixed headings that a small model (`--small-model`, Haiku by
+  default) writes from the session condensed (`Darklang.Agent.Prompt.compactionNote`).
 
 `--tools generic` keeps only the file tools and bash, with a prompt that points at the `dark`
 binary, and turns the checks off: the comparison arm for measuring what the store adds.

@@ -695,5 +695,6 @@ Each line is a CLI command, `let`, `watch <expr>`, or a Dark expression. An
 indented line continues the one above; a command with a `-` argument reads its
 indented lines as stdin. After the replies, `-- ` lines report the typecheck of
 every module the batch wrote to and each watched value, so no separate
-`typecheck` or `status` call is needed. `--continue` runs past failures, `--json`
-gives the same as JSON, `dark session show s1 3` prints reply 3 in full."""
+`typecheck` or `status` call is needed. `--continue` runs past failures,
+`--json` gives the same as JSON, `dark session show s1 3` prints reply 3 in
+full."""
