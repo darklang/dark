@@ -25,8 +25,8 @@ test historyOnMainListsCommitsNewestFirst =
       says(
         dark,
         [ "show", newestCommit(dark) ],
-        "SetName Tests.App.b",
-        "and lists what it holds")
+        "Tests.App.b\n+ let b(): Int64 =\n+   2",
+        "and the source it added")
 
       says(
         dark,
@@ -45,6 +45,50 @@ test historyOnMainListsCommitsNewestFirst =
         [ "show", "ffffffffffff" ],
         "nothing matching",
         "an unknown id is refused") ])
+
+
+test showDiffsWhatACommitChanged = scenario(fun dark ->
+  let setup =
+    [ saveNumber(dark, "Tests.App.limit", "30")
+      save(
+        dark,
+        "Tests.App.over",
+        "(days: Int64): Bool = days > Tests.App.limit()")
+
+      commit(dark, "first")
+      saveNumber(dark, "Tests.App.limit", "45")
+      commit(dark, "longer limit") ]
+
+  let ids =
+    rows(json(dark, [ "commits", "--json" ]))
+    |> Stdlib.List.map(fun c -> text(c, "hash"))
+    |> (fun ids -> Stdlib.List.take(ids, 2))
+
+  Stdlib.List.concat(
+    setup,
+    [ says(
+        dark,
+        [ "show", newestCommit(dark) ],
+        "Tests.App.limit\n  let limit(): Int64 =\n-   30\n+   45",
+        "the changed lines, with the line around them")
+
+      doesNotSay(
+        dark,
+        [ "show", newestCommit(dark) ],
+        "SetName",
+        "rather than the ops")
+
+      says(
+        dark,
+        [ "show", newestCommit(dark) ],
+        "same source, now calling the new versions: Tests.App.over",
+        "a caller that only followed is one line")
+
+      says(
+        dark,
+        Stdlib.List.concat([ "show" ], ids),
+        "  first",
+        "several commits in one call") ]))
 
 
 // Odd, but today's behaviour: on a branch, `log` lists the branch's ops (oldest first), not its
