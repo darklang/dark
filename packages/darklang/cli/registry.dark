@@ -247,6 +247,7 @@ module Registry =
     Accepts.subcommands(
       [ ("list", Accepts.nothing())
         ("now", Accepts.nothing())
+        ("verify", Accepts.upTo(1, []))
         ("prune", Accepts.between(1, 1, [ "-y", "--yes" ]))
         ("restore", Accepts.between(1, 1, [ "-y", "--yes" ])) ],
       Accepts.nothing())

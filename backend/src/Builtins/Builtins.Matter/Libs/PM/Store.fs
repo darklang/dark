@@ -92,7 +92,7 @@ let fns () : List<BuiltInFn> =
           (TList(TCustomType(NR.ok (backupTypeName ()), [])))
           TString
       description =
-        "Lists, takes, restores or deletes this instance's store backups, or snapshots the store "
+        "Lists, takes, restores, deletes or verifies this instance's store backups, or snapshots the store "
         + "to a path. Returns the backups the action is about, or the failure as an Error."
       fn =
         (function
@@ -108,6 +108,8 @@ let fns () : List<BuiltInFn> =
               LibDB.StoreBackups.restore db name |> Result.map List.singleton
             | "Delete", [ DString name ] ->
               LibDB.StoreBackups.delete db name |> Result.map List.singleton
+            | "Verify", [ DString name ] ->
+              LibDB.StoreBackups.verify db name |> Result.map List.singleton
             | "SnapshotTo", [ DString path ] ->
               LibDB.StoreBackups.snapshotTo db path |> Result.map List.singleton
             | _ -> incorrectArgs ()

@@ -386,6 +386,7 @@ val streamRows: List<(List<String> * UInt8 * Stream * Stream)> =
     ([ "conflicts" ], 0, Stream.Silent, Stream.Says("no conflicts"))
     ([ "backups" ], 0, Stream.Silent, Stream.Says("no backups yet"))
     ([ "backups", "now" ], 0, Stream.Says("copied the store"), Stream.Silent)
+    ([ "backups", "verify" ], 0, Stream.Says("whole"), Stream.Silent)
     (
       [ "backups", "prune", "0" ],
       1,

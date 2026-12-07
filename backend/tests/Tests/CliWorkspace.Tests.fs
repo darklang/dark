@@ -362,6 +362,7 @@ let backupsCanBeTaken =
       task {
         do! shows state [ "backups"; "now" ] "copied the store" "the copy is taken"
         do! shows state [ "backups"; "list" ] "manual-" "and the listing names it"
+        do! shows state [ "backups"; "verify" ] "whole" "and it opens whole"
         // Clean up: the store is not small, and every run of this would leave another
         // copy.
         do! run state [ "backups"; "prune"; "0"; "-y" ]
@@ -465,6 +466,65 @@ let storeBackupsKeepTheWal =
         (LibDB.StoreBackups.list db |> List.map (fun b -> b.name))
         [ "data.db.before-upgrade-20200101T000000Z-to-abc" ]
         "and it is gone"
+    finally
+      Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools()
+      System.IO.Directory.Delete(root, true)
+  }
+
+/// `verify` opens a backup and checks every page: a whole one passes without leaving anything beside
+/// it, and a damaged one or one whose op log is empty is named with what is wrong.
+let backupsVerifyNamesDamage =
+  testTask "verify passes a whole backup and names a damaged or empty one" {
+    let root =
+      System.IO.Path.Combine(
+        System.IO.Path.GetTempPath(),
+        $"verify-backups-{System.Guid.NewGuid()}"
+      )
+    System.IO.Directory.CreateDirectory root |> ignore<System.IO.DirectoryInfo>
+    try
+      let db = System.IO.Path.Combine(root, "data.db")
+      use live =
+        new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db};Pooling=False")
+      live.Open()
+      let exec (sql : string) =
+        use cmd = live.CreateCommand()
+        cmd.CommandText <- sql
+        cmd.ExecuteNonQuery() |> ignore<int>
+      exec "PRAGMA journal_mode=WAL"
+      exec "CREATE TABLE package_ops (op BLOB)"
+      exec
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50)
+         INSERT INTO package_ops SELECT randomblob(2000) FROM n"
+
+      let whole = LibDB.StoreBackups.create db |> Result.defaultWith failwith
+      Expect.isOk (LibDB.StoreBackups.verify db whole.name) "a fresh copy is whole"
+      Expect.equal
+        (System.IO.Directory.GetFiles(LibDB.StoreBackups.dirFor db)
+         |> Array.map System.IO.Path.GetFileName)
+        [| whole.name |]
+        "and checking it wrote nothing beside it"
+
+      let damaged = "data.db.manual-20200101T000000Z"
+      let damagedPath = System.IO.Path.Combine(LibDB.StoreBackups.dirFor db, damaged)
+      System.IO.File.Copy(whole.path, damagedPath)
+      do
+        use f = new System.IO.FileStream(damagedPath, System.IO.FileMode.Open)
+        f.Seek(4096L, System.IO.SeekOrigin.Begin) |> ignore<int64>
+        f.Write(Array.create 16384 0xFFuy, 0, 16384)
+      match LibDB.StoreBackups.verify db damaged with
+      | Ok _ -> failtest "a copy with junk over its pages passed"
+      | Error e -> Expect.stringContains e damaged "the damaged one is named"
+
+      exec "DELETE FROM package_ops"
+      let empty = LibDB.StoreBackups.create db |> Result.defaultWith failwith
+      match LibDB.StoreBackups.verify db empty.name with
+      | Ok _ -> failtest "a copy with no ops passed"
+      | Error e ->
+        Expect.stringContains e "holds no ops" "an empty op log is not a backup"
+
+      Expect.isError
+        (LibDB.StoreBackups.verify db "../data.db")
+        "only a listed backup is opened"
     finally
       Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools()
       System.IO.Directory.Delete(root, true)
@@ -2452,6 +2512,7 @@ let tests : List<Test> =
     backupsCanBeTaken
     backupsRefusesToRestoreWhatIsNotThere
     storeBackupsKeepTheWal
+    backupsVerifyNamesDamage
     upgradeBackupSortsByItsTime
     permissionsLists
     storeReadsRequirePackageRead

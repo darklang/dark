@@ -138,6 +138,38 @@ let restore (dbPath : string) (name : string) : Result<Backup, string> =
         Error
           $"couldn't restore {name} ({e}). The store is unchanged; a copy is at {aside.path}"
 
+/// What is wrong with the database at <param path>, if anything: every page and index checked, and
+/// an op log that is not empty. Opened immutable, so checking a copy writes nothing beside it.
+let private problemIn (path : string) : Option<string> =
+  let uri = Uri(Path.GetFullPath path).AbsoluteUri
+  use conn =
+    LibDB.Sqlite.openConnection (
+      $"Data Source={uri}?immutable=1;Mode=ReadOnly;Pooling=False"
+    )
+  let scalar (sql : string) =
+    use cmd = conn.CreateCommand()
+    cmd.CommandText <- sql
+    cmd.ExecuteScalar()
+  // one line per problem, after a header naming the database; the first says enough
+  let problems =
+    (string (scalar "PRAGMA integrity_check")).Split '\n'
+    |> Array.filter (fun line -> not (line.StartsWith "***"))
+  match problems with
+  | [| "ok" |] when unbox<int64> (scalar "SELECT COUNT(*) FROM package_ops") = 0L ->
+    Some "it holds no ops"
+  | [| "ok" |] -> None
+  | [| first |] -> Some first
+  | _ -> Some $"{problems[0]} (and {problems.Length - 1} more)"
+
+/// The backup called <param name>, if it opens and is whole.
+let verify (dbPath : string) (name : string) : Result<Backup, string> =
+  find dbPath name
+  |> Result.bind (fun backup ->
+    match attempt (fun () -> problemIn backup.path) with
+    | Ok None -> Ok backup
+    | Ok(Some problem) -> Error $"{name} is damaged: {problem}"
+    | Error e -> Error $"{name} doesn't open: {e}")
+
 /// Delete the backup called <param name>.
 let delete (dbPath : string) (name : string) : Result<Backup, string> =
   find dbPath name
