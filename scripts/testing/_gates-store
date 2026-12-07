@@ -380,6 +380,160 @@ gate_old_store_resets() {
   [[ "$fail" -eq 0 ]]
 }
 
+# --- upgrade-from-release: a store the newest release made, opened by this build -------------------
+# Every other upgrade check fakes the old store by hand, so it only knows the changes someone thought
+# of. This makes a real one: the newest release (or `--from <tag>`) authors, commits, branches, keeps
+# a draft and records traces, then this build opens that store and must keep all of it -- the same
+# bindings at the same hashes, the same authored ops -- and keep working on it. A schema change that
+# needs a release step and has none fails here, before it ships.
+#
+# Gate, not an F# test: the old store has to come from the old binary, a process from another commit.
+gate_upgrade_from_release() {
+  set -uo pipefail
+
+  local from="" CLI=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --from) from="${2:-}"; shift 2 ;;
+      *) CLI="$1"; shift ;;
+    esac
+  done
+  if [[ -z "$CLI" || "$CLI" == *Cli/Debug/* ]]; then
+    # shellcheck disable=SC2012  # need mtime order; no filename here has a space
+    CLI=$(ls -t clis/darklang-alpha-*-linux-x64 2>/dev/null | head -1 || true)
+  fi
+  if [[ ! -x "$CLI" ]]; then
+    echo "upgrade-from-release: no published CLI (pass one, or build with scripts/build/build-release-cli-exes.sh)" >&2
+    [[ "${CI:-}" == "true" ]] && exit 2
+    exit "$SKIP"
+  fi
+  [[ $CLI = /* ]] || CLI=$PWD/$CLI
+
+  local REPO=https://github.com/darklang/dark
+  local CACHE="$HOME/.cache/darklang/releases"
+  local head
+  head=$(git rev-parse HEAD)
+
+  # The newest release tags, newest first, each with its commit; an annotated tag's commit is on
+  # its `^{}` line. The tag of this very commit is skipped: it would test a build against itself.
+  local tags
+  tags=$(git ls-remote --tags "$REPO" 'v*' |
+    awk '{ t = substr($2, 11); if (substr(t, length(t) - 2) == "^{}") t = substr(t, 1, length(t) - 3)
+           commit[t] = $1 }
+         END { for (t in commit) print t, commit[t] }' |
+    grep -E '^v[0-9]+\.[0-9]+\.[0-9]+ ' | sort -rV) ||
+    { echo "upgrade-from-release: could not list the release tags"; exit 1; }
+
+  # download and check one release's linux binary; fails when it has none (yet)
+  fetch() {  # fetch <tag> <commit>
+    local tag="$1" short="${2:0:10}" dir="$CACHE/$1" a
+    [[ -x "$dir/dark" ]] && return 0
+    mkdir -p "$dir"
+    for a in "darklang-alpha-$short-linux-musl-x64" "darklang-alpha-$short-linux-x64"; do
+      local try
+      for try in 1 2 3; do
+        curl -fsSL -o "$dir/$a.gz" "$REPO/releases/download/$tag/$a.gz" &&
+          curl -fsSL -o "$dir/sums" "$REPO/releases/download/$tag/darklang-alpha-$short-sha256sums.txt" &&
+          break
+        rm -f "$dir/$a.gz"
+        sleep $((try * 3))
+      done
+      [[ -f "$dir/$a.gz" ]] || continue
+      (cd "$dir" && grep " $a.gz\$" sums | sha256sum -c --quiet -) ||
+        { echo "upgrade-from-release: $tag's $a.gz does not match its sha256sums"; exit 1; }
+      gunzip -c "$dir/$a.gz" > "$dir/dark.partial" && chmod +x "$dir/dark.partial" &&
+        mv "$dir/dark.partial" "$dir/dark"
+      rm -f "$dir/$a.gz"
+      return 0
+    done
+    return 1
+  }
+
+  local tag="" commit="" OLD=""
+  while read -r t c; do
+    [[ -n "$from" && "$t" != "$from" ]] && continue
+    [[ "$c" == "$head" ]] && continue
+    if fetch "$t" "$c"; then tag=$t; commit=$c; OLD="$CACHE/$t/dark"; break; fi
+    # a tag whose binaries are still publishing, or never were
+    echo "  $t has no linux binary; trying the one before"
+    [[ -n "$from" ]] && break
+  done <<<"$tags"
+  if [[ -z "$OLD" ]]; then
+    echo "upgrade-from-release: no release binary to start from${from:+ (asked for $from)}"
+    exit 1
+  fi
+  echo "from $tag (${commit:0:10}) to $(basename "$CLI")"
+
+  local ROOT
+  ROOT=$(realpath -m rundir/upgrade-from-release)
+  rm -rf "$ROOT"; mkdir -p "$ROOT/.darklang"
+  local DB="$ROOT/.darklang/data.db"
+  pass=0; fail=0
+  ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
+  bad() { fail=$((fail+1)); printf '  FAIL %s\n       got: %s\n' "$1" "$(head -c 400 <<<"$2" | tr '\n' ' ')"; }
+  want() { if grep -qE "$2" <<<"$3"; then ok "$1"; else bad "$1" "$3"; fi; }
+  same() { if [[ "$2" == "$3" ]]; then ok "$1"; else bad "$1" "$(diff <(echo "$2") <(echo "$3") | head -20)"; fi; }
+  run() { local exe="$1"; shift; (cd "$ROOT" && HOME="$ROOT" "$exe" "$@" </dev/null 2>&1) | sed 's/\x1b\[[0-9;]*m//g'; }
+  old() { run "$OLD" "$@"; }
+  new() { run "$CLI" "$@"; }
+  q() { sqlite3 "$DB" "$1"; }
+  # an old-release step that fails means the scenario is wrong for that release, not the build
+  step() { local out; out=$(old "$@") || { echo "$tag could not: dark $*"; echo "$out" | tail -5; exit 1; }; }
+
+  echo "== $tag makes a store"
+  step fn Me.Mig.double '(x: Int64): Int64 = x * 2'
+  step type Me.Mig.Point '{ x: Int64, y: Int64 }'
+  step val Me.Mig.answer '42'
+  step fn Me.Mig.norm1 '(p: Me.Mig.Point): Int64 = Stdlib.abs(p.x) + Stdlib.abs(p.y)'
+  step commit 'mig: first' -y
+  step branch create mig-feature
+  step fn Me.Mig.onBranch '(): String = "branch"'
+  step commit 'mig: on branch' -y
+  step switch main
+  step fn Me.Mig.draftOnly '(): Int64 = 7'
+  echo 'Stdlib.printLine($"{Me.Mig.double(21)}")' > "$ROOT/s.dark"
+  step traces record on
+  step run "$ROOT/s.dark"
+  step eval 'Me.Mig.double(5)'
+
+  local mine="SELECT id FROM package_ops WHERE id NOT IN (SELECT op_id FROM seed_ops) ORDER BY id"
+  local names="SELECT owner, modules, name, item_hash, draft, branch_id FROM locations
+               WHERE owner = 'Me' AND live = 1 ORDER BY 1, 2, 3, 6"
+  local ops0 names0 traces0
+  ops0=$(q "$mine"); names0=$(q "$names"); traces0=$(q "SELECT COUNT(*) FROM traces")
+  echo "  $(wc -l <<<"$ops0") authored ops, $(wc -l <<<"$names0") bindings, $traces0 traces"
+
+  echo "== this build opens it"
+  local first
+  first=$(new eval 'Me.Mig.double(21)')
+  want "it upgrades and runs a saved fn" '^42$' "$(tail -1 <<<"$first")"
+  want "after a backup" 'before-upgrade' "$(ls "$ROOT/.darklang/backups" 2>&1)"
+
+  echo "== everything authored is still there, at the same hashes"
+  same "the authored ops" "$ops0" "$(q "$mine")"
+  same "every binding, draft and branch" "$names0" "$(q "$names")"
+  want "the commits" '^2$' "$(q "SELECT COUNT(*) FROM commits WHERE message LIKE 'mig:%'")"
+  want "the traces ($traces0)" '^1$' "$(q "SELECT COUNT(*) >= $traces0 FROM traces")"
+  want "a type, and a fn calling Stdlib" '^7$' "$(new eval 'Me.Mig.norm1(Me.Mig.Point { x = -3, y = 4 })' | tail -1)"
+  want "a value" '^42$' "$(new eval 'Me.Mig.answer' | tail -1)"
+  want "the draft" '^7$' "$(new eval 'Me.Mig.draftOnly()' | tail -1)"
+  want "the branch" '^"?branch"?$' "$(new switch mig-feature >/dev/null; new eval 'Me.Mig.onBranch()' | tail -1; new switch main >/dev/null)"
+
+  echo "== and it keeps working"
+  want "a script runs, recording its trace" '^42$' "$(new run "$ROOT/s.dark" | tail -1)"
+  want "a fn saves" 'Created' "$(new fn Me.Mig.after '(): Int64 = 1')"
+  want "and commits" 'commit [0-9a-f]+' "$(new commit 'mig: after' -y)"
+  local again
+  again=$(new eval '1')
+  if grep -qiE 'upgrad|release step|backed up' <<<"$again"; then bad "the next open does no upgrade work" "$again"
+  else ok "the next open does no upgrade work"; fi
+  want "the store is sound" '^ok$' "$(q 'PRAGMA integrity_check')"
+
+  echo
+  echo "passed: $pass   failed: $fail"
+  [[ "$fail" -eq 0 ]]
+}
+
 # --- reload-is-reproducible: two reloads of one tree must agree on every op id ------------------
 # The parser mints ephemeral node ids into every expression; an Add op whose id hashes a
 # serialization carrying them changes id on every reload, so every upgrade grows every store and
