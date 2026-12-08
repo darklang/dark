@@ -4,9 +4,9 @@
     "net11.0": {
       "FSharp.Core": {
         "type": "Direct",
-        "requested": "[11.0.101, )",
-        "resolved": "11.0.101",
-        "contentHash": "XL1wfb0gujXAtnJfO7rYfxKgwufCiT8aOKqGoqKB83oxRAZ9+yiNWXinHO4x9StYuunTl/AH8eERc0hv7UXJVQ=="
+        "requested": "[11.0.102, )",
+        "resolved": "11.0.102",
+        "contentHash": "ID3y/Xrnu9h0Ru9DjpElKngDthlpkRFAosvZIC8nOT7ZSkHwx94PDveovT6ktOKD4VvEEoWnEnamrhRyLANJ2Q=="
       },
       "Microsoft.NET.ILLink.Tasks": {
         "type": "Direct",
@@ -17,21 +17,21 @@
       "libconfig": {
         "type": "Project",
         "dependencies": {
-          "FSharp.Core": "[11.0.101, )",
+          "FSharp.Core": "[11.0.102, )",
           "Prelude": "[1.0.0, )"
         }
       },
       "libexecution": {
         "type": "Project",
         "dependencies": {
-          "FSharp.Core": "[11.0.101, )",
+          "FSharp.Core": "[11.0.102, )",
           "Prelude": "[1.0.0, )"
         }
       },
       "prelude": {
         "type": "Project",
         "dependencies": {
-          "FSharp.Core": "[11.0.101, )",
+          "FSharp.Core": "[11.0.102, )",
           "NodaTime": "[3.3.7, )",
           "Wcwidth": "[5.0.2, )"
         }
