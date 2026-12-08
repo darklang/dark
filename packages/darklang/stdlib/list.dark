@@ -435,6 +435,13 @@ let map(list: List<'a>, fn: 'a -> 'b): List<'b> =
   Builtin.listMap(list, fn)
 
 
+/// Calls <param fn> on each element of <param list> and concatenates the resulting lists in order.
+/// If <param fn> returns an empty list, that element contributes no values.
+/// For example, {{flatMap([1, 2], fun x -> [x, x * 10])}} returns {{[1, 10, 2, 20]}}.
+let flatMap(list: List<'a>, fn: 'a -> List<'b>): List<'b> =
+  flatten(map(list, fn))
+
+
 /// Calls <fn fn> on every <var val> and its <var index> in <param list>,
 /// returning a list of the results of those calls.
 /// Consider <fn map> if you don't need the index.

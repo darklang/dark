@@ -31,6 +31,14 @@ test map =
       Stdlib.List.map([], fun x -> x + 1) |> Stdlib.Test.equal([]) ])
 
 
+test flatMap =
+  Stdlib.Test.all(
+    [ Stdlib.List.flatMap([ 2, 0, 1 ], fun n -> Stdlib.List.repeat(n, $"{n}"))
+      |> Stdlib.Test.equal([ "2", "2", "1" ])
+
+      Stdlib.List.flatMap([], fun n -> [ n + 1 ]) |> Stdlib.Test.equal([]) ])
+
+
 test concat =
   Stdlib.Test.all(
     [ Stdlib.List.concat([ 1, 2, 3 ], [ 4, 5, 6 ])

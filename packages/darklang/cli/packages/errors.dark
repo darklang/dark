@@ -145,7 +145,7 @@ let stdlibSuggestionCandidates(
         stdlibCandidate([ "Stdlib" ], modules, name))
 
 
-/// Names other languages give a job Stdlib does under another name, or with two calls: each
+/// Names other languages give a job Stdlib does under another name: each
 /// (module, the names lowercased, what to write instead).
 let otherLanguageNames(): List<(String * List<String> * String)> =
   [ ("String", [ "frombytes", "fromutf8" ], "Stdlib.Utf8.decode")
@@ -153,11 +153,7 @@ let otherLanguageNames(): List<(String * List<String> * String)> =
     ("String", [ "tobytes", "toutf8" ], "Stdlib.Utf8.encode")
     ("Bytes", [ "fromstring" ], "Stdlib.Utf8.encode")
     ("Char", [ "tostring" ], "Stdlib.String.fromChar")
-    (
-      "List",
-      [ "flatmap", "concatmap", "collect", "bind", "selectmany", "chain" ],
-      "Stdlib.List.flatten(Stdlib.List.map(xs, f))")
-
+    ("List", [ "concatmap", "collect", "bind", "selectmany", "chain" ], "Stdlib.List.flatMap")
     ("List", [ "choose", "mapmaybe", "compactmap" ], "Stdlib.List.filterMap")
     ("List", [ "push", "pushback", "snoc" ], "Stdlib.List.append")
     ("Option", [ "getunsafe", "unwrap", "get", "value" ], "Stdlib.Option.withDefault")
@@ -185,8 +181,8 @@ let otherLanguageNames(): List<(String * List<String> * String)> =
     ("String", [ "substring", "substr" ], "Stdlib.String.slice") ]
 
 
-/// What to write for a name <fn otherLanguageNames> lists: `List.flatMap` is
-/// `Stdlib.List.flatten(Stdlib.List.map(xs, f))`, and `Bytes.toString` is `Stdlib.Utf8.decode`.
+/// What to write for a name <fn otherLanguageNames> lists, such as `Stdlib.List.flatMap`
+/// for `List.collect` or `Stdlib.Utf8.decode` for `Bytes.toString`.
 let guessedName(originalName: List<String>): Option<String> =
   let lastTwo =
     originalName
