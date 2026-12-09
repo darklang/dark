@@ -469,9 +469,11 @@ module Requirements =
     let memo =
       System.Collections.Generic.Dictionary<PT.Hash * List<Numbers>, Numbers>()
     let contexts = System.Collections.Generic.Dictionary<PT.Hash, int>()
-    let add path effects =
+    // paths are built innermost-first, and reversed only when one is kept
+    let add reversedPath effects =
       for effect in effects do
-        if not (Map.containsKey effect paths) then paths <- Map.add effect path paths
+        if not (Map.containsKey effect paths) then
+          paths <- Map.add effect (List.rev reversedPath) paths
     let classify (builtin : PT.FQFnName.Builtin) values =
       let declared =
         callEffectsFor (builtin.name, builtin.version)
@@ -496,7 +498,7 @@ module Requirements =
             Set.remove E.Effect.FileWrite effects)
       | _ -> declared
     let rec call path name values : Numbers =
-      let path = path @ [ name ]
+      let path = name :: path
       match name with
       | PT.FQFnName.Builtin builtin ->
         add path (classify builtin values)

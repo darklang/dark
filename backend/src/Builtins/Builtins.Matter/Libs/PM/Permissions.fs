@@ -411,22 +411,41 @@ let fns () : List<BuiltInFn> =
 
     policyFn
       "pmFnPermissionRequirements"
-      [ Param.make "hash" TString "The package-fn hash to analyze" ]
-      (TTuple(
-        TList(TCustomType(NR.ok (EffectsToDT.Effect.typeName ()), [])),
-        TBool,
-        []
+      [ Param.make "hashes" (TList TString) "The package-fn hashes to analyze" ]
+      (TList(
+        TTuple(
+          TList(TCustomType(NR.ok (EffectsToDT.Effect.typeName ()), [])),
+          TBool,
+          []
+        )
       ))
-      "The transitive permission requirements of a package function (including code it can return for later use), and whether the analysis was complete. Incomplete analysis — a dynamic call the static walk can't follow, e.g. a callback in `List.map` — returns the partial effects with `false`; it is NOT an error, so callers display it as incomplete rather than crashing. Approval fails closed on incompleteness separately."
+      "For each package function, in order: its transitive permission requirements (including code it can return for later use), and whether the analysis was complete. Incomplete analysis — a dynamic call the static walk can't follow, e.g. a callback in `List.map` — returns the partial effects with `false`; it is NOT an error, so callers display it as incomplete rather than crashing. Approval fails closed on incompleteness separately. Functions the hashes have in common are analyzed once."
       (fun state args ->
         match args with
-        | [| DString hashStr |] ->
-          let result =
-            PackagePermissions.permissionRequirements
+        | [| DList(_, Items hashes) |] ->
+          let hashes =
+            hashes
+            |> List.map (function
+              | DString h -> h
+              | _ -> incorrectArgs ())
+          let itemType =
+            KTTuple(
+              VT.known (KTList(VT.known (EffectsToDT.Effect.knownType ()))),
+              VT.bool,
+              []
+            )
+          let results =
+            PackagePermissions.permissionRequirementsOfEach
               PackagePermissions.Load.fromStore
               (builtinEffects state).callEffectsFor
-              hashStr
-          DTuple(EffectsToDT.toDT result.requiredEffects, DBool result.complete, [])
+              hashes
+            |> List.map (fun result ->
+              DTuple(
+                EffectsToDT.toDT result.requiredEffects,
+                DBool result.complete,
+                []
+              ))
+          DList(VT.known itemType, Items results)
         | _ -> incorrectArgs ()) ]
 
 

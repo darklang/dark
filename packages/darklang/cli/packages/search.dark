@@ -1809,6 +1809,10 @@ let executeQuery(state: AppState, args: List<String>): AppState =
           else
             ()
 
+          let badges =
+            Permissions.Command.requirementBadges(
+              Stdlib.List.take(results.fns, resultCap) |> Stdlib.List.map(fun i -> i.entity.hash))
+
           order
           |> Stdlib.List.iter(fun tag ->
             match tag with
@@ -1819,7 +1823,7 @@ let executeQuery(state: AppState, args: List<String>): AppState =
                 let sigBody = Signatures.formatFn(ctx, item.entity)
                 let badge =
                   Stdlib.Cli.UI.Colors.dimText(
-                    Permissions.Command.requirementBadge(item.entity.hash))
+                    Stdlib.Dict.get(badges, item.entity.hash) |> Stdlib.Option.withDefault(""))
 
                 let line =
                   $"{fullPathOf(item)} {Stdlib.Cli.UI.Colors.dimText(sigBody)}{mark} {badge}"
