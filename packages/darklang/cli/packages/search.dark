@@ -152,14 +152,30 @@ let wordSynonyms(word: String): List<String> =
 /// What a query reaching for something Dark does not have should read instead.
 let conceptNote(query: String): Option<String> =
   let words = queryTokens(query)
-  if Stdlib.List.any(words, fun w -> w == "channel" || w == "channels" || w == "mailbox") then
+  let has = fun ws -> Stdlib.List.any(words, fun w -> Stdlib.List.contains(ws, w))
+  if has([ "channel", "channels", "mailbox" ]) then
     Some(
       "  (Dark has no channels: `Exec.spawn` runs a function beside yours and `Exec.await` takes its result; `dark docs processes` has more)")
-  else if
-    Stdlib.List.any(words, fun w -> w == "thread" || w == "parallel" || w == "concurrent")
-  then
+  else if has([ "thread", "parallel", "concurrent" ]) then
     Some(
       "  (`List.map` spreads across cores and overlaps reads by itself; `dark docs processes` has more)")
+  else if
+    has([ "mutable", "mutation", "global", "ref", "in-memory", "memory" ])
+    || has([ "state" ]) && has([ "shared", "between", "requests" ])
+  then
+    Some(
+      "  (Dark has no mutable variables or shared memory: pass state along, as in `List.fold`; a server keeps data between requests in a file, see `dark docs http-server`)")
+  else if has([ "tcp", "udp", "socket", "sockets" ]) then
+    Some(
+      "  (Dark has no raw sockets: `Stdlib.HttpServer` serves HTTP and `Stdlib.HttpClient` calls it; `dark docs http-server` has more)")
+  else if
+    has([ "timezone", "localtime", "tz" ])
+    || has([ "local" ]) && has([ "time", "date", "zone", "offset" ])
+  then
+    Some("  (`Stdlib.DateTime` is always UTC; there is no local time zone)")
+  else if has([ "exception", "exceptions", "throw", "panic", "raise" ]) then
+    Some(
+      "  (Dark has nothing to throw: a function that can fail returns a Result, as `Error(message)`; only a few operations, such as `/` by 0, stop with a runtime error)")
   else
     None
 
