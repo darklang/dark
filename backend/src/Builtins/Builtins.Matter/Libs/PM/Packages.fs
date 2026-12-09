@@ -762,44 +762,6 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       deprecated = NotDeprecated }
 
 
-    // Restore a name to existing content with a distinct, stamped override op.
-    // A bare SetName would deduplicate against its original binding and do nothing.
-    { name = fn "pmSetName" 0
-      typeParams = []
-      parameters =
-        [ branchParam
-          Param.make
-            "location"
-            (TCustomType(NR.ok (PT2DT.PackageLocation.typeName ()), []))
-            "The name to bind"
-          Param.make
-            "itemKind"
-            (TCustomType(NR.ok (PT2DT.ItemKind.typeName ()), []))
-            "fn, type, value, trait, impl or test"
-          Param.make
-            "hash"
-            (TCustomType(NR.ok (PT2DT.Hash.typeName ()), []))
-            "Existing content to bind the name to" ]
-      returnType = TypeReference.result TUnit TString
-      description =
-        "Binds a name to content already in the store, as a Decision/Override op. Errors if the content isn't there."
-      fn =
-        (function
-        | _, _, _, [| DUuid branchGuid; locationDval; itemKindDval; hashDval |] ->
-          let loc = PT2DT.PackageLocation.fromDT locationDval
-          let kind = PT2DT.ItemKind.fromDT itemKindDval
-          let hash = PT2DT.Hash.fromDT hashDval
-          match rebind (branchOfParam branchGuid) loc kind hash with
-          | Ok() -> Dval.resultOk KTUnit KTString DUnit
-          | Error e -> DString e |> Dval.resultError KTUnit KTString
-        | _ -> incorrectArgs ())
-      previewable = Impure
-      // It authors an op. `Decision`/`Override` is a write whatever the name suggests, and this one
-      // reaches `Inserts`.
-      callEffects = set [ Effect.PackageRead; Effect.PackageWrite ]
-      deprecated = NotDeprecated }
-
-
     // Dependency queries and propagation must agree on who calls what after a rename.
     // Share that logic here and fetch only the callers of the requested items.
     { name = fn "pmDependents" 0
