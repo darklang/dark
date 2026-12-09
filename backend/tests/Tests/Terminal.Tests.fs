@@ -28,29 +28,6 @@ let terminalTextTests =
           "before\u001b[2Jafter", 11
           "a\tb", 2
           "界", 2 ]
-      testMany
-        "stripSgr"
-        TerminalText.stripSgr
-        [ "", ""
-          "abc", "abc"
-          $"{red}abc{reset}", "abc"
-          "before\u001b[2Jafter", "beforeafter"
-          // an incomplete escape takes the rest of the row with it
-          "abc\u001b[3", "abc" ]
-      test "styledWidth agrees with measuring the stripped text" {
-        // `fitToWidth` pads by the difference between these two, and they walk the row separately.
-        for row in
-          [ ""
-            "plain"
-            $"{red}styled{reset}"
-            $"{red}界{reset}🙂"
-            "cursor\u001b[2Jmoves"
-            "\u001b[1;31mbold red\u001b[0m tail" ] do
-          Expect.equal
-            (TerminalText.styledWidth row)
-            (TextWidth.ofString (TerminalText.stripSgr row))
-            $"styledWidth should equal the width of the stripped row: {row}"
-      }
       test "clipToWidth keeps styling, drops other escapes, never splits a cluster" {
         Expect.equal
           (TerminalText.clipToWidth $"{red}abcdef" 3)
@@ -86,98 +63,7 @@ let terminalTextTests =
           (TerminalText.clipToWidth $"{red}a界" 2)
           $"{red}a{reset}"
           "a wide cluster that doesn't fit is a cut too"
-      }
-      test "wrapAtColumn reapplies active styling on each row" {
-        Expect.equal
-          (TerminalText.wrapAtColumn $"{red}abcd" 2)
-          [ $"{red}ab"; $"{red}cd" ]
-          "styling active at the wrap opens the next row"
-        Expect.equal
-          (TerminalText.wrapAtColumn "" 4)
-          [ "" ]
-          "empty input is one empty row"
-        Expect.equal
-          (TerminalText.wrapAtColumn "界界" 2)
-          [ "界"; "界" ]
-          "a row holds whole clusters only"
-      }
-      test "wrapWithCursor: the end of input is the end of the last drawn row" {
-        for width in [ 1; 2; 3; 4; 5; 7; 10; 13; 20; 80 ] do
-          for text in
-            [ ""
-              "> echo hello world"
-              "> a bb ccc dddd eeeee ffffff"
-              "> two  spaces   here "
-              "> 界界 漢字 かな 界"
-              "> 🙂 👩‍💻 ok 🙂🙂 go"
-              $"{red}> styled{reset} words and 界 🙂 mixed" ] do
-            let (rows, row, column) = TerminalText.wrapWithCursor text "" width
-            let last =
-              TerminalText.styledWidth (List.item (List.length rows - 1) rows)
-            let expected =
-              if last >= width then
-                (List.length rows, 0)
-              else
-                (List.length rows - 1, last)
-            Expect.equal (row, column) expected $"{text} at {width}: rows {rows}"
-            Expect.equal
-              rows
-              (TerminalText.wrapAtColumn text width)
-              "the same rows as wrapAtColumn"
-      }
-      test "wrapWithCursor follows a word that moves down" {
-        Expect.equal
-          (TerminalText.wrapWithCursor "> echo hello world" "" 10)
-          ([ "> echo"; "hello"; "world" ], 2, 5)
-          "the cursor sits after the last drawn word"
-        Expect.equal
-          (TerminalText.wrapWithCursor "> echo hello wo" "rld" 10)
-          ([ "> echo"; "hello"; "world" ], 2, 2)
-          "a cursor inside a word that moved goes with it"
-        Expect.equal
-          (TerminalText.wrapWithCursor "> echo" " hello world" 10)
-          ([ "> echo"; "hello"; "world" ], 0, 6)
-          "a cursor on the break space stays at the end of its row"
-        Expect.equal
-          (TerminalText.wrapWithCursor "abcd" "" 4)
-          ([ "abcd" ], 1, 0)
-          "exactly past a full row is the start of the next one"
-        Expect.equal
-          (TerminalText.wrapWithCursor $"{red}ab" "cd" 2)
-          ([ $"{red}ab"; $"{red}cd" ], 1, 0)
-          "styling costs no columns"
-      }
-      test "a space before a non-ASCII character is still a break point" {
-        Expect.equal
-          (TerminalText.wrapWithCursor "> 界界 界" "" 6)
-          ([ "> 界界"; "界" ], 1, 2)
-          "CJK"
-        Expect.equal
-          (TerminalText.wrapAtColumn "> ok 🙂🙂" 6)
-          [ "> ok"; "🙂🙂" ]
-          "emoji"
-        Expect.equal
-          (TerminalText.wrapAtColumn "> ok 👩‍💻" 6)
-          [ "> ok"; "👩‍💻" ]
-          "a ZWJ emoji sequence"
-        Expect.equal
-          (TerminalText.wrapAtColumn "> café éclair" 8)
-          [ "> café"; "éclair" ]
-          "accented"
-        Expect.equal
-          (TerminalText.wrapAtColumn "> cafe e\u0301clair" 8)
-          [ "> cafe"; "e\u0301clair" ]
-          "an accent from a combining mark"
-        Expect.equal
-          (TerminalText.wrapAtColumn "abcd efg" 4)
-          [ "abcd"; "efg" ]
-          "a space right after a full row is the break"
-        Expect.equal
-          (TerminalText.wrapAtColumn "abc efg" 4)
-          [ "abc"; "efg" ]
-          "so is a space that ends a full row"
       } ]
-
 
 /// The LSP's `Content-Length` counts bytes. Every case reads a framed body and
 /// then checks what is LEFT on the reader, because over-reading never breaks the

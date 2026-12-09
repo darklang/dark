@@ -112,8 +112,8 @@ let terminalSize () : int64 * int64 =
     (width, height)
 
 
-/// A column count as the text helpers take it. Past Int32 is wider than any row, so it clips and
-/// wraps the same as Int32's limit.
+/// A column count as the text helpers take it. Past Int32 is wider than any row, so it clips the
+/// same as Int32's limit.
 let private columns (maxWidth : int64) : int =
   int (
     System.Math.Clamp(
@@ -247,67 +247,6 @@ let fns () : List<BuiltInFn> =
         (function
         | _, _, _, [| DString text; DInt64 maxWidth |] ->
           DString(TerminalText.clipToWidth text (columns maxWidth))
-        | _ -> incorrectArgs ())
-      previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
-    { name = fn "cliTerminalStripSgr" 0
-      typeParams = []
-      parameters =
-        [ Param.make "text" TString "One logical row, possibly carrying SGR styling" ]
-      returnType = TString
-      description =
-        "Drop SGR styling, other escapes and control characters, leaving the visible text"
-      fn =
-        (function
-        | _, _, _, [| DString text |] -> DString(TerminalText.stripSgr text)
-        | _ -> incorrectArgs ())
-      previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
-    { name = fn "cliTerminalWrapAtColumn" 0
-      typeParams = []
-      parameters =
-        [ Param.make "text" TString "One logical row, possibly carrying SGR styling"
-          Param.make "maxWidth" TInt64 "Terminal columns to wrap at" ]
-      returnType = TList TString
-      description =
-        "Break text into terminal-width rows at the column, restating styling across a wrap"
-      fn =
-        (function
-        | _, _, _, [| DString text; DInt64 maxWidth |] ->
-          TerminalText.wrapAtColumn text (columns maxWidth)
-          |> List.map DString
-          |> fun rows -> DList(VT.string, Items(rows))
-        | _ -> incorrectArgs ())
-      previewable = Pure
-      callEffects = Set.empty
-      deprecated = NotDeprecated }
-
-
-    { name = fn "cliTerminalWrapWithCursor" 0
-      typeParams = []
-      parameters =
-        [ Param.make "before" TString "Text before the cursor, maybe styled"
-          Param.make "after" TString "Text after the cursor, maybe styled"
-          Param.make "maxWidth" TInt64 "Terminal columns to wrap at" ]
-      returnType = TTuple(TList TString, TInt64, [ TInt64 ])
-      description =
-        "Wrap before + after as cliTerminalWrapAtColumn does, with the zero-based (row, column) of the cursor between them"
-      fn =
-        (function
-        | _, _, _, [| DString before; DString after; DInt64 maxWidth |] ->
-          let (rows, row, column) =
-            TerminalText.wrapWithCursor before after (columns maxWidth)
-          DTuple(
-            DList(VT.string, Items(List.map DString rows)),
-            Dval.dint64 (int64 row),
-            [ Dval.dint64 (int64 column) ]
-          )
         | _ -> incorrectArgs ())
       previewable = Pure
       callEffects = Set.empty

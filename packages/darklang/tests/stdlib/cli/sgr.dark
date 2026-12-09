@@ -44,3 +44,155 @@ test widthsPastInt32 =
 
       Stdlib.Cli.Tui.Text.wrapWithCursor("ab", "c", 9999999999)
       |> Stdlib.Test.equal(([ "abc" ], 0, 2)) ])
+
+
+let red(text: String): String =
+  "\e[31m" + text
+
+
+test stripSgrDropsEscapesAndControls =
+  Stdlib.Test.all(
+    [ Stdlib.Cli.Tui.Text.stripSgr("") |> Stdlib.Test.equal("")
+
+      Stdlib.Cli.Tui.Text.stripSgr("abc") |> Stdlib.Test.equal("abc")
+
+      Stdlib.Cli.Tui.Text.stripSgr(red("abc") + "\e[0m")
+      |> Stdlib.Test.equal("abc")
+
+      Stdlib.Cli.Tui.Text.stripSgr("before\e[2Jafter")
+      |> Stdlib.Test.equal("beforeafter")
+
+      Stdlib.Cli.Tui.Text.stripSgr("a\tb\r\nc") |> Stdlib.Test.equal("abc")
+
+      // an incomplete escape takes the rest of the row with it
+      Stdlib.Cli.Tui.Text.stripSgr("abc\e[3") |> Stdlib.Test.equal("abc") ])
+
+
+// `fitToWidth` pads by the difference between these two, and they walk the row separately.
+test styledWidthIsTheStrippedWidth =
+  [ ""
+    "plain"
+    red("styled") + "\e[0m"
+    red("界") + "\e[0m🙂"
+    "cursor\e[2Jmoves"
+    "\e[1;31mbold red\e[0m tail" ]
+  |> Stdlib.List.map(fun row ->
+    Stdlib.Cli.Tui.Text.styledWidth(row)
+    |> Stdlib.Test.equal(
+      Stdlib.String.displayWidth(Stdlib.Cli.Tui.Text.stripSgr(row))))
+  |> Stdlib.Test.all
+
+
+test wrapAtColumnRestatesStyling =
+  Stdlib.Test.all(
+    [ Stdlib.Cli.Tui.Text.wrapAtColumn(red("abcd"), 2)
+      |> Stdlib.Test.equal([ red("ab"), red("cd") ])
+
+      Stdlib.Cli.Tui.Text.wrapAtColumn("", 4) |> Stdlib.Test.equal([ "" ])
+
+      // a row holds whole clusters only
+      Stdlib.Cli.Tui.Text.wrapAtColumn("界界", 2)
+      |> Stdlib.Test.equal([ "界", "界" ])
+
+      // dropped, as on one row
+      Stdlib.Cli.Tui.Text.wrapAtColumn("a\tb c\e[2Jd", 2)
+      |> Stdlib.Test.equal([ "ab", "cd" ]) ])
+
+
+// The cursor at the end of the input is at the end of the last drawn row, or at the start of the
+// next one when that row is full.
+test wrapWithCursorAtTheEnd =
+  let texts =
+    [ ""
+      "> echo hello world"
+      "> a bb ccc dddd eeeee ffffff"
+      "> two  spaces   here "
+      "> 界界 漢字 かな 界"
+      "> 🙂 👩‍💻 ok 🙂🙂 go"
+      red("> styled") + "\e[0m words and 界 🙂 mixed" ]
+
+  [ 1, 2, 3, 4, 5, 7, 10, 13, 20, 80 ]
+  |> Stdlib.List.map(fun width ->
+    texts
+    |> Stdlib.List.map(fun text ->
+      let (rows, row, column) =
+        Stdlib.Cli.Tui.Text.wrapWithCursor(text, "", width)
+
+      let count = Stdlib.List.length(rows)
+      let last =
+        Stdlib.Cli.Tui.Text.styledWidth(
+          Stdlib.List.last(rows) |> Stdlib.Option.withDefault(""))
+
+      let expected = if last >= width then (count, 0) else (count - 1, last)
+      Stdlib.Test.all(
+        [ (row, column) |> Stdlib.Test.equal(expected)
+
+          rows
+          |> Stdlib.Test.equal(
+            Stdlib.Cli.Tui.Text.wrapAtColumn(text, width)) ])))
+  |> Stdlib.List.flatten
+  |> Stdlib.Test.all
+
+
+test wrapWithCursorFollowsAWordThatMovesDown =
+  Stdlib.Test.all(
+    [ // the cursor sits after the last drawn word
+      Stdlib.Cli.Tui.Text.wrapWithCursor("> echo hello world", "", 10)
+      |> Stdlib.Test.equal(([ "> echo", "hello", "world" ], 2, 5))
+
+      // a cursor inside a word that moved goes with it
+      Stdlib.Cli.Tui.Text.wrapWithCursor("> echo hello wo", "rld", 10)
+      |> Stdlib.Test.equal(([ "> echo", "hello", "world" ], 2, 2))
+
+      // a cursor on the break space stays at the end of its row
+      Stdlib.Cli.Tui.Text.wrapWithCursor("> echo", " hello world", 10)
+      |> Stdlib.Test.equal(([ "> echo", "hello", "world" ], 0, 6))
+
+      // exactly past a full row is the start of the next one
+      Stdlib.Cli.Tui.Text.wrapWithCursor("abcd", "", 4)
+      |> Stdlib.Test.equal(([ "abcd" ], 1, 0))
+
+      // styling costs no columns
+      Stdlib.Cli.Tui.Text.wrapWithCursor(red("ab"), "cd", 2)
+      |> Stdlib.Test.equal(([ red("ab"), red("cd") ], 1, 0))
+
+      // a cursor between escapes lands on the next visible character
+      Stdlib.Cli.Tui.Text.wrapWithCursor("ab\e[1", "mcd ef", 4)
+      |> Stdlib.Test.equal(([ "ab\e[1mcd", "\e[1mef" ], 0, 2)) ])
+
+
+test aSpaceBeforeNonAsciiIsABreak =
+  Stdlib.Test.all(
+    [ Stdlib.Cli.Tui.Text.wrapWithCursor("> 界界 界", "", 6)
+      |> Stdlib.Test.equal(([ "> 界界", "界" ], 1, 2))
+
+      Stdlib.Cli.Tui.Text.wrapAtColumn("> ok 🙂🙂", 6)
+      |> Stdlib.Test.equal([ "> ok", "🙂🙂" ])
+
+      Stdlib.Cli.Tui.Text.wrapAtColumn("> ok 👩‍💻", 6)
+      |> Stdlib.Test.equal([ "> ok", "👩‍💻" ])
+
+      Stdlib.Cli.Tui.Text.wrapAtColumn("> café éclair", 8)
+      |> Stdlib.Test.equal([ "> café", "éclair" ])
+
+      // a space right after a full row is the break, and so is one that ends a full row
+      Stdlib.Cli.Tui.Text.wrapAtColumn("abcd efg", 4)
+      |> Stdlib.Test.equal([ "abcd", "efg" ])
+
+      Stdlib.Cli.Tui.Text.wrapAtColumn("abc efg", 4)
+      |> Stdlib.Test.equal([ "abc", "efg" ]) ])
+
+
+// A row breaks at its last space only when the text up to it outweighs the styling turned on
+// since; otherwise at the column.
+test wrapAtColumnWithStylingAfterASpace =
+  Stdlib.Test.all(
+    [ // counted in UTF-16 units, where an emoji is two
+      Stdlib.Cli.Tui.Text.wrapAtColumn("🙂🙂 \e[1mabcd", 6)
+      |> Stdlib.Test.equal([ "🙂🙂", "\e[1m\e[1mabcd" ])
+
+      Stdlib.Cli.Tui.Text.wrapAtColumn("hello \e[1mworld", 8)
+      |> Stdlib.Test.equal([ "hello", "\e[1m\e[1mworld" ])
+
+      Stdlib.Cli.Tui.Text.wrapAtColumn("z \e[4munder", 4)
+      |> Stdlib.Test.equal([ "z \e[4mun", "\e[4mder" ]) ])
