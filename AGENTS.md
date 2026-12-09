@@ -125,13 +125,13 @@ Builds are explicit. Edit as many files as you like, then:
     scripts/dev/plan             # what that would do, without doing it
     scripts/dev/status           # did it work, and is the tree ahead of it?
 
-`build` blocks, prints the steps it chose, and exits nonzero if any fails. Measured on
-an idle machine in August 2026, and again in October on a box at load ~20, where the
-reload came out at 28-39s and a `.fs` change at 78-97s:
+`build` blocks, prints the steps it chose, and exits nonzero if any fails. Measured in
+December 2026, at load 1 and again at load ~20:
 
-    .dark change    ~34s   the whole package set reloads, not just your file
-    .fs change      ~74s   39s compiling, then that same ~34s reload
-    nothing changed  0.2s  compared by content, so a `touch` or a branch switch is free
+    .dark change     2-8s   only the changed declarations and their dependents are applied;
+                            8s is a Stdlib function with ~1,500 dependents
+    .fs change      51-72s  14-21s compiling, then a 36-50s reload of the whole package set
+    nothing changed  0.3s   compared by content, so a `touch` or a branch switch is free
 
 The cost and history of those numbers are in `docs/agent-traps.md`, under "Builds".
 
