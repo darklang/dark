@@ -41,8 +41,7 @@ if [[ ! -f "$KEPT" ]]; then
   rm -f "$BUILD" "$BUILD-wal" "$BUILD-shm"
 
   echo "Running migrations ($LOGS/test-migrations.log)"
-  (cd backend && DARK_CONFIG_TELEMETRY_EXPORTER=none \
-    "$LOCALEXEC" migrations run > "$LOGS/test-migrations.log" 2>&1)
+  (cd backend && "$LOCALEXEC" migrations run > "$LOGS/test-migrations.log" 2>&1)
 
   # Most of a reload is checking trait calls, and the dev store has already checked most of
   # them. Its cache is keyed on the build and the body, so a stale entry is never used.
