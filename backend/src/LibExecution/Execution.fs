@@ -49,93 +49,7 @@ let noTestContext : RT.TestContext =
     stoppedAtImpure = false
 
     exceptionReports = []
-    expectedExceptionCount = 0
     postTestExecutionHook = fun _ -> () }
-
-/// `executeApplicable` is defined further down, after the VM pool it needs;
-/// `createState` reaches it through this cell, assigned once that definition exists.
-let mutable private callApplicableCell
-  : RT.ExecutionState
-      -> LibExecution.Permissions.Access
-      -> RT.Applicable
-      -> NEList<RT.Dval>
-      -> Task<RT.ExecutionResult> =
-  fun _ _ _ _ ->
-    Exception.raiseInternal "callApplicable used before Execution initialised" []
-
-let createState
-  (builtins : RT.Builtins)
-  (pm : RT.PackageManager)
-  (tracing : RT.Tracing.Tracing)
-  (reportException : RT.ExceptionReporter)
-  (notify : RT.Notifier)
-  : RT.ExecutionState =
-  { tracing = tracing
-    // The defaults; a host that reads its own settings (the CLI) replaces them.
-    traceCaps = RT.Tracing.defaultCaps
-    test = noTestContext
-    reportException = reportException
-    notify = notify
-
-    packageFnCallCache = System.Collections.Concurrent.ConcurrentDictionary()
-
-    descriptorSession = Host.createLazyDescriptorSession ()
-    host = Host.Config.defaults ()
-    clock = HostClock.Real
-    random = HostRandom.Real
-
-    builtins = builtins
-    types = RT.Types.ofPackage pm.getType
-    traits = { trait_ = pm.getTrait }
-    values = { builtIn = builtins.values; package = pm.getValue }
-    blobs = { get = pm.getBytes; persist = pm.persistBytes }
-    fns =
-      { builtIn = builtins.fns
-        package = pm.getFn
-        isHarmful = pm.isHarmful
-        implCandidates = pm.implCandidates
-        implCandidatesByMethod = pm.implCandidatesByMethod
-        implSelectionMemo = pm.implSelectionMemo
-        implGeneration = pm.implGeneration }
-
-    allowHarmful = false
-
-    computeOnly = RT.ComputeOnly.No
-    spread = RT.SpreadSettings.defaults ()
-    exec = RT.ExecSettings.defaults ()
-
-    fnPurity = fun _ -> RT.Purity.Unknown
-
-    // Fail-safe default: deny all host effects. An embedder that forgets to
-    // install a policy gets a confined execution, not an unrestricted one. The
-    // CLI host seeds `dark run`/`eval` from `PolicyStore`; trusted internal
-    // callers and tests opt into permissive explicitly with
-    // `setInstancePolicy Policy.allowAll`.
-    access = LibExecution.Permissions.Access.denyAll
-    runGrants = LibExecution.Permissions.Policy.denyAll
-
-    packagePolicy = fun _ _ -> None
-
-
-    canManagePolicies = false
-
-    // Deny-all by default: only a host that knows its bundled set opts fns in.
-    isBundledPackageFn = fun _ -> false
-
-
-    deniedRequests = ResizeArray()
-    permissionAccess = fun access -> access
-    requestPermission = None
-
-    callApplicable =
-      fun st access applicable args -> callApplicableCell st access applicable args
-
-    accountID = None
-
-    // Main unless a caller says otherwise. `createState` is RT-level and has no way
-    // to read which branch the process picked; the CLI host sets this per entry
-    // point, like `access` and `accountID`.
-    branchId = Branching.BranchId.Main }
 
 /// Set the operator-owned maximum before starting a run.
 let setInstancePolicy
@@ -513,7 +427,78 @@ let executeApplicable
   runLoaded exeState access vm
 
 
-callApplicableCell <- executeApplicable
+let createState
+  (builtins : RT.Builtins)
+  (pm : RT.PackageManager)
+  (tracing : RT.Tracing.Tracing)
+  (reportException : RT.ExceptionReporter)
+  (notify : RT.Notifier)
+  : RT.ExecutionState =
+  { tracing = tracing
+    // The defaults; a host that reads its own settings (the CLI) replaces them.
+    traceCaps = RT.Tracing.defaultCaps
+    test = noTestContext
+    reportException = reportException
+    notify = notify
+
+    packageFnCallCache = System.Collections.Concurrent.ConcurrentDictionary()
+
+    descriptorSession = Host.createLazyDescriptorSession ()
+    host = Host.Config.defaults ()
+    clock = HostClock.Real
+    random = HostRandom.Real
+
+    builtins = builtins
+    types = RT.Types.ofPackage pm.getType
+    traits = { trait_ = pm.getTrait }
+    values = { builtIn = builtins.values; package = pm.getValue }
+    blobs = { get = pm.getBytes; persist = pm.persistBytes }
+    fns =
+      { builtIn = builtins.fns
+        package = pm.getFn
+        isHarmful = pm.isHarmful
+        implCandidates = pm.implCandidates
+        implCandidatesByMethod = pm.implCandidatesByMethod
+        implSelectionMemo = pm.implSelectionMemo
+        implGeneration = pm.implGeneration }
+
+    allowHarmful = false
+
+    computeOnly = RT.ComputeOnly.No
+    spread = RT.SpreadSettings.defaults ()
+    exec = RT.ExecSettings.defaults ()
+
+    fnPurity = fun _ -> RT.Purity.Unknown
+
+    // Fail-safe default: deny all host effects. An embedder that forgets to
+    // install a policy gets a confined execution, not an unrestricted one. The
+    // CLI host seeds `dark run`/`eval` from `PolicyStore`; trusted internal
+    // callers and tests opt into permissive explicitly with
+    // `setInstancePolicy Policy.allowAll`.
+    access = LibExecution.Permissions.Access.denyAll
+    runGrants = LibExecution.Permissions.Policy.denyAll
+
+    packagePolicy = fun _ _ -> None
+
+
+    canManagePolicies = false
+
+    // Deny-all by default: only a host that knows its bundled set opts fns in.
+    isBundledPackageFn = fun _ -> false
+
+
+    deniedRequests = ResizeArray()
+    permissionAccess = fun access -> access
+    requestPermission = None
+
+    callApplicable = executeApplicable
+
+    accountID = None
+
+    // Main unless a caller says otherwise. `createState` is RT-level and has no way
+    // to read which branch the process picked; the CLI host sets this per entry
+    // point, like `access` and `accountID`.
+    branchId = Branching.BranchId.Main }
 
 
 /// One argument, without the `NEList` holding it.
