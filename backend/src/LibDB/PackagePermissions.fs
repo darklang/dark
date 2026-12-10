@@ -165,6 +165,17 @@ let permissionRequirements
   let closure = loadClosure load root
   Requirements.forFunction callEffectsFor closure root
 
+/// `permissionRequirements` for each hash, from one shared closure, so the functions they have in
+/// common are loaded and analyzed once.
+let permissionRequirementsOfEach
+  (load : Load)
+  (callEffectsFor : CallEffectsFor)
+  (hashes : List<string>)
+  : List<Requirements.Result> =
+  let roots = List.map PT.Hash hashes
+  let closure = loadClosureFrom load roots
+  roots |> List.map (Requirements.forFunction callEffectsFor closure)
+
 /// Whether a package fn is pure for a list op deciding to spread it (`RT.Purity`), over its
 /// whole closure: impure if anything it can reach is a builtin `Interpreter.spreadRefuses`, pure
 /// if nothing is and the analysis is complete, unknown otherwise. The same classifier the spread

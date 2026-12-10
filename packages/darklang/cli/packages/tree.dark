@@ -159,7 +159,13 @@ let execute(state: AppState, args: List<String>): AppState =
           let locationStr = formatLocation(startLocation)
           Stdlib.printLine($"Package tree from {locationStr}:")
           Stdlib.printLine("")
-          entries |> Stdlib.List.iter(fun e -> Stdlib.printLine(prettyLine(depSets, e)))
+          let badges =
+            entries
+            |> Stdlib.List.filter(fun e -> e.entityType == EntityType.Function)
+            |> Stdlib.List.map(fun e -> e.hash)
+            |> Permissions.Command.requirementBadges
+
+          entries |> Stdlib.List.iter(fun e -> Stdlib.printLine(prettyLine(depSets, badges, e)))
           state
 
         Output.answerWithRows(
@@ -286,8 +292,13 @@ let walk(
     |> Stdlib.List.flatten
 
 
-/// <param e> as the pretty tree prints it, marked ⚠ when deprecated.
-let prettyLine(depSets: Query.DeprecationSets, e: Entry): String =
+/// <param e> as the pretty tree prints it, marked ⚠ when deprecated, with its badge from
+/// <param badges> when it is a function.
+let prettyLine(
+  depSets: Query.DeprecationSets,
+  badges: Dict<LanguageTools.ProgramTypes.Hash, String>,
+  e: Entry)
+  : String =
   let icon = Display.getIcon(e.entityType) + " "
   let mark =
     if e.entityType == EntityType.Module then
@@ -297,7 +308,8 @@ let prettyLine(depSets: Query.DeprecationSets, e: Entry): String =
 
   let requirements =
     if e.entityType == EntityType.Function then
-      "  " + Stdlib.Cli.UI.Colors.dimText(Permissions.Command.requirementBadge(e.hash))
+      let badge = Stdlib.Dict.get(badges, e.hash) |> Stdlib.Option.withDefault("")
+      "  " + Stdlib.Cli.UI.Colors.dimText(badge)
     else
       ""
 

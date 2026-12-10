@@ -80,12 +80,21 @@ let permissionEffects(
     && e != LanguageTools.Permissions.Effect.Concurrency)
 
 
-/// The transitive permission requirements and whether analysis was complete.
-/// Incomplete analysis returns the effects found with `false`; fetch once and
-/// pass the result around because this walks the function's closure.
+/// For each hash, in order: the transitive permission requirements and whether analysis was
+/// complete. Incomplete analysis returns the effects found with `false`. This walks each
+/// function's closure, sharing what they have in common, so ask for a listing's rows together.
+let permissionRequirementsForHashes(
+  hashes: List<String>)
+  : List<(List<LanguageTools.Permissions.Effect> * Bool)> =
+  Builtin.pmFnPermissionRequirements(hashes)
+  |> Stdlib.List.map(fun((effects, complete)) -> (permissionEffects(effects), complete))
+
+
+/// `permissionRequirementsForHashes` for one hash; fetch once and pass the result around.
 let permissionRequirementsForHash(hash: String): (List<LanguageTools.Permissions.Effect> * Bool) =
-  let (effects, complete) = Builtin.pmFnPermissionRequirements(hash)
-  (permissionEffects(effects), complete)
+  match permissionRequirementsForHashes([ hash ]) with
+  | [requirements] -> requirements
+  | _ -> ([], false)
 
 
 /// Remove named approvals or commit the saved policy calculated by this command.
@@ -305,10 +314,18 @@ let requirementDisplay(hash: String): String =
   describeRequirements(permissionRequirementsForHash(hash))
 
 
-/// The bracketed requirements badge listings show next to a function,
+/// The bracketed requirements badge listings show next to each function, by hash,
 /// e.g. `[file-read]`; callers colour it for their view.
-let requirementBadge(hash: LanguageTools.ProgramTypes.Hash): String =
-  "[" + requirementDisplay(LanguageTools.ProgramTypes.hashToString(hash)) + "]"
+let requirementBadges(
+  hashes: List<LanguageTools.ProgramTypes.Hash>)
+  : Dict<LanguageTools.ProgramTypes.Hash, String> =
+  let requirements =
+    permissionRequirementsForHashes(
+      hashes |> Stdlib.List.map(LanguageTools.ProgramTypes.hashToString))
+
+  Stdlib.List.zipShortest(hashes, requirements)
+  |> Stdlib.List.map(fun((hash, r)) -> (hash, "[" + describeRequirements(r) + "]"))
+  |> Stdlib.Dict.fromList
 
 
 /// Effects describe the body; runtime permissions check the actual resources.
