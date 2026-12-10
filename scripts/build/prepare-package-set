@@ -11,7 +11,7 @@ set -euo pipefail
 PUBLISHED=""
 [[ "${1:-}" == "--published" ]] && PUBLISHED=--published
 
-DB="${HOME}/.darklang/${DARK_CONFIG_DB_NAME:-data.db}"
+DB="${HOME}/.darklang/data.db"
 LOG="${HOME}/.darklang/logs/packages.log"
 # What a reload reads besides packages/
 KERNEL=(backend ':!backend/tests' ':!backend/testfiles' scripts/build/reload-packages scripts/run-local-exec)

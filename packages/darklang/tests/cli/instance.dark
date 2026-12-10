@@ -132,11 +132,9 @@ let dispose(i: T): Unit =
 
 /// The environment that points a child at this instance rather than at the dev store.
 ///
-/// `HOME` (`USERPROFILE` on Windows) moves the store. `DARK_CONFIG_DB_NAME` is named rather than
-/// inherited, since a caller with it set would point the instance at a file it has no copy of.
+/// `HOME` (`USERPROFILE` on Windows) moves the store.
 let env(i: T): List<(String * String)> =
-  [ ("DARK_CONFIG_DB_NAME", "data.db")
-    ("HOME", home(i))
+  [ ("HOME", home(i))
     ("USERPROFILE", home(i))
     ("XDG_CONFIG_HOME", home(i) + "/config") ]
 

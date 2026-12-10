@@ -39,7 +39,7 @@ fi
 
 # In seed mode: if data.db is missing or empty, copy from seed.db
 if [[ "${DARK_CONFIG_PACKAGES_SOURCE:-disk}" == "seed" ]]; then
-  DB_PATH="${HOME}/.darklang/${DARK_CONFIG_DB_NAME:-data.db}"
+  DB_PATH="${HOME}/.darklang/data.db"
   SEED_PATH="${HOME}/.darklang/seed.db"
   if [[ ! -f "$DB_PATH" ]] || [[ $(stat -c%s "$DB_PATH" 2>/dev/null || echo 0) -lt 1000000 ]]; then
     if [[ -f "$SEED_PATH" ]]; then
@@ -55,5 +55,5 @@ echo -e "Running migrations (${grey}${MIGRATIONS_LOG}${reset})"
 # Recording is off in a shipped binary until somebody asks, and on in a dev store: a clone is
 # where you want `dark traces` to have your own morning in it, and CI's gates assert on what a
 # command did. Only when unset, so a store that said `traces record off` keeps it.
-sqlite3 "${HOME}/.darklang/${DARK_CONFIG_DB_NAME:-data.db}" \
+sqlite3 "${HOME}/.darklang/data.db" \
   "INSERT OR IGNORE INTO config_v0 (key, value) VALUES ('trace.record', 'on')"

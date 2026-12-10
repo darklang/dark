@@ -12,7 +12,7 @@
 #     scripts/run-tests --final       the last run before a merge: ahead of the other waiters for
 #                                     a slot (scripts/testing/_suite-slot)
 #
-# The suites share nothing they write: the F# tests use rundir/test-data.db and
+# The suites share nothing they write: the F# tests use rundir/fsharp-tests/ and
 # rundir/split-sequenced{,-2,-3}/, package-tests uses rundir/package-tests/, and each gate its
 # own rundir and HOME. Each suite's output goes to rundir/logs/run-tests/<suite>.log.
 #

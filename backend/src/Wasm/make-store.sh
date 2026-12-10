@@ -25,9 +25,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 SRC="$ROOT/rundir/data.db"
 OUT="${1:-$ROOT/rundir/wasm-repl/wwwroot/data.db}"
-# In `rundir`, not /tmp, so the sweep below can name it with a bare filename.
-TMP="$(mktemp -p "$ROOT/rundir" wasm-store-XXXXXX.db)"
-trap 'rm -f "$TMP" "$TMP-journal" "$TMP-wal" "$TMP-shm"' EXIT
+# The snapshot is the store of a HOME of its own, so the sweep below can point LocalExec at it.
+# In `rundir`, not /tmp, so the container sees it too.
+SWEEP_HOME="$(mktemp -d -p "$ROOT/rundir" wasm-store-XXXXXX)"
+trap 'rm -rf "$SWEEP_HOME"' EXIT
+mkdir -p "$SWEEP_HOME/.darklang/logs"
+TMP="$SWEEP_HOME/.darklang/data.db"
 
 [[ -f "$SRC" ]] || { echo "no store at $SRC (start the container and build first)" >&2; exit 1; }
 # A consistent snapshot even if the store is open in WAL mode elsewhere.
@@ -58,14 +61,15 @@ echo "cleared $(wc -l <<< "$traceTables") trace table(s): $(tr '\n' ' ' <<< "$tr
 # blobs of every value it replaced. On a clone that has been worked in this is the largest
 # table in the store by a wide margin.
 #
-# Pointed at the SNAPSHOT, not at the clone's own store, through DARK_CONFIG_DB_NAME: a bare
-# filename resolved against `rundir`, so there is no host path to carry across the container
-# hop that `run-local-exec` may make.
+# Pointed at the SNAPSHOT, not at the clone's own store, through HOME. `run-in-docker` turns the
+# host path into the container's; a HOME exported on the host would not cross that hop.
 #
 # Order matters. `Blob.sweepOrphans` scans `package_values` and nothing else, so a blob held
 # only by a trace or by a User DB row looks orphaned to it. The trace deletes above are what
 # make its answer right.
-(cd "$ROOT" && DARK_CONFIG_DB_NAME="$(basename "$TMP")" ./scripts/run-local-exec pm-sweep-blobs)
+IN_CONTAINER=()
+[[ -n "${IN_DEV_CONTAINER:-}" ]] || IN_CONTAINER=(./scripts/run-in-docker)
+(cd "$ROOT" && "${IN_CONTAINER[@]}" env HOME="$SWEEP_HOME" ./scripts/run-local-exec pm-sweep-blobs)
 
 # After the sweep, which reopens the file in WAL and leaves pages free.
 sqlite3 "$TMP" <<'SQL'
@@ -91,7 +95,7 @@ fi
 
 mkdir -p "$(dirname "$OUT")"
 mv "$TMP" "$OUT"
-chmod 644 "$OUT" # mktemp made it 0600; the web server has to read it
+chmod 644 "$OUT" # the web server has to read it
 # The page fetches data.db and the host sends it precompressed: brotli_static serves the .br
 # (about half the .gz), gzip_static the .gz to a client without brotli. The browser's fetch
 # inflates either, so the runtime never decodes the store itself.

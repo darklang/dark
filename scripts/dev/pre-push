@@ -78,11 +78,14 @@ ci_python_tests() {
 
 # CI exports its seed from a store it has just loaded from nothing. The dev store has been
 # reloaded many times, so its newest commit can hold no ops, and a test reading the seed's
-# baseline commit fails here and nowhere else. So load a fresh store of our own, in a subshell
-# so the dev store's name comes back after.
+# baseline commit fails here and nowhere else. So load a fresh store under a HOME of our own,
+# in a subshell so the real HOME comes back after. Its logs go where the dev store's do.
 fresh_seed() (
-  export DARK_CONFIG_DB_NAME=pre-push-seed.db
-  rm -f rundir/pre-push-seed.db rundir/pre-push-seed.db-wal rundir/pre-push-seed.db-shm
+  home="$PWD/rundir/pre-push-seed"
+  rm -rf "$home"
+  mkdir -p "$home/.darklang"
+  ln -s "$PWD/rundir/logs" "$home/.darklang/logs"
+  export HOME="$home"
   scripts/run-local-exec --published migrations run \
     && scripts/build/reload-packages --published \
     && scripts/run-local-exec --published export-seed rundir/seed.db

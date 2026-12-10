@@ -94,8 +94,7 @@ else
   } | "$SQL" "$db"
 fi
 
-if ! out=$(HOME="$home" USERPROFILE="$home" DARK_CONFIG_DB_NAME=data.db \
-  "$CLI" branches 2>&1); then
+if ! out=$(HOME="$home" USERPROFILE="$home" "$CLI" branches 2>&1); then
   printf 'the re-fold failed:\n%s\n' "$out" >&2
   exit 1
 fi

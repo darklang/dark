@@ -95,7 +95,6 @@ let private childEnv
   (dir : string)
   (psi : System.Diagnostics.ProcessStartInfo)
   : unit =
-  psi.Environment["DARK_CONFIG_DB_NAME"] <- "data.db"
   psi.Environment["HOME"] <- homeOf dir
   psi.Environment["USERPROFILE"] <- homeOf dir
 

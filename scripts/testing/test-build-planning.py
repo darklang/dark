@@ -449,7 +449,7 @@ class TestReloadStamp(unittest.TestCase):
     self.addCleanup(t.__exit__)
     home = os.path.join(t.dir, "home")
     os.makedirs(os.path.join(home, ".darklang"))
-    env = Env(HOME=home, DARK_CONFIG_DB_NAME=None)
+    env = Env(HOME=home)
     env.__enter__()
     self.addCleanup(env.__exit__)
     t.write("backend/Build/out/LocalExec/Debug/net11.0/LocalExec.dll", "builtins v1")
@@ -569,7 +569,7 @@ class TestReloadStamp(unittest.TestCase):
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     with open(os.path.join(root, "scripts", "build", "reload-packages")) as f:
       script = f.read()
-    self.assertIn('rm -f "${HOME}/.darklang/${DARK_CONFIG_DB_NAME:-data.db}.reload-stamp.json"',
+    self.assertIn('rm -f "${HOME}/.darklang/data.db.reload-stamp.json"',
                   script)
     self.assertTrue(_reloadstamp.record_path().endswith("/.darklang/data.db.reload-stamp.json"))
 

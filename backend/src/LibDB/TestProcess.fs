@@ -394,7 +394,6 @@ let run
                   path "result.bin" ]
               environment =
                 [ "DARK_MATTER_WRITE_SECRET", None
-                  "DARK_CONFIG_DB_NAME", Some "data.db"
                   "HOME", Some dir
                   "USERPROFILE", Some dir
                   "XDG_CONFIG_HOME", Some(path "config")

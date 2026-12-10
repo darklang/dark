@@ -1608,7 +1608,6 @@ let private reloadOf
       psi.RedirectStandardOutput <- true
       psi.RedirectStandardError <- true
       psi.Environment["HOME"] <- root
-      psi.Environment["DARK_CONFIG_DB_NAME"] <- "data.db"
       let p = System.Diagnostics.Process.Start psi
       let stdout = p.StandardOutput.ReadToEndAsync()
       let stderr = p.StandardError.ReadToEndAsync()

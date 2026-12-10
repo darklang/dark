@@ -33,7 +33,7 @@ def local_exec_dir(optimize):
 
 
 def db_path():
-  return os.path.join(os.environ["HOME"], ".darklang", os.getenv("DARK_CONFIG_DB_NAME", "data.db"))
+  return os.path.join(os.environ["HOME"], ".darklang", "data.db")
 
 
 def record_path():

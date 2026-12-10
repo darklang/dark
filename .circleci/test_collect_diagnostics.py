@@ -114,7 +114,7 @@ class DiagnosticsTests(unittest.TestCase):
 
   def test_successful_checks_and_unrelated_databases_are_not_saved(self):
     self.database("data.db")
-    self.database("test-data.db")
+    self.database("fsharp-tests/.darklang/data.db")
     self.database("trait-rival/.darklang/data.db")
     self.database("backups-test/.darklang/data.db")
     self.record("backend-tests")
@@ -122,21 +122,22 @@ class DiagnosticsTests(unittest.TestCase):
     diagnostics.failure_databases(self.root)
     saved = list((self.output / "databases").rglob("*.xz"))
     self.assertEqual([p.relative_to(self.output / "databases").as_posix()
-                      for p in saved], ["test-data.db.xz"])
+                      for p in saved], ["fsharp-tests/.darklang/data.db.xz"])
 
   def test_failed_split_run_saves_every_process_store(self):
-    self.database("test-data.db")
-    self.database("split-sequenced/.darklang/test-data.db")
-    self.database("split-sequenced-2/.darklang/test-data.db")
+    self.database("fsharp-tests/.darklang/data.db")
+    self.database("split-sequenced/.darklang/data.db")
+    self.database("split-sequenced-2/.darklang/data.db")
     self.record("backend-tests")
     diagnostics.failure_databases(self.root)
     saved = sorted(p.relative_to(self.output / "databases").as_posix()
                    for p in (self.output / "databases").rglob("*.xz"))
-    self.assertEqual(saved, ["split-sequenced-2/.darklang/test-data.db.xz",
-                             "split-sequenced/.darklang/test-data.db.xz", "test-data.db.xz"])
+    self.assertEqual(saved, ["fsharp-tests/.darklang/data.db.xz",
+                             "split-sequenced-2/.darklang/data.db.xz",
+                             "split-sequenced/.darklang/data.db.xz"])
 
   def test_successful_run_has_no_database_artifacts(self):
-    self.database("test-data.db")
+    self.database("fsharp-tests/.darklang/data.db")
     rc = diagnostics.record_check(self.root, "backend-tests",
                                   [sys.executable, "-c", "pass"])
     self.assertEqual(rc, 0)
@@ -144,13 +145,14 @@ class DiagnosticsTests(unittest.TestCase):
     self.assertFalse((self.output / "databases").exists())
 
   def test_failure_snapshot_includes_committed_wal_and_survives_collection(self):
-    source = sqlite3.connect(self.root / "test-data.db")
+    (self.root / "fsharp-tests/.darklang").mkdir(parents=True)
+    source = sqlite3.connect(self.root / "fsharp-tests/.darklang/data.db")
     self.addCleanup(source.close)
     source.execute("PRAGMA journal_mode=WAL")
     source.execute("CREATE TABLE evidence (message TEXT)")
     source.execute("INSERT INTO evidence VALUES ('failure detail')")
     source.commit()
-    self.assertGreater((self.root / "test-data.db-wal").stat().st_size, 0)
+    self.assertGreater((self.root / "fsharp-tests/.darklang/data.db-wal").stat().st_size, 0)
     rc = diagnostics.record_check(self.root, "backend-tests",
                                   [sys.executable, "-c", "raise SystemExit(7)"])
     self.assertEqual(rc, 7)
@@ -158,7 +160,7 @@ class DiagnosticsTests(unittest.TestCase):
     diagnostics.collect(self.root)
     restored = Path(self.temporary.name) / "restored.db"
     restored.write_bytes(lzma.decompress(
-      (self.output / "databases/test-data.db.xz").read_bytes()))
+      (self.output / "databases/fsharp-tests/.darklang/data.db.xz").read_bytes()))
     with sqlite3.connect(restored) as snapshot:
       self.assertEqual(snapshot.execute("SELECT * FROM evidence").fetchall(),
                        [("failure detail",)])
@@ -166,7 +168,7 @@ class DiagnosticsTests(unittest.TestCase):
   def test_missing_corrupt_and_outside_databases_are_reported(self):
     for name in ["backend-tests", "gate-trait-choice-survives-rival", "packages"]:
       self.record(name)
-    self.write("test-data.db", b"not sqlite")
+    self.write("fsharp-tests/.darklang/data.db", b"not sqlite")
     outside = Path(self.temporary.name) / "outside.db"
     outside.write_bytes(b"do not upload")
     (self.root / "data.db").symlink_to(outside)
@@ -179,7 +181,7 @@ class DiagnosticsTests(unittest.TestCase):
     self.assertEqual(list(self.output.rglob("*.db.xz")), [])
 
   def test_backup_timeout_is_reported_instead_of_a_partial_snapshot(self):
-    self.database("test-data.db")
+    self.database("fsharp-tests/.darklang/data.db")
     self.record("backend-tests")
     with patch.object(diagnostics, "DATABASE_TIMEOUT", -1):
       diagnostics.failure_databases(self.root)
@@ -190,12 +192,12 @@ class DiagnosticsTests(unittest.TestCase):
   def test_interrupted_check_is_saved_and_timeout_exit_is_preserved(self):
     self.database("trait-rival/.darklang/data.db")
     self.record("gate-trait-choice-survives-rival", "running")
-    self.database("test-data.db")
+    self.database("fsharp-tests/.darklang/data.db")
     rc = diagnostics.record_check(self.root, "backend-tests", [
       "timeout", "0.1", sys.executable, "-c", "import time; time.sleep(10)"])
     self.assertEqual(rc, 124)
     diagnostics.failure_databases(self.root)
-    self.assertTrue((self.output / "databases/test-data.db.xz").exists())
+    self.assertTrue((self.output / "databases/fsharp-tests/.darklang/data.db.xz").exists())
     self.assertTrue((self.output / "databases/trait-rival/.darklang/data.db.xz").exists())
 
   def test_real_gate_runner_records_only_failed_gate_stores(self):
