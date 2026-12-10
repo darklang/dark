@@ -283,8 +283,8 @@ calls them. **F# owns measurement, Dark owns layout.** How wide a character is, 
 The trap: a Dark loop pays a builtin call per character. `Stdlib.Pretty` measures once per `Doc`
 node and is fine in Dark; measuring and clipping a styled row (`Builtins.Cli/Libs/TerminalText.fs`)
 walk characters and cost seconds per keystroke in Dark, which is why they're native. Wrapping a row
-(`Cli.Tui.Text.wrapAtColumn`) is layout, so it is Dark: a regex splits the row natively, and the
-wrap then goes a word at a time.
+(`Cli.Tui.Text.wrapAtColumn`) is layout, so it is Dark: it clips natively a row at a time, and
+breaks each row at its last space.
 
 "Characters bad, spans fine" is the wrong test, though. `Canvas.compose` only ever touches spans, a
 couple of hundred per frame, and is still the largest thing in a view build -- because it runs about a

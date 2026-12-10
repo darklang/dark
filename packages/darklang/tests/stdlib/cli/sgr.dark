@@ -196,3 +196,25 @@ test wrapAtColumnWithStylingAfterASpace =
 
       Stdlib.Cli.Tui.Text.wrapAtColumn("z \e[4munder", 4)
       |> Stdlib.Test.equal([ "z \e[4mun", "\e[4mder" ]) ])
+
+
+// Styling costs no columns, so a styled row breaks where the same row without it does.
+test styledRowsBreakLikePlainRows =
+  let texts =
+    [ red("> echo hello world")
+      " 界界xc\e[0m"
+      " adc🙂界\e[1m"
+      "\e[1m> 🙂 👩‍💻 ok\e[0m 🙂🙂 go" ]
+
+  [ 1, 2, 3, 4, 5, 6, 7, 8, 10, 13 ]
+  |> Stdlib.List.map(fun width ->
+    texts
+    |> Stdlib.List.map(fun text ->
+      Stdlib.Cli.Tui.Text.wrapAtColumn(text, width)
+      |> Stdlib.List.map(fun row -> Stdlib.Cli.Tui.Text.stripSgr(row))
+      |> Stdlib.Test.equal(
+        Stdlib.Cli.Tui.Text.wrapAtColumn(
+          Stdlib.Cli.Tui.Text.stripSgr(text),
+          width))))
+  |> Stdlib.List.flatten
+  |> Stdlib.Test.all
