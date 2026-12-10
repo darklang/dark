@@ -25,3 +25,6 @@ let builtins (pm : PT.PackageManager) : Builtins =
       // Traces (reader surface)
       Libs.Traces.builtins () ]
     fnRenames
+
+
+let testBuiltins () : Builtins = Libs.PM.PackageTests.testBuiltins ()

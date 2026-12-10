@@ -32,6 +32,19 @@ let private logError (message : string) : unit =
 // Execution
 // ---------------------
 
+/// `dark test …` and the workers it starts, the only runs that get `Builtins.Matter.testBuiltins`.
+/// <param args> is the whole command line, the binary first.
+let private runsPackageTests (args : string[]) : bool =
+  let rec command (args : List<string>) =
+    match args with
+    | ("--branch" | "--cli-under-test") :: _ :: rest -> command rest
+    | flag :: rest when flag.StartsWith "-" -> command rest
+    | word :: _ -> Some word
+    | [] -> None
+  Array.contains "--test-worker" args
+  || command (List.ofArray args[1..]) = Some "test"
+
+
 /// Deferred deliberately, and this must stay a `lazy`.
 ///
 /// Constructing the builtins resolves PackageRefs, and on a first run the hash file is still empty
@@ -42,7 +55,14 @@ let private logError (message : string) : unit =
 /// `builtinsToUse` already holds the CLI host's own fns and `Builtins.Cli`'s, so it is the whole
 /// table; combining it with those two again built both a second time to replace them with copies.
 let private builtinsLazy : Lazy<RT.Builtins> =
-  lazy (Builtins.CliHost.Libs.Cli.builtinsToUse ())
+  lazy
+    (let shipped = Builtins.CliHost.Libs.Cli.builtinsToUse ()
+     if runsPackageTests (System.Environment.GetCommandLineArgs()) then
+       LibExecution.Builtin.combine
+         [ shipped; Builtins.Matter.Builtin.testBuiltins () ]
+         []
+     else
+       shipped)
 
 
 
