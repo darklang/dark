@@ -479,12 +479,13 @@ module ValueEvaluationError =
 /// `Execution.valueAccess` whoever stores it, which allows no effect at all, so neither the
 /// instance policy nor anyone's package approvals could change the outcome.
 let private valueState
+  (host : LibExecution.Host.Config)
   (builtins : RT.Builtins)
   (pm : RT.PackageManager)
   : RT.ExecutionState =
   let notify _ _ _ _ = ()
   let sendException _ _ _ _ = ()
-  Execution.createState builtins pm Execution.noTracing sendException notify
+  Execution.createState builtins pm Execution.noTracing sendException notify host
 
 /// A failed evaluation as the message `ValueEvaluationError` carries.
 let private failureMessage
@@ -535,10 +536,11 @@ let private storeResult (valueHash : PT.Hash) (dval : RT.Dval) : unit =
 /// Evaluate all package values that have NULL rt_dval.
 /// Multi-pass: values may depend on other values, so we retry until convergence.
 let evaluateAllValues
+  (host : LibExecution.Host.Config)
   (builtins : RT.Builtins)
   (pm : RT.PackageManager)
   : Result<unit, List<ValueEvaluationError>> =
-  let exeState = valueState builtins pm
+  let exeState = valueState host builtins pm
 
   let maxPasses = 10
 
@@ -631,6 +633,7 @@ let needsGrowing () : bool =
 
 
 let growIfNeeded
+  (host : LibExecution.Host.Config)
   (getBuiltins : unit -> RT.Builtins)
   (pm : RT.PackageManager)
   (log : string -> unit)
@@ -660,7 +663,7 @@ let growIfNeeded
   if appliedCount > 0L || hasUnevaluatedValues then
     let _evalResult =
       Telemetry.time "seed.evaluateValues" [] (fun () ->
-        evaluateAllValues (getBuiltins ()) pm)
+        evaluateAllValues host (getBuiltins ()) pm)
     if not (LibDB.Sqlite.isLayer LibDB.Sqlite.currentDbPath) then
       Telemetry.time "seed.walCheckpoint" [] (fun () ->
         Sql.query "PRAGMA wal_checkpoint(TRUNCATE);" |> Sql.executeStatement)

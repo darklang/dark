@@ -1358,7 +1358,7 @@ let valuesLoadWhenTheirWorkCouldSpread =
           PT.PackageOp.SetName(location, PT.PackageValue value.hash, None) ]
 
     let failure =
-      match LibDB.Seed.evaluateAllValues (localBuiltIns pmPT) pmRT with
+      match LibDB.Seed.evaluateAllValues testHost (localBuiltIns pmPT) pmRT with
       | Ok() -> None
       | Error errors ->
         errors |> List.tryFind (fun e -> e.hash = Some hash) |> Option.map _.message
@@ -1396,6 +1396,7 @@ let scriptValuesLoadWhenTheirWorkCouldSpread =
         LibExecution.Execution.noTracing
         (fun _ _ _ _ -> ())
         (fun _ _ _ _ -> ())
+        testHost
       |> spreading true
     let read =
       LibExecution.Execution.evaluatingValueReader

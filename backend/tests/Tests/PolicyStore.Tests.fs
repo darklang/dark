@@ -443,7 +443,7 @@ let suiteNeverUsesTheClonesPolicy =
       System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile)
     let clones =
       System.IO.Path.GetFullPath(System.IO.Path.Combine(home, ".darklang", "policy"))
-    match LibExecution.HostSecurity.policyDirectory () with
+    match TestUtils.TestUtils.testHost.protectedPaths.policyDirectory with
     | Ok dir ->
       Expect.notEqual (System.IO.Path.GetFullPath dir) clones "a throwaway directory"
       Expect.isTrue
@@ -456,11 +456,12 @@ let suiteNeverUsesTheClonesPolicy =
 /// handle on it, so a second open stands in for that process here.
 let policyLockWaitsForItsHolder =
   test "the policy lock waits for whoever holds it" {
-    match LibExecution.HostSecurity.policyDirectory () with
+    let paths = TestUtils.TestUtils.testHost.protectedPaths
+    match paths.policyDirectory with
     | Error e -> failtest e
     | Ok dir ->
       let lockPath = System.IO.Path.Combine(dir, ".lock")
-      LocalFile.withExclusiveLock (fun () -> ())
+      LocalFile.withExclusiveLock paths (fun () -> ())
       let held =
         new System.IO.FileStream(
           lockPath,
@@ -470,7 +471,7 @@ let policyLockWaitsForItsHolder =
         )
       let waiter =
         System.Threading.Tasks.Task.Run(fun () ->
-          LocalFile.withExclusiveLock (fun () -> 1))
+          LocalFile.withExclusiveLock paths (fun () -> 1))
       System.Threading.Thread.Sleep 200
       let ranWhileHeld = waiter.IsCompleted
       held.Dispose()

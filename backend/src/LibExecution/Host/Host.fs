@@ -51,15 +51,18 @@ type Config =
     /// The store's data version, cheap enough to call five times a second, for the
     /// scheduler's `StoreChanged` poll and the spreads that check it. `None` never changes.
     storeVersion : Option<unit -> int64>
+    /// The policy directory and package store guest file operations may never touch.
+    protectedPaths : HostSecurity.ProtectedPaths
   }
 
-  static member defaults() : Config =
+  static member defaults(protectedPaths : HostSecurity.ProtectedPaths) : Config =
     { guestHttp = HostHttp.defaultGuest
       processLauncher = None
       cliUnderTest = None
       registry = None
       audit = fun _ _ -> ()
-      storeVersion = None }
+      storeVersion = None
+      protectedPaths = protectedPaths }
 
 // ── response extractors ───────────────────────────────────────────────────────
 // A builtin knows which shape its operation produces; anything else is an
@@ -325,21 +328,29 @@ let private resolveExecutable (program : string) : string =
 
 /// Checks paths that are always protected, regardless of the final-component
 /// symlink rule.
-let private protectedPathGuard (write : bool) (path : string) : Option<string> =
-  if write && HostSecurity.canAffectPolicyPath path then
+let private protectedPathGuard
+  (paths : HostSecurity.ProtectedPaths)
+  (write : bool)
+  (path : string)
+  : Option<string> =
+  if write && HostSecurity.canAffectPolicyPath paths path then
     Some
       $"permission denied: mutating `{path}` could replace protected host policy state"
-  elif not write && HostSecurity.isPolicyPath path then
+  elif not write && HostSecurity.isPolicyPath paths path then
     Some $"permission denied: `{path}` is protected host policy state"
-  elif HostSecurity.isPackageDbPath path then
+  elif HostSecurity.isPackageDbPath paths path then
     Some $"permission denied: `{path}` is the host-owned package store"
   else
     None
 
 /// Guards shared by every filesystem operation. Produce the complete error
 /// message, or None to proceed.
-let fileGuard (write : bool) (path : string) : Option<string> =
-  match protectedPathGuard write path with
+let fileGuard
+  (paths : HostSecurity.ProtectedPaths)
+  (write : bool)
+  (path : string)
+  : Option<string> =
+  match protectedPathGuard paths write path with
   | Some message -> Some message
   | None when pathContainsLink true path ->
     Some
@@ -349,8 +360,12 @@ let fileGuard (write : bool) (path : string) : Option<string> =
 /// Operations on a directory entry itself (readlink/unlink/rename) may name a
 /// symlink as their final component without following it. Ancestor links are
 /// still rejected, as are protected policy and package-store paths.
-let private fileEntryGuard (write : bool) (path : string) : Option<string> =
-  match protectedPathGuard write path with
+let private fileEntryGuard
+  (paths : HostSecurity.ProtectedPaths)
+  (write : bool)
+  (path : string)
+  : Option<string> =
+  match protectedPathGuard paths write path with
   | Some message -> Some message
   | None when pathContainsLink false path ->
     Some
@@ -448,6 +463,7 @@ let private emptyPath : Result<Resolved, string> =
 /// continuation receives the normalized path both the check and the OS call
 /// use.
 let private guarded
+  (paths : HostSecurity.ProtectedPaths)
   (write : bool)
   (rawPath : string)
   (resolve : string -> Result<Resolved, string>)
@@ -456,11 +472,12 @@ let private guarded
   if rawPath = "" then
     emptyPath
   else
-    match fileGuard write path with
+    match fileGuard paths write path with
     | Some message -> Error message
     | None -> resolve path
 
 let private guardedEntry
+  (paths : HostSecurity.ProtectedPaths)
   (write : bool)
   (rawPath : string)
   (resolve : string -> Result<Resolved, string>)
@@ -469,7 +486,7 @@ let private guardedEntry
   if rawPath = "" then
     emptyPath
   else
-    match fileEntryGuard write path with
+    match fileEntryGuard paths write path with
     | Some message -> Error message
     | None -> resolve path
 
@@ -481,58 +498,64 @@ let private guardedEntry
 /// store, and refusing them would break `mkdir -p` under every ancestor, as
 /// the policy directory's broader rule already does under `$HOME`.
 let private mutatingEntry
+  (paths : HostSecurity.ProtectedPaths)
   (rawPath : string)
   (proceed : unit -> Result<Resolved, string>)
   : Result<Resolved, string> =
   let path = normalizeFilePath rawPath
   if rawPath = "" then
     emptyPath
-  elif HostSecurity.canAffectPackageDbPath path then
+  elif HostSecurity.canAffectPackageDbPath paths path then
     Error
       $"permission denied: mutating `{path}` could move or replace the host-owned package store"
   else
     proceed ()
 
 let private resolveFile
+  (paths : HostSecurity.ProtectedPaths)
   (access : Permission.AccessKind)
   (rawPath : string)
   (execute : string -> Execute)
   : Result<Resolved, string> =
-  guarded (access = Permission.AccessKind.Write) rawPath (fun path ->
+  guarded paths (access = Permission.AccessKind.Write) rawPath (fun path ->
     withChecks [ fileCheck access path ] (execute path))
 
 /// A .NET file mutation: the write request, then a unit result.
 let private unitFile
+  (paths : HostSecurity.ProtectedPaths)
   (rawPath : string)
   (action : string -> unit)
   : Result<Resolved, string> =
-  resolveFile Permission.AccessKind.Write rawPath (fun path ->
+  resolveFile paths Permission.AccessKind.Write rawPath (fun path ->
     produce (fun () ->
       action path
       Response.Unit))
 
 let private posixPath
+  (paths : HostSecurity.ProtectedPaths)
   (access : Permission.AccessKind)
   (rawPath : string)
   (call : string -> Result<Response, int * string>)
   : Result<Resolved, string> =
-  resolveFile access rawPath (fun path -> attempt (fun () -> call path))
+  resolveFile paths access rawPath (fun path -> attempt (fun () -> call path))
 
 /// Like `posixPath`, but the syscall operates on the final directory entry
 /// rather than following it. This is what makes readlink and unlink usable
 /// without allowing symlinked ancestors.
 let private posixEntry
+  (paths : HostSecurity.ProtectedPaths)
   (access : Permission.AccessKind)
   (rawPath : string)
   (call : string -> Result<Response, int * string>)
   : Result<Resolved, string> =
-  guardedEntry (access = Permission.AccessKind.Write) rawPath (fun path ->
+  guardedEntry paths (access = Permission.AccessKind.Write) rawPath (fun path ->
     withChecks [ fileCheck access path ] (attempt (fun () -> call path)))
 
 /// mkstemp/mkdtemp create a random sibling of the prefix, so authorizing the
 /// prefix would check a different path from the one used. Authorize and guard
 /// the containing directory, which necessarily contains the generated entry.
 let private posixTemp
+  (paths : HostSecurity.ProtectedPaths)
   (rawPrefix : string)
   (call : string -> Result<Response, int * string>)
   : Result<Resolved, string> =
@@ -540,7 +563,7 @@ let private posixTemp
   match System.IO.Path.GetDirectoryName prefix |> Option.ofObj with
   | None -> Error(rejected "temporary path has no containing directory")
   | Some directory ->
-    guarded true directory (fun directory ->
+    guarded paths true directory (fun directory ->
       withChecks
         [ fileCheck Permission.AccessKind.Write directory ]
         (attempt (fun () -> call prefix)))
@@ -606,6 +629,7 @@ let private rawDescriptor =
     Exception.raiseInternal "scoped descriptor escaped normalization" []
 
 let private resolvePosix
+  (paths : HostSecurity.ProtectedPaths)
   (session : Option<HostDescriptors.Session>)
   (op : HostTypes.PosixOp)
   : Result<Resolved, string> =
@@ -641,7 +665,7 @@ let private resolvePosix
             ))
           Response.Bytes bytes)))
   | HostTypes.PosixOp.InotifyAddWatch(fd, path, mask) ->
-    guarded false path (fun path ->
+    guarded paths false path (fun path ->
       withChecks
         [ fileCheck read path
           (Permission.Request.native "raw POSIX operation", "raw POSIX operation") ]
@@ -667,53 +691,57 @@ let private resolvePosix
           timeout
         |> Result.map Response.Bytes))
   | HostTypes.PosixOp.Chdir path ->
-    resolveFile read path (fun path ->
+    resolveFile paths read path (fun path ->
       attempt (fun () -> HostPosix.chdir path |> unitOk))
   | HostTypes.PosixOp.Mkdir(path, mode) ->
-    posixPath write path (fun path -> HostPosix.mkdir path mode |> unitOk)
+    posixPath paths write path (fun path -> HostPosix.mkdir path mode |> unitOk)
   | HostTypes.PosixOp.Rmdir path ->
-    mutatingEntry path (fun () -> posixPath write path (HostPosix.rmdir >> unitOk))
+    mutatingEntry paths path (fun () ->
+      posixPath paths write path (HostPosix.rmdir >> unitOk))
   | HostTypes.PosixOp.Unlink path ->
-    mutatingEntry path (fun () -> posixEntry write path (HostPosix.unlink >> unitOk))
+    mutatingEntry paths path (fun () ->
+      posixEntry paths write path (HostPosix.unlink >> unitOk))
   | HostTypes.PosixOp.UnlinkAt(path, flags) ->
-    mutatingEntry path (fun () ->
-      posixEntry write path (fun path -> HostPosix.unlinkAt path flags |> unitOk))
+    mutatingEntry paths path (fun () ->
+      posixEntry paths write path (fun path ->
+        HostPosix.unlinkAt path flags |> unitOk))
   | HostTypes.PosixOp.Rename(oldPath, newPath) ->
     // Rename mutates both directory entries without following either final
     // symlink. Each endpoint therefore needs a write rule, and neither may be
     // an ancestor of the package store.
-    mutatingEntry oldPath (fun () ->
-      mutatingEntry newPath (fun () ->
-        guardedEntry true oldPath (fun oldPath ->
-          guardedEntry true newPath (fun newPath ->
+    mutatingEntry paths oldPath (fun () ->
+      mutatingEntry paths newPath (fun () ->
+        guardedEntry paths true oldPath (fun oldPath ->
+          guardedEntry paths true newPath (fun newPath ->
             withChecks
               [ fileCheck write oldPath; fileCheck write newPath ]
               (attempt (fun () -> HostPosix.rename oldPath newPath |> unitOk))))))
   | HostTypes.PosixOp.Chmod(path, mode) ->
-    posixPath write path (fun path -> HostPosix.chmod path mode |> unitOk)
+    posixPath paths write path (fun path -> HostPosix.chmod path mode |> unitOk)
   | HostTypes.PosixOp.UtimensAt(path, a, an, m, mn) ->
-    posixPath write path (fun path -> HostPosix.utimensAt path a an m mn |> unitOk)
+    posixPath paths write path (fun path ->
+      HostPosix.utimensAt path a an m mn |> unitOk)
   | HostTypes.PosixOp.SetattrlistTimes(path, a, an, m, mn) ->
-    posixPath write path (fun path ->
+    posixPath paths write path (fun path ->
       HostPosix.setattrlistTimes path a an m mn |> unitOk)
   | HostTypes.PosixOp.Symlink(target, linkPath) ->
     // The target is data stored in the link, not a resource being accessed;
     // creating the link is a write at linkPath.
-    resolveFile write linkPath (fun linkPath ->
+    resolveFile paths write linkPath (fun linkPath ->
       attempt (fun () -> HostPosix.symlink target linkPath |> unitOk))
   | HostTypes.PosixOp.ReadlinkBytes(path, count) ->
-    posixEntry read path (fun path ->
+    posixEntry paths read path (fun path ->
       HostPosix.readlinkBytes path count |> Result.map Response.Bytes)
   | HostTypes.PosixOp.Mkstemp prefix ->
-    posixTemp prefix (HostPosix.mkstemp >> Result.map Response.FdPath)
+    posixTemp paths prefix (HostPosix.mkstemp >> Result.map Response.FdPath)
   | HostTypes.PosixOp.Mkdtemp prefix ->
-    posixTemp prefix (HostPosix.mkdtemp >> Result.map Response.Path)
+    posixTemp paths prefix (HostPosix.mkdtemp >> Result.map Response.Path)
   | HostTypes.PosixOp.ListDir path ->
-    posixPath read path (HostPosix.listDir >> Result.map Response.Entries)
+    posixPath paths read path (HostPosix.listDir >> Result.map Response.Entries)
   | HostTypes.PosixOp.Stat path ->
-    posixPath read path (HostPosix.stat >> Result.map Response.StatInfo)
+    posixPath paths read path (HostPosix.stat >> Result.map Response.StatInfo)
   | HostTypes.PosixOp.StatBuffer path ->
-    posixPath read path (HostPosix.statBuffer >> Result.map Response.Bytes)
+    posixPath paths read path (HostPosix.statBuffer >> Result.map Response.Bytes)
   | HostTypes.PosixOp.DirectoryBytes(fd, count) ->
     native (fun () ->
       HostPosix.directoryBytes (rawDescriptor fd) count |> Result.map Response.Bytes)
@@ -729,7 +757,7 @@ let private resolvePosix
       HostPosix.cloneFile (rawDescriptor source) (rawDescriptor destination)
       |> unitOk)
   | HostTypes.PosixOp.FclonefileAt(source, destination, flags) ->
-    guarded true destination (fun path ->
+    guarded paths true destination (fun path ->
       withChecks
         [ fileCheck write path
           (Permission.Request.native "raw POSIX operation", "raw POSIX operation") ]
@@ -821,9 +849,9 @@ let private resolvePosix
         else
           originalPath, None
       let protectedPath =
-        match protectedPathGuard writes originalPath with
+        match protectedPathGuard paths writes originalPath with
         | Some message -> Some message
-        | None when path <> originalPath -> protectedPathGuard writes path
+        | None when path <> originalPath -> protectedPathGuard paths writes path
         | None -> None
       match protectedPath with
       | Some message -> Error message
@@ -852,7 +880,7 @@ let private resolvePosix
       let length =
         bytes |> Array.tryFindIndex ((=) 0uy) |> Option.defaultValue bytes.Length
       let path = System.Text.Encoding.UTF8.GetString(bytes, 0, length)
-      guarded false path (fun path ->
+      guarded paths false path (fun path ->
         withChecks
           [ (Permission.Request.native "raw POSIX operation", "raw POSIX operation")
             fileCheck read path ]
@@ -874,10 +902,10 @@ let private resolvePosix
   | HostTypes.PosixOp.Flock(fd, operation) ->
     native (fun () -> HostPosix.flock (rawDescriptor fd) operation |> unitOk)
   | HostTypes.PosixOp.FileOwner path ->
-    posixPath read path (HostPosix.fileOwner >> Result.map Response.Text)
+    posixPath paths read path (HostPosix.fileOwner >> Result.map Response.Text)
   | HostTypes.PosixOp.HomeDir home ->
     // Darklang selected a candidate; exposing it still requires path authorization.
-    resolveFile read home (fun home ->
+    resolveFile paths read home (fun home ->
       produce (fun () -> Response.OptionalText(Some home)))
 
 let private httpProfile (config : Config) (profile : HostTypes.HttpProfile) =
@@ -886,25 +914,26 @@ let private httpProfile (config : Config) (profile : HostTypes.HttpProfile) =
 
 let private resolve (config : Config) (op : Operation) : Result<Resolved, string> =
   let read = Permission.AccessKind.Read
+  let paths = config.protectedPaths
   match op with
   | Operation.FileRead path ->
     // Symlink rejection is atomic with the open: openat2(RESOLVE_NO_SYMLINKS)
     // on Linux, the O_NOFOLLOW directory walk elsewhere on POSIX.
-    resolveFile read path (fun path ->
+    resolveFile paths read path (fun path ->
       produce (fun () -> Response.Bytes(HostPosix.readAllBytes path)))
   | Operation.FileWrite(path, contents) ->
-    unitFile path (fun path -> HostPosix.writeAllBytes path contents)
+    unitFile paths path (fun path -> HostPosix.writeAllBytes path contents)
   | Operation.FileAppendText(path, content) ->
-    unitFile path (fun path -> HostPosix.appendAllText path content)
+    unitFile paths path (fun path -> HostPosix.appendAllText path content)
   | Operation.FileDelete path ->
-    mutatingEntry path (fun () ->
+    mutatingEntry paths path (fun () ->
       if HostPosix.isPosix then
-        resolveFile Permission.AccessKind.Write path (fun path ->
+        resolveFile paths Permission.AccessKind.Write path (fun path ->
           attempt (fun () -> HostPosix.unlink path |> unitOk))
       else
-        unitFile path System.IO.File.Delete)
+        unitFile paths path System.IO.File.Delete)
   | Operation.FileStat path ->
-    resolveFile read path (fun path ->
+    resolveFile paths read path (fun path ->
       if HostPosix.isPosix then
         attempt (fun () ->
           HostPosix.statEntry path
@@ -926,7 +955,7 @@ let private resolve (config : Config) (op : Operation) : Result<Resolved, string
       produce (fun () -> Response.Path(System.IO.Directory.GetCurrentDirectory()))
     )
   | Operation.DirectoryList path ->
-    resolveFile read path (fun path ->
+    resolveFile paths read path (fun path ->
       if HostPosix.isPosix then
         attempt (fun () ->
           HostPosix.listDir path
@@ -942,7 +971,7 @@ let private resolve (config : Config) (op : Operation) : Result<Resolved, string
   | Operation.CurrentExecutablePath ->
     // The answer is a path, so it is a read of that path.
     let path = HostProcess.currentExecutablePath ()
-    resolveFile read path (fun path -> produce (fun () -> Response.Path path))
+    resolveFile paths read path (fun path -> produce (fun () -> Response.Path path))
   | Operation.ProcessLauncherPath ->
     withChecks
       [ (Permission.Request.native "process launcher", "finding the process launcher") ]
@@ -1033,7 +1062,7 @@ let private resolve (config : Config) (op : Operation) : Result<Resolved, string
             "Address-scoped HTTP binding is not supported by the Windows listener"
           )
         | Ok address -> bindHttpServer address port))
-  | Operation.Posix op -> resolvePosix None op
+  | Operation.Posix op -> resolvePosix paths None op
   | Operation.ChildStart _
   | Operation.ChildDescriptors _
   | Operation.ChildPoll _
@@ -1253,6 +1282,7 @@ let private invalidDescriptor =
 /// Returns checks for both retained descriptor resources and the operation.
 /// Both must be allowed by the current invocation.
 let private resolveSessionPosix
+  (paths : HostSecurity.ProtectedPaths)
   (session : Option<HostDescriptors.Session>)
   (op : HostTypes.PosixOp)
   : Result<List<Permission.Request * string> * Resolved, Outcome> =
@@ -1324,7 +1354,7 @@ let private resolveSessionPosix
           | Some fd -> HostTypes.FileDescriptor.Raw fd
           | None -> Exception.raiseInternal "validated descriptor is missing" [])
         op
-    match resolvePosix session normalized with
+    match resolvePosix paths session normalized with
     | Error message -> Error(Outcome.Rejected message)
     | Ok resolved ->
       match withChecks (List.rev checks) resolved.execute with
@@ -1520,7 +1550,7 @@ let private performWithSession
             | Some owner -> owner.WithChildLease(handle, run)
             | None -> run ())
         | Operation.Posix posix ->
-          let resolve () = resolveSessionPosix session posix
+          let resolve () = resolveSessionPosix config.protectedPaths session posix
           let denial (retained, resolved : Resolved) =
             match firstDenial access retained with
             | Some denied -> Some denied

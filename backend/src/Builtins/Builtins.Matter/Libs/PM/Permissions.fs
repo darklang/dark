@@ -105,9 +105,11 @@ let fns () : List<BuiltInFn> =
       policyType
       ("Return the host-owned instance permission policy. Missing, malformed, "
        + "or unreadable policy state is represented as deny-all.")
-      (fun _ args ->
+      (fun state args ->
         match args with
-        | [| DUnit |] -> (PolicyStore.instancePolicy () |> PolicyToDT.Policy.toDT)
+        | [| DUnit |] ->
+          (PolicyStore.instancePolicy state.host.protectedPaths
+           |> PolicyToDT.Policy.toDT)
         | _ -> incorrectArgs ())
 
     hostOnly
@@ -115,10 +117,10 @@ let fns () : List<BuiltInFn> =
       [ Param.make "unit" TUnit "" ]
       (TTuple(TString, policyType, []))
       "One consistent instance policy and the identity required to commit its edit."
-      (fun _ args ->
+      (fun state args ->
         match args with
         | [| DUnit |] ->
-          let snapshot = PolicyStore.get ()
+          let snapshot = PolicyStore.get state.host.protectedPaths
           DTuple(
             DString(PolicyStore.reviewToken snapshot),
             PolicyToDT.Policy.toDT snapshot.instance,
@@ -145,11 +147,12 @@ let fns () : List<BuiltInFn> =
         Param.make "policy" policyType "The policy calculated by Dark" ]
       TUnit
       "Commit the instance policy calculated by the trusted CLI, refusing a stale snapshot."
-      (fun _ args ->
+      (fun state args ->
         match args with
         | [| DString expected; policy |] ->
           match
             PolicyStore.commitInstancePolicy
+              state.host.protectedPaths
               expected
               (PolicyToDT.Policy.fromDT policy)
           with
@@ -167,10 +170,10 @@ let fns () : List<BuiltInFn> =
         []
       ))
       "One account's named approvals and the snapshot identity required for an atomic edit. Read-only."
-      (fun _ args ->
+      (fun state args ->
         match args with
         | [| accountIDDval |] ->
-          let snapshot = PolicyStore.get ()
+          let snapshot = PolicyStore.get state.host.protectedPaths
           let entries =
             PolicyStore.namedApprovalsInStore (accountIDOf accountIDDval) snapshot
             |> Map.toList
@@ -210,18 +213,29 @@ let fns () : List<BuiltInFn> =
        + "calculated by the trusted CLI. Edits compare the reviewed store identity "
        + "atomically and preserve the approved code version and fingerprint. "
        + "Host-only.")
-      (fun _ args ->
+      (fun state args ->
         match args with
         | [| accountIDDval; target |] ->
           let accountID = accountIDOf accountIDDval
           match PolicyToDT.ApprovalTarget.fromDT target with
           | PolicyToDT.ApprovalTarget.Names(expected, names) ->
-            match PolicyStore.removeApprovals accountID expected names with
+            match
+              PolicyStore.removeApprovals
+                state.host.protectedPaths
+                accountID
+                expected
+                names
+            with
             | Ok() -> ()
             | Error message -> Exception.raiseStoreCondition message []
           | PolicyToDT.ApprovalTarget.EditPolicy(name, expected, policy) ->
             match
-              PolicyStore.commitApprovalPolicy accountID name expected policy
+              PolicyStore.commitApprovalPolicy
+                state.host.protectedPaths
+                accountID
+                name
+                expected
+                policy
             with
             | Ok() -> ()
             | Error message -> Exception.raiseStoreCondition message []
@@ -237,7 +251,7 @@ let fns () : List<BuiltInFn> =
         match args with
         | [| DUnit |] ->
           let fingerprint = (builtinEffects state).fingerprint
-          DBool(PolicyStore.approvalsAreStale fingerprint)
+          DBool(PolicyStore.approvalsAreStale state.host.protectedPaths fingerprint)
         | _ -> incorrectArgs ())
 
     hostOnly
@@ -268,6 +282,7 @@ let fns () : List<BuiltInFn> =
           let effects = builtinEffects state
           let result =
             PackagePermissions.reviewVersionForName
+              state.host.protectedPaths
               PackagePermissions.Load.fromStore
               effects.callEffectsFor
               (accountIDOf accountIDDval)
@@ -342,6 +357,7 @@ let fns () : List<BuiltInFn> =
             | _ -> incorrectArgs ()
           match
             PackagePermissions.approveVersionForName
+              state.host.protectedPaths
               PackagePermissions.Load.fromStore
               effects.callEffectsFor
               (accountIDOf accountIDDval)

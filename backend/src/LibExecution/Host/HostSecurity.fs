@@ -144,51 +144,69 @@ module FilePath =
   /// Resolve a read without discarding missing-component or link-loop errors.
   let readTarget (path : string) : ReadTarget = resolve FinalLink.Follow path
 
-let mutable private policyDirectoryOverride : string option = None
+/// Where guest file operations must never reach: the policy that authorizes
+/// them, and the package store bundled trust is read from. Decided once at
+/// startup and carried on `Host.Config.protectedPaths`.
+type ProtectedPaths =
+  {
+    /// Where the instance policy is loaded from. `Error` when none could be
+    /// resolved; then every path counts as policy state.
+    policyDirectory : Result<string, string>
+    /// The instance's package store (`data.db`), resolved through links.
+    /// Bundled trust is derived from its `locations` rows, so a guest write
+    /// could forge the exemption, and the reserved-owner op guards do not cover
+    /// a direct SQLite write. `None` protects no store.
+    packageDb : Option<string>
+  }
 
-/// The policy directory, re-resolved on every read. This governs where the
-/// instance policy is loaded from, so the home it is built on MUST NOT be one
-/// guest code can move. `SpecialFolder.UserProfile` is the CLR's own
-/// resolution and does not follow a POSIX `setenv "HOME"` (the only env-write a
-/// guest can reach); a guest cannot redirect it to a directory holding a
-/// permissive `policies.bin`. Keep it that way: do not switch this to read a
-/// guest-settable variable, and do not add a `Host.Operation` that sets HOME
-/// through .NET. Either would let `env write` + `file write` compose into a
-/// self-widening of the instance policy.
-let policyDirectory () : Result<string, string> =
-  match policyDirectoryOverride with
-  | Some directory -> Ok directory
-  | None ->
+module ProtectedPaths =
+  /// `$HOME/.darklang/policy`, and no package store. This governs where the
+  /// instance policy is loaded from, so the home it is built on MUST NOT be one
+  /// guest code can move. `SpecialFolder.UserProfile` is the CLR's own
+  /// resolution and does not follow a POSIX `setenv "HOME"` (the only env-write
+  /// a guest can reach); a guest cannot redirect it to a directory holding a
+  /// permissive `policies.bin`. Keep it that way: do not switch this to read a
+  /// guest-settable variable, and do not add a `Host.Operation` that sets HOME
+  /// through .NET. Either would let `env write` + `file write` compose into a
+  /// self-widening of the instance policy.
+  let userDefault () : ProtectedPaths =
     let home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
-    if String.IsNullOrWhiteSpace home then
-      Error "The current user's profile directory could not be resolved"
-    else
-      Ok(Path.GetFullPath(Path.Combine(home, ".darklang", "policy")))
+    { policyDirectory =
+        if String.IsNullOrWhiteSpace home then
+          Error "The current user's profile directory could not be resolved"
+        else
+          Ok(Path.GetFullPath(Path.Combine(home, ".darklang", "policy")))
+      packageDb = None }
 
-/// Point the policy at this instance's own directory, for the life of the process.
-///
-/// The default is `$HOME/.darklang/policy`, which says one policy per USER. An instance is a
-/// store plus its config, and a machine routinely has several: clones side by side, a gate's
-/// scratch rundir, a relay, an agent's throwaway. Keyed on `$HOME` they share one policy, and any
-/// instance whose home is not writable falls back to deny-all and then refuses its own work.
-///
-/// For an ordinary install the rundir IS `~/.darklang`, so the file does not move.
-let setPolicyDirectory (path : string) : unit =
-  policyDirectoryOverride <- Some(Path.GetFullPath path)
-
-/// Temporarily override the policy directory for an isolated test.
-/// The caller must also prevent other tests from running concurrently.
-let policyDirectoryForTesting (path : string) : System.IDisposable =
-  let previous = policyDirectoryOverride
-  policyDirectoryOverride <- Some(Path.GetFullPath path)
-  { new System.IDisposable with
-      member _.Dispose() = policyDirectoryOverride <- previous }
+  /// An instance's own policy directory and package store.
+  ///
+  /// The user default says one policy per USER. An instance is a store plus its
+  /// config, and a machine routinely has several: clones side by side, a gate's
+  /// scratch rundir, a relay, an agent's throwaway. Keyed on `$HOME` they share
+  /// one policy, and any instance whose home is not writable falls back to
+  /// deny-all and then refuses its own work. For an ordinary install the rundir
+  /// IS `~/.darklang`, so the file does not move.
+  let forInstance
+    (policyDirectory : string)
+    (packageDb : Option<string>)
+    : ProtectedPaths =
+    { policyDirectory = Ok(Path.GetFullPath policyDirectory)
+      packageDb =
+        packageDb
+        |> Option.map (fun path ->
+          let full = Path.GetFullPath path
+          try
+            FilePath.canonical full
+          with _ ->
+            full) }
 
 /// The policy directory as written and as it resolves through links (a
 /// symlinked home, for instance). A guest path is compared against both, so
 /// neither spelling of the same directory slips past the guard.
-let private policyDirectories () : Result<List<string>, string> =
-  policyDirectory ()
+let private policyDirectories
+  (paths : ProtectedPaths)
+  : Result<List<string>, string> =
+  paths.policyDirectory
   |> Result.map (fun directory ->
     let resolved =
       try
@@ -223,9 +241,9 @@ let private sameOrChild (parent : string) (path : string) : bool =
   || path.StartsWith(parentWithSeparator, comparison)
 
 /// True for the policy directory and anything stored below it.
-let isPolicyPath (path : string) : bool =
+let isPolicyPath (paths : ProtectedPaths) (path : string) : bool =
   try
-    match policyDirectories () with
+    match policyDirectories paths with
     | Error _ -> true
     | Ok directories ->
       let path = FilePath.canonicalAncestors path
@@ -237,9 +255,9 @@ let isPolicyPath (path : string) : bool =
 /// Ancestors are included: permitting a rename of `~/.darklang` would let a
 /// guest move the policy elsewhere, edit it under an unprotected spelling,
 /// and move it back.
-let canAffectPolicyPath (path : string) : bool =
+let canAffectPolicyPath (paths : ProtectedPaths) (path : string) : bool =
   try
-    match policyDirectories () with
+    match policyDirectories paths with
     | Error _ -> true
     | Ok directories ->
       let path = FilePath.canonicalAncestors path
@@ -249,35 +267,11 @@ let canAffectPolicyPath (path : string) : bool =
   with _ ->
     true
 
-/// The instance's package store (`data.db`) path, set by the CLI at startup (it
-/// owns the config). Guest file and SQLite operations must not touch it:
-/// bundled trust is derived from its `locations` rows, so a guest write could
-/// forge the exemption, and the reserved-owner op guards do not cover a direct
-/// SQLite write. `None` until configured.
-let mutable private packageDbPath : string option = None
-
-let setPackageDbPath (path : string) : unit =
-  let full = Path.GetFullPath path
-  let canonical =
-    try
-      FilePath.canonical full
-    with _ ->
-      full
-  packageDbPath <- Some canonical
-
-/// Temporarily override the package-store path for an isolated test.
-/// The caller must also prevent other tests from running concurrently.
-let packageDbPathForTesting (path : string) : System.IDisposable =
-  let previous = packageDbPath
-  setPackageDbPath path
-  { new System.IDisposable with
-      member _.Dispose() = packageDbPath <- previous }
-
 /// True for the package store or one of its SQLite side-files
 /// (`-wal`/`-shm`/`-journal`). Fails safe: an unresolvable path is treated as
 /// protected.
-let isPackageDbPath (path : string) : bool =
-  match packageDbPath with
+let isPackageDbPath (paths : ProtectedPaths) (path : string) : bool =
+  match paths.packageDb with
   | None -> false
   | Some dbPath ->
     try
@@ -301,13 +295,15 @@ let isPackageDbPath (path : string) : bool =
 /// bundled-trust exemption is read from the store's own rows. `Host.fs`
 /// applies it to the operations that move or remove an entry; a read or a
 /// `mkdir` of an ancestor cannot displace the store. Fails safe.
-let canAffectPackageDbPath (path : string) : bool =
-  match packageDbPath with
+let canAffectPackageDbPath (paths : ProtectedPaths) (path : string) : bool =
+  match paths.packageDb with
   | None -> false
   | Some dbPath ->
     try
       let full = Path.GetFullPath path
       let resolved = FilePath.canonicalAncestors full
-      isPackageDbPath path || sameOrChild full dbPath || sameOrChild resolved dbPath
+      isPackageDbPath paths path
+      || sameOrChild full dbPath
+      || sameOrChild resolved dbPath
     with _ ->
       true

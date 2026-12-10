@@ -406,7 +406,8 @@ let run
               directories = [ ".darklang/policy"; "tmp" ]
               files =
                 [ "request.bin", request
-                  ".darklang/policy/policies.bin", PolicyStore.testWorkerStore ()
+                  ".darklang/policy/policies.bin",
+                  PolicyStore.testWorkerStore state.host.protectedPaths
                   "access.bin", buffer.ToArray() ]
               resultFile = "result.bin" }
           spec)

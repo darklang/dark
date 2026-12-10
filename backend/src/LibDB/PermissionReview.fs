@@ -195,7 +195,7 @@ let configure
   (ask : Option<List<string> -> Task<int64>>)
   : Task<RT.ExecutionState * (unit -> bool)> =
   let fingerprint = lazy (PolicyStore.builtinFingerprint guest.fns.builtIn)
-  let initial = PolicyStore.get ()
+  let initial = PolicyStore.get guest.host.protectedPaths
   let key = guest.accountID, name
   let saved =
     match Map.tryFind key initial.approvals with
@@ -221,7 +221,8 @@ let configure
       if cancelled then
         P.Access.restrict P.Layer.Run P.Policy.denyAll access
       else
-        let _, denies = P.Policy.rules (PolicyStore.instancePolicy ())
+        let _, denies =
+          P.Policy.rules (PolicyStore.instancePolicy guest.host.protectedPaths)
         P.Access.restrict
           P.Layer.Instance
           (P.Policy.create [ P.Rule.All ] denies)
@@ -252,12 +253,12 @@ let configure
           match ask with
           | None -> return false
           | Some ask ->
-            let before = PolicyStore.get ()
+            let before = PolicyStore.get guest.host.protectedPaths
             let! choice = ask (List.map describe missing)
             if choice <> 1L && choice <> 2L then
               lock grants (fun () -> cancelled <- true)
               return false
-            elif before <> PolicyStore.get () then
+            elif before <> PolicyStore.get guest.host.protectedPaths then
               lock grants (fun () -> cancelled <- true)
               return
                 RT.RuntimeError.UncaughtException(
@@ -269,6 +270,7 @@ let configure
               let added = missing |> List.map P.Rule.forRequest
               if choice = 2L then
                 PolicyStore.rememberReviewed
+                  guest.host.protectedPaths
                   before
                   guest.accountID
                   name

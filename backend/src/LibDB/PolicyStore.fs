@@ -13,6 +13,7 @@ module P = LibExecution.Permissions
 module RT = LibExecution.RuntimeTypes
 module Execution = LibExecution.Execution
 module PolicyBin = LibSerialization.Binary.Serializers.Permissions
+type ProtectedPaths = LibExecution.HostSecurity.ProtectedPaths
 
 /// One named code version and the access reviewed for it.
 type Approval =
@@ -152,27 +153,31 @@ let storedVersion (bytes : byte[]) : Option<int> =
 
 // ── file access ───────────────────────────────────────────────────────────────
 
-/// Parsed-store cache keyed on the file's (mtime, ctime, length) stamp.
+/// Parsed-store cache keyed on the policy directory and the file's (mtime, ctime, length) stamp.
 /// Execution and review read policy repeatedly; without this each read parses the file. Same-process writes invalidate
 /// eagerly; another process's write changes the stamp and is picked up on the
 /// next read.
 let private cacheLock = obj ()
 
-let mutable private cache : Option<Option<struct (int64 * int64 * int64)> * Store> =
+let mutable private cache
+  : Option<Result<string, string> * Option<struct (int64 * int64 * int64)> * Store> =
   None
 
 /// Read the host policy. Missing, malformed, or unreadable state is
 /// restrictive and never restores authority.
-let get () : Store =
+let get (paths : ProtectedPaths) : Store =
   // A missing file stamps as None and is cached too — the fresh-install case
   // must not pay a failed open per package-fn resolution.
-  let stamp = LocalFile.stamp fileName
+  let stamp = LocalFile.stamp paths fileName
   lock cacheLock (fun () ->
     match cache with
-    | Some(cachedStamp, store) when cachedStamp = stamp -> store
+    | Some(directory, cachedStamp, store) when
+      directory = paths.policyDirectory && cachedStamp = stamp
+      ->
+      store
     | _ ->
       let store =
-        match LocalFile.read fileName with
+        match LocalFile.read paths fileName with
         | LocalFile.Read bytes ->
           try
             fromBytes bytes
@@ -181,19 +186,19 @@ let get () : Store =
         // A present but inaccessible policy file must not restore authority.
         | LocalFile.Missing
         | LocalFile.Unreadable _ -> empty
-      cache <- Some(stamp, store)
+      cache <- Some(paths.policyDirectory, stamp, store)
       store)
 
-let private writeFile (store : Store) : unit =
-  LocalFile.writeAtomic fileName (toBytes store)
+let private writeFile (paths : ProtectedPaths) (store : Store) : unit =
+  LocalFile.writeAtomic paths fileName (toBytes store)
   lock cacheLock (fun () -> cache <- None)
 
 /// Read the store before mutation. A present but invalid file is an error so a
 /// write cannot replace approvals and approved versions with an empty store.
-let private getForWrite () : Store =
+let private getForWrite (paths : ProtectedPaths) : Store =
   // For the messages below: where the file actually is, which follows the store.
-  let where = LocalFile.path fileName |> Result.defaultValue fileName
-  match LocalFile.read fileName with
+  let where = LocalFile.path paths fileName |> Result.defaultValue fileName
+  match LocalFile.read paths fileName with
   | LocalFile.Missing -> empty
   | LocalFile.Read bytes ->
     try
@@ -223,17 +228,20 @@ let private getForWrite () : Store =
 
 /// One locked read-modify-write. The change may refuse (returning `Error`),
 /// in which case nothing is written.
-let private update (change : Store -> Result<Store, 'e>) : Result<unit, 'e> =
-  LocalFile.withExclusiveLock (fun () ->
-    match change (getForWrite ()) with
+let private update
+  (paths : ProtectedPaths)
+  (change : Store -> Result<Store, 'e>)
+  : Result<unit, 'e> =
+  LocalFile.withExclusiveLock paths (fun () ->
+    match change (getForWrite paths) with
     | Ok store ->
-      writeFile store
+      writeFile paths store
       Ok()
     | Error e -> Error e)
 
 /// [update] for a change that never refuses.
-let private set (change : Store -> Store) : unit =
-  update (fun store -> Ok(change store)) |> ignore<Result<unit, unit>>
+let private set (paths : ProtectedPaths) (change : Store -> Store) : unit =
+  update paths (fun store -> Ok(change store)) |> ignore<Result<unit, unit>>
 
 let private nonBlank (label : string) (value : string) : unit =
   if String.IsNullOrWhiteSpace value then
@@ -246,13 +254,13 @@ let private nonBlank (label : string) (value : string) : unit =
 /// genuine first install can be told apart from a deleted or reset one.
 let private markerFileName = "initialized"
 
-let private isInitialized () : bool =
-  match LocalFile.read markerFileName with
+let private isInitialized (paths : ProtectedPaths) : bool =
+  match LocalFile.read paths markerFileName with
   | LocalFile.Read _ -> true
   | _ -> false
 
-let private stampInitialized () : unit =
-  LocalFile.writeAtomic markerFileName (System.Text.Encoding.UTF8.GetBytes "1")
+let private stampInitialized (paths : ProtectedPaths) : unit =
+  LocalFile.writeAtomic paths markerFileName (System.Text.Encoding.UTF8.GetBytes "1")
 
 /// What startup does with the policy file it finds; see [seedInstanceIfMissing].
 [<RequireQualifiedAccess>]
@@ -274,17 +282,17 @@ let seedAction (file : LocalFile.ReadResult) (initialized : bool) : SeedAction =
 /// sandbox, a shared account) can still run read-only commands; the lock,
 /// which creates and secures the directory, is taken only when there is
 /// something to write, and the classification is repeated under it.
-let seedInstanceIfMissing (instance : P.Policy) : unit =
-  match seedAction (LocalFile.read fileName) (isInitialized ()) with
+let seedInstanceIfMissing (paths : ProtectedPaths) (instance : P.Policy) : unit =
+  match seedAction (LocalFile.read paths fileName) (isInitialized paths) with
   | SeedAction.Leave -> ()
   | _ ->
-    LocalFile.withExclusiveLock (fun () ->
-      let file = LocalFile.read fileName
-      match seedAction file (isInitialized ()) with
+    LocalFile.withExclusiveLock paths (fun () ->
+      let file = LocalFile.read paths fileName
+      match seedAction file (isInitialized paths) with
       | SeedAction.Leave -> ()
       | SeedAction.WriteDefault ->
-        writeFile { empty with instance = instance }
-        stampInitialized ())
+        writeFile paths { empty with instance = instance }
+        stampInitialized paths)
 
 // ── approval metadata fingerprint ─────────────────────────────────────────────
 // The fingerprint records the builtin-effect classification used for each
@@ -325,30 +333,30 @@ let approvalsAreStaleInStore (current : string) (store : Store) : bool =
 
 /// True when any approved root was reviewed under a different builtin-effect
 /// fingerprint than `current` — a re-review signal.
-let approvalsAreStale (current : string) : bool =
-  approvalsAreStaleInStore current (get ())
+let approvalsAreStale (paths : ProtectedPaths) (current : string) : bool =
+  approvalsAreStaleInStore current (get paths)
 
 // ── reads ─────────────────────────────────────────────────────────────────────
 
-let instancePolicy () : P.Policy = (get ()).instance
+let instancePolicy (paths : ProtectedPaths) : P.Policy = (get paths).instance
 
 /// Return only this account's approvals from the supplied store.
 let namedApprovalsInStore accountID (store : Store) : Map<string, Approval> =
   scopedEntries accountID store.approvals
 
-let namedApprovals accountID : Map<string, Approval> =
-  namedApprovalsInStore accountID (get ())
+let namedApprovals (paths : ProtectedPaths) accountID : Map<string, Approval> =
+  namedApprovalsInStore accountID (get paths)
 
-let packagePolicies accountID : Map<string, P.Policy> =
-  namedApprovals accountID |> Map.map (fun approval -> approval.policy)
+let packagePolicies (paths : ProtectedPaths) accountID : Map<string, P.Policy> =
+  namedApprovals paths accountID |> Map.map (fun approval -> approval.policy)
 
-let approvedVersion accountID location : Option<string> =
-  namedApprovals accountID |> Map.tryFind location |> Option.map _.hash
+let approvedVersion (paths : ProtectedPaths) accountID location : Option<string> =
+  namedApprovals paths accountID |> Map.tryFind location |> Option.map _.hash
 
 // ── writes ────────────────────────────────────────────────────────────────────
 
-let setInstancePolicy (policy : P.Policy) : unit =
-  set (fun store -> { store with instance = policy })
+let setInstancePolicy (paths : ProtectedPaths) (policy : P.Policy) : unit =
+  set paths (fun store -> { store with instance = policy })
 
 /// Save the instance policy only if permissions have not changed since review.
 let commitInstancePolicyInStore
@@ -361,8 +369,12 @@ let commitInstancePolicyInStore
   else
     Ok { store with instance = policy }
 
-let commitInstancePolicy expected policy : Result<unit, string> =
-  update (commitInstancePolicyInStore expected policy)
+let commitInstancePolicy
+  (paths : ProtectedPaths)
+  expected
+  policy
+  : Result<unit, string> =
+  update paths (commitInstancePolicyInStore expected policy)
 
 /// Remove the selected approvals together, from this account only.
 let removeApprovalsInStore
@@ -381,8 +393,13 @@ let removeApprovalsInStore
         store.approvals
     Ok { store with approvals = remaining }
 
-let removeApprovals accountID expected names : Result<unit, string> =
-  update (removeApprovalsInStore accountID expected names)
+let removeApprovals
+  (paths : ProtectedPaths)
+  accountID
+  expected
+  names
+  : Result<unit, string> =
+  update paths (removeApprovalsInStore accountID expected names)
 
 /// Compare the complete policy reviewed before the prompt, then install one entry.
 let recordApprovalInStore
@@ -400,6 +417,7 @@ let recordApprovalInStore
           approvals = Map.add (scopedKey accountID location) approval store.approvals }
 
 let recordApproval
+  (paths : ProtectedPaths)
   accountID
   location
   expected
@@ -407,7 +425,7 @@ let recordApproval
   : Result<unit, string> =
   nonBlank "location" location
   nonBlank "hash" approval.hash
-  update (recordApprovalInStore accountID location expected approval)
+  update paths (recordApprovalInStore accountID location expected approval)
 
 /// Change saved rules only if permissions have not changed since review.
 /// Keep its approved code version and permission-analysis fingerprint.
@@ -429,13 +447,20 @@ let commitApprovalPolicyInStore
       Ok { store with approvals = Map.add key edited store.approvals }
 
 /// Save the reviewed edit without changing other approvals or instance rules.
-let commitApprovalPolicy accountID name expected policy : Result<unit, string> =
+let commitApprovalPolicy
+  (paths : ProtectedPaths)
+  accountID
+  name
+  expected
+  policy
+  : Result<unit, string> =
   nonBlank "name" name
-  update (commitApprovalPolicyInStore accountID name expected policy)
+  update paths (commitApprovalPolicyInStore accountID name expected policy)
 
 /// Remember exactly the reviewed requests, merging only grants for this same
 /// entry version. The whole prompt is committed atomically or not at all.
 let rememberReviewed
+  (paths : ProtectedPaths)
   (expected : Store)
   accountID
   name
@@ -443,7 +468,7 @@ let rememberReviewed
   fingerprint
   (rules : List<P.Rule>)
   : unit =
-  set (fun store ->
+  set paths (fun store ->
     if store <> expected then
       Exception.raiseInternal
         "Permissions changed during review; nothing was saved."
@@ -474,7 +499,7 @@ let guestState
   (state : RT.ExecutionState)
   : RT.ExecutionState =
   let bundled = state.isBundledPackageFn
-  let snapshot = get ()
+  let snapshot = get state.host.protectedPaths
   let fingerprint = lazy (builtinFingerprint state.fns.builtIn)
   let own = Set.ofList ownFns
   let lookup name (RT.Hash hash as fnHash) =
@@ -513,8 +538,8 @@ let testState
 
 /// Disposable test workers and any CLI children they start use the same test
 /// instance policy. Only this serialized copy is widened; never write it back.
-let testWorkerStore () : byte[] =
-  { get () with instance = P.Policy.allowAll } |> toBytes
+let testWorkerStore (paths : ProtectedPaths) : byte[] =
+  { get paths with instance = P.Policy.allowAll } |> toBytes
 
 /// The hash a named applicable calls, for the approval root. A lambda or a builtin has none.
 let rootOf (applicable : RT.Applicable) : List<RT.Hash> =

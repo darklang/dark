@@ -433,6 +433,7 @@ let createState
   (tracing : RT.Tracing.Tracing)
   (reportException : RT.ExceptionReporter)
   (notify : RT.Notifier)
+  (host : Host.Config)
   : RT.ExecutionState =
   { tracing = tracing
     // The defaults; a host that reads its own settings (the CLI) replaces them.
@@ -444,7 +445,7 @@ let createState
     packageFnCallCache = System.Collections.Concurrent.ConcurrentDictionary()
 
     descriptorSession = Host.createLazyDescriptorSession ()
-    host = Host.Config.defaults ()
+    host = host
     clock = HostClock.Real
     random = HostRandom.Real
 

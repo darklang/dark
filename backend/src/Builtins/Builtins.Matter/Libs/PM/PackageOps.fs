@@ -129,7 +129,10 @@ let private authorOpsWith
       // (`Execution.evaluateValue`). A value that fails is reported, and the caller takes its
       // binding back out (`SCM.PackageOps`), so it is refused rather than saved.
       let evaluated =
-        LibDB.Seed.evaluateAllValues exeState.builtins LibDB.PackageManager.rt
+        LibDB.Seed.evaluateAllValues
+          (LibExecution.Host.Config.defaults exeState.host.protectedPaths)
+          exeState.builtins
+          LibDB.PackageManager.rt
 
       match ownEvaluationFailures ops evaluated with
       | [] -> Ok insertedCount
@@ -144,7 +147,11 @@ let authorOps = authorOpsWith LibDB.Inserts.insertUntrustedOps
 let evaluateLandedValues (exeState : ExecutionState) : unit =
   let builtins : Builtins =
     { values = exeState.values.builtIn; fns = exeState.fns.builtIn }
-  let _ = LibDB.Seed.evaluateAllValues builtins LibDB.PackageManager.rt
+  let _ =
+    LibDB.Seed.evaluateAllValues
+      (LibExecution.Host.Config.defaults exeState.host.protectedPaths)
+      builtins
+      LibDB.PackageManager.rt
   ()
 
 let private addOpsFn

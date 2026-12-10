@@ -263,8 +263,11 @@ let private guestStateFor
 
 /// Whether <param store> is the policy store as it is now. The store is read through a cache that
 /// hands back the same value until the file changes, so this is one stat and a reference check.
-let private policyIsStill (store : LibDB.PolicyStore.Store) : bool =
-  obj.ReferenceEquals(store, LibDB.PolicyStore.get ())
+let private policyIsStill
+  (paths : LibExecution.HostSecurity.ProtectedPaths)
+  (store : LibDB.PolicyStore.Store)
+  : bool =
+  obj.ReferenceEquals(store, LibDB.PolicyStore.get paths)
 
 /// The state a fixed handler runs under. Once the policy store has changed since the server
 /// started, the request runs under the policy as it is now; every request after a change pays for
@@ -276,7 +279,7 @@ let private fixedState
   (builtFrom : Option<LibDB.PolicyStore.Store>)
   : ExecutionState =
   match builtFrom with
-  | Some builtFrom when not (policyIsStill builtFrom) ->
+  | Some builtFrom when not (policyIsStill serverState.host.protectedPaths builtFrom) ->
     guestStateFor serverState invokerAccess handler
   | _ -> serverState
 
@@ -290,11 +293,13 @@ let private liveGuestState
   : ExecutionState =
   let root = rootOf handler
   match live.guest, root with
-  | Some((h, builtFrom), guest), [ hash ] when h = hash && policyIsStill builtFrom ->
+  | Some((h, builtFrom), guest), [ hash ] when
+    h = hash && policyIsStill serverState.host.protectedPaths builtFrom
+    ->
     guest
   | _, _ ->
     // Read before building, so a change that lands during the build is seen next time.
-    let builtFrom = LibDB.PolicyStore.get ()
+    let builtFrom = LibDB.PolicyStore.get serverState.host.protectedPaths
     let guest = guestStateFor serverState invokerAccess handler
     live.guest <-
       (root |> List.tryHead |> Option.map (fun h -> ((h, builtFrom), guest)))
@@ -1130,7 +1135,7 @@ let private serve
     match routing with
     | Live live -> live.stepState <- Some { exeState with access = invokerAccess }
     | Fixed _ -> ()
-    let builtFrom = LibDB.PolicyStore.get ()
+    let builtFrom = LibDB.PolicyStore.get exeState.host.protectedPaths
     let exeState = guestStateFor exeState invokerAccess approvalRoot
     let routing =
       match routing with

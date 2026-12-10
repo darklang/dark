@@ -27,7 +27,7 @@ open TestUtils.TestUtils
 let private cliBuiltins : Lazy<RT.Builtins> =
   lazy (Builtins.CliHost.Libs.Cli.builtinsToUse ())
 
-let private buildState () : Task<RT.ExecutionState> =
+let private buildState (policyDirectory : string) : Task<RT.ExecutionState> =
   task {
     let builtins = cliBuiltins.Force()
     // Reuse the CLI's compiled functions and evaluated values. The generic
@@ -80,15 +80,19 @@ let private buildState () : Task<RT.ExecutionState> =
            |> Option.defaultValue Set.empty)
       )
 
-    LibDB.PolicyStore.seedInstanceIfMissing testInstancePolicy
+    let host =
+      { TestUtils.TestUtils.testHost with
+          protectedPaths =
+            LibExecution.HostSecurity.ProtectedPaths.forInstance policyDirectory None }
+
+    LibDB.PolicyStore.seedInstanceIfMissing host.protectedPaths testInstancePolicy
 
     let bundled = LibDB.ProgramTypes.Fn.ownedBy "Darklang"
 
     return
       { Exe.setInstancePolicy
           LibExecution.Permissions.Policy.allowAll
-          (Exe.createState builtins pmRT Exe.noTracing sendException notify) with
-          host = TestUtils.TestUtils.testHost
+          (Exe.createState builtins pmRT Exe.noTracing sendException notify host) with
           canManagePolicies = true
           isBundledPackageFn = fun (RT.Hash h) -> bundled h }
   }
@@ -118,6 +122,18 @@ let executionState (target : Target) : RT.ExecutionState =
   | Instance _ ->
     Expecto.Tests.failtestf
       "this test reaches into F# execution state, so it must be a cliTest, not an instanceTest"
+
+/// <param target> with its policy read from and protected at <param directory>.
+let withPolicyDirectory (directory : string) (target : Target) : Target =
+  let state = executionState target
+  InProcess
+    { state with
+        host =
+          { state.host with
+              protectedPaths =
+                LibExecution.HostSecurity.ProtectedPaths.forInstance
+                  directory
+                  state.host.protectedPaths.packageDb } }
 
 
 /// How long one CLI command may take before the test says so.
@@ -475,17 +491,13 @@ let pushTick (d : LoopDriver) : unit =
 // ─── Test builders ────────────────────────────────────────────────────────
 
 /// Give each in-process test its own stored permissions as well as an ExecutionState.
-/// The policy-directory override is process-global, so callers must be sequenced.
 let withState (f : Target -> Task<'a>) : Task<'a> =
   task {
     let policyDir = System.IO.Directory.CreateTempSubdirectory("dark-cli-policy-")
-    let restore =
-      LibExecution.HostSecurity.policyDirectoryForTesting policyDir.FullName
     try
-      let! state = buildState ()
+      let! state = buildState policyDir.FullName
       return! f (InProcess state)
     finally
-      restore.Dispose()
       policyDir.Delete true
   }
 

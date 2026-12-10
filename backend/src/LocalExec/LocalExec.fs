@@ -19,7 +19,7 @@ module PM = LibDB.PackageManager
 open Utils
 
 
-let evaluateAllValues = LibDB.Seed.evaluateAllValues
+let evaluateAllValues = LibDB.Seed.evaluateAllValues Utils.host
 
 
 module HandleCommand =
@@ -98,7 +98,8 @@ module HandleCommand =
           PM.rt
           Execution.noTracing
           reportException
-          notify with
+          notify
+          Utils.host with
           access =
             LibExecution.Permissions.Access.start
               LibExecution.Permissions.Policy.allowAll }

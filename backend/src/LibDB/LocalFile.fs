@@ -14,16 +14,22 @@ type ReadResult =
 let private maxBytes = 16L * 1024L * 1024L
 
 /// Resolve a policy filename inside the fixed policy directory.
-let path (fileName : string) : Result<string, string> =
+let path
+  (paths : LibExecution.HostSecurity.ProtectedPaths)
+  (fileName : string)
+  : Result<string, string> =
   if String.IsNullOrWhiteSpace fileName || fileName <> Path.GetFileName fileName then
     Error "Invalid local policy filename"
   else
-    LibExecution.HostSecurity.policyDirectory ()
+    paths.policyDirectory
     |> Result.map (fun directory -> Path.Combine(directory, fileName))
 
 /// Resolve a known-good policy filename, raising if the filename is invalid.
-let private resolve (fileName : string) : string =
-  match path fileName with
+let private resolve
+  (paths : LibExecution.HostSecurity.ProtectedPaths)
+  (fileName : string)
+  : string =
+  match path paths fileName with
   | Ok filePath -> filePath
   | Error message -> invalidArg (nameof fileName) message
 
@@ -98,8 +104,11 @@ let private secureDirectory (directory : string) : unit =
 /// Run `action` while holding the policy directory's cross-process lock: a `.lock` file in it,
 /// held open with no sharing. The OS drops it when the holder exits, and nothing lives outside
 /// the directory, so a service whose home is hidden can still take it.
-let withExclusiveLock (action : unit -> 'a) : 'a =
-  match LibExecution.HostSecurity.policyDirectory () with
+let withExclusiveLock
+  (paths : LibExecution.HostSecurity.ProtectedPaths)
+  (action : unit -> 'a)
+  : 'a =
+  match paths.policyDirectory with
   | Error message -> invalidOp message
   | Ok directory ->
     secureDirectory directory
@@ -131,9 +140,12 @@ let withExclusiveLock (action : unit -> 'a) : 'a =
 
 /// Return a cheap change stamp for cache invalidation, or `None` when the file
 /// is missing or cannot be inspected.
-let stamp (fileName : string) : Option<struct (int64 * int64 * int64)> =
+let stamp
+  (paths : LibExecution.HostSecurity.ProtectedPaths)
+  (fileName : string)
+  : Option<struct (int64 * int64 * int64)> =
   try
-    let info = FileInfo(resolve fileName)
+    let info = FileInfo(resolve paths fileName)
     if info.Exists then
       Some(
         struct (info.LastWriteTimeUtc.Ticks, info.CreationTimeUtc.Ticks, info.Length)
@@ -143,8 +155,11 @@ let stamp (fileName : string) : Option<struct (int64 * int64 * int64)> =
   with _ ->
     None
 
-let read (fileName : string) : ReadResult =
-  let filePath = resolve fileName
+let read
+  (paths : LibExecution.HostSecurity.ProtectedPaths)
+  (fileName : string)
+  : ReadResult =
+  let filePath = resolve paths fileName
   try
     let directory = Path.GetDirectoryName filePath
     let directoryResult =
@@ -187,8 +202,12 @@ let read (fileName : string) : ReadResult =
   | error -> Unreadable error
 
 /// Write a policy file atomically and with owner-only Unix permissions.
-let writeAtomic (fileName : string) (bytes : byte[]) : unit =
-  let filePath = resolve fileName
+let writeAtomic
+  (paths : LibExecution.HostSecurity.ProtectedPaths)
+  (fileName : string)
+  (bytes : byte[])
+  : unit =
+  let filePath = resolve paths fileName
   let directory = Path.GetDirectoryName filePath
   if String.IsNullOrWhiteSpace directory then
     invalidArg (nameof fileName) "Local policy directory is empty"

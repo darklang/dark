@@ -40,8 +40,7 @@ let private testMkdirRecursiveUnderPolicyAncestor =
       let policy = System.IO.Path.Combine(root, "policy")
       let target = System.IO.Path.Combine(root, "work", "a", "b")
       System.IO.Directory.CreateDirectory root |> ignore<System.IO.DirectoryInfo>
-      let restorePolicyDirectory =
-        LibExecution.HostSecurity.policyDirectoryForTesting policy
+      let state = withPolicyDirectory policy state
       let found =
         LibDB.ProgramTypes.Fn.find
           PT.BranchId.Main
@@ -71,7 +70,6 @@ let private testMkdirRecursiveUnderPolicyAncestor =
         let! again = createRecursive ()
         expectOk "mkdir -p on an existing directory" again
       finally
-        restorePolicyDirectory.Dispose()
         if System.IO.Directory.Exists root then
           System.IO.Directory.Delete(root, true)
     })
@@ -435,7 +433,6 @@ let private testTracesTruncatedStillShowsRoot =
 // ─── Permission profiles ─────────────────────────────────────────────────
 
 /// Exercise real CLI dispatch and persisted policies in a temporary host store.
-/// The surrounding CliTraces sequence isolates the process-global override.
 let private testPermissionProfiles =
   cliTest
     "permission profiles preview, validate and apply through the host"
@@ -447,7 +444,8 @@ let private testPermissionProfiles =
             $"dark-profile-{System.Guid.NewGuid()}"
           )
         System.IO.Directory.CreateDirectory dir |> ignore<System.IO.DirectoryInfo>
-        let restore = LibExecution.HostSecurity.policyDirectoryForTesting dir
+        let state = withPolicyDirectory dir state
+        let paths = (executionState state).host.protectedPaths
         try
           // The harness state already manages policies, as the CLI's own control code does.
           let admin = state
@@ -457,7 +455,7 @@ let private testPermissionProfiles =
             P.Policy.create
               [ P.Rule.All ]
               [ P.Rule.Effect LibExecution.Effects.Effect.Clock ]
-          LibDB.PolicyStore.setInstancePolicy initial
+          LibDB.PolicyStore.setInstancePolicy paths initial
           let root = System.IO.Path.Combine(dir, "project 'quoted'; all")
           let profileArgs name = [ "permissions"; "profile"; name; root ]
 
@@ -476,7 +474,7 @@ let private testPermissionProfiles =
               "including denies"
               "replacement is explicit"
             Expect.equal
-              (LibDB.PolicyStore.instancePolicy ())
+              (LibDB.PolicyStore.instancePolicy paths)
               initial
               "preview preserves policy"
 
@@ -496,14 +494,14 @@ let private testPermissionProfiles =
               "bad input cannot apply"
             Expect.isNonEmpty output "bad input gets a diagnostic"
             Expect.equal
-              (LibDB.PolicyStore.instancePolicy ())
+              (LibDB.PolicyStore.instancePolicy paths)
               initial
               "bad input preserves policy"
 
           let allowed request =
             match request with
             | Ok request ->
-              P.Policy.allows request (LibDB.PolicyStore.instancePolicy ())
+              P.Policy.allows request (LibDB.PolicyStore.instancePolicy paths)
             | Error reason -> failtest reason
           let checkSharedLimits () =
             Expect.isFalse (allowed (P.Request.native "test")) "no native authority"
@@ -565,19 +563,18 @@ let private testPermissionProfiles =
             let allow, deny = P.Policy.rules policy
             Set.ofList allow, Set.ofList deny
           Expect.equal
-            (rules (LibDB.PolicyStore.instancePolicy ()))
+            (rules (LibDB.PolicyStore.instancePolicy paths))
             (rules P.Policy.defaultInstance)
             "default agrees with the host seed and replaces previous grants and denies"
 
-          let beforeGuest = LibDB.PolicyStore.instancePolicy ()
+          let beforeGuest = LibDB.PolicyStore.instancePolicy paths
           let! denied = runCliCatching guest (profileArgs "local-dev" @ [ "--yes" ])
           Expect.isError denied "guest callers cannot apply a profile"
           Expect.equal
-            (LibDB.PolicyStore.instancePolicy ())
+            (LibDB.PolicyStore.instancePolicy paths)
             beforeGuest
             "host-only writer"
         finally
-          restore.Dispose()
           System.IO.Directory.Delete(dir, true)
       })
 

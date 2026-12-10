@@ -363,6 +363,7 @@ type ApprovalOutcome =
 /// Check whether the saved version, rules, analysis, or rule origin would change.
 /// Return that decision and the review reasons without saving anything.
 let reviewVersionForName
+  (paths : LibExecution.HostSecurity.ProtectedPaths)
   (load : Load)
   (callEffectsFor : CallEffectsFor)
   (accountID : Option<System.Guid>)
@@ -373,7 +374,7 @@ let reviewVersionForName
   (acknowledgeIncomplete : bool)
   (fingerprint : string)
   : Result<bool * List<P.ApprovalReviewReason>, string> =
-  let snapshot = LibDB.PolicyStore.get ()
+  let snapshot = LibDB.PolicyStore.get paths
   if LibDB.PolicyStore.reviewToken snapshot <> expected then
     Error "Permissions changed during review. Review the approval again."
   else
@@ -407,6 +408,7 @@ let reviewVersionForName
 /// Review a named immutable version and, if it passes, approve it for that name -- atomically.
 /// Analysis and contract checks happen before storage installs the closure approval.
 let approveVersionForName
+  (paths : LibExecution.HostSecurity.ProtectedPaths)
   (load : Load)
   (callEffectsFor : CallEffectsFor)
   (accountID : Option<System.Guid>)
@@ -418,7 +420,7 @@ let approveVersionForName
   (acknowledgeContractChange : bool)
   (fingerprint : string)
   : Result<ApprovalOutcome, string> =
-  let snapshot = LibDB.PolicyStore.get ()
+  let snapshot = LibDB.PolicyStore.get paths
   if LibDB.PolicyStore.reviewToken snapshot <> expected then
     Error "Permissions changed during review. Review the approval again."
   else
@@ -439,6 +441,7 @@ let approveVersionForName
       Ok(ApprovalOutcome.ContractChanged differences)
     | Ok(Review.Approvable policies) ->
       LibDB.PolicyStore.recordApproval
+        paths
         accountID
         location
         expected

@@ -37,7 +37,13 @@ open LibDB.Sqlite
 /// without needing a full test canvas.
 let private freshState () : RT.ExecutionState =
   let builtins = localBuiltIns pmPT
-  Exe.createState builtins pmRT Exe.noTracing (fun _ _ _ _ -> ()) (fun _ _ _ _ -> ())
+  Exe.createState
+    builtins
+    pmRT
+    Exe.noTracing
+    (fun _ _ _ _ -> ())
+    (fun _ _ _ _ -> ())
+    testHost
 
 let private dbytesRef (dv : RT.Dval) : RT.BytesRef =
   match dv with

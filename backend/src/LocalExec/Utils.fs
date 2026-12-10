@@ -22,3 +22,11 @@ let rec listDirectoryRecursive (dir : string) : List<string> =
   let (files, dirs) = contents |> List.partition (fun x -> isNormalFile x)
   let nested = dirs |> List.map (fun d -> listDirectoryRecursive d) |> List.flatten
   dirs |> List.append files |> List.append nested
+
+
+/// The host LocalExec's states run under. LocalExec has no instance of its own, so the
+/// policy it protects is the user's and no package store is protected.
+let host : LibExecution.Host.Config =
+  LibExecution.Host.Config.defaults (
+    LibExecution.HostSecurity.ProtectedPaths.userDefault ()
+  )
