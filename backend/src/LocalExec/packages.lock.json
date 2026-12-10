@@ -4,14 +4,14 @@
     "net11.0": {
       "FSharp.Core": {
         "type": "Direct",
-        "requested": "[11.0.101, )",
-        "resolved": "11.0.101",
-        "contentHash": "XL1wfb0gujXAtnJfO7rYfxKgwufCiT8aOKqGoqKB83oxRAZ9+yiNWXinHO4x9StYuunTl/AH8eERc0hv7UXJVQ=="
+        "requested": "[11.0.102, )",
+        "resolved": "11.0.102",
+        "contentHash": "ID3y/Xrnu9h0Ru9DjpElKngDthlpkRFAosvZIC8nOT7ZSkHwx94PDveovT6ktOKD4VvEEoWnEnamrhRyLANJ2Q=="
       },
       "builtins.cli": {
         "type": "Project",
         "dependencies": {
-          "FSharp.Core": "[11.0.101, )",
+          "FSharp.Core": "[11.0.102, )",
           "LibConfig": "[1.0.0, )",
           "LibExecution": "[1.0.0, )",
           "Prelude": "[1.0.0, )"
@@ -28,7 +28,7 @@
           "Builtins.Pure": "[1.0.0, )",
           "Builtins.Random": "[1.0.0, )",
           "Builtins.Time": "[1.0.0, )",
-          "FSharp.Core": "[11.0.101, )",
+          "FSharp.Core": "[11.0.102, )",
           "Fumble": "[2.0.1, )",
           "LibDB": "[1.0.0, )",
           "LibExecution": "[1.0.0, )",
@@ -41,7 +41,7 @@
       "builtins.http.client": {
         "type": "Project",
         "dependencies": {
-          "FSharp.Core": "[11.0.101, )",
+          "FSharp.Core": "[11.0.102, )",
           "LibExecution": "[1.0.0, )",
           "Prelude": "[1.0.0, )"
         }
@@ -49,7 +49,7 @@
       "builtins.http.server": {
         "type": "Project",
         "dependencies": {
-          "FSharp.Core": "[11.0.101, )",
+          "FSharp.Core": "[11.0.102, )",
           "LibDB": "[1.0.0, )",
           "LibExecution": "[1.0.0, )",
           "Prelude": "[1.0.0, )"
@@ -58,7 +58,7 @@
       "builtins.language": {
         "type": "Project",
         "dependencies": {
-          "FSharp.Core": "[11.0.101, )",
+          "FSharp.Core": "[11.0.102, )",
           "LibDB": "[1.0.0, )",
           "LibExecution": "[1.0.0, )",
           "LibParser": "[1.0.0, )",
@@ -68,7 +68,7 @@
       "builtins.matter": {
         "type": "Project",
         "dependencies": {
-          "FSharp.Core": "[11.0.101, )",
+          "FSharp.Core": "[11.0.102, )",
           "LibDB": "[1.0.0, )",
           "LibExecution": "[1.0.0, )",
           "LibSerialization": "[1.0.0, )",
@@ -78,7 +78,7 @@
       "builtins.pure": {
         "type": "Project",
         "dependencies": {
-          "FSharp.Core": "[11.0.101, )",
+          "FSharp.Core": "[11.0.102, )",
           "LibExecution": "[1.0.0, )",
           "Prelude": "[1.0.0, )"
         }
@@ -86,7 +86,7 @@
       "builtins.random": {
         "type": "Project",
         "dependencies": {
-          "FSharp.Core": "[11.0.101, )",
+          "FSharp.Core": "[11.0.102, )",
           "LibExecution": "[1.0.0, )",
           "Prelude": "[1.0.0, )"
         }
@@ -94,7 +94,7 @@
       "builtins.time": {
         "type": "Project",
         "dependencies": {
-          "FSharp.Core": "[11.0.101, )",
+          "FSharp.Core": "[11.0.102, )",
           "LibExecution": "[1.0.0, )",
           "Prelude": "[1.0.0, )"
         }
@@ -102,14 +102,14 @@
       "libconfig": {
         "type": "Project",
         "dependencies": {
-          "FSharp.Core": "[11.0.101, )",
+          "FSharp.Core": "[11.0.102, )",
           "Prelude": "[1.0.0, )"
         }
       },
       "libdb": {
         "type": "Project",
         "dependencies": {
-          "FSharp.Core": "[11.0.101, )",
+          "FSharp.Core": "[11.0.102, )",
           "Fumble": "[2.0.1, )",
           "LibConfig": "[1.0.0, )",
           "LibExecution": "[1.0.0, )",
@@ -121,7 +121,7 @@
       "libexecution": {
         "type": "Project",
         "dependencies": {
-          "FSharp.Core": "[11.0.101, )",
+          "FSharp.Core": "[11.0.102, )",
           "Prelude": "[1.0.0, )"
         }
       },
@@ -136,7 +136,7 @@
       "libserialization": {
         "type": "Project",
         "dependencies": {
-          "FSharp.Core": "[11.0.101, )",
+          "FSharp.Core": "[11.0.102, )",
           "LibExecution": "[1.0.0, )",
           "Prelude": "[1.0.0, )"
         }
@@ -144,7 +144,7 @@
       "prelude": {
         "type": "Project",
         "dependencies": {
-          "FSharp.Core": "[11.0.101, )",
+          "FSharp.Core": "[11.0.102, )",
           "NodaTime": "[3.3.7, )",
           "Wcwidth": "[5.0.2, )"
         }
