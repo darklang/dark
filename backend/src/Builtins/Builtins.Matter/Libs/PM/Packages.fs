@@ -712,12 +712,16 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
           Param.make
             "query"
             (TCustomType(NR.ok (PT2DT.Search.SearchQuery.typeName ()), []))
-            "" ]
+            ""
+          Param.make
+            "withSubmoduleItems"
+            TBool
+            "also read the items directly in each submodule" ]
       returnType =
         let nameAndHash =
           TList(TTuple(TString, TCustomType(NR.ok (PT2DT.Hash.typeName ()), []), []))
         TTuple(
-          TList TString,
+          TList(TTuple(TString, nameAndHash, [])),
           nameAndHash,
           [ nameAndHash; nameAndHash; nameAndHash; nameAndHash; nameAndHash ]
         )
@@ -725,17 +729,27 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         "Search, returning (direct submodules, types, values, fns, traits, impls, "
         + "tests) "
         + "as (name, hash) pairs. Submodules are already reduced to the direct "
-        + "children of the query's module and sorted."
+        + "children of the query's module and sorted. Each comes with the (name, hash) "
+        + "pairs of the items directly in it when <param withSubmoduleItems> is set, "
+        + "and with none otherwise."
       fn =
         function
-        | _, _, _, [| DUuid branchId; query as DRecord(_, _, _, _fields) |] ->
+        | _,
+          _,
+          _,
+          [| DUuid branchId
+             query as DRecord(_, _, _, _fields)
+             DBool withSubmoduleItems |] ->
           let searchQuery = PT2DT.Search.SearchQuery.fromDT query
           // Through the branch's view, not a scope to walk up. Straight to the store rather than
           // through `ptForBranch`'s `search`: that one reads and decodes every matched item's
           // definition and patches its docs, and this answer is names and hashes, which are the same
           // either way.
           let results =
-            PMPT.searchNamesAndHashes (branchOfParam branchId) searchQuery
+            PMPT.searchNamesAndHashes
+              (branchOfParam branchId)
+              searchQuery
+              withSubmoduleItems
 
 
           let pairKT =
@@ -747,8 +761,13 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
               DTuple(DString name, PT2DT.Hash.toDT hash, []))
             |> Dval.list pairKT
 
+          let submodules =
+            results.submodules
+            |> List.map (fun (name, items) -> DTuple(DString name, pairs items, []))
+            |> Dval.list (KTTuple(VT.string, VT.list (ValueType.Known pairKT), []))
+
           DTuple(
-            toDList results.submodules,
+            submodules,
             pairs results.types,
             [ pairs results.values
               pairs results.fns
