@@ -48,7 +48,7 @@ scripts' tests) are `.circleci/quick-checks`.
     scripts/formatting/format check       fix with `format format`, then build again
 
 Is a pushed commit green? CI runs on `darklang/dark`, never on the fork, whichever remote you
-pushed to. A change to prose alone skips the build.
+pushed to. A change to prose alone skips the build and only checks the paths its docs name.
 
     scripts/dev/ci-status                 this clone's HEAD; also takes a PR number, branch or sha
     scripts/dev/ci-status --wait <pr>     block until every job is done
