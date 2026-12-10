@@ -187,16 +187,9 @@ let tests =
     "WrittenTypesLoweringParity"
     [ testTask "F# and Dark lowerings agree on corpus expressions (modulo node ids)" {
         let root =
-          [ // Escape hatch for bisecting this test: the sample is `corpus/400` spread across the whole
-            // tree, so ANY edit to the corpus moves which snippets get checked, and
-            // a pre-existing divergence can appear or vanish for reasons unrelated
-            // to the change under test. Point this at a pristine checkout to compare
-            // the same snippets across two versions of the lowering.
-            System.Environment.GetEnvironmentVariable "DARK_PARITY_CORPUS"
-            "../packages/darklang"
+          [ "../packages/darklang"
             "packages/darklang"
             "/home/dark/app/packages/darklang" ]
-          |> List.filter (fun p -> not (isNull p))
           |> List.tryFind System.IO.Directory.Exists
         match root with
         | None -> () // not a full checkout — nothing to gate

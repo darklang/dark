@@ -271,16 +271,10 @@ module RoundTripExpect =
 /// runtime -- each extra width costs a print and a parse, both of which run the Dark
 /// parser through the interpreter. One width per test, chosen by a hash of its name,
 /// still exercises each width across dozens of tests while a single test pays for one.
-///
-/// `DARK_TEST_ALL_WIDTHS=1` puts the full sweep back, for when a layout bug is what
-/// you are actually chasing.
 let private allWidths = [ 20; 48; 200 ]
 
 let private sweepWidths (name : string) : List<int> =
-  if System.Environment.GetEnvironmentVariable "DARK_TEST_ALL_WIDTHS" = "1" then
-    allWidths
-  else
-    [ allWidths[int (stableHash name % uint32 allWidths.Length)] ]
+  [ allWidths[int (stableHash name % uint32 allWidths.Length)] ]
 
 
 let t

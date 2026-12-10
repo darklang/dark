@@ -2,9 +2,8 @@ module LibConfig.Config
 
 open ConfigDsl
 
-/// The commit this CLI was built from, as 7 characters, or "dev" when nothing says.
-/// A Release CLI embeds it (see Cli.fsproj). A Debug build doesn't, so a commit doesn't
-/// recompile anything, and reads the GIT_COMMIT that `scripts/run-cli` exports.
+/// The commit this CLI was built from, as 7 characters. A Release CLI embeds it (see
+/// Cli.fsproj); a Debug build doesn't, so a commit doesn't recompile anything, and says "dev".
 let buildHash : string =
   let embedded =
     try
@@ -19,9 +18,8 @@ let buildHash : string =
           Some(reader.ReadToEnd().Trim())
     with _ ->
       None
-  match embedded, getEnv "GIT_COMMIT" with
-  | Some hash, _ when hash <> "" -> hash
-  | _, Some hash when hash <> "" -> hash.Substring(0, min 7 hash.Length)
+  match embedded with
+  | Some hash when hash <> "" -> hash
   | _ -> "dev"
 
 /// A published CLI carries its own seed store, which `Cli.EmbeddedResources.extract` keeps up to date.

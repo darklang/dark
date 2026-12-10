@@ -170,8 +170,8 @@
   </ItemGroup>
   <!-- The commit this binary was built from, read by `LibConfig.Config.buildHash`. Release only,
        and here rather than in a library: a resource that changes with every commit made
-       everything above it recompile after each commit or branch switch. A Debug build reads
-       the GIT_COMMIT that `scripts/run-cli` exports instead. -->
+       everything above it recompile after each commit or branch switch. A Debug build says
+       "dev". -->
   <Target Name="EmbedGitHash" BeforeTargets="BeforeBuild" Condition="'$(Configuration)' == 'Release'">
     <MakeDir Directories="$(IntermediateOutputPath)" />
     <Exec Command="git rev-parse --short=7 HEAD" ConsoleToMSBuild="true" StandardOutputImportance="Low">
