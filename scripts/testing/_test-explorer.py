@@ -41,9 +41,8 @@ def _strip_ansi(line):
 
 
 def _generate():
-  env = dict(os.environ, DARK_CONFIG_TELEMETRY_EXPORTER="none")
   proc = subprocess.run([os.path.abspath(TESTS_EXE), "--list-tests"],
-                        cwd="backend", env=env, capture_output=True, text=True)
+                        cwd="backend", capture_output=True, text=True)
   names = []
   for raw in proc.stdout.splitlines():
     line = _strip_ansi(raw).strip()

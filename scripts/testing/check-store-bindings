@@ -95,7 +95,7 @@ else
 fi
 
 if ! out=$(HOME="$home" USERPROFILE="$home" DARK_CONFIG_DB_NAME=data.db \
-  DARK_CONFIG_TELEMETRY_EXPORTER=none "$CLI" branches 2>&1); then
+  "$CLI" branches 2>&1); then
   printf 'the re-fold failed:\n%s\n' "$out" >&2
   exit 1
 fi

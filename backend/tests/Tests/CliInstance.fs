@@ -98,7 +98,6 @@ let private childEnv
   psi.Environment["DARK_CONFIG_DB_NAME"] <- "data.db"
   psi.Environment["HOME"] <- homeOf dir
   psi.Environment["USERPROFILE"] <- homeOf dir
-  psi.Environment["DARK_CONFIG_TELEMETRY_EXPORTER"] <- "none"
 
 /// Run one command in `dir` and wait, discarding what it said. For preparing the template;
 /// tests use `runRaw`.

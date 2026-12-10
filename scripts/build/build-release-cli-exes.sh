@@ -123,9 +123,6 @@ esac
 sha=$(git rev-parse HEAD | cut -c 1-10)
 release="alpha-$sha"
 
-# Export GIT_COMMIT so the built binary includes the git hash
-export GIT_COMMIT="$sha"
-
 # All supported runtimes.
 ALL_RUNTIMES="linux-x64 linux-musl-x64 linux-arm64 linux-musl-arm64 linux-arm osx-x64 osx-arm64"
 

@@ -157,7 +157,6 @@ else
   # Run the migrations before the other servers start
   echo -e "Running migrations ${grey}($LOGS/test-migrations.log)${reset}"
   cd backend && \
-    DARK_CONFIG_TELEMETRY_EXPORTER=none \
     "${LOCALEXEC}" migrations run > "$LOGS/test-migrations.log" 2>&1
   cd ..
 
@@ -243,7 +242,6 @@ src.backup(dst)' "$DB_PATH" "$home/.darklang/${DARK_CONFIG_DB_NAME}"
   (
     HOME="$home" \
     DARK_CONFIG_TEST_HTTPCLIENT_SERVER_PORT=$((DARK_CONFIG_TEST_HTTPCLIENT_SERVER_PORT + port_offset)) \
-    DARK_CONFIG_TELEMETRY_EXPORTER=none \
     "${EXE}" ${SPINNER} --colours "${COLOURS}" \
       --junit-summary "$junit" "${EXPECTO_ARGS[@]}" \
       --kind sequenced "$@" < /dev/null 2>&1 | tee "$log" | sed -u "s/^/[${name}] /"
@@ -274,7 +272,6 @@ set +e
 # forever on a terminal nobody types into. The tests never legitimately read stdin (interactive
 # surfaces are tested by the expect-driven gates, in their own processes); making it never a tty
 # means the suite behaves identically piped, in CI, and under tmux.
-DARK_CONFIG_TELEMETRY_EXPORTER=none \
 "${EXE}" ${SPINNER} --colours "${COLOURS}" --junit-summary "${JUNIT_FILE}" "${EXPECTO_ARGS[@]}" < /dev/null 2>&1 | tee "${TEST_LOG}"
 STATUS=${PIPESTATUS[0]}
 LOGS_TO_CHECK=("${TEST_LOG}")

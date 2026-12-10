@@ -79,8 +79,8 @@ let settings : List<string> =
     "instance.name" ]
 
 /// The settings that open HTTP's network guard or decide what traces record. They are the
-/// person's to change, like the permission policy: `dark config set` or the `DARK_CONFIG_*`
-/// variables, never code Dark runs, whatever that code was granted.
+/// person's to change, like the permission policy: `dark config set`, never code Dark runs,
+/// whatever that code was granted.
 let personOnly : List<string> = [ "http.loopback"; "http.private"; "trace.record" ]
 
 /// Every key `dark config` answers for: the settings, and `instance.id`, which is read but
