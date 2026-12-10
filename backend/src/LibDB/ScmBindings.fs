@@ -192,8 +192,11 @@ let query (q : Query) : List<Binding> =
   | Propagated b ->
     run
       (visibleSql
-        "SELECT owner, modules, name FROM visible
-         WHERE source = 'propagation' AND item_hash <> '' AND branch_id = @vb")
+        "SELECT owner, modules, name FROM visible v
+         WHERE item_hash <> '' AND branch_id = @vb
+           AND (source = 'propagation'
+                OR EXISTS (SELECT 1 FROM package_ops p
+                           WHERE p.id = v.op_id AND p.source = 'propagation'))")
       (view b)
       nameOnly
 

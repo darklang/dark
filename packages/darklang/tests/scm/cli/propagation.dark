@@ -123,7 +123,7 @@ test aCallerFollowsAFunctionChangedBackAndForthOnABranch =
       evals(dark, "Tests.App.g()", "20", "after 2, 1, 2, g runs f = 2")
       same(
         draft(dark),
-        [ "updated Tests.App.f", "updated Tests.App.g" ],
+        [ "followed Tests.App.g", "updated Tests.App.f" ],
         "both are in the branch's draft")
 
       commit(dark, "feat changes f")
@@ -314,6 +314,30 @@ test goingBackToAnEarlierCommittedVersionTakesEffect =
 
       commit(dark, "back to 611")
       evals(dark, "Tests.App.b()", "611", "and it survives the commit") ])
+
+
+/// Saving a name back to the version it was committed with leaves nothing to commit, for the name
+/// and for the caller that followed it there and back.
+test savingANameBackToItsCommittedVersionEmptiesTheDraft =
+  scenario(fun dark ->
+    [ saveNumber(dark, "Tests.App.g", "1")
+      save(dark, "Tests.App.h", "(): Int64 = Tests.App.g() + 10")
+      commit(dark, "base")
+      saveNumber(dark, "Tests.App.g", "2")
+      saveNumber(dark, "Tests.App.g", "1")
+      evals(
+        dark,
+        "Tests.App.h()",
+        "11",
+        "the caller is back on the committed version")
+
+      draftIsEmpty(dark, "nothing differs from the commit")
+      says(dark, [ "status" ], "clean", "status says so")
+      refuses(
+        dark,
+        [ "commit", "again", "-y" ],
+        "nothing to commit",
+        "and commit agrees") ])
 
 
 /// `status` counts the constraints this draft caused apart from the ones that stood already, so an

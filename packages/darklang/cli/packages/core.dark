@@ -417,6 +417,9 @@ let commitAuthored(
     // BEFORE anything prints: whether a dependent broke decides the first line's glyph.
     let followed = Propagate.repointSaved(branchId, updates, Propagate.FollowerCheck.Check)
 
+    // Back on the committed version, it and what followed it have nothing left to commit.
+    let _ = if reverted then SCM.PackageOps.dropPutBack(branchId) else Ok(0)
+
     // The save's own type check: an error in what was just written. Saved anyway (WIP is yours
     // to break); `dark commit` is the gate. Said on the second line, with the issue itself.
     // Named, not hashed. A trait diagnostic carries the CONTENT HASH of the type and of the

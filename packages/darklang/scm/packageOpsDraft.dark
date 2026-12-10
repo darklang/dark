@@ -258,10 +258,16 @@ let discardOn(branchId: Uuid, what: Actions.DiscardWhat): Result<Int64, String> 
 /// goes too unless another name holds it or a caller uses it, or it would still be checked at commit.
 /// A name that no longer exists also loses its draft deprecations and docs.
 let discardDraftName(owner: String, modules: List<String>, name: String): Result<Int64, String> =
-  let branchId = currentBranch()
-  let loc =
-    LanguageTools.ProgramTypes.PackageLocation { owner = owner, modules = modules, name = name }
+  discardDraftNameOn(
+    currentBranch(),
+    LanguageTools.ProgramTypes.PackageLocation { owner = owner, modules = modules, name = name })
 
+
+/// <fn discardDraftName> on <param branchId>.
+let discardDraftNameOn(
+  branchId: Uuid,
+  loc: LanguageTools.ProgramTypes.PackageLocation)
+  : Result<Int64, String> =
   let bound =
     draftEntriesFor(branchId)
     |> Stdlib.List.map(fun e -> LanguageTools.ProgramTypes.PackageOp.bindingOps(e.op))
@@ -313,3 +319,22 @@ let dropBranchOps(branchId: Uuid, ids: List<String>): Result<Int64, String> =
 /// Drop the current scope's draft, whichever it is.
 let discardDraft(): Result<Int64, String> =
   discardOn(currentBranch(), Actions.DiscardWhat.All)
+
+
+/// Drop from <param branchId>'s draft each name that is back on its committed version: an edit
+/// and its undoing together change nothing, so there is nothing of them to commit.
+let dropPutBack(branchId: Uuid): Result<Int64, String> =
+  let draft = draftBindingsFor(branchId)
+  let committed =
+    committedBindingsOn(branchId, draft |> Stdlib.List.map(fun b -> (b.owner, b.modules, b.name)))
+    |> Stdlib.List.map(fun b -> (b.owner, b.modules, b.name, b.hash))
+
+  draft
+  |> Stdlib.List.filter(fun b ->
+    Stdlib.List.contains(committed, (b.owner, b.modules, b.name, b.hash)))
+  |> Stdlib.List.fold(Ok(0), fun(total, b) ->
+    match total with
+    | Error(e) -> Error(e)
+    | Ok(n) ->
+      discardDraftNameOn(branchId, Deps.locationOf(b.owner, b.modules, b.name))
+      |> Stdlib.Result.map(fun m -> n + m))
