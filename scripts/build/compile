@@ -132,6 +132,15 @@ STORE = "rundir/data.db"
 DEBUG_LOCAL_EXEC = "backend/Build/out/LocalExec/Debug/net11.0/LocalExec"
 
 
+def seed_is_stale():
+  """Whether rundir/seed.db is missing or older than the store it is exported from."""
+  # The store is WAL mode, so its newest writes may only have touched data.db-wal.
+  store_mtime = max((os.path.getmtime(f) for f in (STORE, STORE + "-wal") if os.path.exists(f)),
+                    default=None)
+  return not os.path.exists(SEED) or (store_mtime is not None
+                                       and os.path.getmtime(SEED) < store_mtime)
+
+
 def ensure_seed():
   """A Release Cli embeds rundir/seed.db and refuses to build without one, so export it from the
   dev store when it is missing or older than the store. Not in CI, which exports its own first.
@@ -139,13 +148,8 @@ def ensure_seed():
   Exported with the Debug LocalExec, which the container's first build leaves behind; the Release
   one this build is about to produce does not exist yet. Under a second, measured.
   """
-  if not optimize or in_ci:
+  if not optimize or in_ci or not seed_is_stale():
     return True
-  # The store is WAL mode, so its newest writes may only have touched data.db-wal.
-  store_mtime = max((os.path.getmtime(f) for f in (STORE, STORE + "-wal") if os.path.exists(f)),
-                    default=None)
-  if os.path.exists(SEED) and (store_mtime is None or os.path.getmtime(SEED) >= store_mtime):
-    return True  # current, or there is no store to export a newer one from
   if not (os.path.exists(STORE) and os.path.exists(DEBUG_LOCAL_EXEC)):
     print(f"--optimize embeds {SEED}, exported from {STORE} by the Debug LocalExec, "
           "and one of those is missing. Build Debug first, then retry:\n"
@@ -327,7 +331,10 @@ def execute(should, outcome):
     # Only a `.dark` edit can be applied as a difference. After a build or a migration, the parser,
     # the hashing or the schema may have moved under every item, so that still reloads.
     dark_only = "run_migrations" not in outcome.ran
-    step("reload_all_packages", lambda: reload_all_packages(dark_only))
+    reloaded = step("reload_all_packages", lambda: reload_all_packages(dark_only))
+    # The Release Cli embeds the seed, which was exported before this reload changed the store.
+    if reloaded and optimize and not in_ci and seed_is_stale():
+      step("backend_quick_build", backend_quick_build)
 
   # Gated here rather than inside backend_test(), so a build that skipped the tests
   # doesn't list running them among the things it did.
