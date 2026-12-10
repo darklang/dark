@@ -48,7 +48,7 @@ if [[ "$SPLIT" == "true" && "$FILTERED" == "true" ]]; then
   exit 1
 fi
 
-# Two runs in one clone destroy each other: same test-data.db, same httpclient port,
+# Two runs in one clone destroy each other: same test store, same httpclient port,
 # and the `killall -9 Tests` below would take out the other one's process.
 #
 # Two runs in *different* clones are fine, and used to not be. Each clone has its own
@@ -60,7 +60,7 @@ if [[ -f "$LOCK" ]] && kill -0 "$(cat "$LOCK" 2>/dev/null)" 2>/dev/null; then
   if [[ "$FORCE" != "true" ]]; then
     {
       echo "Tests are already running in this clone (pid $(cat "$LOCK"))."
-      echo "Two runs share test-data.db and would destroy each other."
+      echo "Two runs share one test store and would destroy each other."
       echo "Wait for it, or pass --force if you're sure it's dead."
     } >&2
     exit 1
@@ -141,15 +141,20 @@ reset="\033[0m"
 if [[ -n "${NO_COLOR:-}" || ! -t 1 ]]; then grey=""; reset=""; fi
 
 
+# The suite's store is in a HOME of its own, so nothing below can reach the dev store. Its logs
+# go where they always went.
+#
 # Delete the database file before running tests.
 # WAL mode keeps `.db-wal` (uncommitted writes) and `.db-shm`
 # (shared-memory index) alongside `.db`. Removing only `.db`
 # leaves the WAL behind — the next run picks it up and behaves
 # unpredictably (slow / corrupt).
-export DARK_CONFIG_DB_NAME=test-data.db
-DB_PATH="${HOME}/.darklang/${DARK_CONFIG_DB_NAME}"
+TEST_HOME="${HOME}/.darklang/fsharp-tests"
+DB_PATH="$TEST_HOME/.darklang/data.db"
 echo -e "Deleting database file ${grey}(${DB_PATH})${reset}"
 rm -f "$DB_PATH" "$DB_PATH-wal" "$DB_PATH-shm"
+mkdir -p "$TEST_HOME/.darklang" "$LOGS"
+ln -sfn "$LOGS" "$TEST_HOME/.darklang/logs"
 
 if [[ ! -v CI && "${DARK_CONFIG_PACKAGES_SOURCE:-disk}" == "disk" ]]; then
   scripts/testing/_test-store $PUBLISHED_FLAG "$DB_PATH"
@@ -157,7 +162,7 @@ else
   # Run the migrations before the other servers start
   echo -e "Running migrations ${grey}($LOGS/test-migrations.log)${reset}"
   cd backend && \
-    "${LOCALEXEC}" migrations run > "$LOGS/test-migrations.log" 2>&1
+    HOME="$TEST_HOME" "${LOCALEXEC}" migrations run > "$LOGS/test-migrations.log" 2>&1
   cd ..
 
   if [[ "${DARK_CONFIG_PACKAGES_SOURCE:-disk}" == "seed" ]]; then
@@ -175,7 +180,7 @@ else
     # Disk mode: reload packages from .dark files.
     #  Migrations already ran inline above
     echo "Reloading packages"
-    ./scripts/build/reload-packages $PUBLISHED_FLAG
+    HOME="$TEST_HOME" ./scripts/build/reload-packages $PUBLISHED_FLAG
   fi
 fi
 
@@ -238,7 +243,7 @@ start_sequenced() {
   # Through SQLite, not cp: the store may still have writes in its WAL.
   python3 -c 'import sqlite3, sys
 src, dst = sqlite3.connect(sys.argv[1]), sqlite3.connect(sys.argv[2])
-src.backup(dst)' "$DB_PATH" "$home/.darklang/${DARK_CONFIG_DB_NAME}"
+src.backup(dst)' "$DB_PATH" "$home/.darklang/data.db"
   (
     HOME="$home" \
     DARK_CONFIG_TEST_HTTPCLIENT_SERVER_PORT=$((DARK_CONFIG_TEST_HTTPCLIENT_SERVER_PORT + port_offset)) \
@@ -272,7 +277,7 @@ set +e
 # forever on a terminal nobody types into. The tests never legitimately read stdin (interactive
 # surfaces are tested by the expect-driven gates, in their own processes); making it never a tty
 # means the suite behaves identically piped, in CI, and under tmux.
-"${EXE}" ${SPINNER} --colours "${COLOURS}" --junit-summary "${JUNIT_FILE}" "${EXPECTO_ARGS[@]}" < /dev/null 2>&1 | tee "${TEST_LOG}"
+HOME="$TEST_HOME" "${EXE}" ${SPINNER} --colours "${COLOURS}" --junit-summary "${JUNIT_FILE}" "${EXPECTO_ARGS[@]}" < /dev/null 2>&1 | tee "${TEST_LOG}"
 STATUS=${PIPESTATUS[0]}
 LOGS_TO_CHECK=("${TEST_LOG}")
 if [[ "$SPLIT" == "true" ]]; then

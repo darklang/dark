@@ -1298,7 +1298,7 @@ gate_shipped_tree_typechecks() {
   rm -rf "$ROOT"; mkdir -p "$ROOT/.darklang/logs"
   scripts/testing/_copy-store "$ROOT/.darklang/data.db"
   sqlite3 "$ROOT/.darklang/data.db" 'DELETE FROM config_v0;'
-  export DARK_CONFIG_DB_NAME=data.db HOME="$ROOT"
+  export HOME="$ROOT"
 
   # The store's own item count, which is what the report is measured against.
   STORE_ITEMS=$(sqlite3 "$ROOT/.darklang/data.db" \

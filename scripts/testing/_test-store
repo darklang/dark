@@ -35,20 +35,24 @@ exec 9> "$CACHE.lock"
 flock 9
 
 if [[ ! -f "$KEPT" ]]; then
-  export DARK_CONFIG_DB_NAME=test-store-build.db
-  BUILD="${HOME}/.darklang/${DARK_CONFIG_DB_NAME}"
+  # Built under a HOME of its own, so the migrations and the reload never touch the dev store.
+  # Its logs go where they always went.
   LOGS="${HOME}/.darklang/logs"
-  rm -f "$BUILD" "$BUILD-wal" "$BUILD-shm"
+  BUILD_HOME="${HOME}/.darklang/test-store-build"
+  BUILD="$BUILD_HOME/.darklang/data.db"
+  rm -rf "$BUILD_HOME"
+  mkdir -p "$BUILD_HOME/.darklang"
+  ln -s "$LOGS" "$BUILD_HOME/.darklang/logs"
 
   echo "Running migrations ($LOGS/test-migrations.log)"
-  (cd backend && "$LOCALEXEC" migrations run > "$LOGS/test-migrations.log" 2>&1)
+  (cd backend && HOME="$BUILD_HOME" "$LOCALEXEC" migrations run > "$LOGS/test-migrations.log" 2>&1)
 
   # Most of a reload is checking trait calls, and the dev store has already checked most of
   # them. Its cache is keyed on the build and the body, so a stale entry is never used.
   sqlite3 -cmd '.timeout 10000' "$BUILD" "ATTACH '${HOME}/.darklang/data.db' AS dev;
     INSERT INTO trait_call_resolutions SELECT * FROM dev.trait_call_resolutions;"
 
-  ./scripts/build/reload-packages --test $PUBLISHED_FLAG
+  HOME="$BUILD_HOME" ./scripts/build/reload-packages --test $PUBLISHED_FLAG
 
   # Through SQLite rather than cp, which could miss writes still in the WAL. Only the latest
   # store is kept.
@@ -56,7 +60,7 @@ if [[ ! -f "$KEPT" ]]; then
   mkdir -p "$CACHE"
   sqlite3 "$BUILD" ".backup '$KEPT.tmp'"
   mv "$KEPT.tmp" "$KEPT"
-  rm -f "$BUILD"*
+  rm -rf "$BUILD_HOME"
 fi
 
 echo "Copying the kept test store ($KEPT)"
