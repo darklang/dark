@@ -473,6 +473,12 @@ module Cli =
   let SetEnv (name : string, value : string) : unit =
     Environment.SetEnvironmentVariable(name, value)
 
+  /// The tab's policy directory and package store, which guest file operations may never touch.
+  let private protectedPaths () : LibExecution.HostSecurity.ProtectedPaths =
+    LibExecution.HostSecurity.ProtectedPaths.forInstance
+      (IO.Path.Combine(runDir, "policy"))
+      (Some LibConfig.Config.dbPath)
+
   let mutable private booted = false
 
   /// What Boot did with a store the page put back from the browser's own storage.
@@ -655,9 +661,6 @@ module Cli =
           do! startFromShipped ()
         | None -> do! startFromShipped ()
 
-        LibExecution.HostSecurity.setPolicyDirectory (
-          IO.Path.Combine(runDir, "policy")
-        )
         // A tab gets the permissive policy, not `defaultInstance`, and the reason is that the
         // browser is already a tighter sandbox than this policy can describe. There is no
         // filesystem to read, no process to spawn and no environment to leak; the things
@@ -669,13 +672,16 @@ module Cli =
         // instance policy" and advice (`permissions allow http GET ...`) that cannot be followed
         // in a tab, which reads as broken rather than as sandboxed.
         LibDB.PolicyStore.seedInstanceIfMissing
+          (protectedPaths ())
           LibExecution.Permissions.Policy.allowAll
-        LibExecution.HostSecurity.setPackageDbPath dbPath
 
         LibDB.Sqlite.Sql.warm ()
         let pm = LibDB.PackageManager.rt
-        LibDB.Seed.growIfNeeded (fun () -> builtinsLazy.Force()) pm (fun msg ->
-          Browser.writeToTerminal (msg + "\r\n"))
+        LibDB.Seed.growIfNeeded
+          (LibExecution.Host.Config.defaults (protectedPaths ()))
+          (fun () -> builtinsLazy.Force())
+          pm
+          (fun msg -> Browser.writeToTerminal (msg + "\r\n"))
         |> ignore<bool>
         // After the fold, never before: an edit the shipped store also carries has just lost its name
         // to the newer stamp, and this puts it back, as the desktop CLI does after an upgrade.
@@ -709,6 +715,7 @@ module Cli =
       Exe.noTracing
       sendException
       notify
+      (LibExecution.Host.Config.defaults (protectedPaths ()))
 
   /// Run the CLI entry point with these arguments, the way `dark <args>` would, and
   /// return its exit code. With no arguments this opens the workbench and does not return

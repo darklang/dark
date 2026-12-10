@@ -59,7 +59,7 @@ let private isUnevaluated (PT.Hash hash) : Task<bool> =
   |> fun n -> Task.FromResult((n = 1L))
 
 let private evaluate () : Task<Result<unit, List<Seed.ValueEvaluationError>>> =
-  Seed.evaluateAllValues (localBuiltIns pmPT) pmRT |> Task.FromResult
+  Seed.evaluateAllValues testHost (localBuiltIns pmPT) pmRT |> Task.FromResult
 
 /// Did evaluation report a failure for THIS value? Evaluation sweeps every
 /// pending value in the store, so an unrelated one must not decide the test.

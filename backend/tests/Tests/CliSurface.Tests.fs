@@ -26,20 +26,22 @@ module CliDsl = Tests.CliDsl
 let private storedPermissionsAreIsolated =
   testSequenced
   <| testTask "CLI tests isolate stored permissions even after a failure" {
-    let originalDirectory = LibExecution.HostSecurity.policyDirectory ()
     let mutable initial = LibDB.PolicyStore.empty
     try
       do!
-        withState (fun _ ->
+        withState (fun target ->
           task {
-            initial <- LibDB.PolicyStore.get ()
+            let paths = (executionState target).host.protectedPaths
+            initial <- LibDB.PolicyStore.get paths
             LibDB.PolicyStore.setInstancePolicy
+              paths
               LibExecution.Permissions.Policy.denyAll
             let approved =
               LibDB.PolicyStore.recordApproval
+                paths
                 None
                 "Tests.PolicyIsolation.root"
-                (LibDB.PolicyStore.reviewToken (LibDB.PolicyStore.get ()))
+                (LibDB.PolicyStore.reviewToken (LibDB.PolicyStore.get paths))
                 { hash = "test-policy-root"
                   policy = LibExecution.Permissions.Policy.denyAll
                   fingerprint = "test-fingerprint"
@@ -50,15 +52,11 @@ let private storedPermissionsAreIsolated =
       failtest "the first test should have raised"
     with e when e.Message = "simulated test failure" ->
       ()
-    Expect.equal
-      (LibExecution.HostSecurity.policyDirectory ())
-      originalDirectory
-      "the failed test restored the policy directory"
     do!
-      withState (fun _ ->
+      withState (fun target ->
         task {
           Expect.equal
-            (LibDB.PolicyStore.get ())
+            (LibDB.PolicyStore.get (executionState target).host.protectedPaths)
             initial
             "the next test gets fresh instance permissions and no old approvals"
         })
@@ -504,14 +502,16 @@ let private missingApprovalVersionDoesNotBlockCurrentCode =
           | RT.DEnum(_, _, _, "Some", [ RT.DUuid id ]) -> Some id
           | RT.DEnum(_, _, _, "None", []) -> None
           | other -> failtestf "unexpected CLI account: %A" other
-        let current = LibDB.PolicyStore.approvedVersion account name
+        let paths = (executionState state).host.protectedPaths
+        let current = LibDB.PolicyStore.approvedVersion paths account name
         Expect.isSome current "the approval landed"
         let gone = String.replicate 64 "e"
         let moved =
           LibDB.PolicyStore.recordApproval
+            paths
             account
             name
-            (LibDB.PolicyStore.reviewToken (LibDB.PolicyStore.get ()))
+            (LibDB.PolicyStore.reviewToken (LibDB.PolicyStore.get paths))
             { hash = gone
               policy = LibExecution.Permissions.Policy.denyAll
               fingerprint = "missing-version"

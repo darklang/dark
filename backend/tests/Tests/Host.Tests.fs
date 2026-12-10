@@ -907,7 +907,9 @@ let symlinkReadsUseTheTargetsPermissions =
             Expect.contains errnos error.errno "ordinary I/O error"
           | other ->
             failtestf "expected a dangling or cyclic link error, got %A" other
-        match LocalFile.path "policies.bin" with
+        match
+          LocalFile.path TestUtils.TestUtils.testHost.protectedPaths "policies.bin"
+        with
         | Ok policyPath ->
           let policyLink = System.IO.Path.Combine(allowedDirectory, "policy-link")
           link policyLink policyPath
@@ -1236,34 +1238,74 @@ let posixWalkRefusesALinkMetAtOperationTime =
 
 let localPolicyPathsRejectTraversal =
   test "local policy storage is isolated from guest filesystem paths" {
-    let policyPath = LocalFile.path "policies.bin"
+    let paths = TestUtils.TestUtils.testHost.protectedPaths
+    let policyPath = LocalFile.path paths "policies.bin"
     Expect.isOk policyPath "the known policy filename"
     match policyPath with
     | Ok path ->
       Expect.isTrue
-        (LibExecution.HostSecurity.isPolicyPath path)
+        (LibExecution.HostSecurity.isPolicyPath paths path)
         "the policy store is inside the protected host directory"
       Expect.isTrue
-        (LibExecution.HostSecurity.isPolicyPath (
-          System.IO.Path.Combine(path, "..", "other-policy-state")
-        ))
+        (LibExecution.HostSecurity.isPolicyPath
+          paths
+          (System.IO.Path.Combine(path, "..", "other-policy-state")))
         "normalization cannot traverse out and back into an unprotected spelling"
       let darklangDirectory =
         System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName path)
       Expect.isTrue
-        (LibExecution.HostSecurity.canAffectPolicyPath darklangDirectory)
+        (LibExecution.HostSecurity.canAffectPolicyPath paths darklangDirectory)
         "renaming the .darklang ancestor cannot expose and replace the policy"
     | Error _ -> ()
-    Expect.isError (LocalFile.path "../policies.bin") "parent traversal"
-    Expect.isError (LocalFile.path "nested/policies.bin") "nested path"
+    Expect.isError (LocalFile.path paths "../policies.bin") "parent traversal"
+    Expect.isError (LocalFile.path paths "nested/policies.bin") "nested path"
+  }
+
+/// The policy a host guards is the one on its own config: beside another instance, it refuses
+/// reads of its own policy and not of the other's.
+let policyDirectoryFollowsTheHost =
+  testTask "a host guards the policy directory on its own config" {
+    let root =
+      System.IO.Path.Combine(
+        System.IO.Path.GetTempPath(),
+        $"dark-policy-{System.Guid.NewGuid()}"
+      )
+    let mine = System.IO.Path.Combine(root, "mine")
+    let other = System.IO.Path.Combine(root, "other")
+    for directory in [ mine; other ] do
+      System.IO.Directory.CreateDirectory directory
+      |> ignore<System.IO.DirectoryInfo>
+      System.IO.File.WriteAllText(
+        System.IO.Path.Combine(directory, "policies.bin"),
+        "x"
+      )
+    let host =
+      { TestUtils.TestUtils.testHost with
+          protectedPaths =
+            LibExecution.HostSecurity.ProtectedPaths.forInstance mine None }
+    let access = Permission.Access.start Permission.Policy.allowAll
+    let read directory =
+      LibExecution.Host.perform
+        host
+        access
+        (HT.Operation.FileRead(System.IO.Path.Combine(directory, "policies.bin")))
+    try
+      match! read mine with
+      | HT.Outcome.Rejected message ->
+        Expect.stringContains message "protected host policy state" "its own policy"
+      | other -> failtest $"expected its own policy to be refused, got {other}"
+      match! read other with
+      | HT.Outcome.Success _ -> ()
+      | other ->
+        failtest $"expected another instance's policy to be readable, got {other}"
+    finally
+      System.IO.Directory.Delete(root, true)
   }
 
 /// Protect the store's ancestors from entry moves. An exact-path guard allowed
 /// a writable parent to be renamed, modified elsewhere, and renamed back.
-/// Sequencing plus `packageDbPathForTesting` isolates the process-global path.
 let packageStoreAncestorsAreProtected =
-  testSequenced
-  <| testTask "renaming or removing an ancestor of the package store is refused" {
+  testTask "renaming or removing an ancestor of the package store is refused" {
     let root =
       System.IO.Path.Combine(
         System.IO.Path.GetTempPath(),
@@ -1275,7 +1317,12 @@ let packageStoreAncestorsAreProtected =
     System.IO.Directory.CreateDirectory other |> ignore<System.IO.DirectoryInfo>
     let db = System.IO.Path.Combine(rundir, "data.db")
     System.IO.File.WriteAllText(db, "placeholder")
-    let restorePackageDbPath = LibExecution.HostSecurity.packageDbPathForTesting db
+    let host =
+      { TestUtils.TestUtils.testHost with
+          protectedPaths =
+            LibExecution.HostSecurity.ProtectedPaths.forInstance
+              TestUtils.TestUtils.testPolicyDirectory
+              (Some db) }
     // Everything under `root` is writable: the attack needs no more than that.
     let access =
       Permission.Access.start (
@@ -1283,7 +1330,7 @@ let packageStoreAncestorsAreProtected =
           [ Permission.Rule.File(Permission.AccessKind.Write, only root) ]
           []
       )
-    let perform op = LibExecution.Host.perform TestUtils.TestUtils.testHost access op
+    let perform op = LibExecution.Host.perform host access op
     let expectRefused (label : string) (outcome : HT.Outcome) =
       match outcome with
       | HT.Outcome.Rejected message ->
@@ -1344,7 +1391,6 @@ let packageStoreAncestorsAreProtected =
         failtest $"mkdir of the store's existing directory hit the guard: {message}"
       | _ -> ()
     finally
-      restorePackageDbPath.Dispose()
       System.IO.Directory.Delete(root, true)
   }
 
@@ -1816,5 +1862,6 @@ let tests =
       nonFollowingSymlinkOpensReturnErrors
       posixWalkRefusesALinkMetAtOperationTime
       localPolicyPathsRejectTraversal
+      policyDirectoryFollowsTheHost
       packageStoreAncestorsAreProtected
       rootDirectoryIsReadable ]

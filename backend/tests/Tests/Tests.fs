@@ -100,12 +100,10 @@ let main (args : string array) : int =
     let onlyGroups, args = parseGroups "--only-groups" args
     let skipGroups, args = parseGroups "--skip-groups" args
 
-    // The suite gets a policy of its own, so no test reads or writes the clone's
-    // (`~/.darklang/policy`, the dev store's: a deny-all left there refuses the clone's own
-    // gates and printing). Seeded with what a fresh install gets; a test that sets its own
-    // still can, and this is what it goes back to. Beside the clone's, not in /tmp: the guards
-    // protect a policy directory's ancestors, and /tmp among them would refuse the temp-file
-    // tests.
+    // The suite gets a policy of its own (`testPolicyDirectory`), so no test reads or writes the
+    // clone's (`~/.darklang/policy`, the dev store's: a deny-all left there refuses the clone's
+    // own gates and printing). Seeded with what a fresh install gets; a test that needs another
+    // gives its own state its own directory.
     let darklangDir =
       System.IO.Path.Combine(
         System.Environment.GetFolderPath System.Environment.SpecialFolder.UserProfile,
@@ -125,15 +123,11 @@ let main (args : string array) : int =
               false
           | _ -> false
         if not alive then System.IO.Directory.Delete(stale, true)
-    let policyDir =
-      System.IO.Path.Combine(
-        darklangDir,
-        $"test-policy-{System.Environment.ProcessId}"
-      )
+    let policyDir = TestUtils.TestUtils.testPolicyDirectory
     if System.IO.Directory.Exists policyDir then
       System.IO.Directory.Delete(policyDir, true)
-    LibExecution.HostSecurity.setPolicyDirectory policyDir
     LibDB.PolicyStore.seedInstanceIfMissing
+      TestUtils.TestUtils.testHost.protectedPaths
       LibExecution.Permissions.Policy.defaultInstance
     System.AppDomain.CurrentDomain.ProcessExit.Add(fun _ ->
       try
@@ -144,6 +138,7 @@ let main (args : string array) : int =
     // Grow the DB from seed if needed. Builtins are deferred (constructed after
     // hashes are generated) because builtin construction triggers hash lookups.
     LibDB.Seed.growIfNeeded
+      TestUtils.TestUtils.testHost
       (fun () -> TestUtils.TestUtils.localBuiltIns TestUtils.TestUtils.pmPT)
       TestUtils.TestUtils.pmRT
       (fun msg -> System.Console.Error.WriteLine msg)

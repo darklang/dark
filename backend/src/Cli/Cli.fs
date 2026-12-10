@@ -66,7 +66,7 @@ let private builtinsLazy : Lazy<RT.Builtins> =
 
 
 
-let state (packageManager : RT.PackageManager) =
+let state (packageManager : RT.PackageManager) (host : LibExecution.Host.Config) =
   let notify
     (_state : RT.ExecutionState)
     (_vm : RT.VMState)
@@ -94,6 +94,7 @@ let state (packageManager : RT.PackageManager) =
     Exe.noTracing
     sendException
     notify
+    host
 
 
 
@@ -230,7 +231,7 @@ let execute
     // turn hashes back into names -- answer for this run's branch rather than for main.
     let state =
       Telemetry.time "cli.buildState" [] (fun () ->
-        { state packageManager with branchId = branchId; host = host })
+        { state packageManager host with branchId = branchId })
     // Bundled Darklang functions, for package-approval checks.
     let bundled = LibDB.ProgramTypes.Fn.ownedBy "Darklang"
     let state =
@@ -547,23 +548,23 @@ let private runCli (args : string[]) : int =
     let extractTicks = System.Diagnostics.Stopwatch.GetTimestamp() - extractStart
     initSerializers ()
 
-    // The policy belongs to the INSTANCE (see `setPolicyDirectory`), which is what the rundir is; for an ordinary
-    // install that is `~/.darklang`, so this is the same file it always was.
-    LibExecution.HostSecurity.setPolicyDirectory (
-      System.IO.Path.Combine(LibConfig.Config.runDir, "policy")
-    )
+    // The policy belongs to the INSTANCE (see `ProtectedPaths.forInstance`), which is what the
+    // rundir is; for an ordinary install that is `~/.darklang`, so this is the same file it always
+    // was. The package store is protected from scoped guest file operations too.
+    let protectedPaths =
+      LibExecution.HostSecurity.ProtectedPaths.forInstance
+        (System.IO.Path.Combine(LibConfig.Config.runDir, "policy"))
+        (Some LibConfig.Config.dbPath)
 
     try
       LibDB.PolicyStore.seedInstanceIfMissing
+        protectedPaths
         LibExecution.Permissions.Policy.defaultInstance
     with e ->
       eprintfn
         "warning: could not initialize %s (%s); host effects are denied this run"
         (System.IO.Path.Combine(LibConfig.Config.runDir, "policy"))
         e.Message
-
-    // Prevent scoped guest file operations from targeting the package store.
-    LibExecution.HostSecurity.setPackageDbPath LibConfig.Config.dbPath
 
     use _interrupt = installSuspendOnInterrupt ()
     let shortTitle, title = processTitle (List.ofArray args)
@@ -658,6 +659,7 @@ let private runCli (args : string[]) : int =
         if LibDB.Seed.needsGrowing () then
           use _growing = EmbeddedResources.upgradeLock LibConfig.Config.dbPath
           LibDB.Seed.growIfNeeded
+            (LibExecution.Host.Config.defaults protectedPaths)
             (fun () -> builtinsLazy.Force())
             cliPackageManager
             (fun msg -> System.Console.Error.WriteLine msg)
@@ -887,7 +889,7 @@ let private runCli (args : string[]) : int =
         LibExecution.HostEvents.runHere (fun () ->
           execute
             cliPackageManager
-            { LibExecution.Host.Config.defaults () with
+            { LibExecution.Host.Config.defaults protectedPaths with
                 guestHttp = guestHttp
                 cliUnderTest =
                   cliUnderTest |> Option.map System.IO.Path.GetFullPath
@@ -1026,7 +1028,7 @@ let private runCli (args : string[]) : int =
     | Error(rte, callStack) ->
       // Error formatting uses trusted Darklang functions shipped with the CLI.
       let state =
-        state cliPackageManager
+        state cliPackageManager (LibExecution.Host.Config.defaults protectedPaths)
         |> Exe.setInstancePolicy LibExecution.Permissions.Policy.allowAll
 
       let errorCallStackStr =
@@ -1083,7 +1085,7 @@ let private runCli (args : string[]) : int =
     | Ok dval ->
       // Result formatting uses trusted Darklang functions shipped with the CLI.
       let state =
-        state cliPackageManager
+        state cliPackageManager (LibExecution.Host.Config.defaults protectedPaths)
         |> Exe.setInstancePolicy LibExecution.Permissions.Policy.allowAll
       let output =
         LibExecution.HostEvents.runHere (fun () -> Exe.dvalToRepr state dval)

@@ -489,11 +489,12 @@ let guestStatesCannotManagePolicies =
 
 let guestFileApiCannotReachPolicyStore =
   testTask "guest filesystem access cannot reach host policy state" {
-    match LibDB.LocalFile.path "policies.bin" with
+    let paths = TestUtils.TestUtils.testHost.protectedPaths
+    match LibDB.LocalFile.path paths "policies.bin" with
     | Error message -> Expect.equal 1 2 message
     | Ok policyPath ->
       let assertDenied (path : string) (explanation : string) : unit =
-        match LibExecution.Host.fileGuard true path with
+        match LibExecution.Host.fileGuard paths true path with
         | Some message ->
           Expect.stringContains message "protected host policy state" explanation
         | None -> Expect.equal 1 2 "expected the protected-path denial"

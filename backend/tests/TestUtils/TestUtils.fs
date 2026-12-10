@@ -135,10 +135,23 @@ let testHttpConfig : LibExecution.HostHttp.Configuration =
           System.Net.IPAddress.IsLoopback ip
           || LibExecution.HostHttp.defaultConfig.allowedIP ip }
 
-/// The host every test state runs under: `testHttpConfig`, and the CLI that
-/// run-fsharp-tests selected as the worker executable, since Tests has no worker entry point.
+/// The suite's own policy directory, beside the clone's (`~/.darklang/policy`) so no test reads
+/// or writes that one. Not in /tmp: the guards protect a policy directory's ancestors, and /tmp
+/// among them would refuse the temp-file tests.
+let testPolicyDirectory : string =
+  System.IO.Path.Combine(
+    System.Environment.GetFolderPath System.Environment.SpecialFolder.UserProfile,
+    ".darklang",
+    $"test-policy-{System.Environment.ProcessId}"
+  )
+
+/// The host every test state runs under: the suite's policy directory, `testHttpConfig`, and
+/// the CLI that run-fsharp-tests selected as the worker executable, since Tests has no worker
+/// entry point.
 let testHost : LibExecution.Host.Config =
-  { LibExecution.Host.Config.defaults () with
+  { LibExecution.Host.Config.defaults (
+      LibExecution.HostSecurity.ProtectedPaths.forInstance testPolicyDirectory None
+    ) with
       guestHttp = LibExecution.HostHttp.profileOf testHttpConfig
       processLauncher =
         match System.Environment.GetEnvironmentVariable "DARK_TEST_CLI" with
@@ -249,9 +262,9 @@ let executionStateFor
         Exe.noTracing
         exceptionReporter
         notifier
+        testHost
       // Ordinary tests use allow-all; security tests install narrower access.
       |> Exe.setInstancePolicy LibExecution.Permissions.Policy.allowAll
-      |> fun state -> { state with host = testHost }
     let stored = LibDB.PackageManager.rt.getValue
     let notStored (RT.Hash h as hash) =
       match stored hash with

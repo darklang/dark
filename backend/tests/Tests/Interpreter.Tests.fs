@@ -1723,6 +1723,7 @@ module BoundMemo =
       LibExecution.Execution.noTracing
       (fun _ _ _ _ -> ())
       (fun _ _ _ _ -> ())
+      testHost
     |> LibExecution.Execution.setInstancePolicy
       LibExecution.Permissions.Policy.allowAll
 

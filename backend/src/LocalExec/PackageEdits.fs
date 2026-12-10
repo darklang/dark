@@ -395,7 +395,8 @@ let private exeState () : RT.ExecutionState =
       PM.rt
       Exe.noTracing
       reportException
-      notify with
+      notify
+      Utils.host with
       access =
         LibExecution.Permissions.Access.start
           LibExecution.Permissions.Policy.allowAll }
@@ -408,7 +409,7 @@ let private applyEdits () : string =
   if now <> recorded then refuse "the store's ops changed since it was loaded"
   // A store just installed from a seed holds ops it has not folded yet.
   if LibDB.Seed.needsGrowing () then
-    LibDB.Seed.growIfNeeded Builtins.all PM.rt print |> ignore<bool>
+    LibDB.Seed.growIfNeeded Utils.host Builtins.all PM.rt print |> ignore<bool>
   let files = LoadPackagesFromDisk.files ()
   let current =
     files
@@ -517,7 +518,7 @@ let private applyEdits () : string =
 
     let _ = LibDB.Inserts.commitAllAsBaseline "package reload (baseline)"
     LibDB.PackageRefsGenerator.generate true LibDB.PackageRefsGenerator.Hold
-    match LibDB.Seed.evaluateAllValues (Builtins.all ()) PM.rt with
+    match LibDB.Seed.evaluateAllValues Utils.host (Builtins.all ()) PM.rt with
     | Ok() -> ()
     | Error _ -> refuse "some values failed to evaluate"
 
