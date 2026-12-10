@@ -131,14 +131,13 @@ branch keeps its work. `dark branches` shows both.
 `dark switch` changes the branch for every `dark` process that uses this store.
 One terminal's switch moves all the others.
 
-To use a branch without switching, name it for one command, or for one shell:
+To use a branch without switching, name it for one command:
 
 ```
 dark --branch fix-a eval "Ux.Money.total(3)"
-DARK_BRANCH=fix-a dark eval "Ux.Money.total(3)"
 ```
 
-Agents and terminals that work at the same time must use one of these.
+Agents and terminals that work at the same time must use this.
 
 `--branch` with a new name creates the branch, with `main` as its parent.
 `switch -c` makes the branch you are on the parent. A branch with child branches

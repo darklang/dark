@@ -10,7 +10,7 @@ Surface (most relevant first):
 - `PackageOpPlayback.fs`: the fold. Applies each `PackageOp` to the projection tables, each into its branch's layer, and is where timestamp-LWW decides which of two bindings for a name wins.
 - `Inserts.fs`: the write path for every branch: restate, insert, fold, record name bases, in one transaction. `rewriteDraftIfUnchanged` is the draft refresh's delete-and-reinsert; it writes only if the draft is still what its caller read.
 - `Branches.fs`: the branch registry: ids, names, parents, lookups.
-- `BranchSelection.fs`: which branch a process runs on, in order: `--branch`, then `DARK_BRANCH`, then the stored `current_branch`.
+- `BranchSelection.fs`: which branch a process runs on, `--branch`, else the stored `current_branch`.
 - `Queries.fs`: reads over the log and the projections. The draft, a commit's ops, dependents and deprecations.
 - `ProgramTypes.fs`: the SQL behind name resolution and `search`, over a branch's view of `locations`.
 - `PackageManager.fs`: the `PT` and `RT` `PackageManager` records, one PT manager per branch, plus `withExtraOps` for ops that are not stored (parsing, tests).

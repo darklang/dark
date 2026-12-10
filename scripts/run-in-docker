@@ -67,8 +67,7 @@ gid="$(id -g)"
 gid=$((gid > 1000 ? gid : 1000))
 USER="$(id -u):$gid"
 
-# Propagate DARK_* env vars from the host into the container so that
-# settings like DARK_BRANCH (which the CLI reads via Builtin.environmentGet)
+# Propagate DARK_* env vars from the host into the container so that they
 # survive the docker-exec hop. -e VAR (no `=`) tells docker exec to use
 # the host value for VAR.
 DARK_ENV_FLAGS=()

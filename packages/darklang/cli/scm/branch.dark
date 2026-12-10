@@ -55,7 +55,7 @@ let resolveRef(branchRef: String): Option<Uuid> =
 
 /// Show the current branch (or main).
 ///
-/// Asks the PROCESS, not the config key: `--branch` and `DARK_BRANCH` both move the process without
+/// Asks the PROCESS, not the config key: `--branch` moves the process without
 /// touching the config, so reading the key would report the branch you'd be on if you hadn't asked for
 /// another one.
 let executeCurrent(state: AppState): AppState =
@@ -368,8 +368,7 @@ let help(_state: AppState): String =
     ""
     "  Conflicts: `dark conflicts branch <name>` previews; `dark"
     "  conflicts` reviews recorded ones."
-    "  One-off, without switching: `dark --branch <name> eval <expr>`"
-    "  One shell at a time: `export DARK_BRANCH=<name>`" ]
+    "  One-off, without switching: `dark --branch <name> eval <expr>`" ]
   |> Stdlib.String.join("\n")
 
 

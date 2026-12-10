@@ -457,10 +457,9 @@ let storeThenOverlay =
     do! cleanupBranch branchId
   }
 
-/// Concurrent `resolveOrCreate` for one name yields ONE branch. The case `DARK_BRANCH` makes
-/// ordinary: several agents start in their own shells with the same branch name exported and all
-/// reach for it at once. If each minted its own, they would author into different branches while
-/// believing they shared one.
+/// Concurrent `resolveOrCreate` for one name yields ONE branch. The case `--branch` makes
+/// ordinary: several agents start with the same branch name and all reach for it at once. If each
+/// minted its own, they would author into different branches while believing they shared one.
 let concurrentCreateYieldsOneBranch =
   testTask "racing to create one branch name produces one branch" {
     let name = "race-one-name"
@@ -993,21 +992,17 @@ let branchNamesResolveButDontShadowMain =
     do! cleanupBranch b
   }
 
-/// The three ways a run picks its branch. Each tier is scoped tighter than the one below on purpose:
-/// the FLAG is this command, the ENV is this SHELL, the config is this machine. The env tier is what
-/// lets several agents work on several branches at once without fighting over the single config key
-/// `dark switch` writes. Tested on the product's own `BranchSelection.select` rather than on a `pick`
-/// defined inside the test, which would notice nothing done to `Cli.fs`.
+/// The two ways a run picks its branch: the FLAG is this command, the config is this machine. The
+/// flag is what lets several agents work on several branches at once without fighting over the
+/// single config key `dark switch` writes. Tested on the product's own `BranchSelection.select`
+/// rather than on a `pick` defined inside the test, which would notice nothing done to `Cli.fs`.
 let branchResolutionOrder =
-  testTask "the flag beats DARK_BRANCH beats the stored branch" {
+  testTask "the flag beats the stored branch" {
     let flagB = testBranch "sel-flag"
-    let envB = testBranch "sel-env"
     let storedB = testBranch "sel-stored"
     do! cleanupBranch flagB
-    do! cleanupBranch envB
     do! cleanupBranch storedB
     Branches.createBranch flagB "sel-flag" PT.BranchId.Main
-    Branches.createBranch envB "sel-env" PT.BranchId.Main
     Branches.createBranch storedB "sel-stored" PT.BranchId.Main
     let before = LibDB.Config.get "current_branch"
     let beforeName = LibDB.Config.get "current_branch_name"
@@ -1023,33 +1018,31 @@ let branchResolutionOrder =
       // The id, with the name beside it, as `dark switch` writes them.
       LibDB.Config.set "current_branch" (string storedB)
       LibDB.Config.set "current_branch_name" "sel-stored"
-      let s = Sel.select (Some "sel-flag") (Some "sel-env")
+      let s = Sel.select (Some "sel-flag")
       Expect.equal (selected s) (Some flagB, Sel.Flag) "the flag wins"
-      let s = Sel.select None (Some "sel-env")
-      Expect.equal (selected s) (Some envB, Sel.Env) "then the env"
-      let s = Sel.select None None
+      let s = Sel.select None
       Expect.equal (selected s) (Some storedB, Sel.Stored) "then the stored branch"
       // What `selectBranch` stores: the id, and the branch's own name beside it.
       LibDB.Config.set "current_branch_name" "stale"
       Sel.remember storedB
-      let s = Sel.select None None
+      let s = Sel.select None
       Expect.equal (selected s) (Some storedB, Sel.Stored) "remember stores the id"
       let name = LibDB.Config.get "current_branch_name"
       Expect.equal name (Some "sel-stored") "and the name beside it"
-      let s = Sel.select (Some "main") (Some "sel-env")
+      let s = Sel.select (Some "main")
       Expect.equal
         (selected s)
         (None, Sel.Flag)
-        "the flag can name main, and that beats the env too"
+        "the flag can name main, and that beats the stored branch too"
 
       // A foreign uuid or an ambiguous prefix is refused, not started as a branch of that name.
-      let s = Sel.select (Some(string (System.Guid.NewGuid()))) None
+      let s = Sel.select (Some(string (System.Guid.NewGuid())))
       Expect.isError s "a uuid this store lacks is refused"
 
       execSqlP
         "UPDATE branches SET archived_at = datetime('now') WHERE id = @b"
         [ "b", Sql.string (string storedB) ]
-      let s = Sel.select None None
+      let s = Sel.select None
       match s with
       | Ok(s : Sel.Selection) ->
         Expect.equal
@@ -1057,23 +1050,19 @@ let branchResolutionOrder =
           (None, Some "sel-stored")
           "a gone stored branch degrades to main and says which"
       | Error e -> failtest $"refused: {e}"
-      let s = Sel.select None None
+      let s = Sel.select None
       match s with
       | Ok(s : Sel.Selection) ->
         Expect.isNone s.goneStored "and says so once: the config was reset to main"
       | Error e -> failtest $"refused: {e}"
 
       LibDB.Config.set "current_branch" ""
-      let s = Sel.select None None
-      Expect.equal
-        (selected s)
-        (None, Sel.Default)
-        "and main is the absence of all three"
+      let s = Sel.select None
+      Expect.equal (selected s) (None, Sel.Default) "and main is the absence of both"
     finally
       LibDB.Config.set "current_branch" (Option.defaultValue "" before)
       LibDB.Config.set "current_branch_name" (Option.defaultValue "" beforeName)
       (cleanupBranch flagB).Wait()
-      (cleanupBranch envB).Wait()
       (cleanupBranch storedB).Wait()
   }
 
