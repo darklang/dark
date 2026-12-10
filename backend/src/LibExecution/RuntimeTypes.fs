@@ -6541,7 +6541,6 @@ and TestContext =
     mutable stoppedAtImpure : bool
 
     mutable exceptionReports : List<string * string * Metadata>
-    mutable expectedExceptionCount : int
     postTestExecutionHook : TestContext -> unit
   }
 

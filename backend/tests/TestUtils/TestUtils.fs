@@ -204,13 +204,9 @@ let executionStateFor
       inRunner = false
       stoppedAtImpure = false
       exceptionReports = []
-      expectedExceptionCount = 0
       postTestExecutionHook =
         fun tc ->
-          let exceptionCountMatches =
-            tc.exceptionReports.Length = tc.expectedExceptionCount
-
-          if not exceptionCountMatches then
+          if not (List.isEmpty tc.exceptionReports) then
             List.iter
               (fun (msg, stackTrace, metadata) ->
                 print
@@ -218,8 +214,7 @@ let executionStateFor
               tc.exceptionReports
             Exception.raiseInternal
               $"UNEXPECTED EXCEPTION COUNT in test {domains}"
-              [ "expectedExceptionCount", tc.expectedExceptionCount
-                "actualExceptionCount", tc.exceptionReports.Length
+              [ "actualExceptionCount", tc.exceptionReports.Length
                 "reports", tc.exceptionReports ] }
 
   // Typically, exceptions thrown in tests have surprised us. Take these errors and
