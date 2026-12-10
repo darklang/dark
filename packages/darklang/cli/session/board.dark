@@ -1,0 +1,292 @@
+/// The sessions board: every session, what its branch changes and whether each item is approved,
+/// its tests, and the access it asked for. One source (`gather`) for two readers: the lines
+/// `dark sessions` prints (`--watch` repaints them), and the page `dark serve
+/// Darklang.Cli.Board.router` shows on loopback.
+module Darklang.Cli.Board
+
+type Card =
+  { session: Sessions.Session
+
+    /// bottom-up, each with where its approval stands
+    items: List<(Approvals.Item * Approvals.State)>
+
+    /// the last few `test run`s in the session, newest first, each with the tests it failed
+    tests: List<String>
+
+    /// the last few runs in the session and their traces, newest first
+    traces: List<String>
+
+    /// what the session landed: each approved item and whether it compiles
+    landed: List<String>
+
+    requests: List<Requests.Request>
+
+    /// the last thing in the session's log, on one line
+    last: String }
+
+
+let lastLine(id: String): String =
+  match Stdlib.List.last(Sessions.logOf(id)) with
+  | None -> ""
+  | Some(e) ->
+    let first =
+      Stdlib.String.splitOnNewline(e.text)
+      |> Stdlib.List.head
+      |> Stdlib.Option.withDefault("")
+
+    Stdlib.String.first($"{e.by}: {first}", 100)
+
+
+/// Every reply line in <param id>'s log, newest first.
+let replyLines(id: String): List<List<String>> =
+  Sessions.logOf(id)
+  |> Stdlib.List.reverse
+  |> Stdlib.List.map(fun e -> e.replies |> Stdlib.List.reverse)
+  |> Stdlib.List.flatten
+  |> Stdlib.List.map(fun r -> r.lines)
+
+
+val shown = 3
+
+
+/// The last few `test run` replies in <param id>'s log: each count line, and the names it failed.
+let testRuns(id: String): List<String> =
+  let isCount(l: String): Bool =
+    Stdlib.String.contains(l, " passed, ") && Stdlib.String.contains(l, " failed")
+
+  replyLines(id)
+  |> Stdlib.List.filterMap(fun lines ->
+    lines
+    |> Stdlib.List.findFirst(isCount)
+    |> Stdlib.Option.map(fun l ->
+      let count = Stdlib.String.stripPrefix(l, "ok ") |> Stdlib.Option.withDefault(l)
+      let failing =
+        lines
+        |> Stdlib.List.filterMap(fun l ->
+          let l = Stdlib.String.trim(l)
+          if Stdlib.String.startsWith(l, "FAIL ") then
+            Some(Stdlib.String.dropFirst(l, 5))
+          else
+            None)
+
+      match failing with
+      | [] -> count
+      | names -> $"{count}  failing: {Stdlib.String.join(names, ", ")}"))
+  |> Stdlib.List.take(shown)
+
+
+let traceStatus(s: Tracing.Status): String =
+  match s with
+  | Running -> "running"
+  | Done -> "done"
+  | Failed -> "failed"
+  | Suspended -> "suspended"
+  | Lost -> "lost"
+
+
+/// The last few runs in <param id>: the trace each left (a run's reply names it), what ran, how it
+/// ended and how long it took.
+let traces(id: String): List<String> =
+  replyLines(id)
+  |> Stdlib.List.flatten
+  |> Stdlib.List.filterMap(fun l ->
+    match Stdlib.String.split(l, " ") with
+    | ["trace", short, ...] when Stdlib.String.contains(l, ": dark traces show ") ->
+      Some(Stdlib.String.replaceAll(short, ":", ""))
+    | _ -> None)
+  |> Stdlib.List.take(shown)
+  |> Stdlib.List.map(fun short ->
+    match Tracing.Store.resolveID(short)
+          |> Stdlib.Result.toOption
+          |> Stdlib.Option.andThen(Tracing.Store.get) with
+    | Some(t) -> $"{short}  {t.entry}  {traceStatus(t.status)}  {Stdlib.display(t.durationMs)} ms"
+    | None -> $"{short}  (gone)")
+
+
+/// What <param id> landed, each with <param verdictOf> its hash: whether it compiles.
+let landed(id: String, verdictOf: String -> String): List<String> =
+  Approvals.ofSession(id)
+  |> Stdlib.List.filter(fun a -> a.landed != "")
+  |> Stdlib.List.map(fun a ->
+    match verdictOf(a.hash) with
+    | "" -> a.name
+    | v -> $"{a.name}  {v}")
+
+
+let cardOf(verdictOf: String -> String, s: Sessions.Session): Card =
+  let branchId = Sessions.branchOf(s)
+  let all = Approvals.items(branchId)
+  Card
+    { session = s
+      items = Approvals.bottomUp(all) |> Stdlib.List.map(fun i -> (i, Approvals.stateOf(all, i)))
+      tests = testRuns(s.id)
+      traces = traces(s.id)
+      landed = landed(s.id, verdictOf)
+      requests = Requests.ofSession(s.id) |> Stdlib.List.filter(Requests.waiting)
+      last = lastLine(s.id) }
+
+
+/// Every session's card. <param verdictOf> says whether a hash compiles, or "" when it has not been
+/// checked; the page passes one that says nothing, since served code reads no files.
+let gather(verdictOf: String -> String): List<Card> =
+  Sessions.ids()
+  |> Stdlib.List.filterMap(fun id -> Sessions.load(id))
+  |> Stdlib.List.map(fun s -> cardOf(verdictOf, s))
+
+
+let tokens(n: Int64): String =
+  if n >= 1000 then Stdlib.display(n / 1000) + "k" else Stdlib.display(n)
+
+
+let headLine(c: Card): String =
+  let s = c.session
+  let agent =
+    match s.conversation with
+    | None -> ""
+    | Some(conv) ->
+      let u = conv.usage
+      $"  agent: {Sessions.firstPrompt(conv)}  ({tokens(u.input + u.cacheRead + u.cacheWrite)} in, {tokens(u.output)} out)"
+
+  $"{s.id}  branch {Sessions.branchText(Sessions.branchOf(s))}{agent}"
+
+
+let mark(st: Approvals.State): String =
+  match st with
+  | Approved -> "ok"
+  | Ready -> "->"
+  | Waits(_) -> ".."
+
+
+let itemLine(i: Approvals.Item, st: Approvals.State): String =
+  $"{mark(st)} {i.name}  {i.kind} {Stdlib.String.first(i.hash, 8)}  {Approvals.stateText(st)}"
+
+
+let testsLine(run: String): String =
+  "test run: " + Stdlib.String.trim(run)
+
+
+let requestLine(r: Requests.Request): String =
+  $"{r.id} {Requests.statusText(r.status)}: {r.rule}  ({r.why})"
+
+
+let lines(cards: List<Card>): List<String> =
+  match cards with
+  | [] -> [ "no sessions; `dark session new` or `dark agent -p ...` starts one" ]
+  | _ ->
+    cards
+    |> Stdlib.List.map(fun c ->
+      Stdlib.List.flatten(
+        [ [ headLine(c) ]
+          c.items |> Stdlib.List.map(fun((i, st)) -> "  " + itemLine(i, st))
+          c.tests |> Stdlib.List.map(fun t -> "  " + testsLine(t))
+          c.traces |> Stdlib.List.map(fun t -> "  trace " + t)
+          c.landed |> Stdlib.List.map(fun l -> "  landed " + l)
+          c.requests |> Stdlib.List.map(fun r -> "  request " + requestLine(r))
+          if c.last == "" then [] else [ "  last: " + c.last ]
+          [ "" ] ]))
+    |> Stdlib.List.flatten
+
+
+let execute(state: AppState, args: List<String>): AppState =
+  match args with
+  | [] ->
+    lines(gather(Approvals.compiled)) |> Stdlib.List.iter(fun l -> Stdlib.printLine(l))
+    state
+  | ["--watch"] ->
+    // repaints until interrupted; the board is read again each time, so it needs no resident state
+    let _ =
+      Stdlib.List.checkedRange(1, 1000000)
+      |> Stdlib.Result.withDefault([])
+      |> Stdlib.List.iter(fun _ ->
+        let shown = Stdlib.String.join(lines(gather(Approvals.compiled)), "\n")
+        let _ = Stdlib.print("\u001b[2J\u001b[H" + shown + "\n")
+        Stdlib.Cli.Posix.sleep(1000.0))
+
+    state
+  | _ ->
+    printErr("Usage: sessions [--watch]")
+    failed(state)
+
+
+let accepts(): Accepts.Accepts =
+  Accepts.freeText(0, [ "--watch" ])
+
+
+let complete(_state: AppState, _args: List<String>): List<Completion.CompletionItem> =
+  []
+
+
+let help(_state: AppState): String =
+  [ "Usage: sessions            every session: what its branch changes, tests, requests"
+    "       sessions --watch    the same, repainted every second"
+    ""
+    "Items are listed bottom-up. `->` is ready to approve, `..` waits for what it uses, `ok` is"
+    "approved. `dark approve <session> <name>` approves; `dark permissions requests grant <id>`"
+    "answers a request. `dark serve Darklang.Cli.Board.router` shows the board as a page on loopback." ]
+  |> Stdlib.String.join("\n")
+
+
+// ---- the page
+
+let esc(s: String): String =
+  Stdlib.Html.escapeHtml(s)
+
+
+let cls(st: Approvals.State): String =
+  match st with
+  | Approved -> "approved"
+  | Ready -> "ready"
+  | Waits(_) -> "waits"
+
+
+let cardHtml(c: Card): String =
+  let id = c.session.id
+  let items =
+    c.items
+    |> Stdlib.List.map(fun((i, st)) ->
+      let act =
+        if st == Approvals.State.Ready then
+          $"<code>dark approve {esc(id)} {esc(i.name)}</code>"
+        else
+          ""
+
+      $"<tr class=\"{cls(st)}\"><td>{esc(i.name)}</td><td>{esc(i.kind)} <code>{esc(Stdlib.String.first(i.hash, 8))}</code></td><td>{esc(Approvals.stateText(st))}</td><td>{act}</td></tr>")
+    |> Stdlib.String.join("")
+
+  let requests =
+    c.requests
+    |> Stdlib.List.map(fun r ->
+      $"<li>{esc(requestLine(r))} <code>dark permissions requests grant {esc(r.id)}</code></li>")
+    |> Stdlib.String.join("")
+
+  let more =
+    Stdlib.List.flatten(
+      [ c.tests |> Stdlib.List.map(testsLine)
+        c.traces |> Stdlib.List.map(fun t -> "trace " + t)
+        c.landed |> Stdlib.List.map(fun l -> "landed " + l) ])
+    |> Stdlib.List.map(fun l -> $"<li>{esc(l)}</li>")
+    |> Stdlib.String.join("")
+
+  let tests = if more == "" then "" else $"<ul>{more}</ul>"
+  let last = if c.last == "" then "" else $"<p class=\"last\">{esc(c.last)}</p>"
+  $"<section><h2>{esc(headLine(c))}</h2><table>{items}</table>{tests}<ul>{requests}</ul>{last}</section>"
+
+
+let page(): String =
+  let body =
+    match gather(fun _ -> "") with
+    | [] -> $"<p>{esc(Stdlib.List.head(lines([])) |> Stdlib.Option.withDefault(""))}</p>"
+    | cards ->
+      cards
+      |> Stdlib.List.map(cardHtml)
+      |> Stdlib.String.join("")
+
+  $"<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"3\"><title>sessions</title><style>body{{font-family:monospace;margin:1em}}td{{padding:0 .6em}}tr.approved{{color:#2a2}}tr.waits{{color:#888}}.last{{color:#888}}</style></head><body>{body}</body></html>"
+
+
+/// The board as a page. It only shows: approving and granting are a person's, at the CLI, and
+/// code `serve` runs may not write them.
+let router(req: Stdlib.Http.Request): Stdlib.Http.Response =
+  match req.method, (Stdlib.Http.requestTarget(req.url)).path with
+  | "GET", "/" -> Stdlib.Http.responseWithHtml(200, page())
+  | _ -> Stdlib.Http.notFound()

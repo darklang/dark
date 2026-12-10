@@ -420,7 +420,9 @@ val unsafeWithArguments: List<String> =
     "resolve"  // writes a Resolve op
     "ack"  // closes a finding
     "back"  // a one-shot run has no history to go back to, so it refuses
-    "workbench" ]  // without a terminal it refuses; streams.dark checks that
+    "workbench"  // without a terminal it refuses; streams.dark checks that
+    "agent"  // calls the model; agent.dark runs it on recorded replies
+    "approve" ]  // needs a session with work on its branch; board.dark makes one
 
 
 /// The invocation a person would type, per command, against a store holding a committed fn with a
@@ -434,6 +436,8 @@ let knownGood(
   [ ("help", [ "status" ])
     // `config set` writes keys the boot reads at startup.
     ("config", [ "list" ])
+    ("session", [ "ls" ])
+    ("sessions", [])
     // Bare asks GitHub for the latest release.
     ("version", [ "--local" ])
     ("nav", [ "Darklang.Stdlib.List" ])

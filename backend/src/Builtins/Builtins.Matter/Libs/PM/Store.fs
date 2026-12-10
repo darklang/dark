@@ -22,10 +22,10 @@ let private requireHost (state : ExecutionState) : unit =
     |> raiseRTE
 
 
-/// Refuse a change to a `LibDB.Config.personOnly` key unless the CLI itself is making it.
+/// Refuse a change to a `LibDB.Config.isPersonOnly` key unless the CLI itself is making it.
 /// Guest code (`run`, `eval`, a served handler, a package test) has `canManagePolicies` off.
 let private requireThePerson (state : ExecutionState) (key : string) : unit =
-  if List.contains key LibDB.Config.personOnly && not state.canManagePolicies then
+  if LibDB.Config.isPersonOnly key && not state.canManagePolicies then
     RuntimeError.TrustedCommandOnly(
       RuntimeError.TrustedCommands.PersonOnlySetting key
     )
@@ -212,6 +212,26 @@ let fns () : List<BuiltInFn> =
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = set [ Effect.PackageWrite ]
+      deprecated = NotDeprecated }
+
+    { name = fn "configKeysUnder" 0
+      typeParams = []
+      parameters =
+        [ Param.make
+            "prefix"
+            TString
+            "a namespace Dark code keeps records under, `session.`" ]
+      returnType = TList TString
+      description =
+        "The keys stored under <param prefix>, one of the namespaces Dark code keeps records "
+        + "under (`session.`, `request.`, `approval.`); none for any other prefix."
+      fn =
+        (function
+        | _, _, _, [| DString prefix |] ->
+          LibDB.Config.keysUnder prefix |> List.map DString |> Dval.list KTString
+        | _ -> incorrectArgs ())
+      previewable = Impure
+      callEffects = set [ Effect.PackageRead ]
       deprecated = NotDeprecated }
 
     { name = fn "configKeys" 0

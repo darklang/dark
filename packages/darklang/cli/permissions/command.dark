@@ -1180,6 +1180,7 @@ let execute(state: AppState, args: List<String>): AppState =
     Stdlib.printLine(help(state))
     state
   | ["profile", ...args] -> exitWith(state, profile(args))
+  | ["requests", ...args] -> Requests.execute(state, args)
   // Before the `[<subcommand>, ...args]` arms: a subcommand given with no
   // argument must report usage, not run with an empty argument list (`set`
   // with nothing would replace the policy with deny-all).

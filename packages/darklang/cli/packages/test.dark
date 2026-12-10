@@ -486,7 +486,7 @@ let execute(state: AppState, args: List<String>): AppState =
   match args with
   | ["add"] -> addFailed(state, "test add needs a location and a body")
   | ["add", location, ...definitionParts] ->
-    match definitionAndDescription(definitionParts) with
+    match definitionAndDescription(state, definitionParts) with
     | Error(message) -> addFailed(state, message)
     | Ok((definition, description)) ->
       if Stdlib.String.isEmpty(Stdlib.String.trim(definition)) then

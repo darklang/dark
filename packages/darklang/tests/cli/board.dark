@@ -1,0 +1,269 @@
+/// The loop around agent sessions: access requests that wait, shelve and resume; code approved by
+/// hash, bottom-up, landing the branch; the board that shows both.
+module Darklang.Cli.Tests.Board
+
+val asksForAccess =
+  "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"t1\", \"name\": \"write\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"path\\\": \\\"NOTES\\\", \\\"content\\\": \\\"hi\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n=====\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"t2\", \"name\": \"request_access\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"rule\\\": \\\"file-write\\\", \\\"why\\\": \\\"save the notes\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n=====\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"I cannot save the notes without file-write.\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n"
+
+
+val resumesAfterTheGrant =
+  "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"t3\", \"name\": \"write\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"path\\\": \\\"NOTES\\\", \\\"content\\\": \\\"hi\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n=====\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"Saved the notes.\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n"
+
+
+val withdrawsTheRequest =
+  "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"t1\", \"name\": \"request_access\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"rule\\\": \\\"process\\\", \\\"why\\\": \\\"run make\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n=====\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"tool_use\", \"id\": \"t2\", \"name\": \"withdraw_request\", \"input\": {}}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"input_json_delta\", \"partial_json\": \"{\\\"id\\\": \\\"s1-r1\\\", \\\"why\\\": \\\"the store tools build it\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"tool_use\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n=====\nevent: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"Done without make.\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n"
+
+
+/// <param text> saved in the instance's home, its writes aimed there too.
+let replay(i: Instance.T, name: String, text: String): String =
+  let path = Instance.home(i) + "/" + name
+  let _ =
+    Stdlib.Cli.File.writeText(
+      path,
+      Stdlib.String.replaceAll(text, "NOTES", Instance.home(i) + "/notes.txt"))
+
+  path
+
+
+test anAgentWithoutAccessAsksThenShelves = Instance.withInstance(fun i ->
+  let path = replay(i, "asks.replay", asksForAccess)
+  let (code, out) =
+    Instance.ran(
+      i,
+      [ "agent"
+        "-p"
+        "save notes"
+        "--replay"
+        path
+        "--checks"
+        "0"
+        "--wait"
+        "0" ])
+
+  let (_, requests) = Instance.ran(i, [ "permissions", "requests" ])
+
+  let (_, board) = Instance.ran(i, [ "sessions" ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 0, "the run ends")
+      Instance.says(
+        out,
+        "shelved: waiting on s1-r1",
+        "the work is shelved on the request")
+
+      Instance.says(
+        requests,
+        "s1-r1  s1  shelved  file-write  save the notes",
+        "the request waits")
+
+      Instance.says(
+        board,
+        "request s1-r1 shelved: file-write  (save the notes)",
+        "the board shows it") ]))
+
+
+test aGrantResumesTheShelvedWork = Instance.withInstance(fun i ->
+  let first = replay(i, "asks.replay", asksForAccess)
+  let _ =
+    Instance.ran(
+      i,
+      [ "agent"
+        "-p"
+        "save notes"
+        "--replay"
+        first
+        "--checks"
+        "0"
+        "--wait"
+        "0" ])
+
+  let (grantCode, granted) =
+    Instance.ran(
+      i,
+      [ "permissions", "requests", "grant", "s1-r1", "notes", "only" ])
+
+  let second = replay(i, "resumes.replay", resumesAfterTheGrant)
+  let (code, out) =
+    Instance.ran(
+      i,
+      [ "agent"
+        "--resume"
+        "s1"
+        "-p"
+        "continue"
+        "--replay"
+        second
+        "--checks"
+        "0" ])
+
+  Stdlib.Test.all(
+    [ Instance.exitedWith(grantCode, 0, "the grant")
+      Instance.says(
+        granted,
+        "dark agent --resume s1",
+        "the grant says how to pick the work up")
+
+      Instance.exitedWith(code, 0, "the resumed run")
+      Instance.says(out, "Saved the notes.", "the write ran under the grant")
+      Instance.doesNotSay(out, "denied", "nothing was refused") ]))
+
+
+test aRequestTheAgentNoLongerNeedsIsWithdrawn = Instance.withInstance(fun i ->
+  let path = replay(i, "withdraws.replay", withdrawsTheRequest)
+  let (code, out) =
+    Instance.ran(
+      i,
+      [ "agent"
+        "-p"
+        "build it"
+        "--replay"
+        path
+        "--checks"
+        "0"
+        "--wait"
+        "0" ])
+
+  let (_, all) = Instance.ran(i, [ "permissions", "requests", "all" ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 0, "the run ends")
+      Instance.doesNotSay(out, "shelved", "nothing is shelved")
+      Instance.says(
+        all,
+        "s1-r1  s1  withdrawn  process",
+        "the request is withdrawn") ]))
+
+
+test approvalsGoBottomUpAndLandTheBranch = Instance.withInstance(fun i ->
+  let _ = Instance.ran(i, [ "session", "new", "--branch", "loop-demo" ])
+  let batch =
+    "import - /Me.Loop\n  let double(n: Int64): Int64 = n * 2\n  let quad(n: Int64): Int64 = double(double(n))\n  test quads = quad(3) |> Stdlib.Test.equal(12)\ntest run Me.Loop\n"
+
+  let _ = Instance.runWithStdin(i, [ "@s1" ], batch)
+  let (_, before) = Instance.ran(i, [ "sessions" ])
+  let (topFirst, refused) = Instance.ran(i, [ "approve", "s1", "Me.Loop.quad" ])
+  let (_, leaf) = Instance.ran(i, [ "approve", "s1", "Me.Loop.double" ])
+  let (_, landed) = Instance.ran(i, [ "approve", "s1", "Me.Loop.quad" ])
+  let (_, onMain) = Instance.ran(i, [ "eval", "Me.Loop.quad(5)" ])
+  let (_, after) = Instance.ran(i, [ "sessions" ])
+  Stdlib.Test.all(
+    [ Instance.says(before, "-> Me.Loop.double", "the leaf is ready")
+
+      Instance.says(before, "waits for Me.Loop.double", "its caller waits")
+
+      Instance.says(
+        before,
+        "test run: 1 test: 1 passed, 0 failed",
+        "the test run")
+
+      Instance.exitedWith(topFirst, 1, "a caller before what it uses")
+      Instance.says(refused, "approve from the bottom up", "says why")
+
+      Instance.says(leaf, "approved Me.Loop.double", "the leaf")
+
+      Instance.says(
+        landed,
+        "s1 landed: branch loop-demo merged",
+        "all approved lands the branch")
+
+      Instance.says(
+        landed,
+        "checking whether it compiles",
+        "the compile check starts")
+
+      Instance.says(onMain, "20", "main has it")
+
+      Instance.says(
+        after,
+        "landed Me.Loop.quad",
+        "the board says what landed") ]))
+
+
+test aRunShowsItsTraceOnTheBoard = Instance.withInstance(fun i ->
+  let _ = Instance.ran(i, [ "traces", "record", "on" ])
+  let _ = Instance.ran(i, [ "session", "new", "--branch", "loop-demo" ])
+  let batch =
+    "import - /Me.Run\n  let main(args: List<String>): Int64 = 0\nrun Me.Run.main\n"
+
+  let _ = Instance.runWithStdin(i, [ "@s1" ], batch)
+  let (_, board) = Instance.ran(i, [ "sessions" ])
+  Stdlib.Test.all(
+    [ Instance.says(board, "  trace ", "the run's trace is on the board")
+      Instance.says(board, "done", "and how it ended") ]))
+
+
+val answersDone =
+  "event: message_start\ndata: {\"type\": \"message_start\", \"message\": {\"usage\": {\"input_tokens\": 900, \"cache_read_input_tokens\": 0, \"cache_creation_input_tokens\": 0, \"output_tokens\": 1}}}\n\nevent: content_block_start\ndata: {\"type\": \"content_block_start\", \"index\": 0, \"content_block\": {\"type\": \"text\", \"text\": \"\"}}\n\nevent: content_block_delta\ndata: {\"type\": \"content_block_delta\", \"index\": 0, \"delta\": {\"type\": \"text_delta\", \"text\": \"Done.\"}}\n\nevent: content_block_stop\ndata: {\"type\": \"content_block_stop\", \"index\": 0}\n\nevent: message_delta\ndata: {\"type\": \"message_delta\", \"delta\": {\"stop_reason\": \"end_turn\"}, \"usage\": {\"output_tokens\": 100}}\n\nevent: message_stop\ndata: {\"type\": \"message_stop\"}\n\n"
+
+
+test agentsStartedAtOnceGetSessionsOfTheirOwn = Instance.withInstance(fun i ->
+  let path = replay(i, "done.replay", answersDone)
+  let codes = Stdlib.Exec.parallelMap([ 1, 2, 3 ], fun _ ->
+    let (code, _) =
+      Instance.ran(
+        i,
+        [ "agent", "-p", "build it", "--replay", path, "--checks", "0" ])
+
+    code)
+
+  let (_, listed) = Instance.ran(i, [ "session", "ls" ])
+  let (_, board) = Instance.ran(i, [ "sessions" ])
+  Stdlib.Test.all(
+    [ codes |> Stdlib.Test.equal([ 0, 0, 0 ])
+      Instance.says(listed, "s1  branch session-s1", "the first")
+      Instance.says(listed, "s2  branch session-s2", "the second")
+      Instance.says(listed, "s3  branch session-s3", "the third")
+      Instance.says(
+        board,
+        "s3  branch session-s3",
+        "the board shows all three") ]))
+
+
+test aNewVersionNeedsANewApproval = Instance.withInstance(fun i ->
+  let _ = Instance.ran(i, [ "session", "new", "--branch", "loop-demo" ])
+  let _ =
+    Instance.runWithStdin(
+      i,
+      [ "@s1" ],
+      "import - /Me.Loop\n  let one(): Int64 = 1\n  let two(): Int64 = 2\n")
+
+  let _ = Instance.ran(i, [ "approve", "s1", "Me.Loop.one" ])
+  let _ =
+    Instance.runWithStdin(
+      i,
+      [ "@s1" ],
+      "import - /Me.Loop\n  let one(): Int64 = 11\n  let two(): Int64 = 2\n")
+
+  let (_, board) = Instance.ran(i, [ "approve", "s1" ])
+  Stdlib.Test.all(
+    [ Instance.says(board, "Me.Loop.one  fn", "the edited fn is listed")
+      Instance.doesNotSay(
+        board,
+        "approved",
+        "its new version is not approved") ]))
+
+
+test thePageShowsTheBoardAndChangesNothing =
+  let req(method: String, url: String): Stdlib.Http.Request =
+    Stdlib.Http.Request
+      { method = method
+        url = url
+        headers = []
+        body = Stdlib.Utf8.encode("") }
+
+  [ (Cli.Board.router(req("GET", "/"))).statusCode
+    (Cli.Board.router(
+       req("POST", "/approve?session=s1&name=Me.A.f"))).statusCode ]
+  |> Stdlib.Test.equal([ 200, 404 ])
+
+
+test codeCannotApproveItsOwnWork = Instance.withInstance(fun i ->
+  let _ = Instance.ran(i, [ "permissions", "allow", "package-write" ])
+
+  let (code, out) =
+    Instance.ran(
+      i,
+      [ "eval"
+        "LanguageTools.LocalStore.configSet(\"approval.abc\", \"{}\")" ])
+
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 1, "the eval is refused")
+      Instance.doesNotSay(out, "Ok", "nothing was written") ]))

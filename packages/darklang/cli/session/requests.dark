@@ -1,0 +1,199 @@
+/// Access requests: what an agent asked for and could not grant itself. Each is kept in this
+/// instance's config under `request.<id>`, with its status, and answered by a person with
+/// `dark permissions requests grant <id>` or `deny <id>`, or from `dark sessions`. A grant counts for that
+/// session only; the instance policy is not changed.
+module Darklang.Cli.Requests
+
+type Status =
+  /// filed; the agent may still be looking for another way
+  | Open
+
+  | Granted
+
+  | Denied
+
+  /// the agent found another way
+  | Withdrawn
+
+  /// the agent stopped and its work waits for the answer
+  | Shelved
+
+
+type Request =
+  { id: String
+
+    session: String
+
+    /// the exact rule asked for: an effect (`process`) or a `--allow` rule (`http GET example.com`)
+    rule: String
+
+    /// why the agent asked
+    why: String
+
+    status: Status
+
+    /// what the person said with the answer, or why the agent withdrew it
+    answer: String }
+
+
+let key(id: String): String =
+  "request." + id
+
+
+/// Every request, read from the records' own keys, as sessions are.
+let ids(): List<String> =
+  LanguageTools.LocalStore.configKeysUnder("request.")
+  |> Stdlib.List.filterMap(fun k ->
+    match Stdlib.String.split(k, ".") with
+    | ["request", id] -> Some(id)
+    | _ -> None)
+
+
+let load(id: String): Option<Request> =
+  match LanguageTools.LocalStore.configGet(key(id)) with
+  | Some(text) -> Stdlib.Json.parse<Request>(text) |> Stdlib.Result.toOption
+  | None -> None
+
+
+let save(r: Request): Result<Unit, String> =
+  match Stdlib.Json.checkedSerialize<Request>(r) with
+  | Ok(text) -> LanguageTools.LocalStore.configSet(key(r.id), text)
+  | Error(_) -> Error($"could not save request {r.id}")
+
+
+let all(): List<Request> =
+  ids() |> Stdlib.List.filterMap(fun id -> load(id))
+
+
+let ofSession(session: String): List<Request> =
+  all() |> Stdlib.List.filter(fun r -> r.session == session)
+
+
+let waiting(r: Request): Bool =
+  r.status == Status.Open || r.status == Status.Shelved
+
+
+/// The rules granted to <param session>.
+let granted(session: String): List<String> =
+  ofSession(session)
+  |> Stdlib.List.filter(fun r -> r.status == Status.Granted)
+  |> Stdlib.List.map(fun r -> r.rule)
+
+
+/// File a request for <param rule>, or the one <param session> already has waiting for it. Its id
+/// is numbered within the session (`s2-r1`), so agents in different sessions never pick the same.
+let file(session: String, rule: String, why: String): Result<Request, String> =
+  let mine = ofSession(session)
+  match mine |> Stdlib.List.findFirst(fun r -> r.rule == rule && waiting(r)) with
+  | Some(r) -> Ok(r)
+  | None ->
+    let r =
+      Request
+        { id = session + "-r" + Stdlib.display(Stdlib.List.length(mine) + 1)
+          session = session
+          rule = rule
+          why = why
+          status = Status.Open
+          answer = "" }
+
+    save(r) |> Stdlib.Result.map(fun _ -> r)
+
+
+let statusText(s: Status): String =
+  match s with
+  | Open -> "open"
+  | Granted -> "granted"
+  | Denied -> "denied"
+  | Withdrawn -> "withdrawn"
+  | Shelved -> "shelved"
+
+
+/// Set <param id>'s status. A person's answer is also said to the session, so an agent still
+/// running hears it with its next tool result.
+let answer(id: String, status: Status, words: String): Result<Request, String> =
+  match load(id) with
+  | None -> Error($"no request {id}")
+  | Some(r) when Stdlib.Bool.not(waiting(r)) -> Error($"{id} is already {statusText(r.status)}")
+  | Some(r) ->
+    let r = { r with status = status, answer = words }
+    match save(r) with
+    | Error(e) -> Error(e)
+    | Ok(_) ->
+      let _ =
+        if status == Status.Granted || status == Status.Denied then
+          let said = if words == "" then "" else $": {words}"
+          Sessions.setInbox(
+            r.session,
+            Stdlib.List.append(
+              Sessions.inboxOf(r.session),
+              $"request {r.id} ({r.rule}) was {statusText(status)}{said}"))
+        else
+          Ok()
+
+      Ok(r)
+
+
+let line(r: Request): String =
+  $"{r.id}  {r.session}  {statusText(r.status)}  {r.rule}  {r.why}"
+
+
+let executeAnswer(state: AppState, id: String, status: Status, words: List<String>): AppState =
+  let before = load(id)
+  match answer(id, status, Stdlib.String.join(words, " ")) with
+  | Error(e) ->
+    printErr(e)
+    failed(state)
+  | Ok(r) ->
+    Stdlib.printLine(line(r))
+    let _ =
+      match before with
+      | Some(b) when b.status == Status.Shelved ->
+        printHint(
+          $"  `dark agent --resume {r.session} -p continue` picks the shelved work up again")
+      | _ -> ()
+
+    state
+
+
+let execute(state: AppState, args: List<String>): AppState =
+  match args with
+  | [] ->
+    match all() |> Stdlib.List.filter(waiting) with
+    | [] ->
+      printHint("no requests wait for an answer")
+      state
+    | rs ->
+      rs |> Stdlib.List.iter(fun r -> Stdlib.printLine(line(r)))
+      state
+  | ["all"] ->
+    all() |> Stdlib.List.iter(fun r -> Stdlib.printLine(line(r)))
+    state
+  | ["grant", id, ...words] -> executeAnswer(state, id, Status.Granted, words)
+  | ["deny", id, ...words] -> executeAnswer(state, id, Status.Denied, words)
+  | _ ->
+    printErr("Usage: permissions requests [all] | grant <id> [<words>] | deny <id> [<words>]")
+    failed(state)
+
+
+let accepts(): Accepts.Accepts =
+  Accepts.subcommands(
+    [ ("all", Accepts.nothing())
+      ("grant", Accepts.freeText(1, []))
+      ("deny", Accepts.freeText(1, [])) ],
+    Accepts.nothing())
+
+
+let complete(_state: AppState, _args: List<String>): List<Completion.CompletionItem> =
+  []
+
+
+let help(_state: AppState): String =
+  [ "Usage: permissions requests                      the access requests waiting for an answer"
+    "       permissions requests all                  every request, answered or not"
+    "       permissions requests grant <id> [<words>] grant one to its session; the agent hears it"
+    "       permissions requests deny <id> [<words>]  refuse it; the words say why"
+    ""
+    "An agent that needs access its session lacks files a request and goes on looking for"
+    "another way. If it finds one it withdraws the request; if not, it waits, then shelves its"
+    "work until you answer. A grant counts for that session only." ]
+  |> Stdlib.String.join("\n")
