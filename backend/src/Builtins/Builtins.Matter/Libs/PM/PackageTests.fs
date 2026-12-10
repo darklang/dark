@@ -617,25 +617,6 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       callEffects = set [ Effect.Clock; Effect.Raise ]
       deprecated = NotDeprecated }
 
-    { name = fn "pmTestRaiseRuntimeError" 0
-      typeParams = []
-      parameters = [ Param.make "message" TString "The injected exception message" ]
-      returnType = TInt64
-      description =
-        "Raises a runtime error so a package test can check error propagation and messages. "
-        + "Only available while a package test is running."
-      fn =
-        (function
-        | state, _, _, [| DString message |] ->
-          requireRunningPackageTest state "Darklang.Language.Tests.raiseRuntimeError"
-          raiseRTE (RuntimeError.UncaughtException(message, []))
-        | _ -> incorrectArgs ())
-      // Pure: inside a test, the same message always raises the same error, so a test that
-      // checks how an error propagates can run in-process and keep its cached pass.
-      previewable = Pure
-      callEffects = set [ Effect.Raise ]
-      deprecated = NotDeprecated }
-
     { name = fn "pmTestRunsInProcess" 0
       typeParams = []
       parameters =
@@ -743,3 +724,29 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
 
 
 let builtins ptPM = LibExecution.Builtin.make [] (fns ptPM)
+
+
+/// Builtins only our own package tests call. `dark test` and its workers add them; no other run
+/// has them.
+let testFns : List<BuiltInFn> =
+  [ { name = fn "pmTestRaiseRuntimeError" 0
+      typeParams = []
+      parameters = [ Param.make "message" TString "The injected exception message" ]
+      returnType = TInt64
+      description =
+        "Raises a runtime error so a package test can check error propagation and messages. "
+        + "Only available while a package test is running."
+      fn =
+        (function
+        | state, _, _, [| DString message |] ->
+          requireRunningPackageTest state "Darklang.Language.Tests.raiseRuntimeError"
+          raiseRTE (RuntimeError.UncaughtException(message, []))
+        | _ -> incorrectArgs ())
+      // Pure: inside a test, the same message always raises the same error, so a test that
+      // checks how an error propagates can run in-process and keep its cached pass.
+      previewable = Pure
+      callEffects = set [ Effect.Raise ]
+      deprecated = NotDeprecated } ]
+
+
+let testBuiltins () = LibExecution.Builtin.make [] testFns

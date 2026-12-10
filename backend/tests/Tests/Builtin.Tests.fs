@@ -812,13 +812,18 @@ let private builtinRaiseSites (names : List<string>) : Map<string, List<string>>
     | None -> name, [ "(declaration not found)" ]
     | Some(path, start) ->
       let _, stripped = snd (Array.find (fun (p, _) -> p = path) files)
+      // The body also ends at the next top-level `let`, such as a second list of builtins.
+      let topLet =
+        Regex.Match(stripped.Substring(start + 1), @"^let ", RegexOptions.Multiline)
+      let bodyEnd =
+        if topLet.Success then start + 1 + topLet.Index else stripped.Length
       let stop =
         declared
         |> List.choose (fun (_, d) ->
           match d with
           | Some(p, s) when p = path && s > start -> Some s
           | _ -> None)
-        |> List.fold min stripped.Length
+        |> List.fold min bodyEnd
       name,
       mentions (helpersIn[path].Force()) (stripped.Substring(start, stop - start)))
   |> List.filter (fun (_, sites) -> not (List.isEmpty sites))
