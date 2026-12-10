@@ -129,7 +129,7 @@ test dottedMissSuggestsFullNames = Instance.withInstance(fun i ->
       Instance.said(i, [ "search", "--exact", "Stdlib.Cli.Stderr.printLine" ]))
 
   Stdlib.Test.all(
-    [ Instance.says(output, "`Stdlib.printLine`", "the real name")
+    [ Instance.says(output, "`Stdlib.printErrorLine`", "the real name")
       Instance.doesNotSay(output, "Stdio", "no word-at-a-time typo")
       Instance.doesNotSay(
         output,

@@ -193,7 +193,27 @@ let otherLanguageNames(): List<(String * List<String> * String)> =
     ("List", [ "reduce", "foldl", "foldleft", "inject", "aggregate" ], "Stdlib.List.fold")
     ("String", [ "toint", "parseint" ], "Stdlib.Int64.parse")
     ("String", [ "tofloat", "parsefloat" ], "Stdlib.Float64.parse")
-    ("String", [ "substring", "substr" ], "Stdlib.String.slice") ]
+    ("String", [ "substring", "substr" ], "Stdlib.String.slice")
+    ("String", [ "lines", "splitlines" ], "Stdlib.String.splitOnNewline")
+    ("String", [ "tochars", "chars", "tochararray" ], "Stdlib.String.toList")
+    ("List", [ "find" ], "Stdlib.List.findFirst")
+    ("List", [ "findindex" ], "Stdlib.List.findFirstIndex")
+    ("List", [ "sortbycomparator", "sortwithcomparator" ], "Stdlib.List.sortWith")
+    ("List", [ "maximum" ], "Stdlib.List.max")
+    ("Dict", [ "member", "has", "haskey" ], "Stdlib.Dict.containsKey")
+    ("Bytes", [ "hexencode", "tohex", "tohexstring" ], "Stdlib.Base16.encode")
+    ("Stdlib", [ "eprintline", "eprintln", "printlineerror" ], "Stdlib.printErrorLine")
+    ("Stdlib", [ "eprint" ], "Stdlib.printError")
+    ("Stderr", [ "printline", "writeline" ], "Stdlib.printErrorLine")
+    ("Stderr", [ "print", "write" ], "Stdlib.printError")
+    (
+      "FileSystem",
+      [ "readfileasstring", "readfile", "readtext", "read" ],
+      "Stdlib.Cli.File.readText")
+
+    ("FileSystem", [ "writefile", "writetext", "write" ], "Stdlib.Cli.File.writeText")
+    ("FileSystem", [ "exists", "fileexists", "pathexists" ], "Stdlib.Cli.File.exists")
+    ("FileSystem", [ "listdirectory", "listdir", "readdir" ], "Stdlib.Cli.Dir.list") ]
 
 
 /// Names with no Stdlib function behind them, and what to write instead: Dark has no

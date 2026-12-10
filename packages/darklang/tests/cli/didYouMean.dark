@@ -204,6 +204,24 @@ test stdlibSuggestionFindsTheRealName =
 
       suggest("Stdlib.raise") |> Stdlib.Test.equal(Some("Error(message)"))
 
+      suggest("Stdlib.eprintLine")
+      |> Stdlib.Test.equal(Some("Stdlib.printErrorLine"))
+
+      suggest("Stdlib.Cli.Stderr.printLine")
+      |> Stdlib.Test.equal(Some("Stdlib.printErrorLine"))
+
+      suggest("Stdlib.Cli.FileSystem.readFileAsString")
+      |> Stdlib.Test.equal(Some("Stdlib.Cli.File.readText"))
+
+      suggest("Stdlib.Bytes.hexEncode")
+      |> Stdlib.Test.equal(Some("Stdlib.Base16.encode"))
+
+      suggest("Stdlib.List.find")
+      |> Stdlib.Test.equal(Some("Stdlib.List.findFirst"))
+
+      suggest("Stdlib.String.lines")
+      |> Stdlib.Test.equal(Some("Stdlib.String.splitOnNewline"))
+
       suggest("Stdlib.Nope.zzz") |> Stdlib.Test.equal(None) ])
 
 
