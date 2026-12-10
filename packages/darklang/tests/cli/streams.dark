@@ -111,7 +111,7 @@ test saveWarningsDryRunNotesAndPreviewsGoToStderr =
 
         Instance.says(
           deleteErr,
-          "`dark discard Tests.Streams.f -y` does it without asking",
+          "dark delete Tests.Streams.f -y\n",
           "with the flag that gets past the prompt") ]))
 
 
@@ -498,7 +498,7 @@ val streamRows: List<(List<String> * UInt8 * Stream * Stream)> =
     ([ "import" ], 2, Stream.Silent, Stream.Says("needs 2 arguments"))
     ([ "workbench" ], 1, Stream.Silent, Stream.Says("unavailable"))
     ([], 1, Stream.Silent, Stream.Says("unavailable"))
-    ([ "uninstall" ], 1, Stream.Silent, Stream.Says("`dark uninstall -y`"))
+    ([ "uninstall" ], 1, Stream.Silent, Stream.Says("dark uninstall -y\n"))
     ([ "quit" ], 0, Stream.Silent, Stream.Says("Goodbye!"))
     (
       [ "run-script", "/zzznope/x.dark" ],

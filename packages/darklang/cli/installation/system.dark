@@ -74,27 +74,3 @@ let updateIfAvailable(
     match replace() with
     | Ok(tag) -> Ok($"Updated to {tag}.")
     | Error(e) -> Error(e)
-
-
-/// Uninstall the CLI with user confirmation, which {{Confirm.Assume}} skips
-let uninstallWithConfirmation(
-  host: Stdlib.Cli.Host.Host,
-  confirm: Confirm)
-  : Result<String, String> =
-  match Config.getDarklangHomeDir(host) with
-  | Error(e) -> Error($"refusing to uninstall: {e}")
-  | Ok(darklangHomeDir) ->
-    if
-      Prompt.confirmExplicit(
-        confirm,
-        $"Uninstall removes {darklangHomeDir}, including everything you've made. Are you sure? (y/n): ")
-    then
-      Stdlib.printErrorLine("Uninstalling...")
-      match Uninstall.runUninstall(host) with
-      | Ok(_) -> Ok("Uninstall complete")
-      | Error(e) -> Error(e)
-    // An Error: the Ok arm reports success and exits the CLI as though the binary were gone.
-    else if Stdlib.Cli.UI.Prompt.canAsk() then
-      Error("Uninstall cancelled")
-    else
-      Error(Prompt.refuseWithoutTerminal("Uninstall", "dark uninstall"))

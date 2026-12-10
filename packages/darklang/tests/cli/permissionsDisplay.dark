@@ -180,6 +180,14 @@ module Denials =
           "Tests.Copy.copy(Stdlib.String.reverse(\"txt.terces/deined/\"))" ])
 
     let both = "\"file read '/denied'; file write '/denied'\""
+    let (refusedCode, refused) =
+      Instance.ran(
+        i,
+        [ "permissions"
+          "approve"
+          "Tests.Copy.copy"
+          "file read '/denied'; file write '/denied'" ])
+
     // The remember command, pasted: the same two rules as one argument.
     let (approvedCode, approved) =
       Instance.ran(
@@ -206,6 +214,12 @@ module Denials =
           out,
           "For one run:\n",
           "with no read-only suggestion before it")
+
+        Instance.exitedWith(refusedCode, 1, "without a terminal it needs -y")
+        Instance.says(
+          refused,
+          $"dark permissions approve Tests.Copy.copy {both} -y\n",
+          "and the refusal opens with the command that approves")
 
         Instance.exitedWith(
           approvedCode,

@@ -69,7 +69,7 @@ let executeRestore(state: AppState, name: String, confirm: Confirm): AppState =
       if Stdlib.Cli.UI.Prompt.canAsk() then
         Stderr.ok("  kept.")
       else
-        printErr(Prompt.refuseWithoutTerminal("Restore", $"dark backups restore {name}"))
+        Stderr.line(Prompt.refuseWithoutTerminal("Restore", state.commandLine))
 
       failed(state)
     else
@@ -125,7 +125,7 @@ let executePrune(state: AppState, keepArg: String, confirm: Confirm): AppState =
           if Stdlib.Cli.UI.Prompt.canAsk() then
             Stderr.ok("  kept.")
           else
-            printErr(Prompt.refuseWithoutTerminal("Prune", $"dark backups prune {keepArg}"))
+            Stderr.line(Prompt.refuseWithoutTerminal("Prune", state.commandLine))
 
           failed(state)
         else

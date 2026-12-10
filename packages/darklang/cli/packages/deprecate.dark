@@ -497,7 +497,7 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
                 Stderr.line("Deprecation cancelled.")
               else
                 let what = if verb == "delete" then "Delete" else "Deprecation"
-                printErr(Prompt.refuseWithoutTerminal(what, $"dark {verb} {fullPath}"))
+                Stderr.line(Prompt.refuseWithoutTerminal(what, state.commandLine))
 
               failed(state)
 

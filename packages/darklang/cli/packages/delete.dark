@@ -424,7 +424,7 @@ let deleteModuleItems(
       if Stdlib.Cli.UI.Prompt.canAsk() then
         Stderr.line("Delete cancelled.")
       else
-        printErr(Prompt.refuseWithoutTerminal("Delete", $"dark delete {shown}"))
+        Stderr.line(Prompt.refuseWithoutTerminal("Delete", state.commandLine))
 
       failed(state)
 

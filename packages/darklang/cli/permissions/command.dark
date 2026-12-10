@@ -829,7 +829,7 @@ let reviewAndApprove(
   previous: Option<LanguageTools.Permissions.Approval>,
   acceptWithoutPrompt: Bool,
   kept: String,
-  command: String)
+  commandLine: List<String>)
   : Bool =
   let (_effects, complete) = requirements
   let incomplete = if complete then Incomplete.Refuse else Incomplete.Acknowledge
@@ -850,7 +850,7 @@ let reviewAndApprove(
 
     showApprovalReview(previous, policyForReview(rules, requirements))
     if Stdlib.Bool.not(acceptWithoutPrompt || Stdlib.Cli.UI.Prompt.canAsk()) then
-      printErr(Prompt.refuseWithoutTerminal("Approval", command))
+      Stderr.line(Prompt.refuseWithoutTerminal("Approval", commandLine))
       false
     else if acceptWithoutPrompt || Stdlib.Cli.UI.Prompt.confirm("Save these permissions?") then
       match approveVersionFor(
@@ -951,7 +951,7 @@ let approveNamed(
           previous,
           acceptWithoutPrompt,
           "not approved",
-          $"dark permissions approve --for {name} '<rule>'")
+          state.commandLine)
 
 
 /// Show the complete update, then ask once. Declining keeps the saved approval.
@@ -1008,7 +1008,7 @@ let updateNamed(
           previous,
           acceptWithoutPrompt,
           "Approval unchanged.",
-          $"dark permissions update {name}")
+          state.commandLine)
 
 
 /// Run <param show> against the version <param target> names, or report an

@@ -111,7 +111,10 @@ type AppState =
     exitCode: UInt8
 
     /// How the command being run prints its answer; `Registry.executeCommand` sets it per command.
-    output: Output.Mode }
+    output: Output.Mode
+
+    /// The command being run, as typed after `dark`; `Registry.executeCommand` sets it per command.
+    commandLine: List<String> }
 
 
 /// What the prompt shows to your left: where you are in the package tree, and WHICH BRANCH, when you're on
@@ -325,7 +328,8 @@ let initState(): AppState =
       commandOptionsCache = commandOptions(commands)
       telemetryEnabled = false
       exitCode = 0
-      output = Output.Mode.Pretty }
+      output = Output.Mode.Pretty
+      commandLine = [] }
 
 
 type Msg =
