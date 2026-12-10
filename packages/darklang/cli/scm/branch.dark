@@ -308,7 +308,7 @@ let executeArchive(state: AppState, branchRef: String, confirm: Confirm): AppSta
       if Stdlib.Cli.UI.Prompt.canAsk() then
         Stderr.ok("  kept.")
       else
-        printErr(Prompt.refuseWithoutTerminal("Archive", $"dark branch archive {branchRef}"))
+        Stderr.line(Prompt.refuseWithoutTerminal("Archive", state.commandLine))
 
       failed(state)
     else

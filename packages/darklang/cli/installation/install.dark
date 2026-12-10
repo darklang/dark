@@ -41,7 +41,7 @@ let execute(state: AppState, args: List<String>): AppState =
           if Stdlib.Cli.UI.Prompt.canAsk() then
             printErr("Nothing installed.")
           else
-            printErr(Prompt.refuseWithoutTerminal("Install", "dark install"))
+            Stderr.line(Prompt.refuseWithoutTerminal("Install", state.commandLine))
 
           failed(state)
 

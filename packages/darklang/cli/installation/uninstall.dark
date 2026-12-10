@@ -51,14 +51,32 @@ let execute(state: AppState, args: List<String>): AppState =
     let confirm =
       Confirm.assumeIf(Stdlib.List.contains(args, "--yes") || Stdlib.List.contains(args, "-y"))
 
-    match System.uninstallWithConfirmation(host, confirm) with
-    | Ok(message) ->
-      Stdlib.printLine(View.formatSuccess(message))
-      // Exit after successful uninstall since the executable is being removed
-      { state with isExiting = true }
+    match Config.getDarklangHomeDir(host) with
     | Error(e) ->
-      printErr(e)
+      printErr($"refusing to uninstall: {e}")
       failed(state)
+    | Ok(darklangHomeDir) ->
+      if
+        Prompt.confirmExplicit(
+          confirm,
+          $"Uninstall removes {darklangHomeDir}, including everything you've made. Are you sure? (y/n): ")
+      then
+        Stdlib.printErrorLine("Uninstalling...")
+        match runUninstall(host) with
+        | Ok(_) ->
+          Stdlib.printLine(View.formatSuccess("Uninstall complete"))
+          // Exit after successful uninstall since the executable is being removed
+          { state with isExiting = true }
+        | Error(e) ->
+          printErr(e)
+          failed(state)
+      else
+        if Stdlib.Cli.UI.Prompt.canAsk() then
+          printErr("Uninstall cancelled")
+        else
+          Stderr.line(Prompt.refuseWithoutTerminal("Uninstall", state.commandLine))
+
+        failed(state)
 
 
 let complete(_state: AppState, _args: List<String>): List<Completion.CompletionItem> =

@@ -172,7 +172,7 @@ let executeMerge(
         if Stdlib.Cli.UI.Prompt.canAsk() then
           Stderr.ok("  not merged.")
         else
-          printErr(Prompt.refuseWithoutTerminal("Merge", $"dark merge {branchRef}"))
+          Stderr.line(Prompt.refuseWithoutTerminal("Merge", state.commandLine))
 
         failed(state)
       else
@@ -329,7 +329,7 @@ let executeMergeBare(state: AppState, confirm: Confirm, typeErrors: TypeErrors):
       if Stdlib.Cli.UI.Prompt.canAsk() then
         Stderr.ok("  not merged.")
       else
-        printErr(Prompt.refuseWithoutTerminal("Merge", "dark merge"))
+        Stderr.line(Prompt.refuseWithoutTerminal("Merge", state.commandLine))
 
       failed(previewed)
     else

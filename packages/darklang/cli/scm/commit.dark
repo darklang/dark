@@ -646,7 +646,7 @@ let executePretty(state: AppState, args: List<String>): AppState =
       if Stdlib.Cli.UI.Prompt.canAsk() || parsed.autoConfirm then
         Stderr.ok("  left as a draft.")
       else
-        printErr(Prompt.refuseWithoutTerminal("Commit", "dark commit <message>"))
+        Stderr.line(Prompt.refuseWithoutTerminal("Commit", state.commandLine))
 
       failed(state)
     else
