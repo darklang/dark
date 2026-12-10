@@ -17,16 +17,6 @@ let hashOn(
   | Test -> LanguageTools.PackageManager.Test.find(branchId, loc)
 
 
-/// Rebind exactly this branch, including when it is not the process's branch.
-let rebindOn(
-  branchId: Uuid,
-  loc: LanguageTools.ProgramTypes.PackageLocation,
-  kind: LanguageTools.ProgramTypes.ItemKind,
-  hash: LanguageTools.ProgramTypes.Hash)
-  : Result<Unit, String> =
-  Builtin.pmSetName(branchId, loc, kind, hash)
-
-
 /// Repoint every caller of one of <param previousHashes> at <param currentHash>, on <param branchId>,
 /// and say which names moved. The cascade behind every edit, and the one place the builtin is named.
 ///
