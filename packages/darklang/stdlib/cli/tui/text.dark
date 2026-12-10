@@ -6,8 +6,9 @@
 /// Also the CLI's escape-sanitizing boundary, so a package name or description can't move the cursor
 /// or reset the terminal.
 ///
-/// The fitters are native; they walk a row a character at a time, and a Dark loop pays a builtin call
-/// per character. `wrapAtWords` below stays in Dark because it measures whole words.
+/// Measuring and clipping are native: they walk a row a character at a time, and a Dark loop pays a
+/// builtin call per character. Wrapping and stripping split a row natively first and then work a word
+/// at a time.
 module Darklang.Stdlib.Cli.Tui.Text
 
 /// Terminal columns occupied by a row that may carry SGR styling.
@@ -15,9 +16,33 @@ let styledWidth(text: String): Int64 =
   Builtin.cliTerminalStyledWidth(text)
 
 
+/// An escape (a whole CSI after `ESC [`, else the ESC alone) or a control character. Patterns hold
+/// the characters themselves, not `\x` escapes, and no `(?:`, so every regex engine reads them.
+val __hidden = Regex.ofPattern("\e\\[[^@-~]*[@-~]?|\e|[\u0000-\u001f\u007f-\u009f]")
+
+
+/// What `__hidden` matches, or a space: the places a row's layout can change.
+val __breaks = Regex.ofPattern("\e\\[[^@-~]*[@-~]?|\e|[\u0000-\u001f\u007f-\u009f]| ")
+
+
+/// What `__hidden` matches, except SGR: what a row loses when it is laid out.
+val __dropped =
+  Regex.ofPattern(
+    "[\u0000-\u001a\u001c-\u001f\u007f-\u009f]|\e[^\\[]|\e$|\e\\[[0-9;:]*[^0-9;:m]|\e\\[[0-9;:]*$")
+
+
+/// Whether <param text> is visible text and SGR only.
+let __clean(text: String): Bool =
+  match Regex.scan(text, __dropped, Regex.Limit.First, Regex.Collect.TextOnly) with
+  | Ok(([_], _)) -> true
+  | _ -> false
+
+
 /// Drop SGR styling, other escapes and control characters, leaving the visible text.
 let stripSgr(text: String): String =
-  Builtin.cliTerminalStripSgr(text)
+  match Regex.scan(text, __hidden, Regex.Limit.All, Regex.Collect.TextOnly) with
+  | Ok((pieces, _)) -> String.join(pieces, "")
+  | Error(_) -> ""
 
 
 /// Clip a row to a column width, keeping SGR and dropping every other escape and control character.
@@ -41,17 +66,312 @@ let clipMarked(text: String, maxWidth: Int64): String =
     clipToWidth(text, maxWidth - 1) + "…"
 
 
+/// A wrap in progress. `row` is the row being built, newest piece first; the last `since` pieces
+/// came after its last space, so a word that moves down is a `take` and the rest a `drop`.
+type __Wrap =
+  { rows: List<String>
+    count: Int64
+    row: List<String>
+    since: Int64
+    hasSpace: Bool
+    style: String
+    width: Int64
+    spaceWidth: Int64
+    pending: Bool
+    cursorAt: Int64
+    seeking: Bool
+    cursorRow: Int64
+    cursorColumn: Int64 }
+
+
+let __started(): __Wrap =
+  __Wrap
+    { rows = []
+      count = 0
+      row = []
+      since = 0
+      hasSpace = false
+      style = ""
+      width = 0
+      spaceWidth = 0
+      pending = false
+      cursorAt = -1
+      seeking = false
+      cursorRow = -1
+      cursorColumn = 0 }
+
+
+let __text(pieces: List<String>): String =
+  String.join(List.reverse(pieces), "")
+
+
+/// A new row opens with the active styling, which the renderer resets after each row.
+let __opened(s: __Wrap, pieces: List<String>): __Wrap =
+  let row = if s.style == "" then pieces else List.append(pieces, s.style)
+  { s with
+      count = s.count + 1
+      row = row
+      since = List.length(row)
+      hasSpace = false
+      spaceWidth = 0
+      pending = false }
+
+
+/// Break at the column: the whole row is done.
+let __columnBreak(s: __Wrap): __Wrap =
+  __opened({ s with rows = [ __text(s.row), ...s.rows ], width = 0 }, [])
+
+
+/// Break at the row's last space, dropping it: what came after it moves down, and the cursor
+/// with it if it is there.
+let __spaceBreak(s: __Wrap): __Wrap =
+  let moved = s.cursorRow == s.count && s.cursorColumn >= s.spaceWidth
+  let s =
+    { s with
+        rows = [ __text(List.drop(s.row, s.since + 1)), ...s.rows ]
+        width = s.width - s.spaceWidth
+        cursorRow = if moved then s.cursorRow + 1 else s.cursorRow
+        cursorColumn = if moved then s.cursorColumn - s.spaceWidth else s.cursorColumn }
+
+  __opened(s, List.take(s.row, s.since))
+
+
+/// Whether a break can move the last word down: the row has a space, and the row up to it is
+/// longer, in UTF-16 units, than the active styling.
+let __atSpace(s: __Wrap): Bool =
+  if Bool.not(s.hasSpace) then
+    false
+  else
+    let through = __text(List.drop(s.row, s.since))
+    let styleLength = String.length(s.style)
+    if String.length(through) > styleLength then
+      true
+    else
+      let codepoints = String.toCodepoints(through)
+      let astral = List.filter(codepoints, fun c -> c > 65535)
+      List.length(codepoints) + List.length(astral) > styleLength
+
+
+/// The cursor goes before the next thing that takes a place in a row.
+let __landed(s: __Wrap): __Wrap =
+  if s.seeking then
+    { s with seeking = false, cursorRow = s.count, cursorColumn = s.width }
+  else
+    s
+
+
+let __added(s: __Wrap, piece: String, w: Int64, maxWidth: Int64): __Wrap =
+  let s = __landed(s)
+  { s with
+      row = [ piece, ...s.row ]
+      since = s.since + 1
+      width = s.width + w
+      pending = s.width + w >= maxWidth }
+
+
+/// One cluster, <param w> columns wide. Breaks first if it doesn't fit, unless the row is empty.
+let __cluster(s: __Wrap, cluster: String, w: Int64, maxWidth: Int64): __Wrap =
+  let s =
+    if s.pending || s.width > 0 && s.width + w > maxWidth then
+      if __atSpace(s) then __spaceBreak(s) else __columnBreak(s)
+    else
+      s
+
+  __added(s, cluster, w, maxWidth)
+
+
+/// A word that fits goes in whole. One that doesn't moves down whole when the row has a space to
+/// break at, and otherwise goes a cluster at a time.
+let __word(s: __Wrap, word: String, maxWidth: Int64): __Wrap =
+  let w = String.displayWidth(word)
+  if Bool.not(s.pending) && s.width + w <= maxWidth then
+    __added(s, word, w, maxWidth)
+  else if __atSpace(s) then
+    __word(__spaceBreak(s), word, maxWidth)
+  else
+    String.toList(word)
+    |> List.fold(s, fun(acc, c) ->
+      let cluster = String.fromChar(c)
+      __cluster(acc, cluster, String.displayWidth(cluster), maxWidth))
+
+
+/// A space that would open a row is the break itself, so it is dropped.
+let __space(s: __Wrap, maxWidth: Int64): __Wrap =
+  if s.pending then
+    __landed(__columnBreak(s))
+  else
+    let s = __landed(s)
+    { s with
+        row = [ " ", ...s.row ]
+        since = 0
+        hasSpace = true
+        width = s.width + 1
+        spaceWidth = s.width + 1
+        pending = s.width + 1 >= maxWidth }
+
+
+/// A space, or an escape or control character: SGR is kept and stays active, the rest is dropped.
+let __mark(s: __Wrap, mark: String, maxWidth: Int64): __Wrap =
+  if mark == " " then
+    __space(s, maxWidth)
+  else if Regex.isMatch(mark, "^\e\\[[0-9;:]*m$") == Ok(true) then
+    { s with
+        row = [ mark, ...s.row ]
+        since = s.since + 1
+        style = if mark == "\e[0m" then "" else s.style + mark }
+  else
+    s
+
+
+/// The cursor sits before character `cursorAt` of the text; once the walk reaches it, it goes
+/// before the next thing that takes a place in a row.
+let __seek(s: __Wrap, at: Int64): __Wrap =
+  if s.cursorAt >= 0 && at >= s.cursorAt then
+    { s with cursorAt = -1, seeking = true }
+  else
+    s
+
+
+/// <param word>, starting at character <param at>: split where the cursor falls inside it.
+let __wordAt(s: __Wrap, word: String, at: Int64, maxWidth: Int64): __Wrap =
+  let k = s.cursorAt - at
+  if s.cursorAt < 0 || k <= 0 then
+    __word(__seek(s, at), word, maxWidth)
+  else if k < String.length(word) then
+    let s = __word(s, String.first(word, k), maxWidth)
+    __word({ s with cursorAt = -1, seeking = true }, String.dropFirst(word, k), maxWidth)
+  else
+    __word(s, word, maxWidth)
+
+
+/// The pieces between <param marks>; a mark's range says where the next piece starts.
+let __words(
+  s: __Wrap,
+  pieces: List<String>,
+  marks: List<Regex.Match>,
+  at: Int64,
+  maxWidth: Int64)
+  : __Wrap =
+  match pieces, marks with
+  | [piece, ...pieces], [mark, ...marks] ->
+    let width = s.width + String.displayWidth(piece) + 1
+
+    // as in `__spaced`: a word and its space that both fit go in one step
+    if
+      mark.text == " "
+      && s.cursorAt < 0
+      && Bool.not(s.seeking)
+      && Bool.not(s.pending)
+      && width <= maxWidth
+    then
+      let s =
+        { s with
+            row = [ " ", piece, ...s.row ]
+            since = 0
+            hasSpace = true
+            width = width
+            spaceWidth = width
+            pending = width >= maxWidth }
+
+      __words(s, pieces, marks, mark.range.end, maxWidth)
+    else
+      let s = if piece == "" then s else __wordAt(s, piece, at, maxWidth)
+      let s = if mark.text == " " then __seek(s, mark.range.start) else s
+      __words(__mark(s, mark.text, maxWidth), pieces, marks, mark.range.end, maxWidth)
+  | [piece], _ -> if piece == "" then s else __wordAt(s, piece, at, maxWidth)
+  | _ -> s
+
+
+let __spaced(s: __Wrap, words: List<String>, at: Int64, maxWidth: Int64): __Wrap =
+  match words with
+  | [] -> s
+  | [word] -> if word == "" then s else __wordAt(s, word, at, maxWidth)
+  | [word, ...words] ->
+    let width = s.width + String.displayWidth(word) + 1
+
+    // the usual case, in one step: the cursor is placed, and the word and its space both fit
+    if s.cursorAt < 0 && Bool.not(s.seeking) && Bool.not(s.pending) && width <= maxWidth then
+      let s =
+        { s with
+            row = [ " ", word, ...s.row ]
+            since = 0
+            hasSpace = true
+            width = width
+            spaceWidth = width
+            pending = width >= maxWidth }
+
+      __spaced(s, words, at, maxWidth)
+    else
+      __spacedSlowly(s, word, words, at, maxWidth)
+
+
+let __spacedSlowly(
+  s: __Wrap,
+  word: String,
+  words: List<String>,
+  at: Int64,
+  maxWidth: Int64)
+  : __Wrap =
+  let s = if word == "" then s else __wordAt(s, word, at, maxWidth)
+  // positions only matter while the cursor is still ahead
+  let at = if s.cursorAt < 0 then at else at + String.length(word)
+  __spaced(__space(__seek(s, at), maxWidth), words, at + 1, maxWidth)
+
+
+/// Text with no escapes splits at its spaces; anything else needs the escapes found.
+let __lay(s: __Wrap, text: String, maxWidth: Int64): __Wrap =
+  if Bool.not(String.contains(text, "\e")) && __clean(text) then
+    __spaced(s, String.split(text, " "), 0, maxWidth)
+  else
+    match Regex.scan(text, __breaks, Regex.Limit.All, Regex.Collect.Matches) with
+    | Ok((pieces, marks)) -> __words(s, pieces, marks, 0, maxWidth)
+    | Error(_) -> s
+
+
+/// No row is narrower than 1 or wider than Int32's limit.
+let __columns(maxWidth: Int64): Int64 =
+  if maxWidth < 1 then
+    1
+  else if maxWidth > 2147483647 then
+    2147483647
+  else
+    maxWidth
+
+
+let __rows(s: __Wrap): List<String> =
+  List.reverse([ __text(s.row), ...s.rows ])
+
+
 /// Break a row at the column, restating styling that spans the wrap. To break at spaces where it
 /// can, use `wrapAtWords`.
 let wrapAtColumn(text: String, maxWidth: Int64): List<String> =
-  Builtin.cliTerminalWrapAtColumn(text, maxWidth)
+  let w = __columns(maxWidth)
+  if styledWidth(text) < w && __clean(text) then
+    [ text ]
+  else
+    __rows(__lay(__started(), text, w))
 
 
 /// `wrapAtColumn` over `before + after`, with the zero-based row and column of the cursor between
 /// them. Both come from the one wrap, so the cursor stays on the text when a word moves down. Exactly
 /// past a full last row reads as column zero of the next row, matching what the terminal does.
 let wrapWithCursor(before: String, after: String, maxWidth: Int64): (List<String> * Int64 * Int64) =
-  Builtin.cliTerminalWrapWithCursor(before, after, maxWidth)
+  let w = __columns(maxWidth)
+  let text = before + after
+  if styledWidth(text) < w && __clean(text) then
+    ([ text ], 0, styledWidth(before))
+  else
+    __wrapWithCursor(before, after, w)
+
+
+let __wrapWithCursor(before: String, after: String, w: Int64): (List<String> * Int64 * Int64) =
+  let s = __lay({ __started() with cursorAt = String.length(before) }, before + after, w)
+  if s.cursorRow >= 0 then
+    (__rows(s), s.cursorRow, s.cursorColumn)
+  else if s.pending then
+    (__rows(s), s.count + 1, 0)
+  else
+    (__rows(s), s.count, s.width)
 
 
 /// Pad or clip text to exactly the requested terminal-column width.
