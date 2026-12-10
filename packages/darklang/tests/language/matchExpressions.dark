@@ -348,12 +348,6 @@ test floatPatterns =
        | 5.5 -> "fail")
       |> Stdlib.Test.equal("pass: 6.5")
 
-      // CLEANUP negative -0.0 different from 0.0?
-      // (match 0.0 with
-      //  | -0.0 -> "fail1"
-      //  | 0.0 -> "pass"
-      //  | var -> "fail2")
-      // |> Stdlib.Test.equal "pass"
       (match -4.7 with
        | 4.7 -> "fail"
        | -4.7 -> "pass"
