@@ -256,6 +256,29 @@ test synonyms =
       |> Stdlib.Test.equal([ "Stdlib.Int64.random", "Stdlib.BigInt.random" ]) ])
 
 
+// A search for something Dark does another way says what to use instead.
+test conceptNotes =
+  let says = fun(query, text) ->
+    match Cli.Packages.Search.conceptNote(query) with
+    | Some(note) ->
+      Stdlib.Test.expect(Stdlib.String.contains(note, text), $"{query}: {note}")
+    | None -> Stdlib.Test.fail($"{query}: no note")
+
+  Stdlib.Test.all(
+    [ says("in-memory state shared between requests", "in a file")
+      says("mutable reference", "no mutable")
+      says("tcp", "no raw sockets")
+      says("local time zone offset", "UTC")
+      says("timezone", "UTC")
+      says("raise an error with a message", "Error(message)")
+      says("channel send receive", "Exec.spawn")
+      Cli.Packages.Search.conceptNote("read a text file")
+      |> Stdlib.Test.equal(None)
+
+      Cli.Packages.Search.conceptNote("state machine")
+      |> Stdlib.Test.equal(None) ])
+
+
 // What lives in a `Tests` module is left out unless the search is about tests.
 test testHelpersHidden =
   Stdlib.Test.all(
