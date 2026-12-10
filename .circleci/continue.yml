@@ -835,13 +835,16 @@ jobs:
             echo "This tree already passed the build: << pipeline.parameters.proven-by >>"
             echo "The same files give the same answer, so this pipeline doesn't build them again."
 
-  # Branches and PRs that change only prose: nothing for the build to check. Never on main.
+  # Branches and PRs that change only prose: no build, only the one check that reads the docs.
+  # Never on main.
   docs-only:
     executor: simple-executor
     steps:
+      - run: apk add --no-cache bash git python3
+      - shallow-checkout
       - run:
-          name: Skip the build
-          command: echo "Only prose changed since this branch left main, so there is nothing to build."
+          name: Paths named in the docs exist
+          command: scripts/linting/doc-paths
 
   #
   # Switched off. Main releases only when someone runs scripts/deployment/release.

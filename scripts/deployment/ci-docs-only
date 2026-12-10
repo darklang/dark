@@ -7,7 +7,7 @@
 #
 # Prose is anything under later/, which nothing builds, loads or lints, and any .md file
 # outside backend/ and packages/ (the CLI embeds a README from backend/). Such a change skips
-# the build: there is nothing in it for the build to check.
+# the build, and its pipeline only checks the paths the docs name (scripts/linting/doc-paths).
 #
 # Compared with where the branch left main, so the answer covers the whole PR, not just its
 # last push. Main and tags always build, and so does anything this can't be sure of: a
