@@ -218,3 +218,35 @@ test styledRowsBreakLikePlainRows =
           width))))
   |> Stdlib.List.flatten
   |> Stdlib.Test.all
+
+
+// A row never runs past the width, even when the word after a break doesn't fit next to what moved
+// down.
+test rowsFitTheWidth =
+  let texts =
+    [ " 界界xc"
+      " 界界xc\e[0m"
+      " adc🙂界\e[1m"
+      "> a bb 界界 漢字 🙂🙂 go"
+      red("> two  spaces 界界 here ") ]
+
+  Stdlib.Test.all(
+    [ Stdlib.Cli.Tui.Text.wrapAtColumn(" 界界xc", 3)
+      |> Stdlib.Test.equal([ "", "界", "界x", "c" ])
+
+      Stdlib.Cli.Tui.Text.wrapAtColumn(" 界界xc\e[0m", 3)
+      |> Stdlib.Test.equal([ "", "界", "界x", "c\e[0m" ])
+
+      Stdlib.Cli.Tui.Text.wrapWithCursor(" adc", "🙂界", 4)
+      |> Stdlib.Test.equal(([ "", "adc", "🙂界" ], 2, 0))
+
+      [ 2, 3, 4, 5, 6, 7, 8, 10 ]
+      |> Stdlib.List.map(fun width ->
+        texts
+        |> Stdlib.List.map(fun text ->
+          Stdlib.Cli.Tui.Text.wrapAtColumn(text, width)
+          |> Stdlib.List.all(fun row ->
+            Stdlib.Cli.Tui.Text.styledWidth(row) <= width)
+          |> Stdlib.Test.equal(true)))
+      |> Stdlib.List.flatten
+      |> Stdlib.Test.all ])

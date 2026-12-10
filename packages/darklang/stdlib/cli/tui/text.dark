@@ -177,8 +177,7 @@ let __longer(text: String, style: String): Bool =
 
 /// Wrap before the first character of <param rest>. A space there is the break itself, so it is
 /// dropped. Otherwise the row breaks at its last space, dropping it, and what came after moves
-/// down, the cursor with it; with no space, at the column. The next character then goes in even
-/// if it doesn't fit.
+/// down, the cursor with it; with no space, at the column.
 let __break(s: __Wrap, rest: String): __Wrap =
   let style = __restyled(s.style, s.added)
   if String.startsWith(rest, " ") then
@@ -191,15 +190,14 @@ let __break(s: __Wrap, rest: String): __Wrap =
       else
         s
 
-    __take(__opened(s, s.beforeSpace, style, s.sinceSpace, s.width - s.spaceWidth), rest, true)
+    __take(__opened(s, s.beforeSpace, style, s.sinceSpace, s.width - s.spaceWidth), rest)
   else
-    __take(__opened(s, __row(s), style, "", 0), rest, true)
+    __take(__opened(s, __row(s), style, "", 0), rest)
 
 
-/// What fits of <param rest> goes in the row whole; SGR after it waits for the next step. With
-/// <param force>, the next character goes in even if it doesn't fit, and so it does in an empty
-/// row.
-let __take(s: __Wrap, rest: String, force: Bool): __Wrap =
+/// What fits of <param rest> goes in the row whole; SGR after it waits for the next step. An empty
+/// row takes the next character even if it doesn't fit.
+let __take(s: __Wrap, rest: String): __Wrap =
   let chunk = clipToWidth(rest, s.maxWidth - s.width)
   let chunk =
     if String.contains(chunk, "\e") then
@@ -212,7 +210,7 @@ let __take(s: __Wrap, rest: String, force: Bool): __Wrap =
   let length = String.length(chunk)
   if length > 0 then
     __fill(__put(s, chunk, rest), String.dropFirst(rest, length), true)
-  else if force || s.width == 0 then
+  else if s.width == 0 then
     __fill(__put(s, String.first(rest, 1), rest), String.dropFirst(rest, 1), false)
   else
     __break(s, rest)
@@ -233,7 +231,7 @@ let __fill(s: __Wrap, rest: String, stuck: Bool): __Wrap =
   else if s.pending || stuck && s.width > 0 then
     __break(s, rest)
   else
-    __take(s, rest, stuck)
+    __take(s, rest)
 
 
 /// The text between escapes and control characters: SGR is kept and stays active, the rest is
@@ -248,15 +246,13 @@ let __lay(s: __Wrap, pieces: List<String>, marks: List<Regex.Match>, until: Int6
   | _ -> s
 
 
-/// The start of <param rest> that fits in <param w> columns, at least <param least> characters of
-/// it, and the rest. A row with no width yet takes the next character even if it doesn't fit.
-let __plainHead(rest: String, w: Int64, least: Int64): (String * Int64 * String) =
+/// The start of <param rest> that fits in <param w> columns, and the rest. A row with no width yet
+/// takes the next character even if it doesn't fit.
+let __plainHead(rest: String, w: Int64): (String * Int64 * String) =
   let clipped = clipToWidth(rest, w)
   let length = String.length(clipped)
   let tail = String.dropFirst(rest, length)
-  if length < least then
-    (String.first(rest, least), least, String.dropFirst(rest, least))
-  else if w == 1 && tail != "" && String.displayWidth(clipped) == 0 then
+  if w == 1 && tail != "" && String.displayWidth(clipped) == 0 then
     (clipped + String.first(tail, 1), length + 1, String.dropFirst(tail, 1))
   else
     (clipped, length, tail)
@@ -268,14 +264,13 @@ let __plainHead(rest: String, w: Int64, least: Int64): (String * Int64 * String)
 let __plainRows(
   rest: String,
   w: Int64,
-  least: Int64,
   cursor: Int64,
   at: Int64,
   rows: List<String>,
   count: Int64,
   place: (Int64 * Int64))
   : (List<String> * Int64 * Int64) =
-  let (head, length, tail) = __plainHead(rest, w, least)
+  let (head, length, tail) = __plainHead(rest, w)
   if tail == "" then
     let (r, c) =
       if cursor < at then
@@ -290,26 +285,14 @@ let __plainRows(
     (List.reverse([ head, ...rows ]), r, c)
   else
     // A full row drops the space after it. Otherwise the row breaks at its last space, dropping it,
-    // and what follows moves down with the next character, which goes in even if it doesn't fit.
-    let (row, kept, taken, least) =
+    // and what follows moves down.
+    let (row, kept, taken) =
       if String.startsWith(tail, " ") then
-        (head, length, length + 1, 0)
+        (head, length, length + 1)
       else
         match String.lastIndexOf(head, " ") with
-        | Some(j) ->
-          let row = String.first(head, j)
-          let least =
-            if
-              String.displayWidth(row) == 0
-              && String.displayWidth(head) == w
-              && String.displayWidth(String.first(tail, 1)) == 2
-            then
-              length - j
-            else
-              0
-
-          (row, j + 1, j + 1, least)
-        | None -> (head, length, length, 0)
+        | Some(j) -> (String.first(head, j), j + 1, j + 1)
+        | None -> (head, length, length)
 
     let place =
       if cursor < at || cursor >= at + taken then
@@ -322,7 +305,6 @@ let __plainRows(
     __plainRows(
       String.dropFirst(rest, taken),
       w,
-      least,
       cursor,
       at + taken,
       [ row, ...rows ],
@@ -375,7 +357,7 @@ let wrapAtColumn(text: String, maxWidth: Int64): List<String> =
   if clean && styledWidth(text) < w then
     [ text ]
   else if clean && Bool.not(String.contains(text, "\e")) then
-    Tuple3.first(__plainRows(text, w, 0, -1, 0, [], 0, (0, 0)))
+    Tuple3.first(__plainRows(text, w, -1, 0, [], 0, (0, 0)))
   else
     __rows(__wrap(text, clean, w, -1))
 
@@ -390,7 +372,7 @@ let wrapWithCursor(before: String, after: String, maxWidth: Int64): (List<String
   if clean && styledWidth(text) < w then
     ([ text ], 0, styledWidth(before))
   else if clean && Bool.not(String.contains(text, "\e")) then
-    __plainRows(text, w, 0, String.length(before), 0, [], 0, (0, 0))
+    __plainRows(text, w, String.length(before), 0, [], 0, (0, 0))
   else
     let s = __wrap(text, clean, w, String.length(before))
     if s.cursorRow >= 0 then
