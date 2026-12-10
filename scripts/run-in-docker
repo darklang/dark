@@ -25,10 +25,7 @@ done
 # shellcheck source=scripts/devcontainer/_container-for-clone
 source "$DIR/scripts/devcontainer/_container-for-clone"
 
-if [[ -v CURRENTLY_REBUILDING_DOCKER ]];
-then
-  NAME=$(docker ps --last 2 --filter "name=dark-builder" --filter status=running --quiet | tail -n 1)
-elif [[ -v DARK_CONTAINER ]]; then
+if [[ -v DARK_CONTAINER ]]; then
   NAME="$DARK_CONTAINER"
 else
   NAME=$(container_for_clone "$DIR")
@@ -53,7 +50,7 @@ if [[ "$NAME" == "" ]]; then
 fi
 
 # Only for this clone's own container: an explicit DARK_CONTAINER is the caller's choice.
-if [[ ! -v CURRENTLY_REBUILDING_DOCKER && ! -v DARK_CONTAINER ]]; then
+if [[ ! -v DARK_CONTAINER ]]; then
   mismatch=$(store_mismatch "$NAME" "$DIR")
   if [[ -n "$mismatch" ]]; then
     echo "$mismatch" >&2
