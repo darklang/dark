@@ -256,7 +256,7 @@ let __words(
   | [piece, ...pieces], [mark, ...marks] ->
     let width = s.width + String.displayWidth(piece) + 1
 
-    // as in `__spaced`: a word and its space that both fit go in one step
+    // a word and its space that both fit go in one step
     if
       mark.text == " "
       && s.cursorAt < 0
@@ -282,50 +282,93 @@ let __words(
   | _ -> s
 
 
-let __spaced(s: __Wrap, words: List<String>, at: Int64, maxWidth: Int64): __Wrap =
-  match words with
-  | [] -> s
-  | [word] -> if word == "" then s else __wordAt(s, word, at, maxWidth)
-  | [word, ...words] ->
-    let width = s.width + String.displayWidth(word) + 1
-
-    // the usual case, in one step: the cursor is placed, and the word and its space both fit
-    if s.cursorAt < 0 && Bool.not(s.seeking) && Bool.not(s.pending) && width <= maxWidth then
-      let s =
-        { s with
-            row = [ " ", word, ...s.row ]
-            since = 0
-            hasSpace = true
-            width = width
-            spaceWidth = width
-            pending = width >= maxWidth }
-
-      __spaced(s, words, at, maxWidth)
-    else
-      __spacedSlowly(s, word, words, at, maxWidth)
-
-
-let __spacedSlowly(
-  s: __Wrap,
-  word: String,
-  words: List<String>,
-  at: Int64,
-  maxWidth: Int64)
-  : __Wrap =
-  let s = if word == "" then s else __wordAt(s, word, at, maxWidth)
-  // positions only matter while the cursor is still ahead
-  let at = if s.cursorAt < 0 then at else at + String.length(word)
-  __spaced(__space(__seek(s, at), maxWidth), words, at + 1, maxWidth)
-
-
-/// Text with no escapes splits at its spaces; anything else needs the escapes found.
+/// The pieces between a row's escapes, control characters and spaces.
 let __lay(s: __Wrap, text: String, maxWidth: Int64): __Wrap =
-  if Bool.not(String.contains(text, "\e")) && __clean(text) then
-    __spaced(s, String.split(text, " "), 0, maxWidth)
+  match Regex.scan(text, __breaks, Regex.Limit.All, Regex.Collect.Matches) with
+  | Ok((pieces, marks)) -> __words(s, pieces, marks, 0, maxWidth)
+  | Error(_) -> s
+
+
+/// The start of <param rest> that fits in <param w> columns, at least <param least> characters of
+/// it, and the rest. A row with no width yet takes the next character even if it doesn't fit.
+let __plainHead(rest: String, w: Int64, least: Int64): (String * Int64 * String) =
+  let clipped = clipToWidth(rest, w)
+  let length = String.length(clipped)
+  let tail = String.dropFirst(rest, length)
+  if length < least then
+    (String.first(rest, least), least, String.dropFirst(rest, least))
+  else if w == 1 && tail != "" && String.displayWidth(clipped) == 0 then
+    (clipped + String.first(tail, 1), length + 1, String.dropFirst(tail, 1))
   else
-    match Regex.scan(text, __breaks, Regex.Limit.All, Regex.Collect.Matches) with
-    | Ok((pieces, marks)) -> __words(s, pieces, marks, 0, maxWidth)
-    | Error(_) -> s
+    (clipped, length, tail)
+
+
+/// Wrap text with no escapes or control characters a row at a time. <param rest> starts at
+/// character <param at>; the cursor, before character <param cursor>, is placed once a row
+/// reaches it.
+let __plainRows(
+  rest: String,
+  w: Int64,
+  least: Int64,
+  cursor: Int64,
+  at: Int64,
+  rows: List<String>,
+  count: Int64,
+  place: (Int64 * Int64))
+  : (List<String> * Int64 * Int64) =
+  let (head, length, tail) = __plainHead(rest, w, least)
+  if tail == "" then
+    let (r, c) =
+      if cursor < at then
+        place
+      else if cursor < at + length then
+        (count, String.displayWidth(String.first(head, cursor - at)))
+      else if String.displayWidth(head) >= w then
+        (count + 1, 0)
+      else
+        (count, String.displayWidth(head))
+
+    (List.reverse([ head, ...rows ]), r, c)
+  else
+    // A full row drops the space after it. Otherwise the row breaks at its last space, dropping it,
+    // and what follows moves down with the next character, which goes in even if it doesn't fit.
+    let (row, kept, taken, least) =
+      if String.startsWith(tail, " ") then
+        (head, length, length + 1, 0)
+      else
+        match String.lastIndexOf(head, " ") with
+        | Some(j) ->
+          let row = String.first(head, j)
+          let least =
+            if
+              String.displayWidth(row) == 0
+              && String.displayWidth(head) == w
+              && String.displayWidth(String.first(tail, 1)) == 2
+            then
+              length - j
+            else
+              0
+
+          (row, j + 1, j + 1, least)
+        | None -> (head, length, length, 0)
+
+    let place =
+      if cursor < at || cursor >= at + taken then
+        place
+      else if cursor < at + kept then
+        (count, String.displayWidth(String.first(row, cursor - at)))
+      else
+        (count + 1, 0)
+
+    __plainRows(
+      String.dropFirst(rest, taken),
+      w,
+      least,
+      cursor,
+      at + taken,
+      [ row, ...rows ],
+      count + 1,
+      place)
 
 
 /// No row is narrower than 1 or wider than Int32's limit.
@@ -348,6 +391,8 @@ let wrapAtColumn(text: String, maxWidth: Int64): List<String> =
   let w = __columns(maxWidth)
   if styledWidth(text) < w && __clean(text) then
     [ text ]
+  else if Bool.not(String.contains(text, "\e")) && __clean(text) then
+    Tuple3.first(__plainRows(text, w, 0, -1, 0, [], 0, (0, 0)))
   else
     __rows(__lay(__started(), text, w))
 
@@ -360,6 +405,8 @@ let wrapWithCursor(before: String, after: String, maxWidth: Int64): (List<String
   let text = before + after
   if styledWidth(text) < w && __clean(text) then
     ([ text ], 0, styledWidth(before))
+  else if Bool.not(String.contains(text, "\e")) && __clean(text) then
+    __plainRows(text, w, 0, String.length(before), 0, [], 0, (0, 0))
   else
     __wrapWithCursor(before, after, w)
 
