@@ -70,6 +70,13 @@ val __sgr = Regex.ofPattern("\e\\[[0-9;:]*m")
 val __sgrEnd = Regex.ofPattern("(\e\\[[0-9;:]*m)+$")
 
 
+/// Whether the row can take the next character of what is being laid: it may, or the last clip
+/// stopped before it.
+type __Next =
+  | MayFit
+  | DoesNotFit
+
+
 /// A wrap in progress. The row is `beforeSpace + " " + sinceSpace` once it has a space to break at,
 /// else `sinceSpace`. `style` is the styling active when the row opened, and `added` what the row
 /// took since. The cursor sits before character `cursor` of the text, or -1 for none; `cursorRow` is
@@ -182,7 +189,7 @@ let __break(s: __Wrap, rest: String): __Wrap =
   let style = __restyled(s.style, s.added)
   if String.startsWith(rest, " ") then
     let s = __landed(__opened(s, __row(s), style, "", 0), " ", rest)
-    __fill(s, String.dropFirst(rest, 1), false)
+    __fill(s, String.dropFirst(rest, 1), __Next.MayFit)
   else if s.hasSpace && (style == "" || __longer(s.beforeSpace + " ", style)) then
     let s =
       if s.cursorRow == s.count && s.cursorColumn >= s.spaceWidth then
@@ -209,26 +216,25 @@ let __take(s: __Wrap, rest: String): __Wrap =
 
   let length = String.length(chunk)
   if length > 0 then
-    __fill(__put(s, chunk, rest), String.dropFirst(rest, length), true)
+    __fill(__put(s, chunk, rest), String.dropFirst(rest, length), __Next.DoesNotFit)
   else if s.width == 0 then
-    __fill(__put(s, String.first(rest, 1), rest), String.dropFirst(rest, 1), false)
+    __fill(__put(s, String.first(rest, 1), rest), String.dropFirst(rest, 1), __Next.MayFit)
   else
     __break(s, rest)
 
 
 /// Lay <param rest>, which holds no escapes or control characters but SGR, a row at a time like
-/// `__plainRows`. SGR before a character stays in the row before it. <param stuck> says the row
-/// can't take the next character.
-let __fill(s: __Wrap, rest: String, stuck: Bool): __Wrap =
+/// `__plainRows`. SGR before a character stays in the row before it.
+let __fill(s: __Wrap, rest: String, next: __Next): __Wrap =
   if rest == "" then
     s
   else if String.startsWith(rest, "\e") then
     match Regex.scan(rest, __sgr, Regex.Limit.First, Regex.Collect.Matches) with
     | Ok(([_, after], [sgr])) ->
       let s = { s with sinceSpace = s.sinceSpace + sgr.text, added = s.added + sgr.text }
-      __fill(s, after, stuck)
+      __fill(s, after, next)
     | _ -> s
-  else if s.pending || stuck && s.width > 0 then
+  else if s.pending || next == __Next.DoesNotFit && s.width > 0 then
     __break(s, rest)
   else
     __take(s, rest)
@@ -239,10 +245,10 @@ let __fill(s: __Wrap, rest: String, stuck: Bool): __Wrap =
 let __lay(s: __Wrap, pieces: List<String>, marks: List<Regex.Match>, until: Int64): __Wrap =
   match pieces, marks with
   | [piece, ...pieces], [mark, ...marks] ->
-    let s = __fill({ s with until = mark.range.start }, piece, false)
-    let s = if __clean(mark.text) then __fill(s, mark.text, false) else s
+    let s = __fill({ s with until = mark.range.start }, piece, __Next.MayFit)
+    let s = if __clean(mark.text) then __fill(s, mark.text, __Next.MayFit) else s
     __lay(s, pieces, marks, until)
-  | [piece], _ -> __fill({ s with until = until }, piece, false)
+  | [piece], _ -> __fill({ s with until = until }, piece, __Next.MayFit)
   | _ -> s
 
 
@@ -342,7 +348,7 @@ let __wrap(text: String, clean: Bool, maxWidth: Int64, cursor: Int64): __Wrap =
         until = if cursor >= 0 then String.length(text) else 0 }
 
   if clean then
-    __fill(s, text, false)
+    __fill(s, text, __Next.MayFit)
   else
     match Regex.scan(text, __hidden, Regex.Limit.All, Regex.Collect.Matches) with
     | Ok((pieces, marks)) -> __lay(s, pieces, marks, s.until)
