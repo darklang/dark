@@ -268,7 +268,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
     addOpsFn LibDB.Inserts.insertUntrustedOps pm
 
 
-    // Which branch is THIS run on: the boot's `--branch` / `DARK_BRANCH` / `current_branch`, or
+    // Which branch is THIS run on: the boot's `--branch` / `current_branch`, or
     // the branch an enclosing `scmOnBranch` moved it to.
     { name = fn "scmCurrentBranch" 0
       typeParams = []

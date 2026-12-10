@@ -1,4 +1,4 @@
-/// `dark switch`, `dark branch`, `--branch` and `DARK_BRANCH`: starting branches, what each one
+/// `dark switch`, `dark branch` and `--branch`: starting branches, what each one
 /// sees, and renaming and archiving them.
 /// The helpers are in `helpers.dark`.
 module Darklang.SCM.Tests.Cli
@@ -73,7 +73,7 @@ test aBranchOffABranchSeesItsParentsCommits =
       notFoundOn(dark, "main", "Tests.App.onChild()", "of the two") ])
 
 
-test switchStaysButBranchFlagAndEnvVarAreForOneCommand =
+test switchStaysButBranchFlagIsForOneCommand =
   scenario(fun dark ->
     [ switch(dark, "feat")
       saveNumber(dark, "Tests.App.a", "1")
@@ -87,15 +87,7 @@ test switchStaysButBranchFlagAndEnvVarAreForOneCommand =
         "1",
         "--branch runs one command on feat")
 
-      evalsWith(
-        dark,
-        [ ("DARK_BRANCH", "feat") ],
-        [],
-        "Tests.App.a()",
-        "1",
-        "so does DARK_BRANCH")
-
-      says(dark, [ "branch" ], "on main", "and neither moved us")
+      says(dark, [ "branch" ], "on main", "and it did not move us")
       switch(dark, "feat")
       evals(dark, "Tests.App.a()", "1", "switch does, for every later command")
       onBranch(dark, "feat", "status agrees") ])

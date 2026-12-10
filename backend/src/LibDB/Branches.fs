@@ -160,7 +160,7 @@ let private mintBranch
   (name : string)
   (parentId : PT.BranchId)
   : PT.BranchId * bool =
-  // Check-then-insert is a race, and concurrent agents sharing a `DARK_BRANCH` is normal
+  // Check-then-insert is a race, and concurrent agents passing one `--branch` name is normal
   // here. The guard is inside the INSERT rather than a UNIQUE index, because same-named
   // branches are legal: one started on another instance is a DIFFERENT branch sharing a
   // label, so only the local case (one machine minting two) is prevented. One statement, so

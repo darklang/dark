@@ -286,9 +286,9 @@ let commandOptions(commands: List<Registry.CommandHandler>): List<String> =
 
 /// The branch this run starts on, `SCM.Branch.mainBranchId` for main.
 ///
-/// The three-tier resolution (`--branch` for this command, `DARK_BRANCH` for this shell, the
-/// `current_branch` config for this machine) happens in the CLI entry point before any Dark runs, so all
-/// that is left here is to read the answer.
+/// The resolution (`--branch` for this command, else the `current_branch` config for this machine)
+/// happens in the CLI entry point before any Dark runs, so all that is left here is to read the
+/// answer.
 ///
 /// Two readers of that answer, and they are not interchangeable. `AppState.currentBranchId` is the
 /// REPL's: one long-lived process where `switch` moves you mid-session, so the state has to move with it

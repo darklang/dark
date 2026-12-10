@@ -12,7 +12,7 @@ module Darklang.SCM.Branches
 // parse -- stays here.
 //
 
-/// The branch this process is on. This is an ID: `--branch <name>` and `DARK_BRANCH` are resolved to one in
+/// The branch this process is on. This is an ID: `--branch <name>` is resolved to one in
 /// the CLI entry point before any Dark runs, and the persistent `current_branch` already holds one.
 ///
 /// Lives in this silo, the lowest branch-aware module, so both `SCM.PackageOps` and `SCM.Conflicts` can ask

@@ -1,6 +1,6 @@
-/// Which branch a PROCESS runs on: `--branch` (this command), then `DARK_BRANCH` (this shell), then the
-/// stored `current_branch` (this machine). Each tier is scoped tighter than the one below, which is what
-/// lets several agents work on several branches at once without fighting over one config key.
+/// Which branch a PROCESS runs on: `--branch` (this command), then the stored `current_branch`
+/// (this machine). The flag is what lets several agents work on several branches at once without
+/// fighting over one config key.
 ///
 /// Out of `Cli.main` so the order is a function with a test, rather than a match expression only a real
 /// process could exercise. What to PRINT about the outcome stays in `Cli.main`; this says what happened.
@@ -13,11 +13,10 @@ module PT = LibExecution.ProgramTypes
 
 type Tier =
   | Flag
-  | Env
   | Stored
   | Default
 
-/// A ref that the flag or the env tier could not turn into a branch, with the reason: these are refused,
+/// A ref that the flag could not turn into a branch, with the reason: these are refused,
 /// not created, because a branch minted under a peer's uuid would read as success.
 type Refusal =
   | AmbiguousPrefix of string
@@ -65,7 +64,7 @@ let stored () : PT.BranchId =
 /// repeat that the branch is gone.
 let private resetStoredToMain () : unit = remember PT.BranchId.Main
 
-/// The flag and env tiers: a name, a full id, or an unambiguous id prefix. `main` is spelled as the
+/// The flag: a name, a full id, or an unambiguous id prefix. `main` is spelled as the
 /// absence of a branch. Only a name nobody has is created.
 let private resolveName
   (name : string)
@@ -111,22 +110,12 @@ let private fromStored () : Selection =
         { none with tier = Stored; goneStored = Some stored }
   | _ -> none
 
-/// The one order. `flag` is `--branch`'s value, `env` is `DARK_BRANCH`; either may be absent.
-let select
-  (flag : Option<string>)
-  (env : Option<string>)
-  : Result<Selection, Refusal> =
-  match flag, env with
-  | Some name, _ ->
+/// The one order. `flag` is `--branch`'s value, if given.
+let select (flag : Option<string>) : Result<Selection, Refusal> =
+  match flag with
+  | Some name ->
     match resolveName name with
     | Ok(id, created) ->
       Ok { none with branchId = id; tier = Flag; created = created }
     | Error r -> Error r
-  | None, Some name when name <> "" ->
-    match resolveName name with
-    | Ok(id, created) ->
-      Ok { none with branchId = id; tier = Env; created = created }
-    | Error r -> Error r
-  | _ ->
-    let s = fromStored ()
-    Ok s
+  | None -> Ok(fromStored ())

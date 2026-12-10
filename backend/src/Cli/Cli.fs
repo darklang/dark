@@ -205,9 +205,9 @@ let execute
   (args : List<string>)
   : Task<RT.ExecutionResult> =
   task {
-    // The branch is resolved from the flag / DARK_BRANCH / config before this runs; handing it to
-    // the execution state is what makes everything underneath -- including the pretty printers,
-    // which turn hashes back into names -- answer for this run's branch rather than for main.
+    // The branch is resolved from the flag or the config before this runs; handing it to the
+    // execution state is what makes everything underneath -- including the pretty printers, which
+    // turn hashes back into names -- answer for this run's branch rather than for main.
     let state =
       Telemetry.time "cli.buildState" [] (fun () ->
         { state packageManager with branchId = branchId; host = host })
@@ -786,23 +786,17 @@ let private runCli (args : string[]) : int =
     // `--no-scheduler`: run the entry fn as a plain unscheduled `execute` (see `execute`).
     let noScheduler = Array.contains "--no-scheduler" args
 
-    // Which branch this process runs on: `--branch`, then `DARK_BRANCH`, then the stored
-    // `current_branch`. The order lives in `LibDB.BranchSelection`, where it has a test; this is where
-    // the outcome gets SAID. A name we don't have is created and announced, because a typo would
-    // otherwise read as success; a foreign uuid or an ambiguous prefix is refused, for the same reason.
+    // Which branch this process runs on: `--branch`, then the stored `current_branch`. The order
+    // lives in `LibDB.BranchSelection`, where it has a test; this is where the outcome gets SAID. A
+    // name we don't have is created and announced, because a typo would otherwise read as success;
+    // a foreign uuid or an ambiguous prefix is refused, for the same reason.
     let flagName =
       match branchFlag with
       | Some(Ok name, _, _) -> Some name
       | _ -> None
 
-    let envName =
-      match System.Environment.GetEnvironmentVariable "DARK_BRANCH" with
-      | null
-      | "" -> None
-      | name -> Some name
-
     let branchId =
-      match LibDB.BranchSelection.select flagName envName with
+      match LibDB.BranchSelection.select flagName with
       | Error(LibDB.BranchSelection.AmbiguousPrefix prefix) ->
         System.Console.Error.WriteLine
           $"error: '{prefix}' matches more than one branch; use more of the id, or its name"
@@ -814,12 +808,7 @@ let private runCli (args : string[]) : int =
       | Ok selection ->
         selection.created
         |> Option.iter (fun name ->
-          let via =
-            if selection.tier = LibDB.BranchSelection.Env then
-              " (DARK_BRANCH)"
-            else
-              ""
-          System.Console.Error.WriteLine $"created branch '{name}'{via}")
+          System.Console.Error.WriteLine $"created branch '{name}'")
         selection.goneStored
         |> Option.iter (fun label ->
           System.Console.Error.WriteLine
@@ -865,11 +854,10 @@ let private runCli (args : string[]) : int =
       LibConfig.Config.runDir
       title
       commandLine
-      (match flagName, envName, branchId with
-       | Some name, _, _
-       | None, Some name, _ -> name
-       | None, None, Some id -> string id
-       | None, None, None -> "")
+      (match flagName, branchId with
+       | Some name, _ -> name
+       | None, Some id -> string id
+       | None, None -> "")
 
     let profileStarted = System.DateTime.UtcNow
     if profiling then LibExecution.Profiler.start ()
