@@ -6657,17 +6657,8 @@ and ExecutionState =
     /// Ephemeral blobs carry their bytes inline and need no store;
     /// promotion (see `Bytes.promote`) writes them here.
     ///
-    /// Orphan reclaim TODOs (persistent blobs only):
-    ///   - `package_blobs` orphan reclaim runs via the `pm-sweep-blobs`
-    ///     CLI command, which scans `package_values.rt_dval`. Trace blobs still
-    ///     need a collection pass;
-    ///     any new referencing table needs wiring into the sweep.
-    ///     TODO turn the sweep into "scan a list of (table, column)
-    ///     pairs" defined alongside the schema so new blob-holding
-    ///     columns register themselves.
-    ///   - No reverse-index table (`package_blob_refs`) — the sweep
-    ///     is O(N+M). Fine at current scale; revisit at higher
-    ///     package counts.
+    /// `pm-sweep-blobs` drops rows no `package_values.rt_dval` points at. Traces keep their
+    /// own copy of the blobs they hold (`trace_blobs`), so they never point here.
     blobs : BytesStore
 
     /// Escape hatch for `Harmful`-marked fns: when true, the interpreter

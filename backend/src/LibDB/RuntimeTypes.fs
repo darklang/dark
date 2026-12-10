@@ -218,9 +218,8 @@ module Bytes =
 
   /// Delete `package_blobs` rows whose hashes aren't referenced by any
   /// materialised Dval in `package_values.rt_dval`. Returns the count
-  /// of rows deleted.
-  ///
-  /// Scans `package_values`. `trace_data` needs its own reference-collection pass.
+  /// of rows deleted. Traces need no scan: they keep their own copy of
+  /// every blob they hold (`trace_blobs`).
   ///
   /// Idempotent: re-running after a clean sweep deletes nothing. Safe
   /// to run while the system is live — worst-case race is a concurrent
