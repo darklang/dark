@@ -888,6 +888,40 @@ let private aTracesBytesGoWithIt =
       })
 
 
+/// Bytes a run got from a saved value are copied into its trace too, so the trace still reads
+/// them once no value points at them and `pm-sweep-blobs` has taken them out of `package_blobs`.
+let private aTraceKeepsBytesFromAValue =
+  cliTestWithFreshTraces
+    "a trace keeps its own copy of bytes it got from a value"
+    (fun state ->
+      task {
+        do!
+          value
+            state
+            "Tests.TraceBytes.held"
+            "Stdlib.Utf8.encode(\"held by a value\")"
+        let! _ = runCli state [ "eval"; "Tests.TraceBytes.held" ]
+        let! e = latest ()
+        let bytes = System.Text.Encoding.UTF8.GetBytes "held by a value"
+        let hash = LibExecution.Bytes.sha256Hex bytes
+        Expect.equal
+          (LibDB.RuntimeTypes.Bytes.get hash)
+          (Some bytes)
+          "the value's bytes are in the store"
+
+        Sql.query "DELETE FROM package_blobs WHERE hash = @hash"
+        |> Sql.parameters [ "hash", Sql.string hash ]
+        |> Sql.executeStatement
+        let kept =
+          Sql.query
+            "SELECT bytes FROM trace_blobs WHERE trace_id = @t AND hash = @hash"
+          |> Sql.parameters
+            [ "t", Sql.string (string e.id); "hash", Sql.string hash ]
+          |> Sql.executeRowOption (fun read -> read.bytes "bytes")
+        Expect.equal kept (Some bytes) "the trace has its own copy"
+      })
+
+
 /// `traces delete --all` empties every per-trace table, not a list of them written once. The
 /// tables come from the schema, so a table added later is checked without touching this test.
 let private deletingEveryTraceEmptiesEveryTraceTable =
@@ -1542,6 +1576,7 @@ let tests =
     theFloorIsBounded
     hashReadsAreKeptOnceAndOutliveTheStore
     aTracesBytesGoWithIt
+    aTraceKeepsBytesFromAValue
     deletingEveryTraceEmptiesEveryTraceTable
     replayEchoesAndRefuses
     secretsAreNotInTheLog

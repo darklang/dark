@@ -1411,12 +1411,15 @@ module TraceStorage =
 ///   - DStream → DStreamStub (the live pull fn closes over this VM's
 ///     exeState; draining would consume the user's stream).
 ///   - DBytes(Ephemeral _) → DBytes(Persistent _), handing the bytes to <param keep> so the
-///     trace survives the producing VM. The trace keeps them (`trace_blobs`), not the shared
-///     `package_blobs`, which nothing collects.
-/// Recursion and container rebuilding are handled by `Dval.rewriteWith`,
-/// so nested DStream values (inside lists, records, closures, ...) are
-/// stubbed just like top-level ones.
-let prepareDvalForStorage
+///     trace survives the producing VM.
+///   - DBytes(Persistent _) stays, and its bytes, read with <param read>, go to <param keep>
+///     too: a saved value's bytes are dropped from `package_blobs` by `pm-sweep-blobs` once no
+///     value points at them.
+/// So the trace keeps every blob it holds (`trace_blobs`). Recursion and container rebuilding
+/// are handled by `Dval.rewriteWith`, so nested values (inside lists, records, closures, ...)
+/// are handled just like top-level ones.
+let private prepareWith
+  (read : string -> Option<byte[]>)
   (keep : string -> byte[] -> unit)
   (dv : RT.Dval)
   : RT.Dval =
@@ -1425,7 +1428,16 @@ let prepareDvalForStorage
   |> RT.Dval.rewriteWith (fun dv ->
     match dv with
     | RT.DStream impl -> Some(RTToDT.Dval.streamStubDT impl)
+    | RT.DBytes(RT.Persistent(hash, _)) ->
+      read hash |> Option.iter (keep hash)
+      None
     | _ -> promoteBytes dv)
+
+let prepareDvalForStorage
+  (keep : string -> byte[] -> unit)
+  (dv : RT.Dval)
+  : RT.Dval =
+  prepareWith LibDB.RuntimeTypes.Bytes.get keep dv
 
 
 /// Walk every captured Dval through [prepareDvalForStorage]. Mutates <param events> in place;
@@ -1434,9 +1446,18 @@ let private prepareTraceForStorage
   (inputDval : RT.Dval)
   (events : CompletedEvent[])
   : RT.Dval * List<string * byte[]> * List<string * byte[]>[] =
+  // Each saved blob is read once, however many calls hold it.
+  let saved = System.Collections.Generic.Dictionary<string, Option<byte[]>>()
+  let read hash =
+    match saved.TryGetValue hash with
+    | true, bytes -> bytes
+    | _ ->
+      let bytes = LibDB.RuntimeTypes.Bytes.get hash
+      saved[hash] <- bytes
+      bytes
   let collect () =
     let blobs = ResizeArray<string * byte[]>()
-    let prep = prepareDvalForStorage (fun hash bytes -> blobs.Add((hash, bytes)))
+    let prep = prepareWith read (fun hash bytes -> blobs.Add((hash, bytes)))
     prep, blobs
   let (prepInput, inputBlobs) = collect ()
   let preparedInput = prepInput inputDval
