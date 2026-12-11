@@ -1551,7 +1551,7 @@ let executeQuery(state: AppState, args: List<String>): AppState =
         // what it says.
         let synonyms = if parsed.exactMatch then [] else synonymQueries(searchText)
         let alsoSearched = synonyms |> Stdlib.List.map(fun((q, _)) -> q)
-        let rawResults =
+        let filtered =
           alsoSearched
           |> Stdlib.List.fold(
             LanguageTools.PackageManager.Search.search(
@@ -1563,6 +1563,20 @@ let executeQuery(state: AppState, args: List<String>): AppState =
                 LanguageTools.PackageManager.Search.search(
                   state.currentBranchId,
                   { query with text = q })))
+
+        // An exact name is what was asked for even when it is another kind than `--fn` or
+        // `--type` said: `search --exact --fn Stdlib.Ordering` shows the type.
+        let rawResults =
+          if
+            parsed.exactMatch
+            && itemCount(filtered) == 0
+            && Stdlib.Bool.not(Stdlib.List.isEmpty(parsed.entityTypes))
+          then
+            LanguageTools.PackageManager.Search.search(
+              state.currentBranchId,
+              { query with entityTypes = [] })
+          else
+            filtered
 
         let depSets = Query.loadDeprecationSets(state.currentBranchId)
 

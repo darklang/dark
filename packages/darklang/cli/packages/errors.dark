@@ -160,6 +160,12 @@ let otherLanguageNames(): List<(String * List<String> * String)> =
 
     ("List", [ "choose", "mapmaybe", "compactmap" ], "Stdlib.List.filterMap")
     ("List", [ "push", "pushback", "snoc" ], "Stdlib.List.append")
+    ("List", [ "set", "replaceat", "updateat" ], "Stdlib.List.setAt")
+    (
+      "List",
+      [ "sortbydescending", "sortdescending", "sortbydesc" ],
+      "Stdlib.List.reverse(Stdlib.List.sortBy(xs, f))")
+
     ("Option", [ "getunsafe", "unwrap", "get", "value" ], "Stdlib.Option.withDefault")
     ("Result", [ "getunsafe", "unwrap", "get", "value" ], "Stdlib.Result.withDefault")
     ("Option", [ "flatten" ], "Stdlib.Option.join")
@@ -181,6 +187,7 @@ let otherLanguageNames(): List<(String * List<String> * String)> =
         "withindex"
         "eachwithindex"
         "mapindexed"
+        "mapwithindex"
         "foreachindexed" ],
       "Stdlib.List.indexedMap")
 
@@ -249,7 +256,9 @@ let noSuchFunction(): List<(String * List<String> * String)> =
     ("Stdlib", [ "exit", "quit" ], "let main(args: List<String>): Int64")
     ("Cli", [ "exit", "quit" ], "let main(args: List<String>): Int64")
     ("Process", [ "exit", "quit" ], "let main(args: List<String>): Int64")
-    ("Posix", [ "exit" ], "let main(args: List<String>): Int64") ]
+    ("Posix", [ "exit" ], "let main(args: List<String>): Int64")
+    ("Int64", [ "iseven" ], "n % 2 == 0")
+    ("Int64", [ "isodd" ], "n % 2 != 0") ]
 
 
 /// The types Dark has built in, which no module holds: `Stdlib.DateTime.DateTime` is `DateTime`.

@@ -166,3 +166,21 @@ test docMarkupReadsAsText =
 
       Cli.Packages.Search.renderDocMarkup("a -> b, no tags")
       |> Stdlib.Test.equal("a -> b, no tags") ])
+
+
+/// An exact name of another kind than the filter asked for still shows.
+test exactNameOfAnotherKind = Instance.withInstance(fun i ->
+  let output =
+    Stdlib.Cli.Tui.Text.stripSgr(
+      Instance.said(
+        i,
+        [ "search"
+          "--batch"
+          "--exact"
+          "--fn"
+          "--brief"
+          "Stdlib.Ordering" ]))
+
+  Stdlib.Test.all(
+    [ Instance.says(output, "type Darklang.Stdlib.Ordering", "the type")
+      Instance.doesNotSay(output, "No results", "no miss") ]))
