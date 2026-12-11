@@ -33,8 +33,6 @@
     <Compile Include="LoadPackagesFromDisk.fs" />
     <Compile Include="PackageEdits.fs" />
     <Compile Include="Migrations.fs" />
-    <Compile Include="BenchmarkScenarios.fs" />
-    <Compile Include="Benchmarks.fs" />
     <Compile Include="LocalExec.fs" />
   </ItemGroup>
 </Project>

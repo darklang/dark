@@ -27,8 +27,7 @@ closest to it in `workloads/probes/` (or a new probe) and run
 which runs each row at 0 and at N iterations under `dark profile` and takes the difference, so
 parsing and warm-up cancel. Every reading carries the build that produced it, its mode (`debug`,
 `release-r2r`, `release-aot`) and its commit, because the same workload has three different right
-answers. `gate`, `suite` and `probe` print that pair for the binary they ran, and `suite --record`
-stores it.
+answers. `gate`, `suite` and `probe` print that pair for the binary they ran.
 
 Inside a script, `Darklang.LanguageTools.Perf.measure(runs, f)` times a thunk by the monotonic
 clock and reports the median run; `dark eval --stats` and `dark run --stats` print the same
