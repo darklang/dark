@@ -381,3 +381,17 @@ let applyToOne(v: 'a, f: Int64 -> Int64): 'a =
 
 test lambdaKeepsItsOwnTypeVariable =
   applyToOne<String>("s", makeIdentity<Int64>()) |> Stdlib.Test.equal("s")
+
+
+// The maker's `'a` is unknown here, and stays unknown where the lambda runs: it is not
+// `applyToOne`'s `String`.
+test lambdaKeepsItsOwnUnboundTypeVariable =
+  applyToOne<String>("s", makeIdentity()) |> Stdlib.Test.equal("s")
+
+
+let makeIdentityRef(): 'a -> 'a =
+  idOf<'a>
+
+
+test fnValueKeepsItsOwnUnboundTypeVariable =
+  applyToOne<String>("s", makeIdentityRef()) |> Stdlib.Test.equal("s")

@@ -3942,14 +3942,13 @@ let private implAccess
   | FQFnName.FromTypeParam _
   | FQFnName.Unknown -> Permissions.Access.forCallersCode access
 
-/// The symbol table a callable runs under: the one it captured over the calling frame's.
-let inline private withCaptured
+/// The symbol table a named fn value runs under. One that escaped as a value (it has `access`)
+/// took its maker's table with it, so its `'a` is the maker's, not that of whoever calls it.
+let inline private namedFnTst
   (frameTst : TypeSymbolTable)
-  (captured : TypeSymbolTable)
+  (named : ApplicableNamedFn)
   : TypeSymbolTable =
-  if TST.isEmpty captured then frameTst
-  elif TST.isEmpty frameTst then captured
-  else TST.mergeFavoringRight frameTst captured
+  if named.access.IsSome then named.typeSymbolTable else frameTst
 
 
 /// Whether a cached execution point says the lambda was written where this one was.
@@ -4032,7 +4031,7 @@ let inline private pushLambdaFrame
   // Hoisted out of the record expression so each piece can be bracketed separately: as one
   // expression, `lambda.frame` reports a single total with no way to attribute it.
   let lambdaTstAlloc = allocNow vm
-  let lambdaTst = withCaptured currentFrame.typeSymbolTable appLambda.typeSymbolTable
+  let lambdaTst = appLambda.typeSymbolTable
   recordStage vm ApplyStage.LambdaTst lambdaTstAlloc
 
   let lambdaEpAlloc = allocNow vm
@@ -4333,7 +4332,7 @@ let rec private beginRequest
         pushFrame vm frame
       ApplyDone
   | AppNamedFn named ->
-    let tst = withCaptured caller.typeSymbolTable named.typeSymbolTable
+    let tst = namedFnTst caller.typeSymbolTable named
     let access =
       match named.access with
       | Some captured -> applying |> Permissions.Access.constrainBy captured
@@ -4528,7 +4527,7 @@ let private refillLambdaForTailCall
   (access : Permissions.Access)
   : unit =
   // What `pushLambdaFrame` would give the new frame, with this one as its caller.
-  let tst = withCaptured frame.typeSymbolTable appLambda.typeSymbolTable
+  let tst = appLambda.typeSymbolTable
   // Out first, as in `refillForTailCall`: the arguments are in the registers about to be cleared.
   let args = ArgSeq.toArrayFor frame allArgs
   if exeState.tracing.collectFrames then
@@ -5395,7 +5394,7 @@ let private applyInstructionForced
   | AppNamedFn applicable ->
     // The symbol table the call starts from. `callBuiltin` and `callPackage` take it from here and
     // do the rest: shadowing, inference, checking, invocation.
-    let tst = withCaptured currentFrame.typeSymbolTable applicable.typeSymbolTable
+    let tst = namedFnTst currentFrame.typeSymbolTable applicable
 
     let typeArgs =
       match applicable.typeArgs with
