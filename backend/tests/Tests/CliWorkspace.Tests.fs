@@ -194,10 +194,7 @@ let firstRunAtOnceSetsUpOneStore =
           for (p, err, out) in Array.zip3 (Array.ofList procs) said outs do
             Expect.equal p.ExitCode 0 $"each one exits 0: {out}\n{err}"
           Expect.equal
-            (said
-             |> Array.filter (fun e ->
-               e.Contains "Setting up Darklang CLI data directory"))
-              .Length
+            (said |> Array.filter (fun e -> e.Contains "(first run)")).Length
             1
             "one of them sets up the store"
           Expect.isTrue (System.IO.File.Exists dbPath) "the store is there"

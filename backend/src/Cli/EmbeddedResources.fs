@@ -466,7 +466,7 @@ let extract () : Extracted =
       use _settingUp = upgradeLock dbPath
 
       if not (File.Exists(dbPath)) then
-        eprintfn $"Setting up Darklang CLI data directory at {darklangDir}"
+        eprintfn $"Setting up {darklangDir} (first run)..."
 
         // Extract to a temporary file, then move it into place. If setup is interrupted,
         // the next run can start over instead of opening an incomplete database.
@@ -503,8 +503,6 @@ let extract () : Extracted =
 
         // A store just written from this binary's own seed is by definition reconciled with it.
         recordStoreStamp dbPath LibConfig.Config.buildHash
-
-        eprintfn "CLI data directory setup complete"
 
     { timings = hasResourceTiming :: upgradeTimings
       locallyAuthored = locallyAuthored }

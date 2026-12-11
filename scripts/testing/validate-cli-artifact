@@ -387,9 +387,8 @@ if [[ -n "$COMPARE_AGAINST" ]]; then
   echo "Output comparison against $(basename "$COMPARE_AGAINST"):"
 
   # Warm both binaries first. A CLI keeps its store next to itself, so the
-  # first invocation of each prints setup chatter ("Setting up Darklang CLI
-  # data directory", "Growing package DB from ops") that has nothing to do
-  # with whether the two builds agree.
+  # first invocation of each prints a setup line ("Setting up ... (first
+  # run)") that has nothing to do with whether the two builds agree.
   run_in_home "$ARTIFACT" "$WORKDIR/cmp-a" version > /dev/null 2>&1 || true
   run_in_home "$COMPARE_AGAINST" "$WORKDIR/cmp-b" version > /dev/null 2>&1 || true
 
