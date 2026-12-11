@@ -145,6 +145,47 @@ Easy to miss:
   Stdlib.Json.serialize(v)               // an enum case is {"Case":[fields]}
   Stdlib.DateTime.format(d, "%Y-%m-%d")  // Result; % directives, not yyyy-MM-dd
 
+These exist too (`Stdlib.` in front; `docs signatures <module>` gives types):
+  Bool: not
+  Bytes: length
+  Char: isAlphanumeric, isDigit, isLetter, isWhitespace
+  Cli.Dir: createRecursive
+  Cli.Env: get
+  Cli.File: appendText, exists, move, readText, withLock, writeAtomic, writeText
+  Cli.Posix: sleep
+  Cli.Stdin: readAll, readLineOrEnd
+  Crypto: sha256
+  DateTime: format, now, subtractMs
+  Dict: fromList, get, keys, merge, set, toList
+  Exec: parallelMap
+  Float64: isNaN, parse, roundTo
+  Http: parseQueryString, response, responseWithJson
+  HttpClient: get
+  HttpClient.Response: text
+  HttpServer: getPath, serve
+  HttpServer.Config: defaults
+  Int16: toInt64
+  Int64: checkedAdd, mod, parse, random, toFloat64
+  Int8: toInt64
+  Json: parse, serialize
+  List: all, any, contains, drop, dropLast, filter, filterMap, findFirst,
+    findFirstIndex, flatten, fold, getAt, head, indexOf, indexedMap, isEmpty,
+    iter, last, length, map, randomElement, range, repeat, reverse, setAt, sort,
+    sortBy, take, unique, zip
+  Net.Port: fromInt64
+  Option: map, withDefault
+  Result: isError, map, mapError, toOption
+  Stdlib: await, max, min, print, printError, printErrorLine, printLine
+  String: contains, dropFirst, dropLast, endsWith, fromChar, fromList, indexOf,
+    isEmpty, join, length, padEnd, padStart, repeat, replaceAll, slice, split,
+    splitOnNewline, startsWith, toList, toLowercase, toUppercase, trim
+  Test: expect, fail, table
+  UInt16: toInt64
+  UInt32: toInt64
+  UInt8: toInt64
+  Utf8: decode
+  Uuid: generate
+
 ## Common slips
 
 - `$"{x}"` shows any value; there is no `Int64.toString`. Inside `{…}` never
