@@ -541,6 +541,59 @@ let readAndSaveEdit(state: AppState, modulePath: String, sourcePath: String): Ap
   readAndSave(state, modulePath, sourcePath, SaveMode.Edit)
 
 
+/// Save <param source> under <param modulePath> as `define` does, without printing, for a caller
+/// that is not the prompt (the Fluid editor's save). The count of names defined, or why not.
+let applySource(branchId: Uuid, modulePath: String, source: String): Result<Int64, String> =
+  match LanguageTools.Parser.Parse.packageToWrittenTypes(source) with
+  | Error(_) -> Error("could not parse the reconstructed source")
+  | Ok(SourceFile(sourceFile)) ->
+    let moduleDecls =
+      sourceFile.declarations |> Stdlib.List.map(LanguageTools.Parser.Parse.toModuleDeclaration)
+
+    let declarations = collectDecls([], moduleDecls)
+    let duplicateNames = duplicateDeclarationNames(declarations)
+    if Stdlib.List.isEmpty(declarations) then
+      Error("no declarations")
+    else if Stdlib.Bool.not(Stdlib.List.isEmpty(duplicateNames)) then
+      Error("duplicate declaration names: " + Stdlib.String.join(duplicateNames, ", "))
+    else
+      match Location.parseRelativeTo(PackageLocation.Module([]), modulePath + ".__module__") with
+      | Error(message) -> Error(message)
+      | Ok(baseLocation) ->
+        let rootModule =
+          LanguageTools.WrittenTypes.ModuleDeclaration.ModuleDeclaration
+            { range = sourceFile.range
+              name = (sourceFile.range, "__module__")
+              declarations = moduleDecls
+              keywordModule = sourceFile.range }
+
+        let ctx =
+          LanguageTools.NameResolver.NRContext
+            { onMissing = LanguageTools.NameResolver.OnMissing.Allow
+              pm = LanguageTools.PackageManager.pm()
+              branchId = branchId
+              owner = baseLocation.owner
+              currentModule = baseLocation.modules }
+
+        let (ops, unresolvedNames) = LanguageTools.Parser.Parse.moduleToPackageOps(ctx, rootModule)
+        if Stdlib.Bool.not(Stdlib.List.isEmpty(unresolvedNames)) then
+          Error($"unresolved names: {Stdlib.display(Stdlib.List.length(unresolvedNames))}")
+        else
+          let updates = Propagate.updatedItems(branchId, ops)
+          match SCM.PackageOps.addAuthored(branchId, ops) with
+          | Error(message) -> Error(message)
+          | Ok(_report) ->
+            let _ = Propagate.repointSaved(branchId, updates, Propagate.FollowerCheck.Check)
+            let _ = landDocEdits(branchId, ops)
+            ops
+            |> Stdlib.List.filter(fun op ->
+              match op with
+              | SetName(_, _, _) -> true
+              | _ -> false)
+            |> Stdlib.List.length
+            |> Result.Ok
+
+
 /// `import` for `LocalExec apply-package-edits`, which lands the dev build's edits to `packages/` on
 /// main in place of a reload. An unresolved name fails it, leaving that to the reload. The dependents
 /// that follow are not type-checked: for a core function that is most of the time, and a reload
