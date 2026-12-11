@@ -592,3 +592,23 @@ test branchSubcommandFlagsGoAnywhere =
         branches(dark),
         [ "feat <- main [merged]" ],
         "feat is merged and doomed is archived") ])
+
+
+/// `diff --source` shows a changed definition the way `show` shows a commit: old lines `-`, new `+`.
+test diffSourceShowsOldAndNewLines =
+  scenario(fun dark ->
+    [ saveNumber(dark, "Tests.App.a", "1")
+      commit(dark, "first a")
+      switch(dark, "feat")
+      saveNumber(dark, "Tests.App.a", "2")
+      says(
+        dark,
+        [ "diff", "feat", "--source" ],
+        "-   1",
+        "the old line, marked -")
+
+      says(
+        dark,
+        [ "diff", "feat", "--source" ],
+        "+   2",
+        "and the new one, marked +") ])
