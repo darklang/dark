@@ -288,7 +288,27 @@ let describeReason(diagnostic: Compiler.Darkc.Diagnostic): String =
   | NeedsTypeArguments(_) -> "it needs type arguments to compile"
   | NotAnEntry -> "it isn't a program's fn"
   | EntryNotFound -> "the compiler couldn't read it"
-  | Other(_) -> diagnostic.message
+  | Other(_) ->
+    match Stdlib.String.splitOnNewline(diagnostic.message) with
+    | [ first, ..._ ] -> clipLine(first)
+    | [] -> diagnostic.message
+
+
+/// <param line>, cut at 200 characters. darkc's errors about code it was sent quote whole fns,
+/// one line each.
+let clipLine(line: String): String =
+  if Stdlib.String.length(line) > 200 then Stdlib.String.first(line, 200) + "…" else line
+
+
+/// The lines of darkc's message after its first, a few of them, clipped.
+let messageRest(diagnostic: Compiler.Darkc.Diagnostic): List<String> =
+  match diagnostic.reason with
+  | Other(_) ->
+    let rest = Stdlib.List.drop(Stdlib.String.splitOnNewline(diagnostic.message), 1)
+    let shown = Stdlib.List.map(Stdlib.List.take(rest, 5), clipLine)
+    let more = Stdlib.List.length(rest) - Stdlib.List.length(shown)
+    if more > 0 then Stdlib.List.append(shown, $"… {Stdlib.display(more)} more lines") else shown
+  | _ -> []
 
 
 /// darkc's `--json` diagnostics on <param stderr> as text, or <param stderr> as it is.
@@ -299,7 +319,11 @@ let renderFailure(name: String, stderr: String): String =
     let lines =
       diagnostics
       |> Stdlib.List.map(fun d ->
-        let first = $"{name} can't be compiled yet: {describeReason(d)}."
+        let first =
+          Stdlib.String.join(
+            [ $"{name} can't be compiled yet: {describeReason(d)}.", ...messageRest(d) ],
+            "\n")
+
         match d.path with
         | [] -> first
         | path -> $"{first}\n  {Stdlib.String.join(path, " -> ")}")
