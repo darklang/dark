@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Every package test the interpreter in Dark can be handed, against the F# test runner's verdict:
+# a wider, slower sibling of the interpreter-parity gate (which runs a fixed few modules).
+#
+#   scripts/testing/interpreter-parity-wide [module...]   default: every module with tests, by
+#                                                        its first three name segments
+#
+# Each module runs on its own, so one that stops the harness costs only itself. Writes
+# rundir/interpreter-parity-wide/report.tsv (module, test, how it differs, what it said) and
+# prints a summary per module. Exits 1 when anything differs.
+. ./scripts/devcontainer/_assert-in-container "$0" "$@"
+set -uo pipefail
+
+HOME=$(realpath -m rundir/interpreter-parity-wide); export HOME; WORK="$HOME/.darklang"
+rm -rf "$HOME"
+mkdir -p "$WORK/logs"
+scripts/testing/_copy-store "$WORK/data.db"
+CLI=${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}
+[[ $CLI = /* ]] || CLI=$PWD/$CLI
+REPORT=$HOME/report.tsv
+: > "$REPORT"
+
+if [[ $# -gt 0 ]]; then
+  MODULES=("$@")
+else
+  mapfile -t MODULES < <(sqlite3 "$WORK/data.db" \
+    "SELECT DISTINCT owner || '.' || modules FROM locations WHERE item_type = 'test' AND live = 1 AND draft = 0" \
+    | awk -F. '{ print $1 "." $2 (NF > 2 ? "." $3 : "") }' | sort -u)
+fi
+
+total=0; same=0; differ=0; stopped=()
+printf '%-45s %6s %6s %6s %6s\n' module tests same diff text
+for m in "${MODULES[@]}"; do
+  log="$WORK/logs/$m.log"
+  timeout 600 "$CLI" run --allow all Darklang.Interpreter.Corpus.main "$m" \
+    </dev/null > "$WORK/corpus.json" 2> "$WORK/logs/$m.corpus.log"
+  timeout 600 "$CLI" run --allow all Darklang.Interpreter.Harness.main < "$WORK/corpus.json" \
+    > "$log" 2>&1
+  n=$(grep -c $'^[0-9]*\t' "$log")
+  s=$(awk -F'\t' '$2 == "same" && $4 != "text"' "$log" | wc -l)
+  d=$(awk -F'\t' '$2 == "diff"' "$log" | wc -l)
+  t=$(awk -F'\t' '$2 == "same" && $4 == "text"' "$log" | wc -l)
+  awk -F'\t' -v m="$m" '$2 == "diff" { print m "\tverdict\t" $3 "\t" $4 }
+                        $2 == "same" && $4 == "text" { print m "\terror text\t" $3 "\t" $5 }' \
+    "$log" >> "$REPORT"
+  if ! grep -q '^done ' "$log"; then
+    stopped+=("$m")
+    printf '%s\tstopped\t-\t%s\n' "$m" "$(tail -1 "$log" | cut -c1-200)" >> "$REPORT"
+  fi
+  printf '%-45s %6s %6s %6s %6s%s\n' "$m" "$n" "$s" "$d" "$t" \
+    "$(grep -q '^done ' "$log" || echo '  (stopped early)')"
+  total=$((total + n)); same=$((same + s)); differ=$((differ + d + t))
+done
+
+echo
+echo "$total tests: $same agree, $differ differ, ${#stopped[@]} module(s) stopped early. Details: $REPORT"
+[[ $differ -eq 0 && ${#stopped[@]} -eq 0 ]]
