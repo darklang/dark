@@ -15,11 +15,11 @@
 # startup; the greeting is separate (it follows commits/changes/relay), so a store with work in it
 # still greets "Welcome back".
 #
-# Usage: _copy-store <dest.db>
+# Usage: _copy-store <dest.db> [<source.db>, default rundir/data.db]
 set -euo pipefail
 
-DEST="${1:?usage: _copy-store <dest.db>}"
-SRC="${DARK_STORE_SRC:-rundir/data.db}"
+DEST="${1:?usage: _copy-store <dest.db> [<source.db>]}"
+SRC="${2:-rundir/data.db}"
 
 if [[ ! -f "$SRC" ]]; then
   echo "_copy-store: no store at $SRC. Build one first: scripts/dev/build" >&2

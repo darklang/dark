@@ -21,7 +21,6 @@
     <ProjectReference Include="../TestUtils/TestUtils.fsproj" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="TestConfig.fs" />
     <Compile Include="TestValues.fs" />
 
     <!-- core stuff /-->

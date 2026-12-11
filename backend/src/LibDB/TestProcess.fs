@@ -393,8 +393,7 @@ let run
                   path "request.bin"
                   path "result.bin" ]
               environment =
-                [ "DARK_MATTER_WRITE_SECRET", None
-                  "HOME", Some dir
+                [ "HOME", Some dir
                   "USERPROFILE", Some dir
                   "XDG_CONFIG_HOME", Some(path "config")
                   "TMPDIR", Some(path "tmp")

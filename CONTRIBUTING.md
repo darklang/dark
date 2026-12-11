@@ -56,10 +56,9 @@ If you've gotten this far, you're now ready to [contribute your first PR](https:
 
 ## Config files
 
-Config files ([config/](config)) define all env vars that you can use in Dark code.
-All config vars start with `DARK_CONFIG`. The store is always `~/.darklang`; in the dev container
-that is the clone's `rundir`. Changing a config variable in `config/dev` requires restaring the
-devcontanier.
+[config/dev](config/dev) sets where the build scripts get packages from
+(`DARK_CONFIG_PACKAGES_SOURCE`). The store is always `~/.darklang`; in the dev container that is
+the clone's `rundir`. Changing `config/dev` requires restarting the devcontainer.
 
 ## Debugging dotnet
 

@@ -3,9 +3,6 @@
 # or rebuild the vscode dev container
 ######################################
 
-# Http
-DARK_CONFIG_TEST_HTTPCLIENT_SERVER_PORT=10030
-
 # Package source: "disk" (reload from .dark files) or "seed" (fetch from R2)
 # Default: disk (set to "seed" to use the seed-based flow)
 DARK_CONFIG_PACKAGES_SOURCE=disk

@@ -7,7 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="FSharp.Core" />
-    <Compile Include="ConfigDsl.fs" />
     <Compile Include="StoreLocation.fs" />
     <Compile Include="Config.fs" />
     <Compile Include="Dirs.fs" />
