@@ -534,6 +534,45 @@ let editRules(
     true
 
 
+/// A Dark call that builds a policy, such as `Stdlib.Grants.httpsGet("api.github.com")`, rather than rule
+/// text, and whether `--yes` came with it.
+let grantCall(args: List<String>): Option<(Bool * String)> =
+  let (yes, rest) = takeYesFlag(args)
+  let text = Stdlib.String.trim(Stdlib.String.join(rest, " "))
+  if Stdlib.String.contains(text, "(") && Stdlib.Result.isError(parseRuleList(rest)) then
+    Some((yes, text))
+  else
+    None
+
+
+/// Run <param call>, show the rules it gives, and save those rules, not the call: a later version
+/// of the fn can't widen what was approved here.
+let allowGrant(state: AppState, call: String, yes: Bool): Bool =
+  // through `all`, so anything but a policy is refused as a typed argument
+  let code = $"Darklang.Stdlib.Grants.all([ {call} ])"
+  match Eval.evaluateValue(state.accountID, state.currentBranchId, code, Eval.Harmful.Halt) with
+  | Error(error) ->
+    Stdlib.printErrorLine(
+      ExecutionError.formatForTerminal(None, state.currentBranchId, "run", error))
+
+    false
+  | Ok(policy) ->
+    Stdlib.printLine("This adds:")
+    Stdlib.printLines(
+      LanguageTools.Permissions.render(policy) |> Stdlib.List.map(fun line -> "  " + line))
+
+    if Stdlib.Bool.not(yes || Stdlib.Cli.UI.Prompt.canAsk()) then
+      Stderr.line(Prompt.refuseWithoutTerminal("Saving", state.commandLine))
+      false
+    else if yes || Stdlib.Cli.UI.Prompt.confirm("Save?") then
+      editInstancePolicy(policy.allow, policy.deny, [])
+      Stdlib.printLine(Stdlib.Cli.UI.Colors.success("✓ policy updated"))
+      true
+    else
+      Stdlib.printLine("Nothing saved.")
+      true
+
+
 /// `set a; deny b; c` replaces the whole policy.
 let replacePolicy(specs: List<String>): Result<LanguageTools.Permissions.Policy, String> =
   let specs = LanguageTools.Permissions.splitRuleSpecs(Stdlib.String.join(specs, " "))
@@ -1233,9 +1272,12 @@ let execute(state: AppState, args: List<String>): AppState =
     printErr($"missing argument; usage: permissions {usage}")
     failed(state)
   | ["allow", ...rule] ->
-    exitWith(
-      state,
-      editRules(rule, (fun rules -> editInstancePolicy(rules, [], [])), "✓ policy updated"))
+    match grantCall(rule) with
+    | Some((yes, call)) -> exitWith(state, allowGrant(state, call, yes))
+    | None ->
+      exitWith(
+        state,
+        editRules(rule, (fun rules -> editInstancePolicy(rules, [], [])), "✓ policy updated"))
   | ["deny", ...rule] ->
     exitWith(
       state,
@@ -1362,6 +1404,8 @@ let help(_state: AppState): String =
     "allow, deny and remove take several rules separated by `;`, quoted for the shell:"
     "  permissions allow 'clock; random; file read /tmp'"
     "If any of them is not a rule, none are saved."
+    "allow also takes a call that builds rules; it shows them and saves the rules:"
+    "  permissions allow 'Stdlib.Grants.both(Stdlib.Grants.httpsGet(\"api.github.com\"), Stdlib.Grants.readFolder(\"/tmp\"))'"
     ""
     "Profiles:"
     "  profile                         list the available presets"

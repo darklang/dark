@@ -1,0 +1,40 @@
+module Darklang.Cli.Tests.Grants
+
+module Grants =
+  test httpsGetIsOneHostOnPort443 =
+    Stdlib.Grants.httpsGet("api.github.com")
+    |> LanguageTools.Permissions.render
+    |> Stdlib.Test.equal([ "http GET 'https://api.github.com:443'" ])
+
+
+  test bothJoinsAndDropsRepeats =
+    Stdlib.Grants.both(
+      Stdlib.Grants.readFolder("/a"),
+      Stdlib.Grants.writeFolder("/a"))
+    |> LanguageTools.Permissions.render
+    |> Stdlib.Test.equal([ "file read '/a'", "file write '/a'" ])
+
+
+  test allOfNothingIsEmpty =
+    Stdlib.Grants.all([])
+    |> Stdlib.Test.equal(LanguageTools.Permissions.empty())
+
+
+  test aCallIsAGrant =
+    Cli.Permissions.Command.grantCall(
+      [ "Stdlib.Grants.readFolder(\"/tmp\")", "--yes" ])
+    |> Stdlib.Test.equal(Some((true, "Stdlib.Grants.readFolder(\"/tmp\")")))
+
+
+  test ruleTextIsNotAGrant =
+    Cli.Permissions.Command.grantCall([ "file", "read", "/tmp" ])
+    |> Stdlib.Test.equal(None)
+
+
+  test defaultsAreWhatANewInstallAllows =
+    (Stdlib.Grants.defaults()).allow
+    |> Stdlib.List.sort
+    |> Stdlib.Test.equal(
+      (Cli.Permissions.Profiles.fromEffects(
+         Cli.Permissions.Profiles.defaultEffects)).allow
+      |> Stdlib.List.sort)
