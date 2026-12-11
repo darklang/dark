@@ -719,7 +719,7 @@ let problemsWithName(branchId: Uuid, name: String): List<Problem> =
 let runExample(branchId: Uuid, code: String): Result<String, String> =
   match Eval.evaluateValue(None, branchId, code, Eval.Harmful.Halt) with
   | Ok(value) -> Ok(Stdlib.inspect(value))
-  | Error(error) -> Error(ExecutionError.formatForTerminal(None, branchId, "run", error))
+  | Error(error) -> Error(ExecutionError.formatForTerminal(None, branchId, [ "run" ], error))
 
 
 let problemsWithExample(

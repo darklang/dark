@@ -437,9 +437,15 @@ let printScriptError(
   | Cancelled -> ()
   | Denied(_) ->
     Stdlib.printErrorLine(
-      ExecutionError.formatForTerminal(state.accountID, state.currentBranchId, "run", e))
+      ExecutionError.formatForTerminal(
+        state.accountID,
+        state.currentBranchId,
+        state.commandLine,
+        e))
   | _ ->
-    let pretty = ExecutionError.formatForTerminal(state.accountID, state.currentBranchId, "run", e)
+    let pretty =
+      ExecutionError.formatForTerminal(state.accountID, state.currentBranchId, state.commandLine, e)
+
     Stdlib.printErrorLine(pretty)
     Stdlib.List.iter(ExecutionError.whereLines(state.currentBranchId, e, entry), fun line ->
       Stdlib.printErrorLine(line))
@@ -507,7 +513,8 @@ let runScriptMeasured(
 
   let newState = handleResult(state, result, entry)
   match result with
-  | Error(Cancelled) | Ok(_) -> ()
+  // a trace says nothing more about a denial than the denial does
+  | Error(Cancelled) | Error(Denied(_)) | Ok(_) -> ()
   | Error(_) ->
     let rerun =
       if scriptPath == "-" then

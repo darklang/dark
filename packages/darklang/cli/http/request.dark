@@ -178,7 +178,7 @@ let execute(state: AppState, args: List<String>): AppState =
               ExecutionError.formatForTerminal(
                 state.accountID,
                 state.currentBranchId,
-                "request",
+                state.commandLine,
                 err)
 
             let lines =

@@ -731,7 +731,9 @@ test processDenialHintsPasteIntoRun = Instance.withInstance(fun i ->
       |> Stdlib.Option.andThen(fun((_, rest)) ->
         Stdlib.String.splitFirst(rest, "dark eval --allow "))
       |> Stdlib.Option.andThen(fun((_, rest)) ->
-        Stdlib.String.splitFirst(rest, " …"))
+        Stdlib.String.splitFirst(
+          rest,
+          " " + Tracing.shellWords([ "Tests.ProcHints.echo(\"a b\")" ])))
 
     match hint with
     | None -> $"no hint after '{label}' in: {denied}"
