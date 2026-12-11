@@ -222,6 +222,33 @@ test stdlibSuggestionFindsTheRealName =
       suggest("Stdlib.String.lines")
       |> Stdlib.Test.equal(Some("Stdlib.String.splitOnNewline"))
 
+      suggest("Stdlib.Cli.File.rename")
+      |> Stdlib.Test.equal(Some("Stdlib.Cli.File.move"))
+
+      suggest("Stdlib.Url.encode")
+      |> Stdlib.Test.equal(Some("Stdlib.Url.percentEncode"))
+
+      suggest("Stdlib.Http.Url.decode")
+      |> Stdlib.Test.equal(Some("Stdlib.Url.percentDecode"))
+
+      suggest("Stdlib.String.splitOnce")
+      |> Stdlib.Test.equal(Some("Stdlib.String.splitFirst"))
+
+      suggest("Stdlib.Json.parseToJson")
+      |> Stdlib.Test.equal(Some("Stdlib.AltJson.parse"))
+
+      suggest("Stdlib.Dict.fromListOverwritingDuplicates")
+      |> Stdlib.Test.equal(Some("Stdlib.Dict.fromList"))
+
+      suggest("Stdlib.DateTime.toIsoString")
+      |> Stdlib.Test.equal(Some("Stdlib.display"))
+
+      suggest("Stdlib.Cli.Process.exit")
+      |> Stdlib.Test.equal(Some("let main(args: List<String>): Int64"))
+
+      suggest("Stdlib.exit")
+      |> Stdlib.Test.equal(Some("let main(args: List<String>): Int64"))
+
       suggest("Stdlib.Nope.zzz") |> Stdlib.Test.equal(None) ])
 
 
