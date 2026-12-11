@@ -103,20 +103,10 @@ test docsCheckReportsIssuesAndSetsExitCode =
 
         Instance.exitedWith(saveCode, 0, "the function override was saved")
         Instance.exitedWith(editCode, 0, "the function override was edited")
-        Instance.says(
-          editOut,
-          "Docs need review: operators references Stdlib.Decimal.power.",
-          "a change to a prose reference still produces a save notice")
-
-        Instance.says(
-          editOut,
-          "For a Decimal power, use Stdlib.Decimal.power, which takes an Int64 exponent.",
-          "the notice shows the linked paragraph")
-
         Instance.doesNotSay(
           editOut,
-          "Both operands must have the same type",
-          "only linked prose")
+          "Docs need review",
+          "a user's save is not about the docs pages, so it says nothing about them")
 
         Instance.exitedWith(stillCleanCode, 0, stillClean)
 
@@ -143,46 +133,73 @@ test docsCheckReportsIssuesAndSetsExitCode =
           "all-pages mode names the affected page and issue count") ]))
 
 
-test docHintsFollowValueSavesAndTypeImports =
-  Instance.withInstance(fun instance ->
-    let run = fun args -> Instance.ran(instance, args)
-    let (createdValue, _) = run([ "val", "Stdlib.Net.Port.httpAlt", "8080" ])
-    let (createdType, _) =
-      run([ "type", "Stdlib.Http.Status", "= { code: Int64 }" ])
+/// What the dev build prints when a save changes an item that prose links: the page, the names,
+/// and each linking paragraph, but no other.
+test reviewNoticeShowsOnlyTheLinkingParagraphs =
+  let branchId = SCM.PackageOps.currentBranch()
+  let changed = fun name ->
+    match Cli.Docs.RenderAndCheckPages.findItemByName(branchId, name) with
+    | Some(item) ->
+      [ (item.location, LanguageTools.ProgramTypes.Hash.Hash(item.itemHash)) ]
+    | None -> []
 
-    let (savedValue, valueOutput) =
-      run([ "val", "Stdlib.Net.Port.httpAlt", "8081" ])
+  let notice = fun name ->
+    Cli.Docs.RenderAndCheckPages.docsNeedingReview(branchId, changed(name))
+    |> Stdlib.String.join("\n")
 
-    let (importedType, typeOutput) =
-      Instance.runWithStdin(
-        instance,
-        [ "import", "-", "/Stdlib.Http" ],
-        "type Status = { code: Int64, label: String }")
+  let power = notice("Stdlib.Decimal.power")
+  let port = notice("Stdlib.Net.Port.httpAlt")
+  let status = notice("Stdlib.Http.Status")
+  Stdlib.Test.all(
+    [ Instance.says(
+        power,
+        "Docs need review: operators references Stdlib.Decimal.power.",
+        "the page and the name")
 
-    Stdlib.Test.all(
-      [ Instance.exitedWith(createdValue, 0, "the initial value saves")
-        Instance.exitedWith(createdType, 0, "the initial type saves")
-        Instance.exitedWith(savedValue, 0, valueOutput)
-        Instance.says(
-          valueOutput,
-          "Stdlib.Net.Port.httpAlt is 8080",
-          "value reference")
+      Instance.says(
+        power,
+        "For a Decimal power, use Stdlib.Decimal.power, which takes an Int64 exponent.",
+        "the linking paragraph")
 
-        Instance.doesNotSay(
-          valueOutput,
-          "A status is a plain number",
-          "unrelated paragraph")
+      Instance.doesNotSay(
+        power,
+        "Both operands must have the same type",
+        "only linked prose")
 
-        Instance.exitedWith(importedType, 0, typeOutput)
-        Instance.says(
-          typeOutput,
-          "A status is a plain number",
-          "type reference")
+      Instance.says(port, "Stdlib.Net.Port.httpAlt is 8080", "value reference")
+      Instance.doesNotSay(
+        port,
+        "A status is a plain number",
+        "unrelated paragraph")
 
-        Instance.doesNotSay(
-          typeOutput,
-          "Stdlib.Net.Port.httpAlt is 8080",
-          "unrelated paragraph") ]))
+      Instance.says(status, "A status is a plain number", "type reference")
+      Instance.doesNotSay(
+        status,
+        "Stdlib.Net.Port.httpAlt is 8080",
+        "unrelated paragraph")
+
+      Stdlib.Test.equal(
+        Cli.Docs.RenderAndCheckPages.docsNeedingReview(branchId, []),
+        []) ])
+
+
+/// An example that prints would write into the middle of the report, and has no value worth
+/// checking, so it is refused without running.
+test examplesThatPrintAreRefused =
+  let branchId = SCM.PackageOps.currentBranch()
+  let code = "Stdlib.printLine(\"x\")"
+  let problems =
+    Cli.Docs.RenderAndCheckPages.problemsWithExample(
+      branchId,
+      code,
+      [ (code, "()") ])
+
+  Stdlib.Test.equal(
+    problems,
+    [ Cli.Docs.RenderAndCheckPages.Problem
+        { severity = Cli.Docs.RenderAndCheckPages.Severity.Broken
+          message =
+            "example `Stdlib.printLine(\"x\")` prints (Stdlib.printLine writes to stdout); examples should not print" } ])
 
 
 /// The cli page is an index built from the registry: its descriptions and aliases, and the
@@ -655,7 +672,7 @@ test examplesTrackOnlyReferencesInCode =
 
 test readingDocsDoesNotRunExamples = Instance.withInstance(fun instance ->
   let text =
-    "# Display only\n\n```dark\nStdlib.printLine(\"ran-\" + \"docs-example\")\n// => ()\n```"
+    "# Display only\n\n```dark\n\"ran-\" + \"docs-example\"\n// => \"x\"\n```"
 
   let setup =
     [ "let branch = Darklang.SCM.PackageOps.currentBranch()"

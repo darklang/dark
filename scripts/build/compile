@@ -254,11 +254,19 @@ def apply_package_edits():
   pretty_print("scripts/run-local-exec apply-package-edits", 42)
   log = os.path.expanduser("~/.darklang/logs/packages.log")
   with open(log, "w") as f:
-    ok = subprocess.run("./scripts/run-local-exec apply-package-edits", shell=True,
-                        stdout=f, stderr=subprocess.STDOUT).returncode == 0
+    run = subprocess.run("./scripts/run-local-exec apply-package-edits", shell=True,
+                         stdout=f, stderr=subprocess.PIPE, text=True)
+    f.write(run.stderr)
+  ok = run.returncode == 0
   with open(log) as f:
     said = [l.rstrip() for l in f if l.startswith("packages: ")]
   print(said[-1] if said else f"packages: full reload: applying the edits failed ({log})")
+  # The save prints "Docs need review" and the paragraphs under it on stderr.
+  review = False
+  for line in run.stderr.splitlines():
+    review = line.startswith("Docs need review: ") or (review and line.startswith(" "))
+    if ok and review:
+      print(line)
   if ok:
     print(f">> Success in {time.time() - start:.2f}s")
   return ok
