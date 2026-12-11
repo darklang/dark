@@ -791,27 +791,6 @@ let fns () : List<BuiltInFn> =
       deprecated = NotDeprecated }
 
 
-    { name = fn "tracesArmResume" 0
-      typeParams = []
-      parameters = [ Param.make "traceID" TString "" ]
-      returnType = TBool
-      description =
-        "Arm a resume of this run: the next `eval` or `run` this instance starts replays its "
-        + "log instead of performing the effects, then goes live. False for an id nobody has."
-      fn =
-        (function
-        | _, _, _, [| DString traceID |] ->
-          match System.Guid.TryParse traceID with
-          | false, _ -> DBool false
-          | true, id ->
-            let armed = LibDB.Traces.Replay.arm id
-            DBool armed
-        | _ -> incorrectArgs ())
-      previewable = Impure
-      callEffects = set [ Effect.TraceWrite ]
-      deprecated = NotDeprecated }
-
-
     { name = fn "tracingLog" 0
       typeParams = [ "a" ]
       parameters =

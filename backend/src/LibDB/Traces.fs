@@ -638,10 +638,9 @@ let viewLog (id : System.Guid) : List<string * byte[] * RT.Dval> =
       None)
 
 
-/// A resume armed for the next run the CLI host starts. `dark traces resume <id>` arms it, then
-/// runs that run's input through the ordinary `eval` or `run` path, and the host's script runner
-/// takes it in place of a fresh tracer (`Builtins.CliHost.Libs.Cli.execute`). One shot: taken by
-/// the next run, whichever it is, so the CLI arms and runs back to back.
+/// A resume: `dark traces resume <id>` runs that run's input through the ordinary `eval` or `run`
+/// path under the run's own id, and the host's script runner loads this in place of a fresh
+/// tracer (`Builtins.CliHost.Libs.Cli.execute`).
 module Replay =
   type T =
     {
@@ -651,23 +650,8 @@ module Replay =
       recordedAt : string
     }
 
-  let mutable private armed : Option<T> = None
-  let private sync = obj ()
-
-  /// Arm a resume of `id`. False when no run has the id.
-  let arm (id : System.Guid) : bool =
-    match get id with
-    | None -> false
-    | Some run ->
-      let log = log run.id
-      let recorded = recordedAt run
-      lock sync (fun () ->
-        armed <- Some { run = run; log = log; recordedAt = recorded })
-      true
-
-  /// The armed resume, if any, disarming it.
-  let take () : Option<T> =
-    lock sync (fun () ->
-      let t = armed
-      armed <- None
-      t)
+  /// A resume of `id`, when a run has that id.
+  let load (id : System.Guid) : Option<T> =
+    get id
+    |> Option.map (fun run ->
+      { run = run; log = log run.id; recordedAt = recordedAt run })

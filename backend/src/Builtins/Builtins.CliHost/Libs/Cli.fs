@@ -1329,8 +1329,8 @@ let executeWith
     let (traceDesc, inputName, inputValue) = ScriptOrEvalInput.toTraceParams input
 
     // A run IS a trace: one durable row, so it can be listed, suspended by Ctrl-C, resumed and
-    // forked (`LibDB.Traces`). A resume armed by `dark traces resume` replays that run's log;
-    // anything else records afresh. Without a recording tracer (recording off) there is no log,
+    // forked (`LibDB.Traces`). A run recorded under the id of one that exists is a resume
+    // (`dark traces resume`): it replays that run's log. Anything else records afresh. Without a recording tracer (recording off) there is no log,
     // so no row either.
     // `priorStatus`: what the row said before a resume set it running, put back if the resume
     // is refused at a step it cannot reproduce.
@@ -1339,7 +1339,7 @@ let executeWith
       | Some t -> t, None, None
       | None ->
 
-        match LibDB.Traces.Replay.take () with
+        match LibDB.Traces.Replay.load (AT.TraceID.toUUID traceID) with
         | Some resume ->
           let e = resume.run
           let recordedAt =
@@ -1553,8 +1553,8 @@ let executeWith
       return result
   }
 
-/// The ordinary path: the tracer is chosen here, from whether a resume is armed and what the
-/// recording level says.
+/// The ordinary path: the tracer is chosen here, from whether the run's id names a run to resume
+/// and what the recording level says.
 let execute
   (parentState : RT.ExecutionState)
   (mod' : Utils.CliScript.PTCliScriptModule)
@@ -2105,7 +2105,7 @@ let fns () : List<BuiltInFn> =
           Param.make
             "traceID"
             (TypeReference.option TUuid)
-            "the id to record this run under; None picks one"
+            "the id to record this run under; None picks one. An existing run's id resumes it"
           Param.make
             "slowNotice"
             (TypeReference.option TString)
@@ -2437,7 +2437,7 @@ let fns () : List<BuiltInFn> =
           Param.make
             "traceID"
             (TypeReference.option TUuid)
-            "the id to record this run under; None picks one"
+            "the id to record this run under; None picks one. An existing run's id resumes it"
           Param.make
             "slowNotice"
             (TypeReference.option TString)

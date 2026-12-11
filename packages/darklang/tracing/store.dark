@@ -80,13 +80,6 @@ let fork(traceID: String, at: Option<Int64>): Result<String, String> =
   Builtin.tracesFork(traceID, at)
 
 
-/// Arm a resume of <param traceID>: the next `eval` or `run` this instance starts replays its
-/// log instead of performing the effects, then goes live. `dark traces resume` arms and then
-/// runs the trace's own input; that is the whole of a resume.
-let armResume(traceID: String): Bool =
-  Builtin.tracesArmResume(traceID)
-
-
 /// Pin a trace so retention never drops it, or unpin it. Returns whether a trace had that id.
 let setPinned(traceID: String, pinned: Bool): Bool =
   Builtin.tracesSetPinned(traceID, pinned)

@@ -832,9 +832,9 @@ is checked again.
   with half of it done and none of it logged. A TUI reading keys takes Ctrl-C
   as input and never gets here. A trace the suspend took out of the foreground
   stores nothing more if it goes on (a test's does; the CLI's has exited).
-- `resume`: `armResume` then the same input through the ordinary `eval` or
-  `run` path; the script runner takes the armed resume in place of a fresh
-  tracer (`Tracing.createReplayTracer`). Every effectful call whose
+- `resume`: the same input through the ordinary `eval` or `run` path, under
+  the trace's own id; the script runner sees a run with that id exists and
+  replays it in place of a fresh tracer (`Tracing.createReplayTracer`). Every effectful call whose
   `(process, ordinal)` the log has is answered from it, and not performed: a
   replayed `printLine` is echoed dimmed, so the person resuming sees where
   the trace had got to without the world seeing it twice. Three kinds of call
@@ -1187,9 +1187,9 @@ rest of this file is what the system does; this section is how to move around in
   process run or process IO goes to the pool so the scheduler thread is free); only the
   HTTP arms are asynchronous, every file and libc call completes on the calling thread.
 - `LibDB/Tracing.fs` (`traceEffects`, `nextEffect`, `replayEffect`,
-  `createReplayTracer`) and `LibDB/Traces.fs` (`Replay.arm`): the effect-only log
-  and the armed replay `dark traces resume` uses; `Builtins.CliHost/Libs/Cli.fs` is where
-  the CLI arms it and runs the input through its own `eval`/`run` paths.
+  `createReplayTracer`) and `LibDB/Traces.fs` (`Replay.load`): the effect-only log
+  and the replay `dark traces resume` uses; `Builtins.CliHost/Libs/Cli.fs` is where
+  the CLI loads it for a run under an existing trace's id.
 - `Builtins.Language/Libs/Exec.fs`: the ps and Exec builtins (`execList`, `execInspect`,
   `execSpawn`, `execAwait`, `execAwaitWithin`, `execSelect`,
   `execStop`), `summaryToDT`/`parkedToDT` (the RT-to-Dark mirror of
