@@ -150,6 +150,19 @@ let private refuseToOpen
   exit 3
 
 
+/// A newer dark has written to the store, so this one may not be able to read it, and upgrading it
+/// would stamp it as this build's. Nothing is backed up or changed.
+let private refuseNewer (why : string) : 'a =
+  let e = System.Console.Error
+  e.WriteLine ""
+  e.WriteLine "dark has not opened your store: a newer dark has used it."
+  e.WriteLine $"  {why}"
+  e.WriteLine ""
+  e.WriteLine
+    "Nothing was changed. Use the newer dark, or get it from https://github.com/darklang/dark/releases"
+  exit 3
+
+
 /// One dark at a time through an upgrade; see `LibDB.UpgradeLock`.
 let upgradeLock (dbPath : string) : System.IDisposable =
   LibDB.UpgradeLock.acquire 100 (refuseToOpen dbPath None) dbPath
@@ -408,6 +421,8 @@ let extract () : Extracted =
         use _upgrading = upgradeLock dbPath
         // Another dark may have done all of this while this one waited for the lock.
         if not (build <> "dev" && storeStamp dbPath = Some build) then
+          LibDB.Releases.newerStore () |> Option.iter refuseNewer
+
           let backup =
             match backupBeforeUpgrade dbPath build with
             | Ok backup -> backup
@@ -429,7 +444,9 @@ let extract () : Extracted =
                   timed "extract.schema" (fun () ->
                     LibDB.Releases.applySchemaTables sql)
                 let (), releases =
-                  timed "extract.releases" (fun () -> LibDB.Releases.runPending ())
+                  timed "extract.releases" (fun () ->
+                    LibDB.Releases.runPending ()
+                    LibDB.Releases.recordFormat ())
                 let (), indexes =
                   timed "extract.indexes" (fun () ->
                     LibDB.Releases.applySchemaIndexes sql)

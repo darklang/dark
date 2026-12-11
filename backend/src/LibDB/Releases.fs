@@ -126,7 +126,8 @@ let resetIfOlderShape (dbPath : string) : Option<string> =
 //
 // APPEND ONLY. A step's name is how a store remembers having run it, so renaming one re-runs it and
 // reordering changes what "already applied" means. Changing what a step does reaches no store that
-// already ran it: a new shape for an existing table is a new step.
+// already ran it: a new shape for an existing table is a new step. Removing one makes every store
+// that ran it look newer than this build (`newerStore`).
 
 type Step = { name : string; run : unit -> unit }
 
@@ -323,3 +324,42 @@ let runPending () : unit =
   // every start, including when every release step has already been recorded. Canonical bytes
   // stay unchanged.
   populateOpKinds ()
+
+
+// ---------------------
+// Newer stores
+// ---------------------
+
+/// Record this build's op format in the store, so an older build can tell a newer one has written
+/// to it. Seeds carry the same table (`Seed.exportFrom`).
+let recordFormat () : unit =
+  Sql.query
+    "CREATE TABLE IF NOT EXISTS store_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+     INSERT OR REPLACE INTO store_meta (key, value) VALUES ('format', @format)"
+  |> Sql.parameters
+    [ "format", Sql.string (string LibSerialization.Binary.BaseFormat.CurrentVersion) ]
+  |> Sql.executeStatement
+
+/// Why this build must not open the store, if a newer build has written to it: ops in a format
+/// this build can't read, or release steps it doesn't know.
+let newerStore () : Option<string> =
+  let ours = LibSerialization.Binary.BaseFormat.CurrentVersion
+  let format =
+    if not (tableExists "store_meta") then
+      None
+    else
+      Sql.query "SELECT value FROM store_meta WHERE key = 'format'"
+      |> Sql.executeRowOption (fun read -> read.string "value")
+      |> Option.bind (fun v ->
+        match System.UInt32.TryParse v with
+        | true, n -> Some n
+        | _ -> None)
+  let known = steps |> List.map _.name |> Set.ofList
+  let unknown = alreadyRun () |> Set.filter (fun n -> not (Set.contains n known))
+  match format with
+  | Some theirs when theirs > ours ->
+    Some $"it holds ops in format {theirs}, and this dark reads up to format {ours}"
+  | _ when not (Set.isEmpty unknown) ->
+    let names = unknown |> Set.toList |> String.concat ", "
+    Some $"it has had release steps this dark doesn't know: {names}"
+  | _ -> None
