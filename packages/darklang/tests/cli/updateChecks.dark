@@ -1,0 +1,66 @@
+module Darklang.Cli.Tests.UpdateChecks
+
+// What `dark update` compares between the dark in use and the one it tries on a copy of the store.
+
+let view(
+  draft: List<String>,
+  branches: List<String>,
+  commits: List<String>)
+  : Cli.Installation.Download.StoreView =
+  Cli.Installation.Download.StoreView
+    { draft = draft, branches = branches, commits = commits }
+
+
+let before(): Cli.Installation.Download.StoreView =
+  view(
+    [ "branch=\"main\" draftOps=1", "name=\"Me.a\" hash=\"h1\"" ],
+    [ "name=\"b\" ops=2" ],
+    [ "hash=\"c1\"" ])
+
+
+test theSameStoreIsKept =
+  Cli.Installation.Download.keeps(before(), before()) |> Stdlib.Test.equal(Ok())
+
+
+test aNewReleaseMayAddCommits =
+  Cli.Installation.Download.keeps(
+    before(),
+    { before() with commits = [ "hash=\"c0\"", "hash=\"c1\"" ] })
+  |> Stdlib.Test.equal(Ok())
+
+
+test aLostCommitIsNamed =
+  Cli.Installation.Download.keeps(before(), { before() with commits = [] })
+  |> Stdlib.Test.equal(
+    Error("it doesn't see a commit (hash=\"c1\") the way this dark does"))
+
+
+test aChangedDraftIsNamed =
+  Cli.Installation.Download.keeps(
+    before(),
+    { before() with
+        draft = [ "branch=\"main\" draftOps=1", "name=\"Me.a\" hash=\"h2\"" ] })
+  |> Stdlib.Test.equal(
+    Error(
+      "it doesn't see the draft (name=\"Me.a\" hash=\"h1\") the way this dark does"))
+
+
+test aLostBranchIsNamed =
+  Cli.Installation.Download.keeps(before(), { before() with branches = [] })
+  |> Stdlib.Test.equal(
+    Error("it doesn't see a branch (name=\"b\" ops=2) the way this dark does"))
+
+
+test fieldsComeFromTheJson =
+  match Stdlib.AltJson.parse(
+          "[{\"hash\":\"c1\",\"message\":\"m\",\"ops\":1}]") with
+  | Ok(json) ->
+    Cli.Installation.Download.rowsOf(json, [ "hash", "ops" ])
+    |> Stdlib.Test.equal([ "hash=\"c1\" ops=1" ])
+  | Error(_) -> Stdlib.Test.fail("didn't parse")
+
+
+test aRuntimeErrorIsQuotedByWhatWentWrong =
+  "internal error: Encountered a Runtime Error:\nFunction 15ac couldn't be found\n\nCall stack (last call at bottom):\n- Package Function Darklang.Cli.executeCliCommand"
+  |> Cli.Installation.Download.errorLine
+  |> Stdlib.Test.equal("Function 15ac couldn't be found")

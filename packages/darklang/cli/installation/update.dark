@@ -9,7 +9,8 @@ let execute(state: AppState, args: List<String>): AppState =
   | Ok(host) ->
     let parsed =
       FlagParser.parse(
-        FlagParser.Spec { flags = [ ("--yes", [ "-y" ]) ], valueFlags = [ ("--to", []) ] },
+        FlagParser.Spec
+          { flags = [ ("--yes", [ "-y" ]), ("--revert", []) ], valueFlags = [ ("--to", []) ] },
         args)
 
     match parsed.errors with
@@ -28,6 +29,16 @@ let execute(state: AppState, args: List<String>): AppState =
           printErr($"This dark isn't the installed one ({target}), so there's nothing to update.")
           Stderr.note("  dark install installs this one; the installed dark updates itself")
           failed(state)
+        else if FlagParser.hasFlag(parsed, "--revert") then
+          match Download.revert(target) with
+          | Ok(_) ->
+            Stdlib.printLine(
+              View.formatSuccess("Went back to the dark from before the last update."))
+
+            state
+          | Error(e) ->
+            printErr(e)
+            failed(state)
         else
           let replace = fun () -> Download.installRelease(host, pinned)
           Stdlib.printErrorLine($"Checking for updates from Darklang CLI {currentVersion}...")
@@ -45,15 +56,19 @@ let complete(_state: AppState, _args: List<String>): List<Completion.CompletionI
 
 
 let help(_state: AppState): String =
-  [ "Usage: update [--to <tag>] [--yes|-y]"
+  [ "Usage: update [--to <tag>] [--revert] [--yes|-y]"
     "Update Darklang CLI to the latest version."
     ""
     "Checks GitHub for the latest release and replaces the installed CLI"
     "(~/.darklang/bin/dark) with it, after checking the download against the"
-    "release's checksums and that the new one runs against a copy of your store."
+    "release's checksums and that the new one runs against a copy of your store"
+    "and still sees its draft, branches and commits. The one it replaces is kept"
+    "as ~/.darklang/bin/dark.previous."
     ""
     "Flags:"
     "  --to <tag>  Install this release instead of the latest (e.g. v0.0.42),"
     "              even an older one. Refused if it can't read your store."
+    "  --revert    Go back to the dark from before the last update, after the"
+    "              same checks. A second --revert undoes the first."
     "  --yes, -y   Accepted for scripts; update never prompts" ]
   |> Stdlib.String.join("\n")
