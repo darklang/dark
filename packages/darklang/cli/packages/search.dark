@@ -146,6 +146,10 @@ let wordSynonyms(word: String): List<String> =
   | "readfile" -> [ "Cli.File.readText" ]
   | "writefile" -> [ "Cli.File.writeText" ]
   | "hex" -> [ "Base16.encode", "Base16.decode" ]
+  | "lines" -> [ "String.splitOnNewline" ]
+  | "stdin" -> [ "Cli.Stdin.readAll", "Cli.Stdin.readLineOrEnd" ]
+  | "overflow" -> [ "Int64.checkedAdd" ]
+  | "urlencode" | "encodeuri" | "encodeuricomponent" | "uriencode" -> [ "Url.percentEncode" ]
   | _ -> []
 
 
