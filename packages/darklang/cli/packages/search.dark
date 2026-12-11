@@ -173,6 +173,11 @@ let conceptNote(query: String): Option<String> =
     || has([ "local" ]) && has([ "time", "date", "zone", "offset" ])
   then
     Some("  (`Stdlib.DateTime` is always UTC; there is no local time zone)")
+  else if has([ "array", "arrays", "vector" ]) then
+    Some(
+      "  (Dark's sequence is `List`: `Stdlib.List.getAt(xs, i)` reads by index, `Stdlib.List.setAt(xs, i, x)` replaces one)")
+  else if has([ "exit" ]) then
+    Some("  (a program's exit code is the Int64 its `main` returns; a script's is its last value)")
   else if has([ "exception", "exceptions", "throw", "panic", "raise" ]) then
     Some(
       "  (Dark has nothing to throw: a function that can fail returns a Result, as `Error(message)`; only a few operations, such as `/` by 0, stop with a runtime error)")
@@ -732,9 +737,9 @@ type FallbackSuggestions =
 
 // What to try when a query found nothing.
 type NothingFound =
-  { // Each word of a several-word query, and how many items it finds alone. Empty
-    // for a one-word query.
-    wordCounts: List<(String * Int64)>
+  { // Each word of a several-word query, how many items it finds alone, and the best of
+    // them. Empty for a one-word query.
+    wordCounts: List<(String * Int64 * List<String>)>
 
     // Each word that finds nothing, and the names it may be a typo of.
     didYouMean: List<(String * List<String>)>
@@ -815,6 +820,26 @@ let bestPartialMatches(
   |> Stdlib.List.map(fun((name, (_, _, words, _))) -> (name, words))
 
 
+// The first two names a search for <param word> alone would list, or the names its synonyms
+// stand for: a query of several things at once (`sha256 hex readFile`) then answers each.
+let bestForWord(
+  word: String,
+  results: LanguageTools.ProgramTypes.Search.SearchResults)
+  : List<String> =
+  match wordSynonyms(word) with
+  | [] ->
+    let ranker = rankerFor(word)
+    Stdlib.List.flatten(
+      [ results.fns |> Stdlib.List.map(fun i -> suggestionWithSortKey(ranker, i))
+        results.types |> Stdlib.List.map(fun i -> suggestionWithSortKey(ranker, i))
+        results.values |> Stdlib.List.map(fun i -> suggestionWithSortKey(ranker, i)) ])
+    |> Stdlib.List.sortBy(fun((key, _)) -> key)
+    |> Stdlib.List.map(Stdlib.Tuple2.second)
+    |> Stdlib.List.unique
+    |> Stdlib.List.take(2)
+  | targets -> targets |> Stdlib.List.map(fun t -> "Darklang.Stdlib." + t)
+
+
 // What to try when <param query> found nothing. Each word of a several-word query
 // on its own, since every word has to match and one may be what ruled everything
 // out; and for a word that finds nothing alone, the names it is a typo of.
@@ -837,9 +862,10 @@ let nothingFound(
 
   let counts =
     if several then
-      perWord |> Stdlib.List.map(fun((w, results)) -> (w, itemCount(results)))
+      perWord
+      |> Stdlib.List.map(fun((w, results)) -> (w, itemCount(results), bestForWord(w, results)))
     else
-      [ (query.text, 0) ]
+      [ (query.text, 0, []) ]
 
   let partial = if several then bestPartialMatches(rankerFor(query.text), perWord, 5) else []
 
@@ -849,12 +875,13 @@ let nothingFound(
       | [] -> []
       | near -> [ (query.text, near) ]
     else
-      match Stdlib.List.filter(counts, fun((_, n)) -> n == 0) with
+      match Stdlib.List.filter(counts, fun((_, n, best)) ->
+              n == 0 && Stdlib.List.isEmpty(best)) with
       | [] -> []
       | missing ->
         let names = namesUnder(branchId, query.currentModule)
         missing
-        |> Stdlib.List.filterMap(fun((w, _)) ->
+        |> Stdlib.List.filterMap(fun((w, _, _)) ->
           match LanguageTools.Suggest.near(w, names, []) with
           | [] -> None
           | near -> Some((w, near)))
@@ -908,10 +935,17 @@ let nothingFoundLines(found: NothingFound): List<String> =
     | counts ->
       let each =
         counts
-        |> Stdlib.List.map(fun((w, n)) -> $"`search {w}` finds {Stdlib.display(n)}")
-        |> Stdlib.String.join(", ")
+        |> Stdlib.List.map(fun((w, n, best)) ->
+          match best with
+          | [] -> $"    {w}: nothing"
+          | names ->
+            let shown = Stdlib.String.join(names, ", ")
+            let more =
+              if n > Stdlib.List.length(names) then $" ({Stdlib.display(n)} in all)" else ""
 
-      [ $"  No item matches every word. One word at a time: {each}" ]
+            $"    {w}: {shown}{more}")
+
+      Stdlib.List.prepend(each, "  No item matches every word. Each word alone:")
 
   let several = Stdlib.Bool.not(Stdlib.List.isEmpty(found.wordCounts))
   let typos =
@@ -1185,9 +1219,14 @@ let jsonOutput(
 
   let wordCountRows =
     found.wordCounts
-    |> Stdlib.List.map(fun((word, n)) ->
+    |> Stdlib.List.map(fun((word, n, best)) ->
       Stdlib.AltJson.Json.Object(
-        [ ("word", Stdlib.AltJson.Json.String(word)), ("count", Stdlib.AltJson.Json.Integer(n)) ]))
+        [ ("word", Stdlib.AltJson.Json.String(word))
+          ("count", Stdlib.AltJson.Json.Integer(n))
+          (
+            "names",
+            Stdlib.AltJson.Json.Array(
+              best |> Stdlib.List.map(fun b -> Stdlib.AltJson.Json.String(b)))) ]))
 
   let didYouMeanRows =
     found.didYouMean

@@ -131,10 +131,35 @@ test dottedMissSuggestsFullNames = Instance.withInstance(fun i ->
   Stdlib.Test.all(
     [ Instance.says(output, "`Stdlib.printErrorLine`", "the real name")
       Instance.doesNotSay(output, "Stdio", "no word-at-a-time typo")
+      Instance.doesNotSay(output, "Each word alone", "no per-word matches") ]))
+
+
+/// A search for several things at once shows the best match for each.
+test severalThingsAtOnce = Instance.withInstance(fun i ->
+  let output =
+    Stdlib.Cli.Tui.Text.stripSgr(
+      Instance.said(i, [ "search", "sha256 hex readFile" ]))
+
+  Stdlib.Test.all(
+    [ Instance.says(
+        output,
+        "sha256: Darklang.Stdlib.Crypto.sha256,",
+        "sha256 alone")
+
+      Instance.says(
+        output,
+        "hex: Darklang.Stdlib.Base16.encode",
+        "hex by its synonym")
+
+      Instance.says(
+        output,
+        "readfile: Darklang.Stdlib.Cli.File.readText",
+        "readFile by its synonym")
+
       Instance.doesNotSay(
         output,
-        "One word at a time",
-        "no per-word counts") ]))
+        "(for `readfile`)",
+        "no typo guess for a word with a synonym") ]))
 
 
 /// Darklang's own tools still show, after the Stdlib matches.
