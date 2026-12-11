@@ -684,11 +684,12 @@ let saveAuthored(
             Stdlib.Cli.UI.Colors.hint($"= {kindWord} {fullPath} is unchanged; nothing was saved"))
 
         if landed && kind == LanguageTools.ProgramTypes.ItemKind.Fn then
-          Stdlib.printLine(
-            "  effects: "
-            + Effects.saveSummary(
+          let summary =
+            Effects.saveSummary(
               previousHash |> Stdlib.Option.map(LanguageTools.ProgramTypes.hashToString),
-              LanguageTools.ProgramTypes.hashToString(committed.boundHash)))
+              LanguageTools.ProgramTypes.hashToString(committed.boundHash))
+
+          if summary == "none" then () else Stdlib.printLine("  effects: " + summary)
 
         deprecationNote
         |> Stdlib.Option.toList
