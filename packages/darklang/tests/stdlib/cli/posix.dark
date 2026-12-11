@@ -45,6 +45,22 @@ test syscallErrnos =
       | Ok(_) -> Stdlib.Test.fail("getcwd into one byte should fail") ])
 
 
+// An argument the kernel's int can't hold gets the kernel's answer to a bad one
+test syscallOutOfRange =
+  Stdlib.Test.all(
+    [ Stdlib.Cli.Posix.close(99999999999) |> Stdlib.Test.equal(Error(9))
+
+      Stdlib.Cli.Posix.read(99999999999, 1) |> Stdlib.Test.equal(Error(9))
+
+      Stdlib.Cli.Posix.read(0, 99999999999) |> Stdlib.Test.equal(Error(22))
+
+      Stdlib.Cli.Posix.kernelKill(99999999999, 0)
+      |> Stdlib.Test.equal(Error(22))
+
+      Stdlib.Cli.Posix.clockGettime(99999999999)
+      |> Stdlib.Test.equal(Error(22)) ])
+
+
 // unlinkat with the remove-directory flag removes a directory
 test unlinkAtRemovesDirectory =
   Stdlib.Cli.Dir.withTemp(fun dir ->

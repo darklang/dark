@@ -82,7 +82,16 @@ let provider
 
 let private bytes (r : Host.Response) = Bytes.newEphemeral (Host.expectBytes r)
 
-let private raises = set [ Effect.Raise ]
+/// The answer to an argument the kernel's `int` cannot hold, as the kernel would give it: EBADF
+/// for a descriptor, EINVAL for anything else. No call reaches the host.
+let kernelRejects (kt : KnownType) (args : Dval[]) : Dval =
+  let badFd =
+    args
+    |> Array.exists (function
+      | DBigInt(KernelFd _) -> false
+      | DBigInt _ -> true
+      | _ -> false)
+  Dval.resultError kt KTInt64 (Dval.dint64 (if badFd then 9L else 22L))
 
 let fns () : List<BuiltInFn> =
   [ { name = fn "runtimeTargetOS" 0
@@ -126,22 +135,19 @@ let fns () : List<BuiltInFn> =
         syscallResult KTBytes vm (HostTypes.PosixOp.StatBuffer path) bytes
       | _ -> incorrectArgs ())
 
-    provider "syscallGetdents" 2 raises (fun _ vm values ->
+    provider "syscallGetdents" 2 Set.empty (fun _ vm values ->
       match values with
-      | [| DBigInt fd; DInt64 count |] ->
-        let op =
-          HostTypes.PosixOp.DirectoryBytes(
-            bigIntToDescriptor fd,
-            int64ToInt32 count
-          )
+      | [| DBigInt(KernelFd fd); DInt64(KernelInt count) |] ->
+        let op = HostTypes.PosixOp.DirectoryBytes(fd, count)
         syscallResult KTBytes vm op bytes
+      | [| DBigInt _; DInt64 _ |] -> kernelRejects KTBytes values
       | _ -> incorrectArgs ())
 
-    provider "syscallGetcwd" 1 raises (fun _ vm values ->
+    provider "syscallGetcwd" 1 Set.empty (fun _ vm values ->
       match values with
-      | [| DInt64 count |] ->
-        let op = HostTypes.PosixOp.GetcwdBytes(int64ToInt32 count)
-        syscallResult KTBytes vm op bytes
+      | [| DInt64(KernelInt count) |] ->
+        syscallResult KTBytes vm (HostTypes.PosixOp.GetcwdBytes count) bytes
+      | [| DInt64 _ |] -> kernelRejects KTBytes values
       | _ -> incorrectArgs ())
 
     provider "syscallChdir" 1 fileReadEffect (fun _ vm values ->
@@ -150,27 +156,19 @@ let fns () : List<BuiltInFn> =
         syscallResult KTUnit vm (HostTypes.PosixOp.Chdir path) unitOk
       | _ -> incorrectArgs ())
 
-    provider
-      "syscallMkdir"
-      2
-      (Set.add Effect.Raise fileWriteEffect)
-      (fun _ vm values ->
-        match values with
-        | [| DString path; DInt64 mode |] ->
-          let op = HostTypes.PosixOp.Mkdir(path, int64ToInt32 mode)
-          syscallResult KTUnit vm op unitOk
-        | _ -> incorrectArgs ())
+    provider "syscallMkdir" 2 fileWriteEffect (fun _ vm values ->
+      match values with
+      | [| DString path; DInt64(KernelInt mode) |] ->
+        syscallResult KTUnit vm (HostTypes.PosixOp.Mkdir(path, mode)) unitOk
+      | [| DString _; DInt64 _ |] -> kernelRejects KTUnit values
+      | _ -> incorrectArgs ())
 
-    provider
-      "syscallUnlinkAt"
-      2
-      (Set.add Effect.Raise fileWriteEffect)
-      (fun _ vm values ->
-        match values with
-        | [| DString path; DInt64 flags |] ->
-          let op = HostTypes.PosixOp.UnlinkAt(path, int64ToInt32 flags)
-          syscallResult KTUnit vm op unitOk
-        | _ -> incorrectArgs ())
+    provider "syscallUnlinkAt" 2 fileWriteEffect (fun _ vm values ->
+      match values with
+      | [| DString path; DInt64(KernelInt flags) |] ->
+        syscallResult KTUnit vm (HostTypes.PosixOp.UnlinkAt(path, flags)) unitOk
+      | [| DString _; DInt64 _ |] -> kernelRejects KTUnit values
+      | _ -> incorrectArgs ())
 
     provider "syscallRename" 2 fileWriteEffect (fun _ vm values ->
       match values with
@@ -179,16 +177,12 @@ let fns () : List<BuiltInFn> =
         syscallResult KTUnit vm op unitOk
       | _ -> incorrectArgs ())
 
-    provider
-      "syscallChmod"
-      2
-      (Set.add Effect.Raise fileWriteEffect)
-      (fun _ vm values ->
-        match values with
-        | [| DString path; DInt64 mode |] ->
-          let op = HostTypes.PosixOp.Chmod(path, int64ToInt32 mode)
-          syscallResult KTUnit vm op unitOk
-        | _ -> incorrectArgs ())
+    provider "syscallChmod" 2 fileWriteEffect (fun _ vm values ->
+      match values with
+      | [| DString path; DInt64(KernelInt mode) |] ->
+        syscallResult KTUnit vm (HostTypes.PosixOp.Chmod(path, mode)) unitOk
+      | [| DString _; DInt64 _ |] -> kernelRejects KTUnit values
+      | _ -> incorrectArgs ())
 
     provider "syscallSymlink" 2 fileWriteEffect (fun _ vm values ->
       match values with
@@ -200,66 +194,66 @@ let fns () : List<BuiltInFn> =
         syscallResult KTUnit vm op unitOk
       | _ -> incorrectArgs ())
 
-    provider
-      "syscallReadlinkAt"
-      2
-      (Set.add Effect.Raise fileReadEffect)
-      (fun _ vm values ->
-        match values with
-        | [| DString path; DInt64 count |] ->
-          let op = HostTypes.PosixOp.ReadlinkBytes(path, int64ToInt32 count)
-          syscallResult KTBytes vm op bytes
-        | _ -> incorrectArgs ())
-
-    provider "syscallKill" 2 (Set.add Effect.Raise nativeEffects) (fun _ vm values ->
+    provider "syscallReadlinkAt" 2 fileReadEffect (fun _ vm values ->
       match values with
-      | [| DInt64 pid; DInt64 signal |] ->
-        let op = HostTypes.PosixOp.Kill(int64ToInt32 pid, int64ToInt32 signal)
-        syscallResult KTUnit vm op unitOk
+      | [| DString path; DInt64(KernelInt count) |] ->
+        syscallResult
+          KTBytes
+          vm
+          (HostTypes.PosixOp.ReadlinkBytes(path, count))
+          bytes
+      | [| DString _; DInt64 _ |] -> kernelRejects KTBytes values
       | _ -> incorrectArgs ())
 
-    provider "syscallRead" 2 raises (fun _ vm values ->
+    provider "syscallKill" 2 nativeEffects (fun _ vm values ->
       match values with
-      | [| DBigInt fd; DInt64 count |] ->
-        let op = HostTypes.PosixOp.FdRead(bigIntToDescriptor fd, int64ToInt32 count)
-        syscallResult KTBytes vm op bytes
+      | [| DInt64(KernelInt pid); DInt64(KernelInt signal) |] ->
+        syscallResult KTUnit vm (HostTypes.PosixOp.Kill(pid, signal)) unitOk
+      | [| DInt64 _; DInt64 _ |] -> kernelRejects KTUnit values
       | _ -> incorrectArgs ())
 
-    provider "syscallLseek" 3 raises (fun _ vm values ->
+    provider "syscallRead" 2 Set.empty (fun _ vm values ->
       match values with
-      | [| DBigInt fd; DInt64 offset; DInt64 whence |] ->
-        let op =
-          HostTypes.PosixOp.FdSeek(
-            bigIntToDescriptor fd,
-            offset,
-            int64ToInt32 whence
-          )
+      | [| DBigInt(KernelFd fd); DInt64(KernelInt count) |] ->
+        syscallResult KTBytes vm (HostTypes.PosixOp.FdRead(fd, count)) bytes
+      | [| DBigInt _; DInt64 _ |] -> kernelRejects KTBytes values
+      | _ -> incorrectArgs ())
+
+    provider "syscallLseek" 3 Set.empty (fun _ vm values ->
+      match values with
+      | [| DBigInt(KernelFd fd); DInt64 offset; DInt64(KernelInt whence) |] ->
+        let op = HostTypes.PosixOp.FdSeek(fd, offset, whence)
         syscallResult KTInt64 vm op (fun response ->
           Dval.dint64 (int64 (Host.expectOffset response)))
+      | [| DBigInt _; DInt64 _; DInt64 _ |] -> kernelRejects KTInt64 values
       | _ -> incorrectArgs ())
 
-    provider "syscallWrite" 2 raises (fun state vm values ->
+    provider "syscallWrite" 2 Set.empty (fun state vm values ->
       match values with
-      | [| DBigInt fd; DBytes ref |] ->
+      | [| DBigInt(KernelFd fd); DBytes ref |] ->
         Bytes.withBytes state ref (fun bytes ->
-          let op = HostTypes.PosixOp.FdWrite(bigIntToDescriptor fd, bytes)
+          let op = HostTypes.PosixOp.FdWrite(fd, bytes)
           syscallResult KTInt64 vm op (fun response ->
             Dval.dint64 (int64 (Host.expectWritten response))))
+      | [| DBigInt _; DBytes _ |] -> kernelRejects KTInt64 values
       | _ -> incorrectArgs ())
 
-    provider "syscallClose" 1 raises (fun _ vm values ->
+    provider "syscallClose" 1 Set.empty (fun _ vm values ->
       match values with
-      | [| DBigInt fd |] ->
-        let op = HostTypes.PosixOp.FdClose(bigIntToDescriptor fd)
-        syscallResult KTUnit vm op unitOk
+      | [| DBigInt(KernelFd fd) |] ->
+        syscallResult KTUnit vm (HostTypes.PosixOp.FdClose fd) unitOk
+      | [| DBigInt _ |] -> kernelRejects KTUnit values
       | _ -> incorrectArgs ())
 
-    provider "syscallOpen" 3 (Set.add Effect.Raise fileEffects) (fun _ vm values ->
+    provider "syscallOpen" 3 fileEffects (fun _ vm values ->
       match values with
-      | [| DString path; DInt64 flags; DInt64 mode |] ->
-        let op = HostTypes.PosixOp.Open(path, int64ToInt32 flags, int64ToInt32 mode)
-        syscallResult KTBigInt vm op (fun response ->
-          Dval.bigInt (Host.expectDescriptor response))
+      | [| DString path; DInt64(KernelInt flags); DInt64(KernelInt mode) |] ->
+        syscallResult
+          KTBigInt
+          vm
+          (HostTypes.PosixOp.Open(path, flags, mode))
+          (fun r -> Dval.bigInt (Host.expectDescriptor r))
+      | [| DString _; DInt64 _; DInt64 _ |] -> kernelRejects KTBigInt values
       | _ -> incorrectArgs ())
 
     provider "syscallGetpid" 1 Set.empty (fun _ _ values ->
@@ -286,12 +280,11 @@ let fns () : List<BuiltInFn> =
       callEffects = set [ Effect.FileRead ]
       deprecated = NotDeprecated }
 
-    provider "syscallFlock" 2 raises (fun _ vm values ->
+    provider "syscallFlock" 2 Set.empty (fun _ vm values ->
       match values with
-      | [| DBigInt fd; DInt64 operation |] ->
-        let op =
-          HostTypes.PosixOp.Flock(bigIntToDescriptor fd, int64ToInt32 operation)
-        syscallResult KTUnit vm op unitOk
+      | [| DBigInt(KernelFd fd); DInt64(KernelInt operation) |] ->
+        syscallResult KTUnit vm (HostTypes.PosixOp.Flock(fd, operation)) unitOk
+      | [| DBigInt _; DInt64 _ |] -> kernelRejects KTUnit values
       | _ -> incorrectArgs ()) ]
 
 
