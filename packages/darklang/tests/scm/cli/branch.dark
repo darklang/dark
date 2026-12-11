@@ -415,7 +415,7 @@ test aBranchWhoseParentIsNotInThisStoreSaysSo = scenario(fun dark ->
       [ "eval"
         "Darklang.SCM.Branch.create(\"orphan13\", Stdlib.Uuid.parse(\"11111111-2222-3333-4444-555555555555\") |> Builtin.unwrap) |> Stdlib.Option.isSome" ])
 
-    says(dark, [ "branches" ], "orphan13 (", "the orphan is listed")
+    says(dark, [ "branches" ], "orphan13  off", "the orphan is listed")
 
     says(
       dark,

@@ -689,7 +689,7 @@ let executePretty(state: AppState, args: List<String>): AppState =
             $"; {Text.plural(heldOps, "op")} ({Text.plural(heldItems, "item")}) still in the draft"
 
         let stamped = Text.plural(committed, "op")
-        printOk($"  commit {Stdlib.String.first(hash, 8)} -- {stamped}{movedNote}{heldNote}.")
+        printOk($"  committed {Stdlib.String.first(hash, 8)}: {stamped}{movedNote}{heldNote}.")
         state
 
 

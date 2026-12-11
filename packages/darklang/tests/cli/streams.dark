@@ -375,7 +375,7 @@ val streamRows: List<(List<String> * UInt8 * Stream * Stream)> =
     (
       [ "commit", "-m", "rows", "-y" ],
       0,
-      Stream.Says("commit "),
+      Stream.Says("committed "),
       Stream.Says("CHANGED"))
 
     ([ "commits", "1", "--json" ], 0, Stream.Says("\"hash\""), Stream.Silent)

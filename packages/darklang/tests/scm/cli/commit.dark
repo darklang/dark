@@ -18,7 +18,7 @@ test aSaveIsADraftUntilItIsCommitted =
       says(
         dark,
         [ "commit", "save a", "-y" ],
-        "commit ",
+        "committed ",
         "commit prints the commit it made")
 
       draftIsEmpty(dark, "the commit took the whole draft")
@@ -262,7 +262,7 @@ test aCommitOnAPipeAsksAndNeedsAMessage = scenario(fun dark ->
     says(
       dark,
       [ "commit", "gated for real", "-y" ],
-      "-- 2 ops",
+      ": 2 ops",
       "with a message and -y it lands")
 
     same(commits(dark), [ "gated for real" ], "as one commit") ])
@@ -292,7 +292,7 @@ test aTypeErrorRefusalNamesTheItemAndAFixUnblocksIt = scenario(fun dark ->
     says(
       dark,
       [ "commit", "taking it", "-y", "--allow-type-errors" ],
-      "-- 4 ops",
+      ": 4 ops",
       "--allow-type-errors takes it")
 
     says(
@@ -341,7 +341,7 @@ test aCommitRefusesAReferenceThatNeverResolvesButNotAForwardOne =
       says(
         dark,
         [ "commit", "unresolved", "--allow-unresolved", "-y" ],
-        "-- 2 ops",
+        ": 2 ops",
         "--allow-unresolved records it as it is")
 
       // the caller is saved first and resolves once the callee is saved, before commit looks

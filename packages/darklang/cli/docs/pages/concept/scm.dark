@@ -47,7 +47,7 @@ $ dark commit "money helpers" -y
   CHANGED (2)
     + fn    Ux.Money.cents  new
     + fn    Ux.Money.total  new
-  commit 5f65092c -- 4 ops.
+  committed 5f65092c: 4 ops.
 ```
 
 Here the functions ran before they were committed. Now edit `cents`:
