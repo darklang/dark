@@ -7,11 +7,15 @@ updates:
       interval: daily
     open-pull-requests-limit: 10
 
+  # The only npm manifests are under later/, which is neither built nor shipped. An ignore-all
+  # entry for them also stops security-update PRs there.
   - package-ecosystem: npm
-    directory: "/"
+    directories:
+      - "/later/**"
     schedule:
-      interval: daily
-    open-pull-requests-limit: 10
+      interval: weekly
+    ignore:
+      - dependency-name: "*"
 
   # backend/Directory.Packages.props and the packages.lock.json files beside each project.
   - package-ecosystem: nuget
