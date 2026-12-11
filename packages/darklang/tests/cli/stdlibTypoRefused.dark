@@ -24,6 +24,21 @@ test aMissingStdlibNameRefusesTheSave = Instance.withInstance(fun i ->
         "and nothing stored") ]))
 
 
+test aMissingStdlibNameWithNoNeighbourPointsAtSearch =
+  Instance.withInstance(fun i ->
+    let (_, out) =
+      Instance.ran(
+        i,
+        [ "fn"
+          "Me.Typo.second"
+          "(xs: List<Int64>): Int64 = Stdlib.List.zzzqqq(xs)" ])
+
+    Instance.says(
+      out,
+      "`dark search zzzqqq` finds fns that do something like it",
+      "points at search"))
+
+
 test aMissingNameOfYourOwnIsStillSaved = Instance.withInstance(fun i ->
   let (_, out) =
     Instance.ran(

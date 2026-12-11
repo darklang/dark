@@ -227,7 +227,7 @@ test scriptArgumentsAndExitCodes = Instance.withInstance(fun i ->
 
       Stdlib.Test.all(
         [ Instance.exitedWith(code, 0, "help before the path succeeds")
-          Instance.says(out, "Usage: run-script", "runner help")
+          Instance.says(out, "Usage: run ", "runner help")
           Instance.doesNotSay(
             out,
             "SHOULD_NOT_RUN",
@@ -240,7 +240,7 @@ test scriptArgumentsAndExitCodes = Instance.withInstance(fun i ->
       Instance.says(own, "usage: contract <n>", "the script's own message")
       Instance.doesNotSay(own, "exited", "no line about the exit code")
       Instance.exitedWith(typoCode, 1, "unknown runner options fail")
-      Instance.says(typo, "Unknown run-script option", "option guidance")
+      Instance.says(typo, "Unknown run option", "option guidance")
       help ]))
 
 
@@ -592,25 +592,15 @@ test lsViewAndHelpAnswer = Instance.withInstance(fun i ->
   let helpLs = Instance.said(i, [ "help", "ls" ])
   Stdlib.Test.all(
     [ Instance.says(lsList, "Functions", "ls: the section")
-
       Instance.says(lsList, "head", "ls: a fn")
-
       Instance.says(view, "head", "view: the fn's name")
-
       Instance.says(view, "Option", "view: Option in the signature")
-
       Instance.says(view, "->", "view: the signature's arrow")
-
       Instance.says(lsOption, "Types", "ls: the types section")
-
       Instance.says(lsOption, "Option", "ls: the Option type")
 
       // the usage line only the real topic prints; for `run` it also shows the alias resolved
-      Instance.says(
-        helpRun,
-        "Usage: run-script",
-        "help run: run-script's usage")
-
+      Instance.says(helpRun, "Usage: run ", "help run: run's usage")
       Instance.says(helpLs, "Usage: ls", "help ls: ls's usage") ]))
 
 

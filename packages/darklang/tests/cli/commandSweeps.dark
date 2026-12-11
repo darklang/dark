@@ -400,7 +400,7 @@ test everyCommandSurvivesABranch = Instance.withInstance(fun i ->
 /// Commands that are safe to run bare but are not given real arguments, with why: each takes
 /// over the screen, never returns, or changes what the other rows stand on.
 val unsafeWithArguments: List<String> =
-  [ "run-script"  // takes a path and executes whatever is at it
+  [ "run"  // takes a path and executes whatever is at it
     "format"  // rewrites the files it is given
     "fn"  // authors; the seed is the only fixture the sweep should make
     "val"  // ditto

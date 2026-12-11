@@ -70,7 +70,8 @@ the target.
 
 ```
 $ dark delete fn Me.Lists.oldMap --yes
-1 live dependent still references this item.
+1 live dependent still references this item:
+  Me.Reports.summary
 Use `deprecate` to give them time to migrate, or pass `--ignore-dependents` /
   `--force`.
 ```
