@@ -367,7 +367,16 @@ let runNullary(
       stats,
       ExecutionError.Entry.Call)
   | _ ->
-    printErr($"{name} takes no arguments")
+    let got = Tracing.shellWords(args)
+    printErr($"{name} takes no arguments, but got {got}")
+    // everything after the name goes to the fn, so dark's own flags belong before it
+    if Stdlib.List.all(args, fun a -> Stdlib.String.startsWith(a, "-")) then
+      Stdlib.printErrorLine(
+        View.formatHint(
+          $"`{Tracing.shellWords(Stdlib.List.flatten([ [ "dark", "run" ], args, [ name ] ]))}`: dark's flags go before the name."))
+    else
+      ()
+
     { state with exitCode = 1 }
 
 

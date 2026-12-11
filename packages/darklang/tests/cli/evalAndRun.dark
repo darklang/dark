@@ -1156,3 +1156,19 @@ test bareNumbersFollowTheirCallee = Instance.withInstance(fun i ->
   Stdlib.Test.all(
     [ prints(i, [ "eval", "Me.Late.caller()" ], "7.0")
       prints(i, [ "eval", "Me.Grow.caller()" ], "7.0") ]))
+
+
+/// A flag after a no-argument fn's name reaches the fn, so the refusal says where dark's flags go.
+test aFlagAfterANullaryFnSaysWhereItGoes = Instance.withInstance(fun i ->
+  let _ = Instance.said(i, [ "fn", "Tests.Nullary.one", "(): Int64 = 1" ])
+  let out = Instance.said(i, [ "run", "Tests.Nullary.one", "--stats" ])
+  Stdlib.Test.all(
+    [ Instance.says(
+        out,
+        "takes no arguments, but got --stats",
+        "it names what it got")
+
+      Instance.says(
+        out,
+        "dark run --stats Tests.Nullary.one",
+        "and the command that works") ]))
