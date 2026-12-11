@@ -436,6 +436,11 @@ let checkModule(branchId: Uuid, modules: List<String>): Report =
   guarded((fun((b, m)) -> Run.checkModule(b, m)), (branchId, modules))
 
 
+/// Type-check just the declarations called <param name> directly in <param modules>.
+let checkNamed(branchId: Uuid, modules: List<String>, name: String): Report =
+  guarded((fun((b, m, n)) -> Run.checkNamed(b, m, n)), (branchId, modules, name))
+
+
 /// Return an Incomplete report if shared work for the batch fails.
 /// Run and Items catch errors for individual declarations separately, preserving
 /// the results of the other declarations.

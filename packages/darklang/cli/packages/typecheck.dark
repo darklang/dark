@@ -138,14 +138,22 @@ let namesAnItem(branchId: Uuid, path: List<String>): Bool =
         && Stdlib.List.isEmpty(found.values)))
 
 
-/// The audit of one fn, type or value, named by <param path>: its module's audit, cut down to it.
+/// The audit of one fn, type or value, named by <param path>, checked on its own.
 let itemReport(branchId: Uuid, path: List<String>): LanguageTools.AtRestTypeChecker.Report =
   let name = Stdlib.String.join(path, ".")
   let named = fun location ->
     let full = fullPath(location)
     full == name || Stdlib.String.endsWith(full, "." + name)
 
-  let report = AtRestCheck.checkModule(branchId, Stdlib.List.dropLast(path))
+  let modules = Stdlib.List.dropLast(path)
+  let last = Stdlib.List.last(path) |> Stdlib.Option.withDefault("")
+  let direct = AtRestCheck.checkNamed(branchId, modules, last)
+  let report =
+    if Stdlib.List.isEmpty(direct.items) then
+      AtRestCheck.checkNamed(branchId, Stdlib.List.prepend(modules, "Darklang"), last)
+    else
+      direct
+
   { report with
       items =
         report.items

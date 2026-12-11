@@ -592,3 +592,15 @@ let checkModule(branchId: Uuid, modules: List<String>): Report =
         searchDepth = ProgramTypes.Search.SearchDepth.AllDescendants
         entityTypes = []
         exactMatch = false })
+
+
+/// Just the declarations called <param name> directly in <param modules>.
+let checkNamed(branchId: Uuid, modules: List<String>, name: String): Report =
+  checkQuery(
+    branchId,
+    ProgramTypes.Search.SearchQuery
+      { currentModule = modules
+        text = name
+        searchDepth = ProgramTypes.Search.SearchDepth.OnlyDirectDescendants
+        entityTypes = []
+        exactMatch = true })
