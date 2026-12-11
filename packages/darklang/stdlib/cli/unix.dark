@@ -8,6 +8,12 @@ let quote(s: String): String =
   Process.shellQuote(s)
 
 
+/// <param content> with <param line> as its last line, so the next edit starts on a line of its own.
+let appendLine(content: String, line: String): String =
+  let separator = if content == "" || String.endsWith(content, "\n") then "" else "\n"
+  content + separator + line + "\n"
+
+
 /// Executes a command in the given directory and redirects output to a file.
 let executeInDirectoryAndRedirectToFile(
   directory: String,

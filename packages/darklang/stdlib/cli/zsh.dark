@@ -26,8 +26,7 @@ let overwriteZshrc(content: String): Result<Unit, String> =
 /// A program cannot change the shell that started it, so after editing .zshrc
 /// the user has to source it themselves.
 let printSourceHint(): Unit =
-  printErrorLine(
-    "Changes have been made to your .zshrc file.\nTo apply them to your current terminal session, run:\n  source ~/.zshrc")
+  printErrorLine("Updated ~/.zshrc. Open a new terminal, or run: source ~/.zshrc")
 
 
 /// Delete an alias from .zshrc
@@ -48,7 +47,7 @@ let addAlias(alias: String, command: String): Result<Unit, String> =
   let aliasDefinition = $"alias {alias}='{command}'"
   readZshrc()
   |> Result.andThen(fun content ->
-    let updatedContent = content + "\n" + aliasDefinition
+    let updatedContent = Unix.appendLine(content, aliasDefinition)
     match overwriteZshrc(updatedContent) with
     | Ok(()) ->
       printSourceHint()
@@ -71,7 +70,7 @@ let addToPath(dir: String): Result<Unit, String> =
     if String.contains(content, exportLine) then
       Ok()
     else
-      let updatedContent = content + "\n" + exportLine
+      let updatedContent = Unix.appendLine(content, exportLine)
       match overwriteZshrc(updatedContent) with
       | Ok(()) ->
         printSourceHint()

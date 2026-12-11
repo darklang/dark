@@ -19,8 +19,7 @@ let readBashrc(): Result<String, String> =
 /// A program cannot change the shell that started it, so after editing .bashrc
 /// the user has to source it themselves.
 let printSourceHint(): Unit =
-  printErrorLine(
-    "Changes have been made to your .bashrc file.\nTo apply them to your current terminal session, run:\n  source ~/.bashrc")
+  printErrorLine("Updated ~/.bashrc. Open a new terminal, or run: source ~/.bashrc")
 
 
 /// Write content to .bashrc file
@@ -48,7 +47,7 @@ let addAlias(alias: String, command: String): Result<Unit, String> =
   let aliasDefinition = $"alias {alias}='{command}'"
   match readBashrc() with
   | Ok(content) ->
-    let updatedContent = content + "\n" + aliasDefinition
+    let updatedContent = Unix.appendLine(content, aliasDefinition)
     match overwriteBashrc(updatedContent) with
     | Ok(()) ->
       printSourceHint()
@@ -72,7 +71,7 @@ let addToPath(dir: String): Result<Unit, String> =
     if String.contains(content, exportLine) then
       Ok()
     else
-      let updatedContent = content + "\n" + exportLine
+      let updatedContent = Unix.appendLine(content, exportLine)
       match overwriteBashrc(updatedContent) with
       | Ok(()) ->
         printSourceHint()

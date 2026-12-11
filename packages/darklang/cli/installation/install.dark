@@ -33,6 +33,7 @@ let execute(state: AppState, args: List<String>): AppState =
           match System.installFromCurrentBinary(host) with
           | Ok(message) ->
             Stdlib.printLine(View.formatSuccess(message))
+            System.addBinToPath(host)
             state
           | Error(e) ->
             printErr(e)
