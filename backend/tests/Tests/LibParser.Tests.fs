@@ -836,6 +836,26 @@ let private callSyntaxTests =
           (hint "Stdlib.Result.Result.Error 1")
           [ "write `Error(1)` rather than `Error 1`" ]
           "qualified too")
+      testCase "a record update names no type" (fun _ ->
+        Expect.equal
+          (hint "St { s with a = 1 }")
+          [ "write `{ s with … }`" ]
+          "drop the type name")
+      testCase "a lambda's tuple parameter keeps its own parentheses" (fun _ ->
+        Expect.equal
+          (hint "Stdlib.List.fold(xs, (0, 0), fun (acc, x), ch -> acc)")
+          [ "write `fun((acc, x), ch) ->`" ]
+          "one diagnostic, no cascade")
+      testCase "a pipe into a comparison says to wrap the pipe" (fun _ ->
+        Expect.equal
+          (hint "if a |> Stdlib.List.length == 2 then 1 else 0")
+          [ "wrap the pipe in parentheses: `(value |> transform) == …`" ]
+          "names the operator")
+      testCase "a `?` that starts a line says to bind or wrap" (fun _ ->
+        Expect.equal
+          (hint "let n =\n  if c then\n    g()\n  else\n    g()\n  ?\nn")
+          [ "bind the value first (`let r = …`, then `r?`), or put the expression in parentheses: `(…)?`" ]
+          "not the no-space hint")
       testCase "a constructor pattern's fields go in parentheses" (fun _ ->
         Expect.equal
           (hint "match x with | Ok v -> v | _ -> 0")

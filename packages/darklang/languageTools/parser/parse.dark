@@ -1,11 +1,11 @@
 module Darklang.LanguageTools.Parser.Parse
 
-/// Parse <param code> and return a syntax tree if available, with (range, message) diagnostics.
+/// Parse <param code> and return a syntax tree if available, with (range, message, hint) diagnostics.
 /// `PackagePartialSave` keeps only declarations that pass syntax and package checks.
 let parse(
   kind: FileKind,
   code: String)
-  : (Option<WrittenTypes.ParsedFile> * List<(Range * String)>) =
+  : (Option<WrittenTypes.ParsedFile> * List<(Range * String * Option<String>)>) =
   Builtin.parse(kind, code)
 
 
@@ -15,15 +15,15 @@ let toWrittenTypes(code: String): Option<WrittenTypes.ParsedFile> =
   parse(FileKind.Script, code) |> Stdlib.Tuple2.first
 
 
-/// The parser's syntax diagnostics for <param code>, as (range, message) pairs. Empty on a clean parse.
-let diagnostics(code: String): List<(Range * String)> =
+/// The parser's syntax diagnostics for <param code>, as (range, message, hint) triples. Empty on a clean parse.
+let diagnostics(code: String): List<(Range * String * Option<String>)> =
   parse(FileKind.Script, code) |> Stdlib.Tuple2.second
 
 
 /// Why a parser entry point refused its source.
 type ParseError =
-  /// The parser's syntax diagnostics, as (range, message) pairs, in source order. Never empty.
-  | Syntax(diagnostics: List<(Range * String)>)
+  /// The parser's syntax diagnostics, as (range, message, hint) triples, in source order. Never empty.
+  | Syntax(diagnostics: List<(Range * String * Option<String>)>)
 
   /// The tokenizer failed outright, so there is no tree and nothing more specific to say.
   | NoTree
@@ -35,8 +35,8 @@ type ParseError =
 module ParseError =
   /// One diagnostic as a line a person can act on. The line and column count from 1, as in
   /// the parser messages and the CLI diagnostics.
-  let diagnosticToString(diagnostic: (Range * String)): String =
-    let (range, message) = diagnostic
+  let diagnosticToString(diagnostic: (Range * String * Option<String>)): String =
+    let (range, message, _) = diagnostic
     $"Parse error at line {Stdlib.display(range.start.row + 1)}, column {Stdlib.display(range.start.column + 1)}: {message}"
 
 
@@ -140,7 +140,9 @@ let parsePTSourceFileWithOps(
 
 
 /// Parse package declarations into written types, or return syntax diagnostics.
-let packageToWrittenTypes(source: String): Result<WrittenTypes.ParsedFile, List<(Range * String)>> =
+let packageToWrittenTypes(
+  source: String)
+  : Result<WrittenTypes.ParsedFile, List<(Range * String * Option<String>)>> =
   match parse(FileKind.Package, source) with
   | Some(parsedFile), [] -> Ok(parsedFile)
   | _, diagnostics -> Error(diagnostics)
@@ -192,7 +194,7 @@ let packageSourceToOps(
   : Result<List<ProgramTypes.PackageOp>, String> =
   match packageToWrittenTypes(source) with
   | Error(diagnostics) ->
-    let messages = Stdlib.List.map(diagnostics, fun((_, message)) -> message)
+    let messages = Stdlib.List.map(diagnostics, fun((_, message, _)) -> message)
     Error(Stdlib.String.join(messages, "; "))
   | Ok(SourceFile(sourceFile)) ->
     let rootModule =

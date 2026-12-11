@@ -1,9 +1,8 @@
 module Darklang.LanguageTools.Parser.Tests.Diagnostics
 
-// The parser's diagnostics as Dark sees them: (range, message) pairs from
-// `Builtin.parse`. Tests that check a diagnostic's code, hint, related span or
-// severity stay in backend/tests/Tests/LibParser.Tests.fs, because only the
-// message crosses into Dark.
+// The parser's diagnostics as Dark sees them: (range, message, hint) triples from
+// `Builtin.parse`. Tests that check a diagnostic's code, related span or severity
+// stay in backend/tests/Tests/LibParser.Tests.fs, because those don't cross into Dark.
 
 let messagesIn(
   kind: LanguageTools.Parser.FileKind,
@@ -11,7 +10,7 @@ let messagesIn(
   : List<String> =
   LanguageTools.Parser.Parse.parse(kind, source)
   |> Stdlib.Tuple2.second
-  |> Stdlib.List.map(fun((_, message)) -> message)
+  |> Stdlib.List.map(fun((_, message, _)) -> message)
 
 
 let messages(source: String): List<String> =
@@ -644,6 +643,38 @@ test messagesSayWhatToWrite =
         "Dict { \"a\" = 1, \"b\" = Point { x = 1 } }",
         [ "a dict entry is `\"key\": value`, with a `:`; `=` is for record fields"
           "a dict entry is `\"key\": value`, with a `:`; `=` is for record fields" ]) ])
+
+
+/// The hints that come with <param source>'s diagnostics.
+let hints(source: String): List<String> =
+  LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.Script, source)
+  |> Stdlib.Tuple2.second
+  |> Stdlib.List.filterMap(fun((_, _, hint)) -> hint)
+
+
+// Mistakes from porting programs: one message each, and a hint with the fix.
+test messagesForCommonSlips =
+  Stdlib.Test.all(
+    [ golden(
+        "St { s with a = 1 }",
+        [ "a record update names no type: drop `St` before the `{`" ])
+
+      golden(
+        "Stdlib.List.fold(xs, (0, 0), fun (acc, x), ch -> acc)",
+        [ "a lambda's parameters all go inside one pair of parentheses" ])
+
+      hints("Stdlib.List.fold(xs, (0, 0), fun (acc, x), ch -> acc)")
+      |> Stdlib.Test.equal([ "write `fun((acc, x), ch) ->`" ])
+
+      golden(
+        "if a |> Stdlib.List.length == 2 then 1 else 0",
+        [ "`|>` binds looser than `==`, so the pipe's last step is the whole `… == …`" ])
+
+      hints("r |> f(g)?")
+      |> Stdlib.Test.equal(
+        [ "wrap the whole pipeline: `(value |> transform)?`" ])
+
+      says("let n =\n  g()\n  ?\nn", "can't start a line") ])
 
 
 // An unknown or retired suffix is one bad literal, named whole.
