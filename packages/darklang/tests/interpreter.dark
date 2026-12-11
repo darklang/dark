@@ -1,0 +1,104 @@
+module Darklang.Interpreter.Tests
+
+let eval(code: String): String =
+  Exprs.dark(code)
+
+
+test literals =
+  Stdlib.Test.all(
+    [ eval("1 + 2") |> Stdlib.Test.equal("3")
+      eval("\"a\" + \"b\"") |> Stdlib.Test.equal("\"ab\"")
+      eval("(1, true, 'c')") |> Stdlib.Test.equal("(1, true, 'c')")
+      eval("[1, 2, 3]") |> Stdlib.Test.equal("[1, 2, 3]")
+      eval("3u8 + 4u8") |> Stdlib.Test.equal("7u8")
+      eval("1.5 * 2.0") |> Stdlib.Test.equal("3.0") ])
+
+
+test letsAndMatch =
+  Stdlib.Test.all(
+    [ eval("let (a, b) = (1, 2)\na + b") |> Stdlib.Test.equal("3")
+
+      eval(
+        "match [1, 2, 3] with\n| [x, ...rest] -> x + Stdlib.List.length(rest)\n| [] -> 0")
+      |> Stdlib.Test.equal("3")
+
+      eval(
+        "match Some(4) with\n| Some(n) when n > 3 -> \"big\"\n| _ -> \"small\"")
+      |> Stdlib.Test.equal("\"big\"") ])
+
+
+test lambdasAndPipes =
+  Stdlib.Test.all(
+    [ eval("let k = 10\n[1, 2] |> Stdlib.List.map(fun x -> x + k)")
+      |> Stdlib.Test.equal("[11, 12]")
+
+      eval("5 |> fun x -> x * 2") |> Stdlib.Test.equal("10") ])
+
+
+test stdlib =
+  Stdlib.Test.all(
+    [ eval("Stdlib.String.split(\"a,b\", \",\")")
+      |> Stdlib.Test.equal("[\"a\", \"b\"]")
+
+      eval("Stdlib.Dict.get(Dict { \"a\": 1 }, \"a\")")
+      |> Stdlib.Test.equal("Some(1)")
+
+      eval("Stdlib.List.getAt([1], 5)") |> Stdlib.Test.equal("None")
+
+      eval("$\"n = {1 + 1}\"") |> Stdlib.Test.equal("\"n = 2\"") ])
+
+
+test errors =
+  Stdlib.Test.all(
+    [ eval("1 / 0")
+      |> Stdlib.String.startsWith("error")
+      |> Stdlib.Test.equal(true)
+
+      eval("if 1 then 2 else 3")
+      |> Stdlib.String.startsWith("error")
+      |> Stdlib.Test.equal(true) ])
+
+
+let float64Samples(): List<Float64> =
+  [ 0.0
+    -0.0
+    1.0
+    -1.5
+    0.1
+    3.141592653589793
+    1e300
+    -2.5e-310
+    5e-324
+    1.7976931348623157e308
+    1.0 / 0.0
+    -1.0 / 0.0 ]
+
+
+test floatBitsMatchTheBuiltins =
+  Stdlib.Test.all(
+    Stdlib.List.map(float64Samples(), fun f ->
+      Interpreter.FloatBits.toBits(Interpreter.FloatBits.float64(), f)
+      |> Stdlib.Test.equal(Stdlib.Float64.toBits(f))))
+
+
+test floatBitsRoundTrip =
+  Stdlib.Test.all(
+    Stdlib.List.map(float64Samples(), fun f ->
+      let bits = Stdlib.Float64.toBits(f)
+      Interpreter.FloatBits.fromBits(Interpreter.FloatBits.float64(), bits)
+      |> Stdlib.Float64.toBits
+      |> Stdlib.Test.equal(bits)))
+
+
+test float32BitsMatchTheBuiltins =
+  Stdlib.Test.all(
+    Stdlib.List.map([ 0.0f32, 1.5f32, -0.1f32, 3.4e38f32, 1e-45f32 ], fun f ->
+      Interpreter.FloatBits.toBits(
+        Interpreter.FloatBits.float32(),
+        Stdlib.Float32.toFloat64(f))
+      |> Stdlib.Test.equal(Stdlib.UInt32.toUInt64(Stdlib.Float32.toBits(f)))))
+
+
+test nanBitsMatch =
+  Interpreter.FloatBits.toBits(Interpreter.FloatBits.float64(), 0.0 / 0.0)
+  |> Stdlib.Test.equal(Stdlib.Float64.toBits(0.0 / 0.0))

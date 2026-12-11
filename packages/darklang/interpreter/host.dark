@@ -1,0 +1,361 @@
+/// The builtins that reach the host: what each asks the gate for, and the call itself.
+/// <fn Eval.callHost> is the only caller of <fn run>, and asks the gate first.
+module Darklang.Interpreter.Host
+
+type Effect = LanguageTools.Permissions.Effect
+
+type R = Result<Dval, Stop>
+
+type Request = LanguageTools.Permissions.Gate.Request
+
+
+/// What a call of one host builtin asks the gate for, from its args.
+type EffectRow =
+  { name: String
+    request: List<Dval> -> Request }
+
+
+let plain(e: Effect): List<Dval> -> Request =
+  (fun _ -> LanguageTools.Permissions.Gate.Request.Plain(e))
+
+
+let envName(args: List<Dval>): Request =
+  match args with
+  | [DString(name)] -> LanguageTools.Permissions.Gate.Request.Env(name)
+  | _ -> LanguageTools.Permissions.Gate.Request.Plain(Effect.EnvRead)
+
+
+let process(args: List<Dval>): Request =
+  match args with
+  | [DString(program), DList(items), _] ->
+    match Builtins.strings(items) with
+    | Some(words) -> LanguageTools.Permissions.Gate.Request.Process(program, words)
+    | None -> LanguageTools.Permissions.Gate.Request.Plain(Effect.Process)
+  | _ -> LanguageTools.Permissions.Gate.Request.Plain(Effect.Process)
+
+
+let file(write: Bool): List<Dval> -> Request =
+  (fun args ->
+     match args with
+     | [DString(path), ...] -> LanguageTools.Permissions.Gate.Request.File(write, path)
+     | _ ->
+       LanguageTools.Permissions.Gate.Request.Plain(
+         if write then Effect.FileWrite else Effect.FileRead))
+
+
+/// `rename` and `symlink` write at their second path.
+let fileSecond(args: List<Dval>): Request =
+  match args with
+  | [_, DString(path)] -> LanguageTools.Permissions.Gate.Request.File(true, path)
+  | _ -> LanguageTools.Permissions.Gate.Request.Plain(Effect.FileWrite)
+
+
+/// An open asks to write when its access mode (the low two flag bits) isn't read-only.
+let opens(args: List<Dval>): Request =
+  match args with
+  | [DString(path), DInt64(flags), _] ->
+    LanguageTools.Permissions.Gate.Request.File(flags % 4 != 0, path)
+  | _ -> LanguageTools.Permissions.Gate.Request.Plain(Effect.FileWrite)
+
+
+let httpRequest(args: List<Dval>): Request =
+  match args with
+  | [DString(method), DString(url), ...] -> LanguageTools.Permissions.Gate.http(method, url)
+  | _ -> LanguageTools.Permissions.Gate.Request.Plain(Effect.Http)
+
+
+/// What each host builtin asks the gate for.
+let rows(): List<EffectRow> =
+  let row = fun(name, request) -> EffectRow { name = name, request = request }
+  [ row("printLine", plain(Effect.Stdout))
+    row("printErrorLine", plain(Effect.Stdout))
+    row("runtimeDelayTicks", plain(Effect.Clock))
+    row("runtimeTargetOS", plain(Effect.Runtime))
+    row("runtimeTargetArchitecture", plain(Effect.Runtime))
+    row("syscallGetpid", plain(Effect.Process))
+    row("syscallClockGettime", plain(Effect.Clock))
+    row("syscallNanosleep", plain(Effect.Clock))
+    row("uuidGenerate", plain(Effect.Random))
+    row("uuidGenerateV7", plain(Effect.Random))
+    row("bigIntRandom", plain(Effect.Random))
+    row("runtimeEnvironmentGet", envName)
+    row("runtimeEnvironmentGetAll", fun _ -> LanguageTools.Permissions.Gate.Request.EnvList)
+    row("runtimeChildStart", process)
+    row("runtimeChildDescriptors", plain(Effect.Process))
+    row("runtimeChildPoll", plain(Effect.Process))
+    row("runtimeChildWait", plain(Effect.Process))
+    row("runtimeChildKill", plain(Effect.Process))
+    row("runtimeChildClose", plain(Effect.Process))
+    row("runtimeChildClosePort", plain(Effect.Process))
+    row("runtimeChildBufferGet", plain(Effect.Process))
+    row("runtimeChildBufferSet", plain(Effect.Process))
+    row("syscallOpen", opens)
+    row("syscallStatAt", file(false))
+    row("syscallChdir", file(false))
+    row("syscallReadlinkAt", file(false))
+    row("runtimeAuthorizeReadPath", file(false))
+    row("runtimeExecutablePath", plain(Effect.FileRead))
+    row("syscallMkdir", file(true))
+    row("syscallUnlinkAt", file(true))
+    row("syscallChmod", file(true))
+    row("syscallUtimensAt", file(true))
+    row("syscallRename", fileSecond)
+    row("syscallSymlink", fileSecond)
+    row("syscallKill", plain(Effect.Native))
+    row("syscallGetentropy", plain(Effect.Random))
+    row("httpClientRequest", httpRequest)
+    row("pmFind", plain(Effect.PackageRead))
+    row("pmLocations", plain(Effect.PackageRead))
+    row("pmGet", plain(Effect.PackageRead))
+    row("cliEvaluateExpression", plain(Effect.Native)) ]
+
+
+let child(ctx: Ctx, name: String, handle: BigInt, args: Args): R =
+  match name with
+  | "runtimeChildDescriptors" ->
+    match Builtin.runtimeChildDescriptors(handle) with
+    | Ok(fds) -> Builtins.okOf(ctx, Dval.DList(Stdlib.List.map(fds, fun fd -> Dval.DBigInt(fd))))
+    | Error(e) -> Builtins.errorOf(ctx, Dval.DInt64(e))
+  | "runtimeChildPoll" ->
+    match Builtin.runtimeChildPoll(handle) with
+    | Ok(code) ->
+      Builtins.okOf(ctx, Builtins.optionOf(ctx, Stdlib.Option.map(code, fun c -> Dval.DInt64(c))))
+    | Error(e) -> Builtins.errorOf(ctx, Dval.DInt64(e))
+  | "runtimeChildWait" ->
+    match Builtin.runtimeChildWait(handle) with
+    | Ok(code) -> Builtins.okOf(ctx, Dval.DInt64(code))
+    | Error(e) -> Builtins.errorOf(ctx, Dval.DInt64(e))
+  | "runtimeChildKill" -> Builtins.unitR(ctx, Builtin.runtimeChildKill(handle))
+  | "runtimeChildClose" -> Builtins.unitR(ctx, Builtin.runtimeChildClose(handle))
+  | "runtimeChildClosePort" ->
+    match args with
+    | A2(_, DInt64(i)) -> Builtins.unitR(ctx, Builtin.runtimeChildClosePort(handle, i))
+    | _ -> Builtins.bad(name, args)
+  | "runtimeChildBufferGet" ->
+    match args with
+    | A2(_, DInt64(i)) ->
+      match Builtin.runtimeChildBufferGet(handle, i) with
+      | Ok(b) -> Builtins.okOf(ctx, Dval.DBytes(b))
+      | Error(e) -> Builtins.errorOf(ctx, Dval.DInt64(e))
+    | _ -> Builtins.bad(name, args)
+  | "runtimeChildBufferSet" ->
+    match args with
+    | A3(_, DInt64(i), DBytes(b)) ->
+      Builtins.unitR(ctx, Builtin.runtimeChildBufferSet(handle, i, b))
+    | _ -> Builtins.bad(name, args)
+  | _ -> Builtins.bad(name, args)
+
+
+let files(ctx: Ctx, name: String, args: Args): R =
+  match name, args with
+  | "syscallOpen", A3(DString(path), DInt64(flags), DInt64(mode)) ->
+    match Builtin.syscallOpen(path, flags, mode) with
+    | Ok(fd) -> Builtins.okOf(ctx, Dval.DBigInt(fd))
+    | Error(e) -> Builtins.errorOf(ctx, Dval.DInt64(e))
+  | "syscallStatAt", A1(DString(path)) -> Builtins.bytesR(ctx, Builtin.syscallStatAt(path))
+  | "syscallChdir", A1(DString(path)) -> Builtins.unitR(ctx, Builtin.syscallChdir(path))
+  | "syscallReadlinkAt", A2(DString(path), DInt64(n)) ->
+    Builtins.bytesR(ctx, Builtin.syscallReadlinkAt(path, n))
+  | "runtimeAuthorizeReadPath", A1(DString(home)) ->
+    Ok(
+      Builtins.optionOf(
+        ctx,
+        Stdlib.Option.map(Builtin.runtimeAuthorizeReadPath(home), fun p -> Dval.DString(p))))
+  | "runtimeExecutablePath", _ -> Ok(Dval.DString(Builtin.runtimeExecutablePath()))
+  | "syscallMkdir", A2(DString(path), DInt64(mode)) ->
+    Builtins.unitR(ctx, Builtin.syscallMkdir(path, mode))
+  | "syscallUnlinkAt", A2(DString(path), DInt64(flags)) ->
+    Builtins.unitR(ctx, Builtin.syscallUnlinkAt(path, flags))
+  | "syscallChmod", A2(DString(path), DInt64(mode)) ->
+    Builtins.unitR(ctx, Builtin.syscallChmod(path, mode))
+  | "syscallUtimensAt", AN([DString(path), DInt64(a), DInt64(an), DInt64(m), DInt64(mn)]) ->
+    Builtins.unitR(ctx, Builtin.syscallUtimensAt(path, a, an, m, mn))
+  | "syscallRename", A2(DString(oldPath), DString(newPath)) ->
+    Builtins.unitR(ctx, Builtin.syscallRename(oldPath, newPath))
+  | "syscallSymlink", A2(DString(target), DString(link)) ->
+    Builtins.unitR(ctx, Builtin.syscallSymlink(target, link))
+  | "syscallGetentropy", A1(DInt64(n)) -> Builtins.bytesR(ctx, Builtin.syscallGetentropy(n))
+  | "syscallKill", A2(DInt64(pid), DInt64(signal)) ->
+    Builtins.unitR(ctx, Builtin.syscallKill(pid, signal))
+  | _ -> Builtins.bad(name, args)
+
+
+let headerDvals(headers: List<(String * String)>): Dval =
+  Dval.DList(
+    Stdlib.List.map(headers, fun((k, v)) -> Dval.DTuple(Dval.DString(k), Dval.DString(v), [])))
+
+
+let enumOf(ctx: Ctx, typeName: String, caseName: String, fields: List<Dval>): Dval =
+  Dval.DEnum(Eval.namedType(ctx, "Darklang.Stdlib.HttpClient." + typeName), caseName, fields)
+
+
+let targetOf(ctx: Ctx, t: Stdlib.HttpClient.NetworkTarget): Dval =
+  match t with
+  | Destination(s) -> enumOf(ctx, "NetworkTarget", "Destination", [ Dval.DString(s) ])
+  | Proxy(s) -> enumOf(ctx, "NetworkTarget", "Proxy", [ Dval.DString(s) ])
+
+
+let requestErrorOf(ctx: Ctx, e: Stdlib.HttpClient.RequestError): Dval =
+  match e with
+  | BadUrl(d) ->
+    let detail =
+      match d with
+      | UnsupportedProtocol -> enumOf(ctx, "BadUrlDetails", "UnsupportedProtocol", [])
+      | InvalidHost -> enumOf(ctx, "BadUrlDetails", "InvalidHost", [])
+      | Loopback -> enumOf(ctx, "BadUrlDetails", "Loopback", [])
+      | PrivateNetwork -> enumOf(ctx, "BadUrlDetails", "PrivateNetwork", [])
+      | InvalidUri -> enumOf(ctx, "BadUrlDetails", "InvalidUri", [])
+      | InvalidRequest -> enumOf(ctx, "BadUrlDetails", "InvalidRequest", [])
+
+    enumOf(ctx, "RequestError", "BadUrl", [ detail ])
+  | Timeout -> enumOf(ctx, "RequestError", "Timeout", [])
+  | BadHeader(d) ->
+    let detail =
+      match d with
+      | EmptyKey -> enumOf(ctx, "BadHeader", "EmptyKey", [])
+      | InvalidContentType -> enumOf(ctx, "BadHeader", "InvalidContentType", [])
+      | InvalidName -> enumOf(ctx, "BadHeader", "InvalidName", [])
+      | InvalidValue -> enumOf(ctx, "BadHeader", "InvalidValue", [])
+
+    enumOf(ctx, "RequestError", "BadHeader", [ detail ])
+  | NetworkError(f) ->
+    let failure =
+      match f with
+      | DnsFailure(t) -> enumOf(ctx, "NetworkFailure", "DnsFailure", [ targetOf(ctx, t) ])
+      | ConnectionFailure(t, detail) ->
+        enumOf(
+          ctx,
+          "NetworkFailure",
+          "ConnectionFailure",
+          [ targetOf(ctx, t)
+            Builtins.optionOf(ctx, Stdlib.Option.map(detail, fun s -> Dval.DString(s))) ])
+      | IoFailure(a, b) ->
+        enumOf(ctx, "NetworkFailure", "IoFailure", [ Dval.DString(a), Dval.DString(b) ])
+
+    enumOf(ctx, "RequestError", "NetworkError", [ failure ])
+  | TlsError(s) -> enumOf(ctx, "RequestError", "TlsError", [ Dval.DString(s) ])
+  | BadMethod -> enumOf(ctx, "RequestError", "BadMethod", [])
+  | TooManyRedirects -> enumOf(ctx, "RequestError", "TooManyRedirects", [])
+  | Decode(s) -> enumOf(ctx, "RequestError", "Decode", [ Dval.DString(s) ])
+  | BadJson(_) -> enumOf(ctx, "RequestError", "Decode", [ Dval.DString("bad JSON") ])
+  // BadOrigin: darkc's HttpClient doesn't have that case yet, so it can't be named here
+  | _ -> enumOf(ctx, "RequestError", "Decode", [ Dval.DString("bad origin") ])
+
+
+let http(ctx: Ctx, args: Args): R =
+  match args with
+  | AN([DString(method), DString(url), DList(headerItems), DBytes(body), timeout, DInt64(redirects), DInt64(retries), DInt64(delayMs), DBool(decompress), DList(originItems)]) ->
+    let headers = Stdlib.List.filterMap(headerItems, fun h ->
+      match h with
+      | DTuple(DString(k), DString(v), []) -> Some((k, v))
+      | _ -> None)
+
+    let originHeaders = Stdlib.List.filterMap(originItems, fun h ->
+      match h with
+      | DTuple(DString(o), DString(k), [DString(v)]) -> Some((o, k, v))
+      | _ -> None)
+
+    let timeoutMs =
+      match timeout with
+      | DEnum(_, "Some", [DInt64(ms)]) -> Some(ms)
+      | _ -> None
+
+    let retry =
+      if retries > 0 then
+        Some(Stdlib.HttpClient.RetryPolicy { attempts = retries + 1, delayMs = delayMs })
+      else
+        None
+
+    let req =
+      Stdlib.HttpClient.Request
+        { method = method
+          url = url
+          headers = headers
+          body = body
+          timeoutMs = timeoutMs
+          redirects = Some(redirects)
+          retry = retry
+          originHeaders = originHeaders
+          decompress = decompress }
+
+    match Stdlib.HttpClient.sendRaw(req) with
+    | Ok(r) ->
+      let fields =
+        Stdlib.Dict.fromList(
+          [ ("statusCode", Dval.DInt64(r.statusCode))
+            ("headers", headerDvals(r.headers))
+            ("body", Dval.DBytes(r.body))
+            ("url", Dval.DString(r.url)) ])
+
+      Builtins.okOf(
+        ctx,
+        Dval.DRecord(Eval.namedType(ctx, "Darklang.Stdlib.HttpClient.Response"), fields))
+    | Error(e) -> Builtins.errorOf(ctx, requestErrorOf(ctx, e))
+  | _ -> Builtins.bad("httpClientRequest", args)
+
+
+/// A builtin only the host running the interpreter has (its store's reads, its parser,
+/// evaluator and terminal): the host's answer, or an error naming the call when it has none.
+let asked(ctx: Ctx, name: String, args: Args): R =
+  let given = Eval.argList(args)
+  match ctx.host(name, given) with
+  | Some(v) -> Ok(v)
+  | None -> Error(Stop.Raise(Answers.missing(name, given)))
+
+
+/// Make the host call <param name>. The gate has allowed it.
+let run(ctx: Ctx, name: String, args: Args): R =
+  match name, args with
+  | "printLine", A1(DString(s)) ->
+    Stdlib.printLine(s)
+    Ok(Dval.DUnit)
+  | "runtimeTargetOS", _ -> Ok(Dval.DString(Builtin.runtimeTargetOS()))
+  | "runtimeTargetArchitecture", _ -> Ok(Dval.DString(Builtin.runtimeTargetArchitecture()))
+  | "syscallGetpid", _ -> Ok(Dval.DInt64(Builtin.syscallGetpid()))
+  | "printErrorLine", A1(DString(s)) ->
+    Stdlib.printErrorLine(s)
+    Ok(Dval.DUnit)
+  | "syscallNanosleep", _ -> Exec.sleep(ctx, args)
+  | "runtimeDelayTicks", A1(DInt64(ticks)) ->
+    if ticks <= 0 then
+      Ok(Dval.DUnit)
+    else
+      Exec.sleep(ctx, Args.A2(Dval.DInt64(ticks / 10000000), Dval.DInt64(ticks % 10000000 * 100)))
+      |> Stdlib.Result.map(fun _ -> Dval.DUnit)
+  | "syscallClockGettime", A1(DInt64(clock)) when Stdlib.Option.isSome(ctx.testClock) ->
+    Exec.testClockReading(ctx, clock)
+  | "syscallClockGettime", A1(DInt64(clock)) ->
+    match Builtin.syscallClockGettime(clock) with
+    | Ok(b) -> Builtins.okOf(ctx, Dval.DBytes(b))
+    | Error(e) -> Builtins.errorOf(ctx, Dval.DInt64(e))
+  | "uuidGenerate", _ -> Ok(Dval.DUuid(Stdlib.Uuid.generate()))
+  | "uuidGenerateV7", _ -> Exec.uuidV7(ctx)
+  | "bigIntRandom", A2(DBigInt(a), DBigInt(b)) -> Ok(Dval.DBigInt(Stdlib.BigInt.random(a, b)))
+  | "runtimeEnvironmentGet", A1(DString(n)) ->
+    Ok(
+      Builtins.optionOf(
+        ctx,
+        Stdlib.Option.map(Builtin.runtimeEnvironmentGet(n), fun v -> Dval.DString(v))))
+  | "runtimeEnvironmentGetAll", _ ->
+    let entries =
+      Builtin.runtimeEnvironmentGetAll()
+      |> Stdlib.Dict.toList
+      |> Stdlib.List.map(fun((k, v)) -> (k, (Dval.DString(k), Dval.DString(v))))
+
+    Ok(Dval.DDict(Stdlib.Dict.fromList(entries)))
+  | "httpClientRequest", _ -> http(ctx, args)
+  | "pmFind", _ -> asked(ctx, name, args)
+  | "pmLocations", _ -> asked(ctx, name, args)
+  | "pmGet", _ -> asked(ctx, name, args)
+  | "cliEvaluateExpression", _ -> asked(ctx, name, args)
+  | "runtimeChildStart", A3(DString(program), DList(items), DBool(inherit)) ->
+    match Builtins.strings(items) with
+    | Some(words) ->
+      match Builtin.runtimeChildStart(program, words, inherit) with
+      | Ok(h) -> Builtins.okOf(ctx, Dval.DBigInt(h))
+      | Error(e) -> Builtins.errorOf(ctx, Dval.DInt64(e))
+    | None -> Builtins.bad(name, args)
+  | _, A1(DBigInt(h)) -> child(ctx, name, h, args)
+  | _, A2(DBigInt(h), _) -> child(ctx, name, h, args)
+  | _, A3(DBigInt(h), _, _) -> child(ctx, name, h, args)
+  | _ -> files(ctx, name, args)

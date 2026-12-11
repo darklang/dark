@@ -1,0 +1,243 @@
+/// Builds a <type Harness.Corpus> from package tests, with the F# interpreter's result for
+/// each. Reads the store, so it runs only where there is one.
+module Darklang.Interpreter.Corpus
+
+type Test = LanguageTools.ProgramTypes.PackageTest.PackageTest
+
+
+let testsIn(modules: List<String>): List<(String * Test)> =
+  let query =
+    LanguageTools.ProgramTypes.Search.SearchQuery
+      { currentModule = modules
+        text = ""
+        searchDepth =
+          LanguageTools.ProgramTypes.Search.SearchDepth.AllDescendants
+        entityTypes = [ LanguageTools.ProgramTypes.Search.EntityType.Test ]
+        exactMatch = false }
+
+  (LanguageTools.PackageManager.Search.search(Load.branchId, query)).tests
+  |> Stdlib.List.map(fun t ->
+    let loc = t.location
+    (
+      Stdlib.String.join([ loc.owner, ...loc.modules, loc.name ], "."),
+      t.entity))
+
+
+/// What the F# test runner says of each test: it passes, or it raises the error it
+/// expects. Every test on the branch passes there (`dark test run` checks that).
+let reference(t: Test): String =
+  match t.expectedError with
+  | Some(_) -> "error"
+  | None -> "pass"
+
+
+/// The corpus for every test under each of <param modules> (`Darklang.Stdlib.List`), as JSON.
+let build(modules: List<String>): String =
+  let tests =
+    modules
+    |> Stdlib.List.map(fun m -> testsIn(Stdlib.String.split(m, ".")))
+    |> Stdlib.List.flatten
+
+  let w = Load.walk(Stdlib.List.map(tests, fun((_, t)) -> t.body))
+  let items = Load.items(w)
+  let cases =
+    tests
+    |> Stdlib.List.map(fun((name, t)) ->
+      Harness.Case
+        { name = name
+          body = t.body
+          expected = reference(t)
+          expectedText =
+            match t.expectedError with
+            | Some(RuntimeError(text)) -> text
+            | None -> "" })
+
+  Stdlib.Json.serialize<Harness.Corpus>(
+    Harness.Corpus { items = items, cases = cases, answers = answers(items, cases) })
+
+
+/// `main <module>...`: <fn build>, printed.
+let main(modules: List<String>): Int64 =
+  Stdlib.printLine(build(modules))
+  0
+
+
+// -- answers to host calls, for a run with no store
+
+/// The fns that can answer a trait method call: by trait, and by method name.
+type ImplFns =
+  { byTrait: Dict<String, List<String>>
+    byMethod: Dict<String, List<String>> }
+
+
+let implFns(items: Items): ImplFns =
+  let add = fun(d, key, node) ->
+    Stdlib.Dict.set(d, key, [ node, ...(Stdlib.Dict.get(d, key) |> Stdlib.Option.withDefault([])) ])
+
+  items.impls
+  |> Stdlib.List.fold(ImplFns { byTrait = Dict {}, byMethod = Dict {} }, fun(acc, im) ->
+    Stdlib.List.fold(im.methods, acc, fun(acc, (m, h)) ->
+      ImplFns
+        { byTrait = add(acc.byTrait, im.trait_, "fn " + h)
+          byMethod = add(acc.byMethod, m, "fn " + h) }))
+
+
+/// What each item calls: `fn <hash>`, `value <hash>` or `builtin <name>`, a trait method
+/// standing for each impl's fn that could answer it.
+let calls(impls: ImplFns, refs: List<Load.Ref>): List<String> =
+  refs
+  |> Stdlib.List.map(fun r ->
+    match r with
+    | RFn(h) -> [ "fn " + h ]
+    | RValue(h) -> [ "value " + h ]
+    | RBuiltin(name) -> [ "builtin " + name ]
+    | RTrait(t) -> Stdlib.Dict.get(impls.byTrait, t) |> Stdlib.Option.withDefault([])
+    | RMethod(m) -> Stdlib.Dict.get(impls.byMethod, m) |> Stdlib.Option.withDefault([])
+    | RType(_) -> [])
+  |> Stdlib.List.flatten
+
+
+/// The builtins only `dark` has (<fn Darklang.Interpreter.Host.asked>).
+let hostBuiltins(): List<String> =
+  [ "pmFind"
+    "pmLocations"
+    "pmGet"
+    "parse"
+    "cliEvaluateExpression"
+    "cliTerminalSize"
+    "value:parserKeywords" ]
+
+
+/// Every fn and value that can reach a builtin only the host has, by what it calls.
+let reachingHost(items: Items, impls: ImplFns): Dict<String, Bool> =
+  let edges =
+    Stdlib.List.concat(
+      Stdlib.List.map(items.fns, fun f -> ("fn " + Load.hashOf(f.hash), f.body)),
+      Stdlib.List.map(items.values, fun v -> ("value " + Load.hashOf(v.hash), v.body)))
+    |> Stdlib.List.map(fun((node, body)) ->
+      Stdlib.List.map(calls(impls, Load.refs([], body)), fun callee -> (callee, node)))
+    |> Stdlib.List.flatten
+
+  let callers =
+    Stdlib.List.fold(edges, Dict {}, fun(d, (callee, caller)) ->
+      Stdlib.Dict.set(
+        d,
+        callee,
+        [ caller, ...(Stdlib.Dict.get(d, callee) |> Stdlib.Option.withDefault([])) ]))
+
+  reach(callers, Stdlib.List.map(hostBuiltins(), fun b -> "builtin " + b), Dict {})
+
+
+let reach(callers: Dict<String, List<String>>, todo: List<String>, seen: Dict<String, Bool>): Dict<String, Bool> =
+  match todo with
+  | [] -> seen
+  | [node, ...rest] ->
+    if Stdlib.Dict.containsKey(seen, node) then
+      reach(callers, rest, seen)
+    else
+      let more = Stdlib.Dict.get(callers, node) |> Stdlib.Option.withDefault([])
+      reach(callers, Stdlib.List.concat(more, rest), Stdlib.Dict.set(seen, node, true))
+
+
+/// The answer to the host call <param key> (<fn Darklang.Interpreter.Answers.key>), asked here.
+let fetch(key: String): Option<String> =
+  match Stdlib.String.split(key, " ") with
+  | [name, ...rest] ->
+    match Wire.decode(Stdlib.String.join(rest, " ")) with
+    | Ok(DList(args)) -> Live.answer(name, args) |> Stdlib.Option.andThen(fun v -> Wire.encode(v))
+    | _ -> None
+  | [] -> None
+
+
+/// `dark`'s answers to the host calls the items' values and the <param cases> make: the values once, and each case that can make one runs here, on the answers so far,
+/// until it asks for none it lacks.
+let answers(items: Items, cases: List<Harness.Case>): List<(String * String)> =
+  let impls = implFns(items)
+  let reaching = reachingHost(items, impls)
+  let asking =
+    cases
+    |> Stdlib.List.filter(fun c ->
+      calls(impls, Load.refs([], c.body)) |> Stdlib.List.any(fun n -> Stdlib.Dict.containsKey(reaching, n)))
+
+  let (ctx, known) = prepared(items, Dict {}, 100)
+  asking
+  |> Stdlib.List.fold(known, fun(known, c) -> record(ctx, c.body, known, 100))
+  |> Stdlib.Dict.toList
+
+
+/// <param items> prepared on <param known>, with the answers their values ask for added.
+let prepared(items: Items, known: Dict<String, String>, tries: Int64): (Ctx * Dict<String, String>) =
+  let ctx =
+    Eval.prepareWith(
+      items,
+      LanguageTools.Permissions.Gate.allowAll(),
+      Answers.from(Stdlib.Dict.toList(known)))
+
+  let lacking =
+    ctx.valueErrors |> Stdlib.Dict.values |> Stdlib.List.filterMap(fun e -> Answers.missed(e))
+
+  match lacking with
+  | [key, ...] when tries > 0 ->
+    match fetch(key) with
+    | Some(a) -> prepared(items, Stdlib.Dict.set(known, key, a), tries - 1)
+    | None -> (ctx, known)
+  | _ -> (ctx, known)
+
+
+/// <param known> with the answers <param body> asks for, one run per answer it lacks.
+let record(ctx: Ctx, body: Expr, known: Dict<String, String>, tries: Int64): Dict<String, String> =
+  let run =
+    { ctx with
+        testClock = Exec.startTestClock()
+        testCounter = Some(Builtin.runtimeTestCounter(0))
+        host = Answers.from(Stdlib.Dict.toList(known)) }
+
+  let lacking =
+    match Eval.run(run, body) with
+    | Error(Raise(e)) -> Answers.missed(e)
+    | _ -> None
+
+  match lacking with
+  | Some(key) when tries > 0 ->
+    match fetch(key) with
+    | Some(a) -> record(ctx, body, Stdlib.Dict.set(known, key, a), tries - 1)
+    | None -> known
+  | _ -> known
+
+
+/// How often each builtin is named by the items the tests under <param modules> reach.
+let builtinCensus(modules: List<String>): List<(String * Int64)> =
+  let tests =
+    modules
+    |> Stdlib.List.map(fun m -> testsIn(Stdlib.String.split(m, ".")))
+    |> Stdlib.List.flatten
+
+  let w = Load.walk(Stdlib.List.map(tests, fun((_, t)) -> t.body))
+  w.builtins
+  |> Stdlib.Dict.toList
+  |> Stdlib.List.sortBy(fun((_, n)) -> 0 - n)
+
+
+/// A call of the package fn at <param location> (`Darklang.Interpreter.Tests.Bench.run`) on <param args>.
+let callOf(
+  location: String,
+  args: List<LanguageTools.ProgramTypes.Expr>)
+  : Option<LanguageTools.ProgramTypes.Expr> =
+  LanguageTools.PackageManager.Function.find(
+    Load.branchId,
+    LanguageTools.ProgramTypes.parsePackageLocation(location))
+  |> Stdlib.Option.map(fun h ->
+    let name =
+      LanguageTools.ProgramTypes.NameResolution
+        { originalName = Stdlib.String.split(location, ".")
+          resolved =
+            Ok(
+              LanguageTools.ProgramTypes.ResolvedName
+                { name = LanguageTools.ProgramTypes.FQFnName.FQFnName.Package(h)
+                  location = None }) }
+
+    LanguageTools.ProgramTypes.Expr.EApply(
+      0,
+      LanguageTools.ProgramTypes.Expr.EFnName(0, name, [], []),
+      [],
+      args))

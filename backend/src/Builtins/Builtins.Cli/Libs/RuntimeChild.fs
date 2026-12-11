@@ -150,4 +150,98 @@ let fns () =
       callEffects = Set.empty
       deprecated = NotDeprecated } ]
 
-let builtins () = Builtin.make [] (fns ())
+/// Copies of the program, each running one function: compiled code (darkc) forks, which the
+/// .NET host can't, so these answer ENOSYS (38) here and callers fall back.
+let private copyOnly name parameters result kt : BuiltInFn =
+  { name = fn name 0
+    typeParams = []
+    parameters = parameters
+    returnType = TypeReference.result result TInt64
+    description =
+      "One operation on forked copies of this program; ENOSYS in the interpreter"
+    fn = (fun _ -> Dval.resultError kt KTInt64 (Dval.dint64 38L))
+    previewable = Impure
+    callEffects = set [ Effect.Concurrency ]
+    deprecated = NotDeprecated }
+
+let private copyFns () : List<BuiltInFn> =
+  let token = Param.make "token" TInt64 "A copy, as runtimeForkStart named it"
+  let waitMs =
+    Param.make "waitMs" TInt64 "How long to wait; -1 for as long as it takes"
+  let optionOf kt =
+    KTCustomType(Dval.optionType (), [ LibExecution.ValueType.known kt ])
+  [ copyOnly
+      "runtimeForkStart"
+      [ Param.makeWithArgs "f" (TFn(NEList.singleton TUnit, TString)) "" [] ]
+      TInt64
+      KTInt64
+    copyOnly
+      "runtimeForkResult"
+      [ token; waitMs ]
+      (TypeReference.option TString)
+      (optionOf KTString)
+    copyOnly
+      "runtimeForkReady"
+      [ Param.make "tokens" (TList TInt64) "Copies"; waitMs ]
+      (TypeReference.option TInt64)
+      (optionOf KTInt64)
+    copyOnly
+      "runtimeForkList"
+      [ Param.make "unit" TUnit "" ]
+      (TList(TTuple(TInt64, TBool, [])))
+      (KTList(
+        LibExecution.ValueType.known (
+          KTTuple(
+            LibExecution.ValueType.known KTInt64,
+            LibExecution.ValueType.known KTBool,
+            []
+          )
+        )
+      ))
+    { name = fn "runtimeVirtualClock" 0
+      typeParams = []
+      parameters = [ Param.make "advanceNs" TInt64 "How far to move it; 0 to read" ]
+      returnType = TInt64
+      description =
+        "A clock for tests that moves only by what sleeps on it: how far it has moved, in ns, for this run's tests"
+      fn =
+        (fun struct (state, _, _, values) ->
+          match values with
+          | [| DInt64 advance |] ->
+            Dval.dint64 (
+              System.Threading.Interlocked.Add(
+                &state.test.testClockMovedNs,
+                max 0L advance
+              )
+            )
+          | _ -> incorrectArgs ())
+      previewable = Impure
+      callEffects = set [ Effect.Clock ]
+      deprecated = NotDeprecated }
+    { name = fn "runtimeTestCounter" 0
+      typeParams = []
+      parameters = [ Param.make "add" TInt64 "How much to add; 0 to read" ]
+      returnType = TInt64
+      description =
+        "This run's test counter, the one Stdlib.Test.incrementCounter counts on in a package test, after adding <param add>; readable outside one too"
+      fn =
+        (fun struct (state, _, _, values) ->
+          match values with
+          | [| DInt64 add |] ->
+            let added =
+              System.Threading.Interlocked.Add(
+                &state.test.sideEffectCount,
+                int (max 0L add)
+              )
+            Dval.dint64 (int64 added)
+          | _ -> incorrectArgs ())
+      previewable = Impure
+      callEffects = Set.empty
+      deprecated = NotDeprecated }
+    copyOnly
+      "runtimeForkStop"
+      [ token; Param.make "hard" TBool "SIGKILL rather than SIGTERM" ]
+      TUnit
+      KTUnit ]
+
+let builtins () = Builtin.make [] (fns () @ copyFns ())

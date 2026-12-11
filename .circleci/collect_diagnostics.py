@@ -61,6 +61,8 @@ CHECK_DATABASES = {
   "gate-shipped-tree-typechecks": homes("shipped-tree-typechecks"),
   "gate-prompts-unattended": homes("prompts-unattended-test"),
   "gate-dark-format": homes("dark-format"),
+  "gate-dark-parser-parity": homes("dark-parser-parity"),
+  "gate-interpreter-parity": homes("interpreter-parity"),
 }
 
 

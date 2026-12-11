@@ -6534,6 +6534,8 @@ and TestContext =
     /// Package tests receive a fresh context. Observation builtins use atomic
     /// access so explicitly spawned children may safely share their test's count.
     mutable sideEffectCount : int
+    /// How far sleeps have moved the test clock an interpreter keeps for the run, in ns.
+    mutable testClockMovedNs : int64
     /// Set for a package test running inside the runner's own process. An `Impure` builtin
     /// call stops it before the call is made, and the test runs again in a worker.
     inRunner : bool

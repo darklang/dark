@@ -1,0 +1,114 @@
+/// <type Darklang.Interpreter.Ctx>'s `host` where there is a store: each call made for real,
+/// its answer turned into an interpreter value. Reads the store, so it runs only under `dark`.
+module Darklang.Interpreter.Live
+
+let kindOf(v: Dval): Option<LanguageTools.ProgramTypes.ItemKind> =
+  match v with
+  | DEnum(_, "Fn", []) -> Some(LanguageTools.ProgramTypes.ItemKind.Fn)
+  | DEnum(_, "Type", []) -> Some(LanguageTools.ProgramTypes.ItemKind.Type)
+  | DEnum(_, "Value", []) -> Some(LanguageTools.ProgramTypes.ItemKind.Value)
+  | DEnum(_, "Trait", []) -> Some(LanguageTools.ProgramTypes.ItemKind.Trait)
+  | DEnum(_, "TraitImpl", []) -> Some(LanguageTools.ProgramTypes.ItemKind.TraitImpl)
+  | DEnum(_, "Test", []) -> Some(LanguageTools.ProgramTypes.ItemKind.Test)
+  | _ -> None
+
+
+let hashOf(v: Dval): Option<LanguageTools.ProgramTypes.Hash> =
+  match v with
+  | DEnum(_, "Hash", [DString(h)]) -> Some(LanguageTools.ProgramTypes.Hash.Hash(h))
+  | _ -> None
+
+
+let locationOf(v: Dval): Option<LanguageTools.ProgramTypes.PackageLocation> =
+  match v with
+  | DRecord(_, fields) ->
+    let field = fun name -> Stdlib.Dict.get(fields, name)
+    match (field("owner"), field("modules"), field("name")) with
+    | (Some(DString(owner)), Some(DList(modules)), Some(DString(name))) ->
+      Builtins.strings(modules)
+      |> Stdlib.Option.map(fun ms ->
+        LanguageTools.ProgramTypes.PackageLocation { owner = owner, modules = ms, name = name })
+    | _ -> None
+  | _ -> None
+
+
+let fileKindOf(v: Dval): Option<LanguageTools.Parser.FileKind> =
+  match v with
+  | DEnum(_, "Script", []) -> Some(LanguageTools.Parser.FileKind.Script)
+  | DEnum(_, "Package", []) -> Some(LanguageTools.Parser.FileKind.Package)
+  | DEnum(_, "PackagePartialSave", []) -> Some(LanguageTools.Parser.FileKind.PackagePartialSave)
+  | _ -> None
+
+
+/// `Some(x)` or `None` as an Option of what <param inner> reads; None when it isn't one.
+let optionOf(v: Dval, inner: Dval -> Option<'a>): Option<Option<'a>> =
+  match v with
+  | DEnum(_, "None", []) -> Some(None)
+  | DEnum(_, "Some", [x]) -> inner(x) |> Stdlib.Option.map(fun y -> Some(y))
+  | _ -> None
+
+
+/// A policy granting nothing, the one an evaluation's grants are read as here.
+let noGrants(v: Dval): Option<LanguageTools.Permissions.Policy> =
+  match v with
+  | DRecord(_, fields) ->
+    match (Stdlib.Dict.get(fields, "allow"), Stdlib.Dict.get(fields, "deny")) with
+    | (Some(DList([])), Some(DList([]))) ->
+      Some(LanguageTools.Permissions.Policy { allow = [], deny = [] })
+    | _ -> None
+  | _ -> None
+
+
+/// <param v> as an interpreter value.
+let value(v: 'a): Dval =
+  Convert.fromRT(LanguageTools.RuntimeTypes.reflect(v))
+
+
+/// The item of <param kind> at <param hash>, as an interpreter value.
+let get(kind: LanguageTools.ProgramTypes.ItemKind, hash: LanguageTools.ProgramTypes.Hash): Dval =
+  match kind with
+  | Fn -> value(LanguageTools.PackageManager.Function.get(hash))
+  | Type -> value(LanguageTools.PackageManager.Type.get(hash))
+  | Value -> value(LanguageTools.PackageManager.Value.get(hash))
+  | Trait -> value(LanguageTools.PackageManager.Trait.get(hash))
+  | TraitImpl -> value(LanguageTools.PackageManager.TraitImpl.get(hash))
+  | Test -> value(LanguageTools.PackageManager.Test.get(hash))
+
+
+/// The call of <param name> on <param args>, made here.
+let answer(name: String, args: List<Dval>): Option<Dval> =
+  match (name, args) with
+  | ("pmFind", [DUuid(branch), kind, location]) ->
+    match (kindOf(kind), locationOf(location)) with
+    | (Some(k), Some(l)) -> Some(value(LanguageTools.PackageManager.findItem(branch, k, l)))
+    | _ -> None
+  | ("pmLocations", [DUuid(branch), kind, hash]) ->
+    match (kindOf(kind), hashOf(hash)) with
+    | (Some(k), Some(h)) -> Some(value(LanguageTools.PackageManager.itemLocations(branch, k, h)))
+    | _ -> None
+  | ("pmGet", [kind, hash]) ->
+    match (kindOf(kind), hashOf(hash)) with
+    | (Some(k), Some(h)) -> Some(get(k, h))
+    | _ -> None
+  | ("cliEvaluateExpression",
+     [ account, DUuid(branch), DString(expr), DBool(harmful), grants, trace, notice ]) ->
+    let uuid = fun x ->
+      match x with
+      | DUuid(u) -> Some(u)
+      | _ -> None
+
+    let text = fun x ->
+      match x with
+      | DString(t) -> Some(t)
+      | _ -> None
+
+    match (optionOf(account, uuid), noGrants(grants), optionOf(trace, uuid), optionOf(notice, text)) with
+    | (Some(a), Some(g), Some(t), Some(n)) ->
+      Some(value(Builtin.cliEvaluateExpression(a, branch, expr, harmful, g, t, n)))
+    | _ -> None
+  | ("value:parserKeywords", []) -> Some(value(LanguageTools.Parser.keywords))
+  | ("cliTerminalSize", [DUnit]) -> Some(value(Builtin.cliTerminalSize()))
+  | ("parse", [kind, DString(code)]) ->
+    fileKindOf(kind)
+    |> Stdlib.Option.map(fun k -> value(LanguageTools.Parser.Parse.parse(k, code)))
+  | _ -> None

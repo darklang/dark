@@ -1,0 +1,43 @@
+/// Dict keys. A dict is keyed by text made from each key, in an order that agrees with
+/// how the F# interpreter sorts a dict's keys for the common key types.
+module Darklang.Interpreter.Keys
+
+let int64Key(n: Int64): String =
+  if n < 0 then
+    "0" + Stdlib.String.padStart($"{n + 9223372036854775807 + 1}", '0', 19)
+  else
+    "1" + Stdlib.String.padStart($"{n}", '0', 19)
+
+
+let decimalKey(unscaled: BigInt, scale: Int64): String =
+  if scale > 0 && unscaled % 10z == 0z then
+    decimalKey(unscaled / 10z, scale - 1)
+  else
+    $"{unscaled}e{scale}"
+
+
+let keyOf(v: Dval): String =
+  match v with
+  | DString(s) -> s
+  | DChar(c) -> c
+  | DBool(b) -> if b then "true" else "false"
+  | DInt64(n) -> int64Key(n)
+  | DInt8(n) -> int64Key(Stdlib.Int8.toInt64(n))
+  | DInt16(n) -> int64Key(Stdlib.Int16.toInt64(n))
+  | DInt32(n) -> int64Key(Stdlib.Int32.toInt64(n))
+  | DUInt8(n) -> int64Key(Stdlib.UInt8.toInt64(n))
+  | DUInt16(n) -> int64Key(Stdlib.UInt16.toInt64(n))
+  | DUInt32(n) -> int64Key(Stdlib.UInt32.toInt64(n))
+  // 1.0dec and 1.00dec are one key
+  | DDecimal(d) ->
+    let (unscaled, scale) = Stdlib.Decimal.toParts(d)
+    decimalKey(unscaled, scale)
+  // -0.0 and 0.0 are one key
+  | DFloat64(f) ->
+    if f == 0.0 then
+      Print.repr(Dict {}, Dval.DFloat64(0.0))
+    else
+      Print.repr(Dict {}, v)
+  // `(` ends a list and `)` comes before each item, so a list sorts before its extensions
+  | DList(items) -> Stdlib.List.fold(items, "", fun(acc, x) -> acc + ")" + keyOf(x)) + "("
+  | _ -> Print.repr(Dict {}, v)

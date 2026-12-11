@@ -1,0 +1,262 @@
+/// IEEE 754 bits of floats, in Dark: scaling by powers of two is exact, so a float is taken
+/// apart into sign, exponent and mantissa and put back without rounding.
+module Darklang.Interpreter.FloatBits
+
+/// 52 mantissa and 11 exponent bits for Float64, 23 and 8 for Float32.
+type Format =
+  { mantBits: Int64
+    expBits: Int64 }
+
+
+let float64(): Format =
+  Format { mantBits = 52, expBits = 11 }
+
+
+let float32(): Format =
+  Format { mantBits = 23, expBits = 8 }
+
+
+let u(n: Int64): UInt64 =
+  Stdlib.Int64.toUInt64(n) |> Stdlib.Option.withDefault(0u64)
+
+
+let i(n: UInt64): Int64 =
+  Stdlib.UInt64.toInt64(n) |> Stdlib.Option.withDefault(0)
+
+
+let pow2(n: Int64, acc: Float64): Float64 =
+  if n <= 0 then acc else pow2(n - 1, acc * 2.0)
+
+
+let bias(fmt: Format): Int64 =
+  (1 << fmt.expBits - 1) - 1
+
+
+let maxExp(fmt: Format): Int64 =
+  (1 << fmt.expBits) - 1
+
+
+/// <param a> (at least 1) scaled into [1, 2), and the exponent that took.
+let normalizeUp(a: Float64, e: Int64): (Float64 * Int64) =
+  if a >= 2.0 then normalizeUp(a / 2.0, e + 1) else (a, e)
+
+
+/// <param a> (below 1) scaled up towards [1, 2), stopping at the smallest normal exponent.
+let normalizeDown(a: Float64, e: Int64, minE: Int64): (Float64 * Int64) =
+  if a < 1.0 && e > minE then normalizeDown(a * 2.0, e - 1, minE) else (a, e)
+
+
+let place(fmt: Format, sign: Int64, e: Int64, m: Int64): UInt64 =
+  u(sign) << u(fmt.mantBits + fmt.expBits) | u(e) << u(fmt.mantBits) | u(m)
+
+
+let toBits(fmt: Format, f: Float64): UInt64 =
+  if f != f then
+    // .NET's NaN, which the F# builtins write
+    if fmt.mantBits == 52 then 18444492273895866368u64 else 4290772992u64
+  else
+    let negative = f < 0.0 || f == 0.0 && 1.0 / f < 0.0
+    let sign = if negative then 1 else 0
+    let a = if f < 0.0 then 0.0 - f else f
+    if a == 0.0 then
+      place(fmt, sign, 0, 0)
+    else if a * 2.0 == a then
+      place(fmt, sign, maxExp(fmt), 0)
+    else
+      let (up, e1) = normalizeUp(a, 0)
+      let (m, e) = normalizeDown(up, e1, 1 - bias(fmt))
+      if m < 1.0 then
+        // subnormal: the value is m * 2^(1 - bias)
+        place(fmt, sign, 0, Stdlib.Float64.truncate(m * pow2(fmt.mantBits, 1.0)))
+      else
+        place(
+          fmt,
+          sign,
+          e + bias(fmt),
+          Stdlib.Float64.truncate((m - 1.0) * pow2(fmt.mantBits, 1.0)))
+
+
+let scale(x: Float64, e: Int64): Float64 =
+  if e > 0 then
+    scale(x * 2.0, e - 1)
+  else if e < 0 then
+    scale(x / 2.0, e + 1)
+  else
+    x
+
+
+let fromBits(fmt: Format, bits: UInt64): Float64 =
+  let sign = i(bits >> u(fmt.mantBits + fmt.expBits) & 1u64)
+  let e = i(bits >> u(fmt.mantBits) & u(maxExp(fmt)))
+  let m = i(bits & u((1 << fmt.mantBits) - 1))
+  let mant = Stdlib.Int64.toFloat64(m) / pow2(fmt.mantBits, 1.0)
+  let magnitude =
+    if e == maxExp(fmt) then
+      if m == 0 then 1.0 / 0.0 else 0.0 / 0.0
+    else if e == 0 then
+      scale(mant, 1 - bias(fmt))
+    else
+      scale(1.0 + mant, e - bias(fmt))
+
+  if sign == 1 then magnitude * -1.0 else magnitude
+
+
+/// A finite, nonzero <param a> as (m, e), whole m below 2^53, with |a| == m * 2^e.
+let parts(a: Float64): (Int64 * Int64) =
+  let x = if a < 0.0 then 0.0 - a else a
+  let (up, e1) = normalizeUp(x, 0)
+  let (m, e) = normalizeDown(up, e1, -1022)
+  (Stdlib.Float64.truncate(m * pow2(52, 1.0)), e - 52)
+
+
+let pow2Big(n: Int64): BigInt =
+  if n <= 0 then
+    1z
+  else
+    let half = pow2Big(n / 2)
+    if n % 2 == 0 then half * half else half * half * 2z
+
+
+let bitLength(n: BigInt, acc: Int64): Int64 =
+  if n >= 9007199254740992z then
+    bitLength(n / 9007199254740992z, acc + 53)
+  else if n == 0z then
+    acc
+  else
+    bitLength(n / 2z, acc + 1)
+
+
+let signed(negative: Bool, n: BigInt): BigInt = if negative then 0z - n else n
+
+/// {{x * y + z}} rounded once, worked out exactly in BigInt.
+let fusedMultiplyAdd(x: Float64, y: Float64, z: Float64): Float64 =
+  if
+    x - x != 0.0
+    || y - y != 0.0
+    || z - z != 0.0
+    || x == 0.0
+    || y == 0.0
+    || z == 0.0
+  then
+    x * y + z
+  else
+    let (mx, ex) = parts(x)
+    let (my, ey) = parts(y)
+    let (mz, ez) = parts(z)
+    let product =
+      signed((x < 0.0) != (y < 0.0), Stdlib.BigInt.fromInt64(mx) * Stdlib.BigInt.fromInt64(my))
+    let pe = ex + ey
+    let e0 = if pe < ez then pe else ez
+    let n =
+      product * pow2Big(pe - e0) + signed(z < 0.0, Stdlib.BigInt.fromInt64(mz)) * pow2Big(ez - e0)
+
+    nearest(n, e0)
+
+
+/// The Float64 nearest {{n * 2^e0}}, ties to even.
+let nearest(n: BigInt, e0: Int64): Float64 =
+  if n == 0z then
+    0.0
+  else
+    let a = if n < 0z then 0z - n else n
+    let shift = bitLength(a, 0) - 53
+    let shift = if e0 + shift < -1074 then -1074 - e0 else shift
+    let q =
+      if shift > 0 then
+        let p = pow2Big(shift)
+        let q = a / p
+        let r = a - q * p
+        let half = p / 2z
+        if r > half || (r == half && q % 2z == 1z) then q + 1z else q
+      else
+        a
+
+    let shift = if shift > 0 then shift else 0
+    let magnitude =
+      scale(Stdlib.Int64.toFloat64(Stdlib.BigInt.toInt64(q) |> Stdlib.Option.withDefault(0)), e0 + shift)
+
+    if n < 0z then 0.0 - magnitude else magnitude
+
+
+/// Bits after the point in the fixed-point numbers below: far past Float64's 53, so their
+/// error doesn't reach the rounding.
+let precision(): Int64 = 200
+
+
+/// {{atanh(t)}} for a fixed-point <param t> well inside (-1, 1).
+let atanhFixed(t: BigInt): BigInt =
+  let one = pow2Big(precision())
+  atanhTerms(t, t * t / one, t, 1, one)
+
+
+let atanhTerms(term: BigInt, t2: BigInt, sum: BigInt, k: Int64, one: BigInt): BigInt =
+  let term = term * t2 / one
+  if term == 0z then
+    sum
+  else
+    atanhTerms(term, t2, sum + term / Stdlib.BigInt.fromInt64(2 * k + 1), k + 1, one)
+
+
+let ln2Fixed(): BigInt =
+  2z * atanhFixed(pow2Big(precision()) / 3z)
+
+
+/// {{ln(x)}} in fixed point, for a finite <param x> above 0.
+let lnFixed(x: Float64): BigInt =
+  let (m, e) = parts(x)
+  let mb = Stdlib.BigInt.fromInt64(m)
+  let b = bitLength(mb, 0)
+  // x = f * 2^k with f in [1, 2), and ln(f) = 2 atanh((f - 1) / (f + 1))
+  let one = pow2Big(precision())
+  let f = mb * pow2Big(precision() - b + 1)
+  let k = e + b - 1
+  Stdlib.BigInt.fromInt64(k) * ln2Fixed() + 2z * atanhFixed((f - one) * one / (f + one))
+
+
+let log(x: Float64): Float64 =
+  if x != x || x < 0.0 then
+    Stdlib.Float64.nan
+  else if x == 0.0 then
+    Stdlib.Float64.negativeInfinity
+  else if x - x != 0.0 then
+    x
+  else
+    nearest(lnFixed(x), 0 - precision())
+
+
+let log10(x: Float64): Float64 =
+  if x != x || x < 0.0 then
+    Stdlib.Float64.nan
+  else if x == 0.0 then
+    Stdlib.Float64.negativeInfinity
+  else if x - x != 0.0 then
+    x
+  else
+    nearest(lnFixed(x) * pow2Big(precision()) / lnFixed(10.0), 0 - precision())
+
+
+let exp(x: Float64): Float64 =
+  if x != x then
+    x
+  else if x > 710.0 then
+    Stdlib.Float64.infinity
+  else if x < -746.0 then
+    0.0
+  else if x == 0.0 then
+    1.0
+  else
+    // x = k ln 2 + r with |r| about ln 2 / 2 at most, and exp(x) = exp(r) * 2^k
+    let (m, e) = parts(x)
+    let one = pow2Big(precision())
+    let shift = precision() + e
+    let whole = Stdlib.BigInt.fromInt64(m)
+    let fixed = if shift >= 0 then whole * pow2Big(shift) else whole / pow2Big(0 - shift)
+    let fixed = if x < 0.0 then 0z - fixed else fixed
+    let k = Stdlib.Float64.round(x / 0.6931471805599453)
+    let r = fixed - Stdlib.BigInt.fromInt64(k) * ln2Fixed()
+    nearest(expTerms(one, r, one, 1, one), k - precision())
+
+
+let expTerms(term: BigInt, r: BigInt, sum: BigInt, n: Int64, one: BigInt): BigInt =
+  let term = term * r / one / Stdlib.BigInt.fromInt64(n)
+  if term == 0z then sum else expTerms(term, r, sum + term, n + 1, one)

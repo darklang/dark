@@ -1,0 +1,601 @@
+/// A Dark interpreter written in Dark. It walks ProgramTypes directly, the same items
+/// darkc compiles, so the F# interpreter and darkc can both run it. It reads nothing from
+/// the store: the items it may call come in as data (<type Items>).
+module Darklang.Interpreter
+
+type Expr = LanguageTools.ProgramTypes.Expr
+
+type LetPattern = LanguageTools.ProgramTypes.LetPattern
+
+type MatchPattern = LanguageTools.ProgramTypes.MatchPattern
+
+type PackageFn = LanguageTools.ProgramTypes.PackageFn.PackageFn
+
+type PackageType = LanguageTools.ProgramTypes.PackageType.PackageType
+
+type PackageValue = LanguageTools.ProgramTypes.PackageValue.PackageValue
+
+type TypeRef = LanguageTools.ProgramTypes.TypeReference
+
+
+/// One impl of a trait, for calls nobody chose an impl for: the type it is for and the
+/// fn behind each method.
+type Impl =
+  { trait_: String
+    self: SelfType
+    methods: List<(String * String)> }
+
+
+/// What an impl is for, as far as picking it by a value goes.
+type SelfType =
+  | Any
+
+  /// a builtin type by name: `Int64`, `String`, ...
+  | Named(String)
+
+  | ListOf
+
+  | DictOf
+
+  | TupleOf(Int64)
+
+  | FnOf
+
+  | Custom(String)
+
+
+/// What a call worked out for one of the callee's bounds: the impl (fn id) of
+/// `trait_.method_` for the callee's type param `param`.
+type BoundImpl =
+  { param: String
+    trait_: String
+    method_: String
+    fn: Int64 }
+
+
+/// What a call records for one of its callee's bounds: the impl, or which of the caller's own
+/// type params it comes from.
+type Bound =
+  | Fixed(BoundImpl)
+  | FromParam(param: String, trait_: String, method_: String, outer: String)
+
+
+/// What a package fn's body runs in: its args (`EArg`), itself (`ESelf`) and the impls
+/// its caller chose for its bounds.
+type Frame =
+  { /// the fn's id; -1 outside any fn
+    fn: Int64
+
+    args: Args
+
+    boundImpls: List<BoundImpl>
+
+    /// the fn's type params, bound to what the call gave
+    types: Dict<String, TypeRef> }
+
+
+/// A fn's args, held apart up to three so a call builds no list for them.
+type Args =
+  | A0
+
+  | A1(Dval)
+
+  | A2(Dval, Dval)
+
+  | A3(Dval, Dval, Dval)
+
+  | AN(List<Dval>)
+
+  /// what <fn Eval.evalArgs> gives when an arg stopped: that arg's `DStop`
+  | AStop(Dval)
+
+
+/// The args of a call as <type Args> holds them, before they are evaluated.
+type CodeArgs =
+  | C0
+  | C1(Code)
+  | C2(Code, Code)
+  | C3(Code, Code, Code)
+  | CN(List<Code>)
+
+
+/// The locals in scope, the latest first. A chain rather than a `Dict`: a lookup mostly finds
+/// its name among the first few, and a binding is one allocation.
+type Env =
+  | EnvEnd
+  | EnvBind(name: String, value: Dval, rest: Env)
+
+
+type Lambda =
+  { pats: List<LetPattern>
+
+    body: Code
+
+    env: Env
+
+    frame: Frame
+
+    /// `let f = fun ...`: the name the body calls itself by
+    selfName: Option<String>
+
+    /// <param pats> when they are one or two plain variables, which most lambdas are
+    vars: LambdaVars
+
+    /// passed for a fn-typed parameter: that fn's hash and the type its result must fit
+    returns: Option<(String * (Int64 * String) * ResultCheck)> }
+
+
+type LambdaVars =
+  | LV1(String)
+  | LV2(String, String)
+  | LVOther
+
+
+type Callee =
+  | Package(Int64)
+
+  | Builtin(Int64)
+
+  /// a trait method nobody chose an impl for; picked by the first argument's type
+  | TraitMethod(trait_: String, method_: String)
+
+
+type NamedFn =
+  { callee: Callee
+    boundImpls: List<BoundImpl>
+    argsSoFar: List<Dval>
+    /// given where the fn was named: `f<Int64>`
+    typeArgs: List<TypeRef> }
+
+
+/// How a trait method call finds its impl at run time.
+type TraitChoice =
+  /// from the impls the caller gave for this type param
+  | FromTypeParam(String)
+
+  /// by the first argument's type
+  | ByValue
+
+
+type Seg =
+  | Text(String)
+  | Part(Code)
+
+
+type Case =
+  { pat: MatchPattern
+    guard: Option<Code>
+    rhs: Code }
+
+
+/// A fn body as the evaluator runs it, made once from ProgramTypes by <fn Lower.expr>: names
+/// resolved to ids, aliases followed, pipes taken apart, literals built.
+type Code =
+  | Const(Dval)
+
+  | Local(String)
+
+  | Arg(Int64)
+
+  | MakeString(List<Seg>)
+
+  | MakeList(List<Code>)
+
+  | MakeDict(List<(Code * Code)>)
+
+  | MakeTuple(Code, Code, List<Code>)
+
+  | MakeRecord(typeName: String, fields: List<(String * Code)>)
+
+  | MakeEnum(typeName: String, caseName: String, fields: List<Code>)
+
+  | MakeLambda(List<LetPattern>, Code)
+
+  | Let(LetPattern, Code, Code)
+
+  /// `let f(x) = ...`: a lambda bound to a name, which it may call itself by
+  | LetFn(name: String, recursive: Bool, pats: List<LetPattern>, body: Code, rest: Code)
+
+  | Field(Code, String)
+
+  | Update(Code, List<(String * Code)>)
+
+  | Value(Int64)
+
+  | Unwrap(Code)
+
+  | If(Code, Code, Option<Code>)
+
+  | Match(Code, List<Case>)
+
+  | And(Code, Code)
+
+  | Or(Code, Code)
+
+  | Equals(Code, Code)
+
+  | NotEquals(Code, Code)
+
+  | Seq(Code, Code)
+
+  | CallFn(fn: Int64, bounds: List<Bound>, args: CodeArgs)
+
+  | CallBuiltin(builtin: Int64, args: CodeArgs)
+
+  | CallTrait(
+    trait_: String,
+    method_: String,
+    choice: TraitChoice,
+    bounds: List<Bound>,
+    args: List<Code>)
+
+  /// an operator in a bounded generic: the caller's impl for <param param>, else the builtin
+  | OpFromParam(
+    param: String,
+    trait_: String,
+    method_: String,
+    fallback: Int64,
+    left: Code,
+    right: Code)
+
+  | Apply(Code, List<Code>)
+
+  | FnRef(Callee, List<Bound>)
+
+  | TraitRef(trait_: String, method_: String, choice: TraitChoice)
+
+  | Self
+
+  /// what evaluating this would raise, found while lowering
+  | Fail(RuntimeError)
+
+  /// a two-argument numeric builtin (<fn Lower.prim> numbers them), run here for two Int64s or
+  /// two Float64s and by the table otherwise. Last on purpose: a case put before others made
+  /// darkc's output crash (notes, darkc gaps).
+  | Arith(op: Int64, builtin: Int64, left: Code, right: Code)
+
+  /// a call that names type args: the callee's frame binds its type params to them
+  | CallFnTyped(fn: Int64, typeArgs: List<TypeRef>, bounds: List<Bound>, args: List<Code>)
+
+  /// a builtin that goes by its type args (JSON)
+  | CallTyped(builtin: Int64, typeArgs: List<TypeRef>, args: List<Code>)
+
+  /// a record whose fields are checked against their declared types
+  | MakeRecordChecked(typeName: String, fields: List<(String * TypeRef * Code)>)
+
+  /// an enum case whose fields are checked against their declared types
+  | MakeEnumChecked(typeName: String, caseName: String, fields: List<(TypeRef * Code)>)
+
+  /// `self(args)`: the fn calling itself, without building a fn value first
+  | CallSelf(CodeArgs)
+
+  /// <fn Arith> with an Int64 constant on the right: `n - 1`, `i < 10`
+  | ArithInt(op: Int64, builtin: Int64, left: Code, right: Int64)
+
+  /// `if` on <fn ArithInt>'s comparisons (ops 3-6): no `Bool` made for two Int64s
+  | IfInt(
+    op: Int64,
+    builtin: Int64,
+    left: Code,
+    right: Int64,
+    thenCode: Code,
+    elseCode: Option<Code>)
+
+  /// `Arg(0)`, the most used arg
+  | Arg0
+
+  /// `?` in a fn or lambda that returns an Option (<param option>) or a Result: the other kind
+  /// raises
+  | UnwrapAs(operand: Code, option: Bool)
+
+  /// a fn's call of itself as the last thing it does: runs in place of the call it is in
+  | TailSelf(CodeArgs)
+
+  /// a fn named with its type args as a value: `let h = f<Int64>`
+  | FnRefTyped(fn: Int64, typeArgs: List<TypeRef>, bounds: List<Bound>)
+
+  /// a value called with type args: `h<Int64>(1)`
+  | ApplyTyped(Code, List<Code>)
+
+
+type Dval =
+  | DUnit
+
+  | DBool(Bool)
+
+  | DInt8(Int8)
+
+  | DUInt8(UInt8)
+
+  | DInt16(Int16)
+
+  | DUInt16(UInt16)
+
+  | DInt32(Int32)
+
+  | DUInt32(UInt32)
+
+  | DInt64(Int64)
+
+  | DUInt64(UInt64)
+
+  | DInt128(Int128)
+
+  | DUInt128(UInt128)
+
+  | DBigInt(BigInt)
+
+  | DFloat64(Float64)
+
+  | DFloat32(Float32)
+
+  | DDecimal(Decimal)
+
+  | DChar(String)
+
+  | DString(String)
+
+  /// 100 ns ticks since 1970-01-01 UTC, proleptic Gregorian (year 0 is 1 BC)
+  | DDateTime(Int64)
+
+  | DUuid(Uuid)
+
+  | DBytes(Bytes)
+
+  | DTuple(Dval, Dval, List<Dval>)
+
+  | DList(List<Dval>)
+
+  /// keyed by <fn Dict.keyOf> of each key, which keeps the order the F# dict sorts by
+  | DDict(Dict<String, (Dval * Dval)>)
+
+  | DRecord(typeName: String, fields: Dict<String, Dval>)
+
+  | DEnum(typeName: String, caseName: String, fields: List<Dval>)
+
+  | DLambda(Lambda)
+
+  | DFn(NamedFn)
+
+  | DStream(Stream)
+
+  /// not a value: evaluation stopped (<fn Eval.eval>). Never stored in a value
+  | DStop(Stop)
+
+
+/// A stream as a recipe: each step is taken by `Stream.next` when asked for.
+type Stream =
+  | SList(List<Dval>)
+  | SUnfold(seed: Dval, step: Dval)
+  | SMap(Stream, Dval)
+  | SFilter(Stream, Dval)
+  | STake(Stream, Int64)
+  | SConcat(List<Stream>)
+
+
+/// What the interpreter raises: the errors today's interpreter raises, printed by
+/// `PrettyPrinter.RuntimeTypes.RuntimeError`.
+type RuntimeError = LanguageTools.RuntimeTypes.RuntimeError.Error
+
+
+/// Why evaluation stopped early: an error, or `?` returning from the fn or lambda.
+type Stop =
+  | Raise(RuntimeError)
+  | Return(Dval)
+
+
+/// Hashes the interpreter needs to build values builtins return.
+type WellKnown =
+  { option: String
+
+    result: String
+
+    /// (operator's builtin name, trait hash, method name) for each operator that is a trait method
+    operators: List<(String * String * String)>
+
+    /// `Darklang.Stdlib.BigInt.ParseError` -> its hash, for the types builtins build
+    types: List<(String * String)> }
+
+
+/// The items a run may reach, as data. Values come deps first.
+type Items =
+  { fns: List<PackageFn>
+
+    types: List<PackageType>
+
+    values: List<PackageValue>
+
+    impls: List<Impl>
+
+    /// (trait, method) for each method no parameter of which has the trait's self type, so a
+    /// call can't read the type from its args
+    selfless: List<(String * String)>
+
+    /// hash -> `Owner.Module.name`, for showing values
+    typeNames: List<(String * String)>
+
+    /// `type <hash>`, `fn <hash>`, `value <hash>`, `trait <hash>` -> every name it has, for
+    /// error text where there is no store
+    locations: List<(String * List<LanguageTools.ProgramTypes.PackageLocation>)>
+
+    wellKnown: WellKnown }
+
+
+type Builtin = (Ctx, Args) -> Result<Dval, Stop>
+
+type TypedBuiltin = (Ctx, List<TypeRef>, List<Dval>) -> Result<Dval, Stop>
+
+
+type BuiltinEntry =
+  { name: String
+
+    run: Builtin
+
+    /// what a call of it asks the permission gate for; None for a pure builtin
+    effect: Option<List<Dval> -> LanguageTools.Permissions.Gate.Request> }
+
+
+/// The fns by id, as a balanced tree: a search costs less compiled than a `Dict` lookup.
+type FnTable =
+  | FEnd
+  | FNode(id: Int64, entry: FnEntry, left: FnTable, right: FnTable)
+
+
+/// The builtins by id, as a balanced tree: a search costs less compiled than a `Dict` lookup.
+type BuiltinTable =
+  | BEnd
+  | BNode(id: Int64, entry: BuiltinEntry, left: BuiltinTable, right: BuiltinTable)
+
+
+/// A fn as calls find it.
+type FnEntry =
+  { id: Int64
+
+    hash: String
+
+    arity: Int64
+
+    typeParams: List<String>
+
+    /// each parameter's name and declared type, checked against the args a call gives
+    params: List<(String * TypeRef)>
+
+    /// the parameters whose type is not just a type variable
+    checks: Checks
+
+    /// every parameter, for a call that binds the fn's type params
+    typedChecks: Checks
+
+    returnType: TypeRef
+
+    /// `'a: Trait` bounds, as (the index of a parameter typed `'a`, the trait's hash)
+    bounds: List<(Int64 * String)>
+
+    /// whether the result has a type to check (not just a type variable)
+    checkReturn: Bool
+
+    /// the hash a record or enum result must carry, when that is the whole check; else ""
+    returnNamed: String
+
+    body: Code
+
+    kind: EntryKind }
+
+
+/// How a call of a fn runs, decided once so a call makes one match.
+type EntryKind =
+  /// its body is just `Builtin.x(args in order)`: that builtin's id
+  | Forwards(Int64)
+
+  | Runs
+
+  /// lambdas passed for these fn-typed parameters (index, result type) get their results checked
+  | RunsMarking(List<(Int64 * ResultCheck)>)
+
+
+/// What a lambda's result is checked against, passed for a fn-typed parameter.
+type ResultCheck =
+  /// the parameter's result type, which has no type variable
+  | Fits(TypeRef)
+
+  /// the lambda's own arg at this index: the result type is the same type variable
+  /// (`'a -> 'a`, a fold's `('acc, 'a) -> 'acc`)
+  | LikeArg(Int64)
+
+
+/// The parameter types a call checks, as a chain rather than a `List`: walking a `List` costs
+/// more per call compiled.
+type Checks =
+  | NoChecks
+
+  | Check(index: Int64, typ: TypeRef, rest: Checks)
+
+  /// a record or enum type (not an alias): the arg must carry <param hash>
+  | CheckNamed(index: Int64, typ: TypeRef, hash: String, rest: Checks)
+
+  /// params sharing a type variable: each (arg index, where in the arg the variable is, the
+  /// param's type) must agree in shape where it is known
+  | CheckSame(uses: List<(Int64 * VarAt * TypeRef)>, rest: Checks)
+
+
+/// Where a type variable sits in a parameter's type.
+type VarAt =
+  | Whole
+  | Item
+  | Part(Int64)
+  | Field(String)
+  | CaseField(String, Int64)
+  | Key
+  | Value
+
+
+/// What lowering needs to know about the items.
+type Names =
+  { fnIds: Dict<String, Int64>
+
+    /// fn id -> (arity, builtin id), for forwarders
+    forwards: Dict<Int64, (Int64 * Int64)>
+
+    /// builtin id -> the one fn that forwards to it, whose params name a bad arg
+    forwarderOf: Dict<Int64, Int64>
+
+    builtinIds: Dict<String, Int64>
+
+    /// the builtins that go by their type args, by name
+    typedIds: Dict<String, Int64>
+
+    /// builtin id -> its <fn Lower.prim> number
+    prims: Dict<Int64, Int64>
+
+    valueIds: Dict<String, Int64>
+
+    types: Dict<String, PackageType>
+
+    /// (operator's builtin name, trait hash, method name)
+    operators: List<(String * String * String)> }
+
+
+type Ctx =
+  { names: Names
+
+    fns: FnTable
+
+    builtins: BuiltinTable
+
+    typed: Dict<Int64, TypedBuiltin>
+
+    values: Dict<Int64, Dval>
+
+    /// why a value could not be evaluated
+    valueErrors: Dict<Int64, RuntimeError>
+
+    /// (trait, what it is for, method -> fn id)
+    impls: List<(String * SelfType * List<(String * Int64)>)>
+
+    /// see <type Items>
+    selfless: List<(String * String)>
+
+    typeNames: Dict<String, String>
+
+    namedTypes: Dict<String, String>
+
+    wellKnown: WellKnown
+
+    /// what this run may do
+    policy: LanguageTools.Permissions.Policy
+
+    /// a test runner's clock: realtime and monotonic ns when the run started, moved only by
+    /// sleeps; None for the real one
+    testClock: Option<(Int64 * Int64)>
+
+    /// a package test's counter: where the runtime's test count stood when the test started;
+    /// None outside a test
+    testCounter: Option<Int64>
+
+    /// what only the host running the interpreter can answer: its store's reads, its parser,
+    /// evaluator and terminal (<fn Host.asked>); None when it has no answer
+    host: (String, List<Dval>) -> Option<Dval>
+
+    /// an error's text, where a program sees it (`tryApply`, a spawned run's failure): today's
+    /// printer reads the store for names, so whoever runs the interpreter picks how
+    describe: RuntimeError -> String }

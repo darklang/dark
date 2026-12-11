@@ -1,0 +1,111 @@
+/// The Dark parser's entry points. `parse` answers what `Builtin.parse` answers, from the
+/// same source, so either can stand in for the other.
+module Darklang.LanguageTools.Parser.Dark
+
+type Range = Parser.Range
+
+
+type Parsed =
+  { parsed: Option<WrittenTypes.ParsedFile>
+    diagnostics: List<Core.Diagnostic> }
+
+
+/// The Dark spelling, for a slip the lexer knows one for.
+let lexFix(d: Lexer.Diagnostic): Option<Core.Edit> =
+  match d.problem with
+  | InvalidNumber(_, Some((_, dark))) -> Some(Core.Edit { range = d.range, text = dark })
+  | RefusedOperator("++") -> Some(Core.Edit { range = d.range, text = "+" })
+  | _ -> None
+
+
+let lexDiagnostic(d: Lexer.Diagnostic): Core.Diagnostic =
+  Core.Diagnostic
+    { code = Core.Code.Lex
+      range = d.range
+      message = Lexer.problemMessage(d.problem)
+      related = []
+      hint = None
+      fix = lexFix(d) }
+
+
+/// What a source is parsed as: `LanguageTools.Parser.FileKind`, as the parser's own type, so
+/// compiled code doesn't depend on which cases darkc's copy of `FileKind` has.
+type Kind =
+  | Script
+  | Package
+  | PartialSave
+
+
+let kindOf(kind: FileKind): Kind =
+  match kind with
+  | Script -> Kind.Script
+  | Package -> Kind.Package
+  | PackagePartialSave -> Kind.PartialSave
+
+
+let parseWith(kind: FileKind, code: String): Parsed =
+  parseKind(kindOf(kind), code)
+
+
+let parseKind(kind: Kind, code: String): Parsed =
+  let scope =
+    match kind with
+    | Script -> Decls.ItemScope.Script
+    | Package -> Decls.ItemScope.Module
+    | PartialSave -> Decls.ItemScope.Module
+
+  let lexed = Lexer.lex(code)
+  let inp = Core.Input { tokens = lexed.tokens, count = Stdlib.List.length(lexed.tokens) }
+  let lexDiagnostics = Stdlib.List.map(lexed.diagnostics, fun d -> lexDiagnostic(d))
+  let partialSave =
+    match kind with
+    | PartialSave -> Some(lexDiagnostics)
+    | _ -> None
+
+  let (items, exprs, parseDiagnostics) =
+    Decls.parseTokensSaving(lexed.tokens, scope, partialSave, 0)
+
+  let fileRange =
+    if inp.count > 1 then
+      Core.span(Core.rng(inp, 0), Core.rng(inp, inp.count - 2))
+    else
+      Core.rng(inp, 0)
+
+  let file =
+    WrittenTypes.SourceFile.SourceFile
+      { range = fileRange
+        declarations = Stdlib.List.filterMap(items, fun d -> Decls.sourceFileDeclaration(d))
+        exprsToEval =
+          Stdlib.List.concat(
+            exprs,
+            Stdlib.List.flatten(Stdlib.List.map(items, fun d -> Decls.assertionExprs(d)))) }
+
+  // in source order; equal positions keep the order they were found in
+  let syntax =
+    Stdlib.List.concat(lexDiagnostics, parseDiagnostics)
+    |> Stdlib.List.indexedMap(fun(i, d) -> (i, d))
+    |> Stdlib.List.sortBy(fun((i, d)) -> (d.range.start.row, d.range.start.column, i))
+    |> Stdlib.List.map(fun((_, d)) -> d)
+
+  // the tree's own rules only once it parsed cleanly: recovery nodes would mislead them
+  let diagnostics =
+    match syntax, kind with
+    | [], Script -> Validation.validate(Validation.Mode.Script, items, exprs)
+    | [], Package -> Validation.validate(Validation.Mode.Package, items, exprs)
+    | _ -> syntax
+
+  Parsed { parsed = Some(WrittenTypes.ParsedFile.SourceFile(file)), diagnostics = diagnostics }
+
+
+/// What `Builtin.parse` returns: the tree, and the diagnostics as (range, message).
+let parse(
+  kind: FileKind,
+  code: String)
+  : (Option<WrittenTypes.ParsedFile> * List<(Range * String)>) =
+  parseAs(kindOf(kind), code)
+
+
+/// `parse`, for a <param kind> of the parser's own.
+let parseAs(kind: Kind, code: String): (Option<WrittenTypes.ParsedFile> * List<(Range * String)>) =
+  let r = parseKind(kind, code)
+  (r.parsed, Stdlib.List.map(r.diagnostics, fun d -> (d.range, d.message)))

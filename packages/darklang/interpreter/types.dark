@@ -1,0 +1,444 @@
+/// Which values an impl is for, for picking a trait impl by the value it is called on.
+module Darklang.Interpreter.Types
+
+let named(v: Dval): String =
+  match v with
+  | DUnit -> "Unit"
+  | DBool(_) -> "Bool"
+  | DInt8(_) -> "Int8"
+  | DUInt8(_) -> "UInt8"
+  | DInt16(_) -> "Int16"
+  | DUInt16(_) -> "UInt16"
+  | DInt32(_) -> "Int32"
+  | DUInt32(_) -> "UInt32"
+  | DInt64(_) -> "Int64"
+  | DUInt64(_) -> "UInt64"
+  | DInt128(_) -> "Int128"
+  | DUInt128(_) -> "UInt128"
+  | DBigInt(_) -> "BigInt"
+  | DFloat64(_) -> "Float64"
+  | DFloat32(_) -> "Float32"
+  | DDecimal(_) -> "Decimal"
+  | DChar(_) -> "Char"
+  | DString(_) -> "String"
+  | DDateTime(_) -> "DateTime"
+  | DUuid(_) -> "Uuid"
+  | DBytes(_) -> "Bytes"
+  | _ -> ""
+
+
+let fits(ctx: Ctx, t: SelfType, v: Dval): Bool =
+  Reads.isPromise(v) || fitsNow(ctx, t, v)
+
+
+let fitsNow(ctx: Ctx, t: SelfType, v: Dval): Bool =
+  match t with
+  | Any -> true
+  | Named(name) -> named(v) == name
+  | ListOf ->
+    match v with
+    | DList(_) -> true
+    | _ -> false
+  | DictOf ->
+    match v with
+    | DDict(_) -> true
+    | _ -> false
+  | TupleOf(n) ->
+    match v with
+    | DTuple(_, _, rest) -> Stdlib.List.length(rest) + 2 == n
+    | _ -> false
+  | FnOf ->
+    match v with
+    | DLambda(_) -> true
+    | DFn(_) -> true
+    | _ -> false
+  | Custom(h) ->
+    match v with
+    | DRecord(t, _) -> t == Eval.resolveAlias(ctx, h)
+    | DEnum(t, _, _) -> t == Eval.resolveAlias(ctx, h)
+    | _ -> false
+
+
+/// <param t> with the type variables <param types> binds replaced.
+let substitute(
+  types: Dict<String, LanguageTools.ProgramTypes.TypeReference>,
+  t: LanguageTools.ProgramTypes.TypeReference)
+  : LanguageTools.ProgramTypes.TypeReference =
+  if Stdlib.Dict.size(types) == 0 then
+    t
+  else
+    match t with
+    | TVariable(name) -> Stdlib.Dict.get(types, name) |> Stdlib.Option.withDefault(t)
+    | TList(inner) -> LanguageTools.ProgramTypes.TypeReference.TList(substitute(types, inner))
+    | TStream(inner) -> LanguageTools.ProgramTypes.TypeReference.TStream(substitute(types, inner))
+    | TTuple(a, b, rest) ->
+      LanguageTools.ProgramTypes.TypeReference.TTuple(
+        substitute(types, a),
+        substitute(types, b),
+        Stdlib.List.map(rest, fun x -> substitute(types, x)))
+    | TDict(k, v) ->
+      LanguageTools.ProgramTypes.TypeReference.TDict(substitute(types, k), substitute(types, v))
+    | TCustomType(name, args) ->
+      LanguageTools.ProgramTypes.TypeReference.TCustomType(
+        name,
+        Stdlib.List.map(args, fun x -> substitute(types, x)))
+    | TFn(args, ret) ->
+      LanguageTools.ProgramTypes.TypeReference.TFn(
+        Stdlib.List.map(args, fun x -> substitute(types, x)),
+        substitute(types, ret))
+    | _ -> t
+
+
+/// The type <param v> shows, with a record's or enum's type args read from its fields where a
+/// field is typed by one directly: `Some(3)` is an `Option<Int64>`, `None` an `Option<_>`.
+let valueType(ctx: Ctx, v: Dval): LanguageTools.RuntimeTypes.ValueType =
+  match v with
+  | DList(items) ->
+    let item =
+      match items with
+      | [first, ...] -> valueType(ctx, first)
+      | [] -> LanguageTools.RuntimeTypes.ValueType.Unknown
+
+    Convert.known(LanguageTools.RuntimeTypes.KnownType.KTList(item))
+  | DTuple(a, b, rest) ->
+    Convert.known(
+      LanguageTools.RuntimeTypes.KnownType.KTTuple(
+        valueType(ctx, a),
+        valueType(ctx, b),
+        Stdlib.List.map(rest, fun x -> valueType(ctx, x))))
+  | DRecord(t, fields) ->
+    customType(ctx, t, fun name -> Stdlib.Dict.get(fields, name), "")
+  | DEnum(t, caseName, fields) ->
+    customType(
+      ctx,
+      t,
+      fun name ->
+        Stdlib.Int64.parse(name)
+        |> Stdlib.Result.toOption
+        |> Stdlib.Option.andThen(fun i -> Stdlib.List.getAt(fields, i)),
+      caseName)
+  | _ -> Convert.valueType(v)
+
+
+/// <param a>, with what it leaves unknown taken from <param b>.
+let filledIn(
+  a: LanguageTools.RuntimeTypes.ValueType,
+  b: LanguageTools.RuntimeTypes.ValueType)
+  : LanguageTools.RuntimeTypes.ValueType =
+  match a, b with
+  | Unknown, _ -> b
+  | Known(KTList(x)), Known(KTList(y)) ->
+    Convert.known(LanguageTools.RuntimeTypes.KnownType.KTList(filledIn(x, y)))
+  | Known(KTDict(k1, v1)), Known(KTDict(k2, v2)) ->
+    Convert.known(LanguageTools.RuntimeTypes.KnownType.KTDict(filledIn(k1, k2), filledIn(v1, v2)))
+  | _ -> a
+
+
+/// Type <param t> with each type param read from the field <param field> finds, if one is typed
+/// by it directly; enum fields are found by index in case <param caseName>.
+let customType(
+  ctx: Ctx,
+  t: String,
+  field: String -> Option<Dval>,
+  caseName: String)
+  : LanguageTools.RuntimeTypes.ValueType =
+  let args =
+    match Stdlib.Dict.get(ctx.names.types, t) with
+    | Some(decl) ->
+      let typed =
+        match decl.declaration.definition with
+        | Record(fields) -> Stdlib.List.map(fields, fun f -> (f.name, f.typ))
+        | Enum(cases) ->
+          match Stdlib.List.findFirst(cases, fun c -> c.name == caseName) with
+          | Some(c) -> Stdlib.List.indexedMap(c.fields, fun(i, f) -> ($"{i}", f.typ))
+          | None -> []
+        | Alias(_) -> []
+
+      // each field typed by the param fills in what the ones before it left unknown
+      Stdlib.List.map(decl.declaration.typeParams, fun p ->
+        typed
+        |> Stdlib.List.filter(fun((_, ft)) -> ft == LanguageTools.ProgramTypes.TypeReference.TVariable(p))
+        |> Stdlib.List.fold(LanguageTools.RuntimeTypes.ValueType.Unknown, fun(acc, (name, _)) ->
+          match field(name) with
+          | Some(x) -> filledIn(acc, valueType(ctx, x))
+          | None -> acc))
+    | None -> []
+
+  Convert.known(LanguageTools.RuntimeTypes.KnownType.KTCustomType(Convert.typeName(t), args))
+
+
+/// <param t> with every alias in it followed, as F# names a type in an error.
+let unaliased(ctx: Ctx, t: LanguageTools.ProgramTypes.TypeReference)
+  : LanguageTools.ProgramTypes.TypeReference =
+  let all(ts: List<LanguageTools.ProgramTypes.TypeReference>): List<LanguageTools.ProgramTypes.TypeReference> =
+    Stdlib.List.map(ts, fun x -> unaliased(ctx, x))
+
+  match t with
+  | TList(inner) -> LanguageTools.ProgramTypes.TypeReference.TList(unaliased(ctx, inner))
+  | TStream(inner) -> LanguageTools.ProgramTypes.TypeReference.TStream(unaliased(ctx, inner))
+  | TTuple(a, b, rest) ->
+    LanguageTools.ProgramTypes.TypeReference.TTuple(unaliased(ctx, a), unaliased(ctx, b), all(rest))
+  | TDict(k, v) ->
+    LanguageTools.ProgramTypes.TypeReference.TDict(unaliased(ctx, k), unaliased(ctx, v))
+  | TFn(args, ret) -> LanguageTools.ProgramTypes.TypeReference.TFn(all(args), unaliased(ctx, ret))
+  | TCustomType(name, args) ->
+    let decl =
+      match name.resolved with
+      | Ok(r) ->
+        match r.name with
+        | Package(h) -> Stdlib.Dict.get(ctx.names.types, Lower.hashOf(h))
+      | Error(_) -> None
+
+    match decl with
+    | Some(d) ->
+      match d.declaration.definition with
+      | Alias(target) ->
+        let bindings = Stdlib.Dict.fromList(Stdlib.List.zipShortest(d.declaration.typeParams, args))
+        unaliased(ctx, substitute(bindings, target))
+      | _ -> LanguageTools.ProgramTypes.TypeReference.TCustomType(name, all(args))
+    | None -> LanguageTools.ProgramTypes.TypeReference.TCustomType(name, all(args))
+  | _ -> t
+
+
+let hasVariable(t: LanguageTools.ProgramTypes.TypeReference): Bool =
+  match t with
+  | TVariable(_) -> true
+  | TList(x) -> hasVariable(x)
+  | TDict(k, v) -> hasVariable(k) || hasVariable(v)
+  | TStream(x) -> hasVariable(x)
+  | TTuple(a, b, rest) -> Stdlib.List.any([ a, b, ...rest ], fun x -> hasVariable(x))
+  | TCustomType(_, args) -> Stdlib.List.any(args, fun x -> hasVariable(x))
+  | TFn(args, ret) -> hasVariable(ret) || Stdlib.List.any(args, fun x -> hasVariable(x))
+  | _ -> false
+
+
+let isPrim(t: LanguageTools.ProgramTypes.TypeReference, v: Dval): Bool =
+  match t, v with
+  | TInt64, DInt64(_) -> true
+  | TString, DString(_) -> true
+  | TBool, DBool(_) -> true
+  | TUnit, DUnit -> true
+  | TFloat64, DFloat64(_) -> true
+  | TChar, DChar(_) -> true
+  | TInt8, DInt8(_) -> true
+  | TUInt8, DUInt8(_) -> true
+  | TInt16, DInt16(_) -> true
+  | TUInt16, DUInt16(_) -> true
+  | TInt32, DInt32(_) -> true
+  | TUInt32, DUInt32(_) -> true
+  | TUInt64, DUInt64(_) -> true
+  | TInt128, DInt128(_) -> true
+  | TUInt128, DUInt128(_) -> true
+  | TBigInt, DBigInt(_) -> true
+  | TFloat32, DFloat32(_) -> true
+  | TDecimal, DDecimal(_) -> true
+  | TDateTime, DDateTime(_) -> true
+  | TUuid, DUuid(_) -> true
+  | TBytes, DBytes(_) -> true
+  | _ -> false
+
+
+/// Whether <param v> can be a value of the declared type <param t>. Type variables take
+/// anything; lists and tuples are checked item by item.
+/// The hash a value of <param t> carries, when <param t> is a record or enum type (not an
+/// alias), so checking a value against it is one comparison.
+let isVariable(t: LanguageTools.ProgramTypes.TypeReference): Bool =
+  match t with
+  | TVariable(_) -> true
+  | _ -> false
+
+
+/// <fn namedHash> when the hash is the whole check: type args that say something need the full one.
+let checkedHash(
+  types: Dict<String, PackageType>,
+  t: LanguageTools.ProgramTypes.TypeReference)
+  : Option<String> =
+  match t with
+  | TCustomType(_, args) ->
+    if Stdlib.List.all(args, fun a -> isVariable(a)) then namedHash(types, t) else None
+  | _ -> None
+
+
+let namedHash(
+  types: Dict<String, PackageType>,
+  t: LanguageTools.ProgramTypes.TypeReference)
+  : Option<String> =
+  match t with
+  | TCustomType(name, _) ->
+    match name.resolved with
+    | Ok(r) ->
+      match r.name with
+      | Package(h) ->
+        let hash = Lower.hashOf(h)
+        match Stdlib.Dict.get(types, hash) with
+        | Some(decl) ->
+          match decl.declaration.definition with
+          | Alias(_) -> None
+          | _ -> Some(Lower.resolveAlias(types, hash))
+        | None -> None
+    | Error(_) -> None
+  | _ -> None
+
+
+let fitsNamed(hash: String, v: Dval): Bool =
+  match v with
+  | DEnum(vh, _, _) when vh == Reads.promiseType() -> true
+  | DRecord(vh, _) -> vh == hash
+  | DEnum(vh, _, _) -> vh == hash
+  | _ -> false
+
+
+let fitsType(ctx: Ctx, t: LanguageTools.ProgramTypes.TypeReference, v: Dval): Bool =
+  Reads.isPromise(v) || fitsTypeNow(ctx, t, v)
+
+
+let fitsTypeNow(ctx: Ctx, t: LanguageTools.ProgramTypes.TypeReference, v: Dval): Bool =
+  match t with
+  | TVariable(_) -> true
+  | TUnit ->
+    match v with
+    | DUnit -> true
+    | _ -> false
+  | TBool ->
+    match v with
+    | DBool(_) -> true
+    | _ -> false
+  | TInt8 ->
+    match v with
+    | DInt8(_) -> true
+    | _ -> false
+  | TUInt8 ->
+    match v with
+    | DUInt8(_) -> true
+    | _ -> false
+  | TInt16 ->
+    match v with
+    | DInt16(_) -> true
+    | _ -> false
+  | TUInt16 ->
+    match v with
+    | DUInt16(_) -> true
+    | _ -> false
+  | TInt32 ->
+    match v with
+    | DInt32(_) -> true
+    | _ -> false
+  | TUInt32 ->
+    match v with
+    | DUInt32(_) -> true
+    | _ -> false
+  | TInt64 ->
+    match v with
+    | DInt64(_) -> true
+    | _ -> false
+  | TUInt64 ->
+    match v with
+    | DUInt64(_) -> true
+    | _ -> false
+  | TInt128 ->
+    match v with
+    | DInt128(_) -> true
+    | _ -> false
+  | TUInt128 ->
+    match v with
+    | DUInt128(_) -> true
+    | _ -> false
+  | TBigInt ->
+    match v with
+    | DBigInt(_) -> true
+    | _ -> false
+  | TFloat64 ->
+    match v with
+    | DFloat64(_) -> true
+    | _ -> false
+  | TFloat32 ->
+    match v with
+    | DFloat32(_) -> true
+    | _ -> false
+  | TDecimal ->
+    match v with
+    | DDecimal(_) -> true
+    | _ -> false
+  | TChar ->
+    match v with
+    | DChar(_) -> true
+    | _ -> false
+  | TString ->
+    match v with
+    | DString(_) -> true
+    | _ -> false
+  | TDateTime ->
+    match v with
+    | DDateTime(_) -> true
+    | _ -> false
+  | TUuid ->
+    match v with
+    | DUuid(_) -> true
+    | _ -> false
+  | TBytes ->
+    match v with
+    | DBytes(_) -> true
+    | _ -> false
+  | TList(inner) ->
+    match v with
+    // items agree with each other (lists are checked as they are built), so the first speaks for all
+    | DList(items) ->
+      match Stdlib.List.head(items) with
+      | None -> true
+      | Some(first) -> fitsType(ctx, inner, first)
+    | _ -> false
+  | TDict(_, _) ->
+    match v with
+    | DDict(_) -> true
+    | _ -> false
+  | TTuple(a, b, rest) ->
+    match v with
+    | DTuple(x, y, more) ->
+      Stdlib.List.length(rest) == Stdlib.List.length(more)
+      && fitsType(ctx, a, x)
+      && fitsType(ctx, b, y)
+      && Stdlib.List.all(Stdlib.List.zipShortest(rest, more), fun((tt, vv)) ->
+        fitsType(ctx, tt, vv))
+    | _ -> false
+  | TFn(_, _) ->
+    match v with
+    | DLambda(_) -> true
+    | DFn(_) -> true
+    | _ -> false
+  | TStream(_) -> true
+  | TCustomType(name, args) ->
+    match name.resolved with
+    | Ok(r) ->
+      match r.name with
+      | Package(h) ->
+        let hash = Lower.hashOf(h)
+        match Stdlib.Dict.get(ctx.names.types, hash) with
+        | Some(decl) ->
+          let bindings =
+            Stdlib.Dict.fromList(Stdlib.List.zipShortest(decl.declaration.typeParams, args))
+
+          match decl.declaration.definition with
+          | Alias(target) -> fitsType(ctx, substitute(bindings, target), v)
+          | Record(declared) ->
+            match v with
+            | DRecord(vh, values) ->
+              vh == Eval.resolveAlias(ctx, hash)
+              && (Stdlib.List.isEmpty(args)
+                  || Stdlib.List.all(declared, fun f ->
+                    match Stdlib.Dict.get(values, f.name) with
+                    | Some(fv) -> fitsType(ctx, substitute(bindings, f.typ), fv)
+                    | None -> true))
+            | _ -> false
+          | Enum(cases) ->
+            match v with
+            | DEnum(vh, caseName, fields) ->
+              vh == Eval.resolveAlias(ctx, hash)
+              && (Stdlib.List.isEmpty(args)
+                  || (match Stdlib.List.findFirst(cases, fun c -> c.name == caseName) with
+                      | Some(c) ->
+                        Stdlib.List.all(Stdlib.List.zipShortest(c.fields, fields), fun((f, fv)) ->
+                          fitsType(ctx, substitute(bindings, f.typ), fv))
+                      | None -> true))
+            | _ -> false
+        | None -> true
+    | Error(_) -> true

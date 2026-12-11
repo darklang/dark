@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Run the interpreter written in Dark (packages/darklang/interpreter) beside today's F# one.
+#
+#   scripts/interpreter eval '<expr>'...       each expression through the Dark interpreter
+#   scripts/interpreter test <module>...       the package tests under each module, e.g.
+#                                              Darklang.Stdlib.List: one line per test,
+#                                              `same` or `diff` against the F# test runner
+#   scripts/interpreter --compiled eval|test   the same, with the interpreter compiled by
+#                                              darkc (rundir/interpreter/harness, rebuilt
+#                                              after each scripts/dev/build)
+#
+# Interpreted, the Dark interpreter is itself run by the F# one.
+
+. ./scripts/devcontainer/_assert-in-container "$0" "$@"
+
+set -euo pipefail
+
+COMPILED=false
+if [[ "${1:-}" == "--compiled" ]]; then
+  COMPILED=true
+  shift
+fi
+
+if [[ $# -lt 2 || ! "$1" =~ ^(eval|test)$ ]]; then
+  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+  exit 2
+fi
+WHAT=$1
+shift
+
+DIR=rundir/interpreter
+mkdir -p "$DIR"
+cli() { ./scripts/run-cli "$@"; }
+
+if [[ "$WHAT" == "eval" && "$COMPILED" == "false" ]]; then
+  cli run --allow all Darklang.Interpreter.Exprs.main "$@"
+  exit
+fi
+
+if [[ "$WHAT" == "eval" ]]; then
+  cli run --allow all Darklang.Interpreter.Exprs.corpusMain "$@" > "$DIR/corpus.json"
+else
+  cli run --allow all Darklang.Interpreter.Corpus.main "$@" > "$DIR/corpus.json"
+fi
+
+if [[ "$COMPILED" == "false" ]]; then
+  cli run --allow all Darklang.Interpreter.Harness.main < "$DIR/corpus.json"
+  exit
+fi
+
+if [[ ! "$DIR/harness" -nt rundir/build-state.json ]]; then
+  echo "compiling the harness (about a minute)" >&2
+  cli compile Darklang.Interpreter.Harness.mainCompiled -o "$DIR/harness" >&2
+fi
+ulimit -s unlimited
+"$DIR/harness" < "$DIR/corpus.json"
