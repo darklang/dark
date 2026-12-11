@@ -854,7 +854,45 @@ module Search =
        List<(String * ProgramTypes.Hash)> *
        List<(String * ProgramTypes.Hash)> *
        List<(String * ProgramTypes.Hash)>) =
-    Builtin.pmSearchNamesAndHashes(branchId, query)
+    let (submodules, types, values, fns, traits, impls, tests) =
+      searchWithSubmoduleItems(branchId, query, SubmoduleItems.Skip)
+
+    (
+      Stdlib.List.map(submodules, fun((name, _items)) -> name),
+      types,
+      values,
+      fns,
+      traits,
+      impls,
+      tests)
+
+
+  /// Whether a search also reads the items directly in each submodule.
+  type SubmoduleItems =
+    | Skip
+    | Read
+
+
+  /// `searchNamesAndHashes`, with each submodule's own items when <param items> is `Read`: the
+  /// (name, hash) of everything directly in it. Enough to tell most submodules have something to show
+  /// without a search each.
+  let searchWithSubmoduleItems(
+    branchId: Uuid,
+    query: ProgramTypes.Search.SearchQuery,
+    items: SubmoduleItems)
+    : (List<(String * List<(String * ProgramTypes.Hash)>)> *
+       List<(String * ProgramTypes.Hash)> *
+       List<(String * ProgramTypes.Hash)> *
+       List<(String * ProgramTypes.Hash)> *
+       List<(String * ProgramTypes.Hash)> *
+       List<(String * ProgramTypes.Hash)> *
+       List<(String * ProgramTypes.Hash)>) =
+    let withSubmoduleItems =
+      match items with
+      | Skip -> false
+      | Read -> true
+
+    Builtin.pmSearchNamesAndHashes(branchId, query, withSubmoduleItems)
 
 
 /// Create a PackageManager
