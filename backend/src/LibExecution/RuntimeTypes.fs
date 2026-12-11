@@ -6109,6 +6109,10 @@ type VMState =
     /// silently under-reported functions called from inside a `map`/`filter`/`fold` lambda.
     framePushTimestamps : Dictionary<uuid, int64>
 
+    /// How many calls of each package fn are under way, so a recursive fn's time is taken only
+    /// at its outermost call. Like `framePushTimestamps`, only while `dark profile` times calls.
+    openPackageFns : Dictionary<Hash, int>
+
     /// Scratch space for the bindings a match pattern produces, reused across every `match` the VM
     /// evaluates. Returning a `List<Register * Dval>` instead costs a tuple and a cons per bound
     /// variable on every pattern *tried*, including every one that fails.
@@ -6195,6 +6199,7 @@ type VMState =
       finalResult = ValueNone
       matchBindings = ResizeArray()
       framePushTimestamps = Dictionary()
+      openPackageFns = Dictionary()
       framePool = ResizeArray() }
 
   /// Re-point a finished VM at a new tiny program, instead of building another one.
@@ -6291,6 +6296,7 @@ type VMState =
     vm.finalResult <- ValueNone
     vm.matchBindings.Clear()
     vm.framePushTimestamps.Clear()
+    vm.openPackageFns.Clear()
     // `framePool` is deliberately *not* cleared. It holds frames that have already been returned,
     // keyed by register count, for the next push to reuse -- so clearing it here threw away the
     // pool on every application and made each one allocate its lambda's frame afresh.

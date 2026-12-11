@@ -269,6 +269,37 @@ let profileEval =
       })
 
 
+/// A recursive fn's time is taken once, at its outermost call, so it is never more than its
+/// caller's: `__bitsFrom` calls itself once per byte read.
+let profileRecursion =
+  instanceTest
+    "profile counts a recursive fn's time once"
+    (fun state ->
+      task {
+        let! (_, err, code) =
+          runCliStreams
+            state
+            [ "profile"
+              "eval"
+              "Stdlib.Bytes.readUInt32(Stdlib.Bytes.fromList([1u8, 2u8, 3u8, 4u8]), 0, Stdlib.Bytes.Endianness.BigEndian)" ]
+        Expect.equal code 0 "profiled"
+        let first = err.Split('\n')[0]
+        let path = first.Substring("profile  ".Length).Trim()
+        let slice =
+          System.Text.Json.JsonDocument.Parse((System.IO.File.ReadAllLines path)[1]).RootElement
+        let row (name : string) =
+          slice.GetProperty("fns").EnumerateArray()
+          |> Seq.find (fun f -> f.GetProperty("fn").GetString() = name)
+        let recursive = row "Darklang.Stdlib.Bytes.__bitsFrom"
+        let caller = row "Darklang.Stdlib.Bytes.__readBits"
+        Expect.equal (recursive.GetProperty("calls").GetInt64()) 5L "every call is counted"
+        Expect.isLessThanOrEqual
+          (recursive.GetProperty("ns").GetInt64())
+          (caller.GetProperty("ns").GetInt64())
+          "but its time only once"
+      })
+
+
 /// Two profiles compare fn by fn, and `view` shows a fn's cost from the newest one.
 let profileCompareAndView =
   instanceTest
@@ -2506,6 +2537,7 @@ let tests : List<Test> =
     nothingToGrowDoesNotWait
     versionAndStatusAnswer
     profileEval
+    profileRecursion
     profileCompareAndView
     firstRunAtOnceSetsUpOneStore
     instanceMovesIntoTheStore

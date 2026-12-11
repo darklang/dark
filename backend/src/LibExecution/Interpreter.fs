@@ -3214,6 +3214,9 @@ let private packageFrame
       vm.stats.registersAllocated + int64 fn.body.registerCount
     if vm.stats.detailedTiming then
       vm.framePushTimestamps[newFrameId] <- Profiler.now ()
+      let mutable open' = 0
+      vm.openPackageFns.TryGetValue(fn.hash, &open') |> ignore<bool>
+      vm.openPackageFns[fn.hash] <- open' + 1
   if exeState.tracing.collectFrames then
     exeState.tracing.storeFrameEntry
       newFrameId
@@ -6006,7 +6009,17 @@ let inline private popFrame
       | true, pushTs ->
         let elapsed = Profiler.now () - pushTs
         match currentFrame.executionPoint with
-        | Function(FQFnName.Package(Hash h)) -> vm.stats.recordPackageFn (h, elapsed)
+        | Function(FQFnName.Package(Hash h as hash)) ->
+          // A recursive fn's time counts once, at its outermost call; the calls inside it are
+          // already in that time.
+          let mutable open' = 1
+          vm.openPackageFns.TryGetValue(hash, &open') |> ignore<bool>
+          if open' <= 1 then
+            vm.openPackageFns.Remove(hash) |> ignore<bool>
+            vm.stats.recordPackageFn (h, elapsed)
+          else
+            vm.openPackageFns[hash] <- open' - 1
+            vm.stats.recordPackageFn (h, 0L)
         | _ -> ()
         vm.framePushTimestamps.Remove(currentFrame.id) |> ignore<bool>
       | false, _ -> ()
