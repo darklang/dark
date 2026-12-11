@@ -258,15 +258,21 @@ let withTemp(fn: String -> 'a): Result<'a, Posix.Error> =
 
 
 /// Write content atomically: writes to a temp file in the same directory, then renames.
+/// The file keeps its permissions when it already exists, and is 0644 when it is new.
 let writeAtomic(path: String, content: String): Result<Unit, Posix.Error> =
   let dir = Path.parent(path)
   let prefix = $"{dir}/.tmp-"
+  let mode =
+    match Posix.stat(path) with
+    | Ok(existing) -> Posix.FileMode.permissions(existing.mode)
+    | Error(_) -> Posix.Modes.defaultFile
+
   Posix.mkstemp(prefix)
   |> Result.andThen(fun result ->
     let fd = Tuple2.first(result)
     let tmpPath = Tuple2.second(result)
     let blob = Utf8.encode(content)
-    let writeResult = Posix.fdWrite(fd, blob)
+    let writeResult = Posix.fdWrite(fd, blob) |> Result.andThen(fun _ -> Posix.chmod(tmpPath, mode))
     let _ = Posix.fdClose(fd)
     match writeResult with
     | Ok(_) -> Posix.rename(tmpPath, path)
