@@ -69,3 +69,20 @@ test grepDashIMatchesAnyCase = Instance.withInstance(fun i ->
   Stdlib.Test.all(
     [ Instance.exitedWith(code, 0, "-i is accepted")
       Instance.says(out, "Me.Gr.findTotal:", "and matches in any case") ]))
+
+
+test grepInAModuleSaysWhenNothingMatched = Instance.withInstance(fun i ->
+  let (code, out, err) =
+    Instance.streams(
+      i,
+      [ "grep", "remoteAddr\\|peer", "Darklang.Stdlib.HttpServer" ])
+
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 0, "no match is not a failure")
+      Stdlib.Test.equal(out, "")
+      Instance.says(err, "no match under Darklang.Stdlib.HttpServer", "says so")
+
+      Instance.says(
+        err,
+        "plain text, not a pattern",
+        "and that a pattern is plain text") ]))

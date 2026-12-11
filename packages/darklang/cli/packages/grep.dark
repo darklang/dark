@@ -72,10 +72,10 @@ let searchOwn(state: AppState, text: String): AppState =
     printHint("`dark grep <text> Darklang` searches what Darklang ships.")
     failed(state)
   else
-    let found = searchItems(state, text, items)
-    if found then
+    if searchItems(state, text, items) then
       ()
     else
+      patternHint(text)
       printHint(
         "no match in your own code; `dark grep <text> Darklang` also searches what Darklang ships.")
 
@@ -89,8 +89,23 @@ let search(state: AppState, text: String, scope: List<String>): AppState =
     printHint("`dark ls` lists modules; a module is spelled the way `dark nav` takes it.")
     failed(state)
   else
-    let _ = searchItems(state, text, items)
+    if searchItems(state, text, items) then
+      ()
+    else
+      patternHint(text)
+      printHint($"no match under {Stdlib.String.join(scope, ".")}.")
+
     state
+
+
+/// A miss for text written as a grep pattern (`a\|b`, `x.*y`) is a miss for that exact text.
+let patternHint(text: String): Unit =
+  if
+    [ "\\|", "|", ".*", "\\b", "\\." ] |> Stdlib.List.any(fun p -> Stdlib.String.contains(text, p))
+  then
+    printHint("`dark grep` looks for plain text, not a pattern; run it once per word.")
+  else
+    ()
 
 
 /// Prints every matching line of <param items>; true when there was one.
