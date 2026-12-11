@@ -328,16 +328,9 @@ let requirementBadges(
   |> Stdlib.Dict.fromList
 
 
-/// Effects describe the body; runtime permissions check the actual resources.
+/// The line `view` shows under a function, worded as a save reports it.
 let policyLinesForHash(hash: String): List<String> =
-  let requirementsLine = "permission requirements: " + requirementDisplay(hash)
-  let (_, reasons) = Effects.reasons(hash)
-  if
-    Stdlib.List.any(reasons, fun((effect, _)) -> effect == LanguageTools.Permissions.Effect.Raise)
-  then
-    [ requirementsLine, "can raise a runtime error" ]
-  else
-    [ requirementsLine ]
+  [ "effects: " + Effects.saveSummary(None, hash) ]
 
 
 /// Label grants and explicit blocks separately, including when either is empty.
@@ -610,7 +603,7 @@ let approvalMetadataLines(
     | Some(previous) -> $"{shortVersion(previous)} → {current}"
     | None -> current
 
-  [ $"  Version:       {version}", $"  Requirements:  {describeRequirements(requirements)}" ]
+  [ $"  Version:       {version}", $"  Effects:       {describeRequirements(requirements)}" ]
 
 
 /// Print the review heading and return the requirements already read for it.
