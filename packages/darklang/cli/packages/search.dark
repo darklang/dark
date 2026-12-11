@@ -947,11 +947,41 @@ let nothingFoundLines(found: NothingFound): List<String> =
   | None -> Stdlib.List.flatten([ partial, alone, typos ])
 
 
+/// A doc comment as a reader sees it: `{{code}}` and `<param x>` (or var, fn, type) become
+/// backticked, and a name inside code is just the name.
+let renderDocMarkup(desc: String): String =
+  // \u0001 and \u0002 stand for a tag's ends until it is known whether it sits in code
+  let tagged =
+    [ "param", "var", "fn", "type" ]
+    |> Stdlib.List.fold(desc, fun(text, kind) ->
+      match Stdlib.String.split(text, $"<{kind} ") with
+      | [] -> text
+      | [first, ...rest] ->
+        rest
+        |> Stdlib.List.map(fun piece ->
+          match Stdlib.String.splitFirst(piece, ">") with
+          | Some((name, after)) -> "\u0001" + name + "\u0002" + after
+          | None -> $"<{kind} {piece}")
+        |> Stdlib.List.prepend(first)
+        |> Stdlib.String.join(""))
+
+  tagged
+  |> Stdlib.String.replaceAll("{{", "`")
+  |> Stdlib.String.replaceAll("}}", "`")
+  |> Stdlib.String.split("`")
+  |> Stdlib.List.indexedMap(fun(i, part) ->
+    let mark = if i % 2 == 0 then "`" else ""
+    part
+    |> Stdlib.String.replaceAll("\u0001", mark)
+    |> Stdlib.String.replaceAll("\u0002", mark))
+  |> Stdlib.String.join("`")
+
+
 let docBlock(desc: String, indent: String): String =
   if Stdlib.String.isEmpty(desc) then
     ""
   else
-    let lines = Stdlib.String.splitOnNewline(desc)
+    let lines = Stdlib.String.splitOnNewline(renderDocMarkup(desc))
     lines
     |> Stdlib.List.map(fun line -> Stdlib.Cli.UI.Colors.dimText(indent + line))
     |> Stdlib.String.join("\n")
@@ -1856,7 +1886,15 @@ let executeQuery(state: AppState, args: List<String>): AppState =
               renderSection(parsed.mode, "type", resultCap, results.types, fun item ->
                 let mark = Query.deprecationMarkerAt(depSets, item.location, item.entity.hash)
                 let ctx = contextFor(state.currentBranchId, item)
-                let defn = Signatures.formatType(ctx, fullPathOf(item), item.entity)
+                // a big enum is one long line; at a terminal it is clipped, and `view` has it all
+                let defn =
+                  let full = Signatures.formatType(ctx, fullPathOf(item), item.entity)
+                  if Stdlib.Cli.Sys.isTerminal(1) then
+                    let size = Stdlib.Cli.Tui.TerminalSession.currentSize()
+                    Stdlib.Cli.Tui.Text.clipMarked(full, size.width - 2)
+                  else
+                    full
+
                 withOptionalDoc(parsed.withDocs, $"{defn}{mark}", item.entity.description))
             | "trait" ->
               renderSection(parsed.mode, "trait", resultCap, results.traits, fun item ->

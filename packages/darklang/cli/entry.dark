@@ -46,5 +46,5 @@ let executeCliCommand(args: List<String>): UInt8 =
     // If the command launched a full-screen SubApp (a TUI like the workbench), hand off to the
     // interactive loop so it actually runs, instead of exiting the instant the command returns.
     match resultState.currentPage with
-    | SubApp(_) -> runInteractiveLoop(resultState, Stdlib.Host.begin())
+    | SubApp(_) | InteractiveNav(_) -> runInteractiveLoop(resultState, Stdlib.Host.begin())
     | _ -> resultState.exitCode
