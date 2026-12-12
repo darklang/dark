@@ -152,3 +152,17 @@ test toolsRankAfterStdlib = Instance.withInstance(fun i ->
       Stdlib.Test.expect(
         stdlib >= 0 && stdlib < cli,
         $"Stdlib ranks first:\n{out}") ]))
+
+
+test docMarkupReadsAsText =
+  Stdlib.Test.all(
+    [ Cli.Packages.Search.renderDocMarkup(
+        "Calls <param fn> on every <var val> in <param list>.")
+      |> Stdlib.Test.equal("Calls `fn` on every `val` in `list`.")
+
+      Cli.Packages.Search.renderDocMarkup(
+        "If {{Some <var value>}}, returns {{Ok}}; see <fn map2>.")
+      |> Stdlib.Test.equal("If `Some value`, returns `Ok`; see `map2`.")
+
+      Cli.Packages.Search.renderDocMarkup("a -> b, no tags")
+      |> Stdlib.Test.equal("a -> b, no tags") ])

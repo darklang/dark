@@ -574,9 +574,21 @@ let moveDown(navState: State, viewportHeight: Int64): State =
     navState
 
 
+// Started from a shell (`dark search`, `dark nav`), leaving it leaves `dark`.
 let exitToMainPrompt(state: AppState, session: Session): AppState =
   let _stoppedTerminal = Stdlib.Cli.Tui.TerminalSession.stop(session.terminal)
-  { state with currentPage = Page.MainPrompt, prompt = Prompt.Editing.clear(state.prompt) }
+  { state with
+      currentPage = Page.MainPrompt
+      prompt = Prompt.Editing.clear(state.prompt)
+      isExiting = state.nonInteractive }
+
+
+/// The name `view` takes for <param location>.
+let viewName(location: PackageLocation): String =
+  match location with
+  | Module(path) -> Stdlib.String.join(path, ".")
+  | Type(loc) | Value(loc) | Function(loc) | Trait(loc) | Impl(loc) | Test(loc) ->
+    PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)
 
 
 let selectAndExit(state: AppState, session: Session): AppState =
@@ -586,12 +598,17 @@ let selectAndExit(state: AppState, session: Session): AppState =
     match Stdlib.List.getAt(navState.items, navState.selectedIndex) with
     | Some(selectedItem) ->
       let _stoppedTerminal = Stdlib.Cli.Tui.TerminalSession.stop(session.terminal)
-      let newState = Nav.navTo(state, selectedItem.location)
-      let locationStr = formatLocation(selectedItem.location)
-      Stdlib.printLine(Stdlib.Cli.UI.Colors.success($"Selected: {locationStr}"))
-      { newState with
-          currentPage = Page.MainPrompt
-          prompt = Prompt.Editing.clear(newState.prompt) }
+      if state.nonInteractive then
+        // from a shell there is no prompt to move: show the pick, and leave
+        let shown = View.execute(state, [ viewName(selectedItem.location) ])
+        { shown with currentPage = Page.MainPrompt, isExiting = true }
+      else
+        let newState = Nav.navTo(state, selectedItem.location)
+        let locationStr = formatLocation(selectedItem.location)
+        Stdlib.printLine(Stdlib.Cli.UI.Colors.success($"Selected: {locationStr}"))
+        { newState with
+            currentPage = Page.MainPrompt
+            prompt = Prompt.Editing.clear(newState.prompt) }
     | None -> exitToMainPrompt(state, session)
   else
     exitToMainPrompt(state, session)
@@ -659,7 +676,18 @@ let performSearch(navState: State): State =
     // No tests, as `dark search` leaves them out by default; this mode has no
     // flag to ask for them, and browsing a module still lists its tests.
     let withoutTests = { results with tests = [] }
-    let searchItems = Stdlib.List.flatten([ moduleItems, leafNavItems(withoutTests, Names.Full) ])
+    // ranked the way `dark search <words>` ranks them
+    let ranker = Search.rankerFor(navState.searchQuery)
+    let searchItems =
+      Stdlib.List.flatten([ moduleItems, leafNavItems(withoutTests, Names.Full) ])
+      |> Stdlib.List.sortBy(fun item ->
+        match Stdlib.String.split(viewName(item.location), ".") with
+        | [owner, ...rest] ->
+          match Stdlib.List.splitLast(rest) with
+          | Some((modules, name)) -> Search.rankKey(ranker, owner, modules, name)
+          | None -> Search.rankKey(ranker, owner, [], owner)
+        | [] -> "")
+
     { navState with items = searchItems, selectedIndex = 0, scrollOffset = 0 } |> refreshFocusRows
 
 
