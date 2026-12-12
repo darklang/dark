@@ -93,6 +93,15 @@ test toStringAndParse =
       Stdlib.BigInt.parse("5_000")
       |> Stdlib.Test.equal(Error(Stdlib.BigInt.ParseError.BadFormat))
 
+      Stdlib.BigInt.parse("12\u0000")
+      |> Stdlib.Test.equal(Error(Stdlib.BigInt.ParseError.BadFormat))
+
+      Stdlib.BigInt.parse("1\u00002")
+      |> Stdlib.Test.equal(Error(Stdlib.BigInt.ParseError.BadFormat))
+
+      Stdlib.BigInt.parse("12a")
+      |> Stdlib.Test.equal(Error(Stdlib.BigInt.ParseError.BadFormat))
+
       // arbitrary precision: a value past Int64.MinValue still parses
       Stdlib.BigInt.parse("-9223372036854775809")
       |> Stdlib.Test.equal(Ok(-9223372036854775809z)) ])
