@@ -20,9 +20,10 @@ type ReferenceNamesBySource =
 let referenceNameOverrides(
   branch: Uuid,
   targets: List<LanguageTools.ProgramTypes.Reference>,
-  before: Option<String>)
+  before: Option<String>,
+  draft: Bool)
   : List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot> =
-  Builtin.pmReferenceNameOverrides(branch, targets, before)
+  Builtin.pmReferenceNameOverrides(branch, targets, before, draft)
 
 
 let indexReferenceSnapshots(
@@ -64,13 +65,24 @@ let referenceSnapshotsAt(
     List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Reference)>,
   before: Option<String>)
   : List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot> =
+  referenceSnapshotsIn(branch, sources, before, true)
+
+
+/// <fn referenceSnapshotsAt>, in the branch's committed view when <param draft> is false.
+let referenceSnapshotsIn(
+  branch: Uuid,
+  sources:
+    List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Reference)>,
+  before: Option<String>,
+  draft: Bool)
+  : List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot> =
   let sources = Stdlib.List.unique(sources)
   let targets =
     sources
     |> Stdlib.List.map(fun((_, target)) -> target)
     |> Stdlib.List.unique
 
-  let saved = referenceNameOverrides(branch, targets, before) |> indexReferenceSnapshots
+  let saved = referenceNameOverrides(branch, targets, before, draft) |> indexReferenceSnapshots
   let originals = storedReferenceSnapshots(sources) |> indexReferenceSnapshots
   sources
   |> Stdlib.List.filterMap(fun source ->

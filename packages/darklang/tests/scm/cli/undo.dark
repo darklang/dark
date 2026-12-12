@@ -371,3 +371,34 @@ test aRefreshResolvesTheBodyUndoSelected =
         $"{name}()",
         "91838011",
         "discard restores the resolved commit") ])
+
+
+test undoBackToTheCommittedVersionLeavesNothingChanged = scenario(fun dark ->
+  let p = "Tests.PutBack"
+  [ saveNumber(dark, $"{p}.a", "1")
+    save(dark, $"{p}.caller", $"(): Int64 = {p}.a() + 1")
+    commit(dark, "first versions")
+    saveNumber(dark, $"{p}.a", "2")
+    same(
+      draft(dark),
+      [ $"followed {p}.caller", $"updated {p}.a" ],
+      "an edit and its follower")
+
+    run(dark, [ "undo", $"{p}.a" ])
+    same(
+      draft(dark),
+      [],
+      "main: back on the committed versions, nothing is changed")
+
+    says(dark, [ "status" ], "no changed names", "status says so too")
+    switch(dark, "put-back")
+    saveNumber(dark, $"{p}.a", "3")
+    run(dark, [ "undo", $"{p}.a" ])
+    says(
+      dark,
+      [ "diff", "put-back" ],
+      "changes nothing",
+      "diff: the branch nets out")
+
+    same(draft(dark), [], "and status agrees with diff")
+    switch(dark, "main") ])
