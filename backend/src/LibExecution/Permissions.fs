@@ -214,17 +214,26 @@ module Request =
       | None -> Suggestion.NoRule
 
 
-  /// Accept literal IPv4 addresses only; localhost has one fixed meaning.
+  /// Accept literal IPv4 and IPv6 addresses only; localhost has one fixed meaning. An IPv6
+  /// address is kept in its shortest form, so two spellings of one address are one rule.
   /// Never resolve a permission's address through DNS.
   let serverAddress (address : string) : Result<string, string> =
     let address = if address = "localhost" then "127.0.0.1" else address
-    match System.Net.IPAddress.TryParse address with
+    let bare = address.TrimStart('[').TrimEnd(']')
+    match System.Net.IPAddress.TryParse bare with
     | true, ip when
       ip.AddressFamily = System.Net.Sockets.AddressFamily.InterNetwork
       && ip.ToString() = address
       ->
       Ok address
-    | _ -> Error $"Invalid bind address: {address}; use an IPv4 address or localhost"
+    | true, ip when
+      ip.AddressFamily = System.Net.Sockets.AddressFamily.InterNetworkV6
+      && ip.ScopeId = 0L
+      && not (bare.Contains '%')
+      ->
+      Ok(ip.ToString())
+    | _ ->
+      Error $"Invalid bind address: {address}; use an IPv4 or IPv6 address, or localhost"
 
   let httpServer (address : string) (port : int) : Result<Request, string> =
     if port < 0 || port > 65535 then
@@ -613,7 +622,7 @@ module Rule =
   let denies (rule : Rule) (request : Request) : bool =
     match rule, request with
     | Rule.Env(AccessKind.Read, _), Request.EnvList -> true
-    | Rule.HttpServer(_, ports), Request.HttpServer("0.0.0.0", port) ->
+    | Rule.HttpServer(_, ports), Request.HttpServer(("0.0.0.0" | "::"), port) ->
       Scope.covers same ports port
     | _ -> coversWithPathComparison denyPathComparison rule request
 

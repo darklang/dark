@@ -156,8 +156,9 @@ dark serve MyApp.router --port 9090
 | `--max-body-bytes N` | The largest request body accepted. | 30 MB       |
 | `--live`             | Follow your edits; see below.      | Off         |
 
-`--bind 0.0.0.0` listens on every network interface, not just this machine. A
-larger body is answered 413.
+`--bind 0.0.0.0` listens on every network interface, not just this machine;
+`--bind ::` does too, on IPv6 as well. An IPv6 address works like an IPv4 one:
+`--bind ::1`. A larger body is answered 413.
 
 ### Follow your edits
 

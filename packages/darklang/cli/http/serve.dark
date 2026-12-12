@@ -46,7 +46,8 @@ let parseArgs(rest: List<String>, acc: Args): Args =
   | ["--bind", value, ...tail] ->
     match LanguageTools.Permissions.serverAddress(value) with
     | Some(address) -> parseArgs(tail, { acc with address = address })
-    | None -> { acc with error = Some("Invalid --bind: use an IPv4 address or localhost") }
+    | None ->
+      { acc with error = Some("Invalid --bind: use an IPv4 or IPv6 address, or localhost") }
   | ["--port", value, ...tail] ->
     match Stdlib.Int64.parse(value) with
     | Error(_) -> { acc with error = Some($"Invalid --port: {value}") }
@@ -181,12 +182,15 @@ let execute(state: AppState, args: List<String>): AppState =
                 $"Max body bytes: {maxBytesStr}"
                 following
                 ""
-                Stdlib.Cli.UI.Colors.success($"Listening on http://{parsed.address}:{portStr}") ]
+                Stdlib.Cli.UI.Colors.success(
+                  $"Listening on http://{LanguageTools.Permissions.urlHost(parsed.address)}:{portStr}") ]
 
             let scope =
               if parsed.address == "0.0.0.0" then
                 "All IPv4 interfaces."
-              else if Stdlib.String.startsWith(parsed.address, "127.") then
+              else if parsed.address == "::" then
+                "All interfaces, IPv4 and IPv6."
+              else if Stdlib.String.startsWith(parsed.address, "127.") || parsed.address == "::1" then
                 "Local connections only."
               else
                 $"Connections on {parsed.address} only."
