@@ -50,6 +50,53 @@ let branchPreview(branchId: Uuid): List<Conflicts.Conflict> =
   | Error(_) -> []
 
 
+let hashesByKey(binds: List<Conflicts.Binding>): Dict<String, String> =
+  binds
+  |> Stdlib.List.map(fun b -> (Conflicts.bindingKey(b.owner, b.modules, b.name), b.hash))
+  |> Stdlib.Dict.fromEntries
+
+
+/// Of <param binds>, the ones that change something against the layer below: a different version
+/// from <param below> (hashes by binding key), or the same version read through different
+/// reference names, which a reference-only edit after a rename is. Each view is a branch and
+/// whether its draft counts. `diff` and the draft both ask this, so they agree on what nets out.
+let changedAgainst(
+  binds: List<Conflicts.Binding>,
+  below: Dict<String, String>,
+  above: (Uuid * DraftView),
+  under: (Uuid * DraftView))
+  : List<Conflicts.Binding> =
+  let sameVersion(b: Conflicts.Binding): Bool =
+    Stdlib.Dict.get(below, Conflicts.bindingKey(b.owner, b.modules, b.name)) == Some(b.hash)
+
+  let shared =
+    binds
+    |> Stdlib.List.filter(fun b -> sameVersion(b))
+    |> Stdlib.List.map(fun b -> sourceOfBinding(b))
+
+  if Stdlib.List.isEmpty(shared) then
+    binds
+  else
+    let namesIn(at: (Uuid * DraftView)): ReferenceNamesBySource =
+      let (branch, view) = at
+      referenceSnapshotsIn(branch, shared, None, view) |> indexReferenceSnapshots
+
+    let aboveNames = namesIn(above)
+    let underNames = namesIn(under)
+    let namesAt(
+      index: ReferenceNamesBySource,
+      b: Conflicts.Binding)
+      : List<
+      (LanguageTools.ProgramTypes.Reference * Option<LanguageTools.ProgramTypes.PackageLocation>)> =
+      Stdlib.Dict.get(index, sourceOfBinding(b))
+      |> Stdlib.Option.map(fun snapshot -> snapshot.names)
+      |> Stdlib.Option.withDefault([])
+
+    binds
+    |> Stdlib.List.filter(fun b ->
+      Stdlib.Bool.not(sameVersion(b) && namesAt(aboveNames, b) == namesAt(underNames, b)))
+
+
 /// Everything a branch CHANGES vs its parent. Broader than the conflict preview, which shows only
 /// collisions; names re-bound to the parent's current version are no-ops and omitted.
 ///
@@ -73,50 +120,24 @@ let branchDiffEntries(branchId: Uuid): List<BranchDiffEntry> =
 
   let names = Branches.touchedNames(branchId)
   let parent = branchParentOf(branchId)
-  let parentBinds = parentBindings(parent, names)
-  let parentByKey =
-    parentBinds
-    |> Stdlib.List.map(fun b -> (Conflicts.bindingKey(b.owner, b.modules, b.name), b.hash))
-    |> Stdlib.Dict.fromEntries
-
-  let shared =
-    branchBinds
-    |> Stdlib.List.filter(fun b ->
-      Stdlib.Dict.get(parentByKey, Conflicts.bindingKey(b.owner, b.modules, b.name))
-      == Some(b.hash))
-    |> Stdlib.List.map(sourceOfBinding)
-
-  let namesBySource(scope: Uuid): ReferenceNamesBySource =
-    referenceSnapshots(scope, shared) |> indexReferenceSnapshots
-
-  let branchNames = namesBySource(branchId)
-  let parentNames = namesBySource(parent)
-  let namesAt(
-    index: ReferenceNamesBySource,
-    b: Conflicts.Binding)
-    : List<
-    (LanguageTools.ProgramTypes.Reference * Option<LanguageTools.ProgramTypes.PackageLocation>)> =
-    Stdlib.Dict.get(index, sourceOfBinding(b))
-    |> Stdlib.Option.map(fun snapshot -> snapshot.names)
-    |> Stdlib.Option.withDefault([])
-
-  branchBinds
-  |> Stdlib.List.filterMap(fun b ->
+  let parentByKey = hashesByKey(parentBindings(parent, names))
+  changedAgainst(
+    branchBinds,
+    parentByKey,
+    (branchId, DraftView.WithDraft),
+    (parent, DraftView.WithDraft))
+  |> Stdlib.List.map(fun b ->
     let parentHash =
       Stdlib.Dict.get(parentByKey, Conflicts.bindingKey(b.owner, b.modules, b.name))
       |> Stdlib.Option.withDefault("")
 
-    if b.hash == parentHash && namesAt(branchNames, b) == namesAt(parentNames, b) then
-      None
-    else
-      let change = if parentHash == "" then "new" else "changed"
-      BranchDiffEntry
-        { name = Conflicts.fqn(b.owner, b.modules, b.name)
-          kind = b.itemType
-          change = change
-          parentHash = parentHash
-          hash = b.hash }
-      |> Option.Some)
+    let change = if parentHash == "" then "new" else "changed"
+    BranchDiffEntry
+      { name = Conflicts.fqn(b.owner, b.modules, b.name)
+        kind = b.itemType
+        change = change
+        parentHash = parentHash
+        hash = b.hash })
   // new first, then changed, each alphabetical
   |> Stdlib.List.sortBy(fun e ->
     let rank = if e.change == "new" then 0 else 1

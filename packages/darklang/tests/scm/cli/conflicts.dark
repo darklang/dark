@@ -312,7 +312,12 @@ test resolveOnABranchTakesTheirsOrKeepsMine =
         "kept the branch's",
         "mine keeps the branch's version")
 
-      same(draft(dark), [ "updated Tests.App.mine" ], "as a draft edit")
+      same(
+        draft(dark),
+        [],
+        "keeping the branch's committed version is no new version")
+
+      draftIsNotEmpty(dark, "but the decision waits in the draft")
       same(mergePreview(dark, "feat"), [], "and the merge preview is clean")
       switch(dark, "main")
       refuses(

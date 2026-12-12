@@ -1054,19 +1054,27 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
           Param.make
             "before"
             (TypeReference.option TString)
-            "Read names as they were at this timestamp, or use None for current names" ]
+            "Read names as they were at this timestamp, or use None for current names"
+          Param.make
+            "draft"
+            TBool
+            "Include the branch's draft; false reads its committed view" ]
       returnType =
         TList(TCustomType(NR.ok (PT2DT.ReferenceNamesSnapshot.typeName ()), []))
       description = "Read this branch's saved reference names."
       fn =
         (function
-        | _, _, _, [| DUuid branchGuid; DList(_, Items(targets)); before |] ->
+        | _,
+          _,
+          _,
+          [| DUuid branchGuid; DList(_, Items(targets)); before; DBool draft |] ->
           let before = cutoffFromDT before
           let snapshots =
             LibDB.ReferenceNames.overrides
               (branchOfParam branchGuid)
               (List.map PT2DT.Reference.fromDT targets)
               before
+              draft
           snapshots
           |> List.map PT2DT.ReferenceNamesSnapshot.toDT
           |> Dval.list (PT2DT.ReferenceNamesSnapshot.knownType ())

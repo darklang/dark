@@ -66,14 +66,20 @@ let private mainStates =
   System.Collections.Concurrent.ConcurrentDictionary<bool, System.Guid list * State>()
 do Caching.register (fun () -> mainStates.Clear())
 
-let private loadAt (branch : PT.BranchId) (before : Option<string>) : State =
+/// <param draft> false reads the branch's committed view: its draft left out.
+let private loadAt
+  (branch : PT.BranchId)
+  (before : Option<string>)
+  (draft : bool)
+  : State =
   let cutoff =
     before |> Option.toList |> List.map (fun stamp -> "before", Sql.string stamp)
   let metadata = "p.op_kind IN ('rename', 'reference-names', 'decision')"
   // Main's ops: its draft too when main is the reader, its committed work otherwise.
+  let mainDraft = branch.IsMain && draft
   let mainPredicate =
     let visible =
-      OpHistory.visibility (if branch.IsMain then "1 = 1" else "0 = 1") before
+      OpHistory.visibility (if mainDraft then "1 = 1" else "0 = 1") before
     // `+` keeps SQLite on the op-kind index: main's ops are nearly the whole log.
     $"{metadata} AND +p.branch_id = @main AND {visible}"
   let parameters = ("main", Sql.string (string PT.BranchId.Main)) :: cutoff
@@ -83,7 +89,7 @@ let private loadAt (branch : PT.BranchId) (before : Option<string>) : State =
     |> Sql.parameters parameters
     |> Sql.executeRows (fun r -> r.uuid "id")
   let mainState =
-    match mainStates.TryGetValue branch.IsMain with
+    match mainStates.TryGetValue mainDraft with
     | true, (previous, state) when Option.isNone before && previous = ids -> state
     | _ ->
       let rows =
@@ -96,7 +102,7 @@ let private loadAt (branch : PT.BranchId) (before : Option<string>) : State =
           BS.PT.PackageOp.tryDeserialize (r.uuid "id") (r.bytes "op_blob"))
       let state = rows |> List.choose snd |> List.fold apply Map.empty
       if Option.isNone before then
-        mainStates[branch.IsMain] <- (List.map fst rows, state)
+        mainStates[mainDraft] <- (List.map fst rows, state)
       state
   // A branch's chain over main: its own ops, and what its ancestors below main committed.
   let overlay =
@@ -107,7 +113,8 @@ let private loadAt (branch : PT.BranchId) (before : Option<string>) : State =
         Layers.chainOf branch
         |> List.filter (fun b -> not b.IsMain)
         |> List.map string
-      let visible = OpHistory.visibility "p.branch_id = @start" before
+      let own = if draft then "p.branch_id = @start" else "0 = 1"
+      let visible = OpHistory.visibility own before
       Sql.query
         $"SELECT p.id, p.op_blob FROM package_ops p
           WHERE {metadata} AND p.branch_id IN (SELECT value FROM json_each(@chain))
@@ -123,7 +130,7 @@ let private loadAt (branch : PT.BranchId) (before : Option<string>) : State =
       |> (List.choose identity)
   List.fold apply mainState overlay
 
-let load branch = loadAt branch None
+let load branch = loadAt branch None true
 
 let private patch visit (state : State) location target item =
   match Map.tryFind (location, target) state with
@@ -269,8 +276,8 @@ let captureForStorage
 
 /// Read the saved reference-name changes for these content versions.
 /// Dark combines them with the original names when building snapshots.
-let overrides branch (targets : List<PT.Reference>) before =
-  let state = loadAt branch before
+let overrides branch (targets : List<PT.Reference>) before draft =
+  let state = loadAt branch before draft
   let wanted = Set.ofList targets
   state
   |> Map.toList

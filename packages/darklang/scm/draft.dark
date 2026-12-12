@@ -12,7 +12,8 @@ module Darklang.SCM.Draft
 
 /// The current draft, as anything describing it needs to see it.
 type Picture =
-  { /// Every name the draft touches, in authoring order.
+  { /// Every name the draft changes, in authoring order. A name bound back to its committed
+    /// version is not a change, and is left out.
     bindings: List<Conflicts.Binding>
 
     /// Of those, the fully-qualified names whose CURRENT binding propagation wrote rather than a person.
@@ -36,7 +37,7 @@ type Picture =
 
 /// Read the whole picture. One call, five reads, and the only place they happen.
 let read(unit: Unit): Picture =
-  let bindings = PackageOps.draftBindings()
+  let bindings = PackageOps.draftChanges()
   let review = PackageOps.dependencyReview(bindings)
   // A review that fails repoints nothing; `pendingConstraints.blocked` says why.
   let (_, repoints) = review |> Stdlib.Result.withDefault(([], []))
@@ -80,7 +81,7 @@ type Counts =
 
 
 let counts(unit: Unit): Counts =
-  let bindings = PackageOps.draftBindings()
+  let bindings = PackageOps.draftChanges()
   let review = PackageOps.dependencyReview(bindings)
   // A review that fails repoints nothing; `pendingConstraints.blocked` says why.
   let (_, repoints) = review |> Stdlib.Result.withDefault(([], []))
