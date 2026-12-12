@@ -1213,6 +1213,19 @@ and private parsePipeSegments
              "'?' cannot end a pipe segment"
              []
              (Some "wrap the whole pipeline: `(value |> transform)?`")
+         | WT.EInfix(_, (opR, _), _, _) ->
+           let opText =
+             state.toks
+             |> Array.tryFind (fun t -> t.range = opR)
+             |> Option.map (fun t -> t.text)
+             |> Option.defaultValue "=="
+           errFull
+             state
+             DiagnosticCode.pipeSegment
+             (k + 1)
+             $"`|>` binds looser than `{opText}`, so the pipe's last step is the whole `… {opText} …`"
+             []
+             (Some $"wrap the pipe in parentheses: `(value |> transform) {opText} …`")
          | _ ->
            err state DiagnosticCode.pipeSegment (k + 1) "unsupported pipe segment") // → diagnostic
         segmentsRev
@@ -2400,10 +2413,25 @@ and private parseSpacedApp
   : WT.Expr * int =
   let args = List.rev argsRev
   let endR = WT.exprRange (Seq.head argsRev)
-  match callee with
+  match callee, args with
+  // `Point { p with x = 1 }`: an update names no type. Keep the update itself.
+  | WT.EEnum(er, _, (_, cn), [], _),
+    [ WT.ERecordUpdate(_, record, _, _, _, _) as update ] ->
+    let recordText =
+      match record with
+      | WT.EVariable(_, name) -> name
+      | _ -> "r"
+    state.diagnostics.Add
+      { code = DiagnosticCode.unexpected
+        severity = DiagError
+        range = span er endR
+        message = $"a record update names no type: drop `{cn}` before the `{{`"
+        related = []
+        hint = Some $"write `{{ {recordText} with … }}`" }
+    (update, k)
   // `Ok 5` is not Dark: a constructor's fields go in parentheses, like a call's
   // arguments.
-  | WT.EEnum(er, tname, (cr, cn), [], dot) ->
+  | WT.EEnum(er, tname, (cr, cn), [], dot), _ ->
     state.diagnostics.Add
       { code = DiagnosticCode.unexpected
         severity = DiagError
@@ -2505,7 +2533,16 @@ and parsePostfix (state : ParserState) (e : WT.Expr) (i : int) : WT.Expr * int =
     let question = rng state i
     // Report the unwanted whitespace, then continue parsing as if `?`
     // were adjacent to its operand.
-    if (rng state (i - 1)).end_ <> question.start then
+    if (rng state (i - 1)).end_.row < question.start.row then
+      errFull
+        state
+        DiagnosticCode.unexpected
+        i
+        "'?' can't start a line: it must come directly after its operand"
+        []
+        (Some
+          "bind the value first (`let r = …`, then `r?`), or put the expression in parentheses: `(…)?`")
+    elif (rng state (i - 1)).end_ <> question.start then
       errFull
         state
         DiagnosticCode.unexpected
@@ -2977,6 +3014,33 @@ and parsePrimary (state : ParserState) (i : int) : WT.Expr * int =
         let (p, k2) = parseLetPattern state (i + 1)
         ([ p ], [], k2)
       | _ -> ([], [], i + 1)
+    // `fun (a, b), c ->`: the parentheses were meant as a tuple parameter. Read the other
+    // parameters too, so the body still parses, and show the lambda's own parentheses.
+    let (patsRev, k) =
+      if tok state k = TComma && tok state (i + 1) = TLParen then
+        let nameOf (p : WT.LetPattern) =
+          match p with
+          | WT.LPVariable(_, name) -> name
+          | WT.LPWildcard _ -> "_"
+          | _ -> "x"
+        let group = patsRev |> List.rev |> List.map nameOf |> String.concat ", "
+        let (allRev, k2) = parseCommaLambdaParams state patsRev k
+        let rest =
+          allRev
+          |> List.truncate (List.length allRev - List.length patsRev)
+          |> List.rev
+          |> List.map nameOf
+        errFull
+          state
+          DiagnosticCode.unexpected
+          k
+          "a lambda's parameters all go inside one pair of parentheses"
+          []
+          (let restText = String.concat ", " rest
+           Some $"write `fun(({group}), {restText}) ->`")
+        (allRev, k2)
+      else
+        (patsRev, k)
     // `fun a b -> …` is not Dark. The parameters are still parsed, so recovery
     // sees the shape the author meant; the diagnostic is what makes it an error.
     let firstExtra = k
@@ -3165,6 +3229,21 @@ and private parseLambdaParamList
         parseLambdaParamList state patsRev colonsRev m2
     else
       (patsRev, colonsRev, m)
+
+// `, c, d` after a lambda's parenthesized parameters, prepended to `patsRev`.
+and private parseCommaLambdaParams
+  (state : ParserState)
+  (patsRev : List<WT.LetPattern>)
+  (k : int)
+  : List<WT.LetPattern> * int =
+  if tok state k <> TComma then
+    (patsRev, k)
+  else
+    let (p, k2) = parseLetPattern state (k + 1)
+    if k2 = k + 1 then
+      (patsRev, k + 1)
+    else
+      parseCommaLambdaParams state (p :: patsRev) k2
 
 // `x: Int64` in a lambda's parameters: read past the type, so the rest of the lambda does
 // not turn into a run of follow-on errors, and keep where the `:` was. Outside parentheses

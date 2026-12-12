@@ -199,7 +199,7 @@ test wildcardValueIsEvaluated =
 // The parser rejects _ in expression position because a wildcard does not bind a variable.
 test wildcardCannotBeRead =
   LanguageTools.Parser.Parse.diagnostics("(let _ = 5 in _)")
-  |> Stdlib.List.map(fun((_, message)) -> message)
+  |> Stdlib.List.map(fun((_, message, _)) -> message)
   |> Stdlib.Test.equal([ "expected an expression, found '_'" ])
 
 

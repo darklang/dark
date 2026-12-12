@@ -1502,12 +1502,25 @@ module WrittenTypesToDarkTypes =
       let pfT = tn WTRefs.parsedFile
       DEnum(pfT, pfT, [], "SourceFile", [ sfRecord ])
 
-  // the new parser's syntax diagnostics as a `List<(Range * String)>` for the LSP
+  // the new parser's syntax diagnostics as a `List<(Range * String * Option<String>)>`:
+  // where, what is wrong, and the parser's hint for fixing it
   let diagnosticsToDT (diagnostics : List<P.Diagnostic>) : Dval =
-    let elemVT = VT.tuple (VT.customType (rangeTypeName ()) []) VT.string []
+    let elemVT =
+      VT.tuple
+        (VT.customType (rangeTypeName ()) [])
+        VT.string
+        [ VT.known (KTCustomType(Dval.optionType (), [ VT.string ])) ]
+    let hintToDT (hint : Option<string>) =
+      match hint with
+      | Some h -> Dval.optionSome KTString (DString h)
+      | None -> Dval.optionNone KTString
     DList(
       elemVT,
-      Items(diagnostics |> List.map (fun d -> rangedString d.range d.message))
+      Items(
+        diagnostics
+        |> List.map (fun d ->
+          DTuple(rangeToDT d.range, DString d.message, [ hintToDT d.hint ]))
+      )
     )
 
 // Impure though it performs nothing: the answer is this binary's parser, which changes between
@@ -1533,13 +1546,13 @@ let fns () : List<BuiltInFn> =
             TTuple(
               TCustomType(NR.ok (FQTypeName.fqPackage (PackageRefs.range ())), []),
               TString,
-              []
+              [ TypeReference.option TString ]
             )
           ),
           []
         )
       description =
-        "Parses Darklang source and returns diagnostics as (range, message) pairs, "
+        "Parses Darklang source and returns diagnostics as (range, message, hint) triples, "
         + "along with a syntax tree when available. If <param kind> is Script or "
         + "Package, the tree may include incomplete nodes after an error. "
         + "PackagePartialSave keeps only declarations that pass syntax and package checks."
