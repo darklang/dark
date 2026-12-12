@@ -118,6 +118,14 @@ let exportFrom (sourcePath : string) (outputPath : string) (cutAt : string) : un
       -- refuse or not depending on what ran last. The bindings need no separate
       -- delete; every projection went above.
       DELETE FROM package_ops WHERE commit_hash IS NULL;
+
+      -- A commit whose ops are gone. Every package reload commits the tree as a new baseline and
+      -- purges the old ops, so a builder's store piles up empty "package reload (baseline)"
+      -- commits that a fresh install would otherwise list as its history.
+      DELETE FROM commits
+        WHERE NOT EXISTS (SELECT 1 FROM package_ops WHERE package_ops.commit_hash = commits.hash);
+      UPDATE commits SET parent = ''
+        WHERE parent <> '' AND parent NOT IN (SELECT hash FROM commits);
       """
     + AppliedOps.reset
   Telemetry.count "sql.seed"

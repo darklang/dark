@@ -300,6 +300,18 @@ let seedExportCarriesTheWalAndLeavesIt =
         "INSERT INTO commits (hash, branch_id, origin_ts)
          VALUES ('seed-export-wal-test', '00000000-0000-0000-0000-000000000001', '0')"
       |> ignore<string>
+      // a commit with no ops is dropped from a seed (every reload leaves one), so give it one
+      scalar
+        writer
+        "INSERT INTO package_ops (id, branch_id, authored_on, op_blob, origin_ts, commit_hash)
+         VALUES ('seed-export-wal-test-op', '00000000-0000-0000-0000-000000000001',
+                 '00000000-0000-0000-0000-000000000001', x'00', '0', 'seed-export-wal-test')"
+      |> ignore<string>
+      scalar
+        writer
+        "INSERT INTO commits (hash, branch_id, origin_ts)
+         VALUES ('seed-export-empty', '00000000-0000-0000-0000-000000000001', '0')"
+      |> ignore<string>
 
       Expect.isGreaterThan
         (System.IO.FileInfo(source + "-wal")).Length
@@ -318,6 +330,10 @@ let seedExportCarriesTheWalAndLeavesIt =
           "SELECT count(*) FROM commits WHERE hash = 'seed-export-wal-test'")
         "1"
         "the seed carries the write that was only in the WAL"
+      Expect.equal
+        (scalar read "SELECT count(*) FROM commits WHERE hash = 'seed-export-empty'")
+        "0"
+        "the seed drops a commit that holds no ops"
       Expect.equal
         (scalar read "PRAGMA journal_mode")
         "delete"
