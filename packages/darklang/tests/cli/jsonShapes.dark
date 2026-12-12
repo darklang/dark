@@ -242,7 +242,9 @@ test emptyAnswersKeepTheirShape = Instance.withInstance(fun i ->
       check(
         i,
         [ "search", "length", "zzzq", "--json" ],
-        [ (fun j -> rowsHaveKeys(field(j, "wordCounts"), [ "count", "word" ]))
+        [ (fun j ->
+             rowsHaveKeys(field(j, "wordCounts"), [ "count", "names", "word" ]))
+
           (fun j ->
              isTrue(
                Stdlib.List.length(rows(field(j, "wordCounts"))) == 2,

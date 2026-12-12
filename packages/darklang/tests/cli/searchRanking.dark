@@ -272,6 +272,8 @@ test conceptNotes =
       says("timezone", "UTC")
       says("raise an error with a message", "Error(message)")
       says("channel send receive", "Exec.spawn")
+      says("array index get", "List.getAt")
+      says("exit with code", "`main` returns")
       Cli.Packages.Search.conceptNote("read a text file")
       |> Stdlib.Test.equal(None)
 
