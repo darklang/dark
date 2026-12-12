@@ -49,7 +49,7 @@ let addAuthored(
   if Stdlib.Bool.not(Stdlib.List.isEmpty(duplicates)) then
     Error("Declared more than once: " + Stdlib.String.join(duplicates, ", "))
   else
-    let (resolvedOps, unresolvedCalls) = LanguageTools.PackageManager.resolveTraitCalls(ops)
+    let (resolvedOps, unresolvedCalls, clean) = LanguageTools.PackageManager.resolveTraitCalls(ops)
     let stabilizedOps = resolvedOps |> LanguageTools.PackageManager.stabilizeHashes
     let added = add(branchId, stabilizedOps)
 
@@ -60,7 +60,8 @@ let addAuthored(
     | [] ->
       match added with
       | Ok(_) ->
-        let report = LanguageTools.AtRestTypeChecker.checkPackageOpsOn(branchId, stabilizedOps)
+        let clean = if branchId == currentBranch() then clean else []
+        let report = checkStored(branchId, resolvedOps, stabilizedOps, clean)
         // Keep the type error as the only warning on a failed check.
         let calls =
           if report.verdict == LanguageTools.AtRestTypeChecker.Verdict.Failed then
@@ -71,6 +72,73 @@ let addAuthored(
         Ok(Authored { report = report, unresolvedTraitCalls = calls })
       | Error(message) -> Error(message)
     | failed -> Error(takeBackFailedValues(branchId, stabilizedOps, added, failed))
+
+
+/// The at-rest report for a batch just stored as <param stored>, the hashed <param resolved>.
+/// Resolving trait calls already checked <param resolved>, and an item it passed with nothing to
+/// say (<param clean>) is not checked again: hashing changed only the hashes it names. Trait impls
+/// are always checked again, since they shape what the rest is checked against.
+let checkStored(
+  branchId: Uuid,
+  resolved: List<LanguageTools.ProgramTypes.PackageOp>,
+  stored: List<LanguageTools.ProgramTypes.PackageOp>,
+  clean: List<LanguageTools.ProgramTypes.Hash>)
+  : LanguageTools.AtRestTypeChecker.Report =
+  let cleanHashes =
+    clean
+    |> Stdlib.List.map(fun h -> (LanguageTools.ProgramTypes.hashToString(h), true))
+    |> Stdlib.Dict.fromList
+
+  let item(
+    op: LanguageTools.ProgramTypes.PackageOp)
+    : Option<(LanguageTools.ProgramTypes.Hash * LanguageTools.ProgramTypes.Reference)> =
+    match op with
+    | AddType(t) -> Some((t.hash, LanguageTools.ProgramTypes.Reference.PackageType(t.hash)))
+    | AddValue(v) -> Some((v.hash, LanguageTools.ProgramTypes.Reference.PackageValue(v.hash)))
+    | AddFn(fn) -> Some((fn.hash, LanguageTools.ProgramTypes.Reference.PackageFn(fn.hash)))
+    | AddTest(t) -> Some((t.hash, LanguageTools.ProgramTypes.Reference.PackageTest(t.hash)))
+    | _ -> None
+
+  let passed(op: LanguageTools.ProgramTypes.PackageOp): Bool =
+    match item(op) with
+    | Some((h, _)) ->
+      Stdlib.Dict.containsKey(cleanHashes, LanguageTools.ProgramTypes.hashToString(h))
+    | None -> false
+
+  let pairs = Stdlib.List.zipShortest(resolved, stored)
+  let passedItems =
+    pairs
+    |> Stdlib.List.filterMap(fun((before, after)) ->
+      if passed(before) then
+        item(after)
+        |> Stdlib.Option.map(fun((_, reference)) ->
+          LanguageTools.AtRestTypeChecker.ItemReport
+            { item = reference
+              verdict = LanguageTools.AtRestTypeChecker.Verdict.Checked
+              diagnostics = []
+              warnings = []
+              resolutions = [] })
+      else
+        None)
+
+  let rest =
+    pairs
+    |> Stdlib.List.filterMap(fun((before, after)) -> if passed(before) then None else Some(after))
+
+  let checksSomething(op: LanguageTools.ProgramTypes.PackageOp): Bool =
+    match op with
+    | AddTraitImpl(_) -> true
+    | _ -> Stdlib.Option.isSome(item(op))
+
+  let report =
+    if Stdlib.List.any(rest, checksSomething) then
+      LanguageTools.AtRestTypeChecker.checkPackageOpsOn(branchId, rest)
+    else
+      LanguageTools.AtRestTypeChecker.emptyReport()
+
+  match report.items with
+  | [] -> { report with items = passedItems }
+  | items -> LanguageTools.AtRestTypeChecker.Run.reportItems(Stdlib.List.concat(items, passedItems))
 
 
 /// Unbind the values a save could not evaluate, and say what that left. A batch (`dark import`,

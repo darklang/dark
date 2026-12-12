@@ -554,7 +554,7 @@ module ContextualLiterals =
       let stored =
         ops
         |> LanguageTools.PackageManager.resolveTraitCalls
-        |> Stdlib.Tuple2.first
+        |> Stdlib.Tuple3.first
         |> LanguageTools.PackageManager.stabilizeHashes
 
       match itemNamed(stored, name) with

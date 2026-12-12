@@ -159,7 +159,7 @@ let tests =
                   PT.Reference.PackageFn callerHash,
                   None
                 ) ]
-            let! resolved, _ =
+            let! resolved, _, _ =
               TraitCalls.resolveTraitCalls
                 (executionStateFor pmPT false)
                 PT.BranchId.Main

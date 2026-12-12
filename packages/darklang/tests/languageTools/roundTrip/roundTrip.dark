@@ -173,7 +173,7 @@ let stabilize(
   let stableAll =
     all
     |> LanguageTools.PackageManager.resolveTraitCalls
-    |> Stdlib.Tuple2.first
+    |> Stdlib.Tuple3.first
     |> LanguageTools.PackageManager.stabilizeHashes
 
   let byPlaceholder =

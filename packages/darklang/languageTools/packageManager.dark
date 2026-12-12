@@ -701,10 +701,13 @@ type UnresolvedTraitCall =
 ///
 /// Before `stabilizeHashes`, so a choice at a placeholder hash moves with everything else. A call
 /// whose self type is only known at run time (inside a bounded generic) comes back unchanged.
-/// Also return unresolved calls by item name, for reporting after the save.
+/// Also return unresolved calls by item name, for reporting after the save, and the items the
+/// check behind the resolving passed with nothing to say, by their hashes in <param ops>.
 let resolveTraitCalls(
   ops: List<ProgramTypes.PackageOp>)
-  : (List<ProgramTypes.PackageOp> * List<(String * List<UnresolvedTraitCall>)>) =
+  : (List<ProgramTypes.PackageOp> *
+     List<(String * List<UnresolvedTraitCall>)> *
+     List<ProgramTypes.Hash>) =
   Builtin.pmResolveTraitCalls(ops)
 
 

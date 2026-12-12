@@ -92,9 +92,32 @@ let memoTypeName (hashOf : unit -> string) : unit -> FQTypeName.FQTypeName =
     slot.Value <- m
     m.Name
 
+/// `Option`'s type name, and the `None` of an unknown type built with it: a dict miss returns
+/// one, and it is the same value every time.
+[<AllowNullLiteral>]
+type private OptionMemo(hash : string) =
+  let name = FQTypeName.fqPackage hash
+  member _.Hash = hash
+  member _.Name = name
+  member val UnknownNone = DEnum(name, name, [ ValueType.Unknown ], "None", [])
+
+let private optionMemo : unit -> OptionMemo =
+  let slot = ref (null : OptionMemo)
+  fun () ->
+    let h = PackageRefs.Type.Stdlib.option ()
+    let current = slot.Value
+    if not (isNull current) && System.Object.ReferenceEquals(current.Hash, h) then
+      current
+    else
+      let m = OptionMemo h
+      slot.Value <- m
+      m
+
 /// `Option`'s type name. Every Option a builtin returns asks for it.
-let optionType : unit -> FQTypeName.FQTypeName =
-  memoTypeName PackageRefs.Type.Stdlib.option
+let optionType () : FQTypeName.FQTypeName = (optionMemo ()).Name
+
+/// `None` of an unknown type.
+let unknownNone () : Dval = (optionMemo ()).UnknownNone
 
 /// `[ VT.known k ]` for each primitive `k`, made once: every Option a builtin returns carries one.
 module private OneTypeArg =

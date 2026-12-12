@@ -227,20 +227,21 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
               []
             )
           ),
-          []
+          [ TList(TCustomType(NR.ok (PT2DT.Hash.typeName ()), [])) ]
         )
       description =
         "Writes onto each trait-method call in <param ops> the implementation it resolves "
         + "to, so a saved item goes on running what it was written against. Runs BEFORE "
         + "<fn pmStabilizeHashes>, because the choice is part of what the item is and has to "
         + "be hashed with it. A call whose self type is only known at run time comes back "
-        + "unchanged. Also returns unresolved calls by item name."
+        + "unchanged. Also returns unresolved calls by item name, and the items the check "
+        + "behind the resolving passed with nothing to say."
       fn =
         (function
         | exeState, _, _, [| DList(_vt, Items(ops)) |] ->
           let ptOps = ops |> List.choose PT2DT.PackageOp.fromDT
           TraitCalls.resolveTraitCalls exeState exeState.branchId pm None ptOps
-          |> LibExecution.Pending.map (fun (resolved, unresolved) ->
+          |> LibExecution.Pending.map (fun (resolved, unresolved, clean) ->
             let callTypeName = unresolvedTraitCallTypeName ()
             let callKT = KTCustomType(callTypeName, [])
             let encodeCall call =
@@ -262,7 +263,9 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
                      Dval.list callKT (List.map encodeCall calls),
                      []
                    ))),
-              []
+              [ Dval.list
+                  (PT2DT.Hash.knownType ())
+                  (clean |> Set.toList |> List.map PT2DT.Hash.toDT) ]
             ))
         | _ -> incorrectArgs ())
       // Reads the store's implementations and stamps, so two calls on either side of someone

@@ -1496,7 +1496,7 @@ let pending(n: Int64): String =
                   PT.PackageOp.AddFn { fn with body = body }
                 | _ -> failtest "expected a direct trait call"
               | op -> op)
-          let! _, unresolved =
+          let! _, unresolved, _ =
             TraitCalls.resolveTraitCalls
               (executionState target)
               PT.BranchId.Main

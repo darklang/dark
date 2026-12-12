@@ -640,10 +640,20 @@ type TypeSymbolTable =
   }
 
   member this.TryFind(name : string) : ValueType voption =
-    if this.Count > 0 && this.Var0 = name then ValueSome this.Bound0
-    elif this.Count > 1 && this.Var1 = name then ValueSome this.Bound1
-    elif this.Count > 2 then Lookup.tryFindV name this.Overflow
-    else ValueNone
+    if this.Count > 0 && TypeSymbolTable.SameName(this.Var0, name) then
+      ValueSome this.Bound0
+    elif this.Count > 1 && TypeSymbolTable.SameName(this.Var1, name) then
+      ValueSome this.Bound1
+    elif this.Count > 2 then
+      Lookup.tryFindV name this.Overflow
+    else
+      ValueNone
+
+  /// Type variable names are short and mostly differ in their first letter, so that is looked at
+  /// before the full comparison.
+  static member inline private SameName(a : string, b : string) : bool =
+    System.Object.ReferenceEquals(a, b)
+    || (a.Length = b.Length && (a.Length = 0 || a[0] = b[0]) && a = b)
 
   member this.ToList() : List<string * ValueType> =
     match this.Count with
@@ -4452,7 +4462,10 @@ module Dval =
       match vt with
       | ValueType.Known KTBytes -> true
       | _ -> false
-    | _ -> toValueType dv = vt
+    | _ ->
+      // A primitive's type is one shared object, and so usually is what it's checked against.
+      let t = toValueType dv
+      System.Object.ReferenceEquals(t, vt) || t = vt
 
   and private hasValueTypes (vts : List<ValueType>) (dvs : List<Dval>) : bool =
     match vts with

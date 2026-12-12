@@ -9,6 +9,14 @@ let checkModule(branchId: Uuid, modules: List<String>): LanguageTools.AtRestType
   LanguageTools.AtRestTypeChecker.checkModule(branchId, modules)
 
 
+let checkNamed(
+  branchId: Uuid,
+  modules: List<String>,
+  name: String)
+  : LanguageTools.AtRestTypeChecker.Report =
+  LanguageTools.AtRestTypeChecker.checkNamed(branchId, modules, name)
+
+
 /// The name behind a hash in a diagnostic, written by <param render>. Types, traits, values and
 /// functions all appear in them -- "no implementation of X for Y" names a trait and a type -- and a
 /// hash in a message a person reads is no help.

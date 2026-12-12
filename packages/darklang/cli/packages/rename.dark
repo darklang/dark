@@ -19,26 +19,17 @@ let referenceAt(
   branchId: Uuid,
   location: LanguageTools.ProgramTypes.PackageLocation)
   : Option<LanguageTools.ProgramTypes.Reference> =
-  let modulePath = Stdlib.List.prepend(location.modules, location.owner)
-  let results = Query.searchExactMatch(branchId, modulePath, location.name)
-  match results.fns with
-  | [i, ...] -> Some(LanguageTools.ProgramTypes.Reference.PackageFn(i.entity.hash))
-  | [] ->
-    match results.types with
-    | [i, ...] -> Some(LanguageTools.ProgramTypes.Reference.PackageType(i.entity.hash))
-    | [] ->
-      match results.values with
-      | [i, ...] -> Some(LanguageTools.ProgramTypes.Reference.PackageValue(i.entity.hash))
-      | [] ->
-        match results.traits with
-        | [i, ...] -> Some(LanguageTools.ProgramTypes.Reference.PackageTrait(i.entity.hash))
-        | [] ->
-          match results.impls with
-          | [i, ...] -> Some(LanguageTools.ProgramTypes.Reference.PackageTraitImpl(i.entity.hash))
-          | [] ->
-            match results.tests with
-            | [i, ...] -> Some(LanguageTools.ProgramTypes.Reference.PackageTest(i.entity.hash))
-            | [] -> None
+  // One lookup per kind, in this order, rather than a search of the module.
+  [ LanguageTools.ProgramTypes.ItemKind.Fn
+    LanguageTools.ProgramTypes.ItemKind.Type
+    LanguageTools.ProgramTypes.ItemKind.Value
+    LanguageTools.ProgramTypes.ItemKind.Trait
+    LanguageTools.ProgramTypes.ItemKind.TraitImpl
+    LanguageTools.ProgramTypes.ItemKind.Test ]
+  |> Stdlib.List.filterMap(fun kind ->
+    LanguageTools.PackageManager.findItem(branchId, kind, location)
+    |> Stdlib.Option.map(fun h -> LanguageTools.ProgramTypes.Reference.fromHashAndKind(h, kind)))
+  |> Stdlib.List.head
 
 
 let execute(state: AppState, args: List<String>): AppState =

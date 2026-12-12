@@ -1215,23 +1215,12 @@ module DvalCreator =
       |> RTE.Error.Dict
       |> raiseRTE
 
-  /// The `None` an unknown-typed lookup returns, kept rather than rebuilt: a dict miss returns
-  /// one, and it is the same value every time. Keyed by the type name object, which `optionType`
-  /// renews when the package generation changes.
-  let mutable private unknownNone : Dval = DUnit
-
   let optionNone (innerType : ValueType) : Dval =
-    let typeName = Dval.optionType ()
     match innerType with
-    | ValueType.Unknown ->
-      match unknownNone with
-      | DEnum(kept, _, _, _, _) when System.Object.ReferenceEquals(kept, typeName) ->
-        unknownNone
-      | _ ->
-        let none = DEnum(typeName, typeName, [ innerType ], "None", [])
-        unknownNone <- none
-        none
-    | ValueType.Known _ -> DEnum(typeName, typeName, [ innerType ], "None", [])
+    | ValueType.Unknown -> Dval.unknownNone ()
+    | ValueType.Known _ ->
+      let typeName = Dval.optionType ()
+      DEnum(typeName, typeName, [ innerType ], "None", [])
 
   let rec optionSome (expected : ValueType) (dv : Dval) : Dval =
     match dv with
