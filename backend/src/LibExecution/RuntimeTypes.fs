@@ -4071,6 +4071,9 @@ module RuntimeError =
 
     | Apply of Applications.Error
 
+    /// More than `limit` calls wait to return at once, almost always a recursion with no way out.
+    | CallsTooDeep of limit : int64
+
     | Unwrap of Unwraps.Error
 
     | Json of Jsons.Error

@@ -563,6 +563,11 @@ module RuntimeError =
       | MultipleArgs(args) ->
         [ ES.String("Unwrap expects a single argument, but got ")
           ES.Int64(Stdlib.List.length(args)) ]
+    // Without the limit, so a compiled program, whose limit is its stack, says the same.
+    | CallsTooDeep(_) ->
+      [ ES.String("Too many calls waiting to return: ")
+        ES.String("a function probably calls itself with no way out. ")
+        ES.String("A call that is the last thing its function does doesn't count") ]
     | Apply(err) ->
       match err with
       | ExpectedApplicableButNot(actualTyp, _) ->

@@ -4120,11 +4120,19 @@ let inline private pushLambdaFrame
   newFrame
 
 
+/// How many calls may wait to return at once. Frames live on the heap, so without a limit a
+/// recursion with no way out eats memory until the machine gives (~600 B a frame). Tail calls
+/// reuse their frame and never count.
+let maxCallDepth = 1_000_000
+
 /// Record <param frame> in `VMState.stackAt` at its depth, as it becomes the current frame.
+/// `stackAt` never grows past `maxCallDepth`, so the limit costs nothing on the usual path.
 let inline private noteOnStack (vm : VMState) (frame : CallFrame) : unit =
   let d = frame.depth
   if d >= vm.stackAt.Length then
-    let grown = Array.create (max (d + 1) (vm.stackAt.Length * 2)) frame
+    if d >= maxCallDepth then raiseRTE (RTE.CallsTooDeep(int64 maxCallDepth))
+    let grown =
+      Array.create (min maxCallDepth (max (d + 1) (vm.stackAt.Length * 2))) frame
     System.Array.Copy(vm.stackAt, grown, vm.stackAt.Length)
     vm.stackAt <- grown
   vm.stackAt[d] <- frame

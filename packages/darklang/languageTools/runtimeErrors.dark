@@ -316,6 +316,9 @@ type Error =
 
   | Apply(Applications.Error)
 
+  /// More than `limit` calls wait to return at once, almost always a recursion with no way out
+  | CallsTooDeep(limit: Int64)
+
   | Unwrap(Unwraps.Error)
 
   | Json(Jsons.Error)
