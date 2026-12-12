@@ -26,6 +26,9 @@
 1 Darklang.Cli.Compile.waitShowingProgress Darklang.Stdlib.Exec.awaitWithin
 1 Darklang.Cli.Completion.addSlashToDirectories Darklang.Stdlib.Cli.Dir.exists
 1 Darklang.Cli.Completion.completeFilesystemPath Darklang.Stdlib.Cli.Dir.exists
+1 Darklang.Cli.Docs.Command.printPaged Darklang.Stdlib.Cli.File.createTemp
+1 Darklang.Cli.Docs.Command.printPaged Darklang.Stdlib.Cli.File.delete
+1 Darklang.Cli.Docs.Command.printPaged Darklang.Stdlib.Cli.File.writeText
 1 Darklang.Cli.Docs.StdlibOverview.execute Darklang.Stdlib.List.sort
 1 Darklang.Cli.Format.darkFiles Darklang.Stdlib.Cli.Dir.exists
 1 Darklang.Cli.Format.darkFiles Darklang.Stdlib.Cli.Dir.listFullPaths

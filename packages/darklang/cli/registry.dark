@@ -283,11 +283,12 @@ module Registry =
       Docs.Command.Topics.stdlibNames |> Stdlib.List.map(fun name -> (name, Accepts.nothing()))
 
     let forAI =
-      Docs.Command.Topics.forAINames |> Stdlib.List.map(fun name -> (name, Accepts.freeText(0, [])))
+      Docs.Command.Topics.forAINames
+      |> Stdlib.List.map(fun name -> (name, Accepts.freeText(0, [ "--no-pager" ])))
 
     Accepts.subcommands(
       [ ...signatures, ...stdlib, ("check", Accepts.upTo(1, [])), ...forAI ],
-      Accepts.freeText(0, [ "--md" ]))
+      Accepts.freeText(0, [ "--md", "--no-pager" ]))
 
 
   let acceptsUndo(): Accepts.Accepts =
