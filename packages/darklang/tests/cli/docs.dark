@@ -124,3 +124,32 @@ test docsListsItsTopicsAndPrintsOne = Instance.withInstance(fun i ->
         Instance.said(i, [ "docs", "nosuchtopic" ]),
         "nosuchtopic",
         "an unknown topic names itself back") ]))
+
+
+// At a terminal a page goes through $PAGER; `--no-pager` and a pipe print it.
+test aPageAtATerminalGoesThroughThePager = Instance.withInstance(fun i ->
+  let pager = [ ("PAGER", "sed s/^/paged:/") ]
+  let onTerminal(args: List<String>): String =
+    let out =
+      Instance.call(i, { Instance.command(args) with env = pager, tty = true })
+
+    out.stdout + out.stderr
+
+  let piped =
+    (Instance.call(
+       i,
+       { Instance.command([ "docs", "escapes" ]) with env = pager })).stdout
+
+  Stdlib.Test.all(
+    [ Instance.says(
+        onTerminal([ "docs", "escapes" ]),
+        "paged:",
+        "the page went through it")
+
+      Instance.doesNotSay(
+        onTerminal([ "docs", "escapes", "--no-pager" ]),
+        "paged:",
+        "--no-pager prints it")
+
+      Instance.doesNotSay(piped, "paged:", "a pipe gets it printed")
+      Instance.says(piped, "escape", "and the page is there") ]))

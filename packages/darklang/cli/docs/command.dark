@@ -348,7 +348,38 @@ let checkDocs(state: AppState, pageName: Option<String>): AppState =
     failed(state)
 
 
+/// A page from a shell at a terminal goes through `$PAGER` (`less -FRX` when unset, which prints a
+/// page that fits and exits); `PAGER=` turns it off. Piped, with `--no-pager`, or in a REPL, it prints.
+let printPaged(state: AppState, text: String, noPager: Bool): Unit =
+  let pager =
+    match Stdlib.Env.get("PAGER") with
+    | Some(p) ->
+      Stdlib.String.split(Stdlib.String.trim(p), " ") |> Stdlib.List.filter(fun w -> w != "")
+    | None -> [ "less", "-FRX" ]
+
+  let atTerminal =
+    state.nonInteractive && Stdlib.Cli.Sys.isTerminal(0) && Stdlib.Cli.Sys.isTerminal(1)
+
+  match pager with
+  | [program, ...pagerArgs] when atTerminal && Stdlib.Bool.not(noPager) ->
+    match Stdlib.Cli.File.createTemp() with
+    | Error(_) -> Stdlib.printLine(text)
+    | Ok(path) ->
+      let shown =
+        match Stdlib.Cli.File.writeText(path, text + "\n") with
+        | Ok(_) ->
+          Stdlib.Result.isOk(
+            Stdlib.Cli.Process.runInteractive(program, Stdlib.List.append(pagerArgs, path)))
+        | Error(_) -> false
+
+      let _ = Stdlib.Cli.File.delete(path)
+      if shown then () else Stdlib.printLine(text)
+  | _ -> Stdlib.printLine(text)
+
+
 let execute(state: AppState, args: List<String>): AppState =
+  let noPager = Stdlib.List.contains(args, "--no-pager")
+  let args = args |> Stdlib.List.filter(fun a -> a != "--no-pager")
   match args with
   | [] | ["list"] ->
     Stdlib.printLine(Topics.formatTopicList())
@@ -366,10 +397,10 @@ let execute(state: AppState, args: List<String>): AppState =
       printErr($"No docs page `{topicName}`.{pageNearHint(state.currentBranchId, topicName)}")
       printHint("`dark docs` lists the pages.")
       failed(state)
-  | [topicName, ...rest] -> executeTopic(state, topicName, rest)
+  | [topicName, ...rest] -> executeTopic(state, topicName, rest, noPager)
 
 
-let executeTopic(state: AppState, topicName: String, rest: List<String>): AppState =
+let executeTopic(state: AppState, topicName: String, rest: List<String>, noPager: Bool): AppState =
   let branchId = state.currentBranchId
   // A single page name or alias takes precedence over a built-in topic.
   let matchingPage =
@@ -395,7 +426,7 @@ let executeTopic(state: AppState, topicName: String, rest: List<String>): AppSta
       match rest with
       | [] ->
         let contentFn = topic.content
-        Stdlib.printLine(contentFn())
+        printPaged(state, contentFn(), noPager)
         state
       | _ ->
         // Several pages in one call, so a reader needs one more turn at most. A name
@@ -427,14 +458,15 @@ let executeTopic(state: AppState, topicName: String, rest: List<String>): AppSta
             else
               found
 
-          shown
-          |> Stdlib.List.uniqueBy(fun((isPart, t)) -> (isPart, t.name))
-          |> Stdlib.List.map(fun((_, t)) ->
-            let contentFn = t.content
-            contentFn())
-          |> Stdlib.String.join("\n\n")
-          |> Stdlib.printLine
+          let text =
+            shown
+            |> Stdlib.List.uniqueBy(fun((isPart, t)) -> (isPart, t.name))
+            |> Stdlib.List.map(fun((_, t)) ->
+              let contentFn = t.content
+              contentFn())
+            |> Stdlib.String.join("\n\n")
 
+          printPaged(state, text, noPager)
           state
         | _ ->
           let names = Stdlib.String.join(unknown, ", ")
@@ -481,6 +513,10 @@ let help(state: AppState): String =
     "  "
     + Stdlib.Cli.UI.Colors.command("docs operators --md")
     + "  - A page as Markdown, for a .md file or an agent"
+
+    "  "
+    + Stdlib.Cli.UI.Colors.command("docs syntax --no-pager")
+    + "  - Print a page at a terminal without $PAGER (`less -FRX` unset)"
 
     "  "
     + Stdlib.Cli.UI.Colors.command("docs check [page]")
