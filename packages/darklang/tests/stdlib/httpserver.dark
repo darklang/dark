@@ -23,6 +23,50 @@ let routeNotes(
   (response.statusCode, Stdlib.Utf8.decodeWithReplacement(response.body))
 
 
+// serveDir answers from a folder: files, index.html, folder redirects, the
+// site's own 404, refused methods and paths.
+test serveDir =
+  let answers = Stdlib.Cli.Dir.withTemp(fun dir ->
+    let _ = Stdlib.Cli.Dir.createRecursive(dir + "/docs")
+    let _ = Stdlib.Cli.File.writeText(dir + "/index.html", "home")
+    let _ = Stdlib.Cli.File.writeText(dir + "/docs/index.html", "docs")
+    let _ = Stdlib.Cli.File.writeText(dir + "/site.css", "body {}")
+    let _ = Stdlib.Cli.File.writeText(dir + "/404.html", "lost")
+    let ask = fun(method, path) ->
+      let r =
+        Stdlib.HttpServer.serveDir(
+          dir,
+          Stdlib.Http.Request.make(method, path, [], Stdlib.Bytes.empty))
+
+      let header = fun name ->
+        Stdlib.List.findFirst(r.headers, fun h -> h.1 == name)
+        |> Stdlib.Option.map(fun h -> h.2)
+        |> Stdlib.Option.withDefault("")
+
+      $"{r.statusCode} {header("Content-Type")}{header("Location")} {Stdlib.Utf8.decodeWithReplacement(r.body)}"
+
+    [ ask("GET", "/")
+      ask("GET", "/site.css")
+      ask("HEAD", "/docs/")
+      ask("GET", "/docs")
+      ask("GET", "/nope.png")
+      ask("GET", "/docs/../../etc/passwd")
+      ask("GET", "/%2e%2e/x")
+      ask("POST", "/") ])
+
+  answers
+  |> Stdlib.Test.equal(
+    Ok(
+      [ "200 text/html; charset=utf-8 home"
+        "200 text/css; charset=utf-8 body {}"
+        "200 text/html; charset=utf-8 docs"
+        "302 /docs/ "
+        "404 text/html; charset=utf-8 lost"
+        "400  Bad path"
+        "400  Bad path"
+        "405  Method not allowed" ]))
+
+
 // The request's `method` picks the handler, and a header that looks like a
 // method does not.
 test routeRequestByMethod =

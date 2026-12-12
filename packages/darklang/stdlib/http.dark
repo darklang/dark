@@ -135,6 +135,44 @@ module Request =
     | items -> Some(String.join(items, ","))
 
 
+  /// The fields of an HTML form sent with {{method="post"}}: the body as
+  /// {{application/x-www-form-urlencoded}}, decoded as <fn queryParams> decodes a
+  /// query string ({{+}} is a space), in order and with repeats kept.
+  let formParams(req: Request): List<(String * String)> =
+    let body = Utf8.decodeWithReplacement(req.body)
+    Url.queryParams({ requestTarget("/") with query = Some(body) })
+
+
+  /// One form field's value, or {{None}} when the form has no such field. A field sent
+  /// more than once comes back joined with commas, as <fn queryParam> does.
+  let formParam(req: Request, key: String): Option<String> =
+    match List.filterMap(formParams(req), fun((k, v)) -> if k == key then Some(v) else None) with
+    | [] -> None
+    | [v] -> Some(v)
+    | items -> Some(String.join(items, ","))
+
+
+  /// The cookies the client sent, from every {{Cookie}} header, as name-value pairs in
+  /// order. Values are as sent: a cookie is not percent-decoded unless you encoded it.
+  let cookies(req: Request): List<(String * String)> =
+    req.headers
+    |> List.filter(fun((k, _)) -> String.toLowercase(k) == "cookie")
+    |> List.map(fun((_, v)) -> String.split(v, ";"))
+    |> List.flatten
+    |> List.filterMap(fun pair ->
+      match String.splitFirst(String.trim(pair), "=") with
+      | Some((name, value)) -> if name == "" then None else Some((name, value))
+      | None -> None)
+
+
+  /// The value of the cookie <param name>, or {{None}} when the client sent none.
+  /// The first one wins when the client sent the name twice.
+  let cookie(req: Request, name: String): Option<String> =
+    cookies(req)
+    |> List.findFirst(fun((k, _)) -> k == name)
+    |> Option.map(fun((_, v)) -> v)
+
+
 /// An HTTP response status, 100 to 599. Build one with <fn Status.fromInt64>, or name a
 /// common one (<val Status.notFound>); the field is not for constructing directly.
 type Status =
@@ -410,6 +448,53 @@ let serverError(error: String): Response =
     { statusCode = Status.toInt64(Status.internalServerError)
       headers = []
       body = Utf8.encode(error) }
+
+
+/// The Content-Type for a file, from the extension of <param path> (any case):
+/// {{contentTypeFor("site/index.html")}} is {{"text/html; charset=utf-8"}}. Text types
+/// say UTF-8; an unknown or missing extension gives {{"application/octet-stream"}}.
+let contentTypeFor(path: String): String =
+  let name =
+    match String.splitLast(path, "/") with
+    | Some((_, last)) -> last
+    | None -> path
+
+  let ext =
+    match String.splitLast(name, ".") with
+    | Some((before, e)) when before != "" -> String.toLowercase(e)
+    | _ -> ""
+
+  match ext with
+  | "html" | "htm" -> "text/html; charset=utf-8"
+  | "css" -> "text/css; charset=utf-8"
+  | "js" | "mjs" -> "text/javascript; charset=utf-8"
+  | "json" | "map" -> "application/json"
+  | "xml" -> "application/xml"
+  | "rss" -> "application/rss+xml"
+  | "atom" -> "application/atom+xml"
+  | "txt" | "md" -> "text/plain; charset=utf-8"
+  | "csv" -> "text/csv; charset=utf-8"
+  | "svg" -> "image/svg+xml"
+  | "png" -> "image/png"
+  | "jpg" | "jpeg" -> "image/jpeg"
+  | "gif" -> "image/gif"
+  | "webp" -> "image/webp"
+  | "avif" -> "image/avif"
+  | "ico" -> "image/vnd.microsoft.icon"
+  | "wasm" -> "application/wasm"
+  | "pdf" -> "application/pdf"
+  | "zip" -> "application/zip"
+  | "gz" -> "application/gzip"
+  | "woff" -> "font/woff"
+  | "woff2" -> "font/woff2"
+  | "ttf" -> "font/ttf"
+  | "otf" -> "font/otf"
+  | "mp3" -> "audio/mpeg"
+  | "ogg" -> "audio/ogg"
+  | "wav" -> "audio/wav"
+  | "mp4" -> "video/mp4"
+  | "webm" -> "video/webm"
+  | _ -> "application/octet-stream"
 
 
 type Cookie =
