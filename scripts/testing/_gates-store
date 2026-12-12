@@ -139,6 +139,29 @@ gate_first_day() {
   want "and running it"    "^hi world$"      eval 'FirstDay.Hello.greet("world")'
   want "status sees it"    "^draft: 1 item"  status
 
+  # 2b. The rest of a first hour: a script with arguments, a module with a test, a request and its
+  # trace, and a read that is refused until one grant allows it.
+  printf 'Stdlib.printLine("hi " + Stdlib.String.join(args, " and "))\n' > "$HOMEDIR/hello.dark"
+  want "a script takes arguments" "^hi Ana and Bo$" run hello.dark Ana Bo
+  printf '%s\n' \
+    'let double(x: Int64): Int64 = x * 2' \
+    '' \
+    'test doubles = FirstDay.Walk.double(21) |> Stdlib.Test.equal(42)' \
+    '' \
+    'let router(req: Stdlib.Http.Request): Stdlib.Http.Response =' \
+    '  let n = FirstDay.Walk.double(2)' \
+    '  Stdlib.Http.responseWithText(200, "twice 2 is " + Stdlib.display(n))' \
+    > "$HOMEDIR/walk.dark"
+  want "importing a module"   "FirstDay\.Walk"       import walk.dark /FirstDay.Walk
+  want "its test passes"      "1 passed"             test run FirstDay.Walk
+  want "recording traces"     "."                    traces record on
+  want "a request answers"    "^twice 2 is 4$"       request FirstDay.Walk.router GET /
+  want "and leaves a trace"   "FirstDay\.Walk\.route" traces list
+  echo "kept on disk" > "$HOMEDIR/note.txt"
+  want "an ungranted read is refused, naming the grant" "dark permissions allow" eval "Stdlib.Cli.File.readText(\"$HOMEDIR/note.txt\")"
+  want "granting it"          "."                    permissions allow file read "$HOMEDIR/note.txt"
+  want "the read works"       "kept on disk"         eval "Stdlib.Cli.File.readText(\"$HOMEDIR/note.txt\")"
+
   # 3. Commit it, and read the commit back.
   want "committing"        "^ *commit [0-9a-f]{8} -- [0-9]+ op" commit "first day" -y
   want "commits lists it"  "first day"       commits
