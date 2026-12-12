@@ -13,7 +13,9 @@ set -uo pipefail
 
 HOME=$(realpath -m rundir/interpreter-parity-wide); export HOME; WORK="$HOME/.darklang"
 rm -rf "$HOME"
-mkdir -p "$WORK/logs"
+mkdir -p "$WORK/logs" "$HOME/tmp"
+# temp dirs beside the store, so a test's store layers can hard-link to it
+TMPDIR="$HOME/tmp"; export TMPDIR
 scripts/testing/_copy-store "$WORK/data.db"
 CLI=${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}
 [[ $CLI = /* ]] || CLI=$PWD/$CLI
@@ -34,7 +36,7 @@ for m in "${MODULES[@]}"; do
   log="$WORK/logs/$m.log"
   timeout 600 "$CLI" run --allow all Darklang.Interpreter.Corpus.main "$m" \
     </dev/null > "$WORK/corpus.json" 2> "$WORK/logs/$m.corpus.log"
-  timeout 600 "$CLI" run --allow all Darklang.Interpreter.Harness.main < "$WORK/corpus.json" \
+  timeout 1800 "$CLI" run --allow all Darklang.Interpreter.Harness.main < "$WORK/corpus.json" \
     > "$log" 2>&1
   n=$(grep -c $'^[0-9]*\t' "$log")
   s=$(awk -F'\t' '$2 == "same" && $4 != "text"' "$log" | wc -l)

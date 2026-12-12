@@ -31,8 +31,10 @@ let reference(t: Test): String =
   | None -> "pass"
 
 
-/// The corpus for every test under each of <param modules> (`Darklang.Stdlib.List`), as JSON.
-let build(modules: List<String>): String =
+/// The corpus for every test under each of <param modules> (`Darklang.Stdlib.List`), as JSON,
+/// with the store's answers to its host calls when <param withAnswers> (a run with a store
+/// asks the store instead).
+let build(modules: List<String>, withAnswers: Bool): String =
   let tests =
     modules
     |> Stdlib.List.map(fun m -> testsIn(Stdlib.String.split(m, ".")))
@@ -52,13 +54,20 @@ let build(modules: List<String>): String =
             | Some(RuntimeError(text)) -> text
             | None -> "" })
 
+  let known = if withAnswers then answers(items, cases) else []
   Stdlib.Json.serialize<Harness.Corpus>(
-    Harness.Corpus { items = items, cases = cases, answers = answers(items, cases) })
+    Harness.Corpus { items = items, cases = cases, answers = known })
 
 
-/// `main <module>...`: <fn build>, printed.
+/// `main <module>...`: <fn build>, printed, for <fn Harness.main>.
 let main(modules: List<String>): Int64 =
-  Stdlib.printLine(build(modules))
+  Stdlib.printLine(build(modules, false))
+  0
+
+
+/// <fn main> for <fn Harness.mainCompiled>, which has no store to ask.
+let mainCompiled(modules: List<String>): Int64 =
+  Stdlib.printLine(build(modules, true))
   0
 
 
@@ -106,6 +115,7 @@ let hostBuiltins(): List<String> =
     "cliEvaluateExpression"
     "cliTerminalSize"
     "value:parserKeywords" ]
+  |> Stdlib.List.concat(Stdlib.List.map(Host.stored(), fun((n, _)) -> n))
 
 
 /// Every fn and value that can reach a builtin only the host has, by what it calls.

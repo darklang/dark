@@ -39,8 +39,10 @@ fi
 
 if [[ "$WHAT" == "eval" ]]; then
   cli run --allow all Darklang.Interpreter.Exprs.corpusMain "$@" > "$DIR/corpus.json"
-else
+elif [[ "$COMPILED" == "false" ]]; then
   cli run --allow all Darklang.Interpreter.Corpus.main "$@" > "$DIR/corpus.json"
+else
+  cli run --allow all Darklang.Interpreter.Corpus.mainCompiled "$@" > "$DIR/corpus.json"
 fi
 
 if [[ "$COMPILED" == "false" ]]; then
