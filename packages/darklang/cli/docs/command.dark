@@ -72,7 +72,7 @@ module Topics =
   let builtInTopics(): List<DocTopic> =
     [ DocTopic
         { name = "for-ai"
-          description = "AI agent guide - start here"
+          description = "AI agent guide - an agent's start"
           aliases = forAIAliases
           category = None
           content = ForAI.content
@@ -237,13 +237,22 @@ module Topics =
           |> Stdlib.List.prepend(""))
       |> Stdlib.List.flatten
 
-    let lines = Stdlib.List.concat(builtInTopics() |> Stdlib.List.map(topicLine), pageSections)
+    let (forAI, live) = builtInTopics() |> Stdlib.List.partition(fun t -> t.name == "for-ai")
+    let agentSection =
+      Stdlib.List.prepend(
+        forAI |> Stdlib.List.map(topicLine),
+        Stdlib.Cli.UI.Colors.info("For AI agents:"))
+      |> Stdlib.List.prepend("")
+
+    let lines =
+      Stdlib.List.flatten([ live |> Stdlib.List.map(topicLine), pageSections, agentSection ])
+
     let header = [ Stdlib.Cli.UI.Colors.info("Available documentation topics:"), "" ]
     let footer =
       [ ""
         "Usage: " + Stdlib.Cli.UI.Colors.command("docs <topic>")
         ""
-        "Start with: " + Stdlib.Cli.UI.Colors.command("docs for-ai")
+        "Start with: " + Stdlib.Cli.UI.Colors.command("docs syntax")
         ""
         Stdlib.Cli.UI.Colors.info("For docs maintainers:")
         "  "

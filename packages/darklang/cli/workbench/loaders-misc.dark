@@ -164,9 +164,12 @@ let selectedConflict(state: State): Option<SCM.Conflicts.Conflict> =
     |> Stdlib.List.findFirst(fun c -> SCM.Conflicts.fqn(c.owner, c.modules, c.name) == location)
 
 
-/// In-CLI documentation topics (for the Docs view).
+/// In-CLI documentation topics (for the Docs view), opening on `syntax`.
 let loadDocBodyItems(): List<BodyItem> =
-  Docs.Command.Topics.allTopics()
+  let (first, rest) =
+    Docs.Command.Topics.allTopics() |> Stdlib.List.partition(fun t -> t.name == "syntax")
+
+  Stdlib.List.concat(first, rest)
   |> Stdlib.List.map(fun t ->
     BodyItem { name = t.name, kind = "doc", isModule = false, desc = t.description })
 

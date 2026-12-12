@@ -87,6 +87,13 @@ test docsListsItsTopicsAndPrintsOne = Instance.withInstance(fun i ->
     |> Stdlib.List.last
     |> Stdlib.Option.withDefault("")
 
+  let (beforeAgents, afterAgents) =
+    match Stdlib.String.split(
+            Stdlib.Cli.Tui.Text.stripSgr(Instance.said(i, [ "docs" ])),
+            "For AI agents:") with
+    | [before, after] -> (before, after)
+    | _ -> ("", "")
+
   let (listingCode, listing) =
     Instance.ran(
       i,
@@ -119,6 +126,19 @@ test docsListsItsTopicsAndPrintsOne = Instance.withInstance(fun i ->
         afterStartWith,
         "docs check [page]",
         "docs check is listed last, for maintainers")
+
+      Instance.says(afterStartWith, "docs syntax", "people start at the syntax")
+
+      Instance.says(
+        afterAgents,
+        "for-ai (ai, agent)",
+        "the agent guide has its own heading")
+
+      Instance.doesNotSay(beforeAgents, "for-ai (", "and is listed only there")
+      Cli.Workbench.loadDocBodyItems()
+      |> Stdlib.List.head
+      |> Stdlib.Option.map(fun item -> item.name)
+      |> Stdlib.Test.equal(Some("syntax"))
 
       Instance.says(
         Instance.said(i, [ "docs", "nosuchtopic" ]),
