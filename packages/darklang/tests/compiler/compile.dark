@@ -436,11 +436,18 @@ test elseTheCarriedCompilerIsWrittenOut =
   Cli.Compile.locate(false, fun () -> Ok(true)) |> Stdlib.Test.equal(Ok())
 
 
-test withNeitherItNamesTheBuildScript =
-  Cli.Compile.locate(false, fun () -> Ok(false))
-  |> Stdlib.Test.equal(
-    Error(
-      $"No compiler at {Compiler.Darkc.path()}. `scripts/compiler/build` in the dark repo builds one there."))
+test withNeitherItNamesTheScripts =
+  match Cli.Compile.locate(false, fun () -> Ok(false)) with
+  | Error(e) ->
+    Stdlib.Test.expect(
+      Stdlib.String.contains(e, $"No compiler at {Compiler.Darkc.path()}")
+      && Stdlib.String.contains(e, "scripts/compiler/released ")
+      && Stdlib.String.contains(
+        e,
+        $"rundir/compiler/{Compiler.Darkc.shortPin()}/darkc")
+      && Stdlib.String.contains(e, "`scripts/compiler/build`"),
+      e)
+  | Ok(_) -> Stdlib.Test.fail("no compiler, and it said nothing")
 
 
 test aDevBuildCarriesNoCompiler =
