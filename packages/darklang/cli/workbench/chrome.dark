@@ -277,12 +277,12 @@ let hintsForView(state: State, width: Int64): String =
 val helpGroups =
   [ (
       "Go",
-      "` nav   ←→ walk it   ↓ into the view   ⏎ go   1-8 view   S switch branch   esc one step back, the footer says where (never quits)")
+      "` nav   ←→ walk it   ↓ into the view   ⏎ go   1-6 view   S switch branch   esc one step back, the footer says where (never quits)")
 
     ("Move", "↑↓ move   home/end top/bottom   ←→ between panes   tab next pane")
     ("Open", "⏎ into a module / open a row   backspace up a module")
     ("Find", "/ find   : command   ? this   q quit")
-    ("Reload", "R re-read the store (--live does it for you when something changes elsewhere)")
+    ("Reload", "R re-read the store (--live re-reads on its own)")
     (
       "Code",
       "e edit   n new fn   t new type   v new value   T new trait   I new impl   r rename   x traces   L lens   C changed   f filter   B builtins")
@@ -295,6 +295,17 @@ val helpGroups =
     ("Changes", "⏎ source   c commit   x discard   o/t/a resolve the conflict under the cursor")
     ("Traces", "⏎ open   r resume   p pin   x delete   f filter   E errors   P processes")
     ("Search", "↑↓ move   ⏎ jump   esc close") ]
+
+
+/// <param keys> broken between its items (they are three spaces apart) into rows at most <param width> wide.
+let keyRows(keys: String, width: Int64): List<String> =
+  Stdlib.String.split(keys, "   ")
+  |> Stdlib.List.fold([], fun(rows, item) ->
+    match rows with
+    | [current, ...rest] when Stdlib.String.displayWidth(current + "   " + item) <= width ->
+      Stdlib.List.prepend(rest, current + "   " + item)
+    | _ -> Stdlib.List.prepend(rows, item))
+  |> Stdlib.List.reverse
 
 
 /// A centered, boxed keymap overlay drawn over the frame. The interior is cleared so nothing shows through.
@@ -310,8 +321,22 @@ let renderHelpOverlay(screen: Stdlib.Cli.UI.Layout.Region): List<Stdlib.Cli.UI.L
     |> Stdlib.List.fold(0, fun(acc, n) -> Stdlib.max(acc, n))
 
   let w = Stdlib.min(Stdlib.max(40, widest + 14), Stdlib.max(40, screen.cols - 4))
-  let rows = Stdlib.List.length(helpGroups) * 2 + 3
-  let h = Stdlib.min(Stdlib.max(8, rows), screen.rows - 2)
+  // (label, keys) per row: a group too wide for the box goes on over more rows, and the blank
+  // row between groups goes when the screen is too short for it
+  let groups =
+    helpGroups
+    |> Stdlib.List.map(fun((label, keys)) ->
+      keyRows(keys, w - 14)
+      |> Stdlib.List.indexedMap(fun(j, r) -> (if j == 0 then label else "", r)))
+
+  let packed = Stdlib.List.flatten(groups)
+  let spaced =
+    groups
+    |> Stdlib.List.map(fun g -> Stdlib.List.append(g, ("", "")))
+    |> Stdlib.List.flatten
+
+  let lines = if Stdlib.List.length(spaced) + 3 <= screen.rows - 2 then spaced else packed
+  let h = Stdlib.min(Stdlib.max(8, Stdlib.List.length(lines) + 3), screen.rows - 2)
   let top =
     screen.top
     + (Stdlib.Int64.checkedDivide(Stdlib.max(0, screen.rows - h), 2)
@@ -330,12 +355,12 @@ let renderHelpOverlay(screen: Stdlib.Cli.UI.Layout.Region): List<Stdlib.Cli.UI.L
         "Keys  ·  any key closes",
         Stdlib.Cli.UI.Focus.Focused,
         fun inner ->
-          helpGroups
+          lines
           |> Stdlib.List.indexedMap(fun(i, pair) -> (i, pair))
           |> Stdlib.List.map(fun ipair ->
             let (i, pair) = ipair
             let (label, keys) = pair
-            let row = i * 2 + 1
+            let row = i + 1
             Stdlib.List.flatten(
               [ Stdlib.Cli.UI.Layout.at(
                   inner,
