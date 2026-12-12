@@ -862,7 +862,7 @@ let stored(d: Declaration): String =
     |> Stdlib.List.flatten
 
   let hashes = fun () ->
-    let (resolved, _) = PackageManager.resolveTraitCalls(bound)
+    let (resolved, _, _) = PackageManager.resolveTraitCalls(bound)
     PackageManager.stabilizeHashes(resolved)
     |> Stdlib.List.filterMap(fun op ->
       match op with

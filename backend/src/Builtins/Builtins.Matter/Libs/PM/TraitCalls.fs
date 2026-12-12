@@ -179,6 +179,31 @@ module private Decode =
       | _ -> Set.empty
     | _ -> Set.empty
 
+  /// The items the checker passed with nothing to say: Checked, no diagnostics, no warnings.
+  let clean (d : Dval) : Set<PT.Hash> =
+    let empty (name : string) (fields : RecordFields) =
+      match field name fields with
+      | Some(DList(_, Items([]))) -> true
+      | _ -> false
+    match d with
+    | DRecord(_, _, _, fields) ->
+      match field "items" fields with
+      | Some(DList(_, Items(items))) ->
+        items
+        |> List.choose (fun item ->
+          match item with
+          | DRecord(_, _, _, fields) when
+            empty "diagnostics" fields && empty "warnings" fields
+            ->
+            match field "verdict" fields, field "item" fields with
+            | Some(DEnum(_, _, _, "Checked", [])), Some(DEnum(_, _, _, _, [ h ])) ->
+              hash h
+            | _ -> None
+          | _ -> None)
+        |> Set.ofList
+      | _ -> Set.empty
+    | _ -> Set.empty
+
   /// The items the checker found a definite type error in.
   let failed (d : Dval) : Set<PT.Hash> =
     match d with
@@ -502,7 +527,11 @@ let private askChecker
   (exeState : RT.ExecutionState)
   (branchId : PT.BranchId)
   (ops : List<PT.PackageOp>)
-  : Task<Option<Map<PT.Hash, List<Resolution>> * Set<PT.Hash> * Set<PT.Hash>>> =
+  : Task<Option<Map<PT.Hash, List<Resolution>> *
+    Set<PT.Hash> *
+    Set<PT.Hash> *
+    Set<PT.Hash>>>
+  =
   // The branch explicitly, not whatever `exeState` happens to carry: a call resolves to the
   // implementation live on the branch being SAVED to.
   let args =
@@ -534,9 +563,9 @@ let private askChecker
             $"  [traitcalls] the checker reported no resolutions and {warnings} warning(s); the batch was not checked"
           None
         else
-          Some(decoded, failed, unchecked)
+          Some(decoded, failed, unchecked, Decode.clean report)
       else
-        Some(decoded, failed, unchecked)
+        Some(decoded, failed, unchecked, Decode.clean report)
     | Error(rte, _) ->
       // A swallowed checker failure and a checker with nothing to say are the same zero, and
       // the zero is what nobody re-checks, so say which one happened. Kept deliberately: the
@@ -689,11 +718,12 @@ let private resolveIn
     Set<PT.Hash> *
     Set<PT.Hash> *
     Map<PT.Hash, List<Resolution>> *
-    Option<string>>
+    Option<string> *
+    Set<PT.Hash>>
   =
   let worth = worthChecking pm ops
   if not worth then
-    Task.FromResult(ops, Set.empty, Set.empty, Map.empty, None)
+    Task.FromResult(ops, Set.empty, Set.empty, Map.empty, None, Set.empty)
   else
     // A deprecated implementation is not a candidate at run time, so it must not be one
     // here either: `dark constraints` tells you to deprecate one of two rivals, and resolving
@@ -818,6 +848,7 @@ let private resolveIn
         |> List.map (fun chunk ->
           System.Threading.Tasks.Task.Run<Option<Map<PT.Hash, List<Resolution>> *
           Set<PT.Hash> *
+          Set<PT.Hash> *
           Set<PT.Hash>>>
             (fun () -> askChecker exeState branchId chunk))
         |> System.Threading.Tasks.Task.WhenAll
@@ -826,9 +857,10 @@ let private resolveIn
       let answers = chunks |> Array.choose identity
       let answered =
         answers
-        |> Array.map (fun (a, _, _) -> a)
+        |> Array.map (fun (a, _, _, _) -> a)
         |> Array.fold (Map.foldBack Map.add) Map.empty
-      let failed = answers |> Array.map (fun (_, f, _) -> f) |> Set.unionMany
+      let failed = answers |> Array.map (fun (_, f, _, _) -> f) |> Set.unionMany
+      let clean = answers |> Array.map (fun (_, _, _, c) -> c) |> Set.unionMany
       // A chunk the checker did not answer at all was not checked either.
       let unanswered =
         Array.zip (Array.ofList batches) chunks
@@ -842,7 +874,7 @@ let private resolveIn
             |> Some
           | Some _ -> None)
       let unchecked =
-        Array.append (answers |> Array.map (fun (_, _, u) -> u)) unanswered
+        Array.append (answers |> Array.map (fun (_, _, u, _) -> u)) unanswered
         |> Set.unionMany
         |> Set.union deferred
       let resolved =
@@ -891,7 +923,7 @@ let private resolveIn
       environment |> Option.iter saveCache
 
       if Map.isEmpty resolved then
-        (ops, failed, unchecked, answered, environment)
+        (ops, failed, unchecked, answered, environment, clean)
       else
 
         /// The winner among the implementations that apply, and the fn it names for the method.
@@ -1073,7 +1105,7 @@ let private resolveIn
             | PT.PackageOp.AddTest test, Some mapping ->
               PT.PackageOp.AddTest(LibDB.AstTransformer.transformTest mapping test)
             | _ -> op)
-        (rewritten, failed, unchecked, answered, environment))
+        (rewritten, failed, unchecked, answered, environment, clean))
 
 
 /// What the bare numbers in <param ops> are, written onto them: for a save's later rewrites, a
@@ -1096,7 +1128,7 @@ let retype
   if List.isEmpty numbered then
     ops
   else
-    let (retyped, _, _, _, _) =
+    let (retyped, _, _, _, _, _) =
       Exe.now exeState (fun state ->
         resolveIn state branchId pm None None false true (List.map snd numbered))
     let replaced = List.zip (List.map fst numbered) retyped |> Map.ofList
@@ -1114,7 +1146,7 @@ let resolveForReload
   (ops : List<PT.PackageOp>)
   : Task<List<PT.PackageOp> * Set<PT.Hash> * Option<string>> =
   resolveIn exeState PT.BranchId.Main pm (Some build) None true false ops
-  |> Task.map (fun (ops, _, unchecked, _, environment) ->
+  |> Task.map (fun (ops, _, unchecked, _, environment, _) ->
     (ops, unchecked, environment))
 
 
@@ -1145,7 +1177,7 @@ let recheckForReload
     true
     false
     retry
-  |> Task.map (fun (ops, _, unchecked, _, _) -> (ops, unchecked))
+  |> Task.map (fun (ops, _, unchecked, _, _, _) -> (ops, unchecked))
 
 
 /// Every bare number given a type in a report of the checker's, by node: what `dark eval` and a
@@ -1242,8 +1274,8 @@ let rec private unresolved
   | _ -> here @ (PTAst.subExprs expr |> List.collect (unresolved isBounded))
 
 
-/// Resolve trait calls and return any unresolved calls by item name.
-/// The save path decides whether to show them after saving and checking.
+/// Resolve trait calls and return any unresolved calls by item name, which the save path decides
+/// whether to show after saving and checking, and the items the checker passed with nothing to say.
 ///
 /// <param reload> is Some build on a package reload, None on a save: the hash of the build less
 /// `outsideTheChecker` and of the files of theirs the checker runs (`CheckerSources`).
@@ -1255,13 +1287,13 @@ let resolveTraitCalls
   (pm : PT.PackageManager)
   (reload : Option<string>)
   (ops : List<PT.PackageOp>)
-  : Task<List<PT.PackageOp> * List<string * List<UnresolvedCall>>> =
+  : Task<List<PT.PackageOp> * List<string * List<UnresolvedCall>> * Set<PT.Hash>> =
   resolveIn exeState branchId pm reload None (Option.isSome reload) false ops
-  |> Task.map (fun (resolved, failed, _, _, _) ->
+  |> Task.map (fun (resolved, failed, _, _, _, clean) ->
 
     // A reload has its own report.
     if Option.isSome reload then
-      resolved, []
+      resolved, [], clean
     else
       let batchFns =
         resolved
@@ -1333,4 +1365,4 @@ let resolveTraitCalls
               itemNames |> List.map (fun name -> name, calls)
           | _ -> [])
 
-      resolved, left)
+      resolved, left, clean)
