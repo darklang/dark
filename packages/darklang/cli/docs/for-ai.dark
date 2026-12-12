@@ -106,6 +106,7 @@ Can fail:
   Stdlib.String.slice(s, from, to)                  // Result
   Stdlib.Utf8.decode(bytes)                         // Result
   Stdlib.Json.parse<Profile>(text)                  // Result
+  Stdlib.Json.parse<Stdlib.AltJson.Json>(text)      // any shape
   Stdlib.Cli.File.readText(path)                    // Result<_, Posix.Error>
   Stdlib.Cli.File.writeText(path, s)                // the same
   Stdlib.HttpClient.get(url, [("user-agent", "me")])

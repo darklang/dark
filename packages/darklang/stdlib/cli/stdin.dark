@@ -641,6 +641,9 @@ module KeyRead =
       /// Any modifiers held when they key was pressed
       modifiers: Modifiers.Modifiers
 
+      /// The text the key typed, or "" for a key that types nothing. A paste, or input
+      /// written faster than a person types, arrives as ONE read with {{key}} None and all
+      /// of its text here, newlines included.
       keyChar: String
 
       /// How many times this key arrived in one coalesced burst - 1 for an ordinary keypress.

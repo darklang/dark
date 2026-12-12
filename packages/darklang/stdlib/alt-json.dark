@@ -46,6 +46,13 @@ let format(j: Json): String =
     "{" + String.join(fields, ",") + "}"
 
 
+/// Formats <param j> as JSON text over several lines, each level of nesting <param indent>
+/// spaces further in, as `jq` prints it: {{{"a": [1]}}} with an indent of 2 is
+/// {{"{\n  \"a\": [\n    1\n  ]\n}"}}. An empty array or object stays on one line.
+let formatPretty(j: Json, indent: Int64): String =
+  Format.pretty(j, String.repeat(" ", indent), "")
+
+
 impl Display for Json =
   let display = Stdlib.AltJson.format
 
@@ -60,6 +67,23 @@ let parse(jsonString: String): Result<Json, ParseError.ParseError> =
 
 
 module Format =
+  /// <param j> as <fn AltJson.formatPretty> prints it, nested under <param prefix>.
+  let pretty(j: Json, step: String, prefix: String): String =
+    let inner = prefix + step
+    match j with
+    | Array([]) -> "[]"
+    | Object([]) -> "{}"
+    | Array(items) ->
+      let lines = List.map(items, fun item -> inner + pretty(item, step, inner))
+      "[\n" + String.join(lines, ",\n") + "\n" + prefix + "]"
+    | Object(entries) ->
+      let lines =
+        List.map(entries, fun((k, v)) -> inner + stringText(k) + ": " + pretty(v, step, inner))
+
+      "{\n" + String.join(lines, ",\n") + "\n" + prefix + "}"
+    | _ -> format(j)
+
+
   /// <param s> as a JSON string literal. Escapes what JSON requires (`"`, `\`
   /// and the C0 controls, with the short forms JSON has) and U+2028 and U+2029,
   /// which JavaScript reads as line breaks; everything else is written as

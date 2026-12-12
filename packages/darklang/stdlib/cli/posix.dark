@@ -123,8 +123,17 @@ impl Display for Error =
 /// Result of a stat() call.
 type StatResult =
   { mode: FileMode
+
     size: Int64
-    mtimeSec: Int64 }
+
+    mtimeSec: Int64
+
+    /// The nanoseconds past {{mtimeSec}}, 0 to 999,999,999: two writes in one second
+    /// still differ here
+    mtimeNsec: Int64
+
+    /// The owner's user ID; <fn userNames> gives the names
+    uid: Int64 }
 
 
 /// A process ID, 1 to 2147483647. Build one with <fn Pid.fromInt64>; the field is not for
@@ -352,7 +361,12 @@ let stat(path: String): Result<StatResult, Error> =
   |> Result.mapError(__fromErrno)
   |> Result.andThen(__kernelMetadata)
   |> Result.map(fun metadata ->
-    StatResult { mode = metadata.mode, size = metadata.size, mtimeSec = metadata.mtimeSec })
+    StatResult
+      { mode = metadata.mode
+        size = metadata.size
+        mtimeSec = metadata.mtimeSec
+        mtimeNsec = metadata.mtimeNsec
+        uid = metadata.uid })
 
 
 /// Get the current working directory
@@ -451,6 +465,22 @@ let flock(fd: Fd, lock: Lock): Result<Unit, Error> =
     | Unlock -> 8
 
   Builtin.syscallFlock(fd.__fd, operation) |> Result.mapError(__fromErrno)
+
+
+/// Every user ID in the account file, with its name. Read it once to name the owners of many
+/// files: {{stat(path)}} gives each one's {{uid}}, where <fn fileOwner> reads the file each time.
+let userNames(): Result<List<(Int64 * String)>, Error> =
+  File.readText("/etc/passwd")
+  |> Result.map(fun contents ->
+    contents
+    |> String.splitOnNewline
+    |> List.filterMap(fun line ->
+      match String.split(line, ":") with
+      | [name, _, uid, ..._rest] ->
+        Int64.parse(uid)
+        |> Result.toOption
+        |> Option.map(fun n -> (n, name))
+      | _ -> None))
 
 
 /// Get the owner username of a file.
@@ -745,6 +775,7 @@ type __KernelMetadata =
   { mode: FileMode
     size: Int64
     mtimeSec: Int64
+    mtimeNsec: Int64
     uid: Int64
     device: Int64
     inode: Int64 }
@@ -757,19 +788,23 @@ let __kernelMetadata(bytes: Bytes): Result<__KernelMetadata, Error> =
     |> Result.andThen(fun size ->
       __kernelSignedField(bytes, __abiStatMtimeOffset(), __abiStatTimeWidth())
       |> Result.andThen(fun mtime ->
-        __kernelField(bytes, __abiStatUidOffset(), 4)
-        |> Result.andThen(fun uid ->
-          __kernelField(bytes, 0, __abiStatDeviceWidth())
-          |> Result.andThen(fun device ->
-            __kernelField(bytes, __abiStatInodeOffset(), 8)
-            |> Result.map(fun inode ->
-              __KernelMetadata
-                { mode = FileMode { __mode = mode }
-                  size = size
-                  mtimeSec = mtime
-                  uid = uid
-                  device = device
-                  inode = inode }))))))
+        // every ABI puts the nanoseconds right after the seconds, in a field as wide
+        __kernelField(bytes, __abiStatMtimeOffset() + __abiStatTimeWidth(), __abiStatTimeWidth())
+        |> Result.andThen(fun mtimeNsec ->
+          __kernelField(bytes, __abiStatUidOffset(), 4)
+          |> Result.andThen(fun uid ->
+            __kernelField(bytes, 0, __abiStatDeviceWidth())
+            |> Result.andThen(fun device ->
+              __kernelField(bytes, __abiStatInodeOffset(), 8)
+              |> Result.map(fun inode ->
+                __KernelMetadata
+                  { mode = FileMode { __mode = mode }
+                    size = size
+                    mtimeSec = mtime
+                    mtimeNsec = mtimeNsec
+                    uid = uid
+                    device = device
+                    inode = inode })))))))
 
 
 /// Decode records within one read, from <param at> to the end of it.
