@@ -528,6 +528,25 @@ gate_upgrade_from_release() {
   if grep -qiE 'upgrad|release step|backed up' <<<"$again"; then bad "the next open does no upgrade work" "$again"
   else ok "the next open does no upgrade work"; fi
   want "the store is sound" '^ok$' "$(q 'PRAGMA integrity_check')"
+  want "it records its op format" '^[0-9]+$' "$(q "SELECT value FROM store_meta WHERE key = 'format'")"
+
+  echo "== it leaves a store a newer dark has written to alone"
+  local format backups refused code
+  format=$(q "SELECT value FROM store_meta WHERE key = 'format'")
+  backups=$(find "$ROOT/.darklang/backups" -mindepth 1 | wc -l)
+  newer() {  # newer <label>: a newer build's stamp is on the store; this build must refuse it
+    q "UPDATE store_stamp_v0 SET build = 'a-newer-build'"
+    refused=$(new eval '1'); code=$?
+    want "$1: it says why" 'a newer dark has used it' "$refused"
+    same "$1: and stops" 3 "$code"
+    same "$1: the stamp stays" a-newer-build "$(q 'SELECT build FROM store_stamp_v0')"
+    same "$1: no backup is taken" "$backups" "$(find "$ROOT/.darklang/backups" -mindepth 1 | wc -l)"
+  }
+  q "UPDATE store_meta SET value = '$((format + 1))' WHERE key = 'format'"
+  newer "a newer op format"
+  q "UPDATE store_meta SET value = '$format' WHERE key = 'format'"
+  q "INSERT INTO system_migrations_v0 (name, execution_date, sql) VALUES ('a-newer-step', '2099-01-01', '')"
+  newer "a release step it doesn't know"
 
   echo
   echo "passed: $pass   failed: $fail"
