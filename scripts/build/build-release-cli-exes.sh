@@ -34,7 +34,8 @@
 # The compiler: only GitHub release builds pass --darkc-dir. Each Linux x64 or arm64 runtime
 # then embeds DIR/darkc-linux-<x86_64|aarch64> (`scripts/compiler/build-static` builds one), and
 # osx-arm64 embeds DIR/darkc-macos-arm64 (`scripts/compiler/build-macos`); a missing one is an
-# error. Other runtimes, and every build without --darkc-dir, embed none.
+# error. Other runtimes embed none. Without --darkc-dir, a build for this machine's own runtime
+# embeds the pinned darkc `scripts/compiler/build` leaves in rundir/compiler/, when it is there.
 #
 # A runtime whose binary in clis/ was built from this exact input is not built again:
 # same tree (uncommitted and untracked files included), commit, seed, sqlite archive,
@@ -274,9 +275,24 @@ sha256_of() {
   fi
 }
 
-# The darkc a runtime embeds with --darkc-dir, or nothing.
+# The darkc `scripts/compiler/build` made for the pinned commit, if it is here.
+pinned=$(sed -n 's/^val pinnedCommit = "\([0-9a-f]*\)"$/\1/p' packages/darklang/compiler/darkc.dark)
+PINNED_DARKC=""
+if [[ -n "$pinned" && -x "rundir/compiler/${pinned:0:9}/darkc" ]]; then
+  PINNED_DARKC="$PWD/rundir/compiler/${pinned:0:9}/darkc"
+fi
+case "$(uname -m)" in
+  x86_64)  HOST_RUNTIME="linux-x64" ;;
+  aarch64) HOST_RUNTIME="linux-arm64" ;;
+  *)       HOST_RUNTIME="" ;;
+esac
+
+# The darkc a runtime embeds: from --darkc-dir, else the pinned one for this machine's runtime.
 darkc_for() {
-  [[ -n "$DARKC_DIR" ]] || return 0
+  if [[ -z "$DARKC_DIR" ]]; then
+    if [[ -n "$PINNED_DARKC" && "$1" == "$HOST_RUNTIME" ]]; then echo "$PINNED_DARKC"; fi
+    return 0
+  fi
   case "$1" in
     linux-x64|linux-musl-x64) echo "$DARKC_DIR/darkc-linux-x86_64" ;;
     linux-arm64|linux-musl-arm64) echo "$DARKC_DIR/darkc-linux-aarch64" ;;
