@@ -16,13 +16,27 @@ type ReferenceNamesBySource =
     LanguageTools.ProgramTypes.ReferenceNamesSnapshot>
 
 
+/// Which of a branch's ops a read of its reference names sees.
+type DraftView =
+  /// Its committed work and its draft.
+  | WithDraft
+
+  /// Its committed work only.
+  | Committed
+
+
 /// Read this branch's saved reference names using the same rules as F# branch reads.
 let referenceNameOverrides(
   branch: Uuid,
   targets: List<LanguageTools.ProgramTypes.Reference>,
   before: Option<String>,
-  draft: Bool)
+  view: DraftView)
   : List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot> =
+  let draft =
+    match view with
+    | WithDraft -> true
+    | Committed -> false
+
   Builtin.pmReferenceNameOverrides(branch, targets, before, draft)
 
 
@@ -65,16 +79,16 @@ let referenceSnapshotsAt(
     List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Reference)>,
   before: Option<String>)
   : List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot> =
-  referenceSnapshotsIn(branch, sources, before, true)
+  referenceSnapshotsIn(branch, sources, before, DraftView.WithDraft)
 
 
-/// <fn referenceSnapshotsAt>, in the branch's committed view when <param draft> is false.
+/// <fn referenceSnapshotsAt>, seeing the branch's draft or only its committed work.
 let referenceSnapshotsIn(
   branch: Uuid,
   sources:
     List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Reference)>,
   before: Option<String>,
-  draft: Bool)
+  view: DraftView)
   : List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot> =
   let sources = Stdlib.List.unique(sources)
   let targets =
@@ -82,7 +96,7 @@ let referenceSnapshotsIn(
     |> Stdlib.List.map(fun((_, target)) -> target)
     |> Stdlib.List.unique
 
-  let saved = referenceNameOverrides(branch, targets, before, draft) |> indexReferenceSnapshots
+  let saved = referenceNameOverrides(branch, targets, before, view) |> indexReferenceSnapshots
   let originals = storedReferenceSnapshots(sources) |> indexReferenceSnapshots
   sources
   |> Stdlib.List.filterMap(fun source ->

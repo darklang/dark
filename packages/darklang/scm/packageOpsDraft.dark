@@ -54,7 +54,11 @@ let draftChangesFor(branchId: Uuid): List<Conflicts.Binding> =
     let committed =
       committedBindingsOn(branchId, binds |> Stdlib.List.map(fun b -> (b.owner, b.modules, b.name)))
 
-    changedAgainst(binds, hashesByKey(committed), (branchId, true), (branchId, false))
+    changedAgainst(
+      binds,
+      hashesByKey(committed),
+      (branchId, DraftView.WithDraft),
+      (branchId, DraftView.Committed))
 
 
 let draftChanges(): List<Conflicts.Binding> =

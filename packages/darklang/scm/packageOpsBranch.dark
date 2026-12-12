@@ -63,8 +63,8 @@ let hashesByKey(binds: List<Conflicts.Binding>): Dict<String, String> =
 let changedAgainst(
   binds: List<Conflicts.Binding>,
   below: Dict<String, String>,
-  above: (Uuid * Bool),
-  under: (Uuid * Bool))
+  above: (Uuid * DraftView),
+  under: (Uuid * DraftView))
   : List<Conflicts.Binding> =
   let sameVersion(b: Conflicts.Binding): Bool =
     Stdlib.Dict.get(below, Conflicts.bindingKey(b.owner, b.modules, b.name)) == Some(b.hash)
@@ -77,9 +77,9 @@ let changedAgainst(
   if Stdlib.List.isEmpty(shared) then
     binds
   else
-    let namesIn(view: (Uuid * Bool)): ReferenceNamesBySource =
-      let (branch, draft) = view
-      referenceSnapshotsIn(branch, shared, None, draft) |> indexReferenceSnapshots
+    let namesIn(at: (Uuid * DraftView)): ReferenceNamesBySource =
+      let (branch, view) = at
+      referenceSnapshotsIn(branch, shared, None, view) |> indexReferenceSnapshots
 
     let aboveNames = namesIn(above)
     let underNames = namesIn(under)
@@ -121,7 +121,11 @@ let branchDiffEntries(branchId: Uuid): List<BranchDiffEntry> =
   let names = Branches.touchedNames(branchId)
   let parent = branchParentOf(branchId)
   let parentByKey = hashesByKey(parentBindings(parent, names))
-  changedAgainst(branchBinds, parentByKey, (branchId, true), (parent, true))
+  changedAgainst(
+    branchBinds,
+    parentByKey,
+    (branchId, DraftView.WithDraft),
+    (parent, DraftView.WithDraft))
   |> Stdlib.List.map(fun b ->
     let parentHash =
       Stdlib.Dict.get(parentByKey, Conflicts.bindingKey(b.owner, b.modules, b.name))
