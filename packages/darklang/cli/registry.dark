@@ -1243,6 +1243,73 @@ module Registry =
       ("Utilities", [ "clear", "help", "docs", "quit", "workbench", "backups", "config" ]) ]
 
 
+  /// The word `dark help <word>` takes for each group. None is a command or an alias, so
+  /// `help <command>` means what it did.
+  val groupKeys: List<(String * String)> =
+    [ ("looking", "Looking around")
+      ("writing", "Writing code")
+      ("checking", "Checking")
+      ("running", "Running code")
+      ("serving", "Serving HTTP")
+      ("committing", "Changes")
+      ("branching", "Branches")
+      ("installing", "Installation")
+      ("security", "Security")
+      ("utilities", "Utilities") ]
+
+
+  /// One group of `dark help <word>`, with what each command does.
+  let groupHelp(key: String): Option<String> =
+    groupKeys
+    |> Stdlib.List.findFirst(fun((k, _)) -> k == key)
+    |> Stdlib.Option.andThen(fun((_, title)) ->
+      commandGroups()
+      |> Stdlib.List.findFirst(fun((name, _)) -> name == title)
+      |> Stdlib.Option.map(fun((name, names)) -> formatCommandGroup(name, names, allCommands())))
+
+
+  /// `dark help`: each group on a line with its commands' names, so it fits a screen.
+  /// `help <group>` says what each command does; `help all` is the whole list.
+  let getShortCommandList(): String =
+    let column = 14
+    let groupLines =
+      groupKeys
+      |> Stdlib.List.filterMap(fun((key, title)) ->
+        commandGroups()
+        |> Stdlib.List.findFirst(fun((name, _)) -> name == title)
+        |> Stdlib.Option.map(fun((_, names)) ->
+          let indent = Stdlib.String.repeat(" ", column)
+          match Text.wrap(80, indent, Stdlib.String.join(names, ", ")) with
+          | [] -> []
+          | [first, ...rest] ->
+            let label = Stdlib.String.padEnd("  " + key, ' ', column)
+            Stdlib.List.prepend(rest, label + Stdlib.String.dropFirst(first, column))))
+      |> Stdlib.List.flatten
+
+    let flags =
+      Text.wrap(
+        80,
+        "  ",
+        "--branch <name>, --json, --no-input, --no-color, --plain, --pretty, --trace, --no-trace, -h, -v")
+
+    Stdlib.String.join(
+      Stdlib.List.flatten(
+        [ [ "Workflow: fn Me.Demo.f <body> → eval 'Me.Demo.f(2)' → status → commit"
+            "AI agents: docs for-ai"
+            "" ]
+
+          groupLines
+          [ ""
+            "`dark help <group>` says what each command does, e.g. `dark help writing`;"
+            "`dark help <command>` explains one; `dark help all` lists everything."
+            ""
+            "Global flags (`dark help all` says what each does):" ]
+
+          flags
+          [ "", "More: `dark docs`. Report a bug: https://github.com/darklang/dark/issues" ] ]),
+      "\n")
+
+
   let formatCommandGroup(
     groupName: String,
     commandNames: List<String>,
