@@ -131,9 +131,8 @@ let private cache =
 /// one up.
 let private cacheLimit = 256
 
-/// Why a pattern does not parse. Read off the error code rather than the message:
-/// the CLI is built with `UseSystemResourceKeys`, so its exception messages are
-/// resource keys.
+/// Why a pattern does not parse. Read off the error code rather than the message,
+/// which is .NET's wording, or with `UseSystemResourceKeys` a resource key.
 let private parseReason (e : RegexParseException) : string =
   match e.Error with
   | RegexParseError.AlternationHasTooManyConditions ->

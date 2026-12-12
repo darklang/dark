@@ -43,7 +43,8 @@
     <DebuggerSupport>false</DebuggerSupport>
     <EventSourceSupport>false</EventSourceSupport>
     <HttpActivityPropagationSupport>false</HttpActivityPropagationSupport>
-    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <!-- Not UseSystemResourceKeys: it cuts .NET's messages down to their keys, and those reach
+         people ("couldn't listen on port 7796: net_invalid_port"). -->
     <!-- We don't hot-reload, don't run startup hooks, don't use built-in COM,
          and don't need autorelease pool semantics (macOS-Cocoa-specific). -->
     <MetadataUpdaterSupport>false</MetadataUpdaterSupport>

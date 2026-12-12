@@ -44,9 +44,9 @@ let fns () : List<BuiltInFn> =
               let s = (new UTF8Encoding(false, true)).GetString(bs)
               (ok (DString(String.normalizeOutside s)))
             with :? DecoderFallbackException as e ->
-              // Not `e.Message`: the CLI is built with `UseSystemResourceKeys`, so that is a
-              // resource key such as `Argument_InvalidCodePageBytesIndex`. Say where the bad
-              // bytes are and what they are instead.
+              // Not `e.Message`, which is .NET's wording, or with `UseSystemResourceKeys` a
+              // key such as `Argument_InvalidCodePageBytesIndex`. Say where the bad bytes are
+              // and what they are instead.
               let unknown =
                 match e.BytesUnknown with
                 | null -> ""
