@@ -774,6 +774,65 @@ test roundTo =
       |> Stdlib.Test.equal(negativeInfinity()) ])
 
 
+test toStringFixed =
+  Stdlib.Test.all(
+    [ Stdlib.Float64.toStringFixed(3.14159, 2) |> Stdlib.Test.equal("3.14")
+
+      Stdlib.Float64.toStringFixed(2.5, 2) |> Stdlib.Test.equal("2.50")
+
+      Stdlib.Float64.toStringFixed(7.0, 3) |> Stdlib.Test.equal("7.000")
+
+      Stdlib.Float64.toStringFixed(-37.777777, 2) |> Stdlib.Test.equal("-37.78")
+
+      Stdlib.Float64.toStringFixed(0.001, 5) |> Stdlib.Test.equal("0.00100")
+
+      Stdlib.Float64.toStringFixed(0.05, 1) |> Stdlib.Test.equal("0.1")
+
+      // the exact value is rounded, ties to even
+      Stdlib.Float64.toStringFixed(2.675, 2) |> Stdlib.Test.equal("2.67")
+
+      Stdlib.Float64.toStringFixed(0.125, 2) |> Stdlib.Test.equal("0.12")
+
+      Stdlib.Float64.toStringFixed(1234.5, 0) |> Stdlib.Test.equal("1234")
+
+      Stdlib.Float64.toStringFixed(1235.5, 0) |> Stdlib.Test.equal("1236")
+
+      Stdlib.Float64.toStringFixed(0.1, 20)
+      |> Stdlib.Test.equal("0.10000000000000000555")
+
+      // the sign stays, as printf keeps it
+      Stdlib.Float64.toStringFixed(-0.001, 2) |> Stdlib.Test.equal("-0.00")
+
+      Stdlib.Float64.toStringFixed(0.4, 0) |> Stdlib.Test.equal("0")
+
+      Stdlib.Float64.toStringFixed(1e21, 1)
+      |> Stdlib.Test.equal("1000000000000000000000.0")
+
+      Stdlib.Float64.toStringFixed(smallest(), 3) |> Stdlib.Test.equal("0.000")
+
+      // negative places round to tens, hundreds and so on
+      Stdlib.Float64.toStringFixed(1250.0, -2) |> Stdlib.Test.equal("1200")
+
+      Stdlib.Float64.toStringFixed(1351.0, -2) |> Stdlib.Test.equal("1400")
+
+      Stdlib.Float64.toStringFixed(12.0, -2) |> Stdlib.Test.equal("0")
+
+      Stdlib.Float64.toStringFixed(12.0, -400) |> Stdlib.Test.equal("0")
+
+      // past every exact digit the rest are zeros
+      Stdlib.Float64.toStringFixed(0.5, 1100)
+      |> Stdlib.String.length
+      |> Stdlib.Test.equal(1102)
+
+      Stdlib.Float64.toStringFixed(nan(), 2) |> Stdlib.Test.equal("NaN")
+
+      Stdlib.Float64.toStringFixed(infinity(), 2)
+      |> Stdlib.Test.equal("Infinity")
+
+      Stdlib.Float64.toStringFixed(negativeInfinity(), 2)
+      |> Stdlib.Test.equal("-Infinity") ])
+
+
 test nextUpAndDown =
   Stdlib.Test.all(
     [ Stdlib.Float64.nextUp(1.0) |> Stdlib.Test.equal(1.0000000000000002)

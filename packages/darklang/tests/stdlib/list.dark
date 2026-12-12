@@ -211,6 +211,21 @@ test findFirstIndex =
       |> Stdlib.Test.equal(Some(0)) ])
 
 
+test findMap =
+  let firstEvenHalf = fun x -> if x % 2 == 0 then Some(x / 2) else None
+  Stdlib.Test.all(
+    [ Stdlib.List.findMap([ 1, 4, 6 ], firstEvenHalf)
+      |> Stdlib.Test.equal(Some(2))
+
+      Stdlib.List.findMap([ 1, 3 ], firstEvenHalf) |> Stdlib.Test.equal(None)
+
+      Stdlib.List.findMap([], firstEvenHalf) |> Stdlib.Test.equal(None)
+
+      Stdlib.List.findMap([ "a=1", "b=2" ], fun s ->
+        Stdlib.String.split(s, "=") |> Stdlib.List.last)
+      |> Stdlib.Test.equal(Some("1")) ])
+
+
 test indexOf =
   Stdlib.Test.all(
     [ Stdlib.List.indexOf([], 1) |> Stdlib.Test.equal(None)

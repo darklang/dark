@@ -186,8 +186,13 @@ let otherLanguageNames(): List<(String * List<String> * String)> =
 
     (
       "Float64",
-      [ "format", "tostringfixed", "toprecision", "formatfixed", "tofixed", "roundto" ],
-      "Stdlib.Decimal.round")
+      [ "format"
+        "toprecision"
+        "formatfixed"
+        "tofixed"
+        "tostringwithprecision"
+        "tostringwithdecimals" ],
+      "Stdlib.Float64.toStringFixed")
 
     ("List", [ "nth", "item", "at", "elementat", "get" ], "Stdlib.List.getAt")
     ("List", [ "reduce", "foldl", "foldleft", "inject", "aggregate" ], "Stdlib.List.fold")
@@ -195,6 +200,7 @@ let otherLanguageNames(): List<(String * List<String> * String)> =
     ("String", [ "tofloat", "parsefloat" ], "Stdlib.Float64.parse")
     ("String", [ "substring", "substr" ], "Stdlib.String.slice")
     ("String", [ "lines", "splitlines" ], "Stdlib.String.splitOnNewline")
+    ("String", [ "words", "splitwhitespace", "splitonspaces" ], "Stdlib.String.splitOnWhitespace")
     ("String", [ "tochars", "chars", "tochararray" ], "Stdlib.String.toList")
     ("List", [ "find" ], "Stdlib.List.findFirst")
     ("List", [ "findindex" ], "Stdlib.List.findFirstIndex")
