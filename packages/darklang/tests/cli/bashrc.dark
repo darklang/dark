@@ -44,8 +44,10 @@ test addToPathEditsOnceAndSaysToSource = Instance.withInstance(fun i ->
         "source ~/.bashrc",
         "it says how to apply the change")
 
-      count(rc, "export PATH=\"/opt/demo/bin:$PATH\"")
-      |> Stdlib.Test.equal(1) ]))
+      count(rc, "export PATH=\"/opt/demo/bin:$PATH\"") |> Stdlib.Test.equal(1)
+
+      // ends its line, so the next edit to the file starts on a new one
+      rc |> Stdlib.Test.equal("export PATH=\"/opt/demo/bin:$PATH\"\n") ]))
 
 
 test addAliasEditsAndSaysToSource = Instance.withInstance(fun i ->

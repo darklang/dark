@@ -38,6 +38,11 @@ let versionInfoWithUpdateCheck(): String =
       if currentVersion == latestVersion then
         $"Darklang CLI {named(currentVersion)} (up to date)"
       else
-        $"Darklang CLI {named(currentVersion)} (latest: {named(latestVersion)} - update available!)"
+        match GitHub.Releases.tagFor(releases, currentVersion) with
+        // a build that is no release may be newer than the latest one, so nothing is claimed
+        | None ->
+          $"Darklang CLI {currentVersion} (a local build; latest release: {named(latestVersion)})"
+        | Some(_) ->
+          $"Darklang CLI {named(currentVersion)} (latest: {named(latestVersion)} - update available!)"
     | None -> $"Darklang CLI {currentVersion} (unable to check for updates)"
   | Error(_) -> $"Darklang CLI {currentVersion} (unable to check for updates)"

@@ -40,17 +40,18 @@ let installFromCurrentBinary(host: Stdlib.Cli.Host.Host): Result<String, String>
         Stdlib.Cli.File.setPermissions(globalBinaryPath, Stdlib.Cli.Posix.Modes.defaultDir))
       |> Stdlib.Result.mapError(Stdlib.display)
 
-    match copied with
-    | Error(e) -> Error(e)
-    | Ok(_) ->
-      // Unexpanded, as `install.sh` writes it. A PATH we couldn't edit is a warning, not a failure.
-      match Stdlib.Cli.Unix.addToPath(host.defaultShell, "$HOME/.darklang/bin/") with
-      | Ok(_) -> ()
-      | Error(e) ->
-        printWarning(
-          $"Couldn't add {globalBinDir} to your PATH ({e}). Add it in your shell's config to run `dark` from anywhere.")
+    copied |> Stdlib.Result.map(fun _ -> $"Installed dark at {globalBinaryPath}.")
 
-      Ok($"Installed to {globalBinaryPath}. The 'dark' command should now be available.")
+
+/// Put `~/.darklang/bin` on the PATH in the shell's config. A PATH we couldn't edit is a warning,
+/// not a failure: the binary is already in place.
+let addBinToPath(host: Stdlib.Cli.Host.Host): Unit =
+  // Unexpanded, as `install.sh` writes it.
+  match Stdlib.Cli.Unix.addToPath(host.defaultShell, "$HOME/.darklang/bin/") with
+  | Ok(_) -> ()
+  | Error(e) ->
+    printWarning(
+      $"Couldn't add ~/.darklang/bin to your PATH ({e}). Add it in your shell's config to run `dark` from anywhere.")
 
 
 /// Update the CLI if a newer version is available. Never prompts, so `--yes` changes nothing here.

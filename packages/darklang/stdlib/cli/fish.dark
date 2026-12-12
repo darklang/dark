@@ -44,7 +44,7 @@ let addAlias(alias: String, command: String): Result<Unit, String> =
   let aliasDefinition = $"alias {alias} '{command}'"
   readFishConfig()
   |> Result.andThen(fun content ->
-    let updatedContent = content + "\n" + aliasDefinition
+    let updatedContent = Unix.appendLine(content, aliasDefinition)
     overwriteFishConfig(updatedContent))
 
 
@@ -63,6 +63,6 @@ let addToPath(dir: String): Result<Unit, String> =
     if String.contains(content, exportLine) then
       Ok()
     else
-      let updatedContent = content + "\n" + exportLine
+      let updatedContent = Unix.appendLine(content, exportLine)
       overwriteFishConfig(updatedContent)
   | Error(e) -> Error(e)
