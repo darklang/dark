@@ -722,6 +722,20 @@ let runExample(branchId: Uuid, code: String): Result<String, String> =
   | Error(error) -> Error(ExecutionError.formatForTerminal(None, branchId, "run", error))
 
 
+/// The fns <param code> calls that write to stdout, by the names it uses.
+let printingCalls(branchId: Uuid, code: String): List<String> =
+  referencesInCode(code)
+  |> Stdlib.List.map(fun reference -> reference.text)
+  |> Stdlib.List.unique
+  |> Stdlib.List.filter(fun name ->
+    match findItemByName(branchId, name) with
+    | Some(item) when item.kind == LanguageTools.ProgramTypes.ItemKind.Fn ->
+      let (_, reasons) = LanguageTools.Permissions.effectReasons(item.itemHash)
+      reasons
+      |> Stdlib.List.any(fun((effect, _)) -> effect == LanguageTools.Permissions.Effect.Stdout)
+    | _ -> false)
+
+
 let problemsWithExample(
   branchId: Uuid,
   code: String,
@@ -734,10 +748,15 @@ let problemsWithExample(
     |> Stdlib.Option.withDefault("")
 
   let outputProblems =
-    match checks with
-    | [] ->
+    match checks, printingCalls(branchId, code) with
+    | _, [name, ...] ->
+      [ Problem
+          { severity = Severity.Broken
+            message =
+              $"example `{firstLine}` prints ({name} writes to stdout); examples should not print" } ]
+    | [], [] ->
       [ needsReview($"example `{firstLine}` has no `// => ` line, so nothing in it is checked") ]
-    | _ ->
+    | _, [] ->
       checks
       |> Stdlib.List.map(fun((expr, expectedOutput)) ->
         // The last line is the one that produces the output, so it names the check.
@@ -917,12 +936,15 @@ let renderPage(branchId: Uuid, page: Page): String =
   renderBlocks(branchId, parsePageBlocks(page.text), Format.Terminal) + "\n"
 
 
-/// Show the prose to review when a linked declaration changes on save.
-let printDocsNeedingReview(
+/// The prose to review when linked declarations change: each page's "Docs need review" line and
+/// the paragraphs that link them.
+let docsNeedingReview(
   branchId: Uuid,
   changed: List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Hash)>)
-  : Unit =
-  if Stdlib.Bool.not(Stdlib.List.isEmpty(changed)) then
+  : List<String> =
+  if Stdlib.List.isEmpty(changed) then
+    []
+  else
     let candidates =
       changed
       |> Stdlib.List.map(fun((location, hash)) ->
@@ -938,7 +960,7 @@ let printDocsNeedingReview(
            == Some((location, hash)))
 
     findPageDeclarations(branchId)
-    |> Stdlib.List.iter(fun value ->
+    |> Stdlib.List.map(fun value ->
       let paragraphs =
         leadingStringLiteral(value.entity.body)
         |> Stdlib.Option.map(parsePageBlocks)
@@ -951,7 +973,9 @@ let printDocsNeedingReview(
             | names -> Some((text, names))
           | _ -> None)
 
-      if Stdlib.Bool.not(Stdlib.List.isEmpty(paragraphs)) then
+      if Stdlib.List.isEmpty(paragraphs) then
+        []
+      else
         let names =
           paragraphs
           |> Stdlib.List.map(Stdlib.Tuple2.second)
@@ -960,12 +984,21 @@ let printDocsNeedingReview(
           |> Stdlib.String.join(", ")
 
         let id = pageIdAt(value.location)
-        Stdlib.printErrorLine($"Docs need review: {id} references {names}.")
-        paragraphs
-        |> Stdlib.List.iter(fun((text, _)) ->
-          let excerpt =
+        let excerpts =
+          paragraphs
+          |> Stdlib.List.map(fun((text, _)) ->
             Stdlib.Regex.replaceAllWith(text, namePattern, fun m ->
               Stdlib.String.dropFirst(m.text, 1))
             |> Stdlib.Result.withDefault(text)
+            |> PrettyPrinter.indent)
 
-          Stdlib.printErrorLine(PrettyPrinter.indent(excerpt))))
+        Stdlib.List.prepend(excerpts, $"Docs need review: {id} references {names}."))
+    |> Stdlib.List.flatten
+
+
+/// <fn docsNeedingReview>, on stderr.
+let printDocsNeedingReview(
+  branchId: Uuid,
+  changed: List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Hash)>)
+  : Unit =
+  docsNeedingReview(branchId, changed) |> Stdlib.List.iter(fun line -> Stdlib.printErrorLine(line))

@@ -492,7 +492,7 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
                   + $"  `delete {kind} {shown}.{name} --yes` takes one out"))
 
             if Stdlib.List.isEmpty(missing) then
-              if state.exitCode == 0 && Stdlib.Bool.not(bundled) then
+              if state.exitCode == 0 && bundled then
                 let changed =
                   updates
                   |> Stdlib.List.filterMap(fun item ->
