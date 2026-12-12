@@ -254,6 +254,12 @@ draft: 1 item
 Created function FirstDay.Hello.greet
 Created function FirstDay.Hello.only
 hi world
+hi Ana and Bo
+FirstDay.Walk.router
+1 passed
+twice 2 is 4
+dark permissions allow
+kept on disk
 commit abcdef12 -- 1 op
 first day
 started firstday
