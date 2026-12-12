@@ -1,0 +1,477 @@
+module Darklang.Stdlib.Compression
+
+/// Decompresses raw DEFLATE data (RFC 1951), the format inside zlib, gzip, zip and PNG.
+/// Returns an Error saying what is wrong when <param data> is not a complete DEFLATE stream.
+let inflate(data: Bytes): Result<Bytes, String> =
+  Inflate.run(data, 0) |> Result.map(fun result -> result.1)
+
+
+/// Decompresses a zlib stream (RFC 1950): a 2-byte header, DEFLATE data and an Adler-32
+/// checksum, which is checked. Git stores every object this way.
+let zlibDecompress(data: Bytes): Result<Bytes, String> =
+  let header = Inflate.byteAt(data, 0) * 256 + Inflate.byteAt(data, 1)
+  if Bytes.length(data) < 6 then
+    Error("a zlib stream is at least 6 bytes")
+  else if Builtin.bitwiseAnd(Inflate.byteAt(data, 0), 15) != 8 || header % 31 != 0 then
+    Error("not a zlib stream: the header is wrong")
+  else if Builtin.bitwiseAnd(Inflate.byteAt(data, 1), 32) != 0 then
+    Error("the zlib stream needs a preset dictionary")
+  else
+    match Inflate.run(data, 2) with
+    | Error(e) -> Error(e)
+    | Ok((out, ending)) ->
+      let expected =
+        ((Inflate.byteAt(data, ending) * 256 + Inflate.byteAt(data, ending + 1)) * 256
+         + Inflate.byteAt(data, ending + 2))
+        * 256
+        + Inflate.byteAt(data, ending + 3)
+
+      if ending + 4 > Bytes.length(data) then
+        Error("the zlib stream ends before its checksum")
+      else if UInt32.toInt64(Checksum.adler32(out)) != expected then
+        Error("the zlib checksum does not match the data")
+      else
+        Ok(out)
+
+
+module Inflate =
+  /// Reads bits least significant first: the next byte is at <var pos>, and <var count>
+  /// bits not used yet are in <var buffer>.
+  type Bits =
+    { data: Bytes
+      pos: Int64
+      buffer: Int64
+      count: Int64 }
+
+
+  /// A canonical Huffman code: how many codes each length 1 to 15 has, the symbols in code
+  /// order, and every 9-bit pattern that starts with a short code, as symbol * 16 + length.
+  type Code =
+    { counts: List<Int64>
+      symbols: Dict<Int64, Int64>
+      fast: Dict<Int64, Int64> }
+
+
+  /// What has been written so far: <var done>, then <var recent>, newest first. Recent bytes
+  /// move into <var done> in chunks, so a back-reference reads at most a chunk of list.
+  type Output =
+    { done: Bytes
+      doneLength: Int64
+      recent: List<UInt8>
+      recentLength: Int64 }
+
+
+  /// <param count> copies of <param value>. Unlike List.repeat it can't raise: counts here are small.
+  let copies(count: Int64, value: 'a): List<'a> =
+    let loop(n: Int64, acc: List<'a>): List<'a> =
+      if n <= 0 then acc else loop(n - 1, [ value, ...acc ])
+
+    loop(count, [])
+
+
+  let byteAt(data: Bytes, i: Int64): Int64 =
+    match Bytes.getAt(data, i) with
+    | Ok(b) -> UInt8.toInt64(b)
+    | Error(_) -> 0
+
+
+  let refill(bits: Bits, n: Int64): Bits =
+    if bits.count >= n then
+      bits
+    else
+      refill(
+        { bits with
+            buffer = bits.buffer | byteAt(bits.data, bits.pos) << bits.count
+            pos = bits.pos + 1
+            count = bits.count + 8 },
+        n)
+
+
+  let take(bits: Bits, n: Int64): (Int64 * Bits) =
+    let bits = refill(bits, n)
+    (bits.buffer & (1 << n) - 1, { bits with buffer = bits.buffer >> n, count = bits.count - n })
+
+
+  let decodeSlow(
+    code: Code,
+    counts: List<Int64>,
+    buffer: Int64,
+    used: Int64,
+    value: Int64,
+    first: Int64,
+    index: Int64)
+    : (Int64 * Int64) =
+    match counts with
+    | [] -> (-1, used)
+    | [count, ...rest] ->
+      (let value = value | buffer & 1
+       if value - count < first then
+         match Dict.get(code.symbols, index + (value - first)) with
+         | Some(symbol) -> (symbol, used + 1)
+         | None -> (-1, used + 1)
+       else
+         decodeSlow(
+           code,
+           rest,
+           buffer >> 1,
+           used + 1,
+           value << 1,
+           first + count << 1,
+           index + count))
+
+
+  /// The next symbol of <param code>, or -1 if the bits are not a code.
+  let decode(bits: Bits, code: Code): (Int64 * Bits) =
+    let bits = refill(bits, 15)
+    let (symbol, used) =
+      match Dict.get(code.fast, bits.buffer & 511) with
+      | Some(entry) -> (entry >> 4, entry & 15)
+      | None -> decodeSlow(code, code.counts, bits.buffer, 0, 0, 0, 0)
+
+    (symbol, { bits with buffer = bits.buffer >> used, count = bits.count - used })
+
+
+  let reverseBits(value: Int64, length: Int64, acc: Int64): Int64 =
+    if length <= 0 then
+      acc
+    else
+      reverseBits(value >> 1, length - 1, acc << 1 | value & 1)
+
+
+  let fastEntries(
+    codes: List<(Int64 * Int64)>,
+    previousLength: Int64,
+    value: Int64,
+    acc: List<(Int64 * Int64)>)
+    : List<(Int64 * Int64)> =
+    match codes with
+    | [] -> acc
+    | [(length, symbol), ...rest] ->
+      let value = if previousLength == 0 then 0 else value + 1 << length - previousLength
+      if length > 9 then
+        acc
+      else
+        let reversed = reverseBits(value, length, 0)
+        let entries =
+          copies(1 << 9 - length, 0)
+          |> List.indexedMap(fun(k, _) -> (reversed | k << length, symbol * 16 + length))
+
+        fastEntries(rest, length, value, [ ...entries, ...acc ])
+
+
+  /// The code whose symbol i has length <param lengths>[i]; 0 means unused.
+  let build(lengths: List<Int64>): Code =
+    let codes =
+      lengths
+      |> List.indexedMap(fun(symbol, length) -> (length, symbol))
+      |> List.filter(fun pair -> pair.1 > 0)
+      |> List.sortBy(fun pair -> pair)
+
+    let counts =
+      copies(15, 0)
+      |> List.indexedMap(fun(i, _) ->
+        codes
+        |> List.filter(fun pair -> pair.1 == i + 1)
+        |> List.length)
+
+    Code
+      { counts = counts
+        symbols = Dict.fromList(List.indexedMap(codes, fun(i, pair) -> (i, pair.2)))
+        fast = Dict.fromList(fastEntries(codes, 0, 0, [])) }
+
+
+  let flush(out: Output): Output =
+    Output
+      { done = Bytes.concat(out.done, Bytes.fromList(List.reverse(out.recent)))
+        doneLength = out.doneLength + out.recentLength
+        recent = []
+        recentLength = 0 }
+
+
+  let emit(out: Output, byte: UInt8): Output =
+    let out = { out with recent = [ byte, ...out.recent ], recentLength = out.recentLength + 1 }
+    if out.recentLength >= 2048 then flush(out) else out
+
+
+  let byteBack(out: Output, distance: Int64): UInt8 =
+    if distance <= out.recentLength then
+      match List.getAt(out.recent, distance - 1) with
+      | Some(b) -> b
+      | None -> 0
+    else
+      match Bytes.getAt(out.done, out.doneLength - (distance - out.recentLength)) with
+      | Ok(b) -> b
+      | Error(_) -> 0
+
+
+  let copyBack(out: Output, distance: Int64, length: Int64): Output =
+    if length <= 0 then
+      out
+    else
+      copyBack(emit(out, byteBack(out, distance)), distance, length - 1)
+
+
+  let at(xs: List<Int64>, i: Int64): Int64 =
+    match List.getAt(xs, i) with
+    | Some(x) -> x
+    | None -> 0
+
+
+  val lengthBase: List<Int64> =
+    [ 3
+      4
+      5
+      6
+      7
+      8
+      9
+      10
+      11
+      13
+      15
+      17
+      19
+      23
+      27
+      31
+      35
+      43
+      51
+      59
+      67
+      83
+      99
+      115
+      131
+      163
+      195
+      227
+      258 ]
+
+
+  val lengthExtra: List<Int64> =
+    [ 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0 ]
+
+
+  val distanceBase: List<Int64> =
+    [ 1
+      2
+      3
+      4
+      5
+      7
+      9
+      13
+      17
+      25
+      33
+      49
+      65
+      97
+      129
+      193
+      257
+      385
+      513
+      769
+      1025
+      1537
+      2049
+      3073
+      4097
+      6145
+      8193
+      12289
+      16385
+      24577 ]
+
+
+  val distanceExtra: List<Int64> =
+    [ 0
+      0
+      0
+      0
+      1
+      1
+      2
+      2
+      3
+      3
+      4
+      4
+      5
+      5
+      6
+      6
+      7
+      7
+      8
+      8
+      9
+      9
+      10
+      10
+      11
+      11
+      12
+      12
+      13
+      13 ]
+
+
+  val codeLengthOrder: List<Int64> =
+    [ 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15 ]
+
+
+  val fixedLiterals: Code =
+    build(List.flatten([ copies(144, 8), copies(112, 9), copies(24, 7), copies(8, 8) ]))
+
+
+  val fixedDistances: Code = build(copies(30, 5))
+
+
+  let codes(
+    bits: Bits,
+    out: Output,
+    literals: Code,
+    distances: Code)
+    : Result<(Bits * Output), String> =
+    let (symbol, bits) = decode(bits, literals)
+    if symbol < 0 then
+      Error("bad literal/length code")
+    else if symbol < 256 then
+      match UInt8.fromInt64(symbol) with
+      | Some(byte) -> codes(bits, emit(out, byte), literals, distances)
+      | None -> Error("bad literal/length code")
+    else if symbol == 256 then
+      Ok((bits, out))
+    else if symbol > 285 then
+      Error("bad literal/length code")
+    else
+      let (extra, bits) = take(bits, at(lengthExtra, symbol - 257))
+      let length = at(lengthBase, symbol - 257) + extra
+      let (distanceSymbol, bits) = decode(bits, distances)
+      if distanceSymbol < 0 || distanceSymbol > 29 then
+        Error("bad distance code")
+      else
+        let (extra, bits) = take(bits, at(distanceExtra, distanceSymbol))
+        let distance = at(distanceBase, distanceSymbol) + extra
+        if distance > out.doneLength + out.recentLength then
+          Error("a back-reference points before the start of the data")
+        else
+          codes(bits, copyBack(out, distance, length), literals, distances)
+
+
+  let readFixed(bits: Bits, n: Int64, width: Int64, acc: List<Int64>): (List<Int64> * Bits) =
+    if n <= 0 then
+      (List.reverse(acc), bits)
+    else
+      let (v, bits) = take(bits, width)
+      readFixed(bits, n - 1, width, [ v, ...acc ])
+
+
+  let readLengths(
+    bits: Bits,
+    code: Code,
+    needed: Int64,
+    acc: List<Int64>)
+    : Result<(List<Int64> * Bits), String> =
+    if needed <= 0 then
+      Ok((List.reverse(acc), bits))
+    else
+      let (symbol, bits) = decode(bits, code)
+      if symbol < 0 then
+        Error("bad code length code")
+      else if symbol < 16 then
+        readLengths(bits, code, needed - 1, [ symbol, ...acc ])
+      else
+        let (repeat, value, bits) =
+          if symbol == 16 then
+            let (r, bits) = take(bits, 2)
+            match acc with
+            | [previous, ...] -> (3 + r, previous, bits)
+            | [] -> (0, 0, bits)
+          else if symbol == 17 then
+            let (r, bits) = take(bits, 3)
+            (3 + r, 0, bits)
+          else
+            let (r, bits) = take(bits, 7)
+            (11 + r, 0, bits)
+
+        if repeat == 0 || repeat > needed then
+          Error("bad code lengths")
+        else
+          readLengths(bits, code, needed - repeat, [ ...copies(repeat, value), ...acc ])
+
+
+  let dynamic(bits: Bits, out: Output): Result<(Bits * Output), String> =
+    let (literalCount, bits) = take(bits, 5)
+    let (distanceCount, bits) = take(bits, 5)
+    let (lengthCount, bits) = take(bits, 4)
+    let (given, bits) = readFixed(bits, lengthCount + 4, 3, [])
+    let byPosition =
+      Dict.fromList(List.indexedMap(given, fun(i, length) -> (at(codeLengthOrder, i), length)))
+
+    let codeLengths =
+      copies(19, 0)
+      |> List.indexedMap(fun(i, _) ->
+        match Dict.get(byPosition, i) with
+        | Some(length) -> length
+        | None -> 0)
+
+    match readLengths(bits, build(codeLengths), literalCount + 257 + distanceCount + 1, []) with
+    | Error(e) -> Error(e)
+    | Ok((lengths, bits)) ->
+      codes(
+        bits,
+        out,
+        build(List.take(lengths, literalCount + 257)),
+        build(List.drop(lengths, literalCount + 257)))
+
+
+  let stored(bits: Bits, out: Output): Result<(Bits * Output), String> =
+    let start = bits.pos + 4
+    let length = byteAt(bits.data, bits.pos) | byteAt(bits.data, bits.pos + 1) << 8
+    match Bytes.slice(bits.data, start, start + length) with
+    | Error(_) -> Error("the data ends inside a stored block")
+    | Ok(chunk) ->
+      let out = flush(out)
+      Ok(
+        (
+          { bits with pos = start + length, buffer = 0, count = 0 },
+          { out with done = Bytes.concat(out.done, chunk), doneLength = out.doneLength + length }))
+
+
+  let blocks(bits: Bits, out: Output): Result<(Bits * Output), String> =
+    let (last, bits) = take(bits, 1)
+    let (kind, bits) = take(bits, 2)
+    let result =
+      if kind == 0 then
+        // a stored block starts at the next byte boundary
+        stored({ bits with buffer = 0, count = 0 }, out)
+      else if kind == 1 then
+        codes(bits, out, fixedLiterals, fixedDistances)
+      else if kind == 2 then
+        dynamic(bits, out)
+      else
+        Error("bad block type")
+
+    match result with
+    | Error(e) -> Error(e)
+    | Ok((bits, out)) ->
+      if bits.pos - bits.count / 8 > Bytes.length(bits.data) then
+        Error("the data ends before the DEFLATE stream does")
+      else if last == 1 then
+        Ok((bits, out))
+      else
+        blocks(bits, out)
+
+
+  /// The inflated DEFLATE stream that starts at <param start>, and the offset of the first
+  /// byte after it.
+  let run(data: Bytes, start: Int64): Result<(Bytes * Int64), String> =
+    let bits = Bits { data = data, pos = start, buffer = 0, count = 0 }
+    let out = Output { done = Bytes.empty, doneLength = 0, recent = [], recentLength = 0 }
+    match blocks(bits, out) with
+    | Error(e) -> Error(e)
+    | Ok((bits, out)) -> Ok(((flush(out)).done, bits.pos - bits.count / 8))

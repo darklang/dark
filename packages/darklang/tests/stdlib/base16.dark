@@ -19,6 +19,12 @@ test encodeUtf8 =
         "646C6B6A6B64333239383233333333333333333333666A6669646A73667564736468737D7B7C7C217C217C217C212124255E265E26EFB7BDEFB7BDEFB7BDEFB7BDEFB7BDEFB7BDEFB7BDEFB7BDEFB7BDEFB7BDEFB7BDEFB7BDEFB7BDEFB7BDEFB7BDEFB7BD") ])
 
 
+test encodeLowercase =
+  Stdlib.Bytes.fromList([ 0, 171, 205, 239 ])
+  |> Stdlib.Base16.encodeLowercase
+  |> Stdlib.Test.equal("00abcdef")
+
+
 // decode returns Result<Bytes,String>; length of decoded deadbeef = 4 bytes
 test decode =
   Stdlib.Base16.decode("deadbeef")

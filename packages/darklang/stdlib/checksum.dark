@@ -1,0 +1,32 @@
+/// Checksums for catching corrupted data: not for security (see <fn Crypto.digest>).
+module Darklang.Stdlib.Checksum
+
+/// CRC-32 (the IEEE polynomial, as zip, gzip and PNG use it) of <param data>.
+/// {{crc32(Utf8.encode("123456789"))}} is {{3421780262u32}} (hex CBF43926).
+let crc32(data: Bytes): UInt32 =
+  let crc =
+    data
+    |> Bytes.toList
+    |> List.fold(4294967295, fun(c, byte) ->
+      let entry = List.getAt(__crcTable, (c ^ UInt8.toInt64(byte)) & 255) |> Option.withDefault(0)
+      entry ^ c >> 8)
+
+  UInt32.fromInt64(crc ^ 4294967295) |> Option.withDefault(0)
+
+
+val __crcTable: List<Int64> =
+  List.map(List.range(0, 255), fun n ->
+    List.fold(List.range(1, 8), n, fun(c, _) -> if c & 1 == 1 then 3988292384 ^ c >> 1 else c >> 1))
+
+
+/// Adler-32 (RFC 1950, the checksum that ends a zlib stream) of <param data>.
+/// {{adler32(Utf8.encode("Wikipedia"))}} is {{300286872u32}} (hex 11E60398).
+let adler32(data: Bytes): UInt32 =
+  let (a, b) =
+    data
+    |> Bytes.toList
+    |> List.fold((1, 0), fun((a, b), byte) ->
+      let a2 = (a + UInt8.toInt64(byte)) % 65521
+      (a2, (b + a2) % 65521))
+
+  UInt32.fromInt64(b * 65536 + a) |> Option.withDefault(0)
