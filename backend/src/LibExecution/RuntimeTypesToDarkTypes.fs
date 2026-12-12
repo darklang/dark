@@ -2005,6 +2005,7 @@ module RuntimeError =
       | RuntimeError.Record e -> "Record", [ Records.toDT e ]
       | RuntimeError.Enum e -> "Enum", [ Enums.toDT e ]
       | RuntimeError.Apply e -> "Apply", [ Applications.toDT e ]
+      | RuntimeError.CallsTooDeep limit -> "CallsTooDeep", [ DInt64 limit ]
       | RuntimeError.Statement e -> "Statement", [ Statements.toDT e ]
       | RuntimeError.Unwrap e -> "Unwrap", [ Unwraps.toDT e ]
       | RuntimeError.Json e -> "Json", [ Jsons.toDT e ]
@@ -2070,6 +2071,8 @@ module RuntimeError =
     | DEnum(_, _, [], "Record", [ e ]) -> RuntimeError.Record(Records.fromDT e)
     | DEnum(_, _, [], "Enum", [ e ]) -> RuntimeError.Enum(Enums.fromDT e)
     | DEnum(_, _, [], "Apply", [ e ]) -> RuntimeError.Apply(Applications.fromDT e)
+    | DEnum(_, _, [], "CallsTooDeep", [ DInt64 limit ]) ->
+      RuntimeError.CallsTooDeep limit
     | DEnum(_, _, [], "Statement", [ e ]) ->
       RuntimeError.Statement(Statements.fromDT e)
     | DEnum(_, _, [], "Unwrap", [ e ]) -> RuntimeError.Unwrap(Unwraps.fromDT e)

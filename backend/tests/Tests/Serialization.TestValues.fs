@@ -172,6 +172,7 @@ module RuntimeTypes =
       RTE.Record(RTE.Records.FieldAccessFieldNotFound "f")
       RTE.Record(RTE.Records.FieldAccessNotRecord vt)
       RTE.Record(RTE.Records.FieldAccessTupleIndexOutOfRange("3", 2))
+      RTE.CallsTooDeep 1000000L
       RTE.Apply(RTE.Applications.ExpectedApplicableButNot(vt, dv))
       RTE.Apply(RTE.Applications.WrongNumberOfTypeArgsForFn(fnName, 1, 2))
       RTE.Apply RTE.Applications.CannotApplyTypeArgsMoreThanOnce

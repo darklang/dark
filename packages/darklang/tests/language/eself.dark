@@ -18,6 +18,14 @@ module ESelfTests =
     if n <= 0 then 0 else n + ESelfTests.sumUpTo(n - 1)
 
 
+  let neverStops(n: Int64): Int64 =
+    ESelfTests.neverStops(n + 1) + 1
+
+
+  let countDown(n: Int64): Int64 =
+    if n <= 0 then 0 else ESelfTests.countDown(n - 1)
+
+
 module ShadowingTest =
   let factorialWithShadowing(n: Int64): (String * Int64) =
     if n <= 1 then
@@ -143,6 +151,16 @@ test sumUpTo =
       ESelfTests.sumUpTo(10) |> Stdlib.Test.equal(55)
       // Deep, not tail-recursive: the interpreter must not run out of stack.
       ESelfTests.sumUpTo(30000) |> Stdlib.Test.equal(450015000) ])
+
+
+test recursionWithNoWayOutStops =
+  ESelfTests.neverStops(0)
+  => raises "Too many calls waiting to return: a function probably calls itself with no way out. A call that is the last thing its function does doesn't count"
+
+
+// Tail calls reuse their frame, so they never reach the limit.
+test tailCallsPastTheLimit =
+  ESelfTests.countDown(1100000) |> Stdlib.Test.equal(0)
 
 
 test factorialWithShadowing =
