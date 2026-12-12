@@ -346,7 +346,7 @@ let private listenV6
     socket.Close()
     Error(System.Net.HttpListenerException(int e.SocketErrorCode, e.Message))
 
-/// Every address, IPv4 and IPv6, on <param port>.
+/// Every address, IPv4 and IPv6, on <param port>; IPv4 alone where IPv6 can't be bound.
 let private startDualStack
   (port : int)
   : Result<System.Net.HttpListener, System.Net.HttpListenerException> =
@@ -355,9 +355,7 @@ let private startDualStack
   | Ok listener when System.OperatingSystem.IsWindows() -> Ok listener
   | Ok listener ->
     match listenV6 System.Net.IPAddress.IPv6Any port with
-    | Error e ->
-      listener.Close()
-      Error e
+    | Error _ -> Ok listener
     | Ok front ->
       // the listener cuts Host at its first ':', so an IPv6 Host is rewritten here too
       hostRewritten.TryAdd(listener, ()) |> ignore<bool>

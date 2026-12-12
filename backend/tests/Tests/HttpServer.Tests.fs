@@ -1053,8 +1053,47 @@ let private getVia
       return (statusLine, seenHost, seenOwn)
   }
 
+/// Whether this machine can bind ::1. CI containers often can't.
+let private hasV6Loopback =
+  lazy
+    (try
+      use socket =
+        new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp)
+      socket.Bind(IPEndPoint(IPAddress.IPv6Loopback, 0))
+      true
+     with _ ->
+       false)
+
+let private needsV6 () =
+  if not hasV6Loopback.Value then skiptest "no IPv6 loopback on this machine"
+
+let private dualStackKeepsV4WithoutV6 =
+  testTask "a server on :: still serves IPv4 when IPv6 can't be bound" {
+    let port = allocateFreePort ()
+    // where IPv6 exists, take its side of the port so the server can't
+    let blocker =
+      new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp)
+    try
+      blocker.DualMode <- false
+      blocker.Bind(IPEndPoint(IPAddress.IPv6Any, port))
+      blocker.Listen 1
+    with _ ->
+      ()
+    let! listener = bindAt "::" port
+    try
+      let! v4 = getVia listener IPAddress.Loopback port $"127.0.0.1:{port}"
+      Expect.equal v4 ("HTTP/1.1 200 OK", $"127.0.0.1:{port}", "") "IPv4"
+      Expect.isFalse
+        (LibExecution.Host.isHostRewritten listener)
+        "no relay in front of it"
+    finally
+      listener.Close()
+      blocker.Close()
+  }
+
 let private dualStackAnswersBoth =
   testTask "a server on :: answers on IPv4 and IPv6, each with its own Host" {
+    needsV6 ()
     let port = allocateFreePort ()
     let! listener = bindAt "::" port
     try
@@ -1075,6 +1114,7 @@ let private dualStackAnswersBoth =
 let private oneV6AddressOnly =
   testTask
     "a server on ::1 answers there with the Host it was asked for, and not on IPv4" {
+    needsV6 ()
     let port = allocateFreePort ()
     let! listener = bindAt "::1" port
     try
@@ -1093,6 +1133,7 @@ let private oneV6AddressOnly =
 
 let private aLargeAnswerOverV6ArrivesWhole =
   testTask "a large answer over IPv6 arrives whole" {
+    needsV6 ()
     let port = allocateFreePort ()
     let! (listener : System.Net.HttpListener) = bindAt "::1" port
     try
@@ -1123,6 +1164,7 @@ let private aLargeAnswerOverV6ArrivesWhole =
 
 let private v6PortFreedOnClose =
   testTask "an IPv6 server's port is free again once it stops" {
+    needsV6 ()
     let port = allocateFreePort ()
     let! (first : System.Net.HttpListener) = bindAt "::1" port
     first.Close()
@@ -1254,6 +1296,7 @@ let tests =
      :: bindRetriesATakenPort
      :: loopbackAnswersBothNames
      :: dualStackAnswersBoth
+     :: dualStackKeepsV4WithoutV6
      :: oneV6AddressOnly
      :: aLargeAnswerOverV6ArrivesWhole
      :: v6PortFreedOnClose
