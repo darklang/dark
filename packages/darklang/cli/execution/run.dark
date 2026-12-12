@@ -152,6 +152,7 @@ let executeOptions(
   | [flag, ...rest] when Stdlib.List.contains(Output.flags, flag) ->
     executeOptions(state, rest, script, options, stats)
   | [] | ["--"] ->
+    let options = withNamedFiles(script, options)
     match script with
     | ["-", ...scriptArgs] -> executeStdinScript(state, scriptArgs, options, stats)
     | [scriptPath, ...scriptArgs] -> executeScript(state, scriptPath, scriptArgs, options, stats)
@@ -162,6 +163,46 @@ let executeOptions(
     printErr($"Unknown run option: {flag}.")
     printHint("put script arguments after the file path; use -- before a path starting with '-'.")
     failed(state)
+
+
+/// A file or folder named as an argument may be read: `run Me.Report.main sales.csv` reads
+/// sales.csv as `cat sales.csv` would. Only paths that exist, and only reading.
+let withNamedFiles(script: List<String>, options: Options): Options =
+  let named =
+    script
+    |> Stdlib.List.drop(1)
+    |> Stdlib.List.filter(fun arg ->
+      Stdlib.Bool.not(Stdlib.String.startsWith(arg, "-"))
+      && Stdlib.Bool.not(Stdlib.String.contains(arg, "'"))
+      && fitsPathLimits(arg)
+      && Stdlib.Cli.File.exists(arg))
+
+  match named with
+  | [] -> options
+  | paths ->
+    let rules =
+      paths
+      |> Stdlib.List.map(fun path -> $"file read '{path}'")
+      |> Stdlib.String.join("; ")
+
+    match Permissions.Command.replacePolicy([ rules ]) with
+    | Ok(grants) ->
+      { options with
+          grants =
+            LanguageTools.Permissions.Policy
+              { allow = Stdlib.List.concat(options.grants.allow, grants.allow), deny = [] } }
+    | Error(_) -> options
+
+
+/// Is <param arg> short enough to be a path? Asking about a longer one fails rather than
+/// answering no.
+let fitsPathLimits(arg: String): Bool =
+  byteLength(arg) < 4096
+  && Stdlib.List.all(Stdlib.String.split(arg, "/"), fun part -> byteLength(part) <= 255)
+
+
+let byteLength(s: String): Int64 =
+  Stdlib.Bytes.length(Stdlib.Utf8.encode(s))
 
 
 // Recognize a dotted package name so `run` can suggest `eval` instead of
