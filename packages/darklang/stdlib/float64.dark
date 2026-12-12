@@ -84,6 +84,41 @@ let truncate(a: Float64): Int64 =
   Builtin.float64Truncate(a)
 
 
+/// <fn Float64.floor> as a Float64, so it never raises: {{floorToFloat64(-1.5) == -2.0}},
+/// {{floorToFloat64(1e300) == 1e300}}. NaN and the infinities come back unchanged.
+let floorToFloat64(a: Float64): Float64 =
+  __integral(a, floor)
+
+
+/// <fn Float64.ceiling> as a Float64, so it never raises: {{ceilingToFloat64(1.2) == 2.0}}.
+/// NaN and the infinities come back unchanged.
+let ceilingToFloat64(a: Float64): Float64 =
+  __integral(a, ceiling)
+
+
+/// <fn Float64.round> as a Float64, so it never raises; a tie goes to the even
+/// neighbour: {{roundToFloat64(2.5) == 2.0}}. NaN and the infinities come back unchanged.
+let roundToFloat64(a: Float64): Float64 =
+  __integral(a, round)
+
+
+/// <fn Float64.truncate> as a Float64, so it never raises:
+/// {{truncateToFloat64(-1.9) == -1.0}}. NaN and the infinities come back unchanged.
+let truncateToFloat64(a: Float64): Float64 =
+  __integral(a, truncate)
+
+
+/// <param a> rounded by <param toInt64>. From 2^52 up every Float64 is already a whole
+/// number, and below that the Int64 result is exact. A zero keeps <param a>'s sign, so
+/// {{ceilingToFloat64(-0.5)}} is -0.0.
+let __integral(a: Float64, toInt64: Float64 -> Int64): Float64 =
+  if Bool.not(isFinite(a)) || a >= __twoToThe52 || a <= -1.0 * __twoToThe52 then
+    a
+  else
+    let r = Int64.toFloat64(toInt64(a))
+    if r == 0.0 then fromBits(toBits(a) & __signBit) else r
+
+
 impl Negate for Float64 =
   /// Returns the negation of <param a>, {{-a}}
   let negate(a: Float64): Float64 =

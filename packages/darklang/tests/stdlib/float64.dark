@@ -333,6 +333,93 @@ test roundTowardsZero =
       |> Stdlib.Test.equal(2147483647) ])
 
 
+test floorToFloat64 =
+  Stdlib.Test.all(
+    [ Stdlib.Float64.floorToFloat64(1.8) |> Stdlib.Test.equal(1.0)
+
+      Stdlib.Float64.floorToFloat64(-1.5) |> Stdlib.Test.equal(-2.0)
+
+      Stdlib.Float64.floorToFloat64(-0.5) |> Stdlib.Test.equal(-1.0)
+
+      Stdlib.Float64.floorToFloat64(1e300) |> Stdlib.Test.equal(1e300)
+
+      Stdlib.Float64.floorToFloat64(-1e300) |> Stdlib.Test.equal(-1e300)
+
+      Stdlib.Float64.floorToFloat64(9.3e18) |> Stdlib.Test.equal(9.3e18)
+
+      Stdlib.Float64.floorToFloat64(4503599627370495.5)
+      |> Stdlib.Test.equal(4503599627370495.0)
+
+      Stdlib.Float64.floorToFloat64(infinity()) |> Stdlib.Test.equal(infinity())
+
+      Stdlib.Float64.floorToFloat64(nan())
+      |> Stdlib.Float64.isNaN
+      |> Stdlib.Test.equal(true)
+
+      bits(Stdlib.Float64.floorToFloat64(-0.0))
+      |> Stdlib.Test.equal(bits(-0.0)) ])
+
+
+test ceilingToFloat64 =
+  Stdlib.Test.all(
+    [ Stdlib.Float64.ceilingToFloat64(1.2) |> Stdlib.Test.equal(2.0)
+
+      Stdlib.Float64.ceilingToFloat64(-1.5) |> Stdlib.Test.equal(-1.0)
+
+      Stdlib.Float64.ceilingToFloat64(1e300) |> Stdlib.Test.equal(1e300)
+
+      Stdlib.Float64.ceilingToFloat64(nan())
+      |> Stdlib.Float64.isNaN
+      |> Stdlib.Test.equal(true)
+
+      bits(Stdlib.Float64.ceilingToFloat64(-0.5))
+      |> Stdlib.Test.equal(bits(-0.0))
+
+      bits(Stdlib.Float64.ceilingToFloat64(0.5))
+      |> Stdlib.Test.equal(bits(1.0)) ])
+
+
+test roundToFloat64 =
+  Stdlib.Test.all(
+    [ Stdlib.Float64.roundToFloat64(2.5) |> Stdlib.Test.equal(2.0)
+
+      Stdlib.Float64.roundToFloat64(3.5) |> Stdlib.Test.equal(4.0)
+
+      Stdlib.Float64.roundToFloat64(-1.6) |> Stdlib.Test.equal(-2.0)
+
+      Stdlib.Float64.roundToFloat64(1e300) |> Stdlib.Test.equal(1e300)
+
+      Stdlib.Float64.roundToFloat64(-9.3e18) |> Stdlib.Test.equal(-9.3e18)
+
+      Stdlib.Float64.roundToFloat64(negativeInfinity())
+      |> Stdlib.Test.equal(negativeInfinity())
+
+      Stdlib.Float64.roundToFloat64(nan())
+      |> Stdlib.Float64.isNaN
+      |> Stdlib.Test.equal(true)
+
+      bits(Stdlib.Float64.roundToFloat64(-0.5)) |> Stdlib.Test.equal(bits(-0.0))
+
+      bits(Stdlib.Float64.roundToFloat64(0.4))
+      |> Stdlib.Test.equal(bits(0.0)) ])
+
+
+test truncateToFloat64 =
+  Stdlib.Test.all(
+    [ Stdlib.Float64.truncateToFloat64(-1.9) |> Stdlib.Test.equal(-1.0)
+
+      Stdlib.Float64.truncateToFloat64(1.9) |> Stdlib.Test.equal(1.0)
+
+      Stdlib.Float64.truncateToFloat64(1e300) |> Stdlib.Test.equal(1e300)
+
+      Stdlib.Float64.truncateToFloat64(nan())
+      |> Stdlib.Float64.isNaN
+      |> Stdlib.Test.equal(true)
+
+      bits(Stdlib.Float64.truncateToFloat64(-0.5))
+      |> Stdlib.Test.equal(bits(-0.0)) ])
+
+
 test sqrt =
   Stdlib.Test.all(
     [ Stdlib.Float64.sqrt(25.0) |> Stdlib.Test.equal(5.0)
