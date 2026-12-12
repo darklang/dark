@@ -125,6 +125,13 @@ type RepeatError =
   | TooLong
 
 
+impl Display for RepeatError =
+  let display(e: RepeatError): String =
+    match e with
+    | NegativeCount -> "negative count"
+    | TooLong -> "the result would be too long"
+
+
 /// Returns {{Ok}} a list of <param value> repeated <param times> times, or
 /// {{Error NegativeCount}} if <param times> is below 0, or {{Error TooLong}} if it
 /// is past 2147483591, where <fn List.repeat> raises. A count of 0 gives {{Ok []}}.
@@ -156,6 +163,12 @@ let range(lowest: Int64, highest: Int64): List<Int64> =
 /// What <fn List.checkedRange> returns for more numbers than a list can hold
 type RangeError =
   | TooLong
+
+
+impl Display for RangeError =
+  let display(e: RangeError): String =
+    match e with
+    | TooLong -> "the range would be too long"
 
 
 /// Returns {{Ok}} the numbers from <param lowest> to <param highest>, as <fn List.range>
@@ -554,6 +567,12 @@ type IndexError =
   | IndexOutOfBounds
 
 
+impl Display for IndexError =
+  let display(e: IndexError): String =
+    match e with
+    | IndexOutOfBounds -> "index out of bounds"
+
+
 /// Returns {{Ok}} <param list> with the value at zero-based <param index> replaced
 /// by <param value>. Returns {{Error IndexOutOfBounds}} if <param index> is negative
 /// or past the end.
@@ -642,6 +661,12 @@ let iter(list: List<'a>, f: 'a -> Unit): Unit =
 
 type ChunkBySizeError =
   | SizeMustBeGreaterThanZero
+
+
+impl Display for ChunkBySizeError =
+  let display(e: ChunkBySizeError): String =
+    match e with
+    | SizeMustBeGreaterThanZero -> "the chunk size must be greater than 0"
 
 
 /// Chunks <param list> into sublists of specified maximum <param size>.

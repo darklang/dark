@@ -32,6 +32,15 @@ type RegexError =
   | MatchLimitExceeded
 
 
+impl Display for RegexError =
+  let display(e: RegexError): String =
+    match e with
+    | InvalidPattern(message, position) -> $"invalid pattern at {position}: {message}"
+    | UnsupportedSyntax(construct) -> $"{construct} needs backtracking, which Regex does not do"
+    | InvalidUnicodeMatch -> "a match would split a character"
+    | MatchLimitExceeded -> "matching ran out of time"
+
+
 /// Where a match sits in the input. {{end}} is exclusive.
 type Range =
   { start: Int64

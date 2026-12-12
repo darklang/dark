@@ -13,6 +13,12 @@ type ParseError =
   | BadFormat
 
 
+impl Display for ParseError =
+  let display(e: ParseError): String =
+    match e with
+    | BadFormat -> "not in the expected format"
+
+
 /// Not a number, the result of {{0.0 / 0.0}}. It is not equal to anything, itself
 /// included; test for it with <fn Float32.isNaN>.
 val nan = 0.0f32 / 0.0f32

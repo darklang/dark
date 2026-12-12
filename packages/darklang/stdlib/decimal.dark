@@ -16,6 +16,13 @@ type ParseError =
   | OutOfRange
 
 
+impl Display for ParseError =
+  let display(e: ParseError): String =
+    match e with
+    | BadFormat -> "not in the expected format"
+    | OutOfRange -> "out of range"
+
+
 /// Split <param d> into {{(unscaled, scale)}}, where <param d> is
 /// {{unscaled / 10 ** scale}}: {{Decimal.toParts(1.10dec) == (110z, 2)}}
 let toParts(d: Decimal): (BigInt * Int64) =
@@ -163,6 +170,13 @@ type RoundError =
 
   /// Padding to the places asked for needs more than 96 bits
   | OutOfRange
+
+
+impl Display for RoundError =
+  let display(e: RoundError): String =
+    match e with
+    | PlacesOutOfRange -> "places must be 0 to 28"
+    | OutOfRange -> "out of range for a Decimal"
 
 
 /// <param d> at exactly <param places> places, the dropped digits settled by <param mode>:

@@ -470,10 +470,23 @@ type DivisionError =
   | Overflow
 
 
+impl Display for DivisionError =
+  let display(e: DivisionError): String =
+    match e with
+    | DivisionByZero -> "division by zero"
+    | Overflow -> "overflow"
+
+
 /// What `checkedMod` returns, for every integer type and <type Decimal>, where `mod` raises:
 /// on a modulus of 0
 type ModulusError =
   | ZeroModulus
+
+
+impl Display for ModulusError =
+  let display(e: ModulusError): String =
+    match e with
+    | ZeroModulus -> "modulus of zero"
 
 
 /// What `checkedPower` returns, for every integer type, where `**` raises on a
@@ -485,11 +498,26 @@ type PowerError =
   | ResultTooLarge
 
 
+impl Display for PowerError =
+  let display(e: PowerError): String =
+    match e with
+    | NegativeExponent -> "negative exponent"
+    | Overflow -> "overflow"
+    | ResultTooLarge -> "the result would be too large"
+
+
 /// What <fn BigInt.checkedShiftLeft> and <fn BigInt.checkedShiftRight> return where `<<`
 /// and `>>` raise. {{ResultTooLarge}} is a left shift past 1 MB, as for `checkedPower`.
 type ShiftError =
   | NegativeCount
   | ResultTooLarge
+
+
+impl Display for ShiftError =
+  let display(e: ShiftError): String =
+    match e with
+    | NegativeCount -> "negative shift count"
+    | ResultTooLarge -> "the result would be too large"
 
 
 /// What a <type Float64> or <type Float32> `checked` function returns where its plain

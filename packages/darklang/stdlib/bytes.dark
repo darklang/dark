@@ -287,6 +287,12 @@ type IndexError =
   | IndexOutOfBounds
 
 
+impl Display for IndexError =
+  let display(e: IndexError): String =
+    match e with
+    | IndexOutOfBounds -> "index out of bounds"
+
+
 /// Returns {{Ok}} the bytes from <param start> up to, but not
 /// including, <param end>. Returns {{Error IndexOutOfBounds}} unless
 /// {{0 <= start <= end <= length}}.
