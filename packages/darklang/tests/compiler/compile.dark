@@ -367,6 +367,16 @@ test bareExpressionIsRefused =
   Cli.Compile.parse([ "-1 + 2" ]) |> Stdlib.Test.equal(Error(Cli.Compile.usage))
 
 
+test unknownFlagIsNamed =
+  [ Cli.Compile.parse([ "Me.Tools.wc", "-o", "bin/wc", "-y" ])
+    Cli.Compile.parse([ "Me.Tools.wc", "--prof" ])
+    Cli.Compile.parse([ "-o", "-out", "Me.Tools.wc", "Me.Tools.x" ]) ]
+  |> Stdlib.Test.equal(
+    [ Error("`dark compile` does not take `-y`.")
+      Error("`dark compile` does not take `--prof`. Did you mean `--profile`?")
+      Error(Cli.Compile.usage) ])
+
+
 test seconds =
   [ 400, 2449, 81234 ]
   |> Stdlib.List.map(fun ms -> Cli.Compile.seconds(ms))

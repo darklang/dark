@@ -1177,7 +1177,25 @@ let parse(args: List<String>): Result<Request, String> =
       Ok(Request.Executable(name, None, profile))
     | [name, "-o", output] -> Ok(Request.Executable(name, Some(output), profile))
     | ["-o", output, name] -> Ok(Request.Executable(name, Some(output), profile))
-    | _ -> Error(usage)
+    | rest ->
+      match unknownFlag(rest) with
+      | Some(flag) ->
+        let hint = Accepts.didYouMean(flag, [ "-o", "--profile", "--run", "--check", "--json" ])
+        Error($"`dark compile` does not take `{flag}`.{hint}")
+      | None -> Error(usage)
+
+
+/// The first word of <param args> that looks like a flag and is not one `compile` takes. A word
+/// with a space is an expression (`-1 + 2`), not a flag, and the word after `-o` is a path.
+let unknownFlag(args: List<String>): Option<String> =
+  match args with
+  | [] -> None
+  | ["-o", _, ...rest] -> unknownFlag(rest)
+  | [a, ...rest] ->
+    if Stdlib.String.startsWith(a, "-") && Stdlib.Bool.not(Stdlib.String.contains(a, " ")) then
+      Some(a)
+    else
+      unknownFlag(rest)
 
 
 let verbosityFlag(arg: String): Option<Int64> =
