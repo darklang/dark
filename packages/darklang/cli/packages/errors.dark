@@ -160,6 +160,12 @@ let otherLanguageNames(): List<(String * List<String> * String)> =
 
     ("List", [ "choose", "mapmaybe", "compactmap" ], "Stdlib.List.filterMap")
     ("List", [ "push", "pushback", "snoc" ], "Stdlib.List.append")
+    ("List", [ "set", "replaceat", "updateat" ], "Stdlib.List.setAt")
+    (
+      "List",
+      [ "sortbydescending", "sortdescending", "sortbydesc" ],
+      "Stdlib.List.reverse(Stdlib.List.sortBy(xs, f))")
+
     ("Option", [ "getunsafe", "unwrap", "get", "value" ], "Stdlib.Option.withDefault")
     ("Result", [ "getunsafe", "unwrap", "get", "value" ], "Stdlib.Result.withDefault")
     ("Option", [ "flatten" ], "Stdlib.Option.join")
@@ -181,6 +187,7 @@ let otherLanguageNames(): List<(String * List<String> * String)> =
         "withindex"
         "eachwithindex"
         "mapindexed"
+        "mapwithindex"
         "foreachindexed" ],
       "Stdlib.List.indexedMap")
 
@@ -219,15 +226,45 @@ let otherLanguageNames(): List<(String * List<String> * String)> =
 
     ("FileSystem", [ "writefile", "writetext", "write" ], "Stdlib.Cli.File.writeText")
     ("FileSystem", [ "exists", "fileexists", "pathexists" ], "Stdlib.Cli.File.exists")
-    ("FileSystem", [ "listdirectory", "listdir", "readdir" ], "Stdlib.Cli.Dir.list") ]
+    ("FileSystem", [ "listdirectory", "listdir", "readdir" ], "Stdlib.Cli.Dir.list")
+    ("FileSystem", [ "rename", "move" ], "Stdlib.Cli.File.move")
+    ("File", [ "rename" ], "Stdlib.Cli.File.move")
+    (
+      "Url",
+      [ "encode", "urlencode", "encodeuricomponent", "encodecomponent", "escape", "quote" ],
+      "Stdlib.Url.percentEncode")
+
+    (
+      "Url",
+      [ "decode", "urldecode", "decodeuricomponent", "decodecomponent", "unescape", "unquote" ],
+      "Stdlib.Url.percentDecode")
+
+    ("String", [ "splitonce" ], "Stdlib.String.splitFirst")
+    (
+      "Json",
+      [ "parsetojson", "parseany", "parsedynamic", "parsevalue", "parsetree" ],
+      "Stdlib.AltJson.parse")
+
+    ("Dict", [ "fromlistoverwritingduplicates", "fromlistoverwriting" ], "Stdlib.Dict.fromList")
+    (
+      "DateTime",
+      [ "toisostring", "toiso8601", "toisoformat", "isoformat", "toiso" ],
+      "Stdlib.display") ]
 
 
 /// Names with no Stdlib function behind them, and what to write instead: Dark has no
-/// exceptions, so `Stdlib.raise` is a returned `Error`.
+/// exceptions, so `Stdlib.raise` is a returned `Error`, and no exit call: the exit code is
+/// what `main` (or a script's last line) gives back.
 let noSuchFunction(): List<(String * List<String> * String)> =
   [ ("Stdlib", [ "raise", "throw", "panic", "failwith" ], "Error(message)")
     ("Result", [ "raise", "throw" ], "Error(message)")
-    ("Error", [ "raise", "throw" ], "Error(message)") ]
+    ("Error", [ "raise", "throw" ], "Error(message)")
+    ("Stdlib", [ "exit", "quit" ], "let main(args: List<String>): Int64")
+    ("Cli", [ "exit", "quit" ], "let main(args: List<String>): Int64")
+    ("Process", [ "exit", "quit" ], "let main(args: List<String>): Int64")
+    ("Posix", [ "exit" ], "let main(args: List<String>): Int64")
+    ("Int64", [ "iseven" ], "n % 2 == 0")
+    ("Int64", [ "isodd" ], "n % 2 != 0") ]
 
 
 /// The types Dark has built in, which no module holds: `Stdlib.DateTime.DateTime` is `DateTime`.
