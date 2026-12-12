@@ -98,9 +98,9 @@ path from Dark into the store; the reads are typed builtins too (`scmOps`, `scmB
 **Last-writer-wins lives in `LibExecution/Lww.fs`, and asking it twice is the bug.** Two different things need
 the rule: the fold decides which binding survives, and conflict detection decides which side to NAME as the
 winner (`LibDB/ScmDetect.fs`). If those disagree, a recorded conflict names a winner the fold did not pick
-and two instances converge on different content with nothing to say so. Both call the one copy, and so
-does Dark (`SCM.Conflicts.beats`, through `scmLwwBeats`) rather than keeping one of its own.
-`Tests/Lww.Tests.fs` pins the rule, the Dark name and the detector to the same table rows;
+and two instances converge on different content with nothing to say so. Both call the one copy. Dark
+states the same rule (`SCM.Actions.beats`, reached as `SCM.Conflicts.beats`), so
+`Tests/Lww.Tests.fs` pins the rule, the Dark copy and the detector to the same table rows;
 `packages/darklang/tests/scm/lww.dark` states the rows again from the Dark side.
 
 **An action stopped partway leaves nothing half-done.** Each runs in one transaction; where that is not

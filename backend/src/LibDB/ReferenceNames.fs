@@ -60,22 +60,6 @@ let private apply (state : State) (op : PT.PackageOp) : State =
     Map.add (location, target) names state
   | _ -> state
 
-/// Apply an operation to saved reference names using the same fold as branch reads.
-/// Dark's undo history uses this to keep independent renames together.
-let applySnapshots (snapshots : List<PT.ReferenceNamesSnapshot>) op =
-  let state =
-    snapshots
-    |> List.map (fun snapshot ->
-      (snapshot.location, snapshot.target), snapshot.names)
-    |> Map.ofList
-  apply state op
-  |> Map.toList
-  |> List.map (fun ((location, target), names) ->
-    { PT.ReferenceNamesSnapshot.location = location
-      target = target
-      names = names
-      restating = None })
-
 // Reuse the result while the ordered operation IDs stay the same.
 // Reading the IDs also catches SQL writes and commits made by another process.
 let private mainStates =

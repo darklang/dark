@@ -7,9 +7,8 @@
 ///
 /// Three places apply it: the op-fold (`PackageOpPlayback.applySetName`), divergence detection
 /// (`LibDB.ScmDetect`, which names the winner a recorded conflict keeps) and choosing between two
-/// implementations of one trait for one type (`LibExecution.Traits.select`). Dark asks it too, through
-/// `scmLwwBeats` (`SCM.Conflicts.beats`), rather than keeping a copy; `Tests.Lww` checks that name
-/// against the same table rows.
+/// implementations of one trait for one type (`LibExecution.Traits.select`). Dark states it once more
+/// (`SCM.Actions.beats`), and `Tests.Lww` drives both over the same table rows.
 ///
 /// It lives in `LibExecution` rather than `LibDB` for the third of those: selection runs in the
 /// interpreter, which `LibDB` is downstream of.

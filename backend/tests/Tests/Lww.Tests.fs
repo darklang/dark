@@ -61,9 +61,8 @@ let private agreesWithTheTable =
   }
 
 
-/// The rule as Dark reaches it (`SCM.Conflicts.beats`, through `scmLwwBeats`), driven over the SAME
-/// rows: what this pins is that the Dark name reaches the one rule with its arguments the right way
-/// round.
+/// The rule as Dark states it (`SCM.Conflicts.beats`, over `SCM.Actions.beats`), driven over the SAME
+/// rows: what this pins is that the Dark copy and the fold's rule pick the same side.
 ///
 /// `Darklang.` in full because this file is parsed with owner `Tests`, and the error goes IN the
 /// failure message because a name-resolution failure names the exact missing module and that is
