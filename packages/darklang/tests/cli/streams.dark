@@ -239,7 +239,7 @@ val streamRows: List<(List<String> * UInt8 * Stream * Stream)> =
     (
       [ "view", "Darklang.Stdlib.Float64.round" ],
       0,
-      Stream.Says("can raise a runtime error"),
+      Stream.Says("effects: raise"),
       Stream.Any)
 
     (
