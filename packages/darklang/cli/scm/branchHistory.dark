@@ -1,6 +1,6 @@
 module Darklang.Cli.Branch
 
-// `log` and `diff`: a branch's op sequence, its net effect vs its parent, and their rendering.
+// `branch ops` and `diff`: a branch's op sequence, its net effect vs its parent, and their rendering.
 // Part of the Darklang.Cli.Branch module, shared with branch.dark and branchMerge.dark.
 
 /// The module part of a dotted name, for grouping. `Stachu.Thing.foo` -> `Stachu.Thing`.
@@ -54,7 +54,7 @@ let executeDiff(state: AppState, branchRef: String, source: Source): AppState =
       if SCM.PackageOps.branchIsMerged(branchId) then
         let n = Text.plural(Stdlib.List.length(SCM.PackageOps.mergedOpsOf(branchId)), "op")
         printOk($"\"{branchRef}\" is merged: its {n} are its parent's now.")
-        printHint($"`dark log {branchRef}` lists them.")
+        printHint($"`dark branch ops {branchRef}` lists them.")
       else
         printOk($"\"{branchRef}\" changes nothing vs its parent.")
 
@@ -203,33 +203,10 @@ let branchOps(branchId: Uuid): List<ScmJson.BranchOpJson> =
       { seq = i, op = PrettyPrinter.ProgramTypes.PackageOp.packageOp(branchId, op) })
 
 
-/// `log` on the branch <param branchRef>; a branch not found exits 1 rather than reading as an
-/// empty log.
-let logOf(state: AppState, branchRef: String): AppState =
+/// `dark branch ops <name>`: the ops on the branch <param branchRef>; a branch not found exits 1
+/// rather than reading as an empty list.
+let executeOpsCmd(state: AppState, branchRef: String): AppState =
   match resolveRef(branchRef) with
   | None -> failed(state)
   | Some(branchId) ->
     Output.answer(state, (fun () -> executeLog(state, branchRef)), fun () -> branchOps(branchId))
-
-
-/// `dark log [<id>]` -- history, meaning whichever history you're standing in. On a BRANCH that's the
-/// branch's own ops, oldest first; on MAIN there is no delta, so it's the commits.
-let executeLogCmd(state: AppState, args: List<String>): AppState =
-  let refs = args |> Stdlib.List.filter(fun a -> Stdlib.Bool.not(Stdlib.String.startsWith(a, "-")))
-  match refs with
-  | [id] -> logOf(state, id)
-  | [] ->
-    match SCM.PackageOps.currentBranch() with
-    // On main `log` IS the commit history, so it answers with exactly what `commits` answers.
-    | id when SCM.Branch.isMain(id) ->
-      Output.answer(
-        state,
-        (fun () -> Commits.executeList(state, 20, Commits.Housekeeping.Hide)),
-        fun () -> Commits.commitRows(20))
-    // By NAME, because `executeLog` echoes back whatever it was handed and everything else the CLI
-    // prints about a branch is its name. `resolveRef` turns it straight back into this id.
-    | id -> logOf(state, SCM.PackageOps.branchName(id))
-  | _ ->
-    printErr("`dark log` takes at most one branch.")
-    Stderr.usage("log [<branch>] [--json]")
-    failed(state)

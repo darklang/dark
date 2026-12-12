@@ -48,9 +48,9 @@ test aCommitOnABranchStaysOnTheBranch =
       draftIsEmpty(dark, "the commit took the branch's draft")
       says(
         dark,
-        [ "log" ],
+        [ "ops" ],
         "SetName Tests.App.a",
-        "on a branch, log lists the branch's ops")
+        "on a branch, ops lists the branch's ops")
 
       same(commits(dark), [ "on feat" ], "the branch has the commit")
       same(commitsOnMain(dark), [], "main does not")

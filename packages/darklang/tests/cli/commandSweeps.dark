@@ -453,7 +453,6 @@ let knownGood(
     ("branches", [ "--json" ])
     ("switch", [ "main" ])
     ("diff", [ branch, "--json" ])
-    ("log", [ "--json" ])
     ("rebase", [ branch, "--dry-run" ])
     ("merge", [ branch, "--dry-run" ])
     ("constraints", [ "--json" ])

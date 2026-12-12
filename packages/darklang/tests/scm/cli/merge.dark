@@ -88,9 +88,9 @@ test aMergeIntoABranchMakesNoMergeCommit =
 
       says(
         dark,
-        [ "log" ],
+        [ "branch", "ops", "feat" ],
         "SetName Tests.App.onChild",
-        "the parent's log lists the child's ops")
+        "the parent's ops list the child's ops")
 
       same(
         allBranches(dark),
@@ -225,13 +225,13 @@ test aMergeLeavesMainsOwnDraftAlone =
       evals(dark, "Tests.App.onFeat()", "1", "which landed")
       says(
         dark,
-        [ "log", "feat" ],
+        [ "branch", "ops", "feat" ],
         "merged from branch \"feat\"",
-        "the merged branch's log reads its merge")
+        "the merged branch's ops read its merge")
 
       says(
         dark,
-        [ "log", "feat" ],
+        [ "branch", "ops", "feat" ],
         "SetName Tests.App.onFeat",
         "and lists the ops it carried")
 
@@ -254,7 +254,7 @@ test aMergeLandsABodyMainsDraftAlsoHolds =
       merge(dark, "feat")
       says(
         dark,
-        [ "log", "feat" ],
+        [ "branch", "ops", "feat" ],
         "2 ops merged from branch \"feat\"",
         "the merge carried the body with the name")
 

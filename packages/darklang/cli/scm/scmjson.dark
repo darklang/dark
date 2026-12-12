@@ -188,7 +188,7 @@ type BranchJson =
 type JsonText = Result<String, Stdlib.Json.SerializeError.SerializeError>
 
 
-/// One op on a branch, as `dark log <branch> --json` reports it. `seq` is its position, oldest first.
+/// One op on a branch, as `dark branch ops <branch> --json` reports it. `seq` is its position, oldest first.
 ///
 /// `op` is the RENDERED op, the same text the human view prints. Exposing the op's full structure would
 /// mean committing to a JSON shape for every expression form, which is a large promise to keep stable for

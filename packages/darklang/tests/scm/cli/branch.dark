@@ -478,7 +478,10 @@ test everyBranchVerbAcceptsTheNameTheListingPrints = scenario(fun dark ->
     switch(dark, "main")
     says(dark, [ "branches" ], "verbname", "the listing prints the name")
     resolves([ "diff", "verbname" ], "`dark diff verbname` resolves the name")
-    resolves([ "log", "verbname" ], "`dark log verbname` resolves the name")
+    resolves(
+      [ "branch", "ops", "verbname" ],
+      "`dark branch ops verbname` resolves the name")
+
     resolves(
       [ "rebase", "verbname" ],
       "`dark rebase verbname` resolves the name")
