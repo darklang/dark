@@ -254,22 +254,24 @@ let private testHelpCommand =
   instanceTest "help command" (fun state ->
     task {
       let! output = runCli state [ "help" ]
-      Expect.stringContains output "Changes:" "category header"
-      Expect.stringContains output "Changes:" "changes header"
-      Expect.stringContains output "Branches:" "branches header"
+      Expect.stringContains output "  committing  status" "changes group"
+      Expect.stringContains output "  branching   branch" "branches group"
       Expect.stringContains output "help" "help command"
       Expect.stringContains output "version" "version command"
       Expect.stringContains output "status" "status command"
+      let! all = runCli state [ "help"; "all" ]
+      Expect.stringContains all "Changes:" "category header"
+      Expect.stringContains all "Branches:" "branches header"
     })
 
-/// Every registered command name, read out of `dark help`.
+/// Every registered command name, read out of `dark help all`.
 ///
-/// `help` prints each as `  name (alias, ...) - description`, so a name is the first token of any
+/// `help all` prints each as `  name (alias, ...) - description`, so a name is the first token of any
 /// indented line containing " - ". Parsing the human output is deliberate: a command that stops
 /// appearing on the surface a person sees has stopped existing.
 let private registeredCommands (state : Target) : Task<List<string>> =
   task {
-    let! output = runCli state [ "help" ]
+    let! output = runCli state [ "help"; "all" ]
 
     return
       output.Split('\n')
@@ -411,7 +413,7 @@ let private documentedCommandsAreReal =
       let! registered = registeredCommands state
       // Aliases don't appear in the group listing's first token, so read them out of the parenthesised
       // part of each line: `  status (wip, changes) - ...`.
-      let! help = runCli state [ "help" ]
+      let! help = runCli state [ "help"; "all" ]
 
       let aliases =
         help.Split('\n')

@@ -1278,7 +1278,7 @@ module Registry =
         commandGroups()
         |> Stdlib.List.findFirst(fun((name, _)) -> name == title)
         |> Stdlib.Option.map(fun((_, names)) ->
-          let indent = Stdlib.String.repeat(" ", column)
+          let indent = Stdlib.String.padEnd("", ' ', column)
           match Text.wrap(80, indent, Stdlib.String.join(names, ", ")) with
           | [] -> []
           | [first, ...rest] ->
