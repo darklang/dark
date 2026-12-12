@@ -41,10 +41,10 @@
 1 Darklang.Cli.Installation.Download.verifyChecksum Darklang.Stdlib.Cli.File.delete
 1 Darklang.Cli.Installation.Download.verifyChecksum Darklang.Stdlib.Cli.File.readBytes
 1 Darklang.Cli.Installation.Download.verifyChecksum Darklang.Stdlib.Cli.File.readText
+1 Darklang.Cli.Installation.System.addBinToPath Darklang.Stdlib.Cli.Unix.addToPath
 1 Darklang.Cli.Installation.System.installFromCurrentBinary Darklang.Stdlib.Cli.Dir.createRecursive
 1 Darklang.Cli.Installation.System.installFromCurrentBinary Darklang.Stdlib.Cli.File.copy
 1 Darklang.Cli.Installation.System.installFromCurrentBinary Darklang.Stdlib.Cli.File.setPermissions
-1 Darklang.Cli.Installation.System.installFromCurrentBinary Darklang.Stdlib.Cli.Unix.addToPath
 1 Darklang.Cli.Installation.Uninstall.removeTree Darklang.Stdlib.Cli.Process.run
 1 Darklang.Cli.Installation.Uninstall.runUninstall Darklang.Stdlib.Cli.Dir.home
 1 Darklang.Cli.Installation.Uninstall.runUninstall Darklang.Stdlib.Cli.Unix.deleteAlias
