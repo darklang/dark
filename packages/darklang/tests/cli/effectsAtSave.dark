@@ -8,9 +8,9 @@ val readsFn: String =
   "(path: String): String = Stdlib.Cli.File.readText(path + \"/fx-7731\") |> Stdlib.Result.withDefault(\"\")"
 
 
-test aPureFnSaysNone = Instance.withInstance(fun i ->
+test aPureFnSaysNothing = Instance.withInstance(fun i ->
   let (_, out, _) = Instance.streams(i, [ "fn", "Me.Fx.f", pureFn ])
-  Instance.says(out, "\n  effects: none", "on stdout, under the save line"))
+  Instance.doesNotSay(out, "effects", "effect-free is the usual case"))
 
 
 test anEffectfulFnNamesThem = Instance.withInstance(fun i ->
@@ -37,7 +37,7 @@ test aModuleSaveNamesEachFn = Instance.withInstance(fun i ->
   let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let (_, out, _) = Instance.streams(i, [ "import", path, "/Me.Fx" ])
   Stdlib.Test.all(
-    [ Instance.says(out, "effects of f, h: none", "the pure ones, on one line")
+    [ Instance.doesNotSay(out, "effects of f", "not the pure ones")
       Instance.says(out, "effects of g: file-read", "the one that reads") ]))
 
 

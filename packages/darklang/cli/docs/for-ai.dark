@@ -91,7 +91,7 @@ access, submit the exact command from the error through your runner's approval
 flow rather than running it to get past the denial. `docs for-ai permissions`
 has the details.
 
-Effects are inferred, never declared; a save lists them (`effects: none`). Pass
+Effects are inferred, never declared; a save lists any it found. Pass
 in what reads or writes to keep code pure.
 
 ## Functions most programs need

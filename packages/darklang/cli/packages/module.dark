@@ -441,11 +441,15 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
 
                 (Stdlib.String.join(Stdlib.List.append(below, location.name), "."), summary))
 
+            // effect-free is the usual case, so only effects get a line
             match updatedName, effects with
-            | Some(_), [(_, summary)] -> Stdlib.printLine($"  effects: {summary}")
+            | _, [] -> ()
+            | Some(_), [(_, summary)] ->
+              if summary == "none" then () else Stdlib.printLine($"  effects: {summary}")
             | _ ->
               // one line per distinct summary: a module of pure helpers is one line, not one each
               effects
+              |> Stdlib.List.filter(fun((_, summary)) -> summary != "none")
               |> Stdlib.List.groupBy(Stdlib.Tuple2.second)
               |> Stdlib.List.iter(fun((summary, named)) ->
                 let names =
