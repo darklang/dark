@@ -100,9 +100,10 @@ let fns () : List<BuiltInFn> =
         let resultError = Dval.resultError KTBigInt (KTCustomType(typeName, []))
         (function
         | _, _, _, [| DString s |] ->
+          // .NET's TryParse ignores trailing NULs
           match System.Numerics.BigInteger.TryParse(s) with
-          | true, i -> i |> Dval.bigInt |> resultOk
-          | false, _ -> ParseError.BadFormat |> ParseError.toDT |> resultError
+          | true, i when not (s.Contains '\000') -> i |> Dval.bigInt |> resultOk
+          | _ -> ParseError.BadFormat |> ParseError.toDT |> resultError
         | _ -> incorrectArgs ())
       previewable = Pure
       callEffects = Set.empty
