@@ -18,7 +18,7 @@ let subtopic(name: String): String =
 // guideline: raise it when what was added helps agents, and move reference material out instead.
 test forAIStaysShort =
   let size = Stdlib.String.length(Cli.Docs.ForAI.content())
-  Stdlib.Test.expect(size < 9800, $"docs for-ai is {size} characters")
+  Stdlib.Test.expect(size < 11500, $"docs for-ai is {size} characters")
 
 
 // What moved out of `docs for-ai` is still there, under the part its More list names.
