@@ -37,15 +37,36 @@ let entryNote(e: SCM.PackageOps.BranchDiffEntry): String =
     | names -> "  now also " + Stdlib.String.join(names, ", ")
 
 
-/// What a fn save says about its effects: `none`, `http, raise (was none)`, `file-read (no longer http)`.
+/// The first call on the path through which a fn may raise, as `dark effects` shows it:
+/// `Stdlib.List.range`.
+let raiseVia(found: List<(LanguageTools.Permissions.Effect * List<String>)>): Option<String> =
+  found
+  |> Stdlib.List.findFirst(fun((effect, _)) ->
+    LanguageTools.Permissions.effectName(effect) == "raise")
+  |> Stdlib.Option.andThen(fun((_, path)) -> Stdlib.List.head(path))
+  |> Stdlib.Option.map(fun callee ->
+    Stdlib.String.stripPrefix(callee, "Darklang.") |> Stdlib.Option.withDefault(callee))
+
+
+/// What a fn save says about its effects: `none`, `http, raise (via Stdlib.List.range) (was none)`,
+/// `file-read (no longer http)`.
 let saveSummary(previous: Option<String>, hash: String): String =
-  let (now, complete) = namesOf(hash)
+  let (complete, found) = reasons(hash)
+  let now =
+    found |> Stdlib.List.map(fun((effect, _)) -> LanguageTools.Permissions.effectName(effect))
+
+  let described =
+    match raiseVia(found) with
+    | Some(callee) ->
+      now |> Stdlib.List.map(fun name -> if name == "raise" then $"raise (via {callee})" else name)
+    | None -> now
+
   let shown =
     match now, complete with
     | [], true -> "none"
     | [], false -> "not fully known"
-    | _, true -> Stdlib.String.join(now, ", ")
-    | _, false -> Stdlib.String.join(now, ", ") + ", possibly more"
+    | _, true -> Stdlib.String.join(described, ", ")
+    | _, false -> Stdlib.String.join(described, ", ") + ", possibly more"
 
   let change =
     match previous with

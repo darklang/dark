@@ -198,6 +198,30 @@ let printLeftOut(source: String, leftOut: List<LanguageTools.Parser.Range>, mode
     printHint($"the expressions on lines {lines} were not saved{run}")
 
 
+/// <param decls> without a header that names the module they are imported into: a file
+/// starting `module Me.Conv`, imported into `/Me.Conv`, is that module, not one nested in it.
+let withoutOwnHeader(
+  modulePath: String,
+  decls: List<LanguageTools.WrittenTypes.ModuleDeclaration.Declaration>)
+  : List<LanguageTools.WrittenTypes.ModuleDeclaration.Declaration> =
+  let unwrap(
+    path: List<String>,
+    inside: List<LanguageTools.WrittenTypes.ModuleDeclaration.Declaration>)
+    : Option<List<LanguageTools.WrittenTypes.ModuleDeclaration.Declaration>> =
+    match path, inside with
+    | [], _ -> Some(inside)
+    | _, [SubModule(modul)] ->
+      let named = Stdlib.String.split(Stdlib.Tuple2.second(modul.name), ".")
+      if Stdlib.List.take(path, Stdlib.List.length(named)) == named then
+        unwrap(Stdlib.List.drop(path, Stdlib.List.length(named)), modul.declarations)
+      else
+        None
+    | _ -> None
+
+  let path = Stdlib.String.stripPrefix(modulePath, "/") |> Stdlib.Option.withDefault(modulePath)
+  unwrap(Stdlib.String.split(path, "."), decls) |> Stdlib.Option.withDefault(decls)
+
+
 let save(state: AppState, modulePath: String, source: String, mode: SaveMode): AppState =
   let bundled = mode == SaveMode.DevBuild
   let moduleCommand =
@@ -229,12 +253,13 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
   let saves = moduleCommand || Stdlib.Bool.not(parseFailed)
   match parsed with
   | Some(SourceFile(sourceFile)) when saves ->
-    let declarations =
-      let moduleDecls =
+    let moduleDecls =
+      let written =
         sourceFile.declarations |> Stdlib.List.map(LanguageTools.Parser.Parse.toModuleDeclaration)
 
-      collectDecls([], moduleDecls)
+      if moduleCommand then withoutOwnHeader(modulePath, written) else written
 
+    let declarations = collectDecls([], moduleDecls)
     let duplicateNames = duplicateDeclarationNames(declarations)
     if Stdlib.List.isEmpty(declarations) then
       if parseFailed then
@@ -265,9 +290,7 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
           LanguageTools.WrittenTypes.ModuleDeclaration.ModuleDeclaration
             { range = sourceFile.range
               name = (sourceFile.range, "__module__")
-              declarations =
-                sourceFile.declarations
-                |> Stdlib.List.map(LanguageTools.Parser.Parse.toModuleDeclaration)
+              declarations = moduleDecls
               keywordModule = sourceFile.range }
 
         let ctx =
@@ -481,10 +504,15 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
             match left with
             | [] -> ()
             | [(kind, name), ...] ->
+              // a file that adds to a module names a few; past that, the count says enough
+              let count = Stdlib.List.length(left)
               let names =
-                left
-                |> Stdlib.List.map(fun((_, n)) -> n)
-                |> Stdlib.String.join(", ")
+                if count > 5 then
+                  $"{Stdlib.display(count)} items, `ls {shown}` lists them"
+                else
+                  left
+                  |> Stdlib.List.map(fun((_, n)) -> n)
+                  |> Stdlib.String.join(", ")
 
               Stdlib.printErrorLine(
                 Stdlib.Cli.UI.Colors.hint(

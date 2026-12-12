@@ -89,7 +89,17 @@ test valTypeIsADependency = Instance.withInstance(fun i ->
 
   Stdlib.Test.all(
     [ Instance.exitedWith(code, 1, "refused")
-      Instance.says(out, "1 live dependent", "the val depends on its type") ]))
+      Instance.says(out, "1 live dependent", "the val depends on its type")
+      Instance.says(out, "  Me.Names.none", "and names it") ]))
+
+
+/// A fn that may raise says through which call.
+test raiseSaysVia = Instance.withInstance(fun i ->
+  let path = Instance.home(i) + "/range.dark"
+  let source = "let upTo(n: Int64): List<Int64> = Stdlib.List.range(1, n)\n"
+  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let (_, out) = Instance.ran(i, [ "import", path, "/Me.Range" ])
+  Instance.says(out, "raise (via Stdlib.List.range)", "names the call"))
 
 
 /// A case of your own enum written alone names the enum, here and in `typecheck`.

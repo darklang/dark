@@ -530,9 +530,9 @@ module Registry =
         Format.complete)
 
       (
-        "run-script",
+        "run",
         "Run a package function by name, or a Dark script file",
-        [ "run" ],
+        [ "run-script" ],
         acceptsRunScript,
         Run.execute,
         Run.help,
@@ -1097,7 +1097,7 @@ module Registry =
     // The script runner decides whether --help is an option or a script argument.
     let options = args |> Stdlib.List.takeWhile(fun a -> a != "--")
     let asksForHelp =
-      handler.name != "run-script"
+      handler.name != "run"
       && (Stdlib.List.contains(options, "--help")
           || Stdlib.List.contains(options, "-h")
           || firstIsHelp)
@@ -1111,7 +1111,7 @@ module Registry =
 
       // `--plain` and `--pretty` go with every command, so none of them declares them.
       let (options, args) =
-        if handler.name == "run-script" then
+        if handler.name == "run" then
           (options, args)
         else
           let rest = Stdlib.List.drop(args, Stdlib.List.length(options))
@@ -1138,7 +1138,7 @@ module Registry =
         let words = Stdlib.List.drop(args, Stdlib.List.length(options) + 1)
         let args =
           if
-            handler.name != "run-script"
+            handler.name != "run"
             && Stdlib.List.length(options) < Stdlib.List.length(args)
             && Stdlib.Bool.not(Stdlib.List.any(words, fun a -> Stdlib.String.startsWith(a, "-")))
           then
@@ -1222,7 +1222,7 @@ module Registry =
           "undeprecate" ])
 
       ("Checking", [ "typecheck", "test" ])
-      ("Running code", [ "eval", "run-script", "compile", "profile", "alias", "ps", "traces" ])
+      ("Running code", [ "eval", "run", "compile", "profile", "alias", "ps", "traces" ])
       ("Serving HTTP", [ "serve", "request" ])
       (
         "Changes",

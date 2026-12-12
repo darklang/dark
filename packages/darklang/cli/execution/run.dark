@@ -71,7 +71,7 @@ let parseAndExecute(
   | Error(error) -> Error(error)
 
 
-// `run-script <path> [args...]` — execute a Dark script file, or a package function by name.
+// `run <path> [args...]` — execute a Dark script file, or a package function by name.
 
 /// Split runner options from the script path and its arguments. Everything after the path stays
 /// with the script, flags included; `--` ends the options and stays with them. The same rule as the
@@ -108,7 +108,7 @@ let execute(state: AppState, args: List<String>): AppState =
     || Stdlib.List.head(args) == Some("help")
 
   if asksForHelp then
-    Registry.executeCommandHelp("run-script", state)
+    Registry.executeCommandHelp("run", state)
   else
     executeOptions(
       state,
@@ -159,7 +159,7 @@ let executeOptions(
       Stdlib.printLine(help(state))
       failed(state)
   | [flag, ...] ->
-    printErr($"Unknown run-script option: {flag}.")
+    printErr($"Unknown run option: {flag}.")
     printHint("put script arguments after the file path; use -- before a path starting with '-'.")
     failed(state)
 
@@ -308,6 +308,14 @@ let executePackageFn(
   match entry(state.currentBranchId, name) with
   | Error(NoFn) ->
     printErr($"No script file or function named {name}")
+    if Stdlib.String.contains(name, "/") || Stdlib.String.endsWith(name, ".dark") then
+      ()
+    else
+      let near = Packages.Errors.didYouMean(state.currentBranchId, Stdlib.String.split(name, "."))
+      match LanguageTools.Suggest.sentence(near) with
+      | "" -> ()
+      | text -> printHint(text)
+
     { state with exitCode = 1 }
   | Error(OtherParameters(shown)) ->
     printErr($"{name} takes ({shown}); `run` passes the words as a List<String>.")
@@ -594,21 +602,21 @@ let complete(_state: AppState, args: List<String>): List<Completion.CompletionIt
 
 
 let help(_state: AppState): String =
-  [ "Usage: run-script [options] <function or path> [args...]"
+  [ "Usage: run [options] <function or path> [args...]"
     "Run a package function by name, or a Dark script file."
     ""
     "A package function runs by name when it takes a List<String> or nothing."
     "The words after its name are the list, and the Int64 it returns is the"
     "exit code (Unit is 0). It reads stdin and files as a script does:"
     "  let main(args: List<String>): Int64 = ...    // saved as Me.Todo.main"
-    "  run-script Me.Todo.main add \"oat milk\"      // args = [\"add\", \"oat milk\"]"
+    "  run Me.Todo.main add \"oat milk\"      // args = [\"add\", \"oat milk\"]"
     "A function with other parameters goes through eval."
     ""
     "Examples:"
-    "  run-script Me.Todo.main list      - Run a package function"
-    "  run-script script.dark a b c      - Run a script file with args"
-    "  run-script --stats script.dark    - Run and say how long it took"
-    "  run-script - a b < script.dark    - Read the script from stdin"
+    "  run Me.Todo.main list      - Run a package function"
+    "  run script.dark a b c      - Run a script file with args"
+    "  run --stats script.dark    - Run and say how long it took"
+    "  run - a b < script.dark    - Read the script from stdin"
     ""
     "Everything after the name or path is passed unchanged, including flags and --."
     "A program you will run again goes in a module with tests: `docs for-ai`."

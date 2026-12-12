@@ -578,9 +578,11 @@ let reportUnresolvedNames(
       let colNum = range.start.column |> Stdlib.display
       let nameStr = Stdlib.String.join(originalName, ".")
       let suggestion =
-        match LanguageTools.Suggest.sentence(didYouMean(branchId, originalName)) with
-        | "" -> ""
-        | text -> " " + text
+        match LanguageTools.Suggest.sentence(didYouMean(branchId, originalName)), Stdlib.List.last(
+                originalName) with
+        | "", Some(last) -> $" `dark search {last}` finds fns that do something like it."
+        | "", None -> ""
+        | text, _ -> " " + text
 
       Stderr.line($"  - Not found: {nameStr} (line {lineNum}, column {colNum}).{suggestion}"))
 

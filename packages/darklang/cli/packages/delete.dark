@@ -42,19 +42,21 @@ let parseArgs(args: List<String>): ParsedArgs =
       parseErrors = p.errors }
 
 
-/// Count live dependents at this name. A shared hash at another name
+/// The names of the live dependents at this name. A shared hash at another name
 /// does not make it a dependent of this binding.
-let countLiveDependents(
+let liveDependents(
   targetLoc: LanguageTools.ProgramTypes.PackageLocation,
   targetKind: LanguageTools.ProgramTypes.ItemKind,
   depSets: Query.DeprecationSets)
-  : Int64 =
+  : List<String> =
   let deps = SCM.Deps.dependentsFor(SCM.PackageOps.currentBranch(), [ (targetLoc, targetKind) ])
   deps
   |> Stdlib.List.filter(fun entry ->
     let (depHash, _depLoc, _depKind) = entry
     Stdlib.Bool.not(Query.isDeprecated(depSets, depHash)))
-  |> Stdlib.List.length
+  |> Stdlib.List.map(fun((_, depLoc, _)) ->
+    PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(depLoc))
+  |> Stdlib.List.unique
 
 
 /// The flags that get past live dependents. Without a terminal `--ignore-dependents` alone
@@ -163,10 +165,20 @@ let deleteItem(
         printErr($"{name} is already deprecated.")
         failed(state)
       else
-        let depCount = countLiveDependents(targetLoc, itemKind, sets)
+        let dependents = liveDependents(targetLoc, itemKind, sets)
+        let depCount = Stdlib.List.length(dependents)
         if depCount > 0 && Stdlib.Bool.not(parsed.ignoreDependents) then
           printErr(
-            $"""{Text.plural(depCount, "live dependent")} still {if depCount == 1 then "references" else "reference"} this item.""")
+            $"""{Text.plural(depCount, "live dependent")} still {if depCount == 1 then "references" else "reference"} this item:""")
+
+          dependents
+          |> Stdlib.List.take(10)
+          |> Stdlib.List.iter(fun name -> Stderr.note($"  {name}"))
+
+          if depCount > 10 then
+            Stderr.note($"  and {Stdlib.display(depCount - 10)} more")
+          else
+            ()
 
           printHint(
             $"`dark deprecate` gives them time to migrate, or pass {dependentsOverride(parsed)}.")

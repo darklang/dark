@@ -358,6 +358,63 @@ test importNamesWhatItLeftBehind = Instance.withInstance(fun instance ->
         "says how to take it out") ]))
 
 
+/// A file whose `module` line names the module it is imported into is that module.
+test importDropsItsOwnModuleLine = Instance.withInstance(fun instance ->
+  let (code, _) =
+    Instance.runWithStdin(
+      instance,
+      [ "import", "-", "/Me.Headed" ],
+      "module Me.Headed\n\nlet one(): Int64 = 1\n")
+
+  let (evalCode, _) = Instance.ran(instance, [ "eval", "Me.Headed.one()" ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 0, "the import saves")
+
+      Instance.exitedWith(
+        evalCode,
+        0,
+        "one is Me.Headed.one, not Me.Headed.Me.Headed.one") ]))
+
+
+/// `run` with a name that differs only in case suggests the real one.
+test runSuggestsCaseMismatch = Instance.withInstance(fun instance ->
+  let _ =
+    Instance.runWithStdin(
+      instance,
+      [ "import", "-", "/Me.Cased" ],
+      "let hexOnly(): Int64 = 0\n")
+
+  let (code, out) = Instance.ran(instance, [ "run", "Me.Cased.hexonly" ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 1, "no such fn")
+      Instance.says(out, "Did you mean `Me.Cased.hexOnly`?", "suggests it") ]))
+
+
+/// Past a few, the names left behind are counted, not listed.
+test importCountsManyLeftBehind = Instance.withInstance(fun instance ->
+  let six =
+    [ "a", "b", "c", "d", "e", "f" ]
+    |> Stdlib.List.map(fun n -> $"let {n}(): Int64 = 1\n")
+    |> Stdlib.String.join("")
+
+  let _ =
+    Instance.runWithStdin(
+      instance,
+      [ "import", "-", "/Me.ManyLeft" ],
+      six + "let kept(): Int64 = 1\n")
+
+  let (_, again) =
+    Instance.runWithStdin(
+      instance,
+      [ "import", "-", "/Me.ManyLeft" ],
+      "let kept(): Int64 = 2\n")
+
+  Instance.says(
+    again,
+    "still in Me.ManyLeft from an earlier save: 6 items, `ls Me.ManyLeft` lists them",
+    "counts them"))
+
+
 /// Editing one declaration does not list the module's other names as left behind.
 test editDoesNotListSiblingsAsLeftBehind = Instance.withInstance(fun instance ->
   let _ =
