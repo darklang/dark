@@ -1,0 +1,117 @@
+module Darklang.Cli.Docs.Pages.Tutorial.FirstHour
+
+val aliases = [ "start", "getting-started", "tutorial" ]
+
+
+val page =
+  """# Your first hour
+
+A walk through what Dark does, one command at a time. Each step takes a minute
+or two. The syntax is on one page: `dark docs syntax`.
+
+## Evaluate something
+
+```text
+$ dark eval '1 + 2'
+3
+```
+
+## Run a script
+
+Save this as `hello.dark`. `args` holds the arguments after the file name:
+
+```
+Stdlib.printLine("hi " + Stdlib.String.join(args, " and "))
+```
+
+```text
+$ dark run hello.dark Ana Bo
+hi Ana and Bo
+```
+
+A script saves nothing. `dark docs scripts` says more.
+
+## Save functions and a test
+
+Code you will use again goes in your packages. Save this as `demo.dark`:
+
+```
+let double(x: Int64): Int64 = x * 2
+
+test doubles = Me.Demo.double(21) |> Stdlib.Test.equal(42)
+
+let router(req: Stdlib.Http.Request): Stdlib.Http.Response =
+  let n = Me.Demo.double(2)
+  Stdlib.Http.responseWithText(200, "twice 2 is " + Stdlib.display(n))
+```
+
+Then import it, and use it by name:
+
+```text
+$ dark import demo.dark Me.Demo
+✓ Defined 3 declarations in Me.Demo
+
+$ dark eval 'Me.Demo.double(5)'
+10
+
+$ dark test run Me.Demo
+1 test: 1 passed, 0 failed; 1 ran, 0 cached
+```
+
+`dark view Me.Demo.double` shows a function, and `dark edit Me.Demo.double`
+opens it in your editor.
+
+## Answer a request, and see what ran
+
+`router` takes a request and returns a response. Try it without a server, with
+traces recording:
+
+```text
+$ dark traces record on
+$ dark request Me.Demo.router GET /
+200 OK
+...
+twice 2 is 4
+
+$ dark traces list
+```
+
+`dark serve Me.Demo.router` serves it on http://127.0.0.1:8080, and
+`dark docs http-server` says more.
+
+## Allow what your code may touch
+
+A fresh install can't read files, use the network, start processes or read
+environment variables. Each refusal names the command that allows it:
+
+```text
+$ dark eval 'Stdlib.Cli.File.readText("/home/me/note.txt")'
+error: permission denied by instance policy:
+  reading `/home/me/note.txt` is not allowed.
+
+To allow:
+  dark permissions allow file read '/home/me/note.txt'
+...
+
+$ dark permissions allow file read '/home/me/note.txt'
+✓ policy updated
+```
+
+`dark permissions` shows what is allowed.
+
+## Commit
+
+What you saved is a draft until you commit it:
+
+```text
+$ dark status
+$ dark commit "first hour"
+```
+
+Branches, merges and undo work as in `dark docs scm`.
+
+## Hand it to your agent
+
+`dark docs for-ai` is the guide for a coding agent: point yours at it, and it
+can do all of the above.
+"""
