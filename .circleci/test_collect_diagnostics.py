@@ -260,7 +260,7 @@ FirstDay.Walk.router
 twice 2 is 4
 dark permissions allow
 kept on disk
-commit abcdef12 -- 1 op
+committed abcdef12: 1 op
 first day
 started firstday
 not found
