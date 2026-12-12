@@ -253,6 +253,12 @@ test aCommitOnAPipeAsksAndNeedsAMessage = scenario(fun dark ->
       "a commit needs a message",
       "an empty message is refused, -y or not")
 
+    refuses(
+      dark,
+      [ "commit" ],
+      "a commit needs a message",
+      "piped, nobody can type a message, so it is refused before the review")
+
     says(
       dark,
       [ "commit", "gated for real", "-y" ],

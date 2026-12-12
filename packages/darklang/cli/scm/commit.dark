@@ -566,8 +566,11 @@ let executePretty(state: AppState, args: List<String>): AppState =
     printErr("nothing to commit -- your draft is empty.")
     { state with exitCode = 1 }
   // A commit is what other machines pull, and its message is the one sentence they get. An empty
-  // one is nearly always a slipped Enter, so it is refused rather than recorded forever.
-  else if parsed.message == "" then
+  // one is nearly always a slipped Enter, so it is refused rather than recorded forever. At a
+  // terminal without -y, the review comes first and then asks for it.
+  else if
+    parsed.message == "" && (parsed.autoConfirm || Stdlib.Bool.not(Stdlib.Cli.UI.Prompt.canAsk()))
+  then
     printErr("a commit needs a message: `dark commit \"what changed\"`.")
     { state with exitCode = 1 }
   // An `--include` naming nothing in the draft is a typo, and the review screen would otherwise show
@@ -637,12 +640,24 @@ let executePretty(state: AppState, args: List<String>): AppState =
     // `confirmExplicit`, so a piped stdin is a NO: docs promise a review-then-ask, and a script
     // that wants no prompt says `-y`. `confirm` would treat "nobody there" as a yes. `[y/N]`,
     // because that is what Enter does.
-    if
-      Stdlib.Bool.not(
-        Prompt.confirmExplicit(
-          Confirm.assumeIf(parsed.autoConfirm),
-          Stdlib.Cli.UI.Colors.warning("\n  Commit this change? [y/N]: ")))
-    then
+    let message =
+      if parsed.message != "" then
+        if
+          Prompt.confirmExplicit(
+            Confirm.assumeIf(parsed.autoConfirm),
+            Stdlib.Cli.UI.Colors.warning("\n  Commit this change? [y/N]: "))
+        then
+          parsed.message
+        else
+          ""
+      else
+        Stdlib.printErrorLine("")
+        Stdlib.Cli.UI.Prompt.ask(
+          Stdlib.Cli.UI.Colors.warning("  Commit message (empty leaves it a draft):"))
+        |> Stdlib.Option.map(fun m -> Stdlib.String.trim(m))
+        |> Stdlib.Option.withDefault("")
+
+    if message == "" then
       if Stdlib.Cli.UI.Prompt.canAsk() || parsed.autoConfirm then
         Stderr.ok("  left as a draft.")
       else
@@ -652,9 +667,9 @@ let executePretty(state: AppState, args: List<String>): AppState =
     else
       let outcome =
         if Stdlib.List.isEmpty(parsed.include) then
-          commit(state, r, parsed.message)
+          commit(state, r, message)
         else
-          commitSelected(state, r, parsed.message, parsed.include)
+          commitSelected(state, r, message, parsed.include)
 
       match outcome with
       | Error(e) ->
@@ -692,6 +707,9 @@ let execute(state: AppState, args: List<String>): AppState =
 let help(_state: AppState): String =
   [ ""
     "Usage: dark commit [message] [--include=names] [-y]"
+    ""
+    "Without a message, it shows the review and then asks for one"
+    "(an empty answer leaves the draft as it is)."
     ""
     "This is not a gate. Your edits are already live; commit is where"
     "you LOOK at them as one dep-closed change, let propagation run over"
