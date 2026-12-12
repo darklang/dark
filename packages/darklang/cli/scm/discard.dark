@@ -182,6 +182,18 @@ let execute(state: AppState, args: List<String>): AppState =
         else
           let dropped = under |> Stdlib.List.map(fun l -> dropFromDraft(branchId, draft, l))
           if Stdlib.List.all(dropped, fun ok -> ok) then state else failed(state)
+      else if
+        Stdlib.List.isEmpty(inDraft)
+        && Stdlib.Bool.not(isRenamed)
+        && Stdlib.Option.isNone(SCM.Propagation.kindAt(loc))
+        && Stdlib.Bool.not(
+          Packages.Delete.moduleExists(
+            branchId,
+            Stdlib.List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ])))
+      then
+        printErr($"nothing named {dotted}.")
+        printHint("`dark status` lists what your draft holds.")
+        failed(state)
       else if Stdlib.List.isEmpty(inDraft) && Stdlib.Bool.not(isRenamed) then
         Stderr.ok($"{dotted} isn't in your draft on {scope} -- nothing to discard.")
         printHint("`dark status` lists what is.")

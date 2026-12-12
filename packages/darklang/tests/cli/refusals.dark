@@ -349,6 +349,10 @@ val refusals: List<(List<String> * String)> =
       "error: nothing named Tests.Nothing.here.\n  hint: `dark ls <module>` lists what's there; `dark status` shows what you've changed.")
 
     (
+      [ "discard", "Tests.Nothing.here" ],
+      "error: nothing named Tests.Nothing.here.\n  hint: `dark status` lists what your draft holds.")
+
+    (
       [ "commit", "nothing here", "-y" ],
       "error: nothing to commit -- your draft is empty.") ]
 
