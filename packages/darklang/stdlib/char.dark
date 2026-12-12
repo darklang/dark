@@ -35,21 +35,21 @@ let isDigit(c: Char): Bool =
 
 /// Return whether the first scalar in <param c> is a Unicode letter.
 let isLetter(c: Char): Bool =
-  match String.toCodepoints(display(c)) with
+  match String.toCodepoints($"{c}") with
   | [first, ...rest] -> Codepoint.isLetter(first)
   | _ -> false
 
 
 /// Return whether the first scalar in <param c> is Unicode whitespace.
 let isWhitespace(c: Char): Bool =
-  match String.toCodepoints(display(c)) with
+  match String.toCodepoints($"{c}") with
   | [first, ...rest] -> Codepoint.isWhitespace(first)
   | _ -> false
 
 
 /// Return whether the first scalar in <param c> is a Unicode letter or digit.
 let isAlphanumeric(c: Char): Bool =
-  match String.toCodepoints(display(c)) with
+  match String.toCodepoints($"{c}") with
   | [first, ...rest] -> Codepoint.isAlphanumeric(first)
   | _ -> false
 
@@ -125,9 +125,10 @@ let fromCodepoint(codepoint: UInt32): Option<Char> =
     None
 
 
-/// Return the codepoint when <param c> contains exactly one Unicode scalar.
+/// Return the codepoint when <param c> contains exactly one Unicode scalar, and {{None}} for a
+/// Char of several, such as {{'\r\n'}}, which is one Char, or an emoji with a skin tone.
 /// This undoes <fn Char.fromCodepoint>, except for the few codepoints NFC replaces.
 let toCodepoint(c: Char): Option<UInt32> =
-  match String.toCodepoints(display(c)) with
+  match String.toCodepoints($"{c}") with
   | [codepoint] -> Some(codepoint)
   | _ -> None

@@ -86,6 +86,18 @@ let findFirstIndex(list: List<'a>, fn: 'a -> Bool): Option<Int64> =
   from(list, 0)
 
 
+/// Calls <param fn> on each item of <param list> in order and returns the first {{Some}} it
+/// gives, without calling it on the items after. {{None}} if it gives {{None}} for every item.
+/// Takes O(n) time.
+let findMap(list: List<'a>, fn: 'a -> Option<'b>): Option<'b> =
+  match list with
+  | [] -> None
+  | [head, ...tail] ->
+    match fn(head) with
+    | Some(found) -> Some(found)
+    | None -> findMap(tail, fn)
+
+
 /// Returns the zero-based index of the first element in <param list> equal to
 /// <param x>, wrapped in {{Some}}. Returns {{None}} if no such element exists.
 /// Takes O(n) time.
@@ -134,6 +146,8 @@ let length(list: List<'a>): Int64 =
 
 /// Returns a list of numbers where each element is {{1}} larger than the
 /// previous. You provide the <param lowest> and <param highest> numbers in the list.
+/// Raises only past 2147483591 numbers, more than a list can hold; <fn checkedRange> returns
+/// an Error instead.
 /// Takes O(n) time, where n is the number of values returned.
 let range(lowest: Int64, highest: Int64): List<Int64> =
   Builtin.listRange(lowest, highest)
@@ -301,6 +315,8 @@ let sortBy(list: List<'a>, fn: 'a -> 'b): List<'a> =
 /// matter. The sort is stable: values that compare {{Equal}} keep the order they
 /// had in <param list>.
 /// Consider <fn sort> or <fn sortBy> if you don't need this level of control.
+/// <fn Stdlib.compare> gives the {{Ordering}} of any two numbers, strings or other comparable
+/// values: {{List.sortWith(people, fun(a, b) -> Stdlib.compare(b.age, a.age))}} sorts oldest first.
 /// Takes O(n log n) time.
 let sortWith(list: List<'a>, fn: ('a, 'a) -> Ordering): List<'a> =
   // `acc` is what has been merged so far, newest first.
@@ -430,6 +446,9 @@ let takeWhile(list: List<'a>, fn: 'a -> Bool): List<'a> =
 /// Calls <param fn> on every <var val> in <param list>, returning a list of the
 /// results of those calls.
 /// Consider <fn filterMap> if you also want to drop some of the values.
+/// When <param fn> is pure and the list is long, the calls may run on several cores at
+/// once (`dark docs processes`); the results keep the list's order. <fn iter> and <fn fold>
+/// always run one call at a time.
 /// Takes O(n) time.
 let map(list: List<'a>, fn: 'a -> 'b): List<'b> =
   Builtin.listMap(list, fn)

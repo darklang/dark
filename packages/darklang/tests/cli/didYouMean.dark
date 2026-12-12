@@ -167,10 +167,13 @@ test stdlibSuggestionFindsTheRealName =
       |> Stdlib.Test.equal(Some("Stdlib.List.indexedMap"))
 
       suggest("Stdlib.Float64.format")
-      |> Stdlib.Test.equal(Some("Stdlib.Decimal.round"))
+      |> Stdlib.Test.equal(Some("Stdlib.Float64.toStringFixed"))
 
-      suggest("Float64.roundTo")
-      |> Stdlib.Test.equal(Some("Stdlib.Decimal.round"))
+      suggest("Float64.toStringWithPrecision")
+      |> Stdlib.Test.equal(Some("Stdlib.Float64.toStringFixed"))
+
+      suggest("Stdlib.String.words")
+      |> Stdlib.Test.equal(Some("Stdlib.String.splitOnWhitespace"))
 
       suggest("List.push") |> Stdlib.Test.equal(Some("Stdlib.List.append"))
 

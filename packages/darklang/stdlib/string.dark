@@ -61,6 +61,16 @@ let toList(s: String): List<Char> =
   Builtin.stringToList(s)
 
 
+/// Returns {{true}} if <param fn> returns {{true}} for every Char in <param s>, and for the empty string.
+let all(s: String, fn: Char -> Bool): Bool =
+  List.all(toList(s), fn)
+
+
+/// Returns {{true}} if <param fn> returns {{true}} for any Char in <param s>.
+let any(s: String, fn: Char -> Bool): Bool =
+  List.any(toList(s), fn)
+
+
 /// Replace every <param searchFor> in <param s> with <param replaceWith>. Matches
 /// whole Chars (EGC, not byte) only: replacing {{"👍"}} leaves {{"👍🏽"}} alone.
 let replaceAll(s: String, searchFor: String, replaceWith: String): String =
@@ -243,7 +253,8 @@ let fromList(lst: List<Char>): String =
 
 /// Converts a <type Char> to a <type String>
 let fromChar(c: Char): String =
-  display(c)
+  // interpolation turns a Char into text directly; `display` dispatches through the trait
+  $"{c}"
 
 
 /// Generate a random alphanumeric <type String> of length <param length>.
@@ -465,6 +476,16 @@ let splitOnNewline(str: String): List<String> =
     |> split("\n")
 
 
+/// The words of <param str>: the pieces between runs of whitespace (spaces, tabs, line
+/// endings and the other Unicode white space), with none empty:
+/// {{String.splitOnWhitespace("  one two\tthree\n") == [ "one", "two", "three" ]}}.
+let splitOnWhitespace(str: String): List<String> =
+  str
+  |> map(fun c -> if Char.isWhitespace(c) then ' ' else c)
+  |> split(" ")
+  |> List.filter(fun word -> word != "")
+
+
 /// Returns {{Some char}} of the first character of <param str>, or returns {{None}} if <param str> is empty.
 let head(str: String): Option<Char> =
   str
@@ -490,7 +511,8 @@ let charAt(str: String, index: Int64): Option<Char> =
 /// Orders two strings by code point: negative when <param a> sorts first, 0 when they
 /// are equal, positive when <param b> does. Only the sign is meaningful. Code point
 /// order is also UTF-8 byte order. It is not language-aware, so two machines order the
-/// same pair the same way.
+/// same pair the same way. <fn Stdlib.compare> gives the same order as an {{Ordering}}, the
+/// comparer <fn List.sortWith> takes.
 let compare(a: String, b: String): Int64 =
   Builtin.stringCompare(a, b)
 

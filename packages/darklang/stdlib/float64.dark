@@ -132,18 +132,52 @@ let roundTo(x: Float64, places: Int64): Float64 =
     x
 
 
+/// <param x> as text with exactly <param places> digits after the point, rounded as
+/// <fn Float64.roundTo> rounds: {{Float64.toStringFixed(3.14159, 2) == "3.14"}},
+/// {{Float64.toStringFixed(2.5, 2) == "2.50"}}, {{Float64.toStringFixed(1234.5, 0) == "1234"}}.
+/// A negative <param places> rounds to tens, hundreds and so on:
+/// {{Float64.toStringFixed(1250.0, -2) == "1200"}}. NaN and the infinities print as
+/// they display.
+let toStringFixed(x: Float64, places: Int64): String =
+  if isFinite(x) then
+    let clamped = __clampPlaces(places)
+    let (sign, kept) = __roundScaled(x, clamped)
+    let digits = $"{kept}"
+    if places <= 0 then
+      if kept == 0 then
+        $"{sign}0"
+      else
+        sign + String.padEnd(digits, '0', String.length(digits) - clamped)
+    else
+      let digits = String.padStart(digits, '0', clamped + 1)
+      let whole = String.dropLast(digits, clamped)
+      let fraction = String.padEnd(String.last(digits, clamped), '0', places)
+      $"{sign}{whole}.{fraction}"
+  else
+    $"{x}"
+
+
 /// The exact value of a finite <param x> rounded to <param places> places, ties to even,
 /// as text the parsers read back, such as {{"-3778e-2"}}
 let __roundToText(x: Float64, places: Int64): String =
-  // past 1074 places every Float64 is exact, and past -309 every one rounds to zero
-  let places =
-    if places > 1074 then
-      1074
-    else if places < -309 then
-      -309
-    else
-      places
+  let places = __clampPlaces(places)
+  let (sign, kept) = __roundScaled(x, places)
+  $"{sign}{kept}e{0 - places}"
 
+
+// past 1074 places every Float64 is exact, and past -309 every one rounds to zero
+let __clampPlaces(places: Int64): Int64 =
+  if places > 1074 then
+    1074
+  else if places < -309 then
+    -309
+  else
+    places
+
+
+/// The sign of a finite <param x>, and its exact value times 10^<param places> rounded to
+/// a whole number, ties to even: {{(-3.7777, 2)}} gives {{("-", 378)}}
+let __roundScaled(x: Float64, places: Int64): (String * BigInt) =
   let bits = BigInt.fromUInt64(toBits(x))
   let unit = 2 ** 52
   let biased = bits / unit % 2048
@@ -163,7 +197,7 @@ let __roundToText(x: Float64, places: Int64): String =
   let twice = num % den * 2
   let kept = if twice > den || twice == den && kept % 2 == 1 then kept + 1 else kept
   let sign = if bits >= 2 ** 63 then "-" else ""
-  $"{sign}{kept}e{0 - places}"
+  (sign, kept)
 
 
 /// Returns the smallest <type Float64> greater than <param a>. The next after
