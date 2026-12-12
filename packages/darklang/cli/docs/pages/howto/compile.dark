@@ -148,13 +148,16 @@ On any other platform, `dark compile` says it isn't available.
 
 The compiler lives at `~/.darklang/compiler/<commit>/darkc`. A release build of
 `dark` carries one and puts it there on the first compile. In the Dark
-repository, `scripts/compiler/build` builds one.
+repository, `scripts/compiler/released` takes one from a release, and
+`scripts/compiler/build` builds one.
 
 Without a compiler, `dark compile` stops and says where it looked:
 
 ```text
-No compiler at ~/.darklang/compiler/0fc327b37/darkc. `scripts/compiler/build`
-  in the dark repo builds one there.
+No compiler at ~/.darklang/compiler/0fc327b37/darkc.
+In the dark repo, on the host, this takes it from a release:
+  scripts/compiler/released linux-x86_64 rundir/compiler/0fc327b37/darkc
+and `scripts/compiler/build` builds it (minutes).
 ```
 
 The first compile asks before it prepares the compiler's standard library in

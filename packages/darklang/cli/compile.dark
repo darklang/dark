@@ -63,6 +63,23 @@ let unpackEmbedded(target: String): Result<Bool, String> =
   | Error(e) -> Error(Stdlib.display(e))
 
 
+/// What `compile` says with no compiler: in the dark repo, on the host, one is taken from a
+/// release that carries the pinned darkc, or built.
+let noCompiler(): String =
+  let short = Compiler.Darkc.shortPin()
+  let platform =
+    match Stdlib.Cli.OS.getOS(), Stdlib.Cli.Architecture.getArchitecture() with
+    | Ok(Linux), Ok(Aarch64) -> "linux-aarch64"
+    | Ok(MacOS), Ok(Arm64) -> "macos-arm64"
+    | _ -> "linux-x86_64"
+
+  [ $"No compiler at {Compiler.Darkc.path()}."
+    "In the dark repo, on the host, this takes it from a release:"
+    $"  scripts/compiler/released {platform} rundir/compiler/{short}/darkc"
+    "and `scripts/compiler/build` builds it (minutes)." ]
+  |> Stdlib.String.join("\n")
+
+
 /// The compiler where `dark compile` runs it: the one already there, from
 /// `scripts/compiler/build` or an earlier compile, else the one this dark carries, written
 /// out now.
@@ -72,9 +89,7 @@ let locate(onDisk: Bool, unpack: Unit -> Result<Bool, String>): Result<Unit, Str
   else
     match unpack() with
     | Ok(true) -> Ok()
-    | Ok(false) ->
-      Error(
-        $"No compiler at {Compiler.Darkc.path()}. `scripts/compiler/build` in the dark repo builds one there.")
+    | Ok(false) -> Error(noCompiler())
     | Error(e) -> Error($"Could not write the compiler to {Compiler.Darkc.path()}: {e}")
 
 
