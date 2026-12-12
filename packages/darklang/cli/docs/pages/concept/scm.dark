@@ -157,8 +157,8 @@ dark rebase <name>         make the parent's current state the branch's base
 A branch with uncommitted edits can't merge. Commit or discard them first.
 
 After you merge the branch you are on, you are on its parent. A merged branch
-stays in `dark branches`, marked as merged, and `diff` and `branch ops` still work on
-it. You can't switch to it.
+stays in `dark branches`, marked as merged, and `diff` and `branch ops` still
+work on it. You can't switch to it.
 
 ## Conflicts
 
