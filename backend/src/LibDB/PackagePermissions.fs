@@ -186,7 +186,7 @@ let permissionRequirementsOfEach
   (hashes : List<string>)
   : List<Requirements.Result> =
   let roots = List.map PT.Hash hashes
-  let closure = loadClosureFrom load roots
+  let closure = loadClosureFrom load Set.empty roots
   roots |> List.map (Requirements.forFunction callEffectsFor closure)
 
 /// Whether a package fn is pure for a list op deciding to spread it (`RT.Purity`), over its
