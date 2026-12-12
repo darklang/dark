@@ -251,6 +251,35 @@ test aCompilerGapNamesWhatIsMissing =
     "Me.report can't be compiled yet: compiled code doesn't have Builtin.decimalScale.\n  Me.report -> Stdlib.Decimal.scale -> Builtin.decimalScale\n")
 
 
+test aLongCompilerMessageIsCut =
+  let quoted = Stdlib.String.repeat("(x) ", 100)
+  let lines =
+    Stdlib.List.map(Stdlib.List.range(1, 9), fun i ->
+      $"line {Stdlib.display(i)}: {quoted}")
+
+  let message = Stdlib.String.join([ "Parse error at 3:11", ...lines ], "\\n")
+  Cli.Compile.renderFailure(
+    "Me.scan",
+    "{\"reason\":{\"kind\":\"other\"},\"location\":null,\"path\":[],\"message\":\""
+    + message
+    + "\"}\n")
+  |> Stdlib.String.splitOnNewline
+  |> Stdlib.List.map(fun line ->
+    if Stdlib.String.length(line) > 60 then
+      $"{Stdlib.String.first(line, 7)}... ({Stdlib.display(Stdlib.String.length(line))})"
+    else
+      line)
+  |> Stdlib.Test.equal(
+    [ "Me.scan can't be compiled yet: Parse error at 3:11."
+      "line 1:... (201)"
+      "line 2:... (201)"
+      "line 3:... (201)"
+      "line 4:... (201)"
+      "line 5:... (201)"
+      "… 4 more lines"
+      "" ])
+
+
 test checkAnswersInstanceOnlyFnsItself =
   [ Cli.Compile.precheck($"{fixtures}.countsFns")
     Cli.Compile.precheck("Stdlib.NoSuch.fn") ]
