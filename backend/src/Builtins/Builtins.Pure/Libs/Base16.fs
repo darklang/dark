@@ -38,9 +38,8 @@ let fns () : List<BuiltInFn> =
       fn =
         let ok b = Dval.resultOk KTBytes KTString b
         let err s = Dval.resultError KTBytes KTString (DString s)
-        // Checked here rather than by catching `FromHexString`'s exception: the CLI is built
-        // with `UseSystemResourceKeys`, so its message is a resource key such as
-        // `Format_BadHexChar`.
+        // Checked here rather than by catching `FromHexString`'s exception, whose message is
+        // .NET's wording, or with `UseSystemResourceKeys` a key such as `Format_BadHexChar`.
         let isHexDigit (r : System.Text.Rune) =
           r.IsAscii && System.Uri.IsHexDigit(char r.Value)
         (function

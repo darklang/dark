@@ -1147,8 +1147,8 @@ let private execute (run : Execute) : Task<Outcome> =
     }
 
 /// A tab has no processes and no listening sockets, and the .NET exceptions for both are
-/// unreadable: `dark serve` reported `SystemNetHttpListener_PlatformNotSupported`, a resource
-/// KEY rather than a sentence because `UseSystemResourceKeys` is on, and running a program
+/// unreadable: `dark serve` reported `SystemNetHttpListener_PlatformNotSupported`, and
+/// running a program
 /// surfaced an internal error with a .NET stack. Refuse here instead, with the text a person
 /// should read. `HostPosix` already does this for POSIX calls it cannot make (errno 38,
 /// "not available in the browser").
