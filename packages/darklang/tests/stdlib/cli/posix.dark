@@ -303,6 +303,24 @@ test writeAll =
 
 
 // The public wrappers reach the host and format their results
+// writeAtomic makes a new file 0644, not the temp file's 0600, and keeps an existing file's mode
+test writeAtomicMode =
+  Stdlib.Cli.Dir.withTemp(fun dir ->
+    let fresh = Stdlib.Cli.Path.join([ dir, "fresh" ])
+    let kept = Stdlib.Cli.Path.join([ dir, "kept" ])
+    let modeOf = fun path ->
+      Stdlib.Cli.Posix.stat(path)
+      |> Stdlib.Result.map(fun s ->
+        Stdlib.display(Stdlib.Cli.Posix.FileMode.permissions(s.mode)))
+
+    let _ = Stdlib.Cli.File.writeAtomic(fresh, "a")
+    let _ = Stdlib.Cli.File.writeText(kept, "a")
+    let _ = Stdlib.Cli.Posix.chmod(kept, Stdlib.Cli.Posix.Modes.ownerOnly)
+    let _ = Stdlib.Cli.File.writeAtomic(kept, "b")
+    (modeOf(fresh), modeOf(kept), Stdlib.Cli.File.readText(kept)))
+  |> Stdlib.Test.equal(Ok((Ok("0644"), Ok("0600"), Ok("b"))))
+
+
 test publicWrappers =
   Stdlib.Test.all(
     [ Stdlib.Cli.Posix.uname()

@@ -69,9 +69,49 @@ onKey: 's -> KeyPress -> Outcome
 A widget must not print. The renderer may call `view` more than once to compare
 frames, and a print inside it breaks the diff.
 
-A component is a widget that owns the terminal for a while. `Component.launch`
-starts the terminal, draws after each change, and restores the terminal at the
-end. Use it, and don't write that loop again.
+A component is a widget that owns the terminal for a while. Inside the CLI,
+`Component.launch` starts the terminal, draws after each change, and restores
+the terminal at the end. Use it, and don't write that loop again.
+
+## A full-screen program of your own
+
+`Component.launch` runs a page of the CLI, so a program started with `dark run`
+writes the loop itself: start a session, present a view after each change, and
+stop at the end. To redraw on a timer too, read the key in its own process and
+wait for it with a timeout. A timeout keeps the same handle, so no key is lost:
+
+```
+let readKey(): Stdlib.Exec.Handle<Stdlib.Cli.Stdin.KeyRead.KeyRead> =
+  Stdlib.Exec.spawn(fun () -> Stdlib.Cli.Stdin.readKey())
+
+let loop(
+  count: Int64,
+  session: Stdlib.Cli.Tui.TerminalSession.State,
+  key: Stdlib.Exec.Handle<Stdlib.Cli.Stdin.KeyRead.KeyRead>)
+  : Stdlib.Cli.Tui.TerminalSession.State =
+  let show = fun n ->
+    Stdlib.Cli.Tui.TerminalSession.present(session, view(n))
+
+  match Stdlib.Exec.awaitWithin(1000, key) with
+  | None -> loop(count + 1, show(count + 1), key)   // a second passed
+  | Some(k) ->
+    if k.keyChar == "q" then
+      Stdlib.Cli.Tui.TerminalSession.stop(session)
+    else
+      loop(count, show(count), readKey())
+
+let main(args: List<String>): Int64 =
+  match Stdlib.Cli.Tui.TerminalSession.start(view(0)) with
+  | Ok(session) ->
+    let _ = loop(0, session, readKey())
+    0
+  | Error(e) ->
+    Stdlib.printErrorLine(e)
+    1
+```
+
+`view` returns a @Stdlib.Cli.Tui.View; size it with
+`TerminalSession.currentSize()`.
 
 ```
 Stdlib.Cli.UI

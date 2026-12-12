@@ -5,9 +5,10 @@
 ///
 /// ## Basic Usage
 ///
-/// Create HTML elements using tag helper functions:
+/// Create HTML elements using tag helper functions. <fn text> escapes its string, so
+/// it is the one for anything a user typed:
 /// ```
-/// Html.div [] [Html.stringNode "Hello, World!"]
+/// Html.div([], [ Html.text("Hello, World!") ])
 /// ```
 ///
 /// ## Attributes
@@ -16,18 +17,18 @@
 /// The value is an `Option<String>` - use `Some` for attributes with values,
 /// or `None` for boolean attributes:
 /// ```
-/// Html.input [("type", Some "text"), ("required", None)]
+/// Html.input([ ("type", Some("text")), ("required", None) ])
 /// ```
 ///
 /// ## Whitespace
 ///
-/// Whitespace between elements must be explicit. Use `stringNode " "` to add spaces:
+/// Whitespace between elements must be explicit. Use `text(" ")` to add spaces:
 /// ```
-/// Html.div [] [
-///   Html.span [] [stringNode "foo"]
-///   stringNode " "
-///   Html.span [] [stringNode "bar"]
-/// ]
+/// Html.div(
+///   [],
+///   [ Html.span([], [ Html.text("foo") ])
+///     Html.text(" ")
+///     Html.span([], [ Html.text("bar") ]) ])
 /// ```
 ///
 /// ## Rendering
@@ -35,7 +36,7 @@
 /// Use `nodeToString` to render individual nodes, or `document` to create a
 /// complete HTML document with DOCTYPE:
 /// ```
-/// Html.document [Html.html [] [Html.body [] [...]]]
+/// Html.document([ Html.html([], [ Html.body([], [ ... ]) ]) ])
 /// ```
 module Darklang.Stdlib.Html
 
@@ -49,7 +50,7 @@ type HtmlTag =
   { name: String
 
     /// Attributes use `Option<String>` for values:
-    /// - `Some value` for attributes with values (e.g., `("href", Some "url")`)
+    /// - `Some(value)` for attributes with values (e.g., `("href", Some("url"))`)
     /// - `None` for boolean attributes (e.g., `("required", None)`)
     attrs: Attributes
 
@@ -421,8 +422,7 @@ let text(str: String): Node =
 ///
 /// Example:
 /// ```
-/// stringNode "Hello, World!"
-/// stringNode "<!-- This is a comment -->"
+/// stringNode("<!-- This is a comment -->")
 /// ```
 let stringNode(str: String): Node =
   Node.String(str)
@@ -833,12 +833,11 @@ let dialog(attrs: Attributes, c: List<Node>): Node =
 ///
 /// Example:
 /// ```
-/// document [
-///   html [] [
-///     head [] [title [] [stringNode "My Page"]]
-///     body [] [h1 [] [stringNode "Hello!"]]
-///   ]
-/// ]
+/// document(
+///   [ html(
+///       [],
+///       [ head([], [ title([], [ text("My Page") ]) ])
+///         body([], [ h1([], [ text("Hello!") ]) ]) ]) ])
 /// ```
 let document(nodes: List<Node>): String =
   let htmlDocHeader = "<!DOCTYPE html>"
