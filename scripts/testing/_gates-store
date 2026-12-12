@@ -545,7 +545,7 @@ gate_upgrade_from_release() {
   echo "== and it keeps working"
   want "a script runs, recording its trace" '^42$' "$(new run "$ROOT/s.dark" | tail -1)"
   want "a fn saves" 'Created' "$(new fn Me.Mig.after '(): Int64 = 1')"
-  want "and commits" 'commit [0-9a-f]+' "$(new commit 'mig: after' -y)"
+  want "and commits" 'committed [0-9a-f]+' "$(new commit 'mig: after' -y)"
   local again
   again=$(new eval '1')
   if grep -qiE 'upgrad|release step|backed up' <<<"$again"; then bad "the next open does no upgrade work" "$again"
