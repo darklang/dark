@@ -176,11 +176,7 @@ let preflight
       else
         let remaining = walkMany entry stack env args rest
         (value, true) :: remaining
-  let mutable continues = true
-  for expression in expressions do
-    if continues then
-      let _, next = walk None Set.empty Map.empty [] expression
-      continues <- next
+  walkMany None Set.empty Map.empty [] expressions |> ignore<List<Known * bool>>
   requests |> Seq.distinct |> List.ofSeq
 
 /// Configure one immutable entry. Prompts run in the trusted caller, serially;
