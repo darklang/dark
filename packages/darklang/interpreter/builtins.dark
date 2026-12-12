@@ -2135,20 +2135,12 @@ let bytesSearch(name: String): Builtin =
   | "float32ToBits" ->
     (fun(_ctx, args) ->
        match args with
-       | A1(DFloat32(f)) ->
-         match Stdlib.UInt32.fromUInt64(
-                 FloatBits.toBits(FloatBits.float32(), Stdlib.Float32.toFloat64(f))) with
-         | Some(b) -> Ok(Dval.DUInt32(b))
-         | None -> bad(name, args)
+       | A1(DFloat32(f)) -> Ok(Dval.DUInt32(Stdlib.Float32.toBits(f)))
        | _ -> bad(name, args))
   | "float32FromBits" ->
     (fun(_ctx, args) ->
        match args with
-       | A1(DUInt32(b)) ->
-         Ok(
-           Dval.DFloat32(
-             Stdlib.Float32.fromFloat64(
-               FloatBits.fromBits(FloatBits.float32(), Stdlib.UInt32.toUInt64(b)))))
+       | A1(DUInt32(b)) -> Ok(Dval.DFloat32(Stdlib.Float32.fromBits(b)))
        | _ -> bad(name, args))
   | "applicableTryApply" ->
     (fun(ctx, args) ->
@@ -2561,6 +2553,44 @@ let entries(): List<(String * Builtin)> =
         | A1(v) -> Ok(Convert.reflected(ctx, v))
         | _ -> bad("reflect", args))
 
+      // a record's or enum's own `Inspect` impl, applied to the value <param r> reflects
+      named("inspectImpl", fun(ctx, args) ->
+        match args with
+        | A1(r) ->
+          let value =
+            match r with
+            | DEnum(_, "DRecord", _) -> Convert.unreflected(r)
+            | DEnum(_, "DEnum", _) -> Convert.unreflected(r)
+            | _ -> None
+
+          let found =
+            value
+            |> Stdlib.Option.andThen(fun v ->
+              Eval.implFor(ctx, "Darklang.Stdlib.Inspect", "inspect", v)
+              |> Stdlib.Option.map(fun id -> (id, v)))
+
+          match found with
+          | Some((id, v)) ->
+            Eval.callFn(ctx, id, [], [ v ]) |> Stdlib.Result.map(fun s -> Eval.some(ctx, s))
+          | None -> Ok(Eval.none(ctx))
+        | _ -> bad("inspectImpl", args))
+
+      // a check that fails says how as an Error, rather than raising
+      named("atRestCheckGuarded", fun(ctx, args) ->
+        match args with
+        | A2(check, input) ->
+          match Eval.apply(ctx, check, [ input ]) with
+          | Ok(v) -> okOf(ctx, v)
+          | Error(Raise(e)) ->
+            errorOf(
+              ctx,
+              Dval.DEnum(
+                Eval.namedType(ctx, "Darklang.LanguageTools.AtRestTypeChecker.CheckFailure"),
+                "Failed",
+                [ Dval.DString(ctx.describe(e)) ]))
+          | Error(Return(v)) -> okOf(ctx, v)
+        | _ -> bad("atRestCheckGuarded", args))
+
       named("parse", fun(ctx, args) -> Host.asked(ctx, "parse", args))
 
       named("value:parserKeywords", fun(ctx, args) -> Host.asked(ctx, "value:parserKeywords", args))
@@ -2697,8 +2727,15 @@ let entries(): List<(String * Builtin)> =
       "cliTerminalIsatty" ]
     |> Stdlib.List.map(fun n -> byName(n, posix))
 
+  // the stored builtins that ask the gate for something are host rows
+  let storedEntries =
+    Host.stored()
+    |> Stdlib.List.filter(fun((_, effect)) -> Stdlib.Option.isNone(effect))
+    |> Stdlib.List.map(fun((n, _)) -> named(n, fun(ctx, args) -> Host.passed(ctx, n, args)))
+
   Stdlib.List.flatten(
     [ posixEntries
+      storedEntries
       numbers
       lists
       dicts

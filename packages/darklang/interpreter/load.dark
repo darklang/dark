@@ -442,7 +442,8 @@ let namedTypes(): List<(String * String)> =
     ([ "Stdlib", "Exec" ], "Handle")
     ([ "LanguageTools", "Exec" ], "Summary")
     ([ "LanguageTools", "Exec" ], "Status")
-    ([ "LanguageTools", "Exec" ], "Entry") ]
+    ([ "LanguageTools", "Exec" ], "Entry")
+    ([ "LanguageTools", "AtRestTypeChecker" ], "CheckFailure") ]
   |> Stdlib.List.map(fun((modules, name)) ->
     (
       Stdlib.String.join([ "Darklang", ...modules, name ], "."),

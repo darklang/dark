@@ -1452,15 +1452,11 @@ let forward(ctx: Ctx, entry: FnEntry, builtin: Int64, args: Args): Dval =
   | _ -> result
 
 
-/// <param result>, which <param entry>'s builtin raised, unless an arg doesn't fit. A key that
-/// can't be a dict key is refused first, as F# does.
+/// <param result>, which <param entry>'s builtin raised, unless an arg doesn't fit.
 let forwardFailed(ctx: Ctx, entry: FnEntry, args: Args, result: Dval): Dval =
-  match result with
-  | DStop(Raise(Dict(UnsupportedKeyType(_, _)))) -> result
-  | _ ->
-    match badArg(ctx, Dict {}, false, entry.checks, args) with
-    | Some((i, t, v)) -> argMismatch(ctx, entry, i, t, v)
-    | None -> result
+  match badArg(ctx, Dict {}, false, entry.checks, args) with
+  | Some((i, t, v)) -> argMismatch(ctx, entry, i, t, v)
+  | None -> result
 
 
 /// The first arg that doesn't fit its declared parameter type. <param types> is empty for most

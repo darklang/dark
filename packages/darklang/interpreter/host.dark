@@ -64,9 +64,43 @@ let httpRequest(args: List<Dval>): Request =
   | _ -> LanguageTools.Permissions.Gate.Request.Plain(Effect.Http)
 
 
+/// The builtins over the host's store, runtime and parser that the host answers
+/// (<fn passed>), with what each asks the gate for; None asks for nothing.
+let stored(): List<(String * Option<Effect>)> =
+  [ ("localDbPath", None)
+    ("getBuildHash", None)
+    ("getAllBuiltinFns", None)
+    ("getBuiltinFn", None)
+    ("formatterComments", None)
+    ("formatterParse", Some(Effect.PackageRead))
+    ("pmStabilizeHashes", None)
+    ("pmOperatorTrait", None)
+    ("pmImplCandidates", Some(Effect.PackageRead))
+    ("pmGetFnSignature", Some(Effect.PackageRead))
+    ("pmSearch", Some(Effect.PackageRead))
+    ("pmSearchNamesAndHashes", Some(Effect.PackageRead))
+    ("pmDependents", Some(Effect.PackageRead))
+    ("pmFindValuesByValueType", Some(Effect.PackageRead))
+    ("pmBindingsNamed", Some(Effect.PackageRead))
+    ("pmResolveTraitCalls", Some(Effect.PackageRead))
+    ("pmFnEffectReasons", Some(Effect.PackageRead))
+    ("scmHealth", Some(Effect.PackageRead))
+    ("compiledBuildRecord", Some(Effect.PackageWrite))
+    ("scmLwwBeats", None)
+    ("scmDetect", None)
+    ("scmBindings", Some(Effect.PackageRead))
+    ("scmBranch", Some(Effect.PackageWrite))
+    ("scmAddOps", Some(Effect.PackageWrite)) ]
+
+
 /// What each host builtin asks the gate for.
 let rows(): List<EffectRow> =
   let row = fun(name, request) -> EffectRow { name = name, request = request }
+  let storedRows =
+    stored()
+    |> Stdlib.List.filterMap(fun((name, effect)) ->
+      effect |> Stdlib.Option.map(fun e -> row(name, plain(e))))
+
   [ row("printLine", plain(Effect.Stdout))
     row("printErrorLine", plain(Effect.Stdout))
     row("runtimeDelayTicks", plain(Effect.Clock))
@@ -108,6 +142,7 @@ let rows(): List<EffectRow> =
     row("pmLocations", plain(Effect.PackageRead))
     row("pmGet", plain(Effect.PackageRead))
     row("cliEvaluateExpression", plain(Effect.Native)) ]
+  |> Stdlib.List.concat(storedRows)
 
 
 let child(ctx: Ctx, name: String, handle: BigInt, args: Args): R =
@@ -303,9 +338,27 @@ let asked(ctx: Ctx, name: String, args: Args): R =
   | None -> Error(Stop.Raise(Answers.missing(name, given)))
 
 
+/// A <fn stored> builtin, asked of the host with each arg as JSON, which the host reads back
+/// at the builtin's own parameter types.
+let passed(ctx: Ctx, name: String, args: Args): R =
+  let texts =
+    Eval.argList(args)
+    |> Stdlib.List.map(fun v -> Json.write(ctx, false, Json.unknown(), v))
+    |> Stdlib.Result.collect
+
+  match texts with
+  | Ok(ts) -> asked(ctx, name, Eval.argsOf(Stdlib.List.map(ts, fun t -> Dval.DString(t))))
+  | Error(_) -> Builtins.bad(name, args)
+
+
+let isStored(name: String): Bool =
+  Stdlib.List.any(stored(), fun((n, _)) -> n == name)
+
+
 /// Make the host call <param name>. The gate has allowed it.
 let run(ctx: Ctx, name: String, args: Args): R =
   match name, args with
+  | _ when isStored(name) -> passed(ctx, name, args)
   | "printLine", A1(DString(s)) ->
     Stdlib.printLine(s)
     Ok(Dval.DUnit)

@@ -111,4 +111,87 @@ let answer(name: String, args: List<Dval>): Option<Dval> =
   | ("parse", [kind, DString(code)]) ->
     fileKindOf(kind)
     |> Stdlib.Option.map(fun k -> value(LanguageTools.Parser.Parse.parse(k, code)))
+  | _ -> stored(name, args)
+
+
+/// <param v>, JSON text (<fn Host.passed>), read as an <var 'a>.
+let json(v: Dval): Option<'a> =
+  match v with
+  | DString(text) -> Stdlib.Json.parse<'a>(text) |> Stdlib.Result.toOption
+  | _ -> None
+
+
+let json2(a: Dval, b: Dval, f: ('a, 'b) -> Dval): Option<Dval> =
+  match (json<'a>(a), json<'b>(b)) with
+  | (Some(x), Some(y)) -> Some(f(x, y))
+  | _ -> None
+
+
+/// A <fn Host.stored> builtin, called here.
+let stored(name: String, args: List<Dval>): Option<Dval> =
+  match (name, args) with
+  | ("localDbPath", [_]) -> Some(value(Builtin.localDbPath()))
+  | ("getBuildHash", [_]) -> Some(value(Builtin.getBuildHash()))
+  | ("getAllBuiltinFns", [_]) -> Some(value(Builtin.getAllBuiltinFns()))
+  | ("getBuiltinFn", [a, b]) ->
+    json2<String, Int32>(a, b, fun(n, v) -> value(Builtin.getBuiltinFn(n, v)))
+  | ("formatterComments", [a]) ->
+    json<String>(a) |> Stdlib.Option.map(fun s -> value(Builtin.formatterComments(s)))
+  | ("formatterParse", [a]) ->
+    json<String>(a) |> Stdlib.Option.map(fun s -> value(Builtin.formatterParse(s)))
+  | ("pmStabilizeHashes", [a]) ->
+    json<List<LanguageTools.ProgramTypes.PackageOp>>(a)
+    |> Stdlib.Option.map(fun ops -> value(Builtin.pmStabilizeHashes(ops)))
+  | ("pmOperatorTrait", [a]) ->
+    json<LanguageTools.ProgramTypes.Operator>(a)
+    |> Stdlib.Option.map(fun op -> value(Builtin.pmOperatorTrait(op)))
+  | ("pmImplCandidates", [a, b]) ->
+    json2<Uuid, LanguageTools.ProgramTypes.Hash>(a, b, fun(branch, h) ->
+      value(Builtin.pmImplCandidates(branch, h)))
+  | ("pmGetFnSignature", [a]) ->
+    json<LanguageTools.ProgramTypes.Hash>(a)
+    |> Stdlib.Option.map(fun h -> value(Builtin.pmGetFnSignature(h)))
+  | ("pmSearch", [a, b]) ->
+    json2<Uuid, LanguageTools.ProgramTypes.Search.SearchQuery>(a, b, fun(branch, q) ->
+      value(Builtin.pmSearch(branch, q)))
+  | ("pmSearchNamesAndHashes", [a, b]) ->
+    json2<Uuid, LanguageTools.ProgramTypes.Search.SearchQuery>(a, b, fun(branch, q) ->
+      value(Builtin.pmSearchNamesAndHashes(branch, q)))
+  | ("pmDependents", [a, b]) ->
+    json2<Uuid, List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.ItemKind)>>(
+      a,
+      b,
+      fun(branch, targets) -> value(Builtin.pmDependents(branch, targets)))
+  | ("pmFindValuesByValueType", [a]) ->
+    json<LanguageTools.RuntimeTypes.ValueType>(a)
+    |> Stdlib.Option.map(fun t -> value(Builtin.pmFindValuesByValueType(t)))
+  | ("pmBindingsNamed", [a, b]) ->
+    json2<Uuid, List<String>>(a, b, fun(branch, names) ->
+      value(Builtin.pmBindingsNamed(branch, names)))
+  | ("pmResolveTraitCalls", [a]) ->
+    json<List<LanguageTools.ProgramTypes.PackageOp>>(a)
+    |> Stdlib.Option.map(fun ops -> value(Builtin.pmResolveTraitCalls(ops)))
+  | ("pmFnEffectReasons", [a, b]) ->
+    json2<String, List<String>>(a, b, fun(hash, stopAt) ->
+      value(Builtin.pmFnEffectReasons(hash, stopAt)))
+  | ("scmHealth", [_]) -> Some(value(Builtin.scmHealth()))
+  | ("compiledBuildRecord", [a, b]) ->
+    json2<String, String>(a, b, fun(name, about) ->
+      value(Builtin.compiledBuildRecord(name, about)))
+  | ("scmLwwBeats", [a, b, c, d]) ->
+    match (json<String>(a), json<String>(b), json<String>(c), json<String>(d)) with
+    | (Some(w), Some(x), Some(y), Some(z)) -> Some(value(Builtin.scmLwwBeats(w, x, y, z)))
+    | _ -> None
+  | ("scmDetect", [a]) ->
+    json<SCM.Actions.DetectRequest>(a)
+    |> Stdlib.Option.map(fun r -> value(Builtin.scmDetect(r)))
+  | ("scmBindings", [a]) ->
+    json<SCM.Bindings.BindingFilter>(a)
+    |> Stdlib.Option.map(fun f -> value(Builtin.scmBindings(f)))
+  | ("scmBranch", [a]) ->
+    json<SCM.Actions.BranchAction>(a)
+    |> Stdlib.Option.map(fun action -> value(Builtin.scmBranch(action)))
+  | ("scmAddOps", [a, b]) ->
+    json2<Uuid, List<LanguageTools.ProgramTypes.PackageOp>>(a, b, fun(branch, ops) ->
+      value(Builtin.scmAddOps(branch, ops)))
   | _ -> None

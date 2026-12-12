@@ -236,9 +236,78 @@ let entries(): List<(String * Builtin)> =
         (fun(_ctx, args) ->
            match args with
            | A2(DUuid(id), DBool(hard)) -> Ok(Dval.DBool(stopProcess(id, hard)))
-           | _ -> bad("execStop", args))) ])
+           | _ -> bad("execStop", args)))
+
+      // copies of the program: this one's own, with an interpreted function run in the copy
+      (
+        "runtimeForkStart",
+        (fun(ctx, args) ->
+           match args with
+           | A1(f) ->
+             let run = fun () ->
+               match Eval.apply(ctx, f, [ Dval.DUnit ]) with
+               | Ok(DString(s)) -> s
+               | _ -> ""
+
+             forkAnswer(ctx, Builtin.runtimeForkStart(run), fun t -> Dval.DInt64(t))
+           | _ -> bad("runtimeForkStart", args)))
+
+      (
+        "runtimeForkResult",
+        (fun(ctx, args) ->
+           match args with
+           | A2(DInt64(token), DInt64(waitMs)) ->
+             forkAnswer(ctx, Builtin.runtimeForkResult(token, waitMs), fun o ->
+               Builtins.optionOf(ctx, Stdlib.Option.map(o, fun s -> Dval.DString(s))))
+           | _ -> bad("runtimeForkResult", args)))
+
+      (
+        "runtimeForkReady",
+        (fun(ctx, args) ->
+           match args with
+           | A2(DList(items), DInt64(waitMs)) ->
+             let tokens =
+               Stdlib.List.filterMap(items, fun x ->
+                 match x with
+                 | DInt64(t) -> Some(t)
+                 | _ -> None)
+
+             forkAnswer(ctx, Builtin.runtimeForkReady(tokens, waitMs), fun o ->
+               Builtins.optionOf(ctx, Stdlib.Option.map(o, fun t -> Dval.DInt64(t))))
+           | _ -> bad("runtimeForkReady", args)))
+
+      (
+        "runtimeForkList",
+        (fun(ctx, _args) ->
+           forkAnswer(ctx, Builtin.runtimeForkList(), fun copies ->
+             Dval.DList(
+               Stdlib.List.map(copies, fun((t, finished)) ->
+                 Dval.DTuple(Dval.DInt64(t), Dval.DBool(finished), []))))))
+
+      (
+        "runtimeForkStop",
+        (fun(ctx, args) ->
+           match args with
+           | A2(DInt64(token), DBool(hard)) ->
+             forkAnswer(ctx, Builtin.runtimeForkStop(token, hard), fun _ -> Dval.DUnit)
+           | _ -> bad("runtimeForkStop", args))) ])
   |> Stdlib.List.concat(
-    [ // a package test's escape from its clock
+    [ // this run's test counter and clock, as the host keeps them
+      (
+        "runtimeTestCounter",
+        (fun(_ctx, args) ->
+           match args with
+           | A1(DInt64(add)) -> Ok(Dval.DInt64(Builtin.runtimeTestCounter(add)))
+           | _ -> bad("runtimeTestCounter", args)))
+
+      (
+        "runtimeVirtualClock",
+        (fun(_ctx, args) ->
+           match args with
+           | A1(DInt64(advance)) -> Ok(Dval.DInt64(Builtin.runtimeVirtualClock(advance)))
+           | _ -> bad("runtimeVirtualClock", args)))
+
+      // a package test's escape from its clock
       (
         "testOnRealClock",
         (fun(ctx, args) ->
@@ -276,6 +345,12 @@ let entries(): List<(String * Builtin)> =
            match args with
            | A2(x, f) -> Eval.apply({ ctx with policy = computeOnly() }, f, [ x ])
            | _ -> bad("runtimeWhenReady", args))) ])
+
+
+let forkAnswer(ctx: Ctx, r: Result<'a, Int64>, f: 'a -> Dval): R =
+  match r with
+  | Ok(x) -> Builtins.okOf(ctx, f(x))
+  | Error(e) -> Builtins.errorOf(ctx, Dval.DInt64(e))
 
 
 /// `Concurrency` is information, not a permission: these are refused only where a run may
