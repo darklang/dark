@@ -1327,8 +1327,7 @@ let sameType(a: Dval, b: Dval): Bool =
   | DEnum(t1, c1, f1), DEnum(t2, c2, f2) ->
     t1 == t2
     && (c1 != c2 || Stdlib.List.all(Stdlib.List.zipShortest(f1, f2), fun((p, q)) -> sameType(p, q)))
-  | DLambda(_), _ -> true
-  | DFn(_), _ -> true
+  | DLambda(l1), DLambda(l2) -> Stdlib.List.length(l1.pats) == Stdlib.List.length(l2.pats)
   | _ -> shapeOf(a) == shapeOf(b)
 
 
@@ -2241,6 +2240,7 @@ let prepareWith(
         policy = policy
         testClock = None
         testCounter = None
+        branch = Load.branchId
         host = host
         describe = noDescription }
 

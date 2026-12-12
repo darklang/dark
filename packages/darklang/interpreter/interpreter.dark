@@ -595,6 +595,9 @@ type Ctx =
     /// None outside a test
     testCounter: Option<Int64>
 
+    /// the branch names resolve on: `scmCurrentBranch`, moved by `scmOnBranch`
+    branch: Uuid
+
     /// what only the host running the interpreter can answer: its store's reads, its parser,
     /// evaluator and terminal (<fn Host.asked>); None when it has no answer
     host: (String, List<Dval>) -> Option<Dval>

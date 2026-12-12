@@ -65,18 +65,19 @@ let lineFor(index: Int64, c: Case, actual: String): String =
     $"{index}\tsame\t{c.name}"
 
 
-let runFrom(ctx: Ctx, cases: List<Case>, index: Int64, from: Int64): Unit =
+let runFrom(ctx: Ctx, cases: List<Case>, index: Int64, from: Int64, last: Int64): Unit =
   match cases with
-  | [] -> ()
-  | [c, ...rest] ->
+  | [c, ...rest] when index <= last ->
     if index >= from then
       let test = { ctx with testCounter = Some(Builtin.runtimeTestCounter(0)) }
       Stdlib.printLine(lineFor(index, c, runCase(test, c.body)))
 
-    runFrom(ctx, rest, index + 1, from)
+    runFrom(ctx, rest, index + 1, from, last)
+  | _ -> ()
 
 
-/// `main [from] [real]`: the corpus on stdin, one line per case from case <param from> on. The
+/// `main [from] [only] [real]`: the corpus on stdin, one line per case from case <param from> on
+/// (only that case with `only`, so a test that writes to the store can run on a store of its own). The
 /// clock is a test runner's (moved only by sleeps) unless `real` (for timing workloads). Errors
 /// print as `dark` prints them, which reads the store for names, and the store answers host
 /// calls.
@@ -126,7 +127,13 @@ let runWith(
             testClock = if Stdlib.List.contains(args, "real") then None else Exec.startTestClock()
             describe = (fun e -> describeWith(names, e)) }
 
-      runFrom(ctx, corpus.cases, 0, from)
+      let last =
+        if Stdlib.List.contains(args, "only") then
+          from
+        else
+          Stdlib.List.length(corpus.cases)
+
+      runFrom(ctx, corpus.cases, 0, from, last)
       Stdlib.printLine($"done {Stdlib.List.length(corpus.cases)}")
       0
     | Error(_) ->

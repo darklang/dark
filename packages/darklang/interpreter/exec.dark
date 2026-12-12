@@ -141,16 +141,22 @@ let select(hs: List<Dval>): Option<Dval> =
 
 
 /// `testRunIsolated`: <param callback> on <param argument> in a forked copy where there is one,
-/// here otherwise. Its output isn't captured: a result, or the error's text on stderr.
+/// here otherwise, its output captured where the host can. A result, or the error's text on
+/// stderr.
 let isolated(ctx: Ctx, callback: Dval, argument: Dval): R =
   let run = fun () -> answerOf(ctx, Eval.apply(ctx, callback, [ argument ]))
-  let answer =
+  let (answer, stdout) =
     match Builtin.runtimeForkStart(run) with
     | Ok(token) ->
       match Builtin.runtimeForkResult(token, -1) with
-      | Ok(Some(text)) -> text
-      | _ -> "ethe isolated copy stopped without answering"
-    | Error(_) -> run()
+      | Ok(Some(text)) -> (text, "")
+      | _ -> ("ethe isolated copy stopped without answering", "")
+    | Error(_) ->
+      let owned = ctx.host("stdoutCaptureStart", [ Dval.DUnit ]) == Some(Dval.DBool(true))
+      let answer = run()
+      match if owned then ctx.host("stdoutCaptureStop", [ Dval.DUnit ]) else None with
+      | Some(DString(out)) -> (answer, out)
+      | _ -> (answer, "")
 
   let body = Stdlib.String.dropFirst(answer, 1)
   let decoded = if Stdlib.String.startsWith(answer, "v") then Wire.decode(body) else Error(body)
@@ -165,7 +171,7 @@ let isolated(ctx: Ctx, callback: Dval, argument: Dval): R =
     ctx,
     Dval.DTuple(
       result,
-      Dval.DString(""),
+      Dval.DString(stdout),
       [ Dval.DString(stderr), Dval.DInt64(code), Dval.DList([]) ]))
 
 
@@ -318,7 +324,13 @@ let entries(): List<(String * Builtin)> =
         "testRunIsolated",
         (fun(ctx, args) ->
            match args with
-           | AN([_, _, _, _, callback, argument, _]) -> isolated(ctx, callback, argument)
+           | AN([branch, _, _, _, callback, argument, _]) ->
+             let onBranch =
+               match branch with
+               | DEnum(_, "Some", [DUuid(b)]) -> { ctx with branch = b }
+               | _ -> ctx
+
+             isolated(onBranch, callback, argument)
            | _ -> bad("testRunIsolated", args)))
 
       // a package test's counter, kept by the runtime from where the test started

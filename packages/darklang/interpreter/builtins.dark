@@ -1715,13 +1715,12 @@ let data(name: String): Builtin =
        match args with
        | A0 -> Ok(Dval.DBytes(Stdlib.Bytes.fromList([])))
        | _ -> bad(name, args))
-  | "scmCurrentBranch" ->
-    (fun(_ctx, args) ->
+  | "scmCurrentBranch" -> (fun(ctx, _args) -> Ok(Dval.DUuid(ctx.branch)))
+  | "scmOnBranch" ->
+    (fun(ctx, args) ->
        match args with
-       | _ ->
-         match Stdlib.Uuid.parse("00000000-0000-0000-0000-000000000001") with
-         | Ok(u) -> Ok(Dval.DUuid(u))
-         | Error(_) -> bad(name, args))
+       | A2(DUuid(b), f) -> Eval.apply({ ctx with branch = b }, f, [ Dval.DUnit ])
+       | _ -> bad(name, args))
   | "value:scmMainBranchId" ->
     (fun(_ctx, args) ->
        match args with
@@ -2159,7 +2158,12 @@ let bytesSearch(name: String): Builtin =
          match Eval.apply1(ctx, f, arg) with
          | Ok(v) -> Ok(Eval.ok(ctx, v))
          | Error(Return(v)) -> Ok(Eval.ok(ctx, v))
-         | Error(Raise(e)) -> Ok(Eval.error(ctx, Dval.DString(ctx.describe(e))))
+         | Error(Raise(e)) ->
+           match e with
+           // a run that may only compute refuses an effect for the spread that started it to
+           // see, which then runs this part again where the effect may happen
+           | Condition(_) when Exec.computing(ctx) -> Error(Stop.Raise(e))
+           | _ -> Ok(Eval.error(ctx, Dval.DString(ctx.describe(e))))
        | _ -> bad(name, args))
   | _ -> (fun(_ctx, args) -> bad(name, args))
 
@@ -2316,6 +2320,10 @@ let posixCall(ctx: Ctx, name: String, args: Args): R =
   | "syscallPwrite", A3(DBigInt(fd), DBytes(b), DInt64(o)) ->
     int64R(ctx, Builtin.syscallPwrite(fd, b, o))
   | "syscallFtruncate", A2(DBigInt(fd), DInt64(n)) -> unitR(ctx, Builtin.syscallFtruncate(fd, n))
+  | "syscallCloneFile", A2(DBigInt(src), DBigInt(dst)) ->
+    unitR(ctx, Builtin.syscallCloneFile(src, dst))
+  | "syscallCopyFileRange", A3(DBigInt(src), DBigInt(dst), DInt64(n)) ->
+    int64R(ctx, Builtin.syscallCopyFileRange(src, dst, n))
   | "syscallFchmod", A2(DBigInt(fd), DInt64(m)) -> unitR(ctx, Builtin.syscallFchmod(fd, m))
   | "syscallGetcwd", A1(DInt64(n)) -> bytesR(ctx, Builtin.syscallGetcwd(n))
   | "syscallGetuid", _ -> Ok(Dval.DInt64(Builtin.syscallGetuid()))
@@ -2629,6 +2637,7 @@ let entries(): List<(String * Builtin)> =
       "value:bytesEmpty"
       "value:scmMainBranchId"
       "scmCurrentBranch"
+      "scmOnBranch"
       "bigIntParse"
       "float64Parse"
       "float32Parse"
@@ -2728,6 +2737,8 @@ let entries(): List<(String * Builtin)> =
       "syscallPread"
       "syscallPwrite"
       "syscallFtruncate"
+      "syscallCloneFile"
+      "syscallCopyFileRange"
       "syscallFchmod"
       "syscallGetcwd"
       "syscallGetuid"
