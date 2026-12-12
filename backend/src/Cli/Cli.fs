@@ -662,7 +662,8 @@ let private runCli (args : string[]) : int =
             (LibExecution.Host.Config.defaults protectedPaths)
             (fun () -> builtinsLazy.Force())
             cliPackageManager
-            (fun msg -> System.Console.Error.WriteLine msg)
+            // quiet: a first run already said it is setting up, and an upgrade that it backed up
+            ignore<string>
           |> ignore<bool>
       with ex when isBinaryFormatFailure ex ->
         let path = LibConfig.Config.dbPath
