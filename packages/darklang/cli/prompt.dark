@@ -26,7 +26,7 @@ let refuseWithoutTerminal(what: String, commandLine: List<String>): String =
   let why =
     View.formatError($"{what} not done: can't ask, input isn't interactive (piped, or --no-input).")
 
-  $"{Tracing.shellWords(command)}\n{why}"
+  $"{why}\n{View.formatHint($"`{Tracing.shellWords(command)}` does it without asking.")}"
 
 
 /// `--branch <name>` when this run is not on the branch a plain `dark` would start on.

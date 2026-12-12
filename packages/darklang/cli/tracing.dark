@@ -33,7 +33,7 @@ let emptyStateHint(): String =
   if Tracing.Store.enabled() then
     "nothing has run yet -- every `dark eval`, `dark run` and served request is kept here"
   else
-    "recording is off, so this stays empty whatever runs: `dark traces record on` to keep them"
+    "no traces: recording is off. `dark traces record on` keeps every run from now on."
 
 
 /// Print the empty-result explanation, dimmed.

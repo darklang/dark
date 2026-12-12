@@ -99,7 +99,7 @@ let executePretty(state: AppState): AppState =
       printOk(
         $"""draft: {Text.plural(s.ops, "op")}, no changed names (no new version: restores, deprecations, docs, acks)""")
 
-      printHint("`dark commit` to review + commit (it asks first)")
+      printHint("`dark commit \"<message>\"` to review + commit (it asks first)")
     else
       printOk($"""draft: {Stdlib.String.join(parts, ", ")}""")
 
@@ -120,7 +120,7 @@ let executePretty(state: AppState): AppState =
     if s.changed > 0 || s.removed > 0 then
       // "it asks first": to a git reflex, commit is the one verb you do not run to look, and the
       // review screen is exactly where the names this line withholds live.
-      printHint("`dark commit` to review + commit (it asks first)")
+      printHint("`dark commit \"<message>\"` to review + commit (it asks first)")
 
   // Store health, reported here rather than behind a verb: a check you have to remember to run is a check
   // nobody runs. Silent when the store is fine, which is almost always. On stderr, as a warning: the

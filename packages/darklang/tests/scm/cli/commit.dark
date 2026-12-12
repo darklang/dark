@@ -243,8 +243,8 @@ test aCommitOnAPipeAsksAndNeedsAMessage = scenario(fun dark ->
     refuses(
       dark,
       [ "commit", "gated" ],
-      "dark commit gated -y\n",
-      "nothing commits without an answer, and the refusal opens with the command that does")
+      "`dark commit gated -y` does it without asking",
+      "nothing commits without an answer, and the refusal names the command that does")
 
     says(dark, [ "status" ], "1 item changed", "and the draft is still there")
     refuses(
