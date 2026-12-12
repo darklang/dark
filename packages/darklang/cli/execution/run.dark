@@ -174,7 +174,8 @@ let withNamedFiles(script: List<String>, options: Options): Options =
     |> Stdlib.List.filter(fun arg ->
       Stdlib.Bool.not(Stdlib.String.startsWith(arg, "-"))
       && Stdlib.Bool.not(Stdlib.String.contains(arg, "'"))
-      && (Stdlib.Cli.File.exists(arg) || Stdlib.Cli.Dir.exists(arg)))
+      && fitsPathLimits(arg)
+      && Stdlib.Cli.File.exists(arg))
 
   match named with
   | [] -> options
@@ -191,6 +192,17 @@ let withNamedFiles(script: List<String>, options: Options): Options =
             LanguageTools.Permissions.Policy
               { allow = Stdlib.List.concat(options.grants.allow, grants.allow), deny = [] } }
     | Error(_) -> options
+
+
+/// Is <param arg> short enough to be a path? Asking about a longer one fails rather than
+/// answering no.
+let fitsPathLimits(arg: String): Bool =
+  byteLength(arg) < 4096
+  && Stdlib.List.all(Stdlib.String.split(arg, "/"), fun part -> byteLength(part) <= 255)
+
+
+let byteLength(s: String): Int64 =
+  Stdlib.Bytes.length(Stdlib.Utf8.encode(s))
 
 
 // Recognize a dotted package name so `run` can suggest `eval` instead of
