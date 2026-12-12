@@ -153,6 +153,9 @@ type private State =
 
     queue : BlockingCollection
 
+    // One count per queued item, so the printer sleeps until there is something to print.
+    queued : System.Threading.SemaphoreSlim
+
     out : Lazy<System.IO.TextWriter>
     // Where bytes for stdout go: the same place as `out`'s text.
     outBytes : Lazy<System.IO.Stream>
@@ -179,46 +182,38 @@ type private State =
     captureBuffer : System.Threading.AsyncLocal<Capture>
 
     // Use a lock so that wait() doesn't return until the thread has actually printed
-    // (it would finish once it was removed from the queue)
+    // (it would finish once it was removed from the queue). The printer pulses it when the
+    // queue empties, which is what wait() sleeps on.
     printLock : obj }
 
 /// The printer thread. It is handed the state rather than reading it back from a static, so it
 /// cannot see the state half set up.
 let private printLoop (s : State) () : unit =
   while true do
-    let wrote =
-      lock s.printLock (fun () ->
-        try
-          let mutable v = Text(Out, "")
-          // Don't block (eg with `Take`) while holding the lock
-          if s.queue.TryTake(&v) then
-            match v with
-            | Text(Out, text) -> s.out.Force().Write(s.forOut.Force () text)
-            | Text(Err, text) -> s.err.Force().Write(s.forErr.Force () text)
-            | Bytes bytes ->
-              let stream = s.outBytes.Force()
-              stream.Write(bytes, 0, bytes.Length)
-              stream.Flush()
-            true
-          else
-            false
-        with
-        | e when isBrokenPipe e ->
-          // Nobody reads the answer any more, so stop, quietly, as `yes | head` does. 141 is
-          // what a shell reports for a process SIGPIPE ended.
-          exit 141
-        | e ->
-          System.Console.Error.WriteLine(
-            $"internal error: exception in blocking queue thread: {e.Message}"
-          )
-          false)
-
-    // Sleep OUTSIDE the lock. Sleeping inside means holding `printLock` for essentially the whole
-    // millisecond of every idle iteration, and `wait()` spins acquiring the same lock; .NET's Monitor
-    // isn't fair, so `wait()` loses that race repeatedly and a two-line command can spend ~100 ms in
-    // it. Taking and writing an item stays inside the lock, so `wait()` still cannot return between a
-    // value leaving the queue and reaching the console, which is the invariant the lock exists for.
-    if not wrote then System.Threading.Thread.Sleep 1
+    // Wait OUTSIDE the lock for something to print. Taking and writing an item stays inside it,
+    // so `wait()` cannot return between a value leaving the queue and reaching the console.
+    s.queued.Wait()
+    lock s.printLock (fun () ->
+      try
+        let mutable v = Text(Out, "")
+        if s.queue.TryTake(&v) then
+          match v with
+          | Text(Out, text) -> s.out.Force().Write(s.forOut.Force () text)
+          | Text(Err, text) -> s.err.Force().Write(s.forErr.Force () text)
+          | Bytes bytes ->
+            let stream = s.outBytes.Force()
+            stream.Write(bytes, 0, bytes.Length)
+            stream.Flush()
+      with
+      | e when isBrokenPipe e ->
+        // Nobody reads the answer any more, so stop, quietly, as `yes | head` does. 141 is
+        // what a shell reports for a process SIGPIPE ended.
+        exit 141
+      | e ->
+        System.Console.Error.WriteLine(
+          $"internal error: exception in blocking queue thread: {e.Message}"
+        )
+      if s.queue.Count = 0 then System.Threading.Monitor.PulseAll s.printLock)
 
 /// The state is built by whichever thread first prints, captures or waits, not by F# static
 /// initialisation. F# runs a class's `static let`s from the whole file's initialiser, which the
@@ -245,6 +240,7 @@ type private Instance =
             { isWasm = System.OperatingSystem.IsBrowser()
               browserSink = None
               queue = new BlockingCollection()
+              queued = new System.Threading.SemaphoreSlim(0)
               out = lazy (fst (out.Force()))
               outBytes =
                 lazy
@@ -270,8 +266,13 @@ type private Private =
 
   static member wait() : unit =
     let s = Instance.Get()
-    while lock s.printLock (fun () -> s.queue.Count > 0) do
-      ()
+    lock s.printLock (fun () ->
+      while s.queue.Count > 0 do
+        System.Threading.Monitor.Wait s.printLock |> ignore<bool>)
+
+  static member Enqueue(s : State, item : Queued) : unit =
+    s.queue.Add item
+    s.queued.Release() |> ignore<int>
 
   static member SetBrowserSink(sink : string -> unit) : unit =
     (Instance.Get()).browserSink <- Some sink
@@ -312,14 +313,16 @@ type private Private =
       | None, Out -> System.Console.Out.Write value
       | None, Err -> System.Console.Error.Write value
     elif not (Private.Capture(s, stream, value, null)) then
-      s.queue.Add(Text(stream, value))
+      Private.Enqueue(s, Text(stream, value))
 
   /// Bytes for stdout, exactly as they are: nothing is removed, whatever stdout is. The browser
   /// shows text, so there they are read as UTF-8.
   static member WriteBytes(value : byte[]) : unit =
     let s = Instance.Get()
-    if s.isWasm then Private.Write(Out, System.Text.Encoding.UTF8.GetString value)
-    elif not (Private.Capture(s, Out, null, value)) then s.queue.Add(Bytes value)
+    if s.isWasm then
+      Private.Write(Out, System.Text.Encoding.UTF8.GetString value)
+    elif not (Private.Capture(s, Out, null, value)) then
+      Private.Enqueue(s, Bytes value)
 
   /// Begin a capture window for THIS flow. Returns false if one was already open here, in which case
   /// nothing changes: the caller must not assume it owns the buffer. Nesting isn't supported;

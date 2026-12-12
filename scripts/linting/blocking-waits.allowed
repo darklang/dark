@@ -12,3 +12,6 @@ backend/src/LibExecution/HostEvents.fs requests.Wait()
 
 # A zero timeout: takes a slot if one is free, never waits.
 backend/src/LibExecution/Spread.fs workers.ChunkSlots.Wait 0
+
+# The console's printer thread sleeping until something is queued, on a semaphore rather than a task.
+backend/src/Prelude/NonBlockingConsole.fs s.queued.Wait()
