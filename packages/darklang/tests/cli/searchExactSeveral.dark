@@ -37,13 +37,23 @@ test severalExactNamesAreEachLookedUp = Instance.withInstance(fun i ->
 // Several dotted words are names too, with or without --exact.
 test severalDottedNamesAreEachSearched = Instance.withInstance(fun i ->
   let (code, styled) =
-    Instance.ran(i, [ "search", "Int64.toUInt32", "UInt32.fromInt64", "--fn", "--brief" ])
+    Instance.ran(
+      i,
+      [ "search", "Int64.toUInt32", "UInt32.fromInt64", "--fn", "--brief" ])
 
   let out = Stdlib.Cli.Tui.Text.stripSgr(styled)
   Stdlib.Test.all(
     [ Instance.exitedWith(code, 0, "two names")
-      Instance.says(out, "Darklang.Stdlib.Int64.toUInt32", "the first name is found")
-      Instance.says(out, "Darklang.Stdlib.UInt32.fromInt64", "the second name is found")
+      Instance.says(
+        out,
+        "Darklang.Stdlib.Int64.toUInt32",
+        "the first name is found")
+
+      Instance.says(
+        out,
+        "Darklang.Stdlib.UInt32.fromInt64",
+        "the second name is found")
+
       Instance.doesNotSay(
         out,
         "No results found for: Int64.toUInt32 UInt32.fromInt64",
