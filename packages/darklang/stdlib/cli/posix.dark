@@ -330,15 +330,20 @@ let fdClose(fd: Fd): Result<Unit, Error> =
   Builtin.syscallClose(fd.__fd) |> Result.mapError(__fromErrno)
 
 
-/// Read all bytes from a file descriptor until EOF.
-/// Accumulates chunks (as Bytes) and concats once at EOF.
+/// Read all bytes from a file descriptor until EOF, after the chunks in `acc`.
+/// Concats once at EOF.
 let fdReadAll(fd: Fd, acc: List<Bytes>): Result<Bytes, Error> =
+  __readAllNewestFirst(fd, List.reverse(acc))
+
+
+// appending each chunk to the end copied the list every time
+let __readAllNewestFirst(fd: Fd, chunks: List<Bytes>): Result<Bytes, Error> =
   fdRead(fd, 4096)
   |> Result.andThen(fun chunk ->
     if Bytes.length(chunk) == 0 then
-      Ok(Bytes.concatAll(acc))
+      Ok(Bytes.concatAll(List.reverse(chunks)))
     else
-      fdReadAll(fd, List.append(acc, chunk)))
+      __readAllNewestFirst(fd, List.prepend(chunks, chunk)))
 
 
 /// Seek to a byte offset from the start of an open file.

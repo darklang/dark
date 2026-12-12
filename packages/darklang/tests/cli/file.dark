@@ -19,6 +19,18 @@ module WriteReadRoundtrip =
     |> Builtin.unwrap
 
 
+  // Reads come in 4 KB chunks; a file of several keeps them in order.
+  test roundtripManyChunks =
+    Stdlib.Cli.File.withTemp(fun filename ->
+      let text =
+        Stdlib.List.range(0, 2999)
+        |> Stdlib.List.map(Stdlib.display)
+        |> Stdlib.String.join(",")
+      let _ = Stdlib.Cli.File.writeBytes(filename, Stdlib.Utf8.encode(text))
+      Stdlib.Cli.File.readText(filename) |> Stdlib.Test.equal(Ok(text)))
+    |> Builtin.unwrap
+
+
 module MissingFile =
   // A missing file is `NotFound`, not `Other`: on Linux the open fails inside
   // libc, and the errno has to survive the trip through the host boundary.
