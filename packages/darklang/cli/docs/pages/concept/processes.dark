@@ -60,14 +60,12 @@ process that spawned it, and spawning needs no permission.
 
 ```
 $ dark ps
-this instance (pid 71300)
-id        what it runs                    status   steps
---------  ------------------------------  -------  -----
-d9385b0f  Darklang.Cli.executeCliCommand  running  0
-
-other Dark processes on this machine
+Dark processes on this machine
   (none)
 ```
+
+In the workbench or a REPL, `ps` first lists that instance's own processes as a
+tree, by short id, with the machine's under them.
 
 ```
 dark ps --watch              the same, live; up/down, c cancel, k kill, esc
