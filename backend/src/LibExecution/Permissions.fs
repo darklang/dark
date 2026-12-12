@@ -233,7 +233,8 @@ module Request =
       ->
       Ok(ip.ToString())
     | _ ->
-      Error $"Invalid bind address: {address}; use an IPv4 or IPv6 address, or localhost"
+      Error
+        $"Invalid bind address: {address}; use an IPv4 or IPv6 address, or localhost"
 
   let httpServer (address : string) (port : int) : Result<Request, string> =
     if port < 0 || port > 65535 then

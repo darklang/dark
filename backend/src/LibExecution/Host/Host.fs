@@ -197,11 +197,17 @@ let rec private readHeadInto
   (token : System.Threading.CancellationToken)
   : Task<Option<byte[] * byte[]>> =
   task {
-    let! n = stream.ReadAsync(System.Memory<byte>(buffer, read, buffer.Length - read), token)
+    let! n =
+      stream.ReadAsync(
+        System.Memory<byte>(buffer, read, buffer.Length - read),
+        token
+      )
     let read = read + n
     let ends =
-      if n = 0 then -1
-      else System.Text.Encoding.Latin1.GetString(buffer, 0, read).IndexOf "\r\n\r\n"
+      if n = 0 then
+        -1
+      else
+        System.Text.Encoding.Latin1.GetString(buffer, 0, read).IndexOf "\r\n\r\n"
     if ends >= 0 then return Some(buffer[.. ends + 3], buffer[ends + 4 .. read - 1])
     elif n = 0 || read = buffer.Length then return None
     else return! readHeadInto stream buffer read token
@@ -410,7 +416,9 @@ let private bindHttpServer
       | Error _ -> startHttpListener [ address ] port
     | _ ->
       match System.Net.IPAddress.TryParse address with
-      | true, ip when ip.AddressFamily = System.Net.Sockets.AddressFamily.InterNetworkV6 ->
+      | true, ip when
+        ip.AddressFamily = System.Net.Sockets.AddressFamily.InterNetworkV6
+        ->
         startOnV6 ip port
       | _ -> startHttpListener [ address ] port
   match started with
@@ -1281,7 +1289,9 @@ let private resolve (config : Config) (op : Operation) : Result<Resolved, string
         match Permission.Request.serverAddress address with
         | Error message -> Error(-1, message)
         | Ok address when
-          System.OperatingSystem.IsWindows() && address <> "0.0.0.0" && address <> "::"
+          System.OperatingSystem.IsWindows()
+          && address <> "0.0.0.0"
+          && address <> "::"
           ->
           Error(
             -1,

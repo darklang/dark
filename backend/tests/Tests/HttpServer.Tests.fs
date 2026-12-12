@@ -1061,22 +1061,31 @@ let private dualStackAnswersBoth =
       let! v4 = getVia listener IPAddress.Loopback port $"127.0.0.1:{port}"
       let! v6 = getVia listener IPAddress.IPv6Loopback port $"[::1]:{port}"
       Expect.equal v4 ("HTTP/1.1 200 OK", $"127.0.0.1:{port}", "") "IPv4"
-      Expect.equal v6 ("HTTP/1.1 200 OK", $"127.0.0.1:{port}", $"[::1]:{port}") "IPv6, its own Host beside"
-      Expect.isTrue (LibExecution.Host.isHostRewritten listener) "and the server puts it back"
+      Expect.equal
+        v6
+        ("HTTP/1.1 200 OK", $"127.0.0.1:{port}", $"[::1]:{port}")
+        "IPv6, its own Host beside"
+      Expect.isTrue
+        (LibExecution.Host.isHostRewritten listener)
+        "and the server puts it back"
     finally
       listener.Close()
   }
 
 let private oneV6AddressOnly =
-  testTask "a server on ::1 answers there with the Host it was asked for, and not on IPv4" {
+  testTask
+    "a server on ::1 answers there with the Host it was asked for, and not on IPv4" {
     let port = allocateFreePort ()
     let! listener = bindAt "::1" port
     try
-      let! (status, _, own) = getVia listener IPAddress.IPv6Loopback port $"[::1]:{port}"
+      let! (status, _, own) =
+        getVia listener IPAddress.IPv6Loopback port $"[::1]:{port}"
       let! (v4, _, _) = getVia listener IPAddress.Loopback port $"127.0.0.1:{port}"
       Expect.equal status "HTTP/1.1 200 OK" "::1 reaches the handler"
       Expect.equal own $"[::1]:{port}" "its own Host travels with it"
-      Expect.isTrue (LibExecution.Host.isHostRewritten listener) "and the server puts it back"
+      Expect.isTrue
+        (LibExecution.Host.isHostRewritten listener)
+        "and the server puts it back"
       Expect.equal v4 "refused" "127.0.0.1 isn't served"
     finally
       listener.Close()
@@ -1104,7 +1113,10 @@ let private aLargeAnswerOverV6ArrivesWhole =
       do! stream.CopyToAsync received
       do! answer
       client.Dispose()
-      Expect.isGreaterThan received.Length (int64 size) "the whole body, after its head"
+      Expect.isGreaterThan
+        received.Length
+        (int64 size)
+        "the whole body, after its head"
     finally
       listener.Close()
   }
