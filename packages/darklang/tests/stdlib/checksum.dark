@@ -1,0 +1,27 @@
+module Darklang.Stdlib.Checksum.Tests
+
+test crc32 =
+  Stdlib.Test.all(
+    [ Stdlib.Checksum.crc32(Stdlib.Bytes.empty) |> Stdlib.Test.equal(0)
+
+      Stdlib.Checksum.crc32(Stdlib.Utf8.encode("123456789"))
+      |> Stdlib.Test.equal(3421780262)
+
+      Stdlib.Checksum.crc32(
+        Stdlib.Utf8.encode("The quick brown fox jumps over the lazy dog"))
+      |> Stdlib.Test.equal(1095738169)
+
+      Stdlib.Checksum.crc32(Stdlib.Bytes.fromList([ 0, 255, 128 ]))
+      |> Stdlib.Test.equal(2178787136) ])
+
+
+test adler32 =
+  Stdlib.Test.all(
+    [ Stdlib.Checksum.adler32(Stdlib.Bytes.empty) |> Stdlib.Test.equal(1)
+
+      Stdlib.Checksum.adler32(Stdlib.Utf8.encode("Wikipedia"))
+      |> Stdlib.Test.equal(300286872)
+
+      Stdlib.Checksum.adler32(
+        Stdlib.Bytes.fromList(Stdlib.List.repeat(6000, 255)))
+      |> Stdlib.Test.equal(2761382378) ])

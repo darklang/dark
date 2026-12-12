@@ -6,6 +6,12 @@ let encode(bytes: Bytes): String =
   Builtin.base16Encode(bytes)
 
 
+/// Base16 (hex) encodes <param bytes> using a lowercase alphabet, as git, sha256sum and most
+/// tools print digests.
+let encodeLowercase(bytes: Bytes): String =
+  String.toLowercase(encode(bytes))
+
+
 /// Parses <param s> as an uppercase or lowercase Base16 (hex) string into a Bytes.
 /// Returns an Error naming the problem when <param s> holds a character that is not a
 /// hex digit, or an odd number of digits.

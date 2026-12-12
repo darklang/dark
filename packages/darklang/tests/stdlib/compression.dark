@@ -1,0 +1,58 @@
+module Darklang.Stdlib.Compression.Tests
+
+let hex(s: String): Bytes =
+  Stdlib.Base16.decode(s) |> Stdlib.Result.withDefault(Stdlib.Bytes.empty)
+
+
+let text(bytes: Bytes): String =
+  Stdlib.Utf8.decode(bytes) |> Stdlib.Result.withDefault("")
+
+
+// fixed Huffman codes: python's zlib.compress(b"hello hello hello")
+test fixedCodes =
+  Stdlib.Test.all(
+    [ Stdlib.Compression.zlibDecompress(hex("789ccb48cdc9c957c84090003a2e067d"))
+      |> Stdlib.Result.map(text)
+      |> Stdlib.Test.equal(Ok("hello hello hello"))
+
+      Stdlib.Compression.inflate(hex("cb48cdc9c957c8409000"))
+      |> Stdlib.Result.map(text)
+      |> Stdlib.Test.equal(Ok("hello hello hello")) ])
+
+
+// zlib.compress(b"abc", 0): one stored block
+test storedBlock =
+  Stdlib.Compression.zlibDecompress(hex("7801010300fcff616263024d0127"))
+  |> Stdlib.Result.map(text)
+  |> Stdlib.Test.equal(Ok("abc"))
+
+
+// level 9 picks dynamic Huffman codes for this text
+test dynamicCodes =
+  let cycle =
+    "lorem sed aliqua tempor adipiscing sit dolor sit adipiscing tempor aliqua sed lorem ut do elit elit do ut "
+
+  let expected =
+    Stdlib.String.repeat(cycle, 6) + "lorem sed aliqua tempor adipiscing sit"
+
+  Stdlib.Compression.zlibDecompress(
+    hex(
+      "78daed8d510ec0200843afd2ab914916129c4ef4fe82cb927defdb1f026de9d3d238c3388154ee41e89c6b69a02455ec90eb8449472aea626c1fe38d3e8fd1a1ab6d441eac9e5ec30f97749336e90769023d1bf8ab"))
+  |> Stdlib.Result.map(text)
+  |> Stdlib.Test.equal(Ok(expected))
+
+
+test errors =
+  Stdlib.Test.all(
+    [ Stdlib.Compression.zlibDecompress(hex("789ccb48cdc9c957c84090003a2e067e"))
+      |> Stdlib.Test.equal(Error("the zlib checksum does not match the data"))
+
+      Stdlib.Compression.zlibDecompress(hex("789ccb48cdc9"))
+      |> Stdlib.Test.equal(
+        Error("the data ends before the DEFLATE stream does"))
+
+      Stdlib.Compression.zlibDecompress(hex("0000cb48cdc9c957c84090003a2e067d"))
+      |> Stdlib.Test.equal(Error("not a zlib stream: the header is wrong"))
+
+      Stdlib.Compression.inflate(hex("07"))
+      |> Stdlib.Test.equal(Error("bad block type")) ])
