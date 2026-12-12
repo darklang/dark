@@ -993,6 +993,219 @@ let private loopbackAnswersBothNames =
       listener.Close()
   }
 
+
+/// A listener bound to <param address> through the host boundary, as `serve` binds one.
+let private bindAt (address : string) (port : int) : Task<System.Net.HttpListener> =
+  task {
+    let access =
+      LibExecution.Permissions.Access.start LibExecution.Permissions.Policy.allowAll
+    let! outcome =
+      LibExecution.Host.perform
+        TestUtils.TestUtils.testHost
+        access
+        (LibExecution.Host.Operation.HttpServerBind(address, port))
+    return
+      match outcome with
+      | LibExecution.Host.Outcome.Success response ->
+        response
+        |> LibExecution.Host.expectHttpServerHandle
+        |> LibExecution.Host.takeHttpServerListener
+      | other -> Exception.raiseInternal "bind failed" [ "outcome", other ]
+  }
+
+/// One GET to <param connectTo>:<param port> asking for <param host>: the status line, and the
+/// Host and `X-Dark-Host` headers the listener saw ("" when it saw none). "refused" when the
+/// connection is.
+let private getVia
+  (listener : System.Net.HttpListener)
+  (connectTo : IPAddress)
+  (port : int)
+  (host : string)
+  : Task<string * string * string> =
+  task {
+    use client = new TcpClient(connectTo.AddressFamily)
+    try
+      do! client.ConnectAsync(connectTo, port)
+    with :? SocketException ->
+      ()
+    if not client.Connected then
+      return ("refused", "", "")
+    else
+      let answer =
+        task {
+          let! ctx = listener.GetContextAsync()
+          let seen (name : string) = ctx.Request.Headers[name] |> Option.ofObj
+          let headers =
+            (seen "Host" |> Option.defaultValue "",
+             seen LibExecution.Host.relayedHostHeader |> Option.defaultValue "")
+          ctx.Response.StatusCode <- 200
+          ctx.Response.Close()
+          return headers
+        }
+      let stream = client.GetStream()
+      let request = UTF8.toBytes $"GET / HTTP/1.1\r\nHost: {host}\r\n\r\n"
+      do! stream.WriteAsync(request, 0, request.Length)
+      let reader = new System.IO.StreamReader(stream)
+      let! statusLine = reader.ReadLineAsync()
+      let! first = Task.WhenAny(answer, Task.Delay 10_000)
+      let seenHost, seenOwn =
+        if first = (answer :> Task) then answer.Result else ("", "")
+      return (statusLine, seenHost, seenOwn)
+  }
+
+/// Whether this machine can bind ::1. CI containers often can't.
+let private hasV6Loopback =
+  lazy
+    (try
+      use socket =
+        new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp)
+      socket.Bind(IPEndPoint(IPAddress.IPv6Loopback, 0))
+      true
+     with _ ->
+       false)
+
+let private needsV6 () =
+  if not hasV6Loopback.Value then skiptest "no IPv6 loopback on this machine"
+
+let private dualStackKeepsV4WithoutV6 =
+  testTask "a server on :: still serves IPv4 when IPv6 can't be bound" {
+    let port = allocateFreePort ()
+    // where IPv6 exists, take its side of the port so the server can't
+    let blocker =
+      new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp)
+    try
+      blocker.DualMode <- false
+      blocker.Bind(IPEndPoint(IPAddress.IPv6Any, port))
+      blocker.Listen 1
+    with _ ->
+      ()
+    let! listener = bindAt "::" port
+    try
+      let! v4 = getVia listener IPAddress.Loopback port $"127.0.0.1:{port}"
+      Expect.equal v4 ("HTTP/1.1 200 OK", $"127.0.0.1:{port}", "") "IPv4"
+      Expect.isFalse
+        (LibExecution.Host.isHostRewritten listener)
+        "no relay in front of it"
+    finally
+      listener.Close()
+      blocker.Close()
+  }
+
+let private dualStackAnswersBoth =
+  testTask "a server on :: answers on IPv4 and IPv6, each with its own Host" {
+    needsV6 ()
+    let port = allocateFreePort ()
+    let! listener = bindAt "::" port
+    try
+      let! v4 = getVia listener IPAddress.Loopback port $"127.0.0.1:{port}"
+      let! v6 = getVia listener IPAddress.IPv6Loopback port $"[::1]:{port}"
+      Expect.equal v4 ("HTTP/1.1 200 OK", $"127.0.0.1:{port}", "") "IPv4"
+      Expect.equal
+        v6
+        ("HTTP/1.1 200 OK", $"127.0.0.1:{port}", $"[::1]:{port}")
+        "IPv6, its own Host beside"
+      Expect.isTrue
+        (LibExecution.Host.isHostRewritten listener)
+        "and the server puts it back"
+    finally
+      listener.Close()
+  }
+
+let private oneV6AddressOnly =
+  testTask
+    "a server on ::1 answers there with the Host it was asked for, and not on IPv4" {
+    needsV6 ()
+    let port = allocateFreePort ()
+    let! listener = bindAt "::1" port
+    try
+      let! (status, _, own) =
+        getVia listener IPAddress.IPv6Loopback port $"[::1]:{port}"
+      let! (v4, _, _) = getVia listener IPAddress.Loopback port $"127.0.0.1:{port}"
+      Expect.equal status "HTTP/1.1 200 OK" "::1 reaches the handler"
+      Expect.equal own $"[::1]:{port}" "its own Host travels with it"
+      Expect.isTrue
+        (LibExecution.Host.isHostRewritten listener)
+        "and the server puts it back"
+      Expect.equal v4 "refused" "127.0.0.1 isn't served"
+    finally
+      listener.Close()
+  }
+
+let private aLargeAnswerOverV6ArrivesWhole =
+  testTask "a large answer over IPv6 arrives whole" {
+    needsV6 ()
+    let port = allocateFreePort ()
+    let! (listener : System.Net.HttpListener) = bindAt "::1" port
+    try
+      let size = 8 * 1024 * 1024
+      let answer =
+        task {
+          let! ctx = listener.GetContextAsync()
+          ctx.Response.ContentLength64 <- int64 size
+          do! ctx.Response.OutputStream.WriteAsync(Array.create size 120uy, 0, size)
+          ctx.Response.Close()
+        }
+      let client = new TcpClient(AddressFamily.InterNetworkV6)
+      do! client.ConnectAsync(IPAddress.IPv6Loopback, port)
+      let stream = client.GetStream()
+      let request = UTF8.toBytes $"GET / HTTP/1.1\r\nHost: [::1]:{port}\r\n\r\n"
+      do! stream.WriteAsync(request, 0, request.Length)
+      let received = new System.IO.MemoryStream()
+      do! stream.CopyToAsync received
+      do! answer
+      client.Dispose()
+      Expect.isGreaterThan
+        received.Length
+        (int64 size)
+        "the whole body, after its head"
+    finally
+      listener.Close()
+  }
+
+let private v6PortFreedOnClose =
+  testTask "an IPv6 server's port is free again once it stops" {
+    needsV6 ()
+    let port = allocateFreePort ()
+    let! (first : System.Net.HttpListener) = bindAt "::1" port
+    first.Close()
+    let rec rebind tries =
+      task {
+        let! outcome =
+          LibExecution.Host.perform
+            TestUtils.TestUtils.testHost
+            (LibExecution.Permissions.Access.start
+              LibExecution.Permissions.Policy.allowAll)
+            (LibExecution.Host.Operation.HttpServerBind("::1", port))
+        match outcome with
+        | LibExecution.Host.Outcome.Success response -> return Some response
+        | _ when tries > 0 ->
+          do! Task.Delay 250
+          return! rebind (tries - 1)
+        | _ -> return None
+      }
+    let! again = rebind 20
+    match again with
+    | Some response ->
+      let listener : System.Net.HttpListener =
+        response
+        |> LibExecution.Host.expectHttpServerHandle
+        |> LibExecution.Host.takeHttpServerListener
+      listener.Close()
+    | None -> failtest "the port stayed taken"
+  }
+
+let private v6AddressesNormalize =
+  testCase "an IPv6 bind address is one address however it is written"
+  <| fun () ->
+    let ok = LibExecution.Permissions.Request.serverAddress
+    Expect.equal (ok "::1") (Ok "::1") "short"
+    Expect.equal (ok "[::1]") (Ok "::1") "bracketed"
+    Expect.equal (ok "0:0:0:0:0:0:0:1") (Ok "::1") "long"
+    Expect.equal (ok "FDAA::1") (Ok "fdaa::1") "upper case"
+    Expect.equal (ok "::") (Ok "::") "every address"
+    Expect.isError (ok "fe80::1%2") "a zone"
+    Expect.isError (ok "[127.0.0.1]") "IPv4 in brackets"
+
 /// While recording, a served request answers with the id of the trace it left, a failed one
 /// included; with recording off there is no trace and no header.
 let private responsesNameTheirTrace =
@@ -1082,6 +1295,12 @@ let tests =
      :: serverResponsesFollowTheMiddleware
      :: bindRetriesATakenPort
      :: loopbackAnswersBothNames
+     :: dualStackAnswersBoth
+     :: dualStackKeepsV4WithoutV6
+     :: oneV6AddressOnly
+     :: aLargeAnswerOverV6ArrivesWhole
+     :: v6PortFreedOnClose
+     :: v6AddressesNormalize
      :: noResponseNamesDotNet
      :: postWithNoLengthSkipsTheHandler
      :: answeredWith411Cases

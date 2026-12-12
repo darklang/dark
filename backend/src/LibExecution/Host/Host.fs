@@ -173,6 +173,229 @@ let private startHttpListener
     listener.Close()
     Error e
 
+// .NET's own HttpListener, which Linux and macOS use, can't listen on IPv6: a prefix can't name
+// an IPv6 address, and `*` binds 0.0.0.0 only. So IPv6 gets a socket of its own, and each
+// connection on it is relayed to the listener on IPv4.
+
+/// The header a relayed request carries its own Host in: the listener answers a loopback Host only,
+/// or cuts an IPv6 one short.
+let relayedHostHeader = "X-Dark-Host"
+
+/// Listeners reached through a relay that rewrites Host.
+let private hostRewritten =
+  System.Collections.Concurrent.ConcurrentDictionary<System.Net.HttpListener, unit>()
+
+let isHostRewritten (listener : System.Net.HttpListener) : bool =
+  hostRewritten.ContainsKey listener
+
+/// The head of a request, up to its blank line, and what was read past it. None when the
+/// connection closes first or sends more than <param buffer> holds.
+let rec private readHeadInto
+  (stream : System.Net.Sockets.NetworkStream)
+  (buffer : byte[])
+  (read : int)
+  (token : System.Threading.CancellationToken)
+  : Task<Option<byte[] * byte[]>> =
+  task {
+    let! n =
+      stream.ReadAsync(
+        System.Memory<byte>(buffer, read, buffer.Length - read),
+        token
+      )
+    let read = read + n
+    let ends =
+      if n = 0 then
+        -1
+      else
+        System.Text.Encoding.Latin1.GetString(buffer, 0, read).IndexOf "\r\n\r\n"
+    if ends >= 0 then return Some(buffer[.. ends + 3], buffer[ends + 4 .. read - 1])
+    elif n = 0 || read = buffer.Length then return None
+    else return! readHeadInto stream buffer read token
+  }
+
+/// A request's head, within 64 KiB and 30 s.
+let private readHead
+  (stream : System.Net.Sockets.NetworkStream)
+  : Task<Option<byte[] * byte[]>> =
+  task {
+    use timeout = new System.Threading.CancellationTokenSource(30_000)
+    try
+      return! readHeadInto stream (Array.zeroCreate 65536) 0 timeout.Token
+    with _ ->
+      return None
+  }
+
+/// <param head> sent to <param authority> on loopback: its own Host moved to `relayedHostHeader`,
+/// and the connection closed after one answer, since the next request would carry the old Host.
+let private rewriteHead (head : byte[]) (authority : string) : byte[] =
+  let lines =
+    System.Text.Encoding.Latin1.GetString(head).Split("\r\n")
+    |> Array.filter (fun l -> l <> "")
+    |> List.ofArray
+  let named (name : string) (line : string) =
+    line.StartsWith(name + ":", System.StringComparison.OrdinalIgnoreCase)
+  match lines with
+  | [] -> head
+  | requestLine :: headers ->
+    let host =
+      headers
+      |> List.tryFind (named "Host")
+      |> Option.map (fun l -> l.Substring(5).Trim())
+    let kept =
+      headers
+      |> List.filter (fun l ->
+        not (named "Host" l || named "Connection" l || named relayedHostHeader l))
+    let added =
+      [ $"Host: {authority}"; "Connection: close" ]
+      @ (host |> Option.map (fun h -> $"{relayedHostHeader}: {h}") |> Option.toList)
+    (requestLine :: kept @ added |> String.concat "\r\n") + "\r\n\r\n"
+    |> System.Text.Encoding.Latin1.GetBytes
+
+/// Relay one connection to <param target>, both ways, until the listener's side closes.
+let private relay
+  (client : System.Net.Sockets.Socket)
+  (target : System.Net.IPEndPoint)
+  (rewriteTo : Option<string>)
+  : Task =
+  task {
+    use client = client
+    use upstream =
+      new System.Net.Sockets.Socket(
+        target.AddressFamily,
+        System.Net.Sockets.SocketType.Stream,
+        System.Net.Sockets.ProtocolType.Tcp
+      )
+    try
+      do! upstream.ConnectAsync target
+      use fromClient = new System.Net.Sockets.NetworkStream(client)
+      use toListener = new System.Net.Sockets.NetworkStream(upstream)
+      let! started =
+        match rewriteTo with
+        | None -> Task.FromResult true
+        | Some authority ->
+          task {
+            match! readHead fromClient with
+            | None -> return false
+            | Some(head, rest) ->
+              do! toListener.WriteAsync(rewriteHead head authority)
+              do! toListener.WriteAsync(rest)
+              return true
+          }
+      if started then
+        let upload =
+          task {
+            try
+              do! fromClient.CopyToAsync toListener
+              upstream.Shutdown System.Net.Sockets.SocketShutdown.Send
+            with _ ->
+              ()
+          }
+        do! toListener.CopyToAsync fromClient
+        // closing a socket with a read pending resets it, dropping what is still unsent: end
+        // the answer, and wait for the client to hang up first
+        client.Shutdown System.Net.Sockets.SocketShutdown.Send
+        let! _ = Task.WhenAny(upload, Task.Delay 30_000)
+        ()
+    with _ ->
+      ()
+  }
+  :> Task
+
+/// Accept on <param front> and relay each connection to <param target>, until <param listener>
+/// stops; then close <param front>.
+let private relayFrom
+  (front : System.Net.Sockets.Socket)
+  (target : System.Net.IPEndPoint)
+  (rewriteTo : Option<string>)
+  (listener : System.Net.HttpListener)
+  : unit =
+  task {
+    try
+      while listener.IsListening do
+        let! client = front.AcceptAsync()
+        relay client target rewriteTo |> ignore<Task>
+    with _ ->
+      ()
+  }
+  |> ignore<Task<unit>>
+  task {
+    while listener.IsListening do
+      do! Task.Delay 500
+    front.Close()
+    hostRewritten.TryRemove listener |> ignore<bool * unit>
+  }
+  |> ignore<Task<unit>>
+
+/// A socket listening on <param address>, IPv6 only.
+let private listenV6
+  (address : System.Net.IPAddress)
+  (port : int)
+  : Result<System.Net.Sockets.Socket, System.Net.HttpListenerException> =
+  let socket =
+    new System.Net.Sockets.Socket(
+      System.Net.Sockets.AddressFamily.InterNetworkV6,
+      System.Net.Sockets.SocketType.Stream,
+      System.Net.Sockets.ProtocolType.Tcp
+    )
+  try
+    socket.DualMode <- false
+    socket.Bind(System.Net.IPEndPoint(address, port))
+    socket.Listen 512
+    Ok socket
+  with :? System.Net.Sockets.SocketException as e ->
+    socket.Close()
+    Error(System.Net.HttpListenerException(int e.SocketErrorCode, e.Message))
+
+/// Every address, IPv4 and IPv6, on <param port>; IPv4 alone where IPv6 can't be bound.
+let private startDualStack
+  (port : int)
+  : Result<System.Net.HttpListener, System.Net.HttpListenerException> =
+  match startHttpListener [ "*" ] port with
+  | Error e -> Error e
+  | Ok listener when System.OperatingSystem.IsWindows() -> Ok listener
+  | Ok listener ->
+    match listenV6 System.Net.IPAddress.IPv6Any port with
+    | Error _ -> Ok listener
+    | Ok front ->
+      // the listener cuts Host at its first ':', so an IPv6 Host is rewritten here too
+      hostRewritten.TryAdd(listener, ()) |> ignore<bool>
+      relayFrom
+        front
+        (System.Net.IPEndPoint(System.Net.IPAddress.Loopback, port))
+        (Some $"127.0.0.1:{port}")
+        listener
+      Ok listener
+
+/// One IPv6 address on <param port>: the listener sits on a free loopback port, and Host is
+/// rewritten on the way, since a loopback listener answers no other Host.
+let private startOnV6
+  (address : System.Net.IPAddress)
+  (port : int)
+  : Result<System.Net.HttpListener, System.Net.HttpListenerException> =
+  let rec onFreePort (tries : int) =
+    let probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0)
+    probe.Start()
+    let inner = (probe.LocalEndpoint :?> System.Net.IPEndPoint).Port
+    probe.Stop()
+    match startHttpListener [ "127.0.0.1" ] inner with
+    | Error _ when tries > 0 -> onFreePort (tries - 1)
+    | started -> started |> Result.map (fun l -> l, inner)
+  match listenV6 address port with
+  | Error e -> Error e
+  | Ok front ->
+    match onFreePort 10 with
+    | Error e ->
+      front.Close()
+      Error e
+    | Ok(listener, inner) ->
+      hostRewritten.TryAdd(listener, ()) |> ignore<bool>
+      relayFrom
+        front
+        (System.Net.IPEndPoint(System.Net.IPAddress.Loopback, inner))
+        (Some $"127.0.0.1:{inner}")
+        listener
+      Ok listener
+
 let private bindHttpServer
   (address : string)
   (port : int)
@@ -180,6 +403,7 @@ let private bindHttpServer
   let started =
     match address with
     | "0.0.0.0" -> startHttpListener [ "*" ] port
+    | "::" -> startDualStack port
     // HttpListener matches the Host header and binds `localhost` on ::1, so a 127.0.0.1
     // server answered http://localhost:N with its own 404. Serve both, or just the one
     // asked for when ::1 can't be bound
@@ -188,7 +412,13 @@ let private bindHttpServer
       match startHttpListener [ "127.0.0.1"; "localhost" ] port with
       | Ok listener -> Ok listener
       | Error _ -> startHttpListener [ address ] port
-    | _ -> startHttpListener [ address ] port
+    | _ ->
+      match System.Net.IPAddress.TryParse address with
+      | true, ip when
+        ip.AddressFamily = System.Net.Sockets.AddressFamily.InterNetworkV6
+        ->
+        startOnV6 ip port
+      | _ -> startHttpListener [ address ] port
   match started with
   | Ok listener ->
     let handle = System.Threading.Interlocked.Increment(&nextHttpServerHandle)
@@ -1056,7 +1286,11 @@ let private resolve (config : Config) (op : Operation) : Result<Resolved, string
       (attempt (fun () ->
         match Permission.Request.serverAddress address with
         | Error message -> Error(-1, message)
-        | Ok address when System.OperatingSystem.IsWindows() && address <> "0.0.0.0" ->
+        | Ok address when
+          System.OperatingSystem.IsWindows()
+          && address <> "0.0.0.0"
+          && address <> "::"
+          ->
           Error(
             -1,
             "Address-scoped HTTP binding is not supported by the Windows listener"

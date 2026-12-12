@@ -701,6 +701,7 @@ let private handleRequest
   (maxBodyBytes : int64)
   (requestTimeoutMs : int)
   (middleware : Dval)
+  (hostRewritten : bool)
   (ctx : HttpListenerContext)
   : Task<unit> =
   task {
@@ -741,7 +742,29 @@ let private handleRequest
             ctx.Response.ContentLength64 <- int64 msg.Length
             do! ctx.Response.OutputStream.WriteAsync(msg, 0, msg.Length)
           | Ok reqBody ->
-            let reqHeaders = extractHeaders ctx.Request
+            // Relayed from IPv6 with Host rewritten (`Host.relayedHostHeader`): the Host it came
+            // with is put back.
+            let ownHost =
+              match ctx.Request.Headers[LibExecution.Host.relayedHostHeader] with
+              | null -> None
+              | host when hostRewritten -> Some host
+              | _ -> None
+            let reqHeaders =
+              match ownHost with
+              | None -> extractHeaders ctx.Request
+              | Some host ->
+                extractHeaders ctx.Request
+                |> List.filter (fun (k, _) ->
+                  not (
+                    String.Equals(k, "Host", StringComparison.OrdinalIgnoreCase)
+                    || String.Equals(
+                      k,
+                      LibExecution.Host.relayedHostHeader,
+                      StringComparison.OrdinalIgnoreCase
+                    )
+                  ))
+                |> List.append [ "Host", host ]
+            let authority = ownHost |> Option.defaultValue ctx.Request.Url.Authority
             // `Url.ToString()` decodes and `queryParams` decodes again, so a `%26` in a value became
             // a real `&` and split into a second parameter. `RawUrl` is the target as sent. In
             // origin form (`/a?b`) the absolute URL is rebuilt around it; in absolute form
@@ -751,7 +774,7 @@ let private handleRequest
               match ctx.Request.RawUrl with
               | null -> ctx.Request.Url.ToString()
               | raw when not (raw.StartsWith "/") && raw.Contains "://" -> raw
-              | raw -> $"{ctx.Request.Url.Scheme}://{ctx.Request.Url.Authority}{raw}"
+              | raw -> $"{ctx.Request.Url.Scheme}://{authority}{raw}"
             // `X-Forwarded-Proto` is Dark's (`Stdlib.HttpServer.Middleware.trustForwardedProto`).
             let url = rawUrl
 
@@ -987,6 +1010,7 @@ let private runListenerWith
     // The requests being served, so a stop can wait for them. Not the live-reload stream, which
     // ends only when its tab closes.
     let inFlight = Collections.Concurrent.ConcurrentDictionary<Task, unit>()
+    let hostRewritten = LibExecution.Host.isHostRewritten listener
 
     // Cancellation stops the server: a request that arrives after it gets a 503, the ones
     // already running get `drainGraceMs` to finish, and then the listener closes. Not
@@ -1022,6 +1046,7 @@ let private runListenerWith
                       maxBodyBytes
                       requestTimeoutMs
                       middleware
+                      hostRewritten
                       ctx
                 with _ ->
                   ()
@@ -1268,7 +1293,7 @@ let fns () : List<BuiltInFn> =
   [ { name = fn "httpServerServe" 0
       typeParams = []
       parameters =
-        [ Param.make "address" TString "IPv4 bind address, or localhost"
+        [ Param.make "address" TString "IPv4 or IPv6 bind address, or localhost"
           Param.make "port" TInt64 "TCP port to listen on"
           Param.makeWithArgs
             "handler"
@@ -1315,7 +1340,7 @@ let fns () : List<BuiltInFn> =
     { name = fn "httpServerServeLive" 0
       typeParams = []
       parameters =
-        [ Param.make "address" TString "IPv4 bind address, or localhost"
+        [ Param.make "address" TString "IPv4 or IPv6 bind address, or localhost"
           Param.make "port" TInt64 "TCP port to listen on"
           Param.make "init" (TVariable "s") "The routing state to start from"
           Param.makeWithArgs
