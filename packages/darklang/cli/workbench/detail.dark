@@ -140,11 +140,11 @@ let renderTreeList(
 /// is a caveat, so it stays dim.
 let effectsText(effects: String): String =
   let paint(part: String): String =
-    if part == "effect-free" then
+    if part == "none" || part == "no effects" then
       Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.green, part)
     else if part == "native" || part == "process" then
       Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.orange, part)
-    else if Stdlib.String.contains(part, "callbacks") then
+    else if Stdlib.String.startsWith(part, "depends on") then
       Stdlib.Cli.UI.Colors.dimText(part)
     else
       Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.cyan, part)

@@ -64,9 +64,14 @@ let saveSummary(previous: Option<String>, hash: String): String =
   let shown =
     match now, complete with
     | [], true -> "none"
-    | [], false -> "not fully known"
     | _, true -> Stdlib.String.join(described, ", ")
-    | _, false -> Stdlib.String.join(described, ", ") + ", possibly more"
+    | _, false ->
+      match Permissions.Command.callbackParams(hash), now with
+      | [], [] -> "not fully known"
+      | [], _ -> Stdlib.String.join(described, ", ") + ", possibly more"
+      | params, _ ->
+        Stdlib.List.append(described, "depends on " + Stdlib.String.join(params, ", "))
+        |> Stdlib.String.join(", ")
 
   let change =
     match previous with
@@ -107,17 +112,20 @@ let execute(state: AppState, args: List<String>): AppState =
       failed(state)
     | Some(hash) ->
       let (complete, reasons) = Effects.reasons(hash)
-      if Stdlib.List.isEmpty(reasons) then
-        Stdlib.printLine(if complete then "effect-free" else "no known effects")
+      let callbacks = if complete then [] else Permissions.Command.callbackParams(hash)
+      if Stdlib.List.isEmpty(reasons) && Stdlib.List.isEmpty(callbacks) then
+        Stdlib.printLine(if complete then "no effects" else "no known effects")
       else
         Stdlib.List.iter(reasons, fun((effect, path)) ->
           Stdlib.printLine(LanguageTools.Permissions.effectName(effect))
           Stdlib.printLine("  via " + Stdlib.String.join(path, " -> ")))
 
-      if complete then
-        ()
-      else
-        printWarning("some calls could not be resolved, so more effects may occur.")
+      match complete, callbacks with
+      | true, _ -> ()
+      | false, [] -> printWarning("some calls could not be resolved, so more effects may occur.")
+      | false, params ->
+        Stdlib.printLine(
+          $"depends on {Stdlib.String.join(params, ", ")}: whatever the function passed in does")
 
       state
   | _ ->

@@ -257,13 +257,19 @@ val streamRows: List<(List<String> * UInt8 * Stream * Stream)> =
     (
       [ "effects", "Darklang.Stdlib.Int64.checkedDivide" ],
       0,
-      Stream.Says("effect-free"),
+      Stream.Says("no effects"),
       Stream.Silent)
 
     (
       [ "effects", "Darklang.Stdlib.DateTime.weekday" ],
       0,
-      Stream.Says("effect-free"),
+      Stream.Says("no effects"),
+      Stream.Silent)
+
+    (
+      [ "effects", "Darklang.Stdlib.List.map" ],
+      0,
+      Stream.Says("depends on fn: whatever the function passed in does"),
       Stream.Silent)
 
     ([ "hash", "Tests.Rows.f" ], 0, Stream.Says("fn "), Stream.Silent)
