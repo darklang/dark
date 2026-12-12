@@ -125,9 +125,7 @@ let int(text: String): Int64 =
 
 
 let bits(text: String): Float64 =
-  FloatBits.fromBits(
-    FloatBits.float64(),
-    Stdlib.UInt64.parse(text) |> Stdlib.Result.withDefault(0u64))
+  FloatBits.fromBits(FloatBits.float64(), Stdlib.UInt64.parse(text) |> Stdlib.Result.withDefault(0))
 
 
 let pull(tokens: List<String>): Step =

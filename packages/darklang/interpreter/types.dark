@@ -106,16 +106,15 @@ let valueType(ctx: Ctx, v: Dval): LanguageTools.RuntimeTypes.ValueType =
         valueType(ctx, a),
         valueType(ctx, b),
         Stdlib.List.map(rest, fun x -> valueType(ctx, x))))
-  | DRecord(t, fields) ->
-    customType(ctx, t, fun name -> Stdlib.Dict.get(fields, name), "")
+  | DRecord(t, fields) -> customType(ctx, t, (fun name -> Stdlib.Dict.get(fields, name)), "")
   | DEnum(t, caseName, fields) ->
     customType(
       ctx,
       t,
-      fun name ->
-        Stdlib.Int64.parse(name)
-        |> Stdlib.Result.toOption
-        |> Stdlib.Option.andThen(fun i -> Stdlib.List.getAt(fields, i)),
+      (fun name ->
+         Stdlib.Int64.parse(name)
+         |> Stdlib.Result.toOption
+         |> Stdlib.Option.andThen(fun i -> Stdlib.List.getAt(fields, i))),
       caseName)
   | _ -> Convert.valueType(v)
 
@@ -157,7 +156,8 @@ let customType(
       // each field typed by the param fills in what the ones before it left unknown
       Stdlib.List.map(decl.declaration.typeParams, fun p ->
         typed
-        |> Stdlib.List.filter(fun((_, ft)) -> ft == LanguageTools.ProgramTypes.TypeReference.TVariable(p))
+        |> Stdlib.List.filter(fun((_, ft)) ->
+          ft == LanguageTools.ProgramTypes.TypeReference.TVariable(p))
         |> Stdlib.List.fold(LanguageTools.RuntimeTypes.ValueType.Unknown, fun(acc, (name, _)) ->
           match field(name) with
           | Some(x) -> filledIn(acc, valueType(ctx, x))
@@ -168,9 +168,13 @@ let customType(
 
 
 /// <param t> with every alias in it followed, as F# names a type in an error.
-let unaliased(ctx: Ctx, t: LanguageTools.ProgramTypes.TypeReference)
+let unaliased(
+  ctx: Ctx,
+  t: LanguageTools.ProgramTypes.TypeReference)
   : LanguageTools.ProgramTypes.TypeReference =
-  let all(ts: List<LanguageTools.ProgramTypes.TypeReference>): List<LanguageTools.ProgramTypes.TypeReference> =
+  let all(
+    ts: List<LanguageTools.ProgramTypes.TypeReference>)
+    : List<LanguageTools.ProgramTypes.TypeReference> =
     Stdlib.List.map(ts, fun x -> unaliased(ctx, x))
 
   match t with
@@ -255,7 +259,10 @@ let checkedHash(
   : Option<String> =
   match t with
   | TCustomType(_, args) ->
-    if Stdlib.List.all(args, fun a -> isVariable(a)) then namedHash(types, t) else None
+    if Stdlib.List.all(args, fun a -> isVariable(a)) then
+      namedHash(types, t)
+    else
+      None
   | _ -> None
 
 

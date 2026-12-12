@@ -56,7 +56,10 @@ let pick(locations: List<Location>): Option<Location> =
   | [first, ...rest] ->
     Some(
       Stdlib.List.fold(rest, first, fun(best, l) ->
-        if Stdlib.List.length(l.modules) < Stdlib.List.length(best.modules) then l else best))
+        if Stdlib.List.length(l.modules) < Stdlib.List.length(best.modules) then
+          l
+        else
+          best))
 
 
 /// <fn PrettyPrinter.RuntimeTypes.packageName>
@@ -76,10 +79,9 @@ let resolve(names: Names, kind: String, h: RTHash): String =
 /// The name ending in what was written, when the hash has several.
 let resolveWritten(names: Names, h: RTHash, written: List<String>): String =
   let all = locs(names, "type", h)
-  let matching =
-    Stdlib.List.filter(all, fun l ->
-      let full = [ l.owner, ...l.modules, l.name ]
-      Stdlib.List.drop(full, Stdlib.List.length(full) - Stdlib.List.length(written)) == written)
+  let matching = Stdlib.List.filter(all, fun l ->
+    let full = [ l.owner, ...l.modules, l.name ]
+    Stdlib.List.drop(full, Stdlib.List.length(full) - Stdlib.List.length(written)) == written)
 
   match pick(if Stdlib.List.isEmpty(matching) then all else matching) with
   | Some(l) -> packageName(l)
@@ -125,7 +127,9 @@ let fnName(names: Names, t: LanguageTools.RuntimeTypes.FQFnName.FQFnName): Strin
 
 // -- types
 
-let commaJoined(parts: List<String>): String = Stdlib.String.join(parts, ", ")
+let commaJoined(parts: List<String>): String =
+  Stdlib.String.join(parts, ", ")
+
 
 let angled(parts: List<String>): String =
   match parts with
@@ -133,14 +137,13 @@ let angled(parts: List<String>): String =
   | parts -> "<" + commaJoined(parts) + ">"
 
 
-let tupled(parts: List<String>): String = "(" + Stdlib.String.join(parts, " * ") + ")"
+let tupled(parts: List<String>): String =
+  "(" + Stdlib.String.join(parts, " * ") + ")"
 
 
 /// `A -> R`, `(A, B) -> R`; a function on either side keeps its parentheses.
 let fnType(args: List<String>, ret: String): String =
-  let grouped(t: String): String =
-    if Stdlib.String.contains(t, " -> ") then "(" + t + ")" else t
-
+  let grouped(t: String): String = if Stdlib.String.contains(t, " -> ") then "(" + t + ")" else t
   match args with
   | [only] -> grouped(only) + " -> " + grouped(ret)
   | args -> "(" + commaJoined(args) + ") -> " + grouped(ret)
@@ -304,7 +307,7 @@ let caseStandsAlone(names: Names, t: RTTypeName): Bool =
   | Package(h) ->
     match locs(names, "type", h) with
     | [] -> false
-    | [ l ] -> isOptionOrResult(l)
+    | [l] -> isOptionOrResult(l)
     | _ -> true
 
 
@@ -334,11 +337,14 @@ let inOrder(pairs: List<(String * RTDval)>, order: List<String>): List<(String *
   let ordered =
     Stdlib.List.filterMap(order, fun n -> Stdlib.List.findFirst(pairs, fun((k, _)) -> k == n))
 
-  let extra = Stdlib.List.filter(pairs, fun((k, _)) -> Stdlib.Bool.not(Stdlib.List.contains(order, k)))
+  let extra =
+    Stdlib.List.filter(pairs, fun((k, _)) -> Stdlib.Bool.not(Stdlib.List.contains(order, k)))
+
   Stdlib.List.concat(ordered, extra)
 
 
-let txt(s: String): Stdlib.Pretty.Doc = Stdlib.Pretty.text(s)
+let txt(s: String): Stdlib.Pretty.Doc =
+  Stdlib.Pretty.text(s)
 
 
 /// `[a, b]` on one line when it fits, one per line when not; `{ a, b }` with <param opener>
@@ -408,7 +414,10 @@ let toDoc(names: Names, dv: RTDval): Stdlib.Pretty.Doc =
     | None -> txt($"<Bytes: {size}>")
   | DEnum(_, t, args, caseName, fields) ->
     let prefix =
-      if caseStandsAlone(names, t) then "" else valueTypeLabel(names, t) + typeArgs(args) + "."
+      if caseStandsAlone(names, t) then
+        ""
+      else
+        valueTypeLabel(names, t) + typeArgs(args) + "."
 
     match fields with
     | [] -> txt(prefix + caseName)
@@ -431,7 +440,8 @@ let toDoc(names: Names, dv: RTDval): Stdlib.Pretty.Doc =
   | _ -> txt("_")
 
 
-let full(names: Names, dv: RTDval): String = Stdlib.Pretty.render(80, toDoc(names, dv))
+let full(names: Names, dv: RTDval): String =
+  Stdlib.Pretty.render(80, toDoc(names, dv))
 
 
 /// The escaped form of the longest prefix of <param chars> that fits in <param room> columns.
@@ -471,13 +481,17 @@ let inline(names: Names, dv: RTDval): String =
 
 // -- errors
 
-let withArticle(word: String): String = Stdlib.English.articleFor(word) + " " + word
+let withArticle(word: String): String =
+  Stdlib.English.articleFor(word) + " " + word
+
 
 let count(n: Int64, singular: String, plural: String): String =
   $"{n} " + (if n == 1 then singular else plural)
 
 
-let ordinal(n: Int64): String = Stdlib.English.toOrdinal(n)
+let ordinal(n: Int64): String =
+  Stdlib.English.toOrdinal(n)
+
 
 let displayHint(vt: RTValueType): String =
   match vt with
@@ -498,7 +512,8 @@ let displayHint(vt: RTValueType): String =
   | Known(KTBool)
   | Known(KTChar)
   | Known(KTDateTime)
-  | Known(KTUuid) -> ". Try wrapping it with `Stdlib.display`."
+  | Known(KTUuid) ->
+    ". Try wrapping it with `Stdlib.display`."
   | _ -> ""
 
 
@@ -537,7 +552,8 @@ let joinWithStringHint(names: Names, left: RTValueType, right: RTValueType): Str
   match other with
   | Some(t) ->
     if displayHint(t) != "" then
-      ". To join them, make the " + valueType(names, t)
+      ". To join them, make the "
+      + valueType(names, t)
       + " a String with `Stdlib.display`, or interpolate it: `$\"total: {n}\"`."
     else
       ""
@@ -599,22 +615,24 @@ let describe(names: Names, e: RuntimeError): String =
   let value(v: RTDval): String = full(names, v)
   let typeArgCount(n: Int64): String = count(n, "type argument", "type arguments")
   let argCount(n: Int64): String = count(n, "argument", "arguments")
-
   match e with
   | Bool(AndOnlySupportsBooleans(left, right)) -> boolOperand(names, "&&", left, right)
   | Bool(OrOnlySupportsBooleans(left, right)) -> boolOperand(names, "||", left, right)
   | Bool(ConditionRequiresBool(t, v)) ->
     "A condition must be a Bool, but got " + withArticle(vt(t)) + $" ({value(v)})"
-  | DecimalOutOfRange -> "Decimal result is out of range (larger than 79228162514264337593543950335)"
+  | DecimalOutOfRange ->
+    "Decimal result is out of range (larger than 79228162514264337593543950335)"
   | BigInt(DivideByZeroError) -> "Cannot divide by 0"
   | BigInt(OutOfRange(kind, v)) -> outOfRangeReason(kind) + ": " + value(v)
   | BigInt(NegativeExponent) -> "Cannot raise integer to a negative exponent"
   | BigInt(ZeroModulus) -> "Cannot take the remainder of a division by 0"
   | String(NonStringInInterpolation(t, v)) ->
-    "Expected String in string interpolation, got " + withArticle(vt(t))
+    "Expected String in string interpolation, got "
+    + withArticle(vt(t))
     + $" ({inline(names, v)}) instead{displayHint(t)}"
   | List(TriedToAddMismatchedData(index, expected, actual, v)) ->
-    "Cannot add " + withArticle(vt(actual))
+    "Cannot add "
+    + withArticle(vt(actual))
     + $" ({value(v)}) to a list of {vt(expected)}. Failed at index {Stdlib.Int64.fromInt32(index)}."
   | List(CannotSort(v)) ->
     $"Cannot sort {value(v)}. Bytes, functions and streams have no order; use List.sortBy with a key that has one."
@@ -622,8 +640,7 @@ let describe(names: Names, e: RuntimeError): String =
     $"Cannot use {value(key)} as a dict key. Functions, streams, and values containing them cannot be keys."
   | Dict(NaNKey(key)) ->
     $"Cannot use {value(key)} as a dict key. NaN is not equal to itself, so a key holding it could never be found."
-  | Let(PatternDoesNotMatch(v, pat)) ->
-    $"{value(v)} does not match the pattern {letPattern(pat)}"
+  | Let(PatternDoesNotMatch(v, pat)) -> $"{value(v)} does not match the pattern {letPattern(pat)}"
   | VariableNotFound(name) -> $"There is no variable named `{name}`"
   | EqualityCheckOnIncompatibleTypes(left, right) ->
     $"Cannot perform equality check on {vt(left)} and {vt(right)}" + mixedNumbersHint(left, right)
@@ -635,7 +652,8 @@ let describe(names: Names, e: RuntimeError): String =
   | TypeNotFound(name) -> $"Type {typeName(names, name)} couldn't be found"
   | ValueNotFound(name) -> $"Value {valueName(names, name)} couldn't be found"
   | FnNotFound(name) -> $"Function {fnName(names, name)} couldn't be found"
-  | Record(CreationTypeNotRecord(name)) -> $"Expected a record, but {typeName(names, name)} is not one"
+  | Record(CreationTypeNotRecord(name)) ->
+    $"Expected a record, but {typeName(names, name)} is not one"
   | Record(CreationMissingField(f)) -> $"Missing field `{f}`"
   | Record(CreationDuplicateField(f)) -> $"Duplicate field `{f}`"
   | Record(CreationFieldNotExpected(f)) -> $"No field named `{f}`"
@@ -654,9 +672,11 @@ let describe(names: Names, e: RuntimeError): String =
   | Unwrap(GotNone) ->
     "Cannot unwrap None. Handle it with `match`, or give a default with `Stdlib.Option.withDefault`"
   | Unwrap(GotError(v)) ->
-    "Cannot unwrap Error: " + value(v)
+    "Cannot unwrap Error: "
+    + value(v)
     + ". Handle it with `match`, or give a default with `Stdlib.Result.withDefault`"
-  | Unwrap(NonOptionOrResult(v)) -> "Only an Option or a Result can be unwrapped, but got " + value(v)
+  | Unwrap(NonOptionOrResult(v)) ->
+    "Only an Option or a Result can be unwrapped, but got " + value(v)
   | Unwrap(UnwrapContainerMismatch(v)) ->
     let (got, returns, convert) =
       match v with
@@ -668,7 +688,8 @@ let describe(names: Names, e: RuntimeError): String =
       | _ -> ("a value", "a different container", "a conversion")
 
     $"`?` got {got} ({value(v)}), but the enclosing function or lambda returns {returns}; convert it first with {convert}"
-  | Apply(ExpectedApplicableButNot(t, _)) -> "Cannot call " + withArticle(vt(t)) + " value as a function."
+  | Apply(ExpectedApplicableButNot(t, _)) ->
+    "Cannot call " + withArticle(vt(t)) + " value as a function."
   | Apply(TooManyArgsForFn(fn, expected, actual)) ->
     $"{fnName(names, fn)} expects {argCount(expected)}, but got {argCount(actual)}"
   | Apply(TooFewArgsForFn(fn, expected, actual)) ->
@@ -720,7 +741,8 @@ let describe(names: Names, e: RuntimeError): String =
     + joinWithStringHint(names, left, right)
     + mixedNumbersHint(left, right)
   | Dict(TriedToAddMismatchedData(key, expected, actual, v)) ->
-    "Cannot add " + withArticle(vt(actual))
+    "Cannot add "
+    + withArticle(vt(actual))
     + $" ({value(v)}) to a dict of {vt(expected)}. Failed at key {value(key)}."
   | Dict(MismatchedKeyType(expected, actual, key)) ->
     $"This dict uses keys of type {vt(expected)}, but {value(key)} has type {vt(actual)}."
@@ -735,6 +757,9 @@ let describe(names: Names, e: RuntimeError): String =
   | Record(UpdateFieldOfWrongType(f, decl, expected, actual, v)) ->
     fieldTypeMismatch(names, "updated record", f, decl, expected, actual, v)
   | Unwrap(UnwrapOperandNotContainer(v)) ->
-    "`?` needs an Option or Result, but got " + inline(names, v) + " ("
-    + withArticle(valueTypeName(names, v)) + ")"
+    "`?` needs an Option or Result, but got "
+    + inline(names, v)
+    + " ("
+    + withArticle(valueTypeName(names, v))
+    + ")"
   | _ -> "runtime error (no offline text for this kind)"

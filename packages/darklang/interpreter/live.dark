@@ -23,8 +23,8 @@ let locationOf(v: Dval): Option<LanguageTools.ProgramTypes.PackageLocation> =
   match v with
   | DRecord(_, fields) ->
     let field = fun name -> Stdlib.Dict.get(fields, name)
-    match (field("owner"), field("modules"), field("name")) with
-    | (Some(DString(owner)), Some(DList(modules)), Some(DString(name))) ->
+    match field("owner"), field("modules"), field("name") with
+    | Some(DString(owner)), Some(DList(modules)), Some(DString(name)) ->
       Builtins.strings(modules)
       |> Stdlib.Option.map(fun ms ->
         LanguageTools.ProgramTypes.PackageLocation { owner = owner, modules = ms, name = name })
@@ -52,8 +52,8 @@ let optionOf(v: Dval, inner: Dval -> Option<'a>): Option<Option<'a>> =
 let noGrants(v: Dval): Option<LanguageTools.Permissions.Policy> =
   match v with
   | DRecord(_, fields) ->
-    match (Stdlib.Dict.get(fields, "allow"), Stdlib.Dict.get(fields, "deny")) with
-    | (Some(DList([])), Some(DList([]))) ->
+    match Stdlib.Dict.get(fields, "allow"), Stdlib.Dict.get(fields, "deny") with
+    | Some(DList([])), Some(DList([])) ->
       Some(LanguageTools.Permissions.Policy { allow = [], deny = [] })
     | _ -> None
   | _ -> None
@@ -77,21 +77,20 @@ let get(kind: LanguageTools.ProgramTypes.ItemKind, hash: LanguageTools.ProgramTy
 
 /// The call of <param name> on <param args>, made here.
 let answer(name: String, args: List<Dval>): Option<Dval> =
-  match (name, args) with
-  | ("pmFind", [DUuid(branch), kind, location]) ->
-    match (kindOf(kind), locationOf(location)) with
-    | (Some(k), Some(l)) -> Some(value(LanguageTools.PackageManager.findItem(branch, k, l)))
+  match name, args with
+  | "pmFind", [DUuid(branch), kind, location] ->
+    match kindOf(kind), locationOf(location) with
+    | Some(k), Some(l) -> Some(value(LanguageTools.PackageManager.findItem(branch, k, l)))
     | _ -> None
-  | ("pmLocations", [DUuid(branch), kind, hash]) ->
-    match (kindOf(kind), hashOf(hash)) with
-    | (Some(k), Some(h)) -> Some(value(LanguageTools.PackageManager.itemLocations(branch, k, h)))
+  | "pmLocations", [DUuid(branch), kind, hash] ->
+    match kindOf(kind), hashOf(hash) with
+    | Some(k), Some(h) -> Some(value(LanguageTools.PackageManager.itemLocations(branch, k, h)))
     | _ -> None
-  | ("pmGet", [kind, hash]) ->
-    match (kindOf(kind), hashOf(hash)) with
-    | (Some(k), Some(h)) -> Some(get(k, h))
+  | "pmGet", [kind, hash] ->
+    match kindOf(kind), hashOf(hash) with
+    | Some(k), Some(h) -> Some(get(k, h))
     | _ -> None
-  | ("cliEvaluateExpression",
-     [ account, DUuid(branch), DString(expr), DBool(harmful), grants, trace, notice ]) ->
+  | "cliEvaluateExpression", [account, DUuid(branch), DString(expr), DBool(harmful), grants, trace, notice] ->
     let uuid = fun x ->
       match x with
       | DUuid(u) -> Some(u)
@@ -102,15 +101,16 @@ let answer(name: String, args: List<Dval>): Option<Dval> =
       | DString(t) -> Some(t)
       | _ -> None
 
-    match (optionOf(account, uuid), noGrants(grants), optionOf(trace, uuid), optionOf(notice, text)) with
-    | (Some(a), Some(g), Some(t), Some(n)) ->
+    match optionOf(account, uuid), noGrants(grants), optionOf(trace, uuid), optionOf(
+            notice,
+            text) with
+    | Some(a), Some(g), Some(t), Some(n) ->
       Some(value(Builtin.cliEvaluateExpression(a, branch, expr, harmful, g, t, n)))
     | _ -> None
-  | ("value:parserKeywords", []) -> Some(value(LanguageTools.Parser.keywords))
-  | ("cliTerminalSize", [DUnit]) -> Some(value(Builtin.cliTerminalSize()))
-  | ("parse", [kind, DString(code)]) ->
-    fileKindOf(kind)
-    |> Stdlib.Option.map(fun k -> value(LanguageTools.Parser.Parse.parse(k, code)))
+  | "value:parserKeywords", [] -> Some(value(LanguageTools.Parser.keywords))
+  | "cliTerminalSize", [DUnit] -> Some(value(Builtin.cliTerminalSize()))
+  | "parse", [kind, DString(code)] ->
+    fileKindOf(kind) |> Stdlib.Option.map(fun k -> value(LanguageTools.Parser.Parse.parse(k, code)))
   | _ -> stored(name, args)
 
 
@@ -122,76 +122,75 @@ let json(v: Dval): Option<'a> =
 
 
 let json2(a: Dval, b: Dval, f: ('a, 'b) -> Dval): Option<Dval> =
-  match (json<'a>(a), json<'b>(b)) with
-  | (Some(x), Some(y)) -> Some(f(x, y))
+  match json<'a>(a), json<'b>(b) with
+  | Some(x), Some(y) -> Some(f(x, y))
   | _ -> None
 
 
 /// A <fn Host.stored> builtin, called here.
 let stored(name: String, args: List<Dval>): Option<Dval> =
-  match (name, args) with
-  | ("localDbPath", [_]) -> Some(value(Builtin.localDbPath()))
-  | ("getBuildHash", [_]) -> Some(value(Builtin.getBuildHash()))
-  | ("getAllBuiltinFns", [_]) -> Some(value(Builtin.getAllBuiltinFns()))
-  | ("getBuiltinFn", [a, b]) ->
+  match name, args with
+  | "localDbPath", [_] -> Some(value(Builtin.localDbPath()))
+  | "getBuildHash", [_] -> Some(value(Builtin.getBuildHash()))
+  | "getAllBuiltinFns", [_] -> Some(value(Builtin.getAllBuiltinFns()))
+  | "getBuiltinFn", [a, b] ->
     json2<String, Int32>(a, b, fun(n, v) -> value(Builtin.getBuiltinFn(n, v)))
-  | ("formatterComments", [a]) ->
+  | "formatterComments", [a] ->
     json<String>(a) |> Stdlib.Option.map(fun s -> value(Builtin.formatterComments(s)))
-  | ("formatterParse", [a]) ->
+  | "formatterParse", [a] ->
     json<String>(a) |> Stdlib.Option.map(fun s -> value(Builtin.formatterParse(s)))
-  | ("pmStabilizeHashes", [a]) ->
+  | "pmStabilizeHashes", [a] ->
     json<List<LanguageTools.ProgramTypes.PackageOp>>(a)
     |> Stdlib.Option.map(fun ops -> value(Builtin.pmStabilizeHashes(ops)))
-  | ("pmOperatorTrait", [a]) ->
+  | "pmOperatorTrait", [a] ->
     json<LanguageTools.ProgramTypes.Operator>(a)
     |> Stdlib.Option.map(fun op -> value(Builtin.pmOperatorTrait(op)))
-  | ("pmImplCandidates", [a, b]) ->
+  | "pmImplCandidates", [a, b] ->
     json2<Uuid, LanguageTools.ProgramTypes.Hash>(a, b, fun(branch, h) ->
       value(Builtin.pmImplCandidates(branch, h)))
-  | ("pmGetFnSignature", [a]) ->
+  | "pmGetFnSignature", [a] ->
     json<LanguageTools.ProgramTypes.Hash>(a)
     |> Stdlib.Option.map(fun h -> value(Builtin.pmGetFnSignature(h)))
-  | ("pmSearch", [a, b]) ->
+  | "pmSearch", [a, b] ->
     json2<Uuid, LanguageTools.ProgramTypes.Search.SearchQuery>(a, b, fun(branch, q) ->
       value(Builtin.pmSearch(branch, q)))
-  | ("pmSearchNamesAndHashes", [a, b]) ->
+  | "pmSearchNamesAndHashes", [a, b] ->
     json2<Uuid, LanguageTools.ProgramTypes.Search.SearchQuery>(a, b, fun(branch, q) ->
       value(Builtin.pmSearchNamesAndHashes(branch, q)))
-  | ("pmDependents", [a, b]) ->
-    json2<Uuid, List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.ItemKind)>>(
-      a,
-      b,
-      fun(branch, targets) -> value(Builtin.pmDependents(branch, targets)))
-  | ("pmFindValuesByValueType", [a]) ->
+  | "pmDependents", [a, b] ->
+    json2<
+      Uuid,
+      List<
+        (LanguageTools.ProgramTypes.PackageLocation *
+         LanguageTools.ProgramTypes.ItemKind)>>(a, b, fun(branch, targets) ->
+      value(Builtin.pmDependents(branch, targets)))
+  | "pmFindValuesByValueType", [a] ->
     json<LanguageTools.RuntimeTypes.ValueType>(a)
     |> Stdlib.Option.map(fun t -> value(Builtin.pmFindValuesByValueType(t)))
-  | ("pmBindingsNamed", [a, b]) ->
+  | "pmBindingsNamed", [a, b] ->
     json2<Uuid, List<String>>(a, b, fun(branch, names) ->
       value(Builtin.pmBindingsNamed(branch, names)))
-  | ("pmResolveTraitCalls", [a]) ->
+  | "pmResolveTraitCalls", [a] ->
     json<List<LanguageTools.ProgramTypes.PackageOp>>(a)
     |> Stdlib.Option.map(fun ops -> value(Builtin.pmResolveTraitCalls(ops)))
-  | ("pmFnEffectReasons", [a, b]) ->
+  | "pmFnEffectReasons", [a, b] ->
     json2<String, List<String>>(a, b, fun(hash, stopAt) ->
       value(Builtin.pmFnEffectReasons(hash, stopAt)))
-  | ("scmHealth", [_]) -> Some(value(Builtin.scmHealth()))
-  | ("compiledBuildRecord", [a, b]) ->
-    json2<String, String>(a, b, fun(name, about) ->
-      value(Builtin.compiledBuildRecord(name, about)))
-  | ("scmLwwBeats", [a, b, c, d]) ->
-    match (json<String>(a), json<String>(b), json<String>(c), json<String>(d)) with
-    | (Some(w), Some(x), Some(y), Some(z)) -> Some(value(Builtin.scmLwwBeats(w, x, y, z)))
+  | "scmHealth", [_] -> Some(value(Builtin.scmHealth()))
+  | "compiledBuildRecord", [a, b] ->
+    json2<String, String>(a, b, fun(name, about) -> value(Builtin.compiledBuildRecord(name, about)))
+  | "scmLwwBeats", [a, b, c, d] ->
+    match json<String>(a), json<String>(b), json<String>(c), json<String>(d) with
+    | Some(w), Some(x), Some(y), Some(z) -> Some(value(Builtin.scmLwwBeats(w, x, y, z)))
     | _ -> None
-  | ("scmDetect", [a]) ->
-    json<SCM.Actions.DetectRequest>(a)
-    |> Stdlib.Option.map(fun r -> value(Builtin.scmDetect(r)))
-  | ("scmBindings", [a]) ->
-    json<SCM.Bindings.BindingFilter>(a)
-    |> Stdlib.Option.map(fun f -> value(Builtin.scmBindings(f)))
-  | ("scmBranch", [a]) ->
+  | "scmDetect", [a] ->
+    json<SCM.Actions.DetectRequest>(a) |> Stdlib.Option.map(fun r -> value(Builtin.scmDetect(r)))
+  | "scmBindings", [a] ->
+    json<SCM.Bindings.BindingFilter>(a) |> Stdlib.Option.map(fun f -> value(Builtin.scmBindings(f)))
+  | "scmBranch", [a] ->
     json<SCM.Actions.BranchAction>(a)
     |> Stdlib.Option.map(fun action -> value(Builtin.scmBranch(action)))
-  | ("scmAddOps", [a, b]) ->
+  | "scmAddOps", [a, b] ->
     json2<Uuid, List<LanguageTools.ProgramTypes.PackageOp>>(a, b, fun(branch, ops) ->
       value(Builtin.scmAddOps(branch, ops)))
   | _ -> None

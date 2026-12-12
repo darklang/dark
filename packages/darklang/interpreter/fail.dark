@@ -195,7 +195,7 @@ let badLiteral(text: String): E =
 let mismatchedData(_expected: String, v: Dval): E =
   LanguageTools.RuntimeTypes.RuntimeError.Error.List(
     LanguageTools.RuntimeTypes.RuntimeError.Lists.Error.TriedToAddMismatchedData(
-      0s32,
+      0,
       LanguageTools.RuntimeTypes.ValueType.Unknown,
       vt(v),
       rt(v)))
@@ -210,7 +210,7 @@ let mismatchedAt(
   : E =
   LanguageTools.RuntimeTypes.RuntimeError.Error.List(
     LanguageTools.RuntimeTypes.RuntimeError.Lists.Error.TriedToAddMismatchedData(
-      Stdlib.Int32.fromInt64(index) |> Stdlib.Option.withDefault(0s32),
+      Stdlib.Int32.fromInt64(index) |> Stdlib.Option.withDefault(0),
       expected,
       actual,
       rt(v)))
@@ -483,16 +483,12 @@ let fnArgCount(fn: String, expected: Int64, actual: Int64): E =
 let builtinArgCount(name: String, expected: Int64, actual: Int64): E =
   argCount(
     LanguageTools.RuntimeTypes.FQFnName.FQFnName.Builtin(
-      LanguageTools.RuntimeTypes.FQFnName.Builtin { name = name, version = 0s32 }),
+      LanguageTools.RuntimeTypes.FQFnName.Builtin { name = name, version = 0 }),
     expected,
     actual)
 
 
-let argCount(
-  fn: LanguageTools.RuntimeTypes.FQFnName.FQFnName,
-  expected: Int64,
-  actual: Int64)
-  : E =
+let argCount(fn: LanguageTools.RuntimeTypes.FQFnName.FQFnName, expected: Int64, actual: Int64): E =
   if actual < expected then
     LanguageTools.RuntimeTypes.RuntimeError.Error.Apply(
       LanguageTools.RuntimeTypes.RuntimeError.Applications.Error.TooFewArgsForFn(

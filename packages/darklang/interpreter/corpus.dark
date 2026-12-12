@@ -10,17 +10,14 @@ let testsIn(modules: List<String>): List<(String * Test)> =
     LanguageTools.ProgramTypes.Search.SearchQuery
       { currentModule = modules
         text = ""
-        searchDepth =
-          LanguageTools.ProgramTypes.Search.SearchDepth.AllDescendants
+        searchDepth = LanguageTools.ProgramTypes.Search.SearchDepth.AllDescendants
         entityTypes = [ LanguageTools.ProgramTypes.Search.EntityType.Test ]
         exactMatch = false }
 
   (LanguageTools.PackageManager.Search.search(Load.branchId, query)).tests
   |> Stdlib.List.map(fun t ->
     let loc = t.location
-    (
-      Stdlib.String.join([ loc.owner, ...loc.modules, loc.name ], "."),
-      t.entity))
+    (Stdlib.String.join([ loc.owner, ...loc.modules, loc.name ], "."), t.entity))
 
 
 /// What the F# test runner says of each test: it passes, or it raises the error it
@@ -81,7 +78,7 @@ type ImplFns =
 
 let implFns(items: Items): ImplFns =
   let add = fun(d, key, node) ->
-    Stdlib.Dict.set(d, key, [ node, ...(Stdlib.Dict.get(d, key) |> Stdlib.Option.withDefault([])) ])
+    Stdlib.Dict.set(d, key, [ node, ...Stdlib.Dict.get(d, key) |> Stdlib.Option.withDefault([]) ])
 
   items.impls
   |> Stdlib.List.fold(ImplFns { byTrait = Dict {}, byMethod = Dict {} }, fun(acc, im) ->
@@ -133,12 +130,16 @@ let reachingHost(items: Items, impls: ImplFns): Dict<String, Bool> =
       Stdlib.Dict.set(
         d,
         callee,
-        [ caller, ...(Stdlib.Dict.get(d, callee) |> Stdlib.Option.withDefault([])) ]))
+        [ caller, ...Stdlib.Dict.get(d, callee) |> Stdlib.Option.withDefault([]) ]))
 
   reach(callers, Stdlib.List.map(hostBuiltins(), fun b -> "builtin " + b), Dict {})
 
 
-let reach(callers: Dict<String, List<String>>, todo: List<String>, seen: Dict<String, Bool>): Dict<String, Bool> =
+let reach(
+  callers: Dict<String, List<String>>,
+  todo: List<String>,
+  seen: Dict<String, Bool>)
+  : Dict<String, Bool> =
   match todo with
   | [] -> seen
   | [node, ...rest] ->
@@ -167,7 +168,8 @@ let answers(items: Items, cases: List<Harness.Case>): List<(String * String)> =
   let asking =
     cases
     |> Stdlib.List.filter(fun c ->
-      calls(impls, Load.refs([], c.body)) |> Stdlib.List.any(fun n -> Stdlib.Dict.containsKey(reaching, n)))
+      calls(impls, Load.refs([], c.body))
+      |> Stdlib.List.any(fun n -> Stdlib.Dict.containsKey(reaching, n)))
 
   let (ctx, known) = prepared(items, Dict {}, 100)
   asking
@@ -176,7 +178,11 @@ let answers(items: Items, cases: List<Harness.Case>): List<(String * String)> =
 
 
 /// <param items> prepared on <param known>, with the answers their values ask for added.
-let prepared(items: Items, known: Dict<String, String>, tries: Int64): (Ctx * Dict<String, String>) =
+let prepared(
+  items: Items,
+  known: Dict<String, String>,
+  tries: Int64)
+  : (Ctx * Dict<String, String>) =
   let ctx =
     Eval.prepareWith(
       items,
@@ -184,7 +190,9 @@ let prepared(items: Items, known: Dict<String, String>, tries: Int64): (Ctx * Di
       Answers.from(Stdlib.Dict.toList(known)))
 
   let lacking =
-    ctx.valueErrors |> Stdlib.Dict.values |> Stdlib.List.filterMap(fun e -> Answers.missed(e))
+    ctx.valueErrors
+    |> Stdlib.Dict.values
+    |> Stdlib.List.filterMap(fun e -> Answers.missed(e))
 
   match lacking with
   | [key, ...] when tries > 0 ->

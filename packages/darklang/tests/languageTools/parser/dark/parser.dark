@@ -54,10 +54,10 @@ module LexerTests =
     kinds("1 2s8 3u 4z 5u128 -6")
     |> Stdlib.Test.equal(
       [ LanguageTools.Parser.Dark.Lexer.TokenKind.TInt64(1)
-        LanguageTools.Parser.Dark.Lexer.TokenKind.TInt8(2s8)
-        LanguageTools.Parser.Dark.Lexer.TokenKind.TUInt64(3u64)
-        LanguageTools.Parser.Dark.Lexer.TokenKind.TBigInt(4z)
-        LanguageTools.Parser.Dark.Lexer.TokenKind.TUInt128(5u128)
+        LanguageTools.Parser.Dark.Lexer.TokenKind.TInt8(2)
+        LanguageTools.Parser.Dark.Lexer.TokenKind.TUInt64(3)
+        LanguageTools.Parser.Dark.Lexer.TokenKind.TBigInt(4)
+        LanguageTools.Parser.Dark.Lexer.TokenKind.TUInt128(5)
         LanguageTools.Parser.Dark.Lexer.TokenKind.TMinus
         LanguageTools.Parser.Dark.Lexer.TokenKind.TInt64(6)
         LanguageTools.Parser.Dark.Lexer.TokenKind.TEOF ])

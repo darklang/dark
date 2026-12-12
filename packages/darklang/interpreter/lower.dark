@@ -685,7 +685,7 @@ let expr(names: Names, scope: Scope, e: PT): Code =
       | _ -> Code.ApplyTyped(expr(names, scope, fnExpr), all(names, scope, args))
   | EFnName(_, name, boundImpls, typeArgs) ->
     match namedRef(names, name, boundImpls), typeArgs with
-    | FnRef(Package(id), bs), [ _, ... ] -> Code.FnRefTyped(id, typeArgs, bs)
+    | FnRef(Package(id), bs), [_, ...] -> Code.FnRefTyped(id, typeArgs, bs)
     | code, _ -> code
   | ERecordUpdate(_, record, updates) ->
     Code.Update(
@@ -739,10 +739,7 @@ let pipePart(
 /// <param body>, the body of a fn with <param params>.
 let fnBody(names: Names, params: List<String>, returns: String, body: PT): Code =
   tails(
-    expr(
-      names,
-      Scope { locals = Dict {}, params = params, returns = returns, later = [] },
-      body))
+    expr(names, Scope { locals = Dict {}, params = params, returns = returns, later = [] }, body))
 
 
 /// <param code> with each self-call in tail position made a <fn Code.TailSelf>. Lambdas keep

@@ -48,7 +48,8 @@ let fromRT(v: RTDval): Dval =
   | DEnum(_, runtimeTypeName, _, caseName, fields) ->
     Dval.DEnum(typeHash(runtimeTypeName), caseName, Stdlib.List.map(fields, fun x -> fromRT(x)))
   | DApplicable(_) ->
-    Dval.DFn(NamedFn { callee = Callee.Builtin("<fn>"), boundImpls = [], argsSoFar = [], typeArgs = [] })
+    Dval.DFn(
+      NamedFn { callee = Callee.Builtin("<fn>"), boundImpls = [], argsSoFar = [], typeArgs = [] })
   | DStreamStub(_) -> Dval.DString("<stream>")
 
 
@@ -116,7 +117,8 @@ let toRT(v: Dval): RTDval =
   | DLambda(_) ->
     LanguageTools.RuntimeTypes.Dval.DApplicable(
       LanguageTools.RuntimeTypes.Applicable.AppLambda(
-        LanguageTools.RuntimeTypes.ApplicableLambda { exprId = 0u, closedRegisters = [], typeSymbolTable = Dict {} }))
+        LanguageTools.RuntimeTypes.ApplicableLambda
+          { exprId = 0, closedRegisters = [], typeSymbolTable = Dict {} }))
   | _ -> LanguageTools.RuntimeTypes.Dval.DString("<fn>")
 
 
@@ -129,7 +131,7 @@ let typeName(hash: String): LanguageTools.RuntimeTypes.FQTypeName.FQTypeName =
 let letPattern(p: LanguageTools.ProgramTypes.LetPattern): LanguageTools.RuntimeTypes.LetPattern =
   match p with
   | LPUnit(_) -> LanguageTools.RuntimeTypes.LetPattern.LPUnit
-  | LPVariable(_, name) -> LanguageTools.RuntimeTypes.LetPattern.LPVariable(0s32, name)
+  | LPVariable(_, name) -> LanguageTools.RuntimeTypes.LetPattern.LPVariable(0, name)
   | LPWildcard(_) -> LanguageTools.RuntimeTypes.LetPattern.LPWildcard
   | LPTuple(_, first, second, rest) ->
     LanguageTools.RuntimeTypes.LetPattern.LPTuple(
@@ -234,7 +236,8 @@ let declaredRef(t: TypeRef): Option<LanguageTools.RuntimeTypes.TypeReference> =
   | TDateTime -> Some(LanguageTools.RuntimeTypes.TypeReference.TDateTime)
   | TUuid -> Some(LanguageTools.RuntimeTypes.TypeReference.TUuid)
   | TVariable(name) -> Some(LanguageTools.RuntimeTypes.TypeReference.TVariable(name))
-  | TList(x) -> declaredRef(x) |> Stdlib.Option.map(fun y -> LanguageTools.RuntimeTypes.TypeReference.TList(y))
+  | TList(x) ->
+    declaredRef(x) |> Stdlib.Option.map(fun y -> LanguageTools.RuntimeTypes.TypeReference.TList(y))
   | TDict(k, x) ->
     match declaredRef(k), declaredRef(x) with
     | Some(a), Some(b) -> Some(LanguageTools.RuntimeTypes.TypeReference.TDict(a, b))
@@ -251,8 +254,7 @@ let declaredRef(t: TypeRef): Option<LanguageTools.RuntimeTypes.TypeReference> =
         Some(
           LanguageTools.RuntimeTypes.TypeReference.TCustomType(
             LanguageTools.RuntimeTypes.NameResolution
-              { originalName = name.originalName
-                resolved = Ok(typeName(Lower.hashOf(h))) },
+              { originalName = name.originalName, resolved = Ok(typeName(Lower.hashOf(h))) },
             ys))
     | _ -> None
   | _ -> None
@@ -317,7 +319,11 @@ let rtCase(ctx: Ctx, typeName: String, caseName: String, fields: List<Dval>): Dv
 
 /// <param hash> as an `FQTypeName.FQTypeName`.
 let reflectedName(ctx: Ctx, hash: String): Dval =
-  rtCase(ctx, "FQTypeName.FQTypeName", "Package", [ rtCase(ctx, "Hash", "Hash", [ Dval.DString(hash) ]) ])
+  rtCase(
+    ctx,
+    "FQTypeName.FQTypeName",
+    "Package",
+    [ rtCase(ctx, "Hash", "Hash", [ Dval.DString(hash) ]) ])
 
 
 /// <fn valueType> of <param v>, as a `ValueType`.
@@ -463,8 +469,8 @@ let unreflected(r: Dval): Option<Dval> =
   match r with
   | DEnum(_, "DUnit", []) -> Some(Dval.DUnit)
   | DEnum(_, "DTuple", [a, b, DList(rest)]) ->
-    match (unreflected(a), unreflected(b), unreflectedAll(rest, [])) with
-    | (Some(x), Some(y), Some(zs)) -> Some(Dval.DTuple(x, y, zs))
+    match unreflected(a), unreflected(b), unreflectedAll(rest, []) with
+    | Some(x), Some(y), Some(zs) -> Some(Dval.DTuple(x, y, zs))
     | _ -> None
   | DEnum(_, "DList", [_, DList(items)]) ->
     unreflectedAll(items, []) |> Stdlib.Option.map(fun xs -> Dval.DList(xs))
@@ -472,8 +478,8 @@ let unreflected(r: Dval): Option<Dval> =
     entries
     |> Stdlib.Dict.values
     |> Stdlib.List.map(fun((k, x)) ->
-      match (unreflected(k), unreflected(x)) with
-      | (Some(key), Some(v)) -> Some((Keys.keyOf(key), (key, v)))
+      match unreflected(k), unreflected(x) with
+      | Some(key), Some(v) -> Some((Keys.keyOf(key), (key, v)))
       | _ -> None)
     |> Stdlib.Option.combine
     |> Stdlib.Option.map(fun pairs -> Dval.DDict(Stdlib.Dict.fromList(pairs)))
@@ -482,17 +488,17 @@ let unreflected(r: Dval): Option<Dval> =
       fields
       |> Stdlib.Dict.values
       |> Stdlib.List.map(fun((k, x)) ->
-        match (k, unreflected(x)) with
-        | (DString(field), Some(v)) -> Some((field, v))
+        match k, unreflected(x) with
+        | DString(field), Some(v) -> Some((field, v))
         | _ -> None)
       |> Stdlib.Option.combine
 
-    match (hashIn(name), values) with
-    | (Some(h), Some(vs)) -> Some(Dval.DRecord(h, Stdlib.Dict.fromList(vs)))
+    match hashIn(name), values with
+    | Some(h), Some(vs) -> Some(Dval.DRecord(h, Stdlib.Dict.fromList(vs)))
     | _ -> None
   | DEnum(_, "DEnum", [_, name, _, DString(caseName), DList(fields)]) ->
-    match (hashIn(name), unreflectedAll(fields, [])) with
-    | (Some(h), Some(vs)) -> Some(Dval.DEnum(h, caseName, vs))
+    match hashIn(name), unreflectedAll(fields, []) with
+    | Some(h), Some(vs) -> Some(Dval.DEnum(h, caseName, vs))
     | _ -> None
   | DEnum(_, "DApplicable", _) -> None
   | DEnum(_, "DStreamStub", _) -> None

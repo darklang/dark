@@ -1515,7 +1515,11 @@ let sameVarBreak(
         match at with
         | Whole -> Some((i, Types.valueType(ctx, e), v))
         | Item ->
-          Some((i, Convert.known(LanguageTools.RuntimeTypes.KnownType.KTList(Types.valueType(ctx, e))), v))
+          Some(
+            (
+              i,
+              Convert.known(LanguageTools.RuntimeTypes.KnownType.KTList(Types.valueType(ctx, e))),
+              v))
         | _ -> Some((i, Convert.declaredType(t), v))
     | Some(x), None -> sameVarBreak(ctx, args, rest, Some(x))
     | None, _ -> sameVarBreak(ctx, args, rest, expected)
@@ -1528,10 +1532,16 @@ let varSample(v: Dval, at: VarAt): Option<Dval> =
   | Item, DList(items) -> Stdlib.List.head(items)
   | Part(k), DTuple(a, b, rest) -> Stdlib.List.getAt([ a, b, ...rest ], k)
   | Field(name), DRecord(_, fields) -> Stdlib.Dict.get(fields, name)
-  | CaseField(name, k), DEnum(_, c, fields) -> if c == name then Stdlib.List.getAt(fields, k) else None
-  | Key, DDict(entries) -> Stdlib.Dict.values(entries) |> Stdlib.List.head |> Stdlib.Option.map(fun((k, _)) -> k)
+  | CaseField(name, k), DEnum(_, c, fields) ->
+    if c == name then Stdlib.List.getAt(fields, k) else None
+  | Key, DDict(entries) ->
+    Stdlib.Dict.values(entries)
+    |> Stdlib.List.head
+    |> Stdlib.Option.map(fun((k, _)) -> k)
   | Value, DDict(entries) ->
-    Stdlib.Dict.values(entries) |> Stdlib.List.head |> Stdlib.Option.map(fun((_, v)) -> v)
+    Stdlib.Dict.values(entries)
+    |> Stdlib.List.head
+    |> Stdlib.Option.map(fun((_, v)) -> v)
   | _ -> None
 
 
@@ -1570,7 +1580,6 @@ let varsAt(
         match Stdlib.Dict.get(types, Lower.hashOf(h)) with
         | Some(decl) ->
           let params = Stdlib.List.zipShortest(decl.declaration.typeParams, typeArgs)
-
           match decl.declaration.definition with
           | Record(fields) ->
             fields
@@ -1581,7 +1590,8 @@ let varsAt(
             |> Stdlib.List.map(fun c ->
               c.fields
               |> Stdlib.List.indexedMap(fun(k, f) ->
-                argVar(params, f.typ) |> Stdlib.Option.map(fun v -> (v, VarAt.CaseField(c.name, k))))
+                argVar(params, f.typ)
+                |> Stdlib.Option.map(fun v -> (v, VarAt.CaseField(c.name, k))))
               |> Stdlib.List.filterMap(fun x -> x))
             |> Stdlib.List.flatten
           | Alias(_) -> []
@@ -1707,7 +1717,12 @@ let argMismatch(
   let (name, declared) =
     match Stdlib.List.getAt(entry.params, i) with
     | Some((n, pt)) ->
-      (n, if Types.hasVariable(pt) then None else Convert.declaredRef(Types.unaliased(ctx, pt)))
+      (
+        n,
+        if Types.hasVariable(pt) then
+          None
+        else
+          Convert.declaredRef(Types.unaliased(ctx, pt)))
     | None -> ("", None)
 
   stop(Fail.argNotA(entry.hash, i, name, declared, t, Types.valueType(ctx, v), v))
@@ -1893,12 +1908,15 @@ let receiverCall(ctx: Ctx, v: Dval, method_: String, otherwise: RuntimeError): D
     // a method with more params is applied to the receiver alone
     | Some(entry) when entry.arity > 1 ->
       Dval.DFn(
-        NamedFn
-          { callee = Callee.Package(id), boundImpls = [], argsSoFar = [ v ], typeArgs = [] })
+        NamedFn { callee = Callee.Package(id), boundImpls = [], argsSoFar = [ v ], typeArgs = [] })
     | _ -> callFnArgs(ctx, id, [], Args.A1(v))
   | [] -> stop(otherwise)
   | _ ->
-    let traits = found |> Stdlib.List.map(fun((t, _)) -> t) |> Stdlib.List.unique()
+    let traits =
+      found
+      |> Stdlib.List.map(fun((t, _)) -> t)
+      |> Stdlib.List.unique
+
     if Stdlib.List.length(traits) > 1 then
       stop(Fail.methodAmbiguous(method_, v, traits))
     else
@@ -2119,6 +2137,7 @@ let prepareWith(
   let fnList = Stdlib.List.indexedMap(items.fns, fun(i, f) -> (i, f))
   let typeDecls =
     Stdlib.List.fold(items.types, Dict {}, fun(d, t) -> Stdlib.Dict.set(d, hashOf(t.hash), t))
+
   let fnIds = Stdlib.Dict.fromList(Stdlib.List.map(fnList, fun((i, f)) -> (hashOf(f.hash), i)))
   let forwards =
     fnList

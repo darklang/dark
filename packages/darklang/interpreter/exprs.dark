@@ -4,13 +4,8 @@ module Darklang.Interpreter.Exprs
 
 /// What the F# interpreter gives for <param code>, or `error`.
 let fsharp(names: Dict<String, String>, code: String): String =
-  match Cli.Eval.evaluateValue<'a>(
-          None,
-          Load.branchId,
-          code,
-          Cli.Eval.Harmful.Halt) with
-  | Ok(v) ->
-    Print.repr(names, Convert.fromRT(LanguageTools.RuntimeTypes.reflect(v)))
+  match Cli.Eval.evaluateValue<'a>(None, Load.branchId, code, Cli.Eval.Harmful.Halt) with
+  | Ok(v) -> Print.repr(names, Convert.fromRT(LanguageTools.RuntimeTypes.reflect(v)))
   | Error(_) -> "error"
 
 
@@ -18,11 +13,7 @@ let fsharp(names: Dict<String, String>, code: String): String =
 let dark(code: String): String =
   match LanguageTools.Parser.Parse.parsePTExpr(code) with
   | Ok(e) ->
-    let ctx =
-      Eval.prepare(
-        Load.items(Load.walk([ e ])),
-        LanguageTools.Permissions.Gate.allowAll())
-
+    let ctx = Eval.prepare(Load.items(Load.walk([ e ])), LanguageTools.Permissions.Gate.allowAll())
     Harness.runCase(ctx, e)
   | Error(_) -> "error: did not parse"
 
@@ -34,10 +25,10 @@ let main(args: List<String>): Int64 =
     let ours = dark(code)
     let theirs =
       match LanguageTools.Parser.Parse.parsePTExpr(code) with
-      | Ok(e) -> fsharp(Stdlib.Dict.fromList(Load.items(Load.walk([ e ])).typeNames), code)
+      | Ok(e) -> fsharp(Stdlib.Dict.fromList((Load.items(Load.walk([ e ]))).typeNames), code)
       | Error(_) -> "error"
 
-    if theirs == ours || (theirs == "error" && Stdlib.String.startsWith(ours, "error")) then
+    if theirs == ours || theirs == "error" && Stdlib.String.startsWith(ours, "error") then
       Stdlib.printLine(ours)
     else
       Stdlib.printLine($"{ours}\n  F#: {theirs}"))
@@ -59,11 +50,7 @@ let corpus(codes: List<String>): String =
   let cases =
     parsed
     |> Stdlib.List.map(fun((code, e)) ->
-      Harness.Case
-        { name = code
-          body = e
-          expected = fsharp(names, code)
-          expectedText = "" })
+      Harness.Case { name = code, body = e, expected = fsharp(names, code), expectedText = "" })
 
   Stdlib.Json.serialize<Harness.Corpus>(
     Harness.Corpus { items = items, cases = cases, answers = [] })

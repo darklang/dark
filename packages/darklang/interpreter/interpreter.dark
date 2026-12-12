@@ -142,8 +142,11 @@ type Callee =
 
 type NamedFn =
   { callee: Callee
+
     boundImpls: List<BoundImpl>
+
     argsSoFar: List<Dval>
+
     /// given where the fn was named: `f<Int64>`
     typeArgs: List<TypeRef> }
 

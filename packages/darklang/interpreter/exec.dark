@@ -153,14 +153,13 @@ let isolated(ctx: Ctx, callback: Dval, argument: Dval): R =
     | Error(_) -> run()
 
   let body = Stdlib.String.dropFirst(answer, 1)
-  let decoded =
-    if Stdlib.String.startsWith(answer, "v") then Wire.decode(body) else Error(body)
-
+  let decoded = if Stdlib.String.startsWith(answer, "v") then Wire.decode(body) else Error(body)
   let (result, stderr, code) =
     match decoded with
     | Ok(v) -> (Builtins.optionOf(ctx, Some(Eval.ok(ctx, v))), "", 0)
     // as F#'s worker answers a raise: the message as the result's error, and on stderr
-    | Error(text) -> (Builtins.optionOf(ctx, Some(Eval.error(ctx, Dval.DString(text)))), text + "\n", 1)
+    | Error(text) ->
+      (Builtins.optionOf(ctx, Some(Eval.error(ctx, Dval.DString(text)))), text + "\n", 1)
 
   Builtins.okOf(
     ctx,
@@ -266,11 +265,10 @@ let entries(): List<(String * Builtin)> =
         (fun(ctx, args) ->
            match args with
            | A2(DList(items), DInt64(waitMs)) ->
-             let tokens =
-               Stdlib.List.filterMap(items, fun x ->
-                 match x with
-                 | DInt64(t) -> Some(t)
-                 | _ -> None)
+             let tokens = Stdlib.List.filterMap(items, fun x ->
+               match x with
+               | DInt64(t) -> Some(t)
+               | _ -> None)
 
              forkAnswer(ctx, Builtin.runtimeForkReady(tokens, waitMs), fun o ->
                Builtins.optionOf(ctx, Stdlib.Option.map(o, fun t -> Dval.DInt64(t))))
@@ -320,21 +318,19 @@ let entries(): List<(String * Builtin)> =
         "testRunIsolated",
         (fun(ctx, args) ->
            match args with
-           | AN([ _, _, _, _, callback, argument, _ ]) -> isolated(ctx, callback, argument)
+           | AN([_, _, _, _, callback, argument, _]) -> isolated(ctx, callback, argument)
            | _ -> bad("testRunIsolated", args)))
 
       // a package test's counter, kept by the runtime from where the test started
       (
         "testCounter",
         (fun(ctx, args) ->
-           match (ctx.testCounter, args) with
-           | (Some(start), A1(DBool(increment))) ->
+           match ctx.testCounter, args with
+           | Some(start), A1(DBool(increment)) ->
              Ok(Dval.DInt64(Builtin.runtimeTestCounter(if increment then 1 else 0) - start))
-           | (None, A1(DBool(increment))) ->
+           | None, A1(DBool(increment)) ->
              let fn = if increment then "incrementCounter" else "counterValue"
-             Error(
-               Stop.Raise(
-                 Fail.uncaught($"Stdlib.Test.{fn} requires a running package test")))
+             Error(Stop.Raise(Fail.uncaught($"Stdlib.Test.{fn} requires a running package test")))
            | _ -> bad("testCounter", args)))
 
       // a read in flight would wait first; every value here has landed, so `f` applies now,

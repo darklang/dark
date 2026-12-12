@@ -17,7 +17,7 @@ let float32(): Format =
 
 
 let u(n: Int64): UInt64 =
-  Stdlib.Int64.toUInt64(n) |> Stdlib.Option.withDefault(0u64)
+  Stdlib.Int64.toUInt64(n) |> Stdlib.Option.withDefault(0)
 
 
 let i(n: UInt64): Int64 =
@@ -53,7 +53,7 @@ let place(fmt: Format, sign: Int64, e: Int64, m: Int64): UInt64 =
 let toBits(fmt: Format, f: Float64): UInt64 =
   if f != f then
     // .NET's NaN, which the F# builtins write
-    if fmt.mantBits == 52 then 18444492273895866368u64 else 4290772992u64
+    if fmt.mantBits == 52 then 18444492273895866368u64 else 4290772992
   else
     let negative = f < 0.0 || f == 0.0 && 1.0 / f < 0.0
     let sign = if negative then 1 else 0
@@ -86,7 +86,7 @@ let scale(x: Float64, e: Int64): Float64 =
 
 
 let fromBits(fmt: Format, bits: UInt64): Float64 =
-  let sign = i(bits >> u(fmt.mantBits + fmt.expBits) & 1u64)
+  let sign = i(bits >> u(fmt.mantBits + fmt.expBits) & 1)
   let e = i(bits >> u(fmt.mantBits) & u(maxExp(fmt)))
   let m = i(bits & u((1 << fmt.mantBits) - 1))
   let mant = Stdlib.Int64.toFloat64(m) / pow2(fmt.mantBits, 1.0)
@@ -111,40 +111,36 @@ let parts(a: Float64): (Int64 * Int64) =
 
 let pow2Big(n: Int64): BigInt =
   if n <= 0 then
-    1z
+    1
   else
     let half = pow2Big(n / 2)
-    if n % 2 == 0 then half * half else half * half * 2z
+    if n % 2 == 0 then half * half else half * half * 2
 
 
 let bitLength(n: BigInt, acc: Int64): Int64 =
-  if n >= 9007199254740992z then
-    bitLength(n / 9007199254740992z, acc + 53)
-  else if n == 0z then
+  if n >= 9007199254740992 then
+    bitLength(n / 9007199254740992, acc + 53)
+  else if n == 0 then
     acc
   else
-    bitLength(n / 2z, acc + 1)
+    bitLength(n / 2, acc + 1)
 
 
-let signed(negative: Bool, n: BigInt): BigInt = if negative then 0z - n else n
+let signed(negative: Bool, n: BigInt): BigInt =
+  if negative then 0 - n else n
+
 
 /// {{x * y + z}} rounded once, worked out exactly in BigInt.
 let fusedMultiplyAdd(x: Float64, y: Float64, z: Float64): Float64 =
-  if
-    x - x != 0.0
-    || y - y != 0.0
-    || z - z != 0.0
-    || x == 0.0
-    || y == 0.0
-    || z == 0.0
-  then
+  if x - x != 0.0 || y - y != 0.0 || z - z != 0.0 || x == 0.0 || y == 0.0 || z == 0.0 then
     x * y + z
   else
     let (mx, ex) = parts(x)
     let (my, ey) = parts(y)
     let (mz, ez) = parts(z)
     let product =
-      signed((x < 0.0) != (y < 0.0), Stdlib.BigInt.fromInt64(mx) * Stdlib.BigInt.fromInt64(my))
+      signed(x < 0.0 != (y < 0.0), Stdlib.BigInt.fromInt64(mx) * Stdlib.BigInt.fromInt64(my))
+
     let pe = ex + ey
     let e0 = if pe < ez then pe else ez
     let n =
@@ -155,32 +151,36 @@ let fusedMultiplyAdd(x: Float64, y: Float64, z: Float64): Float64 =
 
 /// The Float64 nearest {{n * 2^e0}}, ties to even.
 let nearest(n: BigInt, e0: Int64): Float64 =
-  if n == 0z then
+  if n == 0 then
     0.0
   else
-    let a = if n < 0z then 0z - n else n
+    let a = if n < 0 then 0 - n else n
     let shift = bitLength(a, 0) - 53
     let shift = if e0 + shift < -1074 then -1074 - e0 else shift
+
     let q =
       if shift > 0 then
         let p = pow2Big(shift)
         let q = a / p
         let r = a - q * p
-        let half = p / 2z
-        if r > half || (r == half && q % 2z == 1z) then q + 1z else q
+        let half = p / 2
+        if r > half || r == half && q % 2 == 1 then q + 1 else q
       else
         a
 
     let shift = if shift > 0 then shift else 0
     let magnitude =
-      scale(Stdlib.Int64.toFloat64(Stdlib.BigInt.toInt64(q) |> Stdlib.Option.withDefault(0)), e0 + shift)
+      scale(
+        Stdlib.Int64.toFloat64(Stdlib.BigInt.toInt64(q) |> Stdlib.Option.withDefault(0)),
+        e0 + shift)
 
-    if n < 0z then 0.0 - magnitude else magnitude
+    if n < 0 then 0.0 - magnitude else magnitude
 
 
 /// Bits after the point in the fixed-point numbers below: far past Float64's 53, so their
 /// error doesn't reach the rounding.
-let precision(): Int64 = 200
+let precision(): Int64 =
+  200
 
 
 /// {{atanh(t)}} for a fixed-point <param t> well inside (-1, 1).
@@ -191,14 +191,14 @@ let atanhFixed(t: BigInt): BigInt =
 
 let atanhTerms(term: BigInt, t2: BigInt, sum: BigInt, k: Int64, one: BigInt): BigInt =
   let term = term * t2 / one
-  if term == 0z then
+  if term == 0 then
     sum
   else
     atanhTerms(term, t2, sum + term / Stdlib.BigInt.fromInt64(2 * k + 1), k + 1, one)
 
 
 let ln2Fixed(): BigInt =
-  2z * atanhFixed(pow2Big(precision()) / 3z)
+  2 * atanhFixed(pow2Big(precision()) / 3)
 
 
 /// {{ln(x)}} in fixed point, for a finite <param x> above 0.
@@ -210,7 +210,7 @@ let lnFixed(x: Float64): BigInt =
   let one = pow2Big(precision())
   let f = mb * pow2Big(precision() - b + 1)
   let k = e + b - 1
-  Stdlib.BigInt.fromInt64(k) * ln2Fixed() + 2z * atanhFixed((f - one) * one / (f + one))
+  Stdlib.BigInt.fromInt64(k) * ln2Fixed() + 2 * atanhFixed((f - one) * one / (f + one))
 
 
 let log(x: Float64): Float64 =
@@ -251,7 +251,7 @@ let exp(x: Float64): Float64 =
     let shift = precision() + e
     let whole = Stdlib.BigInt.fromInt64(m)
     let fixed = if shift >= 0 then whole * pow2Big(shift) else whole / pow2Big(0 - shift)
-    let fixed = if x < 0.0 then 0z - fixed else fixed
+    let fixed = if x < 0.0 then 0 - fixed else fixed
     let k = Stdlib.Float64.round(x / 0.6931471805599453)
     let r = fixed - Stdlib.BigInt.fromInt64(k) * ln2Fixed()
     nearest(expTerms(one, r, one, 1, one), k - precision())
@@ -259,4 +259,4 @@ let exp(x: Float64): Float64 =
 
 let expTerms(term: BigInt, r: BigInt, sum: BigInt, n: Int64, one: BigInt): BigInt =
   let term = term * r / one / Stdlib.BigInt.fromInt64(n)
-  if term == 0z then sum else expTerms(term, r, sum + term, n + 1, one)
+  if term == 0 then sum else expTerms(term, r, sum + term, n + 1, one)

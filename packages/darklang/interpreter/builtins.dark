@@ -52,17 +52,17 @@ let toChar(s: String): Option<Char> =
 // -- numbers --
 
 let pow10(n: Int64): BigInt =
-  if n <= 0 then 1z else 10z * pow10(n - 1)
+  if n <= 0 then 1 else 10 * pow10(n - 1)
 
 
 let absBig(n: BigInt): BigInt =
-  if n < 0z then 0z - n else n
+  if n < 0 then 0 - n else n
 
 
 /// Whether <param numerator> / <param denominator> rounds past 79228162514264337593543950335,
 /// where F#'s Decimal operators raise.
 let decimalPast(numerator: BigInt, denominator: BigInt): Bool =
-  2z * absBig(numerator) >= 158456325028528675187087900671z * absBig(denominator)
+  2 * absBig(numerator) >= 158456325028528675187087900671z * absBig(denominator)
 
 
 /// The exact result of <param op> (`+`, `-`, `*`, `/`) on two Decimals, as a fraction.
@@ -806,7 +806,12 @@ let uniqueByR(
       if Stdlib.Dict.containsKey(seen, key) then
         uniqueByR(ctx, f, rest, seen, kept)
       else
-        match Eval.dictAddKey(seen, key, k, Dval.DBool(true), Stdlib.List.head(Stdlib.Dict.values(seen))) with
+        match Eval.dictAddKey(
+                seen,
+                key,
+                k,
+                Dval.DBool(true),
+                Stdlib.List.head(Stdlib.Dict.values(seen))) with
         | Ok(seen) -> uniqueByR(ctx, f, rest, seen, [ x, ...kept ])
         | Error(s) -> Error(s)
 
@@ -1445,10 +1450,10 @@ let float(name: String): Builtin =
 
 
 let floatFn(name: String, f: Float64 -> Float64): Builtin =
-  fun(_ctx, args) ->
-    match args with
-    | A1(DFloat64(x)) -> Ok(Dval.DFloat64(f(x)))
-    | _ -> bad(name, args)
+  (fun(_ctx, args) ->
+     match args with
+     | A1(DFloat64(x)) -> Ok(Dval.DFloat64(f(x)))
+     | _ -> bad(name, args))
 
 
 let stringList(vs: List<String>): Dval =
@@ -1592,7 +1597,7 @@ let float32OfInt64(n: Int64): Float32 =
     let q = a / p
     let r = a - q * p
     let half = p / 2
-    let q = if r > half || (r == half && q % 2 == 1) then q + 1 else q
+    let q = if r > half || r == half && q % 2 == 1 then q + 1 else q
     let magnitude = Stdlib.Int64.toFloat64(q) * Stdlib.Int64.toFloat64(p)
     Stdlib.Float32.fromFloat64(if n < 0 then 0.0 - magnitude else magnitude)
 
@@ -1603,16 +1608,16 @@ let mathError(ctx: Ctx, typeName: String, caseName: String): Dval =
 
 /// A checked Decimal operator: {{Error Overflow}} where the plain one raises.
 let decimalChecked(name: String, op: String): Builtin =
-  fun(ctx, args) ->
-    match args with
-    | A2(DDecimal(a), DDecimal(b)) ->
-      if decimalFits(op, a, b) then
-        match decimalOp(op, a, b) with
-        | Ok(v) -> okOf(ctx, v)
-        | Error(s) -> Error(s)
-      else
-        errorOf(ctx, mathError(ctx, "Overflow", "Overflow"))
-    | _ -> bad(name, args)
+  (fun(ctx, args) ->
+     match args with
+     | A2(DDecimal(a), DDecimal(b)) ->
+       if decimalFits(op, a, b) then
+         match decimalOp(op, a, b) with
+         | Ok(v) -> okOf(ctx, v)
+         | Error(s) -> Error(s)
+       else
+         errorOf(ctx, mathError(ctx, "Overflow", "Overflow"))
+     | _ -> bad(name, args))
 
 
 let data(name: String): Builtin =
@@ -2091,7 +2096,11 @@ let bytesSearch(name: String): Builtin =
     (fun(ctx, args) ->
        match args with
        | A3(DBytes(data), DUInt8(b), DInt64(start)) ->
-         Ok(optionOf(ctx, Stdlib.Bytes.indexOfFrom(data, b, start) |> Stdlib.Option.map(fun n -> Dval.DInt64(n))))
+         Ok(
+           optionOf(
+             ctx,
+             Stdlib.Bytes.indexOfFrom(data, b, start)
+             |> Stdlib.Option.map(fun n -> Dval.DInt64(n))))
        | _ -> bad(name, args))
   | "bytesLastIndexOf" ->
     (fun(ctx, args) ->
@@ -2100,7 +2109,8 @@ let bytesSearch(name: String): Builtin =
          Ok(
            optionOf(
              ctx,
-             Stdlib.Bytes.lastIndexOfFrom(data, b, start) |> Stdlib.Option.map(fun n -> Dval.DInt64(n))))
+             Stdlib.Bytes.lastIndexOfFrom(data, b, start)
+             |> Stdlib.Option.map(fun n -> Dval.DInt64(n))))
        | _ -> bad(name, args))
   | "bytesIndexOfSegment" ->
     (fun(ctx, args) ->

@@ -10,8 +10,8 @@ let int64Key(n: Int64): String =
 
 
 let decimalKey(unscaled: BigInt, scale: Int64): String =
-  if scale > 0 && unscaled % 10z == 0z then
-    decimalKey(unscaled / 10z, scale - 1)
+  if scale > 0 && unscaled % 10 == 0 then
+    decimalKey(unscaled / 10, scale - 1)
   else
     $"{unscaled}e{scale}"
 

@@ -246,7 +246,6 @@ let visit(w: Walk, r: Ref): Walk =
           typeRefsAll([], [ fn.returnType, ...Stdlib.List.map(fn.parameters, fun p -> p.typ) ])
 
         let bounds = Stdlib.List.filterMap(fn.bounds, fun b -> boundTrait(b))
-
         visitAll(
           { w with fns = Stdlib.Dict.set(w.fns, h, fn) },
           refs(Stdlib.List.concat(bounds, signature), fn.body))
@@ -335,7 +334,7 @@ let selfless(w: Walk): List<(String * String)> =
     match LanguageTools.PackageManager.Trait.get(LanguageTools.ProgramTypes.Hash.Hash(h)) with
     | Some(t) ->
       match t.typeParams with
-      | [self, ..._] ->
+      | [self, ...] ->
         t.methods
         |> Stdlib.List.filter(fun m ->
           Stdlib.Bool.not(Stdlib.List.any(m.parameters, fun p -> mentions(p.typ, self))))
@@ -469,8 +468,11 @@ let locationsOf(
 let locations(w: Walk): List<(String * List<LanguageTools.ProgramTypes.PackageLocation>)> =
   Stdlib.List.flatten(
     [ locationsOf("type", Stdlib.Dict.keys(w.types))
+
       locationsOf("fn", Stdlib.Dict.keys(w.fns))
+
       locationsOf("value", Stdlib.Dict.keys(w.values))
+
       // the operators' traits too, which an operator's error names
       locationsOf(
         "trait",

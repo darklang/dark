@@ -92,7 +92,7 @@ test floatBitsRoundTrip =
 
 test float32BitsMatchTheBuiltins =
   Stdlib.Test.all(
-    Stdlib.List.map([ 0.0f32, 1.5f32, -0.1f32, 3.4e38f32, 1e-45f32 ], fun f ->
+    Stdlib.List.map([ 0.0, 1.5, -0.1, 3.4e38, 1e-45 ], fun f ->
       Interpreter.FloatBits.toBits(
         Interpreter.FloatBits.float32(),
         Stdlib.Float32.toFloat64(f))

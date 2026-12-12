@@ -5,16 +5,18 @@ module Darklang.Interpreter.TerminalText
 
 let codepoint(c: String): Int64 =
   match Stdlib.String.toCodepoints(c) with
-  | [ first, ... ] -> Stdlib.Int64.fromUInt32(first)
+  | [first, ...] -> Stdlib.Int64.fromUInt32(first)
   | [] -> 0
 
 
 let isControl(c: String): Bool =
   let n = codepoint(c)
-  n < 32 || (n >= 127 && n < 160)
+  n < 32 || n >= 127 && n < 160
 
 
-let isEscape(c: String): Bool = codepoint(c) == 27
+let isEscape(c: String): Bool =
+  codepoint(c) == 27
+
 
 let isCsiFinal(c: String): Bool =
   let n = codepoint(c)
@@ -23,7 +25,7 @@ let isCsiFinal(c: String): Bool =
 
 let isSgrParam(c: String): Bool =
   let n = codepoint(c)
-  (n >= 48 && n <= 57) || c == ";" || c == ":"
+  n >= 48 && n <= 57 || c == ";" || c == ":"
 
 
 let clusters(text: String): List<String> =
@@ -31,10 +33,15 @@ let clusters(text: String): List<String> =
 
 
 /// The CSI after `ESC [`: (its text, what follows, whether it is SGR, clusters consumed).
-let csi(cs: List<String>, acc: String, valid: Bool, n: Int64): (String * List<String> * Bool * Int64) =
+let csi(
+  cs: List<String>,
+  acc: String,
+  valid: Bool,
+  n: Int64)
+  : (String * List<String> * Bool * Int64) =
   match cs with
   | [] -> (acc, [], false, n)
-  | [ c, ...rest ] ->
+  | [c, ...rest] ->
     if isCsiFinal(c) then
       (acc + c, rest, valid && c == "m", n + 1)
     else
@@ -44,22 +51,28 @@ let csi(cs: List<String>, acc: String, valid: Bool, n: Int64): (String * List<St
 /// The escape at the head of <param cs>: a whole CSI, or the ESC alone.
 let escape(cs: List<String>): (String * List<String> * Bool * Int64) =
   match cs with
-  | [ esc, next, ...rest ] ->
-    if next == "[" then csi(rest, esc + next, true, 2) else (esc, [ next, ...rest ], false, 1)
-  | [ esc ] -> (esc, [], false, 1)
+  | [esc, next, ...rest] ->
+    if next == "[" then
+      csi(rest, esc + next, true, 2)
+    else
+      (esc, [ next, ...rest ], false, 1)
+  | [esc] -> (esc, [], false, 1)
   | [] -> ("", [], false, 0)
 
 
 let clamp(n: Int64): Int64 =
-  if n > 2147483647 then 2147483647
-  else if n < -2147483648 then -2147483648
-  else n
+  if n > 2147483647 then
+    2147483647
+  else if n < -2147483648 then
+    -2147483648
+  else
+    n
 
 
 let widthOf(cs: List<String>, total: Int64): Int64 =
   match cs with
   | [] -> total
-  | [ c, ...rest ] ->
+  | [c, ...rest] ->
     if isEscape(c) then
       let (_, after, _, _) = escape(cs)
       widthOf(after, total)
@@ -69,13 +82,14 @@ let widthOf(cs: List<String>, total: Int64): Int64 =
       widthOf(rest, total + Stdlib.String.displayWidth(c))
 
 
-let styledWidth(text: String): Int64 = widthOf(clusters(text), 0)
+let styledWidth(text: String): Int64 =
+  widthOf(clusters(text), 0)
 
 
 let visible(cs: List<String>, out: List<String>): List<String> =
   match cs with
   | [] -> Stdlib.List.reverse(out)
-  | [ c, ...rest ] ->
+  | [c, ...rest] ->
     if isEscape(c) then
       let (_, after, _, _) = escape(cs)
       visible(after, out)
@@ -85,10 +99,13 @@ let visible(cs: List<String>, out: List<String>): List<String> =
       visible(rest, [ c, ...out ])
 
 
-let stripSgr(text: String): String = Stdlib.String.join(visible(clusters(text), []), "")
+let stripSgr(text: String): String =
+  Stdlib.String.join(visible(clusters(text), []), "")
 
 
-let isReset(sgr: String): Bool = sgr == "\e[m" || sgr == "\e[0m"
+let isReset(sgr: String): Bool =
+  sgr == "\e[m" || sgr == "\e[0m"
+
 
 /// <param out> (newest first) closed with a reset when styling is still open.
 let closed(out: List<String>, styled: Bool): List<String> =
@@ -98,7 +115,7 @@ let closed(out: List<String>, styled: Bool): List<String> =
 let clip(cs: List<String>, out: List<String>, remaining: Int64, styled: Bool): List<String> =
   match cs with
   | [] -> out
-  | [ c, ...rest ] ->
+  | [c, ...rest] ->
     if remaining <= 0 then
       closed(out, styled)
     else if isEscape(c) then
@@ -111,7 +128,10 @@ let clip(cs: List<String>, out: List<String>, remaining: Int64, styled: Bool): L
       clip(rest, out, remaining, styled)
     else
       let w = Stdlib.String.displayWidth(c)
-      if w <= remaining then clip(rest, [ c, ...out ], remaining - w, styled) else closed(out, styled)
+      if w <= remaining then
+        clip(rest, [ c, ...out ], remaining - w, styled)
+      else
+        closed(out, styled)
 
 
 let clipToWidth(text: String, maxWidth: Int64): String =
@@ -157,7 +177,7 @@ let wrapFrom(
         (s.completedCount, s.currentLen)
 
     (Stdlib.List.reverse([ Stdlib.List.reverse(s.current), ...s.completed ]), row, at)
-  | [ c, ...rest ] ->
+  | [c, ...rest] ->
     if isEscape(c) then
       let (sequence, after, sgr, n) = escape(cs)
       let s =
@@ -166,7 +186,10 @@ let wrapFrom(
               current = [ sequence, ...s.current ]
               currentLen = s.currentLen + 1
               activeStyle =
-                if sequence == "\e[0m" then [] else Stdlib.List.concat(s.activeStyle, [ sequence ]) }
+                if sequence == "\e[0m" then
+                  []
+                else
+                  Stdlib.List.concat(s.activeStyle, [ sequence ]) }
         else
           s
 
@@ -181,18 +204,22 @@ let wrapFrom(
 let wrapStep(c: String, width: Int64, cursorIndex: Int64, s: Wrap, i: Int64): Wrap =
   let isSpace = c == " "
   let charWidth = Stdlib.String.displayWidth(c)
-  let shouldWrap = s.wrapPending || (s.currentWidth > 0 && s.currentWidth + charWidth > width)
+  let shouldWrap = s.wrapPending || s.currentWidth > 0 && s.currentWidth + charWidth > width
   let dropSpace = isSpace && shouldWrap
   let styleLen = Stdlib.List.length(s.activeStyle)
   let s =
     if Stdlib.Bool.not(shouldWrap) then
       s
-    else if Stdlib.Bool.not(dropSpace) && s.lastSpaceEnd > styleLen && s.lastSpaceEnd <= s.currentLen then
+    else if
+      Stdlib.Bool.not(dropSpace) && s.lastSpaceEnd > styleLen && s.lastSpaceEnd <= s.currentLen
+    then
       // break at the row's last space; the tail moves down with the styling restated
       let whole = Stdlib.List.reverse(s.current)
       let tail = Stdlib.List.drop(whole, s.lastSpaceEnd)
       let next = Stdlib.List.concat(s.activeStyle, tail)
-      let moved = s.cursorRow >= 0 && s.cursorAt >= s.lastSpaceEnd && s.cursorRow == s.completedCount
+      let moved =
+        s.cursorRow >= 0 && s.cursorAt >= s.lastSpaceEnd && s.cursorRow == s.completedCount
+
       { s with
           completed = [ Stdlib.List.take(whole, s.lastSpaceEnd - 1), ...s.completed ]
           completedCount = s.completedCount + 1
