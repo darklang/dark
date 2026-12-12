@@ -6,6 +6,16 @@ type DiffLine =
   | Removed(String)
 
 
+impl Display for DiffLine =
+  /// The line as a unified diff shows it: {{"+x"}} added, {{"-x"}} removed, {{" x"}} the same.
+  /// {{Stdlib.String.join(Stdlib.List.map(Diff.lines(a, b), fun l -> Stdlib.display(l)), "\n")}} prints a diff.
+  let display(line: DiffLine): String =
+    match line with
+    | Same(text) -> " " + text
+    | Added(text) -> "+" + text
+    | Removed(text) -> "-" + text
+
+
 /// The rows of the LCS length table, last row first, each row last column first.
 ///
 /// Row j, column i is the LCS length of the first i old lines and the first j new lines.

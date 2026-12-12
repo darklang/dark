@@ -1322,7 +1322,7 @@ test format =
       Stdlib.DateTime.format(d("2019-07-28T22:42:36Z"), "HH:mm:ss")
       |> Stdlib.Test.equal(
         Error(
-          "`HH:mm:ss` has no % directive, so it would print as written; the directives are %Y %m %d %H %M %S %f %%")) ])
+          "`HH:mm:ss` has no % directive, so it would print as written; the directives are %Y %m %d %a %A %b %B %H %M %S %f %%")) ])
 
 
 test formatPadsEveryField =
@@ -1384,12 +1384,29 @@ test formatLeapYears =
       |> Stdlib.Test.equal("1900-03-01 00:00:00.000") ])
 
 
+test formatNames =
+  Stdlib.Test.all(
+    [ Stdlib.DateTime.format(
+        d("2019-07-28T22:42:36Z"),
+        "%a, %d %b %Y %H:%M:%S GMT")
+      |> Stdlib.Test.equal(Ok("Sun, 28 Jul 2019 22:42:36 GMT"))
+
+      Stdlib.DateTime.format(d("2024-03-04T00:00:00Z"), "%A %B %d")
+      |> Stdlib.Test.equal(Ok("Monday March 04"))
+
+      Stdlib.DateTime.format(d("1969-12-31T23:59:59Z"), "%a %b")
+      |> Stdlib.Test.equal(Ok("Wed Dec"))
+
+      Stdlib.DateTime.format(d("2000-02-29T12:00:00Z"), "%A")
+      |> Stdlib.Test.equal(Ok("Tuesday")) ])
+
+
 test formatRejectsUnknownDirectives =
   Stdlib.Test.all(
     [ Stdlib.DateTime.format(d("2019-07-28T22:42:36Z"), "%Y-%q")
       |> Stdlib.Test.equal(
         Error(
-          "Unknown directive %q; the directives are %Y %m %d %H %M %S %f %%"))
+          "Unknown directive %q; the directives are %Y %m %d %a %A %b %B %H %M %S %f %%"))
 
       Stdlib.DateTime.format(d("2019-07-28T22:42:36Z"), "100%")
       |> Stdlib.Test.equal(

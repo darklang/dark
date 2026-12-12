@@ -181,3 +181,13 @@ test lines =
           Stdlib.Diff.DiffLine.Same("a")
           Stdlib.Diff.DiffLine.Same("b")
           Stdlib.Diff.DiffLine.Added("y") ]) ])
+
+
+test displayLines =
+  Stdlib.Diff.lines("x\na", "a\ny")
+  |> Stdlib.List.map(fun l -> Stdlib.display(l))
+  |> Stdlib.Test.equal([ "-x", " a", "+y" ])
+
+
+test interpolated =
+  $"{Stdlib.Diff.DiffLine.Added("new")}" |> Stdlib.Test.equal("+new")

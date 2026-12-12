@@ -515,3 +515,22 @@ test display =
       Stdlib.AltJson.parse("nope")
       |> Stdlib.Result.mapError(Stdlib.display)
       |> Stdlib.Test.equal(Error("Not JSON")) ])
+
+
+test formatPretty =
+  let value =
+    Json.Object(
+      [ ("name", Json.String("dark"))
+        ("tags", Json.Array([ Json.Integer(1), Json.Null ]))
+        ("empty", Json.Array([]))
+        ("nested", Json.Object([ ("ok", Json.Bool(true)) ])) ])
+
+  Stdlib.Test.all(
+    [ Stdlib.AltJson.formatPretty(value, 2)
+      |> Stdlib.Test.equal(
+        "{\n  \"name\": \"dark\",\n  \"tags\": [\n    1,\n    null\n  ],\n  \"empty\": [],\n  \"nested\": {\n    \"ok\": true\n  }\n}")
+
+      Stdlib.AltJson.formatPretty(Json.Object([]), 2) |> Stdlib.Test.equal("{}")
+
+      Stdlib.AltJson.formatPretty(Json.Integer(7), 4)
+      |> Stdlib.Test.equal("7") ])

@@ -619,22 +619,56 @@ type __Fields =
   { year: Int64
     month: Int64
     day: Int64
+    weekday: Int64
     ticksWithinDay: Int64 }
 
 
 let __fieldsOf(date: DateTime, pattern: String): __Fields =
   // a pattern with only clock fields skips the calendar
+  let days = __daysSinceEpoch(date)
   let (y, m, d) =
     if
       String.contains(pattern, "%Y")
       || String.contains(pattern, "%m")
       || String.contains(pattern, "%d")
+      || String.contains(pattern, "%b")
+      || String.contains(pattern, "%B")
     then
-      __civilFromDays(__daysSinceEpoch(date))
+      __civilFromDays(days)
     else
       (0, 0, 0)
 
-  __Fields { year = y, month = m, day = d, ticksWithinDay = __ticksWithinDay(date) }
+  __Fields
+    { year = y
+      month = m
+      day = d
+      weekday = Int64.mod(days + 3, 7) + 1
+      ticksWithinDay = __ticksWithinDay(date) }
+
+
+val __monthNames: List<String> =
+  [ "January"
+    "February"
+    "March"
+    "April"
+    "May"
+    "June"
+    "July"
+    "August"
+    "September"
+    "October"
+    "November"
+    "December" ]
+
+
+val __weekdayNames: List<String> =
+  [ "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" ]
+
+
+let __name(names: List<String>, n: Int64): String =
+  names
+  |> List.getAt(n - 1)
+  |> Option.withDefault("")
 
 
 /// The text for one {{format}} directive (the character after {{%}}), or {{None}} if it is not a directive
@@ -644,6 +678,10 @@ let __formatDirective(f: __Fields, directive: Char): Option<String> =
   | 'Y' -> Some(if f.year < 0 then "-" + zeroPadded(0 - f.year, 4) else zeroPadded(f.year, 4))
   | 'm' -> Some(zeroPadded(f.month, 2))
   | 'd' -> Some(zeroPadded(f.day, 2))
+  | 'a' -> Some(String.first(__name(__weekdayNames, f.weekday), 3))
+  | 'A' -> Some(__name(__weekdayNames, f.weekday))
+  | 'b' -> Some(String.first(__name(__monthNames, f.month), 3))
+  | 'B' -> Some(__name(__monthNames, f.month))
   | 'H' -> Some(zeroPadded(__div(t, __ticksPerHour()), 2))
   | 'M' -> Some(zeroPadded(__mod(__div(t, __ticksPerMinute()), 60), 2))
   | 'S' -> Some(zeroPadded(__mod(__div(t, __ticksPerSecond()), 60), 2))
@@ -668,7 +706,7 @@ let __formatChars(
       Error(
         "Unknown directive %"
         + String.fromChar(directive)
-        + "; the directives are %Y %m %d %H %M %S %f %%")
+        + "; the directives are %Y %m %d %a %A %b %B %H %M %S %f %%")
   | [c, ...rest] -> __formatChars(date, rest, List.prepend(written, String.fromChar(c)))
 
 
@@ -676,10 +714,13 @@ let __formatChars(
 /// zero-padded field of <param date> and every other character is copied as is:
 /// {{%Y}} year, four digits ({{0001}}; negative years get a leading {{-}}),
 /// {{%m}} month {{01}}-{{12}}, {{%d}} day {{01}}-{{31}},
+/// {{%a}} weekday {{Mon}}-{{Sun}}, {{%A}} {{Monday}}-{{Sunday}},
+/// {{%b}} month {{Jan}}-{{Dec}}, {{%B}} {{January}}-{{December}} (English names),
 /// {{%H}} hour {{00}}-{{23}}, {{%M}} minute {{00}}-{{59}}, {{%S}} second {{00}}-{{59}},
 /// {{%f}} milliseconds {{000}}-{{999}} (truncated, not rounded), {{%%}} a literal {{%}}.
 /// Any other {{%}} sequence, or a lone {{%}} at the end, is an {{Error}}.
-/// For example, {{format(d, "%Y-%m-%d %H:%M:%S.%f")}} gives {{Ok("2019-07-28 22:42:36.500")}}.
+/// For example, {{format(d, "%Y-%m-%d %H:%M:%S.%f")}} gives {{Ok("2019-07-28 22:42:36.500")}},
+/// and {{format(d, "%a, %d %b %Y %H:%M:%S GMT")}} gives {{Ok("Sun, 28 Jul 2019 22:42:36 GMT")}}.
 let format(date: DateTime, pattern: String): Result<String, String> =
   // `HH:mm:ss` has no directive, so it would come back unchanged: refuse it instead
   let foreign = [ "yyyy", "YYYY", "HH", "hh", "mm", "ss", "dd", "MM" ]
@@ -688,7 +729,7 @@ let format(date: DateTime, pattern: String): Result<String, String> =
     && List.any(foreign, fun f -> String.contains(pattern, f))
   then
     Error(
-      $"`{pattern}` has no % directive, so it would print as written; the directives are %Y %m %d %H %M %S %f %%")
+      $"`{pattern}` has no % directive, so it would print as written; the directives are %Y %m %d %a %A %b %B %H %M %S %f %%")
   else
     __formatChars(__fieldsOf(date, pattern), String.toList(pattern), [])
 

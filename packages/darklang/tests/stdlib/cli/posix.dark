@@ -333,11 +333,22 @@ test setFileTimes =
     let _ = Stdlib.Cli.File.writeText(path, "x")
     let _ = setTimes(path, 1234, 5678)
     Stdlib.Cli.Posix.stat(path)
-    |> Stdlib.Result.map(fun record -> record.mtimeSec))
+    |> Stdlib.Result.map(fun record -> (record.mtimeSec, record.mtimeNsec)))
+
+  // the nanoseconds: set through utimensat, so Linux only
+  let stampedNs = Stdlib.Cli.Dir.withTemp(fun dir ->
+    let path = Stdlib.Cli.Path.join([ dir, "stamp" ])
+    let _ = Stdlib.Cli.File.writeText(path, "x")
+    let _ = Builtin.syscallUtimensAt(path, 1234, 0, 5678, 250000000)
+    Stdlib.Cli.File.getModifiedTimeNs(path))
 
   Stdlib.Test.all(
     [ setTimes(missing, 0, 0) |> Stdlib.Test.equal(Error(2))
-      stamped |> Stdlib.Test.equal(Ok(Ok(5678))) ])
+      stamped |> Stdlib.Test.equal(Ok(Ok((5678, 0))))
+      if Stdlib.Cli.Posix.__abiMac() then
+        Stdlib.Test.pass()
+      else
+        stampedNs |> Stdlib.Test.equal(Ok(Ok(5678250000000))) ])
 
 
 test pidFromInt64 =
@@ -464,3 +475,24 @@ test signalDisplay =
 
       $"sent {Stdlib.Cli.Posix.Signal.SIGKILL}"
       |> Stdlib.Test.equal("sent SIGKILL") ])
+
+
+// stat gives the owner's uid, and userNames turns it into the name fileOwner gives
+test statUidNamesTheOwner =
+  Stdlib.Cli.Dir.withTemp(fun dir ->
+    let path = Stdlib.Cli.Path.join([ dir, "f" ])
+    let _ = Stdlib.Cli.File.writeText(path, "x")
+    let named =
+      Stdlib.Cli.Posix.stat(path)
+      |> Stdlib.Result.andThen(fun s ->
+        Stdlib.Cli.Posix.userNames()
+        |> Stdlib.Result.map(fun names ->
+          names
+          |> Stdlib.List.findFirst(fun((uid, _)) -> uid == s.uid)
+          |> Stdlib.Option.map(fun((_, name)) -> name)))
+
+    (
+      named,
+      Stdlib.Cli.Posix.fileOwner(path) |> Stdlib.Result.map(fun n -> Some(n))))
+  |> Stdlib.Result.map(fun((a, b)) -> a == b)
+  |> Stdlib.Test.equal(Ok(true))

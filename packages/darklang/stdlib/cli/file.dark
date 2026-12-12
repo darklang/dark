@@ -27,6 +27,12 @@ let getModifiedTime(path: String): Result<Int64, Posix.Error> =
   | Error(e) -> Error(e)
 
 
+/// Get the last modification time as Unix epoch nanoseconds, for telling apart two
+/// writes in the same second (a build tool's "is the output older than its source").
+let getModifiedTimeNs(path: String): Result<Int64, Posix.Error> =
+  Posix.stat(path) |> Result.map(fun r -> r.mtimeSec * 1000000000 + r.mtimeNsec)
+
+
 /// Copy a file from src to dst, preserving permissions.
 let copy(src: String, dst: String): Result<Unit, Posix.Error> =
   __copyCopy(src, dst)

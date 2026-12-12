@@ -1,5 +1,32 @@
 module Darklang.Stdlib.Html.Tests
 
+test unescape =
+  Stdlib.Test.all(
+    [ Stdlib.Html.unescape("caf&eacute; &amp; &#x1F600; &nope;")
+      |> Stdlib.Test.equal("café & 😀 &nope;")
+
+      Stdlib.Html.unescape("&lt;b&gt; &quot;q&quot; &apos;a&apos; &#39;")
+      |> Stdlib.Test.equal("<b> \"q\" 'a' '")
+
+      Stdlib.Html.unescape("&#233;&#xe9;&#XE9;&copy;&nbsp;|")
+      |> Stdlib.Test.equal("ééé©\u00A0|")
+
+      // no `;`, an empty or too long number, NUL, surrogates and past Unicode
+      Stdlib.Html.unescape("a & b &amp c &#; &#x; &#12345678;")
+      |> Stdlib.Test.equal("a & b &amp c &#; &#x; &#12345678;")
+
+      Stdlib.Html.unescape("&#0;&#xD800;&#x110000;")
+      |> Stdlib.Test.equal("\uFFFD\uFFFD\uFFFD")
+
+      Stdlib.Html.unescape("") |> Stdlib.Test.equal("")
+
+      Stdlib.Html.unescape("&&;&amp;&") |> Stdlib.Test.equal("&&;&&")
+
+      // escapeHtml's output comes back
+      Stdlib.Html.unescape(Stdlib.Html.escapeHtml("<a href='x'>\"&\"</a>"))
+      |> Stdlib.Test.equal("<a href='x'>\"&\"</a>") ])
+
+
 // aliases and helpers
 type HtmlTag = Stdlib.Html.HtmlTag
 
