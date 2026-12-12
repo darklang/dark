@@ -1,0 +1,423 @@
+module Darklang.Stdlib.Bits.Tests
+
+module Int8 =
+  test popCount =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.Int8.popCount(0) |> Stdlib.Test.equal(0)
+        Stdlib.Bits.Int8.popCount(11) |> Stdlib.Test.equal(3)
+        Stdlib.Bits.Int8.popCount(-1) |> Stdlib.Test.equal(8)
+        Stdlib.Bits.Int8.popCount(Stdlib.Int8.maxValue) |> Stdlib.Test.equal(7)
+        Stdlib.Bits.Int8.popCount(Stdlib.Int8.minValue)
+        |> Stdlib.Test.equal(1) ])
+
+
+  test trailingZeros =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.Int8.trailingZeros(0) |> Stdlib.Test.equal(8)
+        Stdlib.Bits.Int8.trailingZeros(1) |> Stdlib.Test.equal(0)
+        Stdlib.Bits.Int8.trailingZeros(8) |> Stdlib.Test.equal(3)
+        Stdlib.Bits.Int8.trailingZeros(96) |> Stdlib.Test.equal(5)
+        Stdlib.Bits.Int8.trailingZeros(-1) |> Stdlib.Test.equal(0)
+        Stdlib.Bits.Int8.trailingZeros(1 << 7) |> Stdlib.Test.equal(7) ])
+
+
+  test leadingZeros =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.Int8.leadingZeros(0) |> Stdlib.Test.equal(8)
+
+        Stdlib.Bits.Int8.leadingZeros(1) |> Stdlib.Test.equal(7)
+
+        Stdlib.Bits.Int8.leadingZeros(15) |> Stdlib.Test.equal(4)
+
+        Stdlib.Bits.Int8.leadingZeros(Stdlib.Int8.maxValue)
+        |> Stdlib.Test.equal(1)
+
+        Stdlib.Bits.Int8.leadingZeros(-1) |> Stdlib.Test.equal(0) ])
+
+
+module Int16 =
+  test popCount =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.Int16.popCount(0) |> Stdlib.Test.equal(0)
+
+        Stdlib.Bits.Int16.popCount(11) |> Stdlib.Test.equal(3)
+
+        Stdlib.Bits.Int16.popCount(-1) |> Stdlib.Test.equal(16)
+
+        Stdlib.Bits.Int16.popCount(Stdlib.Int16.maxValue)
+        |> Stdlib.Test.equal(15)
+
+        Stdlib.Bits.Int16.popCount(Stdlib.Int16.minValue)
+        |> Stdlib.Test.equal(1) ])
+
+
+  test trailingZeros =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.Int16.trailingZeros(0) |> Stdlib.Test.equal(16)
+        Stdlib.Bits.Int16.trailingZeros(1) |> Stdlib.Test.equal(0)
+        Stdlib.Bits.Int16.trailingZeros(8) |> Stdlib.Test.equal(3)
+        Stdlib.Bits.Int16.trailingZeros(96) |> Stdlib.Test.equal(5)
+        Stdlib.Bits.Int16.trailingZeros(-1) |> Stdlib.Test.equal(0)
+        Stdlib.Bits.Int16.trailingZeros(1 << 15) |> Stdlib.Test.equal(15) ])
+
+
+  test leadingZeros =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.Int16.leadingZeros(0) |> Stdlib.Test.equal(16)
+
+        Stdlib.Bits.Int16.leadingZeros(1) |> Stdlib.Test.equal(15)
+
+        Stdlib.Bits.Int16.leadingZeros(15) |> Stdlib.Test.equal(12)
+
+        Stdlib.Bits.Int16.leadingZeros(Stdlib.Int16.maxValue)
+        |> Stdlib.Test.equal(1)
+
+        Stdlib.Bits.Int16.leadingZeros(-1) |> Stdlib.Test.equal(0) ])
+
+
+module Int32 =
+  test popCount =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.Int32.popCount(0) |> Stdlib.Test.equal(0)
+
+        Stdlib.Bits.Int32.popCount(11) |> Stdlib.Test.equal(3)
+
+        Stdlib.Bits.Int32.popCount(-1) |> Stdlib.Test.equal(32)
+
+        Stdlib.Bits.Int32.popCount(Stdlib.Int32.maxValue)
+        |> Stdlib.Test.equal(31)
+
+        Stdlib.Bits.Int32.popCount(Stdlib.Int32.minValue)
+        |> Stdlib.Test.equal(1) ])
+
+
+  test trailingZeros =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.Int32.trailingZeros(0) |> Stdlib.Test.equal(32)
+        Stdlib.Bits.Int32.trailingZeros(1) |> Stdlib.Test.equal(0)
+        Stdlib.Bits.Int32.trailingZeros(8) |> Stdlib.Test.equal(3)
+        Stdlib.Bits.Int32.trailingZeros(96) |> Stdlib.Test.equal(5)
+        Stdlib.Bits.Int32.trailingZeros(-1) |> Stdlib.Test.equal(0)
+        Stdlib.Bits.Int32.trailingZeros(1 << 31) |> Stdlib.Test.equal(31) ])
+
+
+  test leadingZeros =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.Int32.leadingZeros(0) |> Stdlib.Test.equal(32)
+
+        Stdlib.Bits.Int32.leadingZeros(1) |> Stdlib.Test.equal(31)
+
+        Stdlib.Bits.Int32.leadingZeros(255) |> Stdlib.Test.equal(24)
+
+        Stdlib.Bits.Int32.leadingZeros(Stdlib.Int32.maxValue)
+        |> Stdlib.Test.equal(1)
+
+        Stdlib.Bits.Int32.leadingZeros(-1) |> Stdlib.Test.equal(0) ])
+
+
+module Int64 =
+  test popCount =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.Int64.popCount(0) |> Stdlib.Test.equal(0)
+
+        Stdlib.Bits.Int64.popCount(11) |> Stdlib.Test.equal(3)
+
+        Stdlib.Bits.Int64.popCount(-1) |> Stdlib.Test.equal(64)
+
+        Stdlib.Bits.Int64.popCount(Stdlib.Int64.maxValue)
+        |> Stdlib.Test.equal(63)
+
+        Stdlib.Bits.Int64.popCount(Stdlib.Int64.minValue)
+        |> Stdlib.Test.equal(1) ])
+
+
+  test trailingZeros =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.Int64.trailingZeros(0) |> Stdlib.Test.equal(64)
+        Stdlib.Bits.Int64.trailingZeros(1) |> Stdlib.Test.equal(0)
+        Stdlib.Bits.Int64.trailingZeros(8) |> Stdlib.Test.equal(3)
+        Stdlib.Bits.Int64.trailingZeros(96) |> Stdlib.Test.equal(5)
+        Stdlib.Bits.Int64.trailingZeros(-1) |> Stdlib.Test.equal(0)
+        Stdlib.Bits.Int64.trailingZeros(1 << 63) |> Stdlib.Test.equal(63) ])
+
+
+  test leadingZeros =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.Int64.leadingZeros(0) |> Stdlib.Test.equal(64)
+
+        Stdlib.Bits.Int64.leadingZeros(1) |> Stdlib.Test.equal(63)
+
+        Stdlib.Bits.Int64.leadingZeros(255) |> Stdlib.Test.equal(56)
+
+        Stdlib.Bits.Int64.leadingZeros(Stdlib.Int64.maxValue)
+        |> Stdlib.Test.equal(1)
+
+        Stdlib.Bits.Int64.leadingZeros(-1) |> Stdlib.Test.equal(0) ])
+
+
+module Int128 =
+  test popCount =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.Int128.popCount(0) |> Stdlib.Test.equal(0)
+
+        Stdlib.Bits.Int128.popCount(11) |> Stdlib.Test.equal(3)
+
+        Stdlib.Bits.Int128.popCount(-1) |> Stdlib.Test.equal(128)
+
+        Stdlib.Bits.Int128.popCount(Stdlib.Int128.maxValue)
+        |> Stdlib.Test.equal(127)
+
+        Stdlib.Bits.Int128.popCount(Stdlib.Int128.minValue)
+        |> Stdlib.Test.equal(1) ])
+
+
+  test trailingZeros =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.Int128.trailingZeros(0) |> Stdlib.Test.equal(128)
+        Stdlib.Bits.Int128.trailingZeros(1) |> Stdlib.Test.equal(0)
+        Stdlib.Bits.Int128.trailingZeros(8) |> Stdlib.Test.equal(3)
+        Stdlib.Bits.Int128.trailingZeros(96) |> Stdlib.Test.equal(5)
+        Stdlib.Bits.Int128.trailingZeros(-1) |> Stdlib.Test.equal(0)
+        Stdlib.Bits.Int128.trailingZeros(1 << 127) |> Stdlib.Test.equal(127) ])
+
+
+  test leadingZeros =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.Int128.leadingZeros(0) |> Stdlib.Test.equal(128)
+
+        Stdlib.Bits.Int128.leadingZeros(1) |> Stdlib.Test.equal(127)
+
+        Stdlib.Bits.Int128.leadingZeros(15) |> Stdlib.Test.equal(124)
+
+        Stdlib.Bits.Int128.leadingZeros(Stdlib.Int128.maxValue)
+        |> Stdlib.Test.equal(1)
+
+        Stdlib.Bits.Int128.leadingZeros(-1) |> Stdlib.Test.equal(0) ])
+
+
+module UInt8 =
+  test popCount =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.UInt8.popCount(0) |> Stdlib.Test.equal(0)
+
+        Stdlib.Bits.UInt8.popCount(11) |> Stdlib.Test.equal(3)
+
+        Stdlib.Bits.UInt8.popCount(Stdlib.UInt8.maxValue)
+        |> Stdlib.Test.equal(8)
+
+        Stdlib.Bits.UInt8.popCount(Stdlib.UInt8.maxValue)
+        |> Stdlib.Test.equal(8)
+
+        Stdlib.Bits.UInt8.popCount(Stdlib.UInt8.minValue)
+        |> Stdlib.Test.equal(0) ])
+
+
+  test trailingZeros =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.UInt8.trailingZeros(0) |> Stdlib.Test.equal(8)
+
+        Stdlib.Bits.UInt8.trailingZeros(1) |> Stdlib.Test.equal(0)
+
+        Stdlib.Bits.UInt8.trailingZeros(8) |> Stdlib.Test.equal(3)
+
+        Stdlib.Bits.UInt8.trailingZeros(96) |> Stdlib.Test.equal(5)
+
+        Stdlib.Bits.UInt8.trailingZeros(Stdlib.UInt8.maxValue)
+        |> Stdlib.Test.equal(0)
+
+        Stdlib.Bits.UInt8.trailingZeros(1 << 7) |> Stdlib.Test.equal(7) ])
+
+
+  test leadingZeros =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.UInt8.leadingZeros(0) |> Stdlib.Test.equal(8)
+
+        Stdlib.Bits.UInt8.leadingZeros(1) |> Stdlib.Test.equal(7)
+
+        Stdlib.Bits.UInt8.leadingZeros(15) |> Stdlib.Test.equal(4)
+
+        Stdlib.Bits.UInt8.leadingZeros(Stdlib.UInt8.maxValue)
+        |> Stdlib.Test.equal(0)
+
+        Stdlib.Bits.UInt8.leadingZeros(Stdlib.UInt8.maxValue)
+        |> Stdlib.Test.equal(0) ])
+
+
+module UInt16 =
+  test popCount =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.UInt16.popCount(0) |> Stdlib.Test.equal(0)
+
+        Stdlib.Bits.UInt16.popCount(11) |> Stdlib.Test.equal(3)
+
+        Stdlib.Bits.UInt16.popCount(Stdlib.UInt16.maxValue)
+        |> Stdlib.Test.equal(16)
+
+        Stdlib.Bits.UInt16.popCount(Stdlib.UInt16.maxValue)
+        |> Stdlib.Test.equal(16)
+
+        Stdlib.Bits.UInt16.popCount(Stdlib.UInt16.minValue)
+        |> Stdlib.Test.equal(0) ])
+
+
+  test trailingZeros =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.UInt16.trailingZeros(0) |> Stdlib.Test.equal(16)
+
+        Stdlib.Bits.UInt16.trailingZeros(1) |> Stdlib.Test.equal(0)
+
+        Stdlib.Bits.UInt16.trailingZeros(8) |> Stdlib.Test.equal(3)
+
+        Stdlib.Bits.UInt16.trailingZeros(96) |> Stdlib.Test.equal(5)
+
+        Stdlib.Bits.UInt16.trailingZeros(Stdlib.UInt16.maxValue)
+        |> Stdlib.Test.equal(0)
+
+        Stdlib.Bits.UInt16.trailingZeros(1 << 15) |> Stdlib.Test.equal(15) ])
+
+
+  test leadingZeros =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.UInt16.leadingZeros(0) |> Stdlib.Test.equal(16)
+
+        Stdlib.Bits.UInt16.leadingZeros(1) |> Stdlib.Test.equal(15)
+
+        Stdlib.Bits.UInt16.leadingZeros(15) |> Stdlib.Test.equal(12)
+
+        Stdlib.Bits.UInt16.leadingZeros(Stdlib.UInt16.maxValue)
+        |> Stdlib.Test.equal(0)
+
+        Stdlib.Bits.UInt16.leadingZeros(Stdlib.UInt16.maxValue)
+        |> Stdlib.Test.equal(0) ])
+
+
+module UInt32 =
+  test popCount =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.UInt32.popCount(0) |> Stdlib.Test.equal(0)
+
+        Stdlib.Bits.UInt32.popCount(11) |> Stdlib.Test.equal(3)
+
+        Stdlib.Bits.UInt32.popCount(4294967295) |> Stdlib.Test.equal(32)
+
+        Stdlib.Bits.UInt32.popCount(Stdlib.UInt32.maxValue)
+        |> Stdlib.Test.equal(32)
+
+        Stdlib.Bits.UInt32.popCount(Stdlib.UInt32.minValue)
+        |> Stdlib.Test.equal(0) ])
+
+
+  test trailingZeros =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.UInt32.trailingZeros(0) |> Stdlib.Test.equal(32)
+        Stdlib.Bits.UInt32.trailingZeros(1) |> Stdlib.Test.equal(0)
+        Stdlib.Bits.UInt32.trailingZeros(8) |> Stdlib.Test.equal(3)
+        Stdlib.Bits.UInt32.trailingZeros(96) |> Stdlib.Test.equal(5)
+        Stdlib.Bits.UInt32.trailingZeros(4294967295) |> Stdlib.Test.equal(0)
+        Stdlib.Bits.UInt32.trailingZeros(1 << 31) |> Stdlib.Test.equal(31) ])
+
+
+  test leadingZeros =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.UInt32.leadingZeros(0) |> Stdlib.Test.equal(32)
+
+        Stdlib.Bits.UInt32.leadingZeros(1) |> Stdlib.Test.equal(31)
+
+        Stdlib.Bits.UInt32.leadingZeros(255) |> Stdlib.Test.equal(24)
+
+        Stdlib.Bits.UInt32.leadingZeros(Stdlib.UInt32.maxValue)
+        |> Stdlib.Test.equal(0)
+
+        Stdlib.Bits.UInt32.leadingZeros(4294967295) |> Stdlib.Test.equal(0) ])
+
+
+module UInt64 =
+  test popCount =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.UInt64.popCount(0) |> Stdlib.Test.equal(0)
+
+        Stdlib.Bits.UInt64.popCount(11) |> Stdlib.Test.equal(3)
+
+        Stdlib.Bits.UInt64.popCount(18446744073709551615u64)
+        |> Stdlib.Test.equal(64)
+
+        Stdlib.Bits.UInt64.popCount(Stdlib.UInt64.maxValue)
+        |> Stdlib.Test.equal(64)
+
+        Stdlib.Bits.UInt64.popCount(Stdlib.UInt64.minValue)
+        |> Stdlib.Test.equal(0) ])
+
+
+  test trailingZeros =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.UInt64.trailingZeros(0) |> Stdlib.Test.equal(64)
+
+        Stdlib.Bits.UInt64.trailingZeros(1) |> Stdlib.Test.equal(0)
+
+        Stdlib.Bits.UInt64.trailingZeros(8) |> Stdlib.Test.equal(3)
+
+        Stdlib.Bits.UInt64.trailingZeros(96) |> Stdlib.Test.equal(5)
+
+        Stdlib.Bits.UInt64.trailingZeros(18446744073709551615u64)
+        |> Stdlib.Test.equal(0)
+
+        Stdlib.Bits.UInt64.trailingZeros(1 << 63) |> Stdlib.Test.equal(63) ])
+
+
+  test leadingZeros =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.UInt64.leadingZeros(0) |> Stdlib.Test.equal(64)
+
+        Stdlib.Bits.UInt64.leadingZeros(1) |> Stdlib.Test.equal(63)
+
+        Stdlib.Bits.UInt64.leadingZeros(255) |> Stdlib.Test.equal(56)
+
+        Stdlib.Bits.UInt64.leadingZeros(Stdlib.UInt64.maxValue)
+        |> Stdlib.Test.equal(0)
+
+        Stdlib.Bits.UInt64.leadingZeros(18446744073709551615u64)
+        |> Stdlib.Test.equal(0) ])
+
+
+module UInt128 =
+  test popCount =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.UInt128.popCount(0) |> Stdlib.Test.equal(0)
+
+        Stdlib.Bits.UInt128.popCount(11) |> Stdlib.Test.equal(3)
+
+        Stdlib.Bits.UInt128.popCount(Stdlib.UInt128.maxValue)
+        |> Stdlib.Test.equal(128)
+
+        Stdlib.Bits.UInt128.popCount(Stdlib.UInt128.minValue)
+        |> Stdlib.Test.equal(0) ])
+
+
+  test trailingZeros =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.UInt128.trailingZeros(0) |> Stdlib.Test.equal(128)
+
+        Stdlib.Bits.UInt128.trailingZeros(1) |> Stdlib.Test.equal(0)
+
+        Stdlib.Bits.UInt128.trailingZeros(8) |> Stdlib.Test.equal(3)
+
+        Stdlib.Bits.UInt128.trailingZeros(96) |> Stdlib.Test.equal(5)
+
+        Stdlib.Bits.UInt128.trailingZeros(Stdlib.UInt128.maxValue)
+        |> Stdlib.Test.equal(0)
+
+        Stdlib.Bits.UInt128.trailingZeros(1 << 127) |> Stdlib.Test.equal(127) ])
+
+
+  test leadingZeros =
+    Stdlib.Test.all(
+      [ Stdlib.Bits.UInt128.leadingZeros(0) |> Stdlib.Test.equal(128)
+
+        Stdlib.Bits.UInt128.leadingZeros(1) |> Stdlib.Test.equal(127)
+
+        Stdlib.Bits.UInt128.leadingZeros(15) |> Stdlib.Test.equal(124)
+
+        Stdlib.Bits.UInt128.leadingZeros(Stdlib.UInt128.maxValue)
+        |> Stdlib.Test.equal(0)
+
+        Stdlib.Bits.UInt128.leadingZeros(1 << 127) |> Stdlib.Test.equal(0) ])

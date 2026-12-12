@@ -1,0 +1,434 @@
+/// Bit counts for every integer type, one module per type:
+/// {{Bits.UInt64.popCount(11u64)}} is {{3}}.
+module Darklang.Stdlib.Bits
+
+module Int8 =
+  /// The number of 1 bits in <param a> (two's complement, so a negative value counts its sign bits).
+  /// {{popCount(11s8)}} is {{3}}.
+  let popCount(a: Int8): Int64 =
+    let x1 = a - (a >> 1 & 85)
+    let x2 = (x1 & 51) + (x1 >> 2 & 51)
+    let x3 = x2 + (x2 >> 4) & 15
+    Int64.fromInt8(x3)
+
+
+  /// The number of 0 bits below the lowest 1 bit of <param a>: the index of that bit,
+  /// counting from 0. {{trailingZeros(8s8)}} is {{3}}; {{trailingZeros(0s8)}} is {{8}}.
+  let trailingZeros(a: Int8): Int64 =
+    if a == 0 then
+      8
+    else
+      let (_, count) =
+        List.fold([ (4, 4, 15), (2, 2, 3), (1, 1, 1) ], (a, 0), fun((x, n), (shift, width, mask)) ->
+          if x & mask == 0 then (x >> shift, n + width) else (x, n))
+
+      count
+
+
+  /// The number of 0 bits above the highest 1 bit of <param a>, which is 0 for a negative value.
+  /// {{leadingZeros(1s8)}} is {{7}}; {{leadingZeros(0s8)}} is {{8}}.
+  let leadingZeros(a: Int8): Int64 =
+    if a == 0 then
+      8
+    else if a < 0 then
+      0
+    else
+      let (_, highest) =
+        List.fold([ (4, 4), (2, 2), (1, 1) ], (a, 0), fun((x, p), (shift, width)) ->
+          if x >> shift != 0 then (x >> shift, p + width) else (x, p))
+
+      7 - highest
+
+
+module Int16 =
+  /// The number of 1 bits in <param a> (two's complement, so a negative value counts its sign bits).
+  /// {{popCount(11s16)}} is {{3}}.
+  let popCount(a: Int16): Int64 =
+    let x1 = a - (a >> 1 & 21845)
+    let x2 = (x1 & 13107) + (x1 >> 2 & 13107)
+    let x3 = x2 + (x2 >> 4) & 3855
+    Int64.fromInt16(x3 * 257 >> 8)
+
+
+  /// The number of 0 bits below the lowest 1 bit of <param a>: the index of that bit,
+  /// counting from 0. {{trailingZeros(8s16)}} is {{3}}; {{trailingZeros(0s16)}} is {{16}}.
+  let trailingZeros(a: Int16): Int64 =
+    if a == 0 then
+      16
+    else
+      let (_, count) =
+        List.fold(
+          [ (8, 8, 255), (4, 4, 15), (2, 2, 3), (1, 1, 1) ],
+          (a, 0),
+          fun((x, n), (shift, width, mask)) ->
+            if x & mask == 0 then (x >> shift, n + width) else (x, n))
+
+      count
+
+
+  /// The number of 0 bits above the highest 1 bit of <param a>, which is 0 for a negative value.
+  /// {{leadingZeros(1s16)}} is {{15}}; {{leadingZeros(0s16)}} is {{16}}.
+  let leadingZeros(a: Int16): Int64 =
+    if a == 0 then
+      16
+    else if a < 0 then
+      0
+    else
+      let (_, highest) =
+        List.fold([ (8, 8), (4, 4), (2, 2), (1, 1) ], (a, 0), fun((x, p), (shift, width)) ->
+          if x >> shift != 0 then (x >> shift, p + width) else (x, p))
+
+      15 - highest
+
+
+module Int32 =
+  /// The number of 1 bits in <param a> (two's complement, so a negative value counts its sign bits).
+  /// {{popCount(11s32)}} is {{3}}.
+  let popCount(a: Int32): Int64 =
+    let x1 = a - (a >> 1 & 1431655765)
+    let x2 = (x1 & 858993459) + (x1 >> 2 & 858993459)
+    let x3 = x2 + (x2 >> 4) & 252645135
+    Int64.fromInt32(x3 * 16843009 >> 24)
+
+
+  /// The number of 0 bits below the lowest 1 bit of <param a>: the index of that bit,
+  /// counting from 0. {{trailingZeros(8s32)}} is {{3}}; {{trailingZeros(0s32)}} is {{32}}.
+  let trailingZeros(a: Int32): Int64 =
+    if a == 0 then
+      32
+    else
+      let (_, count) =
+        List.fold(
+          [ (16, 16, 65535), (8, 8, 255), (4, 4, 15), (2, 2, 3), (1, 1, 1) ],
+          (a, 0),
+          fun((x, n), (shift, width, mask)) ->
+            if x & mask == 0 then (x >> shift, n + width) else (x, n))
+
+      count
+
+
+  /// The number of 0 bits above the highest 1 bit of <param a>, which is 0 for a negative value.
+  /// {{leadingZeros(1s32)}} is {{31}}; {{leadingZeros(0s32)}} is {{32}}.
+  let leadingZeros(a: Int32): Int64 =
+    if a == 0 then
+      32
+    else if a < 0 then
+      0
+    else
+      let (_, highest) =
+        List.fold(
+          [ (16, 16), (8, 8), (4, 4), (2, 2), (1, 1) ],
+          (a, 0),
+          fun((x, p), (shift, width)) ->
+            if x >> shift != 0 then (x >> shift, p + width) else (x, p))
+
+      31 - highest
+
+
+module Int64 =
+  /// The number of 1 bits in <param a> (two's complement, so a negative value counts its sign bits).
+  /// {{popCount(11)}} is {{3}}.
+  let popCount(a: Int64): Int64 =
+    let x1 = a - (a >> 1 & 6148914691236517205)
+    let x2 = (x1 & 3689348814741910323) + (x1 >> 2 & 3689348814741910323)
+    let x3 = x2 + (x2 >> 4) & 1085102592571150095
+    x3 * 72340172838076673 >> 56
+
+
+  /// The number of 0 bits below the lowest 1 bit of <param a>: the index of that bit,
+  /// counting from 0. {{trailingZeros(8)}} is {{3}}; {{trailingZeros(0)}} is {{64}}.
+  let trailingZeros(a: Int64): Int64 =
+    if a == 0 then
+      64
+    else
+      let (_, count) =
+        List.fold(
+          [ (32, 32, 4294967295), (16, 16, 65535), (8, 8, 255), (4, 4, 15), (2, 2, 3), (1, 1, 1) ],
+          (a, 0),
+          fun((x, n), (shift, width, mask)) ->
+            if x & mask == 0 then (x >> shift, n + width) else (x, n))
+
+      count
+
+
+  /// The number of 0 bits above the highest 1 bit of <param a>, which is 0 for a negative value.
+  /// {{leadingZeros(1)}} is {{63}}; {{leadingZeros(0)}} is {{64}}.
+  let leadingZeros(a: Int64): Int64 =
+    if a == 0 then
+      64
+    else if a < 0 then
+      0
+    else
+      let (_, highest) =
+        List.fold(
+          [ (32, 32), (16, 16), (8, 8), (4, 4), (2, 2), (1, 1) ],
+          (a, 0),
+          fun((x, p), (shift, width)) ->
+            if x >> shift != 0 then (x >> shift, p + width) else (x, p))
+
+      63 - highest
+
+
+module Int128 =
+  /// The number of 1 bits in <param a> (two's complement, so a negative value counts its sign bits).
+  /// {{popCount(11s128)}} is {{3}}.
+  let popCount(a: Int128): Int64 =
+    let x1 = a - (a >> 1 & 113427455640312821154458202477256070485s128)
+    let x2 =
+      (x1 & 68056473384187692692674921486353642291s128)
+      + (x1 >> 2 & 68056473384187692692674921486353642291s128)
+
+    let x3 = x2 + (x2 >> 4) & 20016609818878733144904388672456953615s128
+    Int64.fromInt128(x3 * 1334440654591915542993625911497130241s128 >> 120 & 255)
+    |> Option.withDefault(0)
+
+
+  /// The number of 0 bits below the lowest 1 bit of <param a>: the index of that bit,
+  /// counting from 0. {{trailingZeros(8s128)}} is {{3}}; {{trailingZeros(0s128)}} is {{128}}.
+  let trailingZeros(a: Int128): Int64 =
+    if a == 0 then
+      128
+    else
+      let (_, count) =
+        List.fold(
+          [ (64, 64, 18446744073709551615s128)
+            (32, 32, 4294967295)
+            (16, 16, 65535)
+            (8, 8, 255)
+            (4, 4, 15)
+            (2, 2, 3)
+            (1, 1, 1) ],
+          (a, 0),
+          fun((x, n), (shift, width, mask)) ->
+            if x & mask == 0 then (x >> shift, n + width) else (x, n))
+
+      count
+
+
+  /// The number of 0 bits above the highest 1 bit of <param a>, which is 0 for a negative value.
+  /// {{leadingZeros(1s128)}} is {{127}}; {{leadingZeros(0s128)}} is {{128}}.
+  let leadingZeros(a: Int128): Int64 =
+    if a == 0 then
+      128
+    else if a < 0 then
+      0
+    else
+      let (_, highest) =
+        List.fold(
+          [ (64, 64), (32, 32), (16, 16), (8, 8), (4, 4), (2, 2), (1, 1) ],
+          (a, 0),
+          fun((x, p), (shift, width)) ->
+            if x >> shift != 0 then (x >> shift, p + width) else (x, p))
+
+      127 - highest
+
+
+module UInt8 =
+  /// The number of 1 bits in <param a>.
+  /// {{popCount(11u8)}} is {{3}}.
+  let popCount(a: UInt8): Int64 =
+    let x1 = a - (a >> 1 & 85)
+    let x2 = (x1 & 51) + (x1 >> 2 & 51)
+    let x3 = x2 + (x2 >> 4) & 15
+    Int64.fromUInt8(x3)
+
+
+  /// The number of 0 bits below the lowest 1 bit of <param a>: the index of that bit,
+  /// counting from 0. {{trailingZeros(8u8)}} is {{3}}; {{trailingZeros(0u8)}} is {{8}}.
+  let trailingZeros(a: UInt8): Int64 =
+    if a == 0 then
+      8
+    else
+      let (_, count) =
+        List.fold([ (4, 4, 15), (2, 2, 3), (1, 1, 1) ], (a, 0), fun((x, n), (shift, width, mask)) ->
+          if x & mask == 0 then (x >> shift, n + width) else (x, n))
+
+      count
+
+
+  /// The number of 0 bits above the highest 1 bit of <param a>.
+  /// {{leadingZeros(1u8)}} is {{7}}; {{leadingZeros(0u8)}} is {{8}}.
+  let leadingZeros(a: UInt8): Int64 =
+    if a == 0 then
+      8
+    else
+      let (_, highest) =
+        List.fold([ (4, 4), (2, 2), (1, 1) ], (a, 0), fun((x, p), (shift, width)) ->
+          if x >> shift != 0 then (x >> shift, p + width) else (x, p))
+
+      7 - highest
+
+
+module UInt16 =
+  /// The number of 1 bits in <param a>.
+  /// {{popCount(11u16)}} is {{3}}.
+  let popCount(a: UInt16): Int64 =
+    let x1 = a - (a >> 1 & 21845)
+    let x2 = (x1 & 13107) + (x1 >> 2 & 13107)
+    let x3 = x2 + (x2 >> 4) & 3855
+    Int64.fromUInt16(x3 * 257 >> 8)
+
+
+  /// The number of 0 bits below the lowest 1 bit of <param a>: the index of that bit,
+  /// counting from 0. {{trailingZeros(8u16)}} is {{3}}; {{trailingZeros(0u16)}} is {{16}}.
+  let trailingZeros(a: UInt16): Int64 =
+    if a == 0 then
+      16
+    else
+      let (_, count) =
+        List.fold(
+          [ (8, 8, 255), (4, 4, 15), (2, 2, 3), (1, 1, 1) ],
+          (a, 0),
+          fun((x, n), (shift, width, mask)) ->
+            if x & mask == 0 then (x >> shift, n + width) else (x, n))
+
+      count
+
+
+  /// The number of 0 bits above the highest 1 bit of <param a>.
+  /// {{leadingZeros(1u16)}} is {{15}}; {{leadingZeros(0u16)}} is {{16}}.
+  let leadingZeros(a: UInt16): Int64 =
+    if a == 0 then
+      16
+    else
+      let (_, highest) =
+        List.fold([ (8, 8), (4, 4), (2, 2), (1, 1) ], (a, 0), fun((x, p), (shift, width)) ->
+          if x >> shift != 0 then (x >> shift, p + width) else (x, p))
+
+      15 - highest
+
+
+module UInt32 =
+  /// The number of 1 bits in <param a>.
+  /// {{popCount(11u32)}} is {{3}}.
+  let popCount(a: UInt32): Int64 =
+    let x1 = a - (a >> 1 & 1431655765)
+    let x2 = (x1 & 858993459) + (x1 >> 2 & 858993459)
+    let x3 = x2 + (x2 >> 4) & 252645135
+    Int64.fromUInt32(x3 * 16843009 >> 24)
+
+
+  /// The number of 0 bits below the lowest 1 bit of <param a>: the index of that bit,
+  /// counting from 0. {{trailingZeros(8u32)}} is {{3}}; {{trailingZeros(0u32)}} is {{32}}.
+  let trailingZeros(a: UInt32): Int64 =
+    if a == 0 then
+      32
+    else
+      let (_, count) =
+        List.fold(
+          [ (16, 16, 65535), (8, 8, 255), (4, 4, 15), (2, 2, 3), (1, 1, 1) ],
+          (a, 0),
+          fun((x, n), (shift, width, mask)) ->
+            if x & mask == 0 then (x >> shift, n + width) else (x, n))
+
+      count
+
+
+  /// The number of 0 bits above the highest 1 bit of <param a>.
+  /// {{leadingZeros(1u32)}} is {{31}}; {{leadingZeros(0u32)}} is {{32}}.
+  let leadingZeros(a: UInt32): Int64 =
+    if a == 0 then
+      32
+    else
+      let (_, highest) =
+        List.fold(
+          [ (16, 16), (8, 8), (4, 4), (2, 2), (1, 1) ],
+          (a, 0),
+          fun((x, p), (shift, width)) ->
+            if x >> shift != 0 then (x >> shift, p + width) else (x, p))
+
+      31 - highest
+
+
+module UInt64 =
+  /// The number of 1 bits in <param a>.
+  /// {{popCount(11u64)}} is {{3}}.
+  let popCount(a: UInt64): Int64 =
+    let x1 = a - (a >> 1 & 6148914691236517205)
+    let x2 = (x1 & 3689348814741910323) + (x1 >> 2 & 3689348814741910323)
+    let x3 = x2 + (x2 >> 4) & 1085102592571150095
+    UInt64.toInt64(x3 * 72340172838076673 >> 56) |> Option.withDefault(0)
+
+
+  /// The number of 0 bits below the lowest 1 bit of <param a>: the index of that bit,
+  /// counting from 0. {{trailingZeros(8u64)}} is {{3}}; {{trailingZeros(0u64)}} is {{64}}.
+  let trailingZeros(a: UInt64): Int64 =
+    if a == 0 then
+      64
+    else
+      let (_, count) =
+        List.fold(
+          [ (32, 32, 4294967295), (16, 16, 65535), (8, 8, 255), (4, 4, 15), (2, 2, 3), (1, 1, 1) ],
+          (a, 0),
+          fun((x, n), (shift, width, mask)) ->
+            if x & mask == 0 then (x >> shift, n + width) else (x, n))
+
+      count
+
+
+  /// The number of 0 bits above the highest 1 bit of <param a>.
+  /// {{leadingZeros(1u64)}} is {{63}}; {{leadingZeros(0u64)}} is {{64}}.
+  let leadingZeros(a: UInt64): Int64 =
+    if a == 0 then
+      64
+    else
+      let (_, highest) =
+        List.fold(
+          [ (32, 32), (16, 16), (8, 8), (4, 4), (2, 2), (1, 1) ],
+          (a, 0),
+          fun((x, p), (shift, width)) ->
+            if x >> shift != 0 then (x >> shift, p + width) else (x, p))
+
+      63 - highest
+
+
+module UInt128 =
+  /// The number of 1 bits in <param a>.
+  /// {{popCount(11u128)}} is {{3}}.
+  let popCount(a: UInt128): Int64 =
+    let x1 = a - (a >> 1 & 113427455640312821154458202477256070485u128)
+    let x2 =
+      (x1 & 68056473384187692692674921486353642291u128)
+      + (x1 >> 2 & 68056473384187692692674921486353642291u128)
+
+    let x3 = x2 + (x2 >> 4) & 20016609818878733144904388672456953615u128
+    Int64.fromUInt128(x3 * 1334440654591915542993625911497130241u128 >> 120 & 255)
+    |> Option.withDefault(0)
+
+
+  /// The number of 0 bits below the lowest 1 bit of <param a>: the index of that bit,
+  /// counting from 0. {{trailingZeros(8u128)}} is {{3}}; {{trailingZeros(0u128)}} is {{128}}.
+  let trailingZeros(a: UInt128): Int64 =
+    if a == 0 then
+      128
+    else
+      let (_, count) =
+        List.fold(
+          [ (64, 64, 18446744073709551615u128)
+            (32, 32, 4294967295)
+            (16, 16, 65535)
+            (8, 8, 255)
+            (4, 4, 15)
+            (2, 2, 3)
+            (1, 1, 1) ],
+          (a, 0),
+          fun((x, n), (shift, width, mask)) ->
+            if x & mask == 0 then (x >> shift, n + width) else (x, n))
+
+      count
+
+
+  /// The number of 0 bits above the highest 1 bit of <param a>.
+  /// {{leadingZeros(1u128)}} is {{127}}; {{leadingZeros(0u128)}} is {{128}}.
+  let leadingZeros(a: UInt128): Int64 =
+    if a == 0 then
+      128
+    else
+      let (_, highest) =
+        List.fold(
+          [ (64, 64), (32, 32), (16, 16), (8, 8), (4, 4), (2, 2), (1, 1) ],
+          (a, 0),
+          fun((x, p), (shift, width)) ->
+            if x >> shift != 0 then (x >> shift, p + width) else (x, p))
+
+      127 - highest
