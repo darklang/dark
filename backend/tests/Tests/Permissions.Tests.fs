@@ -1263,7 +1263,7 @@ let effectsCommand =
       Expect.equal pureCode 0L pureOutput
       Expect.stringContains
         pureOutput
-        "effect-free"
+        "no effects"
         "pure functions have a clear answer"
       for checkedOrWidening in
         [ "Darklang.Stdlib.UInt8.checkedPower"; "Darklang.Stdlib.Int128.fromInt64" ] do
@@ -1272,7 +1272,7 @@ let effectsCommand =
         Expect.equal code 0L output
         Expect.stringContains
           output
-          "effect-free"
+          "no effects"
           $"{checkedOrWidening} cannot raise"
       let! effectOutput, effectCode =
         CliInstance.runWithExit i [ "effects"; "Darklang.Stdlib.Env.get" ]
