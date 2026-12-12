@@ -26,6 +26,7 @@ module WriteReadRoundtrip =
         Stdlib.List.range(0, 2999)
         |> Stdlib.List.map(Stdlib.display)
         |> Stdlib.String.join(",")
+
       let _ = Stdlib.Cli.File.writeBytes(filename, Stdlib.Utf8.encode(text))
       Stdlib.Cli.File.readText(filename) |> Stdlib.Test.equal(Ok(text)))
     |> Builtin.unwrap
