@@ -2070,8 +2070,16 @@ let execute(state: AppState, args: List<String>): AppState =
   | _ ->
     let parsed = parseArgs(args)
     // A name has no spaces, so several words under --exact are several names, not one
-    // phrase that nothing could match exactly.
-    let several = parsed.batch || parsed.exactMatch && Stdlib.List.length(parsed.queryParts) > 1
+    // phrase that nothing could match exactly. Several dotted words, such as
+    // `Int64.toUInt32 UInt32.toInt64`, are several names too.
+    let dotted = fun q ->
+      Stdlib.String.contains(q, ".") && Stdlib.Bool.not(Stdlib.String.contains(q, " "))
+
+    let several =
+      parsed.batch
+      || Stdlib.List.length(parsed.queryParts) > 1
+         && (parsed.exactMatch || Stdlib.List.all(parsed.queryParts, dotted))
+
     if
       Stdlib.Bool.not(several)
       || Stdlib.Bool.not(Stdlib.List.isEmpty(parsed.parseErrors))
