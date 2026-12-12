@@ -311,6 +311,31 @@ let cachedPassesStayOnTheirBranch =
       do! discardAll state
     })
 
+/// The line a `dark test run` ends with.
+let private summaryOf (state : Target) (args : List<string>) : Task<string> =
+  task {
+    let! out = runCliPlain state args
+    return
+      out.Split('\n')
+      |> Array.map (fun line -> line.TrimEnd())
+      |> Array.tryFindBack (fun line ->
+        System.Text.RegularExpressions.Regex.IsMatch(line, @"^\d+ tests?: "))
+      |> Option.defaultWith (fun () -> failtest $"no summary line in: {out}")
+  }
+
+/// A run whose tests none could be cached: its summary has `counts` and says nothing of caching.
+let private runsUncached
+  (state : Target)
+  (args : List<string>)
+  (counts : string)
+  (why : string)
+  : Task<unit> =
+  task {
+    let! line = summaryOf state args
+    Expect.stringContains line counts $"{why}, got: {line}"
+    Expect.isFalse (line.Contains "cached") $"{why}: none can be cached, got: {line}"
+  }
+
 /// Effectful and dynamically-called code cannot be proved pure, even when a
 /// particular run happens to return the same result twice.
 let testsWithoutPurityProofAlwaysRun =
@@ -341,16 +366,16 @@ let testsWithoutPurityProofAlwaysRun =
       System.IO.File.Delete file
 
       do!
-        shows
+        runsUncached
           state
           [ "test"; "run"; "Tests.CacheSafety" ]
-          "4 ran, 0 cached"
+          "4 passed, 0 failed"
           "none of the tests is cached initially"
       do!
-        shows
+        runsUncached
           state
           [ "test"; "run"; "Tests.CacheSafety" ]
-          "4 ran, 0 cached"
+          "4 passed, 0 failed"
           "effectful, incomplete, rendered, and expected-error tests run again"
       do! discardAll state
     })
@@ -395,10 +420,10 @@ test notEqualMessage =
         System.IO.File.Delete file
         for _ in 1..2 do
           do!
-            showsAll
+            runsUncached
               state
               [ "test"; "run"; "Tests.AssertionCache" ]
-              [ "2 passed, 0 failed"; "2 ran, 0 cached" ]
+              "2 passed, 0 failed"
               "a passing test can have inspected a failed assertion"
         do!
           run
@@ -410,7 +435,7 @@ test notEqualMessage =
           showsAll
             state
             [ "test"; "run"; "Tests.AssertionCache" ]
-            [ "0 passed, 2 failed"; "type name changed"; "2 ran, 0 cached" ]
+            [ "0 passed, 2 failed"; "type name changed" ]
             "the renamed type must change both assertion messages"
         do!
           exits
@@ -655,10 +680,10 @@ let testAddAuthorsATest =
           [ "PASS Tests.AddT.doubles"; "1 passed" ]
           "and it runs"
       do!
-        shows
+        runsUncached
           state
           [ "test"; "run"; "Tests.AddT" ]
-          "1 ran, 0 cached"
+          "1 passed, 0 failed"
           "assertion formatting is conservatively rerun"
       do!
         exits
@@ -906,7 +931,7 @@ let packageTestsRespectParallelLimit =
             Expect.equal code 0 $"parallel run succeeds: {output}"
             Expect.stringContains
               output
-              "4 passed, 0 failed; 4 ran, 0 cached"
+              "4 tests: 4 passed, 0 failed"
               "every declaration runs once"
             Expect.equal (started ()).Length 4 "one worker per test"
           // Ordinary eval still uses the saved deny-all policy. Grant only the
@@ -993,7 +1018,7 @@ test writer =
         Expect.equal code 0 $"the run succeeds: {output}"
         Expect.stringContains
           output
-          "5 passed, 0 failed; 5 ran, 0 cached"
+          "5 tests: 5 passed, 0 failed"
           "every test passes"
         let files pattern = System.IO.Directory.GetFiles(launches, pattern)
         Expect.equal
@@ -1084,22 +1109,24 @@ let pureTestsRunInProcess =
           add
             "clock"
             "Stdlib.Test.equal(Stdlib.DateTime.year(Stdlib.DateTime.now()) > 2000, true)"
-        do!
-          showsAll
+        let! inProcess =
+          summaryOf
             state
             [ "test"
               "run"
               "--force"
               "Tests.Routing.pure"
               "Tests.Routing.raises" ]
-            [ "2 passed, 0 failed"; "2 ran, 0 cached; 0 isolated" ]
-            "pure bodies and expected errors need no worker"
-        do!
-          showsAll
-            state
-            [ "test"; "run"; "--force"; "Tests.Routing" ]
-            [ "3 passed, 0 failed"; "3 ran, 0 cached; 1 isolated" ]
-            "even the clock sends a test to a worker"
+        Expect.equal
+          inProcess
+          "2 tests: 2 passed, 0 failed"
+          "pure bodies and expected errors need no worker"
+        let! withClock =
+          summaryOf state [ "test"; "run"; "--force"; "Tests.Routing" ]
+        Expect.equal
+          withClock
+          "3 tests: 3 passed, 0 failed; 1 isolated"
+          "even the clock sends a test to a worker"
         do! discardAll state
       })
 

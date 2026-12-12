@@ -1028,6 +1028,10 @@ let runTestsInRun(
   let initial =
     Counts { passed = 0, failed = 0, cached = 0, ran = 0, isolated = 0, timings = [], results = [] }
 
+  let couldCache =
+    Stdlib.List.zipShortest(selected, cacheSafe)
+    |> Stdlib.List.any(fun((item, safe)) -> isCacheable(item.entity, safe))
+
   let counts =
     runSelected(
       run,
@@ -1058,9 +1062,7 @@ let runTestsInRun(
         printSlowest(counts.timings)
         Stdlib.printLine("")
 
-      Stdlib.printLine(
-        $"{countLine(total)}: {Stdlib.display(counts.passed)} passed, {Stdlib.display(counts.failed)} failed; {Stdlib.display(counts.ran)} ran, {Stdlib.display(counts.cached)} cached; {Stdlib.display(counts.isolated)} isolated")
-
+      Stdlib.printLine(summaryLine(counts, couldCache))
       if counts.failed > 0 then
         let seed = Stdlib.display(run.seed)
         Stdlib.printLine($"Seed {seed}: rerun with --seed {seed} for the same random values")
@@ -1115,6 +1117,25 @@ let countRows(prefix: List<String>, tests: List<(List<String> * Int64)>): List<C
 
 let total(tests: List<(List<String> * Int64)>): Int64 =
   Stdlib.List.fold(tests, 0, fun(sum, (_, n)) -> sum + n)
+
+
+/// The last line of a run. "cached" only when a test here could have been, and "isolated" only
+/// when one was.
+let summaryLine(counts: Counts, couldCache: Bool): String =
+  let total = counts.passed + counts.failed
+  let cached =
+    if couldCache then
+      $"; {Stdlib.display(counts.ran)} ran, {Stdlib.display(counts.cached)} cached"
+    else
+      ""
+
+  let isolated =
+    if counts.isolated > 0 then
+      $"; {Stdlib.display(counts.isolated)} isolated"
+    else
+      ""
+
+  $"{countLine(total)}: {Stdlib.display(counts.passed)} passed, {Stdlib.display(counts.failed)} failed{cached}{isolated}"
 
 
 let countLine(tests: Int64): String =
