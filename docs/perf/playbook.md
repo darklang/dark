@@ -276,9 +276,8 @@ though its allocation column repeats to 0.1 KB.
 - `dark profile` turns every counter and a clock read per call on, and the builtin path then reads
   the allocation counter twice per call. Per-call figures from it are upper bounds; take absolute
   numbers from a run without it. Compare a profile with a profile.
-- A package fn's time in a profile includes its callees, and a recursive fn's includes itself
-  again for every level, so its total can pass the slice's wall time. Read recursive fns by calls
-  and us/call.
+- A package fn's time in a profile includes its callees. A recursive fn's time is taken at its
+  outermost call only, so its us/call is that time spread over every call, not the cost of one level.
 - `fnprofile` reports the minimum per call across however many profiles you give it. Give it three.
 - The interactive CLI under `dark profile` gets a slice per key: a wait for input ends one and
   the key that ends the wait names the next. The time spent waiting is in no slice and in no fn.

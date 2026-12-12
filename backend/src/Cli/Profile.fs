@@ -6,7 +6,8 @@
 ///   {"kind":"slice","index":…,"input":…,"wallMs":…,"instructions":…,"frames":…,
 ///    "builtinCalls":…,"packageCalls":…,"allocBytes":…,"fns":[{"fn":…,"kind":"package"|"builtin",
 ///    "calls":…,"ns":…,"allocBytes":…}, …]}
-/// one slice per stretch between waits for input. A package fn's `ns` includes its callees; a
+/// one slice per stretch between waits for input. A package fn's `ns` includes its callees (a
+/// recursive fn's is taken at its outermost call only); a
 /// builtin's `allocBytes` is what its body allocated (package fns have none).
 module Cli.Profile
 
