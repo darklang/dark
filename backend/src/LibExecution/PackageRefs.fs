@@ -361,6 +361,7 @@ module Type =
       let private p addl = p ("Parser" :: addl)
       let point = p [] "Point"
       let range = p [] "Range"
+      let diagnostic = p [] "Diagnostic"
       let fileKind = p [] "FileKind"
 
       module CliScript =

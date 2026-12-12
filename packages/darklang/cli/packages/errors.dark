@@ -468,16 +468,15 @@ let didYouMean(branchId: Uuid, originalName: List<String>): List<String> =
 
 /// Prints every parse diagnostic, so one save shows all there is to fix. Returns true when
 /// parsing failed.
-let reportParseErrors(
-  diagnostics: List<(LanguageTools.Parser.Range * String * Option<String>)>)
-  : Bool =
+let reportParseErrors(diagnostics: List<LanguageTools.Parser.Diagnostic>): Bool =
   diagnostics
-  |> Stdlib.List.iter(fun((range, message, hint)) ->
+  |> Stdlib.List.iter(fun d ->
+    let range = d.range
     let lineNum = range.start.row + 1 |> Stdlib.display
     // 1-based column, matching renderDiagnostic and the line number above
     let colNum = range.start.column + 1 |> Stdlib.display
-    printErr($"Parse error at line {lineNum}, column {colNum}: {message}")
-    match hint with
+    printErr($"Parse error at line {lineNum}, column {colNum}: {d.message}")
+    match d.hint with
     | Some(hint) -> printHint(hint)
     | None -> ())
 

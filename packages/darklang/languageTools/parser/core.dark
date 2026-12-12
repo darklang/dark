@@ -12,6 +12,16 @@ type Range =
     end_: Point }
 
 
+/// A mistake the parser found: where, its code (`LEX`, `PARSE-EXPECTED`, ...), what is wrong,
+/// other places it points at (the `[` an unclosed list opened with), and how to fix it.
+type Diagnostic =
+  { range: Range
+    code: String
+    message: String
+    related: List<(Range * String)>
+    hint: Option<String> }
+
+
 /// The kind of file `Builtin.parse` reads. In a `Script`, a top-level `let x = ...` binds
 /// over the rest of the file, and test assertions are errors. In a
 /// `Package` that `let` is an error (values use `val`), and so are top-level expressions
