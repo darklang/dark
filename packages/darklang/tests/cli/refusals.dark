@@ -72,7 +72,7 @@ val refusals: List<(List<String> * String)> =
 
     (
       [ "commits", "zzznope" ],
-      "error: `dark commits` takes a count, not a branch name.\n  this branch's commits:  dark commits\n  that branch's history:  dark log zzznope")
+      "error: `dark commits` takes a count, not a branch name.\n  this branch's commits:  dark commits\n  what that branch changes:  dark diff zzznope")
 
     (
       [ "backups", "restore" ],
@@ -84,7 +84,7 @@ val refusals: List<(List<String> * String)> =
 
     (
       [ "log", "zzznope" ],
-      "error: no branch \"zzznope\".\n  hint: `dark branches` lists them.")
+      "error: `dark log` takes a count, not a branch name.\n  this branch's commits:  dark log\n  what that branch changes:  dark diff zzznope")
 
     (
       [ "rebase", "zzznope" ],
@@ -137,7 +137,7 @@ val refusals: List<(List<String> * String)> =
       "error: Cannot show deps for Zzz.Nope.nope: Not found: Zzz")
 
     (
-      [ "log", "zzznope", "--json" ],
+      [ "branch", "ops", "zzznope", "--json" ],
       "error: no branch \"zzznope\".\n  hint: `dark branches` lists them.")
 
     (

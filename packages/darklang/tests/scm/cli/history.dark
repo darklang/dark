@@ -1,4 +1,4 @@
-/// `dark commits`, `dark log`, `dark show`, `dark ops`, `dark diff`: reading history and changes,
+/// `dark commits`, `dark log`, `dark show`, `dark ops`, `dark branch ops`, `dark diff`: reading history and changes,
 /// and what `ops`, `undo` and `deps` answer on a branch.
 /// The helpers are in `helpers.dark`.
 module Darklang.SCM.Tests.Cli
@@ -91,22 +91,26 @@ test showDiffsWhatACommitChanged = scenario(fun dark ->
         "several commits in one call") ]))
 
 
-// Odd, but today's behaviour: on a branch, `log` lists the branch's ops (oldest first), not its
-// commits as it does on main.
-test onABranchLogListsOpsAndCommitsListsCommits = scenario(fun dark ->
+/// `log` means commits on every branch; a branch's ops are `dark branch ops <name>`.
+test onABranchLogListsCommitsAndBranchOpsListsOps = scenario(fun dark ->
   [ switch(dark, "feat")
     saveNumber(dark, "Tests.App.a", "1")
     commit(dark, "feat one")
     saveNumber(dark, "Tests.App.b", "2")
     commit(dark, "feat two")
+    same(
+      commitMessages(dark, [ "log", "--json" ]),
+      [ "feat two", "feat one" ],
+      "log on a branch lists the branch's commits")
+
     says(
       dark,
-      [ "log" ],
+      [ "branch", "ops", "feat" ],
       "ops on branch \"feat\" (oldest first)",
-      "log on a branch lists ops")
+      "branch ops lists ops")
 
     same(
-      rows(json(dark, [ "log", "--json" ]))
+      rows(json(dark, [ "branch", "ops", "feat", "--json" ]))
       |> Stdlib.List.map(fun op -> text(op, "op"))
       |> Stdlib.List.filter(fun op -> Stdlib.String.startsWith(op, "SetName"))
       |> Stdlib.List.map(fun op ->
@@ -114,7 +118,7 @@ test onABranchLogListsOpsAndCommitsListsCommits = scenario(fun dark ->
         |> Stdlib.List.head
         |> Stdlib.Option.withDefault("")),
       [ "SetName Tests.App.a", "SetName Tests.App.b" ],
-      "log --json lists the branch's names in order")
+      "branch ops --json lists the branch's names in order")
 
     same(
       commits(dark),
@@ -124,9 +128,15 @@ test onABranchLogListsOpsAndCommitsListsCommits = scenario(fun dark ->
     switch(dark, "main")
     says(
       dark,
-      [ "log", "feat" ],
+      [ "branch", "ops", "feat" ],
       "SetName Tests.App.b",
-      "log <branch> reads a branch from main")
+      "branch ops <branch> reads a branch from main")
+
+    refuses(
+      dark,
+      [ "log", "feat" ],
+      "`dark log` takes a count, not a branch name",
+      "log takes no branch")
 
     same(commits(dark), [], "and main's history has none of it") ])
 
@@ -174,16 +184,16 @@ test diffShowsTheDraftOrWhatABranchChanges =
         "and lists what the draft changes") ])
 
 
-/// `diff` and `log` answer in JSON too, and `--json` can go either side of the branch name.
+/// `diff` and `branch ops` answer in JSON too, and `--json` can go either side of the branch name.
 test diffAndLogAnswerInJsonWithTheFlagOnEitherSide = scenario(fun dark ->
   [ switch(dark, "feat")
     saveNumber(dark, "Tests.App.only", "1")
     same(
-      rows(json(dark, [ "log", "--json" ]))
+      rows(json(dark, [ "branch", "ops", "feat", "--json" ]))
       |> Stdlib.List.map(fun op -> number(op, "seq"))
       |> Stdlib.List.head,
       Some(0),
-      "on a branch, log --json numbers the ops from the start")
+      "branch ops --json numbers the ops from the start")
 
     switch(dark, "main")
     same(

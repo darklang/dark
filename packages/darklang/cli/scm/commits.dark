@@ -104,7 +104,7 @@ let executeDetailed(state: AppState, limit: Int64, housekeeping: Housekeeping): 
 
 let help(_state: AppState): String =
   [ ""
-    "  dark commits           the 20 most recent"
+    "  dark commits           the 20 most recent (`dark log` is the same)"
     "  dark commits <n>       the n most recent"
     "  dark commits --detailed   each commit followed by its ops"
     "  dark commits --all        include housekeeping (branch archive) commits"
@@ -137,16 +137,17 @@ let execute(state: AppState, args: List<String>): AppState =
     | [n] -> Stdlib.Int64.parse(n) |> Stdlib.Result.toOption
     | _ -> Some(20)
 
-  // A branch name is the thing people put here, because `dark log <branch>` takes one. Answering with
+  // A branch name is the thing people put here, because `dark diff <branch>` takes one. Answering with
   // the help, or defaulting the count, would be answering plausibly rather than refusing.
   match args, limit with
   | [n], Some(l) when l <= 0 ->
     printErr($"`dark commits` takes a positive count; got {n}.")
     failed(state)
   | [n], None ->
-    printErr("`dark commits` takes a count, not a branch name.")
-    Stderr.note("  this branch's commits:  dark commits")
-    Stderr.note($"  that branch's history:  dark log {n}")
+    let verb = Stdlib.List.head(state.commandLine) |> Stdlib.Option.withDefault("commits")
+    printErr($"`dark {verb}` takes a count, not a branch name.")
+    Stderr.note($"  this branch's commits:  dark {verb}")
+    Stderr.note($"  what that branch changes:  dark diff {n}")
     failed(state)
   | _, _ ->
     let limit = limit |> Stdlib.Option.withDefault(20)

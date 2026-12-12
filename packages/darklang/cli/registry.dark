@@ -202,7 +202,7 @@ module Registry =
         ("archive", Accepts.between(1, 1, [ "-y", "--yes" ]))
         ("rename", Accepts.between(2, 2, []))
         ("diff", Accepts.between(1, 1, [ "--source" ]))
-        ("log", Accepts.between(1, 1, []))
+        ("ops", Accepts.between(1, 1, [ "--json" ]))
         ("merge", Accepts.between(1, 1, [ "-y", "--yes", "--allow-type-errors", "--dry-run" ]))
         ("rebase", Accepts.between(1, 1, []))
         ("resolve", Accepts.between(3, 3, [])) ],
@@ -222,8 +222,6 @@ module Registry =
   let acceptsSwitch(): Accepts.Accepts = Accepts.upTo(1, [ "-c", "--create" ])
 
   let acceptsDiff(): Accepts.Accepts = Accepts.upTo(1, [ "--source", "--json" ])
-
-  let acceptsLog(): Accepts.Accepts = Accepts.upTo(1, [ "--json" ])
 
   let acceptsResolve(): Accepts.Accepts = Accepts.between(3, 3, [])
 
@@ -728,13 +726,12 @@ module Registry =
         Status.help,
         Status.complete)
 
-      // `commits`, not `log`: every noun in this CLI says what it lists (`ops`, `branches`, `conflicts`), and
-      // `log` only reads as "commits" if you've used git. `log` is its own command, meaning whichever
-      // history you're standing in.
+      // `commits`, with `log` as the name git users reach for. It means commits everywhere; a branch's
+      // ops are `dark ops` there, or `dark branch ops <name>` from anywhere.
       (
         "commits",
         "Your commits, newest first",
-        [ "history" ],
+        [ "history", "log" ],
         acceptsCommits,
         Commits.execute,
         Commits.help,
@@ -818,15 +815,6 @@ module Registry =
         [],
         acceptsDiff,
         Branch.executeDiffCmd,
-        Branch.help,
-        Branch.complete)
-
-      (
-        "log",
-        "History: commits on main, a branch's ops on a branch",
-        [],
-        acceptsLog,
-        Branch.executeLogCmd,
         Branch.help,
         Branch.complete)
 
@@ -1237,7 +1225,7 @@ module Registry =
           "ack"
           "ops" ])
 
-      ("Branches", [ "branch", "branches", "switch", "merge", "rebase", "diff", "log", "resolve" ])
+      ("Branches", [ "branch", "branches", "switch", "merge", "rebase", "diff", "resolve" ])
       ("Installation", [ "install", "update", "uninstall", "version", "install-status" ])
       ("Security", [ "effects", "permissions" ])
       ("Utilities", [ "clear", "help", "docs", "quit", "workbench", "backups", "config" ]) ]

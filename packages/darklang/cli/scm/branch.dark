@@ -333,7 +333,7 @@ let executeArchive(state: AppState, branchRef: String, confirm: Confirm): AppSta
 
 
 /// The page for `dark branch` AND for the root commands that share this file's subject: `branches`,
-/// `switch`, `rebase`, `diff`, `log`, `resolve`. They are one thing seen from six angles, and the "Also
+/// `switch`, `rebase`, `diff`, `resolve`. They are one thing seen from five angles, and the "Also
 /// at the root" block below is where each of them is documented. `merge` gets its own page
 /// (`mergeHelp`) because it is the one that moves work into a parent and the questions are different.
 let help(_state: AppState): String =
@@ -350,7 +350,7 @@ let help(_state: AppState): String =
     "  dark branch rename <old> <new>   give a branch a different name"
     "  dark branch archive <name> [-y|--yes]  discard a branch + its unmerged work"
     "  dark branch diff <name> [--source]  what it changes vs its parent, with source"
-    "  dark branch log <name>        its ops, oldest-first"
+    "  dark branch ops <name>        its ops, oldest-first"
     ""
     "  Also at the root, because you reach for them constantly:"
     "  dark branches                 same as `dark branch list`"
@@ -361,10 +361,9 @@ let help(_state: AppState): String =
     "  dark merge <name> --allow-type-errors   even with type errors in it"
     "  dark rebase <name> [--dry-run]  accept the parent's changes into a branch"
     "  dark diff <name>              same as `dark branch diff`"
-    "  dark log [name]               its ops; on main, the commits"
     "  dark resolve <branch> <name> mine|theirs"
     "                                keep the branch's, or the parent's"
-    "  `branches`, `diff` and `log` take --json."
+    "  `branches`, `diff` and `branch ops` take --json."
     ""
     "  Conflicts: `dark conflicts branch <name>` previews; `dark"
     "  conflicts` reviews recorded ones."
@@ -389,7 +388,7 @@ let execute(state: AppState, args: List<String>): AppState =
   | ["archive", id] -> executeArchive(state, id, Confirm.assumeIf(has("-y") || has("--yes")))
   | ["rename", id, newName] -> executeRename(state, id, newName)
   | ["diff", id] -> executeDiffCmd(state, Stdlib.List.prepend(flags, id))
-  | ["log", id] -> executeLogCmd(state, [ id ])
+  | ["ops", id] -> executeOpsCmd(state, id)
   | ["merge", id] -> executeMergeCmd(state, Stdlib.List.prepend(flags, id))
   | ["rebase", id] -> executeRebase(state, id)
   | ["resolve", id, name, choice] -> executeResolve(state, id, name, choice)
@@ -419,7 +418,7 @@ val knownSubcommands =
     "rename"
     "archive"
     "diff"
-    "log"
+    "ops"
     "merge"
     "rebase"
     "resolve" ]
@@ -498,7 +497,7 @@ let executeSwitchCmd(state: AppState, args: List<String>): AppState =
 /// word was typed. Branch names are the right answer for nearly all of them, so offer those plus the
 /// subcommands and let the prefix filter sort it out.
 let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =
-  let branchTakingSubcommands = [ "switch", "archive", "diff", "log", "merge", "rebase", "resolve" ]
+  let branchTakingSubcommands = [ "switch", "archive", "diff", "ops", "merge", "rebase", "resolve" ]
   let subcommands =
     Stdlib.List.concat(branchTakingSubcommands, [ "list", "current", "create", "new", "rename" ])
 

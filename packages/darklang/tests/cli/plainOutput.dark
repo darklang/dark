@@ -53,8 +53,6 @@ val answering: List<List<String>> =
     [ "branches" ]
     [ "diff" ]
     [ "diff", "feature" ]
-    [ "log" ]
-    [ "log", "feature" ]
     [ "conflicts" ]
     [ "conflicts", "branch", "feature" ]
     [ "deps", "Tests.Plain.f" ]

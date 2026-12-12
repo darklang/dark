@@ -120,7 +120,7 @@ dark switch <name>             move to a branch; `dark switch main` goes back
 dark branches                  list the branches
 dark branch archive <name>     discard a branch and its unmerged work
 dark diff <name>               what a branch changes, compared with its parent
-dark log [<name>]              a branch's changes, oldest first
+dark branch ops <name>         a branch's ops, oldest first
 ```
 
 You name a branch on the command line. Underneath, it has an id, so renaming a
@@ -157,7 +157,7 @@ dark rebase <name>         make the parent's current state the branch's base
 A branch with uncommitted edits can't merge. Commit or discard them first.
 
 After you merge the branch you are on, you are on its parent. A merged branch
-stays in `dark branches`, marked as merged, and `diff` and `log` still work on
+stays in `dark branches`, marked as merged, and `diff` and `branch ops` still work on
 it. You can't switch to it.
 
 ## Conflicts
