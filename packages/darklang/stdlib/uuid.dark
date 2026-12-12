@@ -4,6 +4,12 @@ type ParseError =
   | BadFormat
 
 
+impl Display for ParseError =
+  let display(e: ParseError): String =
+    match e with
+    | BadFormat -> "not in the expected format"
+
+
 /// Generate a new <type Uuid> v4 according to RFC 4122
 let generate(): Uuid =
   Builtin.uuidGenerate()

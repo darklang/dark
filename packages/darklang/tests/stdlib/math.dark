@@ -1,5 +1,26 @@
 module Darklang.Stdlib.Math.Tests
 
+// The Stdlib's errors print as a short phrase.
+test errorsDisplay =
+  [ $"{Stdlib.Math.DivisionError.DivisionByZero}"
+    $"{Stdlib.Math.PowerError.NegativeExponent}"
+    $"{Stdlib.Int64.ParseError.OutOfRange}"
+    $"{Stdlib.UInt8.ParseError.BadFormat}"
+    $"{Stdlib.String.IndexError.IndexOutOfBounds}"
+    $"{Stdlib.List.ChunkBySizeError.SizeMustBeGreaterThanZero}"
+    $"{Stdlib.Duration.ParseError.UnknownUnit}"
+    $"{Stdlib.Regex.RegexError.InvalidPattern("unclosed group", 3)}" ]
+  |> Stdlib.Test.equal(
+    [ "division by zero"
+      "negative exponent"
+      "out of range"
+      "not in the expected format"
+      "index out of bounds"
+      "the chunk size must be greater than 0"
+      "the unit must be s, m, h or d"
+      "invalid pattern at 3: unclosed group" ])
+
+
 // Expected values are rounded. Use an absolute tolerance of 1e-12 for zero
 // and 1e-10 for the other values here.
 let near(actual: Float64, expected: Float64): Stdlib.Test.Result =

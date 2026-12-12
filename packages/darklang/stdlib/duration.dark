@@ -18,6 +18,14 @@ type ParseError =
   | UnknownUnit
 
 
+impl Display for ParseError =
+  let display(e: ParseError): String =
+    match e with
+    | MissingUnit -> "no unit: end with s, m, h or d"
+    | InvalidNumber -> "not a whole number"
+    | UnknownUnit -> "the unit must be s, m, h or d"
+
+
 /// Create a <type Duration> from <param seconds> seconds.
 let fromSeconds(seconds: Int64): Duration =
   Duration { seconds = seconds }

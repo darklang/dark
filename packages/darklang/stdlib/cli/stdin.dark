@@ -16,6 +16,12 @@ type ReadLineError =
   | NotUtf8
 
 
+impl Display for ReadLineError =
+  let display(e: ReadLineError): String =
+    match e with
+    | NotUtf8 -> "the input is not UTF-8"
+
+
 /// Read one line from stdin, without its trailing newline: {{Ok None}} at EOF, or
 /// {{Error NotUtf8}} where <fn readLineOrEnd> raises.
 let checkedReadLine(): Result<Option<String>, ReadLineError> =

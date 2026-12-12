@@ -270,6 +270,12 @@ type IndexError =
   | IndexOutOfBounds
 
 
+impl Display for IndexError =
+  let display(e: IndexError): String =
+    match e with
+    | IndexOutOfBounds -> "index out of bounds"
+
+
 /// Returns {{Ok}} the characters of <param string> from <param from> up to, but not
 /// including, <param to> (0-based, EGC, not byte). Returns {{Error IndexOutOfBounds}}
 /// unless {{0 <= from <= to <= length}}. <fn String.first> and <fn String.dropFirst>
@@ -439,6 +445,13 @@ let repeat(string: String, count: Int64): String =
 type RepeatError =
   | NegativeCount
   | TooLong
+
+
+impl Display for RepeatError =
+  let display(e: RepeatError): String =
+    match e with
+    | NegativeCount -> "negative count"
+    | TooLong -> "the result would be too long"
 
 
 /// Returns {{Ok}} <param string> repeated <param count> times, or

@@ -9,6 +9,12 @@ type ParseError =
   | BadFormat
 
 
+impl Display for ParseError =
+  let display(e: ParseError): String =
+    match e with
+    | BadFormat -> "not in the expected format"
+
+
 impl Modulo for BigInt =
   /// The remainder after <param a> `/` <param b>, with <param a>'s sign:
   /// {{-7z % 3z == -1z}} and {{7z % -3z == 1z}}. Raises when <param b> is {{0}}.

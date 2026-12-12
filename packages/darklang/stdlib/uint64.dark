@@ -5,6 +5,13 @@ type ParseError =
   | OutOfRange
 
 
+impl Display for ParseError =
+  let display(e: ParseError): String =
+    match e with
+    | BadFormat -> "not in the expected format"
+    | OutOfRange -> "out of range"
+
+
 /// The smallest <type UInt64>: {{0}}
 val minValue = 0u64
 
