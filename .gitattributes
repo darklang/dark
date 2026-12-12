@@ -1,2 +1,4 @@
 backend/testfiles/serialization-artifacts/*.bin linguist-generated=true
 backend/testfiles/serialization-artifacts/*.json linguist-generated=true
+# GitHub has no Dark grammar; F# colours it closely. Not detectable, so the language bar stays as it is.
+*.dark linguist-language=F# linguist-detectable=false
