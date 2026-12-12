@@ -63,16 +63,18 @@ main() {
 
   if command -v curl >/dev/null 2>&1; then
     fetch() {
-      curl -fsSL -H "accept: application/vnd.github+json" \
+      curl -fsL -H "accept: application/vnd.github+json" \
         -H "user-agent: darklang-installer" "$1"
     }
     download() { curl -fL --progress-bar -o "$2" "$1"; }
+    download_quietly() { curl -fsSL -o "$2" "$1"; }
   elif command -v wget >/dev/null 2>&1; then
     fetch() {
       wget -qO- --header="accept: application/vnd.github+json" \
         --header="user-agent: darklang-installer" "$1"
     }
     download() { wget -qO "$2" "$1"; }
+    download_quietly() { wget -qO "$2" "$1"; }
   else
     fail "curl or wget is required"
   fi
@@ -171,7 +173,7 @@ main() {
   # release without its checksums file. It doesn't authenticate the release; a
   # signature checked against a key pinned here would.
   download "$asset_url" "$tmpdir/dark.gz" || fail "download failed: $asset_url"
-  download "$sums_url" "$tmpdir/sums.txt" || fail "download failed: $sums_url"
+  download_quietly "$sums_url" "$tmpdir/sums.txt" || fail "download failed: $sums_url"
   expected=$(awk -v f="$asset_name" '$2 == f { print $1; exit }' "$tmpdir/sums.txt")
   [ -n "$expected" ] ||
     fail "release $tag's checksums file doesn't list $asset_name; nothing was installed"
