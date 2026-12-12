@@ -18,6 +18,18 @@ test anEffectfulFnNamesThem = Instance.withInstance(fun i ->
   Instance.says(out, "\n  effects: file-read", "the effect it has"))
 
 
+test aFnTakingAFunctionSaysItDependsOnIt = Instance.withInstance(fun i ->
+  let (_, out, _) =
+    Instance.streams(
+      i,
+      [ "fn", "Me.Fx.apply", "(f: Int64 -> Int64, x: Int64): Int64 = f(x)" ])
+
+  Instance.says(
+    out,
+    "\n  effects: depends on f",
+    "the parameter that decides it"))
+
+
 test aSaveSaysWhatChanged = Instance.withInstance(fun i ->
   let _ = Instance.ran(i, [ "fn", "Me.Fx.f", pureFn ])
   let (_, impure, _) = Instance.streams(i, [ "fn", "Me.Fx.f", readsFn ])

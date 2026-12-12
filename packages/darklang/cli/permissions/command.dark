@@ -294,7 +294,7 @@ let shortVersion(hash: String): String =
 
 let requirementSummary(requirements: List<LanguageTools.Permissions.Effect>): String =
   if Stdlib.List.isEmpty(requirements) then
-    "effect-free"
+    "none"
   else
     Stdlib.String.join(requirements |> Stdlib.List.map(LanguageTools.Permissions.effectName), ", ")
 
@@ -310,8 +310,45 @@ let describeRequirements(requirements: (List<LanguageTools.Permissions.Effect> *
   | effects, false -> requirementSummary(effects) + ", possibly more"
 
 
+/// The fn-typed parameters of the fn <param hash>. When the analysis stops at a call to one of
+/// them, they are what decides the effects.
+let callbackParams(hash: String): List<String> =
+  match LanguageTools.PackageManager.Function.get(LanguageTools.ProgramTypes.Hash.Hash(hash)) with
+  | Some(fn) ->
+    fn.parameters
+    |> Stdlib.List.filterMap(fun p ->
+      match p.typ with
+      | TFn(_, _) -> Some(p.name)
+      | _ -> None)
+  | None -> []
+
+
+/// `describeRequirements`, saying `depends on fn` instead of "not fully known" for a fn that
+/// takes a function.
+let describeFor(
+  hash: String,
+  requirements: (List<LanguageTools.Permissions.Effect> * Bool))
+  : String =
+  match requirements with
+  | effects, false ->
+    match callbackParams(hash) with
+    | [] -> describeRequirements(requirements)
+    | params ->
+      let dependsOn = "depends on " + Stdlib.String.join(params, ", ")
+      if Stdlib.List.isEmpty(effects) then
+        dependsOn
+      else
+        requirementSummary(effects) + ", " + dependsOn
+  | _ -> describeRequirements(requirements)
+
+
 let requirementDisplay(hash: String): String =
-  describeRequirements(permissionRequirementsForHash(hash))
+  describeFor(hash, permissionRequirementsForHash(hash))
+
+
+/// A badge beside a name has no label to lean on, so "none" says what it is.
+let badgeText(description: String): String =
+  if description == "none" then "no effects" else description
 
 
 /// The bracketed requirements badge listings show next to each function, by hash,
@@ -324,7 +361,8 @@ let requirementBadges(
       hashes |> Stdlib.List.map(LanguageTools.ProgramTypes.hashToString))
 
   Stdlib.List.zipShortest(hashes, requirements)
-  |> Stdlib.List.map(fun((hash, r)) -> (hash, "[" + describeRequirements(r) + "]"))
+  |> Stdlib.List.map(fun((hash, r)) ->
+    (hash, "[" + badgeText(describeFor(LanguageTools.ProgramTypes.hashToString(hash), r)) + "]"))
   |> Stdlib.Dict.fromList
 
 
@@ -371,7 +409,7 @@ let renderAccessReport(name: String, facts: AccessReportFacts): List<String> =
     if effectFree then
       "none"
     else
-      describeRequirements((facts.effects, facts.complete))
+      describeFor(facts.hash, (facts.effects, facts.complete))
 
   let analysisLines =
     if facts.complete then
@@ -801,10 +839,7 @@ let approvalReviewReasonText(reason: LanguageTools.Permissions.ApprovalReviewRea
   | FunctionTypeChanged -> "the function's type changed"
   | PermissionAnalysisIncomplete -> "permission analysis is incomplete"
   | RequiredPermissionsChanged(before, after) ->
-    "permission requirements changed from "
-    + requirementSummary(before)
-    + " to "
-    + requirementSummary(after)
+    "effects changed from " + requirementSummary(before) + " to " + requirementSummary(after)
 
 
 let approvalFailureText(failure: LanguageTools.Permissions.ApprovalFailure): String =

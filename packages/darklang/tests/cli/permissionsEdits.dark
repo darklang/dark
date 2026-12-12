@@ -136,4 +136,4 @@ module PermissionsEdits =
       [ "the function's type changed"
         "permission analysis is incomplete"
         "the previously approved version old is no longer available for comparison"
-        "permission requirements changed from effect-free to clock" ])
+        "effects changed from none to clock" ])
