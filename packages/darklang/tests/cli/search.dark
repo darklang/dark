@@ -134,7 +134,7 @@ test dottedMissSuggestsFullNames = Instance.withInstance(fun i ->
       Instance.doesNotSay(output, "Each word alone", "no per-word matches") ]))
 
 
-/// A search for several things at once shows the best match for each.
+/// A search for several things at once shows the best match for each, with its signature.
 test severalThingsAtOnce = Instance.withInstance(fun i ->
   let output =
     Stdlib.Cli.Tui.Text.stripSgr(
@@ -143,17 +143,17 @@ test severalThingsAtOnce = Instance.withInstance(fun i ->
   Stdlib.Test.all(
     [ Instance.says(
         output,
-        "sha256: Darklang.Stdlib.Crypto.sha256,",
+        "      Darklang.Stdlib.Crypto.sha256 (",
         "sha256 alone")
 
       Instance.says(
         output,
-        "hex: Darklang.Stdlib.Base16.encode",
+        "      Darklang.Stdlib.Base16.encode (",
         "hex by its synonym")
 
       Instance.says(
         output,
-        "readfile: Darklang.Stdlib.Cli.File.readText",
+        "      Darklang.Stdlib.Cli.File.readText (",
         "readFile by its synonym")
 
       Instance.doesNotSay(

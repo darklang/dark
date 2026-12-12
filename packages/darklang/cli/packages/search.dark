@@ -751,10 +751,34 @@ type NothingFound =
     fallback: Option<FallbackSuggestions>
 
     // Closest matches when nothing has every word: each name, with the words it matched.
-    partial: List<(String * List<String>)> }
+    partial: List<(String * List<String>)>
+
+    // The signature of each fn named in wordCounts, so it can be called without a `view`.
+    signatures: List<(String * String)> }
 
 
-val nothingToTry = NothingFound { wordCounts = [], didYouMean = [], fallback = None, partial = [] }
+val nothingToTry =
+  NothingFound { wordCounts = [], didYouMean = [], fallback = None, partial = [], signatures = [] }
+
+
+// <param name> with the signature of the fn it names, if it names one.
+let signatureOf(branchId: Uuid, name: String): Option<(String * String)> =
+  match Stdlib.String.split(name, ".") with
+  | [owner, ...rest] ->
+    match Stdlib.List.reverse(rest) with
+    | [fnName, ...reversed] ->
+      let modules = Stdlib.List.reverse(reversed)
+      let location =
+        LanguageTools.ProgramTypes.PackageLocation
+          { owner = owner, modules = modules, name = fnName }
+
+      LanguageTools.PackageManager.Function.find(branchId, location)
+      |> Stdlib.Option.andThen(fun h -> LanguageTools.PackageManager.Function.get(h))
+      |> Stdlib.Option.map(fun fn ->
+        let ctx = Signatures.rootContext(branchId, Stdlib.List.prepend(modules, owner))
+        (name, Signatures.formatFn(ctx, fn)))
+    | [] -> None
+  | [] -> None
 
 
 // TODO: this only helps when nothing has every word. Searches like "parse json text" or
@@ -890,11 +914,18 @@ let nothingFound(
           | [] -> None
           | near -> Some((w, near)))
 
+  let wordCounts = if several then counts else []
   NothingFound
-    { wordCounts = if several then counts else []
+    { wordCounts = wordCounts
       didYouMean = didYouMean
       fallback = None
-      partial = partial }
+      partial = partial
+      signatures =
+        wordCounts
+        |> Stdlib.List.map(fun((_, _, best)) -> best)
+        |> Stdlib.List.flatten
+        |> Stdlib.List.unique
+        |> Stdlib.List.filterMap(fun name -> signatureOf(branchId, name)) }
 
 
 /// Real names near a dotted <param query> that found nothing: what <fn Errors.didYouMean> makes of
@@ -941,13 +972,20 @@ let nothingFoundLines(found: NothingFound): List<String> =
         counts
         |> Stdlib.List.map(fun((w, n, best)) ->
           match best with
-          | [] -> $"    {w}: nothing"
+          | [] -> [ $"    {w}: nothing" ]
           | names ->
-            let shown = Stdlib.String.join(names, ", ")
             let more =
               if n > Stdlib.List.length(names) then $" ({Stdlib.display(n)} in all)" else ""
 
-            $"    {w}: {shown}{more}")
+            let rows =
+              names
+              |> Stdlib.List.map(fun name ->
+                match Stdlib.List.findFirst(found.signatures, fun((s, _)) -> s == name) with
+                | Some((_, signature)) -> $"      {name} {signature}"
+                | None -> $"      {name}")
+
+            Stdlib.List.prepend(rows, $"    {w}{more}:"))
+        |> Stdlib.List.flatten
 
       Stdlib.List.prepend(each, "  No item matches every word. Each word alone:")
 
