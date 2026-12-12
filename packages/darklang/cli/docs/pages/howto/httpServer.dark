@@ -302,6 +302,58 @@ let bad =
 (createNote(bad)).statusCode   // => 400
 ```
 
+### Read an HTML form
+
+A `<form method="post">` sends its fields in the body, encoded as a query
+string is. @Stdlib.Http.Request.formParam returns one field, decoded, and
+@Stdlib.Http.Request.formParams returns every pair:
+
+```dark
+let req =
+  Stdlib.Http.Request.make(
+    "POST",
+    "/notes",
+    [],
+    Stdlib.Utf8.encode("title=Shopping+list&body=milk%2C+eggs"))
+
+Stdlib.Http.Request.formParam(req, "title")   // => Some("Shopping list")
+Stdlib.Http.Request.formParam(req, "body")    // => Some("milk, eggs")
+```
+
+After a form post, answer with a redirect, so that reloading the page doesn't
+send the form again. `303` tells the browser to follow it with a `GET`:
+
+```dark
+let saved =
+  Stdlib.Http.responseWithHeaders(
+    303,
+    [ ("Location", "/notes") ],
+    Stdlib.Bytes.empty)
+
+saved.statusCode   // => 303
+```
+
+### Read cookies
+
+@Stdlib.Http.Request.cookie returns one cookie's value as the browser sent it.
+Set one with a `Set-Cookie` header on the response:
+
+```dark
+let req =
+  Stdlib.Http.Request.make(
+    "GET",
+    "/",
+    [ ("Cookie", "theme=dark; lang=en") ],
+    Stdlib.Bytes.empty)
+
+Stdlib.Http.Request.cookie(req, "theme")   // => Some("dark")
+
+Stdlib.Http.responseWithHeaders(
+  200,
+  [ ("Set-Cookie", "theme=light; Path=/; HttpOnly; SameSite=Lax") ],
+  Stdlib.Utf8.encode("saved"))
+```
+
 ## Use route parameters
 
 A route can name a part of the path with a colon, such as `:id` in
@@ -388,6 +440,24 @@ common ones, and checks that a number is a status:
 ```dark
 Stdlib.Http.Status.toInt64(Stdlib.Http.Status.tooManyRequests)   // => 429
 Stdlib.Result.isError(Stdlib.Http.Status.fromInt64(99))          // => true
+```
+
+## Serve a folder of files
+
+@Stdlib.HttpServer.serveDir answers from a folder, for a static site: `/` is
+`index.html`, `/docs/` is `docs/index.html`, `/docs` redirects to `/docs/`, and
+the Content-Type comes from the file's extension (@Stdlib.Http.contentTypeFor). A
+missing file gets the folder's `404.html` if it has one. A relative folder is
+under the folder `dark serve` started in.
+
+```
+let site(req: Stdlib.Http.Request): Stdlib.Http.Response =
+  Stdlib.HttpServer.serveDir("public", req)
+```
+
+```bash
+dark permissions allow file read $PWD/public
+dark serve MyApp.site
 ```
 
 ## Store data in a file

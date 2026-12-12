@@ -1,5 +1,30 @@
 module Darklang.Stdlib.Http.Tests
 
+test contentTypeFor =
+  Stdlib.Test.all(
+    [ Stdlib.Http.contentTypeFor("index.html")
+      |> Stdlib.Test.equal("text/html; charset=utf-8")
+
+      Stdlib.Http.contentTypeFor("site/static/LOGO.PNG")
+      |> Stdlib.Test.equal("image/png")
+
+      Stdlib.Http.contentTypeFor("/a.b/feed.xml")
+      |> Stdlib.Test.equal("application/xml")
+
+      Stdlib.Http.contentTypeFor("archive.tar.gz")
+      |> Stdlib.Test.equal("application/gzip")
+
+      // no extension: a dot file, a folder with a dot, none at all
+      Stdlib.Http.contentTypeFor(".bashrc")
+      |> Stdlib.Test.equal("application/octet-stream")
+
+      Stdlib.Http.contentTypeFor("v1.2/README")
+      |> Stdlib.Test.equal("application/octet-stream")
+
+      Stdlib.Http.contentTypeFor("data.unknownext")
+      |> Stdlib.Test.equal("application/octet-stream") ])
+
+
 // TYPESCLEANUP - re-add all this with proper types
 // Stdlib.Http.setCookie "myCookie" "myVal" {}
 // |> Stdlib.Test.equal { `Set-Cookie` = "myCookie=myVal" }
@@ -399,3 +424,62 @@ test namedResponses =
       (Stdlib.Http.notFound()).statusCode |> Stdlib.Test.equal(404)
 
       (Stdlib.Http.serverError("no")).statusCode |> Stdlib.Test.equal(500) ])
+
+
+test formParams =
+  let req =
+    Stdlib.Http.Request.make(
+      "POST",
+      "/notes",
+      [ ("Content-Type", "application/x-www-form-urlencoded") ],
+      Stdlib.Utf8.encode("title=Hello+world&body=a%26b%3Dc&tag=x&tag=y&empty="))
+
+  Stdlib.Test.all(
+    [ Stdlib.Http.Request.formParams(req)
+      |> Stdlib.Test.equal(
+        [ ("title", "Hello world")
+          ("body", "a&b=c")
+          ("tag", "x")
+          ("tag", "y")
+          ("empty", "") ])
+
+      Stdlib.Http.Request.formParam(req, "title")
+      |> Stdlib.Test.equal(Some("Hello world"))
+
+      Stdlib.Http.Request.formParam(req, "tag")
+      |> Stdlib.Test.equal(Some("x,y"))
+
+      Stdlib.Http.Request.formParam(req, "missing") |> Stdlib.Test.equal(None)
+
+      Stdlib.Http.Request.formParams(
+        Stdlib.Http.Request.make("POST", "/", [], Stdlib.Bytes.empty))
+      |> Stdlib.Test.equal([]) ])
+
+
+test cookies =
+  let req =
+    Stdlib.Http.Request.make(
+      "GET",
+      "/",
+      [ ("Cookie", "session=abc123; theme=dark")
+        ("cookie", "lang=en; broken; theme=light") ],
+      Stdlib.Bytes.empty)
+
+  Stdlib.Test.all(
+    [ Stdlib.Http.Request.cookies(req)
+      |> Stdlib.Test.equal(
+        [ ("session", "abc123")
+          ("theme", "dark")
+          ("lang", "en")
+          ("theme", "light") ])
+
+      Stdlib.Http.Request.cookie(req, "theme")
+      |> Stdlib.Test.equal(Some("dark"))
+
+      Stdlib.Http.Request.cookie(req, "lang") |> Stdlib.Test.equal(Some("en"))
+
+      Stdlib.Http.Request.cookie(req, "nope") |> Stdlib.Test.equal(None)
+
+      Stdlib.Http.Request.cookies(
+        Stdlib.Http.Request.make("GET", "/", [], Stdlib.Bytes.empty))
+      |> Stdlib.Test.equal([]) ])

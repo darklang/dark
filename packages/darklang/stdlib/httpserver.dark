@@ -184,6 +184,33 @@ let getPathParam(req: Http.Request, routePattern: String, paramName: String): Op
 /// A function wrapping a handler: it may change the request before handing it on, change the
 /// response on its way back, or answer itself. The server's counterpart of
 /// <type Stdlib.HttpClient.Middleware>.
+/// Answers <param req> with a file under the folder <param root>, for a static site:
+/// {{/a/b.css}} is {{root/a/b.css}} with its type from <fn Http.contentTypeFor>, {{/a/}} is
+/// {{root/a/index.html}}, and {{/a}} for a folder redirects to {{/a/}}. A missing file gets
+/// {{root/404.html}} with status 404 if there is one. Only GET and HEAD are answered (405
+/// otherwise), and a path with a {{..}} segment gets 400. Reading needs {{file read}} for
+/// <param root>.
+let serveDir(root: String, req: Http.Request): Http.Response =
+  let path = Http.urlDecode(getPath(req))
+  let file = fun(status, name) ->
+    Cli.File.readBytes(name)
+    |> Result.toOption
+    |> Option.map(fun bytes ->
+      Http.responseWithHeaders(status, [ ("Content-Type", Http.contentTypeFor(name)) ], bytes))
+
+  let missing = fun () -> file(404, root + "/404.html") |> Option.withDefault(Http.notFound())
+  if req.method != "GET" && req.method != "HEAD" then
+    Http.responseWithHeaders(405, [ ("Allow", "GET, HEAD") ], Utf8.encode("Method not allowed"))
+  else if List.any(String.split(path, "/"), fun s -> s == "..") || String.contains(path, "\0") then
+    Http.badRequest("Bad path")
+  else if String.endsWith(path, "/") then
+    file(200, root + path + "index.html") |> Option.withDefault(missing())
+  else if Cli.Dir.exists(root + path) then
+    Http.redirectTo(path + "/")
+  else
+    file(200, root + path) |> Option.withDefault(missing())
+
+
 type Middleware = (Http.Request -> Http.Response) -> (Http.Request -> Http.Response)
 
 
