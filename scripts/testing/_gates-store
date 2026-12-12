@@ -638,7 +638,7 @@ gate_package_edits_apply() {
   if [[ "$CLI" != */Debug/* && -f rundir/seed.db.package-sources.json ]]; then
     SRC=rundir/seed.db
   fi
-  DARK_STORE_SRC="$SRC" scripts/testing/_copy-store "$WORK/data.db"
+  scripts/testing/_copy-store "$WORK/data.db" "$SRC"
   cp "$SRC.package-sources.json" "$WORK/data.db.package-sources.json"
   cp -r packages "$HOME/root/"
   ln -s "$PWD/backend" "$HOME/root/backend"

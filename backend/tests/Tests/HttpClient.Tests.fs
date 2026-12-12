@@ -56,7 +56,21 @@ type TestCase =
 let testCases : ConcurrentDictionary<string, TestCase> = ConcurrentDictionary()
 
 
-let host = $"test.dlio.localhost:{TestConfig.httpClientPort}"
+/// The mock origin, listening on the first free port from 10030, so test runs side by side each
+/// get one.
+let private listener : System.Net.HttpListener * int =
+  let rec start port =
+    let listener = new System.Net.HttpListener()
+    listener.Prefixes.Add($"http://*:{port}/")
+    try
+      listener.Start()
+      listener, port
+    with :? System.Net.HttpListenerException when port < 10130 ->
+      listener.Close()
+      start (port + 1)
+  start 10030
+
+let host = $"test.dlio.localhost:{snd listener}"
 
 let normalizeHeaders
   (body : byte array)
@@ -506,9 +520,7 @@ let runTestHandler (ctx : HttpListenerContext) : Task<unit> =
 /// Run an HttpListener-backed mock origin until `token` cancels.
 let init (token : System.Threading.CancellationToken) : Task =
   task {
-    let listener = new HttpListener()
-    listener.Prefixes.Add($"http://*:{TestConfig.httpClientPort}/")
-    listener.Start()
+    let listener = fst listener
 
     use _registration =
       token.Register(fun () ->

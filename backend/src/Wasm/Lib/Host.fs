@@ -456,7 +456,6 @@ module Cli =
   let configureEnvironment () : unit =
     Environment.SetEnvironmentVariable("HOME", "/")
     Environment.SetEnvironmentVariable("TERM", "xterm-256color")
-    Environment.SetEnvironmentVariable("DARK_AUDIT", "off")
     IO.Directory.CreateDirectory(IO.Path.Combine(runDir, "logs"))
     |> ignore<IO.DirectoryInfo>
 

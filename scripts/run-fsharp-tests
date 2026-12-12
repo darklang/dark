@@ -48,8 +48,8 @@ if [[ "$SPLIT" == "true" && "$FILTERED" == "true" ]]; then
   exit 1
 fi
 
-# Two runs in one clone destroy each other: same test store, same httpclient port,
-# and the `killall -9 Tests` below would take out the other one's process.
+# Two runs in one clone destroy each other: same test store, and the `killall -9 Tests` below
+# would take out the other one's process.
 #
 # Two runs in *different* clones are fine, and used to not be. Each clone has its own
 # container, so its own PID namespace, its own bridge network and its own bind-mounted
@@ -231,10 +231,10 @@ SEQ_LOGS=()
 # The sequenced tests run one at a time because they share process state (the open store,
 # captured console, trace settings), not because they need the parallel tests to finish
 # first. So each share of them gets a process of its own: its own HOME (so its own store, CLI
-# instances, policy and logs) and HttpClient port, so nothing it writes reaches the others.
+# instances, policy and logs), so nothing it writes reaches the others.
 start_sequenced() {
-  local name="$1" port_offset="$2"
-  shift 2
+  local name="$1"
+  shift
   local home="${HOME}/.darklang/split-${name}"
   local log="${LOGS}/fsharp-tests-${name}.log"
   local junit="${HOME}/.darklang/test_results/backend-${name}.xml" # beside the others
@@ -246,7 +246,6 @@ src, dst = sqlite3.connect(sys.argv[1]), sqlite3.connect(sys.argv[2])
 src.backup(dst)' "$DB_PATH" "$home/.darklang/data.db"
   (
     HOME="$home" \
-    DARK_CONFIG_TEST_HTTPCLIENT_SERVER_PORT=$((DARK_CONFIG_TEST_HTTPCLIENT_SERVER_PORT + port_offset)) \
     "${EXE}" ${SPINNER} --colours "${COLOURS}" \
       --junit-summary "$junit" "${EXPECTO_ARGS[@]}" \
       --kind sequenced "$@" < /dev/null 2>&1 | tee "$log" | sed -u "s/^/[${name}] /"
@@ -265,9 +264,9 @@ if [[ "$SPLIT" == "true" ]]; then
   # order.
   SEQ_SECOND_SHARE=PackageTests,OpsProjections,scheduler
   SEQ_THIRD_SHARE=spread
-  start_sequenced sequenced 1 --skip-groups "$SEQ_SECOND_SHARE,$SEQ_THIRD_SHARE"
-  start_sequenced sequenced-2 2 --only-groups "$SEQ_SECOND_SHARE"
-  start_sequenced sequenced-3 3 --only-groups "$SEQ_THIRD_SHARE"
+  start_sequenced sequenced --skip-groups "$SEQ_SECOND_SHARE,$SEQ_THIRD_SHARE"
+  start_sequenced sequenced-2 --only-groups "$SEQ_SECOND_SHARE"
+  start_sequenced sequenced-3 --only-groups "$SEQ_THIRD_SHARE"
   EXPECTO_ARGS+=(--kind parallel)
 fi
 

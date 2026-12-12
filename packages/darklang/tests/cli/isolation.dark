@@ -12,7 +12,6 @@ let writeConfig(key: String): String =
 
 let cleanConfig(key: String): Bool =
   LanguageTools.LocalStore.configGet(key) == None
-  && Stdlib.Env.get("DARK_MATTER_WRITE_SECRET") == None
 
 
 let readConfig(key: String): Stdlib.Option.Option<String> =

@@ -1,4 +1,4 @@
 # LibConfig
 
-Adjustable config values (env-var-backed) used across the CLI and other entry
-points. All of these should have defaults.
+Where an instance keeps its store and logs (`~/.darklang`), and the commit a Release CLI was
+built from.
