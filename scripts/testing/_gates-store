@@ -163,7 +163,7 @@ gate_first_day() {
   want "the read works"       "kept on disk"         eval "Stdlib.Cli.File.readText(\"$HOMEDIR/note.txt\")"
 
   # 3. Commit it, and read the commit back.
-  want "committing"        "^ *commit [0-9a-f]{8} -- [0-9]+ op" commit "first day" -y
+  want "committing"        "^ *committed [0-9a-f]{8}: [0-9]+ op" commit "first day" -y
   want "commits lists it"  "first day"       commits
   want "tree is clean"     "^clean:"         status
 
@@ -176,7 +176,7 @@ gate_first_day() {
   # that was never merged rather than about anything main did. `_gates-ui`'s workbench-scm fixture
   # carries the same note for the same reason. The op count is asserted with it, because a commit
   # that reports committing nothing is exactly what this step is here to catch.
-  want "committing the branch" "^ *commit [0-9a-f]{8} -- [0-9]+ op" --branch firstday commit "first day on a branch" -y
+  want "committing the branch" "^ *committed [0-9a-f]{8}: [0-9]+ op" --branch firstday commit "first day on a branch" -y
 
   # 5. Merge it, and main can.
   want "merge --dry-run"   "would merge"     --branch firstday merge firstday --dry-run
@@ -213,7 +213,7 @@ gate_first_day() {
   dark --branch main fn /FirstDay.Hello.doomed '() : Int64 = 1' >/dev/null 2>&1 || true
   dark --branch main commit "before deleting" -y >/dev/null 2>&1 || true
   want "delete deprecates it"   "^ *Deleted "  --branch main delete fn FirstDay.Hello.doomed -y
-  want "and it is committable"  "^ *commit [0-9a-f]{8} -- [0-9]+ op" --branch main commit "retire it" -y
+  want "and it is committable"  "^ *committed [0-9a-f]{8}: [0-9]+ op" --branch main commit "retire it" -y
   want "leaving a clean tree"   "^clean:"        --branch main status
 
   # 7. And you can walk away from a draft.
@@ -545,7 +545,7 @@ gate_upgrade_from_release() {
   echo "== and it keeps working"
   want "a script runs, recording its trace" '^42$' "$(new run "$ROOT/s.dark" | tail -1)"
   want "a fn saves" 'Created' "$(new fn Me.Mig.after '(): Int64 = 1')"
-  want "and commits" 'commit [0-9a-f]+' "$(new commit 'mig: after' -y)"
+  want "and commits" 'committed [0-9a-f]+' "$(new commit 'mig: after' -y)"
   local again
   again=$(new eval '1')
   if grep -qiE 'upgrad|release step|backed up' <<<"$again"; then bad "the next open does no upgrade work" "$again"

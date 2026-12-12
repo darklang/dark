@@ -96,7 +96,7 @@ test aSwitchMovesTheSession =
           Interactive.Step.Send("switch -c session-moves")
           Interactive.Step.Await("session-moves")
           Interactive.Step.Send("\r")
-          Interactive.Step.Await("switched to branch")
+          Interactive.Step.Await("started branch")
           Interactive.Step.Send(":")
           Interactive.Step.Await("›")
           Interactive.Step.Send("branch current")

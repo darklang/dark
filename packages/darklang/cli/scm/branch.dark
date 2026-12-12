@@ -94,7 +94,7 @@ module Merged =
 /// List all active branches.
 let executeList(state: AppState, merged: Merged): AppState =
   let includeMerged = merged == Merged.Show
-  let header = $"on {whereLabel(SCM.PackageOps.currentBranch())}. branches:"
+  let header = $"on {whereLabel(SCM.PackageOps.currentBranch())}."
   let listing = SCM.PackageOps.branchList(includeMerged)
   if Stdlib.List.isEmpty(SCM.Branches.listLines(includeMerged)) then
     Stderr.ok(header)
@@ -200,7 +200,8 @@ let executeSwitchTo(state: AppState, branchRef: String, ifMissing: IfMissing): A
 
         let _ =
           if created then
-            printOk($"started branch \"{handle}\"{parentNote}.")
+            printOk(
+              $"started branch \"{handle}\"{parentNote} and switched to it (`dark switch main` returns).")
 
             // A merged namesake exists: the "come back after lunch" move is `switch <old name>`, and
             // silently starting an empty impostor lets you edit a branch you believe holds your work.
@@ -217,8 +218,10 @@ let executeSwitchTo(state: AppState, branchRef: String, ifMissing: IfMissing): A
             ()
 
         let _ =
-          printOk(
-            $"switched to branch \"{handle}\" -- authoring + eval target it now (`dark switch main` to return).")
+          if created then
+            ()
+          else
+            printOk($"switched to branch \"{handle}\" (`dark switch main` returns).")
 
         branchId
 

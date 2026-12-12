@@ -186,13 +186,25 @@ let listLines(includeMerged: Bool): List<String> =
         let short = Stdlib.String.first(Stdlib.display(parentId), 8)
         $"{short} (a branch not in this store)"
 
-  branches
-  |> Stdlib.List.filter(fun b -> includeMerged || Stdlib.Bool.not(b.merged))
+  let shown = branches |> Stdlib.List.filter(fun b -> includeMerged || Stdlib.Bool.not(b.merged))
+  let labelOf(b: BranchRow): String = if b.name == "" then Stdlib.display(b.id) else b.name
+  let width =
+    shown
+    |> Stdlib.List.map(fun b -> Stdlib.String.length(labelOf(b)))
+    |> Stdlib.List.fold(0, fun(acc, n) -> Stdlib.max(acc, n))
+
+  shown
   |> Stdlib.List.map(fun b ->
-    let status = if b.merged then "merged" else $"{Stdlib.display(b.ops)} op(s)"
-    let label = if b.name == "" then Stdlib.display(b.id) else b.name
-    let shortId = Stdlib.String.first(Stdlib.display(b.id), 8)
-    $"{label} ({shortId}) <- {parentLabel(b.parent)}  [{status}]")
+    let status =
+      if b.merged then
+        "merged"
+      else if b.ops == 1 then
+        "1 op"
+      else
+        $"{Stdlib.display(b.ops)} ops"
+
+    let label = Stdlib.String.padEnd(labelOf(b), ' ', width)
+    $"  {label}  off {parentLabel(b.parent)} · {status}")
 
 
 /// The names a branch has recorded a base for -- i.e. every name it has touched.
