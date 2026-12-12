@@ -290,14 +290,17 @@ let describeReason(diagnostic: Compiler.Darkc.Diagnostic): String =
   | EntryNotFound -> "the compiler couldn't read it"
   | Other(_) ->
     match Stdlib.String.splitOnNewline(diagnostic.message) with
-    | [ first, ..._ ] -> clipLine(first)
+    | [first, ...] -> clipLine(first)
     | [] -> diagnostic.message
 
 
 /// <param line>, cut at 200 characters. darkc's errors about code it was sent quote whole fns,
 /// one line each.
 let clipLine(line: String): String =
-  if Stdlib.String.length(line) > 200 then Stdlib.String.first(line, 200) + "…" else line
+  if Stdlib.String.length(line) > 200 then
+    Stdlib.String.first(line, 200) + "…"
+  else
+    line
 
 
 /// The lines of darkc's message after its first, a few of them, clipped.
@@ -307,7 +310,10 @@ let messageRest(diagnostic: Compiler.Darkc.Diagnostic): List<String> =
     let rest = Stdlib.List.drop(Stdlib.String.splitOnNewline(diagnostic.message), 1)
     let shown = Stdlib.List.map(Stdlib.List.take(rest, 5), clipLine)
     let more = Stdlib.List.length(rest) - Stdlib.List.length(shown)
-    if more > 0 then Stdlib.List.append(shown, $"… {Stdlib.display(more)} more lines") else shown
+    if more > 0 then
+      Stdlib.List.append(shown, $"… {Stdlib.display(more)} more lines")
+    else
+      shown
   | _ -> []
 
 
