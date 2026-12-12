@@ -192,7 +192,8 @@ let executeStdinScript(
       options,
       Approval.Offer,
       stats,
-      ExecutionError.Entry.Script)
+      ExecutionError.Entry.Script,
+      Stdlib.Uuid.generate())
 
 
 let isNotFound(e: Stdlib.Cli.Posix.Error): Bool =
@@ -228,7 +229,8 @@ let executeScript(
       options,
       Approval.Offer,
       stats,
-      ExecutionError.Entry.Script)
+      ExecutionError.Entry.Script,
+      Stdlib.Uuid.generate())
 
 
 /// What a package fn takes when `run` or `compile` uses it as a program's entry.
@@ -343,7 +345,8 @@ let executePackageFn(
         options,
         Approval.Offer,
         stats,
-        ExecutionError.Entry.Call)
+        ExecutionError.Entry.Call,
+        Stdlib.Uuid.generate())
 
 
 /// <fn executePackageFn> for a function that takes nothing.
@@ -365,7 +368,8 @@ let runNullary(
       options,
       Approval.Offer,
       stats,
-      ExecutionError.Entry.Call)
+      ExecutionError.Entry.Call,
+      Stdlib.Uuid.generate())
   | _ ->
     let got = Tracing.shellWords(args)
     printErr($"{name} takes no arguments, but got {got}")
@@ -470,7 +474,8 @@ let runScript(
   code: String,
   args: List<String>,
   options: Tracing.ScriptOptions,
-  approval: Approval)
+  approval: Approval,
+  traceId: Uuid)
   : AppState =
   let invocation =
     Options
@@ -485,7 +490,8 @@ let runScript(
     invocation,
     approval,
     false,
-    ExecutionError.Entry.Script)
+    ExecutionError.Entry.Script,
+    traceId)
 
 
 /// <fn runScript>, and with <param stats> also how long the run took, as `eval --stats` says
@@ -499,9 +505,9 @@ let runScriptMeasured(
   options: Options,
   approval: Approval,
   stats: Bool,
-  entry: ExecutionError.Entry)
+  entry: ExecutionError.Entry,
+  traceId: Uuid)
   : AppState =
-  let traceId = Stdlib.Uuid.generate()
   let run = fun () ->
     parseAndExecute(
       state.accountID,

@@ -429,12 +429,17 @@ let movedSince(branchId: Uuid, traceID: String): List<String> =
     | None -> None)
 
 
-/// Run saved CLI input. Resume uses recorded results; rerun performs effects again.
-let executeScriptOrEval(state: AppState, input: Tracing.ScriptOrEvalInput): AppState =
+/// Run saved CLI input. Under the id of a run that exists (<param resumes>), it resumes that run:
+/// recorded results answer what it already did. Otherwise it is a rerun that performs effects again.
+let executeScriptOrEval(
+  state: AppState,
+  input: Tracing.ScriptOrEvalInput,
+  resumes: Option<Uuid>)
+  : AppState =
   match input with
   | Eval(source, allowHarmful) ->
     let harmful = if allowHarmful then Eval.Harmful.Allow else Eval.Harmful.Halt
-    match Eval.evaluate(state, source, harmful) with
+    match Eval.evaluateUnder(state, source, harmful, Eval.noGrants(), resumes) with
     | Ok(Some(s)) ->
       Stdlib.printLine(s)
       state
@@ -443,7 +448,8 @@ let executeScriptOrEval(state: AppState, input: Tracing.ScriptOrEvalInput): AppS
       Stdlib.printErrorLine(message)
       { state with exitCode = 1 }
   | Script(filename, source, args, options) ->
-    Run.runScript(state, filename, source, args, options, Run.Approval.Skip)
+    let traceId = resumes |> Stdlib.Option.withDefault(Stdlib.Uuid.generate())
+    Run.runScript(state, filename, source, args, options, Run.Approval.Skip, traceId)
 
 
 let resume(state: AppState, prefix: String): AppState =
@@ -465,25 +471,21 @@ let resume(state: AppState, prefix: String): AppState =
 
       { state with exitCode = 1 }
     | Some(input) ->
-      if Tracing.Store.armResume(e.id) then
+      Stdlib.printErrorLine(
+        $"resuming {Text.shortIdText(e.id)}: {Text.oneLine(Tracing.Format.inputText(e))}")
+
+      match movedSince(state.currentBranchId, e.id) with
+      | [] -> ()
+      | moved ->
+        printWarning("edited since this ran:")
+        Stdlib.List.iter(moved, fun name ->
+          Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText($"    {name}")))
+
         Stdlib.printErrorLine(
-          $"resuming {Text.shortIdText(e.id)}: {Text.oneLine(Tracing.Format.inputText(e))}")
+          Stdlib.Cli.UI.Colors.dimText(
+            "  the log answers what already happened; everything after it runs the new code"))
 
-        match movedSince(state.currentBranchId, e.id) with
-        | [] -> ()
-        | moved ->
-          printWarning("edited since this ran:")
-          Stdlib.List.iter(moved, fun name ->
-            Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText($"    {name}")))
-
-          Stdlib.printErrorLine(
-            Stdlib.Cli.UI.Colors.dimText(
-              "  the log answers what already happened; everything after it runs the new code"))
-
-        executeScriptOrEval(state, input)
-      else
-        printErr($"{Text.shortIdText(e.id)} is gone: it was deleted while this command ran")
-        { state with exitCode = 1 }
+      executeScriptOrEval(state, input, Stdlib.Uuid.parse(e.id) |> Stdlib.Result.toOption)
 
 
 let fork(prefix: String, at: Option<Int64>): Bool =
