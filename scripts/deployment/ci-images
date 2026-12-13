@@ -127,7 +127,7 @@ scratch() {
   shift
   build "$@" -t "$name" .
   push "$name"
-  docker inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$name" | grep -m 1 '^ttl\.sh/'
+  grep -m 1 '^ttl\.sh/' < <(docker inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$name")
 }
 
 if $trusted; then

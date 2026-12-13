@@ -28,6 +28,6 @@ git fetch -q --depth=100 --filter=blob:none origin "$tip" 2> /dev/null || exit 0
 git merge-base --is-ancestor "$CIRCLE_SHA1" "$tip" 2> /dev/null || exit 0
 
 # CircleCI skips a push whose newest commit says so, title or body.
-if git log -1 --format=%B "$tip" | grep -qiE '\[(skip ci|ci skip)\]'; then exit 0; fi
+if grep -qiE '\[(skip ci|ci skip)\]' <<< "$(git log -1 --format=%B "$tip")"; then exit 0; fi
 
 echo "$tip"

@@ -7,7 +7,7 @@
 #   deletes it along with the SDK's `cs` (Czech) messages. Wasm.csproj runs no style analyzers,
 #   so an empty project does.
 set -euo pipefail
-if ! dotnet workload list 2>/dev/null | grep -q "^wasm-tools "; then
+if ! grep -q "^wasm-tools " < <(dotnet workload list 2>/dev/null); then
   echo "installing the wasm-tools workload (once per container, a few minutes)"
   sudo dotnet workload install wasm-tools
 fi

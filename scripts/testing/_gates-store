@@ -663,7 +663,7 @@ gate_package_edits_apply() {
   fi
   scripts/testing/_copy-store "$WORK/data.db" "$SRC"
   cp "$SRC.package-sources.json" "$WORK/data.db.package-sources.json"
-  cp -r packages "$HOME/root/"
+  cp -R packages "$HOME/root/"
   ln -s "$PWD/backend" "$HOME/root/backend"
   # LocalExec loads the checkout it runs in, so this is one
   ln -s "$PWD/.git" "$HOME/root/.git"
@@ -1559,7 +1559,7 @@ gate_dark_format() {
   for entry in "$PWD"/* "$PWD"/.[!.]*; do
     [[ -e "$entry" && "$(basename "$entry")" != packages ]] && ln -s "$entry" "$ROOT/"
   done
-  cp -r packages "$ROOT/packages"
+  cp -R packages "$ROOT/packages"
   quietly "$CLI" permissions allow file read+write "$ROOT" </dev/null
   local all_files=()
   while IFS= read -r f; do

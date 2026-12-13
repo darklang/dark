@@ -71,7 +71,7 @@ fi
 mkdir -p "${HOME}/.darklang"
 echo $$ > "$LOCK"
 
-# shellcheck disable=SC2317  # reached via trap
+# shellcheck disable=SC2329  # reached via trap
 cleanup() {
   kill "${HEARTBEAT_PID:-}" 2>/dev/null || true
   killall -9 Tests 2>/dev/null || true
@@ -300,8 +300,8 @@ if [[ "$MEASURED" == "true" ]]; then disk_use_report fsharp-tests "$LOGS/disk-us
 # so a digits-only pattern here reads a passing shard as an empty one.
 for log in "${LOGS_TO_CHECK[@]}"; do
   [[ "$STATUS" -eq 0 && "$FILTERED" == "true" && "$LISTING" != "true" ]] || break
-  if ! sed -e 's/\x1b\[[0-9;]*[A-Za-z]//g' -e 's/\r/\n/g' "${log}" \
-       | grep -qE "EXPECTO! [1-9][0-9,]* tests run"; then
+  if ! grep -qE "EXPECTO! [1-9][0-9,]* tests run" \
+       < <(sed -e 's/\x1b\[[0-9;]*[A-Za-z]//g' -e 's/\r/\n/g' "${log}"); then
     {
       echo
       if [[ "$SPLIT" == "true" ]]; then

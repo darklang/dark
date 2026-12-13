@@ -25,7 +25,7 @@ else
   # A mistake in the prunes above presents as a clean run, so check that the walk found the
   # file anybody actually edits. A count would not do: there are only three files to count.
   n=$(echo "$files" | grep -c . || true)
-  if [[ -z "$files" ]] || ! echo "$files" | grep -qx "./.circleci/config.yml"; then
+  if [[ -z "$files" ]] || ! grep -qx "./.circleci/config.yml" <<< "$files"; then
     echo "yamllinter: the walk matched $n file(s) and did not include ./.circleci/config.yml," >&2
     echo "            which means the prune list is wrong" >&2
     exit 2

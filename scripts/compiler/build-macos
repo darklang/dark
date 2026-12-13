@@ -40,7 +40,7 @@ export CPATH="$BREW/opt/gmp/include:$BREW/opt/sqlite/include${CPATH:+:$CPATH}"
 export LIBRARY_PATH="$BREW/opt/gmp/lib:$BREW/opt/sqlite/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
 
 [[ -d "${OPAMROOT:-$HOME/.opam}" ]] || opam init --bare --disable-sandboxing --yes
-opam switch list --short | grep -qx "$SWITCH" ||
+grep -qx "$SWITCH" < <(opam switch list --short) ||
   opam switch create "$SWITCH" "ocaml-base-compiler.$OCAML_VERSION" --yes
 # the packages tools/static/Dockerfile installs
 sed "/^[[:space:]]*#/d; /^[[:space:]]*$/d; /^ocamlformat/d; /^ocp-indent/d; /^dune-compiledb/d" \
