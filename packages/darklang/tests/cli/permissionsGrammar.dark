@@ -229,12 +229,19 @@ module PermissionsGrammar =
 
   test serverAddressMayBeIPv6 =
     Stdlib.Test.all(
-      [ LanguageTools.Permissions.serverAddress("::") |> Stdlib.Test.equal(Some("::"))
+      [ LanguageTools.Permissions.serverAddress("::")
+        |> Stdlib.Test.equal(Some("::"))
+
         LanguageTools.Permissions.serverAddress("[FDAA::1]")
         |> Stdlib.Test.equal(Some("fdaa::1"))
-        LanguageTools.Permissions.serverAddress("fdaa::1::2") |> Stdlib.Test.equal(None)
+
+        LanguageTools.Permissions.serverAddress("fdaa::1::2")
+        |> Stdlib.Test.equal(None)
+
         LanguageTools.Permissions.urlHost("::1") |> Stdlib.Test.equal("[::1]")
-        LanguageTools.Permissions.urlHost("10.0.0.1") |> Stdlib.Test.equal("10.0.0.1") ])
+
+        LanguageTools.Permissions.urlHost("10.0.0.1")
+        |> Stdlib.Test.equal("10.0.0.1") ])
 
 
   // A trailing /* explicitly includes the path and its children:

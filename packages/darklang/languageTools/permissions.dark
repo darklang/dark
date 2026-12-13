@@ -379,7 +379,9 @@ let httpPath(path: String): Option<HttpPath> =
 let serverAddress(address: String): Option<String> =
   let bare =
     if Stdlib.String.startsWith(address, "[") && Stdlib.String.endsWith(address, "]") then
-      address |> Stdlib.String.dropFirst(1) |> Stdlib.String.dropLast(1)
+      address
+      |> Stdlib.String.dropFirst(1)
+      |> Stdlib.String.dropLast(1)
     else
       address
 
