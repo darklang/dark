@@ -37,8 +37,8 @@ module Fixtures =
     | _ -> 2
 
 
-  let fused(x: Float64): Float64 =
-    Stdlib.Math.fusedMultiplyAdd(x, x, 1.0)
+  let sameToken(token: String): Bool =
+    Stdlib.Crypto.constantTimeEquals(token, "secret")
 
 
 /// Fns that only an instance can run.
@@ -289,13 +289,13 @@ test checkAnswersInstanceOnlyFnsItself =
 
 
 test aFnThatReachesWhatCompiledCodeLacksSaysSo =
-  Cli.Compile.precheck($"{fixtures}.fused")
+  Cli.Compile.precheck($"{fixtures}.sameToken")
   |> Cli.Compile.withBlockers
   |> Cli.Compile.rowColumns
   |> Stdlib.Test.equal(
     (
       "not yet",
-      "reaches Builtin.mathFusedMultiplyAdd (compiled code doesn't have it)"))
+      "reaches Builtin.cryptoConstantTimeEquals (compiled code doesn't have it)"))
 
 
 test theTypeCheckerFailsWhatItFails =
