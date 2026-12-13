@@ -69,7 +69,7 @@ executors:
   # few-MB image starts in a few seconds; cimg/base was a 250 MiB pull, most of that job.
   simple-executor:
     docker:
-      - image: alpine:3.22@sha256:bfe7ceb9f09ec0566c48fb93356e45a47a00be5a1dd14fa5b909e7709c66b034
+      - image: alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
     resource_class: small
   in-container:
     working_directory: ~/app
@@ -103,7 +103,7 @@ executors:
       IN_DEV_CONTAINER: true
     docker:
       # 11.0-alpine, by digest so the build doesn't change under us.
-      - image: mcr.microsoft.com/dotnet/sdk@sha256:52556c0fb9d0f609ae9aeab9efeeba96f4acc2f7038f7696f2235ccbdbb8e290
+      - image: mcr.microsoft.com/dotnet/sdk@sha256:92a0af16d2c12d44bcbac29e985153764654e7242a42f3627cb5e03aa0a71a73
 
   # CircleCI's macOS executors are bare VMs with no Docker, so there's no
   # container for the scripts to enter. IN_DEV_CONTAINER is what tells
@@ -925,7 +925,7 @@ jobs:
   # How much of the newest release compiles with the darkc it carries. A report, never a gate.
   compile-report:
     docker:
-      - image: alpine:3.22@sha256:bfe7ceb9f09ec0566c48fb93356e45a47a00be5a1dd14fa5b909e7709c66b034
+      - image: alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
     # large for its 8 GB: darkc's stdlib preparation wants about 6
     resource_class: large
     steps:

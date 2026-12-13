@@ -49,9 +49,9 @@ cd ~/
 # SQLite amalgamation (single-file C source). Public domain. The version pin
 # is intentional — bumping it changes the on-disk database format only across
 # major versions, and we want reproducible builds.
-sqlite_version="3460000"
-sqlite_url="https://www.sqlite.org/2024/sqlite-amalgamation-${sqlite_version}.zip"
-sqlite_sha256="712a7d09d2a22652fb06a49af516e051979a3984adb067da86760e60ed51a7f5"
+sqlite_version="3550000"
+sqlite_url="https://www.sqlite.org/2026/sqlite-amalgamation-${sqlite_version}.zip"
+sqlite_sha256="c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782"
 sqlite_dir="sqlite-amalgamation-${sqlite_version}"
 
 output_base_dir="app/backend/src/Cli/lib"

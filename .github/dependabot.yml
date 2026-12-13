@@ -24,8 +24,9 @@ updates:
       interval: daily
     open-pull-requests-limit: 10
 
-  # The SDK in backend/global.json. A bump also needs the version and hashes in the
-  # Dockerfile, which a Dependabot PR does not carry, so its CI fails until someone adds them.
+  # The SDK in backend/global.json. A bump also needs the version and hashes in the Dockerfile
+  # and scripts/build/install-release-toolchain, which a Dependabot PR does not carry, so
+  # scripts/testing/test-build-planning.py fails its CI until someone adds them.
   - package-ecosystem: dotnet-sdk
     directory: "/backend"
     schedule:

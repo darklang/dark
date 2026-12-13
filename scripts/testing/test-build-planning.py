@@ -596,8 +596,8 @@ class TestReloadStamp(unittest.TestCase):
     self.assertTrue(self.reloaded())
 
 
-class TestReleaseImage(unittest.TestCase):
-  """The release image pins the .NET SDK, and so does global.json.
+class TestSdkPins(unittest.TestCase):
+  """global.json pins the .NET SDK, and the Dockerfile and the release image install it.
 
   They have to agree. global.json sets rollForward: disable, so a mismatch
   isn't a soft warning: the release build refuses to run at all, with an error
@@ -609,22 +609,28 @@ class TestReleaseImage(unittest.TestCase):
     here = os.path.abspath(__file__)
     return os.path.dirname(os.path.dirname(os.path.dirname(here)))
 
+  def _pinned(self):
+    with open(os.path.join(self._repo_root(), "backend", "global.json")) as f:
+      return json.load(f)["sdk"]["version"]
+
+  def _find(self, rel, pattern):
+    with open(os.path.join(self._repo_root(), rel)) as f:
+      match = re.search(pattern, f.read(), re.MULTILINE)
+    self.assertIsNotNone(match, f"{rel} should pin the SDK ({pattern})")
+    return match.group(1)
+
   def test_release_toolchain_sdk_matches_global_json(self):
-    root = self._repo_root()
-    script = os.path.join(root, "scripts", "build", "install-release-toolchain")
-    globaljson = os.path.join(root, "backend", "global.json")
-
-    with open(globaljson) as f:
-      pinned = json.load(f)["sdk"]["version"]
-
-    with open(script) as f:
-      contents = f.read()
-    match = re.search(r"^dotnet_version=([0-9][^\s]*)", contents, re.MULTILINE)
-    self.assertIsNotNone(
-      match, "install-release-toolchain should pin the SDK via dotnet_version=")
     self.assertEqual(
-      match.group(1), pinned,
+      self._find("scripts/build/install-release-toolchain", r"^dotnet_version=([0-9][^\s]*)"),
+      self._pinned(),
       "install-release-toolchain SDK version must match backend/global.json")
+
+  # Dependabot bumps only global.json, so its SDK PRs fail here, naming what else to bump.
+  def test_dockerfile_sdk_matches_global_json(self):
+    self.assertEqual(
+      self._find("Dockerfile", r"install-dotnet \\\n\s*--version=([0-9][^\s]*)"),
+      self._pinned(),
+      "the Dockerfile's install-dotnet --version must match backend/global.json")
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)
