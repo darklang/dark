@@ -1,0 +1,101 @@
+// Allocation as Bytes inputs grow: 1, 10 and 100 MB through a file read, Base64 and hex
+// encoding, draining a stream of chunks, joining chunks, and joining multipart-like parts.
+//
+//   scripts/perf/probe scripts/perf/workloads/probes/bytes-large.dark --iters 100
+//
+// An iteration here is one MB of input: a row runs its operation (iterations / size) times, so
+// with --iters a multiple of 100, bytes/iter is allocation per input MB and the three sizes of
+// one operation should read about the same. A copy too many shows as a step; a quadratic one
+// grows with size. Each row's input is built once, before the warm-up, so it cancels.
+// allow: file read+write /tmp
+
+// perf-probes-run runs a copy with this set to true: every row, 64 KiB units instead of MB.
+let smoke = false
+
+let _smokeNotice =
+  if smoke then Stdlib.printLine("SMOKE CHECK: figures are not performance measurements") else ()
+
+let unitName = if smoke then "x 64 KiB" else "MB"
+let chunksPerUnit = if smoke then 1 else 16
+
+let chunk = Stdlib.Utf8.encode(Stdlib.String.repeat("x", 65536))
+
+let chunks(units: Int64): List<Bytes> = Stdlib.List.repeat(units * chunksPerUnit, chunk)
+
+let partHeader = Stdlib.Utf8.encode("--boundary\r\nContent-Type: application/octet-stream\r\n\r\n")
+let crlf = Stdlib.Utf8.encode("\r\n")
+
+let multipart(parts: List<Bytes>): Bytes =
+  Stdlib.Bytes.concatAll(
+    Stdlib.List.flatten(Stdlib.List.map(parts, fun part -> [ partHeader, part, crlf ])))
+
+// Each operation is set up once, from a temp dir and its input size, and gives the step a row
+// repeats.
+let operations =
+  [ ("file read", fun (dir, units) ->
+      let path = dir + "/input"
+      let _w = Stdlib.Cli.File.writeBytes(path, Stdlib.Bytes.concatAll(chunks(units))) |> Builtin.unwrap
+      fun _ -> Stdlib.Bytes.length(Stdlib.Cli.File.readBytes(path) |> Builtin.unwrap))
+    ("Base64 encode", fun (_, units) ->
+      let input = Stdlib.Bytes.concatAll(chunks(units))
+      fun _ -> if Stdlib.Base64.encode(input) == "" then 1 else 0)
+    ("hex encode", fun (_, units) ->
+      let input = Stdlib.Bytes.concatAll(chunks(units))
+      fun _ -> if Stdlib.Base16.encode(input) == "" then 1 else 0)
+    ("stream drain", fun (_, units) ->
+      let pieces = chunks(units)
+      fun _ -> Stdlib.Bytes.length(Stdlib.Stream.toBytes(Stdlib.Stream.fromList(pieces))))
+    ("join chunks", fun (_, units) ->
+      let pieces = chunks(units)
+      fun _ -> Stdlib.Bytes.length(Stdlib.Bytes.concatAll(pieces)))
+    ("multipart join", fun (_, units) ->
+      let pieces = chunks(units)
+      fun _ -> Stdlib.Bytes.length(multipart(pieces))) ]
+
+let rows =
+  Stdlib.List.flatten(
+    Stdlib.List.map(operations, fun ((name, setup)) ->
+      Stdlib.List.map([ 1, 10, 100 ], fun units ->
+        ($"{name}, {Stdlib.display(units)} {unitName}", units, setup))))
+
+let repeat(step: Int64 -> Int64, times: Int64): Int64 =
+  Stdlib.List.fold(Stdlib.List.range(1, times), 0, fun (acc, i) -> acc + step(i))
+
+// Runs <param f> in a fresh temp dir and removes the dir after.
+let inTempDir(f: String -> Int64): Int64 =
+  let dir = Stdlib.Cli.Posix.mkdtemp("/tmp/dark-bytes-large-") |> Builtin.unwrap
+  let result = f(dir)
+  let _rm = Stdlib.Cli.Dir.deleteRecursive(dir)
+  result
+
+/// `rows` prints the row labels; `<row> <n>` sets the row up, runs it once, then over n units of
+/// input, for `scripts/perf/probe`; with no arguments every row runs over 100 units and is timed.
+let main(): Int64 =
+  match args with
+  | [ "rows" ] ->
+    Stdlib.List.iter(rows, fun ((label, _, _)) -> Stdlib.printLine(label))
+    0
+  | [ row, n ] ->
+    match (Stdlib.Int64.parse(row), Stdlib.Int64.parse(n)) with
+    | (Ok(i), Ok(n)) ->
+      match Stdlib.List.getAt(rows, i) with
+      | Some((_, units, setup)) ->
+        inTempDir(fun dir ->
+          let step = setup(dir, units)
+          let _warm = step(0)
+          let _r = repeat(step, n / units)
+          0)
+      | None -> 1
+    | _ -> 1
+  | _ ->
+    inTempDir(fun dir ->
+      Stdlib.List.iter(rows, fun ((label, units, setup)) ->
+        let step = setup(dir, units)
+        let _warm = step(0)
+        let t0 = Stdlib.DateTime.__monotonicMilliseconds()
+        let _r = repeat(step, 100 / units)
+        let ms = Stdlib.DateTime.__monotonicMilliseconds() - t0
+        Stdlib.debug(label + ", ms per 100 " + unitName, ms))
+      0)
+
+main()

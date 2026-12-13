@@ -127,9 +127,12 @@ gate_perf_probes_run() {
       continue
     fi
     sed 's/^let smoke = false$/let smoke = true/' "$p" > "$copy"
+    allow=()
+    rules=$(sed -n 's|^// allow: ||p' "$p")
+    [[ -n "$rules" ]] && allow=(--allow "$rules")
     # stdin from /dev/null: CI gives the step a pty, so a permission prompt would wait for an
     # answer until the gate's timeout instead of failing here with the denial.
-    out=$("$CLI" run-script "$copy" < /dev/null 2>&1)
+    out=$("$CLI" run-script "${allow[@]}" "$copy" < /dev/null 2>&1)
     rc=$?
     elapsed=$(( SECONDS - started ))
     if [[ $rc -ne 0 ]]; then
