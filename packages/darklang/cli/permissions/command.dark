@@ -534,6 +534,111 @@ let editRules(
     true
 
 
+/// A Dark call that builds a policy, such as `Stdlib.Grants.httpsGet("api.github.com")`, rather than rule
+/// text, and whether `--yes` came with it.
+let grantCall(args: List<String>): Option<(Bool * String)> =
+  let (yes, rest) = takeYesFlag(args)
+  let text = Stdlib.String.trim(Stdlib.String.join(rest, " "))
+  if Stdlib.String.contains(text, "(") && Stdlib.Result.isError(parseRuleList(rest)) then
+    Some((yes, text))
+  else
+    None
+
+
+/// The policy <param call> gives now. Through `all`, so anything but a policy is refused as a
+/// typed argument.
+let expandGrant(
+  accountID: Option<Uuid>,
+  branchId: Uuid,
+  call: String)
+  : Result<LanguageTools.Permissions.Policy, ExecutionError.ExecutionError> =
+  Eval.evaluateValue(
+    accountID,
+    branchId,
+    $"Darklang.Stdlib.Grants.all([ {call} ])",
+    Eval.Harmful.Halt)
+
+
+/// A grant call `permissions allow` saved, and the rules it gave then.
+type SavedGrant =
+  { call: String
+    rules: List<String> }
+
+
+/// Where the saved grant calls are kept: this instance's config, which only the person changes.
+val grantsKey = "permissions.grants"
+
+
+let savedGrants(): List<SavedGrant> =
+  match LanguageTools.LocalStore.configGet(grantsKey) with
+  | Some(text) -> Stdlib.Json.parse<List<SavedGrant>>(text) |> Stdlib.Result.withDefault([])
+  | None -> []
+
+
+let rememberGrant(call: String, rules: List<String>): Unit =
+  let others = savedGrants() |> Stdlib.List.filter(fun g -> g.call != call)
+  let grants = Stdlib.List.append(others, SavedGrant { call = call, rules = rules })
+  match Stdlib.Json.checkedSerialize<List<SavedGrant>>(grants) with
+  | Ok(text) ->
+    let _ = LanguageTools.LocalStore.configSet(grantsKey, text)
+    ()
+  | Error(_) -> ()
+
+
+/// For a denial: the saved grant calls that now allow more than when they were allowed, each with
+/// the rules it gained. Empty when none changed.
+let changedGrantsNote(accountID: Option<Uuid>, branchId: Uuid): String =
+  savedGrants()
+  |> Stdlib.List.filterMap(fun g ->
+    match expandGrant(accountID, branchId, g.call) with
+    | Error(_) -> None
+    | Ok(policy) ->
+      let gained =
+        policy.allow
+        |> Stdlib.List.map(LanguageTools.Permissions.renderRule)
+        |> Stdlib.List.filter(fun rule -> Stdlib.Bool.not(Stdlib.List.contains(g.rules, rule)))
+
+      match gained with
+      | [] -> None
+      | _ ->
+        let lines =
+          gained
+          |> Stdlib.List.map(fun rule -> "  " + rule)
+          |> Stdlib.String.join("\n")
+
+        Some(
+          $"`{g.call}` changed since you allowed it; it now also allows:\n{lines}\nThose aren't allowed until you allow it again:\n  dark permissions allow '{g.call}'"))
+  |> Stdlib.String.join("\n\n")
+
+
+/// Run <param call>, show the rules it gives, and save those rules, not the call: a later version
+/// of the fn can't widen what was approved here. The call is remembered with its rules, so a
+/// denial can say when the fn now asks for more.
+let allowGrant(state: AppState, call: String, yes: Bool): Bool =
+  match expandGrant(state.accountID, state.currentBranchId, call) with
+  | Error(error) ->
+    Stdlib.printErrorLine(
+      ExecutionError.formatForTerminal(None, state.currentBranchId, state.commandLine, error))
+
+    false
+  | Ok(policy) ->
+    Stdlib.printLine("This adds:")
+    Stdlib.printLines(
+      LanguageTools.Permissions.render(policy) |> Stdlib.List.map(fun line -> "  " + line))
+
+    if Stdlib.Bool.not(yes || Stdlib.Cli.UI.Prompt.canAsk()) then
+      Stderr.line(Prompt.refuseWithoutTerminal("Saving", state.commandLine))
+      false
+    else if yes || Stdlib.Cli.UI.Prompt.confirm("Save?") then
+      editInstancePolicy(policy.allow, policy.deny, [])
+      rememberGrant(call, policy.allow |> Stdlib.List.map(LanguageTools.Permissions.renderRule))
+      Stdlib.printLine(Stdlib.Cli.UI.Colors.success("✓ policy updated"))
+      true
+    else
+      Stdlib.printLine("Nothing saved.")
+      true
+
+
 /// `set a; deny b; c` replaces the whole policy.
 let replacePolicy(specs: List<String>): Result<LanguageTools.Permissions.Policy, String> =
   let specs = LanguageTools.Permissions.splitRuleSpecs(Stdlib.String.join(specs, " "))
@@ -1233,9 +1338,12 @@ let execute(state: AppState, args: List<String>): AppState =
     printErr($"missing argument; usage: permissions {usage}")
     failed(state)
   | ["allow", ...rule] ->
-    exitWith(
-      state,
-      editRules(rule, (fun rules -> editInstancePolicy(rules, [], [])), "✓ policy updated"))
+    match grantCall(rule) with
+    | Some((yes, call)) -> exitWith(state, allowGrant(state, call, yes))
+    | None ->
+      exitWith(
+        state,
+        editRules(rule, (fun rules -> editInstancePolicy(rules, [], [])), "✓ policy updated"))
   | ["deny", ...rule] ->
     exitWith(
       state,
@@ -1362,6 +1470,8 @@ let help(_state: AppState): String =
     "allow, deny and remove take several rules separated by `;`, quoted for the shell:"
     "  permissions allow 'clock; random; file read /tmp'"
     "If any of them is not a rule, none are saved."
+    "allow also takes a call that builds rules; it shows them and saves the rules:"
+    "  permissions allow 'Stdlib.Grants.both(Stdlib.Grants.httpsGet(\"api.github.com\"), Stdlib.Grants.readFolder(\"/tmp\"))'"
     ""
     "Profiles:"
     "  profile                         list the available presets"

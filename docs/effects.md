@@ -285,6 +285,11 @@ guess what the unknown effects need.
 - `permissions requirements <fn>` shows the access a function may need.
 - `permissions allow`, `deny` and `remove` edit instance rules; each takes several
   rules separated by `;`, and saves none if any is not a rule.
+- `permissions allow` also takes a call to a function that returns a policy, such
+  as `Stdlib.Grants.readFolder("/home/me/notes")` or one of your own. It shows the
+  rules the call gives today and saves those rules, not the call. If the function
+  later gives more, the new rules stay refused until you allow the call again,
+  and a refusal names the call that changed.
 - `permissions set` replaces all instance rules; `permissions clear` removes them
   and leaves saved approvals.
 
@@ -320,7 +325,7 @@ grant for the URL, so a missing grant is a raise where a missing setting is
 `Error(BadUrl(InvalidHost))`.
 
 Only the person running Dark sets them, with `dark config set`.
-`configSet` refuses `http.loopback`, `http.private` and `trace.record`
+`configSet` refuses `http.loopback`, `http.private`, `trace.record` and the saved grant calls
 (`LibDB.Config.personOnly`) unless the CLI itself is the caller
 (`canManagePolicies`), the same line policy edits use. They are settings rather
 than rules so that `permissions allow all` does not open them too.
