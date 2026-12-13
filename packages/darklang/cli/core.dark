@@ -510,6 +510,37 @@ module ExecutionError =
     $"permission denied:\n  {resource} is not allowed.\n\n{why}\n\n{oneRun}{folder}{anyArgs}{wholeHost}{alsoNeeds}"
 
 
+  /// A permission denial: what was refused and how to allow it.
+  let deniedText(
+    accountID: Option<Uuid>,
+    branchId: Uuid,
+    commandLine: List<String>,
+    denied: PermissionDenied)
+    : String =
+    match denied.entry, denied.rule with
+    | Some(name), Some(rule) ->
+      entryDenial(accountID, branchId, commandLine, name, denied.resource, rule, denied.anyArgsRule)
+    | _ ->
+      match denied.error, denied.rule with
+      | UncaughtException(message, []), Some(rule)
+        when Stdlib.String.startsWith(message, "permission denied by instance policy:") ->
+        // Add the one-run `--allow` suggestion after the policy's "To allow:" paragraph.
+        let oneRun = $"For one run only:\n  {allowCommand(commandLine, rule)}"
+        let paragraphs =
+          message
+          |> Stdlib.String.split("\n\n")
+          |> Stdlib.List.map(fun paragraph ->
+            if Stdlib.String.startsWith(paragraph, "To allow:") then
+              [ paragraph, oneRun ]
+            else
+              [ paragraph ])
+          |> Stdlib.List.flatten
+
+        Stdlib.String.join(paragraphs, "\n\n")
+      | UncaughtException(message, []), _ -> message
+      | error, _ -> PrettyPrinter.RuntimeTypes.RuntimeError.toString(branchId, error)
+
+
   /// Format an execution error. Permission hints repeat <param commandLine> with `--allow`.
   let toString(
     accountID: Option<Uuid>,
@@ -524,35 +555,15 @@ module ExecutionError =
       PrettyPrinter.RuntimeTypes.RuntimeError.toString(branchId, rte)
       + nameSuggestion(branchId, rte)
     | Denied(denied) ->
-      match denied.entry, denied.rule with
-      | Some(name), Some(rule) ->
-        entryDenial(
-          accountID,
-          branchId,
-          commandLine,
-          name,
-          denied.resource,
-          rule,
-          denied.anyArgsRule)
-      | _ ->
-        match denied.error, denied.rule with
-        | UncaughtException(message, []), Some(rule)
-          when Stdlib.String.startsWith(message, "permission denied by instance policy:") ->
-          // Add the one-run `--allow` suggestion after the policy's "To allow:" paragraph.
-          let oneRun = $"For one run only:\n  {allowCommand(commandLine, rule)}"
-          let paragraphs =
-            message
-            |> Stdlib.String.split("\n\n")
-            |> Stdlib.List.map(fun paragraph ->
-              if Stdlib.String.startsWith(paragraph, "To allow:") then
-                [ paragraph, oneRun ]
-              else
-                [ paragraph ])
-            |> Stdlib.List.flatten
-
-          Stdlib.String.join(paragraphs, "\n\n")
-        | UncaughtException(message, []), _ -> message
-        | error, _ -> PrettyPrinter.RuntimeTypes.RuntimeError.toString(branchId, error)
+      let text = deniedText(accountID, branchId, commandLine, denied)
+      // a grant that changed since it was allowed goes right under what was refused
+      match Permissions.Command.changedGrantsNote(accountID, branchId), Stdlib.String.split(
+              text,
+              "\n\n") with
+      | "", _ -> text
+      | note, [first, ...rest] ->
+        Stdlib.String.join(Stdlib.List.prepend(Stdlib.List.prepend(rest, note), first), "\n\n")
+      | note, [] -> note
     | Cancelled -> "Cancelled."
     | Unhandled(u) ->
       match u.metadata with

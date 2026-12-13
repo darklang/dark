@@ -38,3 +38,61 @@ module Grants =
       (Cli.Permissions.Profiles.fromEffects(
          Cli.Permissions.Profiles.defaultEffects)).allow
       |> Stdlib.List.sort)
+
+
+  /// `Me.Grants.notes` as <param grant> of <param dir>.
+  let defineNotes(i: Instance.T, grant: String, dir: String): String =
+    Instance.said(
+      i,
+      [ "fn"
+        "Me.Grants.notes"
+        $"(): Darklang.LanguageTools.Permissions.Policy = Stdlib.Grants.{grant}(\"{dir}\")" ])
+
+
+  test aGrantThatNowAllowsMoreIsNamedWhenRefused =
+    Instance.withInstance(fun i ->
+      let dir = $"{i.dir}/notes"
+      let _ = defineNotes(i, "readFolder", dir)
+      let allowed =
+        Instance.said(
+          i,
+          [ "permissions", "allow", "Me.Grants.notes()", "--yes" ])
+
+      let write =
+        [ "eval", $"Stdlib.Cli.File.writeText(\"{dir}/b.txt\", \"x\")" ]
+
+      let before = Instance.said(i, write)
+      let _ = defineNotes(i, "writeFolder", dir)
+      let after = Instance.said(i, write)
+      Stdlib.Test.all(
+        [ Instance.says(
+            allowed,
+            $"file read '{dir}'",
+            "allow shows the rules it saves")
+
+          Instance.says(
+            before,
+            "is not allowed",
+            "reading was allowed, writing wasn't")
+
+          Instance.doesNotSay(
+            before,
+            "changed since",
+            "the grant hasn't changed yet")
+
+          Instance.says(
+            after,
+            "is not allowed",
+            "the wider grant isn't allowed by itself")
+
+          Instance.says(
+            after,
+            "`Me.Grants.notes()` changed since you allowed it",
+            "the refusal names the grant that changed")
+
+          Instance.says(after, $"  file write '{dir}'", "and what it gained")
+
+          Instance.says(
+            after,
+            "dark permissions allow 'Me.Grants.notes()'",
+            "and how to allow it again") ]))
