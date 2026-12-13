@@ -52,6 +52,7 @@ GATES=(
   package-tests
   prompts-unattended
   shipped-tree-typechecks
+  compilability
   perf-probes-run
   gates-are-clean
 )
@@ -67,7 +68,7 @@ CI_GATES=(workbench-scm workbench-views old-store-resets upgrade-from-release ba
           trait-choice-survives-rival trait-choice-any-batching trait-checker-vs-dispatch
           trait-deprecation-is-per-branch trait-pin-across-branches
           shipped-tree-typechecks perf-probes-run prompts-unattended dark-format
-          package-edits-apply)
+          package-edits-apply compilability)
 
 describe() {
   # shellcheck disable=SC2016  # the backticks are prose, not expansion
@@ -88,6 +89,7 @@ describe() {
     trait-pin-across-branches) echo 'a saved call keeps its implementation across a branch boundary' ;;
     package-tests)          echo 'every package test in packages/, through `dark test run` (CI: beside `ci`)' ;;
     shipped-tree-typechecks) echo 'production packages pass the at-rest checker; package-tests checks test sources' ;;
+    compilability)          echo 'no more Stdlib or LanguageTools fns fail to compile than scripts/compiler/compilability-baseline.json names' ;;
     perf-probes-run)        echo 'every perf probe still starts; they have no other caller' ;;
     prompts-unattended)     echo 'a question nobody can answer is refused, never waited on' ;;
     gates-are-clean)        echo 'no gate touches the shared dev store (slow: re-runs the rest)' ;;

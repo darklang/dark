@@ -1410,6 +1410,25 @@ sys.exit(1 if failed else 0)
 EOF
 }
 
+# --- compilability: Stdlib and LanguageTools keep compiling ---------------------------------------
+# `dark compile` builds a package fn into an executable, and Stdlib and LanguageTools code should
+# stay something it can build. scripts/compiler/compilability-baseline.json names their fns that
+# don't compile; this fails when a change adds to them, and names each new one with what it
+# reaches. The check reads code and runs the type checker, without darkc: about half a minute.
+#
+# Gate, not an F#/.dark test: it asks the built binary about the whole store.
+gate_compilability() {
+  set -euo pipefail
+
+  CLI="$PWD/${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}"
+  ROOT=$(realpath -m rundir/compilability)
+  rm -rf "$ROOT"; mkdir -p "$ROOT/.darklang/logs"
+  scripts/testing/_copy-store "$ROOT/.darklang/data.db"
+  sqlite3 "$ROOT/.darklang/data.db" 'DELETE FROM config_v0;'
+
+  scripts/compiler/compilability --cli "$CLI" --home "$ROOT" --check
+}
+
 # --- package-tests: every package test in packages/, through `dark test run` ---------------------
 # The package suite as a person runs it, so a red package test fails CI
 # instead of waiting for someone to run `dark test run` by hand. The F# harness limits each command

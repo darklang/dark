@@ -3,8 +3,9 @@
 perf/charts/ and perf/README.md from all of it.
 
     scripts/perf/track                 after a release: measure what is new, redraw; commit perf/
-    scripts/perf/track --fill          also take the extras (see measure-release) for every
-                                       release that has none, so a new metric goes back in time
+    scripts/perf/track --fill          also take the extras (see measure-release) for the
+                                       releases missing some (up to --max, newest first), so a
+                                       new metric goes back in time
     scripts/perf/track --render-only   just redraw
     scripts/perf/track --dir D         another history and charts than the repo's perf/
 
@@ -27,6 +28,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 RELEASES = "https://api.github.com/repos/darklang/dark/releases?per_page=100&page={}"
 RUNTIMES = ["linux-x64", "linux-musl-x64"]  # newer releases ship only the musl build
 SUITE = ["containers", "dicts", "json", "lists", "records", "recursion", "strings"]
+COMPILE_NAMESPACES = [("all", "every fn"), ("Stdlib", "Stdlib"), ("LanguageTools", "LanguageTools"),
+                      ("Cli", "Cli"), ("PrettyPrinter", "PrettyPrinter"), ("SCM", "SCM")]
 UI_KEYS = [("keypress", "Down/Up"), ("keyWalk", "Down through List"), ("homeKey", "on Home"),
            ("moduleKey", "through modules")]
 
@@ -70,6 +73,8 @@ CHARTS = [
          [("compiled.bytes", None)], False),
         ("compiled-instructions", "The same program, one run, CPU instructions", "count",
          [("compiled.instructions", None)], False),
+        ("compilable", "Package fns that compile", "pct",
+         [(f"compile.share.{ns}", label) for ns, label in COMPILE_NAMESPACES], False),
     ]),
 ]
 
@@ -155,6 +160,8 @@ def fmt(v, kind):
         return "-"
     if kind == "index":
         return f"{v:.0f}"
+    if kind == "pct":
+        return f"{v:g}%"
     for div, unit in ((1e9, "B" if kind == "count" else " GB"), (1e6, "M" if kind == "count" else " MB"),
                       (1e3, "K" if kind == "count" else " KB")):
         if abs(v) >= div:
@@ -311,8 +318,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dir", default=os.path.join(ROOT, "perf"),
                     help="holds history.jsonl, charts/ and README.md (default: the repo's perf/)")
-    ap.add_argument("--max", type=int, default=20, help="most new releases to measure this run, newest first")
-    ap.add_argument("--fill", action="store_true", help="take the extras for releases that have none")
+    ap.add_argument("--max", type=int, default=20, help="most releases to measure (or --fill) this run, newest first")
+    ap.add_argument("--fill", action="store_true", help="take the extras for releases missing some")
     ap.add_argument("--render-only", action="store_true")
     args = ap.parse_args()
 
@@ -333,7 +340,10 @@ def main():
             history = sorted([r for r in history if r["tag"] != row["tag"]] + [row], key=lambda r: r["publishedAt"])
             save(path, history)
     if args.fill:
-        for row in [r for r in history if "binary.bytes" not in r.get("readings", {})]:
+        # a section a release could not take is in its `missing`, and not tried again
+        lacking = [r for r in history if "binary.bytes" not in r.get("readings", {}) or
+                   ("compile.fns" not in r.get("readings", {}) and "compilability" not in r.get("missing", []))]
+        for row in lacking[-args.max:]:
             more = measure(row["tag"], extras_only=True)
             if not more or not more.get("readings"):
                 log(f"{row['tag']}: no extras")

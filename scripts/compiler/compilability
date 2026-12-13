@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""How many package fns compile, overall and by namespace, as `dark compile --check --json` says.
+
+    scripts/compiler/compilability                     the table
+    scripts/compiler/compilability --json              the counts, one JSON object
+    scripts/compiler/compilability --check             fail if more Stdlib or LanguageTools fns
+                                                       don't compile than the baseline names
+    scripts/compiler/compilability --update-baseline   write the baseline from this store
+
+`--cli` is the dark to ask (default: the dev build), `--home` a HOME to run it in as is; without
+one it runs in a throwaway HOME, which a release binary fills from its embedded seed. The check
+reads code and runs the type checker, without darkc: well under a minute for the whole store.
+
+The baseline, compilability-baseline.json beside this file, names the fns in each watched namespace
+that don't compile. The compilability gate runs --check on every build; perf/ charts the counts per
+release (scripts/perf/measure-release).
+"""
+
+import argparse
+import collections
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+BASELINE = os.path.join(ROOT, "scripts", "compiler", "compilability-baseline.json")
+DEV_CLI = os.path.join(ROOT, "backend", "Build", "out", "Cli", "Debug", "net11.0", "Cli")
+WATCHED = ["Stdlib", "LanguageTools"]
+
+
+def namespace(name):
+    """`Darklang.Stdlib.List.map` is Stdlib; any fn under a Tests module counts as Tests."""
+    parts = name.split(".")
+    if "Tests" in parts:
+        return "Tests"
+    return parts[1] if parts[0] == "Darklang" and len(parts) > 2 else parts[0]
+
+
+def ask(cli, home):
+    """The whole store's report from `cli compile --check --json`."""
+    def run(home):
+        r = subprocess.run([cli, "compile", "--check", "--json"], env=dict(os.environ, HOME=home),
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        # 1 is "not every fn compiles"
+        if r.returncode not in (0, 1):
+            sys.exit(f"compilability: `dark compile --check --json` exited {r.returncode}\n{r.stderr[-2000:]}")
+        try:
+            report = json.loads(r.stdout)
+            if "rows" in report:
+                return report
+        except json.JSONDecodeError:
+            pass
+        sys.exit("compilability: `dark compile --check --json` did not print a report of every fn")
+
+    if home:
+        return run(home)
+    with tempfile.TemporaryDirectory(prefix="compilability-") as tmp:
+        return run(tmp)
+
+
+def counts(report):
+    """{namespace: {"fns": n, "compiles": n}}, with "all" for every fn."""
+    out = collections.defaultdict(lambda: {"fns": 0, "compiles": 0})
+    for row in report["rows"]:
+        for key in ("all", namespace(row["name"])):
+            out[key]["fns"] += 1
+            out[key]["compiles"] += not row["blockers"]
+    return dict(out)
+
+
+def failing(report, namespaces=WATCHED):
+    """{namespace: sorted names of its fns that don't compile}, for `namespaces`."""
+    out = {ns: [] for ns in namespaces}
+    for row in report["rows"]:
+        ns = namespace(row["name"])
+        if row["blockers"] and ns in out:
+            out[ns].append(row["name"])
+    return {ns: sorted(names) for ns, names in out.items()}
+
+
+def check(report, baseline):
+    """(ok, lines): not ok when a watched namespace has more fns that don't compile than the
+    baseline names. A rename keeps the count, so only a rise fails; new names are listed either way."""
+    blockers = {row["name"]: row["blockers"] for row in report["rows"]}
+    c = counts(report)
+    ok, lines = True, []
+    for ns, names in failing(report, list(baseline)).items():
+        if ns not in c:  # a report that covers nothing would otherwise pass
+            ok = False
+            lines.append(f"{ns}: the report has no {ns} fns at all")
+            continue
+        before = set(baseline[ns])
+        new = [n for n in names if n not in before]
+        if len(names) > len(before):
+            ok = False
+            lines.append(f"{ns}: {len(names)} fns don't compile, the baseline has {len(before)}. New:")
+        elif len(names) < len(before):
+            lines.append(f"{ns}: {len(before) - len(names)} more fn(s) compile than the baseline says. "
+                         "Lock it in: scripts/compiler/compilability --update-baseline")
+        else:
+            lines.append(f"{ns}: {len(names)} fns don't compile, as in the baseline.")
+        for n in new:
+            shown = ", ".join(blockers[n][:3]) + (", ..." if len(blockers[n]) > 3 else "")
+            lines.append(f"  {n} reaches {shown}")
+    if not ok:
+        lines.append("`dark compile --check <fn>` shows the path to each blocker. If the fn is meant "
+                     "not to compile, run scripts/compiler/compilability --update-baseline and commit it.")
+    return ok, lines
+
+
+def table(c):
+    order = ["all"] + sorted((k for k in c if k != "all"), key=lambda k: -c[k]["fns"])
+    lines = [f"{'':16} {'fns':>6} {'compile':>8} {'%':>5}"]
+    for k in order:
+        fns, ok = c[k]["fns"], c[k]["compiles"]
+        lines.append(f"{'every fn' if k == 'all' else k:16} {fns:>6,} {ok:>8,} {ok / fns * 100:>5.1f}")
+    return "\n".join(lines)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--cli", default=DEV_CLI, help="the dark to ask (default: the dev build)")
+    ap.add_argument("--home", help="run it with this HOME, as is (default: a throwaway one)")
+    ap.add_argument("--report", help="read this saved `compile --check --json` output instead")
+    ap.add_argument("--baseline", default=BASELINE)
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--json", action="store_true")
+    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--update-baseline", action="store_true")
+    args = ap.parse_args()
+
+    if args.report:
+        with open(args.report) as f:
+            report = json.load(f)
+    else:
+        report = ask(args.cli, args.home)
+
+    if args.json:
+        print(json.dumps(counts(report), sort_keys=True))
+    elif args.check:
+        with open(args.baseline) as f:
+            ok, lines = check(report, json.load(f))
+        print("\n".join(lines))
+        sys.exit(0 if ok else 1)
+    elif args.update_baseline:
+        with open(args.baseline, "w") as f:
+            json.dump(failing(report), f, indent=1)
+            f.write("\n")
+        print(f"wrote {os.path.relpath(args.baseline)}")
+    else:
+        print(table(counts(report)))
+
+
+if __name__ == "__main__":
+    main()
