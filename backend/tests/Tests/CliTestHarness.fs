@@ -67,7 +67,7 @@ let private buildState (policyDirectory : string) : Task<RT.ExecutionState> =
     //
     // Tests author packages through guest `dark eval`, which needs package-write. Live tests
     // also need runtime to drop caches on edits, and trace tests read and write traces
-    // (what `dark setup on` gives an install).
+    // (what `dark permissions allow starter` gives an install).
     //
     // What a GUEST may do without the grant is still tested, in `PermissionEscape.Tests`.
     let testInstancePolicy =

@@ -252,10 +252,13 @@ Instance rules supply default grants and explicit denies. Named approvals
 can supply additional access; explicit denies and run restrictions always win. A
 fresh installation permits package/local-store access, stdio, clock, and
 randomness; rules allow (or deny) additional effects and resources.
-`setup on` grants the starter set: traces, serving on 127.0.0.1 and HTTPS GET to
-any host (`setup off` takes back what it added). Only a terminal is asked.
+Named sets go by name wherever rules do: `starter` (traces, local-server
+and web-requests), `traces`, `local-server` (127.0.0.1) and `web-requests`
+(HTTPS GET to any host).
 
-  setup on
+  permissions allow starter
+  permissions remove starter
+  eval --allow web-requests '<expr>'
   permissions list
   permissions profile                            # list starting policies
   permissions profile read-only /home/me/project # preview: reads, HTTPS GET

@@ -1,13 +1,13 @@
-/// `dark setup`: the starter set, the explanation the first refusal at a terminal gives, and
-/// refusals that name it.
-module Darklang.Cli.Tests.Setup
+/// Named grant sets (`permissions allow starter`), the explanation the first refusal at a terminal
+/// gives, and refusals that name the starter set.
+module Darklang.Cli.Tests.GrantSets
 
 /// Forget the answer the harness gives every instance, so <param i> is one nobody has asked.
 let unasked(i: Instance.T): Unit =
   let _ =
     Stdlib.Cli.Unix.executeInDirectoryWithOutput(
       ".",
-      $"scripts/testing/layer-sqlite3 {i.dir}/data.db \"DELETE FROM config_v0 WHERE key = 'setup'\"")
+      $"scripts/testing/layer-sqlite3 {i.dir}/data.db \"DELETE FROM config_v0 WHERE key = 'permissions.starter'\"")
 
   ()
 
@@ -53,44 +53,69 @@ let interactive(body: Unit -> Stdlib.Test.Result): Stdlib.Test.Result =
       "expect is not installed, so the interactive tests cannot run")
 
 
-test onThenOffPutsThePolicyBack = Instance.withInstance(fun i ->
+test allowThenRemovePutsThePolicyBack = Instance.withInstance(fun i ->
   let before = Instance.said(i, [ "permissions", "list" ])
-  let on = Instance.said(i, [ "setup", "on" ])
+  let allowed = Instance.said(i, [ "permissions", "allow", "starter" ])
   let listed = Instance.said(i, [ "permissions", "list" ])
-  let shown = Instance.said(i, [ "setup" ])
-  let off = Instance.said(i, [ "setup", "off" ])
+  let removed = Instance.said(i, [ "permissions", "remove", "starter" ])
   let after = Instance.said(i, [ "permissions", "list" ])
-  let shownOff = Instance.said(i, [ "setup" ])
   Stdlib.Test.all(
-    [ Instance.says(on, "Turned on traces", "on says what it turned on")
-      Instance.says(listed, "http GET 'https://*:443'", "and saves them")
-      Instance.says(listed, "trace-write", "traces too")
-      Instance.says(shown, "dark setup off", "setup shows it on")
-      Instance.says(shown, "traces        on", "with traces recording")
-      Instance.says(off, "Turned off traces", "off says what it turned off")
-      Instance.says(shownOff, "local server  off", "setup shows it off")
+    [ Instance.says(allowed, "✓ allowed starter", "allow says so")
+
+      Instance.says(
+        allowed,
+        "http GET 'https://*:443'",
+        "with the rules it adds")
+
+      Instance.says(listed, "  trace-write", "and saves them")
+
+      Instance.says(listed, "starter       on", "list shows the set on")
+
+      Instance.says(listed, "traces        on", "and the sets inside it")
+
+      Instance.says(removed, "✓ removed starter", "remove says so")
+
+      Instance.says(after, "starter       off", "list shows it off again")
+
+      Instance.says(
+        after,
+        "Dark starts thin",
+        "list says what's allowed without a grant")
+
       after |> Stdlib.Test.equal(before) ]))
 
 
-test offKeepsARuleAllowedBefore = Instance.withInstance(fun i ->
-  let _ =
-    Instance.said(
+test oneSetLeavesTheOthersOff = Instance.withInstance(fun i ->
+  let _ = Instance.said(i, [ "permissions", "allow", "web-requests" ])
+  let listed = Instance.said(i, [ "permissions", "list" ])
+  Stdlib.Test.all(
+    [ Instance.says(listed, "web-requests  on", "the set allowed")
+      Instance.says(listed, "local-server  off", "not the others")
+      Instance.says(
+        listed,
+        "starter       off",
+        "so not the whole starter set") ]))
+
+
+test aSetWorksForOneRun = Instance.withInstance(fun i ->
+  let (code, out) =
+    Instance.ran(
       i,
-      [ "permissions", "allow", "http-server", "127.0.0.1", "*" ])
+      [ "eval"
+        "--allow"
+        "traces"
+        "Stdlib.List.length(Darklang.LanguageTools.Exec.list()) >= 0" ])
 
-  let _ = Instance.said(i, [ "setup", "on" ])
-
-  let _ = Instance.said(i, [ "setup", "off" ])
-
-  let after = Instance.said(i, [ "permissions", "list" ])
-  Instance.says(after, "http-server 127.0.0.1 *", "off leaves it"))
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 0, "--allow takes a set name")
+      Instance.says(out, "true", "and the run reads traces") ]))
 
 
-test theOtherGrantsSetupListsAreRules =
-  Cli.Setup.otherGrants
-  |> Stdlib.List.map(fun((rule, _)) ->
-    Stdlib.Option.isSome(LanguageTools.Permissions.parseRuleText(rule)))
-  |> Stdlib.Test.equal([ true, true, true, true, true ])
+test setsAreNotRules =
+  [ "starter", "traces", "local-server", "web-requests" ]
+  |> Stdlib.List.map(fun name ->
+    Stdlib.Option.isNone(LanguageTools.Permissions.parseRuleText(name)))
+  |> Stdlib.Test.equal([ true, true, true, true ])
 
 
 test aPlainEvalAsksNothing = interactive(fun () ->
@@ -121,7 +146,7 @@ test theFirstCoveredRefusalAsksOnceAndEnterIsNo = interactive(fun () ->
         readTraces,
         [ Interactive.Step.Await("Dark starts thin")
           Interactive.Step.Await(
-            "Grant these now? Change any time with dark setup. [y/N]")
+            "Grant these now? Change any time with dark permissions. [y/N]")
 
           Interactive.Step.Send("\r")
           Interactive.Step.Await("dark permissions allow trace-read") ])
@@ -143,19 +168,19 @@ test theFirstCoveredRefusalAsksOnceAndEnterIsNo = interactive(fun () ->
 
             Instance.doesNotSay(
               transcript,
-              "dark setup on",
+              "allow starter",
               "a no is respected") ])
       | Error(transcript) ->
         Stdlib.Test.fail($"the second refusal:\n{transcript}")
 
-    let shown = Instance.said(i, [ "setup" ])
+    let listed = Instance.said(i, [ "permissions", "list" ])
     Stdlib.Test.all(
       [ driven(
           first,
           "the first refusal explains and asks, then refuses as before")
 
         once
-        Instance.says(shown, "traces        off", "Enter is no") ])))
+        Instance.says(listed, "starter       off", "Enter is no") ])))
 
 
 test yesGrantsTheStarterSet = interactive(fun () ->
@@ -170,9 +195,15 @@ test yesGrantsTheStarterSet = interactive(fun () ->
           Interactive.Step.Await("Granted. Run it again.") ])
 
     let again = Instance.said(i, readTraces)
+    let listed = Instance.said(i, [ "permissions", "list" ])
     Stdlib.Test.all(
       [ driven(first, "yes grants it")
-        Instance.says(again, "true", "and the next run is allowed") ])))
+        Instance.says(again, "true", "and the next run is allowed")
+
+        Instance.says(
+          listed,
+          "starter       on",
+          "through the permissions mechanism") ])))
 
 
 test aRunAsksToo = interactive(fun () ->
@@ -235,7 +266,6 @@ test neverAskedWithoutATerminal = interactive(fun () ->
   Instance.withInstance(fun i ->
     unasked(i)
     let (code, out) = Instance.ran(i, readTraces)
-    let shown = Instance.said(i, [ "setup" ])
     let later =
       refusal(
         i,
@@ -253,18 +283,17 @@ test neverAskedWithoutATerminal = interactive(fun () ->
 
         Instance.says(
           out,
-          "Or grant the starter set: dark setup on",
+          "Or grant the starter set: dark permissions allow starter",
           "the refusal names it")
 
-        Instance.says(shown, "dark setup on", "setup says how to turn it on")
         driven(later, "nothing is kept, so a terminal is still asked") ])))
 
 
-test aRefusalTheStarterSetCoversNamesSetup = Instance.withInstance(fun i ->
+test aRefusalTheStarterSetCoversNamesIt = Instance.withInstance(fun i ->
   unasked(i)
   let refused = Instance.said(i, readTraces)
   let file = Instance.said(i, readFile)
-  let _ = Instance.said(i, [ "setup", "on" ])
+  let _ = Instance.said(i, [ "permissions", "allow", "starter" ])
   let allowed = Instance.said(i, readTraces)
   Stdlib.Test.all(
     [ Instance.says(
@@ -274,10 +303,10 @@ test aRefusalTheStarterSetCoversNamesSetup = Instance.withInstance(fun i ->
 
       Instance.says(
         refused,
-        "Or grant the starter set: dark setup on",
-        "and setup")
+        "Or grant the starter set: dark permissions allow starter",
+        "and the set")
 
-      Instance.doesNotSay(file, "dark setup on", "a file read isn't in the set")
+      Instance.doesNotSay(file, "allow starter", "a file read isn't in the set")
       Instance.says(allowed, "true", "the set allows it") ]))
 
 
@@ -288,5 +317,5 @@ test refusalHintCoversOnlyTheSet =
     "http POST 'https://api.github.com:443/x'"
     "http-server 0.0.0.0 9090"
     "file read /tmp" ]
-  |> Stdlib.List.map(Cli.Setup.covers)
+  |> Stdlib.List.map(Cli.Permissions.Sets.covers)
   |> Stdlib.Test.equal([ true, true, true, false, false, false ])

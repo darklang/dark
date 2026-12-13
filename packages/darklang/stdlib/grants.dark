@@ -67,17 +67,25 @@ let defaults(): LanguageTools.Permissions.Policy =
   |> rules
 
 
-/// What `dark setup on` adds to <fn defaults>: traces, serving on 127.0.0.1, and HTTPS GET to any
-/// host.
-let starter(): LanguageTools.Permissions.Policy =
+/// Reading and writing traces of your runs.
+let traces(): LanguageTools.Permissions.Policy =
   rules(
     [ LanguageTools.Permissions.Rule.Effect(LanguageTools.Permissions.Effect.TraceRead)
-      LanguageTools.Permissions.Rule.Effect(LanguageTools.Permissions.Effect.TraceWrite)
-      LanguageTools.Permissions.Rule.HttpServer(
-        LanguageTools.Permissions.Scope.Only("127.0.0.1"),
-        LanguageTools.Permissions.Scope.All)
+      LanguageTools.Permissions.Rule.Effect(LanguageTools.Permissions.Effect.TraceWrite) ])
 
-      LanguageTools.Permissions.Rule.Http(
+
+/// Serving HTTP on any port of this machine only.
+let localServer(): LanguageTools.Permissions.Policy =
+  rules(
+    [ LanguageTools.Permissions.Rule.HttpServer(
+        LanguageTools.Permissions.Scope.Only("127.0.0.1"),
+        LanguageTools.Permissions.Scope.All) ])
+
+
+/// HTTPS GET to any host, port 443.
+let webRequests(): LanguageTools.Permissions.Policy =
+  rules(
+    [ LanguageTools.Permissions.Rule.Http(
         LanguageTools.Permissions.HttpRule
           { method = LanguageTools.Permissions.Scope.Only("GET")
             scheme = LanguageTools.Permissions.Scope.Only("https")
@@ -85,3 +93,9 @@ let starter(): LanguageTools.Permissions.Policy =
             port = LanguageTools.Permissions.Scope.Only(443)
             path = LanguageTools.Permissions.HttpPath.All
             query = LanguageTools.Permissions.Scope.All }) ])
+
+
+/// <fn traces>, <fn localServer> and <fn webRequests>: what most people want on top of
+/// <fn defaults>.
+let starter(): LanguageTools.Permissions.Policy =
+  all([ traces(), localServer(), webRequests() ])

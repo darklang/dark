@@ -39,7 +39,7 @@ module Grants =
       [ "clock", "package-read", "random", "stdin", "stdout" ])
 
 
-  test starterIsTracesLocalServingAndHttpsGet =
+  test starterIsTracesLocalServerAndWebRequests =
     Stdlib.Grants.starter()
     |> LanguageTools.Permissions.render
     |> Stdlib.Test.equal(

@@ -1,0 +1,200 @@
+/// Named grant sets, such as `dark permissions allow starter`, and what the first refusal at a
+/// terminal says about them. Each set is a `Stdlib.Grants` fn, saved like any grant call.
+module Darklang.Cli.Permissions.Sets
+
+type GrantSet =
+  { name: String
+    call: String
+    description: String }
+
+
+val all =
+  [ GrantSet
+      { name = "starter"
+        call = "Stdlib.Grants.starter()"
+        description = "traces, local-server and web-requests" }
+
+    GrantSet
+      { name = "traces"
+        call = "Stdlib.Grants.traces()"
+        description = "read and write traces of your runs" }
+
+    GrantSet
+      { name = "local-server"
+        call = "Stdlib.Grants.localServer()"
+        description = "serve on this machine only (127.0.0.1)" }
+
+    GrantSet
+      { name = "web-requests"
+        call = "Stdlib.Grants.webRequests()"
+        description = "fetch https:// pages from any host" } ]
+
+
+val thin =
+  [ "Dark starts thin: code can read input, print, and use the clock"
+    "and random numbers. Everything else is a grant you give." ]
+
+
+/// What the first refusal at a terminal says.
+val explanation =
+  [ "Dark starts thin. Code you run can read input, print, and use"
+    "the clock and random numbers — nothing else. Files, the web,"
+    "servers, programs and traces each need a grant you give." ]
+
+
+let policyOf(name: String): Option<LanguageTools.Permissions.Policy> =
+  match name with
+  | "starter" -> Some(Stdlib.Grants.starter())
+  | "traces" -> Some(Stdlib.Grants.traces())
+  | "local-server" -> Some(Stdlib.Grants.localServer())
+  | "web-requests" -> Some(Stdlib.Grants.webRequests())
+  | _ -> None
+
+
+let find(name: String): Option<GrantSet> =
+  Stdlib.List.findFirst(all, fun s -> s.name == name)
+
+
+/// <param specs> with each set name replaced by its rules, so `--allow starter` works.
+let expand(specs: List<String>): List<String> =
+  specs
+  |> Stdlib.List.map(fun spec ->
+    match policyOf(Stdlib.String.trim(spec)) with
+    | Some(policy) -> LanguageTools.Permissions.render(policy)
+    | None -> [ spec ])
+  |> Stdlib.List.flatten
+
+
+let isOn(name: String, allowed: List<LanguageTools.Permissions.Rule>): Bool =
+  match policyOf(name) with
+  | Some(policy) -> Stdlib.List.all(policy.allow, fun r -> Stdlib.List.contains(allowed, r))
+  | None -> false
+
+
+let line(s: GrantSet, state: String): String =
+  "  " + Stdlib.String.padEnd(s.name, ' ', 14) + state + s.description
+
+
+/// Each set, whether it's on, and what it grants, for `permissions list`.
+let listLines(): List<String> =
+  let allowed = (Command.currentPolicy()).allow
+  let sets =
+    all |> Stdlib.List.map(fun s -> line(s, if isOn(s.name, allowed) then "on   " else "off  "))
+
+  Stdlib.List.prepend(sets, "Grant sets (dark permissions allow <name>):")
+
+
+let printRules(heading: String, policy: LanguageTools.Permissions.Policy): Unit =
+  Stdlib.printLine(Stdlib.Cli.UI.Colors.success(heading))
+  Stdlib.printLines(
+    LanguageTools.Permissions.render(policy) |> Stdlib.List.map(fun rule -> "  " + rule))
+
+
+/// Allow every rule of <param s>, and keep its call with the rules it gave, as `allow <call>` does.
+let grant(s: GrantSet, policy: LanguageTools.Permissions.Policy): Unit =
+  Command.editInstancePolicy(policy.allow, [], [])
+  Command.rememberGrant(
+    s.call,
+    policy.allow |> Stdlib.List.map(LanguageTools.Permissions.renderRule))
+
+
+let allow(name: String): Bool =
+  match find(name), policyOf(name) with
+  | Some(s), Some(policy) ->
+    grant(s, policy)
+    printRules($"✓ allowed {name}", policy)
+    true
+  | _ -> false
+
+
+let remove(name: String): Bool =
+  match find(name), policyOf(name) with
+  | Some(s), Some(policy) ->
+    Command.editInstancePolicy([], [], policy.allow)
+    Command.forgetGrant(s.call)
+    printRules($"✓ removed {name}", policy)
+    true
+  | _ -> false
+
+
+// The first refusal at a terminal.
+
+/// `yes` or `no` once someone answers the offer; `explained` once a refusal the starter set
+/// wouldn't allow explained grants without offering it.
+val offerKey = "permissions.starter"
+
+
+let offerAnswer(): Option<String> =
+  LanguageTools.LocalStore.configGet(offerKey)
+
+
+/// Nobody has said yes or no to the starter set yet.
+let unanswered(): Bool =
+  offerAnswer() == None || offerAnswer() == Some("explained")
+
+
+/// Whether the starter set would allow the refused <param rule>.
+let covers(rule: String): Bool =
+  match LanguageTools.Permissions.parseRuleText(rule) with
+  | Some([Http(h)]) ->
+    h.method == LanguageTools.Permissions.Scope.Only("GET")
+    && h.scheme == LanguageTools.Permissions.Scope.Only("https")
+    && h.port == LanguageTools.Permissions.Scope.Only(443)
+  | Some([HttpServer(address, _)]) -> address == LanguageTools.Permissions.Scope.Only("127.0.0.1")
+  | Some([one]) -> Stdlib.List.contains((Stdlib.Grants.starter()).allow, one)
+  | _ -> false
+
+
+/// The paragraph a refusal of <param rule> ends with, when the starter set would allow it.
+let refusalHint(rule: String): List<String> =
+  if covers(rule) && unanswered() then
+    [ "Or grant the starter set: dark permissions allow starter" ]
+  else
+    []
+
+
+/// Someone can see the question and type an answer: stdin, stdout and stderr are a terminal.
+let atTerminal(): Bool =
+  Stdlib.Cli.Sys.isTerminal(0) && Stdlib.Cli.Sys.isTerminal(1) && Stdlib.Cli.Sys.isTerminal(2)
+
+
+/// The first refusal at a terminal explains grants. When the starter set would allow all of the
+/// refused <param rules>, it offers the set, once, on stderr; true when that got a yes. Enter, or
+/// the end of input, is no.
+let explain(rules: List<String>): Bool =
+  let offer =
+    unanswered() && Stdlib.Bool.not(Stdlib.List.isEmpty(rules)) && Stdlib.List.all(rules, covers)
+
+  if Stdlib.Bool.not(atTerminal()) then
+    false
+  else if offer then
+    let parts =
+      all
+      |> Stdlib.List.filter(fun s -> s.name != "starter")
+      |> Stdlib.List.map(fun s -> line(s, ""))
+
+    Stdlib.List.iter(
+      Stdlib.List.flatten([ explanation, [ "", "The starter set grants:" ], parts, [ "" ] ]),
+      Stdlib.printErrorLine)
+
+    Stdlib.printError("Grant these now? Change any time with dark permissions. [y/N] ")
+    let typed =
+      Stdlib.Cli.Stdin.checkedReadLine()
+      |> Stdlib.Result.withDefault(None)
+      |> Stdlib.Option.withDefault("")
+
+    let yes =
+      Stdlib.List.contains([ "y", "yes" ], Stdlib.String.toLowercase(Stdlib.String.trim(typed)))
+
+    let _ = LanguageTools.LocalStore.configSet(offerKey, if yes then "yes" else "no")
+    match yes, find("starter"), policyOf("starter") with
+    | true, Some(s), Some(policy) ->
+      grant(s, policy)
+      true
+    | _ -> false
+  else if offerAnswer() == None then
+    Stdlib.List.iter(Stdlib.List.append(explanation, ""), Stdlib.printErrorLine)
+    let _ = LanguageTools.LocalStore.configSet(offerKey, "explained")
+    false
+  else
+    false

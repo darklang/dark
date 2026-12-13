@@ -106,45 +106,51 @@ You can remove or deny any of these. Everything else needs a grant: traces,
 files, HTTP, servers, environment variables, external programs, package writes,
 Runtime and Native.
 
-### `dark setup`
+### Grant sets
+
+A few named sets cover what most people want on top of the defaults. Each is a
+`Stdlib.Grants` fn, used by name with the usual verbs:
+
+```text
+starter       traces, local-server and web-requests
+traces        read and write traces of your runs     (trace-read, trace-write)
+local-server  serve on this machine only (127.0.0.1) (http-server 127.0.0.1 *)
+web-requests  fetch https:// pages from any host     (http GET 'https://*:443')
+```
+
+- `dark permissions allow starter` allows its rules and keeps the call with the
+  rules it gave, as `allow <call>` does.
+- `dark permissions remove starter` removes its rules.
+- `--allow starter` grants it for one run, wherever `--allow` takes rules.
+- `dark permissions list` shows each set and whether it is on.
+
+### The first refusal
 
 A plain `eval` or `run` asks nothing. The first refusal at a terminal explains
-what Dark allows, on stderr, once per installation. When the starter set would
-allow what was refused, it is offered:
+grants, on stderr, once per installation. When the starter set would allow what
+was refused, it is offered:
 
 ```text
 Dark starts thin. Code you run can read input, print, and use
 the clock and random numbers — nothing else. Files, the web,
 servers, programs and traces each need a grant you give.
 
-A starter set grants:
-  traces        keep a record of each run, to replay later
-  local server  serve on this machine only (127.0.0.1)
-  web requests  fetch https:// pages from any host
+The starter set grants:
+  traces        read and write traces of your runs
+  local-server  serve on this machine only (127.0.0.1)
+  web-requests  fetch https:// pages from any host
 
-Grant these now? Change any time with dark setup. [y/N]
+Grant these now? Change any time with dark permissions. [y/N]
 ```
 
-Enter is no, and the refusal follows as usual. Yes grants the set and says
-`Granted. Run it again.`: the run that was refused doesn't resume under a policy
-that changed while it waited. The answer is kept either way. A refusal the set
-wouldn't allow shows only the first paragraph, then the refusal; the set is
-offered at the first refusal it would allow. Nothing asks without a terminal: a
-script, an agent or CI stays at the defaults until someone runs `dark setup on`.
-
-Yes adds the rules from `Stdlib.Grants.starter()` (`trace-read`, `trace-write`,
-`http-server 127.0.0.1 *`, `http GET 'https://*:443'`) and sets `trace.record`
-on. The rules it added are saved as exact rules, like a grant call's, so a later
-version of the set adds nothing to an old yes.
-
-- `dark setup` explains what Dark allows, shows each starter-set item and whether
-  it is on, lists the other kinds of grant, and asks if the set is off.
-- `dark setup on` turns it on without asking.
-- `dark setup off` removes exactly the rules `on` added and turns recording off.
-  Rules you allowed yourself stay, even ones the set also has.
-
-Until someone answers, a refusal the set would allow ends with
-`Or grant the starter set: dark setup on`.
+Enter is no, and the refusal follows as usual. Yes allows the set, as
+`dark permissions allow starter` would, and says `Granted. Run it again.`: the
+run that was refused doesn't resume under a policy that changed while it waited.
+The answer is kept either way. A refusal the set wouldn't allow shows only the
+first paragraph, then the refusal; the set is offered at the first refusal it
+would allow. Nothing asks without a terminal: until someone answers, a refusal
+the set would allow ends with
+`Or grant the starter set: dark permissions allow starter`.
 
 Instance rules work like this:
 
@@ -366,7 +372,7 @@ grant for the URL, so a missing grant is a raise where a missing setting is
 
 Only the person running Dark sets them, with `dark config set`.
 `configSet` refuses `http.loopback`, `http.private`, `trace.record`, the saved grant calls
-and the `dark setup` answer (`LibDB.Config.personOnly`) unless the CLI itself is the caller
+and the starter-set answer (`LibDB.Config.personOnly`) unless the CLI itself is the caller
 (`canManagePolicies`), the same line policy edits use. They are settings rather
 than rules so that `permissions allow all` does not open them too.
 

@@ -79,11 +79,15 @@ let settings : List<string> =
     "instance.name" ]
 
 /// The settings that open HTTP's network guard or decide what traces record, the grant calls
-/// the person allowed, and their `dark setup` answer. They are the person's to change, like the
-/// permission policy: `dark config set`, `dark permissions` or `dark setup`, never code Dark runs,
+/// the person allowed, and their answer to the starter-set offer. They are the person's to change,
+/// like the permission policy: `dark config set` or `dark permissions`, never code Dark runs,
 /// whatever that code was granted.
 let personOnly : List<string> =
-  [ "http.loopback"; "http.private"; "trace.record"; "permissions.grants"; "setup" ]
+  [ "http.loopback"
+    "http.private"
+    "trace.record"
+    "permissions.grants"
+    "permissions.starter" ]
 
 /// Every key `dark config` answers for: the settings, and `instance.id`, which is read but
 /// never set.
@@ -91,13 +95,13 @@ let readable : List<string> = settings @ [ "instance.id" ]
 
 /// Keys Dark code keeps for itself, with any value: which live view is showing, which function
 /// `traces watch` follows, the day a failed run last said how to record, the grant calls
-/// `permissions allow` saved and the rules each gave, the `dark setup` answer. Nobody types these.
+/// `permissions allow` saved and the rules each gave, the starter-set answer. Nobody types these.
 let private internalKeys =
   [ "live.show"
     "traces.watch.fn"
     "trace.offHintShown"
     "permissions.grants"
-    "setup" ]
+    "permissions.starter" ]
 
 /// Scratch keys for tests. Nothing in the product reads a key under this prefix.
 let private testPrefix = "test."

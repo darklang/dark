@@ -437,7 +437,7 @@ let runNullary(
 let askPermission(request: (String * List<String>)): Int64 =
   let (name, rules) = request
   // the run can't go on under a policy that changed while it asked, so a yes stops it
-  if Setup.explain(rules) then
+  if Permissions.Sets.explain(rules) then
     Stdlib.printErrorLine("Granted. Run it again.")
     0
   else

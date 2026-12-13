@@ -688,7 +688,7 @@ module Policy =
       (Some Set.empty)
 
   /// Default instance policy: reading packages, clock, randomness and terminal
-  /// I/O are allowed; everything else needs a grant (`dark setup on` adds traces,
+  /// I/O are allowed; everything else needs a grant (`dark permissions allow starter` adds traces,
   /// local serving and HTTPS GET; `Stdlib.Grants.defaults` is this in Dark).
   let defaultInstance : Policy =
     allowEffects (

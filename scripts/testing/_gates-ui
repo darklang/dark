@@ -24,10 +24,10 @@ gate_workbench_scm() {
   rm -rf "$WORK"
   mkdir -p "$WORK"
   # Strip ALL config, so the gate runs against a store in a known state rather than whatever the
-  # dev store's config says (see _copy-store, which has the history of why). Then answer `dark
-  # setup` no, so nothing asks before the workbench opens.
+  # dev store's config says (see _copy-store, which has the history of why). Then answer the
+  # starter-set offer no, so nothing asks inside the workbench.
   scripts/testing/_copy-store "$WORK/data.db"
-  sqlite3 "$WORK/data.db" "DELETE FROM config_v0; INSERT INTO config_v0 (key, value) VALUES ('setup', 'off');" 2>/dev/null || true
+  sqlite3 "$WORK/data.db" "DELETE FROM config_v0; INSERT INTO config_v0 (key, value) VALUES ('permissions.starter', 'no');" 2>/dev/null || true
 
 
   # a commit, for History
@@ -61,7 +61,7 @@ gate_workbench_scm() {
   HOME=$(realpath -m rundir/workbench-scm-test-quiet); QUIET="$HOME/.darklang"
   rm -rf "$QUIET"; mkdir -p "$QUIET"
   scripts/testing/_copy-store "$QUIET/data.db"
-  sqlite3 "$QUIET/data.db" "DELETE FROM config_v0; INSERT INTO config_v0 (key, value) VALUES ('setup', 'off');" 2>/dev/null || true
+  sqlite3 "$QUIET/data.db" "DELETE FROM config_v0; INSERT INTO config_v0 (key, value) VALUES ('permissions.starter', 'no');" 2>/dev/null || true
   "$PWD/$CLI" fn /WbQuiet.T.only '() : Int64 = 1' >/dev/null 2>&1
   "$PWD/$CLI" commit "workbench quiet fixture" -y >/dev/null 2>&1
   exec expect "$PWD/scripts/testing/fixtures/_workbench-quiet.expect" "$PWD/$CLI" "$HOME/.darklang"
@@ -85,10 +85,10 @@ gate_workbench_views() {
   rm -rf "$WORK"
   mkdir -p "$WORK"
   # Strip ALL config, so the gate runs against a store in a known state rather than whatever the
-  # dev store's config says (see _copy-store, which has the history of why). Then answer `dark
-  # setup` no, so nothing asks before the workbench opens.
+  # dev store's config says (see _copy-store, which has the history of why). Then answer the
+  # starter-set offer no, so nothing asks inside the workbench.
   scripts/testing/_copy-store "$WORK/data.db"
-  sqlite3 "$WORK/data.db" "DELETE FROM config_v0; INSERT INTO config_v0 (key, value) VALUES ('setup', 'off');" 2>/dev/null || true
+  sqlite3 "$WORK/data.db" "DELETE FROM config_v0; INSERT INTO config_v0 (key, value) VALUES ('permissions.starter', 'no');" 2>/dev/null || true
 
   run() { "$PWD/$CLI" "$@" >/dev/null 2>&1 || true; }
 
@@ -156,9 +156,12 @@ gate_prompts_unattended() {
   }
   can_ask='eval "Stdlib.Cli.UI.Prompt.canAsk()"'
 
-  # nobody has answered `dark setup` yet, and input from a pipe isn't asked it
-  answers "$CLI_ABS eval 40+2 < /dev/null" 42 "piped input under a pty should not be asked the setup question"
-  sqlite3 "$WORK/data.db" "INSERT INTO config_v0 (key, value) VALUES ('setup', 'off');"
+  # nobody has answered the starter-set offer yet, and a refusal with input from a pipe doesn't make it
+  answers "$CLI_ABS eval 'Stdlib.List.length(Darklang.LanguageTools.Exec.list())' < /dev/null; echo ended" ended \
+    "a refusal with piped input under a pty should not wait"
+  [[ $(sqlite3 "$WORK/data.db" "SELECT count(*) FROM config_v0 WHERE key = 'permissions.starter'") == 0 ]] \
+    || fail "a refusal with piped input under a pty should not be offered the starter set"
+  sqlite3 "$WORK/data.db" "INSERT INTO config_v0 (key, value) VALUES ('permissions.starter', 'no');"
 
   answers "$CLI_ABS $can_ask" true "a plain pty should count as a person"
   # A switch set to "off" is off.

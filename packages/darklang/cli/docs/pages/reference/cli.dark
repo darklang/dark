@@ -122,23 +122,22 @@ Global flags can go anywhere on the line: `dark --plain status` is the same as
 `--branch` applies only to the current command. Use `dark switch <name>` to
 change the branch for the commands after it.
 
-## Grants and the starter set
+## Grants
 
 Dark starts thin: code can read input, print, and use the clock and random
-numbers. Everything else is a grant you give. The starter set grants traces, a
-local server (127.0.0.1) and web requests (HTTPS GET).
+numbers. Everything else is a grant you give, with `dark permissions`. A few
+named sets cover the usual needs:
+
+```
+dark permissions list                   rules, and each set with on/off
+dark permissions allow starter          traces, local-server and web-requests
+dark permissions remove traces          take one set back
+dark eval --allow web-requests '...'    a set for one run
+```
 
 The first refusal at a terminal explains this, and offers the starter set when
-it would allow what was refused. Enter is no, and the answer is kept.
-
-```
-dark setup        what's allowed, the starter set, and the other grants
-dark setup on     grant the starter set, as a script or agent would
-dark setup off    remove exactly what it added
-```
-
-Nothing asks without a terminal. Until someone answers, a refusal the starter
-set would allow ends with `dark setup on`.
+it would allow what was refused. Enter is no, and the answer is kept. Nothing
+asks without a terminal.
 
 ## Output
 
