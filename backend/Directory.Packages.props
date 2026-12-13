@@ -17,7 +17,7 @@
   <ItemGroup>
     <PackageVersion Include="Microsoft.Data.Sqlite.Core" Version="11.0.1" />
     <PackageVersion Include="Mono.Cecil" Version="0.11.6" />
-    <PackageVersion Include="SQLite" Version="3.53.4" />
+    <PackageVersion Include="SQLite" Version="3.55.0" />
     <PackageVersion Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
     <PackageVersion Include="SQLitePCLRaw.config.e_sqlite3" Version="3.0.5" />
     <PackageVersion Include="SQLitePCLRaw.core" Version="3.0.5" />

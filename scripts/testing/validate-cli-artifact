@@ -118,7 +118,7 @@ run_from() {
     # locals before the EXIT trap runs when this is called inside `$(...)`.
     cmd="" watchdog="" state=""
     state=$(mktemp -d "$home/.artifact-check.XXXXXX") || exit 1
-    # shellcheck disable=SC2317  # reached through EXIT
+    # shellcheck disable=SC2329  # reached through EXIT
     cleanup_check() {
       if [[ -n "$watchdog" ]]; then
         kill -KILL -- "-$watchdog" 2> /dev/null || true

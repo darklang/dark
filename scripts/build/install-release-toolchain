@@ -19,20 +19,20 @@ cd "$( dirname "${BASH_SOURCE[0]}" )/../.."
 [[ $# -eq 3 ]] || { echo "usage: $0 <rid> <dotnet-dir> <zig-dir>" >&2; exit 2; }
 rid=$1 dotnet_dir=$2 zig_dir=$3
 
-dotnet_version=11.0.100
+dotnet_version=11.0.101
 zig_version=0.13.0
 
 case "$rid" in
   linux-x64)
-    dotnet_sha512=1bec9cca2ec689b1e80245b84f2b53c9441d1aa6daccf2ceb27490768bffa95954fa585bd275def31069d874d543d9ba9e6591fe9ade2dbd9f34ec5c0fd0050c
+    dotnet_sha512=295c0ef8402bc44557afca3ec502aae5cff0fd3b0311e3aa617b15b04d5346bec039012c109fc27f116ab4db2b96f3af0846d72b38dfc5fd7d1aa2c0fc2d6c06
     zig_platform=linux-x86_64
     zig_sha256=d45312e61ebcc48032b77bc4cf7fd6915c11fa16e4aad116b66c9468211230ea ;;
   linux-musl-x64)
-    dotnet_sha512=b6d042d4bd7a9a35f63648e33e1d0b39378d59bd488d306b9286f6a3e48ff605b4bd08902e3e4dd23ae489c7122d2b5d181077558124a63e98c3b03a56b24d21
+    dotnet_sha512=8aed8ec9d564d796b3ba52c91ac964e84b77b62cab5679e4396c9c54c51d7bc39d143c0d8435838333372390bff9b1b0046017124758f9909b5f35eac8cbbf70
     zig_platform=linux-x86_64
     zig_sha256=d45312e61ebcc48032b77bc4cf7fd6915c11fa16e4aad116b66c9468211230ea ;;
   osx-arm64)
-    dotnet_sha512=6c8978e0a8f24a04b69a539fe29edf0c68e3247e46e24afb4920ee479e2ce1256b17fdf0626f8835b9c743784c08b40ecb25abdd8dd49fc99d040daf1ddb4de2
+    dotnet_sha512=17157f56307df0688f6c9fc0d1ef7904288b7c61b61a05c7cd046056aa22ba6421ab4b2f8dd9ad5baba7a4292e80f4a92e0f028c6c57b62d6853d285b5fdfbd1
     zig_platform=macos-aarch64
     zig_sha256=46fae219656545dfaf4dce12fb4e8685cec5b51d721beee9389ab4194d43394c ;;
   *) echo "$0: no pinned toolchain for $rid" >&2; exit 2 ;;

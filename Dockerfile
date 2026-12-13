@@ -161,15 +161,15 @@ ENV PATH="/home/dark/.local/bin:$PATH"
 ############################
 
 RUN \
-  VERSION=v0.9.0 \
+  VERSION=v0.12.0 \
   && case ${TARGETARCH} in \
        arm64) FILENAME=shellcheck-$VERSION.linux.aarch64.tar.xz;; \
        amd64) FILENAME=shellcheck-$VERSION.linux.x86_64.tar.xz;; \
        *) exit 1;; \
      esac \
   && /home/dark/install-targz-file \
-  --arm64-sha256=179c579ef3481317d130adebede74a34dbbc2df961a70916dd4039ebf0735fae \
-  --amd64-sha256=700324c6dd0ebea0117591c6cc9d7350d9c7c5c287acbad7630fa17b1d4d9e2f \
+  --arm64-sha256=ce1d8583a588c1065afc6808ee2d80746d463228323281e625300b3c5df35491 \
+  --amd64-sha256=28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754 \
   --url=https://github.com/koalaman/shellcheck/releases/download/$VERSION/$FILENAME \
   --extract-file=shellcheck-${VERSION}/shellcheck \
   --target=/usr/bin/shellcheck
@@ -196,9 +196,9 @@ ENV NUGET_XMLDOC_MODE=skip \
     DOTNET_USE_POLLING_FILE_WATCHER=true
 
 RUN /home/dark/install-dotnet \
-  --version=11.0.100 \
-  --arm64-sha256=cfa248bb1377606e868602fb5b4d66fa16b7546156593937d1982f7f2142e6ded76d71c4a26efdab99f87c46ab40c3c672ab1b57ef7fa25449efe5b140a55af4 \
-  --amd64-sha256=1bec9cca2ec689b1e80245b84f2b53c9441d1aa6daccf2ceb27490768bffa95954fa585bd275def31069d874d543d9ba9e6591fe9ade2dbd9f34ec5c0fd0050c \
+  --version=11.0.101 \
+  --arm64-sha256=cb8d2352cd729ecfdbf77df0f4fcd35304913bf4a6ad446c07a83b88190a51ec95a643372deca51e5d5ae24a7e539f347daefb7f8b3a20daf7c84d7d6847de7e \
+  --amd64-sha256=295c0ef8402bc44557afca3ec502aae5cff0fd3b0311e3aa617b15b04d5346bec039012c109fc27f116ab4db2b96f3af0846d72b38dfc5fd7d1aa2c0fc2d6c06 \
   # Parts of the SDK nothing here runs: its bundled tools (`dotnet format`, `dotnet watch`,
   # the ASP.NET ones), the .NET Framework test host, which is Windows-only, `dotnet new`'s
   # templates, and the SDK's messages in other languages. Removed in the same layer, or they
@@ -257,7 +257,7 @@ RUN DEBIAN_FRONTEND=noninteractive \
     DEBIAN_FRONTEND=noninteractive \
     apt install -y --no-install-recommends gpg gpg-agent \
     && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg \
-    && echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_20.x nodistro main" > /etc/apt/sources.list.d/nodesource.list \
+    && echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_24.x nodistro main" > /etc/apt/sources.list.d/nodesource.list \
     && apt update \
     && DEBIAN_FRONTEND=noninteractive \
     apt install \
@@ -283,7 +283,7 @@ RUN DEBIAN_FRONTEND=noninteractive \
 
 USER dark
 
-RUN /home/dark/.local/bin/pip install --no-cache-dir setuptools yq watchfiles yapf==0.40.1
+RUN /home/dark/.local/bin/pip install --no-cache-dir setuptools yq watchfiles yapf==0.43.0
 
 # Zig, for cross-compiling native libraries (e.g. SQLite) for the release CLIs. Not in dark-ci:
 # CI only needs it when the SQLite archive isn't cached, and build-sqlite.sh fetches it then.
@@ -296,11 +296,11 @@ ENV PATH="$PATH:/home/dark/zig"
 # A release tarball checked against the sha256 in its release's checksums file, rather than
 # piping the project's install script from master into a root shell.
 ARG TARGETARCH
-ARG CIRCLECI_CLI_VERSION=1.11.0
+ARG CIRCLECI_CLI_VERSION=1.23.0
 RUN set -e; \
   case ${TARGETARCH} in \
-  arm64) SHA256="c1cc8db9d74fa6c892cc056acee816170bb5bf8c5418687f8c3ed0d353a1a839" ;; \
-  amd64) SHA256="70c3a935e0c2d71d42ba65f0005696eb17fd65fb625c678f45311b826d56de47" ;; \
+  arm64) SHA256="bf4cd727aab36dc0c244c4f7327a9d0f965290f19102596d78a9019cead6c1d5" ;; \
+  amd64) SHA256="263a30dec51382018aec019ea0a67a0cb5b6bc263a4a9589a4422461ccdd6e99" ;; \
   *) exit 1 ;; \
   esac; \
   NAME="circleci-cli_${CIRCLECI_CLI_VERSION}_linux_${TARGETARCH}"; \
@@ -313,7 +313,7 @@ RUN set -e; \
   rm -rf /tmp/circleci.tar.gz /tmp/circleci
 
 # profiling: scripts/perf/alloc-profile and scripts/perf/cpu-profile both drive this
-RUN dotnet tool install dotnet-trace --version 9.0.661903 -g
+RUN dotnet tool install dotnet-trace --version 10.0.750501 -g
 
 RUN mkdir -p \
   /home/dark/.vscode-server/extensions \

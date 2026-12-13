@@ -15,8 +15,9 @@ comes only from nuget.org.
   not picked by the SDK.
 - **Tools:** fantomas and dotnet-trace are installed in the `Dockerfile`, each with
   `--version`.
-- **The SDK** is `backend/global.json`, with `rollForward: disable`, and the `Dockerfile`
-  installs that version.
+- **The SDK** is `backend/global.json`, with `rollForward: disable`. The `Dockerfile` and
+  `scripts/build/install-release-toolchain` install that version, each with its hashes, and
+  `scripts/testing/test-build-planning.py` fails if either differs.
 - **Sources:** `backend/NuGet.Config` clears every other feed and maps all packages to
   nuget.org, so a feed configured elsewhere on a machine can't supply one.
 

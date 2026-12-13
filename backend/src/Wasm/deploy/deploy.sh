@@ -25,7 +25,7 @@ mkdir -p "$CTX/site"
 # the publish. `_framework/*.br` stay, and brotli_static serves them: a fingerprinted file
 # cannot change under its name. Then gzip everything worth it so gzip_static has a fresh .gz
 # beside each file, for a client without brotli.
-cp -r "$SITE/." "$CTX/site/"
+cp -R "$SITE/." "$CTX/site/"
 find "$CTX/site" \( -name '*.pdb' -o \( -name '*.gz' ! -name 'data.db.gz' \) \
   -o \( -name '*.br' ! -path '*/_framework/*' \) \) -delete
 rm -f "$CTX/site/data.db"

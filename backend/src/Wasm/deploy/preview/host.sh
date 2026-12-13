@@ -37,7 +37,7 @@ upload() {
   local ctx; ctx="$(mktemp -d)"
   # shellcheck disable=SC2064 # expanded now on purpose: ctx is local to this function
   trap "rm -rf '$ctx'" EXIT
-  cp -r "$site/." "$ctx/site/"
+  cp -R "$site/." "$ctx/site/"
   find "$ctx/site" \( -name '*.pdb' -o \( -name '*.gz' ! -name 'data.db.gz' \) -o -path '*/_framework/*.br' \) -delete
   rm -f "$ctx/site/data.db"
   find "$ctx/site" -type f \( -name '*.wasm' -o -name '*.js' -o -name '*.json' -o -name '*.html' \

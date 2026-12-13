@@ -24,7 +24,7 @@ check() {
   echo
 }
 
-# shellcheck disable=SC2317  # reached through `check`
+# shellcheck disable=SC2329  # reached through `check`
 format_check() {
   fantomas --version
   dotnet --list-runtimes

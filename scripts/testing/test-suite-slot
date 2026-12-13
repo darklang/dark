@@ -12,7 +12,7 @@ unset CI DARK_SUITE_SLOT_HELD DARK_SUITE_PRIORITY
 
 TMP=$(mktemp -d)
 OWNERS=()
-# shellcheck disable=SC2317  # reached via trap
+# shellcheck disable=SC2329  # reached via trap
 cleanup() {
   kill "${OWNERS[@]}" 2>/dev/null
   rm -rf "$TMP"
