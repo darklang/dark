@@ -26,6 +26,7 @@ module Exe = LibExecution.Execution
 
 let pointTypeName () = FQTypeName.fqPackage (PackageRefs.point ())
 let rangeTypeName () = FQTypeName.fqPackage (PackageRefs.range ())
+let diagnosticTypeName () = FQTypeName.fqPackage (PackageRefs.diagnostic ())
 let signTypeName () =
   FQTypeName.fqPackage (LibExecution.PackageRefs.Type.LanguageTools.sign ())
 
@@ -1502,26 +1503,31 @@ module WrittenTypesToDarkTypes =
       let pfT = tn WTRefs.parsedFile
       DEnum(pfT, pfT, [], "SourceFile", [ sfRecord ])
 
-  // the new parser's syntax diagnostics as a `List<(Range * String * Option<String>)>`:
-  // where, what is wrong, and the parser's hint for fixing it
+  // the new parser's syntax diagnostics as a `List<LanguageTools.Parser.Diagnostic>`
   let diagnosticsToDT (diagnostics : List<P.Diagnostic>) : Dval =
-    let elemVT =
-      VT.tuple
-        (VT.customType (rangeTypeName ()) [])
-        VT.string
-        [ VT.known (KTCustomType(Dval.optionType (), [ VT.string ])) ]
+    let diagnosticT = diagnosticTypeName ()
+    let relatedVT = VT.tuple (VT.customType (rangeTypeName ()) []) VT.string []
     let hintToDT (hint : Option<string>) =
       match hint with
       | Some h -> Dval.optionSome KTString (DString h)
       | None -> Dval.optionNone KTString
-    DList(
-      elemVT,
-      Items(
-        diagnostics
-        |> List.map (fun d ->
-          DTuple(rangeToDT d.range, DString d.message, [ hintToDT d.hint ]))
+    let toDT (d : P.Diagnostic) =
+      DRecord(
+        diagnosticT,
+        diagnosticT,
+        [],
+        RecordFields.ofList
+          [ "range", rangeToDT d.range
+            "code", DString d.code
+            "message", DString d.message
+            "related",
+            DList(
+              relatedVT,
+              Items(d.related |> List.map (fun (r, s) -> rangedString r s))
+            )
+            "hint", hintToDT d.hint ]
       )
-    )
+    DList(VT.customType diagnosticT [], Items(List.map toDT diagnostics))
 
 // Impure though it performs nothing: the answer is this binary's parser, which changes between
 // releases. It becomes Pure once parsers are versioned.
@@ -1542,17 +1548,11 @@ let fns () : List<BuiltInFn> =
             ),
             [ TCustomType(NR.ok (FQTypeName.fqPackage (WTRefs.parsedFile ())), []) ]
           ),
-          TList(
-            TTuple(
-              TCustomType(NR.ok (FQTypeName.fqPackage (PackageRefs.range ())), []),
-              TString,
-              [ TypeReference.option TString ]
-            )
-          ),
+          TList(TCustomType(NR.ok (diagnosticTypeName ()), [])),
           []
         )
       description =
-        "Parses Darklang source and returns diagnostics as (range, message, hint) triples, "
+        "Parses Darklang source and returns its diagnostics, "
         + "along with a syntax tree when available. If <param kind> is Script or "
         + "Package, the tree may include incomplete nodes after an error. "
         + "PackagePartialSave keeps only declarations that pass syntax and package checks."

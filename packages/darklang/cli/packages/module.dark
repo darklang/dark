@@ -239,14 +239,13 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
   let scriptLines =
     if moduleCommand then
       scriptExpressions(source)
-      |> Stdlib.List.filter(fun range -> Stdlib.List.any(diagnostics, fun((r, _, _)) -> r == range))
+      |> Stdlib.List.filter(fun range -> Stdlib.List.any(diagnostics, fun d -> d.range == range))
     else
       []
 
   let diagnostics =
     diagnostics
-    |> Stdlib.List.filter(fun((range, _, _)) ->
-      Stdlib.Bool.not(Stdlib.List.contains(scriptLines, range)))
+    |> Stdlib.List.filter(fun d -> Stdlib.Bool.not(Stdlib.List.contains(scriptLines, d.range)))
 
   let parseFailed = Errors.reportParseErrors(diagnostics)
   let state = if parseFailed then failed(state) else state

@@ -46,7 +46,7 @@ type PTCliScriptModule =
 let parseDecls(
   owner: String,
   scriptName: String,
-  diagnostics: List<(Range * String * Option<String>)>,
+  diagnostics: List<Diagnostic>,
   source: WrittenTypes.ParsedFile)
   : Result<WTCliScriptModule, ParseError> =
   // A parse error blocks declaration extraction — the recovered tree would be broken.
@@ -324,7 +324,7 @@ let restamp(
 let parseFromWT(
   ctx: NameResolver.NRContext,
   scriptName: String,
-  diagnostics: List<(Range * String * Option<String>)>,
+  diagnostics: List<Diagnostic>,
   parsedFile: WrittenTypes.ParsedFile)
   : Result<(PTCliScriptModule * List<WrittenTypes.UnresolvedName>), ParseError> =
   match parseDecls(ctx.owner, scriptName, diagnostics, parsedFile) with

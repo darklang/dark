@@ -1,8 +1,8 @@
 module Darklang.LanguageTools.Parser.Tests.Diagnostics
 
-// The parser's diagnostics as Dark sees them: (range, message, hint) triples from
-// `Builtin.parse`. Tests that check a diagnostic's code, related span or severity
-// stay in backend/tests/Tests/LibParser.Tests.fs, because those don't cross into Dark.
+// The parser's diagnostics as Dark sees them, from `Builtin.parse`. Tests that check a
+// diagnostic's severity stay in backend/tests/Tests/LibParser.Tests.fs, because it doesn't
+// cross into Dark.
 
 let messagesIn(
   kind: LanguageTools.Parser.FileKind,
@@ -10,7 +10,7 @@ let messagesIn(
   : List<String> =
   LanguageTools.Parser.Parse.parse(kind, source)
   |> Stdlib.Tuple2.second
-  |> Stdlib.List.map(fun((_, message, _)) -> message)
+  |> Stdlib.List.map(fun d -> d.message)
 
 
 let messages(source: String): List<String> =
@@ -649,7 +649,7 @@ test messagesSayWhatToWrite =
 let hints(source: String): List<String> =
   LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.Script, source)
   |> Stdlib.Tuple2.second
-  |> Stdlib.List.filterMap(fun((_, _, hint)) -> hint)
+  |> Stdlib.List.filterMap(fun d -> d.hint)
 
 
 // Mistakes from porting programs: one message each, and a hint with the fix.

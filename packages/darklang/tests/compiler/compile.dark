@@ -363,12 +363,17 @@ test runRefusesWhatEvalRefuses =
     [ Cli.Compile.runExpression("7L", 0)
       |> Stdlib.Test.equal(
         Error(
-          "Parse error at line 1, column 1: invalid number literal: 7L; an Int64 is written `7`"))
+          "error[LEX] at 1:1: invalid number literal: 7L; an Int64 is written `7`\n  1 | 7L\n    | ^^"))
 
       Cli.Compile.runExpression("Stdlib.Int64.mod 7 2", 0)
       |> Stdlib.Test.equal(
         Error(
-          "Parse error at line 1, column 1: arguments go in parentheses, separated by commas"))
+          "error[PARSE-UNEXPECTED] at 1:1: arguments go in parentheses, separated by commas\n  1 | Stdlib.Int64.mod 7 2\n    | ^^^^^^^^^^^^^^^^^^^^\n  hint: write `Stdlib.Int64.mod(7, 2)` rather than `Stdlib.Int64.mod 7 2`"))
+
+      Cli.Compile.runExpression("let x = 7L\nlet y = 8L\nx + y", 0)
+      |> Stdlib.Test.equal(
+        Error(
+          "error[LEX] at 1:9: invalid number literal: 7L; an Int64 is written `7`\n  1 | let x = 7L\n    |         ^^\n  the same at 2:9"))
 
       Cli.Compile.runExpression("Stdlib.String.pluralize(\"cat\")", 0)
       |> Stdlib.Test.equal(Error("Stdlib.String.pluralize not found"))
