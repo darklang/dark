@@ -575,9 +575,7 @@ let savedGrants(): List<SavedGrant> =
   | None -> []
 
 
-let rememberGrant(call: String, rules: List<String>): Unit =
-  let others = savedGrants() |> Stdlib.List.filter(fun g -> g.call != call)
-  let grants = Stdlib.List.append(others, SavedGrant { call = call, rules = rules })
+let saveGrants(grants: List<SavedGrant>): Unit =
   match Stdlib.Json.checkedSerialize<List<SavedGrant>>(grants) with
   | Ok(text) ->
     let _ = LanguageTools.LocalStore.configSet(grantsKey, text)
@@ -585,9 +583,19 @@ let rememberGrant(call: String, rules: List<String>): Unit =
   | Error(_) -> ()
 
 
+let forgetGrant(call: String): Unit =
+  saveGrants(savedGrants() |> Stdlib.List.filter(fun g -> g.call != call))
+
+
+let rememberGrant(call: String, rules: List<String>): Unit =
+  let others = savedGrants() |> Stdlib.List.filter(fun g -> g.call != call)
+  saveGrants(Stdlib.List.append(others, SavedGrant { call = call, rules = rules }))
+
+
 /// For a denial: the saved grant calls that now allow more than when they were allowed, each with
 /// the rules it gained. Empty when none changed.
 let changedGrantsNote(accountID: Option<Uuid>, branchId: Uuid): String =
+  let allowed = (currentPolicy()).allow
   savedGrants()
   |> Stdlib.List.filterMap(fun g ->
     match expandGrant(accountID, branchId, g.call) with
@@ -595,6 +603,7 @@ let changedGrantsNote(accountID: Option<Uuid>, branchId: Uuid): String =
     | Ok(policy) ->
       let gained =
         policy.allow
+        |> Stdlib.List.filter(fun rule -> Stdlib.Bool.not(Stdlib.List.contains(allowed, rule)))
         |> Stdlib.List.map(LanguageTools.Permissions.renderRule)
         |> Stdlib.List.filter(fun rule -> Stdlib.Bool.not(Stdlib.List.contains(g.rules, rule)))
 

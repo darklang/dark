@@ -687,15 +687,13 @@ module Policy =
         | Some effects, Some more -> Some(Set.union effects more))
       (Some Set.empty)
 
-  /// Default instance policy: package/local-store access, clock, randomness
-  /// and terminal I/O are allowed; filesystem, network, processes, native,
-  /// and environment access require an explicit grant.
+  /// Default instance policy: reading packages, clock, randomness and terminal
+  /// I/O are allowed; everything else needs a grant (`dark setup on` adds traces,
+  /// local serving and HTTPS GET; `Stdlib.Grants.defaults` is this in Dark).
   let defaultInstance : Policy =
     allowEffects (
       Set.ofList
         [ Effect.Effect.PackageRead
-          Effect.Effect.TraceRead
-          Effect.Effect.TraceWrite
           Effect.Effect.Clock
           Effect.Effect.Random
           Effect.Effect.Stdout

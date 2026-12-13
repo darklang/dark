@@ -524,14 +524,15 @@ module ExecutionError =
       match denied.error, denied.rule with
       | UncaughtException(message, []), Some(rule)
         when Stdlib.String.startsWith(message, "permission denied by instance policy:") ->
-        // Add the one-run `--allow` suggestion after the policy's "To allow:" paragraph.
+        // Add the one-run `--allow` suggestion after the policy's "To allow:" paragraph, then
+        // the starter set when it would allow this.
         let oneRun = $"For one run only:\n  {allowCommand(commandLine, rule)}"
         let paragraphs =
           message
           |> Stdlib.String.split("\n\n")
           |> Stdlib.List.map(fun paragraph ->
             if Stdlib.String.startsWith(paragraph, "To allow:") then
-              [ paragraph, oneRun ]
+              Stdlib.List.concat([ paragraph, oneRun ], Setup.refusalHint(rule))
             else
               [ paragraph ])
           |> Stdlib.List.flatten

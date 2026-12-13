@@ -100,11 +100,44 @@ A new installation allows these without asking:
 
 - reading terminal input and printing output;
 - reading the time, using timers and generating random values;
-- reading the local package store;
-- reading and writing traces.
+- reading the local package store.
 
-You can remove or deny any of these. Files, HTTP, servers, environment variables,
-external programs, package writes, Runtime and Native all need a grant.
+You can remove or deny any of these. Everything else needs a grant: traces,
+files, HTTP, servers, environment variables, external programs, package writes,
+Runtime and Native.
+
+### The starter set
+
+The first `eval`, `run`, `serve` or `test` at a terminal, or a bare `dark`, asks
+one question, once per installation:
+
+```text
+Code you run can only read input, print, and use the clock and random values.
+The starter set adds:
+  traces        record each eval and run, so dark traces show can replay it
+  local server  serve HTTP on this machine only (127.0.0.1)
+  web requests  HTTPS GET to any host
+Files, env vars, programs and other requests still need a grant each.
+Change it later: dark setup
+Turn these on? [y/N]
+```
+
+Enter is no. The answer is kept either way, and the command then runs as typed.
+Nothing asks without a terminal: a script, an agent or CI stays at the defaults
+until someone runs `dark setup on`.
+
+Yes adds the rules from `Stdlib.Grants.starter()` (`trace-read`, `trace-write`,
+`http-server 127.0.0.1 *`, `http GET 'https://*:443'`) and sets `trace.record`
+on. The rules it added are saved as exact rules, like a grant call's, so a later
+version of the set adds nothing to an old yes.
+
+- `dark setup` shows each item and whether it is on, and asks again if it is off.
+- `dark setup on` turns it on without asking.
+- `dark setup off` removes exactly the rules `on` added and turns recording off.
+  Rules you allowed yourself stay, even ones the set also has.
+
+A refusal that the starter set would allow names its exact rule, then
+`dark setup on`.
 
 Instance rules work like this:
 
@@ -325,8 +358,8 @@ grant for the URL, so a missing grant is a raise where a missing setting is
 `Error(BadUrl(InvalidHost))`.
 
 Only the person running Dark sets them, with `dark config set`.
-`configSet` refuses `http.loopback`, `http.private`, `trace.record` and the saved grant calls
-(`LibDB.Config.personOnly`) unless the CLI itself is the caller
+`configSet` refuses `http.loopback`, `http.private`, `trace.record`, the saved grant calls
+and the `dark setup` answer (`LibDB.Config.personOnly`) unless the CLI itself is the caller
 (`canManagePolicies`), the same line policy edits use. They are settings rather
 than rules so that `permissions allow all` does not open them too.
 

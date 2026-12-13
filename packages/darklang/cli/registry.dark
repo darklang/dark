@@ -410,6 +410,12 @@ module Registry =
         Accepts.flagsOnly([ "--watch" ])))
 
 
+  let acceptsSetup(): Accepts.Accepts =
+    Accepts.subcommands(
+      [ ("on", Accepts.nothing()), ("off", Accepts.nothing()) ],
+      Accepts.nothing())
+
+
   let acceptsWorkbench(): Accepts.Accepts =
     Accepts.flagsOnly([ "--live" ])
 
@@ -979,6 +985,15 @@ module Registry =
         Effects.complete)
 
       (
+        "setup",
+        "Turn the starter set on or off: traces, local serving, HTTPS GET",
+        [],
+        acceptsSetup,
+        Setup.execute,
+        Setup.help,
+        Setup.complete)
+
+      (
         "permissions",
         "Review effects and runtime permission policies",
         [ "perms" ],
@@ -1234,7 +1249,7 @@ module Registry =
 
       ("Branches", [ "branch", "branches", "switch", "merge", "rebase", "diff", "resolve" ])
       ("Installation", [ "install", "update", "uninstall", "version", "install-status" ])
-      ("Security", [ "effects", "permissions" ])
+      ("Security", [ "setup", "effects", "permissions" ])
       ("Utilities", [ "clear", "help", "docs", "quit", "workbench", "backups", "config" ]) ]
 
 

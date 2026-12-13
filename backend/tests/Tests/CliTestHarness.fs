@@ -63,10 +63,11 @@ let private buildState (policyDirectory : string) : Task<RT.ExecutionState> =
     // `withState` supplies a fresh policy directory for this test. Approvals and instance
     // policy edits must not survive into another test or a later run of the suite.
 
-    // `defaultInstance` PLUS package-write and runtime, granted for this test.
+    // `defaultInstance` PLUS package-write, runtime and traces, granted for this test.
     //
     // Tests author packages through guest `dark eval`, which needs package-write. Live tests
-    // also need runtime to drop caches on edits.
+    // also need runtime to drop caches on edits, and trace tests read and write traces
+    // (what `dark setup on` gives an install).
     //
     // What a GUEST may do without the grant is still tested, in `PermissionEscape.Tests`.
     let testInstancePolicy =
@@ -74,7 +75,9 @@ let private buildState (policyDirectory : string) : Task<RT.ExecutionState> =
         Set.union
           (set
             [ LibExecution.Effects.Effect.PackageWrite
-              LibExecution.Effects.Effect.Runtime ])
+              LibExecution.Effects.Effect.Runtime
+              LibExecution.Effects.Effect.TraceRead
+              LibExecution.Effects.Effect.TraceWrite ])
           (LibExecution.Permissions.Policy.coverableEffects
             LibExecution.Permissions.Policy.defaultInstance
            |> Option.defaultValue Set.empty)

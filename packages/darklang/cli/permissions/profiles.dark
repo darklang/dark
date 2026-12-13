@@ -11,7 +11,7 @@ type Profile =
 val all =
   [ Profile
       { name = "default"
-        description = "the installation default: local stores, stdio, clock and random"
+        description = "the installation default: reading packages, stdio, clock and random"
         needsRoot = false }
 
     Profile
@@ -35,8 +35,8 @@ val readEffects =
     LanguageTools.Permissions.Effect.Random ]
 
 
-/// Kept aligned with the host's defaultInstance by the CLI integration test.
-val defaultEffects = Stdlib.List.append(readEffects, LanguageTools.Permissions.Effect.TraceWrite)
+/// What the root profiles start from: reading, and writing traces.
+val rootEffects = Stdlib.List.append(readEffects, LanguageTools.Permissions.Effect.TraceWrite)
 
 
 val httpsGet =
@@ -77,7 +77,7 @@ let resolve(name: String, args: List<String>): Result<LanguageTools.Permissions.
   | None -> Error($"unknown permission profile: {name}")
   | Some(profile) ->
     match profile.needsRoot, args with
-    | false, [] -> Ok(fromEffects(defaultEffects))
+    | false, [] -> Ok(Stdlib.Grants.defaults())
     | true, [root] ->
       if Stdlib.Bool.not(LanguageTools.Permissions.isAbsolutePath(root)) then
         Error("profile root must be an absolute directory path; ~ and * are not expanded")
@@ -89,7 +89,7 @@ let resolve(name: String, args: List<String>): Result<LanguageTools.Permissions.
           if name == "read-only" then
             fromEffects(readEffects)
           else
-            fromEffects(defaultEffects)
+            fromEffects(rootEffects)
 
         let rules =
           if name == "read-only" then
