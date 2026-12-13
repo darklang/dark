@@ -86,10 +86,10 @@ module Diagnostic =
 
       [ $"  {lineNo} | {line}"
         "  "
-        + Stdlib.String.repeat(" ", Stdlib.String.length(lineNo))
+        + Stdlib.String.padEnd("", ' ', Stdlib.String.length(lineNo))
         + " | "
-        + Stdlib.String.repeat(" ", caret)
-        + Stdlib.String.repeat("^", width) ]
+        + Stdlib.String.padEnd("", ' ', caret)
+        + Stdlib.String.padEnd("", '^', width) ]
 
 
   /// <param diagnostic> with its code, position, the source under it, what it points at, and
