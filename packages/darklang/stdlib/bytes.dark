@@ -24,7 +24,10 @@ let isEmpty(bytes: Bytes): Bool =
 /// Returns {{Ok}} the byte at <param index> in <param bytes>, or {{Error}} if
 /// <param index> is out of range.
 let getAt(bytes: Bytes, index: Int64): Result<UInt8, ReadOutOfRange> =
-  __inRange(Builtin.bytesGetAt(bytes, index), bytes, index, 1)
+  // matched here rather than through the generic `__inRange`: this is the hot read
+  match Builtin.bytesGetAt(bytes, index) with
+  | Some(b) -> Ok(b)
+  | None -> Error(ReadOutOfRange { offset = index, width = 1, length = length(bytes) })
 
 
 /// The byte order of a number stored in <type Bytes>.

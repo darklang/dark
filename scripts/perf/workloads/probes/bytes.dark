@@ -1,4 +1,5 @@
-// Allocation probe for Bytes: creation, first comparison, cached comparison.
+// Allocation probe for Bytes: creation, first comparison, cached comparison, reading a byte,
+// building from a list.
 //
 //   scripts/perf/probe scripts/perf/workloads/probes/bytes.dark
 //
@@ -28,11 +29,21 @@ let probe(label: String, text: String): List<(String * (Int64 -> Int64))> =
     // Warmup forces both hashes; this row measures subsequent comparisons.
     (label + " cached equality", fun _ -> if left == right then 1 else 0) ]
 
+let reads(): List<(String * (Int64 -> Int64))> =
+  let big = Stdlib.Utf8.encode(Stdlib.String.repeat("x", 65536))
+  let kib = Stdlib.Bytes.toList(Stdlib.Utf8.encode(Stdlib.String.repeat("x", 1024)))
+  [ ("64 KiB getAt", fun i ->
+      match Stdlib.Bytes.getAt(big, i % 65536) with
+      | Ok(b) -> Stdlib.UInt8.toInt64(b)
+      | Error(_) -> 0)
+    ("1 KiB fromList", fun _ -> Stdlib.Bytes.length(Stdlib.Bytes.fromList(kib))) ]
+
 let rows =
   Stdlib.List.flatten(
     [ [ ("baseline", fun i -> i) ]
       probe("16 bytes", "0123456789abcdef")
-      probe("64 KiB", Stdlib.String.repeat("x", 65536)) ])
+      probe("64 KiB", Stdlib.String.repeat("x", 65536))
+      reads() ])
 
 /// `rows` prints the row labels; `<row> <n>` runs one row n times after a warm-up, for
 /// `scripts/perf/probe`; with no arguments every row runs once more and is timed.

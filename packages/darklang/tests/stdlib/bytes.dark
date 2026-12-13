@@ -43,6 +43,19 @@ test getAt =
       |> Stdlib.Test.equal(Error(outOfRange(1, 0, -1))) ])
 
 
+test getAtLarge =
+  let bytes = Stdlib.Bytes.fromList([ 1, ...Stdlib.List.repeat(99998, 2), 3 ])
+  Stdlib.Test.all(
+    [ Stdlib.Bytes.getAt(bytes, 0) |> Stdlib.Test.equal(Ok(1))
+
+      Stdlib.Bytes.getAt(bytes, 50000) |> Stdlib.Test.equal(Ok(2))
+
+      Stdlib.Bytes.getAt(bytes, 99999) |> Stdlib.Test.equal(Ok(3))
+
+      Stdlib.Bytes.getAt(bytes, 100000)
+      |> Stdlib.Test.equal(Error(outOfRange(1, 100000, 99999))) ])
+
+
 // reading numbers
 let hex(s: String): Bytes =
   Stdlib.Base16.decode(s) |> Stdlib.Result.withDefault(Stdlib.Bytes.empty)
@@ -637,7 +650,22 @@ test listConversions =
       |> Stdlib.Test.equal([ 97, 98, 99 ])
 
       Stdlib.Bytes.fromList([ 97, 98, 99 ])
-      |> Stdlib.Test.equal(Stdlib.Utf8.encode("abc")) ])
+      |> Stdlib.Test.equal(Stdlib.Utf8.encode("abc"))
+
+      Stdlib.Bytes.fromList([]) |> Stdlib.Test.equal(Stdlib.Bytes.empty) ])
+
+
+test fromListLarge =
+  let text = Stdlib.String.repeat("0123456789", 10000)
+  let list = Stdlib.Bytes.toList(Stdlib.Utf8.encode(text))
+  Stdlib.Test.all(
+    [ Stdlib.Bytes.fromList(list) |> Stdlib.Test.equal(Stdlib.Utf8.encode(text))
+
+      Stdlib.Bytes.fromList([ 120, ...list ])
+      |> Stdlib.Test.equal(Stdlib.Utf8.encode("x" + text))
+
+      Stdlib.Bytes.toList(Stdlib.Bytes.fromList(list))
+      |> Stdlib.Test.equal(list) ])
 
 
 // reverse
