@@ -108,6 +108,9 @@ let evaluateUnder(
           grants,
           traceId) with
   | Ok(result) -> Ok(result)
+  | Error(Denied(denied))
+    when state.nonInteractive && Permissions.Sets.explain(Stdlib.Option.toList(denied.rule)) ->
+    Error("Granted. Run it again.")
   | Error(err) ->
     let message =
       ExecutionError.formatForTerminal(

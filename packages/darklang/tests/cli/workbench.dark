@@ -1159,7 +1159,8 @@ test noWorkbenchRowOverflowsItsFrame = Instance.withInstance(fun i ->
       + $"let over = fun v -> (Darklang.Cli.Workbench.viewAtSize({{ s with activeView = v }}, Darklang.Stdlib.Cli.Tui.Size {{ width = {Stdlib.display(width)}, height = 24 }})).rows |> Stdlib.List.filter(fun r -> Darklang.Stdlib.Cli.Tui.Text.styledWidth(r) > {Stdlib.display(width)}) |> Stdlib.List.length in\n"
       + "[ over(0), over(1), over(3), over(4), over(6), over(7), over(8), over(9) ]"
 
-    Instance.output(i, [ "eval", code ])
+    // the views read traces
+    Instance.output(i, [ "eval", "--allow", "trace-read", code ])
 
   Stdlib.Test.all(
     [ Instance.expectExit(i, [ "fn", "Tests.Wide.世界", "() : Int64 = 1" ], 0)

@@ -100,11 +100,59 @@ A new installation allows these without asking:
 
 - reading terminal input and printing output;
 - reading the time, using timers and generating random values;
-- reading the local package store;
-- reading and writing traces.
+- reading the local package store.
 
-You can remove or deny any of these. Files, HTTP, servers, environment variables,
-external programs, package writes, Runtime and Native all need a grant.
+You can remove or deny any of these. Everything else needs a grant: traces,
+files, HTTP, servers, environment variables, external programs, package writes,
+Runtime and Native.
+
+### Grant sets
+
+A few named sets cover what most people want on top of the defaults. Each is a
+`Stdlib.Grants` fn, used by name with the usual verbs:
+
+```text
+starter       traces, local-server and web-requests
+traces        record and replay your runs            (trace-read, trace-write)
+local-server  serve on this machine only (127.0.0.1) (http-server 127.0.0.1 *)
+web-requests  fetch https:// pages from any host     (http GET 'https://*:443')
+```
+
+- `dark permissions allow starter` allows its rules and keeps the call with the
+  rules it gave, as `allow <call>` does.
+- `dark permissions remove starter` removes its rules.
+- A set with `traces` also sets `trace.record` on when allowed, and off when
+  removed, so its runs are kept.
+- `--allow starter` grants it for one run, wherever `--allow` takes rules.
+- `dark permissions list` shows each set and whether it is on.
+
+### The first refusal
+
+A plain `eval` or `run` asks nothing. The first refusal at a terminal explains
+grants, on stderr, once per installation. When the starter set would allow what
+was refused, it is offered:
+
+```text
+Dark starts thin. Code you run can read input, print, and use
+the clock and random numbers — nothing else. Files, the web,
+servers, programs and traces each need a grant you give.
+
+The starter set grants:
+  traces        record and replay your runs
+  local-server  serve on this machine only (127.0.0.1)
+  web-requests  fetch https:// pages from any host
+
+Grant these now? Change any time with dark permissions. [y/N]
+```
+
+Enter is no, and the refusal follows as usual. Yes allows the set, as
+`dark permissions allow starter` would, and says `Granted. Run it again.`: the
+run that was refused doesn't resume under a policy that changed while it waited.
+The answer is kept either way. A refusal the set wouldn't allow shows only the
+first paragraph, then the refusal; the set is offered at the first refusal it
+would allow. Nothing asks without a terminal: until someone answers, a refusal
+the set would allow ends with
+`Or grant the starter set: dark permissions allow starter`.
 
 Instance rules work like this:
 
@@ -327,8 +375,8 @@ for the URL, so a missing grant is a raise where a refused address is
 `Error(BadUrl(Loopback))` or `Error(BadUrl(PrivateNetwork))`.
 
 Only the person running Dark sets them, with `dark config set`.
-`configSet` refuses `http.loopback`, `http.private`, `trace.record` and the saved grant calls
-(`LibDB.Config.personOnly`) unless the CLI itself is the caller
+`configSet` refuses `http.loopback`, `http.private`, `trace.record`, the saved grant calls
+and the starter-set answer (`LibDB.Config.personOnly`) unless the CLI itself is the caller
 (`canManagePolicies`), the same line policy edits use. They are settings rather
 than rules so that `permissions allow all` does not open them too.
 

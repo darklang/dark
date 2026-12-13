@@ -1,0 +1,347 @@
+/// Named grant sets (`permissions allow starter`), the explanation the first refusal at a terminal
+/// gives, and refusals that name the starter set.
+module Darklang.Cli.Tests.GrantSets
+
+/// Forget the answer the harness gives every instance, so <param i> is one nobody has asked.
+let unasked(i: Instance.T): Unit =
+  let _ =
+    Stdlib.Cli.Unix.executeInDirectoryWithOutput(
+      ".",
+      $"scripts/testing/layer-sqlite3 {i.dir}/data.db \"DELETE FROM config_v0 WHERE key = 'permissions.starter'\"")
+
+  ()
+
+
+let driven(
+  result: Stdlib.Result.Result<String, String>,
+  why: String)
+  : Stdlib.Test.Result =
+  match result with
+  | Ok(_) -> Stdlib.Test.Result.Pass
+  | Error(transcript) -> Stdlib.Test.fail($"{why}:\n{transcript}")
+
+
+/// <fn Interactive.drive> for a command that ends refused: every step passed and it exited 1.
+let refusal(
+  i: Instance.T,
+  args: List<String>,
+  steps: List<Interactive.Step>)
+  : Stdlib.Result.Result<String, String> =
+  match Interactive.drive(i, args, steps, 30) with
+  | Error(transcript)
+    when Stdlib.String.contains(transcript, "CHILD EXIT FAILED: ")
+         && Stdlib.String.endsWith(Stdlib.String.trim(transcript), " 0 1") ->
+    Ok(transcript)
+  | Ok(transcript) -> Error($"expected a refusal:\n{transcript}")
+  | Error(transcript) -> Error(transcript)
+
+
+/// A refusal the starter set would allow.
+val readTraces =
+  [ "eval", "Stdlib.List.length(Darklang.LanguageTools.Exec.list()) >= 0" ]
+
+
+/// A refusal it wouldn't.
+val readFile = [ "eval", "Stdlib.Cli.File.readText(\"/etc/hostname\")" ]
+
+
+let interactive(body: Unit -> Stdlib.Test.Result): Stdlib.Test.Result =
+  if Interactive.available() then
+    body()
+  else
+    Stdlib.Test.fail(
+      "expect is not installed, so the interactive tests cannot run")
+
+
+test allowThenRemovePutsThePolicyBack = Instance.withInstance(fun i ->
+  let before = Instance.said(i, [ "permissions", "list" ])
+  let allowed = Instance.said(i, [ "permissions", "allow", "starter" ])
+  let listed = Instance.said(i, [ "permissions", "list" ])
+  let removed = Instance.said(i, [ "permissions", "remove", "starter" ])
+  let after = Instance.said(i, [ "permissions", "list" ])
+  Stdlib.Test.all(
+    [ Instance.says(allowed, "✓ allowed starter", "allow says so")
+
+      Instance.says(
+        allowed,
+        "http GET 'https://*:443'",
+        "with the rules it adds")
+
+      Instance.says(listed, "  trace-write", "and saves them")
+
+      Instance.says(listed, "starter       on", "list shows the set on")
+
+      Instance.says(listed, "traces        on", "and the sets inside it")
+
+      Instance.says(removed, "✓ removed starter", "remove says so")
+
+      Instance.says(after, "starter       off", "list shows it off again")
+
+      Instance.says(
+        after,
+        "Dark starts thin",
+        "list says what's allowed without a grant")
+
+      after |> Stdlib.Test.equal(before) ]))
+
+
+test tracesTurnsRecordingOnAndOff = Instance.withInstance(fun i ->
+  let allowed = Instance.said(i, [ "permissions", "allow", "traces" ])
+  let on = Instance.said(i, [ "traces", "record" ])
+  let removed = Instance.said(i, [ "permissions", "remove", "traces" ])
+  let off = Instance.said(i, [ "traces", "record" ])
+  let _ = Instance.said(i, [ "permissions", "allow", "starter" ])
+  let viaStarter = Instance.said(i, [ "traces", "record" ])
+  let _ = Instance.said(i, [ "permissions", "remove", "starter" ])
+  let offAgain = Instance.said(i, [ "traces", "record" ])
+  let web = Instance.said(i, [ "permissions", "allow", "web-requests" ])
+  Stdlib.Test.all(
+    [ Instance.says(allowed, "  trace.record on", "allow says it records")
+      Instance.says(on, "recording: on", "and it does")
+      Instance.says(removed, "  trace.record off", "remove says it stops")
+      Instance.says(off, "recording: off", "and it does")
+      Instance.says(viaStarter, "recording: on", "starter records too")
+      Instance.says(offAgain, "recording: off", "and removing it stops")
+      Instance.doesNotSay(
+        web,
+        "trace.record",
+        "a set without traces leaves recording alone") ]))
+
+
+test oneSetLeavesTheOthersOff = Instance.withInstance(fun i ->
+  let _ = Instance.said(i, [ "permissions", "allow", "web-requests" ])
+  let listed = Instance.said(i, [ "permissions", "list" ])
+  Stdlib.Test.all(
+    [ Instance.says(listed, "web-requests  on", "the set allowed")
+      Instance.says(listed, "local-server  off", "not the others")
+      Instance.says(
+        listed,
+        "starter       off",
+        "so not the whole starter set") ]))
+
+
+test aSetWorksForOneRun = Instance.withInstance(fun i ->
+  let (code, out) =
+    Instance.ran(
+      i,
+      [ "eval"
+        "--allow"
+        "traces"
+        "Stdlib.List.length(Darklang.LanguageTools.Exec.list()) >= 0" ])
+
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 0, "--allow takes a set name")
+      Instance.says(out, "true", "and the run reads traces") ]))
+
+
+test setsAreNotRules =
+  [ "starter", "traces", "local-server", "web-requests" ]
+  |> Stdlib.List.map(fun name ->
+    Stdlib.Option.isNone(LanguageTools.Permissions.parseRuleText(name)))
+  |> Stdlib.Test.equal([ true, true, true, true ])
+
+
+test aPlainEvalAsksNothing = interactive(fun () ->
+  Instance.withInstance(fun i ->
+    unasked(i)
+    let ran =
+      Interactive.drive(
+        i,
+        [ "eval", "40 + 2" ],
+        [ Interactive.Step.Await("42") ],
+        30)
+
+    match ran with
+    | Ok(transcript) ->
+      Instance.doesNotSay(
+        transcript,
+        "Dark starts thin",
+        "nothing to explain yet")
+    | Error(transcript) -> Stdlib.Test.fail($"the eval:\n{transcript}")))
+
+
+test theFirstCoveredRefusalAsksOnceAndEnterIsNo = interactive(fun () ->
+  Instance.withInstance(fun i ->
+    unasked(i)
+    let first =
+      refusal(
+        i,
+        readTraces,
+        [ Interactive.Step.Await("Dark starts thin")
+          Interactive.Step.Await(
+            "Grant these now? Change any time with dark permissions. [y/N]")
+
+          Interactive.Step.Send("\r")
+          Interactive.Step.Await("dark permissions allow trace-read") ])
+
+    let second =
+      refusal(
+        i,
+        readTraces,
+        [ Interactive.Step.Await("dark permissions allow trace-read") ])
+
+    let once =
+      match second with
+      | Ok(transcript) ->
+        Stdlib.Test.all(
+          [ Instance.doesNotSay(
+              transcript,
+              "Dark starts thin",
+              "explained once")
+
+            Instance.doesNotSay(
+              transcript,
+              "allow starter",
+              "a no is respected") ])
+      | Error(transcript) ->
+        Stdlib.Test.fail($"the second refusal:\n{transcript}")
+
+    let listed = Instance.said(i, [ "permissions", "list" ])
+    Stdlib.Test.all(
+      [ driven(
+          first,
+          "the first refusal explains and asks, then refuses as before")
+
+        once
+        Instance.says(listed, "starter       off", "Enter is no") ])))
+
+
+test yesGrantsTheStarterSet = interactive(fun () ->
+  Instance.withInstance(fun i ->
+    unasked(i)
+    let first =
+      refusal(
+        i,
+        readTraces,
+        [ Interactive.Step.Await("[y/N]")
+          Interactive.Step.Send("y\r")
+          Interactive.Step.Await("Granted. Run it again.") ])
+
+    let again = Instance.said(i, readTraces)
+    let listed = Instance.said(i, [ "permissions", "list" ])
+    let recording = Instance.said(i, [ "traces", "record" ])
+    Stdlib.Test.all(
+      [ driven(first, "yes grants it")
+        Instance.says(again, "true", "and the next run is allowed")
+
+        Instance.says(recording, "recording: on", "and records runs")
+
+        Instance.says(
+          listed,
+          "starter       on",
+          "through the permissions mechanism") ])))
+
+
+test aRunAsksToo = interactive(fun () ->
+  Instance.withInstance(fun i ->
+    unasked(i)
+    let script = Instance.home(i) + "/traces.dark"
+    let _ =
+      Stdlib.Cli.File.writeText(
+        script,
+        "let _ = Darklang.LanguageTools.Exec.list()\nStdlib.printLine(\"listed traces\")")
+
+    let ran =
+      refusal(
+        i,
+        [ "run", script ],
+        [ Interactive.Step.Await("Grant these now?")
+          Interactive.Step.Send("y\r")
+          Interactive.Step.Await("Granted. Run it again.") ])
+
+    let again = Instance.said(i, [ "run", script ])
+    Stdlib.Test.all(
+      [ driven(ran, "the run asks before it starts")
+        Instance.says(
+          again,
+          "listed traces",
+          "and runs again with the grant") ])))
+
+
+test anUncoveredRefusalExplainsWithoutAsking = interactive(fun () ->
+  Instance.withInstance(fun i ->
+    unasked(i)
+    let file =
+      refusal(
+        i,
+        readFile,
+        [ Interactive.Step.Await("Dark starts thin")
+          Interactive.Step.Await("dark permissions allow file read") ])
+
+    let notAsked =
+      match file with
+      | Ok(transcript) ->
+        Instance.doesNotSay(transcript, "[y/N]", "nothing to offer for a file")
+      | Error(transcript) ->
+        Stdlib.Test.fail($"the file refusal:\n{transcript}")
+
+    let traces =
+      refusal(
+        i,
+        readTraces,
+        [ Interactive.Step.Await("Grant these now?")
+          Interactive.Step.Send("\r")
+          Interactive.Step.Await("trace-read") ])
+
+    Stdlib.Test.all(
+      [ notAsked
+        driven(traces, "a covered refusal later still offers the set") ])))
+
+
+test neverAskedWithoutATerminal = interactive(fun () ->
+  Instance.withInstance(fun i ->
+    unasked(i)
+    let (code, out) = Instance.ran(i, readTraces)
+    let later =
+      refusal(
+        i,
+        readTraces,
+        [ Interactive.Step.Await("[y/N]")
+          Interactive.Step.Send("\r")
+          Interactive.Step.Await("trace-read") ])
+
+    Stdlib.Test.all(
+      [ Instance.exitedWith(code, 1, "the refusal fails")
+        Instance.doesNotSay(
+          out,
+          "Dark starts thin",
+          "nothing explains without a terminal")
+
+        Instance.says(
+          out,
+          "Or grant the starter set: dark permissions allow starter",
+          "the refusal names it")
+
+        driven(later, "nothing is kept, so a terminal is still asked") ])))
+
+
+test aRefusalTheStarterSetCoversNamesIt = Instance.withInstance(fun i ->
+  unasked(i)
+  let refused = Instance.said(i, readTraces)
+  let file = Instance.said(i, readFile)
+  let _ = Instance.said(i, [ "permissions", "allow", "starter" ])
+  let allowed = Instance.said(i, readTraces)
+  Stdlib.Test.all(
+    [ Instance.says(
+        refused,
+        "dark permissions allow trace-read",
+        "the exact rule")
+
+      Instance.says(
+        refused,
+        "Or grant the starter set: dark permissions allow starter",
+        "and the set")
+
+      Instance.doesNotSay(file, "allow starter", "a file read isn't in the set")
+      Instance.says(allowed, "true", "the set allows it") ]))
+
+
+test refusalHintCoversOnlyTheSet =
+  [ "trace-read"
+    "http-server 127.0.0.1 9090"
+    "http GET 'https://api.github.com:443/x'"
+    "http POST 'https://api.github.com:443/x'"
+    "http-server 0.0.0.0 9090"
+    "file read /tmp" ]
+  |> Stdlib.List.map(Cli.Permissions.Sets.covers)
+  |> Stdlib.Test.equal([ true, true, true, false, false, false ])

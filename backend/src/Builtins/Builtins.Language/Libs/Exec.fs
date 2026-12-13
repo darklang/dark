@@ -485,16 +485,15 @@ let fns () : List<BuiltInFn> =
           // answer is kept until taken, so it wins the race outright. Rows go once 64
           // OTHER processes finish, which any caller selecting over work that itself
           // spawns will reach.
-          let forgotten =
-            handles
-            |> List.tryPick (fun h ->
+          // one lookup per handle: a second one could miss a process that finished in between
+          let rec look procs hs =
+            match hs with
+            | [] -> None, List.rev procs
+            | h :: rest ->
               match find s (pidOfHandle h) with
-              | Running _ -> None
-              | Finished result -> Some(h, result))
-          let procs =
-            handles
-            |> List.choose (fun h ->
-              s.Find(pidOfHandle h) |> Option.map (fun p -> h, p))
+              | Finished result -> Some(h, result), []
+              | Running p -> look ((h, p) :: procs) rest
+          let forgotten, procs = look [] handles
           match forgotten, procs with
           | Some(h, result), _ -> (DTuple(h, resultOf vm result, []))
           | None, [] ->

@@ -143,6 +143,7 @@ let drive(
     // qualified name as the pipe's left-hand side and fails. TERM is set because the pty is a
     // terminal whatever shell started the test: CircleCI's macOS shell has no TERM, and
     // the workbench rightly refuses to start without one.
+    // CI is unset: the pty is a person, and CI would turn prompts off.
     let envPrefix =
       Stdlib.List.concat(Instance.env(i), [ ("TERM", "xterm-256color") ])
       |> Stdlib.List.map(fun pair ->
@@ -172,7 +173,7 @@ let drive(
           "set env(LINES) 50"
           "set env(COLUMNS) 200"
           "file delete -force -- " + quoted(telemetryLog)
-          $"spawn /usr/bin/env {envPrefix} {quoted(i.cli)} --telemetry {argString}" ],
+          $"spawn /usr/bin/env -u CI {envPrefix} {quoted(i.cli)} --telemetry {argString}" ],
         awaitStartup(telemetryLog))
 
     let body = steps |> Stdlib.List.map(fun s -> stepLine(s))

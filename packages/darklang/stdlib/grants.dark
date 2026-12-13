@@ -56,14 +56,46 @@ let all(policies: List<LanguageTools.Permissions.Policy>): LanguageTools.Permiss
   List.fold(policies, LanguageTools.Permissions.empty(), fun(acc, p) -> both(acc, p))
 
 
-/// What a new install allows: local stores, stdio, clock and random.
+/// What a new install allows: reading packages, stdio, clock and random.
 let defaults(): LanguageTools.Permissions.Policy =
   [ LanguageTools.Permissions.Effect.PackageRead
-    LanguageTools.Permissions.Effect.TraceRead
-    LanguageTools.Permissions.Effect.TraceWrite
     LanguageTools.Permissions.Effect.Stdin
     LanguageTools.Permissions.Effect.Stdout
     LanguageTools.Permissions.Effect.Clock
     LanguageTools.Permissions.Effect.Random ]
   |> List.map(fun e -> LanguageTools.Permissions.Rule.Effect(e))
   |> rules
+
+
+/// Reading and writing traces of your runs.
+let traces(): LanguageTools.Permissions.Policy =
+  rules(
+    [ LanguageTools.Permissions.Rule.Effect(LanguageTools.Permissions.Effect.TraceRead)
+      LanguageTools.Permissions.Rule.Effect(LanguageTools.Permissions.Effect.TraceWrite) ])
+
+
+/// Serving HTTP on any port of this machine only.
+let localServer(): LanguageTools.Permissions.Policy =
+  rules(
+    [ LanguageTools.Permissions.Rule.HttpServer(
+        LanguageTools.Permissions.Scope.Only("127.0.0.1"),
+        LanguageTools.Permissions.Scope.All) ])
+
+
+/// HTTPS GET to any host, port 443.
+let webRequests(): LanguageTools.Permissions.Policy =
+  rules(
+    [ LanguageTools.Permissions.Rule.Http(
+        LanguageTools.Permissions.HttpRule
+          { method = LanguageTools.Permissions.Scope.Only("GET")
+            scheme = LanguageTools.Permissions.Scope.Only("https")
+            host = LanguageTools.Permissions.HostRule.Any
+            port = LanguageTools.Permissions.Scope.Only(443)
+            path = LanguageTools.Permissions.HttpPath.All
+            query = LanguageTools.Permissions.Scope.All }) ])
+
+
+/// <fn traces>, <fn localServer> and <fn webRequests>: what most people want on top of
+/// <fn defaults>.
+let starter(): LanguageTools.Permissions.Policy =
+  all([ traces(), localServer(), webRequests() ])

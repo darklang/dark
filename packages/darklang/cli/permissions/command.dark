@@ -575,9 +575,7 @@ let savedGrants(): List<SavedGrant> =
   | None -> []
 
 
-let rememberGrant(call: String, rules: List<String>): Unit =
-  let others = savedGrants() |> Stdlib.List.filter(fun g -> g.call != call)
-  let grants = Stdlib.List.append(others, SavedGrant { call = call, rules = rules })
+let saveGrants(grants: List<SavedGrant>): Unit =
   match Stdlib.Json.checkedSerialize<List<SavedGrant>>(grants) with
   | Ok(text) ->
     let _ = LanguageTools.LocalStore.configSet(grantsKey, text)
@@ -585,9 +583,19 @@ let rememberGrant(call: String, rules: List<String>): Unit =
   | Error(_) -> ()
 
 
+let forgetGrant(call: String): Unit =
+  saveGrants(savedGrants() |> Stdlib.List.filter(fun g -> g.call != call))
+
+
+let rememberGrant(call: String, rules: List<String>): Unit =
+  let others = savedGrants() |> Stdlib.List.filter(fun g -> g.call != call)
+  saveGrants(Stdlib.List.append(others, SavedGrant { call = call, rules = rules }))
+
+
 /// For a denial: the saved grant calls that now allow more than when they were allowed, each with
 /// the rules it gained. Empty when none changed.
 let changedGrantsNote(accountID: Option<Uuid>, branchId: Uuid): String =
+  let allowed = (currentPolicy()).allow
   savedGrants()
   |> Stdlib.List.filterMap(fun g ->
     match expandGrant(accountID, branchId, g.call) with
@@ -595,6 +603,7 @@ let changedGrantsNote(accountID: Option<Uuid>, branchId: Uuid): String =
     | Ok(policy) ->
       let gained =
         policy.allow
+        |> Stdlib.List.filter(fun rule -> Stdlib.Bool.not(Stdlib.List.contains(allowed, rule)))
         |> Stdlib.List.map(LanguageTools.Permissions.renderRule)
         |> Stdlib.List.filter(fun rule -> Stdlib.Bool.not(Stdlib.List.contains(g.rules, rule)))
 
@@ -641,7 +650,9 @@ let allowGrant(state: AppState, call: String, yes: Bool): Bool =
 
 /// `set a; deny b; c` replaces the whole policy.
 let replacePolicy(specs: List<String>): Result<LanguageTools.Permissions.Policy, String> =
-  let specs = LanguageTools.Permissions.splitRuleSpecs(Stdlib.String.join(specs, " "))
+  let specs =
+    LanguageTools.Permissions.splitRuleSpecs(Stdlib.String.join(specs, " ")) |> Sets.expand
+
   match LanguageTools.Permissions.parse(specs) with
   | Ok(policy) -> Ok(policy)
   | Error(bad) -> Error(invalidRuleText(bad))
@@ -1324,7 +1335,9 @@ let removeRules(state: AppState, args: List<String>): AppState =
 let execute(state: AppState, args: List<String>): AppState =
   match args with
   | [] | ["list"] ->
-    Stdlib.printLines(instancePolicyLines())
+    Stdlib.printLines(
+      Stdlib.List.flatten([ Sets.thin, [ "" ], instancePolicyLines(), [ "" ], Sets.listLines() ]))
+
     state
   | ["help"] ->
     Stdlib.printLine(help(state))
@@ -1337,6 +1350,7 @@ let execute(state: AppState, args: List<String>): AppState =
     let usage = Stdlib.Option.withDefault(usageOf(subcommand), "")
     printErr($"missing argument; usage: permissions {usage}")
     failed(state)
+  | ["allow", name] when Stdlib.Option.isSome(Sets.find(name)) -> exitWith(state, Sets.allow(name))
   | ["allow", ...rule] ->
     match grantCall(rule) with
     | Some((yes, call)) -> exitWith(state, allowGrant(state, call, yes))
@@ -1348,6 +1362,8 @@ let execute(state: AppState, args: List<String>): AppState =
     exitWith(
       state,
       editRules(rule, (fun rules -> editInstancePolicy([], rules, [])), "✓ policy updated"))
+  | ["remove", name] when Stdlib.Option.isSome(Sets.find(name)) ->
+    exitWith(state, Sets.remove(name))
   | ["remove", ...args] -> removeRules(state, args)
   | ["clear"] ->
     exitWith(
@@ -1440,6 +1456,11 @@ let complete(_state: AppState, args: List<String>): List<Completion.CompletionIt
     [ Completion.simple("--yes") ]
   | ["profile", ...] -> []
   | ["approve", ...] -> [ Completion.simple("--for"), Completion.simple("--yes") ]
+  | ["allow"] -> Sets.all |> Stdlib.List.map(fun s -> Completion.simple(s.name))
+  | ["remove"] ->
+    Stdlib.List.append(
+      Sets.all |> Stdlib.List.map(fun s -> Completion.simple(s.name)),
+      Completion.simple("--for"))
   | ["remove", ...] -> [ Completion.simple("--for"), Completion.simple("--all") ]
   | _ -> subcommands |> Stdlib.List.map(fun((name, _usage)) -> Completion.simple(name))
 
@@ -1470,6 +1491,10 @@ let help(_state: AppState): String =
     "allow, deny and remove take several rules separated by `;`, quoted for the shell:"
     "  permissions allow 'clock; random; file read /tmp'"
     "If any of them is not a rule, none are saved."
+    "allow and remove take a grant set by name; list shows them and whether each is on:"
+    "  permissions allow starter       traces, local-server and web-requests"
+    "  permissions remove traces"
+    "--allow takes set names too, for one run: run --allow web-requests <script>"
     "allow also takes a call that builds rules; it shows them and saves the rules:"
     "  permissions allow 'Stdlib.Grants.both(Stdlib.Grants.httpsGet(\"api.github.com\"), Stdlib.Grants.readFolder(\"/tmp\"))'"
     ""

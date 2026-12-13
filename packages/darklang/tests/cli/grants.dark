@@ -31,13 +31,22 @@ module Grants =
     |> Stdlib.Test.equal(None)
 
 
-  test defaultsAreWhatANewInstallAllows =
+  test defaultsAreTheFloor =
     (Stdlib.Grants.defaults()).allow
+    |> Stdlib.List.map(LanguageTools.Permissions.renderRule)
     |> Stdlib.List.sort
     |> Stdlib.Test.equal(
-      (Cli.Permissions.Profiles.fromEffects(
-         Cli.Permissions.Profiles.defaultEffects)).allow
-      |> Stdlib.List.sort)
+      [ "clock", "package-read", "random", "stdin", "stdout" ])
+
+
+  test starterIsTracesLocalServerAndWebRequests =
+    Stdlib.Grants.starter()
+    |> LanguageTools.Permissions.render
+    |> Stdlib.Test.equal(
+      [ "trace-read"
+        "trace-write"
+        "http-server 127.0.0.1 *"
+        "http GET 'https://*:443'" ])
 
 
   /// `Me.Grants.notes` as <param grant> of <param dir>.
