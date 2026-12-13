@@ -11,20 +11,23 @@
 //   moduleKey Code at Darklang.Stdlib on its first module, Down every time: n modules, each new
 // Each press is what the CLI does per key: `onKey`, `refresh`, the view, and the diff against the last
 // frame. `gate` runs this at 1 and 1+N, so the setup cancels.
+//
+// Every number has its `s`: a bare one makes `run` type-check the script first, to pick its number
+// types, and `dark` itself never pays that check. It would be most of the first frame.
 let iters(): Int64 =
   match Stdlib.Env.get("PERF_ITERS") with
   | Some(s) ->
     match Stdlib.Int64.parse(s) with
     | Ok(n) -> n
-    | Error(_) -> 0
-  | None -> 0
+    | Error(_) -> 0s
+  | None -> 0s
 
 type Screen =
   { state: Darklang.Cli.Workbench.State
     terminal: Stdlib.Cli.Tui.TerminalSession.State
     bytes: Int64 }
 
-let size = Stdlib.Cli.Tui.Size { width = 120, height = 40 }
+let size = Stdlib.Cli.Tui.Size { width = 120s, height = 40s }
 let noMods = Stdlib.Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
 let c = Darklang.Cli.Workbench.component()
 
@@ -50,16 +53,16 @@ let openItem(s: Screen, name: String): Screen =
 
 // The bytes painted, or -1 once a Down did not move: the list ran out, and the rest would be repeats.
 let pressN(s: Screen, n: Int64, bytes: Int64, alternate: Bool): Int64 =
-  if n <= 0 then
+  if n <= 0s then
     bytes
   else
-    let up = alternate && (n % 2 == 0)
+    let up = alternate && (n % 2s == 0s)
     let key = if up then Stdlib.Cli.Stdin.Key.Key.UpArrow else Stdlib.Cli.Stdin.Key.Key.DownArrow
     let next = press(s, key, Stdlib.Option.Option.None)
     if Stdlib.Bool.not(up) && next.state.selected == s.state.selected then
-      0 - 1
+      0s - 1s
     else
-      pressN(next, n - 1, bytes + next.bytes, alternate)
+      pressN(next, n - 1s, bytes + next.bytes, alternate)
 
 let selectedName(s: Screen): String =
   match Stdlib.List.getAt(s.state.items, s.state.selected) with
@@ -73,9 +76,9 @@ let firstModule(s: Screen): Screen =
 
 let measure(start: Screen, n: Int64, alternate: Bool): Unit =
   let t0 = Darklang.Cli.Telemetry.now()
-  let bytes = pressN(start, n, 0, alternate)
+  let bytes = pressN(start, n, 0s, alternate)
   let t1 = Darklang.Cli.Telemetry.now()
-  if bytes < 0 then
+  if bytes < 0s then
     Stdlib.printLine("ran out of items after " + (selectedName(start)))
   else
     Stdlib.printLine("elapsed_ms=" + (Stdlib.display(t1 - t0)) + " keys=" + (Stdlib.display(n)) + " bytes=" + (Stdlib.display(bytes)))
@@ -100,7 +103,7 @@ let screen = Screen { state = home, terminal = first.state, bytes = Stdlib.Strin
 let n = iters()
 let workload = Stdlib.Env.get("PERF_UI") |> Stdlib.Option.withDefault("keypress")
 
-if n == 0 then
+if n == 0s then
   Stdlib.printLine("first frame " + (Stdlib.display(screen.bytes)) + " bytes")
 else if workload == "homeKey" then
   measure(screen, n, true)
