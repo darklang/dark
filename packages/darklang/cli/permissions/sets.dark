@@ -17,7 +17,7 @@ val all =
     GrantSet
       { name = "traces"
         call = "Stdlib.Grants.traces()"
-        description = "read and write traces of your runs" }
+        description = "record and replay your runs" }
 
     GrantSet
       { name = "local-server"
@@ -65,9 +65,18 @@ let expand(specs: List<String>): List<String> =
   |> Stdlib.List.flatten
 
 
+/// A set with trace writes also turns recording on, so its runs are kept.
+let records(policy: LanguageTools.Permissions.Policy): Bool =
+  Stdlib.List.contains(
+    policy.allow,
+    LanguageTools.Permissions.Rule.Effect(LanguageTools.Permissions.Effect.TraceWrite))
+
+
 let isOn(name: String, allowed: List<LanguageTools.Permissions.Rule>): Bool =
   match policyOf(name) with
-  | Some(policy) -> Stdlib.List.all(policy.allow, fun r -> Stdlib.List.contains(allowed, r))
+  | Some(policy) ->
+    Stdlib.List.all(policy.allow, fun r -> Stdlib.List.contains(allowed, r))
+    && (Stdlib.Bool.not(records(policy)) || Tracing.Store.storedSetting() == Some(true))
   | None -> false
 
 
@@ -84,10 +93,18 @@ let listLines(): List<String> =
   Stdlib.List.prepend(sets, "Grant sets (dark permissions allow <name>):")
 
 
-let printRules(heading: String, policy: LanguageTools.Permissions.Policy): Unit =
+/// <param heading>, then each rule of <param policy>, and `trace.record <param recording>` when the
+/// set records.
+let printRules(heading: String, policy: LanguageTools.Permissions.Policy, recording: String): Unit =
+  let rules = LanguageTools.Permissions.render(policy)
+  let lines =
+    if records(policy) then
+      Stdlib.List.append(rules, $"trace.record {recording}")
+    else
+      rules
+
   Stdlib.printLine(Stdlib.Cli.UI.Colors.success(heading))
-  Stdlib.printLines(
-    LanguageTools.Permissions.render(policy) |> Stdlib.List.map(fun rule -> "  " + rule))
+  Stdlib.printLines(lines |> Stdlib.List.map(fun line -> "  " + line))
 
 
 /// Allow every rule of <param s>, and keep its call with the rules it gave, as `allow <call>` does.
@@ -97,12 +114,14 @@ let grant(s: GrantSet, policy: LanguageTools.Permissions.Policy): Unit =
     s.call,
     policy.allow |> Stdlib.List.map(LanguageTools.Permissions.renderRule))
 
+  if records(policy) then Tracing.Store.setRecording(true) else ()
+
 
 let allow(name: String): Bool =
   match find(name), policyOf(name) with
   | Some(s), Some(policy) ->
     grant(s, policy)
-    printRules($"✓ allowed {name}", policy)
+    printRules($"✓ allowed {name}", policy, "on")
     true
   | _ -> false
 
@@ -112,7 +131,8 @@ let remove(name: String): Bool =
   | Some(s), Some(policy) ->
     Command.editInstancePolicy([], [], policy.allow)
     Command.forgetGrant(s.call)
-    printRules($"✓ removed {name}", policy)
+    if records(policy) then Tracing.Store.setRecording(false) else ()
+    printRules($"✓ removed {name}", policy, "off")
     true
   | _ -> false
 

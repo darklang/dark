@@ -113,7 +113,7 @@ A few named sets cover what most people want on top of the defaults. Each is a
 
 ```text
 starter       traces, local-server and web-requests
-traces        read and write traces of your runs     (trace-read, trace-write)
+traces        record and replay your runs            (trace-read, trace-write)
 local-server  serve on this machine only (127.0.0.1) (http-server 127.0.0.1 *)
 web-requests  fetch https:// pages from any host     (http GET 'https://*:443')
 ```
@@ -121,6 +121,8 @@ web-requests  fetch https:// pages from any host     (http GET 'https://*:443')
 - `dark permissions allow starter` allows its rules and keeps the call with the
   rules it gave, as `allow <call>` does.
 - `dark permissions remove starter` removes its rules.
+- A set with `traces` also sets `trace.record` on when allowed, and off when
+  removed, so its runs are kept.
 - `--allow starter` grants it for one run, wherever `--allow` takes rules.
 - `dark permissions list` shows each set and whether it is on.
 
@@ -136,7 +138,7 @@ the clock and random numbers — nothing else. Files, the web,
 servers, programs and traces each need a grant you give.
 
 The starter set grants:
-  traces        read and write traces of your runs
+  traces        record and replay your runs
   local-server  serve on this machine only (127.0.0.1)
   web-requests  fetch https:// pages from any host
 

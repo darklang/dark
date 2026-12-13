@@ -85,6 +85,29 @@ test allowThenRemovePutsThePolicyBack = Instance.withInstance(fun i ->
       after |> Stdlib.Test.equal(before) ]))
 
 
+test tracesTurnsRecordingOnAndOff = Instance.withInstance(fun i ->
+  let allowed = Instance.said(i, [ "permissions", "allow", "traces" ])
+  let on = Instance.said(i, [ "traces", "record" ])
+  let removed = Instance.said(i, [ "permissions", "remove", "traces" ])
+  let off = Instance.said(i, [ "traces", "record" ])
+  let _ = Instance.said(i, [ "permissions", "allow", "starter" ])
+  let viaStarter = Instance.said(i, [ "traces", "record" ])
+  let _ = Instance.said(i, [ "permissions", "remove", "starter" ])
+  let offAgain = Instance.said(i, [ "traces", "record" ])
+  let web = Instance.said(i, [ "permissions", "allow", "web-requests" ])
+  Stdlib.Test.all(
+    [ Instance.says(allowed, "  trace.record on", "allow says it records")
+      Instance.says(on, "recording: on", "and it does")
+      Instance.says(removed, "  trace.record off", "remove says it stops")
+      Instance.says(off, "recording: off", "and it does")
+      Instance.says(viaStarter, "recording: on", "starter records too")
+      Instance.says(offAgain, "recording: off", "and removing it stops")
+      Instance.doesNotSay(
+        web,
+        "trace.record",
+        "a set without traces leaves recording alone") ]))
+
+
 test oneSetLeavesTheOthersOff = Instance.withInstance(fun i ->
   let _ = Instance.said(i, [ "permissions", "allow", "web-requests" ])
   let listed = Instance.said(i, [ "permissions", "list" ])
@@ -196,9 +219,12 @@ test yesGrantsTheStarterSet = interactive(fun () ->
 
     let again = Instance.said(i, readTraces)
     let listed = Instance.said(i, [ "permissions", "list" ])
+    let recording = Instance.said(i, [ "traces", "record" ])
     Stdlib.Test.all(
       [ driven(first, "yes grants it")
         Instance.says(again, "true", "and the next run is allowed")
+
+        Instance.says(recording, "recording: on", "and records runs")
 
         Instance.says(
           listed,
