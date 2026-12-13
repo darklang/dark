@@ -1,4 +1,4 @@
-/// `dark setup`: the starter set, the one question a new instance is asked, and refusals that
+/// `dark setup`: the one question a new instance is asked, and refusals that
 /// name it.
 module Darklang.Cli.Tests.Setup
 
@@ -30,12 +30,12 @@ test onThenOffPutsThePolicyBack = Instance.withInstance(fun i ->
   let after = Instance.said(i, [ "permissions", "list" ])
   let shownOff = Instance.said(i, [ "setup" ])
   Stdlib.Test.all(
-    [ Instance.says(on, "http-server 127.0.0.1 *", "on names the rules it adds")
+    [ Instance.says(on, "Turned on traces", "on says what it turned on")
       Instance.says(listed, "http GET 'https://*:443'", "and saves them")
       Instance.says(listed, "trace-write", "traces too")
-      Instance.says(shown, "Starter set: on", "setup shows it on")
+      Instance.says(shown, "dark setup off", "setup shows it on")
       Instance.says(shown, "traces        on", "with traces recording")
-      Instance.says(off, "trace-read", "off names the rules it removes")
+      Instance.says(off, "Turned off traces", "off says what it turned off")
       Instance.says(shownOff, "local server  off", "setup shows it off")
       after |> Stdlib.Test.equal(before) ]))
 
@@ -46,18 +46,12 @@ test offKeepsARuleAllowedBefore = Instance.withInstance(fun i ->
       i,
       [ "permissions", "allow", "http-server", "127.0.0.1", "*" ])
 
-  let on = Instance.said(i, [ "setup", "on" ])
+  let _ = Instance.said(i, [ "setup", "on" ])
 
   let _ = Instance.said(i, [ "setup", "off" ])
 
   let after = Instance.said(i, [ "permissions", "list" ])
-  Stdlib.Test.all(
-    [ Instance.doesNotSay(
-        on,
-        "http-server",
-        "it was already allowed, so on doesn't add it")
-
-      Instance.says(after, "http-server 127.0.0.1 *", "off leaves it") ]))
+  Instance.says(after, "http-server 127.0.0.1 *", "off leaves it"))
 
 
 test askedOnceAtATerminalAndEnterIsNo =
@@ -71,7 +65,7 @@ test askedOnceAtATerminalAndEnterIsNo =
         Interactive.drive(
           i,
           [ "eval", "40 + 2" ],
-          [ Interactive.Step.Await("Turn these on? [y/N]")
+          [ Interactive.Step.Await("Change later with dark setup. [y/N]")
             Interactive.Step.Send("\r")
             Interactive.Step.Await("42") ],
           30)
@@ -86,7 +80,7 @@ test askedOnceAtATerminalAndEnterIsNo =
       let once =
         match second with
         | Ok(transcript) ->
-          Instance.doesNotSay(transcript, "Turn these on", "asked once")
+          Instance.doesNotSay(transcript, "[y/N]", "asked once")
         | Error(transcript) ->
           Stdlib.Test.fail($"the second eval:\n{transcript}")
 
@@ -94,7 +88,7 @@ test askedOnceAtATerminalAndEnterIsNo =
       Stdlib.Test.all(
         [ driven(first, "the first eval at a terminal asks, then runs")
           once
-          Instance.says(shown, "Starter set: off", "Enter is no")
+          Instance.says(shown, "dark setup on", "Enter is no")
           Instance.says(shown, "traces        off", "and turns nothing on") ]))
 
 
@@ -109,7 +103,7 @@ test yesAtTheQuestionTurnsItOn =
         Interactive.drive(
           i,
           [ "eval", "40 + 2" ],
-          [ Interactive.Step.Await("Turn these on? [y/N]")
+          [ Interactive.Step.Await("Change later with dark setup. [y/N]")
             Interactive.Step.Send("y\r")
             Interactive.Step.Await("42") ],
           30)
@@ -117,23 +111,33 @@ test yesAtTheQuestionTurnsItOn =
       let shown = Instance.said(i, [ "setup" ])
       Stdlib.Test.all(
         [ driven(first, "yes, then the eval runs")
-          Instance.says(shown, "Starter set: on", "yes is kept")
+          Instance.says(shown, "dark setup off", "yes is kept")
           Instance.says(shown, "web requests  on", "and turns the items on") ]))
 
 
-test neverAskedWithoutATerminal = Instance.withInstance(fun i ->
-  unasked(i)
-  let (code, out) = Instance.ran(i, [ "eval", "40 + 2" ])
-  let shown = Instance.said(i, [ "setup" ])
-  Stdlib.Test.all(
-    [ Instance.exitedWith(code, 0, "the eval runs")
-      Instance.doesNotSay(
-        out,
-        "Turn these on",
-        "nothing asks without a terminal")
+test neverAskedWithoutATerminal =
+  if Stdlib.Bool.not(Interactive.available()) then
+    Stdlib.Test.fail(
+      "expect is not installed, so the interactive tests cannot run")
+  else
+    Instance.withInstance(fun i ->
+      unasked(i)
+      let (code, out) = Instance.ran(i, [ "eval", "40 + 2" ])
+      let shown = Instance.said(i, [ "setup" ])
+      let later =
+        Interactive.drive(
+          i,
+          [ "eval", "40 + 2" ],
+          [ Interactive.Step.Await("[y/N]")
+            Interactive.Step.Send("\r")
+            Interactive.Step.Await("42") ],
+          30)
 
-      Instance.says(shown, "not answered yet", "and nothing is kept")
-      Instance.says(shown, "dark setup on", "setup says how to turn it on") ]))
+      Stdlib.Test.all(
+        [ Instance.exitedWith(code, 0, "the eval runs")
+          Instance.doesNotSay(out, "[y/N]", "nothing asks without a terminal")
+          Instance.says(shown, "dark setup on", "setup says how to turn it on")
+          driven(later, "nothing is kept, so a terminal is still asked") ]))
 
 
 test aRefusalTheStarterSetCoversNamesSetup = Instance.withInstance(fun i ->
@@ -154,7 +158,11 @@ test aRefusalTheStarterSetCoversNamesSetup = Instance.withInstance(fun i ->
         "dark permissions allow trace-read",
         "the exact rule")
 
-      Instance.says(refused, "dark setup on", "and the starter set")
+      Instance.says(
+        refused,
+        "Or turn on traces, a local server and web requests: dark setup on",
+        "and setup")
+
       Instance.doesNotSay(file, "dark setup on", "a file read isn't in the set")
       Instance.says(allowed, "true", "the set allows it") ]))
 

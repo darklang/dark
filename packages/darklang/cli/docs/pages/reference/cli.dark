@@ -122,20 +122,20 @@ Global flags can go anywhere on the line: `dark --plain status` is the same as
 `--branch` applies only to the current command. Use `dark switch <name>` to
 change the branch for the commands after it.
 
-## The starter set
+## First run
 
 Code starts with little allowed: input, output, the clock and random values.
 The first `eval`, `run`, `serve` or `test` at a terminal, or a bare `dark`,
-asks once whether to turn on the starter set: traces, serving on 127.0.0.1 and
-HTTPS GET to any host. Enter is no, and the answer is kept.
+asks once whether to turn on traces, a local server (127.0.0.1) and web
+requests (HTTPS GET). Enter is no, and the answer is kept.
 
 ```
 dark setup        each item and whether it is on; asks again when off
-dark setup on     turn it on without asking, as a script or agent would
+dark setup on     turn them on without asking, as a script or agent would
 dark setup off    remove exactly what it added
 ```
 
-Nothing asks without a terminal. A refusal the starter set would allow ends
+Nothing asks without a terminal. A refusal `dark setup on` would allow ends
 with `dark setup on`.
 
 ## Output

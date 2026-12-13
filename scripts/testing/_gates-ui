@@ -157,7 +157,7 @@ gate_prompts_unattended() {
   can_ask='eval "Stdlib.Cli.UI.Prompt.canAsk()"'
 
   # nobody has answered `dark setup` yet, and input from a pipe isn't asked it
-  answers "$CLI_ABS eval 40+2 < /dev/null" 42 "piped input under a pty should not be asked the starter-set question"
+  answers "$CLI_ABS eval 40+2 < /dev/null" 42 "piped input under a pty should not be asked the setup question"
   sqlite3 "$WORK/data.db" "INSERT INTO config_v0 (key, value) VALUES ('setup', 'off');"
 
   answers "$CLI_ABS $can_ask" true "a plain pty should count as a person"

@@ -106,20 +106,13 @@ You can remove or deny any of these. Everything else needs a grant: traces,
 files, HTTP, servers, environment variables, external programs, package writes,
 Runtime and Native.
 
-### The starter set
+### `dark setup`
 
 The first `eval`, `run`, `serve` or `test` at a terminal, or a bare `dark`, asks
-one question, once per installation:
+one question on stderr, once per installation:
 
 ```text
-Code you run can only read input, print, and use the clock and random values.
-The starter set adds:
-  traces        record each eval and run, so dark traces show can replay it
-  local server  serve HTTP on this machine only (127.0.0.1)
-  web requests  HTTPS GET to any host
-Files, env vars, programs and other requests still need a grant each.
-Change it later: dark setup
-Turn these on? [y/N]
+Turn on traces, a local server and web requests? Change later with dark setup. [y/N]
 ```
 
 Enter is no. The answer is kept either way, and the command then runs as typed.
@@ -136,7 +129,7 @@ version of the set adds nothing to an old yes.
 - `dark setup off` removes exactly the rules `on` added and turns recording off.
   Rules you allowed yourself stay, even ones the set also has.
 
-A refusal that the starter set would allow names its exact rule, then
+A refusal that `dark setup on` would allow names its exact rule, then
 `dark setup on`.
 
 Instance rules work like this:

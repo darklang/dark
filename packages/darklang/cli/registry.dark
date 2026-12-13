@@ -986,7 +986,7 @@ module Registry =
 
       (
         "setup",
-        "Turn the starter set on or off: traces, local serving, HTTPS GET",
+        "Turn traces, a local server and web requests on or off",
         [],
         acceptsSetup,
         Setup.execute,

@@ -525,7 +525,7 @@ module ExecutionError =
       | UncaughtException(message, []), Some(rule)
         when Stdlib.String.startsWith(message, "permission denied by instance policy:") ->
         // Add the one-run `--allow` suggestion after the policy's "To allow:" paragraph, then
-        // the starter set when it would allow this.
+        // `dark setup on` when it would allow this.
         let oneRun = $"For one run only:\n  {allowCommand(commandLine, rule)}"
         let paragraphs =
           message
