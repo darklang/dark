@@ -24,8 +24,9 @@ Requests return a `Result`: `Ok(response)` or `Error(requestError)`. A 404 or
 500 is still `Ok`; see "Check the response status". Requests also need
 permission; see "Grant HTTP permissions".
 
-To try the examples against a server on this machine, first run
-`dark config set http.loopback on`; see "Access local and private networks".
+To try the examples against a server on this machine, grant its exact host,
+such as `--allow "http GET 'http://127.0.0.1:8080'"`; see "Access local and
+private networks".
 
 ## Send a POST request
 
@@ -123,7 +124,14 @@ Requests to this machine, such as `http://127.0.0.1:8080`, and to private
 networks, such as `http://192.168.1.5`, are blocked by default. A blocked
 request returns `Error(BadUrl(Loopback))` or `Error(BadUrl(PrivateNetwork))`.
 
-To allow them:
+A grant that names this machine's host exactly is enough to reach it:
+
+```bash
+dark run --allow "http GET 'http://127.0.0.1:8080'" check.dark
+```
+
+A broad grant, such as `http *` or `all`, does not reach this machine or a
+private network. To let broad grants reach them too:
 
 ```bash
 dark config set http.loopback on

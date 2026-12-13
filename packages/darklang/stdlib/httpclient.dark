@@ -20,7 +20,8 @@ type BadUrlDetails =
   /// Occurs when the host is not allowed. eg. "http://0"
   | InvalidHost
 
-  /// The host is this machine, eg. "http://127.0.0.1:8080", which `http.loopback` opens
+  /// The host is this machine, eg. "http://127.0.0.1:8080", and no grant names it; `http.loopback`
+  /// opens it to any grant
   | Loopback
 
   /// The host is on a private network, eg. "http://192.168.1.5", which `http.private` opens
@@ -91,7 +92,7 @@ let toString(e: RequestError): String =
     | UnsupportedProtocol -> "Unsupported protocol"
     | InvalidHost -> "Invalid host"
     | Loopback ->
-      "This machine (loopback) is blocked; `dark config set http.loopback on` lets code reach it"
+      "This machine (loopback) is blocked unless a grant names its host, eg. `--allow \"http GET 'http://127.0.0.1:8080'\"`; `dark config set http.loopback on` opens it to broader grants too"
     | PrivateNetwork ->
       "Private network addresses are blocked; `dark config set http.private on` lets code reach them"
     | InvalidUri -> "Invalid URI"

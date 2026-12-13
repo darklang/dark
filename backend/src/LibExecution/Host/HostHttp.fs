@@ -529,17 +529,34 @@ let guestConfigWidenedBy (widenings : List<Widening>) : Configuration =
 ///
 /// For an explicit, named opt-in only. The guest default is unchanged, so nothing that ships
 /// reaches loopback unless a person turns this on: `Cli.fs` installs it from the `http.loopback`
-/// setting, and a browser would install it the same way if that is ever wanted.
+/// setting, and a browser would install it the same way if that is ever wanted. A grant that names
+/// the loopback host exactly opens it for that request alone (<fn loopbackOpened>).
 ///
 /// Both halves have to widen. `allowedIP` alone leaves the NAME `localhost` refused by
 /// `allowedHost`, which is what a person actually types; `TestUtils.testHttpConfig` widens only
 /// the IP and its callers write `127.0.0.1`.
 ///
-/// Why an opt-in rather than honouring the instance policy, which can already say
-/// `http LOCALHOST *`: a policy may say `all`, and guest code includes `darklang serve` handlers
-/// and package initialisation, which is what these guards exist to contain. A guard a broad grant
-/// switches off is not a guard.
+/// Why not every grant that covers loopback: a policy may say `all` or any host, and guest code
+/// includes `darklang serve` handlers and package initialisation, which is what these guards exist
+/// to contain. A guard a broad grant switches off is not a guard; a rule naming `127.0.0.1` is
+/// not broad.
 let devLoopbackConfig : Configuration = guestConfigWidenedBy [ loopbackWidening ]
+
+let private withLoopback =
+  System.Runtime.CompilerServices.ConditionalWeakTable<Profile, Profile>()
+
+/// <param profile> with loopback reachable too, built once per profile so its connections are
+/// reused. For a request whose loopback host a grant names exactly (`Host.resolveHttp`).
+let loopbackOpened (profile : Profile) : Profile =
+  withLoopback.GetValue(
+    profile,
+    fun p ->
+      profileOf
+        { p.config with
+            allowedIP = fun ip -> loopbackWidening.ip ip || p.config.allowedIP ip
+            allowedHost =
+              fun host -> loopbackWidening.host host || p.config.allowedHost host }
+  )
 
 // ── request prep ──────────────────────────────────────────────────────────────
 

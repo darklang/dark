@@ -1827,6 +1827,49 @@ let httpWideningsAreScoped =
       "http.private does not allow localhost"
   }
 
+/// A grant naming the loopback host exactly opens the guard for that request; `all` and a rule
+/// for any host don't.
+let loopbackOpensForAnExactGrant =
+  testTask "a grant naming 127.0.0.1 reaches loopback; all and any host don't" {
+    let host =
+      { TestUtils.TestUtils.testHost with guestHttp = HostHttp.defaultGuest }
+    let op =
+      HT.Operation.HttpRequest(
+        HT.HttpProfile.Guest,
+        "GET",
+        "http://127.0.0.1:1/",
+        [],
+        [||],
+        Some 2000,
+        false
+      )
+    let http (hostRule : Permission.HostRule) =
+      Permission.Rule.Http
+        { method = Permission.Scope.Only "GET"
+          scheme = Permission.Scope.Only "http"
+          host = hostRule
+          port = Permission.Scope.Only 1
+          path = Permission.HttpPath.All
+          query = Permission.Scope.All }
+    let run (rules : List<Permission.Rule>) =
+      LibExecution.Host.perform
+        host
+        (Permission.Access.start (Permission.Policy.create rules []))
+        op
+    let refused (outcome : HT.Outcome) =
+      match outcome with
+      | HT.Outcome.Success(HT.Response.Http(Error(HT.HttpRequestError.BadUrl HT.HttpBadUrl.Loopback))) ->
+        true
+      | _ -> false
+
+    let! exact = run [ http (Permission.HostRule.Exact "127.0.0.1") ]
+    let! anyHost = run [ http Permission.HostRule.Any ]
+    let! all = run [ Permission.Rule.All ]
+    Expect.isFalse (refused exact) $"the exact grant gets past the guard: {exact}"
+    Expect.isTrue (refused anyHost) $"any host doesn't: {anyHost}"
+    Expect.isTrue (refused all) $"all doesn't: {all}"
+  }
+
 let tests =
   testList
     "host"
@@ -1834,6 +1877,7 @@ let tests =
       environmentListRespectsVariableDenies
       posixKernelRoundTrip
       httpWideningsAreScoped
+      loopbackOpensForAnExactGrant
       testRunSnapshot
       sharedTestRunSnapshot
       failedTestRunSnapshot

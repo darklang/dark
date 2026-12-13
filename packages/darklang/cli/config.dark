@@ -75,7 +75,7 @@ let settings(): List<Setting> =
 
     Setting
       { key = "http.loopback"
-        what = "let your code reach 127.0.0.1, on or off"
+        what = "let any grant reach 127.0.0.1, not only one naming it, on or off"
         byDefault = "off" }
 
     Setting
