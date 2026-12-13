@@ -77,7 +77,7 @@ includes its callees), and for a builtin the `allocBytes` of its body. `_profile
 6. `scripts/perf/gate --published` for the budgeted number, `scripts/perf/suite --release` for the
    seven shapes, `scripts/perf/bench ab <a> <b> <scenario>` to compare two binaries.
 7. Nothing in CI checks the numbers. They are tracked over releases by `measure-release` and
-   `track` (below); the budget is the baseline they compare against.
+   `track` (below), into [perf/](../../perf/README.md); the budget is what the gate holds to.
 8. Publish, THEN run the gates. `scripts/testing/gates first-day` refuses an artifact older than
    the tree, which reads as a failure if you do it the other way round.
 
@@ -93,12 +93,17 @@ includes its callees), and for a builtin the `allocBytes` of its body. `_profile
   against the one `budget.json` pins. `--published` is the real one; bare is debug and does not
   gate.
 - `measure-release <tag | binary>` runs `gate --published --report` on one release binary, with
-  this tree's workloads and CPU against the release `budget.json` pins, and prints every reading as
-  one JSON line. Runs on the host. Because the instrument is fixed, an old release measures as
+  this tree's workloads and CPU against the release `budget.json` pins, then the counts the gate
+  does not take: binary size, the first run on an empty HOME (CPU instructions, store size,
+  package fns), a warm startup's CPU instructions, each suite workload's CPU instructions per
+  iteration, `import` of `workloads/import/module.dark`, and `workloads/compile/program.dark`
+  through `dark compile` (size and CPU instructions). It prints every reading as one JSON line.
+  Runs on the host and needs `perf`. Because the instrument is fixed, an old release measures as
   well as a new one, so a history can be backfilled.
-- `track` measures each release a history file does not have yet (through `measure-release`),
-  appends the rows, draws a chart per metric over all of it, writes a dated `perf-<date>.md` and
-  prints it. Run it on whatever schedule suits; nothing in it assumes one.
+- `track` measures each release `perf/history.jsonl` does not have yet (through
+  `measure-release`) and redraws `perf/charts/` and `perf/README.md`. After a release: run
+  `scripts/perf/track`, commit `perf/`. `--fill` backfills a newly added extra over every
+  release.
 - `suite` runs the seven shapes in `workloads/suite/`, allocation and time per iteration, with
   startup differenced out. `gate --published` runs it too, and budgets each one's allocation.
 - `bench` (and `_bench.py`) is repeatable CLI timing from a pinned store fixture. `bench ab`

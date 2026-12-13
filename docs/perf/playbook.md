@@ -238,11 +238,11 @@ dilutes the other.
 somebody else already landed, and pushes every perf-positive PR into rewriting budget.json. So
 performance is tracked over releases instead: `scripts/perf/measure-release <tag>` takes every
 number for one release binary, with this tree's workloads, and `scripts/perf/track` does that for
-each release a history does not have yet, then charts the lot and prints it. Because the
-instrument is fixed and the binaries are the shipped ones, old releases can be measured too, so a
-history can be backfilled.
+each release `perf/history.jsonl` does not have yet, then redraws the charts in
+[perf/README.md](../../perf/README.md). Because the instrument is fixed and the binaries are the
+shipped ones, old releases can be measured too, so a history can be backfilled.
 
-The budget is the baseline the charts draw. Move it with `scripts/perf/gate --published --update`,
+The budget is what the gate holds to. Move it with `scripts/perf/gate --published --update`,
 in a commit of its own, once a change is real and wanted.
 
 Same for documents: one roadmap, one history, one playbook, updated in place. The alternative is

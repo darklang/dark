@@ -33,6 +33,14 @@ does not exist. The gate gives each run a throwaway HOME, so no real store is to
 What the numbers are: an AOT release binary on this box. Allocation and VM instructions are the
 strong readings and do not care about the box. The CPU ratio is paired against the reference on
 the same box in the same minute. Wall times are the weak ones; this desktop's timer drifts.
+
+Beside the gate, and in a store of their own, come counts the gate does not take (`extras` below):
+the binary's size, the first run on an empty HOME (CPU instructions, the store it leaves, how many
+package fns that store holds), a warm `run` of startup.dark, each suite workload's CPU instructions
+per iteration, importing workloads/import/module.dark, and a fixed program built with `dark compile`
+(its size and its CPU instructions). CPU instructions are user-space, counted by `perf stat`. These
+run even when the gate cannot, so the binary's size goes back to the first release.
+`--extras-only` takes just these, which is how `track --fill` backfills a new one.
 """
 
 import argparse
@@ -41,8 +49,11 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
+import sqlite3
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -53,6 +64,9 @@ RELEASE = "https://api.github.com/repos/darklang/dark/releases/tags/{}"
 RUNTIMES = ["linux-x64", "linux-musl-x64"]  # newer releases ship only the musl build
 CACHE = os.path.expanduser("~/.cache/darklang-perf")
 
+sys.path.insert(0, os.path.join(ROOT, "scripts", "perf"))
+from _rusage import failed_run  # noqa: E402
+
 
 def get(url, binary=False):
     req = urllib.request.Request(url, headers={"User-Agent": "darklang-perf-measure-release"})
@@ -62,14 +76,24 @@ def get(url, binary=False):
 
 
 def release_info(tag):
-    r = get(RELEASE.format(tag))
+    # A published release does not change, and the API allows 60 unauthenticated calls an hour.
+    saved = os.path.join(CACHE, tag, "release.json")
+    if os.path.exists(saved):
+        with open(saved) as f:
+            r = json.load(f)
+    else:
+        r = get(RELEASE.format(tag))
+        os.makedirs(os.path.dirname(saved), exist_ok=True)
+        with open(saved, "w") as f:
+            json.dump(r, f)
     assets = {a["name"]: a["browser_download_url"] for a in r["assets"]}
     gz, runtime = next(((n, rt) for rt in RUNTIMES for n in assets if n.endswith(f"-{rt}.gz")), (None, None))
     if not gz:
         raise RuntimeError(f"{tag} has no {' or '.join(RUNTIMES)} binary")
     sums = next((n for n in assets if n.endswith("-sha256sums.txt")), None)
+    gz_bytes = next(a["size"] for a in r["assets"] if a["name"] == gz)
     return {"tag": tag, "publishedAt": r["published_at"], "commit": gz.split("-")[2], "runtime": runtime,
-            "gz": gz, "gzUrl": assets[gz], "sumsUrl": assets.get(sums)}
+            "gz": gz, "gzUrl": assets[gz], "gzBytes": gz_bytes, "sumsUrl": assets.get(sums)}
 
 
 def fetch(rel):
@@ -110,8 +134,8 @@ def workloads_dir(ref, scratch):
                        cwd=ROOT, capture_output=True)
     tar = subprocess.run(["git", "archive", ref, "scripts/perf/workloads"], cwd=ROOT,
                          capture_output=True)
-    if tar.returncode != 0:
-        raise RuntimeError(f"no scripts/perf/workloads at {ref}: {tar.stderr.decode().strip()}")
+    if tar.returncode != 0:  # a release from before the workloads: this tree's, all of them
+        return out
     subprocess.run(["tar", "-x", "-C", scratch], input=tar.stdout, check=True)
     src = os.path.join(scratch, "scripts", "perf", "workloads")
     shutil.copytree(src, out, dirs_exist_ok=True)
@@ -171,11 +195,111 @@ def measure(exe, workloads, scratch, log_path, telemetry_flag):
     return data, rc, tail
 
 
+def workload_hashes(workloads):
+    """Each workload file's content hash, so a chart can mark the release where one changed."""
+    out = {}
+    for d, _, files in os.walk(workloads):
+        for name in files:
+            p = os.path.join(d, name)
+            with open(p, "rb") as f:
+                out[os.path.relpath(p, workloads)] = hashlib.sha1(f.read()).hexdigest()[:10]
+    return dict(sorted(out.items()))
+
+
+def instructions(cmd, env, cwd, expect=""):
+    """User-space CPU instructions for one run of `cmd`, or None when it failed: a nonzero exit, an
+    error printed (older releases exit 0 on a script error), or `expect` missing from its output."""
+    with tempfile.NamedTemporaryFile(mode="r", suffix=".perf") as stat:
+        proc = subprocess.run(["perf", "stat", "-x,", "-e", "instructions:u", "-o", stat.name, "--", *cmd],
+                              env=env, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              errors="replace")
+        line = next((ln for ln in stat.read().splitlines() if "instructions" in ln), "")
+    out = proc.stdout + proc.stderr
+    if proc.returncode != 0 or failed_run(out) or expect not in out or \
+            re.search(r"(?m)^(\x1b\[[0-9;]*m)*(Internal error|Error):", out):
+        return None
+    count = line.split(",")[0]
+    return int(count) if count.isdigit() else None
+
+
+# fib(27) plus the sum of 1 to 100000: what workloads/compile/program.dark prints.
+PROGRAM_PRINTS = "5000246418"
+
+
+def extras(exe, gz_bytes, workloads, scratch):
+    """The counts the gate does not take, in a fresh HOME of their own. Returns (readings, missing)."""
+    readings, missing = {}, []
+    put = lambda key, v: readings.__setitem__(key, {"value": v})
+    put("binary.bytes", os.path.getsize(exe))
+    if gz_bytes:
+        put("binary.gzBytes", gz_bytes)
+
+    fresh, home = fresh_copy(exe, os.path.join(scratch, "extras"))
+    rundir = os.path.join(home, ".darklang")
+    env = dict(os.environ, HOME=home, DARK_CONFIG_RUNDIR=rundir)
+    env.pop("IN_DEV_CONTAINER", None)
+    cwd = os.path.join(scratch, "extras")
+    dark = lambda *a, expect="", extra_env=None: instructions(
+        [fresh, *a], dict(env, **(extra_env or {})), cwd, expect)
+    startup = os.path.join(workloads, "startup.dark")
+
+    n = dark("run", startup, expect="startup")
+    if n is None:
+        return readings, ["install", "startup", "suiteInstructions", "import", "compiled"]
+    put("install.instructions", n)
+    stores = [os.path.join(d, f) for d, _, fs in os.walk(rundir) for f in fs if ".db" in f]
+    if stores:  # the oldest releases keep theirs elsewhere
+        put("install.storeBytes", sum(os.path.getsize(p) for p in stores))
+    db = next((p for p in stores if p.endswith(".db")), None)
+    if db:
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        tables = [t for (t,) in con.execute("select name from sqlite_master where type = 'table'")]
+        fns = next((t for t in tables if t.startswith("package_functions")), None)
+        if fns:
+            put("install.packageFns", con.execute(f"select count(*) from {fns}").fetchone()[0])
+        con.close()
+
+    warm = [dark("run", startup, expect="startup") for _ in range(3)]
+    if all(warm):
+        put("startup.instructions", statistics.median(warm))
+    else:
+        missing.append("startup")
+
+    iters = json.load(open(os.path.join(ROOT, "scripts", "perf", "budget.json")))["suite"]["iters"]
+    dark("permissions", "allow", "env", "read", "PERF_ITERS")  # older releases have no policy
+    suite = os.path.join(workloads, "suite")
+    for name in sorted(f[:-5] for f in os.listdir(suite) if f.endswith(".dark")):
+        f = os.path.join(suite, f"{name}.dark")
+        n0, n1 = (dark("run", f, expect="result=", extra_env={"PERF_ITERS": str(i)}) for i in (0, iters))
+        if n0 and n1:
+            put(f"suite.{name}.instructions", round((n1 - n0) / iters))
+        elif "suiteInstructions" not in missing:
+            missing.append("suiteInstructions")
+
+    n = dark("import", os.path.join(workloads, "import", "module.dark"), "/Me.Module")
+    if n:
+        put("import.instructions", n)
+    else:
+        missing.append("import")
+
+    prog = os.path.join(cwd, "program")
+    if dark("import", os.path.join(workloads, "compile", "program.dark"), "/Me.Perf") and \
+            dark("compile", "Me.Perf.main", "-o", prog) and os.path.exists(prog):
+        put("compiled.bytes", os.path.getsize(prog))
+        n = instructions([prog], env, cwd, expect=PROGRAM_PRINTS)
+        if n:
+            put("compiled.instructions", n)
+    if "compiled.instructions" not in readings:
+        missing.append("compiled")
+    return readings, missing
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("release", help="a release tag (v0.0.110) or the path of a binary")
     ap.add_argument("--log", help="the gate's full output; default beside the cached binary")
     ap.add_argument("--workloads-from", help="a git ref, or `current`; default the release's tag")
+    ap.add_argument("--extras-only", action="store_true", help="skip the gate; just the extras")
     args = ap.parse_args()
 
     if os.environ.get("IN_DEV_CONTAINER"):
@@ -190,6 +314,7 @@ def main():
             row.update(tag=None, publishedAt=None, exe=os.path.abspath(exe))
             ref = args.workloads_from or "current"
             telemetry_flag = True
+            gz_bytes = None
         else:
             rel = release_info(args.release)
             row.update(tag=rel["tag"], publishedAt=rel["publishedAt"], commit=rel["commit"],
@@ -197,20 +322,29 @@ def main():
             exe = fetch(rel)
             ref = args.workloads_from or rel["tag"]
             telemetry_flag = None
+            gz_bytes = rel["gzBytes"]
         row["workloadsFrom"] = ref
         log_path = args.log or os.path.join(CACHE, "logs", f"{row['tag'] or 'local'}.log")
         os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
+        data = None
         with tempfile.TemporaryDirectory(prefix="perf-measure-release-") as scratch:
             workloads = workloads_dir(ref, scratch)
-            if telemetry_flag is None:
-                telemetry_flag = takes_telemetry_flag(rel["tag"])
-            data, rc, tail = measure(exe, workloads, scratch, log_path, telemetry_flag)
+            row["workloads"] = workload_hashes(workloads)
+            if not args.extras_only:
+                if telemetry_flag is None:
+                    telemetry_flag = takes_telemetry_flag(rel["tag"])
+                data, rc, tail = measure(exe, workloads, scratch, log_path, telemetry_flag)
+            more, more_missing = extras(exe, gz_bytes, workloads, scratch)
         if data:
             row.update(status="ok", pairedReference=data.get("pairedReference"),
-                       overBudget=data.get("overBudget", False), missing=data.get("missing", []),
-                       readings=data["readings"])
+                       overBudget=data.get("overBudget", False),
+                       missing=data.get("missing", []) + more_missing,
+                       readings={**data["readings"], **more})
+        elif args.extras_only:
+            row.update(status="ok", missing=more_missing, readings=more)
         else:
-            row.update(status="failed", exit=rc, why=tail, log=log_path)
+            row.update(status="failed", exit=rc, why=tail, log=log_path, missing=more_missing,
+                       readings=more)
     except Exception as e:  # still a line: a gap in the record is information
         row.update(status="failed", exit=None, why=[f"{type(e).__name__}: {e}"])
     print(json.dumps(row), flush=True)

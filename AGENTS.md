@@ -177,7 +177,7 @@ know is stale; `docs/agent-traps.md` says when you need it.
     ./scripts/perf/gate --published                   every perf reading vs budget; NOT in CI
     ./scripts/perf/gate                               the same, debug: reports, does NOT gate
     scripts/perf/measure-release <tag>                every perf number for one release, on the host
-    scripts/perf/track --history H --out-dir D        new releases into a history, charted, printed
+    scripts/perf/track                                new releases into perf/, charts redrawn
     ./scripts/perf/suite                              seven workloads, allocation per iteration
 
 Find what you want before guessing at a filter: `--groups` and `--find` need no

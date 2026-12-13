@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="236" viewBox="0 0 760 236">
+<style>text{font:12px -apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;fill:#666}.t{font-size:14px;font-weight:600;fill:#191919}.v{fill:#191919}.g{stroke:#e5e5e5}.a{stroke:#bbb}.w{stroke:#999;stroke-dasharray:2 3}.s0{stroke:#257de0}.f0{fill:#257de0}.s1{stroke:#f47230}.f1{fill:#f47230}.s2{stroke:#00b894}.f2{fill:#00b894}.s3{stroke:#f2a600}.f3{fill:#f2a600}.s4{stroke:#ee7fac}.f4{fill:#ee7fac}.s5{stroke:#008a17}.f5{fill:#008a17}.s6{stroke:#6a4ce2}.f6{fill:#6a4ce2}@media (prefers-color-scheme:dark){text{fill:#9c9c9c}.t,.v{fill:#efefef}.g{stroke:#333}.a{stroke:#555}.w{stroke:#777}.s0{stroke:#338ced}.f0{fill:#338ced}.s1{stroke:#e76624}.f1{fill:#e76624}.s2{stroke:#00a888}.f2{fill:#00a888}.s3{stroke:#d28e05}.f3{fill:#d28e05}.s4{stroke:#e24d8b}.f4{fill:#e24d8b}.s5{stroke:#0aac23}.f5{fill:#0aac23}.s6{stroke:#9887ef}.f6{fill:#9887ef}}</style>
+<text class="t" x="64" y="20">First run on an empty HOME, CPU instructions</text>
+<text x="64" y="38">9.83B in v0.0.124, -31% since v0.0.8</text>
+<line class="a" x1="64" x2="736" y1="196.0" y2="196.0"/>
+<text x="56" y="200.0" text-anchor="end">0</text>
+<line class="g" x1="64" x2="736" y1="148.0" y2="148.0"/>
+<text x="56" y="152.0" text-anchor="end">5.00B</text>
+<line class="g" x1="64" x2="736" y1="100.0" y2="100.0"/>
+<text x="56" y="104.0" text-anchor="end">10.0B</text>
+<line class="g" x1="64" x2="736" y1="52.0" y2="52.0"/>
+<text x="56" y="56.0" text-anchor="end">15.0B</text>
+<path class="s0" d="M64.0,59.0 L71.7,109.2 L79.4,108.8 L87.2,107.7 L94.9,104.7 L102.6,105.5 L110.3,104.1 L118.1,107.1 L125.8,103.5 L133.5,105.7 L141.2,84.6 L149.0,59.7 L156.7,73.0 L164.4,79.6 L172.1,96.2 L179.9,93.1 L187.6,95.4 L195.3,129.9 L203.0,121.9 L210.8,120.2 L218.5,120.6 L226.2,120.6 L233.9,120.6 L241.7,120.4 L249.4,120.6 L257.1,120.5 L264.8,102.1 L272.6,101.8 L280.3,101.4 L288.0,100.8 L295.7,100.9 L303.4,101.1 L311.2,100.6 L318.9,100.7 L326.6,99.9 L334.3,99.7 L342.1,99.8 L349.8,99.6 L357.5,104.3 L365.2,101.2 L373.0,100.8 L380.7,100.6 L388.4,100.9 L396.1,100.6 L403.9,100.5 L411.6,100.5 L419.3,100.4 L427.0,100.6 L434.8,101.7 L442.5,101.7 L450.2,101.6 L457.9,101.6 L465.7,101.4 L473.4,100.0 L481.1,99.1 L488.8,99.1 L496.6,99.2 L504.3,98.8 L512.0,101.0 L519.7,101.0 L527.4,101.0 L535.2,100.8 L542.9,100.8 L550.6,100.9 L558.3,100.8 L566.1,100.8 L573.8,101.2 L581.5,101.1 L589.2,100.9 L597.0,100.8 L604.7,100.8 L612.4,101.0 L620.1,101.0 L627.9,100.8 L635.6,101.0 L643.3,101.1 L651.0,100.9 L658.8,83.0 L666.5,104.4 L674.2,109.1 L681.9,132.0 L689.7,131.9 L697.4,122.3 L705.1,119.7 L712.8,124.2 L720.6,124.4 L728.3,112.3 L736.0,101.6" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle class="f0" cx="736.0" cy="101.6" r="3.5"/>
+<text x="64.0" y="214" text-anchor="start">v0.0.8</text>
+<text x="64.0" y="228" text-anchor="start">2026-05-10</text>
+<text x="195.3" y="214" text-anchor="middle">v0.0.34</text>
+<text x="195.3" y="228" text-anchor="middle">2026-08-09</text>
+<text x="334.3" y="214" text-anchor="middle">v0.0.60</text>
+<text x="334.3" y="228" text-anchor="middle">2026-10-06</text>
+<text x="465.7" y="214" text-anchor="middle">v0.0.77</text>
+<text x="465.7" y="228" text-anchor="middle">2026-10-10</text>
+<text x="604.7" y="214" text-anchor="middle">v0.0.98</text>
+<text x="604.7" y="228" text-anchor="middle">2026-10-16</text>
+<text x="736.0" y="214" text-anchor="end">v0.0.124</text>
+<text x="736.0" y="228" text-anchor="end">2026-12-13</text>
+</svg>

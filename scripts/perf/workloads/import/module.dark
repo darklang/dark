@@ -1,0 +1,638 @@
+// What `dark import` costs: a self-contained module of ordinary declarations (types, records,
+// matches, list pipelines, calls between its own fns), imported into an empty instance by
+// `scripts/perf/measure-release`. It uses only Stdlib.List, which every release has, so older
+// releases can import it too. Changing it changes what the import chart means.
+
+module Part1 =
+  type Shape =
+    | Dot
+    | Circle(Int64)
+    | Square(Int64)
+    | Many(List<Shape>)
+
+
+  type Point =
+    { x: Int64
+      y: Int64 }
+
+
+  type Box =
+    { corner: Point
+      size: Int64
+      label: String }
+
+
+  /// The area of <param s>, near enough
+  let area(s: Shape): Int64 =
+    match s with
+    | Dot -> 0
+    | Circle(r) -> 3 * r * r
+    | Square(w) -> w * w
+    | Many(shapes) -> Stdlib.List.fold(shapes, 0, fun(total, inner) -> total + area(inner))
+
+
+  /// How many shapes <param s> holds, counting itself
+  let count(s: Shape): Int64 =
+    match s with
+    | Many(shapes) -> Stdlib.List.fold(shapes, 1, fun(total, inner) -> total + count(inner))
+    | _ -> 1
+
+
+  let origin(): Point = Point { x = 0, y = 0 }
+
+
+  let move(p: Point, dx: Int64, dy: Int64): Point = { p with x = p.x + dx, y = p.y + dy }
+
+
+  let box(label: String, size: Int64): Box =
+    Box { corner = move(origin(), 1, size), size = size, label = label }
+
+
+  /// The boxes 1 to <param n>, each one bigger than the last
+  let boxes(n: Int64): List<Box> =
+    Stdlib.List.map(Stdlib.List.range(1, n), fun(k) -> box("box", k * 1))
+
+
+  let totalSize(bs: List<Box>): Int64 =
+    Stdlib.List.fold(bs, 0, fun(total, b) -> total + b.size + b.corner.x + b.corner.y)
+
+
+  let shapes(n: Int64): Shape =
+    Shape.Many(Stdlib.List.map(Stdlib.List.range(1, n), fun(k) -> if k % 2 == 0 then Shape.Circle(k) else Shape.Square(k)))
+
+
+  /// Everything above, once: what a caller of Part1 would run
+  let summary(n: Int64): Int64 =
+    let s = shapes(n)
+    area(s) + count(s) + totalSize(boxes(n)) + 1
+
+module Part2 =
+  type Shape =
+    | Dot
+    | Circle(Int64)
+    | Square(Int64)
+    | Many(List<Shape>)
+
+
+  type Point =
+    { x: Int64
+      y: Int64 }
+
+
+  type Box =
+    { corner: Point
+      size: Int64
+      label: String }
+
+
+  /// The area of <param s>, near enough
+  let area(s: Shape): Int64 =
+    match s with
+    | Dot -> 0
+    | Circle(r) -> 3 * r * r
+    | Square(w) -> w * w
+    | Many(shapes) -> Stdlib.List.fold(shapes, 0, fun(total, inner) -> total + area(inner))
+
+
+  /// How many shapes <param s> holds, counting itself
+  let count(s: Shape): Int64 =
+    match s with
+    | Many(shapes) -> Stdlib.List.fold(shapes, 1, fun(total, inner) -> total + count(inner))
+    | _ -> 1
+
+
+  let origin(): Point = Point { x = 0, y = 0 }
+
+
+  let move(p: Point, dx: Int64, dy: Int64): Point = { p with x = p.x + dx, y = p.y + dy }
+
+
+  let box(label: String, size: Int64): Box =
+    Box { corner = move(origin(), 2, size), size = size, label = label }
+
+
+  /// The boxes 1 to <param n>, each one bigger than the last
+  let boxes(n: Int64): List<Box> =
+    Stdlib.List.map(Stdlib.List.range(1, n), fun(k) -> box("box", k * 2))
+
+
+  let totalSize(bs: List<Box>): Int64 =
+    Stdlib.List.fold(bs, 0, fun(total, b) -> total + b.size + b.corner.x + b.corner.y)
+
+
+  let shapes(n: Int64): Shape =
+    Shape.Many(Stdlib.List.map(Stdlib.List.range(1, n), fun(k) -> if k % 2 == 0 then Shape.Circle(k) else Shape.Square(k)))
+
+
+  /// Everything above, once: what a caller of Part2 would run
+  let summary(n: Int64): Int64 =
+    let s = shapes(n)
+    area(s) + count(s) + totalSize(boxes(n)) + 2
+
+module Part3 =
+  type Shape =
+    | Dot
+    | Circle(Int64)
+    | Square(Int64)
+    | Many(List<Shape>)
+
+
+  type Point =
+    { x: Int64
+      y: Int64 }
+
+
+  type Box =
+    { corner: Point
+      size: Int64
+      label: String }
+
+
+  /// The area of <param s>, near enough
+  let area(s: Shape): Int64 =
+    match s with
+    | Dot -> 0
+    | Circle(r) -> 3 * r * r
+    | Square(w) -> w * w
+    | Many(shapes) -> Stdlib.List.fold(shapes, 0, fun(total, inner) -> total + area(inner))
+
+
+  /// How many shapes <param s> holds, counting itself
+  let count(s: Shape): Int64 =
+    match s with
+    | Many(shapes) -> Stdlib.List.fold(shapes, 1, fun(total, inner) -> total + count(inner))
+    | _ -> 1
+
+
+  let origin(): Point = Point { x = 0, y = 0 }
+
+
+  let move(p: Point, dx: Int64, dy: Int64): Point = { p with x = p.x + dx, y = p.y + dy }
+
+
+  let box(label: String, size: Int64): Box =
+    Box { corner = move(origin(), 3, size), size = size, label = label }
+
+
+  /// The boxes 1 to <param n>, each one bigger than the last
+  let boxes(n: Int64): List<Box> =
+    Stdlib.List.map(Stdlib.List.range(1, n), fun(k) -> box("box", k * 3))
+
+
+  let totalSize(bs: List<Box>): Int64 =
+    Stdlib.List.fold(bs, 0, fun(total, b) -> total + b.size + b.corner.x + b.corner.y)
+
+
+  let shapes(n: Int64): Shape =
+    Shape.Many(Stdlib.List.map(Stdlib.List.range(1, n), fun(k) -> if k % 2 == 0 then Shape.Circle(k) else Shape.Square(k)))
+
+
+  /// Everything above, once: what a caller of Part3 would run
+  let summary(n: Int64): Int64 =
+    let s = shapes(n)
+    area(s) + count(s) + totalSize(boxes(n)) + 3
+
+module Part4 =
+  type Shape =
+    | Dot
+    | Circle(Int64)
+    | Square(Int64)
+    | Many(List<Shape>)
+
+
+  type Point =
+    { x: Int64
+      y: Int64 }
+
+
+  type Box =
+    { corner: Point
+      size: Int64
+      label: String }
+
+
+  /// The area of <param s>, near enough
+  let area(s: Shape): Int64 =
+    match s with
+    | Dot -> 0
+    | Circle(r) -> 3 * r * r
+    | Square(w) -> w * w
+    | Many(shapes) -> Stdlib.List.fold(shapes, 0, fun(total, inner) -> total + area(inner))
+
+
+  /// How many shapes <param s> holds, counting itself
+  let count(s: Shape): Int64 =
+    match s with
+    | Many(shapes) -> Stdlib.List.fold(shapes, 1, fun(total, inner) -> total + count(inner))
+    | _ -> 1
+
+
+  let origin(): Point = Point { x = 0, y = 0 }
+
+
+  let move(p: Point, dx: Int64, dy: Int64): Point = { p with x = p.x + dx, y = p.y + dy }
+
+
+  let box(label: String, size: Int64): Box =
+    Box { corner = move(origin(), 4, size), size = size, label = label }
+
+
+  /// The boxes 1 to <param n>, each one bigger than the last
+  let boxes(n: Int64): List<Box> =
+    Stdlib.List.map(Stdlib.List.range(1, n), fun(k) -> box("box", k * 4))
+
+
+  let totalSize(bs: List<Box>): Int64 =
+    Stdlib.List.fold(bs, 0, fun(total, b) -> total + b.size + b.corner.x + b.corner.y)
+
+
+  let shapes(n: Int64): Shape =
+    Shape.Many(Stdlib.List.map(Stdlib.List.range(1, n), fun(k) -> if k % 2 == 0 then Shape.Circle(k) else Shape.Square(k)))
+
+
+  /// Everything above, once: what a caller of Part4 would run
+  let summary(n: Int64): Int64 =
+    let s = shapes(n)
+    area(s) + count(s) + totalSize(boxes(n)) + 4
+
+module Part5 =
+  type Shape =
+    | Dot
+    | Circle(Int64)
+    | Square(Int64)
+    | Many(List<Shape>)
+
+
+  type Point =
+    { x: Int64
+      y: Int64 }
+
+
+  type Box =
+    { corner: Point
+      size: Int64
+      label: String }
+
+
+  /// The area of <param s>, near enough
+  let area(s: Shape): Int64 =
+    match s with
+    | Dot -> 0
+    | Circle(r) -> 3 * r * r
+    | Square(w) -> w * w
+    | Many(shapes) -> Stdlib.List.fold(shapes, 0, fun(total, inner) -> total + area(inner))
+
+
+  /// How many shapes <param s> holds, counting itself
+  let count(s: Shape): Int64 =
+    match s with
+    | Many(shapes) -> Stdlib.List.fold(shapes, 1, fun(total, inner) -> total + count(inner))
+    | _ -> 1
+
+
+  let origin(): Point = Point { x = 0, y = 0 }
+
+
+  let move(p: Point, dx: Int64, dy: Int64): Point = { p with x = p.x + dx, y = p.y + dy }
+
+
+  let box(label: String, size: Int64): Box =
+    Box { corner = move(origin(), 5, size), size = size, label = label }
+
+
+  /// The boxes 1 to <param n>, each one bigger than the last
+  let boxes(n: Int64): List<Box> =
+    Stdlib.List.map(Stdlib.List.range(1, n), fun(k) -> box("box", k * 5))
+
+
+  let totalSize(bs: List<Box>): Int64 =
+    Stdlib.List.fold(bs, 0, fun(total, b) -> total + b.size + b.corner.x + b.corner.y)
+
+
+  let shapes(n: Int64): Shape =
+    Shape.Many(Stdlib.List.map(Stdlib.List.range(1, n), fun(k) -> if k % 2 == 0 then Shape.Circle(k) else Shape.Square(k)))
+
+
+  /// Everything above, once: what a caller of Part5 would run
+  let summary(n: Int64): Int64 =
+    let s = shapes(n)
+    area(s) + count(s) + totalSize(boxes(n)) + 5
+
+module Part6 =
+  type Shape =
+    | Dot
+    | Circle(Int64)
+    | Square(Int64)
+    | Many(List<Shape>)
+
+
+  type Point =
+    { x: Int64
+      y: Int64 }
+
+
+  type Box =
+    { corner: Point
+      size: Int64
+      label: String }
+
+
+  /// The area of <param s>, near enough
+  let area(s: Shape): Int64 =
+    match s with
+    | Dot -> 0
+    | Circle(r) -> 3 * r * r
+    | Square(w) -> w * w
+    | Many(shapes) -> Stdlib.List.fold(shapes, 0, fun(total, inner) -> total + area(inner))
+
+
+  /// How many shapes <param s> holds, counting itself
+  let count(s: Shape): Int64 =
+    match s with
+    | Many(shapes) -> Stdlib.List.fold(shapes, 1, fun(total, inner) -> total + count(inner))
+    | _ -> 1
+
+
+  let origin(): Point = Point { x = 0, y = 0 }
+
+
+  let move(p: Point, dx: Int64, dy: Int64): Point = { p with x = p.x + dx, y = p.y + dy }
+
+
+  let box(label: String, size: Int64): Box =
+    Box { corner = move(origin(), 6, size), size = size, label = label }
+
+
+  /// The boxes 1 to <param n>, each one bigger than the last
+  let boxes(n: Int64): List<Box> =
+    Stdlib.List.map(Stdlib.List.range(1, n), fun(k) -> box("box", k * 6))
+
+
+  let totalSize(bs: List<Box>): Int64 =
+    Stdlib.List.fold(bs, 0, fun(total, b) -> total + b.size + b.corner.x + b.corner.y)
+
+
+  let shapes(n: Int64): Shape =
+    Shape.Many(Stdlib.List.map(Stdlib.List.range(1, n), fun(k) -> if k % 2 == 0 then Shape.Circle(k) else Shape.Square(k)))
+
+
+  /// Everything above, once: what a caller of Part6 would run
+  let summary(n: Int64): Int64 =
+    let s = shapes(n)
+    area(s) + count(s) + totalSize(boxes(n)) + 6
+
+module Part7 =
+  type Shape =
+    | Dot
+    | Circle(Int64)
+    | Square(Int64)
+    | Many(List<Shape>)
+
+
+  type Point =
+    { x: Int64
+      y: Int64 }
+
+
+  type Box =
+    { corner: Point
+      size: Int64
+      label: String }
+
+
+  /// The area of <param s>, near enough
+  let area(s: Shape): Int64 =
+    match s with
+    | Dot -> 0
+    | Circle(r) -> 3 * r * r
+    | Square(w) -> w * w
+    | Many(shapes) -> Stdlib.List.fold(shapes, 0, fun(total, inner) -> total + area(inner))
+
+
+  /// How many shapes <param s> holds, counting itself
+  let count(s: Shape): Int64 =
+    match s with
+    | Many(shapes) -> Stdlib.List.fold(shapes, 1, fun(total, inner) -> total + count(inner))
+    | _ -> 1
+
+
+  let origin(): Point = Point { x = 0, y = 0 }
+
+
+  let move(p: Point, dx: Int64, dy: Int64): Point = { p with x = p.x + dx, y = p.y + dy }
+
+
+  let box(label: String, size: Int64): Box =
+    Box { corner = move(origin(), 7, size), size = size, label = label }
+
+
+  /// The boxes 1 to <param n>, each one bigger than the last
+  let boxes(n: Int64): List<Box> =
+    Stdlib.List.map(Stdlib.List.range(1, n), fun(k) -> box("box", k * 7))
+
+
+  let totalSize(bs: List<Box>): Int64 =
+    Stdlib.List.fold(bs, 0, fun(total, b) -> total + b.size + b.corner.x + b.corner.y)
+
+
+  let shapes(n: Int64): Shape =
+    Shape.Many(Stdlib.List.map(Stdlib.List.range(1, n), fun(k) -> if k % 2 == 0 then Shape.Circle(k) else Shape.Square(k)))
+
+
+  /// Everything above, once: what a caller of Part7 would run
+  let summary(n: Int64): Int64 =
+    let s = shapes(n)
+    area(s) + count(s) + totalSize(boxes(n)) + 7
+
+module Part8 =
+  type Shape =
+    | Dot
+    | Circle(Int64)
+    | Square(Int64)
+    | Many(List<Shape>)
+
+
+  type Point =
+    { x: Int64
+      y: Int64 }
+
+
+  type Box =
+    { corner: Point
+      size: Int64
+      label: String }
+
+
+  /// The area of <param s>, near enough
+  let area(s: Shape): Int64 =
+    match s with
+    | Dot -> 0
+    | Circle(r) -> 3 * r * r
+    | Square(w) -> w * w
+    | Many(shapes) -> Stdlib.List.fold(shapes, 0, fun(total, inner) -> total + area(inner))
+
+
+  /// How many shapes <param s> holds, counting itself
+  let count(s: Shape): Int64 =
+    match s with
+    | Many(shapes) -> Stdlib.List.fold(shapes, 1, fun(total, inner) -> total + count(inner))
+    | _ -> 1
+
+
+  let origin(): Point = Point { x = 0, y = 0 }
+
+
+  let move(p: Point, dx: Int64, dy: Int64): Point = { p with x = p.x + dx, y = p.y + dy }
+
+
+  let box(label: String, size: Int64): Box =
+    Box { corner = move(origin(), 8, size), size = size, label = label }
+
+
+  /// The boxes 1 to <param n>, each one bigger than the last
+  let boxes(n: Int64): List<Box> =
+    Stdlib.List.map(Stdlib.List.range(1, n), fun(k) -> box("box", k * 8))
+
+
+  let totalSize(bs: List<Box>): Int64 =
+    Stdlib.List.fold(bs, 0, fun(total, b) -> total + b.size + b.corner.x + b.corner.y)
+
+
+  let shapes(n: Int64): Shape =
+    Shape.Many(Stdlib.List.map(Stdlib.List.range(1, n), fun(k) -> if k % 2 == 0 then Shape.Circle(k) else Shape.Square(k)))
+
+
+  /// Everything above, once: what a caller of Part8 would run
+  let summary(n: Int64): Int64 =
+    let s = shapes(n)
+    area(s) + count(s) + totalSize(boxes(n)) + 8
+
+module Part9 =
+  type Shape =
+    | Dot
+    | Circle(Int64)
+    | Square(Int64)
+    | Many(List<Shape>)
+
+
+  type Point =
+    { x: Int64
+      y: Int64 }
+
+
+  type Box =
+    { corner: Point
+      size: Int64
+      label: String }
+
+
+  /// The area of <param s>, near enough
+  let area(s: Shape): Int64 =
+    match s with
+    | Dot -> 0
+    | Circle(r) -> 3 * r * r
+    | Square(w) -> w * w
+    | Many(shapes) -> Stdlib.List.fold(shapes, 0, fun(total, inner) -> total + area(inner))
+
+
+  /// How many shapes <param s> holds, counting itself
+  let count(s: Shape): Int64 =
+    match s with
+    | Many(shapes) -> Stdlib.List.fold(shapes, 1, fun(total, inner) -> total + count(inner))
+    | _ -> 1
+
+
+  let origin(): Point = Point { x = 0, y = 0 }
+
+
+  let move(p: Point, dx: Int64, dy: Int64): Point = { p with x = p.x + dx, y = p.y + dy }
+
+
+  let box(label: String, size: Int64): Box =
+    Box { corner = move(origin(), 9, size), size = size, label = label }
+
+
+  /// The boxes 1 to <param n>, each one bigger than the last
+  let boxes(n: Int64): List<Box> =
+    Stdlib.List.map(Stdlib.List.range(1, n), fun(k) -> box("box", k * 9))
+
+
+  let totalSize(bs: List<Box>): Int64 =
+    Stdlib.List.fold(bs, 0, fun(total, b) -> total + b.size + b.corner.x + b.corner.y)
+
+
+  let shapes(n: Int64): Shape =
+    Shape.Many(Stdlib.List.map(Stdlib.List.range(1, n), fun(k) -> if k % 2 == 0 then Shape.Circle(k) else Shape.Square(k)))
+
+
+  /// Everything above, once: what a caller of Part9 would run
+  let summary(n: Int64): Int64 =
+    let s = shapes(n)
+    area(s) + count(s) + totalSize(boxes(n)) + 9
+
+module Part10 =
+  type Shape =
+    | Dot
+    | Circle(Int64)
+    | Square(Int64)
+    | Many(List<Shape>)
+
+
+  type Point =
+    { x: Int64
+      y: Int64 }
+
+
+  type Box =
+    { corner: Point
+      size: Int64
+      label: String }
+
+
+  /// The area of <param s>, near enough
+  let area(s: Shape): Int64 =
+    match s with
+    | Dot -> 0
+    | Circle(r) -> 3 * r * r
+    | Square(w) -> w * w
+    | Many(shapes) -> Stdlib.List.fold(shapes, 0, fun(total, inner) -> total + area(inner))
+
+
+  /// How many shapes <param s> holds, counting itself
+  let count(s: Shape): Int64 =
+    match s with
+    | Many(shapes) -> Stdlib.List.fold(shapes, 1, fun(total, inner) -> total + count(inner))
+    | _ -> 1
+
+
+  let origin(): Point = Point { x = 0, y = 0 }
+
+
+  let move(p: Point, dx: Int64, dy: Int64): Point = { p with x = p.x + dx, y = p.y + dy }
+
+
+  let box(label: String, size: Int64): Box =
+    Box { corner = move(origin(), 10, size), size = size, label = label }
+
+
+  /// The boxes 1 to <param n>, each one bigger than the last
+  let boxes(n: Int64): List<Box> =
+    Stdlib.List.map(Stdlib.List.range(1, n), fun(k) -> box("box", k * 10))
+
+
+  let totalSize(bs: List<Box>): Int64 =
+    Stdlib.List.fold(bs, 0, fun(total, b) -> total + b.size + b.corner.x + b.corner.y)
+
+
+  let shapes(n: Int64): Shape =
+    Shape.Many(Stdlib.List.map(Stdlib.List.range(1, n), fun(k) -> if k % 2 == 0 then Shape.Circle(k) else Shape.Square(k)))
+
+
+  /// Everything above, once: what a caller of Part10 would run
+  let summary(n: Int64): Int64 =
+    let s = shapes(n)
+    area(s) + count(s) + totalSize(boxes(n)) + 10
+
+
+let total(n: Int64): Int64 =
+  Stdlib.List.fold([Part1.summary(n), Part2.summary(n), Part3.summary(n), Part4.summary(n), Part5.summary(n), Part6.summary(n), Part7.summary(n), Part8.summary(n), Part9.summary(n), Part10.summary(n)], 0, fun(sum, part) -> sum + part)
