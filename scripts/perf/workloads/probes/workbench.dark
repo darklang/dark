@@ -3,6 +3,7 @@
 //
 // The other half -- reading the key, diffing the frame, writing it -- needs a real TTY and lives in
 // `scripts/perf/keystroke`.
+// allow: trace-read
 
 // perf-probes-run runs a copy with this set to true: every case, fewer repetitions.
 let smoke = false

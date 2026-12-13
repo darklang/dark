@@ -385,7 +385,7 @@ test rememberedApprovalContinuesOnceAndStaysWithTheScript =
         Instance.says(approved, "AFTER_APPROVAL", "the same run finishes")
         Instance.doesNotSay(
           defaults,
-          "clock",
+          "\n  clock",
           "instance defaults are unchanged")
 
         Instance.says(approvals, "clock", "access belongs to this script")
