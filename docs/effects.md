@@ -207,8 +207,8 @@ variable also blocks listing all of them, so code cannot get around the deny.
 - Code cannot set the `Host` header; the checked URL decides where the request goes.
 - Rules and requests use the same URL normalization, including Unicode hosts,
   escaped paths and queries.
-- Loopback and private addresses also need the `http.loopback` or `http.private`
-  setting (see below).
+- A rule naming a loopback host exactly reaches it. Otherwise loopback and private
+  addresses also need the `http.loopback` or `http.private` setting (see below).
 
 **Servers.** Rules choose the address and port a server can listen on.
 
@@ -312,12 +312,14 @@ one replaces the whole instance policy, including deny rules.
 
 ### HTTP to loopback and private addresses
 
-Guest code reaches neither loopback nor private addresses by default.
-`http.loopback` allows loopback, and `http.private` allows RFC 1918, RFC 6598
-shared space and IPv6 unique-local addresses. Both are off until set by name and
-widen nothing else. A setting is needed but not enough: the run still needs a
-grant for the URL, so a missing grant is a raise where a missing setting is
-`Error(BadUrl(InvalidHost))`.
+Guest code reaches neither loopback nor private addresses by default. A rule
+that names a loopback host exactly, such as `http GET 'http://127.0.0.1:8080'`,
+reaches it without any setting; `all` or a rule for any host does not.
+`http.loopback` opens loopback to every grant, and `http.private` opens RFC 1918,
+RFC 6598 shared space and IPv6 unique-local addresses. Both are off until set by
+name and widen nothing else. Neither grants anything: the run still needs a grant
+for the URL, so a missing grant is a raise where a refused address is
+`Error(BadUrl(Loopback))` or `Error(BadUrl(PrivateNetwork))`.
 
 Only the person running Dark sets them, with `dark config set`.
 `configSet` refuses `http.loopback`, `http.private` and `trace.record`

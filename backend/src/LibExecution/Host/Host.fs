@@ -830,8 +830,10 @@ let private resolveProcess
 
 /// Validate an HTTP request against its profile; a validation failure is a
 /// guest-visible typed error that completes immediately, a valid one checks
-/// the exact method + canonical URI before any network IO.
+/// the exact method + canonical URI before any network IO. A loopback URL the guard refuses goes
+/// through when <param access> has a rule naming that host exactly.
 let private resolveHttp
+  (access : Permission.Access)
   (profile : HostHttp.Profile)
   (method : string)
   (url : string)
@@ -839,9 +841,21 @@ let private resolveHttp
   (error : HostTypes.HttpRequestError -> Response)
   (execute : HostHttp.Profile -> string -> Execute)
   : Result<Resolved, string> =
-  match HostHttp.prepare profile method url headers with
+  let prepared =
+    match HostHttp.prepare profile method url headers with
+    | Error(HostTypes.HttpRequestError.BadUrl HostTypes.HttpBadUrl.Loopback) as refused ->
+      let opened = HostHttp.loopbackOpened profile
+      match HostHttp.prepare opened method url headers with
+      | Ok canonicalUri ->
+        match Permission.Request.http method canonicalUri with
+        | Ok request when Permission.Access.namesHttpHost request access ->
+          Ok(opened, canonicalUri)
+        | _ -> refused |> Result.map (fun uri -> profile, uri)
+      | Error _ -> refused |> Result.map (fun uri -> profile, uri)
+    | other -> other |> Result.map (fun uri -> profile, uri)
+  match prepared with
   | Error typedError -> unchecked (produce (fun () -> error typedError))
-  | Ok canonicalUri ->
+  | Ok(profile, canonicalUri) ->
     withChecks
       [ (Permission.Request.http method canonicalUri,
          $"{method.ToUpperInvariant()} {canonicalUri}") ]
@@ -1142,7 +1156,11 @@ let private httpProfile (config : Config) (profile : HostTypes.HttpProfile) =
   match profile with
   | HostTypes.HttpProfile.Guest -> config.guestHttp
 
-let private resolve (config : Config) (op : Operation) : Result<Resolved, string> =
+let private resolve
+  (config : Config)
+  (access : Permission.Access)
+  (op : Operation)
+  : Result<Resolved, string> =
   let read = Permission.AccessKind.Read
   let paths = config.protectedPaths
   match op with
@@ -1240,6 +1258,7 @@ let private resolve (config : Config) (op : Operation) : Result<Resolved, string
         |> Response.EnvEntries))
   | Operation.HttpRequest(profile, method, url, headers, body, timeoutMs, decompress) ->
     resolveHttp
+      access
       (httpProfile config profile)
       method
       url
@@ -1260,6 +1279,7 @@ let private resolve (config : Config) (op : Operation) : Result<Resolved, string
                              timeoutMs,
                              decompress) ->
     resolveHttp
+      access
       (httpProfile config profile)
       method
       url
@@ -1819,7 +1839,7 @@ let private performWithSession
               | Some denied -> Task.FromResult denied
               | None -> execute resolved.execute
         | _ ->
-          match resolve config op with
+          match resolve config access op with
           | Error message -> Task.FromResult(Outcome.Rejected message)
           | Ok resolved ->
             match firstDenial access resolved.checks with
@@ -1889,7 +1909,7 @@ let performOnClock
   | HostClock.Virtual v, Operation.Posix posix when HostClock.answers posix ->
     task {
       let! outcome =
-        match resolve config op with
+        match resolve config access op with
         | Error message -> Task.FromResult(Outcome.Rejected message)
         | Ok resolved ->
           match firstDenial access resolved.checks with

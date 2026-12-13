@@ -212,7 +212,7 @@ type HttpBadHeader =
 type HttpBadUrl =
   | UnsupportedProtocol
   | InvalidHost
-  /// Refused by the guard until `http.loopback` is on.
+  /// Refused by the guard: no grant names the host and `http.loopback` is off.
   | Loopback
   /// Refused by the guard until `http.private` is on.
   | PrivateNetwork

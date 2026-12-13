@@ -889,6 +889,22 @@ module Access =
       caller |> Option.map (approve grant)
     )
 
+  /// Whether some layer allows <param request> through a rule that names its host exactly,
+  /// rather than through `all` or any host. What opens loopback to a run without the
+  /// `http.loopback` setting: a person wrote that host down.
+  let namesHttpHost (request : Request) (Access(restrictions, _)) : bool =
+    match request with
+    | Request.Http _ ->
+      restrictions
+      |> List.exists (fun restriction ->
+        fst (Policy.rules restriction.policy)
+        |> List.exists (fun rule ->
+          match rule with
+          | Rule.Http { host = HostRule.Exact _ } ->
+            Policy.denial request (Policy.create [ rule ] []) = None
+          | _ -> false))
+    | _ -> false
+
   /// Every active restriction must allow the operation. An instance denial
   /// takes precedence in diagnostics.
   let decide (request : Request) (Access(restrictions, _)) : Option<Denial> =
