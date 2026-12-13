@@ -1922,51 +1922,9 @@ let receiverCall(ctx: Ctx, v: Dval, method_: String, otherwise: RuntimeError): D
       stop(otherwise)
 
 
-/// <param v> as `Stdlib.inspect` shows it: its type's Inspect impl, or its default form.
+/// <param v> as `Stdlib.inspect` shows it: the printer F# uses, which runs a type's Inspect impl.
 let inspectValue(ctx: Ctx, v: Dval): Dval =
-  match v with
-  | DList(items) ->
-    // a list of values whose type has an Inspect impl shows each through it
-    match Stdlib.List.head(items) with
-    | Some(first) ->
-      match implFor(ctx, "Darklang.Stdlib.Inspect", "inspect", first) with
-      | Some(_) -> inspectItems(ctx, items, [])
-      | None -> Dval.DString(Print.repr(ctx.typeNames, v))
-    | None -> Dval.DString(Print.repr(ctx.typeNames, v))
-  | _ ->
-    match implFor(ctx, "Darklang.Stdlib.Inspect", "inspect", v) with
-    | Some(id) -> callFnArgs(ctx, id, [], Args.A1(v))
-    | None ->
-      match v with
-      // a case's fields show through their own Inspect impls: `Some(Port(443))`
-      | DEnum(t, caseName, [first, ...rest]) ->
-        let prefix =
-          if Stdlib.List.contains([ "Some", "None", "Ok", "Error" ], caseName) then
-            ""
-          else
-            Print.typeName(ctx.typeNames, t) + "."
-
-        inspectJoined(ctx, [ first, ...rest ], [], prefix + caseName + "(", ")")
-      | _ -> Dval.DString(Print.repr(ctx.typeNames, v))
-
-
-let inspectItems(ctx: Ctx, items: List<Dval>, acc: List<String>): Dval =
-  inspectJoined(ctx, items, acc, "[", "]")
-
-
-let inspectJoined(
-  ctx: Ctx,
-  items: List<Dval>,
-  acc: List<String>,
-  open_: String,
-  close: String)
-  : Dval =
-  match items with
-  | [] -> Dval.DString(open_ + Stdlib.String.join(Stdlib.List.reverse(acc), ", ") + close)
-  | [x, ...rest] ->
-    match inspectValue(ctx, x) with
-    | DString(s) -> inspectJoined(ctx, rest, [ s, ...acc ], open_, close)
-    | other -> other
+  Dval.DString(PrettyPrinter.RuntimeTypes.dval(ctx.branch, Convert.toRT(v)))
 
 
 let callTraitMethod(ctx: Ctx, trait_: String, method_: String, args: List<Dval>): Dval =

@@ -1,0 +1,7 @@
+# Tests the wide interpreter-parity sweep expects to differ, one a line: they are reported as
+# known and not counted.
+# These run a test's own store snapshot or worker process, which the interpreter in Dark doesn't.
+Darklang.Cli.Tests.Isolation.runtimeFailureStillRemovesSnapshot
+Darklang.Cli.Tests.Isolation.snapshotScopeKeepsTestCounter
+Darklang.Cli.Tests.Isolation.stateAndEnvironmentAreIsolated
+Darklang.Cli.Tests.Isolation.timeoutIsReported
