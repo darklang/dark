@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="236" viewBox="0 0 760 236">
+<style>text{font:12px -apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;fill:#666}.t{font-size:14px;font-weight:600;fill:#191919}.v{fill:#191919}.g{stroke:#e5e5e5}.a{stroke:#bbb}.w{stroke:#999;stroke-dasharray:2 3}.s0{stroke:#257de0}.f0{fill:#257de0}.s1{stroke:#f47230}.f1{fill:#f47230}.s2{stroke:#00b894}.f2{fill:#00b894}.s3{stroke:#f2a600}.f3{fill:#f2a600}.s4{stroke:#ee7fac}.f4{fill:#ee7fac}.s5{stroke:#008a17}.f5{fill:#008a17}.s6{stroke:#6a4ce2}.f6{fill:#6a4ce2}@media (prefers-color-scheme:dark){text{fill:#9c9c9c}.t,.v{fill:#efefef}.g{stroke:#333}.a{stroke:#555}.w{stroke:#777}.s0{stroke:#338ced}.f0{fill:#338ced}.s1{stroke:#e76624}.f1{fill:#e76624}.s2{stroke:#00a888}.f2{fill:#00a888}.s3{stroke:#d28e05}.f3{fill:#d28e05}.s4{stroke:#e24d8b}.f4{fill:#e24d8b}.s5{stroke:#0aac23}.f5{fill:#0aac23}.s6{stroke:#9887ef}.f6{fill:#9887ef}}</style>
+<text class="t" x="64" y="20">The same program, one run, CPU instructions</text>
+<text x="64" y="38">139M in v0.0.124, -0% since v0.0.122</text>
+<line class="a" x1="64" x2="736" y1="196.0" y2="196.0"/>
+<text x="56" y="200.0" text-anchor="end">0</text>
+<line class="g" x1="64" x2="736" y1="148.0" y2="148.0"/>
+<text x="56" y="152.0" text-anchor="end">50.0M</text>
+<line class="g" x1="64" x2="736" y1="100.0" y2="100.0"/>
+<text x="56" y="104.0" text-anchor="end">100M</text>
+<line class="g" x1="64" x2="736" y1="52.0" y2="52.0"/>
+<text x="56" y="56.0" text-anchor="end">150M</text>
+<path class="s0" d="M64.0,62.5 L736.0,63.0" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle class="f0" cx="736.0" cy="63.0" r="3.5"/>
+<text x="64.0" y="214" text-anchor="start">v0.0.122</text>
+<text x="64.0" y="228" text-anchor="start">2026-11-30</text>
+<text x="736.0" y="214" text-anchor="end">v0.0.124</text>
+<text x="736.0" y="228" text-anchor="end">2026-12-13</text>
+</svg>
