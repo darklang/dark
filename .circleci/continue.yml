@@ -313,6 +313,9 @@ jobs:
 
       - show-large-files-and-directories
       - run: ./scripts/build/_dotnet-wrapper restore --locked-mode fsdark.sln
+      # the browser build isn't in fsdark.sln, so a dependency bump can miss its lock file;
+      # this catches that on the PR rather than at release
+      - run: ./scripts/build/_dotnet-wrapper restore --locked-mode src/Wasm/Lib/Wasm.Lib.fsproj
       # DebugType=None and DebugSymbol=false tells dotnet not to copy .pdb files to publish/
 
       # Each library is compiled once in this job, by this step, in Release so the package load
