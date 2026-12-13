@@ -522,20 +522,7 @@ let execute(state: AppState, args: List<String>): AppState =
 /// from the cache where it allows, print each one, and fail the command if any failed or
 /// nothing matched.
 let runTests(state: AppState, args: List<String>): AppState =
-  // One test per core, at most 16: every slot owns a process and a store copy.
-  // A test process holds about 90 MB (one outlier reaches ~750 MB), so 16 stay
-  // near 2 GB. `exec.workers` lowers the core count; --jobs overrides both.
-  let cores = LanguageTools.Exec.workers()
-  let defaults =
-    RunOptions
-      { force = false
-        json = false
-        brief = Stdlib.Bool.not(Stdlib.Cli.Sys.isTerminal(1))
-        jobs = if cores < 16 then cores else 16
-        seed = None
-        filters = [] }
-
-  match parseRunOptions(defaults, args) with
+  match parseRunOptions(defaultRunOptions(), args) with
   | Error(message) ->
     printErr(message)
     Stderr.usage(usage)
@@ -551,6 +538,21 @@ let runTests(state: AppState, args: List<String>): AppState =
     let seed = Stdlib.Option.withDefault(options.seed, freshSeed())
     LanguageTools.PackageManager.Test.withStoreSnapshot(state.currentBranchId, seed, fun run ->
       runTestsInRun(run, state, options, selectedTests(state.currentBranchId, options.filters)))
+
+
+/// How `test run` runs with no options given.
+let defaultRunOptions(): RunOptions =
+  // One test per core, at most 16: every slot owns a process and a store copy.
+  // A test process holds about 90 MB (one outlier reaches ~750 MB), so 16 stay
+  // near 2 GB. `exec.workers` lowers the core count; --jobs overrides both.
+  let cores = LanguageTools.Exec.workers()
+  RunOptions
+    { force = false
+      json = false
+      brief = Stdlib.Bool.not(Stdlib.Cli.Sys.isTerminal(1))
+      jobs = if cores < 16 then cores else 16
+      seed = None
+      filters = [] }
 
 
 /// Whether <param arg> names a script rather than a test: test names never end in `.dark`.

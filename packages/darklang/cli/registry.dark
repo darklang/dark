@@ -203,7 +203,13 @@ module Registry =
         ("rename", Accepts.between(2, 2, []))
         ("diff", Accepts.between(1, 1, [ "--source" ]))
         ("ops", Accepts.between(1, 1, [ "--json" ]))
-        ("merge", Accepts.between(1, 1, [ "-y", "--yes", "--allow-type-errors", "--dry-run" ]))
+        (
+          "merge",
+          Accepts.between(
+            1,
+            1,
+            [ "-y", "--yes", "--allow-type-errors", "--allow-test-failures", "--dry-run" ]))
+
         ("rebase", Accepts.between(1, 1, []))
         ("resolve", Accepts.between(3, 3, [])) ],
       Accepts.upTo(1, []))
@@ -214,7 +220,7 @@ module Registry =
 
 
   let acceptsMerge(): Accepts.Accepts =
-    Accepts.upTo(1, [ "-y", "--yes", "--allow-type-errors", "--dry-run" ])
+    Accepts.upTo(1, [ "-y", "--yes", "--allow-type-errors", "--allow-test-failures", "--dry-run" ])
 
 
   let acceptsBranches(): Accepts.Accepts = Accepts.flagsOnly([ "--all", "--json" ])

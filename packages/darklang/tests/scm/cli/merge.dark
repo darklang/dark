@@ -471,3 +471,73 @@ test aMergeCommitsWorkASiblingBranchAlsoHolds =
       draftIsEmpty(
         dark,
         "and archiving the sibling does not bring the work back as draft") ])
+
+
+/// `Tests.App.f` is 1 and `fIsOne` checks it; `gIsFive` checks `Tests.App.g`. Committed on main.
+let twoTestedFunctions(dark: Cli.Tests.Instance.T): Stdlib.Test.Result =
+  Stdlib.Test.all(
+    [ saveNumber(dark, "Tests.App.f", "1")
+      saveNumber(dark, "Tests.App.g", "5")
+      run(
+        dark,
+        [ "test"
+          "add"
+          "Tests.App.Tests.fIsOne"
+          "Tests.App.f() |> Stdlib.Test.equal(1)" ])
+
+      run(
+        dark,
+        [ "test"
+          "add"
+          "Tests.App.Tests.gIsFive"
+          "Tests.App.g() |> Stdlib.Test.equal(5)" ])
+
+      commit(dark, "base") ])
+
+
+test aMergeRefusesABranchWhoseTestsFail =
+  scenario(fun dark ->
+    [ twoTestedFunctions(dark)
+      switch(dark, "feat")
+      saveNumber(dark, "Tests.App.f", "2")
+      commit(dark, "f is 2")
+      refuses(
+        dark,
+        [ "merge", "feat", "-y" ],
+        "tests it touches fail",
+        "the test that uses f fails on the branch")
+
+      says(
+        dark,
+        [ "merge", "feat", "-y" ],
+        "FAIL Tests.App.Tests.fIsOne",
+        "and names it")
+
+      doesNotSay(
+        dark,
+        [ "merge", "feat", "-y" ],
+        "gIsFive",
+        "the untouched test does not run")
+
+      evalsOn(dark, "main", "Tests.App.f()", "1", "main's f is still 1")
+      run(dark, [ "merge", "feat", "-y", "--allow-test-failures" ])
+      evals(
+        dark,
+        "Tests.App.f()",
+        "2",
+        "--allow-test-failures merges anyway") ])
+
+
+test aMergeLandsABranchWhoseTestsPass =
+  scenario(fun dark ->
+    [ twoTestedFunctions(dark)
+      switch(dark, "feat")
+      saveNumber(dark, "Tests.App.g", "2 + 3")
+      saveNumber(dark, "Tests.App.unused", "3")
+      commit(dark, "g another way, and an untested fn")
+      merge(dark, "feat")
+      evals(
+        dark,
+        "Tests.App.unused()",
+        "3",
+        "the touched test passes, so it lands") ])
