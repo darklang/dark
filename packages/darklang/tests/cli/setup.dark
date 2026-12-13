@@ -1,5 +1,5 @@
-/// `dark setup`: the one question a new instance is asked, and refusals that
-/// name it.
+/// `dark setup`: the starter set, the explanation the first refusal at a terminal gives, and
+/// refusals that name it.
 module Darklang.Cli.Tests.Setup
 
 /// Forget the answer the harness gives every instance, so <param i> is one nobody has asked.
@@ -19,6 +19,38 @@ let driven(
   match result with
   | Ok(_) -> Stdlib.Test.Result.Pass
   | Error(transcript) -> Stdlib.Test.fail($"{why}:\n{transcript}")
+
+
+/// <fn Interactive.drive> for a command that ends refused: every step passed and it exited 1.
+let refusal(
+  i: Instance.T,
+  args: List<String>,
+  steps: List<Interactive.Step>)
+  : Stdlib.Result.Result<String, String> =
+  match Interactive.drive(i, args, steps, 30) with
+  | Error(transcript)
+    when Stdlib.String.contains(transcript, "CHILD EXIT FAILED: ")
+         && Stdlib.String.endsWith(Stdlib.String.trim(transcript), " 0 1") ->
+    Ok(transcript)
+  | Ok(transcript) -> Error($"expected a refusal:\n{transcript}")
+  | Error(transcript) -> Error(transcript)
+
+
+/// A refusal the starter set would allow.
+val readTraces =
+  [ "eval", "Stdlib.List.length(Darklang.LanguageTools.Exec.list()) >= 0" ]
+
+
+/// A refusal it wouldn't.
+val readFile = [ "eval", "Stdlib.Cli.File.readText(\"/etc/hostname\")" ]
+
+
+let interactive(body: Unit -> Stdlib.Test.Result): Stdlib.Test.Result =
+  if Interactive.available() then
+    body()
+  else
+    Stdlib.Test.fail(
+      "expect is not installed, so the interactive tests cannot run")
 
 
 test onThenOffPutsThePolicyBack = Instance.withInstance(fun i ->
@@ -54,103 +86,185 @@ test offKeepsARuleAllowedBefore = Instance.withInstance(fun i ->
   Instance.says(after, "http-server 127.0.0.1 *", "off leaves it"))
 
 
-test askedOnceAtATerminalAndEnterIsNo =
-  if Stdlib.Bool.not(Interactive.available()) then
-    Stdlib.Test.fail(
-      "expect is not installed, so the interactive tests cannot run")
-  else
-    Instance.withInstance(fun i ->
-      unasked(i)
-      let first =
-        Interactive.drive(
-          i,
-          [ "eval", "40 + 2" ],
-          [ Interactive.Step.Await("Change later with dark setup. [y/N]")
-            Interactive.Step.Send("\r")
-            Interactive.Step.Await("42") ],
-          30)
-
-      let second =
-        Interactive.drive(
-          i,
-          [ "eval", "20 + 3" ],
-          [ Interactive.Step.Await("23") ],
-          30)
-
-      let once =
-        match second with
-        | Ok(transcript) ->
-          Instance.doesNotSay(transcript, "[y/N]", "asked once")
-        | Error(transcript) ->
-          Stdlib.Test.fail($"the second eval:\n{transcript}")
-
-      let shown = Instance.said(i, [ "setup" ])
-      Stdlib.Test.all(
-        [ driven(first, "the first eval at a terminal asks, then runs")
-          once
-          Instance.says(shown, "dark setup on", "Enter is no")
-          Instance.says(shown, "traces        off", "and turns nothing on") ]))
+test theOtherGrantsSetupListsAreRules =
+  Cli.Setup.otherGrants
+  |> Stdlib.List.map(fun((rule, _)) ->
+    Stdlib.Option.isSome(LanguageTools.Permissions.parseRuleText(rule)))
+  |> Stdlib.Test.equal([ true, true, true, true, true ])
 
 
-test yesAtTheQuestionTurnsItOn =
-  if Stdlib.Bool.not(Interactive.available()) then
-    Stdlib.Test.fail(
-      "expect is not installed, so the interactive tests cannot run")
-  else
-    Instance.withInstance(fun i ->
-      unasked(i)
-      let first =
-        Interactive.drive(
-          i,
-          [ "eval", "40 + 2" ],
-          [ Interactive.Step.Await("Change later with dark setup. [y/N]")
-            Interactive.Step.Send("y\r")
-            Interactive.Step.Await("42") ],
-          30)
+test aPlainEvalAsksNothing = interactive(fun () ->
+  Instance.withInstance(fun i ->
+    unasked(i)
+    let ran =
+      Interactive.drive(
+        i,
+        [ "eval", "40 + 2" ],
+        [ Interactive.Step.Await("42") ],
+        30)
 
-      let shown = Instance.said(i, [ "setup" ])
-      Stdlib.Test.all(
-        [ driven(first, "yes, then the eval runs")
-          Instance.says(shown, "dark setup off", "yes is kept")
-          Instance.says(shown, "web requests  on", "and turns the items on") ]))
+    match ran with
+    | Ok(transcript) ->
+      Instance.doesNotSay(
+        transcript,
+        "Dark starts thin",
+        "nothing to explain yet")
+    | Error(transcript) -> Stdlib.Test.fail($"the eval:\n{transcript}")))
 
 
-test neverAskedWithoutATerminal =
-  if Stdlib.Bool.not(Interactive.available()) then
-    Stdlib.Test.fail(
-      "expect is not installed, so the interactive tests cannot run")
-  else
-    Instance.withInstance(fun i ->
-      unasked(i)
-      let (code, out) = Instance.ran(i, [ "eval", "40 + 2" ])
-      let shown = Instance.said(i, [ "setup" ])
-      let later =
-        Interactive.drive(
-          i,
-          [ "eval", "40 + 2" ],
-          [ Interactive.Step.Await("[y/N]")
-            Interactive.Step.Send("\r")
-            Interactive.Step.Await("42") ],
-          30)
+test theFirstCoveredRefusalAsksOnceAndEnterIsNo = interactive(fun () ->
+  Instance.withInstance(fun i ->
+    unasked(i)
+    let first =
+      refusal(
+        i,
+        readTraces,
+        [ Interactive.Step.Await("Dark starts thin")
+          Interactive.Step.Await(
+            "Grant these now? Change any time with dark setup. [y/N]")
 
-      Stdlib.Test.all(
-        [ Instance.exitedWith(code, 0, "the eval runs")
-          Instance.doesNotSay(out, "[y/N]", "nothing asks without a terminal")
-          Instance.says(shown, "dark setup on", "setup says how to turn it on")
-          driven(later, "nothing is kept, so a terminal is still asked") ]))
+          Interactive.Step.Send("\r")
+          Interactive.Step.Await("dark permissions allow trace-read") ])
+
+    let second =
+      refusal(
+        i,
+        readTraces,
+        [ Interactive.Step.Await("dark permissions allow trace-read") ])
+
+    let once =
+      match second with
+      | Ok(transcript) ->
+        Stdlib.Test.all(
+          [ Instance.doesNotSay(
+              transcript,
+              "Dark starts thin",
+              "explained once")
+
+            Instance.doesNotSay(
+              transcript,
+              "dark setup on",
+              "a no is respected") ])
+      | Error(transcript) ->
+        Stdlib.Test.fail($"the second refusal:\n{transcript}")
+
+    let shown = Instance.said(i, [ "setup" ])
+    Stdlib.Test.all(
+      [ driven(
+          first,
+          "the first refusal explains and asks, then refuses as before")
+
+        once
+        Instance.says(shown, "traces        off", "Enter is no") ])))
+
+
+test yesGrantsTheStarterSet = interactive(fun () ->
+  Instance.withInstance(fun i ->
+    unasked(i)
+    let first =
+      refusal(
+        i,
+        readTraces,
+        [ Interactive.Step.Await("[y/N]")
+          Interactive.Step.Send("y\r")
+          Interactive.Step.Await("Granted. Run it again.") ])
+
+    let again = Instance.said(i, readTraces)
+    Stdlib.Test.all(
+      [ driven(first, "yes grants it")
+        Instance.says(again, "true", "and the next run is allowed") ])))
+
+
+test aRunAsksToo = interactive(fun () ->
+  Instance.withInstance(fun i ->
+    unasked(i)
+    let script = Instance.home(i) + "/traces.dark"
+    let _ =
+      Stdlib.Cli.File.writeText(
+        script,
+        "let _ = Darklang.LanguageTools.Exec.list()\nStdlib.printLine(\"listed traces\")")
+
+    let ran =
+      refusal(
+        i,
+        [ "run", script ],
+        [ Interactive.Step.Await("Grant these now?")
+          Interactive.Step.Send("y\r")
+          Interactive.Step.Await("Granted. Run it again.") ])
+
+    let again = Instance.said(i, [ "run", script ])
+    Stdlib.Test.all(
+      [ driven(ran, "the run asks before it starts")
+        Instance.says(
+          again,
+          "listed traces",
+          "and runs again with the grant") ])))
+
+
+test anUncoveredRefusalExplainsWithoutAsking = interactive(fun () ->
+  Instance.withInstance(fun i ->
+    unasked(i)
+    let file =
+      refusal(
+        i,
+        readFile,
+        [ Interactive.Step.Await("Dark starts thin")
+          Interactive.Step.Await("dark permissions allow file read") ])
+
+    let notAsked =
+      match file with
+      | Ok(transcript) ->
+        Instance.doesNotSay(transcript, "[y/N]", "nothing to offer for a file")
+      | Error(transcript) ->
+        Stdlib.Test.fail($"the file refusal:\n{transcript}")
+
+    let traces =
+      refusal(
+        i,
+        readTraces,
+        [ Interactive.Step.Await("Grant these now?")
+          Interactive.Step.Send("\r")
+          Interactive.Step.Await("trace-read") ])
+
+    Stdlib.Test.all(
+      [ notAsked
+        driven(traces, "a covered refusal later still offers the set") ])))
+
+
+test neverAskedWithoutATerminal = interactive(fun () ->
+  Instance.withInstance(fun i ->
+    unasked(i)
+    let (code, out) = Instance.ran(i, readTraces)
+    let shown = Instance.said(i, [ "setup" ])
+    let later =
+      refusal(
+        i,
+        readTraces,
+        [ Interactive.Step.Await("[y/N]")
+          Interactive.Step.Send("\r")
+          Interactive.Step.Await("trace-read") ])
+
+    Stdlib.Test.all(
+      [ Instance.exitedWith(code, 1, "the refusal fails")
+        Instance.doesNotSay(
+          out,
+          "Dark starts thin",
+          "nothing explains without a terminal")
+
+        Instance.says(
+          out,
+          "Or grant the starter set: dark setup on",
+          "the refusal names it")
+
+        Instance.says(shown, "dark setup on", "setup says how to turn it on")
+        driven(later, "nothing is kept, so a terminal is still asked") ])))
 
 
 test aRefusalTheStarterSetCoversNamesSetup = Instance.withInstance(fun i ->
-  let readTraces =
-    [ "eval", "Stdlib.List.length(Darklang.LanguageTools.Exec.list()) >= 0" ]
-
+  unasked(i)
   let refused = Instance.said(i, readTraces)
-
-  let file =
-    Instance.said(i, [ "eval", "Stdlib.Cli.File.readText(\"/etc/hostname\")" ])
-
+  let file = Instance.said(i, readFile)
   let _ = Instance.said(i, [ "setup", "on" ])
-
   let allowed = Instance.said(i, readTraces)
   Stdlib.Test.all(
     [ Instance.says(
@@ -160,7 +274,7 @@ test aRefusalTheStarterSetCoversNamesSetup = Instance.withInstance(fun i ->
 
       Instance.says(
         refused,
-        "Or turn on traces, a local server and web requests: dark setup on",
+        "Or grant the starter set: dark setup on",
         "and setup")
 
       Instance.doesNotSay(file, "dark setup on", "a file read isn't in the set")

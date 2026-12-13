@@ -108,29 +108,43 @@ Runtime and Native.
 
 ### `dark setup`
 
-The first `eval`, `run`, `serve` or `test` at a terminal, or a bare `dark`, asks
-one question on stderr, once per installation:
+A plain `eval` or `run` asks nothing. The first refusal at a terminal explains
+what Dark allows, on stderr, once per installation. When the starter set would
+allow what was refused, it is offered:
 
 ```text
-Turn on traces, a local server and web requests? Change later with dark setup. [y/N]
+Dark starts thin. Code you run can read input, print, and use
+the clock and random numbers — nothing else. Files, the web,
+servers, programs and traces each need a grant you give.
+
+A starter set grants:
+  traces        keep a record of each run, to replay later
+  local server  serve on this machine only (127.0.0.1)
+  web requests  fetch https:// pages from any host
+
+Grant these now? Change any time with dark setup. [y/N]
 ```
 
-Enter is no. The answer is kept either way, and the command then runs as typed.
-Nothing asks without a terminal: a script, an agent or CI stays at the defaults
-until someone runs `dark setup on`.
+Enter is no, and the refusal follows as usual. Yes grants the set and says
+`Granted. Run it again.`: the run that was refused doesn't resume under a policy
+that changed while it waited. The answer is kept either way. A refusal the set
+wouldn't allow shows only the first paragraph, then the refusal; the set is
+offered at the first refusal it would allow. Nothing asks without a terminal: a
+script, an agent or CI stays at the defaults until someone runs `dark setup on`.
 
 Yes adds the rules from `Stdlib.Grants.starter()` (`trace-read`, `trace-write`,
 `http-server 127.0.0.1 *`, `http GET 'https://*:443'`) and sets `trace.record`
 on. The rules it added are saved as exact rules, like a grant call's, so a later
 version of the set adds nothing to an old yes.
 
-- `dark setup` shows each item and whether it is on, and asks again if it is off.
+- `dark setup` explains what Dark allows, shows each starter-set item and whether
+  it is on, lists the other kinds of grant, and asks if the set is off.
 - `dark setup on` turns it on without asking.
 - `dark setup off` removes exactly the rules `on` added and turns recording off.
   Rules you allowed yourself stay, even ones the set also has.
 
-A refusal that `dark setup on` would allow names its exact rule, then
-`dark setup on`.
+Until someone answers, a refusal the set would allow ends with
+`Or grant the starter set: dark setup on`.
 
 Instance rules work like this:
 

@@ -986,7 +986,7 @@ module Registry =
 
       (
         "setup",
-        "Turn traces, a local server and web requests on or off",
+        "What Dark allows, and the starter set of grants",
         [],
         acceptsSetup,
         Setup.execute,

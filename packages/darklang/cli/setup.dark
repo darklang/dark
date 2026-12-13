@@ -1,23 +1,39 @@
-/// `dark setup`: the one question a new instance is asked. A yes adds `Stdlib.Grants.starter()`
-/// and turns traces on; `off` takes back exactly the rules `on` added, kept with the grant calls
-/// `permissions allow` saves.
+/// `dark setup`: what Dark allows out of the box, and the starter set. The first refusal at a
+/// terminal explains it and, when the starter set would allow what was refused, offers it once. A
+/// yes adds `Stdlib.Grants.starter()` and turns traces on; `off` takes back exactly the rules `on`
+/// added, kept with the grant calls `permissions allow` saves.
 module Darklang.Cli.Setup
 
-/// The answer, `on` or `off`; unset until someone answers.
+/// `on` or `off` once someone answers; `seen` once a refusal the set wouldn't allow explained it.
 val answerKey = "setup"
 
 
 val starterCall = "Stdlib.Grants.starter()"
 
 
-/// Each item on the screen, in order: its name and what it turns on.
+/// Each starter-set item, in order: its name and what it grants.
 val items =
-  [ ("traces", "record each eval and run, to replay with dark traces")
-    ("local server", "serve HTTP on 127.0.0.1 only")
-    ("web requests", "HTTPS GET to any host") ]
+  [ ("traces", "keep a record of each run, to replay later")
+    ("local server", "serve on this machine only (127.0.0.1)")
+    ("web requests", "fetch https:// pages from any host") ]
 
 
 val itemsText = "traces, a local server and web requests"
+
+
+val thin =
+  [ "Dark starts thin. Code you run can read input, print, and use"
+    "the clock and random numbers — nothing else. Files, the web,"
+    "servers, programs and traces each need a grant you give." ]
+
+
+/// The other grants `dark setup` lists, each an example rule and what it covers.
+val otherGrants =
+  [ ("file read /home/me/notes", "read a folder or file")
+    ("file write /home/me/notes", "write a folder or file")
+    ("http POST https://api.example.com/", "one method and URL")
+    ("env read HOME", "an environment variable")
+    ("process /usr/bin/git", "run a program") ]
 
 
 let itemOf(rule: LanguageTools.Permissions.Rule): String =
@@ -35,6 +51,11 @@ let isOn(): Bool =
   answer() == Some("on")
 
 
+/// Nobody has said yes or no to the starter set yet.
+let unanswered(): Bool =
+  answer() == None || answer() == Some("seen")
+
+
 /// Whether the starter set would allow the refused <param rule>.
 let covers(rule: String): Bool =
   match LanguageTools.Permissions.parseRuleText(rule) with
@@ -49,8 +70,8 @@ let covers(rule: String): Bool =
 
 /// The paragraph a refusal of <param rule> ends with, when the starter set would allow it.
 let refusalHint(rule: String): List<String> =
-  if covers(rule) && Stdlib.Bool.not(isOn()) then
-    [ $"Or turn on {itemsText}: dark setup on" ]
+  if covers(rule) && unanswered() then
+    [ "Or grant the starter set: dark setup on" ]
   else
     []
 
@@ -109,6 +130,10 @@ let itemIsOn(name: String, allowed: List<LanguageTools.Permissions.Rule>): Bool 
     granted
 
 
+let column(text: String, width: Int64): String =
+  Stdlib.String.padEnd(text, ' ', width)
+
+
 /// Someone can see the question and type an answer: stdin, stdout and stderr are a terminal.
 let atTerminal(): Bool =
   Stdlib.Cli.Sys.isTerminal(0) && Stdlib.Cli.Sys.isTerminal(1) && Stdlib.Cli.Sys.isTerminal(2)
@@ -133,30 +158,50 @@ let ask(question: String): Bool =
     false
 
 
-/// The first command at a terminal that runs code asks, once per instance. Never without a terminal.
-let askOnce(): Unit =
-  if answer() == None && atTerminal() then
-    let _ = ask($"Turn on {itemsText}? Change later with dark setup.")
-    ()
+/// The first refusal at a terminal explains what Dark allows. When the starter set would allow
+/// all of the refused <param rules>, it offers the set, once; true when that got a yes.
+let explain(rules: List<String>): Bool =
+  let offer =
+    unanswered() && Stdlib.Bool.not(Stdlib.List.isEmpty(rules)) && Stdlib.List.all(rules, covers)
+
+  if Stdlib.Bool.not(atTerminal()) then
+    false
+  else if offer then
+    let listed = items |> Stdlib.List.map(fun((name, what)) -> "  " + column(name, 14) + what)
+    Stdlib.List.iter(
+      Stdlib.List.flatten([ thin, [ "", "A starter set grants:" ], listed, [ "" ] ]),
+      Stdlib.printErrorLine)
+
+    ask("Grant these now? Change any time with dark setup.")
+  else if answer() == None then
+    Stdlib.List.iter(Stdlib.List.append(thin, ""), Stdlib.printErrorLine)
+    let _ = LanguageTools.LocalStore.configSet(answerKey, "seen")
+    false
   else
-    ()
+    false
 
 
-/// `eval`, `run`, `serve` and `test` run code (bare `dark` too); their help doesn't.
-let runsCode(state: AppState, name: String, args: List<String>): Bool =
-  let command = Registry.findCommandIn(state.allCommandsCache, name)
-  Stdlib.List.contains([ "eval", "run", "serve", "test" ], command.name)
-  && Stdlib.Bool.not(Stdlib.List.any(args, fun a -> a == "--help" || a == "-h"))
-
-
-/// Each item and whether it's on.
+/// What's allowed, the starter set and whether each item is on, and the other grants.
 let show(): Unit =
   let allowed = (Permissions.Command.currentPolicy()).allow
-  Stdlib.printLines(
+  let starter =
     items
     |> Stdlib.List.map(fun((name, what)) ->
       let state = if itemIsOn(name, allowed) then "on   " else "off  "
-      Stdlib.String.padEnd(name, ' ', 14) + state + what))
+      "  " + column(name, 14) + state + what)
+
+  let others = otherGrants |> Stdlib.List.map(fun((rule, what)) -> "  " + column(rule, 36) + what)
+  Stdlib.printLines(
+    Stdlib.List.flatten(
+      [ [ "Dark starts thin: code can read input, print, and use the clock"
+          "and random numbers. Everything else is a grant you give."
+          ""
+          "Starter set" ]
+
+        starter
+        [ "", "Other grants, one at a time, with dark permissions allow:" ]
+        others
+        [ "" ] ]))
 
 
 let execute(state: AppState, args: List<String>): AppState =
@@ -164,11 +209,14 @@ let execute(state: AppState, args: List<String>): AppState =
   | [] ->
     show()
     if isOn() then
-      Stdlib.printLine("Turn them off: dark setup off")
+      Stdlib.printLine("Turn it off: dark setup off")
     else if atTerminal() then
-      if ask("Turn them on?") then Stdlib.printLine($"Turned on {itemsText}.") else ()
+      if ask("Turn on the starter set?") then
+        Stdlib.printLine($"Turned on {itemsText}.")
+      else
+        ()
     else
-      Stdlib.printLine("Turn them on: dark setup on")
+      Stdlib.printLine("Turn it on: dark setup on")
 
     state
   | ["on"] ->
@@ -192,10 +240,10 @@ let complete(_state: AppState, args: List<String>): List<Completion.CompletionIt
 
 let help(_state: AppState): String =
   [ "Usage:"
-    "  setup       show what's on, and ask"
-    $"  setup on    turn on {itemsText}"
-    "  setup off   turn off what setup on added; rules you allowed yourself stay"
+    "  setup       what Dark allows, the starter set, and the other grants"
+    $"  setup on    grant the starter set: {itemsText}"
+    "  setup off   take back what setup on added; rules you allowed yourself stay"
     ""
-    "Until then, code can read input, print, and use the clock and random values."
-    "The first eval, run, serve or test at a terminal asks once." ]
+    "The first refusal at a terminal explains this, and offers the starter set"
+    "when it would allow what was refused." ]
   |> Stdlib.String.join("\n")

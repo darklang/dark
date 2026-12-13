@@ -436,6 +436,15 @@ let runNullary(
 /// The host supplies these exact requests; guest text cannot supply approval rules.
 let askPermission(request: (String * List<String>)): Int64 =
   let (name, rules) = request
+  // the run can't go on under a policy that changed while it asked, so a yes stops it
+  if Setup.explain(rules) then
+    Stdlib.printErrorLine("Granted. Run it again.")
+    0
+  else
+    askAccess(name, rules)
+
+
+let askAccess(name: String, rules: List<String>): Int64 =
   Stdlib.printErrorLine($"{name} needs access:")
   Stdlib.List.iter(rules, fun rule -> Stdlib.printErrorLine("  " + rule))
   let fileRules =
