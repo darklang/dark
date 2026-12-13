@@ -66,6 +66,10 @@ Given a module, or nothing for every package, it counts the module's fns and ran
 the rest back: each builtin in the way, by how many of the module's fns reach it. A fn counts
 against everything it reaches, so the counts overlap; `--json` gives the whole report.
 
+`scripts/compiler/compilability` counts the whole store by namespace. The `compilability`
+gate fails a change that adds to the Stdlib and LanguageTools fns that don't compile, which
+`scripts/compiler/compilability-baseline.json` lists; `perf/README.md` charts the counts per release.
+
 ## The command
 
 ```text

@@ -37,8 +37,9 @@ the same box in the same minute. Wall times are the weak ones; this desktop's ti
 Beside the gate, and in a store of their own, come counts the gate does not take (`extras` below):
 the binary's size, the first run on an empty HOME (CPU instructions, the store it leaves, how many
 package fns that store holds), a warm `run` of startup.dark, each suite workload's CPU instructions
-per iteration, importing workloads/import/module.dark, and a fixed program built with `dark compile`
-(its size and its CPU instructions). CPU instructions are user-space, counted by `perf stat`. These
+per iteration, importing workloads/import/module.dark, a fixed program built with `dark compile`
+(its size and its CPU instructions), and the share of package fns `dark compile --check` says
+compile, by namespace (scripts/compiler/compilability). CPU instructions are user-space, counted by `perf stat`. These
 run even when the gate cannot, so the binary's size goes back to the first release.
 `--extras-only` takes just these, which is how `track --fill` backfills a new one.
 """
@@ -245,7 +246,7 @@ def extras(exe, gz_bytes, workloads, scratch):
 
     n = dark("run", startup, expect="startup")
     if n is None:
-        return readings, ["install", "startup", "suiteInstructions", "import", "compiled"]
+        return readings, ["install", "startup", "suiteInstructions", "import", "compiled", "compilability"]
     put("install.instructions", n)
     stores = [os.path.join(d, f) for d, _, fs in os.walk(rundir) for f in fs if ".db" in f]
     if stores:  # the oldest releases keep theirs elsewhere
@@ -264,6 +265,19 @@ def extras(exe, gz_bytes, workloads, scratch):
         put("startup.instructions", statistics.median(warm))
     else:
         missing.append("startup")
+
+    # before the imports below, which add fns of their own
+    got = subprocess.run([os.path.join(ROOT, "scripts", "compiler", "compilability"), "--cli", fresh,
+                          "--home", home, "--json"], env=env, cwd=cwd, stdin=subprocess.DEVNULL,
+                         capture_output=True, text=True)
+    try:
+        by_ns = json.loads(got.stdout)
+        put("compile.fns", by_ns["all"]["fns"])
+        put("compile.compiles", by_ns["all"]["compiles"])
+        for ns, n in by_ns.items():
+            put(f"compile.share.{ns}", round(n["compiles"] / n["fns"] * 100, 1))
+    except (json.JSONDecodeError, KeyError):  # a release from before `--check --json` covered the store
+        missing.append("compilability")
 
     iters = json.load(open(os.path.join(ROOT, "scripts", "perf", "budget.json")))["suite"]["iters"]
     dark("permissions", "allow", "env", "read", "PERF_ITERS")  # older releases have no policy
@@ -291,6 +305,7 @@ def extras(exe, gz_bytes, workloads, scratch):
             put("compiled.instructions", n)
     if "compiled.instructions" not in readings:
         missing.append("compiled")
+
     return readings, missing
 
 

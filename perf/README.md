@@ -48,6 +48,12 @@ It runs on a Linux x64 host with `perf` installed, not in the dev container.
 | Importing a 640-line module, CPU instructions | 9.46B (v0.0.122) | 3.30B | -65% |
 | A small program from `dark compile`, executable size | 361 KB (v0.0.122) | 232 KB | -36% |
 | The same program, one run, CPU instructions | 139M (v0.0.122) | 139M | -0% |
+| Package fns that compile: every fn | 67.5% (v0.0.124) | 67.5% | - |
+| Package fns that compile: Stdlib | 90.7% (v0.0.124) | 90.7% | - |
+| Package fns that compile: LanguageTools | 69.1% (v0.0.124) | 69.1% | - |
+| Package fns that compile: Cli | 50.6% (v0.0.124) | 50.6% | - |
+| Package fns that compile: PrettyPrinter | 52.9% (v0.0.124) | 52.9% | - |
+| Package fns that compile: SCM | 25.9% (v0.0.124) | 25.9% | - |
 
 ## Size
 
