@@ -422,14 +422,6 @@ let byteArrayToDvalList (bytes : byte[]) : Dval =
     DvalList.init bytes.Length (fun i -> RuntimeTypes.Dval.duint8 bytes[i])
   )
 
-let dlistToByteArray (dvalList : List<Dval>) : byte[] =
-  dvalList
-  |> List.map (fun dval ->
-    match dval with
-    | DUInt8 b -> b
-    | _ -> (Exception.raiseInternal "Invalid type in byte list") [])
-  |> Array.ofList
-
 
 /// Comparing nested values makes recursive calls that can exhaust the stack.
 /// Stop with a catchable exception before that happens, so a deeply nested

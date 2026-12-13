@@ -297,8 +297,19 @@ let fns () : List<BuiltInFn> =
       description = "Collects a List<UInt8> into Bytes, copying every byte."
       fn =
         (function
-        | _, _, _, [| DList(_, Items(items)) |] ->
-          let bs = Dval.dlistToByteArray items
+        | _, _, _, [| DList(_, items) |] ->
+          // one pass straight into the array, no intermediate lists
+          let bs = System.GC.AllocateUninitializedArray<byte>(DvalList.length items)
+          let fill (i : int) (item : Dval) : int =
+            match item with
+            | DUInt8 b ->
+              bs[i] <- b
+              i + 1
+            | _ ->
+              Exception.raiseInternal
+                "bytesFromList: expected UInt8"
+                [ "item", item ]
+          DvalList.fold fill 0 items |> ignore<int>
           Bytes.newEphemeral bs
         | _ -> incorrectArgs ())
       previewable = Pure
