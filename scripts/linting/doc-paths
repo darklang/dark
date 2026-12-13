@@ -16,7 +16,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ALLOWED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "doc-paths.allowed")
 DOCS = ["docs/*.md", "AGENTS.md", "CONTRIBUTING.md"]
-TOPS = ["scripts", "backend", "packages", "docs", "config", "benchmarks", "later",
+TOPS = ["scripts", "backend", "packages", "docs", "config", "later",
         ".circleci", ".devcontainer", ".github", ".vscode"]
 
 TICK = re.compile(r"`([^`\n]+)`")

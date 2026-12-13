@@ -232,7 +232,6 @@ first build left behind). CI exports its own. By hand it is
     scripts/build/        # the build itself; `_` ones are called by other scripts
     scripts/perf/         # perf tools, and workloads/ for the scripts they run
     scripts/testing/      # gates (the one runner) + _gates-* (the gates), fixtures/, hand tools
-    benchmarks/           # the committed benchmark record, rendered to results.md
     scripts/              # everything else
     later/                # NOT the product; see below. Mirrors the repo paths it came from.
 

@@ -27,8 +27,7 @@ closest to it in `workloads/probes/` (or a new probe) and run
 which runs each row at 0 and at N iterations under `dark profile` and takes the difference, so
 parsing and warm-up cancel. Every reading carries the build that produced it, its mode (`debug`,
 `release-r2r`, `release-aot`) and its commit, because the same workload has three different right
-answers. `gate`, `suite` and `probe` print that pair for the binary they ran, and `suite --record`
-stores it.
+answers. `gate`, `suite` and `probe` print that pair for the binary they ran.
 
 Inside a script, `Darklang.LanguageTools.Perf.measure(runs, f)` times a thunk by the monotonic
 clock and reports the median run; `dark eval --stats` and `dark run --stats` print the same
@@ -155,7 +154,10 @@ Different contracts, which is why they are in different places:
   is labelled and must not be used as a performance measurement. Run by hand, a probe keeps
   its full repetitions. The switch is a constant rather than an environment variable because
   reading one needs `env read`, which the default instance policy prompts for. The gate
-  reports elapsed seconds per probe to help identify slow checks.
+  reports elapsed seconds per probe to help identify slow checks. A probe that needs a
+  permission names it in a `// allow: <rules>` line, which `probe` and the gate pass to `--allow`.
+  `probes/bytes-large.dark` is allocation per input MB for Bytes at 1, 10 and 100 MB (file read,
+  Base64 and hex encoding, stream drain, chunk and multipart joins).
 
 ## What is NOT here
 

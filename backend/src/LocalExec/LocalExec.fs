@@ -825,16 +825,6 @@ let main (args : string[]) : int =
         "sweeping orphan package_blobs rows"
         (HandleCommand.sweepBytes ())
 
-    | [ "bench" ] ->
-      handleCommand
-        "running allocation/timing benchmarks"
-        (LocalExec.Benchmarks.runAll ())
-
-    | [ "bench-render" ] ->
-      handleCommand
-        "rendering benchmarks/results.md from history.jsonl"
-        (LocalExec.Benchmarks.render ())
-
     | _ ->
       print "Invalid arguments"
       print "Available commands:"
@@ -847,8 +837,6 @@ let main (args : string[]) : int =
       print "  reachability"
       print "  raise-sites [--write <baseline>]"
       print "  bool-flag-sites [--write <baseline>]"
-      print "  bench"
-      print "  bench-render"
       NonBlockingConsole.wait ()
       1
   with e ->
