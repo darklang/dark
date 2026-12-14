@@ -376,7 +376,8 @@ The loop, then:
                                    that run (without <id>, the newest one)
 
 While recording, a failed run ends with `dark traces show <id>`: run that
-before guessing at the cause. At a terminal, a run still going after a second
+before guessing at the cause. It lists the calls down to where the run stopped,
+with what each was given, and shows the code of the last two. At a terminal, a run still going after a second
 says how to follow it. A served request answers with the id in its
 `x-darklang-trace-id` header. `dark traces follow <id>` prints a long run's
 calls as it makes them, and `traces show` works on a run that is still going.

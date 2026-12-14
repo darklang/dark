@@ -314,6 +314,89 @@ let shellWords(args: List<String>): String =
   |> Stdlib.String.join(" ")
 
 
+/// The package fns from <param frame> up to the entry, outermost first, with their frames.
+let callersOf(
+  byId: Dict<String, Tracing.Store.ViewFrame>,
+  nameOf: String -> Option<String>,
+  frame: Tracing.Store.ViewFrame,
+  acc: List<(String * Tracing.Store.ViewFrame)>)
+  : List<(String * Tracing.Store.ViewFrame)> =
+  let acc =
+    if frame.kind == "function" then
+      match nameOf(frame.callee) with
+      | Some(name) ->
+        // as a failed run names it: `Stdlib.Int64.Divide.divide`
+        let shown =
+          if Stdlib.String.startsWith(name, "Darklang.Stdlib.") then
+            Stdlib.String.dropFirst(name, 9)
+          else
+            name
+
+        Stdlib.List.prepend(acc, (shown, frame))
+      | None -> acc
+    else
+      acc
+
+  match Stdlib.Dict.get(byId, frame.parent) with
+  | Some(parent) -> callersOf(byId, nameOf, parent, acc)
+  | None -> acc
+
+
+/// `Me.Deep.perItem(total = 0, count = 0)`: a call on the failing path, with what it was given.
+let pathCall(branchId: Uuid, name: String, frame: Tracing.Store.ViewFrame): String =
+  let names =
+    match LanguageTools.PackageManager.Function.get(
+            LanguageTools.ProgramTypes.Hash.Hash(frame.callee)) with
+    | Some(fn) -> fn.parameters |> Stdlib.List.map(fun p -> p.name)
+    | None -> []
+
+  match Stdlib.List.zip(names, frame.args) with
+  | Ok(pairs) when pairs != [] ->
+    let args =
+      pairs
+      |> Stdlib.List.map(fun((n, dv)) ->
+        $"{n} = {PrettyPrinter.RuntimeTypes.dvalOneLine(branchId, 40, dv)}")
+      |> Stdlib.String.join(", ")
+
+    $"{name}({args})"
+  | _ -> name
+
+
+/// The package fns a failed <param trace> was inside when it stopped, outermost first: the
+/// replay's newest call, and its callers up to the entry. A call that had already answered is
+/// not on the path, so the walk starts at the newest one still going.
+let failingPath(state: AppState, trace: Tracing.Trace): List<(String * Tracing.Store.ViewFrame)> =
+  let (_, frames, frameValues, _) =
+    Tracing.Store.viewTraceTree(state.accountID, state.currentBranchId, trace.id, [])
+
+  let names = Tracing.Store.fnsWithHashes(trace.id)
+  let nameOf(hash: String): Option<String> =
+    names
+    |> Stdlib.List.findFirst(fun((_, h)) -> h == hash)
+    |> Stdlib.Option.map(fun((n, _)) -> n)
+
+  let answered(frame: Tracing.Store.ViewFrame): Bool =
+    match LanguageTools.PackageManager.Function.get(
+            LanguageTools.ProgramTypes.Hash.Hash(frame.callee)) with
+    | Some(fn) ->
+      // the replay keys values by the id as text, as the page does
+      let bodyId = Stdlib.display(LanguageTools.ProgramTypes.Expr.toID(fn.body))
+      Stdlib.List.any(frameValues, fun((f, e, _)) -> f == frame.id && Stdlib.display(e) == bodyId)
+    | None -> false
+
+  let byId =
+    frames
+    |> Stdlib.List.map(fun f -> (f.id, f))
+    |> Stdlib.Dict.fromEntries
+
+  frames
+  |> Stdlib.List.filter(fun f -> f.kind == "function" && Stdlib.Bool.not(answered(f)))
+  |> Stdlib.List.sortBy(fun f -> 0 - f.ord)
+  |> Stdlib.List.head
+  |> Stdlib.Option.map(fun f -> callersOf(byId, nameOf, f, []))
+  |> Stdlib.Option.withDefault([])
+
+
 /// `traces show <trace>`: the same question from the other end.
 ///
 /// You do not always have a function name in your hand. You have a trace -- it is what `dark traces`
@@ -353,9 +436,44 @@ let showFromTrace(
     let show(state: AppState, fn: String): AppState =
       showCode(state, fn, Some(arg), iteration, wantsJson, wantsFull)
 
-    match root with
-    | Some(fn) -> show(state, fn)
-    | None ->
+    let failed =
+      match Tracing.Store.get(id) with
+      | Some(trace) ->
+        match trace.status with
+        | Failed -> Some(trace)
+        | _ -> None
+      | None -> None
+
+    match root, failed with
+    // A run that failed below its entry: the path down to where it stopped, then the last two
+    // pages of it, the caller and the fn that failed, rather than the entry it went through.
+    | Some(fn), Some(trace) when iteration == None && Stdlib.Bool.not(wantsJson) ->
+      let path = failingPath(state, trace)
+      // the pages are of your own code: a Stdlib fn on the path is named, not shown
+      let own =
+        path
+        |> Stdlib.List.map(fun((name, _)) -> name)
+        |> Stdlib.List.filter(fun name ->
+          Stdlib.Bool.not(Stdlib.String.startsWith(name, "Stdlib.")))
+        |> Stdlib.List.reverse
+
+      match own with
+      | [innermost, caller, ...] ->
+        path
+        |> Stdlib.List.reverse
+        |> Stdlib.List.indexedMap(fun(i, pair) ->
+          let (name, frame) = pair
+          let call = pathCall(state.currentBranchId, name, frame)
+          if i == 0 then $"failed in {call}" else $"  called from {call}")
+        |> Stdlib.List.iter(fun line -> Stdlib.printLine(Stdlib.Cli.UI.Colors.dimText(line)))
+
+        Stdlib.printLine("")
+        let state = show(state, caller)
+        Stdlib.printLine("")
+        show(state, innermost)
+      | _ -> show(state, fn)
+    | Some(fn), _ -> show(state, fn)
+    | None, _ ->
       match Tracing.Store.fnsOf(id) with
       | [only] -> show(state, only)
       | [] ->
