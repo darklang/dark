@@ -556,6 +556,32 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       deprecated = NotDeprecated }
 
 
+    { name = fn "pmValueCost" 0
+      typeParams = []
+      parameters =
+        [ Param.make
+            "valueHash"
+            (TCustomType(NR.ok (PT2DT.Hash.typeName ()), []))
+            "Hash of the package value" ]
+      returnType = TypeReference.option (TTuple(TInt64, TInt64, []))
+      description =
+        "What the kept result of a package value cost: the interpreter steps its evaluation "
+        + "took, and the bytes it takes written out as a literal. None when it has no result yet."
+      fn =
+        (function
+        | _, _, _, [| hashDval |] ->
+          let (PT.Hash hash) = PT2DT.Hash.fromDT hashDval
+          let kt = KTTuple(VT.int64, VT.int64, [])
+          match RTPM.Value.cost (Hash hash) with
+          | Some(steps, size) ->
+            DTuple(DInt64 steps, DInt64 size, []) |> Dval.optionSome kt
+          | None -> Dval.optionNone kt
+        | _ -> incorrectArgs ())
+      previewable = Impure
+      callEffects = set [ Effect.PackageRead ]
+      deprecated = NotDeprecated }
+
+
     // The same fn with its body left out, before it becomes a Dark value: for a caller that reads
     // only the signature, which is how the at-rest checker loads a declaration's dependencies.
     { name = fn "pmGetFnSignature" 0

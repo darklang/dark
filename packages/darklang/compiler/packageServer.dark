@@ -43,6 +43,92 @@ let json(body: Option<Result<String, Stdlib.Json.SerializeError.SerializeError>>
   | None -> Stdlib.Http.notFound()
 
 
+/// A call of <param name>, spelled <param originalName>.
+let call(
+  name: LanguageTools.ProgramTypes.FQFnName.FQFnName,
+  location: Option<LanguageTools.ProgramTypes.PackageLocation>,
+  originalName: List<String>,
+  args: List<LanguageTools.ProgramTypes.Expr>)
+  : LanguageTools.ProgramTypes.Expr =
+  let fnName =
+    LanguageTools.ProgramTypes.NameResolution
+      { originalName = originalName
+        resolved =
+          Ok(LanguageTools.ProgramTypes.ResolvedName { name = name, location = location }) }
+
+  LanguageTools.ProgramTypes.Expr.EApply(
+    0,
+    LanguageTools.ProgramTypes.Expr.EFnName(0, fnName, [], []),
+    [],
+    args)
+
+
+/// Bytes as compiled code can build them: `Builtin.unwrap(Stdlib.Base64.decode("<base64>"))`.
+let bytesLiteral(bytes: Bytes): Result<LanguageTools.ProgramTypes.Expr, String> =
+  let decode =
+    LanguageTools.ProgramTypes.PackageLocation
+      { owner = "Darklang", modules = [ "Stdlib", "Base64" ], name = "decode" }
+
+  match LanguageTools.PackageManager.Function.find(branchId, decode) with
+  | None -> Error("Stdlib.Base64.decode is missing")
+  | Some(hash) ->
+    let text =
+      LanguageTools.ProgramTypes.Expr.EString(
+        0,
+        [ LanguageTools.ProgramTypes.StringSegment.StringText(Stdlib.Base64.encode(bytes)) ])
+
+    let decoded =
+      call(
+        LanguageTools.ProgramTypes.FQFnName.FQFnName.Package(hash),
+        Some(decode),
+        [ "Stdlib", "Base64", "decode" ],
+        [ text ])
+
+    Ok(
+      call(
+        LanguageTools.ProgramTypes.FQFnName.FQFnName.Builtin(
+          LanguageTools.ProgramTypes.FQFnName.Builtin { name = "unwrap", version = 0 }),
+        None,
+        [ "Builtin", "unwrap" ],
+        [ decoded ]))
+
+
+/// Whether a value whose evaluation took <param steps> interpreter steps, and whose result is
+/// <param size> bytes written out, goes into a compiled program as that literal: always when it
+/// is small, and a bigger one only when it took at least a million steps per MB to build. A big
+/// value that is cheap to build, such as `Stdlib.List.range(0, 1000000)`, is built at run time.
+let bakes(steps: Int64, size: Int64): Bool =
+  size <= 65536 || steps >= size * 1000000 / 1048576
+
+
+/// <param value> with its result in place of its body, when it <fn bakes>, so a compiled program
+/// holds the value rather than computing it again. A result with no literal form (a DateTime)
+/// keeps the body, and one that fails to evaluate fails where the program reads it.
+let compiledValue(
+  value: LanguageTools.ProgramTypes.PackageValue.PackageValue)
+  : LanguageTools.ProgramTypes.PackageValue.PackageValue =
+  let cost =
+    match LanguageTools.PackageManager.Value.cost(value.hash) with
+    | Some(cost) -> Some(cost)
+    | None ->
+      LanguageTools.PackageManager.Value.evaluate(value.hash)
+      |> Stdlib.Option.andThen(fun _ -> LanguageTools.PackageManager.Value.cost(value.hash))
+
+  match cost with
+  | Some((steps, size)) when bakes(steps, size) ->
+    match LanguageTools.PackageManager.Value.evaluate(value.hash) with
+    | Some(result) ->
+      match LanguageTools.RuntimeTypesToProgramTypes.dvalToExprWith(
+              branchId,
+              (fun () -> 0),
+              bytesLiteral,
+              LanguageTools.RuntimeTypes.reflect(result)) with
+      | Ok(body) -> { value with body = body }
+      | Error(_) -> value
+    | None -> value
+  | _ -> value
+
+
 let browse(modules: List<String>): Response =
   let query =
     LanguageTools.ProgramTypes.Search.SearchQuery
@@ -52,7 +138,13 @@ let browse(modules: List<String>): Response =
         entityTypes = []
         exactMatch = false }
 
-  let results = LanguageTools.PackageManager.Search.search(branchId, query)
+  let found = LanguageTools.PackageManager.Search.search(branchId, query)
+  let results =
+    { found with
+        values =
+          Stdlib.List.map(found.values, fun item ->
+            { item with entity = compiledValue(item.entity) }) }
+
   json(Some(Stdlib.Json.checkedSerialize<LanguageTools.ProgramTypes.Search.SearchResults>(results)))
 
 
@@ -80,7 +172,8 @@ let entity(
   | Value ->
     LanguageTools.PackageManager.Value.get(hash)
     |> Stdlib.Option.map(fun item ->
-      Stdlib.Json.checkedSerialize<LanguageTools.ProgramTypes.PackageValue.PackageValue>(item))
+      Stdlib.Json.checkedSerialize<LanguageTools.ProgramTypes.PackageValue.PackageValue>(
+        compiledValue(item)))
   | Trait ->
     LanguageTools.PackageManager.Trait.get(hash)
     |> Stdlib.Option.map(fun item ->
@@ -147,6 +240,7 @@ let withLocation(kind: String, req: Request): Response =
       |> json
     | "value" ->
       LanguageTools.PackageManager.Value.getWithLocation(branchId, hash)
+      |> Stdlib.Option.map(fun item -> { item with entity = compiledValue(item.entity) })
       |> Stdlib.Option.map(fun item ->
         Stdlib.Json.checkedSerialize<
           LanguageTools.ProgramTypes.LocatedItem<

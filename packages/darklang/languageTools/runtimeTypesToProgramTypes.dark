@@ -62,69 +62,81 @@ let typeNameToPT(
               { name = ProgramTypes.FQTypeName.FQTypeName.Package(ptHash), location = location }) }
 
 
-let dvalToExpr(branchId: Uuid, dval: RuntimeTypes.Dval): Result<ProgramTypes.Expr, String> =
+/// <fn dvalToExpr>, with each expression's id from <param newId>, and a Bytes value written by
+/// <param bytes>.
+let dvalToExprWith(
+  branchId: Uuid,
+  newId: Unit -> ID,
+  bytes: Bytes -> Result<ProgramTypes.Expr, String>,
+  dval: RuntimeTypes.Dval)
+  : Result<ProgramTypes.Expr, String> =
   match dval with
-  | DUnit -> Ok(ProgramTypes.Expr.EUnit(gid()))
-  | DBool(b) -> Ok(ProgramTypes.Expr.EBool(gid(), b))
-  | DBigInt(i) -> Ok(ProgramTypes.Expr.EBigInt(gid(), i))
-  | DInt8(i) -> Ok(ProgramTypes.Expr.EInt8(gid(), i))
-  | DUInt8(i) -> Ok(ProgramTypes.Expr.EUInt8(gid(), i))
-  | DInt16(i) -> Ok(ProgramTypes.Expr.EInt16(gid(), i))
-  | DUInt16(i) -> Ok(ProgramTypes.Expr.EUInt16(gid(), i))
-  | DInt32(i) -> Ok(ProgramTypes.Expr.EInt32(gid(), i))
-  | DUInt32(i) -> Ok(ProgramTypes.Expr.EUInt32(gid(), i))
-  | DInt64(i) -> Ok(ProgramTypes.Expr.EInt64(gid(), i))
-  | DUInt64(i) -> Ok(ProgramTypes.Expr.EUInt64(gid(), i))
-  | DInt128(i) -> Ok(ProgramTypes.Expr.EInt128(gid(), i))
-  | DUInt128(i) -> Ok(ProgramTypes.Expr.EUInt128(gid(), i))
+  | DUnit -> Ok(ProgramTypes.Expr.EUnit(newId()))
+  | DBool(b) -> Ok(ProgramTypes.Expr.EBool(newId(), b))
+  | DBigInt(i) -> Ok(ProgramTypes.Expr.EBigInt(newId(), i))
+  | DInt8(i) -> Ok(ProgramTypes.Expr.EInt8(newId(), i))
+  | DUInt8(i) -> Ok(ProgramTypes.Expr.EUInt8(newId(), i))
+  | DInt16(i) -> Ok(ProgramTypes.Expr.EInt16(newId(), i))
+  | DUInt16(i) -> Ok(ProgramTypes.Expr.EUInt16(newId(), i))
+  | DInt32(i) -> Ok(ProgramTypes.Expr.EInt32(newId(), i))
+  | DUInt32(i) -> Ok(ProgramTypes.Expr.EUInt32(newId(), i))
+  | DInt64(i) -> Ok(ProgramTypes.Expr.EInt64(newId(), i))
+  | DUInt64(i) -> Ok(ProgramTypes.Expr.EUInt64(newId(), i))
+  | DInt128(i) -> Ok(ProgramTypes.Expr.EInt128(newId(), i))
+  | DUInt128(i) -> Ok(ProgramTypes.Expr.EUInt128(newId(), i))
   | DFloat64(f) ->
     match floatParts(f) with
     | Some(parts) ->
       let (whole, frac) = parts
       let sign = if f < 0.0 then Sign.Negative else Sign.Positive
-      Ok(ProgramTypes.Expr.EFloat64(gid(), sign, whole, frac))
+      Ok(ProgramTypes.Expr.EFloat64(newId(), sign, whole, frac))
     | None -> Error("this float has no literal form (NaN, an infinity, or exponent notation)")
   | DFloat32(f) ->
     match floatParts(f) with
     | Some(parts) ->
       let (whole, frac) = parts
       let sign = if f < 0.0 then Sign.Negative else Sign.Positive
-      Ok(ProgramTypes.Expr.EFloat32(gid(), sign, whole, frac))
+      Ok(ProgramTypes.Expr.EFloat32(newId(), sign, whole, frac))
     | None -> Error("this float has no literal form (NaN, an infinity, or exponent notation)")
-  | DDecimal(d) -> Ok(ProgramTypes.Expr.EDecimal(gid(), d))
-  | DChar(c) -> Ok(ProgramTypes.Expr.EChar(gid(), Stdlib.display(c)))
-  | DString(s) -> Ok(ProgramTypes.Expr.EString(gid(), [ ProgramTypes.StringSegment.StringText(s) ]))
+  | DDecimal(d) -> Ok(ProgramTypes.Expr.EDecimal(newId(), d))
+  | DChar(c) -> Ok(ProgramTypes.Expr.EChar(newId(), Stdlib.display(c)))
+  | DString(s) ->
+    Ok(ProgramTypes.Expr.EString(newId(), [ ProgramTypes.StringSegment.StringText(s) ]))
   | DList(_valueType, items) ->
     match items
-          |> Stdlib.List.map(fun d -> dvalToExpr(branchId, d))
+          |> Stdlib.List.map(fun d -> dvalToExprWith(branchId, newId, bytes, d))
           |> Stdlib.Result.collect with
-    | Ok(exprs) -> Ok(ProgramTypes.Expr.EList(gid(), exprs))
+    | Ok(exprs) -> Ok(ProgramTypes.Expr.EList(newId(), exprs))
     | Error(e) -> Error(e)
   | DTuple(first, second, rest) ->
-    match dvalToExpr(branchId, first) with
+    match dvalToExprWith(branchId, newId, bytes, first) with
     | Error(e) -> Error(e)
     | Ok(ef) ->
-      match dvalToExpr(branchId, second) with
+      match dvalToExprWith(branchId, newId, bytes, second) with
       | Error(e) -> Error(e)
       | Ok(es) ->
         match rest
-              |> Stdlib.List.map(fun d -> dvalToExpr(branchId, d))
+              |> Stdlib.List.map(fun d -> dvalToExprWith(branchId, newId, bytes, d))
               |> Stdlib.Result.collect with
         | Error(e) -> Error(e)
-        | Ok(erest) -> Ok(ProgramTypes.Expr.ETuple(gid(), ef, es, erest))
+        | Ok(erest) -> Ok(ProgramTypes.Expr.ETuple(newId(), ef, es, erest))
   | DDict(_keyType, _valueType, entries) ->
     let converted =
       entries
       |> Stdlib.Dict.toEntries
       |> Stdlib.List.map(fun pair ->
         let (k, v) = pair
-        match dvalToExpr(branchId, k), dvalToExpr(branchId, v) with
+        match dvalToExprWith(branchId, newId, bytes, k), dvalToExprWith(
+                branchId,
+                newId,
+                bytes,
+                v) with
         | Ok(ek), Ok(ev) -> Ok((ek, ev))
         | Error(err), _ -> Error(err)
         | _, Error(err) -> Error(err))
 
     match Stdlib.Result.collect(converted) with
-    | Ok(kvs) -> Ok(ProgramTypes.Expr.EDict(gid(), kvs))
+    | Ok(kvs) -> Ok(ProgramTypes.Expr.EDict(newId(), kvs))
     | Error(e) -> Error(e)
   | DRecord(sourceTypeName, _runtimeTypeName, _typeArgs, fields) ->
     let converted =
@@ -132,25 +144,38 @@ let dvalToExpr(branchId: Uuid, dval: RuntimeTypes.Dval): Result<ProgramTypes.Exp
       |> Stdlib.Dict.toEntries
       |> Stdlib.List.map(fun pair ->
         let (k, v) = pair
-        match dvalToExpr(branchId, v) with
+        match dvalToExprWith(branchId, newId, bytes, v) with
         | Ok(e) -> Ok((k, e))
         | Error(err) -> Error(err))
 
     match Stdlib.Result.collect(converted) with
     | Ok(kvs) ->
-      Ok(ProgramTypes.Expr.ERecord(gid(), typeNameToPT(branchId, sourceTypeName), [], kvs))
+      Ok(ProgramTypes.Expr.ERecord(newId(), typeNameToPT(branchId, sourceTypeName), [], kvs))
     | Error(e) -> Error(e)
   | DEnum(sourceTypeName, _runtimeTypeName, _typeArgs, caseName, fields) ->
     match fields
-          |> Stdlib.List.map(fun d -> dvalToExpr(branchId, d))
+          |> Stdlib.List.map(fun d -> dvalToExprWith(branchId, newId, bytes, d))
           |> Stdlib.Result.collect with
     | Ok(exprs) ->
       Ok(
-        ProgramTypes.Expr.EEnum(gid(), typeNameToPT(branchId, sourceTypeName), [], caseName, exprs))
+        ProgramTypes.Expr.EEnum(
+          newId(),
+          typeNameToPT(branchId, sourceTypeName),
+          [],
+          caseName,
+          exprs))
     | Error(e) -> Error(e)
   // Values with no literal syntax — fail, with a reason the caller can surface.
   | DDateTime(_) -> Error("DateTime has no literal expression (build one with Stdlib.DateTime)")
   | DUuid(_) -> Error("Uuid has no literal expression (parse one with Stdlib.Uuid.parse)")
   | DApplicable(_) -> Error("a function value has no source expression")
-  | DBytes(_) -> Error("bytes have no literal expression")
+  | DBytes(b) -> bytes(b)
   | DStreamStub(_) -> Error("a stream has no literal expression")
+
+
+let dvalToExpr(branchId: Uuid, dval: RuntimeTypes.Dval): Result<ProgramTypes.Expr, String> =
+  dvalToExprWith(
+    branchId,
+    (fun () -> gid()),
+    (fun _ -> Error("bytes have no literal expression")),
+    dval)

@@ -246,6 +246,12 @@ module Value =
     Builtin.pmEvaluateValue(hash)
 
 
+  /// What the kept result at <param hash> cost: the interpreter steps evaluating it took, and the
+  /// bytes it takes written out as a literal. `None` when it has no result yet.
+  let cost(hash: ProgramTypes.FQValueName.Package): Option<(Int64 * Int64)> =
+    Builtin.pmValueCost(hash)
+
+
   /// A value found by <fn findByType>, with the dotted name it is bound to.
   type Found<'a> =
     { path: String
