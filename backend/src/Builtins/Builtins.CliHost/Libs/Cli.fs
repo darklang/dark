@@ -966,10 +966,11 @@ type private Reachable =
 
 /// Whether a number type the checker could give a bare number, other than Int64 and Float64,
 /// appears anywhere the script's code could get a type from: a suffixed number, an annotation,
-/// its own signatures and types, the signatures of the fns it calls, and every type those name.
+/// its own signatures and types, the signatures of the fns and trait methods it calls, and every
+/// type those name.
 /// Without one, each bare number is an Int64 or a Float64 whatever its slot, and the check that
 /// would say so is most of a short script's run. Anything it can't look into counts as one.
-let private meetsOtherNumbers
+let meetsOtherNumbers
   (state : RT.ExecutionState)
   (script : Utils.CliScript.PTCliScriptModule)
   : bool =
@@ -1004,6 +1005,15 @@ let private meetsOtherNumbers
     | Ok { name = PT.FQFnName.Package h } ->
       pm.getFn h
       |> Option.map (fun fn -> ofSignature fn @ List.map Declared typeArgs)
+    // `$"{n}"` calls `Display.display`, so most scripts reach one of these
+    | Ok { name = PT.FQFnName.TraitMethod m } ->
+      pm.getTrait m.trait_
+      |> Option.bind (fun t ->
+        t.methods |> NEList.toList |> List.tryFind (fun x -> x.name = m.method_))
+      |> Option.map (fun method_ ->
+        Declared method_.returnType
+        :: (method_.parameters |> NEList.toList |> List.map (fun p -> Declared p.typ))
+        @ List.map Declared typeArgs)
     | _ -> None
   let ofExpr (expr : PT.Expr) : Option<List<Reachable>> =
     let inner = PTAst.subExprs expr |> List.map Code

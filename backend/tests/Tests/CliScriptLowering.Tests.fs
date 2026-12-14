@@ -430,6 +430,28 @@ let private testCallToALaterNestedFnIsNamed =
     Expect.isOk parsed "a nested function may call the ones above it"
   }
 
+/// `dark run` checks a script's types before running it only when one of its bare numbers could
+/// be something other than an Int64 or a Float64.
+let private testWhichScriptsMeetOtherNumbers =
+  let meets code =
+    Cli.meetsOtherNumbers (executionStateFor pmPT false) (parse code)
+  testList
+    "which scripts can meet a number type other than Int64"
+    [ test "plain scripts can't" {
+        Expect.isFalse
+          (meets "let n = 3\nStdlib.printLine($\"n = {n}\")")
+          "a number in an interpolation"
+        Expect.isFalse
+          (meets "Stdlib.printLine(Stdlib.display(Stdlib.List.length([ 1, 2 ]) + 1))")
+          "numbers passed to Int64 and generic fns"
+      }
+      test "a callee's or a suffix's UInt8 can" {
+        Expect.isTrue
+          (meets "let f(): Float64 = Stdlib.UInt8.toFloat64(300)\nf()")
+          "a callee's UInt8 parameter"
+        Expect.isTrue (meets "let n = 3\n$\"{n + 1u8}\"") "a suffixed number"
+      } ]
+
 let tests =
   testList
     "CliScriptLowering"
@@ -444,4 +466,5 @@ let tests =
       testDeclarationsAreNameableAfterLowering
       testRegistryDoesNotDisplaceStoredNames
       testMiddleStatementErrorStopsTheScript
-      testTopLevelSequencing ]
+      testTopLevelSequencing
+      testWhichScriptsMeetOtherNumbers ]
