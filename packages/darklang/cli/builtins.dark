@@ -38,6 +38,7 @@ val knownGroups =
     ("base16", "Base16")
     ("base64", "Base64")
     ("uuid", "UUID")
+    ("secret", "Secrets")
     ("date", "DateTime")
     ("math", "Math")
     ("bitwise", "Bitwise")

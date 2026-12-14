@@ -79,7 +79,8 @@ let private hostModules =
       "LibExecution", "LibExecution.HostProcess"
       "LibExecution", "LibExecution.HostRegistry"
       "LibExecution", "LibExecution.HostDescriptors"
-      "LibExecution", "LibExecution.HostSecurity" ]
+      "LibExecution", "LibExecution.HostSecurity"
+      "LibExecution", "LibExecution.HostSecrets" ]
 
 /// Known holdouts, one entry per (assembly, top-level type), shrinking as
 /// families migrate through the checked boundary. Every entry is a type whose

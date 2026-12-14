@@ -466,6 +466,7 @@ let knownGood(
     ("traces", [ "inspect", run ])
     ("conflicts", [ "list" ])
     ("backups", [ "list" ])
+    ("secrets", [ "list" ])
     ("alias", [ "ls" ])
     ("permissions", [ "show", fnName ])
     ("effects", [ fnName ])

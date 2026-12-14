@@ -271,6 +271,9 @@ module TrustedCommands =
     /// `dark backups`
     | StoreBackups
 
+    /// `dark secrets`
+    | Secrets
+
     /// `dark config set` of a setting that opens the network guard or decides what traces record
     | PersonOnlySetting(key: String)
 
