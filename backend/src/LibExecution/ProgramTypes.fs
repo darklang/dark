@@ -1229,6 +1229,17 @@ module ModulePath =
   let ofItem (l : ItemLocation) : ModulePath = { owner = l.owner; modules = l.modules }
 
 
+module ItemLocation =
+  /// The item a path would name: its last segment, in the module before it. None for a bare owner.
+  let ofNamePath (path : NamePath) : Option<ItemLocation> =
+    match List.rev path with
+    | name :: rest ->
+      match List.rev rest with
+      | owner :: modules -> Some { owner = owner; modules = modules; name = name }
+      | [] -> None
+    | [] -> None
+
+
 module PackageLocation =
   let ofItem (kind : ItemKind) (l : ItemLocation) : PackageLocation =
     match kind with

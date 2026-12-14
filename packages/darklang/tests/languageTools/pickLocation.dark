@@ -277,17 +277,40 @@ test askedForNameBeatsScoring =
       |> Stdlib.Test.equal(Some(loc("Darklang", [ "Stdlib" ], "first"))) ])
 
 
-test parsePackageLocationNamesAnItem =
-  LanguageTools.ProgramTypes.parsePackageLocation("Darklang.Stdlib.List.map")
-  |> Stdlib.Test.equal(Some(loc("Darklang", [ "Stdlib", "List" ], "map")))
+let resolve(path: List<String>): List<LanguageTools.ProgramTypes.PackageLocation> =
+  LanguageTools.PackageManager.resolve(SCM.Branch.mainBranchId, path)
 
 
-test parsePackageLocationOwnerAndName =
-  LanguageTools.ProgramTypes.parsePackageLocation("Darklang.x")
-  |> Stdlib.Test.equal(Some(loc("Darklang", [], "x")))
+let moduleAt(owner: String, modules: List<String>): LanguageTools.ProgramTypes.PackageLocation =
+  LanguageTools.ProgramTypes.PackageLocation.Module(
+    LanguageTools.ProgramTypes.ModulePath { owner = owner, modules = modules })
 
 
-// a bare owner is a module path, not an item
-test parsePackageLocationBareOwner =
-  LanguageTools.ProgramTypes.parsePackageLocation("Darklang")
-  |> Stdlib.Test.equal(None)
+test resolveBareOwner =
+  resolve([ "Darklang" ]) |> Stdlib.Test.equal([ moduleAt("Darklang", []) ])
+
+
+test resolveModule =
+  resolve([ "Darklang", "Stdlib", "List" ])
+  |> Stdlib.Test.equal([ moduleAt("Darklang", [ "Stdlib", "List" ]) ])
+
+
+test resolveItem =
+  resolve([ "Darklang", "Stdlib", "List", "map" ])
+  |> Stdlib.Test.equal(
+    [ LanguageTools.ProgramTypes.PackageLocation.Fn(loc("Darklang", [ "Stdlib", "List" ], "map")) ])
+
+
+// an impl's methods live in a module of the same name
+test resolveModuleAndItem =
+  resolve([ "Darklang", "Stdlib", "Int64", "Add" ])
+  |> Stdlib.Test.equal(
+    [ moduleAt("Darklang", [ "Stdlib", "Int64", "Add" ])
+      LanguageTools.ProgramTypes.PackageLocation.TraitImpl(
+        loc("Darklang", [ "Stdlib", "Int64" ], "Add")) ])
+
+
+test resolveNothing =
+  Stdlib.Test.all(
+    [ resolve([ "Darklang", "NoSuchModule" ]) |> Stdlib.Test.equal([])
+      resolve([]) |> Stdlib.Test.equal([]) ])

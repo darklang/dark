@@ -98,6 +98,15 @@ let bindingsNamed(
   Builtin.pmBindingsNamed(branchId, names)
 
 
+/// Everything <param path> names on <param branchId>: the module it is, and the item bound there.
+/// A path can be both: `Darklang.Stdlib.Int64.Add` is a module and an impl.
+let resolve(
+  branchId: Uuid,
+  path: ProgramTypes.NamePath)
+  : List<ProgramTypes.PackageLocation> =
+  Builtin.pmResolve(branchId, path)
+
+
 /// The stored item of <param kind> at <param hash>. The per-kind `Type.get`, `Value.get`, ...
 /// are this with the kind and the item's type filled in.
 let getItem(kind: ProgramTypes.ItemKind, hash: ProgramTypes.Hash): Option<'a> =

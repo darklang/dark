@@ -26,13 +26,13 @@ let private readLocation (read : RowReader) : PT.ItemLocation =
     modules = ItemLocation.modulesOfColumn modulesStr
     name = read.string "name" }
 
-let private findItem
+/// What <param location> holds as <param branch> sees it: (hash, item type). A name holds one
+/// binding, whatever its kind.
+let private bindingAt
   (branch : PT.BranchId)
-  (itemType : string)
   (location : PT.ItemLocation)
-  : Option<Hash> =
-  // The name's binding, whatever kind it holds: a branch that rebound a fn's name to a value
-  // has no fn there, whatever main says. The few live rows at the name, ranked by the view.
+  : Option<string * string> =
+  // The few live rows at the name, ranked by the view.
   let rows =
     Sql.query
       "SELECT branch_id, draft, item_hash, item_type FROM locations
@@ -46,8 +46,57 @@ let private findItem
        read.int64 "draft" <> 0L,
        (read.string "item_hash", read.string "item_type")))
   match Layers.pick (Layers.chainOf branch) rows with
-  | Some(h, t) when h <> "" && t = itemType -> Some(Hash h)
+  | Some(h, t) when h <> "" -> Some(h, t)
   | _ -> None
+
+let private findItem
+  (branch : PT.BranchId)
+  (itemType : string)
+  (location : PT.ItemLocation)
+  : Option<Hash> =
+  // A branch that rebound a fn's name to a value has no fn there, whatever main says.
+  match bindingAt branch location with
+  | Some(h, t) when t = itemType -> Some(Hash h)
+  | _ -> None
+
+/// Whether <param m> holds anything <param branch> sees, bound: an item in it or in a module
+/// below it.
+let moduleExists (branch : PT.BranchId) (m : PT.ModulePath) : bool =
+  let modules = String.concat "." m.modules
+  let (inModule, modulesParams) =
+    if modules = "" then
+      ("", [])
+    else
+      // `X.` up to `X/` is every path starting `X.`, since `/` follows `.`.
+      (" AND (t.modules = @modules OR (t.modules >= @lo AND t.modules < @hi))",
+       [ "modules", Sql.string modules
+         "lo", Sql.string (modules + ".")
+         "hi", Sql.string (modules + "/") ])
+  let found =
+    Layers.existsVisible
+      Layers.locations
+      ("t.owner = @owner AND t.item_hash <> ''" + inModule)
+  Sql.query (overVisible $"SELECT 1 WHERE {found}")
+  |> Sql.parameters (
+    [ "owner", Sql.string m.owner ] @ modulesParams @ Layers.sqlParams branch true
+  )
+  |> Sql.executeExists
+
+/// Everything <param path> names on <param branch>: the module it is, and the item bound there.
+/// A path can be both, like `Stdlib.Int64.Add`, a module and an impl.
+let resolve (branch : PT.BranchId) (path : PT.NamePath) : List<PT.PackageLocation> =
+  let modules =
+    match PT.ModulePath.ofNamePath path with
+    | Some m when moduleExists branch m -> [ PT.PackageLocation.Module m ]
+    | _ -> []
+  let items =
+    match PT.ItemLocation.ofNamePath path with
+    | Some location ->
+      match bindingAt branch location with
+      | Some(_, t) -> [ PT.PackageLocation.ofItem (PT.ItemKind.fromString t) location ]
+      | None -> []
+    | None -> []
+  modules @ items
 
 /// Every binding <param branch> sees whose name is one of <param names>, with the kind it holds:
 /// `findItem` for many names in one query, for a caller that would otherwise ask name by name.

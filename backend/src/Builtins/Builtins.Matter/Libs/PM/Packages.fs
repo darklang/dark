@@ -351,6 +351,31 @@ let private bindingsNamedFn () : BuiltInFn =
     deprecated = NotDeprecated }
 
 
+/// `pmResolve`: everything a dotted path names on <param branchId>, as `LibDB.ProgramTypes.resolve`.
+let private resolveFn () : BuiltInFn =
+  { name = fn "pmResolve" 0
+    typeParams = []
+    parameters = [ branchParam; Param.make "path" (TList TString) "" ]
+    returnType = TList(TCustomType(NR.ok (PT2DT.PackageLocation.typeName ()), []))
+    description =
+      "Everything <param path> names: the module it is, and the item bound there. A path can be both."
+    fn =
+      (function
+      | _, _, _, [| DUuid branchId; DList(_, Items path) |] ->
+        let path =
+          path
+          |> List.map (function
+            | DString s -> s
+            | _ -> incorrectArgs ())
+        PMPT.resolve (branchOfParam branchId) path
+        |> List.map PT2DT.PackageLocation.toDT
+        |> Dval.list (PT2DT.PackageLocation.knownType ())
+      | _ -> incorrectArgs ())
+    previewable = Impure
+    callEffects = set [ Effect.PackageRead ]
+    deprecated = NotDeprecated }
+
+
 /// An item read by hash, as the Dark-side type <param typeName> names.
 let private foundItem
   (typeName : FQTypeName.FQTypeName)
@@ -408,6 +433,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
   [ // location -> hash, hash -> every location, and hash -> item, for any item kind
     findFn ()
     bindingsNamedFn ()
+    resolveFn ()
     locationsFn pm
     getFn pm
 
