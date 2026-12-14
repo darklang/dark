@@ -191,7 +191,7 @@ let toInt32(a: UInt32): Option<Int32> =
 
 /// Converts a <type UInt32> to an <type Int64>.
 let toInt64(a: UInt32): Int64 =
-  Int64.fromUInt32(a)
+  Builtin.int64FromUInt32(a)
 
 
 /// Converts a <type UInt32> to a <type UInt64>.

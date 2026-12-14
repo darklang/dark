@@ -191,7 +191,7 @@ let toUInt32(a: UInt16): UInt32 =
 
 /// Converts a <type UInt16> to an <type Int64>.
 let toInt64(a: UInt16): Int64 =
-  Int64.fromUInt16(a)
+  Builtin.int64FromUInt16(a)
 
 
 /// Converts a <type UInt16> to a <type UInt64>.

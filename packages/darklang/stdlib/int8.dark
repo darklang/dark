@@ -196,7 +196,7 @@ let toUInt32(a: Int8): Option<UInt32> =
 
 /// Converts an <type Int8> to an <type Int64>.
 let toInt64(a: Int8): Int64 =
-  Int64.fromInt8(a)
+  Builtin.int64FromInt8(a)
 
 
 /// Converts an <type Int8> to a <type UInt64>. Returns {{None}} if it doesn't fit.
