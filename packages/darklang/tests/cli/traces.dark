@@ -1195,6 +1195,21 @@ test anUnrecordedRunSaysNothingAboutTraces = Instance.withInstance(fun i ->
   Instance.doesNotSay(out, "trace", "no trace, no hint"))
 
 
+// A run the type check refused never started, so even at a terminal it says nothing about
+// traces.
+test aRefusedRunSaysNothingAboutTraces = Instance.withInstance(fun i ->
+  let script = $"{i.dir}/refused.dark"
+  let out =
+    inShell(
+      i,
+      $"printf 'Stdlib.printLine(1)\\nStdlib.List.length(1)\\n' > {script}; "
+      + $"script -qec \"$darkcmd --no-trace run {script}\" /dev/null")
+
+  Stdlib.Test.all(
+    [ Instance.says(out, "Static type check failed, so nothing ran", out)
+      Instance.doesNotSay(out, "trace", "no trace, no hint") ]))
+
+
 // With recording off, a failed run at a terminal says how to record, once a day. Redirected, it
 // says nothing.
 test aFailedRunSaysHowToRecordOnce = Instance.withInstance(fun i ->
