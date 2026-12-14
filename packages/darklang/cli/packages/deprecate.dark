@@ -313,6 +313,82 @@ let execute(state: AppState, args: List<String>): AppState =
   executeWithVerb(state, args, "deprecate")
 
 
+/// The module <param target> names, if there is one.
+let moduleNamed(
+  state: AppState,
+  target: String)
+  : Result<LanguageTools.ProgramTypes.ModulePath, String> =
+  let branchId = state.currentBranchId
+  let path =
+    Traversal.traverse(branchId, state.packageData.currentLocation, target)
+    |> Stdlib.Result.map(Traversal.getCurrentModulePath)
+    |> Stdlib.Result.withDefault([])
+
+  match LanguageTools.ProgramTypes.ModulePath.ofNamePath(path) with
+  | Some(m)
+    when Stdlib.List.contains(
+           LanguageTools.PackageManager.resolve(branchId, path),
+           LanguageTools.ProgramTypes.PackageLocation.Module(m)) ->
+    Ok(m)
+  | _ -> Error($"no module {target}")
+
+
+/// `deprecate module <path>`: the module as a name. What is in it keeps its own standing.
+let deprecateModule(state: AppState, parsed: ParsedArgs, target: String): AppState =
+  match moduleNamed(state, target) with
+  | Error(e) ->
+    printErr(e)
+    failed(state)
+  | Ok(m) ->
+    let at = LanguageTools.ProgramTypes.PackageLocation.Module(m)
+    let path = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(at)
+    let op =
+      LanguageTools.ProgramTypes.PackageOp.Deprecate(
+        at,
+        None,
+        LanguageTools.ProgramTypes.DeprecationKind.Deprecated,
+        parsed.reason,
+        None)
+
+    if parsed.dryRun then
+      Stdlib.printLine($"Would deprecate module {path}")
+      state
+    else
+      match SCM.PackageOps.add(state.currentBranchId, [ op ]) with
+      | Ok(_) ->
+        Stdlib.printLine(Stdlib.Cli.UI.Colors.success($"Deprecated module {path}"))
+        state
+      | Error(e) ->
+        printErr($"Deprecate failed: {e}")
+        failed(state)
+
+
+let undeprecateModule(state: AppState, target: String): AppState =
+  match moduleNamed(state, target) with
+  | Error(e) ->
+    printErr(e)
+    failed(state)
+  | Ok(m) ->
+    let branchId = state.currentBranchId
+    let at = LanguageTools.ProgramTypes.PackageLocation.Module(m)
+    let path = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(at)
+    match LanguageTools.PackageManager.deprecationAt(branchId, at, None) with
+    | None ->
+      Stdlib.printErrorLine(
+        Stdlib.Cli.UI.Colors.hint($"module {path} is not deprecated; nothing to undo."))
+
+      state
+    | Some(_) ->
+      let op = LanguageTools.ProgramTypes.PackageOp.Undeprecate(at, None, None)
+      match SCM.PackageOps.add(branchId, [ op ]) with
+      | Ok(_) ->
+        Stdlib.printLine(Stdlib.Cli.UI.Colors.success($"Undeprecated module {path}"))
+        state
+      | Error(e) ->
+        printErr($"Undeprecate failed: {e}")
+        failed(state)
+
+
 let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState =
   let parsed = parseArgs(args)
   let branchId = state.currentBranchId
@@ -327,6 +403,12 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
   | Some(_) when parsed.blockExecution && Stdlib.Option.isSome(parsed.replacement) ->
     printErr("Use either --replacement or --block-execution.")
     failed(state)
+  | Some("module") when verb == "deprecate" ->
+    match parsed.target with
+    | Some(target) -> deprecateModule(state, parsed, target)
+    | None ->
+      printErr("`dark deprecate module` needs a module path.")
+      failed(state)
   | Some(first) ->
     let currentLoc = state.packageData.currentLocation
     match resolveKindAndTarget(branchId, currentLoc, first, parsed.target) with
@@ -407,8 +489,7 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
                     |> Stdlib.Option.withDefault("")
                   message = parsed.reason
                   names =
-                    marked
-                    |> Stdlib.List.map(PrettyPrinter.ProgramTypes.ItemLocation.itemLocation)
+                    marked |> Stdlib.List.map(PrettyPrinter.ProgramTypes.ItemLocation.itemLocation)
                   dryRun = dryRun })
 
           // Under --dry-run the preview is the answer, so it goes to stdout. Otherwise it is what the
@@ -537,6 +618,7 @@ let executeUndeprecate(state: AppState, args: List<String>): AppState =
         "  puts a deprecated fn, type, value, trait, impl or test back on the shelf. `dark ls --include-deprecated` finds them."))
 
     failed(state)
+  | ["module", target] -> undeprecateModule(state, target)
   | [target] ->
     let currentLoc = state.packageData.currentLocation
 
@@ -625,6 +707,7 @@ let undeprecateHelp(_state: AppState): String =
   [ "Put a deprecated fn, type, value, trait or impl back on the shelf."
     ""
     "Usage: undeprecate <name>"
+    "       undeprecate module <path>"
     ""
     "  -y, --yes are taken and change nothing: there is no question to skip."
     ""
@@ -640,6 +723,7 @@ let help(_state: AppState): String =
   [ "Mark a function, type, value, trait, implementation or test as deprecated."
     ""
     "Usage: deprecate [<fn|type|value|trait|impl|test>] <name> [options]"
+    "       deprecate module <path> [--reason <text>]"
     ""
     "  Specify the item type when more than one kind shares the name."
     "  By default, deprecated items remain usable by name."

@@ -1,0 +1,60 @@
+/// An owner and a module are places: `view` and `tree` show them, and a module is deprecated
+/// apart from its items.
+module Darklang.Cli.Tests.ModuleNames
+
+test viewAndTreeShowABareOwner = Instance.withInstance(fun i ->
+  let (viewCode, viewed) = Instance.ran(i, [ "view", "Darklang" ])
+  let (treeCode, tree) = Instance.ran(i, [ "tree", "Darklang", "--depth", "1" ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(viewCode, 0, "view takes an owner")
+      Instance.says(viewed, "/Darklang (module)", "headed with the owner")
+      Instance.says(viewed, "Stdlib/", "lists its modules")
+      Instance.exitedWith(treeCode, 0, "tree takes an owner")
+      Instance.says(tree, "Stdlib", "and draws them") ]))
+
+
+test aModuleIsDeprecatedApartFromItsItems = Instance.withInstance(fun i ->
+  let (deprecatedCode, deprecated) =
+    Instance.ran(
+      i,
+      [ "deprecate", "module", "Stdlib.Bool", "--reason", "use Stdlib.Logic" ])
+
+  let (_, viewed) = Instance.ran(i, [ "view", "Stdlib.Bool" ])
+
+  let (_, item) = Instance.ran(i, [ "view", "Stdlib.Bool.not" ])
+
+  let (restoredCode, restored) =
+    Instance.ran(i, [ "undeprecate", "module", "Stdlib.Bool" ])
+
+  let (_, after) = Instance.ran(i, [ "view", "Stdlib.Bool" ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(deprecatedCode, 0, "deprecated")
+      Instance.says(
+        deprecated,
+        "Deprecated module Darklang.Stdlib.Bool",
+        "at its full name")
+
+      Instance.says(viewed, "DEPRECATED", "view says so")
+
+      Instance.says(viewed, "use Stdlib.Logic", "with the reason")
+      Instance.doesNotSay(
+        item,
+        "DEPRECATED",
+        "its items keep their own standing")
+
+      Instance.exitedWith(restoredCode, 0, "put back")
+      Instance.says(
+        restored,
+        "Undeprecated module Darklang.Stdlib.Bool",
+        "says so")
+
+      Instance.doesNotSay(after, "DEPRECATED", "and view agrees") ]))
+
+
+test deprecatingAMissingModuleSaysSo = Instance.withInstance(fun i ->
+  let (code, out) =
+    Instance.ran(i, [ "deprecate", "module", "Stdlib.Nope", "-y" ])
+
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 1, "refused")
+      Instance.says(out, "no module Stdlib.Nope", "names it") ]))

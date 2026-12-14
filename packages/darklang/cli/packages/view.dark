@@ -183,7 +183,32 @@ let deprecationHeaderRowsFor(
   hash: LanguageTools.ProgramTypes.Hash,
   itemKind: LanguageTools.ProgramTypes.ItemKind)
   : List<String> =
-  match LanguageTools.PackageManager.currentDeprecation(branchId, location, hash, itemKind) with
+  deprecationRows(
+    branchId,
+    LanguageTools.ProgramTypes.PackageLocation.ofItem(itemKind, location),
+    Some(hash))
+
+
+/// The doc and deprecation said on the module at <param m>, above its listing.
+let moduleHeaderRows(branchId: Uuid, m: LanguageTools.ProgramTypes.ModulePath): List<String> =
+  let at = LanguageTools.ProgramTypes.PackageLocation.Module(m)
+  let docRows =
+    match SCM.Docs.find(
+            SCM.Docs.at(branchId, at),
+            LanguageTools.ProgramTypes.DocPart.WholeItem) with
+    | Some(text) when text != "" -> Stdlib.List.append(sourceRows(text), "")
+    | _ -> []
+
+  Stdlib.List.concat(deprecationRows(branchId, at, None), docRows)
+
+
+/// Build a deprecation header for what is at <param at>, holding <param held>, if any.
+let deprecationRows(
+  branchId: Uuid,
+  at: LanguageTools.ProgramTypes.PackageLocation,
+  held: Option<LanguageTools.ProgramTypes.Hash>)
+  : List<String> =
+  match LanguageTools.PackageManager.deprecationAt(branchId, at, held) with
   | None -> []
   | Some(tuple) ->
     let (kind, message) = tuple
@@ -407,6 +432,11 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
           | None -> []
         | _, _ -> []
 
+    let headerRows =
+      match location with
+      | At(Module(m)) -> moduleHeaderRows(branchId, m)
+      | _ -> []
+
     Stdlib.List.flatten(
       [ [ locationStr
           Stdlib.String.checkedRepeat("=", Stdlib.String.length(locationStr))
@@ -414,6 +444,7 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
 
           "" ]
 
+        headerRows
         sameNamedTypeRows
         sectionRows("submodule", "/", submodules)
         sectionRows("type", "", typeNames)
