@@ -18,7 +18,7 @@ module Fixtures =
 
 
   let countsFns(_args: List<String>): Int64 =
-    match LanguageTools.ProgramTypes.parsePackageLocation(
+    match LanguageTools.ProgramTypes.ItemLocation.parse(
             "Darklang.Stdlib.List.map")
           |> Stdlib.Option.andThen(fun l ->
             LanguageTools.PackageManager.Function.find(
@@ -46,7 +46,7 @@ module Fixtures =
 /// Fns that only an instance can run.
 module StoreOnly =
   let findsMap(): Bool =
-    LanguageTools.ProgramTypes.parsePackageLocation("Darklang.Stdlib.List.map")
+    LanguageTools.ProgramTypes.ItemLocation.parse("Darklang.Stdlib.List.map")
     |> Stdlib.Option.andThen(fun l ->
       LanguageTools.PackageManager.Function.find(SCM.Branch.mainBranchId, l))
     |> Stdlib.Option.isSome
@@ -439,7 +439,7 @@ test aScopedRuleCountsForItsWholeEffect =
 test withNobodyToAskItSaysHowToApprove =
   let name = $"{fixtures}.catFile"
   let hash =
-    match LanguageTools.ProgramTypes.parsePackageLocation(name)
+    match LanguageTools.ProgramTypes.ItemLocation.parse(name)
           |> Stdlib.Option.andThen(fun l ->
             LanguageTools.PackageManager.Function.find(
               SCM.Branch.mainBranchId,
@@ -562,7 +562,7 @@ test aNameTakenByAnotherKeyIsRebuilt =
 
 
 let fnHash(name: String): String =
-  LanguageTools.ProgramTypes.parsePackageLocation(name)
+  LanguageTools.ProgramTypes.ItemLocation.parse(name)
   |> Stdlib.Option.andThen(fun l ->
     LanguageTools.PackageManager.Function.find(SCM.Branch.mainBranchId, l))
   |> Stdlib.Option.map(LanguageTools.ProgramTypes.hashToString)

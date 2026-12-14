@@ -13,7 +13,7 @@ module Darklang.Cli.TraceVerbs
 /// traces. `dark view` takes the short form, so these should too.
 let canonicalFnName(branchId: Uuid, typed: String): String =
   let resolves(name: String): Bool =
-    LanguageTools.ProgramTypes.parsePackageLocation(name)
+    LanguageTools.ProgramTypes.ItemLocation.parse(name)
     |> Stdlib.Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(branchId, l))
     |> Stdlib.Option.isSome
 
@@ -418,7 +418,7 @@ let movedSince(branchId: Uuid, traceID: String): List<String> =
   Tracing.Store.fnsWithHashes(traceID)
   |> Stdlib.List.filterMap(fun pair ->
     let (name, recorded) = pair
-    match LanguageTools.ProgramTypes.parsePackageLocation(name)
+    match LanguageTools.ProgramTypes.ItemLocation.parse(name)
           |> Stdlib.Option.andThen(fun l ->
             LanguageTools.PackageManager.Function.find(branchId, l)) with
     | Some(current) ->
@@ -674,7 +674,7 @@ let showCodeJson(
   | Ok(trace) ->
     // Resolved before anything is replayed, and REFUSED when it does not resolve: the point of
     // the hash is looking the code up later, and "" cannot be looked up.
-    match LanguageTools.ProgramTypes.parsePackageLocation(fnName)
+    match LanguageTools.ProgramTypes.ItemLocation.parse(fnName)
           |> Stdlib.Option.andThen(fun l ->
             LanguageTools.PackageManager.Function.find(branchId, l)) with
     | None ->
@@ -1159,7 +1159,7 @@ let showCode(
   let branchId = state.currentBranchId
   let fnName = canonicalFnName(branchId, typed)
   let found =
-    LanguageTools.ProgramTypes.parsePackageLocation(fnName)
+    LanguageTools.ProgramTypes.ItemLocation.parse(fnName)
     |> Stdlib.Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(branchId, l))
 
   // Does the function exist at all? Asked FIRST, because the two failures read the same way

@@ -1395,7 +1395,7 @@ let hiddenHelpersHint(count: Int64): Unit =
 /// the way `nav` resolves it. Any other query searches <param location> itself.
 let shallowScope(
   branchId: Uuid,
-  location: PackageLocation,
+  location: Location,
   query: String)
   : (List<String> * String) =
   let here = Traversal.getCurrentModulePath(location)
@@ -1409,21 +1409,21 @@ let shallowScope(
         || Stdlib.String.contains(p, " ")
         || Stdlib.String.contains(p, "/")))
 
-  let moduleAt = fun path ->
+  let moduleNamed = fun path ->
     match Traversal.applyPathFrom(
             branchId,
             location,
             Traversal.parsePath(Stdlib.String.join(path, "."))) with
-    | Ok(Module(m)) -> Some(m)
+    | Ok(At(Module(m))) -> Some(LanguageTools.ProgramTypes.ModulePath.toNamePath(m))
     | _ -> None
 
   if Stdlib.Bool.not(isPath) then
     (here, query)
   else
-    match moduleAt(parts) with
+    match moduleNamed(parts) with
     | Some(m) -> (m, "")
     | None ->
-      match moduleAt(Stdlib.List.dropLast(parts)) with
+      match moduleNamed(Stdlib.List.dropLast(parts)) with
       | Some(m) -> (m, Stdlib.Option.withDefault(Stdlib.List.last(parts), query))
       | None -> (here, query)
 

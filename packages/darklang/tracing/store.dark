@@ -146,7 +146,7 @@ let wentThroughNamed(branchId: Uuid, fnName: String, limit: Int64): List<Trace> 
 
 /// The hash a person's name for a function resolves to here, or "" when the store has none.
 let hashNamed(branchId: Uuid, fnName: String): String =
-  LanguageTools.ProgramTypes.parsePackageLocation(fnName)
+  LanguageTools.ProgramTypes.ItemLocation.parse(fnName)
   |> Stdlib.Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(branchId, l))
   |> Stdlib.Option.map(fun h ->
     match h with

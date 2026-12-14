@@ -13,12 +13,12 @@ let describeSelf(branchId: Uuid, self: LanguageTools.RuntimeTypes.TypeReference)
 
 let traitHashAt(
   branchId: Uuid,
-  currentLocation: PackageLocation,
+  currentLocation: Location,
   traitPath: String)
   : Result<LanguageTools.ProgramTypes.Hash, String> =
   match Traversal.traverse(branchId, currentLocation, traitPath) with
   | Error(e) -> Error(e)
-  | Ok(Trait(loc)) ->
+  | Ok(At(Trait(loc))) ->
     match LanguageTools.PackageManager.Trait.find(branchId, loc) with
     | Some(h) -> Ok(h)
     | None -> Error($"Trait not found: {traitPath}")

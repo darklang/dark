@@ -156,7 +156,7 @@ let execute(state: AppState, args: List<String>): AppState =
         failed(state)
       | Ok(grants) ->
         let router = TraceVerbs.canonicalFnName(state.currentBranchId, router)
-        match LanguageTools.ProgramTypes.parsePackageLocation(router)
+        match LanguageTools.ProgramTypes.ItemLocation.parse(router)
               |> Stdlib.Option.andThen(fun l ->
                 LanguageTools.PackageManager.Function.find(state.currentBranchId, l)) with
         | None ->

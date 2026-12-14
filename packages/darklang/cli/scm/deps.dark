@@ -244,7 +244,7 @@ let showDependencies(
 /// avoid cross-namespace false positives from content-hash collisions.
 let resolvePath(
   branchId: Uuid,
-  currentLocation: Packages.PackageLocation,
+  currentLocation: Packages.Location,
   pathArg: String)
   : Result<
   (LanguageTools.ProgramTypes.Hash *
@@ -276,35 +276,35 @@ let resolvePath(
         Error($"No {kindName} found at {name}")
 
     match loc with
-    | Module(_) ->
+    | Root | At(Module(_)) ->
       Error(
         "Cannot show dependencies for a module, only for a fn, type, value, trait, impl or test")
-    | Function(l) ->
+    | At(Fn(l)) ->
       resolved(
         l,
         LanguageTools.ProgramTypes.ItemKind.Fn,
         LanguageTools.PackageManager.Function.find(branchId, l))
-    | Type(l) ->
+    | At(Type(l)) ->
       resolved(
         l,
         LanguageTools.ProgramTypes.ItemKind.Type,
         LanguageTools.PackageManager.Type.find(branchId, l))
-    | Value(l) ->
+    | At(Value(l)) ->
       resolved(
         l,
         LanguageTools.ProgramTypes.ItemKind.Value,
         LanguageTools.PackageManager.Value.find(branchId, l))
-    | Trait(l) ->
+    | At(Trait(l)) ->
       resolved(
         l,
         LanguageTools.ProgramTypes.ItemKind.Trait,
         LanguageTools.PackageManager.Trait.find(branchId, l))
-    | Impl(l) ->
+    | At(TraitImpl(l)) ->
       resolved(
         l,
         LanguageTools.ProgramTypes.ItemKind.TraitImpl,
         LanguageTools.PackageManager.TraitImpl.find(branchId, l))
-    | Test(l) ->
+    | At(Test(l)) ->
       resolved(
         l,
         LanguageTools.ProgramTypes.ItemKind.Test,

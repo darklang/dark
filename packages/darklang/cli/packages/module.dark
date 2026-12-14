@@ -272,13 +272,10 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
       duplicateNames |> Stdlib.List.iter(fun name -> Stderr.line($"  - {name}"))
       { state with exitCode = 1 }
     else
-      // Resolve a synthetic item path below the requested module so the
-      // module path follows the same rules as `fn`, `type`, and `val`.
-      let locationInput = modulePath + ".__module__"
-      match Location.parseFrom(
+      match Location.moduleFrom(
               state.currentBranchId,
               state.packageData.currentLocation,
-              locationInput) with
+              modulePath) with
       | Error(message) ->
         printErr($"Invalid module location: {message}")
         failed(state)
@@ -302,7 +299,7 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
 
         let (ops, unresolvedNames) = LanguageTools.Parser.Parse.moduleToPackageOps(ctx, rootModule)
         let updates = Propagate.updatedItems(branchId, ops)
-        let home = Stdlib.List.prepend(baseLocation.modules, baseLocation.owner)
+        let home = LanguageTools.ProgramTypes.ModulePath.toNamePath(baseLocation)
         let refused =
           Errors.reportUnresolvedNames(branchId, home, "nothing was saved", unresolvedNames)
 

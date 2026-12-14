@@ -14,7 +14,7 @@ let directory(): String =
 /// compiler what to do. A build from any other is never reused.
 let builtBy(): List<String> =
   let driver =
-    LanguageTools.ProgramTypes.parsePackageLocation("Darklang.Compiler.Darkc.arguments")
+    LanguageTools.ProgramTypes.ItemLocation.parse("Darklang.Compiler.Darkc.arguments")
     |> Stdlib.Option.andThen(fun l ->
       LanguageTools.PackageManager.Function.find(PackageServer.branchId, l))
     |> Stdlib.Option.map(LanguageTools.ProgramTypes.hashToString)

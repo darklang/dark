@@ -269,9 +269,9 @@ let moduleItems(
 
 /// <param name> as a module path, owner first.
 let modulePath(state: AppState, name: String): Option<List<String>> =
-  match Location.parseRelativeTo(state.packageData.currentLocation, name + ".__module__") with
-  | Ok(location) -> Some(Stdlib.List.prepend(location.modules, location.owner))
-  | Error(_) -> None
+  Location.moduleRelativeTo(state.packageData.currentLocation, name)
+  |> Stdlib.Result.toOption
+  |> Stdlib.Option.map(LanguageTools.ProgramTypes.ModulePath.toNamePath)
 
 
 /// Look for declarations or submodules regardless of deprecation status.

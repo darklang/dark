@@ -78,7 +78,7 @@ let annotate(
         $"no recorded trace went through {fn} yet"),
       None)
   | Some(r) ->
-    match LanguageTools.ProgramTypes.parsePackageLocation(fn)
+    match LanguageTools.ProgramTypes.ItemLocation.parse(fn)
           |> Stdlib.Option.andThen(fun l ->
             LanguageTools.PackageManager.Function.find(branchId, l)) with
     | None -> ([ $"no function named {fn} on this branch" ], None)

@@ -3332,6 +3332,19 @@ module ItemLocation =
     $"{loc.owner}.{modulesPart}{loc.name}"
 
 
+module PackageLocation =
+  /// The full dotted path: `Darklang.Stdlib.List` for a module, `Darklang.Stdlib.List.map` for a fn.
+  let packageLocation(loc: LanguageTools.ProgramTypes.PackageLocation): String =
+    LanguageTools.ProgramTypes.PackageLocation.toNamePath(loc) |> Stdlib.String.join(".")
+
+
+  /// What it is: `module`, or the item's kind as `ItemKind.toString` spells it.
+  let kind(loc: LanguageTools.ProgramTypes.PackageLocation): String =
+    match LanguageTools.ProgramTypes.PackageLocation.item(loc) with
+    | Some((kind, _)) -> LanguageTools.ProgramTypes.ItemKind.toString(kind)
+    | None -> "module"
+
+
 let packageTest(ctx: Context, test: LanguageTools.ProgramTypes.PackageTest.PackageTest): String =
   let name =
     match LanguageTools.PackageManager.pickLocation(

@@ -92,7 +92,7 @@ let emptySearch(): SearchState =
 /// differs, `moveToPoint` it.
 type ReturnPoint =
   { view: Int64
-    location: Packages.PackageLocation
+    location: Packages.Location
     lens: Lens
     selected: Int64
     filter: String }
@@ -179,7 +179,7 @@ type PreviewKey =
 
     branchId: Uuid
 
-    location: Packages.PackageLocation
+    location: Packages.Location
 
     items: List<BodyItem>
 
@@ -244,7 +244,7 @@ type State =
     /// you read it.
     live: Bool
 
-    location: Packages.PackageLocation
+    location: Packages.Location
 
     items: List<BodyItem>
 

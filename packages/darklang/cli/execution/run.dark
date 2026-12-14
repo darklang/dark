@@ -304,7 +304,7 @@ type EntryError =
 /// for `dark run <fn>` and `dark compile <fn>`.
 let entry(branchId: Uuid, name: String): Result<Entry, EntryError> =
   let fnName = TraceVerbs.canonicalFnName(branchId, name)
-  match LanguageTools.ProgramTypes.parsePackageLocation(fnName) with
+  match LanguageTools.ProgramTypes.ItemLocation.parse(fnName) with
   | None -> Error(EntryError.NoFn)
   | Some(location) ->
     match LanguageTools.PackageManager.Function.find(branchId, location) with
@@ -368,7 +368,7 @@ let executePackageFn(
   | Ok(found) ->
     let branchId = state.currentBranchId
     let deprecation =
-      LanguageTools.ProgramTypes.parsePackageLocation(found.name)
+      LanguageTools.ProgramTypes.ItemLocation.parse(found.name)
       |> Stdlib.Option.andThen(fun location ->
         LanguageTools.PackageManager.currentDeprecation(
           branchId,

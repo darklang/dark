@@ -222,7 +222,7 @@ let accessSummaryLines(state: State, hash: String): List<String> =
 /// scans a module, so they are how it is laid out.
 let modulePreviewLines(state: State, item: BodyItem): List<String> =
   let path = Stdlib.List.append(Packages.modulePathOf(state.location), item.name)
-  let location = Packages.PackageLocation.Module(path)
+  let location = Packages.moduleAt(path)
   let allChildren = moduleContents(state.branchId, location)
 
   // `moduleContents` already drops the folder an implementation generates, same as every other

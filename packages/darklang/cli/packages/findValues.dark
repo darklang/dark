@@ -9,12 +9,12 @@ module Darklang.Cli.Packages.FindValues
 /// owner named Stdlib and answered "Type not found" about a type `view` prints happily.
 let resolveTypeHash(
   branchId: Uuid,
-  currentLocation: PackageLocation,
+  currentLocation: Location,
   typePath: String)
   : Result<LanguageTools.ProgramTypes.Hash, String> =
   match Traversal.traverse(branchId, currentLocation, typePath) with
   | Error(e) -> Error(e)
-  | Ok(Type(loc)) ->
+  | Ok(At(Type(loc))) ->
     match LanguageTools.PackageManager.Type.find(branchId, loc) with
     | Some(typeHash) -> Ok(typeHash)
     | None -> Error($"Type not found: {typePath}")

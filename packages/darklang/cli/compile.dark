@@ -553,7 +553,7 @@ type CheckRow =
 let precheck(name: String): CheckRow =
   let branchId = Compiler.PackageServer.branchId
   let canonical = TraceVerbs.canonicalFnName(branchId, name)
-  let location = LanguageTools.ProgramTypes.parsePackageLocation(canonical)
+  let location = LanguageTools.ProgramTypes.ItemLocation.parse(canonical)
   let find = fun f -> Stdlib.Option.andThen(location, fun l -> f(branchId, l))
   match find(LanguageTools.PackageManager.Function.find) with
   | None ->

@@ -28,7 +28,7 @@ let valueDesc(
 
 /// The rows of a module for the Code list: its submodules, then types, values, fns, traits,
 /// implementations and tests, by name. Names only; the Inspect pane says what each is.
-let loadItems(branchId: Uuid, location: Packages.PackageLocation): List<BodyItem> =
+let loadItems(branchId: Uuid, location: Packages.Location): List<BodyItem> =
   moduleRows(branchId, location, Descriptions.Hide)
 
 
@@ -36,7 +36,7 @@ let loadItems(branchId: Uuid, location: Packages.PackageLocation): List<BodyItem
 /// type's shape, a value's literal - so the Inspect pane's preview of a
 /// module reads as a table of contents. Not for the list: there a signature
 /// clipped to a prefix that told no two rows apart.
-let moduleContents(branchId: Uuid, location: Packages.PackageLocation): List<BodyItem> =
+let moduleContents(branchId: Uuid, location: Packages.Location): List<BodyItem> =
   moduleRows(branchId, location, Descriptions.Show)
 
 
@@ -50,7 +50,7 @@ type Descriptions =
 /// A module's rows in display order.
 let moduleRows(
   branchId: Uuid,
-  location: Packages.PackageLocation,
+  location: Packages.Location,
   descriptions: Descriptions)
   : List<BodyItem> =
   let modulePath = Packages.modulePathOf(location)

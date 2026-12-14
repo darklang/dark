@@ -39,7 +39,7 @@ let parseArgs(args: List<String>): ParsedArgs =
 /// The places <param target> may name, in the order to try them. `Stdlib.String.trim` is
 /// `Darklang.Stdlib.String.trim`, as it is in code and in `view`.
 let candidateLocations(
-  currentLocation: PackageLocation,
+  currentLocation: Location,
   target: String)
   : List<LanguageTools.ProgramTypes.ItemLocation> =
   match Location.parseRelativeTo(currentLocation, target) with
@@ -89,7 +89,7 @@ let findAt(
 /// Where <param target> resolves as an item of <param itemKind>, and the item there.
 let resolveLocated(
   branchId: Uuid,
-  currentLocation: PackageLocation,
+  currentLocation: Location,
   itemKind: LanguageTools.ProgramTypes.ItemKind,
   target: String)
   : Option<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)> =
@@ -107,7 +107,7 @@ let resolveLocated(
 ///       caller needs it.
 let resolveTarget(
   branchId: Uuid,
-  currentLocation: PackageLocation,
+  currentLocation: Location,
   itemKind: LanguageTools.ProgramTypes.ItemKind,
   target: String)
   : Option<LanguageTools.ProgramTypes.Reference> =
@@ -128,7 +128,7 @@ type Target =
 /// `target` as a <type Target> of `itemKind`, or None when nothing of that kind is there.
 let resolveAt(
   branchId: Uuid,
-  currentLoc: PackageLocation,
+  currentLoc: Location,
   itemKind: LanguageTools.ProgramTypes.ItemKind,
   itemTypeStr: String,
   target: String)
@@ -160,7 +160,7 @@ val allItemKinds =
 /// explicit form is how you say which.
 let resolveKindAndTarget(
   branchId: Uuid,
-  currentLoc: PackageLocation,
+  currentLoc: Location,
   first: String,
   second: Option<String>)
   : Result<Target, String> =

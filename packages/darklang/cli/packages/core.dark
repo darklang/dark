@@ -3,26 +3,35 @@ module Darklang.Cli.Packages
 // CLEANUP should largely defer to a Darklang.Packages or Darklang.Matter namespace
 // (less of this in CLI world)
 
-type PackageLocation =
-  | Module(path: List<String>)
-  | Type(location: LanguageTools.ProgramTypes.ItemLocation)
-  | Value(location: LanguageTools.ProgramTypes.ItemLocation)
-  | Function(location: LanguageTools.ProgramTypes.ItemLocation)
-  | Trait(location: LanguageTools.ProgramTypes.ItemLocation)
-  | Impl(location: LanguageTools.ProgramTypes.ItemLocation)
-  | Test(location: LanguageTools.ProgramTypes.ItemLocation)
+/// Where the CLI stands: the root `/`, above every owner, or a place in the package tree.
+type Location =
+  | Root
+  | At(location: LanguageTools.ProgramTypes.PackageLocation)
 
 
-/// The module path a location sits in: the module itself, or the module an item lives in.
-let modulePathOf(location: PackageLocation): List<String> =
+/// The module at <param path>, owner first; the root for an empty path.
+let moduleAt(path: List<String>): Location =
+  match LanguageTools.ProgramTypes.ModulePath.ofNamePath(path) with
+  | Some(m) -> Location.At(LanguageTools.ProgramTypes.PackageLocation.Module(m))
+  | None -> Location.Root
+
+
+/// The <param kind> item at <param location>.
+let itemAt(
+  kind: LanguageTools.ProgramTypes.ItemKind,
+  location: LanguageTools.ProgramTypes.ItemLocation)
+  : Location =
+  Location.At(LanguageTools.ProgramTypes.PackageLocation.ofItem(kind, location))
+
+
+/// The module path a location sits in, owner first: the module itself, or the module an item
+/// lives in.
+let modulePathOf(location: Location): List<String> =
   match location with
-  | Module(path) -> path
-  | Type(t) -> Stdlib.List.prepend(t.modules, t.owner)
-  | Value(v) -> Stdlib.List.prepend(v.modules, v.owner)
-  | Function(f) -> Stdlib.List.prepend(f.modules, f.owner)
-  | Trait(t) -> Stdlib.List.prepend(t.modules, t.owner)
-  | Impl(i) -> Stdlib.List.prepend(i.modules, i.owner)
-  | Test(t) -> Stdlib.List.prepend(t.modules, t.owner)
+  | Root -> []
+  | At(l) ->
+    LanguageTools.ProgramTypes.PackageLocation.modulePath(l)
+    |> LanguageTools.ProgramTypes.ModulePath.toNamePath
 
 
 type EntityType =
@@ -36,27 +45,18 @@ type EntityType =
 
 
 type State =
-  { currentLocation: PackageLocation
-    locationHistory: List<PackageLocation> }
+  { currentLocation: Location
+    locationHistory: List<Location> }
 
 
-let initState(): State =
-  State { currentLocation = PackageLocation.Module([]), locationHistory = [] }
+let initState(): State = State { currentLocation = Location.Root, locationHistory = [] }
 
 
-let formatLocation(location: PackageLocation): String =
+let formatLocation(location: Location): String =
   match location with
-  | Module(path) ->
-    if Stdlib.List.isEmpty(path) then
-      "/ (root)"
-    else
-      $"/{Stdlib.String.join(path, ".")} (module)"
-  | Type(loc) -> $"/{PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)} (type)"
-  | Value(loc) -> $"/{PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)} (value)"
-  | Function(loc) -> $"/{PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)} (fn)"
-  | Trait(loc) -> $"/{PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)} (trait)"
-  | Impl(loc) -> $"/{PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)} (impl)"
-  | Test(loc) -> $"/{PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)} (test)"
+  | Root -> "/ (root)"
+  | At(l) ->
+    $"/{PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(l)} ({PrettyPrinter.ProgramTypes.PackageLocation.kind(l)})"
 
 
 /// The definition a person typed, from the arguments after the item's name.

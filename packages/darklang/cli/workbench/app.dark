@@ -132,7 +132,7 @@ let initialStateFrom(
   updates: Updates,
   draft: SCM.Draft.Picture)
   : State =
-  let rootLoc = Packages.PackageLocation.Module([])
+  let rootLoc = Packages.moduleAt([])
   let homeItems = loadHomeItemsFrom(branchId, draft)
   State
     { activeView = vHome

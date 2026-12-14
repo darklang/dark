@@ -114,7 +114,7 @@ let descend(state: State): Step =
         let path = Stdlib.List.append(Packages.modulePathOf(state.location), item.name)
         let point =
           { returnPointOf(state) with
-              location = Packages.PackageLocation.Module(path)
+              location = Packages.moduleAt(path)
               lens = Lens.WholeTree
               selected = 0
               filter = "" }
@@ -135,7 +135,7 @@ let ascend(state: State): Step =
     | [_, ...parent] ->
       let point =
         { returnPointOf(state) with
-            location = Packages.PackageLocation.Module(Stdlib.List.reverse(parent))
+            location = Packages.moduleAt(Stdlib.List.reverse(parent))
             lens = Lens.WholeTree
             selected = 0
             filter = "" }
@@ -315,7 +315,7 @@ let runCommandInFrame(state: State, command: String, args: List<String>): Step =
 /// Jump from a search result to its home in the Tree: open the containing module, select the leaf, close the
 /// results mode.
 let jumpToHit(state: State, hit: SearchHit): Step =
-  let newLoc = Packages.PackageLocation.Module(hit.modules)
+  let newLoc = Packages.moduleAt(hit.modules)
   let items = loadItems(state.branchId, newLoc)
   let idx =
     items

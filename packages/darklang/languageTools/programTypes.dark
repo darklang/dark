@@ -59,6 +59,10 @@ module ItemLocation =
     | [] -> None
 
 
+  /// The item a dotted name would name. None for a bare owner, which names a module.
+  let parse(name: String): Option<ItemLocation> = ofNamePath(Stdlib.String.split(name, "."))
+
+
 module PackageLocation =
   let ofItem(kind: ItemKind, l: ItemLocation): PackageLocation =
     match kind with
@@ -585,17 +589,6 @@ type Deprecation<'name> =
 
   /// This has been deprecated and not replaced, provide a message for the user
   | DeprecatedBecause(String)
-
-
-/// The item a dotted name points at, or None when it names no item: a bare owner such as
-/// `Darklang` is a module path.
-let parsePackageLocation(nameToParse: String): Option<ItemLocation> =
-  match Stdlib.List.reverse(Stdlib.String.split(nameToParse, ".")) with
-  | [name, ...rest] ->
-    match Stdlib.List.reverse(rest) with
-    | [owner, ...modules] -> Some(ItemLocation { owner = owner, modules = modules, name = name })
-    | [] -> None
-  | [] -> None
 
 
 type BranchID = Uuid

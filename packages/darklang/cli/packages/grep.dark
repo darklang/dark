@@ -25,12 +25,12 @@ let sourceOf(
   : Result<String, String> =
   let at =
     match reference with
-    | PackageFn(_) -> PackageLocation.Function(loc)
-    | PackageType(_) -> PackageLocation.Type(loc)
-    | PackageValue(_) -> PackageLocation.Value(loc)
-    | PackageTrait(_) -> PackageLocation.Trait(loc)
-    | PackageTraitImpl(_) -> PackageLocation.Impl(loc)
-    | PackageTest(_) -> PackageLocation.Test(loc)
+    | PackageFn(_) -> itemAt(LanguageTools.ProgramTypes.ItemKind.Fn, loc)
+    | PackageType(_) -> itemAt(LanguageTools.ProgramTypes.ItemKind.Type, loc)
+    | PackageValue(_) -> itemAt(LanguageTools.ProgramTypes.ItemKind.Value, loc)
+    | PackageTrait(_) -> itemAt(LanguageTools.ProgramTypes.ItemKind.Trait, loc)
+    | PackageTraitImpl(_) -> itemAt(LanguageTools.ProgramTypes.ItemKind.TraitImpl, loc)
+    | PackageTest(_) -> itemAt(LanguageTools.ProgramTypes.ItemKind.Test, loc)
 
   View.rawSource(branchId, at)
 
