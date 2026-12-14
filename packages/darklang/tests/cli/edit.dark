@@ -485,9 +485,9 @@ test saveRunsTouchedTests = Instance.withInstance(fun instance ->
       "let half(n: Int64): Int64 = n / 2\n"
       + "let quarter(n: Int64): Int64 = half(half(n))\n"
       + "let other(n: Int64): Int64 = n\n"
-      + "test halves = Stdlib.Test.equal(half(8), 4)\n"
-      + "test quarters = Stdlib.Test.equal(quarter(8), 2)\n"
-      + "test others = Stdlib.Test.equal(other(1), 1)\n")
+      + "test halves = Test.equal(half(8), 4)\n"
+      + "test quarters = Test.equal(quarter(8), 2)\n"
+      + "test others = Test.equal(other(1), 1)\n")
 
   let saved =
     Instance.call(
@@ -496,11 +496,11 @@ test saveRunsTouchedTests = Instance.withInstance(fun instance ->
         [ "fn", "Me.Touched.half", "(n: Int64): Int64 = n / 4" ]))
 
   let (code, out) = (saved.exitCode, saved.stdout)
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(setupCode, 0, setup)
       Instance.says(
         setup,
-        "tests it touches: 3 passed, 0 failed",
+        "3 touched tests: 3 passed, 0 failed",
         "an import runs its new tests")
 
       Instance.exitedWith(code, 0, out)
@@ -517,10 +517,8 @@ test saveRunsTouchedTests = Instance.withInstance(fun instance ->
         "leaves out tests that don't reach it")
 
       Instance.says(
-        Stdlib.Option.withDefault(
-          Stdlib.List.last(Stdlib.String.split(Stdlib.String.trim(out), "\n")),
-          ""),
-        "tests it touches: 0 passed, 2 failed",
+        Option.withDefault(List.last(String.split(String.trim(out), "\n")), ""),
+        "2 touched tests: 0 passed, 2 failed",
         "the verdict is the last line") ]))
 
 

@@ -321,14 +321,14 @@ let passingEqualIsReused =
         shows
           state
           [ "test"; "run"; "Tests.CacheEqual" ]
-          "2 ran, 0 cached"
-          "the first run runs both"
+          "1 ran, 1 cached"
+          "the import ran both; the pass is reused, the failure runs again"
       do!
         shows
           state
           [ "test"; "run"; "Tests.CacheEqual" ]
           "1 ran, 1 cached"
-          "the pass is reused, the failure runs again"
+          "the failure keeps running"
       do! discardAll state
     })
 
@@ -388,16 +388,12 @@ let testsWithoutPurityProofAlwaysRun =
       System.IO.File.Delete file
 
       // only the effectful test needs a worker; the rendered one runs in the runner
-      let! first = summaryOf state [ "test"; "run"; "Tests.CacheSafety" ]
-      Expect.equal
-        first
-        "4 tests: 4 passed, 0 failed; 4 ran, 0 cached; 1 isolated"
-        "none of the tests is cached initially"
-      let! second = summaryOf state [ "test"; "run"; "Tests.CacheSafety" ]
-      Expect.equal
-        second
-        "4 tests: 4 passed, 0 failed; 3 ran, 1 cached; 1 isolated"
-        "effectful, rendered, and expected-error tests run again; the dynamic call is reused"
+      for _ in 1..2 do
+        let! line = summaryOf state [ "test"; "run"; "Tests.CacheSafety" ]
+        Expect.equal
+          line
+          "4 tests: 4 passed, 0 failed; 3 ran, 1 cached; 1 isolated"
+          "the import ran them; effectful, rendered, and expected-error tests run again, the dynamic call is reused"
       do! discardAll state
     })
 

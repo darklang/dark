@@ -1110,19 +1110,8 @@ let runCounted(
   let initial =
     Counts { passed = 0, failed = 0, cached = 0, ran = 0, isolated = 0, timings = [], results = [] }
 
-  let counts =
-    runSelected(
-      run,
-      branchId,
-      options,
-      cacheContext(branchId),
-      cacheSafe(),
-      [],
-      initial)
-
-  let couldCache =
-    cacheSafe() |> List.any(fun((item, safe)) -> isCacheable(item.entity, safe))
-
+  let counts = runSelected(run, branchId, options, cacheContext(branchId), cacheSafe(), [], initial)
+  let couldCache = cacheSafe() |> List.any(fun((item, safe)) -> isCacheable(item.entity, safe))
   (counts, couldCache)
 
 
@@ -1169,22 +1158,17 @@ let runTouched(
   | Ok([]) -> ()
   | Ok(tests) when List.length(tests) > touchedLimit ->
     let count = display(List.length(tests))
-    printLine(
-      Cli.UI.Colors.hint($"  {count} tests use this; `dark test run` runs them"))
+    printLine(Cli.UI.Colors.hint($"  {count} tests use this; `dark test run` runs them"))
   | Ok(tests) ->
     let options = { defaultRunOptions() with brief = true }
     let (counts, _) =
       LanguageTools.PackageManager.Test.withStoreSnapshot(branchId, freshSeed(), fun run ->
         runCounted(run, branchId, options, tests))
 
-    let glyph =
-      if counts.failed == 0 then
-        Cli.UI.Colors.success("✓")
-      else
-        Cli.UI.Colors.warning("!")
-
+    let total = Text.plural(counts.passed + counts.failed, "touched test")
     printLine(
-      $"{glyph} tests it touches: {display(counts.passed)} passed, {display(counts.failed)} failed")
+      Cli.UI.Colors.boldText(
+        $"{total}: {display(counts.passed)} passed, {display(counts.failed)} failed"))
 
 
 let runTestsInRun(
