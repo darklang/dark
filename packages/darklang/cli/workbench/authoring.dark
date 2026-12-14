@@ -288,9 +288,7 @@ let saveEditing(state: State, es: EditingState): Step =
                 // you were: a new item can be saved into a module below the one on screen.
                 let there =
                   { state with
-                      location =
-                        Packages.moduleAt(
-                          Stdlib.List.prepend(loc.modules, loc.owner)) }
+                      location = Packages.moduleAt(Stdlib.List.prepend(loc.modules, loc.owner)) }
 
                 let reloaded = reloadItems(there)
                 let landed =

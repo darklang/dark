@@ -179,9 +179,7 @@ let toPT(
       { pf with
           hash = WrittenTypesToProgramTypes.locationPlaceholderHash(wt.owner, modules, fnName) }
 
-    let location =
-      ProgramTypes.ItemLocation { owner = wt.owner, modules = modules, name = fnName }
-
+    let location = ProgramTypes.ItemLocation { owner = wt.owner, modules = modules, name = fnName }
     let ops =
       [ ProgramTypes.PackageOp.AddFn(pf)
         ProgramTypes.PackageOp.SetName(location, ProgramTypes.Reference.PackageFn(pf.hash), None) ]

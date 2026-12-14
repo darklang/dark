@@ -28,7 +28,7 @@ let checkModules(modules: List<String>): Result<Unit, String> =
       $"module names must start with a capital, and \"{bad}\" does not. "
       + "A lowercase segment is read as the item's NAME, so nothing could refer "
       + "to what this would create.")
-  | None -> Ok(())
+  | None -> Ok()
 
 
 /// Parse a location string relative to current position
@@ -52,7 +52,8 @@ let moduleRelativeTo(
   currentLocation: Location,
   location: String)
   : Result<LanguageTools.ProgramTypes.ModulePath, String> =
-  match LanguageTools.ProgramTypes.ModulePath.ofNamePath(pathRelativeTo(currentLocation, location)) with
+  match LanguageTools.ProgramTypes.ModulePath.ofNamePath(
+          pathRelativeTo(currentLocation, location)) with
   | None -> Error("Empty location")
   | Some(m) -> checkModules(m.modules) |> Stdlib.Result.map(fun _ -> m)
 

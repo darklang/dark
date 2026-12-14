@@ -507,8 +507,7 @@ let referenceSegmentsWorkedOut(
     match path with
     | [owner, ...modules] ->
       Some(
-        LanguageTools.ProgramTypes.ItemLocation
-          { owner = owner, modules = modules, name = name })
+        LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name })
     | [] -> None
 
   let shadowed(candidate: (Int64 * Bool)): Bool =
@@ -3687,6 +3686,13 @@ module BuiltinFn =
 
 
 module PackageOp =
+  /// The content a deprecation is said on, ` [abc123]`, or nothing for a module.
+  let heldShort(held: Option<LanguageTools.ProgramTypes.Hash>): String =
+    match held with
+    | Some(h) -> $" [{LanguageTools.ProgramTypes.hashToShort(h)}]"
+    | None -> ""
+
+
   let packageOp(branchId: Uuid, op: LanguageTools.ProgramTypes.PackageOp): String =
     let ctx = Context.forBranch(branchId)
     match op with
@@ -3769,7 +3775,7 @@ module PackageOp =
       let hash = LanguageTools.ProgramTypes.Reference.hash(target)
       $"SetName {path} to {kind} of [{LanguageTools.ProgramTypes.hashToShort(hash)}]"
     | Unbind(loc, previous) ->
-      let path = ItemLocation.itemLocation(loc)
+      let path = PackageLocation.packageLocation(loc)
       let was =
         match previous with
         | Some(h) -> $" (was [{LanguageTools.ProgramTypes.hashToShort(h)}])"
@@ -3783,13 +3789,11 @@ module PackageOp =
         | Harmful -> "harmful"
         | Deprecated -> "deprecated"
 
-      let path = ItemLocation.itemLocation(loc)
-      let hash = LanguageTools.ProgramTypes.Reference.hash(target)
-      $"Deprecate {path} [{LanguageTools.ProgramTypes.hashToShort(hash)}] ({kindStr})"
+      let path = PackageLocation.packageLocation(loc)
+      $"Deprecate {path}{heldShort(target)} ({kindStr})"
     | Undeprecate(loc, target, _restating) ->
-      let path = ItemLocation.itemLocation(loc)
-      let hash = LanguageTools.ProgramTypes.Reference.hash(target)
-      $"Undeprecate {path} [{LanguageTools.ProgramTypes.hashToShort(hash)}]"
+      let path = PackageLocation.packageLocation(loc)
+      $"Undeprecate {path}{heldShort(target)}"
     | Rename(oldLocation, newLocation, _target, _references, _stamp) ->
       let oldName = ItemLocation.itemLocation(oldLocation)
       let newName = ItemLocation.itemLocation(newLocation)
@@ -3798,7 +3802,7 @@ module PackageOp =
       let path = ItemLocation.itemLocation(location)
       $"SetReferenceNames {path}"
     | UpdateDoc(location, part, text, _previous, _restating) ->
-      let path = ItemLocation.itemLocation(location)
+      let path = PackageLocation.packageLocation(location)
       // The first line of it, and only that: an op listing is for scanning, and a doc comment is
       // the one op payload with no length limit at all.
       let firstLine =

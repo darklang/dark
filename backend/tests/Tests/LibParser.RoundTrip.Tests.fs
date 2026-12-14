@@ -431,8 +431,7 @@ let person : (PT.PackageType.PackageType * PT.ItemLocation) =
                       typ = PT.TypeReference.TBool
                       description = "" } ] }
             ) } }
-  let location : PT.ItemLocation =
-    { owner = "Tests"; modules = []; name = "Person" }
+  let location : PT.ItemLocation = { owner = "Tests"; modules = []; name = "Person" }
   (packageType, location)
 
 let myEnum : (PT.PackageType.PackageType * PT.ItemLocation) =
@@ -488,8 +487,7 @@ let myEnum : (PT.PackageType.PackageType * PT.ItemLocation) =
                            description = "" } ]
                      description = "" }) ]
             ) } }
-  let location : PT.ItemLocation =
-    { owner = "Tests"; modules = []; name = "MyEnum" }
+  let location : PT.ItemLocation = { owner = "Tests"; modules = []; name = "MyEnum" }
   (packageType, location)
 
 let exprs =

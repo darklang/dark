@@ -118,6 +118,19 @@ module PT =
         id
         data
 
+  module PackageLocation =
+    let serialize id value =
+      makeSerializer
+        LibSerialization.Binary.Serializers.PT.Common.PackageLocation.write
+        id
+        value
+
+    let deserialize id data =
+      makeDeserializer
+        LibSerialization.Binary.Serializers.PT.Common.PackageLocation.read
+        id
+        data
+
   module PackageType =
     let serialize id value = makeSerializer PT.PackageType.write id value
     let deserialize id data = makeDeserializer PT.PackageType.read id data

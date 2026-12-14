@@ -49,7 +49,8 @@ type State =
     locationHistory: List<Location> }
 
 
-let initState(): State = State { currentLocation = Location.Root, locationHistory = [] }
+let initState(): State =
+  State { currentLocation = Location.Root, locationHistory = [] }
 
 
 let formatLocation(location: Location): String =
@@ -234,7 +235,10 @@ let currentDocs(
         [ (LanguageTools.ProgramTypes.DocPart.WholeItem, test.description) ])
       |> Stdlib.Option.withDefault([])
 
-  SCM.Docs.overlay(branchId, location, declared)
+  SCM.Docs.overlay(
+    branchId,
+    LanguageTools.ProgramTypes.PackageLocation.ofItem(kind, location),
+    declared)
 
 
 /// The text <param part> holds in <param docs>, or None when it names nothing there.
@@ -291,7 +295,12 @@ let updateDocsThatChanged(
               Some(LanguageTools.ProgramTypes.hashOfText(currentText))
 
           Some(
-            LanguageTools.ProgramTypes.PackageOp.UpdateDoc(location, part, text, previous, None)))
+            LanguageTools.ProgramTypes.PackageOp.UpdateDoc(
+              LanguageTools.ProgramTypes.PackageLocation.ofItem(kind, location),
+              part,
+              text,
+              previous,
+              None)))
 
   if Stdlib.List.isEmpty(updates) then
     []

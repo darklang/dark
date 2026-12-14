@@ -155,8 +155,7 @@ let private transformNameResolution
       nr
   | Error _ ->
     mapping.referenceName
-    |> Option.iter (fun visit ->
-      visit None None |> ignore<Option<PT.ItemLocation>>)
+    |> Option.iter (fun visit -> visit None None |> ignore<Option<PT.ItemLocation>>)
     nr
 
 /// A reference the save wrote, moved through a hash mapping like every other one.

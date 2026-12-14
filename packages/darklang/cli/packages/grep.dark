@@ -13,8 +13,7 @@ let itemsUnder(
   |> Stdlib.List.filter(fun((loc, _)) ->
     let path = Stdlib.List.prepend(loc.modules, loc.owner)
     Stdlib.List.take(path, Stdlib.List.length(scope)) == scope)
-  |> Stdlib.List.sortBy(fun((loc, _)) ->
-    PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))
+  |> Stdlib.List.sortBy(fun((loc, _)) -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))
 
 
 /// The source of the item <param reference> names at <param loc>, as `dark view --raw` prints it.

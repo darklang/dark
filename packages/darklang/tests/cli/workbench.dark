@@ -274,9 +274,7 @@ test workbenchModuleInspectPreviewsChildren =
 /// draws the page it already has, a move to the next item builds a new one, and a move back
 /// draws the first one again.
 test workbenchPageBuiltOncePerSelection =
-  let location =
-    Cli.Packages.moduleAt([ "Darklang", "Stdlib", "List" ])
-
+  let location = Cli.Packages.moduleAt([ "Darklang", "Stdlib", "List" ])
   let start = workbenchState()
   let items = Cli.Workbench.loadItems(SCM.Branch.mainBranchId, location)
   let selected =
@@ -362,9 +360,7 @@ test workbenchPageFollowsYourSave =
 
 
 test workbenchRunTestsAreLastInInspect =
-  let location =
-    Cli.Packages.moduleAt([ "Darklang", "Stdlib", "Float64" ])
-
+  let location = Cli.Packages.moduleAt([ "Darklang", "Stdlib", "Float64" ])
   let items = Cli.Workbench.loadItems(SCM.Branch.mainBranchId, location)
   let selected =
     Stdlib.List.findFirstIndex(items, fun item -> item.name == "sqrt")

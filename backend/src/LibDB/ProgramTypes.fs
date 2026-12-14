@@ -93,7 +93,8 @@ let resolve (branch : PT.BranchId) (path : PT.NamePath) : List<PT.PackageLocatio
     match PT.ItemLocation.ofNamePath path with
     | Some location ->
       match bindingAt branch location with
-      | Some(_, t) -> [ PT.PackageLocation.ofItem (PT.ItemKind.fromString t) location ]
+      | Some(_, t) ->
+        [ PT.PackageLocation.ofItem (PT.ItemKind.fromString t) location ]
       | None -> []
     | None -> []
   modules @ items

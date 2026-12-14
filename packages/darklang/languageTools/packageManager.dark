@@ -100,10 +100,7 @@ let bindingsNamed(
 
 /// Everything <param path> names on <param branchId>: the module it is, and the item bound there.
 /// A path can be both: `Darklang.Stdlib.Int64.Add` is a module and an impl.
-let resolve(
-  branchId: Uuid,
-  path: ProgramTypes.NamePath)
-  : List<ProgramTypes.PackageLocation> =
+let resolve(branchId: Uuid, path: ProgramTypes.NamePath): List<ProgramTypes.PackageLocation> =
   Builtin.pmResolve(branchId, path)
 
 
@@ -420,8 +417,7 @@ module Test =
     | Ok(resolved) ->
       resolved.location
       == Some(
-        ProgramTypes.ItemLocation
-          { owner = "Darklang", modules = [ "Stdlib", "Test" ], name = fn })
+        ProgramTypes.ItemLocation { owner = "Darklang", modules = [ "Stdlib", "Test" ], name = fn })
     | Error(_) -> false
 
 
@@ -797,7 +793,17 @@ let currentDeprecation(
   hash: ProgramTypes.Hash,
   itemKind: ProgramTypes.ItemKind)
   : Option<(ProgramTypes.DeprecationKind * String)> =
-  Builtin.pmGetCurrentDeprecation(branchId, location, hash, itemKind)
+  deprecationAt(branchId, ProgramTypes.PackageLocation.ofItem(itemKind, location), Some(hash))
+
+
+/// The deprecation in effect at <param location>, on the content <param held> there; a module
+/// holds none. `currentDeprecation` for any location.
+let deprecationAt(
+  branchId: Uuid,
+  location: ProgramTypes.PackageLocation,
+  held: Option<ProgramTypes.Hash>)
+  : Option<(ProgramTypes.DeprecationKind * String)> =
+  Builtin.pmGetCurrentDeprecation(branchId, location, held)
 
 
 module Search =

@@ -431,7 +431,7 @@ test anUnbindOnABranchTakesTheNameOffMainWhenItMerges =
       says(
         dark,
         [ "eval"
-          "Darklang.SCM.PackageOps.add(Builtin.scmCurrentBranch(), [ Darklang.LanguageTools.ProgramTypes.PackageOp.Unbind(Darklang.LanguageTools.ProgramTypes.ItemLocation { owner = \"Tests\", modules = [ \"App\" ], name = \"gone\" }, Stdlib.Option.Option.None) ])" ],
+          "Darklang.SCM.PackageOps.add(Builtin.scmCurrentBranch(), [ Darklang.LanguageTools.ProgramTypes.PackageOp.Unbind(Darklang.LanguageTools.ProgramTypes.PackageLocation.Fn(Darklang.LanguageTools.ProgramTypes.ItemLocation { owner = \"Tests\", modules = [ \"App\" ], name = \"gone\" }), Stdlib.Option.Option.None) ])" ],
         "Ok",
         "the unbind is authored on the branch")
 

@@ -87,8 +87,7 @@ let locationOf(parts: List<String>): Option<LanguageTools.ProgramTypes.ItemLocat
       |> Stdlib.List.drop(1)
       |> Stdlib.List.dropLast
 
-    Some(
-      LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name })
+    Some(LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name })
   | _ -> None
 
 

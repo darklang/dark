@@ -6,8 +6,7 @@ let withNames(
   location: LanguageTools.ProgramTypes.ItemLocation,
   target: LanguageTools.ProgramTypes.Reference,
   names:
-    List<
-      (LanguageTools.ProgramTypes.Reference * Option<LanguageTools.ProgramTypes.ItemLocation>)>)
+    List<(LanguageTools.ProgramTypes.Reference * Option<LanguageTools.ProgramTypes.ItemLocation>)>)
   : List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot> =
   let others =
     snapshots
@@ -25,8 +24,7 @@ let namesAt(
   location: LanguageTools.ProgramTypes.ItemLocation,
   target: LanguageTools.ProgramTypes.Reference)
   : Option<
-  List<
-    (LanguageTools.ProgramTypes.Reference * Option<LanguageTools.ProgramTypes.ItemLocation>)>> =
+  List<(LanguageTools.ProgramTypes.Reference * Option<LanguageTools.ProgramTypes.ItemLocation>)>> =
   snapshots
   |> Stdlib.List.findFirst(fun s -> s.location == location && s.target == target)
   |> Stdlib.Option.map(fun s -> s.names)
@@ -71,8 +69,7 @@ let applyReferenceNames(
 /// Read the reference names from stored declarations.
 /// Apply the branch's later changes to those names separately.
 let storedReferenceSnapshots(
-  sources:
-    List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)>)
+  sources: List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)>)
   : List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot> =
   Builtin.pmStoredReferenceSnapshots(sources)
 
@@ -84,7 +81,7 @@ let revisionTouches(
   : Bool =
   match op with
   | SetName(loc, _, _) -> loc == location
-  | Unbind(loc, _) -> loc == location
+  | Unbind(at, _) -> LanguageTools.ProgramTypes.PackageLocation.itemLocation(at) == Some(location)
   | SetReferenceNames(loc, _, _, _) -> loc == location
   | Decision(_, loc, _, Override(_)) -> loc == location
   | Decision(_, loc, _, Restore(_, _, _)) -> loc == location

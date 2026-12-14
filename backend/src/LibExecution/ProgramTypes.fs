@@ -913,21 +913,19 @@ type PackageOp =
   /// Filled in where the store is known -- authoring, propagation, a rename -- and None from the parsers,
   /// which read source files and have no store to ask. So None means "no predecessor known", and the
   /// detector only concludes anything from BOTH sides being None.
-  | SetName of
-    location : ItemLocation *
-    target : Reference *
-    previous : Option<Hash>
+  | SetName of location : ItemLocation * target : Reference * previous : Option<Hash>
 
   /// A name stops existing. The fold unlists whatever is live at the location and nothing else: the
   /// content stays reachable by hash for anything that still references it, and a caller that does is
   /// what `constraints` is for. `previous` is the hash it unbound, for the same reason `SetName`
   /// carries one: a merge wants to know what was replaced.
   ///
-  /// Not a `Deprecate`: a deprecated name still resolves. A location's identity is
-  /// (owner, modules, name), so no kind: whatever kind holds the name is what goes.
-  | Unbind of location : ItemLocation * previous : Option<Hash>
+  /// Not a `Deprecate`: a deprecated name still resolves. Only an item has a binding to remove: a
+  /// module is there while something is in it.
+  | Unbind of location : PackageLocation * previous : Option<Hash>
 
-  // Deprecation: author-initiated annotation on a NAME, and the content it held when said.
+  // Deprecation: author-initiated annotation on a NAME, and the content it held when said. A
+  // module is a name too, and holds no content, so its `target` is None.
   //
   // Keyed on the location, like `UpdateDoc`, because content is shared: `Probe.v = 5` is the same
   // item as every other `= 5` in the store, and deprecating the probe must not deprecate those.
@@ -960,8 +958,8 @@ type PackageOp =
   // the op that said it the first time and folds to nothing. `Inserts.restateOrDrop` stamps it, via `PT.restating`, and only when what the op says is
   // not what currently stands.
   | Deprecate of
-    location : ItemLocation *
-    target : Reference *
+    location : PackageLocation *
+    target : Option<Hash> *
     kind : DeprecationKind *
     message : string *
     restating : Option<string>
@@ -974,8 +972,8 @@ type PackageOp =
   /// Merging into main doesn't check permissions, so a branch's `Undeprecate` can silently
   /// un-Harmful an item.
   | Undeprecate of
-    location : ItemLocation *
-    target : Reference *
+    location : PackageLocation *
+    target : Option<Hash> *
     restating : Option<string>
 
   /// What the thing at a NAME says about itself, or one named part of it.
@@ -1003,7 +1001,7 @@ type PackageOp =
   /// `{ text: String, about: PackageThing }`, so that examples, deprecation notes and a third
   /// party's annotations of code they do not own are all one mechanism.
   | UpdateDoc of
-    location : ItemLocation *
+    location : PackageLocation *
     part : DocPart *
     text : string *
     previous : Option<Hash> *
@@ -1226,7 +1224,8 @@ module ModulePath =
     | [] -> None
 
   /// The module an item is in.
-  let ofItem (l : ItemLocation) : ModulePath = { owner = l.owner; modules = l.modules }
+  let ofItem (l : ItemLocation) : ModulePath =
+    { owner = l.owner; modules = l.modules }
 
 
 module ItemLocation =
@@ -1261,6 +1260,23 @@ module PackageLocation =
     | PackageLocation.TraitImpl l -> Some(ItemKind.TraitImpl, l)
     | PackageLocation.Test l -> Some(ItemKind.Test, l)
 
+  /// The module a location is in: itself for a module, the module holding it for an item.
+  let modulePath (l : PackageLocation) : ModulePath =
+    match l with
+    | PackageLocation.Module m -> m
+    | PackageLocation.Fn i
+    | PackageLocation.Type i
+    | PackageLocation.Value i
+    | PackageLocation.Trait i
+    | PackageLocation.TraitImpl i
+    | PackageLocation.Test i -> ModulePath.ofItem i
+
+  /// The kind as the store spells it: `module`, or `ItemKind.toString`.
+  let kindString (l : PackageLocation) : string =
+    match item l with
+    | Some(kind, _) -> kind.toString ()
+    | None -> "module"
+
   /// The full path, owner first.
   let toNamePath (l : PackageLocation) : NamePath =
     match l with
@@ -1273,6 +1289,11 @@ module PackageLocation =
     | PackageLocation.Test i -> i.owner :: i.modules @ [ i.name ]
 
 
+/// The item a location names, whatever its kind; no match for a module.
+let (|ItemAt|_|) (l : PackageLocation) : Option<ItemLocation> =
+  PackageLocation.item l |> Option.map snd
+
+
 /// A `Rename` removes the old name with `Unbind` and adds the new name with `SetName`.
 /// A `Restore` uses `SetName` to put the earlier version back at its name.
 /// Other operations stay as they are.
@@ -1281,7 +1302,10 @@ module PackageLocation =
 let packageOpBindingEffects (op : PackageOp) : List<PackageOp> =
   match op with
   | PackageOp.Rename(oldLocation, newLocation, target, _, _) ->
-    [ PackageOp.Unbind(oldLocation, Some target.hash)
+    [ PackageOp.Unbind(
+        PackageLocation.ofItem target.kind oldLocation,
+        Some target.hash
+      )
       PackageOp.SetName(newLocation, target, None) ]
   | PackageOp.Decision(_, location, _, DecisionKind.Restore(_, target, _)) ->
     [ PackageOp.SetName(location, target, None) ]
@@ -1583,10 +1607,7 @@ type PackageManager =
       HashSet<string>(traits |> List.map (fun (_, loc) -> loc.name))
     let traitNames = PackageManager.unionTraitNames ownTraitNames pm.traitNames
 
-    let find
-      (own : Map<ItemLocation, Hash>)
-      (below : ItemLocation -> Option<Hash>)
-      =
+    let find (own : Map<ItemLocation, Hash>) (below : ItemLocation -> Option<Hash>) =
       fun location ->
         match Map.tryFind location own with
         | Some hash -> (Some hash)

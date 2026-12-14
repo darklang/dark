@@ -218,7 +218,7 @@ let write (w : BinaryWriter) (op : PackageOp) : unit =
       String.write w h
   | PackageOp.Unbind(location, previous) ->
     w.Write(12uy)
-    ItemLocation.write w location
+    PackageLocation.write w location
     match previous with
     | None -> w.Write(0uy)
     | Some(Hash h) ->
@@ -227,15 +227,15 @@ let write (w : BinaryWriter) (op : PackageOp) : unit =
   // 20 and 21, not 4 and 5: those carried no location, from when a deprecation keyed on content.
   | PackageOp.Deprecate(location, target, kind, message, restating) ->
     w.Write(20uy)
-    ItemLocation.write w location
-    Reference.write w target
+    PackageLocation.write w location
+    Option.write w Hash.write target
     DeprecationKind.write w kind
     String.write w message
     Option.write w String.write restating
   | PackageOp.Undeprecate(location, target, restating) ->
     w.Write(21uy)
-    ItemLocation.write w location
-    Reference.write w target
+    PackageLocation.write w location
+    Option.write w Hash.write target
     Option.write w String.write restating
   | PackageOp.Rename(oldLocation, newLocation, target, references, stamp) ->
     w.Write(19uy)
@@ -254,7 +254,7 @@ let write (w : BinaryWriter) (op : PackageOp) : unit =
       { location = location; target = target; names = names; restating = restating }
   | PackageOp.UpdateDoc(location, part, text, previous, restating) ->
     w.Write(14uy)
-    ItemLocation.write w location
+    PackageLocation.write w location
     DocPart.write w part
     String.write w text
     (match previous with
@@ -307,7 +307,7 @@ let read (r : BinaryReader) : PackageOp =
       | b -> raiseFormatError $"Invalid SetName previous tag: {b}"
     PackageOp.SetName(location, target, previous)
   | 12uy ->
-    let location = ItemLocation.read r
+    let location = PackageLocation.read r
     let previous =
       match r.ReadByte() with
       | 0uy -> None
@@ -315,14 +315,14 @@ let read (r : BinaryReader) : PackageOp =
       | b -> raiseFormatError $"Invalid Unbind previous tag: {b}"
     PackageOp.Unbind(location, previous)
   | 20uy ->
-    let location = ItemLocation.read r
-    let target = Reference.read r
+    let location = PackageLocation.read r
+    let target = Option.read r Hash.read
     let kind = DeprecationKind.read r
     let message = String.read r
     PackageOp.Deprecate(location, target, kind, message, Option.read r String.read)
   | 21uy ->
-    let location = ItemLocation.read r
-    let target = Reference.read r
+    let location = PackageLocation.read r
+    let target = Option.read r Hash.read
     PackageOp.Undeprecate(location, target, Option.read r String.read)
   | 19uy ->
     let oldLocation = ItemLocation.read r
@@ -345,7 +345,7 @@ let read (r : BinaryReader) : PackageOp =
       snapshot.restating
     )
   | 14uy ->
-    let location = ItemLocation.read r
+    let location = PackageLocation.read r
     let part = DocPart.read r
     let text = String.read r
     let previous =

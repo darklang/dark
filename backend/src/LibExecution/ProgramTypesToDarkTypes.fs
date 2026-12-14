@@ -68,7 +68,8 @@ module ItemLocation =
 
 
 module ModulePath =
-  let typeName = Dval.memoTypeName PackageRefs.Type.LanguageTools.ProgramTypes.modulePath
+  let typeName =
+    Dval.memoTypeName PackageRefs.Type.LanguageTools.ProgramTypes.modulePath
   let knownType () = KTCustomType(typeName (), [])
 
   let toDT (m : PT.ModulePath) : Dval =
@@ -104,14 +105,19 @@ module PackageLocation =
 
   let fromDT (d : Dval) : PT.PackageLocation =
     match d with
-    | DEnum(_, _, [], "Module", [ m ]) -> PT.PackageLocation.Module(ModulePath.fromDT m)
+    | DEnum(_, _, [], "Module", [ m ]) ->
+      PT.PackageLocation.Module(ModulePath.fromDT m)
     | DEnum(_, _, [], "Fn", [ i ]) -> PT.PackageLocation.Fn(ItemLocation.fromDT i)
-    | DEnum(_, _, [], "Type", [ i ]) -> PT.PackageLocation.Type(ItemLocation.fromDT i)
-    | DEnum(_, _, [], "Value", [ i ]) -> PT.PackageLocation.Value(ItemLocation.fromDT i)
-    | DEnum(_, _, [], "Trait", [ i ]) -> PT.PackageLocation.Trait(ItemLocation.fromDT i)
+    | DEnum(_, _, [], "Type", [ i ]) ->
+      PT.PackageLocation.Type(ItemLocation.fromDT i)
+    | DEnum(_, _, [], "Value", [ i ]) ->
+      PT.PackageLocation.Value(ItemLocation.fromDT i)
+    | DEnum(_, _, [], "Trait", [ i ]) ->
+      PT.PackageLocation.Trait(ItemLocation.fromDT i)
     | DEnum(_, _, [], "TraitImpl", [ i ]) ->
       PT.PackageLocation.TraitImpl(ItemLocation.fromDT i)
-    | DEnum(_, _, [], "Test", [ i ]) -> PT.PackageLocation.Test(ItemLocation.fromDT i)
+    | DEnum(_, _, [], "Test", [ i ]) ->
+      PT.PackageLocation.Test(ItemLocation.fromDT i)
     | _ -> Exception.raiseInternal "Invalid PackageLocation" []
 
 
@@ -2113,8 +2119,7 @@ module LocatedItem =
     : Dval =
     let fields =
       RecordFields.ofList
-        [ "entity", entityToDT i.entity
-          "location", ItemLocation.toDT i.location ]
+        [ "entity", entityToDT i.entity; "location", ItemLocation.toDT i.location ]
     DRecord(typeName (), typeName (), [ VT.known entityKT ], fields)
 
   let fromDT (entityFromDT : Dval -> 'T) (d : Dval) : PT.LocatedItem<'T> =
@@ -2294,10 +2299,7 @@ module ReferenceNamesSnapshot =
       KTTuple(
         VT.known (Reference.knownType ()),
         VT.known (
-          KTCustomType(
-            Dval.optionType (),
-            [ VT.known (ItemLocation.knownType ()) ]
-          )
+          KTCustomType(Dval.optionType (), [ VT.known (ItemLocation.knownType ()) ])
         ),
         []
       )
@@ -2422,17 +2424,17 @@ module PackageOp =
         "SetName",
         [ ItemLocation.toDT loc; Reference.toDT target; previousToDT previous ]
       | PT.PackageOp.Unbind(loc, previous) ->
-        "Unbind", [ ItemLocation.toDT loc; previousToDT previous ]
+        "Unbind", [ PackageLocation.toDT loc; previousToDT previous ]
       | PT.PackageOp.Deprecate(location, target, kind, message, restating) ->
         "Deprecate",
-        [ ItemLocation.toDT location
-          Reference.toDT target
+        [ PackageLocation.toDT location
+          previousToDT target
           DeprecationKind.toDT kind
           DString message
           stampToDT restating ]
       | PT.PackageOp.Undeprecate(location, target, restating) ->
         "Undeprecate",
-        [ ItemLocation.toDT location; Reference.toDT target; stampToDT restating ]
+        [ PackageLocation.toDT location; previousToDT target; stampToDT restating ]
       | PT.PackageOp.Rename(oldLocation, newLocation, target, references, stamp) ->
         "Rename",
         [ ItemLocation.toDT oldLocation
@@ -2450,7 +2452,7 @@ module PackageOp =
           stampToDT restating ]
       | PT.PackageOp.UpdateDoc(location, part, text, previous, restating) ->
         "UpdateDoc",
-        [ ItemLocation.toDT location
+        [ PackageLocation.toDT location
           DocPart.toDT part
           DString text
           previousToDT previous
@@ -2486,7 +2488,7 @@ module PackageOp =
         )
       )
     | DEnum(_, _, [], "Unbind", [ loc; previous ]) ->
-      Some(PT.PackageOp.Unbind(ItemLocation.fromDT loc, previousFromDT previous))
+      Some(PT.PackageOp.Unbind(PackageLocation.fromDT loc, previousFromDT previous))
     | DEnum(_,
             _,
             [],
@@ -2494,8 +2496,8 @@ module PackageOp =
             [ location; target; kind; DString message; restating ]) ->
       Some(
         PT.PackageOp.Deprecate(
-          ItemLocation.fromDT location,
-          Reference.fromDT target,
+          PackageLocation.fromDT location,
+          previousFromDT target,
           DeprecationKind.fromDT kind,
           message,
           stampFromDT restating
@@ -2504,8 +2506,8 @@ module PackageOp =
     | DEnum(_, _, [], "Undeprecate", [ location; target; restating ]) ->
       Some(
         PT.PackageOp.Undeprecate(
-          ItemLocation.fromDT location,
-          Reference.fromDT target,
+          PackageLocation.fromDT location,
+          previousFromDT target,
           stampFromDT restating
         )
       )
@@ -2548,7 +2550,7 @@ module PackageOp =
       let restating = stampFromDT restating
       Some(
         PT.PackageOp.UpdateDoc(
-          ItemLocation.fromDT location,
+          PackageLocation.fromDT location,
           DocPart.fromDT part,
           text,
           previousFromDT previous,

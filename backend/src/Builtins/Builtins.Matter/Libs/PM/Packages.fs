@@ -1345,13 +1345,12 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
             "the branch to read as; main is `SCM.Branch.mainBranchId`"
           Param.make
             "location"
-            (TCustomType(NR.ok (PT2DT.ItemLocation.typeName ()), []))
-            "the name the item is deprecated at"
-          Param.make "itemHash" (TCustomType(NR.ok (PT2DT.Hash.typeName ()), [])) ""
+            (TCustomType(NR.ok (PT2DT.PackageLocation.typeName ()), []))
+            "the name deprecated"
           Param.make
-            "itemKind"
-            (TCustomType(NR.ok (PT2DT.ItemKind.typeName ()), []))
-            "fn, type, value, trait, impl or test" ]
+            "held"
+            (TypeReference.option (TCustomType(NR.ok (PT2DT.Hash.typeName ()), [])))
+            "the content the name holds; None for a module" ]
       returnType =
         TypeReference.option (
           TTuple(
@@ -1361,21 +1360,20 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
           )
         )
       description =
-        "Current deprecation state for an item at a name, as <param branchId> sees it: main's "
+        "Current deprecation state at a name, as <param branchId> sees it: main's "
         + "state with the branch chain's own Deprecate/Undeprecate ops layered over it. "
         + "Deprecation is said at a name, so another name holding the same content has its "
         + "own answer. None = not deprecated; Some (kind, message) otherwise."
       fn =
         (function
-        | _, _, _, [| DUuid branchId; locationDval; hashDval; itemKindDval |] ->
-          let hash = PT2DT.Hash.fromDT hashDval
-          let itemKind = PT2DT.ItemKind.fromDT itemKindDval
+        | _, _, _, [| DUuid branchId; locationDval; heldDval |] ->
+          let held =
+            LibExecution.CommonToDarkTypes.Option.fromDT PT2DT.Hash.fromDT heldDval
           let result =
             LibDB.Queries.getCurrentDeprecationFor
               (PT.BranchId.Id branchId)
-              (PT2DT.ItemLocation.fromDT locationDval)
-              hash
-              itemKind
+              (PT2DT.PackageLocation.fromDT locationDval)
+              held
           let tupleKT =
             KTTuple(
               VT.known (PT2DT.DeprecationKind.knownType ()),
@@ -1400,7 +1398,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         [ branchParam
           Param.make
             "location"
-            (TCustomType(NR.ok (PT2DT.ItemLocation.typeName ()), []))
+            (TCustomType(NR.ok (PT2DT.PackageLocation.typeName ()), []))
             "" ]
       returnType =
         TList(
@@ -1412,7 +1410,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       fn =
         (function
         | _, _, _, [| DUuid branchId; location |] ->
-          let location = PT2DT.ItemLocation.fromDT location
+          let location = PT2DT.PackageLocation.fromDT location
           let docs = LibDB.Docs.docsAt (branchOfParam branchId) location
 
           let partKT = VT.known (PT2DT.DocPart.knownType ())

@@ -64,18 +64,15 @@ let applySegment(
   | Up ->
     match location with
     | Root -> Error("Already at root - cannot go to parent")
-    | At(Module(m)) -> Ok(moduleAt(Stdlib.List.dropLast(LanguageTools.ProgramTypes.ModulePath.toNamePath(m))))
+    | At(Module(m)) ->
+      Ok(moduleAt(Stdlib.List.dropLast(LanguageTools.ProgramTypes.ModulePath.toNamePath(m))))
     // An item's parent is the module it lives in.
     | item -> Ok(moduleAt(modulePathOf(item)))
   | Into(name) -> resolveEntity(branchId, getCurrentModulePath(location), name)
 
 
 /// What <param name> under <param basePath> names, one place: what `cd` and `view` go to.
-let resolveEntity(
-  branchId: Uuid,
-  basePath: List<String>,
-  name: String)
-  : Result<Location, String> =
+let resolveEntity(branchId: Uuid, basePath: List<String>, name: String): Result<Location, String> =
   let path = Stdlib.List.append(basePath, name)
   let found = LanguageTools.PackageManager.resolve(branchId, path)
 
@@ -308,11 +305,7 @@ let applyPathFrom(
 
 /// Where <param path> leads from <param start>. A dotted name that leads nowhere says which code
 /// names are near it, the way an unresolved name in code does (<fn Errors.didYouMean>).
-let traverse(
-  branchId: Uuid,
-  start: Location,
-  path: String)
-  : Result<Location, String> =
+let traverse(branchId: Uuid, start: Location, path: String): Result<Location, String> =
   match applyPathFrom(branchId, start, parsePath(path)) with
   | Ok(loc) -> Ok(loc)
   | Error(e) ->
@@ -339,7 +332,10 @@ let preferType(branchId: Uuid, location: Location): Location =
   | At(Module(m)) ->
     let path = LanguageTools.ProgramTypes.ModulePath.toNamePath(m)
     let found = LanguageTools.PackageManager.resolve(branchId, path)
-    match Stdlib.List.findFirst(found, fun l -> match l with | Type(_) -> true | _ -> false) with
+    match Stdlib.List.findFirst(found, fun l ->
+            match l with
+            | Type(_) -> true
+            | _ -> false) with
     | Some(t) -> Location.At(t)
     | None -> location
   | _ -> location

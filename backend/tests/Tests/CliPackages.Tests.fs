@@ -2089,7 +2089,7 @@ let twoWordingsForOneDocRecordAConflict =
 
         // What a peer's op looks like on arrival: it names a predecessor nobody here ever wrote.
         let theirs =
-          "Darklang.SCM.PackageOps.add(Builtin.scmCurrentBranch(), [Darklang.LanguageTools.ProgramTypes.PackageOp.UpdateDoc(Darklang.LanguageTools.ProgramTypes.ItemLocation { owner = \"Tests\", modules = [\"DocClash\"], name = \"f\" }, Darklang.LanguageTools.ProgramTypes.DocPart.WholeItem, \"theirs, written somewhere else\", Stdlib.Option.Option.Some(Darklang.LanguageTools.ProgramTypes.hashOfText(\"a text this store never had\")), Stdlib.Option.Option.None)])"
+          "Darklang.SCM.PackageOps.add(Builtin.scmCurrentBranch(), [Darklang.LanguageTools.ProgramTypes.PackageOp.UpdateDoc(Darklang.LanguageTools.ProgramTypes.PackageLocation.Fn(Darklang.LanguageTools.ProgramTypes.ItemLocation { owner = \"Tests\", modules = [\"DocClash\"], name = \"f\" }), Darklang.LanguageTools.ProgramTypes.DocPart.WholeItem, \"theirs, written somewhere else\", Stdlib.Option.Option.Some(Darklang.LanguageTools.ProgramTypes.hashOfText(\"a text this store never had\")), Stdlib.Option.Option.None)])"
           + ""
           + ""
           + ""

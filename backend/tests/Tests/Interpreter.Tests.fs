@@ -1814,10 +1814,7 @@ let callBox(): String = {q}.guarded({q}.Box {{ boxWidth{r} = 1 }})
 
 let callCrate(): String = {q}.guarded({q}.Crate {{ crateDepth{r} = 1 }})"
       // Read back from the store: the refresh may have re-hashed what the parse returned.
-      let current
-        (find : PT.ItemLocation -> Option<PT.Hash>)
-        (l : PT.ItemLocation)
-        =
+      let current (find : PT.ItemLocation -> Option<PT.Hash>) (l : PT.ItemLocation) =
         task {
           match find l with
           | Some h -> return h
@@ -1850,8 +1847,8 @@ let callCrate(): String = {q}.guarded({q}.Crate {{ crateDepth{r} = 1 }})"
       let _ =
         LibDB.Inserts.insertAndApplyOps
           [ PT.PackageOp.Deprecate(
-              boxImplAt,
-              PT.Reference.PackageTraitImpl boxImpl,
+              PT.PackageLocation.TraitImpl boxImplAt,
+              Some boxImpl,
               PT.DeprecationKind.Deprecated,
               "bound memo test",
               None

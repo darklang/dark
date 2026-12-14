@@ -605,8 +605,7 @@ module Hashing =
   /// hashed the seed grows with its substitution, so subsequent SCCs see it via either lookup path.
   let computeHashesWithSCCs
     (seed : Canonical.Substitution)
-    (types :
-      Map<string, PT.PackageType.PackageType * Hash * Option<PT.ItemLocation>>)
+    (types : Map<string, PT.PackageType.PackageType * Hash * Option<PT.ItemLocation>>)
     (fns : Map<string, PT.PackageFn.PackageFn * Hash * Option<PT.ItemLocation>>)
     (values :
       Map<string, PT.PackageValue.PackageValue * Hash * Option<PT.ItemLocation>>)

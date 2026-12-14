@@ -1040,6 +1040,17 @@ module ProgramTypes =
       { owner = "MyOrg"; modules = []; name = "helper" }
       { owner = "Test"; modules = [ "Nested"; "Module" ]; name = "value" } ]
 
+  /// One of each case, and an owner: a module with no modules.
+  let pointers : List<PackageLocation> =
+    [ PackageLocation.Module { owner = "MyOrg"; modules = [] }
+      PackageLocation.Module { owner = "Test"; modules = [ "Nested"; "Module" ] }
+      PackageLocation.Fn itemLocation
+      PackageLocation.Type itemLocation
+      PackageLocation.Value packageLocations[2]
+      PackageLocation.Trait packageLocations[1]
+      PackageLocation.TraitImpl itemLocation
+      PackageLocation.Test itemLocation ]
+
   /// Every `PackageOp` case, and every shape within a case that the writer branches on.
   ///
   /// This is the format two machines must agree on byte for byte to converge, and the fold covers it
@@ -1051,9 +1062,11 @@ module ProgramTypes =
   /// that is not 64 hex characters, which takes the writer's fallback branch.
   let packageOps : List<PackageOp> =
     let loc = itemLocation
-    let otherLoc : ItemLocation =
-      { owner = "MyOrg"; modules = []; name = "helper" }
+    let otherLoc : ItemLocation = { owner = "MyOrg"; modules = []; name = "helper" }
     let shortHash = Hash "beef"
+    let fnAt = PackageLocation.Fn loc
+    let ownerAt = PackageLocation.Module { owner = "MyOrg"; modules = [] }
+    let moduleAt = PackageLocation.Module { owner = "MyOrg"; modules = [ "A"; "B" ] }
 
     [ AddType packageTypes[0]
       AddType boundedPackageType
@@ -1072,20 +1085,15 @@ module ProgramTypes =
       SetName(otherLoc, Reference.PackageValue shortHash, None)
       SetName(otherLoc, Reference.PackageTest hashPT, None)
 
-      Unbind(loc, None)
-      Unbind(otherLoc, Some hashPT)
+      Unbind(fnAt, None)
+      Unbind(PackageLocation.Trait otherLoc, Some hashPT)
+      Unbind(PackageLocation.Test otherLoc, None)
 
+      Deprecate(fnAt, Some hashPT, DeprecationKind.Deprecated, "gone", None)
+      Deprecate(fnAt, Some hashPT, DeprecationKind.Harmful, "", None)
       Deprecate(
-        loc,
-        Reference.PackageFn hashPT,
-        DeprecationKind.Deprecated,
-        "gone",
-        None
-      )
-      Deprecate(loc, Reference.PackageFn hashPT, DeprecationKind.Harmful, "", None)
-      Deprecate(
-        otherLoc,
-        Reference.PackageType hashPT,
+        PackageLocation.Type otherLoc,
+        Some hashPT,
         DeprecationKind.WithReplacement(Reference.PackageType shortHash),
         "use the other one",
         None
@@ -1094,18 +1102,23 @@ module ProgramTypes =
       // said again after that, each made a distinct op by its stamp. The stamp rides on the
       // existing tags as a trailing field, so these two also pin that the reader finds it.
       Deprecate(
-        loc,
-        Reference.PackageFn hashPT,
+        fnAt,
+        Some hashPT,
         DeprecationKind.Deprecated,
         "gone",
         Some "2026-01-01T00:00:00.000Z-0001"
       )
-      Undeprecate(loc, Reference.PackageValue hashPT, None)
+      Undeprecate(PackageLocation.Value loc, Some hashPT, None)
       Undeprecate(
-        loc,
-        Reference.PackageValue hashPT,
+        PackageLocation.Value loc,
+        Some hashPT,
         Some "2026-01-01T00:00:00.000Z-0002"
       )
+      // A module holds no content, so its deprecation names none; an owner is a module too.
+      Deprecate(moduleAt, None, DeprecationKind.Deprecated, "moved", None)
+      Undeprecate(ownerAt, None, None)
+      UpdateDoc(moduleAt, DocPart.WholeItem, "What the module is for.", None, None)
+      UpdateDoc(ownerAt, DocPart.WholeItem, "", Some shortHash, None)
       Rename(
         loc,
         otherLoc,
@@ -1125,12 +1138,12 @@ module ProgramTypes =
           Reference.PackageType hashPT, None ],
         Some "restated"
       )
-      UpdateDoc(loc, DocPart.WholeItem, "What it says about itself.", None, None)
+      UpdateDoc(fnAt, DocPart.WholeItem, "What it says about itself.", None, None)
       // The empty text is a real op: it is how a doc is cleared.
-      UpdateDoc(loc, DocPart.WholeItem, "", Some shortHash, None)
+      UpdateDoc(fnAt, DocPart.WholeItem, "", Some shortHash, None)
       // A restatement: the same text said again, made a distinct op by its stamp.
       UpdateDoc(
-        loc,
+        fnAt,
         DocPart.WholeItem,
         "What it says about itself.",
         None,
@@ -1139,21 +1152,21 @@ module ProgramTypes =
       // One per nested part, because each carries a name or an index the whole-item case does not,
       // and a serializer that dropped it would still round-trip the ones above.
       UpdateDoc(
-        loc,
+        fnAt,
         DocPart.RecordField "theField",
         "what the field is for",
         Some hashPT,
         None
       )
       UpdateDoc(
-        loc,
+        fnAt,
         DocPart.EnumCase "TheCase",
         "when this case applies",
         None,
         None
       )
-      UpdateDoc(loc, DocPart.Parameter 2, "what to pass", Some shortHash, None)
-      UpdateDoc(loc, DocPart.ParameterName 1, "count", None, None)
+      UpdateDoc(fnAt, DocPart.Parameter 2, "what to pass", Some shortHash, None)
+      UpdateDoc(fnAt, DocPart.ParameterName 1, "count", None, None)
 
       Decision(
         "d1",

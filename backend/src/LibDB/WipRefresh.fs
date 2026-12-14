@@ -140,7 +140,7 @@ let private refreshableOps ops =
         | PT.PackageOp.SetName(location, target, _)
         | PT.PackageOp.Decision(_, location, _, PT.DecisionKind.Override target) ->
           Map.add location target bindings
-        | PT.PackageOp.Unbind(location, _) -> Map.remove location bindings
+        | PT.PackageOp.Unbind(PT.ItemAt location, _) -> Map.remove location bindings
         | _ -> bindings)
       Map.empty
   let latest =

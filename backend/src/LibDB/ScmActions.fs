@@ -678,7 +678,8 @@ let private touchesLocation
       | PT.PackageOp.SetName(l, _, _)
       | PT.PackageOp.Decision(_, l, _, PT.DecisionKind.Override _) ->
         sameLocation l loc
-      | PT.PackageOp.Unbind(l, _) -> not branch.IsMain && sameLocation l loc
+      | PT.PackageOp.Unbind(PT.ItemAt l, _) ->
+        not branch.IsMain && sameLocation l loc
       | _ -> false)
 
 /// What survives <param what> of <param branch>'s draft, in draft order.
@@ -1137,7 +1138,7 @@ let private movesKey
     |> List.exists (fun effect ->
       match effect with
       | PT.PackageOp.SetName(loc, _, _)
-      | PT.PackageOp.Unbind(loc, _)
+      | PT.PackageOp.Unbind(PT.ItemAt loc, _)
       | PT.PackageOp.Decision(_, loc, _, PT.DecisionKind.Override _) -> isKey loc
       | _ -> false)
 
@@ -1154,6 +1155,14 @@ let private itemKindOf (itemType : string) : PT.ItemKind =
   | "impl" -> PT.ItemKind.TraitImpl
   | "test" -> PT.ItemKind.Test
   | _ -> PT.ItemKind.Fn
+
+/// What <param c> is about: a module, or the item of its kind at its name.
+let pointerOfConflict (c : Detect.Conflict) : PT.PackageLocation =
+  let location = locationOfConflict c
+  if c.itemType = "module" then
+    PT.PackageLocation.Module { owner = location.owner; modules = location.modules }
+  else
+    PT.PackageLocation.ofItem (itemKindOf c.itemType) location
 
 /// REBASE <param branchId> onto its parent: accept the parent's current state as its new base.
 ///

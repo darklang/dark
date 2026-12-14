@@ -158,7 +158,9 @@ let docIdIfWanted(wantedFqns: List<String>, e: PackageOps.DraftEntry): Option<St
     | _ -> None
 
   match location with
-  | Some(loc) -> if Stdlib.List.contains(wantedFqns, fqnOf(loc)) then Some(e.id) else None
+  | Some(loc) ->
+    let fqn = Stdlib.String.join(LanguageTools.ProgramTypes.PackageLocation.toNamePath(loc), ".")
+    if Stdlib.List.contains(wantedFqns, fqn) then Some(e.id) else None
   | None -> None
 
 

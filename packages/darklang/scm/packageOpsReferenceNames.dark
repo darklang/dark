@@ -4,8 +4,7 @@ module Darklang.SCM.PackageOps
 /// Keep them in code order, with a separate entry for each use of a name.
 let referenceSnapshots(
   branch: Uuid,
-  sources:
-    List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)>)
+  sources: List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)>)
   : List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot> =
   referenceSnapshotsAt(branch, sources, None)
 
@@ -60,8 +59,7 @@ let withSavedReferenceNames(
     let targets(
       names:
         List<
-          (LanguageTools.ProgramTypes.Reference *
-           Option<LanguageTools.ProgramTypes.ItemLocation>)>)
+          (LanguageTools.ProgramTypes.Reference * Option<LanguageTools.ProgramTypes.ItemLocation>)>)
       : List<LanguageTools.ProgramTypes.Reference> =
       names |> Stdlib.List.map(fun((target, _)) -> target)
 
@@ -75,8 +73,7 @@ let withSavedReferenceNames(
 /// whose content is not stored has no names to read, and is left out.
 let referenceSnapshotsAt(
   branch: Uuid,
-  sources:
-    List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)>,
+  sources: List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)>,
   before: Option<String>)
   : List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot> =
   referenceSnapshotsIn(branch, sources, before, DraftView.WithDraft)
@@ -85,8 +82,7 @@ let referenceSnapshotsAt(
 /// <fn referenceSnapshotsAt>, seeing the branch's draft or only its committed work.
 let referenceSnapshotsIn(
   branch: Uuid,
-  sources:
-    List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)>,
+  sources: List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)>,
   before: Option<String>,
   view: DraftView)
   : List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot> =

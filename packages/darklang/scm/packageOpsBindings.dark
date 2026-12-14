@@ -97,9 +97,10 @@ let nameEntriesFromOpRows(
       expand(op)
       |> Stdlib.List.filterMap(fun effect ->
         match effect with
-        | Unbind(location, _) ->
-          let modules = Stdlib.String.join(location.modules, ".")
-          Some(
+        | Unbind(at, _) ->
+          LanguageTools.ProgramTypes.PackageLocation.item(at)
+          |> Stdlib.Option.map(fun((_, location)) ->
+            let modules = Stdlib.String.join(location.modules, ".")
             (
               bindingSortKey(ts, None),
               Conflicts.bindingKey(location.owner, modules, location.name),

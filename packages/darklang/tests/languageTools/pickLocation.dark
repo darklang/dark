@@ -277,11 +277,16 @@ test askedForNameBeatsScoring =
       |> Stdlib.Test.equal(Some(loc("Darklang", [ "Stdlib" ], "first"))) ])
 
 
-let resolve(path: List<String>): List<LanguageTools.ProgramTypes.PackageLocation> =
+let resolve(
+  path: List<String>)
+  : List<LanguageTools.ProgramTypes.PackageLocation> =
   LanguageTools.PackageManager.resolve(SCM.Branch.mainBranchId, path)
 
 
-let moduleAt(owner: String, modules: List<String>): LanguageTools.ProgramTypes.PackageLocation =
+let moduleAt(
+  owner: String,
+  modules: List<String>)
+  : LanguageTools.ProgramTypes.PackageLocation =
   LanguageTools.ProgramTypes.PackageLocation.Module(
     LanguageTools.ProgramTypes.ModulePath { owner = owner, modules = modules })
 
@@ -298,7 +303,8 @@ test resolveModule =
 test resolveItem =
   resolve([ "Darklang", "Stdlib", "List", "map" ])
   |> Stdlib.Test.equal(
-    [ LanguageTools.ProgramTypes.PackageLocation.Fn(loc("Darklang", [ "Stdlib", "List" ], "map")) ])
+    [ LanguageTools.ProgramTypes.PackageLocation.Fn(
+        loc("Darklang", [ "Stdlib", "List" ], "map")) ])
 
 
 // an impl's methods live in a module of the same name

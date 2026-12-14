@@ -91,9 +91,7 @@ test referenceListingsAnswer =
 test fullNamesAfterNav =
   let branch = SCM.Branch.mainBranchId
   let root = Cli.Packages.moduleAt([])
-  let inList =
-    Cli.Packages.moduleAt([ "Darklang", "Stdlib", "List" ])
-
+  let inList = Cli.Packages.moduleAt([ "Darklang", "Stdlib", "List" ])
   let walk = fun(start, path) ->
     Cli.Packages.Traversal.traverse(branch, start, path)
 
@@ -106,9 +104,7 @@ test fullNamesAfterNav =
 
       walk(inList, "Stdlib.String")
       |> Stdlib.Test.equal(
-        Ok(
-          Cli.Packages.moduleAt(
-            [ "Darklang", "Stdlib", "String" ])))
+        Ok(Cli.Packages.moduleAt([ "Darklang", "Stdlib", "String" ])))
 
       walk(inList, "map")
       |> Stdlib.Test.equal(walk(root, "Darklang.Stdlib.List.map"))
@@ -121,9 +117,7 @@ test fullNamesAfterNav =
 test createdFullNamesAfterNav =
   let branch = SCM.Branch.mainBranchId
   let root = Cli.Packages.moduleAt([])
-  let inList =
-    Cli.Packages.moduleAt([ "Darklang", "Stdlib", "List" ])
-
+  let inList = Cli.Packages.moduleAt([ "Darklang", "Stdlib", "List" ])
   let darklang = Cli.Packages.moduleAt([ "Darklang" ])
   let at = fun(start, name) ->
     Cli.Packages.Location.parseFrom(branch, start, name)

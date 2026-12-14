@@ -287,7 +287,9 @@ test liveBindingsForAgreesWithTheOneNameRead =
         Stdlib.Result.andThen(
           SCM.PackageOps.add(
             b,
-            [ LanguageTools.ProgramTypes.PackageOp.Unbind(filterLoc, None) ]),
+            [ LanguageTools.ProgramTypes.PackageOp.Unbind(
+                LanguageTools.ProgramTypes.PackageLocation.Fn(filterLoc),
+                None) ]),
           fun _ -> onMain("LiveBindManyMainDraft", "7"))))
 
   let locs =

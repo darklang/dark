@@ -448,6 +448,21 @@ let private opHashTests =
         let h1 = Hashing.computeOpHash op
         let h2 = Hashing.computeOpHash op
         Expect.equal h1 h2 "same op should hash identically"
+      }
+
+      test "an op says what it names" {
+        let at : PT.ItemLocation = { owner = "O"; modules = [ "M" ]; name = "x" }
+        let doc l = PT.PackageOp.UpdateDoc(l, PT.DocPart.WholeItem, "hi", None, None)
+        let hashes =
+          [ doc (PT.PackageLocation.Fn at)
+            doc (PT.PackageLocation.Type at)
+            doc (PT.PackageLocation.Module { owner = "O"; modules = [ "M"; "x" ] })
+            doc (PT.PackageLocation.Module { owner = "O"; modules = [] }) ]
+          |> List.map Hashing.computeOpHash
+        Expect.equal
+          (List.distinct hashes)
+          hashes
+          "a fn, a type and two modules differ"
       } ]
 
 

@@ -148,13 +148,10 @@ let touchedBy(op: ProgramTypes.PackageOp): List<Touched> =
   match op with
   | SetName(location, target, _previous) ->
     [ Touched { location = location, kind = kindOf(target) } ]
-  | Unbind(location, _previous) ->
-    // The kind is not on the op, and dependents are matched by kind, so every kind is walked.
-    [ Touched { location = location, kind = ProgramTypes.ItemKind.Fn }
-      Touched { location = location, kind = ProgramTypes.ItemKind.Type }
-      Touched { location = location, kind = ProgramTypes.ItemKind.Value }
-      Touched { location = location, kind = ProgramTypes.ItemKind.Trait }
-      Touched { location = location, kind = ProgramTypes.ItemKind.TraitImpl } ]
+  | Unbind(at, _previous) ->
+    match ProgramTypes.PackageLocation.item(at) with
+    | Some((kind, location)) -> [ Touched { location = location, kind = kind } ]
+    | None -> []
   // A name put back on a version it held before: content-addressed, a second `SetName` would be the
   // op that already exists, so the revert is a decision. It binds the name all the same.
   | Decision(_id, location, _reason, Override(target)) ->
@@ -627,10 +624,7 @@ type Observation =
 
 /// The versions bound at <param loc> on <param branchId>, newest first: what a host that had been
 /// watching all along would have as its last good candidates.
-let versionsNewestFirst(
-  branchId: Uuid,
-  loc: ProgramTypes.ItemLocation)
-  : List<ProgramTypes.Hash> =
+let versionsNewestFirst(branchId: Uuid, loc: ProgramTypes.ItemLocation): List<ProgramTypes.Hash> =
   let current =
     match PackageManager.Function.find(branchId, loc) with
     | Some(h) -> [ ProgramTypes.hashToString(h) ]

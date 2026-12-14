@@ -191,7 +191,10 @@ let unbindHidesACoreNameOnTheBranchOnly =
     Expect.isSome onCore "Stdlib.Int64.checkedMod is a main fn"
     let hash = Option.get onCore
 
-    let branch = PM.withExtraOps pmPT [ PT.PackageOp.Unbind(addLoc, Some hash) ]
+    let branch =
+      PM.withExtraOps
+        pmPT
+        [ PT.PackageOp.Unbind(PT.PackageLocation.Fn addLoc, Some hash) ]
     let onBranch = branch.findFn addLoc
     Expect.isNone onBranch "unbound on the branch"
     let stillOnCore = pmPT.findFn addLoc
@@ -221,7 +224,7 @@ let unbindHidesACoreNameOnTheBranchOnly =
     let again =
       PM.withExtraOps
         pmPT
-        [ PT.PackageOp.Unbind(addLoc, Some hash)
+        [ PT.PackageOp.Unbind(PT.PackageLocation.Fn addLoc, Some hash)
           PT.PackageOp.SetName(addLoc, PT.Reference.PackageFn hash, None) ]
     let rebound = again.findFn addLoc
     Expect.equal rebound onCore "a later bind on the branch revives the name"
@@ -1378,8 +1381,7 @@ let branchIdsNeverReachAPerson =
 let overrideClosesOnlyItsOwnKind =
   testTask
     "overriding a conflict on one kind leaves the other kind's conflict pending" {
-    let loc : PT.ItemLocation =
-      { owner = "Zz"; modules = [ "B1" ]; name = "shared" }
+    let loc : PT.ItemLocation = { owner = "Zz"; modules = [ "B1" ]; name = "shared" }
     let modules = String.concat "." loc.modules
 
     let insertConflict (id : string) (itemType : string) =

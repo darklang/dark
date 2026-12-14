@@ -193,7 +193,7 @@ let deprecations =
 
 let docs =
   { name = "location_docs"
-    key = [ "owner"; "modules"; "name"; "kind"; "within" ]
+    key = [ "owner"; "modules"; "name"; "item_kind"; "kind"; "within" ]
     newestFirst = "x.origin_ts DESC, x.rowid DESC" }
 
 let all = [ locations; deprecations; docs ]

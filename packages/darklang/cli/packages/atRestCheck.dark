@@ -134,11 +134,7 @@ let issueLineNear(
   let code = LanguageTools.AtRestTypeChecker.issueCodeToString(issue.code)
   let message = issueMessage(branchId, near, unparsed, issue)
   let withHint =
-    withDisplayHint(
-      branchId,
-      issue,
-      PrettyPrinter.ProgramTypes.ItemLocation.itemLocation,
-      message)
+    withDisplayHint(branchId, issue, PrettyPrinter.ProgramTypes.ItemLocation.itemLocation, message)
 
   "  - [" + code + "] " + withHint
 
@@ -423,8 +419,7 @@ let scriptReport(
     LanguageTools.PackageManager.pickLocation(
       LanguageTools.PackageManager.PickContext.empty,
       locations)
-    |> Stdlib.Option.map(fun loc ->
-      PrettyPrinter.ProgramTypes.ItemLocation.itemLocationIn([], loc))
+    |> Stdlib.Option.map(fun loc -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocationIn([], loc))
 
   let typeName(hash: LanguageTools.ProgramTypes.Hash): Option<String> =
     nameOf(

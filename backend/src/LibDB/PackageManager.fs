@@ -216,7 +216,8 @@ let createInMemoryOver
       (fun bindings op ->
         match op with
         | PT.PackageOp.SetName(loc, target, _) -> Map.add loc target bindings
-        | PT.PackageOp.Unbind(loc, _) -> Map.remove loc bindings
+        | PT.PackageOp.Unbind(PT.ItemAt loc, _) -> Map.remove loc bindings
+        | PT.PackageOp.Unbind _
         | PT.PackageOp.AddType _
         | PT.PackageOp.AddValue _
         | PT.PackageOp.AddFn _
@@ -338,9 +339,7 @@ let createInMemoryOver
        | PT.PackageOp.SetName(_, PT.PackageTest h, _) -> Some h
        | _ -> None)
 
-  let locsOf
-    (hashOf : PT.Reference -> Option<Hash>)
-    : Map<PT.ItemLocation, Hash> =
+  let locsOf (hashOf : PT.Reference -> Option<Hash>) : Map<PT.ItemLocation, Hash> =
     bindings
     |> Map.toSeq
     |> Seq.choose (fun (loc, target) ->
@@ -372,9 +371,7 @@ let createInMemoryOver
       | _ -> None)
 
   // Reverse multi-maps (hash -> every location still bound to it).
-  let invert
-    (m : Map<PT.ItemLocation, Hash>)
-    : Map<Hash, List<PT.ItemLocation>> =
+  let invert (m : Map<PT.ItemLocation, Hash>) : Map<Hash, List<PT.ItemLocation>> =
     m
     |> Map.toSeq
     |> Seq.fold
@@ -661,7 +658,7 @@ let unboundBy (ops : List<PT.PackageOp>) : Set<PT.ItemLocation> =
   |> List.fold
     (fun (hidden : Set<PT.ItemLocation>) op ->
       match op with
-      | PT.PackageOp.Unbind(loc, _) -> Set.add loc hidden
+      | PT.PackageOp.Unbind(PT.ItemAt loc, _) -> Set.add loc hidden
       | PT.PackageOp.SetName(loc, _, _)
       | PT.PackageOp.Decision(_, loc, _, PT.DecisionKind.Restore(_, _, _))
       | PT.PackageOp.Decision(_, loc, _, PT.DecisionKind.Override _) ->

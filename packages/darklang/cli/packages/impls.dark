@@ -103,10 +103,7 @@ let methodCallName(
 
 /// The operator a standard-library trait method is written with: `modulo` is `a % b`. None for
 /// any other method, and for a trait outside `Darklang.Stdlib`, whose `add` is an ordinary call.
-let operatorSyntax(
-  loc: LanguageTools.ProgramTypes.ItemLocation,
-  method: String)
-  : Option<String> =
+let operatorSyntax(loc: LanguageTools.ProgramTypes.ItemLocation, method: String): Option<String> =
   if loc.owner == "Darklang" && loc.modules == [ "Stdlib" ] then
     match method with
     | "add" -> Some("a + b")

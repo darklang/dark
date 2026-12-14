@@ -170,7 +170,10 @@ let typeCheckOps(
           decisionKey(loc),
           LanguageTools.ProgramTypes.hashToString(
             LanguageTools.ProgramTypes.Reference.hash(target)))
-      | Unbind(loc, _) -> Stdlib.Dict.remove(acc, decisionKey(loc))
+      | Unbind(at, _) ->
+        match LanguageTools.ProgramTypes.PackageLocation.itemLocation(at) with
+        | Some(loc) -> Stdlib.Dict.remove(acc, decisionKey(loc))
+        | None -> acc
       | _ -> acc)
 
   // Use Dict lookups so checking each operation does not scan the whole list of names.
@@ -322,8 +325,9 @@ let discardDraftNameOn(
       draftEntriesFor(branchId)
       |> Stdlib.List.filterMap(fun e ->
         match e.op with
-        | Deprecate(l, _, _, _, _) when gone && l == loc -> Some(e.id)
-        | UpdateDoc(l, _, _, _, _) when gone && l == loc -> Some(e.id)
+        | Deprecate(l, _, _, _, _) | UpdateDoc(l, _, _, _, _)
+          when gone && LanguageTools.ProgramTypes.PackageLocation.itemLocation(l) == Some(loc) ->
+          Some(e.id)
         | _ -> PartialCommit.contentIdIfWanted(orphaned, e))
 
     dropBranchOps(branchId, ids) |> Stdlib.Result.map(fun m -> n + m)

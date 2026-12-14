@@ -1579,8 +1579,7 @@ let traitWithOps(
   let (pt, unresolvedNames) = TraitDeclaration.toPT(ctx, t)
   let pt = { pt with hash = locationPlaceholderHash(ctx.owner, ctx.currentModule, traitName) }
   let location =
-    ProgramTypes.ItemLocation
-      { owner = ctx.owner, modules = ctx.currentModule, name = traitName }
+    ProgramTypes.ItemLocation { owner = ctx.owner, modules = ctx.currentModule, name = traitName }
 
   let ops =
     [ ProgramTypes.PackageOp.AddTrait(pt)
@@ -1926,8 +1925,7 @@ let declarationsToPT(
     let (t, unresolvedNames) = TypeDeclaration.toPackageTypePT(ctx, t)
     let t = { t with hash = locationPlaceholderHash(ctx.owner, ctx.currentModule, typeName) }
     let location =
-      ProgramTypes.ItemLocation
-        { owner = ctx.owner, modules = ctx.currentModule, name = typeName }
+      ProgramTypes.ItemLocation { owner = ctx.owner, modules = ctx.currentModule, name = typeName }
 
     let ops =
       [ ProgramTypes.PackageOp.AddType(t)
@@ -1939,8 +1937,7 @@ let declarationsToPT(
     let (v, unresolvedNames) = ValueDeclaration.toPackageValuePT(ctx, v)
     let v = { v with hash = locationPlaceholderHash(ctx.owner, ctx.currentModule, valueName) }
     let location =
-      ProgramTypes.ItemLocation
-        { owner = ctx.owner, modules = ctx.currentModule, name = valueName }
+      ProgramTypes.ItemLocation { owner = ctx.owner, modules = ctx.currentModule, name = valueName }
 
     let ops =
       [ ProgramTypes.PackageOp.AddValue(v)
@@ -1975,8 +1972,7 @@ let declarationsToPT(
     let (test, unresolvedNames) = TestDeclaration.toTestPT(ctx, test)
     let test = { test with hash = locationPlaceholderHash(ctx.owner, ctx.currentModule, testName) }
     let location =
-      ProgramTypes.ItemLocation
-        { owner = ctx.owner, modules = ctx.currentModule, name = testName }
+      ProgramTypes.ItemLocation { owner = ctx.owner, modules = ctx.currentModule, name = testName }
 
     let ops =
       [ ProgramTypes.PackageOp.AddTest(test)

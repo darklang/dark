@@ -312,7 +312,7 @@ let private resolve
       // `previous` is what the name holds now, so the op says what it ended.
       let op =
         PT.PackageOp.Unbind(
-          Actions.locationOfConflict c,
+          Actions.pointerOfConflict c,
           optionString previous |> Option.map PT.Hash
         )
       settle exeState pm (branch b) c op "")
@@ -331,7 +331,7 @@ let private resolve
             if cand.text = "" then None else Some(Actions.hashOfText cand.text))
         let op =
           PT.PackageOp.UpdateDoc(
-            Actions.locationOfConflict c,
+            Actions.pointerOfConflict c,
             part,
             text,
             previous,

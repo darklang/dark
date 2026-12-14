@@ -270,8 +270,7 @@ let computeRealHashes (ops : List<PT.PackageOp>) : List<PT.PackageOp> =
   // transforming Add* bodies via the substitution. Setting `hash` on the
   // Add* item means `applyAdd*` skips its own normal-mode recompute.
   let hashFor (loc : PT.ItemLocation) (fallback : Hash) : Hash =
-    Map.tryFind (ItemLocation.toFQN loc) s.fqnHashes
-    |> Option.defaultValue fallback
+    Map.tryFind (ItemLocation.toFQN loc) s.fqnHashes |> Option.defaultValue fallback
 
   let rec processOps (remaining : List<PT.PackageOp>) (acc : List<PT.PackageOp>) =
     match remaining with

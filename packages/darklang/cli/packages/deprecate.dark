@@ -452,8 +452,8 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
                 marked
                 |> Stdlib.List.map(fun l ->
                   LanguageTools.ProgramTypes.PackageOp.Deprecate(
-                    l,
-                    targetRef,
+                    LanguageTools.ProgramTypes.PackageLocation.ofItem(itemKind, l),
+                    Some(LanguageTools.ProgramTypes.Reference.hash(targetRef)),
                     deprecationKind,
                     parsed.reason,
                     None))
@@ -593,7 +593,10 @@ let executeUndeprecate(state: AppState, args: List<String>): AppState =
         let ops =
           cleared
           |> Stdlib.List.map(fun l ->
-            LanguageTools.ProgramTypes.PackageOp.Undeprecate(l, targetRef, None))
+            LanguageTools.ProgramTypes.PackageOp.Undeprecate(
+              LanguageTools.ProgramTypes.PackageLocation.ofItem(itemKind, l),
+              Some(LanguageTools.ProgramTypes.Reference.hash(targetRef)),
+              None))
 
         sayShared(harmfulTwins, "no longer harmful", SharedNameDetail.ListNames)
         match SCM.PackageOps.add(branchId, ops) with

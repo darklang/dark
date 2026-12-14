@@ -62,10 +62,13 @@ let recordPrevious(
 
       LanguageTools.ProgramTypes.PackageOp.SetName(location, target, previous)
     // Same for an unbind: what it removes is what is live at the name on this branch, whatever kind.
-    | Unbind(location, None) ->
-      let previous =
-        PackageOps.liveBindingFor(branchId, location)
-        |> Stdlib.Option.map(fun b -> LanguageTools.ProgramTypes.Hash.Hash(b.hash))
+    | Unbind(at, None) ->
+      match LanguageTools.ProgramTypes.PackageLocation.item(at) with
+      | Some((_, location)) ->
+        let previous =
+          PackageOps.liveBindingFor(branchId, location)
+          |> Stdlib.Option.map(fun b -> LanguageTools.ProgramTypes.Hash.Hash(b.hash))
 
-      LanguageTools.ProgramTypes.PackageOp.Unbind(location, previous)
+        LanguageTools.ProgramTypes.PackageOp.Unbind(at, previous)
+      | None -> op
     | other -> other)

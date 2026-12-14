@@ -201,11 +201,10 @@ let getWipOpOriginTs () : Map<System.Guid, string> =
 /// deprecated there, else the kind and message of the newest statement.
 let getCurrentDeprecationFor
   (branchId : PT.BranchId)
-  (location : PT.ItemLocation)
-  (itemHash : Hash)
-  (itemKind : PT.ItemKind)
+  (location : PT.PackageLocation)
+  (held : Option<Hash>)
   : Option<PT.DeprecationKind * string> =
-  Deprecations.standing branchId location itemHash itemKind
+  Deprecations.standing branchId location held
 
 /// <fn getCurrentDeprecationFor> on main.
 let getCurrentDeprecation
@@ -213,7 +212,10 @@ let getCurrentDeprecation
   (itemHash : Hash)
   (itemKind : PT.ItemKind)
   : Option<PT.DeprecationKind * string> =
-  Deprecations.standing PT.BranchId.Main location itemHash itemKind
+  Deprecations.standing
+    PT.BranchId.Main
+    (PT.PackageLocation.ofItem itemKind location)
+    (Some itemHash)
 
 
 /// Deprecation info for `ls`/`tree`/`search`: the full deprecated-hash set plus the subset

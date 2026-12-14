@@ -333,7 +333,8 @@ CREATE INDEX IF NOT EXISTS idx_locations_layer ON locations(branch_id, draft) WH
 
 
 -- Projection of Deprecate / Undeprecate ops, keyed on the NAME and the content it held: content is
--- shared, so deprecating one name must not deprecate the others that hold the same item.
+-- shared, so deprecating one name must not deprecate the others that hold the same item. A module
+-- holds no content: its row has its own path, an empty name and hash, and item_kind 'module'.
 CREATE TABLE IF NOT EXISTS deprecations (
   branch_id TEXT NOT NULL,
   draft INTEGER NOT NULL,

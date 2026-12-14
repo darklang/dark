@@ -84,7 +84,7 @@ let private boundIn
 let private docIn
   (ctx : Ctx)
   (branch : PT.BranchId)
-  (loc : PT.ItemLocation)
+  (loc : PT.PackageLocation)
   (part : PT.DocPart)
   : Option<string> =
   textOption
@@ -92,21 +92,21 @@ let private docIn
     (Layers.view "$" Layers.docs
      + " SELECT text FROM visible
          WHERE owner = $owner AND modules = $modules AND name = $name
-           AND kind = $kind AND within = $within")
+           AND item_kind = $item_kind AND kind = $kind AND within = $within")
     (fun cmd ->
-      pLoc cmd loc
+      pAt cmd loc
       p cmd "$kind" (Docs.kind part)
       p cmd "$within" (Docs.within part)
       Layers.bind cmd branch true)
 
-/// The deprecation <param branch> sees standing on an item at a name.
+/// The deprecation <param branch> sees standing at a name, on the content it held.
 let private deprecationIn
   (ctx : Ctx)
   (branch : PT.BranchId)
-  (loc : PT.ItemLocation)
-  (target : PT.Reference)
+  (loc : PT.PackageLocation)
+  (target : Option<Hash>)
   : Option<PT.DeprecationKind * string> =
-  let (Hash h) = target.hash
+  let h = target |> Option.map string |> Option.defaultValue ""
   let found =
     bytesOption
       ctx
@@ -115,9 +115,8 @@ let private deprecationIn
            FROM visible WHERE owner = $owner AND modules = $modules AND name = $name
              AND item_hash = $item_hash AND item_kind = $item_kind")
       (fun cmd ->
-        pLoc cmd loc
+        pAt cmd loc
         p cmd "$item_hash" h
-        p cmd "$item_kind" (target.kind.toString ())
         Layers.bind cmd branch true)
   found |> Option.bind Deprecations.deserializeAnnotation
 
@@ -171,7 +170,7 @@ let private rebound (ops : List<PT.PackageOp>) : List<PT.ItemLocation> =
   |> List.choose (fun op ->
     match op with
     | PT.PackageOp.SetName(loc, _, _)
-    | PT.PackageOp.Unbind(loc, _)
+    | PT.PackageOp.Unbind(PT.ItemAt loc, _)
     | PT.PackageOp.Decision(_, loc, _, PT.DecisionKind.Override _) -> Some loc
     | _ -> None)
   |> List.distinct

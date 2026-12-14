@@ -472,7 +472,7 @@ let invalidReferenceSnapshotsAreRejectedBeforeStorage =
         protectedRename
         protectedDestination
         protectedOverride
-        PT.PackageOp.Unbind(location, None)
+        PT.PackageOp.Unbind(PT.PackageLocation.Fn location, None)
         PT.PackageOp.SetName(location, target, None) ] do
       let result = LibDB.Inserts.insertUntrustedOps PT.BranchId.Main [ op ]
       match result with

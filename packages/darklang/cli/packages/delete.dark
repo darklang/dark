@@ -251,8 +251,7 @@ let moduleItems(
       items
       |> Stdlib.List.filterMap(fun((name, _)) ->
         let location =
-          LanguageTools.ProgramTypes.ItemLocation
-            { owner = owner, modules = modules, name = name }
+          LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name }
 
         // Search also matches paths with the owner omitted. Verify the binding at this exact path.
         Deprecate.findAt(branchId, kind, location)
@@ -403,8 +402,10 @@ let deleteModuleItems(
         committed
         |> Stdlib.List.map(fun((location, reference)) ->
           LanguageTools.ProgramTypes.PackageOp.Deprecate(
-            location,
-            reference,
+            LanguageTools.ProgramTypes.PackageLocation.ofItem(
+              LanguageTools.ProgramTypes.Reference.kind(reference),
+              location),
+            Some(LanguageTools.ProgramTypes.Reference.hash(reference)),
             LanguageTools.ProgramTypes.DeprecationKind.Deprecated,
             parsed.reason,
             None))

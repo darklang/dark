@@ -307,12 +307,12 @@ let execute(state: AppState, args: List<String>): AppState =
       failed(state)
     | Ok(newLocation) ->
       match newLocation with
-      | Root | At(Module(_)) -> listModule(state, branchId, newLocation, deprecated, internal, showVersions)
+      | Root | At(Module(_)) ->
+        listModule(state, branchId, newLocation, deprecated, internal, showVersions)
       // An implementation's methods are fns in a module named for it, so listing one is a real
       // question with a real answer; the other kinds are leaves.
       | At(TraitImpl(i)) ->
         let asModule = moduleAt(LanguageTools.ProgramTypes.ItemLocation.toNamePath(i))
-
         listModule(state, branchId, asModule, deprecated, internal, showVersions)
       | At(Type(_)) | At(Value(_)) | At(Fn(_)) | At(Trait(_)) | At(Test(_)) ->
         let locationStr = formatLocation(newLocation)

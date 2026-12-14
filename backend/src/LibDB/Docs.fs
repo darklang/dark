@@ -315,16 +315,23 @@ let private visibleDocsSql (where : string) : string =
 /// something else" -- which is what makes ten `ParseError` types able to mean ten things.
 let docsAt
   (branchId : PT.BranchId)
-  (location : PT.ItemLocation)
+  (location : PT.PackageLocation)
   : List<PT.DocPart * string> =
+  let m = PT.PackageLocation.modulePath location
+  let name =
+    match PT.PackageLocation.item location with
+    | Some(_, item) -> item.name
+    | None -> ""
   let rows =
     Sql.query (
-      visibleDocsSql "owner = @owner AND modules = @modules AND name = @name"
+      visibleDocsSql
+        "owner = @owner AND modules = @modules AND name = @name AND item_kind = @item_kind"
     )
     |> Sql.parameters (
-      [ "owner", Sql.string location.owner
-        "modules", Sql.string (String.concat "." location.modules)
-        "name", Sql.string location.name ]
+      [ "owner", Sql.string m.owner
+        "modules", Sql.string (String.concat "." m.modules)
+        "name", Sql.string name
+        "item_kind", Sql.string (PT.PackageLocation.kindString location) ]
       @ Layers.sqlParams branchId true
     )
     |> Sql.executeRows (fun read ->
@@ -446,7 +453,7 @@ let private recordDocConflict
   (ctx : Ctx)
   (branchId : PT.BranchId)
   (ts : string)
-  (location : PT.ItemLocation)
+  (location : PT.PackageLocation)
   (part : PT.DocPart)
   (ours : string)
   (standingTs : string)
@@ -455,11 +462,11 @@ let private recordDocConflict
   : unit =
   let (Hash ourText) = Hashing.hashText ours
   let (Hash theirText) = Hashing.hashText theirs
-  let modules = String.concat "." location.modules
+  let path = PT.PackageLocation.toNamePath location |> String.concat "."
 
   let material =
     let sorted = List.sort [ ourText; theirText ]
-    $"{location.owner}/{modules}/{location.name}/{kind part}/{within part}|"
+    $"{path}/{PT.PackageLocation.kindString location}/{kind part}/{within part}|"
     + String.concat "," sorted
 
   let id =
@@ -492,14 +499,14 @@ let private recordDocConflict
   exec ctx "INSERT INTO conflicts
        (id, owner, modules, name, item_type, part, kind, candidates, auto_resolved_to, reason,
         status, origin_ts, branch_id)
-     VALUES ($id, $owner, $modules, $name, '', $part, 'doc-divergence', $candidates,
+     VALUES ($id, $owner, $modules, $name, $item_kind, $part, 'doc-divergence', $candidates,
              $winner, $reason, 'pending', $ts, $branch)
      ON CONFLICT(id) DO UPDATE SET
        auto_resolved_to = excluded.auto_resolved_to,
        reason = excluded.reason,
        origin_ts = excluded.origin_ts" (fun cmd ->
     p cmd "$id" id
-    pLoc cmd location
+    pAt cmd location
     p cmd "$part" (partKey part)
     p cmd "$candidates" candidates
     p cmd "$winner" (if incomingWins then theirText else ourText)
@@ -527,7 +534,7 @@ let applyUpdateDoc
   (layer : Layers.Layer)
   (opId : System.Guid)
   (ts : string)
-  (location : PT.ItemLocation)
+  (location : PT.PackageLocation)
   (part : PT.DocPart)
   (text : string)
   (previous : Option<Hash>)
@@ -536,7 +543,7 @@ let applyUpdateDoc
   let within = within part
 
   let bindKey (cmd : SqliteCommand) =
-    pLoc cmd location
+    pAt cmd location
     p cmd "$kind" kind
     p cmd "$within" within
 
@@ -549,22 +556,25 @@ let applyUpdateDoc
       (Layers.view "$" Layers.docs
        + " SELECT text, origin_ts FROM visible
            WHERE owner = $owner AND modules = $modules AND name = $name
-             AND kind = $kind AND within = $within")
+             AND item_kind = $item_kind AND kind = $kind AND within = $within")
       (fun cmd ->
         bindKey cmd
         Layers.bind cmd layer.branch true)
 
+  // A module has no declaration to fall back to.
   let current =
-    match seen with
-    | Some(text, _) -> text
-    | None -> declaredAt ctx layer.branch location part |> (Option.defaultValue "")
+    match seen, location with
+    | Some(text, _), _ -> text
+    | None, PT.ItemAt item ->
+      declaredAt ctx layer.branch item part |> (Option.defaultValue "")
+    | None, _ -> ""
 
   // Staleness is the layer's own question: an older statement than the one this layer already
   // holds is a late arrival.
   let standingTs =
     textOption ctx "SELECT origin_ts FROM location_docs
        WHERE owner = $owner AND modules = $modules AND name = $name
-         AND kind = $kind AND within = $within
+         AND item_kind = $item_kind AND kind = $kind AND within = $within
          AND branch_id = $branch AND draft = $draft AND live = 1" (fun cmd ->
       bindKey cmd
       p cmd "$branch" (string layer.branch)
@@ -603,9 +613,10 @@ let applyUpdateDoc
     // A late older statement is kept, not live, for when the newer one leaves the layer.
     if not stale then Layers.supersede ctx Layers.docs layer bindKey
     exec ctx "INSERT INTO location_docs
-         (branch_id, draft, owner, modules, name, kind, within, text, origin_ts, op_id, live)
-       VALUES ($branch, $draft, $owner, $modules, $name, $kind, $within, $text, $ts, $op_id,
-               $live)" (fun cmd ->
+         (branch_id, draft, owner, modules, name, item_kind, kind, within, text, origin_ts,
+          op_id, live)
+       VALUES ($branch, $draft, $owner, $modules, $name, $item_kind, $kind, $within, $text, $ts,
+               $op_id, $live)" (fun cmd ->
       bindKey cmd
       p cmd "$branch" (string layer.branch)
       p cmd "$draft" (if layer.draft then 1L else 0L)

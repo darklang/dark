@@ -30,7 +30,8 @@ type PackageLocation =
 
 
 module ModulePath =
-  let toNamePath(m: ModulePath): NamePath = Stdlib.List.prepend(m.modules, m.owner)
+  let toNamePath(m: ModulePath): NamePath =
+    Stdlib.List.prepend(m.modules, m.owner)
 
 
   let ofNamePath(path: NamePath): Option<ModulePath> =
@@ -40,7 +41,8 @@ module ModulePath =
 
 
   /// The module an item is in.
-  let ofItem(l: ItemLocation): ModulePath = ModulePath { owner = l.owner, modules = l.modules }
+  let ofItem(l: ItemLocation): ModulePath =
+    ModulePath { owner = l.owner, modules = l.modules }
 
 
 module ItemLocation =
@@ -60,7 +62,8 @@ module ItemLocation =
 
 
   /// The item a dotted name would name. None for a bare owner, which names a module.
-  let parse(name: String): Option<ItemLocation> = ofNamePath(Stdlib.String.split(name, "."))
+  let parse(name: String): Option<ItemLocation> =
+    ofNamePath(Stdlib.String.split(name, "."))
 
 
 module PackageLocation =
@@ -84,6 +87,11 @@ module PackageLocation =
     | Trait(i) -> Some((ItemKind.Trait, i))
     | TraitImpl(i) -> Some((ItemKind.TraitImpl, i))
     | Test(i) -> Some((ItemKind.Test, i))
+
+
+  /// The item's location, whatever its kind; None for a module.
+  let itemLocation(l: PackageLocation): Option<ItemLocation> =
+    item(l) |> Stdlib.Option.map(fun((_, i)) -> i)
 
 
   /// The full path, owner first.
@@ -991,25 +999,27 @@ type PackageOp =
 
   /// A name stops existing. Unlists whatever is live at the location and nothing else: the content stays
   /// reachable by hash. `previous` is the hash it unbound. Not a Deprecate: a deprecated name still
-  /// resolves, an unbound one does not.
-  | Unbind(location: ItemLocation, previous: Option<Hash>)
+  /// resolves, an unbound one does not. Only an item has a binding to remove: a module is there while
+  /// something is in it.
+  | Unbind(location: PackageLocation, previous: Option<Hash>)
 
   /// Author-initiated deprecation of a NAME, and the content it held. Keyed on the location, like
   /// `UpdateDoc`, because content is shared: deprecating `Probe.v = 5` leaves every other `= 5` alone.
+  /// A module is a name too, and holds no content, so its `target` is None.
   ///
   /// `restating` is empty except on the restatement path, same hole as `UpdateDoc`'s one axis over:
   /// `Deprecate` and `Undeprecate` are each other's inverse, so saying one again after the other
   /// produces the op that said it the first time. It matters more on `Undeprecate`, which carries
   /// nothing else, so without it there is exactly one possible undeprecate per item for all time.
   | Deprecate(
-    location: ItemLocation,
-    target: Reference,
+    location: PackageLocation,
+    target: Option<Hash>,
     kind: DeprecationKind,
     message: String,
     restating: Option<String>)
 
   /// Clear any prior deprecation of `target` at `location`.
-  | Undeprecate(location: ItemLocation, target: Reference, restating: Option<String>)
+  | Undeprecate(location: PackageLocation, target: Option<Hash>, restating: Option<String>)
 
   /// What the thing at a NAME says about itself, or one named part of it.
   ///
@@ -1022,7 +1032,7 @@ type PackageOp =
   /// what lets two people editing one doc comment produce a recorded conflict rather than one of
   /// them losing their words silently. `restating` is empty except on the restatement path.
   | UpdateDoc(
-    location: ItemLocation,
+    location: PackageLocation,
     part: DocPart,
     text: String,
     previous: Option<Hash>,
@@ -1065,7 +1075,10 @@ module PackageOp =
   let bindingOps(op: PackageOp): List<PackageOp> =
     match op with
     | Rename(oldLocation, newLocation, target, _, _) ->
-      [ PackageOp.Unbind(oldLocation, Some(Reference.hash(target)))
+      [ PackageOp.Unbind(
+          PackageLocation.ofItem(Reference.kind(target), oldLocation),
+          Some(Reference.hash(target)))
+
         PackageOp.SetName(newLocation, target, None) ]
     | Decision(_, location, _, Restore(_, target, _)) ->
       [ PackageOp.SetName(location, target, None) ]

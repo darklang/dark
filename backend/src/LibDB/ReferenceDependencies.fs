@@ -233,10 +233,7 @@ let private bindingsAt
        |> List.map (fun n -> [ n.owner; String.concat "." n.modules; n.name ])
        |> jsonRows)
 
-let private namedReferencesFrom
-  state
-  (live : List<PT.ItemLocation * PT.Reference>)
-  =
+let private namedReferencesFrom state (live : List<PT.ItemLocation * PT.Reference>) =
   let hashes = live |> List.map (fun (_, target) -> target.hash) |> List.distinct
   let indexed, ambiguous = indexedNames hashes
   let affected = state |> Map.keys |> Seq.map snd |> Set.ofSeq
@@ -272,8 +269,7 @@ let namedReferences branch sources =
       (List.distinct sources)
   namedReferencesFrom state live
 
-type NamedReference =
-  PT.ItemLocation * PT.Reference * PT.Reference * PT.ItemLocation
+type NamedReference = PT.ItemLocation * PT.Reference * PT.Reference * PT.ItemLocation
 type StaleReference = NamedReference * PT.Reference
 
 /// Build the reverse index once, then visit only callers reachable from each seed.
