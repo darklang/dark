@@ -57,9 +57,10 @@ saves a script's declarations into one, and leaves its expressions out.
 
 ## Editing existing code
 
-`view Me.Greet --raw` prints a whole app, submodules nested; `grep <text>` finds
-lines in your code. Read an item with `view <name> --raw` before writing a
-patch: a patch's context lines must match that text exactly.
+`view Me.Greet --raw` prints a whole app, submodules nested; `docs signatures
+Me.Greet` lists its fns, typed; `grep <text>` finds lines in your code. Read an
+item with `view <name> --raw` before writing a patch: a patch's context lines
+must match that text exactly.
 
   view Me.Greet.greeting --raw
   edit Me.Greet.greeting --patch - <<'PATCH'

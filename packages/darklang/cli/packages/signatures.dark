@@ -245,6 +245,48 @@ let parseArgs(args: List<String>): ParsedArgs =
       parseErrors = p.errors }
 
 
+/// Everything under the module at <param path>.
+let searchUnder(
+  branchId: Uuid,
+  path: List<String>)
+  : LanguageTools.ProgramTypes.Search.SearchResults =
+  LanguageTools.PackageManager.Search.search(
+    branchId,
+    LanguageTools.ProgramTypes.Search.SearchQuery
+      { currentModule = path
+        text = ""
+        searchDepth = LanguageTools.ProgramTypes.Search.SearchDepth.AllDescendants
+        entityTypes = []
+        exactMatch = false })
+
+
+/// A filter that names a module outside <param root>, such as your own `Me.Shop`: that module, so
+/// it is listed as if it were the root.
+let moduleOutside(branchId: Uuid, root: List<String>, filter: String): Option<List<String>> =
+  let path = Stdlib.String.split(filter, ".")
+  let namesModule =
+    Stdlib.List.last(path)
+    |> Stdlib.Option.andThen(Stdlib.String.head)
+    |> Stdlib.Option.map(Stdlib.Char.isUppercase)
+    |> Stdlib.Option.withDefault(false)
+
+  match path with
+  | ["Stdlib", ...] -> None
+  | _ ->
+    if
+      namesModule
+      && Stdlib.List.take(path, Stdlib.List.length(root)) != root
+      && Query.hasContent(searchUnder(branchId, path))
+    then
+      Some(path)
+    else
+      None
+
+
+/// How many lines of signatures one listing prints before it names the modules it left out.
+val lineLimit = 120
+
+
 let executeFiltered(
   state: AppState,
   rootPath: List<String>,
@@ -252,19 +294,12 @@ let executeFiltered(
   deprecated: Query.Deprecated,
   internal: Query.Internal,
   testModules: Query.TestModules,
+  all: Bool,
   filterText: Option<String>)
   : AppState =
   let rootName = Stdlib.String.join(rootPath, ".")
   let branchId = state.currentBranchId
-  let searchAt = fun path ->
-    LanguageTools.PackageManager.Search.search(
-      branchId,
-      LanguageTools.ProgramTypes.Search.SearchQuery
-        { currentModule = path
-          text = ""
-          searchDepth = LanguageTools.ProgramTypes.Search.SearchDepth.AllDescendants
-          entityTypes = []
-          exactMatch = false })
+  let searchAt = fun path -> searchUnder(branchId, path)
 
   // Look in the named module first. If it does not exist, search the full scope
   // for partial names and suggestions.
@@ -379,7 +414,14 @@ let executeFiltered(
         | Some(v) -> v
         | None -> []
 
-      renderModule(ctx, rootName, key, ts, fs, is))
+      (key, renderModule(ctx, rootName, key, ts, fs, is)))
+
+  let lineCount = fun((_, section)) -> Stdlib.List.length(Stdlib.String.split(section, "\n")) + 1
+  let (shown, _) = Listing.cut(sections, lineLimit, Stdlib.Bool.not(all), lineCount, fun _ -> 1)
+  let leftOut =
+    sections
+    |> Stdlib.List.drop(Stdlib.List.length(shown))
+    |> Stdlib.List.map(fun((key, _)) -> trimRoot(rootName, key))
 
   let totalFns = Stdlib.List.length(plainFns)
   let totalMethods =
@@ -422,9 +464,24 @@ let executeFiltered(
       | Some(t) -> $"# {rootName}  (filter: {t})"
 
     Stdlib.printLine(title)
+
     Stdlib.printLine("")
-    Stdlib.printLine(Stdlib.String.join(sections, "\n\n"))
+
+    Stdlib.printLine(
+      Stdlib.String.join(shown |> Stdlib.List.map(fun((_, section)) -> section), "\n\n"))
+
     Stdlib.printLine("")
+    match leftOut with
+    | [] -> ()
+    | [first, ...] ->
+      let n = Stdlib.display(Stdlib.List.length(leftOut))
+      let names = Stdlib.String.join(leftOut, ", ")
+      // `Stdlib.X` is how a filter names a Stdlib module, so the example says it that way.
+      let root = if rootName == "Darklang.Stdlib" then "Stdlib" else rootName
+      Stdlib.printLine(
+        Stdlib.Cli.UI.Colors.hint(
+          $"{n} more modules: {names}. Name one (`docs signatures {root}.{first}`), or pass --all."))
+
     let typesNote = if includeTypes then $", {Stdlib.display(totalTypes)} types" else ""
 
     let methodsNote =
@@ -507,14 +564,22 @@ let execute(state: AppState, args: List<String>): AppState =
     Docs.StdlibOverview.execute(state, args)
   else
     let listing(st: AppState, filter: Option<String>): AppState =
-      executeFiltered(
-        st,
-        parsed.root,
-        parsed.includeTypes,
-        parsed.deprecated,
-        parsed.internal,
-        parsed.testModules,
-        filter)
+      let at(root: List<String>, f: Option<String>): AppState =
+        executeFiltered(
+          st,
+          root,
+          parsed.includeTypes,
+          parsed.deprecated,
+          parsed.internal,
+          parsed.testModules,
+          parsed.all,
+          f)
+
+      match filter
+            |> Stdlib.Option.andThen(fun f ->
+              moduleOutside(st.currentBranchId, parsed.root, f)) with
+      | Some(path) -> at(path, None)
+      | None -> at(parsed.root, filter)
 
     let finalState =
       match parsed.filters with
@@ -541,10 +606,12 @@ let help(_state: AppState): String =
     ""
     "Options:"
     "  filter                 Substring match on names/modules (fuzzy). Give several"
-    "                         to list each in turn, in one call"
+    "                         to list each in turn, in one call. A module of your"
+    "                         own, such as Me.Shop, lists that module"
     "  --types                Also emit type definitions (Option, Result, ...)"
     "  --module <path>        Scope to a specific module (e.g. Stdlib.Http)"
-    "  --all                  Dump every stdlib fn at once (heavy)"
+    "  --all                  Dump every stdlib fn at once (heavy); with a filter,"
+    "                         list it whole rather than stopping at 120 lines"
     "  --include-deprecated   Include deprecated items hidden by default"
     "  --include-internal     Include internal helpers (names starting with __)"
     "  --include-tests        Include test helpers (what lives in Tests modules)"
@@ -553,6 +620,7 @@ let help(_state: AppState): String =
     "  docs signatures                                # cheap overview"
     "  docs signatures uuid                           # filter to 'uuid'"
     "  docs signatures Stdlib.String Stdlib.List      # two modules, one call"
+    "  docs signatures Me.Shop                        # your own module"
     "  docs signatures --module Stdlib.Http  # one module"
     "  docs signatures --module Stdlib.Option --types"
     "  docs signatures --all                          # everything (heavy)"
