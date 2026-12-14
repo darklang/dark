@@ -472,6 +472,11 @@ let flock(fd: Fd, lock: Lock): Result<Unit, Error> =
   Builtin.syscallFlock(fd.__fd, operation) |> Result.mapError(__fromErrno)
 
 
+/// Wait until what was written to <param fd> is on disk.
+let fsync(fd: Fd): Result<Unit, Error> =
+  Builtin.syscallFsync(fd.__fd) |> Result.mapError(__fromErrno)
+
+
 /// Every user ID in the account file, with its name. Read it once to name the owners of many
 /// files: {{stat(path)}} gives each one's {{uid}}, where <fn fileOwner> reads the file each time.
 let userNames(): Result<List<(Int64 * String)>, Error> =

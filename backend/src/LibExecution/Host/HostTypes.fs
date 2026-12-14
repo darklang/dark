@@ -93,6 +93,7 @@ type PosixOp =
   | CloneFile of source : FileDescriptor * destination : FileDescriptor
   | FclonefileAt of source : FileDescriptor * destination : string * flags : int
   | Ftruncate of fd : FileDescriptor * length : int64
+  | Fsync of fd : FileDescriptor
   | Fchmod of fd : FileDescriptor * mode : int
   | Fstat of fd : FileDescriptor
   | Getentropy of count : int
@@ -379,6 +380,7 @@ let describeOperation (op : Operation) : string =
     | PosixOp.FclonefileAt(source, destination, _) ->
       $"fclonefileat {fdName source} -> {destination}"
     | PosixOp.Ftruncate(fd, _) -> $"ftruncate {fdName fd}"
+    | PosixOp.Fsync fd -> $"fsync {fdName fd}"
     | PosixOp.Fchmod(fd, _) -> $"fchmod {fdName fd}"
     | PosixOp.Fstat fd -> $"fstat {fdName fd}"
     | PosixOp.Getentropy count -> $"getentropy {count}"
