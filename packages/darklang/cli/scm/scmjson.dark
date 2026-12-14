@@ -307,27 +307,6 @@ let pad(s: String, width: Int64): String =
     s + (Stdlib.String.checkedRepeat(" ", width - n) |> Stdlib.Result.withDefault(""))
 
 
-/// The human words for a `change` value, so the pretty view reads as prose while the JSON stays a token.
-let changeNote(change: String): String =
-  match change with
-  | "new" -> "new"
-  | "signature-changed" -> "SIGNATURE CHANGED"
-  | _ -> "updated"
-
-
-/// The same, plus who did it. "followed" is the word for a change you didn't make.
-let changeNoteFor(item: ChangedItem): String =
-  let note =
-    if item.followed then
-      $"{changeNote(item.change)}, followed"
-    else
-      changeNote(item.change)
-
-  match item.newEffects with
-  | [] -> note
-  | names -> note + ", now also " + Stdlib.String.join(names, ", ")
-
-
 let commitJson(c: CommitJson): JsonText =
   Stdlib.Json.checkedSerialize<CommitJson>(c)
 

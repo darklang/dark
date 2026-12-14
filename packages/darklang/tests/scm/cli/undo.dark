@@ -397,7 +397,7 @@ test undoBackToTheCommittedVersionLeavesNothingChanged = scenario(fun dark ->
     says(
       dark,
       [ "diff", "put-back" ],
-      "changes nothing",
+      "put-back vs main: no changes",
       "diff: the branch nets out")
 
     same(draft(dark), [], "and status agrees with diff")

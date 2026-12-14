@@ -113,7 +113,11 @@ let private partialCommitTakesNamesNotBodies =
       // And the proof it was not committed silently: it is still a draft, and it is the one left.
       do! dirty state "the unrelated name is still uncommitted"
       do!
-        shows state [ "status" ] "1 item changed" "exactly one name is left behind"
+        shows
+          state
+          [ "status" ]
+          "draft on main: 1 new"
+          "exactly one name is left behind"
       do!
         shows
           state
@@ -151,7 +155,7 @@ let private partialCommitTakesNewNameForCommittedContent =
           shows
             state
             [ "status" ]
-            "1 item changed"
+            "draft on main: 1 new"
             "only the unrelated name is left"
         let! remaining = runCliPlain state [ "diff" ]
         Expect.stringContains

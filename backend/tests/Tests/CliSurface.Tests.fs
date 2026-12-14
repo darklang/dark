@@ -663,10 +663,7 @@ let nonUtf8AnswerIsANo =
       Expect.stringContains out "Drop these? [y/N]" "it was asked"
       Expect.stringContains out "kept." "and kept the draft"
       let! status = CliInstance.run i [ "status" ]
-      Expect.stringContains
-        status
-        "draft: 1 item changed"
-        "the draft is still there"
+      Expect.stringContains status "draft on main: 1 new" "the draft is still there"
     })
 
 

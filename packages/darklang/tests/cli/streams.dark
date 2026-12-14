@@ -216,7 +216,7 @@ val streamRows: List<(List<String> * UInt8 * Stream * Stream)> =
     (
       [ "status" ],
       0,
-      Stream.Says("draft:"),
+      Stream.Says("draft on main"),
       Stream.Says("`dark commit \"<message>\"`"))
 
     (
@@ -382,7 +382,7 @@ val streamRows: List<(List<String> * UInt8 * Stream * Stream)> =
       [ "commit", "-m", "rows", "-y" ],
       0,
       Stream.Says("committed "),
-      Stream.Says("CHANGED"))
+      Stream.Says("Tests.Rows.f"))
 
     ([ "commits", "1", "--json" ], 0, Stream.Says("\"hash\""), Stream.Silent)
     ([ "log" ], 0, Stream.Says("commits"), Stream.Silent)
@@ -430,13 +430,13 @@ val streamRows: List<(List<String> * UInt8 * Stream * Stream)> =
       Stream.Says("Created function"),
       Stream.Silent)
 
-    ([ "diff" ], 0, Stream.Says("Tests.Rows.h"), Stream.Says("`dark commit`"))
+    ([ "diff" ], 0, Stream.Says("Tests.Rows.h"), Stream.Says("`dark commit"))
     ([ "switch", "main" ], 0, Stream.Says("switched to main"), Stream.Silent)
     ([ "branches" ], 0, Stream.Says("rows-b"), Stream.Silent)
     (
       [ "diff", "rows-b" ],
       0,
-      Stream.Says("changes 1 name"),
+      Stream.Says("rows-b vs main: 1 new"),
       Stream.Says("--source"))
 
     (

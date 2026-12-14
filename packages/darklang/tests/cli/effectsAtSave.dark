@@ -60,7 +60,7 @@ test aReviewFlagsNewEffects = Instance.withInstance(fun i ->
   Stdlib.Test.all(
     [ Instance.says(
         Instance.said(i, [ "diff" ]),
-        "updated, now also file-read",
+        "+effect file-read",
         "the draft diff")
 
       Instance.says(
@@ -79,7 +79,7 @@ test aBranchDiffFlagsNewEffects = Instance.withInstance(fun i ->
   Stdlib.Test.all(
     [ Instance.says(
         Instance.said(i, [ "diff", "fx" ]),
-        "now also file-read",
+        "+effect file-read",
         "the branch diff")
 
       Instance.says(

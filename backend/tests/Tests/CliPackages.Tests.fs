@@ -1659,7 +1659,7 @@ let deleteAndRestore =
         shows
           state
           [ "status" ]
-          "no new version"
+          "no changed names"
           "and status says what kind of op it is"
 
       do!
