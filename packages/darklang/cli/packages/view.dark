@@ -344,7 +344,8 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
   match location with
   | Root | At(Module(_)) ->
     let path = modulePathOf(location)
-    // Names, and a fn's signature, so the next call can be written without a `view` of each.
+    // Names, a fn's signature and a type at the listing's level, so the next call can be written
+    // without a `view` of each.
     // Submodules come back already reduced to the direct children of `path`.
     let (directSubmodules, typeNames, valueNames, fnNames, traitNames, implNames, testNames) =
       Query.allDirectDescendantNames(branchId, path)
@@ -383,6 +384,16 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
       match Stdlib.List.findFirst(fnsHere, fun item -> item.location.name == name) with
       | Some(item) -> name + Signatures.formatFn(ctx, item.entity)
       | None -> name
+
+    // A type at the listing's level, so a short one reads in place.
+    let level = Signatures.typeLevel()
+    let typeRow = fun name ->
+      match level with
+      | Names -> name
+      | _ ->
+        match (Query.searchExactMatch(branchId, path, name)).types with
+        | [item, ...] -> Signatures.formatTypeAt(level, ctx, name, item.entity)
+        | [] -> name
 
     // An impl's methods are called through its trait, never at the impl's path, so each row
     // says where: `Display  Stdlib.display`, for someone who came looking for
@@ -467,7 +478,7 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
         headerRows
         sameNamedTypeRows
         sectionRows("submodule", "/", submodules, fun name -> name)
-        sectionRows("type", "", typeNames, fun name -> name)
+        sectionRows("type", "", typeNames, typeRow)
         sectionRows("trait", "", traitNames, fun name -> name)
         sectionRows("value", "", valueNames, fun name -> name)
         sectionRows("function", "", fnNames, signature)
