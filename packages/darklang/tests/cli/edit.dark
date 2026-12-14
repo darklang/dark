@@ -476,6 +476,54 @@ test editReportsUpdatedFunctionAndDependents =
           "siblings are expected") ]))
 
 
+/// A save runs the tests that reach what it changed, failures first, and ends with how they went.
+test saveRunsTouchedTests = Instance.withInstance(fun instance ->
+  let (setupCode, setup) =
+    Instance.runWithStdin(
+      instance,
+      [ "import", "-", "/Me.Touched" ],
+      "let half(n: Int64): Int64 = n / 2\n"
+      + "let quarter(n: Int64): Int64 = half(half(n))\n"
+      + "let other(n: Int64): Int64 = n\n"
+      + "test halves = Stdlib.Test.equal(half(8), 4)\n"
+      + "test quarters = Stdlib.Test.equal(quarter(8), 2)\n"
+      + "test others = Stdlib.Test.equal(other(1), 1)\n")
+
+  let saved =
+    Instance.call(
+      instance,
+      Instance.command(
+        [ "fn", "Me.Touched.half", "(n: Int64): Int64 = n / 4" ]))
+
+  let (code, out) = (saved.exitCode, saved.stdout)
+  Stdlib.Test.all(
+    [ Instance.exitedWith(setupCode, 0, setup)
+      Instance.says(
+        setup,
+        "tests it touches: 3 passed, 0 failed",
+        "an import runs its new tests")
+
+      Instance.exitedWith(code, 0, out)
+      Instance.says(out, "FAIL Me.Touched.halves", "names a broken test")
+
+      Instance.says(
+        out,
+        "FAIL Me.Touched.quarters",
+        "and one that reaches the change indirectly")
+
+      Instance.doesNotSay(
+        out,
+        "Me.Touched.others",
+        "leaves out tests that don't reach it")
+
+      Instance.says(
+        Stdlib.Option.withDefault(
+          Stdlib.List.last(Stdlib.String.split(Stdlib.String.trim(out), "\n")),
+          ""),
+        "tests it touches: 0 passed, 2 failed",
+        "the verdict is the last line") ]))
+
+
 /// A return type change saves the new version and reports each incompatible caller.
 test editReportsBrokenCallers = Instance.withInstance(fun instance ->
   let (setupCode, setup) =

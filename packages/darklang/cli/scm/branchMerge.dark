@@ -110,7 +110,6 @@ let touchedTests(
   : Result<
   List<LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>>,
   String> =
-  let fqn = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation
   let changed =
     SCM.PackageOps.branchDiffEntries(branchId)
     |> List.filterMap(fun e ->
@@ -120,26 +119,7 @@ let touchedTests(
         Some((SCM.Deps.locationOf(owner, modules, name), kind))
       | _ -> None)
 
-  match Deps.getTransitiveDependentsOn(branchId, changed) with
-  | Error(e) -> Error(e)
-  | Ok(dependents) ->
-    let names =
-      List.concat(changed, dependents)
-      |> List.filterMap(fun((loc, kind)) ->
-        if kind == LanguageTools.ProgramTypes.ItemKind.Test then
-          Some((fqn(loc), true))
-        else
-          None)
-      |> Dict.fromList
-
-    // Listing every test is the slow part, and most merges touch none.
-    if Dict.isEmpty(names) then
-      Ok([])
-    else
-      Packages.Test.liveTests(branchId, [], "")
-      |> List.filter(fun item -> Dict.containsKey(names, fqn(item.location)))
-      |> List.sortBy(Packages.Test.fullPath)
-      |> Result.Ok
+  Packages.Test.touching(branchId, changed)
 
 
 /// Run the tests merging <param branchId> touches, the way `dark test run` runs them: in parallel,

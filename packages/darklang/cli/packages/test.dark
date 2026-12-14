@@ -1079,14 +1079,16 @@ let testItemsUnder(
     if List.take(path, depth) == prefix then Some((path, item)) else None)
 
 
-let runTestsInRun(
+/// Run <param selected>, printing per <param options>, and count how they went; and whether any
+/// of them could have been answered from the cache.
+let runCounted(
   run: LanguageTools.PackageManager.Test.Run,
-  state: AppState,
+  branchId: Uuid,
   options: RunOptions,
   selected:
     List<
       LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>>)
-  : AppState =
+  : (Counts * Bool) =
   // One analysis for the whole run: the tests share most of what they call.
   let proven =
     LanguageTools.PackageManager.Test.areCacheSafe(List.map(selected, fun item -> item.entity.hash))
@@ -1111,14 +1113,89 @@ let runTestsInRun(
   let counts =
     runSelected(
       run,
-      state.currentBranchId,
+      branchId,
       options,
-      cacheContext(state.currentBranchId),
+      cacheContext(branchId),
       cacheSafe(),
       [],
       initial)
 
-  let couldCache = cacheSafe() |> List.any(fun((item, safe)) -> isCacheable(item.entity, safe))
+  let couldCache =
+    cacheSafe() |> List.any(fun((item, safe)) -> isCacheable(item.entity, safe))
+
+  (counts, couldCache)
+
+
+/// The tests that use <param changed>, directly or through other code, on <param branchId>, a
+/// changed test included, by name. Deleted ones are left out.
+let touching(
+  branchId: Uuid,
+  changed: List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.ItemKind)>)
+  : Result<
+  List<LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>>,
+  String> =
+  Deps.getTransitiveDependentsOn(branchId, changed)
+  |> Result.map(fun dependents ->
+    let depSets = Query.loadDeprecationSets(branchId)
+    List.concat(changed, dependents)
+    |> List.filterMap(fun((location, kind)) ->
+      if kind == LanguageTools.ProgramTypes.ItemKind.Test then
+        LanguageTools.PackageManager.Test.find(branchId, location)
+        |> Option.andThen(fun hash ->
+          if Query.isDeprecatedAtLocation(depSets, location, hash) then
+            None
+          else
+            LanguageTools.PackageManager.Test.get(hash))
+        |> Option.map(fun test ->
+          LanguageTools.ProgramTypes.LocatedItem { entity = test, location = location })
+      else
+        None)
+    |> List.uniqueBy(fullPath)
+    |> List.sortBy(fullPath))
+
+
+/// A save runs at most this many of the tests it touches; past it, it names the command.
+val touchedLimit = 50
+
+
+/// After a save of <param changed>: run the tests it touches the way `test run` does, failures
+/// first, and end with one line saying how they went. Nothing when it touches none.
+let runTouched(
+  branchId: Uuid,
+  changed: List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.ItemKind)>)
+  : Unit =
+  match touching(branchId, changed) with
+  | Error(_) -> ()
+  | Ok([]) -> ()
+  | Ok(tests) when List.length(tests) > touchedLimit ->
+    let count = display(List.length(tests))
+    printLine(
+      Cli.UI.Colors.hint($"  {count} tests use this; `dark test run` runs them"))
+  | Ok(tests) ->
+    let options = { defaultRunOptions() with brief = true }
+    let (counts, _) =
+      LanguageTools.PackageManager.Test.withStoreSnapshot(branchId, freshSeed(), fun run ->
+        runCounted(run, branchId, options, tests))
+
+    let glyph =
+      if counts.failed == 0 then
+        Cli.UI.Colors.success("✓")
+      else
+        Cli.UI.Colors.warning("!")
+
+    printLine(
+      $"{glyph} tests it touches: {display(counts.passed)} passed, {display(counts.failed)} failed")
+
+
+let runTestsInRun(
+  run: LanguageTools.PackageManager.Test.Run,
+  state: AppState,
+  options: RunOptions,
+  selected:
+    List<
+      LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>>)
+  : AppState =
+  let (counts, couldCache) = runCounted(run, state.currentBranchId, options, selected)
   let total = counts.passed + counts.failed
   let printed =
     if options.json then

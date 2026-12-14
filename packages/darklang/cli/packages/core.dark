@@ -719,7 +719,15 @@ let saveAuthored(
           printWarningWrapped("  ", $"{message}{at}"))
 
         Propagate.printFollowed(followed)
-        if Option.isSome(ownIssue) then failed(state) else state
+        if Option.isSome(ownIssue) then
+          failed(state)
+        else
+          if landed then
+            Test.runTouched(state.currentBranchId, [ (location, kind) ])
+          else
+            ()
+
+          state
       | Error(msg) ->
         let fullPath = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
         printErrWrapped("", $"could not save {kindWord} {fullPath}: {msg}")
