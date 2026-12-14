@@ -69,6 +69,32 @@ let allDirectDescendantNamesAndHashes(
   LanguageTools.PackageManager.Search.searchNamesAndHashes(branchId, query)
 
 
+/// `allDirectDescendantNamesAndHashes`, with each submodule's own items: the (name, hash) of
+/// everything directly in it.
+let allDirectDescendantsWithSubmoduleItems(
+  branchId: Uuid,
+  modulePath: List<String>)
+  : (List<(String * List<(String * LanguageTools.ProgramTypes.Hash)>)> *
+     List<(String * LanguageTools.ProgramTypes.Hash)> *
+     List<(String * LanguageTools.ProgramTypes.Hash)> *
+     List<(String * LanguageTools.ProgramTypes.Hash)> *
+     List<(String * LanguageTools.ProgramTypes.Hash)> *
+     List<(String * LanguageTools.ProgramTypes.Hash)> *
+     List<(String * LanguageTools.ProgramTypes.Hash)>) =
+  let query =
+    LanguageTools.ProgramTypes.Search.SearchQuery
+      { currentModule = modulePath
+        text = ""
+        searchDepth = LanguageTools.ProgramTypes.Search.SearchDepth.OnlyDirectDescendants
+        entityTypes = []
+        exactMatch = false }
+
+  LanguageTools.PackageManager.Search.searchWithSubmoduleItems(
+    branchId,
+    query,
+    LanguageTools.PackageManager.Search.SubmoduleItems.Read)
+
+
 /// Whether a listing shows what a deprecation hides. `--include-deprecated` asks for it.
 type Deprecated =
   | Show
@@ -102,12 +128,22 @@ let filterHiddenPairs(
   deprecated: Deprecated,
   internal: Internal)
   : List<(String * LanguageTools.ProgramTypes.Hash)> =
-  let showDeprecated = deprecated == Deprecated.Show
-  let showInternal = internal == Internal.Show
   items
   |> Stdlib.List.filter(fun((name, hash)) ->
-    (showDeprecated || Stdlib.Bool.not(isHiddenAt(sets, modulePath, name, hash)))
-    && (showInternal || Stdlib.Bool.not(isInternalName(name))))
+    isShownAt(sets, modulePath, name, hash, deprecated, internal))
+
+
+/// Whether a listing of <param modulePath> shows the item `name` holding <param hash>.
+let isShownAt(
+  sets: DeprecationSets,
+  modulePath: List<String>,
+  name: String,
+  hash: LanguageTools.ProgramTypes.Hash,
+  deprecated: Deprecated,
+  internal: Internal)
+  : Bool =
+  (deprecated == Deprecated.Show || Stdlib.Bool.not(isHiddenAt(sets, modulePath, name, hash)))
+  && (internal == Internal.Show || Stdlib.Bool.not(isInternalName(name)))
 
 
 /// Search for a specific entity by name in a given module path (exact match)
@@ -343,14 +379,34 @@ let moduleHasVisibleItems(
   internal: Internal)
   : Bool =
   moduleHasMatchingItems(branchId, path, fun(home, items) ->
-    filterHiddenPairs(home, items, sets, deprecated, internal) != [])
+    hasVisible(home, items, sets, deprecated, internal))
 
 
 /// Whether the module or one of its descendants has a declaration that is not deprecated.
 let moduleHasActiveItems(branchId: Uuid, path: List<String>, sets: DeprecationSets): Bool =
-  moduleHasMatchingItems(branchId, path, fun(home, items) ->
-    Stdlib.List.any(items, fun((name, hash)) ->
-      Stdlib.Bool.not(isDeprecatedAt(sets, home, name, hash))))
+  moduleHasMatchingItems(branchId, path, fun(home, items) -> hasActive(home, items, sets))
+
+
+/// Whether one of <param items>, declared at <param home>, is shown by a listing.
+let hasVisible(
+  home: List<String>,
+  items: List<(String * LanguageTools.ProgramTypes.Hash)>,
+  sets: DeprecationSets,
+  deprecated: Deprecated,
+  internal: Internal)
+  : Bool =
+  Stdlib.List.any(items, fun((name, hash)) ->
+    isShownAt(sets, home, name, hash, deprecated, internal))
+
+
+/// Whether one of <param items>, declared at <param home>, is not deprecated.
+let hasActive(
+  home: List<String>,
+  items: List<(String * LanguageTools.ProgramTypes.Hash)>,
+  sets: DeprecationSets)
+  : Bool =
+  Stdlib.List.any(items, fun((name, hash)) ->
+    Stdlib.Bool.not(isDeprecatedAt(sets, home, name, hash)))
 
 
 /// A name whose last segment starts with `__` is an internal helper: callable and viewable by

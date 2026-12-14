@@ -44,9 +44,14 @@ let listModule(
 
   // Names and hashes only: a listing shows a name and a deprecation mark, and materializing each item's
   // full definition to read those was most of the command's cost once startup got cheap.
-  let (allSubmodules, rawTypes, rawValues, rawFns, rawTraits, rawImpls, rawTests) =
-    Query.allDirectDescendantNamesAndHashes(branchId, modulePath)
+  // Each submodule comes with its own items, which settle whether it has anything to show; only one
+  // with nothing of its own is searched further.
+  let (submoduleItems, rawTypes, rawValues, rawFns, rawTraits, rawImpls, rawTests) =
+    Query.allDirectDescendantsWithSubmoduleItems(branchId, modulePath)
 
+  let allSubmodules = submoduleItems |> Stdlib.List.map(fun((name, _items)) -> name)
+  let ownItems = Stdlib.Dict.fromList(submoduleItems)
+  let itemsIn = fun name -> Stdlib.Dict.get(ownItems, name) |> Stdlib.Option.withDefault([])
   let depSets = Query.loadDeprecationSets(branchId)
   let types = Query.filterHiddenPairs(modulePath, rawTypes, depSets, deprecated, internal)
   let values = Query.filterHiddenPairs(modulePath, rawValues, depSets, deprecated, internal)
@@ -120,12 +125,17 @@ let listModule(
     | Hide ->
       submodules
       |> Stdlib.List.filter(fun name ->
-        Query.moduleHasVisibleItems(
-          branchId,
-          Stdlib.List.append(modulePath, name),
-          depSets,
-          deprecated,
-          internal))
+        let path = Stdlib.List.append(modulePath, name)
+        Query.hasVisible(path, itemsIn(name), depSets, deprecated, internal)
+        || Query.moduleHasVisibleItems(branchId, path, depSets, deprecated, internal))
+
+  // Under `--include-deprecated`, a submodule holding nothing but deprecated items says so.
+  let moduleMarkedDeprecated = fun name ->
+    let path = Stdlib.List.append(modulePath, name)
+    deprecated == Query.Deprecated.Show
+    && Stdlib.Bool.not(
+      Query.hasActive(path, itemsIn(name), depSets)
+      || Query.moduleHasActiveItems(branchId, path, depSets))
 
   let hasItems =
     submodules != []
@@ -172,9 +182,7 @@ let listModule(
           Listing.Item
             { kind = "module"
               name = Stdlib.String.join(path, ".")
-              deprecated =
-                deprecated == Query.Deprecated.Show
-                && Stdlib.Bool.not(Query.moduleHasActiveItems(branchId, path, depSets))
+              deprecated = moduleMarkedDeprecated(name)
               versions = [] })
       | "type" -> itemsOf("type", types)
       | "fn" -> itemsOf("fn", fns)
@@ -204,16 +212,7 @@ let listModule(
       Stdlib.printLine(Display.getSectionHeader("module"))
       submodules
       |> Stdlib.List.iter(fun name ->
-        let path = Stdlib.List.append(modulePath, name)
-        let mark =
-          if
-            deprecated == Query.Deprecated.Show
-            && Stdlib.Bool.not(Query.moduleHasActiveItems(branchId, path, depSets))
-          then
-            " (deprecated)"
-          else
-            ""
-
+        let mark = if moduleMarkedDeprecated(name) then " (deprecated)" else ""
         Stdlib.printLine($"  {name}/{mark}"))
 
       Stdlib.printLine("")

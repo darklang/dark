@@ -510,14 +510,17 @@ let private searchKinds : List<string * string * PT.Search.EntityType> =
 let private describedAs (contentTable : string) (pattern : string) : string =
   $"l.item_hash IN (SELECT d.hash FROM {contentTable} d WHERE d.description LIKE '%%' || {pattern} || '%%')"
 
-/// `searchRows` for a module's listing: its direct items, by kind, then by name.
+/// The live rows any of <param conditions> picks (each a condition on `locations l`, picking rows
+/// no other one does), ranked per name for <param branch>: by kind, then by name.
 ///
-/// A plain indexed read of every live row at the module, in every layer, ranked here with
-/// `Layers.pick` as point lookups are. The view's CTEs cost more to compile than a listing costs to
-/// run, and listings come a few hundred at a time (`dark compile` checking a kept build).
-let private listingRows
+/// A plain indexed read of every live row there, in every layer, ranked here with `Layers.pick` as
+/// point lookups are. The view's CTEs cost more to compile than a listing costs to run, and listings
+/// come a few hundred at a time (`dark compile` checking a kept build).
+let private rankedRows
   (branch : PT.BranchId)
   (query : PT.Search.SearchQuery)
+  (conditions : List<string>)
+  (whereParams : List<string * Microsoft.Data.Sqlite.SqliteParameter>)
   (withDefinition : bool)
   : List<int64 * Hash * PT.PackageLocation * Option<byte[]>> =
   let chain = Layers.chainOf branch
@@ -537,24 +540,18 @@ let private listingRows
   if List.isEmpty requested then
     []
   else
+    // a UNION rather than an OR, so each condition reads its own index
     let rows =
-      $"SELECT l.branch_id, l.draft, l.item_type, l.item_hash, l.owner, l.modules, l.name,
-               CASE l.item_type {content} END AS content
-        FROM locations l
-        WHERE l.live = 1 AND l.modules IN (@rest, @modules)
-          AND (l.owner = @owner OR l.modules = @modules)
-        ORDER BY l.owner, l.modules, l.name"
+      conditions
+      |> List.map (fun condition ->
+        $"SELECT l.branch_id, l.draft, l.item_type, l.item_hash, l.owner, l.modules, l.name,
+                 CASE l.item_type {content} END AS content
+          FROM locations l
+          WHERE l.live = 1 AND ({condition})")
+      |> String.concat "\nUNION ALL\n"
+      |> fun union -> union + "\nORDER BY owner, modules, name"
       |> Sql.query
-      |> Sql.parameters
-        [ "owner",
-          Sql.string (List.tryHead query.currentModule |> Option.defaultValue "")
-          "rest",
-          Sql.string (
-            match query.currentModule with
-            | _ :: rest -> String.concat "." rest
-            | [] -> ""
-          )
-          "modules", Sql.string (String.concat "." query.currentModule) ]
+      |> Sql.parameters whereParams
       |> Sql.executeRows (fun read ->
         let location = readLocation read
         let content =
@@ -584,6 +581,66 @@ let private listingRows
         |> Option.map (fun (i, _) -> (int64 i, Hash itemHash, location, definition))
       | _ -> None)
     |> List.sortBy (fun (kind, _, _, _) -> kind)
+
+/// `searchRows` for a module's listing: its direct items, by kind, then by name.
+let private listingRows
+  (branch : PT.BranchId)
+  (query : PT.Search.SearchQuery)
+  (withDefinition : bool)
+  : List<int64 * Hash * PT.PackageLocation * Option<byte[]>> =
+  rankedRows
+    branch
+    query
+    [ "l.modules IN (@rest, @modules) AND (l.owner = @owner OR l.modules = @modules)" ]
+    [ "owner",
+      Sql.string (List.tryHead query.currentModule |> Option.defaultValue "")
+      "rest",
+      Sql.string (
+        match query.currentModule with
+        | _ :: rest -> String.concat "." rest
+        | [] -> ""
+      )
+      "modules", Sql.string (String.concat "." query.currentModule) ]
+    withDefinition
+
+/// The (name, hash) of every item directly in each direct submodule of the query's module, by
+/// submodule name. One read for all of them; the rows are one level below `listingRows`'.
+let private submoduleItems
+  (branch : PT.BranchId)
+  (query : PT.Search.SearchQuery)
+  : Map<string, List<string * Hash>> =
+  let oneLevelBelow (name : string) (path : string) =
+    ($"(l.modules >= @{name}Lo AND l.modules < @{name}Hi
+        AND instr(substr(l.modules, @{name}Cut), '.') = 0)",
+     [ $"{name}Lo", Sql.string (path + ".")
+       $"{name}Hi", Sql.string (path + "/")
+       $"{name}Cut", Sql.int64 (int64 (String.length path + 2)) ])
+  let (conditions, whereParams) =
+    match query.currentModule with
+    | [] -> ([ "l.modules = ''" ], [])
+    | owner :: rest ->
+      let (full, fullParams) =
+        oneLevelBelow "full" (String.concat "." query.currentModule)
+      let (ownersRest, restParams) =
+        if List.isEmpty rest then
+          ("(l.modules <> '' AND instr(l.modules, '.') = 0)", [])
+        else
+          oneLevelBelow "rest" (String.concat "." rest)
+      ([ full; $"l.owner = @owner AND {ownersRest}" ],
+       ("owner", Sql.string owner) :: fullParams @ restParams)
+
+  let depth = List.length query.currentModule
+  rankedRows branch query conditions whereParams false
+  |> List.choose (fun (_, hash, location, _) ->
+    let path = modulePathOf location.owner (String.concat "." location.modules)
+    match List.rev path with
+    | submodule :: _ when
+      List.length path = depth + 1 && List.take depth path = query.currentModule
+      ->
+      Some(submodule, (location.name, hash))
+    | _ -> None)
+  |> List.groupBy fst
+  |> Map.map (List.map snd)
 
 /// Every requested kind's search rows through the view, for any query, from one query: for each, the kind's position in
 /// `searchKinds`, its hash and location, and its definition when <param withDefinition> is set.
@@ -787,9 +844,10 @@ let search
 
 
 /// `search`'s answer with only the name and hash of each item, and only the direct children of the
-/// query's module: what a listing reads.
+/// query's module: what a listing reads. Each submodule comes with the (name, hash) of the items
+/// directly in it when they were asked for, and with none otherwise.
 type NamesAndHashes =
-  { submodules : List<string>
+  { submodules : List<string * List<string * Hash>>
     types : List<string * Hash>
     values : List<string * Hash>
     fns : List<string * Hash>
@@ -801,8 +859,14 @@ type NamesAndHashes =
 let searchNamesAndHashes
   (branch : PT.BranchId)
   (query : PT.Search.SearchQuery)
+  (withSubmoduleItems : bool)
   : NamesAndHashes =
-  let submodules = searchChildModules branch query
+  let inSubmodules =
+    if withSubmoduleItems then submoduleItems branch query else Map.empty
+  let submodules =
+    searchChildModules branch query
+    |> List.map (fun name ->
+      (name, Map.tryFind name inSubmodules |> Option.defaultValue []))
   let rows = searchRows branch query false
 
   let pairs itemType =
