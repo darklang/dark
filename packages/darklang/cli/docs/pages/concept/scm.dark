@@ -120,6 +120,7 @@ dark switch <name>             move to a branch; `dark switch main` goes back
 dark branches                  list the branches
 dark branch archive <name>     discard a branch and its unmerged work
 dark diff <name>               what a branch changes, compared with its parent
+dark review <name>             the same, item by item: tests, new reach, risk
 dark branch ops <name>         a branch's ops, oldest first
 ```
 

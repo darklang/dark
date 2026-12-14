@@ -1,0 +1,124 @@
+/// `dark review <branch>`: one record per item, what it uses first, with tests, reach and risk.
+module Darklang.Cli.Tests.Review
+
+val source: String =
+  """let cents(x: Int64): Int64 = x * 100
+
+let total(x: Int64): Int64 = cents(x) + 1
+
+module Tests =
+  test totalAddsOne = Me.Bill.total(2) |> Stdlib.Test.equal(201)"""
+
+
+val readsCents: String =
+  "(x: Int64): Int64 = (Stdlib.Cli.File.readText(\"/nope-7731\") |> Stdlib.Result.withDefault(\"\") |> Stdlib.String.length) + x * 100"
+
+
+/// main has Me.Bill; branch `fx` makes `cents` read a file, and `total` follows it.
+let withBranch(f: Instance.T -> Stdlib.Test.Result): Stdlib.Test.Result =
+  Instance.withInstance(fun i ->
+    let path = Instance.home(i) + "/bill.dark"
+    let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+    let _ = Instance.ran(i, [ "import", path, "/Me.Bill" ])
+    let _ = Instance.ran(i, [ "commit", "bill", "-y" ])
+    let _ = Instance.ran(i, [ "switch", "-c", "fx" ])
+    let _ = Instance.ran(i, [ "fn", "Me.Bill.cents", readsCents ])
+    let _ = Instance.ran(i, [ "commit", "cents reads a file", "-y" ])
+    let _ = Instance.ran(i, [ "switch", "main" ])
+    f(i))
+
+
+test reviewListsWhatIsUsedFirst = withBranch(fun i ->
+  let out = Instance.said(i, [ "review", "fx", "--plain" ])
+  let cents =
+    Stdlib.String.indexOf(out, "fn\tMe.Bill.cents")
+    |> Stdlib.Option.withDefault(-1)
+
+  let total =
+    Stdlib.String.indexOf(out, "fn\tMe.Bill.total")
+    |> Stdlib.Option.withDefault(-1)
+
+  Stdlib.Test.all(
+    [ Stdlib.Test.expect(
+        cents >= 0 && cents < total,
+        "cents before total, which uses it")
+
+      Instance.says(out, "cents reads a file", "the commit message")
+
+      Instance.says(out, ">\tfn\tMe.Bill.total", "total followed the edit")
+
+      Instance.says(
+        out,
+        ": adds file-read, may now raise, 1 caller, 1 test pass",
+        "the risk and why")
+
+      Instance.says(
+        out,
+        "file-read: no rule allows it yet; Me.Bill.cents reach it",
+        "what it newly reaches") ]))
+
+
+test reviewEndsWithTheVerdict = withBranch(fun i ->
+  let out = Instance.said(i, [ "review", "fx", "--plain" ])
+  let last =
+    Stdlib.String.splitOnNewline(Stdlib.String.trim(out))
+    |> Stdlib.List.last
+    |> Stdlib.Option.withDefault("")
+
+  Stdlib.Test.all(
+    [ Stdlib.Test.equal(
+        last,
+        "fx vs main: 1 changed, 2 followed; 1 test: 1 passed, 0 failed; +effect file-read not granted; 1 high risk") ]))
+
+
+test reviewJsonIsTheRecord = withBranch(fun i ->
+  let out = Instance.said(i, [ "review", "fx", "--json" ])
+  Stdlib.Test.all(
+    [ Instance.says(out, "\"change\":\"followed\"", "followed, as data")
+
+      Instance.says(
+        out,
+        "\"newEffects\":[\"file-read\",\"raise\"]",
+        "the effect delta")
+
+      Instance.says(out, "\"risk\":\"high\"", "the tier") ]))
+
+
+test reviewOnMainNeedsABranch = Instance.withInstance(fun i ->
+  let (code, out) = Instance.ran(i, [ "review" ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 1, "a usage error")
+      Instance.says(
+        out,
+        "`dark review` takes a branch.",
+        "says what it needs") ]))
+
+
+test reviewExitsOneWhenATestFails = Instance.withInstance(fun i ->
+  let path = Instance.home(i) + "/bill.dark"
+  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Instance.ran(i, [ "import", path, "/Me.Bill" ])
+
+  let _ = Instance.ran(i, [ "commit", "bill", "-y" ])
+
+  let _ = Instance.ran(i, [ "switch", "-c", "off" ])
+
+  let _ =
+    Instance.ran(i, [ "fn", "Me.Bill.cents", "(x: Int64): Int64 = x * 10" ])
+
+  let _ = Instance.ran(i, [ "commit", "off by ten", "-y" ])
+
+  let _ = Instance.ran(i, [ "switch", "main" ])
+
+  let (code, out) = Instance.ran(i, [ "review", "off", "--plain" ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(code, 1, "a failing test blocks, as merge would")
+      Instance.says(
+        out,
+        ">\ttest\tMe.Bill.Tests.totalAddsOne\t(fails)",
+        "the test that fails")
+
+      Instance.says(
+        out,
+        "1 test: 0 passed, 1 failed",
+        "the verdict counts it") ]))

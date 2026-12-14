@@ -3,7 +3,7 @@
 /// A reload parses every file and fills the store twice. Most edits change a declaration or two.
 /// This diffs each changed file against the text the store was loaded from, declaration by
 /// declaration, and lands the changed ones through `dark import`'s own code
-/// (`ModuleCommand.defineBundled`), so their dependents are repointed the way an authored edit
+/// (`ModuleCommand.defineBundledOn`), so their dependents are repointed the way an authored edit
 /// repoints them. Declarations removed from a file, or in a deleted file, are unbound, as a reload
 /// drops them. Then it commits them as the baseline, as a reload does.
 ///
@@ -16,6 +16,9 @@
 ///   are repointed without a check;
 /// - the edits have more than `dependentsLimit` dependents in all, where a reload is no slower;
 /// - a file does not parse, or `dark import` fails.
+///
+/// With a branch, the same edits land on that branch instead and are committed there, so `dark
+/// review` can show them; main and the record of what the store was loaded from stay as they were.
 [<RequireQualifiedAccess>]
 module LocalExec.PackageEdits
 
@@ -375,7 +378,7 @@ let private users (locations : List<PT.ItemLocation>) : List<string> =
   |> Sql.executeRows (fun read -> read.string "name")
 
 
-/// The state `defineBundled` runs in: the CLI's builtins, with `scmAddOps` the one that lets
+/// The state `defineBundledOn` runs in: the CLI's builtins, with `scmAddOps` the one that lets
 /// `Darklang` names change.
 let private exeState () : RT.ExecutionState =
   let builtins = Builtins.allWith PM.pt
@@ -402,7 +405,12 @@ let private exeState () : RT.ExecutionState =
           LibExecution.Permissions.Policy.allowAll }
 
 
-let private applyEdits () : string =
+/// Where the edits land: on main as the new baseline, or on a branch as one commit.
+type Target =
+  | Baseline
+  | Branch of name : string * message : string
+
+let private applyEdits (target : Target) : string =
   let started = System.Diagnostics.Stopwatch.StartNew()
   let recorded, recordedFiles = readRecord ()
   let now = fingerprint ()
@@ -470,24 +478,33 @@ let private applyEdits () : string =
   if total > dependentsLimit then
     refuse $"the changes have {total} dependents, over {dependentsLimit}"
 
+  let branch =
+    match target with
+    | Baseline -> PT.BranchId.Main
+    | Branch(name, _) -> (LibDB.ScmActions.start name PT.BranchId.Main).id
+
   if not (List.isEmpty work && List.isEmpty removed) then
     let state = exeState ()
     let define =
-      match PM.resolveFnRef "Darklang.Cli.Packages.ModuleCommand.defineBundled" with
+      match
+        PM.resolveFnRef "Darklang.Cli.Packages.ModuleCommand.defineBundledOn"
+      with
       | Some fn -> fn
       | None ->
-        refuse "the store has no Darklang.Cli.Packages.ModuleCommand.defineBundled"
+        refuse "the store has no Darklang.Cli.Packages.ModuleCommand.defineBundledOn"
     work
     |> List.iter (fun (file, modules, source, _) ->
       let args =
         NEList.ofList
-          (RT.DString("/" + String.concat "." modules))
-          [ RT.DString source ]
+          (RT.DUuid branch.Guid)
+          [ RT.DString("/" + String.concat "." modules); RT.DString source ]
       match
         LibExecution.HostEvents.runHere (fun () ->
           Exe.executeFunction state define [] args)
       with
       | Ok(RT.DUInt8 0uy) -> ()
+      // on a branch a type error stays saved, for `dark review` to show
+      | Ok _ when target <> Baseline -> ()
       | Ok _ -> refuse $"`dark import` did not apply {file}"
       | Error(rte, _) ->
         let message =
@@ -508,7 +525,7 @@ let private applyEdits () : string =
           let at = PT.PackageLocation.ofItem (PT.ItemKind.fromString c.kind) loc
           hashes |> List.map (fun h -> PT.PackageOp.Unbind(at, Some(PT.Hash h))))
       LibDB.Queries.ensureAuthoringClockIsCurrent ()
-      match LibDB.Inserts.insertBundledOps PT.BranchId.Main unbinds with
+      match LibDB.Inserts.insertBundledOps branch unbinds with
       // An op is its content, so removing the same version a second time is the op already in
       // the log, which folds nothing.
       | Ok n when n < int64 (List.length unbinds) ->
@@ -516,19 +533,25 @@ let private applyEdits () : string =
       | Ok _ -> ()
       | Error reason -> refuse $"removing declarations failed: {reason}"
 
-    let _ = LibDB.Inserts.commitAllAsBaseline "package reload (baseline)"
-    LibDB.PackageRefsGenerator.generate true LibDB.PackageRefsGenerator.Hold
+    match target with
+    | Baseline ->
+      let _ = LibDB.Inserts.commitAllAsBaseline "package reload (baseline)"
+      LibDB.PackageRefsGenerator.generate true LibDB.PackageRefsGenerator.Hold
+    | Branch(_, message) ->
+      match LibDB.ScmActions.commit branch message LibDB.ScmActions.Whole false with
+      | Ok _ -> ()
+      | Error e -> refuse $"committing on the branch failed: {e}"
 
-  writeRecord files
+  if target = Baseline then writeRecord files
   let decls = work |> List.sumBy (fun (_, _, _, changes) -> List.length changes)
   let gone = if List.isEmpty removed then "" else $", removed {List.length removed}"
   $"applied {decls} declaration(s) from {List.length work} file(s){gone}, {total} dependent(s), in {started.Elapsed.TotalSeconds:F1}s; no full reload"
 
 
 /// Apply the edits, and say in a line starting `packages:` which path the build took.
-let apply () : Result<unit, string> =
+let apply (target : Target) : Result<unit, string> =
   try
-    let said = applyEdits ()
+    let said = applyEdits target
     print $"packages: {said}"
     Ok()
   with Refused reason ->

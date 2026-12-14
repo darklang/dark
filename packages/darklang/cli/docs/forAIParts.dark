@@ -496,6 +496,7 @@ each, and they never see each other's work until someone merges.
   dark --branch feature <cmd>      # one command, without switching
   dark branches [--json]           # what exists
   dark diff feature                # what it changes vs its parent
+  dark review feature              # what a person sees: read it before you stop
   dark rebase feature              # take the parent's current state
   dark merge feature               # fold it in: a person does this
 

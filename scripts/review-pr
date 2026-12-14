@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Review a pull request's changes to packages/ the way `dark review` reviews a branch.
+#
+#   scripts/review-pr <pr-number | git-ref> [--json]
+#
+# The PR is merged with this checkout's HEAD (whose build the store holds), its packages/ land as one
+# commit on a store branch named pr-<number> in a copy of the dev store, and `dark review` reads
+# that branch. Changes outside packages/ are listed, not reviewed. Nothing in rundir/data.db changes.
+
+. ./scripts/devcontainer/_assert-in-container "$0" "$@"
+
+set -euo pipefail
+
+if [[ $# -lt 1 ]]; then
+  echo "usage: scripts/review-pr <pr-number | git-ref> [--json]" >&2
+  exit 2
+fi
+
+ref="$1"
+shift
+
+if ! git diff --quiet HEAD -- packages; then
+  echo "error: packages/ has changes HEAD doesn't; commit or stash them, and build." >&2
+  exit 1
+fi
+
+if [[ "$ref" =~ ^[0-9]+$ ]]; then
+  git fetch -q https://github.com/darklang/dark.git "pull/$ref/head"
+  head=$(git rev-parse FETCH_HEAD)
+  name="pr-$ref"
+else
+  head=$(git rev-parse --verify "$ref^{commit}")
+  name="pr-$(echo "$ref" | tr -c 'a-zA-Z0-9-\n' '-')"
+fi
+
+git fetch -q https://github.com/darklang/dark.git main
+if ! git merge-base --is-ancestor "$(git merge-base FETCH_HEAD "$head")" HEAD; then
+  echo "error: this checkout is behind $ref's base; rebase it on main and build first." >&2
+  exit 1
+fi
+
+base=$(git merge-base HEAD "$head")
+if ! tree=$(git merge-tree --write-tree HEAD "$head" 2> /dev/null); then
+  echo "error: $ref conflicts with this checkout; rebase one of them first." >&2
+  exit 1
+fi
+
+others=$(git diff --name-only "$base" "$head" -- . ':!packages/' | head -20)
+if [[ -n "$others" ]]; then
+  echo "not reviewed here (outside packages/):" >&2
+  while IFS= read -r f; do echo "  $f" >&2; done <<< "$others"
+fi
+
+work="rundir/review-pr/$name"
+rm -rf "$work"
+mkdir -p "$work/src/.git" "$work/home/.darklang"
+git archive "$tree" packages | tar -x -C "$work/src"
+
+store="$work/home/.darklang/data.db"
+sqlite3 -cmd '.timeout 10000' rundir/data.db ".backup $store"
+cp rundir/data.db.package-sources.json "$store.package-sources.json"
+sqlite3 "$store" "DELETE FROM config_v0; INSERT INTO config_v0 (key, value) VALUES ('permissions.starter', 'no');" > /dev/null
+
+home="$PWD/$work/home"
+root="$PWD"
+title=$(git log -1 --format=%s "$head")
+if ! (cd "$work/src" && HOME="$home" "$root/backend/Build/out/LocalExec/Debug/net11.0/LocalExec" \
+  apply-package-edits --branch "$name" "$title" > "$root/$work/apply.log" 2>&1); then
+  grep '^packages:' "$work/apply.log" >&2 || tail -5 "$work/apply.log" >&2
+  exit 1
+fi
+
+HOME="$home" backend/Build/out/Cli/Debug/net11.0/Cli review "$name" "$@"
