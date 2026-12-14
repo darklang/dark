@@ -151,12 +151,11 @@ let errorOf (exeState : RT.ExecutionState) (vm : RT.VMState) (ex : exn) : RTE.Er
       let metadata = metadata |> List.map (fun (k, v) -> k, RT.DString(string v))
       RTE.UncaughtException(ex.Message, metadata)
 
-let execute
+let private executeIn
   (exeState : RT.ExecutionState)
-  (instrs : Option<tlid> * RT.Instructions)
+  (vm : RT.VMState)
   : Task<RT.ExecutionResult> =
   task {
-    let vm = RT.VMState.create instrs
     try
       try
         let! result = Pending.toTask (Interpreter.execute exeState vm)
@@ -169,6 +168,12 @@ let execute
       // Does nothing in non-tests
       exeState.test.postTestExecutionHook exeState.test
   }
+
+let execute
+  (exeState : RT.ExecutionState)
+  (instrs : Option<tlid> * RT.Instructions)
+  : Task<RT.ExecutionResult> =
+  executeIn exeState (RT.VMState.create instrs)
 
 let executeExpr
   (exeState : RT.ExecutionState)
@@ -427,8 +432,9 @@ let executeApplicable
 
 
 /// How a state reads package values: what <param pm> has kept, and otherwise the value
-/// evaluated now, under `valueAccess`, and kept for every later read. Evaluated in a state of
-/// its own, so what the reader traces or allows does not reach it. A value read again while it
+/// evaluated now, under `valueAccess`, and kept for every later read with the interpreter steps
+/// it took. Evaluated in a state of its own, so what the reader traces or allows does not reach
+/// it, and a value it reads counts its own steps. A value read again while it
 /// is being evaluated is a cycle, and reads as missing.
 let rec packageValues
   (builtins : RT.Builtins)
@@ -465,8 +471,10 @@ and private packageValuesEvaluating
                         host
                         (Set.add hash evaluating) }
               access = valueAccess name }
-        match now state (fun state -> executeExpr state body) with
-        | Ok dval -> Some(pm.keepValue hash dval)
+        let stats = RT.InterpreterStats.ForOneVM()
+        let vm = RT.VMState.createWithStats ((None, body), stats)
+        match now state (fun state -> executeIn state vm) with
+        | Ok dval -> Some(pm.keepValue hash dval stats.instructionCount)
         | Error(rte, _) ->
           RT.raiseRTE (RT.RuntimeError.ValueFailed(RT.FQValueName.Package hash, rte))
 

@@ -182,7 +182,8 @@ let testLaterReadsUseTheKeptResult =
     Sql.query "UPDATE package_values SET rt_dval = NULL WHERE hash = @hash"
     |> Sql.parameters [ "hash", Sql.string h ]
     |> Sql.executeStatement
-    let _ = LibDB.RuntimeTypes.Value.keep (fun _ _ -> ()) (RT.Hash h) (RT.DInt64 2L)
+    let _ =
+      LibDB.RuntimeTypes.Value.keep (fun _ _ -> ()) (RT.Hash h) (RT.DInt64 2L) 1L
     let uncached = { pmRT with getValue = LibDB.RuntimeTypes.Value.get }
     match
       LibExecution.Execution.packageValues
@@ -193,6 +194,33 @@ let testLaterReadsUseTheKeptResult =
     with
     | Some value -> Expect.equal value.body (RT.DInt64 2L) "the kept result"
     | None -> failtest "the value reads"
+  }
+
+let testStepsAreKeptWithTheResult =
+  testTask
+    "a value's result is kept with the interpreter steps it took, the same each time" {
+    let! hash = storeUnevaluated "counted" (eTuple (eInt64 41L) (eInt64 1L) [])
+    let (PT.Hash h) = hash
+    let _ = read hash
+    let first = LibDB.RuntimeTypes.Value.steps (RT.Hash h)
+    Expect.isTrue
+      (first |> Option.exists (fun n -> n > 0L))
+      $"steps are kept: {first}"
+
+    Sql.query "UPDATE package_values SET rt_dval = NULL WHERE hash = @hash"
+    |> Sql.parameters [ "hash", Sql.string h ]
+    |> Sql.executeStatement
+    let uncached = { pmRT with getValue = LibDB.RuntimeTypes.Value.get }
+    LibExecution.Execution.packageValues
+      (localBuiltIns pmPT)
+      uncached
+      testHost
+      (RT.Hash h)
+    |> ignore<Option<RT.PackageValue.PackageValue>>
+    Expect.equal
+      (LibDB.RuntimeTypes.Value.steps (RT.Hash h))
+      first
+      "and the same again"
   }
 
 let testANewBodyIsEvaluatedAgain =
@@ -240,4 +268,5 @@ let tests =
       testFirstReadKeepsTheResult
       testLaterReadsUseTheKeptResult
       testANewBodyIsEvaluatedAgain
+      testStepsAreKeptWithTheResult
       testTheOpCarriesOnlyTheBody ]

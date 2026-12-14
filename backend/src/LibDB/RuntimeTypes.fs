@@ -107,13 +107,15 @@ module Value =
       let value = BS.PT.PackageValue.deserialize (PT.Hash h) ptDef
       (name, PT2RT.Expr.toRT Map.empty 0 None value.body))
 
-  /// Keep <param dval> as the result of the value at <param hash>: its bytes saved, so it can be
-  /// serialized, and no access captured, so a kept closure cannot keep the authority it was made
-  /// under. A stream cannot be kept, and fails the value.
+  /// Keep <param dval> as the result of the value at <param hash>, with the <param steps> the
+  /// interpreter took to evaluate it: its bytes saved, so it can be serialized, and no access
+  /// captured, so a kept closure cannot keep the authority it was made under. A stream cannot be
+  /// kept, and fails the value.
   let keep
     (persistBytes : string -> byte[] -> unit)
     (hash : Hash)
     (dval : Dval)
+    (steps : int64)
     : PackageValue.PackageValue =
     let dval = LibExecution.Bytes.promote persistBytes dval
     let dval = LibExecution.Dval.stripCapturedAccess dval
@@ -132,16 +134,27 @@ module Value =
     Sql.query
       """
       UPDATE package_values
-      SET rt_dval = @rt_dval, value_type = @value_type
+      SET rt_dval = @rt_dval, value_type = @value_type, eval_steps = @steps
       WHERE hash = @hash AND rt_dval IS NULL
       """
     |> Sql.parameters
       [ "hash", Sql.string h
+        "steps", Sql.int64 steps
         "rt_dval", Sql.bytes (BS.RT.PackageValue.serialize hash value)
         "value_type",
         Sql.bytes (BS.RT.ValueType.serialize (RT.Dval.toValueType dval)) ]
     |> Sql.executeStatement
     value
+
+  /// The interpreter steps the kept result of the value at <param hash> took. None when it has no
+  /// result, or was kept before steps were counted.
+  let steps (hash : Hash) : Option<int64> =
+    let (Hash h) = hash
+    Sql.query
+      "SELECT eval_steps FROM package_values
+       WHERE hash = @hash AND rt_dval IS NOT NULL AND eval_steps IS NOT NULL"
+    |> Sql.parameters [ "hash", Sql.string h ]
+    |> Sql.executeRowOption (fun read -> read.int64 "eval_steps")
 
   /// Every value with no result yet.
   let unevaluated () : List<Hash> =

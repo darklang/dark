@@ -41,6 +41,22 @@ module Fixtures =
     Stdlib.Crypto.constantTimeEquals(token, "secret")
 
 
+  val squares: List<Int64> = Stdlib.List.map([ 1, 2, 3 ], fun x -> x * x)
+
+  val greeting: Bytes = Stdlib.Utf8.encode("hi")
+
+
+  /// 800 KB written out, and one builtin call to build.
+  val ids: List<Int64> = Stdlib.List.range(0, 99999)
+
+
+  /// 72 KB written out, and a few hundred steps an item to build.
+  val table: List<Int64> =
+    Stdlib.List.map(Stdlib.List.range(0, 8999), fun x ->
+      Stdlib.List.fold(Stdlib.List.range(0, 20), x, fun(a, y) ->
+        (a * 31 + y) % 1000003))
+
+
 /// Fns that only an instance can run.
 module StoreOnly =
   let findsMap(): Bool =
@@ -924,3 +940,54 @@ test aJsonReportIsTheReportAndItsExitCode =
       Stdlib.String.startsWith(partial.stdout, "{"),
       partial.stderr) ]
   |> Stdlib.Test.equal([ (0, true, ""), (1, true, "") ])
+
+
+/// The body the package server hands the compiler for the fixture val <param name>.
+let served(name: String): LanguageTools.ProgramTypes.Expr =
+  let hash =
+    LanguageTools.PackageManager.Value.find(
+      SCM.Branch.mainBranchId,
+      LanguageTools.ProgramTypes.parsePackageLocation($"{fixtures}.{name}"))
+    |> Builtin.unwrap
+
+  let value = LanguageTools.PackageManager.Value.get(hash) |> Builtin.unwrap
+  (Compiler.PackageServer.compiledValue(value)).body
+
+
+/// A compiled program gets a val's value, not the code that computes it.
+test aValIsServedAsItsValue =
+  served("squares")
+  |> Stdlib.Test.equal(
+    LanguageTools.ProgramTypes.Expr.EList(
+      0,
+      [ LanguageTools.ProgramTypes.Expr.EInt64(0, 1)
+        LanguageTools.ProgramTypes.Expr.EInt64(0, 4)
+        LanguageTools.ProgramTypes.Expr.EInt64(0, 9) ]))
+
+
+test bytesAreServedAsOneBase64String =
+  match served("greeting") with
+  | EApply(_, _, _, [EApply(_, _, _, [EString(_, [StringText(text)])])]) ->
+    text |> Stdlib.Test.equal("aGk=")
+  | other -> Stdlib.Test.fail(Stdlib.display(other))
+
+
+test aBigValThatIsCheapToBuildKeepsItsBody =
+  match served("ids") with
+  | EApply(_, _, _, _) -> Stdlib.Test.pass()
+  | other -> Stdlib.Test.fail(Stdlib.display(other))
+
+
+test aBigValThatTookWorkToBuildIsServedAsItsValue =
+  match served("table") with
+  | EList(_, items) -> Stdlib.List.length(items) |> Stdlib.Test.equal(9000)
+  | other -> Stdlib.Test.fail(Stdlib.display(other))
+
+
+/// Up to 64 KB always; bigger only at a million steps per MB or more.
+test bakingFollowsTheCostRule =
+  [ Compiler.PackageServer.bakes(1, 65536)
+    Compiler.PackageServer.bakes(1, 65537)
+    Compiler.PackageServer.bakes(1000000, 1048576)
+    Compiler.PackageServer.bakes(999999, 1048576) ]
+  |> Stdlib.Test.equal([ true, false, true, false ])

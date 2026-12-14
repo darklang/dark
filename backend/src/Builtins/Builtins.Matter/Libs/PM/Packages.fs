@@ -404,6 +404,43 @@ let private toDList (xs : List<string>) : Dval =
   xs |> List.map DString |> Dval.list KTString
 
 
+/// How many bytes <param dval> takes written out as a literal: a number its width, text and
+/// bytes their length, a collection what its items take.
+let rec private literalSize (dval : Dval) : int64 =
+  match dval with
+  | DUnit
+  | DBool _
+  | DInt8 _
+  | DUInt8 _ -> 1L
+  | DInt16 _
+  | DUInt16 _ -> 2L
+  | DInt32 _
+  | DUInt32 _
+  | DFloat32 _ -> 4L
+  | DInt64 _
+  | DUInt64 _
+  | DFloat64 _ -> 8L
+  | DInt128 _
+  | DUInt128 _
+  | DDecimal _
+  | DBigInt _
+  | DDateTime _
+  | DUuid _ -> 16L
+  | DChar c -> int64 (System.Text.Encoding.UTF8.GetByteCount c)
+  | DStr s -> int64 (System.Text.Encoding.UTF8.GetByteCount s.Value)
+  | DBytes b -> b.Length
+  | DList(_, items) -> DvalList.fold (fun n d -> n + literalSize d) 0L items
+  | DTuple(a, b, rest) -> literalSize a + literalSize b + List.sumBy literalSize rest
+  | DDict(_, _, entries) ->
+    DictMap.fold (fun n k v -> n + literalSize k + literalSize v) 0L entries
+  | DRecord(_, _, _, fields) ->
+    RecordFields.fold (fun n _ v -> n + literalSize v) 0L fields
+  | DEnum(_, _, _, _, fields) -> List.sumBy literalSize fields
+  | DApplicable _
+  | DStream _
+  | DPromise _ -> 0L
+
+
 let fns (pm : PT.PackageManager) : List<BuiltInFn> =
   [ // location -> hash, hash -> every location, and hash -> item, for any item kind
     findFn ()
@@ -552,6 +589,33 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         | _ -> incorrectArgs ())
       previewable = Impure
       // a value is evaluated with no effects, so this only reads packages
+      callEffects = set [ Effect.PackageRead ]
+      deprecated = NotDeprecated }
+
+
+    { name = fn "pmValueCost" 0
+      typeParams = []
+      parameters =
+        [ Param.make
+            "valueHash"
+            (TCustomType(NR.ok (PT2DT.Hash.typeName ()), []))
+            "Hash of the package value" ]
+      returnType = TypeReference.option (TTuple(TInt64, TInt64, []))
+      description =
+        "What the kept result of a package value cost: the interpreter steps its evaluation "
+        + "took, and the bytes it takes written out as a literal. None when it has no result yet."
+      fn =
+        (function
+        | _, _, _, [| hashDval |] ->
+          let (PT.Hash hash) = PT2DT.Hash.fromDT hashDval
+          let kt = KTTuple(VT.int64, VT.int64, [])
+          match RTPM.Value.steps (Hash hash), RTPM.Value.get (Hash hash) with
+          | Some steps, Some value ->
+            DTuple(DInt64 steps, DInt64(literalSize value.body), [])
+            |> Dval.optionSome kt
+          | _ -> Dval.optionNone kt
+        | _ -> incorrectArgs ())
+      previewable = Impure
       callEffects = set [ Effect.PackageRead ]
       deprecated = NotDeprecated }
 

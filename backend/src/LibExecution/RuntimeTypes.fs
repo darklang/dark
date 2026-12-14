@@ -5015,8 +5015,9 @@ type PackageManager =
     /// (`Execution.packageValues`).
     getUnevaluatedValue : FQValueName.Package -> Option<string * Instructions>
 
-    /// Keep a value's first result, and give it back as every later read gets it.
-    keepValue : FQValueName.Package -> Dval -> PackageValue.PackageValue
+    /// Keep a value's first result, with the interpreter steps evaluating it took, and give it
+    /// back as every later read gets it.
+    keepValue : FQValueName.Package -> Dval -> int64 -> PackageValue.PackageValue
 
     /// Content-addressed blob bytes by SHA-256 hash. Returns [None]
     /// for missing hashes.
@@ -5060,7 +5061,7 @@ type PackageManager =
       getTrait = (fun _ -> None)
       getUnevaluatedValue = (fun _ -> None)
       keepValue =
-        (fun _ _ -> Exception.raiseInternal "no store to keep a value in" [])
+        (fun _ _ _ -> Exception.raiseInternal "no store to keep a value in" [])
       getBytes = (fun _ -> None)
       persistBytes = (fun _ _ -> ())
       isHarmful = (fun _ _ -> false)
