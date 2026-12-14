@@ -190,7 +190,7 @@ type Entry =
 /// Show). Internal `__` helpers are hidden unless <param internal> says Show.
 let walk(
   branchId: Uuid,
-  location: PackageLocation,
+  location: Location,
   remainingDepth: Int64,
   prefix: String,
   depSets: Query.DeprecationSets,
@@ -283,7 +283,7 @@ let walk(
       then
         let newPrefix = prefix + (if isLast then "    " else "│   ")
         let newModulePath = Stdlib.List.append(modulePath, name)
-        let newLocation = PackageLocation.Module(newModulePath)
+        let newLocation = moduleAt(newModulePath)
         Stdlib.List.prepend(
           walk(branchId, newLocation, remainingDepth - 1, newPrefix, depSets, deprecated, internal),
           here)

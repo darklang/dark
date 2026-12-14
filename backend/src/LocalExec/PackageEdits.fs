@@ -294,7 +294,7 @@ let rec private diff
 // The store
 // ------------------------------------------------------------------
 
-let private location (change : Change) : PT.PackageLocation =
+let private location (change : Change) : PT.ItemLocation =
   match change.modules with
   | owner :: modules ->
     { owner = owner; modules = modules; name = change.name.Trim('`') }
@@ -354,7 +354,7 @@ let private dependents (change : Change) : int64 =
 
 /// The live items, other than those at <param locations>, that call one of <param locations> by
 /// name. By name, not hash: the same body at another name is a different item.
-let private users (locations : List<PT.PackageLocation>) : List<string> =
+let private users (locations : List<PT.ItemLocation>) : List<string> =
   let places =
     locations
     |> List.map (fun l -> [ l.owner; String.concat "." l.modules; l.name ])
@@ -503,9 +503,10 @@ let private applyEdits () : string =
         refuse
           $"{List.length stillUsed} live item(s) still use what was removed, such as {stillUsed[0]}"
       let unbinds =
-        bound
-        |> List.collect (fun (loc, hashes) ->
-          hashes |> List.map (fun h -> PT.PackageOp.Unbind(loc, Some(PT.Hash h))))
+        List.zip removed bound
+        |> List.collect (fun (c, (loc, hashes)) ->
+          let at = PT.PackageLocation.ofItem (PT.ItemKind.fromString c.kind) loc
+          hashes |> List.map (fun h -> PT.PackageOp.Unbind(at, Some(PT.Hash h))))
       LibDB.Queries.ensureAuthoringClockIsCurrent ()
       match LibDB.Inserts.insertBundledOps PT.BranchId.Main unbinds with
       // An op is its content, so removing the same version a second time is the op already in

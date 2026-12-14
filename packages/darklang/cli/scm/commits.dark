@@ -256,7 +256,7 @@ let changeOf(
         |> Stdlib.List.map(fun l -> Stdlib.Diff.DiffLine.Added(l))
       | Some(old) -> Stdlib.Diff.lines(Conflicts.renderItem(branchId, kind, old, loc.name), newText)
 
-    Some((PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc), diff))
+    Some((PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc), diff))
   | _ -> None
 
 

@@ -28,8 +28,8 @@ let calls(trait_: String): List<String> =
   | [] -> [ $"no impl {trait_} for Int64" ]
 
 
-let stdlibTrait(name: String): LanguageTools.ProgramTypes.PackageLocation =
-  LanguageTools.ProgramTypes.PackageLocation
+let stdlibTrait(name: String): LanguageTools.ProgramTypes.ItemLocation =
+  LanguageTools.ProgramTypes.ItemLocation
     { owner = "Darklang", modules = [ "Stdlib" ], name = name }
 
 
@@ -55,7 +55,7 @@ test operatorsOnlyForStdlibTraits =
       |> Stdlib.Test.equal(Some("a + b"))
 
       Cli.Packages.Impls.operatorSyntax(
-        LanguageTools.ProgramTypes.PackageLocation
+        LanguageTools.ProgramTypes.ItemLocation
           { owner = "Acme", modules = [], name = "Add" },
         "add")
       |> Stdlib.Test.equal(None)

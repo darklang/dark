@@ -36,7 +36,7 @@ catch, so asserting deeper measures the renderer rather than the view. That make
 `tmux` the wrong instrument for content. The right one is the function that produces the rows:
 
     dark eval 'Darklang.Cli.Workbench.moduleRows(Darklang.SCM.Branch.mainBranchId,
-                 Darklang.Cli.Packages.PackageLocation.Module ["Darklang", "Stdlib", "Int64"], false)
+                 Darklang.Cli.Packages.moduleAt(["Darklang", "Stdlib", "Int64"]), false)
                |> Stdlib.List.map(fun r -> r.kind)'
 
 That turns a question about pixels into a question about a list, and then into a COUNT you can

@@ -51,7 +51,7 @@ let rendersMatterLens(lens: Cli.Workbench.Lens): Bool =
 /// and render.
 let rendersMatterItemPage(path: List<String>): Bool =
   let base = workbenchState()
-  let loc = Packages.PackageLocation.Module(path)
+  let loc = Packages.moduleAt(path)
   let items = Cli.Workbench.loadItems(SCM.Branch.mainBranchId, loc)
 
   // A path with no leaves would render the empty case and prove nothing, so say so rather than pass.
@@ -98,7 +98,7 @@ test workbenchItemPageRenders =
 /// `[0m` on screen. Once the styling is stripped, no row may still carry an escape or a code.
 test workbenchItemReaderShowsNoRawEscapes =
   let base = workbenchState()
-  let loc = Packages.PackageLocation.Module([ "Darklang", "Stdlib", "List" ])
+  let loc = Packages.moduleAt([ "Darklang", "Stdlib", "List" ])
   let items = Cli.Workbench.loadItems(SCM.Branch.mainBranchId, loc)
   match Stdlib.List.findFirstIndex(items, fun i -> i.kind == "fn") with
   | None -> Stdlib.Test.fail("Darklang.Stdlib.List has no fn to open")
@@ -240,7 +240,7 @@ test workbenchDiffLinesRenderThroughPipe =
 test workbenchModuleInspectPreviewsChildren =
   // `LanguageTools` and its child `AtRestTypeChecker`, because the subject only has to be a
   // module under `Darklang` that itself holds a child module.
-  let location = Cli.Packages.PackageLocation.Module([ "Darklang" ])
+  let location = Cli.Packages.moduleAt([ "Darklang" ])
   let items = Cli.Workbench.loadItems(SCM.Branch.mainBranchId, location)
   let selected =
     Stdlib.List.findFirstIndex(items, fun item -> item.name == "LanguageTools")
@@ -274,9 +274,7 @@ test workbenchModuleInspectPreviewsChildren =
 /// draws the page it already has, a move to the next item builds a new one, and a move back
 /// draws the first one again.
 test workbenchPageBuiltOncePerSelection =
-  let location =
-    Cli.Packages.PackageLocation.Module([ "Darklang", "Stdlib", "List" ])
-
+  let location = Cli.Packages.moduleAt([ "Darklang", "Stdlib", "List" ])
   let start = workbenchState()
   let items = Cli.Workbench.loadItems(SCM.Branch.mainBranchId, location)
   let selected =
@@ -362,9 +360,7 @@ test workbenchPageFollowsYourSave =
 
 
 test workbenchRunTestsAreLastInInspect =
-  let location =
-    Cli.Packages.PackageLocation.Module([ "Darklang", "Stdlib", "Float64" ])
-
+  let location = Cli.Packages.moduleAt([ "Darklang", "Stdlib", "Float64" ])
   let items = Cli.Workbench.loadItems(SCM.Branch.mainBranchId, location)
   let selected =
     Stdlib.List.findFirstIndex(items, fun item -> item.name == "sqrt")
@@ -1198,7 +1194,7 @@ let pinnedCodeState(selected: Int64, scroll: Int64): Cli.Workbench.State =
   let base =
     { workbenchState() with
         activeView = Cli.Workbench.vMatter
-        location = Cli.Packages.PackageLocation.Module([ "Darklang", "Pinned" ])
+        location = Cli.Packages.moduleAt([ "Darklang", "Pinned" ])
         items = items
         selected = selected
         detailScroll = scroll }
@@ -1636,7 +1632,7 @@ let modulePathLiteral(modules: List<String>): String =
 /// A workbench on main, in Matter at <param modules>, as code for `dark eval`.
 let matterAtCode(modules: List<String>): String =
   "let st0 = Darklang.Cli.Workbench.initialState(Darklang.SCM.Branch.mainBranchId, Stdlib.Option.Option.None, \"i\", Darklang.Cli.Workbench.Updates.Manual) in\n"
-  + $"let st = {{ st0 with activeView = Darklang.Cli.Workbench.vMatter, location = Darklang.Cli.Packages.PackageLocation.Module([ {modulePathLiteral(modules)} ]) }} in\n"
+  + $"let st = {{ st0 with activeView = Darklang.Cli.Workbench.vMatter, location = Darklang.Cli.Packages.moduleAt([ {modulePathLiteral(modules)} ]) }} in\n"
 
 
 /// Run workbench code in <param i>. The workbench is the CLI's own command, so its saves may

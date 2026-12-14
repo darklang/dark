@@ -13,8 +13,8 @@ module PT = LibExecution.ProgramTypes
 module AT = AstTransformer
 module BS = LibSerialization.Binary.Serialization
 
-type Names = List<PT.Reference * Option<PT.PackageLocation>>
-type State = Map<PT.PackageLocation * PT.Reference, Names>
+type Names = List<PT.Reference * Option<PT.ItemLocation>>
+type State = Map<PT.ItemLocation * PT.Reference, Names>
 
 /// Apply reference-name changes here, using the original operations.
 /// If two renames affect different calls in the same caller, keep both changes.

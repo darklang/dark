@@ -45,7 +45,7 @@ let parseArgs(args: List<String>): ParsedArgs =
 /// The names of the live dependents at this name. A shared hash at another name
 /// does not make it a dependent of this binding.
 let liveDependents(
-  targetLoc: LanguageTools.ProgramTypes.PackageLocation,
+  targetLoc: LanguageTools.ProgramTypes.ItemLocation,
   targetKind: LanguageTools.ProgramTypes.ItemKind,
   depSets: Query.DeprecationSets)
   : List<String> =
@@ -55,7 +55,7 @@ let liveDependents(
     let (depHash, _depLoc, _depKind) = entry
     Stdlib.Bool.not(Query.isDeprecated(depSets, depHash)))
   |> Stdlib.List.map(fun((_, depLoc, _)) ->
-    PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(depLoc))
+    PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(depLoc))
   |> Stdlib.List.unique
 
 
@@ -69,7 +69,7 @@ let dependentsOverride(parsed: ParsedArgs): String =
 
 
 /// A committed item renamed in the draft was committed.
-let neverCommitted(branchId: Uuid, location: LanguageTools.ProgramTypes.PackageLocation): Bool =
+let neverCommitted(branchId: Uuid, location: LanguageTools.ProgramTypes.ItemLocation): Bool =
   let renamedHere =
     SCM.PackageOps.draftEntriesFor(branchId)
     |> Stdlib.List.any(fun e ->
@@ -161,7 +161,7 @@ let deleteItem(
       let hash = LanguageTools.ProgramTypes.Reference.hash(reference)
       let fresh = neverCommitted(branchId, targetLoc)
       if Stdlib.Bool.not(fresh) && Query.isDeprecatedAtLocation(sets, targetLoc, hash) then
-        let name = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(targetLoc)
+        let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(targetLoc)
         printErr($"{name} is already deprecated.")
         failed(state)
       else
@@ -194,11 +194,11 @@ let deleteItem(
 let discardItem(
   state: AppState,
   itemTypeStr: String,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   target: String,
   parsed: ParsedArgs)
   : AppState =
-  let name = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location)
+  let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
   let dryRun = parsed.dryRun || Stdlib.Bool.not(parsed.autoConfirm)
   if parsed.json then
     let written =
@@ -235,7 +235,7 @@ let moduleItems(
   branchId: Uuid,
   owner: String,
   modules: List<String>)
-  : List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Reference)> =
+  : List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)> =
   let path = Stdlib.List.prepend(modules, owner)
   let (subs, types, values, fns, traits, impls, tests) =
     Query.allDirectDescendantNamesAndHashes(branchId, path)
@@ -251,8 +251,7 @@ let moduleItems(
       items
       |> Stdlib.List.filterMap(fun((name, _)) ->
         let location =
-          LanguageTools.ProgramTypes.PackageLocation
-            { owner = owner, modules = modules, name = name }
+          LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name }
 
         // Search also matches paths with the owner omitted. Verify the binding at this exact path.
         Deprecate.findAt(branchId, kind, location)
@@ -269,9 +268,9 @@ let moduleItems(
 
 /// <param name> as a module path, owner first.
 let modulePath(state: AppState, name: String): Option<List<String>> =
-  match Location.parseRelativeTo(state.packageData.currentLocation, name + ".__module__") with
-  | Ok(location) -> Some(Stdlib.List.prepend(location.modules, location.owner))
-  | Error(_) -> None
+  Location.moduleRelativeTo(state.packageData.currentLocation, name)
+  |> Stdlib.Result.toOption
+  |> Stdlib.Option.map(LanguageTools.ProgramTypes.ModulePath.toNamePath)
 
 
 /// Look for declarations or submodules regardless of deprecation status.
@@ -326,7 +325,7 @@ let deleteModuleItems(
   state: AppState,
   shown: String,
   path: List<String>,
-  items: List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Reference)>,
+  items: List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)>,
   sets: Query.DeprecationSets,
   parsed: ParsedArgs)
   : AppState =
@@ -342,7 +341,7 @@ let deleteModuleItems(
       let home = Stdlib.List.prepend(location.modules, location.owner)
       Stdlib.List.take(home, depth) != path && Stdlib.Bool.not(Query.isDeprecated(sets, hash)))
     |> Stdlib.List.map(fun((_, location, _)) ->
-      PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location))
+      PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location))
     |> Stdlib.List.unique
 
   let (fresh, committed) =
@@ -358,7 +357,7 @@ let deleteModuleItems(
     let names =
       items
       |> Stdlib.List.map(fun((location, _)) ->
-        PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location))
+        PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location))
       |> Stdlib.List.sortBy(fun name -> name)
 
     let dryRun = parsed.dryRun || parsed.json && Stdlib.Bool.not(parsed.autoConfirm)
@@ -403,8 +402,10 @@ let deleteModuleItems(
         committed
         |> Stdlib.List.map(fun((location, reference)) ->
           LanguageTools.ProgramTypes.PackageOp.Deprecate(
-            location,
-            reference,
+            LanguageTools.ProgramTypes.PackageLocation.ofItem(
+              LanguageTools.ProgramTypes.Reference.kind(reference),
+              location),
+            Some(LanguageTools.ProgramTypes.Reference.hash(reference)),
             LanguageTools.ProgramTypes.DeprecationKind.Deprecated,
             parsed.reason,
             None))

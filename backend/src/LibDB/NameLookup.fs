@@ -49,8 +49,8 @@ let namesToTry
 let findFirstPackageMatch
   (currentModule : List<string>)
   (genericName : GenericName)
-  (findInPM : PT.PackageLocation -> Option<Hash>)
-  : Option<Hash * PT.PackageLocation> =
+  (findInPM : PT.ItemLocation -> Option<Hash>)
+  : Option<Hash * PT.ItemLocation> =
   Telemetry.count "pkg.nameLookup"
   List.fold
     (fun acc (candidate : GenericName) ->
@@ -60,7 +60,7 @@ let findFirstPackageMatch
         match candidate.modules with
         | [] -> None
         | owner :: mods ->
-          let loc : PT.PackageLocation =
+          let loc : PT.ItemLocation =
             { owner = owner; modules = mods; name = candidate.name }
           match findInPM loc with
           | Some hash -> Some(hash, loc)

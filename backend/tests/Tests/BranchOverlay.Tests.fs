@@ -130,7 +130,7 @@ let private branchSource (answer : int) : string =
 
 let foo(x: Int64): Int64 = {answer - 2} + 2"""
 
-let private fooLoc : PT.PackageLocation =
+let private fooLoc : PT.ItemLocation =
   { owner = "Tests"; modules = [ "BranchTestOverlay" ]; name = "foo" }
 
 // A source whose module name varies, so two branches can author DISTINCT fns.
@@ -139,7 +139,7 @@ let private namedSource (modName : string) (answer : int) : string =
 
 let foo(x: Int64): Int64 = {answer - 2} + 2"""
 
-let private fooLocIn (modName : string) : PT.PackageLocation =
+let private fooLocIn (modName : string) : PT.ItemLocation =
   { owner = "Tests"; modules = [ modName ]; name = "foo" }
 
 /// Execute the body of `foo` from a set of ops against `pm`. Proves the branch's code runs.
@@ -185,13 +185,16 @@ let unbindHidesACoreNameOnTheBranchOnly =
   testTask "a branch's unbind hides main's name on the branch and leaves main alone" {
     // Any fn main holds at a known location, and it has to be a plain top-level fn: a
     // trait method lives under its impl's path, not directly under `Stdlib.Int64`.
-    let addLoc : PT.PackageLocation =
+    let addLoc : PT.ItemLocation =
       { owner = "Darklang"; modules = [ "Stdlib"; "Int64" ]; name = "checkedMod" }
     let onCore = pmPT.findFn addLoc
     Expect.isSome onCore "Stdlib.Int64.checkedMod is a main fn"
     let hash = Option.get onCore
 
-    let branch = PM.withExtraOps pmPT [ PT.PackageOp.Unbind(addLoc, Some hash) ]
+    let branch =
+      PM.withExtraOps
+        pmPT
+        [ PT.PackageOp.Unbind(PT.PackageLocation.Fn addLoc, Some hash) ]
     let onBranch = branch.findFn addLoc
     Expect.isNone onBranch "unbound on the branch"
     let stillOnCore = pmPT.findFn addLoc
@@ -221,7 +224,7 @@ let unbindHidesACoreNameOnTheBranchOnly =
     let again =
       PM.withExtraOps
         pmPT
-        [ PT.PackageOp.Unbind(addLoc, Some hash)
+        [ PT.PackageOp.Unbind(PT.PackageLocation.Fn addLoc, Some hash)
           PT.PackageOp.SetName(addLoc, PT.Reference.PackageFn hash, None) ]
     let rebound = again.findFn addLoc
     Expect.equal rebound onCore "a later bind on the branch revives the name"
@@ -416,7 +419,7 @@ let supersededBranchVersionsKeepTheirName =
 
     let liveNames = LibDB.ProgramTypes.Fn.getLocations bid live
     Expect.equal
-      (liveNames |> List.map (fun (l : PT.PackageLocation) -> l.name))
+      (liveNames |> List.map (fun (l : PT.ItemLocation) -> l.name))
       [ "foo" ]
       "the live version is named by the live lookup"
 
@@ -427,7 +430,7 @@ let supersededBranchVersionsKeepTheirName =
 
     let everNames = LibDB.ProgramTypes.Fn.getLocationsEverNamed bid superseded
     Expect.equal
-      (everNames |> List.map (fun (l : PT.PackageLocation) -> l.name))
+      (everNames |> List.map (fun (l : PT.ItemLocation) -> l.name))
       [ "foo" ]
       "the fallback recovers the name it had"
 
@@ -832,7 +835,7 @@ let branchValueContentFoldIsolatesName =
         [ "h", Sql.string valueHash ]
     Expect.isGreaterThan contentCount 0L "the content folded into package_values"
 
-    let vvLoc : PT.PackageLocation =
+    let vvLoc : PT.ItemLocation =
       { owner = "Tests"; modules = [ "BranchValFoldTest" ]; name = "vv" }
     let onMain = liveBoundHash vvLoc
     Expect.isNone onMain "the branch value's NAME is not main's"
@@ -955,7 +958,7 @@ let branchNamesResolveButDontShadowMain =
 
     let onBranch = LibDB.ProgramTypes.Fn.getLocations b branchHash
     Expect.equal
-      (onBranch |> List.map (fun (l : PT.PackageLocation) -> l.name))
+      (onBranch |> List.map (fun (l : PT.ItemLocation) -> l.name))
       [ "foo" ]
       "the branch supplies the name main is missing"
 
@@ -1378,8 +1381,7 @@ let branchIdsNeverReachAPerson =
 let overrideClosesOnlyItsOwnKind =
   testTask
     "overriding a conflict on one kind leaves the other kind's conflict pending" {
-    let loc : PT.PackageLocation =
-      { owner = "Zz"; modules = [ "B1" ]; name = "shared" }
+    let loc : PT.ItemLocation = { owner = "Zz"; modules = [ "B1" ]; name = "shared" }
     let modules = String.concat "." loc.modules
 
     let insertConflict (id : string) (itemType : string) =

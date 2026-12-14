@@ -43,7 +43,7 @@ let packageName(owner: String, modules: List<String>, name: String): String =
 /// Uses pickLocation with context to choose among multiple locations.
 let resolvePackageHash(
   ctx: LanguageTools.PackageManager.PickContext,
-  locations: List<LanguageTools.ProgramTypes.PackageLocation>,
+  locations: List<LanguageTools.ProgramTypes.ItemLocation>,
   hash: LanguageTools.RuntimeTypes.Hash)
   : String =
   match LanguageTools.PackageManager.pickLocation(ctx, locations) with
@@ -56,7 +56,7 @@ let resolvePackageHash(
 /// that ends with it and prints that name in full, whatever spelling the code used.
 let resolvePackageHashWithOriginalName(
   ctx: LanguageTools.PackageManager.PickContext,
-  locations: List<LanguageTools.ProgramTypes.PackageLocation>,
+  locations: List<LanguageTools.ProgramTypes.ItemLocation>,
   originalName: List<String>,
   hash: LanguageTools.RuntimeTypes.Hash)
   : String =
@@ -653,7 +653,7 @@ module Dval =
   /// Put `pairs` into `order`, keeping anything `order` doesn't mention on the end.
   ///
   /// A record's fields live in a `Dict`, which iterates alphabetically, so a value printed straight
-  /// from it comes out in an order nobody wrote: `PackageLocation` declared as owner/modules/name
+  /// from it comes out in an order nobody wrote: `ItemLocation` declared as owner/modules/name
   /// printed as modules/name/owner, and so didn't match its own `view`.
   /// Subject first, because `|>` supplies the first parameter.
   let inDeclaredOrder(

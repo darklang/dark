@@ -217,15 +217,21 @@ let private deprecationsSettleByWhenTheyWereSaid =
     "deprecations settle by when they were said"
     [ testTask "the newer statement wins, whichever arrived last" {
         let fn = aFn 1L
-        let target = PT.Reference.PackageFn fn.hash
-        let at : PT.PackageLocation =
+        let at : PT.ItemLocation =
           { owner = "Tests"; modules = [ "Lww" ]; name = "said" }
 
         // Said harmful at t2, said fine again at... no: said fine at t1, harmful at t2. The harmful
         // one is newer, so it is the answer either way round.
         let harmful =
-          PT.PackageOp.Deprecate(at, target, PT.DeprecationKind.Harmful, "no", None)
-        let fine = PT.PackageOp.Undeprecate(at, target, None)
+          PT.PackageOp.Deprecate(
+            PT.PackageLocation.Fn at,
+            Some fn.hash,
+            PT.DeprecationKind.Harmful,
+            "no",
+            None
+          )
+        let fine =
+          PT.PackageOp.Undeprecate(PT.PackageLocation.Fn at, Some fn.hash, None)
 
         do!
           applyInOrder
@@ -238,10 +244,16 @@ let private deprecationsSettleByWhenTheyWereSaid =
 
         // The same two ops, reaching a second store the other way round.
         let fn2 = aFn 2L
-        let target2 = PT.Reference.PackageFn fn2.hash
         let harmful2 =
-          PT.PackageOp.Deprecate(at, target2, PT.DeprecationKind.Harmful, "no", None)
-        let fine2 = PT.PackageOp.Undeprecate(at, target2, None)
+          PT.PackageOp.Deprecate(
+            PT.PackageLocation.Fn at,
+            Some fn2.hash,
+            PT.DeprecationKind.Harmful,
+            "no",
+            None
+          )
+        let fine2 =
+          PT.PackageOp.Undeprecate(PT.PackageLocation.Fn at, Some fn2.hash, None)
 
         do!
           applyInOrder

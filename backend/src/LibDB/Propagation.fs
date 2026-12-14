@@ -12,7 +12,7 @@ open LibSerialization.Hashing
 
 module PMQueries = Queries
 module PMTypes = ProgramTypes
-module PackageLocation = LibDB.PackageLocation
+module ItemLocation = LibDB.ItemLocation
 module AT = LibDB.AstTransformer
 module HS = LibDB.HashStabilization
 
@@ -32,12 +32,12 @@ type PropagationResult = { repoints : List<PT.PropagateRepoint> }
 let private discoverDependents
   (referenceNames : ReferenceNames.State)
   (branch : PT.BranchId)
-  (sourceLocations : List<PT.PackageLocation>)
+  (sourceLocations : List<PT.ItemLocation>)
   (sourceItemKind : PT.ItemKind)
   (fromSourceHashes : List<Hash>)
   : List<PMQueries.LocationDependent> =
   let key (target : PMQueries.LocationTarget) =
-    (target.itemKind.toString (), PackageLocation.toFQN target.location)
+    (target.itemKind.toString (), ItemLocation.toFQN target.location)
 
   let dependentTarget (d : PMQueries.LocationDependent) : PMQueries.LocationTarget =
     { itemKind = d.itemKind; location = d.itemLocation; hashes = [ d.itemHash ] }
@@ -89,32 +89,32 @@ type private Affected =
     fqn : string *
     item : PT.PackageType.PackageType *
     currentHash : Hash *
-    location : PT.PackageLocation
+    location : PT.ItemLocation
   | AffectedFn of
     fqn : string *
     item : PT.PackageFn.PackageFn *
     currentHash : Hash *
-    location : PT.PackageLocation
+    location : PT.ItemLocation
   | AffectedValue of
     fqn : string *
     item : PT.PackageValue.PackageValue *
     currentHash : Hash *
-    location : PT.PackageLocation
+    location : PT.ItemLocation
   | AffectedTrait of
     fqn : string *
     item : PT.Trait.Trait *
     currentHash : Hash *
-    location : PT.PackageLocation
+    location : PT.ItemLocation
   | AffectedTraitImpl of
     fqn : string *
     item : PT.TraitImpl.TraitImpl *
     currentHash : Hash *
-    location : PT.PackageLocation
+    location : PT.ItemLocation
   | AffectedTest of
     fqn : string *
     item : PT.PackageTest.PackageTest *
     currentHash : Hash *
-    location : PT.PackageLocation
+    location : PT.ItemLocation
 
 let private affectedFqn =
   function
@@ -141,7 +141,7 @@ let private affectedCurrentHash =
 /// truth post-WipRefresh.
 let private resolveCurrentHash
   (branch : PT.BranchId)
-  (loc : PT.PackageLocation)
+  (loc : PT.ItemLocation)
   (kind : PT.ItemKind)
   (fallback : Hash)
   : Hash =
@@ -161,7 +161,7 @@ let private resolveCurrentHash
 let private fetchAffected
   (referenceNames : ReferenceNames.State)
   (fqn : string)
-  (loc : PT.PackageLocation)
+  (loc : PT.ItemLocation)
   (kind : PT.ItemKind)
   (hash : Hash)
   : Result<Affected, string> =
@@ -230,7 +230,7 @@ let private fetchAffectedDependents
     match remaining with
     | [] -> Ok(List.rev acc)
     | (dep : PMQueries.LocationDependent) :: rest ->
-      let depFqn = PackageLocation.toFQN dep.itemLocation
+      let depFqn = ItemLocation.toFQN dep.itemLocation
       match
         fetchAffected
           referenceNames
@@ -397,7 +397,7 @@ let private retypeDirect
 
 
 let private buildSeedMapping
-  (sourceLocations : List<PT.PackageLocation>)
+  (sourceLocations : List<PT.ItemLocation>)
   (fromSourceHashes : List<Hash>)
   (resolvedSourceHash : Hash)
   : AT.HashMapping =
@@ -426,15 +426,15 @@ let private createAllItems
   (branch : PT.BranchId)
   (fromSourceHashes : List<Hash>)
   (toSourceHash : Hash)
-  (sourceLocation : PT.PackageLocation)
-  (sourceLocations : List<PT.PackageLocation>)
+  (sourceLocation : PT.ItemLocation)
+  (sourceLocations : List<PT.ItemLocation>)
   (sourceItemKind : PT.ItemKind)
   (dependents : List<PMQueries.LocationDependent>)
   : Result<List<PT.PropagateRepoint> * List<PT.PackageOp> * Hash, string> =
   if List.isEmpty dependents then
     Ok([], [], toSourceHash)
   else
-    let sourceFqn = PackageLocation.toFQN sourceLocation
+    let sourceFqn = ItemLocation.toFQN sourceLocation
 
     // The source's CURRENT hash beats whatever the caller passed: the CLI
     // sometimes passes a parser-time placeholder, and an EMPTY one would seed the
@@ -521,7 +521,7 @@ let private createAllItems
 let propagate
   (retype : List<PT.PackageOp> -> List<PT.PackageOp>)
   (branch : PT.BranchId)
-  (sourceLocation : PT.PackageLocation)
+  (sourceLocation : PT.ItemLocation)
   (sourceItemKind : PT.ItemKind)
   (fromSourceHashes : List<Hash>)
   (toSourceHash : Hash)

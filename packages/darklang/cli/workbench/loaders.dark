@@ -28,7 +28,7 @@ let valueDesc(
 
 /// The rows of a module for the Code list: its submodules, then types, values, fns, traits,
 /// implementations and tests, by name. Names only; the Inspect pane says what each is.
-let loadItems(branchId: Uuid, location: Packages.PackageLocation): List<BodyItem> =
+let loadItems(branchId: Uuid, location: Packages.Location): List<BodyItem> =
   moduleRows(branchId, location, Descriptions.Hide)
 
 
@@ -36,7 +36,7 @@ let loadItems(branchId: Uuid, location: Packages.PackageLocation): List<BodyItem
 /// type's shape, a value's literal - so the Inspect pane's preview of a
 /// module reads as a table of contents. Not for the list: there a signature
 /// clipped to a prefix that told no two rows apart.
-let moduleContents(branchId: Uuid, location: Packages.PackageLocation): List<BodyItem> =
+let moduleContents(branchId: Uuid, location: Packages.Location): List<BodyItem> =
   moduleRows(branchId, location, Descriptions.Show)
 
 
@@ -50,7 +50,7 @@ type Descriptions =
 /// A module's rows in display order.
 let moduleRows(
   branchId: Uuid,
-  location: Packages.PackageLocation,
+  location: Packages.Location,
   descriptions: Descriptions)
   : List<BodyItem> =
   let modulePath = Packages.modulePathOf(location)
@@ -596,7 +596,7 @@ let runSearch(branchId: Uuid, queryText: String): List<SearchHit> =
   let r =
     Packages.Query.withoutInternal(LanguageTools.PackageManager.Search.search(branchId, query))
 
-  let hit(tag: String, location: LanguageTools.ProgramTypes.PackageLocation): SearchHit =
+  let hit(tag: String, location: LanguageTools.ProgramTypes.ItemLocation): SearchHit =
     let modules = Stdlib.List.prepend(location.modules, location.owner)
     let full = Stdlib.String.join(Stdlib.List.append(modules, location.name), ".")
     SearchHit
@@ -645,7 +645,7 @@ let pickedItem(
   results: LanguageTools.ProgramTypes.Search.SearchResults)
   : Option<
   (LanguageTools.ProgramTypes.Hash *
-   LanguageTools.ProgramTypes.PackageLocation *
+   LanguageTools.ProgramTypes.ItemLocation *
    LanguageTools.ProgramTypes.ItemKind)> =
   if kind == "fn" then
     results.fns
@@ -686,7 +686,7 @@ let itemDependents(
   results: LanguageTools.ProgramTypes.Search.SearchResults)
   : List<
   (LanguageTools.ProgramTypes.Hash *
-   LanguageTools.ProgramTypes.PackageLocation *
+   LanguageTools.ProgramTypes.ItemLocation *
    LanguageTools.ProgramTypes.ItemKind)> =
   match pickedItem(kind, results) with
   | Some((_hash, loc, itemKind)) ->
@@ -704,7 +704,7 @@ let referencesFrom(
   dependents:
     List<
       (LanguageTools.ProgramTypes.Hash *
-       LanguageTools.ProgramTypes.PackageLocation *
+       LanguageTools.ProgramTypes.ItemLocation *
        LanguageTools.ProgramTypes.ItemKind)>)
   : String =
   match pickedItem(kind, results) with
@@ -750,7 +750,7 @@ let referencesFrom(
         Stdlib.List.take(dependents, referenceCap)
         |> Stdlib.List.map(fun t ->
           let (_h, sLoc, _rt) = t
-          "  " + PrettyPrinter.ProgramTypes.PackageLocation.packageLocationIn(here, sLoc))
+          "  " + PrettyPrinter.ProgramTypes.ItemLocation.itemLocationIn(here, sLoc))
 
     // Capped: `List.map` has hundreds of dependents, and a page is for reading, not scrolling to
     // the end of. The command prints them all.
@@ -885,7 +885,7 @@ let refreshLiveValues(next: State): State =
       match Stdlib.List.getAt(next.items, next.selected) with
       | Some(item) when Stdlib.Bool.not(item.isModule) && item.kind == "fn" ->
         Some(
-          LanguageTools.ProgramTypes.PackageLocation
+          LanguageTools.ProgramTypes.ItemLocation
             { owner =
                 Stdlib.List.head(Packages.modulePathOf(next.location))
                 |> Stdlib.Option.withDefault("")

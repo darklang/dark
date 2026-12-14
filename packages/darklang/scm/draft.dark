@@ -153,7 +153,7 @@ let discardName(owner: String, modules: List<String>, name: String): Result<Int6
   PackageOps.discardOn(
     Branch.mainBranchId,
     Actions.DiscardWhat.Name(
-      LanguageTools.ProgramTypes.PackageLocation { owner = owner, modules = modules, name = name }))
+      LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name }))
 
 
 /// Collapse main's draft's superseded NAMINGS: for each name keep the binding that wrote the row the

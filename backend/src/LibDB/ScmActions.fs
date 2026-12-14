@@ -338,7 +338,7 @@ let private moveOpsOn
 // bindings: what a run of ops says about names
 // ---------------------------------------------------------------------------------------------
 
-let private modulesOf (loc : PT.PackageLocation) : string =
+let private modulesOf (loc : PT.ItemLocation) : string =
   String.concat "." loc.modules
 
 let private hashText (h : PT.Hash) : string = let (PT.Hash s) = h in s
@@ -650,13 +650,13 @@ type DiscardWhat =
   | All
   /// One name's uncommitted bindings: `SetName`s and the overrides an `undo` writes. The content
   /// stays, since dropping content needs a reachability check.
-  | Name of PT.PackageLocation
+  | Name of PT.ItemLocation
   /// Superseded namings: per name, keep the binding that wrote the row the name has now.
   | Collapse
   /// Exactly these ops.
   | Ops of List<string>
 
-let private sameLocation (a : PT.PackageLocation) (b : PT.PackageLocation) : bool =
+let private sameLocation (a : PT.ItemLocation) (b : PT.ItemLocation) : bool =
   a.owner = b.owner && modulesOf a = modulesOf b && a.name = b.name
 
 /// Does discarding <param loc> from <param branch>'s draft drop this op: a binding of the name, a
@@ -664,7 +664,7 @@ let private sameLocation (a : PT.PackageLocation) (b : PT.PackageLocation) : boo
 /// half-applied. On a branch an `Unbind` of the name goes too.
 let private touchesLocation
   (branch : PT.BranchId)
-  (loc : PT.PackageLocation)
+  (loc : PT.ItemLocation)
   (op : PT.PackageOp)
   : bool =
   match op with
@@ -678,7 +678,8 @@ let private touchesLocation
       | PT.PackageOp.SetName(l, _, _)
       | PT.PackageOp.Decision(_, l, _, PT.DecisionKind.Override _) ->
         sameLocation l loc
-      | PT.PackageOp.Unbind(l, _) -> not branch.IsMain && sameLocation l loc
+      | PT.PackageOp.Unbind(PT.ItemAt l, _) ->
+        not branch.IsMain && sameLocation l loc
       | _ -> false)
 
 /// What survives <param what> of <param branch>'s draft, in draft order.
@@ -699,7 +700,7 @@ let private kept
     // The naming to KEEP for each name is the one that WROTE the row the name has now. A rebind to
     // the hash a name already holds folds to nothing, so the keeper moves on only when the hash
     // changes: A -> A keeps the first, A -> B -> A the third.
-    let key (loc : PT.PackageLocation) =
+    let key (loc : PT.ItemLocation) =
       loc.owner + "|" + modulesOf loc + "|" + loc.name
     let keeper =
       draft
@@ -938,7 +939,7 @@ type Reconciled =
 /// outdated is a language question, answered in Dark (`SCM.Constraints`) and handed in.
 type Repoint =
   { usage : string
-    dependency : PT.PackageLocation
+    dependency : PT.ItemLocation
     kind : PT.ItemKind
     fromHash : PT.Hash
     toHash : PT.Hash }
@@ -1115,7 +1116,7 @@ let private ownOpsOn
     | _ -> None)
 
 /// The location a conflict is about.
-let locationOfConflict (c : Detect.Conflict) : PT.PackageLocation =
+let locationOfConflict (c : Detect.Conflict) : PT.ItemLocation =
   { owner = c.owner
     modules = if c.modules = "" then [] else c.modules.Split('.') |> List.ofArray
     name = c.name }
@@ -1128,7 +1129,7 @@ let private movesKey
   (name : string)
   (op : PT.PackageOp)
   : bool =
-  let isKey (loc : PT.PackageLocation) =
+  let isKey (loc : PT.ItemLocation) =
     loc.owner = owner && modulesOf loc = modules && loc.name = name
   match op with
   | PT.PackageOp.SetReferenceNames(loc, _, _, _) -> isKey loc
@@ -1137,7 +1138,7 @@ let private movesKey
     |> List.exists (fun effect ->
       match effect with
       | PT.PackageOp.SetName(loc, _, _)
-      | PT.PackageOp.Unbind(loc, _)
+      | PT.PackageOp.Unbind(PT.ItemAt loc, _)
       | PT.PackageOp.Decision(_, loc, _, PT.DecisionKind.Override _) -> isKey loc
       | _ -> false)
 
@@ -1154,6 +1155,14 @@ let private itemKindOf (itemType : string) : PT.ItemKind =
   | "impl" -> PT.ItemKind.TraitImpl
   | "test" -> PT.ItemKind.Test
   | _ -> PT.ItemKind.Fn
+
+/// What <param c> is about: a module, or the item of its kind at its name.
+let pointerOfConflict (c : Detect.Conflict) : PT.PackageLocation =
+  let location = locationOfConflict c
+  if c.itemType = "module" then
+    PT.PackageLocation.Module { owner = location.owner; modules = location.modules }
+  else
+    PT.PackageLocation.ofItem (itemKindOf c.itemType) location
 
 /// REBASE <param branchId> onto its parent: accept the parent's current state as its new base.
 ///

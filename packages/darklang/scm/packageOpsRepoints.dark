@@ -13,8 +13,7 @@ type Repoint =
 
 /// Render the native traversal's result. First changed seed wins when causes overlap.
 let repointsFromReview(
-  pairs:
-    List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.PackageLocation)>)
+  pairs: List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.ItemLocation)>)
   : List<Repoint> =
   pairs
   |> Stdlib.List.map(fun((usage, dependency)) ->

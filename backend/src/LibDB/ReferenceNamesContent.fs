@@ -9,7 +9,7 @@ module PT = LibExecution.ProgramTypes
 module AT = LibDB.AstTransformer
 module BS = LibSerialization.Binary.Serialization
 
-type Names = List<PT.Reference * Option<PT.PackageLocation>>
+type Names = List<PT.Reference * Option<PT.ItemLocation>>
 
 /// We read these names back in the same AST traversal order.
 /// Keep repeated uses so each reference gets its own saved name.
@@ -125,7 +125,7 @@ let storedNamesEach
     (target, names))
 
 /// Read the names from stored declaration bodies, before branch metadata is applied.
-let storedSnapshots (sources : List<PT.PackageLocation * PT.Reference>) =
+let storedSnapshots (sources : List<PT.ItemLocation * PT.Reference>) =
   let sources = List.distinct sources
   let originals = sources |> List.map snd |> storedNamesEach
   let originals = Map.ofList originals

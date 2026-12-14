@@ -24,11 +24,11 @@ module PT = LibExecution.ProgramTypes
 
 /// Hash to every location it is known by.
 type private Registry =
-  { types : Map<PT.Hash, List<PT.PackageLocation>>
-    values : Map<PT.Hash, List<PT.PackageLocation>>
-    fns : Map<PT.Hash, List<PT.PackageLocation>>
-    traits : Map<PT.Hash, List<PT.PackageLocation>>
-    impls : Map<PT.Hash, List<PT.PackageLocation>> }
+  { types : Map<PT.Hash, List<PT.ItemLocation>>
+    values : Map<PT.Hash, List<PT.ItemLocation>>
+    fns : Map<PT.Hash, List<PT.ItemLocation>>
+    traits : Map<PT.Hash, List<PT.ItemLocation>>
+    impls : Map<PT.Hash, List<PT.ItemLocation>> }
 
 let private empty =
   { types = Map.empty
@@ -41,9 +41,9 @@ let mutable private registry = empty
 let private writeLock = obj ()
 
 let private add
-  (entries : List<PT.Hash * PT.PackageLocation>)
-  (m : Map<PT.Hash, List<PT.PackageLocation>>)
-  : Map<PT.Hash, List<PT.PackageLocation>> =
+  (entries : List<PT.Hash * PT.ItemLocation>)
+  (m : Map<PT.Hash, List<PT.ItemLocation>>)
+  : Map<PT.Hash, List<PT.ItemLocation>> =
   entries
   |> List.fold
     (fun acc (hash, loc) ->
@@ -60,11 +60,11 @@ let private add
 /// silently lose one of them. Reads stay lock-free, each seeing whichever
 /// immutable snapshot is current.
 let register
-  (types : List<PT.Hash * PT.PackageLocation>)
-  (values : List<PT.Hash * PT.PackageLocation>)
-  (fns : List<PT.Hash * PT.PackageLocation>)
-  (traits : List<PT.Hash * PT.PackageLocation>)
-  (impls : List<PT.Hash * PT.PackageLocation>)
+  (types : List<PT.Hash * PT.ItemLocation>)
+  (values : List<PT.Hash * PT.ItemLocation>)
+  (fns : List<PT.Hash * PT.ItemLocation>)
+  (traits : List<PT.Hash * PT.ItemLocation>)
+  (impls : List<PT.Hash * PT.ItemLocation>)
   : unit =
   lock writeLock (fun () ->
     registry <-
@@ -77,17 +77,17 @@ let register
 /// Reverse lookups only. Resolution reads the store directly, and adding a layer
 /// to `findType`/`getType` would put this on the parser's hot path for the sake
 /// of an error message.
-let typeLocations (hash : PT.Hash) : List<PT.PackageLocation> =
+let typeLocations (hash : PT.Hash) : List<PT.ItemLocation> =
   Map.tryFind hash registry.types |> Option.defaultValue []
 
-let valueLocations (hash : PT.Hash) : List<PT.PackageLocation> =
+let valueLocations (hash : PT.Hash) : List<PT.ItemLocation> =
   Map.tryFind hash registry.values |> Option.defaultValue []
 
-let fnLocations (hash : PT.Hash) : List<PT.PackageLocation> =
+let fnLocations (hash : PT.Hash) : List<PT.ItemLocation> =
   Map.tryFind hash registry.fns |> Option.defaultValue []
 
-let traitLocations (hash : PT.Hash) : List<PT.PackageLocation> =
+let traitLocations (hash : PT.Hash) : List<PT.ItemLocation> =
   Map.tryFind hash registry.traits |> Option.defaultValue []
 
-let implLocations (hash : PT.Hash) : List<PT.PackageLocation> =
+let implLocations (hash : PT.Hash) : List<PT.ItemLocation> =
   Map.tryFind hash registry.impls |> Option.defaultValue []

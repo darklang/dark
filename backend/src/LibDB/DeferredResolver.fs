@@ -66,7 +66,7 @@ let private parseFnOrValueName (name : string) : Result<string * int, string> =
 let private reResolveNameResolution
   (contextModules : List<string>)
   (nr : PT.NameResolution<'a>)
-  (findInPM : PT.PackageLocation -> Option<Hash>)
+  (findInPM : PT.ItemLocation -> Option<Hash>)
   (makePackage : Hash -> 'a)
   (parseName : string -> Result<string * int, string>)
   : PT.NameResolution<'a> =
@@ -107,7 +107,7 @@ let private reResolveNameResolution
 
 let private reResolveTypeName
   (contextModules : List<string>)
-  (findType : PT.PackageLocation -> Option<Hash>)
+  (findType : PT.ItemLocation -> Option<Hash>)
   (nr : PT.NameResolution<PT.FQTypeName.FQTypeName>)
   : PT.NameResolution<PT.FQTypeName.FQTypeName> =
   reResolveNameResolution
@@ -120,7 +120,7 @@ let private reResolveTypeName
 
 let private reResolveFnName
   (contextModules : List<string>)
-  (findFn : PT.PackageLocation -> Option<Hash>)
+  (findFn : PT.ItemLocation -> Option<Hash>)
   (nr : PT.NameResolution<PT.FQFnName.FQFnName>)
   : PT.NameResolution<PT.FQFnName.FQFnName> =
   reResolveNameResolution
@@ -133,7 +133,7 @@ let private reResolveFnName
 
 let private reResolveValueName
   (contextModules : List<string>)
-  (findValue : PT.PackageLocation -> Option<Hash>)
+  (findValue : PT.ItemLocation -> Option<Hash>)
   (nr : PT.NameResolution<PT.FQValueName.FQValueName>)
   : PT.NameResolution<PT.FQValueName.FQValueName> =
   reResolveNameResolution
@@ -146,7 +146,7 @@ let private reResolveValueName
 
 let private reResolveTraitName
   (contextModules : List<string>)
-  (findTrait : PT.PackageLocation -> Option<Hash>)
+  (findTrait : PT.ItemLocation -> Option<Hash>)
   (nr : PT.NameResolution<PT.FQTraitName.FQTraitName>)
   : PT.NameResolution<PT.FQTraitName.FQTraitName> =
   reResolveNameResolution

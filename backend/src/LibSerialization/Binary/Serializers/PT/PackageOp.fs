@@ -84,7 +84,7 @@ module DecisionKind =
           | None -> w.Write(0uy)
           | Some location ->
             w.Write(1uy)
-            PackageLocation.write w location)
+            ItemLocation.write w location)
         names
     | Ack findingId ->
       w.Write(1uy)
@@ -103,7 +103,7 @@ module DecisionKind =
           let location =
             match r.ReadByte() with
             | 0uy -> None
-            | 1uy -> Some(PackageLocation.read r)
+            | 1uy -> Some(ItemLocation.read r)
             | b -> raiseFormatError $"Invalid reference location tag: {b}"
           reference, location)
       Restore(revision, target, names)
@@ -145,7 +145,7 @@ module DocPart =
 let private writeSnapshot (w : BinaryWriter) (snapshot : ReferenceNamesSnapshot) =
   let { location = location; target = target; names = names; restating = restating } =
     snapshot
-  PackageLocation.write w location
+  ItemLocation.write w location
   Reference.write w target
   w.Write(List.length names)
   for (reference, location) in names do
@@ -154,7 +154,7 @@ let private writeSnapshot (w : BinaryWriter) (snapshot : ReferenceNamesSnapshot)
     | None -> w.Write(0uy)
     | Some loc ->
       w.Write(1uy)
-      PackageLocation.write w loc
+      ItemLocation.write w loc
   match restating with
   | None -> w.Write(0uy)
   | Some stamp ->
@@ -162,7 +162,7 @@ let private writeSnapshot (w : BinaryWriter) (snapshot : ReferenceNamesSnapshot)
     String.write w stamp
 
 let private readSnapshot (r : BinaryReader) : ReferenceNamesSnapshot =
-  let location = PackageLocation.read r
+  let location = ItemLocation.read r
   let target = Reference.read r
   let count = r.ReadInt32()
   if count < 0 then raiseFormatError "Invalid reference names count"
@@ -172,7 +172,7 @@ let private readSnapshot (r : BinaryReader) : ReferenceNamesSnapshot =
       let location =
         match r.ReadByte() with
         | 0uy -> None
-        | 1uy -> Some(PackageLocation.read r)
+        | 1uy -> Some(ItemLocation.read r)
         | b -> raiseFormatError $"Invalid reference location tag: {b}"
       reference, location)
   let restating =
@@ -207,7 +207,7 @@ let write (w : BinaryWriter) (op : PackageOp) : unit =
     LibSerialization.Binary.Serializers.PT.PackageTest.write w test
   | PackageOp.SetName(location, target, previous) ->
     w.Write(3uy)
-    PackageLocation.write w location
+    ItemLocation.write w location
     Reference.write w target
     // A presence byte, not a sentinel hash: "no predecessor known" and "replaced the empty hash" are
     // different facts and only one of them is representable as a string.
@@ -228,19 +228,19 @@ let write (w : BinaryWriter) (op : PackageOp) : unit =
   | PackageOp.Deprecate(location, target, kind, message, restating) ->
     w.Write(20uy)
     PackageLocation.write w location
-    Reference.write w target
+    Option.write w Hash.write target
     DeprecationKind.write w kind
     String.write w message
     Option.write w String.write restating
   | PackageOp.Undeprecate(location, target, restating) ->
     w.Write(21uy)
     PackageLocation.write w location
-    Reference.write w target
+    Option.write w Hash.write target
     Option.write w String.write restating
   | PackageOp.Rename(oldLocation, newLocation, target, references, stamp) ->
     w.Write(19uy)
-    PackageLocation.write w oldLocation
-    PackageLocation.write w newLocation
+    ItemLocation.write w oldLocation
+    ItemLocation.write w newLocation
     Reference.write w target
     w.Write(List.length references)
     for reference in references do
@@ -274,7 +274,7 @@ let write (w : BinaryWriter) (op : PackageOp) : unit =
   | PackageOp.Decision(id, location, reason, kind) ->
     w.Write(11uy)
     String.write w id
-    PackageLocation.write w location
+    ItemLocation.write w location
     String.write w reason
     DecisionKind.write w kind
 
@@ -298,7 +298,7 @@ let read (r : BinaryReader) : PackageOp =
     let test = LibSerialization.Binary.Serializers.PT.PackageTest.read r
     PackageOp.AddTest test
   | 3uy ->
-    let location = PackageLocation.read r
+    let location = ItemLocation.read r
     let target = Reference.read r
     let previous =
       match r.ReadByte() with
@@ -316,17 +316,17 @@ let read (r : BinaryReader) : PackageOp =
     PackageOp.Unbind(location, previous)
   | 20uy ->
     let location = PackageLocation.read r
-    let target = Reference.read r
+    let target = Option.read r Hash.read
     let kind = DeprecationKind.read r
     let message = String.read r
     PackageOp.Deprecate(location, target, kind, message, Option.read r String.read)
   | 21uy ->
     let location = PackageLocation.read r
-    let target = Reference.read r
+    let target = Option.read r Hash.read
     PackageOp.Undeprecate(location, target, Option.read r String.read)
   | 19uy ->
-    let oldLocation = PackageLocation.read r
-    let newLocation = PackageLocation.read r
+    let oldLocation = ItemLocation.read r
+    let newLocation = ItemLocation.read r
     let target = Reference.read r
     let count = r.ReadInt32()
     if count < 0 then raiseFormatError "Invalid rename reference count"
@@ -361,7 +361,7 @@ let read (r : BinaryReader) : PackageOp =
     PackageOp.UpdateDoc(location, part, text, previous, restating)
   | 11uy ->
     let id = String.read r
-    let location = PackageLocation.read r
+    let location = ItemLocation.read r
     let reason = String.read r
     let kind = DecisionKind.read r
     PackageOp.Decision(id, location, reason, kind)

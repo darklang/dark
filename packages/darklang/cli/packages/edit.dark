@@ -23,27 +23,27 @@ let editorCommand(): String =
 
 
 /// The `/Owner.Mod` form `dark import` takes, built from the item's own location.
-let moduleArgFor(loc: LanguageTools.ProgramTypes.PackageLocation): String =
+let moduleArgFor(loc: LanguageTools.ProgramTypes.ItemLocation): String =
   let parts = Stdlib.List.prepend(loc.modules, loc.owner)
   "/" + Stdlib.String.join(parts, ".")
 
 
 /// The PT location inside whatever the traversal resolved, or None for a module.
-let itemLocation(location: PackageLocation): Option<LanguageTools.ProgramTypes.PackageLocation> =
+let itemLocation(location: Location): Option<LanguageTools.ProgramTypes.ItemLocation> =
   match location with
-  | Module(_) -> None
-  | Type(loc) -> Some(loc)
-  | Value(loc) -> Some(loc)
-  | Function(loc) -> Some(loc)
-  | Trait(loc) -> Some(loc)
-  | Impl(loc) -> Some(loc)
-  | Test(loc) -> Some(loc)
+  | Root | At(Module(_)) -> None
+  | At(Type(loc)) -> Some(loc)
+  | At(Value(loc)) -> Some(loc)
+  | At(Fn(loc)) -> Some(loc)
+  | At(Trait(loc)) -> Some(loc)
+  | At(TraitImpl(loc)) -> Some(loc)
+  | At(Test(loc)) -> Some(loc)
 
 
 /// Read the replacement source and apply it as an edit.
 let applyFile(
   state: AppState,
-  loc: LanguageTools.ProgramTypes.PackageLocation,
+  loc: LanguageTools.ProgramTypes.ItemLocation,
   path: String)
   : AppState =
   ModuleCommand.readAndSaveEdit(state, moduleArgFor(loc), path)
@@ -51,7 +51,7 @@ let applyFile(
 
 /// After an edit lands: the runs that went through this function, if any. A replay recomputes
 /// every pure value from the code as it is now, so this is the moment they are most useful.
-let printTraceHint(state: AppState, location: PackageLocation): Unit =
+let printTraceHint(state: AppState, location: Location): Unit =
   View.printTraceHintWith(state.currentBranchId, location, " for the new code's values")
 
 
@@ -242,8 +242,8 @@ let reportPatchFailure(
 /// Read a patch from stdin and send the result through the normal edit path.
 let applyPatch(
   state: AppState,
-  location: PackageLocation,
-  declarationLocation: LanguageTools.ProgramTypes.PackageLocation)
+  location: Location,
+  declarationLocation: LanguageTools.ProgramTypes.ItemLocation)
   : AppState =
   match View.rawSource(state.currentBranchId, location) with
   | Error(message) ->

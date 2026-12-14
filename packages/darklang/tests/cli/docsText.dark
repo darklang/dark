@@ -456,7 +456,7 @@ test pageIdWinsWhenThePageCannotLoad =
   let unreadablePage =
     LanguageTools.ProgramTypes.LocatedItem
       { location =
-          LanguageTools.ProgramTypes.PackageLocation
+          LanguageTools.ProgramTypes.ItemLocation
             { owner = "Darklang"
               modules = [ "Cli", "Docs", "Pages", "Reference", "Ops" ]
               name = "page" }

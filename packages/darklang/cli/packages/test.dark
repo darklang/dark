@@ -469,7 +469,7 @@ let addFromTrace(state: AppState, ref: String, name: String): AppState =
     |> Stdlib.Result.andThen(fun location ->
       match Rename.referenceAt(state.currentBranchId, location) with
       | Some(_) ->
-        let shown = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location)
+        let shown = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
         Error($"{shown} already names something; pick another name")
       | None -> TraceVerbs.find(ref))
     |> Stdlib.Result.andThen(fun trace ->
@@ -973,7 +973,7 @@ let groupedTests(
   : List<
   LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>> =
   let group =
-    LanguageTools.ProgramTypes.PackageLocation
+    LanguageTools.ProgramTypes.ItemLocation
       { owner = "Darklang", modules = [ "Stdlib", "Test" ], name = "group" }
 
   SCM.Deps.dependentsFor(branchId, [ (group, LanguageTools.ProgramTypes.ItemKind.Fn) ])

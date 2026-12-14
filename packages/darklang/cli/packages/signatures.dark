@@ -107,7 +107,7 @@ let formatType(
   $"type {name}{typeParams} = {body}"
 
 
-let moduleKey(loc: LanguageTools.ProgramTypes.PackageLocation): String =
+let moduleKey(loc: LanguageTools.ProgramTypes.ItemLocation): String =
   Stdlib.List.prepend(loc.modules, loc.owner) |> Stdlib.String.join(".")
 
 
@@ -200,7 +200,7 @@ let implLines(
 
 
 /// The module path an impl's own method fns sit under: `Darklang.Stdlib.Int64.Modulo`.
-let implModuleKey(loc: LanguageTools.ProgramTypes.PackageLocation): String =
+let implModuleKey(loc: LanguageTools.ProgramTypes.ItemLocation): String =
   moduleKey(loc) + "." + loc.name
 
 

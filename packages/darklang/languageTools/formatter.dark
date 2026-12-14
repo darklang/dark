@@ -847,7 +847,7 @@ let stored(d: Declaration): String =
     |> Stdlib.List.indexedMap(fun(i, op) ->
       // an impl's methods are several items, so each gets its own name
       let at =
-        ProgramTypes.PackageLocation
+        ProgramTypes.ItemLocation
           { owner = "Format", modules = [], name = $"item{Stdlib.display(i)}" }
 
       match op with

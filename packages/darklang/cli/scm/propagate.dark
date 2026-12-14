@@ -2,7 +2,7 @@ module Darklang.Cli.PropagateCmd
 
 // Shared helpers for restoring a version and updating its callers.
 
-let dotted(loc: LanguageTools.ProgramTypes.PackageLocation): String =
+let dotted(loc: LanguageTools.ProgramTypes.ItemLocation): String =
   let mods = SCM.Propagation.modulesOf(loc)
   if mods == "" then
     $"{loc.owner}.{loc.name}"
@@ -11,17 +11,14 @@ let dotted(loc: LanguageTools.ProgramTypes.PackageLocation): String =
 
 
 /// Turn what a human typed into a location, resolved relative to where they are.
-let resolve(
-  state: AppState,
-  arg: String)
-  : Result<LanguageTools.ProgramTypes.PackageLocation, String> =
+let resolve(state: AppState, arg: String): Result<LanguageTools.ProgramTypes.ItemLocation, String> =
   Packages.Location.parseRelativeTo(state.packageData.currentLocation, arg)
 
 
 /// Restore callers and report any failure to the command.
 let cascadeAndForce(
   state: AppState,
-  loc: LanguageTools.ProgramTypes.PackageLocation,
+  loc: LanguageTools.ProgramTypes.ItemLocation,
   kind: LanguageTools.ProgramTypes.ItemKind,
   fromHash: LanguageTools.ProgramTypes.Hash,
   toHash: LanguageTools.ProgramTypes.Hash)

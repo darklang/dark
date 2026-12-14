@@ -29,7 +29,7 @@ type PageDeclaration =
 type Item =
   { kind: LanguageTools.ProgramTypes.ItemKind
     itemHash: String
-    location: LanguageTools.ProgramTypes.PackageLocation }
+    location: LanguageTools.ProgramTypes.ItemLocation }
 
 
 type Block =
@@ -79,7 +79,7 @@ val itemKinds =
 
 
 /// <param parts> as a location: the first is the owner, the last the item's name.
-let locationOf(parts: List<String>): Option<LanguageTools.ProgramTypes.PackageLocation> =
+let locationOf(parts: List<String>): Option<LanguageTools.ProgramTypes.ItemLocation> =
   match parts, Stdlib.List.last(parts) with
   | [owner, _, ...], Some(name) ->
     let modules =
@@ -87,13 +87,12 @@ let locationOf(parts: List<String>): Option<LanguageTools.ProgramTypes.PackageLo
       |> Stdlib.List.drop(1)
       |> Stdlib.List.dropLast
 
-    Some(
-      LanguageTools.ProgramTypes.PackageLocation { owner = owner, modules = modules, name = name })
+    Some(LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name })
   | _ -> None
 
 
 /// The item bound at <param location>, whichever kind it is.
-let itemAt(branchId: Uuid, location: LanguageTools.ProgramTypes.PackageLocation): Option<Item> =
+let itemAt(branchId: Uuid, location: LanguageTools.ProgramTypes.ItemLocation): Option<Item> =
   itemKinds
   |> Stdlib.List.filterMap(fun kind ->
     match LanguageTools.PackageManager.findItem(branchId, kind, location) with
@@ -103,7 +102,7 @@ let itemAt(branchId: Uuid, location: LanguageTools.ProgramTypes.PackageLocation)
 
 
 /// Try the written name first, followed by its spelling with the `Darklang.` prefix.
-let locationsForName(name: String): List<LanguageTools.ProgramTypes.PackageLocation> =
+let locationsForName(name: String): List<LanguageTools.ProgramTypes.ItemLocation> =
   let parts = Stdlib.String.split(name, ".")
   [ parts, Stdlib.List.prepend(parts, "Darklang") ] |> Stdlib.List.filterMap(locationOf)
 
@@ -168,7 +167,7 @@ let findPageDeclarations(branchId: Uuid): List<PageDeclaration> =
 
 
 /// The CLI topic id comes from the module containing the page value.
-let pageIdAt(location: LanguageTools.ProgramTypes.PackageLocation): String =
+let pageIdAt(location: LanguageTools.ProgramTypes.ItemLocation): String =
   pageIdFromModuleName(
     Stdlib.List.last(location.modules) |> Stdlib.Option.withDefault(location.owner))
 
@@ -494,8 +493,8 @@ let findRenamedItem(branchId: Uuid, name: String): Option<Item> =
 
 
 /// A location as the docs write it: in full, minus the `Darklang.` every stdlib name starts with.
-let nameForDocs(location: LanguageTools.ProgramTypes.PackageLocation): String =
-  let fullName = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location)
+let nameForDocs(location: LanguageTools.ProgramTypes.ItemLocation): String =
+  let fullName = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
   if location.owner == "Darklang" then
     Stdlib.String.dropFirst(fullName, Stdlib.String.length("Darklang."))
   else
@@ -940,7 +939,7 @@ let renderPage(branchId: Uuid, page: Page): String =
 /// the paragraphs that link them.
 let docsNeedingReview(
   branchId: Uuid,
-  changed: List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Hash)>)
+  changed: List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Hash)>)
   : List<String> =
   if Stdlib.List.isEmpty(changed) then
     []
@@ -948,7 +947,7 @@ let docsNeedingReview(
     let candidates =
       changed
       |> Stdlib.List.map(fun((location, hash)) ->
-        let full = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location)
+        let full = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
         (full, nameForDocs(location), location, LanguageTools.ProgramTypes.hashToString(hash)))
 
     let affected = fun name ->
@@ -999,6 +998,6 @@ let docsNeedingReview(
 /// <fn docsNeedingReview>, on stderr.
 let printDocsNeedingReview(
   branchId: Uuid,
-  changed: List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Hash)>)
+  changed: List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Hash)>)
   : Unit =
   docsNeedingReview(branchId, changed) |> Stdlib.List.iter(fun line -> Stdlib.printErrorLine(line))

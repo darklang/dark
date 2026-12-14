@@ -281,9 +281,9 @@ let t
   (name : string)
   (input : string)
   (expected : string)
-  (extraTypes : List<PT.PackageType.PackageType * PT.PackageLocation>)
-  (extraValues : List<PT.PackageValue.PackageValue * PT.PackageLocation>)
-  (extraFns : List<PT.PackageFn.PackageFn * PT.PackageLocation>)
+  (extraTypes : List<PT.PackageType.PackageType * PT.ItemLocation>)
+  (extraValues : List<PT.PackageValue.PackageValue * PT.ItemLocation>)
+  (extraFns : List<PT.PackageFn.PackageFn * PT.ItemLocation>)
   (allowUnresolved : bool)
   =
   let parseFnName =
@@ -414,7 +414,7 @@ let t
   }
 
 
-let person : (PT.PackageType.PackageType * PT.PackageLocation) =
+let person : (PT.PackageType.PackageType * PT.ItemLocation) =
   let packageType : PT.PackageType.PackageType =
     { hash = PT.Hash ""
       description = ""
@@ -431,11 +431,10 @@ let person : (PT.PackageType.PackageType * PT.PackageLocation) =
                       typ = PT.TypeReference.TBool
                       description = "" } ] }
             ) } }
-  let location : PT.PackageLocation =
-    { owner = "Tests"; modules = []; name = "Person" }
+  let location : PT.ItemLocation = { owner = "Tests"; modules = []; name = "Person" }
   (packageType, location)
 
-let myEnum : (PT.PackageType.PackageType * PT.PackageLocation) =
+let myEnum : (PT.PackageType.PackageType * PT.ItemLocation) =
   let packageType : PT.PackageType.PackageType =
     { hash = PT.Hash ""
       description = ""
@@ -488,8 +487,7 @@ let myEnum : (PT.PackageType.PackageType * PT.PackageLocation) =
                            description = "" } ]
                      description = "" }) ]
             ) } }
-  let location : PT.PackageLocation =
-    { owner = "Tests"; modules = []; name = "MyEnum" }
+  let location : PT.ItemLocation = { owner = "Tests"; modules = []; name = "MyEnum" }
   (packageType, location)
 
 let exprs =

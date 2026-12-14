@@ -22,7 +22,7 @@ let checkNamed(
 /// hash in a message a person reads is no help.
 let nameOf(
   branchId: Uuid,
-  render: LanguageTools.ProgramTypes.PackageLocation -> String,
+  render: LanguageTools.ProgramTypes.ItemLocation -> String,
   hash: LanguageTools.ProgramTypes.Hash)
   : Option<String> =
   let named = fun locations ->
@@ -43,7 +43,7 @@ let nameOf(
 
 
 let customTypeName(branchId: Uuid, hash: LanguageTools.ProgramTypes.Hash): Option<String> =
-  nameOf(branchId, PrettyPrinter.ProgramTypes.PackageLocation.packageLocation, hash)
+  nameOf(branchId, PrettyPrinter.ProgramTypes.ItemLocation.itemLocation, hash)
 
 
 /// The enum nearest <param modules> (owner first), looking in that module and then each one above
@@ -134,11 +134,7 @@ let issueLineNear(
   let code = LanguageTools.AtRestTypeChecker.issueCodeToString(issue.code)
   let message = issueMessage(branchId, near, unparsed, issue)
   let withHint =
-    withDisplayHint(
-      branchId,
-      issue,
-      PrettyPrinter.ProgramTypes.PackageLocation.packageLocation,
-      message)
+    withDisplayHint(branchId, issue, PrettyPrinter.ProgramTypes.ItemLocation.itemLocation, message)
 
   "  - [" + code + "] " + withHint
 
@@ -150,7 +146,7 @@ let issueLineNear(
 let withDisplayHint(
   branchId: Uuid,
   issue: LanguageTools.AtRestTypeChecker.Issue,
-  render: LanguageTools.ProgramTypes.PackageLocation -> String,
+  render: LanguageTools.ProgramTypes.ItemLocation -> String,
   message: String)
   : String =
   let isDisplay =
@@ -170,12 +166,12 @@ let withDisplayHint(
   let candidates =
     typeLocations
     |> Stdlib.List.map(fun loc ->
-      [ LanguageTools.ProgramTypes.PackageLocation
+      [ LanguageTools.ProgramTypes.ItemLocation
           { owner = loc.owner
             modules = Stdlib.List.append(loc.modules, loc.name)
             name = "toString" }
 
-        LanguageTools.ProgramTypes.PackageLocation
+        LanguageTools.ProgramTypes.ItemLocation
           { owner = loc.owner, modules = loc.modules, name = "toString" } ])
     |> Stdlib.List.flatten
 
@@ -419,17 +415,16 @@ let scriptReport(
       | None -> ""
     | None -> ""
 
-  let sourceName(locations: List<LanguageTools.ProgramTypes.PackageLocation>): Option<String> =
+  let sourceName(locations: List<LanguageTools.ProgramTypes.ItemLocation>): Option<String> =
     LanguageTools.PackageManager.pickLocation(
       LanguageTools.PackageManager.PickContext.empty,
       locations)
-    |> Stdlib.Option.map(fun loc ->
-      PrettyPrinter.ProgramTypes.PackageLocation.packageLocationIn([], loc))
+    |> Stdlib.Option.map(fun loc -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocationIn([], loc))
 
   let typeName(hash: LanguageTools.ProgramTypes.Hash): Option<String> =
     nameOf(
       branchId,
-      (fun loc -> PrettyPrinter.ProgramTypes.PackageLocation.packageLocationIn([], loc)),
+      (fun loc -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocationIn([], loc)),
       hash)
 
   let itemLines(item: LanguageTools.AtRestTypeChecker.ItemReport): List<String> =
@@ -464,7 +459,7 @@ let scriptReport(
             withDisplayHint(
               branchId,
               issue,
-              (fun loc -> PrettyPrinter.ProgramTypes.PackageLocation.packageLocationIn([], loc)),
+              (fun loc -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocationIn([], loc)),
               message)
 
           "  - " + at(issue) + "[" + code + "] " + withHint)

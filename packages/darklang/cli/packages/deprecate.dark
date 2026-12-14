@@ -39,9 +39,9 @@ let parseArgs(args: List<String>): ParsedArgs =
 /// The places <param target> may name, in the order to try them. `Stdlib.String.trim` is
 /// `Darklang.Stdlib.String.trim`, as it is in code and in `view`.
 let candidateLocations(
-  currentLocation: PackageLocation,
+  currentLocation: Location,
   target: String)
-  : List<LanguageTools.ProgramTypes.PackageLocation> =
+  : List<LanguageTools.ProgramTypes.ItemLocation> =
   match Location.parseRelativeTo(currentLocation, target) with
   | Ok(location) ->
     if location.owner == "Stdlib" then
@@ -57,7 +57,7 @@ let candidateLocations(
 let findAt(
   branchId: Uuid,
   itemKind: LanguageTools.ProgramTypes.ItemKind,
-  location: LanguageTools.ProgramTypes.PackageLocation)
+  location: LanguageTools.ProgramTypes.ItemLocation)
   : Option<LanguageTools.ProgramTypes.Reference> =
   match itemKind with
   | Fn ->
@@ -89,10 +89,10 @@ let findAt(
 /// Where <param target> resolves as an item of <param itemKind>, and the item there.
 let resolveLocated(
   branchId: Uuid,
-  currentLocation: PackageLocation,
+  currentLocation: Location,
   itemKind: LanguageTools.ProgramTypes.ItemKind,
   target: String)
-  : Option<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Reference)> =
+  : Option<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)> =
   candidateLocations(currentLocation, target)
   |> Stdlib.List.filterMap(fun location ->
     findAt(branchId, itemKind, location)
@@ -107,7 +107,7 @@ let resolveLocated(
 ///       caller needs it.
 let resolveTarget(
   branchId: Uuid,
-  currentLocation: PackageLocation,
+  currentLocation: Location,
   itemKind: LanguageTools.ProgramTypes.ItemKind,
   target: String)
   : Option<LanguageTools.ProgramTypes.Reference> =
@@ -121,14 +121,14 @@ type Target =
   { itemKind: LanguageTools.ProgramTypes.ItemKind
     itemTypeStr: String
     target: String
-    location: LanguageTools.ProgramTypes.PackageLocation
+    location: LanguageTools.ProgramTypes.ItemLocation
     targetRef: LanguageTools.ProgramTypes.Reference }
 
 
 /// `target` as a <type Target> of `itemKind`, or None when nothing of that kind is there.
 let resolveAt(
   branchId: Uuid,
-  currentLoc: PackageLocation,
+  currentLoc: Location,
   itemKind: LanguageTools.ProgramTypes.ItemKind,
   itemTypeStr: String,
   target: String)
@@ -160,7 +160,7 @@ val allItemKinds =
 /// explicit form is how you say which.
 let resolveKindAndTarget(
   branchId: Uuid,
-  currentLoc: PackageLocation,
+  currentLoc: Location,
   first: String,
   second: Option<String>)
   : Result<Target, String> =
@@ -214,9 +214,9 @@ let selectKind(
 /// An execution block applies to all of these names.
 let twinsOf(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   target: LanguageTools.ProgramTypes.Reference)
-  : List<LanguageTools.ProgramTypes.PackageLocation> =
+  : List<LanguageTools.ProgramTypes.ItemLocation> =
   let hash =
     LanguageTools.ProgramTypes.hashToString(LanguageTools.ProgramTypes.Reference.hash(target))
 
@@ -225,7 +225,7 @@ let twinsOf(
 
   SCM.Bindings.query(SCM.Bindings.BindingFilter.ByHash(branchId, hash, kind))
   |> Stdlib.List.map(fun b ->
-    LanguageTools.ProgramTypes.PackageLocation
+    LanguageTools.ProgramTypes.ItemLocation
       { owner = b.owner
         modules = if b.modules == "" then [] else Stdlib.String.split(b.modules, ".")
         name = b.name })
@@ -241,7 +241,7 @@ type SharedNameDetail =
 
 
 let sayShared(
-  twins: List<LanguageTools.ProgramTypes.PackageLocation>,
+  twins: List<LanguageTools.ProgramTypes.ItemLocation>,
   what: String,
   detail: SharedNameDetail)
   : Unit =
@@ -256,7 +256,7 @@ let sayShared(
       | ListNames ->
         ": "
         + (twins
-           |> Stdlib.List.map(PrettyPrinter.ProgramTypes.PackageLocation.packageLocation)
+           |> Stdlib.List.map(PrettyPrinter.ProgramTypes.ItemLocation.itemLocation)
            |> Stdlib.String.join(", "))
       | CountOnly -> ""
 
@@ -268,7 +268,7 @@ let sayShared(
 /// Whether the item at `location` is marked harmful.
 let harmfulAt(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   target: LanguageTools.ProgramTypes.Reference)
   : Bool =
   match LanguageTools.PackageManager.currentDeprecation(
@@ -313,6 +313,82 @@ let execute(state: AppState, args: List<String>): AppState =
   executeWithVerb(state, args, "deprecate")
 
 
+/// The module <param target> names, if there is one.
+let moduleNamed(
+  state: AppState,
+  target: String)
+  : Result<LanguageTools.ProgramTypes.ModulePath, String> =
+  let branchId = state.currentBranchId
+  let path =
+    Traversal.traverse(branchId, state.packageData.currentLocation, target)
+    |> Stdlib.Result.map(Traversal.getCurrentModulePath)
+    |> Stdlib.Result.withDefault([])
+
+  match LanguageTools.ProgramTypes.ModulePath.ofNamePath(path) with
+  | Some(m)
+    when Stdlib.List.contains(
+           LanguageTools.PackageManager.resolve(branchId, path),
+           LanguageTools.ProgramTypes.PackageLocation.Module(m)) ->
+    Ok(m)
+  | _ -> Error($"no module {target}")
+
+
+/// `deprecate module <path>`: the module as a name. What is in it keeps its own standing.
+let deprecateModule(state: AppState, parsed: ParsedArgs, target: String): AppState =
+  match moduleNamed(state, target) with
+  | Error(e) ->
+    printErr(e)
+    failed(state)
+  | Ok(m) ->
+    let at = LanguageTools.ProgramTypes.PackageLocation.Module(m)
+    let path = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(at)
+    let op =
+      LanguageTools.ProgramTypes.PackageOp.Deprecate(
+        at,
+        None,
+        LanguageTools.ProgramTypes.DeprecationKind.Deprecated,
+        parsed.reason,
+        None)
+
+    if parsed.dryRun then
+      Stdlib.printLine($"Would deprecate module {path}")
+      state
+    else
+      match SCM.PackageOps.add(state.currentBranchId, [ op ]) with
+      | Ok(_) ->
+        Stdlib.printLine(Stdlib.Cli.UI.Colors.success($"Deprecated module {path}"))
+        state
+      | Error(e) ->
+        printErr($"Deprecate failed: {e}")
+        failed(state)
+
+
+let undeprecateModule(state: AppState, target: String): AppState =
+  match moduleNamed(state, target) with
+  | Error(e) ->
+    printErr(e)
+    failed(state)
+  | Ok(m) ->
+    let branchId = state.currentBranchId
+    let at = LanguageTools.ProgramTypes.PackageLocation.Module(m)
+    let path = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(at)
+    match LanguageTools.PackageManager.deprecationAt(branchId, at, None) with
+    | None ->
+      Stdlib.printErrorLine(
+        Stdlib.Cli.UI.Colors.hint($"module {path} is not deprecated; nothing to undo."))
+
+      state
+    | Some(_) ->
+      let op = LanguageTools.ProgramTypes.PackageOp.Undeprecate(at, None, None)
+      match SCM.PackageOps.add(branchId, [ op ]) with
+      | Ok(_) ->
+        Stdlib.printLine(Stdlib.Cli.UI.Colors.success($"Undeprecated module {path}"))
+        state
+      | Error(e) ->
+        printErr($"Undeprecate failed: {e}")
+        failed(state)
+
+
 let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState =
   let parsed = parseArgs(args)
   let branchId = state.currentBranchId
@@ -327,6 +403,12 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
   | Some(_) when parsed.blockExecution && Stdlib.Option.isSome(parsed.replacement) ->
     printErr("Use either --replacement or --block-execution.")
     failed(state)
+  | Some("module") when verb == "deprecate" ->
+    match parsed.target with
+    | Some(target) -> deprecateModule(state, parsed, target)
+    | None ->
+      printErr("`dark deprecate module` needs a module path.")
+      failed(state)
   | Some(first) ->
     let currentLoc = state.packageData.currentLocation
     match resolveKindAndTarget(branchId, currentLoc, first, parsed.target) with
@@ -375,7 +457,7 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
         | Ok(deprecationKind) ->
           let fullPathOf = fun name ->
             match resolveLocated(branchId, currentLoc, itemKind, name) with
-            | Some((l, _)) -> PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(l)
+            | Some((l, _)) -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(l)
             | None -> name
 
           let fullPath = fullPathOf(target)
@@ -407,8 +489,7 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
                     |> Stdlib.Option.withDefault("")
                   message = parsed.reason
                   names =
-                    marked
-                    |> Stdlib.List.map(PrettyPrinter.ProgramTypes.PackageLocation.packageLocation)
+                    marked |> Stdlib.List.map(PrettyPrinter.ProgramTypes.ItemLocation.itemLocation)
                   dryRun = dryRun })
 
           // Under --dry-run the preview is the answer, so it goes to stdout. Otherwise it is what the
@@ -452,8 +533,8 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
                 marked
                 |> Stdlib.List.map(fun l ->
                   LanguageTools.ProgramTypes.PackageOp.Deprecate(
-                    l,
-                    targetRef,
+                    LanguageTools.ProgramTypes.PackageLocation.ofItem(itemKind, l),
+                    Some(LanguageTools.ProgramTypes.Reference.hash(targetRef)),
                     deprecationKind,
                     parsed.reason,
                     None))
@@ -537,6 +618,7 @@ let executeUndeprecate(state: AppState, args: List<String>): AppState =
         "  puts a deprecated fn, type, value, trait, impl or test back on the shelf. `dark ls --include-deprecated` finds them."))
 
     failed(state)
+  | ["module", target] -> undeprecateModule(state, target)
   | [target] ->
     let currentLoc = state.packageData.currentLocation
 
@@ -593,7 +675,10 @@ let executeUndeprecate(state: AppState, args: List<String>): AppState =
         let ops =
           cleared
           |> Stdlib.List.map(fun l ->
-            LanguageTools.ProgramTypes.PackageOp.Undeprecate(l, targetRef, None))
+            LanguageTools.ProgramTypes.PackageOp.Undeprecate(
+              LanguageTools.ProgramTypes.PackageLocation.ofItem(itemKind, l),
+              Some(LanguageTools.ProgramTypes.Reference.hash(targetRef)),
+              None))
 
         sayShared(harmfulTwins, "no longer harmful", SharedNameDetail.ListNames)
         match SCM.PackageOps.add(branchId, ops) with
@@ -622,6 +707,7 @@ let undeprecateHelp(_state: AppState): String =
   [ "Put a deprecated fn, type, value, trait or impl back on the shelf."
     ""
     "Usage: undeprecate <name>"
+    "       undeprecate module <path>"
     ""
     "  -y, --yes are taken and change nothing: there is no question to skip."
     ""
@@ -637,6 +723,7 @@ let help(_state: AppState): String =
   [ "Mark a function, type, value, trait, implementation or test as deprecated."
     ""
     "Usage: deprecate [<fn|type|value|trait|impl|test>] <name> [options]"
+    "       deprecate module <path> [--reason <text>]"
     ""
     "  Specify the item type when more than one kind shares the name."
     "  By default, deprecated items remain usable by name."

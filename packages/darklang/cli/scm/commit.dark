@@ -110,9 +110,9 @@ let itemKindOf(itemType: String): LanguageTools.ProgramTypes.ItemKind =
   | _ -> LanguageTools.ProgramTypes.ItemKind.Fn
 
 
-let locationOf(b: SCM.Conflicts.Binding): LanguageTools.ProgramTypes.PackageLocation =
+let locationOf(b: SCM.Conflicts.Binding): LanguageTools.ProgramTypes.ItemLocation =
   let modules = if b.modules == "" then [] else Stdlib.String.split(b.modules, ".")
-  LanguageTools.ProgramTypes.PackageLocation { owner = b.owner, modules = modules, name = b.name }
+  LanguageTools.ProgramTypes.ItemLocation { owner = b.owner, modules = modules, name = b.name }
 
 
 /// The versions of this name that existed BEFORE the draft's current one -- what dependents may still be

@@ -665,8 +665,9 @@ let replacePolicy(specs: List<String>): Result<LanguageTools.Permissions.Policy,
 
 /// Resolve a logical name to its latest published version on this branch.
 let latestVersion(branchId: Uuid, name: String): Option<String> =
-  let location = LanguageTools.ProgramTypes.parsePackageLocation(name)
-  match LanguageTools.PackageManager.Function.find(branchId, location) with
+  match LanguageTools.ProgramTypes.ItemLocation.parse(name)
+        |> Stdlib.Option.andThen(fun l ->
+          LanguageTools.PackageManager.Function.find(branchId, l)) with
   | Some(hash) -> Some(LanguageTools.ProgramTypes.hashToString(hash))
   | None -> None
 

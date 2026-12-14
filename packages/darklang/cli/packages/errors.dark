@@ -31,10 +31,10 @@ let stdlibCandidate(
   writtenPrefix: List<String>,
   modules: List<String>,
   name: String)
-  : (String * LanguageTools.ProgramTypes.PackageLocation) =
+  : (String * LanguageTools.ProgramTypes.ItemLocation) =
   let written = Stdlib.List.flatten([ writtenPrefix, modules, [ name ] ]) |> Stdlib.String.join(".")
   let location =
-    LanguageTools.ProgramTypes.PackageLocation
+    LanguageTools.ProgramTypes.ItemLocation
       { owner = "Darklang", modules = Stdlib.List.prepend(modules, "Stdlib"), name = name }
 
   (written, location)
@@ -98,7 +98,7 @@ let conversionName(modules: List<String>, name: String): Option<(List<String> * 
 /// `Stdlib.display`.
 let stdlibSuggestionCandidates(
   originalName: List<String>)
-  : List<(String * LanguageTools.ProgramTypes.PackageLocation)> =
+  : List<(String * LanguageTools.ProgramTypes.ItemLocation)> =
   match splitLast(originalName) with
   | None -> []
   | Some((modules, name)) ->
@@ -403,7 +403,7 @@ let operatorSuggestion(branchId: Uuid, originalName: List<String>): Option<Strin
           | [] -> false
           | [owner, ...inner] ->
             let method =
-              LanguageTools.ProgramTypes.PackageLocation
+              LanguageTools.ProgramTypes.ItemLocation
                 { owner = owner, modules = Stdlib.List.append(inner, traitName), name = methodName }
 
             Stdlib.Option.isSome(LanguageTools.PackageManager.findAny(branchId, method)))
@@ -536,7 +536,7 @@ let nearbyNames(branchId: Uuid, home: List<String>, originalName: List<String>):
     |> Stdlib.List.filter(fun place -> place != home)
     |> Stdlib.List.filterMap(fun place ->
       let location =
-        LanguageTools.ProgramTypes.PackageLocation
+        LanguageTools.ProgramTypes.ItemLocation
           { owner = owner
             modules = Stdlib.List.concat(Stdlib.List.drop(place, 1), modules)
             name = name }

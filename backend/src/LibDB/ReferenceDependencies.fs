@@ -37,7 +37,7 @@ let private asDependencies (names : Names) : List<DE.Dependency> =
     : DE.Dependency))
   |> List.distinct
 
-let private location owner modules name : PT.PackageLocation =
+let private location owner modules name : PT.ItemLocation =
   { owner = owner
     modules = if modules = "" then [] else modules.Split('.') |> Array.toList
     name = name }
@@ -185,7 +185,7 @@ let private bindingsWhere
   (branch : PT.BranchId)
   (filter : string)
   (keys : string)
-  : Map<PT.PackageLocation, PT.Reference> =
+  : Map<PT.ItemLocation, PT.Reference> =
   let rows =
     Sql.query (
       Layers.view "@" Layers.locations
@@ -208,7 +208,7 @@ let liveBindings (branch : PT.BranchId) = bindingsWhere branch "" "[]"
 let private bindingsOfHashes
   (branch : PT.BranchId)
   (hashes : List<Hash>)
-  : Map<PT.PackageLocation, PT.Reference> =
+  : Map<PT.ItemLocation, PT.Reference> =
   if List.isEmpty hashes then
     Map.empty
   else
@@ -220,8 +220,8 @@ let private bindingsOfHashes
 /// What the view binds at each of <param names>.
 let private bindingsAt
   (branch : PT.BranchId)
-  (names : List<PT.PackageLocation>)
-  : Map<PT.PackageLocation, PT.Reference> =
+  (names : List<PT.ItemLocation>)
+  : Map<PT.ItemLocation, PT.Reference> =
   if List.isEmpty names then
     Map.empty
   else
@@ -233,10 +233,7 @@ let private bindingsAt
        |> List.map (fun n -> [ n.owner; String.concat "." n.modules; n.name ])
        |> jsonRows)
 
-let private namedReferencesFrom
-  state
-  (live : List<PT.PackageLocation * PT.Reference>)
-  =
+let private namedReferencesFrom state (live : List<PT.ItemLocation * PT.Reference>) =
   let hashes = live |> List.map (fun (_, target) -> target.hash) |> List.distinct
   let indexed, ambiguous = indexedNames hashes
   let affected = state |> Map.keys |> Seq.map snd |> Set.ofSeq
@@ -272,17 +269,16 @@ let namedReferences branch sources =
       (List.distinct sources)
   namedReferencesFrom state live
 
-type NamedReference =
-  PT.PackageLocation * PT.Reference * PT.Reference * PT.PackageLocation
+type NamedReference = PT.ItemLocation * PT.Reference * PT.Reference * PT.ItemLocation
 type StaleReference = NamedReference * PT.Reference
 
 /// Build the reverse index once, then visit only callers reachable from each seed.
 /// Only direct edges must be stale; downstream callers follow even if currently up to date.
 let reviewGraph
-  (live : Map<PT.PackageLocation, PT.Reference>)
+  (live : Map<PT.ItemLocation, PT.Reference>)
   (edges : List<NamedReference>)
-  (changed : List<PT.PackageLocation * PT.Reference>)
-  : List<StaleReference> * List<PT.PackageLocation * PT.PackageLocation> =
+  (changed : List<PT.ItemLocation * PT.Reference>)
+  : List<StaleReference> * List<PT.ItemLocation * PT.ItemLocation> =
   let stale =
     edges
     |> List.choose (fun ((_, _, target, dependency) as edge) ->
@@ -303,7 +299,7 @@ let reviewGraph
     else
       (Set.add name seen, name :: queued)
   // Breadth-first, a level at a time: every name reached from the seed, each once, in visit order.
-  let reached (seed, target : PT.Reference) : List<PT.PackageLocation> =
+  let reached (seed, target : PT.Reference) : List<PT.ItemLocation> =
     let rec walk frontier seen levels =
       if List.isEmpty frontier then
         levels |> List.rev |> List.concat
@@ -345,7 +341,7 @@ let reviewGraph
 let private reviewIndexed
   (branch : PT.BranchId)
   (state : State)
-  (changed : List<PT.PackageLocation * PT.Reference>)
+  (changed : List<PT.ItemLocation * PT.Reference>)
   =
   let candidates =
     Sql.query (
@@ -386,7 +382,7 @@ let private reviewIndexed
     // against their effective names before traversal follows them.
     let fetchCallers
       (edges : List<NamedReference>, fetched : Set<Hash>)
-      (names : List<PT.PackageLocation>)
+      (names : List<PT.ItemLocation>)
       : Result<List<NamedReference> * Set<Hash>, ReadError> =
       use buffer = new System.IO.MemoryStream()
       use writer = new System.Text.Json.Utf8JsonWriter(buffer)

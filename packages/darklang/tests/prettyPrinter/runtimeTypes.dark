@@ -25,8 +25,8 @@ let loc(
   owner: String,
   modules: List<String>,
   name: String)
-  : LanguageTools.ProgramTypes.PackageLocation =
-  LanguageTools.ProgramTypes.PackageLocation
+  : LanguageTools.ProgramTypes.ItemLocation =
+  LanguageTools.ProgramTypes.ItemLocation
     { owner = owner, modules = modules, name = name }
 
 
@@ -174,7 +174,7 @@ test collections =
 // Records
 //
 // Fields print in the order the type declares them. They live in a Dict, which
-// iterates alphabetically, so without the reordering `PackageLocation` came out
+// iterates alphabetically, so without the reordering `ItemLocation` came out
 // modules/name/owner.
 test records =
   Stdlib.Test.all(
@@ -184,7 +184,7 @@ test records =
       // while reporting that it fitted in 80.
       pp(loc("Darklang", [ "Stdlib", "List" ], "map"))
       |> Stdlib.Test.equal(
-        "Darklang.LanguageTools.ProgramTypes.PackageLocation {\n  owner: \"Darklang\",\n  modules: [\"Stdlib\", \"List\"],\n  name: \"map\"\n}")
+        "Darklang.LanguageTools.ProgramTypes.ItemLocation {\n  owner: \"Darklang\",\n  modules: [\"Stdlib\", \"List\"],\n  name: \"map\"\n}")
 
       // `List<_>`, not `List<String>`: an empty list carries no element type at
       // runtime, and the printer doesn't consult the field's declared type to
@@ -193,7 +193,7 @@ test records =
       // type-args work.
       pp(loc("Darklang", [], "x"))
       |> Stdlib.Test.equal(
-        "Darklang.LanguageTools.ProgramTypes.PackageLocation {\n  owner: \"Darklang\",\n  modules: List<_> [],\n  name: \"x\"\n}") ])
+        "Darklang.LanguageTools.ProgramTypes.ItemLocation {\n  owner: \"Darklang\",\n  modules: List<_> [],\n  name: \"x\"\n}") ])
 
 
 // Enums
@@ -309,7 +309,7 @@ test widths =
         LanguageTools.RuntimeTypes.reflect(
           loc("Darklang", [ "Stdlib" ], "map")))
       |> Stdlib.Test.equal(
-        "Darklang.LanguageTools.ProgramTypes.PackageLocation { owner: \"Darklang\", modules: [\"Stdlib\"], name: \"map\" }") ])
+        "Darklang.LanguageTools.ProgramTypes.ItemLocation { owner: \"Darklang\", modules: [\"Stdlib\"], name: \"map\" }") ])
 
 
 test enumTypeNames =

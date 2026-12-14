@@ -99,7 +99,7 @@ let tests =
           author
             "caller"
             $"module {q}\n\nlet caller(): String = {q}.Tag.{tag}({q}.Box {{ boxWidth{r} = 1 }})"
-        let at name : PT.PackageLocation =
+        let at name : PT.ItemLocation =
           { owner = "Darklang"; modules = [ m ]; name = name }
         let bound what =
           implOps

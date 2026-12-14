@@ -12,7 +12,7 @@ module Darklang.SCM.Tests.Branches
 // process branch selection, the F# store primitives (`Inserts.authorOn`, `createBranch`,
 // `lookupRef`), LWW across merges, undecodable ops, and the source scans.
 
-let fooAt(m: String): LanguageTools.ProgramTypes.PackageLocation =
+let fooAt(m: String): LanguageTools.ProgramTypes.ItemLocation =
   Authoring.loc(m, "foo")
 
 
@@ -252,7 +252,7 @@ test liveBindingForReadsTheBranchThenMain =
   let b = Authoring.branchOff("live-binding-proof", Authoring.main())
   let setup = onBranch(b, m, "42")
   let mapLoc =
-    LanguageTools.ProgramTypes.PackageLocation
+    LanguageTools.ProgramTypes.ItemLocation
       { owner = "Darklang", modules = [ "Stdlib", "List" ], name = "map" }
 
   let mapHash(branch: Uuid): String =
@@ -277,7 +277,7 @@ test liveBindingsForAgreesWithTheOneNameRead =
   let hidden = "LiveBindManyHidden"
   let filterLoc = fooAt(hidden)
   let mapLoc =
-    LanguageTools.ProgramTypes.PackageLocation
+    LanguageTools.ProgramTypes.ItemLocation
       { owner = "Darklang", modules = [ "Stdlib", "List" ], name = "map" }
 
   let committed = committedOnMain(hidden, "19")
@@ -287,7 +287,9 @@ test liveBindingsForAgreesWithTheOneNameRead =
         Stdlib.Result.andThen(
           SCM.PackageOps.add(
             b,
-            [ LanguageTools.ProgramTypes.PackageOp.Unbind(filterLoc, None) ]),
+            [ LanguageTools.ProgramTypes.PackageOp.Unbind(
+                LanguageTools.ProgramTypes.PackageLocation.Fn(filterLoc),
+                None) ]),
           fun _ -> onMain("LiveBindManyMainDraft", "7"))))
 
   let locs =

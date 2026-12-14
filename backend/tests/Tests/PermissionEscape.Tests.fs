@@ -26,7 +26,7 @@ module BS = LibSerialization.Binary.Serialization
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 
-let private loc (name : string) : PT.PackageLocation =
+let private loc (name : string) : PT.ItemLocation =
   { owner = "Test"; modules = [ "PermissionEscape" ]; name = name }
 
 let private makeValue (body : PT.Expr) : PT.PackageValue.PackageValue =

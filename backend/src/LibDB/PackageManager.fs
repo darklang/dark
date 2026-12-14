@@ -210,13 +210,14 @@ let createInMemoryOver
   // Folded in op order, latest wins per location, as the `locations` fold does for main. One name holds
   // ONE item, so binding a fn over a name that held a value drops the value's binding, and an `Unbind`
   // drops whatever the name held.
-  let bindings : Map<PT.PackageLocation, PT.Reference> =
+  let bindings : Map<PT.ItemLocation, PT.Reference> =
     List.collect PT.packageOpBindingEffects ops
     |> List.fold
       (fun bindings op ->
         match op with
         | PT.PackageOp.SetName(loc, target, _) -> Map.add loc target bindings
-        | PT.PackageOp.Unbind(loc, _) -> Map.remove loc bindings
+        | PT.PackageOp.Unbind(PT.ItemAt loc, _) -> Map.remove loc bindings
+        | PT.PackageOp.Unbind _
         | PT.PackageOp.AddType _
         | PT.PackageOp.AddValue _
         | PT.PackageOp.AddFn _
@@ -338,9 +339,7 @@ let createInMemoryOver
        | PT.PackageOp.SetName(_, PT.PackageTest h, _) -> Some h
        | _ -> None)
 
-  let locsOf
-    (hashOf : PT.Reference -> Option<Hash>)
-    : Map<PT.PackageLocation, Hash> =
+  let locsOf (hashOf : PT.Reference -> Option<Hash>) : Map<PT.ItemLocation, Hash> =
     bindings
     |> Map.toSeq
     |> Seq.choose (fun (loc, target) ->
@@ -372,9 +371,7 @@ let createInMemoryOver
       | _ -> None)
 
   // Reverse multi-maps (hash -> every location still bound to it).
-  let invert
-    (m : Map<PT.PackageLocation, Hash>)
-    : Map<Hash, List<PT.PackageLocation>> =
+  let invert (m : Map<PT.ItemLocation, Hash>) : Map<Hash, List<PT.ItemLocation>> =
     m
     |> Map.toSeq
     |> Seq.fold
@@ -441,7 +438,7 @@ let createInMemoryOver
     search =
       fun query ->
         // Query-aware in-memory search so the in-memory ops' items show up in ls/view/tree/search,
-        // not just eval. Locations here come from SetName ops' PackageLocation, which is cleanly
+        // not just eval. Locations here come from SetName ops' ItemLocation, which is cleanly
         // structured (owner separate, modules a proper list) unlike the `locations` table's
         // owner-in-modules ambiguity. `combine` appends these to main's results, so this only
         // contributes the overlay's matching items.
@@ -452,8 +449,8 @@ let createInMemoryOver
           | [], _ -> true
           | ph :: pt, lh :: lt when ph = lh -> isPrefix pt lt
           | _ -> false
-        let fullModule (loc : PT.PackageLocation) = loc.owner :: loc.modules
-        let moduleMatches (loc : PT.PackageLocation) =
+        let fullModule (loc : PT.ItemLocation) = loc.owner :: loc.modules
+        let moduleMatches (loc : PT.ItemLocation) =
           let fm = fullModule loc
           match cm, query.searchDepth with
           | [], PT.Search.SearchDepth.AllDescendants -> true
@@ -465,9 +462,9 @@ let createInMemoryOver
         // under it. On the bare name alone the overlay answers such a query with nothing while main
         // answers it with main's items, which makes a branch's own work invisible to exactly the
         // search someone types to find it.
-        let qualified (loc : PT.PackageLocation) =
+        let qualified (loc : PT.ItemLocation) =
           String.concat "." (fullModule loc @ [ loc.name ])
-        let nameMatches (loc : PT.PackageLocation) =
+        let nameMatches (loc : PT.ItemLocation) =
           if text = "" then
             true
           elif query.exactMatch then
@@ -481,7 +478,7 @@ let createInMemoryOver
             let t = text.ToLowerInvariant()
             loc.name.ToLowerInvariant().Contains t
             || (qualified loc).ToLowerInvariant().Contains t
-        let itemMatches (loc : PT.PackageLocation) =
+        let itemMatches (loc : PT.ItemLocation) =
           moduleMatches loc && nameMatches loc
         // One entry per LOCATION, bound to what it currently binds -- never one per
         // hash: enumerating the hash map yields every version ever bound, in hash
@@ -489,7 +486,7 @@ let createInMemoryOver
         // through the location maps makes search agree with `findFn` by
         // construction, and matches main's SQL search, which reads `locations`.
         let liveAt
-          (locMap : Map<PT.PackageLocation, Hash>)
+          (locMap : Map<PT.ItemLocation, Hash>)
           (items : Map<Hash, 'item>)
           (fetchBelow : Hash -> Option<'item>)
           : List<PT.LocatedItem<'item>> =
@@ -655,13 +652,13 @@ let combine
 
 /// The locations <param ops> leave UNBOUND: an `Unbind` with no later binding of the same name. An
 /// overlay of bindings can only add; this is what it takes away from whatever is underneath.
-let unboundBy (ops : List<PT.PackageOp>) : Set<PT.PackageLocation> =
+let unboundBy (ops : List<PT.PackageOp>) : Set<PT.ItemLocation> =
   ops
   |> List.collect PT.packageOpBindingEffects
   |> List.fold
-    (fun (hidden : Set<PT.PackageLocation>) op ->
+    (fun (hidden : Set<PT.ItemLocation>) op ->
       match op with
-      | PT.PackageOp.Unbind(loc, _) -> Set.add loc hidden
+      | PT.PackageOp.Unbind(PT.ItemAt loc, _) -> Set.add loc hidden
       | PT.PackageOp.SetName(loc, _, _)
       | PT.PackageOp.Decision(_, loc, _, PT.DecisionKind.Restore(_, _, _))
       | PT.PackageOp.Decision(_, loc, _, PT.DecisionKind.Override _) ->
@@ -672,15 +669,15 @@ let unboundBy (ops : List<PT.PackageOp>) : Set<PT.PackageLocation> =
 /// <param pm> with <param hidden> masked: those names resolve to nothing, list nowhere, and are not
 /// among a hash's locations. What a branch's `Unbind` does to main's projection underneath it.
 let hide
-  (hidden : Set<PT.PackageLocation>)
+  (hidden : Set<PT.ItemLocation>)
   (pm : PT.PackageManager)
   : PT.PackageManager =
   if Set.isEmpty hidden then
     pm
   else
-    let find (f : PT.PackageLocation -> Option<Hash>) (loc : PT.PackageLocation) =
+    let find (f : PT.ItemLocation -> Option<Hash>) (loc : PT.ItemLocation) =
       if Set.contains loc hidden then None else f loc
-    let locs (f : Hash -> List<PT.PackageLocation>) (h : Hash) =
+    let locs (f : Hash -> List<PT.ItemLocation>) (h : Hash) =
       let all = f h
       all |> List.filter (fun l -> not (Set.contains l hidden))
     let shown (items : List<PT.LocatedItem<'a>>) =
@@ -736,7 +733,7 @@ let resolveFnRef (dotted : string) : Option<RT.FQFnName.FQFnName> =
         match List.rev revRest with
         | o :: mods -> o, mods
         | [] -> "Darklang", []
-      let location : PT.PackageLocation =
+      let location : PT.ItemLocation =
         { owner = owner; modules = modules; name = name }
       pt.findFn location
       |> Option.map (fun fqPkg ->

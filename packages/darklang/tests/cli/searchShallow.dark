@@ -5,7 +5,7 @@ module Darklang.Cli.Tests.SearchShallow
 let scope(here: List<String>, query: String): (List<String> * String) =
   Cli.Packages.Search.shallowScope(
     SCM.Branch.mainBranchId,
-    Cli.Packages.PackageLocation.Module(here),
+    Cli.Packages.moduleAt(here),
     query)
 
 

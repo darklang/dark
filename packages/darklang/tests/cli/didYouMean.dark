@@ -277,7 +277,7 @@ test otherLanguageNamesPointAtRealFunctions =
         match Cli.Packages.Errors.splitLast(rest) with
         | Some((modules, fnName)) ->
           let location =
-            LanguageTools.ProgramTypes.PackageLocation
+            LanguageTools.ProgramTypes.ItemLocation
               { owner = "Darklang"
                 modules = Stdlib.List.prepend(modules, "Stdlib")
                 name = fnName }

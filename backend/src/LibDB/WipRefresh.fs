@@ -13,7 +13,7 @@ open Prelude
 module PT = LibExecution.ProgramTypes
 module HS = LibDB.HashStabilization
 module DR = LibDB.DeferredResolver
-module PackageLocation = LibDB.PackageLocation
+module ItemLocation = LibDB.ItemLocation
 
 
 /// Resolve missing references using each declaration's owner and module.
@@ -140,7 +140,7 @@ let private refreshableOps ops =
         | PT.PackageOp.SetName(location, target, _)
         | PT.PackageOp.Decision(_, location, _, PT.DecisionKind.Override target) ->
           Map.add location target bindings
-        | PT.PackageOp.Unbind(location, _) -> Map.remove location bindings
+        | PT.PackageOp.Unbind(PT.ItemAt location, _) -> Map.remove location bindings
         | _ -> bindings)
       Map.empty
   let latest =

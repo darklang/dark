@@ -105,7 +105,7 @@ type Repoint =
   { /// The caller, dotted, as the rebase reports it.
     usage: String
 
-    dependency: LanguageTools.ProgramTypes.PackageLocation
+    dependency: LanguageTools.ProgramTypes.ItemLocation
 
     kind: LanguageTools.ProgramTypes.ItemKind
 
@@ -145,7 +145,7 @@ type DiscardWhat =
   | All
 
   /// One name's uncommitted bindings; its content stays.
-  | Name(location: LanguageTools.ProgramTypes.PackageLocation)
+  | Name(location: LanguageTools.ProgramTypes.ItemLocation)
 
   /// Superseded namings, keeping the one that wrote what each name holds now. Main only.
   | Collapse

@@ -244,7 +244,7 @@ module Registry =
 
 
   let acceptsUndeprecate(): Accepts.Accepts =
-    Accepts.between(1, 1, [ "-y", "--yes" ])
+    Accepts.between(1, 2, [ "-y", "--yes" ])
 
 
   let acceptsBackups(): Accepts.Accepts =

@@ -32,7 +32,7 @@
     <Compile Include="CompiledBuilds.fs" />
     <Compile Include="TraitCallCache.fs" />
     <Compile Include="StoreHealth.fs" />
-    <Compile Include="PackageLocation.fs" />
+    <Compile Include="ItemLocation.fs" />
     <Compile Include="Purge.fs" />
     <Compile Include="PackageItem.fs" />
     <Compile Include="DependencyExtractor.fs" />

@@ -729,10 +729,10 @@ let private textParts
 /// lowered: the resolver asks for a name in scope after scope, the same few hundred names again and
 /// again, and most of the answers are "not there".
 let private rememberingNames (pm : PT.PackageManager) : PT.PackageManager =
-  let remember (find : PT.PackageLocation -> Option<'a>) =
+  let remember (find : PT.ItemLocation -> Option<'a>) =
     let seen =
-      System.Collections.Concurrent.ConcurrentDictionary<PT.PackageLocation, Option<'a>>()
-    fun (location : PT.PackageLocation) ->
+      System.Collections.Concurrent.ConcurrentDictionary<PT.ItemLocation, Option<'a>>()
+    fun (location : PT.ItemLocation) ->
       match seen.TryGetValue location with
       | true, found -> found
       | _ ->

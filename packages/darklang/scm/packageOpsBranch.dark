@@ -87,7 +87,7 @@ let changedAgainst(
       index: ReferenceNamesBySource,
       b: Conflicts.Binding)
       : List<
-      (LanguageTools.ProgramTypes.Reference * Option<LanguageTools.ProgramTypes.PackageLocation>)> =
+      (LanguageTools.ProgramTypes.Reference * Option<LanguageTools.ProgramTypes.ItemLocation>)> =
       Stdlib.Dict.get(index, sourceOfBinding(b))
       |> Stdlib.Option.map(fun snapshot -> snapshot.names)
       |> Stdlib.Option.withDefault([])

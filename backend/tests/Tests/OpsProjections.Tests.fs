@@ -381,7 +381,7 @@ let durableReleaseCarriesForward =
 
 let invalidReferenceSnapshotsAreRejectedBeforeStorage =
   testTask "invalid and protected reference snapshots are rejected before storage" {
-    let location : PT.PackageLocation =
+    let location : PT.ItemLocation =
       { owner = "Darklang"; modules = [ "Stdlib"; "List" ]; name = "head" }
     let hash = LibDB.ProgramTypes.Fn.find PT.BranchId.Main location
     let hash =
@@ -391,7 +391,7 @@ let invalidReferenceSnapshotsAreRejectedBeforeStorage =
     let names =
       names |> Option.defaultWith (fun () -> failtest "missing head content")
     Expect.isNonEmpty names "the fixture has references to validate"
-    let own : PT.PackageLocation =
+    let own : PT.ItemLocation =
       { owner = "Tests"
         modules = [ "SnapshotValidation" ]
         name = System.Guid.NewGuid().ToString("N") }
@@ -472,7 +472,7 @@ let invalidReferenceSnapshotsAreRejectedBeforeStorage =
         protectedRename
         protectedDestination
         protectedOverride
-        PT.PackageOp.Unbind(location, None)
+        PT.PackageOp.Unbind(PT.PackageLocation.Fn location, None)
         PT.PackageOp.SetName(location, target, None) ] do
       let result = LibDB.Inserts.insertUntrustedOps PT.BranchId.Main [ op ]
       match result with
@@ -513,7 +513,7 @@ let invalidReferenceSnapshotsAreRejectedBeforeStorage =
 
 let committedBindingsSurviveMainDraftSuppression =
   testTask "a newer main draft leaves the committed binding a branch reads in place" {
-    let location : PT.PackageLocation =
+    let location : PT.ItemLocation =
       { owner = "Tests"
         modules = [ "CommittedLog" ]
         name = System.Guid.NewGuid().ToString("N") }
@@ -550,7 +550,7 @@ let committedBindingsSurviveMainDraftSuppression =
       "main's committed layer holds the merged binding under its newer draft"
     let branch = System.Guid.NewGuid()
     let code =
-      $"Darklang.SCM.PackageOps.liveBindingFor(Stdlib.Result.withDefault(Stdlib.Uuid.parse(\"{branch}\"), Darklang.SCM.Branch.mainBranchId), Darklang.LanguageTools.ProgramTypes.PackageLocation {{ owner = \"Tests\", modules = [\"CommittedLog\"], name = \"{location.name}\" }}) |> Stdlib.Option.map(fun binding -> binding.hash)"
+      $"Darklang.SCM.PackageOps.liveBindingFor(Stdlib.Result.withDefault(Stdlib.Uuid.parse(\"{branch}\"), Darklang.SCM.Branch.mainBranchId), Darklang.LanguageTools.ProgramTypes.ItemLocation {{ owner = \"Tests\", modules = [\"CommittedLog\"], name = \"{location.name}\" }}) |> Stdlib.Option.map(fun binding -> binding.hash)"
     let! result = evalDarkExpr code
     match result with
     | Ok(RT.DEnum(_, _, _, "Some", [ RT.DString hash ])) ->
@@ -591,7 +591,7 @@ let operationKindsBackfillFromTheLog =
   testTask
     "operation kind backfill preserves canonical bytes and indexes reference metadata" {
     let id = System.Guid.NewGuid()
-    let location : PT.PackageLocation =
+    let location : PT.ItemLocation =
       { owner = "Tests"; modules = [ "OpKind" ]; name = "caller" }
     let op =
       PT.PackageOp.SetReferenceNames(

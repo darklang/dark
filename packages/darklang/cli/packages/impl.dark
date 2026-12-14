@@ -11,7 +11,7 @@ module Darklang.Cli.Packages.ImplCommand
 /// workbench's editor both refuse on it.
 let traitTakesTheName(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation)
+  location: LanguageTools.ProgramTypes.ItemLocation)
   : Option<String> =
   match LanguageTools.PackageManager.Trait.find(branchId, location) with
   | Some(_) ->
@@ -91,7 +91,7 @@ let createImplInline(state: AppState, modulePath: String, definition: String): A
 
 let saveImpl(
   state: AppState,
-  baseLocation: LanguageTools.ProgramTypes.PackageLocation,
+  baseLocation: LanguageTools.ProgramTypes.ItemLocation,
   implDecl: LanguageTools.WrittenTypes.ImplDeclaration.ImplDeclaration)
   : AppState =
   // The item's own location: the member path's last segment is the trait.
@@ -103,10 +103,10 @@ let saveImpl(
   let location =
     match Stdlib.List.reverse(memberPath) with
     | [name, ...revModules] ->
-      LanguageTools.ProgramTypes.PackageLocation
+      LanguageTools.ProgramTypes.ItemLocation
         { owner = baseLocation.owner, modules = Stdlib.List.reverse(revModules), name = name }
     | [] ->
-      LanguageTools.ProgramTypes.PackageLocation
+      LanguageTools.ProgramTypes.ItemLocation
         { owner = baseLocation.owner
           modules = baseLocation.modules
           name = implDecl.trait_.typ.name }

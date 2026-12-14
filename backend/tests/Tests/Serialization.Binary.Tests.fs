@@ -41,9 +41,18 @@ module PT =
       "packageLocations"
       (fun loc ->
         loc
+        |> BS.PT.ItemLocation.serialize "itemLocation"
+        |> BS.PT.ItemLocation.deserialize "itemLocation")
+      Values.ProgramTypes.packageLocations
+
+  let pointerTests =
+    Roundtripping.testRoundtripMany
+      "pointers"
+      (fun loc ->
+        loc
         |> BS.PT.PackageLocation.serialize "packageLocation"
         |> BS.PT.PackageLocation.deserialize "packageLocation")
-      Values.ProgramTypes.packageLocations
+      Values.ProgramTypes.pointers
 
   let packageTypeTests =
     Roundtripping.testRoundtripMany
@@ -495,6 +504,7 @@ let tests =
       testList
         "PT Roundtrip Tests"
         [ PT.packageLocationTests
+          PT.pointerTests
           PT.packageTypeTests
           PT.packageValTests
           PT.packageFnTests

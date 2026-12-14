@@ -147,12 +147,12 @@ let takeBackFailedValues(
   branchId: Uuid,
   ops: List<LanguageTools.ProgramTypes.PackageOp>,
   added: Result<Int64, String>,
-  failed: List<(LanguageTools.ProgramTypes.PackageLocation * String)>)
+  failed: List<(LanguageTools.ProgramTypes.ItemLocation * String)>)
   : String =
   let failedLocations = failed |> Stdlib.List.map(fun((loc, _)) -> loc)
   let names =
     failedLocations
-    |> Stdlib.List.map(PrettyPrinter.ProgramTypes.PackageLocation.packageLocation)
+    |> Stdlib.List.map(PrettyPrinter.ProgramTypes.ItemLocation.itemLocation)
     |> Stdlib.String.join(", ")
 
   let why =
@@ -168,7 +168,7 @@ let takeBackFailedValues(
         if Stdlib.List.contains(failedLocations, loc) then
           None
         else
-          Some(PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc))
+          Some(PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))
       | _ -> None)
 
   let savedLine =
@@ -198,7 +198,7 @@ let takeBackFailedValues(
 let unevaluatedValuesBoundBy(
   branchId: Uuid,
   ops: List<LanguageTools.ProgramTypes.PackageOp>)
-  : List<(LanguageTools.ProgramTypes.PackageLocation * String)> =
+  : List<(LanguageTools.ProgramTypes.ItemLocation * String)> =
   ops
   |> Stdlib.List.filterMap(fun op ->
     match op with
@@ -227,7 +227,7 @@ let valueEvaluated(hash: String): Bool =
 /// left referencing nothing, and is refused as unresolved, which is what it is.
 let unbind(
   branchId: Uuid,
-  bindings: List<(LanguageTools.ProgramTypes.PackageLocation * String)>)
+  bindings: List<(LanguageTools.ProgramTypes.ItemLocation * String)>)
   : Result<Int64, String> =
   let hashes = bindings |> Stdlib.List.map(fun((_, hash)) -> hash)
   let isOneOf(op: LanguageTools.ProgramTypes.PackageOp): Bool =

@@ -91,7 +91,7 @@ let resolveGenericName(
   name: WrittenTypes.Name,
   tryResolve:
     (ProgramTypes.PackageManager.PackageManager, ProgramTypes.BranchID, GenericName) ->
-    Result<('a * Option<ProgramTypes.PackageLocation>), Unit>)
+    Result<('a * Option<ProgramTypes.ItemLocation>), Unit>)
   : ProgramTypes.NameResolution<'a> =
   match name with
   | Unresolved(_range, given) ->
@@ -186,12 +186,12 @@ module TypeName =
     pm: ProgramTypes.PackageManager.PackageManager,
     branchId: ProgramTypes.BranchID,
     name: GenericName)
-    : Result<(ProgramTypes.FQTypeName.FQTypeName * Option<ProgramTypes.PackageLocation>), Unit> =
+    : Result<(ProgramTypes.FQTypeName.FQTypeName * Option<ProgramTypes.ItemLocation>), Unit> =
     match name.modules with
     | [] -> Error()
     | [owner, ...modules] ->
       let location =
-        ProgramTypes.PackageLocation { owner = owner, modules = modules, name = name.name }
+        ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name.name }
 
       match pm.findType((branchId, location)) with
       | Some(hash) -> Ok((ProgramTypes.FQTypeName.FQTypeName.Package(hash), Some(location)))
@@ -210,12 +210,12 @@ module TraitName =
     pm: ProgramTypes.PackageManager.PackageManager,
     branchId: ProgramTypes.BranchID,
     name: GenericName)
-    : Result<(ProgramTypes.FQTraitName.FQTraitName * Option<ProgramTypes.PackageLocation>), Unit> =
+    : Result<(ProgramTypes.FQTraitName.FQTraitName * Option<ProgramTypes.ItemLocation>), Unit> =
     match name.modules with
     | [] -> Error()
     | [owner, ...modules] ->
       let location =
-        ProgramTypes.PackageLocation { owner = owner, modules = modules, name = name.name }
+        ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name.name }
 
       match pm.findTrait((branchId, location)) with
       | Some(hash) -> Ok((ProgramTypes.FQTraitName.FQTraitName.Package(hash), Some(location)))
@@ -250,7 +250,7 @@ module ValueName =
     pm: ProgramTypes.PackageManager.PackageManager,
     branchId: ProgramTypes.BranchID,
     name: GenericName)
-    : Result<(ProgramTypes.FQValueName.FQValueName * Option<ProgramTypes.PackageLocation>), Unit> =
+    : Result<(ProgramTypes.FQValueName.FQValueName * Option<ProgramTypes.ItemLocation>), Unit> =
     match name.modules with
     | [] -> Error()
     | [owner, ...modules] ->
@@ -265,7 +265,7 @@ module ValueName =
           Error()
       else
         let location =
-          ProgramTypes.PackageLocation { owner = owner, modules = modules, name = name.name }
+          ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name.name }
 
         match pm.findValue((branchId, location)) with
         | Some(hash) -> Ok((ProgramTypes.FQValueName.FQValueName.Package(hash), Some(location)))
@@ -284,7 +284,7 @@ module FnName =
     pm: ProgramTypes.PackageManager.PackageManager,
     branchId: ProgramTypes.BranchID,
     name: GenericName)
-    : Result<(ProgramTypes.FQFnName.FQFnName * Option<ProgramTypes.PackageLocation>), Unit> =
+    : Result<(ProgramTypes.FQFnName.FQFnName * Option<ProgramTypes.ItemLocation>), Unit> =
     match name.modules with
     | [] -> Error()
     | [owner, ...modules] ->
@@ -299,7 +299,7 @@ module FnName =
           Error()
       else
         let location =
-          ProgramTypes.PackageLocation { owner = owner, modules = modules, name = name.name }
+          ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name.name }
 
         match pm.findFn((branchId, location)) with
         | Some(hash) -> Ok((ProgramTypes.FQFnName.FQFnName.Package(hash), Some(location)))

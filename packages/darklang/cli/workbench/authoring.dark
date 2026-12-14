@@ -46,7 +46,7 @@ let leafNameOf(src: String): String =
 let boundBy(
   ops: List<LanguageTools.ProgramTypes.PackageOp>)
   : Option<
-  (LanguageTools.ProgramTypes.PackageLocation *
+  (LanguageTools.ProgramTypes.ItemLocation *
    LanguageTools.ProgramTypes.ItemKind *
    LanguageTools.ProgramTypes.Hash)> =
   ops
@@ -109,7 +109,7 @@ let saveEditing(state: State, es: EditingState): Step =
     keepErr("add a name after the keyword, then ^s")
   else
     // Resolve the name against the target module (a `module …` line, or the editor's target from where it opened).
-    match Packages.Location.parseRelativeTo(Packages.PackageLocation.Module(targetMod), leaf) with
+    match Packages.Location.parseRelativeTo(Packages.moduleAt(targetMod), leaf) with
     | Error(e) -> keepErr("bad name: " + e)
     | Ok(location) ->
       let (tree, diags) =
@@ -288,9 +288,7 @@ let saveEditing(state: State, es: EditingState): Step =
                 // you were: a new item can be saved into a module below the one on screen.
                 let there =
                   { state with
-                      location =
-                        Packages.PackageLocation.Module(
-                          Stdlib.List.prepend(loc.modules, loc.owner)) }
+                      location = Packages.moduleAt(Stdlib.List.prepend(loc.modules, loc.owner)) }
 
                 let reloaded = reloadItems(there)
                 let landed =

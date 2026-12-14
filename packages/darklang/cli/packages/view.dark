@@ -17,7 +17,7 @@ let resolveReplacementName(branchId: Uuid, ref: LanguageTools.ProgramTypes.Refer
   match LanguageTools.PackageManager.pickLocation(
           PrettyPrinter.ProgramTypes.Context.toPickContext(ctx),
           locs) with
-  | Some(loc) -> PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)
+  | Some(loc) -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
   | None -> $"<hash:{LanguageTools.ProgramTypes.hashToShort(hash)}>"
 
 
@@ -27,8 +27,8 @@ let resolveReplacementName(branchId: Uuid, ref: LanguageTools.ProgramTypes.Refer
 ///
 /// Reading an item and writing it back should be a pipe. Stripping a trailer and a
 /// prefix with `sed` is a screen-scrape: it works until the display changes.
-let rawSource(branchId: Uuid, location: PackageLocation): Result<String, String> =
-  let sourceOf(loc: LanguageTools.ProgramTypes.PackageLocation): Result<String, String> =
+let rawSource(branchId: Uuid, location: Location): Result<String, String> =
+  let sourceOf(loc: LanguageTools.ProgramTypes.ItemLocation): Result<String, String> =
     let modulePath = Stdlib.List.prepend(loc.modules, loc.owner)
     // `preferredLocation`, so a shared body is headed with the name asked for.
     let ctx =
@@ -47,17 +47,18 @@ let rawSource(branchId: Uuid, location: PackageLocation): Result<String, String>
       | [item, ...], _ -> Ok(PrettyPrinter.ProgramTypes.packageTrait(ctx, item.entity))
       | _, [item, ...] -> Ok(PrettyPrinter.ProgramTypes.packageImpl(ctx, item.entity))
       | _ ->
-        let where = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)
+        let where = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
         Error($"nothing at {where}")
 
   match Traversal.preferType(branchId, location) with
-  | Module(path) -> moduleSource(branchId, path)
-  | Type(loc) -> sourceOf(loc)
-  | Value(loc) -> sourceOf(loc)
-  | Function(loc) -> sourceOf(loc)
-  | Trait(loc) -> sourceOf(loc)
-  | Impl(loc) -> sourceOf(loc)
-  | Test(loc) -> sourceOf(loc)
+  | Root -> moduleSource(branchId, [])
+  | At(Module(m)) -> moduleSource(branchId, LanguageTools.ProgramTypes.ModulePath.toNamePath(m))
+  | At(Type(loc)) -> sourceOf(loc)
+  | At(Value(loc)) -> sourceOf(loc)
+  | At(Fn(loc)) -> sourceOf(loc)
+  | At(Trait(loc)) -> sourceOf(loc)
+  | At(TraitImpl(loc)) -> sourceOf(loc)
+  | At(Test(loc)) -> sourceOf(loc)
 
 
 /// The <param kind> named <param name> in the module at <param path>, printed for `dark import`.
@@ -71,7 +72,7 @@ let moduleDecl(
   | [] -> None
   | [owner, ...modules] ->
     let loc =
-      LanguageTools.ProgramTypes.PackageLocation { owner = owner, modules = modules, name = name }
+      LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name }
 
     // impls sit under their type's name, but are written in the type's module
     let ctxModule =
@@ -169,7 +170,7 @@ let moduleParts(branchId: Uuid, depSets: Query.DeprecationSets, path: List<Strin
 
 
 /// Print `rawSource`, or say why there is none.
-let printRaw(branchId: Uuid, location: PackageLocation): Unit =
+let printRaw(branchId: Uuid, location: Location): Unit =
   match rawSource(branchId, location) with
   | Ok(src) -> Stdlib.printLine(src)
   | Error(e) -> printErr(e)
@@ -178,11 +179,36 @@ let printRaw(branchId: Uuid, location: PackageLocation): Unit =
 /// Build a deprecation header for the item at a name, if any.
 let deprecationHeaderRowsFor(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   hash: LanguageTools.ProgramTypes.Hash,
   itemKind: LanguageTools.ProgramTypes.ItemKind)
   : List<String> =
-  match LanguageTools.PackageManager.currentDeprecation(branchId, location, hash, itemKind) with
+  deprecationRows(
+    branchId,
+    LanguageTools.ProgramTypes.PackageLocation.ofItem(itemKind, location),
+    Some(hash))
+
+
+/// The doc and deprecation said on the module at <param m>, above its listing.
+let moduleHeaderRows(branchId: Uuid, m: LanguageTools.ProgramTypes.ModulePath): List<String> =
+  let at = LanguageTools.ProgramTypes.PackageLocation.Module(m)
+  let docRows =
+    match SCM.Docs.find(
+            SCM.Docs.at(branchId, at),
+            LanguageTools.ProgramTypes.DocPart.WholeItem) with
+    | Some(text) when text != "" -> Stdlib.List.append(sourceRows(text), "")
+    | _ -> []
+
+  Stdlib.List.concat(deprecationRows(branchId, at, None), docRows)
+
+
+/// Build a deprecation header for what is at <param at>, holding <param held>, if any.
+let deprecationRows(
+  branchId: Uuid,
+  at: LanguageTools.ProgramTypes.PackageLocation,
+  held: Option<LanguageTools.ProgramTypes.Hash>)
+  : List<String> =
+  match LanguageTools.PackageManager.deprecationAt(branchId, at, held) with
   | None -> []
   | Some(tuple) ->
     let (kind, message) = tuple
@@ -227,7 +253,7 @@ let terminalContext(branchId: Uuid, modulePath: List<String>): PrettyPrinter.Pro
 /// shown: "dark " in a shell, ":" in the workbench's command bar.
 let testRows(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   kind: LanguageTools.ProgramTypes.ItemKind,
   cmdPrefix: String,
   heading: String)
@@ -245,7 +271,7 @@ let testRowsFrom(
   dependents:
     List<
       (LanguageTools.ProgramTypes.Hash *
-       LanguageTools.ProgramTypes.PackageLocation *
+       LanguageTools.ProgramTypes.ItemLocation *
        LanguageTools.ProgramTypes.ItemKind)>,
   cmdPrefix: String,
   heading: String)
@@ -257,7 +283,7 @@ let testRowsFrom(
       depKind == LanguageTools.ProgramTypes.ItemKind.Test
       && Stdlib.Bool.not(Query.isDeprecatedAtLocation(depSets, loc, hash)))
     |> Stdlib.List.sortBy(fun((_, loc, _)) ->
-      PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc))
+      PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))
 
   match tests with
   | [] -> []
@@ -269,7 +295,7 @@ let testRowsFrom(
     let rows =
       Stdlib.List.zipShortest(tests, outcomes)
       |> Stdlib.List.map(fun(((_, loc, _), outcome)) ->
-        let name = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)
+        let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
         let result =
           match outcome with
           | Some(Passed) -> [ $"  {passMark} {name}" ]
@@ -314,9 +340,10 @@ module Tests =
     if asked then Cli.Packages.View.Tests.Show else Cli.Packages.View.Tests.Hide
 
 
-let entityRows(branchId: Uuid, location: PackageLocation, tests: Tests): List<String> =
+let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
   match location with
-  | Module(path) ->
+  | Root | At(Module(_)) ->
+    let path = modulePathOf(location)
     // Names only. This listing prints each item's name and nothing else, so materializing every matched
     // item's full definition to read `.location.name` is work thrown away. Submodules come back already
     // reduced to the direct children of `path`.
@@ -387,7 +414,7 @@ let entityRows(branchId: Uuid, location: PackageLocation, tests: Tests): List<St
         | Some(name), [owner, ...modules] ->
           let results = Query.searchExactMatch(branchId, parent, name)
           let itemName =
-            LanguageTools.ProgramTypes.PackageLocation
+            LanguageTools.ProgramTypes.ItemLocation
               { owner = owner, modules = modules, name = name }
 
           let ctx = { terminalContext(branchId, parent) with preferredLocation = Some(itemName) }
@@ -405,6 +432,11 @@ let entityRows(branchId: Uuid, location: PackageLocation, tests: Tests): List<St
           | None -> []
         | _, _ -> []
 
+    let headerRows =
+      match location with
+      | At(Module(m)) -> moduleHeaderRows(branchId, m)
+      | _ -> []
+
     Stdlib.List.flatten(
       [ [ locationStr
           Stdlib.String.checkedRepeat("=", Stdlib.String.length(locationStr))
@@ -412,6 +444,7 @@ let entityRows(branchId: Uuid, location: PackageLocation, tests: Tests): List<St
 
           "" ]
 
+        headerRows
         sameNamedTypeRows
         sectionRows("submodule", "/", submodules)
         sectionRows("type", "", typeNames)
@@ -420,7 +453,7 @@ let entityRows(branchId: Uuid, location: PackageLocation, tests: Tests): List<St
         sectionRows("function", "", fnNames)
         implRows
         sectionRows("test", "", testNames) ])
-  | Type(name) ->
+  | At(Type(name)) ->
     let modulePath = Stdlib.List.prepend(name.modules, name.owner)
     let results = Query.searchExactMatch(branchId, modulePath, name.name)
     match results.types with
@@ -443,7 +476,7 @@ let entityRows(branchId: Uuid, location: PackageLocation, tests: Tests): List<St
             LanguageTools.ProgramTypes.ItemKind.Type)
 
           sourceRows(highlighted) ])
-  | Function(name) ->
+  | At(Fn(name)) ->
     let modulePath = Stdlib.List.prepend(name.modules, name.owner)
     let results = Query.searchExactMatch(branchId, modulePath, name.name)
     match results.fns with
@@ -481,7 +514,7 @@ let entityRows(branchId: Uuid, location: PackageLocation, tests: Tests): List<St
               Display.getSectionHeader("test"))
           else
             [] ])
-  | Value(name) ->
+  | At(Value(name)) ->
     let modulePath = Stdlib.List.prepend(name.modules, name.owner)
     let results = Query.searchExactMatch(branchId, modulePath, name.name)
     match results.values with
@@ -504,7 +537,7 @@ let entityRows(branchId: Uuid, location: PackageLocation, tests: Tests): List<St
             LanguageTools.ProgramTypes.ItemKind.Value)
 
           sourceRows(highlighted) ])
-  | Trait(name) ->
+  | At(Trait(name)) ->
     let modulePath = Stdlib.List.prepend(name.modules, name.owner)
     let results = Query.searchExactMatch(branchId, modulePath, name.name)
     match results.traits with
@@ -526,7 +559,7 @@ let entityRows(branchId: Uuid, location: PackageLocation, tests: Tests): List<St
             LanguageTools.ProgramTypes.ItemKind.Trait)
 
           sourceRows(highlighted) ])
-  | Impl(name) ->
+  | At(TraitImpl(name)) ->
     let modulePath = Stdlib.List.prepend(name.modules, name.owner)
     let results = Query.searchExactMatch(branchId, modulePath, name.name)
     match results.impls with
@@ -548,7 +581,7 @@ let entityRows(branchId: Uuid, location: PackageLocation, tests: Tests): List<St
             LanguageTools.ProgramTypes.ItemKind.TraitImpl)
 
           sourceRows(highlighted) ])
-  | Test(name) ->
+  | At(Test(name)) ->
     let modulePath = Stdlib.List.prepend(name.modules, name.owner)
     let results = Query.searchExactMatch(branchId, modulePath, name.name)
     match results.tests with
@@ -572,7 +605,7 @@ let entityRows(branchId: Uuid, location: PackageLocation, tests: Tests): List<St
           sourceRows(highlighted) ])
 
 
-let viewEntity(branchId: Uuid, location: PackageLocation, tests: Tests): Unit =
+let viewEntity(branchId: Uuid, location: Location, tests: Tests): Unit =
   entityRows(branchId, location, tests) |> Stdlib.printLines
 
 
@@ -646,10 +679,10 @@ let parseArgs(args: List<String>): Result<(List<String> * ViewMode * Bool), Stri
 /// view, and saying which kind of thing you actually pointed at beats a bare "not found".
 let fnAt(
   branchId: Uuid,
-  location: PackageLocation)
+  location: Location)
   : Result<LanguageTools.ProgramTypes.PackageFn.PackageFn, String> =
   match location with
-  | Function(name) ->
+  | At(Fn(name)) ->
     let modulePath = Stdlib.List.prepend(name.modules, name.owner)
     let results = Query.searchExactMatch(branchId, modulePath, name.name)
     match results.fns with
@@ -657,13 +690,13 @@ let fnAt(
     | [] ->
       let loc = formatLocation(location)
       Error($"Function '{loc}' not found.")
-  | Module(_) -> Error("that's a module; this view is for functions")
-  | Type(_) -> Error("that's a type; this view is for functions")
-  | Value(_) -> Error("that's a value; this view is for functions")
-  | Trait(_) -> Error("that's a trait; this view is for functions")
-  | Impl(_) ->
+  | Root | At(Module(_)) -> Error("that's a module; this view is for functions")
+  | At(Type(_)) -> Error("that's a type; this view is for functions")
+  | At(Value(_)) -> Error("that's a value; this view is for functions")
+  | At(Trait(_)) -> Error("that's a trait; this view is for functions")
+  | At(TraitImpl(_)) ->
     Error("that's an implementation; this view is for functions. Name one of its methods.")
-  | Test(_) -> Error("that's a test; this view is for functions")
+  | At(Test(_)) -> Error("that's a test; this view is for functions")
 
 
 /// The ProgramTypes tree, indented by depth. Node kinds are colored and payloads dimmed, so the shape
@@ -687,7 +720,7 @@ let astRows(
 
 
 /// Render one of the compiler views of the function at <param location>.
-let viewCompiled(branchId: Uuid, location: PackageLocation, mode: ViewMode): Unit =
+let viewCompiled(branchId: Uuid, location: Location, mode: ViewMode): Unit =
   match fnAt(branchId, location) with
   | Error(e) -> printErr($"Cannot {modeName(mode)}: {e}")
   | Ok(fn) ->
@@ -698,7 +731,7 @@ let viewCompiled(branchId: Uuid, location: PackageLocation, mode: ViewMode): Uni
     | Ast ->
       let shortName =
         match location with
-        | Function(name) -> name.name
+        | At(Fn(name)) -> name.name
         | _ -> ""
 
       astRows(branchId, shortName, fn) |> Stdlib.printLines
@@ -724,7 +757,7 @@ let isItemHash(s: String): Bool =
 /// Resolve an item hash (see `isItemHash`) to the location main binds it to, wrapped by
 /// the KIND the store records for it, so the viewer renders it as itself. Errors when no
 /// live name binds the hash.
-let resolveHashArg(hash: String): Result<PackageLocation, String> =
+let resolveHashArg(hash: String): Result<Location, String> =
   match SCM.Deps.mainLocationOf(hash) with
   | Some(loc) ->
     let kind =
@@ -732,12 +765,12 @@ let resolveHashArg(hash: String): Result<PackageLocation, String> =
       |> Stdlib.Option.withDefault(LanguageTools.ProgramTypes.ItemKind.Fn)
 
     match kind with
-    | Fn -> Ok(PackageLocation.Function(loc))
-    | Type -> Ok(PackageLocation.Type(loc))
-    | Value -> Ok(PackageLocation.Value(loc))
-    | Trait -> Ok(PackageLocation.Trait(loc))
-    | TraitImpl -> Ok(PackageLocation.Impl(loc))
-    | Test -> Ok(PackageLocation.Test(loc))
+    | Fn -> Ok(itemAt(LanguageTools.ProgramTypes.ItemKind.Fn, loc))
+    | Type -> Ok(itemAt(LanguageTools.ProgramTypes.ItemKind.Type, loc))
+    | Value -> Ok(itemAt(LanguageTools.ProgramTypes.ItemKind.Value, loc))
+    | Trait -> Ok(itemAt(LanguageTools.ProgramTypes.ItemKind.Trait, loc))
+    | TraitImpl -> Ok(itemAt(LanguageTools.ProgramTypes.ItemKind.TraitImpl, loc))
+    | Test -> Ok(itemAt(LanguageTools.ProgramTypes.ItemKind.Test, loc))
   | None ->
     Error(
       $"no live name binds hash {Stdlib.String.first(hash, 8)} -- `dark show {Stdlib.String.first(hash, 8)}` reads it as an op.")
@@ -750,16 +783,16 @@ let resolveHashArg(hash: String): Result<PackageLocation, String> =
 /// line saying nothing has run is noise on every function you ever look at, and silent for a type
 /// or a value, which do not run. <param after> ends the line: what `traces show` does for the
 /// reader at this moment.
-let printTraceHintWith(branchId: Uuid, location: PackageLocation, after: String): Unit =
+let printTraceHintWith(branchId: Uuid, location: Location, after: String): Unit =
   match location with
-  | Module(_) -> ()
-  | Type(_) -> ()
-  | Value(_) -> ()
-  | Trait(_) -> ()
-  | Impl(_) -> ()
-  | Test(_) -> ()
-  | Function(loc) ->
-    let name = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)
+  | Root | At(Module(_)) -> ()
+  | At(Type(_)) -> ()
+  | At(Value(_)) -> ()
+  | At(Trait(_)) -> ()
+  | At(TraitImpl(_)) -> ()
+  | At(Test(_)) -> ()
+  | At(Fn(loc)) ->
+    let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
     match Tracing.Store.wentThroughNamed(branchId, name, 25) with
     | [] -> ()
     | traces ->
@@ -769,15 +802,15 @@ let printTraceHintWith(branchId: Uuid, location: PackageLocation, after: String)
       printHint($"{count} went through this: dark traces show {name}{after}")
 
 
-let printTraceHint(branchId: Uuid, location: PackageLocation): Unit =
+let printTraceHint(branchId: Uuid, location: Location): Unit =
   printTraceHintWith(branchId, location, "")
 
 
 /// A fn's cost in the newest `dark profile` that measured it. Silent when none did.
-let printProfileCost(location: PackageLocation): Unit =
+let printProfileCost(location: Location): Unit =
   match location with
-  | Function(loc) ->
-    let name = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)
+  | At(Fn(loc)) ->
+    let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
     match Profile.lastCostLine(name) with
     | Some(line) ->
       Stdlib.printErrorLine("")

@@ -24,7 +24,7 @@ let execute(state: AppState, args: List<String>): AppState =
       printErr($"the name to revert: {e}")
       failed(state)
     | Ok(location) ->
-      let dotted = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location)
+      let dotted = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
       match Rename.referenceAt(branchId, location), SCM.Commits.byHashPrefix(commit) with
       | None, _ ->
         printErr($"nothing here is named {dotted}.")

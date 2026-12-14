@@ -13,10 +13,9 @@ module Darklang.Cli.TraceVerbs
 /// traces. `dark view` takes the short form, so these should too.
 let canonicalFnName(branchId: Uuid, typed: String): String =
   let resolves(name: String): Bool =
-    LanguageTools.PackageManager.Function.find(
-      branchId,
-      LanguageTools.ProgramTypes.parsePackageLocation(name))
-    != None
+    LanguageTools.ProgramTypes.ItemLocation.parse(name)
+    |> Stdlib.Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(branchId, l))
+    |> Stdlib.Option.isSome
 
   if resolves(typed) then
     typed
@@ -419,8 +418,9 @@ let movedSince(branchId: Uuid, traceID: String): List<String> =
   Tracing.Store.fnsWithHashes(traceID)
   |> Stdlib.List.filterMap(fun pair ->
     let (name, recorded) = pair
-    let location = LanguageTools.ProgramTypes.parsePackageLocation(name)
-    match LanguageTools.PackageManager.Function.find(branchId, location) with
+    match LanguageTools.ProgramTypes.ItemLocation.parse(name)
+          |> Stdlib.Option.andThen(fun l ->
+            LanguageTools.PackageManager.Function.find(branchId, l)) with
     | Some(current) ->
       if LanguageTools.ProgramTypes.hashToString(current) == recorded then
         None
@@ -674,9 +674,9 @@ let showCodeJson(
   | Ok(trace) ->
     // Resolved before anything is replayed, and REFUSED when it does not resolve: the point of
     // the hash is looking the code up later, and "" cannot be looked up.
-    match LanguageTools.PackageManager.Function.find(
-            branchId,
-            LanguageTools.ProgramTypes.parsePackageLocation(fnName)) with
+    match LanguageTools.ProgramTypes.ItemLocation.parse(fnName)
+          |> Stdlib.Option.andThen(fun l ->
+            LanguageTools.PackageManager.Function.find(branchId, l)) with
     | None ->
       // Same two cases the page tells apart: never existed, or ran and has since gone.
       match Tracing.Store.wentThrough(fnName, "", 1) with
@@ -1158,12 +1158,14 @@ let showCode(
   let accountID = state.accountID
   let branchId = state.currentBranchId
   let fnName = canonicalFnName(branchId, typed)
-  let entry = LanguageTools.ProgramTypes.parsePackageLocation(fnName)
+  let found =
+    LanguageTools.ProgramTypes.ItemLocation.parse(fnName)
+    |> Stdlib.Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(branchId, l))
 
   // Does the function exist at all? Asked FIRST, because the two failures read the same way
   // and are not the same thing: a name nothing has run is an empty answer, and a name that is
   // not a function is a refusal.
-  if LanguageTools.PackageManager.Function.find(branchId, entry) == None then
+  if found == None then
     // A name the store does not have is usually a typo, and sometimes a function that RAN and
     // has since gone: `scripts/dev/build` re-authors the store from the `.dark` files on disk,
     // so anything authored by hand disappears while its traces stay. The trace index still
@@ -1215,7 +1217,7 @@ let showCode(
     | Some(trace) ->
       // The function is looked up BEFORE the trace is replayed: a replay is the whole cost of this
       // command, and a typo should not pay it.
-      match LanguageTools.PackageManager.Function.find(branchId, entry) with
+      match found with
       | None ->
         printErr($"no function named {fnName} on this branch")
         { state with exitCode = 1 }

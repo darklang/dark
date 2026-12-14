@@ -6,8 +6,8 @@ let loc(
   owner: String,
   modules: List<String>,
   name: String)
-  : LanguageTools.ProgramTypes.PackageLocation =
-  LanguageTools.ProgramTypes.PackageLocation
+  : LanguageTools.ProgramTypes.ItemLocation =
+  LanguageTools.ProgramTypes.ItemLocation
     { owner = owner, modules = modules, name = name }
 
 
@@ -18,7 +18,7 @@ let ctx(currentModule: List<String>): LanguageTools.PackageManager.PickContext =
 
 let preferCtx(
   currentModule: List<String>,
-  preferredLocation: LanguageTools.ProgramTypes.PackageLocation)
+  preferredLocation: LanguageTools.ProgramTypes.ItemLocation)
   : LanguageTools.PackageManager.PickContext =
   LanguageTools.PackageManager.PickContext
     { currentModule = currentModule
@@ -27,8 +27,8 @@ let preferCtx(
 
 let pick(
   context: LanguageTools.PackageManager.PickContext,
-  locations: List<LanguageTools.ProgramTypes.PackageLocation>)
-  : Stdlib.Option.Option<LanguageTools.ProgramTypes.PackageLocation> =
+  locations: List<LanguageTools.ProgramTypes.ItemLocation>)
+  : Stdlib.Option.Option<LanguageTools.ProgramTypes.ItemLocation> =
   LanguageTools.PackageManager.pickLocation(context, locations)
 
 
@@ -275,3 +275,48 @@ test askedForNameBeatsScoring =
         preferCtx([], loc("Darklang", [ "Stdlib" ], "second")),
         [ loc("Darklang", [ "Stdlib" ], "first") ])
       |> Stdlib.Test.equal(Some(loc("Darklang", [ "Stdlib" ], "first"))) ])
+
+
+let resolve(
+  path: List<String>)
+  : List<LanguageTools.ProgramTypes.PackageLocation> =
+  LanguageTools.PackageManager.resolve(SCM.Branch.mainBranchId, path)
+
+
+let moduleAt(
+  owner: String,
+  modules: List<String>)
+  : LanguageTools.ProgramTypes.PackageLocation =
+  LanguageTools.ProgramTypes.PackageLocation.Module(
+    LanguageTools.ProgramTypes.ModulePath { owner = owner, modules = modules })
+
+
+test resolveBareOwner =
+  resolve([ "Darklang" ]) |> Stdlib.Test.equal([ moduleAt("Darklang", []) ])
+
+
+test resolveModule =
+  resolve([ "Darklang", "Stdlib", "List" ])
+  |> Stdlib.Test.equal([ moduleAt("Darklang", [ "Stdlib", "List" ]) ])
+
+
+test resolveItem =
+  resolve([ "Darklang", "Stdlib", "List", "map" ])
+  |> Stdlib.Test.equal(
+    [ LanguageTools.ProgramTypes.PackageLocation.Fn(
+        loc("Darklang", [ "Stdlib", "List" ], "map")) ])
+
+
+// an impl's methods live in a module of the same name
+test resolveModuleAndItem =
+  resolve([ "Darklang", "Stdlib", "Int64", "Add" ])
+  |> Stdlib.Test.equal(
+    [ moduleAt("Darklang", [ "Stdlib", "Int64", "Add" ])
+      LanguageTools.ProgramTypes.PackageLocation.TraitImpl(
+        loc("Darklang", [ "Stdlib", "Int64" ], "Add")) ])
+
+
+test resolveNothing =
+  Stdlib.Test.all(
+    [ resolve([ "Darklang", "NoSuchModule" ]) |> Stdlib.Test.equal([])
+      resolve([]) |> Stdlib.Test.equal([]) ])

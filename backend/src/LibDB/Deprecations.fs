@@ -38,15 +38,18 @@ let deserializeAnnotation (blob : byte array) : Option<PT.DeprecationKind * stri
   with _ ->
     None
 
-/// The deprecation standing on (<param itemHash>, <param itemKind>) at <param location>, as
-/// <param branch> sees it, or None when it is not deprecated there.
+/// The deprecation standing at <param location>, on the content <param held> there (None for a
+/// module), as <param branch> sees it, or None when it is not deprecated there.
 let standing
   (branch : PT.BranchId)
   (location : PT.PackageLocation)
-  (itemHash : Hash)
-  (itemKind : PT.ItemKind)
+  (held : Option<Hash>)
   : Option<PT.DeprecationKind * string> =
-  let (Hash itemHashStr) = itemHash
+  let m = PT.PackageLocation.modulePath location
+  let name =
+    match PT.PackageLocation.item location with
+    | Some(_, item) -> item.name
+    | None -> ""
 
   let rows =
     Sql.query
@@ -54,11 +57,11 @@ let standing
        WHERE item_hash = @item_hash AND item_kind = @item_kind AND live = 1
          AND owner = @owner AND modules = @modules AND name = @name"
     |> Sql.parameters
-      [ "item_hash", Sql.string itemHashStr
-        "item_kind", Sql.string (itemKind.toString ())
-        "owner", Sql.string location.owner
-        "modules", Sql.string (String.concat "." location.modules)
-        "name", Sql.string location.name ]
+      [ "item_hash", Sql.string (held |> Option.map string |> Option.defaultValue "")
+        "item_kind", Sql.string (PT.PackageLocation.kindString location)
+        "owner", Sql.string m.owner
+        "modules", Sql.string (String.concat "." m.modules)
+        "name", Sql.string name ]
     |> Sql.executeRows (fun read ->
       (read.string "branch_id",
        read.int64 "draft" <> 0L,
@@ -87,13 +90,13 @@ type AtName =
     kind : string
     blob : Option<byte array> }
 
-/// Every name <param branch> sees deprecated. Synchronous, for `Queries.getHarmfulFnHashesSync`,
-/// which cannot wait.
+/// Every item name <param branch> sees deprecated. Synchronous, for
+/// `Queries.getHarmfulFnHashesSync`, which cannot wait.
 let deprecatedNames (branch : PT.BranchId) : List<AtName> =
   Sql.query (
     Layers.view "@" Layers.deprecations
     + " SELECT owner, modules, name, item_hash, item_kind, annotation_blob
-        FROM visible WHERE state = 'deprecated'"
+        FROM visible WHERE state = 'deprecated' AND item_kind <> 'module'"
   )
   |> Sql.parameters (Layers.sqlParams branch true)
   |> Sql.executeRows (fun read ->

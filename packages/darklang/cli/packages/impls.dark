@@ -13,12 +13,12 @@ let describeSelf(branchId: Uuid, self: LanguageTools.RuntimeTypes.TypeReference)
 
 let traitHashAt(
   branchId: Uuid,
-  currentLocation: PackageLocation,
+  currentLocation: Location,
   traitPath: String)
   : Result<LanguageTools.ProgramTypes.Hash, String> =
   match Traversal.traverse(branchId, currentLocation, traitPath) with
   | Error(e) -> Error(e)
-  | Ok(Trait(loc)) ->
+  | Ok(At(Trait(loc))) ->
     match LanguageTools.PackageManager.Trait.find(branchId, loc) with
     | Some(h) -> Ok(h)
     | None -> Error($"Trait not found: {traitPath}")
@@ -73,7 +73,7 @@ let methodCalls(branchId: Uuid, i: LanguageTools.ProgramTypes.TraitImpl.TraitImp
 /// Where the trait of <param i> lives, when it resolved.
 let traitLocation(
   i: LanguageTools.ProgramTypes.TraitImpl.TraitImpl)
-  : Option<LanguageTools.ProgramTypes.PackageLocation> =
+  : Option<LanguageTools.ProgramTypes.ItemLocation> =
   match i.trait_.resolved with
   | Ok(r) -> r.location
   | Error(_) -> None
@@ -84,7 +84,7 @@ let traitLocation(
 /// (`Stdlib.Add.add`). Written as a person writes it: `Stdlib`, not `Darklang.Stdlib`.
 let methodCallName(
   branchId: Uuid,
-  loc: LanguageTools.ProgramTypes.PackageLocation,
+  loc: LanguageTools.ProgramTypes.ItemLocation,
   method: String)
   : String =
   let written =
@@ -93,7 +93,7 @@ let methodCallName(
     | _ -> Stdlib.List.prepend(loc.modules, loc.owner)
 
   let beside =
-    LanguageTools.ProgramTypes.PackageLocation
+    LanguageTools.ProgramTypes.ItemLocation
       { owner = loc.owner, modules = loc.modules, name = method }
 
   match LanguageTools.PackageManager.Function.find(branchId, beside) with
@@ -103,10 +103,7 @@ let methodCallName(
 
 /// The operator a standard-library trait method is written with: `modulo` is `a % b`. None for
 /// any other method, and for a trait outside `Darklang.Stdlib`, whose `add` is an ordinary call.
-let operatorSyntax(
-  loc: LanguageTools.ProgramTypes.PackageLocation,
-  method: String)
-  : Option<String> =
+let operatorSyntax(loc: LanguageTools.ProgramTypes.ItemLocation, method: String): Option<String> =
   if loc.owner == "Darklang" && loc.modules == [ "Stdlib" ] then
     match method with
     | "add" -> Some("a + b")
@@ -179,7 +176,7 @@ let callExamples(
 /// The name of the implementation, or its short hash when nothing binds it.
 let sourceNameOf(branchId: Uuid, source: LanguageTools.ProgramTypes.Hash): String =
   match LanguageTools.PackageManager.TraitImpl.locations(branchId, source) with
-  | [loc, ...] -> PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)
+  | [loc, ...] -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
   | [] -> LanguageTools.ProgramTypes.hashToShort(source)
 
 
@@ -272,7 +269,7 @@ let execute(state: AppState, args: List<String>): AppState =
       if json then
         let traitName =
           match LanguageTools.PackageManager.Trait.locations(state.currentBranchId, traitHash) with
-          | [loc, ...] -> PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)
+          | [loc, ...] -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
           | [] -> traitPath
 
         printJson(state.currentBranchId, traitName, candidates)

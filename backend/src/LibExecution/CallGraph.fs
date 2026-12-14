@@ -25,7 +25,7 @@ type CallTarget =
 /// this function's summary. Deferred code is included conservatively.
 type CallSite =
   { target : CallTarget
-    location : Option<PT.PackageLocation>
+    location : Option<PT.ItemLocation>
     arguments : List<Argument> }
 
 type Analysis =
@@ -105,7 +105,7 @@ module private Analysis =
 let private packageRef
   (fn : PT.FQFnName.Package)
   (bounds : List<PT.FQFnName.BoundImpl>)
-  (location : Option<PT.PackageLocation>)
+  (location : Option<PT.ItemLocation>)
   : Analysis =
   { Analysis.empty with
       calls =

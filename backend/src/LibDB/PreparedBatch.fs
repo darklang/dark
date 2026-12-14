@@ -189,8 +189,25 @@ let inline pOpt (cmd : SqliteCommand) (name : string) (value : string option) =
 /// (dot-joined) and $name. Per call site, only the location varies.
 let inline pLoc
   (cmd : SqliteCommand)
-  (location : LibExecution.ProgramTypes.PackageLocation)
+  (location : LibExecution.ProgramTypes.ItemLocation)
   =
   p cmd "$owner" location.owner
   p cmd "$modules" (String.concat "." location.modules)
   p cmd "$name" location.name
+
+
+/// `pLoc` for any location, and $item_kind for what it is. A module's row is keyed on its own
+/// path with an empty name, which no item has.
+let pAt
+  (cmd : SqliteCommand)
+  (location : LibExecution.ProgramTypes.PackageLocation)
+  =
+  let m = LibExecution.ProgramTypes.PackageLocation.modulePath location
+  let name =
+    match LibExecution.ProgramTypes.PackageLocation.item location with
+    | Some(_, item) -> item.name
+    | None -> ""
+  p cmd "$owner" m.owner
+  p cmd "$modules" (String.concat "." m.modules)
+  p cmd "$name" name
+  p cmd "$item_kind" (LibExecution.ProgramTypes.PackageLocation.kindString location)

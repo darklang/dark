@@ -3,26 +3,35 @@ module Darklang.Cli.Packages
 // CLEANUP should largely defer to a Darklang.Packages or Darklang.Matter namespace
 // (less of this in CLI world)
 
-type PackageLocation =
-  | Module(path: List<String>)
-  | Type(location: LanguageTools.ProgramTypes.PackageLocation)
-  | Value(location: LanguageTools.ProgramTypes.PackageLocation)
-  | Function(location: LanguageTools.ProgramTypes.PackageLocation)
-  | Trait(location: LanguageTools.ProgramTypes.PackageLocation)
-  | Impl(location: LanguageTools.ProgramTypes.PackageLocation)
-  | Test(location: LanguageTools.ProgramTypes.PackageLocation)
+/// Where the CLI stands: the root `/`, above every owner, or a place in the package tree.
+type Location =
+  | Root
+  | At(location: LanguageTools.ProgramTypes.PackageLocation)
 
 
-/// The module path a location sits in: the module itself, or the module an item lives in.
-let modulePathOf(location: PackageLocation): List<String> =
+/// The module at <param path>, owner first; the root for an empty path.
+let moduleAt(path: List<String>): Location =
+  match LanguageTools.ProgramTypes.ModulePath.ofNamePath(path) with
+  | Some(m) -> Location.At(LanguageTools.ProgramTypes.PackageLocation.Module(m))
+  | None -> Location.Root
+
+
+/// The <param kind> item at <param location>.
+let itemAt(
+  kind: LanguageTools.ProgramTypes.ItemKind,
+  location: LanguageTools.ProgramTypes.ItemLocation)
+  : Location =
+  Location.At(LanguageTools.ProgramTypes.PackageLocation.ofItem(kind, location))
+
+
+/// The module path a location sits in, owner first: the module itself, or the module an item
+/// lives in.
+let modulePathOf(location: Location): List<String> =
   match location with
-  | Module(path) -> path
-  | Type(t) -> Stdlib.List.prepend(t.modules, t.owner)
-  | Value(v) -> Stdlib.List.prepend(v.modules, v.owner)
-  | Function(f) -> Stdlib.List.prepend(f.modules, f.owner)
-  | Trait(t) -> Stdlib.List.prepend(t.modules, t.owner)
-  | Impl(i) -> Stdlib.List.prepend(i.modules, i.owner)
-  | Test(t) -> Stdlib.List.prepend(t.modules, t.owner)
+  | Root -> []
+  | At(l) ->
+    LanguageTools.ProgramTypes.PackageLocation.modulePath(l)
+    |> LanguageTools.ProgramTypes.ModulePath.toNamePath
 
 
 type EntityType =
@@ -36,27 +45,19 @@ type EntityType =
 
 
 type State =
-  { currentLocation: PackageLocation
-    locationHistory: List<PackageLocation> }
+  { currentLocation: Location
+    locationHistory: List<Location> }
 
 
 let initState(): State =
-  State { currentLocation = PackageLocation.Module([]), locationHistory = [] }
+  State { currentLocation = Location.Root, locationHistory = [] }
 
 
-let formatLocation(location: PackageLocation): String =
+let formatLocation(location: Location): String =
   match location with
-  | Module(path) ->
-    if Stdlib.List.isEmpty(path) then
-      "/ (root)"
-    else
-      $"/{Stdlib.String.join(path, ".")} (module)"
-  | Type(loc) -> $"/{PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)} (type)"
-  | Value(loc) -> $"/{PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)} (value)"
-  | Function(loc) -> $"/{PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)} (fn)"
-  | Trait(loc) -> $"/{PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)} (trait)"
-  | Impl(loc) -> $"/{PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)} (impl)"
-  | Test(loc) -> $"/{PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)} (test)"
+  | Root -> "/ (root)"
+  | At(l) ->
+    $"/{PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(l)} ({PrettyPrinter.ProgramTypes.PackageLocation.kind(l)})"
 
 
 /// The definition a person typed, from the arguments after the item's name.
@@ -195,7 +196,7 @@ let authoredDocs(
 /// declaration's where it has not.
 let currentDocs(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   kind: LanguageTools.ProgramTypes.ItemKind,
   hash: LanguageTools.ProgramTypes.Hash)
   : List<(LanguageTools.ProgramTypes.DocPart * String)> =
@@ -234,7 +235,10 @@ let currentDocs(
         [ (LanguageTools.ProgramTypes.DocPart.WholeItem, test.description) ])
       |> Stdlib.Option.withDefault([])
 
-  SCM.Docs.overlay(branchId, location, declared)
+  SCM.Docs.overlay(
+    branchId,
+    LanguageTools.ProgramTypes.PackageLocation.ofItem(kind, location),
+    declared)
 
 
 /// The text <param part> holds in <param docs>, or None when it names nothing there.
@@ -262,7 +266,7 @@ let docAt(
 /// tell an edit made on top of its own words from one made without ever seeing them.
 let updateDocsThatChanged(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   kind: LanguageTools.ProgramTypes.ItemKind,
   hash: LanguageTools.ProgramTypes.Hash,
   ops: List<LanguageTools.ProgramTypes.PackageOp>)
@@ -291,7 +295,12 @@ let updateDocsThatChanged(
               Some(LanguageTools.ProgramTypes.hashOfText(currentText))
 
           Some(
-            LanguageTools.ProgramTypes.PackageOp.UpdateDoc(location, part, text, previous, None)))
+            LanguageTools.ProgramTypes.PackageOp.UpdateDoc(
+              LanguageTools.ProgramTypes.PackageLocation.ofItem(kind, location),
+              part,
+              text,
+              previous,
+              None)))
 
   if Stdlib.List.isEmpty(updates) then
     []
@@ -333,7 +342,7 @@ type Committed =
     otherIssues: Int64
 
     /// Another name that already held the version this name now holds.
-    sameAs: Option<LanguageTools.ProgramTypes.PackageLocation>
+    sameAs: Option<LanguageTools.ProgramTypes.ItemLocation>
 
     report: LanguageTools.AtRestTypeChecker.Report
 
@@ -347,7 +356,7 @@ type Committed =
 /// repoint what depended on the version it replaces, and say what happened. Prints nothing.
 let commitAuthored(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   kind: LanguageTools.ProgramTypes.ItemKind,
   hash: LanguageTools.ProgramTypes.Hash,
   ops: List<LanguageTools.ProgramTypes.PackageOp>)
@@ -452,7 +461,7 @@ let commitAuthored(
             + AtRestCheck.withDisplayHint(
               branchId,
               issue,
-              PrettyPrinter.ProgramTypes.PackageLocation.packageLocation,
+              PrettyPrinter.ProgramTypes.ItemLocation.itemLocation,
               AtRestCheck.issueMessage(
                 branchId,
                 Stdlib.List.prepend(location.modules, location.owner),
@@ -526,11 +535,11 @@ let commitAuthored(
 let authorInline(
   state: AppState,
   locationStr: String,
-  toSource: LanguageTools.ProgramTypes.PackageLocation -> String,
+  toSource: LanguageTools.ProgramTypes.ItemLocation -> String,
   hint: List<String>,
   save:
     (
-      LanguageTools.ProgramTypes.PackageLocation,
+      LanguageTools.ProgramTypes.ItemLocation,
       LanguageTools.WrittenTypes.SourceFile.SourceFileDeclaration) ->
     Option<AppState>)
   : AppState =
@@ -566,7 +575,7 @@ let authorInline(
 /// Capture the current hash if this name is deprecated before the save.
 let deprecatedHashBeforeSave(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   kind: LanguageTools.ProgramTypes.ItemKind)
   : Option<LanguageTools.ProgramTypes.Hash> =
   match SCM.Propagation.hashOn(branchId, location, kind) with
@@ -579,11 +588,11 @@ let deprecatedHashBeforeSave(
 /// Whether the code stayed the same and what to tell the author about its deprecation.
 let deprecationSaveNote(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   kind: LanguageTools.ProgramTypes.ItemKind,
   previous: LanguageTools.ProgramTypes.Hash)
   : Option<(Bool * String)> =
-  let name = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location)
+  let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
   match SCM.Propagation.hashOn(branchId, location, kind) with
   | None -> None
   | Some(current) ->
@@ -603,7 +612,7 @@ let deprecationSaveNote(
 /// answers None to refuse, having said why; nothing is written, and the command fails.
 let saveAuthored(
   state: AppState,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   kind: LanguageTools.ProgramTypes.ItemKind,
   kindWord: String,
   firstLineShift: Int64,
@@ -650,7 +659,7 @@ let saveAuthored(
         let reverted = committed.reverted
         let followed = committed.followed
         let ownIssue = committed.ownIssue
-        let fullPath = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location)
+        let fullPath = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
 
         // A save is at most two lines. Line one: what happened, with a check when all is well and a
         // `!` when something no longer type-checks. Line two: who follows, or what broke.
@@ -675,7 +684,7 @@ let saveAuthored(
           let alsoNamed =
             match committed.sameAs with
             | Some(other) ->
-              $" (same code as {PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(other)}, stored once)"
+              $" (same code as {PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(other)}, stored once)"
             | None -> ""
 
           Stdlib.printLine($"{glyph} {action} {kindWord} {fullPath}{alsoNamed}")
@@ -726,6 +735,6 @@ let saveAuthored(
         Propagate.printFollowed(followed)
         if Stdlib.Option.isSome(ownIssue) then failed(state) else state
       | Error(msg) ->
-        let fullPath = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location)
+        let fullPath = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
         printErrWrapped("", $"could not save {kindWord} {fullPath}: {msg}")
         failed(state)

@@ -8,7 +8,7 @@ open LibExecution.ProgramTypes
 module PT = LibExecution.ProgramTypes
 module DE = LibDB.DependencyExtractor
 module AT = LibDB.AstTransformer
-module PackageLocation = LibDB.PackageLocation
+module ItemLocation = LibDB.ItemLocation
 open LibSerialization.Hashing
 
 
@@ -20,11 +20,11 @@ open LibSerialization.Hashing
 /// hash plus location. Location lets stale references be matched even after
 /// the referenced item's hash has changed.
 type Input =
-  { types : Map<string, PT.PackageType.PackageType * Hash * PT.PackageLocation>
-    fns : Map<string, PT.PackageFn.PackageFn * Hash * PT.PackageLocation>
-    values : Map<string, PT.PackageValue.PackageValue * Hash * PT.PackageLocation>
-    traits : Map<string, PT.Trait.Trait * Hash * PT.PackageLocation>
-    impls : Map<string, PT.TraitImpl.TraitImpl * Hash * PT.PackageLocation> }
+  { types : Map<string, PT.PackageType.PackageType * Hash * PT.ItemLocation>
+    fns : Map<string, PT.PackageFn.PackageFn * Hash * PT.ItemLocation>
+    values : Map<string, PT.PackageValue.PackageValue * Hash * PT.ItemLocation>
+    traits : Map<string, PT.Trait.Trait * Hash * PT.ItemLocation>
+    impls : Map<string, PT.TraitImpl.TraitImpl * Hash * PT.ItemLocation> }
 
 let emptyInput : Input =
   { types = Map.empty
@@ -50,8 +50,8 @@ type Stabilization =
 
 
 /// `(fqn, currentHash, location)` of every item in the input.
-let private items (input : Input) : List<string * Hash * PT.PackageLocation> =
-  let entries (m : Map<string, 'item * Hash * PT.PackageLocation>) =
+let private items (input : Input) : List<string * Hash * PT.ItemLocation> =
+  let entries (m : Map<string, 'item * Hash * PT.ItemLocation>) =
     m |> Map.toList |> List.map (fun (fqn, (_, h, loc)) -> (fqn, h, loc))
   entries input.types
   @ entries input.fns
@@ -124,7 +124,7 @@ let stabilize (seedMapping : AT.HashMapping) (input : Input) : Stabilization =
     |> Set.ofList
 
   // Prefer location edges; they keep stale refs connected after hash changes.
-  let locationToFqn : Map<PT.PackageLocation, string> =
+  let locationToFqn : Map<PT.ItemLocation, string> =
     items input |> List.fold (fun m (fqn, _, loc) -> Map.add loc fqn m) Map.empty
 
   // Fallback for deps without location.
@@ -165,7 +165,7 @@ let stabilize (seedMapping : AT.HashMapping) (input : Input) : Stabilization =
       getDeps
 
   // Extend the caller seed with every batched item's final hash.
-  let byLocation : Map<PT.PackageLocation, Hash> =
+  let byLocation : Map<PT.ItemLocation, Hash> =
     items input
     |> List.fold
       (fun m (fqn, _, loc) ->
@@ -248,7 +248,7 @@ let computeRealHashes (ops : List<PT.PackageOp>) : List<PT.PackageOp> =
         match PT.tryDeclarationBinding (declaration, binding) with
         | None -> acc
         | Some(loc, target) ->
-          let key = PackageLocation.toFQN loc
+          let key = ItemLocation.toFQN loc
           let hash = target.hash
           match declaration with
           | PT.PackageOp.AddType item ->
@@ -269,9 +269,8 @@ let computeRealHashes (ops : List<PT.PackageOp>) : List<PT.PackageOp> =
   // Walk ops again, replacing SetName hashes with computed hashes and
   // transforming Add* bodies via the substitution. Setting `hash` on the
   // Add* item means `applyAdd*` skips its own normal-mode recompute.
-  let hashFor (loc : PT.PackageLocation) (fallback : Hash) : Hash =
-    Map.tryFind (PackageLocation.toFQN loc) s.fqnHashes
-    |> Option.defaultValue fallback
+  let hashFor (loc : PT.ItemLocation) (fallback : Hash) : Hash =
+    Map.tryFind (ItemLocation.toFQN loc) s.fqnHashes |> Option.defaultValue fallback
 
   let rec processOps (remaining : List<PT.PackageOp>) (acc : List<PT.PackageOp>) =
     match remaining with

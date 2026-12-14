@@ -455,7 +455,7 @@ let private opRowOf (ctx : Ctx) (branch : PT.BranchId) (id : System.Guid) : OpRo
 let private kindInView
   (ctx : Ctx)
   (branch : PT.BranchId)
-  (location : PT.PackageLocation)
+  (location : PT.ItemLocation)
   : Option<string> =
   let cmd =
     command
@@ -479,7 +479,7 @@ let private layerParams (cmd : SqliteCommand) (layer : Layers.Layer) =
 let private liveInLayer
   (ctx : Ctx)
   (layer : Layers.Layer)
-  (location : PT.PackageLocation)
+  (location : PT.ItemLocation)
   : Option<string * Option<string>> =
   pairOption ctx "SELECT item_hash, origin_ts FROM locations
      WHERE owner = $owner AND modules = $modules AND name = $name
@@ -494,7 +494,7 @@ let private writeName
   (ctx : Ctx)
   (live : bool)
   (layer : Layers.Layer)
-  (location : PT.PackageLocation)
+  (location : PT.ItemLocation)
   (itemHash : string)
   (itemType : string)
   (ts : Option<string>)
@@ -535,7 +535,7 @@ let private applySetName
   (op : PT.PackageOp)
   (opId : System.Guid)
   (itemHash : Hash)
-  (location : PT.PackageLocation)
+  (location : PT.ItemLocation)
   (itemKind : PT.ItemKind)
   : unit =
   let (Hash itemHashStr) = itemHash
@@ -580,7 +580,7 @@ let private applyUnbind
   (layer : Layers.Layer)
   (row : OpRow)
   (opId : System.Guid)
-  (location : PT.PackageLocation)
+  (location : PT.ItemLocation)
   (previous : Option<Hash>)
   : unit =
   let current = liveInLayer ctx layer location
@@ -605,23 +605,21 @@ let private applyUnbind
 
 /// Record a deprecation-state change in <param layer>: the newest statement stands, by the op's own
 /// stamp, whatever order the ops arrived in. Keyed on the name and the content it held: another
-/// name holding the same content is not deprecated by it.
+/// name holding the same content is not deprecated by it. A module holds no content: ''.
 let private writeDeprecationState
   (ctx : Ctx)
   (layer : Layers.Layer)
   (row : OpRow)
   (opId : System.Guid)
   (location : PT.PackageLocation)
-  (target : PT.Reference)
+  (target : Option<Hash>)
   (state : string)
   (blob : Option<byte[]>)
   : unit =
-  let (Hash itemHashStr) = target.hash
-  let itemKindStr = target.kind.toString ()
+  let itemHashStr = target |> Option.map string |> Option.defaultValue ""
   let bindKey (cmd : SqliteCommand) =
-    pLoc cmd location
+    pAt cmd location
     p cmd "$item_hash" itemHashStr
-    p cmd "$item_kind" itemKindStr
 
   let standingTs =
     textOption ctx "SELECT origin_ts FROM deprecations
@@ -695,8 +693,10 @@ let private applyOp
     match op with
     | PT.PackageOp.SetName(loc, target, _) ->
       applySetName ctx layer row row.source op opId target.hash loc target.kind
-    | PT.PackageOp.Unbind(loc, previous) ->
+    | PT.PackageOp.Unbind(PT.ItemAt loc, previous) ->
       applyUnbind ctx layer row opId loc previous
+    // A module has no binding: it is there while something is in it.
+    | PT.PackageOp.Unbind _ -> ()
     // `restating` is part of the op's identity and nothing else: what it SAYS is the kind and
     // the message.
     | PT.PackageOp.Deprecate(location, target, kind, message, _) ->

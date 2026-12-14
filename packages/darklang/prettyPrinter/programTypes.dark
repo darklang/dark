@@ -74,7 +74,7 @@ type KnownBindings =
 /// How `KnownBindings.bound` keys a binding of <param kind> at <param location>.
 let bindingKey(
   kind: LanguageTools.ProgramTypes.ItemKind,
-  location: LanguageTools.ProgramTypes.PackageLocation)
+  location: LanguageTools.ProgramTypes.ItemLocation)
   : String =
   LanguageTools.ProgramTypes.ItemKind.toString(kind)
   + "|"
@@ -122,7 +122,7 @@ type Context =
     /// Only `FQ*.Package.atDefinition` can use it: that is the one lookup whose hash
     /// is the subject's own. A name inside the body resolves against its own
     /// candidates, where this location does not appear.
-    preferredLocation: Option<LanguageTools.ProgramTypes.PackageLocation>
+    preferredLocation: Option<LanguageTools.ProgramTypes.ItemLocation>
 
     /// Live values: what a call produced the last time this code ran, keyed by the call's
     /// expression id (as text), already rendered. A call with an entry prints with `// = <value>`
@@ -407,7 +407,7 @@ let isBound(
   branchId: Uuid,
   known: Option<KnownBindings>,
   kind: LanguageTools.ProgramTypes.ItemKind,
-  location: LanguageTools.ProgramTypes.PackageLocation)
+  location: LanguageTools.ProgramTypes.ItemLocation)
   : Bool =
   match known with
   | Some(k) when Stdlib.Dict.containsKey(k.names, location.name) ->
@@ -428,7 +428,7 @@ let referenceSegments(
   branchId: Uuid,
   known: Option<KnownBindings>,
   kind: LanguageTools.ProgramTypes.ItemKind,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   currentModule: List<String>,
   minSegments: Int64)
   : List<String> =
@@ -449,7 +449,7 @@ let referenceSegments(
 /// How `KnownBindings.segments` keys what `referenceSegments` answers.
 let segmentsKey(
   kind: LanguageTools.ProgramTypes.ItemKind,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   currentModule: List<String>,
   minSegments: Int64)
   : String =
@@ -465,7 +465,7 @@ let referenceSegmentsWorkedOut(
   branchId: Uuid,
   known: Option<KnownBindings>,
   kind: LanguageTools.ProgramTypes.ItemKind,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   currentModule: List<String>,
   minSegments: Int64)
   : List<String> =
@@ -503,12 +503,11 @@ let referenceSegmentsWorkedOut(
     | Value -> [ LanguageTools.ProgramTypes.ItemKind.Value, LanguageTools.ProgramTypes.ItemKind.Fn ]
     | k -> [ k ]
 
-  let atPath(path: List<String>, name: String): Option<LanguageTools.ProgramTypes.PackageLocation> =
+  let atPath(path: List<String>, name: String): Option<LanguageTools.ProgramTypes.ItemLocation> =
     match path with
     | [owner, ...modules] ->
       Some(
-        LanguageTools.ProgramTypes.PackageLocation
-          { owner = owner, modules = modules, name = name })
+        LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name })
     | [] -> None
 
   let shadowed(candidate: (Int64 * Bool)): Bool =
@@ -559,7 +558,7 @@ let referenceSegmentsWorkedOut(
 let resolvableName(
   ctx: Context,
   kind: LanguageTools.ProgramTypes.ItemKind,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   written: List<String>)
   : String =
   let writtenBare = Stdlib.List.length(written) == 1
@@ -641,7 +640,7 @@ module References =
   /// What a reference names, and how it was written.
   type Reference =
     { kind: LanguageTools.ProgramTypes.ItemKind
-      location: LanguageTools.ProgramTypes.PackageLocation
+      location: LanguageTools.ProgramTypes.ItemLocation
       written: List<String> }
 
 
@@ -913,7 +912,7 @@ let referenceName(
   ctx: Context,
   kind: LanguageTools.ProgramTypes.ItemKind,
   hash: LanguageTools.ProgramTypes.Hash,
-  recorded: Option<LanguageTools.ProgramTypes.PackageLocation>,
+  recorded: Option<LanguageTools.ProgramTypes.ItemLocation>,
   originalName: List<String>)
   : String =
   // The location the reference resolved through, when lowering kept it: two names can be bound to
@@ -3309,27 +3308,40 @@ let packageValueNamed(
   formatDocComment(p.description) + Stdlib.Pretty.render(ctx.width, doc)
 
 
-module PackageLocation =
+module ItemLocation =
   /// A location as seen from `currentModule`.
   ///
-  /// The plain `packageLocation` below stays fully qualified, and that is right where each line stands
+  /// The plain `itemLocation` below stays fully qualified, and that is right where each line stands
   /// alone and may be from any owner: `show` and `ops` list ops across the whole store, and a shortened
   /// name there would be ambiguous. Anywhere the reader has a place -- browsing a module, reading one
   /// item's references -- the full path is the noise it looks like.
-  let packageLocationIn(
+  let itemLocationIn(
     currentModule: List<String>,
-    loc: LanguageTools.ProgramTypes.PackageLocation)
+    loc: LanguageTools.ProgramTypes.ItemLocation)
     : String =
     shortenName(currentModule, loc.owner, loc.modules, loc.name)
 
 
-  let packageLocation(loc: LanguageTools.ProgramTypes.PackageLocation): String =
+  let itemLocation(loc: LanguageTools.ProgramTypes.ItemLocation): String =
     let modulesPart =
       match loc.modules with
       | [] -> ""
       | modules -> Stdlib.String.join(modules, ".") + "."
 
     $"{loc.owner}.{modulesPart}{loc.name}"
+
+
+module PackageLocation =
+  /// The full dotted path: `Darklang.Stdlib.List` for a module, `Darklang.Stdlib.List.map` for a fn.
+  let packageLocation(loc: LanguageTools.ProgramTypes.PackageLocation): String =
+    LanguageTools.ProgramTypes.PackageLocation.toNamePath(loc) |> Stdlib.String.join(".")
+
+
+  /// What it is: `module`, or the item's kind as `ItemKind.toString` spells it.
+  let kind(loc: LanguageTools.ProgramTypes.PackageLocation): String =
+    match LanguageTools.ProgramTypes.PackageLocation.item(loc) with
+    | Some((kind, _)) -> LanguageTools.ProgramTypes.ItemKind.toString(kind)
+    | None -> "module"
 
 
 let packageTest(ctx: Context, test: LanguageTools.ProgramTypes.PackageTest.PackageTest): String =
@@ -3674,6 +3686,13 @@ module BuiltinFn =
 
 
 module PackageOp =
+  /// The content a deprecation is said on, ` [abc123]`, or nothing for a module.
+  let heldShort(held: Option<LanguageTools.ProgramTypes.Hash>): String =
+    match held with
+    | Some(h) -> $" [{LanguageTools.ProgramTypes.hashToShort(h)}]"
+    | None -> ""
+
+
   let packageOp(branchId: Uuid, op: LanguageTools.ProgramTypes.PackageOp): String =
     let ctx = Context.forBranch(branchId)
     match op with
@@ -3741,7 +3760,7 @@ module PackageOp =
 
       $"AddTest {source}  [{LanguageTools.ProgramTypes.hashToShort(test.hash)}]"
     | SetName(loc, target, _) ->
-      let path = PackageLocation.packageLocation(loc)
+      let path = ItemLocation.itemLocation(loc)
       let kind =
         match target with
         | PackageType(_) -> "Type"
@@ -3771,18 +3790,16 @@ module PackageOp =
         | Deprecated -> "deprecated"
 
       let path = PackageLocation.packageLocation(loc)
-      let hash = LanguageTools.ProgramTypes.Reference.hash(target)
-      $"Deprecate {path} [{LanguageTools.ProgramTypes.hashToShort(hash)}] ({kindStr})"
+      $"Deprecate {path}{heldShort(target)} ({kindStr})"
     | Undeprecate(loc, target, _restating) ->
       let path = PackageLocation.packageLocation(loc)
-      let hash = LanguageTools.ProgramTypes.Reference.hash(target)
-      $"Undeprecate {path} [{LanguageTools.ProgramTypes.hashToShort(hash)}]"
+      $"Undeprecate {path}{heldShort(target)}"
     | Rename(oldLocation, newLocation, _target, _references, _stamp) ->
-      let oldName = PackageLocation.packageLocation(oldLocation)
-      let newName = PackageLocation.packageLocation(newLocation)
+      let oldName = ItemLocation.itemLocation(oldLocation)
+      let newName = ItemLocation.itemLocation(newLocation)
       $"Rename {oldName} -> {newName}"
     | SetReferenceNames(location, _target, _names, _restating) ->
-      let path = PackageLocation.packageLocation(location)
+      let path = ItemLocation.itemLocation(location)
       $"SetReferenceNames {path}"
     | UpdateDoc(location, part, text, _previous, _restating) ->
       let path = PackageLocation.packageLocation(location)
@@ -3806,7 +3823,7 @@ module PackageOp =
       let which = LanguageTools.ProgramTypes.DocPart.describe(part)
       $"UpdateDoc {path} {which}: {summary}"
     | Decision(id, location, reason, kind) ->
-      let name = PackageLocation.packageLocation(location)
+      let name = ItemLocation.itemLocation(location)
       let why = if reason == "" then "" else $" ({reason})"
       match kind with
       | Restore(_, target, _) ->

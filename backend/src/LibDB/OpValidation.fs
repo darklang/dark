@@ -24,7 +24,7 @@ let reservedOwnerViolation ops =
     |> List.collect PT.packageOpBindingEffects
     |> List.choose (function
       | PT.PackageOp.SetName(location, _, _)
-      | PT.PackageOp.Unbind(location, _)
+      | PT.PackageOp.Unbind(PT.ItemAt location, _)
       | PT.PackageOp.Decision(_, location, _, PT.DecisionKind.Override _) ->
         Some location.owner
       | _ -> None)

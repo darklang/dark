@@ -1,0 +1,109 @@
+/// A module is a name of its own: it holds a doc and a deprecation, apart from its items.
+module Darklang.SCM.Tests.ModuleNames
+
+let moduleAt(
+  owner: String,
+  modules: List<String>)
+  : LanguageTools.ProgramTypes.PackageLocation =
+  LanguageTools.ProgramTypes.PackageLocation.Module(
+    LanguageTools.ProgramTypes.ModulePath { owner = owner, modules = modules })
+
+
+let doc(
+  at: LanguageTools.ProgramTypes.PackageLocation,
+  text: String)
+  : LanguageTools.ProgramTypes.PackageOp =
+  LanguageTools.ProgramTypes.PackageOp.UpdateDoc(
+    at,
+    LanguageTools.ProgramTypes.DocPart.WholeItem,
+    text,
+    None,
+    None)
+
+
+test aModuleKeepsItsOwnDoc =
+  let at = moduleAt("Tests", [ "ModDoc" ])
+  let item =
+    LanguageTools.ProgramTypes.PackageLocation.Fn(
+      Authoring.loc("ModDoc", "foo"))
+
+  let written =
+    Stdlib.Result.andThen(
+      Authoring.author("ModDoc", "let foo(): Int64 = 1"),
+      fun _ ->
+        SCM.PackageOps.add(
+          Authoring.main(),
+          [ doc(at, "What ModDoc is for.") ]))
+
+  Stdlib.Test.all(
+    [ written
+      |> Stdlib.Result.map(fun _ -> ())
+      |> Stdlib.Test.equal(Ok())
+
+      SCM.Docs.at(Authoring.main(), at)
+      |> Stdlib.Test.equal(
+        [ (
+            LanguageTools.ProgramTypes.DocPart.WholeItem,
+            "What ModDoc is for.") ])
+
+      SCM.Docs.at(Authoring.main(), item) |> Stdlib.Test.equal([]) ])
+
+
+test anOwnerKeepsItsOwnDoc =
+  let at = moduleAt("Tests", [])
+  let _ =
+    SCM.PackageOps.add(Authoring.main(), [ doc(at, "Things the tests write.") ])
+
+  SCM.Docs.at(Authoring.main(), at)
+  |> Stdlib.Test.equal(
+    [ (
+        LanguageTools.ProgramTypes.DocPart.WholeItem,
+        "Things the tests write.") ])
+
+
+test aModuleIsDeprecatedAndBack =
+  let at = moduleAt("Tests", [ "ModGone" ])
+  let item = Authoring.loc("ModGone", "foo")
+  let _ = Authoring.author("ModGone", "let foo(): Int64 = 1")
+  let standing() =
+    LanguageTools.PackageManager.deprecationAt(Authoring.main(), at, None)
+
+  let _ =
+    SCM.PackageOps.add(
+      Authoring.main(),
+      [ LanguageTools.ProgramTypes.PackageOp.Deprecate(
+          at,
+          None,
+          LanguageTools.ProgramTypes.DeprecationKind.Deprecated,
+          "moved to Tests.ModNew",
+          None) ])
+
+  let deprecated = standing()
+  let itemStanding =
+    match Authoring.hashIn(LanguageTools.ProgramTypes.ItemKind.Fn, item) with
+    | Some(h) ->
+      LanguageTools.PackageManager.currentDeprecation(
+        Authoring.main(),
+        item,
+        h,
+        LanguageTools.ProgramTypes.ItemKind.Fn)
+    | None ->
+      Some(
+        (LanguageTools.ProgramTypes.DeprecationKind.Harmful, "foo is missing"))
+
+  let _ =
+    SCM.PackageOps.add(
+      Authoring.main(),
+      [ LanguageTools.ProgramTypes.PackageOp.Undeprecate(at, None, None) ])
+
+  Stdlib.Test.all(
+    [ deprecated
+      |> Stdlib.Test.equal(
+        Some(
+          (
+            LanguageTools.ProgramTypes.DeprecationKind.Deprecated,
+            "moved to Tests.ModNew")))
+
+      itemStanding |> Stdlib.Test.equal(None)
+
+      standing() |> Stdlib.Test.equal(None) ])

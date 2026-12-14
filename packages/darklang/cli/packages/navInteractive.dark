@@ -4,7 +4,7 @@ module Darklang.Cli.Packages.NavInteractive
 type NavItem =
   { name: String
     entityType: EntityType
-    location: PackageLocation }
+    location: Location }
 
 
 type Display =
@@ -26,7 +26,7 @@ type State =
 
     scrollOffset: Int64
 
-    currentLocation: PackageLocation
+    currentLocation: Location
 
     mode: Mode
 
@@ -126,10 +126,10 @@ let leafNavItems(
   results: LanguageTools.ProgramTypes.Search.SearchResults,
   names: Names)
   : List<NavItem> =
-  let nameOf(location: LanguageTools.ProgramTypes.PackageLocation): String =
+  let nameOf(location: LanguageTools.ProgramTypes.ItemLocation): String =
     match names with
     | Short -> location.name
-    | Full -> PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location)
+    | Full -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
 
   let types =
     results.types
@@ -137,7 +137,7 @@ let leafNavItems(
       NavItem
         { name = nameOf(t.location)
           entityType = EntityType.Type
-          location = PackageLocation.Type(t.location) })
+          location = itemAt(LanguageTools.ProgramTypes.ItemKind.Type, t.location) })
 
   let functions =
     results.fns
@@ -145,7 +145,7 @@ let leafNavItems(
       NavItem
         { name = nameOf(fn.location)
           entityType = EntityType.Function
-          location = PackageLocation.Function(fn.location) })
+          location = itemAt(LanguageTools.ProgramTypes.ItemKind.Fn, fn.location) })
 
   let values =
     results.values
@@ -153,7 +153,7 @@ let leafNavItems(
       NavItem
         { name = nameOf(v.location)
           entityType = EntityType.Value
-          location = PackageLocation.Value(v.location) })
+          location = itemAt(LanguageTools.ProgramTypes.ItemKind.Value, v.location) })
 
   let traits =
     results.traits
@@ -161,7 +161,7 @@ let leafNavItems(
       NavItem
         { name = nameOf(t.location)
           entityType = EntityType.Trait
-          location = PackageLocation.Trait(t.location) })
+          location = itemAt(LanguageTools.ProgramTypes.ItemKind.Trait, t.location) })
 
   let impls =
     results.impls
@@ -169,7 +169,7 @@ let leafNavItems(
       NavItem
         { name = nameOf(i.location)
           entityType = EntityType.Impl
-          location = PackageLocation.Impl(i.location) })
+          location = itemAt(LanguageTools.ProgramTypes.ItemKind.TraitImpl, i.location) })
 
   let tests =
     results.tests
@@ -177,7 +177,7 @@ let leafNavItems(
       NavItem
         { name = nameOf(test.location)
           entityType = EntityType.Test
-          location = PackageLocation.Test(test.location) })
+          location = itemAt(LanguageTools.ProgramTypes.ItemKind.Test, test.location) })
 
   Stdlib.List.flatten([ types, functions, values, traits, impls, tests ])
 
@@ -193,13 +193,13 @@ let buildNavItemsFromResults(
       NavItem
         { name = name
           entityType = EntityType.Module
-          location = PackageLocation.Module(Stdlib.List.append(modulePath, name)) })
+          location = moduleAt(Stdlib.List.append(modulePath, name)) })
 
   Stdlib.List.flatten([ submodules, leafNavItems(results, Names.Short) ])
 
 
 // Create interactive navigation state for a location
-let buildState(branchId: Uuid, location: PackageLocation): State =
+let buildState(branchId: Uuid, location: Location): State =
   let modulePath = modulePathOf(location)
 
   // Get all entities in this location
@@ -220,11 +220,12 @@ let buildState(branchId: Uuid, location: PackageLocation): State =
 
 
 // Load truncated focus rows without printing them.
-let loadFocusRows(branchId: Uuid, location: PackageLocation): List<String> =
+let loadFocusRows(branchId: Uuid, location: Location): List<String> =
   let maxItemsPerCategory = 3
   let maxTotalLines = 12
   match location with
-  | Module(path) ->
+  | Root | At(Module(_)) ->
+    let path = modulePathOf(location)
     let results = Query.withoutInternal(Query.allDirectDescendants(branchId, path))
     let locationStr = formatLocation(location)
     let currentPathLength = Stdlib.List.length(path)
@@ -584,11 +585,10 @@ let exitToMainPrompt(state: AppState, session: Session): AppState =
 
 
 /// The name `view` takes for <param location>.
-let viewName(location: PackageLocation): String =
+let viewName(location: Location): String =
   match location with
-  | Module(path) -> Stdlib.String.join(path, ".")
-  | Type(loc) | Value(loc) | Function(loc) | Trait(loc) | Impl(loc) | Test(loc) ->
-    PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)
+  | Root -> ""
+  | At(l) -> PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(l)
 
 
 let selectAndExit(state: AppState, session: Session): AppState =
@@ -671,7 +671,7 @@ let performSearch(navState: State): State =
         NavItem
           { name = Stdlib.String.join(modulePath, ".")
             entityType = EntityType.Module
-            location = PackageLocation.Module(modulePath) })
+            location = moduleAt(modulePath) })
 
     // No tests, as `dark search` leaves them out by default; this mode has no
     // flag to ask for them, and browsing a module still lists its tests.

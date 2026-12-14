@@ -506,10 +506,7 @@ let bestItemKey(ranker: Ranker, items: List<LanguageTools.ProgramTypes.LocatedIt
 
 
 // Whether nothing found is named by the query, so every hit matched on its doc comment.
-let onlyDocMatches(
-  ranker: Ranker,
-  locations: List<LanguageTools.ProgramTypes.PackageLocation>)
-  : Bool =
+let onlyDocMatches(ranker: Ranker, locations: List<LanguageTools.ProgramTypes.ItemLocation>): Bool =
   locations
   |> Stdlib.List.all(fun l ->
     rankInModule(ranker, l.modules, Stdlib.String.toLowercase(l.name)) == 4)
@@ -769,8 +766,7 @@ let signatureOf(branchId: Uuid, name: String): Option<(String * String)> =
     | [fnName, ...reversed] ->
       let modules = Stdlib.List.reverse(reversed)
       let location =
-        LanguageTools.ProgramTypes.PackageLocation
-          { owner = owner, modules = modules, name = fnName }
+        LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = fnName }
 
       LanguageTools.PackageManager.Function.find(branchId, location)
       |> Stdlib.Option.andThen(fun h -> LanguageTools.PackageManager.Function.get(h))
@@ -1393,11 +1389,7 @@ let hiddenHelpersHint(count: Int64): Unit =
 /// `Darklang.Stdlib.List`, and `search Stdlib.List.ma --shallow` (from `Darklang`) what
 /// in `Darklang.Stdlib.List` matches `ma`. The module is resolved from <param location>,
 /// the way `nav` resolves it. Any other query searches <param location> itself.
-let shallowScope(
-  branchId: Uuid,
-  location: PackageLocation,
-  query: String)
-  : (List<String> * String) =
+let shallowScope(branchId: Uuid, location: Location, query: String): (List<String> * String) =
   let here = Traversal.getCurrentModulePath(location)
   let parts = Stdlib.String.split(query, ".")
   // Names only: `..` and `/` mean something to `nav`, and a space makes it words.
@@ -1409,21 +1401,21 @@ let shallowScope(
         || Stdlib.String.contains(p, " ")
         || Stdlib.String.contains(p, "/")))
 
-  let moduleAt = fun path ->
+  let moduleNamed = fun path ->
     match Traversal.applyPathFrom(
             branchId,
             location,
             Traversal.parsePath(Stdlib.String.join(path, "."))) with
-    | Ok(Module(m)) -> Some(m)
+    | Ok(At(Module(m))) -> Some(LanguageTools.ProgramTypes.ModulePath.toNamePath(m))
     | _ -> None
 
   if Stdlib.Bool.not(isPath) then
     (here, query)
   else
-    match moduleAt(parts) with
+    match moduleNamed(parts) with
     | Some(m) -> (m, "")
     | None ->
-      match moduleAt(Stdlib.List.dropLast(parts)) with
+      match moduleNamed(Stdlib.List.dropLast(parts)) with
       | Some(m) -> (m, Stdlib.Option.withDefault(Stdlib.List.last(parts), query))
       | None -> (here, query)
 

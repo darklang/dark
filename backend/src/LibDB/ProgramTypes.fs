@@ -10,7 +10,7 @@ open LibDB.Sqlite
 
 module PT = LibExecution.ProgramTypes
 module BS = LibSerialization.Binary.Serialization
-module PackageLocation = LibDB.PackageLocation
+module ItemLocation = LibDB.ItemLocation
 
 
 // Name resolution, as a branch sees it: every read is over `Layers.visible`, the first layer of the
@@ -20,19 +20,19 @@ module PackageLocation = LibDB.PackageLocation
 let private overVisible (select : string) : string =
   Layers.view "@" Layers.locations + " " + select
 
-let private readLocation (read : RowReader) : PT.PackageLocation =
+let private readLocation (read : RowReader) : PT.ItemLocation =
   let modulesStr = read.string "modules"
   { owner = read.string "owner"
-    modules = PackageLocation.modulesOfColumn modulesStr
+    modules = ItemLocation.modulesOfColumn modulesStr
     name = read.string "name" }
 
-let private findItem
+/// What <param location> holds as <param branch> sees it: (hash, item type). A name holds one
+/// binding, whatever its kind.
+let private bindingAt
   (branch : PT.BranchId)
-  (itemType : string)
-  (location : PT.PackageLocation)
-  : Option<Hash> =
-  // The name's binding, whatever kind it holds: a branch that rebound a fn's name to a value
-  // has no fn there, whatever main says. The few live rows at the name, ranked by the view.
+  (location : PT.ItemLocation)
+  : Option<string * string> =
+  // The few live rows at the name, ranked by the view.
   let rows =
     Sql.query
       "SELECT branch_id, draft, item_hash, item_type FROM locations
@@ -46,15 +46,65 @@ let private findItem
        read.int64 "draft" <> 0L,
        (read.string "item_hash", read.string "item_type")))
   match Layers.pick (Layers.chainOf branch) rows with
-  | Some(h, t) when h <> "" && t = itemType -> Some(Hash h)
+  | Some(h, t) when h <> "" -> Some(h, t)
   | _ -> None
+
+let private findItem
+  (branch : PT.BranchId)
+  (itemType : string)
+  (location : PT.ItemLocation)
+  : Option<Hash> =
+  // A branch that rebound a fn's name to a value has no fn there, whatever main says.
+  match bindingAt branch location with
+  | Some(h, t) when t = itemType -> Some(Hash h)
+  | _ -> None
+
+/// Whether <param m> holds anything <param branch> sees, bound: an item in it or in a module
+/// below it.
+let moduleExists (branch : PT.BranchId) (m : PT.ModulePath) : bool =
+  let modules = String.concat "." m.modules
+  let (inModule, modulesParams) =
+    if modules = "" then
+      ("", [])
+    else
+      // `X.` up to `X/` is every path starting `X.`, since `/` follows `.`.
+      (" AND (t.modules = @modules OR (t.modules >= @lo AND t.modules < @hi))",
+       [ "modules", Sql.string modules
+         "lo", Sql.string (modules + ".")
+         "hi", Sql.string (modules + "/") ])
+  let found =
+    Layers.existsVisible
+      Layers.locations
+      ("t.owner = @owner AND t.item_hash <> ''" + inModule)
+  Sql.query (overVisible $"SELECT 1 WHERE {found}")
+  |> Sql.parameters (
+    [ "owner", Sql.string m.owner ] @ modulesParams @ Layers.sqlParams branch true
+  )
+  |> Sql.executeExists
+
+/// Everything <param path> names on <param branch>: the module it is, and the item bound there.
+/// A path can be both, like `Stdlib.Int64.Add`, a module and an impl.
+let resolve (branch : PT.BranchId) (path : PT.NamePath) : List<PT.PackageLocation> =
+  let modules =
+    match PT.ModulePath.ofNamePath path with
+    | Some m when moduleExists branch m -> [ PT.PackageLocation.Module m ]
+    | _ -> []
+  let items =
+    match PT.ItemLocation.ofNamePath path with
+    | Some location ->
+      match bindingAt branch location with
+      | Some(_, t) ->
+        [ PT.PackageLocation.ofItem (PT.ItemKind.fromString t) location ]
+      | None -> []
+    | None -> []
+  modules @ items
 
 /// Every binding <param branch> sees whose name is one of <param names>, with the kind it holds:
 /// `findItem` for many names in one query, for a caller that would otherwise ask name by name.
 let bindingsNamed
   (branch : PT.BranchId)
   (names : List<string>)
-  : List<PT.PackageLocation * PT.ItemKind> =
+  : List<PT.ItemLocation * PT.ItemKind> =
   let chain = Layers.chainOf branch
   let chunks =
     names
@@ -83,9 +133,9 @@ let bindingsNamed
   |> List.choose (fun ((owner, modules, name), rows) ->
     match Layers.pick chain (List.map snd rows) with
     | Some(h, t) when h <> "" ->
-      let location : PT.PackageLocation =
+      let location : PT.ItemLocation =
         { owner = owner
-          modules = PackageLocation.modulesOfColumn modules
+          modules = ItemLocation.modulesOfColumn modules
           name = name }
       Some(location, PT.ItemKind.fromString t)
     | _ -> None)
@@ -112,7 +162,7 @@ let private getItemLocations
   (branch : PT.BranchId)
   (itemType : string)
   (hash : Hash)
-  : List<PT.PackageLocation> =
+  : List<PT.ItemLocation> =
   let (Hash hashStr) = hash
   // Every live row at every name some live row binds to this hash, so the view can be judged per
   // name: a branch that rebound or removed the name hides main's row there.
@@ -158,7 +208,7 @@ let private getItemLocationsEverNamed
   (branch : PT.BranchId)
   (itemType : string)
   (hash : Hash)
-  : List<PT.PackageLocation> =
+  : List<PT.ItemLocation> =
   let (Hash hashStr) = hash
   let rows =
     Sql.query (
@@ -303,7 +353,7 @@ let private submoduleFilter
       | [] -> ("""(1 = 1)""", [])
     else
       ($"(l.modules = @currentModule || '.' || @searchText)
-         OR ({PackageLocation.modulePathSql} = @currentModule || '.' || @searchText)",
+         OR ({ItemLocation.modulePathSql} = @currentModule || '.' || @searchText)",
        [ "currentModule", Sql.string currentModule
          "searchText", Sql.string query.text ])
   else if System.String.IsNullOrEmpty currentModule then
@@ -314,27 +364,27 @@ let private submoduleFilter
     | PT.Search.SearchDepth.AllDescendants ->
       ($"((owner LIKE '%%' || @searchText || '%%')
             OR (modules LIKE '%%' || @searchText || '%%')
-            OR ({PackageLocation.modulePathSql} LIKE '%%' || @searchText || '%%'))",
+            OR ({ItemLocation.modulePathSql} LIKE '%%' || @searchText || '%%'))",
        [ "searchText", Sql.string query.text ])
   else
     let directChildPattern = currentModule + ".%"
     match query.searchDepth with
     | PT.Search.SearchDepth.OnlyDirectDescendants ->
       ($"((modules LIKE @directChildPattern AND modules LIKE '%%' || @searchText || '%%')
-            OR ({PackageLocation.modulePathSql} LIKE @directChildPattern AND {PackageLocation.modulePathSql} LIKE '%%' || @searchText || '%%'))",
+            OR ({ItemLocation.modulePathSql} LIKE @directChildPattern AND {ItemLocation.modulePathSql} LIKE '%%' || @searchText || '%%'))",
        [ "currentModule", Sql.string currentModule
          "directChildPattern", Sql.string directChildPattern
          "searchText", Sql.string query.text ])
     | PT.Search.SearchDepth.AllDescendants ->
       ($"((modules LIKE @directChildPattern AND modules LIKE '%%' || @searchText || '%%')
-            OR ({PackageLocation.modulePathSql} LIKE @directChildPattern AND {PackageLocation.modulePathSql} LIKE '%%' || @searchText || '%%'))",
+            OR ({ItemLocation.modulePathSql} LIKE @directChildPattern AND {ItemLocation.modulePathSql} LIKE '%%' || @searchText || '%%'))",
        [ "currentModule", Sql.string currentModule
          "directChildPattern", Sql.string directChildPattern
          "searchText", Sql.string query.text ])
 
 /// A module path as a search names it: the owner, then the modules, unless they already start with it.
 let private modulePathOf (owner : string) (modules : string) : List<string> =
-  let moduleParts = PackageLocation.modulesOfColumn modules
+  let moduleParts = ItemLocation.modulesOfColumn modules
   if List.tryHead moduleParts = Some owner then
     moduleParts
   else
@@ -522,7 +572,7 @@ let private rankedRows
   (conditions : List<string>)
   (whereParams : List<string * Microsoft.Data.Sqlite.SqliteParameter>)
   (withDefinition : bool)
-  : List<int64 * Hash * PT.PackageLocation * Option<byte[]>> =
+  : List<int64 * Hash * PT.ItemLocation * Option<byte[]>> =
   let chain = Layers.chainOf branch
   let requested =
     searchKinds
@@ -587,7 +637,7 @@ let private listingRows
   (branch : PT.BranchId)
   (query : PT.Search.SearchQuery)
   (withDefinition : bool)
-  : List<int64 * Hash * PT.PackageLocation * Option<byte[]>> =
+  : List<int64 * Hash * PT.ItemLocation * Option<byte[]>> =
   rankedRows
     branch
     query
@@ -652,7 +702,7 @@ let private viewRows
   (branch : PT.BranchId)
   (query : PT.Search.SearchQuery)
   (withDefinition : bool)
-  : List<int64 * Hash * PT.PackageLocation * Option<byte[]>> =
+  : List<int64 * Hash * PT.ItemLocation * Option<byte[]>> =
   let currentModule = String.concat "." query.currentModule
 
   // A dotted query (e.g. "List.map") spans module path + name, so the
@@ -679,25 +729,25 @@ let private viewRows
       |> List.mapi (fun i _ ->
         // Match each token against the qualified location and docs. Restricting
         // this to the item name would prevent module-path tokens from matching.
-        let qualifiedName = PackageLocation.qualifiedNameSql
+        let qualifiedName = ItemLocation.qualifiedNameSql
         let described = describedAs contentTable ("@tok" + string i)
 
         $"({qualifiedName} LIKE '%%' || @tok{i} || '%%' " + $"OR {described})")
       |> String.concat " AND "
     elif query.exactMatch then
       if isQualified then
-        $"({PackageLocation.qualifiedNameSql} = @searchText
-          OR {PackageLocation.qualifiedNameSql} LIKE '%%.' || @searchText)"
+        $"({ItemLocation.qualifiedNameSql} = @searchText
+          OR {ItemLocation.qualifiedNameSql} LIKE '%%.' || @searchText)"
       else
         "l.name = @searchText"
     else if isQualified then
-      $"{PackageLocation.qualifiedNameSql} LIKE '%%' || @searchText || '%%'"
+      $"{ItemLocation.qualifiedNameSql} LIKE '%%' || @searchText || '%%'"
     else if String.length query.text > 2 then
       let described = describedAs contentTable "@searchText"
-      $"({PackageLocation.qualifiedNameSql} LIKE '%%' || @searchText || '%%'
+      $"({ItemLocation.qualifiedNameSql} LIKE '%%' || @searchText || '%%'
         OR {described})"
     else
-      $"{PackageLocation.qualifiedNameSql} LIKE '%%' || @searchText || '%%'"
+      $"{ItemLocation.qualifiedNameSql} LIKE '%%' || @searchText || '%%'"
 
   // A plural matches its singular too: `split lines` finds `splitOnNewline`. The token is
   // matched as a substring, so the stem still matches the plural.
@@ -799,7 +849,7 @@ let private searchRows
   (branch : PT.BranchId)
   (query : PT.Search.SearchQuery)
   (withDefinition : bool)
-  : List<int64 * Hash * PT.PackageLocation * Option<byte[]>> =
+  : List<int64 * Hash * PT.ItemLocation * Option<byte[]>> =
   if
     query.text = ""
     && not query.exactMatch
@@ -812,9 +862,9 @@ let private searchRows
 
 /// The rows of one kind, named by its item type, in the order they came.
 let private rowsOf
-  (rows : List<int64 * Hash * PT.PackageLocation * Option<byte[]>>)
+  (rows : List<int64 * Hash * PT.ItemLocation * Option<byte[]>>)
   (itemType : string)
-  : List<Hash * PT.PackageLocation * Option<byte[]>> =
+  : List<Hash * PT.ItemLocation * Option<byte[]>> =
   let index = searchKinds |> List.findIndex (fun (t, _, _) -> t = itemType) |> int64
   rows
   |> List.choose (fun (i, hash, location, definition) ->

@@ -8,29 +8,28 @@ module Darklang.Cli.Packages.Grep
 let itemsUnder(
   branchId: Uuid,
   scope: List<String>)
-  : List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Reference)> =
+  : List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)> =
   SCM.PackageOps.liveReferenceSources(branchId)
   |> Stdlib.List.filter(fun((loc, _)) ->
     let path = Stdlib.List.prepend(loc.modules, loc.owner)
     Stdlib.List.take(path, Stdlib.List.length(scope)) == scope)
-  |> Stdlib.List.sortBy(fun((loc, _)) ->
-    PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc))
+  |> Stdlib.List.sortBy(fun((loc, _)) -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))
 
 
 /// The source of the item <param reference> names at <param loc>, as `dark view --raw` prints it.
 let sourceOf(
   branchId: Uuid,
-  loc: LanguageTools.ProgramTypes.PackageLocation,
+  loc: LanguageTools.ProgramTypes.ItemLocation,
   reference: LanguageTools.ProgramTypes.Reference)
   : Result<String, String> =
   let at =
     match reference with
-    | PackageFn(_) -> PackageLocation.Function(loc)
-    | PackageType(_) -> PackageLocation.Type(loc)
-    | PackageValue(_) -> PackageLocation.Value(loc)
-    | PackageTrait(_) -> PackageLocation.Trait(loc)
-    | PackageTraitImpl(_) -> PackageLocation.Impl(loc)
-    | PackageTest(_) -> PackageLocation.Test(loc)
+    | PackageFn(_) -> itemAt(LanguageTools.ProgramTypes.ItemKind.Fn, loc)
+    | PackageType(_) -> itemAt(LanguageTools.ProgramTypes.ItemKind.Type, loc)
+    | PackageValue(_) -> itemAt(LanguageTools.ProgramTypes.ItemKind.Value, loc)
+    | PackageTrait(_) -> itemAt(LanguageTools.ProgramTypes.ItemKind.Trait, loc)
+    | PackageTraitImpl(_) -> itemAt(LanguageTools.ProgramTypes.ItemKind.TraitImpl, loc)
+    | PackageTest(_) -> itemAt(LanguageTools.ProgramTypes.ItemKind.Test, loc)
 
   View.rawSource(branchId, at)
 
@@ -112,14 +111,14 @@ let patternHint(text: String): Unit =
 let searchItems(
   state: AppState,
   text: String,
-  items: List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Reference)>)
+  items: List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)>)
   : Bool =
   let branchId = state.currentBranchId
   let results =
     items
     |> Stdlib.List.map(fun((loc, reference)) ->
       (
-        PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc),
+        PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc),
         sourceOf(branchId, loc, reference)))
 
   let lines =

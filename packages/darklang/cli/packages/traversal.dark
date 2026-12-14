@@ -43,165 +43,67 @@ let parsePath(pathStr: String): List<PathSegment> =
       segments
 
 
-let getCurrentModulePath(location: PackageLocation): List<String> =
+let getCurrentModulePath(location: Location): List<String> =
   match location with
-  | Module(path) -> path
-  | Type(t) -> Stdlib.List.prepend(t.modules, t.owner)
-  | Value(v) -> Stdlib.List.prepend(v.modules, v.owner)
-  | Function(f) -> Stdlib.List.prepend(f.modules, f.owner)
-  | Trait(t) -> Stdlib.List.prepend(t.modules, t.owner)
   // An implementation's methods are ordinary fns in a module named for the implementation, so
   // the module you are "in" when you are at one INCLUDES its name. Without this, descending a
   // path past an implementation silently dropped that segment and `view Stdlib.Int64.Add.add`
   // reported "Not found: (+)", a name nobody typed.
-  | Impl(i) -> Stdlib.List.append(Stdlib.List.prepend(i.modules, i.owner), i.name)
-  | Test(test) -> Stdlib.List.prepend(test.modules, test.owner)
+  | At(TraitImpl(i)) -> LanguageTools.ProgramTypes.ItemLocation.toNamePath(i)
+  | _ -> modulePathOf(location)
 
 
 let applySegment(
   branchId: Uuid,
-  location: PackageLocation,
+  location: Location,
   segment: PathSegment)
-  : Result<PackageLocation, String> =
+  : Result<Location, String> =
   match segment with
-  | Root -> Ok(PackageLocation.Module([]))
+  | Root -> Ok(Location.Root)
   | Here -> Ok(location)
   | Up ->
     match location with
-    | Module([]) -> Error("Already at root - cannot go to parent")
-    | Module(modules) ->
-      let newModules = Stdlib.List.dropLast(modules)
-      Ok(PackageLocation.Module(newModules))
+    | Root -> Error("Already at root - cannot go to parent")
+    | At(Module(m)) ->
+      Ok(moduleAt(Stdlib.List.dropLast(LanguageTools.ProgramTypes.ModulePath.toNamePath(m))))
     // An item's parent is the module it lives in.
-    | item -> Ok(PackageLocation.Module(modulePathOf(item)))
-  | Into(name) ->
-    let currentPath = getCurrentModulePath(location)
-    resolveEntity(branchId, currentPath, name)
+    | item -> Ok(moduleAt(modulePathOf(item)))
+  | Into(name) -> resolveEntity(branchId, getCurrentModulePath(location), name)
 
 
-// Resolve a name to an actual entity (module, type, fn, or value)
-let resolveEntity(
-  branchId: Uuid,
-  basePath: List<String>,
-  name: String)
-  : Result<PackageLocation, String> =
-  let (resolved, _implsInside) = resolveEntityKnowing(branchId, basePath, name, None)
-  resolved
-
-
-/// `resolveEntity`, given the names of the implementations stored directly in `basePath` when the
-/// caller already has them, and returning the same for `basePath.name`, which it lists anyway to
-/// find out whether that is a module. `applyPath` hands one segment's answer to the next, so a path
-/// costs one names-only listing per segment and no search of its own for implementations.
-let resolveEntityKnowing(
-  branchId: Uuid,
-  basePath: List<String>,
-  name: String,
-  implsInBase: Option<List<String>>)
-  : (Result<PackageLocation, String> * List<String>) =
-  // First see if it's a module. Names and hashes only: whether anything is under `basePath.name`
-  // is the whole question, and materializing every definition there as a Dark value to ask it was
-  // most of what `ls` and `view` spent.
-  let modulePath = Stdlib.List.append(basePath, name)
-  let (subs, types, values, fns, traits, impls, tests) =
-    Query.allDirectDescendantNamesAndHashes(branchId, modulePath)
-
-  let isAModule =
-    Stdlib.Bool.not(
-      Stdlib.List.isEmpty(subs)
-      && Stdlib.List.isEmpty(types)
-      && Stdlib.List.isEmpty(values)
-      && Stdlib.List.isEmpty(fns)
-      && Stdlib.List.isEmpty(traits)
-      && Stdlib.List.isEmpty(impls)
-      && Stdlib.List.isEmpty(tests))
-
-  let implsInside = impls |> Stdlib.List.map(fun((implName, _hash)) -> implName)
+/// What <param name> under <param basePath> names, one place: what `cd` and `view` go to.
+let resolveEntity(branchId: Uuid, basePath: List<String>, name: String): Result<Location, String> =
+  let path = Stdlib.List.append(basePath, name)
+  let found = LanguageTools.PackageManager.resolve(branchId, path)
 
   // An implementation wins over the module of the same name, because that module IS the
   // implementation: its methods are ordinary fns beneath the impl's member path. Letting the
   // module win would make `view Acme.Point.Show` print the implementation and then list its
-  // own method fns underneath, the same thing twice.
-  //
-  // When the previous segment listed `basePath`, its implementation names say whether there is
-  // one here, and the search below only runs to fetch its location.
-  let worthSearching =
-    match implsInBase with
-    | Some(names) -> Stdlib.List.contains(names, name)
-    | None -> true
-
+  // own method fns underneath, the same thing twice. Otherwise the module comes first.
   let implHere =
-    if worthSearching then
-      match (Query.searchExactImpl(branchId, basePath, name)).impls with
-      | [item, ...] -> Some(item.location)
-      | [] -> None
-    else
-      None
+    found
+    |> Stdlib.List.findFirst(fun l ->
+      match l with
+      | TraitImpl(_) -> true
+      | _ -> false)
 
-  let resolved =
-    match implHere with
-    | Some(loc) -> Ok(PackageLocation.Impl(loc))
-    | None ->
-      if isAModule then
-        Ok(PackageLocation.Module(modulePath))
-      // Not a module -- check if it's a type/value/fn
-      else
-        let entityResults = Query.searchExactMatch(branchId, basePath, name)
-
-        // Access lists directly to avoid type parameter loss
-        match entityResults.types with
-        | [item, ...] -> Ok(PackageLocation.Type(item.location))
-        | [] ->
-          match entityResults.fns with
-          | [item, ...] -> Ok(PackageLocation.Function(item.location))
-          | [] ->
-            match entityResults.values with
-            | [item, ...] -> Ok(PackageLocation.Value(item.location))
-            | [] ->
-              match entityResults.traits with
-              | [item, ...] -> Ok(PackageLocation.Trait(item.location))
-              | [] ->
-                match entityResults.impls with
-                | [item, ...] -> Ok(PackageLocation.Impl(item.location))
-                | [] ->
-                  match entityResults.tests with
-                  | [item, ...] -> Ok(PackageLocation.Test(item.location))
-                  | [] ->
-                    // The path, not just "Not found": that same sentence otherwise covers a
-                    // typo, an unauthored name, and a path resolved from somewhere unexpected.
-                    let looked = Stdlib.String.join(Stdlib.List.append(basePath, name), ".")
-                    Error($"Not found: {looked}")
-
-  (resolved, implsInside)
+  match Stdlib.Option.or(implHere, Stdlib.List.head(found)) with
+  | Some(l) -> Ok(Location.At(l))
+  // The path, not just "Not found": that same sentence otherwise covers a
+  // typo, an unauthored name, and a path resolved from somewhere unexpected.
+  | None -> Error($"Not found: {Stdlib.String.join(path, ".")}")
 
 
 let applyPath(
   branchId: Uuid,
-  start: PackageLocation,
+  start: Location,
   segments: List<PathSegment>)
-  : Result<PackageLocation, String> =
-  // Beside the location so far: the module the last segment listed and the implementation names
-  // stored directly in it, which answer the next segment's "is this an implementation?".
-  let (result, _listed) =
-    segments
-    |> Stdlib.List.fold((Ok(start), None), fun(acc, segment) ->
-      let (accResult, listed) = acc
-      match accResult with
-      | Error(e) -> (Error(e), None)
-      | Ok(loc) ->
-        match segment with
-        | Into(name) ->
-          let basePath = getCurrentModulePath(loc)
-          let implsInBase =
-            match listed with
-            | Some((path, names)) -> if path == basePath then Some(names) else None
-            | None -> None
-
-          let (resolved, implsInside) = resolveEntityKnowing(branchId, basePath, name, implsInBase)
-          (resolved, Some((Stdlib.List.append(basePath, name), implsInside)))
-        | _ -> (applySegment(branchId, loc, segment), None))
-
-  result
+  : Result<Location, String> =
+  segments
+  |> Stdlib.List.fold(Ok(start), fun(acc, segment) ->
+    match acc with
+    | Error(e) -> Error(e)
+    | Ok(loc) -> applySegment(branchId, loc, segment))
 
 
 // Search for modules globally where a segment starts with the prefix
@@ -242,7 +144,7 @@ let searchModulesByPrefix(branchId: Uuid, prefixText: String): List<String> =
 // Get all available items at a location for completion
 let getAvailableItems(
   branchId: Uuid,
-  location: PackageLocation,
+  location: Location,
   prefixText: String)
   : List<Completion.CompletionItem> =
   let currentPath = getCurrentModulePath(location)
@@ -294,7 +196,7 @@ let getAvailableItems(
 
   // At root level: prioritize owners, then add fallback
   match location with
-  | Module([]) when Stdlib.Bool.not(Stdlib.String.isEmpty(prefixText)) ->
+  | Root when Stdlib.Bool.not(Stdlib.String.isEmpty(prefixText)) ->
     let ownerMatches =
       primaryResults
       |> Stdlib.List.filter(fun item -> Stdlib.Bool.not(Stdlib.String.contains(item.value, ".")))
@@ -314,7 +216,7 @@ let getAvailableItems(
 // Simple completion: traverse exact path, then fuzzy search the last part
 let completePartialPath(
   branchId: Uuid,
-  start: PackageLocation,
+  start: Location,
   partialPath: String)
   : List<Completion.CompletionItem> =
   let segments = parsePath(partialPath)
@@ -374,40 +276,36 @@ let isOwner(branchId: Uuid, name: String): Bool =
 /// Relative is the fallback, for a module that happens to share an owner's name.
 let applyPathFrom(
   branchId: Uuid,
-  start: PackageLocation,
+  start: Location,
   segments: List<PathSegment>)
-  : Result<PackageLocation, String> =
-  match start, segments with
-  | Module([]), _ -> applyPath(branchId, start, segments)
-  | _, [Into(first), ...] when isOwner(branchId, first) ->
+  : Result<Location, String> =
+  match segments with
+  | [Into(first), ...] when isOwner(branchId, first) ->
     // `Stdlib` from under `Darklang`, so the place found has its full name.
-    let base =
+    let base = if first == "Stdlib" then moduleAt([ "Darklang" ]) else Location.Root
+
+    // The miss as typed: `Stdlib` is not spelled out.
+    let asTyped = fun e ->
       if first == "Stdlib" then
-        PackageLocation.Module([ "Darklang" ])
+        Stdlib.String.replaceAll(e, "Not found: Darklang.Stdlib", "Not found: Stdlib")
       else
-        PackageLocation.Module([])
+        e
 
     match applyPath(branchId, base, segments) with
     | Ok(loc) -> Ok(loc)
     | Error(e) ->
-      match applyPath(branchId, start, segments) with
-      | Ok(loc) -> Ok(loc)
-      // The miss as typed: from the root, `Stdlib` is not spelled out.
-      | Error(_) ->
-        if first == "Stdlib" then
-          applyPath(branchId, PackageLocation.Module([]), segments)
-        else
-          Error(e)
+      match start with
+      | Root -> Error(asTyped(e))
+      | _ ->
+        match applyPath(branchId, start, segments) with
+        | Ok(loc) -> Ok(loc)
+        | Error(_) -> Error(asTyped(e))
   | _ -> applyPath(branchId, start, segments)
 
 
 /// Where <param path> leads from <param start>. A dotted name that leads nowhere says which code
 /// names are near it, the way an unresolved name in code does (<fn Errors.didYouMean>).
-let traverse(
-  branchId: Uuid,
-  start: PackageLocation,
-  path: String)
-  : Result<PackageLocation, String> =
+let traverse(branchId: Uuid, start: Location, path: String): Result<Location, String> =
   match applyPathFrom(branchId, start, parsePath(path)) with
   | Ok(loc) -> Ok(loc)
   | Error(e) ->
@@ -429,22 +327,15 @@ let traverse(
 ///
 /// An impl such as `Box.Display` can make `Box` resolve to a module. `view --raw` and `edit`
 /// use this to select the type.
-let preferType(branchId: Uuid, location: PackageLocation): PackageLocation =
+let preferType(branchId: Uuid, location: Location): Location =
   match location with
-  | Module(path) ->
-    match path, Stdlib.List.last(path) with
-    | [owner, _, ...], Some(name) ->
-      let modules =
-        path
-        |> Stdlib.List.drop(1)
-        |> Stdlib.List.dropLast
-
-      let results = Query.searchExactMatch(branchId, Stdlib.List.prepend(modules, owner), name)
-      if Stdlib.List.isEmpty(results.types) then
-        location
-      else
-        PackageLocation.Type(
-          LanguageTools.ProgramTypes.PackageLocation
-            { owner = owner, modules = modules, name = name })
-    | _ -> location
+  | At(Module(m)) ->
+    let path = LanguageTools.ProgramTypes.ModulePath.toNamePath(m)
+    let found = LanguageTools.PackageManager.resolve(branchId, path)
+    match Stdlib.List.findFirst(found, fun l ->
+            match l with
+            | Type(_) -> true
+            | _ -> false) with
+    | Some(t) -> Location.At(t)
+    | None -> location
   | _ -> location

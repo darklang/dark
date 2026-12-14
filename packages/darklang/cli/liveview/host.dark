@@ -83,7 +83,7 @@ type Session<'model, 'msg> =
 
 // --- resolving ---
 
-let entryOf(name: String): Option<LanguageTools.ProgramTypes.PackageLocation> =
+let entryOf(name: String): Option<LanguageTools.ProgramTypes.ItemLocation> =
   LanguageTools.Live.locationOfName(name)
 
 
@@ -96,7 +96,7 @@ let resolveAll(
   String> =
   match entryOf(view.init), entryOf(view.update), entryOf(view.render) with
   | Some(i), Some(u), Some(r) ->
-    let lg(loc: LanguageTools.ProgramTypes.PackageLocation): LanguageTools.Live.LastGood =
+    let lg(loc: LanguageTools.ProgramTypes.ItemLocation): LanguageTools.Live.LastGood =
       LanguageTools.Live.refresh(branchId, LanguageTools.Live.start(loc))
 
     let (initLg, updateLg, renderLg) = (lg(i), lg(u), lg(r))
@@ -359,11 +359,11 @@ let reload(s: Session<'model, 'msg>, change: LanguageTools.Live.Change): Session
 // --- saving and resuming the model ---
 
 /// Where a session's snapshot goes: `<the render fn's module>.Sessions.<stamp>`.
-let sessionLocation(view: Model.View): Option<LanguageTools.ProgramTypes.PackageLocation> =
+let sessionLocation(view: Model.View): Option<LanguageTools.ProgramTypes.ItemLocation> =
   entryOf(view.render)
   |> Stdlib.Option.map(fun entry ->
     let stamp = Stdlib.DateTime.toStringISO8601BasicDateTime(Stdlib.DateTime.now())
-    LanguageTools.ProgramTypes.PackageLocation
+    LanguageTools.ProgramTypes.ItemLocation
       { owner = entry.owner
         modules = Stdlib.List.append(entry.modules, "Sessions")
         name = "s" + stamp })

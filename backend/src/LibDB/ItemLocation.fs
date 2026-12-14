@@ -1,9 +1,9 @@
-module LibDB.PackageLocation
+module LibDB.ItemLocation
 
 module PT = LibExecution.ProgramTypes
 
 /// Dot-separated FQN string for use as map keys and debug output.
-let toFQN (loc : PT.PackageLocation) : string =
+let toFQN (loc : PT.ItemLocation) : string =
   match loc.modules with
   | [] -> $"{loc.owner}.{loc.name}"
   | modules ->
@@ -33,7 +33,7 @@ let qualifiedNameSql = $"({modulePathSql} || '.' || l.name)"
 /// in which unresolved name they mention hash identically, and any hash-keyed
 /// registry silently drops one of them. One placeholder per location cannot
 /// collide. The real content hash replaces it after resolution.
-let placeholderHash (loc : PT.PackageLocation) : PT.Hash =
+let placeholderHash (loc : PT.ItemLocation) : PT.Hash =
   let bytes =
     System.Security.Cryptography.SHA256.HashData(
       System.Text.Encoding.UTF8.GetBytes(toFQN loc)

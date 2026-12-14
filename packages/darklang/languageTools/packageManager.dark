@@ -21,7 +21,7 @@ type PickContext =
     ///
     /// Ignored when it is not among the candidates, so a caller can set it whenever
     /// it knows which location it is displaying, without checking first.
-    preferredLocation: Option<ProgramTypes.PackageLocation> }
+    preferredLocation: Option<ProgramTypes.ItemLocation> }
 
 
 module PickContext =
@@ -41,8 +41,8 @@ let countMatchingPrefix(a: List<String>, b: List<String>): Int64 =
 /// then original ordering (SQL order: branch priority, commit status, recency).
 let pickLocation(
   ctx: PickContext,
-  locations: List<ProgramTypes.PackageLocation>)
-  : Option<ProgramTypes.PackageLocation> =
+  locations: List<ProgramTypes.ItemLocation>)
+  : Option<ProgramTypes.ItemLocation> =
   // The asked-for name wins outright when it is one of the candidates. Only then: a
   // preference for a name this hash is not bound to would be a lie, and the scoring
   // below is right for every other case.
@@ -84,7 +84,7 @@ let pickLocation(
 let findItem(
   branchId: Uuid,
   kind: ProgramTypes.ItemKind,
-  location: ProgramTypes.PackageLocation)
+  location: ProgramTypes.ItemLocation)
   : Option<ProgramTypes.Hash> =
   Builtin.pmFind(branchId, kind, location)
 
@@ -94,8 +94,14 @@ let findItem(
 let bindingsNamed(
   branchId: Uuid,
   names: List<String>)
-  : List<(ProgramTypes.PackageLocation * ProgramTypes.ItemKind)> =
+  : List<(ProgramTypes.ItemLocation * ProgramTypes.ItemKind)> =
   Builtin.pmBindingsNamed(branchId, names)
+
+
+/// Everything <param path> names on <param branchId>: the module it is, and the item bound there.
+/// A path can be both: `Darklang.Stdlib.Int64.Add` is a module and an impl.
+let resolve(branchId: Uuid, path: ProgramTypes.NamePath): List<ProgramTypes.PackageLocation> =
+  Builtin.pmResolve(branchId, path)
 
 
 /// The stored item of <param kind> at <param hash>. The per-kind `Type.get`, `Value.get`, ...
@@ -110,14 +116,14 @@ let itemLocations(
   branchId: Uuid,
   kind: ProgramTypes.ItemKind,
   hash: ProgramTypes.Hash)
-  : List<ProgramTypes.PackageLocation> =
+  : List<ProgramTypes.ItemLocation> =
   Builtin.pmLocations(branchId, kind, hash)
 
 
 module Type =
   let find(
     branchId: Uuid,
-    location: ProgramTypes.PackageLocation)
+    location: ProgramTypes.ItemLocation)
     : Option<ProgramTypes.FQTypeName.Package> =
     findItem(branchId, ProgramTypes.ItemKind.Type, location)
 
@@ -131,7 +137,7 @@ module Type =
   let locations(
     branchId: Uuid,
     hash: ProgramTypes.FQTypeName.Package)
-    : List<ProgramTypes.PackageLocation> =
+    : List<ProgramTypes.ItemLocation> =
     itemLocations(branchId, ProgramTypes.ItemKind.Type, hash)
 
 
@@ -150,7 +156,7 @@ module Type =
 module Trait =
   let find(
     branchId: Uuid,
-    location: ProgramTypes.PackageLocation)
+    location: ProgramTypes.ItemLocation)
     : Option<ProgramTypes.FQTraitName.Package> =
     findItem(branchId, ProgramTypes.ItemKind.Trait, location)
 
@@ -163,7 +169,7 @@ module Trait =
   let locations(
     branchId: Uuid,
     hash: ProgramTypes.FQTraitName.Package)
-    : List<ProgramTypes.PackageLocation> =
+    : List<ProgramTypes.ItemLocation> =
     itemLocations(branchId, ProgramTypes.ItemKind.Trait, hash)
 
 
@@ -191,7 +197,7 @@ module Trait =
 
 
 module TraitImpl =
-  let find(branchId: Uuid, location: ProgramTypes.PackageLocation): Option<ProgramTypes.Hash> =
+  let find(branchId: Uuid, location: ProgramTypes.ItemLocation): Option<ProgramTypes.Hash> =
     findItem(branchId, ProgramTypes.ItemKind.TraitImpl, location)
 
 
@@ -200,7 +206,7 @@ module TraitImpl =
 
 
   /// Every name this impl is bound to on <param branchId>.
-  let locations(branchId: Uuid, hash: ProgramTypes.Hash): List<ProgramTypes.PackageLocation> =
+  let locations(branchId: Uuid, hash: ProgramTypes.Hash): List<ProgramTypes.ItemLocation> =
     itemLocations(branchId, ProgramTypes.ItemKind.TraitImpl, hash)
 
 
@@ -212,7 +218,7 @@ module Value =
 
   let find(
     branchId: Uuid,
-    location: ProgramTypes.PackageLocation)
+    location: ProgramTypes.ItemLocation)
     : Option<ProgramTypes.FQValueName.Package> =
     findItem(branchId, ProgramTypes.ItemKind.Value, location)
 
@@ -225,7 +231,7 @@ module Value =
   let locations(
     branchId: Uuid,
     hash: ProgramTypes.FQValueName.Package)
-    : List<ProgramTypes.PackageLocation> =
+    : List<ProgramTypes.ItemLocation> =
     itemLocations(branchId, ProgramTypes.ItemKind.Value, hash)
 
 
@@ -296,7 +302,7 @@ module Value =
 module Function =
   let find(
     branchId: Uuid,
-    location: ProgramTypes.PackageLocation)
+    location: ProgramTypes.ItemLocation)
     : Option<ProgramTypes.FQFnName.Package> =
     findItem(branchId, ProgramTypes.ItemKind.Fn, location)
 
@@ -315,7 +321,7 @@ module Function =
   let locations(
     branchId: Uuid,
     hash: ProgramTypes.FQFnName.Package)
-    : List<ProgramTypes.PackageLocation> =
+    : List<ProgramTypes.ItemLocation> =
     itemLocations(branchId, ProgramTypes.ItemKind.Fn, hash)
 
 
@@ -392,11 +398,11 @@ module Test =
   let resultTypeHash(branchId: Uuid): Option<ProgramTypes.Hash> =
     Type.find(
       branchId,
-      ProgramTypes.PackageLocation
+      ProgramTypes.ItemLocation
         { owner = "Darklang", modules = [ "Stdlib", "Test" ], name = "Result" })
 
 
-  let find(branchId: Uuid, location: ProgramTypes.PackageLocation): Option<ProgramTypes.Hash> =
+  let find(branchId: Uuid, location: ProgramTypes.ItemLocation): Option<ProgramTypes.Hash> =
     findItem(branchId, ProgramTypes.ItemKind.Test, location)
 
 
@@ -404,7 +410,7 @@ module Test =
     getItem(ProgramTypes.ItemKind.Test, hash)
 
 
-  let locations(branchId: Uuid, hash: ProgramTypes.Hash): List<ProgramTypes.PackageLocation> =
+  let locations(branchId: Uuid, hash: ProgramTypes.Hash): List<ProgramTypes.ItemLocation> =
     itemLocations(branchId, ProgramTypes.ItemKind.Test, hash)
 
 
@@ -417,8 +423,7 @@ module Test =
     | Ok(resolved) ->
       resolved.location
       == Some(
-        ProgramTypes.PackageLocation
-          { owner = "Darklang", modules = [ "Stdlib", "Test" ], name = fn })
+        ProgramTypes.ItemLocation { owner = "Darklang", modules = [ "Stdlib", "Test" ], name = fn })
     | Error(_) -> false
 
 
@@ -721,7 +726,7 @@ let resolveTraitCalls(
 /// before it: `"fn Owner.Module.name"`. A `SetName` without its own `Add*` is a
 /// bare rename.
 let declaration(previous: ProgramTypes.PackageOp, op: ProgramTypes.PackageOp): Option<String> =
-  let named(kind: String, loc: ProgramTypes.PackageLocation): Option<String> =
+  let named(kind: String, loc: ProgramTypes.ItemLocation): Option<String> =
     let path = Stdlib.List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ])
     let fqn = Stdlib.String.join(path, ".")
     Some($"{kind} {fqn}")
@@ -757,7 +762,7 @@ let duplicateDeclarations(ops: List<ProgramTypes.PackageOp>): List<String> =
 /// Returns the hash and what kind of item it is.
 let findAny(
   branchId: Uuid,
-  location: ProgramTypes.PackageLocation)
+  location: ProgramTypes.ItemLocation)
   : Option<(ProgramTypes.Hash * ProgramTypes.ItemKind)> =
   match Type.find(branchId, location) with
   | Some(hash) -> Some((hash, ProgramTypes.ItemKind.Type))
@@ -790,11 +795,21 @@ let findAny(
 /// another name holding the same content has its own answer.
 let currentDeprecation(
   branchId: Uuid,
-  location: ProgramTypes.PackageLocation,
+  location: ProgramTypes.ItemLocation,
   hash: ProgramTypes.Hash,
   itemKind: ProgramTypes.ItemKind)
   : Option<(ProgramTypes.DeprecationKind * String)> =
-  Builtin.pmGetCurrentDeprecation(branchId, location, hash, itemKind)
+  deprecationAt(branchId, ProgramTypes.PackageLocation.ofItem(itemKind, location), Some(hash))
+
+
+/// The deprecation in effect at <param location>, on the content <param held> there; a module
+/// holds none. `currentDeprecation` for any location.
+let deprecationAt(
+  branchId: Uuid,
+  location: ProgramTypes.PackageLocation,
+  held: Option<ProgramTypes.Hash>)
+  : Option<(ProgramTypes.DeprecationKind * String)> =
+  Builtin.pmGetCurrentDeprecation(branchId, location, held)
 
 
 module Search =

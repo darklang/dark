@@ -22,12 +22,12 @@ module PackageItem = LibDB.PackageItem
 ///
 type HashMapping =
   {
-    byLocation : Map<PT.PackageLocation, Hash>
+    byLocation : Map<PT.ItemLocation, Hash>
     byHash : Map<Hash, Hash>
     referenceName :
       Option<Option<PT.Reference>
-        -> Option<PT.PackageLocation>
-        -> Option<PT.PackageLocation>>
+        -> Option<PT.ItemLocation>
+        -> Option<PT.ItemLocation>>
 
     /// The implementation each trait-method call resolved to, by the node its name is at.
     ///
@@ -117,7 +117,7 @@ let rec private transformPattern
 
 let private replaceHash
   (mapping : HashMapping)
-  (location : Option<PT.PackageLocation>)
+  (location : Option<PT.ItemLocation>)
   (hash : Hash)
   : Hash =
   match location with
@@ -151,12 +151,11 @@ let private transformNameResolution
     | None ->
       mapping.referenceName
       |> Option.iter (fun visit ->
-        visit None resolved.location |> ignore<Option<PT.PackageLocation>>)
+        visit None resolved.location |> ignore<Option<PT.ItemLocation>>)
       nr
   | Error _ ->
     mapping.referenceName
-    |> Option.iter (fun visit ->
-      visit None None |> ignore<Option<PT.PackageLocation>>)
+    |> Option.iter (fun visit -> visit None None |> ignore<Option<PT.ItemLocation>>)
     nr
 
 /// A reference the save wrote, moved through a hash mapping like every other one.

@@ -74,7 +74,7 @@ let private fsharpTypesByName () : Map<string, System.Type> =
     else
       None
 
-  typeof<PT.PackageLocation>.Assembly.GetTypes()
+  typeof<PT.ItemLocation>.Assembly.GetTypes()
   |> Array.toList
   |> List.choose (fun t ->
     match relativeName t with

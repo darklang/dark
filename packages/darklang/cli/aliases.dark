@@ -121,7 +121,7 @@ let list(dir: String): List<(String * String)> =
 
 
 /// The fully qualified name of <param loc>, the form `dark run` reads: owner first.
-let qualified(loc: LanguageTools.ProgramTypes.PackageLocation): String =
+let qualified(loc: LanguageTools.ProgramTypes.ItemLocation): String =
   Stdlib.List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ]) |> Stdlib.String.join(".")
 
 
@@ -178,7 +178,7 @@ let notRunnable(qualifiedName: String, fn: LanguageTools.ProgramTypes.PackageFn.
 let resolveOn(state: AppState, branchId: Uuid, name: String): Result<String, String> =
   match Packages.Traversal.traverse(branchId, state.packageData.currentLocation, name) with
   | Error(e) -> Error(e)
-  | Ok(Function(loc)) ->
+  | Ok(At(Fn(loc))) ->
     match LanguageTools.PackageManager.Function.find(branchId, loc) with
     | None -> Error($"no function named {name}")
     | Some(hash) ->
@@ -325,7 +325,7 @@ let problemOf(state: AppState, note: String, text: String): Option<String> =
                 SCM.Branch.mainBranchId,
                 state.packageData.currentLocation,
                 name) with
-        | Ok(Function(_)) -> Some($"{name} isn't a fn `dark run` can run any more")
+        | Ok(At(Fn(_))) -> Some($"{name} isn't a fn `dark run` can run any more")
         | _ -> Some($"no {name} on main any more")
     else if Stdlib.String.startsWith(note, "runs the script ") then
       let path = Stdlib.String.dropFirst(note, 16)

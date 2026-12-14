@@ -1510,7 +1510,7 @@ let private workbenchAt (modules : List<string>) (row : string) : string =
   let draft =
     "Darklang.SCM.Draft.Picture { bindings = [], propagated = [], removed = [], repoints = [], conflicts = [], constraints = 0, ops = 0 }"
   $"let st = Darklang.Cli.Workbench.initialStateFrom(Darklang.SCM.PackageOps.currentBranch(), Stdlib.Option.Option.None, \"i\", Darklang.Cli.Workbench.Updates.Manual, {draft}) in "
-  + $"let s0 = {{ st with activeView = Darklang.Cli.Workbench.vMatter, location = Darklang.Cli.Packages.PackageLocation.Module([ {path} ]) }} in "
+  + $"let s0 = {{ st with activeView = Darklang.Cli.Workbench.vMatter, location = Darklang.Cli.Packages.moduleAt([ {path} ]) }} in "
   + "let s1 = { s0 with items = Darklang.Cli.Workbench.reloadItems(s0) } in "
   + $"let s = {{ s1 with selected = (Stdlib.List.indexedMap(s1.items, fun(i, it) -> (i, it.name)) |> Stdlib.List.findFirst(fun((_, nm)) -> nm == \"{row}\") |> Stdlib.Option.map(fun((i, _)) -> i) |> Stdlib.Option.withDefault(0)) }} in "
 
@@ -2089,7 +2089,7 @@ let twoWordingsForOneDocRecordAConflict =
 
         // What a peer's op looks like on arrival: it names a predecessor nobody here ever wrote.
         let theirs =
-          "Darklang.SCM.PackageOps.add(Builtin.scmCurrentBranch(), [Darklang.LanguageTools.ProgramTypes.PackageOp.UpdateDoc(Darklang.LanguageTools.ProgramTypes.PackageLocation { owner = \"Tests\", modules = [\"DocClash\"], name = \"f\" }, Darklang.LanguageTools.ProgramTypes.DocPart.WholeItem, \"theirs, written somewhere else\", Stdlib.Option.Option.Some(Darklang.LanguageTools.ProgramTypes.hashOfText(\"a text this store never had\")), Stdlib.Option.Option.None)])"
+          "Darklang.SCM.PackageOps.add(Builtin.scmCurrentBranch(), [Darklang.LanguageTools.ProgramTypes.PackageOp.UpdateDoc(Darklang.LanguageTools.ProgramTypes.PackageLocation.Fn(Darklang.LanguageTools.ProgramTypes.ItemLocation { owner = \"Tests\", modules = [\"DocClash\"], name = \"f\" }), Darklang.LanguageTools.ProgramTypes.DocPart.WholeItem, \"theirs, written somewhere else\", Stdlib.Option.Option.Some(Darklang.LanguageTools.ProgramTypes.hashOfText(\"a text this store never had\")), Stdlib.Option.Option.None)])"
           + ""
           + ""
           + ""

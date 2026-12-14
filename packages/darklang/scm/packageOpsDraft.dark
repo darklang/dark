@@ -133,7 +133,7 @@ let draftEntries(): List<DraftEntry> =
 
 /// The per-location key the binding fold below groups on. A string built here rather than through
 /// `Constraints.fqnOf`: this silo owns the op log and must not depend on the one that reports findings.
-let decisionKey(loc: LanguageTools.ProgramTypes.PackageLocation): String =
+let decisionKey(loc: LanguageTools.ProgramTypes.ItemLocation): String =
   loc.owner + "|" + Stdlib.String.join(loc.modules, ".") + "|" + loc.name
 
 
@@ -170,7 +170,10 @@ let typeCheckOps(
           decisionKey(loc),
           LanguageTools.ProgramTypes.hashToString(
             LanguageTools.ProgramTypes.Reference.hash(target)))
-      | Unbind(loc, _) -> Stdlib.Dict.remove(acc, decisionKey(loc))
+      | Unbind(at, _) ->
+        match LanguageTools.ProgramTypes.PackageLocation.itemLocation(at) with
+        | Some(loc) -> Stdlib.Dict.remove(acc, decisionKey(loc))
+        | None -> acc
       | _ -> acc)
 
   // Use Dict lookups so checking each operation does not scan the whole list of names.
@@ -280,13 +283,13 @@ let discardOn(branchId: Uuid, what: Actions.DiscardWhat): Result<Int64, String> 
 let discardDraftName(owner: String, modules: List<String>, name: String): Result<Int64, String> =
   discardDraftNameOn(
     currentBranch(),
-    LanguageTools.ProgramTypes.PackageLocation { owner = owner, modules = modules, name = name })
+    LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name })
 
 
 /// <fn discardDraftName> on <param branchId>.
 let discardDraftNameOn(
   branchId: Uuid,
-  loc: LanguageTools.ProgramTypes.PackageLocation)
+  loc: LanguageTools.ProgramTypes.ItemLocation)
   : Result<Int64, String> =
   let bound =
     draftEntriesFor(branchId)
@@ -322,8 +325,9 @@ let discardDraftNameOn(
       draftEntriesFor(branchId)
       |> Stdlib.List.filterMap(fun e ->
         match e.op with
-        | Deprecate(l, _, _, _, _) when gone && l == loc -> Some(e.id)
-        | UpdateDoc(l, _, _, _, _) when gone && l == loc -> Some(e.id)
+        | Deprecate(l, _, _, _, _) | UpdateDoc(l, _, _, _, _)
+          when gone && LanguageTools.ProgramTypes.PackageLocation.itemLocation(l) == Some(loc) ->
+          Some(e.id)
         | _ -> PartialCommit.contentIdIfWanted(orphaned, e))
 
     dropBranchOps(branchId, ids) |> Stdlib.Result.map(fun m -> n + m)

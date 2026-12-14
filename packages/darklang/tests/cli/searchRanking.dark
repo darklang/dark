@@ -430,7 +430,7 @@ test moduleRuleKeepsNamedHitsFirst =
 // When no name matches, every hit came from a doc comment, and search says so.
 test docOnlyMatchesAreFlagged =
   let loc = fun(modules, name) ->
-    LanguageTools.ProgramTypes.PackageLocation
+    LanguageTools.ProgramTypes.ItemLocation
       { owner = "Darklang", modules = modules, name = name }
 
   Stdlib.Test.all(

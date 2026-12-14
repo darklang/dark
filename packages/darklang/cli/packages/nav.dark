@@ -1,7 +1,7 @@
 /// Navigate between packages, modules, and entities
 module Darklang.Cli.Packages.Nav
 
-let navTo(state: AppState, location: PackageLocation): AppState =
+let navTo(state: AppState, location: Location): AppState =
   // if the intended state is the same as the current state (cd .), then short-circuit
   if location == state.packageData.currentLocation then
     state
