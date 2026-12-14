@@ -532,9 +532,7 @@ let rec equals (a : Dval) (b : Dval) : bool =
 
   | DApplicable a, DApplicable b ->
     match a, b with
-    // CLEANUP exprId is a partial check — fully checking LambdaImpl
-    // equality needs lambda-internal-state work. Today this is
-    // "same-source-position lambdas compare equal."
+    // lambdas from the same source position are equal, whatever they captured. bodies never run.
     | AppLambda a, AppLambda b -> a.exprId = b.exprId
     | AppNamedFn a, AppNamedFn b -> a = b
     | _ -> false

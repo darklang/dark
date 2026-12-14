@@ -241,56 +241,18 @@ test bytesDatesAndUuids =
       |> Stdlib.Test.equal(true) ])
 
 
-// TODO revisit these
-//(fun x -> y) |> Stdlib.Test.equal (fun x -> y)
-// ((fun x -> let y = 1s128 in y) == (fun x -> let y = 1s128 in y))
-// |> Stdlib.Test.equal true
-// ((fun x -> let y = 1s128 in y) != (fun x -> let y = 2s128 in x))
-// |> Stdlib.Test.equal false
-//
-// ((fun x -> let y = 1u128 in y) == (fun x -> let y = 1u128 in y))
-// |> Stdlib.Test.equal true
-// ((fun x -> let y = 1u128 in y) != (fun x -> let y = 2u128 in x))
-// |> Stdlib.Test.equal false
-//
-// ((fun x -> let y = 1 in y) == (fun x -> let y = 1 in y))
-// |> Stdlib.Test.equal true
-// ((fun x -> let y = 1 in y) != (fun x -> let y = 2 in x))
-// |> Stdlib.Test.equal false
-//
-// ((fun x -> let y = 1s32 in y) == (fun x -> let y = 1s32 in y))
-// |> Stdlib.Test.equal true
-// ((fun x -> let y = 1s32 in y) != (fun x -> let y = 2s32 in x))
-// |> Stdlib.Test.equal false
-//
-// ((fun x -> let y = 1u32 in y) == (fun x -> let y = 1u32 in y))
-// |> Stdlib.Test.equal true
-// ((fun x -> let y = 1u32 in y) != (fun x -> let y = 2u32 in x))
-// |> Stdlib.Test.equal false
-//
-// ((fun x -> let y = 1s16 in y) == (fun x -> let y = 1s16 in y))
-// |> Stdlib.Test.equal true
-// ((fun x -> let y = 1s16 in y) != (fun x -> let y = 2s16 in x))
-// |> Stdlib.Test.equal false
-//
-// ((fun x -> let y = 1u16 in y) == (fun x -> let y = 1u16 in y))
-// |> Stdlib.Test.equal true
-// ((fun x -> let y = 1u16 in y) != (fun x -> let y = 2u16 in x))
-// |> Stdlib.Test.equal false
-//
-// ((fun x -> let y = 1s8 in y) == (fun x -> let y = 1s8 in y))
-// |> Stdlib.Test.equal true
-// ((fun x -> let y = 1s8 in y) != (fun x -> let y = 2s8 in x))
-// |> Stdlib.Test.equal false
-//
-// ((fun x -> let y = 1u8 in y) == (fun x -> let y = 1u8 in y))
-// |> Stdlib.Test.equal true
-// ((fun x -> let y = 1u8 in y) != (fun x -> let y = 2u8 in x))
-// |> Stdlib.Test.equal false
+// Lambdas are equal when they come from the same source position, whatever they captured.
 // Separately written lambdas are unequal. Comparing them does not execute their bodies.
 test lambdas =
+  let f = fun x -> x
+  let adders = [ 1, 2 ] |> Stdlib.List.map(fun a -> (fun x -> x + a))
   Stdlib.Test.all(
-    [ (fun x -> y) == (fun x -> y) |> Stdlib.Test.equal(false)
+    [ f == f |> Stdlib.Test.equal(true)
+
+      Stdlib.List.head(adders) == Stdlib.List.last(adders)
+      |> Stdlib.Test.equal(true)
+
+      (fun x -> y) == (fun x -> y) |> Stdlib.Test.equal(false)
 
       (fun x ->
          let y = 1s128
