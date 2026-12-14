@@ -1210,34 +1210,20 @@ test aRefusedRunSaysNothingAboutTraces = Instance.withInstance(fun i ->
       Instance.doesNotSay(out, "trace", "no trace, no hint") ]))
 
 
-// With recording off, a failed run at a terminal says how to record, once a day. Redirected, it
-// says nothing.
+// With recording off, a failed run says how to record, once a day, at a terminal or not.
 test aFailedRunSaysHowToRecordOnce = Instance.withInstance(fun i ->
-  let (_, _, redirected) =
-    Instance.streams(i, [ "--no-trace", "eval", "1 / 0" ])
-
-  let atATerminal = "script -qec \"$darkcmd --no-trace eval '1 / 0'\" /dev/null"
-  let out = inShell(i, $"{atATerminal}; echo '== second'; {atATerminal}")
-  let (first, second) =
-    match Stdlib.String.split(out, "== second") with
-    | [a, b] -> (a, b)
-    | _ -> (out, "")
-
+  let (_, _, first) = Instance.streams(i, [ "--no-trace", "eval", "1 / 0" ])
+  let (_, _, second) = Instance.streams(i, [ "--no-trace", "eval", "1 / 0" ])
   Stdlib.Test.all(
-    [ Instance.doesNotSay(
-        redirected,
-        "dark traces record on",
-        "redirected, nothing")
-
-      Instance.says(
+    [ Instance.says(
         first,
         "hint: rerun with a trace: dark --trace eval '1 / 0'",
-        $"the first failure says how for this run: {out}")
+        $"the first failure says how for this run: {first}")
 
       Instance.says(
         first,
         "hint: or record every run: dark traces record on",
-        $"and for every run: {out}")
+        $"and for every run: {first}")
 
       Instance.doesNotSay(
         second,

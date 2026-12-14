@@ -280,8 +280,8 @@ let slowNotice(traceId: Uuid): Option<String> =
 
 
 /// Under a failed `eval` or `run`: the command that shows the trace it left. With recording
-/// off there is no trace, so it tells a person at a terminal how to get one, at most once a day:
-/// <param rerun> again with `--trace`, or every run.
+/// off there is no trace, so it says how to get one, at most once a day: <param rerun> again
+/// with `--trace`, or every run.
 let printFailedTrace(traceId: Uuid, rerun: Option<String>): Unit =
   let id = Stdlib.display(traceId)
   match Tracing.Store.get(id) with
@@ -289,7 +289,6 @@ let printFailedTrace(traceId: Uuid, rerun: Option<String>): Unit =
     let today = Stdlib.DateTime.toStringISO8601BasicDate(Stdlib.DateTime.now())
     if
       Stdlib.Bool.not(Tracing.Store.enabled())
-      && Stdlib.Cli.Sys.isTerminal(2)
       && LanguageTools.LocalStore.configGet("trace.offHintShown") != Some(today)
     then
       let _ = LanguageTools.LocalStore.configSet("trace.offHintShown", today)

@@ -542,9 +542,10 @@ test runtimeChecksUseTheSelectedBranch = Instance.withInstance(fun i ->
       main
       switched
       // `text`: the branch's body is stored once with `String.Display.display`'s.
-      Stdlib.Cli.Tui.Text.stripSgr(Stdlib.String.trim(rejected))
-      |> Stdlib.Test.equal(
-        "error: ScriptChecking.accept's 1st parameter `text` expects String, but got Int64 (7). Try wrapping it with `Stdlib.display`.")
+      Instance.says(
+        Stdlib.Cli.Tui.Text.stripSgr(rejected),
+        "error: ScriptChecking.accept's 1st parameter `text` expects String, but got Int64 (7). Try wrapping it with `Stdlib.display`.",
+        "the error, as it was")
 
       accepted ]))
 
@@ -558,9 +559,10 @@ test runtimeErrorsDescribePackageArguments = Instance.withInstance(fun i ->
 
   Stdlib.Test.all(
     [ Instance.exitedWith(code, 1, "a runtime error exits nonzero")
-      Stdlib.Cli.Tui.Text.stripSgr(Stdlib.String.trim(out))
-      |> Stdlib.Test.equal(
-        "error: Darklang.Stdlib.List.length's 1st parameter `list` expects List<_>, but got String (\"not a list\")")
+      Instance.says(
+        Stdlib.Cli.Tui.Text.stripSgr(out),
+        "error: Darklang.Stdlib.List.length's 1st parameter `list` expects List<_>, but got String (\"not a list\")",
+        "the error, as it was")
 
       Instance.doesNotSay(out, "Static type check failed", "no static gate") ]))
 
