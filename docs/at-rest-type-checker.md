@@ -120,7 +120,7 @@ a fixed ~60ms, most of it building the trait tables in `Environment.builtins`.
 Name resolution and checking use the selected branch and the script's declarations.
 
 Script value initializers run under guest permissions before top-level
-expressions. Results are cached per run, including forward dependencies reached through functions. An error or dependency cycle stops execution. Stored package values use their already evaluated data.
+expressions. Results are cached per run, including forward dependencies reached through functions. An error or dependency cycle stops execution. Stored package values are evaluated on first read and keep that result.
 
 Runtime rules check postfix `?`. A direct return annotation or final Option/Result constructor enables the check for mixing Option and Result; it does not expand aliases or follow helper calls.
 Declared functions also check their final return value, including aliases.

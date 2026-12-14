@@ -1550,6 +1550,8 @@ module PackageManager =
       // (`Execution.evaluateValue`), which a conversion cannot run. A caller with values that
       // are not in the store evaluates them itself (`Execution.evaluatingValueReader`).
       getValue = fun _ -> None
+      getUnevaluatedValue = fun _ -> None
+      keepValue = RT.PackageManager.empty.keepValue
       getFn = fun id -> pm.getFn (toPT id) |> (Option.map PackageFn.toRT)
       getTrait = fun id -> pm.getTrait (toPT id) |> (Option.map Trait.toRT)
 

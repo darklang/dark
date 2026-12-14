@@ -424,7 +424,16 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         + "Uses exact match on the serialized type for efficient lookup."
       fn =
         (function
-        | _, _, _, [| valueTypeDval |] ->
+        | exeState, _, _, [| valueTypeDval |] ->
+          // A value's type is known once it has a result, so every value gets one first. One
+          // that fails has no type, and is not found.
+          RTPM.Value.unevaluated ()
+          |> List.iter (fun hash ->
+            try
+              exeState.values.package hash
+              |> ignore<Option<PackageValue.PackageValue>>
+            with RuntimeErrorException _ ->
+              ())
           let vt = RT2DT.ValueType.fromDT valueTypeDval
           let valueIds = RTPM.Value.findByValueType vt
           DList(
@@ -542,7 +551,8 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
             | Error _ -> Dval.optionNone KTUnit)
         | _ -> incorrectArgs ())
       previewable = Impure
-      callEffects = set [ Effect.PackageRead; Effect.Native ]
+      // a value is evaluated with no effects, so this only reads packages
+      callEffects = set [ Effect.PackageRead ]
       deprecated = NotDeprecated }
 
 
@@ -1186,12 +1196,6 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
 
           match result with
           | Ok repoints ->
-            // A repointed value is a new version with no result yet, and a value with no
-            // result reads as missing. Authoring evaluates the values it lands
-            // (`PackageOps.authorOps`); the versions a cascade makes need the same, or a
-            // live caller that follows the cascade fails until something else evaluates them.
-            if not (List.isEmpty repoints) then
-              PackageOps.evaluateLandedValues exeState
             let repointsDval =
               repoints
               |> List.map PT2DT.PropagateRepoint.toDT

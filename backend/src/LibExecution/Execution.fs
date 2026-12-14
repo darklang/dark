@@ -190,18 +190,17 @@ let now (state : RT.ExecutionState) (run : RT.ExecutionState -> Task<'a>) : 'a =
 
 /// What a package `val` may do while it is evaluated: nothing with an effect. Whatever the
 /// state allowed is replaced, not narrowed, because no grant could make an effect right here:
-/// a value is evaluated once, when it is saved, and every reader gets that one result. So the
-/// message names the value, not a policy someone could widen.
+/// a value is evaluated once, when it is saved or first read, and every reader gets that one
+/// result. So the message names the value, not a policy someone could widen.
 let valueAccess (name : string) : LibExecution.Permissions.Access =
   LibExecution.Permissions.Access.start LibExecution.Permissions.Policy.allowAll
   |> LibExecution.Permissions.Access.restrict
     (LibExecution.Permissions.Layer.Value name)
     LibExecution.Permissions.Policy.denyAll
 
-/// Evaluate a `val`'s body with the interpreter, under `valueAccess`. The one way a value
-/// gets its result: a value saved to the store (`LibDB.Seed`), one a script declares
-/// (`Cli.executeWith`), and one a test keeps in memory all come through here. `name` is
-/// only for the message when the body reaches for an effect.
+/// Evaluate a `val`'s body with the interpreter, under `valueAccess`: a value a script declares
+/// (`Cli.executeWith`), and one a test keeps in memory. A stored value is evaluated by
+/// `packageValues`. `name` is only for the message when the body reaches for an effect.
 let evaluateValue
   (state : RT.ExecutionState)
   (name : string)
@@ -427,7 +426,51 @@ let executeApplicable
   runLoaded exeState access vm
 
 
-let createState
+/// How a state reads package values: what <param pm> has kept, and otherwise the value
+/// evaluated now, under `valueAccess`, and kept for every later read. Evaluated in a state of
+/// its own, so what the reader traces or allows does not reach it. A value read again while it
+/// is being evaluated is a cycle, and reads as missing.
+let rec packageValues
+  (builtins : RT.Builtins)
+  (pm : RT.PackageManager)
+  (host : Host.Config)
+  : RT.FQValueName.Package -> Option<RT.PackageValue.PackageValue> =
+  packageValuesEvaluating builtins pm host Set.empty
+
+and private packageValuesEvaluating
+  (builtins : RT.Builtins)
+  (pm : RT.PackageManager)
+  (host : Host.Config)
+  (evaluating : Set<RT.Hash>)
+  : RT.FQValueName.Package -> Option<RT.PackageValue.PackageValue> =
+  fun hash ->
+    match pm.getValue hash with
+    | Some _ as kept -> kept
+    | None ->
+      match pm.getUnevaluatedValue hash with
+      // another thread may have kept it since the first look
+      | None -> pm.getValue hash
+      | Some _ when Set.contains hash evaluating -> None
+      | Some(name, body) ->
+        let state =
+          let ignore4 _ _ _ _ = ()
+          let state = createState builtins pm noTracing ignore4 ignore4 host
+          { state with
+              values =
+                { state.values with
+                    package =
+                      packageValuesEvaluating
+                        builtins
+                        pm
+                        host
+                        (Set.add hash evaluating) }
+              access = valueAccess name }
+        match now state (fun state -> executeExpr state body) with
+        | Ok dval -> Some(pm.keepValue hash dval)
+        | Error(rte, _) ->
+          RT.raiseRTE (RT.RuntimeError.ValueFailed(RT.FQValueName.Package hash, rte))
+
+and createState
   (builtins : RT.Builtins)
   (pm : RT.PackageManager)
   (tracing : RT.Tracing.Tracing)
@@ -452,7 +495,7 @@ let createState
     builtins = builtins
     types = RT.Types.ofPackage pm.getType
     traits = { trait_ = pm.getTrait }
-    values = { builtIn = builtins.values; package = pm.getValue }
+    values = { builtIn = builtins.values; package = packageValues builtins pm host }
     blobs = { get = pm.getBytes; persist = pm.persistBytes }
     fns =
       { builtIn = builtins.fns

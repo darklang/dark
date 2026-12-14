@@ -8,6 +8,8 @@ open Fumble
 open LibDB.Sqlite
 
 module RT = LibExecution.RuntimeTypes
+module PT = LibExecution.ProgramTypes
+module PT2RT = LibExecution.ProgramTypesToRuntimeTypes
 module BS = LibSerialization.Binary.Serialization
 
 
@@ -69,12 +71,10 @@ module Type =
 
 
 module Value =
-  /// The evaluated runtime value at <param hash>, or None if there's no such value OR it exists but hasn't
-  /// been evaluated yet. Unlike types/functions (rt_def/rt_instrs are NOT NULL), `rt_dval` is NULL until a
-  /// value is evaluated — and a value arrives unevaluated whenever it's folded from an op (e.g. pulled from a
-  /// peer) before the next grow pass, or if its evaluation errored. The `IS NOT NULL` guard makes that read
-  /// return None instead of throwing "data is NULL at ordinal 0" on the NULL blob; the caller treats a
-  /// not-yet-evaluated value the same as an absent one (grow populates it before it's needed in the happy path).
+  /// The kept result of the value at <param hash>, or None if there's no such value OR it hasn't been
+  /// evaluated yet. `rt_dval` is NULL until the value is first read (`Execution.packageValues`), and
+  /// again whenever the row is rebuilt; the `IS NOT NULL` guard reads that as None rather than
+  /// throwing on the NULL blob.
   let get (hash : Hash) : Option<RT.PackageValue.PackageValue> =
     getTimed
       "value"
@@ -83,7 +83,73 @@ module Value =
       BS.RT.PackageValue.deserialize
       hash
 
-  /// Find all value hashes that have the given ValueType (exact match)
+  /// The value at <param hash> that has no result yet: its name, for messages, and its body.
+  let getUnevaluated (hash : Hash) : Option<string * RT.Instructions> =
+    let (Hash h) = hash
+    Sql.query
+      """
+      SELECT pv.pt_def, l.owner, l.modules, l.name
+      FROM package_values pv
+      LEFT JOIN locations l ON l.item_hash = pv.hash AND l.live = 1
+      WHERE pv.hash = @hash AND pv.rt_dval IS NULL
+      LIMIT 1
+      """
+    |> Sql.parameters [ "hash", Sql.string h ]
+    |> Sql.executeRowOption (fun read ->
+      let name =
+        match read.stringOrNone "owner", read.stringOrNone "name" with
+        | Some owner, Some name ->
+          let modules = read.stringOrNone "modules" |> Option.defaultValue ""
+          if modules = "" then $"{owner}.{name}" else $"{owner}.{modules}.{name}"
+        | _ -> h
+      (name, read.bytes "pt_def"))
+    |> Option.map (fun (name, ptDef) ->
+      let value = BS.PT.PackageValue.deserialize (PT.Hash h) ptDef
+      (name, PT2RT.Expr.toRT Map.empty 0 None value.body))
+
+  /// Keep <param dval> as the result of the value at <param hash>: its bytes saved, so it can be
+  /// serialized, and no access captured, so a kept closure cannot keep the authority it was made
+  /// under. A stream cannot be kept, and fails the value.
+  let keep
+    (persistBytes : string -> byte[] -> unit)
+    (hash : Hash)
+    (dval : Dval)
+    : PackageValue.PackageValue =
+    let dval = LibExecution.Bytes.promote persistBytes dval
+    let dval = LibExecution.Dval.stripCapturedAccess dval
+    if not (LibExecution.Dval.isPersistable dval) then
+      let reason =
+        LibExecution.Dval.nonPersistableReason dval
+        |> Option.defaultValue "value is not persistable"
+      raiseRTE (
+        RuntimeError.ValueFailed(
+          FQValueName.Package hash,
+          RuntimeError.Condition reason
+        )
+      )
+    let value = LibExecution.Dval.packageValue hash dval
+    let (Hash h) = hash
+    Sql.query
+      """
+      UPDATE package_values
+      SET rt_dval = @rt_dval, value_type = @value_type
+      WHERE hash = @hash AND rt_dval IS NULL
+      """
+    |> Sql.parameters
+      [ "hash", Sql.string h
+        "rt_dval", Sql.bytes (BS.RT.PackageValue.serialize hash value)
+        "value_type",
+        Sql.bytes (BS.RT.ValueType.serialize (RT.Dval.toValueType dval)) ]
+    |> Sql.executeStatement
+    value
+
+  /// Every value with no result yet.
+  let unevaluated () : List<Hash> =
+    Sql.query "SELECT hash FROM package_values WHERE rt_dval IS NULL"
+    |> Sql.executeRows (fun read -> Hash(read.string "hash"))
+
+  /// Find all value hashes that have the given ValueType (exact match). A value's type is known
+  /// once it has a result, so one not yet read is not found.
   let findByValueType (vt : RT.ValueType) : List<Hash> =
     let vtBytes = BS.RT.ValueType.serialize vt
     Sql.query

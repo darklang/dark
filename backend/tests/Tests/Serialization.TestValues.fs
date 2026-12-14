@@ -152,6 +152,7 @@ module RuntimeTypes =
       RTE.TypeNotFound typeName
       RTE.FnNotFound fnName
       RTE.ValueNotFound(RT.FQValueName.Package hashRT)
+      RTE.ValueFailed(RT.FQValueName.Package hashRT, RTE.DecimalOutOfRange)
       RTE.DeprecatedItemHalted hashRT
       RTE.Enum(RTE.Enums.ConstructionWrongNumberOfFields(typeName, "C", 1, 2))
       RTE.Enum(RTE.Enums.ConstructionCaseNotFound(typeName, "C"))

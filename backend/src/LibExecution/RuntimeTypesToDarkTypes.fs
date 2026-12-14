@@ -1969,7 +1969,8 @@ module RuntimeError =
       | _ -> Exception.raiseInternal "Invalid TrustedCommands.Action" []
 
 
-  let toDT (e : RuntimeError.Error) : Dval =
+  let rec toDT (e : RuntimeError.Error) : Dval =
+    System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
     let typeName =
       FQTypeName.fqPackage (
         PackageRefs.Type.LanguageTools.RuntimeTypes.RuntimeError.error ()
@@ -1999,6 +2000,8 @@ module RuntimeError =
           NameResolutionError.toDT e ]
       | RuntimeError.TypeNotFound name -> "TypeNotFound", [ FQTypeName.toDT name ]
       | RuntimeError.ValueNotFound name -> "ValueNotFound", [ FQValueName.toDT name ]
+      | RuntimeError.ValueFailed(name, error) ->
+        "ValueFailed", [ FQValueName.toDT name; toDT error ]
       | RuntimeError.FnNotFound name -> "FnNotFound", [ FQFnName.toDT name ]
       | RuntimeError.DeprecatedItemHalted target ->
         "DeprecatedItemHalted", [ Hash.toDT target ]
@@ -2026,7 +2029,8 @@ module RuntimeError =
 
     DEnum(typeName, typeName, [], caseName, fields)
 
-  let fromDT (d : Dval) : RuntimeError.Error =
+  let rec fromDT (d : Dval) : RuntimeError.Error =
+    System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
     match d with
     | DEnum(_, _, [], "Bool", [ e ]) -> RuntimeError.Bool(Bools.fromDT e)
     | DEnum(_, _, [], "BigInt", [ e ]) -> RuntimeError.BigInt(BigInts.fromDT e)
@@ -2064,6 +2068,8 @@ module RuntimeError =
       RuntimeError.TypeNotFound(FQTypeName.fromDT name)
     | DEnum(_, _, [], "ValueNotFound", [ name ]) ->
       RuntimeError.ValueNotFound(FQValueName.fromDT name)
+    | DEnum(_, _, [], "ValueFailed", [ name; error ]) ->
+      RuntimeError.ValueFailed(FQValueName.fromDT name, fromDT error)
     | DEnum(_, _, [], "FnNotFound", [ name ]) ->
       RuntimeError.FnNotFound(FQFnName.fromDT name)
     | DEnum(_, _, [], "DeprecatedItemHalted", [ target ]) ->

@@ -675,12 +675,7 @@ module Cli =
           LibExecution.Permissions.Policy.allowAll
 
         LibDB.Sqlite.Sql.warm ()
-        let pm = LibDB.PackageManager.rt
-        LibDB.Seed.growIfNeeded
-          (LibExecution.Host.Config.defaults (protectedPaths ()))
-          (fun () -> builtinsLazy.Force())
-          pm
-          (fun msg -> Browser.writeToTerminal (msg + "\r\n"))
+        LibDB.Seed.growIfNeeded (fun msg -> Browser.writeToTerminal (msg + "\r\n"))
         |> ignore<bool>
         // After the fold, never before: an edit the shipped store also carries has just lost its name
         // to the newer stamp, and this puts it back, as the desktop CLI does after an upgrade.

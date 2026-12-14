@@ -4067,6 +4067,8 @@ module RuntimeError =
     | TypeNotFound of name : FQTypeName.FQTypeName
     | FnNotFound of name : FQFnName.FQFnName
     | ValueNotFound of name : FQValueName.FQValueName
+    /// A value's body failed the first time the value was read.
+    | ValueFailed of name : FQValueName.FQValueName * error : Error
 
     /// Raised when calling a package fn whose hash is currently marked
     /// `Harmful` by a `Deprecate` op. Overridable via `ExecutionState.allowHarmful`
@@ -5008,6 +5010,14 @@ type PackageManager =
     getFn : FQFnName.Package -> Option<PackageFn.PackageFn>
     getTrait : FQTraitName.Package -> Option<Trait.Trait>
 
+    /// A value with no result yet: its name, for messages, and its body. `None` once it has
+    /// one, and when there is no such value. A value is evaluated when it is first read
+    /// (`Execution.packageValues`).
+    getUnevaluatedValue : FQValueName.Package -> Option<string * Instructions>
+
+    /// Keep a value's first result, and give it back as every later read gets it.
+    keepValue : FQValueName.Package -> Dval -> PackageValue.PackageValue
+
     /// Content-addressed blob bytes by SHA-256 hash. Returns [None]
     /// for missing hashes.
     getBytes : string -> Option<byte[]>
@@ -5048,6 +5058,9 @@ type PackageManager =
       getFn = (fun _ -> None)
       getValue = (fun _ -> None)
       getTrait = (fun _ -> None)
+      getUnevaluatedValue = (fun _ -> None)
+      keepValue =
+        (fun _ _ -> Exception.raiseInternal "no store to keep a value in" [])
       getBytes = (fun _ -> None)
       persistBytes = (fun _ _ -> ())
       isHarmful = (fun _ _ -> false)
@@ -5127,6 +5140,8 @@ type PackageManager =
           match Lookup.tryFindV id traitMap with
           | ValueSome hit -> hit
           | ValueNone -> pm.getTrait id
+      getUnevaluatedValue = pm.getUnevaluatedValue
+      keepValue = pm.keepValue
       getBytes = pm.getBytes
       persistBytes = pm.persistBytes
       isHarmful = pm.isHarmful

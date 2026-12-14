@@ -1,8 +1,8 @@
-/// Package values are pure.
+/// Package values are evaluated when saved or first read, and are pure.
 ///
-/// A `val` is evaluated once, when it is saved, by the interpreter, and every reader gets that
-/// result. So its evaluation may perform no effect, whoever saves it and whatever the instance
-/// policy allows: `val x = <clock read>` would freeze one machine's clock into the store, and
+/// A `val` is evaluated once, when it is saved or the first time something reads it, and every
+/// later reader gets that result, kept in this store only. So its evaluation may perform no effect, whoever reads it and
+/// whatever the instance policy allows: `val x = <clock read>` would freeze one moment's clock, and
 /// `val x = <command>` must not run a command the same expression is denied at `eval`.
 module Tests.PermissionEscape
 
@@ -58,21 +58,37 @@ let private isUnevaluated (PT.Hash hash) : Task<bool> =
   |> Sql.executeRow (fun read -> read.int64 "n")
   |> fun n -> Task.FromResult((n = 1L))
 
-let private evaluate () : Task<Result<unit, List<Seed.ValueEvaluationError>>> =
-  Seed.evaluateAllValues testHost (localBuiltIns pmPT) pmRT |> Task.FromResult
+/// Read the value at <param hash> the way a running program does: its kept result, or evaluated
+/// now and kept.
+let private read (PT.Hash hash) : Option<RT.PackageValue.PackageValue> =
+  LibExecution.Execution.packageValues
+    (localBuiltIns pmPT)
+    pmRT
+    testHost
+    (RT.Hash hash)
 
-/// Did evaluation report a failure for THIS value? Evaluation sweeps every
-/// pending value in the store, so an unrelated one must not decide the test.
-let private failureFor
-  (hash : PT.Hash)
-  (result : Result<unit, List<Seed.ValueEvaluationError>>)
-  : Option<string> =
-  match result with
-  | Ok() -> None
-  | Error errors ->
-    errors
-    |> List.tryFind (fun e -> e.hash = Some hash)
-    |> Option.map (fun e -> e.message)
+/// What reading the value at <param hash> raised, as a person sees it.
+let private failureOf (hash : PT.Hash) : Option<string> =
+  try
+    read hash |> ignore<Option<RT.PackageValue.PackageValue>>
+    None
+  with LibExecution.RuntimeTypes.RuntimeErrorException rte ->
+    let state =
+      LibExecution.Execution.createState
+        (localBuiltIns pmPT)
+        pmRT
+        LibExecution.Execution.noTracing
+        (fun _ _ _ _ -> ())
+        (fun _ _ _ _ -> ())
+        testHost
+    Some(
+      LibExecution.Execution.now state (fun state ->
+        LibExecution.Execution.runtimeErrorMessage state rte)
+    )
+
+/// The result kept for <param hash>, read from the store without the package manager's cache.
+let private kept (PT.Hash hash) : Option<RT.Dval> =
+  LibDB.RuntimeTypes.Value.get (RT.Hash hash) |> Option.map _.body
 
 let private refusedAsImpure (what : string) (message : Option<string>) : unit =
   match message with
@@ -87,10 +103,10 @@ let private refusedAsImpure (what : string) (message : Option<string>) : unit =
 let testEffectIsRefused =
   testTask "value evaluation: a body with an effect is refused, naming the value" {
     let! hash = storeUnevaluated "clock" clockCall
-    let! result = evaluate ()
-    refusedAsImpure "a clock read" (failureFor hash result)
+    let failure = failureOf hash
+    refusedAsImpure "a clock read" failure
     Expect.stringContains
-      (failureFor hash result |> Option.defaultValue "")
+      (failure |> Option.defaultValue "")
       "Test.PermissionEscape.clock"
       "the message names the value"
 
@@ -108,14 +124,9 @@ let testPureBodyIsEvaluated =
       storeUnevaluated
         "interpolated"
         (eStr [ strText "a"; strInterp (eStr [ strText "b" ]) ])
-    let! result = evaluate ()
-    Expect.isNone (failureFor hash result) "a pure body evaluates"
-    let (stored : Option<RT.PackageValue.PackageValue>) =
-      let (PT.Hash h) = hash
-      LibDB.RuntimeTypes.Value.get (RT.Hash h)
-    match stored with
+    match read hash with
     | Some value -> Expect.equal value.body (RT.DString "ab") "evaluated, not folded"
-    | None -> failtest "an evaluated value is stored"
+    | None -> failtest "a stored value reads"
   }
 
 let testEffectInCalledFnIsRefused =
@@ -137,16 +148,96 @@ let testEffectInCalledFnIsRefused =
           PT.PackageOp.SetName(loc "readsClock", PT.PackageFn clockFn.hash, None) ]
     let! hash =
       storeUnevaluated "callsClock" (eApply (ePackageFn clockHash) [] [ eUnit () ])
-    let! result = evaluate ()
-    refusedAsImpure "a clock read one call down" (failureFor hash result)
+    refusedAsImpure "a clock read one call down" (failureOf hash)
     let! stillNull = isUnevaluated hash
     Expect.isTrue stillNull "the value stays unevaluated"
   }
 
-// testSequenced because these share one store, and evaluation sweeps EVERY pending value in
-// it -- including ones another test just inserted and is about to assert on.
+let testFirstReadKeepsTheResult =
+  testTask
+    "a value is evaluated at its first read, not when it is stored or the store grows" {
+    let! hash = storeUnevaluated "firstRead" (eTuple (eInt64 40L) (eInt64 2L) [])
+    let _ = Seed.growIfNeeded ignore<string>
+    Expect.isNone (kept hash) "storing it and growing the store leave it unevaluated"
+
+    match read hash with
+    | Some value ->
+      Expect.equal
+        value.body
+        (RT.DTuple(RT.DInt64 40L, RT.DInt64 2L, []))
+        "the first read"
+    | None -> failtest "the value reads"
+    Expect.equal
+      (kept hash)
+      (Some(RT.DTuple(RT.DInt64 40L, RT.DInt64 2L, [])))
+      "and its result is kept"
+  }
+
+let testLaterReadsUseTheKeptResult =
+  testTask "a later read gets the kept result and does not evaluate again" {
+    let! hash = storeUnevaluated "keptRead" (eInt64 1L)
+    let _ = read hash
+    // Replace what is kept: a read that evaluated again would answer 1.
+    let (PT.Hash h) = hash
+    Sql.query "UPDATE package_values SET rt_dval = NULL WHERE hash = @hash"
+    |> Sql.parameters [ "hash", Sql.string h ]
+    |> Sql.executeStatement
+    let _ = LibDB.RuntimeTypes.Value.keep (fun _ _ -> ()) (RT.Hash h) (RT.DInt64 2L)
+    let uncached = { pmRT with getValue = LibDB.RuntimeTypes.Value.get }
+    match
+      LibExecution.Execution.packageValues
+        (localBuiltIns pmPT)
+        uncached
+        testHost
+        (RT.Hash h)
+    with
+    | Some value -> Expect.equal value.body (RT.DInt64 2L) "the kept result"
+    | None -> failtest "the value reads"
+  }
+
+let testANewBodyIsEvaluatedAgain =
+  testTask
+    "a value whose body changes is evaluated again, and the old result stays with the old body" {
+    let! first = storeUnevaluated "edited" (eInt64 1L)
+    let _ = read first
+    let! second = storeUnevaluated "edited" (eInt64 2L)
+    Expect.isNone (kept second) "the new body has no result yet"
+    match read second with
+    | Some value -> Expect.equal value.body (RT.DInt64 2L) "the new body's result"
+    | None -> failtest "the new body reads"
+    Expect.equal (kept first) (Some(RT.DInt64 1L)) "the old body keeps its own"
+  }
+
+let testTheOpCarriesOnlyTheBody =
+  testTask "the op that adds a value carries its body, never its result" {
+    let value = makeValue (eInt64 7L)
+    let op = PT.PackageOp.AddValue value
+    let (_ : int64) =
+      Inserts.insertAndApplyOps
+        [ op; PT.PackageOp.SetName(loc "carried", PT.PackageValue value.hash, None) ]
+    let opBlob () =
+      Sql.query "SELECT op_blob FROM package_ops WHERE id = @id"
+      |> Sql.parameters [ "id", Sql.string (string (Inserts.computeOpHash op)) ]
+      |> Sql.executeRow (fun read -> read.bytes "op_blob")
+    let before = opBlob ()
+    let _ = read value.hash
+    Expect.isSome (kept value.hash) "the value was evaluated"
+    Expect.equal (opBlob ()) before "reading it leaves its op as it was"
+    Expect.equal
+      (BS.PT.PackageOp.deserialize (Inserts.computeOpHash op) before)
+      op
+      "which holds the body alone"
+  }
+
+// testSequenced because these share one store.
 let tests =
   testSequenced
   <| testList
     "PermissionEscape"
-    [ testEffectIsRefused; testPureBodyIsEvaluated; testEffectInCalledFnIsRefused ]
+    [ testEffectIsRefused
+      testPureBodyIsEvaluated
+      testEffectInCalledFnIsRefused
+      testFirstReadKeepsTheResult
+      testLaterReadsUseTheKeptResult
+      testANewBodyIsEvaluatedAgain
+      testTheOpCarriesOnlyTheBody ]

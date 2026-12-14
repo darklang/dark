@@ -408,8 +408,7 @@ let private applyEdits () : string =
   let now = fingerprint ()
   if now <> recorded then refuse "the store's ops changed since it was loaded"
   // A store just installed from a seed holds ops it has not folded yet.
-  if LibDB.Seed.needsGrowing () then
-    LibDB.Seed.growIfNeeded Utils.host Builtins.all PM.rt print |> ignore<bool>
+  if LibDB.Seed.needsGrowing () then LibDB.Seed.growIfNeeded print |> ignore<bool>
   let files = LoadPackagesFromDisk.files ()
   let current =
     files
@@ -518,9 +517,6 @@ let private applyEdits () : string =
 
     let _ = LibDB.Inserts.commitAllAsBaseline "package reload (baseline)"
     LibDB.PackageRefsGenerator.generate true LibDB.PackageRefsGenerator.Hold
-    match LibDB.Seed.evaluateAllValues Utils.host (Builtins.all ()) PM.rt with
-    | Ok() -> ()
-    | Error _ -> refuse "some values failed to evaluate"
 
   writeRecord files
   let decls = work |> List.sumBy (fun (_, _, _, changes) -> List.length changes)

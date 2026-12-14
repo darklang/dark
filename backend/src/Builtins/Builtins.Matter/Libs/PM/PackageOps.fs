@@ -27,48 +27,37 @@ let private unresolvedTraitCallTypeName () =
   )
 
 
-/// The evaluation failures that belong to THIS call's values. Evaluation also sweeps unrelated
-/// pending values, so match on location as well as hash: a refresh may move a value's hash while
-/// its location stays put.
-let private ownEvaluationFailures
+/// Evaluate each value <param ops> adds, keeping its result, and say which failed: the value's
+/// name and why. A value is evaluated when it is saved, so a save of one that fails is refused.
+let private failedValues
+  (state : ExecutionState)
   (ops : List<PT.PackageOp>)
-  (evaluated : Result<unit, List<LibDB.Seed.ValueEvaluationError>>)
-  : List<LibDB.Seed.ValueEvaluationError> =
-  let addedValueHashes =
+  : List<string> =
+  let names =
     ops
     |> List.choose (fun op ->
       match op with
-      | PT.PackageOp.AddValue value -> Some value.hash
+      | PT.PackageOp.SetName(location, PT.PackageValue hash, _) ->
+        Some(hash, LibDB.PackageLocation.toFQN location)
       | _ -> None)
-    |> Set.ofList
-
-  let addedValueLocations =
-    ops
-    |> List.choose (fun op ->
-      match op with
-      | PT.PackageOp.SetName(location, PT.PackageValue _, _) ->
-        Some(LibDB.PackageLocation.toFQN location)
-      | _ -> None)
-    |> Set.ofList
-
-  match evaluated with
-  | Ok() -> []
-  | Error errors ->
-    errors
-    |> List.filter (fun e ->
-      let byHash =
-        match e.hash with
-        | Some hash -> Set.contains hash addedValueHashes
-        | None -> false
-      byHash || Set.contains e.location addedValueLocations)
-
-let private failureText (failures : List<LibDB.Seed.ValueEvaluationError>) : string =
-  // Show the value's name and leave out its hash. The value was not saved, so the
-  // hash points at nothing.
-  failures
-  |> List.map (fun e ->
-    if e.location = "" then e.message else $"{e.location}: {e.message}")
-  |> String.concat "\n"
+    |> Map.ofList
+  ops
+  |> List.choose (fun op ->
+    match op with
+    | PT.PackageOp.AddValue value ->
+      let (PT.Hash h) = value.hash
+      let name = Map.tryFind value.hash names |> Option.defaultValue h
+      try
+        state.values.package (Hash h) |> ignore<Option<PackageValue.PackageValue>>
+        None
+      with
+      | RuntimeErrorException(RuntimeError.ValueFailed(_, rte)) ->
+        let shown =
+          LibExecution.Execution.now state (fun state ->
+            LibExecution.Execution.runtimeErrorMessage state rte)
+        Some $"{name}: evaluation failed - {shown}"
+      | ex -> Some $"{name}: evaluation failed - {ex.Message}"
+    | _ -> None)
 
 
 /// Author <param ops> onto <param branchId>, uncommitted: THE authoring path, behind `scmAddOps` and
@@ -77,7 +66,7 @@ let private failureText (failures : List<LibDB.Seed.ValueEvaluationError>) : str
 /// landed.
 ///
 /// Stabilize, store and fold through the guarded path, then -- on main -- re-resolve the draft around
-/// what landed, and evaluate new values.
+/// what landed, and evaluate the values it adds.
 let private authorOpsWith
   (insert : PT.BranchId -> List<PT.PackageOp> -> Result<int64, string>)
   (exeState : ExecutionState)
@@ -125,34 +114,15 @@ let private authorOpsWith
             pm
         ()
 
-      // Evaluate the values whose result is still missing, once, with no effects allowed
-      // (`Execution.evaluateValue`). A value that fails is reported, and the caller takes its
-      // binding back out (`SCM.PackageOps`), so it is refused rather than saved.
-      let evaluated =
-        LibDB.Seed.evaluateAllValues
-          (LibExecution.Host.Config.defaults exeState.host.protectedPaths)
-          exeState.builtins
-          LibDB.PackageManager.rt
-
-      match ownEvaluationFailures ops evaluated with
+      // A value that fails is reported, and the caller takes its binding back out
+      // (`SCM.PackageOps`), so it is refused rather than saved.
+      match failedValues exeState stabilizedOps with
       | [] -> Ok insertedCount
-      | failures -> Error(failureText failures)
+      | failures -> Error(String.concat "\n" failures)
 
 
 let authorOps = authorOpsWith LibDB.Inserts.insertUntrustedOps
 
-
-/// Evaluate the values a merge just folded into main. What fails stays unevaluated, as it would
-/// after any fold.
-let evaluateLandedValues (exeState : ExecutionState) : unit =
-  let builtins : Builtins =
-    { values = exeState.values.builtIn; fns = exeState.fns.builtIn }
-  let _ =
-    LibDB.Seed.evaluateAllValues
-      (LibExecution.Host.Config.defaults exeState.host.protectedPaths)
-      builtins
-      LibDB.PackageManager.rt
-  ()
 
 let private addOpsFn
   (insert : PT.BranchId -> List<PT.PackageOp> -> Result<int64, string>)

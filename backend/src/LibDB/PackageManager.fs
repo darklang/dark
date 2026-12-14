@@ -791,6 +791,8 @@ let rt : RT.PackageManager =
   { getType = withCache PMRT.Type.get
     getFn = withCache PMRT.Fn.get
     getValue = withCache PMRT.Value.get
+    getUnevaluatedValue = PMRT.Value.getUnevaluated
+    keepValue = PMRT.Value.keep PMRT.Bytes.insert
     getTrait =
       withCache (fun (RT.Hash h) ->
         PMPT.Trait.get (PT.Hash h) |> (Option.map PT2RT.Trait.toRT))

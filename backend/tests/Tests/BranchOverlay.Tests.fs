@@ -80,7 +80,7 @@ let private darkBranch (branchId : PT.BranchId) : string =
 /// moved. Into main that flips and folds; into a branch it retags.
 let private mergeIntoParent (branchId : PT.BranchId) : Task<int64> =
   task {
-    match LibDB.ScmActions.merge branchId [] (fun _ -> ()) (fun () -> ()) with
+    match LibDB.ScmActions.merge branchId [] (fun _ -> ()) with
     | Ok r -> return r.moved
     | Error(LibDB.ScmActions.Failed e) -> return failtest $"the merge failed: {e}"
     | Error(LibDB.ScmActions.Refused _) -> return failtest "the merge was refused"
@@ -808,8 +808,7 @@ let reuseBranchIdRevives =
   }
 
 /// A value authored on a branch: its content lands in the shared `package_values`, so it can be
-/// evaluated and read by hash, but its NAME is the branch's alone. And an EXPRESSION body has to
-/// materialise into rt_dval, or getValue returns nothing.
+/// evaluated and read by hash, but its NAME is the branch's alone.
 let branchValueContentFoldIsolatesName =
   testTask
     "a branch value's content is shared and evaluated, its name stays on the branch" {
@@ -841,13 +840,14 @@ let branchValueContentFoldIsolatesName =
     Expect.isSome onBranch "and it is the branch's"
 
     let builtins = Builtins.CliHost.Libs.Cli.builtinsToUse ()
-    let _ = Seed.evaluateAllValues TestUtils.TestUtils.testHost builtins PM.rt
-    let (evaluated : Option<RT.PackageValue.PackageValue>) =
-      LibDB.RuntimeTypes.Value.get (RT.Hash valueHash)
-    match evaluated with
-    | Some pv ->
-      Expect.equal pv.body (RT.DInt64 7L) "the value materialised to 3+4=7"
-    | None -> Tests.failtest "rt_dval was NULL after evaluateAllValues"
+    let read =
+      LibExecution.Execution.packageValues
+        builtins
+        PM.rt
+        TestUtils.TestUtils.testHost
+    match read (RT.Hash valueHash) with
+    | Some pv -> Expect.equal pv.body (RT.DInt64 7L) "the value reads as 3+4=7"
+    | None -> Tests.failtest "the value did not read"
 
     do! cleanupBranch b
     execSqlP
@@ -1535,7 +1535,7 @@ let interruptedMergeLeavesNothingHalfDone =
     let! _ = author b ops
     let! opIds = branchOpIds b
     let footprint () = actionFootprint b opIds message modName
-    let merge () = LibDB.ScmActions.merge b [] (fun _ -> ()) (fun () -> ())
+    let merge () = LibDB.ScmActions.merge b [] (fun _ -> ())
 
     for step in [ "merge.committed"; "merge.moved"; "merge.folded"; "merge.marked" ] do
       do! stoppedAt step footprint merge
@@ -1552,39 +1552,6 @@ let interruptedMergeLeavesNothingHalfDone =
       after
       $"effective={List.length opIds} applied={List.length opIds} committed={List.length opIds} commits=1 "
       $"its ops are main's, folded, and committed under one merge commit: {after}"
-
-    do! dropCommitsAndOps message opIds
-    do! cleanupBranch b
-    execSqlP "DELETE FROM locations WHERE modules = @m" [ "m", Sql.string modName ]
-  }
-
-/// Values are evaluated after the merge commits, so an evaluation that fails cannot undo it. The merge
-/// has to say what it is: landed, with a warning, not a failure the store does not reflect.
-let failedEvaluationAfterAMergeIsAWarning =
-  testTask
-    "a merge whose values then fail to evaluate has merged, and says so with a warning" {
-    let modName = "MergeEvalFails"
-    let message = "merged branch \"merge-eval\""
-    let! b = freshBranch "test-merge-eval" "merge-eval"
-    let! ops = parsePackageOps (namedSource modName 8812)
-    let! _ = author b ops
-    let! opIds = branchOpIds b
-    let footprint () = actionFootprint b opIds message modName
-
-    let result =
-      LibDB.ScmActions.merge b [] (fun _ -> ()) (fun () ->
-        Exception.raiseInternal "evaluation blew up (test)" [])
-    match result with
-    | Ok(r : LibDB.ScmActions.Reconciled) ->
-      Expect.equal r.moved (int64 (List.length opIds)) "the merge moved every op"
-      Expect.stringContains
-        r.warning
-        "evaluation blew up (test)"
-        "and the warning says why"
-    | Error e -> failtest $"a merge that landed reported a failure: {e}"
-    let! after = footprint ()
-    Expect.stringContains after "tags=0 " "the branch holds nothing once merged"
-    Expect.stringContains after "finished=1 " $"and is marked merged: {after}"
 
     do! dropCommitsAndOps message opIds
     do! cleanupBranch b
@@ -1768,7 +1735,6 @@ let tests =
       refLookupSaysWhyItMissed
       overlayPairsByHashNotAdjacency
       interruptedMergeLeavesNothingHalfDone
-      failedEvaluationAfterAMergeIsAWarning
       interruptedArchiveLeavesNothingHalfDone
       interruptedCommitWritesNoEmptyCommit
       interruptedBranchDiscardKeepsRowsWithTheirOps

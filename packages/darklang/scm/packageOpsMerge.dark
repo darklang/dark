@@ -111,17 +111,14 @@ let commitOn(
         collapse = namings == Namings.Collapse })
 
 
-/// What a merge did: how many ops moved, and what it auto-resolved on the way. `warning` is
-/// something that went wrong after it landed (its values failed to evaluate), or "".
+/// What a merge did: how many ops moved, and what it auto-resolved on the way.
 type MergeOutcome =
   { merged: Int64
 
     conflicts: List<Conflicts.Conflict>
 
     /// The branch's callers repointed at the parent's version before it landed.
-    repointed: List<String>
-
-    warning: String }
+    repointed: List<String> }
 
 
 /// What stopped a merge: the gate said no, or the mechanism failed partway through.
@@ -155,8 +152,7 @@ let mergeBranch(branchId: Uuid): Result<MergeOutcome, MergeError> =
   | Ok(repoints) ->
     match Actions.merge(Actions.MergeAction.IntoParent(branchId, repoints)) with
     | Ok(r) ->
-      MergeOutcome
-        { merged = r.moved, conflicts = r.conflicts, repointed = r.repointed, warning = r.warning }
+      MergeOutcome { merged = r.moved, conflicts = r.conflicts, repointed = r.repointed }
       |> Result.Ok
     | Error(Refused(IsMain)) -> Error(MergeError.Refused(Branches.MergeRefusal.IsMain))
     | Error(Refused(NothingToMerge)) ->

@@ -407,6 +407,10 @@ module RuntimeError =
       [ ES.String("Type "), ES.TypeName(name), ES.String(" couldn't be found") ]
     | ValueNotFound(name) ->
       [ ES.String("Value "), ES.ValueName(name), ES.String(" couldn't be found") ]
+    | ValueFailed(name, error) ->
+      Stdlib.List.concat(
+        [ ES.String("Value "), ES.ValueName(name), ES.String(" failed: ") ],
+        toSegments(error))
     | FnNotFound(name) ->
       [ ES.String("Function "), ES.FunctionName(name), ES.String(" couldn't be found") ]
     | DeprecatedItemHalted(target) ->

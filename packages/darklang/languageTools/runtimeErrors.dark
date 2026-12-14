@@ -306,6 +306,9 @@ type Error =
 
   | ValueNotFound(name: FQValueName.FQValueName)
 
+  /// A value's body failed the first time the value was read.
+  | ValueFailed(name: FQValueName.FQValueName, error: Error)
+
   /// Invoked a package fn whose content hash is marked `Harmful` via a
   /// Deprecate op. Override with --allow-harmful on run/eval.
   | DeprecatedItemHalted(target: FQFnName.Package)

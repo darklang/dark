@@ -464,221 +464,34 @@ let rebuildProjections () : int64 =
   folded
 
 
-/// One value that could not be evaluated. Structured rather than pre-formatted
-/// so a caller can tell ITS OWN failures from an unrelated value that was
-/// already sitting unevaluated in the store — `scmAddOps` reports only the
-/// former, since it evaluates every pending value, not just the ones it added.
-type ValueEvaluationError =
-  {
-    /// `None` for a whole-batch failure (non-convergence) that names no value.
-    hash : Option<PT.Hash>
-    location : string
-    message : string
-  }
-
-module ValueEvaluationError =
-  let toString (e : ValueEvaluationError) : string =
-    match e.hash with
-    | None -> e.message
-    | Some(PT.Hash h) -> $"Value {h} ({e.location}): {e.message}"
-
-
-/// The state package values are evaluated in. No policy is installed: a value runs under
-/// `Execution.valueAccess` whoever stores it, which allows no effect at all, so neither the
-/// instance policy nor anyone's package approvals could change the outcome.
-let private valueState
-  (host : LibExecution.Host.Config)
-  (builtins : RT.Builtins)
-  (pm : RT.PackageManager)
-  : RT.ExecutionState =
-  let notify _ _ _ _ = ()
-  let sendException _ _ _ _ = ()
-  Execution.createState builtins pm Execution.noTracing sendException notify host
-
-/// A failed evaluation as the message `ValueEvaluationError` carries.
-let private failureMessage
-  (state : RT.ExecutionState)
-  (rte : RT.RuntimeError.Error)
-  : string =
-  let shown =
-    Execution.now state (fun state -> Execution.runtimeErrorMessage state rte)
-  $"evaluation failed - {shown}"
-
-/// What the store keeps for an evaluated value: its bytes saved, so it can be serialized, and
-/// no access captured, so a stored closure cannot keep the authority it was made under.
-/// Streams cannot be stored, and are refused here with the reason.
-let private prepareForStore
-  (pm : RT.PackageManager)
-  (dval : RT.Dval)
-  : Result<RT.Dval, string> =
-  let dval = LibExecution.Bytes.promote pm.persistBytes dval
-  let dval = LibExecution.Dval.stripCapturedAccess dval
-  if LibExecution.Dval.isPersistable dval then
-    Ok dval
-  else
-    let reason =
-      LibExecution.Dval.nonPersistableReason dval
-      |> Option.defaultValue "value is not persistable"
-    Error $"cannot store in val — {reason}"
-
-/// Write an evaluated value's result where `getValue` reads it.
-///
-/// `AddValue` carries neither the result nor its hash, so every machine that folds the op
-/// evaluates the value again, in `evaluateAllValues`.
-let private storeResult (valueHash : PT.Hash) (dval : RT.Dval) : unit =
-  let rtHash = PT2RT.Hash.toRT valueHash
-  let rtValue = LibExecution.Dval.packageValue rtHash dval
-  let (Hash defHash) = valueHash
-  Sql.query
-    """
-    UPDATE package_values
-    SET rt_dval = @rt_dval, value_type = @value_type
-    WHERE hash = @hash AND rt_dval IS NULL
-    """
-  |> Sql.parameters
-    [ "hash", Sql.string defHash
-      "rt_dval", Sql.bytes (BS.RT.PackageValue.serialize rtHash rtValue)
-      "value_type", Sql.bytes (BS.RT.ValueType.serialize (RT.Dval.toValueType dval)) ]
-  |> Sql.executeStatement
-
-/// Evaluate all package values that have NULL rt_dval.
-/// Multi-pass: values may depend on other values, so we retry until convergence.
-let evaluateAllValues
-  (host : LibExecution.Host.Config)
-  (builtins : RT.Builtins)
-  (pm : RT.PackageManager)
-  : Result<unit, List<ValueEvaluationError>> =
-  let exeState = valueState host builtins pm
-
-  let maxPasses = 10
-
-  let unevaluated () =
-    Sql.query
-      """
-        SELECT pv.hash, pv.pt_def, l.owner, l.modules, l.name
-        FROM package_values pv
-        LEFT JOIN locations l ON l.item_hash = pv.hash AND l.live = 1
-        WHERE pv.rt_dval IS NULL
-        GROUP BY pv.hash
-        """
-    |> Sql.executeRows (fun read ->
-      let hash = Hash(read.string "hash")
-      let ptDef = read.bytes "pt_def"
-      let owner = read.stringOrNone "owner" |> Option.defaultValue "?"
-      let modules = read.stringOrNone "modules" |> Option.defaultValue ""
-      let name = read.stringOrNone "name" |> Option.defaultValue "?"
-      let fullName =
-        if modules = "" then $"{owner}.{name}" else $"{owner}.{modules}.{name}"
-      (hash, ptDef, fullName))
-
-  let evaluate
-    (
-      valueHash : Hash,
-      ptDefBytes : byte[],
-      fullName : string
-    ) : Result<unit, ValueEvaluationError> =
-    let fail message =
-      Error { hash = Some valueHash; location = fullName; message = message }
-    try
-      let ptValue = BS.PT.PackageValue.deserialize valueHash ptDefBytes
-      match
-        Execution.now exeState (fun state ->
-          Execution.evaluateValue state fullName ptValue.body)
-      with
-      | Error(rte, _callStack) ->
-        let message = failureMessage exeState rte
-        fail message
-      | Ok dval ->
-        match prepareForStore pm dval with
-        | Error message -> fail message
-        | Ok dval ->
-          storeResult valueHash dval
-          Ok()
-    with ex ->
-      fail $"exception - {ex.Message}"
-
-  // Stops when nothing is left, when a pass evaluates nothing, or after maxPasses.
-  let rec passes (pass : int) : List<ValueEvaluationError> =
-    let unevaluatedValues = unevaluated ()
-    if List.isEmpty unevaluatedValues then
-      []
-    else if pass > maxPasses then
-      [ { hash = None
-          location = ""
-          message =
-            $"Gave up after {maxPasses} passes with "
-            + $"{List.length unevaluatedValues} values remaining" } ]
-    else
-      let results = List.map evaluate unevaluatedValues
-      let errors =
-        results
-        |> List.choose (fun r ->
-          match r with
-          | Error e -> Some e
-          | Ok() -> None)
-      if List.length errors = List.length results then errors else passes (pass + 1)
-
-  let lastErrors = passes 1
-
-  if List.isEmpty lastErrors then Ok() else Error lastErrors
-
-
-/// The grow step for CLI/test startup: apply unapplied ops, generate package ref hashes, evaluate values.
-/// On a warm DB it's a single fast lookup past the mark. `getBuiltins` is a function, not a value, because builtins
-/// must be constructed AFTER the hashes exist (construction triggers PackageRefs hash lookups).
-///
-/// Values are evaluated as every value is (`evaluateAllValues`), with no effects allowed, so a
-/// value folded in from elsewhere cannot do here what it could not do where it was saved.
-/// Whether <fn growIfNeeded> has anything to do: an op still to apply, or a value not yet
-/// evaluated. Asked before taking the upgrade lock, so a start with nothing to grow takes none.
+/// Whether <fn growIfNeeded> has anything to do: an op still to apply. Asked before taking the
+/// upgrade lock, so a start with nothing to grow takes none.
 let needsGrowing () : bool =
   let pending = AppliedOps.pending "1"
-  Sql.query
-    $"SELECT EXISTS({pending})
-       OR EXISTS(SELECT 1 FROM package_values WHERE rt_dval IS NULL) AS needed"
+  Sql.query $"SELECT EXISTS({pending}) AS needed"
   |> Sql.executeRow (fun read -> read.int64 "needed")
   |> fun n -> n > 0L
 
 
-let growIfNeeded
-  (host : LibExecution.Host.Config)
-  (getBuiltins : unit -> RT.Builtins)
-  (pm : RT.PackageManager)
-  (log : string -> unit)
-  : bool =
+/// The grow step for CLI/test startup: apply unapplied ops. On a warm DB it's a single fast
+/// lookup past the mark. Values are not evaluated here: each is evaluated when it is first read
+/// (`Execution.packageValues`).
+let growIfNeeded (log : string -> unit) : bool =
   use _span = Telemetry.span "seed.growIfNeeded" []
   let appliedCount =
     Telemetry.time "seed.applyOps" [] (fun () -> applyUnappliedOps ())
-  // A store can have every op applied yet still hold unevaluated values (rt_dval NULL): after a
-  // migration that re-marks ops applied without evaluating, or a store copied/built without a final grow
-  // (the test seed does exactly this). Gating evaluation on `appliedCount > 0` alone leaves those values
-  // NULL forever, and a NULL `rt_dval` reads as "value not found". Evaluate whenever any value is
-  // unevaluated so the store self-heals on startup. Answered from `idx_package_values_unevaluated`,
-  // which holds only those values, so a warm start does not read the table to find none.
-  let hasUnevaluatedValues =
-    Sql.query
-      "SELECT EXISTS(SELECT 1 FROM package_values WHERE rt_dval IS NULL) AS has_null"
-    |> Sql.executeRow (fun read -> read.int64 "has_null")
-    |> (fun n -> n > 0L)
-  if appliedCount > 0L then
-    log $"Growing package DB from ops ({appliedCount} ops to apply)..."
-    Telemetry.event "seed.applyOps.count" [ ("count", string appliedCount) ]
   // ABI type identities are PINNED: the committed package-ref-hashes.txt is authoritative, loaded by
   // PackageRefs on first access, and nothing here regenerates it. Regenerating on boot would let the
   // kernel's type identities float on whatever the local store happened to hash to. The generator is a
   // DEV tool (reload-packages / LocalExec fill), where regenerating produces a reviewable git diff,
   // which is what a re-pin should be.
-  if appliedCount > 0L || hasUnevaluatedValues then
-    let _evalResult =
-      Telemetry.time "seed.evaluateValues" [] (fun () ->
-        evaluateAllValues host (getBuiltins ()) pm)
+  if appliedCount > 0L then
+    log $"Growing package DB from ops ({appliedCount} ops to apply)..."
+    Telemetry.event "seed.applyOps.count" [ ("count", string appliedCount) ]
     if not (LibDB.Sqlite.isLayer LibDB.Sqlite.currentDbPath) then
       Telemetry.time "seed.walCheckpoint" [] (fun () ->
         Sql.query "PRAGMA wal_checkpoint(TRUNCATE);" |> Sql.executeStatement)
-    // Announce only when we grew from real op work; a pure self-heal (evaluating stray unevaluated values
-    // with no new ops) is silent maintenance, and must not print to stdout, or it pollutes captured CLI
-    // output (e.g. a caller comparing exact command output).
-    if appliedCount > 0L then log "Package DB ready"
+    log "Package DB ready"
     true
   else
     false

@@ -537,11 +537,6 @@ Do not prefix the update with `MyType`; the record type comes from `state`.
 **`let f() = <a literal>` rebuilds it on every call.** A nullary function whose body is a constant is
 not a constant; `val` is evaluated once. If the body doesn't depend on anything, make it a `val`.
 
-**Except on the at-rest checker's path, where a `val` is a bug.** The checker runs inside
-`reloadPackages` before `evaluateAllValues`, so reading a package value raises `ValueNotFound`,
-`guarded` empties the whole batch, and the reload records no trait-call resolutions and still
-prints Success. Use a function there.
-
 **A nested function's parameters must be annotated**, as in a top-level fn. Values and local lets
 may be annotated too: `val xs: List<String> = [...]`, `let x: UInt8 = 0`.
 
@@ -609,10 +604,9 @@ default: package loading, computation, local storage, and printing work, while
 filesystem, network, process, and environment access are denied. Missing or corrupt
 policy data fails closed. `permissions allow all` is available for development.
 
-**Package `val`s must not depend on the host.** They are evaluated once and stored;
-trusted seed builds can therefore hide permission failures and freeze build-machine
-state. Use a function for environment-dependent work. `PermissionEscape.Tests` checks
-shipped values under guest policy.
+**Package `val`s must not depend on the host.** They are evaluated once, on first
+read, and that result is kept. Use a function for environment-dependent work.
+`PermissionEscape.Tests` checks values under guest policy.
 
 **A forwarding wrapper has no frame.** `let map(list, fn) = Builtin.listMap(list, fn)`
 is elided on both the first call and the cached `Apply` path. Both must establish
