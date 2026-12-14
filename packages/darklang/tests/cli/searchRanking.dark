@@ -274,6 +274,9 @@ test conceptNotes =
       says("channel send receive", "Exec.spawn")
       says("array index get", "List.getAt")
       says("exit with code", "`main` returns")
+      says("key value store database", "in a file")
+      says("mutable reference cell", "no mutable")
+      says("repeat forever loop", "List.fold")
       Cli.Packages.Search.conceptNote("read a text file")
       |> Stdlib.Test.equal(None)
 
@@ -497,7 +500,13 @@ test plainQuestionsFindTheFunctionNeeded = Instance.withInstance(fun i ->
     ("sleep for some milliseconds", "Darklang.Stdlib.Cli.Posix.sleep")
     ("base64 encode bytes", "Darklang.Stdlib.Base64.encode")
     ("get a value from a dictionary", "Darklang.Stdlib.Dict.get")
-    ("sort a list", "Darklang.Stdlib.List.sort") ]
+    ("sort a list", "Darklang.Stdlib.List.sort")
+    ("sha256 hash bytes", "Darklang.Stdlib.Crypto.sha256")
+    ("print without newline", "Darklang.Stdlib.print")
+    ("regular expression match", "Darklang.Stdlib.Regex.isMatch")
+    ("read all of standard input", "Darklang.Stdlib.Cli.Stdin.readAll")
+    ("sort list by key", "Darklang.Stdlib.List.sortBy")
+    ("bytes to list of uint8", "Darklang.Stdlib.Bytes.toList") ]
   |> Stdlib.List.map(fun((question, wanted)) ->
     let out =
       Instance.said(

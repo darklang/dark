@@ -1,9 +1,11 @@
 module Darklang.Stdlib
 
+/// Print <param str> to stdout without a newline after it; <fn printLine> adds one.
 let print(str: String): Unit =
   Builtin.print(str)
 
 
+/// Print <param str> to stdout, followed by a newline.
 let printLine(str: String): Unit =
   Builtin.printLine(str)
 

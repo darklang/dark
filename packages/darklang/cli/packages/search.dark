@@ -164,7 +164,7 @@ let conceptNote(query: String): Option<String> =
     Some(
       "  (`List.map` spreads across cores and overlaps reads by itself; `dark docs processes` has more)")
   else if
-    has([ "mutable", "mutation", "global", "ref", "in-memory", "memory" ])
+    has([ "mutable", "mutation", "global", "ref", "cell", "atom", "atomic", "in-memory", "memory" ])
     || has([ "state" ]) && has([ "shared", "between", "requests" ])
   then
     Some(
@@ -180,6 +180,14 @@ let conceptNote(query: String): Option<String> =
   else if has([ "array", "arrays", "vector" ]) then
     Some(
       "  (Dark's sequence is `List`: `Stdlib.List.getAt(xs, i)` reads by index, `Stdlib.List.setAt(xs, i, x)` replaces one)")
+  else if
+    has([ "database", "databases", "datastore", "sql", "sqlite", "persist", "persistent" ])
+  then
+    Some(
+      "  (Dark has no database: keep data in a file, `Stdlib.Cli.File.writeText` with `Stdlib.Json.serialize`, and read it back with `Stdlib.Json.parse`)")
+  else if has([ "loop", "while", "forever" ]) then
+    Some(
+      "  (Dark has no `while` or `for`: a function calls itself, or `List.fold` and `List.map` go over `List.range(0, n)`)")
   else if has([ "exit" ]) then
     Some("  (a program's exit code is the Int64 its `main` returns; a script's is its last value)")
   else if has([ "exception", "exceptions", "throw", "panic", "raise" ]) then
@@ -205,8 +213,16 @@ let storeText(query: String): String =
     |> Stdlib.String.join(" ")
 
 
-// What a whole query may also mean, for words that mean something only together.
+// What a query may also mean, for two words in a row that mean something only together:
+// `read all of standard input` is also `Cli.Stdin.readAll`.
 let phraseSynonyms(words: List<String>): List<String> =
+  Stdlib.List.zipShortest(words, Stdlib.List.drop(words, 1))
+  |> Stdlib.List.map(fun((first, second)) -> pairSynonyms([ first, second ]))
+  |> Stdlib.List.flatten
+  |> Stdlib.List.unique
+
+
+let pairSynonyms(words: List<String>): List<String> =
   match words with
   | ["current", "time"] -> [ "DateTime.now" ]
   | ["current", "date"] -> [ "DateTime.now" ]
@@ -218,6 +234,11 @@ let phraseSynonyms(words: List<String>): List<String> =
   | ["write", "file"] -> [ "Cli.File.writeText" ]
   | ["html", "escape"] -> [ "Html.escapeHtml" ]
   | ["escape", "html"] -> [ "Html.escapeHtml" ]
+  | ["regular", "expression"] | ["regular", "expressions"] -> [ "Regex" ]
+  | ["standard", "input"] -> [ "Cli.Stdin.readAll" ]
+  | ["standard", "output"] -> [ "print", "printLine" ]
+  | ["standard", "error"] -> [ "printErrorLine" ]
+  | ["key", "value"] -> [ "Dict" ]
   | _ -> []
 
 
@@ -786,12 +807,12 @@ let signatureOf(branchId: Uuid, name: String): Option<(String * String)> =
 // 1. Add the words people type to the docs of the functions missed (`Int64.parse`,
 //    `DateTime.now`, `Json.parse`, `List.any`...), and add those questions to the test
 //    `plainQuestionsFindTheFunctionNeeded`.
-// 2. Score every search the same way (e.g. BM25): rarer words count more, the name more than
-//    the docs. This function does a rough version of that for misses only.
+// 2. Score every search the same way this function scores misses (rarer words count more, the
+//    name more than the docs).
 // 3. A few synonyms, like integer -> Int64 and directory -> Dir. It's a list to maintain,
 //    so keep it short.
-/// The closest matches when nothing has every word: items matching two or more of the words,
-/// best first. Rarer words count for more, so `shell` (26 matches) outweighs `and` (1,372).
+/// The closest matches when nothing has every word, best first: each word an item matches adds
+/// to its score, rarer words more, so `shell` (26 matches) outweighs `and` (1,372).
 let bestPartialMatches(
   ranker: Ranker,
   perWord: List<(String * LanguageTools.ProgramTypes.Search.SearchResults)>,
@@ -804,30 +825,66 @@ let bestPartialMatches(
     |> Stdlib.List.fold(1, fun(acc, n) -> Stdlib.max(acc, n))
     |> Stdlib.Int64.toFloat64
 
-  // Each match: the item's tier, its sort key, its name, the word, and what the word scores.
-  // A word in the item's name, not just its docs, counts double.
-  let scored(
-    word: String,
-    weight: Float64,
-    item: LanguageTools.ProgramTypes.LocatedItem<'a>)
-    : (String * (String * String * String * Float64)) =
-    let loc = item.location
-    let (key, name) = suggestionWithSortKey(ranker, item)
-    let inName =
-      Stdlib.String.contains(Stdlib.String.toLowercase(loc.name), Stdlib.String.toLowercase(word))
-
-    (name, (tier(loc.owner, loc.modules), key, word, if inName then weight * 2.0 else weight))
-
-  let matches =
+  // Every match: the word, its weight (rarer words weigh more), the item and its docs.
+  let found =
     perWord
     |> Stdlib.List.map(fun((word, results)) ->
       let count = Stdlib.Int64.toFloat64(Stdlib.max(itemCount(results), 1))
       let weight = Stdlib.Float64.sqrt(commonest / count)
+      let lower = Stdlib.String.toLowercase(word)
       Stdlib.List.flatten(
-        [ results.fns |> Stdlib.List.map(fun item -> scored(word, weight, item))
-          results.types |> Stdlib.List.map(fun item -> scored(word, weight, item))
-          results.values |> Stdlib.List.map(fun item -> scored(word, weight, item)) ]))
+        [ results.fns
+          |> Stdlib.List.map(fun item ->
+            (
+              (lower, weight, item.location, item.entity.description),
+              suggestionWithSortKey(ranker, item)))
+
+          results.types
+          |> Stdlib.List.map(fun item ->
+            (
+              (lower, weight, item.location, item.entity.description),
+              suggestionWithSortKey(ranker, item)))
+
+          results.values
+          |> Stdlib.List.map(fun item ->
+            (
+              (lower, weight, item.location, item.entity.description),
+              suggestionWithSortKey(ranker, item))) ]))
     |> Stdlib.List.flatten
+
+  let wordsIn = fun docs ->
+    Stdlib.Int64.toFloat64(Stdlib.List.length(Stdlib.String.split(docs, " ")))
+
+  let totalDocs =
+    found |> Stdlib.List.fold(0.0, fun(sum, ((_, _, _, docs), _)) -> sum + wordsIn(docs))
+
+  let averageDocs =
+    if Stdlib.List.isEmpty(found) then
+      1.0
+    else
+      totalDocs / Stdlib.Int64.toFloat64(Stdlib.List.length(found))
+
+  // BM25 over two fields: a word in the name counts as five in the docs, a word in short docs
+  // counts more than in long ones, and saying it again matters less each time.
+  let matches =
+    found
+    |> Stdlib.List.map(fun(((word, weight, loc, docs), (key, name))) ->
+      let inName = Stdlib.String.contains(Stdlib.String.toLowercase(loc.name), word)
+      let inDocs =
+        Stdlib.Int64.toFloat64(
+          Stdlib.List.length(Stdlib.String.split(Stdlib.String.toLowercase(docs), word)) - 1)
+
+      let docsShare = inDocs / (0.25 + 0.75 * wordsIn(docs) / averageDocs)
+      let frequency =
+        if inName then
+          5.0 + docsShare
+        else if inDocs == 0.0 then
+          1.0
+        else
+          docsShare
+
+      let score = weight * frequency * 2.2 / (frequency + 1.2)
+      (name, (tier(loc.owner, loc.modules), key, word, score)))
 
   matches
   |> Stdlib.List.fold(Dict {}, fun(acc, entry) ->
@@ -840,7 +897,6 @@ let bestPartialMatches(
     else
       Stdlib.Dict.set(acc, name, (itemTier, key, Stdlib.List.append(words, word), score + weight)))
   |> Stdlib.Dict.toList
-  |> Stdlib.List.filter(fun((_, (_, _, words, _))) -> Stdlib.List.length(words) >= 2)
   // The standard library first, as in an ordinary search, then the best score.
   |> Stdlib.List.sortBy(fun((name, (itemTier, key, _, score))) ->
     (itemTier, 0.0 - score, key, name))
@@ -895,7 +951,11 @@ let nothingFound(
     else
       [ (query.text, 0, []) ]
 
-  let partial = if several then bestPartialMatches(rankerFor(query.text), perWord, 5) else []
+  let partial =
+    if several && Stdlib.Bool.not(query.exactMatch) then
+      bestPartialMatches(rankerFor(query.text), perWord, 5)
+    else
+      []
 
   let didYouMean =
     if dotted then
