@@ -113,6 +113,11 @@ test exprsFloat32AndDecimalLiterals =
       roundTrip("decimal literal 1dec", "1dec", "1dec")
 
       roundTrip(
+        "match, hex",
+        "match 255u8 with\n| 0xFFu8 -> true",
+        "match 255u8 with\n| 255u8 -> true")
+
+      roundTrip(
         "match, int 1z",
         "match 1z with\n| 1z -> true",
         "match 1z with\n| 1z -> true")

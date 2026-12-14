@@ -855,6 +855,46 @@ let tokenize
             endIndex
             position
         go nextIndex nextPosition (spannedToken :: tokensRev)
+      // hex and binary ints (`0x7F`, `0b101`) take the same suffixes: `0xFFu8`
+      elif
+        character = '0'
+        && index + 2 < inputLength
+        && (match input[index + 1] with
+            | 'x'
+            | 'X' -> System.Char.IsAsciiHexDigit input[index + 2]
+            | 'b'
+            | 'B' -> input[index + 2] = '0' || input[index + 2] = '1'
+            | _ -> false)
+      then
+        let radix =
+          if input[index + 1] = 'b' || input[index + 1] = 'B' then 2 else 16
+        let isDigit (c : char) =
+          if radix = 2 then c = '0' || c = '1' else System.Char.IsAsciiHexDigit c
+        let rec digitsEndFrom (i : int) =
+          if i < inputLength && isDigit input[i] then digitsEndFrom (i + 1) else i
+        let digitEndIndex = digitsEndFrom (index + 2)
+        let endIndex = identEnd input digitEndIndex
+        let suffix = input.Substring(digitEndIndex, endIndex - digitEndIndex)
+        let value =
+          input.Substring(index + 2, digitEndIndex - index - 2)
+          |> Seq.fold
+            (fun (acc : bigint) c ->
+              acc * bigint radix + bigint (System.Convert.ToInt32(string c, 16)))
+            0I
+        let (token, diagnostic) =
+          match intToken (string value) suffix with
+          | Some(Ok token) -> (token, None)
+          | Some(Error message) ->
+            let written = input.Substring(index, digitEndIndex - index)
+            (TInt64 0L, Some(message.Replace(string value, written)))
+          | None ->
+            (TInt64 0L,
+             Some
+               $"invalid number literal: {input.Substring(index, endIndex - index)}")
+        let (spannedToken, nextIndex, nextPosition) =
+          emit token index endIndex position
+        diagnostic |> Option.iter (addDiagnostic spannedToken.range)
+        go nextIndex nextPosition (spannedToken :: tokensRev)
       // numbers: digits, an optional fraction and exponent, then a suffix naming
       // the type (`1s8`, `1.5f32`, `19.99dec`). No suffix is Int64 or Float64.
       elif System.Char.IsDigit character then

@@ -141,6 +141,15 @@ Decimal   19.99dec
 `BigInt` has no fixed bit width. `Decimal` literals cannot use exponent
 notation.
 
+An integer can also be written in hex after `0x` or in binary after `0b`, with
+the same suffixes. It is stored and printed back in decimal.
+
+```dark
+0x7F       // => 127
+0b101      // => 5
+0xFFu8     // => 255u8
+```
+
 ### Strings and chars
 
 ```dark

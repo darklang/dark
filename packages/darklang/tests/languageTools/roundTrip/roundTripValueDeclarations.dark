@@ -24,6 +24,29 @@ test valueDeclarationsUnit =
 
       roundTrip("uint8, max", "val maxUInt8 = 255u8", "val maxUInt8 = 255u8")
 
+      // hex and binary print back in decimal
+      roundTrip("hex", "val mask = 0x7F", "val mask = 127")
+
+      roundTrip("hex, any case", "val mask = 0XfF", "val mask = 255")
+
+      roundTrip("binary", "val flags = 0b101", "val flags = 5")
+
+      roundTrip("hex, suffix", "val mask = 0xFFu8", "val mask = 255u8")
+
+      roundTrip("binary, suffix", "val flags = 0b1111s8", "val flags = 15s8")
+
+      roundTrip("hex, negated min", "val low = -0x80s8", "val low = -128s8")
+
+      roundTrip(
+        "hex, past Int64",
+        "val all = 0xFFFFFFFFFFFFFFFFu64",
+        "val all = 18446744073709551615u64")
+
+      roundTrip(
+        "hex, BigInt",
+        "val big = 0x100000000000000000000z",
+        "val big = 1208925819614629174706176z")
+
       roundTrip(
         "int16, max",
         "val maxInt16 = 32767s16",

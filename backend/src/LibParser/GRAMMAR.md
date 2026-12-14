@@ -61,6 +61,10 @@ suffix (`18446744073709551615u64`).
 The float suffixes also take a whole number (`1f32`, `1f64`, `1dec`); the
 integer suffixes never take a fraction or exponent (`1.5s8` is an error).
 
+An integer can also be hex digits after `0x` or binary digits after `0b`,
+with the same suffixes and ranges: `0x7F`, `0b101`, `0xFFu8`, `-0x80s8`. The
+value is what's stored, so it prints back in decimal (`0xFFu8` as `255u8`).
+
 A literal ends at a non-identifier character, so any other glued text is one
 malformed literal: `123abc`, `1s7`, `1.5f16` and `1.5m` are each diagnosed
 whole. A word that starts with a letter, such as `s32`, is an identifier.
