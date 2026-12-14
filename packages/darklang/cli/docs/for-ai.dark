@@ -9,6 +9,9 @@ let content(): String =
 Saved code lives in a persistent package tree, not in files. Use your own
 namespace; `Darklang` is reserved.
 
+On a branch (`--branch <name>`), finish with `commit`, then stop and say the
+branch name: a person reviews and merges it, so don't merge it yourself.
+
 ## Finding functions
 
 The functions this page lists exist. Before using one it doesn't, check the name
