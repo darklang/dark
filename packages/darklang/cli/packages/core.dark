@@ -722,6 +722,13 @@ let saveAuthored(
         if Option.isSome(ownIssue) then
           failed(state)
         else
+          if landed && Bool.not(isUpdate) && kind == LanguageTools.ProgramTypes.ItemKind.Fn then
+            LanguageTools.PackageManager.Function.find(state.currentBranchId, location)
+            |> Option.andThen(fun h -> LanguageTools.PackageManager.Function.get(h))
+            |> Option.andThen(fun fn -> Http.Request.saveHint(fullPath, fn))
+            |> Option.map(fun hint -> printLine(Cli.UI.Colors.hint(hint)))
+            |> Option.withDefault(())
+
           if landed then
             Test.runTouched(state.currentBranchId, [ (location, kind) ])
           else

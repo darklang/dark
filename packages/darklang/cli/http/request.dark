@@ -34,6 +34,27 @@ let parseArgs(rest: List<String>, acc: Args): Args =
   | [word, ...tail] -> parseArgs(tail, { acc with positional = List.append(acc.positional, word) })
 
 
+/// Under a save that creates <param fn> at <param path>: a handler (`Stdlib.Http.Request ->
+/// Stdlib.Http.Response`) can be called with no server, which is easy to miss.
+let saveHint(path: String, fn: LanguageTools.ProgramTypes.PackageFn.PackageFn): Option<String> =
+  let isHttp = fun(t, name) ->
+    match t with
+    | TCustomType(resolution, []) ->
+      match resolution.resolved with
+      | Ok(found) ->
+        found.location
+        == Some(
+          LanguageTools.ProgramTypes.ItemLocation
+            { owner = "Darklang", modules = [ "Stdlib", "Http" ], name = name })
+      | Error(_) -> false
+    | _ -> false
+
+  match fn.parameters with
+  | [p] when isHttp(p.typ, "Request") && isHttp(fn.returnType, "Response") ->
+    Some($"  `dark request {path} GET /` calls it, no server needed")
+  | _ -> None
+
+
 let usageLines(): List<String> =
   [ "Usage: request <router-path> <METHOD> <path> [--header name:value]... [--body TEXT|-] [--allow <rules>]"
     ""
