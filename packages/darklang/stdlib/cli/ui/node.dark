@@ -16,7 +16,8 @@
 module Darklang.Stdlib.Cli.UI.Node
 
 /// What a `Styled` node does to the text under it. Semantic, not a colour: the terminal picks a
-/// colour, the page picks a class.
+/// colour, the page picks a class. `Added`, `Changed`, `Followed` and `Removed` are what a change did,
+/// the CLI's `+ ~ > -`.
 type Style =
   | Bold
   | Dim
@@ -28,6 +29,10 @@ type Style =
   | Info
   | Muted
   | Highlight
+  | Added
+  | Changed
+  | Followed
+  | Removed
 
 
 /// How loud a `Band` is.
@@ -231,6 +236,10 @@ let styleCode(style: Style): String =
   | Info -> Colors.infoColor
   | Muted -> Colors.muted
   | Highlight -> Colors.grayBg + Colors.white
+  | Added -> Colors.green
+  | Changed -> Colors.yellow
+  | Followed -> Colors.dim
+  | Removed -> Colors.red
 
 
 let severityCode(severity: Severity): String =
