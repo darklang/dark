@@ -321,7 +321,9 @@ let mayCache(test: LanguageTools.ProgramTypes.PackageTest.PackageTest): Bool =
 
 
 /// <param cacheSafe>: the current cache-safety rule's answer for this test, checked
-/// before reusing or storing a result.
+/// before reusing or storing a result. A pass is stored only from a run that finished inside
+/// the runner, which stops at any `Impure` builtin; `Stdlib.Test.equal` renders its values
+/// only when they differ, so a passing test using it can still be reused.
 let isCacheable(test: LanguageTools.ProgramTypes.PackageTest.PackageTest, cacheSafe: Bool): Bool =
   mayCache(test) && cacheSafe
 
@@ -762,7 +764,7 @@ let finishTest(
   if Stdlib.Bool.not(finished.wasCached) then
     match cache, finished.outcome with
     | _, RuntimeFailed(_) -> ()
-    | Some(context), _ when isCacheable(finished.test, finished.cacheSafe) ->
+    | Some(context), _ when isCacheable(finished.test, finished.inProcess) ->
       storeOutcome(context, finished.test.hash, finished.outcome)
     | _ -> ()
 
@@ -1023,16 +1025,22 @@ let runTestsInRun(
       LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>>)
   : AppState =
   // One analysis for the whole run: the tests share most of what they call.
-  let cacheSafe =
+  let proven =
     LanguageTools.PackageManager.Test.areCacheSafe(
       Stdlib.List.map(selected, fun item -> item.entity.hash))
 
+  // Asked again after the run, a test that stopped at an `Impure` builtin answers false.
+  let cacheSafe(
+    _u: Unit)
+    : List<
+    (LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest> *
+     Bool)> =
+    Stdlib.List.zipShortest(selected, proven)
+    |> Stdlib.List.map(fun((item, safe)) ->
+      (item, safe || LanguageTools.PackageManager.Test.runsInProcess(item.entity.hash)))
+
   let initial =
     Counts { passed = 0, failed = 0, cached = 0, ran = 0, isolated = 0, timings = [], results = [] }
-
-  let couldCache =
-    Stdlib.List.zipShortest(selected, cacheSafe)
-    |> Stdlib.List.any(fun((item, safe)) -> isCacheable(item.entity, safe))
 
   let counts =
     runSelected(
@@ -1040,9 +1048,12 @@ let runTestsInRun(
       state.currentBranchId,
       options,
       cacheContext(state.currentBranchId),
-      Stdlib.List.zipShortest(selected, cacheSafe),
+      cacheSafe(),
       [],
       initial)
+
+  let couldCache =
+    cacheSafe() |> Stdlib.List.any(fun((item, safe)) -> isCacheable(item.entity, safe))
 
   let total = counts.passed + counts.failed
   let printed =

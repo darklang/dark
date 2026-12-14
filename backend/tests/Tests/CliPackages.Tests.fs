@@ -311,6 +311,39 @@ let cachedPassesStayOnTheirBranch =
       do! discardAll state
     })
 
+/// `Stdlib.Test.equal` renders its values only when they differ, so a pass never reaches
+/// that `Impure` call and is reused; a failure reaches it and runs again.
+let passingEqualIsReused =
+  instanceTest "a passing Test.equal is answered from the cache" (fun state ->
+    task {
+      do! start state
+      let file =
+        System.IO.Path.Combine(
+          System.IO.Path.GetTempPath(),
+          $"dark-cache-equal-{System.Guid.NewGuid():N}.dark"
+        )
+      System.IO.File.WriteAllText(
+        file,
+        "test passes = Stdlib.Test.equal(1 + 1, 2)\n\ntest fails = Stdlib.Test.equal(1 + 1, 3)\n"
+      )
+      do! run state [ "import"; file; "Tests.CacheEqual" ]
+      System.IO.File.Delete file
+
+      do!
+        shows
+          state
+          [ "test"; "run"; "Tests.CacheEqual" ]
+          "2 ran, 0 cached"
+          "the first run runs both"
+      do!
+        shows
+          state
+          [ "test"; "run"; "Tests.CacheEqual" ]
+          "1 ran, 1 cached"
+          "the pass is reused, the failure runs again"
+      do! discardAll state
+    })
+
 /// The line a `dark test run` ends with.
 let private summaryOf (state : Target) (args : List<string>) : Task<string> =
   task {
@@ -336,10 +369,11 @@ let private runsUncached
     Expect.isFalse (line.Contains "cached") $"{why}: none can be cached, got: {line}"
   }
 
-/// Effectful and dynamically-called code cannot be proved pure, even when a
-/// particular run happens to return the same result twice.
+/// Effectful code is never reused, even when a particular run returns the same result twice.
+/// A dynamic call the analysis can't follow is reused once a run of it finished inside the
+/// runner, which stops at any `Impure` builtin.
 let testsWithoutPurityProofAlwaysRun =
-  instanceTest "test caching fails closed on effects and dynamic calls" (fun state ->
+  instanceTest "test caching fails closed on effects" (fun state ->
     task {
       do! start state
       let file =
@@ -366,17 +400,17 @@ let testsWithoutPurityProofAlwaysRun =
       System.IO.File.Delete file
 
       do!
-        runsUncached
+        shows
           state
           [ "test"; "run"; "Tests.CacheSafety" ]
-          "4 passed, 0 failed"
+          "4 passed, 0 failed; 4 ran, 0 cached"
           "none of the tests is cached initially"
       do!
-        runsUncached
+        shows
           state
           [ "test"; "run"; "Tests.CacheSafety" ]
-          "4 passed, 0 failed"
-          "effectful, incomplete, rendered, and expected-error tests run again"
+          "4 passed, 0 failed; 3 ran, 1 cached"
+          "effectful, rendered, and expected-error tests run again; the dynamic call is reused"
       do! discardAll state
     })
 
@@ -2270,6 +2304,7 @@ let tests : List<Test> =
     failedRunsPrintTheirSeed
     cachedTestsRerunWhenWhatTheyUseChanges
     cachedPassesStayOnTheirBranch
+    passingEqualIsReused
     testsWithoutPurityProofAlwaysRun
     assertionFailureMessagesAlwaysRun
     groupedTestsShowTheirGroup
