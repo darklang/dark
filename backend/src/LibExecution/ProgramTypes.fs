@@ -38,11 +38,7 @@ type BranchId = Branching.BranchId
 
 
 /// Where an item is named: owner, modules, and the name itself.
-type PackageLocation =
-  // CLEANUP this doesn't really account for when you're referring to a root 'owner'
-  { owner : string
-    modules : List<string>
-    name : string }
+type PackageLocation = { owner : string; modules : List<string>; name : string }
 
 
 /// A resolved name, and the package location that resolved it where there is one: the

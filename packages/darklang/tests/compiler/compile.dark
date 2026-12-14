@@ -18,10 +18,12 @@ module Fixtures =
 
 
   let countsFns(_args: List<String>): Int64 =
-    match LanguageTools.PackageManager.Function.find(
-            SCM.Branch.mainBranchId,
-            LanguageTools.ProgramTypes.parsePackageLocation(
-              "Darklang.Stdlib.List.map")) with
+    match LanguageTools.ProgramTypes.parsePackageLocation(
+            "Darklang.Stdlib.List.map")
+          |> Stdlib.Option.andThen(fun l ->
+            LanguageTools.PackageManager.Function.find(
+              SCM.Branch.mainBranchId,
+              l)) with
     | Some(_) -> 0
     | None -> 1
 
@@ -44,10 +46,9 @@ module Fixtures =
 /// Fns that only an instance can run.
 module StoreOnly =
   let findsMap(): Bool =
-    LanguageTools.PackageManager.Function.find(
-      SCM.Branch.mainBranchId,
-      LanguageTools.ProgramTypes.parsePackageLocation(
-        "Darklang.Stdlib.List.map"))
+    LanguageTools.ProgramTypes.parsePackageLocation("Darklang.Stdlib.List.map")
+    |> Stdlib.Option.andThen(fun l ->
+      LanguageTools.PackageManager.Function.find(SCM.Branch.mainBranchId, l))
     |> Stdlib.Option.isSome
 
 
@@ -438,9 +439,11 @@ test aScopedRuleCountsForItsWholeEffect =
 test withNobodyToAskItSaysHowToApprove =
   let name = $"{fixtures}.catFile"
   let hash =
-    match LanguageTools.PackageManager.Function.find(
-            SCM.Branch.mainBranchId,
-            LanguageTools.ProgramTypes.parsePackageLocation(name)) with
+    match LanguageTools.ProgramTypes.parsePackageLocation(name)
+          |> Stdlib.Option.andThen(fun l ->
+            LanguageTools.PackageManager.Function.find(
+              SCM.Branch.mainBranchId,
+              l)) with
     | Some(Hash(h)) -> h
     | None -> ""
 
@@ -559,9 +562,9 @@ test aNameTakenByAnotherKeyIsRebuilt =
 
 
 let fnHash(name: String): String =
-  LanguageTools.PackageManager.Function.find(
-    SCM.Branch.mainBranchId,
-    LanguageTools.ProgramTypes.parsePackageLocation(name))
+  LanguageTools.ProgramTypes.parsePackageLocation(name)
+  |> Stdlib.Option.andThen(fun l ->
+    LanguageTools.PackageManager.Function.find(SCM.Branch.mainBranchId, l))
   |> Stdlib.Option.map(LanguageTools.ProgramTypes.hashToString)
   |> Stdlib.Option.withDefault("")
 

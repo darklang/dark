@@ -156,8 +156,9 @@ let execute(state: AppState, args: List<String>): AppState =
         failed(state)
       | Ok(grants) ->
         let router = TraceVerbs.canonicalFnName(state.currentBranchId, router)
-        let location = LanguageTools.ProgramTypes.parsePackageLocation(router)
-        match LanguageTools.PackageManager.Function.find(state.currentBranchId, location) with
+        match LanguageTools.ProgramTypes.parsePackageLocation(router)
+              |> Stdlib.Option.andThen(fun l ->
+                LanguageTools.PackageManager.Function.find(state.currentBranchId, l)) with
         | None ->
           printErr($"No function named {router} -- is it defined and committed on this branch?")
           failed(state)

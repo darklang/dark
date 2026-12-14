@@ -258,9 +258,9 @@ let rootFn(branchId: Uuid, trace: Tracing.Trace): Option<String> =
   | Some(hash) ->
     named
     |> Stdlib.List.findFirst(fun fn ->
-      match LanguageTools.PackageManager.Function.find(
-              branchId,
-              LanguageTools.ProgramTypes.parsePackageLocation(fn)) with
+      match LanguageTools.ProgramTypes.parsePackageLocation(fn)
+            |> Stdlib.Option.andThen(fun l ->
+              LanguageTools.PackageManager.Function.find(branchId, l)) with
       | Some(h) -> LanguageTools.ProgramTypes.hashToString(h) == hash
       | None -> false)
   | None ->
@@ -648,10 +648,10 @@ let execute(state: AppState, args: List<String>): AppState =
         // No traces is an answer about a function; no function, and nothing that ever ran under the
         // name, is a typo, and refused the way `traces show` refuses it.
         if
-          LanguageTools.PackageManager.Function.find(
-            state.currentBranchId,
-            LanguageTools.ProgramTypes.parsePackageLocation(fnName))
-          == None
+          (LanguageTools.ProgramTypes.parsePackageLocation(fnName)
+           |> Stdlib.Option.andThen(fun l ->
+             LanguageTools.PackageManager.Function.find(state.currentBranchId, l))
+           |> Stdlib.Option.isNone)
           && Stdlib.List.isEmpty(Tracing.Store.wentThrough(fnName, "", 1))
         then
           refuse(state, $"no function named {fnName} on this branch")

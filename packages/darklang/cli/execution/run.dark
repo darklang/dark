@@ -304,36 +304,39 @@ type EntryError =
 /// for `dark run <fn>` and `dark compile <fn>`.
 let entry(branchId: Uuid, name: String): Result<Entry, EntryError> =
   let fnName = TraceVerbs.canonicalFnName(branchId, name)
-  let location = LanguageTools.ProgramTypes.parsePackageLocation(fnName)
-  match LanguageTools.PackageManager.Function.find(branchId, location) with
+  match LanguageTools.ProgramTypes.parsePackageLocation(fnName) with
   | None -> Error(EntryError.NoFn)
-  | Some(hash) ->
-    match LanguageTools.PackageManager.Function.getSignature(hash) with
-    | None ->
-      Ok(
-        Entry { name = fnName, hash = hash, parameters = EntryParameters.Words, returnType = None })
-    | Some(fn) ->
-      let entryOf = fun parameters ->
+  | Some(location) ->
+    match LanguageTools.PackageManager.Function.find(branchId, location) with
+    | None -> Error(EntryError.NoFn)
+    | Some(hash) ->
+      match LanguageTools.PackageManager.Function.getSignature(hash) with
+      | None ->
         Ok(
           Entry
-            { name = fnName
-              hash = hash
-              parameters = parameters
-              returnType = Some(fn.returnType) })
+            { name = fnName, hash = hash, parameters = EntryParameters.Words, returnType = None })
+      | Some(fn) ->
+        let entryOf = fun parameters ->
+          Ok(
+            Entry
+              { name = fnName
+                hash = hash
+                parameters = parameters
+                returnType = Some(fn.returnType) })
 
-      match fn.parameters |> Stdlib.List.map(fun p -> p.typ) with
-      | [] | [TUnit] -> entryOf(EntryParameters.Nothing)
-      | [TList(TString)] -> entryOf(EntryParameters.Words)
-      | _ ->
-        let modulePath = Stdlib.List.prepend(location.modules, location.owner)
-        let ctx = Packages.Signatures.rootContext(branchId, modulePath)
-        let shown =
-          fn.parameters
-          |> Stdlib.List.map(fun p ->
-            $"{p.name}: {PrettyPrinter.ProgramTypes.typeReference(ctx, p.typ)}")
-          |> Stdlib.String.join(", ")
+        match fn.parameters |> Stdlib.List.map(fun p -> p.typ) with
+        | [] | [TUnit] -> entryOf(EntryParameters.Nothing)
+        | [TList(TString)] -> entryOf(EntryParameters.Words)
+        | _ ->
+          let modulePath = Stdlib.List.prepend(location.modules, location.owner)
+          let ctx = Packages.Signatures.rootContext(branchId, modulePath)
+          let shown =
+            fn.parameters
+            |> Stdlib.List.map(fun p ->
+              $"{p.name}: {PrettyPrinter.ProgramTypes.typeReference(ctx, p.typ)}")
+            |> Stdlib.String.join(", ")
 
-        Error(EntryError.OtherParameters(shown))
+          Error(EntryError.OtherParameters(shown))
 
 
 /// Run the package function <param name> the way a script runs: under the same policy, with
@@ -364,13 +367,14 @@ let executePackageFn(
     { state with exitCode = 1 }
   | Ok(found) ->
     let branchId = state.currentBranchId
-    let location = LanguageTools.ProgramTypes.parsePackageLocation(found.name)
     let deprecation =
-      LanguageTools.PackageManager.currentDeprecation(
-        branchId,
-        location,
-        found.hash,
-        LanguageTools.ProgramTypes.ItemKind.Fn)
+      LanguageTools.ProgramTypes.parsePackageLocation(found.name)
+      |> Stdlib.Option.andThen(fun location ->
+        LanguageTools.PackageManager.currentDeprecation(
+          branchId,
+          location,
+          found.hash,
+          LanguageTools.ProgramTypes.ItemKind.Fn))
 
     match deprecation with
     | Some((WithReplacement(reference), _)) ->

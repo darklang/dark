@@ -135,11 +135,10 @@ let createFnInline(
               |> Stdlib.List.iter(fun name ->
                 printErr($"There is no trait called {name}.")
                 let alsoAType =
-                  match LanguageTools.ProgramTypes.parsePackageLocation(name) with
-                  | location ->
-                    match LanguageTools.PackageManager.Type.find(ctx.branchId, location) with
-                    | Some(_) -> true
-                    | None -> false
+                  LanguageTools.ProgramTypes.parsePackageLocation(name)
+                  |> Stdlib.Option.andThen(fun l ->
+                    LanguageTools.PackageManager.Type.find(ctx.branchId, l))
+                  |> Stdlib.Option.isSome
 
                 if alsoAType then
                   Stdlib.printErrorLine(

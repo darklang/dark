@@ -275,3 +275,19 @@ test askedForNameBeatsScoring =
         preferCtx([], loc("Darklang", [ "Stdlib" ], "second")),
         [ loc("Darklang", [ "Stdlib" ], "first") ])
       |> Stdlib.Test.equal(Some(loc("Darklang", [ "Stdlib" ], "first"))) ])
+
+
+test parsePackageLocationNamesAnItem =
+  LanguageTools.ProgramTypes.parsePackageLocation("Darklang.Stdlib.List.map")
+  |> Stdlib.Test.equal(Some(loc("Darklang", [ "Stdlib", "List" ], "map")))
+
+
+test parsePackageLocationOwnerAndName =
+  LanguageTools.ProgramTypes.parsePackageLocation("Darklang.x")
+  |> Stdlib.Test.equal(Some(loc("Darklang", [], "x")))
+
+
+// a bare owner is a module path, not an item
+test parsePackageLocationBareOwner =
+  LanguageTools.ProgramTypes.parsePackageLocation("Darklang")
+  |> Stdlib.Test.equal(None)
