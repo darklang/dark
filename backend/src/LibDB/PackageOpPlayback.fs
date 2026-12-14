@@ -132,9 +132,8 @@ let private ensureExistingBodyMatches
 ///
 /// <param columns> carries the body and metadata, and is written on both paths.
 /// <param insertOnlyNulls> names columns the insert must mention but this path never
-/// fills: `package_values` leaves `rt_dval` and `value_type` for
-/// `Seed.evaluateAllValues`, which runs once every op in the batch has been applied and
-/// cross-package references can resolve.
+/// fills: `package_values` leaves `rt_dval` and `value_type` for the value's first read
+/// (`Execution.packageValues`).
 /// <param mayRewriteExisting> is what a BRANCH does not get.
 /// <param incomingFingerprint> is computed only when the hash is already stored, which on a cold
 /// fold is almost never: it rehashes the whole item.

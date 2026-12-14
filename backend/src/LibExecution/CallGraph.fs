@@ -67,7 +67,9 @@ type Analysis =
 /// Version 7 follows the fn's own callback called by name inside a lambda, and
 /// a call of a lambda bound to a local name (a nested fn, recursive or not);
 /// both were incomplete before.
-let analysisVersion = 7
+/// Version 8 follows a reference to a package value through the value's body
+/// rather than its stored result, which a value has only once it is read.
+let analysisVersion = 8
 
 module private Analysis =
   let empty : Analysis =
@@ -200,7 +202,7 @@ let rec private matchSymbols (pattern : PT.MatchPattern) : Set<string> =
 /// visiting every child and producing an unknown value.
 let private analyzeWith
   (callbacks : Set<int>)
-  (inertValues : Set<PT.FQValueName.Package>)
+  (followedValues : Set<PT.FQValueName.Package>)
   (parameters : Map<string, Argument>)
   (expr : PT.Expr)
   : Analysis =
@@ -355,11 +357,11 @@ let private analyzeWith
             Argument.Unknown)
         (visit lhs)
     | PT.EValue(_, { resolved = Ok { name = PT.FQValueName.Package value } }) when
-      Set.contains value inertValues
+      Set.contains value followedValues
       ->
       Argument.Unknown
     | PT.EValue _ ->
-      // Only stored inert data is known not to hand back executable code.
+      // A value the caller does not follow could hand back any code.
       note Analysis.unresolved
       Argument.Unknown
     | _ ->
@@ -379,13 +381,21 @@ let private analyzeWith
   { metadata with calls = List.ofSeq sites; returnValue = returned }
 
 /// Calls in an expression, with unknown free variables. The caller supplies
-/// which package values hold only data; everything else stays incomplete.
+/// the package values it follows; a reference to any other stays incomplete.
 let analyze
   (callbacks : Set<int>)
-  (inertValues : Set<PT.FQValueName.Package>)
+  (followedValues : Set<PT.FQValueName.Package>)
   (expr : PT.Expr)
   : Analysis =
-  analyzeWith callbacks inertValues Map.empty expr
+  analyzeWith callbacks followedValues Map.empty expr
+
+
+/// <param own> with the calls of the package value bodies it reaches added, as
+/// `PackagePermissions` follows a value reference: what the value hands back can call
+/// anything its body names.
+let withValues (own : Analysis) (values : List<Analysis>) : Analysis =
+  { Analysis.combine own (Analysis.collect (fun a -> a) values) with
+      returnValue = own.returnValue }
 
 
 /// Every package value an expression references, so the caller can ask the
@@ -400,9 +410,9 @@ let rec valueRefs (expr : PT.Expr) : Set<PT.FQValueName.Package> =
 
 
 /// Analyze a package function with its function-typed parameters marked as
-/// caller-supplied callbacks, following references to `inertValues`.
+/// caller-supplied callbacks, following references to `followedValues`.
 let analyzeFn
-  (inertValues : Set<PT.FQValueName.Package>)
+  (followedValues : Set<PT.FQValueName.Package>)
   (fn : PT.PackageFn.PackageFn)
   : Analysis =
   let parameters =
@@ -410,7 +420,7 @@ let analyzeFn
     |> NEList.toList
     |> List.mapi (fun i p -> p.name, Argument.Parameter i)
     |> Map.ofList
-  analyzeWith (callbackParams fn) inertValues parameters fn.body
+  analyzeWith (callbackParams fn) followedValues parameters fn.body
 
 
 /// Conservative permission requirements of a package function: the union of

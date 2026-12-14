@@ -20,15 +20,14 @@ open Tests.CliDsl
 
 // ─── this instance ────────────────────────────────────────────────────────
 
-/// Give the instance's store something to grow, so its next dark takes the upgrade lock: a value
-/// not yet evaluated, as after an upgrade.
+/// Give the instance's store something to grow, so its next dark takes the upgrade lock: an op
+/// not yet applied, as after an upgrade.
 let private needGrowing (i : CliInstance.T) : unit =
   let db = System.IO.Path.Combine(i.dir, "data.db")
   use store = new CliInstance.Store(db)
   let conn = store.Connection
   use cmd = conn.CreateCommand()
-  cmd.CommandText <-
-    "UPDATE package_values SET rt_dval = NULL WHERE rowid = (SELECT MIN(rowid) FROM package_values)"
+  cmd.CommandText <- "UPDATE package_ops_applied_through SET seq = seq - 1"
   cmd.ExecuteNonQuery() |> ignore<int>
 
 /// Each retry of the upgrade lock used to recurse from inside its catch, so a dark kept waiting

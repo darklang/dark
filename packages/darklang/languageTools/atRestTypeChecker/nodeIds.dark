@@ -179,8 +179,6 @@ let findDuplicate(pending: List<Node>, seen: Dict<Int64, Bool>): Option<Int64> =
 /// How deeply a declaration's body or declared types may nest before it is reported
 /// Incomplete. The shape a declaration may HAVE; `Solve.maxUnifyDepth` is how far the
 /// solver will chase one.
-/// A function, not a `val`: the checker runs during `reloadPackages`, before
-/// `evaluateAllValues`, so reading a package value there raises `ValueNotFound`.
 let maxDeclarationDepth(): Int64 =
   1000
 

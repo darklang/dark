@@ -162,8 +162,9 @@ Instance rules work like this:
   this run. If there is none, it asks you; if it cannot ask, the run stops with an
   error naming the missing access.
 
-Package values evaluate without effects: a saved value never performs an
-operation when it is loaded.
+Package values evaluate without effects. A value is evaluated when it is saved,
+and a save whose value fails, or uses an effect, is refused. A value that arrives
+by a merge is evaluated the first time it is read.
 
 ### What happens when you run code
 

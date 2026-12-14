@@ -751,9 +751,8 @@ let discard (branchId : PT.BranchId) (what : DiscardWhat) : Result<int, Failure>
           |> List.filter (fun id -> not (Set.contains id keptIds))
         let n = dropOpsOn conn branchId dropped
         step "discard.ops"
-        // Delete the row of each dropped value that never evaluated and that no name
-        // points at. Left in the store, it would be evaluated again, and fail again,
-        // on every start.
+        // Delete the row of each dropped value that was never read and that no name
+        // points at: nothing can reach it.
         let droppedValues =
           let droppedIds = Set.ofList dropped
           draft
@@ -933,9 +932,6 @@ type Reconciled =
     repointed : List<string>
     /// The commit that recorded what a merge into main landed, or "".
     commit : string
-    /// Something that went wrong after the action landed, for the person to read, or "". The action
-    /// itself is done: a merge whose values then fail to evaluate has still merged.
-    warning : string
   }
 
 /// One caller of a name the parent moved, to repoint at the parent's version. Which callers are
@@ -996,7 +992,6 @@ let merge
   (branchId : PT.BranchId)
   (repoints : List<Repoint>)
   (repoint : Repoint -> unit)
-  (evaluateValues : unit -> unit)
   : Result<Reconciled, Failure> =
   match gate branchId with
   | Error r -> Error(Refused r)
@@ -1032,78 +1027,62 @@ let merge
         ownIdsOn conn branchId
       let b = box (string branchId)
       try
-        let result =
-          transact (fun conn ->
-            let now = ownIdsOn conn branchId
-            if Set.ofList now <> Set.ofList moved then
-              Error(Refused Moved)
-            else
-              // Into main, what lands is COMMITTED: the branch's uncommitted work would otherwise
-              // read as main's draft, work nobody did here.
-              let commitHash =
-                if parent.IsMain then
-                  let message = $"merged branch \"{name}\""
-                  match commitDraftOpsOn conn branchId message moved with
-                  | Some h -> Some h
-                  | None ->
-                    let h = markerCommitOn conn branchId false message
-                    Some h
-                else
-                  None
-              step "merge.committed"
-              // The branch's history becomes the parent's.
+        transact (fun conn ->
+          let now = ownIdsOn conn branchId
+          if Set.ofList now <> Set.ofList moved then
+            Error(Refused Moved)
+          else
+            // Into main, what lands is COMMITTED: the branch's uncommitted work would otherwise
+            // read as main's draft, work nobody did here.
+            let commitHash =
+              if parent.IsMain then
+                let message = $"merged branch \"{name}\""
+                match commitDraftOpsOn conn branchId message moved with
+                | Some h -> Some h
+                | None ->
+                  let h = markerCommitOn conn branchId false message
+                  Some h
+              else
+                None
+            step "merge.committed"
+            // The branch's history becomes the parent's.
+            let _ =
+              exec
+                conn
+                "UPDATE commits SET branch_id = @p WHERE branch_id = @b"
+                [ "@p", box (string parent); "@b", b ]
+            moveOpsOn conn branchId parent
+            step "merge.folded"
+            if not parent.IsMain then
+              // The bases move with the ops: the parent then carries the child's rebinds, and
+              // a name without a base could never conflict again.
               let _ =
                 exec
                   conn
-                  "UPDATE commits SET branch_id = @p WHERE branch_id = @b"
+                  "INSERT OR IGNORE INTO branch_name_bases (branch_id, owner, modules, name, base_hash)
+                   SELECT @p, owner, modules, name, base_hash FROM branch_name_bases WHERE branch_id = @b"
                   [ "@p", box (string parent); "@b", b ]
-              moveOpsOn conn branchId parent
-              step "merge.folded"
-              if not parent.IsMain then
-                // The bases move with the ops: the parent then carries the child's rebinds, and
-                // a name without a base could never conflict again.
-                let _ =
-                  exec
-                    conn
-                    "INSERT OR IGNORE INTO branch_name_bases (branch_id, owner, modules, name, base_hash)
-                     SELECT @p, owner, modules, name, base_hash FROM branch_name_bases WHERE branch_id = @b"
-                    [ "@p", box (string parent); "@b", b ]
-                let _ =
-                  exec
-                    conn
-                    "DELETE FROM branch_name_bases WHERE branch_id = @b"
-                    [ "@b", b ]
-                ()
               let _ =
                 exec
                   conn
-                  "UPDATE branches SET merged_at = datetime('now') WHERE id = @b"
+                  "DELETE FROM branch_name_bases WHERE branch_id = @b"
                   [ "@b", b ]
-              step "merge.marked"
-              // Filed against the PARENT: the merge folded into it, and the branch is finished.
-              recordConflictsOn conn parent conflicts
-              let carried = carryPendingOn conn branchId parent
-              Ok
-                { moved = frontier.total
-                  conflicts = withCarried conflicts carried
-                  diverged = []
-                  repointed = repointed
-                  commit = commitHash |> Option.defaultValue ""
-                  warning = "" })
-        // After the transaction, and outside its `with`: by now the merge HAS landed, so a value that
-        // fails to evaluate is a warning on a success, never a failure the store does not reflect.
-        match result with
-        | Ok r when parent.IsMain ->
-          let evaluated =
-            try
-              evaluateValues ()
-              ""
-            with e ->
-              "merged, but evaluating the values it landed failed: "
-              + e.Message
-              + " -- they run on the next reload."
-          Ok { r with warning = evaluated }
-        | _ -> result
+              ()
+            let _ =
+              exec
+                conn
+                "UPDATE branches SET merged_at = datetime('now') WHERE id = @b"
+                [ "@b", b ]
+            step "merge.marked"
+            // Filed against the PARENT: the merge folded into it, and the branch is finished.
+            recordConflictsOn conn parent conflicts
+            let carried = carryPendingOn conn branchId parent
+            Ok
+              { moved = frontier.total
+                conflicts = withCarried conflicts carried
+                diverged = []
+                repointed = repointed
+                commit = commitHash |> Option.defaultValue "" })
       with e ->
         Error(Failed e.Message)
 
@@ -1243,8 +1222,7 @@ let rebase
               conflicts = conflicts
               diverged = diverged
               repointed = repointed
-              commit = ""
-              warning = "" })
+              commit = "" })
       match result with
       | Ok _ ->
         // The callers of a version that lost now follow the one that won, the way an override's

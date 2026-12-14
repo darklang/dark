@@ -159,7 +159,7 @@ let performInputAction(state: State, inp: InputState): Step =
               selected = 0
               filter = ""
               messageKind = MessageKind.Succeeded
-              message = if outcome.warning == "" then "merged into parent" else outcome.warning })
+              message = "merged into parent" })
       | Error(e) ->
         Step.Continue(
           { state with

@@ -55,11 +55,6 @@ let refreshedRenameSnapshotsSurviveAProjectionRebuild =
           stamp
           "the renamed op keeps its authoring time"
         let _ = LibDB.Seed.rebuildProjections ()
-        let _ =
-          LibDB.Seed.evaluateAllValues
-            TestUtils.TestUtils.testHost
-            (Builtins.CliHost.Libs.Cli.builtinsToUse ())
-            LibDB.PackageManager.rt
         let invalid = LibDB.ReferenceNamesContent.validate after
         Expect.isNone
           invalid

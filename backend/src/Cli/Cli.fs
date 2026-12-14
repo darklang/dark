@@ -659,9 +659,6 @@ let private runCli (args : string[]) : int =
         if LibDB.Seed.needsGrowing () then
           use _growing = EmbeddedResources.upgradeLock LibConfig.Config.dbPath
           LibDB.Seed.growIfNeeded
-            (LibExecution.Host.Config.defaults protectedPaths)
-            (fun () -> builtinsLazy.Force())
-            cliPackageManager
             // quiet: a first run already said it is setting up, and an upgrade that it backed up
             ignore<string>
           |> ignore<bool>

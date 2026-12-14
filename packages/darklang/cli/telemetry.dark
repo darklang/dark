@@ -10,9 +10,8 @@ module Darklang.Cli.Telemetry
 ///
 ///   // Or for spans with extra context:
 ///   Telemetry.logWithContext "completionHint" t0 [("input", promptText)]
-/// The CLI's log dir, ending in `/`. A fn, not a `val`: a val is evaluated once, when the
-/// package store is built, so it would hold the build machine's log dir rather than
-/// the one this CLI is actually using.
+/// The CLI's log dir, ending in `/`. A fn, not a `val`: a val is evaluated once, and cannot read
+/// which log dir this CLI is using.
 let logDir(): String =
   Builtin.cliGetLogDir()
 

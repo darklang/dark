@@ -137,11 +137,7 @@ type Reconciled =
     repointed: List<String>
 
     /// A merge into main: the commit holding what it landed, or "".
-    commit: String
-
-    /// Something that went wrong after the action landed, or "": a merge whose values then failed
-    /// to evaluate has still merged.
-    warning: String }
+    commit: String }
 
 
 /// Which part of a draft a discard drops.

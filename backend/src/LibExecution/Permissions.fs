@@ -725,8 +725,8 @@ type Layer =
   | Run
   | Package of id : string
   /// The ceiling every package `val` is evaluated under: no effects at all. A value is
-  /// evaluated once, when it is saved (`Execution.evaluateValue`), so an effect would freeze
-  /// one machine's answer into the store. `name` is the value's, for the message.
+  /// evaluated once, when it is saved or first read (`Execution.packageValues`), so an effect
+  /// would freeze one moment's answer for every later read. `name` is the value's, for the message.
   | Value of name : string
 
 type Denial = { layer : Layer; reason : PolicyDenial }

@@ -20,60 +20,61 @@ type CallEffectsFor = string * int -> Option<Set<LibExecution.Effects.Effect>>
 /// DB directly) so review logic is testable against in-memory fns.
 type LoadFn = PT.Hash -> Option<PT.PackageFn.PackageFn>
 
-/// How a package value's stored, evaluated value is fetched by hash. `None`
-/// when there is no such value, when it has not been evaluated yet, or when it
-/// could not be read; all three leave a reference to it incomplete.
-type LoadValue = PT.Hash -> Option<RT.Dval>
+/// How a package value's body is fetched by hash. `None` when there is no such
+/// value or it could not be read, which leaves a reference to it incomplete.
+type LoadValue = PT.Hash -> Option<PT.Expr>
 
 /// Everything the analysis reads from the store.
 type Load = { fn : LoadFn; value : LoadValue }
 
 module Load =
-  /// The package store. A value's stored row is read as it is, so the answer
-  /// for one fn can differ before and after `Seed.evaluateAllValues` has run:
-  /// unevaluated, a value reference is incomplete.
-  /// Function definitions use the package manager's shared cache.
+  /// The package store. Definitions use the package manager's shared cache.
   let fromStore : Load =
     { fn = LibDB.PackageManager.pt.getFn
       value =
-        fun (PT.Hash h) ->
+        fun hash ->
           try
-            let found = LibDB.RuntimeTypes.Value.get (RT.Hash h)
-            found |> Option.map (fun v -> v.body)
+            LibDB.PackageManager.pt.getValue hash |> Option.map (fun v -> v.body)
           with _ ->
             None }
 
-/// Whether each package value `expr` references holds only data, read
-/// through `cache` so a value shared by several bodies is read once. Returns the
-/// inert ones and the cache with this body's values added.
-let private inertValuesIn
+/// The package values <param expr> reaches, directly or through other values'
+/// bodies, and the analysis of those bodies. A value runs with no effects, but what it
+/// hands back can call anything its body names, so a reference to it is analyzed as its
+/// body, without evaluating it. Bodies are read through <param cache>, which comes back
+/// with this expression's values added.
+let private valuesIn
   (load : Load)
-  (cache : Map<PT.Hash, bool>)
+  (cache : Map<PT.Hash, Option<PT.Expr>>)
   (expr : PT.Expr)
-  : Set<PT.Hash> * Map<PT.Hash, bool> =
-  Calls.valueRefs expr
-  |> Set.toList
-  |> List.fold
-    (fun (inert, cache) value ->
-      let keep isInert = if isInert then Set.add value inert else inert
-      match Map.tryFind value cache with
-      | Some known -> ((keep known, cache))
-      | None ->
-        let stored = load.value value
-        let isInert =
-          match stored with
-          | Some dval -> LibExecution.Dval.isInertData dval
-          | None -> false
-        (keep isInert, Map.add value isInert cache))
-    (Set.empty, cache)
+  : Set<PT.Hash> * List<Calls.Analysis> * Map<PT.Hash, Option<PT.Expr>> =
+  let rec reach cache reached pending =
+    match pending with
+    | [] -> cache, reached
+    | value :: rest when Set.contains value reached -> reach cache reached rest
+    | value :: rest ->
+      let body, cache =
+        match Map.tryFind value cache with
+        | Some body -> body, cache
+        | None ->
+          let body = load.value value
+          body, Map.add value body cache
+      let more =
+        body |> Option.map (Calls.valueRefs >> Set.toList) |> Option.defaultValue []
+      reach cache (Set.add value reached) (more @ rest)
+  let cache, reached = reach cache Set.empty (Calls.valueRefs expr |> Set.toList)
+  let bodyOf v = Map.tryFind v cache |> Option.flatten
+  let bodies = reached |> Set.toList |> List.choose bodyOf
+  let followed = reached |> Set.filter (bodyOf >> Option.isSome)
+  followed, bodies |> List.map (Calls.analyze Set.empty followed), cache
 
 /// What `loadClosureFrom` has seen so far. `visited` also holds hashes that
 /// failed to load, so a missing dependency shared by several members is fetched
-/// once; `valueIsInert` is whether each value referenced so far holds only data.
+/// once; `valueBodies` holds each value body read so far.
 type private Walk =
   { loaded : Requirements.Closure
     visited : Set<PT.Hash>
-    valueIsInert : Map<PT.Hash, bool> }
+    valueBodies : Map<PT.Hash, Option<PT.Expr>> }
 
 /// Load every package function reachable from the given roots, analyzing each
 /// body once. Missing functions remain absent so requirements stay incomplete.
@@ -89,12 +90,12 @@ let private loadClosureFrom
       match load.fn h with
       | None -> walk
       | Some fn ->
-        let inertValues, valueIsInert = inertValuesIn load walk.valueIsInert fn.body
-        let calls = Calls.analyzeFn inertValues fn
+        let followed, values, valueBodies = valuesIn load walk.valueBodies fn.body
+        let calls = Calls.withValues (Calls.analyzeFn followed fn) values
         let walk =
           { walk with
               loaded = Map.add h (fn, calls) walk.loaded
-              valueIsInert = valueIsInert }
+              valueBodies = valueBodies }
         calls.names
         |> List.fold
           (fun walk callee ->
@@ -109,7 +110,7 @@ let private loadClosureFrom
   roots
   |> List.fold
     loadMember
-    { loaded = Map.empty; visited = Set.empty; valueIsInert = Map.empty }
+    { loaded = Map.empty; visited = Set.empty; valueBodies = Map.empty }
   |> (fun walk -> walk.loaded)
 
 /// Load every package function reachable from `root`, analyze each body once,
@@ -127,9 +128,10 @@ let analyzeExpressions
   let analyses, _ =
     bodies
     |> List.fold
-      (fun (analyses, valueIsInert) body ->
-        let inertValues, valueIsInert = inertValuesIn load valueIsInert body
-        (Calls.analyze Set.empty inertValues body :: analyses, valueIsInert))
+      (fun (analyses, valueBodies) body ->
+        let followed, values, valueBodies = valuesIn load valueBodies body
+        (Calls.withValues (Calls.analyze Set.empty followed body) values :: analyses,
+         valueBodies))
       ([], Map.empty)
   let analyses = List.rev analyses
   let roots =

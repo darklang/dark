@@ -211,12 +211,14 @@ let private failedValueSaveLeavesNothingBehind (onBranch : bool) =
           Expect.equal code 0L $"the branch exists: {made}"
 
         let! (saved, code) =
+          CliInstance.runWithExit i [ "val"; "Tests.SaveHonesty.broken"; "1 / 0" ]
+        Expect.equal code 1L $"a failed save exits non-zero: {saved}"
+
+        let! (withEffect, code) =
           CliInstance.runWithExit
             i
-            [ "val"
-              "Tests.SaveHonesty.broken"
-              "Stdlib.List.head(noSuchSaveHonestyName)" ]
-        Expect.equal code 1L $"a failed save exits non-zero: {saved}"
+            [ "val"; "Tests.SaveHonesty.clock"; "Stdlib.DateTime.now()" ]
+        Expect.equal code 1L $"so does one that uses an effect: {withEffect}"
 
         let! _ =
           CliInstance.run i [ "fn"; "Tests.SaveHonesty.fine"; "() : Int64 = 5150" ]
@@ -245,19 +247,111 @@ let private failedValueSaveLeavesNothingBehind (onBranch : bool) =
           unwrapped
           "error: could not save value Tests.SaveHonesty.broken"
           "the output says which value could not be saved"
+        Expect.stringContains unwrapped "Cannot divide by 0" "and why"
 
         let! read = CliInstance.run i [ "eval"; "Tests.SaveHonesty.broken" ]
         Expect.stringContains read "not found" $"the value was never stored: {read}"
+      })
 
-        // The failed value must leave no row behind. A row without a result is
-        // evaluated again on every start.
+/// A merge never evaluates a value, and neither does starting `dark`: a value whose body has no
+/// result here, as when it came from elsewhere, is evaluated where it is first read.
+let private aMergeDoesNotEvaluateValues =
+  CliInstance.instanceTest
+    "a merge and a start leave a value unevaluated; its first read evaluates it"
+    (fun i ->
+      task {
+        let! _ = CliInstance.run i [ "switch"; "-c"; "lazy-merge" ]
+        let! (saved, code) =
+          CliInstance.runWithExit
+            i
+            [ "val"
+              "Tests.LazyMerge.total"
+              "Stdlib.List.fold(Stdlib.List.range(0, 1000), 0, fun(a, x) -> a + x)" ]
+        Expect.equal code 0L $"the value saves: {saved}"
+
         use store =
           new Tests.CliInstance.Store(System.IO.Path.Combine(i.dir, "data.db"))
-        use cmd = store.Connection.CreateCommand()
-        cmd.CommandText <-
-          "SELECT count(*) FROM package_values WHERE rt_dval IS NULL"
-        let unevaluated = cmd.ExecuteScalar() :?> int64
-        Expect.equal unevaluated 0L "no unevaluated value is left in the store"
+        let sql (text : string) =
+          use cmd = store.Connection.CreateCommand()
+          cmd.CommandText <- text
+          cmd.ExecuteScalar()
+        let ofValue =
+          "FROM package_values pv JOIN locations l ON l.item_hash = pv.hash
+           WHERE l.owner = 'Tests' AND l.modules = 'LazyMerge' AND l.name = 'total'"
+        Expect.equal
+          (sql $"SELECT count(*) {ofValue} AND pv.rt_dval IS NOT NULL" :?> int64)
+          1L
+          "saving it evaluated it"
+        // as if the body had come from elsewhere, with no result here
+        sql
+          $"UPDATE package_values SET rt_dval = NULL, value_type = NULL
+            WHERE hash IN (SELECT pv.hash {ofValue})"
+        |> ignore<obj>
+        let unevaluated () =
+          sql $"SELECT count(*) {ofValue} AND pv.rt_dval IS NULL" :?> int64
+
+        let! _ = CliInstance.run i [ "commit"; "lazy merge"; "-y" ]
+        let! _ = CliInstance.run i [ "switch"; "main" ]
+        let! (merged, code) =
+          CliInstance.runWithExit i [ "merge"; "lazy-merge"; "-y" ]
+        Expect.equal code 0L $"the merge lands: {merged}"
+        let! _ = CliInstance.run i [ "branches" ]
+        Expect.isTrue
+          (unevaluated () > 0L)
+          "the merge and the next start did not evaluate it"
+
+        let! read = CliInstance.run i [ "eval"; "Tests.LazyMerge.total" ]
+        Expect.stringContains read "500500" $"the first read evaluates it: {read}"
+        Expect.equal (unevaluated ()) 0L "and keeps the result"
+      })
+
+let private checkingAFnDoesNotEvaluateItsValues =
+  CliInstance.instanceTest
+    "what a fn may do is worked out from the code of the values it reads, without evaluating them"
+    (fun i ->
+      task {
+        let! (_, code) =
+          CliInstance.runWithExit
+            i
+            [ "val"
+              "Me.Lazy.table"
+              "Stdlib.List.map(Stdlib.List.range(0, 9), fun x -> x * x)" ]
+        Expect.equal code 0L "the value saves"
+
+        use store =
+          new Tests.CliInstance.Store(System.IO.Path.Combine(i.dir, "data.db"))
+        let sql (text : string) =
+          use cmd = store.Connection.CreateCommand()
+          cmd.CommandText <- text
+          cmd.ExecuteScalar()
+        let ofValue =
+          "FROM package_values pv JOIN locations l ON l.item_hash = pv.hash
+           WHERE l.owner = 'Me' AND l.modules = 'Lazy' AND l.name = 'table'"
+        // as if the body had come from elsewhere, with no result here
+        sql
+          $"UPDATE package_values SET rt_dval = NULL, value_type = NULL
+            WHERE hash IN (SELECT pv.hash {ofValue})"
+        |> ignore<obj>
+
+        let! (_, code) =
+          CliInstance.runWithExit
+            i
+            [ "fn"
+              "Me.Lazy.lookup"
+              "(i: Int64) : Int64 = Stdlib.List.getAt(Me.Lazy.table, i) |> Stdlib.Option.withDefault(0)" ]
+        Expect.equal code 0L "the fn saves"
+
+        let! (found, _) = CliInstance.runWithExit i [ "search"; "lookup"; "--fn" ]
+        let row =
+          found.Split('\n')
+          |> Array.tryFind (fun line -> line.Contains "Me.Lazy.lookup")
+        Expect.isSome row $"the fn is found: {found}"
+        Expect.stringContains row.Value "[no effects]" "and known to do nothing"
+
+        Expect.equal
+          (sql $"SELECT count(*) {ofValue} AND pv.rt_dval IS NULL" :?> int64)
+          1L
+          "the value was not evaluated"
       })
 
 /// A listing is what the branch sees: its draft over its own commits over main's. A name renamed
@@ -1095,6 +1189,8 @@ let private aFailingDeprecationQueryIsAStoreError =
 let tests : List<Test> =
   [ failedValueSaveLeavesNothingBehind false
     failedValueSaveLeavesNothingBehind true
+    aMergeDoesNotEvaluateValues
+    checkingAFnDoesNotEvaluateItsValues
     deprecationIsReversible
     aListingIsTheBranchsView
     theWorkedExampleWorks

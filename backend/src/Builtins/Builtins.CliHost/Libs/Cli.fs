@@ -1203,7 +1203,9 @@ let childState
       types = RT.Types.ofPackage pm.getType
       // The script's own traits are grafted onto `pm` too; dispatch reads them here.
       traits = { trait_ = pm.getTrait }
-      values = { parentState.values with package = pm.getValue }
+      values =
+        { parentState.values with
+            package = Exe.packageValues parentState.builtins pm parentState.host }
       fns =
         { parentState.fns with
             package = pm.getFn
@@ -1389,7 +1391,7 @@ let executeWith
             tracer, None, None
 
     // A script's values are evaluated when they are first read, even inside functions, the same
-    // way a saved value is (`Exe.evaluateValue`): once, and with no effects.
+    // way a saved value is: once, and with no effects.
     let definitions =
       values
       |> List.map (fun value ->

@@ -1338,7 +1338,7 @@ let private storeReadsRecordedAsSerial =
   }
 
 
-/// Seeding reads a value's result at once (`Execution.now`): a value whose list work is worth
+/// A value's first read evaluates it at once (`Execution.now`): a value whose list work is worth
 /// spreading must still load, not fail as "read before it was ready".
 let valuesLoadWhenTheirWorkCouldSpread =
   testTask "a saved value whose list work is worth spreading still loads" {
@@ -1357,14 +1357,10 @@ let valuesLoadWhenTheirWorkCouldSpread =
         [ PT.PackageOp.AddValue value
           PT.PackageOp.SetName(location, PT.PackageValue value.hash, None) ]
 
-    let failure =
-      match LibDB.Seed.evaluateAllValues testHost (localBuiltIns pmPT) pmRT with
-      | Ok() -> None
-      | Error errors ->
-        errors |> List.tryFind (fun e -> e.hash = Some hash) |> Option.map _.message
-    Expect.isNone failure "the value loads"
     let (PT.Hash h) = hash
-    match LibDB.RuntimeTypes.Value.get (RT.Hash h) with
+    let read =
+      LibExecution.Execution.packageValues (localBuiltIns pmPT) pmRT testHost
+    match read (RT.Hash h) with
     | Some { body = RT.DList(_, items) } ->
       Expect.equal (RT.DvalList.length items) 64 "every element"
       Expect.equal (RT.DvalList.head items) (RT.DInt64 400L) "each a length"

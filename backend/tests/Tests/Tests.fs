@@ -135,13 +135,8 @@ let main (args : string array) : int =
       with _ ->
         ())
 
-    // Grow the DB from seed if needed. Builtins are deferred (constructed after
-    // hashes are generated) because builtin construction triggers hash lookups.
-    LibDB.Seed.growIfNeeded
-      TestUtils.TestUtils.testHost
-      (fun () -> TestUtils.TestUtils.localBuiltIns TestUtils.TestUtils.pmPT)
-      TestUtils.TestUtils.pmRT
-      (fun msg -> System.Console.Error.WriteLine msg)
+    // Grow the DB from seed if needed.
+    LibDB.Seed.growIfNeeded (fun msg -> System.Console.Error.WriteLine msg)
     |> ignore<bool>
 
     // Before any test touches the store: every CLI instance starts from this.

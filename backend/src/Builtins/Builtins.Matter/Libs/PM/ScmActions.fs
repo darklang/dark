@@ -176,8 +176,7 @@ let private reconciledToDT (r : Actions.Reconciled) : Dval =
       "conflicts", conflictList r.conflicts
       "diverged", r.diverged |> List.map DString |> Dval.list KTString
       "repointed", r.repointed |> List.map DString |> Dval.list KTString
-      "commit", DString r.commit
-      "warning", DString r.warning ]
+      "commit", DString r.commit ]
 
 let private branchDoneToDT (b : Actions.BranchDone) : Dval =
   record Refs.branchDone [ "id", DUuid b.id.Guid; "created", DBool b.created ]
@@ -446,9 +445,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
           match action with
           | DEnum(_, _, _, "IntoParent", [ DUuid b; repoints ]) ->
             let repoints = listOf repointFromDT repoints
-            let r =
-              Actions.merge (branch b) repoints (repointOn b) (fun () ->
-                PackageOps.evaluateLandedValues exeState)
+            let r = Actions.merge (branch b) repoints (repointOn b)
             reconciled r
           | DEnum(_, _, _, "Rebase", [ DUuid b; repoints ]) ->
             let repoints = listOf repointFromDT repoints
@@ -462,8 +459,7 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
                   conflicts = conflicts
                   diverged = []
                   repointed = []
-                  commit = ""
-                  warning = "" }
+                  commit = "" }
             )
           | other -> Exception.raiseInternal "unknown MergeAction" [ "got", other ]
         | _ -> incorrectArgs ())

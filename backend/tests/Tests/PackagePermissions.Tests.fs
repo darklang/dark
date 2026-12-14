@@ -162,112 +162,68 @@ let packageValuesMakeAnalysisIncomplete =
       "unknown effects are not invented, but the result is not effect-free"
   }
 
-/// A reference to a package value is followed only when the value the store
-/// holds is data all the way down. These go through `loadClosure`, so they
-/// cover the store read as well as the rule.
+/// A reference to a package value is followed through the value's body, never
+/// its result: what the value hands back can call anything the body names. These
+/// go through `loadClosure`, so they cover the store read as well as the rule.
 module ValueReferences =
-  let private typeName =
-    RT.FQTypeName.fqPackage (LibExecution.PackageRefs.Type.Stdlib.option ())
+  let private str (text : string) : PT.Expr = eStr [ PT.StringText text ]
 
-  let private namedFn : RT.Dval =
-    RT.DApplicable(
-      RT.AppNamedFn
-        { name = RT.FQFnName.fqBuiltin "fileRead" 0
-          typeSymbolTable = RT.TST.empty
-          typeArgs = []
-          approvalName = None
-          access = None
-          argsSoFar = []
-          boundImpls = [] }
-    )
-
-  /// A record of strings, `reset = "\u001b[0m"` and the like.
-  let private colors : RT.Dval =
-    RT.DRecord(
-      typeName,
-      typeName,
-      [],
-      RT.RecordFields.ofList
-        [ "reset", RT.DString "\u001b[0m"; "red", RT.DString "\u001b[31m" ]
-    )
-
-  /// A list in a record in an enum: data, three levels down.
-  let private nestedData : RT.Dval =
-    RT.DEnum(
-      typeName,
-      typeName,
-      [],
-      "Some",
-      [ RT.DRecord(
-          typeName,
-          typeName,
-          [],
-          RT.RecordFields.ofList
-            [ "names",
-              RT.DList(
-                RT.ValueType.Unknown,
-                RT.Items([ RT.DString "a"; RT.DString "b" ])
-              ) ]
-        ) ]
-    )
-
-  /// The same shape with a fn in place of one of the strings.
-  let private nestedFn : RT.Dval =
-    RT.DEnum(
-      typeName,
-      typeName,
-      [],
-      "Some",
-      [ RT.DRecord(
-          typeName,
-          typeName,
-          [],
-          RT.RecordFields.ofList
-            [ "names",
-              RT.DList(RT.ValueType.Unknown, RT.Items([ RT.DString "a"; namedFn ])) ]
-        ) ]
-    )
-
-  let private values : Map<PT.Hash, RT.Dval> =
+  let private values : Map<PT.Hash, PT.Expr> =
     Map.ofList
-      [ PT.Hash "colors", colors
-        PT.Hash "nested-data", nestedData
-        PT.Hash "handler", namedFn
-        PT.Hash "nested-fn", nestedFn ]
+      [ PT.Hash "colors", eList [ str "\u001b[0m"; str "\u001b[31m" ]
+        PT.Hash "computed",
+        eApply
+          (eBuiltinFn "listMap" 0)
+          []
+          [ eList []; eLambda (gid ()) [ lpVar "x" ] (eVar "x") ]
+        PT.Hash "handler", eLambda (gid ()) [ lpVar "x" ] (callBuiltin "fileRead")
+        PT.Hash "nested-handler", eList [ str "a"; ePackageValue "handler" ]
+        PT.Hash "unknown-call", callBuiltin "notClassified" ]
 
   /// The requirements of a fn whose body reads one package value. A hash not
-  /// in `values` reads as unevaluated.
+  /// in `values` reads as missing.
   let private readingValue (valueHash : string) : Requirements.Result =
     let root = unitFn "reads-value" (ePackageValue valueHash)
     let load : PackagePermissions.Load =
       { fn = fun h -> (if h = root.hash then Some root else None)
-        value = fun h -> (Map.tryFind h values) }
+        value = fun h -> Map.tryFind h values }
     let closure = PackagePermissions.loadClosure load root.hash
     Requirements.forFunction testEffects closure root.hash
 
   let tests =
-    [ test "a value holding a record of strings is followed" {
+    [ test "a value whose body is data is followed" {
         let result = readingValue "colors"
-        Expect.isTrue result.complete "a record of strings holds nothing to call"
-        Expect.isEmpty result.requiredEffects "reading a stored value does nothing"
+        Expect.isTrue result.complete "a list of strings holds nothing to call"
+        Expect.isEmpty result.requiredEffects "reading a value does nothing"
       }
-      test "a value holding a list in a record in an enum is followed" {
-        Expect.isTrue (readingValue "nested-data").complete "data at every depth"
+      test "a computed value is followed without evaluating it" {
+        let result = readingValue "computed"
+        Expect.isTrue result.complete "its body's calls are all known"
+        Expect.isEmpty result.requiredEffects "and none of them has an effect"
       }
-      test "a value holding a function stays incomplete" {
-        Expect.isFalse
-          (readingValue "handler").complete
+      test "a value holding a function needs what that function does" {
+        let result = readingValue "handler"
+        Expect.isTrue result.complete "the lambda's body is known"
+        Expect.equal
+          result.requiredEffects
+          (Set.singleton Effect.Effect.FileRead)
           "the reader can call what the value hands back"
       }
-      test "a function two levels down in a value still makes it incomplete" {
-        Expect.isFalse
-          (readingValue "nested-fn").complete
-          "a shallow check would miss this one"
+      test "a function in a value another value names still counts" {
+        Expect.equal
+          (readingValue "nested-handler").requiredEffects
+          (Set.singleton Effect.Effect.FileRead)
+          "followed through both bodies"
       }
-      test "a value that has not been evaluated stays incomplete" {
+      test "a value whose body calls something unknown stays incomplete" {
         Expect.isFalse
-          (readingValue "not-evaluated").complete
-          "an unknown value is never treated as data"
+          (readingValue "unknown-call").complete
+          "nothing knows what it does"
+      }
+      test "a missing value stays incomplete" {
+        Expect.isFalse
+          (readingValue "missing").complete
+          "an unknown value is never data"
       } ]
 
 let passedCallbacksMakeAnalysisIncomplete =

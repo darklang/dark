@@ -19,9 +19,6 @@ module PM = LibDB.PackageManager
 open Utils
 
 
-let evaluateAllValues = LibDB.Seed.evaluateAllValues Utils.host
-
-
 module HandleCommand =
 
   let reloadPackages
@@ -50,8 +47,6 @@ module HandleCommand =
 
     print "Filling ..."
     // Load all packages from disk as live ops (commit-free authoring: no init commit).
-    // Note: values are stored with NULL rt_dval at this point.
-    //
     // The first fill makes the checker and trait implementations available. The second
     // stores bodies with resolved trait calls. Initialize refs before BOTH fills: storing
     // a function also lowers it, which needs the identities in that fill's source ops.
@@ -73,12 +68,6 @@ module HandleCommand =
       ()
 
     fill false ops
-
-    // The checker reads package values (`Dict.isEmpty` reads `Dict.empty`), so evaluate them
-    // before it runs, as a save's store already has. Without this, a check that reaches one fails
-    // and its item keeps no trait choices, unlike the same item saved on its own. Failures are
-    // reported by the evaluation after the last fill.
-    evaluateAllValues (Builtins.all ()) PM.rt |> ignore<Result<unit, _>>
 
     // The checker is written in Dark. Build its execution state after the first fill,
     // when its package items, refs and trait implementations are available.
@@ -213,39 +202,29 @@ module HandleCommand =
       let _ = LibDB.Inserts.commitAllAsBaseline "package reload (baseline)"
       LibDB.PackageRefsGenerator.generate true hardened
 
-    // Evaluate all values now that all definitions are in the DB. As anywhere else, with no
-    // effects allowed: a shipped value is evaluated again on every machine that folds it.
-    let evalResult = evaluateAllValues (Builtins.all ()) PM.rt
-    match evalResult with
-    | Error errors ->
-      for e in errors do
-        print
-          $"  Value evaluation error: {LibDB.Seed.ValueEvaluationError.toString e}"
-      Error "Some values failed to evaluate"
-    | Ok() ->
-      // Counted here rather than through the package layer, because this runs before there is one.
-      // DISTINCT hash: total unique content, not a branch's view.
-      let countDistinct table =
-        Sql.query $"SELECT COUNT(DISTINCT hash) as count FROM {table}"
-        |> Sql.executeRow (fun read -> read.int64 "count")
-      let types = countDistinct "package_types"
-      let values = countDistinct "package_values"
-      let fns = countDistinct "package_functions"
-      let tests = countDistinct "package_tests"
-      print "Loaded packages from disk "
-      print $"{types} types, {values} values, {fns} fns, and {tests} tests"
+    // Counted here rather than through the package layer, because this runs before there is one.
+    // DISTINCT hash: total unique content, not a branch's view.
+    let countDistinct table =
+      Sql.query $"SELECT COUNT(DISTINCT hash) as count FROM {table}"
+      |> Sql.executeRow (fun read -> read.int64 "count")
+    let types = countDistinct "package_types"
+    let values = countDistinct "package_values"
+    let fns = countDistinct "package_functions"
+    let tests = countDistinct "package_tests"
+    print "Loaded packages from disk "
+    print $"{types} types, {values} values, {fns} fns, and {tests} tests"
 
-      // Exact, not an estimate: the log now holds what `packages/` produces, so whatever the
-      // count fell by is what a disk reload cannot reproduce.
-      let opsAfter = countOps ()
-      if opsBefore > opsAfter then
-        print
-          $"WARNING: {opsBefore - opsAfter} op(s) did not survive this reload. A reload replaces \
-            the log with what `packages/` produces; ops authored here are not in it, and nothing in the base tree sends them anywhere else first."
+    // Exact, not an estimate: the log now holds what `packages/` produces, so whatever the
+    // count fell by is what a disk reload cannot reproduce.
+    let opsAfter = countOps ()
+    if opsBefore > opsAfter then
+      print
+        $"WARNING: {opsBefore - opsAfter} op(s) did not survive this reload. A reload replaces \
+          the log with what `packages/` produces; ops authored here are not in it, and nothing in the base tree sends them anywhere else first."
 
-      // What the store was loaded from, so the dev build can apply the next edit as a difference.
-      PackageEdits.writeRecord files
-      Ok()
+    // What the store was loaded from, so the dev build can apply the next edit as a difference.
+    PackageEdits.writeRecord files
+    Ok()
 
   let runMigrations () : Result<unit, string> =
     try
