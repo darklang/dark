@@ -362,6 +362,7 @@
   "Darklang.LanguageTools.PackageManager.Search.search",
   "Darklang.LanguageTools.PackageManager.Search.searchNames",
   "Darklang.LanguageTools.PackageManager.Search.searchNamesAndHashes",
+  "Darklang.LanguageTools.PackageManager.Search.searchWithSubmoduleItems",
   "Darklang.LanguageTools.PackageManager.Test.Worker.execute",
   "Darklang.LanguageTools.PackageManager.Test.Worker.main",
   "Darklang.LanguageTools.PackageManager.Test.__failureLines",
