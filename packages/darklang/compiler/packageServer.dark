@@ -107,11 +107,17 @@ let bakes(steps: Int64, size: Int64): Bool =
 let compiledValue(
   value: LanguageTools.ProgramTypes.PackageValue.PackageValue)
   : LanguageTools.ProgramTypes.PackageValue.PackageValue =
-  match LanguageTools.PackageManager.Value.evaluate(value.hash) with
-  | None -> value
-  | Some(result) ->
+  let cost =
     match LanguageTools.PackageManager.Value.cost(value.hash) with
-    | Some((steps, size)) when bakes(steps, size) ->
+    | Some(cost) -> Some(cost)
+    | None ->
+      LanguageTools.PackageManager.Value.evaluate(value.hash)
+      |> Stdlib.Option.andThen(fun _ -> LanguageTools.PackageManager.Value.cost(value.hash))
+
+  match cost with
+  | Some((steps, size)) when bakes(steps, size) ->
+    match LanguageTools.PackageManager.Value.evaluate(value.hash) with
+    | Some(result) ->
       match LanguageTools.RuntimeTypesToProgramTypes.dvalToExprWith(
               branchId,
               (fun () -> 0),
@@ -119,7 +125,8 @@ let compiledValue(
               LanguageTools.RuntimeTypes.reflect(result)) with
       | Ok(body) -> { value with body = body }
       | Error(_) -> value
-    | _ -> value
+    | None -> value
+  | _ -> value
 
 
 let browse(modules: List<String>): Response =

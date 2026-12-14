@@ -107,8 +107,45 @@ module Value =
       let value = BS.PT.PackageValue.deserialize (PT.Hash h) ptDef
       (name, PT2RT.Expr.toRT Map.empty 0 None value.body))
 
+  /// How many bytes <param dval> takes written out as a literal: a number its width, text and
+  /// bytes their length, a collection what its items take.
+  let rec private literalSize (dval : Dval) : int64 =
+    match dval with
+    | DUnit
+    | DBool _
+    | DInt8 _
+    | DUInt8 _ -> 1L
+    | DInt16 _
+    | DUInt16 _ -> 2L
+    | DInt32 _
+    | DUInt32 _
+    | DFloat32 _ -> 4L
+    | DInt64 _
+    | DUInt64 _
+    | DFloat64 _ -> 8L
+    | DInt128 _
+    | DUInt128 _
+    | DDecimal _
+    | DBigInt _
+    | DDateTime _
+    | DUuid _ -> 16L
+    | DChar c -> int64 (System.Text.Encoding.UTF8.GetByteCount c)
+    | DStr s -> int64 (System.Text.Encoding.UTF8.GetByteCount s.Value)
+    | DBytes b -> b.Length
+    | DList(_, items) -> DvalList.fold (fun n d -> n + literalSize d) 0L items
+    | DTuple(a, b, rest) ->
+      literalSize a + literalSize b + List.sumBy literalSize rest
+    | DDict(_, _, entries) ->
+      DictMap.fold (fun n k v -> n + literalSize k + literalSize v) 0L entries
+    | DRecord(_, _, _, fields) ->
+      RecordFields.fold (fun n _ v -> n + literalSize v) 0L fields
+    | DEnum(_, _, _, _, fields) -> List.sumBy literalSize fields
+    | DApplicable _
+    | DStream _
+    | DPromise _ -> 0L
+
   /// Keep <param dval> as the result of the value at <param hash>, with the <param steps> the
-  /// interpreter took to evaluate it: its bytes saved, so it can be serialized, and no access
+  /// interpreter took to evaluate it and its literal size: its bytes saved, so it can be serialized, and no access
   /// captured, so a kept closure cannot keep the authority it was made under. A stream cannot be
   /// kept, and fails the value.
   let keep
@@ -134,27 +171,31 @@ module Value =
     Sql.query
       """
       UPDATE package_values
-      SET rt_dval = @rt_dval, value_type = @value_type, eval_steps = @steps
+      SET rt_dval = @rt_dval, value_type = @value_type, eval_steps = @steps,
+          literal_size = @size
       WHERE hash = @hash AND rt_dval IS NULL
       """
     |> Sql.parameters
       [ "hash", Sql.string h
         "steps", Sql.int64 steps
+        "size", Sql.int64 (literalSize dval)
         "rt_dval", Sql.bytes (BS.RT.PackageValue.serialize hash value)
         "value_type",
         Sql.bytes (BS.RT.ValueType.serialize (RT.Dval.toValueType dval)) ]
     |> Sql.executeStatement
     value
 
-  /// The interpreter steps the kept result of the value at <param hash> took. None when it has no
-  /// result, or was kept before steps were counted.
-  let steps (hash : Hash) : Option<int64> =
+  /// What the kept result of the value at <param hash> cost: the interpreter steps it took, and
+  /// its literal size in bytes. None when it has no result, or was kept before these were counted.
+  let cost (hash : Hash) : Option<int64 * int64> =
     let (Hash h) = hash
     Sql.query
-      "SELECT eval_steps FROM package_values
-       WHERE hash = @hash AND rt_dval IS NOT NULL AND eval_steps IS NOT NULL"
+      "SELECT eval_steps, literal_size FROM package_values
+       WHERE hash = @hash AND rt_dval IS NOT NULL
+         AND eval_steps IS NOT NULL AND literal_size IS NOT NULL"
     |> Sql.parameters [ "hash", Sql.string h ]
-    |> Sql.executeRowOption (fun read -> read.int64 "eval_steps")
+    |> Sql.executeRowOption (fun read ->
+      read.int64 "eval_steps", read.int64 "literal_size")
 
   /// Every value with no result yet.
   let unevaluated () : List<Hash> =

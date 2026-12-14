@@ -202,10 +202,10 @@ let testStepsAreKeptWithTheResult =
     let! hash = storeUnevaluated "counted" (eTuple (eInt64 41L) (eInt64 1L) [])
     let (PT.Hash h) = hash
     let _ = read hash
-    let first = LibDB.RuntimeTypes.Value.steps (RT.Hash h)
+    let first = LibDB.RuntimeTypes.Value.cost (RT.Hash h)
     Expect.isTrue
-      (first |> Option.exists (fun n -> n > 0L))
-      $"steps are kept: {first}"
+      (first |> Option.exists (fun (steps, size) -> steps > 0L && size = 16L))
+      $"steps and size are kept: {first}"
 
     Sql.query "UPDATE package_values SET rt_dval = NULL WHERE hash = @hash"
     |> Sql.parameters [ "hash", Sql.string h ]
@@ -218,7 +218,7 @@ let testStepsAreKeptWithTheResult =
       (RT.Hash h)
     |> ignore<Option<RT.PackageValue.PackageValue>>
     Expect.equal
-      (LibDB.RuntimeTypes.Value.steps (RT.Hash h))
+      (LibDB.RuntimeTypes.Value.cost (RT.Hash h))
       first
       "and the same again"
   }
