@@ -409,6 +409,7 @@ val unsafeWithArguments: List<String> =
     "trait"  // ditto
     "impl"  // ditto
     "rename"  // moves an item the table names
+    "params"  // changes a function and its callers
     "edit"  // without a file argument it spawns $EDITOR as an interactive child
     "discard"  // drops the whole draft
     "delete"  // takes an item off the shelf

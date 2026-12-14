@@ -71,8 +71,9 @@ patch's context lines must match `view <name> --raw` exactly.
   -  "Hello, " + name
   +  "Hi, " + name
   PATCH
-  rename Me.Greet.greeting Me.Greet.salutation   # updates callers
-  rename Me.Greet.Card.to recipient              # a field or case: every use
+  rename Me.Greet.greeting Me.Greet.hello   # callers follow
+  rename Me.Greet.Card.to recipient         # a field or case
+  params Me.Greet.f 'x: Int64 = 0' name     # calls follow
 
 ## Permissions
 

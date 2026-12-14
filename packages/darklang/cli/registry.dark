@@ -159,6 +159,8 @@ module Registry =
 
   let acceptsRename(): Accepts.Accepts = Accepts.between(2, 2, [])
 
+  let acceptsParams(): Accepts.Accepts = Accepts.freeText(2, [])
+
   let acceptsGrep(): Accepts.Accepts = Accepts.between(1, 2, [ "-i" ])
 
   let acceptsRevert(): Accepts.Accepts = Accepts.between(2, 2, [])
@@ -706,6 +708,15 @@ module Registry =
         Packages.Rename.complete)
 
       (
+        "params",
+        "Add, reorder or drop a function's parameters; calls follow",
+        [],
+        acceptsParams,
+        Packages.Params.execute,
+        Packages.Params.help,
+        Packages.Params.complete)
+
+      (
         "revert",
         "Put a name back on the version it held at a commit",
         [],
@@ -1219,6 +1230,7 @@ module Registry =
           "import"
           "edit"
           "rename"
+          "params"
           "format"
           "revert"
           "deprecate"

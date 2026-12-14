@@ -1,5 +1,5 @@
-/// Rewrites of stored code that keep what it does: renaming a record field or an enum case
-/// at every place that uses it.
+/// Rewrites of stored code that keep what it does: renaming a record field or an enum case,
+/// and changing a fn's parameters.
 module Darklang.LanguageTools.Refactor
 
 /// What to do with each node of a body. Applied bottom-up: children first.
@@ -249,3 +249,158 @@ let oldNameUses(m: Member, issues: List<AtRestTypeChecker.Issue>): List<UInt64> 
       | _ -> false
 
     if ours then i.nodeId else None)
+
+
+/// One parameter of a fn's new signature: one it had, by its old position, or a new one and the
+/// value every existing call passes for it (made fresh for each call, so no two share node ids).
+type Param =
+  | Kept(Int64)
+  | Added(Unit -> ProgramTypes.Expr)
+
+
+let calls(
+  name: ProgramTypes.NameResolution<ProgramTypes.FQFnName.FQFnName>,
+  hash: ProgramTypes.Hash)
+  : Bool =
+  match name.resolved with
+  | Ok(resolved) ->
+    match resolved.name with
+    | Package(h) -> h == hash
+    | _ -> false
+  | Error(_) -> false
+
+
+/// <param args>, given in the old order, in the order of <param plan>.
+let arranged(plan: List<Param>, args: List<ProgramTypes.Expr>): List<ProgramTypes.Expr> =
+  plan
+  |> Stdlib.List.filterMap(fun p ->
+    match p with
+    | Kept(i) -> Stdlib.List.getAt(args, i)
+    | Added(make) -> Some(make()))
+
+
+/// Where the parameter that was at <param old> is now.
+let newIndex(plan: List<Param>, old: Int64): Option<Int64> =
+  plan
+  |> Stdlib.List.indexedMap(fun(i, p) -> (i, p))
+  |> Stdlib.List.findFirst(fun((_, p)) ->
+    match p with
+    | Kept(k) -> k == old
+    | Added(_) -> false)
+  |> Stdlib.Option.map(fun((i, _)) -> i)
+
+
+/// A fn body with its parameter references moved to their new positions. A reference to a dropped
+/// parameter becomes `()`, which is how <fn usesDropped> finds one.
+let renumberArgs(plan: List<Param>, body: ProgramTypes.Expr): ProgramTypes.Expr =
+  mapExpr(
+    Rewrite
+      { expr =
+          (fun x ->
+             match x with
+             | EArg(id, i) ->
+               match newIndex(plan, i) with
+               | Some(n) -> ProgramTypes.Expr.EArg(id, n)
+               | None -> ProgramTypes.Expr.EUnit(id)
+             | other -> other)
+        pattern = (fun p -> p)
+        pipe = (fun p -> p) },
+    body)
+
+
+/// Every call of the fn <param hash> (and, with <param self>, the body's own recursive calls) that
+/// passes <param oldCount> arguments, with its arguments arranged per <param plan>. A pipe into the
+/// fn stays a pipe while the piped value stays first, and becomes a plain call when it moves.
+let rearrangeCalls(
+  hash: ProgramTypes.Hash,
+  self: Bool,
+  plan: List<Param>,
+  oldCount: Int64,
+  e: ProgramTypes.Expr)
+  : ProgramTypes.Expr =
+  let isTarget = fun f ->
+    match f with
+    | EFnName(_, name, _, _) -> calls(name, hash)
+    | ESelf(_) -> self
+    | _ -> false
+
+  let pipedStaysFirst =
+    match plan with
+    | [Kept(0), ...] -> true
+    | _ -> false
+
+  mapExpr(
+    Rewrite
+      { expr =
+          (fun x ->
+             match x with
+             | EApply(id, f, typeArgs, args)
+               when isTarget(f) && Stdlib.List.length(args) == oldCount ->
+               ProgramTypes.Expr.EApply(id, f, typeArgs, arranged(plan, args))
+             | EPipe(id, start, steps) ->
+               let (acc, pending) = Stdlib.List.fold(
+                 steps,
+                 (start, []),
+                 fun((acc, pending), step) ->
+                   match step with
+                   | EPipeFnCall(stepId, name, typeArgs, args, bounds)
+                     when calls(name, hash) && Stdlib.List.length(args) + 1 == oldCount ->
+                     if pipedStaysFirst then
+                       let unit = ProgramTypes.Expr.EUnit(0)
+                       let rest =
+                         Stdlib.List.drop(arranged(plan, Stdlib.List.prepend(args, unit)), 1)
+
+                       (
+                         acc,
+                         Stdlib.List.append(
+                           pending,
+                           ProgramTypes.PipeExpr.EPipeFnCall(stepId, name, typeArgs, rest, bounds)))
+                     else
+                       let input =
+                         if Stdlib.List.isEmpty(pending) then
+                           acc
+                         else
+                           ProgramTypes.Expr.EPipe(WrittenTypesToProgramTypes.gid(), acc, pending)
+
+                       let callee =
+                         ProgramTypes.Expr.EFnName(
+                           WrittenTypesToProgramTypes.gid(),
+                           name,
+                           bounds,
+                           [])
+
+                       (
+                         ProgramTypes.Expr.EApply(
+                           stepId,
+                           callee,
+                           typeArgs,
+                           arranged(plan, Stdlib.List.prepend(args, input))),
+                         [])
+                   | other -> (acc, Stdlib.List.append(pending, other)))
+
+               if Stdlib.List.isEmpty(pending) then
+                 acc
+               else
+                 ProgramTypes.Expr.EPipe(id, acc, pending)
+             | other -> other)
+        pattern = (fun p -> p)
+        pipe = (fun p -> p) },
+    e)
+
+
+/// Whether <param e> reads a variable named in <param names>.
+let usesVariables(names: List<String>, e: ProgramTypes.Expr): Bool =
+  let blanked =
+    mapExpr(
+      Rewrite
+        { expr =
+            (fun x ->
+               match x with
+               | EVariable(id, name) when Stdlib.List.contains(names, name) ->
+                 ProgramTypes.Expr.EUnit(id)
+               | other -> other)
+          pattern = (fun p -> p)
+          pipe = (fun p -> p) },
+      e)
+
+  blanked != e

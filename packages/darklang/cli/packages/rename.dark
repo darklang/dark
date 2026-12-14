@@ -145,12 +145,17 @@ let renamedBody(
     renamedBody(branchId, m, location, op, body, Stdlib.List.concat(found, more), rounds - 1)
 
 
-/// Rename the member in what <param location> holds now, and save it if that changed anything.
+/// <param rewrite> applied to the body of what <param location> holds now, saved if that changed it.
 let followAt(
   branchId: Uuid,
-  m: LanguageTools.Refactor.Member,
   location: LanguageTools.ProgramTypes.ItemLocation,
-  kind: LanguageTools.ProgramTypes.ItemKind)
+  kind: LanguageTools.ProgramTypes.ItemKind,
+  rewrite:
+    (
+      LanguageTools.ProgramTypes.ItemLocation,
+      LanguageTools.ProgramTypes.PackageOp,
+      LanguageTools.ProgramTypes.Expr) ->
+    LanguageTools.ProgramTypes.Expr)
   : Result<Unit, String> =
   let current =
     SCM.Propagation.hashOn(branchId, location, kind)
@@ -164,12 +169,80 @@ let followAt(
     match bodyOf(op) with
     | None -> Ok()
     | Some(body) ->
-      let renamed = renamedBody(branchId, m, location, op, body, [], 5)
-      if renamed == body then
+      let rewritten = rewrite(location, op, body)
+      if rewritten == body then
         Ok()
       else
-        saveAt(branchId, location, kind, withBody(op, renamed, placeholderFor(location)))
+        saveAt(branchId, location, kind, withBody(op, rewritten, placeholderFor(location)))
         |> Stdlib.Result.map(fun _ -> ())
+
+
+/// <fn followAt> over everything a save moved (<param repoints>), one by one, each loaded as it is
+/// by then. Returns what moved.
+let followAll(
+  branchId: Uuid,
+  repoints: List<LanguageTools.ProgramTypes.PropagateRepoint>,
+  rewrite:
+    (
+      LanguageTools.ProgramTypes.ItemLocation,
+      LanguageTools.ProgramTypes.PackageOp,
+      LanguageTools.ProgramTypes.Expr) ->
+    LanguageTools.ProgramTypes.Expr)
+  : Result<
+  List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.ItemKind)>,
+  String> =
+  let followers =
+    repoints
+    |> Stdlib.List.map(fun r -> (r.location, LanguageTools.ProgramTypes.Reference.kind(r.toRef)))
+    |> Stdlib.List.unique
+
+  followers
+  |> Stdlib.List.fold(Ok(), fun(result, (loc, kind)) ->
+    Stdlib.Result.andThen(result, fun _ -> followAt(branchId, loc, kind, rewrite)))
+  |> Stdlib.Result.map(fun _ -> followers)
+
+
+/// Print <param headline>, then who followed and what no longer type-checks.
+let reportFollowers(
+  branchId: Uuid,
+  headline: String,
+  followers: List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.ItemKind)>)
+  : Unit =
+  let current =
+    followers
+    |> Stdlib.List.filterMap(fun((loc, kind)) ->
+      SCM.Propagation.hashOn(branchId, loc, kind)
+      |> Stdlib.Option.map(fun h ->
+        (
+          LanguageTools.ProgramTypes.Reference.fromHashAndKind(h, kind),
+          PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))))
+
+  let report =
+    LanguageTools.AtRestTypeChecker.Run.checkReferences(
+      branchId,
+      LanguageTools.AtRestTypeChecker.Run.loadCandidate,
+      Stdlib.List.map(current, fun((r, _)) -> r))
+
+  let broken =
+    report.items
+    |> Stdlib.List.filterMap(fun ir ->
+      match ir.verdict with
+      | Failed ->
+        let why =
+          match Stdlib.List.concat(ir.diagnostics, ir.warnings) with
+          | [issue, ...] -> LanguageTools.Live.issueText(issue)
+          | [] -> "it failed the type check"
+
+        current
+        |> Stdlib.List.findFirst(fun((r, _)) -> r == ir.item)
+        |> Stdlib.Option.map(fun((_, name)) -> (name, why))
+      | _ -> None)
+
+  let glyph = if Stdlib.List.isEmpty(broken) then "✓" else "!"
+  printOk($"{glyph} {headline}")
+  Propagate.printFollowed(
+    Propagate.Followed
+      { names = Stdlib.List.map(current, fun((_, name)) -> name), broken = broken, failure = None })
 
 
 let renameMember(
@@ -207,16 +280,8 @@ let renameMember(
         | None -> Error("the saved type could not be found")
         | Some(newHash) ->
           let m = LanguageTools.Refactor.Member { typeHash = newHash, old = old, new = new }
-          let followers =
-            repoints
-            |> Stdlib.List.map(fun r ->
-              (r.location, LanguageTools.ProgramTypes.Reference.kind(r.toRef)))
-            |> Stdlib.List.unique
-
-          followers
-          |> Stdlib.List.fold(Ok(), fun(result, (loc, kind)) ->
-            Stdlib.Result.andThen(result, fun _ -> followAt(branchId, m, loc, kind)))
-          |> Stdlib.Result.map(fun _ -> followers))
+          followAll(branchId, repoints, fun(loc, op, body) ->
+            renamedBody(branchId, m, loc, op, body, [], 5)))
 
     match saved with
     | Error(e) ->
@@ -228,43 +293,7 @@ let renameMember(
         | Enum(_) -> "case"
         | _ -> "field"
 
-      let dotted = fun loc -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
-      let current =
-        followers
-        |> Stdlib.List.filterMap(fun((loc, kind)) ->
-          SCM.Propagation.hashOn(branchId, loc, kind)
-          |> Stdlib.Option.map(fun h ->
-            (LanguageTools.ProgramTypes.Reference.fromHashAndKind(h, kind), dotted(loc))))
-
-      let report =
-        LanguageTools.AtRestTypeChecker.Run.checkReferences(
-          branchId,
-          LanguageTools.AtRestTypeChecker.Run.loadCandidate,
-          Stdlib.List.map(current, fun((r, _)) -> r))
-
-      let broken =
-        report.items
-        |> Stdlib.List.filterMap(fun ir ->
-          match ir.verdict with
-          | Failed ->
-            let why =
-              match Stdlib.List.concat(ir.diagnostics, ir.warnings) with
-              | [issue, ...] -> LanguageTools.Live.issueText(issue)
-              | [] -> "it failed the type check"
-
-            current
-            |> Stdlib.List.findFirst(fun((r, _)) -> r == ir.item)
-            |> Stdlib.Option.map(fun((_, name)) -> (name, why))
-          | _ -> None)
-
-      let glyph = if Stdlib.List.isEmpty(broken) then "✓" else "!"
-      printOk($"{glyph} renamed {kindWord} {typeName}.{old} -> {new}.")
-      Propagate.printFollowed(
-        Propagate.Followed
-          { names = Stdlib.List.map(current, fun((_, name)) -> name)
-            broken = broken
-            failure = None })
-
+      reportFollowers(branchId, $"renamed {kindWord} {typeName}.{old} -> {new}.", followers)
       state
 
 
