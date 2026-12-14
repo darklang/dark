@@ -386,7 +386,9 @@ calls as it makes them, and `traces show` works on a run that is still going.
 
 `dark test from-trace <id> <name>` turns a recorded `eval` of one pure call into
 a test called <name> expecting the same answer; `dark traces list 1 | dark test
-from-trace - <name>` does it for the newest run.
+from-trace - <name>` does it for the newest run. A request a pure router
+answered, served or sent with `request`, becomes a test that sends it the same
+request and expects the same status and body.
 
 `traces show` is the one that replaces a print statement. It replays the run
 with every impure call answered from what was recorded, so nothing is performed
