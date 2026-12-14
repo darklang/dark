@@ -1637,10 +1637,7 @@ and [<Struct; CustomEquality; NoComparison>] LambdaCode =
 
 and ApplicableLambda =
   {
-    /// The lambda's ID, corresponding to the PT.Expr
-    ///
-    /// CLEANUP including the TLID of the expr here would be useful
-    /// (exprId alone isn't enough to perform equality checks, etc.)
+    /// The lambda's ID, corresponding to the PT.Expr. `==` on lambdas compares this alone.
     exprId : id
 
     /// The instructions it runs. Not serialized, so a lambda read back from storage has
@@ -4103,11 +4100,6 @@ module RuntimeError =
 
 
     /// Sometimes, very-unexpected things happen. This is a catch-all for those.
-    ///
-    /// For local/private runtimes+hosting, allow users to see the details,
-    /// but (TODO) for _our_ hosting, users shouldn't see the whole call stack or
-    /// whatever, for (our) safety. Perhaps we can provide an opaque ID refer to
-    /// the error in a support ticket.
     | UncaughtException of msg : string * metadata : List<string * Dval>
     /// Something the person running the program can resolve once told, carrying the sentence that
     /// tells them: an approval names a version the store no longer holds, the policy file cannot be
