@@ -1,0 +1,251 @@
+/// Rewrites of stored code that keep what it does: renaming a record field or an enum case
+/// at every place that uses it.
+module Darklang.LanguageTools.Refactor
+
+/// What to do with each node of a body. Applied bottom-up: children first.
+type Rewrite =
+  { expr: ProgramTypes.Expr -> ProgramTypes.Expr
+    pattern: ProgramTypes.MatchPattern -> ProgramTypes.MatchPattern
+    pipe: ProgramTypes.PipeExpr -> ProgramTypes.PipeExpr }
+
+
+let mapPattern(r: Rewrite, p: ProgramTypes.MatchPattern): ProgramTypes.MatchPattern =
+  let go = fun x -> mapPattern(r, x)
+  let mapped =
+    match p with
+    | MPList(id, ps) -> ProgramTypes.MatchPattern.MPList(id, Stdlib.List.map(ps, go))
+    | MPListCons(id, head, tail) -> ProgramTypes.MatchPattern.MPListCons(id, go(head), go(tail))
+    | MPTuple(id, a, b, rest) ->
+      ProgramTypes.MatchPattern.MPTuple(id, go(a), go(b), Stdlib.List.map(rest, go))
+    | MPEnum(id, caseName, fields) ->
+      ProgramTypes.MatchPattern.MPEnum(id, caseName, Stdlib.List.map(fields, go))
+    | MPOr(id, ps) -> ProgramTypes.MatchPattern.MPOr(id, Stdlib.List.map(ps, go))
+    | MPAs(id, inner, name) -> ProgramTypes.MatchPattern.MPAs(id, go(inner), name)
+    | MPRecord(id, fields) ->
+      ProgramTypes.MatchPattern.MPRecord(
+        id,
+        Stdlib.List.map(fields, fun((name, fp)) -> (name, go(fp))))
+    | other -> other
+
+  r.pattern(mapped)
+
+
+let mapPipe(r: Rewrite, p: ProgramTypes.PipeExpr): ProgramTypes.PipeExpr =
+  let go = fun x -> mapExpr(r, x)
+  let mapped =
+    match p with
+    | EPipeVariable(id, name, args) ->
+      ProgramTypes.PipeExpr.EPipeVariable(id, name, Stdlib.List.map(args, go))
+    | EPipeLambda(id, pats, body) -> ProgramTypes.PipeExpr.EPipeLambda(id, pats, go(body))
+    | EPipeInfix(id, op, e, choice) -> ProgramTypes.PipeExpr.EPipeInfix(id, op, go(e), choice)
+    | EPipeFnCall(id, name, typeArgs, args, bounds) ->
+      ProgramTypes.PipeExpr.EPipeFnCall(id, name, typeArgs, Stdlib.List.map(args, go), bounds)
+    | EPipeEnum(id, typeName, caseName, fields) ->
+      ProgramTypes.PipeExpr.EPipeEnum(id, typeName, caseName, Stdlib.List.map(fields, go))
+
+  r.pipe(mapped)
+
+
+let mapExpr(r: Rewrite, e: ProgramTypes.Expr): ProgramTypes.Expr =
+  let go = fun x -> mapExpr(r, x)
+  let mapped =
+    match e with
+    | EString(id, segments) ->
+      ProgramTypes.Expr.EString(
+        id,
+        Stdlib.List.map(segments, fun s ->
+          match s with
+          | StringInterpolation(x) -> ProgramTypes.StringSegment.StringInterpolation(go(x))
+          | text -> text))
+    | EList(id, xs) -> ProgramTypes.Expr.EList(id, Stdlib.List.map(xs, go))
+    | EDict(id, pairs) ->
+      ProgramTypes.Expr.EDict(id, Stdlib.List.map(pairs, fun((k, v)) -> (go(k), go(v))))
+    | ETuple(id, a, b, rest) ->
+      ProgramTypes.Expr.ETuple(id, go(a), go(b), Stdlib.List.map(rest, go))
+    | ERecord(id, typeName, typeArgs, fields) ->
+      ProgramTypes.Expr.ERecord(
+        id,
+        typeName,
+        typeArgs,
+        Stdlib.List.map(fields, fun((name, v)) -> (name, go(v))))
+    | EEnum(id, typeName, typeArgs, caseName, fields) ->
+      ProgramTypes.Expr.EEnum(id, typeName, typeArgs, caseName, Stdlib.List.map(fields, go))
+    | ELet(id, pat, typ, value, body) -> ProgramTypes.Expr.ELet(id, pat, typ, go(value), go(body))
+    | ERecordFieldAccess(id, x, field) -> ProgramTypes.Expr.ERecordFieldAccess(id, go(x), field)
+    | EUnwrap(id, x) -> ProgramTypes.Expr.EUnwrap(id, go(x))
+    | EIf(id, cond, thenExpr, elseExpr) ->
+      ProgramTypes.Expr.EIf(id, go(cond), go(thenExpr), Stdlib.Option.map(elseExpr, go))
+    | EMatch(id, arg, cases) ->
+      ProgramTypes.Expr.EMatch(
+        id,
+        go(arg),
+        Stdlib.List.map(cases, fun c ->
+          ProgramTypes.MatchCase
+            { pat = mapPattern(r, c.pat)
+              whenCondition = Stdlib.Option.map(c.whenCondition, go)
+              rhs = go(c.rhs) }))
+    | EPipe(id, x, steps) ->
+      ProgramTypes.Expr.EPipe(id, go(x), Stdlib.List.map(steps, fun s -> mapPipe(r, s)))
+    | EInfix(id, op, a, b, choice) -> ProgramTypes.Expr.EInfix(id, op, go(a), go(b), choice)
+    | ELambda(id, pats, body) -> ProgramTypes.Expr.ELambda(id, pats, go(body))
+    | EApply(id, f, typeArgs, args) ->
+      ProgramTypes.Expr.EApply(id, go(f), typeArgs, Stdlib.List.map(args, go))
+    | ERecordUpdate(id, x, updates) ->
+      ProgramTypes.Expr.ERecordUpdate(
+        id,
+        go(x),
+        Stdlib.List.map(updates, fun((name, v)) -> (name, go(v))))
+    | EStatement(id, a, b) -> ProgramTypes.Expr.EStatement(id, go(a), go(b))
+    | other -> other
+
+  r.expr(mapped)
+
+
+let patternId(p: ProgramTypes.MatchPattern): UInt64 =
+  match p with
+  | MPVariable(id, _)
+  | MPUnit(id)
+  | MPBool(id, _)
+  | MPInt8(id, _)
+  | MPUInt8(id, _)
+  | MPInt16(id, _)
+  | MPUInt16(id, _)
+  | MPInt32(id, _)
+  | MPUInt32(id, _)
+  | MPInt64(id, _)
+  | MPInt64Suffixed(id, _)
+  | MPUInt64(id, _)
+  | MPInt128(id, _)
+  | MPUInt128(id, _)
+  | MPBigInt(id, _)
+  | MPFloat64(id, _, _, _)
+  | MPFloat64Suffixed(id, _, _, _)
+  | MPFloat32(id, _, _, _)
+  | MPDecimal(id, _)
+  | MPChar(id, _)
+  | MPString(id, _)
+  | MPList(id, _)
+  | MPListCons(id, _, _)
+  | MPTuple(id, _, _, _)
+  | MPEnum(id, _, _)
+  | MPOr(id, _)
+  | MPAs(id, _, _)
+  | MPRecord(id, _) ->
+    id
+
+
+/// A record field or an enum case of one type, and its new name.
+type Member =
+  { typeHash: ProgramTypes.Hash
+    old: String
+    new: String }
+
+
+let names(
+  typeName: ProgramTypes.NameResolution<ProgramTypes.FQTypeName.FQTypeName>,
+  hash: ProgramTypes.Hash)
+  : Bool =
+  match typeName.resolved with
+  | Ok(resolved) ->
+    match resolved.name with
+    | Package(h) -> h == hash
+  | Error(_) -> false
+
+
+/// <param d> with <param m> renamed, or an error saying why it can't be.
+let renameInDeclaration(
+  d: ProgramTypes.TypeDeclaration.TypeDeclaration,
+  m: Member)
+  : Result<ProgramTypes.TypeDeclaration.TypeDeclaration, String> =
+  match d.definition with
+  | Record(fields) ->
+    let has = fun name -> Stdlib.List.any(fields, fun f -> f.name == name)
+    if Stdlib.Bool.not(has(m.old)) then
+      Error($"it has no field `{m.old}`")
+    else if has(m.new) then
+      Error($"it already has a field `{m.new}`")
+    else
+      Ok(
+        { d with
+            definition =
+              ProgramTypes.TypeDeclaration.Definition.Record(
+                Stdlib.List.map(fields, fun f ->
+                  if f.name == m.old then { f with name = m.new } else f)) })
+  | Enum(cases) ->
+    let has = fun name -> Stdlib.List.any(cases, fun c -> c.name == name)
+    if Stdlib.Bool.not(has(m.old)) then
+      Error($"it has no case `{m.old}`")
+    else if has(m.new) then
+      Error($"it already has a case `{m.new}`")
+    else
+      Ok(
+        { d with
+            definition =
+              ProgramTypes.TypeDeclaration.Definition.Enum(
+                Stdlib.List.map(cases, fun c ->
+                  if c.name == m.old then { c with name = m.new } else c)) })
+  | Alias(_) -> Error("it is an alias; rename the member on the type it names")
+
+
+/// <param e> using <param m>'s new name wherever it named the old one: in record and enum
+/// literals of the type, which say their type, and at the nodes <param at>, which the type
+/// checker found using the old name on the type (field reads, record updates, patterns).
+let renameMember(m: Member, at: List<UInt64>, e: ProgramTypes.Expr): ProgramTypes.Expr =
+  let rename = fun name -> if name == m.old then m.new else name
+  let marked = fun id -> Stdlib.List.contains(at, id)
+  mapExpr(
+    Rewrite
+      { expr =
+          (fun x ->
+             match x with
+             | ERecord(id, typeName, typeArgs, fields) when names(typeName, m.typeHash) ->
+               ProgramTypes.Expr.ERecord(
+                 id,
+                 typeName,
+                 typeArgs,
+                 Stdlib.List.map(fields, fun((name, v)) -> (rename(name), v)))
+             | EEnum(id, typeName, typeArgs, caseName, fields) when names(typeName, m.typeHash) ->
+               ProgramTypes.Expr.EEnum(id, typeName, typeArgs, rename(caseName), fields)
+             | ERecordFieldAccess(id, r, field) when marked(id) ->
+               ProgramTypes.Expr.ERecordFieldAccess(id, r, rename(field))
+             | ERecordUpdate(id, r, updates) when marked(id) ->
+               ProgramTypes.Expr.ERecordUpdate(
+                 id,
+                 r,
+                 Stdlib.List.map(updates, fun((name, v)) -> (rename(name), v)))
+             | other -> other)
+        pattern =
+          (fun p ->
+             match p with
+             | MPEnum(id, caseName, fields) when marked(id) ->
+               ProgramTypes.MatchPattern.MPEnum(id, rename(caseName), fields)
+             | MPRecord(id, fields) when marked(id) ->
+               ProgramTypes.MatchPattern.MPRecord(
+                 id,
+                 Stdlib.List.map(fields, fun((name, fp)) -> (rename(name), fp)))
+             | other -> other)
+        pipe =
+          (fun p ->
+             match p with
+             | EPipeEnum(id, typeName, caseName, fields) when names(typeName, m.typeHash) ->
+               ProgramTypes.PipeExpr.EPipeEnum(id, typeName, rename(caseName), fields)
+             | other -> other) },
+    e)
+
+
+/// The nodes a check report says use <param m>'s old name on its type.
+let oldNameUses(m: Member, issues: List<AtRestTypeChecker.Issue>): List<UInt64> =
+  let onType = fun t ->
+    match t with
+    | Some(TCustom(h, _)) -> h == m.typeHash
+    | _ -> false
+
+  issues
+  |> Stdlib.List.filterMap(fun i ->
+    let ours =
+      match i.code, i.context with
+      | UnknownRecordField, Identifier(name) -> name == m.old && onType(i.actual)
+      | UnknownEnumCase, UnknownCase(name, _) -> name == m.old && onType(i.expected)
+      | _ -> false
+
+    if ours then i.nodeId else None)

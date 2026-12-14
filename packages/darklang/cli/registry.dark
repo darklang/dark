@@ -698,7 +698,7 @@ module Registry =
 
       (
         "rename",
-        "Give an item a different name (its content and callers are untouched)",
+        "Give an item, field or case a different name; callers follow",
         [],
         acceptsRename,
         Packages.Rename.execute,

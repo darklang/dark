@@ -32,8 +32,282 @@ let referenceAt(
   |> Stdlib.List.head
 
 
+// A record field or an enum case: a new version of its type, and of everything that used the old
+// name, saved one by one so each repoints its own callers.
+
+/// The type a member path like `Geo.Point.lat` names, with its hash and the member's name.
+let memberAt(
+  branchId: Uuid,
+  here: Location,
+  name: String)
+  : Option<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Hash * String)> =
+  match Stdlib.List.reverse(Stdlib.String.split(name, ".")) with
+  | [member, typeLast, ...rest] ->
+    let typeName = Stdlib.String.join(Stdlib.List.reverse(Stdlib.List.prepend(rest, typeLast)), ".")
+    match Location.parseFrom(branchId, here, typeName) with
+    | Ok(loc) ->
+      LanguageTools.PackageManager.findItem(branchId, LanguageTools.ProgramTypes.ItemKind.Type, loc)
+      |> Stdlib.Option.map(fun h -> (loc, h, member))
+    | Error(_) -> None
+  | _ -> None
+
+
+/// Bind <param location> to <param item> (an `Add*` op at the location's placeholder hash) and
+/// repoint what used the version it replaces.
+let saveAt(
+  branchId: Uuid,
+  location: LanguageTools.ProgramTypes.ItemLocation,
+  kind: LanguageTools.ProgramTypes.ItemKind,
+  item: LanguageTools.ProgramTypes.PackageOp)
+  : Result<List<LanguageTools.ProgramTypes.PropagateRepoint>, String> =
+  let placeholder = placeholderFor(location)
+  let previous = Propagate.getAllPreviousHashes(branchId, location, kind)
+  let bound = SCM.Propagation.hashOn(branchId, location, kind)
+  let setName =
+    LanguageTools.ProgramTypes.PackageOp.SetName(
+      location,
+      LanguageTools.ProgramTypes.Reference.fromHashAndKind(placeholder, kind),
+      bound)
+
+  match SCM.PackageOps.addAuthored(branchId, [ item, setName ]) with
+  | Error(e) -> Error(e)
+  | Ok(_) ->
+    match SCM.Propagation.hashOn(branchId, location, kind) with
+    | None -> Error("the saved version could not be found")
+    | Some(current) ->
+      SCM.Propagation.repointDependents(
+        branchId,
+        location,
+        kind,
+        Stdlib.List.filter(previous, fun h -> h != current),
+        current)
+
+
+let placeholderFor(
+  location: LanguageTools.ProgramTypes.ItemLocation)
+  : LanguageTools.ProgramTypes.Hash =
+  LanguageTools.WrittenTypesToProgramTypes.locationPlaceholderHash(
+    location.owner,
+    location.modules,
+    location.name)
+
+
+/// The body of an item that has one, and a way to put a new one in.
+let bodyOf(op: LanguageTools.ProgramTypes.PackageOp): Option<LanguageTools.ProgramTypes.Expr> =
+  match op with
+  | AddFn(fn) -> Some(fn.body)
+  | AddValue(v) -> Some(v.body)
+  | AddTest(t) -> Some(t.body)
+  | _ -> None
+
+
+let withBody(
+  op: LanguageTools.ProgramTypes.PackageOp,
+  body: LanguageTools.ProgramTypes.Expr,
+  hash: LanguageTools.ProgramTypes.Hash)
+  : LanguageTools.ProgramTypes.PackageOp =
+  match op with
+  | AddFn(fn) -> LanguageTools.ProgramTypes.PackageOp.AddFn({ fn with body = body, hash = hash })
+  | AddValue(v) ->
+    LanguageTools.ProgramTypes.PackageOp.AddValue({ v with body = body, hash = hash })
+  | AddTest(t) -> LanguageTools.ProgramTypes.PackageOp.AddTest({ t with body = body, hash = hash })
+  | other -> other
+
+
+/// <param body> with the member renamed wherever the checker can tell it is this type's. A use
+/// found only once an earlier one is renamed (its type flowed from it) takes another round.
+let renamedBody(
+  branchId: Uuid,
+  m: LanguageTools.Refactor.Member,
+  location: LanguageTools.ProgramTypes.ItemLocation,
+  op: LanguageTools.ProgramTypes.PackageOp,
+  body: LanguageTools.ProgramTypes.Expr,
+  found: List<UInt64>,
+  rounds: Int64)
+  : LanguageTools.ProgramTypes.Expr =
+  let renamed = LanguageTools.Refactor.renameMember(m, found, body)
+  let hash = placeholderFor(location)
+  let report =
+    LanguageTools.AtRestTypeChecker.Run.checkPackageOpsOn(branchId, [ withBody(op, renamed, hash) ])
+
+  let issues =
+    report.items
+    |> Stdlib.List.map(fun ir -> Stdlib.List.concat(ir.diagnostics, ir.warnings))
+    |> Stdlib.List.flatten
+
+  let more =
+    LanguageTools.Refactor.oldNameUses(m, issues)
+    |> Stdlib.List.filter(fun id -> Stdlib.Bool.not(Stdlib.List.contains(found, id)))
+
+  if Stdlib.List.isEmpty(more) || rounds <= 0 then
+    renamed
+  else
+    renamedBody(branchId, m, location, op, body, Stdlib.List.concat(found, more), rounds - 1)
+
+
+/// Rename the member in what <param location> holds now, and save it if that changed anything.
+let followAt(
+  branchId: Uuid,
+  m: LanguageTools.Refactor.Member,
+  location: LanguageTools.ProgramTypes.ItemLocation,
+  kind: LanguageTools.ProgramTypes.ItemKind)
+  : Result<Unit, String> =
+  let current =
+    SCM.Propagation.hashOn(branchId, location, kind)
+    |> Stdlib.Option.andThen(fun h ->
+      LanguageTools.AtRestTypeChecker.Run.loadCandidate(
+        LanguageTools.ProgramTypes.Reference.fromHashAndKind(h, kind)))
+
+  match current with
+  | None -> Ok()
+  | Some(op) ->
+    match bodyOf(op) with
+    | None -> Ok()
+    | Some(body) ->
+      let renamed = renamedBody(branchId, m, location, op, body, [], 5)
+      if renamed == body then
+        Ok()
+      else
+        saveAt(branchId, location, kind, withBody(op, renamed, placeholderFor(location)))
+        |> Stdlib.Result.map(fun _ -> ())
+
+
+let renameMember(
+  state: AppState,
+  typeLoc: LanguageTools.ProgramTypes.ItemLocation,
+  typeHash: LanguageTools.ProgramTypes.Hash,
+  old: String,
+  new: String)
+  : AppState =
+  let branchId = state.currentBranchId
+  let typeName = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(typeLoc)
+  let renamed =
+    LanguageTools.PackageManager.Type.get(typeHash)
+    |> Stdlib.Option.toResult("it could not be read")
+    |> Stdlib.Result.andThen(fun t ->
+      LanguageTools.Refactor.renameInDeclaration(
+        t.declaration,
+        LanguageTools.Refactor.Member { typeHash = typeHash, old = old, new = new })
+      |> Stdlib.Result.map(fun d -> (t, d)))
+
+  match renamed with
+  | Error(why) ->
+    printErr($"can't rename {typeName}.{old}: {why}.")
+    { state with exitCode = 1 }
+  | Ok((t, declaration)) ->
+    let typeKind = LanguageTools.ProgramTypes.ItemKind.Type
+    let newType =
+      LanguageTools.ProgramTypes.PackageOp.AddType(
+        { t with hash = placeholderFor(typeLoc), declaration = declaration })
+
+    let saved =
+      saveAt(branchId, typeLoc, typeKind, newType)
+      |> Stdlib.Result.andThen(fun repoints ->
+        match SCM.Propagation.hashOn(branchId, typeLoc, typeKind) with
+        | None -> Error("the saved type could not be found")
+        | Some(newHash) ->
+          let m = LanguageTools.Refactor.Member { typeHash = newHash, old = old, new = new }
+          let followers =
+            repoints
+            |> Stdlib.List.map(fun r ->
+              (r.location, LanguageTools.ProgramTypes.Reference.kind(r.toRef)))
+            |> Stdlib.List.unique
+
+          followers
+          |> Stdlib.List.fold(Ok(), fun(result, (loc, kind)) ->
+            Stdlib.Result.andThen(result, fun _ -> followAt(branchId, m, loc, kind)))
+          |> Stdlib.Result.map(fun _ -> followers))
+
+    match saved with
+    | Error(e) ->
+      printErr($"couldn't rename {typeName}.{old}: {e}")
+      { state with exitCode = 1 }
+    | Ok(followers) ->
+      let kindWord =
+        match declaration.definition with
+        | Enum(_) -> "case"
+        | _ -> "field"
+
+      let dotted = fun loc -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
+      let current =
+        followers
+        |> Stdlib.List.filterMap(fun((loc, kind)) ->
+          SCM.Propagation.hashOn(branchId, loc, kind)
+          |> Stdlib.Option.map(fun h ->
+            (LanguageTools.ProgramTypes.Reference.fromHashAndKind(h, kind), dotted(loc))))
+
+      let report =
+        LanguageTools.AtRestTypeChecker.Run.checkReferences(
+          branchId,
+          LanguageTools.AtRestTypeChecker.Run.loadCandidate,
+          Stdlib.List.map(current, fun((r, _)) -> r))
+
+      let broken =
+        report.items
+        |> Stdlib.List.filterMap(fun ir ->
+          match ir.verdict with
+          | Failed ->
+            let why =
+              match Stdlib.List.concat(ir.diagnostics, ir.warnings) with
+              | [issue, ...] -> LanguageTools.Live.issueText(issue)
+              | [] -> "it failed the type check"
+
+            current
+            |> Stdlib.List.findFirst(fun((r, _)) -> r == ir.item)
+            |> Stdlib.Option.map(fun((_, name)) -> (name, why))
+          | _ -> None)
+
+      let glyph = if Stdlib.List.isEmpty(broken) then "✓" else "!"
+      printOk($"{glyph} renamed {kindWord} {typeName}.{old} -> {new}.")
+      Propagate.printFollowed(
+        Propagate.Followed
+          { names = Stdlib.List.map(current, fun((_, name)) -> name)
+            broken = broken
+            failure = None })
+
+      state
+
+
+/// The member <param oldName> names, when it names no item: `Geo.Point.lat`.
+let memberNamed(
+  state: AppState,
+  oldName: String)
+  : Option<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Hash * String)> =
+  let here = state.packageData.currentLocation
+  let branchId = state.currentBranchId
+  let isItem =
+    Location.parseFrom(branchId, here, oldName)
+    |> Stdlib.Result.toOption
+    |> Stdlib.Option.andThen(fun loc -> referenceAt(branchId, loc))
+    |> Stdlib.Option.isSome
+
+  if isItem then None else memberAt(branchId, here, oldName)
+
+
+/// `Point.lat Point.latitude`, or just `latitude`.
+let renameMemberNamed(state: AppState, oldName: String, newName: String): AppState =
+  match memberNamed(state, oldName) with
+  | None -> state
+  | Some((typeLoc, typeHash, member)) ->
+    let newMember =
+      match memberAt(state.currentBranchId, state.packageData.currentLocation, newName) with
+      | Some((newTypeLoc, _, newMember)) when newTypeLoc == typeLoc -> Some(newMember)
+      | _ -> if Stdlib.String.contains(newName, ".") then None else Some(newName)
+
+    match newMember with
+    | Some(newMember) -> renameMember(state, typeLoc, typeHash, member, newMember)
+    | None ->
+      let typeName = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(typeLoc)
+      printErr(
+        $"a field or case keeps its type: give the new name as `{typeName}.<name>`, or just the name.")
+
+      { state with exitCode = 1 }
+
+
 let execute(state: AppState, args: List<String>): AppState =
   match args with
+  | [oldName, newName] when Stdlib.Option.isSome(memberNamed(state, oldName)) ->
+    renameMemberNamed(state, oldName, newName)
   | [oldName, newName] ->
     let here = state.packageData.currentLocation
     let branchId = state.currentBranchId
@@ -98,7 +372,14 @@ let help(_state: AppState): String =
     "  together. `dark status` shows the change."
     ""
     "  Refused when the new name already holds something: one name holds one"
-    "  item, so that would take the other one off the shelf." ]
+    "  item, so that would take the other one off the shelf."
+    ""
+    "  dark rename <type>.<field> <new-field>"
+    "  dark rename <type>.<case> <new-case>"
+    ""
+    "  Renames a record field or an enum case, and the code that uses it: record"
+    "  literals, reads, updates and patterns. What still uses the old name is"
+    "  listed." ]
   |> Stdlib.String.join("\n")
 
 

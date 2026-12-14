@@ -1,0 +1,154 @@
+module Darklang.Cli.Tests.RenameMember
+
+let geo(): String =
+  [ "type Point = { lat: Float64, lon: Float64 }"
+    "type Place = { lat: String, name: String }"
+    "type Shape ="
+    "  | Dot(Point)"
+    "  | Line(Point, Point)"
+    "val origin = Point { lat = 0.0, lon = 0.0 }"
+    "let north(p: Point): Point = { p with lat = p.lat + 1.0 }"
+    "let latOf(s: Shape): Float64 ="
+    "  match s with"
+    "  | Dot(p) -> p.lat"
+    "  | Line(a, _) -> a.lat"
+    "let lats(ps: List<Point>): List<Float64> = Stdlib.List.map(ps, fun p -> p.lat)"
+    "let south(p: Point): Bool ="
+    "  match p with"
+    "  | { lat = l } -> l < 0.0"
+    "let placeLat(p: Place): String = p.lat"
+    "test northOfOrigin = (north(origin)).lat |> Stdlib.Test.equal(1.0)" ]
+  |> Stdlib.String.join("\n")
+
+
+let user(): String =
+  [ "let dotLat(): Float64 = Me.Geo.latOf(Me.Geo.Shape.Dot(Me.Geo.Point { lat = 2.0, lon = 3.0 }))" ]
+  |> Stdlib.String.join("\n")
+
+
+test aFieldRenameReachesEveryUse = Instance.withInstance(fun i ->
+  let (imported, out) =
+    Instance.runWithStdin(i, [ "import", "-", "/Me.Geo" ], geo())
+
+  let (imported2, out2) =
+    Instance.runWithStdin(i, [ "import", "-", "/Me.Use" ], user())
+
+  let (renamed, said) =
+    Instance.ran(i, [ "rename", "Me.Geo.Point.lat", "latitude" ])
+
+  let view = fun name -> Instance.said(i, [ "view", name, "--raw" ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(imported, 0, out)
+      Instance.exitedWith(imported2, 0, out2)
+      Instance.exitedWith(renamed, 0, said)
+      Instance.says(
+        said,
+        "renamed field Me.Geo.Point.lat -> latitude",
+        "says what it did")
+
+      Instance.doesNotSay(said, "no longer type-checks", "nothing broke")
+      Instance.says(view("Me.Geo.Point"), "latitude: Float64", "the type")
+
+      Instance.says(view("Me.Geo.origin"), "Point { latitude = 0.0", "a value")
+
+      Instance.says(
+        view("Me.Geo.north"),
+        "{ p with latitude = p.latitude + 1.0 }",
+        "an update")
+
+      Instance.says(view("Me.Geo.latOf"), "a.latitude", "a read in a match")
+
+      Instance.says(
+        view("Me.Geo.lats"),
+        "fun p -> p.latitude",
+        "a read in a lambda")
+
+      Instance.says(
+        view("Me.Geo.south"),
+        "{ latitude = l }",
+        "a record pattern")
+
+      Instance.says(view("Me.Geo.northOfOrigin"), ".latitude", "a test")
+
+      Instance.says(
+        view("Me.Use.dotLat"),
+        "Point { latitude = 2.0",
+        "another module")
+
+      Instance.says(
+        view("Me.Geo.placeLat"),
+        "p.lat",
+        "another type's field of that name")
+
+      Instance.says(
+        Instance.said(i, [ "eval", "Me.Use.dotLat()" ]),
+        "2.0",
+        "still runs")
+
+      Instance.says(
+        Instance.said(i, [ "test", "Me.Geo" ]),
+        "1 passed",
+        "its test still passes") ]))
+
+
+test aCaseRenameReachesEveryUse = Instance.withInstance(fun i ->
+  let (imported, out) =
+    Instance.runWithStdin(i, [ "import", "-", "/Me.Geo" ], geo())
+
+  let (imported2, out2) =
+    Instance.runWithStdin(i, [ "import", "-", "/Me.Use" ], user())
+
+  let (renamed, said) =
+    Instance.ran(i, [ "rename", "Me.Geo.Shape.Dot", "Me.Geo.Shape.Spot" ])
+
+  let view = fun name -> Instance.said(i, [ "view", name, "--raw" ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(imported, 0, out)
+      Instance.exitedWith(imported2, 0, out2)
+      Instance.exitedWith(renamed, 0, said)
+      Instance.says(
+        said,
+        "renamed case Me.Geo.Shape.Dot -> Spot",
+        "says what it did")
+
+      Instance.says(view("Me.Geo.Shape"), "| Spot(Point)", "the type")
+
+      Instance.says(view("Me.Geo.latOf"), "| Spot(p) -> p.lat", "a pattern")
+
+      Instance.says(
+        view("Me.Use.dotLat"),
+        "Geo.Shape.Spot(",
+        "a construction elsewhere")
+
+      Instance.says(
+        Instance.said(i, [ "eval", "Me.Use.dotLat()" ]),
+        "2.0",
+        "still runs") ]))
+
+
+test aMemberRenameRefusesWhatItCannotDo = Instance.withInstance(fun i ->
+  let (imported, out) =
+    Instance.runWithStdin(i, [ "import", "-", "/Me.Geo" ], geo())
+
+  let (taken, takenSaid) =
+    Instance.ran(i, [ "rename", "Me.Geo.Point.lat", "lon" ])
+
+  let (missing, missingSaid) =
+    Instance.ran(i, [ "rename", "Me.Geo.Point.height", "h" ])
+
+  let (moved, movedSaid) =
+    Instance.ran(i, [ "rename", "Me.Geo.Point.lat", "Me.Geo.Place.lat2" ])
+
+  Stdlib.Test.all(
+    [ Instance.exitedWith(imported, 0, out)
+      Instance.exitedWith(taken, 1, takenSaid)
+      Instance.says(takenSaid, "it already has a field `lon`", "taken")
+      Instance.exitedWith(missing, 1, missingSaid)
+      Instance.says(missingSaid, "it has no field `height`", "missing")
+      Instance.exitedWith(moved, 1, movedSaid)
+      Instance.says(movedSaid, "keeps its type", "another type")
+
+      Instance.says(
+        Instance.said(i, [ "view", "Me.Geo.Point", "--raw" ]),
+        "lat: Float64",
+        "unchanged") ]))
