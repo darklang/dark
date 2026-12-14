@@ -321,3 +321,17 @@ test anEditedValueIsFoundByTypeOnce = Instance.withInstance(fun i ->
       Stdlib.Test.equal(
         Instance.output(i, [ "find-values", "Tests.Edited.T" ]),
         "Tests.Edited.v") ]))
+
+
+/// A module's listing gives each fn's signature, so calling one needs no `view` of it first.
+test viewModuleListsSignatures = Instance.withInstance(fun i ->
+  let (_, saved) =
+    Instance.runWithStdin(
+      i,
+      [ "import", "-", "/Me.Quote" ],
+      "type Line = { qty: Int64 }\nlet total(lines: List<Line>): Int64 = 0\n")
+
+  let output = Instance.output(i, [ "view", "Me.Quote" ])
+  Stdlib.Test.all(
+    [ Instance.says(output, "  total(lines: List<Line>): Int64", saved)
+      Instance.says(output, "  Line", "types stay names") ]))
