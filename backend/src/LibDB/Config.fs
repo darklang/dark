@@ -57,7 +57,7 @@ let unset (key : string) : unit =
 
 
 /// The keys a person sets with `dark config set`. Each is read by something: the boot
-/// (`startupSettings` in `Cli.fs`), `serve`, the HTTP guard, or the workbench header.
+/// (`startupSettings` in `Cli.fs`), `serve`, the HTTP guard, the workbench header, or the listings.
 let settings : List<string> =
   [ "exec.workers"
     "exec.policy"
@@ -76,6 +76,7 @@ let settings : List<string> =
     "trace.maxEvents"
     "trace.keep"
     "trace.maxMb"
+    "listing.types"
     "instance.name" ]
 
 /// The settings that open HTTP's network guard or decide what traces record, the grant calls
@@ -161,6 +162,11 @@ let check
       Ok()
     else
       Error $"{key} names a package function, and {value} is not one on main"
+  elif key = "listing.types" then
+    if List.contains value [ "names"; "short"; "full" ] then
+      Ok()
+    else
+      Error $"{key} is names, short or full"
   elif key = "instance.name" then
     if value.Trim() = "" then Error $"{key} needs a name" else Ok()
   elif key = "instance.id" then

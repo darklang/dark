@@ -107,6 +107,65 @@ let formatType(
   $"type {name}{typeParams} = {body}"
 
 
+/// How much of each type a listing shows: `docs signatures` and `view <module>`.
+type TypeLevel =
+  /// `type Order`
+  | Names
+
+  /// The one-line form when it fits in <val shortTypeWidth>, else `type Order (7 fields)`.
+  | Short
+
+  /// The one-line form, however long.
+  | Full
+
+
+/// Full at a terminal. Piped, the `listing.types` setting, short when unset.
+let typeLevel(): TypeLevel =
+  if (Stdlib.Cli.Tui.TerminalSupport.currentFacts()).outputIsTerminal then
+    TypeLevel.Full
+  else
+    match LanguageTools.LocalStore.configGet("listing.types") with
+    | Some("names") -> TypeLevel.Names
+    | Some("full") -> TypeLevel.Full
+    | _ -> TypeLevel.Short
+
+
+val shortTypeWidth = 100
+
+
+/// <param name>'s type at <param level>.
+let formatTypeAt(
+  level: TypeLevel,
+  ctx: PrettyPrinter.ProgramTypes.Context,
+  name: String,
+  typ: LanguageTools.ProgramTypes.PackageType.PackageType)
+  : String =
+  match level with
+  | Names -> $"type {name}"
+  | Full -> formatType(ctx, name, typ)
+  | Short -> formatTypeShort(ctx, name, typ)
+
+
+/// <fn formatType> when it fits in <val shortTypeWidth>, else the name and its size:
+/// `type Order (7 fields)`.
+let formatTypeShort(
+  ctx: PrettyPrinter.ProgramTypes.Context,
+  name: String,
+  typ: LanguageTools.ProgramTypes.PackageType.PackageType)
+  : String =
+  let full = formatType(ctx, name, typ)
+  if Stdlib.String.length(full) <= shortTypeWidth then
+    full
+  else
+    let size =
+      match typ.declaration.definition with
+      | Record(fields) -> Text.plural(Stdlib.List.length(fields), "field")
+      | Enum(cases) -> Text.plural(Stdlib.List.length(cases), "case")
+      | Alias(_) -> "alias"
+
+    $"type {name} ({size})"
+
+
 let moduleKey(loc: LanguageTools.ProgramTypes.ItemLocation): String =
   Stdlib.List.prepend(loc.modules, loc.owner) |> Stdlib.String.join(".")
 
@@ -139,6 +198,7 @@ let renderModule(
   ctx: PrettyPrinter.ProgramTypes.Context,
   rootName: String,
   modKey: String,
+  level: TypeLevel,
   types:
     List<
       LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageType.PackageType>>,
@@ -150,7 +210,7 @@ let renderModule(
   let typeLines =
     types
     |> Stdlib.List.sortBy(fun i -> i.location.name)
-    |> Stdlib.List.map(fun i -> formatType(ctx, i.location.name, i.entity))
+    |> Stdlib.List.map(fun i -> formatTypeAt(level, ctx, i.location.name, i.entity))
 
   let fnLines =
     fns
@@ -388,7 +448,7 @@ let executeFiltered(
 
   let fnsBy = groupByModule(plainFns)
   let implsBy = groupByModule(shownImpls)
-  let typesBy = if includeTypes then groupByModule(results.types) else Stdlib.Dict.empty
+  let typesBy = groupByModule(results.types)
   let allKeys =
     Stdlib.List.flatten(
       [ Stdlib.Dict.keys(fnsBy), Stdlib.Dict.keys(typesBy), Stdlib.Dict.keys(implsBy) ])
@@ -396,6 +456,7 @@ let executeFiltered(
     |> Stdlib.List.sort
 
   let ctx = rootContext(branchId, rootPath)
+  let level = if includeTypes then TypeLevel.Full else typeLevel()
   let sections =
     allKeys
     |> Stdlib.List.map(fun key ->
@@ -414,7 +475,7 @@ let executeFiltered(
         | Some(v) -> v
         | None -> []
 
-      (key, renderModule(ctx, rootName, key, ts, fs, is)))
+      (key, renderModule(ctx, rootName, key, level, ts, fs, is)))
 
   let lineCount = fun((_, section)) -> Stdlib.List.length(Stdlib.String.split(section, "\n")) + 1
   let (shown, _) = Listing.cut(sections, lineLimit, Stdlib.Bool.not(all), lineCount, fun _ -> 1)
@@ -443,13 +504,7 @@ let executeFiltered(
     failed(state)
   else if matchedNothing then
     let needle = Stdlib.Option.withDefault(filterText, "")
-    let typesHint =
-      if Stdlib.List.isEmpty(results.types) then
-        ""
-      else
-        "; only types do, so add --types"
-
-    printErr($"no functions in {rootName} match `{needle}`{typesHint}")
+    printErr($"no functions or types in {rootName} match `{needle}`")
     match namedLike(rootName, unfiltered.fns, needle) with
     | [] -> ()
     | names ->
@@ -482,7 +537,7 @@ let executeFiltered(
         Stdlib.Cli.UI.Colors.hint(
           $"{n} more modules: {names}. Name one (`docs signatures {root}.{first}`), or pass --all."))
 
-    let typesNote = if includeTypes then $", {Stdlib.display(totalTypes)} types" else ""
+    let typesNote = if totalTypes > 0 then $", {Stdlib.display(totalTypes)} types" else ""
 
     let methodsNote =
       if totalMethods > 0 then
@@ -590,8 +645,8 @@ let execute(state: AppState, args: List<String>): AppState =
           Stdlib.printLine("")
           listing(acc, Some(filter)))
 
-    if finalState.exitCode == 0 && Stdlib.Bool.not(parsed.includeTypes) then
-      printHint("--types includes type definitions; `dark view <name>` shows source and docs.")
+    if finalState.exitCode == 0 then
+      printHint("`dark view <name>` shows source and docs.")
 
     finalState
 
@@ -608,7 +663,9 @@ let help(_state: AppState): String =
     "  filter                 Substring match on names/modules (fuzzy). Give several"
     "                         to list each in turn, in one call. A module of your"
     "                         own, such as Me.Shop, lists that module"
-    "  --types                Also emit type definitions (Option, Result, ...)"
+    "  --types                Every type in full. Otherwise full at a terminal; piped,"
+    "                         as `config set listing.types names|short|full` says"
+    "                         (short: a type over 100 characters by name and size)"
     "  --module <path>        Scope to a specific module (e.g. Stdlib.Http)"
     "  --all                  Dump every stdlib fn at once (heavy); with a filter,"
     "                         list it whole rather than stopping at 120 lines"
