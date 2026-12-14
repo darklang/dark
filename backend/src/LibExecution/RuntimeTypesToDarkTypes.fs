@@ -1970,6 +1970,7 @@ module RuntimeError =
 
 
   let rec toDT (e : RuntimeError.Error) : Dval =
+    System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
     let typeName =
       FQTypeName.fqPackage (
         PackageRefs.Type.LanguageTools.RuntimeTypes.RuntimeError.error ()
@@ -2029,6 +2030,7 @@ module RuntimeError =
     DEnum(typeName, typeName, [], caseName, fields)
 
   let rec fromDT (d : Dval) : RuntimeError.Error =
+    System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
     match d with
     | DEnum(_, _, [], "Bool", [ e ]) -> RuntimeError.Bool(Bools.fromDT e)
     | DEnum(_, _, [], "BigInt", [ e ]) -> RuntimeError.BigInt(BigInts.fromDT e)
