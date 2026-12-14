@@ -250,7 +250,7 @@ module Context =
 
 
 /// Whether <param id>, a sized number, prints without its suffix.
-let suffix(ctx: Context, id: Int64, written: String): String =
+let suffix(ctx: Context, id: UInt64, written: String): String =
   if Stdlib.Dict.containsKey(bareNumbers(ctx), Stdlib.display(id)) then
     ""
   else
@@ -1223,7 +1223,7 @@ let lambdaParams(pats: List<LanguageTools.ProgramTypes.LetPattern>): String =
 /// `lambdaParams`, or the parameters as written when one was a blank `___`, which lowering drops.
 let lambdaParamsAt(
   ctx: Context,
-  id: Int64,
+  id: UInt64,
   pats: List<LanguageTools.ProgramTypes.LetPattern>)
   : String =
   if Stdlib.Dict.isEmpty(ctx.spellings) then
@@ -1307,7 +1307,7 @@ let matchPatternBare(
   bare: Dict<String, Bool>,
   mp: LanguageTools.ProgramTypes.MatchPattern)
   : String =
-  let suffix(id: Int64, written: String): String =
+  let suffix(id: UInt64, written: String): String =
     if Stdlib.Dict.containsKey(bare, Stdlib.display(id)) then "" else written
 
   let matchPattern(mp: LanguageTools.ProgramTypes.MatchPattern): String = matchPatternBare(bare, mp)
@@ -1621,7 +1621,7 @@ let spacedParts(
 /// when it breaks. A comment above its `]` stays there, under the last item.
 let listDoc(
   ctx: Context,
-  id: Int64,
+  id: UInt64,
   items: List<LanguageTools.ProgramTypes.Expr>)
   : Stdlib.Pretty.Doc =
   match items with
@@ -1821,7 +1821,7 @@ let lambdaDoc(
 /// The ` // = value` a live value adds after an expression, or nothing at all.
 ///
 /// Zero columns wide for layout, so adding one never moves the code it sits after.
-let valueSuffix(ctx: Context, id: Int64): Stdlib.Pretty.Doc =
+let valueSuffix(ctx: Context, id: UInt64): Stdlib.Pretty.Doc =
   match Stdlib.Dict.get(ctx.liveValues, Stdlib.display(id)) with
   // A line suffix, not inline text: a `)` or `,` the enclosing expression prints after this
   // call has to land before the comment, not inside it.
@@ -1832,7 +1832,7 @@ let valueSuffix(ctx: Context, id: Int64): Stdlib.Pretty.Doc =
 /// A pipe stage's own expression id, which is what its value is keyed by. Every
 /// stage carries one through the desugaring (`EPipeFnCall(id, ...)` becomes
 /// `EApply(id, ...)`), which is why the values are already there to print.
-let pipeExprId(p: LanguageTools.ProgramTypes.PipeExpr): Int64 =
+let pipeExprId(p: LanguageTools.ProgramTypes.PipeExpr): UInt64 =
   match p with
   | EPipeVariable(id, _, _) -> id
   | EPipeLambda(id, _, _) -> id
@@ -2013,7 +2013,7 @@ val shortIfWidth = 80
 /// its own line at the outer `if`'s indentation, which the parser reads correctly.
 let ifDoc(
   ctx: Context,
-  id: Int64,
+  id: UInt64,
   cond: LanguageTools.ProgramTypes.Expr,
   thenBranch: LanguageTools.ProgramTypes.Expr,
   elseBranch: Option<LanguageTools.ProgramTypes.Expr>,
@@ -2152,13 +2152,13 @@ type BlockItem =
   /// The ids of the nodes starting here (the `let`, and any sequence it opens), its pattern and
   /// its right-hand side.
   | Binding(
-    List<Int64>,
+    List<UInt64>,
     LanguageTools.ProgramTypes.LetPattern,
     Option<LanguageTools.ProgramTypes.TypeReference>,
     LanguageTools.ProgramTypes.Expr)
 
   /// The same ids, then the statement.
-  | Statement(List<Int64>, LanguageTools.ProgramTypes.Expr)
+  | Statement(List<UInt64>, LanguageTools.ProgramTypes.Expr)
 
 
 /// <param e> as the statements of one block, the last being the block's value.
@@ -2168,7 +2168,7 @@ let blockItems(e: LanguageTools.ProgramTypes.Expr): List<BlockItem> =
 
 /// <fn blockItems>, with <param wrappers> the ids of the statement sequences that start where
 /// <param e> does: a comment above the line is theirs as much as the statement's.
-let blockItemsUnder(e: LanguageTools.ProgramTypes.Expr, wrappers: List<Int64>): List<BlockItem> =
+let blockItemsUnder(e: LanguageTools.ProgramTypes.Expr, wrappers: List<UInt64>): List<BlockItem> =
   match e with
   | ELet(id, pattern, typ, rhs, body) ->
     Stdlib.List.prepend(
@@ -2189,7 +2189,7 @@ let blockItemsUnder(e: LanguageTools.ProgramTypes.Expr, wrappers: List<Int64>): 
 /// knows; `dark view` shows the call).
 let prefixOperator(
   ctx: Context,
-  callId: Int64,
+  callId: UInt64,
   nr: LanguageTools.ProgramTypes.NameResolution<LanguageTools.ProgramTypes.FQFnName.FQFnName>)
   : Option<String> =
   match nr.resolved with
@@ -2211,7 +2211,7 @@ let prefixOperator(
 
 
 /// A pattern's own node id.
-let patternId(p: LanguageTools.ProgramTypes.MatchPattern): Int64 =
+let patternId(p: LanguageTools.ProgramTypes.MatchPattern): UInt64 =
   match p with
   | MPVariable(id, _) -> id
   | MPUnit(id) -> id
@@ -2245,7 +2245,7 @@ let patternId(p: LanguageTools.ProgramTypes.MatchPattern): Int64 =
 
 /// The comments that belong with the line node <param id> started on, if it is the first
 /// node there to ask.
-let commentsAt(ctx: Context, id: Int64): Option<(String * List<LanguageTools.Formatter.Comment>)> =
+let commentsAt(ctx: Context, id: UInt64): Option<(String * List<LanguageTools.Formatter.Comment>)> =
   if Stdlib.Dict.isEmpty(ctx.comments) then
     None
   else
@@ -2254,7 +2254,7 @@ let commentsAt(ctx: Context, id: Int64): Option<(String * List<LanguageTools.For
 
 
 /// Whether a comment the source set off with a blank line goes above node <param id>.
-let blankBeforeComments(ctx: Context, id: Int64): Bool =
+let blankBeforeComments(ctx: Context, id: UInt64): Bool =
   blankBeforeCommentsAt(ctx, Stdlib.display(id))
 
 
@@ -2274,7 +2274,7 @@ let blankBeforeCommentsAt(ctx: Context, key: String): Bool =
 /// The outermost node starting on a line takes the comments above it, and what it holds is built
 /// without them, so no comment prints twice. A comment no node takes is left out, and `dark format`,
 /// which checks for that, prints the declaration as written instead.
-let commented(ctx: Context, id: Int64, build: Context -> Stdlib.Pretty.Doc): Stdlib.Pretty.Doc =
+let commented(ctx: Context, id: UInt64, build: Context -> Stdlib.Pretty.Doc): Stdlib.Pretty.Doc =
   commentedKey(ctx, Stdlib.display(id), build)
 
 
@@ -2311,7 +2311,7 @@ let commentAboveAt(ctx: Context, key: String): Bool =
 /// statement and the sequence it opens, say.
 let commentedAt(
   ctx: Context,
-  ids: List<Int64>,
+  ids: List<UInt64>,
   build: Context -> Stdlib.Pretty.Doc)
   : Stdlib.Pretty.Doc =
   let (above, inner, after) = commentedParts(ctx, ids, build)
@@ -2321,7 +2321,7 @@ let commentedAt(
 /// <fn commentedAt>'s pieces: the comments above, the code, and the comments after it.
 let commentedParts(
   ctx: Context,
-  ids: List<Int64>,
+  ids: List<UInt64>,
   build: Context -> Stdlib.Pretty.Doc)
   : (Stdlib.Pretty.Doc * Stdlib.Pretty.Doc * Stdlib.Pretty.Doc) =
   commentedPartsAt(ctx, ids |> Stdlib.List.map(fun id -> Stdlib.display(id)), build)
@@ -2400,7 +2400,7 @@ let spreadAlone(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Bool =
 
 
 /// Whether call <param id> is what a list written with `...` lowered to.
-let spreadCall(ctx: Context, id: Int64): Bool =
+let spreadCall(ctx: Context, id: UInt64): Bool =
   if Stdlib.Dict.isEmpty(ctx.spreads) then
     false
   else
@@ -2408,7 +2408,7 @@ let spreadCall(ctx: Context, id: Int64): Bool =
 
 
 /// How the literal or operator lambda (`(+)`) <param id> was written, when the source is known.
-let spelling(ctx: Context, id: Int64): Option<String> =
+let spelling(ctx: Context, id: UInt64): Option<String> =
   if Stdlib.Dict.isEmpty(ctx.spellings) then
     None
   else

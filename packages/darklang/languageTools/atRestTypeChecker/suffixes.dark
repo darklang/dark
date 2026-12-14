@@ -71,7 +71,7 @@ let sizedIn(e: ProgramTypes.Expr): List<(String * Model.Ty)> =
 /// A sized number written bare, with the type it had. None for anything else, and for a number
 /// a bare one can't hold.
 let bareExpr(e: ProgramTypes.Expr): Option<(ProgramTypes.Expr * Model.Ty)> =
-  let int(id: Int64, written: String, typ: Model.Ty): Option<(ProgramTypes.Expr * Model.Ty)> =
+  let int(id: UInt64, written: String, typ: Model.Ty): Option<(ProgramTypes.Expr * Model.Ty)> =
     asInt64(written) |> Stdlib.Option.map(fun n -> (ProgramTypes.Expr.EInt64(id, n), typ))
 
   match e with
@@ -93,12 +93,12 @@ let bareExpr(e: ProgramTypes.Expr): Option<(ProgramTypes.Expr * Model.Ty)> =
 /// <fn bareExpr> for a match pattern, with its id.
 let barePatternOf(
   p: ProgramTypes.MatchPattern)
-  : Option<(Int64 * ProgramTypes.MatchPattern * Model.Ty)> =
+  : Option<(UInt64 * ProgramTypes.MatchPattern * Model.Ty)> =
   let int(
-    id: Int64,
+    id: UInt64,
     written: String,
     typ: Model.Ty)
-    : Option<(Int64 * ProgramTypes.MatchPattern * Model.Ty)> =
+    : Option<(UInt64 * ProgramTypes.MatchPattern * Model.Ty)> =
     asInt64(written)
     |> Stdlib.Option.map(fun n -> (id, ProgramTypes.MatchPattern.MPInt64(id, n), typ))
 

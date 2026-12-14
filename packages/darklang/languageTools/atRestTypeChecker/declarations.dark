@@ -143,7 +143,7 @@ let prepareDictKeyParameters(
 /// of a generic signature can supply more specific types to check.
 let checkDictKey(
   env: Model.Environment,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   found: List<Model.Finding>,
   key: Model.Ty)
   : List<Model.Finding> =
@@ -160,7 +160,7 @@ let checkDictKey(
 /// declarations' hashes so the caller can include their cached problems separately.
 let checkTypeStructure(
   env: Model.Environment,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   names: List<ProgramTypes.Hash>,
   found: List<Model.Finding>,
   ty: Model.Ty)
@@ -199,7 +199,7 @@ let checkTypeStructure(
 /// is a closure built on every call, leaf types included, which never use it.
 let checkTypeStructures(
   env: Model.Environment,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   names: List<ProgramTypes.Hash>,
   found: List<Model.Finding>,
   tys: List<Model.Ty>)
@@ -591,7 +591,7 @@ let declarationFactsFor(
 /// not add their findings again.
 let visit(
   env: Model.Environment,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   walked: Dict<ProgramTypes.Hash, Bool>,
   found: List<Model.Finding>,
   name: ProgramTypes.Hash)
@@ -604,7 +604,7 @@ let visit(
 /// dependency level. Missing declarations are skipped; their uses report them.
 let visitAll(
   env: Model.Environment,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   walked: Dict<ProgramTypes.Hash, Bool>,
   found: List<Model.Finding>,
   pending: List<ProgramTypes.Hash>)
@@ -655,7 +655,7 @@ let declarationProblemsFor(
 /// Attach at to those findings so they point to this use, and return updated caches.
 let validateType(
   env: Model.Environment,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   found: List<Model.Finding>,
   ty: Model.Ty)
   : (List<Model.Finding> * Model.Environment) =

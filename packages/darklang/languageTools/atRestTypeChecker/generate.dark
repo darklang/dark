@@ -40,17 +40,17 @@ let emptyScope(): Scope =
 
 /// Identify an unknown type by its syntax node and role. Reusing the same pair
 /// connects requirements for the same type without allocating a new solver variable.
-let var(id: Int64, role: Model.Role): Model.Ty =
+let var(id: UInt64, role: Model.Role): Model.Ty =
   Model.Ty.TVar(Model.Var.Of(id, role))
 
 
 /// The unknown type of the value produced or matched by this syntax node.
-let resultOf(id: Int64): Model.Ty =
+let resultOf(id: UInt64): Model.Ty =
   var(id, Model.Role.Result)
 
 
 /// An unknown for one component of a node, such as an argument or field, indexed from zero.
-let part(id: Int64, index: Int64): Model.Ty =
+let part(id: UInt64, index: Int64): Model.Ty =
   var(id, Model.Role.Part(index))
 
 
@@ -85,12 +85,12 @@ let reports(findings: List<Model.Finding>): Model.Constraint =
 
 
 /// Require compatible types and record the node and context to report on mismatch.
-let equal(id: Int64, site: Site, expected: Model.Ty, actual: Model.Ty): Model.Constraint =
+let equal(id: UInt64, site: Site, expected: Model.Ty, actual: Model.Ty): Model.Constraint =
   Model.Constraint.Equal(id, site, expected, actual)
 
 
 /// Attach a known syntax-node ID to a finding.
-let at(id: Int64): Option<Int64> =
+let at(id: UInt64): Option<UInt64> =
   Some(id)
 
 
@@ -113,8 +113,8 @@ let duplicates(names: List<String>): List<String> =
 /// Report names bound more than once by a pattern or parameter list.
 /// Ignore _, since repeated wildcards do not introduce variable bindings.
 let duplicateBindings(
-  reportAt: Option<Int64>,
-  bindings: List<(String * Model.Ty * Int64)>)
+  reportAt: Option<UInt64>,
+  bindings: List<(String * Model.Ty * UInt64)>)
   : Model.Constraint =
   let names =
     bindings
@@ -138,8 +138,8 @@ let duplicateBindings(
 /// are errors. Ignore wildcards and return the new scope with any duplicate findings.
 let bind(
   scope: Scope,
-  reportAt: Option<Int64>,
-  bindings: List<(String * Model.Ty * Int64)>)
+  reportAt: Option<UInt64>,
+  bindings: List<(String * Model.Ty * UInt64)>)
   : (Scope * Model.Constraint) =
   let locals = Stdlib.List.fold(bindings, scope.locals, fun(locals, (name, t, _)) ->
     if name == "_" then
@@ -155,8 +155,8 @@ let bind(
 /// Ignore wildcards and report duplicate names within these bindings.
 let bindGeneralized(
   scope: Scope,
-  reportAt: Option<Int64>,
-  bindings: List<(String * Model.Ty * Int64)>)
+  reportAt: Option<UInt64>,
+  bindings: List<(String * Model.Ty * UInt64)>)
   : (Scope * Model.Constraint) =
   let locals = Stdlib.List.fold(bindings, scope.locals, fun(locals, (name, _, key)) ->
     if name == "_" then
@@ -314,7 +314,7 @@ let isNonExpansive(expr: ProgramTypes.Expr): Bool =
 
 /// Give each lambda parameter its own unknown, identified by the lambda node
 /// and parameter position. Destructuring patterns add their own component unknowns.
-let lambdaParameters(id: Int64, patterns: List<ProgramTypes.LetPattern>): List<Model.Ty> =
+let lambdaParameters(id: UInt64, patterns: List<ProgramTypes.LetPattern>): List<Model.Ty> =
   Stdlib.List.indexedMap(patterns, fun(i, _) -> part(id, i))
 
 
@@ -323,7 +323,7 @@ let lambdaParameters(id: Int64, patterns: List<ProgramTypes.LetPattern>): List<M
 let letPattern(
   expected: Model.Ty,
   pattern: ProgramTypes.LetPattern)
-  : (List<(String * Model.Ty * Int64)> * Model.Constraint) =
+  : (List<(String * Model.Ty * UInt64)> * Model.Constraint) =
   match pattern with
   | LPVariable(id, name) -> ([ (name, expected, id) ], nothing())
   | LPWildcard(_) -> ([], nothing())
@@ -341,7 +341,7 @@ let letPattern(
 let letPatterns(
   types: List<Model.Ty>,
   patterns: List<ProgramTypes.LetPattern>)
-  : (List<(String * Model.Ty * Int64)> * Model.Constraint) =
+  : (List<(String * Model.Ty * UInt64)> * Model.Constraint) =
   let results =
     Stdlib.List.zipShortest(types, patterns) |> Stdlib.List.map(fun((t, p)) -> letPattern(t, p))
 
@@ -356,8 +356,8 @@ let letPatterns(
 let matchPattern(
   expected: Model.Ty,
   pattern: ProgramTypes.MatchPattern)
-  : (List<(String * Model.Ty * Int64)> * Model.Constraint) =
-  let literal(id: Int64, t: Model.Ty): (List<(String * Model.Ty * Int64)> * Model.Constraint) =
+  : (List<(String * Model.Ty * UInt64)> * Model.Constraint) =
+  let literal(id: UInt64, t: Model.Ty): (List<(String * Model.Ty * UInt64)> * Model.Constraint) =
     ([], equal(id, Site.MatchPattern, expected, t))
 
   match pattern with
@@ -430,7 +430,7 @@ let matchPattern(
 let matchPatterns(
   types: List<Model.Ty>,
   patterns: List<ProgramTypes.MatchPattern>)
-  : (List<(String * Model.Ty * Int64)> * Model.Constraint) =
+  : (List<(String * Model.Ty * UInt64)> * Model.Constraint) =
   let results =
     Stdlib.List.zipShortest(types, patterns) |> Stdlib.List.map(fun((t, p)) -> matchPattern(t, p))
 
@@ -443,7 +443,7 @@ let matchPatterns(
 let matchPatternsAgainst(
   expected: Model.Ty,
   patterns: List<ProgramTypes.MatchPattern>)
-  : (List<(String * Model.Ty * Int64)> * Model.Constraint) =
+  : (List<(String * Model.Ty * UInt64)> * Model.Constraint) =
   matchPatterns(Stdlib.List.map(patterns, fun _ -> expected), patterns)
 
 
@@ -451,12 +451,12 @@ let matchPatternsAgainst(
 /// types. Use the first alternative's bindings in the case body, and connect the
 /// other alternatives to those types through equality requirements.
 let orPattern(
-  id: Int64,
+  id: UInt64,
   expected: Model.Ty,
   alternatives: List<ProgramTypes.MatchPattern>)
-  : (List<(String * Model.Ty * Int64)> * Model.Constraint) =
+  : (List<(String * Model.Ty * UInt64)> * Model.Constraint) =
   let results = Stdlib.List.map(alternatives, fun p -> matchPattern(expected, p))
-  let names(bindings: List<(String * Model.Ty * Int64)>): List<String> =
+  let names(bindings: List<(String * Model.Ty * UInt64)>): List<String> =
     bindings
     |> Stdlib.List.map(fun((name, _, _)) -> name)
     |> Stdlib.List.filter(fun name -> name != "_")
@@ -519,7 +519,7 @@ let orPattern(
 
 /// Collect this pattern's node ID and all nested pattern IDs. Coverage checking
 /// uses them to skip matches whose patterns already have findings.
-let patternIds(pattern: ProgramTypes.MatchPattern): List<Int64> =
+let patternIds(pattern: ProgramTypes.MatchPattern): List<UInt64> =
   match pattern with
   | MPUnit(id) -> [ id ]
   | MPBool(id, _) -> [ id ]
@@ -602,7 +602,7 @@ let check(scope: Scope, expected: Model.Ty, site: Site, expr: ProgramTypes.Expr)
 
 /// A number written without a suffix, in a slot that wants <param expected>.
 let number(
-  id: Int64,
+  id: UInt64,
   expected: Model.Ty,
   site: Site,
   value: Model.NumberLiteral)
@@ -675,7 +675,7 @@ let infer(scope: Scope, expr: ProgramTypes.Expr): (Model.Ty * Model.Constraint) 
 
 /// Look up a local variable. Shared bindings reuse their type; generic bindings
 /// request a fresh use of the saved scheme. Report an error if the name is absent.
-let inferVariable(scope: Scope, id: Int64, name: String): (Model.Ty * Model.Constraint) =
+let inferVariable(scope: Scope, id: UInt64, name: String): (Model.Ty * Model.Constraint) =
   match Stdlib.Dict.get(scope.locals, name) with
   | Some(binder) ->
     match binder with
@@ -695,7 +695,7 @@ let inferVariable(scope: Scope, id: Int64, name: String): (Model.Ty * Model.Cons
 
 /// Read a package function parameter by its zero-based position. Report an invalid
 /// index when the position is out of range or the current scope has no argument slots.
-let inferArg(scope: Scope, id: Int64, index: Int64): (Model.Ty * Model.Constraint) =
+let inferArg(scope: Scope, id: UInt64, index: Int64): (Model.Ty * Model.Constraint) =
   match Stdlib.List.getAt(scope.arguments, index) with
   | Some(t) -> (t, nothing())
   | None ->
@@ -715,7 +715,7 @@ let inferArg(scope: Scope, id: Int64, index: Int64): (Model.Ty * Model.Constrain
 /// before its arguments so its signature can supply their expected types.
 let inferApply(
   scope: Scope,
-  id: Int64,
+  id: UInt64,
   callee: ProgramTypes.Expr,
   typeArgs: List<ProgramTypes.TypeReference>,
   args: List<ProgramTypes.Expr>)
@@ -776,7 +776,7 @@ let inferString(
 /// instead of inferring it, so the expected type reaches a `match` at the end of the body.
 let inferLet(
   scope: Scope,
-  id: Int64,
+  id: UInt64,
   pattern: ProgramTypes.LetPattern,
   typ: Option<ProgramTypes.TypeReference>,
   value: ProgramTypes.Expr,
@@ -849,7 +849,7 @@ let inferPipe(
 /// GetField handles both named record fields and tuple-element access.
 let inferFieldAccess(
   scope: Scope,
-  id: Int64,
+  id: UInt64,
   record: ProgramTypes.Expr,
   field: String)
   : (Model.Ty * Model.Constraint) =
@@ -864,7 +864,7 @@ let inferFieldAccess(
 /// guard. Save a coverage requirement for checking after type inference.
 let inferMatch(
   scope: Scope,
-  id: Int64,
+  id: UInt64,
   arg: ProgramTypes.Expr,
   cases: List<ProgramTypes.MatchCase>)
   : (Model.Ty * Model.Constraint) =
@@ -894,7 +894,7 @@ let inferMatch(
 /// so later context or generalization can determine how it is used.
 let inferList(
   scope: Scope,
-  id: Int64,
+  id: UInt64,
   elements: List<ProgramTypes.Expr>)
   : (Model.Ty * Model.Constraint) =
   let element = var(id, Model.Role.Element)
@@ -908,7 +908,7 @@ let inferList(
 /// must return Unit, which is also the type of the whole expression.
 let inferIf(
   scope: Scope,
-  id: Int64,
+  id: UInt64,
   condition: ProgramTypes.Expr,
   thenExpr: ProgramTypes.Expr,
   elseExpr: Option<ProgramTypes.Expr>)
@@ -937,7 +937,7 @@ let inferIf(
 /// the fields so independent problems in their expressions can be reported.
 let inferEnum(
   scope: Scope,
-  id: Int64,
+  id: UInt64,
   typeName: ProgramTypes.NameResolution<ProgramTypes.FQTypeName.FQTypeName>,
   typeArgs: List<ProgramTypes.TypeReference>,
   caseName: String,
@@ -965,7 +965,7 @@ let inferEnum(
 /// unresolved type names still allow independent findings from field expressions.
 let inferRecord(
   scope: Scope,
-  id: Int64,
+  id: UInt64,
   typeName: ProgramTypes.NameResolution<ProgramTypes.FQTypeName.FQTypeName>,
   typeArgs: List<ProgramTypes.TypeReference>,
   fields: List<(String * ProgramTypes.Expr)>)
@@ -989,7 +989,7 @@ let inferRecord(
 
 /// Report the original spelling of a type name that failed to resolve.
 let unresolvedType(
-  id: Int64,
+  id: UInt64,
   typeName: ProgramTypes.NameResolution<ProgramTypes.FQTypeName.FQTypeName>)
   : Model.Constraint =
   report(
@@ -1001,7 +1001,7 @@ let unresolvedType(
 /// body's result so early returns and the normal return must agree.
 let inferLambda(
   scope: Scope,
-  id: Int64,
+  id: UInt64,
   patterns: List<ProgramTypes.LetPattern>,
   body: ProgramTypes.Expr)
   : (Model.Ty * Model.Constraint) =
@@ -1017,14 +1017,14 @@ let inferLambda(
 /// Make ? refer to this lambda's return type and clear positional argument slots
 /// inherited from the outer function. Captured parameters are accessed by name;
 /// an EArg node inside the lambda must not read an outer function's slot.
-let withLambdaReturn(scope: Scope, id: Int64): Scope =
+let withLambdaReturn(scope: Scope, id: UInt64): Scope =
   { scope with arguments = [], returns = Some(var(id, Model.Role.Return)) }
 
 
 /// Require the lambda's return-type unknown to match its body's inferred result.
 /// Process this after the body so the result can resolve ? checks waiting for
 /// an Option or Result return type.
-let constrainLambdaReturn(id: Int64, bodyType: Model.Ty): Model.Constraint =
+let constrainLambdaReturn(id: UInt64, bodyType: Model.Ty): Model.Constraint =
   equal(id, Site.LambdaReturnValue, var(id, Model.Role.Return), bodyType)
 
 
@@ -1033,7 +1033,7 @@ let constrainLambdaReturn(id: Int64, bodyType: Model.Ty): Model.Constraint =
 /// return type, and report an error when there is no enclosing function.
 let inferUnwrap(
   scope: Scope,
-  id: Int64,
+  id: UInt64,
   operand: ProgramTypes.Expr)
   : (Model.Ty * Model.Constraint) =
   let (operandType, operandConstraints) = infer(scope, operand)
@@ -1090,7 +1090,7 @@ let inferStatement(
 /// Ask the solver for a resolved package or builtin value's type. If name resolution
 /// failed, report a warning and use TError to suppress errors that depend on its type.
 let inferValue(
-  id: Int64,
+  id: UInt64,
   name: ProgramTypes.NameResolution<ProgramTypes.FQValueName.FQValueName>)
   : (Model.Ty * Model.Constraint) =
   match name.resolved with
@@ -1110,7 +1110,7 @@ let inferValue(
 /// before checking the replacement expressions.
 let inferRecordUpdate(
   scope: Scope,
-  id: Int64,
+  id: UInt64,
   record: ProgramTypes.Expr,
   updates: List<(String * ProgramTypes.Expr)>)
   : (Model.Ty * Model.Constraint) =
@@ -1230,7 +1230,7 @@ let constantDictKey(expr: ProgramTypes.Expr): Option<String> =
 /// defer this requirement if the key type remains unknown.
 let inferDict(
   scope: Scope,
-  id: Int64,
+  id: UInt64,
   entries: List<(ProgramTypes.Expr * ProgramTypes.Expr)>)
   : (Model.Ty * Model.Constraint) =
   let key = var(id, Model.Role.DictKey)
@@ -1262,7 +1262,7 @@ let inferDict(
 
 /// Use the enclosing package function's type for an ESelf reference, or report
 /// an error when there is no function signature in scope.
-let inferSelf(scope: Scope, id: Int64): (Model.Ty * Model.Constraint) =
+let inferSelf(scope: Scope, id: UInt64): (Model.Ty * Model.Constraint) =
   match scope.self with
   | Some(t) -> (t, nothing())
   | None ->
@@ -1310,7 +1310,7 @@ let inferLetValue(
 /// Return None for other call shapes so inferApply uses the regular call path.
 let specialApplication(
   scope: Scope,
-  id: Int64,
+  id: UInt64,
   callee: ProgramTypes.Expr,
   typeArgs: List<ProgramTypes.TypeReference>,
   args: List<ProgramTypes.Expr>)
@@ -1363,7 +1363,7 @@ let specialApplication(
 /// references as warnings; signature lookup and instantiation happen in the solver.
 let useFunction(
   scope: Scope,
-  id: Int64,
+  id: UInt64,
   name: ProgramTypes.NameResolution<ProgramTypes.FQFnName.FQFnName>,
   typeArgs: List<ProgramTypes.TypeReference>,
   target: Model.Ty)
@@ -1402,7 +1402,7 @@ let useFunction(
 /// written, when the call is to a name, so a wrong argument can say which call it is in.
 let apply(
   scope: Scope,
-  id: Int64,
+  id: UInt64,
   callee: Model.Ty,
   calleeName: Option<List<String>>,
   known: List<(Model.Ty * Site)>,
@@ -1426,7 +1426,7 @@ let apply(
 /// three arguments.
 let argumentSlots(
   scope: Scope,
-  id: Int64,
+  id: UInt64,
   calleeName: Option<String>,
   index: Int64,
   args: List<ProgramTypes.Expr>,
@@ -1453,7 +1453,7 @@ let argumentSlots(
 /// operators also need an Operand check for the types that operation supports.
 let inferInfix(
   scope: Scope,
-  id: Int64,
+  id: UInt64,
   infix: ProgramTypes.Infix,
   lhs: ProgramTypes.Expr,
   rhs: ProgramTypes.Expr,

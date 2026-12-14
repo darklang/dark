@@ -8,8 +8,8 @@
 /// rather than 64 hex characters. Locations are per-branch, hence the argument.
 module Darklang.LanguageTools.RuntimeTypesToProgramTypes
 
-let gid(): Int64 =
-  Stdlib.Int64.random(0, 922337203685477580)
+let gid(): ID =
+  Stdlib.UInt64.random(0, 922337203685477580)
 
 
 /// Split `|f|`'s decimal string into (whole, fractional) parts for EFloat64, or None when it has no literal

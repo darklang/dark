@@ -92,7 +92,7 @@ impl Compare for UInt64 =
 let random(start: UInt64, end: UInt64): UInt64 =
   BigInt.random(BigInt.fromUInt64(start), BigInt.fromUInt64(end))
   |> BigInt.toUInt64
-  |> Builtin.unwrap
+  |> Option.withDefault(start)
 
 
 /// Get the square root of an <type UInt64>

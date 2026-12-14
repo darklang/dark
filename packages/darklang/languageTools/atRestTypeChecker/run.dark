@@ -94,7 +94,7 @@ let reportItems(items: List<ItemReport>): Report =
 let collectItemReferences(
   items: List<'a>,
   referenceTo: 'a -> ProgramTypes.Reference,
-  nodeIdOf: 'a -> Option<Int64>,
+  nodeIdOf: 'a -> Option<UInt64>,
   referencesOf: 'a -> List<ProgramTypes.Reference>)
   : (List<'a> * List<ProgramTypes.Reference> * List<(ProgramTypes.Reference * Items.Outcome)>) =
   let (readableItems, refs, failures) = Stdlib.List.fold(

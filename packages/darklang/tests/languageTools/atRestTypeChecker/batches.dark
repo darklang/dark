@@ -314,7 +314,7 @@ module Batches =
            [],
            [ ("payload", custom("batch-payload", [])) ],
            custom("batch-payload", []),
-           arg(i)))
+           arg(Stdlib.Option.withDefault(Stdlib.Int64.toUInt64(i), 0))))
      let results =
        LanguageTools.AtRestTypeChecker.Items.checkBatch(
          environmentWith([]),

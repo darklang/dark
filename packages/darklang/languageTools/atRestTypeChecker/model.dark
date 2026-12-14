@@ -38,7 +38,7 @@ type Role =
 /// Solve uses a separate counter to give each use of a generic type fresh unknowns.
 type Var =
   /// An unknown identified by the syntax node that introduced it and its role there.
-  | Of(Int64, Role)
+  | Of(UInt64, Role)
 
   /// A new unknown allocated by Solve, including when a generic type is used.
   | Fresh(Int64)
@@ -120,7 +120,7 @@ type Finding =
   { code: IssueCode
 
     /// The syntax-node ID to report, or None for a declaration-wide finding.
-    at: Option<Int64>
+    at: Option<UInt64>
 
     expected: Option<Ty>
 
@@ -141,7 +141,7 @@ type Binder =
 
   /// The binding's pattern ID identifies a saved Scheme. Each use gets fresh
   /// unknowns for that scheme's generic parts, allowing uses at different types.
-  | Poly(Int64)
+  | Poly(UInt64)
 
 
 /// A number written without a suffix, as written.
@@ -159,32 +159,32 @@ type Constraint =
 
   /// Require actual and expected to be compatible, filling in unknowns where possible.
   /// Use at and site to identify where a mismatch occurred in the diagnostic.
-  | Equal(at: Int64, site: Site, expected: Ty, actual: Ty)
+  | Equal(at: UInt64, site: Site, expected: Ty, actual: Ty)
 
   /// Record a problem already found while inspecting syntax, such as an unknown variable.
   | Report(Finding)
 
   /// Determine target from the named function's signature, using the supplied
   /// type arguments or fresh unknowns for omitted type arguments.
-  | UseFunction(at: Int64, name: ProgramTypes.FQFnName.FQFnName, typeArgs: List<Ty>, target: Ty)
+  | UseFunction(at: UInt64, name: ProgramTypes.FQFnName.FQFnName, typeArgs: List<Ty>, target: Ty)
 
   /// Determine target from the named package or builtin value's type.
   /// For a generic package value, give this use its own type unknowns.
-  | UseValue(at: Int64, name: ProgramTypes.FQValueName.FQValueName, target: Ty)
+  | UseValue(at: UInt64, name: ProgramTypes.FQValueName.FQValueName, target: Ty)
 
   /// Determine target from the local Scheme saved under binder's pattern ID,
   /// with fresh unknowns and the saved requirements for this particular use.
-  | UseLocal(at: Int64, binder: Int64, target: Ty)
+  | UseLocal(at: UInt64, binder: UInt64, target: Ty)
 
   /// Check a call using callee's type, the argument types and their diagnostic
   /// contexts, and the required result type. The call gives exactly as many
   /// arguments as the callee takes.
-  | Apply(at: Int64, callee: Ty, name: Option<String>, args: List<(Ty * Site)>, result: Ty)
+  | Apply(at: UInt64, callee: Ty, name: Option<String>, args: List<(Ty * Site)>, result: Ty)
 
   /// Check that the named type is a record, that the supplied fields match its
   /// declaration, and that result is the constructed record's type.
   | NewRecord(
-    at: Int64,
+    at: UInt64,
     typeName: ProgramTypes.Hash,
     typeArgs: List<Ty>,
     fields: List<(String * Ty)>,
@@ -193,7 +193,7 @@ type Constraint =
   /// Check that the named enum case exists and its fields match the supplied
   /// types. Set result to the constructed enum's type.
   | NewEnum(
-    at: Int64,
+    at: UInt64,
     typeName: ProgramTypes.Hash,
     typeArgs: List<Ty>,
     caseName: String,
@@ -202,22 +202,22 @@ type Constraint =
 
   /// Check a record field or tuple-element access and determine result's type.
   /// Defer the check if record's type is not yet known.
-  | GetField(at: Int64, record: Ty, field: String, result: Ty)
+  | GetField(at: UInt64, record: Ty, field: String, result: Ty)
 
   /// Check that record has each updated field and that its declared type accepts
   /// the new value. Defer the check if record's type is not yet known.
-  | UpdateRecord(at: Int64, record: Ty, fields: List<(String * Ty)>)
+  | UpdateRecord(at: UInt64, record: Ty, fields: List<(String * Ty)>)
 
   /// Check an enum-case pattern against scrutinee, the type of the matched value.
   /// Validate the case name and field types once scrutinee's type is known.
-  | EnumPattern(at: Int64, scrutinee: Ty, caseName: String, fields: List<Ty>)
+  | EnumPattern(at: UInt64, scrutinee: Ty, caseName: String, fields: List<Ty>)
 
   /// Require an operand type supported by this operator. Defer the check while
   /// the type is unknown; subject describes the unresolved requirement in warnings.
   /// <param record> is false for a by-name builtin call (`Builtin.add(a, b)`): it runs the
   /// builtin, so it is checked like the operator but no implementation is chosen for it.
   | Operand(
-    at: Int64,
+    at: UInt64,
     operation: ProgramTypes.InfixFnName,
     operand: Ty,
     subject: AmbiguousSubject,
@@ -229,7 +229,7 @@ type Constraint =
   /// Deferred like the others, because the supplied type is often an unknown the arguments
   /// have not filled in. Resolving it is what makes a call into a bounded generic static: the
   /// callee's body defers to its parameter and this says what the parameter meant here.
-  | CallerBound(at: Int64, param: String, trait_: ProgramTypes.Hash, supplied: Ty)
+  | CallerBound(at: UInt64, param: String, trait_: ProgramTypes.Hash, supplied: Ty)
 
   /// A named trait method call (`Show.show p`), as opposed to an operator.
   ///
@@ -237,50 +237,50 @@ type Constraint =
   /// self type, and at the point the call is generated that type is an unknown the arguments
   /// have not filled in yet. `self` is the type the trait's own self parameter took at this
   /// use, so resolving it is what identifies the implementation.
-  | TraitCall(at: Int64, trait_: ProgramTypes.Hash, method_: String, self: Ty)
+  | TraitCall(at: UInt64, trait_: ProgramTypes.Hash, method_: String, self: Ty)
 
   /// Require a type with a `Negate` implementation for `-x`, or for `Builtin.negate(x)`, whose
   /// <param record> is false: it runs the builtin, so no implementation is chosen for it.
   /// Defer while its type is unknown.
-  | Negate(at: Int64, operand: Ty, record: Bool)
+  | Negate(at: UInt64, operand: Ty, record: Bool)
 
   /// The same for `~x` and `BitwiseNot`.
-  | BitwiseNot(at: Int64, operand: Ty, record: Bool)
+  | BitwiseNot(at: UInt64, operand: Ty, record: Bool)
 
   /// Require a valid dictionary key type, including all values it can contain.
   /// For example, a key cannot contain a function. Defer checks that still need
   /// type information from the dictionary's entries or their later uses.
-  | DictKey(at: Int64, key: Ty)
+  | DictKey(at: UInt64, key: Ty)
 
   /// Determine Builtin.unwrap's result from an Option's Some payload or a Result's
   /// Ok payload. Defer the check while arg's type is unknown.
-  | Unwrap(at: Int64, fn: ProgramTypes.FQFnName.FQFnName, arg: Ty, result: Ty)
+  | Unwrap(at: UInt64, fn: ProgramTypes.FQFnName.FQFnName, arg: Ty, result: Ty)
 
   /// Check postfix ?: operand must be an Option or Result containing inner.
   /// The enclosing function or lambda's returned type must use the same container
   /// and, for Result, the same error type. Either operand or returned can supply
   /// the type information needed to continue the check.
-  | Propagate(at: Int64, operand: Ty, inner: Ty, returned: Ty)
+  | Propagate(at: UInt64, operand: Ty, inner: Ty, returned: Ty)
 
   /// Save a reusable Scheme for binder. Unknowns in typ that are independent of
   /// the surrounding scope may vary between uses; unknowns tied to surrounding
   /// bindings must stay shared. Save deferred requirements with the scheme too.
-  | Generalize(binder: Int64, typ: Ty, scope: List<Binder>)
+  | Generalize(binder: UInt64, typ: Ty, scope: List<Binder>)
 
   /// Check whether the match cases cover every value of scrutinee's type.
   /// Run after type inference. Skip this check if the matched type or patterns
   /// already have problems that would make coverage diagnostics misleading.
-  | Covers(at: Int64, scrutinee: Ty, cases: List<ProgramTypes.MatchCase>, patternIds: List<Int64>)
+  | Covers(at: UInt64, scrutinee: Ty, cases: List<ProgramTypes.MatchCase>, patternIds: List<UInt64>)
 
   /// Validate typ and the declarations it references: types must exist, receive
   /// the required number of type arguments, and be valid in their positions.
   /// This includes checking types used as dictionary keys.
-  | WellFormed(at: Option<Int64>, typ: Ty)
+  | WellFormed(at: Option<UInt64>, typ: Ty)
 
   /// A number written without a suffix takes the numeric type of its slot, <param typ>, and
   /// must fit in it. Deferred while that type is unknown; Int64 or Float64 if nothing says.
   /// <param site> is the slot, for a mismatch.
-  | Literal(at: Int64, typ: Ty, value: NumberLiteral, site: Site)
+  | Literal(at: UInt64, typ: Ty, value: NumberLiteral, site: Site)
 
 
 /// A reusable inferred type. Each use replaces quantified variables with fresh
@@ -310,24 +310,28 @@ type Resolution =
   /// A trait method call: the method, and the implementations that apply to it. One
   /// implementation is the answer; several are an ordering question for the store, which
   /// knows which is newer, and none leaves the call to resolve at run time.
-  | Call(at: Int64, method_: String, impls: List<ProgramTypes.Hash>)
+  | Call(at: UInt64, method_: String, impls: List<ProgramTypes.Hash>)
 
   /// The call's self type is one of the item's own type parameters, so this item cannot
   /// decide: it records which parameter, and the caller supplies the rest.
-  | Deferred(at: Int64, param: String)
+  | Deferred(at: UInt64, param: String)
 
   /// This call names a function with a bound, and here is what the bound came to for the
   /// type argument supplied. One of these per bound on the callee.
-  | CallerBound(at: Int64, param: String, trait_: ProgramTypes.Hash, impls: List<ProgramTypes.Hash>)
+  | CallerBound(
+    at: UInt64,
+    param: String,
+    trait_: ProgramTypes.Hash,
+    impls: List<ProgramTypes.Hash>)
 
   /// The same, except the type argument is one of THIS item's parameters, so the bound is
   /// passed along rather than discharged. This is what threads a bound through a generic
   /// that calls another generic.
-  | CallerBoundDeferred(at: Int64, param: String, trait_: ProgramTypes.Hash, fromParam: String)
+  | CallerBoundDeferred(at: UInt64, param: String, trait_: ProgramTypes.Hash, fromParam: String)
 
   /// A number written without a suffix took this type from its slot. Only when that is not
   /// the default, Int64 or Float64: the save writes the literal as if it had the suffix.
-  | Literal(at: Int64, typ: Ty)
+  | Literal(at: UInt64, typ: Ty)
 
 
 /// Whether a named function has a signature the checker can use.

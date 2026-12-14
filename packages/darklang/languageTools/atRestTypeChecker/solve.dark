@@ -15,7 +15,7 @@ type State =
     nextVariableId: Int64
 
     /// Reusable local type schemes, keyed by the pattern node that introduced each name.
-    schemes: Dict<Int64, Model.Scheme>
+    schemes: Dict<UInt64, Model.Scheme>
 
     /// Requirements waiting for more type information, most recently queued first.
     waiting: List<Model.Constraint>
@@ -91,7 +91,7 @@ let some(t: Model.Ty): Option<Model.Ty> =
 
 /// Follow replacements and outer aliases, adding expansion problems to the state.
 /// Nested components remain unexpanded unless needed to resolve an alias argument.
-let expand(s: State, at: Option<Int64>, ty: Model.Ty): (Model.Ty * State) =
+let expand(s: State, at: Option<UInt64>, ty: Model.Ty): (Model.Ty * State) =
   let (expanded, found) = Types.expand(s.env, s.subst, at, ty)
   (expanded, addFindings(s, found))
 
@@ -105,7 +105,7 @@ let zonk(s: State, ty: Model.Ty): Model.Ty =
 /// Keep expansion problems in the state; return None when no usable declaration remains.
 let declarationFor(
   s: State,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   ty: Model.Ty)
   : (Option<(ProgramTypes.Hash * List<Model.Ty> * ProgramTypes.TypeDeclaration.TypeDeclaration)> *
      State) =
@@ -117,7 +117,7 @@ let declarationFor(
 /// retaining any conversion findings in the state.
 let fieldType(
   s: State,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   typeParams: List<String>,
   typeArgs: List<Model.Ty>,
   typ: ProgramTypes.TypeReference)
@@ -129,7 +129,7 @@ let fieldType(
 /// Validate the inferred type and its declarations, retaining updated caches.
 /// When a source node is available, also save dictionary-key checks that must
 /// wait for more type information.
-let validateType(s: State, at: Option<Int64>, ty: Model.Ty): State =
+let validateType(s: State, at: Option<UInt64>, ty: Model.Ty): State =
   let ty = zonk(s, ty)
   let (found, env) = Declarations.validateType(s.env, at, [], ty)
   let s = addFindings({ s with env = env }, found)
@@ -141,7 +141,7 @@ let validateType(s: State, at: Option<Int64>, ty: Model.Ty): State =
 /// Queue apparently valid dictionary keys that still contain unknown types.
 /// Later inference may reveal a forbidden type. These requirements can be saved
 /// with a generic binding and repeated for each use, like checks from dictionary literals.
-let deferDictKeys(s: State, at: Int64, keys: List<Model.Ty>): State =
+let deferDictKeys(s: State, at: UInt64, keys: List<Model.Ty>): State =
   Stdlib.List.fold(keys, s, fun(s, key) ->
     let key = zonk(s, key)
     if
@@ -182,7 +182,7 @@ let maxUnifyDepth(): Int64 =
 
 /// Require actual to agree with expected, assigning unknowns where possible.
 /// Use at and site to locate and explain any mismatch.
-let unify(s: State, at: Option<Int64>, site: Site, expected: Model.Ty, actual: Model.Ty): State =
+let unify(s: State, at: Option<UInt64>, site: Site, expected: Model.Ty, actual: Model.Ty): State =
   unifyIn(0, s, at, site, expected, actual)
 
 
@@ -196,7 +196,7 @@ let unify(s: State, at: Option<Int64>, site: Site, expected: Model.Ty, actual: M
 let unifyIn(
   depth: Int64,
   s: State,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   site: Site,
   expected: Model.Ty,
   actual: Model.Ty)
@@ -223,7 +223,7 @@ let unifyIn(
 let unifyDifferent(
   depth: Int64,
   s: State,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   site: Site,
   expected: Model.Ty,
   actual: Model.Ty)
@@ -280,7 +280,7 @@ let unifyDifferent(
 /// this helper stops when either list ends and does not report count mismatches.
 let unifyAll(
   s: State,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   site: Site,
   expected: List<Model.Ty>,
   actual: List<Model.Ty>)
@@ -292,7 +292,7 @@ let unifyAll(
 let unifyAllIn(
   depth: Int64,
   s: State,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   site: Site,
   expected: List<Model.Ty>,
   actual: List<Model.Ty>)
@@ -321,7 +321,7 @@ let isAlias(s: State, name: ProgramTypes.Hash): Bool =
 let unifyExpanded(
   depth: Int64,
   s: State,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   site: Site,
   expected: Model.Ty,
   actual: Model.Ty)
@@ -345,7 +345,7 @@ let bindTo(s: State, v: Model.Var, t: Model.Ty): State =
 /// can discard an argument or reduce to v itself.
 let bindVar(
   s: State,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   site: Site,
   v: Model.Var,
   expected: Model.Ty,
@@ -405,7 +405,13 @@ let involvesError(s: State, expected: Model.Ty, actual: Model.Ty): Bool =
 
 
 /// Report a definite type mismatch after comparison has ruled out agreement.
-let mismatch(s: State, at: Option<Int64>, site: Site, expected: Model.Ty, actual: Model.Ty): State =
+let mismatch(
+  s: State,
+  at: Option<UInt64>,
+  site: Site,
+  expected: Model.Ty,
+  actual: Model.Ty)
+  : State =
   // The incompatible outer types or component counts are already known.
   // Resolving unknown components cannot make those differences disappear.
   addFinding(
@@ -422,7 +428,7 @@ let mismatch(s: State, at: Option<Int64>, site: Site, expected: Model.Ty, actual
 /// still fill missing positions so checking can continue.
 let typeArguments(
   s: State,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   names: List<String>,
   explicit: List<Model.Ty>)
   : (List<Model.Ty> * State) =
@@ -435,7 +441,7 @@ let typeArguments(
 /// the wrong length is an error; continue with fresh unknowns for missing positions.
 let instantiateParams(
   s: State,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   names: List<String>,
   explicit: List<Model.Ty>)
   : (List<Model.Ty> * Dict<String, Model.Ty> * State) =
@@ -729,7 +735,7 @@ let growQuantified(
 
 /// Save a let binding's reusable scheme under its pattern-node ID. Reusing an ID
 /// for another binding makes the scheme unavailable and produces a warning.
-let generalize(s: State, key: Int64, ty: Model.Ty, scope: List<Model.Binder>): State =
+let generalize(s: State, key: UInt64, ty: Model.Ty, scope: List<Model.Binder>): State =
   let (scheme, s) = schemeFor(s, ty, scope)
   if Stdlib.Dict.containsKey(s.schemes, key) then
     // The same ID cannot identify two independent bindings. Replace the saved
@@ -828,7 +834,7 @@ type DeferredRequirement =
 /// A requirement on a subject type, with the node and context to use if it
 /// conflicts with another pending use of the same subject.
 type DeferredUse =
-  { at: Int64
+  { at: UInt64
     subject: Model.Ty
     site: Site
     requirement: DeferredRequirement }
@@ -837,7 +843,7 @@ type DeferredUse =
 /// Extract facts that can be compared with other pending requirements. One record
 /// update contributes both a record requirement and a type requirement for each field.
 let deferredUses(c: Model.Constraint): List<DeferredUse> =
-  let use(at: Int64, subject: Model.Ty, requirement: DeferredRequirement): DeferredUse =
+  let use(at: UInt64, subject: Model.Ty, requirement: DeferredRequirement): DeferredUse =
     DeferredUse { at = at, subject = subject, site = Site.Expression, requirement = requirement }
 
   match c with
@@ -906,7 +912,7 @@ let deferredShape(requirement: DeferredRequirement): DeferredShape =
 /// names fit neither. Retried pattern checks then validate payload counts and types.
 let relateUnwrapCase(
   s: State,
-  at: Int64,
+  at: UInt64,
   subject: Model.Ty,
   inner: Model.Ty,
   caseName: String)
@@ -1083,7 +1089,7 @@ let trySolveDeferred(s: State, c: Model.Constraint): Option<State> =
 
 /// Reject a dictionary key containing a forbidden type as soon as one is known.
 /// Otherwise finish when no inference variables remain, or return None to wait.
-let dictKey(s: State, at: Int64, key: Model.Ty): Option<State> =
+let dictKey(s: State, at: UInt64, key: Model.Ty): Option<State> =
   let key = zonk(s, key)
   if Stdlib.Bool.not(Types.isUsableDictKey(s.env, [], key)) then
     // A known forbidden component proves the key invalid even when other
@@ -1111,7 +1117,7 @@ let dictKey(s: State, at: Int64, key: Model.Ty): Option<State> =
 let checkReachableKeyTypes(
   s: State,
   uses: List<DeferredUse>,
-  at: Int64,
+  at: UInt64,
   seen: Dict<Model.Var, Bool>,
   pending: List<Model.Ty>)
   : State =
@@ -1190,7 +1196,7 @@ let reportUnsolvedConstraints(s: State): State =
   let s = defaultLiterals(inferUnwrapReturnTypes(solvePendingConstraints(s)))
   let pending = Stdlib.List.reverse(s.waiting)
   Stdlib.List.fold(pending, { s with waiting = [] }, fun(s, c) ->
-    let ambiguous(at: Int64, subject: AmbiguousSubject): State =
+    let ambiguous(at: UInt64, subject: AmbiguousSubject): State =
       addFinding(s, Types.warning(IssueCode.AmbiguousType, Some(at), Context.Ambiguous(subject)))
 
     match c with
@@ -1310,7 +1316,7 @@ let inferUnwrapReturnTypes(s: State): State =
 /// Unavailable or untrusted signatures produce warnings and an unavailable target type.
 let useFunction(
   s: State,
-  at: Int64,
+  at: UInt64,
   fn: ProgramTypes.FQFnName.FQFnName,
   typeArgs: List<Model.Ty>,
   target: Model.Ty)
@@ -1419,7 +1425,7 @@ let callableFor(s: State, fn: ProgramTypes.FQFnName.FQFnName): (Model.Callable *
 /// a warning and marks the target's unknowns unavailable.
 let useValue(
   s: State,
-  at: Int64,
+  at: UInt64,
   name: ProgramTypes.FQValueName.FQValueName,
   target: Model.Ty)
   : State =
@@ -1459,7 +1465,7 @@ let useValue(
 /// Collect unresolved variables after expanding aliases throughout t. If Tag<'a>
 /// aliases Int64, Tag<t> no longer contains t. Return an empty list when expansion
 /// fails, since an unavailable type cannot prove a containment cycle here.
-let containedUnknowns(s: State, at: Int64, t: Model.Ty): List<Model.Var> =
+let containedUnknowns(s: State, at: UInt64, t: Model.Ty): List<Model.Var> =
   match Types.expandDeep(s.env, s.subst, Some(at), [], t) with
   | Ok(expanded) -> Stdlib.Dict.keys(Types.freeVars(s.subst, expanded))
   | Error(_) -> []
@@ -1470,7 +1476,7 @@ let containedUnknowns(s: State, at: Int64, t: Model.Ty): List<Model.Var> =
 /// an Option or Result contains the payload extracted from it.
 /// Do not follow record fields or enum declarations as containment edges, since
 /// those declarations are allowed to be recursive.
-let wouldContainItself(s: State, at: Int64, v: Model.Var, contents: List<Model.Ty>): Bool =
+let wouldContainItself(s: State, at: UInt64, v: Model.Var, contents: List<Model.Ty>): Bool =
   let unknowns(types: List<Model.Ty>): List<Model.Var> =
     Stdlib.List.flatten(Stdlib.List.map(types, fun t -> containedUnknowns(s, at, t)))
 
@@ -1521,7 +1527,7 @@ let reaches(
 /// Report a call whose pending type relationships would create an infinite type.
 /// Retain unresolved types as evidence; Items keeps the finding as a warning
 /// while that evidence still depends on unknowns.
-let selfApplication(s: State, at: Int64, callee: Model.Ty, args: List<(Model.Ty * Site)>): State =
+let selfApplication(s: State, at: UInt64, callee: Model.Ty, args: List<(Model.Ty * Site)>): State =
   addFinding(
     s,
     Types.error(
@@ -1540,7 +1546,7 @@ let selfApplication(s: State, at: Int64, callee: Model.Ty, args: List<(Model.Ty 
 /// If the callee is unknown, wait for it to be known.
 let applyArguments(
   s: State,
-  at: Int64,
+  at: UInt64,
   callee: Model.Ty,
   name: Option<String>,
   args: List<(Model.Ty * Site)>,
@@ -1566,7 +1572,7 @@ let applyArguments(
 /// Unify each argument with its parameter, as far as both lists go.
 let unifyArguments(
   s: State,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   parameters: List<Model.Ty>,
   args: List<(Model.Ty * Site)>)
   : State =
@@ -1581,7 +1587,7 @@ let unifyArguments(
 /// and a different count is reported against the earlier call's.
 let waitApplication(
   s: State,
-  at: Int64,
+  at: UInt64,
   v: Model.Var,
   name: Option<String>,
   args: List<(Model.Ty * Site)>,
@@ -1620,7 +1626,7 @@ let waitApplication(
 /// errors of their own.
 let wrongArgumentCount(
   s: State,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   name: Option<String>,
   expected: Int64,
   given: Int64,
@@ -1649,7 +1655,7 @@ let wrongArgumentCount(
 /// and result unknowns unavailable to avoid errors based on this failed call.
 let notCallable(
   s: State,
-  at: Option<Int64>,
+  at: Option<UInt64>,
   callee: Model.Ty,
   name: Option<String>,
   args: List<(Model.Ty * Site)>,
@@ -1677,7 +1683,7 @@ let notCallable(
 /// the caller reports that absence in the context of the operation being checked.
 let instantiateType(
   s: State,
-  at: Int64,
+  at: UInt64,
   typeName: ProgramTypes.Hash,
   typeArgs: List<Model.Ty>)
   : Option<(Model.Ty * State)> =
@@ -1693,7 +1699,7 @@ let instantiateType(
 
 
 /// Report that a required type declaration was not loaded into the environment.
-let missingType(s: State, at: Int64, typeName: ProgramTypes.Hash): State =
+let missingType(s: State, at: UInt64, typeName: ProgramTypes.Hash): State =
   addFinding(
     s,
     Types.warning(IssueCode.MissingTypeDeclaration, Some(at), Context.TypeUnavailable(typeName)))
@@ -1704,7 +1710,7 @@ let missingType(s: State, at: Int64, typeName: ProgramTypes.Hash): State =
 /// slot to its declared type before the field expression is checked.
 let newRecord(
   s: State,
-  at: Int64,
+  at: UInt64,
   typeName: ProgramTypes.Hash,
   typeArgs: List<Model.Ty>,
   fields: List<(String * Model.Ty)>,
@@ -1775,7 +1781,7 @@ let newRecord(
 
 
 /// Report a constructor that names a type which does not resolve to a record.
-let recordRequired(s: State, at: Option<Int64>, actual: Model.Ty): State =
+let recordRequired(s: State, at: Option<UInt64>, actual: Model.Ty): State =
   addFinding(
     s,
     Types.definiteError(
@@ -1791,7 +1797,7 @@ let recordRequired(s: State, at: Option<Int64>, actual: Model.Ty): State =
 /// context so pipeline inputs can be reported distinctly from written fields.
 let newEnum(
   s: State,
-  at: Int64,
+  at: UInt64,
   typeName: ProgramTypes.Hash,
   typeArgs: List<Model.Ty>,
   caseName: String,
@@ -1879,7 +1885,7 @@ let tupleIndexOfFieldName(field: String): Option<Int64> =
 /// and an implementation for x's type; otherwise None, and the caller reports the field error.
 let receiverCall(
   s: State,
-  at: Int64,
+  at: UInt64,
   subject: Model.Ty,
   field: String,
   result: Model.Ty)
@@ -1945,7 +1951,7 @@ let receiverCall(
 /// <param finding>.
 let fieldOrReceiver(
   s: State,
-  at: Int64,
+  at: UInt64,
   subject: Model.Ty,
   field: String,
   result: Model.Ty,
@@ -1961,7 +1967,7 @@ let fieldOrReceiver(
 /// reports a finding and marks the result unavailable to dependent checks.
 let getField(
   s: State,
-  at: Int64,
+  at: UInt64,
   record: Model.Ty,
   field: String,
   result: Model.Ty)
@@ -2048,7 +2054,7 @@ let getField(
 /// receiver also makes the replacement slots' unresolved types unavailable.
 let updateRecord(
   s: State,
-  at: Int64,
+  at: UInt64,
   record: Model.Ty,
   fields: List<(String * Model.Ty)>)
   : Option<State> =
@@ -2110,7 +2116,7 @@ let updateRecord(
 /// mark payload unknowns unavailable so case-body checks do not compound the error.
 let enumPattern(
   s: State,
-  at: Int64,
+  at: UInt64,
   scrutinee: Model.Ty,
   caseName: String,
   fields: List<Model.Ty>)
@@ -2207,7 +2213,7 @@ let decidedSubject(s: State, subject: Model.Ty): Model.Ty =
 ///    <param record> is false: a by-name builtin call is only checked.
 let recordImplChoice(
   s: State,
-  at: Int64,
+  at: UInt64,
   traitHash: ProgramTypes.Hash,
   method_: String,
   subject: Model.Ty,
@@ -2265,7 +2271,7 @@ let recordImplChoice(
 /// underneath, which is what `trait-choice-survives-rival` is for.
 let traitCallFor(
   s: State,
-  at: Int64,
+  at: UInt64,
   traitHash: ProgramTypes.Hash,
   method_: String,
   self: Model.Ty)
@@ -2291,7 +2297,7 @@ let traitCallFor(
 /// so the body can find a function without reading an implementation at run time.
 let callerBoundFor(
   s: State,
-  at: Int64,
+  at: UInt64,
   param: String,
   traitHash: ProgramTypes.Hash,
   supplied: Model.Ty)
@@ -2361,7 +2367,7 @@ let callerBoundFor(
 /// inference variable; report a definite error for a known unsupported type.
 let operandFor(
   s: State,
-  at: Int64,
+  at: UInt64,
   operation: ProgramTypes.InfixFnName,
   operand: Model.Ty,
   record: Bool)
@@ -2398,7 +2404,7 @@ let operandFor(
 /// may become and what fits in each.
 let literal(
   s: State,
-  at: Int64,
+  at: UInt64,
   typ: Model.Ty,
   value: Model.NumberLiteral,
   site: Site)
@@ -2470,7 +2476,7 @@ let literal(
 /// operators they are rather than as named trait calls, whose operand may be any shape.
 let unaryOperatorCall(
   env: Model.Environment,
-  at: Int64,
+  at: UInt64,
   traitHash: ProgramTypes.Hash,
   method_: String,
   self: Model.Ty)
@@ -2487,19 +2493,25 @@ let unaryOperatorCall(
 
 
 /// Require a signed integer or Float64 for unary minus, waiting if its type is unknown.
-let negate(s: State, at: Int64, operand: Model.Ty, record: Bool): Option<State> =
+let negate(s: State, at: UInt64, operand: Model.Ty, record: Bool): Option<State> =
   unaryOperand(s, at, operand, "unary -", record)
 
 
 /// `~x`, the same way.
-let bitwiseNot(s: State, at: Int64, operand: Model.Ty, record: Bool): Option<State> =
+let bitwiseNot(s: State, at: UInt64, operand: Model.Ty, record: Bool): Option<State> =
   unaryOperand(s, at, operand, "unary ~", record)
 
 
 /// Resolve a unary operator's operand against the implementations of its trait. Not a
 /// predicate over types: `Stdlib.abs` takes `'a` under a `Negate` bound, and a bound is a
 /// promise to be deferred, not a type to be recognised.
-let unaryOperand(s: State, at: Int64, operand: Model.Ty, key: String, record: Bool): Option<State> =
+let unaryOperand(
+  s: State,
+  at: UInt64,
+  operand: Model.Ty,
+  key: String,
+  record: Bool)
+  : Option<State> =
   let nodeId = Some(at)
   let (subject, s) = expand(s, nodeId, operand)
   match subject with
@@ -2528,7 +2540,7 @@ let unaryOperand(s: State, at: Int64, operand: Model.Ty, key: String, record: Bo
 /// other argument types produce a warning that this use cannot be checked.
 let unwrap(
   s: State,
-  at: Int64,
+  at: UInt64,
   fn: ProgramTypes.FQFnName.FQFnName,
   arg: Model.Ty,
   result: Model.Ty)
@@ -2558,7 +2570,7 @@ let unwrap(
 /// its result unknowns unavailable, avoiding further errors based on that type.
 let unwrapUnknown(
   s: State,
-  at: Int64,
+  at: UInt64,
   fn: ProgramTypes.FQFnName.FQFnName,
   result: Model.Ty)
   : State =
@@ -2602,7 +2614,7 @@ let unwrapContainer(s: State, t: Model.Ty): UnwrapContainer =
 
 
 /// Report a definite postfix-? error at the operator's node with the supplied reason.
-let invalidUnwrap(s: State, at: Int64, context: Context): State =
+let invalidUnwrap(s: State, at: UInt64, context: Context): State =
   addFinding(s, Types.definiteError(IssueCode.InvalidUnwrap, Some(at), none(), none(), context))
 
 
@@ -2615,7 +2627,7 @@ let invalidUnwrap(s: State, at: Int64, context: Context): State =
 let checkUnwrapReturn(
   s: State,
   c: Model.Constraint,
-  at: Int64,
+  at: UInt64,
   operand: Model.Ty,
   inner: Model.Ty,
   returned: Model.Ty)

@@ -20,21 +20,19 @@ type Context =
 val defaultContext = Context { currentFnName = None, argMap = Dict {}, localBindings = [] }
 
 
-let gid(): Int64 =
+let gid(): ID =
   // stays below bit 61, which gidAt sets to mark an id that carries a position
-  Stdlib.Int64.random(0, 922337203685477580)
+  Stdlib.UInt64.random(0, 922337203685477580)
 
 
 /// An id that carries where its node starts, so a type error can name the line. Bit 61
 /// marks it, the line goes in bits 37-60 and the column in 21-36, and the low bits stay
 /// random to keep ids unique. Positions past those widths get a plain <fn gid>.
-let gidAt(range: Parser.Range): Int64 =
-  let row = range.start.row
-  let column = range.start.column
-  if row < 0 || row >= 16777216 || column < 0 || column >= 65536 then
-    gid()
-  else
-    2305843009213693952 + row * 137438953472 + column * 2097152 + Stdlib.Int64.random(0, 2097151)
+let gidAt(range: Parser.Range): ID =
+  match Stdlib.Int64.toUInt64(range.start.row), Stdlib.Int64.toUInt64(range.start.column) with
+  | Some(row), Some(column) when row < 16777216 && column < 65536 ->
+    2305843009213693952 + row * 137438953472 + column * 2097152 + Stdlib.UInt64.random(0, 2097151)
+  | _ -> gid()
 
 
 /// Compute a unique location-based placeholder hash for parsed items.
@@ -452,7 +450,7 @@ module Expr =
       p: WrittenTypes.MatchPattern)
       : ProgramTypes.MatchPattern =
       let at = range(p)
-      let gid(): Int64 = gidAt(at)
+      let gid(): ID = gidAt(at)
       match p with
       | MPUnit(_) -> ProgramTypes.MatchPattern.MPUnit(gid())
       | MPBool(_, b) -> ProgramTypes.MatchPattern.MPBool(gid(), b)
@@ -645,7 +643,7 @@ module Expr =
     : (ProgramTypes.Expr * List<WrittenTypes.UnresolvedName>) =
     // every node made here starts where `e` starts
     let at = WrittenTypes.Expr.range(e)
-    let gid(): Int64 = gidAt(at)
+    let gid(): ID = gidAt(at)
     // Callers must reject parser diagnostics before using the lowered program.
     // Keep lowering total for recovered trees by replacing their EError holes.
     match e with
