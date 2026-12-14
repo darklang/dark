@@ -592,9 +592,7 @@ let runScriptMeasured(
 
   let newState = handleResult(state, result, entry, code)
   match result with
-  // a trace says nothing more about a denial than the denial does
-  | Error(Cancelled) | Error(Denied(_)) | Ok(_) -> ()
-  | Error(_) ->
+  | Error(err) when ExecutionError.ran(err) ->
     let rerun =
       if scriptPath == "-" then
         None
@@ -602,6 +600,7 @@ let runScriptMeasured(
         Some("run " + Tracing.shellWords(Stdlib.List.prepend(args, scriptPath)))
 
     Tracing.printFailedTrace(traceId, rerun)
+  | _ -> ()
 
   noteMisplacedAllow(newState, scriptPath, args)
   match measurement with

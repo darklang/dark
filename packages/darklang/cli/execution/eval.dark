@@ -97,6 +97,18 @@ let evaluateUnder(
   grants: LanguageTools.Permissions.Policy,
   traceId: Option<Uuid>)
   : Result<Option<String>, String> =
+  evaluateTracked(state, expr, harmful, grants, traceId)
+  |> Stdlib.Result.mapError(fun((message, _ran)) -> message)
+
+
+/// <fn evaluateUnder>, with each failure saying whether anything ran.
+let evaluateTracked(
+  state: AppState,
+  expr: String,
+  harmful: Harmful,
+  grants: LanguageTools.Permissions.Policy,
+  traceId: Option<Uuid>)
+  : Result<Option<String>, (String * Bool)> =
   // Where the user is standing, so the printed value spells names the way they would.
   let currentModule = Packages.Traversal.getCurrentModulePath(state.packageData.currentLocation)
   match evaluateRawUnder(
@@ -110,7 +122,7 @@ let evaluateUnder(
   | Ok(result) -> Ok(result)
   | Error(Denied(denied))
     when state.nonInteractive && Permissions.Sets.explain(Stdlib.Option.toList(denied.rule)) ->
-    Error("Granted. Run it again.")
+    Error(("Granted. Run it again.", false))
   | Error(err) ->
     let message =
       ExecutionError.formatForTerminal(
@@ -121,7 +133,7 @@ let evaluateUnder(
       + ExecutionError.variableSuggestion(expr, err)
 
     let lines = ExecutionError.whereLines(state.currentBranchId, err, ExecutionError.Entry.Call)
-    Error(Stdlib.String.join(Stdlib.List.prepend(lines, message), "\n"))
+    Error((Stdlib.String.join(Stdlib.List.prepend(lines, message), "\n"), ExecutionError.ran(err)))
 
 
 let execute(state: AppState, args: List<String>): AppState =
@@ -184,11 +196,11 @@ let executeUnder(
         if wantStats then
           let (m, result) =
             LanguageTools.Perf.measure(1, fun () ->
-              evaluateUnder(state, expr, harmful, grants, Some(traceId)))
+              evaluateTracked(state, expr, harmful, grants, Some(traceId)))
 
           (Some(m), result)
         else
-          (None, evaluateUnder(state, expr, harmful, grants, Some(traceId)))
+          (None, evaluateTracked(state, expr, harmful, grants, Some(traceId)))
 
       let newState =
         match outcome with
@@ -196,14 +208,19 @@ let executeUnder(
           Stdlib.printLine(s)
           state
         | Ok(None) -> state
-        | Error(message) ->
+        | Error((message, ran)) ->
           Stdlib.printErrorLine(message)
-          let rerun =
-            match args with
-            | ["-"] -> None
-            | _ -> Some("eval " + Tracing.shellWords(args))
+          if ran then
+            let rerun =
+              if args == [ "-" ] || Stdlib.String.contains(expr, "\n") then
+                None
+              else
+                Some("eval " + Tracing.shellWords(args))
 
-          Tracing.printFailedTrace(traceId, rerun)
+            Tracing.printFailedTrace(traceId, rerun)
+          else
+            ()
+
           { state with exitCode = 1 }
 
       match stats with
