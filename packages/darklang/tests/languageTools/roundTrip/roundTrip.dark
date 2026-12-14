@@ -44,7 +44,7 @@ let exprsAsValues(
   |> Stdlib.List.indexedMap(fun(i, e) ->
     let placeholder = LanguageTools.ProgramTypes.Hash.Hash(exprName(i))
     let location =
-      LanguageTools.ProgramTypes.PackageLocation
+      LanguageTools.ProgramTypes.ItemLocation
         { owner = "Tests", modules = [ "RoundTrip" ], name = exprName(i) }
 
     [ LanguageTools.ProgramTypes.PackageOp.AddValue(

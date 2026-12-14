@@ -100,10 +100,10 @@ let performInputAction(state: State, inp: InputState): Step =
             let oldLoc =
               match modules with
               | [owner, ...rest] ->
-                LanguageTools.ProgramTypes.PackageLocation
+                LanguageTools.ProgramTypes.ItemLocation
                   { owner = owner, modules = rest, name = item.name }
               | [] ->
-                LanguageTools.ProgramTypes.PackageLocation
+                LanguageTools.ProgramTypes.ItemLocation
                   { owner = newLoc.owner, modules = [], name = item.name }
 
             match SCM.PackageOps.add(

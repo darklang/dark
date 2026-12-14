@@ -433,7 +433,7 @@ test branchRenamesAndRemovalsDoNotResurrectCallers = scenario(fun dark ->
     run(
       dark,
       [ "eval"
-        "Darklang.SCM.PackageOps.add(Darklang.SCM.PackageOps.currentBranch(), [Darklang.LanguageTools.ProgramTypes.PackageOp.Unbind(Darklang.LanguageTools.ProgramTypes.PackageLocation { owner = \"Tests\", modules = [\"CallerLive\"], name = \"moved\" }, Darklang.Stdlib.Option.Option.None)])" ])
+        "Darklang.SCM.PackageOps.add(Darklang.SCM.PackageOps.currentBranch(), [Darklang.LanguageTools.ProgramTypes.PackageOp.Unbind(Darklang.LanguageTools.ProgramTypes.ItemLocation { owner = \"Tests\", modules = [\"CallerLive\"], name = \"moved\" }, Darklang.Stdlib.Option.Option.None)])" ])
 
     saveNumber(dark, "Tests.CallerLive.foo", "86203")
     notFound(

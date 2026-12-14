@@ -5,7 +5,7 @@ module Darklang.SCM.Propagation
 /// Resolve a binding on an explicit branch, including package tests.
 let hashOn(
   branchId: Uuid,
-  loc: LanguageTools.ProgramTypes.PackageLocation,
+  loc: LanguageTools.ProgramTypes.ItemLocation,
   kind: LanguageTools.ProgramTypes.ItemKind)
   : Option<LanguageTools.ProgramTypes.Hash> =
   match kind with
@@ -25,7 +25,7 @@ let hashOn(
 /// everything that calls it doing another.
 let repointDependents(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   itemKind: LanguageTools.ProgramTypes.ItemKind,
   previousHashes: List<LanguageTools.ProgramTypes.Hash>,
   currentHash: LanguageTools.ProgramTypes.Hash)
@@ -34,28 +34,28 @@ let repointDependents(
   Builtin.pmPropagate(branchId, location, itemKind, previousHashes, currentHash)
 
 
-let modulesOf(loc: LanguageTools.ProgramTypes.PackageLocation): String =
+let modulesOf(loc: LanguageTools.ProgramTypes.ItemLocation): String =
   Stdlib.String.join(loc.modules, ".")
 
 
 /// What kind of item lives at this name, if anything does. The CLI takes an FQN from a human, who does not
 /// type "fn" after it.
 let kindAt(
-  loc: LanguageTools.ProgramTypes.PackageLocation)
+  loc: LanguageTools.ProgramTypes.ItemLocation)
   : Option<LanguageTools.ProgramTypes.ItemKind> =
   PackageOps.liveBindingAt(loc) |> Stdlib.Option.map(fun b -> Deps.kindOf(b.itemType))
 
 
 /// The hash currently live at this name, on the branch you're on.
 let currentHash(
-  loc: LanguageTools.ProgramTypes.PackageLocation)
+  loc: LanguageTools.ProgramTypes.ItemLocation)
   : Option<LanguageTools.ProgramTypes.Hash> =
   PackageOps.liveBindingAt(loc)
   |> Stdlib.Option.map(fun b -> LanguageTools.ProgramTypes.Hash.Hash(b.hash))
 
 
 /// The version this branch inherited when it first changed this name.
-let forkBaseOf(branchId: Uuid, loc: LanguageTools.ProgramTypes.PackageLocation): Option<String> =
+let forkBaseOf(branchId: Uuid, loc: LanguageTools.ProgramTypes.ItemLocation): Option<String> =
   if Branch.isMain(branchId) then
     None
   else
@@ -67,7 +67,7 @@ let forkBaseOf(branchId: Uuid, loc: LanguageTools.ProgramTypes.PackageLocation):
 
 /// Body versions for history displays and live values, including propagated versions.
 /// Undo uses PackageOps.previousRevision so it can also distinguish reference-only edits.
-let authoringOrder(loc: LanguageTools.ProgramTypes.PackageLocation): List<String> =
+let authoringOrder(loc: LanguageTools.ProgramTypes.ItemLocation): List<String> =
   let fromMain =
     // main-scoped: main's half of the sequence, cut at the fork below when on a branch.
     Bindings.query(
@@ -113,7 +113,7 @@ let authoringOrder(loc: LanguageTools.ProgramTypes.PackageLocation): List<String
 /// Main's, and the caller is expected to know it: on a branch this is the history you FORKED FROM.
 /// `Cli.Packages.Propagate.getAllPreviousHashes` appends the branch's own versions to it.
 let everBoundHashes(
-  loc: LanguageTools.ProgramTypes.PackageLocation,
+  loc: LanguageTools.ProgramTypes.ItemLocation,
   itemKind: LanguageTools.ProgramTypes.ItemKind)
   : List<LanguageTools.ProgramTypes.Hash> =
   let itemType = LanguageTools.ProgramTypes.ItemKind.toString(itemKind)
@@ -130,7 +130,7 @@ let everBoundKey(owner: String, modules: String, name: String, itemType: String)
 /// <fn everBoundHashes> for many names in one query, keyed by <fn everBoundKey>; a name that was never
 /// bound is absent.
 let everBoundHashesFor(
-  names: List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.ItemKind)>)
+  names: List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.ItemKind)>)
   : Dict<String, List<LanguageTools.ProgramTypes.Hash>> =
   let keys =
     names

@@ -41,8 +41,8 @@ module PT =
       "packageLocations"
       (fun loc ->
         loc
-        |> BS.PT.PackageLocation.serialize "packageLocation"
-        |> BS.PT.PackageLocation.deserialize "packageLocation")
+        |> BS.PT.ItemLocation.serialize "itemLocation"
+        |> BS.PT.ItemLocation.deserialize "itemLocation")
       Values.ProgramTypes.packageLocations
 
   let packageTypeTests =

@@ -43,17 +43,56 @@ module Hash =
     | _ -> Hash(String.read r)
 
 
-module PackageLocation =
-  let write (w : BinaryWriter) (loc : PackageLocation) : unit =
+module ItemLocation =
+  let write (w : BinaryWriter) (loc : ItemLocation) : unit =
     String.write w loc.owner
     List.write w String.write loc.modules
     String.write w loc.name
 
-  let read (r : BinaryReader) : PackageLocation =
+  let read (r : BinaryReader) : ItemLocation =
     let owner = String.read r
     let modules = List.read r String.read
     let name = String.read r
     { owner = owner; modules = modules; name = name }
+
+
+module ModulePath =
+  let write (w : BinaryWriter) (m : ModulePath) : unit =
+    String.write w m.owner
+    List.write w String.write m.modules
+
+  let read (r : BinaryReader) : ModulePath =
+    let owner = String.read r
+    let modules = List.read r String.read
+    { owner = owner; modules = modules }
+
+
+module PackageLocation =
+  let write (w : BinaryWriter) (l : PackageLocation) : unit =
+    let item (tag : byte) (i : ItemLocation) =
+      w.Write(tag)
+      ItemLocation.write w i
+    match l with
+    | PackageLocation.Module m ->
+      w.Write(0uy)
+      ModulePath.write w m
+    | PackageLocation.Fn i -> item 1uy i
+    | PackageLocation.Type i -> item 2uy i
+    | PackageLocation.Value i -> item 3uy i
+    | PackageLocation.Trait i -> item 4uy i
+    | PackageLocation.TraitImpl i -> item 5uy i
+    | PackageLocation.Test i -> item 6uy i
+
+  let read (r : BinaryReader) : PackageLocation =
+    match r.ReadByte() with
+    | 0uy -> PackageLocation.Module(ModulePath.read r)
+    | 1uy -> PackageLocation.Fn(ItemLocation.read r)
+    | 2uy -> PackageLocation.Type(ItemLocation.read r)
+    | 3uy -> PackageLocation.Value(ItemLocation.read r)
+    | 4uy -> PackageLocation.Trait(ItemLocation.read r)
+    | 5uy -> PackageLocation.TraitImpl(ItemLocation.read r)
+    | 6uy -> PackageLocation.Test(ItemLocation.read r)
+    | b -> raiseFormatError $"Invalid PackageLocation tag: {b}"
 
 
 module Sign =
@@ -97,7 +136,7 @@ module NameResolution =
       | None -> w.Write(0uy)
       | Some loc ->
         w.Write(1uy)
-        PackageLocation.write w loc
+        ItemLocation.write w loc
     | Error error ->
       w.Write(1uy)
       NameResolutionError.write w error
@@ -111,7 +150,7 @@ module NameResolution =
         let location =
           match r.ReadByte() with
           | 0uy -> None
-          | 1uy -> Some(PackageLocation.read r)
+          | 1uy -> Some(ItemLocation.read r)
           | b -> raiseFormatError $"Invalid NameResolution location tag: {b}"
         Ok { name = name; location = location }
       | 1uy -> Error(NameResolutionError.read r)
@@ -213,7 +252,7 @@ module FQFnName =
       | FQFnName.Chosen r ->
         w.Write(1uy)
         Package.write w r.name
-        Option.write w PackageLocation.write r.location
+        Option.write w ItemLocation.write r.location
       | FQFnName.FromTypeParam p ->
         w.Write(2uy)
         String.write w p
@@ -223,7 +262,7 @@ module FQFnName =
       | 0uy -> FQFnName.Unknown
       | 1uy ->
         let name = Package.read r
-        let location = Option.read r PackageLocation.read
+        let location = Option.read r ItemLocation.read
         FQFnName.Chosen { name = name; location = location }
       | 2uy -> FQFnName.FromTypeParam(String.read r)
       | b -> raiseFormatError $"Invalid ImplChoice tag: {b}"

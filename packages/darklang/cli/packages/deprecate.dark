@@ -41,7 +41,7 @@ let parseArgs(args: List<String>): ParsedArgs =
 let candidateLocations(
   currentLocation: PackageLocation,
   target: String)
-  : List<LanguageTools.ProgramTypes.PackageLocation> =
+  : List<LanguageTools.ProgramTypes.ItemLocation> =
   match Location.parseRelativeTo(currentLocation, target) with
   | Ok(location) ->
     if location.owner == "Stdlib" then
@@ -57,7 +57,7 @@ let candidateLocations(
 let findAt(
   branchId: Uuid,
   itemKind: LanguageTools.ProgramTypes.ItemKind,
-  location: LanguageTools.ProgramTypes.PackageLocation)
+  location: LanguageTools.ProgramTypes.ItemLocation)
   : Option<LanguageTools.ProgramTypes.Reference> =
   match itemKind with
   | Fn ->
@@ -92,7 +92,7 @@ let resolveLocated(
   currentLocation: PackageLocation,
   itemKind: LanguageTools.ProgramTypes.ItemKind,
   target: String)
-  : Option<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Reference)> =
+  : Option<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)> =
   candidateLocations(currentLocation, target)
   |> Stdlib.List.filterMap(fun location ->
     findAt(branchId, itemKind, location)
@@ -121,7 +121,7 @@ type Target =
   { itemKind: LanguageTools.ProgramTypes.ItemKind
     itemTypeStr: String
     target: String
-    location: LanguageTools.ProgramTypes.PackageLocation
+    location: LanguageTools.ProgramTypes.ItemLocation
     targetRef: LanguageTools.ProgramTypes.Reference }
 
 
@@ -214,9 +214,9 @@ let selectKind(
 /// An execution block applies to all of these names.
 let twinsOf(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   target: LanguageTools.ProgramTypes.Reference)
-  : List<LanguageTools.ProgramTypes.PackageLocation> =
+  : List<LanguageTools.ProgramTypes.ItemLocation> =
   let hash =
     LanguageTools.ProgramTypes.hashToString(LanguageTools.ProgramTypes.Reference.hash(target))
 
@@ -225,7 +225,7 @@ let twinsOf(
 
   SCM.Bindings.query(SCM.Bindings.BindingFilter.ByHash(branchId, hash, kind))
   |> Stdlib.List.map(fun b ->
-    LanguageTools.ProgramTypes.PackageLocation
+    LanguageTools.ProgramTypes.ItemLocation
       { owner = b.owner
         modules = if b.modules == "" then [] else Stdlib.String.split(b.modules, ".")
         name = b.name })
@@ -241,7 +241,7 @@ type SharedNameDetail =
 
 
 let sayShared(
-  twins: List<LanguageTools.ProgramTypes.PackageLocation>,
+  twins: List<LanguageTools.ProgramTypes.ItemLocation>,
   what: String,
   detail: SharedNameDetail)
   : Unit =
@@ -256,7 +256,7 @@ let sayShared(
       | ListNames ->
         ": "
         + (twins
-           |> Stdlib.List.map(PrettyPrinter.ProgramTypes.PackageLocation.packageLocation)
+           |> Stdlib.List.map(PrettyPrinter.ProgramTypes.ItemLocation.itemLocation)
            |> Stdlib.String.join(", "))
       | CountOnly -> ""
 
@@ -268,7 +268,7 @@ let sayShared(
 /// Whether the item at `location` is marked harmful.
 let harmfulAt(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   target: LanguageTools.ProgramTypes.Reference)
   : Bool =
   match LanguageTools.PackageManager.currentDeprecation(
@@ -375,7 +375,7 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
         | Ok(deprecationKind) ->
           let fullPathOf = fun name ->
             match resolveLocated(branchId, currentLoc, itemKind, name) with
-            | Some((l, _)) -> PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(l)
+            | Some((l, _)) -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(l)
             | None -> name
 
           let fullPath = fullPathOf(target)
@@ -408,7 +408,7 @@ let executeWithVerb(state: AppState, args: List<String>, verb: String): AppState
                   message = parsed.reason
                   names =
                     marked
-                    |> Stdlib.List.map(PrettyPrinter.ProgramTypes.PackageLocation.packageLocation)
+                    |> Stdlib.List.map(PrettyPrinter.ProgramTypes.ItemLocation.itemLocation)
                   dryRun = dryRun })
 
           // Under --dry-run the preview is the answer, so it goes to stdout. Otherwise it is what the

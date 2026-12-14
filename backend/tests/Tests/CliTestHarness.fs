@@ -355,7 +355,7 @@ let parseTraceID (json : string) : string =
 /// The package fn at dotted <param name> (`Darklang.LanguageTools.Live.poll`), or a failed test.
 let findPackageFn (name : string) : Task<LibExecution.ProgramTypes.Hash> =
   task {
-    let location : LibExecution.ProgramTypes.PackageLocation =
+    let location : LibExecution.ProgramTypes.ItemLocation =
       match name.Split('.') |> Array.toList |> List.rev with
       | fnName :: revRest ->
         match List.rev revRest with

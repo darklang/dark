@@ -11,7 +11,7 @@ open TestUtils.TestUtils
 module PT = LibExecution.ProgramTypes
 module ReferenceDependencies = LibDB.ReferenceDependencies
 
-let private location moduleName name : PT.PackageLocation =
+let private location moduleName name : PT.ItemLocation =
   { owner = "Tests"; modules = [ moduleName ]; name = name }
 
 let private source moduleName name =

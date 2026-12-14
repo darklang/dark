@@ -110,7 +110,7 @@ let touchedTests(
   : Result<
   List<LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageTest.PackageTest>>,
   String> =
-  let fqn = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation
+  let fqn = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation
   let changed =
     SCM.PackageOps.branchDiffEntries(branchId)
     |> Stdlib.List.filterMap(fun e ->

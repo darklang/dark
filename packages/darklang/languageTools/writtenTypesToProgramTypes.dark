@@ -1579,7 +1579,7 @@ let traitWithOps(
   let (pt, unresolvedNames) = TraitDeclaration.toPT(ctx, t)
   let pt = { pt with hash = locationPlaceholderHash(ctx.owner, ctx.currentModule, traitName) }
   let location =
-    ProgramTypes.PackageLocation
+    ProgramTypes.ItemLocation
       { owner = ctx.owner, modules = ctx.currentModule, name = traitName }
 
   let ops =
@@ -1607,7 +1607,7 @@ let implWithOps(
       let (pf, unresolvedNames) = FunctionDeclaration.toPackageFnPT(implCtx, f)
       let pf = { pf with hash = locationPlaceholderHash(ctx.owner, memberPath, fnName) }
       let location =
-        ProgramTypes.PackageLocation { owner = ctx.owner, modules = memberPath, name = fnName }
+        ProgramTypes.ItemLocation { owner = ctx.owner, modules = memberPath, name = fnName }
 
       let ops =
         [ ProgramTypes.PackageOp.AddFn(pf)
@@ -1649,7 +1649,7 @@ let implWithOps(
     | Error(_) ->
       if Stdlib.List.contains(declaredMethodNames, name) then
         let location =
-          ProgramTypes.PackageLocation { owner = ctx.owner, modules = memberPath, name = name }
+          ProgramTypes.ItemLocation { owner = ctx.owner, modules = memberPath, name = name }
 
         let resolved =
           ProgramTypes.ResolvedName
@@ -1680,7 +1680,7 @@ let implWithOps(
 
   let pi = { pi with hash = locationPlaceholderHash(ctx.owner, implModules, implName) }
   let location =
-    ProgramTypes.PackageLocation { owner = ctx.owner, modules = implModules, name = implName }
+    ProgramTypes.ItemLocation { owner = ctx.owner, modules = implModules, name = implName }
 
   let implOps =
     [ ProgramTypes.PackageOp.AddTraitImpl(pi)
@@ -1707,7 +1707,7 @@ let moduleDeclarationWithOpsHelper(
         let (pt, unresolvedNames) = TypeDeclaration.toPackageTypePT(ctx, t)
         let pt = { pt with hash = locationPlaceholderHash(ctx.owner, ctx.currentModule, typeName) }
         let location =
-          ProgramTypes.PackageLocation
+          ProgramTypes.ItemLocation
             { owner = ctx.owner, modules = ctx.currentModule, name = typeName }
 
         let ops =
@@ -1734,7 +1734,7 @@ let moduleDeclarationWithOpsHelper(
         let (pv, unresolvedNames) = ValueDeclaration.toPackageValuePT(ctx, v)
         let pv = { pv with hash = locationPlaceholderHash(ctx.owner, ctx.currentModule, valueName) }
         let location =
-          ProgramTypes.PackageLocation
+          ProgramTypes.ItemLocation
             { owner = ctx.owner, modules = ctx.currentModule, name = valueName }
 
         let ops =
@@ -1761,7 +1761,7 @@ let moduleDeclarationWithOpsHelper(
         let (pf, unresolvedNames) = FunctionDeclaration.toPackageFnPT(ctx, f)
         let pf = { pf with hash = locationPlaceholderHash(ctx.owner, ctx.currentModule, fnName) }
         let location =
-          ProgramTypes.PackageLocation
+          ProgramTypes.ItemLocation
             { owner = ctx.owner, modules = ctx.currentModule, name = fnName }
 
         let ops =
@@ -1819,7 +1819,7 @@ let moduleDeclarationWithOpsHelper(
         let (pt, unresolvedNames) = TestDeclaration.toTestPT(ctx, test)
         let pt = { pt with hash = locationPlaceholderHash(ctx.owner, ctx.currentModule, testName) }
         let location =
-          ProgramTypes.PackageLocation
+          ProgramTypes.ItemLocation
             { owner = ctx.owner, modules = ctx.currentModule, name = testName }
 
         let ops =
@@ -1926,7 +1926,7 @@ let declarationsToPT(
     let (t, unresolvedNames) = TypeDeclaration.toPackageTypePT(ctx, t)
     let t = { t with hash = locationPlaceholderHash(ctx.owner, ctx.currentModule, typeName) }
     let location =
-      ProgramTypes.PackageLocation
+      ProgramTypes.ItemLocation
         { owner = ctx.owner, modules = ctx.currentModule, name = typeName }
 
     let ops =
@@ -1939,7 +1939,7 @@ let declarationsToPT(
     let (v, unresolvedNames) = ValueDeclaration.toPackageValuePT(ctx, v)
     let v = { v with hash = locationPlaceholderHash(ctx.owner, ctx.currentModule, valueName) }
     let location =
-      ProgramTypes.PackageLocation
+      ProgramTypes.ItemLocation
         { owner = ctx.owner, modules = ctx.currentModule, name = valueName }
 
     let ops =
@@ -1955,7 +1955,7 @@ let declarationsToPT(
     let (f, unresolvedNames) = FunctionDeclaration.toPackageFnPT(ctx, f)
     let f = { f with hash = locationPlaceholderHash(ctx.owner, ctx.currentModule, fnName) }
     let location =
-      ProgramTypes.PackageLocation { owner = ctx.owner, modules = ctx.currentModule, name = fnName }
+      ProgramTypes.ItemLocation { owner = ctx.owner, modules = ctx.currentModule, name = fnName }
 
     let ops =
       [ ProgramTypes.PackageOp.AddFn(f)
@@ -1975,7 +1975,7 @@ let declarationsToPT(
     let (test, unresolvedNames) = TestDeclaration.toTestPT(ctx, test)
     let test = { test with hash = locationPlaceholderHash(ctx.owner, ctx.currentModule, testName) }
     let location =
-      ProgramTypes.PackageLocation
+      ProgramTypes.ItemLocation
         { owner = ctx.owner, modules = ctx.currentModule, name = testName }
 
     let ops =

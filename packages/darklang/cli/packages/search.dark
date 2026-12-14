@@ -508,7 +508,7 @@ let bestItemKey(ranker: Ranker, items: List<LanguageTools.ProgramTypes.LocatedIt
 // Whether nothing found is named by the query, so every hit matched on its doc comment.
 let onlyDocMatches(
   ranker: Ranker,
-  locations: List<LanguageTools.ProgramTypes.PackageLocation>)
+  locations: List<LanguageTools.ProgramTypes.ItemLocation>)
   : Bool =
   locations
   |> Stdlib.List.all(fun l ->
@@ -769,7 +769,7 @@ let signatureOf(branchId: Uuid, name: String): Option<(String * String)> =
     | [fnName, ...reversed] ->
       let modules = Stdlib.List.reverse(reversed)
       let location =
-        LanguageTools.ProgramTypes.PackageLocation
+        LanguageTools.ProgramTypes.ItemLocation
           { owner = owner, modules = modules, name = fnName }
 
       LanguageTools.PackageManager.Function.find(branchId, location)

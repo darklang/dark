@@ -140,7 +140,7 @@ let toPT(
           hash = WrittenTypesToProgramTypes.locationPlaceholderHash(wt.owner, modules, typeName) }
 
     let location =
-      ProgramTypes.PackageLocation { owner = wt.owner, modules = modules, name = typeName }
+      ProgramTypes.ItemLocation { owner = wt.owner, modules = modules, name = typeName }
 
     let ops =
       [ ProgramTypes.PackageOp.AddType(pt)
@@ -160,7 +160,7 @@ let toPT(
           hash = WrittenTypesToProgramTypes.locationPlaceholderHash(wt.owner, modules, valueName) }
 
     let location =
-      ProgramTypes.PackageLocation { owner = wt.owner, modules = modules, name = valueName }
+      ProgramTypes.ItemLocation { owner = wt.owner, modules = modules, name = valueName }
 
     let ops =
       [ ProgramTypes.PackageOp.AddValue(pv)
@@ -180,7 +180,7 @@ let toPT(
           hash = WrittenTypesToProgramTypes.locationPlaceholderHash(wt.owner, modules, fnName) }
 
     let location =
-      ProgramTypes.PackageLocation { owner = wt.owner, modules = modules, name = fnName }
+      ProgramTypes.ItemLocation { owner = wt.owner, modules = modules, name = fnName }
 
     let ops =
       [ ProgramTypes.PackageOp.AddFn(pf)

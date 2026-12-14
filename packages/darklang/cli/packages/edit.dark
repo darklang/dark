@@ -23,13 +23,13 @@ let editorCommand(): String =
 
 
 /// The `/Owner.Mod` form `dark import` takes, built from the item's own location.
-let moduleArgFor(loc: LanguageTools.ProgramTypes.PackageLocation): String =
+let moduleArgFor(loc: LanguageTools.ProgramTypes.ItemLocation): String =
   let parts = Stdlib.List.prepend(loc.modules, loc.owner)
   "/" + Stdlib.String.join(parts, ".")
 
 
 /// The PT location inside whatever the traversal resolved, or None for a module.
-let itemLocation(location: PackageLocation): Option<LanguageTools.ProgramTypes.PackageLocation> =
+let itemLocation(location: PackageLocation): Option<LanguageTools.ProgramTypes.ItemLocation> =
   match location with
   | Module(_) -> None
   | Type(loc) -> Some(loc)
@@ -43,7 +43,7 @@ let itemLocation(location: PackageLocation): Option<LanguageTools.ProgramTypes.P
 /// Read the replacement source and apply it as an edit.
 let applyFile(
   state: AppState,
-  loc: LanguageTools.ProgramTypes.PackageLocation,
+  loc: LanguageTools.ProgramTypes.ItemLocation,
   path: String)
   : AppState =
   ModuleCommand.readAndSaveEdit(state, moduleArgFor(loc), path)
@@ -243,7 +243,7 @@ let reportPatchFailure(
 let applyPatch(
   state: AppState,
   location: PackageLocation,
-  declarationLocation: LanguageTools.ProgramTypes.PackageLocation)
+  declarationLocation: LanguageTools.ProgramTypes.ItemLocation)
   : AppState =
   match View.rawSource(state.currentBranchId, location) with
   | Error(message) ->

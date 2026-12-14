@@ -53,7 +53,7 @@ let parseArgs(args: List<String>): ParsedArgs =
       conflictingFilters = showAll && hasSpecificFilter }
 
 
-let fullPath(location: LanguageTools.ProgramTypes.PackageLocation): String =
+let fullPath(location: LanguageTools.ProgramTypes.ItemLocation): String =
   [ [ location.owner ], location.modules, [ location.name ] ]
   |> Stdlib.List.flatten
   |> Stdlib.String.join(".")
@@ -62,7 +62,7 @@ let fullPath(location: LanguageTools.ProgramTypes.PackageLocation): String =
 let locationsFor(
   branchId: Uuid,
   reference: LanguageTools.ProgramTypes.Reference)
-  : List<LanguageTools.ProgramTypes.PackageLocation> =
+  : List<LanguageTools.ProgramTypes.ItemLocation> =
   match reference with
   | PackageType(hash) -> LanguageTools.PackageManager.Type.locations(branchId, hash)
   | PackageValue(hash) -> LanguageTools.PackageManager.Value.locations(branchId, hash)

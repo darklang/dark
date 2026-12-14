@@ -109,7 +109,7 @@ let keepsAnOpItCannotRead =
 
     // A Deprecate in the draft as well, so the discard drops a row from every layered table.
     let target = PT.Reference.PackageFn(hashBoundTo editOps "u")
-    let uAt : PT.PackageLocation =
+    let uAt : PT.ItemLocation =
       { owner = "Darklang"; modules = [ m ]; name = "u" }
     let _ =
       Inserts.insertAndApplyOps

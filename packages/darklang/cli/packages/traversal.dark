@@ -444,7 +444,7 @@ let preferType(branchId: Uuid, location: PackageLocation): PackageLocation =
         location
       else
         PackageLocation.Type(
-          LanguageTools.ProgramTypes.PackageLocation
+          LanguageTools.ProgramTypes.ItemLocation
             { owner = owner, modules = modules, name = name })
     | _ -> location
   | _ -> location

@@ -37,15 +37,33 @@ module Hash =
 type BranchId = Branching.BranchId
 
 
+/// A name as written: dotted segments, before anything says what it names. One path can name a
+/// module and an item at once.
+type NamePath = List<string>
+
+/// A module, by its owner and the modules below it. An owner is the module path with no modules.
+type ModulePath = { owner : string; modules : List<string> }
+
 /// Where an item is named: owner, modules, and the name itself.
-type PackageLocation = { owner : string; modules : List<string>; name : string }
+type ItemLocation = { owner : string; modules : List<string>; name : string }
+
+/// A thing in the package tree, and what kind of thing it is.
+[<RequireQualifiedAccess>]
+type PackageLocation =
+  | Module of ModulePath
+  | Fn of ItemLocation
+  | Type of ItemLocation
+  | Value of ItemLocation
+  | Trait of ItemLocation
+  | TraitImpl of ItemLocation
+  | Test of ItemLocation
 
 
 /// A resolved name, and the package location that resolved it where there is one: the
 /// matched fully-qualified location after `namesToTry` expansion. `None` for builtins.
 /// Carried next to the hash so dep-edge inserts, propagation rewrites and SCC hash
 /// substitution do not each have to look it up again.
-type ResolvedName<'a> = { name : 'a; location : Option<PackageLocation> }
+type ResolvedName<'a> = { name : 'a; location : Option<ItemLocation> }
 
 
 /// Fully-Qualified Type Name
@@ -896,7 +914,7 @@ type PackageOp =
   /// which read source files and have no store to ask. So None means "no predecessor known", and the
   /// detector only concludes anything from BOTH sides being None.
   | SetName of
-    location : PackageLocation *
+    location : ItemLocation *
     target : Reference *
     previous : Option<Hash>
 
@@ -907,7 +925,7 @@ type PackageOp =
   ///
   /// Not a `Deprecate`: a deprecated name still resolves. A location's identity is
   /// (owner, modules, name), so no kind: whatever kind holds the name is what goes.
-  | Unbind of location : PackageLocation * previous : Option<Hash>
+  | Unbind of location : ItemLocation * previous : Option<Hash>
 
   // Deprecation: author-initiated annotation on a NAME, and the content it held when said.
   //
@@ -942,7 +960,7 @@ type PackageOp =
   // the op that said it the first time and folds to nothing. `Inserts.restateOrDrop` stamps it, via `PT.restating`, and only when what the op says is
   // not what currently stands.
   | Deprecate of
-    location : PackageLocation *
+    location : ItemLocation *
     target : Reference *
     kind : DeprecationKind *
     message : string *
@@ -956,7 +974,7 @@ type PackageOp =
   /// Merging into main doesn't check permissions, so a branch's `Undeprecate` can silently
   /// un-Harmful an item.
   | Undeprecate of
-    location : PackageLocation *
+    location : ItemLocation *
     target : Reference *
     restating : Option<string>
 
@@ -985,7 +1003,7 @@ type PackageOp =
   /// `{ text: String, about: PackageThing }`, so that examples, deprecation notes and a third
   /// party's annotations of code they do not own are all one mechanism.
   | UpdateDoc of
-    location : PackageLocation *
+    location : ItemLocation *
     part : DocPart *
     text : string *
     previous : Option<Hash> *
@@ -998,16 +1016,16 @@ type PackageOp =
   /// We collect references as we walk the declaration's AST and read this list
   /// back in the same order. `double() + double()` needs two entries, one per call.
   | SetReferenceNames of
-    location : PackageLocation *
+    location : ItemLocation *
     target : Reference *
-    names : List<Reference * Option<PackageLocation>> *
+    names : List<Reference * Option<ItemLocation>> *
     restating : Option<string>
 
   /// Rename an item and update the names its callers use, all in one operation.
   /// `references` includes saved names for the callers and the item being moved.
   | Rename of
-    oldLocation : PackageLocation *
-    newLocation : PackageLocation *
+    oldLocation : ItemLocation *
+    newLocation : ItemLocation *
     target : Reference *
     references : List<ReferenceNamesSnapshot> *
     stamp : string
@@ -1028,7 +1046,7 @@ type PackageOp =
   /// `reason` is the author's words, carried and never interpreted.
   | Decision of
     id : string *
-    location : PackageLocation *
+    location : ItemLocation *
     reason : string *
     kind : DecisionKind
 
@@ -1054,9 +1072,9 @@ type PackageOp =
 /// Keep one entry per package reference, in AST traversal order, so we can match
 /// each saved name back to its reference.
 and ReferenceNamesSnapshot =
-  { location : PackageLocation
+  { location : ItemLocation
     target : Reference
-    names : List<Reference * Option<PackageLocation>>
+    names : List<Reference * Option<ItemLocation>>
     restating : Option<string> }
 
 /// The kind of package item (function, type, value, trait, impl, or test)
@@ -1170,7 +1188,7 @@ and DecisionKind =
   | Restore of
     revision : System.Guid *
     target : Reference *
-    names : List<Reference * Option<PackageLocation>>
+    names : List<Reference * Option<ItemLocation>>
 
   /// A standing finding has been seen and accepted. Closes it as `acked`. Binds nothing: an ack changes
   /// what you are asked about, never what a name resolves to.
@@ -1196,7 +1214,52 @@ and DeprecationKind =
 // NOT an op -- the actual state change is the accompanying SetName.
 // `fromRef`/`toRef` carry both the hash and the item kind.
 and PropagateRepoint =
-  { location : PackageLocation; fromRef : Reference; toRef : Reference }
+  { location : ItemLocation; fromRef : Reference; toRef : Reference }
+
+
+module ModulePath =
+  let toNamePath (m : ModulePath) : NamePath = m.owner :: m.modules
+
+  let ofNamePath (path : NamePath) : Option<ModulePath> =
+    match path with
+    | owner :: modules -> Some({ owner = owner; modules = modules } : ModulePath)
+    | [] -> None
+
+  /// The module an item is in.
+  let ofItem (l : ItemLocation) : ModulePath = { owner = l.owner; modules = l.modules }
+
+
+module PackageLocation =
+  let ofItem (kind : ItemKind) (l : ItemLocation) : PackageLocation =
+    match kind with
+    | ItemKind.Fn -> PackageLocation.Fn l
+    | ItemKind.Type -> PackageLocation.Type l
+    | ItemKind.Value -> PackageLocation.Value l
+    | ItemKind.Trait -> PackageLocation.Trait l
+    | ItemKind.TraitImpl -> PackageLocation.TraitImpl l
+    | ItemKind.Test -> PackageLocation.Test l
+
+  /// The item's kind and location; None for a module.
+  let item (l : PackageLocation) : Option<ItemKind * ItemLocation> =
+    match l with
+    | PackageLocation.Module _ -> None
+    | PackageLocation.Fn l -> Some(ItemKind.Fn, l)
+    | PackageLocation.Type l -> Some(ItemKind.Type, l)
+    | PackageLocation.Value l -> Some(ItemKind.Value, l)
+    | PackageLocation.Trait l -> Some(ItemKind.Trait, l)
+    | PackageLocation.TraitImpl l -> Some(ItemKind.TraitImpl, l)
+    | PackageLocation.Test l -> Some(ItemKind.Test, l)
+
+  /// The full path, owner first.
+  let toNamePath (l : PackageLocation) : NamePath =
+    match l with
+    | PackageLocation.Module m -> ModulePath.toNamePath m
+    | PackageLocation.Fn i
+    | PackageLocation.Type i
+    | PackageLocation.Value i
+    | PackageLocation.Trait i
+    | PackageLocation.TraitImpl i
+    | PackageLocation.Test i -> i.owner :: i.modules @ [ i.name ]
 
 
 /// A `Rename` removes the old name with `Unbind` and adds the new name with `SetName`.
@@ -1291,7 +1354,7 @@ let restating (ts : string) (op : PackageOp) : Option<PackageOp> =
   | _ -> None
 
 
-type LocatedItem<'T> = { entity : 'T; location : PackageLocation }
+type LocatedItem<'T> = { entity : 'T; location : ItemLocation }
 
 module Search =
   /// The type of entity to search for
@@ -1344,12 +1407,12 @@ module Search =
 /// for whatever reasons.
 type PackageManager =
   {
-    findType : PackageLocation -> Option<FQTypeName.Package>
-    findValue : PackageLocation -> Option<FQValueName.Package>
-    findFn : PackageLocation -> Option<FQFnName.Package>
-    findTrait : PackageLocation -> Option<FQTraitName.Package>
-    findTraitImpl : PackageLocation -> Option<Hash>
-    findTest : PackageLocation -> Option<Hash>
+    findType : ItemLocation -> Option<FQTypeName.Package>
+    findValue : ItemLocation -> Option<FQValueName.Package>
+    findFn : ItemLocation -> Option<FQFnName.Package>
+    findTrait : ItemLocation -> Option<FQTraitName.Package>
+    findTraitImpl : ItemLocation -> Option<Hash>
+    findTest : ItemLocation -> Option<Hash>
 
     search : Search.SearchQuery -> Search.SearchResults
 
@@ -1361,12 +1424,12 @@ type PackageManager =
     getTest : Hash -> Option<PackageTest.PackageTest>
 
     // Reverse lookups — returns ALL locations for a hash
-    getTypeLocations : FQTypeName.Package -> List<PackageLocation>
-    getValueLocations : FQValueName.Package -> List<PackageLocation>
-    getFnLocations : FQFnName.Package -> List<PackageLocation>
-    getTraitLocations : FQTraitName.Package -> List<PackageLocation>
-    getTraitImplLocations : Hash -> List<PackageLocation>
-    getTestLocations : Hash -> List<PackageLocation>
+    getTypeLocations : FQTypeName.Package -> List<ItemLocation>
+    getValueLocations : FQValueName.Package -> List<ItemLocation>
+    getFnLocations : FQFnName.Package -> List<ItemLocation>
+    getTraitLocations : FQTraitName.Package -> List<ItemLocation>
+    getTraitImplLocations : Hash -> List<ItemLocation>
+    getTestLocations : Hash -> List<ItemLocation>
 
     /// Every impl of a trait this manager holds. Not filtered for liveness; the RT
     /// conversion checks each impl's location still binds it.
@@ -1448,21 +1511,21 @@ type PackageManager =
   /// Allows you to side-load a few 'extras' in-memory, along
   /// the normal fetching functionality. (Mostly helpful for tests)
   static member withExtras
-    (types : List<PackageType.PackageType * PackageLocation>)
-    (values : List<PackageValue.PackageValue * PackageLocation>)
-    (fns : List<PackageFn.PackageFn * PackageLocation>)
-    (traits : List<Trait.Trait * PackageLocation>)
-    (impls : List<TraitImpl.TraitImpl * PackageLocation>)
+    (types : List<PackageType.PackageType * ItemLocation>)
+    (values : List<PackageValue.PackageValue * ItemLocation>)
+    (fns : List<PackageFn.PackageFn * ItemLocation>)
+    (traits : List<Trait.Trait * ItemLocation>)
+    (impls : List<TraitImpl.TraitImpl * ItemLocation>)
     (pm : PackageManager)
     : PackageManager =
 
     let locationToHash
-      (items : List<'item * PackageLocation>)
+      (items : List<'item * ItemLocation>)
       (hashOf : 'item -> Hash)
       =
       items |> List.map (fun (i, loc) -> loc, hashOf i) |> Map.ofList
     let hashToLocations
-      (items : List<'item * PackageLocation>)
+      (items : List<'item * ItemLocation>)
       (hashOf : 'item -> Hash)
       =
       items
@@ -1471,7 +1534,7 @@ type PackageManager =
           let existing = Map.tryFind (hashOf i) acc |> Option.defaultValue []
           Map.add (hashOf i) (existing @ [ loc ]) acc)
         Map.empty
-    let hashToItem (items : List<'item * PackageLocation>) (hashOf : 'item -> Hash) =
+    let hashToItem (items : List<'item * ItemLocation>) (hashOf : 'item -> Hash) =
       items |> List.map (fun (i, _) -> hashOf i, i) |> Map.ofList
 
     let typeLocationToHash =
@@ -1510,8 +1573,8 @@ type PackageManager =
     let traitNames = PackageManager.unionTraitNames ownTraitNames pm.traitNames
 
     let find
-      (own : Map<PackageLocation, Hash>)
-      (below : PackageLocation -> Option<Hash>)
+      (own : Map<ItemLocation, Hash>)
+      (below : ItemLocation -> Option<Hash>)
       =
       fun location ->
         match Map.tryFind location own with
@@ -1523,8 +1586,8 @@ type PackageManager =
         | Some item -> (Some item)
         | None -> below hash
     let locations
-      (own : Map<Hash, List<PackageLocation>>)
-      (below : Hash -> List<PackageLocation>)
+      (own : Map<Hash, List<ItemLocation>>)
+      (below : Hash -> List<ItemLocation>)
       =
       fun hash ->
         let local = Map.tryFind hash own |> Option.defaultValue []

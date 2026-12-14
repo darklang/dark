@@ -38,7 +38,7 @@ let private failedValues
     |> List.choose (fun op ->
       match op with
       | PT.PackageOp.SetName(location, PT.PackageValue hash, _) ->
-        Some(hash, LibDB.PackageLocation.toFQN location)
+        Some(hash, LibDB.ItemLocation.toFQN location)
       | _ -> None)
     |> Map.ofList
   ops

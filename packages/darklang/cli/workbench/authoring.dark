@@ -46,7 +46,7 @@ let leafNameOf(src: String): String =
 let boundBy(
   ops: List<LanguageTools.ProgramTypes.PackageOp>)
   : Option<
-  (LanguageTools.ProgramTypes.PackageLocation *
+  (LanguageTools.ProgramTypes.ItemLocation *
    LanguageTools.ProgramTypes.ItemKind *
    LanguageTools.ProgramTypes.Hash)> =
   ops

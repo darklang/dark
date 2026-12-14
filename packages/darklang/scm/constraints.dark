@@ -97,7 +97,7 @@ type FindingDetail =
   /// Two implementations of one trait for one type: the type, as printed, the other
   /// implementation (`usage` is this one, `dependency` the trait), and which of the two a call
   /// runs.
-  | Rivals(self: String, rival: LanguageTools.ProgramTypes.PackageLocation, choice: RivalChoice)
+  | Rivals(self: String, rival: LanguageTools.ProgramTypes.ItemLocation, choice: RivalChoice)
 
 
 /// One finding: which kind it is, the usage it is about, the dependency involved, and whatever that kind
@@ -108,18 +108,18 @@ type Finding =
     /// stable across re-detection, so an ack sticks
     id: String
 
-    usage: LanguageTools.ProgramTypes.PackageLocation
+    usage: LanguageTools.ProgramTypes.ItemLocation
 
     usageKind: LanguageTools.ProgramTypes.ItemKind
 
-    dependency: LanguageTools.ProgramTypes.PackageLocation
+    dependency: LanguageTools.ProgramTypes.ItemLocation
 
     dependencyKind: LanguageTools.ProgramTypes.ItemKind
 
     detail: FindingDetail }
 
 
-let fqnOf(loc: LanguageTools.ProgramTypes.PackageLocation): String =
+let fqnOf(loc: LanguageTools.ProgramTypes.ItemLocation): String =
   let mods = Stdlib.String.join(loc.modules, ".")
   if mods == "" then
     $"{loc.owner}.{loc.name}"
@@ -137,8 +137,8 @@ let fqnOf(loc: LanguageTools.ProgramTypes.PackageLocation): String =
 /// usage is on, or another kind-specific discriminator. Kept as text so a kind with no hashes can key on
 /// something else and still get a stable id.
 let findingId(
-  usage: LanguageTools.ProgramTypes.PackageLocation,
-  dependency: LanguageTools.ProgramTypes.PackageLocation,
+  usage: LanguageTools.ProgramTypes.ItemLocation,
+  dependency: LanguageTools.ProgramTypes.ItemLocation,
   discriminator: String)
   : String =
   let raw = $"{fqnOf(usage)}|{fqnOf(dependency)}|{discriminator}"
@@ -269,7 +269,7 @@ let detectRivalImplementations(branchId: Uuid): List<Finding> =
       let selfStr = PrettyPrinter.RuntimeTypes.typeReference(branchId, c.self)
       let locOf(
         h: LanguageTools.ProgramTypes.Hash)
-        : Option<LanguageTools.ProgramTypes.PackageLocation> =
+        : Option<LanguageTools.ProgramTypes.ItemLocation> =
         LanguageTools.PackageManager.pickLocation(
           LanguageTools.PackageManager.PickContext.empty,
           LanguageTools.PackageManager.TraitImpl.locations(branchId, h))

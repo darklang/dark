@@ -1032,11 +1032,11 @@ module ProgramTypes =
 
   let packageTests = [ packageTest; { packageTest with expectedError = None } ]
 
-  let packageLocation : PackageLocation =
+  let itemLocation : ItemLocation =
     { owner = "Darklang"; modules = [ "Stdlib"; "List" ]; name = "map" }
 
-  let packageLocations : List<PackageLocation> =
-    [ packageLocation
+  let packageLocations : List<ItemLocation> =
+    [ itemLocation
       { owner = "MyOrg"; modules = []; name = "helper" }
       { owner = "Test"; modules = [ "Nested"; "Module" ]; name = "value" } ]
 
@@ -1050,8 +1050,8 @@ module ProgramTypes =
   /// which is a presence byte rather than a sentinel hash; all three `DecisionKind`s; and a `Hash`
   /// that is not 64 hex characters, which takes the writer's fallback branch.
   let packageOps : List<PackageOp> =
-    let loc = packageLocation
-    let otherLoc : PackageLocation =
+    let loc = itemLocation
+    let otherLoc : ItemLocation =
       { owner = "MyOrg"; modules = []; name = "helper" }
     let shortHash = Hash "beef"
 

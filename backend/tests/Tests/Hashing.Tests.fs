@@ -7,7 +7,7 @@ open TestUtils.TestUtils
 open TestUtils.PTShortcuts
 
 module PT = LibExecution.ProgramTypes
-module PackageLocation = LibDB.PackageLocation
+module ItemLocation = LibDB.ItemLocation
 open LibSerialization.Hashing
 
 
@@ -504,38 +504,38 @@ let private placeholderHashTests =
   testList
     "placeholder hashes (toFQN-based)"
     [ test "same location gives same FQN" {
-        let loc : PT.PackageLocation =
+        let loc : PT.ItemLocation =
           { owner = "Test"; modules = [ "Modulo" ]; name = "Foo" }
         Expect.equal
-          (PackageLocation.toFQN loc)
-          (PackageLocation.toFQN loc)
+          (ItemLocation.toFQN loc)
+          (ItemLocation.toFQN loc)
           "FQN should be deterministic"
       }
 
       test "different locations give different FQNs" {
-        let loc1 : PT.PackageLocation =
+        let loc1 : PT.ItemLocation =
           { owner = "Test"; modules = [ "Modulo" ]; name = "Foo" }
-        let loc2 : PT.PackageLocation =
+        let loc2 : PT.ItemLocation =
           { owner = "Test"; modules = [ "Modulo" ]; name = "Bar" }
         Expect.notEqual
-          (PackageLocation.toFQN loc1)
-          (PackageLocation.toFQN loc2)
+          (ItemLocation.toFQN loc1)
+          (ItemLocation.toFQN loc2)
           "different names should differ"
       }
 
       test "FQN format matches expected pattern" {
-        let loc : PT.PackageLocation =
+        let loc : PT.ItemLocation =
           { owner = "Darklang"; modules = [ "Stdlib"; "List" ]; name = "map" }
         Expect.equal
-          (PackageLocation.toFQN loc)
+          (ItemLocation.toFQN loc)
           "Darklang.Stdlib.List.map"
           "FQN should be owner.modules.name"
       }
 
       test "FQN-based SHA-256 produces valid hash" {
-        let loc : PT.PackageLocation =
+        let loc : PT.ItemLocation =
           { owner = "Test"; modules = [ "Modulo" ]; name = "Foo" }
-        let nameKey = PackageLocation.toFQN loc
+        let nameKey = ItemLocation.toFQN loc
         let nameBytes =
           System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes(nameKey)
@@ -611,12 +611,12 @@ let private sccBatchTests =
 
       test "SCC name refs are keyed by location when old hashes collide" {
         let sharedHash = PT.Hash "test-scc-shared-old-hash"
-        let locA : PT.PackageLocation =
+        let locA : PT.ItemLocation =
           { owner = "Test"; modules = [ "Scc" ]; name = "A" }
-        let locB : PT.PackageLocation =
+        let locB : PT.ItemLocation =
           { owner = "Test"; modules = [ "Scc" ]; name = "B" }
 
-        let valueRef (loc : PT.PackageLocation) =
+        let valueRef (loc : PT.ItemLocation) =
           PT.EValue(
             gid (),
             { originalName = []

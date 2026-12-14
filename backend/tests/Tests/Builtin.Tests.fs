@@ -637,7 +637,7 @@ let pureMeansNoHiddenState =
 let debugPrintsWhatTheBuiltinPrinted =
   testTask
     "Stdlib.debug prints what the debug builtin printed, for every sample value" {
-    let loc : PT.PackageLocation =
+    let loc : PT.ItemLocation =
       { owner = "Darklang"; modules = [ "Stdlib" ]; name = "debug" }
     let found = pmPT.findFn loc
     let (PT.Hash hash) = Expect.wantSome found "Stdlib.debug is a package fn"

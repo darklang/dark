@@ -15,7 +15,7 @@ module PackageItem = LibDB.PackageItem
 // that are referenced, as well as other things that can be referenced.
 // And we may track the _purity_ of the dependencies in the same space.
 type Dependency =
-  { hash : Hash; itemKind : PT.ItemKind; location : Option<PT.PackageLocation> }
+  { hash : Hash; itemKind : PT.ItemKind; location : Option<PT.ItemLocation> }
 
 /// Extract package Hash from a NameResolution if it resolved to a Package.
 /// The location stored on the NR rides along into the Dependency record.

@@ -112,7 +112,7 @@ let query (q : Query) : List<Row> =
               auto_resolved_to, reason, status, COALESCE(resolved_by,'') AS resolved_by
        FROM conflicts l
        WHERE (id LIKE @ref || '%%'
-              OR {PackageLocation.qualifiedNameSql} = @ref
+              OR {ItemLocation.qualifiedNameSql} = @ref
               OR name = @ref)
          AND branch_id = @branch
        ORDER BY CASE WHEN status = 'pending' THEN 0 ELSE 1 END, created_at

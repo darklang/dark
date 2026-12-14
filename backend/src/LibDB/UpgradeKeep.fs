@@ -24,7 +24,7 @@ module PT = LibExecution.ProgramTypes
 /// A name whose binding the upgrade took, and the hash it held before.
 type Kept =
   {
-    location : PT.PackageLocation
+    location : PT.ItemLocation
     kind : PT.ItemKind
     hash : PT.Hash
     /// "op" when you wrote it, "propagation" when it followed something you wrote.

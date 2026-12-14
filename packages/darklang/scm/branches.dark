@@ -385,9 +385,9 @@ let ownOpRows(branchId: Uuid): List<PackageOps.OpRow> =
 let opBindsKey(
   op: LanguageTools.ProgramTypes.PackageOp,
   key: (String * String * String))
-  : Option<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Reference)> =
+  : Option<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)> =
   let (owner, modules, name) = key
-  let matches(loc: LanguageTools.ProgramTypes.PackageLocation): Bool =
+  let matches(loc: LanguageTools.ProgramTypes.ItemLocation): Bool =
     loc.owner == owner && Stdlib.String.join(loc.modules, ".") == modules && loc.name == name
 
   LanguageTools.ProgramTypes.PackageOp.bindingOps(op)

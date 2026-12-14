@@ -12,7 +12,7 @@ module Darklang.Cli.Docs.StdlibOverview
 // Until that's in, the right call is probably to delete this and fold
 // the entry point into `tree --signatures-summary` or similar.
 
-let topLevelBucket(loc: LanguageTools.ProgramTypes.PackageLocation): String =
+let topLevelBucket(loc: LanguageTools.ProgramTypes.ItemLocation): String =
   match loc.modules with
   | [_] -> "(root)"
   | [_, top, ...] -> top

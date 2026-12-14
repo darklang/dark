@@ -115,7 +115,7 @@ let hardened : Set<string> =
   Set.ofList
     [ "type/Stdlib.Option.Option"
       "type/Stdlib.Result.Result"
-      "type/LanguageTools.ProgramTypes.PackageLocation" ]
+      "type/LanguageTools.ProgramTypes.ItemLocation" ]
 
 // Each of these three refers only to builtins and its own type parameters, so its hash moves only if its own
 // declaration changes or hashing itself does.
@@ -124,7 +124,7 @@ let hardened : Set<string> =
 // a pin that moves routinely just teaches everyone the override flag.
 //
 // Deliberately NOT hardened either: `type/LanguageTools.ProgramTypes.PackageOp`. It reaches every expression
-// form through `AddFn`, so adding a field to any AST case moves it. That is routine, and `PackageLocation`,
+// form through `AddFn`, so adding a field to any AST case moves it. That is routine, and `ItemLocation`,
 // which it contains, still trips on the alarming kind of move.
 
 /// The hashes and the generation they belong to. The generation is bumped whenever the hashes
@@ -541,6 +541,8 @@ module Type =
       let pipeExpr = p [] "PipeExpr"
       let expr = p [] "Expr"
       let deprecation = p [] "Deprecation"
+      let itemLocation = p [] "ItemLocation"
+      let modulePath = p [] "ModulePath"
       let packageLocation = p [] "PackageLocation"
       let locatedItem = p [] "LocatedItem"
 

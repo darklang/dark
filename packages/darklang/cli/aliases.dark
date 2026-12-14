@@ -121,7 +121,7 @@ let list(dir: String): List<(String * String)> =
 
 
 /// The fully qualified name of <param loc>, the form `dark run` reads: owner first.
-let qualified(loc: LanguageTools.ProgramTypes.PackageLocation): String =
+let qualified(loc: LanguageTools.ProgramTypes.ItemLocation): String =
   Stdlib.List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ]) |> Stdlib.String.join(".")
 
 

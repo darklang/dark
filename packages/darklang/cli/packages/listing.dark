@@ -10,7 +10,7 @@ let versionsOf(modulePath: List<String>, name: String): List<String> =
   | [] -> []
   | [owner, ...modules] ->
     SCM.Propagation.authoringOrder(
-      LanguageTools.ProgramTypes.PackageLocation { owner = owner, modules = modules, name = name })
+      LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name })
 
 
 /// Print the `--versions` rows under one name: each version's short hash, oldest first, the
@@ -325,7 +325,7 @@ let execute(state: AppState, args: List<String>): AppState =
         // answers it. Without this line you find that command in the docs or by accident.
         match newLocation with
         | Trait(t) ->
-          let traitName = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(t)
+          let traitName = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(t)
           printHint($"`dark impls {traitName}` lists the types that implement it.")
         | _ -> ()
 

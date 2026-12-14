@@ -28,12 +28,12 @@ module ExprS = LibSerialization.Binary.Serializers.PT.Expr
 /// `AstTransformer.HashMapping`. No byHash fallback when location is
 /// set — guards against cross-namespace hash collisions.
 type Substitution =
-  { byLocation : Map<PT.PackageLocation, Hash>; byHash : Map<Hash, Hash> }
+  { byLocation : Map<PT.ItemLocation, Hash>; byHash : Map<Hash, Hash> }
 
 let emptySubstitution : Substitution = { byLocation = Map.empty; byHash = Map.empty }
 
 type SccNames =
-  { byLocation : Map<PT.PackageLocation, string>; byHash : Map<Hash, string> }
+  { byLocation : Map<PT.ItemLocation, string>; byHash : Map<Hash, string> }
 
 let emptySccNames : SccNames = { byLocation = Map.empty; byHash = Map.empty }
 
@@ -57,7 +57,7 @@ let Normal = { subst = emptySubstitution; sccNames = emptySccNames }
 /// hash-keyed map is only consulted when the NR has no location.
 let private resolveHash
   (mode : HashRefMode)
-  (loc : Option<PT.PackageLocation>)
+  (loc : Option<PT.ItemLocation>)
   (hash : Hash)
   : Hash =
   match loc with
@@ -68,7 +68,7 @@ let private resolveHash
 
 let private isSccRef
   (mode : HashRefMode)
-  (loc : Option<PT.PackageLocation>)
+  (loc : Option<PT.ItemLocation>)
   (hash : Hash)
   : Option<string> =
   match loc with
@@ -93,7 +93,7 @@ let private isSccRef
 /// the second name is bound to the first body. Drafts are unresolved routinely (a
 /// caller authored before its callee), so this is an everyday collision, not a corner.
 let writeNameResolution
-  (writeValue : BinaryWriter -> Option<PT.PackageLocation> -> 'a -> unit)
+  (writeValue : BinaryWriter -> Option<PT.ItemLocation> -> 'a -> unit)
   (w : BinaryWriter)
   (nr : PT.NameResolution<'a>)
   =
@@ -112,7 +112,7 @@ let writeNameResolution
 let writeFQTypeName
   (mode : HashRefMode)
   (w : BinaryWriter)
-  (loc : Option<PT.PackageLocation>)
+  (loc : Option<PT.ItemLocation>)
   (name : PT.FQTypeName.FQTypeName)
   =
   match name with
@@ -131,7 +131,7 @@ let writeFQTypeName
 let writeFQTraitName
   (mode : HashRefMode)
   (w : BinaryWriter)
-  (loc : Option<PT.PackageLocation>)
+  (loc : Option<PT.ItemLocation>)
   (name : PT.FQTraitName.FQTraitName)
   =
   match name with
@@ -172,7 +172,7 @@ let writeImplChoice
 let writeFQFnName
   (mode : HashRefMode)
   (w : BinaryWriter)
-  (loc : Option<PT.PackageLocation>)
+  (loc : Option<PT.ItemLocation>)
   (name : PT.FQFnName.FQFnName)
   =
   match name with
@@ -201,7 +201,7 @@ let writeFQFnName
 let writeFQValueName
   (mode : HashRefMode)
   (w : BinaryWriter)
-  (loc : Option<PT.PackageLocation>)
+  (loc : Option<PT.ItemLocation>)
   (name : PT.FQValueName.FQValueName)
   =
   match name with

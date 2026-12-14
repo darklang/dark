@@ -150,7 +150,7 @@ let committedBindingsOn(
 
 
 type ReferenceSource =
-  (LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Reference)
+  (LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)
 
 
 let sourceOfBinding(binding: Conflicts.Binding): ReferenceSource =
@@ -170,7 +170,7 @@ let liveReferenceSources(branchId: Uuid): List<ReferenceSource> =
 /// committed, main's included. THE branch-aware read of a live binding.
 let liveBindingFor(
   branchId: Uuid,
-  loc: LanguageTools.ProgramTypes.PackageLocation)
+  loc: LanguageTools.ProgramTypes.ItemLocation)
   : Option<Conflicts.Binding> =
   Bindings.query(
     Bindings.BindingFilter.At(
@@ -184,7 +184,7 @@ let liveBindingFor(
 /// to nothing is absent.
 let liveBindingsFor(
   branchId: Uuid,
-  locs: List<LanguageTools.ProgramTypes.PackageLocation>)
+  locs: List<LanguageTools.ProgramTypes.ItemLocation>)
   : Dict<String, Conflicts.Binding> =
   let names =
     locs
@@ -203,7 +203,7 @@ let liveBindingsFor(
 /// The hash <param loc> held as of the commit <param commitHash>, that commit included; None when it
 /// held nothing then.
 let bindingAsOfCommit(
-  loc: LanguageTools.ProgramTypes.PackageLocation,
+  loc: LanguageTools.ProgramTypes.ItemLocation,
   commitHash: String)
   : Option<String> =
   Bindings.query(
@@ -217,5 +217,5 @@ let bindingAsOfCommit(
 
 
 /// <fn liveBindingFor> on the branch this process stands on.
-let liveBindingAt(loc: LanguageTools.ProgramTypes.PackageLocation): Option<Conflicts.Binding> =
+let liveBindingAt(loc: LanguageTools.ProgramTypes.ItemLocation): Option<Conflicts.Binding> =
   liveBindingFor(currentBranch(), loc)

@@ -11,7 +11,7 @@ module PT = LibExecution.ProgramTypes
 module PT2DT = LibExecution.ProgramTypesToDarkTypes
 module NR = LibParser.NameResolver
 module HS = LibDB.HashStabilization
-module PackageLocation = LibDB.PackageLocation
+module ItemLocation = LibDB.ItemLocation
 
 open Utils
 
@@ -162,7 +162,7 @@ let load
           newOps
           |> List.choose (function
             | PT.PackageOp.SetName(loc, target, _) ->
-              Some(target.hash, target.kind.toString (), PackageLocation.toFQN loc)
+              Some(target.hash, target.kind.toString (), ItemLocation.toFQN loc)
             | _ -> None)
         let changes =
           List.zip prevHashes newHashes

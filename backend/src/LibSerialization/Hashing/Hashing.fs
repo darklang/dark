@@ -534,15 +534,15 @@ module Hashing =
       PT.PackageType.PackageType *
       string *
       Hash *
-      Option<PT.PackageLocation>
-    | FnItem of PT.PackageFn.PackageFn * string * Hash * Option<PT.PackageLocation>
+      Option<PT.ItemLocation>
+    | FnItem of PT.PackageFn.PackageFn * string * Hash * Option<PT.ItemLocation>
     | ValueItem of
       PT.PackageValue.PackageValue *
       string *
       Hash *
-      Option<PT.PackageLocation>
-    | TraitItem of PT.Trait.Trait * string * Hash * Option<PT.PackageLocation>
-    | ImplItem of PT.TraitImpl.TraitImpl * string * Hash * Option<PT.PackageLocation>
+      Option<PT.ItemLocation>
+    | TraitItem of PT.Trait.Trait * string * Hash * Option<PT.ItemLocation>
+    | ImplItem of PT.TraitImpl.TraitImpl * string * Hash * Option<PT.ItemLocation>
 
   let private getItemFQN (item : ItemInfo) : string =
     match item with
@@ -560,7 +560,7 @@ module Hashing =
     | TraitItem(_, _, h, _) -> h
     | ImplItem(_, _, h, _) -> h
 
-  let private getItemLocation (item : ItemInfo) : Option<PT.PackageLocation> =
+  let private getItemLocation (item : ItemInfo) : Option<PT.ItemLocation> =
     match item with
     | TypeItem(_, _, _, loc) -> loc
     | FnItem(_, _, _, loc) -> loc
@@ -606,12 +606,12 @@ module Hashing =
   let computeHashesWithSCCs
     (seed : Canonical.Substitution)
     (types :
-      Map<string, PT.PackageType.PackageType * Hash * Option<PT.PackageLocation>>)
-    (fns : Map<string, PT.PackageFn.PackageFn * Hash * Option<PT.PackageLocation>>)
+      Map<string, PT.PackageType.PackageType * Hash * Option<PT.ItemLocation>>)
+    (fns : Map<string, PT.PackageFn.PackageFn * Hash * Option<PT.ItemLocation>>)
     (values :
-      Map<string, PT.PackageValue.PackageValue * Hash * Option<PT.PackageLocation>>)
-    (traits : Map<string, PT.Trait.Trait * Hash * Option<PT.PackageLocation>>)
-    (impls : Map<string, PT.TraitImpl.TraitImpl * Hash * Option<PT.PackageLocation>>)
+      Map<string, PT.PackageValue.PackageValue * Hash * Option<PT.ItemLocation>>)
+    (traits : Map<string, PT.Trait.Trait * Hash * Option<PT.ItemLocation>>)
+    (impls : Map<string, PT.TraitImpl.TraitImpl * Hash * Option<PT.ItemLocation>>)
     (getDeps : string -> List<string>)
     : Map<string, Hash> =
 

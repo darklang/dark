@@ -455,7 +455,7 @@ let private opRowOf (ctx : Ctx) (branch : PT.BranchId) (id : System.Guid) : OpRo
 let private kindInView
   (ctx : Ctx)
   (branch : PT.BranchId)
-  (location : PT.PackageLocation)
+  (location : PT.ItemLocation)
   : Option<string> =
   let cmd =
     command
@@ -479,7 +479,7 @@ let private layerParams (cmd : SqliteCommand) (layer : Layers.Layer) =
 let private liveInLayer
   (ctx : Ctx)
   (layer : Layers.Layer)
-  (location : PT.PackageLocation)
+  (location : PT.ItemLocation)
   : Option<string * Option<string>> =
   pairOption ctx "SELECT item_hash, origin_ts FROM locations
      WHERE owner = $owner AND modules = $modules AND name = $name
@@ -494,7 +494,7 @@ let private writeName
   (ctx : Ctx)
   (live : bool)
   (layer : Layers.Layer)
-  (location : PT.PackageLocation)
+  (location : PT.ItemLocation)
   (itemHash : string)
   (itemType : string)
   (ts : Option<string>)
@@ -535,7 +535,7 @@ let private applySetName
   (op : PT.PackageOp)
   (opId : System.Guid)
   (itemHash : Hash)
-  (location : PT.PackageLocation)
+  (location : PT.ItemLocation)
   (itemKind : PT.ItemKind)
   : unit =
   let (Hash itemHashStr) = itemHash
@@ -580,7 +580,7 @@ let private applyUnbind
   (layer : Layers.Layer)
   (row : OpRow)
   (opId : System.Guid)
-  (location : PT.PackageLocation)
+  (location : PT.ItemLocation)
   (previous : Option<Hash>)
   : unit =
   let current = liveInLayer ctx layer location
@@ -611,7 +611,7 @@ let private writeDeprecationState
   (layer : Layers.Layer)
   (row : OpRow)
   (opId : System.Guid)
-  (location : PT.PackageLocation)
+  (location : PT.ItemLocation)
   (target : PT.Reference)
   (state : string)
   (blob : Option<byte[]>)

@@ -88,7 +88,7 @@ let countSql
   |> Sql.executeRow (fun read -> read.int64 "n")
 
 /// What main currently binds <param l> to, if anything.
-let liveBoundHash (l : PT.PackageLocation) : Option<string> =
+let liveBoundHash (l : PT.ItemLocation) : Option<string> =
   Sql.query (
     "WITH RECURSIVE chain(bid, depth) AS (SELECT '00000000-0000-0000-0000-000000000001', 0),
        layer(branch_id, draft, rank) AS (SELECT bid, 1, 0 FROM chain UNION ALL SELECT bid, 0, 1 FROM chain)

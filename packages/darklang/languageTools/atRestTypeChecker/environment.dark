@@ -13,7 +13,7 @@ module Darklang.LanguageTools.AtRestTypeChecker.Environment
 /// back to main's binding: a rename keeps the hash, so main's is still the type the
 /// values carry. A store with neither gets the empty hash, which matches nothing.
 let standardTypeHash(branchId: Uuid, modules: List<String>, name: String): ProgramTypes.Hash =
-  let location = ProgramTypes.PackageLocation { owner = "Darklang", modules = modules, name = name }
+  let location = ProgramTypes.ItemLocation { owner = "Darklang", modules = modules, name = name }
   match PackageManager.Type.find(branchId, location) with
   | Some(hash) -> hash
   | None ->

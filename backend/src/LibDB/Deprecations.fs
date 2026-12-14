@@ -42,7 +42,7 @@ let deserializeAnnotation (blob : byte array) : Option<PT.DeprecationKind * stri
 /// <param branch> sees it, or None when it is not deprecated there.
 let standing
   (branch : PT.BranchId)
-  (location : PT.PackageLocation)
+  (location : PT.ItemLocation)
   (itemHash : Hash)
   (itemKind : PT.ItemKind)
   : Option<PT.DeprecationKind * string> =

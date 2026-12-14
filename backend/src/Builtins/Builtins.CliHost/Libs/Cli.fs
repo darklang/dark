@@ -37,7 +37,7 @@ module Validation = LibParser.Validation
 module NRslv = LibParser.NameResolver
 module HashStabilization = LibDB.HashStabilization
 module AstTransformer = LibDB.AstTransformer
-module PackageLocation = LibDB.PackageLocation
+module ItemLocation = LibDB.ItemLocation
 module PolicyStore = LibDB.PolicyStore
 module Permission = LibExecution.Permissions
 module PolicyDT = LibExecution.PermissionsToDarkTypes
@@ -196,15 +196,15 @@ let private declarationsToModule
   // without their names, so two declarations differing only in which sibling
   // they mention would hash the same and the graft would keep one of them.
   let stampFn (f : PT.PackageFn.PackageFn) loc =
-    { f with hash = PackageLocation.placeholderHash loc }
+    { f with hash = ItemLocation.placeholderHash loc }
   let stampType (t : PT.PackageType.PackageType) loc =
-    { t with hash = PackageLocation.placeholderHash loc }
+    { t with hash = ItemLocation.placeholderHash loc }
   let stampValue (v : PT.PackageValue.PackageValue) loc =
-    { v with hash = PackageLocation.placeholderHash loc }
+    { v with hash = ItemLocation.placeholderHash loc }
   let stampTrait (t : PT.Trait.Trait) loc =
-    { t with hash = PackageLocation.placeholderHash loc }
+    { t with hash = ItemLocation.placeholderHash loc }
   let stampImpl (i : PT.TraitImpl.TraitImpl) loc =
-    { i with hash = PackageLocation.placeholderHash loc }
+    { i with hash = ItemLocation.placeholderHash loc }
 
   // Pass 1: lower against the base pm (intra-script refs unresolved, allowed).
   //
@@ -252,41 +252,41 @@ let private declarationsToModule
       { types =
           List.map2
             (fun (t : PT.PackageType.PackageType) loc ->
-              PackageLocation.toFQN loc, (t, t.hash, loc))
+              ItemLocation.toFQN loc, (t, t.hash, loc))
             types2
             typeLocations
           |> Map.ofList
         fns =
           List.map2
             (fun (f : PT.PackageFn.PackageFn) loc ->
-              PackageLocation.toFQN loc, (f, f.hash, loc))
+              ItemLocation.toFQN loc, (f, f.hash, loc))
             fns2
             fnLocations
           |> Map.ofList
         values =
           List.map2
             (fun (v : PT.PackageValue.PackageValue) loc ->
-              PackageLocation.toFQN loc, (v, v.hash, loc))
+              ItemLocation.toFQN loc, (v, v.hash, loc))
             values2
             valueLocations
           |> Map.ofList
         traits =
           List.map2
             (fun (t : PT.Trait.Trait) loc ->
-              PackageLocation.toFQN loc, (t, t.hash, loc))
+              ItemLocation.toFQN loc, (t, t.hash, loc))
             traits2
             traitLocations
           |> Map.ofList
         impls =
           List.map2
             (fun (i : PT.TraitImpl.TraitImpl) loc ->
-              PackageLocation.toFQN loc, (i, i.hash, loc))
+              ItemLocation.toFQN loc, (i, i.hash, loc))
             impls2
             implLocations
           |> Map.ofList }
 
-  let finalHash (current : PT.Hash) (loc : PT.PackageLocation) : PT.Hash =
-    Map.tryFind (PackageLocation.toFQN loc) stabilization.fqnHashes
+  let finalHash (current : PT.Hash) (loc : PT.ItemLocation) : PT.Hash =
+    Map.tryFind (ItemLocation.toFQN loc) stabilization.fqnHashes
     |> Option.defaultValue current
 
   // Rewrite each body so its sibling references point at the final hashes.

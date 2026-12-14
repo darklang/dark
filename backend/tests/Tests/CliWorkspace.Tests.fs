@@ -1101,7 +1101,7 @@ let private getText (port : int) : Task<int * string> =
 /// The Dark source for a package location under `Tests`.
 let private locSource (modules : List<string>) (name : string) : string =
   let mods = modules |> List.map (fun m -> $"\"{m}\"") |> String.concat "; "
-  $"Darklang.LanguageTools.ProgramTypes.PackageLocation {{ owner = \"Tests\", modules = [{mods}], name = \"{name}\" }}"
+  $"Darklang.LanguageTools.ProgramTypes.ItemLocation {{ owner = \"Tests\", modules = [{mods}], name = \"{name}\" }}"
 
 /// A live server (`serve` without the command) for the router at <param routerLoc>, resolved
 /// on <param branchSource> (Dark source for the branch id), with the browser half (what
@@ -2070,7 +2070,7 @@ let private devErrorPageCarriesTheListener =
 /// The Dark source for an annotated print of a function: its live values, one per call at a
 /// line position, as `// = value` after the code.
 let private annotatedPrint (owner : string) (modul : string) (name : string) =
-  $"""let loc = Darklang.LanguageTools.ProgramTypes.PackageLocation {{ owner = "{owner}", modules = ["{modul}"], name = "{name}" }}
+  $"""let loc = Darklang.LanguageTools.ProgramTypes.ItemLocation {{ owner = "{owner}", modules = ["{modul}"], name = "{name}" }}
 let bid = Darklang.SCM.Branch.mainBranchId
 let values =
   match Darklang.LanguageTools.Live.Values.replay((Darklang.Cli.initState()).accountID, bid, loc) with
@@ -2090,7 +2090,7 @@ match Darklang.LanguageTools.PackageManager.Function.find(bid, loc) with
 /// the annotated one, joined by a marker. The LSP finds its hints by zipping these line for line,
 /// so they must have the same number of lines whatever the code is.
 let private plainAndAnnotated (owner : string) (modul : string) (name : string) =
-  $"""let loc = Darklang.LanguageTools.ProgramTypes.PackageLocation {{ owner = "{owner}", modules = ["{modul}"], name = "{name}" }}
+  $"""let loc = Darklang.LanguageTools.ProgramTypes.ItemLocation {{ owner = "{owner}", modules = ["{modul}"], name = "{name}" }}
 let bid = Darklang.SCM.Branch.mainBranchId
 let values =
   match Darklang.LanguageTools.Live.Values.replay((Darklang.Cli.initState()).accountID, bid, loc) with
@@ -2265,7 +2265,7 @@ let private liveValuesStayBounded =
         Sql.query "UPDATE traces SET duration_ms = 10" |> Sql.executeStatement
 
         let within (ms : string) (fns : string) =
-          $"""match Darklang.LanguageTools.Live.Values.newestRun(Darklang.SCM.Branch.mainBranchId, Darklang.LanguageTools.ProgramTypes.PackageLocation {{ owner = "Tests", modules = ["LiveBound"], name = "inc" }}) with
+          $"""match Darklang.LanguageTools.Live.Values.newestRun(Darklang.SCM.Branch.mainBranchId, Darklang.LanguageTools.ProgramTypes.ItemLocation {{ owner = "Tests", modules = ["LiveBound"], name = "inc" }}) with
 | Some(run) ->
   let v = Darklang.LanguageTools.Live.Values.replayWithin({ms}, {fns}, (Darklang.Cli.initState()).accountID, Darklang.SCM.Branch.mainBranchId, run)
   (Darklang.Stdlib.Dict.size(v.byExpr), Darklang.Stdlib.Option.withDefault(v.skipped, ""))

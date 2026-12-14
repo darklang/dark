@@ -10,7 +10,7 @@ module Darklang.Cli.Deps
 
 /// A package item as the dependency queries name it: where it's bound, and what kind of thing is bound
 /// there. Spelled out, this pair is wider than a line, and every signature in here is made of it.
-type Item = (LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.ItemKind)
+type Item = (LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.ItemKind)
 
 
 /// Resolve item hashes to display names, as a hash-string -> name dict, each spelled from
@@ -29,7 +29,7 @@ let resolveNamesIn(
   |> Stdlib.List.fold(Stdlib.Dict.empty, fun(acc, (itemHash, location)) ->
     let h = LanguageTools.ProgramTypes.hashToString(itemHash)
     let displayName =
-      PrettyPrinter.ProgramTypes.PackageLocation.packageLocationIn(currentModule, location)
+      PrettyPrinter.ProgramTypes.ItemLocation.itemLocationIn(currentModule, location)
 
     Stdlib.Dict.set(acc, h, displayName))
 
@@ -43,7 +43,7 @@ let getName(namesDict: Dict<String, String>, hash: LanguageTools.ProgramTypes.Ha
 
 
 /// The dotted name of a location, as the dependency listings spell it.
-let fqnOf(loc: LanguageTools.ProgramTypes.PackageLocation): String =
+let fqnOf(loc: LanguageTools.ProgramTypes.ItemLocation): String =
   let mods = Stdlib.String.join(loc.modules, ".")
   if mods == "" then
     $"{loc.owner}.{loc.name}"
@@ -57,7 +57,7 @@ let fqnOf(loc: LanguageTools.ProgramTypes.PackageLocation): String =
 /// later. False when the name is bound to nothing, which is not the same as being current but is also
 /// not a stale reference.
 let isBehind(
-  loc: LanguageTools.ProgramTypes.PackageLocation,
+  loc: LanguageTools.ProgramTypes.ItemLocation,
   targetHash: LanguageTools.ProgramTypes.Hash)
   : Bool =
   match SCM.Propagation.currentHash(loc) with
@@ -67,7 +67,7 @@ let isBehind(
 
 /// Display dependents: what uses this entity. Whether they could be read.
 let showDependents(
-  targetLoc: LanguageTools.ProgramTypes.PackageLocation,
+  targetLoc: LanguageTools.ProgramTypes.ItemLocation,
   targetKind: LanguageTools.ProgramTypes.ItemKind,
   entityName: String,
   cap: Bool)
@@ -87,7 +87,7 @@ let showDependents(
     // Grouped by module and capped, like every other long listing. Four hundred flat rows whose only
     // difference is the last segment is a list you scroll past rather than read.
     |> Stdlib.List.map(fun((_sourceHash, sourceLoc, _refType)) ->
-      PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(sourceLoc))
+      PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(sourceLoc))
     |> Listing.groupedByModule
     |> (fun groups ->
           Listing.cappedGroups(groups, Listing.defaultLimit, cap, "dependents")
@@ -104,7 +104,7 @@ let collectTransitiveDependents(
   pending: List<Item>,
   accumulated: List<Item>)
   : Result<List<Item>, String> =
-  let fqn = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation
+  let fqn = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation
   match pending with
   | [] -> Ok(accumulated)
   | _ ->
@@ -153,7 +153,7 @@ let getTransitiveDependentsOn(branch: Uuid, targets: List<Item>): Result<List<It
 /// Get all transitive dependents (everything that could break if this changes).
 let getTransitiveDependents(
   branchId: Uuid,
-  targetLoc: LanguageTools.ProgramTypes.PackageLocation,
+  targetLoc: LanguageTools.ProgramTypes.ItemLocation,
   targetKind: LanguageTools.ProgramTypes.ItemKind)
   : Result<List<Item>, String> =
   getTransitiveDependentsFor(branchId, [ (targetLoc, targetKind) ])
@@ -163,7 +163,7 @@ let getTransitiveDependents(
 /// could be read.
 let showTransitiveDependents(
   branchId: Uuid,
-  targetLoc: LanguageTools.ProgramTypes.PackageLocation,
+  targetLoc: LanguageTools.ProgramTypes.ItemLocation,
   targetKind: LanguageTools.ProgramTypes.ItemKind,
   entityName: String,
   cap: Bool)
@@ -185,7 +185,7 @@ let showTransitiveDependents(
     // Grouped by module and capped, same reasoning as `showDependents`.
     deps
     |> Stdlib.List.map(fun((sourceLoc, _refType)) ->
-      PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(sourceLoc))
+      PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(sourceLoc))
     |> Listing.groupedByModule
     |> (fun groups ->
           Listing.cappedGroups(groups, Listing.defaultLimit, cap, "dependents")
@@ -201,7 +201,7 @@ let showTransitiveDependents(
 /// and has no answer once the dependency has moved on, which is precisely when you're asking.
 let showDependencies(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   kind: LanguageTools.ProgramTypes.ItemKind,
   sourceHash: LanguageTools.ProgramTypes.Hash,
   entityName: String,
@@ -248,7 +248,7 @@ let resolvePath(
   pathArg: String)
   : Result<
   (LanguageTools.ProgramTypes.Hash *
-   LanguageTools.ProgramTypes.PackageLocation *
+   LanguageTools.ProgramTypes.ItemLocation *
    String *
    LanguageTools.ProgramTypes.ItemKind),
   String> =
@@ -259,16 +259,16 @@ let resolvePath(
     // five kinds are real questions here. Written once: four copies of this is how the two newest
     // kinds came to raise "No matching case found" instead of answering.
     let resolved(
-      itemLoc: LanguageTools.ProgramTypes.PackageLocation,
+      itemLoc: LanguageTools.ProgramTypes.ItemLocation,
       kind: LanguageTools.ProgramTypes.ItemKind,
       hashOpt: Option<LanguageTools.ProgramTypes.Hash>)
       : Result<
       (LanguageTools.ProgramTypes.Hash *
-       LanguageTools.ProgramTypes.PackageLocation *
+       LanguageTools.ProgramTypes.ItemLocation *
        String *
        LanguageTools.ProgramTypes.ItemKind),
       String> =
-      let name = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(itemLoc)
+      let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(itemLoc)
       match hashOpt with
       | Some(hash) -> Ok((hash, itemLoc, name, kind))
       | None ->
@@ -316,7 +316,7 @@ let edgeJson(
   edge:
     (LanguageTools.ProgramTypes.Hash *
      LanguageTools.ProgramTypes.ItemKind *
-     LanguageTools.ProgramTypes.PackageLocation))
+     LanguageTools.ProgramTypes.ItemLocation))
   : ScmJson.DependencyJson =
   let (targetHash, refKind, loc) = edge
   ScmJson.DependencyJson
@@ -338,7 +338,7 @@ type Direction =
 let answerOf(
   branchId: Uuid,
   sourceHash: LanguageTools.ProgramTypes.Hash,
-  loc: LanguageTools.ProgramTypes.PackageLocation,
+  loc: LanguageTools.ProgramTypes.ItemLocation,
   kind: LanguageTools.ProgramTypes.ItemKind,
   entityName: String,
   direction: Direction,
@@ -405,7 +405,7 @@ let execute(state: AppState, args: List<String>): AppState =
     pretty: Unit -> Bool,
     resolved:
       (LanguageTools.ProgramTypes.Hash *
-       LanguageTools.ProgramTypes.PackageLocation *
+       LanguageTools.ProgramTypes.ItemLocation *
        String *
        LanguageTools.ProgramTypes.ItemKind),
     direction: Direction)

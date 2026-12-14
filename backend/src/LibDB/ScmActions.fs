@@ -338,7 +338,7 @@ let private moveOpsOn
 // bindings: what a run of ops says about names
 // ---------------------------------------------------------------------------------------------
 
-let private modulesOf (loc : PT.PackageLocation) : string =
+let private modulesOf (loc : PT.ItemLocation) : string =
   String.concat "." loc.modules
 
 let private hashText (h : PT.Hash) : string = let (PT.Hash s) = h in s
@@ -650,13 +650,13 @@ type DiscardWhat =
   | All
   /// One name's uncommitted bindings: `SetName`s and the overrides an `undo` writes. The content
   /// stays, since dropping content needs a reachability check.
-  | Name of PT.PackageLocation
+  | Name of PT.ItemLocation
   /// Superseded namings: per name, keep the binding that wrote the row the name has now.
   | Collapse
   /// Exactly these ops.
   | Ops of List<string>
 
-let private sameLocation (a : PT.PackageLocation) (b : PT.PackageLocation) : bool =
+let private sameLocation (a : PT.ItemLocation) (b : PT.ItemLocation) : bool =
   a.owner = b.owner && modulesOf a = modulesOf b && a.name = b.name
 
 /// Does discarding <param loc> from <param branch>'s draft drop this op: a binding of the name, a
@@ -664,7 +664,7 @@ let private sameLocation (a : PT.PackageLocation) (b : PT.PackageLocation) : boo
 /// half-applied. On a branch an `Unbind` of the name goes too.
 let private touchesLocation
   (branch : PT.BranchId)
-  (loc : PT.PackageLocation)
+  (loc : PT.ItemLocation)
   (op : PT.PackageOp)
   : bool =
   match op with
@@ -699,7 +699,7 @@ let private kept
     // The naming to KEEP for each name is the one that WROTE the row the name has now. A rebind to
     // the hash a name already holds folds to nothing, so the keeper moves on only when the hash
     // changes: A -> A keeps the first, A -> B -> A the third.
-    let key (loc : PT.PackageLocation) =
+    let key (loc : PT.ItemLocation) =
       loc.owner + "|" + modulesOf loc + "|" + loc.name
     let keeper =
       draft
@@ -938,7 +938,7 @@ type Reconciled =
 /// outdated is a language question, answered in Dark (`SCM.Constraints`) and handed in.
 type Repoint =
   { usage : string
-    dependency : PT.PackageLocation
+    dependency : PT.ItemLocation
     kind : PT.ItemKind
     fromHash : PT.Hash
     toHash : PT.Hash }
@@ -1115,7 +1115,7 @@ let private ownOpsOn
     | _ -> None)
 
 /// The location a conflict is about.
-let locationOfConflict (c : Detect.Conflict) : PT.PackageLocation =
+let locationOfConflict (c : Detect.Conflict) : PT.ItemLocation =
   { owner = c.owner
     modules = if c.modules = "" then [] else c.modules.Split('.') |> List.ofArray
     name = c.name }
@@ -1128,7 +1128,7 @@ let private movesKey
   (name : string)
   (op : PT.PackageOp)
   : bool =
-  let isKey (loc : PT.PackageLocation) =
+  let isKey (loc : PT.ItemLocation) =
     loc.owner = owner && modulesOf loc = modules && loc.name = name
   match op with
   | PT.PackageOp.SetReferenceNames(loc, _, _, _) -> isKey loc

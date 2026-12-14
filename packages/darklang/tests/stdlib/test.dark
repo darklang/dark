@@ -158,7 +158,7 @@ test groupedTableFixture =
 let fixtureBody(name: String): Option<LanguageTools.ProgramTypes.Expr> =
   LanguageTools.PackageManager.Test.find(
     SCM.Branch.mainBranchId,
-    LanguageTools.ProgramTypes.PackageLocation
+    LanguageTools.ProgramTypes.ItemLocation
       { owner = "Darklang"
         modules = [ "Stdlib", "Test", "Tests" ]
         name = name })

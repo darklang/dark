@@ -5,7 +5,7 @@ module Darklang.Cli.Packages.Location
 let parseRelativeTo(
   currentLocation: PackageLocation,
   location: String)
-  : Result<LanguageTools.ProgramTypes.PackageLocation, String> =
+  : Result<LanguageTools.ProgramTypes.ItemLocation, String> =
   // Get the current module path
   let currentPath = Traversal.getCurrentModulePath(currentLocation)
 
@@ -47,7 +47,7 @@ let parseRelativeTo(
         + "to what this would create.")
     | None ->
       Ok(
-        LanguageTools.ProgramTypes.PackageLocation
+        LanguageTools.ProgramTypes.ItemLocation
           { owner = owner, modules = modules, name = name })
 
 
@@ -58,7 +58,7 @@ let parseFrom(
   branchId: Uuid,
   currentLocation: PackageLocation,
   location: String)
-  : Result<LanguageTools.ProgramTypes.PackageLocation, String> =
+  : Result<LanguageTools.ProgramTypes.ItemLocation, String> =
   let here = Traversal.getCurrentModulePath(currentLocation)
   let first =
     Stdlib.String.split(location, ".")

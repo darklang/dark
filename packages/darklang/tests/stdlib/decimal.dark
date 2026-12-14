@@ -21,7 +21,7 @@ test arithmetic =
 test negate =
   let x = 1.50dec
   let loc =
-    LanguageTools.ProgramTypes.PackageLocation
+    LanguageTools.ProgramTypes.ItemLocation
       { owner = "Darklang"
         modules = [ "Stdlib", "Decimal", "Negate" ]
         name = "negate" }

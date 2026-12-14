@@ -36,7 +36,7 @@ let stringGt(a: String, b: String): Bool =
 
 
 /// `owner.modules.name` for a location, which is what a person types at `--include=`.
-let fqnOf(location: LanguageTools.ProgramTypes.PackageLocation): String =
+let fqnOf(location: LanguageTools.ProgramTypes.ItemLocation): String =
   let parts =
     Stdlib.List.prepend(Stdlib.List.append(location.modules, location.name), location.owner)
 
@@ -180,7 +180,7 @@ let closeOverNamings(
   selected: List<Selected>)
   : List<Selected> =
   let required(
-    location: LanguageTools.ProgramTypes.PackageLocation,
+    location: LanguageTools.ProgramTypes.ItemLocation,
     target: LanguageTools.ProgramTypes.Reference,
     before: Option<String>)
     : List<Selected> =

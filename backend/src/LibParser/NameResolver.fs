@@ -80,7 +80,7 @@ let resolveGenericName<'FQName, 'Builtin when 'Builtin : comparison>
   (currentModule : List<string>)
   (given : NEList<string>)
   (parseName : string -> Result<string * int, string>)
-  (findInPM : PT.PackageLocation -> Option<Hash>)
+  (findInPM : PT.ItemLocation -> Option<Hash>)
   (makePackageFQName : Hash -> 'FQName)
   (makeBuiltinFQName : string * int -> 'FQName)
   (builtinToRT : string * int -> 'Builtin)
@@ -110,10 +110,10 @@ let resolveGenericName<'FQName, 'Builtin when 'Builtin : comparison>
       { modules = modules; name = name; version = version }
 
     // Try a candidate. Returns the resolved FQName paired with the
-    // matched PackageLocation (None for builtins).
+    // matched ItemLocation (None for builtins).
     let tryResolve
       (nameToTry : GenericName)
-      : Result<'FQName * Option<PT.PackageLocation>, unit> =
+      : Result<'FQName * Option<PT.ItemLocation>, unit> =
       match nameToTry.modules with
       | [] -> Error()
       | owner :: modules ->
@@ -127,7 +127,7 @@ let resolveGenericName<'FQName, 'Builtin when 'Builtin : comparison>
           else
             Error()
         | _ ->
-          let location : PT.PackageLocation =
+          let location : PT.ItemLocation =
             { owner = owner; modules = modules; name = nameToTry.name }
           match findInPM location with
           | Some id -> Ok(makePackageFQName id, Some location)

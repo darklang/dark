@@ -8,19 +8,19 @@ module Darklang.Cli.Packages.Grep
 let itemsUnder(
   branchId: Uuid,
   scope: List<String>)
-  : List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Reference)> =
+  : List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)> =
   SCM.PackageOps.liveReferenceSources(branchId)
   |> Stdlib.List.filter(fun((loc, _)) ->
     let path = Stdlib.List.prepend(loc.modules, loc.owner)
     Stdlib.List.take(path, Stdlib.List.length(scope)) == scope)
   |> Stdlib.List.sortBy(fun((loc, _)) ->
-    PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc))
+    PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))
 
 
 /// The source of the item <param reference> names at <param loc>, as `dark view --raw` prints it.
 let sourceOf(
   branchId: Uuid,
-  loc: LanguageTools.ProgramTypes.PackageLocation,
+  loc: LanguageTools.ProgramTypes.ItemLocation,
   reference: LanguageTools.ProgramTypes.Reference)
   : Result<String, String> =
   let at =
@@ -112,14 +112,14 @@ let patternHint(text: String): Unit =
 let searchItems(
   state: AppState,
   text: String,
-  items: List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Reference)>)
+  items: List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)>)
   : Bool =
   let branchId = state.currentBranchId
   let results =
     items
     |> Stdlib.List.map(fun((loc, reference)) ->
       (
-        PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc),
+        PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc),
         sourceOf(branchId, loc, reference)))
 
   let lines =

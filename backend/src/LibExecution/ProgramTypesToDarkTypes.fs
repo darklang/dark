@@ -45,12 +45,12 @@ module Hash =
     | _ -> Exception.raiseInternal "Invalid Hash" []
 
 
-module PackageLocation =
+module ItemLocation =
   let typeName =
-    Dval.memoTypeName PackageRefs.Type.LanguageTools.ProgramTypes.packageLocation
+    Dval.memoTypeName PackageRefs.Type.LanguageTools.ProgramTypes.itemLocation
   let knownType () = KTCustomType(typeName (), [])
 
-  let toDT (loc : PT.PackageLocation) : Dval =
+  let toDT (loc : PT.ItemLocation) : Dval =
     let fields =
       RecordFields.ofList
         [ "owner", DString loc.owner
@@ -58,12 +58,60 @@ module PackageLocation =
           "name", DString loc.name ]
     DRecord(typeName (), typeName (), [], fields)
 
-  let fromDT (d : Dval) : PT.PackageLocation =
+  let fromDT (d : Dval) : PT.ItemLocation =
     match d with
     | DRecord(_, _, _, fields) ->
       { owner = C2DT.ownerField fields
         modules = C2DT.modulesField fields
         name = C2DT.nameField fields }
+    | _ -> Exception.raiseInternal "Invalid ItemLocation" []
+
+
+module ModulePath =
+  let typeName = Dval.memoTypeName PackageRefs.Type.LanguageTools.ProgramTypes.modulePath
+  let knownType () = KTCustomType(typeName (), [])
+
+  let toDT (m : PT.ModulePath) : Dval =
+    let fields =
+      RecordFields.ofList
+        [ "owner", DString m.owner
+          "modules", DList(VT.string, Items(List.map DString m.modules)) ]
+    DRecord(typeName (), typeName (), [], fields)
+
+  let fromDT (d : Dval) : PT.ModulePath =
+    match d with
+    | DRecord(_, _, _, fields) ->
+      { owner = C2DT.ownerField fields; modules = C2DT.modulesField fields }
+    | _ -> Exception.raiseInternal "Invalid ModulePath" []
+
+
+module PackageLocation =
+  let typeName =
+    Dval.memoTypeName PackageRefs.Type.LanguageTools.ProgramTypes.packageLocation
+  let knownType () = KTCustomType(typeName (), [])
+
+  let toDT (l : PT.PackageLocation) : Dval =
+    let (caseName, fields) =
+      match l with
+      | PT.PackageLocation.Module m -> "Module", [ ModulePath.toDT m ]
+      | PT.PackageLocation.Fn i -> "Fn", [ ItemLocation.toDT i ]
+      | PT.PackageLocation.Type i -> "Type", [ ItemLocation.toDT i ]
+      | PT.PackageLocation.Value i -> "Value", [ ItemLocation.toDT i ]
+      | PT.PackageLocation.Trait i -> "Trait", [ ItemLocation.toDT i ]
+      | PT.PackageLocation.TraitImpl i -> "TraitImpl", [ ItemLocation.toDT i ]
+      | PT.PackageLocation.Test i -> "Test", [ ItemLocation.toDT i ]
+    DEnum(typeName (), typeName (), [], caseName, fields)
+
+  let fromDT (d : Dval) : PT.PackageLocation =
+    match d with
+    | DEnum(_, _, [], "Module", [ m ]) -> PT.PackageLocation.Module(ModulePath.fromDT m)
+    | DEnum(_, _, [], "Fn", [ i ]) -> PT.PackageLocation.Fn(ItemLocation.fromDT i)
+    | DEnum(_, _, [], "Type", [ i ]) -> PT.PackageLocation.Type(ItemLocation.fromDT i)
+    | DEnum(_, _, [], "Value", [ i ]) -> PT.PackageLocation.Value(ItemLocation.fromDT i)
+    | DEnum(_, _, [], "Trait", [ i ]) -> PT.PackageLocation.Trait(ItemLocation.fromDT i)
+    | DEnum(_, _, [], "TraitImpl", [ i ]) ->
+      PT.PackageLocation.TraitImpl(ItemLocation.fromDT i)
+    | DEnum(_, _, [], "Test", [ i ]) -> PT.PackageLocation.Test(ItemLocation.fromDT i)
     | _ -> Exception.raiseInternal "Invalid PackageLocation" []
 
 
@@ -80,7 +128,7 @@ module ResolvedName =
     : Dval =
     let name = f r.name
     let location =
-      C2DT.Option.toDT PackageLocation.toDT (PackageLocation.knownType ()) r.location
+      C2DT.Option.toDT ItemLocation.toDT (ItemLocation.knownType ()) r.location
     DRecord(
       typeName (),
       typeName (),
@@ -93,7 +141,7 @@ module ResolvedName =
     | DRecord(_, _, _, fields) ->
       let name = fields |> D.field "name" |> f
       let location =
-        fields |> D.field "location" |> C2DT.Option.fromDT PackageLocation.fromDT
+        fields |> D.field "location" |> C2DT.Option.fromDT ItemLocation.fromDT
       { name = name; location = location }
     | _ -> Exception.raiseInternal "Invalid ResolvedName" []
 
@@ -2038,7 +2086,7 @@ module PropagateRepoint =
   let toDT (r : PT.PropagateRepoint) : Dval =
     let fields =
       RecordFields.ofList
-        [ "location", PackageLocation.toDT r.location
+        [ "location", ItemLocation.toDT r.location
           "fromRef", Reference.toDT r.fromRef
           "toRef", Reference.toDT r.toRef ]
     DRecord(typeName (), typeName (), [], fields)
@@ -2046,7 +2094,7 @@ module PropagateRepoint =
   let fromDT (d : Dval) : PT.PropagateRepoint =
     match d with
     | DRecord(_, _, _, fields) ->
-      { location = fields |> D.field "location" |> PackageLocation.fromDT
+      { location = fields |> D.field "location" |> ItemLocation.fromDT
         fromRef = fields |> D.field "fromRef" |> Reference.fromDT
         toRef = fields |> D.field "toRef" |> Reference.fromDT }
     | _ -> Exception.raiseInternal "Invalid PropagateRepoint" []
@@ -2066,14 +2114,14 @@ module LocatedItem =
     let fields =
       RecordFields.ofList
         [ "entity", entityToDT i.entity
-          "location", PackageLocation.toDT i.location ]
+          "location", ItemLocation.toDT i.location ]
     DRecord(typeName (), typeName (), [ VT.known entityKT ], fields)
 
   let fromDT (entityFromDT : Dval -> 'T) (d : Dval) : PT.LocatedItem<'T> =
     match d with
     | DRecord(_, _, _, fields) ->
       { entity = fields |> D.field "entity" |> entityFromDT
-        location = fields |> D.field "location" |> PackageLocation.fromDT }
+        location = fields |> D.field "location" |> ItemLocation.fromDT }
     | _ -> Exception.raiseInternal "Invalid LocatedItem" []
 
 
@@ -2232,14 +2280,14 @@ module ReferenceNamesSnapshot =
       PackageRefs.Type.LanguageTools.ProgramTypes.referenceNamesSnapshot
   let knownType () = KTCustomType(typeName (), [])
 
-  let namesToDT (names : List<PT.Reference * Option<PT.PackageLocation>>) : Dval =
+  let namesToDT (names : List<PT.Reference * Option<PT.ItemLocation>>) : Dval =
     names
     |> List.map (fun (reference, location) ->
       DTuple(
         Reference.toDT reference,
         Dval.option
-          (PackageLocation.knownType ())
-          (Option.map PackageLocation.toDT location),
+          (ItemLocation.knownType ())
+          (Option.map ItemLocation.toDT location),
         []
       ))
     |> Dval.list (
@@ -2248,7 +2296,7 @@ module ReferenceNamesSnapshot =
         VT.known (
           KTCustomType(
             Dval.optionType (),
-            [ VT.known (PackageLocation.knownType ()) ]
+            [ VT.known (ItemLocation.knownType ()) ]
           )
         ),
         []
@@ -2261,7 +2309,7 @@ module ReferenceNamesSnapshot =
       names
       |> List.map (function
         | DTuple(reference, DEnum(_, _, _, "Some", [ location ]), []) ->
-          Reference.fromDT reference, Some(PackageLocation.fromDT location)
+          Reference.fromDT reference, Some(ItemLocation.fromDT location)
         | DTuple(reference, DEnum(_, _, _, "None", []), []) ->
           Reference.fromDT reference, None
         | value ->
@@ -2275,7 +2323,7 @@ module ReferenceNamesSnapshot =
       name,
       [],
       RecordFields.ofList
-        [ "location", PackageLocation.toDT snapshot.location
+        [ "location", ItemLocation.toDT snapshot.location
           "target", Reference.toDT snapshot.target
           "names", namesToDT snapshot.names
           "restating", Dval.option KTString (Option.map DString snapshot.restating) ]
@@ -2285,7 +2333,7 @@ module ReferenceNamesSnapshot =
     match value with
     | DRecord(_, _, _, fields) ->
       { location =
-          PackageLocation.fromDT (
+          ItemLocation.fromDT (
             (RecordFields.tryFind "location" fields |> Option.get)
           )
         target =
@@ -2372,23 +2420,23 @@ module PackageOp =
       | PT.PackageOp.AddTest test -> "AddTest", [ PackageTest.toDT test ]
       | PT.PackageOp.SetName(loc, target, previous) ->
         "SetName",
-        [ PackageLocation.toDT loc; Reference.toDT target; previousToDT previous ]
+        [ ItemLocation.toDT loc; Reference.toDT target; previousToDT previous ]
       | PT.PackageOp.Unbind(loc, previous) ->
-        "Unbind", [ PackageLocation.toDT loc; previousToDT previous ]
+        "Unbind", [ ItemLocation.toDT loc; previousToDT previous ]
       | PT.PackageOp.Deprecate(location, target, kind, message, restating) ->
         "Deprecate",
-        [ PackageLocation.toDT location
+        [ ItemLocation.toDT location
           Reference.toDT target
           DeprecationKind.toDT kind
           DString message
           stampToDT restating ]
       | PT.PackageOp.Undeprecate(location, target, restating) ->
         "Undeprecate",
-        [ PackageLocation.toDT location; Reference.toDT target; stampToDT restating ]
+        [ ItemLocation.toDT location; Reference.toDT target; stampToDT restating ]
       | PT.PackageOp.Rename(oldLocation, newLocation, target, references, stamp) ->
         "Rename",
-        [ PackageLocation.toDT oldLocation
-          PackageLocation.toDT newLocation
+        [ ItemLocation.toDT oldLocation
+          ItemLocation.toDT newLocation
           Reference.toDT target
           references
           |> List.map ReferenceNamesSnapshot.toDT
@@ -2396,13 +2444,13 @@ module PackageOp =
           DString stamp ]
       | PT.PackageOp.SetReferenceNames(location, target, names, restating) ->
         "SetReferenceNames",
-        [ PackageLocation.toDT location
+        [ ItemLocation.toDT location
           Reference.toDT target
           ReferenceNamesSnapshot.namesToDT names
           stampToDT restating ]
       | PT.PackageOp.UpdateDoc(location, part, text, previous, restating) ->
         "UpdateDoc",
-        [ PackageLocation.toDT location
+        [ ItemLocation.toDT location
           DocPart.toDT part
           DString text
           previousToDT previous
@@ -2410,7 +2458,7 @@ module PackageOp =
       | PT.PackageOp.Decision(id, location, reason, kind) ->
         "Decision",
         [ DString id
-          PackageLocation.toDT location
+          ItemLocation.toDT location
           DString reason
           DecisionKind.toDT kind ]
     DEnum(typeName (), typeName (), [], caseName, fields)
@@ -2432,13 +2480,13 @@ module PackageOp =
       let previous = previousFromDT previous
       Some(
         PT.PackageOp.SetName(
-          PackageLocation.fromDT loc,
+          ItemLocation.fromDT loc,
           Reference.fromDT target,
           previous
         )
       )
     | DEnum(_, _, [], "Unbind", [ loc; previous ]) ->
-      Some(PT.PackageOp.Unbind(PackageLocation.fromDT loc, previousFromDT previous))
+      Some(PT.PackageOp.Unbind(ItemLocation.fromDT loc, previousFromDT previous))
     | DEnum(_,
             _,
             [],
@@ -2446,7 +2494,7 @@ module PackageOp =
             [ location; target; kind; DString message; restating ]) ->
       Some(
         PT.PackageOp.Deprecate(
-          PackageLocation.fromDT location,
+          ItemLocation.fromDT location,
           Reference.fromDT target,
           DeprecationKind.fromDT kind,
           message,
@@ -2456,7 +2504,7 @@ module PackageOp =
     | DEnum(_, _, [], "Undeprecate", [ location; target; restating ]) ->
       Some(
         PT.PackageOp.Undeprecate(
-          PackageLocation.fromDT location,
+          ItemLocation.fromDT location,
           Reference.fromDT target,
           stampFromDT restating
         )
@@ -2472,8 +2520,8 @@ module PackageOp =
               DString stamp ]) ->
       Some(
         PT.PackageOp.Rename(
-          PackageLocation.fromDT oldLocation,
-          PackageLocation.fromDT newLocation,
+          ItemLocation.fromDT oldLocation,
+          ItemLocation.fromDT newLocation,
           Reference.fromDT target,
           references |> List.map ReferenceNamesSnapshot.fromDT,
           stamp
@@ -2486,7 +2534,7 @@ module PackageOp =
             [ location; target; (DList(_, _) as names); restating ]) ->
       Some(
         PT.PackageOp.SetReferenceNames(
-          PackageLocation.fromDT location,
+          ItemLocation.fromDT location,
           Reference.fromDT target,
           ReferenceNamesSnapshot.namesFromDT names,
           stampFromDT restating
@@ -2500,7 +2548,7 @@ module PackageOp =
       let restating = stampFromDT restating
       Some(
         PT.PackageOp.UpdateDoc(
-          PackageLocation.fromDT location,
+          ItemLocation.fromDT location,
           DocPart.fromDT part,
           text,
           previousFromDT previous,
@@ -2511,7 +2559,7 @@ module PackageOp =
       Some(
         PT.PackageOp.Decision(
           id,
-          PackageLocation.fromDT location,
+          ItemLocation.fromDT location,
           reason,
           DecisionKind.fromDT kind
         )

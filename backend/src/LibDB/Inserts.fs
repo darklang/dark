@@ -67,7 +67,7 @@ let private heldOn (ctx : Ctx) (ids : List<System.Guid>) : Set<System.Guid> =
 let private boundIn
   (ctx : Ctx)
   (branch : PT.BranchId)
-  (loc : PT.PackageLocation)
+  (loc : PT.ItemLocation)
   : string =
   let found =
     textOption
@@ -84,7 +84,7 @@ let private boundIn
 let private docIn
   (ctx : Ctx)
   (branch : PT.BranchId)
-  (loc : PT.PackageLocation)
+  (loc : PT.ItemLocation)
   (part : PT.DocPart)
   : Option<string> =
   textOption
@@ -103,7 +103,7 @@ let private docIn
 let private deprecationIn
   (ctx : Ctx)
   (branch : PT.BranchId)
-  (loc : PT.PackageLocation)
+  (loc : PT.ItemLocation)
   (target : PT.Reference)
   : Option<PT.DeprecationKind * string> =
   let (Hash h) = target.hash
@@ -165,7 +165,7 @@ let private restateOrDrop
 
 /// The locations a set of ops rebinds or removes. An override counts: a name bound solely by
 /// resolving a conflict still needs its base, or it could never conflict again.
-let private rebound (ops : List<PT.PackageOp>) : List<PT.PackageLocation> =
+let private rebound (ops : List<PT.PackageOp>) : List<PT.ItemLocation> =
   ops
   |> List.collect PT.packageOpBindingEffects
   |> List.choose (fun op ->
@@ -267,7 +267,7 @@ let inTransaction (f : Ctx -> 'a) : 'a =
 /// this copies the rest from the previous version. <param edited> is the edit that started the
 /// repoint, as (location, kind, previous hash, hash), one per previous hash.
 let carryDependencyNames
-  (edited : List<PT.PackageLocation * PT.ItemKind * Hash * Hash>)
+  (edited : List<PT.ItemLocation * PT.ItemKind * Hash * Hash>)
   (repoints : List<PT.PropagateRepoint>)
   : unit =
   let moved =
@@ -278,7 +278,7 @@ let carryDependencyNames
   let byLocation =
     moved
     |> List.fold
-      (fun m (loc : PT.PackageLocation, kind : PT.ItemKind, _, Hash toHash) ->
+      (fun m (loc : PT.ItemLocation, kind : PT.ItemKind, _, Hash toHash) ->
         Map.add
           (kind.toString (), loc.owner, String.concat "." loc.modules, loc.name)
           toHash

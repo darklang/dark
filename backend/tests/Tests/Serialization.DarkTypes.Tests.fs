@@ -112,11 +112,11 @@ module RoundtripTests =
           None
 
         testRoundtripList
-          "PT.PackageLocation"
-          (pkg (PackageRefs.Type.LanguageTools.ProgramTypes.packageLocation ()))
+          "PT.ItemLocation"
+          (pkg (PackageRefs.Type.LanguageTools.ProgramTypes.itemLocation ()))
           V.ProgramTypes.packageLocations
-          PT2DT.PackageLocation.toDT
-          PT2DT.PackageLocation.fromDT
+          PT2DT.ItemLocation.toDT
+          PT2DT.ItemLocation.fromDT
           None
 
         testRoundtripList

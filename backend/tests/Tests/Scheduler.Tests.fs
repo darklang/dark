@@ -405,7 +405,7 @@ let private editDoesNotReachAParkedProcess =
   testTask
     "a parked process finishes on the old hash; a fresh one on the same entry gets the new" {
     Gates.reset ()
-    let location : PT.PackageLocation =
+    let location : PT.ItemLocation =
       { owner = "Tests"; modules = [ "Scheduler" ]; name = "entry" }
     let fnOf (hash : string) (body : PT.Expr) : PT.PackageFn.PackageFn =
       { hash = PT.Hash hash
@@ -2654,7 +2654,7 @@ let private darkPolicyOrders =
       }
     let! (plain : List<string>) = runBoth Scheduler.RoundRobin
     Expect.equal plain [ "older"; "younger" ] "round robin: the older finishes first"
-    let location : PT.PackageLocation =
+    let location : PT.ItemLocation =
       { owner = "Darklang"
         modules = [ "LanguageTools"; "Exec"; "Policy" ]
         name = "youngestFirst" }

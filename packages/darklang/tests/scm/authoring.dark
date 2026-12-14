@@ -14,12 +14,12 @@ let at(
   owner: String,
   m: String,
   name: String)
-  : LanguageTools.ProgramTypes.PackageLocation =
-  LanguageTools.ProgramTypes.PackageLocation
+  : LanguageTools.ProgramTypes.ItemLocation =
+  LanguageTools.ProgramTypes.ItemLocation
     { owner = owner, modules = [ m ], name = name }
 
 
-let loc(m: String, name: String): LanguageTools.ProgramTypes.PackageLocation =
+let loc(m: String, name: String): LanguageTools.ProgramTypes.ItemLocation =
   at("Tests", m, name)
 
 
@@ -74,7 +74,7 @@ let branchOff(name: String, parent: Uuid): Uuid =
 
 let hashIn(
   kind: LanguageTools.ProgramTypes.ItemKind,
-  l: LanguageTools.ProgramTypes.PackageLocation)
+  l: LanguageTools.ProgramTypes.ItemLocation)
   : Stdlib.Option.Option<LanguageTools.ProgramTypes.Hash> =
   SCM.Propagation.hashOn(main(), l, kind)
 
@@ -90,7 +90,7 @@ let fnHash(
 /// repointed, sorted.
 let cascadeKind(
   kind: LanguageTools.ProgramTypes.ItemKind,
-  l: LanguageTools.ProgramTypes.PackageLocation,
+  l: LanguageTools.ProgramTypes.ItemLocation,
   from: Stdlib.Option.Option<LanguageTools.ProgramTypes.Hash>,
   to: Stdlib.Option.Option<LanguageTools.ProgramTypes.Hash>)
   : Stdlib.Result.Result<List<String>, String> =

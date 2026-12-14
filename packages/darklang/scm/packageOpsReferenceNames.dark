@@ -5,14 +5,14 @@ module Darklang.SCM.PackageOps
 let referenceSnapshots(
   branch: Uuid,
   sources:
-    List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Reference)>)
+    List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)>)
   : List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot> =
   referenceSnapshotsAt(branch, sources, None)
 
 
 type ReferenceNamesBySource =
   Dict<
-    (LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Reference),
+    (LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference),
     LanguageTools.ProgramTypes.ReferenceNamesSnapshot>
 
 
@@ -61,7 +61,7 @@ let withSavedReferenceNames(
       names:
         List<
           (LanguageTools.ProgramTypes.Reference *
-           Option<LanguageTools.ProgramTypes.PackageLocation>)>)
+           Option<LanguageTools.ProgramTypes.ItemLocation>)>)
       : List<LanguageTools.ProgramTypes.Reference> =
       names |> Stdlib.List.map(fun((target, _)) -> target)
 
@@ -76,7 +76,7 @@ let withSavedReferenceNames(
 let referenceSnapshotsAt(
   branch: Uuid,
   sources:
-    List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Reference)>,
+    List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)>,
   before: Option<String>)
   : List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot> =
   referenceSnapshotsIn(branch, sources, before, DraftView.WithDraft)
@@ -86,7 +86,7 @@ let referenceSnapshotsAt(
 let referenceSnapshotsIn(
   branch: Uuid,
   sources:
-    List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Reference)>,
+    List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)>,
   before: Option<String>,
   view: DraftView)
   : List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot> =
@@ -107,8 +107,8 @@ let referenceSnapshotsIn(
 /// Prepare one operation that moves the item and updates its callers' reference names.
 let prepareRename(
   branch: Uuid,
-  oldLocation: LanguageTools.ProgramTypes.PackageLocation,
-  newLocation: LanguageTools.ProgramTypes.PackageLocation,
+  oldLocation: LanguageTools.ProgramTypes.ItemLocation,
+  newLocation: LanguageTools.ProgramTypes.ItemLocation,
   target: LanguageTools.ProgramTypes.Reference)
   : List<LanguageTools.ProgramTypes.PackageOp> =
   let kind = LanguageTools.ProgramTypes.Reference.kind(target)

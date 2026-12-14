@@ -21,12 +21,12 @@ val branchId = SCM.Branch.mainBranchId
 
 
 /// `Owner.Module.Name` -> a location. Needs at least an owner and a name.
-let parseLocation(name: String): Option<LanguageTools.ProgramTypes.PackageLocation> =
+let parseLocation(name: String): Option<LanguageTools.ProgramTypes.ItemLocation> =
   let parts = Stdlib.String.split(name, ".")
   match Stdlib.List.head(parts), Stdlib.List.last(parts) with
   | Some(owner), Some(leaf) when Stdlib.List.length(parts) >= 2 ->
     Some(
-      LanguageTools.ProgramTypes.PackageLocation
+      LanguageTools.ProgramTypes.ItemLocation
         { owner = owner
           modules =
             parts

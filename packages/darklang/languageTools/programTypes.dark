@@ -1,10 +1,99 @@
 module Darklang.LanguageTools.ProgramTypes
 
-/// Used to name where type/function/etc lives, eg a User module, or a Package module.
-type PackageLocation =
+/// A name as written: dotted segments, before anything says what it names. One path can name a
+/// module and an item at once.
+type NamePath = List<String>
+
+
+/// A module, by its owner and the modules below it. An owner is the module path with no modules.
+type ModulePath =
+  { owner: String
+    modules: List<String> }
+
+
+/// Where an item is named: owner, modules, and the name itself.
+type ItemLocation =
   { owner: String
     modules: List<String>
     name: String }
+
+
+/// A thing in the package tree, and what kind of thing it is.
+type PackageLocation =
+  | Module(path: ModulePath)
+  | Fn(location: ItemLocation)
+  | Type(location: ItemLocation)
+  | Value(location: ItemLocation)
+  | Trait(location: ItemLocation)
+  | TraitImpl(location: ItemLocation)
+  | Test(location: ItemLocation)
+
+
+module ModulePath =
+  let toNamePath(m: ModulePath): NamePath = Stdlib.List.prepend(m.modules, m.owner)
+
+
+  let ofNamePath(path: NamePath): Option<ModulePath> =
+    match path with
+    | [owner, ...modules] -> Some(ModulePath { owner = owner, modules = modules })
+    | [] -> None
+
+
+  /// The module an item is in.
+  let ofItem(l: ItemLocation): ModulePath = ModulePath { owner = l.owner, modules = l.modules }
+
+
+module ItemLocation =
+  /// The path as one list, owner first.
+  let toNamePath(l: ItemLocation): NamePath =
+    Stdlib.List.append(Stdlib.List.prepend(l.modules, l.owner), l.name)
+
+
+  /// The item a path would name: its last segment, in the module before it. None for a bare owner.
+  let ofNamePath(path: NamePath): Option<ItemLocation> =
+    match Stdlib.List.reverse(path) with
+    | [name, ...rest] ->
+      match Stdlib.List.reverse(rest) with
+      | [owner, ...modules] -> Some(ItemLocation { owner = owner, modules = modules, name = name })
+      | [] -> None
+    | [] -> None
+
+
+module PackageLocation =
+  let ofItem(kind: ItemKind, l: ItemLocation): PackageLocation =
+    match kind with
+    | Fn -> PackageLocation.Fn(l)
+    | Type -> PackageLocation.Type(l)
+    | Value -> PackageLocation.Value(l)
+    | Trait -> PackageLocation.Trait(l)
+    | TraitImpl -> PackageLocation.TraitImpl(l)
+    | Test -> PackageLocation.Test(l)
+
+
+  /// The item's kind and location; None for a module.
+  let item(l: PackageLocation): Option<(ItemKind * ItemLocation)> =
+    match l with
+    | Module(_) -> None
+    | Fn(i) -> Some((ItemKind.Fn, i))
+    | Type(i) -> Some((ItemKind.Type, i))
+    | Value(i) -> Some((ItemKind.Value, i))
+    | Trait(i) -> Some((ItemKind.Trait, i))
+    | TraitImpl(i) -> Some((ItemKind.TraitImpl, i))
+    | Test(i) -> Some((ItemKind.Test, i))
+
+
+  /// The full path, owner first.
+  let toNamePath(l: PackageLocation): NamePath =
+    match l with
+    | Module(m) -> ModulePath.toNamePath(m)
+    | Fn(i) | Type(i) | Value(i) | Trait(i) | TraitImpl(i) | Test(i) -> ItemLocation.toNamePath(i)
+
+
+  /// The module a location is in: itself for a module, the module holding it for an item.
+  let modulePath(l: PackageLocation): ModulePath =
+    match l with
+    | Module(m) -> m
+    | Fn(i) | Type(i) | Value(i) | Trait(i) | TraitImpl(i) | Test(i) -> ModulePath.ofItem(i)
 
 
 /// A successfully resolved name and (where applicable) the package
@@ -18,7 +107,7 @@ type PackageLocation =
 /// SCC hash substitution, and deferred refresh after a package moves.
 type ResolvedName<'a> =
   { name: 'a
-    location: Option<PackageLocation> }
+    location: Option<ItemLocation> }
 
 
 module FQTypeName =
@@ -500,11 +589,11 @@ type Deprecation<'name> =
 
 /// The item a dotted name points at, or None when it names no item: a bare owner such as
 /// `Darklang` is a module path.
-let parsePackageLocation(nameToParse: String): Option<PackageLocation> =
+let parsePackageLocation(nameToParse: String): Option<ItemLocation> =
   match Stdlib.List.reverse(Stdlib.String.split(nameToParse, ".")) with
   | [name, ...rest] ->
     match Stdlib.List.reverse(rest) with
-    | [owner, ...modules] -> Some(PackageLocation { owner = owner, modules = modules, name = name })
+    | [owner, ...modules] -> Some(ItemLocation { owner = owner, modules = modules, name = name })
     | [] -> None
   | [] -> None
 
@@ -544,7 +633,7 @@ let hashOfText(text: String): Hash =
 /// A package entity paired with its location
 type LocatedItem<'entity> =
   { entity: 'entity
-    location: PackageLocation }
+    location: ItemLocation }
 
 
 /// A trait named from a bound or an impl, plus type args for any non-self params.
@@ -802,7 +891,7 @@ type DeprecationKind =
 
 /// A single repoint: what propagation moved. Reported back to the caller; NOT an op.
 type PropagateRepoint =
-  { location: PackageLocation
+  { location: ItemLocation
     fromRef: Reference
     toRef: Reference }
 
@@ -820,7 +909,7 @@ type DecisionKind =
   /// Used by `dark undo` to bring back an earlier edit.
   /// Restore both the declaration's content and the names its references used.
   /// `revision` records which edit we returned to, so the next undo can go further back.
-  | Restore(revision: Uuid, target: Reference, names: List<(Reference * Option<PackageLocation>)>)
+  | Restore(revision: Uuid, target: Reference, names: List<(Reference * Option<ItemLocation>)>)
 
   /// A standing finding has been seen and accepted. Closes it as `acked`, and binds nothing.
   | Ack(findingId: String)
@@ -880,9 +969,9 @@ module DocPart =
 /// Keep one entry per package reference, in AST traversal order, so we can match
 /// each saved name back to its reference.
 type ReferenceNamesSnapshot =
-  { location: PackageLocation
+  { location: ItemLocation
     target: Reference
-    names: List<(Reference * Option<PackageLocation>)>
+    names: List<(Reference * Option<ItemLocation>)>
     restating: Option<String> }
 
 
@@ -905,12 +994,12 @@ type PackageOp =
   /// authored it had no store to ask, which is true of the parsers). Two SetNames for one location that
   /// BOTH name no predecessor are two independent creations, which is a conflict; one that names the
   /// other's hash is an ordinary edit, which is not.
-  | SetName(location: PackageLocation, target: Reference, previous: Option<Hash>)
+  | SetName(location: ItemLocation, target: Reference, previous: Option<Hash>)
 
   /// A name stops existing. Unlists whatever is live at the location and nothing else: the content stays
   /// reachable by hash. `previous` is the hash it unbound. Not a Deprecate: a deprecated name still
   /// resolves, an unbound one does not.
-  | Unbind(location: PackageLocation, previous: Option<Hash>)
+  | Unbind(location: ItemLocation, previous: Option<Hash>)
 
   /// Author-initiated deprecation of a NAME, and the content it held. Keyed on the location, like
   /// `UpdateDoc`, because content is shared: deprecating `Probe.v = 5` leaves every other `= 5` alone.
@@ -920,14 +1009,14 @@ type PackageOp =
   /// produces the op that said it the first time. It matters more on `Undeprecate`, which carries
   /// nothing else, so without it there is exactly one possible undeprecate per item for all time.
   | Deprecate(
-    location: PackageLocation,
+    location: ItemLocation,
     target: Reference,
     kind: DeprecationKind,
     message: String,
     restating: Option<String>)
 
   /// Clear any prior deprecation of `target` at `location`.
-  | Undeprecate(location: PackageLocation, target: Reference, restating: Option<String>)
+  | Undeprecate(location: ItemLocation, target: Reference, restating: Option<String>)
 
   /// What the thing at a NAME says about itself, or one named part of it.
   ///
@@ -940,7 +1029,7 @@ type PackageOp =
   /// what lets two people editing one doc comment produce a recorded conflict rather than one of
   /// them losing their words silently. `restating` is empty except on the restatement path.
   | UpdateDoc(
-    location: PackageLocation,
+    location: ItemLocation,
     part: DocPart,
     text: String,
     previous: Option<Hash>,
@@ -953,16 +1042,16 @@ type PackageOp =
   /// We collect references as we walk the declaration's AST and read this list
   /// back in the same order. `double() + double()` needs two entries, one per call.
   | SetReferenceNames(
-    location: PackageLocation,
+    location: ItemLocation,
     target: Reference,
-    names: List<(Reference * Option<PackageLocation>)>,
+    names: List<(Reference * Option<ItemLocation>)>,
     restating: Option<String>)
 
   /// Rename an item and update the names its callers use, all in one operation.
   /// `references` includes saved names for the callers and the item being moved.
   | Rename(
-    oldLocation: PackageLocation,
-    newLocation: PackageLocation,
+    oldLocation: ItemLocation,
+    newLocation: ItemLocation,
     target: Reference,
     references: List<ReferenceNamesSnapshot>,
     stamp: String)
@@ -971,7 +1060,7 @@ type PackageOp =
   /// finding are one class of act -- someone decided something about a location, and it has to hold on
   /// every machine -- so they are one op differing by `kind`. `id` is what makes each decision distinct,
   /// and idempotence is the caller's choice of what to put in it. `reason` is carried, never interpreted.
-  | Decision(id: String, location: PackageLocation, reason: String, kind: DecisionKind)
+  | Decision(id: String, location: ItemLocation, reason: String, kind: DecisionKind)
 
 
 module PackageOp =
@@ -1055,10 +1144,10 @@ module Search =
 /// - Approved items are visible to everyone
 module PackageManager =
   type PackageManager =
-    { findType: (BranchID * PackageLocation) -> Option<FQTypeName.Package>
-      findValue: (BranchID * PackageLocation) -> Option<FQValueName.Package>
-      findFn: (BranchID * PackageLocation) -> Option<FQFnName.Package>
-      findTrait: (BranchID * PackageLocation) -> Option<FQTraitName.Package>
+    { findType: (BranchID * ItemLocation) -> Option<FQTypeName.Package>
+      findValue: (BranchID * ItemLocation) -> Option<FQValueName.Package>
+      findFn: (BranchID * ItemLocation) -> Option<FQFnName.Package>
+      findTrait: (BranchID * ItemLocation) -> Option<FQTraitName.Package>
       getType: FQTypeName.Package -> Option<PackageType.PackageType>
       getValue: FQValueName.Package -> Option<PackageValue.PackageValue>
       getFn: FQFnName.Package -> Option<PackageFn.PackageFn>

@@ -6,8 +6,8 @@ module Darklang.Cli.Packages.Rename
 /// Prepare one atomic rename, including its current callers' reference names.
 let ops(
   branchId: Uuid,
-  oldLocation: LanguageTools.ProgramTypes.PackageLocation,
-  newLocation: LanguageTools.ProgramTypes.PackageLocation,
+  oldLocation: LanguageTools.ProgramTypes.ItemLocation,
+  newLocation: LanguageTools.ProgramTypes.ItemLocation,
   reference: LanguageTools.ProgramTypes.Reference)
   : List<LanguageTools.ProgramTypes.PackageOp> =
   SCM.PackageOps.prepareRename(branchId, oldLocation, newLocation, reference)
@@ -17,7 +17,7 @@ let ops(
 /// name holds nothing here -- a typo, or a name that only exists on another branch.
 let referenceAt(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation)
+  location: LanguageTools.ProgramTypes.ItemLocation)
   : Option<LanguageTools.ProgramTypes.Reference> =
   // One lookup per kind, in this order, rather than a search of the module.
   [ LanguageTools.ProgramTypes.ItemKind.Fn
@@ -48,8 +48,8 @@ let execute(state: AppState, args: List<String>): AppState =
       printErr($"the new name: {e}")
       { state with exitCode = 1 }
     | Ok(oldLoc), Ok(newLoc) ->
-      let dotted(l: LanguageTools.ProgramTypes.PackageLocation): String =
-        PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(l)
+      let dotted(l: LanguageTools.ProgramTypes.ItemLocation): String =
+        PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(l)
 
       if dotted(oldLoc) == dotted(newLoc) then
         printOk($"{dotted(oldLoc)} already has that name -- nothing to do.")

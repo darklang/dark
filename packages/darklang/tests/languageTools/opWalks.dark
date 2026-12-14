@@ -26,7 +26,7 @@ let declare(
   : List<LanguageTools.ProgramTypes.PackageOp> =
   [ LanguageTools.ProgramTypes.PackageOp.AddFn(fn)
     LanguageTools.ProgramTypes.PackageOp.SetName(
-      LanguageTools.ProgramTypes.PackageLocation
+      LanguageTools.ProgramTypes.ItemLocation
         { owner = "Test", modules = [ "Dup" ], name = name },
       LanguageTools.ProgramTypes.Reference.PackageFn(fn.hash),
       None) ]

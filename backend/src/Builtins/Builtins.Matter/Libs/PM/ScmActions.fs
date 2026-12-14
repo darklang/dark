@@ -191,7 +191,7 @@ let private committedToDT (c : Actions.Committed) : Dval =
 let private discardWhatFromDT (d : Dval) : Actions.DiscardWhat =
   match d with
   | DEnum(_, _, _, "All", []) -> Actions.All
-  | DEnum(_, _, _, "Name", [ loc ]) -> Actions.Name(PT2DT.PackageLocation.fromDT loc)
+  | DEnum(_, _, _, "Name", [ loc ]) -> Actions.Name(PT2DT.ItemLocation.fromDT loc)
   | DEnum(_, _, _, "Collapse", []) -> Actions.Collapse
   | DEnum(_, _, _, "Ops", [ DList(_, Items(ids)) ]) -> Actions.Ops(strings ids)
   | other -> Exception.raiseInternal "unknown DiscardWhat" [ "got", other ]
@@ -200,7 +200,7 @@ let private repointFromDT (d : Dval) : Actions.Repoint =
   match d with
   | DRecord(_, _, _, f) ->
     { Actions.Repoint.usage = str f "usage"
-      dependency = PT2DT.PackageLocation.fromDT (field f "dependency")
+      dependency = PT2DT.ItemLocation.fromDT (field f "dependency")
       kind = PT2DT.ItemKind.fromDT (field f "kind")
       fromHash = PT2DT.Hash.fromDT (field f "fromHash")
       toHash = PT2DT.Hash.fromDT (field f "toHash") }

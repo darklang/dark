@@ -5,12 +5,12 @@ module Darklang.Cli.Packages
 
 type PackageLocation =
   | Module(path: List<String>)
-  | Type(location: LanguageTools.ProgramTypes.PackageLocation)
-  | Value(location: LanguageTools.ProgramTypes.PackageLocation)
-  | Function(location: LanguageTools.ProgramTypes.PackageLocation)
-  | Trait(location: LanguageTools.ProgramTypes.PackageLocation)
-  | Impl(location: LanguageTools.ProgramTypes.PackageLocation)
-  | Test(location: LanguageTools.ProgramTypes.PackageLocation)
+  | Type(location: LanguageTools.ProgramTypes.ItemLocation)
+  | Value(location: LanguageTools.ProgramTypes.ItemLocation)
+  | Function(location: LanguageTools.ProgramTypes.ItemLocation)
+  | Trait(location: LanguageTools.ProgramTypes.ItemLocation)
+  | Impl(location: LanguageTools.ProgramTypes.ItemLocation)
+  | Test(location: LanguageTools.ProgramTypes.ItemLocation)
 
 
 /// The module path a location sits in: the module itself, or the module an item lives in.
@@ -51,12 +51,12 @@ let formatLocation(location: PackageLocation): String =
       "/ (root)"
     else
       $"/{Stdlib.String.join(path, ".")} (module)"
-  | Type(loc) -> $"/{PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)} (type)"
-  | Value(loc) -> $"/{PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)} (value)"
-  | Function(loc) -> $"/{PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)} (fn)"
-  | Trait(loc) -> $"/{PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)} (trait)"
-  | Impl(loc) -> $"/{PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)} (impl)"
-  | Test(loc) -> $"/{PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)} (test)"
+  | Type(loc) -> $"/{PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)} (type)"
+  | Value(loc) -> $"/{PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)} (value)"
+  | Function(loc) -> $"/{PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)} (fn)"
+  | Trait(loc) -> $"/{PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)} (trait)"
+  | Impl(loc) -> $"/{PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)} (impl)"
+  | Test(loc) -> $"/{PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)} (test)"
 
 
 /// The definition a person typed, from the arguments after the item's name.
@@ -195,7 +195,7 @@ let authoredDocs(
 /// declaration's where it has not.
 let currentDocs(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   kind: LanguageTools.ProgramTypes.ItemKind,
   hash: LanguageTools.ProgramTypes.Hash)
   : List<(LanguageTools.ProgramTypes.DocPart * String)> =
@@ -262,7 +262,7 @@ let docAt(
 /// tell an edit made on top of its own words from one made without ever seeing them.
 let updateDocsThatChanged(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   kind: LanguageTools.ProgramTypes.ItemKind,
   hash: LanguageTools.ProgramTypes.Hash,
   ops: List<LanguageTools.ProgramTypes.PackageOp>)
@@ -333,7 +333,7 @@ type Committed =
     otherIssues: Int64
 
     /// Another name that already held the version this name now holds.
-    sameAs: Option<LanguageTools.ProgramTypes.PackageLocation>
+    sameAs: Option<LanguageTools.ProgramTypes.ItemLocation>
 
     report: LanguageTools.AtRestTypeChecker.Report
 
@@ -347,7 +347,7 @@ type Committed =
 /// repoint what depended on the version it replaces, and say what happened. Prints nothing.
 let commitAuthored(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   kind: LanguageTools.ProgramTypes.ItemKind,
   hash: LanguageTools.ProgramTypes.Hash,
   ops: List<LanguageTools.ProgramTypes.PackageOp>)
@@ -452,7 +452,7 @@ let commitAuthored(
             + AtRestCheck.withDisplayHint(
               branchId,
               issue,
-              PrettyPrinter.ProgramTypes.PackageLocation.packageLocation,
+              PrettyPrinter.ProgramTypes.ItemLocation.itemLocation,
               AtRestCheck.issueMessage(
                 branchId,
                 Stdlib.List.prepend(location.modules, location.owner),
@@ -526,11 +526,11 @@ let commitAuthored(
 let authorInline(
   state: AppState,
   locationStr: String,
-  toSource: LanguageTools.ProgramTypes.PackageLocation -> String,
+  toSource: LanguageTools.ProgramTypes.ItemLocation -> String,
   hint: List<String>,
   save:
     (
-      LanguageTools.ProgramTypes.PackageLocation,
+      LanguageTools.ProgramTypes.ItemLocation,
       LanguageTools.WrittenTypes.SourceFile.SourceFileDeclaration) ->
     Option<AppState>)
   : AppState =
@@ -566,7 +566,7 @@ let authorInline(
 /// Capture the current hash if this name is deprecated before the save.
 let deprecatedHashBeforeSave(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   kind: LanguageTools.ProgramTypes.ItemKind)
   : Option<LanguageTools.ProgramTypes.Hash> =
   match SCM.Propagation.hashOn(branchId, location, kind) with
@@ -579,11 +579,11 @@ let deprecatedHashBeforeSave(
 /// Whether the code stayed the same and what to tell the author about its deprecation.
 let deprecationSaveNote(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   kind: LanguageTools.ProgramTypes.ItemKind,
   previous: LanguageTools.ProgramTypes.Hash)
   : Option<(Bool * String)> =
-  let name = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location)
+  let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
   match SCM.Propagation.hashOn(branchId, location, kind) with
   | None -> None
   | Some(current) ->
@@ -603,7 +603,7 @@ let deprecationSaveNote(
 /// answers None to refuse, having said why; nothing is written, and the command fails.
 let saveAuthored(
   state: AppState,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   kind: LanguageTools.ProgramTypes.ItemKind,
   kindWord: String,
   firstLineShift: Int64,
@@ -650,7 +650,7 @@ let saveAuthored(
         let reverted = committed.reverted
         let followed = committed.followed
         let ownIssue = committed.ownIssue
-        let fullPath = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location)
+        let fullPath = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
 
         // A save is at most two lines. Line one: what happened, with a check when all is well and a
         // `!` when something no longer type-checks. Line two: who follows, or what broke.
@@ -675,7 +675,7 @@ let saveAuthored(
           let alsoNamed =
             match committed.sameAs with
             | Some(other) ->
-              $" (same code as {PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(other)}, stored once)"
+              $" (same code as {PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(other)}, stored once)"
             | None -> ""
 
           Stdlib.printLine($"{glyph} {action} {kindWord} {fullPath}{alsoNamed}")
@@ -726,6 +726,6 @@ let saveAuthored(
         Propagate.printFollowed(followed)
         if Stdlib.Option.isSome(ownIssue) then failed(state) else state
       | Error(msg) ->
-        let fullPath = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location)
+        let fullPath = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
         printErrWrapped("", $"could not save {kindWord} {fullPath}: {msg}")
         failed(state)

@@ -189,7 +189,7 @@ let inline pOpt (cmd : SqliteCommand) (name : string) (value : string option) =
 /// (dot-joined) and $name. Per call site, only the location varies.
 let inline pLoc
   (cmd : SqliteCommand)
-  (location : LibExecution.ProgramTypes.PackageLocation)
+  (location : LibExecution.ProgramTypes.ItemLocation)
   =
   p cmd "$owner" location.owner
   p cmd "$modules" (String.concat "." location.modules)

@@ -3,11 +3,11 @@ module Darklang.SCM.PackageOps
 /// <param snapshots> with the one for (<param location>, <param target>) set to <param names>.
 let withNames(
   snapshots: List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot>,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   target: LanguageTools.ProgramTypes.Reference,
   names:
     List<
-      (LanguageTools.ProgramTypes.Reference * Option<LanguageTools.ProgramTypes.PackageLocation>)>)
+      (LanguageTools.ProgramTypes.Reference * Option<LanguageTools.ProgramTypes.ItemLocation>)>)
   : List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot> =
   let others =
     snapshots
@@ -22,11 +22,11 @@ let withNames(
 /// The names saved for (<param location>, <param target>) in <param snapshots>, if any.
 let namesAt(
   snapshots: List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot>,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   target: LanguageTools.ProgramTypes.Reference)
   : Option<
   List<
-    (LanguageTools.ProgramTypes.Reference * Option<LanguageTools.ProgramTypes.PackageLocation>)>> =
+    (LanguageTools.ProgramTypes.Reference * Option<LanguageTools.ProgramTypes.ItemLocation>)>> =
   snapshots
   |> Stdlib.List.findFirst(fun s -> s.location == location && s.target == target)
   |> Stdlib.Option.map(fun s -> s.names)
@@ -72,14 +72,14 @@ let applyReferenceNames(
 /// Apply the branch's later changes to those names separately.
 let storedReferenceSnapshots(
   sources:
-    List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.Reference)>)
+    List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)>)
   : List<LanguageTools.ProgramTypes.ReferenceNamesSnapshot> =
   Builtin.pmStoredReferenceSnapshots(sources)
 
 
 /// Does this operation change the declaration or its reference names?
 let revisionTouches(
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   op: LanguageTools.ProgramTypes.PackageOp)
   : Bool =
   match op with
@@ -120,7 +120,7 @@ let readRevisionOps(
   scope: Uuid,
   edits: Edits,
   cutoff: Option<String>,
-  location: LanguageTools.ProgramTypes.PackageLocation)
+  location: LanguageTools.ProgramTypes.ItemLocation)
   : List<(Uuid * String * LanguageTools.ProgramTypes.PackageOp)> =
   let own =
     historyOps(scope, edits, cutoff)
@@ -156,7 +156,7 @@ let readRevisionOps(
 /// Read the edits undo can follow for this package location on this branch.
 let revisionOps(
   branch: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation)
+  location: LanguageTools.ProgramTypes.ItemLocation)
   : List<(Uuid * String * LanguageTools.ProgramTypes.PackageOp)> =
   readRevisionOps(branch, Edits.Own, None, location)
 
@@ -220,7 +220,7 @@ let recordUndoRevision(
 /// Repeated undo should keep moving back through the earlier edits.
 let previousRevision(
   branch: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation)
+  location: LanguageTools.ProgramTypes.ItemLocation)
   : Option<(Uuid * LanguageTools.ProgramTypes.ReferenceNamesSnapshot)> =
   let ops = revisionOps(branch, location)
   let sources =
@@ -241,7 +241,7 @@ let previousRevision(
     history: UndoHistory,
     target: LanguageTools.ProgramTypes.Reference)
     : List<
-    (LanguageTools.ProgramTypes.Reference * Option<LanguageTools.ProgramTypes.PackageLocation>)> =
+    (LanguageTools.ProgramTypes.Reference * Option<LanguageTools.ProgramTypes.ItemLocation>)> =
     Stdlib.List.concat(history.names, originals)
     |> Stdlib.List.findFirst(fun snapshot ->
       snapshot.location == location && snapshot.target == target)

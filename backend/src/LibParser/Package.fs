@@ -12,7 +12,7 @@ module WTSourceFile = SourceFile
 module PT = LibExecution.ProgramTypes
 module RT = LibExecution.RuntimeTypes
 module NR = NameResolver
-module PackageLocation = LibDB.PackageLocation
+module ItemLocation = LibDB.ItemLocation
 module HashStabilization = LibDB.HashStabilization
 open LibSerialization.Hashing
 
@@ -46,7 +46,7 @@ let private wtModuleToOps
   // Types in this file are not in `pm` yet. Give them real hashes in a
   // temporary overlay so functions, values, and tests can resolve same-file
   // types. The overlay does not save ops.
-  let nameBasedHash = PackageLocation.placeholderHash
+  let nameBasedHash = ItemLocation.placeholderHash
   let typeOps : List<PT.PackageOp> =
     [ for (wtType, ptType) in List.zip modul.types types do
         yield PT.PackageOp.AddType ptType
@@ -264,7 +264,7 @@ let declarations (ops : List<PT.PackageOp>) : List<string * string> =
       previous : PT.PackageOp,
       op : PT.PackageOp
     ) : Option<string * string> =
-    let named kind loc = Some(kind, LibDB.PackageLocation.toFQN loc)
+    let named kind loc = Some(kind, LibDB.ItemLocation.toFQN loc)
     match previous, op with
     | PT.PackageOp.AddType _, PT.PackageOp.SetName(loc, _, _) -> named "type" loc
     | PT.PackageOp.AddFn _, PT.PackageOp.SetName(loc, _, _) -> named "fn" loc
@@ -294,7 +294,7 @@ let unresolvedCalls (ops : List<PT.PackageOp>) : List<string> =
     ops
     |> List.choose (function
       | PT.PackageOp.SetName(loc, target, _) ->
-        Some(target.hash, LibDB.PackageLocation.toFQN loc)
+        Some(target.hash, LibDB.ItemLocation.toFQN loc)
       | _ -> None)
     |> Map.ofList
   let unresolved (nr : PT.NameResolution<'a>) : List<string> =

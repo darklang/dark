@@ -440,7 +440,7 @@ let private environmentOf
   (ops : List<PT.PackageOp>)
   : string =
   let hash (PT.Hash h) = h
-  let location (l : PT.PackageLocation) =
+  let location (l : PT.ItemLocation) =
     String.concat "." (l.owner :: l.modules @ [ l.name ])
   let reference (r : PT.Reference) =
     match r with

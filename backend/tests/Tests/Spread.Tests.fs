@@ -1350,7 +1350,7 @@ let valuesLoadWhenTheirWorkCouldSpread =
       |> PT.Hash
     let value : PT.PackageValue.PackageValue =
       { hash = hash; body = body; description = ""; typ = None }
-    let location : PT.PackageLocation =
+    let location : PT.ItemLocation =
       { owner = "Test"; modules = [ "SpreadValues" ]; name = "lengths" }
     let (_ : int64) =
       LibDB.Inserts.insertAndApplyOps
@@ -1445,7 +1445,7 @@ let policyAnswersWhenItsWorkCouldSpread =
         (PT.TVariable "a")
         (parsePTExpr
           "Stdlib.List.head(Stdlib.List.map(runnable, fun p -> (let n = Stdlib.List.length(Stdlib.List.map(Stdlib.List.range(1, 400), fun x -> x)) in p.id)))")
-    let location : PT.PackageLocation =
+    let location : PT.ItemLocation =
       { owner = "Test"; modules = [ "SpreadPolicy" ]; name = "first" }
     let (_ : int64) =
       LibDB.Inserts.insertAndApplyOps

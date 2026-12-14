@@ -15,7 +15,7 @@ module Darklang.Cli.Packages.Propagate
 /// and propagation finds no earlier version to repoint dependents off.
 let getAllPreviousHashes(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   itemKind: LanguageTools.ProgramTypes.ItemKind)
   : List<LanguageTools.ProgramTypes.Hash> =
   let fromMain = SCM.Propagation.everBoundHashes(location, itemKind)
@@ -42,7 +42,7 @@ let getAllPreviousHashes(
 let resolveTypeName(
   branchId: Uuid,
   hash: LanguageTools.ProgramTypes.FQTypeName.Package)
-  : Option<LanguageTools.ProgramTypes.PackageLocation> =
+  : Option<LanguageTools.ProgramTypes.ItemLocation> =
   LanguageTools.PackageManager.pickLocation(
     LanguageTools.PackageManager.PickContext.empty,
     LanguageTools.PackageManager.Type.locations(branchId, hash))
@@ -166,7 +166,7 @@ type FollowerCheck =
 /// this. A wall of per-edit consequences is the churn this design exists to remove.
 let repointNow(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   previousHashes: List<LanguageTools.ProgramTypes.Hash>,
   currentHash: LanguageTools.ProgramTypes.Hash,
   itemKind: LanguageTools.ProgramTypes.ItemKind,
@@ -228,7 +228,7 @@ let repointNow(
 
 /// A binding that existed before this save. Method functions count too.
 type UpdatedItem =
-  { location: LanguageTools.ProgramTypes.PackageLocation
+  { location: LanguageTools.ProgramTypes.ItemLocation
     kind: LanguageTools.ProgramTypes.ItemKind
     previous: List<LanguageTools.ProgramTypes.Hash> }
 

@@ -75,9 +75,9 @@ module ModuleDeclaration =
   /// with owner "Tests" becomes `Tests.Tests.*`, and again on every pass after that.
   let withItem(
     ms: List<Module>,
-    locations: List<LanguageTools.ProgramTypes.PackageLocation>,
+    locations: List<LanguageTools.ProgramTypes.ItemLocation>,
     kind: String,
-    path: LanguageTools.ProgramTypes.PackageLocation -> List<String>,
+    path: LanguageTools.ProgramTypes.ItemLocation -> List<String>,
     add: Module -> Module)
     : List<Module> =
     match LanguageTools.PackageManager.pickLocation(
@@ -161,7 +161,7 @@ module ModuleDeclaration =
       |> Stdlib.List.last
       |> Stdlib.Option.withDefault("")
 
-    let path(location: LanguageTools.ProgramTypes.PackageLocation): List<String> =
+    let path(location: LanguageTools.ProgramTypes.ItemLocation): List<String> =
       match Stdlib.List.reverse(location.modules) with
       | [last, ...rest] when last == selfHead -> Stdlib.List.reverse(rest)
       | _ -> location.modules

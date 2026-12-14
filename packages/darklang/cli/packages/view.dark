@@ -17,7 +17,7 @@ let resolveReplacementName(branchId: Uuid, ref: LanguageTools.ProgramTypes.Refer
   match LanguageTools.PackageManager.pickLocation(
           PrettyPrinter.ProgramTypes.Context.toPickContext(ctx),
           locs) with
-  | Some(loc) -> PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)
+  | Some(loc) -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
   | None -> $"<hash:{LanguageTools.ProgramTypes.hashToShort(hash)}>"
 
 
@@ -28,7 +28,7 @@ let resolveReplacementName(branchId: Uuid, ref: LanguageTools.ProgramTypes.Refer
 /// Reading an item and writing it back should be a pipe. Stripping a trailer and a
 /// prefix with `sed` is a screen-scrape: it works until the display changes.
 let rawSource(branchId: Uuid, location: PackageLocation): Result<String, String> =
-  let sourceOf(loc: LanguageTools.ProgramTypes.PackageLocation): Result<String, String> =
+  let sourceOf(loc: LanguageTools.ProgramTypes.ItemLocation): Result<String, String> =
     let modulePath = Stdlib.List.prepend(loc.modules, loc.owner)
     // `preferredLocation`, so a shared body is headed with the name asked for.
     let ctx =
@@ -47,7 +47,7 @@ let rawSource(branchId: Uuid, location: PackageLocation): Result<String, String>
       | [item, ...], _ -> Ok(PrettyPrinter.ProgramTypes.packageTrait(ctx, item.entity))
       | _, [item, ...] -> Ok(PrettyPrinter.ProgramTypes.packageImpl(ctx, item.entity))
       | _ ->
-        let where = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)
+        let where = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
         Error($"nothing at {where}")
 
   match Traversal.preferType(branchId, location) with
@@ -71,7 +71,7 @@ let moduleDecl(
   | [] -> None
   | [owner, ...modules] ->
     let loc =
-      LanguageTools.ProgramTypes.PackageLocation { owner = owner, modules = modules, name = name }
+      LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name }
 
     // impls sit under their type's name, but are written in the type's module
     let ctxModule =
@@ -178,7 +178,7 @@ let printRaw(branchId: Uuid, location: PackageLocation): Unit =
 /// Build a deprecation header for the item at a name, if any.
 let deprecationHeaderRowsFor(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   hash: LanguageTools.ProgramTypes.Hash,
   itemKind: LanguageTools.ProgramTypes.ItemKind)
   : List<String> =
@@ -227,7 +227,7 @@ let terminalContext(branchId: Uuid, modulePath: List<String>): PrettyPrinter.Pro
 /// shown: "dark " in a shell, ":" in the workbench's command bar.
 let testRows(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   kind: LanguageTools.ProgramTypes.ItemKind,
   cmdPrefix: String,
   heading: String)
@@ -245,7 +245,7 @@ let testRowsFrom(
   dependents:
     List<
       (LanguageTools.ProgramTypes.Hash *
-       LanguageTools.ProgramTypes.PackageLocation *
+       LanguageTools.ProgramTypes.ItemLocation *
        LanguageTools.ProgramTypes.ItemKind)>,
   cmdPrefix: String,
   heading: String)
@@ -257,7 +257,7 @@ let testRowsFrom(
       depKind == LanguageTools.ProgramTypes.ItemKind.Test
       && Stdlib.Bool.not(Query.isDeprecatedAtLocation(depSets, loc, hash)))
     |> Stdlib.List.sortBy(fun((_, loc, _)) ->
-      PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc))
+      PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))
 
   match tests with
   | [] -> []
@@ -269,7 +269,7 @@ let testRowsFrom(
     let rows =
       Stdlib.List.zipShortest(tests, outcomes)
       |> Stdlib.List.map(fun(((_, loc, _), outcome)) ->
-        let name = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)
+        let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
         let result =
           match outcome with
           | Some(Passed) -> [ $"  {passMark} {name}" ]
@@ -387,7 +387,7 @@ let entityRows(branchId: Uuid, location: PackageLocation, tests: Tests): List<St
         | Some(name), [owner, ...modules] ->
           let results = Query.searchExactMatch(branchId, parent, name)
           let itemName =
-            LanguageTools.ProgramTypes.PackageLocation
+            LanguageTools.ProgramTypes.ItemLocation
               { owner = owner, modules = modules, name = name }
 
           let ctx = { terminalContext(branchId, parent) with preferredLocation = Some(itemName) }
@@ -759,7 +759,7 @@ let printTraceHintWith(branchId: Uuid, location: PackageLocation, after: String)
   | Impl(_) -> ()
   | Test(_) -> ()
   | Function(loc) ->
-    let name = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)
+    let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
     match Tracing.Store.wentThroughNamed(branchId, name, 25) with
     | [] -> ()
     | traces ->
@@ -777,7 +777,7 @@ let printTraceHint(branchId: Uuid, location: PackageLocation): Unit =
 let printProfileCost(location: PackageLocation): Unit =
   match location with
   | Function(loc) ->
-    let name = PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)
+    let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
     match Profile.lastCostLine(name) with
     | Some(line) ->
       Stdlib.printErrorLine("")

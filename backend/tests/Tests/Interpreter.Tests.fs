@@ -1522,7 +1522,7 @@ module DeepValues =
 /// and a fresh lookup of the same name runs the new one.
 module Reload =
   let private m = "InterpReload"
-  let private loc (name : string) : PT.PackageLocation =
+  let private loc (name : string) : PT.ItemLocation =
     { owner = "Darklang"; modules = [ m ]; name = name }
 
   let private applicableFor (hash : PT.Hash) =
@@ -1815,15 +1815,15 @@ let callBox(): String = {q}.guarded({q}.Box {{ boxWidth{r} = 1 }})
 let callCrate(): String = {q}.guarded({q}.Crate {{ crateDepth{r} = 1 }})"
       // Read back from the store: the refresh may have re-hashed what the parse returned.
       let current
-        (find : PT.PackageLocation -> Option<PT.Hash>)
-        (l : PT.PackageLocation)
+        (find : PT.ItemLocation -> Option<PT.Hash>)
+        (l : PT.ItemLocation)
         =
         task {
           match find l with
           | Some h -> return h
           | None -> return failtest $"nothing bound at {l}"
         }
-      let at (name : string) : PT.PackageLocation =
+      let at (name : string) : PT.ItemLocation =
         { owner = "Darklang"; modules = [ m ]; name = name }
       let! callBox = current pmPT.findFn (at "callBox")
       let! callCrate = current pmPT.findFn (at "callCrate")

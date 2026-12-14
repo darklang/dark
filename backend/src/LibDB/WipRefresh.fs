@@ -13,7 +13,7 @@ open Prelude
 module PT = LibExecution.ProgramTypes
 module HS = LibDB.HashStabilization
 module DR = LibDB.DeferredResolver
-module PackageLocation = LibDB.PackageLocation
+module ItemLocation = LibDB.ItemLocation
 
 
 /// Resolve missing references using each declaration's owner and module.

@@ -364,7 +364,7 @@ let functionTestRows(
   dependents:
     List<
       (LanguageTools.ProgramTypes.Hash *
-       LanguageTools.ProgramTypes.PackageLocation *
+       LanguageTools.ProgramTypes.ItemLocation *
        LanguageTools.ProgramTypes.ItemKind)>)
   : List<String> =
   match results.fns with

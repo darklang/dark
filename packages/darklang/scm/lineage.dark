@@ -20,7 +20,7 @@ module Darklang.SCM.Lineage
 /// branch's own previous version.
 let currentlyBound(
   parent: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   kind: LanguageTools.ProgramTypes.ItemKind)
   : Option<LanguageTools.ProgramTypes.Hash> =
   PackageOps.liveBindingFor(parent, location)

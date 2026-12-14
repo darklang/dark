@@ -51,9 +51,9 @@ let locationOf(
   owner: String,
   modules: String,
   name: String)
-  : LanguageTools.ProgramTypes.PackageLocation =
+  : LanguageTools.ProgramTypes.ItemLocation =
   let mods = if modules == "" then [] else Stdlib.String.split(modules, ".")
-  LanguageTools.ProgramTypes.PackageLocation { owner = owner, modules = mods, name = name }
+  LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = mods, name = name }
 
 
 /// Everything <param source> references (forward dependencies), as (hash, kind).
@@ -80,11 +80,11 @@ let readErrorToString(e: ReadError): String =
 /// A rename updates these names without changing the caller's content hash.
 let dependents(
   branch: Uuid,
-  targets: List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.ItemKind)>)
+  targets: List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.ItemKind)>)
   : Result<
   List<
     (LanguageTools.ProgramTypes.Hash *
-     LanguageTools.ProgramTypes.PackageLocation *
+     LanguageTools.ProgramTypes.ItemLocation *
      LanguageTools.ProgramTypes.ItemKind)>,
   String> =
   Builtin.pmDependents(branch, targets) |> Stdlib.Result.mapError(readErrorToString)
@@ -93,16 +93,16 @@ let dependents(
 /// <fn dependents>, for callers with no way to report a failed read yet.
 let dependentsFor(
   branch: Uuid,
-  targets: List<(LanguageTools.ProgramTypes.PackageLocation * LanguageTools.ProgramTypes.ItemKind)>)
+  targets: List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.ItemKind)>)
   : List<
   (LanguageTools.ProgramTypes.Hash *
-   LanguageTools.ProgramTypes.PackageLocation *
+   LanguageTools.ProgramTypes.ItemLocation *
    LanguageTools.ProgramTypes.ItemKind)> =
   dependents(branch, targets) |> Builtin.unwrap
 
 
 /// The name MAIN gives this hash, if any.
-let mainLocationOf(h: String): Option<LanguageTools.ProgramTypes.PackageLocation> =
+let mainLocationOf(h: String): Option<LanguageTools.ProgramTypes.ItemLocation> =
   Bindings.query(Bindings.BindingFilter.LocationOf(Branch.mainBranchId, h))
   |> Stdlib.List.head
   |> Stdlib.Option.map(fun b -> locationOf(b.owner, b.modules, b.name))
@@ -114,7 +114,7 @@ let mainLocationOf(h: String): Option<LanguageTools.ProgramTypes.PackageLocation
 /// whose body you happened to duplicate on a branch.
 let resolveLocations(
   hashes: List<LanguageTools.ProgramTypes.Hash>)
-  : List<(LanguageTools.ProgramTypes.Hash * LanguageTools.ProgramTypes.PackageLocation)> =
+  : List<(LanguageTools.ProgramTypes.Hash * LanguageTools.ProgramTypes.ItemLocation)> =
   let branchId = PackageOps.currentBranch()
   hashes
   |> Stdlib.List.filterMap(fun hash ->
@@ -126,10 +126,10 @@ let resolveLocations(
 
 /// A named edge: caller location, caller version, referenced version, referenced name.
 type NamedReference =
-  (LanguageTools.ProgramTypes.PackageLocation *
+  (LanguageTools.ProgramTypes.ItemLocation *
    LanguageTools.ProgramTypes.Reference *
    LanguageTools.ProgramTypes.Reference *
-   LanguageTools.ProgramTypes.PackageLocation)
+   LanguageTools.ProgramTypes.ItemLocation)
 
 
 /// Read the reference names used by each caller at its current location and version.
@@ -140,13 +140,13 @@ let namedReferences(branchId: Uuid): Result<List<NamedReference>, String> =
 /// Read what this caller references, using the names it follows on this branch.
 let dependencyEdges(
   branchId: Uuid,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   source: LanguageTools.ProgramTypes.Reference)
   : Result<
   List<
     (LanguageTools.ProgramTypes.Hash *
      LanguageTools.ProgramTypes.ItemKind *
-     LanguageTools.ProgramTypes.PackageLocation)>,
+     LanguageTools.ProgramTypes.ItemLocation)>,
   String> =
   namedReferencesFor(branchId, [ (location, source) ])
   |> Stdlib.Result.map(fun edges ->

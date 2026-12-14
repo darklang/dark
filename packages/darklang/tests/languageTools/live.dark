@@ -28,13 +28,13 @@ test dedupeTouched =
         LanguageTools.Live.dedupeTouched(
           [ LanguageTools.Live.Touched
               { location =
-                  LanguageTools.ProgramTypes.PackageLocation
+                  LanguageTools.ProgramTypes.ItemLocation
                     { owner = "Demo", modules = [ "M" ], name = "a" }
                 kind = LanguageTools.ProgramTypes.ItemKind.Fn }
 
             LanguageTools.Live.Touched
               { location =
-                  LanguageTools.ProgramTypes.PackageLocation
+                  LanguageTools.ProgramTypes.ItemLocation
                     { owner = "Demo", modules = [ "M" ], name = "a" }
                 kind = LanguageTools.ProgramTypes.ItemKind.Fn } ]))
       |> Stdlib.Test.equal(1)
@@ -45,13 +45,13 @@ test dedupeTouched =
         LanguageTools.Live.dedupeTouched(
           [ LanguageTools.Live.Touched
               { location =
-                  LanguageTools.ProgramTypes.PackageLocation
+                  LanguageTools.ProgramTypes.ItemLocation
                     { owner = "Demo", modules = [ "M" ], name = "a" }
                 kind = LanguageTools.ProgramTypes.ItemKind.Fn }
 
             LanguageTools.Live.Touched
               { location =
-                  LanguageTools.ProgramTypes.PackageLocation
+                  LanguageTools.ProgramTypes.ItemLocation
                     { owner = "Demo", modules = [ "M" ], name = "a" }
                 kind = LanguageTools.ProgramTypes.ItemKind.Type } ]))
       |> Stdlib.Test.equal(2)
@@ -62,13 +62,13 @@ test dedupeTouched =
         LanguageTools.Live.dedupeTouched(
           [ LanguageTools.Live.Touched
               { location =
-                  LanguageTools.ProgramTypes.PackageLocation
+                  LanguageTools.ProgramTypes.ItemLocation
                     { owner = "Demo", modules = [ "M" ], name = "a" }
                 kind = LanguageTools.ProgramTypes.ItemKind.Fn }
 
             LanguageTools.Live.Touched
               { location =
-                  LanguageTools.ProgramTypes.PackageLocation
+                  LanguageTools.ProgramTypes.ItemLocation
                     { owner = "Demo", modules = [ "M" ], name = "b" }
                 kind = LanguageTools.ProgramTypes.ItemKind.Fn } ]))
       |> Stdlib.Test.equal(2)
@@ -86,7 +86,7 @@ test dependents =
         LanguageTools.Live.dependents(
           [ LanguageTools.Live.Touched
               { location =
-                  LanguageTools.ProgramTypes.PackageLocation
+                  LanguageTools.ProgramTypes.ItemLocation
                     { owner = "Nobody", modules = [ "Nothing" ], name = "here" }
                 kind = LanguageTools.ProgramTypes.ItemKind.Fn } ]))
       |> Stdlib.Test.equal(1)
@@ -99,7 +99,7 @@ test dependents =
         LanguageTools.Live.dependents(
           [ LanguageTools.Live.Touched
               { location =
-                  LanguageTools.ProgramTypes.PackageLocation
+                  LanguageTools.ProgramTypes.ItemLocation
                     { owner = "Darklang"
                       modules = [ "Stdlib", "List" ]
                       name = "map" }
@@ -114,7 +114,7 @@ test dependents =
          LanguageTools.Live.dependents(
            [ LanguageTools.Live.Touched
                { location =
-                   LanguageTools.ProgramTypes.PackageLocation
+                   LanguageTools.ProgramTypes.ItemLocation
                      { owner = "Darklang"
                        modules = [ "Stdlib", "List" ]
                        name = "map" }

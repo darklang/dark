@@ -321,7 +321,7 @@ let isDeprecatedAt(
 /// `isDeprecatedAt` for an item with its location.
 let isDeprecatedAtLocation(
   sets: DeprecationSets,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   hash: LanguageTools.ProgramTypes.Hash)
   : Bool =
   isDeprecatedAt(sets, Stdlib.List.prepend(location.modules, location.owner), location.name, hash)
@@ -347,7 +347,7 @@ let isHiddenAt(
 /// `isHiddenAt` for an item with its location.
 let isHiddenAtLocation(
   sets: DeprecationSets,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   hash: LanguageTools.ProgramTypes.Hash)
   : Bool =
   isHiddenAt(sets, Stdlib.List.prepend(location.modules, location.owner), location.name, hash)
@@ -424,7 +424,7 @@ let withoutInternalNames(names: List<String>): List<String> =
 let withoutInternal(
   results: LanguageTools.ProgramTypes.Search.SearchResults)
   : LanguageTools.ProgramTypes.Search.SearchResults =
-  let shown(loc: LanguageTools.ProgramTypes.PackageLocation): Bool =
+  let shown(loc: LanguageTools.ProgramTypes.ItemLocation): Bool =
     Stdlib.Bool.not(isInternalName(loc.name))
 
   LanguageTools.ProgramTypes.Search.SearchResults
@@ -507,7 +507,7 @@ let deprecationMarker(
 /// `deprecationMarker` for an item with its location.
 let deprecationMarkerAt(
   sets: DeprecationSets,
-  location: LanguageTools.ProgramTypes.PackageLocation,
+  location: LanguageTools.ProgramTypes.ItemLocation,
   hash: LanguageTools.ProgramTypes.Hash)
   : String =
   if isDeprecatedAtLocation(sets, location, hash) then " ⚠" else ""

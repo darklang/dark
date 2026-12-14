@@ -294,7 +294,7 @@ let rec private diff
 // The store
 // ------------------------------------------------------------------
 
-let private location (change : Change) : PT.PackageLocation =
+let private location (change : Change) : PT.ItemLocation =
   match change.modules with
   | owner :: modules ->
     { owner = owner; modules = modules; name = change.name.Trim('`') }
@@ -354,7 +354,7 @@ let private dependents (change : Change) : int64 =
 
 /// The live items, other than those at <param locations>, that call one of <param locations> by
 /// name. By name, not hash: the same body at another name is a different item.
-let private users (locations : List<PT.PackageLocation>) : List<string> =
+let private users (locations : List<PT.ItemLocation>) : List<string> =
   let places =
     locations
     |> List.map (fun l -> [ l.owner; String.concat "." l.modules; l.name ])

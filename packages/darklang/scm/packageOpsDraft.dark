@@ -133,7 +133,7 @@ let draftEntries(): List<DraftEntry> =
 
 /// The per-location key the binding fold below groups on. A string built here rather than through
 /// `Constraints.fqnOf`: this silo owns the op log and must not depend on the one that reports findings.
-let decisionKey(loc: LanguageTools.ProgramTypes.PackageLocation): String =
+let decisionKey(loc: LanguageTools.ProgramTypes.ItemLocation): String =
   loc.owner + "|" + Stdlib.String.join(loc.modules, ".") + "|" + loc.name
 
 
@@ -280,13 +280,13 @@ let discardOn(branchId: Uuid, what: Actions.DiscardWhat): Result<Int64, String> 
 let discardDraftName(owner: String, modules: List<String>, name: String): Result<Int64, String> =
   discardDraftNameOn(
     currentBranch(),
-    LanguageTools.ProgramTypes.PackageLocation { owner = owner, modules = modules, name = name })
+    LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name })
 
 
 /// <fn discardDraftName> on <param branchId>.
 let discardDraftNameOn(
   branchId: Uuid,
-  loc: LanguageTools.ProgramTypes.PackageLocation)
+  loc: LanguageTools.ProgramTypes.ItemLocation)
   : Result<Int64, String> =
   let bound =
     draftEntriesFor(branchId)

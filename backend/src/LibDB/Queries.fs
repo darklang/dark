@@ -54,10 +54,10 @@ let getDependencies (itemHash : Hash) : List<PackageDep> =
 /// A dependent found via location-keyed lookup, paired with its own active location, so
 /// propagation can drive the next cascade level without an extra hash -> location lookup.
 type LocationDependent =
-  { itemHash : Hash; itemKind : PT.ItemKind; itemLocation : PT.PackageLocation }
+  { itemHash : Hash; itemKind : PT.ItemKind; itemLocation : PT.ItemLocation }
 
 type LocationTarget =
-  { itemKind : PT.ItemKind; location : PT.PackageLocation; hashes : List<Hash> }
+  { itemKind : PT.ItemKind; location : PT.ItemLocation; hashes : List<Hash> }
 
 
 /// Find items whose dep edges point at any of the given target package items.
@@ -127,7 +127,7 @@ let private groupToMap
 let getLiveLocationsForHashes
   (branch : PT.BranchId)
   (hashes : List<string>)
-  : Map<string, List<PT.ItemKind * PT.PackageLocation>> =
+  : Map<string, List<PT.ItemKind * PT.ItemLocation>> =
   if List.isEmpty hashes then
     Map.empty
   else
@@ -149,7 +149,7 @@ let getLiveLocationsForHashes
         read.string "item_hash",
         (read.string "item_type" |> PT.ItemKind.fromString,
          { owner = read.string "owner"
-           modules = PackageLocation.modulesOfColumn modulesStr
+           modules = ItemLocation.modulesOfColumn modulesStr
            name = read.string "name" }))
 
     groupToMap rows
@@ -201,7 +201,7 @@ let getWipOpOriginTs () : Map<System.Guid, string> =
 /// deprecated there, else the kind and message of the newest statement.
 let getCurrentDeprecationFor
   (branchId : PT.BranchId)
-  (location : PT.PackageLocation)
+  (location : PT.ItemLocation)
   (itemHash : Hash)
   (itemKind : PT.ItemKind)
   : Option<PT.DeprecationKind * string> =
@@ -209,7 +209,7 @@ let getCurrentDeprecationFor
 
 /// <fn getCurrentDeprecationFor> on main.
 let getCurrentDeprecation
-  (location : PT.PackageLocation)
+  (location : PT.ItemLocation)
   (itemHash : Hash)
   (itemKind : PT.ItemKind)
   : Option<PT.DeprecationKind * string> =

@@ -308,7 +308,7 @@ test anEditedValueIsFoundByTypeOnce = Instance.withInstance(fun i ->
 
   let byType =
     "let b = Darklang.SCM.Branch.mainBranchId\n"
-    + "let at = Darklang.LanguageTools.ProgramTypes.PackageLocation\n"
+    + "let at = Darklang.LanguageTools.ProgramTypes.ItemLocation\n"
     + "  { owner = \"Tests\", modules = [ \"Edited\" ], name = \"T\" }\n"
     + "let t = Darklang.LanguageTools.PackageManager.Type.find(b, at) |> Builtin.unwrap\n"
     + "Darklang.LanguageTools.PackageManager.Value.findByType(b, \"\", t)\n"

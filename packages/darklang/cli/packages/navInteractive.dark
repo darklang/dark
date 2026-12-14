@@ -126,10 +126,10 @@ let leafNavItems(
   results: LanguageTools.ProgramTypes.Search.SearchResults,
   names: Names)
   : List<NavItem> =
-  let nameOf(location: LanguageTools.ProgramTypes.PackageLocation): String =
+  let nameOf(location: LanguageTools.ProgramTypes.ItemLocation): String =
     match names with
     | Short -> location.name
-    | Full -> PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(location)
+    | Full -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
 
   let types =
     results.types
@@ -588,7 +588,7 @@ let viewName(location: PackageLocation): String =
   match location with
   | Module(path) -> Stdlib.String.join(path, ".")
   | Type(loc) | Value(loc) | Function(loc) | Trait(loc) | Impl(loc) | Test(loc) ->
-    PrettyPrinter.ProgramTypes.PackageLocation.packageLocation(loc)
+    PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
 
 
 let selectAndExit(state: AppState, session: Session): AppState =

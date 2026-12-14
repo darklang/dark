@@ -24,7 +24,7 @@ let help(_state: AppState): String =
 /// Repoint callers off the versions bound by this draft, keeping their current bodies.
 let restoreCallers(
   branchId: Uuid,
-  loc: LanguageTools.ProgramTypes.PackageLocation,
+  loc: LanguageTools.ProgramTypes.ItemLocation,
   discarded: List<LanguageTools.ProgramTypes.Reference>)
   : Unit =
   match SCM.PackageOps.liveBindingFor(branchId, loc) with
@@ -72,7 +72,7 @@ let restoreCallers(
 let dropFromDraft(
   branchId: Uuid,
   draft: List<SCM.PackageOps.DraftEntry>,
-  loc: LanguageTools.ProgramTypes.PackageLocation)
+  loc: LanguageTools.ProgramTypes.ItemLocation)
   : Bool =
   let dotted = PropagateCmd.dotted(loc)
   let discarded =
@@ -151,7 +151,7 @@ let execute(state: AppState, args: List<String>): AppState =
           b.owner == loc.owner
           && (b.modules == inside || Stdlib.String.startsWith(b.modules, inside + ".")))
         |> Stdlib.List.map(fun b ->
-          LanguageTools.ProgramTypes.PackageLocation
+          LanguageTools.ProgramTypes.ItemLocation
             { owner = b.owner
               modules = if b.modules == "" then [] else Stdlib.String.split(b.modules, ".")
               name = b.name })

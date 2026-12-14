@@ -1056,7 +1056,7 @@ module PackageRefs = LibExecution.PackageRefs
 
 module PackageType =
   module Name =
-    let toLocation (name : WT.PackageType.Name) : PT.PackageLocation =
+    let toLocation (name : WT.PackageType.Name) : PT.ItemLocation =
       { owner = name.owner; modules = name.modules; name = name.name }
 
     let toModules (name : WT.PackageType.Name) : List<string> =
@@ -1073,7 +1073,7 @@ module PackageType =
 
 module Trait =
   module Name =
-    let toLocation (name : WT.PackageTrait.Name) : PT.PackageLocation =
+    let toLocation (name : WT.PackageTrait.Name) : PT.ItemLocation =
       { owner = name.owner; modules = name.modules; name = name.name }
 
   let toPT
@@ -1121,7 +1121,7 @@ module Trait =
 
 module TraitImpl =
   module Name =
-    let toLocation (name : WT.PackageTraitImpl.Name) : PT.PackageLocation =
+    let toLocation (name : WT.PackageTraitImpl.Name) : PT.ItemLocation =
       { owner = name.owner; modules = name.modules; name = name.name }
 
   let toPT
@@ -1160,7 +1160,7 @@ module TraitImpl =
 
 module PackageValue =
   module Name =
-    let toLocation (name : WT.PackageValue.Name) : PT.PackageLocation =
+    let toLocation (name : WT.PackageValue.Name) : PT.ItemLocation =
       { owner = name.owner; modules = name.modules; name = name.name }
 
     let toModules (name : WT.PackageValue.Name) : List<string> =
@@ -1196,7 +1196,7 @@ module PackageValue =
 
 module PackageTest =
   module Name =
-    let toLocation (name : WT.PackageTest.Name) : PT.PackageLocation =
+    let toLocation (name : WT.PackageTest.Name) : PT.ItemLocation =
       { owner = name.owner; modules = name.modules; name = name.name }
 
     let toModules (name : WT.PackageTest.Name) : List<string> =
@@ -1237,7 +1237,7 @@ module PackageTest =
 
 module PackageFn =
   module Name =
-    let toLocation (name : WT.PackageFn.Name) : PT.PackageLocation =
+    let toLocation (name : WT.PackageFn.Name) : PT.ItemLocation =
       { owner = name.owner; modules = name.modules; name = name.name }
 
     let toModules (name : WT.PackageFn.Name) : List<string> =

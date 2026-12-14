@@ -218,7 +218,7 @@ let private deprecationsSettleByWhenTheyWereSaid =
     [ testTask "the newer statement wins, whichever arrived last" {
         let fn = aFn 1L
         let target = PT.Reference.PackageFn fn.hash
-        let at : PT.PackageLocation =
+        let at : PT.ItemLocation =
           { owner = "Tests"; modules = [ "Lww" ]; name = "said" }
 
         // Said harmful at t2, said fine again at... no: said fine at t1, harmful at t2. The harmful

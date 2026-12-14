@@ -668,7 +668,7 @@ let nameOf(hash: String): String =
     Compiler.PackageServer.branchId,
     LanguageTools.ProgramTypes.Hash.Hash(hash))
   |> Stdlib.List.head
-  |> Stdlib.Option.map(PrettyPrinter.ProgramTypes.PackageLocation.packageLocation)
+  |> Stdlib.Option.map(PrettyPrinter.ProgramTypes.ItemLocation.itemLocation)
   |> Stdlib.Option.withDefault(hash)
 
 

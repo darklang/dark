@@ -315,7 +315,7 @@ let private visibleDocsSql (where : string) : string =
 /// something else" -- which is what makes ten `ParseError` types able to mean ten things.
 let docsAt
   (branchId : PT.BranchId)
-  (location : PT.PackageLocation)
+  (location : PT.ItemLocation)
   : List<PT.DocPart * string> =
   let rows =
     Sql.query (
@@ -342,8 +342,8 @@ let docsAt
 /// and the one that has to stay cheap.
 let docsForLocations
   (branchId : PT.BranchId)
-  (locations : List<PT.PackageLocation>)
-  : Map<PT.PackageLocation, List<PT.DocPart * string>> =
+  (locations : List<PT.ItemLocation>)
+  : Map<PT.ItemLocation, List<PT.DocPart * string>> =
   if List.isEmpty locations then
     Map.empty
   else
@@ -352,7 +352,7 @@ let docsForLocations
       Sql.query (visibleDocsSql "1 = 1")
       |> Sql.parameters (Layers.sqlParams branchId true)
       |> Sql.executeRows (fun read ->
-        let loc : PT.PackageLocation =
+        let loc : PT.ItemLocation =
           { owner = read.string "owner"
             modules =
               (match read.string "modules" with
@@ -366,7 +366,7 @@ let docsForLocations
     |> List.choose (fun (l, (k, w, text)) ->
       partOf k w |> Option.map (fun part -> (l, (part, text))))
     |> List.fold
-      (fun (acc : Map<PT.PackageLocation, List<PT.DocPart * string>>) (l, pt) ->
+      (fun (acc : Map<PT.ItemLocation, List<PT.DocPart * string>>) (l, pt) ->
         Map.add l ((Map.tryFind l acc |> Option.defaultValue []) @ [ pt ]) acc)
       Map.empty
 
@@ -389,7 +389,7 @@ let docsForLocations
 let private declaredAt
   (ctx : Ctx)
   (branch : PT.BranchId)
-  (location : PT.PackageLocation)
+  (location : PT.ItemLocation)
   (part : PT.DocPart)
   : Option<string> =
   let bound =
@@ -446,7 +446,7 @@ let private recordDocConflict
   (ctx : Ctx)
   (branchId : PT.BranchId)
   (ts : string)
-  (location : PT.PackageLocation)
+  (location : PT.ItemLocation)
   (part : PT.DocPart)
   (ours : string)
   (standingTs : string)
@@ -527,7 +527,7 @@ let applyUpdateDoc
   (layer : Layers.Layer)
   (opId : System.Guid)
   (ts : string)
-  (location : PT.PackageLocation)
+  (location : PT.ItemLocation)
   (part : PT.DocPart)
   (text : string)
   (previous : Option<Hash>)
