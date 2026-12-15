@@ -436,8 +436,8 @@ ended non-zero. A permission refusal is non-zero too.
 Running things follow your edits when asked. `serve <router> --live` runs the
 newest router that passes its checks on every request; a broken save keeps the
 previous one serving. `ps --watch` and `traces show <fn> --watch` are live
-views over the same host loop. The workbench shows `// = value` beside calls
-from the last recorded run.
+views over the same host loop. `dark` shows `// = value` beside calls from
+the last run.
 
 Every run is a process. Write `List.map`: it spreads across cores, and reads run
 at once. Writes keep order. `Stdlib.await(x)` waits here; `Exec` is for writes,

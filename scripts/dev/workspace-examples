@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Add examples to the dev store for trying the workspace's rename, review and conflicts.
+#
+#   rename     Sandbox.Shapes: area, perimeter, and describe, which calls area. Rename area by
+#              editing its name (^x, change it, ^s) and describe follows.
+#   conflicts  Sandbox.Greet.hello and .bye, changed one way on a branch (sandbox-clash) and
+#              another on main, then merged: two conflicts on main to resolve.
+#   review     uncommitted on main: perimeter's body changed and a new fn, square. ^r reviews them.
+#
+# A full package reload clears the items, the draft and the conflicts. The branch and the
+# commits stay, empty, so each run makes a branch with a new name (sandbox-clash-2, ...).
+#
+# Usage: scripts/dev/workspace-examples
+. ./scripts/devcontainer/_assert-in-container "$0" "$@"
+
+set -euo pipefail
+
+if [[ $# -gt 0 ]]; then
+  sed -n '2,/^\. /p' "$0" | sed '$d; s/^# \{0,1\}//'
+  exit 0
+fi
+
+dark() { ./scripts/run-cli "$@" </dev/null; }
+
+# Run one step; on failure, say which and show what it printed.
+step() {
+  local what="$1"; shift
+  local out
+  if ! out=$(dark "$@" 2>&1); then
+    echo "error: adding the examples failed at: $what" >&2
+    while IFS= read -r line; do printf '  %s\n' "$line" >&2; done <<<"$out"
+    exit 1
+  fi
+}
+
+if dark eval 'Sandbox.Shapes.area(1, 1)' >/dev/null 2>&1; then
+  echo "error: the examples are already in the store." >&2
+  echo "  hint: \`scripts/build/reload-packages\` clears them; then run this again." >&2
+  exit 1
+fi
+
+# Branches outlive a reload, so take the first free name.
+existing=$(dark branches 2>/dev/null | cut -f2)
+branch=sandbox-clash
+n=1
+while grep -qx "$branch" <<<"$existing"; do
+  n=$((n + 1))
+  branch="sandbox-clash-$n"
+done
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cat >"$tmp/shapes.dark" <<'EOF'
+let area(w: Int64, h: Int64): Int64 = w * h
+
+let perimeter(w: Int64, h: Int64): Int64 = 2 * (w + h)
+
+let describe(w: Int64, h: Int64): String =
+  "a " + Stdlib.display(w) + " by " + Stdlib.display(h) + " box, area " + Stdlib.display(Sandbox.Shapes.area(w, h))
+
+test areaOfASquare = Sandbox.Shapes.area(3, 3) |> Stdlib.Test.equal(9)
+EOF
+
+echo "Adding the the workspace examples to the dev store ..."
+step "switching to main" switch main
+step "importing Sandbox.Shapes" import "$tmp/shapes.dark" /Sandbox.Shapes
+step "adding Sandbox.Greet.hello" fn /Sandbox.Greet.hello '(name: String) : String = "hello " + name'
+step "adding Sandbox.Greet.bye" fn /Sandbox.Greet.bye '(name: String) : String = "bye " + name'
+step "committing the starting point" commit "examples: shapes and greetings" -y
+
+# Conflicts: both sides change the same two names, then the branch merges into main. Each side
+# commits first, because merge refuses uncommitted work.
+step "creating branch $branch" branch create "$branch"
+step "changing hello on $branch" --branch "$branch" fn /Sandbox.Greet.hello '(name: String) : String = "hi there, " + name'
+step "changing bye on $branch" --branch "$branch" fn /Sandbox.Greet.bye '(name: String) : String = "see you, " + name'
+step "committing $branch" --branch "$branch" commit "examples: friendlier greetings" -y
+step "changing hello on main" --branch main fn /Sandbox.Greet.hello '(name: String) : String = "HELLO " + name'
+step "changing bye on main" --branch main fn /Sandbox.Greet.bye '(name: String) : String = "BYE " + name'
+step "committing main" --branch main commit "examples: louder greetings" -y
+step "merging $branch into main" --branch "$branch" merge "$branch" -y
+step "switching to main" switch main
+
+# Review: uncommitted work on main.
+step "changing perimeter" fn /Sandbox.Shapes.perimeter '(w: Int64, h: Int64) : Int64 = (w + h) * 2'
+step "adding square" fn /Sandbox.Shapes.square '(side: Int64) : Int64 = Sandbox.Shapes.area(side, side)'
+
+pending=$(dark conflicts --json 2>/dev/null | grep -oE '"pending":[0-9]+' | head -1 | cut -d: -f2 || true)
+if [[ -z "$pending" || "$pending" == "0" ]]; then
+  echo "warning: the merge recorded no conflicts; \`./scripts/run-cli conflicts\` shows why." >&2
+fi
+echo "Done: ${pending:-0} conflict(s) on main, 2 uncommitted changes, Sandbox.Shapes to rename."
+echo "  hint: \`./scripts/run-cli\` opens the workspace."

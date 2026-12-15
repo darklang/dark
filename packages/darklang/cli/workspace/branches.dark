@@ -1,0 +1,191 @@
+module Darklang.Cli.Workspace
+
+// Ctrl+B opens the branch list. Click or press Enter to switch branches, or use Ctrl+P to
+// return to packages.
+
+/// Append a new-branch action after the available branches.
+let branchListRows(state: State): List<BranchChoice> =
+  Stdlib.List.append(
+    branchChoices(state.branchId),
+    BranchChoice { id = state.branchId, name = "+ new branch", detail = "new" })
+
+
+/// Focus the branch list and select the current branch.
+let branchesOpened(state: State): State =
+  let at =
+    branchChoices(state.branchId)
+    |> Stdlib.List.findFirstIndex(fun b -> b.id == state.branchId)
+    |> Stdlib.Option.withDefault(0)
+
+  let shown = treeShown(state, Pane.Open)
+  treeFocused(
+    withWorkspace(
+      shown,
+      { shown.onboarding.workspace with left = LeftTab.BranchesTab, branchAt = at }),
+    Keys.ToPane)
+
+
+/// Return focus to the package tree.
+let packagesOpened(state: State): State =
+  treeFocused(
+    withWorkspace(state, { state.onboarding.workspace with left = LeftTab.PackagesTab }),
+    Keys.ToPane)
+
+
+/// Switch to the branch at <param at>. The last row starts a switch -c command at the prompt.
+let branchTaken(state: State, at: Int64): State =
+  let rows = branchListRows(state)
+  match Stdlib.List.getAt(rows, at) with
+  | Some(choice) when choice.detail == "new" ->
+    let away = treeFocused(state, Keys.Away)
+    { away with
+        onboarding =
+          { away.onboarding with field = Stdlib.Cli.UI.TextField.fromText("switch -c ") } }
+  | Some(choice) when choice.id == state.branchId -> state
+  | Some(choice) ->
+    // The header already identifies the active branch.
+    let switched = branchSwitched(state, choice.id, choice.name)
+    let moved = { switched with message = "" }
+    let reloaded = treeReloaded(frontRebuilt(moved))
+    withWorkspace(reloaded, { reloaded.onboarding.workspace with branchAt = at })
+  | None -> state
+
+
+/// Handle keys when the branch list has focus.
+let handleBranchesKey(
+  state: State,
+  key: Stdlib.Cli.Stdin.Key.Key,
+  modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers)
+  : Option<Step> =
+  let workspace = state.onboarding.workspace
+  let last = Stdlib.List.length(branchListRows(state)) - 1
+  let moved(by: Int64): Option<Step> =
+    Some(
+      Step.Continue(
+        withWorkspace(
+          state,
+          { workspace with branchAt = Stdlib.max(0, Stdlib.min(last, workspace.branchAt + by)) })))
+
+  if modifiers.ctrl then
+    None
+  else
+    match key with
+    | UpArrow -> moved(0 - 1)
+    | DownArrow -> moved(1)
+    | M -> Some(Step.Continue(branchAsk(state, BranchOperation.Merge)))
+    | R -> Some(Step.Continue(branchAsk(state, BranchOperation.Rebase)))
+    | X | Delete -> Some(Step.Continue(branchAsk(state, BranchOperation.Archive)))
+    | Enter -> Some(Step.Continue(branchTaken(state, workspace.branchAt)))
+    | Escape -> Some(Step.Continue(treeFocused(state, Keys.Away)))
+    | _ -> None
+
+
+let branchFirst(state: State, rows: Int64): Int64 =
+  Stdlib.max(0, state.onboarding.workspace.branchAt - rows + 1)
+
+
+/// Format the branch list for the left column.
+let branchLines(state: State): List<String> =
+  let workspace = state.onboarding.workspace
+  let focused = state.onboarding.tree.focused
+  branchListRows(state)
+  |> Stdlib.List.indexedMap(fun(i, b) ->
+    let here = b.id == state.branchId && b.detail != "new"
+    let mark =
+      if here then
+        Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "● ")
+      else
+        "  "
+
+    let name =
+      if b.detail == "new" then
+        Stdlib.Cli.UI.Colors.dimText(b.name)
+      else if here then
+        Stdlib.Cli.UI.Colors.boldText(b.name)
+      else
+        b.name
+
+    let cursor =
+      if i == workspace.branchAt && focused then
+        Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "┃ ")
+      else
+        "  "
+
+    " " + cursor + mark + name)
+
+
+/// Highlight the active tab in the left column header.
+let leftTitle(state: State): String =
+  let tree = state.onboarding.tree
+  let tab(label: String, key: String, on: Bool): String =
+    let word =
+      if on && tree.focused then
+        Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, label)
+      else if on then
+        Stdlib.Cli.UI.Colors.boldText(label)
+      else
+        Stdlib.Cli.UI.Colors.dimText(label)
+
+    word + " " + Frame.keyChip(key)
+
+  let onBranches = state.onboarding.workspace.left == LeftTab.BranchesTab
+  let label =
+    match state.onboarding.workspace.lens with
+    | WholeTree -> "packages"
+    | Changed -> "changed "
+
+  " " + tab(label, "^p", Stdlib.Bool.not(onBranches)) + "   " + tab("branches", "^b", onBranches)
+
+
+/// Return the package and branch tab positions relative to the left column.
+let leftTitleSpots(): ((Int64 * Int64) * (Int64 * Int64)) =
+  ((1, 13), (15, 27))
+
+
+/// Handle clicks on the tab labels and branch rows.
+let handleBranchesMouse(
+  state: State,
+  ev: Stdlib.Cli.Stdin.Mouse.Event,
+  body: Stdlib.Cli.UI.Layout.Region)
+  : Option<Step> =
+  let (tree, _inner) = onboardingPanes(state, body)
+  match tree, ev.button with
+  | Some(region), Left ->
+    let block = treeBlock(region)
+    match cellIn(block, ev) with
+    | Some((1, column)) ->
+      let ((_pFrom, pTo), (bFrom, bTo)) = leftTitleSpots()
+      if column <= pTo then
+        Some(Step.Continue(packagesOpened(state)))
+      else if column >= bFrom && column <= bTo then
+        Some(Step.Continue(branchesOpened(state)))
+      else
+        None
+    | Some((row, _column))
+      when state.onboarding.workspace.left == LeftTab.BranchesTab && row >= 3 ->
+      let opened = treeFocused(state, Keys.ToPane)
+      Some(Step.Continue(branchTaken(opened, branchFirst(state, region.rows) + row - 3)))
+    | _ -> None
+  | _ -> None
+
+
+/// Main and every open branch; this list is deliberately not Home's capped summary.
+let branchChoices(current: Uuid): List<BranchChoice> =
+  let choice(id: Uuid, name: String): BranchChoice =
+    BranchChoice { id = id, name = name, detail = if id == current then "current" else "" }
+
+  let others =
+    SCM.Branch.list()
+    |> Stdlib.List.filter(fun b -> Stdlib.Bool.not(b.merged))
+    |> Stdlib.List.sortBy(fun b -> Stdlib.String.toLowercase(b.name))
+    |> Stdlib.List.map(fun b -> choice(b.id, b.name))
+
+  Stdlib.List.prepend(others, choice(SCM.Branch.mainBranchId, SCM.Branch.mainBranchName))
+
+
+/// Move the window to branch <param id>: the process overlay first, then the SCM picture.
+let branchSwitched(state: State, id: Uuid, name: String): State =
+  forceScmRefresh(
+    { onBranch(state, id) with
+        messageKind = MessageKind.Succeeded
+        message = "switched to " + name })

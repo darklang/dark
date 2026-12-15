@@ -1,0 +1,312 @@
+module Darklang.Cli.Workspace
+
+// Display permissions, approvals and configuration over the panel. Enter puts a command on the
+// prompt for the user to edit and run. Reload the page afterward.
+
+/// The `⚙` beside the `?` at the end of the search bar.
+let settingsIcon(state: State, body: Stdlib.Cli.UI.Layout.Region): Stdlib.Cli.UI.Layout.Region =
+  let help = helpIcon(state, body)
+  Stdlib.Cli.UI.Layout.Region { top = help.top, left = help.left - 3, rows = 1, cols = 3 }
+
+
+/// Settings read at startup. Changes take effect on the next launch.
+val settingsAtStart =
+  [ "exec.workers"
+    "exec.policy"
+    "exec.maxInstructions"
+    "exec.maxBytes"
+    "exec.spread"
+    "exec.storePollMs"
+    "http.maxConnectionsPerHost"
+    "http.loopback"
+    "http.private"
+    "trace.maxEvents"
+    "trace.keep"
+    "trace.maxMb" ]
+
+
+/// Show each approved function and version. Offer to review changed functions, forget missing
+/// ones or inspect current ones.
+let approvalRows(state: State): List<(String * String)> =
+  let dim(s: String): String = Stdlib.Cli.UI.Colors.dimText(s)
+  let approvals = Permissions.Command.approvedVersions(state.accountId)
+  let rows =
+    approvals
+    |> Stdlib.List.map(fun pair ->
+      let (name, hash) = pair
+      let version = Permissions.Command.shortVersion(hash)
+      match Permissions.Command.latestVersion(state.branchId, name) with
+      | None ->
+        (
+          "  " + traceNote("✗") + " " + name + dim("  " + version + " · the function is gone"),
+          "permissions remove --for " + name + " --all")
+      | Some(latest) when latest != hash ->
+        (
+          "  "
+          + traceNote("~")
+          + " "
+          + name
+          + dim("  " + version + " · changed since: not in effect"),
+          "permissions update " + name)
+      | Some(_) ->
+        (
+          "  "
+          + Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "✓")
+          + " "
+          + name
+          + dim("  " + version),
+          "permissions show " + name))
+
+  let stale =
+    if Permissions.Command.approvalsStale() && Stdlib.Bool.not(Stdlib.List.isEmpty(approvals)) then
+      [ (dim("  the approval check changed since these were saved: update re-reviews one"), "") ]
+    else
+      []
+
+  if Stdlib.List.isEmpty(rows) then
+    [ (dim("  none · one is saved when a run asks and you choose to remember it"), "") ]
+  else
+    Stdlib.List.concat(rows, stale)
+
+
+/// Show each setting's value, source, effective time and description alongside its config set
+/// command.
+let configRows(): List<(String * String)> =
+  let dim(s: String): String = Stdlib.Cli.UI.Colors.dimText(s)
+  // Ignore styling when measuring column widths.
+  let pad(s: String, n: Int64): String =
+    let width = Stdlib.String.displayWidth(Stdlib.Cli.Tui.Text.stripSgr(s))
+    s
+    + (Stdlib.String.checkedRepeat(" ", Stdlib.max(1, n - width)) |> Stdlib.Result.withDefault(" "))
+
+  let rows = Config.settings() |> Stdlib.List.map(fun s -> Config.current(s))
+  let widest(f: Config.Current -> String): Int64 =
+    rows
+    |> Stdlib.List.map(fun r -> Stdlib.String.displayWidth(f(r)))
+    |> Stdlib.List.fold(0, fun(a, b) -> Stdlib.max(a, b))
+
+  // Leave two spaces between columns.
+  let keyCols = widest(fun r -> r.key) + 2
+  let valueCols = widest(fun r -> r.value) + 2
+  let sourceCols = widest(fun r -> r.source) + 2
+  let appliesCols = Stdlib.String.length("on next start") + 2
+  rows
+  |> Stdlib.List.map(fun now ->
+    let shown = if now.source == "set" then now.value else dim(now.value)
+    let applies = if Stdlib.List.contains(settingsAtStart, now.key) then "on next start" else ""
+    let row =
+      (
+        "  "
+        + pad(now.key, keyCols)
+        + pad(shown, valueCols)
+        + pad(dim(now.source), sourceCols)
+        + pad(dim(applies), appliesCols)
+        + dim(now.what),
+        "config set " + now.key + " " + (if now.source == "set" then now.value else ""))
+
+    // These addresses also require a grant for the URL.
+    if now.key == "http.loopback" || now.key == "http.private" then
+      [ row
+        (
+          dim(
+            "  "
+            + pad("", keyCols)
+            + "on its own it opens nothing: a run still needs a grant for the URL"),
+          "") ]
+    else
+      [ row ])
+  |> Stdlib.List.flatten
+
+
+/// Pair each settings row with the command Enter puts on the prompt.
+let settingsRows(state: State): List<(String * String)> =
+  let dim(s: String): String = Stdlib.Cli.UI.Colors.dimText(s)
+  let heading(s: String): (String * String) = (sectionHeading(s), "")
+  let pad(s: String, n: Int64): String =
+    s
+    + (Stdlib.String.checkedRepeat(" ", Stdlib.max(1, n - Stdlib.String.length(s)))
+       |> Stdlib.Result.withDefault(" "))
+
+  let policy = Permissions.Command.currentPolicy()
+  let rule(mark: String, r: LanguageTools.Permissions.Rule): (String * String) =
+    let text = LanguageTools.Permissions.renderRule(r)
+    ("  " + mark + " " + text, "permissions remove " + Stdlib.Cli.Process.shellQuote(text))
+
+  let config = configRows()
+  Stdlib.List.flatten(
+    [ [ heading("what your code may do"), (dim("  allowed"), "") ]
+      policy.allow
+      |> Stdlib.List.map(fun r ->
+        rule(Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "✓"), r))
+
+      [ ("  + allow something more", "permissions allow ") ]
+      [ ("", ""), (dim("  denied, whatever else says"), "") ]
+      policy.deny |> Stdlib.List.map(fun r -> rule(traceNote("✗"), r))
+      [ ("  + deny something", "permissions deny "), ("", ""), heading("approved functions") ]
+      approvalRows(state)
+      [ ("", ""), heading("config") ]
+      config ])
+
+
+/// Find a row with a command from <param from>, searching backward if <param by> is negative.
+let settingsNext(rows: List<(String * String)>, from: Int64, by: Int64): Option<Int64> =
+  let count = Stdlib.List.length(rows)
+  let indices =
+    if by < 0 then
+      (Stdlib.List.checkedRange(0, Stdlib.min(from, count - 1)) |> Stdlib.Result.withDefault([]))
+      |> Stdlib.List.reverse
+    else
+      Stdlib.List.checkedRange(Stdlib.max(0, from), count - 1) |> Stdlib.Result.withDefault([])
+
+  indices
+  |> Stdlib.List.findFirst(fun i ->
+    match Stdlib.List.getAt(rows, i) with
+    | Some((_text, command)) -> command != ""
+    | None -> false)
+
+
+let settingsOpened(state: State): State =
+  let rows = settingsRows(state)
+  let at = settingsNext(rows, 0, 1) |> Stdlib.Option.withDefault(0)
+  withWorkspace(
+    state,
+    { state.onboarding.workspace with
+        help = None
+        settings = Some(SettingsPage { rows = rows, at = at, scroll = 0 }) })
+
+
+let settingsClosed(state: State): State =
+  withWorkspace(state, { state.onboarding.workspace with settings = None })
+
+
+/// Reload settings after a command and preserve the cursor position.
+let settingsRefreshed(state: State): State =
+  match state.onboarding.workspace.settings with
+  | Some(page) ->
+    let rows = settingsRows(state)
+    let at = Stdlib.min(page.at, Stdlib.List.length(rows) - 1)
+    withWorkspace(
+      state,
+      { state.onboarding.workspace with settings = Some({ page with rows = rows, at = at }) })
+  | None -> state
+
+
+/// Move <param by> selectable rows, scrolling to keep the cursor visible.
+let settingsMoved(state: State, by: Int64): State =
+  match state.onboarding.workspace.settings with
+  | Some(page) ->
+    let step = if by < 0 then 0 - 1 else 1
+    let at =
+      (Stdlib.List.checkedRange(1, Stdlib.max(1, if by < 0 then 0 - by else by))
+       |> Stdlib.Result.withDefault([ 1 ]))
+      |> Stdlib.List.fold(page.at, fun(here, _i) ->
+        // Stop at the first or last selectable row.
+        settingsNext(page.rows, here + step, step) |> Stdlib.Option.withDefault(here))
+
+    let rows = Stdlib.max(1, (peekRegion(bodyRegionNow())).rows - 3)
+    let scroll =
+      if at < page.scroll then
+        at
+      else if at >= page.scroll + rows then
+        at - rows + 1
+      else
+        page.scroll
+
+    withWorkspace(
+      state,
+      { state.onboarding.workspace with settings = Some({ page with at = at, scroll = scroll }) })
+  | None -> state
+
+
+/// Select <param row> if it has a command.
+let settingsAt(state: State, row: Int64): State =
+  match state.onboarding.workspace.settings with
+  | Some(page) ->
+    match Stdlib.List.getAt(page.rows, row) with
+    | Some((_text, command)) when command != "" ->
+      withWorkspace(
+        state,
+        { state.onboarding.workspace with settings = Some({ page with at = row }) })
+    | _ -> state
+  | None -> state
+
+
+/// Copy the selected command to the prompt for editing.
+let settingsTaken(state: State): State =
+  match state.onboarding.workspace.settings with
+  | Some(page) ->
+    match Stdlib.List.getAt(page.rows, page.at) with
+    | Some((_text, command)) when command != "" ->
+      { state with
+          onboarding = { state.onboarding with field = Stdlib.Cli.UI.TextField.fromText(command) } }
+    | _ -> state
+  | None -> state
+
+
+/// Toggle settings with Ctrl+G. Return None for prompt keys so the user can still type and run
+/// commands with the page open.
+let handleSettingsKey(
+  state: State,
+  key: Stdlib.Cli.Stdin.Key.Key,
+  modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers)
+  : Option<Step> =
+  let o = state.onboarding
+  let workspace = o.workspace
+  let open = Stdlib.Option.isSome(workspace.settings)
+  let free = Stdlib.Option.isNone(workspace.form) && Stdlib.Bool.not(workspace.searching)
+  if modifiers.ctrl && key == Stdlib.Cli.Stdin.Key.Key.G && free then
+    Some(Step.Continue(if open then settingsClosed(state) else settingsOpened(state)))
+  else if Stdlib.Bool.not(open) || Stdlib.Bool.not(free) || modifiers.ctrl then
+    None
+  else
+    match key with
+    | Escape when Stdlib.List.isEmpty(workspace.completions) ->
+      Some(Step.Continue(settingsClosed(state)))
+    | UpArrow when Stdlib.List.isEmpty(workspace.completions) ->
+      Some(Step.Continue(settingsMoved(state, 0 - 1)))
+    | DownArrow when Stdlib.List.isEmpty(workspace.completions) ->
+      Some(Step.Continue(settingsMoved(state, 1)))
+    | Enter when o.field.text == "" -> Some(Step.Continue(settingsTaken(state)))
+    | Enter ->
+      // Refresh settings after running the typed line.
+      match handleWorkspaceKeyRest(state, key, modifiers, None) with
+      | Some(Continue(ran)) -> Some(Step.Continue(settingsRefreshed(ran)))
+      | Some(other) -> Some(other)
+      | None -> None
+    | _ -> None
+
+
+let renderSettings(
+  page: SettingsPage,
+  body: Stdlib.Cli.UI.Layout.Region)
+  : List<Stdlib.Cli.UI.Layout.Span> =
+  let region = peekRegion(body)
+  let rows = Stdlib.max(0, region.rows - 2)
+  let title =
+    " "
+    + Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "⚙ ")
+    + Stdlib.Cli.UI.Colors.boldText("settings")
+    + Stdlib.Cli.UI.Colors.dimText("   ↑↓ choose · ⏎ put it on the line · esc closes")
+
+  let lines =
+    page.rows
+    |> Stdlib.List.indexedMap(fun(i, row) ->
+      let (text, command) = row
+      // Only rows with commands can be selected.
+      if i == page.at && command != "" then
+        Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "▸")
+        + Stdlib.String.dropFirst(text, 1)
+      else
+        text)
+    |> Stdlib.List.drop(page.scroll)
+    |> Stdlib.List.take(rows)
+
+  shadedBlock(region, panelShade, Stdlib.List.flatten([ [ title, "" ], lines ]))
+
+
+let settingsHints(): String =
+  Frame.formatHints(
+    [ ("↑↓", "choose")
+      ("⏎", "put it on the line, then ⏎ runs it")
+      ("^g", "close")
+      ("esc", "close") ])

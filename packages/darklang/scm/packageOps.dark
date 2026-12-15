@@ -40,7 +40,7 @@ type Authored =
 /// describes the store rather than the request.
 ///
 /// Every authoring surface goes through here rather than calling `add`: the CLI's fn/type/value/module
-/// commands, the workbench, and the LSP's file provider.
+/// commands, the workspace, and the LSP's file provider.
 let addAuthored(
   branchId: Uuid,
   ops: List<LanguageTools.ProgramTypes.PackageOp>)

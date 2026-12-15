@@ -16,7 +16,7 @@ type Item = (LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramType
 /// Resolve item hashes to display names, as a hash-string -> name dict, each spelled from
 /// <param currentModule>.
 ///
-/// For the workbench's dependency panes, which resolve a batch of hashes once and then look each up
+/// For the workspace's dependency panes, which resolve a batch of hashes once and then look each up
 /// while rendering. `[]` gives the fully-qualified form, which is what a standalone list wants. A caller
 /// that knows where the reader is standing should say so: reading one item's references from inside a
 /// module, the path back up to the root is the noise it looks like.

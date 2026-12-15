@@ -5,7 +5,7 @@
 /// Part of `Darklang.Cli.Tests`.
 module Darklang.Cli.Tests.Tui
 
-// ── Workbench canvas (spans -> rows) ──
+// ── Canvas (spans -> rows) ──
 
 let canvasRegion(): Stdlib.Cli.UI.Layout.Region =
   Stdlib.Cli.UI.Layout.Region { top = 1, left = 1, rows = 4, cols = 10 }

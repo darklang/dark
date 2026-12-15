@@ -386,7 +386,7 @@ module HandleCommand =
       [ "Darklang.Cli.executeCliCommand"
         "Darklang.Cli.Registry.allCommands"
         "Darklang.Cli.initState"
-        "Darklang.Cli.Workbench.execute" ]
+        "Darklang.Cli.Workspace.launch" ]
       |> List.choose (fun n -> Map.tryFind n byName)
       |> Set.ofList
 

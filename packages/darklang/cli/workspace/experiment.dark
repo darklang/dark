@@ -1,0 +1,854 @@
+/// EXPERIMENT, to be removed: an alternative layout for the workspace, with the prompt docked under a
+/// code editor. It is kept as a debt for now, to try ideas out; nothing new should depend on
+/// it, and what proves itself moves into the workspace before this goes.
+///
+/// It reuses the session, so switching layouts keeps the current branch, command line, open
+/// tabs and scroll positions. `experiment-editor.dark` holds its editor.
+module Darklang.Cli.Workspace
+
+let executeExperiment(cliState: AppState, args: List<String>): AppState =
+  launch(cliState, args, Ux.Workspace, ScreenLayout.Experiment)
+
+
+let helpExperiment(_state: AppState): String =
+  [ "EXPERIMENT, to be removed: the prompt docked under a code editor."
+    "It is here to try ideas out; use `dark` for your work."
+    ""
+    "Usage: experiment [--live]"
+    "  --live  Follow changes to the store."
+    ""
+    "Write multiline Dark code on the left. Enter adds a line. F5 runs the whole draft."
+    "Press F5 on an empty editor to load and run an example. PgUp/PgDn scroll results."
+    "F3 opens the command console. F2 returns to your code. Drafts last for this session."
+    "In the console, Enter runs a command or expression. Tab completes a name."
+    "Ctrl+P opens packages, Ctrl+B opens branches and Ctrl+F finds an item."
+    "Ctrl+K opens actions and shortcuts. Alt+H finds a previous line to edit before running it."
+    "Ctrl+R reviews changes. Ctrl+D quits and clears the session."
+    "Use the arrows and Enter to choose an action, or click it."
+    "Esc at an empty console returns home. Resume console brings your results back."
+    "To go back in place, open Ctrl+K and choose \"back to the usual layout\"." ]
+  |> Stdlib.String.join("\n")
+
+
+let withLayout(state: State, layout: ScreenLayout): State =
+  withWorkspace(state, { state.onboarding.workspace with layout = layout })
+
+
+let isExperiment(state: State): Bool =
+  state.ux == Ux.Workspace && state.onboarding.workspace.layout == ScreenLayout.Experiment
+
+
+/// Keep the status and input accessible even when a page fills the width.
+let panelBody(state: State, body: Stdlib.Cli.UI.Layout.Region): Stdlib.Cli.UI.Layout.Region =
+  if Stdlib.Bool.not(isExperiment(state)) then
+    body
+  else
+    let above = { body with rows = Stdlib.max(0, body.rows - 3) }
+    let (tree, inner) = onboardingPanes(state, body)
+    // A stacked page should leave the navigation column available.
+    if
+      body.cols < peekStackCols
+      && Stdlib.Option.isSome(tree)
+      && state.onboarding.workspace.panelWidth == PanelWidth.Side
+    then
+      { above with left = inner.left - 1, cols = inner.cols + 2 }
+    else
+      above
+
+
+/// The experiment uses terminal colors and text glyphs so every action is legible in monochrome.
+val experimentHighlight = "\e[48;2;67;46;81m"
+
+
+val experimentSurface = "\e[48;2;37;36;55m"
+
+val experimentPink = "\e[38;2;255;95;175m"
+
+val experimentLavender = "\e[38;2;203;166;247m"
+
+val experimentMint = "\e[38;2;166;227;161m"
+
+val experimentMuted = "\e[38;2;155;151;179m"
+
+
+let experimentInk(color: String, text: String): String =
+  Stdlib.Cli.UI.Colors.colorize(color, text)
+
+
+let experimentAccent(text: String): String =
+  experimentInk(experimentPink + Stdlib.Cli.UI.Colors.bold, text)
+
+
+/// Restore the background after resets from syntax highlighting, without changing the canvas
+/// coordinates used by selection and mouse handling.
+let experimentTheme(view: Stdlib.Cli.Tui.View, width: Int64): Stdlib.Cli.Tui.View =
+  let base = "\e[48;2;24;24;37m\e[38;2;228;226;245m"
+  { view with rows = view.rows |> Stdlib.List.map(fun row -> withShade(base, row, width)) }
+
+
+let experimentPad(text: String, cols: Int64): String =
+  let clipped = Stdlib.Cli.Tui.Text.clipMarked(text, cols)
+  clipped
+  + Stdlib.String.repeat(" ", Stdlib.max(0, cols - Stdlib.Cli.Tui.Text.styledWidth(clipped)))
+
+
+let experimentIdle(state: State): Bool =
+  let o = state.onboarding
+  let s = o.workspace
+  o.confirm == ""
+  && Stdlib.Bool.not(o.tree.focused || s.searching)
+  && Stdlib.Option.isNone(s.form)
+  && Stdlib.Option.isNone(s.edit)
+  && Stdlib.Option.isNone(s.review)
+  && Stdlib.Option.isNone(s.help)
+  && Stdlib.Option.isNone(s.settings)
+  && Stdlib.Bool.not(panelUp(state))
+
+
+let experimentHome(state: State): Bool =
+  experimentIdle(state)
+  && Stdlib.Bool.not(experimentEditing(state))
+  && (Stdlib.List.isEmpty(state.onboarding.log)
+      || Stdlib.Option.isSome(state.onboarding.workspace.homePick))
+
+
+/// The prompt, its mouse target and the suggestions all use the same column.
+let experimentColumn(
+  state: State,
+  inner: Stdlib.Cli.UI.Layout.Region)
+  : Stdlib.Cli.UI.Layout.Region =
+  let s = state.onboarding.workspace
+  let limit =
+    if Stdlib.Option.isSome(s.edit) then
+      inner.cols
+    else if experimentHome(state) then
+      62
+    else
+      96
+
+  let cols = Stdlib.min(limit, inner.cols - 2)
+  let offset =
+    match s.form with
+    | Some(form) -> Stdlib.max(0, (inner.rows - Stdlib.List.length(formRows(form)) - 5) / 3)
+    | None -> 0
+
+  { inner with
+      cols = cols
+      left = inner.left + (inner.cols - cols) / 2
+      top = inner.top + offset
+      rows = inner.rows - offset }
+
+
+let experimentPromptRow(state: State, inner: Stdlib.Cli.UI.Layout.Region): Int64 =
+  if experimentHome(state) && inner.rows < 10 then
+    0
+  else if experimentHome(state) && inner.rows >= 10 then
+    if inner.rows >= 16 then
+      7 + (inner.rows - 16) / 2
+    else
+      3 + (inner.rows - 10) / 2
+  else
+    inner.rows - 1
+
+
+let experimentLogo(rows: Int64): List<String> =
+  if rows < 16 then
+    [ experimentAccent("◆  D A R K") + experimentInk(experimentLavender, "    STUDIO  2") ]
+  else
+    [ experimentInk(experimentPink, "████▄   ▄███▄  █████▄  ██  ██")
+      experimentInk("\e[38;2;248;107;196m", "██  ██ ██   ██ ██  ██  ██ ██ ")
+      experimentInk("\e[38;2;234;128;218m", "██  ██ ███████ █████▀  ███▀  ")
+      experimentInk("\e[38;2;217;147;232m", "██  ██ ██   ██ ██  ██  ██ ██ ")
+      experimentInk(experimentLavender, "████▀  ██   ██ ██   ██ ██  ██") ]
+
+
+/// The same actions drive the keyboard selection and the clickable rows.
+let experimentActions(state: State): List<PaletteRow> =
+  let row(label: String, keys: String, detail: String, action: PaletteDo): PaletteRow =
+    PaletteRow { label = label, keys = keys, detail = detail, action = action }
+
+  let first =
+    if Stdlib.List.isEmpty(state.onboarding.log) then
+      row("Run example", "1 + 2", "Run 1 + 2 in Dark and see the result.", PaletteDo.Run("1 + 2"))
+    else
+      row("Resume console", "Esc", "Return to your commands and results.", PaletteDo.ResumeConsole)
+
+  [ first
+    row(
+      "Browse packages",
+      "Ctrl+P",
+      "Explore modules and open their source code.",
+      paletteCtrl(Stdlib.Cli.Stdin.Key.Key.P))
+
+    row(
+      "New function",
+      "",
+      "Fill in a function name, parameters and body.",
+      PaletteDo.Create(FormKind.NewFn))
+
+    row(
+      "Find code",
+      "Ctrl+F",
+      "Search packages and builtins by name.",
+      paletteCtrl(Stdlib.Cli.Stdin.Key.Key.F))
+
+    row(
+      "Read docs",
+      "",
+      "Choose a topic from the Dark documentation.",
+      PaletteDo.Browse(BrowserSection.Documentation))
+
+    row(
+      "Review changes",
+      "Ctrl+R",
+      "Inspect changes on this branch before committing.",
+      paletteCtrl(Stdlib.Cli.Stdin.Key.Key.R))
+
+    row(
+      "Command history",
+      "Alt+H",
+      "Pick a previous command to edit or run again.",
+      PaletteDo.OpenHistory)
+
+    row("All actions", "Ctrl+K", "Search for a command or shortcut.", PaletteDo.OpenActions) ]
+
+
+/// The home menu only owns navigation while the prompt is empty. Typing goes straight
+/// to the normal command line, including paste, completion and history handling.
+let experimentNavigate(
+  state: State,
+  key: Stdlib.Cli.Stdin.Key.Key,
+  modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers)
+  : Option<Step> =
+  let s = state.onboarding.workspace
+  let select(pick: Option<Int64>): Option<Step> =
+    Some(Step.Continue(withWorkspace(state, { s with homePick = pick })))
+
+  if Stdlib.Bool.not(Stdlib.List.isEmpty(s.completions)) then
+    None
+  else if
+    key == Stdlib.Cli.Stdin.Key.Key.Escape
+    && Stdlib.Bool.not(Stdlib.List.isEmpty(state.onboarding.log))
+  then
+    select(if Stdlib.Option.isSome(s.homePick) then None else Some(0))
+  else if Stdlib.Bool.not(experimentHome(state)) then
+    None
+  else
+    let actions = experimentActions(state)
+    let count = Stdlib.List.length(actions)
+    let i = Stdlib.Option.withDefault(s.homePick, 0)
+    match key with
+    | Tab -> select(Some((i + (if modifiers.shift then count - 1 else 1)) % count))
+    | UpArrow -> select(Some((i + count - 2) % count))
+    | DownArrow -> select(Some((i + 2) % count))
+    | LeftArrow -> select(Some(i - i % 2))
+    | RightArrow -> select(Some(i - i % 2 + 1))
+    | Enter ->
+      match Stdlib.List.getAt(actions, i) with
+      | Some(action) -> paletteDone(state, action)
+      | None -> None
+    | _ -> None
+
+
+let experimentStart(
+  state: State,
+  inner: Stdlib.Cli.UI.Layout.Region)
+  : List<(Stdlib.Cli.UI.Layout.Region * PaletteRow)> =
+  if Stdlib.Bool.not(experimentHome(state)) || state.onboarding.field.text != "" then
+    []
+  else
+    let top = experimentPromptRow(state, inner) + (if inner.rows < 10 then 2 else 3)
+    let cols = (inner.cols - 3) / 2
+    experimentActions(state)
+    |> Stdlib.List.take(Stdlib.max(0, (inner.rows - top) * 2))
+    |> Stdlib.List.indexedMap(fun(i, action) ->
+      (
+        Stdlib.Cli.UI.Layout.Region
+          { top = inner.top + top + i / 2
+            left = inner.left + i % 2 * (cols + 3)
+            rows = 1
+            cols = cols },
+        action))
+
+
+/// Show actual open pages, newest first. The original index restores each tab's scroll.
+let experimentOpenPages(
+  state: State,
+  inner: Stdlib.Cli.UI.Layout.Region)
+  : List<(Stdlib.Cli.UI.Layout.Region * Int64 * Peek)> =
+  let top = experimentPromptRow(state, inner) + 10
+  if
+    Stdlib.Bool.not(experimentHome(state)) || state.onboarding.field.text != "" || top >= inner.rows
+  then
+    []
+  else
+    panelTabs(state)
+    |> Stdlib.List.indexedMap(fun(i, tab) -> (i, tab))
+    |> Stdlib.List.reverse
+    |> Stdlib.List.take(Stdlib.min(4, inner.rows - top))
+    |> Stdlib.List.indexedMap(fun(i, pair) ->
+      let (index, tab) = pair
+      ({ inner with top = inner.top + top + i, rows = 1 }, index, tab))
+
+
+let renderExperimentStart(
+  state: State,
+  inner: Stdlib.Cli.UI.Layout.Region)
+  : List<Stdlib.Cli.UI.Layout.Span> =
+  let prompt = experimentPromptRow(state, inner)
+  let logo = if inner.rows < 10 then [] else experimentLogo(inner.rows)
+  let top = if inner.rows < 10 then 0 else prompt - Stdlib.List.length(logo) - 2
+  let art =
+    logo
+    |> Stdlib.List.indexedMap(fun(i, line) ->
+      let col = (inner.cols - Stdlib.Cli.Tui.Text.styledWidth(line)) / 2
+      Stdlib.Cli.UI.Layout.at(inner, top + i, col, line))
+    |> Stdlib.List.flatten
+
+  let actions = experimentStart(state, inner)
+  let pick = Stdlib.Option.withDefault(state.onboarding.workspace.homePick, 0)
+  let choices =
+    actions
+    |> Stdlib.List.indexedMap(fun(i, pair) ->
+      let (r, action) = pair
+      let selected = pick == i
+      let lead = if selected then experimentAccent(" ▸ ") else "   "
+      let key = if r.cols < 26 && i != 0 then "" else action.keys + " "
+      let label = if selected then Stdlib.Cli.UI.Colors.boldText(action.label) else action.label
+      let line =
+        experimentPad(lead + label, r.cols - Stdlib.String.displayWidth(key))
+        + experimentInk(experimentLavender, key)
+
+      let text = if selected then withShade(experimentHighlight, line, r.cols) else line
+      Stdlib.Cli.UI.Layout.at(r, 0, 0, text))
+    |> Stdlib.List.flatten
+
+  let explanation =
+    match Stdlib.List.getAt(actions, pick) with
+    | Some((_, action)) when prompt + 8 < inner.rows ->
+      let col = Stdlib.max(0, (inner.cols - Stdlib.String.displayWidth(action.detail)) / 2)
+      Stdlib.Cli.UI.Layout.at(inner, prompt + 8, col, experimentInk(experimentMuted, action.detail))
+    | _ -> []
+
+  let pages = experimentOpenPages(state, inner)
+  let recent =
+    pages
+    |> Stdlib.List.map(fun((r, _i, tab)) ->
+      let name = Stdlib.String.join(Stdlib.List.append(tab.modules, tab.name), ".")
+      let line = experimentInk(experimentLavender, "  ↗  ") + name
+      Stdlib.Cli.UI.Layout.at(r, 0, 0, Stdlib.Cli.Tui.Text.clipMarked(line, r.cols)))
+    |> Stdlib.List.flatten
+
+  Stdlib.List.flatten(
+    [ art
+      choices
+      explanation
+      if Stdlib.List.isEmpty(pages) then
+        []
+      else
+        Stdlib.Cli.UI.Layout.at(inner, prompt + 9, 0, experimentAccent("Open tabs"))
+
+      recent ])
+
+
+let experimentConsoleFocused(state: State): Bool =
+  let o = state.onboarding
+  let s = o.workspace
+  let pageFocused =
+    s.help
+    |> Stdlib.Option.map(fun p -> p.focused)
+    |> Stdlib.Option.withDefault(false)
+
+  Stdlib.Bool.not(o.tree.focused || s.searching || pageFocused)
+  && (Stdlib.Option.isNone(s.settings) || o.field.text != "")
+
+
+/// A position indicator for the current input destination, independent of color.
+let experimentFocus(state: State): String =
+  let o = state.onboarding
+  let s = o.workspace
+  if o.confirm != "" then
+    "Commit this change?"
+  else if s.searching then
+    "Search"
+  else if o.tree.focused then
+    if s.left == LeftTab.BranchesTab then "Branches" else "Packages"
+  else if Stdlib.Option.isSome(s.settings) && o.field.text == "" then
+    "Settings"
+  else
+    match s.help with
+    | Some(page) when page.focused -> page.name
+    | _ -> "Console"
+
+
+/// Distinguish submitted lines, output and trace links without changing shared scrollback.
+let experimentTranscript(line: String, cols: Int64): List<String> =
+  let plain = Stdlib.Cli.Tui.Text.stripSgr(line)
+  if plain == "" then
+    [ "" ]
+  else if Stdlib.String.startsWith(plain, "› ") then
+    wrapRow(cols - 3, Stdlib.String.dropFirst(plain, 2))
+    |> Stdlib.List.indexedMap(fun(i, part) ->
+      let lead = if i == 0 then experimentAccent(" ❯ ") else "   "
+      withShade(experimentSurface, lead + Stdlib.Cli.UI.Colors.boldText(part), cols))
+  else if Stdlib.Option.isSome(traceIn(line)) then
+    [ experimentInk(
+        experimentMuted,
+        "  ╰─ "
+        + Stdlib.String.replaceAll(Stdlib.String.trim(plain), "^t opens it", "Ctrl+T to open")) ]
+  else
+    let tint =
+      if Stdlib.String.startsWith(Stdlib.String.trimStart(plain), View.errorMarker) then
+        experimentPink
+      else
+        experimentMint
+
+    wrapRow(cols - 3, line) |> Stdlib.List.map(fun part -> experimentInk(tint, " ┃ ") + part)
+
+
+let renderExperimentPrompt(
+  state: State,
+  region: Stdlib.Cli.UI.Layout.Region)
+  : List<Stdlib.Cli.UI.Layout.Span> =
+  let o = state.onboarding
+  let (_tree, inner) = onboardingPanes(state, region)
+  let (shown, guide, prompt) = onboardingLayout(state, inner)
+  let active = experimentConsoleFocused(state)
+  let home = experimentHome(state)
+  let field =
+    if o.confirm != "" then
+      "  y commits · any other key cancels"
+    else if active then
+      experimentAccent("❯ ")
+      + Stdlib.Cli.UI.TextField.renderInline(o.field, onboardingFieldWidth(inner))
+      + (if o.field.text == "" then
+           experimentInk(
+             experimentMuted,
+             if home then
+               " Type a command or expression, or choose below"
+             else
+               " Command or expression")
+         else
+           "")
+    else
+      experimentInk(experimentMuted, "❯ " + o.field.text)
+
+  let output =
+    if home then
+      renderExperimentStart(state, inner)
+    else
+      shown
+      |> Stdlib.List.indexedMap(fun(i, line) -> Stdlib.Cli.UI.Layout.at(inner, i, 0, line))
+      |> Stdlib.List.flatten
+
+  let box =
+    { inner with top = inner.top + guide, left = inner.left - 2, rows = 3, cols = inner.cols + 4 }
+
+  let tint = if active then experimentPink else experimentMuted
+  let edge(text: String): String = experimentInk(tint, text)
+  let label =
+    if home then
+      experimentAccent(" Experiment ")
+    else
+      experimentAccent(" " + experimentFocus(state) + " ")
+
+  let scope = o.workspace.inModule
+  let changed = state.scmStatus.changed
+  let status =
+    if changed == 0 then
+      experimentInk(experimentMint, " clean ")
+    else
+      experimentInk("\e[38;2;250;179;135m", " " + Stdlib.display(changed) + " changed  Ctrl+R ")
+
+  let context =
+    if scope != "" then
+      scope + " "
+    else if state.live then
+      "live "
+    else
+      ""
+
+  let caption =
+    Stdlib.Cli.Tui.Text.clipMarked(
+      label + context,
+      box.cols - 7 - Stdlib.Cli.Tui.Text.styledWidth(status))
+
+  let rule = box.cols - 4 - Stdlib.Cli.Tui.Text.styledWidth(caption + status)
+  let cap = edge("╭─") + caption + edge(Stdlib.String.repeat("─", rule)) + status + edge("─╮")
+  let middle = edge("│ ") + experimentPad(field, inner.cols) + edge(" │")
+  let bottom = edge("╰" + Stdlib.String.repeat("─", box.cols - 2) + "╯")
+  Stdlib.List.flatten(
+    [ output
+      Stdlib.Cli.UI.Layout.at(box, 0, 0, cap)
+      Stdlib.Cli.UI.Layout.at(box, 1, 0, middle)
+      Stdlib.Cli.UI.Layout.at(box, 2, 0, bottom) ])
+
+
+/// Suggestions open below the centered prompt and above the docked prompt.
+let experimentSuggestions(
+  state: State,
+  inner: Stdlib.Cli.UI.Layout.Region)
+  : (Stdlib.Cli.UI.Layout.Region * Int64) =
+  let prompt = experimentPromptRow(state, inner)
+  if prompt < inner.rows - 1 then
+    ({ inner with top = inner.top + prompt + 2, rows = inner.rows - prompt - 2 }, 0 - 1)
+  else
+    ({ inner with rows = inner.rows - 1 }, prompt - 1)
+
+
+/// Reserve one row for the prompt and one for the result count on short screens.
+let experimentCompletionWindow(
+  workspace: WorkspaceState,
+  inner: Stdlib.Cli.UI.Layout.Region)
+  : (Int64 * List<(String * String)>) =
+  completionSlice(workspace, Stdlib.max(2, Stdlib.min(completionsShown, inner.rows - 2)))
+
+
+let experimentCompleting(state: State): Bool =
+  let s = state.onboarding.workspace
+  experimentConsoleFocused(state)
+  && Stdlib.Option.isNone(s.form)
+  && Stdlib.Option.isNone(s.edit)
+  && Stdlib.Option.isNone(s.review)
+  && Stdlib.List.length(s.completions) > 0
+
+
+/// Consume clicks on the menu before they reach the page or the trace underneath.
+let experimentCompletionClick(
+  state: State,
+  ev: Stdlib.Cli.Stdin.Mouse.Event,
+  column: Stdlib.Cli.UI.Layout.Region)
+  : Option<Step> =
+  let (inner, anchor) = experimentSuggestions(state, column)
+  let workspace = state.onboarding.workspace
+  let (start, shown) = experimentCompletionWindow(workspace, inner)
+  let count = Stdlib.List.length(shown)
+  let height = if count < Stdlib.List.length(workspace.completions) then count + 1 else count
+  let menu =
+    { inner with
+        top = if anchor < 0 then inner.top else inner.top + anchor - height
+        cols = completionWidth(inner)
+        rows = height }
+
+  match cellIn(menu, ev) with
+  | Some((row, _)) when row < count ->
+    let picked = withWorkspace(state, { workspace with completion = start + row })
+    Some(Step.Continue(completionTaken(picked)))
+  | Some(_) -> Some(Step.Continue(state))
+  | None -> None
+
+
+let experimentClick(
+  state: State,
+  ev: Stdlib.Cli.Stdin.Mouse.Event,
+  region: Stdlib.Cli.UI.Layout.Region)
+  : Option<Step> =
+  if
+    Stdlib.Bool.not(isExperiment(state))
+    || ev.button != Stdlib.Cli.Stdin.Mouse.Button.Left
+    || Stdlib.Option.isSome(state.onboarding.workspace.palette)
+  then
+    None
+  else
+    let (_tree, inner) = onboardingPanes(state, bodyArea(state, region))
+    if experimentCompleting(state) then
+      experimentCompletionClick(state, ev, inner)
+    else
+      match experimentStart(state, inner)
+            |> Stdlib.List.findFirst(fun((r, _)) -> Stdlib.Option.isSome(cellIn(r, ev))) with
+      | Some((_, action)) -> paletteDone(treeFocused(state, Keys.Away), action)
+      | None ->
+        match experimentOpenPages(state, inner)
+              |> Stdlib.List.findFirst(fun((r, _, _)) -> Stdlib.Option.isSome(cellIn(r, ev))) with
+        | Some((_, i, _)) -> Some(Step.Continue(tabShown(state, panelTabs(state), i)))
+        // A saved transcript may contain trace links underneath the menu.
+        | None when experimentHome(state) && state.onboarding.field.text == "" ->
+          Some(Step.Continue(state))
+        | None -> None
+
+
+/// Keep Escape in the same place even when the rest of the hints do not fit.
+let experimentBack(state: State): String =
+  let o = state.onboarding
+  let s = o.workspace
+  let label =
+    if o.confirm != "" || Stdlib.Option.isSome(s.dialog) then
+      "Cancel"
+    else if Stdlib.Option.isSome(s.browser) || Stdlib.Option.isSome(s.palette) then
+      "Back"
+    else if Stdlib.Option.isSome(s.form) then
+      match s.form with
+      | Some(form) when form.leaving -> "Keep editing"
+      | _ -> "Cancel"
+    else if experimentEditing(state) then
+      "Console"
+    else if experimentCompleting(state) then
+      "Dismiss"
+    else if Stdlib.Bool.not(experimentIdle(state)) then
+      "Back"
+    else if o.field.text != "" then
+      "Clear"
+    else if Stdlib.List.isEmpty(o.log) then
+      ""
+    else if experimentHome(state) then
+      "Resume"
+    else
+      "Home"
+
+  if label == "" then
+    ""
+  else
+    experimentAccent("‹ " + label) + experimentInk(experimentLavender, " Esc")
+
+
+let experimentFooter(state: State): String =
+  let back = experimentBack(state)
+  let hints = footerHints(state)
+  if back == "" then
+    hints
+  else
+    // Shared the workspace panels also advertise Escape. Keep just the leading button.
+    let sep = Stdlib.Cli.UI.Colors.dimText(" · ")
+    let items =
+      Stdlib.String.split(hints, sep)
+      |> Stdlib.List.filter(fun item ->
+        Stdlib.Bool.not(Stdlib.String.startsWith(item, Frame.keyChip("esc") + " ")))
+
+    Stdlib.String.join(Stdlib.List.prepend(items, back), sep)
+
+
+let experimentHints(state: State): String =
+  let o = state.onboarding
+  let s = o.workspace
+  if o.confirm != "" then
+    Frame.formatHints([ ("y", "commit") ])
+  else if Stdlib.Option.isSome(s.palette) then
+    Frame.formatHints(
+      [ ("↑↓", "choose"), ("Enter", if historyPalette(state) then "edit line" else "select") ])
+  else if Stdlib.Option.isSome(s.form) then
+    match s.form with
+    | Some(form) when form.leaving -> Frame.formatHints([ ("y", "discard") ])
+    | Some(form) when formSlotAt(form) == FormSlot.SlotShape -> formHints(form)
+    | Some(form) when formSlotAt(form) == FormSlot.SlotBody ->
+      Frame.formatHints([ ("Ctrl+S", "save"), ("Enter", "new line"), ("Shift+Tab", "previous") ])
+    | _ -> Frame.formatHints([ ("Tab", "next"), ("Ctrl+S", "save"), ("Shift+Tab", "previous") ])
+  else if experimentEditing(state) then
+    Frame.formatHints(
+      [ ("Enter", "new line"), ("Ctrl+D", "quit"), ("Tab", "indent"), ("PgUp/PgDn", "results") ])
+  else if experimentCompleting(state) then
+    Frame.formatHints(
+      [ ("Tab", "accept"), ("Enter", if s.choosing then "accept" else "run"), ("↑↓", "select") ])
+  else if
+    Stdlib.Option.isSome(s.help)
+    && Stdlib.Bool.not(s.searching)
+    && Stdlib.Bool.not(traceFocused(state))
+  then
+    if experimentConsoleFocused(state) then
+      Frame.formatHints([ ("Tab", "focus page"), ("Enter", "run") ])
+    else
+      Frame.formatHints([ ("↑↓", "scroll"), ("Tab", "console"), ("PgUp/PgDn", "page") ])
+  else if s.searching then
+    Frame.formatHints(
+      [ ("type", "to search")
+        ("↑↓", "choose")
+        ("Enter", if Stdlib.Option.isSome(s.edit) then "insert" else "open") ])
+  else if o.tree.focused && s.left == LeftTab.PackagesTab then
+    Frame.formatHints(
+      [ ("↑↓", "move"), ("Enter", "open"), ("←→", "fold / expand"), ("Tab", "insert name") ])
+  else if
+    Stdlib.Option.isSome(s.edit)
+    || Stdlib.Option.isSome(s.review)
+    || Stdlib.Option.isSome(s.settings)
+    || Stdlib.Option.isSome(s.help)
+    || o.tree.focused
+  then
+    pageHints(state)
+  else if experimentHome(state) && o.field.text == "" then
+    Frame.formatHints(
+      [ ("↑↓←→", "choose"), ("Enter", "select"), ("Ctrl+D", "quit"), ("Tab", "next") ])
+  else if panelUp(state) then
+    Frame.formatHints(
+      [ ("Ctrl+X", "edit")
+        ("Ctrl+N", "next tab")
+        ("Ctrl+W", "close")
+        ("Shift+↑↓", "scroll")
+        ("Ctrl+L", if s.panelWidth == PanelWidth.Full then "shrink" else "expand") ])
+  else if o.field.text == "" then
+    Frame.formatHints([ ("↑↓", "history"), ("Ctrl+K", "actions"), ("Ctrl+D", "quit") ])
+  else
+    Frame.formatHints([ ("Enter", "run"), ("↑↓", "history"), ("Ctrl+K", "actions") ])
+
+
+/// Reserve the right end for feedback, even when the query is longer than the search box.
+let experimentSearchText(workspace: WorkspaceState, cols: Int64): String =
+  let query = workspace.search.text
+  let note =
+    if Stdlib.Bool.not(workspace.searching) then
+      Frame.keyChip("^f")
+    else if workspace.pending then
+      "searching…"
+    else if Stdlib.String.length(Stdlib.String.trim(query)) < 2 then
+      "2+ chars"
+    else if Stdlib.List.isEmpty(workspace.hits) then
+      "no matches"
+    else
+      Stdlib.display(workspace.hit + 1) + "/" + Stdlib.display(Stdlib.List.length(workspace.hits))
+
+  let width = Stdlib.max(1, cols - Stdlib.Cli.Tui.Text.styledWidth(note) - 1)
+  let field =
+    if workspace.searching then
+      Stdlib.Cli.UI.TextField.renderInline(workspace.search, width)
+    else
+      let hint = if width < 27 then "Find" else "Find packages and builtins"
+      Stdlib.Cli.UI.Colors.dimText(if query == "" then hint else query)
+
+  let shown = Stdlib.Cli.Tui.Text.clipMarked(field, width)
+  shown + Stdlib.String.repeat(" ", width + 1 - Stdlib.Cli.Tui.Text.styledWidth(shown)) + note
+
+
+/// Center the picker. Keep the first result at row three for both mouse and keyboard.
+let paletteArea(state: State, region: Stdlib.Cli.UI.Layout.Region): Stdlib.Cli.UI.Layout.Region =
+  let box = paletteRegion(region)
+  if isExperiment(state) then
+    { box with top = region.top + (region.rows - box.rows) / 2 }
+  else
+    box
+
+
+let renderExperimentPalette(
+  state: State,
+  box: Stdlib.Cli.UI.Layout.Region,
+  palette: Palette)
+  : List<Stdlib.Cli.UI.Layout.Span> =
+  let rows = paletteMatches(state, palette.field.text)
+  let count = Stdlib.List.length(rows)
+  let capacity = box.rows - 4
+  let first = paletteFirst(palette, capacity)
+  let history = historyPalette(state)
+  let title = if history then " Session history " else " Actions "
+  let hint = if history then " Filter previous commands" else " Find a command or action"
+  let query =
+    experimentAccent(" ❯ ")
+    + Stdlib.Cli.UI.TextField.renderInline(palette.field, box.cols - 7)
+    + (if palette.field.text == "" then experimentInk(experimentMuted, hint) else "")
+
+  let border(text: String): String = experimentInk(experimentPink, text)
+  let width = box.cols - 2
+  let line(text: String): String = border("│") + experimentPad(text, width) + border("│")
+  let heading =
+    border("╭─")
+    + experimentAccent(title)
+    + border(Stdlib.String.repeat("─", width - Stdlib.String.length(title) - 1) + "╮")
+
+  let note =
+    if count == 0 then
+      if history && Stdlib.List.isEmpty(state.onboarding.workspace.history) then
+        "No commands yet"
+      else
+        "No matches"
+    else
+      Stdlib.display(palette.at + 1) + " / " + Stdlib.display(count)
+
+  let divider =
+    border(
+      "├─ " + note + " " + Stdlib.String.repeat("─", width - Stdlib.String.length(note) - 3) + "┤")
+
+  let results =
+    Stdlib.List.range(0, capacity - 1)
+    |> Stdlib.List.map(fun i ->
+      match Stdlib.List.getAt(rows, first + i) with
+      | None -> line("")
+      | Some(item) ->
+        let selected = first + i == palette.at
+        let key =
+          if item.keys == "" then
+            ""
+          else
+            "  " + experimentInk(experimentLavender, item.keys) + " "
+
+        let name = if selected then Stdlib.Cli.UI.Colors.boldText(item.label) else item.label
+        let space = width - 4 - Stdlib.Cli.Tui.Text.styledWidth(key)
+        let desc =
+          if history || space < 50 then
+            name
+          else
+            experimentPad(name, 27) + " " + experimentInk(experimentMuted, item.detail)
+
+        let text =
+          (if selected then experimentAccent(" ▸ ") else "   ") + experimentPad(desc, space) + key
+
+        if selected then
+          border("│") + withShade(experimentHighlight, text, width) + border("│")
+        else
+          line(text))
+
+  let bottom = border("╰" + Stdlib.String.repeat("─", width) + "╯")
+  shadedBlock(box, experimentSurface, [ heading, line(query), divider, ...results, bottom ])
+
+
+let experimentFormField(form: DeclarationForm): String =
+  match formSlotAt(form) with
+  | SlotName -> "Name"
+  | SlotPairName(_) ->
+    if form.kind == FormKind.NewFn then "Parameter name" else "Field or case name"
+  | SlotPairType(_) ->
+    if form.kind == FormKind.NewFn then "Parameter type" else "Field or case type"
+  | SlotReturns -> if form.kind == FormKind.NewFn then "Return type" else "Type"
+  | SlotBody -> "Body"
+  | SlotShape -> "Type shape"
+
+
+/// An unnamed parameter contributes neither a name nor a type to the declaration.
+let experimentBlankParameter(form: DeclarationForm, at: Int64): Bool =
+  match Stdlib.List.getAt(formSlots(form), at) with
+  | Some(SlotPairName(i)) when form.kind == FormKind.NewFn ->
+    Stdlib.List.getAt(form.pairs, i)
+    |> Stdlib.Option.map(fun((name, _)) -> Stdlib.String.trim(name.text) == "")
+    |> Stdlib.Option.withDefault(false)
+  | _ -> false
+
+
+let experimentFormExample(form: DeclarationForm): String =
+  if form.kind != FormKind.NewFn then
+    ""
+  else
+    match formSlotAt(form) with
+    | SlotName -> "Give your function a name, e.g. double"
+    | SlotPairName(0) -> "Try n, or press Tab for no parameters"
+    | SlotPairName(_) -> "Tab skips this extra parameter"
+    | SlotPairType(_) -> "Enter a type, e.g. Int64"
+    | SlotReturns -> "What type comes back? Try Int64"
+    | SlotBody ->
+      match formFilledPairs(form) with
+      | [(name, "Int64")] when form.returns.text == "Int64" ->
+        "Try an expression like " + name + " * 2"
+      | [] when form.returns.text == "Int64" -> "Try an expression like 6 * 7"
+      | _ -> "Write an expression that returns " + form.returns.text
+    | SlotShape -> ""
+
+
+/// The source and the clickable blanks stay in the same region. Use the margin for the
+/// current field and progress, leaving the original form's validation and save flow intact.
+let renderExperimentForm(
+  form: DeclarationForm,
+  inner: Stdlib.Cli.UI.Layout.Region,
+  prompt: Int64)
+  : List<Stdlib.Cli.UI.Layout.Span> =
+  let count = Stdlib.List.length(formSlots(form))
+  let title = experimentAccent("◆ " + formTitle(form.kind))
+  let progress = Stdlib.display(form.at + 1) + " / " + Stdlib.display(count)
+  let top = { inner with top = inner.top - 2, rows = 2 }
+  let example = experimentFormExample(form)
+  let guide = if example == "" then Stdlib.String.repeat("─", inner.cols) else example
+  let field = experimentInk(experimentLavender, experimentFormField(form))
+  let gap = Stdlib.max(1, inner.cols - Stdlib.String.displayWidth(progress))
+  Stdlib.List.flatten(
+    [ Stdlib.Cli.UI.Layout.at(top, 0, 0, experimentPad(title + "   " + field, gap) + progress)
+
+      Stdlib.Cli.UI.Layout.at(
+        top,
+        1,
+        0,
+        experimentInk(experimentMuted, Stdlib.Cli.Tui.Text.clipMarked(guide, inner.cols)))
+
+      renderForm(form, inner, prompt) ])

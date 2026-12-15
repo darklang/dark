@@ -68,13 +68,80 @@ module private Resize =
 let private quietMs = 4.0
 let private burstBudgetMs = 40.0
 
-/// A key read during a burst that turned out not to belong to it, held for the next call.
-///
-/// Coalescing counts a run of ONE key. A different key mid-burst ends the run and has to go somewhere:
-/// dropping it loses real keystrokes (`Down Down Enter` would eat the Enter), and returning it instead of the
-/// arrow would report one key's identity with another key's count. One slot is enough, because we stop
-/// draining the moment we stash one.
-let mutable private pushedBack : ConsoleKeyInfo option = None
+/// Mouse actions reported to `Stdlib.Cli.Stdin.Mouse.Button`.
+type MouseButton =
+  | Left
+  | Middle
+  | Right
+  | WheelUp
+  | WheelDown
+  | Drag
+  | Release
+
+/// A press, wheel step, left drag or left release. Coordinates are zero-based.
+type MouseEvent =
+  { button : MouseButton
+    row : int
+    column : int
+    shift : bool
+    alt : bool
+    ctrl : bool }
+
+/// Parse the body and final letter of an SGR mouse report. Ignore unsupported
+/// buttons, horizontal scrolling and motion or releases without the left button.
+let parseSgrMouse (body : string) (final : char) : MouseEvent option =
+  let number (s : string) : int option =
+    match Int32.TryParse s with
+    | true, n when n >= 0 -> Some n
+    | _ -> None
+  match body.Split ';' |> Array.map number with
+  | [| Some code; Some x; Some y |] when
+    (final = 'M' || final = 'm') && x >= 1 && y >= 1
+    ->
+    let button =
+      // Bit 32 marks motion. The low two bits identify the button or, with bit 64
+      // set, the wheel direction. A final `m` marks a release.
+      if final = 'm' then
+        if code &&& (64 ||| 128 ||| 3) = 0 then Some Release else None
+      elif code &&& 32 <> 0 then
+        if code &&& (64 ||| 128 ||| 3) = 0 then Some Drag else None
+      else
+        match code &&& (64 ||| 128 ||| 3) with
+        | 0 -> Some Left
+        | 1 -> Some Middle
+        | 2 -> Some Right
+        | 64 -> Some WheelUp
+        | 65 -> Some WheelDown
+        | _ -> None
+    button
+    |> Option.map (fun button ->
+      { button = button
+        row = y - 1
+        column = x - 1
+        shift = code &&& 4 <> 0
+        alt = code &&& 8 <> 0
+        ctrl = code &&& 16 <> 0 })
+  | _ -> None
+
+
+/// A single event before coalescing.
+type private Raw =
+  | RawKey of ConsoleKeyInfo
+  | RawMouse of MouseEvent
+  /// An unsupported mouse report. Skip it without exposing its bytes as keys.
+  | RawIgnored
+
+/// Replay keys that looked like the start of a mouse report in their original
+/// order.
+let private unread = ResizeArray<ConsoleKeyInfo>()
+
+/// Keep the first event after a burst for the next read. For example, coalescing
+/// Down Down Enter should return two Downs and leave Enter pending.
+let mutable private pushedBack : Raw option = None
+
+/// Is buffered or terminal input available without blocking?
+let private inputWaiting () : bool =
+  pushedBack.IsSome || unread.Count > 0 || Console.KeyAvailable
 
 /// Wait up to `ms` for stdin to have something to read, returning as soon as it does. A sleep
 /// in its place added up to `ms` to every key.
@@ -82,18 +149,114 @@ let private waitForInput (ms : int) : unit =
   if OperatingSystem.IsWindows() || not (LibExecution.HostPosix.waitForStdin ms) then
     Threading.Thread.Sleep ms
 
-/// Reads the next keypress, the whole text of a paste when one is detected, and how many times the key
-/// repeated within a coalesced burst (1 for an ordinary keypress).
-///
-/// Two things queue a flood of input: a paste (a run of printable characters) and a wheel scroll or held-down
-/// key (a run of the same control key - in the alternate screen a wheel arrives as arrow escapes). Both drain
-/// in one go so the caller renders once, but they come back differently: a paste as text to insert, a run as
-/// one key plus its count.
-///
-/// Which it was is decided AFTER draining, on whether any insertable text came out - not on the first key.
-/// Deciding up front would lose any paste beginning with a newline or tab, which is what you get selecting
-/// from the end of a line.
-let private readKeyOrPaste () : ConsoleKeyInfo * string option * int =
+let private nextKey () : ConsoleKeyInfo =
+  if unread.Count > 0 then
+    let k = unread[0]
+    unread.RemoveAt 0
+    k
+  else
+    Console.ReadKey true
+
+/// Read a key or assemble an SGR mouse event from the keys returned by
+/// `Console.ReadKey`. Some runtimes combine Escape and `[` into Alt+[. If the
+/// sequence turns out to be ordinary input, replay the keys in order.
+let private readRaw () : Raw =
+  match pushedBack with
+  | Some raw ->
+    pushedBack <- None
+    raw
+  | None ->
+    let first = nextKey ()
+    let consumed = ResizeArray<ConsoleKeyInfo>()
+    // A report can span several reads.
+    let more () : bool =
+      if unread.Count > 0 || Console.KeyAvailable then
+        true
+      else
+        waitForInput 5
+        Console.KeyAvailable
+    let take () : char option =
+      if more () then
+        let k = nextKey ()
+        consumed.Add k
+        Some k.KeyChar
+      else
+        None
+    let notAReport () : Raw =
+      unread.InsertRange(0, consumed)
+      RawKey first
+    let altBracket =
+      first.KeyChar = '['
+      && (first.Modifiers &&& ConsoleModifiers.Alt) <> ConsoleModifiers.None
+    let opened =
+      if altBracket then
+        true
+      elif
+        first.Key = ConsoleKey.Escape && (unread.Count > 0 || Console.KeyAvailable)
+      then
+        take () = Some '['
+      else
+        false
+    if not opened then
+      notAReport ()
+    elif take () <> Some '<' then
+      notAReport ()
+    else
+      let body = Text.StringBuilder()
+      let mutable final = None
+      let mutable reading = true
+      while reading do
+        match take () with
+        | Some c when Char.IsAsciiDigit c || c = ';' ->
+          body.Append c |> ignore<Text.StringBuilder>
+          if body.Length > 24 then reading <- false
+        | Some c when c = 'M' || c = 'm' ->
+          final <- Some c
+          reading <- false
+        | _ -> reading <- false
+      match final with
+      | None -> notAReport ()
+      | Some final ->
+        match parseSgrMouse (body.ToString()) final with
+        | Some ev -> RawMouse ev
+        | None -> RawIgnored
+
+
+/// One terminal read, including any pasted text, key repeat count or wheel count.
+type private Input =
+  | KeyInput of ConsoleKeyInfo * string option * int
+  | MouseInput of MouseEvent * int
+
+/// Count consecutive events matching `sameRun` until a pause or the time limit.
+/// Save the first nonmatching event for the next read.
+let private countRun (sameRun : Raw -> bool) : int =
+  let burstStart = Diagnostics.Stopwatch.StartNew()
+  let sinceLast = Diagnostics.Stopwatch.StartNew()
+  let mutable repeat = 1
+  let mutable draining = true
+  while draining do
+    if inputWaiting () then
+      match readRaw () with
+      | RawIgnored -> ()
+      | raw when sameRun raw ->
+        repeat <- repeat + 1
+        sinceLast.Restart()
+      | raw ->
+        pushedBack <- Some raw
+        draining <- false
+    elif
+      sinceLast.Elapsed.TotalMilliseconds < quietMs
+      && burstStart.Elapsed.TotalMilliseconds < burstBudgetMs
+    then
+      Threading.Thread.Sleep 1
+    else
+      draining <- false
+  repeat
+
+/// Read a key, paste or mouse event. Group repeated control keys and wheel events
+/// so the caller can render once per burst. Decide whether a burst contains text
+/// after reading it, since a paste can start with a newline or tab.
+let rec private readKeyOrPaste () : Input =
   // What a single key contributes to pasted text (newlines/tabs preserved).
   let pasteText (k : ConsoleKeyInfo) : string option =
     match k.Key with
@@ -112,81 +275,101 @@ let private readKeyOrPaste () : ConsoleKeyInfo * string option * int =
   // InvalidOperation_ConsoleReadKeyOnFile mid-loop and crashes a full-screen view with a raw stack trace.
   // Report Escape (every view treats it as "quit") so it exits cleanly instead.
   if Console.IsInputRedirected then
-    (ConsoleKeyInfo('\u001b', ConsoleKey.Escape, false, false, false), None, 1)
+    KeyInput(
+      ConsoleKeyInfo('\u001b', ConsoleKey.Escape, false, false, false),
+      None,
+      1
+    )
   else
 
     Resize.arm ()
 
-    // A key stashed by the previous call's burst comes first, before we look at the terminal again.
-    match pushedBack with
-    | Some k ->
-      pushedBack <- None
-      (k, None, 1)
-    | None ->
+    // Return any event saved at the end of the previous burst first.
+    let held = pushedBack.IsSome
 
-      // Poll rather than blocking outright, so a resize can wake the loop. The interval is short enough to feel
-      // instant on a drag-resize and long enough to cost nothing while idle.
-      let mutable resized = false
-      while not Console.KeyAvailable && not resized do
-        if Resize.takePending () then resized <- true else waitForInput 15
+    // Poll so resizing the terminal can wake the loop without a keypress.
+    let mutable resized = false
+    while not (inputWaiting ()) && not resized do
+      if Resize.takePending () then resized <- true else waitForInput 15
 
-      if resized then
-        // A key no view acts on: the loop goes round, re-samples the terminal, and repaints.
-        (ConsoleKeyInfo('\u0000', ConsoleKey.NoName, false, false, false), None, 1)
-      else
+    if resized then
+      // Wake the loop to check the new size and repaint.
+      KeyInput(
+        ConsoleKeyInfo('\u0000', ConsoleKey.NoName, false, false, false),
+        None,
+        1
+      )
+    else
 
-        let first = Console.ReadKey true
-        if not Console.KeyAvailable then
-          (first, None, 1)
+      match readRaw () with
+      | RawIgnored -> readKeyOrPaste ()
+      | RawMouse ev ->
+        match ev.button with
+        | WheelUp
+        | WheelDown ->
+          // Group wheel events by direction even if the pointer moves.
+          let sameNotch (raw : Raw) =
+            match raw with
+            | RawMouse next -> next.button = ev.button
+            | _ -> false
+          MouseInput(ev, countRun sameNotch)
+        | Drag ->
+          // Keep only the latest position in a drag.
+          let mutable latest = ev
+          let mutable draining = true
+          while draining && inputWaiting () do
+            match readRaw () with
+            | RawMouse next when next.button = Drag -> latest <- next
+            | RawIgnored -> ()
+            | other ->
+              pushedBack <- Some other
+              draining <- false
+          MouseInput(latest, 1)
+        | Left
+        | Middle
+        | Right
+        | Release -> MouseInput(ev, 1)
+      | RawKey first ->
+        if held || not (inputWaiting ()) then
+          KeyInput(first, None, 1)
         else
           let sb = System.Text.StringBuilder()
           let append (text : string) : unit =
             sb.Append text |> ignore<System.Text.StringBuilder>
-          let burstStart = Diagnostics.Stopwatch.StartNew()
-          let sinceLastKey = Diagnostics.Stopwatch.StartNew()
-          let sameAsFirst (k : ConsoleKeyInfo) =
-            k.Key = first.Key && k.Modifiers = first.Modifiers
           let firstIsPrintable = isPrintable first
-          let mutable repeat = 1
           let mutable printableKey = if firstIsPrintable then Some first else None
           pasteText first |> Option.iter append
-          let mutable draining = true
-          while draining do
-            if Console.KeyAvailable then
-              let k = Console.ReadKey true
-              if sameAsFirst k then
-                repeat <- repeat + 1
-                pasteText k |> Option.iter append
-                if isPrintable k then printableKey <- Some k
-                sinceLastKey.Restart()
-              elif firstIsPrintable then
-                // Mid-paste: a differing key is just the next character, not the end of a run.
-                pasteText k |> Option.iter append
-                if isPrintable k then printableKey <- Some k
-                sinceLastKey.Restart()
-              else
-                // A different key ends a control-key run. Hold it for the next call rather than dropping it.
-                pushedBack <- Some k
-                draining <- false
-            elif
-              sinceLastKey.Elapsed.TotalMilliseconds < quietMs
-              && burstStart.Elapsed.TotalMilliseconds < burstBudgetMs
-            then
-              Threading.Thread.Sleep 1
-            else
-              draining <- false
+          let sameRun (raw : Raw) : bool =
+            match raw with
+            | RawKey k when k.Key = first.Key && k.Modifiers = first.Modifiers ->
+              pasteText k |> Option.iter append
+              if isPrintable k then printableKey <- Some k
+              true
+            | RawKey k when firstIsPrintable ->
+              // Once a paste starts, keep collecting different characters.
+              pasteText k |> Option.iter append
+              if isPrintable k then printableKey <- Some k
+              true
+            // A different key ends a control-key run, and so does the mouse.
+            | _ -> false
+          let repeat = countRun sameRun
           let pasted = sb.ToString()
           if pasted = "" then
-            // Nothing insertable came out, so it was a run of control keys: a wheel, or a held-down key.
-            (first, None, repeat)
+            // No printable text appeared in this burst.
+            KeyInput(first, None, repeat)
           else
-            (Option.defaultValue first printableKey, Some pasted, 1)
+            KeyInput(Option.defaultValue first printableKey, Some pasted, 1)
 
-/// The Dark shape of one key: `Stdlib.Cli.Stdin.KeyRead`.
-let keyReadToDval
+/// The Dark type name for a mouse event.
+let private mouseEventType () : FQTypeName.FQTypeName =
+  FQTypeName.fqPackage (PackageRefs.Type.Stdlib.Cli.Stdin.mouseEvent ())
+
+/// Build a `Stdlib.Cli.Stdin.KeyRead` for a key or mouse event.
+let private readToDval
   (readKey : ConsoleKeyInfo)
   (pasteText : string option)
   (repeat : int)
+  (mouse : Dval)
   : Dval =
   let altHeld = (readKey.Modifiers &&& ConsoleModifiers.Alt) <> ConsoleModifiers.None
   let shiftHeld =
@@ -233,18 +416,65 @@ let keyReadToDval
         [ "key", key
           "modifiers", modifiers
           "keyChar", keyChar
-          "repeat", Dval.dint64 (int64 repeat) ]
+          "repeat", Dval.dint64 (int64 repeat)
+          "mouse", mouse ]
     )
 
   keyRead
 
 
+/// Convert a keypress to a Dark `KeyRead`.
+let keyReadToDval
+  (readKey : ConsoleKeyInfo)
+  (pasteText : string option)
+  (repeat : int)
+  : Dval =
+  readToDval
+    readKey
+    pasteText
+    repeat
+    (Dval.optionNone (KTCustomType(mouseEventType (), [])))
+
+
+/// Store the mouse event in `KeyRead.mouse` and the wheel count in `repeat`.
+let mouseReadToDval (ev : MouseEvent) (notches : int) : Dval =
+  let buttonType =
+    FQTypeName.fqPackage (PackageRefs.Type.Stdlib.Cli.Stdin.mouseButton ())
+  let eventType = mouseEventType ()
+  let button =
+    let case =
+      match ev.button with
+      | Left -> "Left"
+      | Middle -> "Middle"
+      | Right -> "Right"
+      | WheelUp -> "WheelUp"
+      | WheelDown -> "WheelDown"
+      | Drag -> "Drag"
+      | Release -> "Release"
+    DEnum(buttonType, buttonType, [], case, [])
+  let event =
+    DRecord(
+      eventType,
+      eventType,
+      [],
+      RecordFields.ofList
+        [ "button", button
+          "row", Dval.dint64 (int64 ev.row)
+          "column", Dval.dint64 (int64 ev.column) ]
+    )
+  // Mouse events carry modifiers but no key.
+  let noKey = ConsoleKeyInfo('\u0000', enum<ConsoleKey> 0, ev.shift, ev.alt, ev.ctrl)
+  readToDval noKey None notches (Dval.optionSome (KTCustomType(eventType, [])) event)
+
+
 /// Block for one key; Ctrl+C is input while we read.
 let private readOneKey () : Dval =
   Console.TreatControlCAsInput <- true
-  let readKey, pasteText, repeat = readKeyOrPaste ()
+  let input = readKeyOrPaste ()
   Console.TreatControlCAsInput <- false
-  keyReadToDval readKey pasteText repeat
+  match input with
+  | KeyInput(readKey, pasteText, repeat) -> keyReadToDval readKey pasteText repeat
+  | MouseInput(ev, notches) -> mouseReadToDval ev notches
 
 
 /// The reader thread's source: installed on the first subscription that wants a key, so a
@@ -434,10 +664,7 @@ let private awaitBlockingPolling
   let versionAt = storeVersion |> Option.map (fun v -> v ())
   let mutable result = None
   while result.IsNone do
-    if
-      wantsKey
-      && (Console.IsInputRedirected || pushedBack.IsSome || Console.KeyAvailable)
-    then
+    if wantsKey && (Console.IsInputRedirected || inputWaiting ()) then
       result <- Some(HE.HostEvent.Key(readOneKey ()))
     else
       match timer with

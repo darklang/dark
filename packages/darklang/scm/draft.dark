@@ -2,7 +2,7 @@ module Darklang.SCM.Draft
 
 // The DRAFT, read once, for everyone who describes it.
 //
-// `dark status`, `dark status --json`, `dark commit`'s review and the workbench all describe the same picture
+// `dark status`, `dark status --json`, `dark commit`'s review and the workspace all describe the same picture
 // reads: `draftBindings`, `propagatedNames`, `draftRepoints`, `Conflicts.pending`.
 // This module owns that picture; callers add presentation on top but never repeat those reads.
 //

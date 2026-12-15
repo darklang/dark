@@ -46,6 +46,12 @@ let clipToWidth(text: String, maxWidth: Int64): String =
   Builtin.cliTerminalClipToWidth(text, maxWidth)
 
 
+/// Clip a row starting at the first terminal column. Realign the cursor after characters such
+/// as emoji whose displayed width can vary across terminals.
+let clipToWidthAnchored(text: String, maxWidth: Int64): String =
+  Builtin.cliTerminalClipToWidthAnchored(text, maxWidth)
+
+
 /// Clip to <param maxWidth>, marking the cut so a truncated line reads as truncated.
 ///
 /// `clipToWidth` alone just stops, which is indistinguishable from a line that happened to be that long --
@@ -387,6 +393,30 @@ let wrapWithCursor(before: String, after: String, maxWidth: Int64): (List<String
       (__rows(s), s.count + 1, 0)
     else
       (__rows(s), s.count, s.width)
+
+
+/// Return the character index at <param column> in plain <param text>, or the length past the
+/// end. Both columns of a wide character map to the same index. Use `stripSgr` on styled rows
+/// first.
+let indexAtColumn(text: String, column: Int64): Int64 =
+  let len = String.length(text)
+  if column <= 0 then
+    0
+  else if String.displayWidth(text) == len then
+    // Fast path for one column per character.
+    min(len, column)
+  else
+    let (index, _width, _found) =
+      String.toList(text)
+      |> List.fold((0, 0, false), fun(acc, c) ->
+        let (i, width, found) = acc
+        if found then
+          acc
+        else
+          let next = width + String.displayWidth(String.fromChar(c))
+          if column < next then (i, width, true) else (i + 1, next, false))
+
+    index
 
 
 /// Pad or clip text to exactly the requested terminal-column width.

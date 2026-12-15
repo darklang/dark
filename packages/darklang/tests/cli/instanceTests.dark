@@ -59,12 +59,12 @@ test disposeRemovesTheStore =
         Stdlib.Test.Result.Pass
 
 
-/// The workbench paints, on a terminal, in an instance of its own.
+/// The workspace paints, on a terminal, in an instance of its own.
 ///
 /// The only test here that needs a pty, which is the whole reason `Interactive` exists.
-/// Wait for the Home tab and the footer before sending q. These are part of
-/// every initial frame, including an instance that has already been set up.
-test workbenchPaints =
+/// Wait for the prompt's title and the footer before quitting. These are part of every
+/// initial frame, including an instance that has already been set up.
+test workspacePaints =
   if Stdlib.Bool.not(Interactive.available()) then
     Stdlib.Test.fail(
       "expect is not installed, so the interactive tests cannot run")
@@ -73,9 +73,9 @@ test workbenchPaints =
       Interactive.expectSteps(
         i,
         [],
-        [ Interactive.Step.Await("Home")
-          Interactive.Step.Await("quit")
-          Interactive.Step.Send("q") ],
+        [ Interactive.Step.Await("Run")
+          Interactive.Step.Await("complete")
+          Interactive.Step.Send("q\r") ],
         30))
 
 
@@ -89,30 +89,19 @@ test aSwitchMovesTheSession =
       Interactive.expectSteps(
         i,
         [],
-        [ Interactive.Step.Await("Home")
-          Interactive.Step.Await("quit")
-          Interactive.Step.Send(":")
-          Interactive.Step.Await("›")
-          Interactive.Step.Send("switch -c session-moves")
-          Interactive.Step.Await("session-moves")
-          Interactive.Step.Send("\r")
+        [ Interactive.Step.Await("Run")
+          Interactive.Step.Send("switch -c session-moves\r")
           Interactive.Step.Await("started branch")
-          Interactive.Step.Send(":")
-          Interactive.Step.Await("›")
-          Interactive.Step.Send("branch current")
-          Interactive.Step.Await("branch current")
-          Interactive.Step.Send("\r")
+          Interactive.Step.Send("branch current\r")
           Interactive.Step.Await("on branch \"session-moves\"")
-          Interactive.Step.Send("\e")
-          Interactive.Step.Await("quit")
-          Interactive.Step.Send("q") ],
+          Interactive.Step.Send("q\r") ],
         60))
 
 
 /// The harness tells a running child from one that has exited, on this platform.
 ///
 /// Without /proc (macOS), or with BusyBox's `ps` (Alpine), every child once looked gone,
-/// and `workbenchPaints` failed there before the CLI had started. A live `sleep` must read
+/// and `workspacePaints` failed there before the CLI had started. A live `sleep` must read
 /// as running; once killed it is a zombie until reaped, and must read as gone.
 test interactiveSeesWhetherTheChildIsRunning =
   if Stdlib.Bool.not(Interactive.available()) then

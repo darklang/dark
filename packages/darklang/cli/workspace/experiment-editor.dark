@@ -1,0 +1,355 @@
+/// A session-local Dark editor. Its buffer and result are independent of the command prompt.
+module Darklang.Cli.Workspace
+
+let experimentEditing(state: State): Bool =
+  isExperiment(state) && state.onboarding.workspace.scratch.active && experimentIdle(state)
+
+
+let experimentScratch(state: State, scratch: ScratchPad): State =
+  withWorkspace(state, { state.onboarding.workspace with scratch = scratch })
+
+
+let experimentConsole(state: State): State =
+  experimentScratch(state, { state.onboarding.workspace.scratch with active = false })
+
+
+val experimentExample = "let n = 21\nn * 2"
+
+
+/// Evaluate the complete source once. Splitting it into console commands would lose
+/// indentation and interpret names such as 'status' as CLI commands.
+let experimentRunCode(state: State): State =
+  let pad = state.onboarding.workspace.scratch
+  let buf =
+    if Stdlib.Cli.UI.Editor.toText(pad.buf) == "" then
+      editAtEnd(Stdlib.Cli.UI.Editor.fromText(experimentExample))
+    else
+      pad.buf
+
+  let source = Stdlib.Cli.UI.Editor.toText(buf)
+  let (result, printed) =
+    captureOutputAnd(fun () -> Eval.evaluate(classicState(state), source, Eval.Harmful.Halt))
+
+  let lines =
+    if printed == "" then
+      []
+    else
+      Stdlib.String.splitOnNewline(Stdlib.String.trimEnd(printed))
+
+  let output =
+    match result with
+    | Ok(Some(value)) -> Ok(Stdlib.List.concat(lines, Stdlib.String.splitOnNewline(value)))
+    | Ok(None) -> Ok(if Stdlib.List.isEmpty(lines) then [ "()" ] else lines)
+    | Error(message) -> Error(Stdlib.List.concat(lines, Stdlib.String.splitOnNewline(message)))
+
+  experimentScratch(state, { pad with buf = buf, last = Some((source, output)), scroll = 0 })
+
+
+/// Both panes use the full available height. Keep room for the result at 56 columns.
+let experimentEditorPanes(
+  region: Stdlib.Cli.UI.Layout.Region)
+  : (Stdlib.Cli.UI.Layout.Region * Stdlib.Cli.UI.Layout.Region) =
+  let width = region.cols * 3 / 5
+  let code =
+    { region with
+        left = region.left + 1
+        top = region.top + 1
+        rows = region.rows - 1
+        cols = width - 1 }
+
+  let result = { code with left = region.left + width + 1, cols = region.cols - width - 2 }
+  (code, result)
+
+
+let experimentOutput(pad: ScratchPad, region: Stdlib.Cli.UI.Layout.Region): List<String> =
+  let output =
+    match pad.last with
+    | None ->
+      if Stdlib.Cli.UI.Editor.toText(pad.buf) == "" then
+        [ "Type code on the left or press F5 to try the example." ]
+      else
+        [ "Press F5 to run your code." ]
+    | Some((_, Ok(lines))) -> lines
+    | Some((_, Error(lines))) -> lines
+
+  output
+  |> listFlatMap(fun line ->
+    if line == "" then
+      [ "" ]
+    else
+      Stdlib.Cli.Tui.Text.wrapAtColumn(line, region.cols - 4))
+
+
+let experimentScrollResult(state: State, region: Stdlib.Cli.UI.Layout.Region, by: Int64): State =
+  let pad = state.onboarding.workspace.scratch
+  let (_, result) = experimentEditorPanes(region)
+  let count = Stdlib.List.length(experimentOutput(pad, result))
+  let limit = Stdlib.max(0, count - result.rows + 2)
+  let top = Stdlib.min(pad.scroll, limit)
+  experimentScratch(state, { pad with scroll = Stdlib.max(0, Stdlib.min(limit, top + by)) })
+
+
+let experimentEditorKey(
+  state: State,
+  key: Stdlib.Cli.Stdin.Key.Key,
+  modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers,
+  keyChar: Option<String>)
+  : Option<Step> =
+  let pad = state.onboarding.workspace.scratch
+  let buf = pad.buf
+  let stay(next: State): Option<Step> = Some(Step.Continue(next))
+  let edit(next: Stdlib.Cli.UI.Editor.Buf): Option<Step> =
+    stay(experimentScratch(state, { pad with buf = next }))
+
+  if modifiers.ctrl then
+    match key with
+    | A -> edit(Stdlib.Cli.UI.Editor.moveLineStart(buf))
+    | E -> edit(Stdlib.Cli.UI.Editor.moveLineEnd(buf))
+    | D -> Some(Step.Exit(state))
+    | K | P | B | R | F -> None
+    | _ -> stay(state)
+  else if modifiers.alt then
+    match key with
+    | P | H -> None
+    | _ -> stay(state)
+  else
+    match key with
+    | F5 -> stay(experimentRunCode(state))
+    | Escape -> stay(experimentConsole(state))
+    | Enter -> edit(editNewline(buf))
+    | Tab -> edit(Stdlib.Cli.UI.Editor.insertChar(buf, "  "))
+    | Backspace -> edit(Stdlib.Cli.UI.Editor.backspace(buf))
+    | Delete -> edit(Stdlib.Cli.UI.Editor.deleteForward(buf))
+    | LeftArrow -> edit(Stdlib.Cli.UI.Editor.moveLeft(buf))
+    | RightArrow -> edit(Stdlib.Cli.UI.Editor.moveRight(buf))
+    | UpArrow -> edit(Stdlib.Cli.UI.Editor.moveUp(buf))
+    | DownArrow -> edit(Stdlib.Cli.UI.Editor.moveDown(buf))
+    | Home -> edit(Stdlib.Cli.UI.Editor.moveLineStart(buf))
+    | End -> edit(Stdlib.Cli.UI.Editor.moveLineEnd(buf))
+    | PageUp | PageDown ->
+      let (w, h) = Terminal.getSize()
+      let region = onboardingRegion(Stdlib.Cli.Tui.Size { width = w, height = h })
+      let page = Stdlib.max(1, region.rows - 4)
+      stay(
+        experimentScrollResult(
+          state,
+          region,
+          if key == Stdlib.Cli.Stdin.Key.Key.PageUp then 0 - page else page))
+    | _ ->
+      match keyChar with
+      | Some(text) when text != "" ->
+        let pasted = Stdlib.String.splitOnNewline(text) |> Stdlib.String.join("\n")
+        edit(Stdlib.Cli.UI.Editor.insertText(buf, Stdlib.String.replaceAll(pasted, "\t", "  ")))
+      | _ -> stay(state)
+
+
+/// Every toolbar button is also a keystroke. The same positions are used for hit testing.
+let experimentToolbar(
+  state: State,
+  region: Stdlib.Cli.UI.Layout.Region)
+  : List<(Int64 * String * Stdlib.Cli.Stdin.Key.Key)> =
+  let editing = experimentEditing(state)
+  let run =
+    if Stdlib.Cli.UI.Editor.toText(state.onboarding.workspace.scratch.buf) == "" then
+      " ▶ Example F5 "
+    else
+      " ▶ Run F5 "
+
+  let right = region.cols - Stdlib.String.displayWidth(run) - 1
+  Stdlib.List.flatten(
+    [ [ (1, " Code F2 ", Stdlib.Cli.Stdin.Key.Key.F2)
+        (11, " Console F3 ", Stdlib.Cli.Stdin.Key.Key.F3)
+        (24, " Actions Ctrl+K ", Stdlib.Cli.Stdin.Key.Key.K) ]
+
+      if region.cols >= 70 then
+        [ (40, " Find Ctrl+F ", Stdlib.Cli.Stdin.Key.Key.F) ]
+      else
+        []
+
+      if editing then [ (right, run, Stdlib.Cli.Stdin.Key.Key.F5) ] else [] ])
+
+
+let renderExperimentToolbar(
+  state: State,
+  region: Stdlib.Cli.UI.Layout.Region)
+  : List<Stdlib.Cli.UI.Layout.Span> =
+  let active =
+    if experimentEditing(state) then
+      Stdlib.Cli.Stdin.Key.Key.F2
+    else
+      Stdlib.Cli.Stdin.Key.Key.F3
+
+  experimentToolbar(state, region)
+  |> listFlatMap(fun((col, text, key)) ->
+    let label =
+      if key == Stdlib.Cli.Stdin.Key.Key.F5 then
+        experimentInk("\e[48;2;166;227;161m\e[38;2;24;24;37m" + Stdlib.Cli.UI.Colors.bold, text)
+      else if active == key then
+        experimentInk(experimentHighlight + experimentPink + Stdlib.Cli.UI.Colors.bold, text)
+      else
+        experimentInk(experimentLavender, text)
+
+    Stdlib.Cli.UI.Layout.at(region, 0, col, label))
+
+
+/// Keep the caret visible, including after a wide character or a long paste.
+let experimentCodeWindow(
+  buf: Stdlib.Cli.UI.Editor.Buf,
+  pane: Stdlib.Cli.UI.Layout.Region)
+  : (Int64 * Int64) =
+  let top = Stdlib.max(0, buf.row - pane.rows + 3)
+  let before = Stdlib.String.first(Stdlib.Cli.UI.Editor.currentLine(buf), buf.col)
+  let excess = Stdlib.String.displayWidth(before) - (pane.cols - 9)
+  let left =
+    if excess <= 0 then
+      0
+    else
+      let at = Stdlib.Cli.Tui.Text.indexAtColumn(before, excess)
+      if Stdlib.String.displayWidth(Stdlib.String.first(before, at)) < excess then
+        at + 1
+      else
+        at
+
+  (top, left)
+
+
+let renderExperimentEditor(
+  state: State,
+  region: Stdlib.Cli.UI.Layout.Region)
+  : List<Stdlib.Cli.UI.Layout.Span> =
+  let pad = state.onboarding.workspace.scratch
+  let buf = pad.buf
+  let source = Stdlib.Cli.UI.Editor.toText(buf)
+  let (code, result) = experimentEditorPanes(region)
+  let (top, left) = experimentCodeWindow(buf, code)
+  let output = experimentOutput(pad, result)
+  let remaining = Stdlib.max(0, Stdlib.List.length(output) - result.rows + 2)
+  let scroll = Stdlib.min(pad.scroll, remaining)
+  let status =
+    match pad.last with
+    | None -> "Results"
+    | Some((previous, _)) when source != previous -> "Results · edited"
+    | Some((_, Error(_))) -> "Results · error"
+    | _ -> "Results · done"
+
+  let title = "Code  ·  " + Stdlib.display(buf.row + 1) + ":" + Stdlib.display(buf.col + 1)
+  let lines =
+    if source == "" then
+      Stdlib.String.split(experimentExample, "\n")
+      |> Stdlib.List.map(fun line -> experimentInk(experimentMuted, line))
+    else
+      SyntaxHighlighting.highlightCode(source) |> Stdlib.String.split("\n")
+
+  let shown =
+    lines
+    |> Stdlib.List.drop(top)
+    |> Stdlib.List.take(code.rows - 2)
+    |> Stdlib.List.indexedMap(fun(i, line) ->
+      let at = top + i
+      let number = Stdlib.String.padStart(Stdlib.display(at + 1), ' ', 3)
+      let gutter =
+        experimentInk((if at == buf.row then experimentPink else experimentMuted), number + "  ")
+
+      let (_, tail, color) = if left == 0 then ("", line, "") else splitStyled(line, left)
+      let visible = color + tail
+      let text =
+        if at == buf.row then
+          editStyledAt(visible, buf.col - left, Stdlib.Cli.UI.Colors.reverse)
+        else
+          visible
+
+      let row = gutter + Stdlib.Cli.Tui.Text.clipMarked(text, code.cols - 8)
+      let painted = if at == buf.row then withShade(experimentSurface, row, code.cols - 2) else row
+      Stdlib.Cli.UI.Layout.at(code, i + 1, 1, painted))
+    |> Stdlib.List.flatten
+
+  let results =
+    output
+    |> Stdlib.List.drop(scroll)
+    |> Stdlib.List.take(result.rows - 2)
+    |> Stdlib.List.indexedMap(fun(i, line) ->
+      let text =
+        match pad.last with
+        | None -> experimentInk(experimentMuted, line)
+        | Some((_, Error(_))) -> experimentInk(experimentPink, line)
+        | _ -> experimentInk(experimentMint, line)
+
+      Stdlib.Cli.UI.Layout.at(
+        result,
+        i + 1,
+        2,
+        Stdlib.Cli.Tui.Text.clipMarked(text, result.cols - 4)))
+    |> Stdlib.List.flatten
+
+  Stdlib.List.flatten(
+    [ renderExperimentToolbar(state, region)
+      Stdlib.Cli.UI.Box.draw(code, title, Stdlib.Cli.UI.Focus.Focused)
+      Stdlib.Cli.UI.Box.draw(result, status, Stdlib.Cli.UI.Focus.Unfocused)
+      shown
+      results
+      if remaining == 0 then
+        []
+      else
+        Stdlib.Cli.UI.Layout.at(
+          result,
+          result.rows - 1,
+          2,
+          experimentInk(experimentLavender, " PgUp/PgDn ")) ])
+
+
+let experimentEditorMouse(
+  state: State,
+  ev: Stdlib.Cli.Stdin.Mouse.Event,
+  notches: Int64,
+  region: Stdlib.Cli.UI.Layout.Region)
+  : Option<Step> =
+  let editing = experimentEditing(state)
+  let pad = state.onboarding.workspace.scratch
+  let (code, result) = experimentEditorPanes(region)
+  let stay(next: State): Option<Step> = Some(Step.Continue(next))
+  let toolbar =
+    experimentToolbar(state, region)
+    |> Stdlib.List.findFirst(fun((col, text, _)) ->
+      let index = ev.column - region.left + 1 - col
+      index >= 0 && index < Stdlib.String.displayWidth(text))
+
+  match ev.button with
+  | Left when ev.row == region.top - 1 ->
+    match toolbar with
+    | Some((_, _, key)) ->
+      let mods =
+        { noModifiers with
+            ctrl = key == Stdlib.Cli.Stdin.Key.Key.F || key == Stdlib.Cli.Stdin.Key.Key.K }
+
+      Some(handleKey(state, key, mods, None))
+    | None -> stay(state)
+  | _ when Stdlib.Bool.not(editing) -> None
+  | Left ->
+    match cellIn(code, ev) with
+    | Some((row, col)) when row > 0 && row < code.rows - 1 ->
+      let (top, left) = experimentCodeWindow(pad.buf, code)
+      let at = Stdlib.min(Stdlib.List.length(pad.buf.lines) - 1, top + row - 1)
+      let line = Stdlib.List.getAt(pad.buf.lines, at) |> Stdlib.Option.withDefault("")
+      let column =
+        left + Stdlib.Cli.Tui.Text.indexAtColumn(Stdlib.String.dropFirst(line, left), col - 6)
+
+      stay(
+        experimentScratch(
+          state,
+          { pad with buf = Stdlib.Cli.UI.Editor.moveTo(pad.buf, at, column) }))
+    | _ -> stay(state)
+  | WheelUp | WheelDown ->
+    let step =
+      if ev.button == Stdlib.Cli.Stdin.Mouse.Button.WheelUp then
+        0 - notches
+      else
+        notches
+
+    if Stdlib.Option.isSome(cellIn(result, ev)) then
+      stay(experimentScrollResult(state, region, step * wheelRows))
+    else
+      stay(
+        experimentScratch(
+          state,
+          { pad with buf = Stdlib.Cli.UI.Editor.moveTo(pad.buf, pad.buf.row + step, pad.buf.col) }))
+  | _ -> stay(state)

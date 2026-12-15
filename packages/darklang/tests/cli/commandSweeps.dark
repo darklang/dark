@@ -420,7 +420,8 @@ val unsafeWithArguments: List<String> =
     "resolve"  // writes a Resolve op
     "ack"  // closes a finding
     "back"  // a one-shot run has no history to go back to, so it refuses
-    "workbench" ]  // without a terminal it refuses; streams.dark checks that
+    "experiment"
+    "tour" ]  // without a terminal it refuses; streams.dark checks that
 
 
 /// The invocation a person would type, per command, against a store holding a committed fn with a

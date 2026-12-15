@@ -26,7 +26,7 @@ module Housekeeping =
 
 
 let executeList(state: AppState, limit: Int64, housekeeping: Housekeeping): AppState =
-  // This branch's commits, not the store's: on a branch, main's commits are not "mine", and the workbench
+  // This branch's commits, not the store's: on a branch, main's commits are not "mine", and the workspace
   // lists the same set for the same branch.
   let branchId = state.currentBranchId
   let total = SCM.PackageOps.commitCountOnBranch(branchId)

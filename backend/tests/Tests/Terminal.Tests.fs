@@ -42,6 +42,48 @@ let terminalTextTests =
           ""
           "a zero width clips everything"
       }
+      test
+        "clipToWidthAnchored puts the cursor back after a character terminals disagree on" {
+        // After `a` and a two-column icon, the next character starts at column 4
+        // (one-based).
+        Expect.equal
+          (TerminalText.clipToWidthAnchored "a🗂b" 10)
+          "a🗂\u001b[4Gb"
+          "a jump after the icon, to the column the next character was laid out at"
+        Expect.equal
+          (TerminalText.clipToWidthAnchored "a ✓ b" 10)
+          "a ✓\u001b[4G b"
+          "a dingbat may have an emoji form, so it is anchored too"
+        Expect.equal
+          (TerminalText.clipToWidthAnchored "│ ─ · → 界 é" 20)
+          "│ ─ · → 界 é"
+          "text terminals agree on gets no jumps"
+        Expect.equal
+          (TerminalText.clipToWidthAnchored "ab🗂" 4)
+          "ab🗂"
+          "nothing follows the last column, so there is nothing to jump for"
+        Expect.equal
+          (TerminalText.clipToWidthAnchored $"{red}🗂\u001b[2Jx{reset}" 10)
+          $"{red}🗂\u001b[3Gx{reset}"
+          "the text's own escapes are dropped as clipToWidth drops them; only the jump is added"
+      }
+      test "clipToWidthAnchored clips and measures as clipToWidth does" {
+        let rows = [ "abcdef"; $"{red}ab{reset}cdef"; "界界界"; "a🙂b🗂c" ]
+        let widths = [ 0; 1; 2; 3; 5; 40 ]
+        let cases = List.allPairs rows widths
+        let withoutJumps (row, width) =
+          let anchored = TerminalText.clipToWidthAnchored row width
+          System.Text.RegularExpressions.Regex.Replace(
+            anchored,
+            @"\u001b\[[0-9]+G",
+            ""
+          )
+        let expected (row, width) = TerminalText.clipToWidth row width
+        Expect.equal
+          (List.map withoutJumps cases)
+          (List.map expected cases)
+          "only cursor jumps may differ, including on styled rows"
+      }
       test "clipToWidth closes styling the cut left open" {
         Expect.equal
           (TerminalText.clipToWidth $"\u001b[1mabc{reset}def" 3)
@@ -153,6 +195,57 @@ let tests =
         let (width, height) = Builtins.Cli.Libs.Terminal.terminalSize ()
         Expect.isGreaterThan width 0L "terminal width should be positive"
         Expect.isGreaterThan height 0L "terminal height should be positive"
+      }
+      test "an SGR mouse report reads as a button and a zero-based cell" {
+        let parse = Builtins.Cli.Libs.Stdin.parseSgrMouse
+        let at button row column : Builtins.Cli.Libs.Stdin.MouseEvent option =
+          Some
+            { button = button
+              row = row
+              column = column
+              shift = false
+              alt = false
+              ctrl = false }
+        Expect.equal
+          (parse "0;10;5" 'M')
+          (at Builtins.Cli.Libs.Stdin.Left 4 9)
+          "column;row, both from one"
+        Expect.equal
+          (parse "2;1;1" 'M')
+          (at Builtins.Cli.Libs.Stdin.Right 0 0)
+          "the third button"
+        Expect.equal
+          (parse "64;3;4" 'M')
+          (at Builtins.Cli.Libs.Stdin.WheelUp 3 2)
+          "the wheel, away"
+        Expect.equal
+          (parse "65;3;4" 'M')
+          (at Builtins.Cli.Libs.Stdin.WheelDown 3 2)
+          "the wheel, toward"
+        Expect.equal
+          (parse "20;7;2" 'M')
+          (Some
+            { button = Builtins.Cli.Libs.Stdin.Left
+              row = 1
+              column = 6
+              shift = true
+              alt = false
+              ctrl = true })
+          "shift and ctrl are bits beside the button"
+        Expect.equal
+          (parse "0;10;5" 'm')
+          (at Builtins.Cli.Libs.Stdin.Release 4 9)
+          "the left button coming up"
+        Expect.equal
+          (parse "32;12;5" 'M')
+          (at Builtins.Cli.Libs.Stdin.Drag 4 11)
+          "moving with the left button held"
+        Expect.isNone (parse "2;10;5" 'm') "another button coming up is nothing"
+        Expect.isNone (parse "35;10;5" 'M') "moving with no button held is nothing"
+        Expect.isNone (parse "66;10;5" 'M') "the sideways wheel"
+        Expect.isNone (parse "0;10" 'M') "two numbers are not a report"
+        Expect.isNone (parse "0;x;5" 'M') "nor is text"
+        Expect.isNone (parse "0;0;5" 'M') "cells count from one"
       }
       test "fallback restoration can be armed, replaced, and disarmed" {
         TerminalRestoreGuard.disarm ()

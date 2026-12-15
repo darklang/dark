@@ -137,6 +137,14 @@ let clampCol(buf: Buf): Buf =
   { buf with col = min(buf.col, len) }
 
 
+/// Move to the character at <param column> on <param row>. Clamp clicks below the text to the
+/// last line and clicks beyond a line to its end.
+let moveTo(buf: Buf, row: Int64, column: Int64): Buf =
+  let row = max(0, min(List.length(buf.lines) - 1, row))
+  let line = List.getAt(buf.lines, row) |> Option.withDefault("")
+  { buf with row = row, col = Tui.Text.indexAtColumn(line, column) }
+
+
 let moveLeft(buf: Buf): Buf =
   if buf.col > 0 then
     { buf with col = buf.col - 1 }

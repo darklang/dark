@@ -508,7 +508,7 @@ let reportTrailing(sourceFile: LanguageTools.WrittenTypes.SourceFile.SourceFile)
 
 
 /// The unresolved names in one line, `Nope.missing (line 1), Other.thing (line 3)`, for a surface with no
-/// room for <fn reportUnresolvedNames>'s list: the workbench's footer.
+/// room for <fn reportUnresolvedNames>'s list: the workspace's footer.
 let unresolvedNamesText(
   unresolvedNames:
     List<

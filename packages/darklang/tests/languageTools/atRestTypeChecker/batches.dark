@@ -403,7 +403,7 @@ module Guarded =
   // same error-handling wrapper used by saves and commits, with a diagnostic.
   test checkerErrorIsIncomplete =
     let (report, output) =
-      Cli.Workbench.captureOutputAnd(fun () ->
+      Cli.Workspace.captureOutputAnd(fun () ->
         LanguageTools.AtRestTypeChecker.guarded(
           (fun _ -> Builtin.unwrap(None)),
           []))

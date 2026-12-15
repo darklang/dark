@@ -497,6 +497,8 @@ let step(s: Session<'model, 'msg>): Session<'model, 'msg> =
         present(render(next))
     | None -> present(cleared)
   | Key(read) ->
+    // Map wheel events to arrows for keyboard navigation.
+    let read = Stdlib.Cli.Stdin.KeyRead.wheelAsArrows(read)
     // A coalesced burst (a wheel, a held key) is one read with a repeat count; movement keys are
     // applied that many times, as the CLI's loop does, capped so a flood cannot spin the loop.
     let repeatable =

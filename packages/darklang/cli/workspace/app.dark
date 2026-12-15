@@ -1,0 +1,263 @@
+/// The workspace: what `dark` opens with no arguments. Also `dark tour`, the checklist of things to try,
+/// and `dark experiment`, a layout kept only to try ideas out and to be removed.
+///
+/// This module is split across files (Dark merges same-named modules; `languageTools` does the same).
+/// This file holds only the CLI integration surface: the component and the command entry points.
+///
+///   types.dark              State and the other records, and the helpers everything leans on
+///   frame-assembly.dark     the header, body and footer around the workspace, and `viewAtSize`
+///   frame.dark              the footer's key-hint helpers (`Frame`)
+///   keys.dark               the top-level key dispatcher
+///   mouse.dark              mouse routing and hit testing
+///   select.dark             drag selection and copying
+///   prompt.dark             the prompt and scrollback that the workspace and the tour share
+///   tree.dark               the package tree and its draft markers
+///   tour.dark               `dark tour`: the checklist and its saved progress
+///   ai.dark                 agent requests and their activity log (the tour's last item)
+///   serving.dark            a background server and its request log
+///   repl.dark               the prompt's session bindings (`let x = ...`)
+///   scm-status.dark         the one reading of SCM state, refreshed on transitions
+///   loaders.dark            reads for items, commits, diffs, search, docs, traces and processes
+///   item-page.dark          an item's page: source, access, references and tests
+///   render.dark             scrollable lines, titled panes and the selection row
+///   peek.dark               the side panel's pages for referenced items
+///   runs.dark               recorded runs: replay, values beside calls, trace pages
+///   authoring.dark          saving a declaration written in the editor or a form
+///   workspace.dark          the workspace itself: search, completions, history and panel tabs
+///   actions.dark            dialogs and running commands for the workspace's actions
+///   branches.dark           the branches tab: switching, merging, rebasing, archiving
+///   browser.dark            history, conflicts, docs, builtins, processes and traces
+///   edit.dark               editing an item in place of the prompt (^x)
+///   form.dark               forms for new functions, types, values, traits and impls
+///   palette.dark            the command palette (^k)
+///   review.dark             reviewing and committing what changed (^r)
+///   settings.dark           permissions, approvals and config (^g)
+///   experiment*.dark        EXPERIMENT, to be removed (`dark experiment`)
+module Darklang.Cli.Workspace
+
+/// Recompute the derived reads after every transition.
+///
+/// The renderer has to be a pure function of state for frame diffing to be sound, so the SCM
+/// picture (the header's glance and the tree's change marks) is refreshed here rather than read
+/// while drawing.
+let refresh(previous: State, next: State): State =
+  refreshScmStatus(previous, next)
+
+
+let onKey(
+  state: State,
+  key: Stdlib.Cli.Stdin.Key.Key,
+  modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers,
+  keyChar: Option<String>)
+  : Component.Step<State> =
+  // Clear the selection highlight on the next keypress.
+  let state = { state with selection = None }
+  match handleKey(state, key, modifiers, keyChar) with
+  | Continue(s) -> Component.Step.Stay(s)
+  // Stop any server started by the workspace when it exits.
+  | Exit(s) -> Component.Step.Exit(servingStopped(s, Said.Quietly))
+  // Hand off to a foreground command; the CLI returns to the workspace (state s) when it exits.
+  | Launch(s, cmd) -> Component.Step.Launch(s, cmd)
+
+
+/// Handle a mouse event. For wheel events, <param notches> counts the steps.
+let onMouse(
+  state: State,
+  ev: Stdlib.Cli.Stdin.Mouse.Event,
+  notches: Int64)
+  : Option<Component.Step<State>> =
+  match handleMouse(state, ev, notches) with
+  | Continue(s) -> Some(Component.Step.Stay(s))
+  | Exit(s) -> Some(Component.Step.Exit(servingStopped(s, Said.Quietly)))
+  | Launch(s, cmd) -> Some(Component.Step.Launch(s, cmd))
+
+
+/// The store changed under the workspace: an edit from another process (the LSP, an agent, a
+/// colleague's pull).
+///
+/// Under `--live` this re-reads the item list, so the detail pane shows the version that is
+/// there now, and the SCM picture. Without it, nothing: you did not ask to follow, and a footer
+/// announcing someone else's edit interrupts you just as much as the reload would. `R` re-reads
+/// when you want it.
+///
+/// The name caches were dropped by the poll that reported the change either way, so the reads
+/// see the store as it is. Your own saves take the authoring path (`authoring.dark`), which
+/// reloads on its own.
+let onStoreChanged(state: State, change: LanguageTools.Live.Change): State =
+  if state.live then
+    let names =
+      if change.unknown then
+        "more than 500 ops (everything re-run)"
+      else
+        Stdlib.String.join(LanguageTools.Live.touchedNames(change), ", ")
+
+    treeReloaded(
+      forceScmRefresh(
+        { state with
+            messageKind = MessageKind.Succeeded
+            message = $"changed elsewhere: {names}" }))
+  else
+    // Quiet. Without `--live` you did not ask to hear about someone else's edit, and a footer
+    // that keeps announcing one is the same interruption as the reload, minus the usefulness.
+    // `R` re-reads whenever you want it.
+    state
+
+
+/// A FUNCTION, not a `val`: a component holds lambdas, and a lambda cannot be stored. Its
+/// instructions live in the execution that created it, so a stored one is a dangling reference that
+/// dies when applied in a later process. Rebuilt per call instead.
+///
+/// What reads the store runs on the branch the workspace is on, which a switch in it moves.
+let component(): Component.Component<State> =
+  Component.Component
+    { view = viewAtSize
+      onKey =
+        (fun(state, key, modifiers, keyChar) ->
+           SCM.PackageOps.onBranch(state.branchId, fun () -> onKey(state, key, modifiers, keyChar)))
+      onMouse =
+        (fun(state, ev, notches) ->
+           SCM.PackageOps.onBranch(state.branchId, fun () -> onMouse(state, ev, notches)))
+      // Choose the idle timeout for the active task. Every tick also checks the server log.
+      tickMs =
+        (fun state ->
+           if state.ux == Ux.Tour && state.onboarding.ai.running then
+             Some(aiTickMs)
+           else if state.ux == Ux.Workspace && watchingProcesses(state) then
+             Some(1000)
+           else if state.ux == Ux.Workspace && state.onboarding.workspace.pending then
+             // Wait for a pause in typing before searching the store.
+             Some(searchPauseMs)
+           else if state.ux == Ux.Workspace && Stdlib.Option.isSome(frontRef(state)) then
+             // Watch the visible function for new runs from any process using this store.
+             Some(runsWatchMs)
+           else if state.onboarding.serving != "" then
+             // Poll the server log even when the other timers are idle.
+             Some(servingTickMs)
+           else
+             None)
+      // Read the agent's current branch outside `onBranch` so we see switches it made.
+      onTick =
+        (fun state ->
+           let state = servingTick(state)
+           if state.ux == Ux.Workspace then
+             SCM.PackageOps.onBranch(state.branchId, fun () ->
+               match state.onboarding.workspace.browser with
+               | Some(page) when page.section == BrowserSection.Processes -> browserReloaded(state, page)
+               | _ -> runsTick(searchTick(state)))
+           else
+             aiTick(state))
+      save = Component.noSave
+      refresh =
+        (fun(previous, next) ->
+           SCM.PackageOps.onBranch(next.branchId, fun () -> refresh(previous, next)))
+      onStoreChanged =
+        (fun(state, change) ->
+           SCM.PackageOps.onBranch(state.branchId, fun () -> onStoreChanged(state, change))) }
+
+
+// ── CLI command entry ──
+
+/// Build a fresh the workspace state.
+///
+/// Separate from `execute` so a state can be constructed without taking over the terminal, which is what
+/// lets the render smoke test exist at all.
+let initialState(
+  branchId: Uuid,
+  accountId: Option<Uuid>,
+  instanceName: String,
+  updates: Updates)
+  : State =
+  initialStateFrom(branchId, accountId, instanceName, updates, SCM.Draft.read())
+
+
+/// `initialState` over a draft already read. `execute` reads the draft once and hands the same
+/// picture to Home and to the SCM status row; reading it per consumer ran constraint detection twice.
+let initialStateFrom(
+  branchId: Uuid,
+  accountId: Option<Uuid>,
+  instanceName: String,
+  updates: Updates,
+  draft: SCM.Draft.Picture)
+  : State =
+  State
+    { live = updates == Updates.Live
+      editing = None
+      accountId = accountId
+      instanceName = instanceName
+      message = ""
+      messageKind = MessageKind.Succeeded
+      scmStatus = scmStatusFrom(branchId, draft)
+      repl = emptyRepl()
+      ux = Ux.Workspace
+      onboarding = emptyOnboarding()
+      selection = None
+      peek = None
+      branchId = branchId }
+
+
+/// Open the tour for `dark tour`: a checklist of things to try.
+let executeTour(cliState: AppState, args: List<String>): AppState =
+  launch(cliState, args, Ux.Tour, ScreenLayout.Classic)
+
+
+/// Open the workspace for bare `dark`.
+let executeWorkspace(cliState: AppState, args: List<String>): AppState =
+  launch(cliState, args, Ux.Workspace, ScreenLayout.Classic)
+
+
+/// Open the window on <param startIn>.
+let launch(cliState: AppState, args: List<String>, startIn: Ux, layout: ScreenLayout): AppState =
+  match Stdlib.Cli.Tui.TerminalSupport.current() with
+  | Unavailable(reason) ->
+    // Don't seize the alternate screen when there's no terminal -- piping `dark` would
+    // dump raw escape sequences into the reader. Report and stop rather than falling
+    // through to the prompt: the no-args path would print the same message twice, and
+    // an explicit `dark wb` would stay silent.
+    Stdlib.printErrorLine(Stdlib.Cli.Tui.TerminalSupport.unavailableMessage(reason))
+
+    // Say where to go next. Without a terminal this is a dead end otherwise, and the callers that land
+    // here most often are scripts and agents, which have no way to guess that everything the workspace
+    // does is also a command.
+    printHint("everything it shows is a command too: `dark help`, or `dark docs for-ai`.")
+
+    // A refusal: the workspace did not open, so a script or an agent must not read it as done.
+    { cliState with isExiting = true, exitCode = 1 }
+  | Available ->
+    let branchId = cliState.currentBranchId
+    // Instance name: config override wins, else the machine hostname, else a safe fallback. Config-adjustable.
+    // Asking also makes this instance's `instance.id` the first time (the runtime's, not ours).
+    let instanceName =
+      match LanguageTools.LocalStore.configGet("instance.name") with
+      | Some(name) when name != "" -> name
+      | _ ->
+        match Stdlib.Cli.Sys.hostname() with
+        | Ok(h) -> h
+        | Error(_) -> "this-machine"
+
+    let draft = SCM.Draft.read()
+    let state =
+      initialStateFrom(
+        branchId,
+        cliState.accountID,
+        instanceName,
+        (if Stdlib.List.contains(args, "--live") then Updates.Live else Updates.Manual),
+        draft)
+
+    let state = switchUx(withLayout(state, layout), startIn)
+
+    // Launching is what enters the alternate screen and paints the first frame; from here on the renderer
+    // diffs, so a keystroke rewrites the rows that changed rather than clearing and repainting.
+    Component.launchOrExit(cliState, component(), state)
+
+
+let helpTour(_state: AppState): String =
+  [ "Usage: tour [--live]"
+    "A checklist of things to try in Dark: write and run code, branch, commit, serve, and ask an"
+    "agent. Pick an item and press Enter to run its example. Esc leaves the tour."
+    ""
+    "  --live  follow changes other processes make to the store." ]
+  |> Stdlib.String.join("\n")
+
+
+let complete(_state: AppState, _args: List<String>): List<Completion.CompletionItem> =
+  []

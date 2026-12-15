@@ -1,0 +1,87 @@
+#!/usr/bin/expect -f
+# Driven by the workspace gate (scripts/testing/_gates-ui), which builds the store: a commit, a
+# branch merged with a conflict, a draft, and branches.
+#
+# Each check gets a fresh workspace. No step presses Esc and then another key: the terminal reader
+# holds a lone Esc until the next byte arrives and reads the pair as Alt+<key>, so the key after
+# an Esc is swallowed. And what a step leaves focused (the tree after ^b, say) changes where the
+# next keys go.
+set timeout 45
+log_user 0
+
+proc fail {msg} { puts "FAIL: $msg"; exit 1 }
+proc want {pattern what} {
+  expect {
+    -re $pattern { puts "  ok: $what"; return $expect_out(buffer) }
+    timeout { fail "timed out waiting for $what" }
+    eof { fail "process exited while waiting for $what" }
+  }
+}
+
+# Give each key a moment to land: a key pressed while a frame is still painting is dropped, and the
+# symptom is the NEXT assertion timing out, not "the key did nothing".
+proc press {key} { sleep 1; send $key }
+
+# A runtime error prints instead of the frame.
+proc noRuntimeError {} {
+  set timeout 3
+  expect {
+    -re "Runtime Error|expects .* but got" { fail "a frame rendered a runtime error" }
+    timeout { puts "  ok: no runtime error" }
+  }
+  set timeout 45
+}
+
+proc quit {what} {
+  press "q\r"
+  expect {
+    eof { puts $what }
+    timeout { fail "q did not exit" }
+  }
+}
+
+set exe [lindex $argv 0]
+set env(HOME) [file dirname [lindex $argv 1]]
+
+# Bare `dark` opens the workspace. The header's glance reads the conflict the fixture recorded, so a broken
+# SCM read shows here first. The header is painted before the prompt, and expect drops what
+# precedes a match, so the two are checked in that order.
+spawn $exe
+want "need you" "the header counts what needs you"
+want "Run code or a command" "the workspace on startup"
+
+# `conflicts` at the prompt opens the conflicts list; only its footer offers to keep theirs.
+press "conflicts\r"
+want "theirs" "the conflicts list opens on the recorded conflict"
+noRuntimeError
+close; wait
+
+# ^b lists the open branches, including the fixture's.
+spawn $exe
+want "Run code or a command" "the workspace again"
+press "\x02"
+want "sgate-open" "the branches tab lists the fixture's open branch"
+noRuntimeError
+close; wait
+
+# ^r reviews the draft; only review's footer offers to discard a change.
+spawn $exe
+want "Run code or a command" "the workspace for review"
+press "\x12"
+want "discard it" "review opens on the uncommitted change"
+noRuntimeError
+close; wait
+
+# ^k opens the palette. It paints for a while, so nothing is pressed after it.
+spawn $exe
+want "Run code or a command" "the workspace for the palette"
+press "\x0b"
+want "declare a trait" "the palette lists its actions"
+noRuntimeError
+close; wait
+
+# `dark tour` opens the checklist.
+spawn $exe tour
+want "the basics" "the tour's checklist"
+noRuntimeError
+quit "workspace: the glance, conflicts, branches, review, the palette and the tour all render."

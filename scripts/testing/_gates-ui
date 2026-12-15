@@ -1,118 +1,53 @@
 #!/usr/bin/env bash
-# _gates-ui: the workbench under a real TTY
+# _gates-ui: the workspace under a real TTY
 #
 # Sourced by scripts/testing/gates -- not run directly. Each gate is one self-contained bash
 # function (helpers and all), and the runner gives every invocation its own process, so a
 # gate's `set -e`, traps and exits stay its own.
 # shellcheck disable=SC2329  # the functions are invoked by the runner, not from this file
 
-# --- workbench-scm: the workbench's SCM surfaces, with actual work in the store -----------------
-# fixtures/test-workbench.expect only ever opens the workbench on an EMPTY store, which asserts
-# that a view renders, not that it can show anything. So: build a store with a draft, a commit,
-# a branch and a recorded conflict, and check each reaches the screen; then a QUIET store
-# (commits only), so Home's commit-detail-on-open path renders too. Every row asserted on comes
-# from an SCM API, so the data path is under test as much as the drawing.
-#
-# Gate, not an F#/.dark test: it runs under a pty. The views render fine when called directly;
-# what needs a terminal is the keyboard, the alternate screen and the frame the workbench paints.
-gate_workbench_scm() {
-  set -euo pipefail
-
-  CLI=${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}
-  HOME=$(realpath -m rundir/workbench-scm-test); export HOME; WORK="$HOME/.darklang"
-
-  rm -rf "$WORK"
-  mkdir -p "$WORK"
-  # Strip ALL config, so the gate runs against a store in a known state rather than whatever the
-  # dev store's config says (see _copy-store, which has the history of why). Then answer the
-  # starter-set offer no, so nothing asks inside the workbench.
-  scripts/testing/_copy-store "$WORK/data.db"
-  sqlite3 "$WORK/data.db" "DELETE FROM config_v0; INSERT INTO config_v0 (key, value) VALUES ('permissions.starter', 'no');" 2>/dev/null || true
-
-
-  # a commit, for History
-  "$PWD/$CLI" fn /WbScm.T.base '() : Int64 = 1' >/dev/null 2>&1
-  "$PWD/$CLI" commit "workbench scm fixture" -y >/dev/null 2>&1
-
-  # a branch that diverges from main on one name, so merging it RECORDS a conflict.
-  # The branch commits first: merge refuses uncommitted branch work, so without this the merge
-  # never happens, no conflict is recorded, and Home has no "needs you" to show -- which is a
-  # fixture that stopped building the thing the gate asserts on.
-  "$PWD/$CLI" branch create wb-scm >/dev/null 2>&1
-  "$PWD/$CLI" --branch wb-scm fn /WbScm.T.base '() : Int64 = 222' >/dev/null 2>&1
-  "$PWD/$CLI" --branch wb-scm commit "wb-scm diverges" -y >/dev/null 2>&1
-  "$PWD/$CLI" --branch main fn /WbScm.T.base '() : Int64 = 111' >/dev/null 2>&1
-  "$PWD/$CLI" --branch wb-scm merge wb-scm -y >/dev/null 2>&1
-
-  # and an uncommitted draft on main, for Changes
-  "$PWD/$CLI" switch main >/dev/null 2>&1
-  "$PWD/$CLI" fn /WbScm.T.draft '() : Int64 = 9' >/dev/null 2>&1
-
-  # More branches than Home displays: the picker must still reach every one.
-  for n in $(seq 1 12); do
-    "$PWD/$CLI" --branch main branch create "wb-pick-$n" >/dev/null 2>&1
-  done
-  "$PWD/$CLI" switch main >/dev/null 2>&1
-
-  expect "$PWD/scripts/testing/fixtures/_workbench-scm.expect" "$PWD/$CLI" "$HOME/.darklang" || exit 1
-
-  # And a QUIET store: commits, no conflict, no draft. Home then selects a commit on open and renders its
-  # detail, which the fixture above never reaches because its conflict is selected first.
-  HOME=$(realpath -m rundir/workbench-scm-test-quiet); QUIET="$HOME/.darklang"
-  rm -rf "$QUIET"; mkdir -p "$QUIET"
-  scripts/testing/_copy-store "$QUIET/data.db"
-  sqlite3 "$QUIET/data.db" "DELETE FROM config_v0; INSERT INTO config_v0 (key, value) VALUES ('permissions.starter', 'no');" 2>/dev/null || true
-  "$PWD/$CLI" fn /WbQuiet.T.only '() : Int64 = 1' >/dev/null 2>&1
-  "$PWD/$CLI" commit "workbench quiet fixture" -y >/dev/null 2>&1
-  exec expect "$PWD/scripts/testing/fixtures/_workbench-quiet.expect" "$PWD/$CLI" "$HOME/.darklang"
-}
-
-# --- workbench-views: every workbench view, with work in the store ------------------------------
+# --- workspace: the workspace under a real TTY, with work in the store -------------------------------------
 # A field access resolves at RUNTIME in Dark, so a pane reading a shape that moved underneath it
-# is invisible until there is data to draw. Fill the store first -- draft, commits, a branch, a
-# conflict, traces, an identity --
-# then visit every view on its DEFAULT section. Reaching a non-default section is
-# workbench-scm's job; the two are complementary rather than one subsuming the other.
+# is invisible until there is data to draw. Fill the store first -- a commit, a branch merged so a
+# conflict is RECORDED, a draft -- then open the workspace and visit what reads it: the header's glance,
+# the conflicts list, review, the branches tab and the palette. Then `dark tour`.
 #
-# Gate, not an F#/.dark test: a pty again, same as workbench-scm. A view called directly returns
-# a value; only under a terminal does it become a frame anyone could have read wrong.
-gate_workbench_views() {
+# Gate, not an F#/.dark test: a pty. A frame called directly returns a value; only under a
+# terminal does it become a frame anyone could have read wrong.
+gate_workspace() {
   set -euo pipefail
 
   CLI=${CLI:-backend/Build/out/Cli/Debug/net11.0/Cli}
-  HOME=$(realpath -m rundir/workbench-views-test); export HOME; WORK="$HOME/.darklang"
+  HOME=$(realpath -m rundir/workspace-test); export HOME; WORK="$HOME/.darklang"
 
   rm -rf "$WORK"
   mkdir -p "$WORK"
   # Strip ALL config, so the gate runs against a store in a known state rather than whatever the
   # dev store's config says (see _copy-store, which has the history of why). Then answer the
-  # starter-set offer no, so nothing asks inside the workbench.
+  # starter-set offer no, so nothing asks inside the workspace.
   scripts/testing/_copy-store "$WORK/data.db"
   sqlite3 "$WORK/data.db" "DELETE FROM config_v0; INSERT INTO config_v0 (key, value) VALUES ('permissions.starter', 'no');" 2>/dev/null || true
 
   run() { "$PWD/$CLI" "$@" >/dev/null 2>&1 || true; }
 
-  # commits, for History and Home's "last commit"
-  run fn /WbV.T.base '() : Int64 = 1'
-  run commit "workbench views fixture" -y
+  run fn /SGate.T.base '() : Int64 = 1'
+  run commit "workspace fixture" -y
 
-  # a branch that diverges on one name, merged so a conflict is RECORDED
-  run branch create wbv
-  run --branch wbv fn /WbV.T.base '() : Int64 = 222'
-  run --branch main fn /WbV.T.base '() : Int64 = 111'
-  run --branch wbv merge wbv -y
+  # A branch that diverges on one name, merged so a conflict is recorded. The branch commits first:
+  # merge refuses uncommitted work, so without it no conflict is recorded.
+  run branch create sgate
+  run --branch sgate fn /SGate.T.base '() : Int64 = 222'
+  run --branch sgate commit "sgate diverges" -y
+  run --branch main fn /SGate.T.base '() : Int64 = 111'
+  run --branch sgate merge sgate -y
+  # An open branch for the branches tab, which lists only unmerged ones.
+  run branch create sgate-open
   run switch main
 
-  # an uncommitted draft, for Changes and the Home status box
-  run fn /WbV.T.draft '() : Int64 = 9'
+  # an uncommitted draft, for review
+  run fn /SGate.T.draft '() : Int64 = 9'
 
-  # traces: recording is OFF until asked for, and something has to have RUN, for the Traces view
-  # to hold anything
-  run traces record on
-  run eval 'WbV.T.draft()'
-  run eval 'Stdlib.List.length([ 1, 2, 3 ])'
-
-  exec expect "$PWD/scripts/testing/fixtures/_workbench-views.expect" "$PWD/$CLI" "$HOME/.darklang"
+  exec expect "$PWD/scripts/testing/fixtures/_workspace.expect" "$PWD/$CLI" "$HOME/.darklang"
 }
 
 # --- prompts-unattended: a question nobody can answer is refused, never waited on -------------------

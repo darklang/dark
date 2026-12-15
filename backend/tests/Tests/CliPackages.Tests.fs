@@ -1536,79 +1536,59 @@ let sub(x: Int64, y: Int64): Int64 = x - y
       do! discardAll state
     })
 
-/// A Code-view workbench state standing in <paramref name="modules"/>, with the cursor on the row named
-/// <paramref name="row"/>, as one line of Dark for `eval`.
-let private workbenchAt (modules : List<string>) (row : string) : string =
+/// The start of a Dark `eval` line with `branch`, `modules` and an item `page` in
+/// <paramref name="modules"/>, as the workspace's side panel builds it.
+let private pageIn (modules : List<string>) : string =
   let path = modules |> List.map (fun m -> $"\"{m}\"") |> String.concat ", "
-  // These tests open Matter directly. Skip Home's dependency and constraint reads.
-  let draft =
-    "Darklang.SCM.Draft.Picture { bindings = [], propagated = [], removed = [], repoints = [], conflicts = [], constraints = 0, ops = 0 }"
-  $"let st = Darklang.Cli.Workbench.initialStateFrom(Darklang.SCM.PackageOps.currentBranch(), Stdlib.Option.Option.None, \"i\", Darklang.Cli.Workbench.Updates.Manual, {draft}) in "
-  + $"let s0 = {{ st with activeView = Darklang.Cli.Workbench.vMatter, location = Darklang.Cli.Packages.moduleAt([ {path} ]) }} in "
-  + "let s1 = { s0 with items = Darklang.Cli.Workbench.reloadItems(s0) } in "
-  + $"let s = {{ s1 with selected = (Stdlib.List.indexedMap(s1.items, fun(i, it) -> (i, it.name)) |> Stdlib.List.findFirst(fun((_, nm)) -> nm == \"{row}\") |> Stdlib.Option.map(fun((i, _)) -> i) |> Stdlib.Option.withDefault(0)) }} in "
+  "let branch = Darklang.SCM.PackageOps.currentBranch() in "
+  + $"let modules = [ {path} ] in "
+  + "let page = Darklang.Cli.Workspace.ItemPage { branchId = branch, accountId = Stdlib.Option.Option.None, modules = modules, values = Stdlib.Dict.empty, width = 100 } in "
 
-/// The Code view lists a module's tests as rows of their own, and the Inspect pane shows a test's
-/// source and result, and a function's tests. A test row must not fall through to "value", look
+let private itemOf (name : string) (kind : string) : string =
+  $"Darklang.Cli.Workspace.BodyItem {{ name = \"{name}\", kind = \"{kind}\", isModule = false, desc = \"\" }}"
+
+/// A module lists its tests as items of their own, and a test's page shows its source and
+/// result, and a function's page its tests. A test must not fall through to "value", look
 /// itself up as a value and show "(not found)".
-let workbenchShowsTests =
-  instanceTest "the workbench lists and inspects tests" (fun state ->
+let workspaceShowsTests =
+  instanceTest "the workspace lists tests and shows them on item pages" (fun state ->
     task {
       let floatTests = [ "Darklang"; "Stdlib"; "Float64"; "Tests" ]
+      let testItem = itemOf "ceiling" "test"
+      let fnItem = itemOf "ceiling" "fn"
       do!
         evals
           state
-          ((workbenchAt floatTests "ceiling")
-           + "Stdlib.List.map(s.items, fun it -> it.kind + \":\" + it.name)")
+          ((pageIn floatTests)
+           + "Stdlib.List.map(Darklang.Cli.Workspace.loadItems(branch, Darklang.Cli.Packages.moduleAt(modules)), fun it -> it.kind + \":\" + it.name)")
           "test:ceiling"
-          "a module's tests are rows of kind test"
+          "a module's tests are items of kind test"
       do!
         evals
           state
-          ((workbenchAt floatTests "ceiling")
-           + "Stdlib.String.join(Darklang.Cli.Workbench.detailLines(s), \"\\n\")")
+          ((pageIn floatTests)
+           + $"Stdlib.String.join(Darklang.Cli.Workspace.inspectPageLines(page, {testItem}), \"\\n\")")
           "test ceiling ="
-          "the Inspect pane shows a test's source"
+          "a test's page shows its source"
       do!
         evals
           state
-          ((workbenchAt floatTests "ceiling")
-           + "match Stdlib.List.getAt(s.items, s.selected) with "
-           + "| Some(item) -> Darklang.Cli.Workbench.itemMeta(s, item, "
-           + "Darklang.Cli.Packages.Query.searchExactMatch(s.branchId, "
-           + "Darklang.Cli.Packages.modulePathOf(s.location), item.name)) "
-           + "| None -> \"\"")
+          ((pageIn floatTests)
+           + $"Darklang.Cli.Workspace.itemMeta(branch, {testItem}, Darklang.Cli.Packages.Query.searchExactMatch(branch, modules, \"ceiling\"))")
           "test ·"
           "and the meta line calls it a test"
-      // The real workbench runs as trusted CLI code. This eval-based test needs
-      // explicit access to the policy metadata read by its Inspect pane.
+      // The workspace runs as trusted CLI code. This eval-based test needs explicit access to the
+      // policy metadata read by the item page.
       do! run state [ "permissions"; "allow"; "native" ]
       do!
         evals
           state
-          ((workbenchAt [ "Darklang"; "Stdlib"; "Float64" ] "ceiling")
-           + "Stdlib.String.join(Darklang.Cli.Workbench.inspectPageLines(s), \"\\n\")")
+          ((pageIn [ "Darklang"; "Stdlib"; "Float64" ])
+           + $"Stdlib.String.join(Darklang.Cli.Workspace.inspectPageLines(page, {fnItem}), \"\\n\")")
           "Darklang.Stdlib.Float64.Tests.ceiling"
-          "a function's Inspect pane lists the tests that call it"
+          "a function's page lists the tests that call it"
     })
 
-/// Renaming from the workbench ends the old name: afterwards only the new name is bound.
-let workbenchRenameEndsTheOldName =
-  instanceTest "a workbench rename leaves one name, not two" (fun state ->
-    task {
-      do! start state
-      do! fn state "Tests.WbRename.before" "() : Int64 = 7"
-      do!
-        evals
-          state
-          ((workbenchAt [ "Tests"; "WbRename" ] "before")
-           + "match Darklang.Cli.Workbench.performInputAction(s, Darklang.Cli.Workbench.InputState { prompt = \"\", field = Stdlib.Cli.UI.TextField.fromText(\"after\"), action = \"rename\" }) with | Continue(s2) -> s2.message | _ -> \"no\"")
-          "renamed to after"
-          "the workbench says it renamed"
-      do! evals state "Tests.WbRename.after()" "7" "the new name resolves"
-      do! notFound state "Tests.WbRename.before()" "and the old name is gone"
-      do! discardAll state
-    })
 
 // ─── authoring ────────────────────────────────────────────────────────────
 
@@ -2324,8 +2304,7 @@ let tests : List<Test> =
     processDenialOffersAnyArguments
     runCallsAPackageFunctionByName
     upgradeRestoresSeedOperationKinds
-    workbenchShowsTests
-    workbenchRenameEndsTheOldName
+    workspaceShowsTests
     authoringRoundTrips
     valuesRoundTrip
     deleteAndRestore

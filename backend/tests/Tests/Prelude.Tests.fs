@@ -319,6 +319,9 @@ let textWidthTests =
           "🇺🇸", 2
           // VS16 asks for emoji presentation, so two columns
           "♥️", 2
+          // Measure pictographs as two columns with or without VS16.
+          "🗂", 2
+          "🗂️", 2
           "·", 1
           "A界🙂e\u0301", 6 ] ]
 

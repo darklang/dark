@@ -322,8 +322,8 @@ let updateDocsThatChanged(
 
 
 /// What a save did, decided without printing anything: the CLI's authoring commands print from it
-/// (`saveAuthored`), and so does the workbench's editor, so the two cannot drift apart on what a
-/// save means. They did once: the workbench kept its own copy of this, and the copy never
+/// (`saveAuthored`), and so does the workspace's editor, so the two cannot drift apart on what a
+/// save means. They did once: the workspace kept its own copy of this, and the copy never
 /// propagated.
 type Committed =
   { isUpdate: Bool

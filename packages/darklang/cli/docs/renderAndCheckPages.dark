@@ -175,7 +175,7 @@ let pageIdAt(location: LanguageTools.ProgramTypes.ItemLocation): String =
 let loadPage(declaration: PageDeclaration): Option<Page> =
   let id = pageIdAt(declaration.location)
   // A page is a string literal, so its text is read from the stored declaration. Evaluating it
-  // would be a native call, which a script rendering the workbench's Docs view is not allowed:
+  // would be a native call, which a script rendering the workspace's docs browser is not allowed:
   // only a page that computes its text pays for that.
   let pageText =
     match declaration.entity.body with

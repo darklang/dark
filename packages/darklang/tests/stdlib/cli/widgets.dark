@@ -10,6 +10,72 @@ module TextField =
       { ctrl = false, shift = false, alt = false }
 
 
+  // A paste ending in a space must insert the entire text even though the key is Space.
+  test pasteEndingInASpaceIsWhole =
+    let pasted =
+      Stdlib.Cli.UI.Widget.press(
+        Stdlib.Cli.Stdin.Key.Key.Spacebar,
+        noMods(),
+        Some("ls "))
+
+    let typed =
+      Stdlib.Cli.UI.Widget.press(
+        Stdlib.Cli.Stdin.Key.Key.Spacebar,
+        noMods(),
+        Some(" "))
+
+    Stdlib.Test.all(
+      [ (Stdlib.Cli.UI.TextField.handleTextKey(
+           Stdlib.Cli.UI.TextField.empty,
+           pasted)
+         |> Stdlib.Option.map(fun f -> f.text))
+        |> Stdlib.Test.equal(Some("ls "))
+
+        (Stdlib.Cli.UI.TextField.handleTextKey(
+           Stdlib.Cli.UI.TextField.fromText("a"),
+           typed)
+         |> Stdlib.Option.map(fun f -> f.text))
+        |> Stdlib.Test.equal(Some("a ")) ])
+
+
+  // Clicks account for horizontal scrolling.
+  test clickPutsTheCursorUnderThePointer =
+    Stdlib.Test.all(
+      [ (Stdlib.Cli.UI.TextField.clickAt(
+           Stdlib.Cli.UI.TextField.fromText("hello world"),
+           40,
+           3)).cursor
+        |> Stdlib.Test.equal(3)
+
+        // Clamp the cursor to the field's text.
+        (Stdlib.Cli.UI.TextField.clickAt(
+           Stdlib.Cli.UI.TextField.fromText("hello world"),
+           40,
+           30)).cursor
+        |> Stdlib.Test.equal(11)
+
+        (Stdlib.Cli.UI.TextField.clickAt(
+           Stdlib.Cli.UI.TextField.fromText("hello world"),
+           40,
+           0 - 2)).cursor
+        |> Stdlib.Test.equal(0)
+
+        // Thirty characters in ten columns with the cursor at the end: the field shows from
+        // character 21, so its third cell is character 23.
+        (Stdlib.Cli.UI.TextField.clickAt(
+           Stdlib.Cli.UI.TextField.fromText("abcdefghijklmnopqrstuvwxyz0123"),
+           10,
+           2)).cursor
+        |> Stdlib.Test.equal(23)
+
+        // Clicking leaves the text unchanged.
+        (Stdlib.Cli.UI.TextField.clickAt(
+           Stdlib.Cli.UI.TextField.fromText("hello"),
+           40,
+           2)).text
+        |> Stdlib.Test.equal("hello") ])
+
+
   // A paste arrives as one chunk. Moving the cursor by one per keypress is what made typing `abcdef` and
   // then `X` produce `aXbcdef`.
   test pasteIsOneChunk =
@@ -220,3 +286,64 @@ module Confirm =
      | Emitted(_s, Declined) -> "declined"
      | _ -> "other")
     |> Stdlib.Test.equal("declined")
+
+
+module Editor =
+  // Clamp editor clicks to the text bounds.
+  test clickMovesTheCursor =
+    let buf = Stdlib.Cli.UI.Editor.fromText("ab\ncdef\n")
+    Stdlib.Test.all(
+      [ (let moved = Stdlib.Cli.UI.Editor.moveTo(buf, 1, 2)
+         (moved.row, moved.col))
+        |> Stdlib.Test.equal((1, 2))
+
+        // Stop at the end of the line.
+        (let moved = Stdlib.Cli.UI.Editor.moveTo(buf, 0, 30)
+         (moved.row, moved.col))
+        |> Stdlib.Test.equal((0, 2))
+
+        // Use the last line for clicks below it.
+        (let moved = Stdlib.Cli.UI.Editor.moveTo(buf, 40, 1)
+         (moved.row, moved.col))
+        |> Stdlib.Test.equal((2, 0))
+
+        (Stdlib.Cli.UI.Editor.moveTo(buf, 1, 2)).lines
+        |> Stdlib.Test.equal(buf.lines) ])
+
+
+module Mouse =
+  let read(
+    button: Stdlib.Cli.Stdin.Mouse.Button,
+    notches: Int64)
+    : Stdlib.Cli.Stdin.KeyRead.KeyRead =
+    Stdlib.Cli.Stdin.KeyRead.KeyRead
+      { key = Stdlib.Cli.Stdin.Key.Key.None
+        modifiers =
+          Stdlib.Cli.Stdin.Modifiers.Modifiers
+            { ctrl = false, shift = false, alt = false }
+        keyChar = ""
+        repeat = notches
+        mouse =
+          Some(
+            Stdlib.Cli.Stdin.Mouse.Event
+              { button = button, row = 4, column = 9 }) }
+
+
+  // Translate wheel events to arrows and leave clicks alone.
+  test wheelReadsAsArrows =
+    Stdlib.Test.all(
+      [ (let asKeys =
+           Stdlib.Cli.Stdin.KeyRead.wheelAsArrows(
+             read(Stdlib.Cli.Stdin.Mouse.Button.WheelDown, 2))
+         (asKeys.key, asKeys.repeat, asKeys.mouse))
+        |> Stdlib.Test.equal((Stdlib.Cli.Stdin.Key.Key.DownArrow, 6, None))
+
+        (let asKeys =
+           Stdlib.Cli.Stdin.KeyRead.wheelAsArrows(
+             read(Stdlib.Cli.Stdin.Mouse.Button.WheelUp, 1))
+         (asKeys.key, asKeys.repeat))
+        |> Stdlib.Test.equal((Stdlib.Cli.Stdin.Key.Key.UpArrow, 3))
+
+        (let click = read(Stdlib.Cli.Stdin.Mouse.Button.Left, 1)
+         Stdlib.Cli.Stdin.KeyRead.wheelAsArrows(click) == click)
+        |> Stdlib.Test.equal(true) ])

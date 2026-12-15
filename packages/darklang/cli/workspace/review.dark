@@ -1,0 +1,770 @@
+module Darklang.Cli.Workspace
+
+// Review uncommitted changes in the workspace. Select a change to see its diff, callers and tests.
+// Enter marks it reviewed and advances. Once all changes are reviewed, Enter prompts for a
+// commit message.
+
+/// Maximum caller names to list before summarizing the rest.
+val reviewUsedByShown = 8
+
+
+/// Load the diff, callers and tests for one change.
+let reviewChangeOf(state: State, fresh: FreshNames, name: String): ReviewChange =
+  let dim(s: String): String = Stdlib.Cli.UI.Colors.dimText(s)
+  let lines = sourceDiffFor(state.branchId, name)
+  let diff =
+    lines
+    |> Stdlib.List.map(fun dl ->
+      match dl with
+      | Same(text) -> dim("  " + text)
+      | Added(text) -> Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "+ " + text)
+      | Removed(text) -> Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.pink, "- " + text))
+
+  let diffText =
+    lines
+    |> Stdlib.List.map(fun dl ->
+      match dl with
+      | Same(text) -> " " + text
+      | Added(text) -> "+" + text
+      | Removed(text) -> "-" + text)
+    |> Stdlib.String.join("\n")
+
+  let edited =
+    lines
+    |> Stdlib.List.any(fun dl ->
+      match dl with
+      | Same(_) -> false
+      | _ -> true)
+
+  let path = Stdlib.String.split(name, ".")
+  let (usedBy, tests) =
+    match referenceAt(state.branchId, path) with
+    | Some(ref) ->
+      let results = Packages.Query.searchExactMatch(state.branchId, ref.modules, ref.name)
+      let dependents = itemDependents(ref.kind, results)
+      let used =
+        dependents
+        |> Stdlib.List.filter(fun((_hash, _location, kind)) ->
+          kind != LanguageTools.ProgramTypes.ItemKind.Test)
+        |> Stdlib.List.map(fun((_hash, location, _kind)) ->
+          PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location))
+
+      // Include callers' tests because they may also depend on the changed item.
+      let callers =
+        dependents
+        |> Stdlib.List.filter(fun((_hash, _location, kind)) ->
+          kind != LanguageTools.ProgramTypes.ItemKind.Test)
+        |> Stdlib.List.map(fun((_hash, location, kind)) -> (location, kind))
+
+      let throughCallers =
+        match callers with
+        | [] -> []
+        | _ -> SCM.Deps.dependentsFor(state.branchId, callers)
+
+      let tests =
+        Stdlib.List.concat(dependents, throughCallers)
+        |> Stdlib.List.filter(fun((_hash, _location, kind)) ->
+          kind == LanguageTools.ProgramTypes.ItemKind.Test)
+        |> Stdlib.List.map(fun((_hash, location, _kind)) ->
+          PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location))
+        |> Stdlib.List.unique
+
+      (used, tests)
+    | None -> ([], [])
+
+  ReviewChange
+    { name = name
+      isNew = Stdlib.List.contains(fresh.added, name)
+      followsOnly = Stdlib.Bool.not(edited)
+      diff = diff
+      diffText = diffText
+      usedBy = usedBy
+      tests = tests
+      results = [] }
+
+
+/// Does the current diff match the reviewed version of <param change>?
+let reviewIsReviewed(state: State, change: ReviewChange): Bool =
+  Stdlib.List.contains(state.onboarding.workspace.reviewed, (change.name, change.diffText))
+
+
+/// Load the draft and select the first unreviewed change.
+let reviewOpened(state: State): State =
+  let fresh = freshNames(state.branchId)
+  let read = fresh.uncommitted |> Stdlib.List.map(fun name -> reviewChangeOf(state, fresh, name))
+  // List direct edits before changes caused by updated dependencies.
+  let changes =
+    Stdlib.List.concat(
+      read |> Stdlib.List.filter(fun c -> Stdlib.Bool.not(c.followsOnly)),
+      read |> Stdlib.List.filter(fun c -> c.followsOnly))
+
+  let first =
+    Stdlib.List.findFirstIndex(changes, fun c -> Stdlib.Bool.not(reviewIsReviewed(state, c)))
+    |> Stdlib.Option.withDefault(0)
+
+  withWorkspace(
+    state,
+    { state.onboarding.workspace with
+        help = None
+        settings = None
+        completions = []
+        review =
+          Some(
+            ReviewMode
+              { changes = changes
+                at = first
+                scroll = 0
+                confirming = false
+                message = None
+                note = "" }) })
+
+
+let reviewClosed(state: State): State =
+  withWorkspace(state, { state.onboarding.workspace with review = None })
+
+
+/// Reload the draft, keeping the selected change if it still exists.
+let reviewRefreshed(state: State): State =
+  match state.onboarding.workspace.review with
+  | Some(mode) ->
+    let picked = Stdlib.List.getAt(mode.changes, mode.at) |> Stdlib.Option.map(fun c -> c.name)
+    let reopened = reviewOpened(state)
+    match reopened.onboarding.workspace.review with
+    | Some(fresh) ->
+      let at =
+        picked
+        |> Stdlib.Option.andThen(fun name ->
+          Stdlib.List.findFirstIndex(fresh.changes, fun c -> c.name == name))
+        |> Stdlib.Option.withDefault(
+          Stdlib.min(mode.at, Stdlib.max(0, Stdlib.List.length(fresh.changes) - 1)))
+
+      withWorkspace(
+        reopened,
+        { reopened.onboarding.workspace with review = Some({ fresh with at = at }) })
+    | None -> reopened
+  | None -> state
+
+
+let reviewPicked(state: State, mode: ReviewMode, at: Int64): State =
+  let last = Stdlib.max(0, Stdlib.List.length(mode.changes) - 1)
+  let to = Stdlib.max(0, Stdlib.min(last, at))
+  withWorkspace(
+    state,
+    { state.onboarding.workspace with
+        review = Some({ mode with at = to, scroll = 0, confirming = false }) })
+
+
+/// Mark the current change reviewed and advance, or remove its mark without moving.
+let reviewMarked(state: State, mode: ReviewMode): State =
+  match Stdlib.List.getAt(mode.changes, mode.at) with
+  | Some(change) ->
+    let workspace = state.onboarding.workspace
+    let key = (change.name, change.diffText)
+    let already = Stdlib.List.contains(workspace.reviewed, key)
+    let reviewed =
+      if already then
+        workspace.reviewed |> Stdlib.List.filter(fun k -> k != key)
+      else
+        Stdlib.List.append(
+          workspace.reviewed |> Stdlib.List.filter(fun k -> Stdlib.Tuple2.first(k) != change.name),
+          key)
+
+    let marked = withWorkspace(state, { workspace with reviewed = reviewed })
+    // Wrap to the first unreviewed change if necessary.
+    let indices =
+      Stdlib.List.checkedRange(0, Stdlib.List.length(mode.changes) - 1)
+      |> Stdlib.Result.withDefault([])
+
+    let open(i: Int64): Bool =
+      match Stdlib.List.getAt(mode.changes, i) with
+      | Some(c) -> Stdlib.Bool.not(reviewIsReviewed(marked, c))
+      | None -> false
+
+    let next =
+      match indices |> Stdlib.List.findFirst(fun i -> i > mode.at && open(i)) with
+      | Some(i) -> i
+      | None ->
+        indices
+        |> Stdlib.List.findFirst(open)
+        |> Stdlib.Option.withDefault(mode.at)
+
+    if already then marked else reviewPicked(marked, mode, next)
+  | None -> state
+
+
+/// Is the review nonempty with every change marked?
+let reviewAllDone(state: State, mode: ReviewMode): Bool =
+  Stdlib.Bool.not(Stdlib.List.isEmpty(mode.changes))
+  && Stdlib.List.all(mode.changes, fun c -> reviewIsReviewed(state, c))
+
+
+let withReview(state: State, mode: ReviewMode): State =
+  withWorkspace(state, { state.onboarding.workspace with review = Some(mode) })
+
+
+/// Return the reviewed names for a partial commit. If all or none are reviewed, return an empty
+/// list to commit the entire draft.
+let reviewPicks(state: State, mode: ReviewMode): List<String> =
+  let marked =
+    mode.changes
+    |> Stdlib.List.filter(fun c -> reviewIsReviewed(state, c))
+    |> Stdlib.List.map(fun c -> c.name)
+
+  if Stdlib.List.length(marked) == Stdlib.List.length(mode.changes) then
+    []
+  else
+    marked
+
+
+/// Mark all changes, or clear the marks if all are already reviewed.
+let reviewAllMarked(state: State, mode: ReviewMode): State =
+  let workspace = state.onboarding.workspace
+  let names = mode.changes |> Stdlib.List.map(fun c -> c.name)
+  let others =
+    workspace.reviewed
+    |> Stdlib.List.filter(fun k ->
+      Stdlib.Bool.not(Stdlib.List.contains(names, Stdlib.Tuple2.first(k))))
+
+  let reviewed =
+    if reviewAllDone(state, mode) then
+      others
+    else
+      Stdlib.List.concat(others, mode.changes |> Stdlib.List.map(fun c -> (c.name, c.diffText)))
+
+  withWorkspace(state, { workspace with reviewed = reviewed })
+
+
+/// Commit the selected changes and refresh the draft before reporting the result.
+let reviewCommitted(state: State, mode: ReviewMode, message: String): State =
+  if Stdlib.String.trim(message) == "" then
+    withReview(state, { mode with note = "A commit needs a message." })
+  else
+    let picks = reviewPicks(state, mode)
+    let args =
+      match picks with
+      | [] -> [ message, "-y" ]
+      | _ -> [ message, "--include=" + Stdlib.String.join(picks, ","), "-y" ]
+
+    let (_ran, output) =
+      captureOutputAnd(fun () -> Registry.executeCommand("commit", classicState(state), args))
+
+    let fresh = treeReloaded(frontRebuilt(reviewRefreshed(state)))
+    match fresh.onboarding.workspace.review with
+    | Some(after) ->
+      let committed = Stdlib.List.length(after.changes) < Stdlib.List.length(mode.changes)
+      let why =
+        Stdlib.String.split(Stdlib.Cli.Tui.Text.stripSgr(output), "\n")
+        |> Stdlib.List.map(fun l -> Stdlib.String.trim(l))
+        |> Stdlib.List.findFirst(fun l -> Stdlib.String.startsWith(l, View.errorMarker))
+        |> Stdlib.Option.withDefault("That did not commit.")
+
+      let went = Stdlib.List.length(mode.changes) - Stdlib.List.length(after.changes)
+      let stayed = Stdlib.List.length(after.changes)
+      // A partial commit can also include required dependencies.
+      let along =
+        if Stdlib.List.isEmpty(picks) || went <= Stdlib.List.length(picks) then
+          ""
+        else
+          ", " + Stdlib.display(went - Stdlib.List.length(picks)) + " of them needed by those"
+
+      let note =
+        if committed then
+          "✓ Committed "
+          + Stdlib.display(went)
+          + along
+          + (if stayed > 0 then " · " + Stdlib.display(stayed) + " stay in the draft" else "")
+        else
+          why
+
+      withReview(
+        fresh,
+        { after with note = note, message = if committed then None else mode.message })
+    | None -> fresh
+
+
+/// Prompt for a commit message below the list.
+let reviewAsksMessage(state: State, mode: ReviewMode): State =
+  if Stdlib.List.isEmpty(mode.changes) then
+    state
+  else
+    withReview(state, { mode with message = Some(Stdlib.Cli.UI.TextField.empty), note = "" })
+
+
+/// Discard the selected change with confirmation already supplied, then reload the draft.
+let reviewDiscarded(state: State, mode: ReviewMode): State =
+  match Stdlib.List.getAt(mode.changes, mode.at) with
+  | Some(change) ->
+    let (_ran, _output) =
+      captureOutputAnd(fun () ->
+        Registry.executeCommand("discard", classicState(state), [ change.name, "-y" ]))
+
+    let logged =
+      onboardingLogged(
+        state,
+        [ Stdlib.Cli.UI.Colors.dimText("Discarded the uncommitted change to " + change.name + ".")
+          "" ])
+
+    treeReloaded(reviewRefreshed(logged))
+  | None -> state
+
+
+/// Run tests that exercise the selected change and store the results with it.
+let reviewTestsRun(state: State, mode: ReviewMode): State =
+  match Stdlib.List.getAt(mode.changes, mode.at) with
+  | Some(change) when Stdlib.Bool.not(Stdlib.List.isEmpty(change.tests)) ->
+    let (_ran, output) =
+      captureOutputAnd(fun () ->
+        Registry.executeCommand(
+          "test",
+          classicState(state),
+          Stdlib.List.concat([ "run", "--json", "--force" ], change.tests)))
+
+    // Skip earlier output printed by the tests when locating the JSON result.
+    let parsed =
+      Stdlib.String.split(output, "\n")
+      |> Stdlib.List.filter(fun l -> Stdlib.String.startsWith(l, "{"))
+      |> Stdlib.List.last
+      |> Stdlib.Option.andThen(fun line ->
+        Stdlib.Json.parse<Packages.Test.RunJson>(line) |> Stdlib.Result.toOption)
+
+    match parsed with
+    | Some(run) ->
+      let ran = { change with results = run.tests }
+      let changes =
+        mode.changes |> Stdlib.List.indexedMap(fun(i, c) -> if i == mode.at then ran else c)
+
+      withWorkspace(
+        state,
+        { state.onboarding.workspace with review = Some({ mode with changes = changes }) })
+    | None -> state
+  | _ -> state
+
+
+/// Handle Ctrl+R and review navigation, allowing editor searches to handle their own keys.
+let handleReviewKey(
+  state: State,
+  key: Stdlib.Cli.Stdin.Key.Key,
+  modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers,
+  keyChar: Option<String>)
+  : Option<Step> =
+  let workspace = state.onboarding.workspace
+  let free =
+    Stdlib.Option.isNone(workspace.form)
+    && Stdlib.Bool.not(workspace.searching)
+    && Stdlib.Option.isNone(workspace.edit)
+
+  match workspace.review with
+  | None ->
+    if modifiers.ctrl && key == Stdlib.Cli.Stdin.Key.Key.R && free then
+      Some(Step.Continue(reviewOpened(state)))
+    else
+      None
+  // Pass keys to search when it opens from the review editor.
+  | Some(_)
+    when workspace.searching
+         || Stdlib.Option.isSome(workspace.edit)
+            && modifiers.ctrl
+            && key == Stdlib.Cli.Stdin.Key.Key.F ->
+    None
+  | Some(mode) ->
+    let continue(st: State): Option<Step> = Some(Step.Continue(st))
+    match mode.message with
+    | Some(field) ->
+      // Enter submits the message and Esc returns to review.
+      match key with
+      | Enter -> continue(reviewCommitted(state, mode, field.text))
+      | Escape -> continue(withReview(state, { mode with message = None, note = "" }))
+      | _ ->
+        match Stdlib.Cli.UI.TextField.handleTextKey(
+                field,
+                Stdlib.Cli.UI.Widget.press(key, modifiers, keyChar)) with
+        | Some(next) -> continue(withReview(state, { mode with message = Some(next) }))
+        | None -> continue(state)
+    | None ->
+      if mode.confirming then
+        // Only y or Y confirms a discard.
+        if keyChar == Some("y") || keyChar == Some("Y") then
+          continue(reviewDiscarded(state, mode))
+        else
+          continue(
+            withWorkspace(
+              state,
+              { workspace with review = Some({ mode with confirming = false }) }))
+      else if
+        modifiers.ctrl && (key == Stdlib.Cli.Stdin.Key.Key.R || key == Stdlib.Cli.Stdin.Key.Key.C)
+      then
+        continue(reviewClosed(state))
+      else if modifiers.ctrl then
+        continue(state)
+      else
+        match key with
+        | Escape -> continue(reviewClosed(state))
+        | Tab ->
+          continue(
+            browserOpened(
+              state,
+              if modifiers.shift then BrowserSection.Conflicts else BrowserSection.History))
+        | _ when keyChar == Some("h") -> continue(browserOpened(state, BrowserSection.History))
+        | _ when keyChar == Some("f") -> continue(browserOpened(state, BrowserSection.Conflicts))
+        | UpArrow -> continue(reviewPicked(state, mode, mode.at - 1))
+        | DownArrow -> continue(reviewPicked(state, mode, mode.at + 1))
+        | PageDown ->
+          continue(
+            withWorkspace(
+              state,
+              { workspace with review = Some({ mode with scroll = mode.scroll + 10 }) }))
+        | PageUp ->
+          continue(
+            withWorkspace(
+              state,
+              { workspace with
+                  review = Some({ mode with scroll = Stdlib.max(0, mode.scroll - 10) }) }))
+        | Enter ->
+          // Mark the change or prompt for a message if review is complete.
+          if reviewAllDone(state, mode) then
+            continue(reviewAsksMessage(state, mode))
+          else
+            continue(reviewMarked(state, mode))
+        | _ ->
+          match keyChar with
+          | Some(" ") -> continue(reviewMarked(state, mode))
+          | Some("d") ->
+            continue(
+              withWorkspace(
+                state,
+                { workspace with review = Some({ mode with confirming = true }) }))
+          | Some("c") -> continue(reviewAsksMessage(state, mode))
+          | Some("a") -> continue(reviewAllMarked(state, mode))
+          | Some("t") -> continue(reviewTestsRun(state, mode))
+          | Some("e") ->
+            match Stdlib.List.getAt(mode.changes, mode.at) with
+            | Some(change) ->
+              match editableAt(state, change.name) with
+              // Keep the review open around the editor.
+              | Some(ref) -> continue(editOpened(state, ref))
+              | None -> continue(state)
+            | None -> continue(state)
+          | _ -> continue(state)
+
+
+/// Size the list to the names, up to a third of the screen.
+let reviewListCols(region: Stdlib.Cli.UI.Layout.Region): Int64 =
+  Stdlib.max(22, Stdlib.min(44, region.cols / 3))
+
+
+/// Show the selected diff, callers and tests.
+let reviewDetailLines(change: ReviewChange): List<String> =
+  let dim(s: String): String = Stdlib.Cli.UI.Colors.dimText(s)
+  let heading(label: String, n: Int64): String =
+    sectionHeading(label) + dim(" · " + Stdlib.display(n))
+
+  let usedBy =
+    if Stdlib.List.isEmpty(change.usedBy) then
+      [ dim("  nothing uses it yet") ]
+    else
+      let shown =
+        change.usedBy
+        |> Stdlib.List.take(reviewUsedByShown)
+        |> Stdlib.List.map(fun n -> "  " + n)
+
+      let more = Stdlib.List.length(change.usedBy) - reviewUsedByShown
+      if more > 0 then
+        Stdlib.List.append(shown, dim("  + " + Stdlib.display(more) + " more"))
+      else
+        shown
+
+  let tests =
+    if Stdlib.List.isEmpty(change.tests) then
+      [ traceNote("  no tests use it") ]
+    else if Stdlib.List.isEmpty(change.results) then
+      Stdlib.List.append(
+        change.tests |> Stdlib.List.map(fun n -> dim("  · ") + n),
+        dim("  not run yet · t runs them"))
+    else
+      change.results
+      |> Stdlib.List.map(fun r ->
+        if r.status == "passed" then
+          [ Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "  ✓ ") + r.name ]
+        else
+          Stdlib.List.prepend(
+            r.messages
+            |> Stdlib.List.take(3)
+            |> Stdlib.List.map(fun m -> dim("      " + m)),
+            Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.pink, "  ✗ ") + r.name))
+      |> Stdlib.List.flatten
+
+  Stdlib.List.flatten(
+    [ [ Stdlib.Cli.UI.Colors.boldText(change.name)
+        + dim(
+          if change.isNew then
+            "   new"
+          else if change.followsOnly then
+            "   follows"
+          else
+            "   changed")
+
+        "" ]
+
+      if change.followsOnly then
+        Stdlib.List.concat(
+          [ dim("Its source is as committed. It changed only to use the new version of")
+            dim("something it calls.")
+            "" ],
+          change.diff)
+      else
+        change.diff
+
+      [ "", heading("used by", Stdlib.List.length(change.usedBy)) ]
+      usedBy
+      [ "", heading("tests", Stdlib.List.length(change.tests)) ]
+      tests ])
+
+
+/// Stack the list above the details below this width.
+val reviewStackCols = 90
+
+
+/// How many changes the stacked list shows at once.
+val reviewStackedShown = 6
+
+
+let reviewStacked(region: Stdlib.Cli.UI.Layout.Region): Bool =
+  region.cols < reviewStackCols
+
+
+/// First visible row that keeps the selected change in view.
+let reviewStackedFirst(mode: ReviewMode): Int64 =
+  if mode.at < reviewStackedShown then 0 else mode.at - reviewStackedShown + 1
+
+
+/// Draw the review below the workspace header.
+let renderReview(
+  state: State,
+  mode: ReviewMode,
+  region: Stdlib.Cli.UI.Layout.Region)
+  : List<Stdlib.Cli.UI.Layout.Span> =
+  let dim(s: String): String = Stdlib.Cli.UI.Colors.dimText(s)
+  let stacked = reviewStacked(region)
+  // Give the stacked list the full width.
+  let listCols = if stacked then region.cols - 1 else reviewListCols(region)
+  let first = if stacked then reviewStackedFirst(mode) else 0
+  let shownNames = Stdlib.min(Stdlib.List.length(mode.changes), reviewStackedShown)
+  // Reserve space for the heading, names, status or prompt, and separator.
+  let underRows =
+    (if Stdlib.Option.isSome(mode.message) || mode.confirming then
+       3
+     else if Stdlib.List.isEmpty(mode.changes) then
+       0
+     else
+       2)
+    + (if mode.note == "" then 0 else 2)
+
+  let listRows = 2 + shownNames + underRows
+  let detail =
+    if stacked then
+      Stdlib.Cli.UI.Layout.Region
+        { top = region.top + 1 + listRows + 1
+          left = region.left + 1
+          rows = Stdlib.max(1, region.rows - listRows - 2)
+          cols = Stdlib.max(10, region.cols - 2) }
+    else
+      Stdlib.Cli.UI.Layout.Region
+        { top = region.top + 1
+          left = region.left + listCols + 3
+          rows = Stdlib.max(1, region.rows - 1)
+          cols = Stdlib.max(10, region.cols - listCols - 4) }
+
+  let count = Stdlib.List.length(mode.changes)
+  let done =
+    mode.changes
+    |> Stdlib.List.filter(fun c -> reviewIsReviewed(state, c))
+    |> Stdlib.List.length
+
+  let title =
+    Stdlib.Cli.UI.Colors.boldText(" Review")
+    + dim(
+      if count == 0 then
+        ""
+      else
+        " · "
+        + Stdlib.display(count)
+        + (if count == 1 then " change" else " changes")
+        + " · "
+        + Stdlib.display(done)
+        + " reviewed")
+
+  let names =
+    mode.changes
+    |> Stdlib.List.indexedMap(fun(i, c) -> (i, c))
+    |> Stdlib.List.drop(first)
+    |> Stdlib.List.take(if stacked then reviewStackedShown else Stdlib.List.length(mode.changes))
+    |> Stdlib.List.map(fun((i, c)) ->
+      let mark =
+        if reviewIsReviewed(state, c) then
+          Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "✓ ")
+        else
+          dim("○ ")
+
+      let line =
+        " " + mark + (if i == mode.at then Stdlib.Cli.UI.Colors.boldText(c.name) else c.name)
+
+      if i == mode.at then
+        withShade(panelShade, line, listCols)
+      else
+        Stdlib.Cli.Tui.Text.clipMarked(line, listCols))
+
+  let left = Stdlib.List.flatten([ [ title, "" ], names ])
+  let noteLines =
+    if mode.note == "" then
+      []
+    else if Stdlib.String.startsWith(mode.note, "✓") then
+      [ "", Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, " " + mode.note) ]
+    else
+      [ "", traceNote(" " + mode.note) ]
+
+  let bottom0 =
+    match mode.message with
+    | Some(field) ->
+      let picked = Stdlib.List.length(reviewPicks(state, mode))
+      let heading =
+        if picked == 0 then
+          Stdlib.Cli.UI.Colors.boldText(" commit all " + Stdlib.display(count))
+        else
+          Stdlib.Cli.UI.Colors.boldText(" commit " + Stdlib.display(picked) + " reviewed")
+          + dim(" · " + Stdlib.display(count - picked) + " stay")
+
+      [ ""
+        heading
+        " › " + Stdlib.Cli.UI.TextField.renderInline(field, Stdlib.max(4, listCols - 4)) ]
+    | None ->
+      if mode.confirming then
+        [ "", traceNote(" Discard this change?"), dim(" y discards · any other key keeps it") ]
+      else if count > 0 && done == count then
+        [ ""
+          Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, " all reviewed")
+          + dim(" · ⏎ commit") ]
+      else if count > 0 then
+        [ "", dim(" " + Stdlib.display(count - done) + " left to review") ]
+      else
+        []
+
+  let bottom = Stdlib.List.concat(bottom0, noteLines)
+  let rightLines =
+    match state.onboarding.workspace.edit, Stdlib.List.getAt(mode.changes, mode.at) with
+    | Some(_), _ -> []
+    | None, Some(change) -> reviewDetailLines(change) |> Stdlib.List.drop(mode.scroll)
+    | None, None -> [ dim("Nothing to review: everything is committed.") ]
+
+  Stdlib.List.flatten(
+    [ Stdlib.Cli.UI.Layout.clearRegion(region)
+      Stdlib.Cli.UI.Layout.at(region, 0, 0, reviewTabs("Review"))
+      Stdlib.List.concat(left, bottom)
+      |> Stdlib.List.take(if stacked then listRows else region.rows - 1)
+      |> Stdlib.List.indexedMap(fun(i, line) ->
+        Stdlib.Cli.UI.Layout.at(region, i + 1, 0, Stdlib.Cli.Tui.Text.clipMarked(line, listCols)))
+      |> Stdlib.List.flatten
+
+      // Separate stacked panes horizontally and adjacent panes vertically.
+      if stacked then
+        Stdlib.Cli.UI.Layout.at(
+          region,
+          listRows + 1,
+          1,
+          dim(Stdlib.String.repeat("─", Stdlib.max(1, region.cols - 2))))
+      else
+        (Stdlib.List.checkedRange(1, region.rows - 1) |> Stdlib.Result.withDefault([]))
+        |> Stdlib.List.map(fun i -> Stdlib.Cli.UI.Layout.at(region, i, listCols + 1, dim("│")))
+        |> Stdlib.List.flatten
+
+      match state.onboarding.workspace.edit with
+      | Some(editing) -> renderEdit(editing, detail)
+      | None -> []
+
+      rightLines
+      |> Stdlib.List.take(detail.rows)
+      |> Stdlib.List.indexedMap(fun(i, line) ->
+        Stdlib.Cli.UI.Layout.at(detail, i, 0, Stdlib.Cli.Tui.Text.clipMarked(line, detail.cols)))
+      |> Stdlib.List.flatten ])
+
+
+/// Select a clicked change or scroll the details under the pointer.
+let handleReviewMouse(
+  state: State,
+  ev: Stdlib.Cli.Stdin.Mouse.Event,
+  notches: Int64,
+  region: Stdlib.Cli.UI.Layout.Region)
+  : Option<Step> =
+  match state.onboarding.workspace.review with
+  | None -> None
+  | Some(mode) ->
+    let stacked = reviewStacked(region)
+    let listCols = if stacked then region.cols else reviewListCols(region)
+
+    let lastNameRow =
+      if stacked then
+        3 + Stdlib.min(Stdlib.List.length(mode.changes), reviewStackedShown) - 1
+      else
+        region.rows
+
+    let first = if stacked then reviewStackedFirst(mode) else 0
+    match cellIn(region, ev) with
+    | Some((row, column)) ->
+      match ev.button with
+      | Left
+        when row == 0 && Stdlib.Option.isNone(mode.message) && Stdlib.Bool.not(mode.confirming) ->
+        Some(Step.Continue(reviewTabClicked(state, column)))
+      | Left when column < listCols && row >= 3 && row <= lastNameRow ->
+        Some(Step.Continue(reviewPicked(state, mode, first + row - 3)))
+      | WheelDown ->
+        Some(
+          Step.Continue(
+            withWorkspace(
+              state,
+              { state.onboarding.workspace with
+                  review = Some({ mode with scroll = mode.scroll + notches * wheelRows }) })))
+      | WheelUp ->
+        Some(
+          Step.Continue(
+            withWorkspace(
+              state,
+              { state.onboarding.workspace with
+                  review =
+                    Some(
+                      { mode with scroll = Stdlib.max(0, mode.scroll - notches * wheelRows) }) })))
+      | _ -> Some(Step.Continue(state))
+    | None -> Some(Step.Continue(state))
+
+
+let reviewHints(state: State): String =
+  let (typing, empty) =
+    match state.onboarding.workspace.review with
+    | Some(mode) -> (Stdlib.Option.isSome(mode.message), Stdlib.List.isEmpty(mode.changes))
+    | None -> (false, false)
+
+  if typing then
+    Frame.formatHints([ ("type", "the commit's message"), ("⏎", "commit"), ("esc", "back") ])
+  else if empty then
+    Frame.formatHints([ ("h", "history"), ("f", "conflicts"), ("esc", "leave") ])
+  else
+    Frame.formatHints(
+      [ ("↑↓", "change")
+        ("⏎", "review")
+        ("h", "history")
+        ("f", "conflicts")
+        ("d", "discard it")
+        ("e", "edit it")
+        ("t", "run its tests")
+        ("a", "mark all")
+        ("c", "commit")
+        ("PgUp/PgDn", "scroll")
+        ("esc", "leave") ])
+
+
+/// Refresh draft information after a confirmation that may have changed it.
+let afterConfirm(before: State, after: State): State =
+  if
+    after.ux == Ux.Workspace && before.onboarding.confirm != "" && after.onboarding.confirm == ""
+  then
+    treeReloaded(frontRebuilt(reviewRefreshed(after)))
+  else
+    after

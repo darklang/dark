@@ -1,4 +1,4 @@
-// What building a workbench view costs: time and allocation.
+// What building the workspace's frame costs: time and allocation.
 //
 // One file rather than three, because the expensive half is the state and size setup below, and
 // three copies of it fall out of step with the views they build.
@@ -17,20 +17,20 @@ let _smokeNotice =
 let iterations = if smoke then 1 else 400
 
 let base =
-  Darklang.Cli.Workbench.initialState(
+  Darklang.Cli.Workspace.initialState(
     Darklang.SCM.Branch.mainBranchId,
     Stdlib.Option.Option.None,
     "perf-instance",
     // not live: a --live view polls the store, which is not what is being timed here
-    Darklang.Cli.Workbench.Updates.Manual)
+    Darklang.Cli.Workspace.Updates.Manual)
 
 let size = Stdlib.Cli.Tui.Size { width = 120, height = 40 }
 
-let viewN(i: Int64, s: Darklang.Cli.Workbench.State, acc: Int64): Int64 =
+let viewN(i: Int64, s: Darklang.Cli.Workspace.State, acc: Int64): Int64 =
   if i == 0 then
     acc
   else
-    let v = Darklang.Cli.Workbench.viewAtSize(s, size)
+    let v = Darklang.Cli.Workspace.viewAtSize(s, size)
     viewN(i - 1, s, acc + (Stdlib.List.length(v.rows)))
 
 /// One view build, for `scripts/perf/probe`: `rows` names it, `0 <n>` builds it n times after a

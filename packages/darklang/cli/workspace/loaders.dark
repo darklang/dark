@@ -1,0 +1,661 @@
+/// Reads for the workspace: items in a module, commits, diffs, search, dependencies, and the rows the
+/// browser lists (docs, traces, builtins and processes).
+///
+/// Part of `Darklang.Cli.Workspace`.
+module Darklang.Cli.Workspace
+
+/// A one-line, clipped rendering of a value's body for the row description:
+/// `"hello"`, `[1, 2, 3]`. First line only, and no more than `width`
+/// columns - a value can be a whole table.
+let valueDesc(
+  ctx: PrettyPrinter.ProgramTypes.Context,
+  body: LanguageTools.ProgramTypes.Expr,
+  width: Int64)
+  : String =
+  let printed = PrettyPrinter.ProgramTypes.expr(ctx, body)
+  let firstLine =
+    Stdlib.String.split(printed, "\n")
+    |> Stdlib.List.head
+    |> Stdlib.Option.withDefault(printed)
+
+  let clipped =
+    if Stdlib.String.length(firstLine) > width then
+      Stdlib.String.first(firstLine, width - 1) + "…"
+    else
+      firstLine
+
+  clipped
+
+
+/// The rows of a module for the Code list: its submodules, then types, values, fns, traits,
+/// implementations and tests, by name. Names only; the Inspect pane says what each is.
+let loadItems(branchId: Uuid, location: Packages.Location): List<BodyItem> =
+  moduleRows(branchId, location, Descriptions.Hide)
+
+
+/// Whether module rows fill the description column, which pretty-prints every signature and
+/// literal. The Code list reloads on every move, so it leaves them off.
+type Descriptions =
+  | Show
+  | Hide
+
+
+/// A module's rows in display order.
+let moduleRows(
+  branchId: Uuid,
+  location: Packages.Location,
+  descriptions: Descriptions)
+  : List<BodyItem> =
+  let modulePath = Packages.modulePathOf(location)
+  let results =
+    Packages.Query.withoutInternal(Packages.Query.allDirectDescendants(branchId, modulePath))
+
+  let subs = Packages.Query.getDirectSubmodules(results, Stdlib.List.length(modulePath))
+  // Anchored at the module being listed, so a signature spells its neighbours
+  // by their short names.
+  let ctx = PrettyPrinter.ProgramTypes.Context.forModule(branchId, modulePath)
+
+  // Shortening a type's name checks what nearer modules bind under that name. Read those in one
+  // query here; asked per reference, `Option` and `Result` were looked up again in every signature.
+  let ctx =
+    if descriptions == Descriptions.Show then
+      let names =
+        results.fns
+        |> Stdlib.List.map(fun f ->
+          PrettyPrinter.ProgramTypes.References.inTypeRefs(
+            Stdlib.List.append(
+              f.entity.parameters |> Stdlib.List.map(fun p -> p.typ),
+              f.entity.returnType)))
+        |> Stdlib.List.flatten
+        |> Stdlib.List.map(fun r -> r.location.name)
+        |> Stdlib.List.unique
+
+      { ctx with knownBindings = Some(PrettyPrinter.ProgramTypes.knownBindings(branchId, names)) }
+    else
+      ctx
+
+  let typeRef(t: LanguageTools.ProgramTypes.TypeReference): String =
+    PrettyPrinter.ProgramTypes.typeReference(ctx, t)
+
+  let descOf(build: Unit -> String): String =
+    if descriptions == Descriptions.Show then build() else ""
+
+  // Every implementation leaves a submodule beside it with its own name, holding its method fns.
+  // The implementation is already a row; the folder is not one a reader wants, and `Stdlib.Int64`
+  // drew seventeen of each. The same rule every listing uses.
+  let implNames = results.impls |> Stdlib.List.map(fun i -> i.location.name)
+
+  let moduleItems =
+    LanguageTools.PackageManager.Search.readerSubmodules(subs, implNames)
+    |> Stdlib.List.map(fun n -> BodyItem { name = n, kind = "module", isModule = true, desc = "" })
+
+  let typeItems =
+    results.types
+    |> Stdlib.List.map(fun t ->
+      let shape(_u: Unit): String =
+        match t.entity.declaration.definition with
+        | Record(fields) -> "record · " + Text.plural(Stdlib.List.length(fields), "field")
+        | Enum(cases) -> "enum · " + Text.plural(Stdlib.List.length(cases), "case")
+        | Alias(tr) -> typeRef(tr)
+
+      BodyItem { name = t.location.name, kind = "type", isModule = false, desc = descOf(shape) })
+
+  let valItems =
+    results.values
+    |> Stdlib.List.map(fun v ->
+      BodyItem
+        { name = v.location.name
+          kind = "val"
+          isModule = false
+          desc = descOf(fun _u -> valueDesc(ctx, v.entity.body, 40)) })
+
+  let fnItems =
+    results.fns
+    |> Stdlib.List.map(fun f ->
+      let signature(_u: Unit): String =
+        let params = f.entity.parameters |> Stdlib.List.map(fun p -> typeRef(p.typ))
+        // the fn's type, as a type is written: `A -> R`, `(A, B) -> R`
+        let args =
+          match params with
+          | [only] -> only
+          | params -> "(" + Stdlib.String.join(params, ", ") + ")"
+
+        let sig_ = args + " -> " + typeRef(f.entity.returnType)
+        let effects =
+          Permissions.Command.requirementDisplay(
+            LanguageTools.ProgramTypes.hashToString(f.entity.hash))
+
+        sig_ + "  [" + effects + "]"
+
+      BodyItem { name = f.location.name, kind = "fn", isModule = false, desc = descOf(signature) })
+
+  let traitItems =
+    results.traits
+    |> Stdlib.List.map(fun t ->
+      let shape(_u: Unit): String =
+        "trait · " + Text.plural(Stdlib.List.length(t.entity.methods), "method")
+
+      BodyItem { name = t.location.name, kind = "trait", isModule = false, desc = descOf(shape) })
+
+  let implItems =
+    results.impls
+    |> Stdlib.List.map(fun i ->
+      let shape(_u: Unit): String = "impl for " + typeRef(i.entity.self)
+      BodyItem { name = i.location.name, kind = "impl", isModule = false, desc = descOf(shape) })
+
+  // A test's description is its last result for this build, read from the
+  // cache `dark test run` writes. Nothing runs here.
+  let testOutcomes =
+    if descriptions == Descriptions.Show then
+      Packages.Test.lastOutcomes(branchId, results.tests |> Stdlib.List.map(fun t -> t.entity.hash))
+    else
+      results.tests |> Stdlib.List.map(fun _ -> None)
+
+  let testItems =
+    Stdlib.List.zipShortest(results.tests, testOutcomes)
+    |> Stdlib.List.map(fun((t, outcome)) ->
+      let status(_u: Unit): String =
+        match outcome with
+        | Some(Passed) -> "passed"
+        | Some(Failed(_)) -> "failed"
+        | Some(RuntimeFailed(_)) -> "error"
+        | None -> "no result for this build"
+
+      BodyItem { name = t.location.name, kind = "test", isModule = false, desc = descOf(status) })
+
+  Stdlib.List.flatten(
+    [ moduleItems, typeItems, traitItems, valItems, fnItems, implItems, testItems ])
+
+
+/// The glyph a Changes row leads with, by what the row is: a fn, a type, a
+/// value, a test, a removal, or a conflict waiting on you.
+let changeIcon(kind: String): String =
+  if kind == "conflict" then
+    "⚠"
+  else if kind == "removed" then
+    "✕"
+  else
+    Stdlib.String.trim(Glyphs.forKind(kind))
+
+
+/// `+3 -1` for a diff, dim; "" for a diff with no changed lines.
+let diffStat(lines: List<Stdlib.Diff.DiffLine>): String =
+  let added =
+    lines
+    |> Stdlib.List.filter(fun l ->
+      match l with
+      | Added(_) -> true
+      | _ -> false)
+    |> Stdlib.List.length
+
+  let removed =
+    lines
+    |> Stdlib.List.filter(fun l ->
+      match l with
+      | Removed(_) -> true
+      | _ -> false)
+    |> Stdlib.List.length
+
+  if added == 0 && removed == 0 then
+    ""
+  else
+    Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.green, "+" + Stdlib.display(added))
+    + " "
+    + Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.red, "-" + Stdlib.display(removed))
+
+
+/// Feeds the Changes view and Matter's Changed lens -- one list, two angles. The
+/// lens shows the draft as your code filtered to what moved, with the real tree
+/// renderer and edit-in-place.
+///
+/// What is uncommitted on THIS branch, and nothing else: conflicts first, since they need a
+/// decision before anything commits; then every name the draft binds, as added or edited with
+/// its line count; then the names it removes. Flat and fully qualified, like the Values lens,
+/// because a draft is scattered across modules and filtering a tree to five leaves in five
+/// places is worse than a list.
+///
+/// The row's `name` stays the bare full path: the detail and the reader look the item up by
+/// it. The icon is drawn by the list from `kind`, and the change is in `desc`, pre-coloured.
+let loadChangedItems(branchId: Uuid): List<BodyItem> =
+  let paint(color: String, s: String): String = Stdlib.Cli.UI.Colors.colorize(color, s)
+  let dim(s: String): String = Stdlib.Cli.UI.Colors.dimText(s)
+  let conflicts = SCM.Conflicts.pending()
+  let conflictNames =
+    conflicts |> Stdlib.List.map(fun c -> SCM.Conflicts.fqn(c.owner, c.modules, c.name))
+
+  let conflictRows =
+    conflicts
+    |> Stdlib.List.map(fun c ->
+      BodyItem
+        { name = SCM.Conflicts.fqn(c.owner, c.modules, c.name)
+          kind = "conflict"
+          isModule = false
+          desc =
+            paint(Stdlib.Cli.UI.Colors.pink, "conflict")
+            + dim(" · " + c.itemType + " · needs a decision") })
+
+  // The branch ASKED about, not the process overlay: a caller that just switched hands the new id
+  // before the overlay follows, and an ignored parameter here answered for the old branch.
+  let changed =
+    SCM.PackageOps.draftBindingsFor(branchId)
+    |> Stdlib.List.filter(fun b ->
+      Stdlib.Bool.not(
+        Stdlib.List.contains(conflictNames, SCM.Conflicts.fqn(b.owner, b.modules, b.name))))
+    |> (fun bindings -> Commit.previousHashesOfAll(branchId, bindings))
+    |> Stdlib.List.map(fun((b, previous)) ->
+      let fqn = SCM.Conflicts.fqn(b.owner, b.modules, b.name)
+      let change =
+        if Stdlib.List.isEmpty(previous) then
+          paint(Stdlib.Cli.UI.Colors.green, "added")
+        else
+          paint(Stdlib.Cli.UI.Colors.yellow, "edited")
+
+      let stat = diffStat(bindingDiff(branchId, b, previous))
+      let newEffects =
+        match previous with
+        | [prev, ...] when b.itemType == "fn" ->
+          match Effects.added(LanguageTools.ProgramTypes.hashToString(prev), b.hash) with
+          | [] -> ""
+          | names ->
+            "  " + Stdlib.Cli.UI.Colors.warning("now also " + Stdlib.String.join(names, ", "))
+        | _ -> ""
+
+      BodyItem
+        { name = fqn
+          kind = b.itemType
+          isModule = false
+          desc = change + (if stat == "" then "" else "  " + stat) + newEffects })
+
+  let removed =
+    (SCM.PackageOps.onBranch(branchId, fun () -> SCM.Draft.read())).removed
+    |> Stdlib.List.map(fun fqn ->
+      BodyItem
+        { name = fqn
+          kind = "removed"
+          isModule = false
+          desc = paint(Stdlib.Cli.UI.Colors.red, "removed") })
+
+  Stdlib.List.flatten([ conflictRows, changed, removed ])
+
+
+let commitSummary(branchId: Uuid, hashStr: String, message: String): String =
+  // Fetch the 20 we show, not all of them: the seed commit holds ~17k ops, and deserializing every blob
+  // to display twenty of them freezes this pane for as long as that takes.
+  let opCount = SCM.PackageOps.opCountIn(hashStr)
+  let shown = SCM.PackageOps.opsInCommitLimited(hashStr, 20)
+  let opLines =
+    shown
+    |> Stdlib.List.map(fun op ->
+      "  " + PrettyPrinter.ProgramTypes.PackageOp.packageOp(branchId, op))
+    |> Stdlib.String.join("\n")
+
+  let more =
+    if opCount > 20 then
+      "\n\n  … and " + Stdlib.display(opCount - 20) + " more ops"
+    else
+      ""
+
+  message + "  (" + Stdlib.display(opCount) + " ops)\n\n" + opLines + more
+
+
+/// A real old-vs-new SOURCE diff for one draft item.
+///
+/// A NEW item has no previous version, so it diffs against empty and comes out as all-added, which is
+/// exactly right.
+/// The diff of one draft binding against `previous`, its hashes before the draft (see
+/// `Cli.Commit.previousHashesOf`), newest first. Takes them rather than looking them up so a
+/// caller that already has them - the Changes list, once per row - pays for the lookup once.
+let bindingDiff(
+  branchId: Uuid,
+  b: SCM.Conflicts.Binding,
+  previous: List<LanguageTools.ProgramTypes.Hash>)
+  : List<Stdlib.Diff.DiffLine> =
+  // `b.name` on both sides: the PREVIOUS version of a name is bound to nothing live, so the printer
+  // cannot name it and would render `let <hash:...>` on the left of every diff.
+  let newText = Conflicts.renderItem(branchId, b.itemType, b.hash, b.name)
+  let oldText =
+    match previous with
+    | [] -> ""
+    | [prev, ...] ->
+      Conflicts.renderItem(
+        branchId,
+        b.itemType,
+        LanguageTools.ProgramTypes.hashToString(prev),
+        b.name)
+
+  // A new item diffs against nothing, and "nothing" is not an empty line to remove.
+  if oldText == "" then
+    Stdlib.String.split(newText, "\n") |> Stdlib.List.map(fun l -> Stdlib.Diff.DiffLine.Added(l))
+  else
+    Stdlib.Diff.lines(oldText, newText)
+
+
+let sourceDiffFor(branchId: Uuid, fqn: String): List<Stdlib.Diff.DiffLine> =
+  let binding =
+    SCM.PackageOps.draftBindingsFor(branchId)
+    |> Stdlib.List.findFirst(fun b -> SCM.Conflicts.fqn(b.owner, b.modules, b.name) == fqn)
+
+  match binding with
+  | None -> [ Stdlib.Diff.DiffLine.Same("(nothing in the draft touches this name)") ]
+  | Some(b) -> bindingDiff(branchId, b, Commit.previousHashesOf(branchId, b))
+
+
+/// Run a package search across the whole tree and return jumpable hits (each carries its module path + leaf so
+/// Enter can navigate there). The `/` global action opens these in the search-results mode.
+let runSearch(branchId: Uuid, queryText: String): List<SearchHit> =
+  let query =
+    LanguageTools.ProgramTypes.Search.SearchQuery
+      { currentModule = []
+        text = queryText
+        searchDepth = LanguageTools.ProgramTypes.Search.SearchDepth.AllDescendants
+        entityTypes = []
+        exactMatch = false }
+
+  let r =
+    Packages.Query.withoutInternal(LanguageTools.PackageManager.Search.search(branchId, query))
+
+  let hit(tag: String, location: LanguageTools.ProgramTypes.ItemLocation): SearchHit =
+    let modules = Stdlib.List.prepend(location.modules, location.owner)
+    let full = Stdlib.String.join(Stdlib.List.append(modules, location.name), ".")
+    SearchHit
+      { modules = modules, name = location.name, kind = tag, display = "  " + tag + "  " + full }
+
+  // Rank by how well the LEAF NAME matches, because the search also matches descriptions and those hits
+  // otherwise interleave alphabetically with the real ones: searching `toUppercase` put
+  // `Stdlib.String.toUppercase` sixth, behind `Stdlib.Base16.decode`, which matched on its description.
+  let needle = Stdlib.String.toLowercase(Stdlib.String.trim(queryText))
+  let rank(h: SearchHit): Int64 =
+    let name = Stdlib.String.toLowercase(h.name)
+    if name == needle then
+      0
+    else if Stdlib.String.startsWith(name, needle) then
+      1
+    else if Stdlib.String.contains(name, needle) then
+      2
+    else
+      3
+
+  Stdlib.List.flatten(
+    [ r.types |> Stdlib.List.map(fun i -> hit("type ", i.location))
+      r.values |> Stdlib.List.map(fun i -> hit("val  ", i.location))
+      r.fns |> Stdlib.List.map(fun i -> hit("fn   ", i.location))
+      r.traits |> Stdlib.List.map(fun i -> hit("trait", i.location))
+      r.impls |> Stdlib.List.map(fun i -> hit("impl ", i.location))
+      r.tests |> Stdlib.List.map(fun i -> hit("test ", i.location)) ])
+  |> Stdlib.List.sortBy(rank)
+
+
+/// How many references a list on the item page shows before pointing at `:deps`.
+val referenceCap = 12
+
+
+/// The item of <param kind> a lookup found, with its kind as the store names it.
+let pickedItem(
+  kind: String,
+  results: LanguageTools.ProgramTypes.Search.SearchResults)
+  : Option<
+  (LanguageTools.ProgramTypes.Hash *
+   LanguageTools.ProgramTypes.ItemLocation *
+   LanguageTools.ProgramTypes.ItemKind)> =
+  if kind == "fn" then
+    results.fns
+    |> Stdlib.List.head
+    |> Stdlib.Option.map(fun i ->
+      (i.entity.hash, i.location, LanguageTools.ProgramTypes.ItemKind.Fn))
+  else if kind == "type" then
+    results.types
+    |> Stdlib.List.head
+    |> Stdlib.Option.map(fun i ->
+      (i.entity.hash, i.location, LanguageTools.ProgramTypes.ItemKind.Type))
+  else if kind == "trait" then
+    results.traits
+    |> Stdlib.List.head
+    |> Stdlib.Option.map(fun i ->
+      (i.entity.hash, i.location, LanguageTools.ProgramTypes.ItemKind.Trait))
+  else if kind == "impl" then
+    results.impls
+    |> Stdlib.List.head
+    |> Stdlib.Option.map(fun i ->
+      (i.entity.hash, i.location, LanguageTools.ProgramTypes.ItemKind.TraitImpl))
+  else if kind == "test" then
+    results.tests
+    |> Stdlib.List.head
+    |> Stdlib.Option.map(fun i ->
+      (i.entity.hash, i.location, LanguageTools.ProgramTypes.ItemKind.Test))
+  else
+    results.values
+    |> Stdlib.List.head
+    |> Stdlib.Option.map(fun i ->
+      (i.entity.hash, i.location, LanguageTools.ProgramTypes.ItemKind.Value))
+
+
+/// What uses the item a lookup found, tests included. The item page reads it once for both
+/// `used by` and its tests section.
+let itemDependents(
+  kind: String,
+  results: LanguageTools.ProgramTypes.Search.SearchResults)
+  : List<
+  (LanguageTools.ProgramTypes.Hash *
+   LanguageTools.ProgramTypes.ItemLocation *
+   LanguageTools.ProgramTypes.ItemKind)> =
+  match pickedItem(kind, results) with
+  | Some((_hash, loc, itemKind)) ->
+    SCM.Deps.dependentsFor(SCM.PackageOps.currentBranch(), [ (loc, itemKind) ])
+  | None -> []
+
+
+/// <fn referencesText>, from a lookup and a dependents read the caller already made.
+let referencesFrom(
+  page: ItemPage,
+  leaf: String,
+  kind: String,
+  results: LanguageTools.ProgramTypes.Search.SearchResults,
+  dependents:
+    List<
+      (LanguageTools.ProgramTypes.Hash *
+       LanguageTools.ProgramTypes.ItemLocation *
+       LanguageTools.ProgramTypes.ItemKind)>)
+  : String =
+  match pickedItem(kind, results) with
+  | None -> "(not found)"
+  | Some((hash, _loc, _kind)) ->
+    // Dependencies - what this item uses.
+    let deps = Packages.Query.getDependencies(hash)
+    let depLines =
+      if Stdlib.List.isEmpty(deps) then
+        [ Stdlib.Cli.UI.Colors.dimText("  (none)") ]
+      else
+        let namesDict =
+          Deps.resolveNamesIn(
+            page.branchId,
+            page.modules,
+            deps
+            |> Stdlib.List.map(fun p ->
+              let (h, _) = p
+              h))
+
+        deps
+        |> Stdlib.List.map(fun p ->
+          let (th, _rt) = p
+          "  " + Deps.getName(namesDict, th))
+
+    // Dependents - what uses this item.
+    // The same Dark-side query `dark deps` uses, so the pane and the command cannot disagree.
+    // Tests have their own final section on the Inspect page, with result and
+    // run information. Keep `used by` about production coupling instead of
+    // listing every test twice. The `dark deps` command remains comprehensive.
+    let dependents =
+      dependents
+      |> Stdlib.List.filter(fun((_hash, _location, dependentKind)) ->
+        dependentKind != LanguageTools.ProgramTypes.ItemKind.Test)
+
+    let dependentLines =
+      if Stdlib.List.isEmpty(dependents) then
+        [ Stdlib.Cli.UI.Colors.dimText("  (none)") ]
+      else
+        // Spelled from where the reader is standing, like everything else on this page.
+        let here = page.modules
+        // Only the rows `capped` keeps: `List.map` has hundreds, and each costs a render.
+        Stdlib.List.take(dependents, referenceCap)
+        |> Stdlib.List.map(fun t ->
+          let (_h, sLoc, _rt) = t
+          "  " + PrettyPrinter.ProgramTypes.ItemLocation.itemLocationIn(here, sLoc))
+
+    // Capped: `List.map` has hundreds of dependents, and a page is for reading, not scrolling to
+    // the end of. The command prints them all.
+    let fqn = Stdlib.String.join(Stdlib.List.append(page.modules, leaf), ".")
+    let capped(n: Int64, lines: List<String>): List<String> =
+      if n <= referenceCap then
+        lines
+      else
+        Stdlib.List.append(
+          Stdlib.List.take(lines, referenceCap),
+          Stdlib.Cli.UI.Colors.dimText(
+            "  + " + Stdlib.display(n - referenceCap) + " more · :deps " + fqn + " lists them all"))
+
+    // No item name here: `inspectPageLines` composes this under a page already headed by that
+    // item's source, so including it printed the name twice on one screen.
+    let heading(label: String, n: Int64): String =
+      sectionHeading(label) + Stdlib.Cli.UI.Colors.dimText(" · " + Stdlib.display(n))
+
+    Stdlib.String.join(
+      Stdlib.List.flatten(
+        [ [ heading("uses", Stdlib.List.length(deps)) ]
+          capped(Stdlib.List.length(deps), depLines)
+          [ "", heading("used by", Stdlib.List.length(dependents)) ]
+          capped(Stdlib.List.length(dependents), dependentLines) ]),
+      "\n")
+
+
+/// Re-read the SCM picture when anything that could have moved it did.
+///
+/// A WIDER rule than `refreshBadges` uses, and deliberately so. The badges depend on where you are; the SCM
+/// status depends on what you've DONE. Editing, committing, discarding and settling a conflict all change it
+/// without moving the branch, the location or the item list, so the badges' comparison would carry a stale
+/// answer forward. The extra input is the draft's op count, which is one indexed count and is the cheapest
+/// question the op log can answer.
+///
+/// The op count is not enough on its own: an ACK writes no op, and a pull can land nothing but committed
+/// ops, so on those paths the comparison would carry a stale "N need you" over work you have just
+/// answered. `forceScmRefresh` covers them, and it is a separate function rather than a flag so a caller
+/// has to mean it.
+let refreshScmStatus(previous: State, next: State): State =
+  let unchanged =
+    next.scmStatus.loaded
+    && previous.branchId == next.branchId
+    && SCM.PackageOps.draftOpCountFor(next.branchId) == next.scmStatus.ops
+
+  if unchanged then
+    next
+  else
+    { next with scmStatus = readScmStatus(next.branchId) }
+
+
+/// Re-read the SCM picture whatever the counts say. For the actions that change it without moving an op
+/// count: an ack, and any command run in a frame (a pull lands other people's commits).
+let forceScmRefresh(state: State): State =
+  { state with scmStatus = readScmStatus(state.branchId) }
+
+
+/// In-CLI documentation topics (for the Docs view), opening on `syntax`.
+let loadDocBodyItems(): List<BodyItem> =
+  let (first, rest) =
+    Docs.Command.Topics.allTopics() |> Stdlib.List.partition(fun t -> t.name == "syntax")
+
+  Stdlib.List.concat(first, rest)
+  |> Stdlib.List.map(fun t ->
+    BodyItem { name = t.name, kind = "doc", isModule = false, desc = t.description })
+
+
+/// The traces this instance kept, for the Traces view. The same rows `dark traces` lists, in the
+/// same order; the id is the item name, so the detail pane can resolve it back with
+/// `Cli.TraceVerbs.find`. No sample rows: an empty list means nothing has run, and inventing runs
+/// to make the pane look full makes every other row in it suspect.
+let loadTraceBodyItems(): List<BodyItem> =
+  let runs = Tracing.Store.list(30)
+  // The shortest prefix that tells THESE runs apart, as the CLI table does it: the detail pane
+  // resolves the name back to a run, and a prefix two runs share resolves to neither.
+  let width = TraceVerbs.idWidth(runs |> Stdlib.List.map(fun t -> t.id))
+  runs
+  |> Stdlib.List.map(fun t ->
+    BodyItem
+      { name = Stdlib.String.first(t.id, width)
+        kind = "trace"
+        isModule = false
+        desc =
+          let statusPlain = Stdlib.Text.padEndToWidth(TraceVerbs.statusText(t.status), 10)
+          // Make failures stand out among successful runs.
+          let status =
+            match t.status with
+            | Failed | Lost -> Stdlib.Cli.UI.Colors.error("✗ " + statusPlain)
+            | Done -> Stdlib.Cli.UI.Colors.dimText("✓ " + statusPlain)
+            | Running | Suspended -> Stdlib.Cli.UI.Colors.dimText("… " + statusPlain)
+
+          let ago = Stdlib.Text.padEndToWidth(TraceVerbs.whenText(t.created), 16)
+          // A pin is the one thing about a trace you change from this pane, so the row has to
+          // show it: `*` pinned, nothing otherwise, as the CLI table prints it.
+          let pin = if t.pinned then "* " else "  "
+          let input = Tracing.Format.inputText(t)
+          // Preserve the status color when dimming the rest of the row.
+          let rest = Stdlib.Cli.UI.Colors.dimText($"{ago}{t.entry}  {Text.oneLine(input)}")
+          $"{pin}{status}{rest}" })
+
+
+/// The Builtins view: every F# builtin, with its signature.
+let loadBuiltinItems(): List<BodyItem> =
+  LanguageTools.allBuiltinFns()
+  |> Stdlib.List.map(fun fn -> fn.name.name)
+  |> Stdlib.List.sort
+  |> Stdlib.List.map(fun n -> BodyItem { name = n, kind = "builtin", isModule = false, desc = "" })
+
+
+let builtinDetailLines(branchId: Uuid, item: BodyItem): List<String> =
+  let all = LanguageTools.allBuiltinFns()
+  match Stdlib.List.findFirst(all, fun fn -> fn.name.name == item.name) with
+  | None -> [ Stdlib.Cli.UI.Colors.dimText("(builtin not found)") ]
+  | Some(fn) ->
+    let params =
+      fn.parameters
+      |> Stdlib.List.map(fun p ->
+        let typStr = PrettyPrinter.RuntimeTypes.typeReference(branchId, p.type)
+        $"{p.name}: {typStr}")
+      |> Stdlib.String.join(", ")
+
+    let ret = PrettyPrinter.RuntimeTypes.typeReference(branchId, fn.returnType)
+    [ Stdlib.Cli.UI.Colors.boldText($"{fn.name.name}({params}) -> {ret}")
+      ""
+      Stdlib.Cli.UI.Colors.dimText("builtin  ·  " + Builtins.purityTag(fn.purity))
+      ""
+      fn.description ]
+
+
+// ── Processes: `dark ps` as a pane ──
+//
+// Live's first consumer of the scheduler's data: the process table (`LanguageTools.Exec.list`) as a
+// `Node` tree, painted into the pane. One row per process; the selected row's call stack
+// (`LanguageTools.Exec.inspect`) is the detail. Refreshed on every transition, like every other loader:
+// the table is what the scheduler holds at that moment.
+
+/// One item per row of the tree, in the tree's order, so the highlighted row and the stack on
+/// the right are the same process. The one read of the table: the row's cells ride in `desc`,
+/// tab-separated, so `render` draws what the loader saw and reads nothing.
+let loadProcessItems(): List<BodyItem> =
+  Ps.treeRowsWithIds(SCM.PackageOps.currentBranch(), LanguageTools.Exec.list())
+  |> Stdlib.List.map(fun((id, cells)) ->
+    BodyItem
+      { name = Text.shortId(id)
+        kind = "process"
+        isModule = false
+        desc = Stdlib.String.join(cells, "\t") })
+
+
+let processDetailLines(branchId: Uuid, item: BodyItem): List<String> =
+  match Ps.find(item.name) with
+  | Error(e) -> [ e ]
+  | Ok(p) ->
+    match LanguageTools.Exec.inspect(p.id) with
+    | None -> [ "gone" ]
+    | Some(d) ->
+      Stdlib.List.concat(
+        [ Ps.statusText(branchId, d.summary.status), "" ],
+        d.frames |> Stdlib.List.map(fun ep -> Ps.executionPointText(branchId, ep)))

@@ -8,7 +8,7 @@ module Darklang.Cli.Packages.ImplCommand
 
 /// The full name of the trait already at <param location>, where an implementation is about to be
 /// bound: one name holds one item, so binding there would unlist the trait. `dark impl` and the
-/// workbench's editor both refuse on it.
+/// The workspace's editor both refuse on it.
 let traitTakesTheName(
   branchId: Uuid,
   location: LanguageTools.ProgramTypes.ItemLocation)

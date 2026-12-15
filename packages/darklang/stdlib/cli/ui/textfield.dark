@@ -94,6 +94,15 @@ let moveToEnd(state: State): State =
   { state with cursor = String.length(state.text) }
 
 
+/// Place the cursor at <param column> relative to the visible window drawn by `renderInline` at
+/// <param width>. Clamp to the text bounds.
+let clickAt(state: State, width: Int64, column: Int64): State =
+  let w = max(1, width)
+  let start = windowFor(state, w)
+  let visible = String.dropFirst(state.text, start) |> String.first(w)
+  clampCursor({ state with cursor = start + Tui.Text.indexAtColumn(visible, column) })
+
+
 // --- Keys ---
 
 /// Is this something a person typed, rather than a key that merely arrived with a character attached?
@@ -107,6 +116,13 @@ let isTypeable(c: String): Bool =
     List.any(String.toCodepoints(c), fun cp -> cp == 9 || cp == 10 || cp == 13 || cp == 27))
 
 
+/// Preserve the entire paste when its last character makes the key read as Space.
+let spaceTyped(kp: Widget.KeyPress): String =
+  match kp.char with
+  | Some(c) -> if isTypeable(c) then c else " "
+  | None -> " "
+
+
 let onKey(state: State, kp: Widget.KeyPress): Widget.Outcome<State, Msg> =
   match kp.key with
   | Enter -> Widget.Outcome.Emitted(state, Msg.Submitted(state.text))
@@ -117,7 +133,7 @@ let onKey(state: State, kp: Widget.KeyPress): Widget.Outcome<State, Msg> =
   | RightArrow -> Widget.Outcome.Handled(moveRight(state))
   | Home -> Widget.Outcome.Handled(moveToStart(state))
   | End -> Widget.Outcome.Handled(moveToEnd(state))
-  | Spacebar -> Widget.Outcome.Handled(insert(state, " "))
+  | Spacebar -> Widget.Outcome.Handled(insert(state, spaceTyped(kp)))
   // Tab is passed on deliberately, and explicitly: the reader delivers it as a key *and* as a "\t"
   // character, so falling through to the character branch would type a tab into the line instead of
   // letting the parent indent. That indent-while-typing is the whole point of answering `Ignored`.
@@ -183,19 +199,71 @@ let renderMaybeFocused(state: State, focus: Focus, placeholder: String, width: I
       Tui.Text.clipToWidth(state.text, width)
 
 
-/// The text edits only: `Some` for a key the field consumed, `None` for everything else.
-///
-/// A narrower door than `onKey` for callers that own Enter and Escape themselves (a form deciding what
-/// "done" means for the whole form, not for one field).
+/// Does <param c> count as part of a word for cursor movement?
+let __isWordChar(c: String): Bool =
+  c != "" && String.trim(c) != "" && Bool.not(String.contains(".,;:()[]{}<>\"'=+-*/|", c))
+
+
+/// Skip separators to the left and move to the start of the word.
+let moveWordLeft(state: State): State =
+  let chars =
+    String.toList(String.first(state.text, state.cursor))
+    |> List.map(fun c -> String.fromChar(c))
+    |> List.reverse
+
+  let gap =
+    chars
+    |> List.takeWhile(fun c -> Bool.not(__isWordChar(c)))
+    |> List.length
+
+  let word =
+    chars
+    |> List.drop(gap)
+    |> List.takeWhile(fun c -> __isWordChar(c))
+    |> List.length
+
+  { state with cursor = max(0, state.cursor - gap - word) }
+
+
+/// Skip separators to the right and move to the end of the word.
+let moveWordRight(state: State): State =
+  let chars =
+    String.toList(String.dropFirst(state.text, state.cursor))
+    |> List.map(fun c -> String.fromChar(c))
+
+  let gap =
+    chars
+    |> List.takeWhile(fun c -> Bool.not(__isWordChar(c)))
+    |> List.length
+
+  let word =
+    chars
+    |> List.drop(gap)
+    |> List.takeWhile(fun c -> __isWordChar(c))
+    |> List.length
+
+  { state with cursor = min(String.length(state.text), state.cursor + gap + word) }
+
+
+/// Handle editing and cursor movement, including Ctrl+A/E and word shortcuts. Return None for
+/// keys the caller handles, such as Enter and Escape.
 let handleTextKey(state: State, kp: Widget.KeyPress): Option<State> =
+  let ctrl = kp.modifiers.ctrl
+  let alt = kp.modifiers.alt
   match kp.key with
+  | A when ctrl -> Some(moveToStart(state))
+  | E when ctrl -> Some(moveToEnd(state))
+  | LeftArrow when alt || ctrl -> Some(moveWordLeft(state))
+  | RightArrow when alt || ctrl -> Some(moveWordRight(state))
+  | B when alt -> Some(moveWordLeft(state))
+  | F when alt -> Some(moveWordRight(state))
   | Backspace -> Some(backspace(state))
   | Delete -> Some(deleteForward(state))
   | LeftArrow -> Some(moveLeft(state))
   | RightArrow -> Some(moveRight(state))
   | Home -> Some(moveToStart(state))
   | End -> Some(moveToEnd(state))
-  | Spacebar -> Some(insert(state, " "))
+  | Spacebar -> Some(insert(state, spaceTyped(kp)))
   | Tab -> None
   | Enter -> None
   | Escape -> None

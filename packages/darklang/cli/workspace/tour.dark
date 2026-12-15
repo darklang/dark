@@ -1,0 +1,367 @@
+/// `dark tour`: a checklist of things to try, sharing the prompt with the workspace. Each topic groups
+/// related commands. Completed items are saved in onboarding.done, and finishing the basics is
+/// recorded in onboarding.finished (config keys kept from when the tour was called onboarding).
+///
+/// Part of `Darklang.Cli.Workspace`.
+module Darklang.Cli.Workspace
+
+/// Introductory commands and the descriptions shown above the prompt.
+val tourBasicItems =
+  [ ("1 + 2", "Run some code")
+    ("fn Me.Hi.greet (name: String): String = \"hi \" + name", "Create a function")
+    ("Me.Hi.greet(\"Ada\")", "Call it")
+    // Edit by saving a revised declaration under the same name.
+    ("fn Me.Hi.greet (name: String): String = \"hello \" + name", "Change it")
+    ("status", "See what you changed")
+    ("help", "See what else you can do") ]
+
+
+/// Optional exercises grouped by topic. Ctrl+N skips a suggestion.
+val tourExtraItems =
+  [ ("look around", "ls Me.Hi", "List what is in a module")
+    ("look around", "view Me.Hi.greet", "Read a function")
+    ("look around", "search greet", "Find something by name")
+    ("look around", "deps Me.Hi.greet", "See what it uses, and what uses it")
+    ("save your work", "commit", "Commit what you made: it asks you what changed")
+    ("save your work", "commits", "See your commits")
+    ("branches", "branch create try-it", "Create a branch, and move onto it")
+    ("branches", "branches", "List your branches")
+    ("branches", "diff", "See what this branch changes")
+    ("branches", "switch main", "Go back to main") ]
+
+
+/// The menu's share of the tab's width, as a percent.
+val tourPct = 30
+
+
+/// Topic for the introductory steps.
+val tourBasics = "the basics"
+
+
+/// Web exercises progress from a handler and router to running a background server.
+val tourHttp = "the web"
+
+
+val tourHttpItems =
+  [ (
+      tourHttp,
+      "fn Me.Web.hello (req: Stdlib.Http.Request): Stdlib.Http.Response = Stdlib.Http.responseWithText(200, \"hello from Dark\")",
+      "Make a handler: it answers a request")
+
+    (
+      tourHttp,
+      "fn Me.Web.router (req: Stdlib.Http.Request): Stdlib.Http.Response = Stdlib.HttpServer.routeRequest([ Stdlib.HttpServer.get(\"/hello\", Me.Web.hello) ], req)",
+      "Route /hello to it")
+
+    (tourHttp, "request Me.Web.router GET /hello", "Try it, with no server running")
+    (
+      tourHttp,
+      "eval --allow \"http GET 'https://example.com:443/'\" Stdlib.HttpClient.get(\"https://example.com\", []) |> Stdlib.Result.map(fun r -> r.statusCode)",
+      "Call out to the web. Dark asks first: --allow lets this one call through")
+
+    (
+      tourHttp,
+      "serve Me.Web.router --port 9090",
+      "Serve it for real. It keeps running here, and its requests show below")
+
+    (tourHttp, "serve stop", "Stop the server") ]
+
+
+/// The final topic accepts requests for the agent. Mark it complete when the first request
+/// finishes.
+val tourAi = "try with ai"
+
+
+val tourAiItems = [ (tourAi, "", "Ask in words, and an agent does it") ]
+
+
+/// All checklist items in display order, with topic, command and description. TourMenu.topics
+/// selects the groups to show.
+val tourItems =
+  Stdlib.List.flatten(
+    [ tourBasicItems
+      |> Stdlib.List.map(fun pair ->
+        let (line, why) = pair
+        (tourBasics, line, why))
+
+      tourExtraItems
+      tourHttpItems
+      tourAiItems ])
+
+
+/// The checklist's groups, in the order its menu lists them.
+val tourTopics =
+  tourItems
+  |> Stdlib.List.map(fun item ->
+    let (topic, _line, _why) = item
+    topic)
+  |> Stdlib.List.unique
+
+
+/// Identify an item by topic and command because different topics can share a command.
+let tourIdAt(index: Int64): String =
+  match Stdlib.List.getAt(tourItems, index) with
+  | Some((topic, line, _why)) -> topic + " :: " + line
+  | None -> ""
+
+
+let tourLineAt(index: Int64): String =
+  match Stdlib.List.getAt(tourItems, index) with
+  | Some((_topic, line, _why)) -> line
+  | None -> ""
+
+
+let tourIsDone(menu: TourMenu, index: Int64): Bool =
+  Stdlib.List.contains(menu.done, tourIdAt(index))
+
+
+/// Does the selected item send input to the agent?
+let tourOnAi(menu: TourMenu): Bool =
+  match Stdlib.List.getAt(tourItems, menu.selected) with
+  | Some((topic, _line, _why)) -> topic == tourAi
+  | None -> false
+
+
+/// Indices into tourItems in menu order.
+let tourListed(menu: TourMenu): List<Int64> =
+  menu.topics |> listFlatMap(fun topic -> tourIndicesOf(topic))
+
+
+/// Indices of items in <param topic>.
+let tourIndicesOf(topic: String): List<Int64> =
+  tourItems
+  |> Stdlib.List.indexedMap(fun(i, item) ->
+    let (t, _line, _why) = item
+    (i, t))
+  |> Stdlib.List.filter(fun pair -> Stdlib.Tuple2.second(pair) == topic)
+  |> Stdlib.List.map(fun pair -> Stdlib.Tuple2.first(pair))
+
+
+/// Have all introductory steps been completed?
+let tourBasicsDone(menu: TourMenu): Bool =
+  tourIndicesOf(tourBasics) |> Stdlib.List.all(fun i -> tourIsDone(menu, i))
+
+
+/// Suggest the selected command even when it is already checked, so users can repeat it.
+let tourSuggestion(menu: TourMenu): String =
+  tourLineAt(menu.selected)
+
+
+/// Show the selected step and its position, or ask whether to continue after finishing a group.
+let tourGuidance(menu: TourMenu): String =
+  let dim(s: String): String = Stdlib.Cli.UI.Colors.dimText(s)
+  match Stdlib.List.getAt(tourItems, menu.selected) with
+  | None -> dim("Run code or a command")
+  | Some((topic, _line, why)) ->
+    let inTopic = tourIndicesOf(topic)
+    let left = inTopic |> Stdlib.List.filter(fun i -> Stdlib.Bool.not(tourIsDone(menu, i)))
+    if Stdlib.Bool.not(tourIsDone(menu, menu.selected)) then
+      let at =
+        Stdlib.List.findFirstIndex(inTopic, fun i -> i == menu.selected)
+        |> Stdlib.Option.withDefault(0)
+
+      Stdlib.Cli.UI.Colors.colorize(
+        Stdlib.Cli.UI.Colors.purple,
+        $"{Stdlib.display(at + 1)} of {Stdlib.display(Stdlib.List.length(inTopic))}")
+      + dim(" · " + topic)
+      + "  "
+      + why
+    else if Stdlib.List.isEmpty(left) then
+      // Let the user choose the next group.
+      Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "✓ " + topic + " done.")
+      + "  Want to keep exploring? Pick something on the left (↑↓), or carry on your own."
+    else
+      Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "✓ done")
+      + dim(" · " + topic)
+      + "  "
+      + why
+      + dim("    ⏎ runs it again")
+
+
+/// Config keys for checklist progress.
+val tourDoneKey = "onboarding.done"
+
+
+val tourFinishedKey = "onboarding.finished"
+
+
+/// Separator between saved entries. It must be absent from checklist commands.
+val tourSeparator = " ;;; "
+
+
+/// Load saved progress once per session and select the first unfinished item in <param topics>.
+let tourLoaded(state: State, topics: List<String>): State =
+  let o = state.onboarding
+  let kept =
+    if o.menu.loaded then
+      o.menu.done
+    else
+      match LanguageTools.LocalStore.configGet(tourDoneKey) with
+      | Some(value) ->
+        Stdlib.String.split(value, tourSeparator) |> Stdlib.List.filter(fun l -> l != "")
+      | None -> []
+
+  let menu = { o.menu with done = kept, loaded = true, topics = topics }
+  let listed = tourListed(menu)
+  let first =
+    listed
+    |> Stdlib.List.findFirst(fun i -> Stdlib.Bool.not(tourIsDone(menu, i)))
+    |> Stdlib.Option.withDefault(Stdlib.List.head(listed) |> Stdlib.Option.withDefault(0))
+
+  { state with onboarding = { o with menu = { menu with selected = first } } }
+
+
+/// Mark the selected item complete and select the group's first unfinished item, if any.
+let tourMarked(o: Onboarding): Onboarding =
+  let menu = o.menu
+  let id = tourIdAt(menu.selected)
+  if Stdlib.List.contains(menu.done, id) then
+    o
+  else
+    let done = Stdlib.List.append(menu.done, id)
+    let marked = { menu with done = done }
+    let _kept =
+      LanguageTools.LocalStore.configSet(tourDoneKey, Stdlib.String.join(done, tourSeparator))
+
+    let _finished =
+      if tourBasicsDone(marked) then
+        LanguageTools.LocalStore.configSet(tourFinishedKey, "true")
+      else
+        Ok()
+
+    let topic =
+      match Stdlib.List.getAt(tourItems, menu.selected) with
+      | Some((t, _line, _why)) -> t
+      | None -> ""
+
+    let next =
+      tourIndicesOf(topic)
+      |> Stdlib.List.findFirst(fun i -> Stdlib.Bool.not(tourIsDone(marked, i)))
+      |> Stdlib.Option.withDefault(menu.selected)
+
+    { o with menu = { marked with selected = next } }
+
+
+/// A menu heading, item or spacer.
+type TourRow =
+  | Topic(String)
+  | Step(Int64)
+  | Gap
+
+
+let tourRows(menu: TourMenu): List<TourRow> =
+  menu.topics
+  |> listFlatMap(fun topic ->
+    Stdlib.List.flatten(
+      [ [ TourRow.Topic(topic) ]
+        tourIndicesOf(topic) |> Stdlib.List.map(fun i -> TourRow.Step(i))
+        [ TourRow.Gap ] ]))
+
+
+/// Display row for checklist item <param index>.
+let tourRowOf(menu: TourMenu, index: Int64): Int64 =
+  Stdlib.List.findFirstIndex(tourRows(menu), fun row -> row == TourRow.Step(index))
+  |> Stdlib.Option.withDefault(0)
+
+
+let renderTourMenu(
+  state: State,
+  region: Stdlib.Cli.UI.Layout.Region)
+  : List<Stdlib.Cli.UI.Layout.Span> =
+  let o = state.onboarding
+  let menu = o.menu
+  let focus = Stdlib.Cli.UI.Focus.fromBool(o.tree.focused)
+  let lines =
+    tourRows(menu)
+    |> Stdlib.List.map(fun row ->
+      match row with
+      | Gap -> ""
+      | Topic(topic) ->
+        let inTopic = tourIndicesOf(topic)
+        let done =
+          inTopic
+          |> Stdlib.List.filter(fun i -> tourIsDone(menu, i))
+          |> Stdlib.List.length
+
+        let count = $"{Stdlib.display(done)}/{Stdlib.display(Stdlib.List.length(inTopic))}"
+        "  " + Stdlib.Cli.UI.Colors.boldText(topic) + Stdlib.Cli.UI.Colors.dimText("  " + count)
+      | Step(index) ->
+        let why =
+          match Stdlib.List.getAt(tourItems, index) with
+          | Some((_topic, _line, why)) -> why
+          | None -> ""
+
+        let isDone = tourIsDone(menu, index)
+        let mark = if isDone then "✓ " else "○ "
+        if index == menu.selected then
+          selectionBar(mark + why, "", focus)
+        else if isDone then
+          // Highlight the check mark and dim the completed item.
+          "  "
+          + Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, mark)
+          + Stdlib.Cli.UI.Colors.dimText(why)
+        else
+          "  " + Stdlib.Cli.UI.Colors.dimText(mark) + why)
+
+  Stdlib.Cli.UI.ListView.render(region, lines, tourRowOf(menu, menu.selected))
+
+
+/// Move <param by> items without wrapping.
+let tourMoved(state: State, by: Int64): State =
+  let o = state.onboarding
+  // Move within the filtered list of topics.
+  let listed = tourListed(o.menu)
+  let at =
+    Stdlib.List.findFirstIndex(listed, fun i -> i == o.menu.selected)
+    |> Stdlib.Option.withDefault(0)
+
+  let to = Stdlib.max(0, Stdlib.min(Stdlib.List.length(listed) - 1, at + by))
+  let selected = Stdlib.List.getAt(listed, to) |> Stdlib.Option.withDefault(o.menu.selected)
+  { state with onboarding = { o with menu = { o.menu with selected = selected } } }
+
+
+/// Handle menu keys. Enter and Tab return to the prompt with the selected suggestion. Return
+/// None for prompt keys.
+let handleTourKey(state: State, key: Stdlib.Cli.Stdin.Key.Key): Option<Step> =
+  match key with
+  | UpArrow -> Some(Step.Continue(tourMoved(state, 0 - 1)))
+  | DownArrow -> Some(Step.Continue(tourMoved(state, 1)))
+  | PageUp -> Some(Step.Continue(tourMoved(state, 0 - 5)))
+  | PageDown -> Some(Step.Continue(tourMoved(state, 5)))
+  | Enter | Tab | Escape | RightArrow -> Some(Step.Continue(treeFocused(state, Keys.Away)))
+  | _ -> None
+
+
+/// Offer the clicked menu item at the prompt.
+let clickTour(state: State, region: Stdlib.Cli.UI.Layout.Region, row: Int64): Step =
+  let o = state.onboarding
+  let first = Stdlib.Cli.UI.ListView.firstShown(region, tourRowOf(o.menu, o.menu.selected))
+  match Stdlib.List.getAt(tourRows(o.menu), first + row) with
+  | Some(Step(index)) ->
+    Step.Continue(
+      treeFocused(
+        { state with onboarding = { o with menu = { o.menu with selected = index } } },
+        Keys.Away))
+  | _ -> Step.Continue(state)
+
+
+/// Checklist keyboard shortcuts.
+let tourHints(state: State): String =
+  if state.onboarding.tree.focused then
+    Frame.formatHints(
+      [ ("↑↓", "choose"), ("⏎", "take it to the prompt"), ("esc", "the prompt"), ("q", "quit") ])
+  else if tourOnAi(state.onboarding.menu) then
+    Frame.formatHints(
+      [ ("⏎", if state.onboarding.ai.running then "wait for it" else "ask the agent")
+        ("tab", "take the suggestion")
+        ("↑↓", "choose what's next")
+        ("esc", if state.onboarding.ai.running then "stop it" else "leave the tour")
+        ("q⏎", "quit") ])
+  else
+    Frame.formatHints(
+      [ ("⏎", "run")
+        ("tab", "take the suggestion")
+        ("↑↓", "choose what's next")
+        ("PgUp/PgDn", "scroll")
+        ("esc", "leave the tour")
+        ("q⏎", "quit") ])

@@ -1,0 +1,154 @@
+/// Open referenced items in the side panel, beside the prompt. Backslash folds the panel into a
+/// tab and restores it.
+///
+/// Part of `Darklang.Cli.Workspace`.
+module Darklang.Cli.Workspace
+
+/// The pane's share of the body's width, as a percent.
+val peekPct = 45
+
+
+/// Minimum pane width when space permits.
+val peekMinCols = 44
+
+
+/// Below this width the pane fills the body.
+val peekStackCols = 90
+
+
+/// A resolved package reference with its owner, module path, name and kind.
+type Reference =
+  { modules: List<String>
+    name: String
+    kind: String }
+
+
+/// The item at exactly <param path>, if it is a fn, type, value or trait.
+let referenceAt(branchId: Uuid, path: List<String>): Option<Reference> =
+  match Stdlib.List.reverse(path) with
+  | [] -> None
+  | [name, ...above] ->
+    let modules = Stdlib.List.reverse(above)
+    let found = Packages.Query.searchExactMatch(branchId, modules, name)
+    let kind =
+      if Stdlib.Bool.not(Stdlib.List.isEmpty(found.fns)) then
+        "fn"
+      else if Stdlib.Bool.not(Stdlib.List.isEmpty(found.types)) then
+        "type"
+      else if Stdlib.Bool.not(Stdlib.List.isEmpty(found.values)) then
+        "val"
+      else if Stdlib.Bool.not(Stdlib.List.isEmpty(found.traits)) then
+        "trait"
+      else
+        ""
+
+    if kind == "" then
+      None
+    else
+      Some(Reference { modules = modules, name = name, kind = kind })
+
+
+/// Position the pane along the right edge of the body.
+let peekRegion(body: Stdlib.Cli.UI.Layout.Region): Stdlib.Cli.UI.Layout.Region =
+  peekRegionAt(body, PanelWidth.Side)
+
+
+/// Position the pane at <param width>: along the right edge, or across the whole body.
+let peekRegionAt(
+  body: Stdlib.Cli.UI.Layout.Region,
+  width: PanelWidth)
+  : Stdlib.Cli.UI.Layout.Region =
+  if body.cols < peekStackCols || width == PanelWidth.Full then
+    // Give the pane the full width on narrow screens, or when it was widened.
+    Stdlib.Cli.UI.Layout.Region
+      { top = body.top
+        left = body.left + 1
+        rows = body.rows
+        cols = Stdlib.max(1, body.cols - 2) }
+  else
+    let share = Stdlib.Int64.checkedDivide(body.cols * peekPct, 100) |> Stdlib.Result.withDefault(0)
+    let cols = Stdlib.min(Stdlib.max(1, body.cols - 2), Stdlib.max(peekMinCols, share))
+    Stdlib.Cli.UI.Layout.Region
+      { top = body.top, left = body.left + body.cols - cols, rows = body.rows, cols = cols }
+
+
+/// Place the tab labeled <param text> at the top right of the frame.
+let tabRegion(body: Stdlib.Cli.UI.Layout.Region, text: String): Stdlib.Cli.UI.Layout.Region =
+  let cols = Stdlib.min(Stdlib.max(1, body.cols - 4), Stdlib.String.displayWidth(text))
+  Stdlib.Cli.UI.Layout.Region
+    { top = body.top, left = body.left + body.cols - cols - 2, rows = 1, cols = cols }
+
+
+/// Body region at the current terminal size.
+let bodyRegionNow(): Stdlib.Cli.UI.Layout.Region =
+  let (w, h) = Terminal.getSize()
+  onboardingRegion(Stdlib.Cli.Tui.Size { width = w, height = h })
+
+
+/// The pane's text region, inside its border.
+let peekInner(body: Stdlib.Cli.UI.Layout.Region): Stdlib.Cli.UI.Layout.Region =
+  Stdlib.Cli.UI.Box.inner(peekRegion(body))
+
+
+/// Draw a tab for a folded pane or available traces.
+let renderTab(body: Stdlib.Cli.UI.Layout.Region, text: String): List<Stdlib.Cli.UI.Layout.Span> =
+  Stdlib.Cli.UI.Layout.at(
+    tabRegion(body, text),
+    0,
+    0,
+    // Use a solid background so the tab also stands out without a frame.
+    Stdlib.Cli.UI.Colors.colorize(
+      Stdlib.Cli.UI.Colors.purpleBg + Stdlib.Cli.UI.Colors.white + Stdlib.Cli.UI.Colors.bold,
+      text))
+
+
+/// Lay out <param ref> for the side pane, annotating calls with any recorded <param values>.
+let peekLines(state: State, ref: Reference, values: Dict<String, String>): List<String> =
+  // Abbreviate inline values. The trace pane has room for more detail.
+  let glances =
+    values |> Stdlib.Dict.map(fun(_id, value) -> Stdlib.Cli.Tui.Text.clipMarked(value, 40))
+
+  inspectPageLines(
+    itemPageFor(state, ref, glances),
+    BodyItem { name = ref.name, kind = ref.kind, isModule = false, desc = "" })
+
+
+/// The page context for showing <param ref> in the side pane, with any recorded run
+/// <param values> beside its calls.
+let itemPageFor(state: State, ref: Reference, values: Dict<String, String>): ItemPage =
+  ItemPage
+    { branchId = state.branchId
+      accountId = state.accountId
+      modules = ref.modules
+      values = values
+      width = Stdlib.max(1, (peekInner(bodyRegionNow())).cols - 1) }
+
+
+/// Replace the current side page with <param ref> and unfold it.
+let openPeek(state: State, ref: Reference): State =
+  let focused =
+    match state.peek with
+    | Some(peek) -> peek.focused
+    | None -> false
+
+  // Preserve values when following a reference from a run.
+  let values =
+    match state.peek with
+    | Some(peek) -> peek.values
+    | None -> Stdlib.Dict.empty
+
+  { state with
+      peek =
+        Some(
+          Peek
+            { modules = ref.modules
+              name = ref.name
+              kind = ref.kind
+              lines = peekLines(state, ref, values)
+              scroll = 0
+              collapsed = false
+              focused = focused
+              isRuns = false
+              values = values })
+      messageKind = MessageKind.Succeeded
+      message = "" }

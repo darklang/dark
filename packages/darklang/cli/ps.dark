@@ -11,7 +11,7 @@
 /// The data is `LanguageTools.Exec.list`/`inspect`/`machineList` and `Stdlib.Exec.cancel`; this file only renders it.
 /// One scheduler per OS process, so the tree is the processes of the `dark` you are in: from a
 /// shell that is the CLI itself plus whatever it spawned (each `eval` expression is one); from
-/// the workbench or a REPL it is everything that instance is running.
+/// The workspace or a REPL it is everything that instance is running.
 module Darklang.Cli.Ps
 
 /// One process as `ps --json` gives it: the table's words, not the runtime's types.

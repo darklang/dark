@@ -36,7 +36,7 @@ from the clone's root. In-container paths: `/home/dark/app` is the clone.
     ./scripts/run-cli test run --force Stdlib.Float64          ... ignoring cached passes
 
     scripts/testing/gates list            the gates, one line each
-    scripts/testing/gates <name>          one gate (first-day, package-tests, workbench-scm, ...)
+    scripts/testing/gates <name>          one gate (first-day, package-tests, workspace, ...)
     scripts/testing/gates all             every gate at once, against the Debug CLI
 
 Before the push that opens or updates a PR, run what CI runs. CI's `build` job is in
@@ -166,7 +166,7 @@ know is stale; `docs/agent-traps.md` says when you need it.
     ./scripts/testing/gates package-tests             the Dark package tests (`dark test run`)
     ./scripts/testing/test-build-planning.py          tests of the build itself
     ./scripts/testing/gates list                      the gate scripts, one line each
-    ./scripts/testing/gates <name>                    one gate (first-day, workbench-scm, ...)
+    ./scripts/testing/gates <name>                    one gate (first-day, workspace, ...)
     ./scripts/testing/gates ci                        the subset CI runs, each bounded by 5m. Serial;
                                                       `--parallel` locally
     ./scripts/testing/gates all                       every gate except gates-are-clean, the slow
@@ -216,7 +216,7 @@ first build left behind). CI exports its own. By hand it is
       Builtins/           # Cli, CliHost, Http.Client, Http.Server, Language,
                           # Matter, Pure, Random, Time
     packages/darklang/    # .dark files
-      cli/                # the CLI app: registry, loop, workbench, etc.
+      cli/                # the CLI app: registry, loop, workspace (what `dark` opens), etc.
       scm/                # SCM library (branches, merge, conflicts, propagation, packageOps)
       stdlib/             # standard library
         cli/stdin.dark    #   reads keys

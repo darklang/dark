@@ -100,8 +100,9 @@ Ctrl-S saves the model as a `val`.
 
 ## Live values in the editor
 
-The workbench shows `// = value` beside the calls in a function. The values come
-from the function's last recorded run, replayed through the code as it is now.
+The side panel of `dark` shows `// = value` beside the calls in a function. The
+values come from the function's last recorded run, replayed through the code as
+it is now.
 When you edit a function that it calls, the values change without a new run.
 
 See `dark docs processes` for recorded runs.

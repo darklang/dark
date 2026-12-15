@@ -1,0 +1,134 @@
+// The interactive CLI's first frame and its keypresses, headless, at 120x40. `gate` budgets both.
+//
+// PERF_ITERS=0 builds the first frame the way `dark` with no arguments does and stops: the draft,
+// the SCM status, the workspace's tree and prompt, and the full paint as a string. Nothing is written to a
+// terminal.
+//
+// PERF_ITERS=n presses n keys, per PERF_UI:
+//   keypress  the package tree at Darklang.Stdlib.List with `map` selected, Down and Up in turn
+//   keyWalk   the same start, Down every time: n rows, each selected for the first time
+//   homeKey   the prompt, Up and Down in turn: the keys that reach the workspace's prompt layer
+//   moduleKey the tree inside Darklang.Stdlib on its first module, Down every time
+// Each press is what the CLI does per key: `onKey`, `refresh`, the view, and the diff against the last
+// frame. `gate` runs this at 1 and 1+N, so the setup cancels.
+//
+// Every number has its `s`: a bare one makes `run` type-check the script first, to pick its number
+// types, and `dark` itself never pays that check. It would be most of the first frame.
+let iters(): Int64 =
+  match Stdlib.Env.get("PERF_ITERS") with
+  | Some(s) ->
+    match Stdlib.Int64.parse(s) with
+    | Ok(n) -> n
+    | Error(_) -> 0s
+  | None -> 0s
+
+type Screen =
+  { state: Darklang.Cli.Workspace.State
+    terminal: Stdlib.Cli.Tui.TerminalSession.State
+    bytes: Int64 }
+
+let size = Stdlib.Cli.Tui.Size { width = 120s, height = 40s }
+let noMods = Stdlib.Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
+let ctrl = Stdlib.Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = true, shift = false }
+let c = Darklang.Cli.Workspace.component()
+
+let present(prev: Darklang.Cli.Workspace.State, next: Darklang.Cli.Workspace.State, terminal: Stdlib.Cli.Tui.TerminalSession.State): Screen =
+  let state = c.refresh(prev, next)
+  let p = Stdlib.Cli.Tui.TerminalSession.preparePresentAtSize(terminal, size, c.view(state, size))
+  Screen { state = state, terminal = p.state, bytes = Stdlib.String.length(p.output) }
+
+let pressWith(s: Screen, key: Stdlib.Cli.Stdin.Key.Key, mods: Stdlib.Cli.Stdin.Modifiers.Modifiers): Screen =
+  match c.onKey(s.state, key, mods, Stdlib.Option.Option.None) with
+  | Stay(next) -> present(s.state, next, s.terminal)
+  | Save(next) -> present(s.state, next, s.terminal)
+  | Exit(_) -> s
+  | Launch(_, _) -> s
+
+let press(s: Screen, key: Stdlib.Cli.Stdin.Key.Key): Screen = pressWith(s, key, noMods)
+
+let rows(s: Screen): List<Darklang.Cli.Workspace.TreeRow> = s.state.onboarding.tree.rows
+
+let selectedRow(s: Screen): Stdlib.Option.Option<Darklang.Cli.Workspace.TreeRow> =
+  Stdlib.List.getAt(rows(s), s.state.onboarding.tree.selected)
+
+let selectedName(s: Screen): String =
+  match selectedRow(s) with
+  | Some(row) -> Stdlib.String.join(row.path, ".")
+  | None -> ""
+
+// Select the row at <path>, then press Right to unfold it when it is a module.
+let select(s: Screen, path: List<String>): Screen =
+  match Stdlib.List.findFirstIndex(rows(s), fun r -> r.path == path) with
+  | Some(i) ->
+    let tree = s.state.onboarding.tree
+    let moved = Darklang.Cli.Workspace.withTree(s.state, { tree with selected = i })
+    present(s.state, moved, s.terminal)
+  | None -> s
+
+let unfold(s: Screen, path: List<String>): Screen =
+  press(select(s, path), Stdlib.Cli.Stdin.Key.Key.RightArrow)
+
+// The bytes painted, or -1 once a Down did not move: the list ran out, and the rest would be repeats.
+let pressN(s: Screen, n: Int64, bytes: Int64, alternate: Bool, moved: Screen -> Int64): Int64 =
+  if n <= 0s then
+    bytes
+  else
+    let up = alternate && (n % 2s == 0s)
+    let key = if up then Stdlib.Cli.Stdin.Key.Key.UpArrow else Stdlib.Cli.Stdin.Key.Key.DownArrow
+    let next = press(s, key)
+    if Stdlib.Bool.not(alternate) && moved(next) == moved(s) then
+      0s - 1s
+    else
+      pressN(next, n - 1s, bytes + next.bytes, alternate, moved)
+
+let measure(start: Screen, n: Int64, alternate: Bool): Unit =
+  let t0 = Darklang.Cli.Telemetry.now()
+  let bytes = pressN(start, n, 0s, alternate, fun s -> s.state.onboarding.tree.selected)
+  let t1 = Darklang.Cli.Telemetry.now()
+  if bytes < 0s then
+    Stdlib.printLine("ran out of rows after " + (selectedName(start)))
+  else
+    Stdlib.printLine("elapsed_ms=" + (Stdlib.display(t1 - t0)) + " keys=" + (Stdlib.display(n)) + " bytes=" + (Stdlib.display(bytes)))
+
+let branchId = Darklang.SCM.Branch.mainBranchId
+let draft = Darklang.SCM.Draft.read()
+let start =
+  Darklang.Cli.Workspace.switchUx(
+    Darklang.Cli.Workspace.initialStateFrom(
+      branchId,
+      Stdlib.Option.Option.None,
+      "perf-instance",
+      Darklang.Cli.Workspace.Updates.Manual,
+      draft),
+    Darklang.Cli.Workspace.Ux.Workspace)
+let first = Stdlib.Cli.Tui.TerminalSession.preparePresentAtSize(Stdlib.Cli.Tui.TerminalSession.init(), size, c.view(start, size))
+let screen = Screen { state = start, terminal = first.state, bytes = Stdlib.String.length(first.output) }
+let n = iters()
+let workload = Stdlib.Env.get("PERF_UI") |> Stdlib.Option.withDefault("keypress")
+
+if n == 0s then
+  Stdlib.printLine("first frame " + (Stdlib.display(screen.bytes)) + " bytes")
+else if workload == "homeKey" then
+  // The prompt has focus at startup; with no history, Up and Down leave it as it is.
+  let t0 = Darklang.Cli.Telemetry.now()
+  let bytes = pressN(screen, n, 0s, true, fun s -> 0s)
+  let t1 = Darklang.Cli.Telemetry.now()
+  Stdlib.printLine("elapsed_ms=" + (Stdlib.display(t1 - t0)) + " keys=" + (Stdlib.display(n)) + " bytes=" + (Stdlib.display(bytes)))
+else
+  // ^p gives the tree the keyboard.
+  let inTree = pressWith(screen, Stdlib.Cli.Stdin.Key.Key.P, ctrl)
+  let stdlib = unfold(unfold(inTree, [ "Darklang" ]), [ "Darklang", "Stdlib" ])
+  if workload == "moduleKey" then
+    let firstModule =
+      Stdlib.List.findFirst(rows(stdlib), fun r -> r.isModule && Stdlib.List.length(r.path) == 3s)
+    match firstModule with
+    | Some(row) -> measure(select(stdlib, row.path), n, false)
+    // Without this a reshaped Stdlib would quietly measure keys somewhere else.
+    | None -> Stdlib.printLine("no modules in Darklang.Stdlib")
+  else
+    let atMap = select(unfold(stdlib, [ "Darklang", "Stdlib", "List" ]), [ "Darklang", "Stdlib", "List", "map" ])
+    // Without this a renamed module would quietly measure keys elsewhere instead.
+    if selectedName(atMap) != "Darklang.Stdlib.List.map" then
+      Stdlib.printLine("did not reach Darklang.Stdlib.List.map")
+    else
+      measure(atMap, n, workload != "keyWalk")

@@ -42,3 +42,19 @@ test widthsAreDisplayCells =
 
       Stdlib.Cli.Tui.Text.clipMarked("日本語のテキスト", 6)
       |> Stdlib.Test.equal("日本…") ])
+
+
+// Both cells of a wide character map to the same index.
+test indexAtColumnFindsTheCharacterUnderAColumn =
+  Stdlib.Test.all(
+    [ Stdlib.Cli.Tui.Text.indexAtColumn("hello", 2) |> Stdlib.Test.equal(2)
+      Stdlib.Cli.Tui.Text.indexAtColumn("hello", 0) |> Stdlib.Test.equal(0)
+      // Clamp clicks to the text bounds.
+      Stdlib.Cli.Tui.Text.indexAtColumn("hello", 0 - 3) |> Stdlib.Test.equal(0)
+      Stdlib.Cli.Tui.Text.indexAtColumn("hello", 40) |> Stdlib.Test.equal(5)
+      Stdlib.Cli.Tui.Text.indexAtColumn("", 4) |> Stdlib.Test.equal(0)
+      // `界` is columns 1 and 2, so `b` is column 3.
+      Stdlib.Cli.Tui.Text.indexAtColumn("a界b", 1) |> Stdlib.Test.equal(1)
+      Stdlib.Cli.Tui.Text.indexAtColumn("a界b", 2) |> Stdlib.Test.equal(1)
+      Stdlib.Cli.Tui.Text.indexAtColumn("a界b", 3) |> Stdlib.Test.equal(2)
+      Stdlib.Cli.Tui.Text.indexAtColumn("a界b", 4) |> Stdlib.Test.equal(3) ])

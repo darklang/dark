@@ -19,7 +19,7 @@ let entryPoints : List<string> =
   [ "Darklang.Cli.executeCliCommand"
     "Darklang.Cli.Registry.allCommands"
     "Darklang.Cli.initState"
-    "Darklang.Cli.Workbench.execute" ]
+    "Darklang.Cli.Workspace.launch" ]
 
 /// The library users call too. Everything else the CLI reaches ships as part of the CLI.
 let isLibrary (name : string) : bool = name.StartsWith "Darklang.Stdlib."

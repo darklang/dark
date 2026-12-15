@@ -102,6 +102,26 @@ let private waitForTrace (what : string) (expected : List<string>) : unit =
 
 
 
+let private capturedEval =
+  testTask "a scheduled evaluation prints into its caller's capture" {
+    let state = executionStateFor pmPT false
+    let s = Scheduler.Scheduler(10L)
+    let! instrs = instrsFor """Stdlib.printLine("pane output")"""
+    Expect.isTrue (NonBlockingConsole.startCapture ()) "capture starts"
+    try
+      let p = s.Spawn(state, (None, instrs), Scheduler.EntryExpr, None)
+      // A running loop does not inherit the flow that queued this evaluation.
+      let running =
+        use _suppress = ExecutionContext.SuppressFlow()
+        runOnThread s p
+      let! result = running
+      expectOk result "printed" |> ignore<RT.Dval>
+      Expect.equal (NonBlockingConsole.stopCapture ()) "pane output\n" "output"
+    finally
+      NonBlockingConsole.stopCapture () |> ignore<string>
+  }
+
+
 let private interleaving =
   testTask "two processes that each await interleave in the order the awaits finish" {
     Gates.reset ()
@@ -3446,7 +3466,8 @@ let tests =
   testSequenced (
     testList
       "scheduler"
-      [ interleaving
+      [ capturedEval
+        interleaving
         budgetYields
         unkeptResultIsNotKept
         hostAwaitTimerOrKey

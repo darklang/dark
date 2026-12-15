@@ -25,7 +25,7 @@ let moveRows(fromRow: Int64, toRow: Int64): String =
 /// Clearing before writing preserves the final cell of full-width content.
 /// Resets prevent background colors and row styling from leaking.
 let renderContentAtWidth(width: Int64, content: String): String =
-  let content = Text.clipToWidth(content, width)
+  let content = Text.clipToWidthAnchored(content, width)
   "\r\e[0m\e[K" + content + "\e[0m"
 
 

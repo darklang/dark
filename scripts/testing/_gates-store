@@ -173,7 +173,7 @@ gate_first_day() {
   want "main cannot see it" "not found"      --branch main eval 'FirstDay.Hello.only()'
   # Merge refuses uncommitted branch work, so the branch has to commit before it can be merged.
   # Without this the merge below never happens, and "main sees it now" then fails about a branch
-  # that was never merged rather than about anything main did. `_gates-ui`'s workbench-scm fixture
+  # that was never merged rather than about anything main did. `_gates-ui`'s workspace fixture
   # carries the same note for the same reason. The op count is asserted with it, because a commit
   # that reports committing nothing is exactly what this step is here to catch.
   want "committing the branch" "^ *committed [0-9a-f]{8}: [0-9]+ op" --branch firstday commit "first day on a branch" -y

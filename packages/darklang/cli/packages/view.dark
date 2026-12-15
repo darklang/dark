@@ -250,7 +250,7 @@ let terminalContext(branchId: Uuid, modulePath: List<String>): PrettyPrinter.Pro
 /// leaves them out.
 ///
 /// <param cmdPrefix> is how the reader runs a command where these rows are
-/// shown: "dark " in a shell, ":" in the workbench's command bar.
+/// shown: "dark " in a shell, ":" in the workspace's command bar.
 let testRows(
   branchId: Uuid,
   location: LanguageTools.ProgramTypes.ItemLocation,

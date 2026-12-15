@@ -1,0 +1,27 @@
+/// The top-level key dispatcher: every key goes through the prompt's handler, which gives the workspace's
+/// layers (palette, dialogs, editor, panel) their turn first.
+///
+/// Part of `Darklang.Cli.Workspace`.
+module Darklang.Cli.Workspace
+
+/// Route a keypress through the modal layers, innermost first.
+///
+/// Each layer either owns the key or defers to the next. The order is the visual stacking order: an overlay
+/// beats the editor, the editor beats the command bar, and so on down to the plain view.
+let handleKey(
+  state: State,
+  key: Stdlib.Cli.Stdin.Key.Key,
+  modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers,
+  keyChar: Option<String>)
+  : Step =
+  // A transient toast lives for exactly one keypress: clear it here, so any key dismisses the last message.
+  let state =
+    if state.message == "" then
+      state
+    else
+      { state with messageKind = MessageKind.Succeeded, message = "" }
+
+  match handleOnboardingKey(state, key, modifiers, keyChar) with
+  // Refresh completions after any change to the prompt.
+  | Continue(after) -> Step.Continue(withCompletions(state, afterConfirm(state, after)))
+  | other -> other

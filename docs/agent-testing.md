@@ -30,13 +30,13 @@ stops covering the thing it was written for.
 ## Interactive CLI testing
 
 **To ask what a view CONTAINS, call its row builder with `eval`. Drive the TUI only for the
-keyboard and the screen.** `_workbench-views.expect` says it itself: the workbench paints as a
-diff, and after two or three interactions the renderer stops re-emitting enough for a pattern to
-catch, so asserting deeper measures the renderer rather than the view. That makes `expect` and
-`tmux` the wrong instrument for content. The right one is the function that produces the rows:
+keyboard and the screen.** The workspace paints as a diff, and after two or three interactions the
+renderer stops re-emitting enough for a pattern to catch, so asserting deeper measures the
+renderer rather than the view. That makes `expect` and `tmux` the wrong instrument for content.
+The right one is the function that produces the rows:
 
-    dark eval 'Darklang.Cli.Workbench.moduleRows(Darklang.SCM.Branch.mainBranchId,
-                 Darklang.Cli.Packages.moduleAt(["Darklang", "Stdlib", "Int64"]), false)
+    dark eval 'Darklang.Cli.Workspace.loadItems(Darklang.SCM.Branch.mainBranchId,
+                 Darklang.Cli.Packages.moduleAt(["Darklang", "Stdlib", "Int64"]))
                |> Stdlib.List.map(fun r -> r.kind)'
 
 That turns a question about pixels into a question about a list, and then into a COUNT you can
@@ -49,17 +49,25 @@ claim you can check, and the wrong ones travel in the company of other wrong one
 while nobody waits for the next `Key` subscriber, but the terminal `expect` drives does not: wait a beat
 after the text you matched before sending the next key, or the key lands mid-render and is dropped. The
 symptom is not "that key did nothing", it's the NEXT assertion timing out, which reads as a broken view.
-`fixtures/_workbench-scm.expect`
-has a `press` helper for this.
+`fixtures/_workspace.expect` has a `press` helper for this.
 
-The interactive CLI (`run-cli` with no args) needs a real TTY. Use `expect`:
+**Under `expect`, the key after a lone Esc is swallowed.** The terminal reader holds an Esc until the
+next byte arrives and reads the pair as Alt+<key>, however long the gap. So "Esc, then ^k" opens no
+palette, and "Esc, then x" types no `x`. Close what a step opened with the key that opened it, or start
+a fresh workspace for the next check, as `_workspace.expect` does.
 
-    ./scripts/run-in-docker expect scripts/testing/fixtures/test-workbench.expect
+**Match what only the screen you opened draws.** A pattern that the tree or the header also paints
+passes when the key did nothing: `SGate` is in the tree, `draft` is in the tree's uncommitted list.
+Footers are good anchors (review offers `discard it`, the conflicts list `theirs`), as long as they fit
+in expect's 80 columns; a footer is cut there.
 
-`run-cli` with no args opens the WORKBENCH, so that covers the default experience:
-switching views, resize, the too-small guard, and quitting cleanly. None of it is reachable from
-the test suite -- the views render fine when called directly; what needs a terminal is the keyboard,
-the alternate screen and SIGWINCH.
+The interactive CLI (`run-cli` with no args, which opens the workspace) needs a real TTY. The `workspace` gate
+drives it with `expect`, against a store with work in it:
+
+    scripts/testing/gates workspace
+
+None of it is reachable from the test suite -- the views render fine when called directly; what needs
+a terminal is the keyboard, the alternate screen and SIGWINCH.
 
 ### Telemetry from the interactive loop
 
@@ -153,7 +161,7 @@ silence with nothing in the log naming the culprit.
 
 So every prompt goes through `Stdlib.Cli.UI.Prompt.canAsk`, which also needs stderr to be a
 terminal and `CI` to be off. `--no-input` points a terminal stdin at `/dev/null`, so prompts
-and TUIs both refuse under it. A TUI doesn't refuse under `CI`, since the workbench gates drive
+and TUIs both refuse under it. A TUI doesn't refuse under `CI`, since the `workspace` gate drives
 one on CI's pty.
 
 Still pass `--yes` for anything unattended, and never test a destructive command without it.

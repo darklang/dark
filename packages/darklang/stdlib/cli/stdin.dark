@@ -638,6 +638,34 @@ module Modifiers =
     altPart + ctrlPart + shiftPart
 
 
+module Mouse =
+  type Button =
+    | Left
+
+    | Middle
+
+    | Right
+
+    /// One upward wheel step. `KeyRead.repeat` counts steps in a burst.
+    | WheelUp
+
+    | WheelDown
+
+    /// Latest pointer position during a drag with the left button held.
+    | Drag
+
+    /// The left button coming up.
+    | Release
+
+
+  /// A button press, wheel step, left drag or left release. Row and column are zero-based, like
+  /// `Tui.Cursor`. Full-screen sessions enable mouse reporting.
+  type Event =
+    { button: Button
+      row: Int64
+      column: Int64 }
+
+
 module KeyRead =
   // The result of Stdin.readKey()
   type KeyRead =
@@ -658,11 +686,34 @@ module KeyRead =
       /// both deliver many events faster than a frame. The reader waits out the burst - until a pause or a
       /// time limit, whichever comes first - and reports the count, so a caller can apply all of the
       /// movement and render once. Ignoring it is safe and means "treat a flick as a single step".
-      repeat: Int64 }
+      repeat: Int64
+
+      /// For mouse events, `key` is None and `keyChar` is empty. Modifiers still apply and
+      /// `repeat` counts wheel steps.
+      mouse: Option<Mouse.Event> }
 
 
   let toString(k: KeyRead): String =
     Modifiers.toString(k.modifiers) + Key.toString(k.key)
+
+
+  /// Number of arrow keypresses to simulate per wheel step.
+  val arrowsPerNotch = 3
+
+
+  /// Convert wheel events to repeated Up or Down keys for keyboard-driven pages. Pass all other
+  /// input through unchanged.
+  let wheelAsArrows(read: KeyRead): KeyRead =
+    let arrows(key: Key.Key): KeyRead =
+      { read with key = key, repeat = max(1, read.repeat) * arrowsPerNotch, mouse = None }
+
+    match read.mouse with
+    | Some(ev) ->
+      match ev.button with
+      | WheelUp -> arrows(Key.Key.UpArrow)
+      | WheelDown -> arrows(Key.Key.DownArrow)
+      | Left | Middle | Right | Drag | Release -> read
+    | None -> read
 
 
 let readKey(): KeyRead.KeyRead =

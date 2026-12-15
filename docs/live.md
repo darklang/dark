@@ -227,9 +227,8 @@ approved again before it may print.
 
 The CLI's own loop (`cli/loop.dark`) waits through the same `await`, and hands a
 `StoreChanged` to the current page (`SubApp.onStoreChanged`, `Component.onStoreChanged`).
-Under `--live` the workbench re-reads its item list and the SCM picture and says what moved
-in the footer, so an edit from another process or an agent shows up in the detail pane while
-you look at it.
+Under `--live` the workspace re-reads the package tree and the SCM picture and says what moved in the
+footer, so an edit from another process or an agent shows up while you look at it.
 
 Tests: `tests/CliWorkspace/live` drives the loop one turn at a time as a process on a
 scheduler the test owns (`CliTestHarness.loopDriver`, `stepOn`): `pushKey` posts a key
@@ -238,9 +237,9 @@ would. The guarantee the loop rests on (a parked process resumed after an edit f
 on the hash it started with; a fresh one gets the new) is `tests/scheduler`'s
 `editDoesNotReachAParkedProcess`.
 
-The workbench's `Processes` pane is the process table (`LanguageTools.Exec.list`) as a tree, with the
+The workspace's processes browser is the process table (`LanguageTools.Exec.list`) as a tree, with the
 selected process's stack (`LanguageTools.Exec.inspect`) beside it: live's first consumer of the
-scheduler's data. Every workbench, live view and daemon is a process; a slow `render` budget-yields, and keys typed during it are read after it,
+scheduler's data. The workspace, every live view and every daemon is a process; a slow `render` budget-yields, and keys typed during it are read after it,
 not lost: the runtime reads them as one chunk (its paste path), and the host loop hands
 `update` one key event per character, each carrying its own `char` and the chunk's key
 and modifiers, unless an `Input` has focus, which wants the chunk whole.
@@ -346,11 +345,9 @@ Where they show:
   inside an argument or an interpolated string, where a comment would break the code.
   The annotation is zero columns wide for layout (a `Styled` with an empty middle), so
   the code breaks exactly as it does without the values.
-- The workbench. The Matter view's detail pane refreshes the values whenever the
-  selected function or the draft changes (`refreshLiveValues`), not on every key, and prints
-  with them; a skipped run is a comment line under the code. It keeps the values of the last
-  few functions by their newest run, so moving back to one whose newest run has not changed
-  does not replay it. `dark traces show
+- The workspace. The side panel shows a function with the values from a run beside its calls
+  (`peekLines`, `traceSteps` in `cli/workspace/`); a trace page lays out each call and what it
+  returned. `dark traces show
   <fn> --watch` is the same thing as a panel of its own, with the traces to pick from and
   up/down to move between them (`cli/traceWatch.dark`).
 

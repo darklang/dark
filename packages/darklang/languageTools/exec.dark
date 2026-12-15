@@ -1,6 +1,6 @@
 module Darklang.LanguageTools.Exec
 
-/// The process table `dark ps` and the workbench render, and how many processes run at once.
+/// The process table `dark ps` and the workspace render, and how many processes run at once.
 /// Tooling: Dark programs run things beside each other with `Stdlib.Exec`.
 ///
 /// Every process is a wrapped VM the scheduler steps; the table's rows are copies taken on

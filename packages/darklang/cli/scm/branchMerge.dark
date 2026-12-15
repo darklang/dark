@@ -178,7 +178,7 @@ let touchedTestsFail(state: AppState, branchId: Uuid, branchRef: String): Bool =
 /// Merge a branch's work into its parent, gated by `canMerge` (has-changes / no-active-children /
 /// rebased). On success its ops become part of the parent.
 /// The things a merge refuses, checked in one place so every path into `executeMerge`
-/// (bare, named, from the workbench) is gated the same way.
+/// (bare, named, from the workspace) is gated the same way.
 ///
 /// WIP: a branch's uncommitted ops are work nobody has reviewed. Merging them moves them into
 /// the parent with no commit of their own, so they arrive as somebody else's history and the
