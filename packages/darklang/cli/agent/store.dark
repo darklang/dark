@@ -227,7 +227,7 @@ val traceLines = 60
 let commandText(ctx: Tools.Context, name: String, args: List<String>): List<String> =
   onBranch(ctx, fun app ->
     let (_after, text) =
-      Workbench.captureOutputAnd(fun () ->
+      Workspace.captureOutputAnd(fun () ->
         Registry.executeCommand(name, { app with exitCode = 0 }, args))
 
     Stdlib.String.splitOnNewline(Sessions.Batch.stripAnsi(text)))

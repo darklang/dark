@@ -793,7 +793,7 @@ let run(state: AppState, args: List<String>): AppState =
 /// effect once it is merged.
 let promptSections(state: AppState): List<Agent.Prompt.PromptSection> =
   let (found, _printed) =
-    Workbench.captureOutputAnd(fun () ->
+    Workspace.captureOutputAnd(fun () ->
       Eval.evaluateValue(
         state.accountID,
         state.currentBranchId,
@@ -826,7 +826,7 @@ let toolsFor(o: Options): List<Tools.Tool> =
 /// The `docs for-ai` page, as `dark docs for-ai` prints it, or "".
 let forAiPage(state: AppState): String =
   let (after, text) =
-    Workbench.captureOutputAnd(fun () ->
+    Workspace.captureOutputAnd(fun () ->
       Registry.executeCommand("docs", { state with exitCode = 0 }, [ "for-ai" ]))
 
   if after.exitCode == 0 then
@@ -1132,7 +1132,7 @@ let mergeKept(state: AppState, run: Run): Unit =
       Sessions.Batch.OnFailure.Stop)
 
   let (after, out) =
-    Workbench.captureOutputAnd(fun () ->
+    Workspace.captureOutputAnd(fun () ->
       Registry.executeCommand(
         "merge",
         { state with exitCode = 0 },

@@ -3,7 +3,7 @@
 /// `run` directly.
 module Darklang.Cli.Sessions.Batch
 
-/// A batch's statements: a line, and the indented lines under it. As the workbench's
+/// A batch's statements: a line, and the indented lines under it. As the REPL's
 /// `Repl.splitStatements`, except that a blank line stays inside an indented block when the
 /// block goes on below it, so a module body with blank lines between declarations is one
 /// statement.
@@ -262,7 +262,7 @@ let evalLiteral(
   expr: String)
   : (Result<String, List<String>> * List<String>) =
   let source = Repl.withBindings(bindings, expr)
-  let (result, printed) = Workbench.captureOutputAnd(fun () ->
+  let (result, printed) = Workspace.captureOutputAnd(fun () ->
     match Eval.evaluateValue(state.accountID, state.currentBranchId, source, Eval.Harmful.Halt) with
     | Ok(v) -> Ok(literal(state.currentBranchId, v))
     | Error(e) ->
@@ -296,7 +296,7 @@ let reply(n: Int64, kind: String, status: String, lines: List<String>): Reply =
 let runBind(state: AppState, r: Session, n: Int64, name: String, rhs: String): (Session * Reply) =
   let capture = Repl.captureExpr(r.bindings, state.currentBranchId, name, rhs)
   let (result, _stray) =
-    Workbench.captureOutputAnd(fun () -> Eval.evaluate(state, capture, Eval.Harmful.Halt))
+    Workspace.captureOutputAnd(fun () -> Eval.evaluate(state, capture, Eval.Harmful.Halt))
 
   let keep(binding: Repl.Binding, shown: String): (Session * Reply) =
     ({ r with bindings = Repl.upsert(r.bindings, binding) }, reply(n, "binding", "ok", [ shown ]))
@@ -396,7 +396,7 @@ let runCommand(
     let here = modulePathOf(state.packageData.currentLocation)
     let before = { state with exitCode = 0, stdinText = stdin }
     let (after, out) =
-      Workbench.captureOutputAnd(fun () -> Registry.executeCommand(name, before, args))
+      Workspace.captureOutputAnd(fun () -> Registry.executeCommand(name, before, args))
 
     let lines = outputLines(out) |> Stdlib.List.map(fun l -> dropGlyph(l))
     // a program that exits nonzero answered; a batch that tries the error paths goes on

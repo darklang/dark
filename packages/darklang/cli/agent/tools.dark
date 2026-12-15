@@ -765,7 +765,7 @@ let defineModule(ctx: Context, input: Stdlib.AltJson.Json): (Context * Agent.Too
 /// The item's source as `view --raw` shows it, or why not.
 let rawSource(ctx: Context, name: String): Result<String, String> =
   let (after, text) =
-    Workbench.captureOutputAnd(fun () ->
+    Workspace.captureOutputAnd(fun () ->
       Registry.executeCommand("view", { ctx.app with exitCode = 0 }, [ name, "--raw" ]))
 
   let out = Sessions.Batch.stripAnsi(text)
