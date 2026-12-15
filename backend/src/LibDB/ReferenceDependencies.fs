@@ -354,6 +354,7 @@ let private reviewIndexed
              ON d.depends_on_owner = l.owner AND d.depends_on_modules = l.modules
             AND d.depends_on_name = l.name
            WHERE d.depends_on_hash <> l.item_hash AND l.item_hash <> ''
+             AND EXISTS (SELECT 1 FROM locations x WHERE x.item_hash = d.item_hash AND x.live = 1)
            UNION
            SELECT item_hash FROM package_dependencies
            WHERE depends_on_owner <> ''

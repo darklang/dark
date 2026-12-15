@@ -294,6 +294,9 @@ type OpFilter =
   /// A branch's draft: its uncommitted ops, oldest first.
   | Draft(branchId: Uuid)
 
+  /// `Draft` without its declarations (`Add*`, the bulk of it): the ops that name things.
+  | DraftNames(branchId: Uuid)
+
   /// The draft's ids, sorted by id.
   | DraftIds(branchId: Uuid)
 

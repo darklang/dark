@@ -90,17 +90,21 @@ let getDependentHashesByTargets (targets : List<LocationTarget>) : List<string> 
         t.hashes |> List.map (fun (Hash h) -> [ t.itemKind.toString (); h ]))
       |> List.distinct
     // Hashes only, by design: a branch's dependents are resolved to names in the caller's view.
+    // Only callers some name still binds: every superseded revision of a caller keeps its
+    // dependency rows, and no view can bind one that no live row holds.
     Sql.query
-      "SELECT pd.item_hash FROM json_each(@locations) j CROSS JOIN package_dependencies pd
-         ON pd.depends_on_item_type = json_extract(j.value, '$[0]')
-        AND pd.depends_on_owner = json_extract(j.value, '$[1]')
-        AND pd.depends_on_modules = json_extract(j.value, '$[2]')
-        AND pd.depends_on_name = json_extract(j.value, '$[3]')
-       UNION
-       SELECT pd.item_hash FROM json_each(@hashes) j CROSS JOIN package_dependencies pd
-         ON pd.depends_on_hash = json_extract(j.value, '$[1]')
-        AND pd.depends_on_item_type = json_extract(j.value, '$[0]')
-       WHERE pd.depends_on_owner = ''
+      "SELECT item_hash FROM (
+         SELECT pd.item_hash FROM json_each(@locations) j CROSS JOIN package_dependencies pd
+           ON pd.depends_on_item_type = json_extract(j.value, '$[0]')
+          AND pd.depends_on_owner = json_extract(j.value, '$[1]')
+          AND pd.depends_on_modules = json_extract(j.value, '$[2]')
+          AND pd.depends_on_name = json_extract(j.value, '$[3]')
+         UNION
+         SELECT pd.item_hash FROM json_each(@hashes) j CROSS JOIN package_dependencies pd
+           ON pd.depends_on_hash = json_extract(j.value, '$[1]')
+          AND pd.depends_on_item_type = json_extract(j.value, '$[0]')
+         WHERE pd.depends_on_owner = '') d
+       WHERE EXISTS (SELECT 1 FROM locations l WHERE l.item_hash = d.item_hash AND l.live = 1)
        ORDER BY 1"
     |> Sql.parameters
       [ "locations", Sql.string (jsonRows locations)
@@ -163,21 +167,19 @@ let getLiveLocationsForHashes
 /// a draft, whose newest edit is the one that counts, and it destroys history the moment committed
 /// ops go through it: every earlier committed version of every name disappears from the log.
 ///
-/// Also returns the id of every row read, decodable or not, which is what
-/// `Inserts.rewriteDraftIfUnchanged` checks the draft against.
-let getDraftOpsWithIds () : List<System.Guid> * List<PT.PackageOp> =
-  let rows =
-    Sql.query
-      $"SELECT id, op_blob FROM package_ops WHERE {Inserts.mainDraftWhere}
-        ORDER BY rowid"
-    |> Sql.executeRows (fun read ->
-      let id = read.uuid "id"
-      (id, BS.PT.PackageOp.tryDeserialize id (read.bytes "op_blob")))
-  (List.map fst rows, List.choose snd rows)
+/// Each row's id, `op_kind` and blob, undecoded: `WipRefresh` decodes only the ops it needs.
+/// Every row read, decodable or not, is what `Inserts.rewriteDraftIfUnchanged` checks the draft
+/// against.
+let getDraftRows () : List<System.Guid * string * byte[]> =
+  Sql.query
+    $"SELECT id, op_kind, op_blob FROM package_ops WHERE {Inserts.mainDraftWhere}
+      ORDER BY rowid"
+  |> Sql.executeRows (fun read ->
+    (read.uuid "id", read.string "op_kind", read.bytes "op_blob"))
 
 let getDraftOps () : List<PT.PackageOp> =
-  let (_, ops) = getDraftOpsWithIds ()
-  ops
+  getDraftRows ()
+  |> List.choose (fun (id, _, blob) -> BS.PT.PackageOp.tryDeserialize id blob)
 
 
 /// Map of WIP op id -> its current origin_ts, so WipRefresh can PRESERVE authoring stamps

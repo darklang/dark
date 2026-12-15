@@ -13,6 +13,7 @@ open Prelude
 module PT = LibExecution.ProgramTypes
 module HS = LibDB.HashStabilization
 module DR = LibDB.DeferredResolver
+module BS = LibSerialization.Binary.Serialization
 module ItemLocation = LibDB.ItemLocation
 
 
@@ -98,20 +99,53 @@ let private reResolveAllItems
   List.concat rewritten
 
 
+/// A draft op as read. A declaration (`Add*`) says its kind in its row, and is decoded only when
+/// asked for: the ones later edits replaced are most of a long draft and rarely needed.
+type private DraftOp =
+  { declares : Option<PT.ItemKind>; op : Lazy<Option<PT.PackageOp>> }
+
+let private decoded (op : PT.PackageOp) : DraftOp =
+  { declares = PT.declaredReference op |> Option.map _.kind
+    op = Lazy<_>.CreateFromValue(Some op) }
+
+let private ofRow
+  (
+    id : System.Guid,
+    kind : string,
+    blob : byte[]
+  ) : Option<DraftOp> =
+  if kind.StartsWith "add-" then
+    Some
+      { declares = Some(PT.ItemKind.fromString (kind.Substring 4))
+        op = lazy (BS.PT.PackageOp.tryDeserialize id blob) }
+  else
+    BS.PT.PackageOp.tryDeserialize id blob |> Option.map decoded
+
+/// A non-declaration's op; None for a declaration, which stays undecoded.
+let private named (d : DraftOp) : Option<PT.PackageOp> =
+  if Option.isSome d.declares then None else d.op.Value
+
 /// Find each declaration's name after the renames that follow it.
-let private currentDeclarationLocations ops =
+let private currentDeclarationLocations (ops : List<DraftOp>) =
   let indexed = List.indexed ops
   let renames =
     indexed
-    |> List.choose (fun (i, op) ->
-      match op with
-      | PT.PackageOp.Rename(oldLocation, newLocation, target, _, _) ->
+    |> List.choose (fun (i, d) ->
+      match named d with
+      | Some(PT.PackageOp.Rename(oldLocation, newLocation, target, _, _)) ->
         Some(i, oldLocation, newLocation, target)
       | _ -> None)
   indexed
   |> List.pairwise
   |> List.choose (fun ((_, declaration), (i, binding)) ->
-    PT.tryDeclarationBinding (declaration, binding)
+    let pair =
+      match declaration.declares, named binding with
+      | Some kind, Some(PT.PackageOp.SetName(location, target, _)) when
+        target.kind = kind
+        ->
+        Some(location, target)
+      | _ -> None
+    pair
     |> Option.map (fun (location, target) ->
       let current =
         renames
@@ -125,14 +159,12 @@ let private currentDeclarationLocations ops =
       i, current))
   |> Map.ofList
 
-/// Select the declaration each name currently binds, including restored versions.
-/// Return a function that puts the refreshed declarations back into the original
-/// operation list, keeping older versions unchanged.
-let private refreshableOps ops =
-  let indexed = List.indexed ops
+/// The indexes of the declarations later edits replaced, and of their bindings.
+let private frozenIndexes (ops : List<DraftOp>) : Set<int> =
   let locations = currentDeclarationLocations ops
   let live =
     ops
+    |> List.choose named
     |> List.collect PT.packageOpBindingEffects
     |> List.fold
       (fun bindings op ->
@@ -144,21 +176,35 @@ let private refreshableOps ops =
         | _ -> bindings)
       Map.empty
   let latest =
-    indexed
-    |> List.choose (fun (i, op) ->
-      match op, Map.tryFind i locations with
-      | PT.PackageOp.SetName(_, target, _), Some location when
+    List.indexed ops
+    |> List.choose (fun (i, d) ->
+      match named d, Map.tryFind i locations with
+      | Some(PT.PackageOp.SetName(_, target, _)), Some location when
         Map.tryFind location live = Some target
         ->
         Some(location, i)
       | _ -> None)
     |> Map.ofList
-  let frozen =
-    locations
-    |> Map.toList
-    |> List.collect (fun (i, location) ->
-      if Map.tryFind location latest = Some i then [] else [ i - 1; i ])
-    |> Set.ofList
+  locations
+  |> Map.toList
+  |> List.collect (fun (i, location) ->
+    if Map.tryFind location latest = Some i then [] else [ i - 1; i ])
+  |> Set.ofList
+
+/// The ops a refresh works on: all but the replaced declarations, which are left undecoded.
+let private activeOps (ops : List<DraftOp>) : List<PT.PackageOp> =
+  let frozen = frozenIndexes ops
+  ops
+  |> List.indexed
+  |> List.filter (fun (i, _) -> not (Set.contains i frozen))
+  |> List.choose (fun (_, d) -> d.op.Value)
+
+/// Select the declaration each name currently binds, including restored versions.
+/// Return a function that puts the refreshed declarations back into the original
+/// operation list, keeping older versions unchanged.
+let private refreshableOps (ops : List<PT.PackageOp>) =
+  let indexed = List.indexed ops
+  let frozen = frozenIndexes (List.map decoded ops)
   indexed
   |> List.filter (fun (i, _) -> not (Set.contains i frozen))
   |> List.map snd,
@@ -176,7 +222,7 @@ let private refreshableOps ops =
 /// Then put the original SetName locations back so the saved renames replay in order.
 let private stabilizeAtCurrentNames ops =
   let indexed = List.indexed ops
-  let locations = currentDeclarationLocations ops
+  let locations = currentDeclarationLocations (List.map decoded ops)
   let forHashing =
     indexed
     |> List.map (fun (i, op) ->
@@ -324,12 +370,22 @@ let private refreshOnce
   (pm : PT.PackageManager)
   : Option<int64> =
   // Only the draft: committed ops never go through stabilization.
-  let (draftIds, wipOps) = Queries.getDraftOpsWithIds ()
+  let rows = Queries.getDraftRows ()
   afterRead ()
+  let draftIds = rows |> List.map (fun (id, _, _) -> id)
+  let draft = List.choose ofRow rows
 
-  if List.isEmpty wipOps then
+  if List.isEmpty draft then
+    Some 0L
+  // Resolved references stay pinned, so usually nothing changes: tell that from the live
+  // declarations alone, before decoding the ones later edits replaced.
+  else if
+    (let active = activeOps draft
+     reResolveAllItems pm active = active)
+  then
     Some 0L
   else
+    let wipOps = draft |> List.choose (fun d -> d.op.Value)
     // Refresh live declarations, retaining inactive revisions for undo.
     let activeOps, restore = refreshableOps wipOps
     let reResolvedOps = reResolveAllItems pm activeOps

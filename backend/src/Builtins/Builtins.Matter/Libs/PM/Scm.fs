@@ -271,6 +271,7 @@ let private opFilterFromDT (f : Dval) : Ops.Filter =
   | DEnum(_, _, _, "Ids", [ DList(_, Items(ids)) ]) ->
     Ops.Ids(ScmActions.strings ids)
   | DEnum(_, _, _, "Draft", [ DUuid g ]) -> Ops.Draft(b g)
+  | DEnum(_, _, _, "DraftNames", [ DUuid g ]) -> Ops.DraftNames(b g)
   | DEnum(_, _, _, "DraftIds", [ DUuid g ]) -> Ops.DraftIds(b g)
   | DEnum(_, _, _, "Own", [ DUuid g ]) -> Ops.Own(b g)
   | DEnum(_, _, _, "MergedFrom", [ DUuid g ]) -> Ops.MergedFrom(b g)
