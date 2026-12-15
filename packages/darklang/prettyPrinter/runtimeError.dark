@@ -639,12 +639,20 @@ module RuntimeError =
         [ ES.String("Lambda expects ")
           ES.Count(expected, ES.String("argument"), ES.String("arguments"))
           ES.String(", but got ")
-          ES.Count(actual, ES.String("argument"), ES.String("arguments")) ]
+          ES.Count(actual, ES.String("argument"), ES.String("arguments"))
+          ES.String("; give it a parameter for each: `fun(a, b) -> ...`") ]
       | TooFewArgsForLambda(_lambdaExprId, expected, actual) ->
+        let fix =
+          if actual == 1 then
+            "; a tuple is one argument, taken apart with `fun((a, b)) -> ...`"
+          else
+            ""
+
         [ ES.String("Lambda expects ")
           ES.Count(expected, ES.String("argument"), ES.String("arguments"))
           ES.String(", but got ")
-          ES.Count(actual, ES.String("argument"), ES.String("arguments")) ]
+          ES.Count(actual, ES.String("argument"), ES.String("arguments"))
+          ES.String(fix) ]
       | LambdaNotAvailable(_lambdaExprId) ->
         [ ES.String("This lambda was made by an earlier run and its instructions ")
           ES.String("belong to that run, so it can't be called here. ")

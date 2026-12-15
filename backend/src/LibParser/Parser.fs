@@ -1013,11 +1013,16 @@ let isNegLitArg (state : ParserState) (k : int) : bool =
 let private errCollectionSemicolon
   (state : ParserState)
   (i : int)
-  (message : string)
+  (items : string)
+  (example : string)
   =
-  errFull state DiagnosticCode.expected i message [] None
-
-let private listCommas = "Dark separates list items with commas: `[a, b]`"
+  errFull
+    state
+    DiagnosticCode.expected
+    i
+    $"expected ',' between {items}, found ';'"
+    []
+    (Some $"Dark separates {items} with commas: `{example}`")
 
 // Report a `;` between statements, then skip it as if it were a newline. Only a
 // newline separates statements.
@@ -1040,7 +1045,18 @@ let private requireElementSeparator
     tok state nextIndex <> TEOF
     && (rng state nextIndex).start.row <= previousRange.end_.row
   then
-    errExpected state nextIndex expected
+    let found = foundDesc state nextIndex
+    errFull
+      state
+      DiagnosticCode.expected
+      nextIndex
+      $"expected {expected}, found {found}"
+      []
+      (match tok state nextIndex with
+       | TRParen
+       | TRBracket
+       | TRBrace -> None
+       | _ -> Some $"put a comma before {found}")
 
 /// Placeholder names for a hint, one per item: `a, b` for two.
 let private placeholders (count : int) : List<string> =
@@ -1883,7 +1899,7 @@ and private parseListPatternElems
         restAt
         (k2 + 1)
     elif tok state k2 = TSemicolon then
-      errCollectionSemicolon state k2 listCommas
+      errCollectionSemicolon state k2 "list items" "[a, b]"
       parseListPatternElems
         state
         ((p, Some(rng state k2)) :: elemsRev)
@@ -1945,10 +1961,7 @@ and private parseRecordPatternFields
       if tok state k2 = TComma then
         parseRecordPatternFields state fieldsRev (k2 + 1)
       elif tok state k2 = TSemicolon then
-        errCollectionSemicolon
-          state
-          k2
-          "Dark separates record fields with commas: `{ x = a, y = b }`"
+        errCollectionSemicolon state k2 "record fields" "{ x = a, y = b }"
         parseRecordPatternFields state fieldsRev (k2 + 1)
       elif k2 > k then
         if tok state k2 <> TRBrace then
@@ -3382,7 +3395,7 @@ and private parseListElems
         firstDots
         (k2 + 1)
     elif tok state k2 = TSemicolon then
-      errCollectionSemicolon state k2 listCommas
+      errCollectionSemicolon state k2 "list items" "[a, b]"
       parseListElems
         state
         ((e, Some(rng state k2)) :: elemsRev)
@@ -3488,10 +3501,7 @@ and private parseRecordFields
       if tok state k2 = TComma then
         parseRecordFields state fieldsRev (k2 + 1)
       elif tok state k2 = TSemicolon then
-        errCollectionSemicolon
-          state
-          k2
-          "Dark separates record fields with commas: `Point { x = 1, y = 2 }`"
+        errCollectionSemicolon state k2 "record fields" "Point { x = 1, y = 2 }"
         parseRecordFields state fieldsRev (k2 + 1)
       elif k2 > k then
         if tok state k2 <> TRBrace then
@@ -3564,10 +3574,7 @@ and private parseDictEntries
       if tok state k2 = TComma then
         parseDictEntries state entriesRev (k2 + 1)
       elif tok state k2 = TSemicolon then
-        errCollectionSemicolon
-          state
-          k2
-          "Dark separates dict entries with commas: `Dict { \"a\": 1, \"b\": 2 }`"
+        errCollectionSemicolon state k2 "dict entries" "Dict { \"a\": 1, \"b\": 2 }"
         parseDictEntries state entriesRev (k2 + 1)
       elif k2 > kAfterKey then
         if tok state k2 <> TRBrace then
@@ -3634,10 +3641,7 @@ and private parseRecordUpdateFields
       if tok state k2 = TComma then
         parseRecordUpdateFields state updatesRev (k2 + 1)
       elif tok state k2 = TSemicolon then
-        errCollectionSemicolon
-          state
-          k2
-          "Dark separates record fields with commas: `{ p with x = 1, y = 2 }`"
+        errCollectionSemicolon state k2 "record fields" "{ p with x = 1, y = 2 }"
         parseRecordUpdateFields state updatesRev (k2 + 1)
       elif k2 > k then
         if tok state k2 <> TRBrace then
@@ -4480,10 +4484,7 @@ and private parseRecordDefFields
           ((field, Some(rng state k2)) :: fieldsRev)
           (k2 + 1)
       elif tok state k2 = TSemicolon then
-        errCollectionSemicolon
-          state
-          k2
-          "Dark separates record fields with commas: `{ x: Int64, y: Int64 }`"
+        errCollectionSemicolon state k2 "record fields" "{ x: Int64, y: Int64 }"
         parseRecordDefFields
           state
           ((field, Some(rng state k2)) :: fieldsRev)

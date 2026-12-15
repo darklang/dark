@@ -8,7 +8,7 @@ test bytesValueIsNotCallable =
 // `map` gives its callback one argument, and a two-parameter lambda takes two, so it raises.
 test callbackGivenTooFewArguments =
   [ 1, 2 ] |> Stdlib.List.map(fun(x, y) -> x)
-  => raises "Lambda expects 2 arguments, but got 1 argument"
+  => raises "Lambda expects 2 arguments, but got 1 argument; a tuple is one argument, taken apart with `fun((a, b)) -> ...`"
 
 
 // ---------------------------

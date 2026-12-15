@@ -39,7 +39,7 @@ test pipeIntoCapturedLambda =
 test pipeIntoTwoParameterLambdaRaises =
   let x = fun(a, b) -> a + 1
   7 |> x
-  => raises "Lambda expects 2 arguments, but got 1 argument"
+  => raises "Lambda expects 2 arguments, but got 1 argument; a tuple is one argument, taken apart with `fun((a, b)) -> ...`"
 
 
 // only lambda might be placed into the variable used in the middle of the pipe

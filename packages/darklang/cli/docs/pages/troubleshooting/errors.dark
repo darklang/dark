@@ -37,7 +37,8 @@ Write `Some(5)` rather than `Some 5`. Patterns use the same syntax:
 ### Incorrect separators
 
 ```
-error[PARSE-EXPECTED] at 1:3: Dark separates list items with commas: `[a, b]`
+error[PARSE-EXPECTED] at 1:3: expected ',' between list items, found ';'
+  hint: Dark separates list items with commas: `[a, b]`
 ```
 
 Separate list items and record fields with commas or newlines, not semicolons.

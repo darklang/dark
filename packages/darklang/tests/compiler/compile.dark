@@ -393,7 +393,9 @@ test runRefusesWhatEvalRefuses =
           "error[LEX] at 1:9: invalid number literal: 7L; an Int64 is written `7`\n  1 | let x = 7L\n    |         ^^\n  the same at 2:9"))
 
       Cli.Compile.runExpression("Stdlib.String.pluralize(\"cat\")", 0)
-      |> Stdlib.Test.equal(Error("Stdlib.String.pluralize not found"))
+      |> Stdlib.Test.equal(
+        Error(
+          "Stdlib.String.pluralize not found. `dark search pluralize` lists names like it"))
 
       Cli.Compile.runExpression("Stdlib.String.lenght(\"cat\")", 0)
       |> Stdlib.Test.equal(

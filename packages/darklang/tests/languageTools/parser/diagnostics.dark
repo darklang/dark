@@ -106,7 +106,7 @@ test goldenMessages =
         [ "expected ']' to close the '[' at line 1:9, found end of file"
           "expected an expression, found end of file" ])
 
-      golden("[1; 2]", [ "Dark separates list items with commas: `[a, b]`" ])
+      golden("[1; 2]", [ "expected ',' between list items, found ';'" ])
 
       // record patterns ignore the fields they leave out, so `...` is not needed
       golden(
@@ -170,32 +170,32 @@ test goldenMessages =
 
       golden(
         "[1; 2; 3]",
-        [ "Dark separates list items with commas: `[a, b]`"
-          "Dark separates list items with commas: `[a, b]`" ])
+        [ "expected ',' between list items, found ';'"
+          "expected ',' between list items, found ';'" ])
 
       golden(
         "match x with | [a; b] -> a",
-        [ "Dark separates list items with commas: `[a, b]`" ])
+        [ "expected ',' between list items, found ';'" ])
 
       golden(
         "match x with | { a = 1; b = 2 } -> 1",
-        [ "Dark separates record fields with commas: `{ x = a, y = b }`" ])
+        [ "expected ',' between record fields, found ';'" ])
 
       golden(
         "Point { x = 1; y = 2 }",
-        [ "Dark separates record fields with commas: `Point { x = 1, y = 2 }`" ])
+        [ "expected ',' between record fields, found ';'" ])
 
       golden(
         "Dict { 1: 2; 3: 4 }",
-        [ "Dark separates dict entries with commas: `Dict { \"a\": 1, \"b\": 2 }`" ])
+        [ "expected ',' between dict entries, found ';'" ])
 
       golden(
         "{ p with x = 1; y = 2 }",
-        [ "Dark separates record fields with commas: `{ p with x = 1, y = 2 }`" ])
+        [ "expected ',' between record fields, found ';'" ])
 
       golden(
         "type P = { x: Int64; y: Int64 }",
-        [ "Dark separates record fields with commas: `{ x: Int64, y: Int64 }`" ])
+        [ "expected ',' between record fields, found ';'" ])
 
       // only a newline separates statements: in a body, in parens, at top level
       golden(
