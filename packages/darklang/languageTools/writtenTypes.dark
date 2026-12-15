@@ -426,6 +426,7 @@ type Expr =
 
 type PipeExpr =
   | EPipeLambda(Range, pats: List<LetPattern>, body: Expr, keywordFun: Range, symbolArrow: Range)
+
   | EPipeEnum(
     Range,
     typeName: QualifiedTypeIdentifier,
@@ -433,12 +434,17 @@ type PipeExpr =
     fields: List<Expr>,
     /// between the typeName and the caseName
     symbolDot: Range)
+
   | EPipeFnCall(
     Range,
     fnName: QualifiedFnIdentifier,
     typeArgs: List<TypeReference.TypeReference>,
     args: List<Expr>)
+
   | EPipeVariableOrFnCall(Range, String)
+
+  /// `x |> (+) 1`: the piped value is the left operand
+  | EPipeInfix(Range, op: Range * Infix, right: Expr)
 
 
 module Expr =

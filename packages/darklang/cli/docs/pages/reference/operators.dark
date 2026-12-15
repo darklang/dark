@@ -133,13 +133,15 @@ start a new arm. For example, `| A -> (a | b)`.
 
 ## Pipe
 
-Use `|>` to pass a value as the first argument to a function or constructor.
+Use `|>` to pass a value as the first argument to a function or constructor,
+or as the left operand of an operator in parentheses.
 You can chain pipes to pass the result of each call to the next.
 
 ```dark
 "hello" |> Stdlib.String.length                // => 5
 [1, 2] |> Stdlib.List.map(fun x -> x * 2)      // => [2, 4]
 3 |> (fun x -> x + 1) |> (fun x -> x * 2)      // => 8
+10 |> (-) 3 |> (*) 2                           // => 14
 ```
 
 To pipe the result of an entire `if` or `match`, put it in parentheses.

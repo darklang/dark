@@ -321,6 +321,7 @@ let rec private exprIssues (insideFunction : bool) (expr : WT.Expr) : List<Issue
       | WT.EPipeFnCall(_, _, _, args) -> args |> List.collect recurse
       | WT.EPipeEnum(_, _, _, fields, _) -> fields |> List.collect recurse
       | WT.EPipeVariableOrFnCall _ -> []
+      | WT.EPipeInfix(_, _, right) -> recurse right
     recurse first @ (parts |> List.collect (snd >> pipeIssues))
   | WT.EUnit _
   | WT.EBool _

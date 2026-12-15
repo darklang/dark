@@ -455,6 +455,8 @@ and PipeExpr =
     typeArgs : List<TypeReference> *
     args : List<Expr>
   | EPipeVariableOrFnCall of Range * string
+  /// `x |> (+) 1`: the piped value is the left operand
+  | EPipeInfix of Range * op : (Range * Infix) * right : Expr
 
 /// A function parameter: `(name: Type)` or a `()` unit parameter.
 ///

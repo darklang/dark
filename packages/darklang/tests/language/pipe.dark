@@ -27,6 +27,36 @@ test general =
       |> Stdlib.Test.equal(10) ])
 
 
+// `x |> (op) y` is `x op y`
+test intoOperator =
+  Stdlib.Test.all(
+    [ (5 |> (+) 3) |> Stdlib.Test.equal(8)
+
+      (5 |> (-) 3) |> Stdlib.Test.equal(2)
+
+      (5
+       |> (/) 2
+       |> (*) 3)
+      |> Stdlib.Test.equal(6)
+
+      (2 |> (**) 3) |> Stdlib.Test.equal(8)
+
+      ("ab" |> (+) "cd") |> Stdlib.Test.equal("abcd")
+
+      (5 |> (<) 7) |> Stdlib.Test.equal(true)
+
+      (5 |> (>=) 7) |> Stdlib.Test.equal(false)
+
+      ("a" |> (==) "a") |> Stdlib.Test.equal(true)
+
+      (true |> (&&) false) |> Stdlib.Test.equal(false)
+
+      ([ 1, 2 ]
+       |> Stdlib.List.length
+       |> (+) 1)
+      |> Stdlib.Test.equal(3) ])
+
+
 // A lambda that pipes into an outer lambda captures it.
 test pipeIntoCapturedLambda =
   (let f = fun a -> a + 1

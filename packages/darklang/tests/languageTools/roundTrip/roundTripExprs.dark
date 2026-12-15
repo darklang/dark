@@ -993,6 +993,30 @@ test exprsPipeExpression =
     [ // pipe expression
       roundTrip("pipe, infix", "1 |> (fun v -> v + 2)", "1 |> (fun v -> v + 2)")
 
+      roundTrip("pipe, operator", "1 |> (+) 2", "1 |> (+) 2")
+
+      roundTrip("pipe, operator, parens dropped", "1 |> (-)(2)", "1 |> (-) 2")
+
+      roundTrip(
+        "pipe, operator, compound operand",
+        "1 |> (*) (2 + 3)",
+        "1 |> (*) (2 + 3)")
+
+      roundTrip(
+        "pipe, operator, negative operand",
+        "1 |> (+) -2",
+        "1 |> (+) -2")
+
+      roundTrip(
+        "pipe, operator, comparison",
+        "\"a\" |> (+) \"b\" |> (==) \"ab\"",
+        "\"a\"\n|> (+) \"b\"\n|> (==) \"ab\"")
+
+      roundTrip(
+        "pipe, operator, call operand",
+        "x |> (>=) f(y)",
+        "x |> (>=) f(y)")
+
       // Bitwise operators. `**` is exponentiation and nests right; the bitwise
       // levels bind tighter than the comparisons, so a `==` operand keeps no parens.
       roundTrip("bitwise and", "1 & 2", "1 & 2")

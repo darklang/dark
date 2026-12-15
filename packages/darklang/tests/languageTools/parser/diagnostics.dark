@@ -455,7 +455,11 @@ test callSyntax =
       clean("f(x).field")
       clean("a.add(b)")
       clean("Stdlib.Json.parse<Int64>(s)")
-      rejects("x |> (+) 1")
+      clean("x |> (+) 1")
+      clean("x |> (+)(1)")
+      clean("x |> (==) y |> (&&) true")
+      rejects("x |> (+)")
+      rejects("x |> (+) 1 * 2")
       // a constructor's fields go in parentheses
       clean("Ok(5)")
 

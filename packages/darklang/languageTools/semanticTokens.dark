@@ -718,6 +718,8 @@ module Expr =
           |> Stdlib.List.flatten ]
         |> Stdlib.List.flatten
       | EPipeVariableOrFnCall(range, _varName) -> [ makeToken(range, TokenType.VariableName) ]
+      | EPipeInfix(_, (opRange, _op), right) ->
+        Stdlib.List.prepend(Expr.tokenize(right), makeToken(opRange, TokenType.Operator))
 
 
   let tokenize(e: WrittenTypes.Expr): List<SemanticToken> =
