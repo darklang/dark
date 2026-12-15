@@ -36,3 +36,45 @@ let reservedOwnerViolation ops =
   |> List.tryFind (fun owner -> Set.contains owner reservedOwners)
   |> Option.map (fun owner ->
     $"cannot change a package name under the reserved owner \"{owner}\"; it is reserved for the bundled standard library")
+
+
+/// Reject a fn, val or test outside `Darklang.Stdlib.Cli.Posix` that calls a kernel builtin
+/// (`PT.FQFnName.isKernelCall`). Other code calls the Posix fns that wrap it.
+let kernelCallViolation (ops : List<PT.PackageOp>) : Option<string> =
+  let bodies =
+    ops
+    |> List.choose (function
+      | PT.PackageOp.AddFn fn -> Some(PT.PackageFn fn.hash, fn.body)
+      | PT.PackageOp.AddValue value -> Some(PT.PackageValue value.hash, value.body)
+      | PT.PackageOp.AddTest test -> Some(PT.PackageTest test.hash, test.body)
+      | _ -> None)
+    |> Map.ofList
+  let rec kernelCalls (expr : PT.Expr) : List<string> =
+    let named =
+      match expr with
+      | PT.EFnName(_, { resolved = Ok { name = PT.FQFnName.Builtin b } }, _, _) ->
+        [ b ]
+      | PT.EPipe(_, _, parts) ->
+        parts
+        |> List.choose (function
+          | PT.EPipeFnCall(_,
+                           { resolved = Ok { name = PT.FQFnName.Builtin b } },
+                           _,
+                           _,
+                           _) -> Some b
+          | _ -> None)
+      | _ -> []
+    (named |> List.map _.name |> List.filter PT.FQFnName.isKernelCall)
+    @ (LibExecution.ProgramTypesAst.subExprs expr |> List.collect kernelCalls)
+  ops
+  |> List.tryPick (function
+    | PT.PackageOp.SetName(caller, target, _) when
+      not (PT.FQFnName.mayCallKernel (caller.owner :: caller.modules))
+      ->
+      Map.tryFind target bodies
+      |> Option.bind (kernelCalls >> List.tryHead)
+      |> Option.map (fun callee ->
+        let name =
+          String.concat "." (caller.owner :: caller.modules @ [ caller.name ])
+        $"{name} calls Builtin.{callee}, a kernel call; call the fns in Darklang.Stdlib.Cli.Posix that wrap it")
+    | _ -> None)
