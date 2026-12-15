@@ -1088,8 +1088,26 @@ module Expr =
               (resolveAppliedName(range, fnName.fn.name), [])
             | _ -> toPT(ctx, context, fn)
 
+          // A fn calling itself by its full name, saved for the first time, is not in the
+          // store yet: that is recursion, not a missing name.
+          let callsItselfByFullName =
+            match context.currentFnName, fn with
+            | Some(current), EFnName(_, fnName) ->
+              let written =
+                Stdlib.List.append(
+                  fnName.modules |> Stdlib.List.map(fun((m, _)) -> m.name),
+                  fnName.fn.name)
+
+              written == current || written == Stdlib.List.prepend(current, ctx.owner)
+            | _ -> false
+
           let unresolvedNames = Stdlib.List.concat(baseUnresolved, fnUnresolvedNames)
           match fnExpr with
+          | _
+            when callsItselfByFullName && Stdlib.Bool.not(Stdlib.List.isEmpty(fnUnresolvedNames)) ->
+            (
+              ProgramTypes.Expr.EApply(gid(), ProgramTypes.Expr.ESelf(gid()), typeArgs, args),
+              baseUnresolved)
           | EFnName(id, name, boundImpls, []) when uncalled ->
             (ProgramTypes.Expr.EFnName(id, name, boundImpls, typeArgs), unresolvedNames)
           | _ -> (ProgramTypes.Expr.EApply(gid(), fnExpr, typeArgs, args), unresolvedNames)

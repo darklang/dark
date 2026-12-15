@@ -37,3 +37,19 @@ test aFullDeclarationCountsItsLines = Instance.withInstance(fun i ->
 
   let (_, out) = Instance.ran(i, [ "fn", "Me.Lines.two", path ])
   Instance.says(out, "(line 3, column 24)", "the argument on the third line"))
+
+
+test aFirstSaveCallingItselfByFullNameIsRecursion =
+  Instance.withInstance(fun i ->
+    let (_, saved) =
+      Instance.ran(
+        i,
+        [ "fn"
+          "Me.Rec.count"
+          "(n: Int64): Int64 = if n <= 0 then 0 else 1 + Me.Rec.count(n - 1)" ])
+
+    let (_, evaled) = Instance.ran(i, [ "eval", "Me.Rec.count(3)" ])
+    Stdlib.Test.all(
+      [ Instance.doesNotSay(saved, "Not found", "its own name is not missing")
+        Instance.doesNotSay(saved, "could not choose", "its operators resolve")
+        Instance.says(evaled, "3", "it recurses") ]))
