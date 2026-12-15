@@ -101,13 +101,14 @@ let findOn
   (kind : PT.ItemKind)
   (location : PT.ItemLocation)
   : Option<PT.Hash> =
+  let pm = LibDB.PackageManager.ptForBranch branch
   match kind with
-  | PT.ItemKind.Type -> PMPT.Type.find branch location
-  | PT.ItemKind.Value -> PMPT.Value.find branch location
-  | PT.ItemKind.Fn -> PMPT.Fn.find branch location
-  | PT.ItemKind.Trait -> PMPT.Trait.find branch location
-  | PT.ItemKind.TraitImpl -> PMPT.TraitImpl.find branch location
-  | PT.ItemKind.Test -> PMPT.Test.find branch location
+  | PT.ItemKind.Type -> pm.findType location
+  | PT.ItemKind.Value -> pm.findValue location
+  | PT.ItemKind.Fn -> pm.findFn location
+  | PT.ItemKind.Trait -> pm.findTrait location
+  | PT.ItemKind.TraitImpl -> pm.findTraitImpl location
+  | PT.ItemKind.Test -> pm.findTest location
 
 
 /// Bind <param location> to content already in the store, as a `Decision`/`Override` authored onto
@@ -280,8 +281,8 @@ let private locationsFn (pm : PT.PackageManager) : BuiltInFn =
 
 /// `pmFind`: location -> hash for an item of <param kind>, resolved against <param branchId>.
 ///
-/// Read in the branch's view through the direct finders (`PMPT.{Type,Value,Fn,...}.find`), which have
-/// no cache to go stale across a long-lived process (the test harness shares one).
+/// Read in the branch's view through its package manager's finders, which remember hits and misses
+/// until the store changes (`Caching.invalidateAll`).
 let private findFn () : BuiltInFn =
   { name = fn "pmFind" 0
     typeParams = []
