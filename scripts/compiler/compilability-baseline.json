@@ -438,6 +438,7 @@
   "Darklang.LanguageTools.Permissions.parseRule",
   "Darklang.LanguageTools.Permissions.parseRuleText",
   "Darklang.LanguageTools.Permissions.pathWideHttpRule",
+  "Darklang.LanguageTools.Permissions.raiseSites",
   "Darklang.LanguageTools.RuntimeTypes.reflect",
   "Darklang.LanguageTools.RuntimeTypesToProgramTypes.dvalToExpr",
   "Darklang.LanguageTools.RuntimeTypesToProgramTypes.dvalToExprWith",
