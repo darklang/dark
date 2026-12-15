@@ -37,7 +37,10 @@ type Picture =
 
 /// Read the whole picture. One call, five reads, and the only place they happen.
 let read(unit: Unit): Picture =
-  let bindings = PackageOps.draftChanges()
+  let branchId = PackageOps.currentBranch()
+  // one read of the draft for both what it binds and what it removes
+  let rows = PackageOps.draftOpRowsFor(branchId)
+  let bindings = PackageOps.draftChangesIn(branchId, rows)
   let review = PackageOps.dependencyReview(bindings)
   // A review that fails repoints nothing; `pendingConstraints.blocked` says why.
   let (_, repoints) = review |> Stdlib.Result.withDefault(([], []))
@@ -47,7 +50,7 @@ let read(unit: Unit): Picture =
 
   Picture
     { bindings = bindings
-      removed = PackageOps.draftRemovals()
+      removed = PackageOps.draftRemovalsIn(rows)
       propagated = PackageOps.propagatedNames()
       repoints = PackageOps.repointsFromReview(repoints)
       conflicts = Conflicts.pending()
