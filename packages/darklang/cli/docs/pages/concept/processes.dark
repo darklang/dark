@@ -64,7 +64,7 @@ Dark processes on this machine
   (none)
 ```
 
-In the workbench or a REPL, `ps` first lists that instance's own processes as a
+In the workspace or a REPL, `ps` first lists that instance's own processes as a
 tree, by short id, with the machine's under them.
 
 ```

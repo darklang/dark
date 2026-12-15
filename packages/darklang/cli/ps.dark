@@ -1,4 +1,4 @@
-/// `dark ps`: what is running. In the workbench or a REPL, first its own processes as a tree;
+/// `dark ps`: what is running. In the workspace or a REPL, first its own processes as a tree;
 /// then, from a shell too, every other Dark process on this machine (a serve, a daemon, another terminal), from the registry each
 /// one writes at startup.
 ///
@@ -233,7 +233,7 @@ let printMachine(heading: String): Unit =
 
 
 /// From a shell, this instance is the `ps` itself and nothing else, so only the machine prints.
-/// In the workbench or a REPL this instance comes first: it is the one the reader is standing
+/// In the workspace or a REPL this instance comes first: it is the one the reader is standing
 /// in, and the one whose rows the other verbs take. The machine follows, as context.
 let printList(branchId: Uuid, fromShell: Bool): Unit =
   if fromShell then
@@ -492,7 +492,7 @@ let complete(_state: AppState, args: List<String>): List<Completion.CompletionIt
 
 let help(_state: AppState): String =
   [ "Usage: ps                what is running: the Dark processes on this machine; in the"
-    "                         workbench or a REPL, first its own processes as a tree"
+    "                         workspace or a REPL, first its own processes as a tree"
     "       ps --watch         the same, repainting; up/down move, c cancel, k kill, esc quit"
     "       ps --json          the same two groups as JSON, for something that is not a person"
     "       ps show <id>       one process: status, steps, memory, call stack"
