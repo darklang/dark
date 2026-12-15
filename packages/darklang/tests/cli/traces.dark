@@ -1429,6 +1429,47 @@ test testFromTraceWritesAPassingTest = withTraces(fun i ->
       Instance.says(tests, "1 passed", $"and the test passes: {tests}") ]))
 
 
+// A router called with `dark request` becomes a test that sends it the same request and expects
+// the same status and body. A router with effects is refused.
+test testFromTraceOfARequest = withTraces(fun i ->
+  let source =
+    "let router(req: Stdlib.Http.Request): Stdlib.Http.Response =\n"
+    + "  match Stdlib.Http.Request.header(req, \"x-who\") with\n"
+    + "  | Some(who) -> Stdlib.Http.responseWithText(200, \"hi \" + who)\n"
+    + "  | None -> Stdlib.Http.responseWithText(401, \"who?\")\n"
+    + "let fileRouter(req: Stdlib.Http.Request): Stdlib.Http.Response =\n"
+    + "  if Stdlib.Cli.File.exists(req.url) then Stdlib.Http.responseWithText(200, \"yes\")\n"
+    + "  else Stdlib.Http.responseWithText(404, \"no\")\n"
+
+  let _ = Instance.runWithStdin(i, [ "import", "-", "/Me.Site" ], source)
+  let (ran, id) =
+    ranTrace(
+      i,
+      [ "request"
+        "Me.Site.router"
+        "GET"
+        "/hi?x=1"
+        "--header"
+        "x-who:ada" ])
+
+  let created =
+    Instance.said(i, [ "test", "from-trace", id, "Me.Site.Tests.hiAda" ])
+
+  let tests = Instance.said(i, [ "test", "run", "Me.Site.Tests" ])
+  let (_, fileId) =
+    ranTrace(i, [ "request", "Me.Site.fileRouter", "GET", "/x" ])
+
+  let (refusedCode, refused) =
+    Instance.ran(i, [ "test", "from-trace", fileId, "Me.Site.Tests.file" ])
+
+  Stdlib.Test.all(
+    [ ran
+      Instance.says(created, "Me.Site.Tests.hiAda", created)
+      Instance.says(tests, "1 passed", $"and the test passes: {tests}")
+      Instance.exitedWith(refusedCode, 1, "a router with effects is refused")
+      Instance.says(refused, "Me.Site.fileRouter has effects", refused) ]))
+
+
 test testFromTraceNeedsAName = withTraces(fun i ->
   let (ran, id) = ranTrace(i, [ "eval", "1 + 1" ])
   let (code, out) = Instance.ran(i, [ "test", "from-trace", id ])

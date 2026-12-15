@@ -65,6 +65,40 @@ let literal(s: String): String =
 val authority = "127.0.0.1:" + Stdlib.display(Stdlib.Net.Port.httpAlt)
 
 
+/// `Stdlib.Http.Request.make(...)` of these, as code: the request a test or a call hands a router.
+/// A body that is not empty is UTF-8 text.
+let requestExpression(
+  method: String,
+  url: String,
+  headers: List<(String * String)>,
+  body: String)
+  : String =
+  let headerList =
+    headers
+    |> Stdlib.List.map(fun((name, value)) -> "(" + literal(name) + ", " + literal(value) + ")")
+    |> Stdlib.String.join(", ")
+
+  let bodyBytes =
+    if body == "" then
+      "Stdlib.Bytes.empty"
+    else
+      "Stdlib.Utf8.encode(" + literal(body) + ")"
+
+  "Stdlib.Http.Request.make("
+  + literal(method)
+  + ", "
+  + literal(url)
+  + ", ["
+  + headerList
+  + "], "
+  + bodyBytes
+  + ")"
+
+
+val handleCall =
+  " |> fun handler -> Stdlib.HttpServer.Middleware.__handle(Stdlib.HttpServer.Middleware.defaults(), handler, "
+
+
 /// The expression that makes the call: what `serve` runs per request, the router through
 /// `Middleware.__handle` with the default middleware. It starts with the router's name, so the
 /// trace says what was called.
@@ -79,32 +113,15 @@ let callExpression(
     Stdlib.List.any(headers, fun((name, _)) -> Stdlib.String.toLowercase(name) == "host")
 
   let headers = if hasHost then headers else [ ("Host", authority), ...headers ]
-  let headerList =
-    headers
-    |> Stdlib.List.map(fun((name, value)) -> "(" + literal(name) + ", " + literal(value) + ")")
-    |> Stdlib.String.join(", ")
+  router + handleCall + requestExpression(method, "http://" + authority + path, headers, body) + ")"
 
-  let bodyBytes =
-    if body == "" then
-      "Stdlib.Bytes.empty"
-    else
-      "Stdlib.Utf8.encode(" + literal(body) + ")"
 
-  let request =
-    "Stdlib.Http.Request.make("
-    + literal(method)
-    + ", "
-    + literal("http://" + authority + path)
-    + ", ["
-    + headerList
-    + "], "
-    + bodyBytes
-    + ")"
-
-  router
-  + " |> fun handler -> Stdlib.HttpServer.Middleware.__handle(Stdlib.HttpServer.Middleware.defaults(), handler, "
-  + request
-  + ")"
+/// The router and the request in a <fn callExpression>: what a recorded `request` called.
+let calledWith(source: String): Option<(String * String)> =
+  match Stdlib.String.splitFirst(source, handleCall) with
+  | Some((router, rest)) when Stdlib.String.endsWith(rest, ")") ->
+    Some((router, Stdlib.String.dropLast(rest, 1)))
+  | _ -> None
 
 
 let responseLines(response: Stdlib.Http.Response): List<String> =

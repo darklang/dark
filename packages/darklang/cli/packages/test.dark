@@ -424,6 +424,74 @@ let addTest(
         | _ -> addFailed(state, "Expected exactly one test declaration")
 
 
+/// The router <param trace> went to and the request it was handed, as code: a served request,
+/// or a `dark request`, whose source is that call. `None` for any other run.
+let routerRequest(branchId: Uuid, trace: Tracing.Trace): Option<Result<(String * String), String>> =
+  let short = Text.shortIdText(trace.id)
+  match trace.scriptOrEvalInput with
+  | Some(Eval(source, _)) -> Http.Request.calledWith(source) |> Stdlib.Option.map(fun r -> Ok(r))
+  | Some(Script(_, _, _, _)) -> None
+  | None ->
+    match Tracing.rootFn(branchId, trace), trace.input with
+    | Some(router), DRecord(_, _, _, fields) ->
+      let headers =
+        match Stdlib.Dict.get(fields, "headers") with
+        | Some(DList(_, pairs)) ->
+          pairs
+          |> Stdlib.List.filterMap(fun pair ->
+            match pair with
+            | DTuple(DString(k), DString(v), []) -> Some((k, v))
+            | _ -> None)
+        | _ -> []
+
+      match Stdlib.Dict.get(fields, "method"), Stdlib.Dict.get(fields, "url"), Stdlib.Dict.get(
+              fields,
+              "body") with
+      | Some(DString(method)), Some(DString(url)), Some(DBytes(body)) ->
+        match Stdlib.Utf8.decode(body) with
+        | Ok(text) -> Some(Ok((router, Http.Request.requestExpression(method, url, headers, text))))
+        | Error(_) -> Some(Error($"{short} was sent a body that is not text"))
+      | _ -> Some(Error($"{short} has no request to send again"))
+    | None, _ -> Some(Error($"{short} was a served request whose router is gone"))
+    | _ -> None
+
+
+/// The test `test from-trace` writes for a request <param router> answered: the same request,
+/// expected to get the same status and body. A router with effects is refused, as an impure
+/// `eval` is.
+let testFromRequest(
+  branchId: Uuid,
+  trace: Tracing.Trace,
+  router: String,
+  request: String)
+  : Result<String, String> =
+  let short = Text.shortIdText(trace.id)
+  let effects =
+    match LanguageTools.PackageManager.Function.find(
+            branchId,
+            LanguageTools.ProgramTypes.parsePackageLocation(router)) with
+    | Some(hash) ->
+      let (names, _) = Effects.namesOf(LanguageTools.ProgramTypes.hashToString(hash))
+      Effects.without(names, [ "raise" ])
+    | None -> []
+
+  match trace.status, trace.result, effects with
+  | Done, Some(DRecord(_, _, _, fields)), [] ->
+    match Stdlib.Dict.get(fields, "statusCode"), Stdlib.Dict.get(fields, "body") with
+    | Some(DInt64(status)), Some(DBytes(body)) ->
+      match Stdlib.Utf8.decode(body) with
+      | Ok(text) ->
+        Ok(
+          $"\n  let response = {router}({request})\n  (response.statusCode, Stdlib.Utf8.decodeWithReplacement(response.body))\n  |> Stdlib.Test.equal(({Stdlib.display(status)}, {Http.Request.literal(text)}))")
+      | Error(_) -> Error($"{short} answered a body that is not text")
+    | _ -> Error($"{short} answered something that is not a response")
+  | _, _, [first, ...] ->
+    Error($"{router} has effects ({first} first), so a test of it would have them again")
+  | Done, _, [] -> Error($"{short} answered nothing to check")
+  | status, _, [] ->
+    Error($"{short} is {TraceVerbs.statusText(status)}; only a finished run becomes a test")
+
+
 /// The body of the test `test from-trace` writes for <param trace>. The trace has to be an `eval`
 /// of one line that finished, made no impure call and answered a value with a literal form; the
 /// test is that line, expected to answer the same again.
@@ -460,7 +528,7 @@ let testFromTrace(branchId: Uuid, trace: Tracing.Trace): Result<String, String> 
     Error($"{short} is {TraceVerbs.statusText(status)}; only a finished run becomes a test")
   | Some(Script(_, _, _, _)), _, _ ->
     Error($"{short} ran a script; a test is made from an `eval` of one call")
-  | None, _, _ -> Error($"{short} was a served request; a test is made from an `eval`")
+  | None, _, _ -> Error($"{short} was a served request with no router to call")
 
 
 /// `test from-trace <id> <name>`: one trace, as a test called <param name>.
@@ -475,7 +543,14 @@ let addFromTrace(state: AppState, ref: String, name: String): AppState =
         Error($"{shown} already names something; pick another name")
       | None -> TraceVerbs.find(ref))
     |> Stdlib.Result.andThen(fun trace ->
-      testFromTrace(state.currentBranchId, trace) |> Stdlib.Result.map(fun t -> (trace, t)))
+      let made =
+        match routerRequest(state.currentBranchId, trace) with
+        | Some(Ok((router, request))) ->
+          testFromRequest(state.currentBranchId, trace, router, request)
+        | Some(Error(e)) -> Error(e)
+        | None -> testFromTrace(state.currentBranchId, trace)
+
+      made |> Stdlib.Result.map(fun t -> (trace, t)))
 
   match found with
   | Error(e) ->
@@ -1378,7 +1453,9 @@ let help(_state: AppState): String =
     "  test from-trace 0123abcd doubleOf21"
     "  dark traces list 1 | dark test from-trace - doubleOf21"
     "An `eval` of one line that made no impure call becomes a test of that line,"
-    "expecting the answer it gave. The name is relative to where you are, like `fn`."
+    "expecting the answer it gave. A request a router with no effects answered,"
+    "served or sent with `request`, becomes a test sending it the same request and"
+    "expecting the same status and body. The name is relative to where you are, like `fn`."
     "`-` reads the trace id from stdin, the first word of its line." ]
   |> Stdlib.String.join("\n")
 
