@@ -49,6 +49,7 @@ CHECK_DATABASES = {
   "gate-backups-restore": homes("backups-test"),
   "gate-old-store-resets": homes("old-store-test"),
   "gate-upgrade-from-release": homes("upgrade-from-release"),
+  "gate-crash-mid-write": homes("crash-mid-write/home"),
   "gate-reload-is-reproducible": homes("reload-reproducible"),
   "gate-package-edits-apply": homes("package-edits"),
   "gate-trait-choice-survives-rival": homes("trait-rival"),
