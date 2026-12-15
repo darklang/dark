@@ -664,8 +664,8 @@ gate_crash_mid_write() {
 
   # a save: the fn is there, whole, or not at all
   saved() {
-    local out; out=$(x eval 'Me.Crash.saved()' | tail -1)
-    if [[ "$out" == "7" ]] || grep -qiE 'not found|no fn|unknown|isn.t' <<<"$out"; then ok "$1: saved whole or not at all"
+    local out; out=$(x eval 'Me.Crash.saved()')
+    if [[ "$(tail -1 <<<"$out")" == "7" ]] || grep -qiE 'not found|no fn|unknown|isn.t' <<<"$out"; then ok "$1: saved whole or not at all"
     else bad "$1: saved whole or not at all" "$out"; fi
     x fn Me.Crash.saved '(): Int64 = 7' >/dev/null
     want "$1: and saves again" '^7$' "$(x eval 'Me.Crash.saved()' | tail -1)"
