@@ -174,7 +174,7 @@ val refusals: List<(List<String> * String)> =
 
     (
       [ "docs", "signatures", "zzznope" ],
-      "error: no functions in Darklang.Stdlib match `zzznope`")
+      "error: no functions or types in Darklang.Stdlib match `zzznope`")
 
     (
       [ "traces", "tail", "999999" ],
