@@ -1,0 +1,66 @@
+/// `effects <fn> raise` lists each place in the code a fn reaches that may raise.
+module Darklang.Cli.Tests.EffectsRaise
+
+let save(i: Instance.T): Unit =
+  let _ = Instance.ran(i, [ "fn", "Me.Rx.half", "(n: Int64): Int64 = n / 2" ])
+
+  let _ =
+    Instance.ran(
+      i,
+      [ "fn", "Me.Rx.split", "(n: Int64, d: Int64): Int64 = n / d" ])
+
+  let _ =
+    Instance.ran(
+      i,
+      [ "fn"
+        "Me.Rx.orZero"
+        "(x: Option<Int64>): Int64 =\n  match x with\n  | Some(n) -> n" ])
+
+  let _ =
+    Instance.ran(
+      i,
+      [ "fn"
+        "Me.Rx.main"
+        "(n: Int64): Int64 = Me.Rx.split(Me.Rx.half(n), n) + Me.Rx.orZero(Some(n))" ])
+
+  ()
+
+
+test aCallIntoTheStdlibThatMayRaiseIsListed = Instance.withInstance(fun i ->
+  let _ = save(i)
+  let out = Instance.said(i, [ "effects", "Me.Rx.main", "raise" ])
+  Stdlib.Test.all(
+    [ Instance.says(
+        out,
+        "Me.Rx.split\n  Stdlib.Int64.Divide.divide",
+        "the divide by a parameter")
+
+      Instance.doesNotSay(out, "Me.Rx.half", "not a divide by a literal")
+
+      Instance.doesNotSay(
+        out,
+        "Me.Rx.main\n",
+        "nor the caller of a fn that raises") ]))
+
+
+test aMatchThatMissesACaseIsListed = Instance.withInstance(fun i ->
+  let _ = save(i)
+  let out = Instance.said(i, [ "effects", "Me.Rx.main", "raise" ])
+  Stdlib.Test.all(
+    [ Instance.says(
+        out,
+        "Me.Rx.orZero\n  match misses None",
+        "the case it misses")
+
+      Instance.says(
+        out,
+        "1 call and 1 match in 2 functions may raise",
+        "the count") ]))
+
+
+test codeThatCannotRaiseSaysSo = Instance.withInstance(fun i ->
+  let _ = save(i)
+  Instance.says(
+    Instance.said(i, [ "effects", "Me.Rx.half", "raise" ]),
+    "nothing it reaches may raise",
+    "a divide by a literal"))

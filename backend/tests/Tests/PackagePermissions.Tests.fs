@@ -1060,7 +1060,11 @@ let cliRaiseSitesMatchTheBaseline =
         names
         PackagePermissions.Load.fromStore
     let found =
-      (LibDB.RaiseSites.find (fun key -> Map.tryFind key effects) names closure)
+      (LibDB.RaiseSites.find
+        LibDB.RaiseSites.isLibrary
+        (fun key -> Map.tryFind key effects)
+        names
+        closure)
         .sites
       |> LibDB.RaiseSites.baselineLines
     let listed =

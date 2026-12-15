@@ -426,6 +426,56 @@ let fns () : List<BuiltInFn> =
         | _ -> incorrectArgs ())
 
     policyFn
+      "pmFnRaiseSites"
+      [ Param.make "hash" TString "The function to inspect without executing it" ]
+      (TTuple(TList TString, TList(TTuple(TString, TString, [ TList TString ])), []))
+      ("The fns the code <param hash> reaches outside the stdlib, and each call in them that "
+       + "may raise: the caller, the callee, and the raising builtins a stdlib callee reaches.")
+      (fun state args ->
+        match args with
+        | [| DString hash |] ->
+          let root = LibExecution.ProgramTypes.Hash hash
+          let closure =
+            PackagePermissions.loadClosure PackagePermissions.Load.fromStore root
+          let names = LibDB.Raises.fnNames (Map.keys closure)
+          // a stdlib fn's own calls are the sites when it is what was asked about
+          let ownIsLibrary =
+            Map.tryFind root names |> Option.exists LibDB.RaiseSites.isLibrary
+          let isLibrary name = not ownIsLibrary && LibDB.RaiseSites.isLibrary name
+          let found =
+            LibDB.RaiseSites.find
+              isLibrary
+              (builtinEffects state).callEffectsFor
+              names
+              closure
+          let strings (items : List<string>) =
+            DList(VT.string, Items(List.map DString items))
+          let own =
+            Map.keys closure
+            |> List.choose (fun h -> Map.tryFind h names)
+            |> List.filter (fun name -> not (isLibrary name))
+            |> List.distinct
+          let sites =
+            found.sites
+            |> List.map (fun site ->
+              let reasons =
+                Map.tryFind site.callee found.reasons
+                |> Option.map Set.toList
+                |> Option.defaultValue []
+              DTuple(DString site.caller, DString site.callee, [ strings reasons ]))
+          DTuple(
+            strings own,
+            DList(
+              VT.known (
+                KTTuple(VT.string, VT.string, [ VT.known (KTList VT.string) ])
+              ),
+              Items sites
+            ),
+            []
+          )
+        | _ -> incorrectArgs ())
+
+    policyFn
       "pmFnPermissionRequirements"
       [ Param.make "hashes" (TList TString) "The package-fn hashes to analyze" ]
       (TList(

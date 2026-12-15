@@ -291,7 +291,11 @@ module HandleCommand =
       |> Map.filter (fun e -> Set.contains LibExecution.Effects.Effect.Raise e)
       |> Map.count
     let found =
-      LibDB.RaiseSites.find (fun key -> Map.tryFind key effects) names closure
+      LibDB.RaiseSites.find
+        LibDB.RaiseSites.isLibrary
+        (fun key -> Map.tryFind key effects)
+        names
+        closure
     let byCallee =
       found.sites
       |> List.groupBy (fun s -> s.callee)

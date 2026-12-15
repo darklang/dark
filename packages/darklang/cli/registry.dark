@@ -370,7 +370,7 @@ module Registry =
 
 
   let acceptsEffects(): Accepts.Accepts =
-    Accepts.between(1, 1, [])
+    Accepts.between(1, 2, [])
 
 
   let acceptsPermissions(): Accepts.Accepts =

@@ -347,7 +347,8 @@ let private policyReads =
       "pmPolicyApprovals"
       "pmFnIsBundled"
       "pmFnPermissionRequirements"
-      "pmFnEffectReasons" ]
+      "pmFnEffectReasons"
+      "pmFnRaiseSites" ]
 
 /// The policy builtins only the trusted `dark permissions` command may call.
 let private hostOnlyPolicyBuiltins =

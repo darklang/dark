@@ -102,8 +102,102 @@ let saveSummary(previous: Option<String>, hash: String): String =
   shown + change
 
 
+let short(name: String): String =
+  Stdlib.String.stripPrefix(name, "Darklang.") |> Stdlib.Option.withDefault(name)
+
+
+/// Each `match` in the fn <param name> that misses a case, so may raise when it is reached:
+/// `  match misses None (line 3, column 3)`.
+let unmatchedLines(branchId: Uuid, name: String): List<String> =
+  match Stdlib.String.splitLast(name, ".") with
+  | None -> []
+  | Some((path, fnName)) ->
+    let report = Packages.AtRestCheck.checkNamed(branchId, Stdlib.String.split(path, "."), fnName)
+    report.warnings
+    |> Stdlib.List.filterMap(fun issue ->
+      match issue.code, issue.context with
+      | NonExhaustiveMatch, UncoveredPattern(witness) ->
+        let missing =
+          match witness with
+          | Some(w) -> " " + w
+          | None -> " a case"
+
+        let at =
+          match Packages.AtRestCheck.position(issue.nodeId) with
+          | Some(at) -> $" ({at})"
+          | None -> ""
+
+        Some("  match misses" + missing + at)
+      | _ -> None)
+
+
+/// Each call that may raise in what <param hash> reaches outside the stdlib, under the fn making
+/// it (`  Stdlib.List.range (via Builtin.listRange)`), then each match that misses a case.
+let printRaiseSites(state: AppState, hash: String): Unit =
+  let (own, sites) = LanguageTools.Permissions.raiseSites(hash)
+  let callLines = fun caller ->
+    sites
+    |> Stdlib.List.filter(fun((c, _, _)) -> c == caller)
+    |> Stdlib.List.groupBy(fun((_, callee, _)) -> callee)
+    |> Stdlib.List.sortBy(fun((callee, _)) -> callee)
+    |> Stdlib.List.map(fun((callee, same)) ->
+      let via =
+        match Stdlib.List.head(same) with
+        | Some((_, _, reasons)) when Stdlib.Bool.not(Stdlib.List.isEmpty(reasons)) ->
+          " (via " + Stdlib.String.join(Stdlib.List.map(reasons, short), ", ") + ")"
+        | _ -> ""
+
+      let times =
+        match Stdlib.List.length(same) with
+        | 1 -> ""
+        | n -> $", {Stdlib.display(n)} calls"
+
+      "  " + short(callee) + via + times)
+
+  let found =
+    own
+    |> Stdlib.List.sortBy(fun fn -> fn)
+    |> Stdlib.List.map(fun fn -> (fn, callLines(fn), unmatchedLines(state.currentBranchId, fn)))
+    |> Stdlib.List.filter(fun((_, calls, matches)) ->
+      Stdlib.Bool.not(Stdlib.List.isEmpty(calls) && Stdlib.List.isEmpty(matches)))
+
+  Stdlib.List.iter(found, fun((fn, calls, matches)) ->
+    Stdlib.printLine(short(fn))
+    Stdlib.List.iter(Stdlib.List.concat(calls, matches), Stdlib.printLine))
+
+  let count = fun(n, one, many) -> if n == 1 then $"1 {one}" else $"{Stdlib.display(n)} {many}"
+  let matchCount =
+    Stdlib.List.fold(found, 0, fun(total, (_, _, m)) -> total + Stdlib.List.length(m))
+
+  let parts =
+    Stdlib.List.concat(
+      (if Stdlib.List.isEmpty(sites) then
+         []
+       else
+         [ count(Stdlib.List.length(sites), "call", "calls") ]),
+      if matchCount == 0 then [] else [ count(matchCount, "match", "matches") ])
+
+  match parts with
+  | [] -> Stdlib.printLine("nothing it reaches may raise")
+  | _ ->
+    Stdlib.printLine(
+      Stdlib.String.join(parts, " and ")
+      + " in "
+      + count(Stdlib.List.length(found), "function", "functions")
+      + " may raise")
+
+
 let execute(state: AppState, args: List<String>): AppState =
   match args with
+  | [name, "raise"] ->
+    let name = TraceVerbs.canonicalFnName(state.currentBranchId, name)
+    match Permissions.Command.resolveVersionArg(state, name) with
+    | None ->
+      printErr($"Unknown function: {name}")
+      failed(state)
+    | Some(hash) ->
+      printRaiseSites(state, hash)
+      state
   | [name] ->
     let name = TraceVerbs.canonicalFnName(state.currentBranchId, name)
     match Permissions.Command.resolveVersionArg(state, name) with
@@ -129,13 +223,13 @@ let execute(state: AppState, args: List<String>): AppState =
 
       state
   | _ ->
-    printErr("`dark effects` takes one function.")
-    Stderr.usage("effects <function>")
+    printErr("`dark effects` takes one function, and optionally `raise`.")
+    Stderr.usage("effects <function> [raise]")
     failed(state)
 
 
 let help(_state: AppState): String =
-  "Usage: effects <function>\nShow possible effects and the calls that cause them, without running code.\nExample: effects Me.reports.report\nSee allowed access with: permissions show Me.reports.report"
+  "Usage: effects <function> [raise]\nShow possible effects and the calls that cause them, without running code.\nWith `raise`, list each call and match in the code it reaches, outside the stdlib, that may raise.\nExample: effects Me.reports.report\nSee allowed access with: permissions show Me.reports.report"
 
 
 let complete(_state: AppState, _args: List<String>): List<Completion.CompletionItem> =
