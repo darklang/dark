@@ -334,4 +334,31 @@ test viewModuleListsSignatures = Instance.withInstance(fun i ->
   let output = Instance.output(i, [ "view", "Me.Quote" ])
   Stdlib.Test.all(
     [ Instance.says(output, "  total(lines: List<Line>): Int64", saved)
-      Instance.says(output, "  Line", "types stay names") ]))
+
+      Instance.says(
+        output,
+        "  type Line = { qty: Int64 }",
+        "a short type in full") ]))
+
+
+/// `view` of a module lists its types at the `listing.types` level: piped and unset, a short type
+/// in full and a long one by name and size.
+test viewOfAModuleListsTypesAtTheListingLevel = Instance.withInstance(fun i ->
+  let (imported, said) =
+    Instance.runWithStdin(
+      i,
+      [ "import", "-", "/Me.ViewLevels" ],
+      "type Item = { cents: Int64 }\n\ntype Customer = { name: String, email: String, street: String, city: String, region: String, postcode: String }")
+
+  let short = Instance.said(i, [ "view", "Me.ViewLevels" ])
+  let _ = Instance.said(i, [ "config", "set", "listing.types", "names" ])
+  let names = Instance.said(i, [ "view", "Me.ViewLevels" ])
+  Stdlib.Test.all(
+    [ Instance.exitedWith(imported, 0, said)
+      Instance.says(
+        short,
+        "type Item = { cents: Int64 }",
+        "a short type in full")
+
+      Instance.says(short, "type Customer (6 fields)", "a long one by size")
+      Instance.doesNotSay(names, "cents", "names only") ]))
