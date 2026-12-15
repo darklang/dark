@@ -46,8 +46,17 @@ type Item =
 /// An effect the branch newly reaches, who reaches it, and whether a grant covers it.
 type Reach =
   { effect: String
+
     items: List<String>
-    granted: Bool }
+
+    /// "allowed" or "missing": whether a rule of this instance allows it. "ships with Dark" when
+    /// only Dark's own code reaches it, which no grant of this instance decides.
+    grant: String }
+
+
+/// Dark's own code: the owner nobody else may save under.
+let shipsWithDark(name: String): Bool =
+  Stdlib.String.startsWith(name, "Darklang.")
 
 
 type Record =
@@ -153,7 +162,8 @@ let failing(tests: List<Packages.Test.TestJson>): List<Packages.Test.TestJson> =
 /// item it follows counts there, not again here.
 let riskOf(item: Item, signatureChanged: Bool): (String * List<String>) =
   let followed = item.change == "followed"
-  let own = if followed then [] else item.newEffects
+  // Dark's own code runs under the instance policy, so what it adds is a fact, not a risk
+  let own = if followed || shipsWithDark(item.name) then [] else item.newEffects
   let grants = own |> Stdlib.List.filter(fun e -> Stdlib.Bool.not(needsNoGrant(e)))
   let callers = Text.plural(item.callers, "caller")
   let high =
@@ -400,10 +410,22 @@ let record(state: AppState, branchId: Uuid, branchRef: String): Record =
             |> Stdlib.List.filter(fun i ->
               i.change != "followed" && Stdlib.List.contains(i.newEffects, effect))
             |> Stdlib.List.map(fun i -> i.name)
-          granted =
-            match LanguageTools.Permissions.effectOfName(effect) with
-            | Some(e) -> Stdlib.List.isEmpty(Compile.Approval.uncovered(policy, [ e ]))
-            | None -> false })
+          grant = "" })
+    |> Stdlib.List.map(fun r ->
+      let allowed =
+        match LanguageTools.Permissions.effectOfName(r.effect) with
+        | Some(e) -> Stdlib.List.isEmpty(Compile.Approval.uncovered(policy, [ e ]))
+        | None -> false
+
+      let grant =
+        if Stdlib.List.all(r.items, shipsWithDark) then
+          "ships with Dark"
+        else if allowed then
+          "allowed"
+        else
+          "missing"
+
+      { r with grant = grant })
 
   Record
     { branch = branchRef
@@ -518,8 +540,9 @@ let verdict(r: Record): String =
           [ $"{Text.plural(n, "test")}: {Stdlib.display(n - bad)} passed, {Stdlib.display(bad)} failed" ]
 
         r.reach
+        |> Stdlib.List.filter(fun e -> e.grant != "ships with Dark")
         |> Stdlib.List.map(fun e ->
-          "+effect " + e.effect + (if e.granted then "" else " not granted"))
+          "+effect " + e.effect + (if e.grant == "missing" then " not granted" else ""))
 
         if r.typeCheck == "failed" then [ "type errors" ] else []
         nonZero(high, "high risk")
@@ -549,7 +572,14 @@ let printRecord(r: Record, output: Output.Mode): Unit =
     | "followed" -> paint(Stdlib.Cli.UI.Colors.dimText, ">")
     | _ -> paint(Stdlib.Cli.UI.Colors.yellowText, "~")
 
+  // past this many, plain followed items are counted per module rather than listed
+  let followed = r.items |> Stdlib.List.filter(fun i -> i.change == "followed")
+  let collapse = Stdlib.List.length(followed) > 15
+  let quiet(item: Item): Bool =
+    item.change == "followed" && item.risk == "low" && Stdlib.List.isEmpty(failing(item.tests))
+
   r.items
+  |> Stdlib.List.filter(fun item -> Stdlib.Bool.not(collapse && quiet(item)))
   |> Stdlib.List.iter(fun item ->
     let kind = Stdlib.String.padEnd(kindText(item.kind), ' ', kindWidth)
     let facts =
@@ -576,13 +606,25 @@ let printRecord(r: Record, output: Output.Mode): Unit =
     else
       ())
 
-  let ungranted = r.reach |> Stdlib.List.filter(fun e -> Stdlib.Bool.not(e.granted))
+  if collapse then
+    Stdlib.printLine("")
+    followed
+    |> Stdlib.List.filter(quiet)
+    |> Stdlib.List.groupBy(fun i -> Branch.moduleOf(i.name))
+    |> Stdlib.List.iter(fun((modulePath, inModule)) ->
+      let n = Text.plural(Stdlib.List.length(inModule), "item")
+      if pretty then
+        Stdlib.printLine($"  {paint(Stdlib.Cli.UI.Colors.dimText, ">")} module {modulePath}  ({n})")
+      else
+        Stdlib.printLine(Stdlib.String.join([ ">", "module", modulePath, $"({n})" ], "\t")))
+
+  let ungranted = r.reach |> Stdlib.List.filter(fun e -> e.grant == "missing")
   if Stdlib.Bool.not(Stdlib.List.isEmpty(ungranted)) then
     Stdlib.printLine("")
     ungranted
     |> Stdlib.List.iter(fun e ->
       Stdlib.printLine(
-        $"  {e.effect}: no rule allows it yet; {Stdlib.String.join(e.items, ", ")} reach it"))
+        $"  {e.effect}: no rule allows it yet; {Stdlib.String.join(e.items |> Stdlib.List.filter(fun n -> Stdlib.Bool.not(shipsWithDark(n))), ", ")} reach it"))
 
   if Stdlib.Bool.not(Stdlib.List.isEmpty(r.conflicts)) then
     Stdlib.printLine("")

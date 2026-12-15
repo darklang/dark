@@ -122,3 +122,39 @@ test reviewExitsOneWhenATestFails = Instance.withInstance(fun i ->
         out,
         "1 test: 0 passed, 1 failed",
         "the verdict counts it") ]))
+
+
+test manyFollowedAreCountedPerModule = Instance.withInstance(fun i ->
+  let callers =
+    Stdlib.List.range(1, 20)
+    |> Stdlib.List.map(fun n ->
+      $"let use{Stdlib.display(n)}(x: Int64): Int64 = Me.Bill.cents(x)")
+    |> Stdlib.String.join("\n")
+
+  let path = Instance.home(i) + "/bill.dark"
+  let _ =
+    Stdlib.Cli.File.writeAtomic(path, source + "\n\n" + callers)
+    |> Builtin.unwrap
+
+  let _ = Instance.ran(i, [ "import", path, "/Me.Bill" ])
+
+  let _ = Instance.ran(i, [ "commit", "bill", "-y" ])
+
+  let _ = Instance.ran(i, [ "switch", "-c", "wide" ])
+
+  let _ =
+    Instance.ran(
+      i,
+      [ "fn", "Me.Bill.cents", "(x: Int64): Int64 = x * 100 + 0" ])
+
+  let _ = Instance.ran(i, [ "commit", "same cents", "-y" ])
+
+  let _ = Instance.ran(i, [ "switch", "main" ])
+  let out = Instance.said(i, [ "review", "wide", "--plain" ])
+  Stdlib.Test.all(
+    [ Instance.says(
+        out,
+        ">\tmodule\tMe.Bill\t(21 items)",
+        "one line for the module")
+
+      Instance.doesNotSay(out, "Me.Bill.use7", "not a line per caller") ]))
