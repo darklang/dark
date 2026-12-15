@@ -227,8 +227,10 @@ let unifyDifferent(
   actual: Model.Ty)
   : State =
   match expected, actual with
-  | TVar(v), _ -> bindVar(s, at, site, v, expected, actual)
+  // two unknowns: the actual one points at the expected one. the other way round, a list of
+  // N numbers chains each item's unknown onto the last, and every walk down it is O(N)
   | _, TVar(v) -> bindVar(s, at, site, v, expected, actual)
+  | TVar(v), _ -> bindVar(s, at, site, v, expected, actual)
   | TError, other -> markUnknownsAsError(s, other)
   | other, TError -> markUnknownsAsError(s, other)
   | TStream(left), TStream(right) -> unifyIn(depth, s, at, site, left, right)
