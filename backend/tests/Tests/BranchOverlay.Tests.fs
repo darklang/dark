@@ -640,7 +640,7 @@ let mainDraftExcludesBranchOps =
     let! ops = parsePackageOps (branchSource 42)
     let! _ = author branchId ops
 
-    let (draftIds, _) = Queries.getDraftOpsWithIds ()
+    let draftIds = Queries.getDraftRows () |> List.map (fun (id, _, _) -> id)
     let! after = mainDraftIds ()
     let! own = ownOpCount branchId
     Expect.isGreaterThan own 0L "the branch actually stored ops"

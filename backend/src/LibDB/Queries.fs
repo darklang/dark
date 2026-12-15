@@ -163,21 +163,19 @@ let getLiveLocationsForHashes
 /// a draft, whose newest edit is the one that counts, and it destroys history the moment committed
 /// ops go through it: every earlier committed version of every name disappears from the log.
 ///
-/// Also returns the id of every row read, decodable or not, which is what
-/// `Inserts.rewriteDraftIfUnchanged` checks the draft against.
-let getDraftOpsWithIds () : List<System.Guid> * List<PT.PackageOp> =
-  let rows =
-    Sql.query
-      $"SELECT id, op_blob FROM package_ops WHERE {Inserts.mainDraftWhere}
-        ORDER BY rowid"
-    |> Sql.executeRows (fun read ->
-      let id = read.uuid "id"
-      (id, BS.PT.PackageOp.tryDeserialize id (read.bytes "op_blob")))
-  (List.map fst rows, List.choose snd rows)
+/// Each row's id, `op_kind` and blob, undecoded: `WipRefresh` decodes only the ops it needs.
+/// Every row read, decodable or not, is what `Inserts.rewriteDraftIfUnchanged` checks the draft
+/// against.
+let getDraftRows () : List<System.Guid * string * byte[]> =
+  Sql.query
+    $"SELECT id, op_kind, op_blob FROM package_ops WHERE {Inserts.mainDraftWhere}
+      ORDER BY rowid"
+  |> Sql.executeRows (fun read ->
+    (read.uuid "id", read.string "op_kind", read.bytes "op_blob"))
 
 let getDraftOps () : List<PT.PackageOp> =
-  let (_, ops) = getDraftOpsWithIds ()
-  ops
+  getDraftRows ()
+  |> List.choose (fun (id, _, blob) -> BS.PT.PackageOp.tryDeserialize id blob)
 
 
 /// Map of WIP op id -> its current origin_ts, so WipRefresh can PRESERVE authoring stamps
