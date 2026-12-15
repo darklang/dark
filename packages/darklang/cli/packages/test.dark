@@ -1151,13 +1151,14 @@ let runTestsInRun(
         printSlowest(counts.timings)
         Stdlib.printLine("")
 
-      Stdlib.printLine(summaryLine(counts, couldCache))
+      // the counts go last: a reader that keeps only the tail still sees what failed
       if counts.failed > 0 then
         let seed = Stdlib.display(run.seed)
         Stdlib.printLine($"Seed {seed}: rerun with --seed {seed} for the same random values")
       else
         ()
 
+      Stdlib.printLine(summaryLine(counts, couldCache))
       true
 
   if Stdlib.Bool.not(printed) || counts.failed > 0 || total == 0 then
