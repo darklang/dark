@@ -10,16 +10,16 @@ Saved code lives in a persistent package tree, not in files. Use your own
 namespace; `Darklang` is reserved.
 
 On a branch (`--branch <name>`), finish with `commit`, then stop and say the
-branch name: a person reviews and merges it, so don't merge it yourself.
+branch name. Don't merge it: a person does.
 
 ## Finding functions
 
-The functions this page lists exist. Before using one it doesn't, check the name
-rather than guess; one call checks all of them:
+The functions this page lists exist. Check any other name before using it; one
+call checks them all:
 
   search --batch --exact --fn --brief Stdlib.List.map Stdlib.Json.parse
   search --fn --limit 3 "get a value from a dictionary"
-  docs signatures Stdlib.String    # a module you use a lot: every fn, typed
+  docs signatures Stdlib.String    # every fn of a module, typed
 
 `view <name>` shows one item's code and docs.
 
@@ -44,8 +44,8 @@ Save related declarations in one batch; test and run them in the same command.
   EOF
   # args = ["Ada"]; stdin is piped in as usual
 
-If an import reports errors, it still saved what it could parse. Send only the
-broken declaration again, with `edit` or `fn`, not the whole batch.
+If an import reports errors, it still saved what it could parse; resend only the
+broken declaration, with `edit` or `fn`.
 
 For a one-off, write a script: plain statements, no module or `main`. It saves
 nothing, gets its arguments as `args`, and its last value is the exit code
@@ -61,9 +61,8 @@ saves a script's declarations into one, and leaves its expressions out.
 ## Editing existing code
 
 `view Me.Greet --raw` prints a whole app, submodules nested; `docs signatures
-Me.Greet` lists its fns, typed; `grep <text>` finds lines in your code. Read an
-item with `view <name> --raw` before writing a patch: a patch's context lines
-must match that text exactly.
+Me.Greet` lists its fns, typed; `grep <text>` finds lines in your code. A
+patch's context lines must match `view <name> --raw` exactly.
 
   view Me.Greet.greeting --raw
   edit Me.Greet.greeting --patch - <<'PATCH'
@@ -89,11 +88,10 @@ Anything else needs a rule: one `dark permissions allow` already granted, or
 http-server 127.0.0.1 <port>`, and `permissions allow file read <dir>` / `file
 write <dir>`.
 
-A `permissions allow` grant persists for all code in the instance. Grant up
-front only what the task needs, such as the port for `serve`. When Dark denies
-access, submit the exact command from the error through your runner's approval
-flow rather than running it to get past the denial. `docs for-ai permissions`
-has the details.
+A `permissions allow` grant persists for all code in the instance; grant up
+front only what the task needs. When Dark denies access, submit the exact
+command from the error through your runner's approval flow; don't run it
+yourself.
 
 Effects are inferred, never declared; a save lists any it found. Pass
 in what reads or writes to keep code pure.
@@ -169,9 +167,8 @@ These exist too (`Stdlib.` in front; `docs signatures <module>` gives types):
   HttpClient.Response: text
   HttpServer: getPath, serve
   HttpServer.Config: defaults
-  Int16: toInt64
   Int64: checkedAdd, mod, parse, random, toFloat64
-  Int8: toInt64
+  Int8, Int16, UInt8, UInt16, UInt32: toInt64
   Json: parse, serialize
   List: all, any, contains, drop, dropLast, filter, filterMap, findFirst,
     findFirstIndex, flatten, fold, getAt, head, indexOf, indexedMap, isEmpty,
@@ -185,9 +182,6 @@ These exist too (`Stdlib.` in front; `docs signatures <module>` gives types):
     isEmpty, join, length, padEnd, padStart, repeat, replaceAll, slice, split,
     splitOnNewline, startsWith, toList, toLowercase, toUppercase, trim
   Test: expect, fail, table
-  UInt16: toInt64
-  UInt32: toInt64
-  UInt8: toInt64
   Utf8: decode
   Uuid: generate
 
@@ -212,12 +206,11 @@ These exist too (`Stdlib.` in front; `docs signatures <module>` gives types):
 ## Output, exit codes and logs
 
 Output read by a program (shell, pipe) is plain: one record per line,
-tab-separated fields. Prefer `--json` where a command takes it (`docs cli` lists
-which) over parsing tables.
+tab-separated fields. Prefer `--json`, where a command takes it, to parsing
+tables.
 
-An unknown command, or arguments a command does not take, exit 2; a failure
-exits 1. A nonzero exit does not mean nothing was saved: read the output for
-what was.
+An unknown command or argument exits 2; a failure exits 1. A nonzero exit does
+not mean nothing was saved: read the output for what was.
 
 Logs in ~/.darklang/logs/: cli.log (errors that ended a command),
 host-audit.jsonl (denied or failed file, network, env and process access),

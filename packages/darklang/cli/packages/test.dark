@@ -467,12 +467,13 @@ let testFromRequest(
   : Result<String, String> =
   let short = Text.shortIdText(trace.id)
   let effects =
-    match LanguageTools.PackageManager.Function.find(
-            branchId,
-            LanguageTools.ProgramTypes.parsePackageLocation(router)) with
-    | Some(hash) ->
-      let (names, _) = Effects.namesOf(LanguageTools.ProgramTypes.hashToString(hash))
-      Effects.without(names, [ "raise" ])
+    match LanguageTools.ProgramTypes.ItemLocation.parse(router) with
+    | Some(location) ->
+      match LanguageTools.PackageManager.Function.find(branchId, location) with
+      | Some(hash) ->
+        let (names, _) = Effects.namesOf(LanguageTools.ProgramTypes.hashToString(hash))
+        Effects.without(names, [ "raise" ])
+      | None -> []
     | None -> []
 
   match trace.status, trace.result, effects with
