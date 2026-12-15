@@ -505,7 +505,8 @@ let askAccess(name: String, rules: List<String>): Int64 =
 let printScriptError(
   state: AppState,
   e: ExecutionError.ExecutionError,
-  entry: ExecutionError.Entry)
+  entry: ExecutionError.Entry,
+  source: String)
   : AppState =
   match e with
   // The prompt already said so.
@@ -520,6 +521,7 @@ let printScriptError(
   | _ ->
     let pretty =
       ExecutionError.formatForTerminal(state.accountID, state.currentBranchId, state.commandLine, e)
+      + ExecutionError.variableSuggestion(source, e)
 
     Stdlib.printErrorLine(pretty)
     Stdlib.List.iter(ExecutionError.whereLines(state.currentBranchId, e, entry), fun line ->
@@ -588,7 +590,7 @@ let runScriptMeasured(
     else
       (None, run())
 
-  let newState = handleResult(state, result, entry)
+  let newState = handleResult(state, result, entry, code)
   match result with
   // a trace says nothing more about a denial than the denial does
   | Error(Cancelled) | Error(Denied(_)) | Ok(_) -> ()
@@ -629,7 +631,8 @@ let noteMisplacedAllow(state: AppState, name: String, args: List<String>): Unit 
 let handleResult(
   state: AppState,
   result: Result<Int64, ExecutionError.ExecutionError>,
-  entry: ExecutionError.Entry)
+  entry: ExecutionError.Entry,
+  source: String)
   : AppState =
   match result with
   | Ok(exitCode) when exitCode >= 0 && exitCode <= 255 ->
@@ -639,7 +642,7 @@ let handleResult(
     // the OS keeps only the low 8 bits, so 256 would read as success
     printErr($"Script returned {Stdlib.display(exitCode)}, but an exit code must be 0-255.")
     { state with exitCode = 1 }
-  | Error(e) -> printScriptError(state, e, entry)
+  | Error(e) -> printScriptError(state, e, entry, source)
 
 
 let complete(_state: AppState, args: List<String>): List<Completion.CompletionItem> =

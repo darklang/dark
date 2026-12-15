@@ -393,6 +393,24 @@ module ExecutionError =
     | Unhandled(Unhandled)
 
 
+  /// `. Did you mean `count`?` for a local the run could not find, from the names written in
+  /// <param source>.
+  let variableSuggestion(source: String, err: ExecutionError): String =
+    match err with
+    | Runtime(VariableNotFound(name), _, _) ->
+      let written =
+        source
+        |> Stdlib.String.map(fun c -> if Stdlib.Char.isAlphanumeric(c) || c == '_' then c else ' ')
+        |> Stdlib.String.splitOnWhitespace
+        |> Stdlib.List.unique
+        |> Stdlib.List.filter(fun w -> w != name)
+
+      match LanguageTools.Suggest.sentence(LanguageTools.Suggest.near(name, written, [])) with
+      | "" -> ""
+      | text -> ". " + text
+    | _ -> ""
+
+
   /// `. Did you mean `X`?` for a name that did not resolve, when the standard library has it
   /// somewhere else or a name near it exists; the same hint `dark fn` gives
   /// (<fn Packages.Errors.didYouMean>).

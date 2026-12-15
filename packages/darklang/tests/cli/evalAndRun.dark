@@ -1183,3 +1183,21 @@ test runReadsTheFilesItIsGiven = Instance.withInstance(fun i ->
   Stdlib.Test.all(
     [ Instance.says(readsNamed, "from the named file", "the named file is read")
       Instance.says(readsOther, "not allowed", "an unnamed one is not") ]))
+
+
+/// A local the run cannot find offers the names written near it, from `eval` and `run`.
+test aMissingVariableOffersTheClosestName = Instance.withInstance(fun i ->
+  let source = "let count = 5\ncoutn + 1"
+  let path = script(i, "typo.dark", source)
+  let (_, evaled) = Instance.ran(i, [ "eval", source ])
+  let (_, ran) = Instance.ran(i, [ "run", path ])
+  Stdlib.Test.all(
+    [ Instance.says(
+        Stdlib.Cli.Tui.Text.stripSgr(evaled),
+        "There is no variable named `coutn`. Did you mean `count`?",
+        evaled)
+
+      Instance.says(
+        Stdlib.Cli.Tui.Text.stripSgr(ran),
+        "There is no variable named `coutn`. Did you mean `count`?",
+        ran) ]))
