@@ -115,7 +115,7 @@ test reviewExitsOneWhenATestFails = Instance.withInstance(fun i ->
     [ Instance.exitedWith(code, 1, "a failing test blocks, as merge would")
       Instance.says(
         out,
-        ">\ttest\tMe.Bill.Tests.totalAddsOne\t(fails)",
+        ">\ttest\tMe.Bill.Tests.totalAddsOne\tfails",
         "the test that fails")
 
       Instance.says(
@@ -154,7 +154,26 @@ test manyFollowedAreCountedPerModule = Instance.withInstance(fun i ->
   Stdlib.Test.all(
     [ Instance.says(
         out,
-        ">\tmodule\tMe.Bill\t(21 items)",
+        ">\tmodule\tMe.Bill\t21 items",
         "one line for the module")
 
       Instance.doesNotSay(out, "Me.Bill.use7", "not a line per caller") ]))
+
+
+test reviewShowsARenameAsOneLine = withBranch(fun i ->
+  let _ = Instance.ran(i, [ "switch", "-c", "tidy" ])
+  let _ = Instance.ran(i, [ "rename", "Me.Bill.cents", "Me.Bill.centsOf" ])
+  let _ = Instance.ran(i, [ "commit", "tidy up", "-y" ])
+  let _ = Instance.ran(i, [ "switch", "main" ])
+  let out = Instance.said(i, [ "review", "tidy", "--plain" ])
+  Stdlib.Test.all(
+    [ Instance.says(
+        out,
+        "~\tfn\tMe.Bill.centsOf\twas Me.Bill.cents",
+        "a rename is one line")
+
+      Instance.doesNotSay(out, "-\tfn\tMe.Bill.cents", "not also a removal")
+      Instance.says(
+        out,
+        "tidy vs main: 1 renamed;",
+        "the verdict counts it") ]))

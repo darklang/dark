@@ -10,8 +10,12 @@ type Item =
     /// "fn", "type", "value", "test", ...
     kind: String
 
-    /// "new", "edited", or "followed": repointed at changed items it uses, same source.
+    /// "new", "edited", "renamed", "removed", or "followed": repointed at changed items it uses,
+    /// same source.
     change: String
+
+    /// The name it had before, for "renamed"; "" otherwise.
+    was: String
 
     hash: String
 
@@ -84,6 +88,13 @@ type Record =
     typeCheck: String }
 
 
+/// The module part of a dotted name: `Me.Shop.total` -> `Me.Shop`.
+let moduleOf(name: String): String =
+  match Stdlib.List.dropLast(Stdlib.String.split(name, ".")) with
+  | [] -> name
+  | parts -> Stdlib.String.join(parts, ".")
+
+
 let leafOf(name: String): String =
   Stdlib.Option.withDefault(Stdlib.List.last(Stdlib.String.split(name, ".")), name)
 
@@ -110,6 +121,48 @@ let followedOnBranch(rows: List<SCM.PackageOps.OpRow>, name: String): Bool =
     |> Stdlib.List.last
     |> Stdlib.Option.map(fun row -> row.source == "propagation")
     |> Stdlib.Option.withDefault(false)
+
+
+/// <param e>'s source against the parent's, as `diff --source` shows it; none when only what it
+/// uses changed.
+let hunkOf(branchId: Uuid, e: SCM.PackageOps.BranchDiffEntry, leaf: String): List<String> =
+  let newText = Conflicts.renderItem(branchId, e.kind, e.hash, leaf)
+  if e.change == "new" then
+    Stdlib.String.splitOnNewline(newText) |> Stdlib.List.map(fun l -> "+ " + l)
+  else
+    let diff =
+      Stdlib.Diff.lines(Conflicts.renderItem(branchId, e.kind, e.parentHash, leaf), newText)
+
+    if Commits.changedLines(diff) then Commits.hunks(diff) else []
+
+
+/// What the parent binds that <param branchId> took away.
+let removedBindings(branchId: Uuid): List<SCM.Conflicts.Binding> =
+  let parent = SCM.PackageOps.branchParentOf(branchId)
+  // a delete records no name base, so its unbind op names it
+  let unbound =
+    SCM.Branches.ownOpRows(branchId)
+    |> Stdlib.List.filterMap(fun row ->
+      match row.op with
+      | Some(Unbind(at, _)) ->
+        LanguageTools.ProgramTypes.PackageLocation.item(at)
+        |> Stdlib.Option.map(fun((_, loc)) -> loc.name)
+      | _ -> None)
+
+  let before =
+    SCM.PackageOps.parentBindings(
+      parent,
+      Stdlib.List.concat(SCM.Branches.touchedNames(branchId), unbound))
+
+  let live =
+    SCM.PackageOps.liveBindingsFor(
+      branchId,
+      before |> Stdlib.List.map(fun b -> SCM.Deps.locationOf(b.owner, b.modules, b.name)))
+
+  before
+  |> Stdlib.List.filter(fun b ->
+    Stdlib.Option.isNone(
+      Stdlib.Dict.get(live, SCM.Conflicts.bindingKey(b.owner, b.modules, b.name))))
 
 
 /// The declaration's header: everything up to the `=` that starts its body, docs left out.
@@ -161,7 +214,7 @@ let failing(tests: List<Packages.Test.TestJson>): List<Packages.Test.TestJson> =
 /// expectations, and how far a change spreads. What a followed item reaches, or breaks, through the
 /// item it follows counts there, not again here.
 let riskOf(item: Item, signatureChanged: Bool): (String * List<String>) =
-  let followed = item.change == "followed"
+  let followed = item.change == "followed" || item.change == "renamed"
   // Dark's own code runs under the instance policy, so what it adds is a fact, not a risk
   let own = if followed || shipsWithDark(item.name) then [] else item.newEffects
   let grants = own |> Stdlib.List.filter(fun e -> Stdlib.Bool.not(needsNoGrant(e)))
@@ -184,6 +237,11 @@ let riskOf(item: Item, signatureChanged: Bool): (String * List<String>) =
 
         if signatureChanged && item.callers > 0 then
           [ $"signature changed, {callers}" ]
+        else
+          []
+
+        if item.change == "removed" && item.callers > 0 then
+          [ $"still used, {callers}" ]
         else
           [] ])
 
@@ -247,7 +305,21 @@ let runTests(
 
 /// The review record for <param branchId>, running the tests it touches.
 let record(state: AppState, branchId: Uuid, branchRef: String): Record =
-  let entries = SCM.PackageOps.branchDiffEntries(branchId)
+  // by module, then name, so where dependencies don't decide the order, `diff` and `review` agree
+  let entries =
+    SCM.PackageOps.branchDiffEntries(branchId)
+    |> Stdlib.List.sortBy(fun e -> (moduleOf(e.name), e.name))
+
+  let gone = removedBindings(branchId)
+  let renamedFrom(e: SCM.PackageOps.BranchDiffEntry): String =
+    if e.change == "new" then
+      gone
+      |> Stdlib.List.findFirst(fun b -> b.hash == e.hash)
+      |> Stdlib.Option.map(fun b -> SCM.Conflicts.fqn(b.owner, b.modules, b.name))
+      |> Stdlib.Option.withDefault("")
+    else
+      ""
+
   let rows = SCM.Branches.ownOpRows(branchId)
   let byHash =
     entries
@@ -336,8 +408,11 @@ let record(state: AppState, branchId: Uuid, branchRef: String): Record =
             Stdlib.Dict.get(byHash, d.dependsOnHash))
         |> Stdlib.List.unique
 
+      let was = renamedFrom(e)
       let change =
-        if e.change == "new" then
+        if was != "" then
+          "renamed"
+        else if e.change == "new" then
           "new"
         else if followedOnBranch(rows, e.name) then
           "followed"
@@ -345,10 +420,10 @@ let record(state: AppState, branchId: Uuid, branchRef: String): Record =
           "edited"
 
       let hunk =
-        if change == "followed" then
+        if change == "followed" || change == "renamed" then
           []
         else
-          Stdlib.String.splitOnNewline(Branch.sourceChange(branchId, e, leaf))
+          hunkOf(branchId, e, leaf)
 
       let newEffects =
         if e.kind != "fn" then
@@ -376,6 +451,7 @@ let record(state: AppState, branchId: Uuid, branchRef: String): Record =
           { name = e.name
             kind = e.kind
             change = change
+            was = was
             hash = e.hash
             parentHash = e.parentHash
             uses = uses
@@ -395,6 +471,43 @@ let record(state: AppState, branchId: Uuid, branchRef: String): Record =
       { item with risk = risk, reasons = reasons })
     |> bottomUp
 
+  let renamed = items |> Stdlib.List.map(fun i -> i.was)
+
+  let removed =
+    gone
+    |> Stdlib.List.filter(fun b ->
+      Stdlib.Bool.not(Stdlib.List.contains(renamed, SCM.Conflicts.fqn(b.owner, b.modules, b.name))))
+    |> Stdlib.List.map(fun b ->
+      let name = SCM.Conflicts.fqn(b.owner, b.modules, b.name)
+      let callers =
+        match LanguageTools.ProgramTypes.ItemKind.fromString(b.itemType) with
+        | Some(k) ->
+          SCM.Deps.dependents(branchId, [ (SCM.Deps.locationOf(b.owner, b.modules, b.name), k) ])
+          |> Stdlib.Result.map(Stdlib.List.length)
+          |> Stdlib.Result.withDefault(0)
+        | None -> 0
+
+      let item =
+        Item
+          { name = name
+            kind = b.itemType
+            change = "removed"
+            was = ""
+            hash = ""
+            parentHash = b.hash
+            uses = []
+            hunk = []
+            newEffects = []
+            tests = []
+            callers = callers
+            typeCheck = "checked"
+            risk = "low"
+            reasons = [] }
+
+      let (risk, reasons) = riskOf(item, false)
+      { item with risk = risk, reasons = reasons })
+
+  let items = Stdlib.List.concat(items, removed)
   let policy = Permissions.Command.currentPolicy()
   let reach =
     items
@@ -449,6 +562,7 @@ let mark(item: Item): String =
   match item.change with
   | "new" -> "+"
   | "followed" -> ">"
+  | "removed" -> "-"
   | _ -> "~"
 
 
@@ -456,8 +570,8 @@ let kindText(kind: String): String =
   if kind == "value" then "val" else kind
 
 
-/// The facts after an item's name, in parentheses: `(fails)`, `(+effect http)`.
-let note(item: Item): String =
+/// The facts after an item's name: `fails`, `+effect http`, `was Me.Shop.total`.
+let note(item: Item): List<String> =
   let fails =
     if item.kind == "test" && Stdlib.Bool.not(Stdlib.List.isEmpty(failing(item.tests))) then
       [ "fails" ]
@@ -470,9 +584,8 @@ let note(item: Item): String =
     else
       item.newEffects |> Stdlib.List.map(fun e -> "+effect " + e)
 
-  match Stdlib.List.concat(fails, effects) with
-  | [] -> ""
-  | facts -> "(" + Stdlib.String.join(facts, ", ") + ")"
+  let was = if item.was == "" then [] else [ "was " + item.was ]
+  Stdlib.List.flatten([ fails, effects, was ])
 
 
 /// `3 tests pass`, `1 of 3 tests fails`, or "" with none.
@@ -519,6 +632,8 @@ let verdict(r: Record): String =
     Stdlib.List.flatten(
       [ nonZero(count("new"), "new")
         nonZero(count("edited"), "changed")
+        nonZero(count("renamed"), "renamed")
+        nonZero(count("removed"), "removed")
         nonZero(count("followed"), "followed") ])
 
   let high =
@@ -570,6 +685,7 @@ let printRecord(r: Record, output: Output.Mode): Unit =
     match item.change with
     | "new" -> paint(Stdlib.Cli.UI.Colors.greenText, "+")
     | "followed" -> paint(Stdlib.Cli.UI.Colors.dimText, ">")
+    | "removed" -> paint(Stdlib.Cli.UI.Colors.redText, "-")
     | _ -> paint(Stdlib.Cli.UI.Colors.yellowText, "~")
 
   // past this many, plain followed items are counted per module rather than listed
@@ -582,22 +698,28 @@ let printRecord(r: Record, output: Output.Mode): Unit =
   |> Stdlib.List.filter(fun item -> Stdlib.Bool.not(collapse && quiet(item)))
   |> Stdlib.List.iter(fun item ->
     let kind = Stdlib.String.padEnd(kindText(item.kind), ' ', kindWidth)
+    let notes = note(item)
     let facts =
-      match note(item) with
-      | "" -> ""
-      | n -> "  " + n
+      match notes with
+      | [] -> ""
+      | n -> "  (" + Stdlib.String.join(n, ", ") + ")"
 
     if item.change != "followed" then Stdlib.printLine("") else ()
 
     if pretty then
-      Stdlib.printLine($"  {markText(item)} {kind} {item.name}{facts}")
+      Stdlib.printLine($"{markText(item)} {kind} {item.name}{facts}")
     else
-      Stdlib.printLine(
-        Stdlib.String.join([ mark(item), kindText(item.kind), item.name, note(item) ], "\t"))
+      let fields = [ mark(item), kindText(item.kind), item.name ]
+      let fields =
+        match notes with
+        | [] -> fields
+        | n -> Stdlib.List.append(fields, Stdlib.String.join(n, ", "))
+
+      Stdlib.printLine(Stdlib.String.join(fields, "\t"))
 
     if item.change != "followed" then
       Stdlib.printLine("    " + riskLine(item, pretty))
-      item.hunk |> Stdlib.List.iter(fun l -> Stdlib.printLine("      " + l))
+      item.hunk |> Stdlib.List.iter(fun l -> Stdlib.printLine("    " + l))
 
       failing(item.tests)
       |> Stdlib.List.iter(fun t ->
@@ -610,13 +732,13 @@ let printRecord(r: Record, output: Output.Mode): Unit =
     Stdlib.printLine("")
     followed
     |> Stdlib.List.filter(quiet)
-    |> Stdlib.List.groupBy(fun i -> Branch.moduleOf(i.name))
+    |> Stdlib.List.groupBy(fun i -> moduleOf(i.name))
     |> Stdlib.List.iter(fun((modulePath, inModule)) ->
       let n = Text.plural(Stdlib.List.length(inModule), "item")
       if pretty then
-        Stdlib.printLine($"  {paint(Stdlib.Cli.UI.Colors.dimText, ">")} module {modulePath}  ({n})")
+        Stdlib.printLine($"{paint(Stdlib.Cli.UI.Colors.dimText, ">")} module {modulePath}  ({n})")
       else
-        Stdlib.printLine(Stdlib.String.join([ ">", "module", modulePath, $"({n})" ], "\t")))
+        Stdlib.printLine(Stdlib.String.join([ ">", "module", modulePath, n ], "\t")))
 
   let ungranted = r.reach |> Stdlib.List.filter(fun e -> e.grant == "missing")
   if Stdlib.Bool.not(Stdlib.List.isEmpty(ungranted)) then
