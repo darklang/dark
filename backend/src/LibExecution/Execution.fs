@@ -46,7 +46,7 @@ let noTestContext : RT.TestContext =
   { isPackageTest = false
     sideEffectCount = 0
     inRunner = false
-    impureInRunner = NoImpure
+    impureInRunner = RT.NoImpure
 
     exceptionReports = []
     postTestExecutionHook = fun _ -> () }
