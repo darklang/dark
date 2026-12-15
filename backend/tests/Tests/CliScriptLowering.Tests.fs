@@ -433,8 +433,7 @@ let private testCallToALaterNestedFnIsNamed =
 /// `dark run` checks a script's types before running it only when one of its bare numbers could
 /// be something other than an Int64 or a Float64.
 let private testWhichScriptsMeetOtherNumbers =
-  let meets code =
-    Cli.meetsOtherNumbers (executionStateFor pmPT false) (parse code)
+  let meets code = Cli.meetsOtherNumbers (executionStateFor pmPT false) (parse code)
   testList
     "which scripts can meet a number type other than Int64"
     [ test "plain scripts can't" {
