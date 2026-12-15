@@ -451,6 +451,18 @@ let private fieldName (state : ParserState) (k : int) (sep : Token) =
   | TIdent name when tok state (k + 1) = sep -> Some name
   | t when isKeyword t && tok state (k + 1) = sep -> Some(txt state k)
   | _ -> None
+/// An "expected an expression" where another mistake was already reported at the same
+/// spot says nothing new: it is what that mistake left behind.
+let withoutFollowOns (diagnostics : List<Diagnostic>) : List<Diagnostic> =
+  let isFollowOn (d : Diagnostic) =
+    d.message.StartsWith "expected an expression, found"
+    && diagnostics
+       |> List.exists (fun other ->
+         not (obj.ReferenceEquals(other, d))
+         && other.range.start = d.range.start
+         && not (other.message.StartsWith "expected an expression"))
+  diagnostics |> List.filter (fun d -> not (isFollowOn d))
+
 // a missing closing delimiter: point back at its opener
 let errUnclosed
   (state : ParserState)
@@ -465,7 +477,8 @@ let errUnclosed
     i
     $"expected '{closeSym}' to close the '{openSym}' at line {openR.start.row + 1}:{openR.start.column + 1}, found {foundDesc state i}"
     [ (openR, $"the '{openSym}' opened here") ]
-    None
+    (Some
+      $"add '{closeSym}' where the '{openSym}' from line {openR.start.row + 1} should end")
 
 // --- recursion-depth guard ---
 // parseExpr/parseTypeRef/parsePatternBase recurse per nesting level, so a
@@ -5069,7 +5082,8 @@ and parseFile (rootScope : ItemScope) (state : ParserState) : ParseResult =
       rng state 0
   let sf : WT.SourceFile =
     { range = fileRange; declarations = topDecls; exprsToEval = topExprs }
-  { parsed = Some(WT.SourceFile sf); diagnostics = List.ofSeq state.diagnostics }
+  { parsed = Some(WT.SourceFile sf)
+    diagnostics = withoutFollowOns (List.ofSeq state.diagnostics) }
 
 /// Parse a pre-tokenized stream. Part of the rec chain so string interpolation
 /// can recursively parse the (range-offset) sub-tokens of each `{expr}`.

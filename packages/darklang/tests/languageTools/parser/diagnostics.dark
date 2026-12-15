@@ -98,13 +98,11 @@ test goldenMessages =
       // the unfinished arm is missing both its arrow and its body
       golden(
         "match x with | Ok(v) -> v | Error",
-        [ "expected '->' in match case, found end of file"
-          "expected an expression, found end of file" ])
+        [ "expected '->' in match case, found end of file" ])
 
       golden(
         "let x = [1, 2",
-        [ "expected ']' to close the '[' at line 1:9, found end of file"
-          "expected an expression, found end of file" ])
+        [ "expected ']' to close the '[' at line 1:9, found end of file" ])
 
       golden("[1; 2]", [ "expected ',' between list items, found ';'" ])
 

@@ -176,14 +176,83 @@ let withDisplayHint(
     |> Stdlib.List.flatten
 
   let stop = if Stdlib.String.endsWith(message, ".") then "" else "."
-  match Stdlib.List.findFirst(candidates, fun loc ->
-          Stdlib.Option.isSome(LanguageTools.PackageManager.Function.find(branchId, loc))) with
-  | Some(loc) -> $"{message}{stop} Try `{render(loc)}`"
-  | None ->
-    if isDisplay then
-      $"{message}{stop} `Stdlib.inspect` shows any value."
+  let withHint =
+    match Stdlib.List.findFirst(candidates, fun loc ->
+            Stdlib.Option.isSome(LanguageTools.PackageManager.Function.find(branchId, loc))) with
+    | Some(loc) -> $"{message}{stop} Try `{render(loc)}`"
+    | None ->
+      if isDisplay then
+        $"{message}{stop} `Stdlib.inspect` shows any value."
+      else
+        message
+
+  match argumentHint(branchId, issue) with
+  | "" -> withHint
+  | extra ->
+    if Stdlib.String.endsWith(withHint, ".") then
+      withHint + extra
     else
-      message
+      withHint + "." + extra
+
+
+/// Under a wrong argument: the parameter it went to, and a Stdlib fn that turns what was
+/// passed into what was wanted, when there is one.
+let argumentHint(branchId: Uuid, issue: LanguageTools.AtRestTypeChecker.Issue): String =
+  match issue.code, issue.context, issue.expected, issue.actual with
+  | TypeMismatch, At(FunctionArgument(position, Some(callee))), Some(expected), Some(actual) ->
+    let fullName =
+      if Stdlib.String.startsWith(callee, "Stdlib.") then
+        "Darklang." + callee
+      else
+        callee
+
+    let parameter =
+      match Stdlib.String.split(fullName, ".") |> Stdlib.List.reverse with
+      | [name, ...reversedModules] ->
+        match reversedModules |> Stdlib.List.reverse with
+        | [owner, ...modules] ->
+          LanguageTools.PackageManager.Function.find(
+            branchId,
+            LanguageTools.ProgramTypes.ItemLocation
+              { owner = owner, modules = modules, name = name })
+          |> Stdlib.Option.andThen(fun h -> LanguageTools.PackageManager.Function.get(h))
+          |> Stdlib.Option.andThen(fun fn -> Stdlib.List.getAt(fn.parameters, position))
+          |> Stdlib.Option.map(fun p -> $" It goes to `{p.name}`.")
+          |> Stdlib.Option.withDefault("")
+        | [] -> ""
+      | [] -> ""
+
+    let conversion =
+      match typeWord(actual), typeWord(expected) with
+      | Some(from), Some(target) when from != target && target != "string" ->
+        match Search.byType(branchId, from, target)
+              |> Stdlib.List.filter(fun item -> Search.convertsByName(item.location.name)) with
+        | [item, ...] ->
+          let name =
+            Stdlib.String.join(Stdlib.List.append(item.location.modules, item.location.name), ".")
+
+          $" `{name}` converts it."
+        | [] -> ""
+      | _ -> ""
+
+    parameter + conversion
+  | _ -> ""
+
+
+/// The word <fn Search.byType> uses for a checker type.
+let typeWord(t: LanguageTools.AtRestTypeChecker.StaticType): Option<String> =
+  match t with
+  | TString -> Some("string")
+  | TInt64 -> Some("int64")
+  | TFloat64 -> Some("float64")
+  | TBool -> Some("bool")
+  | TChar -> Some("char")
+  | TBytes -> Some("bytes")
+  | TDateTime -> Some("datetime")
+  | TUuid -> Some("uuid")
+  | TDecimal -> Some("decimal")
+  | TBigInt -> Some("bigint")
+  | _ -> None
 
 
 let sameOrMirrored(

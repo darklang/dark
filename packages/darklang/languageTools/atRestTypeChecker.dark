@@ -777,9 +777,11 @@ let contextToStringWith(
       |> Stdlib.String.join(", ")
 
     let noun = if Stdlib.List.length(idents) == 1 then "field" else "fields"
-    match code with
-    | MissingRecordField -> $"Record is missing {noun}: {quoted}"
-    | _ -> quoted
+    match code, idents with
+    | MissingRecordField, _ -> $"Record is missing {noun}: {quoted}"
+    | UnknownVariable, [ident, ...near] ->
+      $"Local variable '{ident}' is not in scope. {Suggest.sentence(near)}"
+    | _, _ -> quoted
   | UnknownCase(written, cases) -> unknownCaseToString("The enum", written, cases)
   | Duplicate(ident, site) -> $"'{ident}' is {duplicateSiteToString(site)} more than once"
   | Ambiguous(subject) ->

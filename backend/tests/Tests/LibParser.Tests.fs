@@ -1077,7 +1077,8 @@ let private goldenDiagnosticsTests =
             + "    |             ^\n"
             + "  note: the '(' opened here (1:9)\n"
             + "  1 | let x = (1 +\n"
-            + "    |         ^"
+            + "    |         ^\n"
+            + "  hint: add ')' where the '(' from line 1 should end"
           Expect.equal rendered expected "full rendering"
         | other -> failtest $"expected one diagnostic, got {other}")
       testCase
