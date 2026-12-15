@@ -305,6 +305,11 @@ test configDefaultsCarryTheStack =
   |> Stdlib.Test.equal(2)
 
 
+test configDefaultsUseTheStoredTimeout =
+  (Stdlib.HttpServer.Config.defaults(Stdlib.Net.Port.httpAlt)).requestTimeoutMs
+  |> Stdlib.Test.equal(None)
+
+
 test corsAllowsListedOrigins =
   let cors = Stdlib.HttpServer.Middleware.cors([ "https://app.test" ])
   let preflight =

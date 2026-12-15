@@ -194,6 +194,9 @@ The time limit is 30 seconds. To change it, set `http.requestTimeoutMs`:
 dark config set http.requestTimeoutMs 60000
 ```
 
+A server started from code can set its own limit in its config instead:
+`requestTimeoutMs = Some(60000)`, or `Some(0)` for none.
+
 ## Read an HTTP request
 
 A request has this type:

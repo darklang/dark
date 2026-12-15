@@ -399,6 +399,10 @@ module Config =
       /// Maximum request body size in bytes (over-limit → 413).
       maxBodyBytes: Int64
 
+      /// How long a handler may run before the server answers 504, in ms; `Some(0)` is no
+      /// limit. `None` uses the store's `http.requestTimeoutMs` (30 s if unset).
+      requestTimeoutMs: Option<Int64>
+
       /// Wraps every handler, first listed outermost (<type Stdlib.HttpServer.Middleware>).
       middleware: List<Middleware> }
 
@@ -413,6 +417,7 @@ module Config =
       { address = "127.0.0.1"
         port = port
         maxBodyBytes = defaultMaxBodyBytes
+        requestTimeoutMs = None
         middleware = Middleware.defaults() }
 
 
@@ -432,6 +437,7 @@ let serve(
       Net.Port.toInt64(config.port),
       handler,
       config.maxBodyBytes,
+      config.requestTimeoutMs,
       config.middleware,
       onListening)
 
@@ -476,5 +482,6 @@ let serveLive(
       first,
       dev,
       config.maxBodyBytes,
+      config.requestTimeoutMs,
       config.middleware,
       onListening)
