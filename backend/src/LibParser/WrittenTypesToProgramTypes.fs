@@ -641,8 +641,18 @@ module Expr =
             processedArgs
           )
         | Error _ ->
-          let expr = toPT context callee
-          PT.EApply(id, expr, processedTypeArgs, processedArgs)
+          // a fn calling itself by its full name, saved for the first time, is not in the
+          // store yet: that is recursion, not a missing name
+          let callsItselfByFullName =
+            match name, context.currentFnName with
+            | WT.Unresolved { head = head; tail = tail }, Some currentFnName ->
+              head :: tail = currentFnName
+            | _ -> false
+          if callsItselfByFullName then
+            PT.EApply(id, PT.ESelf(gid ()), processedTypeArgs, processedArgs)
+          else
+            let expr = toPT context callee
+            PT.EApply(id, expr, processedTypeArgs, processedArgs)
     | WT.EApply(_, lhs, typeArgs, args) ->
       let id = gid ()
       let name = toPT context lhs

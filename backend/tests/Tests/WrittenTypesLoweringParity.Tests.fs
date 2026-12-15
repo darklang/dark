@@ -316,7 +316,7 @@ let tests =
              [ "Tests"; "M"; "f" ],
              [ "x" ],
              "match 99 with | x -> x")
-            // a QUALIFIED self-call is a normal reference, not ESelf (matches F#)
+            // a qualified self-call to a fn not in the store yet is recursion (ESelf)
             ("qualified-self-call",
              [ "M" ],
              [ "Tests"; "M"; "f" ],
