@@ -350,7 +350,15 @@ let private splitIntSuffix
   (i : int)
   : TokenRange * TokenRange =
   let text = txt state i
-  let digitCount = text |> Seq.takeWhile System.Char.IsDigit |> Seq.length
+  let digitCount =
+    let radixDigits (isDigit : char -> bool) =
+      2 + (text |> Seq.skip 2 |> Seq.takeWhile isDigit |> Seq.length)
+    if text.StartsWith "0x" || text.StartsWith "0X" then
+      radixDigits System.Char.IsAsciiHexDigit
+    elif text.StartsWith "0b" || text.StartsWith "0B" then
+      radixDigits (fun c -> c = '0' || c = '1')
+    else
+      text |> Seq.takeWhile System.Char.IsDigit |> Seq.length
   splitTrailingRange state i (text.Length - digitCount)
 
 let private literalTextRanges
