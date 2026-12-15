@@ -690,7 +690,9 @@ gate_crash_mid_write() {
   # schema and release steps and tops up the seed
   otherBuild() { q "UPDATE store_stamp_v0 SET build = 'another-build'"; }
   upgraded() {
-    want "$1: the upgrade finished on the next open" '^[^a]' "$(q 'SELECT build FROM store_stamp_v0')"
+    local build; build=$(q 'SELECT build FROM store_stamp_v0')
+    if [[ -n "$build" && "$build" != "another-build" ]]; then ok "$1: the upgrade finished on the next open"
+    else bad "$1: the upgrade finished on the next open" "$build"; fi
     want "$1: the saved fn is still there" '^1$' "$(x eval 'Me.Crash.base()' | tail -1)"
   }
   sweep "an upgrade" otherBuild upgraded eval '1'
