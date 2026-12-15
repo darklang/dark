@@ -46,7 +46,7 @@ let json(body: Option<Result<String, Stdlib.Json.SerializeError.SerializeError>>
 /// A call of <param name>, spelled <param originalName>.
 let call(
   name: LanguageTools.ProgramTypes.FQFnName.FQFnName,
-  location: Option<LanguageTools.ProgramTypes.PackageLocation>,
+  location: Option<LanguageTools.ProgramTypes.ItemLocation>,
   originalName: List<String>,
   args: List<LanguageTools.ProgramTypes.Expr>)
   : LanguageTools.ProgramTypes.Expr =
@@ -66,7 +66,7 @@ let call(
 /// Bytes as compiled code can build them: `Builtin.unwrap(Stdlib.Base64.decode("<base64>"))`.
 let bytesLiteral(bytes: Bytes): Result<LanguageTools.ProgramTypes.Expr, String> =
   let decode =
-    LanguageTools.ProgramTypes.PackageLocation
+    LanguageTools.ProgramTypes.ItemLocation
       { owner = "Darklang", modules = [ "Stdlib", "Base64" ], name = "decode" }
 
   match LanguageTools.PackageManager.Function.find(branchId, decode) with

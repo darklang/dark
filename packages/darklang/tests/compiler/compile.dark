@@ -948,9 +948,9 @@ test aJsonReportIsTheReportAndItsExitCode =
 /// The body the package server hands the compiler for the fixture val <param name>.
 let served(name: String): LanguageTools.ProgramTypes.Expr =
   let hash =
-    LanguageTools.PackageManager.Value.find(
-      SCM.Branch.mainBranchId,
-      LanguageTools.ProgramTypes.parsePackageLocation($"{fixtures}.{name}"))
+    LanguageTools.ProgramTypes.ItemLocation.parse($"{fixtures}.{name}")
+    |> Stdlib.Option.andThen(fun loc ->
+      LanguageTools.PackageManager.Value.find(SCM.Branch.mainBranchId, loc))
     |> Builtin.unwrap
 
   let value = LanguageTools.PackageManager.Value.get(hash) |> Builtin.unwrap
