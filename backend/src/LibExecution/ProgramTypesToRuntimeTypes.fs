@@ -788,18 +788,21 @@ module Expr =
       let listReg = rc
       let init = (rc + 1, [], [])
 
+      // built backwards: appending to what's built so far is quadratic in a long literal
       let (regCounter, instrs, itemResultRegs) =
         items
         |> List.fold
           (fun (rc, instrs, itemResultRegs) item ->
             let itemInstrs = toRT symbols rc currentFnName item
             (itemInstrs.registerCount,
-             instrs @ itemInstrs.instructions,
-             itemResultRegs @ [ itemInstrs.resultIn ]))
+             itemInstrs.instructions :: instrs,
+             itemInstrs.resultIn :: itemResultRegs))
           init
 
       { registerCount = regCounter
-        instructions = instrs @ [ RT.CreateList(listReg, itemResultRegs) ]
+        instructions =
+          List.concat (List.rev instrs)
+          @ [ RT.CreateList(listReg, List.rev itemResultRegs) ]
         resultIn = listReg }
 
 
@@ -807,6 +810,7 @@ module Expr =
       let dictReg = rc
       let init = (rc + 1, [], [])
 
+      // built backwards, as for lists
       let (regCounter, instrs, entryPairs) =
         items
         |> List.fold
@@ -815,12 +819,14 @@ module Expr =
             let valueInstrs =
               toRT symbols keyInstrs.registerCount currentFnName value
             (valueInstrs.registerCount,
-             instrs @ keyInstrs.instructions @ valueInstrs.instructions,
-             entryPairs @ [ (keyInstrs.resultIn, valueInstrs.resultIn) ]))
+             valueInstrs.instructions :: keyInstrs.instructions :: instrs,
+             (keyInstrs.resultIn, valueInstrs.resultIn) :: entryPairs))
           init
 
       { registerCount = regCounter
-        instructions = instrs @ [ RT.CreateDict(dictReg, entryPairs) ]
+        instructions =
+          List.concat (List.rev instrs)
+          @ [ RT.CreateDict(dictReg, List.rev entryPairs) ]
         resultIn = dictReg }
 
 
