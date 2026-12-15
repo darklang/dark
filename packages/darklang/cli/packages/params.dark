@@ -129,7 +129,7 @@ let execute(state: AppState, args: List<String>): AppState =
       let body =
         LanguageTools.Refactor.rearrangeCalls(
           fn.hash,
-          true,
+          LanguageTools.Refactor.Body.ItsOwn,
           plan,
           oldCount,
           LanguageTools.Refactor.renumberArgs(plan, fn.body))
@@ -147,7 +147,12 @@ let execute(state: AppState, args: List<String>): AppState =
           | Some(newHash) ->
             let _ = updateDocsThatChanged(branchId, loc, fnKind, newHash, [ newFn ])
             Rename.followAll(branchId, repoints, fun(_, _, b) ->
-              LanguageTools.Refactor.rearrangeCalls(newHash, false, plan, oldCount, b)))
+              LanguageTools.Refactor.rearrangeCalls(
+                newHash,
+                LanguageTools.Refactor.Body.Another,
+                plan,
+                oldCount,
+                b)))
 
       match saved with
       | Error(e) ->

@@ -308,12 +308,18 @@ let renumberArgs(plan: List<Param>, body: ProgramTypes.Expr): ProgramTypes.Expr 
     body)
 
 
-/// Every call of the fn <param hash> (and, with <param self>, the body's own recursive calls) that
+/// Whose body <fn rearrangeCalls> rewrites: the fn's own, where `self` calls it, or another's.
+type Body =
+  | ItsOwn
+  | Another
+
+
+/// Every call of the fn <param hash> (and, in <param whose> own body, its recursive calls) that
 /// passes <param oldCount> arguments, with its arguments arranged per <param plan>. A pipe into the
 /// fn stays a pipe while the piped value stays first, and becomes a plain call when it moves.
 let rearrangeCalls(
   hash: ProgramTypes.Hash,
-  self: Bool,
+  whose: Body,
   plan: List<Param>,
   oldCount: Int64,
   e: ProgramTypes.Expr)
@@ -321,7 +327,10 @@ let rearrangeCalls(
   let isTarget = fun f ->
     match f with
     | EFnName(_, name, _, _) -> calls(name, hash)
-    | ESelf(_) -> self
+    | ESelf(_) ->
+      match whose with
+      | ItsOwn -> true
+      | Another -> false
     | _ -> false
 
   let pipedStaysFirst =
