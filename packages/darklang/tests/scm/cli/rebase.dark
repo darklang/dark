@@ -310,3 +310,25 @@ test rebaseAfterTheParentRenamedAwayANameTheChildChanged =
         [ "Tests.App.a: feat kept over sub (removal is newer)"
           "Tests.App.k: feat kept over sub (later-origin-ts)" ],
         "and main, nothing having settled them") ])
+
+
+// Main's f only followed its change to g, so it is stamped after the branch's edit to f. The edit is
+// kept anyway, now calling main's g, and h follows it.
+test rebaseKeepsTheBranchsEditOverMainsFollowedCopy =
+  scenario(fun dark ->
+    [ save(dark, "Tests.App.g", "(): Int64 = 1")
+      save(dark, "Tests.App.f", "(): Int64 = Tests.App.g() * 2")
+      save(dark, "Tests.App.h", "(): Int64 = Tests.App.f() + 0")
+      commit(dark, "base")
+      switch(dark, "feat")
+      save(dark, "Tests.App.f", "(): Int64 = Tests.App.g() * 3")
+      commit(dark, "feat: f times 3")
+      switch(dark, "main")
+      save(dark, "Tests.App.g", "(): Int64 = 10")
+      commit(dark, "main changes g")
+      evals(dark, "Tests.App.h()", "20", "main's f and h followed g")
+      switch(dark, "feat")
+      run(dark, [ "rebase" ])
+      evals(dark, "Tests.App.g()", "10", "the branch runs main's g")
+      evals(dark, "Tests.App.f()", "30", "and its own f, calling it")
+      evals(dark, "Tests.App.h()", "30", "and h follows that f") ])

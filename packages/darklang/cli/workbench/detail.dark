@@ -534,6 +534,8 @@ let conflictDetail(state: State): String =
     let whyText =
       match c.reason with
       | "later-origin-ts" -> "both sides changed it; the newer edit was kept"
+      | "edit-over-followed" ->
+        "one side edited it and the other only followed a change; the edit was kept"
       | "tie-break-by-hash" ->
         "both sides changed it at the same stamp; the tie broke deterministically"
       | other -> other

@@ -366,7 +366,8 @@ let private bindingOfRow (row : ScmBindings.Binding) : Detect.Binding =
     hash = row.hash
     originTs = row.originTs
     author = ""
-    previous = row.previous }
+    previous = row.previous
+    followed = row.followed }
 
 let private removalOfRow (row : ScmBindings.Binding) : Detect.Removal =
   { owner = row.owner
@@ -972,123 +973,6 @@ let private ownIdsOn
     "SELECT id FROM package_ops WHERE branch_id = @b"
     [ "@b", box (string branchId) ]
 
-/// MERGE <param branchId> into its parent.
-///
-/// One transaction: into MAIN, commit what is uncommitted under one merge commit (a commit of its own
-/// when nothing is); move the branch's ops and commits to the parent and fold the ops into the
-/// parent's layers; into a BRANCH, move the bases too; mark it merged; record the conflicts. Values
-/// that landed in main are evaluated after the transaction commits.
-///
-/// First, as a rebase does, the branch's callers of names the parent moved (<param repoints>, which
-/// Dark finds) are repointed at the parent's version, each a propagation of its own, so what lands
-/// calls what the parent runs. Into main they land in the merge's commit; into a branch they are
-/// committed on the branch first, so they do not arrive as the parent's uncommitted work. Stopped
-/// before the merge, the branch holds the repoints and merging again carries on from there.
-///
-/// Conflicts still pending on the branch, which a rebase recorded there, move to the parent with it.
-///
-/// The gate and the conflicts are read next, and the frontier is read again inside the transaction:
-/// if the branch moved in between, nothing is written and the answer says so.
-let merge
-  (branchId : PT.BranchId)
-  (repoints : List<Repoint>)
-  (repoint : Repoint -> unit)
-  : Result<Reconciled, Failure> =
-  match gate branchId with
-  | Error r -> Error(Refused r)
-  | Ok() ->
-    let parent = parentOf branchId
-    let parentName = branchName parent
-    let followed =
-      if List.isEmpty repoints then
-        Ok()
-      else
-        let before = draftIds branchId
-        for r in repoints do
-          repoint r
-        if parent.IsMain then
-          Ok()
-        else
-          let after = draftIds branchId
-          let before = Set.ofList before
-          match after |> List.filter (fun id -> not (Set.contains id before)) with
-          | [] -> Ok()
-          | added ->
-            let c = commit branchId $"followed \"{parentName}\"" (Only added) false
-            c |> Result.map (fun (_ : Committed) -> ())
-    match followed with
-    | Error e -> Error e
-    | Ok() ->
-      let repointed = repoints |> List.map _.usage |> List.distinct
-      let conflicts = preview branchId
-      let name = branchName branchId
-      let frontier = ScmOps.query (ScmOps.Own branchId) 0L
-      let moved =
-        use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString)
-        ownIdsOn conn branchId
-      let b = box (string branchId)
-      try
-        transact (fun conn ->
-          let now = ownIdsOn conn branchId
-          if Set.ofList now <> Set.ofList moved then
-            Error(Refused Moved)
-          else
-            // Into main, what lands is COMMITTED: the branch's uncommitted work would otherwise
-            // read as main's draft, work nobody did here.
-            let commitHash =
-              if parent.IsMain then
-                let message = $"merged branch \"{name}\""
-                match commitDraftOpsOn conn branchId message moved with
-                | Some h -> Some h
-                | None ->
-                  let h = markerCommitOn conn branchId false message
-                  Some h
-              else
-                None
-            step "merge.committed"
-            // The branch's history becomes the parent's.
-            let _ =
-              exec
-                conn
-                "UPDATE commits SET branch_id = @p WHERE branch_id = @b"
-                [ "@p", box (string parent); "@b", b ]
-            moveOpsOn conn branchId parent
-            step "merge.folded"
-            if not parent.IsMain then
-              // The bases move with the ops: the parent then carries the child's rebinds, and
-              // a name without a base could never conflict again.
-              let _ =
-                exec
-                  conn
-                  "INSERT OR IGNORE INTO branch_name_bases (branch_id, owner, modules, name, base_hash)
-                   SELECT @p, owner, modules, name, base_hash FROM branch_name_bases WHERE branch_id = @b"
-                  [ "@p", box (string parent); "@b", b ]
-              let _ =
-                exec
-                  conn
-                  "DELETE FROM branch_name_bases WHERE branch_id = @b"
-                  [ "@b", b ]
-              ()
-            let _ =
-              exec
-                conn
-                "UPDATE branches SET merged_at = datetime('now') WHERE id = @b"
-                [ "@b", b ]
-            step "merge.marked"
-            // Filed against the PARENT: the merge folded into it, and the branch is finished.
-            recordConflictsOn conn parent conflicts
-            let carried = carryPendingOn conn branchId parent
-            Ok
-              { moved = frontier.total
-                conflicts = withCarried conflicts carried
-                diverged = []
-                repointed = repointed
-                commit = commitHash |> Option.defaultValue "" })
-      with e ->
-        Error(Failed e.Message)
-
-
-
 /// What the parent binds now, as <param branchId> sees beneath itself, for each name the branch
 /// recorded a base for. A name bound to nothing there reads "".
 let private parentHashesForBases (branchId : PT.BranchId) : Map<string, string> =
@@ -1143,6 +1027,15 @@ let private movesKey
       | _ -> false)
 
 /// The parent's side won <param c>: the version a reconciliation keeps is the local candidate's.
+/// Would the fold, which goes by stamp alone, keep the parent's version of <param c>'s name?
+let private foldPicksParent (c : Detect.Conflict) : bool =
+  let side (name : string) =
+    c.candidates |> List.tryFind (fun cand -> cand.side = name)
+  match side "incoming", side "local" with
+  | Some inc, Some loc when inc.hash <> "" && loc.hash <> "" ->
+    not (LibExecution.Lww.incomingWins inc.originTs inc.hash loc.originTs loc.hash)
+  | _ -> false
+
 let private parentWon (c : Detect.Conflict) : bool =
   c.candidates
   |> List.exists (fun cand -> cand.side = "local" && cand.hash = c.autoResolvedTo)
@@ -1234,6 +1127,32 @@ let rebase
               commit = "" })
       match result with
       | Ok _ ->
+        // An edit of the branch's beat the parent's followed version: what the parent's version
+        // reaches, the branch's callers of it included, follows the branch's edit as it stands now.
+        for c in
+          conflicts
+          |> List.filter (fun c ->
+            c.reason = "edit-over-followed" && not (parentWon c)) do
+          let parents =
+            c.candidates
+            |> List.tryFind (fun cand -> cand.side = "local" && cand.hash <> "")
+          let now =
+            ScmBindings.query (
+              ScmBindings.At(
+                branchId,
+                [ { owner = c.owner; modules = c.modules; name = c.name } ]
+              )
+            )
+            |> List.tryFind (fun b -> b.itemType = c.itemType)
+          match parents, now with
+          | Some p, Some n when n.hash <> p.hash ->
+            repoint
+              { usage = ""
+                dependency = locationOfConflict c
+                kind = itemKindOf c.itemType
+                fromHash = PT.Hash p.hash
+                toHash = PT.Hash n.hash }
+          | _ -> ()
         // The callers of a version that lost now follow the one that won, the way an override's
         // callers do. A removal that won leaves nothing to follow.
         for c in conflicts |> List.filter parentWon do
@@ -1351,6 +1270,142 @@ let keepMine
         Ok())
   with e ->
     Error(Failed e.Message)
+
+/// The fold picks by stamp, and an edit beats a followed version however late that was stamped. Where
+/// the parent's followed version is the later one, the branch's edit is kept past it (`keepMine`), so
+/// the fold lands it. The conflicts settled so.
+let private keepEdits
+  (branchId : PT.BranchId)
+  : Result<List<Detect.Conflict>, Failure> =
+  let settled =
+    preview branchId
+    |> List.filter (fun c -> c.reason = "edit-over-followed" && foldPicksParent c)
+  settled
+  |> List.fold
+    (fun acc c ->
+      acc |> Result.bind (fun () -> keepMine branchId c.owner c.modules c.name))
+    (Ok())
+  |> Result.map (fun () -> settled)
+
+/// MERGE <param branchId> into its parent.
+///
+/// One transaction: into MAIN, commit what is uncommitted under one merge commit (a commit of its own
+/// when nothing is); move the branch's ops and commits to the parent and fold the ops into the
+/// parent's layers; into a BRANCH, move the bases too; mark it merged; record the conflicts. Values
+/// that landed in main are evaluated after the transaction commits.
+///
+/// First, as a rebase does, the branch's callers of names the parent moved (<param repoints>, which
+/// Dark finds) are repointed at the parent's version, each a propagation of its own, so what lands
+/// calls what the parent runs. Into main they land in the merge's commit; into a branch they are
+/// committed on the branch first, so they do not arrive as the parent's uncommitted work. Stopped
+/// before the merge, the branch holds the repoints and merging again carries on from there.
+///
+/// Conflicts still pending on the branch, which a rebase recorded there, move to the parent with it.
+///
+/// The gate and the conflicts are read next, and the frontier is read again inside the transaction:
+/// if the branch moved in between, nothing is written and the answer says so.
+let merge
+  (branchId : PT.BranchId)
+  (repoints : List<Repoint>)
+  (repoint : Repoint -> unit)
+  : Result<Reconciled, Failure> =
+  match gate branchId with
+  | Error r -> Error(Refused r)
+  | Ok() ->
+    let parent = parentOf branchId
+    let parentName = branchName parent
+    let followed =
+      if List.isEmpty repoints then
+        Ok()
+      else
+        let before = draftIds branchId
+        for r in repoints do
+          repoint r
+        if parent.IsMain then
+          Ok()
+        else
+          let after = draftIds branchId
+          let before = Set.ofList before
+          match after |> List.filter (fun id -> not (Set.contains id before)) with
+          | [] -> Ok()
+          | added ->
+            let c = commit branchId $"followed \"{parentName}\"" (Only added) false
+            c |> Result.map (fun (_ : Committed) -> ())
+    match followed |> Result.bind (fun () -> keepEdits branchId) with
+    | Error e -> Error e
+    | Ok kept ->
+      let repointed = repoints |> List.map _.usage |> List.distinct
+      let conflicts =
+        let now = preview branchId
+        now
+        @ (kept
+           |> List.filter (fun k ->
+             not (List.exists (fun (c : Detect.Conflict) -> c.id = k.id) now)))
+      let name = branchName branchId
+      let frontier = ScmOps.query (ScmOps.Own branchId) 0L
+      let moved =
+        use conn = LibDB.Sqlite.openConnection (LibDB.Sqlite.connString)
+        ownIdsOn conn branchId
+      let b = box (string branchId)
+      try
+        transact (fun conn ->
+          let now = ownIdsOn conn branchId
+          if Set.ofList now <> Set.ofList moved then
+            Error(Refused Moved)
+          else
+            // Into main, what lands is COMMITTED: the branch's uncommitted work would otherwise
+            // read as main's draft, work nobody did here.
+            let commitHash =
+              if parent.IsMain then
+                let message = $"merged branch \"{name}\""
+                match commitDraftOpsOn conn branchId message moved with
+                | Some h -> Some h
+                | None ->
+                  let h = markerCommitOn conn branchId false message
+                  Some h
+              else
+                None
+            step "merge.committed"
+            // The branch's history becomes the parent's.
+            let _ =
+              exec
+                conn
+                "UPDATE commits SET branch_id = @p WHERE branch_id = @b"
+                [ "@p", box (string parent); "@b", b ]
+            moveOpsOn conn branchId parent
+            step "merge.folded"
+            if not parent.IsMain then
+              // The bases move with the ops: the parent then carries the child's rebinds, and
+              // a name without a base could never conflict again.
+              let _ =
+                exec
+                  conn
+                  "INSERT OR IGNORE INTO branch_name_bases (branch_id, owner, modules, name, base_hash)
+                   SELECT @p, owner, modules, name, base_hash FROM branch_name_bases WHERE branch_id = @b"
+                  [ "@p", box (string parent); "@b", b ]
+              let _ =
+                exec
+                  conn
+                  "DELETE FROM branch_name_bases WHERE branch_id = @b"
+                  [ "@b", b ]
+              ()
+            let _ =
+              exec
+                conn
+                "UPDATE branches SET merged_at = datetime('now') WHERE id = @b"
+                [ "@b", b ]
+            step "merge.marked"
+            // Filed against the PARENT: the merge folded into it, and the branch is finished.
+            recordConflictsOn conn parent conflicts
+            let carried = carryPendingOn conn branchId parent
+            Ok
+              { moved = frontier.total
+                conflicts = withCarried conflicts carried
+                diverged = []
+                repointed = repointed
+                commit = commitHash |> Option.defaultValue "" })
+      with e ->
+        Error(Failed e.Message)
 
 /// TAKE THEIRS: drop every op of the branch's that binds the name, so the branch's view falls back to the
 /// parent's version, and move the name's base to the parent's. One transaction.

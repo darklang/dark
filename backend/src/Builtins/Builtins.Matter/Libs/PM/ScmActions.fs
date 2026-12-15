@@ -138,7 +138,8 @@ let private bindingFromDT (d : Dval) : Detect.Binding =
       hash = str f "hash"
       originTs = str f "originTs"
       author = str f "author"
-      previous = optionString (field f "previous") }
+      previous = optionString (field f "previous")
+      followed = false }
   | other -> Exception.raiseInternal "expected a Binding" [ "got", other ]
 
 let private removalFromDT (d : Dval) : Detect.Removal =

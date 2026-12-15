@@ -26,6 +26,8 @@ type Binding =
     author : string
     /// The hash this binding replaced, when the op said.
     previous : Option<string>
+    /// Propagation wrote it: it followed a change to something it uses, nobody edited it.
+    followed : bool
   }
 
 /// A name ENDING, as the other side told it.
@@ -91,17 +93,22 @@ let conflictId
   let bytes = System.Text.Encoding.UTF8.GetBytes(String.normalize material)
   (LibExecution.Bytes.sha256Hex bytes).Substring(0, 8)
 
-/// Does the INCOMING binding beat the LOCAL one? The fold's own rule.
+/// Does the INCOMING binding beat the LOCAL one? An edit beats a version that only followed a
+/// change, however late that was stamped; otherwise the fold's own rule.
 let incomingWins (incoming : Binding) (local : Binding) : bool =
-  LibExecution.Lww.incomingWins
-    incoming.originTs
-    incoming.hash
-    local.originTs
-    local.hash
+  if incoming.followed <> local.followed then
+    local.followed
+  else
+    LibExecution.Lww.incomingWins
+      incoming.originTs
+      incoming.hash
+      local.originTs
+      local.hash
 
 /// Why the auto-resolution picked what it did.
 let resolutionReason (incoming : Binding) (local : Binding) : string =
-  if local.originTs = "" then "no-local-stamp"
+  if incoming.followed <> local.followed then "edit-over-followed"
+  elif local.originTs = "" then "no-local-stamp"
   elif incoming.originTs = local.originTs then "tie-break-by-hash"
   else "later-origin-ts"
 

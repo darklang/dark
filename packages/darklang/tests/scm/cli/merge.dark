@@ -541,3 +541,22 @@ test aMergeLandsABranchWhoseTestsPass =
         "Tests.App.unused()",
         "3",
         "the touched test passes, so it lands") ])
+
+
+// The branch's f no longer calls g, so nothing on it is outdated; main's f followed g later. The
+// merge lands the branch's edit anyway.
+test aMergeKeepsTheBranchsEditOverMainsFollowedCopy =
+  scenario(fun dark ->
+    [ save(dark, "Tests.App.g", "(): Int64 = 1")
+      save(dark, "Tests.App.f", "(): Int64 = Tests.App.g() * 2")
+      commit(dark, "base")
+      switch(dark, "feat")
+      save(dark, "Tests.App.f", "(): Int64 = 7")
+      commit(dark, "feat: f is 7")
+      switch(dark, "main")
+      save(dark, "Tests.App.g", "(): Int64 = 10")
+      commit(dark, "main changes g")
+      evals(dark, "Tests.App.f()", "20", "main's f followed g")
+      merge(dark, "feat")
+      evals(dark, "Tests.App.f()", "7", "the branch's edit landed")
+      evals(dark, "Tests.App.g()", "10", "next to main's g") ])
