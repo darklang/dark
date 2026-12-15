@@ -191,6 +191,11 @@ let private reusable (previewable : Previewable) =
 let private inProcessMemo =
   System.Collections.Concurrent.ConcurrentDictionary<PT.Hash, bool>()
 
+// Tests that ran in the runner but called an `Impure` builtin that answers the same there
+// (`Interpreter.sameInRunner`): they keep running in the runner, but a pass is never reused.
+let private passNotReusable =
+  System.Collections.Concurrent.ConcurrentDictionary<PT.Hash, unit>()
+
 /// Whether <param test> starts inside the runner rather than in a worker. Only on positive
 /// evidence that it is provably effect free: it writes nothing, prints nothing and asks for no
 /// permission. An `Impure` builtin with no declared effect may still be on the way, since many
@@ -272,7 +277,7 @@ let private executeInProcessTest
     | SameInRunner ->
       // answered here, but an `Impure` answer can change while the test's hash stays
       // (`toRepr` once a name moves), so its pass must not be reused
-      inProcessMemo[test.hash] <- false
+      passNotReusable[test.hash] <- ()
       Some(reflectOutcome result)
     | NoImpure -> Some(reflectOutcome result))
 
@@ -346,6 +351,12 @@ let private executeIsolatedTest
              @ output.cleanupErrors)
         ))
 
+
+/// `LanguageTools.PackageManager.Test.Placement`
+let private placementName () =
+  FQTypeName.fqPackage (
+    PackageRefs.Type.LanguageTools.PackageManager.Test.placement ()
+  )
 
 let private resultKeyType () =
   TCustomType(
@@ -622,26 +633,31 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
       callEffects = set [ Effect.Clock; Effect.Raise ]
       deprecated = NotDeprecated }
 
-    { name = fn "pmTestRunsInProcess" 0
+    { name = fn "pmTestPlacement" 0
       typeParams = []
       parameters =
         [ Param.make
             "testHash"
             (TCustomType(NR.ok (PT2DT.Hash.typeName ()), []))
             "Hash of the package test to classify" ]
-      returnType = TBool
+      returnType = TCustomType(NR.ok (placementName ()), [])
       description =
-        "Whether `pmExecuteTest` runs the test inside this process rather than in a "
-        + "fresh process and store: true only when analysis shows it needs no effect, "
-        + "and false from then on once a run of it reached an `Impure` builtin."
+        "Where `pmExecuteTest` runs the test: inside this process only when analysis "
+        + "shows it needs no effect, and in a fresh process and store from then on once a "
+        + "run of it stopped at an `Impure` builtin. A pass is not reused once a run of it "
+        + "called one that answers the same in this process."
       fn =
         (function
         | state, _, _, [| hashDval |] ->
-          match pm.getTest (PT2DT.Hash.fromDT hashDval) with
-          | None -> DBool false
-          | Some test ->
-            let inProcess = runsInProcess state test
-            DBool inProcess
+          let case =
+            match pm.getTest (PT2DT.Hash.fromDT hashDval) with
+            | Some test when runsInProcess state test ->
+              if passNotReusable.ContainsKey test.hash then
+                "RunnerNotReused"
+              else
+                "Runner"
+            | _ -> "Worker"
+          DEnum(placementName (), placementName (), [], case, [])
         | _ -> incorrectArgs ())
       previewable = Impure
       callEffects = set [ Effect.PackageRead ]
