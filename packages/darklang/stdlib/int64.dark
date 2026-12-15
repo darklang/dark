@@ -165,32 +165,32 @@ let parse(s: String): Result<Int64, ParseError> =
 
 /// Converts an <type Int8> to an <type Int64>.
 let fromInt8(i: Int8): Int64 =
-  BigInt.toInt64(BigInt.fromInt8(i)) |> Option.withDefault(0)
+  Builtin.int64FromInt8(i)
 
 
 /// Converts a <type UInt8> to an <type Int64>.
 let fromUInt8(i: UInt8): Int64 =
-  BigInt.toInt64(BigInt.fromUInt8(i)) |> Option.withDefault(0)
+  Builtin.int64FromUInt8(i)
 
 
 /// Converts an <type Int16> to an <type Int64>.
 let fromInt16(i: Int16): Int64 =
-  BigInt.toInt64(BigInt.fromInt16(i)) |> Option.withDefault(0)
+  Builtin.int64FromInt16(i)
 
 
 /// Converts a <type UInt16> to an <type Int64>.
 let fromUInt16(i: UInt16): Int64 =
-  BigInt.toInt64(BigInt.fromUInt16(i)) |> Option.withDefault(0)
+  Builtin.int64FromUInt16(i)
 
 
 /// Converts an <type Int32> to an <type Int64>.
 let fromInt32(i: Int32): Int64 =
-  BigInt.toInt64(BigInt.fromInt32(i)) |> Option.withDefault(0)
+  Builtin.int64FromInt32(i)
 
 
 /// Converts a <type UInt32> to an <type Int64>.
 let fromUInt32(i: UInt32): Int64 =
-  BigInt.toInt64(BigInt.fromUInt32(i)) |> Option.withDefault(0)
+  Builtin.int64FromUInt32(i)
 
 
 /// Converts a <type UInt64> to an <type Int64>. Returns {{None}} if the value is greater than 9223372036854775807
