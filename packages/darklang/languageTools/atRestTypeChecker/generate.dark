@@ -682,15 +682,15 @@ let inferVariable(scope: Scope, id: UInt64, name: String): (Model.Ty * Model.Con
     | Mono(t) -> (t, nothing())
     | Poly(key) -> (resultOf(id), Model.Constraint.UseLocal(id, key, resultOf(id)))
   | None ->
+    // the locals spelled closest to it come along, so the message can offer them
+    let context =
+      match Suggest.near(name, Stdlib.Dict.keys(scope.locals), []) with
+      | [] -> Context.Identifier(name)
+      | near -> Context.Identifiers(Stdlib.List.prepend(near, name))
+
     (
       Model.Ty.TError,
-      report(
-        Types.error(
-          IssueCode.UnknownVariable,
-          at(id),
-          noType(),
-          noType(),
-          Context.Identifier(name))))
+      report(Types.error(IssueCode.UnknownVariable, at(id), noType(), noType(), context)))
 
 
 /// Read a package function parameter by its zero-based position. Report an invalid

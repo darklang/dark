@@ -459,6 +459,20 @@ let private fieldName (state : ParserState) (k : int) (sep : Token) =
   | TIdent name when tok state (k + 1) = sep -> Some name
   | t when isKeyword t && tok state (k + 1) = sep -> Some(txt state k)
   | _ -> None
+/// One mistake per spot: a second diagnostic where one was already reported is what the
+/// first left behind, and an "expected an expression" gives way to any other at its spot.
+let withoutFollowOns (diagnostics : List<Diagnostic>) : List<Diagnostic> =
+  let isFollowOn (d : Diagnostic) =
+    d.message.StartsWith "expected an expression, found"
+    && diagnostics
+       |> List.exists (fun other ->
+         not (obj.ReferenceEquals(other, d))
+         && other.range.start = d.range.start
+         && not (other.message.StartsWith "expected an expression"))
+  diagnostics
+  |> List.filter (fun d -> not (isFollowOn d))
+  |> List.distinctBy (fun d -> d.range.start)
+
 // a missing closing delimiter: point back at its opener
 let errUnclosed
   (state : ParserState)
@@ -473,7 +487,8 @@ let errUnclosed
     i
     $"expected '{closeSym}' to close the '{openSym}' at line {openR.start.row + 1}:{openR.start.column + 1}, found {foundDesc state i}"
     [ (openR, $"the '{openSym}' opened here") ]
-    None
+    (Some
+      $"add '{closeSym}' where the '{openSym}' from line {openR.start.row + 1} should end")
 
 // --- recursion-depth guard ---
 // parseExpr/parseTypeRef/parsePatternBase recurse per nesting level, so a
@@ -1021,11 +1036,16 @@ let isNegLitArg (state : ParserState) (k : int) : bool =
 let private errCollectionSemicolon
   (state : ParserState)
   (i : int)
-  (message : string)
+  (items : string)
+  (example : string)
   =
-  errFull state DiagnosticCode.expected i message [] None
-
-let private listCommas = "Dark separates list items with commas: `[a, b]`"
+  errFull
+    state
+    DiagnosticCode.expected
+    i
+    $"expected ',' between {items}, found ';'"
+    []
+    (Some $"Dark separates {items} with commas: `{example}`")
 
 // Report a `;` between statements, then skip it as if it were a newline. Only a
 // newline separates statements.
@@ -1048,7 +1068,18 @@ let private requireElementSeparator
     tok state nextIndex <> TEOF
     && (rng state nextIndex).start.row <= previousRange.end_.row
   then
-    errExpected state nextIndex expected
+    let found = foundDesc state nextIndex
+    errFull
+      state
+      DiagnosticCode.expected
+      nextIndex
+      $"expected {expected}, found {found}"
+      []
+      (match tok state nextIndex with
+       | TRParen
+       | TRBracket
+       | TRBrace -> None
+       | _ -> Some $"put a comma before {found}")
 
 /// Placeholder names for a hint, one per item: `a, b` for two.
 let private placeholders (count : int) : List<string> =
@@ -1891,7 +1922,7 @@ and private parseListPatternElems
         restAt
         (k2 + 1)
     elif tok state k2 = TSemicolon then
-      errCollectionSemicolon state k2 listCommas
+      errCollectionSemicolon state k2 "list items" "[a, b]"
       parseListPatternElems
         state
         ((p, Some(rng state k2)) :: elemsRev)
@@ -1953,10 +1984,7 @@ and private parseRecordPatternFields
       if tok state k2 = TComma then
         parseRecordPatternFields state fieldsRev (k2 + 1)
       elif tok state k2 = TSemicolon then
-        errCollectionSemicolon
-          state
-          k2
-          "Dark separates record fields with commas: `{ x = a, y = b }`"
+        errCollectionSemicolon state k2 "record fields" "{ x = a, y = b }"
         parseRecordPatternFields state fieldsRev (k2 + 1)
       elif k2 > k then
         if tok state k2 <> TRBrace then
@@ -3390,7 +3418,7 @@ and private parseListElems
         firstDots
         (k2 + 1)
     elif tok state k2 = TSemicolon then
-      errCollectionSemicolon state k2 listCommas
+      errCollectionSemicolon state k2 "list items" "[a, b]"
       parseListElems
         state
         ((e, Some(rng state k2)) :: elemsRev)
@@ -3496,10 +3524,7 @@ and private parseRecordFields
       if tok state k2 = TComma then
         parseRecordFields state fieldsRev (k2 + 1)
       elif tok state k2 = TSemicolon then
-        errCollectionSemicolon
-          state
-          k2
-          "Dark separates record fields with commas: `Point { x = 1, y = 2 }`"
+        errCollectionSemicolon state k2 "record fields" "Point { x = 1, y = 2 }"
         parseRecordFields state fieldsRev (k2 + 1)
       elif k2 > k then
         if tok state k2 <> TRBrace then
@@ -3572,10 +3597,7 @@ and private parseDictEntries
       if tok state k2 = TComma then
         parseDictEntries state entriesRev (k2 + 1)
       elif tok state k2 = TSemicolon then
-        errCollectionSemicolon
-          state
-          k2
-          "Dark separates dict entries with commas: `Dict { \"a\": 1, \"b\": 2 }`"
+        errCollectionSemicolon state k2 "dict entries" "Dict { \"a\": 1, \"b\": 2 }"
         parseDictEntries state entriesRev (k2 + 1)
       elif k2 > kAfterKey then
         if tok state k2 <> TRBrace then
@@ -3642,10 +3664,7 @@ and private parseRecordUpdateFields
       if tok state k2 = TComma then
         parseRecordUpdateFields state updatesRev (k2 + 1)
       elif tok state k2 = TSemicolon then
-        errCollectionSemicolon
-          state
-          k2
-          "Dark separates record fields with commas: `{ p with x = 1, y = 2 }`"
+        errCollectionSemicolon state k2 "record fields" "{ p with x = 1, y = 2 }"
         parseRecordUpdateFields state updatesRev (k2 + 1)
       elif k2 > k then
         if tok state k2 <> TRBrace then
@@ -4488,10 +4507,7 @@ and private parseRecordDefFields
           ((field, Some(rng state k2)) :: fieldsRev)
           (k2 + 1)
       elif tok state k2 = TSemicolon then
-        errCollectionSemicolon
-          state
-          k2
-          "Dark separates record fields with commas: `{ x: Int64, y: Int64 }`"
+        errCollectionSemicolon state k2 "record fields" "{ x: Int64, y: Int64 }"
         parseRecordDefFields
           state
           ((field, Some(rng state k2)) :: fieldsRev)
@@ -5076,7 +5092,8 @@ and parseFile (rootScope : ItemScope) (state : ParserState) : ParseResult =
       rng state 0
   let sf : WT.SourceFile =
     { range = fileRange; declarations = topDecls; exprsToEval = topExprs }
-  { parsed = Some(WT.SourceFile sf); diagnostics = List.ofSeq state.diagnostics }
+  { parsed = Some(WT.SourceFile sf)
+    diagnostics = withoutFollowOns (List.ofSeq state.diagnostics) }
 
 /// Parse a pre-tokenized stream. Part of the rec chain so string interpolation
 /// can recursively parse the (range-offset) sub-tokens of each `{expr}`.

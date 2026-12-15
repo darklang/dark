@@ -416,11 +416,18 @@ module ExecutionError =
   /// (<fn Packages.Errors.didYouMean>).
   let nameSuggestion(branchId: Uuid, rte: LanguageTools.RuntimeTypes.RuntimeError.Error): String =
     match rte with
-    | ParseTimeNameResolution(originalName, NotFound) ->
-      match LanguageTools.Suggest.sentence(Packages.Errors.didYouMean(branchId, originalName)) with
-      | "" -> ""
-      | text -> ". " + text
+    | ParseTimeNameResolution(originalName, NotFound) -> notFoundSuggestion(branchId, originalName)
     | _ -> ""
+
+
+  /// What follows "<name> not found": the name it probably meant, or how to look for one.
+  let notFoundSuggestion(branchId: Uuid, name: List<String>): String =
+    match LanguageTools.Suggest.sentence(Packages.Errors.didYouMean(branchId, name)) with
+    | "" ->
+      match Stdlib.List.last(name) with
+      | Some(last) -> $". `dark search {last}` lists names like it"
+      | None -> ""
+    | text -> ". " + text
 
 
   /// <param commandLine> as typed, with `--allow <param rule>` after its command word.

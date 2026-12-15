@@ -597,9 +597,10 @@ let reportUnresolvedNames(
           | [] -> nearbyNames(branchId, home, originalName)
           | names -> names
 
-        match LanguageTools.Suggest.sentence(names) with
-        | "" -> ""
-        | text -> " " + text
+        match LanguageTools.Suggest.sentence(names), Stdlib.List.last(originalName) with
+        | "", Some(last) -> $" `dark search {last}` lists names like it."
+        | "", None -> ""
+        | text, _ -> " " + text
 
       let message = $"  - Not found: {nameStr} (line {lineNum}, column {colNum}).{suggestion}"
       Stderr.line(message))

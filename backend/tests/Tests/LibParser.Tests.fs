@@ -1054,7 +1054,7 @@ let private goldenDiagnosticsTests =
           Expect.equal d.code P.DiagnosticCode.expected "code"
           Expect.equal
             d.message
-            "Dark separates list items with commas: `[a, b]`"
+            "expected ',' between list items, found ';'"
             "message"
         | other -> failtest $"expected one diagnostic, got {other}"
         match (P.parse "print(1); print(2)").diagnostics with
@@ -1077,7 +1077,8 @@ let private goldenDiagnosticsTests =
             + "    |             ^\n"
             + "  note: the '(' opened here (1:9)\n"
             + "  1 | let x = (1 +\n"
-            + "    |         ^"
+            + "    |         ^\n"
+            + "  hint: add ')' where the '(' from line 1 should end"
           Expect.equal rendered expected "full rendering"
         | other -> failtest $"expected one diagnostic, got {other}")
       testCase
@@ -1090,9 +1091,10 @@ let private goldenDiagnosticsTests =
             + "  1 | let a = 1L\n"
             + "    |         ^^\n"
             + "  the same at 3:9\n"
-            + "error[PARSE-EXPECTED] at 2:11: Dark separates list items with commas: `[a, b]`\n"
+            + "error[PARSE-EXPECTED] at 2:11: expected ',' between list items, found ';'\n"
             + "  2 | let b = [1; 2]\n"
-            + "    |           ^"
+            + "    |           ^\n"
+            + "  hint: Dark separates list items with commas: `[a, b]`"
           Expect.equal rendered expected "full rendering")
       testCase "renderDiagnostics: past ten mistakes, counts the rest" (fun _ ->
         let at row message : P.Diagnostic =

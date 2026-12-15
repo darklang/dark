@@ -494,10 +494,7 @@ let evalRefusal(expr: String): Option<String> =
       let nameStr = Stdlib.String.join(name, ".")
       match err with
       | InvalidName -> Some($"{nameStr} is not a valid name")
-      | NotFound ->
-        match LanguageTools.Suggest.sentence(Packages.Errors.didYouMean(branchId, name)) with
-        | "" -> Some($"{nameStr} not found")
-        | text -> Some($"{nameStr} not found. {text}")
+      | NotFound -> Some($"{nameStr} not found" + ExecutionError.notFoundSuggestion(branchId, name))
     | _ -> None
 
 

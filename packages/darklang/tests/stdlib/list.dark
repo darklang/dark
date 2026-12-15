@@ -1284,7 +1284,7 @@ module IterEffects =
 
 test comparatorRejectsWrongArity =
   Stdlib.List.sortWith([ 6.0, 2.0 ], fun x -> x)
-  => raises "Lambda expects 1 argument, but got 2 arguments"
+  => raises "Lambda expects 1 argument, but got 2 arguments; give it a parameter for each: `fun(a, b) -> ...`"
 
 
 test uniqueBySupportsNestedKeys =

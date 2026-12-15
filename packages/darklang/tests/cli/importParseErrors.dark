@@ -238,10 +238,10 @@ test semicolonsSayCommas = Instance.withInstance(fun i ->
     [ Instance.exitedWith(code, 1, "nothing was saved")
       Instance.says(
         out,
-        "line 1, column 20: Dark separates record fields with commas: `{ x: Int64, y: Int64 }`",
+        "line 1, column 20: expected ',' between record fields, found ';'",
         "the record type")
 
       Instance.says(
         out,
-        "line 2, column 26: Dark separates list items with commas: `[a, b]`",
+        "line 2, column 26: expected ',' between list items, found ';'",
         "the list") ]))
