@@ -1418,10 +1418,10 @@ let readsStoreOnly (fn : BuiltInFn) : bool =
 let private fixedForProcess : Set<string> =
   set [ "getBuiltinFn"; "getAllBuiltinFns"; "getAllBuiltinValues"; "listSort" ]
 
-/// `Impure` only because a rename changes their answer: they read names and change nothing, so a
-/// test in the runner's process may call them and gets what a worker would.
-let private readsNamesOnly : Set<string> =
-  set [ "toRepr"; "inspectImpl"; "pmLocations" ]
+/// `Impure`, but they change nothing and answer a test the same in the runner's process as in a
+/// worker: the name readers (a rename changes their answer) and the parser.
+let private sameInRunner : Set<string> =
+  set [ "toRepr"; "inspectImpl"; "pmLocations"; "parse" ]
 
 /// What a spread chunk may not call (`ExecutionState.computeOnly`), and so what makes a callable
 /// impure for a list op deciding whether to spread it: anything that takes an effect ordinal but a
@@ -1906,7 +1906,7 @@ let private invokeBuiltinAuthorized
     if
       exeState.test.inRunner
       && fn.previewable = Impure
-      && not (Set.contains fn.name.name readsNamesOnly)
+      && not (Set.contains fn.name.name sameInRunner)
     then
       exeState.test.stoppedAtImpure <- true
       RTE.UncaughtException(
