@@ -1144,12 +1144,12 @@ type ParsedArgs =
 val argSpec =
   FlagParser.Spec
     { flags =
-        [ ("--type", [])
-          ("--fn", [ "--function" ])
-          ("--val", [ "--value" ])
-          ("--trait", [])
-          ("--impl", [])
-          ("--test", [])
+        [ ("--type", [ "--types" ])
+          ("--fn", [ "--fns", "--function", "--functions" ])
+          ("--val", [ "--vals", "--value", "--values" ])
+          ("--trait", [ "--traits" ])
+          ("--impl", [ "--impls" ])
+          ("--test", [ "--tests" ])
           ("--batch", [])
           ("--exact", [])
           ("--shallow", [])
