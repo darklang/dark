@@ -691,6 +691,25 @@ let private requestsAreProcesses =
           "the body says why"
         Expect.equal (snd results[1]) "fast" "the fast request was unaffected"
       }
+      test "a server's own time limit wins over the store's" {
+        let stored = fun () -> Some "1000"
+        Expect.equal
+          (HttpServer.requestTimeoutFor (Some 0L) stored)
+          0
+          "Some(0) is no limit"
+        Expect.equal
+          (HttpServer.requestTimeoutFor (Some 50L) stored)
+          50
+          "the config's limit"
+        Expect.equal
+          (HttpServer.requestTimeoutFor None stored)
+          1000
+          "else the store's"
+        Expect.equal
+          (HttpServer.requestTimeoutFor None (fun () -> None))
+          HttpServer.defaultRequestTimeoutMs
+          "else 30 s"
+      }
       testTask
         "a handler that raises gets a 500 with the error, not a type complaint" {
         use output = new OutputCapture()

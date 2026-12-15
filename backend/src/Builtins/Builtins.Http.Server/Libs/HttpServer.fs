@@ -28,6 +28,27 @@ let defaultMaxBodyBytes : int64 = 30L * 1024L * 1024L
 /// store's `http.requestTimeoutMs` is unset (30 s). 0 means no limit.
 let defaultRequestTimeoutMs : int = 30_000
 
+/// A server's handler time limit: its config's, else the store's `http.requestTimeoutMs`, else
+/// 30 s. 0 is no limit.
+let requestTimeoutFor
+  (fromConfig : Option<int64>)
+  (stored : unit -> Option<string>)
+  : int =
+  match fromConfig with
+  | Some ms when ms >= 0L -> int (min ms (int64 System.Int32.MaxValue))
+  | _ ->
+    match stored () with
+    | Some s ->
+      match System.Int32.TryParse s with
+      | true, n when n >= 0 -> n
+      | _ -> defaultRequestTimeoutMs
+    | None -> defaultRequestTimeoutMs
+
+let private optionalInt64 (dv : Dval) : Option<int64> =
+  match dv with
+  | DEnum(_, _, _, "Some", [ DInt64 ms ]) -> Some ms
+  | _ -> None
+
 /// How long a stopping server waits for the requests it is already serving before it closes
 /// anyway. Short enough that it exits on its own before a service manager gives up and kills it.
 let drainGraceMs : int = 8_000
@@ -1127,6 +1148,7 @@ let private serve
   (routing : Routing)
   (approvalRoot : Applicable)
   (maxBodyBytes : int64)
+  (requestTimeout : Option<int64>)
   (middleware : Dval)
   (onListening : Applicable)
   : Task<Dval> =
@@ -1175,15 +1197,9 @@ let private serve
       Exception.raiseInternal "port out of range" [ "port", port ]
 
     use _serveSpan = Telemetry.span "httpserver.serve" [ "port", string port ]
-    // The store's `http.requestTimeoutMs`, read once per `serve`.
-    let configuredTimeout = LibDB.Config.get "http.requestTimeoutMs"
     let requestTimeoutMs =
-      match configuredTimeout with
-      | Some s ->
-        match System.Int32.TryParse s with
-        | true, n when n >= 0 -> n
-        | _ -> defaultRequestTimeoutMs
-      | None -> defaultRequestTimeoutMs
+      requestTimeoutFor requestTimeout (fun () ->
+        LibDB.Config.get "http.requestTimeoutMs")
 
     // The middleware runs inside every handler, under the server's grants like the handler's
     // own calls. What it can reach is checked here, before anything binds, so a server whose
@@ -1279,6 +1295,10 @@ let private commonParams =
       TInt64
       "Maximum request body size in bytes (over-limit → 413)"
     Param.make
+      "requestTimeoutMs"
+      (TypeReference.option TInt64)
+      "How long a handler may run before a 504, in ms (0: no limit); None uses the store's `http.requestTimeoutMs`"
+    Param.make
       "middleware"
       (TList(TFn(NEList.singleton handlerType, handlerType)))
       "Wraps the handler, first listed outermost (`Stdlib.HttpServer.Middleware`); run per request as `Stdlib.HttpServer.Middleware.handle`"
@@ -1314,6 +1334,7 @@ let fns () : List<BuiltInFn> =
              DInt64 portArg
              DApplicable handler
              DInt64 maxBodyBytesArg
+             timeoutArg
              DList(_, _) as middleware
              DApplicable onListening |] ->
           serve
@@ -1324,6 +1345,7 @@ let fns () : List<BuiltInFn> =
             (Fixed(handler, None))
             handler
             maxBodyBytesArg
+            (optionalInt64 timeoutArg)
             middleware
             onListening
           |> LibExecution.Pending.ofTask
@@ -1377,6 +1399,7 @@ let fns () : List<BuiltInFn> =
              DApplicable first
              DBool dev
              DInt64 maxBodyBytesArg
+             timeoutArg
              DList(_, _) as middleware
              DApplicable onListening |] ->
           serve
@@ -1392,6 +1415,7 @@ let fns () : List<BuiltInFn> =
                 dev = dev })
             first
             maxBodyBytesArg
+            (optionalInt64 timeoutArg)
             middleware
             onListening
           |> LibExecution.Pending.ofTask

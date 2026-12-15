@@ -138,7 +138,12 @@ let startServer(
   | Error(e) -> Error(Stdlib.display(e))
   | Ok(p) ->
     let defaults = Stdlib.HttpServer.Config.defaults(p)
-    let config = { defaults with middleware = [ Stdlib.HttpServer.Middleware.standardHeaders() ] }
+    // no time limit: the first read of a val evaluates it, which can take minutes
+    let config =
+      { defaults with
+          requestTimeoutMs = Some(0)
+          middleware = [ Stdlib.HttpServer.Middleware.standardHeaders() ] }
+
     let server =
       Stdlib.Exec.spawn(fun () ->
         Stdlib.HttpServer.serve(
