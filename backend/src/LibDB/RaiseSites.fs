@@ -1,8 +1,8 @@
-/// Where the CLI can stop with a runtime error: every call from the CLI's own code to a builtin
-/// that declares `Raise`, or to a stdlib function that reaches one.
+/// Where code can stop with a runtime error: every call from its own fns to a builtin that
+/// declares `Raise`, or to a library fn that reaches one. The CLI's sites are kept as a baseline.
 ///
-/// The stdlib keeps its raising functions for users, so a call into it is where the CLI chooses
-/// to raise; a call between two CLI functions is not a site, the raise is inside the callee.
+/// The stdlib keeps its raising functions for users, so a call into it is where the code chooses
+/// to raise; a call between two of its own functions is not a site, the raise is inside the callee.
 module LibDB.RaiseSites
 
 open Prelude
@@ -67,7 +67,9 @@ let closure
 /// reaches, which say why it is on the list.
 type Found = { sites : List<Site>; reasons : Map<string, Set<string>> }
 
+/// <param isLibrary> says which fns are the library: a call into one is a site.
 let find
+  (isLibrary : string -> bool)
   (callEffectsFor : PackagePermissions.CallEffectsFor)
   (names : Map<PT.Hash, string>)
   (closure : Requirements.Closure)

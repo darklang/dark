@@ -88,6 +88,11 @@ listed in `LibDB.Raises.cannotRaise`, and the path does not go through them.
 `Builtin.Tests.raisingBuiltinsDeclareRaise` holds every builtin with a raise site
 in its source to it.
 
+`dark effects <fn> raise` lists every place in the code the fn reaches, outside
+the stdlib, that may raise: each call into a raising builtin or stdlib fn, under
+the fn that makes it, and each `match` that misses a case, as the at-rest checker
+finds it. The stdlib's own raises show as the call into it.
+
 `Concurrency` marks `Exec.spawn`: the call starts a process that runs beside this
 one. It is information, not a permission, like `Raise`. The child runs under the
 spawner's access, so a grant would give it nothing. `view` and `effects` show it;

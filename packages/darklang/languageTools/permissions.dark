@@ -249,6 +249,12 @@ let effectReasons(hash: String): (Bool * List<(Effect * List<String>)>) =
   Builtin.pmFnEffectReasons(hash)
 
 
+/// The fns the package fn <param hash> reaches outside the stdlib, and each call in them that may
+/// raise: the caller, the callee, and the raising builtins a stdlib callee reaches.
+let raiseSites(hash: String): (List<String> * List<(String * String * List<String>)>) =
+  Builtin.pmFnRaiseSites(hash)
+
+
 /// The rule name of an effect: `FileRead` -> `"file-read"`.
 let effectName(effect: Effect): String =
   let (_e, _case, name) = effectRow(effect)
