@@ -209,3 +209,12 @@ test exactNameOfAnotherKind = Instance.withInstance(fun i ->
   Stdlib.Test.all(
     [ Instance.says(output, "type Darklang.Stdlib.Ordering", "the type")
       Instance.doesNotSay(output, "No results", "no miss") ]))
+
+
+test kindFlagsTakeThePluralToo =
+  (Cli.Packages.Search.parseArgs(
+     [ "json", "--types", "--fns", "--values" ])).entityTypes
+  |> Stdlib.Test.equal(
+    [ LanguageTools.ProgramTypes.Search.EntityType.Type
+      LanguageTools.ProgramTypes.Search.EntityType.Fn
+      LanguageTools.ProgramTypes.Search.EntityType.Value ])
