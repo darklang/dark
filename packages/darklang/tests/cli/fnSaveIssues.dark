@@ -36,3 +36,19 @@ test aMissingMatchCaseShowsOnSave = Instance.withInstance(fun i ->
         out,
         "warning: [NonExhaustiveMatch] missing match case for `None`",
         "the missing case is named") ]))
+
+
+test aMissingMatchArmLeavesTheOperatorsResolved = Instance.withInstance(fun i ->
+  let (_, out) =
+    Instance.ran(
+      i,
+      [ "fn"
+        "Me.Arms.add"
+        "(r: Result<Int64, String>, n: Int64): Int64 = match r with | Ok(k) -> k + n" ])
+
+  Stdlib.Test.all(
+    [ Instance.says(out, "[NonExhaustiveMatch]", "the missing arm is reported")
+      Instance.doesNotSay(
+        out,
+        "could not choose",
+        "`+` is chosen for Int64") ]))
