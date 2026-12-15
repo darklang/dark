@@ -39,7 +39,7 @@ type Picture =
 let read(unit: Unit): Picture =
   let branchId = PackageOps.currentBranch()
   // one read of the draft for both what it binds and what it removes
-  let rows = PackageOps.draftOpRowsFor(branchId)
+  let rows = PackageOps.draftNameRowsFor(branchId)
   let bindings = PackageOps.draftChangesIn(branchId, rows)
   let review = PackageOps.dependencyReview(bindings)
   // A review that fails repoints nothing; `pendingConstraints.blocked` says why.
@@ -85,7 +85,7 @@ type Counts =
 
 let counts(unit: Unit): Counts =
   let branchId = PackageOps.currentBranch()
-  let rows = PackageOps.draftOpRowsFor(branchId)
+  let rows = PackageOps.draftNameRowsFor(branchId)
   let bindings = PackageOps.draftChangesIn(branchId, rows)
   let review = PackageOps.dependencyReview(bindings)
   // A review that fails repoints nothing; `pendingConstraints.blocked` says why.

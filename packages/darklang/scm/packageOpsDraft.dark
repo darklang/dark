@@ -31,14 +31,19 @@ let draftOpIdsFor(branchId: Uuid): List<String> =
 /// here, which is why propagation runs at commit time -- the intermediate versions never need to be shown
 /// or propagated to.
 let draftBindingsFor(branchId: Uuid): List<Conflicts.Binding> =
-  draftEntriesFromOpRows(draftOpRowsFor(branchId))
+  draftEntriesFromOpRows(draftNameRowsFor(branchId))
   |> Stdlib.List.filterMap(fun word -> word.binding)
 
 
-/// The draft's op rows for <param branchId>, oldest first -- the one query behind
-/// <fn draftBindingsFor>, <fn draftRemovalsFor> and <fn draftEntriesFor>.
+/// The draft's op rows for <param branchId>, oldest first -- the query behind <fn draftEntriesFor>.
 let draftOpRowsFor(branchId: Uuid): List<OpRow> =
   rowsOf(OpFilter.Draft(branchId))
+
+
+/// The draft's rows that name things (bind, unbind, rename), oldest first: what <fn draftBindingsFor>
+/// and <fn draftRemovalsFor> read, without decoding every declaration's body.
+let draftNameRowsFor(branchId: Uuid): List<OpRow> =
+  rowsOf(OpFilter.DraftNames(branchId))
 
 
 let draftBindings(): List<Conflicts.Binding> =
@@ -48,7 +53,7 @@ let draftBindings(): List<Conflicts.Binding> =
 /// What the draft binds that is not already committed: <fn draftBindingsFor> without the names
 /// bound back to the branch's committed version (an undo, a revert). The same rule `diff` uses.
 let draftChangesFor(branchId: Uuid): List<Conflicts.Binding> =
-  draftChangesIn(branchId, draftOpRowsFor(branchId))
+  draftChangesIn(branchId, draftNameRowsFor(branchId))
 
 
 /// <fn draftChangesFor>, from draft rows already read.
@@ -74,7 +79,7 @@ let draftChanges(): List<Conflicts.Binding> =
 /// Not a binding, so `draftBindingsFor` cannot carry it, and a status that counted bindings alone would
 /// read "clean" over a draft whose one op deletes something.
 let draftRemovalsFor(branchId: Uuid): List<String> =
-  draftRemovalsIn(draftOpRowsFor(branchId))
+  draftRemovalsIn(draftNameRowsFor(branchId))
 
 
 /// <fn draftRemovalsFor>, from draft rows already read.

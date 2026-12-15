@@ -38,6 +38,8 @@ type Filter =
   | Ids of ids : List<string>
   /// A branch's draft: its uncommitted ops, oldest first.
   | Draft of branchId : PT.BranchId
+  /// `Draft` without its declarations (`Add*`, the bulk of it): the ops that name things.
+  | DraftNames of branchId : PT.BranchId
   /// `Draft`, ids only, sorted by id.
   | DraftIds of branchId : PT.BranchId
   /// A branch's own ops, committed or not, oldest first, with what wrote each one: what it would bring
@@ -150,6 +152,13 @@ let private shape (f : Filter) : Shape =
     s
       withBlob
       "FROM package_ops WHERE branch_id = @b AND commit_hash IS NULL"
+      "ORDER BY origin_ts, rowid"
+      [ branchParam b ]
+
+  | DraftNames b ->
+    s
+      withBlob
+      "FROM package_ops WHERE branch_id = @b AND commit_hash IS NULL AND op_kind NOT LIKE 'add-%'"
       "ORDER BY origin_ts, rowid"
       [ branchParam b ]
 
