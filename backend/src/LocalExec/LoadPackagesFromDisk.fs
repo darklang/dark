@@ -219,4 +219,4 @@ let load
   let secs = parseTimer.Elapsed.TotalSeconds
   print
     $"Parsed {fileCount} files {passes} times, {parseWorkers} at once: {secs:F1}s"
-  currentOps
+  currentOps @ LibDB.Docs.forSharedVersions currentOps

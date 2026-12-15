@@ -264,14 +264,19 @@ let docAt(
 ///
 /// One op per changed PART, each naming the text it replaces. Naming it is what lets the far side
 /// tell an edit made on top of its own words from one made without ever seeing them.
+///
+/// <param before> is what the name held before the save.
 let updateDocsThatChanged(
   branchId: Uuid,
   location: LanguageTools.ProgramTypes.ItemLocation,
   kind: LanguageTools.ProgramTypes.ItemKind,
   hash: LanguageTools.ProgramTypes.Hash,
+  before: List<LanguageTools.ProgramTypes.Hash>,
   ops: List<LanguageTools.ProgramTypes.PackageOp>)
   : List<LanguageTools.ProgramTypes.DocPart> =
   let current = currentDocs(branchId, location, kind, hash)
+  let own = SCM.Docs.at(branchId, LanguageTools.ProgramTypes.PackageLocation.ofItem(kind, location))
+  let heldBefore = Stdlib.List.contains(before, hash)
   let written = authoredDocs(ops)
   let updates =
     written
@@ -284,8 +289,9 @@ let updateDocsThatChanged(
         if currentText == text then
           None
         // Silence is not a statement that the existing words are wrong. Clearing a doc is sayable
-        // (the op takes an empty text), just not by omitting one.
-        else if text == "" then
+        // (the op takes an empty text), just not by omitting one. But words this name never had
+        // are another name's, from the version it now shares, and silence says they aren't its own.
+        else if text == "" && (heldBefore || Stdlib.Option.isSome(SCM.Docs.find(own, part))) then
           None
         else
           let previous =
@@ -387,7 +393,7 @@ let commitAuthored(
     // finally known: the one in hand until now is the parser's placeholder.
     let movedVersion = Stdlib.Bool.not(Stdlib.List.contains(previousHashes, boundHash))
     let docsChanged =
-      updateDocsThatChanged(branchId, location, kind, boundHash, ops)
+      updateDocsThatChanged(branchId, location, kind, boundHash, previousHashes, ops)
       |> Stdlib.List.isEmpty
       |> Stdlib.Bool.not
 

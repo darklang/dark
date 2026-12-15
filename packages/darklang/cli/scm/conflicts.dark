@@ -9,27 +9,44 @@ module Darklang.Cli.Conflicts
 //
 // All conflict SQL is siloed in `SCM.Conflicts`; this file writes NO SQL, it only formats.
 
-/// Put the name back on a definition the pretty-printer couldn't name.
-///
-/// The printer names a definition by looking its hash up in `locations`, and exactly one side of a conflict
-/// has a live binding there -- that is what a conflict IS -- so the loser renders as `let <hash:06859b27>`
-/// in a view whose whole job is to sit the two side by side.
-///
-/// Only `let <hash:X>`, and only for THIS candidate's own hash: a `<hash:...>` inside the body is a
-/// genuinely unresolvable reference, and naming those would be inventing information. `replaceAll` is safe
-/// because one rendering defines one thing, so that pattern occurs at most once.
-let nameTheDefinition(name: String, hash: String, rendered: String): String =
-  let short = LanguageTools.ProgramTypes.hashToShort(LanguageTools.ProgramTypes.Hash.Hash(hash))
-  Stdlib.String.replaceAll(rendered, $"let <hash:{short}>", $"let {name}")
-
-
 /// Render the actual source of one candidate, so `show` compares CODE rather than two hex strings.
 /// A hash we don't hold locally is normal (a peer's version can arrive as a name binding before its content),
 /// so say so plainly instead of failing.
+///
+/// Under <param name>, not whichever name the hash is bound to: equal versions share a hash, and the
+/// loser of a conflict has no live binding at all.
 let renderItem(branchId: Uuid, itemType: String, hash: String, name: String): String =
+  renderWithDoc(branchId, itemType, hash, name, None)
+
+
+/// <fn renderItem> for the item at <param at>, with that name's own doc where it has one.
+let renderAt(
+  branchId: Uuid,
+  itemType: String,
+  hash: String,
+  at: LanguageTools.ProgramTypes.ItemLocation)
+  : String =
+  let doc =
+    LanguageTools.ProgramTypes.ItemKind.fromString(itemType)
+    |> Stdlib.Option.andThen(fun kind ->
+      SCM.Docs.find(
+        SCM.Docs.at(branchId, LanguageTools.ProgramTypes.PackageLocation.ofItem(kind, at)),
+        LanguageTools.ProgramTypes.DocPart.WholeItem))
+
+  renderWithDoc(branchId, itemType, hash, at.name, doc)
+
+
+let renderWithDoc(
+  branchId: Uuid,
+  itemType: String,
+  hash: String,
+  name: String,
+  doc: Option<String>)
+  : String =
   let ctx = PrettyPrinter.ProgramTypes.Context.forBranch(branchId)
   let h = LanguageTools.ProgramTypes.Hash.Hash(hash)
-  let named(s: String): String = nameTheDefinition(name, hash, s)
+  let named = PrettyPrinter.formatName(name)
+  let docOr(declared: String): String = Stdlib.Option.withDefault(doc, declared)
 
   // Each kind, tried in turn rather than only the one the conflict is filed under. A conflict CAN have
   // sides of different kinds -- a name that was a value on one machine and a fn on the other is exactly
@@ -37,19 +54,35 @@ let renderItem(branchId: Uuid, itemType: String, hash: String, name: String): St
   // odd side out as "isn't stored locally", the same words a genuinely absent version gets.
   let asFn(): Option<String> =
     LanguageTools.PackageManager.Function.get(h)
-    |> Stdlib.Option.map(fun f -> named(PrettyPrinter.ProgramTypes.packageFn(ctx, f)))
+    |> Stdlib.Option.map(fun f ->
+      PrettyPrinter.ProgramTypes.packageFnNamed(
+        ctx,
+        named,
+        { f with description = docOr(f.description) }))
 
   let asType(): Option<String> =
     LanguageTools.PackageManager.Type.get(h)
-    |> Stdlib.Option.map(fun t -> named(PrettyPrinter.ProgramTypes.packageType(ctx, t)))
+    |> Stdlib.Option.map(fun t ->
+      PrettyPrinter.ProgramTypes.packageTypeNamed(
+        ctx,
+        named,
+        { t with description = docOr(t.description) }))
 
   let asValue(): Option<String> =
     LanguageTools.PackageManager.Value.get(h)
-    |> Stdlib.Option.map(fun v -> named(PrettyPrinter.ProgramTypes.packageValue(ctx, v)))
+    |> Stdlib.Option.map(fun v ->
+      PrettyPrinter.ProgramTypes.packageValueNamed(
+        ctx,
+        named,
+        { v with description = docOr(v.description) }))
 
   let asTest(): Option<String> =
     LanguageTools.PackageManager.Test.get(h)
-    |> Stdlib.Option.map(fun t -> named(PrettyPrinter.ProgramTypes.packageTest(ctx, t)))
+    |> Stdlib.Option.map(fun t ->
+      PrettyPrinter.ProgramTypes.packageTestNamed(
+        ctx,
+        named,
+        { t with description = docOr(t.description) }))
 
   let attempts =
     match itemType with
