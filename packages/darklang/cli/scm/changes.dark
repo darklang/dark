@@ -163,6 +163,42 @@ let render(mode: Output.Mode, lines: List<Line>): List<String> =
       |> (fun fields -> Stdlib.String.join(fields, "\t")))
 
 
+/// <param lines> then <param verdict> as a UI tree: a page or a printout draws the same lines the
+/// terminal prints, with the marks styled by what they mean.
+let node(lines: List<Line>, verdict: String): Stdlib.Cli.UI.Node.Node<'msg> =
+  let style(mark: Mark): Stdlib.Cli.UI.Node.Style =
+    match mark with
+    | New -> Stdlib.Cli.UI.Node.Style.Added
+    | Changed -> Stdlib.Cli.UI.Node.Style.Changed
+    | Followed -> Stdlib.Cli.UI.Node.Style.Followed
+    | Removed -> Stdlib.Cli.UI.Node.Style.Removed
+
+  let widest(f: Line -> String): Int64 =
+    lines
+    |> Stdlib.List.map(fun l -> Stdlib.String.length(f(l)))
+    |> Stdlib.List.max
+    |> Stdlib.Option.withDefault(0)
+
+  let kindWidth = widest(fun l -> l.kind)
+  let nameWidth = widest(fun l -> l.name)
+  let row(l: Line): Stdlib.Cli.UI.Node.Node<'msg> =
+    let start =
+      [ Stdlib.Cli.UI.Node.styled(style(l.mark), Stdlib.Cli.UI.Node.text(markText(l.mark)))
+        Stdlib.Cli.UI.Node.text(pad(l.kind, kindWidth)) ]
+
+    match l.notes with
+    | [] -> Stdlib.Cli.UI.Node.row(Stdlib.List.append(start, Stdlib.Cli.UI.Node.text(l.name)))
+    | notes ->
+      Stdlib.Cli.UI.Node.row(
+        Stdlib.List.concat(
+          start,
+          [ Stdlib.Cli.UI.Node.text(pad(l.name, nameWidth + 1))
+            Stdlib.Cli.UI.Node.dim("(" + Stdlib.String.join(notes, ", ") + ")") ]))
+
+  Stdlib.Cli.UI.Node.column(
+    Stdlib.List.append(Stdlib.List.map(lines, row), Stdlib.Cli.UI.Node.bold(verdict)))
+
+
 /// `1 new, 2 changed, 2 followed`: the counts that aren't zero, in mark order.
 let counts(lines: List<Line>): List<String> =
   [ (Mark.New, "new")
