@@ -84,7 +84,9 @@ type Counts =
 
 
 let counts(unit: Unit): Counts =
-  let bindings = PackageOps.draftChanges()
+  let branchId = PackageOps.currentBranch()
+  let rows = PackageOps.draftOpRowsFor(branchId)
+  let bindings = PackageOps.draftChangesIn(branchId, rows)
   let review = PackageOps.dependencyReview(bindings)
   // A review that fails repoints nothing; `pendingConstraints.blocked` says why.
   let (_, repoints) = review |> Stdlib.Result.withDefault(([], []))
@@ -107,7 +109,7 @@ let counts(unit: Unit): Counts =
         |> Stdlib.List.filter(fun b ->
           Stdlib.List.contains(propagated, Conflicts.fqn(b.owner, b.modules, b.name)))
         |> Stdlib.List.length
-      removed = Stdlib.List.length(PackageOps.draftRemovals())
+      removed = Stdlib.List.length(PackageOps.draftRemovalsIn(rows))
       repoints = Stdlib.List.length(repoints)
       conflicts = Conflicts.pendingCount()
       constraints = Stdlib.List.length(pendingConstraints.findings)
