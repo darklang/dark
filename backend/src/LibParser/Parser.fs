@@ -451,8 +451,8 @@ let private fieldName (state : ParserState) (k : int) (sep : Token) =
   | TIdent name when tok state (k + 1) = sep -> Some name
   | t when isKeyword t && tok state (k + 1) = sep -> Some(txt state k)
   | _ -> None
-/// An "expected an expression" where another mistake was already reported at the same
-/// spot says nothing new: it is what that mistake left behind.
+/// One mistake per spot: a second diagnostic where one was already reported is what the
+/// first left behind, and an "expected an expression" gives way to any other at its spot.
 let withoutFollowOns (diagnostics : List<Diagnostic>) : List<Diagnostic> =
   let isFollowOn (d : Diagnostic) =
     d.message.StartsWith "expected an expression, found"
@@ -461,7 +461,9 @@ let withoutFollowOns (diagnostics : List<Diagnostic>) : List<Diagnostic> =
          not (obj.ReferenceEquals(other, d))
          && other.range.start = d.range.start
          && not (other.message.StartsWith "expected an expression"))
-  diagnostics |> List.filter (fun d -> not (isFollowOn d))
+  diagnostics
+  |> List.filter (fun d -> not (isFollowOn d))
+  |> List.distinctBy (fun d -> d.range.start)
 
 // a missing closing delimiter: point back at its opener
 let errUnclosed
