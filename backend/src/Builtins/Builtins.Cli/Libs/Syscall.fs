@@ -328,6 +328,11 @@ let fns () : List<BuiltInFn> =
             (Op.PosixOp.Ftruncate(bigIntToDescriptor fd, length))
             unit
         | _ -> incorrectArgs ())
+    make "syscallFsync" [ descriptor "fd" ] TUnit KTUnit (fun _ vm values ->
+      match values with
+      | [| DBigInt fd |] ->
+        perform KTUnit vm (Op.PosixOp.Fsync(bigIntToDescriptor fd)) unit
+      | _ -> incorrectArgs ())
     make
       "syscallFchmod"
       [ descriptor "fd"; integer "mode" ]

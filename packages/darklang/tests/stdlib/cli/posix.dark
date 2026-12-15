@@ -25,6 +25,7 @@ test syscallErrnos =
       Builtin.syscallClose(-1) |> Stdlib.Test.equal(Error(9))
       Builtin.syscallLseek(-1, 0, 0) |> Stdlib.Test.equal(Error(9))
       Builtin.syscallFlock(-1, 2) |> Stdlib.Test.equal(Error(9))
+      Builtin.syscallFsync(-1) |> Stdlib.Test.equal(Error(9))
       Stdlib.Test.expect(Builtin.syscallGetpid() > 0, "getpid is positive")
       Stdlib.Test.expect(Builtin.syscallGetuid() >= 0, "getuid is not negative")
       Builtin.syscallUnlinkAt("/dark-syscall-missing-entry", 0)
@@ -73,6 +74,25 @@ test flockLocksAndUnlocks =
       (locked, unlocked, Stdlib.Cli.File.withLock(path, fun _ -> 42))
     | Error(e) -> (Error(e), Error(e), Error(e)))
   |> Stdlib.Test.equal(Ok((Ok(), Ok(), Ok(42))))
+
+
+// fsync flushes a written file
+test fsyncFlushesWrittenFile =
+  Stdlib.Cli.Dir.withTemp(fun dir ->
+    let path = Stdlib.Cli.Path.join([ dir, "synced" ])
+    let flags =
+      Stdlib.Cli.Posix.OpenFlags.wronly() | Stdlib.Cli.Posix.OpenFlags.creat()
+
+    match Stdlib.Cli.Posix.openFile(
+            path,
+            flags,
+            Stdlib.Cli.Posix.Modes.defaultFile) with
+    | Ok(fd) ->
+      let synced = Stdlib.Cli.Posix.fsync(fd)
+      let _ = Stdlib.Cli.Posix.fdClose(fd)
+      synced
+    | Error(e) -> Error(e))
+  |> Stdlib.Test.equal(Ok(Ok()))
 
 
 // readlinkat truncates to the buffer it is given

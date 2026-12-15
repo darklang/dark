@@ -78,6 +78,7 @@
   "Darklang.Stdlib.Cli.Posix.chdir",
   "Darklang.Stdlib.Cli.Posix.chmod",
   "Darklang.Stdlib.Cli.Posix.fileOwner",
+  "Darklang.Stdlib.Cli.Posix.fsync",
   "Darklang.Stdlib.Cli.Posix.getCwd",
   "Darklang.Stdlib.Cli.Posix.getenv",
   "Darklang.Stdlib.Cli.Posix.isDirectory",

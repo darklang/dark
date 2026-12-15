@@ -1009,6 +1009,8 @@ let private resolvePosix
           HostPosix.fclonefileAt (rawDescriptor source) path flags |> unitOk)))
   | HostTypes.PosixOp.Ftruncate(fd, length) ->
     native (fun () -> HostPosix.ftruncate (rawDescriptor fd) length |> unitOk)
+  | HostTypes.PosixOp.Fsync fd ->
+    native (fun () -> HostPosix.fsync (rawDescriptor fd) |> unitOk)
   | HostTypes.PosixOp.Fchmod(fd, mode) ->
     native (fun () -> HostPosix.fchmod (rawDescriptor fd) mode |> unitOk)
   | HostTypes.PosixOp.Fstat fd ->
@@ -1469,6 +1471,7 @@ let private descriptorUses (op : HostTypes.PosixOp) =
   | HostTypes.PosixOp.Ftruncate(fd, _)
   | HostTypes.PosixOp.Fchmod(fd, _) -> write fd
   | HostTypes.PosixOp.Fstat fd
+  | HostTypes.PosixOp.Fsync fd
   | HostTypes.PosixOp.FcntlGetPath fd
   | HostTypes.PosixOp.FdSeek(fd, _, _)
   | HostTypes.PosixOp.Flock(fd, _) -> [ fd, Metadata ]
@@ -1512,6 +1515,7 @@ let private mapDescriptors map (op : HostTypes.PosixOp) =
   | HostTypes.PosixOp.Ftruncate(fd, n) -> HostTypes.PosixOp.Ftruncate(map fd, n)
   | HostTypes.PosixOp.Fchmod(fd, n) -> HostTypes.PosixOp.Fchmod(map fd, n)
   | HostTypes.PosixOp.Fstat fd -> HostTypes.PosixOp.Fstat(map fd)
+  | HostTypes.PosixOp.Fsync fd -> HostTypes.PosixOp.Fsync(map fd)
   | HostTypes.PosixOp.FcntlGetPath fd -> HostTypes.PosixOp.FcntlGetPath(map fd)
   | HostTypes.PosixOp.FdSeek(fd, offset, whence) ->
     HostTypes.PosixOp.FdSeek(map fd, offset, whence)

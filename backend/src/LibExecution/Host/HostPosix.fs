@@ -936,6 +936,11 @@ let ftruncate fd length =
     Error(38, "unavailable")
   else
     unitResult (ftruncate_raw (fd, length))
+let fsync fd =
+  if isWasm || OperatingSystem.IsWindows() then
+    Error(38, "unavailable")
+  else
+    unitResult (fsync_raw fd)
 let fchmod fd mode =
   if isWasm || OperatingSystem.IsWindows() then
     Error(38, "unavailable")
