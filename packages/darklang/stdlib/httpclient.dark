@@ -613,6 +613,15 @@ let streamClient(middlewares: List<Middleware<Stream<Bytes>, Stream<Bytes>>>): S
        callerWins(req))
 
 
+/// A <type Send> that hands each request to <param router> in this process: no server, port or
+/// permission. A client that takes a {{Send}} is tested against a fixture router this way, and
+/// <fn Middleware.wrap> puts middleware in front of it as in front of <fn client>.
+let routerClient(router: Http.Request -> Http.Response): Send<Bytes> =
+  (fun req ->
+     let r = router(Http.Request.make(req.method, req.url, req.headers, req.body))
+     Ok(Response { statusCode = r.statusCode, headers = r.headers, body = r.body, url = req.url }))
+
+
 /// Make an HTTP call to <param uri> through the default stack (<fn Middleware.defaults>) and read the
 /// whole response. Returns a <type Result> where the response is wrapped in {{ Ok }} if a
 /// response was successfully received and read, and is wrapped in {{ Error }} otherwise,

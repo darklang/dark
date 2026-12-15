@@ -648,6 +648,30 @@ No middleware can get around:
 
 These are checked again for every redirect and retry.
 
+## Test a client without a server
+
+Write the client to take a `Send`. A test hands it `routerClient` of a
+router, and each request goes straight to that function: no port, no server
+and no permission.
+
+```
+let status(send: Stdlib.HttpClient.Send<Bytes>, url: String): Int64 =
+  let req = Stdlib.HttpClient.Request.make("GET", url, [], Stdlib.Bytes.empty)
+  match send(req) with
+  | Ok(r) -> r.statusCode
+  | Error(_) -> 0
+
+let fixture(req: Stdlib.Http.Request): Stdlib.Http.Response =
+  Stdlib.Http.response(404, Stdlib.Bytes.empty)
+
+test missingPage =
+  status(Stdlib.HttpClient.routerClient(fixture), "/gone")
+  |> Stdlib.Test.equal(404)
+```
+
+The program itself passes @Stdlib.HttpClient.client of
+@Stdlib.HttpClient.Middleware.defaults.
+
 ## Handle errors
 
 Not every failure is an `Error`:

@@ -1018,3 +1018,38 @@ test newRequestErrorsSayWhat =
 
 test whenReadyAppliesAValueAtOnce =
   Stdlib.__whenReady(41, fun x -> x + 1) |> Stdlib.Test.equal(42)
+
+
+let __fixtureRouter(req: Stdlib.Http.Request): Stdlib.Http.Response =
+  match Stdlib.Http.Request.header(req, "x-who") with
+  | Some(who) ->
+    Stdlib.Http.responseWithHeaders(
+      200,
+      [ ("x-path", req.url) ],
+      Stdlib.Utf8.encode($"{req.method} for {who}"))
+  | None -> Stdlib.Http.response(404, Stdlib.Bytes.empty)
+
+
+test routerClientSendsInProcess =
+  let send = Stdlib.HttpClient.routerClient(__fixtureRouter)
+  Stdlib.Test.all(
+    [ send(__request("/hi?x=1", [ ("X-Who", "ada") ]))
+      |> __body
+      |> Stdlib.Test.equal("GET for ada")
+
+      send(__request("/hi?x=1", [ ("X-Who", "ada") ]))
+      |> __headers
+      |> Stdlib.Test.equal([ ("x-path", "/hi?x=1") ])
+
+      (match send(__request("https://example.test/gone", [])) with
+       | Ok(r) -> (r.statusCode, r.url)
+       | Error(_) -> (0, ""))
+      |> Stdlib.Test.equal((404, "https://example.test/gone"))
+
+      __through(
+        [ Stdlib.HttpClient.Middleware.onRequest(fun r ->
+            { r with headers = [ ("x-who", "bob") ] }) ],
+        send,
+        __request("/", []))
+      |> __body
+      |> Stdlib.Test.equal("GET for bob") ])
