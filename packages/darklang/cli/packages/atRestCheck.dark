@@ -200,27 +200,12 @@ let withDisplayHint(
 let argumentHint(branchId: Uuid, issue: LanguageTools.AtRestTypeChecker.Issue): String =
   match issue.code, issue.context, issue.expected, issue.actual with
   | TypeMismatch, At(FunctionArgument(position, Some(callee))), Some(expected), Some(actual) ->
-    let fullName =
-      if Stdlib.String.startsWith(callee, "Stdlib.") then
-        "Darklang." + callee
-      else
-        callee
-
+    let called = calleeFn(branchId, callee)
     let parameter =
-      match Stdlib.String.split(fullName, ".") |> Stdlib.List.reverse with
-      | [name, ...reversedModules] ->
-        match reversedModules |> Stdlib.List.reverse with
-        | [owner, ...modules] ->
-          LanguageTools.PackageManager.Function.find(
-            branchId,
-            LanguageTools.ProgramTypes.ItemLocation
-              { owner = owner, modules = modules, name = name })
-          |> Stdlib.Option.andThen(fun h -> LanguageTools.PackageManager.Function.get(h))
-          |> Stdlib.Option.andThen(fun fn -> Stdlib.List.getAt(fn.parameters, position))
-          |> Stdlib.Option.map(fun p -> $" It goes to `{p.name}`.")
-          |> Stdlib.Option.withDefault("")
-        | [] -> ""
-      | [] -> ""
+      called
+      |> Stdlib.Option.andThen(fun fn -> Stdlib.List.getAt(fn.parameters, position))
+      |> Stdlib.Option.map(fun p -> $" It goes to `{p.name}`.")
+      |> Stdlib.Option.withDefault("")
 
     let conversion =
       match typeWord(actual), typeWord(expected) with
@@ -235,8 +220,52 @@ let argumentHint(branchId: Uuid, issue: LanguageTools.AtRestTypeChecker.Issue): 
         | [] -> ""
       | _ -> ""
 
-    parameter + conversion
+    // a fn of your own has no docs to look it up in, so its signature comes along
+    let own =
+      if Stdlib.String.startsWith(callee, "Stdlib.") then
+        ""
+      else
+        signatureNote(branchId, callee, called)
+
+    parameter + conversion + own
+  | _, FunctionArgumentCount(Some(callee), _, _), _, _ ->
+    signatureNote(branchId, callee, calleeFn(branchId, callee))
   | _ -> ""
+
+
+/// The fn a checker message names as <param callee>, written as the message wrote it.
+let calleeFn(
+  branchId: Uuid,
+  callee: String)
+  : Option<LanguageTools.ProgramTypes.PackageFn.PackageFn> =
+  let fullName =
+    if Stdlib.String.startsWith(callee, "Stdlib.") then
+      "Darklang." + callee
+    else
+      callee
+
+  match Stdlib.String.split(fullName, ".") |> Stdlib.List.reverse with
+  | [name, ...reversedModules] ->
+    match reversedModules |> Stdlib.List.reverse with
+    | [owner, ...modules] ->
+      LanguageTools.PackageManager.Function.find(
+        branchId,
+        LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name })
+      |> Stdlib.Option.andThen(fun h -> LanguageTools.PackageManager.Function.get(h))
+    | [] -> None
+  | [] -> None
+
+
+/// ` Its signature: `App.half(n: Int64): Int64`.`, when <param fn> was found.
+let signatureNote(
+  branchId: Uuid,
+  callee: String,
+  fn: Option<LanguageTools.ProgramTypes.PackageFn.PackageFn>)
+  : String =
+  match fn with
+  | Some(fn) ->
+    $" Its signature: `{callee}{Signatures.formatFn(Signatures.rootContext(branchId, []), fn)}`."
+  | None -> ""
 
 
 /// The word <fn Search.byType> uses for a checker type.
@@ -336,7 +365,8 @@ let unresolvedTraitCallsText(
     View.warningMarker
     + "could not choose implementations for these calls:\n"
     + which
-    + "\n  Check for missing references or type annotations, then save again."
+    + "\n  This usually follows a name not found or another problem in the same item: "
+    + "fix that, or annotate the types these calls use, then save again."
     + "\n  Until resolved, these calls use the newest matching implementation "
     + "at runtime."
 
