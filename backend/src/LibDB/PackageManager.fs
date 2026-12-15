@@ -121,14 +121,17 @@ let withLocationDocs
 /// `locations` (`LibDB.Layers`), content by hash. Built once per branch per process; its caches are
 /// dropped with every other one on a fold.
 let private ptOn (branch : PT.BranchId) : PT.PackageManager =
-  let findTypeCached = withCache (fun location -> PMPT.Type.find branch location)
-  let findValueCached = withCache (fun location -> PMPT.Value.find branch location)
-  let findFnCached = withCache (fun location -> PMPT.Fn.find branch location)
-  let findTestCached = withCache (fun location -> PMPT.Test.find branch location)
+  let findTypeCached =
+    withNegativeCache (fun location -> PMPT.Type.find branch location)
+  let findValueCached =
+    withNegativeCache (fun location -> PMPT.Value.find branch location)
+  let findFnCached = withNegativeCache (fun location -> PMPT.Fn.find branch location)
+  let findTestCached =
+    withNegativeCache (fun location -> PMPT.Test.find branch location)
   let findTraitCached =
-    Caching.withNegativeCache (fun location -> PMPT.Trait.find branch location)
+    withNegativeCache (fun location -> PMPT.Trait.find branch location)
   let findImplCached =
-    withCache (fun location -> PMPT.TraitImpl.find branch location)
+    withNegativeCache (fun location -> PMPT.TraitImpl.find branch location)
 
   // Not `withCache`: its key would be unit, which a dictionary cannot hold. Same
   // lifetime as the others (dropped by `invalidateAll`).

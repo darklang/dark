@@ -335,49 +335,53 @@ let private wantsModules (query : PT.Search.SearchQuery) : bool =
   query.entityTypes.IsEmpty
   || List.contains PT.Search.EntityType.Module query.entityTypes
 
-/// The condition on a row's `owner` and `modules` (aliased `l`) that picks the module paths a search
-/// names, and its parameters.
+/// The conditions on a row's `owner` and `modules` (aliased `l`) that pick the module paths a search
+/// names, any one of them a match, and their parameters.
 let private submoduleFilter
   (query : PT.Search.SearchQuery)
-  : string * List<string * Microsoft.Data.Sqlite.SqliteParameter> =
+  : List<string> * List<string * Microsoft.Data.Sqlite.SqliteParameter> =
   let currentModule = String.concat "." query.currentModule
 
   if query.exactMatch then
     if System.String.IsNullOrEmpty query.text then
       match query.currentModule with
-      | [ owner ] -> ("""(owner = @owner)""", [ "owner", Sql.string owner ])
+      | [ owner ] -> ([ "owner = @owner" ], [ "owner", Sql.string owner ])
       | owner :: moduleParts ->
         let modulesPath = String.concat "." moduleParts
-        ("""(owner = @owner AND modules = @modulesPath)""",
+        ([ "owner = @owner AND modules = @modulesPath" ],
          [ "owner", Sql.string owner; "modulesPath", Sql.string modulesPath ])
-      | [] -> ("""(1 = 1)""", [])
+      | [] -> ([ "1 = 1" ], [])
     else
-      ($"(l.modules = @currentModule || '.' || @searchText)
-         OR ({ItemLocation.modulePathSql} = @currentModule || '.' || @searchText)",
-       [ "currentModule", Sql.string currentModule
-         "searchText", Sql.string query.text ])
+      // The path in full in `modules`, or as its owner and the rest (owners have no dots): two
+      // index lookups, where comparing each row's joined path read every row.
+      let full = currentModule + "." + query.text
+      let dot = full.IndexOf '.'
+      ([ "l.modules = @full"; "l.owner = @fullOwner AND l.modules = @fullRest" ],
+       [ "full", Sql.string full
+         "fullOwner", Sql.string (full.Substring(0, dot))
+         "fullRest", Sql.string (full.Substring(dot + 1)) ])
   else if System.String.IsNullOrEmpty currentModule then
     match query.searchDepth with
     | PT.Search.SearchDepth.OnlyDirectDescendants ->
-      ("""(owner LIKE '%' || @searchText || '%')""",
+      ([ "owner LIKE '%' || @searchText || '%'" ],
        [ "searchText", Sql.string query.text ])
     | PT.Search.SearchDepth.AllDescendants ->
-      ($"((owner LIKE '%%' || @searchText || '%%')
+      ([ $"((owner LIKE '%%' || @searchText || '%%')
             OR (modules LIKE '%%' || @searchText || '%%')
-            OR ({ItemLocation.modulePathSql} LIKE '%%' || @searchText || '%%'))",
+            OR ({ItemLocation.modulePathSql} LIKE '%%' || @searchText || '%%'))" ],
        [ "searchText", Sql.string query.text ])
   else
     let directChildPattern = currentModule + ".%"
     match query.searchDepth with
     | PT.Search.SearchDepth.OnlyDirectDescendants ->
-      ($"((modules LIKE @directChildPattern AND modules LIKE '%%' || @searchText || '%%')
-            OR ({ItemLocation.modulePathSql} LIKE @directChildPattern AND {ItemLocation.modulePathSql} LIKE '%%' || @searchText || '%%'))",
+      ([ $"((modules LIKE @directChildPattern AND modules LIKE '%%' || @searchText || '%%')
+            OR ({ItemLocation.modulePathSql} LIKE @directChildPattern AND {ItemLocation.modulePathSql} LIKE '%%' || @searchText || '%%'))" ],
        [ "currentModule", Sql.string currentModule
          "directChildPattern", Sql.string directChildPattern
          "searchText", Sql.string query.text ])
     | PT.Search.SearchDepth.AllDescendants ->
-      ($"((modules LIKE @directChildPattern AND modules LIKE '%%' || @searchText || '%%')
-            OR ({ItemLocation.modulePathSql} LIKE @directChildPattern AND {ItemLocation.modulePathSql} LIKE '%%' || @searchText || '%%'))",
+      ([ $"((modules LIKE @directChildPattern AND modules LIKE '%%' || @searchText || '%%')
+            OR ({ItemLocation.modulePathSql} LIKE @directChildPattern AND {ItemLocation.modulePathSql} LIKE '%%' || @searchText || '%%'))" ],
        [ "currentModule", Sql.string currentModule
          "directChildPattern", Sql.string directChildPattern
          "searchText", Sql.string query.text ])
@@ -428,9 +432,7 @@ let private candidatePaths (query : PT.Search.SearchQuery) : List<string * strin
   let (conditions, sqlParams) =
     match pathsBelow query with
     | Some ranges -> ranges
-    | None ->
-      let (condition, sqlParams) = submoduleFilter query
-      ([ condition ], sqlParams)
+    | None -> submoduleFilter query
   // a UNION rather than an OR, so each condition reads its own index
   conditions
   |> List.map (fun condition ->
@@ -653,6 +655,27 @@ let private listingRows
       "modules", Sql.string (String.concat "." query.currentModule) ]
     withDefinition
 
+/// `searchRows` for one name directly in a module: `listingRows` narrowed to that name.
+let private exactRows
+  (branch : PT.BranchId)
+  (query : PT.Search.SearchQuery)
+  (withDefinition : bool)
+  : List<int64 * Hash * PT.ItemLocation * Option<byte[]>> =
+  let (owner, rest) =
+    match query.currentModule with
+    | owner :: rest -> (owner, rest)
+    | [] -> ("", [])
+  rankedRows
+    branch
+    query
+    [ "l.owner = @owner AND l.modules = @rest AND l.name = @name"
+      "l.modules = @modules AND l.name = @name" ]
+    [ "owner", Sql.string owner
+      "rest", Sql.string (String.concat "." rest)
+      "modules", Sql.string (String.concat "." query.currentModule)
+      "name", Sql.string query.text ]
+    withDefinition
+
 /// The (name, hash) of every item directly in each direct submodule of the query's module, by
 /// submodule name. One read for all of them; the rows are one level below `listingRows`'.
 let private submoduleItems
@@ -857,6 +880,14 @@ let private searchRows
     && not (List.isEmpty query.currentModule)
   then
     listingRows branch query withDefinition
+  elif
+    query.exactMatch
+    && query.text <> ""
+    && not (query.text.Contains ".")
+    && query.searchDepth = PT.Search.SearchDepth.OnlyDirectDescendants
+    && not (List.isEmpty query.currentModule)
+  then
+    exactRows branch query withDefinition
   else
     viewRows branch query withDefinition
 

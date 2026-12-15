@@ -80,8 +80,8 @@ let withCache (f : 'key -> Option<'value>) =
 
 
 /// `withCache` that also remembers a miss, for a lookup where the miss is the common
-/// case: since every qualified fn name is first tried as a trait method, the type
-/// lookup behind it misses far more often than it hits, and each miss is a query.
+/// case: name resolution tries each name at several modules, and as a trait method,
+/// and most of those tries miss, each a query.
 /// Safe for the same reason the positive entries are: every fold and every direct
 /// write to `locations` calls `invalidateAll`, which drops this too.
 let withNegativeCache (f : 'key -> Option<'value>) =
