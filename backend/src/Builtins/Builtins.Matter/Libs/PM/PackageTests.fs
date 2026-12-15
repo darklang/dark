@@ -260,16 +260,21 @@ let private executeInProcessTest
               isPackageTest = true
               sideEffectCount = 0
               inRunner = true
-              stoppedAtImpure = false } }
+              impureInRunner = NoImpure } }
   executeTestBody state test
   |> Task.map (fun result ->
     // Checked whatever the result: a builtin that catches its callee's failure could have
     // swallowed the stop.
-    if state.test.stoppedAtImpure then
+    match state.test.impureInRunner with
+    | StoppedAtImpure ->
       inProcessMemo[test.hash] <- false
       None
-    else
-      Some(reflectOutcome result))
+    | SameInRunner ->
+      // answered here, but an `Impure` answer can change while the test's hash stays
+      // (`toRepr` once a name moves), so its pass must not be reused
+      inProcessMemo[test.hash] <- false
+      Some(reflectOutcome result)
+    | NoImpure -> Some(reflectOutcome result))
 
 /// Every other package test executes its own hash in a fresh worker on a layer over the run's
 /// starting store. If no layer can be made, it starts on a private copy.
