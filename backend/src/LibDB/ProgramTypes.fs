@@ -676,6 +676,23 @@ let private exactRows
       "name", Sql.string query.text ]
     withDefinition
 
+/// `searchRows` for a dotted name looked up exactly from the root (`search --exact List.map`): the
+/// rows named its last segment, so no path is put together for any other row.
+let private qualifiedRows
+  (branch : PT.BranchId)
+  (query : PT.Search.SearchQuery)
+  (withDefinition : bool)
+  : List<int64 * Hash * PT.ItemLocation * Option<byte[]>> =
+  let name = query.text.Substring(query.text.LastIndexOf '.' + 1)
+  rankedRows
+    branch
+    query
+    [ $"l.name LIKE @name
+        AND ({ItemLocation.qualifiedNameSql} = @searchText
+             OR {ItemLocation.qualifiedNameSql} LIKE '%%.' || @searchText)" ]
+    [ "name", Sql.string name; "searchText", Sql.string query.text ]
+    withDefinition
+
 /// The (name, hash) of every item directly in each direct submodule of the query's module, by
 /// submodule name. One read for all of them; the rows are one level below `listingRows`'.
 let private submoduleItems
@@ -888,6 +905,13 @@ let private searchRows
     && not (List.isEmpty query.currentModule)
   then
     exactRows branch query withDefinition
+  elif
+    query.exactMatch
+    && query.text.Contains "."
+    && query.searchDepth = PT.Search.SearchDepth.AllDescendants
+    && List.isEmpty query.currentModule
+  then
+    qualifiedRows branch query withDefinition
   else
     viewRows branch query withDefinition
 
