@@ -507,7 +507,8 @@ val streamRows: List<(List<String> * UInt8 * Stream * Stream)> =
 
     ([ "ack" ], 1, Stream.Silent, Stream.Says("dark ack --all"))
     ([ "import" ], 2, Stream.Silent, Stream.Says("needs 2 arguments"))
-    ([ "workbench" ], 1, Stream.Silent, Stream.Says("unavailable"))
+    ([ "experiment" ], 1, Stream.Silent, Stream.Says("unavailable"))
+    ([ "tour" ], 1, Stream.Silent, Stream.Says("unavailable"))
     ([], 1, Stream.Silent, Stream.Says("unavailable"))
     ([ "uninstall" ], 1, Stream.Silent, Stream.Says("`dark uninstall -y`"))
     ([ "quit" ], 0, Stream.Silent, Stream.Says("Goodbye!"))

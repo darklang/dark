@@ -226,6 +226,27 @@ type private Instance =
   [<DefaultValue>]
   static val mutable private state : State
 
+  /// Scheduled work can be picked up by a loop outside the flow that
+  /// started a capture. Carry only the output destination across that
+  /// boundary, never the caller's scheduler or synchronization context.
+  static member CaptureScope() : Option<(unit -> unit) -> unit> =
+    let s = Instance.state
+    if isNull (box s) then
+      None
+    else
+      let buffer = s.captureBuffer
+      let captured = buffer.Value
+      if isNull (box captured) then
+        None
+      else
+        Some(fun work ->
+          let previous = buffer.Value
+          buffer.Value <- captured
+          try
+            work ()
+          finally
+            buffer.Value <- previous)
+
   static member Get() : State =
     let current = Instance.state
     if not (isNull (box current)) then
@@ -350,6 +371,9 @@ type private Private =
         c.Active <- false
         (c.All.ToString(), c.Out.ToString(), c.Err.ToString()))
 
+
+/// Run scheduled work inside the current output capture, if any.
+let captureScope () = Instance.CaptureScope()
 
 let wait () : unit = Private.wait ()
 

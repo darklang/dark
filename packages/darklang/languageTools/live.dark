@@ -750,7 +750,7 @@ let observe(branchId: Uuid, view: ProgramTypes.ItemLocation): Observation =
 
 /// What the editor shows beside a function: the value every call inside it produced when the
 /// function ran on the inputs its last recorded call had (`docs/live.md`, "Live values").
-/// Data; the LSP and the workbench render it.
+/// Data; the LSP and the workspace render it.
 module Values =
   type Values =
     { /// Each call's value, keyed by the id of the `EApply` expression that made it, as text.
@@ -800,7 +800,7 @@ module Values =
   /// The replay re-runs the WHOLE recorded run in this process, on the caller's thread, and
   /// keeps every expression's value, so it costs many times the run: a 50,000-step loop that
   /// ran in 41 ms takes over half a second to replay. 75 ms of run keeps a replay near a
-  /// second. An editor or a workbench asks on a keystroke, and on a store that records
+  /// second. An editor or a the workspace asks on a keystroke, and on a store that records
   /// everything the newest run through `List.map` is whatever script ran last. Both limits,
   /// because `durationMs` is 0 for a run recorded before it was kept.
   let replayWithin(

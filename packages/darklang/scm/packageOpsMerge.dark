@@ -49,8 +49,8 @@ let settleConflictByRemoval(branchId: Uuid, c: Conflicts.Conflict): Result<Unit,
 /// The commit row and the stamping are one transaction, and nothing is written when nothing would be
 /// stamped, so `log` never shows a commit claiming work that isn't there.
 ///
-/// The workbench's commit. The CLI has its own path (`Cli.Commit`), which additionally offers
-/// `--allow-type-errors` and `--allow-unresolved`; there is no way to type a flag at the workbench's
+/// The workspace's commit. The CLI has its own path (`Cli.Commit`), which additionally offers
+/// `--allow-type-errors` and `--allow-unresolved`; there is no way to type a flag at the workspace's
 /// commit prompt, so this refuses outright rather than offering an override it cannot take.
 let commitDraft(branchId: Uuid, message: String): Result<String, String> =
   let typeReport = typeCheckDraft(branchId)

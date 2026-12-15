@@ -28,6 +28,15 @@ module Ansi =
 
   val exitAlternateScreen = "\e[?1049l"
 
+
+  // Mode 1002 reports motion while a button is held so we can track drags.
+  /// Enable SGR mouse reports for full-screen sessions. Inline sessions leave scrolling and
+  /// selection to the terminal.
+  val enableMouse = "\e[?1000h\e[?1002h\e[?1006h"
+
+
+  val disableMouse = "\e[?1006l\e[?1002l\e[?1000l"
+
   val showCursor = "\e[?25h"
 
   val resetStyle = "\e[0m"
@@ -46,7 +55,7 @@ module Ansi =
 
 
   val restoreFullscreenModes =
-    resetStyle + resetScrollRegion + showCursor + exitAlternateScreen + showCursor
+    resetStyle + resetScrollRegion + showCursor + disableMouse + exitAlternateScreen + showCursor
 
 
   // Fallback restoration always ends a possibly interrupted synchronized
@@ -111,7 +120,8 @@ let changesSurface(status: Status, mode: ViewMode): Bool =
 /// Build the terminal control prefix needed to present a view mode.
 let transitionOutput(status: Status, mode: ViewMode): String =
   match status, mode with
-  | (Stopped, Fullscreen) | (RunningInline, Fullscreen) -> Ansi.enterAlternateScreen
+  | (Stopped, Fullscreen) | (RunningInline, Fullscreen) ->
+    Ansi.enterAlternateScreen + Ansi.enableMouse
   | RunningFullscreen, Inline -> Ansi.restoreFullscreenModes
   | (Stopped, Inline) | (RunningInline, Inline) | (RunningFullscreen, Fullscreen) -> ""
 

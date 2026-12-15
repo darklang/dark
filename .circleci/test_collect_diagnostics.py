@@ -212,25 +212,26 @@ class DiagnosticsTests(unittest.TestCase):
     guard.parent.mkdir(parents=True)
     guard.write_text("# Fixture: no container or real binary is used.\n")
     (work / "scripts/testing/_gates-ui").write_text("""
-gate_workbench_scm() { return 7; }
-gate_workbench_views() { return 0; }
+gate_workspace() { return 7; }
 """)
-    for name in ["_gates-store", "_gates-meta"]:
-      (work / "scripts/testing" / name).write_text("")
+    (work / "scripts/testing/_gates-store").write_text("""
+gate_backups_restore() { return 0; }
+""")
+    (work / "scripts/testing/_gates-meta").write_text("")
     # The runner refuses unless ~/.darklang is this clone's rundir, as in a fresh container.
     (work / "rundir").mkdir(exist_ok=True)
     (work / "home").mkdir()
     (work / "home/.darklang").symlink_to(work / "rundir")
     env = {**os.environ, "CIRCLECI": "true", "CI": "true", "HOME": str(work / "home")}
     env.pop("CI_DIAGNOSTIC_GATE", None)
-    for gate, expected in [("workbench-scm", 7), ("workbench-views", 0)]:
-      self.database(f"{gate}-test/.darklang/data.db")
+    for gate, home, expected in [("workspace", "workspace-test", 7), ("backups-restore", "backups-test", 0)]:
+      self.database(f"{home}/.darklang/data.db")
       result = subprocess.run([str(work / "scripts/testing/gates"), gate],
                               cwd=work, env=env, capture_output=True, text=True)
       self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
     diagnostics.failure_databases(self.root)
-    self.assertTrue((self.output / "databases/workbench-scm-test/.darklang/data.db.xz").exists())
-    self.assertFalse((self.output / "databases/workbench-views-test/.darklang/data.db.xz").exists())
+    self.assertTrue((self.output / "databases/workspace-test/.darklang/data.db.xz").exists())
+    self.assertFalse((self.output / "databases/backups-test/.darklang/data.db.xz").exists())
 
   def test_every_registered_gate_has_an_explicit_database_mapping(self):
     runner = Path(__file__).resolve().parent.parent / "scripts/testing/gates"

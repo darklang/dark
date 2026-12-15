@@ -2,7 +2,7 @@
 ///
 /// Every read is one builtin, `tracesQuery`, asked through `query` with a `TraceQuery`; the
 /// functions below keep the names callers use and pick their field out of the answer. Writes
-/// are a builtin each. Consumers (the CLI `traces` command, the workbench, dashboards) go
+/// are a builtin each. Consumers (the CLI `traces` command, the workspace, dashboards) go
 /// through here.
 ///
 /// No SQL here: the trace tables belong to F# (`LibDB.Traces`), and every read

@@ -81,6 +81,9 @@ type Process =
   {
     id : ProcessId
     vm : RT.VMState
+    /// An evaluation launched by a terminal UI must print into its caller's
+    /// output pane, even when resumed on another scheduler loop.
+    capture : Option<(unit -> unit) -> unit>
     exeState : RT.ExecutionState
     /// What was spawned, for a person reading `ps`.
     entry : Entry
@@ -416,6 +419,7 @@ type Scheduler(quantum : int64, policy : Policy) =
     let p =
       { id = id
         vm = vm
+        capture = NonBlockingConsole.captureScope ()
         exeState = stateForProcess exeState id
         entry = entry
         parent = parent
@@ -1123,7 +1127,10 @@ type Scheduler(quantum : int64, policy : Policy) =
               Some(List.item at rest)
             | _ -> if runnable.Count = 0 then None else Some(runnable.Dequeue()))
         match next with
-        | Some p -> this.Step p
+        | Some p ->
+          match p.capture with
+          | None -> this.Step p
+          | Some within -> within (fun () -> this.Step p)
         | None ->
           if
             not (finished ()) && not (Volatile.Read &stopping) && not (this.Settle())

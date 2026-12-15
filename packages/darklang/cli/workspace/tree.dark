@@ -1,0 +1,487 @@
+/// The package tree beside the workspace's prompt. Expand modules to browse their contents; draft
+/// changes are listed first, marked as added or edited.
+///
+/// Part of `Darklang.Cli.Workspace`.
+module Darklang.Cli.Workspace
+
+/// The tree's share of the tab's width, as a percent.
+val treePct = 28
+
+
+/// Minimum width of the package column in the workspace.
+val treeMinCols = 26
+
+
+/// Below this width, the workspace hides packages until Ctrl+P opens them.
+val treeAwayCols = 70
+
+
+/// Full names changed in the draft or committed only on this branch. The added subset
+/// distinguishes new items from edits.
+type FreshNames =
+  { uncommitted: List<String>
+    onThisBranch: List<String>
+    added: List<String> }
+
+
+/// Read draft and branch changes for <param branchId>.
+let freshNames(branchId: Uuid): FreshNames =
+  let dotted(owner: String, modules: String, name: String): String =
+    [ owner, modules, name ]
+    |> Stdlib.List.filter(fun part -> part != "")
+    |> Stdlib.String.join(".")
+
+  let bases = SCM.Branches.baseRecords(branchId)
+  // After a switch, the workspace branch can differ from the process's startup branch.
+  let draft = SCM.PackageOps.draftBindingsFor(branchId)
+  // An item stays new across repeated draft saves until a commit binds its name.
+  let committed =
+    SCM.PackageOps.committedBindingsOn(
+      branchId,
+      draft |> Stdlib.List.map(fun b -> (b.owner, b.modules, b.name)))
+    |> Stdlib.List.map(fun b -> dotted(b.owner, b.modules, b.name))
+
+  let draftNames = draft |> Stdlib.List.map(fun b -> dotted(b.owner, b.modules, b.name))
+  FreshNames
+    { uncommitted = draftNames
+      onThisBranch = bases |> Stdlib.List.map(fun b -> dotted(b.owner, b.modules, b.name))
+      added =
+        Stdlib.List.concat(
+          draftNames
+          |> Stdlib.List.filter(fun n -> Stdlib.Bool.not(Stdlib.List.contains(committed, n))),
+          // A name without a base binding is new on this branch.
+          bases
+          |> Stdlib.List.filter(fun b -> b.baseHash == "")
+          |> Stdlib.List.map(fun b -> dotted(b.owner, b.modules, b.name))) }
+
+
+/// Change category for <param path> or its descendants.
+let freshnessOf(fresh: FreshNames, path: List<String>): Freshness =
+  let name = Stdlib.String.join(path, ".")
+  let among(names: List<String>): Bool =
+    names |> Stdlib.List.any(fun n -> n == name || Stdlib.String.startsWith(n, name + "."))
+
+  if among(fresh.uncommitted) then
+    Freshness.Uncommitted
+  else if among(fresh.onThisBranch) then
+    Freshness.OnThisBranch
+  else
+    Freshness.Settled
+
+
+/// List rows under <param path> in store order, descending into modules in <param expanded>. A
+/// separate section above the tree lists uncommitted changes.
+let treeRowsUnder(
+  branchId: Uuid,
+  path: List<String>,
+  depth: Int64,
+  expanded: List<String>,
+  fresh: FreshNames)
+  : List<TreeRow> =
+  let rows =
+    loadItems(branchId, Packages.moduleAt(path))
+    |> Stdlib.List.map(fun item ->
+      let here = Stdlib.List.append(path, item.name)
+      TreeRow
+        { path = here
+          name = item.name
+          kind = item.kind
+          isModule = item.isModule
+          depth = depth
+          expanded = item.isModule && Stdlib.List.contains(expanded, Stdlib.String.join(here, "."))
+          freshness = freshnessOf(fresh, here)
+          // A new item leaves the containing module's own mark unchanged.
+          change =
+            let name = Stdlib.String.join(here, ".")
+            if item.isModule then
+              Change.Unchanged
+            else if Stdlib.List.contains(fresh.added, name) then
+              Change.Added
+            else if
+              Stdlib.List.contains(fresh.uncommitted, name)
+              || Stdlib.List.contains(fresh.onThisBranch, name)
+            then
+              Change.Edited
+            else
+              Change.Unchanged })
+
+  rows
+  |> listFlatMap(fun row ->
+    if row.expanded then
+      Stdlib.List.prepend(treeRowsUnder(branchId, row.path, depth + 1, expanded, fresh), row)
+    else
+      [ row ])
+
+
+/// Reload after expanding a module, folding it or running a command. Keep the selected path
+/// when possible.
+let treeReloaded(state: State): State =
+  let o = state.onboarding
+  let tree = o.tree
+  let on = Stdlib.List.getAt(tree.rows, tree.selected) |> Stdlib.Option.map(fun r -> r.path)
+  let fresh = freshNames(state.branchId)
+  let lens = if state.ux == Ux.Workspace then o.workspace.lens else Lens.WholeTree
+  let rows =
+    match lens with
+    | WholeTree ->
+      Stdlib.List.concat(
+        uncommittedRows(state.branchId, fresh),
+        treeRowsUnder(state.branchId, [], 0, tree.expanded, fresh))
+    | Changed ->
+      loadChangedItems(state.branchId)
+      |> Stdlib.List.map(fun item ->
+        let path = Stdlib.String.split(item.name, ".")
+        let freshness = freshnessOf(fresh, path)
+        let change =
+          if Stdlib.List.contains(fresh.added, item.name) then
+            Change.Added
+          else if freshness == Freshness.Uncommitted then
+            Change.Edited
+          else
+            Change.Unchanged
+
+        TreeRow
+          { path = path
+            name = item.name
+            kind = item.kind
+            isModule = false
+            depth = 0
+            expanded = false
+            freshness = freshness
+            change = change })
+
+  let wanted =
+    match on with
+    | Some(path) ->
+      Stdlib.List.findFirstIndex(rows, fun r -> r.path == path && Stdlib.Bool.not(isTreeHeading(r)))
+      |> Stdlib.Option.withDefault(Stdlib.min(tree.selected, Stdlib.List.length(rows) - 1))
+    | None -> 0
+
+  // Prefer a selectable row below the heading, then try above it.
+  let selected =
+    let down = treeSelectable(rows, Stdlib.max(0, wanted), 1)
+    if down >= 0 then
+      down
+    else
+      Stdlib.max(0, treeSelectable(rows, Stdlib.max(0, wanted), 0 - 1))
+
+  withTree(state, { tree with rows = rows, selected = selected })
+
+
+/// Is this row a section heading or spacer?
+let isTreeHeading(row: TreeRow): Bool =
+  row.kind == "heading"
+
+
+/// Find a selectable row starting at <param from> in steps of <param by>. Return -1 if none
+/// exists.
+let treeSelectable(rows: List<TreeRow>, from: Int64, by: Int64): Int64 =
+  match Stdlib.List.getAt(rows, from) with
+  | None -> 0 - 1
+  | Some(row) -> if isTreeHeading(row) then treeSelectable(rows, from + by, by) else from
+
+
+/// List draft items by full name above the package tree. Omit both section headings when the
+/// draft is empty.
+let uncommittedRows(branchId: Uuid, fresh: FreshNames): List<TreeRow> =
+  let heading(text: String): TreeRow =
+    TreeRow
+      { path = []
+        name = text
+        kind = "heading"
+        isModule = false
+        depth = 0
+        expanded = false
+        freshness = Freshness.Settled
+        change = Change.Unchanged }
+
+  match fresh.uncommitted with
+  | [] -> []
+  | names ->
+    let items =
+      names
+      |> Stdlib.List.map(fun name ->
+        TreeRow
+          { path = Stdlib.String.split(name, ".")
+            name = name
+            // Use the test label for tests and the stored kind otherwise.
+            kind =
+              match referenceAt(branchId, Stdlib.String.split(name, ".")) with
+              | Some(ref) -> ref.kind
+              | None -> if Stdlib.String.contains(name, ".Tests.") then "test" else ""
+            isModule = false
+            depth = 0
+            expanded = false
+            freshness = Freshness.Uncommitted
+            change =
+              if Stdlib.List.contains(fresh.added, name) then Change.Added else Change.Edited })
+
+    Stdlib.List.flatten(
+      [ [ heading("uncommitted · " + Stdlib.display(Stdlib.List.length(names))) ]
+        items
+        [ heading(""), heading("all packages") ] ])
+
+
+let withTree(state: State, tree: OnboardTree): State =
+  let placed = { tree with top = treeFirst(tree, treeRowsNow(state)) }
+  { state with onboarding = { state.onboarding with tree = placed } }
+
+
+/// Scroll just enough to keep the cursor within the <param rows> visible rows.
+let treeFirst(tree: OnboardTree, rows: Int64): Int64 =
+  let shown = Stdlib.max(1, rows)
+  let first =
+    if tree.selected < tree.top then
+      tree.selected
+    else if tree.selected >= tree.top + shown then
+      tree.selected - shown + 1
+    else
+      tree.top
+
+  Stdlib.max(0, Stdlib.min(first, Stdlib.max(0, Stdlib.List.length(tree.rows) - 1)))
+
+
+/// Current height of the left column in rows.
+let treeRowsNow(state: State): Int64 =
+  let (w, h) = Terminal.getSize()
+  let screen = onboardingRegion(Stdlib.Cli.Tui.Size { width = w, height = h })
+  match onboardingPanes(state, bodyArea(state, screen)) with
+  | Some(tree), _ -> tree.rows
+  | None, _ -> Stdlib.max(1, screen.rows - 4)
+
+
+/// Open the module under the cursor, or fold it.
+let treeToggled(state: State): State =
+  let tree = state.onboarding.tree
+  match Stdlib.List.getAt(tree.rows, tree.selected) with
+  | Some(row) when row.isModule ->
+    let key = Stdlib.String.join(row.path, ".")
+    let expanded =
+      if row.expanded then
+        // Collapse descendants too so they stay closed when the parent reopens.
+        tree.expanded
+        |> Stdlib.List.filter(fun k ->
+          k != key && Stdlib.Bool.not(Stdlib.String.startsWith(k, key + ".")))
+      else
+        Stdlib.List.append(tree.expanded, key)
+
+    treeReloaded(withTree(state, { tree with expanded = expanded }))
+  | _ -> state
+
+
+/// Move the tree's cursor by <param by> rows, stopping at its ends.
+let treeMoved(state: State, by: Int64): State =
+  let tree = state.onboarding.tree
+  let last = Stdlib.List.length(tree.rows) - 1
+  let target = Stdlib.max(0, Stdlib.min(last, tree.selected + by))
+  // Skip headings in the direction of travel. Stop if no selectable row remains.
+  let landed = treeSelectable(tree.rows, target, if by < 0 then 0 - 1 else 1)
+  withTree(state, { tree with selected = if landed < 0 then tree.selected else landed })
+
+
+/// Parent module row reached by pressing Left from an item or folded module.
+let treeParentRow(tree: OnboardTree): Option<Int64> =
+  match Stdlib.List.getAt(tree.rows, tree.selected) with
+  | Some(row) ->
+    let parent = Stdlib.List.dropLast(row.path)
+    Stdlib.List.findFirstIndex(tree.rows, fun r -> r.path == parent)
+  | None -> None
+
+
+/// Open and focus the tree or hide it.
+let treeShown(state: State, pane: Pane): State =
+  let tree = state.onboarding.tree
+  let shown = pane == Pane.Open
+  let opened = withTree(state, { tree with shown = shown, focused = shown })
+  // Load rows only when the tree first opens.
+  if shown && Stdlib.List.isEmpty(tree.rows) then treeReloaded(opened) else opened
+
+
+let treeFocused(state: State, keys: Keys): State =
+  let tree = state.onboarding.tree
+  // The same column holds the checklist or the package tree.
+  withTree(
+    state,
+    { tree with focused = keys == Keys.ToPane && (tree.shown || state.onboarding.byMenu) })
+
+
+/// Handle keys while the tree has focus. Return None to let typing resume at the prompt.
+let handleTreeKey(
+  state: State,
+  key: Stdlib.Cli.Stdin.Key.Key,
+  keyChar: Option<String>)
+  : Option<Step> =
+  let o = state.onboarding
+  let tree = o.tree
+  let selected = Stdlib.List.getAt(tree.rows, tree.selected)
+  match key with
+  | UpArrow -> Some(Step.Continue(treeMoved(state, 0 - 1)))
+  | DownArrow -> Some(Step.Continue(treeMoved(state, 1)))
+  | PageUp -> Some(Step.Continue(treeMoved(state, 0 - 10)))
+  | PageDown -> Some(Step.Continue(treeMoved(state, 10)))
+  | RightArrow ->
+    match selected with
+    | Some(row) when row.isModule && Stdlib.Bool.not(row.expanded) ->
+      Some(Step.Continue(treeToggled(state)))
+    | _ -> Some(Step.Continue(treeMoved(state, 1)))
+  | LeftArrow ->
+    match selected with
+    | Some(row) when row.isModule && row.expanded -> Some(Step.Continue(treeToggled(state)))
+    | _ ->
+      match treeParentRow(tree) with
+      | Some(parent) -> Some(Step.Continue(withTree(state, { tree with selected = parent })))
+      | None -> Some(Step.Continue(state))
+  | Enter ->
+    match selected with
+    | Some(row) when row.isModule -> Some(Step.Continue(treeToggled(state)))
+    // Run view through the prompt so its output appears in scrollback.
+    | Some(row) -> Some(runOnboardingLine(state, "view " + Stdlib.String.join(row.path, ".")))
+    | None -> Some(Step.Continue(state))
+  | Tab ->
+    // Insert the full name at the cursor and return focus to the prompt.
+    match selected with
+    | Some(row) ->
+      let field = Stdlib.Cli.UI.TextField.insert(o.field, Stdlib.String.join(row.path, "."))
+      Some(
+        Step.Continue(treeFocused({ state with onboarding = { o with field = field } }, Keys.Away)))
+    | None -> Some(Step.Continue(state))
+  | Escape -> Some(Step.Continue(treeFocused(state, Keys.Away)))
+  | _ ->
+    // Backslash folds the focused tree. At the prompt it inserts text, so use Ctrl+P there.
+    if keyChar == Some("\\") then
+      Some(Step.Continue(treeShown(state, Pane.PutAway)))
+    else
+      None
+
+
+/// Indent a tree row by depth and show the expansion marker for modules.
+let treeLine(row: TreeRow, isCursor: Bool, focus: Stdlib.Cli.UI.Focus): String =
+  if isTreeHeading(row) then
+    // Align headings with the item names.
+    if row.name == "" then "" else "  " + Stdlib.Cli.UI.Colors.dimText(row.name)
+  else
+    let indent = Stdlib.String.checkedRepeat("  ", row.depth) |> Stdlib.Result.withDefault("")
+    // Mark additions and edits in flat lists. The nested tree uses color alone.
+    let uncommitted = row.freshness == Freshness.Uncommitted
+    let inChanges = row.depth == 0 && Stdlib.Bool.not(row.isModule)
+    let change = if inChanges then row.change else Change.Unchanged
+    // The symbols distinguish the two changes, so both use the same color.
+    let markStyle =
+      match change with
+      | Added | Edited -> Stdlib.Cli.UI.Colors.purple
+      | Unchanged -> ""
+
+    let markPlain =
+      match change with
+      | Added -> "+ "
+      | Edited -> "~ "
+      | Unchanged -> "  "
+
+    // Bright for the draft; dim for what the branch has already committed.
+    let mark =
+      if markStyle == "" then
+        markPlain
+      else if uncommitted then
+        Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.bold + markStyle, markPlain)
+      else
+        Stdlib.Cli.UI.Colors.dimText(markPlain)
+
+    if row.isModule then
+      let label = (if row.expanded then "▾ " else "▸ ") + row.name + "/"
+      if isCursor then
+        selectionBar(indent + label, "", focus)
+      else
+        "  " + indent + Stdlib.Cli.UI.Colors.boldText(label)
+    else if isCursor then
+      selectionBar(indent + markPlain + row.name, "", focus)
+    else
+      "  " + indent + mark + row.name
+
+
+let renderTree(state: State, region: Stdlib.Cli.UI.Layout.Region): List<Stdlib.Cli.UI.Layout.Span> =
+  let tree = state.onboarding.tree
+  let focus = Stdlib.Cli.UI.Focus.fromBool(tree.focused)
+  if Stdlib.List.isEmpty(tree.rows) then
+    Stdlib.Cli.UI.Layout.at(region, 0, 0, Stdlib.Cli.UI.Colors.dimText("(no packages)"))
+  else
+    // Style only the visible rows. Use treeFirst for the scroll position.
+    let first = treeFirst(tree, region.rows)
+    let lines =
+      tree.rows
+      |> Stdlib.List.drop(first)
+      |> Stdlib.List.take(region.rows)
+      |> Stdlib.List.indexedMap(fun(i, row) -> treeLine(row, first + i == tree.selected, focus))
+
+    Stdlib.Cli.UI.ListView.render(region, lines, tree.selected - first)
+
+
+/// Compute tree and prompt regions for both drawing and mouse input.
+let onboardingPanes(
+  state: State,
+  region: Stdlib.Cli.UI.Layout.Region)
+  : (Option<Stdlib.Cli.UI.Layout.Region> * Stdlib.Cli.UI.Layout.Region) =
+  let o = state.onboarding
+  if isExperiment(state) && Stdlib.Bool.not(o.tree.focused) then
+    (None, experimentColumn(state, paneContent(region)))
+  else if Stdlib.Bool.not(o.tree.shown || o.byMenu) then
+    (None, paneContent(region))
+  else
+    // Reserve space for the checklist or the visible package tree. On narrow screens, an open
+    // The workspace tree gets half the width.
+    let narrow = state.ux == Ux.Workspace && region.cols < treeAwayCols
+    let pct =
+      if o.byMenu then
+        tourPct
+      else if narrow then
+        50
+      else if isExperiment(state) then
+        // Both tab labels and shortcuts need 28 columns after the inset.
+        let cols = Stdlib.max(1, region.cols)
+        Stdlib.max(
+          treePct,
+          Stdlib.Int64.checkedDivide(3000 + cols - 1, cols) |> Stdlib.Result.withDefault(treePct))
+      else
+        Stdlib.max(
+          treePct,
+          Stdlib.Int64.checkedDivide(treeMinCols * 100, Stdlib.max(1, region.cols))
+          |> Stdlib.Result.withDefault(treePct))
+
+    let (list, detail, _rule, collapsed0) = paneGeometry(region, pct)
+    let collapsed = collapsed0 || narrow && Stdlib.Bool.not(o.tree.focused)
+
+    // Give the prompt the available space if both columns cannot fit.
+    if collapsed then
+      (None, paneContent(region))
+    else if isExperiment(state) then
+      (Some(list), experimentColumn(state, detail))
+    else
+      (Some(list), detail)
+
+
+/// Show the draft count and shortcut on the folded tree's tab. Hide the tab when the tree is
+/// open or the draft is empty.
+let treeTabText(state: State): Option<String> =
+  let fresh = Stdlib.List.length(state.scmStatus.wipNames)
+  if state.onboarding.tree.shown || state.onboarding.byMenu || fresh == 0 then
+    None
+  else
+    Some(" ‹ packages " + Stdlib.display(fresh) + " · ^p opens ")
+
+
+/// Select and activate a tree row with one click.
+let clickTree(state: State, region: Stdlib.Cli.UI.Layout.Region, row: Int64): Step =
+  let tree = state.onboarding.tree
+  let index = treeFirst(tree, region.rows) + row
+  let focused = treeFocused(state, Keys.ToPane)
+  let onHeading =
+    match Stdlib.List.getAt(tree.rows, index) with
+    | Some(row) -> isTreeHeading(row)
+    | None -> false
+
+  if index >= Stdlib.List.length(tree.rows) || onHeading then
+    Step.Continue(focused)
+  else
+    let picked = withTree(focused, { focused.onboarding.tree with selected = index })
+    match handleTreeKey(picked, Stdlib.Cli.Stdin.Key.Key.Enter, None) with
+    | Some(step) -> step
+    | None -> Step.Continue(picked)

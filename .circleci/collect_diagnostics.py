@@ -43,8 +43,7 @@ CHECK_DATABASES = {
   # `run-fsharp-tests --split` gives each share of the one-at-a-time tests a store of its own.
   "backend-tests": homes("fsharp-tests", "split-sequenced", "split-sequenced-2",
                          "split-sequenced-3"),
-  "gate-workbench-scm": homes("workbench-scm-test", "workbench-scm-test-quiet"),
-  "gate-workbench-views": homes("workbench-views-test"),
+  "gate-workspace": homes("workspace-test"),
   "gate-first-day": homes("first-day/home.*", "first-day/installed.*"),
   "gate-backups-restore": homes("backups-test"),
   "gate-old-store-resets": homes("old-store-test"),

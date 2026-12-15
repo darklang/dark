@@ -1,0 +1,124 @@
+/// The prompt's session bindings: `let x = ...` typed at the prompt binds for the session.
+///
+/// Part of `Darklang.Cli.Workspace`.
+module Darklang.Cli.Workspace
+
+/// Evaluate `expr` as written, with whatever the evaluator prints on the way captured rather than let loose
+/// on the frame (see `captureOutputAnd` - a runtime error prints a call-stack header, which would scroll the
+/// alternate screen out from under the renderer).
+///
+/// Goes straight at `Eval.evaluate` rather than the `eval` command because the command joins its args with
+/// spaces, which would flatten the binding chain's newlines.
+let evalRaw(state: State, expr: String): Result<Option<String>, String> =
+  let (result, _stray) =
+    captureOutputAnd(fun () -> Eval.evaluate(classicState(state), expr, Eval.Harmful.Halt))
+
+  result
+
+
+/// Evaluate an expression **with the session's bindings in scope**, and return its result (or the error text).
+let evalToString(state: State, expr: String): String =
+  match evalRaw(state, Repl.withBindings(state.repl.bindings, expr)) with
+  | Ok(Some(s)) -> Stdlib.String.trim(s)
+  | Ok(None) -> ""
+  | Error(message) -> message
+
+
+/// Bind `name` to `rhs` for the rest of the session. Evaluates it once now: if the value has a literal form
+/// the binding holds the *value* (so the chain that re-establishes it on every later eval is free, and an
+/// effectful right-hand side runs once); otherwise it holds the expression, which does re-run. Returns the
+/// binding, or None if evaluating it failed, plus the line to show in the log.
+/// Evaluating it once is also what separates "this expression is broken" (the evaluator errors, so nothing
+/// binds) from "this value has no literal form" (it evaluated fine, `dvalToExpr` couldn't promote it).
+let bindSession(state: State, name: String, rhs: String): (Option<Repl.Binding> * String) =
+  let fallback(reason: String): (Option<Repl.Binding> * String) =
+    // The binding holds the expression, but the session pane shows values, so evaluate it once for display.
+    // The chain re-runs this anyway on the next eval; this is the same work one step early.
+    let shown =
+      match evalRaw(state, Repl.withBindings(state.repl.bindings, rhs)) with
+      | Ok(Some(v)) -> Stdlib.String.trim(v)
+      | _ -> rhs
+
+    (
+      Some(Repl.Binding { name = name, source = rhs, value = shown, captured = false }),
+      // Reason on its own line: on one line with the value it would run past the pane edge and be clipped
+      // mid-word, losing the only part that explains the `~`.
+      $"{name} = {shown}\nre-runs each eval: {reason}")
+
+  match evalRaw(state, Repl.captureExpr(state.repl.bindings, state.branchId, name, rhs)) with
+  | Error(message) ->
+    // Report against what was typed, not against the capture wrapper, whose generated
+    // `Repl.captureValue(<branch uuid>, name)` line is source the user never wrote, with a uuid that makes
+    // it look like an internal fault. Re-running the plain binding costs one eval on the error path and
+    // points the caret at their own text.
+    let plainMessage =
+      match evalRaw(
+              state,
+              Repl.withBindings(state.repl.bindings, $"let {name} = {rhs}\n{name}")) with
+      | Error(m) -> m
+      | Ok(_) -> message
+
+    (None, "not bound - " + plainMessage)
+  | Ok(None) -> fallback("nothing to capture")
+  | Ok(Some(out)) ->
+    match Repl.readCaptured(out) with
+    | Some(source) ->
+      // Captured: the source IS the value, so both fields are the same literal.
+      (
+        Some(Repl.Binding { name = name, source = source, value = source, captured = true }),
+        $"{name} = {source}")
+    | None -> fallback(Stdlib.String.trim(Stdlib.String.dropFirst(Stdlib.String.trim(out), 4)))
+
+
+/// Run one REPL statement against the session: bind it if it's a `let <name> = ...`, else evaluate it.
+/// Returns the state with the log, the session and the last result all updated.
+///
+/// Pulled out so a pasted program can be folded through it statement by statement, which is what makes a
+/// paste behave exactly as if you'd typed the lines one at a time.
+let applyReplStatement(state: State, stmt: String): State =
+  let text = Stdlib.String.trim(stmt)
+  if text == "" then
+    state
+  else
+    // One log line per source line, so a wrapped expression keeps its shape in the scrollback.
+    let echoLines =
+      match Stdlib.String.split(text, "\n") with
+      | [first, ...rest] ->
+        Stdlib.List.prepend(
+          rest |> Stdlib.List.map(fun l -> "  " + l),
+          Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.cyan, "> ") + first)
+      | [] -> [ Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.cyan, "> ") + text ]
+
+    match Repl.parseLetBinding(text) with
+    | Some(pair) ->
+      let (name, rhs) = pair
+      let (bound, note) = bindSession(state, name, rhs)
+      // A note may carry a second line (see `bindSession`'s fallback); one log entry per line keeps each
+      // within the pane rather than clipping the tail of a long one.
+      let noteLines =
+        Stdlib.String.split(note, "\n")
+        |> Stdlib.List.map(fun l -> "  " + Stdlib.Cli.UI.Colors.dimText(l))
+
+      let logged = Stdlib.List.concat(state.repl.log, Stdlib.List.concat(echoLines, noteLines))
+      match bound with
+      | Some(binding) ->
+        { state with
+            repl =
+              { state.repl with
+                  bindings = Repl.upsert(state.repl.bindings, binding)
+                  last = binding.value
+                  log = logged } }
+      | None -> { state with repl = { state.repl with last = note, log = logged } }
+    | None ->
+      let output = evalToString(state, text)
+      let resultLines =
+        Stdlib.String.split(output, "\n")
+        |> Stdlib.List.filter(fun l -> Stdlib.String.trim(l) != "")
+        |> Stdlib.List.map(fun l -> "  " + l)
+
+      { state with
+          repl =
+            { state.repl with
+                last = Stdlib.String.trim(output)
+                log =
+                  Stdlib.List.concat(state.repl.log, Stdlib.List.concat(echoLines, resultLines)) } }

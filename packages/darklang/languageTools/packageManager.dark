@@ -833,7 +833,7 @@ module Search =
   /// An impl's method fns live in a module named for the trait, so every impl leaves a submodule
   /// beside it with the same name. The impl is already a row of its own, and a numeric type has
   /// seventeen of them, which buries the functions somebody came to read. Every listing asks here
-  /// -- `dark ls`, `dark tree`, `dark view`, the workbench and the editor's tree view -- so what
+  /// -- `dark ls`, `dark tree`, `dark view`, the workspace and the editor's tree view -- so what
   /// counts as a submodule is decided once rather than five times. It lives beside `search`
   /// because it is a fact about search results, and because the editor cannot reach into the CLI.
   let readerSubmodules(submodules: List<String>, implNames: List<String>): List<String> =

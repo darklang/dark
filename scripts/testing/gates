@@ -35,8 +35,7 @@ if [[ ! "$HOME/.darklang" -ef rundir ]]; then
 fi
 
 GATES=(
-  workbench-scm
-  workbench-views
+  workspace
   first-day
   backups-restore
   old-store-resets
@@ -65,7 +64,7 @@ GATES=(
 # first-day is not in this list because it needs the binary's path, so CI's `build` job runs it as its
 # own step. The gates below run later in that same job, against the same binary. CI bounds each
 # gate at 5m; a gate reporting 0s has not run at all.
-CI_GATES=(workbench-scm workbench-views old-store-resets upgrade-from-release crash-mid-write backups-restore
+CI_GATES=(workspace old-store-resets upgrade-from-release crash-mid-write backups-restore
           trait-choice-survives-rival trait-choice-any-batching trait-checker-vs-dispatch
           trait-deprecation-is-per-branch trait-pin-across-branches
           shipped-tree-typechecks perf-probes-run prompts-unattended dark-format
@@ -74,8 +73,7 @@ CI_GATES=(workbench-scm workbench-views old-store-resets upgrade-from-release cr
 describe() {
   # shellcheck disable=SC2016  # the backticks are prose, not expansion
   case "$1" in
-    workbench-scm)          echo 'the workbench SCM views with real work in the store' ;;
-    workbench-views)        echo 'every workbench view, one session each' ;;
+    workspace)              echo 'the workspace and the tour under a TTY, with real work in the store' ;;
     first-day)              echo 'a published binary, empty home, whole SCM workflow' ;;
     backups-restore)        echo 'backup, wipe, restore; the destructive verbs ask first' ;;
     old-store-resets)       echo 'a store with older package tables: backed up, reset, refilled' ;;

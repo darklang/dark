@@ -136,3 +136,83 @@ let clipToWidth (text : string) (maxWidth : int) : string =
     let out = StringBuilder()
     appendClipped text out 0 maxWidth false
     out.ToString()
+
+
+/// Flag clusters whose width varies across terminals, including emoji, variation
+/// selectors and joined sequences. Skip common text and box drawing to avoid
+/// unnecessary cursor moves.
+let private uncertainWidth (cluster : string) : bool =
+  if cluster.Length = 1 then
+    let c = int cluster[0]
+    (c >= 0x2600 && c <= 0x27BF) || c = 0xFE0F
+  else
+    let mutable runes = cluster.EnumerateRunes()
+    let mutable uncertain = false
+    let mutable count = 0
+    while runes.MoveNext() do
+      let value = runes.Current.Value
+      count <- count + 1
+      if
+        TextWidth.isPictograph value
+        || (value >= 0x2600 && value <= 0x27BF)
+        || value = 0xFE0F
+        || value = 0x200D
+        || (value >= 0x1F1E6 && value <= 0x1F1FF)
+      then
+        uncertain <- true
+    // A single supplementary character can be ordinary text, such as CJK.
+    uncertain || (count > 1 && cluster.Length > 2)
+
+/// Clip like `appendClipped`, realigning the cursor after clusters of uncertain
+/// width. `column` counts columns from the start of the row.
+let rec private appendClippedAnchored
+  (text : string)
+  (out : StringBuilder)
+  (i : int)
+  (remaining : int)
+  (column : int)
+  (styled : bool)
+  : unit =
+  if i < text.Length then
+    if remaining <= 0 then
+      closeStyle out styled
+    elif text[i] = '\u001b' then
+      let struct (next, sgr) = skipEscape text i
+      if sgr then out.Append(text, i, next - i) |> ignore<StringBuilder>
+      let styled = if sgr then not (isReset text i next) else styled
+      appendClippedAnchored text out next remaining column styled
+    elif System.Char.IsControl text[i] then
+      appendClippedAnchored text out (i + 1) remaining column styled
+    elif isPlainAscii text i then
+      out.Append(text[i]) |> ignore<StringBuilder>
+      appendClippedAnchored text out (i + 1) (remaining - 1) (column + 1) styled
+    else
+      let cluster = System.Globalization.StringInfo.GetNextTextElement(text, i)
+      let width = TextWidth.ofCluster cluster
+      if width <= remaining then
+        out.Append(cluster) |> ignore<StringBuilder>
+        let column = column + width
+        // Align the next character with the layout's column.
+        if remaining - width > 0 && uncertainWidth cluster then
+          out.Append("\u001b[").Append(column + 1).Append('G')
+          |> ignore<StringBuilder>
+        appendClippedAnchored
+          text
+          out
+          (i + cluster.Length)
+          (remaining - width)
+          column
+          styled
+      else
+        closeStyle out styled
+
+/// Clip a row starting at column zero. Insert cursor moves to keep later text
+/// aligned when the terminal draws an emoji at a different width. Preserve SGR
+/// styling and filter other escapes as `clipToWidth` does.
+let clipToWidthAnchored (text : string) (maxWidth : int) : string =
+  if maxWidth <= 0 then
+    ""
+  else
+    let out = StringBuilder()
+    appendClippedAnchored text out 0 maxWidth 0 false
+    out.ToString()

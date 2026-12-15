@@ -98,7 +98,9 @@ val page =
   """# CLI commands
 
 `dark help` lists all commands. `dark help <command>` shows a command's
-arguments and flags. Running `dark` without arguments opens the workbench.
+arguments and flags. Running `dark` without arguments opens its full-screen
+view: the package tree, a prompt, and a side panel. `dark tour` opens a
+checklist of things to try.
 
 Source control in Dark differs from git; see `dark docs scm` before using the
 Changes and Branches commands.

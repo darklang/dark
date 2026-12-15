@@ -94,15 +94,16 @@ let personOnly : List<string> =
 /// never set.
 let readable : List<string> = settings @ [ "instance.id" ]
 
-/// Keys Dark code keeps for itself, with any value: which live view is showing, which function
-/// `traces watch` follows, the day a failed run last said how to record, the grant calls
-/// `permissions allow` saved and the rules each gave, the starter-set answer. Nobody types these.
+/// Internal keys written by Dark code. Their values bypass the validation for user
+/// settings.
 let private internalKeys =
   [ "live.show"
     "traces.watch.fn"
     "trace.offHintShown"
     "permissions.grants"
-    "permissions.starter" ]
+    "permissions.starter"
+    "onboarding.done"
+    "onboarding.finished" ]
 
 /// Scratch keys for tests. Nothing in the product reads a key under this prefix.
 let private testPrefix = "test."

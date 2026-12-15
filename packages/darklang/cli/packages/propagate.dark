@@ -345,7 +345,7 @@ let printEditPropagation(followed: Followed): Unit =
   | _ -> printFollowed(followed)
 
 
-/// <fn printFollowed> as one clause for a footer that already says what was saved (the workbench's):
+/// <fn printFollowed> as one clause for a footer that already says what was saved (the workspace's):
 /// "" when nothing followed, else `; ` and the same news, shortest first.
 let followedNote(followed: Followed): String =
   match followed.failure with

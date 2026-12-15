@@ -135,7 +135,7 @@ test docsListsItsTopicsAndPrintsOne = Instance.withInstance(fun i ->
         "the agent guide has its own heading")
 
       Instance.doesNotSay(beforeAgents, "for-ai (", "and is listed only there")
-      Cli.Workbench.loadDocBodyItems()
+      Cli.Workspace.loadDocBodyItems()
       |> Stdlib.List.head
       |> Stdlib.Option.map(fun item -> item.name)
       |> Stdlib.Test.equal(Some("syntax"))

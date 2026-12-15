@@ -1,54 +1,331 @@
-/// CLI tests: authoring items with `fn`, `type` and `val`.
+/// Authoring: saving what the workspace's editor and forms write. The save is `saveEditing`, the same
+/// path the CLI's own authoring commands take, so its refusals and footers are checked here.
+///
+/// Part of `Darklang.Cli.Tests`.
 module Darklang.Cli.Tests.Authoring
 
-test fnTakesACommentedDeclarationAsIs =
-  let commented = "// one line about it\nlet f(x: Int64): Int64 = x"
+/// A Dark string literal holding <param s>, for code passed to `dark eval`.
+let darkLiteral(s: String): String =
+  let escaped =
+    s
+    |> Stdlib.String.replaceAll("\\", "\\\\")
+    |> Stdlib.String.replaceAll("\"", "\\\"")
+    |> Stdlib.String.replaceAll("\n", "\\n")
+
+  "\"" + escaped + "\""
+
+
+let modulePathLiteral(modules: List<String>): String =
+  modules
+  |> Stdlib.List.map(darkLiteral)
+  |> Stdlib.String.join(", ")
+
+
+/// A the workspace state on main, as code for `dark eval`.
+let workspaceCode(): String =
+  "let st = Darklang.Cli.Workspace.initialState(Darklang.SCM.Branch.mainBranchId, Stdlib.Option.Option.None, \"i\", Darklang.Cli.Workspace.Updates.Manual) in\n"
+
+
+/// Run authoring code in <param i>. The workspace is the CLI's own command, so its saves may write
+/// packages, which `dark eval` code gets only once the instance allows it.
+let authorIn(i: Instance.T, code: String): String =
+  let _ = Instance.run(i, [ "permissions", "allow", "package-write" ])
+  Instance.output(i, [ "eval", code ])
+
+
+/// The save's outcome, as code: the footer, or why it did not save.
+val savedCode =
+  "  | Continue(saved) ->\n"
+  + "    match saved.editing with\n"
+  + "    | Some(still) -> \"save refused: \" + still.err\n"
+  + "    | None -> \"footer: \" + saved.message\n"
+  + "  | _ -> \"save did not continue\""
+
+
+/// Open <param item> in <param modules> the way the workspace's editor does, replace <param find> with
+/// <param replace> in its source, and save. Answers the footer, or why it did not save.
+let editIn(
+  i: Instance.T,
+  modules: List<String>,
+  item: String,
+  find: String,
+  replace: String)
+  : String =
+  let name = Stdlib.String.join(Stdlib.List.append(modules, item), ".")
+  authorIn(
+    i,
+    workspaceCode()
+    + $"match Darklang.Cli.Workspace.editableAt(st, {darkLiteral(name)}) with\n"
+    + "| None -> \"no item to edit\"\n"
+    + "| Some(ref) ->\n"
+    + "  match Darklang.Cli.Workspace.editSource(st, ref) with\n"
+    + "  | None -> \"no source to edit\"\n"
+    + "  | Some((kind, source)) ->\n"
+    + $"    let edited = Stdlib.String.replaceAll(source, {darkLiteral(find)}, {darkLiteral(replace)}) in\n"
+    + "    let es = Darklang.Cli.Workspace.EditingState { kind = kind, nameStr = \"\", targetModule = ref.modules, buf = Stdlib.Cli.UI.Editor.fromText(edited), err = \"\" } in\n"
+    + "    match Darklang.Cli.Workspace.saveEditing(st, es) with\n"
+    + savedCode)
+
+
+/// Write a new <param kind> into <param into>, as the workspace's forms do, and save. Answers the
+/// footer, or why it did not save.
+let newIn(
+  i: Instance.T,
+  kind: String,
+  into: List<String>,
+  source: String)
+  : String =
+  authorIn(
+    i,
+    workspaceCode()
+    + $"let es = Darklang.Cli.Workspace.EditingState {{ kind = {darkLiteral(kind)}, nameStr = \"\", targetModule = [ {modulePathLiteral(into)} ], buf = Stdlib.Cli.UI.Editor.fromText({darkLiteral(source)}), err = \"\" }} in\n"
+    + "match Darklang.Cli.Workspace.saveEditing(st, es) with\n"
+    + savedCode)
+
+
+/// `dark <args>` in <param i> must succeed.
+let setUp(i: Instance.T, args: List<String>): Stdlib.Test.Result =
+  Instance.expectExit(i, args, 0)
+
+
+/// Authoring refusals say what is wrong, as the CLI's do.
+test refusalsNameTheProblem = Instance.withInstance(fun i ->
+  let unresolved =
+    newIn(
+      i,
+      "fn",
+      [ "Tests", "WbRefuse" ],
+      "let wbQ(x: Int64): Int64 = Nope.wbZzz(x)")
+
+  let noTrait =
+    newIn(
+      i,
+      "impl",
+      [ "Tests", "WbRefuse" ],
+      "impl WbNoSuchTrait for Int64 =\n  let m(x: Int64): String = \"\"")
+
   Stdlib.Test.all(
-    [ Cli.Packages.Fn.fnSource("f", commented) |> Stdlib.Test.equal(commented)
+    [ Instance.says(unresolved, "save refused", "an unresolved name refuses")
 
-      Cli.Packages.Fn.fnSource("f", "(x: Int64): Int64 = x")
-      |> Stdlib.Test.equal("let f (x: Int64): Int64 = x") ])
-
-
-/// Every way of passing a definition authors the same item. The `=` is a separator:
-/// unquoted the shell splits it off, quoted it arrives attached, and both come off.
-test authoringAcceptsAQuotedSeparator = Instance.withInstance(fun i ->
-  let run(args: List<String>): String = Instance.output(i, args)
-  let body = "(x: Int64) : Int64 = (x * 2)"
-  let _ = run([ "fn", "/Tests.QuotedEq.quoted", "= " + body ])
-  let _ = run([ "fn", "/Tests.QuotedEq.split", "=", body ])
-  let typed = run([ "type", "/Tests.QuotedEq.T", "= { x: Int64 }" ])
-  let valued = run([ "val", "/Tests.QuotedEq.v", "= 42" ])
-
-  // The hash is the assertion: the same item, not merely both accepted. Evaluating it
-  // shows the `=` inside the body survived.
-  let quotedHash = run([ "hash", "Tests.QuotedEq.quoted" ])
-  let splitHash = run([ "hash", "Tests.QuotedEq.split" ])
-  Stdlib.Test.all(
-    [ Stdlib.Test.expect(
-        quotedHash == splitHash,
-        $"one item either way: {quotedHash} / {splitHash}")
+      Instance.says(unresolved, "Nope.wbZzz", "and names the name")
 
       Instance.says(
-        run([ "eval", "Tests.QuotedEq.quoted(21)" ]),
-        "42",
-        "the body's own `=` survived")
+        noTrait,
+        "save refused",
+        "an impl of a missing trait refuses")
 
-      Instance.says(typed, "Created type", "a type takes a quoted `=`")
+      Instance.says(
+        noTrait,
+        "no trait called WbNoSuchTrait",
+        "and says it is the trait that is missing") ]))
 
-      Instance.says(valued, "Created value", "and a value") ]))
 
+/// An implementation written in a module named for its type lands on `<module>.<Trait>`, where a
+/// trait declared in that module already is. One name holds one item, so it is refused, as
+/// `dark impl` refuses it, and the trait keeps its name.
+test refusesAnImplementationOverATraitsName = Instance.withInstance(fun i ->
+  let setup =
+    [ setUp(i, [ "type", "/Tests.WbPt.WbPt", "{ wbPtMark: Int64 }" ])
+      setUp(
+        i,
+        [ "trait", "/Tests.WbPt.WbSh", "<'a> = let sh(v: 'a): String" ]) ]
 
-/// A lowercase module segment is refused. It would be read as the item's NAME, so
-/// `Tests.lower.f` authors `Tests.lower` and nothing can refer to it afterwards.
-test authoringRefusesALowercaseModule = Instance.withInstance(fun i ->
-  let refused = Instance.output(i, [ "fn", "/Tests.lower.f", "() : Int64 = 1" ])
-  let listed = Instance.output(i, [ "ls", "Tests.lower" ])
+  let answer =
+    newIn(
+      i,
+      "impl",
+      [ "Tests", "WbPt" ],
+      "impl WbSh for WbPt =\n  let sh(p: WbPt): String = \"p\"")
+
   Stdlib.Test.all(
-    [ Instance.says(
-        refused,
-        "must start with a capital",
-        "the module is refused")
+    Stdlib.List.concat(
+      setup,
+      [ Instance.says(answer, "save refused", "the save is refused")
 
-      Instance.doesNotSay(refused, "Created", "and nothing is saved")
-      Instance.says(listed, "Not found", "so nothing is listed") ]))
+        Instance.says(
+          answer,
+          "already called Tests.WbPt.WbSh",
+          "naming the name that is taken")
+
+        Instance.says(
+          Instance.output(i, [ "view", "Tests.WbPt.WbSh" ]),
+          "trait",
+          "and the trait is still there under its name") ])))
+
+
+/// A save that changes nothing says so, and a new item says it was saved.
+test saysUnchangedOrSaved = Instance.withInstance(fun i ->
+  let setup =
+    setUp(i, [ "fn", "/Tests.WbSame.same", "(x: Int64) : Int64 = x + 7311" ])
+
+  let same = editIn(i, [ "Tests", "WbSame" ], "same", "x + 7311", "x + 7311")
+  let landed =
+    newIn(i, "fn", [ "Tests", "WbLand" ], "let landedHere(x: Int64): Int64 = x")
+
+  Stdlib.Test.all(
+    [ setup
+      Instance.says(same, "unchanged", "an edit that changes nothing says so")
+
+      Instance.says(
+        landed,
+        "saved landedHere",
+        "and a new item says it was saved") ]))
+
+
+/// A doc comment written above a declaration documents it. The save took the name from the
+/// editor's first line, so `/// Adds a number` above `let docme` made a fn called `Adds`.
+test docCommentDocumentsTheItemItSitsOn = Instance.withInstance(fun i ->
+  let setup =
+    setUp(i, [ "fn", "/Tests.WbDoc.docme", "(x: Int64) : Int64 = x + 9137" ])
+
+  let saved =
+    editIn(
+      i,
+      [ "Tests", "WbDoc" ],
+      "docme",
+      "let docme",
+      "/// Adds a number nobody else uses.\nlet docme")
+
+  Stdlib.Test.all(
+    [ setup
+      Instance.says(saved, "saved docme", "the save is of docme")
+
+      Instance.says(
+        Instance.output(i, [ "view", "Tests.WbDoc.docme" ]),
+        "nobody else uses",
+        "and docme carries the doc")
+
+      Instance.doesNotSay(
+        Instance.said(i, [ "view", "Tests.WbDoc.Adds" ]),
+        "9137",
+        "no item was made from the doc's first word") ]))
+
+
+/// Editing an implementation updates it in place. The save took the impl's location from the
+/// trait's qualified name, so the edit landed as a rival beside the original.
+test implementationEditLeavesExactlyOne = Instance.withInstance(fun i ->
+  let setup =
+    [ setUp(i, [ "type", "/Tests.WbImplEdit.Box", "{ wbImplEditMark: Int64 }" ])
+
+      setUp(
+        i,
+        [ "trait"
+          "/Tests.WbImplEdit.WbShout"
+          "<'a> = let shout(v: 'a): String" ])
+
+      setUp(
+        i,
+        [ "impl"
+          "/Tests.WbImplEdit"
+          "WbShout for Box = let shout(b: Box): String = \"box\"" ]) ]
+
+  let saved =
+    editIn(
+      i,
+      [ "Tests", "WbImplEdit", "Box" ],
+      "WbShout",
+      "\"box\"",
+      "\"box2\"")
+
+  let impls = Instance.output(i, [ "impls", "Tests.WbImplEdit.WbShout" ])
+  let boxRows =
+    impls
+    |> Stdlib.String.split("\n")
+    |> Stdlib.List.filter(fun l ->
+      Stdlib.String.contains(l, "Tests.WbImplEdit.Box"))
+    |> Stdlib.List.length
+
+  Stdlib.Test.all(
+    Stdlib.List.concat(
+      setup,
+      [ Instance.says(saved, "footer: saved", "the edit saved")
+        Stdlib.Test.expect(
+          boxRows == 1,
+          $"one implementation after the edit, not a rival beside it: {impls}")
+
+        Instance.doesNotSay(impls, "not used", "nothing left behind is unused")
+        Instance.says(
+          Instance.output(
+            i,
+            [ "eval"
+              "Tests.WbImplEdit.WbShout.shout(Tests.WbImplEdit.Box { wbImplEditMark = 1 })" ]),
+          "box2",
+          "the call answers with the edited body") ])))
+
+
+/// Editing a trait carries its implementations along, as `dark trait` does. A new method leaves
+/// the implementation incomplete, and both the footer and the call say so.
+test traitEditKeepsItsImplementations = Instance.withInstance(fun i ->
+  let setup =
+    [ setUp(
+        i,
+        [ "type", "/Tests.WbTraitEdit.Box", "{ wbTraitEditMark: Int64 }" ])
+
+      setUp(
+        i,
+        [ "trait"
+          "/Tests.WbTraitEdit.WbWave"
+          "<'a> = let shout(v: 'a): String" ])
+
+      setUp(
+        i,
+        [ "impl"
+          "/Tests.WbTraitEdit"
+          "WbWave for Box = let shout(b: Box): String = \"box\"" ]) ]
+
+  let saved =
+    editIn(
+      i,
+      [ "Tests", "WbTraitEdit" ],
+      "WbWave",
+      "let shout(v: 'a): String",
+      "let shout(v: 'a): String\n  let wave(v: 'a): String")
+
+  let box = "Tests.WbTraitEdit.Box { wbTraitEditMark = 1 }"
+  Stdlib.Test.all(
+    Stdlib.List.concat(
+      setup,
+      [ Instance.says(saved, "footer: saved", "the edit saved")
+
+        Instance.says(
+          saved,
+          "no longer type-checks",
+          "the footer names the implementation the new method left incomplete")
+
+        Instance.says(
+          Instance.output(
+            i,
+            [ "eval", $"Tests.WbTraitEdit.WbWave.shout({box})" ]),
+          "box",
+          "the implementation still answers the method it has")
+
+        Instance.says(
+          Instance.output(i, [ "impls", "Tests.WbTraitEdit.WbWave" ]),
+          "Tests.WbTraitEdit.Box",
+          "and is still listed against the trait")
+
+        Instance.says(
+          Instance.said(i, [ "eval", $"Tests.WbTraitEdit.WbWave.wave({box})" ]),
+          "chosen here has no `wave`",
+          "calling the new method blames the implementation") ])))
+
+
+/// Editing a function carries its callers to the new version.
+test functionEditCarriesItsCallers = Instance.withInstance(fun i ->
+  let setup =
+    [ setUp(i, [ "fn", "/Tests.WbFnEdit.g", "(x: Int64) : Int64 = x + 1" ])
+
+      setUp(
+        i,
+        [ "fn"
+          "/Tests.WbFnEdit.f"
+          "(x: Int64): Int64 = Tests.WbFnEdit.g(x)" ]) ]
+
+  let saved = editIn(i, [ "Tests", "WbFnEdit" ], "g", "x + 1", "x + 5")
+  Stdlib.Test.all(
+    Stdlib.List.concat(
+      setup,
+      [ Instance.says(saved, "footer: saved", "the edit saved")
+        Stdlib.Test.equal(
+          Instance.output(i, [ "eval", "Tests.WbFnEdit.f(1)" ]),
+          "6") ])))

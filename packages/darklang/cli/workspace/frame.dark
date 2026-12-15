@@ -1,0 +1,60 @@
+/// Frame: the footer's key-hint helpers.
+module Darklang.Cli.Workspace.Frame
+
+/// Tint the key and dim the leading `^` on control shortcuts.
+let keyChip(key: String): String =
+  let tint = "\e[38;5;146m"
+  if Stdlib.String.startsWith(key, "^") && Stdlib.String.length(key) > 1 then
+    Stdlib.Cli.UI.Colors.dimText("^")
+    + tint
+    + Stdlib.String.dropFirst(key, 1)
+    + Stdlib.Cli.UI.Colors.reset
+  else
+    tint + key + Stdlib.Cli.UI.Colors.reset
+
+
+/// Join key hints with a dim separator and dim each label.
+let formatHints(pairs: List<(String * String)>): String =
+  pairs
+  |> Stdlib.List.map(fun pair ->
+    let (k, l) = pair
+    // Keep instructions like "type" in plain text.
+    let key =
+      if Stdlib.String.startsWith(k, "type") then
+        Stdlib.Cli.UI.Colors.white + k + Stdlib.Cli.UI.Colors.reset
+      else
+        keyChip(k)
+
+    key + " " + Stdlib.Cli.UI.Colors.dimText(l))
+  |> Stdlib.String.join(Stdlib.Cli.UI.Colors.dimText(" · "))
+
+
+/// Keep as many complete hints from `formatHints` as fit in <param width>.
+let fitFormatted(hints: String, width: Int64): String =
+  let sep = Stdlib.Cli.UI.Colors.dimText(" · ")
+  let items = Stdlib.String.split(hints, sep)
+  let widthOf(parts: List<String>): Int64 =
+    Stdlib.String.displayWidth(Stdlib.Cli.Tui.Text.stripSgr(Stdlib.String.join(parts, sep)))
+
+  // Leave room for the row's margins.
+  let room = Stdlib.max(0, width - 3)
+  let (kept, _stopped) =
+    items
+    |> Stdlib.List.fold(([], false), fun(acc, item) ->
+      let (sofar, stopped) = acc
+      if stopped then
+        (sofar, true)
+      else
+        let candidate = Stdlib.List.append(sofar, item)
+        if widthOf(candidate) <= room then (candidate, false) else (sofar, true))
+
+  Stdlib.String.join(kept, sep)
+
+
+/// Render a one-row, pre-colored key-hint bar at the bottom of the body. The string is already styled
+/// (see `formatHints`), so this just indents + places it.
+let renderKeyHints(
+  region: Stdlib.Cli.UI.Layout.Region,
+  hints: String)
+  : List<Stdlib.Cli.UI.Layout.Span> =
+  Stdlib.Cli.UI.Layout.at(region, 0, 0, "  " + hints)

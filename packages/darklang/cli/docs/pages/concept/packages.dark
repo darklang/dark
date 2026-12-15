@@ -66,9 +66,9 @@ Dark stores an item under a hash of its code, and a name points at that hash.
 Two items with the same code are stored once:
 
 ```
-$ dark val MyOrg.MyApp.limit '6'
-✓ Created value MyOrg.MyApp.limit (same code as
-  Darklang.Cli.Workbench.baseViewCount, stored once)
+$ dark val MyOrg.MyApp.width '100'
+✓ Created value MyOrg.MyApp.width (same code as
+  Darklang.PrettyPrinter.CliScript.sourceWidth, stored once)
 ```
 
 Editing an item makes a new one with a new hash, and moves the name to it. The

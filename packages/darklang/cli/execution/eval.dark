@@ -84,7 +84,7 @@ let evaluateRawUnder(
 
 /// Evaluate `expr` and hand back what it produced: `Ok (Some printed)` for a value, `Ok None` for something
 /// that printed nothing, `Error message` for a failure. What the `eval`/REPL path uses - `execute` prints
-/// what this returns, and the workbench REPL keeps it as state. Takes the whole expression as one string,
+/// what this returns, and the workspace REPL keeps it as state. Takes the whole expression as one string,
 /// so a multi-line let-chain survives.
 let evaluate(state: AppState, expr: String, harmful: Harmful): Result<Option<String>, String> =
   evaluateUnder(state, expr, harmful, noGrants(), None)

@@ -1,0 +1,208 @@
+module Darklang.Cli.Workspace
+
+let showNotice(state: State, message: String, kind: MessageKind): State =
+  { state with message = message, messageKind = kind }
+
+
+let askDialog(state: State, dialog: Dialog): State =
+  withWorkspace(state, { state.onboarding.workspace with dialog = Some(dialog) })
+
+
+let branchAsk(state: State, action: BranchOperation): State =
+  match Stdlib.List.getAt(branchListRows(state), state.onboarding.workspace.branchAt) with
+  | Some(b) when b.detail == "new" || b.id == SCM.Branch.mainBranchId ->
+    showNotice(state, "Select a branch other than main.", MessageKind.Refused)
+  | Some(b) -> askDialog(state, Dialog.BranchAction(action, b))
+  | None -> state
+
+
+let dialogTitle(dialog: Dialog): String =
+  match dialog with
+  | BranchAction(op, b) ->
+    match op with
+    | Merge -> $"Merge {b.name} into its parent?"
+    | Rebase -> $"Rebase {b.name} onto its parent?"
+    | Archive -> $"Archive {b.name} and discard its unmerged work?"
+  | Resolve(_id, name, choice) ->
+    match choice with
+    | KeepOurs -> $"Keep our version of {name}?"
+    | KeepTheirs -> $"Keep their version of {name}?"
+    | Acknowledge -> $"Accept the current resolution for {name}?"
+  | DeleteTrace(id) -> $"Permanently delete trace {Text.shortIdText(id)}?"
+
+
+let renderDialog(
+  dialog: Dialog,
+  region: Stdlib.Cli.UI.Layout.Region)
+  : List<Stdlib.Cli.UI.Layout.Span> =
+  let width = Stdlib.max(1, region.cols - 4)
+  let title = wrapRow(width, dialogTitle(dialog))
+  let action = "  y confirm    esc cancel"
+  let rows = Stdlib.min(region.rows, Stdlib.List.length(title) + 3)
+  let box = { region with top = region.top + (region.rows - rows) / 2, rows = rows }
+  shadedBlock(
+    box,
+    panelShade,
+    Stdlib.List.flatten(
+      [ [ "" ]
+        title |> Stdlib.List.map(fun line -> "  " + Stdlib.Cli.UI.Colors.boldText(line))
+        [ action ] ]))
+
+
+/// Use the same validation and branch switching as a command typed at the prompt.
+let commandAction(state: State, command: String, args: List<String>): (State * UInt8) =
+  let (ran, output) =
+    captureOutputAnd(fun () -> Registry.executeCommand(command, classicState(state), args))
+
+  let lines = Stdlib.String.splitOnNewline(Stdlib.String.trimEnd(output))
+  let ok = ran.exitCode == 0
+  let note =
+    lines
+    |> Stdlib.List.map(fun line -> Stdlib.String.trim(Stdlib.Cli.Tui.Text.stripSgr(line)))
+    |> Stdlib.List.findFirst(fun line ->
+      if ok then line != "" else Stdlib.String.startsWith(line, View.errorMarker))
+    |> Stdlib.Option.withDefault(
+      if ok then "Done" else "Command failed. See the prompt for details.")
+
+  let logged = onboardingLogged(state, Stdlib.List.append(lines, ""))
+  let moved =
+    if ran.currentBranchId == state.branchId then
+      logged
+    else
+      branchSwitched(logged, ran.currentBranchId, SCM.PackageOps.branchName(ran.currentBranchId))
+
+  let next =
+    if ok then
+      let workspace = moved.onboarding.workspace
+      let cleared = withWorkspace(moved, { workspace with pool = [], poolFor = "", hits = [] })
+      treeReloaded(frontRebuilt(reviewRefreshed(forceScmRefresh(cleared))))
+    else
+      moved
+
+  (showNotice(next, note, if ok then MessageKind.Succeeded else MessageKind.Failed), ran.exitCode)
+
+
+/// After a rename from <param old> to <param target>: close the old name's tab, select the new
+/// name in the tree and show it.
+let renameShown(state: State, old: String, target: String): State =
+  let path = Stdlib.String.split(old, ".")
+  let tabs = panelTabs(state)
+  let at =
+    Stdlib.List.findFirstIndex(tabs, fun tab -> Stdlib.List.append(tab.modules, tab.name) == path)
+
+  let closed =
+    match at with
+    | Some(i) -> tabClosed(state, i)
+    | None -> state
+
+  let newPath = Stdlib.String.split(target, ".")
+  let tree = closed.onboarding.tree
+  let selected =
+    Stdlib.List.findFirstIndex(tree.rows, fun row -> row.path == newPath)
+    |> Stdlib.Option.withDefault(tree.selected)
+
+  let placed = withTree(closed, { tree with selected = selected })
+  match referenceAt(placed.branchId, newPath) with
+  | Some(ref) -> showItem(placed, ref)
+  | None -> placed
+
+
+let branchConfirmed(state: State, op: BranchOperation, branch: BranchChoice): State =
+  let id = Stdlib.display(branch.id)
+  match SCM.PackageOps.resolveBranchRef(id) with
+  | Found(current) when current == branch.id && current != SCM.Branch.mainBranchId ->
+    let (cmd, args) =
+      match op with
+      | Merge -> ("merge", [ id, "-y" ])
+      | Rebase -> ("rebase", [ id ])
+      | Archive -> ("branch", [ "archive", id, "-y" ])
+
+    let (next, code) = commandAction(state, cmd, args)
+    let named = { next with message = Stdlib.String.replaceAll(next.message, id, branch.name) }
+    if code == 0 then branchesOpened(named) else named
+  | _ -> showNotice(state, "Branch unavailable. Refresh the list.", MessageKind.Refused)
+
+
+let conflictResolved(state: State, id: String, choice: ConflictChoice): State =
+  match SCM.Conflicts.pending() |> Stdlib.List.findFirst(fun c -> c.id == id) with
+  | None -> showNotice(state, "That conflict is no longer pending.", MessageKind.Refused)
+  | Some(c) ->
+    let selected =
+      if choice == ConflictChoice.KeepOurs then
+        SCM.Conflicts.candidateFor(c, "local")
+      else
+        SCM.Conflicts.candidateFor(c, "incoming")
+
+    let args =
+      match selected with
+      | _ when choice == ConflictChoice.Acknowledge -> [ "ack", id ]
+      | None -> []
+      | Some(candidate)
+        when SCM.Conflicts.aboutABinding(c.kind) && candidate.hash == c.autoResolvedTo ->
+        [ "ack", id ]
+      | Some(candidate) ->
+        let first = Stdlib.List.head(c.candidates)
+        [ "override", id, if first == Some(candidate) then "A" else "B" ]
+
+    if Stdlib.List.isEmpty(args) then
+      showNotice(state, "That version is unavailable.", MessageKind.Refused)
+    else
+      let (next, _code) = commandAction(state, "conflicts", args)
+      match next.onboarding.workspace.browser with
+      | Some(page) -> browserReloaded(next, page)
+      | None -> next
+
+
+let traceDeleted(state: State, id: String): State =
+  if Tracing.Store.delete(id) <= 0 then
+    showNotice(state, "That trace is already gone.", MessageKind.Refused)
+  else
+    let workspace = state.onboarding.workspace
+    let last = if workspace.lastTrace == id then "" else workspace.lastTrace
+    let keep(line: String): Bool = traceIn(line) != Some(Text.shortIdText(id))
+    let tabs =
+      panelTabs(state)
+      |> Stdlib.List.map(fun tab -> { tab with lines = Stdlib.List.filter(tab.lines, keep) })
+
+    let log = Stdlib.List.filter(state.onboarding.log, keep)
+    let cleared = { state with onboarding = { state.onboarding with log = log } }
+    let next =
+      tabShown(
+        withWorkspace(cleared, { workspace with help = None, lastTrace = last }),
+        tabs,
+        workspace.tabAt)
+
+    showNotice(frontRebuilt(next), "Deleted trace " + Text.shortIdText(id), MessageKind.Succeeded)
+
+
+let handleWorkspaceDialog(
+  state: State,
+  dialog: Dialog,
+  key: Stdlib.Cli.Stdin.Key.Key,
+  modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers,
+  ch: Option<String>)
+  : State =
+  let closed = withWorkspace(state, { state.onboarding.workspace with dialog = None })
+  match dialog with
+  | _ when ch != Some("y") && ch != Some("Y") -> closed
+  | BranchAction(op, branch) -> branchConfirmed(closed, op, branch)
+  | DeleteTrace(id) -> traceDeleted(closed, id)
+  | Resolve(id, _name, choice) -> conflictResolved(closed, id, choice)
+
+
+let traceAction(state: State, id: String, action: String): Step =
+  match TraceVerbs.find(id) with
+  | Error(why) -> Step.Continue(showNotice(state, why, MessageKind.Refused))
+  | Ok(run) ->
+    match action with
+    | "x" -> Step.Continue(askDialog(state, Dialog.DeleteTrace(run.id)))
+    | "r" -> Step.Launch(state, "traces resume " + run.id)
+    | "p" ->
+      let wanted = Stdlib.Bool.not(run.pinned)
+      if Tracing.Store.setPinned(run.id, wanted) then
+        let refreshed = showTrace(state, run.id)
+        let note = if wanted then "Trace pinned" else "Trace unpinned"
+        Step.Continue(showNotice(refreshed, note, MessageKind.Succeeded))
+      else
+        Step.Continue(showNotice(state, "Trace unavailable.", MessageKind.Refused))
+    | _ -> Step.Continue(state)

@@ -3,17 +3,17 @@
 
     python3 scripts/perf/_ui.py <exe> <keys> <out.json>
 
-Runs workloads/ui/workbench.dark in the current HOME's store with telemetry on, which totals the
+Runs workloads/ui/workspace.dark in the current HOME's store with telemetry on, which totals the
 VM instructions of every VM in the process at exit, the bytes it allocated, and the SQL statements
 it ran. All three repeat run to run, so they are what the gate budgets; wall time is reported beside
 them and gates nothing. Instructions alone would miss most of a keypress: it spends most of its time
 in builtins (the store, rendering), which run no VM instructions but do allocate and query.
 
-  firstFrame  the run at 0: process start, the store, the script, and the workbench's first
-              frame built and painted to a string
+  firstFrame  the run at 0: process start, the store, the script, and the workspace's first frame
+              built and painted to a string
   the keys    each the runs at 1 and 1+keys, differenced and divided by keys: one key handled,
               the next frame built and diffed, with startup and the setup cancelled out.
-              Which keys is `KEYS` below; workbench.dark says what each one presses.
+              Which keys is `KEYS` below; workspace.dark says what each one presses.
 """
 import json
 import os
@@ -26,7 +26,11 @@ from _rusage import failed_run
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 # PERF_WORKLOADS: another copy of workloads/, which measure-release points at a release's own.
-WORKLOAD = os.path.join(os.environ.get("PERF_WORKLOADS") or os.path.join(ROOT, "scripts", "perf", "workloads"), "ui", "workbench.dark")
+_WORKLOADS = os.environ.get("PERF_WORKLOADS") or os.path.join(ROOT, "scripts", "perf", "workloads")
+# Releases from before the workbench was removed ship ui/workbench.dark, which measures the workbench.
+WORKLOAD = next(p for p in (os.path.join(_WORKLOADS, "ui", "workspace.dark"),
+                            os.path.join(_WORKLOADS, "ui", "workbench.dark"))
+                if os.path.exists(p) or p.endswith("workbench.dark"))
 KEYS = ["keypress", "keyWalk", "homeKey", "moduleKey"]
 
 
@@ -68,11 +72,11 @@ def main():
         sys.exit("usage: _ui.py <exe> <keys> <out.json>")
     exe, keys, out_path = sys.argv[1], int(sys.argv[2]), sys.argv[3]
     # The workload runs as a guest script, so it needs what the real `dark` has as trusted CLI
-    # code: the workbench calls `native` builtins once a key is pressed.
+    # code: the workspace calls `native` builtins once a key is pressed.
     for rule in (["env", "read", "PERF_ITERS"], ["env", "read", "PERF_UI"], ["native"]):
         subprocess.run([exe, "permissions", "allow", *rule],
                        stdin=subprocess.DEVNULL, capture_output=True)
-    # An older release's workbench.dark only has keypress, and would run it under every name.
+    # An older release's ui workload may only have keypress, and would run it under every name.
     keys_run = KEYS if "PERF_UI" in open(WORKLOAD).read() else ["keypress"]
     first, first_ms, _ = run(exe, 0)
     got = {"firstFrame": dict(first, ms=round(first_ms))}

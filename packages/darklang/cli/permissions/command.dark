@@ -431,7 +431,7 @@ let renderAccessReport(name: String, facts: AccessReportFacts): List<String> =
       packageLines ])
 
 
-/// Facts shared by the function report and workbench detail pane.
+/// Facts shared by the function report and the workspace detail pane.
 let accessFacts(accountID: Option<Uuid>, hash: String): AccessReportFacts =
   let (effects, complete) = permissionRequirementsForHash(hash)
   let (_, named) = approvalSnapshot(accountID)

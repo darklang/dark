@@ -10,7 +10,7 @@ let _smokeNotice =
   if smoke then Stdlib.printLine("SMOKE CHECK: figures are not performance measurements") else ()
 
 let base =
-  Darklang.Cli.Workbench.initialState(
+  Darklang.Cli.Workspace.initialState(
     Darklang.SCM.Branch.mainBranchId,
     Stdlib.Option.Option.None,
     // Note the owner has no packages of its own, which is what an account usually looks like and
@@ -18,24 +18,24 @@ let base =
     // Home down a different and much dearer path -- see the `isFirstRun` note in the roadmap.
     "perf-instance",
     // not live: a --live view polls the store, which is not what is being timed here
-    Darklang.Cli.Workbench.Updates.Manual)
+    Darklang.Cli.Workspace.Updates.Manual)
 
 let size = Stdlib.Cli.Tui.Size { width = 120, height = 40 }
 let mods = Stdlib.Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
 let key = Stdlib.Cli.Stdin.Key.Key.RightArrow
 
-let keyN(i: Int64, s: Darklang.Cli.Workbench.State, acc: Int64): Int64 =
+let keyN(i: Int64, s: Darklang.Cli.Workspace.State, acc: Int64): Int64 =
   if i == 0 then
     acc
   else
-    let step = Darklang.Cli.Workbench.handleKey(s, key, mods, Stdlib.Option.Option.None)
+    let step = Darklang.Cli.Workspace.handleKey(s, key, mods, Stdlib.Option.Option.None)
     keyN(i - 1, s, acc + 1)
 
-let viewN(i: Int64, s: Darklang.Cli.Workbench.State, acc: Int64): Int64 =
+let viewN(i: Int64, s: Darklang.Cli.Workspace.State, acc: Int64): Int64 =
   if i == 0 then
     acc
   else
-    let v = Darklang.Cli.Workbench.viewAtSize(s, size)
+    let v = Darklang.Cli.Workspace.viewAtSize(s, size)
     viewN(i - 1, s, acc + (Stdlib.List.length(v.rows)))
 
 let presentN(
@@ -63,7 +63,7 @@ let b0 = Darklang.Cli.Telemetry.now()
 let _v = viewN(n, base, 0)
 let b1 = Darklang.Cli.Telemetry.now()
 
-let view = Darklang.Cli.Workbench.viewAtSize(base, size)
+let view = Darklang.Cli.Workspace.viewAtSize(base, size)
 let sess = Stdlib.Cli.Tui.TerminalSession.init()
 let _w3 = presentN(warmups, sess, view, 0)
 let c0 = Darklang.Cli.Telemetry.now()

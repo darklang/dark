@@ -137,11 +137,13 @@ Different contracts, which is why they are in different places:
   and at N, so startup cancels and the result is per-iteration. A new file here is picked up
   automatically, and `gate` reports it without failing until `gate --published --update` records
   its budget.
-- `workloads/ui/workbench.dark` is the interactive CLI with no terminal, at 120x40: at
-  `PERF_ITERS=0` process start to the workbench's first frame painted to a string, at N that plus
-  N keys, which `PERF_UI` picks: Down/Up at `List.map` (`keypress`), Down through `List`
-  (`keyWalk`, every item new), Down/Up on Home (`homeKey`), Down through Stdlib's modules
-  (`moduleKey`). `_ui.py` runs it at 0, then each at 1 and 1+N, and `gate` budgets the first
+- `workloads/ui/workspace.dark` is the interactive CLI with no terminal, at 120x40: at
+  `PERF_ITERS=0` process start to the workspace's first frame painted to a string, at N that plus N
+  keys, which `PERF_UI` picks: Down/Up in the package tree at `List.map` (`keypress`), Down
+  through `List` (`keyWalk`, every row new), Up/Down at the prompt (`homeKey`), Down through
+  Stdlib's modules (`moduleKey`). Releases from before the workbench was removed ship
+  `ui/workbench.dark` instead, and `_ui.py` runs that for them, so their numbers measure the
+  workbench. `_ui.py` runs it at 0, then each at 1 and 1+N, and `gate` budgets the first
   frame and the difference per key: VM instructions, which repeat exactly, allocation, which sees
   the builtins where most of a keypress goes, and SQL statements. Wall time is printed beside them
   and gates nothing.
@@ -154,7 +156,7 @@ Different contracts, which is why they are in different places:
   instructions per row, or `dark profile run <file>` for where the time goes; each file's header
   says what it answers and how to read it. The `perf-probes-run` gate checks every probe with fewer repetitions by
   running a copy with its `let smoke = false` line set to true. It keeps every workload row,
-  list size, canvas size and workbench view; the operation probes use inputs on both sides of
+  list size and canvas size; the operation probes use inputs on both sides of
   their conditional examples. It also runs the profiling sections, and `probe` over one probe. Smoke output
   is labelled and must not be used as a performance measurement. Run by hand, a probe keeps
   its full repetitions. The switch is a constant rather than an environment variable because

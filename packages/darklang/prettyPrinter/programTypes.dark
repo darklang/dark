@@ -133,7 +133,7 @@ type Context =
     ///
     /// A comment cannot sit in the middle of a line, so showing what each stage of a
     /// pipe produced means breaking the pipe one stage per line. `dark traces show`
-    /// and the workbench's Inspect pane want that. The LSP must not have it: its
+    /// and the workspace's Inspect pane want that. The LSP must not have it: its
     /// inlay hints are found by printing twice, once with values and once without,
     /// and zipping the two line for line, so a print that gains LINES when it gains
     /// values yields no hints at all.
@@ -3395,7 +3395,7 @@ module PackageFn =
     // `()` in a declaration parses as one parameter named `_` of type Unit, so print that shape back as `()`.
     // The general `(name: Type)` form gave `(_: Unit)`, which the parser then rejected with "expected a
     // parameter name, found '_'" - so every nullary function printed to source that wouldn't parse again.
-    // That broke editing one in the workbench, where the buffer is prefilled from here and saved through the
+    // That broke editing one in the workspace, where the buffer is prefilled from here and saved through the
     // parser: you had to retype the signature before it would save.
     if isUnitPlaceholder(p) then
       "()"

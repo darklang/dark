@@ -39,6 +39,16 @@ type Component<'s> =
     onKey: ('s, Stdlib.Cli.Stdin.Key.Key, Stdlib.Cli.Stdin.Modifiers.Modifiers, Option<String>) ->
     Step<'s>
 
+    /// Handle a mouse event and its wheel count. Return None to use the default behavior, which
+    /// maps scrolling to arrow keys and ignores other mouse events.
+    onMouse: ('s, Stdlib.Cli.Stdin.Mouse.Event, Int64) -> Option<Step<'s>>
+
+    /// Idle time in milliseconds before `onTick`. None disables the timer.
+    tickMs: 's -> Option<Int64>
+
+    /// Update the state when the timer fires.
+    onTick: 's -> 's
+
     /// Persist, and return the state as it stands afterwards - annotated, if the write failed and the app
     /// wants to say so. `noSave` when there's nothing to persist.
     save: 's -> 's
@@ -61,6 +71,21 @@ let noSave(state: 's): 's =
   state
 
 
+/// Use the default mouse handling for keyboard-driven components.
+let noMouse(_state: 's, _ev: Stdlib.Cli.Stdin.Mouse.Event, _notches: Int64): Option<Step<'s>> =
+  None
+
+
+/// Disable idle ticks.
+let noTick(_state: 's): Option<Int64> =
+  None
+
+
+/// Leave the state unchanged on a tick.
+let sameOnTick(state: 's): 's =
+  state
+
+
 /// The `refresh` for a component with no derived state. Named for the same reason.
 let noRefresh(_previous: 's, next: 's): 's =
   next
@@ -80,7 +105,14 @@ let simple(
   save: 's -> 's)
   : Component<'s> =
   Component
-    { view = view, onKey = onKey, save = save, refresh = noRefresh, onStoreChanged = ignoreStore }
+    { view = view
+      onKey = onKey
+      onMouse = noMouse
+      tickMs = noTick
+      onTick = sameOnTick
+      save = save
+      refresh = noRefresh
+      onStoreChanged = ignoreStore }
 
 
 /// One retained session: where the component is, and what the terminal currently shows.
@@ -104,16 +136,65 @@ let handOff(session: Session<'s>, state: 's): Session<'s> =
   Session { state = state, terminal = session.terminal }
 
 
+/// Apply the step and tell the loop whether to stay, exit or launch a command.
+let applyStep(c: Component<'s>, session: Session<'s>, step: Step<'s>): (SubAppAction * SubApp) =
+  match step with
+  | Stay(next) -> (SubAppAction.Continue, toSubApp(c, present(c, session, next)))
+  | Save(next) -> (SubAppAction.Save, toSubApp(c, present(c, session, next)))
+  | Exit(next) -> (SubAppAction.Exit, toSubApp(c, handOff(session, next)))
+  | Launch(next, command) ->
+    (SubAppAction.LaunchCommand(command), toSubApp(c, handOff(session, next)))
+
+
+/// Send one arrow key at a time and stop if the component leaves the page.
+let wheelAsArrows(
+  c: Component<'s>,
+  state: 's,
+  key: Stdlib.Cli.Stdin.Key.Key,
+  times: Int64)
+  : Step<'s> =
+  let none = Stdlib.Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
+  if times <= 1 then
+    c.onKey(state, key, none, None)
+  else
+    match c.onKey(state, key, none, None) with
+    | Stay(next) -> wheelAsArrows(c, next, key, times - 1)
+    | other -> other
+
+
 let toSubApp(c: Component<'s>, session: Session<'s>): SubApp =
   SubApp
     { onKey =
         (fun(key, modifiers, keyChar) ->
-           match c.onKey(session.state, key, modifiers, keyChar) with
-           | Stay(next) -> (SubAppAction.Continue, toSubApp(c, present(c, session, next)))
-           | Save(next) -> (SubAppAction.Save, toSubApp(c, present(c, session, next)))
-           | Exit(next) -> (SubAppAction.Exit, toSubApp(c, handOff(session, next)))
-           | Launch(next, command) ->
-             (SubAppAction.LaunchCommand(command), toSubApp(c, handOff(session, next))))
+           applyStep(c, session, c.onKey(session.state, key, modifiers, keyChar)))
+      onMouse =
+        (fun(ev, notches) ->
+           match c.onMouse(session.state, ev, notches) with
+           | Some(step) -> applyStep(c, session, step)
+           | None ->
+             match ev.button with
+             | WheelUp ->
+               applyStep(
+                 c,
+                 session,
+                 wheelAsArrows(
+                   c,
+                   session.state,
+                   Stdlib.Cli.Stdin.Key.Key.UpArrow,
+                   notches * Stdlib.Cli.Stdin.KeyRead.arrowsPerNotch))
+             | WheelDown ->
+               applyStep(
+                 c,
+                 session,
+                 wheelAsArrows(
+                   c,
+                   session.state,
+                   Stdlib.Cli.Stdin.Key.Key.DownArrow,
+                   notches * Stdlib.Cli.Stdin.KeyRead.arrowsPerNotch))
+             | Left | Middle | Right | Drag | Release ->
+               (SubAppAction.Continue, toSubApp(c, session)))
+      tickMs = (fun () -> c.tickMs(session.state))
+      onTick = (fun () -> toSubApp(c, present(c, session, c.onTick(session.state))))
       // The session presents on launch and on every state transition, so the returned SubApp carries the
       // matching renderer history. Nothing is drawn here.
       onDisplay = (fun () -> ())

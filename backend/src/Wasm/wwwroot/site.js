@@ -8,7 +8,7 @@
 // `dark.takesTheScreen(argv)` is the list of commands that need a real terminal, which the
 // one-shot pages refuse.
 window.dark = (() => {
-  const screenCommands = new Set(["workbench", "wb", "outliner", "tree-exp", "views", "apps", "text-editor", "agent", "ai"]);
+  const screenCommands = new Set(["tour", "experiment", "outliner", "tree-exp", "views", "apps", "text-editor", "agent", "ai"]);
   const worker = new Worker(new URL("worker.js", document.baseURI), { type: "module" });
   const pending = new Map();
   let nextId = 0, onStatus = () => {}, restoreOutcome = "", notice = "";

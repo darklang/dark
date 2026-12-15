@@ -972,7 +972,7 @@ What a preview does not do: it does not write, it is not a trace, and it does no
 print (that echo belongs to a resume, where somebody is taking the trace forward).
 
 **Everything that shows a value beside code comes through here.** `dark traces show` and the
-workbench's gutter both call `Live.Values.replay`, which is the
+the workspace's side panel both call `Live.Values.replay`, which is the
 preview with the newest run that went through the function. There is no second mechanism; the
 one that used to re-run a single function on its recorded arguments, and perform its effects
 for real, is deleted (`docs/live.md`, "Live values").
@@ -1026,7 +1026,7 @@ process (its own Dark process tree) is its own, and no instance can read
 another's. Reaching into a row is a signal: `ps cancel
 <pid>` sends INT, the Ctrl-C path that suspends a traced run; `ps kill <pid>`
 sends KILL. `ps --watch` repaints both tables every half second with a cursor
-(`c`, `k`, Escape), and the workbench's Processes pane lists the machine's
+(`c`, `k`, Escape), and the workspace's processes browser lists the machine's
 rows under its own.
 
 What a daemon is, in these terms: one OS process whose root process is the daemon's
@@ -1196,19 +1196,19 @@ rest of this file is what the system does; this section is how to move around in
   `ProcessSummary`), and the policy chooser (the Dark policy called from the F# loop).
 - Dark: `stdlib/exec.dark` (the user surface), `languageTools/exec.dark` (`ParkedOn`/`Summary`),
   `stdlib/await.dark` (`Stdlib.await`), `languageTools/execPolicy.dark`,
-  `stdlib/hostAwait.dark`, `cli/ps.dark` (`treeRows` is the tree; the workbench's
-  Processes pane in `cli/workbench/views-misc.dark` paints the same rows).
+  `stdlib/hostAwait.dark`, `cli/ps.dark` (`treeRows` is the tree; the workspace's
+  processes browser in `cli/workspace/loaders.dark` lists the same processes).
 - `Cli/Cli.fs`: `main` through the scheduler,
   `workerCount`/`installPolicy`, the store-version source on `Host.Config`, the Ctrl-C
   suspend, `--no-scheduler`.
 
 Where live meets the scheduler, for whoever changes one side and has to walk the other:
 `Stdlib.Host.await` and its `EventSpec`/`Event` types (`stdlib/hostAwait.dark`), the host
-loop in `cli/liveview/host.dark` and the workbench loop in `cli/loop.dark`; the store version
+loop in `cli/liveview/host.dark` and the workspace's loop in `cli/loop.dark`; the store version
 source `Host.Config.storeVersion`, set in `Cli/Cli.fs` to
 `LibDB.Caching.storeVersion`; `Scheduler.SpawnApply` and `AwaitWithin` in `HttpServer.fs`; the
 test harness's `loopDriver`/`stepOn`/`pushKey`/`pushTick` over `Scheduler.PushEvent`;
-`cli/ps.dark` and the workbench's Processes pane over `Exec.list`/`inspect`/`cancel`; live
+`cli/ps.dark` and the workspace's processes browser over `Exec.list`/`inspect`/`cancel`; live
 values (`noteValue` and `storeExprResult` in `Interpreter.fs`, `DebugSymbols` in
 `RuntimeTypes.fs`, `Tracing.createViewTracer`); and `Cli/Cli.fs`, where main-through-the-scheduler sits beside
 `--no-scheduler`.
@@ -1267,7 +1267,7 @@ values (`noteValue` and `storeExprResult` in `Interpreter.fs`, `DebugSymbols` in
 - Groups worth knowing (`./scripts/run-fsharp-tests --filter <group>`, seconds after
   the reload): `tests/scheduler` (about 10 s, `testSequenced` because gates, trace and
   the fake key source are process-wide), `tests/LibExecution` (the stdlib testfiles,
-  about 40 s), `tests/HttpClient` (4 s), `tests/CliWorkspace` (16 s, the workbench and
+  about 40 s), `tests/HttpClient` (4 s), `tests/CliWorkspace` (16 s, the workspace and
   live), `tests/builtin` (the one-wrapper rule),
   `tests/Interpreter/PermissionsGate`, `tests/permissions`, `tests/PermissionEscape`,
   `tests/bytes`. `--groups` lists everything with counts.

@@ -170,7 +170,7 @@ let listModule(
     : List<Listing.Item> =
     items |> Stdlib.List.map(fun((name, hash)) -> itemOf(modulePath, kind, name, hash))
 
-  // Driven by the one kind order, so this list cannot drift from `tree` or the workbench.
+  // Driven by the one kind order, so this list cannot drift from `tree` or the workspace.
   let items = fun () ->
     Glyphs.kindOrder
     |> Stdlib.List.map(fun kind ->

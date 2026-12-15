@@ -297,6 +297,8 @@ module Type =
         let modifiers = p [ "Modifiers" ] "Modifiers"
         let key = p [ "Key" ] "Key"
         let keyRead = p [ "KeyRead" ] "KeyRead"
+        let mouseButton = p [ "Mouse" ] "Button"
+        let mouseEvent = p [ "Mouse" ] "Event"
 
     /// The scheduler's event contract (`docs/processes.md`).
     module Host =

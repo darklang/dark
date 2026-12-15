@@ -379,18 +379,10 @@ container the clone's `rundir` is mounted there.
 **Your own experiments in the dev store break every gate that commits.** The gates start from a copy
 of `rundir/data.db`, and `dark commit` refuses a store holding unresolved references. So one
 throwaway item authored by hand, referring to something that never resolved, fails
-`workbench-scm` with symptoms that look nothing like the cause: a fixture times out waiting for
+`workspace` with symptoms that look nothing like the cause: a fixture times out waiting for
 its own commit to appear. The gates guard against the CONFIG a
 copied store inherits and not against its draft. Author experiments under their own HOME, or
 `dark discard -y` before running gates; `dark status` says whether the draft is clean.
-
-One consequence worth knowing: an isolated store usually looks like a FIRST RUN, and Home shows its welcome
-PANEL instead of a row's detail, so a test waiting for anything a populated Home draws waits forever. Do not
-anchor a workbench test on the greeting either way: "Welcome, <name>" is on every Home, and the panel is the
-part that distinguishes a new instance. The stable "it started" marker is the frame's top border
-(`╭`), because it is the one thing every frame has at every size. A marker has to survive
-expect's default 80 columns, where there is no nav strip at all
-and the header is just the branch and the instance, so neither `1 Home` nor a fixed name works.
 
 ## Harness and shell
 

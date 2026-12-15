@@ -1,0 +1,235 @@
+module Darklang.Cli.Workspace
+
+// Full-screen mouse reporting takes over native selection. Highlight the drag in the workspace
+// and send the selected text to the terminal with OSC 52 on release. A press without a drag
+// still counts as a click.
+
+/// Selection endpoints in reading order.
+let selectionEnds(sel: Selection): ((Int64 * Int64) * (Int64 * Int64)) =
+  let a = (sel.anchorRow, sel.anchorCol)
+  let b = (sel.headRow, sel.headCol)
+  if
+    sel.anchorRow < sel.headRow || sel.anchorRow == sel.headRow && sel.anchorCol <= sel.headCol
+  then
+    (a, b)
+  else
+    (b, a)
+
+
+/// Selected columns on <param row>, clipped to the starting pane. The end column is exclusive.
+let selectionColumns(sel: Selection, row: Int64, width: Int64): Option<(Int64 * Int64)> =
+  let ((top, left), (bottom, right)) = selectionEnds(sel)
+  if row < top || row > bottom then
+    None
+  else
+    let from = Stdlib.max(sel.leftmost, if row == top then left else sel.leftmost)
+    let upTo =
+      Stdlib.min(Stdlib.min(width, sel.rightmost + 1), if row == bottom then right + 1 else width)
+
+    if upTo > from then Some((from, upTo)) else None
+
+
+/// Find the horizontal bounds of the pane under the pointer. Use the full width outside
+/// recognized panes.
+let selectionPane(
+  state: State,
+  ev: Stdlib.Cli.Stdin.Mouse.Event,
+  size: Stdlib.Cli.Tui.Size)
+  : (Int64 * Int64) =
+  let whole = (0, size.width - 1)
+  let span(region: Stdlib.Cli.UI.Layout.Region): (Int64 * Int64) =
+    (region.left - 1, region.left - 1 + region.cols - 1)
+
+  let firstHolding(regions: List<Stdlib.Cli.UI.Layout.Region>): (Int64 * Int64) =
+    regions
+    |> Stdlib.List.findFirst(fun r -> Stdlib.Option.isSome(cellIn(r, ev)))
+    |> Stdlib.Option.map(span)
+    |> Stdlib.Option.withDefault(whole)
+
+  let screen = onboardingRegion(size)
+  match state.onboarding.workspace.review with
+  | _
+    when experimentEditing(state)
+         && Stdlib.Option.isNone(state.onboarding.workspace.palette)
+         && Stdlib.Option.isNone(state.onboarding.workspace.browser)
+         && Stdlib.Option.isNone(state.onboarding.workspace.dialog) ->
+    // Keep dragged code clear of the line numbers and neighboring output.
+    let (code, result) = experimentEditorPanes(screen)
+    firstHolding(
+      [ { code with left = code.left + 6, cols = code.cols - 7 }
+        { result with left = result.left + 2, cols = result.cols - 3 } ])
+  | Some(_) when state.ux == Ux.Workspace ->
+    if reviewStacked(screen) then
+      whole
+    else
+      let listCols = reviewListCols(screen)
+      if ev.column < screen.left - 1 + listCols + 1 then
+        (screen.left - 1, screen.left - 1 + listCols)
+      else
+        (screen.left - 1 + listCols + 2, size.width - 1)
+  | _ ->
+    let body = bodyArea(state, screen)
+    let (tree, inner) = onboardingPanes(state, body)
+    let panel =
+      if
+        state.ux == Ux.Workspace
+        && (panelUp(state) || Stdlib.Option.isSome(state.onboarding.workspace.help))
+      then
+        [ panelRegion(state, body) ]
+      else
+        []
+
+    firstHolding(
+      Stdlib.List.flatten([ panel, Stdlib.List.filterMap([ tree ], fun r -> r), [ inner ] ]))
+
+
+/// Trim leading whitespace from the first line, which may start mid-row. Remove shared
+/// indentation from the remaining lines to preserve their relative spacing.
+let selectionDedented(lines: List<String>): List<String> =
+  match lines with
+  | [] -> []
+  | [first, ...rest] ->
+    let indents =
+      rest
+      |> Stdlib.List.filter(fun l -> Stdlib.String.trim(l) != "")
+      |> Stdlib.List.map(fun l ->
+        Stdlib.String.length(l) - Stdlib.String.length(Stdlib.String.trimStart(l)))
+
+    let shared =
+      match indents with
+      | [] -> 0
+      | [one, ...more] -> more |> Stdlib.List.fold(one, fun(m, n) -> Stdlib.min(m, n))
+
+    Stdlib.List.prepend(
+      rest |> Stdlib.List.map(fun l -> Stdlib.String.dropFirst(l, shared)),
+      Stdlib.String.trimStart(first))
+
+
+/// Extract selected text without styling, pane padding or trailing whitespace.
+let selectionTextIn(sel: Selection, rows: List<String>): String =
+  let ((top, _l), (bottom, _r)) = selectionEnds(sel)
+  (Stdlib.List.checkedRange(top, bottom) |> Stdlib.Result.withDefault([]))
+  |> Stdlib.List.map(fun r ->
+    let plain =
+      Stdlib.List.getAt(rows, r)
+      |> Stdlib.Option.map(fun l -> Stdlib.Cli.Tui.Text.stripSgr(l))
+      |> Stdlib.Option.withDefault("")
+
+    match selectionColumns(sel, r, Stdlib.String.displayWidth(plain)) with
+    | Some((from, upTo)) ->
+      let i = Stdlib.Cli.Tui.Text.indexAtColumn(plain, from)
+      let j = Stdlib.Cli.Tui.Text.indexAtColumn(plain, upTo)
+      Stdlib.String.slice(plain, i, j)
+      |> Stdlib.Result.withDefault("")
+      |> Stdlib.String.trimEnd
+    | None -> "")
+  |> selectionDedented
+  |> Stdlib.String.join("\n")
+  |> Stdlib.String.trimEnd
+
+
+/// Ask the terminal to copy <param text> using OSC 52. Clipboard access depends on terminal
+/// support and settings.
+let selectionCopy(text: String): Unit =
+  Stdlib.print("\e]52;c;" + Stdlib.Base64.encodeText(text) + "\e\\")
+
+
+/// Highlight the selected cells in reverse video.
+let selectionDrawn(sel: Selection, rows: List<String>): List<String> =
+  rows
+  |> Stdlib.List.indexedMap(fun(r, line) ->
+    let plain = Stdlib.Cli.Tui.Text.stripSgr(line)
+    match selectionColumns(sel, r, Stdlib.String.displayWidth(plain)) with
+    | Some((from, upTo)) ->
+      let i = Stdlib.Cli.Tui.Text.indexAtColumn(plain, from)
+      let j = Stdlib.Cli.Tui.Text.indexAtColumn(plain, upTo)
+      let (before, rest, color) = splitStyled(line, i)
+      let (picked, after, inPicked) = splitStyled(rest, j - i)
+      let resume = if inPicked == "" then color else inPicked
+      before
+      + Stdlib.Cli.UI.Colors.reverse
+      + Stdlib.Cli.Tui.Text.stripSgr(picked)
+      + Stdlib.Cli.UI.Colors.reset
+      + resume
+      + after
+    | None -> line)
+
+
+/// Status line shown after copying.
+let selectionNote(sel: Selection): String =
+  let lines = sel.copied
+  Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "  ✓ copied ")
+  + Stdlib.display(lines)
+  + (if lines == 1 then " line" else " lines")
+  + Stdlib.Cli.UI.Colors.dimText(
+    "   if it did not reach your clipboard, hold shift (⌥ on a Mac) to select with your terminal")
+
+
+/// Overlay the selection and copy status on the rendered frame.
+let selectionOverView(state: State, view: Stdlib.Cli.Tui.View): Stdlib.Cli.Tui.View =
+  match state.selection with
+  | Some(sel) when sel.dragged ->
+    let drawn = selectionDrawn(sel, view.rows)
+    let rows =
+      if sel.copied > 0 then
+        Stdlib.List.append(Stdlib.List.dropLast(drawn), selectionNote(sel))
+      else
+        drawn
+
+    { view with rows = rows }
+  | _ -> view
+
+
+/// Track the drag and copy on release. Pass unconsumed events to the workspace with the updated
+/// state.
+let selectionMouse(
+  state: State,
+  ev: Stdlib.Cli.Stdin.Mouse.Event,
+  size: Stdlib.Cli.Tui.Size)
+  : (Option<Step> * State) =
+  match ev.button with
+  | Drag ->
+    match state.selection with
+    | Some(sel) ->
+      (
+        Some(
+          Step.Continue(
+            { state with
+                selection =
+                  Some(
+                    { sel with
+                        headRow = ev.row
+                        headCol = ev.column
+                        dragged = true
+                        copied = 0 }) })),
+        state)
+    | None -> (Some(Step.Continue(state)), state)
+  | Release ->
+    match state.selection with
+    | Some(sel) when sel.dragged ->
+      let rows = (viewAtSize({ state with selection = None }, size)).rows
+      let text = selectionTextIn(sel, rows)
+      if text == "" then
+        (Some(Step.Continue({ state with selection = None })), state)
+      else
+        selectionCopy(text)
+        let lines = Stdlib.List.length(Stdlib.String.split(text, "\n"))
+        (Some(Step.Continue({ state with selection = Some({ sel with copied = lines }) })), state)
+    | Some(_) -> (Some(Step.Continue({ state with selection = None })), state)
+    | None -> (Some(Step.Continue(state)), state)
+  | Left ->
+    // A press can both activate an item and start a drag.
+    let (leftmost, rightmost) = selectionPane(state, ev, size)
+    let started =
+      Selection
+        { anchorRow = ev.row
+          anchorCol = ev.column
+          headRow = ev.row
+          headCol = ev.column
+          dragged = false
+          copied = 0
+          leftmost = leftmost
+          rightmost = rightmost }
+
+    (None, { state with selection = Some(started) })
+  | _ -> (None, { state with selection = None })

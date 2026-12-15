@@ -351,8 +351,8 @@ let viewAtSize(navState: State, size: Stdlib.Cli.Tui.Size): Stdlib.Cli.Tui.View 
   let locationStr = formatLocation(navState.currentLocation)
   let headerPrefix =
     match navState.mode with
-    | Nav -> "🗂️"
-    | Search -> "🔍 Search from"
+    | Nav -> Glyphs.module_
+    | Search -> "⌕ Search from"
 
   let displaySuffix =
     match navState.display with

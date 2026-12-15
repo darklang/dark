@@ -1,0 +1,291 @@
+/// Run an agent in a separate process for the tour's "try with ai" item. A timer reads new JSON
+/// lines from its log, adds commands and replies to the scrollback and refreshes the branch and
+/// package tree.
+///
+/// Part of `Darklang.Cli.Workspace`.
+module Darklang.Cli.Workspace
+
+/// Milliseconds between checks of the running agent's log.
+val aiTickMs = 500
+
+
+/// Marker appended by the wrapper when the agent exits.
+val aiDoneMark = "__DARK_AI_DONE__"
+
+
+/// Sample requests offered one at a time.
+val aiSteps =
+  [ "create a branch called try-ai, then add a function Me.Ai.double that doubles a number"
+    "call it with 21 and tell me what it returns"
+    "commit it with a short message" ]
+
+
+let emptyAi(): AiRun =
+  AiRun
+    { running = false, log = "", seen = 0, session = "", asked = 0, steps = aiSteps, item = 0 - 1 }
+
+
+/// Use the checkout's dev wrapper when available, otherwise use the installed CLI.
+let aiDarkCommand(): String =
+  if Stdlib.Cli.File.exists("./scripts/run-cli") then
+    "./scripts/run-cli"
+  else
+    "dark"
+
+
+/// Instance directory for the agent's prompt, log and process ID.
+let aiDir(): String =
+  (Stdlib.Cli.Env.get("HOME") |> Stdlib.Option.withDefault("/tmp")) + "/.darklang/ai"
+
+
+/// Instructions shared by all requests. Ask the agent to work through the Dark CLI.
+let aiBriefing(): String =
+  let dark = aiDarkCommand()
+  [ "You are driving the Darklang CLI for someone who is learning it. They are watching the"
+    "package tree and the current branch update live as you work, so do exactly what they ask"
+    "and nothing more."
+    ""
+    $"Your only tool is the Dark CLI, run as: {dark} <command>. Do not read or edit files."
+    $"If you are unsure of the syntax, run: {dark} docs for-ai"
+    "Useful commands:"
+    $"  {dark} branch create <name>        make a branch and move onto it"
+    $"  {dark} fn Me.Mod.name '(x: Int64): Int64 = x * 2'    create or update a function"
+    $"  {dark} eval 'Me.Mod.name(21)'      run an expression"
+    $"  {dark} status                      what is uncommitted"
+    $"  {dark} commit <message> -y         commit the draft"
+    $"  {dark} view <name>                 read an item"
+    ""
+    "Reply in one or two plain sentences saying what you did. No markdown." ]
+  |> Stdlib.String.join("\n")
+
+
+/// Build the background command that writes to <param log>. For testing, DARK_AI_AGENT can
+/// replace Claude Code with a program that takes the prompt file and emits the same JSON lines.
+let aiCommand(dir: String, log: String, session: String): String =
+  let q(s: String): String = Stdlib.Cli.Process.shellQuote(s)
+  let agent =
+    match Stdlib.Cli.Env.get("DARK_AI_AGENT") with
+    | Some(program) when program != "" -> q(program) + " " + q(dir + "/prompt.txt")
+    | _ ->
+      let resume = if session == "" then "" else " --resume " + q(session)
+      "claude -p \"$(cat "
+      + q(dir + "/prompt.txt")
+      + ")\" --append-system-prompt \"$(cat "
+      + q(dir + "/briefing.txt")
+      + ")\" --allowedTools "
+      + q("Bash(" + aiDarkCommand() + ":*)")
+      + " --output-format stream-json --verbose"
+      + resume
+
+  // Start a separate session so we can stop the agent's process group together.
+  "setsid sh -c "
+  + q(agent + " > " + q(log) + " 2>&1; echo " + aiDoneMark + " >> " + q(log))
+  + " </dev/null >/dev/null 2>&1 & echo $! > "
+  + q(dir + "/pid")
+
+
+/// Extract string values for <param name> from the agent's log format. This only handles the
+/// fields and escapes we expect in the stream.
+let aiFields(line: String, name: String): List<String> =
+  match Stdlib.String.split(line, "\"" + name + "\":\"") with
+  | [] -> []
+  | [_before, ...after] ->
+    after
+    |> Stdlib.List.map(fun chunk ->
+      // Stop at the first unescaped quote.
+      let (text, _escaped, _done) =
+        Stdlib.String.toList(chunk)
+        |> Stdlib.List.fold(("", false, false), fun(acc, c) ->
+          let (soFar, escaped, finished) = acc
+          if finished then
+            acc
+          else if escaped then
+            let real =
+              if c == 'n' then
+                "\n"
+              else if c == 't' then
+                "  "
+              else
+                Stdlib.String.fromChar(c)
+
+            (soFar + real, false, false)
+          else if c == '\\' then
+            (soFar, true, false)
+          else if c == '"' then
+            (soFar, false, true)
+          else
+            (soFar + Stdlib.String.fromChar(c), false, false))
+
+      text)
+
+
+/// Extract commands and replies for the scrollback. Skip tool output and bookkeeping.
+let aiEntries(line: String): List<String> =
+  if Stdlib.String.contains(line, "\"type\":\"assistant\"") then
+    let commands =
+      aiFields(line, "command")
+      |> Stdlib.List.map(fun command ->
+        "  "
+        + Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "▸ ")
+        + Stdlib.Cli.UI.Colors.dimText(Text.oneLineAt(200, command)))
+
+    let said =
+      aiFields(line, "text")
+      |> listFlatMap(fun text -> Stdlib.String.split(Stdlib.String.trim(text), "\n"))
+      |> Stdlib.List.filter(fun l -> Stdlib.String.trim(l) != "")
+
+    Stdlib.List.concat(said, commands)
+  else if
+    Stdlib.String.contains(line, "\"type\":\"result\"")
+    && Stdlib.String.contains(line, "\"is_error\":true")
+  then
+    [ Stdlib.Cli.UI.Colors.error("the agent stopped with an error") ]
+  else if
+    Stdlib.String.startsWith(line, "{") || Stdlib.String.trim(line) == "" || line == aiDoneMark
+  then
+    []
+  else
+    // Show plain text too, since startup errors may arrive outside the JSON stream.
+    [ Stdlib.Cli.UI.Colors.error(Text.oneLineAt(200, line)) ]
+
+
+/// Start a background request with a new log.
+let aiAsk(state: State, request: String): State =
+  let o = state.onboarding
+  let ai = o.ai
+  let dir = aiDir()
+  let log = dir + "/log-" + Stdlib.display(ai.asked + 1) + ".jsonl"
+  let echo = Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.cyan, "› ") + request
+  let _made =
+    Stdlib.Cli.Process.run("/bin/sh", [ "-c", "mkdir -p " + Stdlib.Cli.Process.shellQuote(dir) ])
+
+  let _prompt = Stdlib.Cli.File.writeText(dir + "/prompt.txt", request)
+  let _briefing = Stdlib.Cli.File.writeText(dir + "/briefing.txt", aiBriefing())
+  let started = Stdlib.Cli.Process.run("/bin/sh", [ "-c", aiCommand(dir, log, ai.session) ])
+  let steps =
+    if request == (Stdlib.List.head(ai.steps) |> Stdlib.Option.withDefault("")) then
+      Stdlib.List.drop(ai.steps, 1)
+    else
+      ai.steps
+
+  let asked =
+    { state with
+        onboarding =
+          { o with
+              field = Stdlib.Cli.UI.TextField.empty
+              ai =
+                { ai with
+                    running = true
+                    log = log
+                    seen = 0
+                    asked = ai.asked + 1
+                    steps = steps } } }
+
+  match started with
+  | Ok(_) -> onboardingLogged(asked, [ echo ])
+  | Error(_) ->
+    onboardingLogged(
+      { asked with
+          onboarding =
+            { asked.onboarding with ai = { asked.onboarding.ai with running = false } } },
+      [ echo, Stdlib.Cli.UI.Colors.error("could not start the agent"), "" ])
+
+
+/// Stop the agent's process group.
+let aiStop(state: State): State =
+  let o = state.onboarding
+  let _killed =
+    Stdlib.Cli.Process.run(
+      "/bin/sh",
+      [ "-c"
+        "kill -TERM -$(cat " + Stdlib.Cli.Process.shellQuote(aiDir() + "/pid") + ") 2>/dev/null" ])
+
+  onboardingLogged(
+    { state with onboarding = { o with ai = { o.ai with running = false } } },
+    [ Stdlib.Cli.UI.Colors.dimText("Stopped."), "" ])
+
+
+/// Append new agent output and refresh the tree and branch to reflect any commands the agent
+/// ran.
+let aiTick(state: State): State =
+  let o = state.onboarding
+  let ai = o.ai
+  if Stdlib.Bool.not(ai.running) then
+    state
+  else
+    let content = Stdlib.Cli.File.readText(ai.log) |> Stdlib.Result.withDefault("")
+    // Leave a partial final line for the next tick.
+    let whole =
+      match Stdlib.List.reverse(Stdlib.String.split(content, "\n")) with
+      | [_partial, ...complete] -> Stdlib.List.reverse(complete)
+      | [] -> []
+
+    let fresh = Stdlib.List.drop(whole, ai.seen)
+    let finished = Stdlib.List.contains(fresh, aiDoneMark)
+    let session =
+      fresh
+      |> Stdlib.List.filter(fun l -> Stdlib.String.contains(l, "\"subtype\":\"init\""))
+      |> listFlatMap(fun l -> aiFields(l, "session_id"))
+      |> Stdlib.List.head
+      |> Stdlib.Option.withDefault(ai.session)
+
+    // Suppress consecutive duplicates, including across ticks, as messages grow.
+    let lastShown = Stdlib.List.last(o.log) |> Stdlib.Option.withDefault("")
+    let (said, _last) =
+      listFlatMap(fresh, fun l -> aiEntries(l))
+      |> Stdlib.List.fold(([], lastShown), fun(acc, entry) ->
+        let (kept, previous) = acc
+        if entry == previous then acc else (Stdlib.List.append(kept, entry), entry))
+
+    let logged =
+      onboardingLogged(
+        { state with
+            onboarding =
+              { o with
+                  ai =
+                    { ai with
+                        seen = Stdlib.List.length(whole)
+                        running = Stdlib.Bool.not(finished)
+                        session = session } } },
+        if finished then Stdlib.List.append(said, "") else said)
+
+    // Mark the guide item complete when the agent finishes.
+    let logged =
+      if finished && logged.onboarding.byMenu && ai.item >= 0 then
+        let now = logged.onboarding
+        let ticked = tourMarked({ now with menu = { now.menu with selected = ai.item } })
+        { logged with onboarding = { ticked with ai = { ticked.ai with item = 0 - 1 } } }
+      else
+        logged
+
+    // Read the branch saved by the agent's process. Our startup value can be stale.
+    let stored =
+      LanguageTools.LocalStore.configGet("current_branch")
+      |> Stdlib.Option.andThen(fun id -> Stdlib.Result.toOption(Stdlib.Uuid.parse(id)))
+      |> Stdlib.Option.withDefault(logged.branchId)
+
+    let onBranchNow =
+      if stored == logged.branchId then
+        logged
+      else
+        branchSwitched(logged, stored, SCM.PackageOps.branchName(stored))
+
+    SCM.PackageOps.onBranch(onBranchNow.branchId, fun () ->
+      treeReloaded(forceScmRefresh(onBranchNow)))
+
+
+/// Prompt guidance for the current agent state.
+let aiGuidance(o: Onboarding): String =
+  let dim(s: String): String = Stdlib.Cli.UI.Colors.dimText(s)
+  if o.ai.running then
+    Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "working…")
+    + dim("  it is running dark commands for you · esc stops it")
+  else if Stdlib.List.isEmpty(o.ai.steps) then
+    dim("Ask for something in your own words")
+  else
+    let total = Stdlib.List.length(aiSteps)
+    let at = total - Stdlib.List.length(o.ai.steps) + 1
+    Stdlib.Cli.UI.Colors.colorize(
+      Stdlib.Cli.UI.Colors.purple,
+      $"{Stdlib.display(at)} of {Stdlib.display(total)}")
+    + "  Ask for something in words. Try this, or type your own."

@@ -8,6 +8,10 @@ module TextWidth
 let private isRegionalIndicator (value : int) : bool =
   value >= 0x1F1E6 && value <= 0x1F1FF
 
+/// Treat U+1F000 through U+1FAFF as two columns. Some terminals draw these symbols
+/// as wide emoji even without a variation selector, including U+1F5C2.
+let isPictograph (value : int) : bool = value >= 0x1F000 && value <= 0x1FAFF
+
 /// Cells occupied by one extended grapheme cluster.
 let ofCluster (cluster : string) : int =
   // Fast path: a lone printable ASCII character is always one column, and is most of what a frame
@@ -20,6 +24,7 @@ let ofCluster (cluster : string) : int =
     let mutable widestScalar = 0
     let mutable regionalIndicators = 0
     let mutable hasEmojiVariationSelector = false
+    let mutable hasPictograph = false
 
     while runes.MoveNext() do
       let rune = runes.Current
@@ -28,6 +33,8 @@ let ofCluster (cluster : string) : int =
       if isRegionalIndicator value then regionalIndicators <- regionalIndicators + 1
 
       if value = 0xFE0F then hasEmojiVariationSelector <- true
+
+      if isPictograph value then hasPictograph <- true
 
       let scalarWidth =
         Wcwidth.UnicodeCalculator.GetWidth(
@@ -43,6 +50,9 @@ let ofCluster (cluster : string) : int =
       2
     elif hasEmojiVariationSelector && widestScalar = 1 then
       // VS16 asks for emoji presentation of an otherwise narrow character, e.g. U+2764.
+      2
+    elif hasPictograph && widestScalar = 1 then
+      // Count pictographs as wide with or without VS16.
       2
     else
       widestScalar

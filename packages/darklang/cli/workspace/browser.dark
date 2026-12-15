@@ -1,0 +1,390 @@
+module Darklang.Cli.Workspace
+
+/// Keep row identities separate from their labels. Filtering or refreshing the list must
+/// never change which commit, conflict or process a preview refers to.
+let browserRows(section: BrowserSection): List<BodyItem> =
+  let row(id: String, label: String, kind: String): BodyItem =
+    BodyItem { name = id, desc = label, kind = kind, isModule = false }
+
+  match section with
+  | History ->
+    SCM.Commits.recent(30)
+    |> Stdlib.List.map(fun c ->
+      row(c.hash, Stdlib.String.first(c.hash, 8) + "  " + Text.oneLineAt(120, c.message), "commit"))
+  | Conflicts ->
+    SCM.Conflicts.pending()
+    |> Stdlib.List.map(fun c ->
+      let name = SCM.Conflicts.fqn(c.owner, c.modules, c.name)
+      row(c.id, (if c.part == "" then name else name + "  " + c.part), "conflict"))
+  | Documentation -> loadDocBodyItems()
+  | Builtins -> loadBuiltinItems()
+  | Traces -> loadTraceBodyItems()
+  | Processes ->
+    let local = loadProcessItems()
+    let others =
+      Ps.machineEntries()
+      |> Stdlib.List.map(fun((id, cells)) ->
+        row(Stdlib.display(id), Stdlib.String.join(cells, "  "), "machine"))
+
+    Stdlib.List.concat(local, others)
+
+
+let browserTitle(section: BrowserSection): String =
+  match section with
+  | History -> "History · all branches"
+  | Conflicts -> "Conflicts"
+  | Documentation -> "Documentation"
+  | Builtins -> "Builtins"
+  | Processes -> "Processes"
+  | Traces -> "Recent traces"
+
+
+let browserLabel(item: BodyItem): String =
+  match item.kind with
+  | "doc" | "builtin" -> item.name
+  | "process" -> Stdlib.String.replaceAll(item.desc, "\t", "  ")
+  | "machine" -> "PID " + item.desc
+  | _ -> item.desc
+
+
+let browserDetail(state: State, page: BrowserPage): List<String> =
+  match Stdlib.List.getAt(page.matches, page.at) with
+  | None ->
+    if Stdlib.Bool.not(Stdlib.List.isEmpty(page.rows)) then
+      [ "No matches" ]
+    else if page.section == BrowserSection.Conflicts then
+      [ "No pending conflicts" ]
+    else
+      [ "Nothing to show" ]
+  | Some(item) ->
+    match page.section with
+    | Documentation -> Stdlib.String.splitOnNewline(docContent(item))
+    | Builtins -> builtinDetailLines(state.branchId, item)
+    | Processes ->
+      if item.kind == "machine" then
+        [ "Elsewhere on this machine", item.desc ]
+      else
+        Stdlib.List.prepend(processDetailLines(state.branchId, item), browserLabel(item))
+    | History -> Stdlib.String.splitOnNewline(commitSummary(state.branchId, item.name, item.desc))
+    | Conflicts -> outputOf(state, "conflicts", [ "show", item.name ])
+    | Traces -> Stdlib.String.splitOnNewline(traceDetail(state.branchId, item))
+
+
+let withBrowser(state: State, page: BrowserPage): State =
+  withWorkspace(state, { state.onboarding.workspace with browser = Some(page) })
+
+
+let browserPicked(state: State, page: BrowserPage, at: Int64): State =
+  let index = Stdlib.max(0, Stdlib.min(at, Stdlib.List.length(page.matches) - 1))
+  let next = { page with at = index, scroll = 0 }
+  withBrowser(state, { next with lines = browserDetail(state, next) })
+
+
+let browserFiltered(page: BrowserPage, query: Option<Stdlib.Cli.UI.TextField.State>): BrowserPage =
+  let needle =
+    match query with
+    | None -> ""
+    | Some(field) -> Stdlib.String.toLowercase(Stdlib.String.trim(field.text))
+
+  let matches =
+    if needle == "" then
+      page.rows
+    else
+      page.rows
+      |> Stdlib.List.filter(fun item ->
+        let text = Stdlib.Cli.Tui.Text.stripSgr(item.name + " " + item.desc)
+        Stdlib.String.contains(Stdlib.String.toLowercase(text), needle))
+
+  { page with matches = matches, query = query }
+
+
+let browserOpened(state: State, section: BrowserSection): State =
+  let rows = browserRows(section)
+  let page =
+    BrowserPage
+      { section = section
+        rows = rows
+        matches = rows
+        filtering = false
+        query = None
+        at = 0
+        lines = []
+        scroll = 0 }
+
+  browserPicked(state, page, 0)
+
+
+let browserClosed(state: State): State =
+  withWorkspace(state, { state.onboarding.workspace with browser = None })
+
+
+let browserReloaded(state: State, page: BrowserPage): State =
+  let current = Stdlib.List.getAt(page.matches, page.at)
+  let fresh = browserFiltered({ page with rows = browserRows(page.section) }, page.query)
+  let at =
+    current
+    |> Stdlib.Option.andThen(fun old ->
+      Stdlib.List.findFirstIndex(fresh.matches, fun row ->
+        row.name == old.name && row.kind == old.kind))
+
+  let next = { fresh with scroll = if Stdlib.Option.isSome(at) then page.scroll else 0 }
+  let index =
+    Stdlib.max(
+      0,
+      Stdlib.min(Stdlib.List.length(next.matches) - 1, Stdlib.Option.withDefault(at, page.at)))
+
+  let placed = { next with at = index }
+  withBrowser(state, { placed with lines = browserDetail(state, placed) })
+
+
+let watchingProcesses(state: State): Bool =
+  match state.onboarding.workspace.browser with
+  | Some(page) -> page.section == BrowserSection.Processes
+  | None -> false
+
+
+let browserLayout(
+  region: Stdlib.Cli.UI.Layout.Region)
+  : (Stdlib.Cli.UI.Layout.Region * Stdlib.Cli.UI.Layout.Region) =
+  let area = { region with top = region.top + 2, rows = Stdlib.max(0, region.rows - 2) }
+  if region.cols < 78 then
+    let height = Stdlib.min(6, area.rows / 3)
+    ({ area with rows = height }, { area with top = area.top + height, rows = area.rows - height })
+  else
+    let width = Stdlib.min(46, area.cols / 3)
+    ({ area with cols = width }, { area with left = area.left + width, cols = area.cols - width })
+
+
+let browserFirst(page: BrowserPage, rows: Int64): Int64 =
+  Stdlib.max(0, page.at - rows + 1)
+
+
+/// Wrap only as far as the last visible row, including when reading a long document.
+let browserWindow(page: BrowserPage, detail: Stdlib.Cli.UI.Layout.Region): (List<String> * Int64) =
+  let wanted = page.scroll + detail.rows
+  let (rows, count) = wrapRowsUntil(Stdlib.max(1, detail.cols - 1), page.lines, [], wanted, [], 0)
+  let scroll = Stdlib.max(0, Stdlib.min(page.scroll, count - detail.rows))
+  (
+    rows
+    |> Stdlib.List.drop(scroll)
+    |> Stdlib.List.take(detail.rows),
+    scroll)
+
+
+let browserScrolled(state: State, page: BrowserPage, by: Int64): State =
+  let (w, h) = Terminal.getSize()
+  let (_list, detail) =
+    browserLayout(onboardingRegion(Stdlib.Cli.Tui.Size { width = w, height = h }))
+
+  let (_, scroll) = browserWindow({ page with scroll = Stdlib.max(0, page.scroll + by) }, detail)
+  withBrowser(state, { page with scroll = scroll })
+
+
+/// The review screen and both browsers share the same tab order.
+let reviewTabs(active: String): String =
+  let tab(label: String): String =
+    if label == active then
+      Stdlib.Cli.UI.Colors.boldText(label)
+    else
+      Stdlib.Cli.UI.Colors.dimText(label)
+
+  " "
+  + tab("Review")
+  + "   ·   "
+  + tab("History")
+  + "   ·   "
+  + tab("Conflicts")
+  + "     tab cycles"
+
+
+let reviewTabClicked(state: State, column: Int64): State =
+  if column >= 1 && column < 7 then
+    browserReview(state)
+  else if column >= 14 && column < 21 then
+    browserOpened(state, BrowserSection.History)
+  else if column >= 28 && column < 37 then
+    browserOpened(state, BrowserSection.Conflicts)
+  else
+    state
+
+
+let renderBrowser(
+  page: BrowserPage,
+  region: Stdlib.Cli.UI.Layout.Region)
+  : List<Stdlib.Cli.UI.Layout.Span> =
+  let (list, detail) = browserLayout(region)
+  let first = browserFirst(page, list.rows)
+  let labels =
+    page.matches
+    |> Stdlib.List.drop(first)
+    |> Stdlib.List.take(list.rows)
+    |> Stdlib.List.indexedMap(fun(i, item) ->
+      let text = browserLabel(item)
+      if i + first == page.at then
+        Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, " ▸ " + text)
+      else
+        "   " + text)
+
+  let count = Stdlib.List.length(page.matches)
+  let position =
+    if count == 0 then
+      "0"
+    else
+      Stdlib.display(page.at + 1) + "/" + Stdlib.display(count)
+
+  let title = Stdlib.Cli.UI.Colors.boldText(" " + browserTitle(page.section)) + "  " + position
+  let filter =
+    match page.query with
+    | Some(field) when Stdlib.Bool.not(page.filtering) -> " Filter: " + field.text + "    / edit"
+    | Some(field) ->
+      " / " + Stdlib.Cli.UI.TextField.renderInline(field, Stdlib.max(1, region.cols - 4))
+    | None ->
+      if page.section == BrowserSection.History || page.section == BrowserSection.Conflicts then
+        reviewTabs(if page.section == BrowserSection.History then "History" else "Conflicts")
+      else
+        " / filter    ↑↓ select    PgUp/PgDn read"
+
+  let (visible, _) = browserWindow(page, detail)
+  Stdlib.List.flatten(
+    [ shadedBlock(
+        { region with rows = Stdlib.min(2, region.rows) },
+        backgroundShade,
+        [ title, filter ])
+
+      shadedBlock(list, panelShade, labels)
+
+      shadedBlock(detail, "", visible |> Stdlib.List.map(fun l -> " " + l)) ])
+
+
+let browserMouse(
+  state: State,
+  page: BrowserPage,
+  ev: Stdlib.Cli.Stdin.Mouse.Event,
+  notches: Int64,
+  region: Stdlib.Cli.UI.Layout.Region)
+  : State =
+  let (list, _detail) = browserLayout(region)
+  let by =
+    if ev.button == Stdlib.Cli.Stdin.Mouse.Button.WheelUp then
+      0 - notches
+    else
+      notches
+
+  match ev.button, cellIn(list, ev) with
+  | Left, Some((row, _)) ->
+    let at = browserFirst(page, list.rows) + row
+    if at < Stdlib.List.length(page.matches) then
+      browserPicked(state, page, at)
+    else
+      state
+  | Left, None
+    when Stdlib.Option.isNone(page.query)
+         && (page.section == BrowserSection.History || page.section == BrowserSection.Conflicts) ->
+    match cellIn(region, ev) with
+    | Some((1, column)) -> reviewTabClicked(state, column)
+    | _ -> state
+  | (WheelUp, Some(_)) | (WheelDown, Some(_)) -> browserPicked(state, page, page.at + by)
+  | (WheelUp, _) | (WheelDown, _) -> browserScrolled(state, page, by * wheelRows)
+  | _ -> state
+
+
+let browserHints(page: BrowserPage): String =
+  let actions =
+    if page.filtering then
+      [ ("⏎", "done"), ("esc", "clear") ]
+    else
+      match page.section with
+      | Conflicts -> [ ("o", "ours"), ("t", "theirs"), ("a", "acknowledge"), ("tab", "review") ]
+      | History -> [ ("tab", "conflicts") ]
+      | Traces -> [ ("⏎", "open trace") ]
+      | Documentation -> [ ("tab", "builtins") ]
+      | Builtins -> [ ("tab", "docs") ]
+      | Processes -> [ ("live", "processes") ]
+
+  Frame.formatHints(
+    Stdlib.List.concat(
+      actions,
+      [ ("/", "filter")
+        ("↑↓", "select")
+        ("PgUp/PgDn", "read")
+        ("R", "refresh")
+        ("esc", "back") ]))
+
+
+let browserReview(state: State): State =
+  let closed = browserClosed(state)
+  if Stdlib.Option.isSome(closed.onboarding.workspace.review) then
+    closed
+  else
+    reviewOpened(closed)
+
+
+let handleBrowserKey(
+  state: State,
+  page: BrowserPage,
+  key: Stdlib.Cli.Stdin.Key.Key,
+  modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers,
+  ch: Option<String>)
+  : State =
+  let item = Stdlib.List.getAt(page.matches, page.at)
+  match key with
+  | UpArrow -> browserPicked(state, page, page.at - 1)
+  | DownArrow -> browserPicked(state, page, page.at + 1)
+  | PageUp -> browserScrolled(state, page, 0 - 10)
+  | PageDown -> browserScrolled(state, page, 10)
+  | _ ->
+    match page.query with
+    | Some(field) when page.filtering ->
+      match key with
+      | Escape -> browserPicked(state, browserFiltered({ page with filtering = false }, None), 0)
+      | Enter -> withBrowser(state, { page with filtering = false })
+      | _ ->
+        match Stdlib.Cli.UI.TextField.handleTextKey(
+                field,
+                Stdlib.Cli.UI.Widget.press(key, modifiers, ch)) with
+        | Some(next) -> browserPicked(state, browserFiltered(page, Some(next)), 0)
+        | None -> state
+    | _ ->
+      match key with
+      | Escape -> browserClosed(state)
+      | Tab ->
+        match page.section with
+        | History ->
+          if modifiers.shift then
+            browserReview(state)
+          else
+            browserOpened(state, BrowserSection.Conflicts)
+        | Conflicts ->
+          if modifiers.shift then
+            browserOpened(state, BrowserSection.History)
+          else
+            browserReview(state)
+        | Documentation -> browserOpened(state, BrowserSection.Builtins)
+        | Builtins -> browserOpened(state, BrowserSection.Documentation)
+        | _ -> state
+      | Home -> browserPicked(state, page, 0)
+      | End -> browserPicked(state, page, Stdlib.List.length(page.matches) - 1)
+      | Enter when page.section == BrowserSection.Traces ->
+        match item with
+        | Some(run) -> showTrace(browserClosed(state), run.name)
+        | None -> state
+      | _ ->
+        match ch with
+        | Some("/") ->
+          let field = Stdlib.Option.withDefault(page.query, Stdlib.Cli.UI.TextField.empty)
+          withBrowser(state, { page with filtering = true, query = Some(field) })
+        | Some("R") -> browserReloaded(state, page)
+        | Some(k)
+          when page.section == BrowserSection.Conflicts
+               && Stdlib.List.contains([ "o", "t", "a" ], k) ->
+          match item with
+          | Some(row) ->
+            let choice =
+              match k with
+              | "o" -> ConflictChoice.KeepOurs
+              | "t" -> ConflictChoice.KeepTheirs
+              | _ -> ConflictChoice.Acknowledge
+
+            askDialog(state, Dialog.Resolve(row.name, row.desc, choice))
+          | None -> state
+        | _ -> state

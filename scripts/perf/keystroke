@@ -12,20 +12,20 @@
 #                                       fns that took longest. Timing every call slows each key,
 #                                       so read its latency against another --profile run only.
 #   scripts/perf/keystroke --published  the newest published CLI (or PERF_EXE) instead of the Debug build
-#   scripts/perf/keystroke --before $'2\r'   press 2 then Enter first: the keys move between
-#                                         Darklang's modules in the Code view
+#   scripts/perf/keystroke --before $'\x10'  press ^p first: the keys move through the workspace's
+#                                         package tree rather than the prompt's history
 #
 # It prints the first frame (start to the last byte of it), the first key, and the median and
 # worst of the rest.
 #
 # The headless half of the same question -- what building the view costs, without a terminal -- is
-# `scripts/perf/workloads/probes/workbench.dark`, which repeats to ~3% and can be profiled. Reach for this
+# `scripts/perf/workloads/probes/view.dark`, which repeats to ~3% and can be profiled. Reach for this
 # one to see what the whole loop costs, and that one (or --profile) to find out why.
 #
 # Three traps, each of which gives a confident wrong number:
 #   - Time to the LAST byte, not the first. The redraw starts fast and finishes slowly, so
 #     first-byte latency reads about a third of what the screen takes.
-#   - Terminal size changes the answer by 3x, because below ~120 columns the workbench drops panes.
+#   - Terminal size changes the answer, because narrow terminals fold the workspace's tree and panel.
 #     Never compare two runs at different sizes.
 #   - Sizes come from `stty_init` before `spawn`; an `stty` after it does nothing here.
 

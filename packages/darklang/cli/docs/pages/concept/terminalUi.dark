@@ -7,8 +7,8 @@ val page =
   """# Terminal UI
 
 Everything the CLI draws goes through one layer, `Darklang.Stdlib.Cli.Tui`: the
-workbench, `nav`, the editor, the prompt, and the completion picker. Read this
-before you write a view or change the renderer.
+screen `dark` opens, `nav`, the editor, the prompt, and the completion picker.
+Read this before you write a view or change the renderer.
 
 ## Three layers
 
@@ -40,10 +40,31 @@ Stdlib.Cli.Tui          View, Size, Cursor, ViewMode
 ## Two modes
 
 - `Fullscreen` takes the alternate screen and places each row by its number.
-  The workbench, `nav`, and the editor use it.
+  The screen `dark` opens, `nav`, and the editor use it.
 - `Inline` takes a few rows where the cursor is, and keeps the scrollback. It
   places rows from where the previous frame left the cursor. The prompt and the
   completion picker use it.
+
+## The mouse
+
+A `Fullscreen` session asks the terminal to report the mouse. An `Inline` one
+leaves it to the terminal. A report arrives where a key would, as a
+`Stdin.KeyRead` with `mouse` set: the button, and the zero-based row and column
+under the pointer. A turn of the wheel is one read, with its notches in
+`repeat`.
+
+- A component takes a report in `onMouse`. Nothing in a frame remembers what it
+  drew where. So answer a click by computing the regions again, with the
+  function `view` used.
+- `Component.noMouse` is for a component driven by keys. Its wheel arrives as
+  the arrow keys, and a click does nothing.
+- A loop that reads keys itself calls `Stdin.KeyRead.wheelAsArrows` on each
+  read.
+- `TextField.clickAt` and `Editor.moveTo` put a cursor under the pointer.
+  `Tui.Text.indexAtColumn` finds the character at a column.
+
+While a session reports the mouse, the terminal selects text only with shift
+held. Some terminals use option.
 
 ## Widgets and components
 

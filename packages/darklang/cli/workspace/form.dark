@@ -1,0 +1,875 @@
+module Darklang.Cli.Workspace
+
+// A declaration keyword on its own opens the corresponding form.
+
+let formKindOf(word: String): Option<FormKind> =
+  match word with
+  | "fn" -> Some(FormKind.NewFn)
+  | "type" -> Some(FormKind.NewType)
+  | "val" -> Some(FormKind.NewVal)
+  | "trait" -> Some(FormKind.NewTrait)
+  | "impl" -> Some(FormKind.NewImpl)
+  | "module" -> Some(FormKind.NewModule)
+  | _ -> None
+
+
+let formTitle(kind: FormKind): String =
+  match kind with
+  | NewFn -> "New function"
+  | NewType -> "New type"
+  | NewVal -> "New value"
+  | NewTrait -> "New trait"
+  | NewImpl -> "New implementation"
+  | NewModule -> "Work in a module"
+
+
+let emptyPair(): (Stdlib.Cli.UI.TextField.State * Stdlib.Cli.UI.TextField.State) =
+  (Stdlib.Cli.UI.TextField.empty, Stdlib.Cli.UI.TextField.empty)
+
+
+/// Prefill the current module prefix unless the form selects a module.
+let formOpened(kind: FormKind, inModule: String): DeclarationForm =
+  let started = if inModule == "" || kind == FormKind.NewModule then "" else inModule + "."
+  DeclarationForm
+    { kind = kind
+      name = Stdlib.Cli.UI.TextField.fromText(started)
+      pairs = [ emptyPair() ]
+      returns = Stdlib.Cli.UI.TextField.empty
+      body = Stdlib.Cli.UI.Editor.emptyBuf()
+      shape = TypeShape.Unchosen
+      shapePick = 0
+      at = 0
+      err = ""
+      leaving = false }
+
+
+/// Has the user changed the initial form?
+let formTouched(form: DeclarationForm): Bool =
+  let name = form.name.text
+  name != "" && Stdlib.Bool.not(Stdlib.String.endsWith(name, "."))
+  || form.returns.text != ""
+  || Stdlib.String.trim(Stdlib.Cli.UI.Editor.toText(form.body)) != ""
+  || form.shape != TypeShape.Unchosen
+  || (form.pairs |> Stdlib.List.any(fun((n, t)) -> n.text != "" || t.text != ""))
+
+
+/// Fields in Tab order.
+let formSlots(form: DeclarationForm): List<FormSlot> =
+  let pairs =
+    form.pairs
+    |> Stdlib.List.indexedMap(fun(i, _pair) ->
+      [ FormSlot.SlotPairName(i), FormSlot.SlotPairType(i) ])
+    |> Stdlib.List.flatten
+
+  match form.kind with
+  | NewFn ->
+    Stdlib.List.flatten(
+      [ [ FormSlot.SlotName ], pairs, [ FormSlot.SlotReturns, FormSlot.SlotBody ] ])
+  | NewType ->
+    match form.shape with
+    | Unchosen -> [ FormSlot.SlotName, FormSlot.SlotShape ]
+    | Alias -> [ FormSlot.SlotName, FormSlot.SlotReturns ]
+    | _ -> Stdlib.List.prepend(pairs, FormSlot.SlotName)
+  | NewVal -> [ FormSlot.SlotName, FormSlot.SlotBody ]
+  | NewTrait | NewImpl -> [ FormSlot.SlotName, FormSlot.SlotReturns, FormSlot.SlotBody ]
+  | NewModule -> [ FormSlot.SlotName ]
+
+
+let formSlotAt(form: DeclarationForm): FormSlot =
+  Stdlib.List.getAt(formSlots(form), form.at) |> Stdlib.Option.withDefault(FormSlot.SlotName)
+
+
+/// Single-line field at <param slot>, or None for the multiline body.
+let formField(form: DeclarationForm, slot: FormSlot): Option<Stdlib.Cli.UI.TextField.State> =
+  match slot with
+  | SlotName -> Some(form.name)
+  | SlotReturns -> Some(form.returns)
+  | SlotPairName(i) ->
+    Stdlib.List.getAt(form.pairs, i) |> Stdlib.Option.map(fun pair -> Stdlib.Tuple2.first(pair))
+  | SlotPairType(i) ->
+    Stdlib.List.getAt(form.pairs, i) |> Stdlib.Option.map(fun pair -> Stdlib.Tuple2.second(pair))
+  | SlotBody -> None
+  | SlotShape -> None
+
+
+/// Update <param slot> and append an empty pair when the last pair gets a name.
+let formWithField(
+  form: DeclarationForm,
+  slot: FormSlot,
+  field: Stdlib.Cli.UI.TextField.State)
+  : DeclarationForm =
+  let pairSet(
+    at: Int64,
+    set:
+      (Stdlib.Cli.UI.TextField.State * Stdlib.Cli.UI.TextField.State) ->
+      (Stdlib.Cli.UI.TextField.State * Stdlib.Cli.UI.TextField.State))
+    : DeclarationForm =
+    let pairs =
+      form.pairs |> Stdlib.List.indexedMap(fun(i, pair) -> if i == at then set(pair) else pair)
+
+    let lastNamed =
+      match Stdlib.List.last(pairs) with
+      | Some((name, _type)) -> Stdlib.String.trim(name.text) != ""
+      | None -> true
+
+    { form with pairs = if lastNamed then Stdlib.List.append(pairs, emptyPair()) else pairs }
+
+  match slot with
+  | SlotName -> { form with name = field }
+  | SlotReturns -> { form with returns = field }
+  | SlotPairName(i) -> pairSet(i, fun pair -> (field, Stdlib.Tuple2.second(pair)))
+  | SlotPairType(i) -> pairSet(i, fun pair -> (Stdlib.Tuple2.first(pair), field))
+  | SlotBody -> form
+  | SlotShape -> form
+
+
+// ── Generating declarations ──
+
+/// Trim names and types and skip rows without a name.
+let formFilledPairs(form: DeclarationForm): List<(String * String)> =
+  form.pairs
+  |> Stdlib.List.map(fun pair ->
+    let (name, typ) = pair
+    (Stdlib.String.trim(name.text), Stdlib.String.trim(typ.text)))
+  |> Stdlib.List.filter(fun pair -> Stdlib.Tuple2.first(pair) != "")
+
+
+/// Split the item name into module path and leaf. Use the current module or Me for unqualified
+/// names.
+let formPlace(form: DeclarationForm, inModule: String): (List<String> * String) =
+  let parts =
+    Stdlib.String.split(Stdlib.String.trim(form.name.text), ".")
+    |> Stdlib.List.filter(fun p -> p != "")
+
+  match Stdlib.List.reverse(parts) with
+  | [] -> ([], "")
+  | [leaf] ->
+    let home = if inModule == "" then "Me" else inModule
+    (Stdlib.String.split(home, "."), leaf)
+  | [leaf, ...above] -> (Stdlib.List.reverse(above), leaf)
+
+
+/// Generate a declaration for the selected type shape.
+let formTypeSource(form: DeclarationForm, leaf: String): Result<String, String> =
+  let pairs = formFilledPairs(form)
+  match form.shape with
+  | Unchosen ->
+    Error("Say what it is: a type's name, or start with | for an enum or { for a record.")
+  | Alias ->
+    if Stdlib.String.trim(form.returns.text) == "" then
+      Error("Say which type it is another name for.")
+    else
+      Ok("type " + leaf + " = " + Stdlib.String.trim(form.returns.text))
+  | Record ->
+    match pairs |> Stdlib.List.findFirst(fun pair -> Stdlib.Tuple2.second(pair) == "") with
+    | Some((name, _typ)) -> Error("`" + name + "` needs a type.")
+    | None ->
+      if Stdlib.List.isEmpty(pairs) then
+        Error("Give it at least one field.")
+      else
+        let fields =
+          pairs
+          |> Stdlib.List.map(fun pair ->
+            let (name, typ) = pair
+            name + ": " + typ)
+
+        Ok("type " + leaf + " =\n  { " + Stdlib.String.join(fields, "\n    ") + " }")
+  | Enum ->
+    if Stdlib.List.isEmpty(pairs) then
+      Error("Give it at least one case.")
+    else
+      // Omit parentheses for cases without a payload.
+      let cases =
+        pairs
+        |> Stdlib.List.map(fun pair ->
+          let (name, holds) = pair
+          if holds == "" then "  | " + name else "  | " + name + "(" + holds + ")")
+
+      Ok("type " + leaf + " =\n" + Stdlib.String.join(cases, "\n"))
+
+
+/// Generate the declaration or explain which field is missing.
+let formSource(form: DeclarationForm, leaf: String): Result<String, String> =
+  let pairs = formFilledPairs(form)
+  let untyped = pairs |> Stdlib.List.findFirst(fun pair -> Stdlib.Tuple2.second(pair) == "")
+  let body =
+    Stdlib.Cli.UI.Editor.toText(form.body)
+    |> Stdlib.String.split("\n")
+    |> Stdlib.List.map(fun l -> if Stdlib.String.trim(l) == "" then "" else "  " + l)
+    |> Stdlib.String.join("\n")
+
+  let spelled =
+    pairs
+    |> Stdlib.List.map(fun pair ->
+      let (name, typ) = pair
+      name + ": " + typ)
+
+  if leaf == "" then
+    Error("Give it a name first.")
+  else
+    match form.kind with
+    | NewTrait | NewImpl ->
+      let target = Stdlib.String.trim(form.returns.text)
+      if target == "" then
+        Error(
+          if form.kind == FormKind.NewTrait then
+            "Enter a type parameter, such as 'a."
+          else
+            "Which type implements the trait?")
+      else if Stdlib.String.trim(body) == "" then
+        Error("Add at least one method.")
+      else if form.kind == FormKind.NewTrait then
+        Ok("trait " + leaf + "<" + target + "> =\n" + body)
+      else
+        Ok("impl " + leaf + " for " + target + " =\n" + body)
+    | NewModule -> Ok("")
+    | NewType -> formTypeSource(form, leaf)
+    | NewVal ->
+      if Stdlib.String.trim(body) == "" then
+        Error("Say what its value is.")
+      else
+        Ok("val " + leaf + " =\n" + body)
+    | NewFn ->
+      match untyped with
+      | Some((name, _typ)) -> Error("`" + name + "` needs a type.")
+      | None ->
+        if Stdlib.String.trim(form.returns.text) == "" then
+          Error("Say what it returns.")
+        else if Stdlib.String.trim(body) == "" then
+          Error("Its body is empty.")
+        else
+          Ok(
+            "let "
+            + leaf
+            + "("
+            + Stdlib.String.join(spelled, ", ")
+            + "): "
+            + Stdlib.String.trim(form.returns.text)
+            + " =\n"
+            + body)
+
+
+/// Set the working module or save the declaration. Keep the form open on errors.
+let formCreate(state: State, form: DeclarationForm): State =
+  let workspace = state.onboarding.workspace
+  let staying(why: String): State =
+    withWorkspace(state, { workspace with form = Some({ form with err = why }) })
+
+  let (modules, leaf) = formPlace(form, workspace.inModule)
+  let dim(s: String): String = Stdlib.Cli.UI.Colors.dimText(s)
+  let done(st: State, lines: List<String>): State =
+    let closed = withWorkspace(st, { st.onboarding.workspace with form = None })
+    treeReloaded(onboardingLogged(closed, Stdlib.List.append(lines, "")))
+
+  match formSource(form, leaf) with
+  | Error(why) -> staying(why)
+  | Ok(source) ->
+    let full = Stdlib.String.join(Stdlib.List.append(modules, leaf), ".")
+    match form.kind with
+    | NewModule ->
+      let inModule = Stdlib.String.trim(form.name.text)
+      done(
+        withWorkspace(state, { workspace with inModule = inModule }),
+        [ Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "✓ ")
+          + "Working in "
+          + inModule
+
+          dim("  new declarations start in this module") ])
+    | _ ->
+      let kind =
+        match form.kind with
+        | NewTrait -> "trait"
+        | NewImpl -> "impl"
+        | NewType -> "type"
+        | NewVal -> "value"
+        | _ -> "fn"
+
+      let editing =
+        EditingState
+          { kind = kind
+            nameStr = ""
+            targetModule = modules
+            buf = Stdlib.Cli.UI.Editor.fromText(source)
+            err = "" }
+
+      match saveEditing(state, editing) with
+      | Continue(saved) ->
+        match saved.editing with
+        // Pass the editor's save error back to the form.
+        | Some(kept) -> staying(if kept.err == "" then "That did not save." else kept.err)
+        | None ->
+          done(
+            { saved with ux = Ux.Workspace },
+            Stdlib.List.prepend(
+              Stdlib.String.split(source, "\n") |> Stdlib.List.map(fun l -> dim("  " + l)),
+              Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "✓ ")
+              + (if form.kind == FormKind.NewImpl then
+                   "Implemented " + full + " for " + form.returns.text
+                 else
+                   "Created " + full)))
+      | _ -> staying("That did not save.")
+
+
+// Draw the declaration with placeholders for missing fields. Highlight the cursor in place to
+// keep the code aligned while moving between fields.
+
+/// Placeholder for an empty field.
+val formHole = "___"
+
+
+/// Display style for a fragment of the declaration.
+type FormLook =
+  | Written
+
+  /// Fixed syntax or an empty field.
+  | Faint
+
+  | Keyword
+
+
+/// A fragment of a rendered row with its style, field index and body line or choice. Fixed
+/// syntax uses field index -1.
+type FormPiece =
+  { text: String
+    look: FormLook
+    slot: Int64
+    sub: Int64 }
+
+
+let formStyled(look: FormLook, text: String): String =
+  if text == "" then
+    ""
+  else
+    match look with
+    | Written -> text
+    | Faint -> Stdlib.Cli.UI.Colors.dimText(text)
+    | Keyword -> Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, text)
+
+
+/// Build the declaration as rows of styled fragments.
+let formRows(form: DeclarationForm): List<List<FormPiece>> =
+  let slots = formSlots(form)
+  let indexOf(slot: FormSlot): Int64 =
+    Stdlib.List.findFirstIndex(slots, fun s -> s == slot) |> Stdlib.Option.withDefault(0 - 1)
+
+  let code(text: String): FormPiece =
+    FormPiece { text = text, look = FormLook.Faint, slot = 0 - 1, sub = 0 - 1 }
+
+  let keyword(text: String): FormPiece =
+    FormPiece { text = text, look = FormLook.Keyword, slot = 0 - 1, sub = 0 - 1 }
+
+  let blank(slot: FormSlot): FormPiece =
+    match formField(form, slot) with
+    | Some(field) when field.text != "" ->
+      FormPiece { text = field.text, look = FormLook.Written, slot = indexOf(slot), sub = 0 - 1 }
+    | _ -> FormPiece { text = formHole, look = FormLook.Faint, slot = indexOf(slot), sub = 0 - 1 }
+
+  let pairCount = Stdlib.List.length(form.pairs)
+  let pairIndices = Stdlib.List.checkedRange(0, pairCount - 1) |> Stdlib.Result.withDefault([])
+  let pair(i: Int64): List<FormPiece> =
+    [ blank(FormSlot.SlotPairName(i)), code(": "), blank(FormSlot.SlotPairType(i)) ]
+
+  let bodyRows(): List<List<FormPiece>> =
+    let at = indexOf(FormSlot.SlotBody)
+    let empty = Stdlib.Cli.UI.Editor.toText(form.body) == ""
+    form.body.lines
+    |> Stdlib.List.indexedMap(fun(i, l) ->
+      if empty then
+        [ code("  ")
+          FormPiece { text = formHole, look = FormLook.Faint, slot = at, sub = i }
+          code(
+            if form.kind == FormKind.NewTrait then
+              "     e.g. let show(v: 'a): String"
+            else if form.kind == FormKind.NewImpl then
+              "     e.g. let show(v: Box): String = v.label"
+            else if form.kind == FormKind.NewVal then
+              "     its value: 42, \"hello\", [ 1, 2 ] …"
+            else
+              "     what it does, as many lines as it takes") ]
+      else
+        [ code("  "), FormPiece { text = l, look = FormLook.Written, slot = at, sub = i } ])
+
+  match form.kind with
+  | NewFn ->
+    let parameters =
+      pairIndices
+      |> Stdlib.List.map(fun i ->
+        if i == 0 then pair(i) else Stdlib.List.prepend(pair(i), code(", ")))
+      |> Stdlib.List.flatten
+
+    Stdlib.List.prepend(
+      bodyRows(),
+      Stdlib.List.flatten(
+        [ [ keyword("let "), blank(FormSlot.SlotName), code("(") ]
+          parameters
+          [ code("): "), blank(FormSlot.SlotReturns), code(" =") ] ]))
+  | NewVal ->
+    Stdlib.List.prepend(bodyRows(), [ keyword("val "), blank(FormSlot.SlotName), code(" =") ])
+  | NewTrait ->
+    Stdlib.List.prepend(
+      bodyRows(),
+      [ keyword("trait ")
+        blank(FormSlot.SlotName)
+        code("<")
+        blank(FormSlot.SlotReturns)
+        code("> =") ])
+  | NewImpl ->
+    Stdlib.List.prepend(
+      bodyRows(),
+      [ keyword("impl ")
+        blank(FormSlot.SlotName)
+        keyword(" for ")
+        blank(FormSlot.SlotReturns)
+        code(" =") ])
+  | NewModule -> [ [ keyword("module "), blank(FormSlot.SlotName) ] ]
+  | NewType ->
+    let head = [ keyword("type "), blank(FormSlot.SlotName), code(" =") ]
+    match form.shape with
+    | Alias -> [ Stdlib.List.concat(head, [ code(" "), blank(FormSlot.SlotReturns) ]) ]
+    | Unchosen ->
+      // Start with one field. The first character determines the type shape.
+      [ Stdlib.List.concat(
+          head,
+          [ code(" ")
+            FormPiece
+              { text = formHole
+                look = FormLook.Faint
+                slot = indexOf(FormSlot.SlotShape)
+                sub = 0 - 1 }
+
+            // Show the available choices inline.
+            code("     { for fields · | for cases · or the type it is another name for") ]) ]
+    | Record ->
+      Stdlib.List.prepend(
+        pairIndices
+        |> Stdlib.List.map(fun i ->
+          Stdlib.List.flatten(
+            [ [ code(if i == 0 then "  { " else "    ") ]
+              pair(i)
+              [ code(if i == pairCount - 1 then " }" else "") ] ])),
+        head)
+    | Enum ->
+      // A case has a name and an optional payload type.
+      Stdlib.List.prepend(
+        pairIndices
+        |> Stdlib.List.map(fun i ->
+          [ code("  | ")
+            blank(FormSlot.SlotPairName(i))
+            code("(")
+            blank(FormSlot.SlotPairType(i))
+            code(")") ]),
+        head)
+
+
+/// Return the cursor's row, fragment and offset. Type choices use highlighting instead of a
+/// text cursor.
+let formCursor(form: DeclarationForm): Option<(Int64 * Int64 * Int64)> =
+  let slot = formSlotAt(form)
+  let within =
+    match slot with
+    | SlotShape -> Some(0)
+    | SlotBody -> Some(form.body.col)
+    | _ -> formField(form, slot) |> Stdlib.Option.map(fun field -> field.cursor)
+
+  match within with
+  | None -> None
+  | Some(offset) ->
+    let line = if slot == FormSlot.SlotBody then form.body.row else 0 - 1
+    formRows(form)
+    |> Stdlib.List.indexedMap(fun(r, pieces) ->
+      pieces
+      |> Stdlib.List.findFirstIndex(fun piece -> piece.slot == form.at && piece.sub == line)
+      |> Stdlib.Option.map(fun p -> (r, p, offset)))
+    |> Stdlib.List.filterMap(fun found -> found)
+    |> Stdlib.List.head
+
+
+/// Highlight the character at the cursor without inserting an extra cell. At a field's end,
+/// highlight the next character.
+let formRowText(pieces: List<FormPiece>, cursor: Option<(Int64 * Int64)>): String =
+  let mark(text: String): String = Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.reverse, text)
+  let (line, carried) =
+    pieces
+    |> Stdlib.List.indexedMap(fun(i, piece) -> (i, piece))
+    |> Stdlib.List.fold(("", false), fun(acc, entry) ->
+      let (sofar, carry) = acc
+      let (i, piece) = entry
+      // Start the cursor on the first placeholder character.
+      let isHole = piece.look == FormLook.Faint && piece.slot >= 0
+      let here =
+        match cursor with
+        | Some((p, offset)) when p == i -> Some(if isHole then 0 else offset)
+        | _ -> None
+
+      let length = Stdlib.String.length(piece.text)
+      match here with
+      | Some(offset) when offset < length ->
+        (
+          sofar
+          + formStyled(piece.look, Stdlib.String.first(piece.text, offset))
+          + mark(
+            Stdlib.String.slice(piece.text, offset, offset + 1) |> Stdlib.Result.withDefault(" "))
+          + formStyled(piece.look, Stdlib.String.dropFirst(piece.text, offset + 1)),
+          false)
+      // Highlight the next character at the end of the field.
+      | Some(_) -> (sofar + formStyled(piece.look, piece.text), true)
+      | None ->
+        if carry && length > 0 then
+          (
+            sofar
+            + mark(Stdlib.String.first(piece.text, 1))
+            + formStyled(piece.look, Stdlib.String.dropFirst(piece.text, 1)),
+            false)
+        else
+          (sofar + formStyled(piece.look, piece.text), carry))
+
+  if carried then line + mark(" ") else line
+
+
+/// Start at the prompt row if the form fits below it. Otherwise use the top of <param inner>.
+let formTop(form: DeclarationForm, inner: Stdlib.Cli.UI.Layout.Region, promptRow: Int64): Int64 =
+  let needed = Stdlib.List.length(formRows(form)) + 2
+  if promptRow + needed <= inner.rows then promptRow else 0
+
+
+let renderForm(
+  form: DeclarationForm,
+  inner: Stdlib.Cli.UI.Layout.Region,
+  promptRow: Int64)
+  : List<Stdlib.Cli.UI.Layout.Span> =
+  let top = formTop(form, inner, promptRow)
+  // Preserve the scrollback above the form.
+  let from = Stdlib.max(0, top - 1)
+  let under = { inner with top = inner.top + from, rows = Stdlib.max(0, inner.rows - from) }
+  let cursor = formCursor(form)
+  let lines =
+    formRows(form)
+    |> Stdlib.List.indexedMap(fun(r, pieces) ->
+      match cursor with
+      | Some((row, piece, offset)) when row == r -> formRowText(pieces, Some((piece, offset)))
+      | _ -> formRowText(pieces, None))
+
+  let said = if form.err == "" then [] else [ "", traceNote(form.err) ]
+  Stdlib.List.flatten(
+    [ Stdlib.Cli.UI.Layout.clearRegion(under)
+      Stdlib.List.concat(lines, said)
+      |> Stdlib.List.take(Stdlib.max(0, inner.rows - top))
+      |> Stdlib.List.indexedMap(fun(i, line) ->
+        Stdlib.Cli.UI.Layout.at(
+          inner,
+          top + i,
+          0,
+          Stdlib.Cli.Tui.Text.clipMarked(line, inner.cols)))
+      |> Stdlib.List.flatten ])
+
+
+// ── Field navigation ──
+
+/// Screen row, column range with exclusive end, field index and body line or choice for a form
+/// field.
+type FormSpot =
+  { row: Int64
+    from: Int64
+    upTo: Int64
+    slot: Int64
+    sub: Int64 }
+
+
+let formSpots(form: DeclarationForm): List<FormSpot> =
+  formRows(form)
+  |> Stdlib.List.indexedMap(fun(r, pieces) ->
+    let (spots, _end) =
+      pieces
+      |> Stdlib.List.fold(([], 0), fun(acc, piece) ->
+        let (sofar, start) = acc
+        let stop = start + Stdlib.String.length(piece.text)
+        if piece.slot >= 0 then
+          (
+            Stdlib.List.append(
+              sofar,
+              FormSpot { row = r, from = start, upTo = stop, slot = piece.slot, sub = piece.sub }),
+            stop)
+        else
+          (sofar, stop))
+
+    spots)
+  |> Stdlib.List.flatten
+
+
+/// Which end of the field receives the cursor.
+type FormEnd =
+  | AtStart
+  | AtEnd
+
+
+/// Focus field <param index> and place the cursor at the requested end.
+let formFocused(form: DeclarationForm, index: Int64, arriving: FormEnd): DeclarationForm =
+  let last = Stdlib.List.length(formSlots(form)) - 1
+  let at = Stdlib.max(0, Stdlib.min(last, index))
+  let moved = { form with at = at }
+  let slot = formSlotAt(moved)
+  match formField(moved, slot) with
+  | Some(field) ->
+    let cursor = if arriving == FormEnd.AtStart then 0 else Stdlib.String.length(field.text)
+    formWithField(moved, slot, { field with cursor = cursor })
+  | None -> moved
+
+
+let formApart(a: Int64, b: Int64): Int64 =
+  if a > b then a - b else b - a
+
+
+/// Move to the closest field on the next occupied row in the requested direction. Within the
+/// body, move one line.
+let formStepRow(form: DeclarationForm, by: Int64): DeclarationForm =
+  let spots = formSpots(form)
+  let line = if formSlotAt(form) == FormSlot.SlotBody then form.body.row else 0 - 1
+  match spots |> Stdlib.List.findFirst(fun spot -> spot.slot == form.at && spot.sub == line) with
+  | None -> form
+  | Some(here) ->
+    let offset =
+      match formSlotAt(form) with
+      | SlotBody -> form.body.col
+      | slot ->
+        formField(form, slot)
+        |> Stdlib.Option.map(fun f -> f.cursor)
+        |> Stdlib.Option.withDefault(0)
+
+    let column = here.from + offset
+    let onRow = spots |> Stdlib.List.filter(fun spot -> spot.row == here.row + by)
+    let nearest =
+      onRow
+      |> Stdlib.List.sortBy(fun spot ->
+        if column >= spot.from && column <= spot.upTo then
+          0
+        else
+          Stdlib.min(formApart(column, spot.from), formApart(column, spot.upTo)))
+      |> Stdlib.List.head
+
+    match nearest with
+    | None -> form
+    | Some(there) ->
+      let moved = { form with at = there.slot }
+      let into = Stdlib.max(0, column - there.from)
+      match formSlotAt(moved) with
+      | SlotBody -> { moved with body = Stdlib.Cli.UI.Editor.moveTo(moved.body, there.sub, into) }
+      | SlotShape -> { moved with shapePick = Stdlib.max(0, there.sub) }
+      | slot ->
+        match formField(moved, slot) with
+        | Some(field) ->
+          formWithField(
+            moved,
+            slot,
+            { field with cursor = Stdlib.min(Stdlib.String.length(field.text), into) })
+        | None -> moved
+
+
+/// Select a type shape and focus its first field.
+let formShaped(form: DeclarationForm, pick: Int64): DeclarationForm =
+  let shape =
+    match pick with
+    | 0 -> TypeShape.Record
+    | 1 -> TypeShape.Enum
+    | _ -> TypeShape.Alias
+
+  formFocused(
+    { form with shape = shape, shapePick = pick, pairs = [ emptyPair() ], err = "" },
+    1,
+    FormEnd.AtEnd)
+
+
+// ── keys and the mouse ──
+
+let handleFormKey(
+  state: State,
+  form: DeclarationForm,
+  key: Stdlib.Cli.Stdin.Key.Key,
+  modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers,
+  keyChar: Option<String>)
+  : Step =
+  let workspace = state.onboarding.workspace
+  let keep(next: DeclarationForm): Step =
+    Step.Continue(withWorkspace(state, { workspace with form = Some(next) }))
+
+  let slot = formSlotAt(form)
+  let isLast = form.at == Stdlib.List.length(formSlots(form)) - 1
+  let isFirst = form.at == 0
+  let withBody(buf: Stdlib.Cli.UI.Editor.Buf): Step = keep({ form with body = buf, err = "" })
+  if modifiers.ctrl && key == Stdlib.Cli.Stdin.Key.Key.S then
+    Step.Continue(formCreate(state, form))
+  else if modifiers.ctrl then
+    Step.Continue(state)
+  else if form.leaving then
+    // Only y or Y confirms discarding the form.
+    if keyChar == Some("y") || keyChar == Some("Y") then
+      Step.Continue(withWorkspace(state, { workspace with form = None }))
+    else
+      keep({ form with leaving = false, err = "" })
+  else if key == Stdlib.Cli.Stdin.Key.Key.Escape then
+    if formTouched(form) then
+      keep(
+        { form with
+            leaving = true
+            err = "Throw away what you typed?  y throws it away · any other key keeps it" })
+    else
+      Step.Continue(withWorkspace(state, { workspace with form = None }))
+  else if key == Stdlib.Cli.Stdin.Key.Key.Tab && modifiers.shift then
+    // Backtrack over the unused type of a blank parameter.
+    let skip = isExperiment(state) && form.at >= 2 && experimentBlankParameter(form, form.at - 2)
+    keep(formFocused(form, form.at - (if skip then 2 else 1), FormEnd.AtEnd))
+  else
+    match slot with
+    | SlotShape ->
+      // A leading | starts an enum, { starts a record and other input starts an alias.
+      match key with
+      | UpArrow | LeftArrow | Backspace -> keep(formFocused(form, form.at - 1, FormEnd.AtEnd))
+      | _ ->
+        match keyChar with
+        | Some("|") -> keep(formShaped(form, 1))
+        | Some("{") -> keep(formShaped(form, 0))
+        | Some(ch)
+          when ch != ""
+               && Stdlib.String.trim(ch) != ""
+               && Stdlib.Bool.not(Stdlib.String.contains(ch, "\n")) ->
+          let alias = formShaped(form, 2)
+          keep({ alias with returns = Stdlib.Cli.UI.TextField.fromText(ch) })
+        | _ -> Step.Continue(state)
+    | SlotBody ->
+      // Enter adds a body line. Ctrl+S submits the form.
+      match key with
+      | Enter -> withBody(Stdlib.Cli.UI.Editor.newline(form.body))
+      | Backspace ->
+        if
+          form.body.row == 0 && form.body.col == 0 && Stdlib.Cli.UI.Editor.toText(form.body) == ""
+        then
+          keep(formFocused(form, form.at - 1, FormEnd.AtEnd))
+        else
+          withBody(Stdlib.Cli.UI.Editor.backspace(form.body))
+      | Delete -> withBody(Stdlib.Cli.UI.Editor.deleteForward(form.body))
+      | UpArrow ->
+        if form.body.row == 0 then
+          keep(formStepRow(form, 0 - 1))
+        else
+          withBody(Stdlib.Cli.UI.Editor.moveUp(form.body))
+      | DownArrow -> withBody(Stdlib.Cli.UI.Editor.moveDown(form.body))
+      | LeftArrow ->
+        if form.body.row == 0 && form.body.col == 0 then
+          keep(formFocused(form, form.at - 1, FormEnd.AtEnd))
+        else
+          withBody(Stdlib.Cli.UI.Editor.moveLeft(form.body))
+      | RightArrow -> withBody(Stdlib.Cli.UI.Editor.moveRight(form.body))
+      | Home -> withBody(Stdlib.Cli.UI.Editor.moveLineStart(form.body))
+      | End -> withBody(Stdlib.Cli.UI.Editor.moveLineEnd(form.body))
+      | Tab -> withBody(Stdlib.Cli.UI.Editor.insertChar(form.body, "  "))
+      | _ ->
+        match keyChar with
+        | Some(ch) when ch != "" -> withBody(Stdlib.Cli.UI.Editor.insertText(form.body, ch))
+        | _ -> Step.Continue(state)
+    | _ ->
+      match formField(form, slot) with
+      | None -> Step.Continue(state)
+      | Some(field) ->
+        let atStart = field.cursor == 0
+        let atEnd = field.cursor >= Stdlib.String.length(field.text)
+        // Go back to the shape choice from an empty first field.
+        let unshapes =
+          form.kind == FormKind.NewType
+          && form.at == 1
+          && field.text == ""
+          && form.shape != TypeShape.Unchosen
+
+        match key with
+        // Enter submits a declaration with no body from its final field.
+        | Enter when isLast && form.kind != FormKind.NewFn && form.kind != FormKind.NewVal ->
+          Step.Continue(formCreate(state, form))
+        | Enter | Tab ->
+          let by = if isExperiment(state) && experimentBlankParameter(form, form.at) then 2 else 1
+          keep(formFocused(form, form.at + by, FormEnd.AtEnd))
+        | DownArrow -> keep(formStepRow(form, 1))
+        | UpArrow -> keep(formStepRow(form, 0 - 1))
+        // Continue into the adjacent field at either end.
+        | LeftArrow when atStart ->
+          if isFirst then
+            Step.Continue(state)
+          else
+            keep(formFocused(form, form.at - 1, FormEnd.AtEnd))
+        | RightArrow when atEnd ->
+          if isLast then
+            Step.Continue(state)
+          else
+            keep(formFocused(form, form.at + 1, FormEnd.AtStart))
+        | Backspace when field.text == "" ->
+          if unshapes then
+            keep({ form with shape = TypeShape.Unchosen, at = 1 })
+          else if isFirst then
+            Step.Continue(state)
+          else
+            keep(formFocused(form, form.at - 1, FormEnd.AtEnd))
+        | _ ->
+          match Stdlib.Cli.UI.TextField.handleTextKey(
+                  field,
+                  Stdlib.Cli.UI.Widget.press(key, modifiers, keyChar)) with
+          | Some(next) -> keep(formWithField({ form with err = "" }, slot, next))
+          | None -> Step.Continue(state)
+
+
+/// Focus the clicked field or the nearest preceding one on the same row. Clicking a type shape
+/// selects it.
+let clickForm(state: State, form: DeclarationForm, row: Int64, column: Int64): State =
+  let workspace = state.onboarding.workspace
+  let onRow = formSpots(form) |> Stdlib.List.filter(fun spot -> spot.row == row)
+  let under = onRow |> Stdlib.List.findFirst(fun spot -> column >= spot.from && column < spot.upTo)
+  let before =
+    onRow
+    |> Stdlib.List.filter(fun spot -> spot.from <= column)
+    |> Stdlib.List.last
+
+  let nearest =
+    match under, before with
+    | Some(found), _ -> Some(found)
+    | None, Some(found) -> Some(found)
+    | None, None -> Stdlib.List.head(onRow)
+
+  match nearest with
+  | None -> state
+  | Some(spot) ->
+    let moved = { form with at = spot.slot }
+    let into = Stdlib.max(0, column - spot.from)
+    let next =
+      match formSlotAt(moved) with
+      | SlotShape -> moved
+      | SlotBody -> { moved with body = Stdlib.Cli.UI.Editor.moveTo(moved.body, spot.sub, into) }
+      | slot ->
+        match formField(moved, slot) with
+        | Some(field) ->
+          formWithField(
+            moved,
+            slot,
+            { field with cursor = Stdlib.min(Stdlib.String.length(field.text), into) })
+        | None -> moved
+
+    withWorkspace(state, { workspace with form = Some(next) })
+
+
+let formHints(form: DeclarationForm): String =
+  match formSlotAt(form) with
+  | SlotShape ->
+    Frame.formatHints(
+      [ ("type a name", "another name for that type")
+        ("|", "an enum")
+        ("{", "a record")
+        ("esc", "close, asking first") ])
+  | SlotBody ->
+    Frame.formatHints(
+      [ ("type", "the body")
+        ("⏎", "new line")
+        ("↑", "back up to the first line")
+        ("^s", "make it")
+        ("esc", "close, asking first") ])
+  | _ ->
+    Frame.formatHints(
+      [ ("type", "fill it in")
+        ("tab", "next blank")
+        ("←→ ↑↓", "move through the code")
+        ("^s", "make it")
+        ("esc", "close, asking first") ])
