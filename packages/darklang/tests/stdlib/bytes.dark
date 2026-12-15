@@ -868,3 +868,26 @@ test workerCarriesSharedSlice =
     | Ok(bytes) ->
       Stdlib.Utf8.decode(bytes)
       |> Stdlib.Test.equal(Ok(Stdlib.String.repeat("ba", 200)))
+
+
+test randomLength =
+  Stdlib.Test.all(
+    [ Stdlib.Bytes.random(32)
+      |> Stdlib.Bytes.length
+      |> Stdlib.Test.equal(32)
+
+      Stdlib.Bytes.random(1)
+      |> Stdlib.Bytes.length
+      |> Stdlib.Test.equal(1)
+
+      Stdlib.Bytes.random(0) |> Stdlib.Test.equal(Stdlib.Bytes.empty)
+
+      Stdlib.Bytes.random(-1) |> Stdlib.Test.equal(Stdlib.Bytes.empty) ])
+
+
+test randomProducesDifferentBytes =
+  let samples =
+    Stdlib.List.range(1, 16) |> Stdlib.List.map(fun _ -> Stdlib.Bytes.random(4))
+
+  Stdlib.List.length(Stdlib.List.unique(samples)) > 1
+  |> Stdlib.Test.expect("random returned the same bytes for all 16 samples")

@@ -154,8 +154,17 @@ test stdlibSuggestionFindsTheRealName =
       suggest("Stdlib.Char.toString")
       |> Stdlib.Test.equal(Some("Stdlib.String.fromChar"))
 
-      suggest("List.flatMap")
-      |> Stdlib.Test.equal(Some("Stdlib.List.flatten(Stdlib.List.map(xs, f))"))
+      suggest("List.concatMap")
+      |> Stdlib.Test.equal(Some("Stdlib.List.flatMap"))
+
+      suggest("Stdlib.Crypto.randomBytes")
+      |> Stdlib.Test.equal(Some("Stdlib.Bytes.random"))
+
+      suggest("Stdlib.Char.fromString")
+      |> Stdlib.Test.equal(Some("Stdlib.String.head"))
+
+      suggest("Stdlib.String.lengthBytes")
+      |> Stdlib.Test.equal(Some("Stdlib.Bytes.length(Stdlib.Utf8.encode(s))"))
 
       suggest("Stdlib.String.substring")
       |> Stdlib.Test.equal(Some("Stdlib.String.slice"))

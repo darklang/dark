@@ -325,6 +325,20 @@ test flatten =
       Stdlib.List.flatten([]) |> Stdlib.Test.equal([]) ])
 
 
+test flatMap =
+  Stdlib.Test.all(
+    [ Stdlib.List.flatMap([ 1, 2 ], fun x -> [ x, x * 10 ])
+      |> Stdlib.Test.equal([ 1, 10, 2, 20 ])
+
+      Stdlib.List.flatMap([ "a b", "", "c" ], fun s ->
+        Stdlib.String.splitOnWhitespace(s))
+      |> Stdlib.Test.equal([ "a", "b", "c" ])
+
+      Stdlib.List.flatMap([ 1, 2, 3 ], fun _ -> []) |> Stdlib.Test.equal([])
+
+      Stdlib.List.flatMap([], fun x -> [ x ]) |> Stdlib.Test.equal([]) ])
+
+
 test fold =
   Stdlib.Test.all(
     [ Stdlib.List.fold([], [], fun(_, _) -> 5) |> Stdlib.Test.equal([])

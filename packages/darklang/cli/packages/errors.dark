@@ -153,11 +153,19 @@ let otherLanguageNames(): List<(String * List<String> * String)> =
     ("String", [ "tobytes", "toutf8" ], "Stdlib.Utf8.encode")
     ("Bytes", [ "fromstring" ], "Stdlib.Utf8.encode")
     ("Char", [ "tostring" ], "Stdlib.String.fromChar")
+    ("Char", [ "fromstring", "parse" ], "Stdlib.String.head")
+    ("String", [ "tochar" ], "Stdlib.String.head")
+    ("Char", [ "frombyte", "fromuint8" ], "Stdlib.Char.fromCodepoint(Stdlib.UInt8.toUInt32(b))")
     (
-      "List",
-      [ "flatmap", "concatmap", "collect", "bind", "selectmany", "chain" ],
-      "Stdlib.List.flatten(Stdlib.List.map(xs, f))")
+      "String",
+      [ "lengthbytes", "bytelength", "bytecount" ],
+      "Stdlib.Bytes.length(Stdlib.Utf8.encode(s))")
 
+    ("Crypto", [ "randombytes", "getrandombytes", "securerandom" ], "Stdlib.Bytes.random")
+    ("DateTime", [ "epoch", "unixepoch" ], "Stdlib.DateTime.fromSeconds(0)")
+    ("List", [ "takelast", "lastn" ], "Stdlib.List.drop(xs, Stdlib.List.length(xs) - n)")
+    ("Cli", [ "getenv" ], "Stdlib.Env.get")
+    ("List", [ "concatmap", "collect", "bind", "selectmany", "chain" ], "Stdlib.List.flatMap")
     ("List", [ "choose", "mapmaybe", "compactmap" ], "Stdlib.List.filterMap")
     ("List", [ "push", "pushback", "snoc" ], "Stdlib.List.append")
     ("List", [ "set", "replaceat", "updateat" ], "Stdlib.List.setAt")
@@ -289,8 +297,8 @@ let builtinTypeNames(): List<String> =
     "Unit" ]
 
 
-/// What to write for a name <fn otherLanguageNames> or <fn noSuchFunction> lists: `List.flatMap`
-/// is `Stdlib.List.flatten(Stdlib.List.map(xs, f))`, and `Bytes.toString` is
+/// What to write for a name <fn otherLanguageNames> or <fn noSuchFunction> lists: `List.concatMap`
+/// is `Stdlib.List.flatMap`, and `Bytes.toString` is
 /// `Stdlib.Utf8.decode`. A built-in type named after its module is the bare type.
 let guessedName(originalName: List<String>): Option<String> =
   let lastTwo =

@@ -248,6 +248,13 @@ let flatten(list: List<List<'a>>): List<'a> =
   Builtin.listFlatten(list)
 
 
+/// Calls <param fn> on each value of <param list> and joins the lists it returns, in order:
+/// {{List.flatMap([ 1, 2 ], fun x -> [ x, x * 10 ]) == [ 1, 10, 2, 20 ]}}.
+/// Takes O(n) time, where n is the number of values returned.
+let flatMap(list: List<'a>, fn: 'a -> List<'b>): List<'b> =
+  flatten(map(list, fn))
+
+
 /// Returns a single list containing the values of <param list> separated by <param sep>
 /// Takes O(n) time.
 let interpose(list: List<'a>, sep: 'a): List<'a> =

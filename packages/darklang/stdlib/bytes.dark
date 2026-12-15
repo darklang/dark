@@ -455,6 +455,14 @@ let fromList(bytes: List<UInt8>): Bytes =
   Builtin.bytesFromList(bytes)
 
 
+/// <param length> random bytes from the system's secure random source, for tokens, salts
+/// and keys. A <param length> of zero or less gives empty Bytes.
+let random(length: Int64): Bytes =
+  List.range(1, length)
+  |> List.map(fun _ -> UInt8.random(0, 255))
+  |> fromList
+
+
 /// Returns <param bytes> with its bytes in the opposite order.
 let reverse(bytes: Bytes): Bytes =
   fromList(List.reverse(toList(bytes)))
