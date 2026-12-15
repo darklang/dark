@@ -1,0 +1,71 @@
+module Darklang.LanguageTools.Tests.NameResolver
+
+// Anything in Stdlib resolves bare from any module, once nothing closer has the name.
+
+let resolveFn(
+  currentModule: List<String>,
+  given: List<String>)
+  : Stdlib.Result.Result<
+  String,
+  LanguageTools.ProgramTypes.NameResolutionError> =
+  let ctx =
+    LanguageTools.NameResolver.NRContext
+      { onMissing = LanguageTools.NameResolver.OnMissing.Allow
+        pm = LanguageTools.PackageManager.pm()
+        branchId = SCM.Branch.mainBranchId
+        owner = "Darklang"
+        currentModule = currentModule }
+
+  let point = LanguageTools.Parser.Point { row = 0, column = 0 }
+  let range = LanguageTools.Parser.Range { start = point, end_ = point }
+  (LanguageTools.NameResolver.FnName.resolve(
+     ctx,
+     LanguageTools.WrittenTypes.Name.Unresolved(range, given))).resolved
+  |> Stdlib.Result.map(fun r ->
+    match r.location with
+    | Some(l) ->
+      Stdlib.String.join(
+        Stdlib.List.flatten([ [ l.owner ], l.modules, [ l.name ] ]),
+        ".")
+    | None -> "")
+
+
+let candidates(currentModule: List<String>, given: List<String>): List<String> =
+  let modules = Stdlib.List.dropLast(given)
+  let name = Stdlib.List.last(given) |> Builtin.unwrap
+  LanguageTools.NameResolver.namesToTry(
+    "Darklang",
+    currentModule,
+    LanguageTools.NameResolver.GenericName
+      { modules = modules, name = name, version = 0 })
+  |> Stdlib.List.map(fun n ->
+    Stdlib.String.join(Stdlib.List.append(n.modules, n.name), "."))
+
+
+test bareStdlibFn =
+  resolveFn([ "Cli", "Probe" ], [ "printLine" ])
+  |> Stdlib.Test.equal(Ok("Darklang.Stdlib.printLine"))
+
+
+test bareStdlibModuleFn =
+  resolveFn([ "Cli", "Probe" ], [ "List", "map" ])
+  |> Stdlib.Test.equal(Ok("Darklang.Stdlib.List.map"))
+
+
+test stdlibComesLast =
+  candidates([ "Cli" ], [ "printLine" ])
+  |> Stdlib.Test.equal(
+    [ "Darklang.Cli.printLine"
+      "Darklang.printLine"
+      "printLine"
+      "Darklang.Stdlib.printLine" ])
+
+
+test unknownStaysNotFound =
+  resolveFn([ "Cli", "Probe" ], [ "noSuchFnAnywhere" ])
+  |> Stdlib.Test.equal(
+    Error(LanguageTools.ProgramTypes.NameResolutionError.NotFound))
+
+
+test packageCodeCallsStdlibBare =
+  Stdlib.List.map([ 1, 2 ], fun x -> x + 1) |> Stdlib.Test.equal([ 2, 3 ])

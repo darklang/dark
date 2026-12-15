@@ -82,9 +82,25 @@ From `Darklang.Stdlib.List`, you can write `String.length("hello")`. Darklang
 tries that path relative to the current module first, then finds
 @Stdlib.String.length under the shared parent, `Darklang.Stdlib`.
 
-Use the full name, starting with the owner, to call a function under another
-owner. A full name also lets you choose the package function when a local
-variable has the same name.
+When nothing closer has the name, Darklang tries the standard library last, from
+any module. So in your own code, `printLine`, `List.map` and `String.length`
+need no `Stdlib.`:
+
+```
+module Me.Report
+
+let show(xs: List<Int64>): Unit =
+  printLine(String.join(List.map(xs, fun x -> $"{x}"), ", "))
+```
+
+Write a fuller name when something closer has the same name. A parameter, a
+local, or a `clamp` in your module or a parent wins over @Stdlib.clamp, so call
+the standard one as @Stdlib.clamp there. Use the full name, starting with the
+owner, to call a function under another owner.
+
+`dark format` and `dark view` print each name in its shortest form that finds
+the same item: `List.map`, and @Stdlib.clamp only where a closer `clamp` would
+win.
 
 ## Unit
 

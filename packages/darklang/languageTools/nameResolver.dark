@@ -66,8 +66,17 @@ let namesToTry(owner: String, currentModule: List<String>, given: GenericName): 
     | ["Option"], "Option" -> [ { given with modules = [ "Darklang", "Stdlib", "Option" ] } ]
     | _ -> []
 
+  // Last, Stdlib itself: `printLine` and `List.map` mean `Stdlib.printLine` and
+  // `Stdlib.List.map` from any module where nothing closer has that name.
+  let stdlib =
+    match given.modules with
+    | ["Stdlib", ...] -> []
+    | ["Darklang", ...] -> []
+    | ["Builtin", ...] -> []
+    | modules -> [ { given with modules = Stdlib.List.concat([ "Darklang", "Stdlib" ], modules) } ]
+
   let currentModule = Stdlib.List.prepend(currentModule, owner)
-  Stdlib.List.concat(__namesToTryHelper(currentModule, given), addl)
+  Stdlib.List.flatten([ __namesToTryHelper(currentModule, given), addl, stdlib ])
 
 
 let __namesToTryHelper(modulesToPrepend: List<String>, given: GenericName): List<GenericName> =
@@ -222,27 +231,13 @@ module TraitName =
       | None -> Error()
 
 
-  /// Like a type name, then, for a bare name, as a stdlib trait: `impl Add for
-  /// Point` anywhere means `Stdlib.Add` unless something closer is called Add.
-  /// Same rule as the F# `resolveTraitName`.
+  /// Like a type name: `impl Add for Point` anywhere means `Stdlib.Add` unless
+  /// something closer is called Add.
   let resolve(
     ctx: NRContext,
     name: WrittenTypes.Name)
     : ProgramTypes.NameResolution<ProgramTypes.FQTraitName.FQTraitName> =
-    match name with
-    | Unresolved(range, [bare]) ->
-      let direct = resolveGenericName(ctx, name, tryResolve)
-      match direct.resolved with
-      | Error(NotFound) ->
-        let viaStdlib =
-          resolveGenericName(
-            ctx,
-            WrittenTypes.Name.Unresolved(range, [ "Stdlib", bare ]),
-            tryResolve)
-
-        { viaStdlib with originalName = [ bare ] }
-      | _ -> direct
-    | _ -> resolveGenericName(ctx, name, tryResolve)
+    resolveGenericName(ctx, name, tryResolve)
 
 
 module ValueName =

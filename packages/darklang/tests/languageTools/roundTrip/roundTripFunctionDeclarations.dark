@@ -141,7 +141,7 @@ test suffixesOnlyWhereNeeded =
       roundTrip(
         "kept where nothing says",
         "let count(): Int64 = Stdlib.List.length([ 1u8 ])",
-        "let count(): Int64 =\n  Stdlib.List.length([ 1u8 ])")
+        "let count(): Int64 =\n  List.length([ 1u8 ])")
 
       roundTrip(
         "kept where it is the only one",

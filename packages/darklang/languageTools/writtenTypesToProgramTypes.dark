@@ -1656,12 +1656,11 @@ let implWithOps(
 
   let (pi, implUnresolved) = ImplDeclaration.toPT(implCtx, implDecl)
 
-  // A method written out in the block resolves to a fn that does not exist yet: it is being
-  // authored by the ops above, in this same batch, and the name resolver only knows the store.
-  // Left alone it lands as an unresolved reference, and the at-rest check reports
-  // `UnresolvedFunctionName` on every correct implementation anyone writes at the CLI. So point
-  // it at the fn's placeholder hash here; `stabilizeHashes` remaps that like any other
-  // reference. An alias method (`let m = Some.existing.fn`) resolves normally and is untouched.
+  // A method written out in the block is the fn the ops above author, in this same batch, which
+  // the name resolver cannot see: it only knows the store, so it finds nothing, or a Stdlib fn
+  // of the same name. So point it at the fn's placeholder hash here; `stabilizeHashes` remaps
+  // that like any other reference. An alias method (`let m = Some.existing.fn`) resolves
+  // normally and is untouched.
   let declaredMethodNames =
     ImplDeclaration.methodFns(implDecl) |> Stdlib.List.map(fun f -> f.name.name)
 
@@ -1669,23 +1668,20 @@ let implWithOps(
     pair: (String * ProgramTypes.NameResolution<ProgramTypes.FQFnName.FQFnName>))
     : (String * ProgramTypes.NameResolution<ProgramTypes.FQFnName.FQFnName>) =
     let (name, nr) = pair
-    match nr.resolved with
-    | Ok(_) -> pair
-    | Error(_) ->
-      if Stdlib.List.contains(declaredMethodNames, name) then
-        let location =
-          ProgramTypes.ItemLocation { owner = ctx.owner, modules = memberPath, name = name }
+    if Stdlib.List.contains(declaredMethodNames, name) then
+      let location =
+        ProgramTypes.ItemLocation { owner = ctx.owner, modules = memberPath, name = name }
 
-        let resolved =
-          ProgramTypes.ResolvedName
-            { name =
-                ProgramTypes.FQFnName.FQFnName.Package(
-                  locationPlaceholderHash(ctx.owner, memberPath, name))
-              location = Some(location) }
+      let resolved =
+        ProgramTypes.ResolvedName
+          { name =
+              ProgramTypes.FQFnName.FQFnName.Package(
+                locationPlaceholderHash(ctx.owner, memberPath, name))
+            location = Some(location) }
 
-        (name, { nr with resolved = Ok(resolved) })
-      else
-        pair
+      (name, { nr with resolved = Ok(resolved) })
+    else
+      pair
 
   let pi = { pi with methods = pi.methods |> Stdlib.List.map(patchMethod) }
 

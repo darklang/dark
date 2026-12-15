@@ -283,6 +283,57 @@ test shortening =
       |> Stdlib.Test.equal("List.map") ])
 
 
+// What a reference to a Stdlib item is written as: without `Stdlib.` unless a closer binding has
+// the name, which the resolver would find first.
+let segments(
+  kind: LanguageTools.ProgramTypes.ItemKind,
+  currentModule: List<String>,
+  target: LanguageTools.ProgramTypes.ItemLocation)
+  : List<String> =
+  PrettyPrinter.ProgramTypes.referenceSegments(
+    SCM.Branch.mainBranchId,
+    None,
+    kind,
+    target,
+    currentModule,
+    0)
+
+
+test stdlibReferences =
+  Stdlib.Test.all(
+    [ segments(
+        LanguageTools.ProgramTypes.ItemKind.Fn,
+        [ "Darklang", "Cli" ],
+        loc("Darklang", [ "Stdlib", "List" ], "map"))
+      |> Stdlib.Test.equal([ "List" ])
+
+      segments(
+        LanguageTools.ProgramTypes.ItemKind.Fn,
+        [ "Darklang", "Cli", "Ps" ],
+        loc("Darklang", [ "Stdlib" ], "clamp"))
+      |> Stdlib.Test.equal([])
+
+      // `Darklang.Cli.Ps.Watch.clamp` is found first from there.
+      segments(
+        LanguageTools.ProgramTypes.ItemKind.Fn,
+        [ "Darklang", "Cli", "Ps", "Watch" ],
+        loc("Darklang", [ "Stdlib" ], "clamp"))
+      |> Stdlib.Test.equal([ "Stdlib" ])
+
+      // A type path cannot start with a primitive's name; a fn path can.
+      segments(
+        LanguageTools.ProgramTypes.ItemKind.Type,
+        [ "Darklang", "Cli" ],
+        loc("Darklang", [ "Stdlib", "BigInt" ], "ParseError"))
+      |> Stdlib.Test.equal([ "Stdlib", "BigInt" ])
+
+      segments(
+        LanguageTools.ProgramTypes.ItemKind.Fn,
+        [ "Darklang", "Cli" ],
+        loc("Darklang", [ "Stdlib", "BigInt" ], "parse"))
+      |> Stdlib.Test.equal([ "BigInt" ]) ])
+
+
 // Options
 //
 // The same value, rendered against different constraints. This is the property

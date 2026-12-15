@@ -459,10 +459,12 @@ for type annotations, evaluation, and updates.
 
 ### Qualified names
 
-The `Stdlib.` prefix in @Stdlib.String.length omits the owner name `Darklang.`.
+Standard library names need no prefix: @Stdlib.String.length is `String.length`
+from any module, unless something closer has that name. Then write
+@Stdlib.String.length; the `Stdlib.` prefix omits the owner name `Darklang.`.
 When calling a function under a different owner, include the owner in its name.
 
-Bindings hold values. Use a module name such as `Stdlib.String` directly when
+Bindings hold values. Use a module name such as `String` directly when
 qualifying a call. See `dark docs functions` for how calls resolve names.
 
 ### Test declarations

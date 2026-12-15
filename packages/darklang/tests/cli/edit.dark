@@ -186,14 +186,14 @@ test ambiguousPatchDoesNotSave = Instance.withInstance(fun instance ->
     Instance.runWithStdin(
       instance,
       [ "import", "-", "/Me.AgentAmbiguous" ],
-      "let f(): String =\n  Stdlib.printLine(\"same\")\n  Stdlib.printLine(\"same\")\n  \"kept\"\n")
+      "let f(): String =\n  printLine(\"same\")\n  printLine(\"same\")\n  \"kept\"\n")
 
   let before = Instance.said(instance, [ "view", name, "--raw" ])
   let (exitCode, output) =
     Instance.runWithStdin(
       instance,
       [ "edit", name, "--patch", "-" ],
-      "@@\n-  Stdlib.printLine(\"same\")\n+  Stdlib.printLine(\"other\")\n")
+      "@@\n-  printLine(\"same\")\n+  printLine(\"other\")\n")
 
   let after = Instance.said(instance, [ "view", name, "--raw" ])
   Stdlib.Test.all(

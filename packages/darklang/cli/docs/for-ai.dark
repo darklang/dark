@@ -9,6 +9,9 @@ let content(): String =
 Saved code lives in a persistent package tree, not in files. Use your own
 namespace; `Darklang` is reserved.
 
+Standard library names need no prefix: `printLine`, `List.map`. Write
+`Stdlib.X` only where something closer has the same name.
+
 On a branch (`--branch <name>`), finish with `commit`, then stop and say the
 branch name. Don't merge it: a person does.
 
@@ -150,7 +153,7 @@ Easy to miss:
   Stdlib.Json.serialize(v)               // an enum case is {"Case":[fields]}
   Stdlib.DateTime.format(d, "%Y-%m-%d")  // Result; % directives, not yyyy-MM-dd
 
-These exist too (`Stdlib.` in front; `docs signatures <module>` gives types):
+These exist too, all in Stdlib (`docs signatures <module>` gives types):
   Bool: not
   Bytes: length
   Char: isAlphanumeric, isDigit, isLetter, isWhitespace

@@ -537,7 +537,10 @@ let syntax(): String =
 
 ## Names and syntax
 
-- `Stdlib.X` expands to `Darklang.Stdlib.X`. Cross-owner names need a full path.
+- Stdlib names work bare from any module: `printLine`, `List.map`. Something
+  closer with the same name (a local, your module or a parent) wins; then write
+  `Stdlib.X`, which expands to `Darklang.Stdlib.X`. Cross-owner names need a
+  full path. `format` and `view` print the shortest name that finds the item.
 - Never write `PACKAGE.` in source or search; it is internal notation.
 - A package item named `__name` is an internal helper, not public API. `ls`,
   `tree`, `search`, `docs` and completion hide it (`--include-internal` shows
@@ -671,22 +674,26 @@ let syntax(): String =
 
 ## Name Resolution
 Names resolve relative to the current module, searching from
-most-specific to least-specific.
+most-specific to least-specific, then Stdlib.
 
-In `module Darklang.Stdlib.List`, writing `Option.Option` tries:
-  1. Darklang.Stdlib.List.Option.Option
-  2. Darklang.Stdlib.Option.Option   <-- found here
-  3. Darklang.Option.Option
-  4. Option.Option
+In `module Me.Shop.Cart`, writing `List.map` tries:
+  1. Me.Shop.Cart.List.map
+  2. Me.Shop.List.map
+  3. Me.List.map
+  4. List.map
+  5. Darklang.Stdlib.List.map   <-- found here
 
 Rules:
+  - Locals and parameters win over every package name
   - Same module: no qualifier needed
-    (in Darklang.Stdlib.List, `map` finds Darklang.Stdlib.List.map)
+    (in Me.Shop.Cart, `total` finds Me.Shop.Cart.total)
   - Parent/sibling modules: use relative name
-    (in Darklang.Stdlib.List, `Option.Option` finds
-     Darklang.Stdlib.Option.Option)
+    (in Me.Shop.Cart, `Tax.rate` finds Me.Shop.Tax.rate)
+  - Stdlib last: `printLine`, `List.map` work from any module
+  - Shadowed: if your module or a parent has a `clamp`, `clamp` is yours;
+    write `Stdlib.clamp` for the standard one
   - `Stdlib.X` shortcut: always expands to `Darklang.Stdlib.X`
-    (works from any module, even outside Darklang)
+  - `format` and `view` print the shortest name that finds the same item
   - `Builtin.X`: resolves to F# builtins (fns/values only, not types)
   - Cross-owner: must use full path
     (from Tests.*, write `Darklang.SCM.PackageOps.currentBranch`)

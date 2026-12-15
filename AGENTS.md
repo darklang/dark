@@ -344,6 +344,10 @@ per line, and blank lines inside a body follow from what the statements are. Com
 where you put them. It never changes what the code means: formatting `packages/` leaves every
 hash as it was, and CI checks that.
 
+Write Stdlib names bare (`printLine`, `List.map`): a name nothing closer defines resolves to
+Stdlib. `dark format` prints the shortest name that finds the same item, so it writes
+`Stdlib.X` only where a closer `X` would win.
+
 Don't take a Bool that callers pass as a bare `true`/`false`; use a two-case enum named
 for what it means (see #6150). `backend/tests/bool-flag-sites.txt` lists the calls left, and a
 test fails on a new one.

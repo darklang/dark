@@ -5,7 +5,7 @@ test unresolvedNameGuidance = Instance.withInstance(fun i ->
   let branchName = "cli-name-guidance-test"
   let moduleName = "Tests.CliNameGuidance"
   let _ = Instance.output(i, [ "branch", "create", branchName ])
-  // Both streams: the suggestion is a warning, so it is on stderr beside the "Created" line.
+  // `Bool.not` is `Stdlib.Bool.not`: Stdlib names resolve without `Stdlib.`.
   let stdlibOutput =
     Instance.said(
       i,
@@ -29,7 +29,8 @@ test unresolvedNameGuidance = Instance.withInstance(fun i ->
         internalSource ])
 
   if
-    Stdlib.String.contains(stdlibOutput, "Did you mean `Stdlib.Bool.not`?")
+    Stdlib.String.contains(stdlibOutput, "Created function")
+    && Stdlib.Bool.not(Stdlib.String.contains(stdlibOutput, "Did you mean"))
     && Stdlib.String.contains(packageOutput, "`PACKAGE.` is internal notation")
     && Stdlib.String.contains(packageOutput, "write `Stdlib.List.map`")
     && Stdlib.Bool.not(

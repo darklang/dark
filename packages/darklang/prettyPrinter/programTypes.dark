@@ -420,8 +420,8 @@ let isBound(
 /// resolver would find first.
 ///
 /// A candidate is reached either through the part of the path it shares with the current
-/// module, or through the resolver's fallbacks: `Darklang.` in front of `Stdlib.`, a scaffolding
-/// owner, the bare `Option` and `Result`. A nearer binding of the same name shadows it: a
+/// module, or through the resolver's fallbacks: Stdlib itself, `Darklang.` in front of `Stdlib.`,
+/// a scaffolding owner, the bare `Option` and `Result`. A nearer binding of the same name shadows it: a
 /// deeper module's for the first kind, any module's for a fallback. Fns and values share bare
 /// names, and `Zero.zero` is read as trait `Zero`'s method before it is read as a fn.
 let referenceSegments(
@@ -460,6 +460,35 @@ let segmentsKey(
   + Stdlib.display(minSegments)
 
 
+/// Type names the parser reads as primitives, so a written type path cannot start with one.
+val primitiveTypeNames =
+  [ "Unit"
+    "Bool"
+    "BigInt"
+    "Int8"
+    "UInt8"
+    "Int16"
+    "UInt16"
+    "Int32"
+    "UInt32"
+    "Int64"
+    "UInt64"
+    "Int128"
+    "UInt128"
+    "Float64"
+    "Float32"
+    "Decimal"
+    "Char"
+    "String"
+    "DateTime"
+    "Uuid"
+    "Bytes"
+    "Int"
+    "Float"
+    "List"
+    "Dict" ]
+
+
 /// <fn referenceSegments>, worked out rather than looked up.
 let referenceSegmentsWorkedOut(
   branchId: Uuid,
@@ -483,11 +512,24 @@ let referenceSegmentsWorkedOut(
         && Stdlib.List.getAt(fullPath, 1) == Some("Stdlib")
         || Stdlib.List.contains([ "Tests", "CliScript", "" ], location.owner))
 
+  // Last of all the resolver tries Stdlib, so `Darklang.Stdlib.List.map` can be written
+  // `List.map`. Not a type whose path would start with a primitive's name: in a type,
+  // `BigInt.ParseError` reads as `BigInt`.
+  let stdlibFallback =
+    shared < 2
+    && Stdlib.List.take(fullPath, 2) == [ "Darklang", "Stdlib" ]
+    && Stdlib.Bool.not(
+      kind == LanguageTools.ProgramTypes.ItemKind.Type
+      && (match Stdlib.List.getAt(fullPath, 2) with
+          | Some(first) -> Stdlib.List.contains(primitiveTypeNames, first)
+          | None -> false))
+
   // (segments dropped, reached by a fallback), most dropped first.
   let candidates =
     Stdlib.List.flatten(
       [ if alwaysBare then [ (len, true) ] else []
         [ (shared, false) ]
+        if stdlibFallback then [ (2, true) ] else []
         if fallbackOwner then [ (1, true) ] else []
         (Stdlib.List.checkedRange(0, shared - 1) |> Stdlib.Result.withDefault([]))
         |> Stdlib.List.reverse

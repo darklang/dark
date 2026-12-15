@@ -101,10 +101,11 @@ Use `\\` for a literal backslash. See `dark docs escapes` for every escape.
 ### Name not found
 
 ```
-error: List.map not found. Did you mean `Stdlib.List.map`?
+error: Stdlib.List.lenght not found. Did you mean `Stdlib.List.length`?
 ```
 
-Use the qualified name @Stdlib.List.map. Check spelling and capitalization.
+Check spelling and capitalization. Standard library names work with or without
+`Stdlib.`, so `List.length` finds @Stdlib.List.length.
 Use `dark search <term>` to find an item by name.
 
 ### Invalid package name

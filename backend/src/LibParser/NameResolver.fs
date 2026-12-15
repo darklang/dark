@@ -182,11 +182,8 @@ let resolveTypeName
 
 
 
-/// A trait name, resolved like a type name (`namesToTry` from the current module),
-/// and then, for a bare name, as a stdlib trait: `impl Add for Point` in any module
-/// means `Stdlib.Add` unless something closer is called Add. The operator traits are
-/// the ones people write impls for, and `Stdlib.Add` in every user script would be
-/// noise. (The Dark resolver, `TraitName.resolve`, has the same rule.)
+/// A trait name, resolved like a type name: `impl Add for Point` in any module means
+/// `Stdlib.Add` unless something closer is called Add.
 let resolveTraitName
   (packageManager : PT.PackageManager)
   (onMissing : OnMissing)
@@ -198,26 +195,16 @@ let resolveTraitName
   | WT.KnownBuiltin(_name, _version) -> Exception.raiseInternal warning []
   | WT.Unresolved given ->
     let parseTypeName name = parseTypeNameString name |> Result.map (fun n -> (n, 0))
-    let resolve onMissing given =
-      resolveGenericName
-        None
-        onMissing
-        currentModule
-        given
-        parseTypeName
-        packageManager.findTrait
-        PT.FQTraitName.FQTraitName.Package
-        (fun _ -> Exception.raiseInternal warning [])
-        (fun _ -> Exception.raiseInternal warning [])
-    match given with
-    | { head = bare; tail = [] } ->
-      match resolve OnMissing.Allow given with
-      | { resolved = Error NRE.NotFound } ->
-        let viaStdlib = resolve onMissing (NEList.ofList "Stdlib" [ bare ])
-        // Keep the name as written, so an error names what the author typed
-        { viaStdlib with originalName = [ bare ] }
-      | direct -> direct
-    | _ -> resolve onMissing given
+    resolveGenericName
+      None
+      onMissing
+      currentModule
+      given
+      parseTypeName
+      packageManager.findTrait
+      PT.FQTraitName.FQTraitName.Package
+      (fun _ -> Exception.raiseInternal warning [])
+      (fun _ -> Exception.raiseInternal warning [])
 
 
 let resolveValueName

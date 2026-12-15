@@ -230,7 +230,7 @@ test typeReferencesGenericAlias =
       roundTrip(
         "json alias",
         "type Json =\n  Stdlib.AltJson.Json",
-        "type Json = Stdlib.AltJson.Json")
+        "type Json = AltJson.Json")
 
       // Unqualified Result/Option type names resolve via the stdlib fallback from any
       // module, mirroring how their constructors (Ok/Error, Some/None) already

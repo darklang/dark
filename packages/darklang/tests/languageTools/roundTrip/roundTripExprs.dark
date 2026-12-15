@@ -427,12 +427,12 @@ test exprsCharLiterals =
       roundTrip(
         "list of function calls",
         "[\n  Stdlib.Tuple2.second((4, 5))\n  Stdlib.Int64.remainder(1, 2)\n  Stdlib.List.head([1, 2])\n]",
-        "[ Stdlib.Tuple2.second((4, 5))\n  Stdlib.Int64.remainder(1, 2)\n  Stdlib.List.head([ 1, 2 ]) ]")
+        "[ Tuple2.second((4, 5)), Stdlib.Int64.remainder(1, 2), List.head([ 1, 2 ]) ]")
 
       roundTrip(
         "list of function calls -indented",
         "[\n  Stdlib.Tuple2.second((4, 5))\n  (Stdlib.Int64.remainder(\n    1,\n    2))\n  Stdlib.List.head([1, 2])\n]",
-        "[ Stdlib.Tuple2.second((4, 5))\n  Stdlib.Int64.remainder(1, 2)\n  Stdlib.List.head([ 1, 2 ]) ]") ])
+        "[ Tuple2.second((4, 5)), Stdlib.Int64.remainder(1, 2), List.head([ 1, 2 ]) ]") ])
 
 
 test exprsDictLiteral =
@@ -474,7 +474,7 @@ test exprsDictLiteral =
       roundTrip(
         "dict with a computed key",
         "Dict { Stdlib.display(1): 1 }",
-        "Dict { Stdlib.display(1): 1 }") ])
+        "Dict { display(1): 1 }") ])
 
 
 test exprsTupleLiterals =
@@ -561,7 +561,7 @@ test exprsRecordWithType =
 test exprsQualifiedValue =
   Stdlib.Test.all(
     [ // qualified value
-      roundTrip("qualified value", "Stdlib.List.empty", "Stdlib.List.empty")
+      roundTrip("qualified value", "Stdlib.List.empty", "List.empty")
 
       // variables and let bindings
       roundTrip(
@@ -630,22 +630,22 @@ test exprsTypedFnValue =
     [ roundTrip(
         "typed fn value",
         "Stdlib.List.map<Int64, Int64>",
-        "Stdlib.List.map<Int64, Int64>")
+        "List.map<Int64, Int64>")
 
       roundTrip(
         "typed fn value, bound",
         "let h = Stdlib.List.map<Int64, String>\nh",
-        "let h = Stdlib.List.map<Int64, String>\nh")
+        "let h = List.map<Int64, String>\nh")
 
       roundTrip(
         "typed fn value, passed",
         "Stdlib.List.map([1], Stdlib.Option.map<Int64, Int64>)",
-        "Stdlib.List.map([ 1 ], Stdlib.Option.map<Int64, Int64>)")
+        "List.map([ 1 ], Option.map<Int64, Int64>)")
 
       roundTrip(
         "typed fn call, unchanged",
         "Stdlib.List.map<Int64, Int64>([1], fun x -> x)",
-        "Stdlib.List.map<Int64, Int64>([ 1 ], fun x -> x)") ])
+        "List.map<Int64, Int64>([ 1 ], fun x -> x)") ])
 
 
 test exprsPreserveBothAccesses =
@@ -685,7 +685,7 @@ test exprsPreserveBothAccesses =
       roundTrip(
         "lambda with notable body",
         "fun var -> (Stdlib.String.toUppercase(Stdlib.String.fromChar(var)))",
-        "(fun var -> Stdlib.String.toUppercase(Stdlib.String.fromChar(var)))")
+        "(fun var -> String.toUppercase(String.fromChar(var)))")
 
       roundTrip(
         "lambda with notable body 2",
@@ -704,7 +704,7 @@ test exprsLambdaLastAfterLongArgument =
       roundTrip(
         "lambda last, after short arguments",
         "Stdlib.List.fold(xs, 0, fun(acc, x) ->\n  let y = acc + x\n  y)",
-        "Stdlib.List.fold(xs, 0, fun(acc, x) ->\n  let y = acc + x\n  y)") ])
+        "List.fold(xs, 0, fun(acc, x) ->\n  let y = acc + x\n  y)") ])
 
 
 test exprsIfExpressions =
@@ -970,7 +970,7 @@ test exprsMatchIntTuple =
       roundTrip(
         "match, when too long for its line",
         "match x with\n| y when Stdlib.String.length(y) > 10 || Stdlib.String.startsWith(y, \"prefix\") || y == z -> true\n| _ -> false",
-        "match x with\n| y\n  when Stdlib.String.length(y) > 10\n       || Stdlib.String.startsWith(y, \"prefix\")\n       || y == z ->\n  true\n| _ -> false")
+        "match x with\n| y when String.length(y) > 10 || String.startsWith(y, \"prefix\") || y == z ->\n  true\n| _ -> false")
 
       roundTrip(
         "match, ignored 1",
@@ -1057,9 +1057,9 @@ test exprsThePrefixOperators =
       // trait method they run, which the NORMAL FORM prints as the call.
       roundTrip("prefix bang", "!true", "!true")
 
-      roundTrip("prefix tilde", "~1", "Stdlib.BitwiseNot.bitwiseNot(1)")
+      roundTrip("prefix tilde", "~1", "BitwiseNot.bitwiseNot(1)")
 
-      roundTrip("unary minus on a non-literal", "-x", "Stdlib.Negate.negate(x)")
+      roundTrip("unary minus on a non-literal", "-x", "Negate.negate(x)")
 
       roundTrip("prefix bang takes a whole application", "!f(x)", "!f(x)")
 
@@ -1083,7 +1083,7 @@ test exprsThePrefixOperators =
       roundTrip(
         "pipe, computed arg",
         "[1, 2] |> Stdlib.List.take(2 - 1)",
-        "[ 1, 2 ] |> Stdlib.List.take(2 - 1)")
+        "[ 1, 2 ] |> List.take(2 - 1)")
 
       roundTrip(
         "pipe, if head",
@@ -1120,7 +1120,7 @@ test exprsThePrefixOperators =
       roundTrip(
         "pipe, into fn call 2",
         "1 |> Stdlib.display",
-        "1 |> Stdlib.display")
+        "1 |> display")
 
       roundTrip(
         "pipe, into fn call 3",
@@ -1135,7 +1135,7 @@ test exprsThePrefixOperators =
       roundTrip(
         "pipe, into fn call 5",
         "[1, 2] |> Stdlib.List.last |> Builtin.unwrap",
-        "[ 1, 2 ]\n|> Stdlib.List.last\n|> Builtin.unwrap") ])
+        "[ 1, 2 ]\n|> List.last\n|> Builtin.unwrap") ])
 
 
 test exprsInfixCallsPretty =
@@ -1172,17 +1172,17 @@ test exprsInfixCallsPretty =
       roundTrip(
         "fn call, and longer",
         "Stdlib.Bool.and(true, false)",
-        "Stdlib.Bool.and(true, false)")
+        "Bool.and(true, false)")
 
       roundTrip(
         "fn call, and longest",
         "Darklang.Stdlib.Bool.and(true, false)",
-        "Stdlib.Bool.and(true, false)")
+        "Bool.and(true, false)")
 
       roundTrip(
         "fn call, and stdlib shortcut",
         "Stdlib.Bool.and(true, false)",
-        "Stdlib.Bool.and(true, false)")
+        "Bool.and(true, false)")
 
       roundTrip(
         "fn call, builtin simple",
@@ -1197,7 +1197,7 @@ test exprsInfixCallsPretty =
       roundTrip(
         "fn call with indentation",
         "Stdlib.Tuple3.mapAllThree(\n  (\"one\", 2, \"pi\"),\n  (fun x -> Stdlib.String.toUppercase(x)),\n  (fun x -> x - 2),\n  fun x -> Stdlib.String.toUppercase(x))\n",
-        "Stdlib.Tuple3.mapAllThree(\n  (\"one\", 2, \"pi\"),\n  (fun x -> Stdlib.String.toUppercase(x)),\n  (fun x -> x - 2),\n  fun x -> Stdlib.String.toUppercase(x))") ])
+        "Tuple3.mapAllThree(\n  (\"one\", 2, \"pi\"),\n  (fun x -> String.toUppercase(x)),\n  (fun x -> x - 2),\n  fun x -> String.toUppercase(x))") ])
 
 
 test exprsKeywordNames =
