@@ -60,42 +60,56 @@ let duplicateDeclarationNames(
 /// `dark fn` says it (`updateDocsThatChanged`). Per item, because a module is one batch and
 /// `updateDocsThatChanged` reads every doc in the ops it is given: an item's words are compared with
 /// that item's own declaration, never with another's.
-let landDocEdits(branchId: Uuid, ops: List<LanguageTools.ProgramTypes.PackageOp>): Int64 =
-  // The Add for the item a SetName binds: they carry the same placeholder hash before the save.
-  let addFor(h: LanguageTools.ProgramTypes.Hash): Option<LanguageTools.ProgramTypes.PackageOp> =
-    ops
-    |> Stdlib.List.findFirst(fun op ->
-      match op with
-      | AddFn(f) -> f.hash == h
-      | AddType(t) -> t.hash == h
-      | AddValue(v) -> v.hash == h
-      | AddTrait(t) -> t.hash == h
-      | AddTraitImpl(i) -> i.hash == h
-      | _ -> false)
+let landDocEdits(
+  branchId: Uuid,
+  ops: List<LanguageTools.ProgramTypes.PackageOp>,
+  updates: List<Propagate.UpdatedItem>)
+  : Int64 =
+  // each SetName follows its Add; equal items share a hash, so the hash can't pair them
+  let isAddFor(op: LanguageTools.ProgramTypes.PackageOp, h: LanguageTools.ProgramTypes.Hash): Bool =
+    match op with
+    | AddFn(f) -> f.hash == h
+    | AddType(t) -> t.hash == h
+    | AddValue(v) -> v.hash == h
+    | AddTrait(t) -> t.hash == h
+    | AddTraitImpl(i) -> i.hash == h
+    | _ -> false
 
-  ops
-  |> Stdlib.List.filterMap(fun op ->
+  Stdlib.List.zipShortest(ops, Stdlib.List.drop(ops, 1))
+  |> Stdlib.List.filterMap(fun pair ->
+    let (add, op) = pair
     match op with
     | SetName(location, reference, _) ->
-      match addFor(LanguageTools.ProgramTypes.Reference.hash(reference)) with
-      | Some(add) ->
+      if Stdlib.Bool.not(isAddFor(add, LanguageTools.ProgramTypes.Reference.hash(reference))) then
+        None
+      else
         match Rename.referenceAt(branchId, location) with
         | Some(bound) ->
+          let before =
+            updates
+            |> Stdlib.List.findFirst(fun u -> u.location == location)
+            |> Stdlib.Option.map(fun u -> u.previous)
+            |> Stdlib.Option.withDefault([])
+
           let docParts =
             updateDocsThatChanged(
               branchId,
               location,
               LanguageTools.ProgramTypes.Reference.kind(reference),
               LanguageTools.ProgramTypes.Reference.hash(bound),
+              before,
               [ add ])
             |> Stdlib.List.filter(fun part ->
               match part with
               | ParameterName(_) -> false
               | _ -> true)
 
-          if Stdlib.List.isEmpty(docParts) then None else Some(location.name)
+          // a new name's words differing from a shared version's aren't an edit
+          if Stdlib.List.isEmpty(docParts) || Stdlib.List.isEmpty(before) then
+            None
+          else
+            Some(location.name)
         | None -> None
-      | None -> None
     | _ -> None)
   |> Stdlib.List.length
 
@@ -338,7 +352,7 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
               else
                 state
 
-            let docsUpdated = landDocEdits(branchId, ops)
+            let docsUpdated = landDocEdits(branchId, ops, updates)
             let deprecationNotes =
               previouslyDeprecated
               |> Stdlib.List.filterMap(fun((location, kind, hash)) ->

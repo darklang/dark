@@ -22,18 +22,23 @@ module Source =
     if asked then Source.Show else Source.Hide
 
 
+/// <param e>'s version <param hash>, under <param e>'s name and with that name's own doc.
+let renderEntry(branchId: Uuid, e: SCM.PackageOps.BranchDiffEntry, hash: String): String =
+  match LanguageTools.ProgramTypes.ItemLocation.ofNamePath(Stdlib.String.split(e.name, ".")) with
+  | Some(at) -> Conflicts.renderAt(branchId, e.kind, hash, at)
+  | None -> Conflicts.renderItem(branchId, e.kind, hash, e.name)
+
+
 /// <param e>'s source against the parent's, as `show` prints a commit: `+`/`-` lines, two
 /// unchanged lines of context. A name that only follows an edit has the same source.
-let sourceChange(branchId: Uuid, e: SCM.PackageOps.BranchDiffEntry, leaf: String): String =
-  let newText = Conflicts.renderItem(branchId, e.kind, e.hash, leaf)
+let sourceChange(branchId: Uuid, e: SCM.PackageOps.BranchDiffEntry): String =
+  let newText = renderEntry(branchId, e, e.hash)
   if e.change == "new" then
     Stdlib.String.split(newText, "\n")
     |> Stdlib.List.map(fun l -> "+ " + l)
     |> Stdlib.String.join("\n")
   else
-    let diff =
-      Stdlib.Diff.lines(Conflicts.renderItem(branchId, e.kind, e.parentHash, leaf), newText)
-
+    let diff = Stdlib.Diff.lines(renderEntry(branchId, e, e.parentHash), newText)
     if Commits.changedLines(diff) then
       Stdlib.String.join(Commits.hunks(diff), "\n")
     else
@@ -84,7 +89,7 @@ let executeDiff(state: AppState, branchRef: String, source: Source): AppState =
           Stdlib.printLine($"    {mark} {leaf}  [{e.kind}] {short}{was}{Effects.entryNote(e)}")
           if source == Source.Show then
             Stdlib.printLine(
-              Stdlib.Cli.UI.Colors.dimText(Conflicts.indentBlock(sourceChange(branchId, e, leaf))))
+              Stdlib.Cli.UI.Colors.dimText(Conflicts.indentBlock(sourceChange(branchId, e))))
           else
             ()))
 
@@ -176,16 +181,13 @@ let executeDiffCmd(state: AppState, args: List<String>): AppState =
         Output.answer(state, pretty, fun () ->
           SCM.PackageOps.branchDiffEntries(branchId)
           |> Stdlib.List.map(fun e ->
-            let leaf =
-              Stdlib.Option.withDefault(Stdlib.List.last(Stdlib.String.split(e.name, ".")), e.name)
-
             ScmJson.BranchDiffSourceJson
               { name = e.name
                 kind = e.kind
                 change = e.change
                 parentHash = e.parentHash
                 hash = e.hash
-                source = Conflicts.renderItem(branchId, e.kind, e.hash, leaf) }))
+                source = renderEntry(branchId, e, e.hash) }))
       | Hide, _ ->
         Output.answer(state, pretty, fun () -> SCM.PackageOps.branchDiffEntries(branchId))
   | _ ->

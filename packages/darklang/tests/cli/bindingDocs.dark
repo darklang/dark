@@ -1,0 +1,57 @@
+/// CLI tests: equal versions under different names keep each name's own doc.
+module Darklang.Cli.Tests.BindingDocs
+
+let terms(): String =
+  "/// days a bill may stay open\nval graceDays = 30\n\n/// days until payment is due\nval termsDays = 30\n\nval noticeDays = 30"
+
+
+let importTerms(i: Instance.T): Unit =
+  let path = Instance.home(i) + "/terms.dark"
+  let _ = Stdlib.Cli.File.writeAtomic(path, terms()) |> Builtin.unwrap
+  let _ = Instance.ran(i, [ "import", path, "/Me.Terms" ])
+  ()
+
+
+test equalValsKeepTheirOwnDocsInView = Instance.withInstance(fun i ->
+  let _ = importTerms(i)
+  let grace = Instance.said(i, [ "view", "Me.Terms.graceDays" ])
+  let terms = Instance.said(i, [ "view", "Me.Terms.termsDays" ])
+  let notice = Instance.said(i, [ "view", "Me.Terms.noticeDays" ])
+  Stdlib.Test.all(
+    [ Instance.says(grace, "days a bill may stay open", "graceDays has its doc")
+      Instance.says(terms, "days until payment is due", "termsDays has its doc")
+      Instance.doesNotSay(
+        terms,
+        "days a bill may stay open",
+        "termsDays has only its doc")
+
+      Instance.says(notice, "noticeDays", "noticeDays under its name")
+      Instance.doesNotSay(notice, "days a bill", "noticeDays has no doc") ]))
+
+
+test equalValsKeepTheirOwnDocsInDiff = Instance.withInstance(fun i ->
+  let _ = Instance.ran(i, [ "switch", "-c", "terms" ])
+  let _ = importTerms(i)
+  let _ = Instance.ran(i, [ "commit", "terms", "-y" ])
+  let _ = Instance.ran(i, [ "switch", "main" ])
+  let out = Instance.said(i, [ "diff", "terms", "--source", "--plain" ])
+  Stdlib.Test.all(
+    [ Instance.says(
+        out,
+        "+ /// days until payment is due",
+        "termsDays has its doc")
+
+      Instance.says(out, "+ val noticeDays = 30", "noticeDays under its name")
+      Stdlib.Test.expect(
+        Stdlib.List.length(
+          Stdlib.String.split(out, "days a bill may stay open"))
+        == 2,
+        $"only graceDays has its doc: {out}") ]))
+
+
+// Stdlib.Int64.bitWidth, Stdlib.UInt64.bitWidth and Cli.maxKeyRepeat are all `= 64`.
+test equalPackageValsKeepTheirOwnDocs = Instance.withInstance(fun i ->
+  let out = Instance.said(i, [ "view", "Stdlib.UInt64.bitWidth" ])
+  Stdlib.Test.all(
+    [ Instance.says(out, "How many bits a", "UInt64.bitWidth has its doc")
+      Instance.doesNotSay(out, "coalesced burst", "not maxKeyRepeat's doc") ]))

@@ -266,6 +266,76 @@ module Test =
     | _ -> test
 
 
+/// Every part <param op>'s item documents, with its words. Empty for an op that adds nothing.
+let partsOf (op : PT.PackageOp) : List<PT.DocPart * string> =
+  match op with
+  | PT.PackageOp.AddFn fn ->
+    let ps = NEList.toList fn.parameters
+    (PT.WholeItem, fn.description)
+    :: (ps |> List.mapi (fun i p -> PT.Parameter i, p.description))
+    @ (ps |> List.mapi (fun i p -> PT.ParameterName i, p.name))
+  | PT.PackageOp.AddType t ->
+    let inside =
+      match t.declaration.definition with
+      | PT.TypeDeclaration.Record fields ->
+        fields
+        |> NEList.toList
+        |> List.map (fun f -> PT.RecordField f.name, f.description)
+      | PT.TypeDeclaration.Enum cases ->
+        cases
+        |> NEList.toList
+        |> List.map (fun c -> PT.EnumCase c.name, c.description)
+      | _ -> []
+    (PT.WholeItem, t.description) :: inside
+  | PT.PackageOp.AddValue v -> [ PT.WholeItem, v.description ]
+  | PT.PackageOp.AddTrait t ->
+    (PT.WholeItem, t.description)
+    :: (t.methods
+        |> NEList.toList
+        |> List.map (fun m -> PT.RecordField m.name, m.description))
+  | PT.PackageOp.AddTraitImpl i -> [ PT.WholeItem, i.description ]
+  | PT.PackageOp.AddTest test -> [ PT.WholeItem, test.description ]
+  | _ -> []
+
+
+/// An `UpdateDoc` for each name whose words differ from the first declaration of the same version
+/// in <param ops> (each Add followed by its SetName). Docs aren't in the hash, so equal items share
+/// one stored declaration, the first, and every other name has to say its own words.
+let forSharedVersions (ops : List<PT.PackageOp>) : List<PT.PackageOp> =
+  ops
+  |> List.pairwise
+  |> List.choose (fun (add, name) ->
+    match name with
+    | PT.PackageOp.SetName(loc, target, _) when not (List.isEmpty (partsOf add)) ->
+      Some(partsOf add, loc, target)
+    | _ -> None)
+  |> List.fold
+    (fun (first : Map<Hash, List<PT.DocPart * string>>, out) (parts, loc, target) ->
+      match Map.tryFind target.hash first with
+      | None -> (Map.add target.hash parts first, out)
+      | Some declared ->
+        let updates =
+          parts
+          |> List.choose (fun (part, text) ->
+            match List.tryFind (fun (p, _) -> p = part) declared with
+            | Some(_, was) when was <> text ->
+              let previous = if was = "" then None else Some(Hashing.hashText was)
+              Some(
+                PT.PackageOp.UpdateDoc(
+                  PT.PackageLocation.ofItem target.kind loc,
+                  part,
+                  text,
+                  previous,
+                  None
+                )
+              )
+            | _ -> None)
+        (first, List.rev updates @ out))
+    (Map.empty, [])
+  |> snd
+  |> List.rev
+
+
 // ---------------------
 // What a location says of its own
 // ---------------------
