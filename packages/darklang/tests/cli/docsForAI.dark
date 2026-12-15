@@ -28,7 +28,7 @@ test movedSectionsAreOneWordAway =
       ("tests", "test run --force")
       ("permissions", "permissions approve --for Vendor.Package.function")
       ("traces", "dark traces show <fn> --json")
-      ("scm", "dark merge feature -y")
+      ("scm", "commit it, then stop and say the branch")
       ("syntax", "## Name Resolution")
       ("perms", "permissions profile local-dev")
       ("TESTS", "Stdlib.Test.incrementCounter") ]
