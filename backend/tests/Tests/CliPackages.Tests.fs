@@ -714,11 +714,11 @@ let testAddAuthorsATest =
           [ "PASS Tests.AddT.doubles"; "1 passed" ]
           "and it runs"
       do!
-        runsUncached
+        shows
           state
           [ "test"; "run"; "Tests.AddT" ]
-          "1 passed, 0 failed"
-          "assertion formatting is conservatively rerun"
+          "1 passed, 0 failed; 0 ran, 1 cached"
+          "a passing Test.equal is reused"
       do!
         exits
           state
@@ -1153,13 +1153,13 @@ let pureTestsRunInProcess =
               "Tests.Routing.raises" ]
         Expect.equal
           inProcess
-          "2 tests: 2 passed, 0 failed"
+          "2 tests: 2 passed, 0 failed; 2 ran, 0 cached"
           "pure bodies and expected errors need no worker"
         let! withClock =
           summaryOf state [ "test"; "run"; "--force"; "Tests.Routing" ]
         Expect.equal
           withClock
-          "3 tests: 3 passed, 0 failed; 1 isolated"
+          "3 tests: 3 passed, 0 failed; 3 ran, 0 cached; 1 isolated"
           "even the clock sends a test to a worker"
         do! discardAll state
       })
