@@ -399,8 +399,9 @@ let record(state: AppState, branchId: Uuid, branchRef: String): Record =
     entries
     |> Stdlib.List.map(fun e ->
       let leaf = leafOf(e.name)
+      let callees = SCM.Deps.query(SCM.Deps.DepQuery.Of(e.hash))
       let uses =
-        SCM.Deps.query(SCM.Deps.DepQuery.Of(e.hash))
+        callees
         |> Stdlib.List.filterMap(fun d ->
           if d.dependsOnHash == e.hash then
             None
@@ -429,7 +430,19 @@ let record(state: AppState, branchId: Uuid, branchRef: String): Record =
         if e.kind != "fn" then
           []
         else if e.change == "new" then
+          // what it reaches only through the parent's own unchanged code isn't new; Dark's
+          // bundled fns are where effects come from, so they don't count as that code
+          let inherited =
+            callees
+            |> Stdlib.List.filter(fun d ->
+              d.dependsOnHash != e.hash
+              && Stdlib.Bool.not(Stdlib.Dict.containsKey(byHash, d.dependsOnHash))
+              && Stdlib.Bool.not(Permissions.Command.isBundled(d.dependsOnHash)))
+            |> Stdlib.List.map(fun d -> Stdlib.Tuple2.first(Effects.namesOf(d.dependsOnHash)))
+            |> Stdlib.List.flatten
+
           Stdlib.Tuple2.first(Effects.namesOf(e.hash))
+          |> Stdlib.List.filter(fun x -> Stdlib.Bool.not(Stdlib.List.contains(inherited, x)))
         else
           Effects.added(e.parentHash, e.hash)
 

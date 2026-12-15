@@ -193,3 +193,47 @@ test equalValsKeepTheirOwnNames = withBranch(fun i ->
   Stdlib.Test.all(
     [ Instance.says(out, "+ val days = 30", "days under its name")
       Instance.says(out, "+ val graceDays = 30", "graceDays under its name") ]))
+
+
+test aNewFnUsingExistingReachAddsNothing = Instance.withInstance(fun i ->
+  let path = Instance.home(i) + "/io.dark"
+  let _ =
+    Stdlib.Cli.File.writeAtomic(
+      path,
+      "let load(): Int64 = Stdlib.Cli.File.readText(\"/nope-7731\") |> Stdlib.Result.withDefault(\"\") |> Stdlib.String.length")
+    |> Builtin.unwrap
+
+  let _ = Instance.ran(i, [ "import", path, "/Me.Io" ])
+
+  let _ = Instance.ran(i, [ "commit", "io", "-y" ])
+
+  let _ = Instance.ran(i, [ "switch", "-c", "twice" ])
+
+  let _ =
+    Instance.ran(
+      i,
+      [ "fn", "Me.Io.loadTwice", "(): Int64 = Me.Io.load() + Me.Io.load()" ])
+
+  let _ =
+    Instance.ran(
+      i,
+      [ "fn"
+        "Me.Io.loadOwn"
+        "(): Int64 = Stdlib.Cli.File.readText(\"/nope-7732\") |> Stdlib.Result.withDefault(\"\") |> Stdlib.String.length" ])
+
+  let _ = Instance.ran(i, [ "commit", "twice", "-y" ])
+
+  let _ = Instance.ran(i, [ "switch", "main" ])
+  let out = Instance.said(i, [ "review", "twice", "--plain" ])
+  Stdlib.Test.all(
+    [ Instance.says(
+        out,
+        "+\tfn\tMe.Io.loadOwn\t+effect file-read",
+        "reading a file itself is new")
+
+      Instance.says(
+        out,
+        "+\tfn\tMe.Io.loadTwice\n",
+        "load already read the file")
+
+      Instance.says(out, "1 high risk", "only loadOwn") ]))
