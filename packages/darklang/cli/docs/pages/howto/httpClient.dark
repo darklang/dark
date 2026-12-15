@@ -669,8 +669,8 @@ test missingPage =
   |> Stdlib.Test.equal(404)
 ```
 
-The program itself passes
-`Stdlib.HttpClient.client(Stdlib.HttpClient.Middleware.defaults())`.
+The program itself passes @Stdlib.HttpClient.client of
+@Stdlib.HttpClient.Middleware.defaults.
 
 ## Handle errors
 
