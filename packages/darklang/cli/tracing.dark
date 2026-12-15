@@ -436,7 +436,7 @@ let showFromTrace(
     let show(state: AppState, fn: String): AppState =
       showCode(state, fn, Some(arg), iteration, wantsJson, wantsFull)
 
-    let failed =
+    let failedTrace =
       match Tracing.Store.get(id) with
       | Some(trace) ->
         match trace.status with
@@ -444,7 +444,7 @@ let showFromTrace(
         | _ -> None
       | None -> None
 
-    match root, failed with
+    match root, failedTrace with
     // A run that failed below its entry: the path down to where it stopped, then the last two
     // pages of it, the caller and the fn that failed, rather than the entry it went through.
     | Some(fn), Some(trace) when iteration == None && Stdlib.Bool.not(wantsJson) ->
