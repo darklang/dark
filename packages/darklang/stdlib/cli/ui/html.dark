@@ -18,6 +18,10 @@ let className(style: Node.Style): String =
   | Info -> "dark-info"
   | Muted -> "dark-muted"
   | Highlight -> "dark-highlight"
+  | Added -> "dark-added"
+  | Changed -> "dark-changed"
+  | Followed -> "dark-followed"
+  | Removed -> "dark-removed"
 
 
 let severityClass(severity: Node.Severity): String =
@@ -115,5 +119,9 @@ let page(title: String, node: Node.Node<'msg>, toJson: 'msg -> String): String =
     + ".dark-band{padding:.4rem .6rem;margin:.5rem 0;border-radius:3px}"
     + ".dark-band-info{background:#dbeafe}.dark-band-warning{background:#fef3c7}.dark-band-error{background:#fee2e2}"
     + ".dark-rows{margin:0}.dark-list{padding-left:1.2rem}"
+    + ".dark-added{color:#1a7f37}.dark-changed{color:#9a6700}.dark-followed{opacity:.6}.dark-removed{color:#b91c1c}"
+    + "@media print{body{margin:0;font-size:10pt;color:#000}.dark-band{background:none;border:1px solid #000}"
+    + ".dark-highlight{background:none;font-weight:bold}.dark-table tr,.dark-vstack-item,.dark-row-text{break-inside:avoid}"
+    + ".dark-link{color:#000;text-decoration:none}}"
 
   $"<!doctype html><html><head><meta charset=\"utf-8\"><title>{escape(title)}</title><style>{css}</style></head><body>{render(node, toJson)}</body></html>"

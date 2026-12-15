@@ -1,0 +1,36 @@
+// What a change did, drawn the same way in the terminal, on a page and on paper.
+module Darklang.Stdlib.Cli.UI.Node.Tests
+
+test changeStylesInTheTerminal =
+  Stdlib.Test.all(
+    [ Stdlib.Cli.UI.Node.styleCode(Stdlib.Cli.UI.Node.Style.Added)
+      |> Stdlib.Test.equal(Stdlib.Cli.UI.Colors.green)
+
+      Stdlib.Cli.UI.Node.styleCode(Stdlib.Cli.UI.Node.Style.Removed)
+      |> Stdlib.Test.equal(Stdlib.Cli.UI.Colors.red) ])
+
+
+test changeStylesOnAPage =
+  Stdlib.Cli.UI.Html.renderStatic<Unit>(
+    Stdlib.Cli.UI.Node.Node.Styled(
+      Stdlib.Cli.UI.Node.Style.Changed,
+      Stdlib.Cli.UI.Node.Node.Text("~")))
+  |> Stdlib.Test.equal(
+    "<span class=\"dark-changed\"><span class=\"dark-text\">~</span></span>")
+
+
+test aPagePrints =
+  let page =
+    Stdlib.Cli.UI.Html.page<Unit>(
+      "t",
+      Stdlib.Cli.UI.Node.Node.Text("x"),
+      fun _ -> "")
+
+  Stdlib.Test.all(
+    [ Stdlib.Test.expect(
+        Stdlib.String.contains(page, "@media print"),
+        "a print stylesheet")
+
+      Stdlib.Test.expect(
+        Stdlib.String.contains(page, ".dark-removed{"),
+        "the change classes") ])
