@@ -177,3 +177,19 @@ test reviewShowsARenameAsOneLine = withBranch(fun i ->
         out,
         "tidy vs main: 1 renamed;",
         "the verdict counts it") ]))
+
+
+test equalValsKeepTheirOwnNames = withBranch(fun i ->
+  let path = Instance.home(i) + "/terms.dark"
+  let _ =
+    Stdlib.Cli.File.writeAtomic(path, "val days = 30\n\nval graceDays = 30")
+    |> Builtin.unwrap
+
+  let _ = Instance.ran(i, [ "switch", "-c", "terms" ])
+  let _ = Instance.ran(i, [ "import", path, "/Me.Terms" ])
+  let _ = Instance.ran(i, [ "commit", "terms", "-y" ])
+  let _ = Instance.ran(i, [ "switch", "main" ])
+  let out = Instance.said(i, [ "review", "terms", "--plain" ])
+  Stdlib.Test.all(
+    [ Instance.says(out, "+ val days = 30", "days under its name")
+      Instance.says(out, "+ val graceDays = 30", "graceDays under its name") ]))
