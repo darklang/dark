@@ -1903,17 +1903,17 @@ let private invokeBuiltinAuthorized
     // A package test inside the runner's process computes and nothing else, like a spread child:
     // an `Impure` call could read or change the runner's own state. It stops here, before the
     // call, and the runner runs the test again in a worker (`PackageTests.executeInProcessTest`).
-    if
-      exeState.test.inRunner
-      && fn.previewable = Impure
-      && not (Set.contains fn.name.name sameInRunner)
-    then
-      exeState.test.stoppedAtImpure <- true
-      RTE.UncaughtException(
-        $"`{fn.name.name}` is Impure, so this test runs again in a worker",
-        []
-      )
-      |> raiseRTE
+    if exeState.test.inRunner && fn.previewable = Impure then
+      if Set.contains fn.name.name sameInRunner then
+        if exeState.test.impureInRunner = NoImpure then
+          exeState.test.impureInRunner <- SameInRunner
+      else
+        exeState.test.impureInRunner <- StoppedAtImpure
+        RTE.UncaughtException(
+          $"`{fn.name.name}` is Impure, so this test runs again in a worker",
+          []
+        )
+        |> raiseRTE
     if Effects.performsAny fn.callEffects then
       PermissionCheck.requireBuiltinEffects exeState vm fn.callEffects fn.name.name
 

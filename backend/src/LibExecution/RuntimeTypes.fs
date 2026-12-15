@@ -6556,6 +6556,15 @@ and Builtins =
 
 
 
+/// What `Impure` builtins did in a package test running inside the runner's process.
+and ImpureInRunner =
+  | NoImpure
+  /// Only ones that answer the same in the runner as in a worker ran
+  /// (`Interpreter.sameInRunner`). The test finishes here, but its pass is not reused.
+  | SameInRunner
+  /// Any other stopped the test before the call.
+  | StoppedAtImpure
+
 // Used for testing
 and TestContext =
   {
@@ -6567,8 +6576,8 @@ and TestContext =
     /// Set for a package test running inside the runner's own process. An `Impure` builtin
     /// call stops it before the call is made, and the test runs again in a worker.
     inRunner : bool
-    /// Set when an `Impure` call stopped such a test.
-    mutable stoppedAtImpure : bool
+    /// How far `Impure` calls got in such a test.
+    mutable impureInRunner : ImpureInRunner
 
     mutable exceptionReports : List<string * string * Metadata>
     postTestExecutionHook : TestContext -> unit
