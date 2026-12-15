@@ -90,17 +90,21 @@ let getDependentHashesByTargets (targets : List<LocationTarget>) : List<string> 
         t.hashes |> List.map (fun (Hash h) -> [ t.itemKind.toString (); h ]))
       |> List.distinct
     // Hashes only, by design: a branch's dependents are resolved to names in the caller's view.
+    // Only callers some name still binds: every superseded revision of a caller keeps its
+    // dependency rows, and no view can bind one that no live row holds.
     Sql.query
-      "SELECT pd.item_hash FROM json_each(@locations) j CROSS JOIN package_dependencies pd
-         ON pd.depends_on_item_type = json_extract(j.value, '$[0]')
-        AND pd.depends_on_owner = json_extract(j.value, '$[1]')
-        AND pd.depends_on_modules = json_extract(j.value, '$[2]')
-        AND pd.depends_on_name = json_extract(j.value, '$[3]')
-       UNION
-       SELECT pd.item_hash FROM json_each(@hashes) j CROSS JOIN package_dependencies pd
-         ON pd.depends_on_hash = json_extract(j.value, '$[1]')
-        AND pd.depends_on_item_type = json_extract(j.value, '$[0]')
-       WHERE pd.depends_on_owner = ''
+      "SELECT item_hash FROM (
+         SELECT pd.item_hash FROM json_each(@locations) j CROSS JOIN package_dependencies pd
+           ON pd.depends_on_item_type = json_extract(j.value, '$[0]')
+          AND pd.depends_on_owner = json_extract(j.value, '$[1]')
+          AND pd.depends_on_modules = json_extract(j.value, '$[2]')
+          AND pd.depends_on_name = json_extract(j.value, '$[3]')
+         UNION
+         SELECT pd.item_hash FROM json_each(@hashes) j CROSS JOIN package_dependencies pd
+           ON pd.depends_on_hash = json_extract(j.value, '$[1]')
+          AND pd.depends_on_item_type = json_extract(j.value, '$[0]')
+         WHERE pd.depends_on_owner = '') d
+       WHERE EXISTS (SELECT 1 FROM locations l WHERE l.item_hash = d.item_hash AND l.live = 1)
        ORDER BY 1"
     |> Sql.parameters
       [ "locations", Sql.string (jsonRows locations)
