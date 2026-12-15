@@ -73,6 +73,8 @@ type Binding =
     originTs : string
     /// The hash this binding replaced, when the op said.
     previous : Option<string>
+    /// Propagation wrote it: it followed a change to something it uses, nobody edited it.
+    followed : bool
   }
 
 let private empty : Binding =
@@ -82,7 +84,8 @@ let private empty : Binding =
     itemType = ""
     hash = ""
     originTs = ""
-    previous = None }
+    previous = None
+    followed = false }
 
 
 let private run
@@ -123,7 +126,8 @@ let private fullBinding (read : RowReader) : Option<Binding> =
         itemType = orEmpty read "item_type"
         hash = h
         originTs = orEmpty read "ts"
-        previous = read.stringOrNone "previous" }
+        previous = read.stringOrNone "previous"
+        followed = read.int64OrNone "followed" = Some 1L }
   | _ -> None
 
 /// Owner, modules and name, all required.
@@ -139,7 +143,9 @@ let private visibleSql (select : string) : string =
   Layers.view "@" Layers.locations + " " + select
 
 let private fullCols =
-  "owner, modules, name, item_type, item_hash, COALESCE(origin_ts,'') AS ts, previous"
+  "owner, modules, name, item_type, item_hash, COALESCE(origin_ts,'') AS ts, previous,
+   (source = 'propagation' OR EXISTS (SELECT 1 FROM package_ops fp
+                                      WHERE fp.id = op_id AND fp.source = 'propagation')) AS followed"
 
 let private view (b : PT.BranchId) = Layers.sqlParams b true
 
@@ -291,7 +297,8 @@ let query (q : Query) : List<Binding> =
                 itemType = orEmpty read "item_type"
                 hash = orEmpty read "item_hash"
                 originTs = orEmpty read "ts"
-                previous = read.stringOrNone "previous" }
+                previous = read.stringOrNone "previous"
+                followed = read.int64OrNone "followed" = Some 1L }
         | None -> None)
 
   | BranchHistory b ->
