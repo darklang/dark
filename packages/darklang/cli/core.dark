@@ -411,6 +411,13 @@ module ExecutionError =
     | _ -> ""
 
 
+  /// False when <param err> stopped the run before it started: a trace would show nothing.
+  let ran(err: ExecutionError): Bool =
+    match err with
+    | Parse(_) | TypeCheck(_, _) | Denied(_) | Cancelled -> false
+    | Runtime(_, _, _) | Unhandled(_) -> true
+
+
   /// `. Did you mean `X`?` for a name that did not resolve, when the standard library has it
   /// somewhere else or a name near it exists; the same hint `dark fn` gives
   /// (<fn Packages.Errors.didYouMean>).
