@@ -1418,6 +1418,11 @@ let readsStoreOnly (fn : BuiltInFn) : bool =
 let private fixedForProcess : Set<string> =
   set [ "getBuiltinFn"; "getAllBuiltinFns"; "getAllBuiltinValues"; "listSort" ]
 
+/// `Impure` only because a rename changes their answer: they read names and change nothing, so a
+/// test in the runner's process may call them and gets what a worker would.
+let private readsNamesOnly : Set<string> =
+  set [ "toRepr"; "inspectImpl"; "pmLocations" ]
+
 /// What a spread chunk may not call (`ExecutionState.computeOnly`), and so what makes a callable
 /// impure for a list op deciding whether to spread it: anything that takes an effect ordinal but a
 /// store read, and the three awaits. Those are not logged but are order-sensitive all the same:
@@ -1898,7 +1903,11 @@ let private invokeBuiltinAuthorized
     // A package test inside the runner's process computes and nothing else, like a spread child:
     // an `Impure` call could read or change the runner's own state. It stops here, before the
     // call, and the runner runs the test again in a worker (`PackageTests.executeInProcessTest`).
-    if exeState.test.inRunner && fn.previewable = Impure then
+    if
+      exeState.test.inRunner
+      && fn.previewable = Impure
+      && not (Set.contains fn.name.name readsNamesOnly)
+    then
       exeState.test.stoppedAtImpure <- true
       RTE.UncaughtException(
         $"`{fn.name.name}` is Impure, so this test runs again in a worker",
