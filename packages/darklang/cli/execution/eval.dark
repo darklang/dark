@@ -118,6 +118,7 @@ let evaluateUnder(
         state.currentBranchId,
         state.commandLine,
         err)
+      + ExecutionError.variableSuggestion(expr, err)
 
     let lines = ExecutionError.whereLines(state.currentBranchId, err, ExecutionError.Entry.Call)
     Error(Stdlib.String.join(Stdlib.List.prepend(lines, message), "\n"))
