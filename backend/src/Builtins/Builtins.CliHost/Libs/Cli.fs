@@ -46,26 +46,6 @@ module PolicyDT = LibExecution.PermissionsToDarkTypes
 module ScriptOrEvalInput = LibDB.Traces.ScriptOrEvalInput
 
 
-module ParseError =
-  type ParseError = Message of string
-
-  let fqTypeName () =
-    FQTypeName.fqPackage (
-      PackageRefs.Type.LanguageTools.Parser.CliScript.parseError ()
-    )
-
-  let toDT (err : ParseError) : Dval =
-    let typeName = fqTypeName ()
-    let (caseName, fields) =
-      match err with
-      | Message msg -> "Message", [ DString msg ]
-    DEnum(typeName, typeName, [], caseName, fields)
-
-  let fromDT (d : Dval) : ParseError =
-    match d with
-    | DEnum(_, _, _, "Message", [ DString msg ]) -> Message msg
-    | _ -> Exception.raiseInternal "Invalid ParseError Dval" [ "dval", d ]
-
 /// Lower a script's source items to a PTCliScriptModule. CLI execution identifies
 /// the script by owner/scriptName; nested `module` blocks only affect the package
 /// module path used when lowering declarations. `WTSourceFile.items` provides the
@@ -612,7 +592,7 @@ module ExecutionError =
     }
 
   type ExecutionError =
-    | Parse of ParseError.ParseError
+    | Parse of source : string * diagnostics : List<P.Diagnostic>
     /// The error, its call stack, and the 1-based line each lambda in the stack starts on,
     /// by the lambda's node id, when the script's source has it.
     | Runtime of RT.RuntimeError.Error * RT.CallStack * List<id * int>
@@ -717,7 +697,11 @@ module ExecutionError =
     let typeName = fqTypeName ()
     let (caseName, fields) =
       match err with
-      | Parse pe -> "Parse", [ ParseError.toDT pe ]
+      | Parse(source, diagnostics) ->
+        let errors =
+          Builtins.Language.Libs.Parser.WrittenTypesToDarkTypes.diagnosticsToDT
+            diagnostics
+        "Parse", [ DString source; errors ]
       | Runtime(rte, stack, lines) ->
         let lineKT = KTTuple(VT.uint64, VT.int64, [])
         let lines =
@@ -1148,12 +1132,7 @@ let private prepareGuest
         | _ -> return Ok(withLiteralTypes literals script)
       else
         return Ok script
-    | Error diagnostics ->
-      let message =
-        match diagnostics with
-        | [] -> "Parse error"
-        | _ -> P.renderDiagnostics source diagnostics
-      return Error(ExecutionError.Parse(ParseError.Message message))
+    | Error diagnostics -> return Error(ExecutionError.Parse(source, diagnostics))
   }
 
 /// Run a guest entry point (`run`/`eval`), turning an escaping exception into

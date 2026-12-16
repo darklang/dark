@@ -551,13 +551,14 @@ let authorInline(
     printError($"Invalid location: {msg}")
     failed(state)
   | Ok(location) ->
+    let source = toSource(location)
     let (tree, diagnostics) =
-      LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.Package, toSource(location))
+      LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.Package, source)
 
     let saved =
       match tree with
       | Some(SourceFile(sourceFile)) ->
-        if Errors.reportParseErrors(diagnostics) || Errors.reportTrailing(sourceFile) then
+        if Errors.reportParseErrors(source, diagnostics) || Errors.reportTrailing(sourceFile) then
           Some(failed(state))
         else
           match sourceFile.declarations with

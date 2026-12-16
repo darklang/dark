@@ -1086,14 +1086,224 @@ let private lexicalFailureTests =
             P.parse (String.replicate 5 "$\"{" + "1" + String.replicate 5 "}\"")
           Expect.isEmpty ok.diagnostics "5 levels parse cleanly") ]
 
-/// What a diagnostic carries besides its message: code, severity, related spans,
-/// hint, and the human rendering. The messages themselves are pinned in the package
-/// tests.
+/// Each example from another language should get one error and a suggested fix.
+/// Similar-looking Dark code should still parse.
+let private foreignHabitTests =
+  let one (source : string) (column : int) (message : string) (hint : string) =
+    testCase source (fun _ ->
+      match (P.parse source).diagnostics with
+      | [ d ] ->
+        Expect.equal d.message message "message"
+        Expect.equal d.range.start.column column "column"
+        Expect.stringContains (Option.defaultValue "" d.hint) hint "hint"
+      | other -> failtest $"expected one diagnostic, got {other}")
+  let clean (source : string) =
+    testCase $"still Dark: {source}" (fun _ ->
+      Expect.equal (P.parse source).diagnostics [] "no diagnostics")
+  testList
+    "habits from other languages"
+    [ one
+        "return 5"
+        0
+        "Dark has no `return`: a function's value is its last expression"
+        "remove `return`"
+      one
+        "for x in [1, 2] do x"
+        0
+        "Dark has no `for` loop"
+        "use `List.map` to transform each item, or `List.iter`"
+      one
+        "let while(x: Int64): Int64 = x + 1\nwhile 41"
+        0
+        "arguments go in parentheses, separated by commas"
+        "write `while(41)`"
+      one
+        "while x y"
+        0
+        "arguments go in parentheses, separated by commas"
+        "write `while(x, y)`"
+      one
+        "while 41\ndo(1)"
+        0
+        "arguments go in parentheses, separated by commas"
+        "write `while(41)`"
+      one
+        "while 41 + do(1)"
+        0
+        "arguments go in parentheses, separated by commas"
+        "write `while(41)`"
+      one
+        "while f(do(1))"
+        0
+        "arguments go in parentheses, separated by commas"
+        "write `while("
+      one
+        "let for(x: Int64): Int64 = x + 1\nfor 41"
+        0
+        "arguments go in parentheses, separated by commas"
+        "write `for(41)`"
+      one
+        "let return(x: Int64): Int64 = x + 1\nreturn 41"
+        0
+        "arguments go in parentheses, separated by commas"
+        "write `return(41)`"
+      one
+        "let not = fun x -> x\nnot true"
+        0
+        "arguments go in parentheses, separated by commas"
+        "write `not(true)`"
+      one
+        "let for(x: Int64): Int64 = x + 1\nlet y = for 1 in y"
+        8
+        "arguments go in parentheses, separated by commas"
+        "write `for(1)`"
+      one "while (true) do 1" 0 "Dark has no `while` loop" "use a recursive function"
+      one
+        "while (x < 3) do x"
+        0
+        "Dark has no `while` loop"
+        "use a recursive function"
+      one "while true do 1" 0 "Dark has no `while` loop" "use a recursive function"
+      one
+        "while x < 5 do x"
+        0
+        "Dark has no `while` loop"
+        "`Stdlib.List.fold` to accumulate a result over a range"
+      one "true and false" 5 "use `&&` for logical `and`" "`a && b`"
+      one "true or false" 5 "use `||` for logical `or`" "`a || b`"
+      one "not true" 0 "use `!` to negate a boolean" "`!true`"
+      one
+        "let x = 5\nx = 6"
+        2
+        "Dark has no assignment: values never change"
+        "`let x = …`"
+      one
+        "let x = 1\nx += 1"
+        2
+        "Dark values never change, so there's no `+=`"
+        "`let x = x + …`"
+      one
+        "Stdlib.List.map([1], x => x + 1)"
+        23
+        "use `->` for lambdas and match cases"
+        "fun x ->"
+      one
+        "Stdlib.List.map([1], fun(x) => x)"
+        28
+        "use `->` for lambdas and match cases"
+        "fun x ->"
+      one "1 <> 2" 2 "use `!=` to check whether two values differ" "`a != b`"
+      one
+        "let xs = [1]\nxs[0]"
+        2
+        "use `List.getAt` to access a list item by index"
+        "List.getAt(xs, i)"
+      one
+        "match 1 { 1 -> \"a\" }"
+        8
+        "use `with` to introduce match cases"
+        "| pattern -> value"
+      one
+        "let f x = x + 1\nf(1)"
+        6
+        "a function's parameters go in parentheses, with their types"
+        "`let f(x: T): T = …`"
+      one
+        "let f x y = x + y"
+        6
+        "a function's parameters go in parentheses, with their types"
+        "`let f(x: T, y: T): T = …`"
+      one "[1, 2]]" 6 "unexpected `]`. There's no matching `[`" "remove `]`"
+      one "1)" 1 "unexpected `)`. There's no matching `(`" "remove `)`"
+      one "1}" 1 "unexpected `}`. There's no matching `{`" "remove `}`"
+      one
+        "'hello'"
+        0
+        "single quotes hold one character; a String goes in double quotes: \"hello\""
+        ""
+      one
+        "String.length('hello')"
+        14
+        "single quotes hold one character; a String goes in double quotes: \"hello\""
+        ""
+      one
+        "let s = 'hello'\ns"
+        8
+        "single quotes hold one character; a String goes in double quotes: \"hello\""
+        ""
+      one
+        "'ab\"c'"
+        0
+        "single quotes hold one character; a String goes in double quotes: \"ab\\\"c\""
+        ""
+      clean "impl Show for Point =\n  let show(p: Point): String = \"p\""
+      clean "test t = 8 => raises \"boom\""
+      clean "test t = List.map([0], fun x -> 1 / x) => raises \"Cannot divide by 0\""
+      clean "let return(x: Int64): Int64 = x\nreturn(42)"
+      clean "let for = fun x -> x\nfor(42)"
+      clean "let while = fun x -> x\nwhile(42)"
+      clean "let while(x: Int64): Int64 = x + 1\nwhile(41)"
+      clean "let while(x: Int64): Int64 = x + 1\nwhile (41)"
+      clean "let not = fun x -> !x\nnot (true)"
+      clean "val x = 1\nx = 1"
+      clean "match [ Person { name = \"Al\" } ] with\n| _ -> 1"
+      clean "match Person {\n  name = \"Al\"\n} with\n| _ -> 1"
+      clean "match { p with\n  name = \"Al\"\n} with\n| _ -> 1"
+      clean "match x with\n| Some(fn) when fn(x) -> 1\n| _ -> 0"
+      clean "match x with\n| fn when check(fn) -> 1\n| _ -> 0"
+      one
+        "match x {\n  1 -> 2\n}"
+        8
+        "use `with` to introduce match cases"
+        "| pattern -> value"
+      one
+        "match x with\n| a => a"
+        4
+        "use `->` for lambdas and match cases"
+        "| pattern -> value"
+      testCase "a specific hint keeps independent errors on the same line" (fun _ ->
+        let errors src =
+          (P.parse src).diagnostics
+          |> List.map (fun d -> d.range.start.column, d.code)
+        let foreign = P.DiagnosticCode.foreign
+        let expected = P.DiagnosticCode.expected
+        Expect.equal
+          (errors "return 5 + (1 + )")
+          [ 0, foreign; 16, expected ]
+          "missing operand after return"
+        Expect.equal
+          (errors "f(1 2, x => x + 1, 2 3)")
+          [ 4, expected; 9, foreign; 21, expected ]
+          "missing commas on both sides of a lambda"
+        Expect.equal
+          (errors "return f(1 2)")
+          [ 0, foreign; 11, expected ]
+          "missing comma inside the returned expression"
+        Expect.equal
+          (errors "while f(1 2) do g(3 4)")
+          [ 0, foreign; 10, expected; 20, expected ]
+          "missing commas in the loop condition and body"
+        Expect.equal
+          (errors "f(a[0], b[1])")
+          [ 3, foreign; 9, foreign ]
+          "each index gets its own hint"
+        Expect.equal
+          (errors "[3; 4")
+          [ 0, P.DiagnosticCode.unclosed; 2, expected ]
+          "a missing bracket and a misplaced semicolon")
+      clean "Point {\n  x = 1\n  y = 2 }"
+      clean "let fn = 1\nfn + 1"
+      clean "[[1], [2]] != [] && 2 >= 1"
+      clean "'a'"
+      clean "let f(x: Int64): Int64 = x + 1\nf(1)" ]
+
+/// Check diagnostic codes, severity, related spans, hints and rendered output.
+/// The package tests also check the exact messages.
 let private goldenDiagnosticsTests =
   testList
     "diagnostic-details"
     [ testCase "diagnostics carry stable codes, related spans, and hints" (fun _ ->
-        match (P.parse "(1 + 2").diagnostics with
+        match (P.parse "(1 + 2]").diagnostics with
         | [ d ] ->
           Expect.equal d.code P.DiagnosticCode.unclosed "code"
           Expect.equal d.severity P.DiagError "severity"
@@ -1129,8 +1339,31 @@ let private goldenDiagnosticsTests =
           Expect.equal d.range.start.column 8 "points at the ';'"
           Expect.equal d.hint (Some "put the next statement on a new line") "hint"
         | other -> failtest $"expected one diagnostic, got {other}")
+      testCase
+        "`fn x -> …` is one mistake: the lambda parses, nothing follows"
+        (fun _ ->
+          match (P.parse "List.map([], fn x -> x + 1)").diagnostics with
+          | [ d ] ->
+            Expect.equal d.code P.DiagnosticCode.unexpected "code"
+            Expect.equal d.message "a lambda starts with `fun`, not `fn`" "message"
+            Expect.equal d.range.start.column 13 "points at `fn`"
+          | other -> failtest $"expected one diagnostic, got {other}")
+      testCase "`fn` is still a name where no `->` follows" (fun _ ->
+        Expect.equal (P.parse "let fn = 1\nfn + 1").diagnostics [] "no diagnostics")
+      testCase "every mistake on a line stands, so one run shows them all" (fun _ ->
+        let columns (src : string) =
+          (P.parse src).diagnostics |> List.map (fun d -> d.range.start.column)
+        Expect.equal (columns "f(1 2, [3; 4)") [ 4; 9; 12 ] "fixable ones all stand"
+        Expect.equal
+          (columns "f(1 +, 2 3)")
+          [ 5; 9 ]
+          "a hole, then a mistake of its own"
+        Expect.equal
+          (columns "f(1 2) + g(3 +)")
+          [ 4; 14 ]
+          "a hole after a missing comma")
       testCase "renderDiagnostic: caret snippet + related + hint" (fun _ ->
-        let src = "let x = (1 +"
+        let src = "let x = (1 + 2]"
         match
           (P.parse src).diagnostics
           |> List.filter (fun d -> d.code = P.DiagnosticCode.unclosed)
@@ -1138,14 +1371,43 @@ let private goldenDiagnosticsTests =
         | [ d ] ->
           let rendered = P.renderDiagnostic src d
           let expected =
-            "error[PARSE-UNCLOSED] at 1:13: expected ')' to close the '(' at line 1:9, found end of file\n"
-            + "  1 | let x = (1 +\n"
-            + "    |             ^\n"
+            "error at 1:15: expected ')' to close the '(' at line 1:9, found ']'\n"
+            + "  1 | let x = (1 + 2]\n"
+            + "    |               ^\n"
             + "  note: the '(' opened here (1:9)\n"
-            + "  1 | let x = (1 +\n"
+            + "  1 | let x = (1 + 2]\n"
             + "    |         ^\n"
             + "  hint: add ')' where the '(' from line 1 should end"
           Expect.equal rendered expected "full rendering"
+        | other -> failtest $"expected one diagnostic, got {other}")
+      testCase "a bracket never closed is marked where it opens" (fun _ ->
+        let src = "let x = (1\n"
+        match (P.parse src).diagnostics with
+        | [ d ] ->
+          Expect.equal
+            (P.renderDiagnostic src d)
+            ("error at 1:9: this '(' is never closed\n"
+             + "  1 | let x = (1\n"
+             + "    |         ^\n"
+             + "  hint: add ')' where it should end")
+            "the opener, and nothing at the end of the file"
+        | other -> failtest $"expected one diagnostic, got {other}")
+      testCase "an open bracket and a missing operand are independent" (fun _ ->
+        for prefix in [ ""; "let x = " ] do
+          let errors = (P.parse (prefix + "(1 +")).diagnostics
+          Expect.equal
+            (errors |> List.map (fun d -> d.code, d.range.start.column))
+            [ P.DiagnosticCode.unclosed, prefix.Length
+              P.DiagnosticCode.expected, prefix.Length + 4 ]
+            "mark the opener and the missing right operand")
+      testCase "a bad escape is marked where it is written" (fun _ ->
+        match (P.parse "\"abc\\q\"").diagnostics with
+        | [ d ] ->
+          Expect.equal d.message "`\\q` is not an escape" "message"
+          Expect.equal
+            (d.range.start.column, d.range.end_.column)
+            (4, 6)
+            "the `\\q`"
         | other -> failtest $"expected one diagnostic, got {other}")
       testCase
         "renderDiagnostics: every mistake in source order, each repeat listed once"
@@ -1153,11 +1415,11 @@ let private goldenDiagnosticsTests =
           let src = "let a = 1L\nlet b = [1; 2]\nlet c = 2L\nc"
           let rendered = P.renderDiagnostics src (P.parse src).diagnostics
           let expected =
-            "error[LEX] at 1:9: invalid number literal: 1L; an Int64 is written `1`\n"
+            "error at 1:9: invalid number literal: 1L; an Int64 is written `1`\n"
             + "  1 | let a = 1L\n"
             + "    |         ^^\n"
             + "  the same at 3:9\n"
-            + "error[PARSE-EXPECTED] at 2:11: expected ',' between list items, found ';'\n"
+            + "error at 2:11: expected ',' between list items, found ';'\n"
             + "  2 | let b = [1; 2]\n"
             + "    |           ^\n"
             + "  hint: Dark separates list items with commas: `[a, b]`"
@@ -1953,6 +2215,7 @@ let tests =
       recoveryTests
       lexicalFailureTests
       goldenDiagnosticsTests
+      foreignHabitTests
       fuzzTests
       rangeInvariantTests
       primTypeDriftTests

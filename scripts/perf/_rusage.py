@@ -21,9 +21,9 @@ import tempfile
 
 
 def failed_run(output):
-    """Whether `dark run` printed a script error: `error:` (or a parse `error[CODE]`) opening a
-    line, or `Script error:` from a binary older than that."""
-    return "Script error:" in output or re.search(r"(?m)^(\x1b\[[0-9;]*m)*error[:\[]", output) is not None
+    """Recognize plain and styled diagnostics, including older releases' error codes."""
+    plain = re.sub(r"\x1b\[[0-9;:]*m", "", output)
+    return "Script error:" in plain or re.search(r"(?m)^ ?error(?::|\[| +at )", plain) is not None
 
 
 def run(argv, env=None, cwd=None):

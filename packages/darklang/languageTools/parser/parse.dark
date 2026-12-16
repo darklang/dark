@@ -47,9 +47,9 @@ module ParseError =
     | NotOneExpression(count) -> $"Expected exactly one expression, but found {display(count)}"
 
 
-/// Diagnostics as `dark eval` shows them:
+/// Diagnostics from `dark eval`, `dark run` and `dark compile --run`.
 ///
-///   error[LEX] at 1:5: '++' is not Dark; join Strings with `+`
+///   error at 1:5: '++' is not Dark; join Strings with `+`
 ///     1 | "a" ++ "b"
 ///       |     ^^
 module Diagnostic =
@@ -58,57 +58,87 @@ module Diagnostic =
     $"{display(range.start.row + 1)}:{display(range.start.column + 1)}"
 
 
-  /// The source line <param range> starts on, with carets under what it covers.
-  let snippet(lines: List<String>, range: Range): List<String> =
+  type Style =
+    | Plain
+    | Styled
+
+
+  /// The parser counts UTF-16 units. Dark slices strings by whole graphemes.
+  let sourceSpan(line: String, range: Range): (String * String * String) =
+    let start = max(0, range.start.column)
+    let end_ =
+      if range.start.row == range.end_.row then
+        max(start + 1, range.end_.column)
+      else
+        start + 1
+
+    let (before, width) =
+      if String.length(line) == Bytes.length(Utf8.encode(line)) then
+        (start, end_ - start)
+      else
+        let (_, before, width) =
+          String.toList(line)
+          |> List.fold((0, 0, 0), fun(acc, c) ->
+            let (column, before, width) = acc
+            let next =
+              String.toCodepoints(String.fromChar(c))
+              |> List.fold(column, fun(n, cp) -> n + (if cp > 65535 then 2 else 1))
+
+            if next <= start then
+              (next, before + 1, width)
+            else if column < end_ then
+              (next, before, width + 1)
+            else
+              (next, before, width))
+
+        (before, width)
+
+    let rest = String.dropFirst(line, before)
+    (String.first(line, before), String.first(rest, width), String.dropFirst(rest, width))
+
+
+  /// Mark the source directly when styles survive, or line up carets by terminal cell.
+  let snippet(style: Style, lines: List<String>, range: Range): List<String> =
     match List.getAt(lines, range.start.row) with
     | None -> []
-    | Some(line) ->
-      let line = String.stripSuffix(line, "\r") |> Option.withDefault(line)
+    | Some(raw) ->
+      let line = String.stripSuffix(raw, "\r") |> Option.withDefault(raw)
       let lineNo = display(range.start.row + 1)
-      let length = String.length(line)
-      let caret =
-        if range.start.column < 0 then
-          0
-        else if range.start.column > length then
-          length
-        else
-          range.start.column
-
-      let width =
-        if range.start.row == range.end_.row then
-          let rest = if length - caret < 1 then 1 else length - caret
-          let covered = range.end_.column - range.start.column
-          let shown = if covered < rest then covered else rest
-          if shown < 1 then 1 else shown
-        else
-          1
-
-      [ $"  {lineNo} | {line}"
-        "  "
-        + String.padEnd("", ' ', String.length(lineNo))
-        + " | "
-        + String.padEnd("", ' ', caret)
-        + String.padEnd("", '^', width) ]
+      let gutter = $"  {lineNo} | "
+      let (before, marked, after) = sourceSpan(line, range)
+      match style with
+      | Styled ->
+        let highlight = Cli.UI.Colors.errorMark(if marked == "" then " " else marked)
+        [ gutter + before + highlight + after ]
+      | Plain ->
+        let indent = String.padEnd("", ' ', String.displayWidth(before))
+        let carets = String.padEnd("", '^', max(1, String.displayWidth(marked)))
+        [ gutter + line
+          "  " + String.padEnd("", ' ', String.length(lineNo)) + " | " + indent + carets ]
 
 
-  /// <param diagnostic> with its code, position, the source under it, what it points at, and
-  /// its hint.
-  let render(source: String, diagnostic: Diagnostic): String =
-    let lines = String.split(source, "\n")
+  let render(style: Style, lines: List<String>, diagnostic: Diagnostic): String =
+    let at = $" at {position(diagnostic.range)}:"
+    let headline =
+      match style with
+      | Plain -> "error" + at
+      | Styled -> "\n" + Cli.UI.Colors.errorBadge(" error ") + Cli.UI.Colors.dimText(at)
+
     let related =
       diagnostic.related
       |> List.map(fun((range, note)) ->
-        List.concat([ $"  note: {note} ({position(range)})" ], snippet(lines, range)))
+        List.concat([ $"  note: {note} ({position(range)})" ], snippet(style, lines, range)))
       |> List.flatten
 
     let hint =
-      match diagnostic.hint with
-      | Some(hint) -> [ Message.hintMarker + hint ]
-      | None -> []
+      match diagnostic.hint, style with
+      | Some(text), Styled -> [ Message.hint(text) ]
+      | Some(text), Plain -> [ Message.hintMarker + text ]
+      | None, _ -> []
 
     List.flatten(
-      [ [ $"error[{diagnostic.code}] at {position(diagnostic.range)}: {diagnostic.message}" ]
-        snippet(lines, diagnostic.range)
+      [ [ headline + " " + diagnostic.message ]
+        snippet(style, lines, diagnostic.range)
         related
         hint ])
     |> String.join("\n")
@@ -116,10 +146,10 @@ module Diagnostic =
 
   /// One mistake made in several places (`1L` and `2L`): the first in full, then where the
   /// others are.
-  let renderGroup(source: String, group: List<Diagnostic>): String =
+  let renderGroup(style: Style, lines: List<String>, group: List<Diagnostic>): String =
     match group with
     | [] -> ""
-    | [first] -> render(source, first)
+    | [first] -> render(style, lines, first)
     | [first, ...rest] ->
       let places =
         rest
@@ -133,13 +163,14 @@ module Diagnostic =
         else
           places
 
-      render(source, first) + "\n  the same at " + String.join(places, ", ")
+      render(style, lines, first) + "\n  the same at " + String.join(places, ", ")
 
 
   /// Every mistake in <param diagnostics>, in source order, so one run shows all there is to
   /// fix. A mistake made more than once (the same code and message, numbers aside) shows once;
   /// past ten mistakes, a last line counts the rest.
-  let renderAll(source: String, diagnostics: List<Diagnostic>): String =
+  let renderAll(style: Style, source: String, diagnostics: List<Diagnostic>): String =
+    let lines = String.split(source, "\n")
     let groups =
       diagnostics
       |> List.unique
@@ -158,7 +189,11 @@ module Diagnostic =
       | 1 -> [ "1 more error not shown" ]
       | n -> [ $"{display(n)} more errors not shown" ]
 
-    List.concat(List.map(shown, fun group -> renderGroup(source, group)), more) |> String.join("\n")
+    match shown with
+    | [] -> "Parse error"
+    | _ ->
+      List.concat(List.map(shown, fun group -> renderGroup(style, lines, group)), more)
+      |> String.join("\n")
 
 
 /// The range-complete parser's tree for <param code>, or why not. Every consumer of this fn

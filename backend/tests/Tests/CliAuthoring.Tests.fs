@@ -67,7 +67,7 @@ let aParseErrorChangesNothing =
         refuses
           state
           [ "fn"; "Tests.Auth.solid"; "() : Int64 = ((" ]
-          "Parse error"
+          "error at "
           "Updated"
           "a body that does not parse is refused"
 
@@ -1160,7 +1160,7 @@ module private HelpExamples =
   let refusal =
     System.Text.RegularExpressions.Regex(
       "Encountered a Runtime Error|couldn't be found|Parse error|Invalid location|"
-      + "not found|Not found|type error|Unresolved|Error:|error:|error\\[|reserved owner|Could not save"
+      + "not found|Not found|type error|Unresolved|Error:|error:|error at |reserved owner|Could not save"
     )
 
   /// The examples of several pages, run in page order on one instance, so a later page may use

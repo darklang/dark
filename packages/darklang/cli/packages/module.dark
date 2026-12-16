@@ -260,7 +260,7 @@ let save(state: AppState, modulePath: String, source: String, mode: SaveMode): A
   let diagnostics =
     diagnostics |> List.filter(fun d -> Bool.not(List.contains(scriptLines, d.range)))
 
-  let parseFailed = Errors.reportParseErrors(diagnostics)
+  let parseFailed = Errors.reportParseErrors(source, diagnostics)
   let state = if parseFailed then failed(state) else state
   let saves = moduleCommand || Bool.not(parseFailed)
   match parsed with

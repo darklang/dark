@@ -85,9 +85,9 @@ Invalid escape sequences produce a parse error. These include:
 - code points above `\u{10FFFF}`
 
 ```
-error[PARSE-ESCAPE] at 1:1: Invalid escape sequence or codepoint in string
-  literal; Dark takes \n \t \r \a \b \v \f \e \0 \\ \" \' \/ \{ \} \xHH \uHHHH
-  \u{H…} (see `docs escapes`)
+error at 1:5: `\q` is not an escape
+  hint: Dark takes \n \t \r \a \b \v \f \e \0 \\ \" \' \/ \{ \} \xHH \uHHHH
+    \u{H…} (see `docs escapes`)
 ```
 
 To include a literal backslash in a non-raw string, use `\\`.

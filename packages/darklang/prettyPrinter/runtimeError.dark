@@ -374,7 +374,16 @@ module RuntimeError =
     | Let(PatternDoesNotMatch(dval, pat)) ->
       [ ES.FullValue(dval), ES.String(" does not match the pattern "), ES.LetPattern(pat) ]
     | VariableNotFound(attemptedVarName) ->
-      [ ES.String("There is no variable named "), ES.VarName(attemptedVarName) ]
+      let noNull =
+        if List.contains([ "null", "nil", "undefined" ], attemptedVarName) then
+          [ ES.String(
+              ". Dark has no null: a value that may be missing is an Option, `None` or `Some(x)`") ]
+        else
+          []
+
+      List.concat(
+        [ ES.String("There is no variable named "), ES.VarName(attemptedVarName) ],
+        noNull)
     | EqualityCheckOnIncompatibleTypes(left, right) ->
       List.concat(
         [ ES.String("Cannot perform equality check on ")
@@ -492,10 +501,21 @@ module RuntimeError =
           // ES.TypeName typeName
           ]
       | FieldAccessNotRecord(actualType) ->
+        // The error only gives us the type, so show an example from its Stdlib module.
+        let instead =
+          match actualType with
+          | Known(KTString) ->
+            ". Use a function from `Stdlib.String` instead, such as `Stdlib.String.length(s)`"
+          | Known(KTList(_)) ->
+            ". Use a function from `Stdlib.List` instead, such as `Stdlib.List.map(xs, f)`"
+          | Known(KTDict(_, _)) ->
+            ". Use a function from `Stdlib.Dict` instead, such as `Stdlib.Dict.get(d, key)`"
+          | _ -> ""
+
         [ ES.String("Cannot read a field of ")
           ES.IndefiniteArticle
           ES.ValueType(actualType)
-          ES.String("; only records and tuples have fields") ]
+          ES.String("; only records and tuples have fields" + instead) ]
       | FieldAccessTupleIndexOutOfRange(fieldName, tupleLength) ->
         [ ES.String($"Tried to access element .{fieldName} of a tuple with ")
           ES.Int64(tupleLength)

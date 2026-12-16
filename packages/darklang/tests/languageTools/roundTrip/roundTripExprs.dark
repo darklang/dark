@@ -156,14 +156,9 @@ type EscapeCase =
   | Refused(String, String)
 
 
-/// The escapes Dark takes, as an error that refuses another one lists them.
-val takes =
-  "Dark takes \\n \\t \\r \\a \\b \\v \\f \\e \\0 \\\\ \\\" \\' \\/ \\{ \\} \\xHH \\uHHHH \\u{H…} (see `docs escapes`)"
-
-
-/// The message for a backslash that starts no escape Dark takes, in <param where>.
-let invalid(where: String): String =
-  $"Parse error at line 1, column 1: Invalid escape sequence or codepoint in {where}; {takes}"
+/// Build the expected error for an invalid escape on line 1 at <param column>.
+let at(column: Int64, message: String): String =
+  $"Parse error at line 1, column {display(column)}: {message}"
 
 
 let escapeCase(row: EscapeCase): Test.Result =
@@ -251,48 +246,64 @@ test escapes =
 
     EscapeCase.Refused(
       "\"\\x80\"",
-      "Parse error at line 1, column 1: Invalid escape in string literal: `\\x80` is past `\\x7F`; write `\\u0080` for the character, or use `Stdlib.Bytes` for bytes")
+      "Parse error at line 1, column 2: Invalid escape in string literal: `\\x80` is past `\\x7F`; write `\\u0080` for the character, or use `Stdlib.Bytes` for bytes")
 
     EscapeCase.Refused(
       "'\\xE9'",
-      "Parse error at line 1, column 1: Invalid escape in character literal: `\\xE9` is past `\\x7F`; write `\\u00E9` for the character, or use `Stdlib.Bytes` for bytes")
+      "Parse error at line 1, column 2: Invalid escape in character literal: `\\xE9` is past `\\x7F`; write `\\u00E9` for the character, or use `Stdlib.Bytes` for bytes")
 
     EscapeCase.Refused(
       "$\"a\\xff{1}\"",
-      "Parse error at line 1, column 1: Invalid escape in interpolated string: `\\xff` is past `\\x7F`; write `\\u00ff` for the character, or use `Stdlib.Bytes` for bytes")
+      "Parse error at line 1, column 4: Invalid escape in interpolated string: `\\xff` is past `\\x7F`; write `\\u00ff` for the character, or use `Stdlib.Bytes` for bytes")
 
     EscapeCase.Refused(
       "\"\\012\"",
-      "Parse error at line 1, column 1: Invalid escape in string literal: `\\0` can't be followed by a digit; for NUL then digits, write `\\u0000` before the digits")
+      "Parse error at line 1, column 2: Invalid escape in string literal: `\\0` can't be followed by a digit; for NUL then digits, write `\\u0000` before the digits")
 
     EscapeCase.Refused(
       "$\"{1}\\09\"",
-      "Parse error at line 1, column 1: Invalid escape in interpolated string: `\\0` can't be followed by a digit; for NUL then digits, write `\\u0000` before the digits")
+      "Parse error at line 1, column 6: Invalid escape in interpolated string: `\\0` can't be followed by a digit; for NUL then digits, write `\\u0000` before the digits")
 
-    EscapeCase.Refused("\"\\x4\"", invalid("string literal"))
-    EscapeCase.Refused("\"\\u00e\"", invalid("string literal"))
-    EscapeCase.Refused("\"\\X0041\"", invalid("string literal"))
-    EscapeCase.Refused("\"\\U0001F600\"", invalid("string literal"))
-    EscapeCase.Refused("\"\\uD800\"", invalid("string literal"))
-    EscapeCase.Refused("\"\\u{D800}\"", invalid("string literal"))
-    EscapeCase.Refused("'\\uD800'", invalid("character literal"))
-    EscapeCase.Refused("\"\\u{110000}\"", invalid("string literal"))
-    EscapeCase.Refused("'\\u{110000}'", invalid("character literal"))
-    EscapeCase.Refused("\"\\u{}\"", invalid("string literal"))
-    EscapeCase.Refused("\"\\u{0000041}\"", invalid("string literal"))
-    EscapeCase.Refused("\"\\u{41\"", invalid("string literal"))
-    EscapeCase.Refused("\"\\d+\"", invalid("string literal"))
-    EscapeCase.Refused("$\"a\\d+b\"", invalid("interpolated string"))
-    EscapeCase.Refused("'\\d'", invalid("character literal"))
+    EscapeCase.Refused("\"\\x4\"", at(2, "this `\\x` escape is malformed"))
+    EscapeCase.Refused("\"\\u00e\"", at(2, "this `\\u` escape is malformed"))
+    EscapeCase.Refused("\"\\X0041\"", at(2, "`\\X` is not an escape"))
+    EscapeCase.Refused("\"\\U0001F600\"", at(2, "`\\U` is not an escape"))
+    EscapeCase.Refused(
+      "\"\\uD800\"",
+      at(2, "`\\uD800` is half of a UTF-16 surrogate pair, not a character"))
+
+    EscapeCase.Refused(
+      "\"\\u{D800}\"",
+      at(2, "`\\u{D800}` is half of a UTF-16 surrogate pair, not a character"))
+
+    EscapeCase.Refused(
+      "'\\uD800'",
+      at(2, "`\\uD800` is half of a UTF-16 surrogate pair, not a character"))
+
+    EscapeCase.Refused(
+      "\"\\u{110000}\"",
+      at(2, "`\\u{110000}` is past the last character, `\\u{10FFFF}`"))
+
+    EscapeCase.Refused(
+      "'\\u{110000}'",
+      at(2, "`\\u{110000}` is past the last character, `\\u{10FFFF}`"))
+
+    EscapeCase.Refused("\"\\u{}\"", at(2, "this `\\u` escape is malformed"))
+    EscapeCase.Refused(
+      "\"\\u{0000041}\"",
+      at(2, "this `\\u` escape is malformed"))
+
+    EscapeCase.Refused("\"\\u{41\"", at(2, "this `\\u` escape is malformed"))
+    EscapeCase.Refused("\"\\d+\"", at(2, "`\\d` is not an escape"))
+    EscapeCase.Refused("$\"a\\d+b\"", at(4, "`\\d` is not an escape"))
+    EscapeCase.Refused("'\\d'", at(2, "`\\d` is not an escape"))
     EscapeCase.Refused(
       "match s with\n| \"\\d+\" -> 1\n| _ -> 0",
-      "Parse error at line 2, column 3: Invalid escape sequence or codepoint in string literal; "
-      + takes)
+      "Parse error at line 2, column 4: `\\d` is not an escape")
 
     EscapeCase.Refused(
       "match c with\n| '\\d' -> 1\n| _ -> 0",
-      "Parse error at line 2, column 3: Invalid escape sequence or codepoint in character literal; "
-      + takes)
+      "Parse error at line 2, column 4: `\\d` is not an escape")
 
     EscapeCase.Refused(
       "\"a\\",
@@ -373,7 +384,7 @@ test parseErrorMessageCountsFromOne =
   | Error(e) ->
     Test.equal(
       LanguageTools.Parser.Parse.ParseError.toString(e),
-      "Parse error at line 1, column 22: expected ')' to close the '(' at line 1:17, found end of file")
+      "Parse error at line 1, column 17: this '(' is never closed")
   | Ok(_) -> Test.fail("parsed, but should have been rejected")
 
 

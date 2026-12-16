@@ -430,6 +430,45 @@ let checkedSibling(branchId: Uuid, originalName: List<String>): List<String> =
       |> List.take(1)
 
 
+/// Read the names in a module and its immediate children in one search.
+let suggestionNames(
+  branchId: Uuid,
+  path: List<String>,
+  kinds: List<LanguageTools.ProgramTypes.Search.EntityType>)
+  : (List<String> * List<(String * List<String>)>) =
+  let query =
+    LanguageTools.ProgramTypes.Search.SearchQuery
+      { currentModule = path
+        text = ""
+        searchDepth = LanguageTools.ProgramTypes.Search.SearchDepth.OnlyDirectDescendants
+        entityTypes = List.prepend(kinds, LanguageTools.ProgramTypes.Search.EntityType.Module)
+        exactMatch = false }
+
+  let (subs, _, _, fns, _, _, _) =
+    LanguageTools.PackageManager.Search.searchWithSubmoduleItems(
+      branchId,
+      query,
+      LanguageTools.PackageManager.Search.SubmoduleItems.Read)
+
+  (
+    List.map(fns, Tuple2.first),
+    List.map(subs, fun((sub, items)) -> (sub, List.map(items, Tuple2.first))))
+
+
+/// The submodules that define a function, value or type with this exact name.
+let modulesWithName(branchId: Uuid, path: List<String>, name: String): List<String> =
+  let (_, subs) =
+    suggestionNames(
+      branchId,
+      path,
+      [ LanguageTools.ProgramTypes.Search.EntityType.Fn
+        LanguageTools.ProgramTypes.Search.EntityType.Value
+        LanguageTools.ProgramTypes.Search.EntityType.Type ])
+
+  subs
+  |> List.filterMap(fun((sub, items)) -> if List.contains(items, name) then Some(sub) else None)
+
+
 /// The same name one module further down: `Stdlib.Http.header` is `Stdlib.Http.Request.header`.
 let namesOneModuleDown(branchId: Uuid, originalName: List<String>): List<String> =
   match splitLast(originalName) with
@@ -437,13 +476,7 @@ let namesOneModuleDown(branchId: Uuid, originalName: List<String>): List<String>
   | Some((modules, name)) ->
     closestNameModules(modules)
     |> List.map(fun((written, location)) ->
-      let (subs, _, _, _, _, _, _) = Query.allDirectDescendantNames(branchId, location)
-      subs
-      |> List.filter(fun sub ->
-        let (_, types, values, fns, _, _, _) =
-          Query.allDirectDescendantNames(branchId, List.append(location, sub))
-
-        List.contains(List.flatten([ fns, values, types ]), name))
+      modulesWithName(branchId, location, name)
       |> List.map(fun sub -> String.join(List.flatten([ written, [ sub, name ] ]), ".")))
     |> List.flatten
     |> List.take(3)
@@ -460,25 +493,75 @@ let didYouMean(branchId: Uuid, originalName: List<String>): List<String> =
     | Some(written) -> List.concat([ written ], checkedSibling(branchId, originalName))
     | None ->
       match namesOneModuleDown(branchId, originalName) with
-      | [] -> closestNames(branchId, originalName)
+      | [] ->
+        match closestNames(branchId, originalName) with
+        | [] -> nameInNearModule(branchId, originalName)
+        | names -> names
       | names -> names
 
 
-/// Prints every parse diagnostic, so one save shows all there is to fix. Returns true when
-/// parsing failed.
-let reportParseErrors(diagnostics: List<LanguageTools.Parser.Diagnostic>): Bool =
-  diagnostics
-  |> List.iter(fun d ->
-    let range = d.range
-    let lineNum = range.start.row + 1 |> display
-    // 1-based column, matching renderDiagnostic and the line number above
-    let colNum = range.start.column + 1 |> display
-    printError($"Parse error at line {lineNum}, column {colNum}: {d.message}")
-    match d.hint with
-    | Some(hint) -> printHint(hint)
-    | None -> ())
+/// Suggest a correction to the module name, such as `Stdlib.String.length` for
+/// `Stdlib.Strng.length`. The item name must match exactly.
+let nameInNearModule(branchId: Uuid, originalName: List<String>): List<String> =
+  match splitLast(originalName) with
+  | None -> []
+  | Some((modules, name)) ->
+    match splitLast(modules) with
+    | None -> []
+    | Some((parent, written)) ->
+      // For `Strng.length`, suggest `String.length` without the `Stdlib.` prefix.
+      let places =
+        match parent with
+        | [] -> [ ([], [ "Darklang", "Stdlib" ]) ]
+        | _ -> closestNameModules(parent)
 
-  Bool.not(List.isEmpty(diagnostics))
+      places
+      |> List.map(fun((shown, location)) ->
+        LanguageTools.Suggest.near(written, modulesWithName(branchId, location, name), [])
+        |> List.map(fun sub -> String.join(List.flatten([ shown, [ sub, name ] ]), ".")))
+      |> List.flatten
+      |> List.unique
+      |> List.take(3)
+
+
+/// Find exact or close matches for <param name> in Stdlib and its immediate submodules.
+/// For `lenght`, suggest both `List.length` and `String.length`.
+let stdlibNear(branchId: Uuid, name: String): List<String> =
+  let (rootFns, subs) =
+    suggestionNames(
+      branchId,
+      [ "Darklang", "Stdlib" ],
+      [ LanguageTools.ProgramTypes.Search.EntityType.Fn ])
+
+  let names = List.concat(rootFns, List.flatten(List.map(subs, Tuple2.second)))
+  let best =
+    if List.contains(names, name) then
+      [ name ]
+    else
+      LanguageTools.Suggest.near(name, names, [])
+
+  let root = List.filter(rootFns, fun f -> List.contains(best, f))
+  let below =
+    subs
+    |> List.map(fun((sub, fns)) ->
+      fns
+      |> List.filter(fun f -> List.contains(best, f))
+      |> List.map(fun f -> sub + "." + f))
+    |> List.flatten
+
+  List.concat(root, below)
+  |> List.unique
+  |> List.take(3)
+
+
+/// Prints every parse diagnostic in <param source>, each with the line it is on, so one save
+/// shows all there is to fix. Returns true when parsing failed.
+let reportParseErrors(source: String, diagnostics: List<LanguageTools.Parser.Diagnostic>): Bool =
+  match diagnostics with
+  | [] -> false
+  | _ ->
+    printErrorLine(Stderr.diagnostic(source, diagnostics))
+    true
 
 
 /// Whether one authoring command was handed more than one thing, and says so.

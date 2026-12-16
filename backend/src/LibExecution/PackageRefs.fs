@@ -369,10 +369,6 @@ module Type =
       let diagnostic = p [] "Diagnostic"
       let fileKind = p [] "FileKind"
 
-      module CliScript =
-        let private p addl = p ("CliScript" :: addl)
-        let parseError = p [] "ParseError"
-
     /// Package-type refs for the Dark `LanguageTools.WrittenTypes` — the
     /// range-complete syntax tree consumed by the semantic highlighter / LSP.
     /// The parser's F# `LibParser.WrittenTypes` is converted 1:1 into these Dark

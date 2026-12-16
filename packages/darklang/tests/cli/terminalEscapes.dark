@@ -27,6 +27,61 @@ let count(out: String, needle: String): Int64 =
   List.length(String.split(out, needle)) - 1
 
 
+test parseErrorsMarkTheSourceWithOrWithoutStyles =
+  Instance.withInstance(fun i ->
+    let piped = fun(args, force) ->
+      let command = Instance.command(args)
+      (Instance.call(
+         i,
+         { command with env = [ ("CLICOLOR_FORCE", force) ] })).stderr
+
+    let plain = piped([ "eval", "7L" ], "0")
+    // The console treats any nonempty value except "0" as a request for styling.
+    let styled = piped([ "compile", "--run", "7L" ], "false")
+    Test.all(
+      [ Instance.says(
+          plain,
+          "error at 1:1:",
+          "the location is readable in a pipe")
+
+        Instance.says(
+          plain,
+          "1 | 7L\n    | ^^",
+          "carets point to the invalid literal")
+
+        Instance.says(
+          styled,
+          Cli.UI.Colors.errorMark("7L"),
+          "the literal is highlighted")
+
+        Instance.doesNotSay(
+          styled,
+          "^^",
+          "the highlight replaces the carets") ]))
+
+
+test parseErrorsUseWholeCharacters = Instance.withInstance(fun i ->
+  let output = fun args ->
+    (Instance.call(
+       i,
+       { Instance.command(args) with
+           env = [ ("CLICOLOR_FORCE", "1") ] })).stderr
+
+  let eval = output([ "eval", "\"😀\" ++ \"ok\"" ])
+  let compile = output([ "compile", "--run", "\"😀\" ++ \"ok\"" ])
+  let escape = output([ "eval", "\"😀\\q\"" ])
+  let mark = Cli.UI.Colors.errorMark("++")
+  Test.all(
+    [ Instance.says(eval, mark, "highlight both characters after the emoji")
+
+      Instance.says(compile, mark, "compile uses the same source range")
+
+      Instance.says(
+        escape,
+        Cli.UI.Colors.errorMark("\\q"),
+        "highlight the escape after the emoji") ]))
+
+
 test noColorLeavesNoStrayReset = Instance.withInstance(fun i ->
   let env = [ ("NO_COLOR", "1"), ("CLICOLOR_FORCE", "") ]
   let value = onTerminal(i, env, [ "--no-trace", "eval", "1" ])

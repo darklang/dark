@@ -173,6 +173,18 @@ let comment(text: String): String = colorize(commentColor, text)
 
 let error(text: String): String = colorize(errorColor, text)
 
+
+/// Show the error label in bold white on red.
+let errorBadge(text: String): String =
+  colorize(bold + brightWhite + bgRed, text)
+
+
+/// Mark the source of an error with a wavy underline and a red background.
+/// `NO_COLOR` removes the background and keeps the underline.
+let errorMark(text: String): String =
+  colorize("\e[4:3m\e[48;5;88m", text)
+
+
 let warning(text: String): String = colorize(warningColor, text)
 
 let success(text: String): String = colorize(successColor, text)

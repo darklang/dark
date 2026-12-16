@@ -496,7 +496,7 @@ Codes are stable identifiers (key on these, never on message text):
 | code | meaning |
 |---|---|
 | `PARSE-EXPECTED` | expected X, found Y |
-| `PARSE-UNCLOSED` | missing closing delimiter — the opener is in `related` |
+| `PARSE-UNCLOSED` | missing closing delimiter. At EOF the range marks the opener. Otherwise the opener is in `related`. |
 | `PARSE-ESCAPE` | invalid escape/codepoint in a literal |
 | `PARSE-INT-RANGE` | integer literal out of range (hint: the negated form) |
 | `PARSE-FLOAT-PRECISION` | binary64 (binary32 for `f`) conversion loses specified decimal precision |
@@ -510,6 +510,7 @@ Codes are stable identifiers (key on these, never on message text):
 | `PARSE-INTERPOLATION` | malformed interpolation body or brace boundary |
 | `PARSE-INTERNAL-LOOP` | parser step budget exhausted — a parser bug, please report |
 | `PARSE-BOUND` | a type-param bound that does not name a trait, or a trait/impl member that is not supported |
+| `PARSE-FOREIGN` | syntax from another language with a suggested Dark equivalent |
 | `LEX` | tokenizer-level recovery (unterminated literal, …) |
 
 Post-parse validation uses these stable codes:
@@ -530,11 +531,10 @@ Post-parse validation uses these stable codes:
 | `VALIDATION-IMPL-METHODS` | an impl names the same member twice |
 | `VALIDATION-BUILTIN-TYPE-NAME` | a type declaration uses a built-in type's name, such as `Unit` |
 
-`renderDiagnostic` renders code + position + message + a caret snippet +
-related locations + hint. `renderDiagnostics` renders a whole parse's list for the
-CLI: in source order, a repeated mistake once with its other places, at most ten. `Builtin.parse` answers the older
-range+message tuples, which predate the structure; upgrading it to carry code/related is a
-pending Dark-side type change.
+`renderDiagnostic` shows the position, message, source snippet, related locations and hint.
+`renderDiagnostics` groups repeated mistakes and shows up to ten groups in source order.
+The CLI receives the source and structured diagnostics, including the stable codes.
+It uses the ranges to highlight the source on a terminal or print carets in plain text.
 
 ## Error recovery
 
