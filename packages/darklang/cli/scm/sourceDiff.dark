@@ -1,28 +1,66 @@
 /// How an item's source changed between two versions, line by line.
 module Darklang.Cli.SourceDiff
 
-/// The item at <param at> as version <param before> against version <param after>, each with that
-/// name's own doc. With no old version, every line is added.
+/// The item at <param at> as one version against another, each a hash and the doc its name had
+/// then. With no old version, every line is added.
 let ofItem(
   branchId: Uuid,
   kind: String,
   at: LanguageTools.ProgramTypes.ItemLocation,
-  before: Option<String>,
-  after: String)
+  before: Option<(String * Option<String>)>,
+  after: (String * Option<String>))
   : List<Diff.DiffLine> =
-  let render(hash: String): String = Conflicts.renderAt(branchId, kind, hash, at)
+  let render(side: (String * Option<String>)): String =
+    let (hash, doc) = side
+    Conflicts.renderWithDoc(branchId, kind, hash, at.name, doc)
+
   match before with
   | None -> String.splitOnNewline(render(after)) |> List.map(fun l -> Diff.DiffLine.Added(l))
   | Some(was) -> Diff.lines(render(was), render(after))
 
 
-/// <param e> against what its parent binds.
-let ofEntry(branchId: Uuid, e: SCM.PackageOps.BranchDiffEntry): List<Diff.DiffLine> =
+/// The doc <param at> has of its own in <param view> of <param branchId>.
+let docOf(
+  branchId: Uuid,
+  kind: String,
+  at: LanguageTools.ProgramTypes.ItemLocation,
+  view: SCM.PackageOps.DraftView)
+  : Option<String> =
+  LanguageTools.ProgramTypes.ItemKind.fromString(kind)
+  |> Option.andThen(fun k ->
+    let location = LanguageTools.ProgramTypes.PackageLocation.ofItem(k, at)
+    SCM.Docs.find(
+      SCM.Docs.inView(branchId, location, view),
+      LanguageTools.ProgramTypes.DocPart.WholeItem))
+
+
+/// <param e> against what came before: the parent's version and doc for a branch, the committed
+/// ones for the draft.
+let ofEntry(
+  branchId: Uuid,
+  e: SCM.PackageOps.BranchDiffEntry,
+  scope: Review.Scope)
+  : List<Diff.DiffLine> =
   match LanguageTools.ProgramTypes.ItemLocation.ofNamePath(String.split(e.name, ".")) with
   | None -> []
   | Some(at) ->
-    let before = if e.change == "new" then None else Some(e.parentHash)
-    ofItem(branchId, e.kind, at, before, e.hash)
+    let (base, baseView) =
+      match scope with
+      | Branch -> (SCM.PackageOps.branchParentOf(branchId), SCM.PackageOps.DraftView.WithDraft)
+      | Draft -> (branchId, SCM.PackageOps.DraftView.Committed)
+
+    let before =
+      if e.change == "new" then
+        None
+      else
+        Some((e.parentHash, docOf(base, e.kind, at, baseView)))
+
+    ofItem(
+      branchId,
+      e.kind,
+      at,
+      before,
+      (e.hash, docOf(branchId, e.kind, at, SCM.PackageOps.DraftView.WithDraft)))
 
 
 /// Whether any line was added or removed; same source with a new hash has none.

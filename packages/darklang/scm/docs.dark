@@ -7,13 +7,27 @@ module Darklang.SCM.Docs
 // `UInt64.ParseError` means. The declaration's own `///` travels in the item and is what a reader
 // sees by default; this module answers the other question, "does this name say something else".
 
-/// Every doc <param location> has of its own, by part. Empty for a name nobody has edited, which is
-/// most of them.
+/// Every doc <param location> has of its own in <param view> of the branch, by part. Empty for a
+/// name nobody has edited, which is most of them.
+let inView(
+  branchId: Uuid,
+  location: LanguageTools.ProgramTypes.PackageLocation,
+  view: PackageOps.DraftView)
+  : List<(LanguageTools.ProgramTypes.DocPart * String)> =
+  let withDraft =
+    match view with
+    | WithDraft -> true
+    | Committed -> false
+
+  Builtin.pmDocsAt(branchId, location, withDraft)
+
+
+/// <fn inView>, draft included.
 let at(
   branchId: Uuid,
   location: LanguageTools.ProgramTypes.PackageLocation)
   : List<(LanguageTools.ProgramTypes.DocPart * String)> =
-  Builtin.pmDocsAt(branchId, location)
+  inView(branchId, location, PackageOps.DraftView.WithDraft)
 
 
 /// The text <param docs> holds for <param part>, if any.

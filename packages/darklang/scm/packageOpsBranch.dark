@@ -97,6 +97,48 @@ let changedAgainst(
       Bool.not(sameVersion(b) && namesAt(aboveNames, b) == namesAt(underNames, b)))
 
 
+/// The names <param rows> re-document while keeping their version: an `UpdateDoc` binds no new hash,
+/// so a list of changed bindings misses it. Each against its doc in <param baseView> of <param base>,
+/// and left out when <param entries> already has it.
+let docEdits(
+  branchId: Uuid,
+  rows: List<OpRow>,
+  base: Uuid,
+  baseView: DraftView,
+  entries: List<BranchDiffEntry>)
+  : List<BranchDiffEntry> =
+  let whole(docs: List<(LanguageTools.ProgramTypes.DocPart * String)>): Option<String> =
+    Docs.find(docs, LanguageTools.ProgramTypes.DocPart.WholeItem)
+
+  let before(at: LanguageTools.ProgramTypes.PackageLocation): Option<String> =
+    whole(Docs.inView(base, at, baseView))
+
+  let edited =
+    rows
+    |> List.filterMap(fun row ->
+      match row.op with
+      | Some(UpdateDoc(at, WholeItem, _, _, _)) -> Some(at)
+      | _ -> None)
+    |> List.unique
+    |> List.filter(fun at -> whole(Docs.at(branchId, at)) != before(at))
+    |> List.filterMap(LanguageTools.ProgramTypes.PackageLocation.itemLocation)
+
+  let listed = entries |> List.map(fun e -> e.name)
+  let live = liveBindingsFor(branchId, edited)
+  edited
+  |> List.filterMap(fun loc ->
+    Dict.get(live, Conflicts.bindingKey(loc.owner, String.join(loc.modules, "."), loc.name)))
+  |> List.filter(fun b ->
+    Bool.not(List.contains(listed, Conflicts.fqn(b.owner, b.modules, b.name))))
+  |> List.map(fun b ->
+    BranchDiffEntry
+      { name = Conflicts.fqn(b.owner, b.modules, b.name)
+        kind = b.itemType
+        change = "changed"
+        parentHash = b.hash
+        hash = b.hash })
+
+
 /// Everything a branch CHANGES vs its parent. Broader than the conflict preview, which shows only
 /// collisions; names re-bound to the parent's current version are no-ops and omitted.
 ///
@@ -117,23 +159,28 @@ let branchDiffEntries(branchId: Uuid): List<BranchDiffEntry> =
   let names = Branches.touchedNames(branchId)
   let parent = branchParentOf(branchId)
   let parentByKey = hashesByKey(parentBindings(parent, names))
-  changedAgainst(
-    branchBinds,
-    parentByKey,
-    (branchId, DraftView.WithDraft),
-    (parent, DraftView.WithDraft))
-  |> List.map(fun b ->
-    let parentHash =
-      Dict.get(parentByKey, Conflicts.bindingKey(b.owner, b.modules, b.name))
-      |> Option.withDefault("")
+  let entries =
+    changedAgainst(
+      branchBinds,
+      parentByKey,
+      (branchId, DraftView.WithDraft),
+      (parent, DraftView.WithDraft))
+    |> List.map(fun b ->
+      let parentHash =
+        Dict.get(parentByKey, Conflicts.bindingKey(b.owner, b.modules, b.name))
+        |> Option.withDefault("")
 
-    let change = if parentHash == "" then "new" else "changed"
-    BranchDiffEntry
-      { name = Conflicts.fqn(b.owner, b.modules, b.name)
-        kind = b.itemType
-        change = change
-        parentHash = parentHash
-        hash = b.hash })
+      let change = if parentHash == "" then "new" else "changed"
+      BranchDiffEntry
+        { name = Conflicts.fqn(b.owner, b.modules, b.name)
+          kind = b.itemType
+          change = change
+          parentHash = parentHash
+          hash = b.hash })
+
+  List.concat(
+    entries,
+    docEdits(branchId, Branches.ownOpRows(branchId), parent, DraftView.WithDraft, entries))
   // new first, then changed, each alphabetical
   |> List.sortBy(fun e ->
     let rank = if e.change == "new" then 0 else 1

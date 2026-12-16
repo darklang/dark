@@ -378,7 +378,8 @@ let private visibleDocsSql (where : string) : string =
   + " SELECT owner, modules, name, kind, within, text FROM visible WHERE "
   + where
 
-/// Every doc <param location> has OF ITS OWN on <param branchId>, keyed by (kind, within).
+/// Every doc <param location> has OF ITS OWN on <param branchId>, keyed by (kind, within); its
+/// committed view alone unless <param draft>.
 ///
 /// Empty for almost every name: a doc a name has not overridden lives in the declaration, which is
 /// where a reader finds it without asking. This answers the other question -- "does this NAME say
@@ -386,6 +387,7 @@ let private visibleDocsSql (where : string) : string =
 let docsAt
   (branchId : PT.BranchId)
   (location : PT.PackageLocation)
+  (draft : bool)
   : List<PT.DocPart * string> =
   let m = PT.PackageLocation.modulePath location
   let name =
@@ -402,7 +404,10 @@ let docsAt
         "modules", Sql.string (String.concat "." m.modules)
         "name", Sql.string name
         "item_kind", Sql.string (PT.PackageLocation.kindString location) ]
-      @ Layers.sqlParams branchId true
+      @ (if draft then
+           Layers.sqlParams branchId true
+         else
+           Layers.committedSqlParams branchId)
     )
     |> Sql.executeRows (fun read ->
       (read.string "kind", read.string "within", read.string "text"))

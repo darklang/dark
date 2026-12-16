@@ -25,7 +25,7 @@ let renderEntry(branchId: Uuid, e: SCM.PackageOps.BranchDiffEntry, hash: String)
 /// <param e>'s source against the parent's, as `show` prints a commit: `+`/`-` lines, two
 /// unchanged lines of context. None for a name that only follows an edit: its source is the same.
 let sourceChange(branchId: Uuid, e: SCM.PackageOps.BranchDiffEntry): Option<String> =
-  let diff = SourceDiff.ofEntry(branchId, e)
+  let diff = SourceDiff.ofEntry(branchId, e, Review.Scope.Branch)
   if SourceDiff.changed(diff) then
     Some(String.join(SourceDiff.hunks(diff), "\n"))
   else
