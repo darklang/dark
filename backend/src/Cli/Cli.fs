@@ -100,26 +100,20 @@ let state (packageManager : RT.PackageManager) (host : LibExecution.Host.Config)
 
 
 /// The store's startup settings, read in one query (each `Config.get` is a round trip of about
-/// 8 KB, and the allocation gate counts startup): the `exec.*` knobs, the HTTP client's
-/// connection cap and the `trace.*` caps.
+/// 8 KB, and the allocation gate counts startup): the scheduler's workers, policy and store poll
+/// and the HTTP client's connection cap, which this process keeps, and the per-run settings
+/// (`LibDB.RunSettings`), which each later run reads again.
 /// Empty when the store cannot answer. All are `dark config set`; no environment variable
 /// shadows any of them.
 let private startupSettings () : Map<string, string> =
   try
-    LibDB.Config.getMany
+    LibDB.Config.getMany (
       [ "exec.workers"
         "exec.policy"
-        "exec.maxInstructions"
-        "exec.maxBytes"
         "exec.storePollMs"
-        "exec.spread"
-        "exec.spreadCrossover"
-        "exec.spreadMinChunk"
-        "exec.spreadPredict"
-        "http.maxConnectionsPerHost"
-        "trace.maxEvents"
-        "trace.keep"
-        "trace.maxMb" ]
+        "http.maxConnectionsPerHost" ]
+      @ LibDB.RunSettings.keys
+    )
   with _ ->
     Map.empty
 
@@ -140,20 +134,13 @@ let private hostFrom
     | _ -> host
   | None -> host
 
-/// The scheduler's settings for this run, from the store's `exec.*`. Workers never go below
-/// one, the caps never below 0 (none), and a store poll under 10 ms is ignored, because a busy
-/// loop on a timer is not a setting anyone means (`config set` refuses one too).
+/// The scheduler's settings for this process, from the store's `exec.*`. Workers never go below
+/// one, and a store poll under 10 ms is ignored, because a busy loop on a timer is not a setting
+/// anyone means (`config set` refuses one too).
 let private execFrom
   (settings : Map<string, string>)
   (defaults : RT.ExecSettings)
   : RT.ExecSettings =
-  let cap (key : string) : int64 =
-    match Map.tryFind key settings with
-    | Some v ->
-      match System.Int64.TryParse v with
-      | true, n when n >= 0L -> n
-      | _ -> 0L
-    | None -> 0L
   let atLeast (least : int) (key : string) (otherwise : int) : int =
     match Map.tryFind key settings with
     | Some v ->
@@ -163,8 +150,6 @@ let private execFrom
     | None -> otherwise
   { defaults with
       workers = atLeast 1 "exec.workers" defaults.workers
-      maxInstructions = cap "exec.maxInstructions"
-      maxBytes = cap "exec.maxBytes"
       storePollMs = atLeast 10 "exec.storePollMs" defaults.storePollMs }
 
 /// The scheduling policy, an expert setting: `exec.policy` names a Dark function
@@ -189,26 +174,6 @@ let private policyFrom
           "did not resolve to a function"
       )
       LibExecution.Scheduler.RoundRobin
-
-/// How list ops spread in this run (`LibExecution.Spread`): `exec.spread off` or `--no-spread`
-/// turns it off; the rest are expert settings, for measuring.
-let private spreadFrom
-  (settings : Map<string, string>)
-  (noSpread : bool)
-  (defaults : RT.SpreadSettings)
-  : RT.SpreadSettings =
-  let whole (key : string) (otherwise : int64) =
-    match Map.tryFind key settings with
-    | Some v ->
-      match System.Int64.TryParse v with
-      | true, n when n >= 0L -> n
-      | _ -> otherwise
-    | None -> otherwise
-  { defaults with
-      on = not noSpread && Map.tryFind "exec.spread" settings <> Some "off"
-      crossover = whole "exec.spreadCrossover" defaults.crossover
-      minChunk = whole "exec.spreadMinChunk" defaults.minChunk
-      predict = Map.tryFind "exec.spreadPredict" settings = Some "on" }
 
 let execute
   (packageManager : RT.PackageManager)
@@ -257,21 +222,14 @@ let execute
           invalidOp $"Not a bundled fn: {hash}"
     let args =
       args |> List.map RT.DString |> Dval.list RT.KTString |> NEList.singleton
-    // What this run records and keeps, from the flag and the store's `trace.*` settings.
-    let tracedUnder (settings : Map<string, string>) : RT.ExecutionState =
-      { state with
-          traceCaps =
-            { LibDB.Tracing.TraceRetention.caps
-                (Map.tryFind "trace.maxEvents" settings)
-                (Map.tryFind "trace.keep" settings)
-                (Map.tryFind "trace.maxMb" settings) with
-                record = traceFlag } }
+    let state =
+      { state with traceCaps = { state.traceCaps with record = traceFlag } }
     // The CLI's top level is a process: the scheduler runs on this thread until it finishes,
     // stepping whatever else gets spawned meanwhile (a script under `eval`, an `apps` daemon).
     // `--no-scheduler` is a bisect switch back to a plain run, for finding out whether an
     // oddity is the scheduler's; not a setting, not documented for users.
     if noScheduler then
-      let! result = Exe.executeFunction (tracedUnder Map.empty) fnName [] args
+      let! result = Exe.executeFunction state fnName [] args
       return result
     else
       // How many spreads ran and how many fell back, as a telemetry event at exit: the way to
@@ -289,15 +247,19 @@ let execute
               "predictionFailures",
               string (counted RT.SpreadCount.PredictionFailures)
               "noChunks", string (counted RT.SpreadCount.NoChunks) ])
+      // `--no-spread` wins over the store, for this run and every later one in this process
+      let flagged (settings : Map<string, string>) =
+        if noSpread then Map.add "exec.spread" "off" settings else settings
       let state =
-        { tracedUnder settings with
-            spread = spreadFrom settings noSpread state.spread
+        { state with
             exec = execFrom settings state.exec
-            // the store-change source for the scheduler's poll: `LibDB.Caching.storeVersion`,
-            // which also drops the package caches when another process wrote
             host =
               { hostFrom settings state.host with
-                  storeVersion = Some LibDB.Caching.storeVersion } }
+                  // the store-change source for the scheduler's poll: `LibDB.Caching.storeVersion`,
+                  // which also drops the package caches when another process wrote
+                  storeVersion = Some LibDB.Caching.storeVersion
+                  settings = Some(fun () -> flagged (LibDB.RunSettings.read ())) } }
+      let state = LibDB.RunSettings.apply (flagged settings) state
       return
         LibExecution.Scheduler.executeFunction
           (policyFrom settings state)
@@ -582,7 +544,8 @@ let private runCli (args : string[]) : int =
     // switch the guard off.
     //
     // Anything other than `on` leaves it off: an unreadable opt-in has not happened.
-    // `http.private` is the same shape, one range wider.
+    // `http.private` is the same shape, one range wider. Both are read when a request aims at
+    // their range, so turning one on or off reaches this process without a restart.
     let requested (key : string) : bool =
       let stored =
         try
@@ -593,17 +556,19 @@ let private runCli (args : string[]) : int =
       | Some v -> v.Trim().ToLower() = "on"
       | None -> false
 
-    let widenings =
-      [ if requested "http.loopback" then LibExecution.HostHttp.loopbackWidening
-        if requested "http.private" then LibExecution.HostHttp.privateNetworkWidening ]
+    let whenOn
+      (key : string)
+      (w : LibExecution.HostHttp.Widening)
+      : LibExecution.HostHttp.Widening =
+      { ip = fun ip -> w.ip ip && requested key
+        host = fun host -> w.host host && requested key }
 
     let guestHttp =
-      if List.isEmpty widenings then
-        LibExecution.HostHttp.defaultGuest
-      else
-        LibExecution.HostHttp.profileOf (
-          LibExecution.HostHttp.guestConfigWidenedBy widenings
-        )
+      LibExecution.HostHttp.profileOf (
+        LibExecution.HostHttp.guestConfigWidenedBy
+          [ whenOn "http.loopback" LibExecution.HostHttp.loopbackWidening
+            whenOn "http.private" LibExecution.HostHttp.privateNetworkWidening ]
+      )
 
 
     // Now safe to access LibConfig paths. Gated on `--telemetry`, which the Dark side gets too

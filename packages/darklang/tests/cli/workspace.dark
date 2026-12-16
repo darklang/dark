@@ -1901,7 +1901,12 @@ test workspaceSettingsKnowsMore =
     |> Option.withDefault("")
 
   Test.all(
-    [ String.contains(row("trace.keep"), "on next start") |> Test.equal(true)
+    [ String.contains(row("exec.workers"), "on next start") |> Test.equal(true)
+
+      String.contains(row("trace.keep"), "on next start") |> Test.equal(false)
+
+      String.contains(row("http.loopback"), "on next start")
+      |> Test.equal(false)
 
       String.contains(row("http.requestTimeoutMs"), "on next start")
       |> Test.equal(false)

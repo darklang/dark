@@ -51,6 +51,10 @@ type Config =
     /// The store's data version, cheap enough to call five times a second, for the
     /// scheduler's `StoreChanged` poll and the spreads that check it. `None` never changes.
     storeVersion : Option<unit -> int64>
+    /// The store's per-run settings (`exec.*` caps, spread, `trace.*`), read afresh on each
+    /// call, so a run picks up a `config set` made after this process started. `None` keeps the
+    /// state's own.
+    settings : Option<unit -> Map<string, string>>
     /// The policy directory and package store guest file operations may never touch.
     protectedPaths : HostSecurity.ProtectedPaths
   }
@@ -62,6 +66,7 @@ type Config =
       registry = None
       audit = fun _ _ -> ()
       storeVersion = None
+      settings = None
       protectedPaths = protectedPaths }
 
 // ── response extractors ───────────────────────────────────────────────────────
