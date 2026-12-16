@@ -1426,7 +1426,11 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
           Param.make
             "location"
             (TCustomType(NR.ok (PT2DT.PackageLocation.typeName ()), []))
-            "" ]
+            ""
+          Param.make
+            "draft"
+            TBool
+            "Include the branch's draft; false reads its committed view" ]
       returnType =
         TList(
           TTuple(TCustomType(NR.ok (PT2DT.DocPart.typeName ()), []), TString, [])
@@ -1436,9 +1440,9 @@ let fns (pm : PT.PackageManager) : List<BuiltInFn> =
         + "edited, which is most of them: the text a reader sees then comes from the declaration."
       fn =
         (function
-        | _, _, _, [| DUuid branchId; location |] ->
+        | _, _, _, [| DUuid branchId; location; DBool draft |] ->
           let location = PT2DT.PackageLocation.fromDT location
-          let docs = LibDB.Docs.docsAt (branchOfParam branchId) location
+          let docs = LibDB.Docs.docsAt (branchOfParam branchId) location draft
 
           let partKT = VT.known (PT2DT.DocPart.knownType ())
 

@@ -260,3 +260,35 @@ test aNewFnUsingExistingReachAddsNothing = Instance.withInstance(fun i ->
         "load already read the file")
 
       Instance.says(out, "1 high risk", "only loadOwn") ]))
+
+
+test docOnlyEditShows = Instance.withInstance(fun i ->
+  let path = Instance.home(i) + "/bill.dark"
+  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Instance.ran(i, [ "import", path, "/Me.Bill" ])
+  let _ = Instance.ran(i, [ "commit", "bill", "-y" ])
+  let _ = Instance.ran(i, [ "switch", "-c", "docs" ])
+  let _ =
+    Stdlib.Cli.File.writeAtomic(path, "/// whole cents\n" + source)
+    |> Builtin.unwrap
+
+  let _ = Instance.ran(i, [ "import", path, "/Me.Bill" ])
+  let screen =
+    Instance.output(
+      i,
+      [ "eval"
+        "Darklang.Cli.Workspace.sourceDiffFor(Darklang.SCM.Conflicts.onBranch(), \"Me.Bill.cents\") |> Darklang.Cli.SourceDiff.hunks |> Stdlib.List.contains(\"+ /// whole cents\")" ])
+
+  let _ = Instance.ran(i, [ "commit", "doc cents", "-y" ])
+  let _ = Instance.ran(i, [ "switch", "main" ])
+  Stdlib.Test.all(
+    [ Stdlib.Test.equal(screen, "true")
+      Instance.says(
+        Instance.said(i, [ "diff", "docs", "--source", "--plain" ]),
+        "+ /// whole cents",
+        "diff shows the new doc line")
+
+      Instance.says(
+        Instance.said(i, [ "review", "docs", "--plain" ]),
+        "+ /// whole cents",
+        "review shows the new doc line") ]))

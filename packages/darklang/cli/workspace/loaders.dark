@@ -269,7 +269,25 @@ let loadChangedItems(branchId: Uuid): List<BodyItem> =
           isModule = false
           desc = paint(Cli.UI.Colors.red, "removed") })
 
-  List.flatten([ conflictRows, changed, removed ])
+  let docEdited =
+    SCM.PackageOps.docEdits(
+      branchId,
+      SCM.PackageOps.draftOpRowsFor(branchId),
+      branchId,
+      SCM.PackageOps.DraftView.Committed,
+      [])
+    |> List.filter(fun e ->
+      Bool.not(
+        List.any(changed, fun row -> row.name == e.name) || List.contains(conflictNames, e.name)))
+    |> List.map(fun e ->
+      let stat = diffStat(SourceDiff.ofEntry(branchId, e, Review.Scope.Draft))
+      BodyItem
+        { name = e.name
+          kind = e.kind
+          isModule = false
+          desc = paint(Cli.UI.Colors.yellow, "edited") + (if stat == "" then "" else "  " + stat) })
+
+  List.flatten([ conflictRows, changed, docEdited, removed ])
 
 
 let commitSummary(branchId: Uuid, hashStr: String, message: String): String =
@@ -298,22 +316,23 @@ let bindingDiff(
   b: SCM.Conflicts.Binding,
   previous: List<LanguageTools.ProgramTypes.Hash>)
   : List<Diff.DiffLine> =
+  let at = SCM.Deps.locationOf(b.owner, b.modules, b.name)
   SourceDiff.ofItem(
     branchId,
     b.itemType,
-    SCM.Deps.locationOf(b.owner, b.modules, b.name),
-    List.head(previous) |> Option.map(LanguageTools.ProgramTypes.hashToString),
-    b.hash)
+    at,
+    List.head(previous)
+    |> Option.map(fun h ->
+      (
+        LanguageTools.ProgramTypes.hashToString(h),
+        SourceDiff.docOf(branchId, b.itemType, at, SCM.PackageOps.DraftView.Committed))),
+    (b.hash, SourceDiff.docOf(branchId, b.itemType, at, SCM.PackageOps.DraftView.WithDraft)))
 
 
 let sourceDiffFor(branchId: Uuid, fqn: String): List<Diff.DiffLine> =
-  let binding =
-    SCM.PackageOps.draftBindingsFor(branchId)
-    |> List.findFirst(fun b -> SCM.Conflicts.fqn(b.owner, b.modules, b.name) == fqn)
-
-  match binding with
+  match Review.draftEntries(branchId) |> List.findFirst(fun e -> e.name == fqn) with
   | None -> [ Diff.DiffLine.Same("(nothing in the draft touches this name)") ]
-  | Some(b) -> bindingDiff(branchId, b, Commit.previousHashesOf(branchId, b))
+  | Some(e) -> SourceDiff.ofEntry(branchId, e, Review.Scope.Draft)
 
 
 /// Run a package search across the whole tree and return jumpable hits (each carries its module path + leaf so
@@ -338,7 +357,7 @@ let runSearch(branchId: Uuid, queryText: String): List<SearchHit> =
 
   // Rank by how well the LEAF NAME matches, because the search also matches descriptions and those hits
   // otherwise interleave alphabetically with the real ones: searching `toUppercase` put
-  // `Stdlib.String.toUppercase` sixth, behind `Stdlib.Base16.decode`, which matched on its description.
+  // `String.toUppercase` sixth, behind `Stdlib.Base16.decode`, which matched on its description.
   let needle = String.toLowercase(String.trim(queryText))
   let rank(h: SearchHit): Int64 =
     let name = String.toLowercase(h.name)

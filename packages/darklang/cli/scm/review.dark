@@ -346,19 +346,29 @@ let runTests(
 
 /// The draft's bindings as diff entries against what each name had before the draft.
 let draftEntries(branchId: Uuid): List<SCM.PackageOps.BranchDiffEntry> =
-  Commit.previousHashesOfAll(branchId, SCM.PackageOps.draftBindingsFor(branchId))
-  |> List.map(fun((b, previous)) ->
-    let parentHash =
-      match previous with
-      | [] -> ""
-      | [prev, ...] -> LanguageTools.ProgramTypes.hashToString(prev)
+  let bound =
+    Commit.previousHashesOfAll(branchId, SCM.PackageOps.draftBindingsFor(branchId))
+    |> List.map(fun((b, previous)) ->
+      let parentHash =
+        match previous with
+        | [] -> ""
+        | [prev, ...] -> LanguageTools.ProgramTypes.hashToString(prev)
 
-    SCM.PackageOps.BranchDiffEntry
-      { name = SCM.Conflicts.fqn(b.owner, b.modules, b.name)
-        kind = b.itemType
-        change = if parentHash == "" then "new" else "changed"
-        parentHash = parentHash
-        hash = b.hash })
+      SCM.PackageOps.BranchDiffEntry
+        { name = SCM.Conflicts.fqn(b.owner, b.modules, b.name)
+          kind = b.itemType
+          change = if parentHash == "" then "new" else "changed"
+          parentHash = parentHash
+          hash = b.hash })
+
+  List.concat(
+    bound,
+    SCM.PackageOps.docEdits(
+      branchId,
+      SCM.PackageOps.draftOpRowsFor(branchId),
+      branchId,
+      SCM.PackageOps.DraftView.Committed,
+      bound))
 
 
 /// The review record for a branch's commits, running the tests it touches.
@@ -466,7 +476,7 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
       let was = renamedFrom(e)
       let diff =
         if was == "" then
-          let d = SourceDiff.ofEntry(branchId, e)
+          let d = SourceDiff.ofEntry(branchId, e, scope)
           if SourceDiff.changed(d) then SourceDiff.hunks(d) else []
         else
           []

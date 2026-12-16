@@ -231,7 +231,15 @@ let changeOf(
       LanguageTools.ProgramTypes.hashToString(LanguageTools.ProgramTypes.Reference.hash(target))
 
     let before = if c.parent == "" then None else SCM.PackageOps.bindingAsOfCommit(loc, c.parent)
-    let diff = SourceDiff.ofItem(branchId, kind, loc, before, newHash)
+    let doc = SourceDiff.docOf(branchId, kind, loc, SCM.PackageOps.DraftView.WithDraft)
+    let diff =
+      SourceDiff.ofItem(
+        branchId,
+        kind,
+        loc,
+        before |> Option.map(fun h -> (h, doc)),
+        (newHash, doc))
+
     let mark =
       if Option.isNone(before) then
         Changes.Mark.New
