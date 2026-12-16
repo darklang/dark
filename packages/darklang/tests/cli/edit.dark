@@ -531,3 +531,35 @@ test editReportsBrokenCallers = Instance.withInstance(fun instance ->
         "omits unaffected functions")
 
       Instance.says(saved, "updated", "the new return value is available") ]))
+
+
+/// A wrong call to a fn of your own shows its signature, which has no docs to look it up in.
+test aWrongCallToAnOwnFnShowsItsSignature =
+  Instance.withInstance(fun instance ->
+    let save = fun args ->
+      let out =
+        Instance.call(
+          instance,
+          Instance.command(Stdlib.List.prepend(args, "fn")))
+
+      out.stdout + out.stderr
+
+    let _ = save([ "Me.Core.half", "(n: Int64, d: Int64): Int64 = n / d" ])
+    let arity =
+      save([ "Me.Web.quarter", "(n: Int64): Int64 = Me.Core.half(n)" ])
+
+    let wrongType =
+      save([ "Me.Web.third", "(s: String): Int64 = Me.Core.half(s, 3)" ])
+
+    // the line wraps anywhere, so compare without the spaces
+    let flat = fun text ->
+      Stdlib.Cli.Tui.Text.stripSgr(text)
+      |> Stdlib.String.replaceAll("\n", "")
+      |> Stdlib.String.replaceAll(" ", "")
+
+    let signature =
+      flat("Its signature: `Me.Core.half(n: Int64, d: Int64): Int64`")
+
+    Stdlib.Test.all(
+      [ Instance.says(flat(arity), signature, arity)
+        Instance.says(flat(wrongType), signature, wrongType) ]))

@@ -1401,7 +1401,7 @@ let failedSavesDoNotWarnAboutUnresolvedTraitCalls =
             $"resolved calls do not warn: {incomplete}"
           Expect.stringContains
             incomplete
-            "Check for missing references or type annotations, then save again."
+            "fix that, or annotate the types these calls use, then save again."
             $"the warning explains what to try: {incomplete}"
           Expect.stringContains
             incomplete
