@@ -9,6 +9,12 @@ type Scope =
   | Draft
 
 
+/// Whether an edit changed an item's signature, which its callers see.
+type Signature =
+  | Changed
+  | Unchanged
+
+
 /// One item the branch changes.
 type Item =
   { /// Dotted, as a person reads it.
@@ -277,7 +283,8 @@ let failing(tests: List<Packages.Test.TestJson>): List<Packages.Test.TestJson> =
 /// Risk from facts alone: what it newly reaches, failing tests and type errors, changed test
 /// expectations, and how far a change spreads. What a followed item reaches, or breaks, through the
 /// item it follows counts there, not again here.
-let riskOf(item: Item, signatureChanged: Bool): (String * List<String>) =
+let riskOf(item: Item, signature: Signature): (String * List<String>) =
+  let signatureChanged = signature == Signature.Changed
   let followed = item.change == "followed" || item.change == "renamed"
   // Dark's own code runs under the instance policy, so what it adds is a fact, not a risk
   let own = if followed || shipsWithDark(item.name) then [] else item.newEffects
@@ -383,15 +390,15 @@ let draftEntries(branchId: Uuid): List<SCM.PackageOps.BranchDiffEntry> =
 
 /// The review record for a branch's commits, running the tests it touches.
 let record(branchId: Uuid, branchRef: String): Record =
-  recordOf(branchId, branchRef, Scope.Branch, true)
+  recordOf(branchId, branchRef, Scope.Branch)
 
 
 /// The review record for the uncommitted draft on <param branchId>; its tests are listed, not run.
 let draftRecord(branchId: Uuid): Record =
-  recordOf(branchId, "uncommitted", Scope.Draft, false)
+  recordOf(branchId, "uncommitted", Scope.Draft)
 
 
-let recordOf(branchId: Uuid, subject: String, scope: Scope, runsTests: Bool): Record =
+let recordOf(branchId: Uuid, subject: String, scope: Scope): Record =
   // by module, then name, so where dependencies don't decide the order, `diff` and `review` agree
   let entries =
     (match scope with
@@ -437,7 +444,7 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope, runsTests: Bool): Re
     |> Stdlib.Dict.fromEntries
 
   let testItems =
-    if Stdlib.Dict.isEmpty(wanted) || Stdlib.Bool.not(runsTests) then
+    if Stdlib.Dict.isEmpty(wanted) || scope == Scope.Draft then
       []
     else
       Packages.Test.liveTests(branchId, [], "")
@@ -528,10 +535,15 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope, runsTests: Bool): Re
         else
           Effects.added(e.parentHash, e.hash)
 
-      let signatureChanged =
-        change == "edited"
-        && header(Conflicts.renderItem(branchId, e.kind, e.parentHash, leaf))
-           != header(Conflicts.renderItem(branchId, e.kind, e.hash, leaf))
+      let signature =
+        if
+          change == "edited"
+          && header(Conflicts.renderItem(branchId, e.kind, e.parentHash, leaf))
+             != header(Conflicts.renderItem(branchId, e.kind, e.hash, leaf))
+        then
+          Signature.Changed
+        else
+          Signature.Unchanged
 
       let item =
         Item
@@ -559,7 +571,7 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope, runsTests: Bool): Re
             risk = "low"
             reasons = [] }
 
-      let (risk, reasons) = riskOf(item, signatureChanged)
+      let (risk, reasons) = riskOf(item, signature)
       { item with risk = risk, reasons = reasons })
     |> bottomUp
 
@@ -590,7 +602,7 @@ let recordOf(branchId: Uuid, subject: String, scope: Scope, runsTests: Bool): Re
             risk = "low"
             reasons = [] }
 
-      let (risk, reasons) = riskOf(item, false)
+      let (risk, reasons) = riskOf(item, Signature.Unchanged)
       { item with risk = risk, reasons = reasons })
 
   let items = withFollows(Stdlib.List.concat(items, removed))
