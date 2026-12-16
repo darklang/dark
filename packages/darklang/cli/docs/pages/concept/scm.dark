@@ -44,10 +44,9 @@ $ dark fn Ux.Money.total "(a: Int64) : Int64 = Ux.Money.cents(a)"
 $ dark eval "Ux.Money.total(3)"
 300
 $ dark commit "money helpers" -y
-  CHANGED (2)
-    + fn    Ux.Money.cents  new
-    + fn    Ux.Money.total  new
-  committed 5f65092c: 4 ops.
++ fn Ux.Money.cents
++ fn Ux.Money.total
+committed 5f65092c money helpers: 2 new
 ```
 
 Here the functions ran before they were committed. Now edit `cents`:
@@ -73,12 +72,13 @@ follow, and there is no command to upgrade one.
 Propagation stays on the branch you edited. `main` and other branches don't
 change.
 
-The commit review marks what you changed with `~` and what followed with `>`:
+`status`, `diff`, `commit` and `show` mark what you changed with `~` and what
+followed with `>`:
 
 ```
-  CHANGED (2)
-    ~ fn    Ux.Money.cents  updated
-    > fn    Ux.Money.total  updated, followed
+~ fn Ux.Money.cents
+> fn Ux.Money.total
+draft on main: 1 changed, 1 followed
 ```
 
 `dark deps <name>` shows what an item uses and what uses it.

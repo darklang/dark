@@ -194,23 +194,6 @@ let previousHashesOfAll(
     (b, previous))
 
 
-/// One CHANGED line, from the SAME classification the JSON reports. The mark says what happened to the
-/// name: `+` new, `~` changed, `>` when it merely FOLLOWED your edit rather than being one. The note says
-/// whether a fn's SIGNATURE moved, the part callers can't absorb by a hash swap.
-let changedLine(width: Int64, item: ScmJson.ChangedItem): String =
-  let mark =
-    if item.followed then
-      ">"
-    else if item.change == "new" then
-      "+"
-    else
-      "~"
-
-  let kind = ScmJson.pad(item.kind, 5)
-  let name = ScmJson.pad(item.name, width)
-  $"    {mark} {kind} {name}  {ScmJson.changeNoteFor(item)}"
-
-
 /// Run propagation for one changed name, repointing everything that still references an older version.
 /// Returns how many dependents moved.
 let propagateOne(
@@ -590,17 +573,8 @@ let executePretty(state: AppState, args: List<String>): AppState =
     { state with exitCode = 1 }
   else
     let withPrevious = r.withPrevious
-    Stderr.ok($"  CHANGED ({Stdlib.display(Stdlib.List.length(changed))})")
-    let nameWidth = widest(r.items |> Stdlib.List.map(fun i -> i.name))
-    r.items |> Stdlib.List.iter(fun item -> Stderr.line(changedLine(nameWidth, item)))
-
-    // REMOVED -- names this commit takes away. Their content stays reachable by hash.
-    if Stdlib.List.isEmpty(r.removed) then
-      ()
-    else
-      Stderr.line("")
-      Stderr.ok($"  REMOVED ({Stdlib.display(Stdlib.List.length(r.removed))})")
-      r.removed |> Stdlib.List.iter(fun name -> Stderr.line($"    - {name}"))
+    let lines = Changes.ofDraft(state.currentBranchId, r.items, r.removed)
+    Changes.render(state.output, lines) |> Stdlib.List.iter(fun l -> Stderr.line(l))
 
     // PROPAGATES TO -- outcomes, not ops. This is a PREVIEW; nothing is authored until you say yes.
     let repoints = r.propagates
@@ -675,21 +649,23 @@ let executePretty(state: AppState, args: List<String>): AppState =
       | Error(e) ->
         printErr(e)
         { state with exitCode = 1 }
-      | Ok((hash, committed, moved)) ->
-        let movedNote = if moved == 0 then "" else $", {Text.plural(moved, "dependent")} repointed"
+      | Ok((hash, _, moved)) ->
+        let moved = if moved == 0 then [] else [ $"{Text.plural(moved, "dependent")} repointed" ]
 
-        let heldNote =
+        let held =
           if Stdlib.List.isEmpty(parsed.include) then
-            ""
+            []
           else
-            // Ops AND items: status speaks items and this line speaks ops, so the reader does not have
-            // to reconcile two counts mid-commit.
-            let heldOps = SCM.PackageOps.draftOpCount()
-            let heldItems = Stdlib.List.length(SCM.PackageOps.draftBindings())
-            $"; {Text.plural(heldOps, "op")} ({Text.plural(heldItems, "item")}) still in the draft"
+            let n = Stdlib.List.length(SCM.PackageOps.draftBindings())
+            [ $"{Text.plural(n, "item")} still in the draft" ]
 
-        let stamped = Text.plural(committed, "op")
-        printOk($"  committed {Stdlib.String.first(hash, 8)}: {stamped}{movedNote}{heldNote}.")
+        let parts = Stdlib.List.concat(Changes.counts(lines), Stdlib.List.concat(moved, held))
+        Stdlib.printLine(
+          Changes.verdict(
+            state.output,
+            $"committed {Stdlib.String.first(hash, 8)} {message}",
+            parts))
+
         state
 
 
@@ -715,9 +691,8 @@ let help(_state: AppState): String =
     "you LOOK at them as one dep-closed change, let propagation run over"
     "the final versions, and bless the result."
     ""
-    "  CHANGED           the names you bound (five edits to one fn appear once);"
-    "                    `>` marks one that followed your edit rather than being one"
-    "  REMOVED           names this commit takes away"
+    "  + ~ > -           one line per name: new, changed by you, followed"
+    "                    your edit, removed (five edits to one fn appear once)"
     "  PROPAGATES TO     what references an older version, and will be"
     "                    repointed"
     "  CONFLICTS         what a merge or rebase auto-resolved,"

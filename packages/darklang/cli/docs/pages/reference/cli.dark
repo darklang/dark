@@ -153,6 +153,36 @@ not a global flag. These commands take it:
 
 """
   + jsonCommands()
-  + "\n\n"
+  + """
+
+## Reading changes
+
+`status`, `diff`, `commit` and `show` print one line per name, the same way:
+
+```
+~ fn   Me.Shop.label
+> fn   Me.Shop.receipt
+~ fn   Me.Shop.sum       (was Me.Shop.total)
+- val  Me.Shop.taxRate
++ fn   Me.Shop.withTax
+draft on main: 1 new, 2 changed, 1 followed, 1 removed
+```
+
+```
++   new
+~   changed by you: an edit, a rename or a move
+>   followed: the same source, now using a newer version of something
+-   removed
+```
+
+- Names are full names, sorted by module and then by name, so the same
+  change reads the same in every command.
+- The last line is the verdict, and the exit code agrees with it. Hints and
+  notes go above it, so the tail of the output always holds the outcome.
+- Hashes appear only in `--json`.
+- Plain output is the same lines, with fields split by tabs:
+  `grep '^[-+~>]'` keeps the rows.
+
+"""
   + commandIndex()
   + "\n"

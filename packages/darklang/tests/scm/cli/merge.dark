@@ -238,7 +238,7 @@ test aMergeLeavesMainsOwnDraftAlone =
       says(
         dark,
         [ "diff", "feat" ],
-        "is merged",
+        "feat vs main: merged",
         "its diff says it is merged") ])
 
 
@@ -436,11 +436,16 @@ test anUnbindOnABranchTakesTheNameOffMainWhenItMerges =
         "the unbind is authored on the branch")
 
       notFound(dark, "Tests.App.gone()", "the name is gone on the branch")
-      says(dark, [ "status" ], "1 item removed", "status names the removal")
+      saysAll(
+        dark,
+        [ "status" ],
+        [ "Tests.App.gone", "1 removed" ],
+        "status names the removal")
+
       saysAll(
         dark,
         [ "commit", "remove gone", "-y" ],
-        [ "REMOVED (1)", "Tests.App.gone" ],
+        [ "1 removed", "Tests.App.gone" ],
         "commit's review lists it by name")
 
       switch(dark, "main")

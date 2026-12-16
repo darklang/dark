@@ -6,12 +6,7 @@ test aSaveIsADraftUntilItIsCommitted =
   scenario(fun dark ->
     [ draftIsEmpty(dark, "a fresh store has an empty draft")
       saveNumber(dark, "Tests.App.a", "1")
-      says(
-        dark,
-        [ "status" ],
-        "draft: 1 item changed",
-        "status counts the save")
-
+      says(dark, [ "status" ], "draft on main: 1 new", "status counts the save")
       same(draft(dark), [ "new Tests.App.a" ], "status --json names it as new")
       evals(dark, "Tests.App.a()", "1", "a saved function runs straight away")
       same(commits(dark), [], "but nothing is committed yet")
@@ -246,7 +241,12 @@ test aCommitOnAPipeAsksAndNeedsAMessage = scenario(fun dark ->
       "`dark commit gated -y` does it without asking",
       "nothing commits without an answer, and the refusal names the command that does")
 
-    says(dark, [ "status" ], "1 item changed", "and the draft is still there")
+    says(
+      dark,
+      [ "status" ],
+      "draft on main: 1 new",
+      "and the draft is still there")
+
     refuses(
       dark,
       [ "commit", "-y" ],
@@ -262,7 +262,7 @@ test aCommitOnAPipeAsksAndNeedsAMessage = scenario(fun dark ->
     says(
       dark,
       [ "commit", "gated for real", "-y" ],
-      ": 2 ops",
+      "committed ",
       "with a message and -y it lands")
 
     same(commits(dark), [ "gated for real" ], "as one commit") ])
@@ -292,7 +292,7 @@ test aTypeErrorRefusalNamesTheItemAndAFixUnblocksIt = scenario(fun dark ->
     says(
       dark,
       [ "commit", "taking it", "-y", "--allow-type-errors" ],
-      ": 4 ops",
+      ": 2 new",
       "--allow-type-errors takes it")
 
     says(
@@ -341,7 +341,7 @@ test aCommitRefusesAReferenceThatNeverResolvesButNotAForwardOne =
       says(
         dark,
         [ "commit", "unresolved", "--allow-unresolved", "-y" ],
-        ": 2 ops",
+        "unresolved: 1 new",
         "--allow-unresolved records it as it is")
 
       // the caller is saved first and resolves once the callee is saved, before commit looks

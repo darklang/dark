@@ -137,11 +137,11 @@ test lsAndTreePrintRows = Instance.withInstance(fun i ->
           "\n")) ]))
 
 
-test statusPrintsItsFields = Instance.withInstance(fun i ->
+test statusPrintsItsVerdict = Instance.withInstance(fun i ->
   let (code, out, err) = piped(i, [ "status" ])
   Stdlib.Test.all(
     [ Instance.exitedWith(code, 0, "status")
-      out |> Stdlib.Test.equal("branch\tmain\ndraftOps\t0\nconstraints\t0")
+      out |> Stdlib.Test.equal("clean on main")
       err |> Stdlib.Test.equal("") ]))
 
 
@@ -156,7 +156,7 @@ test theFlagsGoAnywhere = Instance.withInstance(fun i ->
 
   let (_, scriptSaw, _) = Instance.streams(i, [ "--plain", "run", path, "a" ])
   Stdlib.Test.all(
-    [ Instance.says(after, "branch\tmain", "--plain after the command")
+    [ Instance.says(after, "clean on main", "--plain after the command")
       before |> Stdlib.Test.equal(after)
       scriptSaw |> Stdlib.Test.equal("a") ]))
 

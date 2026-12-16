@@ -999,7 +999,7 @@ let aMismatchedImplementationIsReportedAtSave =
             (impl "let show(p: Int64): String = \"ok\"")
             "type error"
             "a matching implementation reports nothing"
-        do! shows state [ "commit"; "matched"; "-y" ] " ops." "and commits"
+        do! shows state [ "commit"; "matched"; "-y" ] "committed " "and commits"
         do! evals state "Tests.Mism.Show.show(5)" "ok" "and dispatches"
       })
 

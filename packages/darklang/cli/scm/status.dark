@@ -4,10 +4,9 @@ module Darklang.Cli.Status
 //
 // Editing is silent by design: no propagation prompts, no walls of generated ops, nothing nagging you when
 // you change a fn five times in a row. The cost of that quiet is that you need somewhere to look, and this
-// is it: one line saying what's in your draft, what committing it would repoint, and whether anything is
-// waiting on you. If it can't be said in a line or two, it belongs in `dark commit`, not here.
+// is it: a line per name in your draft, then one verdict line.
 
-/// The full structured view. `dark status` prints a line of it; plain and `--json` hand over all of it.
+/// The full structured view, for `--json`. The text is a line per name and a verdict.
 let statusJson(state: AppState): ScmJson.StatusJson =
   let p = SCM.Draft.read()
   let items =
@@ -28,86 +27,44 @@ let statusJson(state: AppState): ScmJson.StatusJson =
       constraints = p.constraints }
 
 
-/// Where you are, always, before what you have: a draft summary that doesn't name its branch reads the
-/// same on main as on a branch.
-let branchLine(state: AppState): Unit =
+/// The branch by name, or by id when it has none.
+let branchHandle(state: AppState): String =
   match state.currentBranchId with
-  | id when SCM.Branch.isMain(id) ->
-    Stdlib.printLine(Stdlib.Cli.UI.Colors.hint($"On branch {SCM.Branch.mainBranchName}"))
+  | id when SCM.Branch.isMain(id) -> SCM.Branch.mainBranchName
   | id ->
-    // Fall back to the id: a branch first registered by authoring rather than by `switch` has no name, and
-    // "On branch " with nothing after it is worse than an id you can act on.
-    let handle =
-      match SCM.Branch.get(id) with
-      | Some(b) -> if b.name == "" then Stdlib.display(id) else b.name
-      | None -> Stdlib.display(id)
-
-    Stdlib.printLine(Stdlib.Cli.UI.Colors.hint($"On branch {handle}"))
+    match SCM.Branch.get(id) with
+    | Some(b) -> if b.name == "" then Stdlib.display(id) else b.name
+    | None -> Stdlib.display(id)
 
 
-let executePretty(state: AppState): AppState =
-  // `SCM.Draft.counts`, not a `Picture`: this runs on every invocation and only ever prints numbers.
-  //
-  // `changed` counts what you edited AND what followed your edit, since both get committed; `followed`
-  // is how many of them propagation did, and one number for both would hide it. `removed` counts names
-  // the draft takes away, which are bindings gone rather than bindings changed. `constraints` is a
-  // COUNT and never a list: they are a standing property of the STORE rather than of your draft, so
-  // they show even on a clean tree, and a list here is a thing you learn to scroll past.
+/// The draft's lines and verdict, for `status` and a bare `diff`.
+let printDraft(state: AppState): AppState =
+  let mode = state.output
   let s = SCM.Draft.counts()
-  branchLine(state)
+  let p = SCM.Draft.read()
+  let items =
+    ScmJson.changedItems(
+      state.currentBranchId,
+      p.propagated,
+      Commit.previousHashesOfAll(state.currentBranchId, p.bindings))
 
-  // `s.ops` is in the clean test, not just the three name-shaped counts. An op that binds no name --
-  // a deprecation, a restore, an ack -- is still uncommitted work, and counting only bindings reported
-  // "clean" right after `dark delete X`, with the Deprecate sitting in the draft waiting to be swept
-  // into whatever got committed next. Same mistake `discard` made about the same ops.
-  if s.changed == 0 && s.removed == 0 && s.conflicts == 0 && s.ops == 0 then
-    printOk("clean: nothing changed since your last commit.")
-
-    // Nothing in a clean tree is yours, so say the constraints stand on their own.
-    if s.constraints > 0 then
-      printHint(
-        $"""{Text.plural(s.constraints, "standing constraint")} in the store: `dark constraints`""")
-  else
-    let parts =
-      Stdlib.List.concat(
-        Stdlib.List.concat(
-          (if s.changed == 0 then
-             []
-           else if s.followed == 0 then
-             [ $"{Text.plural(s.changed, "item")} changed" ]
-           else if s.changed == s.followed then
-             // Everything here followed something (a version restore, a dependency upgrade);
-             // "0 items changed, 1 followed" states a zero nobody typed.
-             [ $"{Text.plural(s.followed, "item")} followed" ]
-           else
-             // What you did and what followed, separately; see `Summary.followed`.
-             [ $"{Text.plural(s.changed - s.followed, "item")} changed, {Stdlib.display(s.followed)} followed" ]),
-          if s.removed == 0 then [] else [ $"{Text.plural(s.removed, "item")} removed" ]),
-        Stdlib.List.concat(
-          (if s.repoints == 0 then
-             []
-           else
-             [ $"{Text.plural(s.repoints, "dependent")} will repoint" ]),
-          if s.conflicts == 0 then
-            []
-          else
-            [ $"{Text.plural(s.conflicts, "conflict")} to review" ]))
-
-    // Nothing name-shaped to describe, but ops all the same: say what they are rather than printing
-    // "draft: " with an empty list after it.
-    if Stdlib.List.isEmpty(parts) then
-      printOk(
-        $"""draft: {Text.plural(s.ops, "op")}, no changed names (no new version: restores, deprecations, docs, acks)""")
-
+  let lines = Changes.ofDraft(state.currentBranchId, items, p.removed)
+  Changes.render(mode, lines) |> Stdlib.List.iter(fun l -> Stdlib.printLine(l))
+  let pretty = mode == Output.Mode.Pretty
+  if pretty then
+    if s.conflicts > 0 then
+      printHint("`dark conflicts` to review them")
+    else if Stdlib.Bool.not(Stdlib.List.isEmpty(lines)) then
       printHint("`dark commit \"<message>\"` to review + commit (it asks first)")
     else
-      printOk($"""draft: {Stdlib.String.join(parts, ", ")}""")
-
-    if s.conflicts > 0 then printHint("`dark conflicts` to review them")
+      ()
 
     // Split what this draft caused from what was already there: on a store with standing
     // constraints, one number reads as "your edit broke N things".
-    if s.constraints > 0 then
+    if s.constraints > 0 && Stdlib.List.isEmpty(lines) && s.ops == 0 then
+      printHint(
+        $"""{Text.plural(s.constraints, "standing constraint")} in the store: `dark constraints`""")
+    else if s.constraints > 0 then
       let mine =
         if s.constraintsFromDraft == 0 then
           "none from this draft"
@@ -116,15 +73,43 @@ let executePretty(state: AppState): AppState =
 
       printHint(
         $"""{Text.plural(s.constraints, "constraint")} outstanding, {mine}: `dark constraints`""")
+  else
+    ()
 
-    if s.changed > 0 || s.removed > 0 then
-      // "it asks first": to a git reflex, commit is the one verb you do not run to look, and the
-      // review screen is exactly where the names this line withholds live.
-      printHint("`dark commit \"<message>\"` to review + commit (it asks first)")
+  storeHealth()
+  let branch = branchHandle(state)
+  let extra =
+    Stdlib.List.concat(
+      (if s.repoints == 0 then
+         []
+       else
+         [ $"{Text.plural(s.repoints, "dependent")} will repoint" ]),
+      if s.conflicts == 0 then
+        []
+      else
+        [ $"{Text.plural(s.conflicts, "conflict")} to review" ])
 
-  // Store health, reported here rather than behind a verb: a check you have to remember to run is a check
-  // nobody runs. Silent when the store is fine, which is almost always. On stderr, as a warning: the
-  // draft line above is the answer, and a pipe reading it should not get the store's health too.
+  let parts = Stdlib.List.concat(Changes.counts(lines), extra)
+  let verdict =
+    if Stdlib.List.isEmpty(parts) then
+      // an op that binds no name -- a deprecation, a restore, an ack -- is still uncommitted work
+      if s.ops == 0 then
+        Changes.verdict(mode, $"clean on {branch}", [])
+      else
+        Changes.verdict(
+          mode,
+          $"draft on {branch}",
+          [ "no changed names (restores, deprecations, docs or acks)" ])
+    else
+      Changes.verdict(mode, $"draft on {branch}", parts)
+
+  Stdlib.printLine(verdict)
+  state
+
+
+/// Store health, reported here rather than behind a verb: a check you have to remember to run is a
+/// check nobody runs. Silent when the store is fine, which is almost always.
+let storeHealth(): Unit =
   match SCM.StoreHealth.problems() with
   | [] -> ()
   | problems ->
@@ -142,20 +127,16 @@ let executePretty(state: AppState): AppState =
         Stdlib.Cli.UI.Colors.dimText("  these are in a projection, so a reload rebuilds them."))
 
     if anyCanonical then
-      // "the rest" only when there IS a rest to be the rest of.
       let lead = if anyRefoldable then "the rest are" else "these are"
-
-      // Only what the canonical problems have in COMMON. What each one costs differs, so that belongs in
-      // the problem's own line, not in a shared footer.
       Stdlib.printErrorLine(
         Stdlib.Cli.UI.Colors.dimText(
           $"  {lead} in the op log itself, so a reload replays them unchanged."))
 
-  state
-
 
 let execute(state: AppState, _args: List<String>): AppState =
-  Output.answer(state, (fun () -> executePretty(state)), fun () -> statusJson(state))
+  match state.output with
+  | Json -> Output.answer(state, (fun () -> state), fun () -> statusJson(state))
+  | _ -> printDraft(state)
 
 
 let help(_state: AppState): String =
@@ -164,14 +145,18 @@ let help(_state: AppState): String =
     "nothing prompts you mid-flow."
     "This is the only signal you get until you ask for more."
     ""
-    "  draft: 3 items changed, 2 dependents will repoint, 1 conflict to review"
+    "  + fn   Me.Shop.withTax"
+    "  ~ fn   Me.Shop.sum      (was Me.Shop.total)"
+    "  > test Me.Shop.Tests.labelA"
+    "  - val  Me.Shop.taxRate"
+    "  draft on main: 1 new, 1 changed, 1 followed, 1 removed"
     ""
-    "  items changed        names you bound since your last commit"
-    "                       (five edits to one fn count once)"
-    "  dependents repoint   what still references an older version, and"
-    "                       would be repointed on commit"
-    "  conflicts            recorded by a merge or rebase, already"
-    "                       auto-resolved, waiting on your ok"
+    "  +  new          ~  changed by you (an edit or a rename)"
+    "  >  followed: same source, now using a newer version of something"
+    "  -  removed"
+    ""
+    "  Five edits to one fn count once. \"will repoint\" counts what still"
+    "  references an older version, and would be repointed on commit."
     ""
     "  dark commit      review the above and commit it"
     "  dark conflicts   review what was auto-resolved"

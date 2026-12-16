@@ -25,7 +25,7 @@ test historyOnMainListsCommitsNewestFirst =
       says(
         dark,
         [ "show", newestCommit(dark) ],
-        "Tests.App.b\n+ let b(): Int64 =\n+   2",
+        "Tests.App.b\n    + let b(): Int64 =\n    +   2",
         "and the source it added")
 
       says(
@@ -69,7 +69,7 @@ test showDiffsWhatACommitChanged = scenario(fun dark ->
     [ says(
         dark,
         [ "show", newestCommit(dark) ],
-        "Tests.App.limit\n  let limit(): Int64 =\n-   30\n+   45",
+        "Tests.App.limit\n      let limit(): Int64 =\n    -   30\n    +   45",
         "the changed lines, with the line around them")
 
       doesNotSay(
@@ -81,13 +81,19 @@ test showDiffsWhatACommitChanged = scenario(fun dark ->
       says(
         dark,
         [ "show", newestCommit(dark) ],
-        "same source, now calling the new versions: Tests.App.over",
+        "longer limit (follows",
+        "the verdict names the commit and the one before it")
+
+      saysAll(
+        dark,
+        [ "show", newestCommit(dark) ],
+        [ "Tests.App.over", "1 changed, 1 followed" ],
         "a caller that only followed is one line")
 
       says(
         dark,
         Stdlib.List.concat([ "show" ], ids),
-        "  first",
+        " first (follows",
         "several commits in one call") ]))
 
 
@@ -151,7 +157,7 @@ test diffShowsTheDraftOrWhatABranchChanges =
       saysAll(
         dark,
         [ "diff" ],
-        [ "CHANGED", "Tests.App.draftOnly" ],
+        [ "draft on main: 1 new", "Tests.App.draftOnly" ],
         "diff on its own lists the draft as changes")
 
       run(dark, [ "discard", "-y" ])
@@ -162,7 +168,7 @@ test diffShowsTheDraftOrWhatABranchChanges =
       says(
         dark,
         [ "diff", "feat" ],
-        "changes 2 names vs its parent",
+        "feat vs main: 1 new, 1 changed",
         "diff <branch> counts what the branch changes")
 
       same(

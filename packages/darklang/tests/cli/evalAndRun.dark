@@ -59,13 +59,13 @@ test statusSaysWhereYouAre = Instance.withInstance(fun i ->
   let out = Instance.said(i, [ "status" ])
   Stdlib.Test.all(
     [ Stdlib.Test.expect(
-        Stdlib.String.contains(out, "clean:")
-        || Stdlib.String.contains(out, "draft:"),
+        Stdlib.String.contains(out, "clean on")
+        || Stdlib.String.contains(out, "draft on"),
         $"status says whether there is uncommitted work: {out}")
 
       Instance.says(
         out,
-        "On branch",
+        "on main",
         "status names the branch, main included") ]))
 
 

@@ -20,4 +20,4 @@ test eitherSideOfTheCommand = Instance.withInstance(fun i ->
       Instance.exitedWith(inputBefore, 0, "--no-input before the command")
       Instance.exitedWith(inputAfter, 0, "--no-input after the command")
       Instance.exitedWith(colorBefore, 0, "--no-color before the command")
-      Instance.says(colorOut, "On branch main", "status answers") ]))
+      Instance.says(colorOut, "clean on main", "status answers") ]))

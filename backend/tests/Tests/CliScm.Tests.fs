@@ -880,7 +880,8 @@ let private aFailedJsonCommitExitsNonzero =
         Expect.isFalse
           (doc.RootElement.GetProperty("committed").GetBoolean())
           $"and stdout is still the JSON, saying nothing was committed: {out}"
-        do! shows state [ "status" ] "1 item changed" "the draft is still there"
+        do!
+          shows state [ "status" ] "draft on main: 1 new" "the draft is still there"
 
         do! discardAll state
       })

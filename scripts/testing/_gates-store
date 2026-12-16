@@ -132,12 +132,12 @@ gate_first_day() {
   echo "First day on $(basename "$ARTIFACT"), from an empty home:"
 
   # 1. First run at all. This is where the seed is unpacked and the package DB grown from ops.
-  want "first run reports a clean tree" "^(clean:|draft:)" status
+  want "first run reports a clean tree" "^(clean|draft) on " status
 
   # 2. Author something and run it. The thing the language is for.
   want "authoring a fn"    "Created function FirstDay\.Hello\.greet" fn /FirstDay.Hello.greet '(name: String) : String = "hi " + name'
   want "and running it"    "^hi world$"      eval 'FirstDay.Hello.greet("world")'
-  want "status sees it"    "^draft: 1 item"  status
+  want "status sees it"    "^draft on main: 1 new"  status
 
   # 2b. The rest of a first hour: a script with arguments, a module with a test, a request and its
   # trace, and a read that is refused until one grant allows it.
@@ -163,9 +163,9 @@ gate_first_day() {
   want "the read works"       "kept on disk"         eval "Stdlib.Cli.File.readText(\"$HOMEDIR/note.txt\")"
 
   # 3. Commit it, and read the commit back.
-  want "committing"        "^ *committed [0-9a-f]{8}: [0-9]+ op" commit "first day" -y
+  want "committing"        "^ *committed [0-9a-f]{8} first day: [0-9]+ new" commit "first day" -y
   want "commits lists it"  "first day"       commits
-  want "tree is clean"     "^clean:"         status
+  want "tree is clean"     "^clean on "      status
 
   # 4. A branch, isolated from main.
   want "starting a branch" "^(started|switched|on) .*firstday" branch create firstday
@@ -174,9 +174,9 @@ gate_first_day() {
   # Merge refuses uncommitted branch work, so the branch has to commit before it can be merged.
   # Without this the merge below never happens, and "main sees it now" then fails about a branch
   # that was never merged rather than about anything main did. `_gates-ui`'s workspace fixture
-  # carries the same note for the same reason. The op count is asserted with it, because a commit
+  # carries the same note for the same reason. The count is asserted with it, because a commit
   # that reports committing nothing is exactly what this step is here to catch.
-  want "committing the branch" "^ *committed [0-9a-f]{8}: [0-9]+ op" --branch firstday commit "first day on a branch" -y
+  want "committing the branch" "^ *committed [0-9a-f]{8} first day on a branch: 1 new" --branch firstday commit "first day on a branch" -y
 
   # 5. Merge it, and main can.
   want "merge --dry-run"   "would merge"     --branch firstday merge firstday --dry-run
@@ -213,8 +213,8 @@ gate_first_day() {
   dark --branch main fn /FirstDay.Hello.doomed '() : Int64 = 1' >/dev/null 2>&1 || true
   dark --branch main commit "before deleting" -y >/dev/null 2>&1 || true
   want "delete deprecates it"   "^ *Deleted "  --branch main delete fn FirstDay.Hello.doomed -y
-  want "and it is committable"  "^ *committed [0-9a-f]{8}: [0-9]+ op" --branch main commit "retire it" -y
-  want "leaving a clean tree"   "^clean:"        --branch main status
+  want "and it is committable"  "^ *committed [0-9a-f]{8} retire it$" --branch main commit "retire it" -y
+  want "leaving a clean tree"   "^clean on "     --branch main status
 
   # 7. And you can walk away from a draft.
   dark fn /FirstDay.Hello.scratch '() : Int64 = 5' >/dev/null 2>&1 || true
@@ -244,7 +244,7 @@ gate_first_day() {
   # shellcheck disable=SC2317  # reached through want, which calls `dark`
   dark() { ( cd "$INSTALLED" && HOME="$INSTALLED" "$INSTALLED/.darklang/bin/dark" --pretty "$@" 2>&1 ); }
   want "installed: first run seeds the store" "^2$"  eval '1 + 1'
-  want "installed: and it stays seeded"       "^(clean:|draft:)" status
+  want "installed: and it stays seeded"       "^(clean|draft) on " status
 
   if [[ "$failures" -gt 0 ]]; then
     echo "$failures first-day step(s) failed."

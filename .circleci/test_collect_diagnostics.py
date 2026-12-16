@@ -250,8 +250,8 @@ root.mkdir(parents=True, exist_ok=True)
 with sqlite3.connect(root / 'data.db') as db:
   db.execute('CREATE TABLE IF NOT EXISTS evidence (message TEXT)')
 if os.environ.get('FIXTURE_PASS') == 'true':
-  print('''clean:
-draft: 1 item
+  print('''clean on main
+draft on main: 1 new
 Created function FirstDay.Hello.greet
 Created function FirstDay.Hello.only
 hi world
@@ -261,7 +261,9 @@ FirstDay.Walk.router
 twice 2 is 4
 dark permissions allow
 kept on disk
-committed abcdef12: 1 op
+committed abcdef12 first day: 1 new
+committed abcdef12 first day on a branch: 1 new
+committed abcdef12 retire it
 first day
 started firstday
 not found

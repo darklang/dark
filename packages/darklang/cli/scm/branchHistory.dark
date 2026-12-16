@@ -3,13 +3,6 @@ module Darklang.Cli.Branch
 // `branch ops` and `diff`: a branch's op sequence, its net effect vs its parent, and their rendering.
 // Part of the Darklang.Cli.Branch module, shared with branch.dark and branchMerge.dark.
 
-/// The module part of a dotted name, for grouping. `Stachu.Thing.foo` -> `Stachu.Thing`.
-let moduleOf(dotted: String): String =
-  match Stdlib.List.dropLast(Stdlib.String.split(dotted, ".")) with
-  | [] -> dotted
-  | parts -> Stdlib.String.join(parts, ".")
-
-
 /// Whether `diff` prints each changed definition under its name. `--source` asks for it.
 type Source =
   | Show
@@ -30,19 +23,58 @@ let renderEntry(branchId: Uuid, e: SCM.PackageOps.BranchDiffEntry, hash: String)
 
 
 /// <param e>'s source against the parent's, as `show` prints a commit: `+`/`-` lines, two
-/// unchanged lines of context. A name that only follows an edit has the same source.
-let sourceChange(branchId: Uuid, e: SCM.PackageOps.BranchDiffEntry): String =
+/// unchanged lines of context. None for a name that only follows an edit: its source is the same.
+let sourceChange(branchId: Uuid, e: SCM.PackageOps.BranchDiffEntry): Option<String> =
   let newText = renderEntry(branchId, e, e.hash)
   if e.change == "new" then
-    Stdlib.String.split(newText, "\n")
-    |> Stdlib.List.map(fun l -> "+ " + l)
-    |> Stdlib.String.join("\n")
+    Some(
+      Stdlib.String.split(newText, "\n")
+      |> Stdlib.List.map(fun l -> "+ " + l)
+      |> Stdlib.String.join("\n"))
   else
     let diff = Stdlib.Diff.lines(renderEntry(branchId, e, e.parentHash), newText)
     if Commits.changedLines(diff) then
-      Stdlib.String.join(Commits.hunks(diff), "\n")
+      Some(Stdlib.String.join(Commits.hunks(diff), "\n"))
     else
-      "(same source; it uses a changed version of something)"
+      None
+
+
+/// What the parent binds that <param branchId> took away.
+let removals(branchId: Uuid): List<SCM.Conflicts.Binding> =
+  let parent = SCM.PackageOps.branchParentOf(branchId)
+  let before = SCM.PackageOps.parentBindings(parent, SCM.Branches.touchedNames(branchId))
+  let live =
+    SCM.PackageOps.liveBindingsFor(
+      branchId,
+      before |> Stdlib.List.map(fun b -> SCM.Deps.locationOf(b.owner, b.modules, b.name)))
+
+  before
+  |> Stdlib.List.filter(fun b ->
+    Stdlib.Option.isNone(
+      Stdlib.Dict.get(live, SCM.Conflicts.bindingKey(b.owner, b.modules, b.name))))
+
+
+/// One line per name the branch binds differently from its parent, and its source under it when
+/// <param source> asks.
+let diffLine(branchId: Uuid, e: SCM.PackageOps.BranchDiffEntry): (Changes.Line * Option<String>) =
+  let change = sourceChange(branchId, e)
+  let mark =
+    if e.change == "new" then
+      Changes.Mark.New
+    else
+      match change with
+      | Some(_) -> Changes.Mark.Changed
+      | None -> Changes.Mark.Followed
+
+  let effects =
+    if e.kind != "fn" || e.change == "new" then
+      []
+    else
+      Effects.added(e.parentHash, e.hash) |> Stdlib.List.map(fun name -> "+effect " + name)
+
+  (
+    Changes.Line { mark = mark, kind = Changes.kindWord(e.kind), name = e.name, notes = effects },
+    change)
 
 
 /// `dark branch diff <name> [--source]`
@@ -54,51 +86,75 @@ let executeDiff(state: AppState, branchRef: String, source: Source): AppState =
   match resolveRef(branchRef) with
   | None -> failed(state)
   | Some(branchId) ->
-    match SCM.PackageOps.branchDiffEntries(branchId) with
-    | [] ->
+    let parent = SCM.PackageOps.branchName(SCM.PackageOps.branchParentOf(branchId))
+    let subject = $"{branchRef} vs {parent}"
+    let gone = removals(branchId)
+    match SCM.PackageOps.branchDiffEntries(branchId), gone with
+    | [], [] ->
       if SCM.PackageOps.branchIsMerged(branchId) then
-        let n = Text.plural(Stdlib.List.length(SCM.PackageOps.mergedOpsOf(branchId)), "op")
-        printOk($"\"{branchRef}\" is merged: its {n} are its parent's now.")
-        printHint($"`dark branch ops {branchRef}` lists them.")
+        printHint($"`dark branch ops {branchRef}` lists what it carried.")
+        Stdlib.printLine(Changes.verdict(state.output, subject, [ "merged" ]))
       else
-        printOk($"\"{branchRef}\" changes nothing vs its parent.")
+        Stdlib.printLine(Changes.verdict(state.output, subject, [ "no changes" ]))
 
       state
-    | entries ->
-      let n = Text.plural(Stdlib.List.length(entries), "name")
-      printOk($"\"{branchRef}\" changes {n} vs its parent:")
-      entries
-      |> Stdlib.List.groupBy(fun e -> moduleOf(e.name))
-      |> Stdlib.List.iter(fun group ->
-        let (modulePath, inModule) = group
-        Stdlib.printLine("")
-        Stdlib.printLine(Stdlib.Cli.UI.Colors.boldText($"  {modulePath}"))
-        inModule
-        |> Stdlib.List.iter(fun e ->
-          let mark = if e.change == "new" then "+" else "~"
-          let leaf =
-            Stdlib.Option.withDefault(Stdlib.List.last(Stdlib.String.split(e.name, ".")), e.name)
+    | entries, _ ->
+      let renamedFrom(e: SCM.PackageOps.BranchDiffEntry): Option<String> =
+        if e.change == "new" then
+          gone
+          |> Stdlib.List.findFirst(fun b -> b.hash == e.hash)
+          |> Stdlib.Option.map(fun b -> SCM.Conflicts.fqn(b.owner, b.modules, b.name))
+        else
+          None
 
-          let short = SCM.Conflicts.shortHash(e.hash)
-          let was =
-            if e.change == "new" then
-              ""
-            else
-              $" (was {SCM.Conflicts.shortHash(e.parentHash)})"
+      let changed =
+        entries
+        |> Stdlib.List.map(fun e ->
+          match renamedFrom(e) with
+          // the same version under a new name: one line, and no source to show
+          | Some(old) ->
+            (
+              Changes.Line
+                { mark = Changes.Mark.Changed
+                  kind = Changes.kindWord(e.kind)
+                  name = e.name
+                  notes = [ "was " + old ] },
+              None)
+          | None -> diffLine(branchId, e))
 
-          Stdlib.printLine($"    {mark} {leaf}  [{e.kind}] {short}{was}{Effects.entryNote(e)}")
-          if source == Source.Show then
-            Stdlib.printLine(
-              Stdlib.Cli.UI.Colors.dimText(Conflicts.indentBlock(sourceChange(branchId, e))))
-          else
-            ()))
+      let renamed = entries |> Stdlib.List.filterMap(renamedFrom)
+      let removed =
+        gone
+        |> Stdlib.List.map(fun b -> SCM.Conflicts.fqn(b.owner, b.modules, b.name))
+        |> Stdlib.List.filter(fun name -> Stdlib.Bool.not(Stdlib.List.contains(renamed, name)))
+        |> Stdlib.List.map(fun name ->
+          let kind =
+            gone
+            |> Stdlib.List.findFirst(fun b -> SCM.Conflicts.fqn(b.owner, b.modules, b.name) == name)
+            |> Stdlib.Option.map(fun b -> Changes.kindWord(b.itemType))
+            |> Stdlib.Option.withDefault("")
 
-      if source == Source.Hide then
-        Stdlib.printErrorLine("")
+          (
+            Changes.Line { mark = Changes.Mark.Removed, kind = kind, name = name, notes = [] },
+            None))
+
+      let rows = Changes.sortedBy(Stdlib.List.concat(changed, removed), fun((line, _)) -> line)
+      let lines = rows |> Stdlib.List.map(fun((line, _)) -> line)
+      Stdlib.List.zipShortest(Changes.render(state.output, lines), rows)
+      |> Stdlib.List.iter(fun((text, (_, change))) ->
+        Stdlib.printLine(text)
+        match source, change with
+        | Show, Some(block) ->
+          Stdlib.String.splitOnNewline(block)
+          |> Stdlib.List.iter(fun l -> Stdlib.printLine("    " + l))
+        | _ -> ())
+
+      if source == Source.Hide && state.output == Output.Mode.Pretty then
         printHint("`dark diff <branch> --source` shows each definition.")
       else
         ()
 
+      Stdlib.printLine(Changes.verdict(state.output, subject, Changes.counts(lines)))
       state
 
 
@@ -142,32 +198,13 @@ let executeDiffCmd(state: AppState, args: List<String>): AppState =
   // gets the name every other tool gives it. `dark commit` reviews the same list, but reviewing is
   // not what `diff` asks for.
   | [] ->
-    let r = Commit.review(state)
-    let pretty = fun () ->
-      if Stdlib.List.isEmpty(r.changed) then
-        // Ops that bind no name (a deprecation, a restore, an ack) have nothing to show in a per-name
-        // listing, but "clean" about them is a lie: they are uncommitted. Same fix as `status`.
-        let ops = (SCM.Draft.counts()).ops
-        if ops == 0 then
-          printOk("clean: nothing changed since your last commit.")
-        else
-          printOk(
-            $"""{Text.plural(ops, "op")} to commit, no changed names (no new version: restores, deprecations, docs, acks)""")
-
-        printHint("`dark diff <branch>` compares a branch with its parent.")
-        state
-      else
-        let nameWidth = Commit.widest(r.items |> Stdlib.List.map(fun i -> i.name))
-        printOk($"  CHANGED ({Stdlib.display(Stdlib.List.length(r.changed))})")
-        r.items
-        |> Stdlib.List.iter(fun item -> Stdlib.printLine(Commit.changedLine(nameWidth, item)))
-
-        printHint("`dark commit` reviews and commits it; `dark diff <branch>` compares a branch.")
-        state
-
-    Output.answer(state, pretty, fun () ->
-      ScmJson.DraftDiffJson
-        { draftOps = (SCM.Draft.counts()).ops, changed = r.items, removed = r.removed })
+    match state.output with
+    | Json ->
+      let r = Commit.review(state)
+      Output.answer(state, (fun () -> state), fun () ->
+        ScmJson.DraftDiffJson
+          { draftOps = (SCM.Draft.counts()).ops, changed = r.items, removed = r.removed })
+    | _ -> Status.printDraft(state)
   | [id] ->
     match resolveRef(id) with
     | None -> failed(state)
@@ -175,8 +212,8 @@ let executeDiffCmd(state: AppState, args: List<String>): AppState =
       let source = Source.showIf(Stdlib.List.contains(args, "--source"))
       let pretty = fun () -> executeDiff(state, id, source)
       match source, state.output with
-      // Use the pretty listing in plain mode to show multiline definitions.
-      | Show, Plain -> pretty()
+      | _, Pretty -> pretty()
+      | _, Plain -> pretty()
       | Show, _ ->
         Output.answer(state, pretty, fun () ->
           SCM.PackageOps.branchDiffEntries(branchId)
