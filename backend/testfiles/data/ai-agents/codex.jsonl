@@ -1,0 +1,12 @@
+{"type":"thread.started","thread_id":"0199a213-81c0-7800-8aa1-bbab2a035a53"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"reasoning","text":"**Making the branch**"}}
+{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"dark fn Me.Ai.double '(x: Int64): Int64 = x * 2'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"dark fn Me.Ai.double '(x: Int64): Int64 = x * 2'","aggregated_output":"not for the screen\n","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"Made \"double\".\nIt doubles."}}
+{"type":"item.completed","item":{"id":"item_3","type":"error","message":"a warning, not the end"}}
+{"type":"turn.completed","usage":{"input_tokens":24763,"cached_input_tokens":24448,"output_tokens":122,"reasoning_output_tokens":0}}
+{"type":"turn.failed","error":{"message":"stream disconnected before completion"}}
+{"type":"error","message":"stream disconnected before completion"}
+sh: codex: not found
+__DARK_AI_DONE__

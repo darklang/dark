@@ -22,7 +22,21 @@ val aiSteps =
 
 let emptyAi(): AiRun =
   AiRun
-    { running = false, log = "", seen = 0, session = "", asked = 0, steps = aiSteps, item = 0 - 1 }
+    { running = false
+      agent = AiAgent.Claude
+      log = ""
+      seen = 0
+      session = ""
+      asked = 0
+      steps = aiSteps
+      item = 0 - 1 }
+
+
+/// The agent `config set ai.agent` picked: claude unless it says codex.
+let aiAgentSetting(): AiAgent =
+  match LanguageTools.LocalStore.configGet("ai.agent") with
+  | Some("codex") -> AiAgent.Codex
+  | _ -> AiAgent.Claude
 
 
 /// Use the checkout's dev wrapper when available, otherwise use the installed CLI.
@@ -33,9 +47,14 @@ let aiDarkCommand(): String =
     "dark"
 
 
+/// The instance's directory, which holds its store.
+let aiHome(): String =
+  (Stdlib.Cli.Env.get("HOME") |> Stdlib.Option.withDefault("/tmp")) + "/.darklang"
+
+
 /// Instance directory for the agent's prompt, log and process ID.
 let aiDir(): String =
-  (Stdlib.Cli.Env.get("HOME") |> Stdlib.Option.withDefault("/tmp")) + "/.darklang/ai"
+  aiHome() + "/ai"
 
 
 /// Instructions shared by all requests. Ask the agent to work through the Dark CLI.
@@ -59,28 +78,65 @@ let aiBriefing(): String =
   |> Stdlib.String.join("\n")
 
 
-/// Build the background command that writes to <param log>.
-let aiCommand(dir: String, log: String, session: String): String =
+/// The agent's name in the tour, and the program it runs.
+let aiAgentName(agent: AiAgent): (String * String) =
+  match agent with
+  | Claude -> ("Claude Code", "claude")
+  | Codex -> ("Codex", "codex")
+
+
+/// What goes in prompt.txt. Codex has no flag for the briefing, so its first request carries it.
+let aiPrompt(agent: AiAgent, request: String, session: String): String =
+  match agent with
+  | Claude -> request
+  | Codex -> if session == "" then aiBriefing() + "\n\n" + request else request
+
+
+/// The agent's invocation, reading its request from <param dir>, limited to `dark` commands.
+/// Claude Code takes a list of allowed commands. Codex has no such list, so it writes only in the
+/// current directory and the instance, with no network and no approvals.
+let aiAgentCall(agent: AiAgent, dir: String, session: String): String =
   let q(s: String): String = Stdlib.Cli.Process.shellQuote(s)
-  let resume = if session == "" then "" else " --resume " + q(session)
-  // plain text, so it shows in the scrollback instead of a bare "not found"
-  let missing = "the agent is Claude Code: install it so `claude` is on your PATH"
-  let agent =
-    "if command -v claude >/dev/null; then claude -p \"$(cat "
-    + q(dir + "/prompt.txt")
-    + ")\" --append-system-prompt \"$(cat "
+  let prompt = "\"$(cat " + q(dir + "/prompt.txt") + ")\""
+  match agent with
+  | Claude ->
+    let resume = if session == "" then "" else " --resume " + q(session)
+    "claude -p "
+    + prompt
+    + " --append-system-prompt \"$(cat "
     + q(dir + "/briefing.txt")
     + ")\" --allowedTools "
     + q("Bash(" + aiDarkCommand() + ":*)")
     + " --output-format stream-json --verbose"
     + resume
+  | Codex ->
+    let resume = if session == "" then "" else " resume " + q(session)
+    "codex exec --json --skip-git-repo-check --sandbox workspace-write --add-dir "
+    + q(aiHome())
+    + " -c approval_policy=never"
+    + resume
+    + " "
+    + prompt
+
+
+/// Build the background command that writes to <param log>.
+let aiCommand(agent: AiAgent, dir: String, log: String, session: String): String =
+  let q(s: String): String = Stdlib.Cli.Process.shellQuote(s)
+  let (name, program) = aiAgentName(agent)
+  // plain text, so it shows in the scrollback instead of a bare "not found"
+  let missing = $"the agent is {name}: install it so `{program}` is on your PATH"
+  let run =
+    "if command -v "
+    + program
+    + " >/dev/null; then "
+    + aiAgentCall(agent, dir, session)
     + "; else echo "
     + q(missing)
     + "; fi"
 
   // Start a separate session so we can stop the agent's process group together.
   "setsid sh -c "
-  + q(agent + " > " + q(log) + " 2>&1; echo " + aiDoneMark + " >> " + q(log))
+  + q(run + " > " + q(log) + " 2>&1; echo " + aiDoneMark + " >> " + q(log))
   + " </dev/null >/dev/null 2>&1 & echo $! > "
   + q(dir + "/pid")
 
@@ -120,49 +176,88 @@ let aiFields(line: String, name: String): List<String> =
       text)
 
 
-/// Extract commands and replies for the scrollback. Skip tool output and bookkeeping.
-let aiEntries(line: String): List<String> =
-  if Stdlib.String.contains(line, "\"type\":\"assistant\"") then
-    let commands =
-      aiFields(line, "command")
-      |> Stdlib.List.map(fun command ->
-        "  "
-        + Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "▸ ")
-        + Stdlib.Cli.UI.Colors.dimText(Text.oneLineAt(200, command)))
+let aiRan(commands: List<String>): List<String> =
+  commands
+  |> Stdlib.List.map(fun command ->
+    "  "
+    + Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "▸ ")
+    + Stdlib.Cli.UI.Colors.dimText(Text.oneLineAt(200, command)))
 
-    let said =
-      aiFields(line, "text")
-      |> listFlatMap(fun text -> Stdlib.String.split(Stdlib.String.trim(text), "\n"))
-      |> Stdlib.List.filter(fun l -> Stdlib.String.trim(l) != "")
 
-    Stdlib.List.concat(said, commands)
-  else if
-    Stdlib.String.contains(line, "\"type\":\"result\"")
-    && Stdlib.String.contains(line, "\"is_error\":true")
-  then
-    [ Stdlib.Cli.UI.Colors.error("the agent stopped with an error") ]
-  else if
+let aiSaid(texts: List<String>): List<String> =
+  texts
+  |> listFlatMap(fun text -> Stdlib.String.split(Stdlib.String.trim(text), "\n"))
+  |> Stdlib.List.filter(fun l -> Stdlib.String.trim(l) != "")
+
+
+let aiStopped(): List<String> =
+  [ Stdlib.Cli.UI.Colors.error("the agent stopped with an error") ]
+
+
+/// A line that is not one of the agent's events: nothing, or plain text, which shows too since
+/// startup errors arrive outside the JSON stream.
+let aiOther(line: String): List<String> =
+  if
     Stdlib.String.startsWith(line, "{") || Stdlib.String.trim(line) == "" || line == aiDoneMark
   then
     []
   else
-    // Show plain text too, since startup errors may arrive outside the JSON stream.
     [ Stdlib.Cli.UI.Colors.error(Text.oneLineAt(200, line)) ]
+
+
+/// Extract commands and replies for the scrollback. Skip tool output and bookkeeping.
+let aiEntries(agent: AiAgent, line: String): List<String> =
+  let has(s: String): Bool = Stdlib.String.contains(line, s)
+  match agent with
+  | Claude ->
+    if has("\"type\":\"assistant\"") then
+      Stdlib.List.concat(aiSaid(aiFields(line, "text")), aiRan(aiFields(line, "command")))
+    else if has("\"type\":\"result\"") && has("\"is_error\":true") then
+      aiStopped()
+    else
+      aiOther(line)
+  | Codex ->
+    if has("\"type\":\"item.started\"") && has("\"type\":\"command_execution\"") then
+      aiRan(aiFields(line, "command"))
+    else if has("\"type\":\"item.completed\"") && has("\"type\":\"agent_message\"") then
+      aiSaid(aiFields(line, "text"))
+    else if
+      has("\"type\":\"turn.failed\"") || Stdlib.String.startsWith(line, "{\"type\":\"error\"")
+    then
+      aiStopped()
+    else
+      aiOther(line)
+
+
+/// The session to resume, when <param line> starts one.
+let aiSession(agent: AiAgent, line: String): Option<String> =
+  let (marker, field) =
+    match agent with
+    | Claude -> ("\"subtype\":\"init\"", "session_id")
+    | Codex -> ("\"type\":\"thread.started\"", "thread_id")
+
+  if Stdlib.String.contains(line, marker) then
+    Stdlib.List.head(aiFields(line, field))
+  else
+    None
 
 
 /// Start a background request with a new log.
 let aiAsk(state: State, request: String): State =
   let o = state.onboarding
   let ai = o.ai
+  let agent = aiAgentSetting()
+  // A session belongs to the agent that started it.
+  let session = if agent == ai.agent then ai.session else ""
   let dir = aiDir()
   let log = dir + "/log-" + Stdlib.display(ai.asked + 1) + ".jsonl"
   let echo = Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.cyan, "› ") + request
   let _made =
     Stdlib.Cli.Process.run("/bin/sh", [ "-c", "mkdir -p " + Stdlib.Cli.Process.shellQuote(dir) ])
 
-  let _prompt = Stdlib.Cli.File.writeText(dir + "/prompt.txt", request)
+  let _prompt = Stdlib.Cli.File.writeText(dir + "/prompt.txt", aiPrompt(agent, request, session))
   let _briefing = Stdlib.Cli.File.writeText(dir + "/briefing.txt", aiBriefing())
-  let started = Stdlib.Cli.Process.run("/bin/sh", [ "-c", aiCommand(dir, log, ai.session) ])
+  let started = Stdlib.Cli.Process.run("/bin/sh", [ "-c", aiCommand(agent, dir, log, session) ])
   let steps =
     if request == (Stdlib.List.head(ai.steps) |> Stdlib.Option.withDefault("")) then
       Stdlib.List.drop(ai.steps, 1)
@@ -177,6 +272,8 @@ let aiAsk(state: State, request: String): State =
               ai =
                 { ai with
                     running = true
+                    agent = agent
+                    session = session
                     log = log
                     seen = 0
                     asked = ai.asked + 1
@@ -225,15 +322,14 @@ let aiTick(state: State): State =
     let finished = Stdlib.List.contains(fresh, aiDoneMark)
     let session =
       fresh
-      |> Stdlib.List.filter(fun l -> Stdlib.String.contains(l, "\"subtype\":\"init\""))
-      |> listFlatMap(fun l -> aiFields(l, "session_id"))
+      |> listFlatMap(fun l -> Stdlib.Option.toList(aiSession(ai.agent, l)))
       |> Stdlib.List.head
       |> Stdlib.Option.withDefault(ai.session)
 
     // Suppress consecutive duplicates, including across ticks, as messages grow.
     let lastShown = Stdlib.List.last(o.log) |> Stdlib.Option.withDefault("")
     let (said, _last) =
-      listFlatMap(fresh, fun l -> aiEntries(l))
+      listFlatMap(fresh, fun l -> aiEntries(ai.agent, l))
       |> Stdlib.List.fold(([], lastShown), fun(acc, entry) ->
         let (kept, previous) = acc
         if entry == previous then acc else (Stdlib.List.append(kept, entry), entry))

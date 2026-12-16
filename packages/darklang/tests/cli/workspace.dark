@@ -538,43 +538,86 @@ test promptTabsCanBeQuit =
       |> Stdlib.Test.equal(false) ])
 
 
-// Extract commands and replies from the agent stream and ignore tool output.
+// Read each agent's log into the same commands and replies, and ignore tool output.
 test agentLogIsRead =
   let plain(lines: List<String>): List<String> =
     lines |> Stdlib.List.map(fun l -> Stdlib.Cli.Tui.Text.stripSgr(l))
 
-  let ran =
-    "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Bash\",\"input\":{\"command\":\"dark fn Me.Ai.double '(x: Int64): Int64 = x * 2'\"}}]}}"
+  let sample(file: String): List<String> =
+    Stdlib.Cli.File.readText("backend/testfiles/data/ai-agents/" + file)
+    |> Stdlib.Result.withDefault("")
+    |> Stdlib.String.split("\n")
+    |> Stdlib.List.filter(fun l -> l != "")
 
-  let said =
-    "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Made \\\"double\\\".\\nIt doubles.\"}]}}"
+  let read(agent: Cli.Workspace.AiAgent, file: String): List<String> =
+    sample(file)
+    |> Cli.Workspace.listFlatMap(fun l ->
+      plain(Cli.Workspace.aiEntries(agent, l)))
 
-  let toolOutput =
-    "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"content\":\"text\":\"not for the screen\"}]}}"
+  let session(agent: Cli.Workspace.AiAgent, file: String): List<String> =
+    sample(file)
+    |> Cli.Workspace.listFlatMap(fun l ->
+      Stdlib.Option.toList(Cli.Workspace.aiSession(agent, l)))
 
+  let ran = "  ▸ dark fn Me.Ai.double '(x: Int64): Int64 = x * 2'"
   Stdlib.Test.all(
-    [ Cli.Workspace.aiFields(ran, "command")
+    [ read(Cli.Workspace.AiAgent.Claude, "claude.jsonl")
       |> Stdlib.Test.equal(
-        [ "dark fn Me.Ai.double '(x: Int64): Int64 = x * 2'" ])
+        [ "I will make the branch first."
+          ran
+          "Made \"double\"."
+          "It doubles."
+          "the agent stopped with an error"
+          "sh: claude: not found" ])
 
-      // Decode escaped quotes and newlines.
-      Cli.Workspace.aiFields(said, "text")
-      |> Stdlib.Test.equal([ "Made \"double\".\nIt doubles." ])
+      session(Cli.Workspace.AiAgent.Claude, "claude.jsonl")
+      |> Stdlib.Test.equal([ "8f1c2e4a-5b6c-4d7e-9f80-1a2b3c4d5e6f" ])
 
-      plain(Cli.Workspace.aiEntries(ran))
+      read(Cli.Workspace.AiAgent.Codex, "codex.jsonl")
       |> Stdlib.Test.equal(
-        [ "  ▸ dark fn Me.Ai.double '(x: Int64): Int64 = x * 2'" ])
+        [ ran
+          "Made \"double\"."
+          "It doubles."
+          "the agent stopped with an error"
+          "the agent stopped with an error"
+          "sh: codex: not found" ])
 
-      plain(Cli.Workspace.aiEntries(said))
-      |> Stdlib.Test.equal([ "Made \"double\".", "It doubles." ])
+      session(Cli.Workspace.AiAgent.Codex, "codex.jsonl")
+      |> Stdlib.Test.equal([ "0199a213-81c0-7800-8aa1-bbab2a035a53" ]) ])
 
-      Cli.Workspace.aiEntries(toolOutput) |> Stdlib.Test.equal([])
 
-      Cli.Workspace.aiEntries(Cli.Workspace.aiDoneMark) |> Stdlib.Test.equal([])
+// Each agent's invocation: the request, the limit to `dark` commands, and the session to resume.
+test agentCallIsBuilt =
+  let dark = Cli.Workspace.aiDarkCommand()
+  let home = Cli.Workspace.aiHome()
+  let claude = Cli.Workspace.AiAgent.Claude
+  let codex = Cli.Workspace.AiAgent.Codex
+  Stdlib.Test.all(
+    [ Cli.Workspace.aiAgentCall(claude, "/d", "s1")
+      |> Stdlib.Test.equal(
+        $"claude -p \"$(cat '/d/prompt.txt')\" --append-system-prompt \"$(cat '/d/briefing.txt')\" --allowedTools 'Bash({dark}:*)' --output-format stream-json --verbose --resume 's1'")
 
-      // Show plain text from the agent so startup failures are visible.
-      plain(Cli.Workspace.aiEntries("sh: claude: not found"))
-      |> Stdlib.Test.equal([ "sh: claude: not found" ]) ])
+      Cli.Workspace.aiAgentCall(codex, "/d", "")
+      |> Stdlib.Test.equal(
+        $"codex exec --json --skip-git-repo-check --sandbox workspace-write --add-dir '{home}' -c approval_policy=never \"$(cat '/d/prompt.txt')\"")
+
+      Cli.Workspace.aiAgentCall(codex, "/d", "s1")
+      |> Stdlib.Test.equal(
+        $"codex exec --json --skip-git-repo-check --sandbox workspace-write --add-dir '{home}' -c approval_policy=never resume 's1' \"$(cat '/d/prompt.txt')\"")
+
+      // Codex has no flag for the briefing, so its first request carries it.
+      Cli.Workspace.aiPrompt(codex, "hi", "")
+      |> Stdlib.Test.equal(Cli.Workspace.aiBriefing() + "\n\nhi")
+
+      Cli.Workspace.aiPrompt(codex, "hi", "s1") |> Stdlib.Test.equal("hi")
+
+      Cli.Workspace.aiPrompt(claude, "hi", "") |> Stdlib.Test.equal("hi")
+
+      // Without the program, the tour says which agent to install.
+      Stdlib.String.contains(
+        Cli.Workspace.aiCommand(codex, "/d", "/d/log", ""),
+        "the agent is Codex: install it so `codex` is on your PATH")
+      |> Stdlib.Test.equal(true) ])
 
 
 // Check the workspace's initial layout, prompt completions and focus changes.

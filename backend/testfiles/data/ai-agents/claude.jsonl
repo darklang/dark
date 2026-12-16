@@ -1,0 +1,9 @@
+{"type":"system","subtype":"init","cwd":"/home/me","session_id":"8f1c2e4a-5b6c-4d7e-9f80-1a2b3c4d5e6f","tools":["Bash"],"model":"claude-sonnet-4-5"}
+{"type":"assistant","message":{"content":[{"type":"text","text":"I will make the branch first."}]},"session_id":"8f1c2e4a-5b6c-4d7e-9f80-1a2b3c4d5e6f"}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"dark fn Me.Ai.double '(x: Int64): Int64 = x * 2'"}}]},"session_id":"8f1c2e4a-5b6c-4d7e-9f80-1a2b3c4d5e6f"}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"not for the screen"}]},"session_id":"8f1c2e4a-5b6c-4d7e-9f80-1a2b3c4d5e6f"}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Made \"double\".\nIt doubles."}]},"session_id":"8f1c2e4a-5b6c-4d7e-9f80-1a2b3c4d5e6f"}
+{"type":"result","subtype":"success","is_error":false,"result":"Made \"double\".","session_id":"8f1c2e4a-5b6c-4d7e-9f80-1a2b3c4d5e6f"}
+{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"8f1c2e4a-5b6c-4d7e-9f80-1a2b3c4d5e6f"}
+sh: claude: not found
+__DARK_AI_DONE__
