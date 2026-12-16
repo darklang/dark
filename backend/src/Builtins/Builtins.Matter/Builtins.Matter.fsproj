@@ -21,6 +21,7 @@
 
     <!-- Tracing (reader) -->
     <Compile Include="Libs/Traces.fs" />
+    <Compile Include="Libs/Secrets.fs" />
 
 
     <Compile Include="Builtin.fs" />

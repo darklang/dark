@@ -38,6 +38,7 @@
     <Compile Include="Host/HostClock.fs" />
     <Compile Include="Host/HostRandom.fs" />
     <Compile Include="Host/Host.fs" />
+    <Compile Include="Host/HostSecrets.fs" />
     <!-- Runtime /-->
     <Compile Include="RuntimeTypes.fs" />
     <Compile Include="PermissionCheck.fs" />

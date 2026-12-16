@@ -375,6 +375,14 @@ module Registry =
     Accepts.between(1, 2, [])
 
 
+  let acceptsSecrets(): Accepts.Accepts =
+    Accepts.subcommands(
+      [ ("list", Accepts.nothing())
+        ("set", Accepts.between(1, 1, []))
+        ("remove", Accepts.between(1, 1, [])) ],
+      Accepts.nothing())
+
+
   let acceptsPermissions(): Accepts.Accepts =
     Accepts.subcommands(
       [ ("list", Accepts.nothing())
@@ -998,6 +1006,15 @@ module Registry =
         Permissions.Command.help,
         Permissions.Command.complete)
 
+      (
+        "secrets",
+        "Set the values of declared secrets on this machine",
+        [ "secret" ],
+        acceptsSecrets,
+        Secrets.execute,
+        Secrets.help,
+        Secrets.complete)
+
       ("ops", "Read this instance's op log", [], acceptsOps, Ops.execute, Ops.help, Ops.complete)
       (
         "alias",
@@ -1255,7 +1272,7 @@ module Registry =
 
       ("Branches", [ "branch", "branches", "switch", "merge", "rebase", "diff", "resolve" ])
       ("Installation", [ "install", "update", "uninstall", "version", "install-status" ])
-      ("Security", [ "effects", "permissions" ])
+      ("Security", [ "effects", "permissions", "secrets" ])
       (
         "Utilities",
         [ "clear", "help", "docs", "tour", "quit", "experiment", "backups", "config" ]) ]
