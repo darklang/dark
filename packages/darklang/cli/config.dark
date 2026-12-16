@@ -180,6 +180,10 @@ let settings(): List<Setting> =
 type Current =
   { key: String
 
+    name: String
+
+    group: String
+
     value: String
 
     /// `set` or `default`
@@ -189,7 +193,8 @@ type Current =
 
 
 let row(s: Setting, value: String, source: String): Current =
-  Current { key = s.key, value = value, source = source, what = s.what }
+  Current
+    { key = s.key, name = s.name, group = s.group, value = value, source = source, what = s.what }
 
 
 let current(s: Setting): Current =
@@ -265,25 +270,34 @@ let execute(state: AppState, args: List<String>): AppState =
       else
         failed(state)
     else
-      let valueWidth =
-        rows
-        |> List.fold(0, fun(w, r) ->
-          let rw = String.displayWidth(r.value)
-          if rw > w then rw else w)
+      let widest(f: Current -> String): Int64 =
+        rows |> Stdlib.List.fold(0, fun(w, r) -> Stdlib.max(w, Stdlib.String.displayWidth(f(r))))
 
-      let lines =
-        rows
-        |> List.map(fun r ->
-          let key = Text.padEndToWidth(r.key, 28)
-          let value = Text.padEndToWidth(r.value, valueWidth + 2)
-          let source = Text.padEndToWidth(r.source, 9)
-          $"  {key}{value}{source}{r.what}")
+      let nameWidth = widest(fun r -> r.name) + 2
+      let keyWidth = widest(fun r -> r.key) + 2
+      let valueWidth = widest(fun r -> r.value) + 2
+      let line(r: Current): List<String> =
+        let name = Stdlib.Text.padEndToWidth(r.name, nameWidth)
+        let key = Stdlib.Text.padEndToWidth(r.key, keyWidth)
+        let value = Stdlib.Text.padEndToWidth(r.value, valueWidth)
+        [ $"  {name}{key}{value}{r.source}", $"      {r.what}" ]
 
-      List.flatten(
-        [ [ "Common configuration keys:", "" ]
-          lines
-          [ ""
-            "Use 'config get <key>' to read a value"
+      let listed =
+        groups
+        |> Stdlib.List.map(fun group ->
+          let inGroup = rows |> Stdlib.List.filter(fun r -> r.group == group)
+          Stdlib.List.flatten(
+            [ [ group ]
+              inGroup
+              |> Stdlib.List.map(line)
+              |> Stdlib.List.flatten
+
+              [ "" ] ]))
+        |> Stdlib.List.flatten
+
+      Stdlib.List.flatten(
+        [ listed
+          [ "Use 'config get <key>' to read a value"
             "Use 'config set <key> <value>' to set a value"
             "Use 'config unset <key>' to go back to the default" ] ])
       |> printLines
