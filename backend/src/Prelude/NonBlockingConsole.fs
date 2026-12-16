@@ -229,7 +229,7 @@ type private Instance =
   /// Scheduled work can be picked up by a loop outside the flow that
   /// started a capture. Carry only the output destination across that
   /// boundary, never the caller's scheduler or synchronization context.
-  static member CaptureScope() : Option<(unit -> unit) -> unit> =
+  static member CurrentCapture() : Option<(unit -> unit) -> unit> =
     let s = Instance.state
     if isNull (box s) then
       None
@@ -372,8 +372,9 @@ type private Private =
         (c.All.ToString(), c.Out.ToString(), c.Err.ToString()))
 
 
-/// Run scheduled work inside the current output capture, if any.
-let captureScope () = Instance.CaptureScope()
+/// The capture open in this flow, if any, as a way to run work inside it from
+/// any thread.
+let currentCapture () = Instance.CurrentCapture()
 
 let wait () : unit = Private.wait ()
 

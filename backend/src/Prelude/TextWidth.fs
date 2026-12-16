@@ -10,7 +10,7 @@ let private isRegionalIndicator (value : int) : bool =
 
 /// Treat U+1F000 through U+1FAFF as two columns. Some terminals draw these symbols
 /// as wide emoji even without a variation selector, including U+1F5C2.
-let isPictograph (value : int) : bool = value >= 0x1F000 && value <= 0x1FAFF
+let private isPictograph (value : int) : bool = value >= 0x1F000 && value <= 0x1FAFF
 
 /// Cells occupied by one extended grapheme cluster.
 let ofCluster (cluster : string) : int =
