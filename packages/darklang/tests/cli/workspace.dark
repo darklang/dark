@@ -1783,7 +1783,7 @@ test servingBesideTheWorkspace =
       |> Test.equal((None, Some(Cli.Workspace.servingTickMs))) ])
 
 
-// Ctrl+G opens settings. Enter copies the selected command to the prompt.
+// Ctrl+G opens settings. Enter does what the selected row says.
 test workspaceSettingsPage =
   let start = workspaceState()
   let there = Cli.Workspace.switchUx(start, Cli.Workspace.Ux.Workspace)
@@ -1802,14 +1802,9 @@ test workspaceSettingsPage =
     | Some(Continue(s)) -> s
     | _ -> st
 
-  // Build the page without permissions and approvals. Reading those requires the trusted
+  // Build the page without the grants section. Reading permissions requires the trusted
   // permissions command.
-  let pageRows =
-    List.concat(
-      [ ("  ✓ stdin", "permissions remove 'stdin'")
-        ("  + allow something more", "permissions allow ") ],
-      Cli.Workspace.configRows())
-
+  let pageRows = Cli.Workspace.configRows(there)
   let opened =
     Cli.Workspace.withWorkspace(
       there,
@@ -1817,36 +1812,66 @@ test workspaceSettingsPage =
           settings =
             Some(
               Cli.Workspace.SettingsPage
-                { rows = pageRows, at = 0, scroll = 0 }) })
+                { view = Cli.Workspace.SettingsView.Overview
+                  rows = pageRows
+                  at =
+                    Cli.Workspace.settingsNext(pageRows, 0, 1)
+                    |> Option.withDefault(0)
+                  scroll = 0 }) })
 
   let page =
     opened.onboarding.workspace.settings
     |> Option.withDefault(
-      Cli.Workspace.SettingsPage { rows = [], at = 0, scroll = 0 })
+      Cli.Workspace.SettingsPage
+        { view = Cli.Workspace.SettingsView.Overview
+          rows = []
+          at = 0
+          scroll = 0 })
 
-  let commands = page.rows |> List.map(fun r -> Tuple2.second(r))
+  let actions = page.rows |> List.map(fun r -> r.action)
+  let info(text: String): Cli.Workspace.SettingsRow =
+    Cli.Workspace.settingsInfo(text)
+
   let rows =
-    [ ("heading", "")
-      ("a", "config set a ")
-      ("", "")
-      ("b", "config set b 1") ]
+    [ info("heading")
+      Cli.Workspace.settingsRow(
+        "a",
+        Cli.Workspace.SettingsAction.Prompt("config set a "),
+        "")
+
+      info("")
+      Cli.Workspace.settingsRow(
+        "b",
+        Cli.Workspace.SettingsAction.OpenGrants,
+        "") ]
 
   Test.all(
     [ Option.isSome(opened.onboarding.workspace.settings) |> Test.equal(true)
 
-      // Each config key has a corresponding set command.
-      List.contains(commands, "config set trace.keep ") |> Test.equal(true)
-
-      List.contains(commands, "permissions allow ") |> Test.equal(true)
+      // Each setting leads to its set command.
+      List.contains(
+        actions,
+        Cli.Workspace.SettingsAction.Prompt("config set trace.keep "))
+      |> Test.equal(true)
 
       // Start on a selectable row.
-      (List.getAt(commands, page.at) |> Option.map(fun c -> c != ""))
+      (List.getAt(actions, page.at)
+       |> Option.map(fun a -> a != Cli.Workspace.SettingsAction.Info))
       |> Test.equal(Some(true))
 
-      // At an empty prompt, Enter copies the selected command.
+      // At an empty prompt, Enter puts the selected command on the line.
       ((key(opened, Cli.Stdin.Key.Key.Enter, plain)).onboarding.field.text
-       |> String.startsWith("permissions "))
+       |> String.startsWith("config set "))
       |> Test.equal(true)
+
+      // Under the page, the selected row says what Enter does.
+      Cli.Workspace.settingsActionHint(
+        Cli.Workspace.SettingsAction.Prompt("config set a "))
+      |> Test.equal("⏎ puts `config set a` on the line")
+
+      Cli.Workspace.settingsActionHint(
+        Cli.Workspace.SettingsAction.Run("permissions allow traces"))
+      |> Test.equal("⏎ runs `permissions allow traces`")
 
       // Skip informational rows and stop at the ends.
       Cli.Workspace.settingsNext(rows, 0, 1) |> Test.equal(Some(1))
@@ -1857,7 +1882,7 @@ test workspaceSettingsPage =
 
       Cli.Workspace.settingsNext(rows, 2, 0 - 1) |> Test.equal(Some(1))
 
-      // Ctrl+G or Esc closes settings.
+      // Ctrl+G or Esc closes the overview.
       Option.isNone(
         (key(opened, Cli.Stdin.Key.Key.G, ctrl)).onboarding.workspace.settings)
       |> Test.equal(true)
@@ -1870,17 +1895,18 @@ test workspaceSettingsPage =
       |> Test.equal(true) ])
 
 
-// Check restart labels, address permission reminders and the color of the approval status on a
-// function page.
+// Settings show human names under their groups, mark what `dark` reads at start and what is a
+// default, and keep the key and description for the note. A function page colors its approval
+// status.
 test workspaceSettingsKnowsMore =
   let start = workspaceState()
   let there = Cli.Workspace.switchUx(start, Cli.Workspace.Ux.Workspace)
   let plain(s: String): String = Cli.Tui.Text.stripSgr(s)
-  let rows = Cli.Workspace.configRows()
-  let texts = rows |> List.map(fun r -> plain(Tuple2.first(r)))
-  let row(key: String): String =
+  let rows = Cli.Workspace.configRows(there)
+  let texts = rows |> List.map(fun r -> plain(r.text))
+  let row(name: String): String =
     texts
-    |> List.findFirst(fun t -> String.startsWith(String.trim(t), key + " "))
+    |> List.findFirst(fun t -> String.startsWith(String.trim(t), name + " "))
     |> Option.withDefault("")
 
   let item =
@@ -1897,18 +1923,26 @@ test workspaceSettingsKnowsMore =
     |> Option.withDefault("")
 
   Test.all(
-    [ String.contains(row("exec.workers"), "on next start") |> Test.equal(true)
+    [ String.contains(row("Worker threads"), "↻") |> Test.equal(true)
 
-      String.contains(row("trace.keep"), "on next start") |> Test.equal(false)
+      String.contains(row("Traces kept"), "↻") |> Test.equal(false)
 
-      String.contains(row("http.loopback"), "on next start")
-      |> Test.equal(false)
+      String.contains(row("Reach this machine"), "↻") |> Test.equal(false)
 
-      String.contains(row("http.requestTimeoutMs"), "on next start")
-      |> Test.equal(false)
+      String.contains(row("Handler time limit (ms)"), "↻") |> Test.equal(false)
 
-      List.any(texts, fun t ->
-        String.contains(t, "a run still needs a grant for the URL"))
+      String.contains(row("Instructions per process"), "default")
+      |> Test.equal(true)
+
+      // The test instance's name, not a description of the default.
+      String.contains(row("Name in the header"), "test-instance")
+      |> Test.equal(true)
+
+      List.contains(texts, "  expert") |> Test.equal(true)
+
+      List.any(rows, fun r ->
+        String.startsWith(r.note, "http.loopback · ")
+        && String.contains(r.note, "a run still needs a grant for the URL"))
       |> Test.equal(true)
 
       // A bundled function needs no approval. Its status uses the workspace's accent color.

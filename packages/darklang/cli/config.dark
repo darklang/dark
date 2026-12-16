@@ -20,99 +20,169 @@ let nearestKey(key: String): Option<String> =
     | _ -> None
 
 
-/// A key `config list` describes: what it does, and what applies while it is not set.
+/// A key `config list` describes: what it does, and what applies while it is not set. <param name>
+/// and <param group> are how the settings page shows it; <param atStart> says `dark` reads it once,
+/// when it starts.
 type Setting =
   { key: String
+    name: String
+    group: String
     what: String
-    byDefault: String }
+    byDefault: String
+    atStart: Bool }
+
+
+/// The groups the settings page shows, in order.
+val groups = [ "running code", "serving and the web", "traces", "display", "AI", "expert" ]
 
 
 /// The keys a person is likely to set, in the order `config list` shows them. The runtime takes a
 /// few more (the expert `exec.spread*` knobs), which `config get` answers for without a default.
 let settings(): List<Setting> =
-  [ Setting { key = "exec.workers", what = "Scheduler worker threads", byDefault = "one per core" }
+  [ Setting
+      { key = "exec.workers"
+        name = "Worker threads"
+        group = "running code"
+        what = "Scheduler worker threads"
+        byDefault = "one per core"
+        atStart = true }
+
     Setting
       { key = "exec.policy"
+        name = "Scheduling policy"
+        group = "expert"
         what = "Expert: a Dark fn picking the next process"
-        byDefault = "round robin" }
+        byDefault = "round robin"
+        atStart = true }
 
     Setting
       { key = "exec.maxInstructions"
+        name = "Instructions per process"
+        group = "expert"
         what = "Expert: stop a process past this many instructions"
-        byDefault = "none" }
+        byDefault = "none"
+        atStart = false }
 
     Setting
       { key = "exec.maxBytes"
+        name = "Memory per process"
+        group = "expert"
         what = "Expert: stop a process past this many bytes allocated"
-        byDefault = "none" }
+        byDefault = "none"
+        atStart = false }
 
     Setting
       { key = "exec.spread"
+        name = "Spread list work"
+        group = "running code"
         what = "Spread list work across idle cores, on or off"
-        byDefault = "on" }
+        byDefault = "on"
+        atStart = false }
 
     Setting
       { key = "exec.storePollMs"
+        name = "Live view refresh (ms)"
+        group = "running code"
         what = "How often the workspace and live views look for a store change, in ms, at least 10"
-        byDefault = "25" }
+        byDefault = "25"
+        atStart = true }
 
     Setting
       { key = "http.requestTimeoutMs"
+        name = "Handler time limit (ms)"
+        group = "serving and the web"
         what = "serve cancels a handler past this many ms and answers 504; 0 = none"
-        byDefault = "30000" }
+        byDefault = "30000"
+        atStart = false }
 
     Setting
       { key = "http.maxConnectionsPerHost"
+        name = "Connections per host"
+        group = "serving and the web"
         what = "How many connections your code's requests keep open to one host at once"
-        byDefault = "50" }
+        byDefault = "50"
+        atStart = true }
 
     Setting
-      { key = "trace.record", what = "Keep a record of every run, on or off", byDefault = "off" }
+      { key = "trace.record"
+        name = "Record every run"
+        group = "traces"
+        what = "Keep a record of every run, on or off"
+        byDefault = "off"
+        atStart = false }
 
     Setting
       { key = "http.loopback"
+        name = "Reach this machine"
+        group = "serving and the web"
         what = "let any grant reach 127.0.0.1, not only one naming it, on or off"
-        byDefault = "off" }
+        byDefault = "off"
+        atStart = false }
 
     Setting
       { key = "http.private"
+        name = "Reach private networks"
+        group = "serving and the web"
         what = "let your code reach private network addresses, on or off"
-        byDefault = "off" }
+        byDefault = "off"
+        atStart = false }
 
     Setting
       { key = "trace.maxEvents"
+        name = "Calls kept per trace"
+        group = "traces"
         what = "How many calls one trace keeps; past it they are counted, not kept; 0 = all"
-        byDefault = "10000" }
+        byDefault = "10000"
+        atStart = false }
 
     Setting
       { key = "trace.keep"
+        name = "Traces kept"
+        group = "traces"
         what = "How many traces to keep, a served request being one; 0 = all"
-        byDefault = "200" }
+        byDefault = "200"
+        atStart = false }
 
     Setting
       { key = "trace.maxMb"
+        name = "Trace storage (MB)"
+        group = "traces"
         what = "How many MB traces may hold, logs and captured bodies; 0 = all"
-        byDefault = "256" }
+        byDefault = "256"
+        atStart = false }
 
     Setting
       { key = "listing.types"
+        name = "Types in listings"
+        group = "display"
         what = "Types in piped `docs signatures` and `view <module>`: names, short or full"
-        byDefault = "short" }
+        byDefault = "short"
+        atStart = false }
 
     Setting
       { key = "instance.name"
+        name = "Name in the header"
+        group = "display"
         what = "The name in the header of `dark`'s screen"
-        byDefault = "this machine's hostname" }
+        byDefault = "this machine's hostname"
+        atStart = false }
 
     Setting
       { key = "ai.agent"
+        name = "Agent for \"try with ai\""
+        group = "AI"
         what = "The agent the tour's \"try with ai\" runs: claude or codex"
-        byDefault = "claude" } ]
+        byDefault = "claude"
+        atStart = false } ]
 
 
 /// One row of `config list`: the value in effect, and where it came from.
 type Current =
   { key: String
+
+    name: String
+
+    group: String
 
     value: String
 
@@ -123,7 +193,8 @@ type Current =
 
 
 let row(s: Setting, value: String, source: String): Current =
-  Current { key = s.key, value = value, source = source, what = s.what }
+  Current
+    { key = s.key, name = s.name, group = s.group, value = value, source = source, what = s.what }
 
 
 let current(s: Setting): Current =
@@ -199,25 +270,34 @@ let execute(state: AppState, args: List<String>): AppState =
       else
         failed(state)
     else
-      let valueWidth =
-        rows
-        |> List.fold(0, fun(w, r) ->
-          let rw = String.displayWidth(r.value)
-          if rw > w then rw else w)
+      let widest(f: Current -> String): Int64 =
+        rows |> List.fold(0, fun(w, r) -> max(w, String.displayWidth(f(r))))
 
-      let lines =
-        rows
-        |> List.map(fun r ->
-          let key = Text.padEndToWidth(r.key, 28)
-          let value = Text.padEndToWidth(r.value, valueWidth + 2)
-          let source = Text.padEndToWidth(r.source, 9)
-          $"  {key}{value}{source}{r.what}")
+      let nameWidth = widest(fun r -> r.name) + 2
+      let keyWidth = widest(fun r -> r.key) + 2
+      let valueWidth = widest(fun r -> r.value) + 2
+      let line(r: Current): List<String> =
+        let name = Text.padEndToWidth(r.name, nameWidth)
+        let key = Text.padEndToWidth(r.key, keyWidth)
+        let value = Text.padEndToWidth(r.value, valueWidth)
+        [ $"  {name}{key}{value}{r.source}", $"      {r.what}" ]
+
+      let listed =
+        groups
+        |> List.map(fun group ->
+          let inGroup = rows |> List.filter(fun r -> r.group == group)
+          List.flatten(
+            [ [ group ]
+              inGroup
+              |> List.map(line)
+              |> List.flatten
+
+              [ "" ] ]))
+        |> List.flatten
 
       List.flatten(
-        [ [ "Common configuration keys:", "" ]
-          lines
-          [ ""
-            "Use 'config get <key>' to read a value"
+        [ listed
+          [ "Use 'config get <key>' to read a value"
             "Use 'config set <key> <value>' to set a value"
             "Use 'config unset <key>' to go back to the default" ] ])
       |> printLines
