@@ -770,6 +770,10 @@ let execute(state: AppState, args: List<String>): AppState =
       | ["show", typed, "--watch"] ->
         let fnName = TraceVerbs.canonicalFnName(state.currentBranchId, typed)
         let _ = LanguageTools.LocalStore.configSet(TraceWatch.fnKey, fnName)
+
+        let _ =
+          LanguageTools.LocalStore.configSet(TraceWatch.branchKey, display(state.currentBranchId))
+
         let view =
           LiveView.Model.View
             { name = "traces-show"

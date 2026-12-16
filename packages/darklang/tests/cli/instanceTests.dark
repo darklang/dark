@@ -100,6 +100,37 @@ test aSwitchMovesTheSession =
         60))
 
 
+/// After a `switch`, a value prints with the `Inspect` impl the session's branch has.
+test aSwitchedSessionPrintsWithTheBranchsImpl =
+  if Bool.not(Interactive.available()) then
+    Test.fail("expect is not installed, so the interactive tests cannot run")
+  else
+    Instance.withInstance(fun i ->
+      let source =
+        [ "type Price = { cents: Int64 }"
+          "impl Stdlib.Inspect for Price ="
+          "  let inspect(p: Price): String = $\"Price({p.cents})\""
+          "let p(): Price = Price { cents = 5 }" ]
+        |> String.join("\n")
+
+      let _ = Instance.ran(i, [ "switch", "-c", "priced" ])
+      let _ =
+        Instance.runWithStdin(i, [ "import", "-", "/Tests.Priced" ], source)
+
+      let _ = Instance.ran(i, [ "switch", "main" ])
+      Interactive.expectSteps(
+        i,
+        [],
+        [ Interactive.Step.Await("Run")
+          Interactive.Step.Send("switch priced\r")
+          Interactive.Step.Send("eval Tests.Priced.p()\r")
+          Interactive.Step.Await("Price(5)")
+          Interactive.Step.Send("q\r")
+          Interactive.Step.Await("Quit dark")
+          Interactive.Step.Send("y") ],
+        60))
+
+
 /// The harness tells a running child from one that has exited, on this platform.
 ///
 /// Without /proc (macOS), or with BusyBox's `ps` (Alpine), every child once looked gone,

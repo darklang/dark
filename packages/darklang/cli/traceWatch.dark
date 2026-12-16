@@ -19,6 +19,10 @@ module Darklang.Cli.TraceWatch
 val fnKey = "traces.watch.fn"
 
 
+/// The branch it was opened on, set alongside `fnKey`.
+val branchKey = "traces.watch.branch"
+
+
 type Model =
   { accountID: Option<Uuid>
 
@@ -174,7 +178,10 @@ let reload(
 
 let init(): Model =
   let accountID = None
-  let branchId = SCM.PackageOps.currentBranch()
+  let branchId =
+    LanguageTools.LocalStore.configGet(branchKey)
+    |> Option.andThen(fun s -> Uuid.parse(s) |> Result.toOption)
+    |> Option.withDefault(SCM.PackageOps.currentBranch())
 
   // `traces show <fn> --watch` sets it before opening this view; unset, nothing is followed.
   let fn = Option.withDefault(LanguageTools.LocalStore.configGet(fnKey), "")
