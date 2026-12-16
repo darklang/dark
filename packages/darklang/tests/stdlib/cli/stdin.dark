@@ -35,7 +35,9 @@ let describe(k: Stdlib.Cli.Stdin.KeyRead.KeyRead): String =
 
 /// The first event in <param s>, as all the input there is.
 let first(s: String): String =
-  match Stdlib.Cli.Stdin.Input.decode(bytesOf(s), true) with
+  match Stdlib.Cli.Stdin.Input.decode(
+          bytesOf(s),
+          Stdlib.Cli.Stdin.Input.Ending.Final) with
   | Event(Some(k), _) -> describe(k)
   | Event(None, _) -> "ignored"
   | Partial -> "partial"
@@ -50,7 +52,7 @@ let reads(s: String): List<String> =
     if pending.bytes == [] then
       Stdlib.List.reverse(acc)
     else
-      let (k, pending) = Stdlib.Cli.Stdin.Input.read(pending)
+      let (k, pending) = Stdlib.Cli.Stdin.readKey(pending)
       go(pending, Stdlib.List.prepend(acc, describe(k)))
 
   go(Stdlib.Cli.Stdin.Input.Pending { bytes = bytesOf(s), held = false }, [])
@@ -142,20 +144,28 @@ test notAReport =
 
 test splitAcrossReads =
   Stdlib.Test.all(
-    [ Stdlib.Cli.Stdin.Input.decode(bytesOf("\u{1B}[<64;3"), false)
+    [ Stdlib.Cli.Stdin.Input.decode(
+        bytesOf("\u{1B}[<64;3"),
+        Stdlib.Cli.Stdin.Input.Ending.MoreMayFollow)
       |> Stdlib.Test.equal(Stdlib.Cli.Stdin.Input.Decoded.Partial)
 
       first("\u{1B}[<64;3" + ";4M") |> Stdlib.Test.equal("WheelUp@3,2")
 
-      Stdlib.Cli.Stdin.Input.decode(bytesOf("\u{1B}[1;"), false)
+      Stdlib.Cli.Stdin.Input.decode(
+        bytesOf("\u{1B}[1;"),
+        Stdlib.Cli.Stdin.Input.Ending.MoreMayFollow)
       |> Stdlib.Test.equal(Stdlib.Cli.Stdin.Input.Decoded.Partial)
 
-      Stdlib.Cli.Stdin.Input.decode([ 226, 149 ], false)
+      Stdlib.Cli.Stdin.Input.decode(
+        [ 226, 149 ],
+        Stdlib.Cli.Stdin.Input.Ending.MoreMayFollow)
       |> Stdlib.Test.equal(Stdlib.Cli.Stdin.Input.Decoded.Partial)
 
       first("\u{1B}[1;" + "5A") |> Stdlib.Test.equal("CTRL+UpArrow")
 
-      Stdlib.Cli.Stdin.Input.decode(bytesOf("\u{1B}[200~abc"), false)
+      Stdlib.Cli.Stdin.Input.decode(
+        bytesOf("\u{1B}[200~abc"),
+        Stdlib.Cli.Stdin.Input.Ending.MoreMayFollow)
       |> Stdlib.Test.equal(Stdlib.Cli.Stdin.Input.Decoded.Partial)
 
       first("\u{1B}[200~abc" + "\u{1B}[201~") |> Stdlib.Test.equal("C 'abc'") ])
@@ -164,7 +174,9 @@ test splitAcrossReads =
 // A lone ESC waits for the rest of a sequence; when nothing comes, it is the Escape key.
 test loneEscape =
   Stdlib.Test.all(
-    [ Stdlib.Cli.Stdin.Input.decode([ 27 ], false)
+    [ Stdlib.Cli.Stdin.Input.decode(
+        [ 27 ],
+        Stdlib.Cli.Stdin.Input.Ending.MoreMayFollow)
       |> Stdlib.Test.equal(Stdlib.Cli.Stdin.Input.Decoded.Partial)
 
       first("\u{1B}") |> Stdlib.Test.equal("Escape")
@@ -190,6 +202,8 @@ test bursts = Stdlib.Test.table(
     // a paste is one read of all its text, newlines and tabs too
     ("hello\nworld\tok", [ "K 'hello\nworld\tok'" ])
     ("\r\r", [ "Enter '\n\n'" ])
+    // keys and a report typed at once all come out, in order
+    ("\r\u{1B}[A\u{1B}[<0;3;4M", [ "Enter", "UpArrow", "Left@3,2" ])
     // a bracketed paste is one read of its text, however it arrives
     ("\u{1B}[200~a\r\nb\u{1B}[201~", [ "B 'a\nb'" ]) ],
   fun((input, expected)) -> reads(input) |> Stdlib.Test.equal(expected))

@@ -231,8 +231,9 @@ opened from the CLI, each see every change. A change the watch has not reported
 is answered before parking. `Builtin.hostAwait` declares
 `{Stdin; PackageRead}` statically, the union of what any spec could need.
 
-`readKey ()` is unchanged for users; under the scheduler its body is "park on
-`[Key]`, return the key".
+`readKey(pending)` takes the bytes left from the last read and returns the key
+with what is left after it; under the scheduler it parks on `[Key]` when there is
+nothing left to decode.
 
 ## Cores: workers
 

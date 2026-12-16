@@ -99,32 +99,37 @@ the terminal at the end. Use it, and don't write that loop again.
 `Component.launch` runs a page of the CLI, so a program started with `dark run`
 writes the loop itself: start a session, present a view after each change, and
 stop at the end. To redraw on a timer too, read the key in its own process and
-wait for it with a timeout. A timeout keeps the same handle, so no key is lost:
+wait for it with a timeout. A timeout keeps the same handle, and each read hands
+back the bytes typed past its key for the next one, so no key is lost:
 
 ```
-let readKey(): Exec.Handle<Cli.Stdin.KeyRead.KeyRead> =
-  Exec.spawn(fun () -> Cli.Stdin.readKey())
+type Read =
+  (Cli.Stdin.KeyRead.KeyRead * Cli.Stdin.Input.Pending)
+
+let readKey(pending: Cli.Stdin.Input.Pending)
+  : Exec.Handle<Read> =
+  Exec.spawn(fun () -> Cli.Stdin.readKey(pending))
 
 let loop(
   count: Int64,
   session: Cli.Tui.TerminalSession.State,
-  key: Exec.Handle<Cli.Stdin.KeyRead.KeyRead>)
+  key: Exec.Handle<Read>)
   : Cli.Tui.TerminalSession.State =
   let show = fun n ->
     Cli.Tui.TerminalSession.present(session, view(n))
 
   match Exec.awaitWithin(1000, key) with
   | None -> loop(count + 1, show(count + 1), key)   // a second passed
-  | Some(k) ->
+  | Some((k, pending)) ->
     if k.keyChar == "q" then
       Cli.Tui.TerminalSession.stop(session)
     else
-      loop(count, show(count), readKey())
+      loop(count, show(count), readKey(pending))
 
 let main(args: List<String>): Int64 =
   match Cli.Tui.TerminalSession.start(view(0)) with
   | Ok(session) ->
-    let _ = loop(0, session, readKey())
+    let _ = loop(0, session, readKey(Cli.Stdin.Input.nothing()))
     0
   | Error(e) ->
     printErrorLine(e)

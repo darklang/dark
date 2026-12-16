@@ -29,7 +29,7 @@ let loop(
   state: 's,
   intervalMs: Int64,
   live: Bool,
-  watch: Stdlib.Host.Watch)
+  watch: Host.Watch)
   : Int64 =
   let state =
     match LanguageTools.Live.call(lg, state) with

@@ -295,7 +295,7 @@ let private readKeyDoesNotBlock =
         spawn
           s
           state
-          """let k = Stdlib.Cli.Stdin.readKey()
+          """let (k, _) = Stdlib.Cli.Stdin.readKey(Stdlib.Cli.Stdin.Input.nothing())
 let _ = Builtin.testTrace("key")
 k"""
       let! (sleeper : Scheduler.Process) =

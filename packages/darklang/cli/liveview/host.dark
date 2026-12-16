@@ -74,7 +74,7 @@ type Session<'model, 'msg> =
 
     /// How far this view has looked at the op log, for `Stdlib.Host.await`. Its own, so a view
     /// opened from the CLI does not take changes the CLI's loop has not seen yet.
-    watch: Stdlib.Host.Watch
+    watch: Host.Watch
 
     terminal: Cli.Tui.TerminalSession.State
 

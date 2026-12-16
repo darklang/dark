@@ -114,13 +114,16 @@ let applySubAppStep(state: AppState, step: (SubAppAction * SubApp)): AppState =
       // Wait for a key so the alternate screen does not immediately cover the command output.
       // Read a key instead of a line so Ctrl+C also returns to the workspace.
       let _ = Cli.Stderr.write(Cli.UI.Colors.dimText("\n-- any key goes back --"))
-      let _ = Cli.Stdin.readKey()
+      let (_, input) = Cli.Stdin.readKey(launched.input)
       // Pop the saved page only if the command left the stack at the expected depth.
       let resumed = Page.SubApp(newApp.onResume())
       if List.length(launched.pageStack) == List.length(state.pageStack) + 1 then
-        { launched with currentPage = resumed, pageStack = List.drop(launched.pageStack, 1) }
+        { launched with
+            currentPage = resumed
+            pageStack = List.drop(launched.pageStack, 1)
+            input = input }
       else
-        { launched with currentPage = resumed }
+        { launched with currentPage = resumed, input = input }
     | _ -> launched
 
 
@@ -419,7 +422,7 @@ let applyMouseRead(
 
 
 /// <param watch> is how far this loop has looked at the op log (`Stdlib.Host.begin`).
-let runInteractiveLoop(state: AppState, watch: Stdlib.Host.Watch): UInt8 =
+let runInteractiveLoop(state: AppState, watch: Host.Watch): UInt8 =
   if state.isExiting then
     // Clear any retained prompt region so the shell prompt takes its place.
     let _cleared = clearPromptRegion(state)
@@ -429,7 +432,7 @@ let runInteractiveLoop(state: AppState, watch: Stdlib.Host.Watch): UInt8 =
     let location = locationStr(state)
     // Sampled once per pass. A resize while idle still repaints: SIGWINCH wakes the blocking read, which
     // `Host.await` hands over as a keypress nobody handles, so we go round again and re-sample here.
-    let size = Stdlib.Cli.Tui.TerminalSession.currentSize()
+    let size = Cli.Tui.TerminalSession.currentSize()
     let (hint, contextKey, contextItems, filterPartial, filterItems) =
       computeCompletionHint(state, location)
 
@@ -475,7 +478,9 @@ let runInteractiveLoop(state: AppState, watch: Stdlib.Host.Watch): UInt8 =
         | _ -> []
 
       let awaited =
-        Host.await(watch, List.concat([ Host.EventSpec.Key, Host.EventSpec.StoreChanged ], tick))
+        Host.await(
+          { watch with input = renderedState.input },
+          List.concat([ Host.EventSpec.Key, Host.EventSpec.StoreChanged ], tick))
 
       let newState =
         match awaited.event with
@@ -520,6 +525,7 @@ let runInteractiveLoop(state: AppState, watch: Stdlib.Host.Watch): UInt8 =
 
       runInteractiveLoop(
         { newState with
+            input = awaited.watch.input
             cachedHintInput = renderedState.prompt.text
             cachedHintValue = hint
             cachedCompletionKey = contextKey

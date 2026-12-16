@@ -619,6 +619,9 @@ module Modifiers =
       shift: Bool }
 
 
+  val none = Modifiers { alt = false, ctrl = false, shift = false }
+
+
   let toString(m: Modifiers): String =
     let altPart =
       match m.alt with
@@ -667,7 +670,7 @@ module Mouse =
 
 
 module KeyRead =
-  // The result of Stdin.readKey()
+  // The result of Stdin.readKey
   type KeyRead =
     { /// The non-modifier key pressed
       key: Key.Key
@@ -756,8 +759,18 @@ module Input =
     | Partial
 
 
-  let __mods(shift: Bool, alt: Bool, ctrl: Bool): Modifiers.Modifiers =
-    Modifiers.Modifiers { alt = alt, ctrl = ctrl, shift = shift }
+  /// Whether more bytes may follow the ones <fn decode> is given.
+  type Ending =
+    | MoreMayFollow
+
+    /// Nothing more is coming: what is there is read as it stands.
+    | Final
+
+
+  /// Whether Alt was held: the byte came after an ESC.
+  type Alt =
+    | NoAlt
+    | WithAlt
 
 
   let __key(key: Key.Key, keyChar: String, mods: Modifiers.Modifiers): KeyRead.KeyRead =
@@ -856,7 +869,7 @@ module Input =
 
   /// One character typed on its own: <param code> is its byte when ASCII, 128 for another
   /// control character and -1 for any other character.
-  let __single(code: Int64, text: String, alt: Bool): KeyRead.KeyRead =
+  let __single(code: Int64, text: String, alt: Alt): KeyRead.KeyRead =
     let (key, shift, ctrl) =
       if code >= 97 && code <= 122 then
         (__letter(code - 97), false, false)
@@ -890,7 +903,11 @@ module Input =
             (Key.Key.None, false, false)
 
     let control = code >= 0 && code < 32 || code == 127 || code == 128
-    __key(key, (if control then "" else text), __mods(shift, alt && key != Key.Key.None, ctrl))
+    __key(
+      key,
+      (if control then "" else text),
+      Modifiers.Modifiers
+        { alt = alt == Alt.WithAlt && key != Key.Key.None, ctrl = ctrl, shift = shift })
 
 
   /// How many bytes a UTF-8 character starting with <param lead> takes; 0 if it can't start one.
@@ -974,7 +991,7 @@ module Input =
 
   /// `ESC [ x` for a letter x, as SCO terminals send them.
   let __sco(b: Int64): (Key.Key * Modifiers.Modifiers) =
-    let plain(key: Key.Key) = (key, __mods(false, false, false))
+    let plain(key: Key.Key) = (key, Modifiers.none)
     match b with
     | 65 -> plain(Key.Key.UpArrow)
     | 66 -> plain(Key.Key.DownArrow)
@@ -985,18 +1002,18 @@ module Input =
     | 72 -> plain(Key.Key.Home)
     | 73 -> plain(Key.Key.PageUp)
     // the back tab, which terminfo names, rather than SCO's Shift+F2
-    | 90 -> (Key.Key.Tab, __mods(true, false, false))
+    | 90 -> (Key.Key.Tab, { Modifiers.none with shift = true })
     | _ ->
       if b >= 77 && b <= 88 then
         plain(__fKey(b - 77))
       else if b == 89 then
-        (Key.Key.F1, __mods(true, false, false))
+        (Key.Key.F1, { Modifiers.none with shift = true })
       else if b >= 97 && b <= 106 then
-        (__fKey(b - 95), __mods(true, false, false))
+        (__fKey(b - 95), { Modifiers.none with shift = true })
       else if b >= 107 && b <= 118 then
-        (__fKey(b - 107), __mods(false, false, true))
+        (__fKey(b - 107), { Modifiers.none with ctrl = true })
       else if b >= 119 && b <= 122 then
-        (__fKey(b - 119), __mods(true, false, true))
+        (__fKey(b - 119), { Modifiers.none with shift = true, ctrl = true })
       else
         plain(Key.Key.None)
 
@@ -1038,10 +1055,10 @@ module Input =
   /// rxvt ends a numbered key with its modifiers instead of `~`.
   let __rxvt(b: Int64): Option<Modifiers.Modifiers> =
     match b with
-    | 126 -> Some(__mods(false, false, false))
-    | 94 -> Some(__mods(false, false, true))
-    | 36 -> Some(__mods(true, false, false))
-    | 64 -> Some(__mods(true, false, true))
+    | 126 -> Some(Modifiers.none)
+    | 94 -> Some({ Modifiers.none with ctrl = true })
+    | 36 -> Some({ Modifiers.none with shift = true })
+    | 64 -> Some({ Modifiers.none with shift = true, ctrl = true })
     | _ -> None
 
 
@@ -1071,10 +1088,10 @@ module Input =
     match bytes with
     | [27, 79, b, ...] ->
       let (key, shift) = __ss3(b)
-      found(key, keyChar(key), __mods(shift, false, false), 3)
+      found(key, keyChar(key), { Modifiers.none with shift = shift }, 3)
     | [27, 91, 91, b, ...] ->
       if b >= 65 && b <= 69 then
-        found(__fKey(b - 65), "", __mods(false, false, false), 4)
+        found(__fKey(b - 65), "", Modifiers.none, 4)
       else
         Sequence.NotOne
     | [27, 91, b, ...] when __isLetter(b) ->
@@ -1096,10 +1113,10 @@ module Input =
         if m >= 50 && m <= 56 && (__isUpper(final) || final == 126) then
           let bits = m - 49
           let mods =
-            __mods(
-              Builtin.bitwiseAnd(bits, 1) != 0,
-              Builtin.bitwiseAnd(bits, 2) != 0,
-              Builtin.bitwiseAnd(bits, 4) != 0)
+            Modifiers.Modifiers
+              { shift = Builtin.bitwiseAnd(bits, 1) != 0
+                alt = Builtin.bitwiseAnd(bits, 2) != 0
+                ctrl = Builtin.bitwiseAnd(bits, 4) != 0 }
 
           let key = if final == 126 then __numbered(n) else Tuple2.first(__ss3(final))
           found(key, "", mods, length + 3)
@@ -1142,10 +1159,10 @@ module Input =
         KeyRead.KeyRead
           { key = Key.Key.None
             modifiers =
-              __mods(
-                Builtin.bitwiseAnd(code, 4) != 0,
-                Builtin.bitwiseAnd(code, 8) != 0,
-                Builtin.bitwiseAnd(code, 16) != 0)
+              Modifiers.Modifiers
+                { shift = Builtin.bitwiseAnd(code, 4) != 0
+                  alt = Builtin.bitwiseAnd(code, 8) != 0
+                  ctrl = Builtin.bitwiseAnd(code, 16) != 0 }
             keyChar = ""
             repeat = 1
             mouse = Some(Mouse.Event { button = button, row = row - 1, column = column - 1 }) })
@@ -1169,8 +1186,8 @@ module Input =
           match __mouse(code, column, row, b) with
           | Some(read) -> Sequence.Read(read, rest)
           // a report nothing handles is skipped, never read as keys
-          | None -> Sequence.Read(__key(Key.Key.None, "", __mods(false, false, false)), rest)
-        | _ -> Sequence.Read(__key(Key.Key.None, "", __mods(false, false, false)), rest)
+          | None -> Sequence.Read(__key(Key.Key.None, "", Modifiers.none), rest)
+        | _ -> Sequence.Read(__key(Key.Key.None, "", Modifiers.none), rest)
       else
         Sequence.NotOne
 
@@ -1195,22 +1212,22 @@ module Input =
       bytes
       |> List.reverse
       |> List.findFirst(fun b -> b >= 32 && b <= 126)
-      |> Option.map(fun b -> __single(b, __text([ b ]), false))
-      |> Option.withDefault(__key(Key.Key.None, "", __mods(false, false, false)))
+      |> Option.map(fun b -> __single(b, __text([ b ]), Alt.NoAlt))
+      |> Option.withDefault(__key(Key.Key.None, "", Modifiers.none))
 
     { last with keyChar = text }
 
 
-  /// The first event in <param bytes>. With <param final>, nothing more is coming, and what is
-  /// there is read as it stands.
-  let decode(bytes: List<Int64>, final: Bool): Decoded =
+  /// The first event in <param bytes>; <param ending> says whether more may follow.
+  let decode(bytes: List<Int64>, ending: Ending): Decoded =
+    let final = ending == Ending.Final
     let ignored(rest: List<Int64>) = Decoded.Event(None, rest)
     let event(read: KeyRead.KeyRead, rest: List<Int64>) = Decoded.Event(Some(read), rest)
 
     // what isn't a sequence after all is ESC on its own, and then the rest as typed
-    let escape() = event(__single(27, "", false), List.drop(bytes, 1))
+    let escape() = event(__single(27, "", Alt.NoAlt), List.drop(bytes, 1))
     let incomplete() = if final then escape() else Decoded.Partial
-    let plain(alt: Bool, from: List<Int64>) =
+    let plain(alt: Alt, from: List<Int64>) =
       match __char(from) with
       | Some((code, text, rest)) -> event(__single(code, text, alt), rest)
       | None -> if final then event(__single(-1, "\u{FFFD}", alt), []) else Decoded.Partial
@@ -1230,7 +1247,7 @@ module Input =
       match __sequence(List.drop(bytes, 1)) with
       | Read(read, rest) ->
         let m = read.modifiers
-        event({ read with modifiers = __mods(m.shift, true, m.ctrl) }, rest)
+        event({ read with modifiers = { m with alt = true } }, rest)
       | Incomplete -> incomplete()
       | NotOne -> escape()
     | [27] -> incomplete()
@@ -1238,8 +1255,8 @@ module Input =
       match __sequence(bytes) with
       | Read(read, rest) -> event(read, rest)
       | Incomplete -> incomplete()
-      | NotOne -> if b == 91 || b == 79 then escape() else plain(true, List.drop(bytes, 1))
-    | _ -> plain(false, bytes)
+      | NotOne -> if b == 91 || b == 79 then escape() else plain(Alt.WithAlt, List.drop(bytes, 1))
+    | _ -> plain(Alt.NoAlt, bytes)
 
 
   /// Bytes typed within <param waitMs>; all of them, or none.
@@ -1252,12 +1269,12 @@ module Input =
   /// The first event in <param bytes>, waiting a little for the rest of a sequence split across
   /// reads; and the bytes it was read from, after any that arrived.
   let __next(bytes: List<Int64>): (Option<KeyRead.KeyRead> * List<Int64> * List<Int64>) =
-    match decode(bytes, false) with
+    match decode(bytes, Ending.MoreMayFollow) with
     | Event(read, rest) -> (read, rest, bytes)
     | Partial ->
       match __more(sequenceWaitMs) with
       | [] ->
-        match decode(bytes, true) with
+        match decode(bytes, Ending.Final) with
         | Event(read, rest) -> (read, rest, bytes)
         | Partial -> (None, [], bytes)
       | more -> __next(List.concat(bytes, more))
@@ -1323,7 +1340,8 @@ module Input =
       |> List.reverse
       |> String.join("")
 
-    if text == "" then
+    // a key on its own stays itself; Enter only types a newline in a paste
+    if text == "" || count == 1 then
       ({ first with repeat = count }, pending)
     else
       // text came through: it's typed, as one read, whatever key brought it
@@ -1333,7 +1351,7 @@ module Input =
   /// What a resize reads as: a key nobody handles, which sends a loop round to repaint at the
   /// new size.
   let resized(): KeyRead.KeyRead =
-    __key(Key.Key.NoName, "", __mods(false, false, false))
+    __key(Key.Key.NoName, "", Modifiers.none)
 
 
   /// The next read: a key, a paste, a burst of one key, or a mouse event; and what is left for
@@ -1343,11 +1361,13 @@ module Input =
     | [] ->
       match __more(-1) with
       | [] -> (resized(), nothing())
-      | bytes -> __first(bytes, false)
-    | bytes -> __first(bytes, pending.held)
+      | bytes -> __first(Pending { bytes = bytes, held = false })
+    | _ -> __first(pending)
 
 
-  let __first(bytes: List<Int64>, held: Bool): (KeyRead.KeyRead * Pending) =
+  let __first(pending: Pending): (KeyRead.KeyRead * Pending) =
+    let bytes = pending.bytes
+    let held = pending.held
     let (decoded, rest, _) = __next(bytes)
     match decoded with
     | None -> read(Pending { bytes = rest, held = false })
@@ -1394,8 +1414,7 @@ module Input =
         | _ -> (latest, Pending { bytes = all, held = true })
 
 
-/// Read one key press, paste, burst or mouse event. Bytes typed past it are dropped; a loop that
-/// reads again carries them with <fn Input.read> instead.
-let readKey(): KeyRead.KeyRead =
-  let (read, _) = Input.read(Input.nothing())
-  read
+/// Read one key press, paste, burst or mouse event, starting with <param pending>; and the bytes
+/// typed past it, for the next read. Start with `Input.nothing()`.
+let readKey(pending: Input.Pending): (KeyRead.KeyRead * Input.Pending) =
+  Input.read(pending)
