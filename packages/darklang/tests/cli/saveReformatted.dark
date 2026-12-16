@@ -8,7 +8,7 @@ test fnSaveDoesNotReprint = Instance.withInstance(fun i ->
       [ "fn", "Me.Fmt.double", "(x: Int64): Int64 = (x * 2)" ])
 
   let (_, viewed, _) = Instance.streams(i, [ "view", "--raw", "Me.Fmt.double" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "the save")
       Instance.doesNotSay(out, "x * 2", "nothing reprinted")
       Instance.says(
@@ -22,9 +22,9 @@ test moduleSaveDoesNotReprint = Instance.withInstance(fun i ->
   let source =
     "let top(x: Int64): Int64 = x+1\n\nmodule Sub =\n  let c(x: Int64): Int64 = (x+3)\n"
 
-  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let (code, out, _) = Instance.streams(i, [ "import", path, "/Me.Fmt" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "the save")
       Instance.doesNotSay(out, "x + 1", "nothing reprinted")
       Instance.doesNotSay(out, "x + 3", "nor in a submodule") ]))
@@ -37,11 +37,8 @@ test aPatchWithATypeErrorShowsTheDeclarationOnce =
     let (code, out) =
       Instance.runWithStdin(i, [ "edit", "Me.Fmt.inc", "--patch", "-" ], patch)
 
-    let shown =
-      Stdlib.String.split(out, "let inc(x: Int64): Int64 =")
-      |> Stdlib.List.length
-
-    Stdlib.Test.all(
+    let shown = String.split(out, "let inc(x: Int64): Int64 =") |> List.length
+    Test.all(
       [ Instance.exitedWith(code, 1, out)
         Instance.says(out, "x + \"one\"", "the stored declaration")
-        shown |> Stdlib.Test.equal(2) ]))
+        shown |> Test.equal(2) ]))

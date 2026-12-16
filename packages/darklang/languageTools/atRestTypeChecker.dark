@@ -453,7 +453,7 @@ let guarded(check: 'a -> Report, input: 'a): Report =
     // This arm empties the WHOLE batch, so say why; callers read `items`, not this.
     // stderr, never stdout: the language server reaches this from its diagnostics, and its stdout
     // is the JSON-RPC channel, where a line of prose is a malformed frame.
-    Stdlib.printErrorLine(
+    printErrorLine(
       "the at-rest checker failed over a whole batch and reported nothing: "
       + (match failure with
          | TooDeep -> "a declaration nests too deep to check"
@@ -514,10 +514,8 @@ let staticTypeToStringWith(
   | TStream(inner) -> wrapped("Stream", inner)
   | TList(inner) -> wrapped("List", inner)
   | TTuple(first, second, rest) ->
-    let parts =
-      Stdlib.List.concat([ recurse(first), recurse(second) ], Stdlib.List.map(rest, recurse))
-
-    "(" + Stdlib.String.join(parts, " * ") + ")"
+    let parts = List.concat([ recurse(first), recurse(second) ], List.map(rest, recurse))
+    "(" + String.join(parts, " * ") + ")"
   | TDict(key, value) -> "Dict<" + recurse(key) + ", " + recurse(value) + ">"
   | TCustom(hash, args) ->
     let name =
@@ -525,15 +523,12 @@ let staticTypeToStringWith(
       | Some(name) -> name
       | None -> "type #" + ProgramTypes.hashToShort(hash)
 
-    if Stdlib.List.isEmpty(args) then
+    if List.isEmpty(args) then
       name
     else
-      name + "<" + Stdlib.String.join(Stdlib.List.map(args, recurse), ", ") + ">"
+      name + "<" + String.join(List.map(args, recurse), ", ") + ">"
   | TFn(parameters, returnType) ->
-    "("
-    + Stdlib.String.join(Stdlib.List.map(parameters, recurse), ", ")
-    + ") -> "
-    + recurse(returnType)
+    "(" + String.join(List.map(parameters, recurse), ", ") + ") -> " + recurse(returnType)
   | TRigidVariable(name) -> "'" + name
   | TInferenceVariable(_) -> "_"
 
@@ -593,13 +588,13 @@ let nameRefToStringWith(resolve: ProgramTypes.Hash -> Option<String>, name: Name
     if version == 0 then
       $"Builtin.{name}"
     else
-      $"Builtin.{name}_v{Stdlib.display(version)}"
+      $"Builtin.{name}_v{display(version)}"
   | Package(hash) ->
     match resolve(hash) with
     | Some(name) -> name
     | None ->
       let hex = ProgramTypes.hashToString(hash)
-      let short = Stdlib.String.first(hex, 12)
+      let short = String.first(hex, 12)
       $"#{short}"
   | TraitMethod(traitHash, method) ->
     let traitName =
@@ -607,7 +602,7 @@ let nameRefToStringWith(resolve: ProgramTypes.Hash -> Option<String>, name: Name
       | Some(name) -> name
       | None ->
         let hex = ProgramTypes.hashToString(traitHash)
-        $"#{Stdlib.String.first(hex, 12)}"
+        $"#{String.first(hex, 12)}"
 
     $"{traitName}.{method}"
 
@@ -625,7 +620,7 @@ let siteToString(site: Site): String =
   | StatementBeforeFinalExpression -> "the statement before the final expression"
   | FunctionApplication -> "this function application"
   | FunctionArgument(position, callee) ->
-    let argument = $"argument {Stdlib.display(position + 1)}"
+    let argument = $"argument {display(position + 1)}"
     match callee with
     | Some(name) -> $"`{name}`, {argument}"
     | None -> argument
@@ -698,15 +693,15 @@ let untrustedBuiltinToString(reason: UntrustedBuiltin): String =
 /// `Shape has no case named 'Circl'. Did you mean `Circle`?` With no case near what was
 /// written, a short enum's cases are listed instead.
 let unknownCaseToString(enumName: String, written: String, cases: List<String>): String =
-  let quoted = cases |> Stdlib.List.map(fun c -> $"`{c}`")
+  let quoted = cases |> List.map(fun c -> $"`{c}`")
   let advice =
     match Suggest.sentence(Suggest.near(written, cases, [])) with
     | "" ->
-      match Stdlib.List.reverse(quoted) with
+      match List.reverse(quoted) with
       | [] -> ""
       | [only] -> $" Its only case is {only}."
-      | [last, ...restReversed] when Stdlib.List.length(cases) <= 8 ->
-        let rest = Stdlib.String.join(Stdlib.List.reverse(restReversed), ", ")
+      | [last, ...restReversed] when List.length(cases) <= 8 ->
+        let rest = String.join(List.reverse(restReversed), ", ")
         $" Its cases are {rest} and {last}."
       | _ -> ""
     | sentence -> " " + sentence
@@ -725,7 +720,7 @@ let contextToStringWith(
     | Some(name) -> name
     | None ->
       let hex = ProgramTypes.hashToString(hash)
-      let short = Stdlib.String.first(hex, 12)
+      let short = String.first(hex, 12)
       $"the type #{short}"
 
   let name = fun ref -> nameRefToStringWith(customTypeName, ref)
@@ -737,20 +732,20 @@ let contextToStringWith(
     match name with
     | Some(name) -> $"{name} is a value, not a function. Use {name} without calling it."
     | None ->
-      let typ = Stdlib.Option.withDefault(actualName, "unknown")
+      let typ = Option.withDefault(actualName, "unknown")
       $"This value has type {typ}, not a function type, and cannot be called."
   | At(site) -> $"In {siteToString(site)}"
   | Unresolved(parts) ->
     match parts with
     | [] -> "The name is unresolved"
-    | parts -> $"'{Stdlib.String.join(parts, ".")}' is unresolved"
+    | parts -> $"'{String.join(parts, ".")}' is unresolved"
   | TypeUnavailable(hash) -> $"{typeName(hash)} is not available to the checker"
   | TraitUnavailable(hash) -> $"The trait {typeName(hash)} is not available to the checker"
   | ImplMethod(traitHash, method, detail) ->
     let traitName =
       match customTypeName(traitHash) with
       | Some(name) -> name
-      | None -> $"#{Stdlib.String.first(ProgramTypes.hashToString(traitHash), 12)}"
+      | None -> $"#{String.first(ProgramTypes.hashToString(traitHash), 12)}"
 
     match code with
     | ImplMethodSet ->
@@ -773,10 +768,10 @@ let contextToStringWith(
   | Identifiers(idents) ->
     let quoted =
       idents
-      |> Stdlib.List.map(fun ident -> $"'{ident}'")
-      |> Stdlib.String.join(", ")
+      |> List.map(fun ident -> $"'{ident}'")
+      |> String.join(", ")
 
-    let noun = if Stdlib.List.length(idents) == 1 then "field" else "fields"
+    let noun = if List.length(idents) == 1 then "field" else "fields"
     match code, idents with
     | MissingRecordField, _ -> $"Record is missing {noun}: {quoted}"
     | UnknownVariable, [ident, ...near] ->
@@ -793,36 +788,35 @@ let contextToStringWith(
       if expected == 1 then
         "1 type argument"
       else
-        $"{Stdlib.display(expected)} type arguments"
+        $"{display(expected)} type arguments"
 
     let verb = if actual == 1 then "was" else "were"
     match code with
     | TooFewArguments | TooManyArguments ->
-      let args = if expected == 1 then "1 argument" else $"{Stdlib.display(expected)} arguments"
-      $"This function takes {args}, but {Stdlib.display(actual)} {verb} given"
+      let args = if expected == 1 then "1 argument" else $"{display(expected)} arguments"
+      $"This function takes {args}, but {display(actual)} {verb} given"
     | ExplicitTypeArgumentCountMismatch ->
-      $"Expected {noun}, but {Stdlib.display(actual)} {verb} given explicitly"
-    | _ ->
-      $"This type declaration expects {noun}, " + $"but {Stdlib.display(actual)} {verb} provided"
+      $"Expected {noun}, but {display(actual)} {verb} given explicitly"
+    | _ -> $"This type declaration expects {noun}, " + $"but {display(actual)} {verb} provided"
   | FunctionArgumentCount(name, expected, actual) ->
-    let subject = Stdlib.Option.withDefault(name, "This function")
-    let args = if expected == 1 then "1 argument" else $"{Stdlib.display(expected)} arguments"
+    let subject = Option.withDefault(name, "This function")
+    let args = if expected == 1 then "1 argument" else $"{display(expected)} arguments"
     let verb = if actual == 1 then "was" else "were"
-    $"{subject} takes {args}, but {Stdlib.display(actual)} {verb} given"
+    $"{subject} takes {args}, but {display(actual)} {verb} given"
   | NamedArity(ident, expected, actual) ->
-    let noun = if expected == 1 then "1 field" else $"{Stdlib.display(expected)} fields"
+    let noun = if expected == 1 then "1 field" else $"{display(expected)} fields"
     let verb = if actual == 1 then "was" else "were"
-    $"Case '{ident}' expects {noun}, " + $"but {Stdlib.display(actual)} {verb} provided"
+    $"Case '{ident}' expects {noun}, " + $"but {display(actual)} {verb} provided"
   | TypeArity(hash, expected, actual) ->
     let noun =
       if expected == 1 then
         "1 type argument"
       else
-        $"{Stdlib.display(expected)} type arguments"
+        $"{display(expected)} type arguments"
 
     let verb = if actual == 1 then "was" else "were"
-    $"{typeName(hash)} expects {noun}, " + $"but {Stdlib.display(actual)} {verb} provided"
-  | ArgumentIndex(index) -> $"There is no argument at index {Stdlib.display(index)}"
+    $"{typeName(hash)} expects {noun}, " + $"but {display(actual)} {verb} provided"
+  | ArgumentIndex(index) -> $"There is no argument at index {display(index)}"
   | UncoveredPattern(witness) ->
     match witness with
     | Some(witness) ->
@@ -861,7 +855,7 @@ let contextToStringWith(
     let traitName =
       match customTypeName(traitHash) with
       | Some(name) -> name
-      | None -> $"#{Stdlib.String.first(ProgramTypes.hashToString(traitHash), 12)}"
+      | None -> $"#{String.first(ProgramTypes.hashToString(traitHash), 12)}"
 
     // `subject` is the type the diagnostic is about, named when we know it. The run-time
     // message for the same situation says "Bool has no implementation of X", and these used
@@ -908,9 +902,9 @@ let mixedNumbersHint(left: String, right: String): String =
       "BigInt" ]
 
   let integer =
-    if right == "Float64" && Stdlib.List.contains(integers, left) then
+    if right == "Float64" && List.contains(integers, left) then
       Some(left)
-    else if left == "Float64" && Stdlib.List.contains(integers, right) then
+    else if left == "Float64" && List.contains(integers, right) then
       Some(right)
     else
       None
@@ -960,10 +954,10 @@ let tupleParameterHint(expected: StaticType, actual: StaticType): String =
   match expected, actual with
   | TFn([TTuple(_, _, rest)], _), TFn(parameters, _) ->
     let names = [ "a", "b", "c", "d", "e", "f", "g", "h" ]
-    let count = Stdlib.List.length(parameters)
-    if count == 2 + Stdlib.List.length(rest) && count <= Stdlib.List.length(names) then
+    let count = List.length(parameters)
+    if count == 2 + List.length(rest) && count <= List.length(names) then
       let noun = if count == 2 then "pair" else "tuple"
-      let pattern = Stdlib.String.join(Stdlib.List.take(names, count), ", ")
+      let pattern = String.join(List.take(names, count), ", ")
       $" (a {noun} is one argument; write `fun (({pattern})) -> ...`)"
     else
       ""
@@ -974,7 +968,7 @@ let tupleParameterHint(expected: StaticType, actual: StaticType): String =
 /// as `Stdlib.List.append(xs, [x])` written to join two lists.
 let appendListHint(callee: String, expected: StaticType, actual: StaticType): String =
   let isAppend =
-    Stdlib.List.contains(
+    List.contains(
       [ "Stdlib.List.append"
         "Darklang.Stdlib.List.append"
         "PACKAGE.Darklang.Stdlib.List.append" ],
@@ -997,8 +991,8 @@ let unwrapHint(
     match t with
     | TCustom(hash, _) ->
       match customTypeName(hash) with
-      | Some(name) when Stdlib.String.endsWith(name, "Stdlib.Result.Result") -> "Result"
-      | Some(name) when Stdlib.String.endsWith(name, "Stdlib.Option.Option") -> "Option"
+      | Some(name) when String.endsWith(name, "Stdlib.Result.Result") -> "Result"
+      | Some(name) when String.endsWith(name, "Stdlib.Option.Option") -> "Option"
       | _ -> ""
     | _ -> ""
 
@@ -1058,36 +1052,35 @@ let issueToStringWith(customTypeName: ProgramTypes.Hash -> Option<String>, issue
   | NumberOutOfRange(value, min, max), _, _ ->
     let typ =
       issue.expected
-      |> Stdlib.Option.map(fun t -> staticTypeToStringWith(customTypeName, t))
-      |> Stdlib.Option.withDefault("its type")
+      |> Option.map(fun t -> staticTypeToStringWith(customTypeName, t))
+      |> Option.withDefault("its type")
 
-    if min == "0" && Stdlib.String.startsWith(value, "-") then
+    if min == "0" && String.startsWith(value, "-") then
       $"{typ} can't be negative: `{value}`"
     else
       $"`{value}` doesn't fit in {typ} ({min} to {max})"
   | NumberLosesDigits(value, rounded), _, _ ->
     $"`{value}` would be {rounded} as a Float32, losing digits written"
-  | EnumRequiredForPattern, InvalidPattern, _ when Stdlib.Option.isSome(issue.expected) ->
+  | EnumRequiredForPattern, InvalidPattern, _ when Option.isSome(issue.expected) ->
     let matched =
       issue.expected
-      |> Stdlib.Option.map(fun t -> staticTypeToStringWith(customTypeName, t))
-      |> Stdlib.Option.withDefault("_")
+      |> Option.map(fun t -> staticTypeToStringWith(customTypeName, t))
+      |> Option.withDefault("_")
 
     if matched == "_" then
       "An enum pattern requires an enum type"
     else
       $"An enum pattern such as `Ok(x)` or `Some(x)` cannot match a {matched}"
-  | UnknownCase(written, cases), _, _ when Stdlib.Option.isSome(issue.expected) ->
+  | UnknownCase(written, cases), _, _ when Option.isSome(issue.expected) ->
     let enumName =
       issue.expected
-      |> Stdlib.Option.map(fun t -> staticTypeToStringWith(customTypeName, t))
-      |> Stdlib.Option.withDefault("The enum")
+      |> Option.map(fun t -> staticTypeToStringWith(customTypeName, t))
+      |> Option.withDefault("The enum")
 
     unknownCaseToString(enumName, written, cases)
   | At(InterpolatedSegment), TypeMismatch, Some(actual) ->
     $"String interpolation conversion must return String; got {actual}."
-  | At(OperatorOperand(operation)), TypeMismatch, Some(right)
-    when Stdlib.Option.isSome(issue.expected) ->
+  | At(OperatorOperand(operation)), TypeMismatch, Some(right) when Option.isSome(issue.expected) ->
     let symbol = PrettyPrinter.ProgramTypes.infixFnName(operation)
     let (left, toString) =
       match issue.expected, issue.actual with

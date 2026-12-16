@@ -56,20 +56,20 @@ let start(env: Model.Environment): State =
 
 /// Prepend one finding to the accumulated errors and warnings.
 let addFinding(s: State, finding: Model.Finding): State =
-  { s with findings = Stdlib.List.prepend(s.findings, finding) }
+  { s with findings = List.prepend(s.findings, finding) }
 
 
 /// Prepend a group of findings in the order supplied by the caller.
 let addFindings(s: State, findings: List<Model.Finding>): State =
   match findings with
   | [] -> s
-  | _ -> { s with findings = Stdlib.List.concat(findings, s.findings) }
+  | _ -> { s with findings = List.concat(findings, s.findings) }
 
 
 /// Record which implementation a trait call resolved to. Prepended like a finding, and
 /// read back by Items in the order the solver saw the calls.
 let addResolution(s: State, resolution: Model.Resolution): State =
-  { s with resolutions = Stdlib.List.prepend(s.resolutions, resolution) }
+  { s with resolutions = List.prepend(s.resolutions, resolution) }
 
 
 /// Allocate an inference variable distinct from all earlier Fresh variables in this state.
@@ -142,11 +142,9 @@ let validateType(s: State, at: Option<UInt64>, ty: Model.Ty): State =
 /// Later inference may reveal a forbidden type. These requirements can be saved
 /// with a generic binding and repeated for each use, like checks from dictionary literals.
 let deferDictKeys(s: State, at: UInt64, keys: List<Model.Ty>): State =
-  Stdlib.List.fold(keys, s, fun(s, key) ->
+  List.fold(keys, s, fun(s, key) ->
     let key = zonk(s, key)
-    if
-      Types.isUsableDictKey(s.env, [], key) && Stdlib.Dict.size(Types.freeVars(s.subst, key)) > 0
-    then
+    if Types.isUsableDictKey(s.env, [], key) && Dict.size(Types.freeVars(s.subst, key)) > 0 then
       queueDeferred(s, Model.Constraint.DictKey(at, key))
     else
       s)
@@ -159,16 +157,13 @@ let deferDictKeys(s: State, at: UInt64, keys: List<Model.Ty>): State =
 /// Assign TError to unresolved variables in ty after a problem has been reported.
 /// This prevents further diagnostics that would require knowing those types.
 let markUnknownsAsError(s: State, ty: Model.Ty): State =
-  let vars = Stdlib.Dict.keys(Types.freeVars(s.subst, ty))
-  { s with
-      subst =
-        Stdlib.List.fold(vars, s.subst, fun(subst, v) ->
-          Stdlib.Dict.set(subst, v, Model.Ty.TError)) }
+  let vars = Dict.keys(Types.freeVars(s.subst, ty))
+  { s with subst = List.fold(vars, s.subst, fun(subst, v) -> Dict.set(subst, v, Model.Ty.TError)) }
 
 
 /// Mark unresolved variables across several dependent types as unavailable.
 let markAllUnknownsAsError(s: State, tys: List<Model.Ty>): State =
-  Stdlib.List.fold(tys, s, fun(s, t) -> markUnknownsAsError(s, t))
+  List.fold(tys, s, fun(s, t) -> markUnknownsAsError(s, t))
 
 
 /// How deep a type comparison may go before the declaration is reported Incomplete.
@@ -238,7 +233,7 @@ let unifyDifferent(
   | TDict(leftKey, leftValue), TDict(rightKey, rightValue) ->
     unifyIn(depth, unifyIn(depth, s, at, site, leftKey, rightKey), at, site, leftValue, rightValue)
   | TTuple(l1, l2, lr), TTuple(r1, r2, rr) ->
-    if Stdlib.List.length(lr) == Stdlib.List.length(rr) then
+    if List.length(lr) == List.length(rr) then
       unifyAllIn(
         depth,
         unifyIn(depth, unifyIn(depth, s, at, site, l1, r1), at, site, l2, r2),
@@ -251,7 +246,7 @@ let unifyDifferent(
   | TFn(leftParams, leftRet), TFn(rightParams, rightRet) ->
     // Function types must have the same number of parameters, as at runtime.
     // A two-parameter function differs from a one-parameter function returning another.
-    if Stdlib.List.length(leftParams) == Stdlib.List.length(rightParams) then
+    if List.length(leftParams) == List.length(rightParams) then
       unifyIn(
         depth,
         unifyAllIn(depth, s, at, site, leftParams, rightParams),
@@ -262,10 +257,10 @@ let unifyDifferent(
     else
       mismatch(s, at, site, expected, actual)
   | TCustom(leftName, leftArgs), TCustom(rightName, rightArgs) ->
-    if leftName == rightName && Stdlib.Bool.not(isAlias(s, leftName)) then
+    if leftName == rightName && Bool.not(isAlias(s, leftName)) then
       // These types refer to the same non-alias declaration. Compare their
       // type arguments without expanding record fields or enum payloads.
-      if Stdlib.List.length(leftArgs) == Stdlib.List.length(rightArgs) then
+      if List.length(leftArgs) == List.length(rightArgs) then
         unifyAllIn(depth, s, at, site, leftArgs, rightArgs)
       else
         mismatch(s, at, site, expected, actual)
@@ -308,7 +303,7 @@ let unifyAllIn(
 
 /// Check whether the loaded declaration is an alias. Missing declarations return false.
 let isAlias(s: State, name: ProgramTypes.Hash): Bool =
-  match Stdlib.Dict.get(s.env.types, name) with
+  match Dict.get(s.env.types, name) with
   | Some(decl) ->
     match decl.definition with
     | Alias(_) -> true
@@ -337,7 +332,7 @@ let unifyExpanded(
 /// <param s> with <param v> assigned <param t>. Top-level rather than nested in `bindVar`, where
 /// it is a closure built on every binding.
 let bindTo(s: State, v: Model.Var, t: Model.Ty): State =
-  { s with subst = Stdlib.Dict.set(s.subst, v, t) }
+  { s with subst = Dict.set(s.subst, v, t) }
 
 
 /// Assign v to the other type while rejecting an assignment that would contain v
@@ -394,7 +389,7 @@ let mayContainVars(t: Model.Ty): Bool =
   | TList(_) -> true
   | TDict(_, _) -> true
   | TTuple(_, _, _) -> true
-  | TCustom(_, args) -> Stdlib.Bool.not(Stdlib.List.isEmpty(args))
+  | TCustom(_, args) -> Bool.not(List.isEmpty(args))
   | TFn(_, _) -> true
   | _ -> false
 
@@ -449,8 +444,8 @@ let instantiateParams(
     match explicit with
     | [] -> s
     | _ ->
-      let expectedCount = Stdlib.List.length(names)
-      let givenCount = Stdlib.List.length(explicit)
+      let expectedCount = List.length(names)
+      let givenCount = List.length(explicit)
       if givenCount == expectedCount then
         s
       else
@@ -477,7 +472,7 @@ let instantiateFrom(
   mapping: Dict<String, Model.Ty>)
   : (List<Model.Ty> * Dict<String, Model.Ty> * State) =
   match names with
-  | [] -> (Stdlib.List.reverse(args), mapping, s)
+  | [] -> (List.reverse(args), mapping, s)
   | [name, ...rest] ->
     let (arg, remaining, s) =
       match explicit with
@@ -486,25 +481,18 @@ let instantiateFrom(
         let (t, s) = fresh(s)
         (t, [], s)
 
-    instantiateFrom(
-      s,
-      rest,
-      remaining,
-      Stdlib.List.prepend(args, arg),
-      Stdlib.Dict.set(mapping, name, arg))
+    instantiateFrom(s, rest, remaining, List.prepend(args, arg), Dict.set(mapping, name, arg))
 
 
 /// Give one use of a scheme fresh variables for every quantified parameter.
 /// Apply the same replacements to its saved requirements and solve them for this
 /// use, leaving variables shared with the surrounding scope unchanged.
 let instantiate(s: State, scheme: Model.Scheme): (Model.Ty * State) =
-  let (mapping, s) = Stdlib.List.fold(scheme.quantified, (Dict {}, s), fun((mapping, s), v) ->
+  let (mapping, s) = List.fold(scheme.quantified, (Dict {}, s), fun((mapping, s), v) ->
     let (t, s) = fresh(s)
-    (Stdlib.Dict.set(mapping, v, t), s))
+    (Dict.set(mapping, v, t), s))
 
-  let s =
-    Stdlib.List.fold(scheme.constraints, s, fun(s, c) -> solve(s, renameConstraint(mapping, c)))
-
+  let s = List.fold(scheme.constraints, s, fun(s, c) -> solve(s, renameConstraint(mapping, c)))
   (Types.substitute(mapping, scheme.typ), s)
 
 
@@ -519,13 +507,13 @@ let mapConstraintTypes(mapType: Model.Ty -> Model.Ty, c: Model.Constraint): Mode
     Model.Constraint.UpdateRecord(
       at,
       mapType(record),
-      Stdlib.List.map(fields, fun((name, t)) -> (name, mapType(t))))
+      List.map(fields, fun((name, t)) -> (name, mapType(t))))
   | EnumPattern(at, scrutinee, caseName, fields) ->
     Model.Constraint.EnumPattern(
       at,
       mapType(scrutinee),
       caseName,
-      Stdlib.List.map(fields, fun t -> mapType(t)))
+      List.map(fields, fun t -> mapType(t)))
   | Operand(at, operation, operand, subject, record) ->
     Model.Constraint.Operand(at, operation, mapType(operand), subject, record)
   | TraitCall(at, trait_, method_, self) ->
@@ -540,7 +528,7 @@ let mapConstraintTypes(mapType: Model.Ty -> Model.Ty, c: Model.Constraint): Mode
       at,
       mapType(callee),
       name,
-      Stdlib.List.map(args, fun((t, site)) -> (mapType(t), site)),
+      List.map(args, fun((t, site)) -> (mapType(t), site)),
       mapType(result))
   | Unwrap(at, fn, arg, result) -> Model.Constraint.Unwrap(at, fn, mapType(arg), mapType(result))
   | Propagate(at, operand, inner, returned) ->
@@ -564,9 +552,9 @@ let constraintVars(s: State, c: Model.Constraint): Dict<Model.Var, Bool> =
   match c with
   | GetField(_, record, _, result) -> into(into(Dict {}, record), result)
   | UpdateRecord(_, record, fields) ->
-    Stdlib.List.fold(fields, into(Dict {}, record), fun(found, (_, t)) -> into(found, t))
+    List.fold(fields, into(Dict {}, record), fun(found, (_, t)) -> into(found, t))
   | EnumPattern(_, scrutinee, _, fields) ->
-    Stdlib.List.fold(fields, into(Dict {}, scrutinee), fun(found, t) -> into(found, t))
+    List.fold(fields, into(Dict {}, scrutinee), fun(found, t) -> into(found, t))
   | Operand(_, _, operand, _, _) -> into(Dict {}, operand)
   | TraitCall(_, _, _, self) -> into(Dict {}, self)
   | CallerBound(_, _, _, supplied) -> into(Dict {}, supplied)
@@ -574,8 +562,7 @@ let constraintVars(s: State, c: Model.Constraint): Dict<Model.Var, Bool> =
   | BitwiseNot(_, operand, _) -> into(Dict {}, operand)
   | DictKey(_, key) -> into(Dict {}, key)
   | Apply(_, callee, _, args, result) ->
-    Stdlib.List.fold(args, into(into(Dict {}, callee), result), fun(found, (t, _)) ->
-      into(found, t))
+    List.fold(args, into(into(Dict {}, callee), result), fun(found, (t, _)) -> into(found, t))
   | Unwrap(_, _, arg, result) -> into(into(Dict {}, arg), result)
   | Propagate(_, operand, inner, returned) -> into(into(into(Dict {}, operand), inner), returned)
   | Covers(_, scrutinee, _, _) -> into(Dict {}, scrutinee)
@@ -586,8 +573,8 @@ let constraintVars(s: State, c: Model.Constraint): Dict<Model.Var, Bool> =
 /// Find unknowns in the scheme's type that remain shared with its surrounding
 /// scope, excluding the quantified variables made fresh at each use.
 let schemeFreeVars(s: State, scheme: Model.Scheme): Dict<Model.Var, Bool> =
-  Stdlib.Dict.filter(Types.freeVars(s.subst, scheme.typ), fun(v, _) ->
-    Stdlib.Bool.not(Stdlib.List.contains(scheme.quantified, v)))
+  Dict.filter(Types.freeVars(s.subst, scheme.typ), fun(v, _) ->
+    Bool.not(List.contains(scheme.quantified, v)))
 
 
 /// Build a reusable type scheme after solving as much pending work as possible.
@@ -599,28 +586,27 @@ let schemeFor(s: State, ty: Model.Ty, scope: List<Model.Binder>): (Model.Scheme 
   // A bare number the binding holds has one type, decided by its uses: `let z = 0` then `f(z)`
   // makes it f's.
   let held = heldVars(s, ty)
-  let heldLiterals = Stdlib.List.fold(s.waiting, Dict {}, fun(found, c) ->
+  let heldLiterals = List.fold(s.waiting, Dict {}, fun(found, c) ->
     match c with
     | Literal(_, t, _, _) ->
       match Types.walk(s.subst, t) with
-      | TVar(v) when Stdlib.Dict.containsKey(held, v) -> Stdlib.Dict.set(found, v, true)
+      | TVar(v) when Dict.containsKey(held, v) -> Dict.set(found, v, true)
       | _ -> found
     | _ -> found)
 
-  let inScope = Stdlib.List.fold(scope, heldLiterals, fun(found, binder) ->
+  let inScope = List.fold(scope, heldLiterals, fun(found, binder) ->
     match binder with
-    | Mono(t) -> Stdlib.Dict.merge(found, Types.freeVars(s.subst, t))
+    | Mono(t) -> Dict.merge(found, Types.freeVars(s.subst, t))
     | Poly(other) ->
-      match Stdlib.Dict.get(s.schemes, other) with
-      | Some(scheme) -> Stdlib.Dict.merge(found, schemeFreeVars(s, scheme))
+      match Dict.get(s.schemes, other) with
+      | Some(scheme) -> Dict.merge(found, schemeFreeVars(s, scheme))
       | None -> found)
 
   // Associate each pending check with all unknowns it uses. If a check moves
   // into the scheme, every one of those unknowns needs a fresh copy at each use.
   let pending =
-    Stdlib.List.map(
-      Stdlib.List.concat(Stdlib.List.reverse(s.waiting), Stdlib.List.reverse(s.coverage)),
-      fun c -> (c, constraintVars(s, c)))
+    List.map(List.concat(List.reverse(s.waiting), List.reverse(s.coverage)), fun c ->
+      (c, constraintVars(s, c)))
 
   // Unknowns connected to outer bindings must remain shared. Making them fresh
   // would disconnect this binding from checks that still belong to its enclosing scope.
@@ -630,11 +616,11 @@ let schemeFor(s: State, ty: Model.Ty, scope: List<Model.Binder>): (Model.Scheme 
   // decide it: it is decided here, as with nothing around it. `fun g -> g(1)` takes an Int64 fn.
   let loose =
     s.waiting
-    |> Stdlib.List.filter(fun c ->
+    |> List.filter(fun c ->
       match c with
       | Literal(_, t, _, _) ->
         match Types.walk(s.subst, t) with
-        | TVar(v) -> Stdlib.Bool.not(Stdlib.Dict.containsKey(pinned, v))
+        | TVar(v) -> Bool.not(Dict.containsKey(pinned, v))
         | _ -> false
       | _ -> false)
 
@@ -646,14 +632,14 @@ let schemeFor(s: State, ty: Model.Ty, scope: List<Model.Binder>): (Model.Scheme 
 /// The unknowns a value of <param ty> holds: those outside any fn type in it.
 let heldVars(s: State, ty: Model.Ty): Dict<Model.Var, Bool> =
   let all(tys: List<Model.Ty>): Dict<Model.Var, Bool> =
-    Stdlib.List.fold(tys, Dict {}, fun(found, t) -> Stdlib.Dict.merge(found, heldVars(s, t)))
+    List.fold(tys, Dict {}, fun(found, t) -> Dict.merge(found, heldVars(s, t)))
 
   match Types.walk(s.subst, ty) with
-  | TVar(v) -> Stdlib.Dict.set(Dict {}, v, true)
+  | TVar(v) -> Dict.set(Dict {}, v, true)
   | TList(inner) -> heldVars(s, inner)
   | TStream(inner) -> heldVars(s, inner)
   | TDict(key, value) -> all([ key, value ])
-  | TTuple(first, second, rest) -> all(Stdlib.List.concat([ first, second ], rest))
+  | TTuple(first, second, rest) -> all(List.concat([ first, second ], rest))
   | TCustom(_, args) -> all(args)
   | _ -> Dict {}
 
@@ -666,7 +652,7 @@ let schemeOver(
   pinned: Dict<Model.Var, Bool>)
   : (Model.Scheme * State) =
   let notPinned(vars: Dict<Model.Var, Bool>): Dict<Model.Var, Bool> =
-    Stdlib.Dict.filter(vars, fun(v, _) -> Stdlib.Bool.not(Stdlib.Dict.containsKey(pinned, v)))
+    Dict.filter(vars, fun(v, _) -> Bool.not(Dict.containsKey(pinned, v)))
 
   let quantified = growQuantified(pinned, notPinned(Types.freeVars(s.subst, ty)), pending)
 
@@ -674,24 +660,19 @@ let schemeOver(
   // belong to the scheme, so no saved check refers to this state's private variables.
   let travels(entry: (Model.Constraint * Dict<Model.Var, Bool>)): Bool =
     let (_, vars) = entry
-    let keys = Stdlib.Dict.keys(vars)
-    Stdlib.Bool.not(Stdlib.List.isEmpty(keys))
-    && Stdlib.List.all(keys, fun v -> Stdlib.Dict.containsKey(quantified, v))
+    let keys = Dict.keys(vars)
+    Bool.not(List.isEmpty(keys)) && List.all(keys, fun v -> Dict.containsKey(quantified, v))
 
   let captured =
     pending
-    |> Stdlib.List.filter(travels)
-    |> Stdlib.List.map(fun((c, _)) -> zonkConstraint(s, c))
+    |> List.filter(travels)
+    |> List.map(fun((c, _)) -> zonkConstraint(s, c))
 
-  let stays(c: Model.Constraint): Bool = Stdlib.Bool.not(travels((c, constraintVars(s, c))))
-  let scheme =
-    Model.Scheme { quantified = Stdlib.Dict.keys(quantified), typ = ty, constraints = captured }
-
+  let stays(c: Model.Constraint): Bool = Bool.not(travels((c, constraintVars(s, c))))
+  let scheme = Model.Scheme { quantified = Dict.keys(quantified), typ = ty, constraints = captured }
   (
     scheme,
-    { s with
-        waiting = Stdlib.List.filter(s.waiting, stays)
-        coverage = Stdlib.List.filter(s.coverage, stays) })
+    { s with waiting = List.filter(s.waiting, stays), coverage = List.filter(s.coverage, stays) })
 
 
 /// Starting with unknowns from outer bindings, add every variable connected to
@@ -701,13 +682,11 @@ let pinnedBy(
   pinned: Dict<Model.Var, Bool>,
   pending: List<(Model.Constraint * Dict<Model.Var, Bool>)>)
   : Dict<Model.Var, Bool> =
-  let grown = Stdlib.List.fold(pending, pinned, fun(pinned, (_, vars)) ->
-    let touches =
-      Stdlib.List.any(Stdlib.Dict.keys(vars), fun v -> Stdlib.Dict.containsKey(pinned, v))
+  let grown = List.fold(pending, pinned, fun(pinned, (_, vars)) ->
+    let touches = List.any(Dict.keys(vars), fun v -> Dict.containsKey(pinned, v))
+    if touches then Dict.merge(pinned, vars) else pinned)
 
-    if touches then Stdlib.Dict.merge(pinned, vars) else pinned)
-
-  if Stdlib.Dict.size(grown) == Stdlib.Dict.size(pinned) then
+  if Dict.size(grown) == Dict.size(pinned) then
     pinned
   else
     pinnedBy(grown, pending)
@@ -721,13 +700,13 @@ let growQuantified(
   quantified: Dict<Model.Var, Bool>,
   pending: List<(Model.Constraint * Dict<Model.Var, Bool>)>)
   : Dict<Model.Var, Bool> =
-  let grown = Stdlib.List.fold(pending, quantified, fun(quantified, (_, vars)) ->
-    let keys = Stdlib.Dict.keys(vars)
-    let touches = Stdlib.List.any(keys, fun v -> Stdlib.Dict.containsKey(quantified, v))
-    let free = Stdlib.List.all(keys, fun v -> Stdlib.Bool.not(Stdlib.Dict.containsKey(pinned, v)))
-    if touches && free then Stdlib.Dict.merge(quantified, vars) else quantified)
+  let grown = List.fold(pending, quantified, fun(quantified, (_, vars)) ->
+    let keys = Dict.keys(vars)
+    let touches = List.any(keys, fun v -> Dict.containsKey(quantified, v))
+    let free = List.all(keys, fun v -> Bool.not(Dict.containsKey(pinned, v)))
+    if touches && free then Dict.merge(quantified, vars) else quantified)
 
-  if Stdlib.Dict.size(grown) == Stdlib.Dict.size(quantified) then
+  if Dict.size(grown) == Dict.size(quantified) then
     quantified
   else
     growQuantified(pinned, grown, pending)
@@ -737,7 +716,7 @@ let growQuantified(
 /// for another binding makes the scheme unavailable and produces a warning.
 let generalize(s: State, key: UInt64, ty: Model.Ty, scope: List<Model.Binder>): State =
   let (scheme, s) = schemeFor(s, ty, scope)
-  if Stdlib.Dict.containsKey(s.schemes, key) then
+  if Dict.containsKey(s.schemes, key) then
     // The same ID cannot identify two independent bindings. Replace the saved
     // scheme with TError so later uses do not accidentally use either binding's type.
     let s =
@@ -746,9 +725,9 @@ let generalize(s: State, key: UInt64, ty: Model.Ty, scope: List<Model.Binder>): 
         Types.warning(IssueCode.UnsupportedConstruct, Some(key), Context.DuplicateBindingId))
 
     let invalidScheme = Model.Scheme { quantified = [], typ = Model.Ty.TError, constraints = [] }
-    { s with schemes = Stdlib.Dict.set(s.schemes, key, invalidScheme) }
+    { s with schemes = Dict.set(s.schemes, key, invalidScheme) }
   else
-    { s with schemes = Stdlib.Dict.set(s.schemes, key, scheme) }
+    { s with schemes = Dict.set(s.schemes, key, scheme) }
 
 
 /// Apply known type assignments to a requirement before saving it in a scheme.
@@ -790,7 +769,7 @@ let solveOther(s: State, c: Model.Constraint): State =
   | UseFunction(at, fn, typeArgs, target) -> useFunction(s, at, fn, typeArgs, target)
   | UseValue(at, name, target) -> useValue(s, at, name, target)
   | UseLocal(at, key, target) ->
-    match Stdlib.Dict.get(s.schemes, key) with
+    match Dict.get(s.schemes, key) with
     | Some(scheme) ->
       let (t, s) = instantiate(s, scheme)
       unify(s, Some(at), Site.Expression, t, target)
@@ -800,7 +779,7 @@ let solveOther(s: State, c: Model.Constraint): State =
   | NewEnum(at, typeName, typeArgs, caseName, fields, result) ->
     newEnum(s, at, typeName, typeArgs, caseName, fields, result)
   | Generalize(key, ty, scope) -> generalize(s, key, ty, scope)
-  | Covers(_, _, _, _) -> { s with coverage = Stdlib.List.prepend(s.coverage, c) }
+  | Covers(_, _, _, _) -> { s with coverage = List.prepend(s.coverage, c) }
   | WellFormed(at, ty) -> validateType(s, at, ty)
   | _ ->
     match trySolveDeferred(s, c) with
@@ -858,8 +837,8 @@ let deferredUses(c: Model.Constraint): List<DeferredUse> =
           site = Site.RecordFieldAccess
           requirement = DeferredRequirement.FieldType(field, result) } ]
   | UpdateRecord(at, record, fields) ->
-    Stdlib.List.prepend(
-      Stdlib.List.map(fields, fun((name, typ)) ->
+    List.prepend(
+      List.map(fields, fun((name, typ)) ->
         DeferredUse
           { at = at
             subject = record
@@ -968,7 +947,7 @@ let relateDeferred(s: State, current: DeferredUse, previous: DeferredUse): State
     | CaseFields(name, fields), CaseFields(oldName, oldFields) ->
       if name != oldName then
         s
-      else if Stdlib.List.length(fields) == Stdlib.List.length(oldFields) then
+      else if List.length(fields) == List.length(oldFields) then
         unifyAll(s, nodeId, current.site, oldFields, fields)
       else
         addFinding(
@@ -1007,7 +986,7 @@ let queueDeferred(s: State, c: Model.Constraint): State =
               some(result),
               Context.At(Site.Expression))
 
-          if Stdlib.List.any(s.findings, fun previous -> previous == finding) then
+          if List.any(s.findings, fun previous -> previous == finding) then
             s
           else
             addFinding(s, finding)
@@ -1021,31 +1000,31 @@ let queueDeferred(s: State, c: Model.Constraint): State =
   // Collect only the findings from these comparisons, then merge them back
   // without duplicates. Keep any type assignments made while relating the uses.
   let checked =
-    if Stdlib.List.isEmpty(uses) then
+    if List.isEmpty(uses) then
       { s with findings = [] }
     else
-      Stdlib.List.fold(s.waiting, { s with findings = [] }, fun(s, previous) ->
-        Stdlib.List.fold(deferredUses(previous), s, fun(s, previous) ->
-          Stdlib.List.fold(uses, s, fun(s, current) -> relateDeferred(s, current, previous))))
+      List.fold(s.waiting, { s with findings = [] }, fun(s, previous) ->
+        List.fold(deferredUses(previous), s, fun(s, previous) ->
+          List.fold(uses, s, fun(s, current) -> relateDeferred(s, current, previous))))
 
-  let s = Stdlib.List.fold(
-    Stdlib.List.reverse(checked.findings),
+  let s = List.fold(
+    List.reverse(checked.findings),
     { checked with findings = s.findings },
     fun(s, finding) ->
-      if Stdlib.List.any(s.findings, fun previous -> previous == finding) then
+      if List.any(s.findings, fun previous -> previous == finding) then
         s
       else
         addFinding(s, finding))
 
-  { s with waiting = Stdlib.List.prepend(s.waiting, c) }
+  { s with waiting = List.prepend(s.waiting, c) }
 
 
 /// Count pending requirements plus arguments still waiting to be applied.
 /// A partially resolved call can make progress without removing its Apply requirement.
 let pendingWork(pending: List<Model.Constraint>): Int64 =
-  Stdlib.List.fold(pending, 0, fun(count, c) ->
+  List.fold(pending, 0, fun(count, c) ->
     match c with
-    | Apply(_, _, _, args, _) -> count + 1 + Stdlib.List.length(args)
+    | Apply(_, _, _, args, _) -> count + 1 + List.length(args)
     | _ -> count + 1)
 
 
@@ -1053,14 +1032,14 @@ let pendingWork(pending: List<Model.Constraint>): Int64 =
 /// When neither changes, inspect remaining dictionary keys for errors already
 /// implied by their other uses, then leave unresolved requirements queued.
 let solvePendingConstraints(s: State): State =
-  let pending = Stdlib.List.reverse(s.waiting)
+  let pending = List.reverse(s.waiting)
   let before = pendingWork(pending)
   if before == 0 then
     s
   else
-    let decided = Stdlib.Dict.size(s.subst)
-    let s = Stdlib.List.fold(pending, { s with waiting = [] }, fun(s, c) -> solve(s, c))
-    if pendingWork(s.waiting) < before || Stdlib.Dict.size(s.subst) > decided then
+    let decided = Dict.size(s.subst)
+    let s = List.fold(pending, { s with waiting = [] }, fun(s, c) -> solve(s, c))
+    if pendingWork(s.waiting) < before || Dict.size(s.subst) > decided then
       solvePendingConstraints(s)
     else
       checkDeferredKeys(s)
@@ -1091,7 +1070,7 @@ let trySolveDeferred(s: State, c: Model.Constraint): Option<State> =
 /// Otherwise finish when no inference variables remain, or return None to wait.
 let dictKey(s: State, at: UInt64, key: Model.Ty): Option<State> =
   let key = zonk(s, key)
-  if Stdlib.Bool.not(Types.isUsableDictKey(s.env, [], key)) then
+  if Bool.not(Types.isUsableDictKey(s.env, [], key)) then
     // A known forbidden component proves the key invalid even when other
     // components are unknown. Preserve those unknowns in the reported type.
     Some(
@@ -1104,7 +1083,7 @@ let dictKey(s: State, at: UInt64, key: Model.Ty): Option<State> =
           Some(key),
           Context.NoDetail)))
   // `size`, not `isEmpty`, which reads a value: a reload runs this before values are evaluated.
-  else if Stdlib.Dict.size(Types.freeVars(s.subst, key)) == 0 then
+  else if Dict.size(Types.freeVars(s.subst, key)) == 0 then
     Some(s)
   else
     None
@@ -1131,44 +1110,41 @@ let checkReachableKeyTypes(
       // Replacing a variable with a function type tests whether its value could make this
       // key invalid. Variables that do not affect validity need no further traversal.
       let variables =
-        Stdlib.Dict.keys(Types.freeVars(s.subst, key))
-        |> Stdlib.List.filter(fun v ->
-          Stdlib.Bool.not(Stdlib.Dict.containsKey(seen, v))
-          && Stdlib.Bool.not(
+        Dict.keys(Types.freeVars(s.subst, key))
+        |> List.filter(fun v ->
+          Bool.not(Dict.containsKey(seen, v))
+          && Bool.not(
             Types.isUsableDictKey(
               s.env,
               [],
               Types.substitute(Dict { v: Model.Ty.TFn([ Model.Ty.TUnit ], Model.Ty.TUnit) }, key))))
 
-      let (s, seen, pending) = Stdlib.List.fold(
-        variables,
-        (s, seen, rest),
-        fun((s, seen, pending), v) ->
-          let subject = Model.Ty.TVar(v)
-          let seen = Stdlib.Dict.set(seen, v, true)
-          let (s, pending) = Stdlib.List.fold(uses, (s, pending), fun((s, pending), use) ->
-            if Types.walk(s.subst, use.subject) != subject then
-              (s, pending)
-            else
-              match use.requirement with
-              | CallableType ->
-                (
-                  addFinding(
-                    s,
-                    Types.definiteError(
-                      IssueCode.UnsupportedDictKeyType,
-                      Some(at),
-                      none(),
-                      some(subject),
-                      Context.NoDetail)),
-                  pending)
-              | FieldType(_, typ) -> (s, Stdlib.List.prepend(pending, typ))
-              | CaseFields(_, fields) -> (s, Stdlib.List.concat(fields, pending))
-              | UnwrappedType(typ) -> (s, Stdlib.List.prepend(pending, typ))
-              | RecordType -> (s, pending)
-              | NumericType -> (s, pending))
+      let (s, seen, pending) = List.fold(variables, (s, seen, rest), fun((s, seen, pending), v) ->
+        let subject = Model.Ty.TVar(v)
+        let seen = Dict.set(seen, v, true)
+        let (s, pending) = List.fold(uses, (s, pending), fun((s, pending), use) ->
+          if Types.walk(s.subst, use.subject) != subject then
+            (s, pending)
+          else
+            match use.requirement with
+            | CallableType ->
+              (
+                addFinding(
+                  s,
+                  Types.definiteError(
+                    IssueCode.UnsupportedDictKeyType,
+                    Some(at),
+                    none(),
+                    some(subject),
+                    Context.NoDetail)),
+                pending)
+            | FieldType(_, typ) -> (s, List.prepend(pending, typ))
+            | CaseFields(_, fields) -> (s, List.concat(fields, pending))
+            | UnwrappedType(typ) -> (s, List.prepend(pending, typ))
+            | RecordType -> (s, pending)
+            | NumericType -> (s, pending))
 
-          (s, seen, pending))
+        (s, seen, pending))
 
       checkReachableKeyTypes(s, uses, at, seen, pending)
 
@@ -1176,14 +1152,14 @@ let checkReachableKeyTypes(
 /// Use all pending relationships to check unresolved dictionary keys for definite
 /// errors. Keep the requirements queued and merge new findings without duplicates.
 let checkDeferredKeys(s: State): State =
-  let uses = Stdlib.List.flatten(Stdlib.List.map(s.waiting, deferredUses))
-  let checked = Stdlib.List.fold(s.waiting, { s with findings = [] }, fun(s, c) ->
+  let uses = List.flatten(List.map(s.waiting, deferredUses))
+  let checked = List.fold(s.waiting, { s with findings = [] }, fun(s, c) ->
     match c with
     | DictKey(at, key) -> checkReachableKeyTypes(s, uses, at, Dict {}, [ key ])
     | _ -> s)
 
-  Stdlib.List.fold(checked.findings, s, fun(s, finding) ->
-    if Stdlib.List.any(s.findings, fun previous -> previous == finding) then
+  List.fold(checked.findings, s, fun(s, finding) ->
+    if List.any(s.findings, fun previous -> previous == finding) then
       s
     else
       addFinding(s, finding))
@@ -1194,8 +1170,8 @@ let checkDeferredKeys(s: State): State =
 /// result types unavailable where another warning would only repeat the problem.
 let reportUnsolvedConstraints(s: State): State =
   let s = defaultLiterals(inferUnwrapReturnTypes(solvePendingConstraints(s)))
-  let pending = Stdlib.List.reverse(s.waiting)
-  Stdlib.List.fold(pending, { s with waiting = [] }, fun(s, c) ->
+  let pending = List.reverse(s.waiting)
+  List.fold(pending, { s with waiting = [] }, fun(s, c) ->
     let ambiguous(at: UInt64, subject: AmbiguousSubject): State =
       addFinding(s, Types.warning(IssueCode.AmbiguousType, Some(at), Context.Ambiguous(subject)))
 
@@ -1205,7 +1181,7 @@ let reportUnsolvedConstraints(s: State): State =
     | UpdateRecord(at, _, fields) ->
       markAllUnknownsAsError(
         ambiguous(at, AmbiguousSubject.RecordType),
-        Stdlib.List.map(fields, fun((_, t)) -> t))
+        List.map(fields, fun((_, t)) -> t))
     | EnumPattern(at, _, _, fields) ->
       markAllUnknownsAsError(ambiguous(at, AmbiguousSubject.EnumPatternType), fields)
     | Operand(at, _, _, subject, _) -> ambiguous(at, subject)
@@ -1215,7 +1191,7 @@ let reportUnsolvedConstraints(s: State): State =
     | Apply(at, _, _, args, result) ->
       markAllUnknownsAsError(
         ambiguous(at, AmbiguousSubject.CalleeType),
-        Stdlib.List.prepend(Stdlib.List.map(args, fun((t, _)) -> t), result))
+        List.prepend(List.map(args, fun((t, _)) -> t), result))
     | Unwrap(at, fn, _, result) ->
       markUnknownsAsError(
         addFinding(
@@ -1247,7 +1223,7 @@ let defaultLiterals(s: State): State =
 let defaultLiteralsIn(s: State, constraints: List<Model.Constraint>): State =
   let unknown =
     constraints
-    |> Stdlib.List.filterMap(fun c ->
+    |> List.filterMap(fun c ->
       match c with
       | Literal(at, typ, value, _) ->
         match Types.walk(s.subst, typ) with
@@ -1259,7 +1235,7 @@ let defaultLiteralsIn(s: State, constraints: List<Model.Constraint>): State =
   | [] -> s
   | _ ->
     unknown
-    |> Stdlib.List.fold(s, fun(s, (at, typ, value)) ->
+    |> List.fold(s, fun(s, (at, typ, value)) ->
       let fallback =
         match value with
         | Integer(_) -> Model.Ty.TInt64
@@ -1274,8 +1250,8 @@ let defaultLiteralsIn(s: State, constraints: List<Model.Constraint>): State =
 /// return value gets a fresh unknown because the body may return a different type.
 /// Retry pending checks if these assignments reveal more information.
 let inferUnwrapReturnTypes(s: State): State =
-  let decided = Stdlib.Dict.size(s.subst)
-  let s = Stdlib.List.fold(Stdlib.List.reverse(s.waiting), s, fun(s, c) ->
+  let decided = Dict.size(s.subst)
+  let s = List.fold(List.reverse(s.waiting), s, fun(s, c) ->
     match c with
     | Propagate(at, operand, _, returned) ->
       match Types.walk(s.subst, returned) with
@@ -1303,7 +1279,7 @@ let inferUnwrapReturnTypes(s: State): State =
       | _ -> s
     | _ -> s)
 
-  if Stdlib.Dict.size(s.subst) > decided then solvePendingConstraints(s) else s
+  if Dict.size(s.subst) > decided then solvePendingConstraints(s) else s
 
 
 // --------------------
@@ -1345,7 +1321,7 @@ let useFunction(
           Context.FunctionUnavailable(Types.fnNameRef(fn)))),
       target)
   | Declared(t) ->
-    if t.needsTypeArgs && Stdlib.List.isEmpty(typeArgs) then
+    if t.needsTypeArgs && List.isEmpty(typeArgs) then
       untrusted(UntrustedBuiltin.ExplicitTypeArgumentsRequired)
     else
       let (_, mapping, s) = instantiateParams(s, nodeId, t.typeParams, typeArgs)
@@ -1363,10 +1339,10 @@ let useFunction(
       // here, and without it a call into a bounded generic records nothing at save.
       let s =
         t.bounds
-        |> Stdlib.List.fold(s, fun(s, bound) ->
+        |> List.fold(s, fun(s, bound) ->
           match Types.resolvedTrait(bound.trait_.trait_) with
           | Some(traitHash) ->
-            match Stdlib.Dict.get(mapping, bound.param) with
+            match Dict.get(mapping, bound.param) with
             | Some(supplied) ->
               solve(s, Model.Constraint.CallerBound(at, bound.param, traitHash, supplied))
             | None -> s
@@ -1379,29 +1355,28 @@ let useFunction(
           // Use the saved implementation's signature without choosing another.
           | Chosen(_) -> s
           | _ ->
-            match Stdlib.List.head(t.typeParams) with
+            match List.head(t.typeParams) with
             | Some(selfParam) ->
-              match Stdlib.Dict.get(mapping, selfParam) with
+              match Dict.get(mapping, selfParam) with
               | Some(selfTy) ->
                 solve(
                   s,
                   unaryOperatorCall(s.env, at, method.trait_, method.method_, selfTy)
-                  |> Stdlib.Option.withDefault(
+                  |> Option.withDefault(
                     Model.Constraint.TraitCall(at, method.trait_, method.method_, selfTy)))
               | None -> s
             | None -> s
         | _ -> s
 
       let s =
-        Stdlib.List.fold(t.problems, s, fun(s, problem) ->
-          addFinding(s, { problem with at = nodeId }))
+        List.fold(t.problems, s, fun(s, problem) -> addFinding(s, { problem with at = nodeId }))
 
       // The template's declared structure is already validated. Inferred arguments
       // need key requirements retained until their types are known; explicit
       // arguments may introduce new invalid types and need full validation now.
       let s =
-        if Stdlib.List.isEmpty(typeArgs) then
-          let keys = Stdlib.List.map(t.dictKeyTypes, fun ty -> Types.substituteRigid(mapping, ty))
+        if List.isEmpty(typeArgs) then
+          let keys = List.map(t.dictKeyTypes, fun ty -> Types.substituteRigid(mapping, ty))
           deferDictKeys(s, at, keys)
         else
           validateType(s, nodeId, fnType)
@@ -1412,11 +1387,11 @@ let useFunction(
 /// Retrieve the converted signature or its unavailability reason, caching the
 /// result in the batch environment so later uses do not repeat the lookup and conversion.
 let callableFor(s: State, fn: ProgramTypes.FQFnName.FQFnName): (Model.Callable * State) =
-  match Stdlib.Dict.get(s.env.callables, fn) with
+  match Dict.get(s.env.callables, fn) with
   | Some(callable) -> (callable, s)
   | None ->
     let (callable, env) = Environment.resolveCallable(s.env, fn)
-    let callables = Stdlib.Dict.set(env.callables, fn, callable)
+    let callables = Dict.set(env.callables, fn, callable)
     (callable, { s with env = { env with callables = callables } })
 
 
@@ -1433,7 +1408,7 @@ let useValue(
   let found =
     match name with
     | Package(hash) ->
-      match Stdlib.Dict.get(s.env.values, hash) with
+      match Dict.get(s.env.values, hash) with
       | Some(scheme) -> Some(instantiate(s, scheme))
       | None -> None
     | Builtin(_) ->
@@ -1467,7 +1442,7 @@ let useValue(
 /// fails, since an unavailable type cannot prove a containment cycle here.
 let containedUnknowns(s: State, at: UInt64, t: Model.Ty): List<Model.Var> =
   match Types.expandDeep(s.env, s.subst, Some(at), [], t) with
-  | Ok(expanded) -> Stdlib.Dict.keys(Types.freeVars(s.subst, expanded))
+  | Ok(expanded) -> Dict.keys(Types.freeVars(s.subst, expanded))
   | Error(_) -> []
 
 
@@ -1478,7 +1453,7 @@ let containedUnknowns(s: State, at: UInt64, t: Model.Ty): List<Model.Var> =
 /// those declarations are allowed to be recursive.
 let wouldContainItself(s: State, at: UInt64, v: Model.Var, contents: List<Model.Ty>): Bool =
   let unknowns(types: List<Model.Ty>): List<Model.Var> =
-    Stdlib.List.flatten(Stdlib.List.map(types, fun t -> containedUnknowns(s, at, t)))
+    List.flatten(List.map(types, fun t -> containedUnknowns(s, at, t)))
 
   let contains(subject: Model.Ty, types: List<Model.Ty>): Option<(Model.Var * List<Model.Var>)> =
     match Types.walk(s.subst, subject) with
@@ -1487,21 +1462,21 @@ let wouldContainItself(s: State, at: UInt64, v: Model.Var, contents: List<Model.
 
   let waiting =
     s.waiting
-    |> Stdlib.List.filterMap(fun c ->
+    |> List.filterMap(fun c ->
       match c with
       | Apply(_, callee, _, applied, gives) ->
-        contains(callee, Stdlib.List.prepend(Stdlib.List.map(applied, fun((t, _)) -> t), gives))
+        contains(callee, List.prepend(List.map(applied, fun((t, _)) -> t), gives))
       | Unwrap(_, _, subject, result) -> contains(subject, [ result ])
       | Propagate(_, operand, inner, _) -> contains(operand, [ inner ])
       | _ -> None)
 
   let edges =
-    Stdlib.List.prepend(waiting, (v, unknowns(contents)))
-    |> Stdlib.List.fold(Dict {}, fun(graph, (c, inside)) ->
-      let known = Stdlib.Option.withDefault(Stdlib.Dict.get(graph, c), [])
-      Stdlib.Dict.set(graph, c, Stdlib.List.concat(inside, known)))
+    List.prepend(waiting, (v, unknowns(contents)))
+    |> List.fold(Dict {}, fun(graph, (c, inside)) ->
+      let known = Option.withDefault(Dict.get(graph, c), [])
+      Dict.set(graph, c, List.concat(inside, known)))
 
-  reaches(edges, v, Stdlib.Option.withDefault(Stdlib.Dict.get(edges, v), []), Dict {})
+  reaches(edges, v, Option.withDefault(Dict.get(edges, v), []), Dict {})
 
 
 /// Follow the containment graph from frontier, returning true if it reaches target.
@@ -1517,11 +1492,11 @@ let reaches(
   | [next, ...rest] ->
     if next == target then
       true
-    else if Stdlib.Dict.containsKey(seen, next) then
+    else if Dict.containsKey(seen, next) then
       reaches(edges, target, rest, seen)
     else
-      let more = Stdlib.Option.withDefault(Stdlib.Dict.get(edges, next), [])
-      reaches(edges, target, Stdlib.List.concat(more, rest), Stdlib.Dict.set(seen, next, true))
+      let more = Option.withDefault(Dict.get(edges, next), [])
+      reaches(edges, target, List.concat(more, rest), Dict.set(seen, next, true))
 
 
 /// Report a call whose pending type relationships would create an infinite type.
@@ -1534,7 +1509,7 @@ let selfApplication(s: State, at: UInt64, callee: Model.Ty, args: List<(Model.Ty
       IssueCode.OccursCheckFailed,
       Some(at),
       some(callee),
-      Stdlib.List.head(Stdlib.List.map(args, fun((t, _)) -> t)),
+      List.head(List.map(args, fun((t, _)) -> t)),
       Context.At(Site.FunctionApplication)))
 
 
@@ -1564,8 +1539,7 @@ let applyArguments(
     else
       wrongArgumentCount(s, nodeId, name, expected, given, result)
   | TVar(v) -> waitApplication(s, at, v, name, args, result)
-  | TError ->
-    markAllUnknownsAsError(s, Stdlib.List.prepend(Stdlib.List.map(args, fun((t, _)) -> t), result))
+  | TError -> markAllUnknownsAsError(s, List.prepend(List.map(args, fun((t, _)) -> t), result))
   | _ -> notCallable(s, nodeId, callee, name, args, result)
 
 
@@ -1594,16 +1568,10 @@ let waitApplication(
   result: Model.Ty)
   : State =
   let callee = Model.Ty.TVar(v)
-  if
-    wouldContainItself(
-      s,
-      at,
-      v,
-      Stdlib.List.prepend(Stdlib.List.map(args, fun((t, _)) -> t), result))
-  then
+  if wouldContainItself(s, at, v, List.prepend(List.map(args, fun((t, _)) -> t), result)) then
     selfApplication(s, at, callee, args)
   else
-    let previous = Stdlib.List.findFirst(s.waiting, fun c ->
+    let previous = List.findFirst(s.waiting, fun c ->
       match c with
       | Apply(_, other, _, _, _) -> Types.walk(s.subst, other) == callee
       | _ -> false)
@@ -1611,7 +1579,7 @@ let waitApplication(
     match previous with
     | Some(Apply(_, _, _, oldArgs, oldResult)) ->
       let nodeId = Some(at)
-      let s = unifyArguments(s, nodeId, Stdlib.List.map(oldArgs, fun((t, _)) -> t), args)
+      let s = unifyArguments(s, nodeId, List.map(oldArgs, fun((t, _)) -> t), args)
       let expected = Types.count(oldArgs)
       let given = Types.count(args)
       if given == expected then
@@ -1671,7 +1639,7 @@ let notCallable(
         some(callee),
         Context.NonCallableValue(name)))
 
-  markAllUnknownsAsError(s, Stdlib.List.prepend(Stdlib.List.map(args, fun((t, _)) -> t), result))
+  markAllUnknownsAsError(s, List.prepend(List.map(args, fun((t, _)) -> t), result))
 
 
 // --------------------
@@ -1721,7 +1689,7 @@ let newRecord(
   | None ->
     markAllUnknownsAsError(
       missingType(s, at, typeName),
-      Stdlib.List.prepend(Stdlib.List.map(fields, fun((_, t)) -> t), result))
+      List.prepend(List.map(fields, fun((_, t)) -> t), result))
   | Some((recordType, s)) ->
     let s = unify(s, nodeId, Site.Expression, recordType, result)
     let (found, s) = declarationFor(s, nodeId, recordType)
@@ -1731,8 +1699,8 @@ let newRecord(
       match decl.definition with
       | Record(declared) ->
         let s =
-          Stdlib.List.fold(
-            Generate.duplicates(Stdlib.List.map(fields, fun((name, _)) -> name)),
+          List.fold(
+            Generate.duplicates(List.map(fields, fun((name, _)) -> name)),
             s,
             fun(s, name) ->
               addFinding(
@@ -1744,8 +1712,8 @@ let newRecord(
                   none(),
                   Context.Duplicate(name, DuplicateSite.InRecordConstruction))))
 
-        let s = Stdlib.List.fold(fields, s, fun(s, (name, slot)) ->
-          match Stdlib.List.findFirst(declared, fun f -> f.name == name) with
+        let s = List.fold(fields, s, fun(s, (name, slot)) ->
+          match List.findFirst(declared, fun f -> f.name == name) with
           | Some(field) ->
             let (t, s) = fieldType(s, nodeId, decl.typeParams, args, field.typ)
             unify(s, nodeId, Site.Expression, t, slot)
@@ -1759,13 +1727,13 @@ let newRecord(
                 none(),
                 Context.Identifier(name))))
 
-        let supplied = Stdlib.List.map(fields, fun((name, _)) -> name)
+        let supplied = List.map(fields, fun((name, _)) -> name)
         let missing =
           declared
-          |> Stdlib.List.map(fun f -> f.name)
-          |> Stdlib.List.filter(fun name -> Stdlib.Bool.not(Stdlib.List.contains(supplied, name)))
+          |> List.map(fun f -> f.name)
+          |> List.filter(fun name -> Bool.not(List.contains(supplied, name)))
 
-        if Stdlib.List.isEmpty(missing) then
+        if List.isEmpty(missing) then
           s
         else
           addFinding(
@@ -1805,10 +1773,9 @@ let newEnum(
   result: Model.Ty)
   : State =
   let nodeId = Some(at)
-  let fieldTypes = Stdlib.List.map(fields, fun((t, _)) -> t)
+  let fieldTypes = List.map(fields, fun((t, _)) -> t)
   match instantiateType(s, at, typeName, typeArgs) with
-  | None ->
-    markAllUnknownsAsError(missingType(s, at, typeName), Stdlib.List.prepend(fieldTypes, result))
+  | None -> markAllUnknownsAsError(missingType(s, at, typeName), List.prepend(fieldTypes, result))
   | Some((enumType, s)) ->
     let s = unify(s, nodeId, Site.Expression, enumType, result)
     let (found, s) = declarationFor(s, nodeId, enumType)
@@ -1817,7 +1784,7 @@ let newEnum(
     | Some((_, args, decl)) ->
       match decl.definition with
       | Enum(cases) ->
-        match Stdlib.List.findFirst(cases, fun case -> case.name == caseName) with
+        match List.findFirst(cases, fun case -> case.name == caseName) with
         | None ->
           addFinding(
             s,
@@ -1826,11 +1793,11 @@ let newEnum(
               nodeId,
               some(enumType),
               none(),
-              Context.UnknownCase(caseName, Stdlib.List.map(cases, fun case -> case.name))))
+              Context.UnknownCase(caseName, List.map(cases, fun case -> case.name))))
         | Some(case) ->
-          match Stdlib.List.zip(case.fields, fields) with
+          match List.zip(case.fields, fields) with
           | Ok(pairs) ->
-            Stdlib.List.fold(pairs, s, fun(s, (declared, (slot, site))) ->
+            List.fold(pairs, s, fun(s, (declared, (slot, site))) ->
               let (t, s) = fieldType(s, nodeId, decl.typeParams, args, declared.typ)
               unify(s, nodeId, site, t, slot))
           | Error(_) ->
@@ -1866,16 +1833,12 @@ let newEnum(
 /// digits with no leading zero. The resulting index starts at one; the caller
 /// checks whether that position exists in the tuple.
 let tupleIndexOfFieldName(field: String): Option<Int64> =
-  let chars = Stdlib.String.toList(field)
+  let chars = String.toList(field)
   match chars with
   | [] -> None
   | [c, ...] ->
-    if
-      c != '0'
-      && Stdlib.List.length(chars) <= 9
-      && Stdlib.List.all(chars, fun c -> Stdlib.Char.isDigit(c))
-    then
-      Stdlib.Result.toOption(Stdlib.Int64.parse(field))
+    if c != '0' && List.length(chars) <= 9 && List.all(chars, fun c -> Char.isDigit(c)) then
+      Result.toOption(Int64.parse(field))
     else
       None
 
@@ -1893,28 +1856,26 @@ let receiverCall(
   let nodeId = Some(at)
   let (visible, env) = Environment.withVisibleTraits(s.env)
   let hashes =
-    Stdlib.List.concat(
-      Stdlib.Dict.values(visible),
-      Stdlib.Dict.values(env.batchTraits) |> Stdlib.List.map(fun t -> t.hash))
-    |> Stdlib.List.unique
+    List.concat(Dict.values(visible), Dict.values(env.batchTraits) |> List.map(fun t -> t.hash))
+    |> List.unique
 
   let (matching, env) =
     hashes
-    |> Stdlib.List.fold(([], env), fun((found, env), hash) ->
+    |> List.fold(([], env), fun((found, env), hash) ->
       let declares =
         match Environment.traitFor(env, hash) with
-        | Some(trait_) -> Stdlib.List.any(trait_.methods, fun m -> m.name == field)
+        | Some(trait_) -> List.any(trait_.methods, fun m -> m.name == field)
         | None -> false
 
       if declares then
         match subject with
         // `v.display` where `v: 'a`: the caller picks the type, so leave the implementation to
         // them, as `Stdlib.display(v)` does.
-        | TRigid(_) -> (Stdlib.List.prepend(found, hash), env)
+        | TRigid(_) -> (List.prepend(found, hash), env)
         | _ ->
           let (impls, env) = Environment.implsOfTrait(env, hash)
-          if Stdlib.List.any(impls, fun((self, _)) -> Types.headMatches(self, subject)) then
-            (Stdlib.List.prepend(found, hash), env)
+          if List.any(impls, fun((self, _)) -> Types.headMatches(self, subject)) then
+            (List.prepend(found, hash), env)
           else
             (found, env)
       else
@@ -1940,7 +1901,7 @@ let receiverCall(
         match rest with
         | [] -> Some(unify(s, nodeId, Site.Expression, returnType, result))
         | _ ->
-          let rest = rest |> Stdlib.List.map(fun p -> Types.substituteRigid(mapping, p))
+          let rest = rest |> List.map(fun p -> Types.substituteRigid(mapping, p))
           Some(unify(s, nodeId, Site.Expression, Model.Ty.TFn(rest, returnType), result))
       | [] -> None
     | _ -> None
@@ -1978,9 +1939,8 @@ let getField(
   | TVar(_) -> None
   | TError -> Some(markUnknownsAsError(s, result))
   | TTuple(first, second, rest) ->
-    let elements = Stdlib.List.concat([ first, second ], rest)
-    match tupleIndexOfFieldName(field)
-          |> Stdlib.Option.andThen(fun n -> Stdlib.List.getAt(elements, n - 1)) with
+    let elements = List.concat([ first, second ], rest)
+    match tupleIndexOfFieldName(field) |> Option.andThen(fun n -> List.getAt(elements, n - 1)) with
     | Some(element) -> Some(unify(s, nodeId, Site.RecordFieldAccess, element, result))
     | None ->
       fieldOrReceiver(
@@ -2001,7 +1961,7 @@ let getField(
     | Some((_, args, decl)) ->
       match decl.definition with
       | Record(fields) ->
-        match Stdlib.List.findFirst(fields, fun f -> f.name == field) with
+        match List.findFirst(fields, fun f -> f.name == field) with
         | Some(declared) ->
           let (t, s) = fieldType(s, nodeId, decl.typeParams, args, declared.typ)
           Some(unify(s, nodeId, Site.RecordFieldAccess, t, result))
@@ -2060,7 +2020,7 @@ let updateRecord(
   : Option<State> =
   let nodeId = Some(at)
   let (subject, s) = expand(s, nodeId, record)
-  let slots = Stdlib.List.map(fields, fun((_, t)) -> t)
+  let slots = List.map(fields, fun((_, t)) -> t)
   match subject with
   | TVar(_) -> None
   | TError -> Some(markAllUnknownsAsError(s, slots))
@@ -2071,8 +2031,8 @@ let updateRecord(
       match decl.definition with
       | Record(declared) ->
         Some(
-          Stdlib.List.fold(fields, s, fun(s, (name, slot)) ->
-            match Stdlib.List.findFirst(declared, fun f -> f.name == name) with
+          List.fold(fields, s, fun(s, (name, slot)) ->
+            match List.findFirst(declared, fun f -> f.name == name) with
             | Some(field) ->
               let (t, s) = fieldType(s, nodeId, decl.typeParams, args, field.typ)
               unify(s, nodeId, Site.Expression, t, slot)
@@ -2135,7 +2095,7 @@ let enumPattern(
     | Some((_, args, decl)) ->
       match decl.definition with
       | Enum(cases) ->
-        match Stdlib.List.findFirst(cases, fun case -> case.name == caseName) with
+        match List.findFirst(cases, fun case -> case.name == caseName) with
         | None ->
           failWith(
             s,
@@ -2144,12 +2104,12 @@ let enumPattern(
               nodeId,
               some(scrutinee),
               none(),
-              Context.UnknownCase(caseName, Stdlib.List.map(cases, fun case -> case.name))))
+              Context.UnknownCase(caseName, List.map(cases, fun case -> case.name))))
         | Some(case) ->
-          match Stdlib.List.zip(case.fields, fields) with
+          match List.zip(case.fields, fields) with
           | Ok(pairs) ->
             Some(
-              Stdlib.List.fold(pairs, s, fun(s, (declared, slot)) ->
+              List.fold(pairs, s, fun(s, (declared, slot)) ->
                 let (t, s) = fieldType(s, nodeId, decl.typeParams, args, declared.typ)
                 unify(s, nodeId, Site.MatchPattern, t, slot)))
           | Error(_) ->
@@ -2234,34 +2194,29 @@ let recordImplChoice(
         some(subject),
         Context.TraitNeeded(traitHash, Some(method_))))
 
-  if Stdlib.List.isEmpty(candidates) then
+  if List.isEmpty(candidates) then
     // The trait has no implementations at all, anywhere. That is a store they have not
     // reached rather than a type that cannot do this, and saying otherwise would report every
     // `+` in the tree at once.
     Some(s)
   else
-    let byHead =
-      candidates |> Stdlib.List.filter(fun((self, _)) -> Types.headMatches(self, subject))
-
-    if Stdlib.List.isEmpty(byHead) then
+    let byHead = candidates |> List.filter(fun((self, _)) -> Types.headMatches(self, subject))
+    if List.isEmpty(byHead) then
       Some(missing())
-    else if Stdlib.Bool.not(Types.fullyResolved(s.subst, subject)) then
+    else if Bool.not(Types.fullyResolved(s.subst, subject)) then
       None
     else
       let decided = decidedSubject(s, subject)
-      let applies = byHead |> Stdlib.List.filter(fun((self, _)) -> Types.implApplies(self, decided))
-      if Stdlib.List.isEmpty(applies) then
+      let applies = byHead |> List.filter(fun((self, _)) -> Types.implApplies(self, decided))
+      if List.isEmpty(applies) then
         Some(missing())
-      else if Stdlib.Bool.not(record) then
+      else if Bool.not(record) then
         Some(s)
       else
         Some(
           addResolution(
             s,
-            Model.Resolution.Call(
-              at,
-              method_,
-              applies |> Stdlib.List.map(fun((_, source)) -> source))))
+            Model.Resolution.Call(at, method_, applies |> List.map(fun((_, source)) -> source))))
 
 
 /// A named trait method call (`Show.show p`). Waits while the self type is unknown.
@@ -2315,18 +2270,16 @@ let callerBoundFor(
   | _ ->
     let (candidates, env) = Environment.implsOfTrait(s.env, traitHash)
     let s = { s with env = env }
-    let byHead =
-      candidates |> Stdlib.List.filter(fun((self, _)) -> Types.headMatches(self, subject))
-
+    let byHead = candidates |> List.filter(fun((self, _)) -> Types.headMatches(self, subject))
     let decided = decidedSubject(s, subject)
-    let applies = byHead |> Stdlib.List.filter(fun((self, _)) -> Types.implApplies(self, decided))
+    let applies = byHead |> List.filter(fun((self, _)) -> Types.implApplies(self, decided))
 
     // The same three-way split `recordImplChoice` makes, and for the same reasons. Not shared
     // with it because what gets recorded differs: a bound records which implementation the
     // type ARGUMENT implied, not which one the call runs.
-    if Stdlib.List.isEmpty(candidates) then
+    if List.isEmpty(candidates) then
       Some(s)
-    else if Stdlib.List.isEmpty(byHead) then
+    else if List.isEmpty(byHead) then
       // Nothing of this shape meets the bound, and no argument can change that, so refuse now
       // rather than waiting and downgrading a definite error to Incomplete.
       Some(
@@ -2338,9 +2291,9 @@ let callerBoundFor(
             none(),
             some(subject),
             Context.TraitNeeded(traitHash, None))))
-    else if Stdlib.Bool.not(Types.fullyResolved(s.subst, subject)) then
+    else if Bool.not(Types.fullyResolved(s.subst, subject)) then
       None
-    else if Stdlib.List.isEmpty(applies) then
+    else if List.isEmpty(applies) then
       // The right shape but the wrong arguments: the type argument does not meet the callee's
       // bound, which is why a call INTO a bounded function can be refused at save now.
       Some(
@@ -2360,7 +2313,7 @@ let callerBoundFor(
             at,
             param,
             traitHash,
-            applies |> Stdlib.List.map(fun((_, source)) -> source))))
+            applies |> List.map(fun((_, source)) -> source))))
 
 
 /// Check a numeric operator's operand after resolving aliases. Wait for an
@@ -2437,7 +2390,7 @@ let literal(
         if n >= min && n <= max then
           Some(took(s))
         else
-          Some(outOfRange(Stdlib.display(n), Stdlib.display(min), Types.integerMax(subject)))
+          Some(outOfRange(display(n), display(min), Types.integerMax(subject)))
       | None -> Some(unify(s, nodeId, site, subject, Model.Ty.TInt64))
     | Float(sign, whole, fraction) ->
       match subject with
@@ -2451,9 +2404,9 @@ let literal(
         let written = $"{minus}{whole}.{fraction}"
         // Not `Float32.checkedParse`: a reload runs this on the stdlib before its own numbers
         // are typed, and `Float32.isFinite` has one.
-        match Stdlib.Float32.parse(written) with
+        match Float32.parse(written) with
         | Ok(f) ->
-          let d = Stdlib.Float32.toFloat64(f)
+          let d = Float32.toFloat64(f)
           if d - d != 0.0 then
             Some(outOfRange(written, "-3.4028235e38", "3.4028235e38"))
           else if Types.float32Keeps(f, whole, fraction) then
@@ -2467,7 +2420,7 @@ let literal(
                   nodeId,
                   some(subject),
                   none(),
-                  Context.NumberLosesDigits(written, Stdlib.display(f)))))
+                  Context.NumberLosesDigits(written, display(f)))))
         | Error(_) -> Some(outOfRange(written, "-3.4028235e38", "3.4028235e38"))
       | _ -> Some(unify(s, nodeId, site, subject, Model.Ty.TFloat64))
 
@@ -2482,7 +2435,7 @@ let unaryOperatorCall(
   self: Model.Ty)
   : Option<Model.Constraint> =
   let isOperator(key: String): Bool =
-    Stdlib.Dict.get(env.infixTrait, key) == Some(Some((traitHash, method_)))
+    Dict.get(env.infixTrait, key) == Some(Some((traitHash, method_)))
 
   if isOperator("unary -") then
     Some(Model.Constraint.Negate(at, self, true))

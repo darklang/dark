@@ -37,18 +37,18 @@ module Input =
   test sourceText =
     trace(LanguageTools.RuntimeTypes.Dval.DString("1 + 2"))
     |> Tracing.Format.inputText
-    |> Stdlib.Test.equal("1 + 2")
+    |> Test.equal("1 + 2")
 
 
   test savedSourceTakesPrecedence =
     let recorded = trace(LanguageTools.RuntimeTypes.Dval.DString("old"))
     let options = Tracing.ScriptOptions { allowHarmful = false }
-    Stdlib.Test.all(
+    Test.all(
       [ { recorded with
             scriptOrEvalInput =
               Some(Tracing.ScriptOrEvalInput.Eval("42", false)) }
         |> Tracing.Format.inputText
-        |> Stdlib.Test.equal("42")
+        |> Test.equal("42")
 
         { recorded with
             scriptOrEvalInput =
@@ -59,7 +59,7 @@ module Input =
                   [ "hello" ],
                   options)) }
         |> Tracing.Format.inputText
-        |> Stdlib.Test.equal("main(args)") ])
+        |> Test.equal("main(args)") ])
 
 
   test requestSummary =
@@ -67,7 +67,7 @@ module Input =
     |> LanguageTools.RuntimeTypes.reflect
     |> trace
     |> Tracing.Format.inputText
-    |> Stdlib.Test.equal("GET /orders")
+    |> Test.equal("GET /orders")
 
 
   test missingRequestFields =
@@ -75,94 +75,86 @@ module Input =
     |> LanguageTools.RuntimeTypes.reflect
     |> trace
     |> Tracing.Format.inputText
-    |> Stdlib.Test.equal("(a request)")
+    |> Test.equal("(a request)")
 
 
   test unknownInput =
     trace(LanguageTools.RuntimeTypes.Dval.DUnit)
     |> Tracing.Format.inputText
-    |> Stdlib.Test.equal("(not source)")
+    |> Test.equal("(not source)")
 
 
 module IdWidth =
   // The shortest prefix that tells THESE ids apart. Eight unless two of them collide, which is
   // what makes a table narrow without ever being ambiguous.
   test shortestDistinctPrefix =
-    Stdlib.Test.all(
+    Test.all(
       [ Cli.TraceVerbs.idWidth([ "aaaaaaaa1111", "bbbbbbbb2222" ])
-        |> Stdlib.Test.equal(8)
+        |> Test.equal(8)
 
         Cli.TraceVerbs.idWidth([ "aaaaaaaa1111", "aaaaaaaa2222" ])
-        |> Stdlib.Test.equal(12)
+        |> Test.equal(12)
 
         Cli.TraceVerbs.idWidth([ "aaaaaaaaaaaa1111", "aaaaaaaaaaaa2222" ])
-        |> Stdlib.Test.equal(16) ])
+        |> Test.equal(16) ])
 
 
   // One id is unique by definition, and none is not a question.
   test singleOrNoIds =
-    Stdlib.Test.all(
-      [ Cli.TraceVerbs.idWidth([ "aaaaaaaaaaaaaaaa" ]) |> Stdlib.Test.equal(8)
-        Cli.TraceVerbs.idWidth([]) |> Stdlib.Test.equal(8) ])
+    Test.all(
+      [ Cli.TraceVerbs.idWidth([ "aaaaaaaaaaaaaaaa" ]) |> Test.equal(8)
+        Cli.TraceVerbs.idWidth([]) |> Test.equal(8) ])
 
 
   // Ids that agree past every width in the ladder fall back to the whole uuid.
   test wholeUuidFallback =
     Cli.TraceVerbs.idWidth(
       [ "aaaaaaaaaaaaaaaaaaaaaaaaa1", "aaaaaaaaaaaaaaaaaaaaaaaaa2" ])
-    |> Stdlib.Test.equal(36)
+    |> Test.equal(36)
 
 
 module Status =
   test statusText =
-    Stdlib.Test.all(
+    Test.all(
       [ Cli.TraceVerbs.statusText(Tracing.Status.Running)
-        |> Stdlib.Test.equal("running")
+        |> Test.equal("running")
 
-        Cli.TraceVerbs.statusText(Tracing.Status.Done)
-        |> Stdlib.Test.equal("done")
+        Cli.TraceVerbs.statusText(Tracing.Status.Done) |> Test.equal("done")
 
-        Cli.TraceVerbs.statusText(Tracing.Status.Failed)
-        |> Stdlib.Test.equal("failed")
+        Cli.TraceVerbs.statusText(Tracing.Status.Failed) |> Test.equal("failed")
 
         Cli.TraceVerbs.statusText(Tracing.Status.Suspended)
-        |> Stdlib.Test.equal("suspended")
+        |> Test.equal("suspended")
 
-        Cli.TraceVerbs.statusText(Tracing.Status.Lost)
-        |> Stdlib.Test.equal("lost") ])
+        Cli.TraceVerbs.statusText(Tracing.Status.Lost) |> Test.equal("lost") ])
 
 
 module ShortId =
   test shortId =
     Cli.Text.shortIdText("5db5d5be-ebc1-445c-b989-cb964b48e26d")
-    |> Stdlib.Test.equal("5db5d5be")
+    |> Test.equal("5db5d5be")
 
 
   // Shorter than eight is all of it, rather than a raise.
-  test shortIdOfShortText =
-    Cli.Text.shortIdText("abc") |> Stdlib.Test.equal("abc")
+  test shortIdOfShortText = Cli.Text.shortIdText("abc") |> Test.equal("abc")
 
 
 module OneLine =
   // A table cell must not break the row, so a long value is cut with an ellipsis and a newline
   // becomes a space.
   test oneLineCell =
-    Stdlib.Test.all(
-      [ Cli.Text.oneLineAt(10, "short") |> Stdlib.Test.equal("short")
-
-        Cli.Text.oneLineAt(10, "0123456789abc")
-        |> Stdlib.Test.equal("0123456...")
-
-        Cli.Text.oneLineAt(20, "two\nlines")
-        |> Stdlib.Test.equal("two lines") ])
+    Test.all(
+      [ Cli.Text.oneLineAt(10, "short") |> Test.equal("short")
+        Cli.Text.oneLineAt(10, "0123456789abc") |> Test.equal("0123456...")
+        Cli.Text.oneLineAt(20, "two\nlines") |> Test.equal("two lines") ])
 
 
 module Plural =
   test plural =
-    Stdlib.Test.all(
-      [ Cli.Text.plural(1, "call") |> Stdlib.Test.equal("1 call")
-        Cli.Text.plural(2, "call") |> Stdlib.Test.equal("2 calls")
-        Cli.Text.plural(0, "call") |> Stdlib.Test.equal("0 calls") ])
+    Test.all(
+      [ Cli.Text.plural(1, "call") |> Test.equal("1 call")
+        Cli.Text.plural(2, "call") |> Test.equal("2 calls")
+        Cli.Text.plural(0, "call") |> Test.equal("0 calls") ])
 
 
 module TheLog =
@@ -193,38 +185,38 @@ module TheLog =
       Cli.Tracing.defaultViewOptions,
       SCM.Branch.mainBranchId,
       [])
-    |> Stdlib.Test.equal("  (this trace touched nothing outside itself)")
+    |> Test.equal("  (this trace touched nothing outside itself)")
 
 
   // The log is a sequence: one line per call, in the order they completed, with the position
   // `fork --at` takes and the time it took.
   test logIsSequence =
     render(Cli.Tracing.defaultViewOptions)
-    |> Stdlib.Test.equal(
+    |> Test.equal(
       "      0  httpClientGet() -> ()  (120ms)\n      1  printLine() -> ()")
 
 
   // `--filter` and `--exclude` narrow the list by name, case-insensitively.
   test filterAndExclude =
-    Stdlib.Test.all(
+    Test.all(
       [ render(
           { Cli.Tracing.defaultViewOptions with filter = Some("httpclient") })
-        |> Stdlib.Test.equal("      0  httpClientGet() -> ()  (120ms)")
+        |> Test.equal("      0  httpClientGet() -> ()  (120ms)")
 
         render({ Cli.Tracing.defaultViewOptions with exclude = Some("PRINT") })
-        |> Stdlib.Test.equal("      0  httpClientGet() -> ()  (120ms)") ])
+        |> Test.equal("      0  httpClientGet() -> ()  (120ms)") ])
 
 
   // `--slow` is only meaningful because impure calls carry a real duration now.
   test slowCalls =
     render({ Cli.Tracing.defaultViewOptions with slowThresholdMs = Some(100) })
-    |> Stdlib.Test.equal("      0  httpClientGet() -> ()  (120ms)")
+    |> Test.equal("      0  httpClientGet() -> ()  (120ms)")
 
 
   // A filter that matches nothing says THAT, rather than looking like a run that did nothing.
   test filterMatchesNothing =
     render({ Cli.Tracing.defaultViewOptions with filter = Some("nope") })
-    |> Stdlib.Test.equal("  (no logged call matches the active filters)")
+    |> Test.equal("  (no logged call matches the active filters)")
 
 
 module TheLogIsCut =
@@ -249,12 +241,12 @@ module TheLogIsCut =
 
 
   let logOf(count: Int64, opts: Cli.Tracing.ViewOptions): Int64 =
-    Stdlib.List.length(
-      Stdlib.String.split(
+    List.length(
+      String.split(
         Cli.Tracing.formatFnCalls(
           opts,
           SCM.Branch.mainBranchId,
-          Stdlib.List.map(Stdlib.List.range(1, count), fun _ -> one)),
+          List.map(List.range(1, count), fun _ -> one)),
         "\n"))
 
 
@@ -262,12 +254,11 @@ module TheLogIsCut =
     Cli.Tracing.formatFnCalls(
       opts,
       SCM.Branch.mainBranchId,
-      Stdlib.List.map(Stdlib.List.range(1, count), fun _ -> one))
+      List.map(List.range(1, count), fun _ -> one))
 
 
   // Forty fit.
-  test fortyFit =
-    logOf(40, Cli.Tracing.defaultViewOptions) |> Stdlib.Test.equal(40)
+  test fortyFit = logOf(40, Cli.Tracing.defaultViewOptions) |> Test.equal(40)
 
 
   // Forty-one are cut to forty, and the forty-first line is the count of what was left out.
@@ -275,54 +266,54 @@ module TheLogIsCut =
   // holds whether or not the cap works. At 100 it still prints forty plus one summary line,
   // which is the same 41 and is now a number the uncapped form cannot produce.
   test capAtForty =
-    Stdlib.Test.all(
-      [ logOf(100, Cli.Tracing.defaultViewOptions) |> Stdlib.Test.equal(41)
+    Test.all(
+      [ logOf(100, Cli.Tracing.defaultViewOptions) |> Test.equal(41)
 
-        Stdlib.String.contains(
+        String.contains(
           textOf(41, Cli.Tracing.defaultViewOptions),
           "... 1 more")
-        |> Stdlib.Test.equal(true) ])
+        |> Test.equal(true) ])
 
 
   // And it says what to type for the rest.
   test capSaysHowToSeeRest =
-    Stdlib.String.contains(textOf(41, Cli.Tracing.defaultViewOptions), "--all")
-    |> Stdlib.Test.equal(true)
+    String.contains(textOf(41, Cli.Tracing.defaultViewOptions), "--all")
+    |> Test.equal(true)
 
 
   // `--all` prints every one. Counting LINES at 41 proves nothing on its own: the capped
   // form prints forty plus a "... 1 more" line, so it is 41 lines either way. What tells
   // them apart at this size is that the uncapped one has no "more" line at all.
   test allPrintsEvery =
-    Stdlib.Test.all(
-      [ Stdlib.String.contains(
+    Test.all(
+      [ String.contains(
           textOf(41, { Cli.Tracing.defaultViewOptions with all = true }),
           "more")
-        |> Stdlib.Test.equal(false)
+        |> Test.equal(false)
 
         logOf(100, { Cli.Tracing.defaultViewOptions with all = true })
-        |> Stdlib.Test.equal(100) ])
+        |> Test.equal(100) ])
 
 
 module ViewFlags =
   // The flags that only meant something for a tree of every call are refused by name, so a
   // script that still passes one is told what changed instead of quietly getting everything.
   test removedFlagsRefused =
-    Stdlib.Test.all(
+    Test.all(
       [ (match Cli.Tracing.parseViewOptions(
                  Cli.Tracing.defaultViewOptions,
                  [ "--depth", "3" ]) with
-         | Error(e) -> Stdlib.String.contains(e, "--depth is gone")
+         | Error(e) -> String.contains(e, "--depth is gone")
          | Ok(_) -> false)
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
         (match Cli.Tracing.parseViewOptions(
                  Cli.Tracing.defaultViewOptions,
                  [ "--no-builtins" ]) with
          | Error(e) ->
-           Stdlib.String.contains(e, "every logged call is an impure builtin")
+           String.contains(e, "every logged call is an impure builtin")
          | Ok(_) -> false)
-        |> Stdlib.Test.equal(true) ])
+        |> Test.equal(true) ])
 
 
   // `--all` turns the cut off.
@@ -332,7 +323,7 @@ module ViewFlags =
              [ "--all" ]) with
      | Ok(opts) -> opts.all
      | Error(_) -> false)
-    |> Stdlib.Test.equal(true)
+    |> Test.equal(true)
 
 
   // The ones that still mean something still work.
@@ -342,7 +333,7 @@ module ViewFlags =
              [ "--slow-ms", "50" ]) with
      | Ok(opts) -> opts.slowThresholdMs
      | Error(_) -> None)
-    |> Stdlib.Test.equal(Some(50))
+    |> Test.equal(Some(50))
 
 
 module WatchCursor =
@@ -354,7 +345,7 @@ module WatchCursor =
 
   // Following a run: the cursor goes to wherever that run is now.
   test followRun =
-    Cli.TraceWatch.pickCursor(ids, 0, Some("oldest")) |> Stdlib.Test.equal(2)
+    Cli.TraceWatch.pickCursor(ids, 0, Some("oldest")) |> Test.equal(2)
 
 
   // A run that arrived at the top pushes the one being read down, and the cursor goes with it.
@@ -363,24 +354,24 @@ module WatchCursor =
       [ "brand-new", "newest", "middle", "oldest" ],
       0,
       Some("newest"))
-    |> Stdlib.Test.equal(1)
+    |> Test.equal(1)
 
 
   // The run being read is gone (retention dropped it): keep the position, clamped.
   test vanishedRunClamps =
-    Cli.TraceWatch.pickCursor(ids, 2, Some("vanished")) |> Stdlib.Test.equal(2)
+    Cli.TraceWatch.pickCursor(ids, 2, Some("vanished")) |> Test.equal(2)
 
 
   // Not following anything -- a key press -- is a plain clamp.
   test plainClamp =
-    Stdlib.Test.all(
-      [ Cli.TraceWatch.pickCursor(ids, 1, None) |> Stdlib.Test.equal(1)
-        Cli.TraceWatch.pickCursor(ids, 9, None) |> Stdlib.Test.equal(2)
-        Cli.TraceWatch.pickCursor(ids, -3, None) |> Stdlib.Test.equal(0) ])
+    Test.all(
+      [ Cli.TraceWatch.pickCursor(ids, 1, None) |> Test.equal(1)
+        Cli.TraceWatch.pickCursor(ids, 9, None) |> Test.equal(2)
+        Cli.TraceWatch.pickCursor(ids, -3, None) |> Test.equal(0) ])
 
 
   // No runs at all: there is nowhere to be but zero.
-  test noRuns = Cli.TraceWatch.pickCursor([], 4, None) |> Stdlib.Test.equal(0)
+  test noRuns = Cli.TraceWatch.pickCursor([], 4, None) |> Test.equal(0)
 
 
 module ReplayReasons =
@@ -399,7 +390,7 @@ module ReplayReasons =
         (Tracing.ReplayStop.HostFailure("host error"), "host error") ]
 
     cases
-    |> Stdlib.List.map(fun((reason, expected)) ->
+    |> List.map(fun((reason, expected)) ->
       Tracing.Format.replayStop(SCM.Branch.mainBranchId, reason)
-      |> Stdlib.Test.equal((expected, None)))
-    |> Stdlib.Test.all
+      |> Test.equal((expected, None)))
+    |> Test.all

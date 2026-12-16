@@ -29,7 +29,7 @@ let save(i: Instance.T): Unit =
 test aCallIntoTheStdlibThatMayRaiseIsListed = Instance.withInstance(fun i ->
   let _ = save(i)
   let out = Instance.said(i, [ "effects", "Me.Rx.main", "raise" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         out,
         "Me.Rx.split\n  Stdlib.Int64.Divide.divide",
@@ -46,7 +46,7 @@ test aCallIntoTheStdlibThatMayRaiseIsListed = Instance.withInstance(fun i ->
 test aMatchThatMissesACaseIsListed = Instance.withInstance(fun i ->
   let _ = save(i)
   let out = Instance.said(i, [ "effects", "Me.Rx.main", "raise" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         out,
         "Me.Rx.orZero\n  match misses None",

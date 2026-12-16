@@ -1682,6 +1682,121 @@ let private reloadOf
   }
 
 
+/// Anything in Stdlib resolves bare from any module, once nothing closer has the name.
+let private stdlibFallbackTests =
+  let loc owner modules name : PT.ItemLocation =
+    { owner = owner; modules = modules; name = name }
+  let fns =
+    Map
+      [ loc "Darklang" [ "Stdlib" ] "printNote", PT.Hash "stdlib-printNote"
+        loc "Darklang" [ "Stdlib"; "List" ] "map", PT.Hash "stdlib-list-map"
+        loc "Darklang" [ "Stdlib" ] "printError", PT.Hash "stdlib-printError"
+        loc "Darklang" [ "Cli" ] "printError", PT.Hash "cli-printError" ]
+  let pm : PT.PackageManager =
+    { PT.PackageManager.empty with
+        findFn = fun l -> Map.tryFind l fns
+        findType =
+          fun l ->
+            if l = loc "Darklang" [ "Stdlib" ] "Note" then
+              Some(PT.Hash "stdlib-Note")
+            else
+              None
+        findValue =
+          fun l ->
+            if l = loc "Darklang" [ "Stdlib" ] "pi" then
+              Some(PT.Hash "stdlib-pi")
+            else
+              None }
+  let inModule = [ "Darklang"; "Cli"; "Probe" ]
+  let name (parts : List<string>) =
+    WT.Unresolved(NEList.ofListUnsafe "name" [] parts)
+  let fn onMissing parts =
+    let nr = NR.resolveFnName Set.empty pm onMissing inModule (name parts)
+    nr.resolved |> Result.map (fun r -> r.name)
+  let context locals : WT2PT.Context =
+    { currentFnName = Some(inModule @ [ "f" ])
+      argMap = Map.empty
+      localBindings = locals
+      sourceRanges = None }
+  testList
+    "stdlib-fallback"
+    [ testCase "a bare Stdlib fn resolves" (fun _ ->
+        Expect.equal
+          (fn NR.OnMissing.Allow [ "printNote" ])
+          (Ok(PT.FQFnName.Package(PT.Hash "stdlib-printNote")))
+          "printNote is Stdlib.printNote")
+      testCase "a Stdlib module fn resolves without Stdlib" (fun _ ->
+        Expect.equal
+          (fn NR.OnMissing.Allow [ "List"; "map" ])
+          (Ok(PT.FQFnName.Package(PT.Hash "stdlib-list-map")))
+          "List.map is Stdlib.List.map")
+      testCase "a bare Stdlib type and value resolve" (fun _ ->
+        let typ =
+          NR.resolveTypeName pm NR.OnMissing.Allow inModule (name [ "Note" ])
+        Expect.equal
+          (typ.resolved |> Result.map (fun r -> r.name))
+          (Ok(PT.FQTypeName.Package(PT.Hash "stdlib-Note")))
+          "Note is Stdlib.Note"
+        let value =
+          NR.resolveValueName
+            Set.empty
+            pm
+            NR.OnMissing.Allow
+            inModule
+            (name [ "pi" ])
+        Expect.equal
+          (value.resolved |> Result.map (fun r -> r.name))
+          (Ok(PT.FQValueName.Package(PT.Hash "stdlib-pi")))
+          "pi is Stdlib.pi")
+      testCase "a closer package name wins" (fun _ ->
+        Expect.equal
+          (fn NR.OnMissing.Allow [ "printError" ])
+          (Ok(PT.FQFnName.Package(PT.Hash "cli-printError")))
+          "Darklang.Cli.printError, not Stdlib's")
+      testCase "a local name wins" (fun _ ->
+        match
+          toPTWithInModule
+            inModule
+            pm
+            (context (Set [ "printNote" ]))
+            (lowerExpr "printNote(\"x\")")
+        with
+        | PT.EApply(_, PT.EVariable(_, "printNote"), _, _) -> ()
+        | other -> failtest $"expected the local, got {other}"
+        match
+          toPTWithInModule
+            inModule
+            pm
+            (context Set.empty)
+            (lowerExpr "printNote(\"x\")")
+        with
+        | PT.EApply(_, PT.EFnName(_, { resolved = Ok _ }, _, _), _, _) -> ()
+        | other -> failtest $"expected Stdlib.printNote, got {other}")
+      testCase "an unknown name is still not found" (fun _ ->
+        Expect.equal
+          (fn NR.OnMissing.Allow [ "nope" ])
+          (Error PT.NameResolutionError.NotFound)
+          "nothing called nope"
+        Expect.throws
+          (fun () -> fn NR.OnMissing.ThrowError [ "nope" ] |> ignore)
+          "an unresolved name still throws when not allowed"
+        match
+          LibParser.Package.parse
+            (LibExecution.Builtin.make [] [])
+            pm
+            NR.OnMissing.Allow
+            "module Me.Probe =\n  let f(x: Int64): Int64 = Gone.g(x)"
+        with
+        | Ok ops ->
+          Expect.equal
+            (LibParser.Package.unresolvedCalls (
+              LibDB.HashStabilization.computeRealHashes ops
+            ))
+            [ "Me.Probe.f calls Gone.g, which does not exist" ]
+            "the reload names the call as written"
+        | Error e -> failtest $"did not parse: {e}") ]
+
+
 let tests =
   testList
     "LibParser"
@@ -1812,4 +1927,5 @@ let tests =
       rangeInvariantTests
       primTypeDriftTests
       traitTests
+      stdlibFallbackTests
       corpusTests ]

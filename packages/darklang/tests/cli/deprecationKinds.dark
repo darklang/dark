@@ -11,7 +11,7 @@ test blockExecutionIsFunctionOnly = Instance.withInstance(fun i ->
   let (defaultCode, _) =
     Instance.ran(i, [ "deprecate", "Tests.Dep.T", "--yes" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "execution block refused for a type")
       Instance.says(
         out,
@@ -34,7 +34,7 @@ test refusesConflictingEffects = Instance.withInstance(fun i ->
         "Tests.Dep.g"
         "--block-execution" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "conflicting flags refused")
       Instance.says(
         out,
@@ -46,7 +46,7 @@ test oldKindFlagIsRejected = Instance.withInstance(fun i ->
   let (code, out) =
     Instance.ran(i, [ "deprecate", "Tests.Dep.f", "--kind", "deprecated" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 2, "old kind flag refused")
       Instance.says(
         out,
@@ -70,7 +70,7 @@ test replacementShowsInRunWarning = Instance.withInstance(fun i ->
 
   let (runCode, runOut) = Instance.ran(i, [ "run", "Tests.Replace.old" ])
   let saved = Instance.said(i, [ "fn", "Tests.Replace.old", "(): Int64 = 0" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(deprecateCode, 0, "registered the replacement")
       Instance.exitedWith(runCode, 0, "the original function still runs")
       Instance.says(

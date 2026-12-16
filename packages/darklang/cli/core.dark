@@ -19,11 +19,11 @@ type SubAppAction =
 
 
 type SubApp =
-  { onKey: (Stdlib.Cli.Stdin.Key.Key, Stdlib.Cli.Stdin.Modifiers.Modifiers, Option<String>) ->
+  { onKey: (Cli.Stdin.Key.Key, Cli.Stdin.Modifiers.Modifiers, Option<String>) ->
     (SubAppAction * SubApp)
 
     /// Handle a mouse event and its wheel count on a full-screen page.
-    onMouse: (Stdlib.Cli.Stdin.Mouse.Event, Int64) -> (SubAppAction * SubApp)
+    onMouse: (Cli.Stdin.Mouse.Event, Int64) -> (SubAppAction * SubApp)
 
     /// Idle timeout in milliseconds, or None to wait indefinitely for input.
     tickMs: Unit -> Option<Int64>
@@ -82,7 +82,7 @@ type AppState =
     accountID: Option<Uuid>
 
     /// Retained presentation state while the main prompt owns an inline region.
-    promptTerminal: Option<Stdlib.Cli.Tui.TerminalSession.State>
+    promptTerminal: Option<Cli.Tui.TerminalSession.State>
 
     /// True when invoked from the command line (not the interactive REPL)
     nonInteractive: Bool
@@ -149,8 +149,8 @@ let locationStr(state: AppState): String =
 /// to use. Taken as one it creates a branch called `--frce` that then has to be
 /// found and archived.
 let refuseDashLedName(kind: String, name: String): Bool =
-  if Stdlib.String.startsWith(name, "-") then
-    printErr($"\"{name}\" starts with a dash, so it's a flag rather than a {kind} name.")
+  if String.startsWith(name, "-") then
+    printError($"\"{name}\" starts with a dash, so it's a flag rather than a {kind} name.")
     true
   else
     false
@@ -161,76 +161,61 @@ let refuseDashLedName(kind: String, name: String): Bool =
 // Which stream: would someone piping this command into another program want the line? An error or a
 // hint never is, so those go to stderr.
 let printOk(msg: String): Unit =
-  Stdlib.printLine(Stdlib.Cli.UI.Colors.success(msg))
+  printLine(Cli.UI.Colors.success(msg))
 
 
-/// `error: <msg>` on stderr. Every marked line goes through these; AGENTS.md has the rule.
-let printErr(msg: String): Unit =
-  Stdlib.printErrorLine(View.formatError(msg))
-
-
-/// `warning: <msg>` on stderr: it worked, but something deserves a look.
-let printWarning(msg: String): Unit =
-  Stdlib.printErrorLine(View.formatWarning(msg))
-
-
-/// `  hint: <msg>` on stderr: what to run next.
+/// <fn Stdlib.printHint>, for the workbench, which is being replaced.
 let printHint(msg: String): Unit =
-  Stdlib.printErrorLine(View.formatHint(msg))
+  Stdlib.printHint(msg)
 
 
-/// <fn printErr> for a sentence that may run past 80 columns: wrapped, every line under
+/// <fn printError> for a sentence that may run past 80 columns: wrapped, every line under
 /// <param indent>.
 let printErrWrapped(indent: String, msg: String): Unit =
-  Text.printWrappedErr(Stdlib.Cli.UI.Colors.error, indent, View.errorMarker + msg)
+  Text.printWrappedErr(Cli.UI.Colors.error, indent, Message.errorMarker + msg)
 
 
 /// <fn printWarning>, wrapped the same way as <fn printErrWrapped>.
 let printWarningWrapped(indent: String, msg: String): Unit =
-  Text.printWrappedErr(Stdlib.Cli.UI.Colors.warning, indent, View.warningMarker + msg)
+  Text.printWrappedErr(Cli.UI.Colors.warning, indent, Message.warningMarker + msg)
 
 
 /// Print <param json> on stdout, or say on stderr why the value has no JSON form. Whether it printed.
-let printJson(json: Result<String, Stdlib.Json.SerializeError.SerializeError>): Bool =
+let printJson(json: Result<String, Json.SerializeError.SerializeError>): Bool =
   match json with
   | Ok(text) ->
-    Stdlib.printLine(text)
+    printLine(text)
     true
   | Error(e) ->
-    printErr(Stdlib.display(e))
+    printError(display(e))
     false
 
 
 /// A line of the ANSWER in hint colour. Not `printHint`, which would take it off stdout.
 let printQuiet(msg: String): Unit =
-  Stdlib.printLine(Stdlib.Cli.UI.Colors.hint(msg))
+  printLine(Cli.UI.Colors.hint(msg))
 
 
 module Stderr =
-  let line(msg: String): Unit = Stdlib.printErrorLine(msg)
+  let line(msg: String): Unit = printErrorLine(msg)
 
-  let lines(msgs: List<String>): Unit = Stdlib.List.iter(msgs, fun l -> Stdlib.printErrorLine(l))
+  let lines(msgs: List<String>): Unit = List.iter(msgs, fun l -> printErrorLine(l))
 
-  let ok(msg: String): Unit = Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.success(msg))
-
-
-  /// A dim line with no marker: a note, a list under a hint, the rest of a sentence.
-  let note(msg: String): Unit =
-    Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint(msg))
+  let ok(msg: String): Unit = printErrorLine(Cli.UI.Colors.success(msg))
 
 
   /// A command's `Usage: ...` text, under the error that refused it: `  usage: dark ...`, with
   /// any further lines lined up under the first.
   let usage(text: String): Unit =
     let lead = View.usageMarker
-    let pad = Stdlib.String.padStart("", ' ', Stdlib.String.length(lead))
-    match Stdlib.String.split(text, "\n") with
+    let pad = String.padStart("", ' ', String.length(lead))
+    match String.split(text, "\n") with
     | [] -> ()
     | [first, ...rest] ->
-      let body = Stdlib.Option.withDefault(Stdlib.String.stripPrefix(first, "Usage: "), first)
-      let body = Stdlib.Option.withDefault(Stdlib.String.stripPrefix(body, "dark "), body)
-      Stdlib.printErrorLine(lead + body)
-      Stdlib.List.iter(rest, fun l -> Stdlib.printErrorLine(pad + Stdlib.String.trimStart(l)))
+      let body = Option.withDefault(String.stripPrefix(first, "Usage: "), first)
+      let body = Option.withDefault(String.stripPrefix(body, "dark "), body)
+      printErrorLine(lead + body)
+      List.iter(rest, fun l -> printErrorLine(pad + String.trimStart(l)))
 
 
 /// Whether a command asks before it does something it cannot take back, or has its yes already.
@@ -268,15 +253,15 @@ let failed(state: AppState): AppState =
 
 /// First 8 hex chars of a hash, for human-readable display.
 let shortHash(h: LanguageTools.ProgramTypes.Hash): String =
-  LanguageTools.ProgramTypes.hashToString(h) |> Stdlib.String.first(8)
+  LanguageTools.ProgramTypes.hashToString(h) |> String.first(8)
 
 
 /// Escape a string for a hand-assembled JSON body. Backslash first, or it would
 /// re-escape the ones the quote pass just wrote.
 let jsonEscape(x: String): String =
   x
-  |> Stdlib.String.replaceAll("\\", "\\\\")
-  |> Stdlib.String.replaceAll("\"", "\\\"")
+  |> String.replaceAll("\\", "\\\\")
+  |> String.replaceAll("\"", "\\\"")
 
 
 /// A JSON string literal: escaped and wrapped in quotes.
@@ -289,11 +274,9 @@ let jsonStr(s: String): String =
 /// list and the options, and building the list twice per process start would be duplicate work on every
 /// invocation, including `dark version`.
 let commandOptions(commands: List<Registry.CommandHandler>): List<String> =
-  let allNames = Stdlib.List.map(commands, fun cmd -> cmd.name)
-  let allAliases =
-    Stdlib.List.fold(commands, [], fun(acc, cmd) -> Stdlib.List.concat(acc, cmd.aliases))
-
-  Stdlib.List.concat(allNames, allAliases)
+  let allNames = List.map(commands, fun cmd -> cmd.name)
+  let allAliases = List.fold(commands, [], fun(acc, cmd) -> List.concat(acc, cmd.aliases))
+  List.concat(allNames, allAliases)
 
 
 /// The branch this run starts on, `SCM.Branch.mainBranchId` for main.
@@ -343,8 +326,8 @@ let initState(): AppState =
 
 type Msg =
   | KeyPressed(
-    key: Stdlib.Cli.Stdin.Key.Key,
-    modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers,
+    key: Cli.Stdin.Key.Key,
+    modifiers: Cli.Stdin.Modifiers.Modifiers,
     keyChar: Option<String>)
   | Exit
 
@@ -409,10 +392,10 @@ module ExecutionError =
     | Runtime(VariableNotFound(name), _, _) ->
       let written =
         source
-        |> Stdlib.String.map(fun c -> if Stdlib.Char.isAlphanumeric(c) || c == '_' then c else ' ')
-        |> Stdlib.String.splitOnWhitespace
-        |> Stdlib.List.unique
-        |> Stdlib.List.filter(fun w -> w != name)
+        |> String.map(fun c -> if Char.isAlphanumeric(c) || c == '_' then c else ' ')
+        |> String.splitOnWhitespace
+        |> List.unique
+        |> List.filter(fun w -> w != name)
 
       match LanguageTools.Suggest.sentence(LanguageTools.Suggest.near(name, written, [])) with
       | "" -> ""
@@ -440,7 +423,7 @@ module ExecutionError =
   let notFoundSuggestion(branchId: Uuid, name: List<String>): String =
     match LanguageTools.Suggest.sentence(Packages.Errors.didYouMean(branchId, name)) with
     | "" ->
-      match Stdlib.List.last(name) with
+      match List.last(name) with
       | Some(last) -> $". `dark search {last}` lists names like it"
       | None -> ""
     | text -> ". " + text
@@ -450,10 +433,8 @@ module ExecutionError =
   let allowCommand(commandLine: List<String>, rule: String): String =
     match commandLine with
     | [verb, ...rest] ->
-      let rest =
-        rest |> Stdlib.List.filter(fun a -> Stdlib.Bool.not(Stdlib.List.contains(Output.flags, a)))
-
-      Tracing.shellWords(Stdlib.List.flatten([ [ "dark", verb, "--allow", rule ], rest ]))
+      let rest = rest |> List.filter(fun a -> Bool.not(List.contains(Output.flags, a)))
+      Tracing.shellWords(List.flatten([ [ "dark", verb, "--allow", rule ], rest ]))
     | [] -> Tracing.shellWords([ "dark", "--allow", rule ])
 
 
@@ -469,7 +450,7 @@ module ExecutionError =
     anyArgsRule: Option<String>)
     : String =
     let approved = Permissions.Command.approvedVersionOf(accountID, name)
-    let quote = Stdlib.Cli.Process.shellQuote
+    let quote = Cli.Process.shellQuote
     // Allow any ?query, since the next web request usually has a different one.
     let pathRule = LanguageTools.Permissions.pathWideHttpRule(rule)
     // Everything else the function needs, so one denial can name it all.
@@ -484,17 +465,13 @@ module ExecutionError =
     // A program that reads and writes needs both, so that is suggested first and alone.
     let readAndWrite =
       match folderRules with
-      | Some(rules) ->
-        if Stdlib.List.length(rules) > 1 then
-          Some(Stdlib.String.join(rules, "; "))
-        else
-          None
+      | Some(rules) -> if List.length(rules) > 1 then Some(String.join(rules, "; ")) else None
       | None -> None
 
     let rememberRule =
       match readAndWrite with
       | Some(both) -> both
-      | None -> pathRule |> Stdlib.Option.withDefault(rule)
+      | None -> pathRule |> Option.withDefault(rule)
 
     let why =
       match approved with
@@ -537,16 +514,15 @@ module ExecutionError =
       [ (LanguageTools.Permissions.Effect.Http, "http")
         (LanguageTools.Permissions.Effect.Process, "process")
         (LanguageTools.Permissions.Effect.HttpServer, "http-server") ]
-      |> Stdlib.List.filter(fun((effect, word)) ->
-        Stdlib.List.contains(requirements, effect)
-        && Stdlib.Bool.not(Stdlib.String.startsWith(rule, word + " ")))
-      |> Stdlib.List.map(fun((_, word)) -> word)
+      |> List.filter(fun((effect, word)) ->
+        List.contains(requirements, effect) && Bool.not(String.startsWith(rule, word + " ")))
+      |> List.map(fun((_, word)) -> word)
 
     let alsoNeeds =
       match others with
       | [] -> ""
       | words ->
-        $"\n\n`{name}` can also use {Stdlib.String.join(words, ", ")}; a run that reaches it will stop there too."
+        $"\n\n`{name}` can also use {String.join(words, ", ")}; a run that reaches it will stop there too."
 
     $"permission denied:\n  {resource} is not allowed.\n\n{why}\n\n{oneRun}{folder}{anyArgs}{wholeHost}{alsoNeeds}"
 
@@ -564,21 +540,21 @@ module ExecutionError =
     | _ ->
       match denied.error, denied.rule with
       | UncaughtException(message, []), Some(rule)
-        when Stdlib.String.startsWith(message, "permission denied by instance policy:") ->
+        when String.startsWith(message, "permission denied by instance policy:") ->
         // Add the one-run `--allow` suggestion after the policy's "To allow:" paragraph, then
         // the starter set when it would allow this.
         let oneRun = $"For one run only:\n  {allowCommand(commandLine, rule)}"
         let paragraphs =
           message
-          |> Stdlib.String.split("\n\n")
-          |> Stdlib.List.map(fun paragraph ->
-            if Stdlib.String.startsWith(paragraph, "To allow:") then
-              Stdlib.List.concat([ paragraph, oneRun ], Permissions.Sets.refusalHint(rule))
+          |> String.split("\n\n")
+          |> List.map(fun paragraph ->
+            if String.startsWith(paragraph, "To allow:") then
+              List.concat([ paragraph, oneRun ], Permissions.Sets.refusalHint(rule))
             else
               [ paragraph ])
-          |> Stdlib.List.flatten
+          |> List.flatten
 
-        Stdlib.String.join(paragraphs, "\n\n")
+        String.join(paragraphs, "\n\n")
       | UncaughtException(message, []), _ -> message
       | error, _ -> PrettyPrinter.RuntimeTypes.RuntimeError.toString(branchId, error)
 
@@ -599,12 +575,11 @@ module ExecutionError =
     | Denied(denied) ->
       let text = deniedText(accountID, branchId, commandLine, denied)
       // a grant that changed since it was allowed goes right under what was refused
-      match Permissions.Command.changedGrantsNote(accountID, branchId), Stdlib.String.split(
+      match Permissions.Command.changedGrantsNote(accountID, branchId), String.split(
               text,
               "\n\n") with
       | "", _ -> text
-      | note, [first, ...rest] ->
-        Stdlib.String.join(Stdlib.List.prepend(Stdlib.List.prepend(rest, note), first), "\n\n")
+      | note, [first, ...rest] -> String.join(List.prepend(List.prepend(rest, note), first), "\n\n")
       | note, [] -> note
     | Cancelled -> "Cancelled."
     | Unhandled(u) ->
@@ -613,8 +588,8 @@ module ExecutionError =
       | _ ->
         let lines =
           u.metadata
-          |> Stdlib.List.map(fun((k, v)) -> $"  {k}: {v}")
-          |> Stdlib.String.join("\n")
+          |> List.map(fun((k, v)) -> $"  {k}: {v}")
+          |> String.join("\n")
 
         $"internal error: {u.message}\n{lines}"
 
@@ -630,7 +605,7 @@ module ExecutionError =
     match err with
     | Parse(_) | Cancelled | Unhandled(_) -> message
     | Denied(_) -> Text.stylePermissionError(message)
-    | _ -> View.formatError(message)
+    | _ -> Message.error(message)
 
 
   /// What a run started from, which decides whether its source lines mean anything to the reader.
@@ -663,8 +638,7 @@ module ExecutionError =
         | [loc, ...] ->
           if loc.owner == "Darklang" then
             // `Stdlib.Int64.Divide.divide`, as code writes it.
-            Frame.Darklang(
-              Stdlib.String.stripPrefix(name, "Darklang.") |> Stdlib.Option.withDefault(name))
+            Frame.Darklang(String.stripPrefix(name, "Darklang.") |> Option.withDefault(name))
           else
             Frame.Yours(name)
         | [] -> Frame.Yours(name)
@@ -678,8 +652,8 @@ module ExecutionError =
           match entry with
           | Call -> None
           | Script ->
-            match Stdlib.List.findFirst(lambdaLines, fun((lambdaId, _)) -> lambdaId == id) with
-            | Some((_, line)) -> Some(Frame.Yours($"line {Stdlib.display(line)} of the script"))
+            match List.findFirst(lambdaLines, fun((lambdaId, _)) -> lambdaId == id) with
+            | Some((_, line)) -> Some(Frame.Yours($"line {display(line)} of the script"))
             | None -> None
         | _ -> None
 
@@ -695,36 +669,36 @@ module ExecutionError =
 
       let innermostFirst =
         frames
-        |> Stdlib.List.reverse
-        |> Stdlib.List.filterMap(frameOf)
+        |> List.reverse
+        |> List.filterMap(frameOf)
 
-      let yours = innermostFirst |> Stdlib.List.filter(fun f -> Stdlib.Bool.not(isDarklang(f)))
+      let yours = innermostFirst |> List.filter(fun f -> Bool.not(isDarklang(f)))
       let names =
         match yours with
-        | [] -> Stdlib.List.map(innermostFirst, nameOf)
+        | [] -> List.map(innermostFirst, nameOf)
         | _ ->
           // The Darklang function the user's code called, when the crash was inside it.
-          match Stdlib.List.last(Stdlib.List.takeWhile(innermostFirst, isDarklang)) with
-          | Some(called) -> Stdlib.List.map(Stdlib.List.prepend(yours, called), nameOf)
-          | None -> Stdlib.List.map(yours, nameOf)
+          match List.last(List.takeWhile(innermostFirst, isDarklang)) with
+          | Some(called) -> List.map(List.prepend(yours, called), nameOf)
+          | None -> List.map(yours, nameOf)
 
       // Consecutive repeats are one line with a count, so deep recursion stays readable.
       let grouped =
         names
-        |> Stdlib.List.fold([], fun(acc, name) ->
+        |> List.fold([], fun(acc, name) ->
           match acc with
           | [(last, count), ...rest] ->
             if last == name then
-              Stdlib.List.prepend(rest, (last, count + 1))
+              List.prepend(rest, (last, count + 1))
             else
-              Stdlib.List.prepend(acc, (name, 1))
+              List.prepend(acc, (name, 1))
           | [] -> [ (name, 1) ])
-        |> Stdlib.List.reverse
-        |> Stdlib.List.map(fun((name, count)) ->
-          if count == 1 then name else $"{name} (×{Stdlib.display(count)})")
+        |> List.reverse
+        |> List.map(fun((name, count)) ->
+          if count == 1 then name else $"{name} (×{display(count)})")
 
       grouped
-      |> Stdlib.List.indexedMap(fun(index, name) ->
+      |> List.indexedMap(fun(index, name) ->
         if index == 0 then $"  in {name}" else $"  called from {name}")
     | _ -> []
 
@@ -732,33 +706,9 @@ module ExecutionError =
 /// Every line on stderr that is a problem says so in words, and colour only adds to that: under
 /// `NO_COLOR`, in a log or in an agent's transcript the words are all there is.
 module View =
-  /// The command could not do what was asked.
-  val errorMarker = "error: "
-
-
-  /// It did, but something deserves a look.
-  val warningMarker = "warning: "
-
-
-  /// What to run next, under the error or result it follows.
-  val hintMarker = "  hint: "
-
-
   /// A command's form, under the error that refused it.
   val usageMarker = "  usage: dark "
 
 
-  let formatError(message: String): String =
-    Stdlib.Cli.UI.Colors.error(errorMarker + message)
-
-
-  let formatWarning(message: String): String =
-    Stdlib.Cli.UI.Colors.warning(warningMarker + message)
-
-
-  let formatHint(message: String): String =
-    Stdlib.Cli.UI.Colors.hint(hintMarker + message)
-
-
   let formatSuccess(message: String): String =
-    Stdlib.Cli.UI.Colors.success(message)
+    Cli.UI.Colors.success(message)

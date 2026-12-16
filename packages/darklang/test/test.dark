@@ -43,7 +43,7 @@ module Values =
 
 
   val recordValue =
-    Stdlib.Cli.Host.Host
-      { os = Stdlib.Cli.OS.OS.Linux
-        arch = Stdlib.Cli.Architecture.Architecture.X86_64
-        defaultShell = Stdlib.Cli.Shell.Shell.Bash }
+    Cli.Host.Host
+      { os = Cli.OS.OS.Linux
+        arch = Cli.Architecture.Architecture.X86_64
+        defaultShell = Cli.Shell.Shell.Bash }

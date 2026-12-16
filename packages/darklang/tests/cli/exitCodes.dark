@@ -1,7 +1,7 @@
 /// Exit codes a script can branch on: a command that did not do what was asked exits 1.
 module Darklang.Cli.Tests.ExitCodes
 
-let draftWithTypeError(i: Instance.T): Stdlib.Cli.Process.Output =
+let draftWithTypeError(i: Instance.T): Cli.Process.Output =
   Instance.call(
     i,
     Instance.command([ "fn", "Me.ExitCodes.bad", "(x: Int64): String = x" ]))
@@ -10,7 +10,7 @@ let draftWithTypeError(i: Instance.T): Stdlib.Cli.Process.Output =
 test fnWithATypeErrorSavesTheDraftAndExitsOne = Instance.withInstance(fun i ->
   let out = draftWithTypeError(i)
   let view = Instance.call(i, Instance.command([ "view", "Me.ExitCodes.bad" ]))
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(out.exitCode, 1, "a save with a type error")
       Instance.stdoutSays(
         out,
@@ -28,15 +28,15 @@ test fnWithATypeErrorSavesTheDraftAndExitsOne = Instance.withInstance(fun i ->
 test commitJsonWithoutYesExitsOne = Instance.withInstance(fun i ->
   let _ = Instance.ran(i, [ "fn", "Me.ExitCodes.ok", "(x: Int64): Int64 = x" ])
   let out = Instance.call(i, Instance.command([ "commit", "probe", "--json" ]))
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(out.exitCode, 1, "a dry review commits nothing")
       Instance.stdoutIsJson(out, "the answer is JSON")
       Instance.stdoutSays(out, "\"committed\":false", "and says so in it") ]))
 
 
-let scriptExit(i: Instance.T, last: String): Stdlib.Cli.Process.Output =
+let scriptExit(i: Instance.T, last: String): Cli.Process.Output =
   let path = Instance.home(i) + "/exit.dark"
-  let _ = Stdlib.Cli.File.writeText(path, last + "\n")
+  let _ = Cli.File.writeText(path, last + "\n")
   Instance.call(i, Instance.command([ "run", path ]))
 
 
@@ -44,7 +44,7 @@ test scriptExitCodeOutsideTheByteFails = Instance.withInstance(fun i ->
   let big = scriptExit(i, "256")
   let negative = scriptExit(i, "-1")
   let top = scriptExit(i, "255")
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(big.exitCode, 1, "256 would wrap to 0")
       Instance.stderrSays(big, "must be 0-255", "and it says why")
       Instance.stdoutIsEmpty(big, "with no answer")

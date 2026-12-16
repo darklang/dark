@@ -5,18 +5,18 @@ let refusal(
   accepts: Cli.Accepts.Accepts,
   args: List<String>)
   : String =
-  Cli.Accepts.check(name, accepts, args) |> Stdlib.Option.withDefault("")
+  Cli.Accepts.check(name, accepts, args) |> Option.withDefault("")
 
 
 test didYouMeanPicksTheNearest =
-  Stdlib.Test.all(
+  Test.all(
     [ Cli.Accepts.didYouMean("stauts", [ "fn", "status", "switch" ])
-      |> Stdlib.Test.equal(" Did you mean `status`?")
+      |> Test.equal(" Did you mean `status`?")
 
-      Cli.Accepts.didYouMean("zzzzzz", [ "status" ]) |> Stdlib.Test.equal("")
+      Cli.Accepts.didYouMean("zzzzzz", [ "status" ]) |> Test.equal("")
 
       // Two letters are near too many words to say anything useful.
-      Cli.Accepts.didYouMean("x", [ "q" ]) |> Stdlib.Test.equal("") ])
+      Cli.Accepts.didYouMean("x", [ "q" ]) |> Test.equal("") ])
 
 
 // Only run and eval take `--allow`; elsewhere the refusal says how to grant access, not `--allow-host`.
@@ -25,7 +25,7 @@ test allowElsewhereSaysHowToGrant =
     "serve",
     Cli.Accepts.between(1, 1, [ "--allow-host" ]),
     [ "--allow", "x", "R.router" ])
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     "`dark serve` does not take `--allow`. It runs under your permissions; `dark permissions allow <rule>` adds one.")
 
 
@@ -33,14 +33,13 @@ test allowElsewhereSaysHowToGrant =
 test commandNamesAreUnique =
   let words =
     Cli.Registry.allCommands()
-    |> Stdlib.List.map(fun c -> Stdlib.List.prepend(c.aliases, c.name))
-    |> Stdlib.List.flatten
+    |> List.map(fun c -> List.prepend(c.aliases, c.name))
+    |> List.flatten
 
   words
-  |> Stdlib.List.filter(fun w ->
-    Stdlib.List.length(Stdlib.List.filter(words, fun x -> x == w)) > 1)
-  |> Stdlib.List.unique
-  |> Stdlib.Test.equal([])
+  |> List.filter(fun w -> List.length(List.filter(words, fun x -> x == w)) > 1)
+  |> List.unique
+  |> Test.equal([])
 
 
 test findCommandSuggestsOnAMiss =
@@ -50,29 +49,27 @@ test findCommandSuggestsOnAMiss =
     | Ok(c) -> [ "found " + c.name ]
     | Error(near) -> near
 
-  Stdlib.Test.all(
-    [ near("status") |> Stdlib.Test.equal([ "found status" ])
-      near("tset") |> Stdlib.Test.equal([ "test" ])
-      near("dcos") |> Stdlib.Test.equal([ "docs" ])
-      near("comit") |> Stdlib.Test.equal([ "commit" ])
-      near("evl") |> Stdlib.Test.equal([ "eval" ])
-      near("zzzzzz") |> Stdlib.Test.equal([]) ])
+  Test.all(
+    [ near("status") |> Test.equal([ "found status" ])
+      near("tset") |> Test.equal([ "test" ])
+      near("dcos") |> Test.equal([ "docs" ])
+      near("comit") |> Test.equal([ "commit" ])
+      near("evl") |> Test.equal([ "eval" ])
+      near("zzzzzz") |> Test.equal([]) ])
 
 
 test unknownFlagSuggestsOne =
   refusal("status", Cli.Registry.acceptsStatus(), [ "--jsno" ])
-  |> Stdlib.Test.equal(
-    "`dark status` does not take `--jsno`. Did you mean `--json`?")
+  |> Test.equal("`dark status` does not take `--jsno`. Did you mean `--json`?")
 
 
 test unknownSubcommandSuggestsOne =
-  Stdlib.Test.all(
+  Test.all(
     [ refusal("traces", Cli.Registry.acceptsTraces(), [ "lsit" ])
-      |> Stdlib.Test.equal(
-        "`dark traces` does not take `lsit`. Did you mean `list`?")
+      |> Test.equal("`dark traces` does not take `lsit`. Did you mean `list`?")
 
       refusal("branch", Cli.Registry.acceptsBranch(), [ "craete", "foo" ])
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         "`dark branch` does not take `foo`. Did you mean `create`?") ])
 
 
@@ -82,7 +79,7 @@ test unknownCommandSuggestsAndHelpIsRefused = Instance.withInstance(fun i ->
   let unknownHelp = Instance.run(i, [ "frobnicate", "--help" ])
   match typo, asked, unknownHelp with
   | Ok(typo), Ok(asked), Ok(unknownHelp) ->
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.exitedWith(typo.exitCode, 2, "an unknown command fails")
         Instance.says(
           typo.stderr,
@@ -99,9 +96,9 @@ test unknownCommandSuggestsAndHelpIsRefused = Instance.withInstance(fun i ->
           2,
           "`--help` on an unknown command fails")
 
-        unknownHelp.stdout |> Stdlib.Test.equal("")
+        unknownHelp.stdout |> Test.equal("")
         Instance.says(
           unknownHelp.stderr,
           "Unknown command: frobnicate",
           "and says why") ])
-  | _ -> Stdlib.Test.fail("a command could not run"))
+  | _ -> Test.fail("a command could not run"))

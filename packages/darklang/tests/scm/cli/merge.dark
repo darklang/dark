@@ -334,7 +334,7 @@ test aValueMadeOnABranchWorksAfterTheMerge =
 test aMergeIntoABranchLandsThereAndNotOnMain = scenario(fun dark ->
   let f = "Tests.CliMerge.landed"
   let setup =
-    Stdlib.Test.all(
+    Test.all(
       [ switch(dark, "parent")
         switch(dark, "child")
         saveNumber(dark, f, "7")
@@ -479,8 +479,8 @@ test aMergeCommitsWorkASiblingBranchAlsoHolds =
 
 
 /// `Tests.App.f` is 1 and `fIsOne` checks it; `gIsFive` checks `Tests.App.g`. Committed on main.
-let twoTestedFunctions(dark: Cli.Tests.Instance.T): Stdlib.Test.Result =
-  Stdlib.Test.all(
+let twoTestedFunctions(dark: Cli.Tests.Instance.T): Test.Result =
+  Test.all(
     [ saveNumber(dark, "Tests.App.f", "1")
       saveNumber(dark, "Tests.App.g", "5")
       run(

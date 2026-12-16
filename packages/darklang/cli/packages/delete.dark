@@ -32,8 +32,8 @@ let parseArgs(args: List<String>): ParsedArgs =
   let p = FlagParser.parse(argSpec, args)
   let forced = FlagParser.hasFlag(p, "--force")
   ParsedArgs
-    { itemType = Stdlib.List.getAt(p.positionals, 0)
-      target = Stdlib.List.getAt(p.positionals, 1)
+    { itemType = List.getAt(p.positionals, 0)
+      target = List.getAt(p.positionals, 1)
       reason = FlagParser.getOptionOr(p, "--reason", "")
       autoConfirm = FlagParser.hasFlag(p, "--yes") || forced
       ignoreDependents = FlagParser.hasFlag(p, "--ignore-dependents") || forced
@@ -51,18 +51,17 @@ let liveDependents(
   : List<String> =
   let deps = SCM.Deps.dependentsFor(SCM.PackageOps.currentBranch(), [ (targetLoc, targetKind) ])
   deps
-  |> Stdlib.List.filter(fun entry ->
+  |> List.filter(fun entry ->
     let (depHash, _depLoc, _depKind) = entry
-    Stdlib.Bool.not(Query.isDeprecated(depSets, depHash)))
-  |> Stdlib.List.map(fun((_, depLoc, _)) ->
-    PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(depLoc))
-  |> Stdlib.List.unique
+    Bool.not(Query.isDeprecated(depSets, depHash)))
+  |> List.map(fun((_, depLoc, _)) -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(depLoc))
+  |> List.unique
 
 
 /// The flags that get past live dependents. Without a terminal `--ignore-dependents` alone
 /// would only stop again at the prompt.
 let dependentsOverride(parsed: ParsedArgs): String =
-  if parsed.autoConfirm || Stdlib.Cli.UI.Prompt.canAsk() then
+  if parsed.autoConfirm || Cli.UI.Prompt.canAsk() then
     "`--ignore-dependents` / `--force`"
   else
     "`--force`"
@@ -72,15 +71,15 @@ let dependentsOverride(parsed: ParsedArgs): String =
 let neverCommitted(branchId: Uuid, location: LanguageTools.ProgramTypes.ItemLocation): Bool =
   let renamedHere =
     SCM.PackageOps.draftEntriesFor(branchId)
-    |> Stdlib.List.any(fun e ->
+    |> List.any(fun e ->
       match e.op with
       | Rename(_, l, _, _, _) -> l == location
       | _ -> false)
 
-  Stdlib.Bool.not(renamedHere)
+  Bool.not(renamedHere)
   && SCM.PackageOps.committedBindingsOn(
        branchId,
-       [ (location.owner, Stdlib.String.join(location.modules, "."), location.name) ])
+       [ (location.owner, String.join(location.modules, "."), location.name) ])
      == []
 
 
@@ -91,37 +90,37 @@ let toDeprecateArgs(parsed: ParsedArgs, itemTypeStr: String, target: String): Li
   let confirmArgs = if parsed.autoConfirm then [ "--yes" ] else []
   let dryRunArgs = if parsed.dryRun then [ "--dry-run" ] else []
   let jsonArgs = if parsed.json then [ "--json" ] else []
-  Stdlib.List.flatten([ baseArgs, reasonArgs, confirmArgs, dryRunArgs, jsonArgs ])
+  List.flatten([ baseArgs, reasonArgs, confirmArgs, dryRunArgs, jsonArgs ])
 
 
 let execute(state: AppState, args: List<String>): AppState =
   let parsed = parseArgs(args)
   let branchId = state.currentBranchId
   match parsed.itemType, parsed.target with
-  | _ when Stdlib.Bool.not(Stdlib.List.isEmpty(parsed.parseErrors)) ->
-    printErr(FlagParser.parseErrorsMessage(parsed.parseErrors))
-    Stdlib.printErrorLine(help(state))
+  | _ when Bool.not(List.isEmpty(parsed.parseErrors)) ->
+    printError(FlagParser.parseErrorsMessage(parsed.parseErrors))
+    printErrorLine(help(state))
     failed(state)
   | None, _ ->
-    Stdlib.printLine(help(state))
+    printLine(help(state))
     failed(state)
   | Some(first), target ->
     match LanguageTools.ProgramTypes.ItemKind.fromString(first), target with
     | Some(kind), Some(name) -> deleteItem(state, first, kind, name, parsed)
     | Some(_), None ->
-      printErr($"Missing target after '{first}'.")
+      printError($"Missing target after '{first}'.")
       failed(state)
-    | None, Some(second) when Stdlib.String.contains(first, ".") ->
-      printErr("`dark delete` takes one name at a time.")
+    | None, Some(second) when String.contains(first, ".") ->
+      printError("`dark delete` takes one name at a time.")
       printHint($"`dark delete {first}`, then `dark delete {second}`.")
       failed(state)
     | None, Some(_) ->
-      printErr($"'{first}' is not a valid item kind. See `dark help delete`.")
+      printError($"'{first}' is not a valid item kind. See `dark help delete`.")
       failed(state)
     | None, None ->
       let inferred =
         Deprecate.allItemKinds
-        |> Stdlib.List.filter(fun((kind, _)) ->
+        |> List.filter(fun((kind, _)) ->
           Deprecate.resolveTarget(branchId, state.packageData.currentLocation, kind, first) != None)
 
       match inferred with
@@ -130,10 +129,10 @@ let execute(state: AppState, args: List<String>): AppState =
       | several ->
         let kinds =
           several
-          |> Stdlib.List.map(Stdlib.Tuple2.second)
-          |> Stdlib.String.join("|")
+          |> List.map(Tuple2.second)
+          |> String.join("|")
 
-        printErr($"More than one item is named {first}. Use `dark delete <{kinds}> {first}`.")
+        printError($"More than one item is named {first}. Use `dark delete <{kinds}> {first}`.")
         failed(state)
 
 
@@ -149,37 +148,33 @@ let deleteItem(
   let currentLoc = state.packageData.currentLocation
   match Location.parseRelativeTo(currentLoc, target) with
   | Error(errMsg) ->
-    printErr($"Could not resolve {itemTypeStr} {target}: {errMsg}")
+    printError($"Could not resolve {itemTypeStr} {target}: {errMsg}")
     failed(state)
   | Ok(_) ->
     match Deprecate.resolveLocated(branchId, currentLoc, itemKind, target) with
     | None ->
-      printErr($"Could not resolve {itemTypeStr} {target}")
+      printError($"Could not resolve {itemTypeStr} {target}")
       failed(state)
     | Some((targetLoc, reference)) ->
       let sets = Query.loadDeprecationSets(branchId)
       let hash = LanguageTools.ProgramTypes.Reference.hash(reference)
       let fresh = neverCommitted(branchId, targetLoc)
-      if Stdlib.Bool.not(fresh) && Query.isDeprecatedAtLocation(sets, targetLoc, hash) then
+      if Bool.not(fresh) && Query.isDeprecatedAtLocation(sets, targetLoc, hash) then
         let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(targetLoc)
-        printErr($"{name} is already deprecated.")
+        printError($"{name} is already deprecated.")
         failed(state)
       else
         let dependents = liveDependents(targetLoc, itemKind, sets)
-        let depCount = Stdlib.List.length(dependents)
-        if depCount > 0 && Stdlib.Bool.not(parsed.ignoreDependents) then
-          printErr(
+        let depCount = List.length(dependents)
+        if depCount > 0 && Bool.not(parsed.ignoreDependents) then
+          printError(
             $"""{Text.plural(depCount, "live dependent")} still {if depCount == 1 then "references" else "reference"} this item:""")
 
           dependents
-          |> Stdlib.List.take(10)
-          |> Stdlib.List.iter(fun name -> Stderr.note($"  {name}"))
+          |> List.take(10)
+          |> List.iter(fun name -> printNote($"  {name}"))
 
-          if depCount > 10 then
-            Stderr.note($"  and {Stdlib.display(depCount - 10)} more")
-          else
-            ()
-
+          if depCount > 10 then printNote($"  and {display(depCount - 10)} more") else ()
           printHint(
             $"`dark deprecate` gives them time to migrate, or pass {dependentsOverride(parsed)}.")
 
@@ -199,7 +194,7 @@ let discardItem(
   parsed: ParsedArgs)
   : AppState =
   let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
-  let dryRun = parsed.dryRun || Stdlib.Bool.not(parsed.autoConfirm)
+  let dryRun = parsed.dryRun || Bool.not(parsed.autoConfirm)
   if parsed.json then
     let written =
       if dryRun then
@@ -220,11 +215,11 @@ let discardItem(
             names = [ name ]
             dryRun = dryRun })
     | Error(e) ->
-      printErr($"Delete failed: {e}")
+      printError($"Delete failed: {e}")
       failed(state)
   else if parsed.dryRun then
-    Stdlib.printLine($"  Would discard {itemTypeStr} {name}: it was never committed.")
-    Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint("(dry-run, no op emitted)"))
+    printLine($"  Would discard {itemTypeStr} {name}: it was never committed.")
+    printNote("(dry-run, no op emitted)")
     state
   else
     Discard.execute(state, if parsed.autoConfirm then [ target, "-y" ] else [ target ])
@@ -236,7 +231,7 @@ let moduleItems(
   owner: String,
   modules: List<String>)
   : List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Reference)> =
-  let path = Stdlib.List.prepend(modules, owner)
+  let path = List.prepend(modules, owner)
   let (subs, types, values, fns, traits, impls, tests) =
     Query.allDirectDescendantNamesAndHashes(branchId, path)
 
@@ -247,30 +242,30 @@ let moduleItems(
       (LanguageTools.ProgramTypes.ItemKind.Trait, traits)
       (LanguageTools.ProgramTypes.ItemKind.TraitImpl, impls)
       (LanguageTools.ProgramTypes.ItemKind.Test, tests) ]
-    |> Stdlib.List.map(fun((kind, items)) ->
+    |> List.map(fun((kind, items)) ->
       items
-      |> Stdlib.List.filterMap(fun((name, _)) ->
+      |> List.filterMap(fun((name, _)) ->
         let location =
           LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name }
 
         // Search also matches paths with the owner omitted. Verify the binding at this exact path.
         Deprecate.findAt(branchId, kind, location)
-        |> Stdlib.Option.map(fun reference -> (location, reference))))
-    |> Stdlib.List.flatten
+        |> Option.map(fun reference -> (location, reference))))
+    |> List.flatten
 
   let below =
     subs
-    |> Stdlib.List.map(fun sub -> moduleItems(branchId, owner, Stdlib.List.append(modules, sub)))
-    |> Stdlib.List.flatten
+    |> List.map(fun sub -> moduleItems(branchId, owner, List.append(modules, sub)))
+    |> List.flatten
 
-  Stdlib.List.concat(here, below)
+  List.concat(here, below)
 
 
 /// <param name> as a module path, owner first.
 let modulePath(state: AppState, name: String): Option<List<String>> =
   Location.moduleRelativeTo(state.packageData.currentLocation, name)
-  |> Stdlib.Result.toOption
-  |> Stdlib.Option.map(LanguageTools.ProgramTypes.ModulePath.toNamePath)
+  |> Result.toOption
+  |> Option.map(LanguageTools.ProgramTypes.ModulePath.toNamePath)
 
 
 /// Look for declarations or submodules regardless of deprecation status.
@@ -278,7 +273,7 @@ let moduleExists(branchId: Uuid, path: List<String>): Bool =
   let (subs, types, values, fns, traits, impls, tests) =
     Query.allDirectDescendantNames(branchId, path)
 
-  Stdlib.List.any([ subs, types, values, fns, traits, impls, tests ], fun names -> names != [])
+  List.any([ subs, types, values, fns, traits, impls, tests ], fun names -> names != [])
 
 
 /// Deprecate the module's items in one batch. Live callers outside the module
@@ -286,12 +281,12 @@ let moduleExists(branchId: Uuid, path: List<String>): Bool =
 let deleteModule(state: AppState, name: String, parsed: ParsedArgs): AppState =
   let branchId = state.currentBranchId
   let notFound = fun () ->
-    printErr($"No item or module named {name} was found.")
+    printError($"No item or module named {name} was found.")
     failed(state)
 
   match modulePath(state, name) with
   | Some([owner, first, ...rest]) ->
-    let shown = Stdlib.String.join([ owner, first, ...rest ], ".")
+    let shown = String.join([ owner, first, ...rest ], ".")
     let (owner, modules) =
       if owner == "Stdlib" then
         ("Darklang", [ "Stdlib", first, ...rest ])
@@ -304,19 +299,18 @@ let deleteModule(state: AppState, name: String, parsed: ParsedArgs): AppState =
       let sets = Query.loadDeprecationSets(branchId)
       let pending =
         items
-        |> Stdlib.List.filter(fun((location, reference)) ->
+        |> List.filter(fun((location, reference)) ->
           let hash = LanguageTools.ProgramTypes.Reference.hash(reference)
-          Stdlib.Bool.not(Query.isDeprecatedAtLocation(sets, location, hash))
+          Bool.not(Query.isDeprecatedAtLocation(sets, location, hash))
           || neverCommitted(branchId, location))
 
       match pending with
       | [] ->
-        printErr($"All items in {shown} are already deprecated.")
+        printError($"All items in {shown} are already deprecated.")
         failed(state)
-      | _ ->
-        deleteModuleItems(state, shown, Stdlib.List.prepend(modules, owner), pending, sets, parsed)
+      | _ -> deleteModuleItems(state, shown, List.prepend(modules, owner), pending, sets, parsed)
   | Some([owner]) when moduleExists(branchId, [ owner ]) ->
-    printErr($"Won't delete all of {owner} at once; delete one module: delete {owner}.<module>")
+    printError($"Won't delete all of {owner} at once; delete one module: delete {owner}.<module>")
     failed(state)
   | _ -> notFound()
 
@@ -330,37 +324,37 @@ let deleteModuleItems(
   parsed: ParsedArgs)
   : AppState =
   let branchId = state.currentBranchId
-  let depth = Stdlib.List.length(path)
+  let depth = List.length(path)
   let outside =
     SCM.Deps.dependentsFor(
       SCM.PackageOps.currentBranch(),
       items
-      |> Stdlib.List.map(fun((location, reference)) ->
+      |> List.map(fun((location, reference)) ->
         (location, LanguageTools.ProgramTypes.Reference.kind(reference))))
-    |> Stdlib.List.filter(fun((hash, location, _)) ->
-      let home = Stdlib.List.prepend(location.modules, location.owner)
-      Stdlib.List.take(home, depth) != path && Stdlib.Bool.not(Query.isDeprecated(sets, hash)))
-    |> Stdlib.List.map(fun((_, location, _)) ->
+    |> List.filter(fun((hash, location, _)) ->
+      let home = List.prepend(location.modules, location.owner)
+      List.take(home, depth) != path && Bool.not(Query.isDeprecated(sets, hash)))
+    |> List.map(fun((_, location, _)) ->
       PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location))
-    |> Stdlib.List.unique
+    |> List.unique
 
   let (fresh, committed) =
-    items |> Stdlib.List.partition(fun((location, _)) -> neverCommitted(branchId, location))
+    items |> List.partition(fun((location, _)) -> neverCommitted(branchId, location))
 
-  let total = Stdlib.List.length(items)
+  let total = List.length(items)
   let count = Text.plural(total, "item")
-  if Stdlib.Bool.not(Stdlib.List.isEmpty(outside)) && Stdlib.Bool.not(parsed.ignoreDependents) then
-    printErr($"Used from outside {shown}: " + Stdlib.String.join(outside, ", "))
+  if Bool.not(List.isEmpty(outside)) && Bool.not(parsed.ignoreDependents) then
+    printError($"Used from outside {shown}: " + String.join(outside, ", "))
     printHint($"Pass {dependentsOverride(parsed)} to delete it anyway.")
     failed(state)
   else
     let names =
       items
-      |> Stdlib.List.map(fun((location, _)) ->
+      |> List.map(fun((location, _)) ->
         PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location))
-      |> Stdlib.List.sortBy(fun name -> name)
+      |> List.sortBy(fun name -> name)
 
-    let dryRun = parsed.dryRun || parsed.json && Stdlib.Bool.not(parsed.autoConfirm)
+    let dryRun = parsed.dryRun || parsed.json && Bool.not(parsed.autoConfirm)
     let reportJson(): AppState =
       Deprecate.printReport(
         state,
@@ -375,32 +369,32 @@ let deleteModuleItems(
 
     let printItems(printLine: String -> Unit, action: String): Unit =
       printLine($"{action} {count} in {shown}:")
-      names |> Stdlib.List.iter(fun name -> printLine($"  {name}"))
+      names |> List.iter(fun name -> printLine($"  {name}"))
       if fresh == [] then
         printLine("They can still be used by name.")
       else
         printLine("Those never committed are discarded; the rest can still be used by name.")
 
-    if Stdlib.Bool.not(parsed.json) then
+    if Bool.not(parsed.json) then
       if dryRun then
         printItems(Stdlib.printLine, "Would delete")
-      else if Stdlib.Bool.not(parsed.autoConfirm) then
-        printItems(Stdlib.printErrorLine, "Will delete")
+      else if Bool.not(parsed.autoConfirm) then
+        printItems(printErrorLine, "Will delete")
 
     if dryRun then
       if parsed.json then
         reportJson()
       else
-        Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint("(dry-run, no op emitted)"))
+        printNote("(dry-run, no op emitted)")
         state
     else if
       Prompt.confirmExplicit(
         Confirm.assumeIf(parsed.autoConfirm),
-        Stdlib.Cli.UI.Colors.warning("Proceed? (y/n): "))
+        Cli.UI.Colors.warning("Proceed? (y/n): "))
     then
       let ops =
         committed
-        |> Stdlib.List.map(fun((location, reference)) ->
+        |> List.map(fun((location, reference)) ->
           LanguageTools.ProgramTypes.PackageOp.Deprecate(
             LanguageTools.ProgramTypes.PackageLocation.ofItem(
               LanguageTools.ProgramTypes.Reference.kind(reference),
@@ -412,12 +406,10 @@ let deleteModuleItems(
 
       let written =
         fresh
-        |> Stdlib.List.fold(Ok(0), fun(acc, item) ->
+        |> List.fold(Ok(0), fun(acc, item) ->
           let (l, _) = item
-          Stdlib.Result.andThen(acc, fun _ ->
-            SCM.PackageOps.discardDraftName(l.owner, l.modules, l.name)))
-        |> Stdlib.Result.andThen(fun _ ->
-          if ops == [] then Ok(0) else SCM.PackageOps.add(branchId, ops))
+          Result.andThen(acc, fun _ -> SCM.PackageOps.discardDraftName(l.owner, l.modules, l.name)))
+        |> Result.andThen(fun _ -> if ops == [] then Ok(0) else SCM.PackageOps.add(branchId, ops))
 
       match written with
       | Ok(_) when parsed.json -> reportJson()
@@ -431,10 +423,10 @@ let deleteModuleItems(
 
         state
       | Error(e) ->
-        printErr($"Delete failed: {e}")
+        printError($"Delete failed: {e}")
         failed(state)
     else
-      if Stdlib.Cli.UI.Prompt.canAsk() then
+      if Cli.UI.Prompt.canAsk() then
         Stderr.line("Delete cancelled.")
       else
         Stderr.line(Prompt.refuseWithoutTerminal("Delete", state.commandLine))
@@ -466,7 +458,7 @@ let help(_state: AppState): String =
     ""
     "Use `deprecate --replacement <name>` to point to a replacement."
     "Use `deprecate --block-execution` to block calls to a function." ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let complete(_state: AppState, args: List<String>): List<Completion.CompletionItem> =

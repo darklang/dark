@@ -8,17 +8,17 @@ let commitOnly(
   dark: Cli.Tests.Instance.T,
   message: String,
   name: String)
-  : Stdlib.Test.Result =
+  : Test.Result =
   run(dark, [ "commit", message, $"--include={name}", "-y" ])
 
 
 /// The draft row for <param name> in a `status --json` or `commit --json` answer says
 /// <param change>.
-let changeOf(j: Stdlib.AltJson.Json, name: String): String =
+let changeOf(j: AltJson.Json, name: String): String =
   rows(field(j, "changed"))
-  |> Stdlib.List.findFirst(fun row -> text(row, "name") == name)
-  |> Stdlib.Option.map(fun row -> text(row, "change"))
-  |> Stdlib.Option.withDefault("not listed")
+  |> List.findFirst(fun row -> text(row, "name") == name)
+  |> Option.map(fun row -> text(row, "change"))
+  |> Option.withDefault("not listed")
 
 
 /// Committing a rename by its new name takes the caller version the rename captured, and leaves
@@ -27,16 +27,16 @@ let changeOf(j: Stdlib.AltJson.Json, name: String): String =
 let aPartialRenameTakesTheVersionsItNeeds(
   draftBeforeRename: Bool,
   laterEdits: Bool)
-  : Stdlib.Test.Result =
+  : Test.Result =
   scenario(fun dark ->
-    let onEachSide(branch: String, side: String): List<Stdlib.Test.Result> =
+    let onEachSide(branch: String, side: String): List<Test.Result> =
       let p = $"Tests.Partial{side}"
       let foo = $"{p}.foo"
       let bar = $"{p}.bar"
       let caller = $"{p}.caller"
       let expected = if draftBeforeRename then "86403" else "86401"
       let followed = if draftBeforeRename then "86411" else "86410"
-      Stdlib.List.flatten(
+      List.flatten(
         [ [ switch(dark, branch)
             saveNumber(dark, foo, "86401")
             save(dark, caller, $"(): Int64 = {foo}()")
@@ -97,7 +97,7 @@ let aPartialRenameTakesTheVersionsItNeeds(
 
             run(dark, [ "discard", "-y" ]) ] ])
 
-    Stdlib.List.flatten(
+    List.flatten(
       [ onEachSide("main", "Main")
         onEachSide("partial-rename-versions", "Branch")
         [ switch(dark, "main") ] ]))
@@ -118,7 +118,7 @@ test aPartialRenameWithDraftCallersAndLaterEdits =
 /// A rename captures the caller version it saw. If that version does not type-check, committing
 /// the rename alone is refused, even after a later save fixed the caller in the draft.
 test aPartialRenameChecksTheCallerVersionItCaptured = scenario(fun dark ->
-  let onEachSide(branch: String, side: String): List<Stdlib.Test.Result> =
+  let onEachSide(branch: String, side: String): List<Test.Result> =
     let p = $"Tests.RenameCheck{side}"
     let original = $"{p}.original"
     let moved = $"{p}.moved"
@@ -146,7 +146,7 @@ test aPartialRenameChecksTheCallerVersionItCaptured = scenario(fun dark ->
         dark,
         [ "commit", "rename only", $"--include={moved}", "--json", "-y" ])
 
-    Stdlib.List.flatten(
+    List.flatten(
       [ setup
         [ same(
             text(review, "refused"),
@@ -154,11 +154,10 @@ test aPartialRenameChecksTheCallerVersionItCaptured = scenario(fun dark ->
             "the whole draft passes once the caller is fixed")
 
           same(code, 1, "committing the rename alone is refused")
-          if Stdlib.String.contains(said, "definite errors") then
-            Stdlib.Test.Result.Pass
+          if String.contains(said, "definite errors") then
+            Test.Result.Pass
           else
-            Stdlib.Test.fail(
-              $"the refusal names the captured type error: {said}")
+            Test.fail($"the refusal names the captured type error: {said}")
 
           same(text(refusal, "refused"), "type-errors", "--json refuses it too")
           same(flag(refusal, "committed"), false, "and commits nothing")
@@ -174,7 +173,7 @@ test aPartialRenameChecksTheCallerVersionItCaptured = scenario(fun dark ->
             $"{moved}()",
             "the refused rename was not committed") ] ])
 
-  Stdlib.List.flatten(
+  List.flatten(
     [ onEachSide("main", "Main")
       onEachSide("rename-validation", "Branch")
       [ switch(dark, "main") ] ]))
@@ -184,15 +183,12 @@ test aPartialCommitTakesDependenciesBeyondEightNames =
   let p = "Tests.DeepCommit"
   scenario(fun dark ->
     let chain =
-      Stdlib.List.range(1, 11)
-      |> Stdlib.List.map(fun i ->
-        let before = Stdlib.display(i - 1)
-        save(
-          dark,
-          $"{p}.n{Stdlib.display(i)}",
-          $"(): Int64 = {p}.n{before}() + 1"))
+      List.range(1, 11)
+      |> List.map(fun i ->
+        let before = display(i - 1)
+        save(dark, $"{p}.n{display(i)}", $"(): Int64 = {p}.n{before}() + 1"))
 
-    Stdlib.List.flatten(
+    List.flatten(
       [ [ saveNumber(dark, $"{p}.n0", "1") ]
         chain
         [ commitOnly(dark, "deep dependency closure", $"{p}.n11")
@@ -203,9 +199,9 @@ test aPartialCommitTakesDependenciesBeyondEightNames =
 /// A rename committed by its new name takes the names its callers used then, not an alias a later
 /// edit switched to.
 test aPartialRenameKeepsTheAliasesItsCallersUsedThen = scenario(fun dark ->
-  let onEachSide(branch: String, side: String): List<Stdlib.Test.Result> =
+  let onEachSide(branch: String, side: String): List<Test.Result> =
     let p = $"Tests.Transitive{side}"
-    Stdlib.List.flatten(
+    List.flatten(
       [ [ switch(dark, branch)
           saveNumber(dark, $"{p}.x", "941001")
           saveNumber(dark, $"{p}.y", "941001") ]
@@ -248,7 +244,7 @@ test aPartialRenameKeepsTheAliasesItsCallersUsedThen = scenario(fun dark ->
 
           run(dark, [ "discard", "-y" ]) ] ])
 
-  Stdlib.List.flatten(
+  List.flatten(
     [ onEachSide("main", "Main")
       onEachSide("transitive-alias", "Branch")
       [ switch(dark, "main") ] ]))
@@ -257,7 +253,7 @@ test aPartialRenameKeepsTheAliasesItsCallersUsedThen = scenario(fun dark ->
 /// Switching a caller between two names for the same body is an update, and committing it by name
 /// takes just that, each time.
 test aPartialCommitTakesRepeatedAliasOnlyEdits = scenario(fun dark ->
-  let onEachSide(branch: String, side: String): List<Stdlib.Test.Result> =
+  let onEachSide(branch: String, side: String): List<Test.Result> =
     let p = $"Tests.Reference{side}"
     let caller = $"{p}.caller"
     let setup =
@@ -269,7 +265,7 @@ test aPartialCommitTakesRepeatedAliasOnlyEdits = scenario(fun dark ->
 
     let rounds =
       [ "b", "a", "b" ]
-      |> Stdlib.List.map(fun alias ->
+      |> List.map(fun alias ->
         let edits =
           [ save(dark, caller, $"(): Int64 = {p}.{alias}()")
             saveNumber(dark, $"{p}.unrelated", "991274") ]
@@ -281,7 +277,7 @@ test aPartialCommitTakesRepeatedAliasOnlyEdits = scenario(fun dark ->
             json(dark, [ "commit", "--json", $"--include={caller}" ]),
             caller)
 
-        Stdlib.List.flatten(
+        List.flatten(
           [ edits
             [ same(
                 statusSays,
@@ -306,9 +302,9 @@ test aPartialCommitTakesRepeatedAliasOnlyEdits = scenario(fun dark ->
               draftIsEmpty(
                 dark,
                 "no older alias edits are left in the draft") ] ]))
-      |> Stdlib.List.flatten
+      |> List.flatten
 
-    Stdlib.List.flatten(
+    List.flatten(
       [ setup
         rounds
         [ saveNumber(dark, $"{p}.b", "991275")
@@ -320,7 +316,7 @@ test aPartialCommitTakesRepeatedAliasOnlyEdits = scenario(fun dark ->
 
           run(dark, [ "discard", "-y" ]) ] ])
 
-  Stdlib.List.flatten(
+  List.flatten(
     [ onEachSide("main", "Main")
       onEachSide("reference-only", "Branch")
       [ switch(dark, "main") ] ]))

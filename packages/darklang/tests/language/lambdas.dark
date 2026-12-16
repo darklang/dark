@@ -2,25 +2,24 @@ module Darklang.Language.Tests.Lambdas
 
 // Separately written lambdas are unequal; a lambda equals itself.
 test lambdaEquality =
-  Stdlib.Test.all(
-    [ Stdlib.List.prepend([], fun x -> -4.611686018e18)
+  Test.all(
+    [ List.prepend([], fun x -> -4.611686018e18)
       == [ (fun x -> -4.611686018e18) ]
-      |> Stdlib.Test.equal(false)
+      |> Test.equal(false)
 
       (let fn = fun x -> -4.611686018e18
-       Stdlib.List.prepend([], fn) == [ fn ])
-      |> Stdlib.Test.equal(true) ])
+       List.prepend([], fn) == [ fn ])
+      |> Test.equal(true) ])
 
 
 // a lambda's type is a fn type, so it can't share a list, dict or `==` with a value of another type
 test lambdaListOfOneTypeOnly =
-  Stdlib.Test.all(
+  Test.all(
     [ [ (fun x -> x + 1), (fun x -> x * 2) ]
-      |> Stdlib.List.map(fun f -> f(5))
-      |> Stdlib.Test.equal([ 6, 10 ])
+      |> List.map(fun f -> f(5))
+      |> Test.equal([ 6, 10 ])
 
-      Stdlib.Option.map(Some(fun x -> x), fun f -> f(3))
-      |> Stdlib.Test.equal(Some(3)) ])
+      Option.map(Some(fun x -> x), fun f -> f(3)) |> Test.equal(Some(3)) ])
 
 
 test lambdaAndStringInOneList =
@@ -34,7 +33,7 @@ test lambdasOfDifferentArityInOneList =
 
 
 test lambdaAndStringInOneDict =
-  Stdlib.Dict.fromList([ ("a", (fun x -> x)), ("b", "s") ])
+  Dict.fromList([ ("a", (fun x -> x)), ("b", "s") ])
   => raises "Cannot add a (String * String) ((\"b\", \"s\")) to a list of (String * _ -> _). Failed at index 1."
 
 
@@ -45,18 +44,18 @@ test lambdaComparedWithString =
 
 test mapRaisesFirstCallbackError =
   let y = fun msg -> Language.Tests.raiseRuntimeError(msg)
-  Stdlib.List.map([ "1", "2", "3", "4" ], y)
+  List.map([ "1", "2", "3", "4" ], y)
   => raises "Uncaught exception: 1"
 
 
 test foldRaisesCallbackArgError =
-  Stdlib.List.fold([ 4 ], 1, Language.Tests.raiseRuntimeError("test"))
+  List.fold([ 4 ], 1, Language.Tests.raiseRuntimeError("test"))
   => raises "Uncaught exception: test"
 
 
 // An error inside the fold callback's body propagates.
 test foldRaisesCallbackBodyError =
-  Stdlib.List.fold([ 4 ], 1, fun(_, _) -> 1 / 0)
+  List.fold([ 4 ], 1, fun(_, _) -> 1 / 0)
   => raises "Cannot divide by 0"
 
 
@@ -64,8 +63,8 @@ test capturedBindings =
   (let x = 5
    let y = fun c -> x + c
    let x = 6
-   [ 1, 2, 3, 4 ] |> Stdlib.List.map(y))
-  |> Stdlib.Test.equal([ 6, 7, 8, 9 ])
+   [ 1, 2, 3, 4 ] |> List.map(y))
+  |> Test.equal([ 6, 7, 8, 9 ])
 
 
 // A lambda whose dict key is an outer variable captures it.
@@ -73,99 +72,98 @@ test dictKeyCapturedInLambda =
   (let k = "a"
    let g = fun v -> Dict { k: v }
    g(1))
-  |> Stdlib.Test.equal(Dict { "a": 1 })
+  |> Test.equal(Dict { "a": 1 })
 
 
 test stringJoinOfMap =
-  Stdlib.String.join(
-    Stdlib.List.map(Stdlib.String.toList("some string"), fun var ->
-      Stdlib.String.toUppercase(Stdlib.String.fromChar(var))),
+  String.join(
+    List.map(String.toList("some string"), fun var ->
+      String.toUppercase(String.fromChar(var))),
     "")
-  |> Stdlib.Test.equal("SOME STRING")
+  |> Test.equal("SOME STRING")
 
 
 test mapRaisesWhenCallbackErrors =
   let y = fun c -> if c > 2 then Language.Tests.raiseRuntimeError("err") else 18
-  [ 1, 2, 3, 4 ] |> Stdlib.List.map(y)
+  [ 1, 2, 3, 4 ] |> List.map(y)
   => raises "Uncaught exception: err"
 
 
 test mapSkipsErrorBranch =
   (let y = fun c ->
      if c > 2 then Language.Tests.raiseRuntimeError("err") else 18
-   [ 1, 2 ] |> Stdlib.List.map(y))
-  |> Stdlib.Test.equal([ 18, 18 ])
+   [ 1, 2 ] |> List.map(y))
+  |> Test.equal([ 18, 18 ])
 
 
 test closures =
-  Stdlib.Test.all(
+  Test.all(
     [ (let t = true
-       Stdlib.List.all([ 1, 2 ], fun _ -> t))
-      |> Stdlib.Test.equal(true)
+       List.all([ 1, 2 ], fun _ -> t))
+      |> Test.equal(true)
 
       (let f = false
-       Stdlib.List.all([ 1, 2 ], fun _ -> f))
-      |> Stdlib.Test.equal(false)
+       List.all([ 1, 2 ], fun _ -> f))
+      |> Test.equal(false)
 
       (let x = 1
        let f = fun _ -> x
        let x = 2
-       Stdlib.List.map([ 1, 2, 3 ], f))
-      |> Stdlib.Test.equal([ 1, 1, 1 ]) ])
+       List.map([ 1, 2, 3 ], f))
+      |> Test.equal([ 1, 1, 1 ]) ])
 
 
 test tuplePatterns =
-  Stdlib.Test.all(
+  Test.all(
     [ (let pairs = [ (1, "one"), (2, "two"), (3, "three") ]
-       let transformer = fun((num, str)) -> $"{Stdlib.display(num)}:{str}"
-       Stdlib.List.map(pairs, transformer))
-      |> Stdlib.Test.equal([ "1:one", "2:two", "3:three" ])
+       let transformer = fun((num, str)) -> $"{display(num)}:{str}"
+       List.map(pairs, transformer))
+      |> Test.equal([ "1:one", "2:two", "3:three" ])
 
       (let triplets = [ (1, "one", true), (2, "two", false) ]
        let transformer = fun((num, str, flag)) ->
          if flag then
-           $"{Stdlib.display(num)}:{str}:TRUE"
+           $"{display(num)}:{str}:TRUE"
          else
-           $"{Stdlib.display(num)}:{str}:FALSE"
-       Stdlib.List.map(triplets, transformer))
-      |> Stdlib.Test.equal([ "1:one:TRUE", "2:two:FALSE" ])
+           $"{display(num)}:{str}:FALSE"
+       List.map(triplets, transformer))
+      |> Test.equal([ "1:one:TRUE", "2:two:FALSE" ])
 
       // nested
       (let sing = [ ("1", "2"), ("3", "4") ]
        let transformer = fun((str1, str2)) -> str1 + str2
-       Stdlib.List.map(sing, transformer))
-      |> Stdlib.Test.equal([ "12", "34" ])
+       List.map(sing, transformer))
+      |> Test.equal([ "12", "34" ])
 
       // nested tuple destructuring in a lambda
       (let triplets = [ ((1, "one"), true), ((2, "two"), false) ]
        let transformer = fun(((num, str), flag)) ->
          if flag then
-           $"{Stdlib.display(num)}:{str}:TRUE"
+           $"{display(num)}:{str}:TRUE"
          else
-           $"{Stdlib.display(num)}:{str}:FALSE"
-       Stdlib.List.map(triplets, transformer))
-      |> Stdlib.Test.equal([ "1:one:TRUE", "2:two:FALSE" ]) ])
+           $"{display(num)}:{str}:FALSE"
+       List.map(triplets, transformer))
+      |> Test.equal([ "1:one:TRUE", "2:two:FALSE" ]) ])
 
 
 test tuplePatternArityRaises =
   let triplets = [ (1, "one", true), (2, "two", false) ]
-  let transformer = fun((num, str)) -> $"{Stdlib.display(num)}:{str}"
-  Stdlib.List.map(triplets, transformer)
+  let transformer = fun((num, str)) -> $"{display(num)}:{str}"
+  List.map(triplets, transformer)
   => raises "(1, \"one\", true) does not match the pattern (num, str)"
 
 
 test dictMapPatterns =
-  Stdlib.Test.all(
-    [ Stdlib.Dict.map(
+  Test.all(
+    [ Dict.map(
         Dict { "key1": ("val11", "val12"), "key2": ("val21", "val22") },
         fun(x, (y, z)) -> x + y + z)
-      |> Stdlib.Test.equal(
-        Dict { "key2": "key2val21val22", "key1": "key1val11val12" })
+      |> Test.equal(Dict { "key2": "key2val21val22", "key1": "key1val11val12" })
 
-      Stdlib.Dict.map(
+      Dict.map(
         Dict { "key1": ("val11", "val12"), "key2": ("val21", "val22") },
         fun(x, (_, z)) -> x + z)
-      |> Stdlib.Test.equal(Dict { "key2": "key2val22", "key1": "key1val12" }) ])
+      |> Test.equal(Dict { "key2": "key2val22", "key1": "key1val12" }) ])
 
 
 // Regression check: applying a function directly from a record field.
@@ -178,7 +176,7 @@ module LambdaInRecordField =
   test applyRecordFieldFn =
     (let record = RecordWithFn { fn = (fun x -> x + 1) }
      record.fn(6))
-    |> Stdlib.Test.equal(7)
+    |> Test.equal(7)
 
 
 // Check both borrowed-VM lambda frames as well as the error.
@@ -187,38 +185,33 @@ let nestedMapError(): Int64 =
   let grid = [ [ 1, 2 ], [ 3, 4 ] ]
   let ys =
     grid
-    |> Stdlib.List.map(fun row ->
-      row |> Stdlib.List.map(fun x -> if x == 3 then x / 0 else x))
+    |> List.map(fun row ->
+      row |> List.map(fun x -> if x == 3 then x / 0 else x))
 
   let _ = ys
   0
 
 
 test nestedMapErrorKeepsBothLambdaFrames =
-  match Stdlib.Test.Process.run(
-          Stdlib.Test.Process.defaults(),
-          nestedMapError,
-          ()) with
-  | Error(message) -> Stdlib.Test.fail(message)
+  match Test.Process.run(Test.Process.defaults(), nestedMapError, ()) with
+  | Error(message) -> Test.fail(message)
   | Ok(output) ->
     let rendered = output.stdout + output.stderr
     let lambdaFrames =
       rendered
-      |> Stdlib.String.split("\n")
-      |> Stdlib.List.filter(fun line ->
-        Stdlib.String.startsWith(line, "- Lambda"))
+      |> String.split("\n")
+      |> List.filter(fun line -> String.startsWith(line, "- Lambda"))
 
-    Stdlib.Test.all(
-      [ output.exitCode |> Stdlib.Test.notEqual(0)
-        Stdlib.List.length(lambdaFrames) |> Stdlib.Test.equal(2)
+    Test.all(
+      [ output.exitCode |> Test.notEqual(0)
+        List.length(lambdaFrames) |> Test.equal(2)
 
         (lambdaFrames
-         |> Stdlib.List.filter(fun line -> Stdlib.String.contains(line, "(×"))
-         |> Stdlib.List.length)
-        |> Stdlib.Test.equal(0)
+         |> List.filter(fun line -> String.contains(line, "(×"))
+         |> List.length)
+        |> Test.equal(0)
 
-        Stdlib.String.contains(rendered, "Cannot divide by 0")
-        |> Stdlib.Test.equal(true) ])
+        String.contains(rendered, "Cannot divide by 0") |> Test.equal(true) ])
 
 
 // A lambda passed to a fn must return what that fn expects. Here `applyTwice`
@@ -242,46 +235,43 @@ let keepFn(f: 'a -> 'a, x: 'a): 'a -> 'a =
 test lambdaOutlivingItsFnIsNotHeldToItsTypes =
   (let identity = keepFn((fun x -> x), 1)
    identity("a"))
-  |> Stdlib.Test.equal("a")
+  |> Test.equal("a")
 
 
 // The call stack shows which fn each lambda was written in. Here there are two:
 // the one we wrote in `filterMapBadCallback`, and one `Dict.filterMap` uses inside.
 let filterMapBadCallback(): Int64 =
-  let _ = Stdlib.Dict.filterMap(Dict { "a": 1 }, fun(_, _) -> false)
+  let _ = Dict.filterMap(Dict { "a": 1 }, fun(_, _) -> false)
   0
 
 
 test callStackNamesWhereEachLambdaWasWritten =
-  match Stdlib.Test.Process.run(
-          Stdlib.Test.Process.defaults(),
-          filterMapBadCallback,
-          ()) with
-  | Error(message) -> Stdlib.Test.fail(message)
+  match Test.Process.run(Test.Process.defaults(), filterMapBadCallback, ()) with
+  | Error(message) -> Test.fail(message)
   | Ok(output) ->
     let rendered = output.stdout + output.stderr
-    Stdlib.Test.all(
-      [ Stdlib.String.contains(
+    Test.all(
+      [ String.contains(
           rendered,
           "- Lambda in Darklang.Stdlib.Dict.filterMap (")
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
-        Stdlib.String.contains(
+        String.contains(
           rendered,
           "- Lambda in Darklang.Language.Tests.Lambdas.filterMapBadCallback (")
-        |> Stdlib.Test.equal(true) ])
+        |> Test.equal(true) ])
 
 
 // `passAlong` accepts any Option back, but passes the lambda to
 // `requireIntOption`, which needs an Option of Int64. Both are checked, and the
 // error names `passAlong`, since that's the fn we called.
-let requireIntOption(f: Int64 -> Stdlib.Option.Option<Int64>): Int64 =
+let requireIntOption(f: Int64 -> Option.Option<Int64>): Int64 =
   match f(1) with
   | Some(_) -> 1
   | None -> 0
 
 
-let passAlong(f: 'a -> Stdlib.Option.Option<'b>, x: 'a): Int64 =
+let passAlong(f: 'a -> Option.Option<'b>, x: 'a): Int64 =
   requireIntOption(f)
 
 
@@ -320,7 +310,7 @@ test recursiveFnKeepsCheckingItsCallback =
 // long or costly map may spread across cores; the check is the same either way
 // (`backend/tests/Tests/Spread.Tests.fs` runs both).
 let mapInts(xs: List<Int64>, f: Int64 -> Int64): List<Int64> =
-  Stdlib.List.map(xs, f)
+  List.map(xs, f)
 
 
 // The same for a dict.
@@ -328,15 +318,15 @@ let mapDictInts(
   d: Dict<Int64, Int64>,
   f: (Int64, Int64) -> Int64)
   : Dict<Int64, Int64> =
-  Stdlib.Dict.map(d, f)
+  Dict.map(d, f)
 
 
 // The same, where the check learns `'b` from the first `Some` it sees.
 let mapOptions(
   xs: List<Int64>,
-  f: Int64 -> Stdlib.Option.Option<'b>)
-  : List<Stdlib.Option.Option<'b>> =
-  Stdlib.List.map(xs, f)
+  f: Int64 -> Option.Option<'b>)
+  : List<Option.Option<'b>> =
+  List.map(xs, f)
 
 
 test callbackPassedOnToMapIsChecked =
@@ -347,20 +337,20 @@ test callbackPassedOnToMapIsChecked =
 // The fold starts with an empty dict. The first step returns a dict of Int64s, so
 // every later step must too. Returning a dict of Strings is an error.
 test foldAccumulatorKeepsItsType =
-  Stdlib.List.fold([ 1, 2 ], Dict {}, fun(acc, x) ->
-    if x == 1 then Stdlib.Dict.set(acc, "a", 1) else Dict { "b": "text" })
+  List.fold([ 1, 2 ], Dict {}, fun(acc, x) ->
+    if x == 1 then Dict.set(acc, "a", 1) else Dict { "b": "text" })
   => raises "Darklang.Stdlib.List.fold's 3rd parameter `fn` returned Dict<String, String> ({ \"b\": \"text\" }), but should return Dict<String, Int64>"
 
 
 // A fold's accumulator bound to a tuple or an enum with a type argument is still checked
 // part by part on every step.
 test foldTupleAccumulatorKeepsItsShape =
-  Stdlib.List.fold([ 1, 2 ], (0, ""), fun(acc, x) -> (x, x))
+  List.fold([ 1, 2 ], (0, ""), fun(acc, x) -> (x, x))
   => raises "Darklang.Stdlib.List.fold's 3rd parameter `fn` returned (Int64 * Int64) ((1, 1)), but should return (Int64 * String)"
 
 
 test foldEnumAccumulatorKeepsItsTypeArg =
-  Stdlib.List.fold([ 1, 2 ], Some(0), fun(acc, x) -> Some("a"))
+  List.fold([ 1, 2 ], Some(0), fun(acc, x) -> Some("a"))
   => raises "Darklang.Stdlib.List.fold's 3rd parameter `fn` returned Darklang.Stdlib.Option.Option<String> (Some(\"a\")), but should return Darklang.Stdlib.Option.Option<Int64>"
 
 
@@ -380,13 +370,13 @@ let applyToOne(v: 'a, f: Int64 -> Int64): 'a =
 
 
 test lambdaKeepsItsOwnTypeVariable =
-  applyToOne<String>("s", makeIdentity<Int64>()) |> Stdlib.Test.equal("s")
+  applyToOne<String>("s", makeIdentity<Int64>()) |> Test.equal("s")
 
 
 // The maker's `'a` is unknown here, and stays unknown where the lambda runs: it is not
 // `applyToOne`'s `String`.
 test lambdaKeepsItsOwnUnboundTypeVariable =
-  applyToOne<String>("s", makeIdentity()) |> Stdlib.Test.equal("s")
+  applyToOne<String>("s", makeIdentity()) |> Test.equal("s")
 
 
 let makeIdentityRef(): 'a -> 'a =
@@ -394,4 +384,4 @@ let makeIdentityRef(): 'a -> 'a =
 
 
 test fnValueKeepsItsOwnUnboundTypeVariable =
-  applyToOne<String>("s", makeIdentityRef()) |> Stdlib.Test.equal("s")
+  applyToOne<String>("s", makeIdentityRef()) |> Test.equal("s")

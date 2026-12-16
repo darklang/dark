@@ -9,8 +9,8 @@ let messagesIn(
   source: String)
   : List<String> =
   LanguageTools.Parser.Parse.parse(kind, source)
-  |> Stdlib.Tuple2.second
-  |> Stdlib.List.map(fun d -> d.message)
+  |> Tuple2.second
+  |> List.map(fun d -> d.message)
 
 
 let messages(source: String): List<String> =
@@ -18,62 +18,55 @@ let messages(source: String): List<String> =
 
 
 let shown(source: String): String =
-  Stdlib.String.replaceAll(source, "\n", "\\n")
+  String.replaceAll(source, "\n", "\\n")
 
 
 /// Exactly these messages, in order, so a new cascade or a reworded message fails.
-let golden(source: String, expected: List<String>): Stdlib.Test.Result =
+let golden(source: String, expected: List<String>): Test.Result =
   let actual = messages(source)
-  Stdlib.Test.expect(
-    actual == expected,
-    $"{shown(source)}: got {Stdlib.inspect(actual)}")
+  Test.expect(actual == expected, $"{shown(source)}: got {inspect(actual)}")
 
 
 let rejectsIn(
   kind: LanguageTools.Parser.FileKind,
   source: String)
-  : Stdlib.Test.Result =
-  Stdlib.Test.expect(
-    Stdlib.Bool.not(Stdlib.List.isEmpty(messagesIn(kind, source))),
+  : Test.Result =
+  Test.expect(
+    Bool.not(List.isEmpty(messagesIn(kind, source))),
     $"{shown(source)}: expected a diagnostic, got none")
 
 
-let cleanIn(
-  kind: LanguageTools.Parser.FileKind,
-  source: String)
-  : Stdlib.Test.Result =
+let cleanIn(kind: LanguageTools.Parser.FileKind, source: String): Test.Result =
   let actual = messagesIn(kind, source)
-  Stdlib.Test.expect(
-    Stdlib.List.isEmpty(actual),
-    $"{shown(source)}: {Stdlib.inspect(actual)}")
+  Test.expect(List.isEmpty(actual), $"{shown(source)}: {inspect(actual)}")
 
 
-let rejects(source: String): Stdlib.Test.Result =
+let rejects(source: String): Test.Result =
   rejectsIn(LanguageTools.Parser.FileKind.Script, source)
 
 
-let clean(source: String): Stdlib.Test.Result =
+let clean(source: String): Test.Result =
   cleanIn(LanguageTools.Parser.FileKind.Script, source)
 
 
-let rejectsPackage(source: String): Stdlib.Test.Result =
+let rejectsPackage(source: String): Test.Result =
   rejectsIn(LanguageTools.Parser.FileKind.Package, source)
 
 
-let cleanPackage(source: String): Stdlib.Test.Result =
+let cleanPackage(source: String): Test.Result =
   cleanIn(LanguageTools.Parser.FileKind.Package, source)
 
 
 /// Some message contains <param fragment>.
-let says(source: String, fragment: String): Stdlib.Test.Result =
+let says(source: String, fragment: String): Test.Result =
   let actual = messages(source)
-  Stdlib.Test.expect(
-    Stdlib.List.any(actual, fun m -> Stdlib.String.contains(m, fragment)),
-    $"{shown(source)} should say {fragment}, got {Stdlib.inspect(actual)}")
+  Test.expect(
+    List.any(actual, fun m -> String.contains(m, fragment)),
+    $"{shown(source)} should say {fragment}, got {inspect(actual)}")
 
 
 test goldenMessages =
-  Stdlib.Test.all(
+  Test.all(
     [ golden(
         "(1 + 2",
         [ "expected ')' to close the '(' at line 1:1, found end of file" ])
@@ -215,7 +208,7 @@ test goldenMessages =
 
 // A malformed lexeme gets a diagnostic, never a silent success and never a throw.
 test lexicalFailures =
-  Stdlib.Test.all(
+  Test.all(
     [ rejects("let x = §")
       rejects("\"abc")
       rejects("'a")
@@ -244,7 +237,7 @@ test lexicalFailures =
 
 
 test charLiteralsHoldOneCharacter =
-  Stdlib.Test.all(
+  Test.all(
     [ clean("'q́'")
       clean("'👩‍👩‍👧'")
       clean("'🇵🇱'")
@@ -253,7 +246,7 @@ test charLiteralsHoldOneCharacter =
 
 
 test operatorsDarkLacksSayWhatToWrite =
-  Stdlib.Test.all(
+  Test.all(
     [ says("match xs with | h :: t -> h", "a list is `[head, ...tail]`")
       says("1 :: []", "a list is `[head, ...tail]`")
       says("[1] @ [2]", "join lists with `[...a, ...b]`")
@@ -269,7 +262,7 @@ test operatorsDarkLacksSayWhatToWrite =
 
 // `rec` is reported once, and the function after it parses as written.
 test letRecSaysRecursionNeedsNoKeyword =
-  Stdlib.Test.all(
+  Test.all(
     [ golden(
         "let rec go(n: Int64): Int64 = if n <= 0 then 0 else go(n - 1)\ngo(3)",
         [ "Dark functions can call themselves; there's no `rec` keyword" ])
@@ -282,7 +275,7 @@ test letRecSaysRecursionNeedsNoKeyword =
 
 
 test builtinTypeNamesAreRefused =
-  Stdlib.Test.all(
+  Test.all(
     [ golden(
         "type Unit =\n  | Celsius\n  | Fahrenheit\n1",
         [ "`Unit` is a built-in type, so it can't also name a type of your own" ])
@@ -294,7 +287,7 @@ test builtinTypeNamesAreRefused =
 
 // The refused operator is the only mistake reported: the parse reads on past it.
 test operatorsDarkLacksDoNotCascade =
-  Stdlib.Test.all(
+  Test.all(
     [ golden(
         "match xs with\n| h :: t -> h\n| [] -> 0",
         [ "'::' is not Dark; a list is `[head, ...tail]`" ])
@@ -310,7 +303,7 @@ test operatorsDarkLacksDoNotCascade =
 
 
 test sameLineItemsNeedSeparators =
-  Stdlib.Test.all(
+  Test.all(
     [ rejects("[1 2]")
       rejects("match xs with | [a b] -> a")
       rejects("Pair(1 2)")
@@ -332,7 +325,7 @@ test sameLineItemsNeedSeparators =
 
 
 test identifiersAndModifiers =
-  Stdlib.Test.all(
+  Test.all(
     [ clean("def")
       // rec, private and internal are identifiers, not let modifiers
       rejects("module M =\n  let rec f (x: Int64) : Int64 = x")
@@ -371,7 +364,7 @@ test identifiersAndModifiers =
 
 
 test emptyAndMalformedForms =
-  Stdlib.Test.all(
+  Test.all(
     [ // recovery still reports what it recovered from
       rejects("[1 + , 2 * ]")
 
@@ -419,14 +412,9 @@ test emptyAndMalformedForms =
 
 test recoveryStopsAtEndOfFile =
   let found = messages("let x =")
-  Stdlib.Test.all(
-    [ Stdlib.Test.expect(
-        Stdlib.Bool.not(Stdlib.List.isEmpty(found)),
-        "reports the error")
-
-      Stdlib.Test.expect(
-        Stdlib.List.length(found) <= 3,
-        $"does not spam: {Stdlib.inspect(found)}")
+  Test.all(
+    [ Test.expect(Bool.not(List.isEmpty(found)), "reports the error")
+      Test.expect(List.length(found) <= 3, $"does not spam: {inspect(found)}")
 
       // a broken generic leaves nothing behind for the next parse
       rejects("type X = List<List<Int64")
@@ -434,7 +422,7 @@ test recoveryStopsAtEndOfFile =
 
 
 test genericSyntaxIsExplicit =
-  Stdlib.Test.all(
+  Test.all(
     [ clean("type Pair<'a, 'b> = 'a * 'b")
       clean("type X = List<List<Int64>> -> String")
       clean("type X = List<Int64 -> List<String>> -> Bool")
@@ -449,7 +437,7 @@ test genericSyntaxIsExplicit =
 
 
 test callSyntax =
-  Stdlib.Test.all(
+  Test.all(
     [ clean("f (1, 2)")
       clean("f(1)(2)")
       clean("f(x).field")
@@ -484,7 +472,7 @@ test callSyntax =
 
 
 test unwrapSpelling =
-  Stdlib.Test.all(
+  Test.all(
     [ clean("fun x -> f(x)?")
       clean("fun x -> x?.field??")
       clean("fun v -> Ok (f(v?))?")
@@ -501,7 +489,7 @@ test unwrapSpelling =
 
 
 test effectRows =
-  Stdlib.Test.all(
+  Test.all(
     [ rejectsPackage("module M =\n  let f(x: Int64):{Http, Clock} Int64 = x")
       rejectsPackage("module M =\n  let f(x: Int64):{Clock} Int64 = x")
       rejectsPackage("module M =\n  let f(x: Int64):{Telepathy} Int64 = x")
@@ -509,7 +497,7 @@ test effectRows =
 
 
 test traitDeclarations =
-  Stdlib.Test.all(
+  Test.all(
     [ // a method may declare its own type params
       clean("trait Fun<'f> =\n  let map<'b>(v: 'f): 'b")
       // an alias member names a fn, so a lambda is not one
@@ -522,7 +510,7 @@ test traitDeclarations =
 // Named tests are package declarations. These use the Package kind, since a
 // Script adds its own diagnostic for any test and would hide a missing one.
 test namedTests =
-  Stdlib.Test.all(
+  Test.all(
     [ cleanPackage("module M =\n  test doubles = Stdlib.Test.equal(8, 8)")
 
       cleanPackage(
@@ -549,7 +537,7 @@ test namedTests =
 
       // a script holds a named test too
       cleanPackage("test passes = true")
-      messages("test passes = true") |> Stdlib.Test.equal([]) ])
+      messages("test passes = true") |> Test.equal([]) ])
 
 
 // At a package root, a `let` value gets one focused diagnostic rather than an
@@ -558,7 +546,7 @@ test packageRootLetValue =
   messagesIn(
     LanguageTools.Parser.FileKind.Package,
     "let chars = \"abc\"\n\nlet length(s: String): Int64 = Stdlib.String.length(s)")
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     [ "Module value declarations must use 'val'; 'let' is reserved for functions and local bindings" ])
 
 
@@ -573,7 +561,7 @@ test keywordAsName =
       source,
       [ "expected " + what + ", found '" + word + "'; " + escape(word) ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ only("let match = \"x\"\nx", "a pattern", "match")
       only("let type = \"x\"\nx", "a pattern", "type")
       only("Stdlib.List.map([\"x\"], fun type -> \"y\")", "a pattern", "type")
@@ -600,10 +588,10 @@ test keywordAsName =
         [ "expected an expression, found '.'" ])
 
       // a keyword starting the next line is the next statement, after a missing name
-      Stdlib.Test.expect(
+      Test.expect(
         messages("let\nlet x = \"x\"\nx")
-        |> Stdlib.List.any(fun m -> Stdlib.String.contains(m, "is a keyword"))
-        |> Stdlib.Bool.not,
+        |> List.any(fun m -> String.contains(m, "is a keyword"))
+        |> Bool.not,
         "a missing name before the next line's `let` gets no keyword hint")
 
       clean("let `match` = \"x\"\n`match`") ])
@@ -611,7 +599,7 @@ test keywordAsName =
 
 // Where only a name can go, a keyword is a name without backticks.
 test keywordWhereOnlyANameGoes =
-  Stdlib.Test.all(
+  Test.all(
     [ clean("r.type")
       clean("M.match(\"x\")")
       clean("let a = `in`.type\na")
@@ -624,7 +612,7 @@ test keywordWhereOnlyANameGoes =
 // A name in backticks can't hold spaces, wherever it is.
 test spacedName =
   let spaced = "a name can't hold spaces; use hello_world or helloWorld"
-  Stdlib.Test.all(
+  Test.all(
     [ golden("let `hello world` = 5\n0", [ spaced ])
       golden("let `hello world`(x: Int64): Int64 = x", [ spaced ])
       golden("type R = { `hello world`: String }", [ spaced ])
@@ -633,7 +621,7 @@ test spacedName =
 
 // One message per mistake, saying what to write instead.
 test messagesSayWhatToWrite =
-  Stdlib.Test.all(
+  Test.all(
     [ golden(
         "$\"see: {Stdlib.String.join(xs, \\\", \\\")}\"",
         [ "inside `{…}` in an interpolated string, write a string as plain \"…\", not \\\"…\\\"" ])
@@ -659,13 +647,13 @@ test messagesSayWhatToWrite =
 /// The hints that come with <param source>'s diagnostics.
 let hints(source: String): List<String> =
   LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.Script, source)
-  |> Stdlib.Tuple2.second
-  |> Stdlib.List.filterMap(fun d -> d.hint)
+  |> Tuple2.second
+  |> List.filterMap(fun d -> d.hint)
 
 
 // Mistakes from porting programs: one message each, and a hint with the fix.
 test messagesForCommonSlips =
-  Stdlib.Test.all(
+  Test.all(
     [ golden(
         "St { s with a = 1 }",
         [ "a record update names no type: drop `St` before the `{`" ])
@@ -675,15 +663,14 @@ test messagesForCommonSlips =
         [ "a lambda's parameters all go inside one pair of parentheses" ])
 
       hints("Stdlib.List.fold(xs, (0, 0), fun (acc, x), ch -> acc)")
-      |> Stdlib.Test.equal([ "write `fun((acc, x), ch) ->`" ])
+      |> Test.equal([ "write `fun((acc, x), ch) ->`" ])
 
       golden(
         "if a |> Stdlib.List.length == 2 then 1 else 0",
         [ "`|>` binds looser than `==`, so the pipe's last step is the whole `… == …`" ])
 
       hints("r |> f(g)?")
-      |> Stdlib.Test.equal(
-        [ "wrap the whole pipeline: `(value |> transform)?`" ])
+      |> Test.equal([ "wrap the whole pipeline: `(value |> transform)?`" ])
 
       says("let n =\n  g()\n  ?\nn", "can't start a line") ])
 
@@ -701,9 +688,9 @@ test badNumberSuffixes =
     "1.5s8"
     "1e5z"
     "1zz" ]
-  |> Stdlib.List.map(fun source ->
+  |> List.map(fun source ->
     golden(source, [ $"invalid number literal: {source}" ]))
-  |> Stdlib.Test.all
+  |> Test.all
 
 
 // A suffix from another language names the Dark spelling.
@@ -719,12 +706,12 @@ test foreignNumberSuffixes =
     ("1m", "invalid number literal: 1m; a Decimal is written `1dec`")
     ("1.5m", "invalid number literal: 1.5m; a Decimal is written `1.5dec`")
     ("1.5f", "invalid number literal: 1.5f; a Float32 is written `1.5f32`") ]
-  |> Stdlib.List.map(fun((source, message)) -> golden(source, [ message ]))
-  |> Stdlib.Test.all
+  |> List.map(fun((source, message)) -> golden(source, [ message ]))
+  |> Test.all
 
 
 test numberLiterals =
-  Stdlib.Test.all(
+  Test.all(
     [ // a suffix-shaped word is an identifier
       clean("let s32 = 1s32\ns32")
       clean("let z = 1z\nz")

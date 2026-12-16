@@ -35,8 +35,8 @@ let describe(target: Target): String =
 /// What `dark` is asked to do for <param target>, after the binary, before the arguments.
 let invocation(target: Target): String =
   match target with
-  | Follows(name) -> $"--branch main run {Stdlib.Cli.Process.shellQuote(name)}"
-  | Script(path) -> $"--branch main run {Stdlib.Cli.Process.shellQuote(path)}"
+  | Follows(name) -> $"--branch main run {Cli.Process.shellQuote(name)}"
+  | Script(path) -> $"--branch main run {Cli.Process.shellQuote(path)}"
 
 
 /// The script for an alias that runs <param target> with the `dark` at <param dark>.
@@ -46,30 +46,29 @@ let script(dark: String, target: Target): String =
     | Follows(name) -> $"follows {name}"
     | Script(path) -> $"runs the script {path}"
 
-  let darkQuoted = Stdlib.Cli.Process.shellQuote(dark)
+  let darkQuoted = Cli.Process.shellQuote(dark)
   [ "#!/bin/sh", $"{marker()} {note}", $"exec {darkQuoted} {invocation(target)} \"$@\"", "" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 /// What the alias script <param text> says it runs, or None when it is not one of ours.
 let noteOf(text: String): Option<String> =
   text
-  |> Stdlib.String.split("\n")
-  |> Stdlib.List.findFirst(fun line -> Stdlib.String.startsWith(line, marker()))
-  |> Stdlib.Option.map(fun line ->
-    Stdlib.String.trim(Stdlib.String.dropFirst(line, Stdlib.String.length(marker()))))
+  |> String.split("\n")
+  |> List.findFirst(fun line -> String.startsWith(line, marker()))
+  |> Option.map(fun line -> String.trim(String.dropFirst(line, String.length(marker()))))
 
 
 /// A name a shell can run without quoting, that is not an option: letters, digits, `-`, `_`, `.`,
 /// not starting with `-` or `.`.
 let validName(name: String): Bool =
   let ok(c: Char): Bool =
-    Stdlib.Char.isASCIILetter(c) || Stdlib.Char.isDigit(c) || c == '-' || c == '_' || c == '.'
+    Char.isASCIILetter(c) || Char.isDigit(c) || c == '-' || c == '_' || c == '.'
 
   name != ""
-  && Stdlib.Bool.not(Stdlib.String.startsWith(name, "-"))
-  && Stdlib.Bool.not(Stdlib.String.startsWith(name, "."))
-  && Stdlib.List.all(Stdlib.String.toList(name), ok)
+  && Bool.not(String.startsWith(name, "-"))
+  && Bool.not(String.startsWith(name, "."))
+  && List.all(String.toList(name), ok)
 
 
 /// The first directory on `PATH` that already has <param name>, skipping <param own>, where the
@@ -78,56 +77,55 @@ let validName(name: String): Bool =
 /// Asked of a shell rather than walked here: `PATH` is full of symlinks (`/bin`, `/usr/bin/sh`), and
 /// the host boundary refuses to stat through one.
 let alreadyOnPath(name: String, own: String): Option<String> =
-  let ownDir = Stdlib.Cli.Process.shellQuote(Stdlib.Cli.Path.stripTrailing(own))
-  let file = Stdlib.Cli.Process.shellQuote(name)
+  let ownDir = Cli.Process.shellQuote(Cli.Path.stripTrailing(own))
+  let file = Cli.Process.shellQuote(name)
   let found =
-    Stdlib.Cli.execute(
+    Cli.execute(
       $"own={ownDir}; IFS=:; for d in $PATH; do [ -z \"$d\" ] && continue; [ \"$d\" = \"$own\" ] && continue; [ \"$d\" = \"$own/\" ] && continue; if [ -e \"$d\"/{file} ]; then echo \"$d\"; exit 0; fi; done; exit 1")
 
-  if found.exitCode == 0 then Some(Stdlib.String.trim(found.stdout)) else None
+  if found.exitCode == 0 then Some(String.trim(found.stdout)) else None
 
 
 /// Is <param dir> on <param path>?
 let onPath(dir: String, path: String): Bool =
-  let wanted = Stdlib.Cli.Path.stripTrailing(dir)
+  let wanted = Cli.Path.stripTrailing(dir)
   path
-  |> Stdlib.String.split(":")
-  |> Stdlib.List.any(fun d -> Stdlib.Cli.Path.stripTrailing(d) == wanted)
+  |> String.split(":")
+  |> List.any(fun d -> Cli.Path.stripTrailing(d) == wanted)
 
 
 /// Where the aliases live: `<home>/.darklang/bin`.
 let binDir(): Result<String, String> =
-  match Stdlib.Cli.Dir.home() with
+  match Cli.Dir.home() with
   | None -> Error("couldn't find your home directory")
-  | Some(home) -> Installation.Config.darklangHomeIn(home) |> Stdlib.Result.map(fun d -> $"{d}/bin")
+  | Some(home) -> Installation.Config.darklangHomeIn(home) |> Result.map(fun d -> $"{d}/bin")
 
 
 /// What the alias at <param file> runs, or None when the file is not an alias.
 let read(file: String): Option<String> =
-  match Stdlib.Cli.File.readText(file) with
+  match Cli.File.readText(file) with
   | Ok(text) -> noteOf(text)
   | Error(_) -> None
 
 
 /// The aliases in <param dir>, by name, with what each runs.
 let list(dir: String): List<(String * String)> =
-  match Stdlib.Cli.Dir.list(dir) with
+  match Cli.Dir.list(dir) with
   | Error(_) -> []
   | Ok(names) ->
     names
-    |> Stdlib.List.sort
-    |> Stdlib.List.filterMap(fun name ->
-      read($"{dir}/{name}") |> Stdlib.Option.map(fun note -> (name, note)))
+    |> List.sort
+    |> List.filterMap(fun name -> read($"{dir}/{name}") |> Option.map(fun note -> (name, note)))
 
 
 /// The fully qualified name of <param loc>, the form `dark run` reads: owner first.
 let qualified(loc: LanguageTools.ProgramTypes.ItemLocation): String =
-  Stdlib.List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ]) |> Stdlib.String.join(".")
+  List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ]) |> String.join(".")
 
 
 /// Can `dark run` run this fn: does it take a `List<String>` or nothing, and give an exit code?
 let runnable(fn: LanguageTools.ProgramTypes.PackageFn.PackageFn): Bool =
-  match fn.parameters |> Stdlib.List.map(fun p -> p.typ) with
+  match fn.parameters |> List.map(fun p -> p.typ) with
   | [] | [TUnit] | [TList(TString)] -> Run.givesExitCode(fn.returnType)
   | _ -> false
 
@@ -153,8 +151,7 @@ let wrapperFor(qualifiedName: String, fn: LanguageTools.ProgramTypes.PackageFn.P
     | TString -> [ $"  Stdlib.printLine({call})", "  0" ]
     | _ -> [ $"  let _ = {call}", "  0" ]
 
-  Stdlib.List.flatten([ [ "let main(args: List<String>): Int64 =" ], body ])
-  |> Stdlib.String.join("\n")
+  List.flatten([ [ "let main(args: List<String>): Int64 =" ], body ]) |> String.join("\n")
 
 
 /// Why the fn at <param qualifiedName> can't be aliased, with a wrapper that could be.
@@ -162,15 +159,15 @@ let notRunnable(qualifiedName: String, fn: LanguageTools.ProgramTypes.PackageFn.
   let ctx = Packages.Signatures.rootContext(SCM.Branch.mainBranchId, [])
   let wrapper =
     wrapperFor(qualifiedName, fn)
-    |> Stdlib.String.split("\n")
-    |> Stdlib.List.map(fun line -> "    " + line)
-    |> Stdlib.String.join("\n")
+    |> String.split("\n")
+    |> List.map(fun line -> "    " + line)
+    |> String.join("\n")
 
   [ $"{qualifiedName} can't be run from a shell: it is {Packages.Signatures.formatFn(ctx, fn)}, and an alias runs a fn that takes (args: List<String>) or nothing and returns an Int64 exit code or Unit."
     "  A wrapper to start from, to save with `dark import` and alias instead:"
     ""
     wrapper ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 /// The full name of the fn <param name> names on <param branchId>, resolved the way `view`
@@ -210,82 +207,80 @@ let resolve(state: AppState, name: String): Result<String, String> =
 
 /// Is <param what> a script file rather than a fn name: does it end in `.dark`?
 let isScript(what: String): Bool =
-  Stdlib.String.endsWith(what, ".dark")
+  String.endsWith(what, ".dark")
 
 
 /// What `add` makes an alias of: the `.dark` file <param what> names, by its absolute path, or the
 /// fn, by its full name.
 let targetFor(state: AppState, what: String): Result<Target, String> =
   if isScript(what) then
-    match Stdlib.Cli.Path.resolveToAbsolute(what) with
+    match Cli.Path.resolveToAbsolute(what) with
     | Error(_) -> Error($"couldn't find where {what} is")
     | Ok(path) ->
-      if Stdlib.Cli.File.exists(path) then
+      if Cli.File.exists(path) then
         Ok(Target.Script(path))
       else
         Error($"no file at {path}")
   else
-    resolve(state, what) |> Stdlib.Result.map(fun found -> Target.Follows(found))
+    resolve(state, what) |> Result.map(fun found -> Target.Follows(found))
 
 
 /// The `dark` an alias runs: the installed one when there is one, so a downloaded binary can be
 /// deleted afterwards; otherwise this one.
 let darkFor(dir: String): String =
   let installed = $"{dir}/dark"
-  if Stdlib.Cli.File.exists(installed) then
+  if Cli.File.exists(installed) then
     installed
   else
-    Stdlib.Cli.Sys.currentExecutablePath()
+    Cli.Sys.currentExecutablePath()
 
 
 /// `dark alias add <name> <fn>`
 let executeAdd(state: AppState, name: String, fnName: String): AppState =
   match binDir() with
   | Error(e) ->
-    printErr(e)
+    printError(e)
     failed(state)
   | Ok(dir) ->
     let file = $"{dir}/{name}"
-    let path = Stdlib.Cli.Env.get("PATH") |> Stdlib.Option.withDefault("")
-    if Stdlib.Bool.not(validName(name)) then
-      printErr(
+    let path = Cli.Env.get("PATH") |> Option.withDefault("")
+    if Bool.not(validName(name)) then
+      printError(
         $"\"{name}\" can't be a command name: use letters, digits, - _ and ., not starting with - or .")
 
       failed(state)
-    else if Stdlib.Cli.File.exists(file) && Stdlib.Option.isNone(read(file)) then
-      printErr($"{file} is already there and isn't an alias, so it stays.")
+    else if Cli.File.exists(file) && Option.isNone(read(file)) then
+      printError($"{file} is already there and isn't an alias, so it stays.")
       failed(state)
     else
       match alreadyOnPath(name, dir) with
       | Some(other) ->
-        printErr($"{name} is already a command on your PATH ({other}/{name}); pick another name.")
+        printError($"{name} is already a command on your PATH ({other}/{name}); pick another name.")
         failed(state)
       | None ->
         match targetFor(state, fnName) with
         | Error(e) ->
-          printErr(e)
+          printError(e)
           failed(state)
         | Ok(target) ->
           let written =
-            Stdlib.Cli.Dir.createRecursive(dir)
-            |> Stdlib.Result.andThen(fun _ ->
-              Stdlib.Cli.File.writeText(file, script(darkFor(dir), target)))
-            |> Stdlib.Result.andThen(fun _ ->
-              Stdlib.Cli.File.setPermissions(file, Stdlib.Cli.Posix.Modes.defaultDir))
-            |> Stdlib.Result.mapError(fun e -> Stdlib.display(e))
+            Cli.Dir.createRecursive(dir)
+            |> Result.andThen(fun _ -> Cli.File.writeText(file, script(darkFor(dir), target)))
+            |> Result.andThen(fun _ -> Cli.File.setPermissions(file, Cli.Posix.Modes.defaultDir))
+            |> Result.mapError(fun e -> display(e))
 
           match written with
           | Error(e) ->
-            printErr($"couldn't write {file}: {e}")
+            printError($"couldn't write {file}: {e}")
             failed(state)
           | Ok(_) ->
             printOk($"{name} -> {describe(target)}  ({file})")
             match target with
             | Follows(qualifiedName) ->
-              Stderr.note($"  it follows {qualifiedName}, so edits on main show up")
-            | Script(_) -> Stderr.note("  it runs the file as it is each time, so edits show up")
+              printNote($"  it follows {qualifiedName}, so edits on main show up")
+            | Script(_) -> printNote("  it runs the file as it is each time, so edits show up")
 
-            if Stdlib.Bool.not(onPath(dir, path)) then
+            if Bool.not(onPath(dir, path)) then
               printHint($"{dir} isn't on your PATH yet; `dark install` puts it there")
 
             state
@@ -294,10 +289,9 @@ let executeAdd(state: AppState, name: String, fnName: String): AppState =
 /// The `dark` the alias script <param text> runs: the quoted path after `exec`.
 let darkOf(text: String): Option<String> =
   text
-  |> Stdlib.String.split("\n")
-  |> Stdlib.List.findFirst(fun line -> Stdlib.String.startsWith(line, "exec '"))
-  |> Stdlib.Option.andThen(fun line ->
-    Stdlib.List.head(Stdlib.String.split(Stdlib.String.dropFirst(line, 6), "'")))
+  |> String.split("\n")
+  |> List.findFirst(fun line -> String.startsWith(line, "exec '"))
+  |> Option.andThen(fun line -> List.head(String.split(String.dropFirst(line, 6), "'")))
 
 
 /// What would stop the alias with <param note> and script <param text> from running, said in a
@@ -307,7 +301,7 @@ let problemOf(state: AppState, note: String, text: String): Option<String> =
   let darkGone =
     match darkOf(text) with
     | Some(dark) ->
-      if Stdlib.Cli.File.exists(dark) then
+      if Cli.File.exists(dark) then
         None
       else
         Some($"the dark it runs is gone ({dark}); add it again")
@@ -316,8 +310,8 @@ let problemOf(state: AppState, note: String, text: String): Option<String> =
   match darkGone with
   | Some(problem) -> Some(problem)
   | None ->
-    if Stdlib.String.startsWith(note, "follows ") then
-      let name = Stdlib.String.dropFirst(note, 8)
+    if String.startsWith(note, "follows ") then
+      let name = String.dropFirst(note, 8)
       match resolveOn(state, SCM.Branch.mainBranchId, name) with
       | Ok(_) -> None
       | Error(_) ->
@@ -327,9 +321,9 @@ let problemOf(state: AppState, note: String, text: String): Option<String> =
                 name) with
         | Ok(At(Fn(_))) -> Some($"{name} isn't a fn `dark run` can run any more")
         | _ -> Some($"no {name} on main any more")
-    else if Stdlib.String.startsWith(note, "runs the script ") then
-      let path = Stdlib.String.dropFirst(note, 16)
-      if Stdlib.Cli.File.exists(path) then None else Some("the file is gone")
+    else if String.startsWith(note, "runs the script ") then
+      let path = String.dropFirst(note, 16)
+      if Cli.File.exists(path) then None else Some("the file is gone")
     else
       None
 
@@ -339,28 +333,28 @@ let problemOf(state: AppState, note: String, text: String): Option<String> =
 let listing(aliases: List<(String * String * Option<String>)>): List<String> =
   let width =
     aliases
-    |> Stdlib.List.map(fun a ->
+    |> List.map(fun a ->
       let (name, _, _) = a
-      Stdlib.String.length(name))
-    |> Stdlib.List.fold(0, fun(acc, n) -> if n > acc then n else acc)
+      String.length(name))
+    |> List.fold(0, fun(acc, n) -> if n > acc then n else acc)
 
   aliases
-  |> Stdlib.List.map(fun a ->
+  |> List.map(fun a ->
     let (name, note, problem) = a
-    let padded = Stdlib.String.padEnd(name, ' ', width)
-    let indent = Stdlib.String.repeat(" ", width)
+    let padded = String.padEnd(name, ' ', width)
+    let indent = String.repeat(" ", width)
     let line = $"  {padded}  {note}"
     match problem with
     | None -> [ line ]
     | Some(p) -> [ line, $"  {indent}  ! {p}" ])
-  |> Stdlib.List.flatten
+  |> List.flatten
 
 
 /// `dark alias` / `dark alias ls`
 let executeList(state: AppState): AppState =
   match binDir() with
   | Error(e) ->
-    printErr(e)
+    printError(e)
     failed(state)
   | Ok(dir) ->
     match list(dir) with
@@ -371,21 +365,21 @@ let executeList(state: AppState): AppState =
     | aliases ->
       let checked =
         aliases
-        |> Stdlib.List.map(fun pair ->
+        |> List.map(fun pair ->
           let (name, note) = pair
-          let text = Stdlib.Cli.File.readText($"{dir}/{name}") |> Stdlib.Result.withDefault("")
+          let text = Cli.File.readText($"{dir}/{name}") |> Result.withDefault("")
           (name, note, problemOf(state, note, text)))
 
-      listing(checked) |> Stdlib.List.iter(fun line -> Stdlib.printLine(line))
+      listing(checked) |> List.iter(fun line -> printLine(line))
       let broken =
         checked
-        |> Stdlib.List.filter(fun a ->
+        |> List.filter(fun a ->
           let (_, _, problem) = a
-          Stdlib.Option.isSome(problem))
-        |> Stdlib.List.length
+          Option.isSome(problem))
+        |> List.length
 
       if broken > 0 then
-        Stderr.note("  ! won't run as it is; `dark alias add` it again, or `dark alias rm` it")
+        printNote("  ! won't run as it is; `dark alias add` it again, or `dark alias rm` it")
 
       state
 
@@ -394,7 +388,7 @@ let executeList(state: AppState): AppState =
 let executeRemoveAll(state: AppState): AppState =
   match binDir() with
   | Error(e) ->
-    printErr(e)
+    printError(e)
     failed(state)
   | Ok(dir) ->
     match list(dir) with
@@ -404,23 +398,23 @@ let executeRemoveAll(state: AppState): AppState =
     | aliases ->
       let notRemoved =
         aliases
-        |> Stdlib.List.filterMap(fun pair ->
+        |> List.filterMap(fun pair ->
           let (name, _) = pair
-          match Stdlib.Cli.File.delete($"{dir}/{name}") with
+          match Cli.File.delete($"{dir}/{name}") with
           | Ok(_) -> None
-          | Error(e) -> Some($"{name}: {Stdlib.display(e)}"))
+          | Error(e) -> Some($"{name}: {display(e)}"))
 
       match notRemoved with
       | [] ->
         let names =
           aliases
-          |> Stdlib.List.map(Stdlib.Tuple2.first)
-          |> Stdlib.String.join(", ")
+          |> List.map(Tuple2.first)
+          |> String.join(", ")
 
-        printOk($"removed {Stdlib.display(Stdlib.List.length(aliases))}: {names}")
+        printOk($"removed {display(List.length(aliases))}: {names}")
         state
       | problems ->
-        problems |> Stdlib.List.iter(fun p -> printErr($"couldn't remove {p}"))
+        problems |> List.iter(fun p -> printError($"couldn't remove {p}"))
         failed(state)
 
 
@@ -428,33 +422,33 @@ let executeRemoveAll(state: AppState): AppState =
 let executeRemove(state: AppState, name: String): AppState =
   match binDir() with
   | Error(e) ->
-    printErr(e)
+    printError(e)
     failed(state)
   | Ok(dir) ->
     let file = $"{dir}/{name}"
-    if Stdlib.Bool.not(validName(name)) || Stdlib.Option.isNone(read(file)) then
-      printErr($"no alias named {name}.")
+    if Bool.not(validName(name)) || Option.isNone(read(file)) then
+      printError($"no alias named {name}.")
       printHint("`dark alias ls` lists them.")
       failed(state)
     else
-      match Stdlib.Cli.File.delete(file) with
+      match Cli.File.delete(file) with
       | Ok(_) ->
         printOk($"removed {name}")
         state
       | Error(e) ->
-        printErr($"couldn't remove {file}: {Stdlib.display(e)}")
+        printError($"couldn't remove {file}: {display(e)}")
         failed(state)
 
 
 let notAForm(state: AppState, args: List<String>): AppState =
-  printErr($"""`dark alias {Stdlib.String.join(args, " ")}` isn't a form of this command.""")
+  printError($"""`dark alias {String.join(args, " ")}` isn't a form of this command.""")
   Stderr.usage("dark alias | dark alias add <name> <fn> | dark alias rm <name>|--all")
   failed(state)
 
 
 let execute(state: AppState, args: List<String>): AppState =
-  let all = Stdlib.List.contains(args, "--all")
-  let words = args |> Stdlib.List.filter(fun a -> a != "--all")
+  let all = List.contains(args, "--all")
+  let words = args |> List.filter(fun a -> a != "--all")
   match words with
   | [] -> executeList(state)
   | ["ls"] | ["list"] -> executeList(state)
@@ -488,7 +482,7 @@ let help(_state: AppState): String =
     ""
     "  dark alias add greet Me.Demo.main"
     "  greet world" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 /// Tab completion, given the words already typed: the subcommands, then the alias names in
@@ -497,8 +491,7 @@ let help(_state: AppState): String =
 let completeIn(dir: String, args: List<String>): List<String> =
   match args with
   | [] -> [ "ls", "add", "rm" ]
-  | ["rm"] | ["remove"] ->
-    Stdlib.List.append(list(dir) |> Stdlib.List.map(Stdlib.Tuple2.first), "--all")
+  | ["rm"] | ["remove"] -> List.append(list(dir) |> List.map(Tuple2.first), "--all")
   | _ -> []
 
 
@@ -508,4 +501,4 @@ let complete(_state: AppState, args: List<String>): List<Completion.CompletionIt
     | Ok(d) -> d
     | Error(_) -> ""
 
-  completeIn(dir, args) |> Stdlib.List.map(Completion.simple)
+  completeIn(dir, args) |> List.map(Completion.simple)

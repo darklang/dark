@@ -4,21 +4,20 @@ module Darklang.Cli.Tests.DashDash
 test acceptsTakesWordsAfterDashDash =
   let search = Cli.Accepts.freeText(0, [ "--json" ])
   let one = Cli.Accepts.between(1, 1, [])
-  Stdlib.Test.all(
-    [ Cli.Accepts.check("search", search, [ "--", "-foo" ])
-      |> Stdlib.Test.equal(None)
+  Test.all(
+    [ Cli.Accepts.check("search", search, [ "--", "-foo" ]) |> Test.equal(None)
 
       Cli.Accepts.check("search", search, [ "--json", "--", "--bogus" ])
-      |> Stdlib.Test.equal(None)
+      |> Test.equal(None)
 
       Cli.Accepts.check("search", search, [ "--bogus" ])
-      |> Stdlib.Test.equal(Some("`dark search` does not take `--bogus`."))
+      |> Test.equal(Some("`dark search` does not take `--bogus`."))
 
       Cli.Accepts.check("view", one, [ "--", "-x", "y" ])
-      |> Stdlib.Test.equal(Some("`dark view` does not take `y`."))
+      |> Test.equal(Some("`dark view` does not take `y`."))
 
       Cli.Accepts.check("view", one, [ "--" ])
-      |> Stdlib.Test.equal(Some("`dark view` needs an argument.")) ])
+      |> Test.equal(Some("`dark view` needs an argument.")) ])
 
 
 test flagParserStopsAtDashDash =
@@ -26,25 +25,25 @@ test flagParserStopsAtDashDash =
     Cli.FlagParser.Spec { flags = [ ("--yes", [ "-y" ]) ], valueFlags = [] }
 
   let parsed = Cli.FlagParser.parse(spec, [ "-y", "--", "-y", "--nope" ])
-  Stdlib.Test.all(
-    [ parsed.flags |> Stdlib.Test.equal([ "--yes" ])
-      parsed.positionals |> Stdlib.Test.equal([ "-y", "--nope" ])
-      parsed.errors |> Stdlib.Test.equal([]) ])
+  Test.all(
+    [ parsed.flags |> Test.equal([ "--yes" ])
+      parsed.positionals |> Test.equal([ "-y", "--nope" ])
+      parsed.errors |> Test.equal([]) ])
 
 
 test commitMessageAfterDashDash =
   let parsed = Cli.Commit.parseArgs([ "-y", "--", "-fix", "--yes" ])
-  Stdlib.Test.all(
-    [ parsed.message |> Stdlib.Test.equal("-fix --yes")
-      parsed.autoConfirm |> Stdlib.Test.equal(true)
-      Cli.Commit.unknownFlags([ "--", "-fix" ]) |> Stdlib.Test.equal([]) ])
+  Test.all(
+    [ parsed.message |> Test.equal("-fix --yes")
+      parsed.autoConfirm |> Test.equal(true)
+      Cli.Commit.unknownFlags([ "--", "-fix" ]) |> Test.equal([]) ])
 
 
 test dashDashOnTheCommandLine = Instance.withInstance(fun i ->
   let (searchCode, search) = Instance.ran(i, [ "search", "--", "-zzqx" ])
   let (viewCode, view) = Instance.ran(i, [ "view", "--", "Stdlib.List.head" ])
   let (helpCode, help) = Instance.ran(i, [ "search", "--", "--help" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(searchCode, 0, "search takes a word after --")
       Instance.doesNotSay(search, "does not take", "search is not refused")
       Instance.exitedWith(viewCode, 0, "view takes a name after --")
@@ -58,7 +57,7 @@ test runReadsTheScriptFromStdin = Instance.withInstance(fun i ->
     "Stdlib.printLine(\"from stdin: \" + Stdlib.String.join(args, \",\"))\n3"
 
   let (code, out) = Instance.runWithStdin(i, [ "run", "-", "a", "-b" ], source)
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 3, "the script's exit code")
       Instance.says(
         out,

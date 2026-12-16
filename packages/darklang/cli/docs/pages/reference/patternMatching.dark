@@ -100,7 +100,7 @@ let describe =
     | [] -> "empty"
     | [_] -> "one item"
     | [first, ...rest] ->
-      $"starts with {first}, then {Stdlib.List.length(rest)} more"
+      $"starts with {first}, then {List.length(rest)} more"
 
 describe([])           // => "empty"
 describe([1])          // => "one item"

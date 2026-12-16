@@ -18,7 +18,7 @@ val allFlag = "--all"
 /// a pipe or file -- there the reader is `grep` or `wc`, and a silent cut is data loss. Commands call
 /// this once and pass the answer down, so the helpers below stay pure.
 let shouldCap(all: Bool): Bool =
-  Stdlib.Bool.not(all) && (Stdlib.Cli.Tui.TerminalSupport.currentFacts()).outputIsTerminal
+  Bool.not(all) && (Cli.Tui.TerminalSupport.currentFacts()).outputIsTerminal
 
 
 /// One version of a name, as `ls --versions` answers it.
@@ -42,30 +42,30 @@ type Item =
 
 /// <param name> under <param modulePath>, dotted.
 let qualified(modulePath: List<String>, name: String): String =
-  Stdlib.String.join(Stdlib.List.append(modulePath, name), ".")
+  String.join(List.append(modulePath, name), ".")
 
 
 /// Plain rows for listed items: `kind<TAB>full.name`, `deprecated` as a third field when it is,
 /// and a `version` row under the item for each of its versions.
 let rows(items: List<Item>): List<String> =
   items
-  |> Stdlib.List.map(fun item ->
+  |> List.map(fun item ->
     let mark = if item.deprecated then "\tdeprecated" else ""
     let versions =
       item.versions
-      |> Stdlib.List.map(fun v ->
+      |> List.map(fun v ->
         let live = if v.live then "\tlive" else ""
-        $"version\t{item.name}\t{Stdlib.String.first(v.hash, 8)}{live}")
+        $"version\t{item.name}\t{String.first(v.hash, 8)}{live}")
 
-    Stdlib.List.prepend(versions, $"{item.kind}\t{item.name}{mark}"))
-  |> Stdlib.List.flatten
+    List.prepend(versions, $"{item.kind}\t{item.name}{mark}"))
+  |> List.flatten
 
 
 /// The footer under a capped listing: how many were left out, and how to see them.
 /// <param seeAlso> is what the reader should do, since not every surface that caps a
 /// listing has an `--all` flag of its own to point at.
 let footerSeeAlso(left: Int64, what: String, seeAlso: String): String =
-  Stdlib.Cli.UI.Colors.hint($"  ... and {Stdlib.display(left)} more {what} ({seeAlso})")
+  Cli.UI.Colors.hint($"  ... and {display(left)} more {what} ({seeAlso})")
 
 
 /// The footer under a capped listing on a command that takes `--all` itself.
@@ -84,19 +84,19 @@ let cut(
   cost: 'a -> Int64,
   count: 'a -> Int64)
   : (List<'a> * Int64) =
-  if Stdlib.Bool.not(cap) then
+  if Bool.not(cap) then
     (items, 0)
   else
-    let (shown, _) = Stdlib.List.fold(items, ([], 0), fun(acc, item) ->
+    let (shown, _) = List.fold(items, ([], 0), fun(acc, item) ->
       let (taken, spent) = acc
       let next = spent + cost(item)
       if taken == [] || next <= limit then
-        (Stdlib.List.append(taken, item), next)
+        (List.append(taken, item), next)
       else
         (taken, spent))
 
-    let total = Stdlib.sum(0, items |> Stdlib.List.map(count))
-    let kept = Stdlib.sum(0, shown |> Stdlib.List.map(count))
+    let total = sum(0, items |> List.map(count))
+    let kept = sum(0, shown |> List.map(count))
     (shown, total - kept)
 
 
@@ -110,7 +110,7 @@ let withFooterSeeAlso(
   if left <= 0 then
     rows
   else
-    Stdlib.List.append(rows, footerSeeAlso(left, what, seeAlso))
+    List.append(rows, footerSeeAlso(left, what, seeAlso))
 
 
 /// Render what `cut` kept and add the footer if anything was left out.
@@ -126,14 +126,14 @@ let capped(rows: List<String>, limit: Int64, cap: Bool, what: String): List<Stri
 
 /// Split a fully-qualified name into its module path and its leaf.
 let splitLeaf(name: String): (String * String) =
-  let parts = Stdlib.String.split(name, ".")
-  match Stdlib.List.last(parts) with
+  let parts = String.split(name, ".")
+  match List.last(parts) with
   | None -> ("", name)
   | Some(leaf) ->
     let modulePath =
       parts
-      |> Stdlib.List.take(Stdlib.List.length(parts) - 1)
-      |> Stdlib.String.join(".")
+      |> List.take(List.length(parts) - 1)
+      |> String.join(".")
 
     (modulePath, leaf)
 
@@ -147,20 +147,20 @@ let groupedByModule(names: List<String>): List<(String * List<String>)> =
   // One pass, splitting each name once. A Dict lists its keys sorted, which is the module
   // order.
   names
-  |> Stdlib.List.fold(Dict {}, fun(groups, name) ->
+  |> List.fold(Dict {}, fun(groups, name) ->
     let (m, leaf) = splitLeaf(name)
-    match Stdlib.Dict.get(groups, m) with
-    | Some(leaves) -> Stdlib.Dict.set(groups, m, Stdlib.List.prepend(leaves, leaf))
-    | None -> Stdlib.Dict.set(groups, m, [ leaf ]))
-  |> Stdlib.Dict.toEntries
-  |> Stdlib.List.map(fun((m, leaves)) -> (m, Stdlib.List.reverse(leaves)))
+    match Dict.get(groups, m) with
+    | Some(leaves) -> Dict.set(groups, m, List.prepend(leaves, leaf))
+    | None -> Dict.set(groups, m, [ leaf ]))
+  |> Dict.toEntries
+  |> List.map(fun((m, leaves)) -> (m, List.reverse(leaves)))
 
 
 /// One group as its two rows: a dimmed header with the count, and the leaves on one line.
 let groupRows(group: (String * List<String>)): List<String> =
   let (m, leaves) = group
-  let count = Stdlib.display(Stdlib.List.length(leaves))
-  [ Stdlib.Cli.UI.Colors.dimText($"  {m}  ({count})"), $"    {Stdlib.String.join(leaves, ", ")}" ]
+  let count = display(List.length(leaves))
+  [ Cli.UI.Colors.dimText($"  {m}  ({count})"), $"    {String.join(leaves, ", ")}" ]
 
 
 /// Grouped names, capped by whole modules: as many groups as fit in `limit` rows, then a footer
@@ -173,13 +173,13 @@ let cappedGroupsSeeAlso(
   seeAlso: String)
   : List<String> =
   let (shown, left) =
-    cut(groups, limit, cap, (fun g -> Stdlib.List.length(groupRows(g))), fun((_, leaves)) ->
-      Stdlib.List.length(leaves))
+    cut(groups, limit, cap, (fun g -> List.length(groupRows(g))), fun((_, leaves)) ->
+      List.length(leaves))
 
   withFooterSeeAlso(
     shown
-    |> Stdlib.List.map(groupRows)
-    |> Stdlib.List.flatten,
+    |> List.map(groupRows)
+    |> List.flatten,
     left,
     what,
     seeAlso)

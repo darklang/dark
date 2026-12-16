@@ -3,7 +3,7 @@ module Darklang.Cli.Tests.Uninstall
 // `dark uninstall` deletes `<home>/.darklang`. With no usable home that would be `/.darklang`, or
 // `~/.darklang` relative to wherever `dark` was run, so it refuses instead.
 
-let dir(home: String): Stdlib.Result.Result<String, String> =
+let dir(home: String): Result.Result<String, String> =
   Cli.Installation.Uninstall.darklangDirToRemove(home)
 
 
@@ -14,36 +14,28 @@ let refused(home: String): Bool =
 
 
 test darklangDirToRemove =
-  Stdlib.Test.all(
-    [ dir("/home/jo") |> Stdlib.Test.equal(Ok("/home/jo/.darklang"))
-
-      dir("/home/jo/") |> Stdlib.Test.equal(Ok("/home/jo/.darklang"))
-
-      dir("/Users/Jo Smith")
-      |> Stdlib.Test.equal(Ok("/Users/Jo Smith/.darklang"))
-
-      refused("") |> Stdlib.Test.equal(true)
-
-      refused("/") |> Stdlib.Test.equal(true)
-
-      refused("//") |> Stdlib.Test.equal(true)
-
-      refused("~") |> Stdlib.Test.equal(true)
-
-      refused("home/jo") |> Stdlib.Test.equal(true) ])
+  Test.all(
+    [ dir("/home/jo") |> Test.equal(Ok("/home/jo/.darklang"))
+      dir("/home/jo/") |> Test.equal(Ok("/home/jo/.darklang"))
+      dir("/Users/Jo Smith") |> Test.equal(Ok("/Users/Jo Smith/.darklang"))
+      refused("") |> Test.equal(true)
+      refused("/") |> Test.equal(true)
+      refused("//") |> Test.equal(true)
+      refused("~") |> Test.equal(true)
+      refused("home/jo") |> Test.equal(true) ])
 
 
 // The order matters as much as the refusal: an uninstall that removed the alias and then refused
 // would leave `dark` half uninstalled. These steps fail loudly instead of touching anything.
-let aliasDeleted(): Stdlib.Result.Result<Unit, String> =
+let aliasDeleted(): Result.Result<Unit, String> =
   Error("the alias was deleted")
 
 
-let aliasKept(): Stdlib.Result.Result<Unit, String> =
+let aliasKept(): Result.Result<Unit, String> =
   Ok()
 
 
-let folderRemoved(dir: String): Stdlib.Result.Result<Unit, String> =
+let folderRemoved(dir: String): Result.Result<Unit, String> =
   Error($"removed {dir}")
 
 
@@ -55,21 +47,20 @@ let refusal(home: String): String =
 
 let uninstall(
   home: String,
-  deleteAlias: Unit -> Stdlib.Result.Result<Unit, String>)
-  : Stdlib.Result.Result<Unit, String> =
+  deleteAlias: Unit -> Result.Result<Unit, String>)
+  : Result.Result<Unit, String> =
   Cli.Installation.Uninstall.uninstallFrom(home, deleteAlias, folderRemoved)
 
 
 test refusedUninstallLeavesTheAliasAlone =
-  Stdlib.Test.all(
-    [ uninstall("", fun () -> aliasDeleted())
-      |> Stdlib.Test.equal(Error(refusal("")))
+  Test.all(
+    [ uninstall("", fun () -> aliasDeleted()) |> Test.equal(Error(refusal("")))
 
       uninstall("home/jo", fun () -> aliasDeleted())
-      |> Stdlib.Test.equal(Error(refusal("home/jo")))
+      |> Test.equal(Error(refusal("home/jo")))
 
       uninstall("/home/jo", fun () -> aliasDeleted())
-      |> Stdlib.Test.equal(Error("the alias was deleted"))
+      |> Test.equal(Error("the alias was deleted"))
 
       uninstall("/home/jo", fun () -> aliasKept())
-      |> Stdlib.Test.equal(Error("removed /home/jo/.darklang")) ])
+      |> Test.equal(Error("removed /home/jo/.darklang")) ])

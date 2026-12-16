@@ -22,16 +22,16 @@ val defaultContext = Context { currentFnName = None, argMap = Dict {}, localBind
 
 let gid(): ID =
   // stays below bit 61, which gidAt sets to mark an id that carries a position
-  Stdlib.UInt64.random(0, 922337203685477580)
+  UInt64.random(0, 922337203685477580)
 
 
 /// An id that carries where its node starts, so a type error can name the line. Bit 61
 /// marks it, the line goes in bits 37-60 and the column in 21-36, and the low bits stay
 /// random to keep ids unique. Positions past those widths get a plain <fn gid>.
 let gidAt(range: Parser.Range): ID =
-  match Stdlib.Int64.toUInt64(range.start.row), Stdlib.Int64.toUInt64(range.start.column) with
+  match Int64.toUInt64(range.start.row), Int64.toUInt64(range.start.column) with
   | Some(row), Some(column) when row < 16777216 && column < 65536 ->
-    2305843009213693952 + row * 137438953472 + column * 2097152 + Stdlib.UInt64.random(0, 2097151)
+    2305843009213693952 + row * 137438953472 + column * 2097152 + UInt64.random(0, 2097151)
   | _ -> gid()
 
 
@@ -39,7 +39,7 @@ let gidAt(range: Parser.Range): ID =
 /// This ensures each item gets a distinct key in createInMemory maps,
 /// since the parser generates hash="" for all items.
 let locationPlaceholderHash(owner: String, modules: List<String>, name: String): ProgramTypes.Hash =
-  let modulesPart = Stdlib.String.join(modules, ".")
+  let modulesPart = String.join(modules, ".")
   ProgramTypes.Hash.Hash($"{owner}.{modulesPart}.{name}")
 
 
@@ -68,18 +68,17 @@ module Identifiers =
          List<WrittenTypes.UnresolvedName>) =
       let (typeArgs, typeArgsUnresolvedNames) =
         i.typeArgs
-        |> Stdlib.List.map(fun t -> TypeReference.toPT(ctx, t))
-        |> Stdlib.List.unzip
+        |> List.map(fun t -> TypeReference.toPT(ctx, t))
+        |> List.unzip
 
       match typeName.resolved with
       | Error(e) ->
         let unresolvedNames =
-          Stdlib.List.flatten(
-            [ typeArgsUnresolvedNames |> Stdlib.List.flatten
-              [ (i.range, typeName.originalName, e) ] ])
+          List.flatten(
+            [ typeArgsUnresolvedNames |> List.flatten, [ (i.range, typeName.originalName, e) ] ])
 
         (typeName, typeArgs, unresolvedNames)
-      | _ -> (typeName, typeArgs, typeArgsUnresolvedNames |> Stdlib.List.flatten)
+      | _ -> (typeName, typeArgs, typeArgsUnresolvedNames |> List.flatten)
 
 
     let toPT(
@@ -89,7 +88,7 @@ module Identifiers =
          List<ProgramTypes.TypeReference> *
          List<WrittenTypes.UnresolvedName>) =
       let nameToResolve =
-        Stdlib.List.append(Stdlib.List.map(i.modules, fun((m, _)) -> m.name), i.typ |> Type.toPT)
+        List.append(List.map(i.modules, fun((m, _)) -> m.name), i.typ |> Type.toPT)
 
       let typeName =
         NameResolver.TypeName.resolve(ctx, WrittenTypes.Name.Unresolved(i.range, nameToResolve))
@@ -104,8 +103,8 @@ module Identifiers =
       : (ProgramTypes.NameResolution<ProgramTypes.FQTypeName.FQTypeName> *
          List<ProgramTypes.TypeReference> *
          List<WrittenTypes.UnresolvedName>) =
-      let typeNameElided = Stdlib.List.isEmpty(i.modules) && i.typ.name == ""
-      if Stdlib.Bool.not(typeNameElided) then
+      let typeNameElided = List.isEmpty(i.modules) && i.typ.name == ""
+      if Bool.not(typeNameElided) then
         toPT(ctx, i)
       else
         let typeName =
@@ -136,9 +135,7 @@ module Identifiers =
       i: WrittenTypes.QualifiedFnIdentifier)
       : (ProgramTypes.NameResolution<ProgramTypes.FQFnName.FQFnName> *
          List<WrittenTypes.UnresolvedName>) =
-      let nameToResolve =
-        Stdlib.List.append(Stdlib.List.map(i.modules, fun((m, _)) -> m.name), i.fn.name)
-
+      let nameToResolve = List.append(List.map(i.modules, fun((m, _)) -> m.name), i.fn.name)
       let fnName =
         NameResolver.FnName.resolve(ctx, WrittenTypes.Name.Unresolved(i.range, nameToResolve))
 
@@ -186,29 +183,29 @@ module TypeReference =
         let (valueType, valueUnresolvedNames) = TypeReference.toPT(ctx, valueType)
         (
           ProgramTypes.TypeReference.TDict(keyType, valueType),
-          Stdlib.List.concat(keyUnresolvedNames, valueUnresolvedNames))
+          List.concat(keyUnresolvedNames, valueUnresolvedNames))
       | TTuple(_range, first, _, second, theRest, _, _) ->
         let (first, firstUnresolvedNames) = TypeReference.toPT(ctx, first)
         let (second, secondUnresolvedNames) = TypeReference.toPT(ctx, second)
         let (theRest, restUresolvedNames) =
           theRest
-          |> Stdlib.List.map(fun((_, t)) -> TypeReference.toPT(ctx, t))
-          |> Stdlib.List.unzip
+          |> List.map(fun((_, t)) -> TypeReference.toPT(ctx, t))
+          |> List.unzip
 
         let unresolvedNames =
-          [ firstUnresolvedNames, secondUnresolvedNames, restUresolvedNames |> Stdlib.List.flatten ]
-          |> Stdlib.List.flatten
+          [ firstUnresolvedNames, secondUnresolvedNames, restUresolvedNames |> List.flatten ]
+          |> List.flatten
 
         (ProgramTypes.TypeReference.TTuple(first, second, theRest), unresolvedNames)
       | TFn(_range, args, returnType) ->
         let (args, argsUnresolvedNames) =
           args
-          |> Stdlib.List.map(fun((t, _)) -> TypeReference.toPT(ctx, t))
-          |> Stdlib.List.unzip
+          |> List.map(fun((t, _)) -> TypeReference.toPT(ctx, t))
+          |> List.unzip
 
         let (returnType, retUnresolvedNames) = TypeReference.toPT(ctx, returnType)
         let unresolvedNames =
-          Stdlib.List.flatten([ argsUnresolvedNames |> Stdlib.List.flatten, retUnresolvedNames ])
+          List.flatten([ argsUnresolvedNames |> List.flatten, retUnresolvedNames ])
 
         (ProgramTypes.TypeReference.TFn(args, returnType), unresolvedNames)
       | TVariable(_range, _, (_, name)) -> (ProgramTypes.TypeReference.TVariable(name), [])
@@ -240,22 +237,19 @@ module TraitRef =
     : (ProgramTypes.TraitRef * List<WrittenTypes.UnresolvedName>) =
     let (typeArgs, typeArgsUnresolvedNames) =
       i.typeArgs
-      |> Stdlib.List.map(fun t -> TypeReference.toPT(ctx, t))
-      |> Stdlib.List.unzip
+      |> List.map(fun t -> TypeReference.toPT(ctx, t))
+      |> List.unzip
 
-    let nameToResolve =
-      Stdlib.List.append(Stdlib.List.map(i.modules, fun((m, _)) -> m.name), i.typ.name)
-
+    let nameToResolve = List.append(List.map(i.modules, fun((m, _)) -> m.name), i.typ.name)
     let traitName =
       NameResolver.TraitName.resolve(ctx, WrittenTypes.Name.Unresolved(i.range, nameToResolve))
 
     let unresolvedNames =
       match traitName.resolved with
       | Error(e) ->
-        Stdlib.List.flatten(
-          [ typeArgsUnresolvedNames |> Stdlib.List.flatten
-            [ (i.range, traitName.originalName, e) ] ])
-      | _ -> typeArgsUnresolvedNames |> Stdlib.List.flatten
+        List.flatten(
+          [ typeArgsUnresolvedNames |> List.flatten, [ (i.range, traitName.originalName, e) ] ])
+      | _ -> typeArgsUnresolvedNames |> List.flatten
 
     (ProgramTypes.TraitRef { trait_ = traitName, typeArgs = typeArgs }, unresolvedNames)
 
@@ -276,10 +270,10 @@ module Bound =
     : (List<ProgramTypes.Bound> * List<WrittenTypes.UnresolvedName>) =
     let (bounds, unresolved) =
       bs
-      |> Stdlib.List.map(fun b -> toPT(ctx, b))
-      |> Stdlib.List.unzip
+      |> List.map(fun b -> toPT(ctx, b))
+      |> List.unzip
 
-    (bounds, Stdlib.List.flatten(unresolved))
+    (bounds, List.flatten(unresolved))
 
 
 module InfixFnName =
@@ -328,7 +322,7 @@ module Expr =
         let shadowsFunctionName =
           match context.currentFnName with
           | Some(currentFnName) ->
-            match Stdlib.List.last(currentFnName) with
+            match List.last(currentFnName) with
             | Some(functionName) -> name == functionName
             | None -> false
           | None -> false
@@ -342,14 +336,14 @@ module Expr =
             // lookups know this name is in scope and shouldn't be
             // re-resolved as a package reference.
             let newArgMap =
-              match Stdlib.Dict.get(context.argMap, name) with
-              | Some(_) -> Stdlib.Dict.remove(context.argMap, name)
+              match Dict.get(context.argMap, name) with
+              | Some(_) -> Dict.remove(context.argMap, name)
               | None -> context.argMap
 
             Context
               { currentFnName = context.currentFnName
                 argMap = newArgMap
-                localBindings = Stdlib.List.prepend(context.localBindings, name) }
+                localBindings = List.prepend(context.localBindings, name) }
 
         (newContext, ProgramTypes.LetPattern.LPVariable(gid(), name))
       | LPTuple(_, first, _, second, rest, _, _) ->
@@ -357,9 +351,9 @@ module Expr =
         let (context2, second) = toPT(context1, second)
         let (finalContext, rest) =
           rest
-          |> Stdlib.List.fold((context2, []), fun((ctx, acc), (_, p)) ->
+          |> List.fold((context2, []), fun((ctx, acc), (_, p)) ->
             let (newCtx, ptPattern) = toPT(ctx, p)
-            (newCtx, Stdlib.List.append(acc, ptPattern)))
+            (newCtx, List.append(acc, ptPattern)))
 
         (finalContext, ProgramTypes.LetPattern.LPTuple(gid(), first, second, rest))
 
@@ -374,31 +368,31 @@ module Expr =
       | MPVariable(_, name) -> [ name ]
       | MPList(_, contents, _, _) ->
         contents
-        |> Stdlib.List.map(fun((pat, _)) -> bindings(pat))
-        |> Stdlib.List.flatten
-      | MPListCons(_, head, tail, _) -> Stdlib.List.concat(bindings(head), bindings(tail))
+        |> List.map(fun((pat, _)) -> bindings(pat))
+        |> List.flatten
+      | MPListCons(_, head, tail, _) -> List.concat(bindings(head), bindings(tail))
       | MPTuple(_, first, _, second, rest, _, _) ->
         let restBindings =
           rest
-          |> Stdlib.List.map(fun((_, p)) -> bindings(p))
-          |> Stdlib.List.flatten
+          |> List.map(fun((_, p)) -> bindings(p))
+          |> List.flatten
 
-        Stdlib.List.flatten([ bindings(first), bindings(second), restBindings ])
+        List.flatten([ bindings(first), bindings(second), restBindings ])
       | MPEnum(_, _, fields) ->
         fields
-        |> Stdlib.List.map(bindings)
-        |> Stdlib.List.flatten
+        |> List.map(bindings)
+        |> List.flatten
       | MPOr(_, patterns) ->
         // Or-patterns require all branches to bind the same names.
         // Take the first branch's bindings as representative.
         match patterns with
         | [first, ...] -> bindings(first)
         | [] -> []
-      | MPAs(_, pattern, _, (_, name)) -> Stdlib.List.append(bindings(pattern), name)
+      | MPAs(_, pattern, _, (_, name)) -> List.append(bindings(pattern), name)
       | MPRecord(_, fields, _, _) ->
         fields
-        |> Stdlib.List.map(fun f -> bindings(fieldPattern(f)))
-        |> Stdlib.List.flatten
+        |> List.map(fun f -> bindings(fieldPattern(f)))
+        |> List.flatten
       | _ -> []
 
 
@@ -484,7 +478,7 @@ module Expr =
       | MPList(_, contents, _, _) ->
         ProgramTypes.MatchPattern.MPList(
           gid(),
-          Stdlib.List.map(contents, fun((p, _)) -> toPT(onMissing, p)))
+          List.map(contents, fun((p, _)) -> toPT(onMissing, p)))
       | MPListCons(_, head, tail, _) ->
         ProgramTypes.MatchPattern.MPListCons(gid(), toPT(onMissing, head), toPT(onMissing, tail))
       | MPTuple(_, first, _, second, rest, _, _) ->
@@ -492,22 +486,20 @@ module Expr =
           gid(),
           toPT(onMissing, first),
           toPT(onMissing, second),
-          Stdlib.List.map(rest, fun((_, p)) -> toPT(onMissing, p)))
+          List.map(rest, fun((_, p)) -> toPT(onMissing, p)))
       | MPEnum(_, caseName, fields) ->
-        let caseName = caseName |> Stdlib.Tuple2.second
-        let fields = Stdlib.List.map(fields, fun p -> toPT(onMissing, p))
+        let caseName = caseName |> Tuple2.second
+        let fields = List.map(fields, fun p -> toPT(onMissing, p))
         ProgramTypes.MatchPattern.MPEnum(gid(), caseName, fields)
       | MPVariable(_, name) -> ProgramTypes.MatchPattern.MPVariable(gid(), name)
       | MPOr(_, patterns) ->
-        ProgramTypes.MatchPattern.MPOr(
-          gid(),
-          Stdlib.List.map(patterns, fun p -> toPT(onMissing, p)))
+        ProgramTypes.MatchPattern.MPOr(gid(), List.map(patterns, fun p -> toPT(onMissing, p)))
       | MPAs(_, pattern, _, (_, name)) ->
         ProgramTypes.MatchPattern.MPAs(gid(), toPT(onMissing, pattern), name)
       | MPRecord(_, fields, _, _) ->
         ProgramTypes.MatchPattern.MPRecord(
           gid(),
-          Stdlib.List.map(fields, fun f ->
+          List.map(fields, fun f ->
             let ((_, name), _) = f
             (name, toPT(onMissing, fieldPattern(f)))))
       | MPError(_) ->
@@ -540,9 +532,8 @@ module Expr =
         let lambdaContext =
           Context
             { currentFnName = context.currentFnName
-              argMap = Stdlib.Dict.empty
-              localBindings =
-                Stdlib.List.concat(context.localBindings, Stdlib.Dict.keys(context.argMap)) }
+              argMap = Dict.empty
+              localBindings = List.concat(context.localBindings, Dict.keys(context.argMap)) }
 
         // Run patterns through LetPattern.toPT first so the lambda
         // body's context knows about the bound names — otherwise they
@@ -550,16 +541,16 @@ module Expr =
         // lookup.
         let keptPats =
           pats
-          |> Stdlib.List.filter(fun p ->
+          |> List.filter(fun p ->
             match p with
             | LPVariable(_, "") -> false
             | _ -> true)
 
         let (bodyContext, pats) =
           keptPats
-          |> Stdlib.List.fold((lambdaContext, []), fun((ctx, acc), p) ->
+          |> List.fold((lambdaContext, []), fun((ctx, acc), p) ->
             let (newCtx, ptPattern) = LetPattern.toPT(ctx, p)
-            (newCtx, Stdlib.List.append(acc, ptPattern)))
+            (newCtx, List.append(acc, ptPattern)))
 
         let (body, unresolvedNames) = Expr.toPT(ctx, bodyContext, body)
         (ProgramTypes.PipeExpr.EPipeLambda(gid(), pats, body), unresolvedNames)
@@ -570,12 +561,11 @@ module Expr =
 
         let (fields, fieldsUnresolvedNames) =
           fields
-          |> Stdlib.List.map(fun e -> Expr.toPT(ctx, context, e))
-          |> Stdlib.List.unzip
+          |> List.map(fun e -> Expr.toPT(ctx, context, e))
+          |> List.unzip
 
         let unresolvedNames =
-          Stdlib.List.flatten(
-            [ typeNameUnresolvedNames, fieldsUnresolvedNames |> Stdlib.List.flatten ])
+          List.flatten([ typeNameUnresolvedNames, fieldsUnresolvedNames |> List.flatten ])
 
         (ProgramTypes.PipeExpr.EPipeEnum(gid(), typeName, caseName, fields), unresolvedNames)
       | EPipeVariableOrFnCall(range, name) ->
@@ -583,11 +573,11 @@ module Expr =
         // variables so they can shadow package functions. Only an unshadowed bare
         // name resolves function-first.
         let isArgument =
-          match Stdlib.Dict.get(context.argMap, name) with
+          match Dict.get(context.argMap, name) with
           | Some(_) -> true
           | None -> false
 
-        if isArgument || Stdlib.List.contains(context.localBindings, name) then
+        if isArgument || List.contains(context.localBindings, name) then
           (ProgramTypes.PipeExpr.EPipeVariable(gid(), name, []), [])
         else
           let resolvedFn =
@@ -600,29 +590,27 @@ module Expr =
         let (fnName, _fnUnresolvedNames) = Identifiers.QualifiedFn.toPT(ctx, fn)
         let (typeArgs, tpUnresolvedNames) =
           typeArgs
-          |> Stdlib.List.map(fun t -> TypeReference.toPT(ctx, t))
-          |> Stdlib.List.unzip
+          |> List.map(fun t -> TypeReference.toPT(ctx, t))
+          |> List.unzip
 
         let (args, argsUnresolvedNames) =
           args
-          |> Stdlib.List.map(fun a -> Expr.toPT(ctx, context, a))
-          |> Stdlib.List.unzip
+          |> List.map(fun a -> Expr.toPT(ctx, context, a))
+          |> List.unzip
 
         let unresolvedNames =
-          Stdlib.List.flatten(
-            [ tpUnresolvedNames |> Stdlib.List.flatten
-              argsUnresolvedNames |> Stdlib.List.flatten ])
+          List.flatten([ tpUnresolvedNames |> List.flatten, argsUnresolvedNames |> List.flatten ])
 
         // Arguments and locals shadow package functions in pipe calls too.
         // Unshadowed names resolve function-first. Mirrors the F# lowering: a name
         // with type args (`|> parse<T>`) is always a fn call.
-        if Stdlib.List.isEmpty(fn.modules) && Stdlib.List.isEmpty(typeArgs) then
+        if List.isEmpty(fn.modules) && List.isEmpty(typeArgs) then
           let isArgument =
-            match Stdlib.Dict.get(context.argMap, fn.fn.name) with
+            match Dict.get(context.argMap, fn.fn.name) with
             | Some(_) -> true
             | None -> false
 
-          if isArgument || Stdlib.List.contains(context.localBindings, fn.fn.name) then
+          if isArgument || List.contains(context.localBindings, fn.fn.name) then
             (ProgramTypes.PipeExpr.EPipeVariable(gid(), fn.fn.name, args), unresolvedNames)
           else
             let (resolvedFn, _fnUnresolvedNames) = Identifiers.QualifiedFn.toPT(ctx, fn)
@@ -640,9 +628,7 @@ module Expr =
           | Ok(_) ->
             (ProgramTypes.PipeExpr.EPipeFnCall(gid(), fnName, typeArgs, args, []), unresolvedNames)
           | Error(e) ->
-            let unresolvedNames =
-              Stdlib.List.append(unresolvedNames, (fn.range, fnName.originalName, e))
-
+            let unresolvedNames = List.append(unresolvedNames, (fn.range, fnName.originalName, e))
             (ProgramTypes.PipeExpr.EPipeFnCall(gid(), fnName, typeArgs, args, []), unresolvedNames)
 
 
@@ -683,7 +669,7 @@ module Expr =
     | EString(_, _, contents, _, _) ->
       let (segment, unresolvedNames) =
         contents
-        |> Stdlib.List.map(fun s ->
+        |> List.map(fun s ->
           match s with
           | StringText(_, s) -> (ProgramTypes.StringSegment.StringText(s), [])
           | StringInterpolation(range, expr, _, _) ->
@@ -701,38 +687,38 @@ module Expr =
                 [ expr ])
 
             (ProgramTypes.StringSegment.StringInterpolation(converted), unresolvedNames))
-        |> Stdlib.List.unzip
+        |> List.unzip
 
-      (ProgramTypes.Expr.EString(gid(), segment), unresolvedNames |> Stdlib.List.flatten)
+      (ProgramTypes.Expr.EString(gid(), segment), unresolvedNames |> List.flatten)
     | EChar(_, c, _, _) ->
       match c with
       | None -> (ProgramTypes.Expr.EChar(gid(), ""), [])
       | Some((_, c)) -> (ProgramTypes.Expr.EChar(gid(), c), [])
     | EList(_, contents, _, _) ->
       let (contents, unresolvedNames) =
-        Stdlib.List.map(contents, fun((expr, _)) -> toPT(ctx, context, expr)) |> Stdlib.List.unzip
+        List.map(contents, fun((expr, _)) -> toPT(ctx, context, expr)) |> List.unzip
 
-      (ProgramTypes.Expr.EList(gid(), contents), unresolvedNames |> Stdlib.List.flatten)
+      (ProgramTypes.Expr.EList(gid(), contents), unresolvedNames |> List.flatten)
     | EDict(_, contents, _, _, _) ->
       let (contents, unresolvedNames) =
-        Stdlib.List.map(contents, fun((_, k, _, v)) ->
+        List.map(contents, fun((_, k, _, v)) ->
           let (k, kUnresolvedNames) = toPT(ctx, context, k)
           let (v, vUnresolvedNames) = toPT(ctx, context, v)
-          ((k, v), Stdlib.List.concat(kUnresolvedNames, vUnresolvedNames)))
-        |> Stdlib.List.unzip
+          ((k, v), List.concat(kUnresolvedNames, vUnresolvedNames)))
+        |> List.unzip
 
-      (ProgramTypes.Expr.EDict(gid(), contents), unresolvedNames |> Stdlib.List.flatten)
+      (ProgramTypes.Expr.EDict(gid(), contents), unresolvedNames |> List.flatten)
     | ETuple(_, first, _, second, rest, _, _) ->
       let (first, fstUnresolvedNames) = toPT(ctx, context, first)
       let (second, sndUnresolvedNames) = toPT(ctx, context, second)
       let (rest, restUnresolvedNames) =
         rest
-        |> Stdlib.List.map(fun((_, e)) -> toPT(ctx, context, e))
-        |> Stdlib.List.unzip
+        |> List.map(fun((_, e)) -> toPT(ctx, context, e))
+        |> List.unzip
 
       let unresolvedNames =
-        Stdlib.List.flatten(
-          [ fstUnresolvedNames, sndUnresolvedNames, restUnresolvedNames |> Stdlib.List.flatten ])
+        List.flatten(
+          [ fstUnresolvedNames, sndUnresolvedNames, restUnresolvedNames |> List.flatten ])
 
       (ProgramTypes.Expr.ETuple(gid(), first, second, rest), unresolvedNames)
     | ERecord(_, typeName, fields, _, _) ->
@@ -741,39 +727,35 @@ module Expr =
 
       let (fields, unresolvedNames) =
         fields
-        |> Stdlib.List.map(fun((_, name, expr)) ->
-          let fieldName = name |> Stdlib.Tuple2.second
+        |> List.map(fun((_, name, expr)) ->
+          let fieldName = name |> Tuple2.second
           let (expr, unresolvedNames) = toPT(ctx, context, expr)
           ((fieldName, expr), unresolvedNames))
-        |> Stdlib.List.unzip
+        |> List.unzip
 
       let unresolvedNames =
-        Stdlib.List.flatten([ typeNameUnresolvedNames, unresolvedNames |> Stdlib.List.flatten ])
+        List.flatten([ typeNameUnresolvedNames, unresolvedNames |> List.flatten ])
 
       (ProgramTypes.Expr.ERecord(gid(), typeName, typeArgs, fields), unresolvedNames)
     | ERecordUpdate(_, record, updates, _, _, _) ->
       let (record, recUnresolvedNames) = toPT(ctx, context, record)
       let (updates, updUnresolvedNames) =
         updates
-        |> Stdlib.List.map(fun((name, _, expr)) ->
-          let name = name |> Stdlib.Tuple2.second
+        |> List.map(fun((name, _, expr)) ->
+          let name = name |> Tuple2.second
           let (expr, unresolvedNames) = toPT(ctx, context, expr)
           ((name, expr), unresolvedNames))
-        |> Stdlib.List.unzip
+        |> List.unzip
 
-      let unresolvedNames =
-        Stdlib.List.flatten([ recUnresolvedNames, updUnresolvedNames |> Stdlib.List.flatten ])
-
+      let unresolvedNames = List.flatten([ recUnresolvedNames, updUnresolvedNames |> List.flatten ])
       (ProgramTypes.Expr.ERecordUpdate(gid(), record, updates), unresolvedNames)
     | EEnum(range, typeName, (_, caseName), fields, _) ->
-      let typeNameElided = Stdlib.List.isEmpty(typeName.modules) && typeName.typ.name == ""
+      let typeNameElided = List.isEmpty(typeName.modules) && typeName.typ.name == ""
 
       // An UNQUALIFIED uppercase name (`Red`, `X`) parses as a zero-field EEnum
       // with no type. Lower it to an EVariable so name resolution finds the case,
       // as the F# WT2PT does.
-      if
-        typeNameElided && Stdlib.List.isEmpty(fields) && optionOrResultTypeName(caseName) == None
-      then
+      if typeNameElided && List.isEmpty(fields) && optionOrResultTypeName(caseName) == None then
         toPT(ctx, context, WrittenTypes.Expr.EVariable(range, caseName))
       else
         let (typeName, typeArgs, typeNameUnresolvedNames) =
@@ -781,15 +763,14 @@ module Expr =
 
         let (fields, fieldsUnresolvedNames) =
           fields
-          |> Stdlib.List.map(fun expr -> toPT(ctx, context, expr))
-          |> Stdlib.List.unzip
+          |> List.map(fun expr -> toPT(ctx, context, expr))
+          |> List.unzip
 
         // Prelude cases resolve above. A bare user-defined case still has no
         // inferable type, so retain its invalid-name result and report the case
         // name rather than the parser's empty type-name placeholder.
         let unresolvedNames =
-          Stdlib.List.flatten(
-            [ typeNameUnresolvedNames, fieldsUnresolvedNames |> Stdlib.List.flatten ])
+          List.flatten([ typeNameUnresolvedNames, fieldsUnresolvedNames |> List.flatten ])
 
         (ProgramTypes.Expr.EEnum(gid(), typeName, typeArgs, caseName, fields), unresolvedNames)
     // declaring and accessing variables
@@ -805,7 +786,7 @@ module Expr =
       let rhsContext =
         match pat, rhs, context.currentFnName with
         | LPVariable(_, name), ELambda(_, _, _, _, _), Some(qualifiedName)
-          when Stdlib.List.last(qualifiedName) == Some(name) ->
+          when List.last(qualifiedName) == Some(name) ->
           Context
             { currentFnName = None, argMap = context.argMap, localBindings = context.localBindings }
         | _ -> context
@@ -823,7 +804,7 @@ module Expr =
       let (bodyContext, ptPattern) = LetPattern.toPT(context, pat)
       let (body, bodyUnresolvedNames) = toPT(ctx, bodyContext, body)
       let unresolvedNames =
-        Stdlib.List.flatten([ typUnresolvedNames, rhsUnresolvedNames, bodyUnresolvedNames ])
+        List.flatten([ typUnresolvedNames, rhsUnresolvedNames, bodyUnresolvedNames ])
 
       (ProgramTypes.Expr.ELet(gid(), ptPattern, typ, rhs, body), unresolvedNames)
     | EVariable(range, var) ->
@@ -836,10 +817,10 @@ module Expr =
       //   5. otherwise                                    → EVariable,
       //      so the runtime can still bind runtime-injected names
       //      (e.g. `request` in HTTP handlers).
-      match Stdlib.Dict.get(context.argMap, var) with
+      match Dict.get(context.argMap, var) with
       | Some(index) -> (ProgramTypes.Expr.EArg(gid(), index), [])
       | None ->
-        if Stdlib.List.contains(context.localBindings, var) then
+        if List.contains(context.localBindings, var) then
           (ProgramTypes.Expr.EVariable(gid(), var), [])
         else
           let asValue =
@@ -871,13 +852,13 @@ module Expr =
           (Some(e), unresolvedNames)
 
       let unresolvedNames =
-        Stdlib.List.flatten([ condUnresolvedNames, thenUnresolvedNames, elseUnresolvedNames ])
+        List.flatten([ condUnresolvedNames, thenUnresolvedNames, elseUnresolvedNames ])
 
       (ProgramTypes.Expr.EIf(gid(), cond, thenExpr, elseExpr), unresolvedNames)
     | EMatch(_, expr, cases, _, _) ->
       let (cases, casesUnresolvedNames) =
-        Stdlib.List.map(cases, fun case ->
-          let wtPat = Stdlib.Tuple3.second(case.pat)
+        List.map(cases, fun case ->
+          let wtPat = Tuple3.second(case.pat)
           let pat = MatchPattern.toPT(ctx.onMissing, wtPat)
 
           // Match patterns introduce names into the arm's scope. They shadow
@@ -885,20 +866,18 @@ module Expr =
           // recursion context — mirror the F# lowering so a pattern var binds the
           // pattern, not a same-named parameter (EArg) or a spurious self-call.
           let bindings = MatchPattern.bindings(wtPat)
-          let armArgMap =
-            Stdlib.List.fold(bindings, context.argMap, fun(m, b) -> Stdlib.Dict.remove(m, b))
-
+          let armArgMap = List.fold(bindings, context.argMap, fun(m, b) -> Dict.remove(m, b))
           let armCurrentFnName =
             match context.currentFnName with
             | Some(qn) ->
-              match Stdlib.List.last(qn) with
-              | Some(lastSeg) when Stdlib.List.contains(bindings, lastSeg) -> None
+              match List.last(qn) with
+              | Some(lastSeg) when List.contains(bindings, lastSeg) -> None
               | _ -> context.currentFnName
             | None -> None
 
           let armContext =
             { context with
-                localBindings = Stdlib.List.concat(context.localBindings, bindings)
+                localBindings = List.concat(context.localBindings, bindings)
                 argMap = armArgMap
                 currentFnName = armCurrentFnName }
 
@@ -911,28 +890,26 @@ module Expr =
               (Some(e), unresolvedNames)
 
           let (rhs, rhsUnresolvedNames) = toPT(ctx, armContext, case.rhs)
-          let matchCasesUnresolvedNames =
-            Stdlib.List.flatten([ whenUnresolvedNames, rhsUnresolvedNames ])
-
+          let matchCasesUnresolvedNames = List.flatten([ whenUnresolvedNames, rhsUnresolvedNames ])
           (
             ProgramTypes.MatchCase { pat = pat, whenCondition = whenCondition, rhs = rhs },
             matchCasesUnresolvedNames))
-        |> Stdlib.List.unzip
+        |> List.unzip
 
       let (expr, exprUnresolvedNames) = toPT(ctx, context, expr)
       let unresolvedNames =
-        Stdlib.List.flatten([ casesUnresolvedNames |> Stdlib.List.flatten, exprUnresolvedNames ])
+        List.flatten([ casesUnresolvedNames |> List.flatten, exprUnresolvedNames ])
 
       (ProgramTypes.Expr.EMatch(gid(), expr, cases), unresolvedNames)
     | EPipe(_, expr, pipeExpr) ->
       let (pipeExpr, pExprUnresolvedNames) =
         pipeExpr
-        |> Stdlib.List.map(fun((_, e)) -> PipeExpr.toPT(ctx, context, e))
-        |> Stdlib.List.unzip
+        |> List.map(fun((_, e)) -> PipeExpr.toPT(ctx, context, e))
+        |> List.unzip
 
       let (expr, exprUnresolvedNames) = toPT(ctx, context, expr)
       let unresolvedNames =
-        Stdlib.List.flatten([ pExprUnresolvedNames |> Stdlib.List.flatten, exprUnresolvedNames ])
+        List.flatten([ pExprUnresolvedNames |> List.flatten, exprUnresolvedNames ])
 
       (ProgramTypes.Expr.EPipe(gid(), expr, pipeExpr), unresolvedNames)
     // fn calls
@@ -940,7 +917,7 @@ module Expr =
       let infix = Infix.toPT(op)
       let (left, lefstUnresolvedNames) = toPT(ctx, context, left)
       let (right, rightUnresolvedNames) = toPT(ctx, context, right)
-      let unresolvedNames = Stdlib.List.flatten([ lefstUnresolvedNames, rightUnresolvedNames ])
+      let unresolvedNames = List.flatten([ lefstUnresolvedNames, rightUnresolvedNames ])
       (
         ProgramTypes.Expr.EInfix(
           gid(),
@@ -955,34 +932,33 @@ module Expr =
       let lambdaContext =
         Context
           { currentFnName = context.currentFnName
-            argMap = Stdlib.Dict.empty
-            localBindings =
-              Stdlib.List.concat(context.localBindings, Stdlib.Dict.keys(context.argMap)) }
+            argMap = Dict.empty
+            localBindings = List.concat(context.localBindings, Dict.keys(context.argMap)) }
 
       let keptPats =
         pats
-        |> Stdlib.List.filter(fun p ->
+        |> List.filter(fun p ->
           match p with
           | LPVariable(_, "") -> false
           | _ -> true)
 
       let (finalContext, pats) =
         keptPats
-        |> Stdlib.List.fold((lambdaContext, []), fun((lctx, acc), p) ->
+        |> List.fold((lambdaContext, []), fun((lctx, acc), p) ->
           let (newCtx, ptPattern) = LetPattern.toPT(lctx, p)
-          (newCtx, Stdlib.List.append(acc, ptPattern)))
+          (newCtx, List.append(acc, ptPattern)))
 
       let (body, unresolvedNames) = Expr.toPT(ctx, finalContext, body)
       (ProgramTypes.Expr.ELambda(gid(), pats, body), unresolvedNames)
     | EFnName(_, fnName) ->
       let (resolvedFnName, unresolvedNames) = Identifiers.QualifiedFn.toPT(ctx, fnName)
       match resolvedFnName.resolved with
-      | Error(_) when Stdlib.List.isEmpty(fnName.modules) ->
+      | Error(_) when List.isEmpty(fnName.modules) ->
         // Unqualified EFnName failed to resolve. If the name is a local
         // binding (let, lambda param, match pattern), treat as variable.
         // Otherwise keep the failed NR so DeferredResolver can refresh
         // once the target fn is created.
-        if Stdlib.List.contains(context.localBindings, fnName.fn.name) then
+        if List.contains(context.localBindings, fnName.fn.name) then
           (ProgramTypes.Expr.EVariable(gid(), fnName.fn.name), [])
         else
           (ProgramTypes.Expr.EFnName(gid(), resolvedFnName, [], []), unresolvedNames)
@@ -992,7 +968,7 @@ module Expr =
         // — a `let`-value used as an argument), so fall back to value resolution
         // before giving up.
         let nameToResolve =
-          Stdlib.List.append(Stdlib.List.map(fnName.modules, fun((m, _)) -> m.name), fnName.fn.name)
+          List.append(List.map(fnName.modules, fun((m, _)) -> m.name), fnName.fn.name)
 
         let asValue =
           NameResolver.ValueName.resolve(
@@ -1013,41 +989,40 @@ module Expr =
       // Parse typeArgs and args once (shared across all branches)
       let (typeArgs, tpUnresolvedNames) =
         typeArgs
-        |> Stdlib.List.map(fun t -> TypeReference.toPT(ctx, t))
-        |> Stdlib.List.unzip
+        |> List.map(fun t -> TypeReference.toPT(ctx, t))
+        |> List.unzip
 
       // A type-args-only `f<T>` has no args. When it names a fn it is that fn as a
       // value, specialised to the type args; anything else gets the implicit unit arg.
-      let uncalled = Stdlib.List.isEmpty(args) && Stdlib.Bool.not(Stdlib.List.isEmpty(typeArgs))
+      let uncalled = List.isEmpty(args) && Bool.not(List.isEmpty(typeArgs))
       let args =
-        if Stdlib.List.isEmpty(args) then
+        if List.isEmpty(args) then
           [ WrittenTypes.Expr.EUnit(WrittenTypes.Expr.range(fn)) ]
         else
           args
 
       let (args, argsUnresolvedNames) =
         args
-        |> Stdlib.List.map(fun a -> toPT(ctx, context, a))
-        |> Stdlib.List.unzip
+        |> List.map(fun a -> toPT(ctx, context, a))
+        |> List.unzip
 
       let baseUnresolved =
-        Stdlib.List.flatten(
-          [ tpUnresolvedNames |> Stdlib.List.flatten, argsUnresolvedNames |> Stdlib.List.flatten ])
+        List.flatten([ tpUnresolvedNames |> List.flatten, argsUnresolvedNames |> List.flatten ])
 
       let shadowedCallee =
         let name =
           match fn with
           | EVariable(_, name) -> Some(name)
-          | EFnName(_, fnName) when Stdlib.List.isEmpty(fnName.modules) -> Some(fnName.fn.name)
+          | EFnName(_, fnName) when List.isEmpty(fnName.modules) -> Some(fnName.fn.name)
           | _ -> None
 
         match name with
         | None -> None
         | Some(name) ->
-          match Stdlib.Dict.get(context.argMap, name) with
+          match Dict.get(context.argMap, name) with
           | Some(index) -> Some(ProgramTypes.Expr.EArg(gid(), index))
           | None ->
-            if Stdlib.List.contains(context.localBindings, name) then
+            if List.contains(context.localBindings, name) then
               Some(ProgramTypes.Expr.EVariable(gid(), name))
             else
               None
@@ -1069,14 +1044,14 @@ module Expr =
         | None -> false
         | Some(currentFnName) ->
           match fn with
-          | EVariable(_, varName) -> Stdlib.List.last(currentFnName) == Some(varName)
+          | EVariable(_, varName) -> List.last(currentFnName) == Some(varName)
           | EFnName(_, fnName) ->
             // Only an UNQUALIFIED self-reference is recursion (ESelf); a qualified
             // call resolves normally (matches the F# lowering and the documented
             // "recurse by short name" convention — a qualified self-call is a normal
             // reference, not ESelf).
-            if Stdlib.List.isEmpty(fnName.modules) then
-              Stdlib.List.last(currentFnName) == Some(fnName.fn.name)
+            if List.isEmpty(fnName.modules) then
+              List.last(currentFnName) == Some(fnName.fn.name)
             else
               false
           | _ -> false
@@ -1092,7 +1067,7 @@ module Expr =
           let (fnExpr, fnUnresolvedNames) =
             match fn with
             | EVariable(range, name) -> (resolveAppliedName(range, name), [])
-            | EFnName(range, fnName) when Stdlib.List.isEmpty(fnName.modules) ->
+            | EFnName(range, fnName) when List.isEmpty(fnName.modules) ->
               (resolveAppliedName(range, fnName.fn.name), [])
             | _ -> toPT(ctx, context, fn)
 
@@ -1102,17 +1077,14 @@ module Expr =
             match context.currentFnName, fn with
             | Some(current), EFnName(_, fnName) ->
               let written =
-                Stdlib.List.append(
-                  fnName.modules |> Stdlib.List.map(fun((m, _)) -> m.name),
-                  fnName.fn.name)
+                List.append(fnName.modules |> List.map(fun((m, _)) -> m.name), fnName.fn.name)
 
-              written == current || written == Stdlib.List.prepend(current, ctx.owner)
+              written == current || written == List.prepend(current, ctx.owner)
             | _ -> false
 
-          let unresolvedNames = Stdlib.List.concat(baseUnresolved, fnUnresolvedNames)
+          let unresolvedNames = List.concat(baseUnresolved, fnUnresolvedNames)
           match fnExpr with
-          | _
-            when callsItselfByFullName && Stdlib.Bool.not(Stdlib.List.isEmpty(fnUnresolvedNames)) ->
+          | _ when callsItselfByFullName && Bool.not(List.isEmpty(fnUnresolvedNames)) ->
             (
               ProgramTypes.Expr.EApply(gid(), ProgramTypes.Expr.ESelf(gid()), typeArgs, args),
               baseUnresolved)
@@ -1122,7 +1094,7 @@ module Expr =
     | EStatement(_, first, next) ->
       let (first, firstUnresolvedNames) = toPT(ctx, context, first)
       let (next, nextUnresolvedNames) = toPT(ctx, context, next)
-      let unresolvedNames = Stdlib.List.flatten([ firstUnresolvedNames, nextUnresolvedNames ])
+      let unresolvedNames = List.flatten([ firstUnresolvedNames, nextUnresolvedNames ])
       (ProgramTypes.Expr.EStatement(gid(), first, next), unresolvedNames)
 
 
@@ -1133,14 +1105,14 @@ module ModuleDeclaration =
         { types = [], values = [], fns = [], traits = [], impls = [], exprs = [] }
 
     submodules
-    |> Stdlib.List.fold(init, fun(acc, m) ->
+    |> List.fold(init, fun(acc, m) ->
       ProgramTypes.Definitions
-        { types = acc.types |> Stdlib.List.concat(m.types)
-          values = acc.values |> Stdlib.List.concat(m.values)
-          fns = acc.fns |> Stdlib.List.concat(m.fns)
-          traits = acc.traits |> Stdlib.List.concat(m.traits)
-          impls = acc.impls |> Stdlib.List.concat(m.impls)
-          exprs = acc.exprs |> Stdlib.List.concat(m.exprs) })
+        { types = acc.types |> List.concat(m.types)
+          values = acc.values |> List.concat(m.values)
+          fns = acc.fns |> List.concat(m.fns)
+          traits = acc.traits |> List.concat(m.traits)
+          impls = acc.impls |> List.concat(m.impls)
+          exprs = acc.exprs |> List.concat(m.exprs) })
 
 
 module TypeDeclaration =
@@ -1162,7 +1134,7 @@ module TypeDeclaration =
       ctx: NameResolver.NRContext,
       f: WrittenTypes.TypeDeclaration.EnumField)
       : (ProgramTypes.TypeDeclaration.EnumField * List<WrittenTypes.UnresolvedName>) =
-      let label = f.label |> Stdlib.Option.map(Stdlib.Tuple2.second)
+      let label = f.label |> Option.map(Tuple2.second)
       let (typ, unresolvedNames) = TypeReference.toPT(ctx, f.typ)
       (
         ProgramTypes.TypeDeclaration.EnumField { typ = typ, label = label, description = "" },
@@ -1176,12 +1148,12 @@ module TypeDeclaration =
       : (ProgramTypes.TypeDeclaration.EnumCase * List<WrittenTypes.UnresolvedName>) =
       let (_, name) = c.name
       let (fields, unresolvedNames) =
-        Stdlib.List.map(c.fields, fun f -> EnumField.toPT(ctx, f)) |> Stdlib.List.unzip
+        List.map(c.fields, fun f -> EnumField.toPT(ctx, f)) |> List.unzip
 
       (
         ProgramTypes.TypeDeclaration.EnumCase
           { name = name, fields = fields, description = c.description },
-        unresolvedNames |> Stdlib.List.flatten)
+        unresolvedNames |> List.flatten)
 
 
   module Definition =
@@ -1195,20 +1167,16 @@ module TypeDeclaration =
         (ProgramTypes.TypeDeclaration.Definition.Alias(typ), unresolvedNames)
       | Record(fields) ->
         let (fields, unresolvedNames) =
-          Stdlib.List.map(fields, fun((f, _)) -> RecordField.toPT(ctx, f)) |> Stdlib.List.unzip
+          List.map(fields, fun((f, _)) -> RecordField.toPT(ctx, f)) |> List.unzip
 
-        (
-          ProgramTypes.TypeDeclaration.Definition.Record(fields),
-          unresolvedNames |> Stdlib.List.flatten)
+        (ProgramTypes.TypeDeclaration.Definition.Record(fields), unresolvedNames |> List.flatten)
       | Enum(cases) ->
         let (cases, unresolvedNames) =
           cases
-          |> Stdlib.List.map(fun((_, c)) -> EnumCase.toPT(ctx, c))
-          |> Stdlib.List.unzip
+          |> List.map(fun((_, c)) -> EnumCase.toPT(ctx, c))
+          |> List.unzip
 
-        (
-          ProgramTypes.TypeDeclaration.Definition.Enum(cases),
-          unresolvedNames |> Stdlib.List.flatten)
+        (ProgramTypes.TypeDeclaration.Definition.Enum(cases), unresolvedNames |> List.flatten)
 
 
   let toPT(
@@ -1219,10 +1187,10 @@ module TypeDeclaration =
     let (bounds, boundUnresolved) = Bound.listToPT(ctx, d.bounds)
     (
       ProgramTypes.TypeDeclaration.TypeDeclaration
-        { typeParams = d.typeParams |> Stdlib.List.map(fun p -> p |> Stdlib.Tuple2.second)
+        { typeParams = d.typeParams |> List.map(fun p -> p |> Tuple2.second)
           bounds = bounds
           definition = def },
-      Stdlib.List.concat(unresolvedNames, boundUnresolved))
+      List.concat(unresolvedNames, boundUnresolved))
 
 
   let toPackageTypePT(
@@ -1254,7 +1222,7 @@ module ValueDeclaration =
     (
       ProgramTypes.PackageValue.PackageValue
         { hash = ProgramTypes.Hash.Hash(""), body = body, description = d.description, typ = typ },
-      Stdlib.List.concat(typUnresolvedNames, unresolvedNames))
+      List.concat(typUnresolvedNames, unresolvedNames))
 
 
 module TestDeclaration =
@@ -1270,7 +1238,7 @@ module TestDeclaration =
           description = test.description
           expectedError =
             test.expectedError
-            |> Stdlib.Option.map(fun((_, expected)) ->
+            |> Option.map(fun((_, expected)) ->
               match expected with
               | RuntimeError(message) ->
                 ProgramTypes.PackageTest.ExpectedError.RuntimeError(message)) },
@@ -1305,8 +1273,7 @@ module FunctionDeclaration =
   /// as a typeParam for callers that pass an explicit type arg.
   let collectTVarsInTypeRef(acc: List<String>, tr: ProgramTypes.TypeReference): List<String> =
     match tr with
-    | TVariable(name) ->
-      if Stdlib.List.contains(acc, name) then acc else Stdlib.List.append(acc, name)
+    | TVariable(name) -> if List.contains(acc, name) then acc else List.append(acc, name)
     | TList(inner) -> collectTVarsInTypeRef(acc, inner)
     | TStream(inner) -> collectTVarsInTypeRef(acc, inner)
     | TDict(key, value) ->
@@ -1315,10 +1282,10 @@ module FunctionDeclaration =
     | TTuple(a, b, rest) ->
       let acc = collectTVarsInTypeRef(acc, a)
       let acc = collectTVarsInTypeRef(acc, b)
-      rest |> Stdlib.List.fold(acc, collectTVarsInTypeRef)
-    | TCustomType(_, args) -> args |> Stdlib.List.fold(acc, collectTVarsInTypeRef)
+      rest |> List.fold(acc, collectTVarsInTypeRef)
+    | TCustomType(_, args) -> args |> List.fold(acc, collectTVarsInTypeRef)
     | TFn(args, ret) ->
-      let acc = args |> Stdlib.List.fold(acc, collectTVarsInTypeRef)
+      let acc = args |> List.fold(acc, collectTVarsInTypeRef)
       collectTVarsInTypeRef(acc, ret)
     | TUnit
     | TBool
@@ -1348,11 +1315,11 @@ module FunctionDeclaration =
     ctx: NameResolver.NRContext,
     fn: WrittenTypes.FnDeclaration.FnDeclaration)
     : (ProgramTypes.PackageFn.PackageFn * List<WrittenTypes.UnresolvedName>) =
-    let explicitTypeParams = fn.typeParams |> Stdlib.List.map(fun p -> p |> Stdlib.Tuple2.second)
+    let explicitTypeParams = fn.typeParams |> List.map(fun p -> p |> Tuple2.second)
     let (params, prUnresolvedNames) =
       fn.parameters
-      |> Stdlib.List.map(fun p -> Parameter.toPackageFnParamPT(ctx, p))
-      |> Stdlib.List.unzip
+      |> List.map(fun p -> Parameter.toPackageFnParamPT(ctx, p))
+      |> List.unzip
 
     let (rtyp, rtUnresolvedNames) = TypeReference.toPT(ctx, fn.returnType)
 
@@ -1360,25 +1327,21 @@ module FunctionDeclaration =
     // declared explicitly. Explicit typeParams stay first; discovered
     // names append in first-seen order.
     let implicitTypeParams =
-      let fromParams =
-        params |> Stdlib.List.fold([], fun(acc, p) -> collectTVarsInTypeRef(acc, p.typ))
-
+      let fromParams = params |> List.fold([], fun(acc, p) -> collectTVarsInTypeRef(acc, p.typ))
       let withReturn = collectTVarsInTypeRef(fromParams, rtyp)
-      withReturn
-      |> Stdlib.List.filter(fun n -> Stdlib.Bool.not(Stdlib.List.contains(explicitTypeParams, n)))
+      withReturn |> List.filter(fun n -> Bool.not(List.contains(explicitTypeParams, n)))
 
-    let typeParams = Stdlib.List.concat(explicitTypeParams, implicitTypeParams)
+    let typeParams = List.concat(explicitTypeParams, implicitTypeParams)
     let (body, bdUnresolvedNames) =
       // Build argument mapping from parameter names to indices
       let argMap =
         params
-        |> Stdlib.List.indexedMap(fun(i, param) -> (param.name, i))
-        |> Stdlib.List.fold(Stdlib.Dict.empty, fun(acc, (name, idx)) ->
-          Stdlib.Dict.set(acc, name, idx))
+        |> List.indexedMap(fun(i, param) -> (param.name, i))
+        |> List.fold(Dict.empty, fun(acc, (name, idx)) -> Dict.set(acc, name, idx))
 
       let functionContext =
         Context
-          { currentFnName = Some(Stdlib.List.append(ctx.currentModule, fn.name.name))
+          { currentFnName = Some(List.append(ctx.currentModule, fn.name.name))
             argMap = argMap
             localBindings = [] }
 
@@ -1386,8 +1349,8 @@ module FunctionDeclaration =
 
     let (bounds, boundUnresolved) = Bound.listToPT(ctx, fn.bounds)
     let unresolvedNames =
-      Stdlib.List.flatten(
-        [ prUnresolvedNames |> Stdlib.List.flatten
+      List.flatten(
+        [ prUnresolvedNames |> List.flatten
           rtUnresolvedNames
           bdUnresolvedNames
           boundUnresolved ])
@@ -1414,18 +1377,18 @@ module TraitDeclaration =
       : (ProgramTypes.Trait.Method * List<WrittenTypes.UnresolvedName>) =
       let (params, prUnresolved) =
         m.parameters
-        |> Stdlib.List.map(fun p -> FunctionDeclaration.Parameter.toPackageFnParamPT(ctx, p))
-        |> Stdlib.List.unzip
+        |> List.map(fun p -> FunctionDeclaration.Parameter.toPackageFnParamPT(ctx, p))
+        |> List.unzip
 
       let (rtyp, rtUnresolved) = TypeReference.toPT(ctx, m.returnType)
       let (methodBounds, boundUnresolved) = Bound.listToPT(ctx, m.bounds)
       let unresolvedNames =
-        Stdlib.List.flatten([ prUnresolved |> Stdlib.List.flatten, rtUnresolved, boundUnresolved ])
+        List.flatten([ prUnresolved |> List.flatten, rtUnresolved, boundUnresolved ])
 
       (
         ProgramTypes.Trait.Method
           { name = m.name.name
-            typeParams = m.typeParams |> Stdlib.List.map(fun((_, n)) -> n)
+            typeParams = m.typeParams |> List.map(fun((_, n)) -> n)
             bounds = methodBounds
             parameters = params
             returnType = rtyp
@@ -1440,13 +1403,13 @@ module TraitDeclaration =
     let (bounds, boundUnresolved) = Bound.listToPT(ctx, t.bounds)
     let (methods, methodUnresolved) =
       t.methods
-      |> Stdlib.List.map(fun m -> Method.toPT(ctx, m))
-      |> Stdlib.List.unzip
+      |> List.map(fun m -> Method.toPT(ctx, m))
+      |> List.unzip
 
     let typeParams =
       match t.typeParams with
       | [] -> [ "a" ]
-      | ps -> ps |> Stdlib.List.map(fun((_, n)) -> n)
+      | ps -> ps |> List.map(fun((_, n)) -> n)
 
     (
       ProgramTypes.Trait.Trait
@@ -1455,7 +1418,7 @@ module TraitDeclaration =
           bounds = bounds
           methods = methods
           description = t.description },
-      Stdlib.List.flatten([ boundUnresolved, methodUnresolved |> Stdlib.List.flatten ]))
+      List.flatten([ boundUnresolved, methodUnresolved |> List.flatten ]))
 
 
 /// `impl[<'a: B>] Trait<Args> for Type = ...` as its own package item at
@@ -1513,11 +1476,11 @@ module ImplDeclaration =
     : List<String> =
     let typeName = typeReferenceHeadName(implDecl.forType)
     let withType =
-      match Stdlib.List.last(currentModule) with
+      match List.last(currentModule) with
       | Some(last) when last == typeName -> currentModule
-      | _ -> Stdlib.List.append(currentModule, typeName)
+      | _ -> List.append(currentModule, typeName)
 
-    Stdlib.List.append(withType, implDecl.trait_.typ.name)
+    List.append(withType, implDecl.trait_.typ.name)
 
 
   /// The method fns declared in the block, with the impl's type params and
@@ -1526,13 +1489,13 @@ module ImplDeclaration =
     implDecl: WrittenTypes.ImplDeclaration.ImplDeclaration)
     : List<WrittenTypes.FnDeclaration.FnDeclaration> =
     implDecl.members
-    |> Stdlib.List.filterMap(fun m ->
+    |> List.filterMap(fun m ->
       match m with
       | Method(f) ->
         Some(
           { f with
-              typeParams = Stdlib.List.concat(implDecl.typeParams, f.typeParams)
-              bounds = Stdlib.List.concat(implDecl.bounds, f.bounds) })
+              typeParams = List.concat(implDecl.typeParams, f.typeParams)
+              bounds = List.concat(implDecl.bounds, f.bounds) })
       | Alias(_) -> None)
 
 
@@ -1542,14 +1505,13 @@ module ImplDeclaration =
     implDecl: WrittenTypes.ImplDeclaration.ImplDeclaration)
     : List<(String * List<String>)> =
     implDecl.members
-    |> Stdlib.List.map(fun m ->
+    |> List.map(fun m ->
       match m with
       | Method(f) -> (f.name.name, [ f.name.name ])
       | Alias(a) ->
         let target =
           match a.body with
-          | EFnName(_, q) ->
-            Stdlib.List.append(q.modules |> Stdlib.List.map(fun((m, _)) -> m.name), q.fn.name)
+          | EFnName(_, q) -> List.append(q.modules |> List.map(fun((m, _)) -> m.name), q.fn.name)
           | EVariable(_, n) -> [ n ]
           | _ -> [ a.name.name ]
 
@@ -1567,7 +1529,7 @@ module ImplDeclaration =
     let (bounds, boundUnresolved) = Bound.listToPT(ctx, implDecl.bounds)
     let (methods, methodUnresolved) =
       methodTargets(implDecl)
-      |> Stdlib.List.map(fun((name, target)) ->
+      |> List.map(fun((name, target)) ->
         let fn =
           NameResolver.FnName.resolve(ctx, WrittenTypes.Name.Unresolved(implDecl.range, target))
 
@@ -1577,7 +1539,7 @@ module ImplDeclaration =
           | Ok(_) -> []
 
         ((name, fn), unresolved))
-      |> Stdlib.List.unzip
+      |> List.unzip
 
     (
       ProgramTypes.TraitImpl.TraitImpl
@@ -1585,15 +1547,12 @@ module ImplDeclaration =
           trait_ = traitRef.trait_
           traitTypeArgs = traitRef.typeArgs
           self = self
-          typeParams = implDecl.typeParams |> Stdlib.List.map(fun((_, n)) -> n)
+          typeParams = implDecl.typeParams |> List.map(fun((_, n)) -> n)
           bounds = bounds
           methods = methods
           description = implDecl.description },
-      Stdlib.List.flatten(
-        [ traitUnresolved
-          selfUnresolved
-          boundUnresolved
-          methodUnresolved |> Stdlib.List.flatten ]))
+      List.flatten(
+        [ traitUnresolved, selfUnresolved, boundUnresolved, methodUnresolved |> List.flatten ]))
 
 
 /// A trait declaration's item, ops and unresolved names, at the context's module
@@ -1627,7 +1586,7 @@ let implWithOps(
   let implCtx = { ctx with currentModule = memberPath }
   let fnResults =
     ImplDeclaration.methodFns(implDecl)
-    |> Stdlib.List.map(fun f ->
+    |> List.map(fun f ->
       let fnName = f.name.name
       let (pf, unresolvedNames) = FunctionDeclaration.toPackageFnPT(implCtx, f)
       let pf = { pf with hash = locationPlaceholderHash(ctx.owner, memberPath, fnName) }
@@ -1643,64 +1602,58 @@ let implWithOps(
 
       (pf, ops, unresolvedNames))
 
-  let fns = fnResults |> Stdlib.List.map(fun((f, _, _)) -> f)
+  let fns = fnResults |> List.map(fun((f, _, _)) -> f)
   let fnOps =
     fnResults
-    |> Stdlib.List.map(fun((_, ops, _)) -> ops)
-    |> Stdlib.List.flatten
+    |> List.map(fun((_, ops, _)) -> ops)
+    |> List.flatten
 
   let fnUnresolved =
     fnResults
-    |> Stdlib.List.map(fun((_, _, u)) -> u)
-    |> Stdlib.List.flatten
+    |> List.map(fun((_, _, u)) -> u)
+    |> List.flatten
 
   let (pi, implUnresolved) = ImplDeclaration.toPT(implCtx, implDecl)
 
-  // A method written out in the block resolves to a fn that does not exist yet: it is being
-  // authored by the ops above, in this same batch, and the name resolver only knows the store.
-  // Left alone it lands as an unresolved reference, and the at-rest check reports
-  // `UnresolvedFunctionName` on every correct implementation anyone writes at the CLI. So point
-  // it at the fn's placeholder hash here; `stabilizeHashes` remaps that like any other
-  // reference. An alias method (`let m = Some.existing.fn`) resolves normally and is untouched.
-  let declaredMethodNames =
-    ImplDeclaration.methodFns(implDecl) |> Stdlib.List.map(fun f -> f.name.name)
-
+  // A method written out in the block is the fn the ops above author, in this same batch, which
+  // the name resolver cannot see: it only knows the store, so it finds nothing, or a Stdlib fn
+  // of the same name. So point it at the fn's placeholder hash here; `stabilizeHashes` remaps
+  // that like any other reference. An alias method (`let m = Some.existing.fn`) resolves
+  // normally and is untouched.
+  let declaredMethodNames = ImplDeclaration.methodFns(implDecl) |> List.map(fun f -> f.name.name)
   let patchMethod(
     pair: (String * ProgramTypes.NameResolution<ProgramTypes.FQFnName.FQFnName>))
     : (String * ProgramTypes.NameResolution<ProgramTypes.FQFnName.FQFnName>) =
     let (name, nr) = pair
-    match nr.resolved with
-    | Ok(_) -> pair
-    | Error(_) ->
-      if Stdlib.List.contains(declaredMethodNames, name) then
-        let location =
-          ProgramTypes.ItemLocation { owner = ctx.owner, modules = memberPath, name = name }
+    if List.contains(declaredMethodNames, name) then
+      let location =
+        ProgramTypes.ItemLocation { owner = ctx.owner, modules = memberPath, name = name }
 
-        let resolved =
-          ProgramTypes.ResolvedName
-            { name =
-                ProgramTypes.FQFnName.FQFnName.Package(
-                  locationPlaceholderHash(ctx.owner, memberPath, name))
-              location = Some(location) }
+      let resolved =
+        ProgramTypes.ResolvedName
+          { name =
+              ProgramTypes.FQFnName.FQFnName.Package(
+                locationPlaceholderHash(ctx.owner, memberPath, name))
+            location = Some(location) }
 
-        (name, { nr with resolved = Ok(resolved) })
-      else
-        pair
+      (name, { nr with resolved = Ok(resolved) })
+    else
+      pair
 
-  let pi = { pi with methods = pi.methods |> Stdlib.List.map(patchMethod) }
+  let pi = { pi with methods = pi.methods |> List.map(patchMethod) }
 
   // and the names we just bound are no longer unresolved
   let implUnresolved =
     implUnresolved
-    |> Stdlib.List.filter(fun u ->
+    |> List.filter(fun u ->
       let (_range, originalName, _err) = u
-      match Stdlib.List.last(originalName) with
-      | Some(last) -> Stdlib.Bool.not(Stdlib.List.contains(declaredMethodNames, last))
+      match List.last(originalName) with
+      | Some(last) -> Bool.not(List.contains(declaredMethodNames, last))
       | None -> true)
 
   let (implModules, implName) =
-    match Stdlib.List.reverse(memberPath) with
-    | [name, ...revModules] -> (Stdlib.List.reverse(revModules), name)
+    match List.reverse(memberPath) with
+    | [name, ...revModules] -> (List.reverse(revModules), name)
     | [] -> ([], implDecl.trait_.typ.name)
 
   let pi = { pi with hash = locationPlaceholderHash(ctx.owner, implModules, implName) }
@@ -1714,7 +1667,7 @@ let implWithOps(
         ProgramTypes.Reference.PackageTraitImpl(pi.hash),
         None) ]
 
-  (pi, fns, Stdlib.List.concat(fnOps, implOps), Stdlib.List.concat(fnUnresolved, implUnresolved))
+  (pi, fns, List.concat(fnOps, implOps), List.concat(fnUnresolved, implUnresolved))
 
 
 // Process a module declaration and generate both the Definitions and PackageOps
@@ -1725,7 +1678,7 @@ let moduleDeclarationWithOpsHelper(
   // Process types
   let typeResults =
     m.declarations
-    |> Stdlib.List.filterMap(fun d ->
+    |> List.filterMap(fun d ->
       match d with
       | Type(t) ->
         let typeName = t.name.name
@@ -1745,14 +1698,14 @@ let moduleDeclarationWithOpsHelper(
         Some((pt, ops, unresolvedNames))
       | _ -> None)
 
-  let types = typeResults |> Stdlib.List.map(fun((t, _, _)) -> t)
-  let typeOps = typeResults |> Stdlib.List.map(fun((_, ops, _)) -> ops)
-  let typeUnresolvedNames = typeResults |> Stdlib.List.map(fun((_, _, unresolved)) -> unresolved)
+  let types = typeResults |> List.map(fun((t, _, _)) -> t)
+  let typeOps = typeResults |> List.map(fun((_, ops, _)) -> ops)
+  let typeUnresolvedNames = typeResults |> List.map(fun((_, _, unresolved)) -> unresolved)
 
   // Process values
   let valueResults =
     m.declarations
-    |> Stdlib.List.filterMap(fun d ->
+    |> List.filterMap(fun d ->
       match d with
       | Value(v) ->
         let valueName = v.name.name
@@ -1772,14 +1725,14 @@ let moduleDeclarationWithOpsHelper(
         Some((pv, ops, unresolvedNames))
       | _ -> None)
 
-  let values = valueResults |> Stdlib.List.map(fun((v, _, _)) -> v)
-  let valueOps = valueResults |> Stdlib.List.map(fun((_, ops, _)) -> ops)
-  let valueUnresolvedNames = valueResults |> Stdlib.List.map(fun((_, _, unresolved)) -> unresolved)
+  let values = valueResults |> List.map(fun((v, _, _)) -> v)
+  let valueOps = valueResults |> List.map(fun((_, ops, _)) -> ops)
+  let valueUnresolvedNames = valueResults |> List.map(fun((_, _, unresolved)) -> unresolved)
 
   // Process functions
   let fnResults =
     m.declarations
-    |> Stdlib.List.filterMap(fun d ->
+    |> List.filterMap(fun d ->
       match d with
       | Function(f) ->
         let fnName = f.name.name
@@ -1799,45 +1752,45 @@ let moduleDeclarationWithOpsHelper(
         Some((pf, ops, unresolvedNames))
       | _ -> None)
 
-  let fns = fnResults |> Stdlib.List.map(fun((f, _, _)) -> f)
-  let fnOps = fnResults |> Stdlib.List.map(fun((_, ops, _)) -> ops)
-  let fnUnresolvedNames = fnResults |> Stdlib.List.map(fun((_, _, unresolved)) -> unresolved)
+  let fns = fnResults |> List.map(fun((f, _, _)) -> f)
+  let fnOps = fnResults |> List.map(fun((_, ops, _)) -> ops)
+  let fnUnresolvedNames = fnResults |> List.map(fun((_, _, unresolved)) -> unresolved)
 
   // Process traits
   let traitResults =
     m.declarations
-    |> Stdlib.List.filterMap(fun d ->
+    |> List.filterMap(fun d ->
       match d with
       | Trait(t) -> Some(traitWithOps(ctx, t))
       | _ -> None)
 
-  let traits = traitResults |> Stdlib.List.map(fun((t, _, _)) -> t)
-  let traitOps = traitResults |> Stdlib.List.map(fun((_, ops, _)) -> ops)
-  let traitUnresolvedNames = traitResults |> Stdlib.List.map(fun((_, _, unresolved)) -> unresolved)
+  let traits = traitResults |> List.map(fun((t, _, _)) -> t)
+  let traitOps = traitResults |> List.map(fun((_, ops, _)) -> ops)
+  let traitUnresolvedNames = traitResults |> List.map(fun((_, _, unresolved)) -> unresolved)
 
   // Process impls: the item plus its method fns, which live beneath it
   let implResults =
     m.declarations
-    |> Stdlib.List.filterMap(fun d ->
+    |> List.filterMap(fun d ->
       match d with
       | Impl(i) -> Some(implWithOps(ctx, i))
       | _ -> None)
 
-  let impls = implResults |> Stdlib.List.map(fun((i, _, _, _)) -> i)
+  let impls = implResults |> List.map(fun((i, _, _, _)) -> i)
   let implFns =
     implResults
-    |> Stdlib.List.map(fun((_, fns, _, _)) -> fns)
-    |> Stdlib.List.flatten
+    |> List.map(fun((_, fns, _, _)) -> fns)
+    |> List.flatten
 
-  let implOps = implResults |> Stdlib.List.map(fun((_, _, ops, _)) -> ops)
-  let implUnresolvedNames = implResults |> Stdlib.List.map(fun((_, _, _, unresolved)) -> unresolved)
+  let implOps = implResults |> List.map(fun((_, _, ops, _)) -> ops)
+  let implUnresolvedNames = implResults |> List.map(fun((_, _, _, unresolved)) -> unresolved)
 
   // Process tests. They become ops like everything else, but stay out of
   // `Definitions`, which has no field for them. Nothing reads a module's
   // `Definitions` today; if something starts to, give it a `tests` field.
   let testResults =
     m.declarations
-    |> Stdlib.List.filterMap(fun d ->
+    |> List.filterMap(fun d ->
       match d with
       | Test(test) ->
         let testName = test.name.name
@@ -1857,75 +1810,70 @@ let moduleDeclarationWithOpsHelper(
         Some((ops, unresolvedNames))
       | _ -> None)
 
-  let testOps = testResults |> Stdlib.List.map(Stdlib.Tuple2.first)
-  let testUnresolvedNames = testResults |> Stdlib.List.map(Stdlib.Tuple2.second)
+  let testOps = testResults |> List.map(Tuple2.first)
+  let testUnresolvedNames = testResults |> List.map(Tuple2.second)
 
   // Process expressions
   let (exprs, exprUnresolvedNames) =
     m.declarations
-    |> Stdlib.List.filterMap(fun d ->
+    |> List.filterMap(fun d ->
       match d with
       | Expr(e) ->
         let exprContext = defaultContext
         let (expr, unresolvedNames) = Expr.toPT(ctx, exprContext, e)
-        let fullPath = Stdlib.List.prepend(ctx.currentModule, ctx.owner)
+        let fullPath = List.prepend(ctx.currentModule, ctx.owner)
         Some(((expr, fullPath), unresolvedNames))
       | _ -> None)
-    |> Stdlib.List.unzip
+    |> List.unzip
 
   // Process submodules recursively
   let submoduleResults =
     m.declarations
-    |> Stdlib.List.filterMap(fun d ->
+    |> List.filterMap(fun d ->
       match d with
       | SubModule(sm) ->
         let (_, submoduleName) = sm.name
-        let subCtx =
-          { ctx with currentModule = Stdlib.List.append(ctx.currentModule, submoduleName) }
-
+        let subCtx = { ctx with currentModule = List.append(ctx.currentModule, submoduleName) }
         let (defs, ops, unresolvedNames) = moduleDeclarationWithOpsHelper(subCtx, sm)
         Some((defs, ops, unresolvedNames))
       | _ -> None)
 
-  let submoduleDefs = submoduleResults |> Stdlib.List.map(fun((defs, _, _)) -> defs)
-
-  let submoduleOps = submoduleResults |> Stdlib.List.map(fun((_, ops, _)) -> ops)
-
-  let submoduleUnresolvedNames =
-    submoduleResults |> Stdlib.List.map(fun((_, _, unresolved)) -> unresolved)
+  let submoduleDefs = submoduleResults |> List.map(fun((defs, _, _)) -> defs)
+  let submoduleOps = submoduleResults |> List.map(fun((_, ops, _)) -> ops)
+  let submoduleUnresolvedNames = submoduleResults |> List.map(fun((_, _, unresolved)) -> unresolved)
 
   // Combine all submodule definitions
   let combinedSubmoduleDefs = ModuleDeclaration.combineSubmodules(submoduleDefs)
 
   // Combine everything
-  let allTypes = Stdlib.List.concat(types, combinedSubmoduleDefs.types)
-  let allValues = Stdlib.List.concat(values, combinedSubmoduleDefs.values)
+  let allTypes = List.concat(types, combinedSubmoduleDefs.types)
+  let allValues = List.concat(values, combinedSubmoduleDefs.values)
   // Impl method fns last, so the written fns (direct, then nested) still line up
   // positionally with the lowered ones for the LSP's source mapping
-  let allFns = Stdlib.List.flatten([ fns, combinedSubmoduleDefs.fns, implFns ])
-  let allTraits = Stdlib.List.concat(traits, combinedSubmoduleDefs.traits)
-  let allImpls = Stdlib.List.concat(impls, combinedSubmoduleDefs.impls)
-  let allExprs = Stdlib.List.concat(exprs, combinedSubmoduleDefs.exprs)
+  let allFns = List.flatten([ fns, combinedSubmoduleDefs.fns, implFns ])
+  let allTraits = List.concat(traits, combinedSubmoduleDefs.traits)
+  let allImpls = List.concat(impls, combinedSubmoduleDefs.impls)
+  let allExprs = List.concat(exprs, combinedSubmoduleDefs.exprs)
   let allOps =
-    Stdlib.List.flatten(
-      [ typeOps |> Stdlib.List.flatten
-        valueOps |> Stdlib.List.flatten
-        fnOps |> Stdlib.List.flatten
-        traitOps |> Stdlib.List.flatten
-        implOps |> Stdlib.List.flatten
-        testOps |> Stdlib.List.flatten
-        submoduleOps |> Stdlib.List.flatten ])
+    List.flatten(
+      [ typeOps |> List.flatten
+        valueOps |> List.flatten
+        fnOps |> List.flatten
+        traitOps |> List.flatten
+        implOps |> List.flatten
+        testOps |> List.flatten
+        submoduleOps |> List.flatten ])
 
   let allUnresolvedNames =
-    Stdlib.List.flatten(
-      [ typeUnresolvedNames |> Stdlib.List.flatten
-        valueUnresolvedNames |> Stdlib.List.flatten
-        fnUnresolvedNames |> Stdlib.List.flatten
-        traitUnresolvedNames |> Stdlib.List.flatten
-        implUnresolvedNames |> Stdlib.List.flatten
-        testUnresolvedNames |> Stdlib.List.flatten
-        exprUnresolvedNames |> Stdlib.List.flatten
-        submoduleUnresolvedNames |> Stdlib.List.flatten ])
+    List.flatten(
+      [ typeUnresolvedNames |> List.flatten
+        valueUnresolvedNames |> List.flatten
+        fnUnresolvedNames |> List.flatten
+        traitUnresolvedNames |> List.flatten
+        implUnresolvedNames |> List.flatten
+        testUnresolvedNames |> List.flatten
+        exprUnresolvedNames |> List.flatten
+        submoduleUnresolvedNames |> List.flatten ])
 
   let defs =
     ProgramTypes.Definitions
@@ -2039,26 +1987,23 @@ let parsedFileAsSourceFile(
   // tree has no recovery holes to lower as `()`.
   match parsedFile with
   | SourceFile(source) ->
-    let results = source.declarations |> Stdlib.List.map(fun d -> declarationsToPT(ctx, d))
-    let declarations = results |> Stdlib.List.map(fun((decl, _, _)) -> decl)
+    let results = source.declarations |> List.map(fun d -> declarationsToPT(ctx, d))
+    let declarations = results |> List.map(fun((decl, _, _)) -> decl)
     let allPackageOps =
       results
-      |> Stdlib.List.map(fun((_, ops, _)) -> ops)
-      |> Stdlib.List.flatten
+      |> List.map(fun((_, ops, _)) -> ops)
+      |> List.flatten
 
-    let declarationsUnresolvedNames =
-      results |> Stdlib.List.map(fun((_, _, unresolved)) -> unresolved)
-
+    let declarationsUnresolvedNames = results |> List.map(fun((_, _, unresolved)) -> unresolved)
     let exprCtx = { ctx with owner = "", currentModule = [] }
     let (exprsToEval, exprsToEvalUnresolvedNames) =
       source.exprsToEval
-      |> Stdlib.List.map(fun e -> Expr.toPT(exprCtx, defaultContext, e))
-      |> Stdlib.List.unzip
+      |> List.map(fun e -> Expr.toPT(exprCtx, defaultContext, e))
+      |> List.unzip
 
     let unresolvedNames =
-      Stdlib.List.flatten(
-        [ declarationsUnresolvedNames |> Stdlib.List.flatten
-          exprsToEvalUnresolvedNames |> Stdlib.List.flatten ])
+      List.flatten(
+        [ declarationsUnresolvedNames |> List.flatten, exprsToEvalUnresolvedNames |> List.flatten ])
 
     let sourceFile =
       ProgramTypes.SourceFile.SourceFile { declarations = declarations, exprsToEval = exprsToEval }

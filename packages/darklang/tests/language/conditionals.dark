@@ -1,16 +1,16 @@
 module Darklang.Language.Tests.Conditionals
 
 test ifElse =
-  Stdlib.Test.all(
-    [ (if true then "correct" else 0) |> Stdlib.Test.equal("correct")
+  Test.all(
+    [ (if true then "correct" else 0) |> Test.equal("correct")
 
       (if false then Language.Tests.raiseRuntimeError("a") else 0)
-      |> Stdlib.Test.equal(0)
+      |> Test.equal(0)
 
       (if true then 0 else Language.Tests.raiseRuntimeError("a"))
-      |> Stdlib.Test.equal(0)
+      |> Test.equal(0)
 
-      (if false then "" else "correct") |> Stdlib.Test.equal("correct") ])
+      (if false then "" else "correct") |> Test.equal("correct") ])
 
 
 test thenErrorRaises =
@@ -39,11 +39,11 @@ test int64ConditionRaises =
 
 
 test ifWithoutElse =
-  Stdlib.Test.all(
-    [ (if true then ()) |> Stdlib.Test.equal(())
-      (if 1 > 3 then 4) |> Stdlib.Test.equal(())
-      (if 1 < 3 then 4) |> Stdlib.Test.equal(4)
-      (if 1 < 3 then "msg") |> Stdlib.Test.equal("msg") ])
+  Test.all(
+    [ (if true then ()) |> Test.equal(())
+      (if 1 > 3 then 4) |> Test.equal(())
+      (if 1 < 3 then 4) |> Test.equal(4)
+      (if 1 < 3 then "msg") |> Test.equal("msg") ])
 
 
 test ifWithoutElseUnitConditionRaises =

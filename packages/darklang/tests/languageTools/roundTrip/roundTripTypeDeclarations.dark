@@ -4,7 +4,7 @@ module Darklang.LanguageTools.Parser.RoundTrip.Tests
 // backend/tests/Tests/LibParser.RoundTrip.Tests.fs; helpers are in roundTrip.dark.
 
 test typeDeclarationsUnit =
-  Stdlib.Test.all(
+  Test.all(
     [ roundTrip("unit", "type SimpleAlias = Unit", "type SimpleAlias = Unit")
 
       roundTrip(
@@ -119,7 +119,7 @@ test typeDeclarationsUnit =
 
 
 test typeDeclarationsEnumTypeDeclarations =
-  Stdlib.Test.all(
+  Test.all(
     [ // Enum type declarations.
       roundTrip(
         "type param, enum",

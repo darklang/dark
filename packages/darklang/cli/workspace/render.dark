@@ -9,10 +9,10 @@ module Darklang.Cli.Workspace
 /// Continuation rows are indented two columns, so a wrapped line reads as one thing rather than as two
 /// unrelated rows; the wrap width is reduced to match, which keeps every row inside the pane.
 let wrapRow(maxFit: Int64, line: String): List<String> =
-  let room = Stdlib.max(1, maxFit - 2)
-  match Stdlib.Cli.Tui.Text.wrapAtColumn(line, room) with
+  let room = max(1, maxFit - 2)
+  match Cli.Tui.Text.wrapAtColumn(line, room) with
   | [] -> [ "" ]
-  | [first, ...rest] -> Stdlib.List.prepend(rest |> Stdlib.List.map(fun r -> "  " + r), first)
+  | [first, ...rest] -> List.prepend(rest |> List.map(fun r -> "  " + r), first)
 
 
 /// The wrapped rows of `display` (falling back to `lines` past its end), stopping once there are
@@ -26,10 +26,10 @@ let wrapRowsUntil(
   count: Int64)
   : (List<String> * Int64) =
   match lines with
-  | [] -> (Stdlib.List.flatten(Stdlib.List.reverse(acc)), count)
+  | [] -> (List.flatten(List.reverse(acc)), count)
   | [line, ...rest] ->
     if count >= wanted then
-      (Stdlib.List.flatten(Stdlib.List.reverse(acc)), count)
+      (List.flatten(List.reverse(acc)), count)
     else
       let (disp, restDisplay) =
         match display with
@@ -42,8 +42,8 @@ let wrapRowsUntil(
         rest,
         restDisplay,
         wanted,
-        Stdlib.List.prepend(acc, wrapped),
-        count + Stdlib.List.length(wrapped))
+        List.prepend(acc, wrapped),
+        count + List.length(wrapped))
 
 
 /// "1 commit" / "2 commits" - count + correctly-pluralized noun.
@@ -57,13 +57,13 @@ let plural(n: Int64, noun: String): String =
 /// all. For rows that carry a description - the tree, changes, traces, the
 /// navbar - this reads better than a block, which would swallow the
 /// description's dimness. Pickers keep the block.
-let selectionBar(name: String, rest: String, focus: Stdlib.Cli.UI.Focus): String =
+let selectionBar(name: String, rest: String, focus: Cli.UI.Focus): String =
   let color =
     match focus with
-    | Focused -> Stdlib.Cli.UI.Colors.purple
-    | Unfocused -> Stdlib.Cli.UI.Colors.brightBlack
+    | Focused -> Cli.UI.Colors.purple
+    | Unfocused -> Cli.UI.Colors.brightBlack
 
-  Stdlib.Cli.UI.Colors.colorize(color, "┃ " + name) + rest
+  Cli.UI.Colors.colorize(color, "┃ " + name) + rest
 
 
 /// The columns a column's content is inset from the frame's left edge: the
@@ -77,12 +77,12 @@ val paneMinSplitCols = 46
 
 /// The frame's interior: one row in from the top and bottom edges,
 /// `paneInset` in from the left, one from the right.
-let paneContent(region: Stdlib.Cli.UI.Layout.Region): Stdlib.Cli.UI.Layout.Region =
-  Stdlib.Cli.UI.Layout.Region
+let paneContent(region: Cli.UI.Layout.Region): Cli.UI.Layout.Region =
+  Cli.UI.Layout.Region
     { top = region.top + 1
       left = region.left + paneInset
-      rows = Stdlib.max(0, region.rows - 2)
-      cols = Stdlib.max(0, region.cols - paneInset - 1) }
+      rows = max(0, region.rows - 2)
+      cols = max(0, region.cols - paneInset - 1) }
 
 
 /// The content regions of a split body: (list, detail, the rule's column, collapsed).
@@ -93,41 +93,38 @@ let paneContent(region: Stdlib.Cli.UI.Layout.Region): Stdlib.Cli.UI.Layout.Regio
 /// pass and `previewInnerWidth` cannot drift apart: the detail's wrap width is read off the region
 /// this returns.
 let paneGeometry(
-  region: Stdlib.Cli.UI.Layout.Region,
+  region: Cli.UI.Layout.Region,
   firstPct: Int64)
-  : (Stdlib.Cli.UI.Layout.Region * Stdlib.Cli.UI.Layout.Region * Int64 * Bool) =
+  : (Cli.UI.Layout.Region * Cli.UI.Layout.Region * Int64 * Bool) =
   if region.cols < paneMinSplitCols then
     let whole = paneContent(region)
     (whole, whole, 0 - 1, true)
   else
-    let contentRows = Stdlib.max(0, region.rows - 2)
+    let contentRows = max(0, region.rows - 2)
     let top = region.top + 1
-    let ruleCol =
-      Stdlib.Int64.checkedDivide(region.cols * firstPct, 100) |> Stdlib.Result.withDefault(0)
-
+    let ruleCol = Int64.checkedDivide(region.cols * firstPct, 100) |> Result.withDefault(0)
     let list =
-      Stdlib.Cli.UI.Layout.Region
+      Cli.UI.Layout.Region
         { top = top
           left = region.left + paneInset
           rows = contentRows
-          cols = Stdlib.max(0, ruleCol - paneInset - 1) }
+          cols = max(0, ruleCol - paneInset - 1) }
 
     let detail =
-      Stdlib.Cli.UI.Layout.Region
+      Cli.UI.Layout.Region
         { top = top
           left = region.left + ruleCol + paneInset
           rows = contentRows
-          cols = Stdlib.max(0, region.cols - ruleCol - paneInset - 1) }
+          cols = max(0, region.cols - ruleCol - paneInset - 1) }
 
     (list, detail, ruleCol, false)
 
 
 /// A column's name, styled: the accent colour while it has the keyboard, bold otherwise.
-let paneName(name: String, focus: Stdlib.Cli.UI.Focus): String =
+let paneName(name: String, focus: Cli.UI.Focus): String =
   match focus with
-  | Focused ->
-    Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.bold + Stdlib.Cli.UI.Colors.purple, name)
-  | Unfocused -> Stdlib.Cli.UI.Colors.boldText(name)
+  | Focused -> Cli.UI.Colors.colorize(Cli.UI.Colors.bold + Cli.UI.Colors.purple, name)
+  | Unfocused -> Cli.UI.Colors.boldText(name)
 
 
 /// What trails a column's name, dim: a count, a path, a filter. Empty parts
@@ -135,11 +132,11 @@ let paneName(name: String, focus: Stdlib.Cli.UI.Focus): String =
 /// `lead` is what comes before the first part: " · " after a name, nothing
 /// when the parts are the whole title.
 let paneTrailerWith(lead: String, parts: List<String>): String =
-  let shown = parts |> Stdlib.List.filter(fun p -> p != "")
-  if Stdlib.List.isEmpty(shown) then
+  let shown = parts |> List.filter(fun p -> p != "")
+  if List.isEmpty(shown) then
     ""
   else
-    Stdlib.Cli.UI.Colors.dimText(lead + Stdlib.String.join(shown, " · "))
+    Cli.UI.Colors.dimText(lead + String.join(shown, " · "))
 
 
 let paneTrailer(parts: List<String>): String =
@@ -149,7 +146,7 @@ let paneTrailer(parts: List<String>): String =
 /// A column's title: its name, then its trailer. An empty name is allowed -
 /// the nav already says which view this is, so most first columns have
 /// only a trailer - and then the parts stand alone.
-let paneTitle(name: String, parts: List<String>, focus: Stdlib.Cli.UI.Focus): String =
+let paneTitle(name: String, parts: List<String>, focus: Cli.UI.Focus): String =
   if name == "" then
     paneTrailerWith("", parts)
   else
@@ -159,30 +156,27 @@ let paneTitle(name: String, parts: List<String>, focus: Stdlib.Cli.UI.Focus): St
 /// One run of the top edge, `width` columns: `─ title ───`, or all dashes for
 /// an empty title. The dashes are dim; the title keeps its own styling.
 let edgeSegment(width: Int64, title: String): String =
-  let paint(t: String): String = Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.brightBlack, t)
+  let paint(t: String): String = Cli.UI.Colors.colorize(Cli.UI.Colors.brightBlack, t)
   if title == "" || width < 5 then
-    paint(Stdlib.String.checkedRepeat("─", Stdlib.max(0, width)) |> Stdlib.Result.withDefault(""))
+    paint(String.checkedRepeat("─", max(0, width)) |> Result.withDefault(""))
   else
-    let shown = Stdlib.Cli.Tui.Text.clipToWidth(title, width - 3)
-    let used = Stdlib.Cli.Tui.Text.styledWidth(shown)
+    let shown = Cli.Tui.Text.clipToWidth(title, width - 3)
+    let used = Cli.Tui.Text.styledWidth(shown)
     paint("─ ")
     + shown
-    + paint(
-      " "
-      + (Stdlib.String.checkedRepeat("─", Stdlib.max(0, width - 3 - used))
-         |> Stdlib.Result.withDefault("")))
+    + paint(" " + (String.checkedRepeat("─", max(0, width - 3 - used)) |> Result.withDefault("")))
 
 
 /// The frame's four edges, with `titleFirst` set into the top one, and - when
 /// `ruleCol` is not negative - a rule down that column meeting the edges at ┬
 /// and ┴, with `titleSecond` on the edge above it.
 let frameWithTitles(
-  region: Stdlib.Cli.UI.Layout.Region,
+  region: Cli.UI.Layout.Region,
   titleFirst: String,
   titleSecond: String,
   ruleCol: Int64)
-  : List<Stdlib.Cli.UI.Layout.Span> =
-  let paint(t: String): String = Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.brightBlack, t)
+  : List<Cli.UI.Layout.Span> =
+  let paint(t: String): String = Cli.UI.Colors.colorize(Cli.UI.Colors.brightBlack, t)
   let w = region.cols
   let split = ruleCol > 0 && ruleCol < w - 1
   let top =
@@ -199,22 +193,19 @@ let frameWithTitles(
     if split then
       paint(
         "╰"
-        + (Stdlib.String.checkedRepeat("─", ruleCol - 1) |> Stdlib.Result.withDefault(""))
+        + (String.checkedRepeat("─", ruleCol - 1) |> Result.withDefault(""))
         + "┴"
-        + (Stdlib.String.checkedRepeat("─", w - ruleCol - 2) |> Stdlib.Result.withDefault(""))
+        + (String.checkedRepeat("─", w - ruleCol - 2) |> Result.withDefault(""))
         + "╯")
     else
-      paint(
-        "╰"
-        + (Stdlib.String.checkedRepeat("─", Stdlib.max(0, w - 2)) |> Stdlib.Result.withDefault(""))
-        + "╯")
+      paint("╰" + (String.checkedRepeat("─", max(0, w - 2)) |> Result.withDefault("")) + "╯")
 
   // Built directly rather than through `Layout.at`, as `Box.draw` does: the position is in the
   // region by construction, and measuring one bar per row is most of what `at` would cost.
   let bar = paint("│")
-  let barWidth = Stdlib.Cli.Tui.Text.styledWidth(bar)
-  let barAt(row: Int64, col: Int64): Stdlib.Cli.UI.Layout.Span =
-    Stdlib.Cli.UI.Layout.Span { row = row, col = col, text = bar, width = barWidth }
+  let barWidth = Cli.Tui.Text.styledWidth(bar)
+  let barAt(row: Int64, col: Int64): Cli.UI.Layout.Span =
+    Cli.UI.Layout.Span { row = row, col = col, text = bar, width = barWidth }
 
   let left = region.left - 1
   let right = region.left + w - 2
@@ -223,32 +214,30 @@ let frameWithTitles(
     if w < 1 then
       []
     else
-      (Stdlib.List.checkedRange(region.top, region.top + region.rows - 3)
-       |> Stdlib.Result.withDefault([]))
-      |> Stdlib.List.map(fun row ->
+      (List.checkedRange(region.top, region.top + region.rows - 3) |> Result.withDefault([]))
+      |> List.map(fun row ->
         if split then
           [ barAt(row, left), barAt(row, right), barAt(row, rule) ]
         else
           [ barAt(row, left), barAt(row, right) ])
-      |> Stdlib.List.flatten
+      |> List.flatten
 
-  Stdlib.List.flatten(
-    [ Stdlib.Cli.UI.Layout.at(region, 0, 0, top)
+  List.flatten(
+    [ Cli.UI.Layout.at(region, 0, 0, top)
       sides
-      Stdlib.Cli.UI.Layout.at(region, region.rows - 1, 0, bottom) ])
+      Cli.UI.Layout.at(region, region.rows - 1, 0, bottom) ])
 
 
 /// A compact description of how long ago `d` occurred.
 let ago(d: DateTime): String =
-  let secs = Stdlib.DateTime.subtract(Stdlib.DateTime.now(), d) |> Stdlib.Duration.toSeconds
+  let secs = DateTime.subtract(DateTime.now(), d) |> Duration.toSeconds
   if secs < 60 then
     "just now"
   else if secs < 3600 then
-    Stdlib.display(Stdlib.Int64.checkedDivide(secs, 60) |> Stdlib.Result.withDefault(0)) + "m ago"
+    display(Int64.checkedDivide(secs, 60) |> Result.withDefault(0)) + "m ago"
   else if secs < 86400 then
-    Stdlib.display(Stdlib.Int64.checkedDivide(secs, 3600) |> Stdlib.Result.withDefault(0)) + "h ago"
+    display(Int64.checkedDivide(secs, 3600) |> Result.withDefault(0)) + "h ago"
   else if secs < 172800 then
     "yesterday"
   else
-    Stdlib.display(Stdlib.Int64.checkedDivide(secs, 86400) |> Stdlib.Result.withDefault(0))
-    + " days ago"
+    display(Int64.checkedDivide(secs, 86400) |> Result.withDefault(0)) + " days ago"

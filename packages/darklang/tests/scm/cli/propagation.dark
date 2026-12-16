@@ -142,11 +142,10 @@ test aCallerFollowsAFunctionChangedBackAndForthOnABranch =
 test savingAFunctionAndItsCalleeTogetherLeavesNoStaleCaller =
   scenario(fun dark ->
     let path = Cli.Tests.Instance.home(dark) + "/pair.dark"
-    let write(source: String): Stdlib.Test.Result =
-      match Stdlib.Cli.File.writeAtomic(path, source) with
-      | Ok(_) -> Stdlib.Test.Result.Pass
-      | Error(e) ->
-        Stdlib.Test.fail($"could not write {path}: {Stdlib.display(e)}")
+    let write(source: String): Test.Result =
+      match Cli.File.writeAtomic(path, source) with
+      | Ok(_) -> Test.Result.Pass
+      | Error(e) -> Test.fail($"could not write {path}: {display(e)}")
 
     [ write("let b(x: Int64): Int64 = x + 1\nlet a(x: Int64): Int64 = b(x) * 2")
       run(dark, [ "import", path, "/Tests.Pair" ])
@@ -172,7 +171,7 @@ test savedDisplayMustMatchTheChangedReturnType = scenario(fun dark ->
       "(n: Int64): Result<String, String> = Ok($\"{n}\")")
 
     (let (code, _, audit) = exec(dark, [ "typecheck", "Tests.ReturnChange" ])
-     Stdlib.Test.all(
+     Test.all(
        [ same(code, 1, "the stale implementation fails the audit")
          Cli.Tests.Instance.says(
            audit,

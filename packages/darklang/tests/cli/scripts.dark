@@ -1,45 +1,41 @@
 module Darklang.Cli.Tests.Scripts
 
 test unitSucceeds =
-  Cli.Run.exitCode(LanguageTools.RuntimeTypes.Dval.DUnit)
-  |> Stdlib.Test.equal(Ok(0))
+  Cli.Run.exitCode(LanguageTools.RuntimeTypes.Dval.DUnit) |> Test.equal(Ok(0))
 
 
 test integerExitCodes =
-  Stdlib.Test.all(
+  Test.all(
     [ Cli.Run.exitCode(LanguageTools.RuntimeTypes.Dval.DBigInt(7))
-      |> Stdlib.Test.equal(Ok(7))
+      |> Test.equal(Ok(7))
 
       Cli.Run.exitCode(LanguageTools.RuntimeTypes.Dval.DInt64(3))
-      |> Stdlib.Test.equal(Ok(3))
+      |> Test.equal(Ok(3))
 
       Cli.Run.exitCode(LanguageTools.RuntimeTypes.Dval.DUInt8(4))
-      |> Stdlib.Test.equal(Ok(4))
+      |> Test.equal(Ok(4))
 
       // past 0 to 255 is no exit code the OS carries; `handleResult` refuses it
       Cli.Run.exitCode(LanguageTools.RuntimeTypes.Dval.DInt64(300))
-      |> Stdlib.Test.equal(Ok(300))
+      |> Test.equal(Ok(300))
 
       Cli.Run.exitCode(
         LanguageTools.RuntimeTypes.Dval.DBigInt(9223372036854775808z))
-      |> Stdlib.Test.equal(Ok(1)) ])
+      |> Test.equal(Ok(1)) ])
 
 
 test invalidResultKeepsValue =
   let returned = LanguageTools.RuntimeTypes.Dval.DBool(true)
   match Cli.Run.exitCode(returned) with
   | Error(Runtime(CLI(NonIntReturned(actual)), [], [])) ->
-    actual |> Stdlib.Test.equal(returned)
-  | _ ->
-    Stdlib.Test.fail("Expected a script result error with the returned value")
+    actual |> Test.equal(returned)
+  | _ -> Test.fail("Expected a script result error with the returned value")
 
 
 module Eval =
   let evaluate(
     source: String)
-    : Stdlib.Result.Result<
-    Stdlib.Option.Option<String>,
-    Cli.ExecutionError.ExecutionError> =
+    : Result.Result<Option.Option<String>, Cli.ExecutionError.ExecutionError> =
     Cli.Eval.evaluateRaw(
       None,
       SCM.Branch.mainBranchId,
@@ -48,15 +44,15 @@ module Eval =
       Cli.Eval.Harmful.Halt)
 
 
-  test unitIsSilent = evaluate("()") |> Stdlib.Test.equal(Ok(None))
+  test unitIsSilent = evaluate("()") |> Test.equal(Ok(None))
 
 
   test stringsAreUnquoted =
-    evaluate("\"hello\\nworld\"") |> Stdlib.Test.equal(Ok(Some("hello\nworld")))
+    evaluate("\"hello\\nworld\"") |> Test.equal(Ok(Some("hello\nworld")))
 
 
   test otherValuesArePrinted =
-    evaluate("[1, 2]") |> Stdlib.Test.equal(Ok(Some("[1, 2]")))
+    evaluate("[1, 2]") |> Test.equal(Ok(Some("[1, 2]")))
 
 
 module CallStack =
@@ -76,12 +72,12 @@ module CallStack =
 
 
   test emptyStack =
-    render([]) |> Stdlib.Test.equal("Call stack (last call at bottom):")
+    render([]) |> Test.equal("Call stack (last call at bottom):")
 
 
   test groupsOnlyConsecutiveFrames =
     render([ source(), builtin(), builtin(), source() ])
-    |> Stdlib.Test.equal(
+    |> Test.equal(
       "Call stack (last call at bottom):\n- Source\n- Builtin Function bigIntDivide (×2)\n- Source")
 
 
@@ -89,7 +85,7 @@ module CallStack =
     PrettyPrinter.RuntimeTypes.executionPoint(
       SCM.Branch.mainBranchId,
       LanguageTools.RuntimeTypes.ExecutionPoint.Lambda(source(), 23, None))
-    |> Stdlib.Test.equal("Lambda 23")
+    |> Test.equal("Lambda 23")
 
 
   // A lambda is shown with the fn it was written in, when that is known.
@@ -100,7 +96,7 @@ module CallStack =
         builtin(),
         23,
         Some(source())))
-    |> Stdlib.Test.equal("Lambda in Source (23)")
+    |> Test.equal("Lambda in Source (23)")
 
 
   // A script's ids change on every parse; its lines do not.
@@ -112,7 +108,7 @@ module CallStack =
         23,
         Some(source())),
       [ (22, 3), (23, 4) ])
-    |> Stdlib.Test.equal("Lambda in Source (line 4)")
+    |> Test.equal("Lambda in Source (line 4)")
 
 
   /// A crash in these frames, as `run` and `eval` see it.
@@ -137,24 +133,24 @@ module CallStack =
         23,
         Some(source()))
 
-    Stdlib.Test.all(
+    Test.all(
       [ whereLines([ source(), builtin() ], Cli.ExecutionError.Entry.Script)
-        |> Stdlib.Test.equal([])
+        |> Test.equal([])
 
         whereLines(
           [ source(), scriptLambda, builtin() ],
           Cli.ExecutionError.Entry.Call)
-        |> Stdlib.Test.equal([])
+        |> Test.equal([])
 
         whereLines(
           [ source(), scriptLambda, builtin() ],
           Cli.ExecutionError.Entry.Script)
-        |> Stdlib.Test.equal([ "  in line 4 of the script" ])
+        |> Test.equal([ "  in line 4 of the script" ])
 
         whereLines(
           [ source(), scriptLambda, scriptLambda, builtin() ],
           Cli.ExecutionError.Entry.Script)
-        |> Stdlib.Test.equal([ "  in line 4 of the script (×2)" ]) ])
+        |> Test.equal([ "  in line 4 of the script (×2)" ]) ])
 
 
   test processStacksUseTheSharedType =
@@ -165,7 +161,7 @@ module CallStack =
         None)
 
     PrettyPrinter.RuntimeTypes.executionPoint(SCM.Branch.mainBranchId, frame)
-    |> Stdlib.Test.equal("Lambda 18446744073709551615")
+    |> Test.equal("Lambda 18446744073709551615")
 
 
 /// A script's tests run under `test run`, seeing its declarations and none of its statements;
@@ -179,13 +175,13 @@ test scriptTestsSeeDeclarationsOnly = Instance.withInstance(fun i ->
       "test wrong = Stdlib.Test.equal(double(1), 3)"
       "Stdlib.printLine(\"statement ran\")"
       "0" ]
-    |> Stdlib.String.join("\n")
+    |> String.join("\n")
 
-  let _ = Stdlib.Cli.File.writeText(path, source)
+  let _ = Cli.File.writeText(path, source)
   let (testCode, tested) = Instance.ran(i, [ "test", "run", "--verbose", path ])
   let (runCode, ran) = Instance.ran(i, [ "run", path ])
   let (_, status) = Instance.ran(i, [ "status" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(testCode, 1, $"a test failed: {tested}")
       Instance.says(tested, "PASS Script.doubles", "the passing test")
       Instance.says(tested, "FAIL Script.wrong", "the failing test")
@@ -206,12 +202,12 @@ test scriptTestsSeeDeclarationsOnly = Instance.withInstance(fun i ->
 test scriptTestWithMissingStdlibNameRunsNothing = Instance.withInstance(fun i ->
   let path = $"{Instance.home(i)}/missing.dark"
   let _ =
-    Stdlib.Cli.File.writeText(
+    Cli.File.writeText(
       path,
       "test t =\n  Stdlib.Nope.x(1) |> Stdlib.Test.equal(1)\n")
 
   let (code, out) = Instance.ran(i, [ "test", "run", path ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, $"refused: {out}")
       Instance.says(
         out,
@@ -236,11 +232,11 @@ test scriptTestUsesLet = Instance.withInstance(fun i ->
       "let count(): Int64 = size()"
       "let greet(): String = \"hi\""
       "Stdlib.printLine(\"statement ran\")" ]
-    |> Stdlib.String.join("\n")
+    |> String.join("\n")
 
-  let _ = Stdlib.Cli.File.writeText(path, source)
+  let _ = Cli.File.writeText(path, source)
   let (code, out) = Instance.ran(i, [ "test", "run", "--verbose", path ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, $"refused: {out}")
       Instance.says(
         out,
@@ -273,12 +269,12 @@ test scriptTestAboveLetRuns = Instance.withInstance(fun i ->
       "let rows = [ 1, 2 ]"
       "let size(): Int64 = Stdlib.List.length(rows)"
       "Stdlib.printLine(Stdlib.display(size()))" ]
-    |> Stdlib.String.join("\n")
+    |> String.join("\n")
 
-  let _ = Stdlib.Cli.File.writeText(path, source)
+  let _ = Cli.File.writeText(path, source)
   let (testCode, tested) = Instance.ran(i, [ "test", "run", "--verbose", path ])
   let (runCode, ran) = Instance.ran(i, [ "run", path ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(testCode, 0, $"the tests pass: {tested}")
       Instance.says(tested, "PASS Script.doubles", "the function and val test")
       Instance.says(tested, "PASS Script.shadows", "the lambda parameter test")

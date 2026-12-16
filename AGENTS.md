@@ -300,18 +300,18 @@ rule. Every primitive still needs a real Dark caller; unused primitives are remo
 ### Errors, warnings and hints on stderr
 
 A problem says so in words, so a log or colour-stripped output still shows it. Use the
-helpers in `cli/core.dark`; never write the prefix yourself:
+Stdlib helpers; never write the prefix yourself:
 
-- `printErr` -> `error: <one sentence>`: the command could not do what was asked.
+- `printError` -> `error: <one sentence>`: the command could not do what was asked.
 - `printWarning` -> `warning: ...`: it did, but something deserves a look.
 - `printHint` -> `  hint: ...`: a line that says what to run next. Anything else under an
-  error (detail, a list, the rest of a sentence) is a plain `Stderr.note`; progress stays
+  error (detail, a list, the rest of a sentence) is a plain `printNote`; progress stays
   unmarked.
 - `Stderr.usage(usage)` prints a command's `Usage:` text as `  usage: dark ...`, under the
   error that says what was wrong.
 - `printErrWrapped` and `printWarningWrapped` wrap a long one at 80 columns. Text that is
-  returned rather than printed takes its marker from `View.errorMarker`, `warningMarker` or
-  `hintMarker`.
+  returned rather than printed comes from `Message.error`, `warning`, `hint` or `note`.
+- A handler that printed why it could not do what was asked returns `failed(state)`.
 
 ```
 error: no branch "zzznope".
@@ -343,6 +343,10 @@ a header that fits in 100 columns is on one line, a short `if` is inline, enum c
 per line, and blank lines inside a body follow from what the statements are. Comments stay
 where you put them. It never changes what the code means: formatting `packages/` leaves every
 hash as it was, and CI checks that.
+
+Write Stdlib names bare (`printLine`, `List.map`): a name nothing closer defines resolves to
+Stdlib. `dark format` prints the shortest name that finds the same item, so it writes
+`Stdlib.X` only where a closer `X` would win.
 
 Don't take a Bool that callers pass as a bare `true`/`false`; use a two-case enum named
 for what it means (see #6150). `backend/tests/bool-flag-sites.txt` lists the calls left, and a

@@ -44,7 +44,7 @@ type Problem =
 
 let countedProblem(n: Int64, damage: Damage, what: String): List<Problem> =
   if n > 0 then
-    [ Problem { text = $"{Stdlib.display(n)} {what}", damage = damage } ]
+    [ Problem { text = $"{display(n)} {what}", damage = damage } ]
   else
     []
 
@@ -54,7 +54,7 @@ let countedProblem(n: Int64, damage: Damage, what: String): List<Problem> =
 /// main-scoped, on purpose: health is a property of the store's log and main's projections of it.
 let problems(): List<Problem> =
   let c = counts()
-  Stdlib.List.flatten(
+  List.flatten(
     [ // `package_ops` is the log itself. Re-folding replays them exactly as they are.
       //
       // A stamp well ahead of now means some instance's clock is wrong. Ordering still works -- the

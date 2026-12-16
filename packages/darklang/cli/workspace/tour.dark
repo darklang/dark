@@ -85,10 +85,10 @@ val tourAiItems = [ (tourAi, "", "Ask in words, and an agent does it") ]
 /// All checklist items in display order, with topic, command and description. TourMenu.topics
 /// selects the groups to show.
 val tourItems =
-  Stdlib.List.flatten(
+  List.flatten(
     [ tourStartItems
       tourBasicItems
-      |> Stdlib.List.map(fun pair ->
+      |> List.map(fun pair ->
         let (line, why) = pair
         (tourBasics, line, why))
 
@@ -100,10 +100,10 @@ val tourItems =
 /// The checklist's groups, in the order its menu lists them.
 val tourTopics =
   tourItems
-  |> Stdlib.List.map(fun item ->
+  |> List.map(fun item ->
     let (topic, _line, _why) = item
     topic)
-  |> Stdlib.List.unique
+  |> List.unique
 
 
 let tourSectionId(topic: String): String =
@@ -112,24 +112,24 @@ let tourSectionId(topic: String): String =
 
 /// Identify an item by topic and command because different topics can share a command.
 let tourIdAt(index: Int64): String =
-  match Stdlib.List.getAt(tourItems, index) with
+  match List.getAt(tourItems, index) with
   | Some((topic, line, _why)) -> "tour/" + topic + "/" + line
   | None -> ""
 
 
 let tourLineAt(index: Int64): String =
-  match Stdlib.List.getAt(tourItems, index) with
+  match List.getAt(tourItems, index) with
   | Some((_topic, line, _why)) -> line
   | None -> ""
 
 
 let tourIsDone(menu: TourMenu, index: Int64): Bool =
-  Stdlib.List.contains(menu.done, tourIdAt(index))
+  List.contains(menu.done, tourIdAt(index))
 
 
 /// Does the selected item send input to the agent?
 let tourOnAi(menu: TourMenu): Bool =
-  match Stdlib.List.getAt(tourItems, menu.selected) with
+  match List.getAt(tourItems, menu.selected) with
   | Some((topic, _line, _why)) -> topic == tourAi
   | None -> false
 
@@ -142,11 +142,11 @@ let tourListed(menu: TourMenu): List<Int64> =
 /// Indices of items in <param topic>.
 let tourIndicesOf(topic: String): List<Int64> =
   tourItems
-  |> Stdlib.List.indexedMap(fun(i, item) ->
+  |> List.indexedMap(fun(i, item) ->
     let (t, _line, _why) = item
     (i, t))
-  |> Stdlib.List.filter(fun pair -> Stdlib.Tuple2.second(pair) == topic)
-  |> Stdlib.List.map(fun pair -> Stdlib.Tuple2.first(pair))
+  |> List.filter(fun pair -> Tuple2.second(pair) == topic)
+  |> List.map(fun pair -> Tuple2.first(pair))
 
 
 /// Suggest the selected command even when it is already checked, so users can repeat it.
@@ -156,33 +156,29 @@ let tourSuggestion(menu: TourMenu): String =
 
 /// Show the selected step and its position, or ask whether to continue after finishing a group.
 let tourGuidance(menu: TourMenu): String =
-  let dim(s: String): String = Stdlib.Cli.UI.Colors.dimText(s)
-  match Stdlib.List.getAt(tourItems, menu.selected) with
+  let dim(s: String): String = Cli.UI.Colors.dimText(s)
+  match List.getAt(tourItems, menu.selected) with
   | None -> dim("Run code or a command")
   | Some((topic, _line, why)) ->
     let inTopic = tourIndicesOf(topic)
-    let left = inTopic |> Stdlib.List.filter(fun i -> Stdlib.Bool.not(tourIsDone(menu, i)))
-    if Stdlib.Bool.not(tourIsDone(menu, menu.selected)) then
-      let at =
-        Stdlib.List.findFirstIndex(inTopic, fun i -> i == menu.selected)
-        |> Stdlib.Option.withDefault(0)
-
+    let left = inTopic |> List.filter(fun i -> Bool.not(tourIsDone(menu, i)))
+    if Bool.not(tourIsDone(menu, menu.selected)) then
+      let at = List.findFirstIndex(inTopic, fun i -> i == menu.selected) |> Option.withDefault(0)
       let label =
-        if Stdlib.List.contains(menu.done, tourSectionId(topic)) then
+        if List.contains(menu.done, tourSectionId(topic)) then
           "new in " + topic
         else
           match inTopic with
           | [_] -> topic
-          | _ ->
-            $"{topic} {Stdlib.display(at + 1)} of {Stdlib.display(Stdlib.List.length(inTopic))}"
+          | _ -> $"{topic} {display(at + 1)} of {display(List.length(inTopic))}"
 
-      Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, label) + dim(" · ") + why
-    else if Stdlib.List.isEmpty(left) then
+      Cli.UI.Colors.colorize(Cli.UI.Colors.purple, label) + dim(" · ") + why
+    else if List.isEmpty(left) then
       // Let the user choose the next group.
-      Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "✓ " + topic + " done.")
+      Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "✓ " + topic + " done.")
       + "  Want to keep exploring? Pick something on the left (↑↓), or carry on your own."
     else
-      Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, "✓ done")
+      Cli.UI.Colors.colorize(Cli.UI.Colors.purple, "✓ done")
       + dim(" · " + topic)
       + "  "
       + why
@@ -202,7 +198,7 @@ val onboardingKey = "onboarding"
 
 let onboardingRecords(): List<OnboardingRecord> =
   match LanguageTools.LocalStore.configGet(onboardingKey) with
-  | Some(text) -> Stdlib.Json.parse<List<OnboardingRecord>>(text) |> Stdlib.Result.withDefault([])
+  | Some(text) -> Json.parse<List<OnboardingRecord>>(text) |> Result.withDefault([])
   | None -> []
 
 
@@ -212,15 +208,15 @@ let onboardingWith(
   item: String,
   at: DateTime)
   : List<OnboardingRecord> =
-  if Stdlib.List.any(records, fun r -> r.item == item) then
+  if List.any(records, fun r -> r.item == item) then
     records
   else
-    Stdlib.List.append(records, OnboardingRecord { item = item, at = at })
+    List.append(records, OnboardingRecord { item = item, at = at })
 
 
 let onboardingRecord(item: String): Unit =
-  let records = onboardingWith(onboardingRecords(), item, Stdlib.DateTime.now())
-  match Stdlib.Json.checkedSerialize<List<OnboardingRecord>>(records) with
+  let records = onboardingWith(onboardingRecords(), item, DateTime.now())
+  match Json.checkedSerialize<List<OnboardingRecord>>(records) with
   | Ok(text) ->
     let _ = LanguageTools.LocalStore.configSet(onboardingKey, text)
     ()
@@ -231,32 +227,32 @@ let onboardingRecord(item: String): Unit =
 /// seen in it, and steps added to sections they finished. Each is pointed out once, so items
 /// already hinted (a "hint/<item>" record) are left out.
 let tourNewItems(done: List<String>): List<String> =
-  if Stdlib.Bool.not(Stdlib.List.any(done, fun d -> Stdlib.String.startsWith(d, "seen/tour/"))) then
+  if Bool.not(List.any(done, fun d -> String.startsWith(d, "seen/tour/"))) then
     []
   else
     tourTopics
     |> listFlatMap(fun topic ->
       let section = tourSectionId(topic)
-      if Stdlib.List.contains(done, section) then
+      if List.contains(done, section) then
         tourIndicesOf(topic)
-        |> Stdlib.List.map(fun i -> tourIdAt(i))
-        |> Stdlib.List.filter(fun id -> Stdlib.Bool.not(Stdlib.List.contains(done, id)))
-      else if Stdlib.List.contains(done, "seen/" + section) then
+        |> List.map(fun i -> tourIdAt(i))
+        |> List.filter(fun id -> Bool.not(List.contains(done, id)))
+      else if List.contains(done, "seen/" + section) then
         []
       else
         [ section ])
-    |> Stdlib.List.filter(fun id -> Stdlib.Bool.not(Stdlib.List.contains(done, "hint/" + id)))
+    |> List.filter(fun id -> Bool.not(List.contains(done, "hint/" + id)))
 
 
 /// The one dim line that points out <param items>, or None when there are none.
 let tourNewHint(items: List<String>): Option<String> =
   let names =
     tourTopics
-    |> Stdlib.List.filterMap(fun topic ->
+    |> List.filterMap(fun topic ->
       let section = tourSectionId(topic)
-      if Stdlib.List.contains(items, section) then
+      if List.contains(items, section) then
         Some(topic)
-      else if Stdlib.List.any(items, fun id -> Stdlib.String.startsWith(id, section + "/")) then
+      else if List.any(items, fun id -> String.startsWith(id, section + "/")) then
         Some("more in " + topic)
       else
         None)
@@ -264,18 +260,16 @@ let tourNewHint(items: List<String>): Option<String> =
   match names with
   | [] -> None
   | _ ->
-    Some(
-      Stdlib.Cli.UI.Colors.dimText(
-        "new in the tour: " + Stdlib.String.join(names, ", ") + " · dark tour"))
+    Some(Cli.UI.Colors.dimText("new in the tour: " + String.join(names, ", ") + " · dark tour"))
 
 
 /// Point out new tour items once, at the top of the workspace's scrollback.
 let tourHinted(state: State): State =
-  let items = tourNewItems(onboardingRecords() |> Stdlib.List.map(fun r -> r.item))
+  let items = tourNewItems(onboardingRecords() |> List.map(fun r -> r.item))
   match tourNewHint(items) with
   | None -> state
   | Some(line) ->
-    let _ = items |> Stdlib.List.map(fun id -> onboardingRecord("hint/" + id))
+    let _ = items |> List.map(fun id -> onboardingRecord("hint/" + id))
     onboardingLogged(state, [ line ])
 
 
@@ -286,59 +280,59 @@ let tourLoaded(state: State, topics: List<String>): State =
     if o.menu.loaded then
       o.menu.done
     else
-      let items = onboardingRecords() |> Stdlib.List.map(fun r -> r.item)
+      let items = onboardingRecords() |> List.map(fun r -> r.item)
       // the list shows every section, so none of them is new next time
       let unseen =
         topics
-        |> Stdlib.List.map(fun t -> "seen/" + tourSectionId(t))
-        |> Stdlib.List.filter(fun id -> Stdlib.Bool.not(Stdlib.List.contains(items, id)))
+        |> List.map(fun t -> "seen/" + tourSectionId(t))
+        |> List.filter(fun id -> Bool.not(List.contains(items, id)))
 
-      let _ = unseen |> Stdlib.List.map(fun id -> onboardingRecord(id))
-      Stdlib.List.concat(items, unseen)
+      let _ = unseen |> List.map(fun id -> onboardingRecord(id))
+      List.concat(items, unseen)
 
   let menu = { o.menu with done = kept, loaded = true, topics = topics }
   let listed = tourListed(menu)
   let first =
     listed
-    |> Stdlib.List.findFirst(fun i -> Stdlib.Bool.not(tourIsDone(menu, i)))
-    |> Stdlib.Option.withDefault(Stdlib.List.head(listed) |> Stdlib.Option.withDefault(0))
+    |> List.findFirst(fun i -> Bool.not(tourIsDone(menu, i)))
+    |> Option.withDefault(List.head(listed) |> Option.withDefault(0))
 
   { state with onboarding = { o with menu = { menu with selected = first } } }
 
 
 /// Are all of <param topic>'s steps done, with no record yet that the section is?
 let tourSectionFinished(menu: TourMenu, topic: String): Bool =
-  Stdlib.Bool.not(Stdlib.List.contains(menu.done, tourSectionId(topic)))
-  && (tourIndicesOf(topic) |> Stdlib.List.all(fun i -> tourIsDone(menu, i)))
+  Bool.not(List.contains(menu.done, tourSectionId(topic)))
+  && (tourIndicesOf(topic) |> List.all(fun i -> tourIsDone(menu, i)))
 
 
 /// Mark the selected item complete and select the group's first unfinished item, if any.
 let tourMarked(o: Onboarding): Onboarding =
   let menu = o.menu
   let id = tourIdAt(menu.selected)
-  if Stdlib.List.contains(menu.done, id) then
+  if List.contains(menu.done, id) then
     o
   else
     let topic =
-      match Stdlib.List.getAt(tourItems, menu.selected) with
+      match List.getAt(tourItems, menu.selected) with
       | Some((t, _line, _why)) -> t
       | None -> ""
 
-    let stepped = { menu with done = Stdlib.List.append(menu.done, id) }
+    let stepped = { menu with done = List.append(menu.done, id) }
     let _ = onboardingRecord(id)
     // finishing a section gets its own record, so a step added to it later reads as new
     let section = tourSectionId(topic)
     let marked =
       if tourSectionFinished(stepped, topic) then
         let _ = onboardingRecord(section)
-        { stepped with done = Stdlib.List.append(stepped.done, section) }
+        { stepped with done = List.append(stepped.done, section) }
       else
         stepped
 
     let next =
       tourIndicesOf(topic)
-      |> Stdlib.List.findFirst(fun i -> Stdlib.Bool.not(tourIsDone(marked, i)))
-      |> Stdlib.Option.withDefault(menu.selected)
+      |> List.findFirst(fun i -> Bool.not(tourIsDone(marked, i)))
+      |> Option.withDefault(menu.selected)
 
     { o with menu = { marked with selected = next } }
 
@@ -353,42 +347,39 @@ type TourRow =
 let tourRows(menu: TourMenu): List<TourRow> =
   menu.topics
   |> listFlatMap(fun topic ->
-    Stdlib.List.flatten(
+    List.flatten(
       [ [ TourRow.Topic(topic) ]
-        tourIndicesOf(topic) |> Stdlib.List.map(fun i -> TourRow.Step(i))
+        tourIndicesOf(topic) |> List.map(fun i -> TourRow.Step(i))
         [ TourRow.Gap ] ]))
 
 
 /// Display row for checklist item <param index>.
 let tourRowOf(menu: TourMenu, index: Int64): Int64 =
-  Stdlib.List.findFirstIndex(tourRows(menu), fun row -> row == TourRow.Step(index))
-  |> Stdlib.Option.withDefault(0)
+  List.findFirstIndex(tourRows(menu), fun row -> row == TourRow.Step(index))
+  |> Option.withDefault(0)
 
 
-let renderTourMenu(
-  state: State,
-  region: Stdlib.Cli.UI.Layout.Region)
-  : List<Stdlib.Cli.UI.Layout.Span> =
+let renderTourMenu(state: State, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
   let o = state.onboarding
   let menu = o.menu
-  let focus = Stdlib.Cli.UI.Focus.fromBool(o.tree.focused)
+  let focus = Cli.UI.Focus.fromBool(o.tree.focused)
   let lines =
     tourRows(menu)
-    |> Stdlib.List.map(fun row ->
+    |> List.map(fun row ->
       match row with
       | Gap -> ""
       | Topic(topic) ->
         let inTopic = tourIndicesOf(topic)
         let done =
           inTopic
-          |> Stdlib.List.filter(fun i -> tourIsDone(menu, i))
-          |> Stdlib.List.length
+          |> List.filter(fun i -> tourIsDone(menu, i))
+          |> List.length
 
-        let count = $"{Stdlib.display(done)}/{Stdlib.display(Stdlib.List.length(inTopic))}"
-        "  " + Stdlib.Cli.UI.Colors.boldText(topic) + Stdlib.Cli.UI.Colors.dimText("  " + count)
+        let count = $"{display(done)}/{display(List.length(inTopic))}"
+        "  " + Cli.UI.Colors.boldText(topic) + Cli.UI.Colors.dimText("  " + count)
       | Step(index) ->
         let why =
-          match Stdlib.List.getAt(tourItems, index) with
+          match List.getAt(tourItems, index) with
           | Some((_topic, _line, why)) -> why
           | None -> ""
 
@@ -398,13 +389,11 @@ let renderTourMenu(
           selectionBar(mark + why, "", focus)
         else if isDone then
           // Highlight the check mark and dim the completed item.
-          "  "
-          + Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.purple, mark)
-          + Stdlib.Cli.UI.Colors.dimText(why)
+          "  " + Cli.UI.Colors.colorize(Cli.UI.Colors.purple, mark) + Cli.UI.Colors.dimText(why)
         else
-          "  " + Stdlib.Cli.UI.Colors.dimText(mark) + why)
+          "  " + Cli.UI.Colors.dimText(mark) + why)
 
-  Stdlib.Cli.UI.ListView.render(region, lines, tourRowOf(menu, menu.selected))
+  Cli.UI.ListView.render(region, lines, tourRowOf(menu, menu.selected))
 
 
 /// Move <param by> items without wrapping.
@@ -412,18 +401,15 @@ let tourMoved(state: State, by: Int64): State =
   let o = state.onboarding
   // Move within the filtered list of topics.
   let listed = tourListed(o.menu)
-  let at =
-    Stdlib.List.findFirstIndex(listed, fun i -> i == o.menu.selected)
-    |> Stdlib.Option.withDefault(0)
-
-  let to = Stdlib.max(0, Stdlib.min(Stdlib.List.length(listed) - 1, at + by))
-  let selected = Stdlib.List.getAt(listed, to) |> Stdlib.Option.withDefault(o.menu.selected)
+  let at = List.findFirstIndex(listed, fun i -> i == o.menu.selected) |> Option.withDefault(0)
+  let to = max(0, min(List.length(listed) - 1, at + by))
+  let selected = List.getAt(listed, to) |> Option.withDefault(o.menu.selected)
   { state with onboarding = { o with menu = { o.menu with selected = selected } } }
 
 
 /// Handle menu keys. Enter and Tab return to the prompt with the selected suggestion. Return
 /// None for prompt keys.
-let handleTourKey(state: State, key: Stdlib.Cli.Stdin.Key.Key): Option<Step> =
+let handleTourKey(state: State, key: Cli.Stdin.Key.Key): Option<Step> =
   match key with
   | UpArrow -> Some(Step.Continue(tourMoved(state, 0 - 1)))
   | DownArrow -> Some(Step.Continue(tourMoved(state, 1)))
@@ -434,10 +420,10 @@ let handleTourKey(state: State, key: Stdlib.Cli.Stdin.Key.Key): Option<Step> =
 
 
 /// Offer the clicked menu item at the prompt.
-let clickTour(state: State, region: Stdlib.Cli.UI.Layout.Region, row: Int64): Step =
+let clickTour(state: State, region: Cli.UI.Layout.Region, row: Int64): Step =
   let o = state.onboarding
-  let first = Stdlib.Cli.UI.ListView.firstShown(region, tourRowOf(o.menu, o.menu.selected))
-  match Stdlib.List.getAt(tourRows(o.menu), first + row) with
+  let first = Cli.UI.ListView.firstShown(region, tourRowOf(o.menu, o.menu.selected))
+  match List.getAt(tourRows(o.menu), first + row) with
   | Some(Step(index)) ->
     Step.Continue(
       treeFocused(

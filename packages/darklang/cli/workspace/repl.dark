@@ -19,7 +19,7 @@ let evalRaw(state: State, expr: String): Result<Option<String>, String> =
 /// Evaluate an expression **with the session's bindings in scope**, and return its result (or the error text).
 let evalToString(state: State, expr: String): String =
   match evalRaw(state, Repl.withBindings(state.repl.bindings, expr)) with
-  | Ok(Some(s)) -> Stdlib.String.trim(s)
+  | Ok(Some(s)) -> String.trim(s)
   | Ok(None) -> ""
   | Error(message) -> message
 
@@ -36,7 +36,7 @@ let bindSession(state: State, name: String, rhs: String): (Option<Repl.Binding> 
     // The chain re-runs this anyway on the next eval; this is the same work one step early.
     let shown =
       match evalRaw(state, Repl.withBindings(state.repl.bindings, rhs)) with
-      | Ok(Some(v)) -> Stdlib.String.trim(v)
+      | Ok(Some(v)) -> String.trim(v)
       | _ -> rhs
 
     (
@@ -67,7 +67,7 @@ let bindSession(state: State, name: String, rhs: String): (Option<Repl.Binding> 
       (
         Some(Repl.Binding { name = name, source = source, value = source, captured = true }),
         $"{name} = {source}")
-    | None -> fallback(Stdlib.String.trim(Stdlib.String.dropFirst(Stdlib.String.trim(out), 4)))
+    | None -> fallback(String.trim(String.dropFirst(String.trim(out), 4)))
 
 
 /// Run one REPL statement against the session: bind it if it's a `let <name> = ...`, else evaluate it.
@@ -76,18 +76,18 @@ let bindSession(state: State, name: String, rhs: String): (Option<Repl.Binding> 
 /// Pulled out so a pasted program can be folded through it statement by statement, which is what makes a
 /// paste behave exactly as if you'd typed the lines one at a time.
 let applyReplStatement(state: State, stmt: String): State =
-  let text = Stdlib.String.trim(stmt)
+  let text = String.trim(stmt)
   if text == "" then
     state
   else
     // One log line per source line, so a wrapped expression keeps its shape in the scrollback.
     let echoLines =
-      match Stdlib.String.split(text, "\n") with
+      match String.split(text, "\n") with
       | [first, ...rest] ->
-        Stdlib.List.prepend(
-          rest |> Stdlib.List.map(fun l -> "  " + l),
-          Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.cyan, "> ") + first)
-      | [] -> [ Stdlib.Cli.UI.Colors.colorize(Stdlib.Cli.UI.Colors.cyan, "> ") + text ]
+        List.prepend(
+          rest |> List.map(fun l -> "  " + l),
+          Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, "> ") + first)
+      | [] -> [ Cli.UI.Colors.colorize(Cli.UI.Colors.cyan, "> ") + text ]
 
     match Repl.parseLetBinding(text) with
     | Some(pair) ->
@@ -95,11 +95,8 @@ let applyReplStatement(state: State, stmt: String): State =
       let (bound, note) = bindSession(state, name, rhs)
       // A note may carry a second line (see `bindSession`'s fallback); one log entry per line keeps each
       // within the pane rather than clipping the tail of a long one.
-      let noteLines =
-        Stdlib.String.split(note, "\n")
-        |> Stdlib.List.map(fun l -> "  " + Stdlib.Cli.UI.Colors.dimText(l))
-
-      let logged = Stdlib.List.concat(state.repl.log, Stdlib.List.concat(echoLines, noteLines))
+      let noteLines = String.split(note, "\n") |> List.map(fun l -> "  " + Cli.UI.Colors.dimText(l))
+      let logged = List.concat(state.repl.log, List.concat(echoLines, noteLines))
       match bound with
       | Some(binding) ->
         { state with
@@ -112,13 +109,12 @@ let applyReplStatement(state: State, stmt: String): State =
     | None ->
       let output = evalToString(state, text)
       let resultLines =
-        Stdlib.String.split(output, "\n")
-        |> Stdlib.List.filter(fun l -> Stdlib.String.trim(l) != "")
-        |> Stdlib.List.map(fun l -> "  " + l)
+        String.split(output, "\n")
+        |> List.filter(fun l -> String.trim(l) != "")
+        |> List.map(fun l -> "  " + l)
 
       { state with
           repl =
             { state.repl with
-                last = Stdlib.String.trim(output)
-                log =
-                  Stdlib.List.concat(state.repl.log, Stdlib.List.concat(echoLines, resultLines)) } }
+                last = String.trim(output)
+                log = List.concat(state.repl.log, List.concat(echoLines, resultLines)) } }

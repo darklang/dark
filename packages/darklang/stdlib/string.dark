@@ -144,7 +144,7 @@ let append(s1: String, s2: String): String =
 
 /// `"a" + "b"` is `"ab"`
 impl Add for String =
-  let add = Stdlib.String.append
+  let add = String.append
 
 
 /// ...and the empty string is what `+` starts from

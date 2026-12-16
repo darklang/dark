@@ -19,44 +19,44 @@ test instanceAnswers =
 /// authoring, and it shows up in a listing by name.
 test instancesAreIsolated =
   match Instance.create() with
-  | Error(e) -> Stdlib.Test.fail($"first instance: {e}")
+  | Error(e) -> Test.fail($"first instance: {e}")
   | Ok(a) ->
     match Instance.create() with
     | Error(e) ->
       let _ = Instance.dispose(a)
-      Stdlib.Test.fail($"second instance: {e}")
+      Test.fail($"second instance: {e}")
     | Ok(b) ->
-      let suffix = Stdlib.display(Stdlib.Int64.random(100000, 999999))
+      let suffix = display(Int64.random(100000, 999999))
       let name = $"iso-{suffix}"
       let _ = Instance.run(a, [ "branch", "create", name ])
       let inA = Instance.output(a, [ "branches" ])
       let inB = Instance.output(b, [ "branches" ])
       let _ = Instance.dispose(a)
       let _ = Instance.dispose(b)
-      if Stdlib.Bool.not(Stdlib.String.contains(inA, name)) then
-        Stdlib.Test.fail(
+      if Bool.not(String.contains(inA, name)) then
+        Test.fail(
           $"the branch is missing from the instance that made it: {inA}")
-      else if Stdlib.String.contains(inB, name) then
-        Stdlib.Test.fail($"the branch leaked into a second instance: {inB}")
+      else if String.contains(inB, name) then
+        Test.fail($"the branch leaked into a second instance: {inB}")
       else
-        Stdlib.Test.Result.Pass
+        Test.Result.Pass
 
 
 /// Disposing an instance takes its store with it.
 test disposeRemovesTheStore =
   match Instance.create() with
-  | Error(e) -> Stdlib.Test.fail(e)
+  | Error(e) -> Test.fail(e)
   | Ok(i) ->
     let store = $"{i.dir}/data.db"
-    if Stdlib.Bool.not(Instance.storeExists(store)) then
+    if Bool.not(Instance.storeExists(store)) then
       let _ = Instance.dispose(i)
-      Stdlib.Test.fail($"a new instance has no store at {store}")
+      Test.fail($"a new instance has no store at {store}")
     else
       let _ = Instance.dispose(i)
       if Instance.storeExists(store) then
-        Stdlib.Test.fail($"dispose left {store} behind")
+        Test.fail($"dispose left {store} behind")
       else
-        Stdlib.Test.Result.Pass
+        Test.Result.Pass
 
 
 /// The workspace paints, on a terminal, in an instance of its own.
@@ -65,9 +65,8 @@ test disposeRemovesTheStore =
 /// Wait for the prompt's title and the footer before quitting. These are part of every
 /// initial frame, including an instance that has already been set up.
 test workspacePaints =
-  if Stdlib.Bool.not(Interactive.available()) then
-    Stdlib.Test.fail(
-      "expect is not installed, so the interactive tests cannot run")
+  if Bool.not(Interactive.available()) then
+    Test.fail("expect is not installed, so the interactive tests cannot run")
   else
     Instance.withInstance(fun i ->
       Interactive.expectSteps(
@@ -83,9 +82,8 @@ test workspacePaints =
 
 /// A `switch` in a running session moves it: the next command runs on the branch it landed on.
 test aSwitchMovesTheSession =
-  if Stdlib.Bool.not(Interactive.available()) then
-    Stdlib.Test.fail(
-      "expect is not installed, so the interactive tests cannot run")
+  if Bool.not(Interactive.available()) then
+    Test.fail("expect is not installed, so the interactive tests cannot run")
   else
     Instance.withInstance(fun i ->
       Interactive.expectSteps(
@@ -108,9 +106,8 @@ test aSwitchMovesTheSession =
 /// and `workspacePaints` failed there before the CLI had started. A live `sleep` must read
 /// as running; once killed it is a zombie until reaped, and must read as gone.
 test interactiveSeesWhetherTheChildIsRunning =
-  if Stdlib.Bool.not(Interactive.available()) then
-    Stdlib.Test.fail(
-      "expect is not installed, so the interactive tests cannot run")
+  if Bool.not(Interactive.available()) then
+    Test.fail("expect is not installed, so the interactive tests cannot run")
   else
     Instance.withInstance(fun i ->
       let script =
@@ -122,8 +119,8 @@ test interactiveSeesWhetherTheChildIsRunning =
           "set by [expr {[clock milliseconds] + 10000}]"
           "while {![child_gone $child]} {\n  if {[clock milliseconds] > $by} { puts \"AN EXITED CHILD READ AS RUNNING\"; exit 1 }\n  after 50\n}"
           "exit 0" ]
-        |> Stdlib.String.join("\n")
+        |> String.join("\n")
 
       match Interactive.runScript($"{i.dir}/liveness.exp", script) with
-      | Ok(_) -> Stdlib.Test.Result.Pass
-      | Error(out) -> Stdlib.Test.fail(out))
+      | Ok(_) -> Test.Result.Pass
+      | Error(out) -> Test.fail(out))

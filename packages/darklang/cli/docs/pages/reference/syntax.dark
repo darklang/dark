@@ -6,9 +6,9 @@ val aliases = [ "lang" ]
 /// The parser's keywords on two lines, so the list fits 80 columns.
 let keywordLines(): String =
   let keywords = LanguageTools.Parser.keywords
-  let half = (Stdlib.List.length(keywords) + 1) / 2
-  let first = Stdlib.String.join(Stdlib.List.take(keywords, half), ", ")
-  let rest = Stdlib.String.join(Stdlib.List.drop(keywords, half), ", ")
+  let half = (List.length(keywords) + 1) / 2
+  let first = String.join(List.take(keywords, half), ", ")
+  let rest = String.join(List.drop(keywords, half), ", ")
   $"{first},\n{rest}"
 
 
@@ -446,7 +446,7 @@ let total(item: Item): Int64 =
   subtotal + tax
 
 test totalAddsTax =
-  Stdlib.Test.equal(total(Item { price = 3, quantity = 2 }), 8)
+  Test.equal(total(Item { price = 3, quantity = 2 }), 8)
 ```
 
 A package module starts with the `module` keyword followed by its name.
@@ -459,16 +459,18 @@ for type annotations, evaluation, and updates.
 
 ### Qualified names
 
-The `Stdlib.` prefix in @Stdlib.String.length omits the owner name `Darklang.`.
+Standard library names need no prefix: @Stdlib.String.length is `String.length`
+from any module, unless something closer has that name. Then write
+@Stdlib.String.length; the `Stdlib.` prefix omits the owner name `Darklang.`.
 When calling a function under a different owner, include the owner in its name.
 
-Bindings hold values. Use a module name such as `Stdlib.String` directly when
+Bindings hold values. Use a module name such as `String` directly when
 qualifying a call. See `dark docs functions` for how calls resolve names.
 
 ### Test declarations
 
 ```dark typecheck
-test addition = Stdlib.Test.equal(2 + 2, 4)
+test addition = Test.equal(2 + 2, 4)
 ```
 
 `test name = expression` declares a package test.

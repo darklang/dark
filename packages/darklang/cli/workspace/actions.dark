@@ -9,7 +9,7 @@ let askDialog(state: State, dialog: Dialog): State =
 
 
 let branchAsk(state: State, action: BranchOperation): State =
-  match Stdlib.List.getAt(branchListRows(state), state.onboarding.workspace.branchAt) with
+  match List.getAt(branchListRows(state), state.onboarding.workspace.branchAt) with
   | Some(b) when b.detail == "new" || b.id == SCM.Branch.mainBranchId ->
     showNotice(state, "Select a branch other than main.", MessageKind.Refused)
   | Some(b) -> askDialog(state, Dialog.BranchAction(action, b))
@@ -68,27 +68,22 @@ let quitAnswered(state: State, from: String, ch: Option<String>): Step =
     Step.Continue(closed)
 
 
-let renderDialog(
-  dialog: Dialog,
-  region: Stdlib.Cli.UI.Layout.Region)
-  : List<Stdlib.Cli.UI.Layout.Span> =
-  let width = Stdlib.max(1, region.cols - 4)
+let renderDialog(dialog: Dialog, region: Cli.UI.Layout.Region): List<Cli.UI.Layout.Span> =
+  let width = max(1, region.cols - 4)
   let title = wrapRow(width, dialogTitle(dialog))
   let action =
     "  "
     + (dialogKeys(dialog)
-       |> Stdlib.List.map(fun((k, what)) -> k + " " + what)
-       |> Stdlib.String.join("    "))
+       |> List.map(fun((k, what)) -> k + " " + what)
+       |> String.join("    "))
 
-  let rows = Stdlib.min(region.rows, Stdlib.List.length(title) + 3)
+  let rows = min(region.rows, List.length(title) + 3)
   let box = { region with top = region.top + (region.rows - rows) / 2, rows = rows }
   shadedBlock(
     box,
     panelShade,
-    Stdlib.List.flatten(
-      [ [ "" ]
-        title |> Stdlib.List.map(fun line -> "  " + Stdlib.Cli.UI.Colors.boldText(line))
-        [ action ] ]))
+    List.flatten(
+      [ [ "" ], title |> List.map(fun line -> "  " + Cli.UI.Colors.boldText(line)), [ action ] ]))
 
 
 /// Use the same validation and branch switching as a command typed at the prompt.
@@ -96,17 +91,16 @@ let commandAction(state: State, command: String, args: List<String>): (State * U
   let (ran, output) =
     captureOutputAnd(fun () -> Registry.executeCommand(command, classicState(state), args))
 
-  let lines = Stdlib.String.splitOnNewline(Stdlib.String.trimEnd(output))
+  let lines = String.splitOnNewline(String.trimEnd(output))
   let ok = ran.exitCode == 0
   let note =
     lines
-    |> Stdlib.List.map(fun line -> Stdlib.String.trim(Stdlib.Cli.Tui.Text.stripSgr(line)))
-    |> Stdlib.List.findFirst(fun line ->
-      if ok then line != "" else Stdlib.String.startsWith(line, View.errorMarker))
-    |> Stdlib.Option.withDefault(
-      if ok then "Done" else "Command failed. See the prompt for details.")
+    |> List.map(fun line -> String.trim(Cli.Tui.Text.stripSgr(line)))
+    |> List.findFirst(fun line ->
+      if ok then line != "" else String.startsWith(line, Message.errorMarker))
+    |> Option.withDefault(if ok then "Done" else "Command failed. See the prompt for details.")
 
-  let logged = onboardingLogged(state, Stdlib.List.append(lines, ""))
+  let logged = onboardingLogged(state, List.append(lines, ""))
   let moved =
     if ran.currentBranchId == state.branchId then
       logged
@@ -127,21 +121,19 @@ let commandAction(state: State, command: String, args: List<String>): (State * U
 /// After a rename from <param old> to <param target>: close the old name's tab, select the new
 /// name in the tree and show it.
 let renameShown(state: State, old: String, target: String): State =
-  let path = Stdlib.String.split(old, ".")
+  let path = String.split(old, ".")
   let tabs = panelTabs(state)
-  let at =
-    Stdlib.List.findFirstIndex(tabs, fun tab -> Stdlib.List.append(tab.modules, tab.name) == path)
-
+  let at = List.findFirstIndex(tabs, fun tab -> List.append(tab.modules, tab.name) == path)
   let closed =
     match at with
     | Some(i) -> tabClosed(state, i)
     | None -> state
 
-  let newPath = Stdlib.String.split(target, ".")
+  let newPath = String.split(target, ".")
   let tree = closed.onboarding.tree
   let selected =
-    Stdlib.List.findFirstIndex(tree.rows, fun row -> row.path == newPath)
-    |> Stdlib.Option.withDefault(tree.selected)
+    List.findFirstIndex(tree.rows, fun row -> row.path == newPath)
+    |> Option.withDefault(tree.selected)
 
   let placed = withTree(closed, { tree with selected = selected })
   match referenceAt(placed.branchId, newPath) with
@@ -150,7 +142,7 @@ let renameShown(state: State, old: String, target: String): State =
 
 
 let branchConfirmed(state: State, op: BranchOperation, branch: BranchChoice): State =
-  let id = Stdlib.display(branch.id)
+  let id = display(branch.id)
   match SCM.PackageOps.resolveBranchRef(id) with
   | Found(current) when current == branch.id && current != SCM.Branch.mainBranchId ->
     let (cmd, args) =
@@ -160,14 +152,14 @@ let branchConfirmed(state: State, op: BranchOperation, branch: BranchChoice): St
       | Archive -> ("branch", [ "archive", id, "-y" ])
 
     let (next, code) = commandAction(state, cmd, args)
-    let named = { next with message = Stdlib.String.replaceAll(next.message, id, branch.name) }
+    let named = { next with message = String.replaceAll(next.message, id, branch.name) }
     if code == 0 then branchesOpened(named) else named
   | _ ->
     showNotice(state, "That branch is gone: merged or archived meanwhile.", MessageKind.Refused)
 
 
 let conflictResolved(state: State, id: String, choice: ConflictChoice): State =
-  match SCM.Conflicts.pending() |> Stdlib.List.findFirst(fun c -> c.id == id) with
+  match SCM.Conflicts.pending() |> List.findFirst(fun c -> c.id == id) with
   | None -> showNotice(state, "That conflict is no longer pending.", MessageKind.Refused)
   | Some(c) ->
     let selected =
@@ -184,10 +176,10 @@ let conflictResolved(state: State, id: String, choice: ConflictChoice): State =
         when SCM.Conflicts.aboutABinding(c.kind) && candidate.hash == c.autoResolvedTo ->
         [ "ack", id ]
       | Some(candidate) ->
-        let first = Stdlib.List.head(c.candidates)
+        let first = List.head(c.candidates)
         [ "override", id, if first == Some(candidate) then "A" else "B" ]
 
-    if Stdlib.List.isEmpty(args) then
+    if List.isEmpty(args) then
       showNotice(state, "That version is unavailable.", MessageKind.Refused)
     else
       let (next, _code) = commandAction(state, "conflicts", args)
@@ -204,10 +196,9 @@ let traceDeleted(state: State, id: String): State =
     let last = if workspace.lastTrace == id then "" else workspace.lastTrace
     let keep(line: String): Bool = traceIn(line) != Some(Text.shortIdText(id))
     let tabs =
-      panelTabs(state)
-      |> Stdlib.List.map(fun tab -> { tab with lines = Stdlib.List.filter(tab.lines, keep) })
+      panelTabs(state) |> List.map(fun tab -> { tab with lines = List.filter(tab.lines, keep) })
 
-    let log = Stdlib.List.filter(state.onboarding.log, keep)
+    let log = List.filter(state.onboarding.log, keep)
     let cleared = { state with onboarding = { state.onboarding with log = log } }
     let next =
       tabShown(
@@ -221,8 +212,8 @@ let traceDeleted(state: State, id: String): State =
 let handleWorkspaceDialog(
   state: State,
   dialog: Dialog,
-  key: Stdlib.Cli.Stdin.Key.Key,
-  modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers,
+  key: Cli.Stdin.Key.Key,
+  modifiers: Cli.Stdin.Modifiers.Modifiers,
   ch: Option<String>)
   : State =
   let closed = withWorkspace(state, { state.onboarding.workspace with dialog = None })
@@ -243,7 +234,7 @@ let traceAction(state: State, id: String, action: String): Step =
     | "x" -> Step.Continue(askDialog(state, Dialog.DeleteTrace(run.id)))
     | "r" -> Step.Launch(state, "traces resume " + run.id)
     | "p" ->
-      let wanted = Stdlib.Bool.not(run.pinned)
+      let wanted = Bool.not(run.pinned)
       if Tracing.Store.setPinned(run.id, wanted) then
         let refreshed = showTrace(state, run.id)
         let note = if wanted then "Trace pinned" else "Trace unpinned"

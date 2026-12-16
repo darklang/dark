@@ -7,9 +7,9 @@ let formatDocComment(description: String): String =
     ""
   else
     description
-    |> Stdlib.String.split("\n")
-    |> Stdlib.List.map(fun line -> if line == "" then "///" else $"/// {line}")
-    |> Stdlib.String.join("\n")
+    |> String.split("\n")
+    |> List.map(fun line -> if line == "" then "///" else $"/// {line}")
+    |> String.join("\n")
     |> (fun s -> s + "\n")
 
 
@@ -19,23 +19,23 @@ let formatDocComment(description: String): String =
 /// line as the thing it documents would comment that thing out. This is the form used inside a
 /// declaration -- for a field, a case or a parameter -- where the surrounding doc may otherwise be
 /// laid out on one line.
-let inlineDocDoc(description: String): Option<Stdlib.Pretty.Doc> =
+let inlineDocDoc(description: String): Option<Pretty.Doc> =
   if description == "" then
     None
   else
     description
-    |> Stdlib.String.split("\n")
-    |> Stdlib.List.map(fun line -> Stdlib.Pretty.text(if line == "" then "///" else $"/// {line}"))
+    |> String.split("\n")
+    |> List.map(fun line -> Pretty.text(if line == "" then "///" else $"/// {line}"))
     |> (fun docs ->
-          Stdlib.Pretty.join(docs, Stdlib.Pretty.Doc.HardLine)
-          |> (fun doc -> Some(Stdlib.Pretty.Doc.Concat(doc, Stdlib.Pretty.Doc.HardLine))))
+          Pretty.join(docs, Pretty.Doc.HardLine)
+          |> (fun doc -> Some(Pretty.Doc.Concat(doc, Pretty.Doc.HardLine))))
 
 
 /// <param doc>, with <param description> written above it as `///` lines.
-let withInlineDoc(description: String, doc: Stdlib.Pretty.Doc): Stdlib.Pretty.Doc =
+let withInlineDoc(description: String, doc: Pretty.Doc): Pretty.Doc =
   match inlineDocDoc(description) with
   | None -> doc
-  | Some(docLines) -> Stdlib.Pretty.Doc.Concat(docLines, doc)
+  | Some(docLines) -> Pretty.Doc.Concat(docLines, doc)
 
 
 /// Format a hash for display when PM lookup fails.
@@ -45,7 +45,7 @@ let shortHash(hash: LanguageTools.ProgramTypes.Hash): String =
 
 module NameResolutionError =
   let source(originalName: List<String>): String =
-    Stdlib.String.join(originalName, ".")
+    String.join(originalName, ".")
 
 
   let error(
@@ -53,8 +53,8 @@ module NameResolutionError =
     nre: LanguageTools.ProgramTypes.NameResolutionError)
     : String =
     match nre with
-    | NotFound -> Stdlib.String.join(originalName, ".") + " not found"
-    | InvalidName -> Stdlib.String.join(originalName, ".") + " is not a valid name"
+    | NotFound -> String.join(originalName, ".") + " not found"
+    | InvalidName -> String.join(originalName, ".") + " is not a valid name"
 
 
 /// The store's bindings for the names a file uses, read in one go, so that naming each reference
@@ -78,7 +78,7 @@ let bindingKey(
   : String =
   LanguageTools.ProgramTypes.ItemKind.toString(kind)
   + "|"
-  + Stdlib.String.join(Stdlib.List.prepend(location.modules, location.owner), ".")
+  + String.join(List.prepend(location.modules, location.owner), ".")
   + "."
   + location.name
 
@@ -88,15 +88,15 @@ let knownBindings(branchId: Uuid, names: List<String>): KnownBindings =
   KnownBindings
     { names =
         names
-        |> Stdlib.List.map(fun n -> (n, ()))
-        |> Stdlib.Dict.fromList
+        |> List.map(fun n -> (n, ()))
+        |> Dict.fromList
       bound =
         LanguageTools.PackageManager.bindingsNamed(branchId, names)
-        |> Stdlib.List.map(fun b ->
+        |> List.map(fun b ->
           let (location, kind) = b
           (bindingKey(kind, location), ()))
-        |> Stdlib.Dict.fromList
-      segments = Stdlib.Dict.empty }
+        |> Dict.fromList
+      segments = Dict.empty }
 
 
 // Context for relative name resolution - when we know what module we're currently in,
@@ -195,19 +195,19 @@ module Context =
         currentFunction = None
         width = 80
         preferredLocation = None
-        liveValues = Stdlib.Dict.empty
+        liveValues = Dict.empty
         breakForValues = false
-        comments = Stdlib.Dict.empty
-        trailingComments = Stdlib.Dict.empty
-        localFns = Stdlib.Dict.empty
+        comments = Dict.empty
+        trailingComments = Dict.empty
+        localFns = Dict.empty
         oneLine = false
         compactFnBody = false
         hasComments = false
-        tripleQuoted = Stdlib.Dict.empty
-        spreads = Stdlib.Dict.empty
-        spellings = Stdlib.Dict.empty
-        textParts = Stdlib.Dict.empty
-        localNames = Stdlib.Dict.empty
+        tripleQuoted = Dict.empty
+        spreads = Dict.empty
+        spellings = Dict.empty
+        textParts = Dict.empty
+        localNames = Dict.empty
         knownBindings = None
         bareNumbers = None }
 
@@ -227,19 +227,19 @@ module Context =
         currentFunction = None
         width = 80
         preferredLocation = None
-        liveValues = Stdlib.Dict.empty
+        liveValues = Dict.empty
         breakForValues = false
-        comments = Stdlib.Dict.empty
-        trailingComments = Stdlib.Dict.empty
-        localFns = Stdlib.Dict.empty
+        comments = Dict.empty
+        trailingComments = Dict.empty
+        localFns = Dict.empty
         oneLine = false
         compactFnBody = false
         hasComments = false
-        tripleQuoted = Stdlib.Dict.empty
-        spreads = Stdlib.Dict.empty
-        spellings = Stdlib.Dict.empty
-        textParts = Stdlib.Dict.empty
-        localNames = Stdlib.Dict.empty
+        tripleQuoted = Dict.empty
+        spreads = Dict.empty
+        spellings = Dict.empty
+        textParts = Dict.empty
+        localNames = Dict.empty
         knownBindings = None
         bareNumbers = None }
 
@@ -251,14 +251,11 @@ module Context =
 
 /// Whether <param id>, a sized number, prints without its suffix.
 let suffix(ctx: Context, id: UInt64, written: String): String =
-  if Stdlib.Dict.containsKey(bareNumbers(ctx), Stdlib.display(id)) then
-    ""
-  else
-    written
+  if Dict.containsKey(bareNumbers(ctx), display(id)) then "" else written
 
 
 let bareNumbers(ctx: Context): Dict<String, Bool> =
-  Stdlib.Option.withDefault(ctx.bareNumbers, Dict {})
+  Option.withDefault(ctx.bareNumbers, Dict {})
 
 
 /// <param ctx> knowing which of the sized numbers in <param op> need no suffix, unless it already
@@ -334,7 +331,7 @@ module FQValueName =
   module Builtin =
     let fullForReference(t: LanguageTools.ProgramTypes.FQValueName.Builtin): String =
       let namePart = t.name
-      let versionPart = if t.version == 0 then "" else $"_v{Stdlib.display(t.version)}"
+      let versionPart = if t.version == 0 then "" else $"_v{display(t.version)}"
       $"Builtin.{namePart}{versionPart}"
 
 
@@ -371,7 +368,7 @@ module FQFnName =
   module Builtin =
     let fullForReference(t: LanguageTools.ProgramTypes.FQFnName.Builtin): String =
       let namePart = t.name
-      let versionPart = if t.version == 0 then "" else $"_v{Stdlib.display(t.version)}"
+      let versionPart = if t.version == 0 then "" else $"_v{display(t.version)}"
       $"Builtin.{namePart}{versionPart}"
 
 
@@ -410,9 +407,9 @@ let isBound(
   location: LanguageTools.ProgramTypes.ItemLocation)
   : Bool =
   match known with
-  | Some(k) when Stdlib.Dict.containsKey(k.names, location.name) ->
-    Stdlib.Dict.containsKey(k.bound, bindingKey(kind, location))
-  | _ -> Stdlib.Option.isSome(LanguageTools.PackageManager.findItem(branchId, kind, location))
+  | Some(k) when Dict.containsKey(k.names, location.name) ->
+    Dict.containsKey(k.bound, bindingKey(kind, location))
+  | _ -> Option.isSome(LanguageTools.PackageManager.findItem(branchId, kind, location))
 
 
 /// The module segments to write before <param location>'s name from <param currentModule>: the
@@ -420,8 +417,8 @@ let isBound(
 /// resolver would find first.
 ///
 /// A candidate is reached either through the part of the path it shares with the current
-/// module, or through the resolver's fallbacks: `Darklang.` in front of `Stdlib.`, a scaffolding
-/// owner, the bare `Option` and `Result`. A nearer binding of the same name shadows it: a
+/// module, or through the resolver's fallbacks: Stdlib itself, `Darklang.` in front of `Stdlib.`,
+/// a scaffolding owner, the bare `Option` and `Result`. A nearer binding of the same name shadows it: a
 /// deeper module's for the first kind, any module's for a fallback. Fns and values share bare
 /// names, and `Zero.zero` is read as trait `Zero`'s method before it is read as a fn.
 let referenceSegments(
@@ -435,10 +432,10 @@ let referenceSegments(
   let found =
     match known with
     | Some(k) ->
-      if Stdlib.Dict.isEmpty(k.segments) then
+      if Dict.isEmpty(k.segments) then
         None
       else
-        Stdlib.Dict.get(k.segments, segmentsKey(kind, location, currentModule, minSegments))
+        Dict.get(k.segments, segmentsKey(kind, location, currentModule, minSegments))
     | None -> None
 
   match found with
@@ -453,11 +450,36 @@ let segmentsKey(
   currentModule: List<String>,
   minSegments: Int64)
   : String =
-  bindingKey(kind, location)
-  + "|"
-  + Stdlib.String.join(currentModule, ".")
-  + "|"
-  + Stdlib.display(minSegments)
+  bindingKey(kind, location) + "|" + String.join(currentModule, ".") + "|" + display(minSegments)
+
+
+/// Type names the parser reads as primitives, so a written type path cannot start with one.
+val primitiveTypeNames =
+  [ "Unit"
+    "Bool"
+    "BigInt"
+    "Int8"
+    "UInt8"
+    "Int16"
+    "UInt16"
+    "Int32"
+    "UInt32"
+    "Int64"
+    "UInt64"
+    "Int128"
+    "UInt128"
+    "Float64"
+    "Float32"
+    "Decimal"
+    "Char"
+    "String"
+    "DateTime"
+    "Uuid"
+    "Bytes"
+    "Int"
+    "Float"
+    "List"
+    "Dict" ]
 
 
 /// <fn referenceSegments>, worked out rather than looked up.
@@ -469,9 +491,9 @@ let referenceSegmentsWorkedOut(
   currentModule: List<String>,
   minSegments: Int64)
   : List<String> =
-  let fullPath = Stdlib.List.prepend(location.modules, location.owner)
-  let len = Stdlib.List.length(fullPath)
-  let depth = Stdlib.List.length(currentModule)
+  let fullPath = List.prepend(location.modules, location.owner)
+  let len = List.length(fullPath)
+  let depth = List.length(currentModule)
   let shared = LanguageTools.PackageManager.countMatchingPrefix(currentModule, fullPath)
   let alwaysBare =
     fullPath == [ "Darklang", "Stdlib", "Option" ] && location.name == "Option"
@@ -479,23 +501,34 @@ let referenceSegmentsWorkedOut(
 
   let fallbackOwner =
     shared == 0
-    && (Stdlib.List.head(fullPath) == Some("Darklang")
-        && Stdlib.List.getAt(fullPath, 1) == Some("Stdlib")
-        || Stdlib.List.contains([ "Tests", "CliScript", "" ], location.owner))
+    && (List.head(fullPath) == Some("Darklang") && List.getAt(fullPath, 1) == Some("Stdlib")
+        || List.contains([ "Tests", "CliScript", "" ], location.owner))
+
+  // Last of all the resolver tries Stdlib, so `Darklang.Stdlib.List.map` can be written
+  // `List.map`. Not a type whose path would start with a primitive's name: in a type,
+  // `BigInt.ParseError` reads as `BigInt`.
+  let stdlibFallback =
+    shared < 2
+    && List.take(fullPath, 2) == [ "Darklang", "Stdlib" ]
+    && Bool.not(
+      kind == LanguageTools.ProgramTypes.ItemKind.Type
+      && (match List.getAt(fullPath, 2) with
+          | Some(first) -> List.contains(primitiveTypeNames, first)
+          | None -> false))
 
   // (segments dropped, reached by a fallback), most dropped first.
   let candidates =
-    Stdlib.List.flatten(
+    List.flatten(
       [ if alwaysBare then [ (len, true) ] else []
         [ (shared, false) ]
+        if stdlibFallback then [ (2, true) ] else []
         if fallbackOwner then [ (1, true) ] else []
-        (Stdlib.List.checkedRange(0, shared - 1) |> Stdlib.Result.withDefault([]))
-        |> Stdlib.List.reverse
-        |> Stdlib.List.map(fun d -> (d, false)) ])
-    |> Stdlib.List.filter(fun c ->
-      len - Stdlib.Tuple2.first(c) >= minSegments && Stdlib.Tuple2.first(c) <= len)
-    |> Stdlib.List.uniqueBy(fun c -> Stdlib.Tuple2.first(c))
-    |> Stdlib.List.sortBy(fun c -> 0 - Stdlib.Tuple2.first(c))
+        (List.checkedRange(0, shared - 1) |> Result.withDefault([]))
+        |> List.reverse
+        |> List.map(fun d -> (d, false)) ])
+    |> List.filter(fun c -> len - Tuple2.first(c) >= minSegments && Tuple2.first(c) <= len)
+    |> List.uniqueBy(fun c -> Tuple2.first(c))
+    |> List.sortBy(fun c -> 0 - Tuple2.first(c))
 
   let kinds =
     match kind with
@@ -512,28 +545,26 @@ let referenceSegmentsWorkedOut(
 
   let shadowed(candidate: (Int64 * Bool)): Bool =
     let (dropped, viaFallback) = candidate
-    let segments = Stdlib.List.drop(fullPath, dropped)
+    let segments = List.drop(fullPath, dropped)
     let firstK = if viaFallback then 0 else dropped + 1
     let nearer =
-      (Stdlib.List.checkedRange(firstK, depth) |> Stdlib.Result.withDefault([]))
-      |> Stdlib.List.any(fun k ->
-        match atPath(
-                Stdlib.List.concat(Stdlib.List.take(currentModule, k), segments),
-                location.name) with
+      (List.checkedRange(firstK, depth) |> Result.withDefault([]))
+      |> List.any(fun k ->
+        match atPath(List.concat(List.take(currentModule, k), segments), location.name) with
         | Some(other) when other != location ->
-          kinds |> Stdlib.List.any(fun kd -> isBound(branchId, known, kd, other))
+          kinds |> List.any(fun kd -> isBound(branchId, known, kd, other))
         | _ -> false)
 
     // `A.f` is read as trait A's method first, through any module.
     let traitFirst =
       kind == LanguageTools.ProgramTypes.ItemKind.Fn
-      && Stdlib.Bool.not(Stdlib.List.isEmpty(segments))
-      && ((Stdlib.List.checkedRange(0, depth) |> Stdlib.Result.withDefault([]))
-          |> Stdlib.List.any(fun k ->
-            let path = Stdlib.List.concat(Stdlib.List.take(currentModule, k), segments)
-            match Stdlib.List.last(path) with
+      && Bool.not(List.isEmpty(segments))
+      && ((List.checkedRange(0, depth) |> Result.withDefault([]))
+          |> List.any(fun k ->
+            let path = List.concat(List.take(currentModule, k), segments)
+            match List.last(path) with
             | Some(last) ->
-              match atPath(Stdlib.List.dropLast(path), last) with
+              match atPath(List.dropLast(path), last) with
               | Some(traitAt) ->
                 isBound(branchId, known, LanguageTools.ProgramTypes.ItemKind.Trait, traitAt)
               | None -> false
@@ -541,8 +572,8 @@ let referenceSegmentsWorkedOut(
 
     nearer || traitFirst
 
-  match Stdlib.List.findFirst(candidates, fun c -> Stdlib.Bool.not(shadowed(c))) with
-  | Some((dropped, _)) -> Stdlib.List.drop(fullPath, dropped)
+  match List.findFirst(candidates, fun c -> Bool.not(shadowed(c))) with
+  | Some((dropped, _)) -> List.drop(fullPath, dropped)
   | None -> fullPath
 
 
@@ -561,7 +592,7 @@ let resolvableName(
   location: LanguageTools.ProgramTypes.ItemLocation,
   written: List<String>)
   : String =
-  let writtenBare = Stdlib.List.length(written) == 1
+  let writtenBare = List.length(written) == 1
   let segmentsAtLeast(n: Int64): List<String> =
     referenceSegments(ctx.branchId, ctx.knownBindings, kind, location, ctx.currentModule, n)
 
@@ -570,8 +601,7 @@ let resolvableName(
   let isSelf =
     match ctx.currentFunction with
     | Some((fnName, _)) ->
-      fnName == location.name
-      && Stdlib.List.prepend(location.modules, location.owner) == ctx.currentModule
+      fnName == location.name && List.prepend(location.modules, location.owner) == ctx.currentModule
     | None -> false
 
   // A name written bare already read as this item where it is, so it still will. Only a name
@@ -581,8 +611,8 @@ let resolvableName(
       false
     else
       match kind with
-      | Fn -> isSelf || Stdlib.Dict.containsKey(ctx.localNames, location.name)
-      | Value -> Stdlib.Dict.containsKey(ctx.localNames, location.name)
+      | Fn -> isSelf || Dict.containsKey(ctx.localNames, location.name)
+      | Value -> Dict.containsKey(ctx.localNames, location.name)
       | _ -> false
 
   let least = leastSegments(ctx.currentModule, written)
@@ -594,20 +624,20 @@ let resolvableName(
   let name = formatName(location.name)
   match segments with
   | [] -> name
-  | segments -> Stdlib.String.join(segments, ".") + "." + name
+  | segments -> String.join(segments, ".") + "." + name
 
 
 /// The fewest module segments a reference written <param written> keeps in
 /// <param currentModule>. In a test module a name keeps the modules it was written with, less a
 /// leading `Darklang.`: a test reads better saying `Stdlib.List.length` than `length`.
 let leastSegments(currentModule: List<String>, written: List<String>): Int64 =
-  if Stdlib.List.contains(currentModule, "Tests") then
+  if List.contains(currentModule, "Tests") then
     let writtenModules =
       match written with
-      | ["Darklang", ...rest] -> Stdlib.List.length(rest) - 1
-      | _ -> Stdlib.List.length(written) - 1
+      | ["Darklang", ...rest] -> List.length(rest) - 1
+      | _ -> List.length(written) - 1
 
-    Stdlib.max(0, writtenModules)
+    max(0, writtenModules)
   else
     0
 
@@ -620,16 +650,16 @@ let segmentsFor(
   modules: List<(List<String> * List<References.Reference>)>)
   : Dict<String, List<String>> =
   modules
-  |> Stdlib.List.fold(Stdlib.Dict.empty, fun(acc, m) ->
+  |> List.fold(Dict.empty, fun(acc, m) ->
     let (path, refs) = m
     refs
-    |> Stdlib.List.fold(acc, fun(acc, r) ->
+    |> List.fold(acc, fun(acc, r) ->
       let n = leastSegments(path, r.written)
       let key = segmentsKey(r.kind, r.location, path, n)
-      if Stdlib.Dict.containsKey(acc, key) then
+      if Dict.containsKey(acc, key) then
         acc
       else
-        Stdlib.Dict.set(
+        Dict.set(
           acc,
           key,
           referenceSegmentsWorkedOut(branchId, Some(known), r.kind, r.location, path, n))))
@@ -678,64 +708,60 @@ module References =
     match t with
     | TStream(inner) -> inTypeRef(inner)
     | TList(inner) -> inTypeRef(inner)
-    | TDict(key, value) -> Stdlib.List.concat(inTypeRef(key), inTypeRef(value))
+    | TDict(key, value) -> List.concat(inTypeRef(key), inTypeRef(value))
     | TTuple(first, second, rest) ->
-      Stdlib.List.flatten([ inTypeRef(first), inTypeRef(second), inTypeRefs(rest) ])
+      List.flatten([ inTypeRef(first), inTypeRef(second), inTypeRefs(rest) ])
     | TCustomType(name, typeArgs) ->
-      Stdlib.List.concat(
-        inName(LanguageTools.ProgramTypes.ItemKind.Type, name),
-        inTypeRefs(typeArgs))
-    | TFn(args, ret) -> Stdlib.List.concat(inTypeRefs(args), inTypeRef(ret))
+      List.concat(inName(LanguageTools.ProgramTypes.ItemKind.Type, name), inTypeRefs(typeArgs))
+    | TFn(args, ret) -> List.concat(inTypeRefs(args), inTypeRef(ret))
     | _ -> []
 
 
   let inTypeRefs(ts: List<LanguageTools.ProgramTypes.TypeReference>): List<Reference> =
     match ts with
     | [] -> []
-    | [t, ...rest] -> Stdlib.List.concat(inTypeRef(t), inTypeRefs(rest))
+    | [t, ...rest] -> List.concat(inTypeRef(t), inTypeRefs(rest))
 
 
   let inExpr(e: LanguageTools.ProgramTypes.Expr): List<Reference> =
     match e with
     | EString(_, segments) -> inSegments(segments)
     | EIf(_, cond, thenExpr, elseExpr) ->
-      Stdlib.List.flatten([ inExpr(cond), inExpr(thenExpr), inOptionalExpr(elseExpr) ])
-    | EPipe(_, lhs, parts) -> Stdlib.List.concat(inExpr(lhs), inPipeExprs(parts))
-    | EMatch(_, arg, cases) -> Stdlib.List.concat(inExpr(arg), inMatchCases(cases))
+      List.flatten([ inExpr(cond), inExpr(thenExpr), inOptionalExpr(elseExpr) ])
+    | EPipe(_, lhs, parts) -> List.concat(inExpr(lhs), inPipeExprs(parts))
+    | EMatch(_, arg, cases) -> List.concat(inExpr(arg), inMatchCases(cases))
     | ELet(_, _, typ, value, body) ->
-      Stdlib.List.flatten([ inTypeRefs(Stdlib.Option.toList(typ)), inExpr(value), inExpr(body) ])
+      List.flatten([ inTypeRefs(Option.toList(typ)), inExpr(value), inExpr(body) ])
     | EList(_, items) -> inExprs(items)
     | EDict(_, pairs) ->
       inExprs(
-        Stdlib.List.flatten(
-          Stdlib.List.map(pairs, fun pair ->
+        List.flatten(
+          List.map(pairs, fun pair ->
             let (k, v) = pair
             [ k, v ])))
     | ETuple(_, first, second, rest) ->
-      Stdlib.List.flatten([ inExpr(first), inExpr(second), inExprs(rest) ])
+      List.flatten([ inExpr(first), inExpr(second), inExprs(rest) ])
     | EApply(_, fnExpr, typeArgs, args) ->
-      Stdlib.List.flatten([ inExpr(fnExpr), inTypeRefs(typeArgs), inExprs(args) ])
-    | EFnName(_, name, _, typeArgs) -> Stdlib.List.concat(inFnName(name), inTypeRefs(typeArgs))
+      List.flatten([ inExpr(fnExpr), inTypeRefs(typeArgs), inExprs(args) ])
+    | EFnName(_, name, _, typeArgs) -> List.concat(inFnName(name), inTypeRefs(typeArgs))
     | ELambda(_, _, body) -> inExpr(body)
-    | EInfix(_, _, lhs, rhs, _) -> Stdlib.List.concat(inExpr(lhs), inExpr(rhs))
+    | EInfix(_, _, lhs, rhs, _) -> List.concat(inExpr(lhs), inExpr(rhs))
     | ERecord(_, typeName, typeArgs, fields) ->
-      Stdlib.List.flatten(
+      List.flatten(
         [ inName(LanguageTools.ProgramTypes.ItemKind.Type, typeName)
           inTypeRefs(typeArgs)
-          inExprs(Stdlib.List.map(fields, fun f -> Stdlib.Tuple2.second(f))) ])
+          inExprs(List.map(fields, fun f -> Tuple2.second(f))) ])
     | ERecordFieldAccess(_, record, _) -> inExpr(record)
     | ERecordUpdate(_, record, updates) ->
-      Stdlib.List.concat(
-        inExpr(record),
-        inExprs(Stdlib.List.map(updates, fun u -> Stdlib.Tuple2.second(u))))
+      List.concat(inExpr(record), inExprs(List.map(updates, fun u -> Tuple2.second(u))))
     | EEnum(_, typeName, typeArgs, _, fields) ->
-      Stdlib.List.flatten(
+      List.flatten(
         [ inName(LanguageTools.ProgramTypes.ItemKind.Type, typeName)
           inTypeRefs(typeArgs)
           inExprs(fields) ])
     | EValue(_, name) -> inName(LanguageTools.ProgramTypes.ItemKind.Value, name)
     | EUnwrap(_, operand) -> inExpr(operand)
-    | EStatement(_, first, next) -> Stdlib.List.concat(inExpr(first), inExpr(next))
+    | EStatement(_, first, next) -> List.concat(inExpr(first), inExpr(next))
     | _ -> []
 
 
@@ -748,21 +774,21 @@ module References =
   let inExprs(es: List<LanguageTools.ProgramTypes.Expr>): List<Reference> =
     match es with
     | [] -> []
-    | [e, ...rest] -> Stdlib.List.concat(inExpr(e), inExprs(rest))
+    | [e, ...rest] -> List.concat(inExpr(e), inExprs(rest))
 
 
   let inSegments(segments: List<LanguageTools.ProgramTypes.StringSegment>): List<Reference> =
     match segments with
     | [] -> []
     | [StringText(_), ...rest] -> inSegments(rest)
-    | [StringInterpolation(e), ...rest] -> Stdlib.List.concat(inExpr(e), inSegments(rest))
+    | [StringInterpolation(e), ...rest] -> List.concat(inExpr(e), inSegments(rest))
 
 
   let inMatchCases(cases: List<LanguageTools.ProgramTypes.MatchCase>): List<Reference> =
     match cases with
     | [] -> []
     | [c, ...rest] ->
-      Stdlib.List.flatten([ inOptionalExpr(c.whenCondition), inExpr(c.rhs), inMatchCases(rest) ])
+      List.flatten([ inOptionalExpr(c.whenCondition), inExpr(c.rhs), inMatchCases(rest) ])
 
 
   let inPipeExprs(parts: List<LanguageTools.ProgramTypes.PipeExpr>): List<Reference> =
@@ -774,14 +800,12 @@ module References =
         | EPipeLambda(_, _, body) -> inExpr(body)
         | EPipeInfix(_, _, rhs, _) -> inExpr(rhs)
         | EPipeFnCall(_, name, typeArgs, args, _) ->
-          Stdlib.List.flatten([ inFnName(name), inTypeRefs(typeArgs), inExprs(args) ])
+          List.flatten([ inFnName(name), inTypeRefs(typeArgs), inExprs(args) ])
         | EPipeEnum(_, typeName, _, fields) ->
-          Stdlib.List.concat(
-            inName(LanguageTools.ProgramTypes.ItemKind.Type, typeName),
-            inExprs(fields))
+          List.concat(inName(LanguageTools.ProgramTypes.ItemKind.Type, typeName), inExprs(fields))
         | EPipeVariable(_, _, args) -> inExprs(args)
 
-      Stdlib.List.concat(here, inPipeExprs(rest))
+      List.concat(here, inPipeExprs(rest))
 
 
 /// The names <param p> binds.
@@ -789,9 +813,9 @@ let letPatternNames(p: LanguageTools.ProgramTypes.LetPattern): List<String> =
   match p with
   | LPVariable(_, name) -> [ name ]
   | LPTuple(_, first, second, rest) ->
-    Stdlib.List.concat([ first, second ], rest)
-    |> Stdlib.List.map(letPatternNames)
-    |> Stdlib.List.flatten
+    List.concat([ first, second ], rest)
+    |> List.map(letPatternNames)
+    |> List.flatten
   | _ -> []
 
 
@@ -799,29 +823,28 @@ let letPatternNames(p: LanguageTools.ProgramTypes.LetPattern): List<String> =
 let matchPatternNames(p: LanguageTools.ProgramTypes.MatchPattern): List<String> =
   match p with
   | MPVariable(_, name) -> [ name ]
-  | MPAs(_, inner, name) -> Stdlib.List.prepend(matchPatternNames(inner), name)
+  | MPAs(_, inner, name) -> List.prepend(matchPatternNames(inner), name)
   | MPList(_, items) ->
     items
-    |> Stdlib.List.map(matchPatternNames)
-    |> Stdlib.List.flatten
-  | MPListCons(_, head, tail) ->
-    Stdlib.List.concat(matchPatternNames(head), matchPatternNames(tail))
+    |> List.map(matchPatternNames)
+    |> List.flatten
+  | MPListCons(_, head, tail) -> List.concat(matchPatternNames(head), matchPatternNames(tail))
   | MPTuple(_, first, second, rest) ->
-    Stdlib.List.concat([ first, second ], rest)
-    |> Stdlib.List.map(matchPatternNames)
-    |> Stdlib.List.flatten
+    List.concat([ first, second ], rest)
+    |> List.map(matchPatternNames)
+    |> List.flatten
   | MPEnum(_, _, fields) ->
     fields
-    |> Stdlib.List.map(matchPatternNames)
-    |> Stdlib.List.flatten
+    |> List.map(matchPatternNames)
+    |> List.flatten
   | MPOr(_, patterns) ->
     patterns
-    |> Stdlib.List.map(matchPatternNames)
-    |> Stdlib.List.flatten
+    |> List.map(matchPatternNames)
+    |> List.flatten
   | MPRecord(_, fields) ->
     fields
-    |> Stdlib.List.map(fun f -> matchPatternNames(Stdlib.Tuple2.second(f)))
-    |> Stdlib.List.flatten
+    |> List.map(fun f -> matchPatternNames(Tuple2.second(f)))
+    |> List.flatten
   | _ -> []
 
 
@@ -829,52 +852,52 @@ let matchPatternNames(p: LanguageTools.ProgramTypes.MatchPattern): List<String> 
 let boundNames(e: LanguageTools.ProgramTypes.Expr): List<String> =
   let all(es: List<LanguageTools.ProgramTypes.Expr>): List<String> =
     es
-    |> Stdlib.List.map(boundNames)
-    |> Stdlib.List.flatten
+    |> List.map(boundNames)
+    |> List.flatten
 
   match e with
   | ELet(_, pattern, _, rhs, body) ->
-    Stdlib.List.flatten([ letPatternNames(pattern), boundNames(rhs), boundNames(body) ])
+    List.flatten([ letPatternNames(pattern), boundNames(rhs), boundNames(body) ])
   | ELambda(_, pats, body) ->
-    Stdlib.List.concat(
+    List.concat(
       pats
-      |> Stdlib.List.map(letPatternNames)
-      |> Stdlib.List.flatten,
+      |> List.map(letPatternNames)
+      |> List.flatten,
       boundNames(body))
   | EMatch(_, arg, cases) ->
     cases
-    |> Stdlib.List.map(fun c ->
+    |> List.map(fun c ->
       let guard =
         match c.whenCondition with
         | Some(g) -> boundNames(g)
         | None -> []
 
-      Stdlib.List.flatten([ matchPatternNames(c.pat), guard, boundNames(c.rhs) ]))
-    |> Stdlib.List.flatten
-    |> Stdlib.List.concat(boundNames(arg))
+      List.flatten([ matchPatternNames(c.pat), guard, boundNames(c.rhs) ]))
+    |> List.flatten
+    |> List.concat(boundNames(arg))
   | EPipe(_, head, stages) ->
     stages
-    |> Stdlib.List.map(fun stage ->
+    |> List.map(fun stage ->
       match stage with
       | EPipeLambda(_, pats, body) ->
-        Stdlib.List.concat(
+        List.concat(
           pats
-          |> Stdlib.List.map(letPatternNames)
-          |> Stdlib.List.flatten,
+          |> List.map(letPatternNames)
+          |> List.flatten,
           boundNames(body))
       | EPipeVariable(_, _, args) -> all(args)
       | EPipeFnCall(_, _, _, args, _) -> all(args)
       | EPipeInfix(_, _, arg, _) -> boundNames(arg)
       | EPipeEnum(_, _, _, fields) -> all(fields))
-    |> Stdlib.List.flatten
-    |> Stdlib.List.concat(boundNames(head))
+    |> List.flatten
+    |> List.concat(boundNames(head))
   | EList(_, items) -> all(items)
   | EDict(_, pairs) ->
     pairs
-    |> Stdlib.List.map(fun((k, v)) -> Stdlib.List.concat(boundNames(k), boundNames(v)))
-    |> Stdlib.List.flatten
-  | ETuple(_, first, second, rest) -> all(Stdlib.List.concat([ first, second ], rest))
-  | ERecord(_, _, _, fields) -> all(fields |> Stdlib.List.map(Stdlib.Tuple2.second))
+    |> List.map(fun((k, v)) -> List.concat(boundNames(k), boundNames(v)))
+    |> List.flatten
+  | ETuple(_, first, second, rest) -> all(List.concat([ first, second ], rest))
+  | ERecord(_, _, _, fields) -> all(fields |> List.map(Tuple2.second))
   | EEnum(_, _, _, _, fields) -> all(fields)
   | ERecordFieldAccess(_, record, _) -> boundNames(record)
   | EUnwrap(_, inner) -> boundNames(inner)
@@ -884,25 +907,25 @@ let boundNames(e: LanguageTools.ProgramTypes.Expr): List<String> =
       | Some(eb) -> boundNames(eb)
       | None -> []
 
-    Stdlib.List.flatten([ boundNames(cond), boundNames(thenBranch), elsePart ])
-  | EInfix(_, _, left, right, _) -> Stdlib.List.concat(boundNames(left), boundNames(right))
-  | EApply(_, fn, _, args) -> Stdlib.List.concat(boundNames(fn), all(args))
+    List.flatten([ boundNames(cond), boundNames(thenBranch), elsePart ])
+  | EInfix(_, _, left, right, _) -> List.concat(boundNames(left), boundNames(right))
+  | EApply(_, fn, _, args) -> List.concat(boundNames(fn), all(args))
   | ERecordUpdate(_, record, updates) ->
-    Stdlib.List.concat(boundNames(record), all(updates |> Stdlib.List.map(Stdlib.Tuple2.second)))
-  | EStatement(_, first, next) -> Stdlib.List.concat(boundNames(first), boundNames(next))
+    List.concat(boundNames(record), all(updates |> List.map(Tuple2.second)))
+  | EStatement(_, first, next) -> List.concat(boundNames(first), boundNames(next))
   | EString(_, segments) ->
     segments
-    |> Stdlib.List.map(fun seg ->
+    |> List.map(fun seg ->
       match seg with
       | StringInterpolation(inner) -> boundNames(inner)
       | StringText(_) -> [])
-    |> Stdlib.List.flatten
+    |> List.flatten
   | _ -> []
 
 
 /// <param names> as the set `Context.localNames` holds.
 let nameSet(names: List<String>): Dict<String, Unit> =
-  Stdlib.List.fold(names, Stdlib.Dict.empty, fun(acc, n) -> Stdlib.Dict.set(acc, n, ()))
+  List.fold(names, Dict.empty, fun(acc, n) -> Dict.set(acc, n, ()))
 
 
 /// The name a reference to <param hash> prints as: the location it is bound at that suits
@@ -962,8 +985,7 @@ module NameResolution =
       | Some(written), Ok(r) ->
         match r.location with
         | Some(l) ->
-          Stdlib.List.prepend(Stdlib.List.append(l.modules, l.name), l.owner)
-          == Stdlib.List.prepend(written, "Darklang")
+          List.prepend(List.append(l.modules, l.name), l.owner) == List.prepend(written, "Darklang")
         | None -> false
       | _ -> false
 
@@ -1043,10 +1065,10 @@ let typeReferenceDocWithFnParens(
   ctx: Context,
   fnParens: FnParens,
   t: LanguageTools.ProgramTypes.TypeReference)
-  : Stdlib.Pretty.Doc =
-  let txt = Stdlib.Pretty.text
-  let angled(name: String, inners: List<Stdlib.Pretty.Doc>): Stdlib.Pretty.Doc =
-    Stdlib.Pretty.Doc.Concat(txt(name), wrapExprs("<", ">", ",", inners))
+  : Pretty.Doc =
+  let txt = Pretty.text
+  let angled(name: String, inners: List<Pretty.Doc>): Pretty.Doc =
+    Pretty.Doc.Concat(txt(name), wrapExprs("<", ">", ",", inners))
 
   match t with
   | TStream(inner) -> angled("Stream", [ typeReferenceDocWithFnParens(ctx, FnParens.Bare, inner) ])
@@ -1058,24 +1080,24 @@ let typeReferenceDocWithFnParens(
         typeReferenceDocWithFnParens(ctx, FnParens.Bare, value) ])
   | TTuple(first, second, theRest) ->
     let parts =
-      Stdlib.List.concat([ first, second ], theRest)
+      List.concat([ first, second ], theRest)
       // Preserve function types nested in the tuple.
-      |> Stdlib.List.map(fun item -> typeReferenceDocWithFnParens(ctx, FnParens.Wrap, item))
+      |> List.map(fun item -> typeReferenceDocWithFnParens(ctx, FnParens.Wrap, item))
 
-    let separator = Stdlib.Pretty.Doc.Concat(txt(" *"), Stdlib.Pretty.Doc.Line)
-    Stdlib.Pretty.group(parens(Stdlib.Pretty.join(parts, separator)))
+    let separator = Pretty.Doc.Concat(txt(" *"), Pretty.Doc.Line)
+    Pretty.group(parens(Pretty.join(parts, separator)))
   | TCustomType(typ, args) ->
     let head = txt(NameResolution.typeName(ctx, typ))
     match args with
     | [] -> head
     | args ->
-      Stdlib.Pretty.Doc.Concat(
+      Pretty.Doc.Concat(
         head,
         wrapExprs(
           "<",
           ">",
           ",",
-          args |> Stdlib.List.map(fun a -> typeReferenceDocWithFnParens(ctx, FnParens.Bare, a))))
+          args |> List.map(fun a -> typeReferenceDocWithFnParens(ctx, FnParens.Bare, a))))
   | TFn(args, ret) ->
     // One argument is `A -> R`, several are `(A, B) -> R`. A function as the only
     // argument, or as the result, keeps its parentheses: `(A -> B) -> R`.
@@ -1087,13 +1109,13 @@ let typeReferenceDocWithFnParens(
           "(",
           ")",
           ",",
-          args |> Stdlib.List.map(fun a -> typeReferenceDocWithFnParens(ctx, FnParens.Bare, a)))
+          args |> List.map(fun a -> typeReferenceDocWithFnParens(ctx, FnParens.Bare, a)))
 
     let doc =
-      Stdlib.Pretty.group(
-        Stdlib.Pretty.join(
+      Pretty.group(
+        Pretty.join(
           [ argsDoc, typeReferenceDocWithFnParens(ctx, FnParens.Wrap, ret) ],
-          Stdlib.Pretty.Doc.Concat(txt(" ->"), Stdlib.Pretty.Doc.Line)))
+          Pretty.Doc.Concat(txt(" ->"), Pretty.Doc.Line)))
 
     match fnParens with
     | Wrap -> parens(doc)
@@ -1101,7 +1123,7 @@ let typeReferenceDocWithFnParens(
   | other -> txt(typeReferenceFlat(ctx, other))
 
 
-let typeReferenceDoc(ctx: Context, t: LanguageTools.ProgramTypes.TypeReference): Stdlib.Pretty.Doc =
+let typeReferenceDoc(ctx: Context, t: LanguageTools.ProgramTypes.TypeReference): Pretty.Doc =
   typeReferenceDocWithFnParens(ctx, FnParens.Bare, t)
 
 
@@ -1136,9 +1158,9 @@ let typeReferenceFlatAtPrecedence(
   | TStream(inner) -> $"Stream<{typeReferenceFlatAtPrecedence(ctx, FnParens.Bare, inner)}>"
   | TList(inner) -> $"List<{typeReferenceFlatAtPrecedence(ctx, FnParens.Bare, inner)}>"
   | TTuple(first, second, theRest) ->
-    Stdlib.List.concat([ first, second ], theRest)
-    |> Stdlib.List.map(fun item -> typeReferenceFlatAtPrecedence(ctx, FnParens.Wrap, item))
-    |> Stdlib.String.join(" * ")
+    List.concat([ first, second ], theRest)
+    |> List.map(fun item -> typeReferenceFlatAtPrecedence(ctx, FnParens.Wrap, item))
+    |> String.join(" * ")
     |> (fun parts -> "(" + parts + ")")
   | TDict(key, value) ->
     let k = typeReferenceFlatAtPrecedence(ctx, FnParens.Bare, key)
@@ -1150,8 +1172,8 @@ let typeReferenceFlatAtPrecedence(
       | [] -> ""
       | args ->
         args
-        |> Stdlib.List.map(fun arg -> typeReferenceFlatAtPrecedence(ctx, FnParens.Bare, arg))
-        |> Stdlib.String.join(", ")
+        |> List.map(fun arg -> typeReferenceFlatAtPrecedence(ctx, FnParens.Bare, arg))
+        |> String.join(", ")
         |> (fun parts -> $"<{parts}>")
 
     let typeNamePart = NameResolution.typeName(ctx, typ)
@@ -1163,8 +1185,8 @@ let typeReferenceFlatAtPrecedence(
       | [only] -> typeReferenceFlatAtPrecedence(ctx, FnParens.Wrap, only)
       | args ->
         args
-        |> Stdlib.List.map(fun arg -> typeReferenceFlatAtPrecedence(ctx, FnParens.Bare, arg))
-        |> Stdlib.String.join(", ")
+        |> List.map(fun arg -> typeReferenceFlatAtPrecedence(ctx, FnParens.Bare, arg))
+        |> String.join(", ")
         |> (fun parts -> "(" + parts + ")")
 
     let rendered = $"{argPart} -> {typeReferenceFlatAtPrecedence(ctx, FnParens.Wrap, ret)}"
@@ -1184,11 +1206,11 @@ let typeReference(ctx: Context, t: LanguageTools.ProgramTypes.TypeReference): St
 let typeArgumentsDoc(
   ctx: Context,
   args: List<LanguageTools.ProgramTypes.TypeReference>)
-  : Stdlib.Pretty.Doc =
+  : Pretty.Doc =
   match args with
-  | [] -> Stdlib.Pretty.Doc.Empty
+  | [] -> Pretty.Doc.Empty
   | args ->
-    let docs = args |> Stdlib.List.map(fun arg -> typeReferenceDoc(ctx, arg))
+    let docs = args |> List.map(fun arg -> typeReferenceDoc(ctx, arg))
     wrapExprs("<", ">", ",", docs)
 
 
@@ -1198,9 +1220,9 @@ let letPattern(lp: LanguageTools.ProgramTypes.LetPattern): String =
   | LPVariable(_id, name) -> formatName(name)
   | LPWildcard(_id) -> "_"
   | LPTuple(_id, first, second, theRest) ->
-    Stdlib.List.concat([ first, second ], theRest)
-    |> Stdlib.List.map(fun item -> letPattern(item))
-    |> Stdlib.String.join(", ")
+    List.concat([ first, second ], theRest)
+    |> List.map(fun item -> letPattern(item))
+    |> String.join(", ")
     |> (fun parts -> "(" + parts + ")")
 
 
@@ -1214,8 +1236,8 @@ let lambdaParams(pats: List<LanguageTools.ProgramTypes.LetPattern>): String =
     | _ -> " " + letPattern(only)
   | pats ->
     pats
-    |> Stdlib.List.map(fun pat -> letPattern(pat))
-    |> Stdlib.String.join(", ")
+    |> List.map(fun pat -> letPattern(pat))
+    |> String.join(", ")
     |> (fun parts -> "(" + parts + ")")
 
 
@@ -1225,16 +1247,15 @@ let lambdaParamsAt(
   id: UInt64,
   pats: List<LanguageTools.ProgramTypes.LetPattern>)
   : String =
-  if Stdlib.Dict.isEmpty(ctx.spellings) then
+  if Dict.isEmpty(ctx.spellings) then
     lambdaParams(pats)
   else
-    Stdlib.Dict.get(ctx.spellings, $"fun {Stdlib.display(id)}")
-    |> Stdlib.Option.withDefault(lambdaParams(pats))
+    Dict.get(ctx.spellings, $"fun {display(id)}") |> Option.withDefault(lambdaParams(pats))
 
 
 let withoutTrailingZeros(s: String): String =
-  if Stdlib.String.endsWith(s, "0") then
-    withoutTrailingZeros(Stdlib.String.dropLast(s, 1))
+  if String.endsWith(s, "0") then
+    withoutTrailingZeros(String.dropLast(s, 1))
   else
     s
 
@@ -1243,15 +1264,15 @@ let withoutTrailingZeros(s: String): String =
 ///   `602` becomes `6.02`, used in `6.02e22`
 ///   `5` stays `5`, used in `5e-324`
 let mantissaOf(digits: String): String =
-  if Stdlib.String.length(digits) == 1 then
+  if String.length(digits) == 1 then
     digits
   else
-    Stdlib.String.first(digits, 1) + "." + Stdlib.String.dropFirst(digits, 1)
+    String.first(digits, 1) + "." + String.dropFirst(digits, 1)
 
 
 let withoutLeadingZeros(s: String): String =
-  if Stdlib.String.startsWith(s, "0") then
-    withoutLeadingZeros(Stdlib.String.dropFirst(s, 1))
+  if String.startsWith(s, "0") then
+    withoutLeadingZeros(String.dropFirst(s, 1))
   else
     s
 
@@ -1270,17 +1291,14 @@ let floatDigits(whole: String, remainder: String): String =
   let remainderPart = if remainder == "" then "0" else remainder
   let significant = withoutTrailingZeros(whole)
   let fractionDigits = withoutLeadingZeros(remainderPart)
-  let leadingZeros = Stdlib.String.length(remainderPart) - Stdlib.String.length(fractionDigits)
+  let leadingZeros = String.length(remainderPart) - String.length(fractionDigits)
   if whole == "0" && leadingZeros >= 6 && fractionDigits != "" then
-    $"{mantissaOf(fractionDigits)}e-{Stdlib.display(leadingZeros + 1)}"
+    $"{mantissaOf(fractionDigits)}e-{display(leadingZeros + 1)}"
   else if
-    remainderPart == "0"
-    && Stdlib.String.length(whole) > 15
-    && significant != ""
-    && significant != whole
+    remainderPart == "0" && String.length(whole) > 15 && significant != "" && significant != whole
   then
     // Normal scientific form: one digit before the point.
-    let exponent = Stdlib.display(Stdlib.String.length(whole) - 1)
+    let exponent = display(String.length(whole) - 1)
     $"{mantissaOf(significant)}e{exponent}"
   else
     $"{whole}.{remainderPart}"
@@ -1293,8 +1311,8 @@ let matchPatternConsChain(
   tail: LanguageTools.ProgramTypes.MatchPattern)
   : List<LanguageTools.ProgramTypes.MatchPattern> =
   match tail with
-  | MPListCons(_id, head, rest) -> matchPatternConsChain(Stdlib.List.prepend(revHeads, head), rest)
-  | _ -> Stdlib.List.prepend(revHeads, tail)
+  | MPListCons(_id, head, rest) -> matchPatternConsChain(List.prepend(revHeads, head), rest)
+  | _ -> List.prepend(revHeads, tail)
 
 
 let matchPattern(mp: LanguageTools.ProgramTypes.MatchPattern): String =
@@ -1307,38 +1325,38 @@ let matchPatternBare(
   mp: LanguageTools.ProgramTypes.MatchPattern)
   : String =
   let suffix(id: UInt64, written: String): String =
-    if Stdlib.Dict.containsKey(bare, Stdlib.display(id)) then "" else written
+    if Dict.containsKey(bare, display(id)) then "" else written
 
   let matchPattern(mp: LanguageTools.ProgramTypes.MatchPattern): String = matchPatternBare(bare, mp)
   match mp with
   | MPVariable(_id, name) -> formatName(name)
   | MPUnit(_id) -> "()"
-  | MPBool(_id, b) -> Stdlib.display(b)
-  | MPInt8(id, i) -> Stdlib.display(i) + suffix(id, "s8")
-  | MPUInt8(id, i) -> Stdlib.display(i) + suffix(id, "u8")
-  | MPInt16(id, i) -> Stdlib.display(i) + suffix(id, "s16")
-  | MPUInt16(id, i) -> Stdlib.display(i) + suffix(id, "u16")
-  | MPInt32(id, i) -> Stdlib.display(i) + suffix(id, "s32")
-  | MPUInt32(id, i) -> Stdlib.display(i) + suffix(id, "u32")
-  | MPInt64(_id, i) -> Stdlib.display(i)
-  | MPInt64Suffixed(_id, i) -> Stdlib.display(i) + "s64"
-  | MPUInt64(id, i) -> Stdlib.display(i) + suffix(id, "u64")
-  | MPInt128(id, i) -> Stdlib.display(i) + suffix(id, "s128")
-  | MPUInt128(id, i) -> Stdlib.display(i) + suffix(id, "u128")
-  | MPBigInt(id, i) -> Stdlib.display(i) + suffix(id, "z")
+  | MPBool(_id, b) -> display(b)
+  | MPInt8(id, i) -> display(i) + suffix(id, "s8")
+  | MPUInt8(id, i) -> display(i) + suffix(id, "u8")
+  | MPInt16(id, i) -> display(i) + suffix(id, "s16")
+  | MPUInt16(id, i) -> display(i) + suffix(id, "u16")
+  | MPInt32(id, i) -> display(i) + suffix(id, "s32")
+  | MPUInt32(id, i) -> display(i) + suffix(id, "u32")
+  | MPInt64(_id, i) -> display(i)
+  | MPInt64Suffixed(_id, i) -> display(i) + "s64"
+  | MPUInt64(id, i) -> display(i) + suffix(id, "u64")
+  | MPInt128(id, i) -> display(i) + suffix(id, "s128")
+  | MPUInt128(id, i) -> display(i) + suffix(id, "u128")
+  | MPBigInt(id, i) -> display(i) + suffix(id, "z")
   | MPFloat64(_id, sign, whole, remainder) ->
     PrettyPrinter.sign(sign) + floatDigits(whole, remainder)
   | MPFloat64Suffixed(_id, sign, whole, remainder) ->
     PrettyPrinter.sign(sign) + floatDigits(whole, remainder) + "f64"
   | MPFloat32(id, sign, whole, remainder) ->
     PrettyPrinter.sign(sign) + floatDigits(whole, remainder) + suffix(id, "f32")
-  | MPDecimal(_id, d) -> $"{Stdlib.display(d)}dec"
+  | MPDecimal(_id, d) -> $"{display(d)}dec"
   | MPChar(_id, c) -> $"'{escapeCharLiteral(c)}'"
   | MPString(_id, s) -> $"\"{escapeSpecialCharacters(s)}\""
   | MPList(_id, items) ->
     items
-    |> Stdlib.List.map(fun item -> matchPattern(item))
-    |> Stdlib.String.join(", ")
+    |> List.map(fun item -> matchPattern(item))
+    |> String.join(", ")
     |> (fun parts -> "[" + parts + "]")
   | MPListCons(_id, head, tail) ->
     // a cons chain prints as one list: `[a, b, ...rest]`, or `[a, b]` when it
@@ -1347,19 +1365,19 @@ let matchPatternBare(
     | [last, ...revHeads] ->
       let lastParts =
         match last with
-        | MPList(_id, items) -> Stdlib.List.map(items, fun item -> matchPattern(item))
+        | MPList(_id, items) -> List.map(items, fun item -> matchPattern(item))
         | MPVariable(_id, "_") -> [ "..." ]
         | _ -> [ "..." + matchPattern(last) ]
 
-      let headParts = Stdlib.List.map(Stdlib.List.reverse(revHeads), fun h -> matchPattern(h))
-      "[" + Stdlib.String.join(Stdlib.List.concat(headParts, lastParts), ", ") + "]"
+      let headParts = List.map(List.reverse(revHeads), fun h -> matchPattern(h))
+      "[" + String.join(List.concat(headParts, lastParts), ", ") + "]"
     | [] -> "[]"
   | MPTuple(_, first, second, theRest) ->
     // an or-pattern or `as` inside a tuple needs its own parentheses: `(1 | 2, x)`
     // is an or of `1` and the tuple `(2, x)`
-    Stdlib.List.concat([ first, second ], theRest)
-    |> Stdlib.List.map(fun item -> matchPatternGrouped(bare, item))
-    |> Stdlib.String.join(", ")
+    List.concat([ first, second ], theRest)
+    |> List.map(fun item -> matchPatternGrouped(bare, item))
+    |> String.join(", ")
     |> (fun parts -> "(" + parts + ")")
   | MPEnum(_id, caseName, fieldPats) ->
     match fieldPats with
@@ -1367,28 +1385,28 @@ let matchPatternBare(
     | fieldPats ->
       let fieldPart =
         fieldPats
-        |> Stdlib.List.map(fun pat -> matchPattern(pat))
-        |> Stdlib.String.join(", ")
+        |> List.map(fun pat -> matchPattern(pat))
+        |> String.join(", ")
 
       $"{caseName}({fieldPart})"
   | MPOr(_id, patterns) ->
     // `(p as x) | q`: unparenthesized, the `as` would name the whole or-pattern
     patterns
-    |> Stdlib.List.map(fun pat ->
+    |> List.map(fun pat ->
       match pat with
       | MPAs(_, _, _) -> "(" + matchPattern(pat) + ")"
       | _ -> matchPattern(pat))
-    |> Stdlib.String.join(" | ")
+    |> String.join(" | ")
   | MPAs(_id, pattern, name) -> $"{matchPattern(pattern)} as {formatName(name)}"
   // `name = name` prints as the shorthand `{ name }`
   | MPRecord(_id, fields) ->
     fields
-    |> Stdlib.List.map(fun field ->
+    |> List.map(fun field ->
       let (name, pat) = field
       match pat with
       | MPVariable(_, bound) when bound == name -> formatName(name)
       | _ -> formatFieldName(name) + " = " + matchPattern(pat))
-    |> Stdlib.String.join(", ")
+    |> String.join(", ")
     |> (fun parts -> "{ " + parts + " }")
 
 
@@ -1396,9 +1414,9 @@ let matchPatternBare(
 let armPattern(bare: Dict<String, Bool>, mp: LanguageTools.ProgramTypes.MatchPattern): String =
   match mp with
   | MPTuple(_, first, second, theRest) ->
-    Stdlib.List.concat([ first, second ], theRest)
-    |> Stdlib.List.map(fun item -> matchPatternGrouped(bare, item))
-    |> Stdlib.String.join(", ")
+    List.concat([ first, second ], theRest)
+    |> List.map(fun item -> matchPatternGrouped(bare, item))
+    |> String.join(", ")
   | _ -> matchPatternBare(bare, mp)
 
 
@@ -1460,25 +1478,25 @@ let tripleQuotedString(
   let raw(text: String): Bool =
     let rest =
       text
-      |> Stdlib.String.replaceAll("\n", "")
-      |> Stdlib.String.replaceAll("\\", "")
-      |> Stdlib.String.replaceAll("\"", "")
+      |> String.replaceAll("\n", "")
+      |> String.replaceAll("\\", "")
+      |> String.replaceAll("\"", "")
 
-    Stdlib.Bool.not(Stdlib.String.contains(text, "\"\"\"")) && escapeSpecialCharacters(rest) == rest
+    Bool.not(String.contains(text, "\"\"\"")) && escapeSpecialCharacters(rest) == rest
 
   let endsInQuote =
-    match Stdlib.List.last(segments) with
-    | Some(StringText(text)) -> Stdlib.String.endsWith(text, "\"")
+    match List.last(segments) with
+    | Some(StringText(text)) -> String.endsWith(text, "\"")
     | _ -> false
 
   let allRaw =
     segments
-    |> Stdlib.List.all(fun seg ->
+    |> List.all(fun seg ->
       match seg with
       | StringText(text) -> raw(text)
       | StringInterpolation(_) -> true)
 
-  if endsInQuote || Stdlib.Bool.not(allRaw) then
+  if endsInQuote || Bool.not(allRaw) then
     None
   else
     match segments with
@@ -1487,14 +1505,14 @@ let tripleQuotedString(
     | segments ->
       let inner =
         segments
-        |> Stdlib.List.map(fun seg ->
+        |> List.map(fun seg ->
           match seg with
           | StringText(text) ->
             text
-            |> Stdlib.String.replaceAll("{", "{{")
-            |> Stdlib.String.replaceAll("}", "}}")
+            |> String.replaceAll("{", "{{")
+            |> String.replaceAll("}", "}}")
           | StringInterpolation(_) -> stringSegment(ctx, seg))
-        |> Stdlib.String.join("")
+        |> String.join("")
 
       Some("$\"\"\"" + inner + "\"\"\"")
 
@@ -1504,9 +1522,7 @@ let stringSegment(ctx: Context, s: LanguageTools.ProgramTypes.StringSegment): St
   // Inside `$"..."` a brace opens an interpolation, so a literal one is written doubled.
   | StringText(text) ->
     escapeSpecialCharacters(text)
-    |> (fun t ->
-          Stdlib.String.replaceAll(t, "{", "{{")
-          |> (fun t -> Stdlib.String.replaceAll(t, "}", "}}")))
+    |> (fun t -> String.replaceAll(t, "{", "{{") |> (fun t -> String.replaceAll(t, "}", "}}")))
   | StringInterpolation(interpolationExpr) ->
     let body =
       match interpolationExpr with
@@ -1519,16 +1535,14 @@ let stringSegment(ctx: Context, s: LanguageTools.ProgramTypes.StringSegment): St
 
 
 /// Parenthesize a Doc. Its later lines line up one past the opening paren.
-let parens(d: Stdlib.Pretty.Doc): Stdlib.Pretty.Doc =
-  Stdlib.Pretty.Doc.Concat(
-    Stdlib.Pretty.text("("),
-    Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.Doc.Align(d), Stdlib.Pretty.text(")")))
+let parens(d: Pretty.Doc): Pretty.Doc =
+  Pretty.Doc.Concat(Pretty.text("("), Pretty.Doc.Concat(Pretty.Doc.Align(d), Pretty.text(")")))
 
 
 /// A flat rendering of <param d>, for text that must stay on one line: an interpolation inside a
 /// string, a pattern.
-let flat(d: Stdlib.Pretty.Doc): String =
-  Stdlib.Pretty.render(1000000, d)
+let flat(d: Pretty.Doc): String =
+  Pretty.render(1000000, d)
 
 
 /// <param e> on one line, for where code can't break: an interpolation.
@@ -1544,25 +1558,16 @@ let flatExpr(ctx: Context, e: LanguageTools.ProgramTypes.Expr): String =
 ///       b)
 ///
 /// Used for calls, constructors, tuples, type arguments and parameter lists.
-let wrapExprs(
-  opening: String,
-  closing: String,
-  sep: String,
-  parts: List<Stdlib.Pretty.Doc>)
-  : Stdlib.Pretty.Doc =
+let wrapExprs(opening: String, closing: String, sep: String, parts: List<Pretty.Doc>): Pretty.Doc =
   match parts with
-  | [] -> Stdlib.Pretty.text(opening + closing)
+  | [] -> Pretty.text(opening + closing)
   | parts ->
-    let separated =
-      Stdlib.Pretty.join(
-        parts,
-        Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.text(sep), Stdlib.Pretty.Doc.Line))
-
-    Stdlib.Pretty.group(
-      Stdlib.Pretty.concatAll(
-        [ Stdlib.Pretty.text(opening)
-          Stdlib.Pretty.Doc.Nest(2, Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.Doc.SoftLine, separated))
-          Stdlib.Pretty.text(closing) ]))
+    let separated = Pretty.join(parts, Pretty.Doc.Concat(Pretty.text(sep), Pretty.Doc.Line))
+    Pretty.group(
+      Pretty.concatAll(
+        [ Pretty.text(opening)
+          Pretty.Doc.Nest(2, Pretty.Doc.Concat(Pretty.Doc.SoftLine, separated))
+          Pretty.text(closing) ]))
 
 
 /// `wrapExprs`, with the closing delimiter on a line of its own when broken: `f(` / `  a,` /
@@ -1571,22 +1576,18 @@ let wrapExprsClosingBelow(
   opening: String,
   closing: String,
   sep: String,
-  parts: List<Stdlib.Pretty.Doc>)
-  : Stdlib.Pretty.Doc =
+  parts: List<Pretty.Doc>)
+  : Pretty.Doc =
   match parts with
-  | [] -> Stdlib.Pretty.text(opening + closing)
+  | [] -> Pretty.text(opening + closing)
   | parts ->
-    let separated =
-      Stdlib.Pretty.join(
-        parts,
-        Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.text(sep), Stdlib.Pretty.Doc.Line))
-
-    Stdlib.Pretty.group(
-      Stdlib.Pretty.concatAll(
-        [ Stdlib.Pretty.text(opening)
-          Stdlib.Pretty.Doc.Nest(2, Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.Doc.SoftLine, separated))
-          Stdlib.Pretty.Doc.SoftLine
-          Stdlib.Pretty.text(closing) ]))
+    let separated = Pretty.join(parts, Pretty.Doc.Concat(Pretty.text(sep), Pretty.Doc.Line))
+    Pretty.group(
+      Pretty.concatAll(
+        [ Pretty.text(opening)
+          Pretty.Doc.Nest(2, Pretty.Doc.Concat(Pretty.Doc.SoftLine, separated))
+          Pretty.Doc.SoftLine
+          Pretty.text(closing) ]))
 
 
 /// `[ a, b ]` on one line when it fits; broken, one part per line under the first, without
@@ -1596,79 +1597,73 @@ let spacedParts(
   ctx: Context,
   opening: String,
   closing: String,
-  parts: List<Stdlib.Pretty.Doc>)
-  : Stdlib.Pretty.Doc =
+  parts: List<Pretty.Doc>)
+  : Pretty.Doc =
   match parts with
-  | [] -> Stdlib.Pretty.text(opening + closing)
+  | [] -> Pretty.text(opening + closing)
   | parts ->
-    let sep = Stdlib.Pretty.Doc.IfFlat(Stdlib.Pretty.text(", "), Stdlib.Pretty.Doc.Line)
-    Stdlib.Pretty.group(
-      Stdlib.Pretty.concatAll(
-        [ Stdlib.Pretty.text(opening + " ")
-          Stdlib.Pretty.Doc.Align(Stdlib.Pretty.join(parts, sep))
+    let sep = Pretty.Doc.IfFlat(Pretty.text(", "), Pretty.Doc.Line)
+    Pretty.group(
+      Pretty.concatAll(
+        [ Pretty.text(opening + " ")
+          Pretty.Doc.Align(Pretty.join(parts, sep))
           // Where live values show, broken, the closing delimiter has a line of its own, so the
           // last item's value can't be read as the whole list's.
           if ctx.breakForValues then
-            Stdlib.Pretty.Doc.IfFlat(Stdlib.Pretty.text(" "), Stdlib.Pretty.Doc.Line)
+            Pretty.Doc.IfFlat(Pretty.text(" "), Pretty.Doc.Line)
           else
-            Stdlib.Pretty.text(" ")
+            Pretty.text(" ")
 
-          Stdlib.Pretty.text(closing) ]))
+          Pretty.text(closing) ]))
 
 
 /// A list literal: `spacedParts`, with its items as paragraphs (`Stdlib.Pretty.Doc.Paragraphs`)
 /// when it breaks. A comment above its `]` stays there, under the last item.
-let listDoc(
-  ctx: Context,
-  id: UInt64,
-  items: List<LanguageTools.ProgramTypes.Expr>)
-  : Stdlib.Pretty.Doc =
+let listDoc(ctx: Context, id: UInt64, items: List<LanguageTools.ProgramTypes.Expr>): Pretty.Doc =
   match items with
-  | [] -> Stdlib.Pretty.text("[]")
+  | [] -> Pretty.text("[]")
   | items ->
     let paragraphs =
       items
-      |> Stdlib.List.map(fun item ->
+      |> List.map(fun item ->
         let id = LanguageTools.ProgramTypes.Expr.toID(item)
         let (above, inner, after) =
           if ctx.hasComments then
             commentedParts(ctx, [ id ], fun c -> listItemDoc(c, item))
           else
-            (Stdlib.Pretty.Doc.Empty, listItemDoc(ctx, item), Stdlib.Pretty.Doc.Empty)
+            (Pretty.Doc.Empty, listItemDoc(ctx, item), Pretty.Doc.Empty)
 
         (
-          Stdlib.Pretty.concatAll([ above, inner, after ]),
-          Stdlib.Pretty.Doc.Concat(inner, after),
+          Pretty.concatAll([ above, inner, after ]),
+          Pretty.Doc.Concat(inner, after),
           lineShape(item),
           blankBeforeComments(ctx, id)))
 
-    let closingKey = $"] {Stdlib.display(id)}"
+    let closingKey = $"] {display(id)}"
     if commentAboveAt(ctx, closingKey) then
-      Stdlib.Pretty.Doc.Concat(
-        Stdlib.Pretty.text("[ "),
-        Stdlib.Pretty.Doc.Align(
-          Stdlib.Pretty.concatAll(
-            [ Stdlib.Pretty.Doc.Paragraphs(paragraphs, Stdlib.Pretty.text(", "))
-              Stdlib.Pretty.Doc.HardLine
-              commentedKey(ctx, closingKey, fun _ -> Stdlib.Pretty.text("]")) ])))
+      Pretty.Doc.Concat(
+        Pretty.text("[ "),
+        Pretty.Doc.Align(
+          Pretty.concatAll(
+            [ Pretty.Doc.Paragraphs(paragraphs, Pretty.text(", "))
+              Pretty.Doc.HardLine
+              commentedKey(ctx, closingKey, fun _ -> Pretty.text("]")) ])))
     else
-      Stdlib.Pretty.group(
-        Stdlib.Pretty.concatAll(
-          [ Stdlib.Pretty.text("[ ")
-            Stdlib.Pretty.Doc.Align(
-              Stdlib.Pretty.Doc.Paragraphs(paragraphs, Stdlib.Pretty.text(", ")))
-
+      Pretty.group(
+        Pretty.concatAll(
+          [ Pretty.text("[ ")
+            Pretty.Doc.Align(Pretty.Doc.Paragraphs(paragraphs, Pretty.text(", ")))
             if ctx.breakForValues then
-              Stdlib.Pretty.Doc.IfFlat(Stdlib.Pretty.text(" "), Stdlib.Pretty.Doc.Line)
+              Pretty.Doc.IfFlat(Pretty.text(" "), Pretty.Doc.Line)
             else
-              Stdlib.Pretty.text(" ")
+              Pretty.text(" ")
 
-            Stdlib.Pretty.text("]") ]))
+            Pretty.text("]") ]))
 
 
 /// One item of a list. A `let` or a statement keeps its parentheses: bare, the items after it
 /// would read as lines of its block.
-let listItemDoc(ctx: Context, item: LanguageTools.ProgramTypes.Expr): Stdlib.Pretty.Doc =
+let listItemDoc(ctx: Context, item: LanguageTools.ProgramTypes.Expr): Pretty.Doc =
   match item with
   | ELet(_, _, _, _, _) | EStatement(_, _, _) -> parens(blockDocSpaced(ctx, item, false))
   | _ -> exprDocBare(ctx, item)
@@ -1684,7 +1679,7 @@ let isLambda(e: LanguageTools.ProgramTypes.Expr): Bool =
 
 /// Whether the last of <param args> is a lambda.
 let lastIsLambda(args: List<LanguageTools.ProgramTypes.Expr>): Bool =
-  match Stdlib.List.last(args) with
+  match List.last(args) with
   | Some(a) -> isLambda(a)
   | None -> false
 
@@ -1692,9 +1687,9 @@ let lastIsLambda(args: List<LanguageTools.ProgramTypes.Expr>): Bool =
 /// One argument in a call's comma list. A lambda that is the last argument drops its
 /// own parentheses (`List.map(xs, fun x -> x)`); one before a comma keeps them, as do
 /// constructs that read on past a comma.
-let callArg(ctx: Context, arg: LanguageTools.ProgramTypes.Expr, isLast: Bool): Stdlib.Pretty.Doc =
+let callArg(ctx: Context, arg: LanguageTools.ProgramTypes.Expr, isLast: Bool): Pretty.Doc =
   match arg with
-  | ELambda(id, pats, body) when Stdlib.Option.isNone(spelling(ctx, id)) ->
+  | ELambda(id, pats, body) when Option.isNone(spelling(ctx, id)) ->
     if isLast then
       lambdaDoc(ctx, lambdaParamsAt(ctx, id, pats), body, false)
     else
@@ -1724,81 +1719,76 @@ let callArgs(
   ctx: Context,
   args: List<LanguageTools.ProgramTypes.Expr>,
   site: CallSite)
-  : Stdlib.Pretty.Doc =
+  : Pretty.Doc =
   match args with
-  | [EUnit(_)] when site == CallSite.Standalone -> Stdlib.Pretty.text("()")
+  | [EUnit(_)] when site == CallSite.Standalone -> Pretty.text("()")
   | _ ->
-    let count = Stdlib.List.length(args)
+    let count = List.length(args)
     let lambdaLast =
-      match Stdlib.List.last(args) with
-      | Some(ELambda(id, _, _)) -> Stdlib.Option.isNone(spelling(ctx, id))
+      match List.last(args) with
+      | Some(ELambda(id, _, _)) -> Option.isNone(spelling(ctx, id))
       | _ -> false
 
     // A lambda last is built below, once; everything else here.
     let docs =
       args
-      |> Stdlib.List.indexedMap(fun(i, a) ->
+      |> List.indexedMap(fun(i, a) ->
         if lambdaLast && i == count - 1 then
-          Stdlib.Pretty.Doc.Empty
+          Pretty.Doc.Empty
         else
           callArg(ctx, a, i == count - 1))
 
     // Where live values show, the closing paren goes on a line of its own, so a value after the
     // last argument reads as that argument's and not as the call's.
-    let wrap(parts: List<Stdlib.Pretty.Doc>): Stdlib.Pretty.Doc =
+    let wrap(parts: List<Pretty.Doc>): Pretty.Doc =
       if ctx.breakForValues then
         wrapExprsClosingBelow("(", ")", ",", parts)
       else
         wrapExprs("(", ")", ",", parts)
 
-    match Stdlib.List.last(args) with
+    match List.last(args) with
     | Some(ELambda(id, pats, body)) when lambdaLast ->
       let params = lambdaParamsAt(ctx, id, pats)
       let before =
         docs
-        |> Stdlib.List.take(count - 1)
-        |> Stdlib.List.map(fun d -> Stdlib.Pretty.Doc.Concat(d, Stdlib.Pretty.text(", ")))
-        |> Stdlib.Pretty.concatAll
+        |> List.take(count - 1)
+        |> List.map(fun d -> Pretty.Doc.Concat(d, Pretty.text(", ")))
+        |> Pretty.concatAll
 
       // The last doc is the lambda, as `callArg` built it; its body is built once and shared.
       let bodyDoc = exprDoc(ctx, body)
       let lambda = lambdaFlatDoc(params, bodyDoc)
-      let brokenArgs = wrap(Stdlib.List.append(Stdlib.List.take(docs, count - 1), lambda))
-      let onOneLine =
-        Stdlib.Pretty.concatAll(
-          [ Stdlib.Pretty.text("("), before, lambda, Stdlib.Pretty.text(")") ])
+      let brokenArgs = wrap(List.append(List.take(docs, count - 1), lambda))
+      let onOneLine = Pretty.concatAll([ Pretty.text("("), before, lambda, Pretty.text(")") ])
 
       // Only when the arguments before the lambda fit on the call's line: one that takes several
       // lines would leave the rest of the call far to the right.
       let hugged =
-        match Stdlib.Pretty.group(before) with
+        match Pretty.group(before) with
         | Group(_, flatWidth) as grouped when flatWidth >= 0 ->
-          Stdlib.Pretty.Doc.FitsOr(
-            Stdlib.Pretty.concatAll(
-              [ Stdlib.Pretty.text("(")
-                grouped
-                lambdaBrokenDoc(params, bodyDoc)
-                Stdlib.Pretty.text(")") ]),
+          Pretty.Doc.FitsOr(
+            Pretty.concatAll(
+              [ Pretty.text("("), grouped, lambdaBrokenDoc(params, bodyDoc), Pretty.text(")") ]),
             brokenArgs)
         | _ -> brokenArgs
 
-      Stdlib.Pretty.group(Stdlib.Pretty.Doc.IfFlat(onOneLine, hugged))
+      Pretty.group(Pretty.Doc.IfFlat(onOneLine, hugged))
     | _ -> wrap(docs)
 
 
 /// `fun x ->` with the body on the lines below, two past the line it starts on.
-let lambdaBrokenDoc(params: String, body: Stdlib.Pretty.Doc): Stdlib.Pretty.Doc =
-  Stdlib.Pretty.Doc.Concat(
-    Stdlib.Pretty.text($"fun{params} ->"),
-    Stdlib.Pretty.Doc.Nest(2, Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.Doc.HardLine, body)))
+let lambdaBrokenDoc(params: String, body: Pretty.Doc): Pretty.Doc =
+  Pretty.Doc.Concat(
+    Pretty.text($"fun{params} ->"),
+    Pretty.Doc.Nest(2, Pretty.Doc.Concat(Pretty.Doc.HardLine, body)))
 
 
 /// `fun x -> body` on one line when it fits, the body below when not; <param body> already built.
-let lambdaFlatDoc(params: String, body: Stdlib.Pretty.Doc): Stdlib.Pretty.Doc =
-  Stdlib.Pretty.group(
-    Stdlib.Pretty.Doc.Concat(
-      Stdlib.Pretty.text($"fun{params} ->"),
-      Stdlib.Pretty.Doc.Nest(2, Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.Doc.Line, body))))
+let lambdaFlatDoc(params: String, body: Pretty.Doc): Pretty.Doc =
+  Pretty.group(
+    Pretty.Doc.Concat(
+      Pretty.text($"fun{params} ->"),
+      Pretty.Doc.Nest(2, Pretty.Doc.Concat(Pretty.Doc.Line, body))))
 
 
 /// `(fun(x, y) -> body)`, or without its parentheses when `wrapped` is false and the
@@ -1809,7 +1799,7 @@ let lambdaDoc(
   params: String,
   body: LanguageTools.ProgramTypes.Expr,
   wrapped: Bool)
-  : Stdlib.Pretty.Doc =
+  : Pretty.Doc =
   // A multi-line body ends with an expression that `lineDoc` may annotate, and a `)` printed
   // straight after that annotation would land inside the comment -- `String.length line // = 14)`.
   // The annotation is a line suffix, so it is held back until the line ends, after the `)`.
@@ -1820,12 +1810,12 @@ let lambdaDoc(
 /// The ` // = value` a live value adds after an expression, or nothing at all.
 ///
 /// Zero columns wide for layout, so adding one never moves the code it sits after.
-let valueSuffix(ctx: Context, id: UInt64): Stdlib.Pretty.Doc =
-  match Stdlib.Dict.get(ctx.liveValues, Stdlib.display(id)) with
+let valueSuffix(ctx: Context, id: UInt64): Pretty.Doc =
+  match Dict.get(ctx.liveValues, display(id)) with
   // A line suffix, not inline text: a `)` or `,` the enclosing expression prints after this
   // call has to land before the comment, not inside it.
-  | Some(value) -> Stdlib.Pretty.Doc.LineSuffix($" // = {value}")
-  | None -> Stdlib.Pretty.Doc.Empty
+  | Some(value) -> Pretty.Doc.LineSuffix($" // = {value}")
+  | None -> Pretty.Doc.Empty
 
 
 /// A pipe stage's own expression id, which is what its value is keyed by. Every
@@ -1840,15 +1830,12 @@ let pipeExprId(p: LanguageTools.ProgramTypes.PipeExpr): UInt64 =
   | EPipeEnum(id, _, _, _) -> id
 
 
-let pipeExprDoc(ctx: Context, p: LanguageTools.ProgramTypes.PipeExpr): Stdlib.Pretty.Doc =
-  let txt(s: String): Stdlib.Pretty.Doc = Stdlib.Pretty.text(s)
-  let applied(
-    head: Stdlib.Pretty.Doc,
-    args: List<LanguageTools.ProgramTypes.Expr>)
-    : Stdlib.Pretty.Doc =
+let pipeExprDoc(ctx: Context, p: LanguageTools.ProgramTypes.PipeExpr): Pretty.Doc =
+  let txt(s: String): Pretty.Doc = Pretty.text(s)
+  let applied(head: Pretty.Doc, args: List<LanguageTools.ProgramTypes.Expr>): Pretty.Doc =
     match args with
     | [] -> head
-    | args -> Stdlib.Pretty.Doc.Concat(head, callArgs(ctx, args, CallSite.InPipe))
+    | args -> Pretty.Doc.Concat(head, callArgs(ctx, args, CallSite.InPipe))
 
   match p with
   | EPipeVariable(_id, varName, exprs) ->
@@ -1859,12 +1846,12 @@ let pipeExprDoc(ctx: Context, p: LanguageTools.ProgramTypes.PipeExpr): Stdlib.Pr
   | EPipeLambda(id, pats, body) -> lambdaDoc(ctx, lambdaParamsAt(ctx, id, pats), body, true)
   // `x |> (+) 1`: the piped value is the left operand
   | EPipeInfix(_id, infixOp, e, _) ->
-    Stdlib.Pretty.Doc.Concat(
+    Pretty.Doc.Concat(
       txt($"({infix(infixOp)}) "),
       if exprPower(e) < 100 then parenthesized(ctx, e) else exprDoc(ctx, e))
   | EPipeFnCall(_id, fnName, typeArgs, args, _) ->
     let fnNamePart = NameResolution.fnName(ctx, fnName)
-    let head = Stdlib.Pretty.Doc.Concat(txt(fnNamePart), typeArgumentsDoc(ctx, typeArgs))
+    let head = Pretty.Doc.Concat(txt(fnNamePart), typeArgumentsDoc(ctx, typeArgs))
     applied(head, args)
   | EPipeEnum(_id, typeName, caseName, fields) ->
     let typeNamePart = NameResolution.typeName(ctx, typeName)
@@ -1874,8 +1861,8 @@ let pipeExprDoc(ctx: Context, p: LanguageTools.ProgramTypes.PipeExpr): Stdlib.Pr
     match fields with
     | [] -> head
     | fields ->
-      let parts = fields |> Stdlib.List.map(fun f -> exprDoc(ctx, f))
-      Stdlib.Pretty.Doc.Concat(head, wrapExprs("(", ")", ",", parts))
+      let parts = fields |> List.map(fun f -> exprDoc(ctx, f))
+      Pretty.Doc.Concat(head, wrapExprs("(", ")", ",", parts))
 
 
 /// Text that may already contain newlines, as a Doc.
@@ -1883,18 +1870,15 @@ let pipeExprDoc(ctx: Context, p: LanguageTools.ProgramTypes.PipeExpr): Stdlib.Pr
 /// Splitting on the newlines matters: a `Text` holding one would be measured as though it were a single
 /// long line, so an enclosing group could decide it fits and then emit something several lines tall.
 /// As `hardLine`s, the group is forced to break, which is the truth.
-let docOfText(s: String): Stdlib.Pretty.Doc =
-  if Stdlib.Bool.not(Stdlib.String.contains(s, "\n")) then
-    Stdlib.Pretty.text(s)
-  else
-    docOfLines(s)
+let docOfText(s: String): Pretty.Doc =
+  if Bool.not(String.contains(s, "\n")) then Pretty.text(s) else docOfLines(s)
 
 
-let docOfLines(s: String): Stdlib.Pretty.Doc =
+let docOfLines(s: String): Pretty.Doc =
   s
-  |> Stdlib.String.split("\n")
-  |> Stdlib.List.map(fun l -> Stdlib.Pretty.text(l))
-  |> Stdlib.Pretty.join(Stdlib.Pretty.Doc.HardLine)
+  |> String.split("\n")
+  |> List.map(fun l -> Pretty.text(l))
+  |> Pretty.join(Pretty.Doc.HardLine)
 
 
 /// Binding power of an infix operator, and whether it associates right.
@@ -1962,7 +1946,7 @@ let infixOperandNeedsParens(
   if p < parentPower then
     true
   else if p == parentPower then
-    if parentIsRightAssoc then Stdlib.Bool.not(isRightOperand) else isRightOperand
+    if parentIsRightAssoc then Bool.not(isRightOperand) else isRightOperand
   else
     false
 
@@ -2015,8 +1999,8 @@ let ifDoc(
   thenBranch: LanguageTools.ProgramTypes.Expr,
   elseBranch: Option<LanguageTools.ProgramTypes.Expr>,
   chained: Bool)
-  : Stdlib.Pretty.Doc =
-  let txt(s: String): Stdlib.Pretty.Doc = Stdlib.Pretty.text(s)
+  : Pretty.Doc =
+  let txt(s: String): Pretty.Doc = Pretty.text(s)
   let nested =
     match thenBranch, elseBranch with
     | EIf(_, _, _, _), _ -> true
@@ -2024,43 +2008,37 @@ let ifDoc(
     | _ -> false
 
   // The parts, built once: the layouts below differ only in their line breaks.
-  let parts(
-    ctx: Context)
-    : (Stdlib.Pretty.Doc * Stdlib.Pretty.Doc * Option<(Bool * Stdlib.Pretty.Doc)>) =
+  let parts(ctx: Context): (Pretty.Doc * Pretty.Doc * Option<(Bool * Pretty.Doc)>) =
     let elsePart =
       elseBranch
-      |> Stdlib.Option.map(fun eb ->
+      |> Option.map(fun eb ->
         match eb with
         // A comment above an `else if` goes above the `else`.
         | EIf(id, c, t, e) ->
           (
             true,
             commented(ctx, id, fun ctx ->
-              Stdlib.Pretty.Doc.Concat(txt("else "), ifDoc(ctx, id, c, t, e, true))))
+              Pretty.Doc.Concat(txt("else "), ifDoc(ctx, id, c, t, e, true))))
         | _ -> (false, exprDoc(ctx, eb)))
 
     (exprDoc(ctx, cond), exprDoc(ctx, thenBranch), elsePart)
 
   let layout(
-    parts: (Stdlib.Pretty.Doc * Stdlib.Pretty.Doc * Option<(Bool * Stdlib.Pretty.Doc)>),
-    sep: Stdlib.Pretty.Doc)
-    : Stdlib.Pretty.Doc =
+    parts: (Pretty.Doc * Pretty.Doc * Option<(Bool * Pretty.Doc)>),
+    sep: Pretty.Doc)
+    : Pretty.Doc =
     let (condDoc, thenDoc, elsePart) = parts
     // `if cond then` when the condition fits on the line; otherwise the condition goes on lines
     // of its own between `if` and `then`, two in, rather than hanging off the `if`.
     let condLine =
-      Stdlib.Pretty.group(
-        Stdlib.Pretty.concatAll(
+      Pretty.group(
+        Pretty.concatAll(
           [ txt("if")
-            Stdlib.Pretty.Doc.Nest(2, Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.Doc.Line, condDoc))
-            Stdlib.Pretty.Doc.Line
+            Pretty.Doc.Nest(2, Pretty.Doc.Concat(Pretty.Doc.Line, condDoc))
+            Pretty.Doc.Line
             txt("then") ]))
 
-    let head =
-      Stdlib.Pretty.Doc.Concat(
-        condLine,
-        Stdlib.Pretty.Doc.Nest(2, Stdlib.Pretty.Doc.Concat(sep, thenDoc)))
-
+    let head = Pretty.Doc.Concat(condLine, Pretty.Doc.Nest(2, Pretty.Doc.Concat(sep, thenDoc)))
     match elsePart with
     | None -> head
     | Some((isElseIf, elseDoc)) ->
@@ -2069,11 +2047,11 @@ let ifDoc(
           elseDoc
         else
           // a comment above an `else` alone on its line stays above it
-          Stdlib.Pretty.Doc.Concat(
-            commentedKey(ctx, $"else {Stdlib.display(id)}", fun _ -> txt("else")),
-            Stdlib.Pretty.Doc.Nest(2, Stdlib.Pretty.Doc.Concat(sep, elseDoc)))
+          Pretty.Doc.Concat(
+            commentedKey(ctx, $"else {display(id)}", fun _ -> txt("else")),
+            Pretty.Doc.Nest(2, Pretty.Doc.Concat(sep, elseDoc)))
 
-      Stdlib.Pretty.Doc.Concat(head, Stdlib.Pretty.Doc.Concat(sep, rest))
+      Pretty.Doc.Concat(head, Pretty.Doc.Concat(sep, rest))
 
   let built = parts(ctx)
 
@@ -2083,20 +2061,17 @@ let ifDoc(
       false
     else
       let measured =
-        if Stdlib.Dict.isEmpty(ctx.liveValues) then
+        if Dict.isEmpty(ctx.liveValues) then
           built
         else
-          parts({ ctx with liveValues = Stdlib.Dict.empty })
+          parts({ ctx with liveValues = Dict.empty })
 
-      Stdlib.Bool.not(
-        Stdlib.Pretty.isMultiLine(
-          shortIfWidth,
-          Stdlib.Pretty.group(layout(measured, Stdlib.Pretty.Doc.Line))))
+      Bool.not(Pretty.isMultiLine(shortIfWidth, Pretty.group(layout(measured, Pretty.Doc.Line))))
 
   if short || ctx.oneLine then
-    Stdlib.Pretty.group(layout(built, Stdlib.Pretty.Doc.Line))
+    Pretty.group(layout(built, Pretty.Doc.Line))
   else
-    layout(built, Stdlib.Pretty.Doc.HardLine)
+    layout(built, Pretty.Doc.HardLine)
 
 
 /// The operands of a chain of one left-associative operator, `a && b && c`, left to right.
@@ -2106,7 +2081,7 @@ let infixChain(
   : List<LanguageTools.ProgramTypes.Expr> =
   match e with
   | EInfix(_, innerOp, left, right, _) when innerOp == op ->
-    Stdlib.List.append(infixChain(op, left), right)
+    List.append(infixChain(op, left), right)
   | _ -> [ e ]
 
 
@@ -2118,30 +2093,26 @@ let infixChain(
 ///
 ///     let total = List.fold(xs, 0, fun(acc, x) ->
 ///       acc + x)
-let letBindingDoc(
-  ctx: Context,
-  head: String,
-  rhs: LanguageTools.ProgramTypes.Expr)
-  : Stdlib.Pretty.Doc =
-  let txt(s: String): Stdlib.Pretty.Doc = Stdlib.Pretty.text(s)
+let letBindingDoc(ctx: Context, head: String, rhs: LanguageTools.ProgramTypes.Expr): Pretty.Doc =
+  let txt(s: String): Pretty.Doc = Pretty.text(s)
   match rhs with
   // `let f = fun x ->` with the body below: a local fn, which the parser has already turned into
   // a lambda.
-  | ELambda(id, pats, body) when Stdlib.Option.isNone(spelling(ctx, id)) ->
+  | ELambda(id, pats, body) when Option.isNone(spelling(ctx, id)) ->
     let params = lambdaParamsAt(ctx, id, pats)
     let bodyDoc = exprDoc(ctx, body)
-    Stdlib.Pretty.group(
-      Stdlib.Pretty.Doc.IfFlat(
-        Stdlib.Pretty.Doc.Concat(txt(head + " "), lambdaFlatDoc(params, bodyDoc)),
-        Stdlib.Pretty.Doc.Concat(txt(head + " "), lambdaBrokenDoc(params, bodyDoc))))
+    Pretty.group(
+      Pretty.Doc.IfFlat(
+        Pretty.Doc.Concat(txt(head + " "), lambdaFlatDoc(params, bodyDoc)),
+        Pretty.Doc.Concat(txt(head + " "), lambdaBrokenDoc(params, bodyDoc))))
   | EApply(_, _, _, args) when lastIsLambda(args) ->
     let rhsDoc = lineDoc(ctx, rhs)
-    let hanging = Stdlib.Pretty.hang(2, txt(head), [ rhsDoc ])
-    Stdlib.Pretty.group(
-      Stdlib.Pretty.Doc.IfFlat(
-        Stdlib.Pretty.Doc.Concat(txt(head + " "), rhsDoc),
-        Stdlib.Pretty.Doc.FitsOr(Stdlib.Pretty.Doc.Concat(txt(head + " "), rhsDoc), hanging)))
-  | _ -> Stdlib.Pretty.hang(2, txt(head), [ lineDoc(ctx, rhs) ])
+    let hanging = Pretty.hang(2, txt(head), [ rhsDoc ])
+    Pretty.group(
+      Pretty.Doc.IfFlat(
+        Pretty.Doc.Concat(txt(head + " "), rhsDoc),
+        Pretty.Doc.FitsOr(Pretty.Doc.Concat(txt(head + " "), rhsDoc), hanging)))
+  | _ -> Pretty.hang(2, txt(head), [ lineDoc(ctx, rhs) ])
 
 
 /// The statements of a block, in order: what `let`s and statement sequences nest into.
@@ -2168,17 +2139,12 @@ let blockItems(e: LanguageTools.ProgramTypes.Expr): List<BlockItem> =
 let blockItemsUnder(e: LanguageTools.ProgramTypes.Expr, wrappers: List<UInt64>): List<BlockItem> =
   match e with
   | ELet(id, pattern, typ, rhs, body) ->
-    Stdlib.List.prepend(
+    List.prepend(
       blockItemsUnder(body, []),
-      BlockItem.Binding(Stdlib.List.append(wrappers, id), pattern, typ, rhs))
+      BlockItem.Binding(List.append(wrappers, id), pattern, typ, rhs))
   | EStatement(id, first, next) ->
-    Stdlib.List.concat(
-      blockItemsUnder(first, Stdlib.List.append(wrappers, id)),
-      blockItemsUnder(next, []))
-  | _ ->
-    [ BlockItem.Statement(
-        Stdlib.List.append(wrappers, LanguageTools.ProgramTypes.Expr.toID(e)),
-        e) ]
+    List.concat(blockItemsUnder(first, List.append(wrappers, id)), blockItemsUnder(next, []))
+  | _ -> [ BlockItem.Statement(List.append(wrappers, LanguageTools.ProgramTypes.Expr.toID(e)), e) ]
 
 
 /// The prefix operator a call was written as: `!` for `Builtin.boolNot`, and `-` or `~` for
@@ -2243,25 +2209,25 @@ let patternId(p: LanguageTools.ProgramTypes.MatchPattern): UInt64 =
 /// The comments that belong with the line node <param id> started on, if it is the first
 /// node there to ask.
 let commentsAt(ctx: Context, id: UInt64): Option<(String * List<LanguageTools.Formatter.Comment>)> =
-  if Stdlib.Dict.isEmpty(ctx.comments) then
+  if Dict.isEmpty(ctx.comments) then
     None
   else
-    let key = Stdlib.display(id)
-    Stdlib.Dict.get(ctx.comments, key) |> Stdlib.Option.map(fun cs -> (key, cs))
+    let key = display(id)
+    Dict.get(ctx.comments, key) |> Option.map(fun cs -> (key, cs))
 
 
 /// Whether a comment the source set off with a blank line goes above node <param id>.
 let blankBeforeComments(ctx: Context, id: UInt64): Bool =
-  blankBeforeCommentsAt(ctx, Stdlib.display(id))
+  blankBeforeCommentsAt(ctx, display(id))
 
 
 /// <fn blankBeforeComments>, by the key the comments are under.
 let blankBeforeCommentsAt(ctx: Context, key: String): Bool =
-  if Stdlib.Dict.isEmpty(ctx.comments) then
+  if Dict.isEmpty(ctx.comments) then
     false
   else
-    match Stdlib.Dict.get(ctx.comments, key) with
-    | Some(cs) -> Stdlib.List.any(cs, fun c -> c.blankBefore && Stdlib.Bool.not(c.trailing))
+    match Dict.get(ctx.comments, key) with
+    | Some(cs) -> List.any(cs, fun c -> c.blankBefore && Bool.not(c.trailing))
     | None -> false
 
 
@@ -2271,26 +2237,19 @@ let blankBeforeCommentsAt(ctx: Context, key: String): Bool =
 /// The outermost node starting on a line takes the comments above it, and what it holds is built
 /// without them, so no comment prints twice. A comment no node takes is left out, and `dark format`,
 /// which checks for that, prints the declaration as written instead.
-let commented(ctx: Context, id: UInt64, build: Context -> Stdlib.Pretty.Doc): Stdlib.Pretty.Doc =
-  commentedKey(ctx, Stdlib.display(id), build)
+let commented(ctx: Context, id: UInt64, build: Context -> Pretty.Doc): Pretty.Doc =
+  commentedKey(ctx, display(id), build)
 
 
 /// <fn commented>, by the key the comments are under. A part of a type's body has no id, and
 /// `dark format` keys its comments by what it is: `field name`, `case Name`, `case Name 0` for a
 /// case's first field, `alias` for the type an alias names, `param name` for a fn's parameter,
 /// or `else <id>` for a plain `else`.
-let commentedKey(
-  ctx: Context,
-  key: String,
-  build: Context -> Stdlib.Pretty.Doc)
-  : Stdlib.Pretty.Doc =
+let commentedKey(ctx: Context, key: String, build: Context -> Pretty.Doc): Pretty.Doc =
   if ctx.hasComments then
-    if
-      Stdlib.Dict.containsKey(ctx.comments, key)
-      || Stdlib.Dict.containsKey(ctx.trailingComments, key)
-    then
+    if Dict.containsKey(ctx.comments, key) || Dict.containsKey(ctx.trailingComments, key) then
       let (above, inner, after) = commentedPartsAt(ctx, [ key ], build)
-      Stdlib.Pretty.concatAll([ above, inner, after ])
+      Pretty.concatAll([ above, inner, after ])
     else
       build(ctx)
   else
@@ -2299,70 +2258,65 @@ let commentedKey(
 
 /// Whether a comment goes on a line of its own above what <param key> names.
 let commentAboveAt(ctx: Context, key: String): Bool =
-  match Stdlib.Dict.get(ctx.comments, key) with
-  | Some(cs) -> Stdlib.List.any(cs, fun c -> Stdlib.Bool.not(c.trailing))
+  match Dict.get(ctx.comments, key) with
+  | Some(cs) -> List.any(cs, fun c -> Bool.not(c.trailing))
   | None -> false
 
 
 /// `commented`, for the nodes <param ids>, which all start where one piece of code does: a
 /// statement and the sequence it opens, say.
-let commentedAt(
-  ctx: Context,
-  ids: List<UInt64>,
-  build: Context -> Stdlib.Pretty.Doc)
-  : Stdlib.Pretty.Doc =
+let commentedAt(ctx: Context, ids: List<UInt64>, build: Context -> Pretty.Doc): Pretty.Doc =
   let (above, inner, after) = commentedParts(ctx, ids, build)
-  Stdlib.Pretty.concatAll([ above, inner, after ])
+  Pretty.concatAll([ above, inner, after ])
 
 
 /// <fn commentedAt>'s pieces: the comments above, the code, and the comments after it.
 let commentedParts(
   ctx: Context,
   ids: List<UInt64>,
-  build: Context -> Stdlib.Pretty.Doc)
-  : (Stdlib.Pretty.Doc * Stdlib.Pretty.Doc * Stdlib.Pretty.Doc) =
-  commentedPartsAt(ctx, ids |> Stdlib.List.map(fun id -> Stdlib.display(id)), build)
+  build: Context -> Pretty.Doc)
+  : (Pretty.Doc * Pretty.Doc * Pretty.Doc) =
+  commentedPartsAt(ctx, ids |> List.map(fun id -> display(id)), build)
 
 
 /// <fn commentedParts>, by the keys the comments are under.
 let commentedPartsAt(
   ctx: Context,
   keys: List<String>,
-  build: Context -> Stdlib.Pretty.Doc)
-  : (Stdlib.Pretty.Doc * Stdlib.Pretty.Doc * Stdlib.Pretty.Doc) =
+  build: Context -> Pretty.Doc)
+  : (Pretty.Doc * Pretty.Doc * Pretty.Doc) =
   let take(
     dict: Dict<String, List<LanguageTools.Formatter.Comment>>)
     : List<LanguageTools.Formatter.Comment> =
-    if Stdlib.Dict.isEmpty(dict) then
+    if Dict.isEmpty(dict) then
       []
     else
       keys
-      |> Stdlib.List.map(fun k -> Stdlib.Dict.get(dict, k) |> Stdlib.Option.withDefault([]))
-      |> Stdlib.List.flatten
+      |> List.map(fun k -> Dict.get(dict, k) |> Option.withDefault([]))
+      |> List.flatten
 
   let drop(
     dict: Dict<String, List<LanguageTools.Formatter.Comment>>)
     : Dict<String, List<LanguageTools.Formatter.Comment>> =
-    Stdlib.List.fold(keys, dict, fun(d, k) -> Stdlib.Dict.remove(d, k))
+    List.fold(keys, dict, fun(d, k) -> Dict.remove(d, k))
 
   let aboveCs = take(ctx.comments)
   let afterCs = take(ctx.trailingComments)
   match aboveCs, afterCs with
-  | [], [] -> (Stdlib.Pretty.Doc.Empty, build(ctx), Stdlib.Pretty.Doc.Empty)
+  | [], [] -> (Pretty.Doc.Empty, build(ctx), Pretty.Doc.Empty)
   | _ ->
     let above =
       aboveCs
-      |> Stdlib.List.map(fun c ->
-        Stdlib.Pretty.Doc.Concat(docOfText(c.text), Stdlib.Pretty.Doc.HardLine))
-      |> Stdlib.Pretty.concatAll
+      |> List.map(fun c -> Pretty.Doc.Concat(docOfText(c.text), Pretty.Doc.HardLine))
+      |> Pretty.concatAll
 
     // After the node, held until its line ends. Not forced to end there: a node in the middle
     // of a line that stays on one takes its comment to the end of that line, which reads back
     // the same way.
     let after =
       afterCs
-      |> Stdlib.List.map(fun c -> Stdlib.Pretty.Doc.LineSuffix("  " + c.text))
-      |> Stdlib.Pretty.concatAll
+      |> List.map(fun c -> Pretty.Doc.LineSuffix("  " + c.text))
+      |> Pretty.concatAll
 
     let comments = drop(ctx.comments)
     let trailingComments = drop(ctx.trailingComments)
@@ -2371,15 +2325,13 @@ let commentedPartsAt(
         { ctx with
             comments = comments
             trailingComments = trailingComments
-            hasComments =
-              Stdlib.Bool.not(
-                Stdlib.Dict.isEmpty(comments) && Stdlib.Dict.isEmpty(trailingComments)) })
+            hasComments = Bool.not(Dict.isEmpty(comments) && Dict.isEmpty(trailingComments)) })
 
     (above, inner, after)
 
 
 /// An expression as a Doc, with the comments that belong with it.
-let exprDoc(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Stdlib.Pretty.Doc =
+let exprDoc(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Pretty.Doc =
   // Most printing has no comments to place; that case skips the lookups.
   if ctx.hasComments then
     commented(ctx, LanguageTools.ProgramTypes.Expr.toID(e), fun c -> exprDocBare(c, e))
@@ -2389,72 +2341,71 @@ let exprDoc(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Stdlib.Pretty.Doc
 
 /// Whether <param e> was written alone after a `...` in its brackets, `[...xs]`.
 let spreadAlone(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Bool =
-  if Stdlib.Dict.isEmpty(ctx.spreads) then
+  if Dict.isEmpty(ctx.spreads) then
     false
   else
-    Stdlib.Dict.get(ctx.spreads, Stdlib.display(LanguageTools.ProgramTypes.Expr.toID(e)))
-    == Some("alone")
+    Dict.get(ctx.spreads, display(LanguageTools.ProgramTypes.Expr.toID(e))) == Some("alone")
 
 
 /// Whether call <param id> is what a list written with `...` lowered to.
 let spreadCall(ctx: Context, id: UInt64): Bool =
-  if Stdlib.Dict.isEmpty(ctx.spreads) then
+  if Dict.isEmpty(ctx.spreads) then
     false
   else
-    Stdlib.Dict.get(ctx.spreads, Stdlib.display(id)) == Some("call")
+    Dict.get(ctx.spreads, display(id)) == Some("call")
 
 
 /// How the literal or operator lambda (`(+)`) <param id> was written, when the source is known.
 let spelling(ctx: Context, id: UInt64): Option<String> =
-  if Stdlib.Dict.isEmpty(ctx.spellings) then
+  if Dict.isEmpty(ctx.spellings) then
     None
   else
-    Stdlib.Dict.get(ctx.spellings, Stdlib.display(id))
+    Dict.get(ctx.spellings, display(id))
 
 
 /// An expression as a Doc: the layouts it could take, for the caller to choose between.
-let exprDocBare(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Stdlib.Pretty.Doc =
+let exprDocBare(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Pretty.Doc =
   match e with
   // `[...xs]` lowers to `xs` itself; it prints back in its brackets.
   | _ when spreadAlone(ctx, e) ->
-    let key = Stdlib.display(LanguageTools.ProgramTypes.Expr.toID(e))
-    let inner = exprDocBare({ ctx with spreads = Stdlib.Dict.remove(ctx.spreads, key) }, e)
-    Stdlib.Pretty.concatAll([ Stdlib.Pretty.text("[ ..."), inner, Stdlib.Pretty.text(" ]") ])
+    let key = display(LanguageTools.ProgramTypes.Expr.toID(e))
+    let inner = exprDocBare({ ctx with spreads = Dict.remove(ctx.spreads, key) }, e)
+    Pretty.concatAll([ Pretty.text("[ ..."), inner, Pretty.text(" ]") ])
   // The commonest nodes first: a match tries its arms in order.
   | EVariable(_id, name) -> docOfText(formatName(name))
   | EFnName(_id, fnName, _, []) -> docOfText(NameResolution.fnName(ctx, fnName))
   | EValue(_id, value) -> docOfText(NameResolution.valueName(ctx, value))
   | EString(id, segments)
-    when Stdlib.Bool.not(Stdlib.Dict.isEmpty(ctx.tripleQuoted))
-         && Stdlib.Dict.containsKey(ctx.tripleQuoted, Stdlib.display(id)) ->
+    when Bool.not(Dict.isEmpty(ctx.tripleQuoted))
+         && Dict.containsKey(ctx.tripleQuoted, display(id)) ->
     match tripleQuotedString(ctx, segments) with
-    | Some(t) -> Stdlib.Pretty.text(t)
+    | Some(t) -> Pretty.text(t)
     | None -> docOfText(exprString(ctx, e))
-  | EString(id, [StringText(_)]) when Stdlib.Option.isSome(spelling(ctx, id)) ->
-    Stdlib.Pretty.text(spelling(ctx, id) |> Stdlib.Option.withDefault(""))
-  | EChar(id, _) when Stdlib.Option.isSome(spelling(ctx, id)) ->
-    Stdlib.Pretty.text(spelling(ctx, id) |> Stdlib.Option.withDefault(""))
+  | EString(id, [StringText(_)]) when Option.isSome(spelling(ctx, id)) ->
+    Pretty.text(spelling(ctx, id) |> Option.withDefault(""))
+  | EChar(id, _) when Option.isSome(spelling(ctx, id)) ->
+    Pretty.text(spelling(ctx, id) |> Option.withDefault(""))
   | ELet(_, _, _, _, _) -> blockDoc(ctx, e)
   | EStatement(_, _, _) -> blockDoc(ctx, e)
   // `| Some v -> Some(fn v)` on the arm's own line when it fits.
   | EMatch(_id, arg, cases) ->
     let arms =
       cases
-      |> Stdlib.List.map(fun case ->
+      |> List.map(fun case ->
         commented(ctx, patternId(case.pat), fun ctx ->
           // `| p when c ->` on one line when it fits; otherwise `when c ->` on the next, and a
           // `c` too long for that line breaks under itself.
           let whenPart =
             match case.whenCondition with
             | Some(cond) ->
-              Stdlib.Pretty.Doc.Nest(
+              Pretty.Doc.Nest(
                 2,
-                Stdlib.Pretty.concatAll(
-                  [ Stdlib.Pretty.Doc.Line
-                    Stdlib.Pretty.text("when ")
-                    Stdlib.Pretty.Doc.Align(exprDoc(ctx, cond))
-                    Stdlib.Pretty.text(" ->") ]))
-            | None -> Stdlib.Pretty.text(" ->")
+                Pretty.concatAll(
+                  [ Pretty.Doc.Line
+                    Pretty.text("when ")
+                    Pretty.Doc.Align(exprDoc(ctx, cond))
+                    Pretty.text(" ->") ]))
+            | None -> Pretty.text(" ->")
 
           // A bare `|` in the body would be read back as the next ARM, so wrap it.
           let body =
@@ -2469,38 +2420,35 @@ let exprDocBare(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Stdlib.Pretty
             // Each alternative with its comments, which go above its `|`.
             | MPOr(_, alternatives) ->
               alternatives
-              |> Stdlib.List.indexedMap(fun(i, alt) ->
+              |> List.indexedMap(fun(i, alt) ->
                 let row = commented(ctx, patternId(alt), fun _ ->
                   match alt with
                   | MPAs(_, _, _) ->
-                    Stdlib.Pretty.text("| (" + matchPatternBare(bareNumbers(ctx), alt) + ")")
-                  | _ -> Stdlib.Pretty.text("| " + matchPatternBare(bareNumbers(ctx), alt)))
+                    Pretty.text("| (" + matchPatternBare(bareNumbers(ctx), alt) + ")")
+                  | _ -> Pretty.text("| " + matchPatternBare(bareNumbers(ctx), alt)))
 
-                if i == 0 then row else Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.Doc.Line, row))
-              |> Stdlib.Pretty.concatAll
-              |> Stdlib.Pretty.group
-            | _ -> Stdlib.Pretty.text($"| {armPattern(bareNumbers(ctx), case.pat)}")
+                if i == 0 then row else Pretty.Doc.Concat(Pretty.Doc.Line, row))
+              |> Pretty.concatAll
+              |> Pretty.group
+            | _ -> Pretty.text($"| {armPattern(bareNumbers(ctx), case.pat)}")
 
-          Stdlib.Pretty.hang(
-            2,
-            Stdlib.Pretty.group(Stdlib.Pretty.Doc.Concat(head, whenPart)),
-            [ body ])))
-      |> Stdlib.Pretty.join(Stdlib.Pretty.Doc.HardLine)
+          Pretty.hang(2, Pretty.group(Pretty.Doc.Concat(head, whenPart)), [ body ])))
+      |> Pretty.join(Pretty.Doc.HardLine)
 
     // `match a, b with`: a tuple being matched needs no parentheses of its own.
     let subject =
       match arg with
       | ETuple(_, first, second, rest) ->
-        Stdlib.List.concat([ first, second ], rest)
-        |> Stdlib.List.map(fun e -> exprDoc(ctx, e))
-        |> Stdlib.Pretty.join(Stdlib.Pretty.text(", "))
+        List.concat([ first, second ], rest)
+        |> List.map(fun e -> exprDoc(ctx, e))
+        |> Pretty.join(Pretty.text(", "))
       | _ -> exprDoc(ctx, arg)
 
-    Stdlib.Pretty.concatAll(
-      [ Stdlib.Pretty.text("match ")
-        Stdlib.Pretty.Doc.Align(subject)
-        Stdlib.Pretty.text(" with")
-        Stdlib.Pretty.Doc.HardLine
+    Pretty.concatAll(
+      [ Pretty.text("match ")
+        Pretty.Doc.Align(subject)
+        Pretty.text(" with")
+        Pretty.Doc.HardLine
         arms ])
   | EIf(id, cond, thenBranch, elseBranch) -> ifDoc(ctx, id, cond, thenBranch, elseBranch, false)
   // `xs |> List.length` on one line when it fits. Two stages or more, one per line, under the
@@ -2516,17 +2464,17 @@ let exprDocBare(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Stdlib.Pretty
     let annotate =
       ctx.breakForValues
       && (pipeExprs
-          |> Stdlib.List.any(fun pe ->
-            let key = Stdlib.display(pipeExprId(pe))
-            Stdlib.Option.isSome(Stdlib.Dict.get(ctx.liveValues, key))))
+          |> List.any(fun pe ->
+            let key = display(pipeExprId(pe))
+            Option.isSome(Dict.get(ctx.liveValues, key))))
 
     let stages =
       pipeExprs
-      |> Stdlib.List.map(fun pe ->
+      |> List.map(fun pe ->
         commented(ctx, pipeExprId(pe), fun ctx ->
-          let stage = Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.text("|> "), pipeExprDoc(ctx, pe))
+          let stage = Pretty.Doc.Concat(Pretty.text("|> "), pipeExprDoc(ctx, pe))
           if annotate then
-            Stdlib.Pretty.Doc.Concat(stage, valueSuffix(ctx, pipeExprId(pe)))
+            Pretty.Doc.Concat(stage, valueSuffix(ctx, pipeExprId(pe)))
           else
             stage))
 
@@ -2536,12 +2484,10 @@ let exprDocBare(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Stdlib.Pretty
       | ELambda(_, _, _) -> exprDoc(ctx, e)
       | _ -> if exprPower(e) == 0 then parenthesized(ctx, e) else exprDoc(ctx, e)
 
-    let vertical = annotate || Stdlib.List.length(pipeExprs) > 1
-    let sep = if vertical then Stdlib.Pretty.Doc.HardLine else Stdlib.Pretty.Doc.Line
-    let doc =
-      Stdlib.Pretty.Doc.Concat(head, Stdlib.Pretty.Doc.Concat(sep, Stdlib.Pretty.join(stages, sep)))
-
-    if vertical then doc else Stdlib.Pretty.group(doc)
+    let vertical = annotate || List.length(pipeExprs) > 1
+    let sep = if vertical then Pretty.Doc.HardLine else Pretty.Doc.Line
+    let doc = Pretty.Doc.Concat(head, Pretty.Doc.Concat(sep, Pretty.join(stages, sep)))
+    if vertical then doc else Pretty.group(doc)
   // Parenthesise only where precedence or associativity requires it. A chain of one operator
   // breaks before each operator, the operands lined up: `a` then `|| b` then `|| c`.
   | EInfix(_id, infixOp, _, _, _) ->
@@ -2549,42 +2495,36 @@ let exprDocBare(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Stdlib.Pretty
     let operands = if rightAssoc then [ e ] else infixChain(infixOp, e)
     // A `-` starting a line in line with the operand above reads as a negation that starts a new
     // expression, so a `-` line goes in further.
-    let continued(operand: Stdlib.Pretty.Doc): Stdlib.Pretty.Doc =
-      let line =
-        Stdlib.Pretty.concatAll(
-          [ Stdlib.Pretty.Doc.Line, Stdlib.Pretty.text($"{infix(infixOp)} "), operand ])
-
+    let continued(operand: Pretty.Doc): Pretty.Doc =
+      let line = Pretty.concatAll([ Pretty.Doc.Line, Pretty.text($"{infix(infixOp)} "), operand ])
       match infixOp with
-      | InfixFnCall(ArithmeticMinus) -> Stdlib.Pretty.nest(2, line)
+      | InfixFnCall(ArithmeticMinus) -> Pretty.nest(2, line)
       | _ -> line
 
     match operands with
     | [EInfix(_, _, left, right, _)] ->
-      let side(e: LanguageTools.ProgramTypes.Expr, isRight: Bool): Stdlib.Pretty.Doc =
+      let side(e: LanguageTools.ProgramTypes.Expr, isRight: Bool): Pretty.Doc =
         if infixOperandNeedsParens(e, power, rightAssoc, isRight) then
           parenthesized(ctx, e)
         else
           exprDoc(ctx, e)
 
-      Stdlib.Pretty.group(
-        Stdlib.Pretty.Doc.Align(
-          Stdlib.Pretty.Doc.Concat(side(left, false), continued(side(right, true)))))
+      Pretty.group(
+        Pretty.Doc.Align(Pretty.Doc.Concat(side(left, false), continued(side(right, true)))))
     | [first, ...rest] ->
-      let side(e: LanguageTools.ProgramTypes.Expr, isRight: Bool): Stdlib.Pretty.Doc =
+      let side(e: LanguageTools.ProgramTypes.Expr, isRight: Bool): Pretty.Doc =
         if infixOperandNeedsParens(e, power, rightAssoc, isRight) then
           parenthesized(ctx, e)
         else
           exprDoc(ctx, e)
 
-      let tail = rest |> Stdlib.List.map(fun operand -> continued(side(operand, true)))
-      Stdlib.Pretty.group(
-        Stdlib.Pretty.Doc.Align(
-          Stdlib.Pretty.Doc.Concat(side(first, false), Stdlib.Pretty.concatAll(tail))))
-    | [] -> Stdlib.Pretty.text("")
+      let tail = rest |> List.map(fun operand -> continued(side(operand, true)))
+      Pretty.group(Pretty.Doc.Align(Pretty.Doc.Concat(side(first, false), Pretty.concatAll(tail))))
+    | [] -> Pretty.text("")
   // `!x`, `~x` and `-x` are what the parser turns into these builtins; they print back as written.
   | EApply(callId, EFnName(_, nr, _, _), [], [operand])
-    when Stdlib.Option.isSome(prefixOperator(ctx, callId, nr)) ->
-    let op = prefixOperator(ctx, callId, nr) |> Stdlib.Option.withDefault("")
+    when Option.isSome(prefixOperator(ctx, callId, nr)) ->
+    let op = prefixOperator(ctx, callId, nr) |> Option.withDefault("")
     let inner = exprDoc(ctx, operand)
 
     // Bare only where the parser reads the operand as one application. A literal after `-`
@@ -2602,7 +2542,7 @@ let exprDocBare(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Stdlib.Pretty
       // `~1` and `!true`: only `-` makes a literal of what follows it.
       | _ -> op != "-" && exprPower(operand) == 100
 
-    Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.text(op), if bare then inner else parens(inner))
+    Pretty.Doc.Concat(Pretty.text(op), if bare then inner else parens(inner))
   // `[a, ...xs, b]` lowered to `Stdlib.List.flatten([[a], xs, [b]])` (or `concat` for two
   // parts); it prints back as written.
   | EApply(id, EFnName(_, _, _, _), [], args) when spreadCall(ctx, id) ->
@@ -2613,26 +2553,24 @@ let exprDocBare(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Stdlib.Pretty
 
     let parts =
       segments
-      |> Stdlib.List.map(fun seg ->
-        let key = Stdlib.display(LanguageTools.ProgramTypes.Expr.toID(seg))
+      |> List.map(fun seg ->
+        let key = display(LanguageTools.ProgramTypes.Expr.toID(seg))
         match seg with
-        | _ when Stdlib.Dict.get(ctx.spreads, key) == Some("element") ->
-          [ Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.text("..."), exprDoc(ctx, seg)) ]
-        | EList(_, items) -> items |> Stdlib.List.map(fun i -> exprDoc(ctx, i))
-        | _ -> [ Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.text("..."), exprDoc(ctx, seg)) ])
-      |> Stdlib.List.flatten
+        | _ when Dict.get(ctx.spreads, key) == Some("element") ->
+          [ Pretty.Doc.Concat(Pretty.text("..."), exprDoc(ctx, seg)) ]
+        | EList(_, items) -> items |> List.map(fun i -> exprDoc(ctx, i))
+        | _ -> [ Pretty.Doc.Concat(Pretty.text("..."), exprDoc(ctx, seg)) ])
+      |> List.flatten
 
     spacedParts(ctx, "[", "]", parts)
   | EApply(_id, fnName, typeArgs, args) ->
-    let head = Stdlib.Pretty.Doc.Concat(exprDoc(ctx, fnName), typeArgumentsDoc(ctx, typeArgs))
+    let head = Pretty.Doc.Concat(exprDoc(ctx, fnName), typeArgumentsDoc(ctx, typeArgs))
     match args with
     | [] -> head
-    | args -> Stdlib.Pretty.Doc.Concat(head, callArgs(ctx, args, CallSite.Standalone))
+    | args -> Pretty.Doc.Concat(head, callArgs(ctx, args, CallSite.Standalone))
   | EList(id, items) -> listDoc(ctx, id, items)
   | ETuple(_id, first, second, theRest) ->
-    let parts =
-      Stdlib.List.concat([ first, second ], theRest) |> Stdlib.List.map(fun i -> exprDoc(ctx, i))
-
+    let parts = List.concat([ first, second ], theRest) |> List.map(fun i -> exprDoc(ctx, i))
     wrapExprs("(", ")", ",", parts)
   // `T { a = 1, b = 2 }` on one line when it fits. Broken, the type name keeps its line and the
   // fields go one per line below it, under the first:
@@ -2643,60 +2581,50 @@ let exprDocBare(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Stdlib.Pretty
   | ERecord(_id, typeName, typeArgs, fields) ->
     let parts =
       fields
-      |> Stdlib.List.map(fun pair ->
+      |> List.map(fun pair ->
         let (name, value) = pair
         commented(ctx, LanguageTools.ProgramTypes.Expr.toID(value), fun ctx ->
-          Stdlib.Pretty.hang(
-            2,
-            Stdlib.Pretty.text($"{formatFieldName(name)} ="),
-            [ exprDoc(ctx, value) ])))
+          Pretty.hang(2, Pretty.text($"{formatFieldName(name)} ="), [ exprDoc(ctx, value) ])))
 
     let head =
-      Stdlib.Pretty.Doc.Concat(
-        Stdlib.Pretty.text(NameResolution.typeName(ctx, typeName)),
+      Pretty.Doc.Concat(
+        Pretty.text(NameResolution.typeName(ctx, typeName)),
         typeArgumentsDoc(ctx, typeArgs))
 
-    Stdlib.Pretty.group(
-      Stdlib.Pretty.Doc.Concat(
+    Pretty.group(
+      Pretty.Doc.Concat(
         head,
-        Stdlib.Pretty.Doc.Nest(
-          2,
-          Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.Doc.Line, spacedParts(ctx, "{", "}", parts)))))
+        Pretty.Doc.Nest(2, Pretty.Doc.Concat(Pretty.Doc.Line, spacedParts(ctx, "{", "}", parts)))))
   // `{ r with a = 1 }` on one line when it fits; broken, the fields go one per line under the
   // record: `{ r with` then `    a = 1` then `    b = 2 }`.
   | ERecordUpdate(_id, record, updates) ->
     let parts =
       updates
-      |> Stdlib.List.map(fun pair ->
+      |> List.map(fun pair ->
         let (fieldName, value) = pair
         commented(ctx, LanguageTools.ProgramTypes.Expr.toID(value), fun ctx ->
-          Stdlib.Pretty.hang(
-            2,
-            Stdlib.Pretty.text($"{formatFieldName(fieldName)} ="),
-            [ exprDoc(ctx, value) ])))
+          Pretty.hang(2, Pretty.text($"{formatFieldName(fieldName)} ="), [ exprDoc(ctx, value) ])))
 
-    let sep = Stdlib.Pretty.Doc.IfFlat(Stdlib.Pretty.text(", "), Stdlib.Pretty.Doc.Line)
-    Stdlib.Pretty.group(
-      Stdlib.Pretty.concatAll(
-        [ Stdlib.Pretty.text("{ ")
-          Stdlib.Pretty.Doc.Align(
-            Stdlib.Pretty.Doc.Concat(
-              Stdlib.Pretty.Doc.Concat(exprDoc(ctx, record), Stdlib.Pretty.text(" with")),
-              Stdlib.Pretty.Doc.Nest(
-                2,
-                Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.Doc.Line, Stdlib.Pretty.join(parts, sep)))))
+    let sep = Pretty.Doc.IfFlat(Pretty.text(", "), Pretty.Doc.Line)
+    Pretty.group(
+      Pretty.concatAll(
+        [ Pretty.text("{ ")
+          Pretty.Doc.Align(
+            Pretty.Doc.Concat(
+              Pretty.Doc.Concat(exprDoc(ctx, record), Pretty.text(" with")),
+              Pretty.Doc.Nest(2, Pretty.Doc.Concat(Pretty.Doc.Line, Pretty.join(parts, sep)))))
 
-          Stdlib.Pretty.text(" }") ]))
+          Pretty.text(" }") ]))
   | EDict(_id, pairs) ->
     let parts =
       pairs
-      |> Stdlib.List.map(fun pair ->
+      |> List.map(fun pair ->
         let (key, value) = pair
-        Stdlib.Pretty.Doc.Concat(
-          Stdlib.Pretty.Doc.Concat(exprDoc(ctx, key), Stdlib.Pretty.text(": ")),
+        Pretty.Doc.Concat(
+          Pretty.Doc.Concat(exprDoc(ctx, key), Pretty.text(": ")),
           exprDoc(ctx, value)))
 
-    Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.text("Dict "), spacedParts(ctx, "{", "}", parts))
+    Pretty.Doc.Concat(Pretty.text("Dict "), spacedParts(ctx, "{", "}", parts))
   | EEnum(_id, typeName, typeArgs, caseName, fields) ->
     let typeNamePart =
       match typeArgs with
@@ -2707,29 +2635,29 @@ let exprDocBare(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Stdlib.Pretty
     // present type name from its case.
     let sep = if typeNamePart == "" then "" else "."
     let head =
-      Stdlib.Pretty.concatAll(
-        [ Stdlib.Pretty.text(typeNamePart)
+      Pretty.concatAll(
+        [ Pretty.text(typeNamePart)
           typeArgumentsDoc(ctx, typeArgs)
-          Stdlib.Pretty.text($"{sep}{caseName}") ])
+          Pretty.text($"{sep}{caseName}") ])
 
     match fields with
     | [] -> head
-    | fields -> Stdlib.Pretty.Doc.Concat(head, callArgs(ctx, fields, CallSite.Standalone))
+    | fields -> Pretty.Doc.Concat(head, callArgs(ctx, fields, CallSite.Standalone))
   // `(+)`, as written
-  | ELambda(id, _, _) when Stdlib.Option.isSome(spelling(ctx, id)) ->
-    Stdlib.Pretty.text(spelling(ctx, id) |> Stdlib.Option.withDefault(""))
+  | ELambda(id, _, _) when Option.isSome(spelling(ctx, id)) ->
+    Pretty.text(spelling(ctx, id) |> Option.withDefault(""))
   | ELambda(id, pats, body) -> lambdaDoc(ctx, lambdaParamsAt(ctx, id, pats), body, true)
   | ERecordFieldAccess(_id, record, fieldName) ->
-    let field = Stdlib.Pretty.text("." + formatAccessedFieldName(fieldName))
+    let field = Pretty.text("." + formatAccessedFieldName(fieldName))
     match record with
     | EVariable(_, _) | EArg(_, _) | EUnwrap(_, _) | ERecordFieldAccess(_, _, _) ->
-      Stdlib.Pretty.Doc.Concat(exprDoc(ctx, record), field)
-    | _ -> Stdlib.Pretty.Doc.Concat(parenthesized(ctx, record), field)
+      Pretty.Doc.Concat(exprDoc(ctx, record), field)
+    | _ -> Pretty.Doc.Concat(parenthesized(ctx, record), field)
   | EUnwrap(_id, operand) ->
     match operand with
     | EVariable(_, _) | EArg(_, _) | ERecordFieldAccess(_, _, _) | EUnwrap(_, _) ->
-      Stdlib.Pretty.Doc.Concat(exprDoc(ctx, operand), Stdlib.Pretty.text("?"))
-    | _ -> Stdlib.Pretty.Doc.Concat(parenthesized(ctx, operand), Stdlib.Pretty.text("?"))
+      Pretty.Doc.Concat(exprDoc(ctx, operand), Pretty.text("?"))
+    | _ -> Pretty.Doc.Concat(parenthesized(ctx, operand), Pretty.text("?"))
   | e -> docOfText(exprString(ctx, e))
 
 
@@ -2738,10 +2666,10 @@ let exprDocBare(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Stdlib.Pretty
 /// a run of its own.
 let lineShape(e: LanguageTools.ProgramTypes.Expr): String =
   match e with
-  | EApply(_, EFnName(_, name, _, _), _, _) -> "call " + Stdlib.String.join(name.originalName, ".")
+  | EApply(_, EFnName(_, name, _, _), _, _) -> "call " + String.join(name.originalName, ".")
   | EPipe(_, _, steps) ->
-    match Stdlib.List.last(steps) with
-    | Some(EPipeFnCall(_, name, _, _, _)) -> "pipe " + Stdlib.String.join(name.originalName, ".")
+    match List.last(steps) with
+    | Some(EPipeFnCall(_, name, _, _, _)) -> "pipe " + String.join(name.originalName, ".")
     | _ -> ""
   | EIf(_, _, _, _) -> "if"
   | EMatch(_, _, _) -> "match"
@@ -2752,13 +2680,13 @@ let lineShape(e: LanguageTools.ProgramTypes.Expr): String =
 ///
 /// A block reads as paragraphs (`Stdlib.Pretty.Doc.Paragraphs`): a blank line follows a line that
 /// takes several, and a run of lines of one shape (`lineShape`) is spaced alike.
-let blockDoc(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Stdlib.Pretty.Doc =
+let blockDoc(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Pretty.Doc =
   blockDocSpaced(ctx, e, true)
 
 
 /// <param e> in parentheses. A block there keeps its lines together: a blank line inside
 /// `( … )` reads as the end of it.
-let parenthesized(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Stdlib.Pretty.Doc =
+let parenthesized(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Pretty.Doc =
   match e with
   | ELet(_, _, _, _, _) | EStatement(_, _, _) ->
     let build = fun c -> blockDocSpaced(c, e, false)
@@ -2772,19 +2700,15 @@ let parenthesized(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Stdlib.Pret
 
 
 /// <param blankLines>: whether lines may be set off as paragraphs, as `blockDoc` describes.
-let blockDocSpaced(
-  ctx: Context,
-  e: LanguageTools.ProgramTypes.Expr,
-  blankLines: Bool)
-  : Stdlib.Pretty.Doc =
-  let bare(ctx: Context, item: BlockItem): Stdlib.Pretty.Doc =
+let blockDocSpaced(ctx: Context, e: LanguageTools.ProgramTypes.Expr, blankLines: Bool): Pretty.Doc =
+  let bare(ctx: Context, item: BlockItem): Pretty.Doc =
     match item with
     | Binding(_, pattern, typ, rhs) -> bindingDoc(ctx, pattern, typ, rhs)
     | Statement(_, e) -> lineDoc(ctx, e)
 
   let paragraphs =
     blockItems(e)
-    |> Stdlib.List.map(fun item ->
+    |> List.map(fun item ->
       let (ids, shape) =
         match item with
         | Binding(ids, _, _, rhs) ->
@@ -2797,36 +2721,36 @@ let blockDocSpaced(
         if ctx.hasComments then
           commentedParts(ctx, ids, fun c -> bare(c, item))
         else
-          (Stdlib.Pretty.Doc.Empty, bare(ctx, item), Stdlib.Pretty.Doc.Empty)
+          (Pretty.Doc.Empty, bare(ctx, item), Pretty.Doc.Empty)
 
       let docLines =
         match item with
         | Binding(_, pattern, _, rhs) -> localFnDocLines(ctx, pattern, rhs)
-        | Statement(_, _) -> Stdlib.Pretty.Doc.Empty
+        | Statement(_, _) -> Pretty.Doc.Empty
 
       (
-        Stdlib.Pretty.concatAll([ above, docLines, inner, after ]),
-        Stdlib.Pretty.Doc.Concat(inner, after),
+        Pretty.concatAll([ above, docLines, inner, after ]),
+        Pretty.Doc.Concat(inner, after),
         shape,
-        Stdlib.List.any(ids, fun id -> blankBeforeComments(ctx, id))))
+        List.any(ids, fun id -> blankBeforeComments(ctx, id))))
 
   if blankLines then
-    Stdlib.Pretty.Doc.Paragraphs(paragraphs, Stdlib.Pretty.Doc.HardLine)
+    Pretty.Doc.Paragraphs(paragraphs, Pretty.Doc.HardLine)
   else
     // Only a comment the source set off keeps its blank line.
     match paragraphs with
-    | [] -> Stdlib.Pretty.Doc.Empty
+    | [] -> Pretty.Doc.Empty
     | [(first, _, _, _), ...rest] ->
       rest
-      |> Stdlib.List.fold(first, fun(acc, p) ->
+      |> List.fold(first, fun(acc, p) ->
         let (doc, _, _, setOff) = p
         let sep =
           if setOff then
-            Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.Doc.HardLine, Stdlib.Pretty.Doc.HardLine)
+            Pretty.Doc.Concat(Pretty.Doc.HardLine, Pretty.Doc.HardLine)
           else
-            Stdlib.Pretty.Doc.HardLine
+            Pretty.Doc.HardLine
 
-        Stdlib.Pretty.concatAll([ acc, sep, doc ]))
+        Pretty.concatAll([ acc, sep, doc ]))
 
 
 /// The `///` lines the file gave a local fn, which go above its `let`.
@@ -2834,14 +2758,13 @@ let localFnDocLines(
   ctx: Context,
   pattern: LanguageTools.ProgramTypes.LetPattern,
   rhs: LanguageTools.ProgramTypes.Expr)
-  : Stdlib.Pretty.Doc =
+  : Pretty.Doc =
   match pattern, rhs with
   | LPVariable(_, _), ELambda(id, _, _) ->
-    match Stdlib.Dict.get(ctx.localFns, Stdlib.display(id)) with
-    | Some(signature) ->
-      inlineDocDoc(signature.description) |> Stdlib.Option.withDefault(Stdlib.Pretty.Doc.Empty)
-    | None -> Stdlib.Pretty.Doc.Empty
-  | _ -> Stdlib.Pretty.Doc.Empty
+    match Dict.get(ctx.localFns, display(id)) with
+    | Some(signature) -> inlineDocDoc(signature.description) |> Option.withDefault(Pretty.Doc.Empty)
+    | None -> Pretty.Doc.Empty
+  | _ -> Pretty.Doc.Empty
 
 
 /// `let pattern = rhs`, or, for a local fn whose signature the file gave, `let f(x: T): R =`
@@ -2851,19 +2774,18 @@ let bindingDoc(
   pattern: LanguageTools.ProgramTypes.LetPattern,
   typ: Option<LanguageTools.ProgramTypes.TypeReference>,
   rhs: LanguageTools.ProgramTypes.Expr)
-  : Stdlib.Pretty.Doc =
+  : Pretty.Doc =
   let localFn =
     match pattern, rhs with
     | LPVariable(_, name), ELambda(id, _, body) ->
-      Stdlib.Dict.get(ctx.localFns, Stdlib.display(id))
-      |> Stdlib.Option.map(fun signature -> (name, signature, body))
+      Dict.get(ctx.localFns, display(id)) |> Option.map(fun signature -> (name, signature, body))
     | _ -> None
 
   match localFn with
   | Some((name, signature, body)) ->
     let parameters =
       signature.parameters
-      |> Stdlib.List.map(fun pair ->
+      |> List.map(fun pair ->
         let (paramName, typ) = pair
         LanguageTools.ProgramTypes.PackageFn.Parameter
           { name = paramName, typ = typ, description = "" })
@@ -2871,31 +2793,25 @@ let bindingDoc(
     let returnPart =
       match signature.returnType with
       | Some(typ) ->
-        [ Stdlib.Pretty.Doc.IfFlat(
-            Stdlib.Pretty.text(": "),
-            Stdlib.Pretty.Doc.Nest(
-              2,
-              Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.Doc.Line, Stdlib.Pretty.text(": "))))
+        [ Pretty.Doc.IfFlat(
+            Pretty.text(": "),
+            Pretty.Doc.Nest(2, Pretty.Doc.Concat(Pretty.Doc.Line, Pretty.text(": "))))
 
           typeReferenceDoc(ctx, typ) ]
       | None -> []
 
     let header =
-      Stdlib.Pretty.group(
-        Stdlib.Pretty.concatAll(
-          Stdlib.List.flatten(
-            [ [ Stdlib.Pretty.text($"let {formatName(name)}")
-                PackageFn.parametersDoc(ctx, parameters) ]
-
+      Pretty.group(
+        Pretty.concatAll(
+          List.flatten(
+            [ [ Pretty.text($"let {formatName(name)}"), PackageFn.parametersDoc(ctx, parameters) ]
               returnPart
-              [ Stdlib.Pretty.text(" =") ] ])))
+              [ Pretty.text(" =") ] ])))
 
-    Stdlib.Pretty.group(
-      Stdlib.Pretty.Doc.Concat(
+    Pretty.group(
+      Pretty.Doc.Concat(
         header,
-        Stdlib.Pretty.Doc.Nest(
-          2,
-          Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.Doc.Line, exprDoc(ctx, body)))))
+        Pretty.Doc.Nest(2, Pretty.Doc.Concat(Pretty.Doc.Line, exprDoc(ctx, body)))))
   | None ->
     match typ with
     | Some(t) -> letBindingDoc(ctx, $"let {letPattern(pattern)}: {typeReference(ctx, t)} =", rhs)
@@ -2908,19 +2824,19 @@ let bindingDoc(
 /// interpolated string would land in the middle of the code, and the comment would eat the rest
 /// of the line (`if c then f x // = 1 else g` loses its `else`). A call anywhere else is printed
 /// bare.
-let lineDoc(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Stdlib.Pretty.Doc =
+let lineDoc(ctx: Context, e: LanguageTools.ProgramTypes.Expr): Pretty.Doc =
   let doc = exprDoc(ctx, e)
   match e with
-  | EApply(id, _, _, _) -> Stdlib.Pretty.Doc.Concat(doc, valueSuffix(ctx, id))
+  | EApply(id, _, _, _) -> Pretty.Doc.Concat(doc, valueSuffix(ctx, id))
   // An infix expression is a call and reads as one: `let total = price * qty // = 140`.
   // Its value was not recorded at all until PT2RT started emitting a trace instruction for
   // it, so there was nothing to print here and the arm did not exist.
-  | EInfix(id, _, _, _, _) -> Stdlib.Pretty.Doc.Concat(doc, valueSuffix(ctx, id))
+  | EInfix(id, _, _, _, _) -> Pretty.Doc.Concat(doc, valueSuffix(ctx, id))
   | _ -> doc
 
 
 let expr(ctx: Context, e: LanguageTools.ProgramTypes.Expr): String =
-  Stdlib.Pretty.render(ctx.width, exprDoc(ctx, e))
+  Pretty.render(ctx.width, exprDoc(ctx, e))
 
 
 /// The original string-building printer, still handling every construct the Doc layer hasn't taken over.
@@ -2935,33 +2851,33 @@ let exprString(ctx: Context, e: LanguageTools.ProgramTypes.Expr): String =
       | [] -> ""
       | _ ->
         typeArgs
-        |> Stdlib.List.map(fun typeArg -> typeReference(ctx, typeArg))
-        |> Stdlib.String.join(", ")
+        |> List.map(fun typeArg -> typeReference(ctx, typeArg))
+        |> String.join(", ")
         |> (fun parts -> $"<{parts}>")
 
     $"{NameResolution.fnName(ctx, fnName)}{typeArgsPart}"
   | EValue(_id, value) -> NameResolution.valueName(ctx, value)
   | EUnit(_id) -> "()"
-  | EBool(_id, b) -> Stdlib.display(b)
-  | EInt8(id, i) -> Stdlib.display(i) + suffix(ctx, id, "s8")
-  | EUInt8(id, i) -> Stdlib.display(i) + suffix(ctx, id, "u8")
-  | EInt16(id, i) -> Stdlib.display(i) + suffix(ctx, id, "s16")
-  | EUInt16(id, i) -> Stdlib.display(i) + suffix(ctx, id, "u16")
-  | EInt32(id, i) -> Stdlib.display(i) + suffix(ctx, id, "s32")
-  | EUInt32(id, i) -> Stdlib.display(i) + suffix(ctx, id, "u32")
-  | EInt64(_id, i) -> Stdlib.display(i)
-  | EInt64Suffixed(_id, i) -> Stdlib.display(i) + "s64"
-  | EUInt64(id, i) -> Stdlib.display(i) + suffix(ctx, id, "u64")
-  | EInt128(id, i) -> Stdlib.display(i) + suffix(ctx, id, "s128")
-  | EUInt128(id, i) -> Stdlib.display(i) + suffix(ctx, id, "u128")
-  | EBigInt(id, i) -> Stdlib.display(i) + suffix(ctx, id, "z")
+  | EBool(_id, b) -> display(b)
+  | EInt8(id, i) -> display(i) + suffix(ctx, id, "s8")
+  | EUInt8(id, i) -> display(i) + suffix(ctx, id, "u8")
+  | EInt16(id, i) -> display(i) + suffix(ctx, id, "s16")
+  | EUInt16(id, i) -> display(i) + suffix(ctx, id, "u16")
+  | EInt32(id, i) -> display(i) + suffix(ctx, id, "s32")
+  | EUInt32(id, i) -> display(i) + suffix(ctx, id, "u32")
+  | EInt64(_id, i) -> display(i)
+  | EInt64Suffixed(_id, i) -> display(i) + "s64"
+  | EUInt64(id, i) -> display(i) + suffix(ctx, id, "u64")
+  | EInt128(id, i) -> display(i) + suffix(ctx, id, "s128")
+  | EUInt128(id, i) -> display(i) + suffix(ctx, id, "u128")
+  | EBigInt(id, i) -> display(i) + suffix(ctx, id, "z")
   | EFloat64(_id, sign, whole, remainder) ->
     PrettyPrinter.sign(sign) + floatDigits(whole, remainder)
   | EFloat64Suffixed(_id, sign, whole, remainder) ->
     PrettyPrinter.sign(sign) + floatDigits(whole, remainder) + "f64"
   | EFloat32(id, sign, whole, remainder) ->
     PrettyPrinter.sign(sign) + floatDigits(whole, remainder) + suffix(ctx, id, "f32")
-  | EDecimal(_id, d) -> $"{Stdlib.display(d)}dec"
+  | EDecimal(_id, d) -> $"{display(d)}dec"
   | EChar(_id, c) -> "'" + escapeCharLiteral(c) + "'"
   | EString(id, segments) ->
     match segments with
@@ -2970,42 +2886,42 @@ let exprString(ctx: Context, e: LanguageTools.ProgramTypes.Expr): String =
     | segments ->
       // The texts as written, when the source is known and they line up.
       let written =
-        if Stdlib.Dict.isEmpty(ctx.textParts) then
+        if Dict.isEmpty(ctx.textParts) then
           []
         else
-          Stdlib.Dict.get(ctx.textParts, Stdlib.display(id)) |> Stdlib.Option.withDefault([])
+          Dict.get(ctx.textParts, display(id)) |> Option.withDefault([])
 
       let texts =
         segments
-        |> Stdlib.List.filter(fun s ->
+        |> List.filter(fun s ->
           match s with
           | StringText(_) -> true
           | StringInterpolation(_) -> false)
-        |> Stdlib.List.length
+        |> List.length
 
       let (parts, _) =
         segments
-        |> Stdlib.List.fold(([], written), fun(acc, segment) ->
+        |> List.fold(([], written), fun(acc, segment) ->
           let (out, rest) = acc
           match segment, rest with
-          | StringText(_), [w, ...more] when Stdlib.List.length(written) == texts ->
-            (Stdlib.List.prepend(out, w), more)
-          | _ -> (Stdlib.List.prepend(out, stringSegment(ctx, segment)), rest))
+          | StringText(_), [w, ...more] when List.length(written) == texts ->
+            (List.prepend(out, w), more)
+          | _ -> (List.prepend(out, stringSegment(ctx, segment)), rest))
 
       let inner =
         parts
-        |> Stdlib.List.reverse
-        |> Stdlib.String.join("")
+        |> List.reverse
+        |> String.join("")
 
       $"$\"{inner}\""
   // structures of data
   | EDict(_id, pairs) ->
     let pairPart =
       pairs
-      |> Stdlib.List.map(fun pair ->
+      |> List.map(fun pair ->
         let (key, value) = pair
         $"{expr(ctx, key)}: {expr(ctx, value)}")
-      |> Stdlib.String.join(", ")
+      |> String.join(", ")
       |> (fun parts -> "{ " + parts + " }")
 
     $"Dict {pairPart}"
@@ -3020,8 +2936,8 @@ let exprString(ctx: Context, e: LanguageTools.ProgramTypes.Expr): String =
       | [] -> ""
       | _ ->
         typeArgs
-        |> Stdlib.List.map(fun typeArg -> typeReference(ctx, typeArg))
-        |> Stdlib.String.join(", ")
+        |> List.map(fun typeArg -> typeReference(ctx, typeArg))
+        |> String.join(", ")
         |> (fun parts -> $"<{parts}>")
 
     // A bare, unqualified enum case (no type name) prints as just the case name —
@@ -3033,8 +2949,8 @@ let exprString(ctx: Context, e: LanguageTools.ProgramTypes.Expr): String =
     | fields ->
       let fieldPart =
         fields
-        |> Stdlib.List.map(fun field -> expr(ctx, field))
-        |> Stdlib.String.join(", ")
+        |> List.map(fun field -> expr(ctx, field))
+        |> String.join(", ")
 
       $"{typeNamePart}{typeArgsPart}{sep}{caseName}({fieldPart})"
   // declaring and accessing variables
@@ -3054,11 +2970,11 @@ let exprString(ctx: Context, e: LanguageTools.ProgramTypes.Expr): String =
     match ctx.currentFunction with
     | Some((_fnName, argMap)) ->
       argMap
-      |> Stdlib.Dict.toEntries
-      |> Stdlib.List.findFirst(fun((name, idx)) -> idx == index)
-      |> Stdlib.Option.map(fun((name, _)) -> formatName(name))
-      |> Stdlib.Option.withDefault($"earg{Stdlib.display(index)}")
-    | None -> $"earg{Stdlib.display(index)}"
+      |> Dict.toEntries
+      |> List.findFirst(fun((name, idx)) -> idx == index)
+      |> Option.map(fun((name, _)) -> formatName(name))
+      |> Option.withDefault($"earg{display(index)}")
+    | None -> $"earg{display(index)}"
   // control flow
   | ELambda(_id, pats, body) ->
     let bodyPart = expr(ctx, body)
@@ -3070,10 +2986,10 @@ let exprString(ctx: Context, e: LanguageTools.ProgramTypes.Expr): String =
     let recordPart = expr(ctx, record)
     let updatePart =
       updates
-      |> Stdlib.List.map(fun pair ->
+      |> List.map(fun pair ->
         let (fieldName, value) = pair
         $"{formatFieldName(fieldName)} = {expr(ctx, value)}")
-      |> Stdlib.String.join(", ")
+      |> String.join(", ")
 
     $"{{ {recordPart} with {updatePart} }}"
   | EStatement(_id, first, next) ->
@@ -3097,92 +3013,84 @@ module TypeDeclaration =
   let recordFieldDoc(
     ctx: Context,
     d: LanguageTools.ProgramTypes.TypeDeclaration.RecordField)
-    : Stdlib.Pretty.Doc =
+    : Pretty.Doc =
     withInlineDoc(
       d.description,
-      Stdlib.Pretty.Doc.Concat(
-        Stdlib.Pretty.text($"{formatFieldName(d.name)}: "),
-        typeReferenceDoc(ctx, d.typ)))
+      Pretty.Doc.Concat(Pretty.text($"{formatFieldName(d.name)}: "), typeReferenceDoc(ctx, d.typ)))
 
 
   let recordField(ctx: Context, d: LanguageTools.ProgramTypes.TypeDeclaration.RecordField): String =
-    Stdlib.Pretty.render(ctx.width, recordFieldDoc(ctx, d))
+    Pretty.render(ctx.width, recordFieldDoc(ctx, d))
 
 
   let enumFieldDoc(
     ctx: Context,
     d: LanguageTools.ProgramTypes.TypeDeclaration.EnumField)
-    : Stdlib.Pretty.Doc =
+    : Pretty.Doc =
     // The fields are already in parentheses, so a tuple or function field needs none of its own:
     // `Seg(Point * Point)`, `Run(Int64 -> Int64)`. A function inside a tuple field keeps them.
     let typ =
       match d.typ with
       | TTuple(first, second, theRest) ->
-        Stdlib.List.concat([ first, second ], theRest)
-        |> Stdlib.List.map(fun item -> typeReferenceDocWithFnParens(ctx, FnParens.Wrap, item))
-        |> Stdlib.Pretty.join(
-          Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.text(" *"), Stdlib.Pretty.Doc.Line))
-        |> Stdlib.Pretty.group
+        List.concat([ first, second ], theRest)
+        |> List.map(fun item -> typeReferenceDocWithFnParens(ctx, FnParens.Wrap, item))
+        |> Pretty.join(Pretty.Doc.Concat(Pretty.text(" *"), Pretty.Doc.Line))
+        |> Pretty.group
       | typ -> typeReferenceDocWithFnParens(ctx, FnParens.Bare, typ)
 
     match d.label with
     | None -> withInlineDoc(d.description, typ)
     | Some(label) ->
-      withInlineDoc(
-        d.description,
-        Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.text($"{formatName(label)}: "), typ))
+      withInlineDoc(d.description, Pretty.Doc.Concat(Pretty.text($"{formatName(label)}: "), typ))
 
 
   let enumField(ctx: Context, d: LanguageTools.ProgramTypes.TypeDeclaration.EnumField): String =
-    Stdlib.Pretty.render(ctx.width, enumFieldDoc(ctx, d))
+    Pretty.render(ctx.width, enumFieldDoc(ctx, d))
 
 
   let enumCaseDoc(
     ctx: Context,
     c: LanguageTools.ProgramTypes.TypeDeclaration.EnumCase)
-    : Stdlib.Pretty.Doc =
+    : Pretty.Doc =
     match c.fields with
-    | [] -> withInlineDoc(c.description, Stdlib.Pretty.text("| " + c.name))
+    | [] -> withInlineDoc(c.description, Pretty.text("| " + c.name))
     | fields ->
       let parts =
         fields
-        |> Stdlib.List.indexedMap(fun(i, field) ->
-          commentedKey(ctx, $"case {c.name} {Stdlib.display(i)}", fun ctx ->
-            enumFieldDoc(ctx, field)))
+        |> List.indexedMap(fun(i, field) ->
+          commentedKey(ctx, $"case {c.name} {display(i)}", fun ctx -> enumFieldDoc(ctx, field)))
 
       withInlineDoc(
         c.description,
-        Stdlib.Pretty.Doc.Concat(
-          Stdlib.Pretty.text("| " + c.name),
-          wrapExprs("(", ")", ",", parts)))
+        Pretty.Doc.Concat(Pretty.text("| " + c.name), wrapExprs("(", ")", ",", parts)))
 
 
   let enumCase(ctx: Context, c: LanguageTools.ProgramTypes.TypeDeclaration.EnumCase): String =
-    Stdlib.Pretty.render(ctx.width, enumCaseDoc(ctx, c))
+    Pretty.render(ctx.width, enumCaseDoc(ctx, c))
 
 
 let customTypeDoc(
   ctx: Context,
   d: LanguageTools.ProgramTypes.TypeDeclaration.TypeDeclaration)
-  : Stdlib.Pretty.Doc =
+  : Pretty.Doc =
   match d.definition with
   | Alias(typeRef) -> typeReferenceDoc(ctx, typeRef)
   | Record(fields) ->
     let fieldsPart =
       fields
-      |> Stdlib.List.map(fun field ->
+      |> List.map(fun field ->
         (
           $"field {field.name}",
           field.description,
           (fun ctx -> TypeDeclaration.recordFieldDoc(ctx, field))))
       |> typeParts(ctx)
 
-    Stdlib.Pretty.Doc.Concat(
-      Stdlib.Pretty.text("{ "),
-      Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.Doc.Nest(2, fieldsPart), Stdlib.Pretty.text(" }")))
+    Pretty.Doc.Concat(
+      Pretty.text("{ "),
+      Pretty.Doc.Concat(Pretty.Doc.Nest(2, fieldsPart), Pretty.text(" }")))
   | Enum(cases) ->
     cases
-    |> Stdlib.List.map(fun case ->
+    |> List.map(fun case ->
       ($"case {case.name}", case.description, (fun ctx -> TypeDeclaration.enumCaseDoc(ctx, case))))
     |> typeParts(ctx)
 
@@ -3190,32 +3098,29 @@ let customTypeDoc(
 /// A type's fields or cases, one per line, each with its comments, keyed as <fn commentedKey>
 /// says, and its description. A doc or comment above any of them puts a blank line between every
 /// two; otherwise only a comment the source set off with a blank line keeps one.
-let typeParts(
-  parts: List<(String * String * (Context -> Stdlib.Pretty.Doc))>,
-  ctx: Context)
-  : Stdlib.Pretty.Doc =
-  let spaced = Stdlib.List.any(parts, fun part ->
+let typeParts(parts: List<(String * String * (Context -> Pretty.Doc))>, ctx: Context): Pretty.Doc =
+  let spaced = List.any(parts, fun part ->
     let (key, description, _) = part
     description != "" || commentAboveAt(ctx, key))
 
   parts
-  |> Stdlib.List.indexedMap(fun(i, part) ->
+  |> List.indexedMap(fun(i, part) ->
     let (key, _, build) = part
     let doc = commentedKey(ctx, key, build)
     if i == 0 then
       doc
     else if spaced || blankBeforeCommentsAt(ctx, key) then
-      Stdlib.Pretty.concatAll([ Stdlib.Pretty.Doc.HardLine, Stdlib.Pretty.Doc.HardLine, doc ])
+      Pretty.concatAll([ Pretty.Doc.HardLine, Pretty.Doc.HardLine, doc ])
     else
-      Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.Doc.HardLine, doc))
-  |> Stdlib.Pretty.concatAll
+      Pretty.Doc.Concat(Pretty.Doc.HardLine, doc))
+  |> Pretty.concatAll
 
 
 let customType(
   ctx: Context,
   d: LanguageTools.ProgramTypes.TypeDeclaration.TypeDeclaration)
   : String =
-  Stdlib.Pretty.render(ctx.width, customTypeDoc(ctx, d))
+  Pretty.render(ctx.width, customTypeDoc(ctx, d))
 
 
 /// `<'a: Show + Compare, 'b>`: each type param followed by its bounds, if any.
@@ -3228,26 +3133,26 @@ let typeParamsWithBounds(
   | [] -> ""
   | _ ->
     typeParams
-    |> Stdlib.List.map(fun typeParam ->
+    |> List.map(fun typeParam ->
       let own =
         bounds
-        |> Stdlib.List.filter(fun b -> b.param == typeParam)
-        |> Stdlib.List.map(fun b ->
+        |> List.filter(fun b -> b.param == typeParam)
+        |> List.map(fun b ->
           let name = NameResolution.traitName(ctx, b.trait_.trait_)
           match b.trait_.typeArgs with
           | [] -> name
           | args ->
             let argsPart =
               args
-              |> Stdlib.List.map(fun a -> typeReference(ctx, a))
-              |> Stdlib.String.join(", ")
+              |> List.map(fun a -> typeReference(ctx, a))
+              |> String.join(", ")
 
             $"{name}<{argsPart}>")
 
       match own with
       | [] -> $"'{typeParam}"
-      | _ -> $"'{typeParam}: " + Stdlib.String.join(own, " + "))
-    |> Stdlib.String.join(", ")
+      | _ -> $"'{typeParam}: " + String.join(own, " + "))
+    |> String.join(", ")
     |> (fun parts -> $"<{parts}>")
 
 
@@ -3268,17 +3173,17 @@ let packageTypeNamed(
   // `type Id = Int64` on one line when it fits.
   | Alias(typeRef) ->
     docComment
-    + Stdlib.Pretty.render(
+    + Pretty.render(
       ctx.width,
-      Stdlib.Pretty.hang(
+      Pretty.hang(
         2,
-        Stdlib.Pretty.text(head),
+        Pretty.text(head),
         [ commentedKey(ctx, "alias", fun ctx -> typeReferenceDoc(ctx, typeRef)) ]))
   | _ ->
-    let definitionWidth = Stdlib.max(1, ctx.width - 2)
+    let definitionWidth = max(1, ctx.width - 2)
     let defPart =
       let doc = customTypeDoc(ctx, p.declaration)
-      indent(Stdlib.Pretty.render(definitionWidth, doc))
+      indent(Pretty.render(definitionWidth, doc))
 
     $"{docComment}{head}\n{defPart}"
 
@@ -3303,7 +3208,7 @@ let packageValueNamed(
     | None -> ""
 
   let doc = letBindingDoc(ctx, $"val {namePart}{annotation} =", p.body)
-  formatDocComment(p.description) + Stdlib.Pretty.render(ctx.width, doc)
+  formatDocComment(p.description) + Pretty.render(ctx.width, doc)
 
 
 module ItemLocation =
@@ -3324,7 +3229,7 @@ module ItemLocation =
     let modulesPart =
       match loc.modules with
       | [] -> ""
-      | modules -> Stdlib.String.join(modules, ".") + "."
+      | modules -> String.join(modules, ".") + "."
 
     $"{loc.owner}.{modulesPart}{loc.name}"
 
@@ -3332,7 +3237,7 @@ module ItemLocation =
 module PackageLocation =
   /// The full dotted path: `Darklang.Stdlib.List` for a module, `Darklang.Stdlib.List.map` for a fn.
   let packageLocation(loc: LanguageTools.ProgramTypes.PackageLocation): String =
-    LanguageTools.ProgramTypes.PackageLocation.toNamePath(loc) |> Stdlib.String.join(".")
+    LanguageTools.ProgramTypes.PackageLocation.toNamePath(loc) |> String.join(".")
 
 
   /// What it is: `module`, or the item's kind as `ItemKind.toString` spells it.
@@ -3365,8 +3270,7 @@ let packageTestNamed(
 
   let docComment = formatDocComment(test.description)
   match test.expectedError with
-  | None ->
-    docComment + Stdlib.Pretty.render(ctx.width, letBindingDoc(ctx, $"test {name} =", test.body))
+  | None -> docComment + Pretty.render(ctx.width, letBindingDoc(ctx, $"test {name} =", test.body))
   | Some(expected) ->
     let body = expr(ctx, test.body)
     let (keyword, message) =
@@ -3402,57 +3306,49 @@ module PackageFn =
 
 
   /// Render a function parameter with a breakable type.
-  let parameterDoc(
-    ctx: Context,
-    p: LanguageTools.ProgramTypes.PackageFn.Parameter)
-    : Stdlib.Pretty.Doc =
+  let parameterDoc(ctx: Context, p: LanguageTools.ProgramTypes.PackageFn.Parameter): Pretty.Doc =
     if isUnitPlaceholder(p) then
-      Stdlib.Pretty.text("()")
+      Pretty.text("()")
     else
       withInlineDoc(
         p.description,
-        Stdlib.Pretty.hang(
-          2,
-          Stdlib.Pretty.text($"{formatName(p.name)}:"),
-          [ typeReferenceDoc(ctx, p.typ) ]))
+        Pretty.hang(2, Pretty.text($"{formatName(p.name)}:"), [ typeReferenceDoc(ctx, p.typ) ]))
 
 
   /// A fn's parameter list: `(a: T, b: U)`, or `()` for the one unit parameter.
   let parametersDoc(
     ctx: Context,
     ps: List<LanguageTools.ProgramTypes.PackageFn.Parameter>)
-    : Stdlib.Pretty.Doc =
+    : Pretty.Doc =
     match ps with
-    | [only] when isUnitPlaceholder(only) -> Stdlib.Pretty.text("()")
+    | [only] when isUnitPlaceholder(only) -> Pretty.text("()")
     | _ ->
       // Not grouped on its own: the header's group decides, so a header that breaks puts every
       // parameter on its own line rather than keeping them together and moving the return type.
       let docs =
         ps
-        |> Stdlib.List.map(fun param ->
+        |> List.map(fun param ->
           commentedKey(ctx, $"param {param.name}", fun ctx -> parameterDoc(ctx, param)))
 
       // a doc above one parameter puts a blank line between them all
       let between =
-        if Stdlib.List.any(ps, fun p -> p.description != "") then
-          Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.Doc.HardLine, Stdlib.Pretty.Doc.HardLine)
+        if List.any(ps, fun p -> p.description != "") then
+          Pretty.Doc.Concat(Pretty.Doc.HardLine, Pretty.Doc.HardLine)
         else
-          Stdlib.Pretty.Doc.Line
+          Pretty.Doc.Line
 
-      let separated =
-        Stdlib.Pretty.join(docs, Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.text(","), between))
-
-      Stdlib.Pretty.concatAll(
-        [ Stdlib.Pretty.text("(")
-          Stdlib.Pretty.Doc.Nest(2, Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.Doc.SoftLine, separated))
-          Stdlib.Pretty.text(")") ])
+      let separated = Pretty.join(docs, Pretty.Doc.Concat(Pretty.text(","), between))
+      Pretty.concatAll(
+        [ Pretty.text("(")
+          Pretty.Doc.Nest(2, Pretty.Doc.Concat(Pretty.Doc.SoftLine, separated))
+          Pretty.text(")") ])
 
 
   let signature(ctx: Context, f: LanguageTools.ProgramTypes.PackageFn.PackageFn): String =
     let params =
       f.parameters
-      |> Stdlib.List.map(fun p -> parameter(ctx, p))
-      |> Stdlib.String.join(", ")
+      |> List.map(fun p -> parameter(ctx, p))
+      |> String.join(", ")
 
     let returnType = typeReference(ctx, f.returnType)
     params + " -> " + returnType
@@ -3461,15 +3357,14 @@ module PackageFn =
 /// The type variables in <param t>, first seen first, after <param acc>.
 let typeVariables(acc: List<String>, t: LanguageTools.ProgramTypes.TypeReference): List<String> =
   match t with
-  | TVariable(name) ->
-    if Stdlib.List.contains(acc, name) then acc else Stdlib.List.append(acc, name)
+  | TVariable(name) -> if List.contains(acc, name) then acc else List.append(acc, name)
   | TList(inner) -> typeVariables(acc, inner)
   | TStream(inner) -> typeVariables(acc, inner)
   | TDict(key, value) -> typeVariables(typeVariables(acc, key), value)
   | TTuple(first, second, rest) ->
-    Stdlib.List.fold(Stdlib.List.concat([ first, second ], rest), acc, typeVariables)
-  | TCustomType(_, args) -> Stdlib.List.fold(args, acc, typeVariables)
-  | TFn(args, ret) -> typeVariables(Stdlib.List.fold(args, acc, typeVariables), ret)
+    List.fold(List.concat([ first, second ], rest), acc, typeVariables)
+  | TCustomType(_, args) -> List.fold(args, acc, typeVariables)
+  | TFn(args, ret) -> typeVariables(List.fold(args, acc, typeVariables), ret)
   | _ -> acc
 
 
@@ -3489,11 +3384,11 @@ let packageFnNamed(
   // return type use, in the order they appear, so a list that is exactly those is left off.
   let implicit =
     p.parameters
-    |> Stdlib.List.fold([], fun(acc, param) -> typeVariables(acc, param.typ))
+    |> List.fold([], fun(acc, param) -> typeVariables(acc, param.typ))
     |> (fun acc -> typeVariables(acc, p.returnType))
 
   let typeParamPart =
-    if Stdlib.List.isEmpty(p.bounds) && p.typeParams == implicit then
+    if List.isEmpty(p.bounds) && p.typeParams == implicit then
       ""
     else
       typeParamsWithBounds(ctx, p.typeParams, p.bounds)
@@ -3506,48 +3401,42 @@ let packageFnNamed(
   //       b: U)
   //       : R =
   let headerDoc =
-    let txt = Stdlib.Pretty.text
+    let txt = Pretty.text
     let colon = ": "
-    Stdlib.Pretty.group(
-      Stdlib.Pretty.concatAll(
+    Pretty.group(
+      Pretty.concatAll(
         [ txt($"let {namePart}{typeParamPart}")
           PackageFn.parametersDoc(ctx, p.parameters)
-          Stdlib.Pretty.Doc.IfFlat(
+          Pretty.Doc.IfFlat(
             txt(colon),
-            Stdlib.Pretty.Doc.Nest(2, Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.Doc.Line, txt(colon))))
+            Pretty.Doc.Nest(2, Pretty.Doc.Concat(Pretty.Doc.Line, txt(colon))))
 
           typeReferenceDoc(ctx, p.returnType)
           txt(" =") ]))
 
   let argMap =
     p.parameters
-    |> Stdlib.List.indexedMap(fun(i, param) -> (param.name, i))
-    |> Stdlib.List.fold(Stdlib.Dict.empty, fun(acc, (name, idx)) -> Stdlib.Dict.set(acc, name, idx))
+    |> List.indexedMap(fun(i, param) -> (param.name, i))
+    |> List.fold(Dict.empty, fun(acc, (name, idx)) -> Dict.set(acc, name, idx))
 
   let contextWithFn =
     { ctx with
         currentFunction = Some((namePart, argMap))
         localNames =
           nameSet(
-            Stdlib.List.concat(
-              p.parameters |> Stdlib.List.map(fun param -> param.name),
-              boundNames(p.body))) }
+            List.concat(p.parameters |> List.map(fun param -> param.name), boundNames(p.body))) }
 
   // The body has a line of its own, however short. `compactFnBody` lets a short one share the
   // header's: `let isEmpty(s: String): Bool = s == ""`, in a run of fns like it.
   let body = lineDoc(contextWithFn, p.body)
   let doc =
     if ctx.compactFnBody then
-      Stdlib.Pretty.group(
-        Stdlib.Pretty.Doc.Concat(
-          headerDoc,
-          Stdlib.Pretty.Doc.Nest(2, Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.Doc.Line, body))))
+      Pretty.group(
+        Pretty.Doc.Concat(headerDoc, Pretty.Doc.Nest(2, Pretty.Doc.Concat(Pretty.Doc.Line, body))))
     else
-      Stdlib.Pretty.Doc.Concat(
-        headerDoc,
-        Stdlib.Pretty.Doc.Nest(2, Stdlib.Pretty.Doc.Concat(Stdlib.Pretty.Doc.HardLine, body)))
+      Pretty.Doc.Concat(headerDoc, Pretty.Doc.Nest(2, Pretty.Doc.Concat(Pretty.Doc.HardLine, body)))
 
-  formatDocComment(p.description) + Stdlib.Pretty.render(ctx.width, doc)
+  formatDocComment(p.description) + Pretty.render(ctx.width, doc)
 
 
 /// `trait Show<'a> =` then one method signature per line.
@@ -3564,22 +3453,22 @@ let packageTraitNamed(
   let typeParamPart = typeParamsWithBounds(ctx, t.typeParams, t.bounds)
   let methods =
     t.methods
-    |> Stdlib.List.map(fun m ->
+    |> List.map(fun m ->
       let params =
         match m.parameters with
         | [p] when PackageFn.isUnitPlaceholder(p) -> "()"
         | ps ->
           let inner =
             ps
-            |> Stdlib.List.map(fun p -> $"{formatName(p.name)}: {typeReference(ctx, p.typ)}")
-            |> Stdlib.String.join(", ")
+            |> List.map(fun p -> $"{formatName(p.name)}: {typeReference(ctx, p.typ)}")
+            |> String.join(", ")
 
           $"({inner})"
 
       let ownTypeParams = typeParamsWithBounds(ctx, m.typeParams, m.bounds)
       let doc = formatDocComment(m.description)
       $"{doc}let {formatName(m.name)}{ownTypeParams}{params}: {typeReference(ctx, m.returnType)}")
-    |> Stdlib.String.join("\n")
+    |> String.join("\n")
 
   let docComment = formatDocComment(t.description)
   $"{docComment}trait {namePart}{typeParamPart} =\n{indent(methods)}"
@@ -3597,8 +3486,8 @@ let packageImpl(ctx: Context, i: LanguageTools.ProgramTypes.TraitImpl.TraitImpl)
     | args ->
       let argsPart =
         args
-        |> Stdlib.List.map(fun a -> typeReference(ctx, a))
-        |> Stdlib.String.join(", ")
+        |> List.map(fun a -> typeReference(ctx, a))
+        |> String.join(", ")
 
       $"{name}<{argsPart}>"
 
@@ -3609,7 +3498,7 @@ let packageImpl(ctx: Context, i: LanguageTools.ProgramTypes.TraitImpl.TraitImpl)
     match LanguageTools.PackageManager.pickLocation(
             Context.toPickContext(ctx),
             LanguageTools.PackageManager.TraitImpl.locations(ctx.branchId, i.hash)) with
-    | Some(l) -> Stdlib.List.flatten([ [ l.owner ], l.modules, [ l.name ] ])
+    | Some(l) -> List.flatten([ [ l.owner ], l.modules, [ l.name ] ])
     | None -> []
 
   // A method whose fn lives under the impl's own path was WRITTEN here, so it prints as the
@@ -3617,13 +3506,13 @@ let packageImpl(ctx: Context, i: LanguageTools.ProgramTypes.TraitImpl.TraitImpl)
   // which says nothing and does not parse back. A method that names a fn elsewhere prints as that alias.
   let methods =
     i.methods
-    |> Stdlib.List.map(fun((name, fn)) ->
+    |> List.map(fun((name, fn)) ->
       let method = formatName(name)
       match fn.resolved with
       | Ok(r) ->
         let declaredHere =
           match r.location with
-          | Some(loc) -> Stdlib.List.prepend(loc.modules, loc.owner) == implPath
+          | Some(loc) -> List.prepend(loc.modules, loc.owner) == implPath
           | None -> false
 
         if declaredHere then
@@ -3636,7 +3525,7 @@ let packageImpl(ctx: Context, i: LanguageTools.ProgramTypes.TraitImpl.TraitImpl)
         else
           $"let {method} = {NameResolution.fnName({ ctx with currentModule = [] }, fn)}"
       | Error(_) -> $"let {method} = <unresolved: {NameResolution.fnName(ctx, fn)}>")
-    |> Stdlib.String.join("\n\n")
+    |> String.join("\n\n")
 
   let docComment = formatDocComment(i.description)
   $"{docComment}impl{typeParamPart} {traitPart} for {typeReference(ctx, i.self)} =\n{indent(methods)}"
@@ -3655,19 +3544,15 @@ let sourceOf(
   hash: LanguageTools.ProgramTypes.Hash)
   : Option<String> =
   match kind with
-  | Type ->
-    LanguageTools.PackageManager.Type.get(hash) |> Stdlib.Option.map(fun t -> packageType(ctx, t))
-  | Fn ->
-    LanguageTools.PackageManager.Function.get(hash) |> Stdlib.Option.map(fun f -> packageFn(ctx, f))
+  | Type -> LanguageTools.PackageManager.Type.get(hash) |> Option.map(fun t -> packageType(ctx, t))
+  | Fn -> LanguageTools.PackageManager.Function.get(hash) |> Option.map(fun f -> packageFn(ctx, f))
   | Value ->
-    LanguageTools.PackageManager.Value.get(hash) |> Stdlib.Option.map(fun v -> packageValue(ctx, v))
+    LanguageTools.PackageManager.Value.get(hash) |> Option.map(fun v -> packageValue(ctx, v))
   | Trait ->
-    LanguageTools.PackageManager.Trait.get(hash) |> Stdlib.Option.map(fun t -> packageTrait(ctx, t))
+    LanguageTools.PackageManager.Trait.get(hash) |> Option.map(fun t -> packageTrait(ctx, t))
   | TraitImpl ->
-    LanguageTools.PackageManager.TraitImpl.get(hash)
-    |> Stdlib.Option.map(fun i -> packageImpl(ctx, i))
-  | Test ->
-    LanguageTools.PackageManager.Test.get(hash) |> Stdlib.Option.map(fun t -> packageTest(ctx, t))
+    LanguageTools.PackageManager.TraitImpl.get(hash) |> Option.map(fun i -> packageImpl(ctx, i))
+  | Test -> LanguageTools.PackageManager.Test.get(hash) |> Option.map(fun t -> packageTest(ctx, t))
 
 
 module BuiltinFn =
@@ -3675,10 +3560,10 @@ module BuiltinFn =
     // builtin signatures hold RT types, since RT comes before PT in LibExecution, so I use the RT printer here
     let parameters =
       f.parameters
-      |> Stdlib.List.map(fun p ->
+      |> List.map(fun p ->
         let params = RuntimeTypes.typeReference(branchId, p.type)
         $"({p.name} : {params})")
-      |> Stdlib.String.join(", ")
+      |> String.join(", ")
 
     parameters + " -> " + RuntimeTypes.typeReference(branchId, f.returnType)
 
@@ -3701,8 +3586,8 @@ module PackageOp =
         | [] -> ""
         | params ->
           params
-          |> Stdlib.List.map(fun p -> "'" + p)
-          |> Stdlib.String.join(", ")
+          |> List.map(fun p -> "'" + p)
+          |> String.join(", ")
           |> (fun parts -> $"<{parts}>")
 
       let kindPart =
@@ -3723,16 +3608,12 @@ module PackageOp =
       // One line: a commit listing is for scanning, and `show` on the item is where you read it properly.
       let source =
         expr(ctx, value.body)
-        |> Stdlib.String.split("\n")
-        |> Stdlib.List.map(fun l -> Stdlib.String.trim(l))
-        |> Stdlib.List.filter(fun l -> l != "")
-        |> Stdlib.String.join(" ")
+        |> String.split("\n")
+        |> List.map(fun l -> String.trim(l))
+        |> List.filter(fun l -> l != "")
+        |> String.join(" ")
 
-      let source =
-        if Stdlib.String.length(source) > 48 then
-          Stdlib.String.first(source, 48) + "..."
-        else
-          source
+      let source = if String.length(source) > 48 then String.first(source, 48) + "..." else source
 
       // The hash is what a SetName below points AT, so showing it lets you read a commit as the pairs it
       // actually is — content added here, name bound to it there — rather than a list of unrelated lines.
@@ -3741,8 +3622,8 @@ module PackageOp =
       let name = FQTraitName.Package.atDefinition(ctx, t.hash)
       let methods =
         t.methods
-        |> Stdlib.List.map(fun m -> m.name)
-        |> Stdlib.String.join(", ")
+        |> List.map(fun m -> m.name)
+        |> String.join(", ")
 
       $"AddTrait {name} ({methods})  [{LanguageTools.ProgramTypes.hashToShort(t.hash)}]"
     | AddTraitImpl(i) ->
@@ -3751,10 +3632,10 @@ module PackageOp =
     | AddTest(test) ->
       let source =
         expr(ctx, test.body)
-        |> Stdlib.String.split("\n")
-        |> Stdlib.List.map(Stdlib.String.trim)
-        |> Stdlib.List.filter(fun line -> line != "")
-        |> (fun lines -> Stdlib.String.join(lines, " "))
+        |> String.split("\n")
+        |> List.map(String.trim)
+        |> List.filter(fun line -> line != "")
+        |> (fun lines -> String.join(lines, " "))
 
       $"AddTest {source}  [{LanguageTools.ProgramTypes.hashToShort(test.hash)}]"
     | SetName(loc, target, _) ->
@@ -3804,13 +3685,13 @@ module PackageOp =
       // The first line of it, and only that: an op listing is for scanning, and a doc comment is
       // the one op payload with no length limit at all.
       let firstLine =
-        match Stdlib.String.split(Stdlib.String.trim(text), "\n") with
+        match String.split(String.trim(text), "\n") with
         | [line, ...] -> line
         | [] -> ""
 
       let summary =
-        if Stdlib.String.length(firstLine) > 40 then
-          Stdlib.String.first(firstLine, 40) + "..."
+        if String.length(firstLine) > 40 then
+          String.first(firstLine, 40) + "..."
         else if firstLine == "" then
           "(cleared)"
         else

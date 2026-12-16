@@ -18,7 +18,7 @@ let help(_state: AppState): String =
     "  To step ONE item BACK a version, that's `dark undo <name>`. To remove one from"
     "  the draft entirely, which is what a NEW item needs since it has no version to"
     "  step back to, `dark discard <name>`." ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 /// Repoint callers off the versions bound by this draft, keeping their current bodies.
@@ -33,13 +33,13 @@ let restoreCallers(
     let restored = LanguageTools.ProgramTypes.Hash.Hash(binding.hash)
     let previous =
       discarded
-      |> Stdlib.List.filterMap(fun target ->
+      |> List.filterMap(fun target ->
         let hash = LanguageTools.ProgramTypes.Reference.hash(target)
         if LanguageTools.ProgramTypes.Reference.kind(target) == kind && hash != restored then
           Some(hash)
         else
           None)
-      |> Stdlib.List.unique
+      |> List.unique
 
     Packages.Propagate.repointNow(
       branchId,
@@ -50,19 +50,18 @@ let restoreCallers(
       Packages.Propagate.FollowerCheck.Check)
     |> Packages.Propagate.printFollowed
   | None ->
-    if Stdlib.Bool.not(Stdlib.List.isEmpty(discarded)) then
+    if Bool.not(List.isEmpty(discarded)) then
       let dotted = PropagateCmd.dotted(loc)
       match SCM.Deps.namedReferences(branchId) with
       | Ok(edges) ->
         edges
-        |> Stdlib.List.filterMap(fun((caller, _, target, dependency)) ->
-          if dependency == loc && Stdlib.List.contains(discarded, target) then
+        |> List.filterMap(fun((caller, _, target, dependency)) ->
+          if dependency == loc && List.contains(discarded, target) then
             Some(PropagateCmd.dotted(caller))
           else
             None)
-        |> Stdlib.List.unique
-        |> Stdlib.List.iter(fun caller ->
-          printWarning($"{caller} still uses the discarded {dotted}."))
+        |> List.unique
+        |> List.iter(fun caller -> printWarning($"{caller} still uses the discarded {dotted}."))
       | Error(e) -> printWarning($"Couldn't check callers of {dotted}: {e}")
     else
       ()
@@ -77,7 +76,7 @@ let dropFromDraft(
   let dotted = PropagateCmd.dotted(loc)
   let discarded =
     draft
-    |> Stdlib.List.filterMap(fun entry ->
+    |> List.filterMap(fun entry ->
       match entry.op with
       | SetName(location, target, _)
       | Decision(_, location, _, Override(target))
@@ -93,26 +92,24 @@ let dropFromDraft(
     restoreCallers(branchId, loc, discarded)
     match SCM.Constraints.outdatedUsagesOn(branchId) with
     | Ok(findings) ->
-      let affected = Stdlib.List.filter(findings, fun finding -> finding.dependency == loc)
-      if Stdlib.List.isEmpty(affected) then
+      let affected = List.filter(findings, fun finding -> finding.dependency == loc)
+      if List.isEmpty(affected) then
         ()
       else
         printWarning($"Callers still use another version of {dotted}:")
-        Stdlib.List.iter(affected, fun finding -> Stderr.line(ConstraintsCmd.line(finding)))
+        List.iter(affected, fun finding -> Stderr.line(ConstraintsCmd.line(finding)))
         printHint("`dark constraints` lists these references and how to resolve them.")
     | Error(e) -> printWarning($"Couldn't check callers of {dotted}: {e}")
 
     true
   | Error(e) ->
-    printErr($"couldn't drop {dotted}: {e}")
+    printError($"couldn't drop {dotted}: {e}")
     false
 
 
 let execute(state: AppState, args: List<String>): AppState =
-  let confirm =
-    Confirm.assumeIf(Stdlib.List.contains(args, "-y") || Stdlib.List.contains(args, "--yes"))
-
-  let named = args |> Stdlib.List.filter(fun a -> Stdlib.Bool.not(Stdlib.String.startsWith(a, "-")))
+  let confirm = Confirm.assumeIf(List.contains(args, "-y") || List.contains(args, "--yes"))
+  let named = args |> List.filter(fun a -> Bool.not(String.startsWith(a, "-")))
   let branchId = SCM.PackageOps.currentBranch()
   let scope =
     match branchId with
@@ -126,85 +123,78 @@ let execute(state: AppState, args: List<String>): AppState =
   | [arg] ->
     match Packages.Location.parseRelativeTo(state.packageData.currentLocation, arg) with
     | Error(e) ->
-      printErr(e)
+      printError(e)
       failed(state)
     | Ok(loc) ->
       let dotted = PropagateCmd.dotted(loc)
-      let mods = Stdlib.String.join(loc.modules, ".")
+      let mods = String.join(loc.modules, ".")
       let inDraft =
         SCM.PackageOps.draftBindings()
-        |> Stdlib.List.filter(fun b ->
-          b.owner == loc.owner && b.name == loc.name && b.modules == mods)
+        |> List.filter(fun b -> b.owner == loc.owner && b.name == loc.name && b.modules == mods)
 
       let draft = SCM.PackageOps.draftEntriesFor(branchId)
       let isRenamed =
         draft
-        |> Stdlib.List.any(fun entry ->
+        |> List.any(fun entry ->
           match entry.op with
           | Rename(oldLocation, newLocation, _, _, _) -> oldLocation == loc || newLocation == loc
           | _ -> false)
 
-      let inside = Stdlib.String.join(Stdlib.List.append(loc.modules, loc.name), ".")
+      let inside = String.join(List.append(loc.modules, loc.name), ".")
       let under =
         SCM.PackageOps.draftBindings()
-        |> Stdlib.List.filter(fun b ->
+        |> List.filter(fun b ->
           b.owner == loc.owner
-          && (b.modules == inside || Stdlib.String.startsWith(b.modules, inside + ".")))
-        |> Stdlib.List.map(fun b ->
+          && (b.modules == inside || String.startsWith(b.modules, inside + ".")))
+        |> List.map(fun b ->
           LanguageTools.ProgramTypes.ItemLocation
             { owner = b.owner
-              modules = if b.modules == "" then [] else Stdlib.String.split(b.modules, ".")
+              modules = if b.modules == "" then [] else String.split(b.modules, ".")
               name = b.name })
-        |> Stdlib.List.unique
+        |> List.unique
 
-      if
-        Stdlib.List.isEmpty(inDraft)
-        && Stdlib.Bool.not(isRenamed)
-        && Stdlib.Bool.not(Stdlib.List.isEmpty(under))
-      then
-        Stdlib.printLine(
-          Stdlib.Cli.UI.Colors.warning(
-            $"  DISCARDING ({Stdlib.display(Stdlib.List.length(under))}) in {dotted} on {scope}"))
+      if List.isEmpty(inDraft) && Bool.not(isRenamed) && Bool.not(List.isEmpty(under)) then
+        printLine(
+          Cli.UI.Colors.warning(
+            $"  DISCARDING ({display(List.length(under))}) in {dotted} on {scope}"))
 
-        under |> Stdlib.List.iter(fun l -> Stdlib.printLine($"    - {PropagateCmd.dotted(l)}"))
+        under |> List.iter(fun l -> printLine($"    - {PropagateCmd.dotted(l)}"))
         if
-          Stdlib.Bool.not(
-            Prompt.confirmExplicit(
-              confirm,
-              Stdlib.Cli.UI.Colors.warning("\n  Drop these? [y/N]: ")))
+          Bool.not(
+            Prompt.confirmExplicit(confirm, Cli.UI.Colors.warning("\n  Drop these? [y/N]: ")))
         then
-          if Stdlib.Cli.UI.Prompt.canAsk() then
+          if Cli.UI.Prompt.canAsk() then
             Stderr.ok("  kept.")
           else
             Stderr.line(Prompt.refuseWithoutTerminal("Discard", state.commandLine))
 
           failed(state)
         else
-          let dropped = under |> Stdlib.List.map(fun l -> dropFromDraft(branchId, draft, l))
-          if Stdlib.List.all(dropped, fun ok -> ok) then state else failed(state)
+          let dropped = under |> List.map(fun l -> dropFromDraft(branchId, draft, l))
+          if List.all(dropped, fun ok -> ok) then state else failed(state)
       else if
-        Stdlib.List.isEmpty(inDraft)
-        && Stdlib.Bool.not(isRenamed)
-        && Stdlib.Option.isNone(SCM.Propagation.kindAt(loc))
-        && Stdlib.Bool.not(
+        List.isEmpty(inDraft)
+        && Bool.not(isRenamed)
+        && Option.isNone(SCM.Propagation.kindAt(loc))
+        && Bool.not(
           Packages.Delete.moduleExists(
             branchId,
-            Stdlib.List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ])))
+            List.flatten([ [ loc.owner ], loc.modules, [ loc.name ] ])))
       then
-        printErr($"nothing named {dotted}.")
+        printError($"nothing named {dotted}.")
         printHint("`dark status` lists what your draft holds.")
         failed(state)
-      else if Stdlib.List.isEmpty(inDraft) && Stdlib.Bool.not(isRenamed) then
+      else if List.isEmpty(inDraft) && Bool.not(isRenamed) then
         Stderr.ok($"{dotted} isn't in your draft on {scope} -- nothing to discard.")
         printHint("`dark status` lists what is.")
         state
       else if
-        Stdlib.Bool.not(
+        Bool.not(
           Prompt.confirmExplicit(
             confirm,
-            Stdlib.Cli.UI.Colors.warning($"\n  Drop {dotted} from your draft? [y/N]: ")))
+            Cli.UI.Colors.warning($"\n  Drop {dotted} from your draft? [y/N]: ")))
       then
-        if Stdlib.Cli.UI.Prompt.canAsk() then
+        if Cli.UI.Prompt.canAsk() then
           Stderr.ok("  kept.")
         else
           Stderr.line(Prompt.refuseWithoutTerminal("Discard", state.commandLine))
@@ -215,7 +205,7 @@ let execute(state: AppState, args: List<String>): AppState =
       else
         failed(state)
   | [_, _, ...] ->
-    printErr("dark discard takes at most one name.")
+    printError("dark discard takes at most one name.")
     printHint("`dark discard` drops the whole draft; `dark discard <name>` drops one item.")
     failed(state)
   | [] ->
@@ -234,34 +224,33 @@ let execute(state: AppState, args: List<String>): AppState =
       //
       // A WARNING header, not a green one: this listing is what is about to be destroyed, and green
       // reads as "already fine".
-      Stdlib.printLine(
-        Stdlib.Cli.UI.Colors.warning(
-          $"  DISCARDING ({Stdlib.display(Stdlib.List.length(changed))}) on {scope}, {Text.plural(ops, "op")}"))
+      printLine(
+        Cli.UI.Colors.warning(
+          $"  DISCARDING ({display(List.length(changed))}) on {scope}, {Text.plural(ops, "op")}"))
 
       // Ops that bind no name have nothing to list per-name; say how many rather than showing an
       // empty listing under a header that promises one.
       let _ =
-        if Stdlib.List.isEmpty(changed) then
-          Stdlib.printLine(
-            Stdlib.Cli.UI.Colors.dimText(
+        if List.isEmpty(changed) then
+          printLine(
+            Cli.UI.Colors.dimText(
               "    (no changed names -- no new version: restores, deprecations, docs, acks)"))
         else
           ()
 
       changed
-      |> Stdlib.List.iter(fun b ->
+      |> List.iter(fun b ->
         // The FULL name, as `status` and the JSON spell it; a listing of what dies is the wrong place
         // to abbreviate.
         let name = SCM.Conflicts.fqn(b.owner, b.modules, b.name)
-        Stdlib.printLine($"    - {name}"))
+        printLine($"    - {name}"))
 
       // An explicit yes, not the usual default-yes: this is the one command here that destroys work, so a
       // stray Return or a piped stdin must not answer for you.
       if
-        Stdlib.Bool.not(
-          Prompt.confirmExplicit(confirm, Stdlib.Cli.UI.Colors.warning("\n  Drop these? [y/N]: ")))
+        Bool.not(Prompt.confirmExplicit(confirm, Cli.UI.Colors.warning("\n  Drop these? [y/N]: ")))
       then
-        if Stdlib.Cli.UI.Prompt.canAsk() then
+        if Cli.UI.Prompt.canAsk() then
           Stderr.ok("  kept.")
         else
           Stderr.line(Prompt.refuseWithoutTerminal("Discard", state.commandLine))
@@ -273,7 +262,7 @@ let execute(state: AppState, args: List<String>): AppState =
           Stderr.ok($"discarded {Text.plural(n, "op")} -- {scope} is back to its last commit.")
           state
         | Error(e) ->
-          printErr($"couldn't discard: {e}")
+          printError($"couldn't discard: {e}")
           failed(state)
 
 

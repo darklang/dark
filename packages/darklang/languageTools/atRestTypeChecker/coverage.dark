@@ -33,7 +33,7 @@ type Missing =
 
 /// Make n copies, for wildcard fields or unspecified parts of a missing value.
 let replicate(n: Int64, x: 'a): List<'a> =
-  Stdlib.List.checkedRepeat(n, x) |> Stdlib.Result.withDefault([])
+  List.checkedRepeat(n, x) |> Result.withDefault([])
 
 
 /// Format an uncovered value for the non-exhaustive-match diagnostic.
@@ -41,7 +41,7 @@ let render(missing: Missing): String =
   match missing with
   | Anything -> "…"
   | Built(constructor, fields) ->
-    let joined(): String = Stdlib.String.join(Stdlib.List.map(fields, fun f -> render(f)), ", ")
+    let joined(): String = String.join(List.map(fields, fun f -> render(f)), ", ")
     match constructor with
     | UnitCase -> "()"
     | BoolCase(value) -> if value then "true" else "false"
@@ -55,24 +55,21 @@ let render(missing: Missing): String =
     // only the fields that matter, as a pattern would name them
     | RecordOf(names) ->
       let named =
-        Stdlib.List.zipShortest(names, fields)
-        |> Stdlib.List.filterMap(fun((name, field)) ->
+        List.zipShortest(names, fields)
+        |> List.filterMap(fun((name, field)) ->
           match field with
           | Anything -> None
           | _ -> Some(name + " = " + render(field)))
 
-      if Stdlib.List.isEmpty(named) then
-        "…"
-      else
-        "{ " + Stdlib.String.join(named, ", ") + " }"
-    | EnumCase(name) -> if Stdlib.List.isEmpty(fields) then name else name + "(" + joined() + ")"
+      if List.isEmpty(named) then "…" else "{ " + String.join(named, ", ") + " }"
+    | EnumCase(name) -> if List.isEmpty(fields) then name else name + "(" + joined() + ")"
 
 
 /// Flatten nested or-patterns at this position into separate alternatives.
 /// Leave patterns inside constructor fields for later checks of those fields.
 let alternatives(pattern: ProgramTypes.MatchPattern): List<ProgramTypes.MatchPattern> =
   match pattern with
-  | MPOr(_, options) -> Stdlib.List.flatten(Stdlib.List.map(options, alternatives))
+  | MPOr(_, options) -> List.flatten(List.map(options, alternatives))
   | MPAs(_, inner, _) -> alternatives(inner)
   | _ -> [ pattern ]
 
@@ -85,12 +82,10 @@ let isIrrefutable(pattern: ProgramTypes.MatchPattern): Bool =
   match pattern with
   | MPVariable(_, _) -> true
   | MPTuple(_, first, second, rest) ->
-    isIrrefutable(first)
-    && isIrrefutable(second)
-    && Stdlib.List.all(rest, fun p -> isIrrefutable(p))
-  | MPOr(_, options) -> Stdlib.List.any(options, fun p -> isIrrefutable(p))
+    isIrrefutable(first) && isIrrefutable(second) && List.all(rest, fun p -> isIrrefutable(p))
+  | MPOr(_, options) -> List.any(options, fun p -> isIrrefutable(p))
   | MPAs(_, inner, _) -> isIrrefutable(inner)
-  | MPRecord(_, fields) -> Stdlib.List.all(fields, fun((_, p)) -> isIrrefutable(p))
+  | MPRecord(_, fields) -> List.all(fields, fun((_, p)) -> isIrrefutable(p))
   | _ -> false
 
 
@@ -111,23 +106,23 @@ let constructors(
     Some(
       [ (Constructor.EmptyList, []), (Constructor.ConsList, [ element, Model.Ty.TList(element) ]) ])
   | TTuple(first, second, rest) ->
-    let fields = Stdlib.List.concat([ first, second ], rest)
-    Some([ (Constructor.TupleOf(Stdlib.List.length(fields)), fields) ])
+    let fields = List.concat([ first, second ], rest)
+    Some([ (Constructor.TupleOf(List.length(fields)), fields) ])
   | TCustom(name, args) ->
     match Types.declaration(env, name) with
     | Some(decl) ->
       match decl.definition with
       | Record(fields) ->
-        let types = Stdlib.List.map(fields, fun field ->
+        let types = List.map(fields, fun field ->
           let (t, _) = Types.fieldType(None, decl.typeParams, args, field.typ)
           t)
 
-        Some([ (Constructor.RecordOf(Stdlib.List.map(fields, fun f -> f.name)), types) ])
+        Some([ (Constructor.RecordOf(List.map(fields, fun f -> f.name)), types) ])
       | Enum(cases) ->
         // Substitute this enum's type arguments into each case's payload types.
         Some(
-          Stdlib.List.map(cases, fun case ->
-            let fields = Stdlib.List.map(case.fields, fun field ->
+          List.map(cases, fun case ->
+            let fields = List.map(case.fields, fun field ->
               let (t, _) = Types.fieldType(None, decl.typeParams, args, field.typ)
               t)
 
@@ -150,7 +145,7 @@ let specialize(
     let wildcard = ProgramTypes.MatchPattern.MPVariable(id, "_")
     [ replicate(fieldCount, wildcard) ]
   | MPOr(_, options) ->
-    Stdlib.List.flatten(Stdlib.List.map(options, fun p -> specialize(constructor, fieldCount, p)))
+    List.flatten(List.map(options, fun p -> specialize(constructor, fieldCount, p)))
   // `p as x` covers exactly what `p` covers
   | MPAs(_, inner, _) -> specialize(constructor, fieldCount, inner)
   | MPUnit(_) ->
@@ -176,8 +171,8 @@ let specialize(
   | MPTuple(_, first, second, rest) ->
     match constructor with
     | TupleOf(n) ->
-      if n == 2 + Stdlib.List.length(rest) then
-        [ Stdlib.List.concat([ first, second ], rest) ]
+      if n == 2 + List.length(rest) then
+        [ List.concat([ first, second ], rest) ]
       else
         []
     | _ -> []
@@ -186,18 +181,15 @@ let specialize(
   | MPRecord(id, fields) ->
     match constructor with
     | RecordOf(names) ->
-      [ Stdlib.List.map(names, fun name ->
-          match Stdlib.List.findFirst(fields, fun((n, _)) -> n == name) with
+      [ List.map(names, fun name ->
+          match List.findFirst(fields, fun((n, _)) -> n == name) with
           | Some((_, p)) -> p
           | None -> ProgramTypes.MatchPattern.MPVariable(id, "_")) ]
     | _ -> []
   | MPEnum(_, caseName, fields) ->
     match constructor with
     | EnumCase(name) ->
-      if name == caseName && Stdlib.List.length(fields) == fieldCount then
-        [ fields ]
-      else
-        []
+      if name == caseName && List.length(fields) == fieldCount then [ fields ] else []
     | _ -> []
   | _ -> []
 
@@ -210,13 +202,13 @@ let specializeRows(
   rows: List<List<ProgramTypes.MatchPattern>>)
   : List<List<ProgramTypes.MatchPattern>> =
   rows
-  |> Stdlib.List.map(fun row ->
+  |> List.map(fun row ->
     match row with
     | [] -> []
     | [pattern, ...rest] ->
-      Stdlib.List.map(specialize(constructor, fieldCount, pattern), fun fields ->
-        Stdlib.List.concat(fields, rest)))
-  |> Stdlib.List.flatten
+      List.map(specialize(constructor, fieldCount, pattern), fun fields ->
+        List.concat(fields, rest)))
+  |> List.flatten
 
 
 /// Keep rows with a catch-all alternative in the first column, then remove that
@@ -225,13 +217,13 @@ let catchAllRows(
   rows: List<List<ProgramTypes.MatchPattern>>)
   : List<List<ProgramTypes.MatchPattern>> =
   rows
-  |> Stdlib.List.map(fun row ->
+  |> List.map(fun row ->
     match row with
     | [] -> []
     | [pattern, ...rest] ->
       alternatives(pattern)
-      |> Stdlib.List.filterMap(fun p -> if isIrrefutable(p) then Some(rest) else None))
-  |> Stdlib.List.flatten
+      |> List.filterMap(fun p -> if isIrrefutable(p) then Some(rest) else None))
+  |> List.flatten
 
 
 /// Check whether an alternative explicitly uses this constructor. Variables and
@@ -241,10 +233,10 @@ let namesConstructor(
   fieldCount: Int64,
   pattern: ProgramTypes.MatchPattern)
   : Bool =
-  Stdlib.List.any(alternatives(pattern), fun p ->
+  List.any(alternatives(pattern), fun p ->
     match p with
     | MPVariable(_, _) -> false
-    | _ -> Stdlib.Bool.not(Stdlib.List.isEmpty(specialize(constructor, fieldCount, p))))
+    | _ -> Bool.not(List.isEmpty(specialize(constructor, fieldCount, p))))
 
 
 /// Check whether every possible constructor appears explicitly in the first
@@ -253,9 +245,9 @@ let headsCoverAllConstructors(
   cases: List<(Constructor * List<Model.Ty>)>,
   rows: List<List<ProgramTypes.MatchPattern>>)
   : Bool =
-  Stdlib.List.all(cases, fun((constructor, fieldTypes)) ->
-    let fieldCount = Stdlib.List.length(fieldTypes)
-    Stdlib.List.any(rows, fun row ->
+  List.all(cases, fun((constructor, fieldTypes)) ->
+    let fieldCount = List.length(fieldTypes)
+    List.any(rows, fun row ->
       match row with
       | [head, ...] -> namesConstructor(constructor, fieldCount, head)
       | [] -> false))
@@ -272,7 +264,7 @@ let isExhaustive(
   : Bool =
   match types with
   // With no columns left, any surviving row covers this combination of values.
-  | [] -> Stdlib.Bool.not(Stdlib.List.isEmpty(rows))
+  | [] -> Bool.not(List.isEmpty(rows))
   | [ty, ...rest] ->
     // These rows accept any value in the first column. If they cover the remaining
     // columns, coverage is complete without expanding this type's constructors.
@@ -300,12 +292,12 @@ let isExhaustiveByConstructors(
 
   match expandable with
   | Some(cases) ->
-    Stdlib.List.all(cases, fun((constructor, fieldTypes)) ->
+    List.all(cases, fun((constructor, fieldTypes)) ->
       isExhaustive(
         env,
         subst,
-        Stdlib.List.concat(fieldTypes, rest),
-        specializeRows(constructor, Stdlib.List.length(fieldTypes), rows)))
+        List.concat(fieldTypes, rest),
+        specializeRows(constructor, List.length(fieldTypes), rows)))
   // Constructors cannot be enumerated, or one is absent from the patterns.
   // The catch-all rows have already failed to establish coverage.
   | None -> false
@@ -325,44 +317,39 @@ let findUncovered(
     None
   else
     match types with
-    | [] -> if Stdlib.List.isEmpty(rows) then Some([]) else None
+    | [] -> if List.isEmpty(rows) then Some([]) else None
     | [ty, ...rest] ->
       match constructors(env, subst, ty) with
       | Some(cases) ->
-        Stdlib.List.fold(cases, None, fun(found, (constructor, fieldTypes)) ->
+        List.fold(cases, None, fun(found, (constructor, fieldTypes)) ->
           match found with
           | Some(_) -> found
           | None ->
-            let fieldCount = Stdlib.List.length(fieldTypes)
+            let fieldCount = List.length(fieldTypes)
             let specialized = specializeRows(constructor, fieldCount, rows)
-            if Stdlib.List.isEmpty(specialized) then
+            if List.isEmpty(specialized) then
               // No row accepts this constructor, so its fields and the remaining
               // columns can be left unspecified in the example.
               Some(
-                Stdlib.List.prepend(
-                  replicate(Stdlib.List.length(rest), Missing.Anything),
+                List.prepend(
+                  replicate(List.length(rest), Missing.Anything),
                   Missing.Built(constructor, replicate(fieldCount, Missing.Anything))))
-            else if isExhaustive(env, subst, Stdlib.List.concat(fieldTypes, rest), specialized) then
+            else if isExhaustive(env, subst, List.concat(fieldTypes, rest), specialized) then
               // nothing missing under this constructor, so no need to search it
               None
             else
-              findUncovered(
-                env,
-                subst,
-                depth - 1,
-                Stdlib.List.concat(fieldTypes, rest),
-                specialized)
-              |> Stdlib.Option.map(fun missing ->
+              findUncovered(env, subst, depth - 1, List.concat(fieldTypes, rest), specialized)
+              |> Option.map(fun missing ->
                 // Rebuild the constructor from its field examples, followed by
                 // the examples for the original remaining columns.
-                let fields = Stdlib.List.take(missing, fieldCount)
-                let remaining = Stdlib.List.drop(missing, fieldCount)
-                Stdlib.List.prepend(remaining, Missing.Built(constructor, fields))))
+                let fields = List.take(missing, fieldCount)
+                let remaining = List.drop(missing, fieldCount)
+                List.prepend(remaining, Missing.Built(constructor, fields))))
       | None ->
         // Without enumerable constructors, check the catch-all rows and leave
         // this column unspecified in the diagnostic.
         findUncovered(env, subst, depth - 1, rest, catchAllRows(rows))
-        |> Stdlib.Option.map(fun missing -> Stdlib.List.prepend(missing, Missing.Anything))
+        |> Option.map(fun missing -> List.prepend(missing, Missing.Anything))
 
 
 /// Return None when the unguarded cases cover the matched type. Otherwise return
@@ -377,11 +364,11 @@ let uncovered(
   // contribute to the coverage proof. Each unguarded alternative becomes a row.
   let patterns =
     cases
-    |> Stdlib.List.filter(fun case -> Stdlib.Option.isNone(case.whenCondition))
-    |> Stdlib.List.map(fun case -> alternatives(case.pat))
-    |> Stdlib.List.flatten
+    |> List.filter(fun case -> Option.isNone(case.whenCondition))
+    |> List.map(fun case -> alternatives(case.pat))
+    |> List.flatten
 
-  let rows = Stdlib.List.map(patterns, fun p -> [ p ])
+  let rows = List.map(patterns, fun p -> [ p ])
   if isExhaustive(env, subst, [ scrutinee ], rows) then
     None
   else
@@ -433,10 +420,9 @@ let isUseful(
   row: List<ProgramTypes.MatchPattern>)
   : Bool =
   match types, row with
-  | [], _ -> Stdlib.List.isEmpty(rows)
+  | [], _ -> List.isEmpty(rows)
   | [ty, ...rest], [pattern, ...others] ->
-    Stdlib.List.any(alternatives(pattern), fun p ->
-      isUsefulFirst(env, subst, ty, rest, rows, p, others))
+    List.any(alternatives(pattern), fun p -> isUsefulFirst(env, subst, ty, rest, rows, p, others))
   | _ -> true
 
 
@@ -451,46 +437,44 @@ let isUsefulFirst(
   others: List<ProgramTypes.MatchPattern>)
   : Bool =
   let byConstructor(constructor: Constructor, fieldTypes: List<Model.Ty>): Bool =
-    let fieldCount = Stdlib.List.length(fieldTypes)
-    Stdlib.List.any(specialize(constructor, fieldCount, pattern), fun fields ->
+    let fieldCount = List.length(fieldTypes)
+    List.any(specialize(constructor, fieldCount, pattern), fun fields ->
       isUseful(
         env,
         subst,
-        Stdlib.List.concat(fieldTypes, rest),
+        List.concat(fieldTypes, rest),
         specializeRows(constructor, fieldCount, rows),
-        Stdlib.List.concat(fields, others)))
+        List.concat(fields, others)))
 
-  let cases = constructors(env, subst, ty) |> Stdlib.Option.withDefault([])
+  let cases = constructors(env, subst, ty) |> Option.withDefault([])
   match pattern with
   | MPVariable(_, _) ->
     // a wildcard is useful if any constructor is, but only the constructors the rows
     // name need checking; when one is left out, the rows' catch-alls decide
-    if Stdlib.Bool.not(Stdlib.List.isEmpty(cases)) && headsCoverAllConstructors(cases, rows) then
-      Stdlib.List.any(cases, fun((constructor, fieldTypes)) ->
-        byConstructor(constructor, fieldTypes))
+    if Bool.not(List.isEmpty(cases)) && headsCoverAllConstructors(cases, rows) then
+      List.any(cases, fun((constructor, fieldTypes)) -> byConstructor(constructor, fieldTypes))
     else
       isUseful(env, subst, rest, catchAllRows(rows), others)
   | _ ->
-    match Stdlib.List.findFirst(cases, fun((constructor, fieldTypes)) ->
-            namesConstructor(constructor, Stdlib.List.length(fieldTypes), pattern)) with
+    match List.findFirst(cases, fun((constructor, fieldTypes)) ->
+            namesConstructor(constructor, List.length(fieldTypes), pattern)) with
     | Some((constructor, fieldTypes)) -> byConstructor(constructor, fieldTypes)
     | None ->
       // a literal, or a type whose constructors are unknown: only catch-alls and the
       // same literal match what it matches
       let covering =
         rows
-        |> Stdlib.List.map(fun row ->
+        |> List.map(fun row ->
           match row with
           | [] -> []
           | [head, ...tail] ->
             if
-              Stdlib.List.any(alternatives(head), fun p ->
-                isIrrefutable(p) || sameLiteral(p, pattern))
+              List.any(alternatives(head), fun p -> isIrrefutable(p) || sameLiteral(p, pattern))
             then
               [ tail ]
             else
               [])
-        |> Stdlib.List.flatten
+        |> List.flatten
 
       isUseful(env, subst, rest, covering, others)
 
@@ -503,18 +487,18 @@ let unreachable(
   scrutinee: Model.Ty,
   cases: List<ProgramTypes.MatchCase>)
   : List<ProgramTypes.MatchCase> =
-  let (_, found) = Stdlib.List.fold(cases, ([], []), fun((rows, found), case) ->
+  let (_, found) = List.fold(cases, ([], []), fun((rows, found), case) ->
     let found =
       if isUseful(env, subst, [ scrutinee ], rows, [ case.pat ]) then
         found
       else
-        Stdlib.List.prepend(found, case)
+        List.prepend(found, case)
 
     let rows =
       match case.whenCondition with
       | Some(_) -> rows
-      | None -> Stdlib.List.concat(rows, Stdlib.List.map(alternatives(case.pat), fun p -> [ p ]))
+      | None -> List.concat(rows, List.map(alternatives(case.pat), fun p -> [ p ]))
 
     (rows, found))
 
-  Stdlib.List.reverse(found)
+  List.reverse(found)

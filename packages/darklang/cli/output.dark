@@ -24,13 +24,13 @@ val flags = [ "--plain", "--pretty" ]
 /// The mode one run prints in: `--json`, then `--plain` or `--pretty`, and otherwise pretty only
 /// when stdout is a terminal.
 let modeOf(args: List<String>): Mode =
-  if Stdlib.List.contains(args, "--json") then
+  if List.contains(args, "--json") then
     Mode.Json
-  else if Stdlib.List.contains(args, "--plain") then
+  else if List.contains(args, "--plain") then
     Mode.Plain
-  else if Stdlib.List.contains(args, "--pretty") then
+  else if List.contains(args, "--pretty") then
     Mode.Pretty
-  else if (Stdlib.Cli.Tui.TerminalSupport.currentFacts()).outputIsTerminal then
+  else if (Cli.Tui.TerminalSupport.currentFacts()).outputIsTerminal then
     Mode.Pretty
   else
     Mode.Plain
@@ -38,23 +38,23 @@ let modeOf(args: List<String>): Mode =
 
 /// One field of a row. A tab or newline inside it is written as `\t` or `\n`, so a row stays one
 /// line with one tab between fields.
-let cell(json: Stdlib.AltJson.Json): String =
+let cell(json: AltJson.Json): String =
   match json with
   | Null -> ""
   | String(s) ->
     s
-    |> Stdlib.String.replaceAll("\t", "\\t")
-    |> Stdlib.String.replaceAll("\n", "\\n")
-  | other -> Stdlib.AltJson.format(other)
+    |> String.replaceAll("\t", "\\t")
+    |> String.replaceAll("\n", "\\n")
+  | other -> AltJson.format(other)
 
 
 /// One record as a row: its fields' values in declared order.
-let row(json: Stdlib.AltJson.Json): String =
+let row(json: AltJson.Json): String =
   match json with
   | Object(fields) ->
     fields
-    |> Stdlib.List.map(fun((_, v)) -> cell(v))
-    |> Stdlib.String.join("\t")
+    |> List.map(fun((_, v)) -> cell(v))
+    |> String.join("\t")
   | other -> cell(other)
 
 
@@ -62,19 +62,19 @@ let row(json: Stdlib.AltJson.Json): String =
 /// `name<TAB>value`, and a list field is one row per item, each led by the field's name.
 let rows(value: 'a): List<String> =
   // `None` as `null`, which is an empty cell: left out, it would shift every field after it.
-  let options = Stdlib.Json.Options.Options { noneFields = Stdlib.Json.Options.NoneFields.Null }
-  match Stdlib.Json.checkedToTreeWith<'a>(options, value) with
+  let options = Json.Options.Options { noneFields = Json.Options.NoneFields.Null }
+  match Json.checkedToTreeWith<'a>(options, value) with
   | Error(e) ->
-    printErr(Stdlib.display(e))
+    printError(display(e))
     []
-  | Ok(Array(items)) -> items |> Stdlib.List.map(row)
+  | Ok(Array(items)) -> items |> List.map(row)
   | Ok(Object(fields)) ->
     fields
-    |> Stdlib.List.map(fun((key, v)) ->
+    |> List.map(fun((key, v)) ->
       match v with
-      | Array(items) -> items |> Stdlib.List.map(fun item -> key + "\t" + row(item))
+      | Array(items) -> items |> List.map(fun item -> key + "\t" + row(item))
       | other -> [ key + "\t" + row(other) ])
-    |> Stdlib.List.flatten
+    |> List.flatten
   | Ok(other) -> [ cell(other) ]
 
 
@@ -90,9 +90,9 @@ let answerWithRows(
   match state.output with
   | Pretty -> pretty()
   | Plain ->
-    plain(data()) |> Stdlib.List.iter(fun r -> Stdlib.printLine(r))
+    plain(data()) |> List.iter(fun r -> printLine(r))
     state
-  | Json -> exitWith(state, printJson(Stdlib.Json.checkedSerialize<'a>(data())))
+  | Json -> exitWith(state, printJson(Json.checkedSerialize<'a>(data())))
 
 
 /// <fn answerWithRows>, with <fn rows> for plain.

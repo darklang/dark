@@ -40,18 +40,18 @@ let execute(state: AppState, _args: List<String>): AppState =
       Packages.Query.Internal.Hide)
 
   let topLevels =
-    Stdlib.List.concat(
-      results.fns |> Stdlib.List.map(fun i -> topLevelBucket(i.location)),
-      results.types |> Stdlib.List.map(fun i -> topLevelBucket(i.location)))
-    |> Stdlib.List.unique
-    |> Stdlib.List.filter(fun k -> k != "(root)")
-    |> Stdlib.List.sort
+    List.concat(
+      results.fns |> List.map(fun i -> topLevelBucket(i.location)),
+      results.types |> List.map(fun i -> topLevelBucket(i.location)))
+    |> List.unique
+    |> List.filter(fun k -> k != "(root)")
+    |> List.sort
 
-  Stdlib.printLine("# Darklang.Stdlib top-level modules")
-  Stdlib.printLine("")
-  topLevels |> Stdlib.List.iter(fun m -> Stdlib.printLine($"  {m}"))
-  Stdlib.printLine("")
-  Stdlib.printLine("Use `docs signatures <module>` for full signatures of one,")
-  Stdlib.printLine("or `view <name>` for source + docs of a single item.")
-  Stdlib.printLine("`docs stdlib-conventions` has the rules these functions follow.")
+  printLine("# Darklang.Stdlib top-level modules")
+  printLine("")
+  topLevels |> List.iter(fun m -> printLine($"  {m}"))
+  printLine("")
+  printLine("Use `docs signatures <module>` for full signatures of one,")
+  printLine("or `view <name>` for source + docs of a single item.")
+  printLine("`docs stdlib-conventions` has the rules these functions follow.")
   state

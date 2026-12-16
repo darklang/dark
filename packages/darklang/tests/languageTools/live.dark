@@ -22,9 +22,9 @@ module Darklang.LanguageTools.Tests.Live
 // not reload.
 
 test dedupeTouched =
-  Stdlib.Test.all(
+  Test.all(
     [ // Same location, same kind, twice: one thing to reload.
-      Stdlib.List.length(
+      List.length(
         LanguageTools.Live.dedupeTouched(
           [ LanguageTools.Live.Touched
               { location =
@@ -37,11 +37,11 @@ test dedupeTouched =
                   LanguageTools.ProgramTypes.ItemLocation
                     { owner = "Demo", modules = [ "M" ], name = "a" }
                 kind = LanguageTools.ProgramTypes.ItemKind.Fn } ]))
-      |> Stdlib.Test.equal(1)
+      |> Test.equal(1)
 
       // THE case a coarser key would silently eat: one name bound as a fn and as a
       // type. Two things to reload, and a dedup on location alone reports one.
-      Stdlib.List.length(
+      List.length(
         LanguageTools.Live.dedupeTouched(
           [ LanguageTools.Live.Touched
               { location =
@@ -54,11 +54,11 @@ test dedupeTouched =
                   LanguageTools.ProgramTypes.ItemLocation
                     { owner = "Demo", modules = [ "M" ], name = "a" }
                 kind = LanguageTools.ProgramTypes.ItemKind.Type } ]))
-      |> Stdlib.Test.equal(2)
+      |> Test.equal(2)
 
       // Different names under the same module are different, so the key reads the
       // whole location and not just its head.
-      Stdlib.List.length(
+      List.length(
         LanguageTools.Live.dedupeTouched(
           [ LanguageTools.Live.Touched
               { location =
@@ -71,31 +71,31 @@ test dedupeTouched =
                   LanguageTools.ProgramTypes.ItemLocation
                     { owner = "Demo", modules = [ "M" ], name = "b" }
                 kind = LanguageTools.ProgramTypes.ItemKind.Fn } ]))
-      |> Stdlib.Test.equal(2)
+      |> Test.equal(2)
 
       // Nothing touched is nothing to reload, rather than a raise on an empty Dict.
-      LanguageTools.Live.dedupeTouched([]) |> Stdlib.Test.equal([]) ])
+      LanguageTools.Live.dedupeTouched([]) |> Test.equal([]) ])
 
 
 test dependents =
-  Stdlib.Test.all(
+  Test.all(
     [ // An unknown location: not a raise, not empty, but the seed itself, because
       // the walk starts with its own frontier in `seen`. Nothing else pins what
       // this answers for a name that resolves to nothing.
-      Stdlib.List.length(
+      List.length(
         LanguageTools.Live.dependents(
           [ LanguageTools.Live.Touched
               { location =
                   LanguageTools.ProgramTypes.ItemLocation
                     { owner = "Nobody", modules = [ "Nothing" ], name = "here" }
                 kind = LanguageTools.ProgramTypes.ItemKind.Fn } ]))
-      |> Stdlib.Test.equal(1)
+      |> Test.equal(1)
 
       // At real scale, where the dependency graph actually has diamonds in it. The
       // count is not asserted, since it moves with every call site anyone adds;
       // more than the seed alone is the property, and it is the precondition for
       // the assertion below meaning anything.
-      Stdlib.List.length(
+      List.length(
         LanguageTools.Live.dependents(
           [ LanguageTools.Live.Touched
               { location =
@@ -105,7 +105,7 @@ test dependents =
                       name = "map" }
                 kind = LanguageTools.ProgramTypes.ItemKind.Fn } ]))
       > 1
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       // Each location ONCE. This is the `uniqueBy` inside the walk, and the one
       // thing here the F# test above does not assert: without it a diamond reports
@@ -119,14 +119,13 @@ test dependents =
                        modules = [ "Stdlib", "List" ]
                        name = "map" }
                  kind = LanguageTools.ProgramTypes.ItemKind.Fn } ])
-       Stdlib.List.length(reached)
-       == Stdlib.List.length(Stdlib.List.unique(reached)))
-      |> Stdlib.Test.equal(true) ])
+       List.length(reached) == List.length(List.unique(reached)))
+      |> Test.equal(true) ])
 
 
 // `Live.applicableByName` looks a dotted name up in the store, and only a fn comes back.
 module ApplicableByName =
-  let resolve(name: String): Stdlib.Result.Result<String -> Int64, String> =
+  let resolve(name: String): Result.Result<String -> Int64, String> =
     LanguageTools.Live.applicableByName(SCM.Branch.mainBranchId, name)
 
 
@@ -138,32 +137,31 @@ module ApplicableByName =
 
   test resolvesAFn =
     match resolve("Darklang.Stdlib.String.length") with
-    | Ok(f) -> f("four") |> Stdlib.Test.equal(4)
-    | Error(e) -> Stdlib.Test.fail(e)
+    | Ok(f) -> f("four") |> Test.equal(4)
+    | Error(e) -> Test.fail(e)
 
 
   test missingFn =
     errorOf("Darklang.Stdlib.String.noSuchFn")
-    |> Stdlib.Test.equal("No function named Darklang.Stdlib.String.noSuchFn")
+    |> Test.equal("No function named Darklang.Stdlib.String.noSuchFn")
 
 
   // A value is bound there, but it is not a fn.
   test valueIsNotAFn =
     errorOf("Darklang.Stdlib.Math.pi")
-    |> Stdlib.Test.equal("No function named Darklang.Stdlib.Math.pi")
+    |> Test.equal("No function named Darklang.Stdlib.Math.pi")
 
 
   // Anything but a dotted name is refused.
   test codeIsNotEvaluated =
-    Stdlib.Test.all(
+    Test.all(
       [ errorOf("Darklang.Stdlib.String.length(\"four\")")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           "Not a package function name: Darklang.Stdlib.String.length(\"four\")")
 
-        errorOf("length")
-        |> Stdlib.Test.equal("Not a package function name: length")
+        errorOf("length") |> Test.equal("Not a package function name: length")
 
-        errorOf("") |> Stdlib.Test.equal("Not a package function name: ") ])
+        errorOf("") |> Test.equal("Not a package function name: ") ])
 
 
 module IssueText =
@@ -177,14 +175,14 @@ module IssueText =
     | Error(error) -> [ "Parse failed: " + error ]
     | Ok(ops) ->
       (LanguageTools.AtRestTypeChecker.checkPackageOps(ops)).diagnostics
-      |> Stdlib.List.map(LanguageTools.Live.issueText)
+      |> List.map(LanguageTools.Live.issueText)
 
 
   test pairCallbackRetainsHint =
     messages(
       "let f(): Unit =\n"
       + "  Stdlib.List.iter([(\"a\", 1)], fun (k, v) -> Stdlib.printLine(k))")
-    |> Stdlib.Test.equal(
+    |> Test.equal(
       [ "expected ((String * Int64)) -> Unit, got (String, _) -> Unit"
         + " (a pair is one argument; write `fun ((a, b)) -> ...`)"
         + " (`Stdlib.List.iter`, argument 2)" ])
@@ -192,13 +190,13 @@ module IssueText =
 
   test ordinaryMismatchKeepsLayout =
     messages("let f(): String = 1")
-    |> Stdlib.Test.equal([ "expected String, got Int64 (return value)" ])
+    |> Test.equal([ "expected String, got Int64 (return value)" ])
 
 
   test otherCallbackArityKeepsLayout =
     messages(
       "let f(): Unit =\n"
       + "  Stdlib.List.iter([\"a\"], fun (k, v) -> Stdlib.printLine(k))")
-    |> Stdlib.Test.equal(
+    |> Test.equal(
       [ "expected (String) -> Unit, got (String, _) -> Unit"
         + " (`Stdlib.List.iter`, argument 2)" ])

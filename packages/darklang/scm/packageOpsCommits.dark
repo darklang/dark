@@ -49,7 +49,7 @@ let summaryOf(row: OpRow): OpSummary =
 
 /// The <param limit> most recent op summaries this branch can see, newest first by insertion order.
 let summariesFor(branchId: Uuid, limit: Int64): List<OpSummary> =
-  (query(OpFilter.Visible(branchId), limit)).ops |> Stdlib.List.map(summaryOf)
+  (query(OpFilter.Visible(branchId), limit)).ops |> List.map(summaryOf)
 
 
 /// The ops this branch can see that LANDED here at or after <param since> (a `created_at`, local
@@ -73,16 +73,16 @@ let summariesFor(branchId: Uuid, limit: Int64): List<OpSummary> =
 /// and never look again. Reporting an op only once it is applied means a host that looks mid-fold sees
 /// nothing new, and the poll after the fold sees the op.
 let landedSince(branchId: Uuid, since: String): List<(String * String)> =
-  rowsOf(OpFilter.LandedSince(branchId, since)) |> Stdlib.List.map(fun r -> (r.id, r.ts))
+  rowsOf(OpFilter.LandedSince(branchId, since)) |> List.map(fun r -> (r.id, r.ts))
 
 
 /// The summaries for <param ids>, in the order given. An id the log does not hold is skipped.
 let summariesByIds(ids: List<String>): List<OpSummary> =
-  if Stdlib.List.isEmpty(ids) then
+  if List.isEmpty(ids) then
     []
   else
-    let found = rowsOf(OpFilter.Ids(ids)) |> Stdlib.List.map(summaryOf)
-    ids |> Stdlib.List.filterMap(fun id -> found |> Stdlib.List.findFirst(fun s -> s.id == id))
+    let found = rowsOf(OpFilter.Ids(ids)) |> List.map(summaryOf)
+    ids |> List.filterMap(fun id -> found |> List.findFirst(fun s -> s.id == id))
 
 
 /// The newest instant an APPLIED op landed here (`created_at`), on any branch, and the ids that
@@ -90,8 +90,8 @@ let summariesByIds(ids: List<String>): List<OpSummary> =
 /// `landedSince`: an op inserted and not yet folded must not advance a watcher past itself.
 let landedLast(): (String * List<String>) =
   let rows = rowsOf(OpFilter.LandedLast)
-  match Stdlib.List.head(rows) with
-  | Some(first) -> (first.ts, rows |> Stdlib.List.map(fun r -> r.id))
+  match List.head(rows) with
+  | Some(first) -> (first.ts, rows |> List.map(fun r -> r.id))
   | None -> ("", [])
 
 

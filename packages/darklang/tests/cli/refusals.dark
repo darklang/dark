@@ -6,8 +6,8 @@ module Darklang.Cli.Tests.Refusals
 
 /// Trimmed, with the colour taken out and the lines kept.
 let plain(text: String): String =
-  Stdlib.Regex.replaceAll(Stdlib.String.trim(text), "\\x1b\\[[0-9;]*m", "")
-  |> Stdlib.Result.withDefault(text)
+  Regex.replaceAll(String.trim(text), "\\x1b\\[[0-9;]*m", "")
+  |> Result.withDefault(text)
 
 
 /// A command's exit code, stdout and stderr, trimmed and without colour.
@@ -362,49 +362,46 @@ test eachRefusalSaysWhyOnStderrAndExits = Instance.withInstance(fun i ->
   let _ = Instance.ran(i, [ "traces", "record", "on" ])
   let faults =
     refusals
-    |> Stdlib.List.filterMap(fun row ->
+    |> List.filterMap(fun row ->
       let (args, reason) = row
       let (code, out, err) = streams(i, args)
       // the registry's own refusal, of arguments the command does not take, ends with this hint
       let expected =
-        if Stdlib.String.contains(reason, "shows what it takes.") then 2 else 1
+        if String.contains(reason, "shows what it takes.") then 2 else 1
 
       if code == expected && out == "" && err == reason then
         None
       else
-        let cmd = Stdlib.String.join(args, " ")
+        let cmd = String.join(args, " ")
         Some(
-          $"  dark {cmd} -> exit {Stdlib.display(code)}, stdout {Stdlib.inspect(out)}, stderr {Stdlib.inspect(err)}"))
+          $"  dark {cmd} -> exit {display(code)}, stdout {inspect(out)}, stderr {inspect(err)}"))
 
-  Stdlib.Test.expect(
+  Test.expect(
     faults == [],
     "refusals that wrote to stdout, said something else, or exited wrong:\n"
-    + Stdlib.String.join(faults, "\n")))
+    + String.join(faults, "\n")))
 
 
 /// Discarding an empty draft is not a refusal: there was nothing to do, and nothing was done.
 test discardingAnEmptyDraftSaysSo = Instance.withInstance(fun i ->
   let (code, out, err) = streams(i, [ "discard", "-y" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "nothing to discard is not a failure")
-      Stdlib.Test.equal(out, "")
-
-      Stdlib.Test.equal(
-        err,
-        "nothing to discard -- your draft on main is empty.") ]))
+      Test.equal(out, "")
+      Test.equal(err, "nothing to discard -- your draft on main is empty.") ]))
 
 
 /// A dash-led argument is a flag someone mistyped, never a name: unguarded, `dark switch --help`
 /// started a branch called "--help" and moved the store onto it.
 test aDashLedArgumentIsNeverAName = Instance.withInstance(fun i ->
   [ "switch", "branch" ]
-  |> Stdlib.List.map(fun cmd ->
+  |> List.map(fun cmd ->
     let (code, out, err) = streams(i, [ cmd, "--zzz-not-a-branch" ])
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.exitedWith(code, 2, $"dark {cmd} --zzz-not-a-branch refuses")
-        Stdlib.Test.equal(out, "")
+        Test.equal(out, "")
 
-        Stdlib.Test.equal(
+        Test.equal(
           err,
           $"error: `dark {cmd}` does not take `--zzz-not-a-branch`.\n  hint: `dark {cmd} --help` shows what it takes.")
 
@@ -417,7 +414,7 @@ test aDashLedArgumentIsNeverAName = Instance.withInstance(fun i ->
           Instance.said(i, [ "branch" ]),
           "on main",
           "and must not move you off main") ]))
-  |> Stdlib.Test.all)
+  |> Test.all)
 
 
 /// The refusals a sweep cannot run, because a mistake there costs something: a mistyped flag beside
@@ -437,7 +434,7 @@ test aMistypedFlagOrAStrayWordChangesNothing = Instance.withInstance(fun i ->
     Instance.ran(i, [ "fn", "Tests.Costly.f", "() : Int64 = 90817", "zzz" ])
 
   let (fCode, _) = Instance.ran(i, [ "eval", "Tests.Costly.f()" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(savedCode, 0, "the fixture saved")
 
       Instance.exitedWith(
@@ -446,7 +443,7 @@ test aMistypedFlagOrAStrayWordChangesNothing = Instance.withInstance(fun i ->
         "discard refuses a flag it does not have")
 
       Instance.exitedWith(keptCode, 0, "and the draft is still there")
-      Stdlib.Test.equal(kept, "1")
+      Test.equal(kept, "1")
       Instance.exitedWith(valCode, 1, "val refuses a word after the definition")
       Instance.exitedWith(xCode, 1, "and saves nothing")
       Instance.exitedWith(fnCode, 1, "fn refuses a word after the definition")
@@ -457,4 +454,4 @@ test aMistypedFlagOrAStrayWordChangesNothing = Instance.withInstance(fun i ->
 test aRouterLookupLeavesNoTrace = Instance.withInstance(fun i ->
   let _ = Instance.ran(i, [ "serve", "Tests.NoSuch.router" ])
   let (_, listed, _) = Instance.streams(i, [ "traces", "list", "--plain" ])
-  Stdlib.Test.equal(listed, ""))
+  Test.equal(listed, ""))

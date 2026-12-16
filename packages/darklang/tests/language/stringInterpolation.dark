@@ -1,53 +1,53 @@
 module Darklang.Language.Tests.StringInterpolation
 
 test interpolation =
-  Stdlib.Test.all(
-    [ $"test {"1"}" |> Stdlib.Test.equal("test 1")
+  Test.all(
+    [ $"test {"1"}" |> Test.equal("test 1")
 
       (let one = "1"
        $"test {one}")
-      |> Stdlib.Test.equal("test 1")
+      |> Test.equal("test 1")
 
       (let name = "John"
        let age = "30"
        $"Name: {name}, Age: {age} years old.")
-      |> Stdlib.Test.equal("Name: John, Age: 30 years old.")
+      |> Test.equal("Name: John, Age: 30 years old.")
 
       (let one = 1
        $"test {Stdlib.display(one)}")
-      |> Stdlib.Test.equal("test 1") ])
+      |> Test.equal("test 1") ])
 
 
 test floatInterpolation =
   (let one = 1.0
    $"test {one}")
-  |> Stdlib.Test.equal("test 1.0")
+  |> Test.equal("test 1.0")
 
 
 test int64Interpolation =
   (let one = 1
    $"test {one}")
-  |> Stdlib.Test.equal("test 1")
+  |> Test.equal("test 1")
 
 
 type Point =
   { x: Int64 }
 
 
-impl Stdlib.Display for Point =
+impl Display for Point =
   let display(p: Point): String =
     $"Point({p.x})"
 
 
-let display<'a: Stdlib.Display>(value: 'a): String =
+let display<'a: Display>(value: 'a): String =
   $"value: {value}"
 
 
 test customAndGeneric =
-  Stdlib.Test.all(
-    [ $"{Point { x = 42 }}" |> Stdlib.Test.equal("Point(42)")
-      display(Point { x = 3 }) |> Stdlib.Test.equal("value: Point(3)")
-      display(7) |> Stdlib.Test.equal("value: 7") ])
+  Test.all(
+    [ $"{Point { x = 42 }}" |> Test.equal("Point(42)")
+      display(Point { x = 3 }) |> Test.equal("value: Point(3)")
+      display(7) |> Test.equal("value: 7") ])
 
 
 type NoDisplay =
@@ -60,17 +60,12 @@ let interpolated(value: 'a): String =
 
 // A type with no Display interpolates as inspect shows it.
 test fallsBackToInspect =
-  Stdlib.Test.all(
-    [ $"{NoDisplay { y = "a" }}"
-      |> Stdlib.Test.equal(Stdlib.inspect(NoDisplay { y = "a" }))
-
-      $"{[ 1, 2 ]}" |> Stdlib.Test.equal("[1, 2]")
-
-      $"{(1, "b")}" |> Stdlib.Test.equal("(1, \"b\")")
-
-      interpolated([ true ]) |> Stdlib.Test.equal("<[true]>")
-
-      interpolated(5) |> Stdlib.Test.equal("<5>") ])
+  Test.all(
+    [ $"{NoDisplay { y = "a" }}" |> Test.equal(inspect(NoDisplay { y = "a" }))
+      $"{[ 1, 2 ]}" |> Test.equal("[1, 2]")
+      $"{(1, "b")}" |> Test.equal("(1, \"b\")")
+      interpolated([ true ]) |> Test.equal("<[true]>")
+      interpolated(5) |> Test.equal("<5>") ])
 
 
 test unboundVariableRaises =
@@ -81,21 +76,21 @@ test unboundVariableRaises =
 
 // --- interpolation scanner and brace escapes ---
 test bracesAndEscapes =
-  Stdlib.Test.all(
+  Test.all(
     [ // A brace inside a char literal in an interpolation should not end the
       // interpolation.
-      $"{Stdlib.String.fromChar('}')}" |> Stdlib.Test.equal("}")
+      $"{String.fromChar('}')}" |> Test.equal("}")
 
-      $"x{Stdlib.String.append("a", "}")}y" |> Stdlib.Test.equal("xa}y")
+      $"x{Stdlib.String.append("a", "}")}y" |> Test.equal("xa}y")
 
       // An escaped-quote char literal should not affect later brace scanning.
-      $"{Stdlib.String.append(Stdlib.String.fromChar('\''), Stdlib.String.fromChar('}'))}"
-      |> Stdlib.Test.equal("'}")
+      $"{String.append(String.fromChar('\''), String.fromChar('}'))}"
+      |> Test.equal("'}")
 
       // `\{` and `\}` are literal-brace escapes; `\{\{` yields `{{`.
-      "\{\}" |> Stdlib.Test.equal("{}")
+      "\{\}" |> Test.equal("{}")
 
-      "{{" |> Stdlib.Test.equal("{{")
+      "{{" |> Test.equal("{{")
 
       // `{{` and `}}` are interpolation escapes for literal braces.
-      "a{b}c" |> Stdlib.Test.equal("a{b}c") ])
+      "a{b}c" |> Test.equal("a{b}c") ])

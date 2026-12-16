@@ -45,7 +45,7 @@ module PermissionsDisplay =
 
   test approvedReport =
     Cli.Permissions.Command.renderAccessReport("Acme.Client.fetch", approved())
-    |> Stdlib.Test.equal(
+    |> Test.equal(
       [ "Acme.Client.fetch"
         "  Effects: http, clock"
         "  Remembered approval for Acme.Client.fetch (version 12345678):"
@@ -69,7 +69,7 @@ module PermissionsDisplay =
     Cli.Permissions.Command.renderAccessReport(
       "Acme.Client.fetch",
       unapproved())
-    |> Stdlib.Test.equal(
+    |> Test.equal(
       [ "Acme.Client.fetch"
         "  Effects: not fully known"
         "  warning: analysis is incomplete; more permissions may be needed."
@@ -81,7 +81,7 @@ module PermissionsDisplay =
     Cli.Permissions.Command.renderAccessReport(
       "Acme.Client.message",
       { facts with complete = true })
-    |> Stdlib.Test.equal(
+    |> Test.equal(
       [ "Acme.Client.message"
         "  Effects: none"
         "  Permissions needed: none"
@@ -93,7 +93,7 @@ module PermissionsDisplay =
     Cli.Permissions.Command.renderAccessReport(
       "Acme.Client.fetch",
       { facts with complete = true, olderApproval = Some("abcdef0123456789") })
-    |> Stdlib.Test.equal(
+    |> Test.equal(
       [ "Acme.Client.fetch"
         "  Effects: none"
         "  Permissions needed: none"
@@ -109,16 +109,16 @@ module Denials =
   let deny(i: Instance.T, args: List<String>): (UInt8 * String) =
     let (code, out) = Instance.ran(i, [ "--no-trace", ...args ])
     let lines =
-      Stdlib.String.split(out, "\n")
-      |> Stdlib.List.map(fun line -> Stdlib.Cli.Tui.Text.stripSgr(line))
+      String.split(out, "\n")
+      |> List.map(fun line -> Cli.Tui.Text.stripSgr(line))
 
-    (code, Stdlib.String.trim(Stdlib.String.join(lines, "\n")))
+    (code, String.trim(String.join(lines, "\n")))
 
 
   /// A `run` of a script holding `source`.
   let runScript(i: Instance.T, source: String): (UInt8 * String) =
     let path = $"{Instance.home(i)}/denied.dark"
-    let _ = Stdlib.Cli.File.writeText(path, source)
+    let _ = Cli.File.writeText(path, source)
     deny(i, [ "run", path ])
 
 
@@ -151,7 +151,7 @@ module Denials =
   test packageFnDenialNamesTheFnAndItsApproval = Instance.withInstance(fun i ->
     let source = $"{Instance.home(i)}/denied-module.dark"
     let _ =
-      Stdlib.Cli.File.writeText(
+      Cli.File.writeText(
         source,
         "let readAt(path: String): String =\n  match Stdlib.Cli.File.readText(path) with\n  | Ok(t) -> t\n  | Error(e) -> Stdlib.display(e)\n")
 
@@ -159,15 +159,15 @@ module Denials =
     let call =
       "Tests.Denied.readAt(Stdlib.String.reverse(\"txt.terces/deined/\"))"
 
-    Stdlib.Test.all(
-      [ saved |> Stdlib.Test.equal(0)
+    Test.all(
+      [ saved |> Test.equal(0)
 
         deny(i, [ "eval", call ])
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           (1, "error: " + packageRemedy("eval", Tracing.shellWords([ call ]))))
 
         runScript(i, $"Stdlib.printLine({call})")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           (
             1,
             "error: "
@@ -179,7 +179,7 @@ module Denials =
   test readAndWriteAreSuggestedTogetherFirst = Instance.withInstance(fun i ->
     let source = $"{Instance.home(i)}/copy-module.dark"
     let _ =
-      Stdlib.Cli.File.writeText(
+      Cli.File.writeText(
         source,
         "let copy(path: String): Unit =\n  match Stdlib.Cli.File.readText(path) with\n  | Ok(t) ->\n    let _ = Stdlib.Cli.File.writeText(path + \".out\", t)\n    ()\n  | Error(_) -> ()\n")
 
@@ -209,8 +209,8 @@ module Denials =
           "file read '/denied'; file write '/denied'"
           "--yes" ])
 
-    Stdlib.Test.all(
-      [ saved |> Stdlib.Test.equal(0)
+    Test.all(
+      [ saved |> Test.equal(0)
         Instance.says(
           out,
           $"Remember this access:\n  dark permissions approve --for Tests.Copy.copy {both}",
@@ -242,16 +242,16 @@ module Denials =
   // it through their runner's approval.
   test instanceDenialGivesTheAllowCommandAndRunnerHint =
     Instance.withInstance(fun i ->
-      Stdlib.Test.all(
+      Test.all(
         [ deny(i, [ "eval", readAtRuntime ])
-          |> Stdlib.Test.equal(
+          |> Test.equal(
             (
               1,
               "error: "
               + instanceRemedy("eval", Tracing.shellWords([ readAtRuntime ]))))
 
           runScript(i, $"let _ = {readAtRuntime}\n()")
-          |> Stdlib.Test.equal(
+          |> Test.equal(
             (
               1,
               "error: "
@@ -270,15 +270,15 @@ test aRequestDenialNamesRequest = Instance.withInstance(fun i ->
   let (code, out) =
     Instance.ran(i, [ "request", "Tests.DeniedRequest.router", "GET", "/" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "the request is denied")
       Instance.says(
         out,
         "dark request --allow",
         "the suggestion uses the command that ran")
 
-      Stdlib.Test.expect(
-        Stdlib.Bool.not(Stdlib.String.contains(out, "dark run --allow")),
+      Test.expect(
+        Bool.not(String.contains(out, "dark run --allow")),
         "and not `dark run`")
 
       Instance.says(

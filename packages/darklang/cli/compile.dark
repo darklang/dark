@@ -6,16 +6,16 @@
 module Darklang.Cli.Compile
 
 let div(a: Int64, b: Int64): Int64 =
-  Stdlib.Int64.checkedDivide(a, b) |> Stdlib.Result.withDefault(0)
+  Int64.checkedDivide(a, b) |> Result.withDefault(0)
 
 
 /// "0.4 s", "2.4 s", "81 s".
 let seconds(ms: Int64): String =
   if ms >= 10000 then
-    $"{Stdlib.display(div(ms, 1000))} s"
+    $"{display(div(ms, 1000))} s"
   else
     let tenths = div(ms, 100)
-    $"{Stdlib.display(div(tenths, 10))}.{Stdlib.display(tenths - div(tenths, 10) * 10)} s"
+    $"{display(div(tenths, 10))}.{display(tenths - div(tenths, 10) * 10)} s"
 
 
 val preparing = "Preparing the compiler's stdlib"
@@ -26,25 +26,24 @@ let memoryNote(): String =
   match Compiler.Prepare.availableMemory() with
   | Some(bytes) when bytes < Compiler.Prepare.memoryNeeded ->
     let tenths = div(bytes, 100000000)
-    $" It needs about 6 GB of memory, and {Stdlib.display(div(tenths, 10))}.{Stdlib.display(tenths - div(tenths, 10) * 10)} GB is free."
+    $" It needs about 6 GB of memory, and {display(div(tenths, 10))}.{display(tenths - div(tenths, 10) * 10)} GB is free."
   | _ -> ""
 
 
 /// Before darkc builds its stdlib cache, ask; with nobody to ask, go ahead and say so.
 let confirmFirstCompile(verbosity: Int64): Bool =
-  if Stdlib.Cli.UI.Prompt.canAsk() then
-    Stdlib.printError(
+  if Cli.UI.Prompt.canAsk() then
+    Cli.Stderr.write(
       $"The first compile prepares the compiler's stdlib: about a minute and 60 MB.{memoryNote()} Continue? [Y/n] ")
 
-    match Stdlib.Cli.Stdin.checkedReadLine() with
+    match Cli.Stdin.checkedReadLine() with
     | Ok(Some(typed)) ->
-      let answer = Stdlib.String.toLowercase(Stdlib.String.trim(typed))
+      let answer = String.toLowercase(String.trim(typed))
       answer == "" || answer == "y" || answer == "yes"
     | _ -> false
   else
     if verbosity >= 0 then
-      Stdlib.printErrorLine(
-        $"{preparing} (once per compiler: about a minute and 60 MB).{memoryNote()}")
+      printErrorLine($"{preparing} (once per compiler: about a minute and 60 MB).{memoryNote()}")
     else
       ()
 
@@ -54,13 +53,11 @@ let confirmFirstCompile(verbosity: Int64): Bool =
 /// Have this dark write the compiler it carries to <param target>. Ok(false) when it carries
 /// none: only a release build does.
 let unpackEmbedded(target: String): Result<Bool, String> =
-  match Stdlib.Cli.Process.run(
-          Stdlib.Cli.Sys.currentExecutablePath(),
-          [ "--write-compiler", target ]) with
+  match Cli.Process.run(Cli.Sys.currentExecutablePath(), [ "--write-compiler", target ]) with
   | Ok(output) when output.exitCode == 0 -> Ok(true)
   | Ok(output) when output.exitCode == 2 -> Ok(false)
-  | Ok(output) -> Error(Stdlib.String.trim(output.stderr))
-  | Error(e) -> Error(Stdlib.display(e))
+  | Ok(output) -> Error(String.trim(output.stderr))
+  | Error(e) -> Error(display(e))
 
 
 /// What `compile` says with no compiler: in the dark repo, on the host, one is taken from a
@@ -68,7 +65,7 @@ let unpackEmbedded(target: String): Result<Bool, String> =
 let noCompiler(): String =
   let short = Compiler.Darkc.shortPin()
   let platform =
-    match Stdlib.Cli.OS.getOS(), Stdlib.Cli.Architecture.getArchitecture() with
+    match Cli.OS.getOS(), Cli.Architecture.getArchitecture() with
     | Ok(Linux), Ok(Aarch64) -> "linux-aarch64"
     | Ok(MacOS), Ok(Arm64) -> "macos-arm64"
     | _ -> "linux-x86_64"
@@ -77,7 +74,7 @@ let noCompiler(): String =
     "In the dark repo, on the host, this takes it from a release:"
     $"  scripts/compiler/released {platform} rundir/compiler/{short}/darkc"
     "and `scripts/compiler/build` builds it (minutes)." ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 /// The compiler where `dark compile` runs it: the one already there, from
@@ -96,20 +93,20 @@ let locate(onDisk: Bool, unpack: Unit -> Result<Bool, String>): Result<Unit, Str
 /// Wait for <param run>, counting seconds after <param label> on stderr until the stdlib
 /// cache appears.
 let waitShowingProgress(
-  run: Stdlib.Exec.Handle<Result<Stdlib.Cli.Process.Output, Stdlib.Cli.Posix.Error>>,
+  run: Exec.Handle<Result<Cli.Process.Output, Cli.Posix.Error>>,
   label: String,
   started: Int64)
-  : Result<Stdlib.Cli.Process.Output, Stdlib.Cli.Posix.Error> =
-  match Stdlib.Exec.awaitWithin(1000, run) with
+  : Result<Cli.Process.Output, Cli.Posix.Error> =
+  match Exec.awaitWithin(1000, run) with
   | Some(result) ->
-    Stdlib.printError("\r\e[K")
+    Cli.Stderr.write("\r\e[K")
     result
   | None ->
     if Compiler.Darkc.stdlibPrepared() then
-      Stdlib.printError("\r\e[K")
-      Stdlib.Exec.await(run)
+      Cli.Stderr.write("\r\e[K")
+      Exec.await(run)
     else
-      Stdlib.printError($"\r{label}... {Stdlib.display(div(Telemetry.elapsedMs(started), 1000))} s")
+      Cli.Stderr.write($"\r{label}... {display(div(Telemetry.elapsedMs(started), 1000))} s")
       waitShowingProgress(run, label, started)
 
 
@@ -117,13 +114,13 @@ let runCompiler(
   args: List<String>,
   verbosity: Int64,
   preparingStdlib: Bool)
-  : Result<Stdlib.Cli.Process.Output, Stdlib.Cli.Posix.Error> =
+  : Result<Cli.Process.Output, Cli.Posix.Error> =
   let compiler = Compiler.Darkc.path()
-  if preparingStdlib && verbosity >= 0 && Stdlib.Cli.Sys.isTerminal(2) then
-    let run = Stdlib.Exec.spawn(fun () -> Stdlib.Cli.Process.run(compiler, args))
+  if preparingStdlib && verbosity >= 0 && Cli.Sys.isTerminal(2) then
+    let run = Exec.spawn(fun () -> Cli.Process.run(compiler, args))
     waitShowingProgress(run, preparing, Telemetry.now())
   else
-    Stdlib.Cli.Process.run(compiler, args)
+    Cli.Process.run(compiler, args)
 
 
 /// Serve this instance's packages on a random high port, retrying a few ports when one is
@@ -132,26 +129,26 @@ let runCompiler(
 let startServer(
   token: String,
   attempts: Int64)
-  : Result<(Stdlib.Exec.Handle<Result<Unit, String>> * Int64), String> =
-  let port = Stdlib.Int64.random(49152, 65535)
-  match Stdlib.Net.Port.fromInt64(port) with
-  | Error(e) -> Error(Stdlib.display(e))
+  : Result<(Exec.Handle<Result<Unit, String>> * Int64), String> =
+  let port = Int64.random(49152, 65535)
+  match Net.Port.fromInt64(port) with
+  | Error(e) -> Error(display(e))
   | Ok(p) ->
-    let defaults = Stdlib.HttpServer.Config.defaults(p)
+    let defaults = HttpServer.Config.defaults(p)
     // no time limit: the first read of a val evaluates it, which can take minutes
     let config =
       { defaults with
           requestTimeoutMs = Some(0)
-          middleware = [ Stdlib.HttpServer.Middleware.standardHeaders() ] }
+          middleware = [ HttpServer.Middleware.standardHeaders() ] }
 
     let server =
-      Stdlib.Exec.spawn(fun () ->
-        Stdlib.HttpServer.serve(
+      Exec.spawn(fun () ->
+        HttpServer.serve(
           config,
           (fun req -> Compiler.PackageServer.guardedRouter(token, req)),
           fun () -> ()))
 
-    match Stdlib.Exec.awaitWithin(1000, server) with
+    match Exec.awaitWithin(1000, server) with
     | None -> Ok((server, port))
     | Some(Error(e)) ->
       if attempts > 1 then
@@ -164,7 +161,7 @@ let startServer(
 /// Why compiling can't start on this host, before anything is written, served or run.
 let unavailable(): Option<String> =
   Compiler.Darkc.unsupportedHost()
-  |> Stdlib.Option.map(fun host ->
+  |> Option.map(fun host ->
     $"dark compile isn't available on {host}. The compiler runs on Linux x86-64 and arm64, and macOS arm64.")
 
 
@@ -183,46 +180,43 @@ let removeOldCompilers(verbosity: Int64): Unit =
   | [] -> ()
   | removed ->
     if verbosity >= 0 then
-      Stdlib.printErrorLine(
-        $"Removed {Text.plural(Stdlib.List.length(removed), "old compiler")} from {root}: {Stdlib.String.join(removed, ", ")}.")
+      printErrorLine(
+        $"Removed {Text.plural(List.length(removed), "old compiler")} from {root}: {String.join(removed, ", ")}.")
     else
       ()
 
 
 /// The compiler, written out if it isn't here yet, and whether this compile prepares its stdlib.
 let ready(verbosity: Int64): Result<Bool, String> =
-  let preparingStdlib = Stdlib.Bool.not(Compiler.Darkc.stdlibPrepared())
+  let preparingStdlib = Bool.not(Compiler.Darkc.stdlibPrepared())
   let lowDisk = if preparingStdlib then lowDiskMessage() else None
   match unavailable(), lowDisk with
   | Some(message), _ -> Error(message)
   | None, Some(message) -> Error(message)
   | None, None ->
     let path = Compiler.Darkc.path()
-    locate(Stdlib.Cli.File.exists(path), fun () -> unpackEmbedded(path))
-    |> Stdlib.Result.andThen(fun _ ->
+    locate(Cli.File.exists(path), fun () -> unpackEmbedded(path))
+    |> Result.andThen(fun _ ->
       removeOldCompilers(verbosity)
-      if preparingStdlib && Stdlib.Bool.not(confirmFirstCompile(verbosity)) then
+      if preparingStdlib && Bool.not(confirmFirstCompile(verbosity)) then
         Error("Not compiling.")
       else
         Ok(preparingStdlib))
 
 
 /// Run darkc on <param job> while this instance's packages are served to it.
-let withServer(
-  job: Compiler.Darkc.Job,
-  verbosity: Int64)
-  : Result<Stdlib.Cli.Process.Output, String> =
+let withServer(job: Compiler.Darkc.Job, verbosity: Int64): Result<Cli.Process.Output, String> =
   match ready(verbosity) with
   | Error(message) -> Error(message)
   | Ok(preparingStdlib) ->
     // darkc sends the URL's user and password as basic auth on every request
-    let token = Stdlib.String.replaceAll(Stdlib.display(Stdlib.Uuid.generate()), "-", "")
+    let token = String.replaceAll(display(Uuid.generate()), "-", "")
     match startServer(token, 5) with
     | Error(e) -> Error(e)
     | Ok((server, port)) ->
       if verbosity > 0 then
-        Stdlib.printErrorLine($"serving packages on 127.0.0.1:{Stdlib.display(port)}")
-        Stdlib.printErrorLine($"running {Compiler.Darkc.path()}")
+        printErrorLine($"serving packages on 127.0.0.1:{display(port)}")
+        printErrorLine($"running {Compiler.Darkc.path()}")
       else
         ()
 
@@ -230,17 +224,17 @@ let withServer(
         Compiler.Darkc.Invocation
           { job = job
             verbosity = verbosity
-            packageServer = $"http://dark:{token}@127.0.0.1:{Stdlib.display(port)}" }
+            packageServer = $"http://dark:{token}@127.0.0.1:{display(port)}" }
 
       let result =
         runCompiler(Compiler.Darkc.arguments(invocation), verbosity, preparingStdlib)
-        |> Stdlib.Result.mapError(fun e -> Stdlib.display(e))
+        |> Result.mapError(fun e -> display(e))
 
-      let _ = Stdlib.Exec.stop(server, Stdlib.Exec.Stop.Kill)
+      let _ = Exec.stop(server, Exec.Stop.Kill)
       // darkc names the URL when a fetch fails
       result
-      |> Stdlib.Result.map(fun output ->
-        { output with stderr = Stdlib.String.replaceAll(output.stderr, $"dark:{token}@", "") })
+      |> Result.map(fun output ->
+        { output with stderr = String.replaceAll(output.stderr, $"dark:{token}@", "") })
 
 
 /// The package fn <param name> as an executable's entry, or why it can't be one. Takes and
@@ -254,7 +248,7 @@ let entry(name: String): Result<Run.Entry, String> =
       $"{name} takes ({shown}); an executable's fn takes List<String> or nothing, as for `dark run`.")
   | Ok(found) ->
     match found.returnType with
-    | Some(typ) when Stdlib.Bool.not(Run.givesExitCode(typ)) ->
+    | Some(typ) when Bool.not(Run.givesExitCode(typ)) ->
       let ctx = Packages.Signatures.rootContext(branchId, [])
       let shown = PrettyPrinter.ProgramTypes.typeReference(ctx, typ)
       Error(
@@ -285,17 +279,17 @@ let approvedPolicy(
           output,
           Compiler.Access.gated(found.name, Compiler.Access.reasons(name, found.hash))) with
   | Refused(message) -> Error(message)
-  | Approved(policy) when Stdlib.List.isEmpty(policy.allow) -> Ok(None)
+  | Approved(policy) when List.isEmpty(policy.allow) -> Ok(None)
   | Approved(policy) ->
     let path = Compiler.Darkc.policyPath(hash)
-    let _ = Stdlib.Cli.Dir.createRecursive(Stdlib.Cli.Path.parent(path))
-    Stdlib.Json.checkedSerialize<LanguageTools.Permissions.Policy>(policy)
-    |> Stdlib.Result.mapError(fun e -> Stdlib.display(e))
-    |> Stdlib.Result.andThen(fun text ->
-      Stdlib.Cli.File.writeText(path, text)
-      |> Stdlib.Result.map(fun _ -> Some((path, text)))
-      |> Stdlib.Result.mapError(fun e -> Stdlib.display(e)))
-    |> Stdlib.Result.mapError(fun e -> $"Could not write {path}: {e}")
+    let _ = Cli.Dir.createRecursive(Cli.Path.parent(path))
+    Json.checkedSerialize<LanguageTools.Permissions.Policy>(policy)
+    |> Result.mapError(fun e -> display(e))
+    |> Result.andThen(fun text ->
+      Cli.File.writeText(path, text)
+      |> Result.map(fun _ -> Some((path, text)))
+      |> Result.mapError(fun e -> display(e)))
+    |> Result.mapError(fun e -> $"Could not write {path}: {e}")
 
 
 /// What darkc's <param reason> means, as the end of a sentence.
@@ -309,7 +303,7 @@ let describeReason(diagnostic: Compiler.Darkc.Diagnostic): String =
   | NotAnEntry -> "it isn't a program's fn"
   | EntryNotFound -> "the compiler couldn't read it"
   | Other(_) ->
-    match Stdlib.String.splitOnNewline(diagnostic.message) with
+    match String.splitOnNewline(diagnostic.message) with
     | [first, ...] -> clipLine(first)
     | [] -> diagnostic.message
 
@@ -317,23 +311,17 @@ let describeReason(diagnostic: Compiler.Darkc.Diagnostic): String =
 /// <param line>, cut at 200 characters. darkc's errors about code it was sent quote whole fns,
 /// one line each.
 let clipLine(line: String): String =
-  if Stdlib.String.length(line) > 200 then
-    Stdlib.String.first(line, 200) + "…"
-  else
-    line
+  if String.length(line) > 200 then String.first(line, 200) + "…" else line
 
 
 /// The lines of darkc's message after its first, a few of them, clipped.
 let messageRest(diagnostic: Compiler.Darkc.Diagnostic): List<String> =
   match diagnostic.reason with
   | Other(_) ->
-    let rest = Stdlib.List.drop(Stdlib.String.splitOnNewline(diagnostic.message), 1)
-    let shown = Stdlib.List.map(Stdlib.List.take(rest, 5), clipLine)
-    let more = Stdlib.List.length(rest) - Stdlib.List.length(shown)
-    if more > 0 then
-      Stdlib.List.append(shown, $"… {Stdlib.display(more)} more lines")
-    else
-      shown
+    let rest = List.drop(String.splitOnNewline(diagnostic.message), 1)
+    let shown = List.map(List.take(rest, 5), clipLine)
+    let more = List.length(rest) - List.length(shown)
+    if more > 0 then List.append(shown, $"… {display(more)} more lines") else shown
   | _ -> []
 
 
@@ -344,17 +332,17 @@ let renderFailure(name: String, stderr: String): String =
   | diagnostics ->
     let lines =
       diagnostics
-      |> Stdlib.List.map(fun d ->
+      |> List.map(fun d ->
         let first =
-          Stdlib.String.join(
+          String.join(
             [ $"{name} can't be compiled yet: {describeReason(d)}.", ...messageRest(d) ],
             "\n")
 
         match d.path with
         | [] -> first
-        | path -> $"{first}\n  {Stdlib.String.join(path, " -> ")}")
+        | path -> $"{first}\n  {String.join(path, " -> ")}")
 
-    Stdlib.String.join(lines, "\n") + "\n"
+    String.join(lines, "\n") + "\n"
 
 
 /// What an executable's kept build is found by: the entry's hash and the access approved for it.
@@ -362,22 +350,22 @@ let executableParts(hash: LanguageTools.ProgramTypes.Hash, approved: String): Li
   [ "entry", LanguageTools.ProgramTypes.hashToString(hash), approved ]
 
 
-val nothingSaid = Stdlib.Cli.Process.Output { exitCode = 0, stdout = "", stderr = "" }
+val nothingSaid = Cli.Process.Output { exitCode = 0, stdout = "", stderr = "" }
 
 
 /// What made the build at <param kept>, for `-v`.
 let sayAbout(kept: String, verbosity: Int64): Unit =
   if verbosity > 0 then
-    Stdlib.printErrorLine(kept)
+    printErrorLine(kept)
     let carried =
-      Stdlib.Cli.File.readBytes(kept)
-      |> Stdlib.Result.toOption
-      |> Stdlib.Option.andThen(Compiler.Builds.noteIn)
+      Cli.File.readBytes(kept)
+      |> Result.toOption
+      |> Option.andThen(Compiler.Builds.noteIn)
 
     // the executable says what made it when darkc could embed it; the store says so for every build
     match carried, Compiler.Builds.about(kept) with
-    | Some(note), _ -> Stdlib.printError(note)
-    | None, Some(about) -> Stdlib.printError(about)
+    | Some(note), _ -> Cli.Stderr.write(note)
+    | None, Some(about) -> Cli.Stderr.write(about)
     | None, None -> ()
   else
     ()
@@ -388,13 +376,13 @@ let sayAbout(kept: String, verbosity: Int64): Unit =
 let keptLine(
   kept: String,
   output: Option<String>,
-  built: Option<Stdlib.Cli.Process.Output>,
+  built: Option<Cli.Process.Output>,
   ms: Int64)
   : String =
   let size =
-    Stdlib.Cli.File.size(kept)
-    |> Stdlib.Result.map(fun n -> Text.bytes(n))
-    |> Stdlib.Result.withDefault("")
+    Cli.File.size(kept)
+    |> Result.map(fun n -> Text.bytes(n))
+    |> Result.withDefault("")
 
   let what =
     match built with
@@ -415,63 +403,61 @@ let executable(
   output: Option<String>,
   profiles: Option<String>,
   verbosity: Int64)
-  : Result<Stdlib.Cli.Process.Output, String> =
+  : Result<Cli.Process.Output, String> =
   let started = Telemetry.now()
   match output with
-  | Some(file) when Stdlib.Cli.Dir.exists(file) ->
+  | Some(file) when Cli.Dir.exists(file) ->
     Error($"{file} is a directory. Give -o a file to write.")
   | _ ->
     entry(name)
-    |> Stdlib.Result.andThen(fun found ->
+    |> Result.andThen(fun found ->
       let hash = LanguageTools.ProgramTypes.hashToString(found.hash)
-      approvedPolicy(accountID, name, found, Stdlib.Option.withDefault(output, "The executable"))
-      |> Stdlib.Result.andThen(fun approved ->
-        let policy = approved |> Stdlib.Option.map(fun((file, _)) -> file)
+      approvedPolicy(accountID, name, found, Option.withDefault(output, "The executable"))
+      |> Result.andThen(fun approved ->
+        let policy = approved |> Option.map(fun((file, _)) -> file)
         let access =
           approved
-          |> Stdlib.Option.map(fun((_, text)) -> text)
-          |> Stdlib.Option.withDefault("")
+          |> Option.map(fun((_, text)) -> text)
+          |> Option.withDefault("")
 
         let parts =
           match profiles with
-          | Some(dir) -> Stdlib.List.append(executableParts(found.hash, access), "profile " + dir)
+          | Some(dir) -> List.append(executableParts(found.hash, access), "profile " + dir)
           | None -> executableParts(found.hash, access)
 
-        let policyLine =
-          if access == "" then "none" else Stdlib.String.replaceAll(access, "\n", " ")
-
+        let policyLine = if access == "" then "none" else String.replaceAll(access, "\n", " ")
         let what =
           match profiles with
           | Some(dir) -> [ $"entry {name} {hash}", $"policy {policyLine}", $"profile {dir}" ]
           | None -> [ $"entry {name} {hash}", $"policy {policyLine}" ]
 
         let label =
-          Stdlib.String.split(name, ".")
-          |> Stdlib.List.last
-          |> Stdlib.Option.withDefault(name)
+          String.split(name, ".")
+          |> List.last
+          |> Option.withDefault(name)
 
         Compiler.Builds.keep(label, parts, what, fun target ->
           Compiler.Builds.withNote(target, what, fun note ->
             withServer(
               Compiler.Darkc.Job.Executable(found.hash, target, policy, Some(note), profiles),
               verbosity)))
-        |> Stdlib.Result.andThen(fun built ->
+        |> Result.andThen(fun built ->
           match built with
           | Some(result) when result.exitCode != 0 ->
             Ok({ result with stderr = renderFailure(name, result.stderr) })
           | _ ->
             Compiler.Builds.recordVerdict(hash, "compiles")
             let kept = Compiler.Builds.path(label, parts)
-            let compiled = Stdlib.Option.withDefault(built, nothingSaid)
+            let compiled = Option.withDefault(built, nothingSaid)
             let copied =
               match output with
               | Some(file) ->
-                Stdlib.Cli.File.copy(kept, file)
-                |> Stdlib.Result.mapError(fun e -> $"Could not write {file}: {Stdlib.display(e)}")
+                Cli.File.copy(kept, file)
+                |> Result.mapError(fun e -> $"Could not write {file}: {display(e)}")
               | None -> Ok()
 
             copied
-            |> Stdlib.Result.map(fun _ ->
+            |> Result.map(fun _ ->
               sayAbout(kept, verbosity)
               let line =
                 if verbosity >= 0 then
@@ -480,7 +466,7 @@ let executable(
                   ""
 
               { compiled with
-                  stdout = $"{Stdlib.Option.withDefault(output, kept)}\n"
+                  stdout = $"{Option.withDefault(output, kept)}\n"
                   stderr = compiled.stderr + line }))))
 
 
@@ -496,7 +482,7 @@ let evalRefusal(expr: String): Option<String> =
     let branchId = Compiler.PackageServer.branchId
     match LanguageTools.Parser.CliScript.parseForCli(branchId, "Script", "eval", "eval", expr) with
     | Ok((_, [(_, name, err), ...])) ->
-      let nameStr = Stdlib.String.join(name, ".")
+      let nameStr = String.join(name, ".")
       match err with
       | InvalidName -> Some($"{nameStr} is not a valid name")
       | NotFound -> Some($"{nameStr} not found" + ExecutionError.notFoundSuggestion(branchId, name))
@@ -504,26 +490,26 @@ let evalRefusal(expr: String): Option<String> =
 
 
 /// Compile <param expr>, unless a build of it is kept and nothing it read has changed, and run it.
-let runExpression(expr: String, verbosity: Int64): Result<Stdlib.Cli.Process.Output, String> =
+let runExpression(expr: String, verbosity: Int64): Result<Cli.Process.Output, String> =
   match evalRefusal(expr) with
   | Some(message) -> Error(message)
   | None -> compileAndRun(expr, verbosity)
 
 
-let compileAndRun(expr: String, verbosity: Int64): Result<Stdlib.Cli.Process.Output, String> =
+let compileAndRun(expr: String, verbosity: Int64): Result<Cli.Process.Output, String> =
   Compiler.Builds.keepExpression(expr, fun target ->
     withServer(
       Compiler.Darkc.Job.Expression(expr, target, Compiler.Builds.recordPath(expr)),
       verbosity))
-  |> Stdlib.Result.andThen(fun((kept, built)) ->
+  |> Result.andThen(fun((kept, built)) ->
     match built with
     | Some(result) when result.exitCode != 0 -> Ok(result)
     | _ ->
       sayAbout(kept, verbosity)
-      Stdlib.Cli.Process.run(kept, [])
-      |> Stdlib.Result.mapError(fun e -> Stdlib.display(e))
-      |> Stdlib.Result.map(fun ran ->
-        let compiled = Stdlib.Option.withDefault(built, nothingSaid)
+      Cli.Process.run(kept, [])
+      |> Result.mapError(fun e -> display(e))
+      |> Result.map(fun ran ->
+        let compiled = Option.withDefault(built, nothingSaid)
         { ran with stdout = compiled.stdout + ran.stdout, stderr = compiled.stderr + ran.stderr }))
 
 
@@ -556,7 +542,7 @@ let precheck(name: String): CheckRow =
   let branchId = Compiler.PackageServer.branchId
   let canonical = TraceVerbs.canonicalFnName(branchId, name)
   let location = LanguageTools.ProgramTypes.ItemLocation.parse(canonical)
-  let find = fun f -> Stdlib.Option.andThen(location, fun l -> f(branchId, l))
+  let find = fun f -> Option.andThen(location, fun l -> f(branchId, l))
   match find(LanguageTools.PackageManager.Function.find) with
   | None ->
     match find(LanguageTools.PackageManager.Value.find) with
@@ -567,17 +553,14 @@ let precheck(name: String): CheckRow =
     let reasons = Compiler.Access.gated(canonical, Compiler.Access.reasons(name, hash))
     let instance = Compiler.Access.blocking(reasons, Compiler.Access.Blocker.NeedsInstance)
     let unenforced = Compiler.Access.blocking(reasons, Compiler.Access.Blocker.NotEnforced)
-    let allowed =
-      reasons
-      |> Stdlib.List.filter(fun r -> Stdlib.Option.isNone(Compiler.Access.blocker(r.effect)))
-
-    if Stdlib.Bool.not(Stdlib.List.isEmpty(instance)) then
+    let allowed = reasons |> List.filter(fun r -> Option.isNone(Compiler.Access.blocker(r.effect)))
+    if Bool.not(List.isEmpty(instance)) then
       CheckRow
         { name = name
           hash = hashText
           verdict = Verdict.Refused(Compiler.Access.Blocker.NeedsInstance, instance)
           effects = allowed }
-    else if Stdlib.Bool.not(Stdlib.List.isEmpty(unenforced)) then
+    else if Bool.not(List.isEmpty(unenforced)) then
       CheckRow
         { name = name
           hash = hashText
@@ -597,7 +580,7 @@ let callTo(choice: LanguageTools.ProgramTypes.FQFnName.ImplChoice, calls: Calls)
   match choice with
   | Chosen(chosen) ->
     { calls with
-        fns = Stdlib.List.prepend(calls.fns, LanguageTools.ProgramTypes.hashToString(chosen.name)) }
+        fns = List.prepend(calls.fns, LanguageTools.ProgramTypes.hashToString(chosen.name)) }
   | _ -> calls
 
 
@@ -606,14 +589,13 @@ let callsOfName(
   bounds: List<LanguageTools.ProgramTypes.FQFnName.BoundImpl>,
   calls: Calls)
   : Calls =
-  let calls = Stdlib.List.fold(bounds, calls, fun(calls, b) -> callTo(b.choice, calls))
+  let calls = List.fold(bounds, calls, fun(calls, b) -> callTo(b.choice, calls))
   match name.resolved with
   | Ok(resolved) ->
     match resolved.name with
     | Package(hash) ->
-      { calls with
-          fns = Stdlib.List.prepend(calls.fns, LanguageTools.ProgramTypes.hashToString(hash)) }
-    | Builtin(b) -> { calls with builtins = Stdlib.List.prepend(calls.builtins, b.name) }
+      { calls with fns = List.prepend(calls.fns, LanguageTools.ProgramTypes.hashToString(hash)) }
+    | Builtin(b) -> { calls with builtins = List.prepend(calls.builtins, b.name) }
     | TraitMethod(method) -> callTo(method.implFn, calls)
   | Error(_) -> calls
 
@@ -632,46 +614,42 @@ let callsIn(pending: List<LanguageTools.AtRestTypeChecker.NodeIds.Node>, calls: 
       | _ -> calls
 
     let (_, children) = LanguageTools.AtRestTypeChecker.NodeIds.children(node)
-    callsIn(Stdlib.List.concat(children, rest), calls)
+    callsIn(List.concat(children, rest), calls)
 
 
 /// <param graph> and what every fn <param frontier> reaches calls, by hash.
 let walk(frontier: List<String>, graph: Dict<String, Calls>): Dict<String, Calls> =
   let found =
     frontier
-    |> Stdlib.List.unique
-    |> Stdlib.List.filter(fun h -> Stdlib.Bool.not(Stdlib.Dict.containsKey(graph, h)))
-    |> Stdlib.List.filterMap(fun h ->
+    |> List.unique
+    |> List.filter(fun h -> Bool.not(Dict.containsKey(graph, h)))
+    |> List.filterMap(fun h ->
       LanguageTools.PackageManager.Function.get(LanguageTools.ProgramTypes.Hash.Hash(h))
-      |> Stdlib.Option.map(fun fn ->
+      |> Option.map(fun fn ->
         let calls =
           callsIn(
             [ LanguageTools.AtRestTypeChecker.NodeIds.Node.Expression(fn.body) ],
             Calls { fns = [], builtins = [] })
 
-        (
-          h,
-          Calls
-            { fns = Stdlib.List.unique(calls.fns)
-              builtins = Stdlib.List.unique(calls.builtins) })))
+        (h, Calls { fns = List.unique(calls.fns), builtins = List.unique(calls.builtins) })))
 
   match found with
   | [] -> graph
   | _ ->
     walk(
       found
-      |> Stdlib.List.map(fun((_, calls)) -> calls.fns)
-      |> Stdlib.List.flatten,
-      Stdlib.Dict.merge(graph, Stdlib.Dict.fromList(found)))
+      |> List.map(fun((_, calls)) -> calls.fns)
+      |> List.flatten,
+      Dict.merge(graph, Dict.fromList(found)))
 
 
 let nameOf(hash: String): String =
   LanguageTools.PackageManager.Function.locations(
     Compiler.PackageServer.branchId,
     LanguageTools.ProgramTypes.Hash.Hash(hash))
-  |> Stdlib.List.head
-  |> Stdlib.Option.map(PrettyPrinter.ProgramTypes.ItemLocation.itemLocation)
-  |> Stdlib.Option.withDefault(hash)
+  |> List.head
+  |> Option.map(PrettyPrinter.ProgramTypes.ItemLocation.itemLocation)
+  |> Option.withDefault(hash)
 
 
 /// The fns among <param hashes> that Dark's type checker fails. Its answers are kept by hash for
@@ -679,46 +657,42 @@ let nameOf(hash: String): String =
 let typeErrors(hashes: List<String>): List<String> =
   let path = Compiler.Builds.path("types", [])
   let kept =
-    Stdlib.Cli.File.readText(path)
-    |> Stdlib.Result.toOption
-    |> Stdlib.Option.andThen(fun text ->
-      Stdlib.Json.parse<Dict<String, Bool>>(text) |> Stdlib.Result.toOption)
-    |> Stdlib.Option.withDefault(Stdlib.Dict.empty)
+    Cli.File.readText(path)
+    |> Result.toOption
+    |> Option.andThen(fun text -> Json.parse<Dict<String, Bool>>(text) |> Result.toOption)
+    |> Option.withDefault(Dict.empty)
 
-  let fresh =
-    hashes |> Stdlib.List.filter(fun h -> Stdlib.Bool.not(Stdlib.Dict.containsKey(kept, h)))
-
+  let fresh = hashes |> List.filter(fun h -> Bool.not(Dict.containsKey(kept, h)))
   let answers =
     match fresh with
     | [] -> kept
     | _ ->
       let ops =
         fresh
-        |> Stdlib.List.filterMap(fun h ->
+        |> List.filterMap(fun h ->
           LanguageTools.PackageManager.Function.get(LanguageTools.ProgramTypes.Hash.Hash(h))
-          |> Stdlib.Option.map(fun fn -> LanguageTools.ProgramTypes.PackageOp.AddFn(fn)))
+          |> Option.map(fun fn -> LanguageTools.ProgramTypes.PackageOp.AddFn(fn)))
 
       let failed =
         (LanguageTools.AtRestTypeChecker.checkPackageOpsOn(
            Compiler.PackageServer.branchId,
            ops)).items
-        |> Stdlib.List.filterMap(fun item ->
+        |> List.filterMap(fun item ->
           match item.verdict, item.item with
           | Failed, PackageFn(hash) -> Some(LanguageTools.ProgramTypes.hashToString(hash))
           | _ -> None)
 
       let answers =
-        Stdlib.List.fold(fresh, kept, fun(answers, h) ->
-          Stdlib.Dict.set(answers, h, Stdlib.List.contains(failed, h)))
+        List.fold(fresh, kept, fun(answers, h) -> Dict.set(answers, h, List.contains(failed, h)))
 
       Compiler.Builds.ensureDirectory()
       let _ =
-        Stdlib.Json.checkedSerialize<Dict<String, Bool>>(answers)
-        |> Stdlib.Result.map(fun text -> Stdlib.Cli.File.writeText(path, text))
+        Json.checkedSerialize<Dict<String, Bool>>(answers)
+        |> Result.map(fun text -> Cli.File.writeText(path, text))
 
       answers
 
-  hashes |> Stdlib.List.filter(fun h -> Stdlib.Dict.get(answers, h) == Some(true))
+  hashes |> List.filter(fun h -> Dict.get(answers, h) == Some(true))
 
 
 /// <param row>, failed when it reaches something that keeps it from compiling.
@@ -730,12 +704,10 @@ let withBlockers(row: CheckRow): CheckRow =
     | blockers ->
       let message =
         blockers
-        |> Stdlib.List.map(fun b ->
-          let why =
-            Stdlib.String.stripPrefix(b.why, "not yet: ") |> Stdlib.Option.withDefault(b.why)
-
+        |> List.map(fun b ->
+          let why = String.stripPrefix(b.why, "not yet: ") |> Option.withDefault(b.why)
           $"reaches {b.name} ({why})")
-        |> Stdlib.String.join("; ")
+        |> String.join("; ")
 
       { row with
           verdict =
@@ -748,8 +720,8 @@ let withBlockers(row: CheckRow): CheckRow =
 let via(reason: Compiler.Access.Reason): String =
   // the path starts at the fn itself, which the row already names
   match reason.path with
-  | [_, ...rest] when Stdlib.Bool.not(Stdlib.List.isEmpty(rest)) ->
-    $"{Compiler.Access.describe(reason.effect)}, via {Stdlib.String.join(rest, " -> ")}"
+  | [_, ...rest] when Bool.not(List.isEmpty(rest)) ->
+    $"{Compiler.Access.describe(reason.effect)}, via {String.join(rest, " -> ")}"
   | _ -> Compiler.Access.describe(reason.effect)
 
 
@@ -759,8 +731,8 @@ let rowColumns(row: CheckRow): (String * String) =
     | [] -> "no effects"
     | reasons ->
       reasons
-      |> Stdlib.List.map(via)
-      |> Stdlib.String.join("; ")
+      |> List.map(via)
+      |> String.join("; ")
 
   match row.verdict with
   | Compiles -> ("compiles", effects)
@@ -768,34 +740,34 @@ let rowColumns(row: CheckRow): (String * String) =
     (
       "needs dark",
       reasons
-      |> Stdlib.List.map(via)
-      |> Stdlib.String.join("; "))
+      |> List.map(via)
+      |> String.join("; "))
   | Refused(NotEnforced, reasons) ->
     (
       "not yet",
       reasons
-      |> Stdlib.List.map(via)
-      |> Stdlib.String.join("; "))
+      |> List.map(via)
+      |> String.join("; "))
   | Fails(diagnostic) ->
     match diagnostic.path with
-    | [_, ...rest] when Stdlib.Bool.not(Stdlib.List.isEmpty(rest)) ->
-      ("not yet", $"{describeReason(diagnostic)}, via {Stdlib.String.join(rest, " -> ")}")
+    | [_, ...rest] when Bool.not(List.isEmpty(rest)) ->
+      ("not yet", $"{describeReason(diagnostic)}, via {String.join(rest, " -> ")}")
     | _ -> ("not yet", describeReason(diagnostic))
   | NotFound -> ("not found", "no package fn or value by that name")
 
 
 let pad(text: String, width: Int64): String =
-  Stdlib.String.padEnd(text, ' ', width)
+  String.padEnd(text, ' ', width)
 
 
 let checkLines(rows: List<CheckRow>): List<String> =
   let width =
     rows
-    |> Stdlib.List.map(fun r -> Stdlib.String.length(r.name))
-    |> Stdlib.List.fold(0, fun(acc, n) -> if n > acc then n else acc)
+    |> List.map(fun r -> String.length(r.name))
+    |> List.fold(0, fun(acc, n) -> if n > acc then n else acc)
 
   rows
-  |> Stdlib.List.map(fun row ->
+  |> List.map(fun row ->
     let (status, detail) = rowColumns(row)
     $"{pad(status, 12)}  {pad(row.name, width)}  {detail}")
 
@@ -809,10 +781,9 @@ type CheckJson =
 
 let checkJsonLines(rows: List<CheckRow>): List<String> =
   rows
-  |> Stdlib.List.map(fun row ->
+  |> List.map(fun row ->
     let (status, detail) = rowColumns(row)
-    Stdlib.Json.serialize<CheckJson>(
-      CheckJson { name = row.name, status = status, detail = detail }))
+    Json.serialize<CheckJson>(CheckJson { name = row.name, status = status, detail = detail }))
 
 
 /// What `dark view` says about <param row>'s fn, when there's an answer to keep.
@@ -838,30 +809,28 @@ let fnsUnder(path: List<String>): List<(String * String)> =
 
   let here =
     fns
-    |> Stdlib.List.map(fun((name, hash)) ->
-      (
-        Stdlib.String.join(Stdlib.List.append(path, name), "."),
-        LanguageTools.ProgramTypes.hashToString(hash)))
+    |> List.map(fun((name, hash)) ->
+      (String.join(List.append(path, name), "."), LanguageTools.ProgramTypes.hashToString(hash)))
 
   let below =
     subs
-    |> Stdlib.List.map(fun sub -> fnsUnder(Stdlib.List.append(path, sub)))
-    |> Stdlib.List.flatten
+    |> List.map(fun sub -> fnsUnder(List.append(path, sub)))
+    |> List.flatten
 
-  Stdlib.List.concat(here, below)
+  List.concat(here, below)
 
 
 /// The module <param name> by its whole name, as written or under Darklang as `Stdlib.List` is,
 /// and its fns. "" is every package.
 let moduleFns(name: String): (String * List<(String * String)>) =
-  let path = if name == "" then [] else Stdlib.String.split(name, ".")
+  let path = if name == "" then [] else String.split(name, ".")
   let (owners, _, _, _, _, _, _) =
     Packages.Query.allDirectDescendantNamesAndHashes(Compiler.PackageServer.branchId, [])
 
   match path with
   // search also matches a path without its owner, so a name that starts with no owner isn't asked
-  | [first, ...] when Stdlib.Bool.not(Stdlib.List.contains(owners, first)) ->
-    ($"Darklang.{name}", fnsUnder(Stdlib.List.prepend(path, "Darklang")))
+  | [first, ...] when Bool.not(List.contains(owners, first)) ->
+    ($"Darklang.{name}", fnsUnder(List.prepend(path, "Darklang")))
   | _ -> (name, fnsUnder(path))
 
 
@@ -869,13 +838,13 @@ let moduleFns(name: String): (String * List<(String * String)>) =
 let blockedBuiltins(): Dict<String, String> =
   let compiled =
     Compiler.Darkc.builtins
-    |> Stdlib.List.map(fun name -> (name, ()))
-    |> Stdlib.Dict.fromList
+    |> List.map(fun name -> (name, ()))
+    |> Dict.fromList
 
   LanguageTools.allBuiltinFns()
-  |> Stdlib.List.filterMap(fun b ->
+  |> List.filterMap(fun b ->
     let first = fun kind ->
-      b.effects |> Stdlib.List.findFirst(fun e -> Compiler.Access.blocker(e) == Some(kind))
+      b.effects |> List.findFirst(fun e -> Compiler.Access.blocker(e) == Some(kind))
 
     let why =
       match first(Compiler.Access.Blocker.NeedsInstance), first(
@@ -883,13 +852,13 @@ let blockedBuiltins(): Dict<String, String> =
       | Some(e), _ -> Some($"needs dark: {Compiler.Access.describe(e)}")
       | None, Some(e) -> Some($"not yet: {Compiler.Access.describe(e)}")
       | None, None ->
-        if Stdlib.Dict.containsKey(compiled, b.name.name) then
+        if Dict.containsKey(compiled, b.name.name) then
           None
         else
           Some("not yet: compiled code doesn't have it")
 
-    why |> Stdlib.Option.map(fun w -> (b.name.name, w)))
-  |> Stdlib.Dict.fromList
+    why |> Option.map(fun w -> (b.name.name, w)))
+  |> Dict.fromList
 
 
 /// Where <fn visit> is in its walk of the calls: each fn's turn, the earliest turn it gets back
@@ -903,7 +872,7 @@ type Visits =
 
 
 let callees(graph: Dict<String, Calls>, h: String): List<String> =
-  match Stdlib.Dict.get(graph, h) with
+  match Dict.get(graph, h) with
   | Some(calls) -> calls.fns
   | None -> []
 
@@ -914,13 +883,12 @@ let ownBlockers(
   blocked: Dict<String, String>,
   h: String)
   : Dict<String, String> =
-  match Stdlib.Dict.get(graph, h) with
+  match Dict.get(graph, h) with
   | Some(calls) ->
     calls.builtins
-    |> Stdlib.List.filterMap(fun b ->
-      Stdlib.Dict.get(blocked, b) |> Stdlib.Option.map(fun why -> ($"Builtin.{b}", why)))
-    |> Stdlib.Dict.fromList
-  | None -> Stdlib.Dict.empty
+    |> List.filterMap(fun b -> Dict.get(blocked, b) |> Option.map(fun why -> ($"Builtin.{b}", why)))
+    |> Dict.fromList
+  | None -> Dict.empty
 
 
 /// <param visits> once <param h> and everything it calls is visited: Tarjan's walk, so fns that
@@ -936,49 +904,44 @@ let visit(
   let visits =
     { visits with
         turn = turn + 1
-        turns = Stdlib.Dict.set(visits.turns, h, turn)
-        back = Stdlib.Dict.set(visits.back, h, turn)
-        pending = Stdlib.List.prepend(visits.pending, h) }
+        turns = Dict.set(visits.turns, h, turn)
+        back = Dict.set(visits.back, h, turn)
+        pending = List.prepend(visits.pending, h) }
 
-  let visits = Stdlib.List.fold(calls, visits, fun(visits, c) ->
+  let visits = List.fold(calls, visits, fun(visits, c) ->
     let earlier =
-      match Stdlib.Dict.get(visits.turns, c) with
+      match Dict.get(visits.turns, c) with
       | None ->
         let visits = visit(graph, own, c, visits)
-        (visits, Stdlib.Dict.get(visits.back, c))
+        (visits, Dict.get(visits.back, c))
       | Some(cTurn) ->
-        if Stdlib.Dict.containsKey(visits.reached, c) then
+        if Dict.containsKey(visits.reached, c) then
           (visits, None)
         else
           (visits, Some(cTurn))
 
     match earlier with
-    | visits, Some(e)
-      when e < (Stdlib.Dict.get(visits.back, h) |> Stdlib.Option.withDefault(turn)) ->
-      { visits with back = Stdlib.Dict.set(visits.back, h, e) }
+    | visits, Some(e) when e < (Dict.get(visits.back, h) |> Option.withDefault(turn)) ->
+      { visits with back = Dict.set(visits.back, h, e) }
     | visits, _ -> visits)
 
-  if Stdlib.Dict.get(visits.back, h) != Some(turn) then
+  if Dict.get(visits.back, h) != Some(turn) then
     visits
   else
     // h and the fns opened after it call each other round to h: they reach the same things
-    let count =
-      Stdlib.List.findFirstIndex(visits.pending, fun f -> f == h) |> Stdlib.Option.withDefault(0)
-
-    let circle = Stdlib.List.take(visits.pending, count + 1)
-    let blockers = Stdlib.List.fold(circle, Stdlib.Dict.empty, fun(acc, f) ->
+    let count = List.findFirstIndex(visits.pending, fun f -> f == h) |> Option.withDefault(0)
+    let circle = List.take(visits.pending, count + 1)
+    let blockers = List.fold(circle, Dict.empty, fun(acc, f) ->
       let callsOfF = if f == h then calls else callees(graph, f)
-      Stdlib.List.fold(callsOfF, Stdlib.Dict.merge(acc, own(f)), fun(acc, c) ->
-        match Stdlib.Dict.get(visits.reached, c) with
-        | Some(theirs) when Stdlib.Bool.not(Stdlib.Dict.isEmpty(theirs)) ->
-          Stdlib.Dict.merge(acc, theirs)
+      List.fold(callsOfF, Dict.merge(acc, own(f)), fun(acc, c) ->
+        match Dict.get(visits.reached, c) with
+        | Some(theirs) when Bool.not(Dict.isEmpty(theirs)) -> Dict.merge(acc, theirs)
         | _ -> acc))
 
     { visits with
-        pending = Stdlib.List.drop(visits.pending, count + 1)
+        pending = List.drop(visits.pending, count + 1)
         reached =
-          Stdlib.List.fold(circle, visits.reached, fun(reached, f) ->
-            Stdlib.Dict.set(reached, f, blockers)) }
+          List.fold(circle, visits.reached, fun(reached, f) -> Dict.set(reached, f, blockers)) }
 
 
 /// Each fn's blockers in <param graph> from <param roots>: what <param own> says stands in its
@@ -989,15 +952,10 @@ let reach(
   roots: List<String>)
   : Dict<String, Dict<String, String>> =
   let start =
-    Visits
-      { turn = 0
-        turns = Stdlib.Dict.empty
-        back = Stdlib.Dict.empty
-        pending = []
-        reached = Stdlib.Dict.empty }
+    Visits { turn = 0, turns = Dict.empty, back = Dict.empty, pending = [], reached = Dict.empty }
 
-  let visits = Stdlib.List.fold(roots, start, fun(visits, h) ->
-    if Stdlib.Dict.containsKey(visits.turns, h) then
+  let visits = List.fold(roots, start, fun(visits, h) ->
+    if Dict.containsKey(visits.turns, h) then
       visits
     else
       visit(graph, own, h, visits))
@@ -1042,39 +1000,39 @@ let summarize(
   : Report =
   let rows =
     fns
-    |> Stdlib.List.map(fun((name, hash)) ->
-      let blockers = Stdlib.Dict.get(reached, hash) |> Stdlib.Option.withDefault(Stdlib.Dict.empty)
-      (Row { name = name, blockers = Stdlib.Dict.keys(blockers) }, blockers))
+    |> List.map(fun((name, hash)) ->
+      let blockers = Dict.get(reached, hash) |> Option.withDefault(Dict.empty)
+      (Row { name = name, blockers = Dict.keys(blockers) }, blockers))
 
   let blockers =
     rows
-    |> Stdlib.List.fold(Stdlib.Dict.empty, fun(counts, (_, blockers)) ->
-      Stdlib.Dict.fold(blockers, counts, fun(counts, name, why) ->
-        match Stdlib.Dict.get(counts, name) with
-        | Some((why, n)) -> Stdlib.Dict.set(counts, name, (why, n + 1))
-        | None -> Stdlib.Dict.set(counts, name, (why, 1))))
-    |> Stdlib.Dict.toList
-    |> Stdlib.List.map(fun((name, (why, n))) -> Blocker { name = name, why = why, fns = n })
-    |> Stdlib.List.sortWith(fun(a, b) ->
+    |> List.fold(Dict.empty, fun(counts, (_, blockers)) ->
+      Dict.fold(blockers, counts, fun(counts, name, why) ->
+        match Dict.get(counts, name) with
+        | Some((why, n)) -> Dict.set(counts, name, (why, n + 1))
+        | None -> Dict.set(counts, name, (why, 1))))
+    |> Dict.toList
+    |> List.map(fun((name, (why, n))) -> Blocker { name = name, why = why, fns = n })
+    |> List.sortWith(fun(a, b) ->
       if a.fns != b.fns then
-        if a.fns > b.fns then Stdlib.Ordering.Less else Stdlib.Ordering.Greater
+        if a.fns > b.fns then Ordering.Less else Ordering.Greater
       else
-        let order = Stdlib.String.compare(a.name, b.name)
+        let order = String.compare(a.name, b.name)
         if order < 0 then
-          Stdlib.Ordering.Less
+          Ordering.Less
         else if order > 0 then
-          Stdlib.Ordering.Greater
+          Ordering.Greater
         else
-          Stdlib.Ordering.Equal)
+          Ordering.Equal)
 
-  let rows = rows |> Stdlib.List.map(fun((row, _)) -> row)
+  let rows = rows |> List.map(fun((row, _)) -> row)
   Report
     { scope = scope
-      fns = Stdlib.List.length(rows)
+      fns = List.length(rows)
       compiles =
         rows
-        |> Stdlib.List.filter(fun r -> Stdlib.List.isEmpty(r.blockers))
-        |> Stdlib.List.length
+        |> List.filter(fun r -> List.isEmpty(r.blockers))
+        |> List.length
       blockers = blockers
       rows = rows }
 
@@ -1082,8 +1040,8 @@ let summarize(
 /// Whether each of the module <param scope>'s <param fns> compiles, and what holds the rest
 /// back, read from their code and what it calls.
 let report(scope: String, fns: List<(String * String)>): Report =
-  let roots = Stdlib.List.map(fns, fun((_, hash)) -> hash)
-  let graph = walk(roots, Stdlib.Dict.empty)
+  let roots = List.map(fns, fun((_, hash)) -> hash)
+  let graph = walk(roots, Dict.empty)
   let blocked = blockedBuiltins()
   let reached = reach(graph, (fun h -> ownBlockers(graph, blocked, h)), roots)
 
@@ -1091,31 +1049,26 @@ let report(scope: String, fns: List<(String * String)>): Report =
   // that reaches it
   let clean =
     reached
-    |> Stdlib.Dict.filter(fun(_, blockers) -> Stdlib.Dict.isEmpty(blockers))
-    |> Stdlib.Dict.keys
+    |> Dict.filter(fun(_, blockers) -> Dict.isEmpty(blockers))
+    |> Dict.keys
 
   let failed =
     typeErrors(clean)
-    |> Stdlib.List.map(fun h ->
-      (h, Stdlib.Dict.singleton(nameOf(h), "not yet: Dark's type checker fails it")))
-    |> Stdlib.Dict.fromList
+    |> List.map(fun h -> (h, Dict.singleton(nameOf(h), "not yet: Dark's type checker fails it")))
+    |> Dict.fromList
 
-  if Stdlib.Dict.isEmpty(failed) then
+  if Dict.isEmpty(failed) then
     summarize(scope, fns, reached)
   else
     let cleanGraph =
       clean
-      |> Stdlib.List.filterMap(fun h ->
-        Stdlib.Dict.get(graph, h) |> Stdlib.Option.map(fun c -> (h, c)))
-      |> Stdlib.Dict.fromList
+      |> List.filterMap(fun h -> Dict.get(graph, h) |> Option.map(fun c -> (h, c)))
+      |> Dict.fromList
 
     let typed =
-      reach(
-        cleanGraph,
-        (fun h -> Stdlib.Dict.get(failed, h) |> Stdlib.Option.withDefault(Stdlib.Dict.empty)),
-        clean)
+      reach(cleanGraph, (fun h -> Dict.get(failed, h) |> Option.withDefault(Dict.empty)), clean)
 
-    summarize(scope, fns, Stdlib.Dict.merge(reached, typed))
+    summarize(scope, fns, Dict.merge(reached, typed))
 
 
 /// How many blockers the text shows.
@@ -1125,28 +1078,28 @@ val shownBlockers = 15
 let reportLines(report: Report): List<String> =
   let scope = if report.scope == "" then "Every package" else report.scope
   let head =
-    $"{scope}: {Stdlib.display(report.compiles)} of {Text.plural(report.fns, "fn")} compile, {Stdlib.display(report.fns - report.compiles)} don't."
+    $"{scope}: {display(report.compiles)} of {Text.plural(report.fns, "fn")} compile, {display(report.fns - report.compiles)} don't."
 
   match report.blockers with
   | [] -> [ head ]
   | blockers ->
-    let shown = Stdlib.List.take(blockers, shownBlockers)
+    let shown = List.take(blockers, shownBlockers)
     let width =
       shown
-      |> Stdlib.List.map(fun b -> Stdlib.String.length(b.name))
-      |> Stdlib.List.fold(10, fun(acc, n) -> if n > acc then n else acc)
+      |> List.map(fun b -> String.length(b.name))
+      |> List.fold(10, fun(acc, n) -> if n > acc then n else acc)
 
     let rows =
       shown
-      |> Stdlib.List.map(fun b ->
-        $"{Stdlib.String.padStart(Stdlib.display(b.fns), ' ', 12)}  {pad(b.name, width)}  {b.why}")
+      |> List.map(fun b ->
+        $"{String.padStart(display(b.fns), ' ', 12)}  {pad(b.name, width)}  {b.why}")
 
     let more =
-      match Stdlib.List.length(blockers) - Stdlib.List.length(shown) with
+      match List.length(blockers) - List.length(shown) with
       | 0 -> []
       | n -> [ $"  and {Text.plural(n, "more blocker")}" ]
 
-    Stdlib.List.flatten(
+    List.flatten(
       [ [ head, "", $"fns reaching  {pad("blocker", width)}  why" ]
         rows
         more
@@ -1155,35 +1108,34 @@ let reportLines(report: Report): List<String> =
           "`dark compile --check <fn>` says why one fn doesn't." ] ])
 
 
-let reportOutput(report: Report, json: Bool): Stdlib.Cli.Process.Output =
+let reportOutput(report: Report, json: Bool): Cli.Process.Output =
   let exitCode = if report.compiles == report.fns then 0 else 1
   if json then
-    match Stdlib.Json.checkedSerialize<Report>(report) with
-    | Ok(text) ->
-      Stdlib.Cli.Process.Output { exitCode = exitCode, stdout = text + "\n", stderr = "" }
+    match Json.checkedSerialize<Report>(report) with
+    | Ok(text) -> Cli.Process.Output { exitCode = exitCode, stdout = text + "\n", stderr = "" }
     | Error(e) ->
-      Stdlib.Cli.Process.Output
+      Cli.Process.Output
         { exitCode = 1, stdout = "", stderr = $"couldn't write the report as JSON: {e}\n" }
   else
-    let text = Stdlib.String.join(reportLines(report), "\n")
-    Stdlib.Cli.Process.Output { exitCode = exitCode, stdout = text + "\n", stderr = "" }
+    let text = String.join(reportLines(report), "\n")
+    Cli.Process.Output { exitCode = exitCode, stdout = text + "\n", stderr = "" }
 
 
 /// Whether each package fn or value in <param names> compiles, and why not; for one module's
 /// name, or none, <fn report>. Read from the code, without starting darkc.
-let check(names: List<String>, json: Bool): Stdlib.Cli.Process.Output =
-  let rows = names |> Stdlib.List.map(fun name -> withBlockers(precheck(name)))
+let check(names: List<String>, json: Bool): Cli.Process.Output =
+  let rows = names |> List.map(fun name -> withBlockers(precheck(name)))
   let fnRows = fun () ->
     rows
-    |> Stdlib.List.iter(fun row ->
+    |> List.iter(fun row ->
       match row.hash, verdictText(row) with
       | Some(hash), Some(text) -> Compiler.Builds.recordVerdict(hash, text)
       | _ -> ())
 
     let lines = if json then checkJsonLines(rows) else checkLines(rows)
-    Stdlib.Cli.Process.Output
-      { exitCode = if Stdlib.List.all(rows, checkOk) then 0 else 1
-        stdout = Stdlib.String.join(lines, "\n") + "\n"
+    Cli.Process.Output
+      { exitCode = if List.all(rows, checkOk) then 0 else 1
+        stdout = String.join(lines, "\n") + "\n"
         stderr = "" }
 
   let ofModule = fun scope ->
@@ -1216,14 +1168,11 @@ let parse(args: List<String>): Result<Request, String> =
   | ["--run", expr] -> Ok(Request.Run(expr))
   // dark moves `--json` after the command's other words
   | ["--check", ...rest] ->
-    Ok(
-      Request.Check(
-        Stdlib.List.filter(rest, fun a -> a != "--json"),
-        Stdlib.List.contains(rest, "--json")))
+    Ok(Request.Check(List.filter(rest, fun a -> a != "--json"), List.contains(rest, "--json")))
   | _ ->
-    let profile = Stdlib.List.contains(args, "--profile")
-    match Stdlib.List.filter(args, fun a -> a != "--profile") with
-    | [name] when Stdlib.Bool.not(Stdlib.String.startsWith(name, "-")) ->
+    let profile = List.contains(args, "--profile")
+    match List.filter(args, fun a -> a != "--profile") with
+    | [name] when Bool.not(String.startsWith(name, "-")) ->
       Ok(Request.Executable(name, None, profile))
     | [name, "-o", output] -> Ok(Request.Executable(name, Some(output), profile))
     | ["-o", output, name] -> Ok(Request.Executable(name, Some(output), profile))
@@ -1242,7 +1191,7 @@ let unknownFlag(args: List<String>): Option<String> =
   | [] -> None
   | ["-o", _, ...rest] -> unknownFlag(rest)
   | [a, ...rest] ->
-    if Stdlib.String.startsWith(a, "-") && Stdlib.Bool.not(Stdlib.String.contains(a, " ")) then
+    if String.startsWith(a, "-") && Bool.not(String.contains(a, " ")) then
       Some(a)
     else
       unknownFlag(rest)
@@ -1258,7 +1207,7 @@ let verbosityFlag(arg: String): Option<Int64> =
 
 
 let withoutVerbosity(args: List<String>): List<String> =
-  args |> Stdlib.List.filter(fun a -> Stdlib.Option.isNone(verbosityFlag(a)))
+  args |> List.filter(fun a -> Option.isNone(verbosityFlag(a)))
 
 
 /// <param args> without the verbosity flags, and the level they ask for. `--run`'s
@@ -1266,15 +1215,14 @@ let withoutVerbosity(args: List<String>): List<String> =
 let verbosityOf(args: List<String>): (List<String> * Int64) =
   let (flags, rest) =
     match args with
-    | ["--run", expr, ...after] ->
-      (after, Stdlib.List.concat([ "--run", expr ], withoutVerbosity(after)))
+    | ["--run", expr, ...after] -> (after, List.concat([ "--run", expr ], withoutVerbosity(after)))
     | _ -> (args, withoutVerbosity(args))
 
   let level =
     flags
-    |> Stdlib.List.filterMap(fun a -> verbosityFlag(a))
-    |> Stdlib.List.last
-    |> Stdlib.Option.withDefault(0)
+    |> List.filterMap(fun a -> verbosityFlag(a))
+    |> List.last
+    |> Option.withDefault(0)
 
   (rest, level)
 
@@ -1283,7 +1231,7 @@ let execute(state: AppState, args: List<String>): AppState =
   let (rest, verbosity) = verbosityOf(args)
   let result =
     parse(rest)
-    |> Stdlib.Result.andThen(fun request ->
+    |> Result.andThen(fun request ->
       match request with
       | Executable(name, output, profile) ->
         let profiles = if profile then Some(Profile.dir()) else None
@@ -1293,41 +1241,38 @@ let execute(state: AppState, args: List<String>): AppState =
 
   match result with
   | Ok(output) ->
-    Stdlib.print(output.stdout)
-    if Stdlib.String.isEmpty(output.stderr) then
-      ()
-    else
-      Stdlib.printError(output.stderr)
+    print(output.stdout)
+    if String.isEmpty(output.stderr) then () else Cli.Stderr.write(output.stderr)
 
     // a signal leaves darkc, or the program it ran, nothing to say
     if output.exitCode > 128 then
-      printErr(
-        $"Stopped by signal {Stdlib.display(output.exitCode - 128)} (exit status {Stdlib.display(output.exitCode)}).")
+      printError(
+        $"Stopped by signal {display(output.exitCode - 128)} (exit status {display(output.exitCode)}).")
     else
       ()
 
     { state with exitCode = output.exitCode }
   | Error(message) ->
-    match Stdlib.String.stripPrefix(message, "Usage: ") with
+    match String.stripPrefix(message, "Usage: ") with
     | Some(_) ->
-      printErr("`dark compile` takes a function, `--run <expression>` or `--check <fn>...`.")
+      printError("`dark compile` takes a function, `--run <expression>` or `--check <fn>...`.")
       Stderr.usage(message)
     | None ->
       // a parse error already starts with the parser's `error[CODE]`, as `dark eval` shows it
-      if Stdlib.String.startsWith(message, "error[") then
-        Stdlib.printErrorLine(message)
+      if String.startsWith(message, "error[") then
+        printErrorLine(message)
       else
-        printErr(message)
+        printError(message)
 
-    { state with exitCode = 1 }
+    failed(state)
 
 
 let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =
   let partial =
     match args with
     | [] -> Some("")
-    | [one] when Stdlib.Bool.not(Stdlib.String.startsWith(one, "-")) -> Some(one)
-    | ["--check", ...names] -> Stdlib.List.last(names)
+    | [one] when Bool.not(String.startsWith(one, "-")) -> Some(one)
+    | ["--check", ...names] -> List.last(names)
     | _ -> None
 
   match partial with
@@ -1373,4 +1318,4 @@ let help(_state: AppState): String =
     "  compile --run 'Stdlib.English.toOrdinal(22)'"
     "  compile --check Stdlib.English.toOrdinal Stdlib.Decimal.scale"
     "  compile --check Darklang.Cli" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")

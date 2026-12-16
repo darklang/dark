@@ -28,7 +28,7 @@ let renderAt(
   : String =
   let doc =
     LanguageTools.ProgramTypes.ItemKind.fromString(itemType)
-    |> Stdlib.Option.andThen(fun kind ->
+    |> Option.andThen(fun kind ->
       SCM.Docs.find(
         SCM.Docs.at(branchId, LanguageTools.ProgramTypes.PackageLocation.ofItem(kind, at)),
         LanguageTools.ProgramTypes.DocPart.WholeItem))
@@ -46,7 +46,7 @@ let renderWithDoc(
   let ctx = PrettyPrinter.ProgramTypes.Context.forBranch(branchId)
   let h = LanguageTools.ProgramTypes.Hash.Hash(hash)
   let named = PrettyPrinter.formatName(name)
-  let docOr(declared: String): String = Stdlib.Option.withDefault(doc, declared)
+  let docOr(declared: String): String = Option.withDefault(doc, declared)
 
   // Each kind, tried in turn rather than only the one the conflict is filed under. A conflict CAN have
   // sides of different kinds -- a name that was a value on one machine and a fn on the other is exactly
@@ -54,7 +54,7 @@ let renderWithDoc(
   // odd side out as "isn't stored locally", the same words a genuinely absent version gets.
   let asFn(): Option<String> =
     LanguageTools.PackageManager.Function.get(h)
-    |> Stdlib.Option.map(fun f ->
+    |> Option.map(fun f ->
       PrettyPrinter.ProgramTypes.packageFnNamed(
         ctx,
         named,
@@ -62,7 +62,7 @@ let renderWithDoc(
 
   let asType(): Option<String> =
     LanguageTools.PackageManager.Type.get(h)
-    |> Stdlib.Option.map(fun t ->
+    |> Option.map(fun t ->
       PrettyPrinter.ProgramTypes.packageTypeNamed(
         ctx,
         named,
@@ -70,7 +70,7 @@ let renderWithDoc(
 
   let asValue(): Option<String> =
     LanguageTools.PackageManager.Value.get(h)
-    |> Stdlib.Option.map(fun v ->
+    |> Option.map(fun v ->
       PrettyPrinter.ProgramTypes.packageValueNamed(
         ctx,
         named,
@@ -78,7 +78,7 @@ let renderWithDoc(
 
   let asTest(): Option<String> =
     LanguageTools.PackageManager.Test.get(h)
-    |> Stdlib.Option.map(fun t ->
+    |> Option.map(fun t ->
       PrettyPrinter.ProgramTypes.packageTestNamed(
         ctx,
         named,
@@ -94,12 +94,12 @@ let renderWithDoc(
 
   let found =
     attempts
-    |> Stdlib.List.filterMap(fun a ->
+    |> List.filterMap(fun a ->
       let (kind, rendered) = a
       match rendered with
       | Some(r) -> Some((kind, r))
       | None -> None)
-    |> Stdlib.List.head
+    |> List.head
 
   match found with
   | None -> "(this version isn't stored locally)"
@@ -116,36 +116,36 @@ let renderWithDoc(
 let previewLine(branchId: Uuid, itemType: String, hash: String, name: String): String =
   let flattened =
     renderItem(branchId, itemType, hash, name)
-    |> Stdlib.String.splitOnNewline
-    |> Stdlib.List.map(Stdlib.String.trim)
-    |> Stdlib.List.filter(fun l -> l != "" && Stdlib.Bool.not(Stdlib.String.startsWith(l, "//")))
-    |> (fun ls -> Stdlib.String.join(ls, " "))
+    |> String.splitOnNewline
+    |> List.map(String.trim)
+    |> List.filter(fun l -> l != "" && Bool.not(String.startsWith(l, "//")))
+    |> (fun ls -> String.join(ls, " "))
 
   if flattened == "" then
     "(nothing to show)"
   else
-    Stdlib.Cli.Tui.Text.clipToWidth(flattened, 72)
+    Cli.Tui.Text.clipToWidth(flattened, 72)
 
 
 /// The same flattening as <fn previewLine>, unclipped, so a caller comparing two candidates can find
 /// where they split before deciding what to clip.
 let previewFlat(branchId: Uuid, itemType: String, hash: String, name: String): String =
   renderItem(branchId, itemType, hash, name)
-  |> Stdlib.String.splitOnNewline
-  |> Stdlib.List.map(Stdlib.String.trim)
-  |> Stdlib.List.filter(fun l -> l != "" && Stdlib.Bool.not(Stdlib.String.startsWith(l, "//")))
-  |> (fun ls -> Stdlib.String.join(ls, " "))
+  |> String.splitOnNewline
+  |> List.map(String.trim)
+  |> List.filter(fun l -> l != "" && Bool.not(String.startsWith(l, "//")))
+  |> (fun ls -> String.join(ls, " "))
 
 
 /// The index at which two strings first differ (their common-prefix length).
 let firstDivergence(a: String, b: String): Int64 =
-  let la = Stdlib.String.toList(a)
-  let lb = Stdlib.String.toList(b)
-  Stdlib.List.zipShortest(la, lb)
-  |> Stdlib.List.findFirstIndex(fun pair ->
+  let la = String.toList(a)
+  let lb = String.toList(b)
+  List.zipShortest(la, lb)
+  |> List.findFirstIndex(fun pair ->
     let (ca, cb) = pair
     ca != cb)
-  |> Stdlib.Option.withDefault(Stdlib.min(Stdlib.List.length(la), Stdlib.List.length(lb)))
+  |> Option.withDefault(min(List.length(la), List.length(lb)))
 
 
 /// Whose version a candidate is, in the words all three views use.
@@ -176,11 +176,10 @@ let candidateLabels(
   // people; say WHERE instead: main vs the branch.
   let isMergeShaped =
     c.candidates
-    |> Stdlib.List.any(fun cand ->
-      cand.author != "" && Stdlib.List.contains(localBranchNames, cand.author))
+    |> List.any(fun cand -> cand.author != "" && List.contains(localBranchNames, cand.author))
 
   c.candidates
-  |> Stdlib.List.map(fun cand ->
+  |> List.map(fun cand ->
     if isMergeShaped then
       if cand.side == "local" then
         hereName
@@ -195,9 +194,9 @@ let candidateLabels(
 /// Indent a rendered block so it sits under its candidate line.
 let indentBlock(s: String): String =
   s
-  |> Stdlib.String.splitOnNewline
-  |> Stdlib.List.map(fun line -> $"       {line}")
-  |> (fun lines -> Stdlib.String.join(lines, "\n"))
+  |> String.splitOnNewline
+  |> List.map(fun line -> $"       {line}")
+  |> (fun lines -> String.join(lines, "\n"))
 
 
 /// The pending list: one line each, plus how to act on them.
@@ -207,15 +206,15 @@ let executeList(state: AppState): AppState =
     Stderr.ok("no conflicts pending.")
     state
   | cs ->
-    let n = Stdlib.display(Stdlib.List.length(cs))
+    let n = display(List.length(cs))
     printOk($"{n} pending")
 
     // Once for the whole list, not once per candidate row: both are store reads.
     let hereName = SCM.PackageOps.branchName(SCM.Conflicts.onBranch())
-    let localBranchNames = SCM.Branches.list() |> Stdlib.List.map(fun b -> b.name)
+    let localBranchNames = SCM.Branches.list() |> List.map(fun b -> b.name)
     cs
-    |> Stdlib.List.iter(fun c ->
-      Stdlib.printLine(SCM.Conflicts.summaryLine(c))
+    |> List.iter(fun c ->
+      printLine(SCM.Conflicts.summaryLine(c))
 
       // BOTH sides inline, in the order `override` takes them, so the list answers "does this matter"
       // without a second command. Each row says WHOSE and WHAT HAPPENED, rather than leaving both to a
@@ -228,8 +227,7 @@ let executeList(state: AppState): AppState =
       // source whose dependency reference moved), the hash rides along as the only visible difference.
       let flats =
         c.candidates
-        |> Stdlib.List.map(fun cand ->
-          previewFlat(state.currentBranchId, c.itemType, cand.hash, c.name))
+        |> List.map(fun cand -> previewFlat(state.currentBranchId, c.itemType, cand.hash, c.name))
 
       let (windowStart, textsEqual) =
         match flats with
@@ -244,21 +242,17 @@ let executeList(state: AppState): AppState =
         | _ -> (0, false)
 
       c.candidates
-      |> Stdlib.List.indexedMap(fun(i, cand) ->
+      |> List.indexedMap(fun(i, cand) ->
         let label = if i == 0 then "A" else "B"
-        let whose =
-          Stdlib.List.getAt(whoseLabels, i) |> Stdlib.Option.withDefault(whoseCandidate(cand))
+        let whose = List.getAt(whoseLabels, i) |> Option.withDefault(whoseCandidate(cand))
 
         // "lost", not "over": the summary above already promises the losing version is kept rather than
         // dropped, and an abbreviation nobody expands is not a word.
         let mark = if cand.hash == c.autoResolvedTo then "kept" else "lost"
-        let tag = Stdlib.Text.padEndToWidth($"({whose}, {mark})", 16)
-        let flat = Stdlib.List.getAt(flats, i) |> Stdlib.Option.withDefault("(nothing to show)")
+        let tag = Text.padEndToWidth($"({whose}, {mark})", 16)
+        let flat = List.getAt(flats, i) |> Option.withDefault("(nothing to show)")
         let windowed =
-          if windowStart == 0 then
-            flat
-          else
-            "..." + Stdlib.String.dropFirst(flat, windowStart)
+          if windowStart == 0 then flat else "..." + String.dropFirst(flat, windowStart)
 
         let suffixed =
           if textsEqual then
@@ -270,24 +264,18 @@ let executeList(state: AppState): AppState =
           if suffixed == "" then
             "(nothing to show)"
           else
-            Stdlib.Cli.Tui.Text.clipToWidth(suffixed, 72)
+            Cli.Tui.Text.clipToWidth(suffixed, 72)
 
         $"      {label} {tag} {preview}")
-      |> Stdlib.List.iter(fun l -> Stdlib.printLine(Stdlib.Cli.UI.Colors.dimText(l))))
+      |> List.iter(fun l -> printLine(Cli.UI.Colors.dimText(l))))
 
-    Stdlib.printLine("")
+    printLine("")
 
     // `A|B` reads as "the two sides" and says nothing about WHICH, which is why each row above carries
     // "yours" or "theirs" rather than the reader having to hold an ordering in their head.
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.hint("  dark conflicts show <id>      see both versions"))
-
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.hint("  dark conflicts ack <id>       keep the auto-pick"))
-
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.hint("  dark conflicts override <id> A|B   take the other"))
-
+    printNote("  dark conflicts show <id>      see both versions")
+    printNote("  dark conflicts ack <id>       keep the auto-pick")
+    printNote("  dark conflicts override <id> A|B   take the other")
     state
 
 
@@ -295,8 +283,8 @@ let executeList(state: AppState): AppState =
 let executeShow(state: AppState, idPrefix: String): AppState =
   match SCM.Conflicts.getByIdPrefix(idPrefix) with
   | None ->
-    printErr($"no conflict matching \"{idPrefix}\" -- `dark conflicts` to list them.")
-    { state with exitCode = 1 }
+    printError($"no conflict matching \"{idPrefix}\" -- `dark conflicts` to list them.")
+    failed(state)
   | Some(c) ->
     let dotted = SCM.Conflicts.fqn(c.owner, c.modules, c.name)
     let aboutABinding = SCM.Conflicts.aboutABinding(c.kind)
@@ -306,7 +294,7 @@ let executeShow(state: AppState, idPrefix: String): AppState =
       printOk($"#{c.id}  {dotted}  [{c.part}] -- two wordings")
 
     c.candidates
-    |> Stdlib.List.indexedMap(fun(i, cand) ->
+    |> List.indexedMap(fun(i, cand) ->
       let label = if i == 0 then "A" else "B"
       let mark = if cand.hash == c.autoResolvedTo then "kept" else "lost"
       // "yours"/"theirs" is a rendering decision made HERE, against who this instance is. The record
@@ -327,17 +315,17 @@ let executeShow(state: AppState, idPrefix: String): AppState =
       else
         let header = $"  {label} ({mark})  {who}  stamped {cand.originTs}"
         $"{header}\n{indentBlock(cand.text)}")
-    |> Stdlib.List.iter(fun block -> Stdlib.printLine(block))
+    |> List.iter(fun block -> printLine(block))
 
     if c.autoResolvedTo == "" then
       // The removal won: there is no hash to name, and "auto-resolution: " with nothing after it
       // reads as a bug.
-      Stdlib.printLine($"  auto-resolution: the name is gone, by {c.reason}  [{c.status}]")
+      printLine($"  auto-resolution: the name is gone, by {c.reason}  [{c.status}]")
     else if aboutABinding then
-      Stdlib.printLine(
+      printLine(
         $"  auto-resolution: {SCM.Conflicts.shortHash(c.autoResolvedTo)}, by {c.reason}  [{c.status}]")
     else
-      Stdlib.printLine($"  auto-resolution: by {c.reason}  [{c.status}]")
+      printLine($"  auto-resolution: by {c.reason}  [{c.status}]")
 
     state
 
@@ -347,13 +335,13 @@ let executeShow(state: AppState, idPrefix: String): AppState =
 let executeAck(state: AppState, idPrefix: String): AppState =
   match SCM.Conflicts.getByIdPrefix(idPrefix) with
   | None ->
-    printErr($"no conflict matching \"{idPrefix}\" -- `dark conflicts` to list them.")
-    { state with exitCode = 1 }
+    printError($"no conflict matching \"{idPrefix}\" -- `dark conflicts` to list them.")
+    failed(state)
   | Some(c) ->
     match SCM.Conflicts.ack(c.id) with
     | Error(e) ->
-      printErr($"couldn't ack #{c.id}: {e}")
-      { state with exitCode = 1 }
+      printError($"couldn't ack #{c.id}: {e}")
+      failed(state)
     | Ok(_) ->
       let dotted = SCM.Conflicts.fqn(c.owner, c.modules, c.name)
       printOk($"acked #{c.id} ({dotted}) -- the auto-pick stands.")
@@ -363,12 +351,11 @@ let executeAck(state: AppState, idPrefix: String): AppState =
 /// The candidate a user meant by "A" / "B" / a hash prefix.
 let pickCandidate(c: SCM.Conflicts.Conflict, choice: String): Option<SCM.Conflicts.Candidate> =
   match choice with
-  | "A" -> Stdlib.List.head(c.candidates)
-  | "a" -> Stdlib.List.head(c.candidates)
-  | "B" -> Stdlib.List.getAt(c.candidates, 1)
-  | "b" -> Stdlib.List.getAt(c.candidates, 1)
-  | prefix ->
-    c.candidates |> Stdlib.List.findFirst(fun cand -> Stdlib.String.startsWith(cand.hash, prefix))
+  | "A" -> List.head(c.candidates)
+  | "a" -> List.head(c.candidates)
+  | "B" -> List.getAt(c.candidates, 1)
+  | "b" -> List.getAt(c.candidates, 1)
+  | prefix -> c.candidates |> List.findFirst(fun cand -> String.startsWith(cand.hash, prefix))
 
 
 /// OVERRIDE: take the version the fold did NOT pick.
@@ -379,9 +366,9 @@ let pickCandidate(c: SCM.Conflicts.Conflict, choice: String): Option<SCM.Conflic
 let executeOverride(state: AppState, idPrefix: String, choice: String): AppState =
   match SCM.Conflicts.getByIdPrefix(idPrefix) with
   | None ->
-    printErr($"no conflict matching \"{idPrefix}\" -- `dark conflicts` to list them.")
-    { state with exitCode = 1 }
-  | Some(c) when Stdlib.Bool.not(SCM.Conflicts.aboutABinding(c.kind)) ->
+    printError($"no conflict matching \"{idPrefix}\" -- `dark conflicts` to list them.")
+    failed(state)
+  | Some(c) when Bool.not(SCM.Conflicts.aboutABinding(c.kind)) ->
     // A wording disagreement is settled by SAYING something, not by binding a name: `override A|B`
     // takes one of the two texts, and `override -` shows both and hands the doc back to you, for
     // the case where the answer is a third wording made out of both.
@@ -395,19 +382,19 @@ let executeOverride(state: AppState, idPrefix: String, choice: String): AppState
     else
       match pickCandidate(c, choice) with
       | None ->
-        printErr(
+        printError(
           $"no candidate \"{choice}\" on #{c.id} -- use A, B, or - to write a third wording.")
 
-        { state with exitCode = 1 }
+        failed(state)
       | Some(cand) ->
         match SCM.Conflicts.settleWording(state.currentBranchId, c, cand.text) with
         | Ok(_) ->
           printOk($"overrode #{c.id}: {dotted} now says \"{cand.text}\".")
-          Stderr.note("  it's an op, so the choice syncs and holds.")
+          printNote("  it's an op, so the choice syncs and holds.")
           state
         | Error(e) ->
-          printErr($"override failed: {e}")
-          { state with exitCode = 1 }
+          printError($"override failed: {e}")
+          failed(state)
   | Some(c) ->
     let dotted = SCM.Conflicts.fqn(c.owner, c.modules, c.name)
     if choice == "-" then
@@ -423,7 +410,7 @@ let executeOverride(state: AppState, idPrefix: String, choice: String): AppState
     else
       match pickCandidate(c, choice) with
       | None ->
-        printErr(
+        printError(
           $"no candidate \"{choice}\" on #{c.id} -- use A, B, a hash prefix, or - to hand-author.")
 
         failed(state)
@@ -440,11 +427,11 @@ let executeOverride(state: AppState, idPrefix: String, choice: String): AppState
           match SCM.PackageOps.settleConflictByRemoval(state.currentBranchId, c) with
           | Ok(_) ->
             printOk($"took {choice}; {dotted} is unbound again.")
-            Stderr.note("  it's an op, so the removal syncs and holds.")
+            printNote("  it's an op, so the removal syncs and holds.")
             state
           | Error(e) ->
-            printErr($"override failed: {e}")
-            { state with exitCode = 1 }
+            printError($"override failed: {e}")
+            failed(state)
       | Some(cand) ->
         if cand.hash == c.autoResolvedTo then
           printOk(
@@ -459,7 +446,7 @@ let executeOverride(state: AppState, idPrefix: String, choice: String): AppState
 
             state
           | Error(e) ->
-            printErr($"override failed: {e}")
+            printError($"override failed: {e}")
             failed(state)
 
 
@@ -476,12 +463,9 @@ let executeBranchPreview(state: AppState, branchRef: String): AppState =
       printOk($"\"{branchRef}\" would merge cleanly -- neither side moved a name the other did.")
       state
     | cs ->
-      let n = Text.plural(Stdlib.List.length(cs), "conflict")
+      let n = Text.plural(List.length(cs), "conflict")
       printOk($"{n} a merge of \"{branchRef}\" would auto-resolve (not recorded until it does):")
-      cs
-      |> Stdlib.List.iter(fun c ->
-        Stdlib.printLine(Stdlib.String.join(SCM.Conflicts.detailLines(c), "\n")))
-
+      cs |> List.iter(fun c -> printLine(String.join(SCM.Conflicts.detailLines(c), "\n")))
       state
 
 
@@ -510,13 +494,13 @@ let help(_state: AppState): String =
     "  terminal to answer, so scripts and pipes get the report."
     ""
     "  --json    the same data, typed, on any of the above" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 /// "That didn't work", on the --json path the same as every other: stdout stays empty, the reason
 /// goes to stderr, and the exit code says it failed. Stdout under --json is the answer or nothing.
 let jsonFailure(state: AppState, msg: String): AppState =
-  printErr(msg)
+  printError(msg)
   failed(state)
 
 
@@ -531,7 +515,7 @@ let jsonSuccess(id: String, status: String, resolvedTo: String): Bool =
 /// The typed conflict list, as both listing arms answer it.
 let conflictList(cs: List<SCM.Conflicts.Conflict>): ScmJson.ConflictListJson =
   ScmJson.ConflictListJson
-    { pending = Stdlib.List.length(cs), conflicts = cs |> Stdlib.List.map(ScmJson.conflictWithFqn) }
+    { pending = List.length(cs), conflicts = cs |> List.map(ScmJson.conflictWithFqn) }
 
 
 let failureUnknown(state: AppState): AppState =
@@ -569,46 +553,46 @@ let executeJson(state: AppState, args: List<String>): AppState =
 /// already settled stay settled.
 let walkOne(state: AppState, c: SCM.Conflicts.Conflict, n: Int64, total: Int64): Bool =
   let dotted = SCM.Conflicts.fqn(c.owner, c.modules, c.name)
-  let pos = $"{Stdlib.display(n)}/{Stdlib.display(total)}"
+  let pos = $"{display(n)}/{display(total)}"
   Stderr.line("")
   Stderr.ok($"  [{pos}]  {dotted}  [{c.itemType}]")
   c.candidates
-  |> Stdlib.List.indexedMap(fun(i, cand) ->
+  |> List.indexedMap(fun(i, cand) ->
     let label = if i == 0 then "A" else "B"
     let mark = if cand.hash == c.autoResolvedTo then "kept" else "lost"
     let who = whoseCandidate(cand)
     let header = $"    {label} ({mark})  {who}  stamped {cand.originTs}"
     $"{header}\n{indentBlock(renderItem(state.currentBranchId, c.itemType, cand.hash, c.name))}")
-  |> Stdlib.List.iter(fun block -> Stderr.line(block))
+  |> List.iter(fun block -> Stderr.line(block))
 
   // A and B are SIDES, not verbs: the auto-pick is whichever of them won on recency, and it can be
   // either. Labelling `a` as "keep" would read as though yours always was the kept one.
-  Stdlib.printError(
-    Stdlib.Cli.UI.Colors.hint(
+  Cli.Stderr.write(
+    Cli.UI.Colors.hint(
       "    [a] take yours / [b] take theirs / [enter] keep the auto-pick / [s] skip / [q] quit: "))
 
   // Input ending, or not being UTF-8, quits, rather than taking the auto-pick for everything left.
   let answer =
-    match Stdlib.Cli.Stdin.checkedReadLine() with
-    | Ok(Some(typed)) -> Stdlib.String.trim(Stdlib.String.toLowercase(typed))
+    match Cli.Stdin.checkedReadLine() with
+    | Ok(Some(typed)) -> String.trim(String.toLowercase(typed))
     | _ -> "q"
 
   let apply(choice: String, label: String): Unit =
     match pickCandidate(c, choice) with
-    | None -> printErr("    couldn't tell which side you meant; left it pending.")
+    | None -> printError("    couldn't tell which side you meant; left it pending.")
     | Some(cand) ->
       if cand.hash == c.autoResolvedTo then
         // Agreeing with the fold changes no binding, so it is an ack rather than a new op.
         match SCM.Conflicts.ack(c.id) with
         | Ok(_) -> printOk($"    {label} was already the auto-pick; closed without a new op.")
-        | Error(e) -> printErr($"    couldn't close it: {e}")
+        | Error(e) -> printError($"    couldn't close it: {e}")
       else
         // `settleConflict`: the cascade is part of the act (see the
         // non-interactive override above).
         match SCM.PackageOps.settleConflict(state.currentBranchId, c, cand.hash) with
         | Ok(_) ->
           printOk($"    took {label}; {dotted} now binds {SCM.Conflicts.shortHash(cand.hash)}.")
-        | Error(e) -> printErr($"    couldn't apply that: {e}")
+        | Error(e) -> printError($"    couldn't apply that: {e}")
 
   /// The side the auto-pick kept, as the letter this prompt uses.
   let foldPick(): String =
@@ -634,7 +618,7 @@ let walkOne(state: AppState, c: SCM.Conflicts.Conflict, n: Int64, total: Int64):
     apply("B", "theirs")
     true
   | other ->
-    printErr($"    \"{other}\" isn't one of a/b/s/q; left it pending.")
+    printError($"    \"{other}\" isn't one of a/b/s/q; left it pending.")
     true
 
 
@@ -648,20 +632,20 @@ let executeWalk(state: AppState): AppState =
     Stderr.ok("no conflicts pending.")
     state
   | cs ->
-    let total = Stdlib.List.length(cs)
-    printOk($"{Stdlib.display(total)} to review. A is yours, B is what arrived.")
+    let total = List.length(cs)
+    printOk($"{display(total)} to review. A is yours, B is what arrived.")
     let _ =
       cs
-      |> Stdlib.List.indexedMap(fun(i, c) -> (i, c))
-      |> Stdlib.List.fold(true, fun(keepGoing, pair) ->
+      |> List.indexedMap(fun(i, c) -> (i, c))
+      |> List.fold(true, fun(keepGoing, pair) ->
         let (i, c) = pair
         if keepGoing then walkOne(state, c, i + 1, total) else false)
 
-    Stdlib.printLine("")
+    printLine("")
     match SCM.Conflicts.pending() with
     | [] -> printOk("all settled.")
     | left ->
-      let n = Stdlib.display(Stdlib.List.length(left))
+      let n = display(List.length(left))
       printOk($"{n} still pending -- `dark conflicts` picks up where you left off.")
 
     state
@@ -671,48 +655,48 @@ let executePretty(state: AppState, args: List<String>): AppState =
   match args with
   // Bare `dark conflicts` steps through them when there is someone to answer; piped or scripted, it
   // stays the report it always was. `list` always lists.
-  | [] -> if Stdlib.Cli.UI.Prompt.canAsk() then executeWalk(state) else executeList(state)
+  | [] -> if Cli.UI.Prompt.canAsk() then executeWalk(state) else executeList(state)
   | ["list"] -> executeList(state)
   | ["walk"] -> executeWalk(state)
   | ["show", id] -> executeShow(state, id)
   // Variadic, like `dark ack`: acking is bulk by design ("leave it, I have seen it" means one
   // thing for every conflict), and this sibling taking exactly one ref was a trap.
   | ["ack", id, ...rest] ->
-    Stdlib.List.prepend(rest, id) |> Stdlib.List.fold(state, fun(st, i) -> executeAck(st, i))
+    List.prepend(rest, id) |> List.fold(state, fun(st, i) -> executeAck(st, i))
   | ["override", id, choice] -> executeOverride(state, id, choice)
   | ["branch", branchId] -> executeBranchPreview(state, branchId)
   // A verb typed without its argument is a slip, not a request for the manual: the one line that would
   // fix it should not be buried in `help`.
   | ["show"] ->
-    printErr("show needs a conflict id.")
+    printError("show needs a conflict id.")
     printHint("`dark conflicts` lists them, ids first.")
     failed(state)
   | ["ack"] ->
-    printErr("ack needs a conflict id.")
+    printError("ack needs a conflict id.")
     printHint("`dark conflicts` lists them, ids first.")
     failed(state)
   | ["override", _id] ->
-    printErr("override needs a side: A, B, or a hash prefix.")
+    printError("override needs a side: A, B, or a hash prefix.")
     printHint("`dark conflicts show <id>` prints both versions with their hashes.")
     failed(state)
   | ["override"] ->
-    printErr("override needs a conflict id and a side.")
+    printError("override needs a conflict id and a side.")
     printHint("`dark conflicts` lists them; `show <id>` prints both versions.")
     failed(state)
   | ["branch"] ->
-    printErr("branch needs a branch to preview.")
+    printError("branch needs a branch to preview.")
     printHint("`dark branches` lists them.")
     failed(state)
   // Printing help alone reads as an answer: a typo would look exactly like `conflicts --help`, a
   // command that ran and found nothing.
   | [bad, ...] ->
-    printErr($"conflicts does not understand `{bad}`.")
-    Stdlib.printErrorLine(help(state))
+    printError($"conflicts does not understand `{bad}`.")
+    printErrorLine(help(state))
     failed(state)
 
 
 let execute(state: AppState, args: List<String>): AppState =
-  let args = args |> Stdlib.List.filter(fun a -> a != "--json")
+  let args = args |> List.filter(fun a -> a != "--json")
   let pretty = fun () -> executePretty(state, args)
   match args with
   | [] | ["list"] -> Output.answer(state, pretty, fun () -> conflictList(SCM.Conflicts.pending()))
@@ -734,8 +718,8 @@ let complete(_state: AppState, args: List<String>): List<Completion.CompletionIt
   let subcommands = [ "list", "show", "ack", "override", "branch" ]
   let matching(options: List<String>, partial: String): List<Completion.CompletionItem> =
     options
-    |> Stdlib.List.filter(fun o -> Stdlib.String.startsWith(o, partial))
-    |> Stdlib.List.map(Completion.simple)
+    |> List.filter(fun o -> String.startsWith(o, partial))
+    |> List.map(Completion.simple)
 
   match args with
   | [] -> matching(subcommands, "")
@@ -743,19 +727,18 @@ let complete(_state: AppState, args: List<String>): List<Completion.CompletionIt
   | [sub, partial] ->
     if sub == "show" || sub == "ack" || sub == "override" then
       SCM.Conflicts.pending()
-      |> Stdlib.List.map(fun c ->
-        (Stdlib.String.first(c.id, 8), SCM.Conflicts.fqn(c.owner, c.modules, c.name)))
-      |> Stdlib.List.filter(fun pair ->
+      |> List.map(fun c -> (String.first(c.id, 8), SCM.Conflicts.fqn(c.owner, c.modules, c.name)))
+      |> List.filter(fun pair ->
         let (id, _) = pair
-        Stdlib.String.startsWith(id, partial))
-      |> Stdlib.List.map(fun pair ->
+        String.startsWith(id, partial))
+      |> List.map(fun pair ->
         let (id, name) = pair
         Completion.withDescription(id, name))
     else if sub == "branch" then
       SCM.Branches.list()
-      |> Stdlib.List.map(fun b -> b.name)
-      |> Stdlib.List.filter(fun n -> n != "" && Stdlib.String.startsWith(n, partial))
-      |> Stdlib.List.map(Completion.simple)
+      |> List.map(fun b -> b.name)
+      |> List.filter(fun n -> n != "" && String.startsWith(n, partial))
+      |> List.map(Completion.simple)
     else
       []
   | ["override", _id, partial] -> matching([ "A", "B" ], partial)

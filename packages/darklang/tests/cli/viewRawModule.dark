@@ -10,23 +10,23 @@ val source: String =
     "let shift(t: Tally, by: Int64): Tally = Tally { count = t.count + by }"
     ""
     "test shiftsOrigin = shift(origin, 2) |> Stdlib.Test.equal(Tally { count = 2 })" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 test aModuleRoundTrips = Instance.withInstance(fun i ->
   let first = Instance.home(i) + "/first.dark"
-  let _ = Stdlib.Cli.File.writeAtomic(first, source) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(first, source) |> Builtin.unwrap
   let (defined, _) = Instance.ran(i, [ "import", first, "/Me.RawA" ])
   let (code, raw) = Instance.ran(i, [ "view", "Me.RawA", "--raw" ])
   let second = Instance.home(i) + "/second.dark"
-  let _ = Stdlib.Cli.File.writeAtomic(second, raw) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(second, raw) |> Builtin.unwrap
   let (redefined, out) = Instance.ran(i, [ "import", second, "/Me.RawB" ])
   let again = Instance.said(i, [ "view", "Me.RawB", "--raw" ])
 
   let shifted =
     Instance.said(i, [ "eval", "Me.RawB.shift(Me.RawB.origin, 3).count" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(defined, 0, "the first module")
       Instance.exitedWith(code, 0, "view --raw of a module")
       Instance.says(
@@ -38,8 +38,8 @@ test aModuleRoundTrips = Instance.withInstance(fun i ->
 
       Instance.says(raw, "\n\ntest shiftsOrigin", "then tests")
       Instance.exitedWith(redefined, 0, out)
-      again |> Stdlib.Test.equal(raw)
-      Stdlib.String.trim(shifted) |> Stdlib.Test.equal("3") ]))
+      again |> Test.equal(raw)
+      String.trim(shifted) |> Test.equal("3") ]))
 
 
 // `dark import` puts an impl under its type's name, so it comes back with the type.
@@ -48,28 +48,26 @@ test anImplForTheModulesTypeIsPrinted = Instance.withInstance(fun i ->
   let src =
     "type Badge = { label: String }\n\nimpl Display for Badge =\n  let display(b: Badge): String = b.label"
 
-  let _ = Stdlib.Cli.File.writeAtomic(path, src) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, src) |> Builtin.unwrap
   let _ = Instance.ran(i, [ "import", path, "/Me.RawImpl" ])
   let (code, raw) = Instance.ran(i, [ "view", "Me.RawImpl", "--raw" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "view --raw of a module")
       Instance.says(raw, "Display for Badge =", "the impl") ]))
 
 
 test submodulesAreNested = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/outer.dark"
-  let _ =
-    Stdlib.Cli.File.writeAtomic(path, "let top(): Int64 = 1") |> Builtin.unwrap
-
+  let _ = Cli.File.writeAtomic(path, "let top(): Int64 = 1") |> Builtin.unwrap
   let _ = Instance.ran(i, [ "import", path, "/Me.RawOuter" ])
   let inner = Instance.home(i) + "/inner.dark"
   let _ =
-    Stdlib.Cli.File.writeAtomic(inner, "let deep(): Int64 = top() + 1")
+    Cli.File.writeAtomic(inner, "let deep(): Int64 = top() + 1")
     |> Builtin.unwrap
 
   let _ = Instance.ran(i, [ "import", inner, "/Me.RawOuter.Inner" ])
   let (code, raw) = Instance.ran(i, [ "view", "Me.RawOuter", "--raw" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "view --raw of a module")
       Instance.says(
         raw,
@@ -105,12 +103,12 @@ test aWholeAppRoundTrips = Instance.withInstance(fun i ->
       [ "eval"
         "Me.RawCopy.Logic.total([ Me.RawCopy.Model.Item { price = 2 }, Me.RawCopy.Model.Item { price = 3 } ])" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "view --raw of an app")
       Instance.says(raw, "module Logic =", "one submodule")
       Instance.says(raw, "module Model =", "and the other")
       Instance.exitedWith(copied, 0, out)
-      Stdlib.String.trim(sum) |> Stdlib.Test.equal("5") ]))
+      String.trim(sum) |> Test.equal("5") ]))
 
 
 // A refused view says why on stderr and leaves stdout empty, so nothing downstream reads help as source.
@@ -122,24 +120,24 @@ test badOptionsExitWithTheReasonOnStderr = Instance.withInstance(fun i ->
 
   match bogus, mixed with
   | Ok(bogus), Ok(mixed) ->
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.exitedWith(bogus.exitCode, 2, "view --bogus")
-        bogus.stdout |> Stdlib.Test.equal("")
+        bogus.stdout |> Test.equal("")
         Instance.says(
           bogus.stderr,
           "`dark view` does not take `--bogus`.",
           "the reason")
 
         Instance.exitedWith(mixed.exitCode, 1, "view --raw --include-tests")
-        mixed.stdout |> Stdlib.Test.equal("")
+        mixed.stdout |> Test.equal("")
         Instance.says(
           mixed.stderr,
           "`--include-tests` goes with the default view only",
           "the reason")
 
         Instance.says(mixed.stderr, "Usage: view [path...]", "the help") ])
-  | Error(e), _ -> Stdlib.Test.fail(e)
-  | _, Error(e) -> Stdlib.Test.fail(e))
+  | Error(e), _ -> Test.fail(e)
+  | _, Error(e) -> Test.fail(e))
 
 
 /// When `Box.Display` makes `Box` resolve to a module, `view --raw` and `edit` select the type.
@@ -148,7 +146,7 @@ test aTypeWithAnImplIsTheType = Instance.withInstance(fun i ->
     [ "type Box = { n: Int64 }"
       "impl Stdlib.Display for Box ="
       "  let display(b: Box): String = \"box\"" ]
-    |> Stdlib.String.join("\n")
+    |> String.join("\n")
 
   let (_, _) = Instance.runWithStdin(i, [ "import", "-", "/Me.RawBox" ], source)
   let (rawCode, raw) = Instance.ran(i, [ "view", "Me.RawBox.Box", "--raw" ])
@@ -158,7 +156,7 @@ test aTypeWithAnImplIsTheType = Instance.withInstance(fun i ->
       [ "edit", "Me.RawBox.Box", "--patch", "-" ],
       "@@\n type Box =\n-  { n: Int64 }\n+  { n: Int64\n+    m: Int64 }\n")
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(rawCode, 0, "view --raw finds the type")
       Instance.says(raw, "type Box =", "and prints its declaration")
       Instance.exitedWith(editCode, 0, "edit takes the type")

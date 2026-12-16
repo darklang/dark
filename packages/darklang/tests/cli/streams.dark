@@ -5,8 +5,7 @@ module Darklang.Cli.Tests.Streams
 
 /// The colour taken out, the lines kept.
 let plain(text: String): String =
-  Stdlib.Regex.replaceAll(text, "\\x1b\\[[0-9;]*m", "")
-  |> Stdlib.Result.withDefault(text)
+  Regex.replaceAll(text, "\\x1b\\[[0-9;]*m", "") |> Result.withDefault(text)
 
 
 /// A command's exit code, stdout and stderr, trimmed and without colour.
@@ -15,12 +14,11 @@ let plainStreams(i: Instance.T, args: List<String>): (UInt8 * String * String) =
   (code, plain(out), plain(err))
 
 
-let same(actual: String, expected: String, why: String): Stdlib.Test.Result =
+let same(actual: String, expected: String, why: String): Test.Result =
   if actual == expected then
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
-      $"{why}: expected {Stdlib.inspect(expected)}, got {Stdlib.inspect(actual)}")
+    Test.fail($"{why}: expected {inspect(expected)}, got {inspect(actual)}")
 
 
 test anEvalErrorAndDebugGoToStderr = Instance.withInstance(fun i ->
@@ -29,7 +27,7 @@ test anEvalErrorAndDebugGoToStderr = Instance.withInstance(fun i ->
   let (debugCode, debugOut, debugErr) =
     plainStreams(i, [ "eval", "let _ = Stdlib.debug(\"lbl\", 5) in 7" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(failedCode, 1, "a raised eval exits 1")
       same(failedOut, "", "a failed eval has no answer on stdout")
       Instance.says(failedErr, "Cannot divide by 0", "the error is on stderr")
@@ -48,10 +46,10 @@ test logLinesAndHintsGoToStderr = Instance.withInstance(fun i ->
   let (searchCode, searchOut, searchErr) =
     plainStreams(i, [ "search", "Stdlib.List.map" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(logCode, 0, "the eval succeeded")
       same(logOut, "7", "stdout is the value alone")
-      Instance.says(logErr, "[WARN] careful", "the log line is on stderr")
+      Instance.says(logErr, "warning: careful", "the log line is on stderr")
       Instance.exitedWith(searchCode, 0, "the search answered")
       Instance.says(searchOut, "map", "stdout has the results")
       Instance.doesNotSay(
@@ -80,7 +78,7 @@ test saveWarningsDryRunNotesAndPreviewsGoToStderr =
     let (deleteCode, deleteOut, deleteErr) =
       plainStreams(i, [ "delete", "Tests.Streams.f" ])
 
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.exitedWith(saveCode, 0, "the fn saved")
         Instance.says(
           saveOut,
@@ -129,17 +127,17 @@ let streamFault(
   expected: Stream,
   other: Stream,
   text: String)
-  : Stdlib.Option.Option<String> =
+  : Option.Option<String> =
   let first =
-    Stdlib.String.splitOnNewline(text)
-    |> Stdlib.List.head
-    |> Stdlib.Option.withDefault("")
+    String.splitOnNewline(text)
+    |> List.head
+    |> Option.withDefault("")
 
   let wrong =
     match expected with
     | Silent -> if text != "" then Some($"{name} not empty: {first}") else None
     | Says(s) ->
-      if Stdlib.String.contains(text, s) then
+      if String.contains(text, s) then
         None
       else
         Some($"{name} lacks \"{s}\": {first}")
@@ -150,7 +148,7 @@ let streamFault(
   | None ->
     match other with
     | Says(s) ->
-      if Stdlib.String.contains(text, s) then
+      if String.contains(text, s) then
         Some($"{name} also has \"{s}\"")
       else
         None
@@ -547,24 +545,24 @@ test eachCommandKeepsItsStreams = Instance.withInstance(fun i ->
   let _ = Instance.ran(i, [ "traces", "record", "on" ])
   let faults =
     streamRows
-    |> Stdlib.List.map(fun row ->
+    |> List.map(fun row ->
       let (args, code, out, err) = row
       let (status, stdout, stderr) = plainStreams(i, args)
       let exitFault =
         if status != code then
-          Some($"exit {Stdlib.display(status)}, not {Stdlib.display(code)}")
+          Some($"exit {display(status)}, not {display(code)}")
         else
           None
 
-      let cmd = Stdlib.String.join(args, " ")
+      let cmd = String.join(args, " ")
       [ exitFault
         streamFault("stdout", out, err, stdout)
         streamFault("stderr", err, out, stderr) ]
-      |> Stdlib.List.filterMap(fun f -> f)
-      |> Stdlib.List.map(fun f -> $"  dark {cmd} -> {f}"))
-    |> Stdlib.List.flatten
+      |> List.filterMap(fun f -> f)
+      |> List.map(fun f -> $"  dark {cmd} -> {f}"))
+    |> List.flatten
 
-  Stdlib.Test.expect(
+  Test.expect(
     faults == [],
     "commands that put a line on the wrong stream, or exited wrong:\n"
-    + Stdlib.String.join(faults, "\n")))
+    + String.join(faults, "\n")))

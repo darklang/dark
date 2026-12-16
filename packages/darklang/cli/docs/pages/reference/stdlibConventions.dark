@@ -27,16 +27,16 @@ Functions that operate on a collection generally take it as their first
 parameter, followed by any additional arguments.
 
 ```dark
-Stdlib.List.map([1, 2, 3], fun x -> x * 2)    // => [2, 4, 6]
-Stdlib.String.join(["a", "b"], "-")           // => "a-b"
+List.map([1, 2, 3], fun x -> x * 2)           // => [2, 4, 6]
+String.join(["a", "b"], "-")                  // => "a-b"
 ```
 
 This allows a pipe to pass the result of one operation into the next.
 
 ```dark
 [1, 2, 3]
-|> Stdlib.List.map(fun x -> x * 2)
-|> Stdlib.List.take(2)
+|> List.map(fun x -> x * 2)
+|> List.take(2)
 // => [2, 4]
 ```
 
@@ -47,10 +47,10 @@ clamp the count. A count above the length returns the whole list or string.
 A count of zero or less returns an empty list or string.
 
 ```dark
-Stdlib.List.take([1, 2, 3], 99)       // => [1, 2, 3]
-Stdlib.List.take([1, 2, 3], -1)       // => List<_> []
-Stdlib.String.first("hello", 99)      // => "hello"
-Stdlib.String.first("hello", 0)      // => ""
+List.take([1, 2, 3], 99)              // => [1, 2, 3]
+List.take([1, 2, 3], -1)              // => List<_> []
+String.first("hello", 99)             // => "hello"
+String.first("hello", 0)             // => ""
 ```
 
 ## Positions
@@ -63,10 +63,10 @@ out of range.
 `Error` for an invalid position.
 
 ```dark
-Stdlib.List.getAt([1, 2, 3], 0)        // => Some(1)
-Stdlib.List.getAt([1, 2, 3], 10)       // => None
-Stdlib.List.setAt([1, 2, 3], -1, 9)    // => Error(IndexOutOfBounds)
-Stdlib.List.removeAt([1, 2, 3], 3)     // => Error(IndexOutOfBounds)
+List.getAt([1, 2, 3], 0)               // => Some(1)
+List.getAt([1, 2, 3], 10)              // => None
+List.setAt([1, 2, 3], -1, 9)           // => Error(IndexOutOfBounds)
+List.removeAt([1, 2, 3], 3)            // => Error(IndexOutOfBounds)
 ```
 
 ## Sizes
@@ -75,7 +75,7 @@ Stdlib.List.removeAt([1, 2, 3], 3)     // => Error(IndexOutOfBounds)
 `Error` for a size of zero or less.
 
 ```dark
-Stdlib.List.chunkBySize([1, 2, 3], 0)
+List.chunkBySize([1, 2, 3], 0)
 // => Error(Stdlib.List.ChunkBySizeError.SizeMustBeGreaterThanZero)
 ```
 
@@ -86,9 +86,9 @@ Stdlib.List.chunkBySize([1, 2, 3], 0)
 implementation.
 
 ```dark
-Stdlib.display(5)       // => "5"
-Stdlib.inspect("a")     // => "\"a\""
-Stdlib.inspect([1])     // => "[1]"
+display(5)              // => "5"
+inspect("a")            // => "\"a\""
+inspect([1])            // => "[1]"
 ```
 
 Use @Stdlib.display for integer text. Calls to `Stdlib.Int64.toString` fail

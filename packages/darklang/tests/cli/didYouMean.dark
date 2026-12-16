@@ -5,7 +5,7 @@ test unresolvedNameGuidance = Instance.withInstance(fun i ->
   let branchName = "cli-name-guidance-test"
   let moduleName = "Tests.CliNameGuidance"
   let _ = Instance.output(i, [ "branch", "create", branchName ])
-  // Both streams: the suggestion is a warning, so it is on stderr beside the "Created" line.
+  // `Bool.not` is `Stdlib.Bool.not`: Stdlib names resolve without `Stdlib.`.
   let stdlibOutput =
     Instance.said(
       i,
@@ -29,21 +29,21 @@ test unresolvedNameGuidance = Instance.withInstance(fun i ->
         internalSource ])
 
   if
-    Stdlib.String.contains(stdlibOutput, "Did you mean `Stdlib.Bool.not`?")
-    && Stdlib.String.contains(packageOutput, "`PACKAGE.` is internal notation")
-    && Stdlib.String.contains(packageOutput, "write `Stdlib.List.map`")
-    && Stdlib.Bool.not(
-      Stdlib.String.contains(packageOutput, "Created function"))
+    String.contains(stdlibOutput, "Created function")
+    && Bool.not(String.contains(stdlibOutput, "Did you mean"))
+    && String.contains(packageOutput, "`PACKAGE.` is internal notation")
+    && String.contains(packageOutput, "write `Stdlib.List.map`")
+    && Bool.not(String.contains(packageOutput, "Created function"))
   then
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
+    Test.fail(
       $"Expected source-name guidance; stdlib={stdlibOutput}; "
       + $"PACKAGE={packageOutput}"))
 
 
 /// Eval with stdout and stderr apart, for an error whose text and exit code are both asserted.
-let evalOutcome(i: Instance.T, expr: String): Stdlib.Cli.Process.Output =
+let evalOutcome(i: Instance.T, expr: String): Cli.Process.Output =
   Instance.run(i, [ "eval", expr ]) |> Builtin.unwrap
 
 
@@ -55,220 +55,206 @@ test notFoundSuggestsTheEnclosingStdlibName = Instance.withInstance(fun i ->
   let nowhere = evalOutcome(i, "Stdlib.Nope.zzz(5)")
   if
     moved.exitCode != 0
-    && Stdlib.String.contains(moved.stderr, "Did you mean `Stdlib.display`?")
-    && Stdlib.String.contains(
-      unprefixed.stderr,
-      "Did you mean `Stdlib.display`?")
+    && String.contains(moved.stderr, "Did you mean `Stdlib.display`?")
+    && String.contains(unprefixed.stderr, "Did you mean `Stdlib.display`?")
     && nowhere.exitCode != 0
-    && Stdlib.String.contains(nowhere.stderr, "Stdlib.Nope.zzz not found")
-    && Stdlib.Bool.not(Stdlib.String.contains(nowhere.stderr, "Did you mean"))
+    && String.contains(nowhere.stderr, "Stdlib.Nope.zzz not found")
+    && Bool.not(String.contains(nowhere.stderr, "Did you mean"))
   then
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
+    Test.fail(
       $"Expected a suggestion for the moved name only; moved={moved.stderr}; "
       + $"unprefixed={unprefixed.stderr}; nowhere={nowhere.stderr}"))
 
 
 /// The written names <fn Darklang.Cli.Packages.Errors.stdlibSuggestion> would try, in order.
 let suggestionCandidates(name: String): List<String> =
-  Cli.Packages.Errors.stdlibSuggestionCandidates(Stdlib.String.split(name, "."))
-  |> Stdlib.List.map(fun((written, _)) -> written)
+  Cli.Packages.Errors.stdlibSuggestionCandidates(String.split(name, "."))
+  |> List.map(fun((written, _)) -> written)
 
 
 test stdlibSuggestionCandidatesWalkUpWithinStdlib =
-  Stdlib.Test.all(
+  Test.all(
     [ suggestionCandidates("Bool.not")
-      |> Stdlib.Test.equal([ "Stdlib.Bool.not", "Stdlib.not" ])
+      |> Test.equal([ "Stdlib.Bool.not", "Stdlib.not" ])
 
       suggestionCandidates("Int64.toString")
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ "Stdlib.Int64.toString"
           "Stdlib.toString"
           "Stdlib.String.fromInt64"
           "Stdlib.display" ])
 
       suggestionCandidates("Me.Utils.render")
-      |> Stdlib.Test.equal([ "Stdlib.Me.Utils.render" ])
+      |> Test.equal([ "Stdlib.Me.Utils.render" ])
 
       suggestionCandidates("Stdlib.Int64.toString")
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ "Stdlib.toString", "Stdlib.String.fromInt64", "Stdlib.display" ])
 
       suggestionCandidates("Stdlib.UInt8.toInt64")
-      |> Stdlib.Test.equal([ "Stdlib.toInt64", "Stdlib.Int64.fromUInt8" ])
+      |> Test.equal([ "Stdlib.toInt64", "Stdlib.Int64.fromUInt8" ])
 
-      suggestionCandidates("Stdlib.toRepr")
-      |> Stdlib.Test.equal([ "Stdlib.inspect" ])
+      suggestionCandidates("Stdlib.toRepr") |> Test.equal([ "Stdlib.inspect" ])
 
       suggestionCandidates("Stdlib.A.B.name")
-      |> Stdlib.Test.equal([ "Stdlib.A.name", "Stdlib.name" ])
+      |> Test.equal([ "Stdlib.A.name", "Stdlib.name" ])
 
       suggestionCandidates("Darklang.Stdlib.Int64.toString")
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         [ "Darklang.Stdlib.toString"
           "Darklang.Stdlib.String.fromInt64"
           "Darklang.Stdlib.display" ])
 
-      suggestionCandidates("Stdlib.display") |> Stdlib.Test.equal([])
+      suggestionCandidates("Stdlib.display") |> Test.equal([])
 
-      suggestionCandidates("Darklang.Cli.foo") |> Stdlib.Test.equal([])
+      suggestionCandidates("Darklang.Cli.foo") |> Test.equal([])
 
-      suggestionCandidates("toString") |> Stdlib.Test.equal([]) ])
+      suggestionCandidates("toString") |> Test.equal([]) ])
 
 
 test didYouMeanLooksOneModuleDown =
   Cli.Packages.Errors.didYouMean(
     SCM.Branch.mainBranchId,
     [ "Stdlib", "Http", "queryParam" ])
-  |> Stdlib.Test.equal([ "Stdlib.Http.Request.queryParam" ])
+  |> Test.equal([ "Stdlib.Http.Request.queryParam" ])
 
 
 test stdlibSuggestionFindsTheRealName =
   let branch = SCM.Branch.mainBranchId
   let suggest = fun name ->
-    Cli.Packages.Errors.stdlibSuggestion(branch, Stdlib.String.split(name, "."))
+    Cli.Packages.Errors.stdlibSuggestion(branch, String.split(name, "."))
 
-  Stdlib.Test.all(
-    [ suggest("Stdlib.Int64.toString")
-      |> Stdlib.Test.equal(Some("Stdlib.display"))
+  Test.all(
+    [ suggest("Stdlib.Int64.toString") |> Test.equal(Some("Stdlib.display"))
 
       suggest("Stdlib.UInt8.toInt64")
-      |> Stdlib.Test.equal(Some("Stdlib.Int64.fromUInt8"))
+      |> Test.equal(Some("Stdlib.Int64.fromUInt8"))
 
       suggest("Stdlib.List.Nope.length")
-      |> Stdlib.Test.equal(Some("Stdlib.List.length"))
+      |> Test.equal(Some("Stdlib.List.length"))
 
-      suggest("Bool.not") |> Stdlib.Test.equal(Some("Stdlib.Bool.not"))
+      suggest("Bool.not") |> Test.equal(Some("Stdlib.Bool.not"))
 
       suggest("Stdlib.String.fromBytes")
-      |> Stdlib.Test.equal(Some("Stdlib.Utf8.decode"))
+      |> Test.equal(Some("Stdlib.Utf8.decode"))
 
-      suggest("Bytes.toString") |> Stdlib.Test.equal(Some("Stdlib.Utf8.decode"))
+      suggest("Bytes.toString") |> Test.equal(Some("Stdlib.Utf8.decode"))
 
-      suggest("String.toBytes") |> Stdlib.Test.equal(Some("Stdlib.Utf8.encode"))
+      suggest("String.toBytes") |> Test.equal(Some("Stdlib.Utf8.encode"))
 
-      suggest("Stdlib.Int64.absoluteValue")
-      |> Stdlib.Test.equal(Some("Stdlib.abs"))
+      suggest("Stdlib.Int64.absoluteValue") |> Test.equal(Some("Stdlib.abs"))
 
       suggest("Stdlib.Char.toString")
-      |> Stdlib.Test.equal(Some("Stdlib.String.fromChar"))
+      |> Test.equal(Some("Stdlib.String.fromChar"))
 
-      suggest("List.concatMap")
-      |> Stdlib.Test.equal(Some("Stdlib.List.flatMap"))
+      suggest("List.concatMap") |> Test.equal(Some("Stdlib.List.flatMap"))
 
       suggest("Stdlib.Crypto.randomBytes")
-      |> Stdlib.Test.equal(Some("Stdlib.Bytes.random"))
+      |> Test.equal(Some("Stdlib.Bytes.random"))
 
       suggest("Stdlib.Char.fromString")
-      |> Stdlib.Test.equal(Some("Stdlib.String.head"))
+      |> Test.equal(Some("Stdlib.String.head"))
 
       suggest("Stdlib.String.lengthBytes")
-      |> Stdlib.Test.equal(Some("Stdlib.Bytes.length(Stdlib.Utf8.encode(s))"))
+      |> Test.equal(Some("Stdlib.Bytes.length(Stdlib.Utf8.encode(s))"))
 
       suggest("Stdlib.String.substring")
-      |> Stdlib.Test.equal(Some("Stdlib.String.slice"))
+      |> Test.equal(Some("Stdlib.String.slice"))
 
-      suggest("Stdlib.List.iteri")
-      |> Stdlib.Test.equal(Some("Stdlib.List.indexedMap"))
+      suggest("Stdlib.List.iteri") |> Test.equal(Some("Stdlib.List.indexedMap"))
 
-      suggest("List.enumerate")
-      |> Stdlib.Test.equal(Some("Stdlib.List.indexedMap"))
+      suggest("List.enumerate") |> Test.equal(Some("Stdlib.List.indexedMap"))
 
       suggest("Stdlib.Float64.format")
-      |> Stdlib.Test.equal(Some("Stdlib.Float64.toStringFixed"))
+      |> Test.equal(Some("Stdlib.Float64.toStringFixed"))
 
       suggest("Float64.toStringWithPrecision")
-      |> Stdlib.Test.equal(Some("Stdlib.Float64.toStringFixed"))
+      |> Test.equal(Some("Stdlib.Float64.toStringFixed"))
 
       suggest("Stdlib.String.words")
-      |> Stdlib.Test.equal(Some("Stdlib.String.splitOnWhitespace"))
+      |> Test.equal(Some("Stdlib.String.splitOnWhitespace"))
 
-      suggest("List.push") |> Stdlib.Test.equal(Some("Stdlib.List.append"))
+      suggest("List.push") |> Test.equal(Some("Stdlib.List.append"))
 
       suggest("Stdlib.Option.getUnsafe")
-      |> Stdlib.Test.equal(Some("Stdlib.Option.withDefault"))
+      |> Test.equal(Some("Stdlib.Option.withDefault"))
 
-      suggest("Char.fromInt")
-      |> Stdlib.Test.equal(Some("Stdlib.Char.fromCodepoint"))
+      suggest("Char.fromInt") |> Test.equal(Some("Stdlib.Char.fromCodepoint"))
 
-      suggest("Float.nan") |> Stdlib.Test.equal(Some("Stdlib.Float64.nan"))
+      suggest("Float.nan") |> Test.equal(Some("Stdlib.Float64.nan"))
 
       suggest("Stdlib.Int.maxValue")
-      |> Stdlib.Test.equal(Some("Stdlib.Int64.maxValue"))
+      |> Test.equal(Some("Stdlib.Int64.maxValue"))
 
       suggest("Stdlib.Result.unwrap")
-      |> Stdlib.Test.equal(Some("Stdlib.Result.withDefault"))
+      |> Test.equal(Some("Stdlib.Result.withDefault"))
 
-      suggest("Stdlib.Option.flatten")
-      |> Stdlib.Test.equal(Some("Stdlib.Option.join"))
+      suggest("Stdlib.Option.flatten") |> Test.equal(Some("Stdlib.Option.join"))
 
       suggest("Stdlib.Char.fromInt64")
-      |> Stdlib.Test.equal(Some("Stdlib.Char.fromCodepoint"))
+      |> Test.equal(Some("Stdlib.Char.fromCodepoint"))
 
-      suggest("Stdlib.Test.failWith")
-      |> Stdlib.Test.equal(Some("Stdlib.Test.fail"))
+      suggest("Stdlib.Test.failWith") |> Test.equal(Some("Stdlib.Test.fail"))
 
-      suggest("Stdlib.Json.Json")
-      |> Stdlib.Test.equal(Some("Stdlib.AltJson.Json"))
+      suggest("Stdlib.Json.Json") |> Test.equal(Some("Stdlib.AltJson.Json"))
 
-      suggest("Stdlib.DateTime.DateTime") |> Stdlib.Test.equal(Some("DateTime"))
+      suggest("Stdlib.DateTime.DateTime") |> Test.equal(Some("DateTime"))
 
-      suggest("Stdlib.raise") |> Stdlib.Test.equal(Some("Error(message)"))
+      suggest("Stdlib.raise") |> Test.equal(Some("Error(message)"))
 
-      suggest("Stdlib.eprintLine")
-      |> Stdlib.Test.equal(Some("Stdlib.printErrorLine"))
+      suggest("Stdlib.eprintLine") |> Test.equal(Some("Stdlib.printErrorLine"))
 
-      suggest("Stdlib.List.set") |> Stdlib.Test.equal(Some("Stdlib.List.setAt"))
+      suggest("Stdlib.List.set") |> Test.equal(Some("Stdlib.List.setAt"))
 
       suggest("Stdlib.List.mapWithIndex")
-      |> Stdlib.Test.equal(Some("Stdlib.List.indexedMap"))
+      |> Test.equal(Some("Stdlib.List.indexedMap"))
 
-      suggest("Stdlib.Int64.isEven") |> Stdlib.Test.equal(Some("n % 2 == 0"))
+      suggest("Stdlib.Int64.isEven") |> Test.equal(Some("n % 2 == 0"))
 
       suggest("Stdlib.Cli.Stderr.printLine")
-      |> Stdlib.Test.equal(Some("Stdlib.printErrorLine"))
+      |> Test.equal(Some("Stdlib.printErrorLine"))
 
       suggest("Stdlib.Cli.FileSystem.readFileAsString")
-      |> Stdlib.Test.equal(Some("Stdlib.Cli.File.readText"))
+      |> Test.equal(Some("Stdlib.Cli.File.readText"))
 
       suggest("Stdlib.Bytes.hexEncode")
-      |> Stdlib.Test.equal(Some("Stdlib.Base16.encode"))
+      |> Test.equal(Some("Stdlib.Base16.encode"))
 
-      suggest("Stdlib.List.find")
-      |> Stdlib.Test.equal(Some("Stdlib.List.findFirst"))
+      suggest("Stdlib.List.find") |> Test.equal(Some("Stdlib.List.findFirst"))
 
       suggest("Stdlib.String.lines")
-      |> Stdlib.Test.equal(Some("Stdlib.String.splitOnNewline"))
+      |> Test.equal(Some("Stdlib.String.splitOnNewline"))
 
       suggest("Stdlib.Cli.File.rename")
-      |> Stdlib.Test.equal(Some("Stdlib.Cli.File.move"))
+      |> Test.equal(Some("Stdlib.Cli.File.move"))
 
       suggest("Stdlib.Url.encode")
-      |> Stdlib.Test.equal(Some("Stdlib.Url.percentEncode"))
+      |> Test.equal(Some("Stdlib.Url.percentEncode"))
 
       suggest("Stdlib.Http.Url.decode")
-      |> Stdlib.Test.equal(Some("Stdlib.Url.percentDecode"))
+      |> Test.equal(Some("Stdlib.Url.percentDecode"))
 
       suggest("Stdlib.String.splitOnce")
-      |> Stdlib.Test.equal(Some("Stdlib.String.splitFirst"))
+      |> Test.equal(Some("Stdlib.String.splitFirst"))
 
       suggest("Stdlib.Json.parseToJson")
-      |> Stdlib.Test.equal(Some("Stdlib.AltJson.parse"))
+      |> Test.equal(Some("Stdlib.AltJson.parse"))
 
       suggest("Stdlib.Dict.fromListOverwritingDuplicates")
-      |> Stdlib.Test.equal(Some("Stdlib.Dict.fromList"))
+      |> Test.equal(Some("Stdlib.Dict.fromList"))
 
       suggest("Stdlib.DateTime.toIsoString")
-      |> Stdlib.Test.equal(Some("Stdlib.display"))
+      |> Test.equal(Some("Stdlib.display"))
 
       suggest("Stdlib.Cli.Process.exit")
-      |> Stdlib.Test.equal(Some("let main(args: List<String>): Int64"))
+      |> Test.equal(Some("let main(args: List<String>): Int64"))
 
       suggest("Stdlib.exit")
-      |> Stdlib.Test.equal(Some("let main(args: List<String>): Int64"))
+      |> Test.equal(Some("let main(args: List<String>): Int64"))
 
-      suggest("Stdlib.Nope.zzz") |> Stdlib.Test.equal(None) ])
+      suggest("Stdlib.Nope.zzz") |> Test.equal(None) ])
 
 
 // Each function <fn Darklang.Cli.Packages.Errors.otherLanguageNames> points at exists.
@@ -276,79 +262,73 @@ test otherLanguageNamesPointAtRealFunctions =
   let branch = SCM.Branch.mainBranchId
   let missing =
     Cli.Packages.Errors.otherLanguageNames()
-    |> Stdlib.List.map(fun((_, _, instead)) ->
-      Stdlib.String.split(instead, "(")
-      |> Stdlib.List.head
-      |> Stdlib.Option.withDefault(""))
-    |> Stdlib.List.filter(fun name ->
-      match Stdlib.String.split(name, ".") with
+    |> List.map(fun((_, _, instead)) ->
+      String.split(instead, "(")
+      |> List.head
+      |> Option.withDefault(""))
+    |> List.filter(fun name ->
+      match String.split(name, ".") with
       | ["Stdlib", ...rest] ->
         match Cli.Packages.Errors.splitLast(rest) with
         | Some((modules, fnName)) ->
           let location =
             LanguageTools.ProgramTypes.ItemLocation
               { owner = "Darklang"
-                modules = Stdlib.List.prepend(modules, "Stdlib")
+                modules = List.prepend(modules, "Stdlib")
                 name = fnName }
 
-          Stdlib.Option.isNone(
-            LanguageTools.PackageManager.findAny(branch, location))
+          Option.isNone(LanguageTools.PackageManager.findAny(branch, location))
         | None -> true
       | _ -> true)
 
-  missing |> Stdlib.Test.equal([])
+  missing |> Test.equal([])
 
 
 test closestNamesAreSpelledNear =
   let branch = SCM.Branch.mainBranchId
   let closest = fun name ->
-    Cli.Packages.Errors.closestNames(branch, Stdlib.String.split(name, "."))
+    Cli.Packages.Errors.closestNames(branch, String.split(name, "."))
 
-  Stdlib.Test.all(
-    [ closest("Stdlib.List.lenght")
-      |> Stdlib.Test.equal([ "Stdlib.List.length" ])
+  Test.all(
+    [ closest("Stdlib.List.lenght") |> Test.equal([ "Stdlib.List.length" ])
 
       closest("Stdlib.String.touppercase")
-      |> Stdlib.Test.equal([ "Stdlib.String.toUppercase" ])
+      |> Test.equal([ "Stdlib.String.toUppercase" ])
 
-      Stdlib.List.contains(
+      List.contains(
         closest("Stdlib.String.toUpper"),
         "Stdlib.String.toUppercase")
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
-      closest("String.lenght") |> Stdlib.Test.equal([ "Stdlib.String.length" ])
+      closest("String.lenght") |> Test.equal([ "Stdlib.String.length" ])
 
       closest("Darklang.Stdlib.List.revers")
-      |> Stdlib.Test.equal([ "Darklang.Stdlib.List.reverse" ])
+      |> Test.equal([ "Darklang.Stdlib.List.reverse" ])
 
-      closest("Stdlib.List.zzzzzzzz") |> Stdlib.Test.equal([])
+      closest("Stdlib.List.zzzzzzzz") |> Test.equal([])
 
-      closest("Stdlib.Nope.zzz") |> Stdlib.Test.equal([])
+      closest("Stdlib.Nope.zzz") |> Test.equal([])
 
-      closest("lenght") |> Stdlib.Test.equal([])
+      closest("lenght") |> Test.equal([])
 
-      closest("Stdlib.List.member")
-      |> Stdlib.Test.equal([ "Stdlib.List.contains" ])
+      closest("Stdlib.List.member") |> Test.equal([ "Stdlib.List.contains" ])
 
-      closest("Stdlib.String.size")
-      |> Stdlib.Test.equal([ "Stdlib.String.length" ]) ])
+      closest("Stdlib.String.size") |> Test.equal([ "Stdlib.String.length" ]) ])
 
 
 // A function name for an operator points at the operator, when the type has it.
 test operatorNamesSuggestTheOperator =
   let branch = SCM.Branch.mainBranchId
   let suggest = fun name ->
-    Cli.Packages.Errors.operatorSuggestion(
-      branch,
-      Stdlib.String.split(name, "."))
+    Cli.Packages.Errors.operatorSuggestion(branch, String.split(name, "."))
 
-  Stdlib.Test.all(
-    [ suggest("Stdlib.Int64.modulo") |> Stdlib.Test.equal(Some("a % b"))
-      suggest("Int64.modulo") |> Stdlib.Test.equal(Some("a % b"))
-      suggest("Stdlib.Float64.pow") |> Stdlib.Test.equal(Some("a ** b"))
-      suggest("Stdlib.String.modulo") |> Stdlib.Test.equal(None)
-      suggest("Stdlib.Int64.zzz") |> Stdlib.Test.equal(None)
-      suggest("modulo") |> Stdlib.Test.equal(None) ])
+  Test.all(
+    [ suggest("Stdlib.Int64.modulo") |> Test.equal(Some("a % b"))
+      suggest("Int64.modulo") |> Test.equal(Some("a % b"))
+      suggest("Stdlib.Float64.pow") |> Test.equal(Some("a ** b"))
+      suggest("Stdlib.String.modulo") |> Test.equal(None)
+      suggest("Stdlib.Int64.zzz") |> Test.equal(None)
+      suggest("modulo") |> Test.equal(None) ])
 
 
 // `Stdlib.Int64.modulo` said only "not found", and searching for it never showed `%`.
@@ -357,13 +337,12 @@ test int64ModuloSuggestsPercent = Instance.withInstance(fun i ->
   let searched = Instance.said(i, [ "search", "Int64.modulo", "--fn" ])
   if
     evaluated.exitCode != 0
-    && Stdlib.String.contains(evaluated.stderr, "Did you mean `a % b`?")
-    && Stdlib.String.contains(searched, "Int64.modulo is the operator: a % b")
+    && String.contains(evaluated.stderr, "Did you mean `a % b`?")
+    && String.contains(searched, "Int64.modulo is the operator: a % b")
   then
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
-      $"Expected `a % b`; eval={evaluated.stderr}; search={searched}"))
+    Test.fail($"Expected `a % b`; eval={evaluated.stderr}; search={searched}"))
 
 
 // `Stdlib.Int64.add` pointed only at `+`, which wraps on overflow.
@@ -371,14 +350,13 @@ test int64AddSuggestsCheckedToo = Instance.withInstance(fun i ->
   let evaluated = evalOutcome(i, "Stdlib.Int64.add(7, 3)")
   if
     evaluated.exitCode != 0
-    && Stdlib.String.contains(
+    && String.contains(
       evaluated.stderr,
       "Did you mean `a + b` or `Stdlib.Int64.checkedAdd`?")
   then
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
-      $"Expected `a + b` and checkedAdd; eval={evaluated.stderr}"))
+    Test.fail($"Expected `a + b` and checkedAdd; eval={evaluated.stderr}"))
 
 
 // A misspelt name gets the names spelled near it, on eval and on save.
@@ -397,12 +375,9 @@ test notFoundSuggestsNamesSpelledNear = Instance.withInstance(fun i ->
 
   if
     evaluated.exitCode != 0
-    && Stdlib.String.contains(
-      evaluated.stderr,
-      "Did you mean `Stdlib.List.length`?")
-    && Stdlib.String.contains(saved, "Did you mean `Stdlib.List.length`?")
+    && String.contains(evaluated.stderr, "Did you mean `Stdlib.List.length`?")
+    && String.contains(saved, "Did you mean `Stdlib.List.length`?")
   then
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
-      $"Expected a near name; eval={evaluated.stderr}; save={saved}"))
+    Test.fail($"Expected a near name; eval={evaluated.stderr}; save={saved}"))

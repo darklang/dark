@@ -9,13 +9,9 @@ let knownKeys(): List<String> =
 /// The key a typo most likely meant, when one is obvious: the part after the dot alone
 /// (`record` for `trace.record`), or else the one nearest key. A tie is not obvious.
 let nearestKey(key: String): Option<String> =
-  let lower = Stdlib.String.toLowercase(key)
+  let lower = String.toLowercase(key)
   let keys = knownKeys()
-  let bySuffix =
-    keys
-    |> Stdlib.List.filter(fun k ->
-      Stdlib.String.endsWith(Stdlib.String.toLowercase(k), "." + lower))
-
+  let bySuffix = keys |> List.filter(fun k -> String.endsWith(String.toLowercase(k), "." + lower))
   match bySuffix with
   | [only] -> Some(only)
   | _ ->
@@ -139,8 +135,8 @@ let current(s: Setting): Current =
 /// What applies while <param key> is not set, when `config list` says.
 let defaultOf(key: String): Option<String> =
   settings()
-  |> Stdlib.List.findFirst(fun s -> s.key == key)
-  |> Stdlib.Option.map(fun s -> s.byDefault)
+  |> List.findFirst(fun s -> s.key == key)
+  |> Option.map(fun s -> s.byDefault)
 
 
 let unknownKeyMessage(key: String): String =
@@ -153,91 +149,91 @@ let unknownKeyMessage(key: String): String =
 
 
 let execute(state: AppState, args: List<String>): AppState =
-  let wantsJson = Stdlib.List.contains(args, "--json")
-  let args = args |> Stdlib.List.filter(fun a -> a != "--json")
+  let wantsJson = List.contains(args, "--json")
+  let args = args |> List.filter(fun a -> a != "--json")
   match args with
-  | ["get", key] when Stdlib.List.contains(knownKeys(), key) ->
+  | ["get", key] when List.contains(knownKeys(), key) ->
     match LanguageTools.LocalStore.configGet(key) with
-    | Some(value) -> Stdlib.printLine($"{key} = {value}")
+    | Some(value) -> printLine($"{key} = {value}")
     | None ->
       match defaultOf(key) with
-      | Some(d) -> Stdlib.printLine($"{key} is not set (default: {d})")
-      | None -> Stdlib.printLine($"{key} is not set")
+      | Some(d) -> printLine($"{key} is not set (default: {d})")
+      | None -> printLine($"{key} is not set")
 
     state
-  | ["set", key, value] when Stdlib.List.contains(knownKeys(), key) ->
+  | ["set", key, value] when List.contains(knownKeys(), key) ->
     match LanguageTools.LocalStore.configSet(key, value) with
     | Error(problem) ->
-      printErr(problem)
-      { state with exitCode = 1 }
+      printError(problem)
+      failed(state)
     | Ok(_) ->
-      Stdlib.printLine(Stdlib.Cli.UI.Colors.success($"Set {key} = {value}"))
+      printLine(Cli.UI.Colors.success($"Set {key} = {value}"))
       state
-  | ["unset", key] when Stdlib.List.contains(knownKeys(), key) ->
+  | ["unset", key] when List.contains(knownKeys(), key) ->
     match LanguageTools.LocalStore.configUnset(key) with
     | Error(problem) ->
-      printErr(problem)
-      { state with exitCode = 1 }
+      printError(problem)
+      failed(state)
     | Ok(_) ->
       let back =
         match defaultOf(key) with
         | Some(d) -> $" ({d})"
         | None -> ""
 
-      Stdlib.printLine(Stdlib.Cli.UI.Colors.success($"{key} is back to its default{back}"))
+      printLine(Cli.UI.Colors.success($"{key} is back to its default{back}"))
       state
   | ["get", key] ->
-    printErr(unknownKeyMessage(key))
-    { state with exitCode = 1 }
+    printError(unknownKeyMessage(key))
+    failed(state)
   | ["unset", key] ->
-    printErr(unknownKeyMessage(key))
-    { state with exitCode = 1 }
+    printError(unknownKeyMessage(key))
+    failed(state)
   | ["set", key, _] ->
-    printErr(unknownKeyMessage(key))
-    { state with exitCode = 1 }
+    printError(unknownKeyMessage(key))
+    failed(state)
   | [] | ["list"] ->
-    let rows = settings() |> Stdlib.List.map(current)
+    let rows = settings() |> List.map(current)
     if wantsJson then
-      if printJson(Stdlib.Json.checkedSerialize<List<Current>>(rows)) then
+      if printJson(Json.checkedSerialize<List<Current>>(rows)) then
         state
       else
-        { state with exitCode = 1 }
+        failed(state)
     else
       let valueWidth =
         rows
-        |> Stdlib.List.fold(0, fun(w, r) ->
-          let rw = Stdlib.String.displayWidth(r.value)
+        |> List.fold(0, fun(w, r) ->
+          let rw = String.displayWidth(r.value)
           if rw > w then rw else w)
 
       let lines =
         rows
-        |> Stdlib.List.map(fun r ->
-          let key = Stdlib.Text.padEndToWidth(r.key, 28)
-          let value = Stdlib.Text.padEndToWidth(r.value, valueWidth + 2)
-          let source = Stdlib.Text.padEndToWidth(r.source, 9)
+        |> List.map(fun r ->
+          let key = Text.padEndToWidth(r.key, 28)
+          let value = Text.padEndToWidth(r.value, valueWidth + 2)
+          let source = Text.padEndToWidth(r.source, 9)
           $"  {key}{value}{source}{r.what}")
 
-      Stdlib.List.flatten(
+      List.flatten(
         [ [ "Common configuration keys:", "" ]
           lines
           [ ""
             "Use 'config get <key>' to read a value"
             "Use 'config set <key> <value>' to set a value"
             "Use 'config unset <key>' to go back to the default" ] ])
-      |> Stdlib.printLines
+      |> printLines
 
       state
   | _ ->
-    printErr("Invalid arguments")
-    Stdlib.printErrorLine("")
-    Stdlib.printErrorLine(help(state))
-    { state with exitCode = 1 }
+    printError("Invalid arguments")
+    printErrorLine("")
+    printErrorLine(help(state))
+    failed(state)
 
 
 let complete(_state: AppState, args: List<String>): List<Completion.CompletionItem> =
   match args with
-  | [] -> [ "get", "set", "unset", "list" ] |> Stdlib.List.map(Completion.simple)
-  | ["get"] | ["set"] | ["unset"] -> knownKeys() |> Stdlib.List.map(Completion.simple)
+  | [] -> [ "get", "set", "unset", "list" ] |> List.map(Completion.simple)
+  | ["get"] | ["set"] | ["unset"] -> knownKeys() |> List.map(Completion.simple)
   | _ -> []
 
 
@@ -256,4 +252,4 @@ let help(_state: AppState): String =
     "`config list` names every key a person sets: its value, and whether that was set, came from"
     "the environment, or is the default. Any other key is refused."
     "http.loopback, http.private and trace.record are yours alone: code you run cannot change them." ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")

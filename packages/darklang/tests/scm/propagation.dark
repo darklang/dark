@@ -24,11 +24,11 @@ test aDependentRepointsWhenItsDependencyMoves =
   let edit = Authoring.author(m, "let base'(x: Int64): Int64 = x + 1000")
   let v2 = Authoring.fnHash(m, "base'")
   let repointed = Authoring.cascade(m, "base'", v1, v2)
-  Stdlib.Test.all(
+  Test.all(
     [ Authoring.ok(setup)
       Authoring.ok(edit)
-      v2 |> Stdlib.Test.notEqual(v1)
-      repointed |> Stdlib.Test.equal(Ok([ "dep" ]))
+      v2 |> Test.notEqual(v1)
+      repointed |> Test.equal(Ok([ "dep" ]))
       Authoring.moved(depBefore, Authoring.fnHash(m, "dep")) ])
 
 
@@ -45,10 +45,10 @@ test aFunctionCalledOnlyInADictionaryKeyFollowsEdits =
   let v1 = Authoring.fnHash(m, "key")
   let edit = Authoring.author(m, "let key(x: Int64): Int64 = x + 62")
   let repointed = Authoring.cascade(m, "key", v1, Authoring.fnHash(m, "key"))
-  Stdlib.Test.all(
+  Test.all(
     [ Authoring.ok(setup)
       Authoring.ok(edit)
-      repointed |> Stdlib.Test.equal(Ok([ "pairs" ]))
+      repointed |> Test.equal(Ok([ "pairs" ]))
       Authoring.moved(pairsBefore, Authoring.fnHash(m, "pairs")) ])
 
 
@@ -65,10 +65,10 @@ test theCascadeIsTransitive =
   let v1 = Authoring.fnHash(m, "a")
   let edit = Authoring.author(m, "let a(x: Int64): Int64 = x + 2000")
   let repointed = Authoring.cascade(m, "a", v1, Authoring.fnHash(m, "a"))
-  Stdlib.Test.all(
+  Test.all(
     [ Authoring.ok(setup)
       Authoring.ok(edit)
-      repointed |> Stdlib.Test.equal(Ok([ "b", "c" ]))
+      repointed |> Test.equal(Ok([ "b", "c" ]))
       Authoring.moved(cBefore, Authoring.fnHash(m, "c")) ])
 
 
@@ -81,23 +81,23 @@ test everyDependentMovesNotJustTheFirst =
 
   let v1 = Authoring.fnHash(m, "shared")
   let edit = Authoring.author(m, "let shared(x: Int64): Int64 = x + 3000")
-  Stdlib.Test.all(
+  Test.all(
     [ Authoring.ok(setup)
       Authoring.ok(edit)
       Authoring.cascade(m, "shared", v1, Authoring.fnHash(m, "shared"))
-      |> Stdlib.Test.equal(Ok([ "one", "three", "two" ])) ])
+      |> Test.equal(Ok([ "one", "three", "two" ])) ])
 
 
 // A caller under another owner follows too, and so does what calls it back from ours.
 test theCascadeCrossesOwners =
   let m = "PropTestOwner"
   let setup =
-    Stdlib.Result.andThen(
+    Result.andThen(
       Authoring.author(
         m,
         "let base'(x: Int64): Int64 = x + 1\nlet mine(x: Int64): Int64 = (Tests.PropTestOwner.base'(x)) + 10"),
       fun _ ->
-        Stdlib.Result.andThen(
+        Result.andThen(
           Authoring.authorAs(
             "Zz",
             m,
@@ -113,11 +113,11 @@ test theCascadeCrossesOwners =
   let bridgeBefore = Authoring.fnHash(m, "bridge")
   let v1 = Authoring.fnHash(m, "base'")
   let edit = Authoring.author(m, "let base'(x: Int64): Int64 = x + 5000")
-  Stdlib.Test.all(
+  Test.all(
     [ Authoring.ok(setup)
       Authoring.ok(edit)
       Authoring.cascade(m, "base'", v1, Authoring.fnHash(m, "base'"))
-      |> Stdlib.Test.equal(Ok([ "bridge", "mine", "theirs" ]))
+      |> Test.equal(Ok([ "bridge", "mine", "theirs" ]))
 
       Authoring.moved(theirsBefore, Authoring.hashIn(fn, theirs))
       Authoring.moved(bridgeBefore, Authoring.fnHash(m, "bridge")) ])
@@ -135,10 +135,10 @@ test aSourceThatDidNotMoveRepointsNothing =
 
   let depBefore = Authoring.fnHash(m, "dep")
   let v1 = Authoring.fnHash(m, "base'")
-  Stdlib.Test.all(
+  Test.all(
     [ Authoring.ok(setup)
-      Authoring.cascade(m, "base'", v1, v1) |> Stdlib.Test.equal(Ok([]))
-      Authoring.fnHash(m, "dep") |> Stdlib.Test.equal(depBefore) ])
+      Authoring.cascade(m, "base'", v1, v1) |> Test.equal(Ok([]))
+      Authoring.fnHash(m, "dep") |> Test.equal(depBefore) ])
 
 
 // Whichever side is parsed first has a forward reference. If SCC-aware hashing got this
@@ -152,12 +152,10 @@ test aMutuallyRecursivePairAuthors =
 
   let a = Authoring.fnHash(m, "a")
   let b = Authoring.fnHash(m, "b")
-  Stdlib.Test.all(
+  Test.all(
     [ Authoring.ok(setup)
-      Stdlib.Option.isSome(a) && Stdlib.Option.isSome(b)
-      |> Stdlib.Test.equal(true)
-
-      a |> Stdlib.Test.notEqual(b) ])
+      Option.isSome(a) && Option.isSome(b) |> Test.equal(true)
+      a |> Test.notEqual(b) ])
 
 
 // Three edits with no commit between, each cascading. The dependent must end on the LAST
@@ -171,9 +169,9 @@ test afterSeveralEditsTheDependentLandsOnTheFinalVersion =
         "let rd(x: Int64): Int64 = (Tests.PropTestFinal.r(x)) + 0" ])
 
   let edit(
-    prev: Stdlib.Option.Option<LanguageTools.ProgramTypes.Hash>,
+    prev: Option.Option<LanguageTools.ProgramTypes.Hash>,
     n: String)
-    : Stdlib.Option.Option<LanguageTools.ProgramTypes.Hash> =
+    : Option.Option<LanguageTools.ProgramTypes.Hash> =
     let _ = Authoring.author(m, $"let r(x: Int64): Int64 = x + {n}")
     let next = Authoring.fnHash(m, "r")
     let _ = Authoring.cascade(m, "r", prev, next)
@@ -183,25 +181,25 @@ test afterSeveralEditsTheDependentLandsOnTheFinalVersion =
   let r1 = edit(r0, "10")
   let r2 = edit(r1, "20")
   let r3 = edit(r2, "30")
-  let versions = [ r0, r1, r2, r3 ] |> Stdlib.List.filterMap(fun h -> h)
-  let final = Stdlib.List.last(versions)
+  let versions = [ r0, r1, r2, r3 ] |> List.filterMap(fun h -> h)
+  let final = List.last(versions)
   let rdDeps =
     match Authoring.fnHash(m, "rd") with
-    | Some(h) -> SCM.Deps.dependenciesOf(h) |> Stdlib.List.map(fun((d, _)) -> d)
+    | Some(h) -> SCM.Deps.dependenciesOf(h) |> List.map(fun((d, _)) -> d)
     | None -> []
 
-  let earlier = versions |> Stdlib.List.filter(fun h -> Some(h) != final)
-  Stdlib.Test.all(
+  let earlier = versions |> List.filter(fun h -> Some(h) != final)
+  Test.all(
     [ Authoring.ok(setup)
-      Stdlib.List.length(versions) |> Stdlib.Test.equal(4)
+      List.length(versions) |> Test.equal(4)
 
-      Authoring.fnHash(m, "r") |> Stdlib.Test.equal(final)
+      Authoring.fnHash(m, "r") |> Test.equal(final)
 
-      (final |> Stdlib.Option.map(fun f -> Stdlib.List.contains(rdDeps, f)))
-      |> Stdlib.Test.equal(Some(true))
+      (final |> Option.map(fun f -> List.contains(rdDeps, f)))
+      |> Test.equal(Some(true))
 
-      (earlier |> Stdlib.List.filter(fun h -> Stdlib.List.contains(rdDeps, h)))
-      |> Stdlib.Test.equal([]) ])
+      (earlier |> List.filter(fun h -> List.contains(rdDeps, h)))
+      |> Test.equal([]) ])
 
 
 // `sh1` and `sh2` have the same body, so they are ONE item at two names. Editing `sh1`
@@ -223,17 +221,17 @@ test identicalContentAtTwoNamesRepointsOnlyTheEditedNamesCallers =
   let d2Before = Authoring.fnHash(m, "d2")
   let v1 = Authoring.fnHash(m, "sh1")
   let edit = Authoring.author(m, "let sh1(x: Int64): Int64 = x + 88")
-  Stdlib.Test.all(
+  Test.all(
     [ Authoring.ok(setup)
       Authoring.ok(edit)
-      v1 |> Stdlib.Test.equal(sh2Before)
+      v1 |> Test.equal(sh2Before)
 
       Authoring.cascade(m, "sh1", v1, Authoring.fnHash(m, "sh1"))
-      |> Stdlib.Test.equal(Ok([ "d1" ]))
+      |> Test.equal(Ok([ "d1" ]))
 
       Authoring.moved(d1Before, Authoring.fnHash(m, "d1"))
-      Authoring.fnHash(m, "d2") |> Stdlib.Test.equal(d2Before)
-      Authoring.fnHash(m, "sh2") |> Stdlib.Test.equal(sh2Before) ])
+      Authoring.fnHash(m, "d2") |> Test.equal(d2Before)
+      Authoring.fnHash(m, "sh2") |> Test.equal(sh2Before) ])
 
 
 // `g`'s first body is the same as `same`'s. `f` moved off that body when `g` was edited,
@@ -253,22 +251,22 @@ test editingAnItemThatSharedACallersOldDependencyLeavesTheCallerAlone =
   let fBefore = Authoring.fnHash(m, "f")
   let same1 = Authoring.fnHash(m, "same")
   let edit = Authoring.author(m, "let same(x: Int64): Int64 = x + 100")
-  Stdlib.Test.all(
+  Test.all(
     [ Authoring.ok(setup)
       Authoring.ok(gEdit)
-      gCascade |> Stdlib.Test.equal(Ok([ "f" ]))
+      gCascade |> Test.equal(Ok([ "f" ]))
       Authoring.ok(twin)
-      same1 |> Stdlib.Test.equal(g1)
+      same1 |> Test.equal(g1)
       Authoring.ok(edit)
       Authoring.cascade(m, "same", same1, Authoring.fnHash(m, "same"))
-      |> Stdlib.Test.equal(Ok([]))
+      |> Test.equal(Ok([]))
 
-      Authoring.fnHash(m, "f") |> Stdlib.Test.equal(fBefore) ])
+      Authoring.fnHash(m, "f") |> Test.equal(fBefore) ])
 
 
 // A repoint records that it FOLLOWED, which is how `dark status` and `dark commit` tell
 // what you edited from what came along.
-let repointIsReportedAsFollowedOnMain(unit: Unit): Stdlib.Test.Result =
+let repointIsReportedAsFollowedOnMain(unit: Unit): Test.Result =
   let m = "PropTestProv"
   let setup =
     Authoring.authorAll(
@@ -283,34 +281,31 @@ let repointIsReportedAsFollowedOnMain(unit: Unit): Stdlib.Test.Result =
     Authoring.cascade(m, "base'", v1, Authoring.fnHash(m, "base'"))
 
   let followed = SCM.PackageOps.propagatedNames()
-  Stdlib.Test.all(
+  Test.all(
     [ Authoring.ok(setup)
       Authoring.ok(edit)
-      repointed |> Stdlib.Test.equal(Ok([ "dependent" ]))
+      repointed |> Test.equal(Ok([ "dependent" ]))
 
-      Stdlib.List.contains(followedBefore, "Tests.PropTestProv.dependent")
-      |> Stdlib.Test.equal(false)
+      List.contains(followedBefore, "Tests.PropTestProv.dependent")
+      |> Test.equal(false)
 
-      Stdlib.List.contains(followed, "Tests.PropTestProv.dependent")
-      |> Stdlib.Test.equal(true)
+      List.contains(followed, "Tests.PropTestProv.dependent")
+      |> Test.equal(true)
 
-      Stdlib.List.contains(followed, "Tests.PropTestProv.base'")
-      |> Stdlib.Test.equal(false) ])
+      List.contains(followed, "Tests.PropTestProv.base'")
+      |> Test.equal(false) ])
 
 
 test aRepointIsReportedAsFollowed =
   // Run on main because the fixtures write to main.
-  let defaults = Stdlib.Test.Process.defaults()
+  let defaults = Test.Process.defaults()
   let options = { defaults with branch = Some(SCM.Branch.mainBranchId) }
-  match Stdlib.Test.Process.run(
-          options,
-          repointIsReportedAsFollowedOnMain,
-          ()) with
-  | Error(message) -> Stdlib.Test.fail(message)
+  match Test.Process.run(options, repointIsReportedAsFollowedOnMain, ()) with
+  | Error(message) -> Test.fail(message)
   | Ok(output) ->
     match output.result with
     | Ok(result) -> result
-    | Error(message) -> Stdlib.Test.fail(message)
+    | Error(message) -> Test.fail(message)
 
 
 // Propagating an edit that already propagated authors nothing. `dark commit` runs this
@@ -330,12 +325,12 @@ test propagatingAnAlreadyPropagatedEditAuthorsNothing =
   let first = Authoring.cascade(m, "base'", v1, v2)
   let depAfterFirst = Authoring.fnHash(m, "dep")
   let second = Authoring.cascade(m, "base'", v1, v2)
-  Stdlib.Test.all(
+  Test.all(
     [ Authoring.ok(setup)
       Authoring.ok(edit)
-      first |> Stdlib.Test.equal(Ok([ "dep" ]))
-      second |> Stdlib.Test.equal(Ok([]))
-      Authoring.fnHash(m, "dep") |> Stdlib.Test.equal(depAfterFirst) ])
+      first |> Test.equal(Ok([ "dep" ]))
+      second |> Test.equal(Ok([]))
+      Authoring.fnHash(m, "dep") |> Test.equal(depAfterFirst) ])
 
 
 // Propagation is kind-specific throughout, so a fn's coverage says nothing about a type's.
@@ -352,12 +347,12 @@ test aFnUsingATypeRepointsWhenTheTypeMoves =
   let v1 = Authoring.hashIn(ty, Authoring.loc(m, "Rec"))
   let edit = Authoring.author(m, "type Rec = { a: Int64, b: Int64 }")
   let v2 = Authoring.hashIn(ty, Authoring.loc(m, "Rec"))
-  Stdlib.Test.all(
+  Test.all(
     [ Authoring.ok(setup)
       Authoring.ok(edit)
-      v2 |> Stdlib.Test.notEqual(v1)
+      v2 |> Test.notEqual(v1)
       Authoring.cascadeKind(ty, Authoring.loc(m, "Rec"), v1, v2)
-      |> Stdlib.Test.equal(Ok([ "mk" ]))
+      |> Test.equal(Ok([ "mk" ]))
 
       Authoring.moved(mkBefore, Authoring.fnHash(m, "mk")) ])
 
@@ -375,12 +370,12 @@ test aFnReadingAValueRepointsWhenTheValueMoves =
   let v1 = Authoring.hashIn(vk, Authoring.loc(m, "basis"))
   let edit = Authoring.author(m, "val basis = 500")
   let v2 = Authoring.hashIn(vk, Authoring.loc(m, "basis"))
-  Stdlib.Test.all(
+  Test.all(
     [ Authoring.ok(setup)
       Authoring.ok(edit)
-      v2 |> Stdlib.Test.notEqual(v1)
+      v2 |> Test.notEqual(v1)
       Authoring.cascadeKind(vk, Authoring.loc(m, "basis"), v1, v2)
-      |> Stdlib.Test.equal(Ok([ "reads" ]))
+      |> Test.equal(Ok([ "reads" ]))
 
       Authoring.moved(readsBefore, Authoring.fnHash(m, "reads")) ])
 
@@ -398,11 +393,11 @@ test aTestGetsANewHashWhenAFnItUsesMoves =
   let testBefore = Authoring.hashIn(tk, Authoring.loc(m, "usesBase"))
   let v1 = Authoring.fnHash(m, "base'")
   let edit = Authoring.author(m, "let base'(x: Int64): Int64 = (x + 100)")
-  Stdlib.Test.all(
+  Test.all(
     [ Authoring.ok(setup)
       Authoring.ok(edit)
       Authoring.cascade(m, "base'", v1, Authoring.fnHash(m, "base'"))
-      |> Stdlib.Test.equal(Ok([ "usesBase" ]))
+      |> Test.equal(Ok([ "usesBase" ]))
 
       Authoring.moved(
         testBefore,
@@ -426,11 +421,11 @@ test aSetNameAtANewNameLeavesTheOldNameBound =
             None) ])
     | None -> Error("old is not bound")
 
-  Stdlib.Test.all(
+  Test.all(
     [ Authoring.ok(setup)
       Authoring.ok(named)
-      Authoring.fnHash(m, "new") |> Stdlib.Test.equal(h)
-      Authoring.fnHash(m, "old") |> Stdlib.Test.equal(h) ])
+      Authoring.fnHash(m, "new") |> Test.equal(h)
+      Authoring.fnHash(m, "old") |> Test.equal(h) ])
 
 
 // Callers are tracked by the NAME they wrote.
@@ -453,13 +448,13 @@ test aCallerOfEitherNameOfOneBodyIsFoundByThatName =
         "let caller(x: Int64): Int64 = (Tests.TwinTwo.twin(x)) + 10" ])
 
   let callersOf(m: String): Int64 =
-    Stdlib.List.length(
+    List.length(
       SCM.Deps.dependentsFor(
         SCM.PackageOps.currentBranch(),
         [ (Authoring.loc(m, "twin"), fn) ]))
 
-  Stdlib.Test.all(
+  Test.all(
     [ Authoring.ok(setup)
       Authoring.ok(setup2)
-      callersOf("TwinOne") > 0 |> Stdlib.Test.equal(true)
-      callersOf("TwinTwo") > 0 |> Stdlib.Test.equal(true) ])
+      callersOf("TwinOne") > 0 |> Test.equal(true)
+      callersOf("TwinTwo") > 0 |> Test.equal(true) ])

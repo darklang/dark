@@ -9,9 +9,9 @@ test aGetPrintsStatusHeadersAndBody = Instance.withInstance(fun i ->
   let (code, out, err) =
     Instance.streams(i, [ "request", router, "GET", "/hello" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "a 200")
-      Stdlib.Test.equal(
+      Test.equal(
         out,
         "200 OK\nServer: darklang\nContent-Type: text/plain; charset=utf-8\nStrict-Transport-Security: max-age=31536000; includeSubDomains\n\nHello, World!")
 
@@ -32,7 +32,7 @@ test theHandlerSeesWhatServeHandsIt = Instance.withInstance(fun i ->
   let (code, out, _) =
     Instance.streams(i, [ "request", "Me.Seen.router", "GET", "/a?b=1" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "a 200")
       Instance.says(
         out,
@@ -54,7 +54,7 @@ test aPostTakesItsBodyFromStdin = Instance.withInstance(fun i ->
         "-" ],
       "ping \"quoted\" {x}")
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "the echo")
       Instance.says(out, "200 OK", "the status")
       Instance.says(out, "\n\nping \"quoted\" {x}", "the body, as sent") ]))
@@ -64,30 +64,29 @@ test serveTakesAllowHost =
   let parse = fun args ->
     Cli.Http.Serve.parseArgs(args, Cli.Http.Serve.defaultArgs())
 
-  Stdlib.Test.all(
+  Test.all(
     [ (parse(
          [ "My.router"
            "--allow-host"
            "a.test, b.test"
            "--allow-host"
            "c.test" ])).allowHosts
-      |> Stdlib.Test.equal([ "a.test", "b.test", "c.test" ])
+      |> Test.equal([ "a.test", "b.test", "c.test" ])
 
       (parse([ "My.router", "--allow-host", " , " ])).error
-      |> Stdlib.Test.equal(
-        Some("Invalid --allow-host: give names, comma-separated"))
+      |> Test.equal(Some("Invalid --allow-host: give names, comma-separated"))
 
       Cli.Accepts.check(
         "serve",
         Cli.Registry.acceptsServe(),
         [ "My.router", "--allow-host", "a.test" ])
-      |> Stdlib.Test.equal(None)
+      |> Test.equal(None)
 
-      Stdlib.List.length(
+      List.length(
         (Cli.Http.Serve.configFor(
            parse([ "My.router", "--allow-host", "a.test" ]))).middleware)
-      |> Stdlib.Test.equal(
-        Stdlib.List.length(
+      |> Test.equal(
+        List.length(
           (Cli.Http.Serve.configFor(parse([ "My.router" ]))).middleware)
         + 1) ])
 
@@ -96,6 +95,6 @@ test aRouteTheRouterDoesNotHaveIsItsAnswer = Instance.withInstance(fun i ->
   let (code, out, _) =
     Instance.streams(i, [ "request", router, "GET", "/nope" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "a 404 is an answer, not a failure")
       Instance.says(out, "404 Not Found", "the status") ]))

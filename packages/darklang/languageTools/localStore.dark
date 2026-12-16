@@ -94,4 +94,4 @@ let backups(action: BackupAction): Result<List<Backup>, String> =
 
 /// Write a copy of this instance's store to <param path>, WAL included.
 let snapshotTo(path: String): Result<Unit, String> =
-  backups(BackupAction.SnapshotTo(path)) |> Stdlib.Result.map(fun _ -> ())
+  backups(BackupAction.SnapshotTo(path)) |> Result.map(fun _ -> ())

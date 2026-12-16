@@ -4,7 +4,7 @@ module Darklang.LanguageTools.Parser.RoundTrip.Tests
 // backend/tests/Tests/LibParser.RoundTrip.Tests.fs; helpers are in roundTrip.dark.
 
 test sourceFiles =
-  Stdlib.Test.all(
+  Test.all(
     [ // Source files pretty-print declarations and trailing expressions together.
       roundTrip(
         "simple script",
@@ -27,12 +27,12 @@ test sourceFiles =
 
       parsesOk(
         "module-relative calls parse on the editor's path",
-        "let bumped(xs: List<Int64>): List<Int64> =\n  List.map(xs, fun y -> y + 1)\n\nlet shown(n: Int64): String =\n  Stdlib.display(n)",
+        "let bumped(xs: List<Int64>): List<Int64> =\n  Mine.map(xs, fun y -> y + 1)\n\nlet shown(n: Int64): String =\n  Stdlib.display(n)",
         [ [ "xs" ], [ "n" ] ],
-        [ [ "List", "map" ] ])
+        [ [ "Mine", "map" ] ])
 
       // an impl that names an existing fn prints as an alias line, escaped like the trait
       roundTrip(
         "keyword-named trait method and its impl alias",
         "trait Pick<'a> =\n  let `match`(x: 'a): String\n\nimpl Pick for String =\n  let `match` = Stdlib.String.trim",
-        "trait Pick<'a> =\n  let `match`(x: 'a): String\n\nimpl Pick for String =\n  let `match` = Stdlib.String.trim") ])
+        "trait Pick<'a> =\n  let `match`(x: 'a): String\n\nimpl Pick for String =\n  let `match` = String.trim") ])

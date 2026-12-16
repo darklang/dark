@@ -15,7 +15,7 @@ module PermissionsGrammar =
     Cli.Permissions.Command.replacePolicy(
       [ "; file read '/tmp/one;two'; file read /tmp/three\\;four; "
         + "deny file write \"/tmp/five;six\"; " ])
-    |> Stdlib.Test.equal(
+    |> Test.equal(
       Ok(
         LanguageTools.Permissions.Policy
           { allow =
@@ -32,9 +32,9 @@ module PermissionsGrammar =
   /// Rules are separated by `;`, and a comma can be part of a path or a URL.
   test usagesSeparateRulesWithSemicolons =
     Cli.Permissions.Command.subcommands
-    |> Stdlib.List.filter(fun((_name, usage)) ->
-      Stdlib.String.contains(Stdlib.Option.withDefault(usage, ""), ","))
-    |> Stdlib.Test.equal([])
+    |> List.filter(fun((_name, usage)) ->
+      String.contains(Option.withDefault(usage, ""), ","))
+    |> Test.equal([])
 
 
   let only(value: String): LanguageTools.Permissions.Scope<String> =
@@ -75,7 +75,7 @@ module PermissionsGrammar =
       LanguageTools.Permissions.ProcessRule
         { executable = only(exe)
           args =
-            if Stdlib.List.isEmpty(args) then
+            if List.isEmpty(args) then
               LanguageTools.Permissions.Scope.All
             else
               LanguageTools.Permissions.Scope.Only(args) })
@@ -83,17 +83,17 @@ module PermissionsGrammar =
 
   // Basic rule forms accepted by `permissions allow`.
   test basicRules =
-    Stdlib.Test.all(
+    Test.all(
       [ LanguageTools.Permissions.parseRule([ "file", "read", "/tmp/x" ])
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           Some([ LanguageTools.Permissions.Rule.FileRead(only("/tmp/x")) ]))
 
         LanguageTools.Permissions.parseRule([ "file", "write", "/tmp/x" ])
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           Some([ LanguageTools.Permissions.Rule.FileWrite(only("/tmp/x")) ]))
 
         LanguageTools.Permissions.parseRule([ "file", "read+write", "/tmp/x" ])
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           Some(
             [ LanguageTools.Permissions.Rule.FileRead(only("/tmp/x"))
               LanguageTools.Permissions.Rule.FileWrite(only("/tmp/x")) ])) ])
@@ -101,68 +101,67 @@ module PermissionsGrammar =
 
   // No target means every target.
   test noTargetMeansAll =
-    Stdlib.Test.all(
+    Test.all(
       [ LanguageTools.Permissions.parseRule([ "file", "read" ])
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           Some(
             [ LanguageTools.Permissions.Rule.FileRead(
                 LanguageTools.Permissions.Scope.All) ]))
 
         LanguageTools.Permissions.parseRule([ "env", "read", "HOME" ])
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           Some([ LanguageTools.Permissions.Rule.EnvRead(only("HOME")) ]))
 
         LanguageTools.Permissions.parseRule([ "env", "write", "PATH" ])
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           Some([ LanguageTools.Permissions.Rule.EnvWrite(only("PATH")) ])) ])
 
 
   // The store effects are not resource-scoped: bare effect names only.
   test storeEffectsBare =
-    Stdlib.Test.all(
+    Test.all(
       [ LanguageTools.Permissions.parseRule([ "package-read" ])
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           Some(
             [ LanguageTools.Permissions.Rule.Effect(
                 LanguageTools.Permissions.Effect.PackageRead) ]))
 
         LanguageTools.Permissions.parseRule([ "package", "read", "p" ])
-        |> Stdlib.Test.equal(None)
+        |> Test.equal(None)
 
         LanguageTools.Permissions.parseRule([ "trace", "read", "t" ])
-        |> Stdlib.Test.equal(None) ])
+        |> Test.equal(None) ])
 
 
   // Unknown access, unknown kind, unknown effect: never a wildcard.
   test unknownNeverWildcard =
-    Stdlib.Test.all(
+    Test.all(
       [ LanguageTools.Permissions.parseRule([ "file", "execute", "/x" ])
-        |> Stdlib.Test.equal(None)
+        |> Test.equal(None)
 
         LanguageTools.Permissions.parseRule([ "disk", "read", "/x" ])
-        |> Stdlib.Test.equal(None)
+        |> Test.equal(None)
 
-        LanguageTools.Permissions.parseRule([ "teleport" ])
-        |> Stdlib.Test.equal(None)
+        LanguageTools.Permissions.parseRule([ "teleport" ]) |> Test.equal(None)
 
         LanguageTools.Permissions.parseRule([ "http", "GET", "ftp://h/p" ])
-        |> Stdlib.Test.equal(None)
+        |> Test.equal(None)
 
         LanguageTools.Permissions.parseRuleText("http GET https://h:65536/p")
-        |> Stdlib.Test.equal(None) ])
+        |> Test.equal(None) ])
 
 
   // Representative forms emitted by the F# denial hint (`Request.suggestRule`).
   test denialHintForms =
     LanguageTools.Permissions.parseRuleText("http GET https://h:443/p?q")
-    |> Stdlib.Test.equal(Some([ exactHttp() ]))
+    |> Test.equal(Some([ exactHttp() ]))
 
 
   // A query with no path: the host must not swallow the query.
   test queryWithoutPath =
-    Stdlib.Test.all(
+    Test.all(
       [ LanguageTools.Permissions.parseRuleText("http GET https://h?x=1")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           Some(
             [ LanguageTools.Permissions.Rule.Http(
                 LanguageTools.Permissions.HttpRule
@@ -174,7 +173,7 @@ module PermissionsGrammar =
                     query = only("?x=1") }) ]))
 
         LanguageTools.Permissions.parseRuleText("process /bin/x")
-        |> Stdlib.Test.equal(Some([ process("/bin/x", []) ])) ])
+        |> Test.equal(Some([ process("/bin/x", []) ])) ])
 
 
   let githubPrefix(path: String): LanguageTools.Permissions.Rule =
@@ -195,32 +194,32 @@ module PermissionsGrammar =
     let subtree =
       LanguageTools.Permissions.parseRuleText("http GET https://h/orders/*")
 
-    Stdlib.Test.all(
-      [ exact != subtree |> Stdlib.Test.equal(true)
+    Test.all(
+      [ exact != subtree |> Test.equal(true)
 
         (match exact with
          | Some([Http(rule)]) ->
            rule.path == LanguageTools.Permissions.HttpPath.Exact("/orders")
          | _ -> false)
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
         (match subtree with
          | Some([Http(rule)]) ->
            rule.path == LanguageTools.Permissions.HttpPath.Subtree("/orders")
          | _ -> false)
-        |> Stdlib.Test.equal(true) ])
+        |> Test.equal(true) ])
 
 
   test serverAddressIsRequired =
-    Stdlib.Test.all(
+    Test.all(
       [ LanguageTools.Permissions.parseRuleText("http-server 9090")
-        |> Stdlib.Test.equal(None)
+        |> Test.equal(None)
 
         LanguageTools.Permissions.parseRuleText("http-server example.com 9090")
-        |> Stdlib.Test.equal(None)
+        |> Test.equal(None)
 
         LanguageTools.Permissions.parseRuleText("http-server localhost 9090")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           Some(
             [ LanguageTools.Permissions.Rule.HttpServer(
                 only("127.0.0.1"),
@@ -228,66 +227,65 @@ module PermissionsGrammar =
 
 
   test serverAddressMayBeIPv6 =
-    Stdlib.Test.all(
-      [ LanguageTools.Permissions.serverAddress("::")
-        |> Stdlib.Test.equal(Some("::"))
+    Test.all(
+      [ LanguageTools.Permissions.serverAddress("::") |> Test.equal(Some("::"))
 
         LanguageTools.Permissions.serverAddress("[FDAA::1]")
-        |> Stdlib.Test.equal(Some("fdaa::1"))
+        |> Test.equal(Some("fdaa::1"))
 
         LanguageTools.Permissions.serverAddress("fdaa::1::2")
-        |> Stdlib.Test.equal(None)
+        |> Test.equal(None)
 
-        LanguageTools.Permissions.urlHost("::1") |> Stdlib.Test.equal("[::1]")
+        LanguageTools.Permissions.urlHost("::1") |> Test.equal("[::1]")
 
         LanguageTools.Permissions.urlHost("10.0.0.1")
-        |> Stdlib.Test.equal("10.0.0.1") ])
+        |> Test.equal("10.0.0.1") ])
 
 
   // A trailing /* explicitly includes the path and its children:
   // `https://api.github.com:443/*` covers `/repos/darklang/dark`, instead of being saved as a
   // literal `/*` that no request matches. A `*` anywhere else is refused.
   test trailingStarIsThePrefix =
-    Stdlib.Test.all(
+    Test.all(
       [ LanguageTools.Permissions.parseRuleText(
           "http GET 'https://api.github.com:443/*'")
-        |> Stdlib.Test.equal(Some([ githubPrefix("/") ]))
+        |> Test.equal(Some([ githubPrefix("/") ]))
 
         LanguageTools.Permissions.parseRuleText(
           "http GET https://api.github.com/repos/*")
-        |> Stdlib.Test.equal(Some([ githubPrefix("/repos") ]))
+        |> Test.equal(Some([ githubPrefix("/repos") ]))
 
         LanguageTools.Permissions.parseRuleText(
           "http GET https://api.github.com/repos/*/pulls")
-        |> Stdlib.Test.equal(None)
+        |> Test.equal(None)
 
         LanguageTools.Permissions.parseRuleText(
           "http GET https://api.github.com/repos*")
-        |> Stdlib.Test.equal(None) ])
+        |> Test.equal(None) ])
 
 
   // A relative executable would name a different program per working
   // directory; only `*` or an absolute path is a rule.
   test relativeExecutableRejected =
-    Stdlib.Test.all(
+    Test.all(
       [ LanguageTools.Permissions.parseRuleText("process ./tool")
-        |> Stdlib.Test.equal(None)
+        |> Test.equal(None)
 
         LanguageTools.Permissions.parseRuleText("process tool --x")
-        |> Stdlib.Test.equal(None)
+        |> Test.equal(None)
 
         LanguageTools.Permissions.parseRuleText("env read")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           Some(
             [ LanguageTools.Permissions.Rule.EnvRead(
                 LanguageTools.Permissions.Scope.All) ]))
 
         LanguageTools.Permissions.parseRuleText("file read /tmp/x")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           Some([ LanguageTools.Permissions.Rule.FileRead(only("/tmp/x")) ]))
 
         LanguageTools.Permissions.parseRuleText("http-server 127.0.0.1 8080")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           Some(
             [ LanguageTools.Permissions.Rule.HttpServer(
                 only("127.0.0.1"),
@@ -301,39 +299,39 @@ module PermissionsGrammar =
            "package-write"
            "trace-read"
            "trace-write" ]
-         |> Stdlib.List.all(fun name ->
+         |> List.all(fun name ->
            LanguageTools.Permissions.parseRuleText(name)
            == (LanguageTools.Permissions.effectOfName(name)
-               |> Stdlib.Option.map(fun effect ->
+               |> Option.map(fun effect ->
                  [ LanguageTools.Permissions.Rule.Effect(effect) ]))))
-        |> Stdlib.Test.equal(true) ])
+        |> Test.equal(true) ])
 
 
   // A bare `http`, `http-server` or `process` is the whole effect, never the
   // scoped rule's broad spelling: each text names exactly one Rule.
   test bareEffectNames =
     ([ "http", "http-server", "process" ]
-     |> Stdlib.List.all(fun name ->
+     |> List.all(fun name ->
        LanguageTools.Permissions.parseRuleText(name)
        == (LanguageTools.Permissions.effectOfName(name)
-           |> Stdlib.Option.map(fun effect ->
+           |> Option.map(fun effect ->
              [ LanguageTools.Permissions.Rule.Effect(effect) ]))))
-    |> Stdlib.Test.equal(true)
+    |> Test.equal(true)
 
 
   // `raise` and `concurrency` are shown but never granted or denied, so no rule names them.
   test informationEffectsAreNotRules =
     ([ "raise", "concurrency" ]
-     |> Stdlib.List.all(fun name ->
-       Stdlib.Option.isNone(LanguageTools.Permissions.parseRuleText(name))))
-    |> Stdlib.Test.equal(true)
+     |> List.all(fun name ->
+       Option.isNone(LanguageTools.Permissions.parseRuleText(name))))
+    |> Test.equal(true)
 
 
   // `*` is the wildcard executable, not an executable literally named `*`.
   test wildcardExecutable =
-    Stdlib.Test.all(
+    Test.all(
       [ LanguageTools.Permissions.parseRuleText("process *")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           Some(
             [ LanguageTools.Permissions.Rule.Process(
                 LanguageTools.Permissions.ProcessRule
@@ -341,69 +339,68 @@ module PermissionsGrammar =
                     args = LanguageTools.Permissions.Scope.All }) ]))
 
         LanguageTools.Permissions.parseRuleText("http-server * *")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           Some(
             [ LanguageTools.Permissions.Rule.HttpServer(
                 LanguageTools.Permissions.Scope.All,
                 LanguageTools.Permissions.Scope.All) ]))
 
         LanguageTools.Permissions.parseRuleText("effect clock")
-        |> Stdlib.Test.equal(None) ])
+        |> Test.equal(None) ])
 
 
   // Render/parse round trips.
   test exactRuleRoundTrips =
-    Stdlib.Test.all(
-      [ roundTrips(LanguageTools.Permissions.Rule.All)
-        |> Stdlib.Test.equal(true)
+    Test.all(
+      [ roundTrips(LanguageTools.Permissions.Rule.All) |> Test.equal(true)
 
         roundTrips(
           LanguageTools.Permissions.Rule.Effect(
             LanguageTools.Permissions.Effect.Clock))
-        |> Stdlib.Test.equal(true) ])
+        |> Test.equal(true) ])
 
 
   // The three effects that also have scoped rule forms.
   test scopedEffectRoundTrips =
-    Stdlib.Test.all(
+    Test.all(
       [ roundTrips(
           LanguageTools.Permissions.Rule.Effect(
             LanguageTools.Permissions.Effect.Http))
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
         roundTrips(
           LanguageTools.Permissions.Rule.Effect(
             LanguageTools.Permissions.Effect.HttpServer))
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
         roundTrips(
           LanguageTools.Permissions.Rule.Effect(
             LanguageTools.Permissions.Effect.Process))
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
         roundTrips(
           LanguageTools.Permissions.Rule.Process(
             LanguageTools.Permissions.ProcessRule
               { executable = LanguageTools.Permissions.Scope.All
                 args = LanguageTools.Permissions.Scope.All }))
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
         roundTrips(
           LanguageTools.Permissions.Rule.Process(
             LanguageTools.Permissions.ProcessRule
               { executable = LanguageTools.Permissions.Scope.All
                 args = LanguageTools.Permissions.Scope.Only([ "a" ]) }))
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
-        roundTrips(exactHttp()) |> Stdlib.Test.equal(true)
+        roundTrips(exactHttp()) |> Test.equal(true)
 
-        roundTrips(broadHttp()) |> Stdlib.Test.equal(true) ])
+        roundTrips(broadHttp()) |> Test.equal(true) ])
 
 
   // A query must not be dropped when rendering a broad HTTP rule.
   test queryKeptAndRuleRoundTrips =
-    Stdlib.Test.all(
-      [ Stdlib.String.contains(
+    Test.all(
+      [ String.contains(
           LanguageTools.Permissions.renderRule(
             LanguageTools.Permissions.Rule.Http(
               LanguageTools.Permissions.HttpRule
@@ -414,50 +411,49 @@ module PermissionsGrammar =
                   path = LanguageTools.Permissions.HttpPath.All
                   query = only("?token=secret") })),
           "?token=secret")
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
         roundTrips(
           LanguageTools.Permissions.Rule.HttpServer(
             LanguageTools.Permissions.Scope.All,
             LanguageTools.Permissions.Scope.All))
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
         roundTrips(
           LanguageTools.Permissions.Rule.HttpServer(
             only("127.0.0.1"),
             LanguageTools.Permissions.Scope.Only(8080)))
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
         roundTrips(LanguageTools.Permissions.Rule.FileRead(only("/tmp/x")))
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
         roundTrips(LanguageTools.Permissions.Rule.FileWrite(only("/tmp/x")))
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
         roundTrips(LanguageTools.Permissions.Rule.EnvRead(only("HOME")))
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
         roundTrips(LanguageTools.Permissions.Rule.EnvWrite(only("PATH")))
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
-        roundTrips(process("/bin/x", [])) |> Stdlib.Test.equal(true)
+        roundTrips(process("/bin/x", [])) |> Test.equal(true)
 
-        roundTrips(process("/bin/x", [ "a", "b" ]))
-        |> Stdlib.Test.equal(true) ])
+        roundTrips(process("/bin/x", [ "a", "b" ])) |> Test.equal(true) ])
 
 
   // Rendered guest-controlled fields are quoted: spaces, apostrophes and
   // shell metacharacters survive the round trip as data, never syntax.
   test quotedFieldsRoundTrip =
-    Stdlib.Test.all(
+    Test.all(
       [ roundTrips(
           LanguageTools.Permissions.Rule.FileRead(
             only("/tmp/O'Brien files/$HOME")))
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
         roundTrips(
           process("/opt/My Tool/bin/run", [ "two words", "'quoted'", "$HOME" ]))
-        |> Stdlib.Test.equal(true) ])
+        |> Test.equal(true) ])
 
 
   // IPv6 hosts use brackets in text but the typed rule stores the host itself.
@@ -471,7 +467,7 @@ module PermissionsGrammar =
             port = LanguageTools.Permissions.Scope.Only(8080)
             path = LanguageTools.Permissions.HttpPath.Subtree("/health")
             query = LanguageTools.Permissions.Scope.All }))
-    |> Stdlib.Test.equal(true)
+    |> Test.equal(true)
 
 
   // The whole policy renders and parses back, deny rules included.
@@ -486,7 +482,7 @@ module PermissionsGrammar =
                 exactHttp() ]
             deny =
               [ LanguageTools.Permissions.Rule.FileWrite(only("/etc")) ] }))
-    |> Stdlib.Test.equal(
+    |> Test.equal(
       Ok(
         LanguageTools.Permissions.Policy
           { allow =
@@ -499,24 +495,24 @@ module PermissionsGrammar =
 
 
   test httpNormalization =
-    Stdlib.Test.all(
+    Test.all(
       [ LanguageTools.Permissions.parseRuleText(
           "http GET https://bücher.example/café?q=é")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           LanguageTools.Permissions.parseRuleText(
             "http GET https://xn--bcher-kva.example/caf%C3%A9?q=%C3%A9"))
 
         LanguageTools.Permissions.parseRuleText(
           "http GET https://h/a/../b?q=%c3%a9")
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           LanguageTools.Permissions.parseRuleText(
             "http GET https://h/b?q=%C3%A9"))
 
         LanguageTools.Permissions.parseRuleText("http GET https://h/p#part")
-        |> Stdlib.Test.equal(None)
+        |> Test.equal(None)
 
         LanguageTools.Permissions.parseRuleText("http GET https://u@h/p")
-        |> Stdlib.Test.equal(None) ])
+        |> Test.equal(None) ])
 
 
 /// The wider rules a denial suggests: a web path with any query, and a file's whole folder.
@@ -524,19 +520,18 @@ module DenialSuggestions =
   test pathWideDropsTheQuery =
     LanguageTools.Permissions.pathWideHttpRule(
       "http GET 'https://api.github.com:443/search/issues?q=repo:a/b+type:pr'")
-    |> Stdlib.Test.equal(
-      Some("http GET 'https://api.github.com:443/search/issues'"))
+    |> Test.equal(Some("http GET 'https://api.github.com:443/search/issues'"))
 
 
   test pathWideNeedsAQuery =
     LanguageTools.Permissions.pathWideHttpRule(
       "http GET 'https://api.github.com:443/repos'")
-    |> Stdlib.Test.equal(None)
+    |> Test.equal(None)
 
 
   test folderOfOneFile =
     LanguageTools.Permissions.folderFileRules("file read '/tmp/work/a.txt'", [])
-    |> Stdlib.Test.equal(Some([ "file read '/tmp/work'" ]))
+    |> Test.equal(Some([ "file read '/tmp/work'" ]))
 
 
   // A program that also writes gets both rules in one paste.
@@ -545,17 +540,16 @@ module DenialSuggestions =
       "file read '/tmp/work/a.txt'",
       [ LanguageTools.Permissions.Effect.Stdout
         LanguageTools.Permissions.Effect.FileWrite ])
-    |> Stdlib.Test.equal(
-      Some([ "file read '/tmp/work'", "file write '/tmp/work'" ]))
+    |> Test.equal(Some([ "file read '/tmp/work'", "file write '/tmp/work'" ]))
 
 
   test noFolderForAFileAtTheRoot =
     LanguageTools.Permissions.folderFileRules("file write '/a.txt'", [])
-    |> Stdlib.Test.equal(None)
+    |> Test.equal(None)
 
 
   test noFolderForOtherRules =
     LanguageTools.Permissions.folderFileRules(
       "http GET 'https://x.com:443/a'",
       [])
-    |> Stdlib.Test.equal(None)
+    |> Test.equal(None)

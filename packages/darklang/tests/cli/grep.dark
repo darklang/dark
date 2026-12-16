@@ -8,12 +8,10 @@ test grepScopesToAModule =
     Cli.Packages.Grep.itemsUnder(
       SCM.Branch.mainBranchId,
       [ "Darklang", "Cli", "Packages", "Grep" ])
-    |> Stdlib.List.map(fun((loc, _)) -> loc.name)
+    |> List.map(fun((loc, _)) -> loc.name)
 
-  (
-    Stdlib.List.contains(names, "matchingLines"),
-    Stdlib.List.contains(names, "map"))
-  |> Stdlib.Test.equal((true, false))
+  (List.contains(names, "matchingLines"), List.contains(names, "map"))
+  |> Test.equal((true, false))
 
 
 test grepFindsTheLineInAnItemsSource =
@@ -21,18 +19,18 @@ test grepFindsTheLineInAnItemsSource =
     Cli.Packages.Grep.itemsUnder(
       SCM.Branch.mainBranchId,
       [ "Darklang", "Cli", "Packages", "Grep" ])
-    |> Stdlib.List.filter(fun((loc, _)) -> loc.name == "matchingLines")
-    |> Stdlib.List.map(fun((loc, reference)) ->
+    |> List.filter(fun((loc, _)) -> loc.name == "matchingLines")
+    |> List.map(fun((loc, reference)) ->
       match Cli.Packages.Grep.sourceOf(
               SCM.Branch.mainBranchId,
               loc,
               reference) with
       | Ok(source) -> Cli.Packages.Grep.matchingLines(source, "String.contains")
       | Error(_) -> [])
-    |> Stdlib.List.flatten
-    |> Stdlib.List.map(fun((n, _)) -> n)
+    |> List.flatten
+    |> List.map(fun((n, _)) -> n)
 
-  hits |> Stdlib.Test.equal([ 9, 11 ])
+  hits |> Test.equal([ 9, 11 ])
 
 
 test grepWithNoModuleSearchesYourOwnCode = Instance.withInstance(fun i ->
@@ -42,7 +40,7 @@ test grepWithNoModuleSearchesYourOwnCode = Instance.withInstance(fun i ->
   let (missCode, _, missErr) =
     Instance.streams(i, [ "grep", "zzq-no-such-text" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "one argument is enough")
       Instance.says(out, "Me.Gr.f:", "the fn of your own that has it")
       Instance.exitedWith(missCode, 0, "no match is not a failure")
@@ -55,10 +53,9 @@ test grepWithNoModuleSearchesYourOwnCode = Instance.withInstance(fun i ->
 test grepLowercaseTextMatchesAnyCase =
   let source = "let subTotal = 1\nlet total = 2\nlet x = 3"
   let lines = fun text ->
-    Cli.Packages.Grep.matchingLines(source, text)
-    |> Stdlib.List.map(fun((n, _)) -> n)
+    Cli.Packages.Grep.matchingLines(source, text) |> List.map(fun((n, _)) -> n)
 
-  (lines("total"), lines("Total")) |> Stdlib.Test.equal(([ 1, 2 ], [ 1 ]))
+  (lines("total"), lines("Total")) |> Test.equal(([ 1, 2 ], [ 1 ]))
 
 
 test grepDashIMatchesAnyCase = Instance.withInstance(fun i ->
@@ -66,7 +63,7 @@ test grepDashIMatchesAnyCase = Instance.withInstance(fun i ->
     Instance.ran(i, [ "fn", "Me.Gr.findTotal", "(x: Int64): Int64 = x + 4417" ])
 
   let (code, out, _) = Instance.streams(i, [ "grep", "-i", "FINDTOTAL" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "-i is accepted")
       Instance.says(out, "Me.Gr.findTotal:", "and matches in any case") ]))
 
@@ -77,9 +74,9 @@ test grepInAModuleSaysWhenNothingMatched = Instance.withInstance(fun i ->
       i,
       [ "grep", "remoteAddr\\|peer", "Darklang.Stdlib.HttpServer" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "no match is not a failure")
-      Stdlib.Test.equal(out, "")
+      Test.equal(out, "")
       Instance.says(err, "no match under Darklang.Stdlib.HttpServer", "says so")
 
       Instance.says(

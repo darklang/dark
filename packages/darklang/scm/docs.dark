@@ -22,10 +22,10 @@ let find(
   part: LanguageTools.ProgramTypes.DocPart)
   : Option<String> =
   docs
-  |> Stdlib.List.findFirst(fun pair ->
+  |> List.findFirst(fun pair ->
     let (p, _) = pair
     p == part)
-  |> Stdlib.Option.map(fun pair ->
+  |> Option.map(fun pair ->
     let (_, text) = pair
     text)
 
@@ -41,7 +41,7 @@ let overlay(
   : List<(LanguageTools.ProgramTypes.DocPart * String)> =
   let own = at(branchId, location)
   declared
-  |> Stdlib.List.map(fun pair ->
+  |> List.map(fun pair ->
     let (part, declaredText) = pair
     match find(own, part) with
     | Some(ownText) -> (part, ownText)

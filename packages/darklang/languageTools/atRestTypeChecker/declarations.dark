@@ -18,27 +18,25 @@ let prepareValueTypeParameters(
   failures: Dict<ProgramTypes.Hash, Model.Finding>)
   : (Model.Environment * Dict<ProgramTypes.Hash, Model.Finding>) =
   let declarations =
-    Stdlib.Dict.toEntries(env.types)
-    |> Stdlib.List.filter(fun((_, decl)) -> Stdlib.Bool.not(Stdlib.List.isEmpty(decl.typeParams)))
+    Dict.toEntries(env.types)
+    |> List.filter(fun((_, decl)) -> Bool.not(List.isEmpty(decl.typeParams)))
 
-  let (parameters, failures, changed) = Stdlib.List.fold(
+  let (parameters, failures, changed) = List.fold(
     declarations,
     (env.valueTypeParameters, failures, false),
     fun((parameters, failures, changed), (name, decl)) ->
-      if Stdlib.Dict.containsKey(failures, name) then
+      if Dict.containsKey(failures, name) then
         (parameters, failures, changed)
       else
-        let previous = Stdlib.Option.withDefault(Stdlib.Dict.get(parameters, name), [])
+        let previous = Option.withDefault(Dict.get(parameters, name), [])
         let (used, failures) =
           match guard((fun d -> Types.declarationValueParameters(env, d)), decl) with
           | Ok(used) ->
-            let used =
-              Stdlib.List.filter(decl.typeParams, fun param -> Stdlib.List.contains(used, param))
-
+            let used = List.filter(decl.typeParams, fun param -> List.contains(used, param))
             (used, failures)
-          | Error(failure) -> (previous, Stdlib.Dict.set(failures, name, failureFinding(failure)))
+          | Error(failure) -> (previous, Dict.set(failures, name, failureFinding(failure)))
 
-        (Stdlib.Dict.set(parameters, name, used), failures, changed || previous != used))
+        (Dict.set(parameters, name, used), failures, changed || previous != used))
 
   let env = { env with valueTypeParameters = parameters }
   if changed then prepareValueTypeParameters(env, failures) else (env, failures)
@@ -54,7 +52,7 @@ let customDictKeys(
   : List<Model.Ty> =
   match Types.declaration(env, name) with
   | Some(decl) ->
-    let required = Stdlib.Option.withDefault(Stdlib.Dict.get(env.dictKeyParameters, name), [])
+    let required = Option.withDefault(Dict.get(env.dictKeyParameters, name), [])
     Types.argsThatReachValues(decl.typeParams, required, args)
   | None -> []
 
@@ -64,15 +62,15 @@ let customDictKeys(
 /// their supplied arguments instead of expanding the declaration again.
 let dictKeyTypes(env: Model.Environment, ty: Model.Ty): List<Model.Ty> =
   let many(types: List<Model.Ty>): List<Model.Ty> =
-    Stdlib.List.flatten(Stdlib.List.map(types, fun t -> dictKeyTypes(env, t)))
+    List.flatten(List.map(types, fun t -> dictKeyTypes(env, t)))
 
   match ty with
-  | TDict(key, value) -> Stdlib.List.prepend(many([ key, value ]), key)
+  | TDict(key, value) -> List.prepend(many([ key, value ]), key)
   | TList(inner) -> dictKeyTypes(env, inner)
   | TStream(inner) -> dictKeyTypes(env, inner)
-  | TTuple(first, second, rest) -> many(Stdlib.List.concat([ first, second ], rest))
-  | TFn(parameters, ret) -> many(Stdlib.List.prepend(parameters, ret))
-  | TCustom(name, args) -> Stdlib.List.concat(customDictKeys(env, name, args), many(args))
+  | TTuple(first, second, rest) -> many(List.concat([ first, second ], rest))
+  | TFn(parameters, ret) -> many(List.prepend(parameters, ret))
+  | TCustom(name, args) -> List.concat(customDictKeys(env, name, args), many(args))
   | _ -> []
 
 
@@ -86,21 +84,21 @@ let dictKeyParametersFor(
   let mapping = Types.rigid(decl.typeParams)
   let keys =
     Types.declarationFieldTypes(decl)
-    |> Stdlib.List.map(fun field ->
+    |> List.map(fun field ->
       let (ty, _) = Types.fromReference(mapping, None, field)
       dictKeyTypes(env, ty))
-    |> Stdlib.List.flatten
+    |> List.flatten
 
-  Stdlib.List.filter(decl.typeParams, fun param ->
-    Stdlib.List.any(keys, fun key ->
+  List.filter(decl.typeParams, fun param ->
+    List.any(keys, fun key ->
       // A function can never be a dictionary key, so substitute one to test whether
       // this parameter affects the key's validity. Phantom parameters store no
       // value and will not fail this test. Keys that are already invalid are
       // reported separately.
       if Types.isUsableDictKey(env, [], key) then
         let neverAKey = Model.Ty.TFn([ Model.Ty.TUnit ], Model.Ty.TUnit)
-        let probe = Stdlib.Dict.set(Dict {}, param, neverAKey)
-        Stdlib.Bool.not(Types.isUsableDictKey(env, [], Types.substituteRigid(probe, key)))
+        let probe = Dict.set(Dict {}, param, neverAKey)
+        Bool.not(Types.isUsableDictKey(env, [], Types.substituteRigid(probe, key)))
       else
         false))
 
@@ -114,25 +112,22 @@ let prepareDictKeyParameters(
   failures: Dict<ProgramTypes.Hash, Model.Finding>)
   : (Model.Environment * Dict<ProgramTypes.Hash, Model.Finding>) =
   let declarations =
-    Stdlib.Dict.toEntries(env.types)
-    |> Stdlib.List.filter(fun((_, decl)) -> Stdlib.Bool.not(Stdlib.List.isEmpty(decl.typeParams)))
+    Dict.toEntries(env.types)
+    |> List.filter(fun((_, decl)) -> Bool.not(List.isEmpty(decl.typeParams)))
 
-  let (requirements, failures, changed) = Stdlib.List.fold(
+  let (requirements, failures, changed) = List.fold(
     declarations,
     (env.dictKeyParameters, failures, false),
     fun((requirements, failures, changed), (name, decl)) ->
-      if Stdlib.Dict.containsKey(failures, name) then
+      if Dict.containsKey(failures, name) then
         (requirements, failures, changed)
       else
         match guard((fun d -> dictKeyParametersFor(env, d)), decl) with
         | Error(failure) ->
-          (requirements, Stdlib.Dict.set(failures, name, failureFinding(failure)), changed)
+          (requirements, Dict.set(failures, name, failureFinding(failure)), changed)
         | Ok(required) ->
-          let previous = Stdlib.Option.withDefault(Stdlib.Dict.get(requirements, name), [])
-          (
-            Stdlib.Dict.set(requirements, name, required),
-            failures,
-            changed || previous != required))
+          let previous = Option.withDefault(Dict.get(requirements, name), [])
+          (Dict.set(requirements, name, required), failures, changed || previous != required))
 
   let env = { env with dictKeyParameters = requirements }
   if changed then prepareDictKeyParameters(env, failures) else (env, failures)
@@ -150,7 +145,7 @@ let checkDictKey(
   if Types.isUsableDictKey(env, [], key) then
     found
   else
-    Stdlib.List.prepend(
+    List.prepend(
       found,
       Types.definiteError(IssueCode.UnsupportedDictKeyType, at, None, Some(key), Context.NoDetail))
 
@@ -172,9 +167,9 @@ let checkTypeStructure(
     let found = checkDictKey(env, at, found, key)
     checkTypeStructures(env, at, names, found, [ key, value ])
   | TTuple(first, second, rest) ->
-    checkTypeStructures(env, at, names, found, Stdlib.List.concat([ first, second ], rest))
+    checkTypeStructures(env, at, names, found, List.concat([ first, second ], rest))
   | TFn(parameters, ret) ->
-    checkTypeStructures(env, at, names, found, Stdlib.List.prepend(parameters, ret))
+    checkTypeStructures(env, at, names, found, List.prepend(parameters, ret))
   | TCustom(name, args) ->
     let (names, found) = checkTypeStructures(env, at, names, found, args)
     match Types.declaration(env, name) with
@@ -182,16 +177,16 @@ let checkTypeStructure(
       let problem =
         Types.warning(IssueCode.MissingTypeDeclaration, at, Context.TypeUnavailable(name))
 
-      (names, Stdlib.List.prepend(found, problem))
+      (names, List.prepend(found, problem))
     | Some(decl) ->
-      if Stdlib.List.length(decl.typeParams) != Stdlib.List.length(args) then
-        (names, Stdlib.List.prepend(found, Types.arityMismatch(at, ty, name, decl, args)))
+      if List.length(decl.typeParams) != List.length(args) then
+        (names, List.prepend(found, Types.arityMismatch(at, ty, name, decl, args)))
       else
         let found =
-          Stdlib.List.fold(customDictKeys(env, name, args), found, fun(found, key) ->
+          List.fold(customDictKeys(env, name, args), found, fun(found, key) ->
             checkDictKey(env, at, found, key))
 
-        (Stdlib.List.prepend(names, name), found)
+        (List.prepend(names, name), found)
   | _ -> (names, found)
 
 
@@ -229,7 +224,7 @@ let aliasEdges(
       match Types.declaration(env, hash) with
       | Some(decl) ->
         match decl.definition with
-        | Alias(_) -> Stdlib.List.prepend(found, hash)
+        | Alias(_) -> List.prepend(found, hash)
         | _ -> found
       | None -> found
     | None -> found
@@ -262,10 +257,10 @@ let reachesAliasCycle(
   expanding: Dict<ProgramTypes.Hash, Bool>,
   name: ProgramTypes.Hash)
   : (Bool * Dict<ProgramTypes.Hash, Bool>) =
-  match Stdlib.Dict.get(known, name) with
+  match Dict.get(known, name) with
   | Some(answer) -> (answer, known)
   | None ->
-    if Stdlib.Dict.containsKey(expanding, name) then
+    if Dict.containsKey(expanding, name) then
       (true, known)
     else
       let next =
@@ -276,9 +271,9 @@ let reachesAliasCycle(
           | _ -> []
         | None -> []
 
-      let expanding = Stdlib.Dict.set(expanding, name, true)
+      let expanding = Dict.set(expanding, name, true)
       let (answer, known) = anyReachesAliasCycle(env, known, expanding, next)
-      (answer, Stdlib.Dict.set(known, name, answer))
+      (answer, Dict.set(known, name, answer))
 
 
 /// Follow alias references until one reaches a cycle, sharing cached answers
@@ -310,7 +305,7 @@ let declarationFactsOf(
   : Model.DeclarationFacts =
   let none = None
   let mapping = Types.rigid(decl.typeParams)
-  let (names, found) = Stdlib.List.fold(
+  let (names, found) = List.fold(
     Types.declarationFieldTypes(decl),
     ([], []),
     fun((names, found), field) ->
@@ -318,15 +313,12 @@ let declarationFactsOf(
       checkTypeStructure(env, none, names, found, t))
 
   let found =
-    if Stdlib.Option.withDefault(Stdlib.Dict.get(cyclic, name), false) then
-      Stdlib.List.prepend(
-        found,
-        Types.warning(IssueCode.AliasCycle, none, Context.AliasCycleReferenced))
+    if Option.withDefault(Dict.get(cyclic, name), false) then
+      List.prepend(found, Types.warning(IssueCode.AliasCycle, none, Context.AliasCycleReferenced))
     else
       found
 
-  Model.DeclarationFacts
-    { problems = Stdlib.List.reverse(found), references = Stdlib.List.unique(names) }
+  Model.DeclarationFacts { problems = List.reverse(found), references = List.unique(names) }
 
 
 /// Turn a checker failure into a warning that can be saved with declaration facts.
@@ -351,13 +343,13 @@ let prepareDeclarations(env: Model.Environment): Model.Environment =
   // parameters can hold values before checking dictionary-key requirements.
   let (env, traversalFailures) =
     prepareValueTypeParameters(
-      { env with valueTypeParameters = Stdlib.Dict.map(env.types, fun(_, _) -> []) },
+      { env with valueTypeParameters = Dict.map(env.types, fun(_, _) -> []) },
       Dict {})
 
   let (env, traversalFailures) =
     prepareDictKeyParameters({ env with dictKeyParameters = Dict {} }, traversalFailures)
 
-  let cyclic = Stdlib.List.fold(Stdlib.Dict.keys(env.types), Dict {}, fun(known, name) ->
+  let cyclic = List.fold(Dict.keys(env.types), Dict {}, fun(known, name) ->
     let (_, known) = reachesAliasCycle(env, known, Dict {}, name)
     known)
 
@@ -367,7 +359,7 @@ let prepareDeclarations(env: Model.Environment): Model.Environment =
   let env =
     { env with
         declarationFacts =
-          Stdlib.Dict.map(env.types, fun(name, decl) ->
+          Dict.map(env.types, fun(name, decl) ->
             // Too deep is refused before the walk rather than by the walk running out of
             // native stack part way through it. Same finding either way, so a reader sees
             // the same verdict; the difference is that this one is a decision.
@@ -378,10 +370,10 @@ let prepareDeclarations(env: Model.Environment): Model.Environment =
             | None ->
               match guard((fun decl -> declarationFactsOf(env, cyclic, name, decl)), decl) with
               | Ok(declarationFacts) ->
-                match Stdlib.Dict.get(traversalFailures, name) with
+                match Dict.get(traversalFailures, name) with
                 | Some(problem) ->
                   { declarationFacts with
-                      problems = Stdlib.List.prepend(declarationFacts.problems, problem) }
+                      problems = List.prepend(declarationFacts.problems, problem) }
                 | None -> declarationFacts
               | Error(failure) ->
                 Model.DeclarationFacts
@@ -419,7 +411,7 @@ type Components =
 /// Read a declaration's direct dependencies from its prepared facts.
 /// Return no references when facts are unavailable.
 let referencesOf(env: Model.Environment, name: ProgramTypes.Hash): List<ProgramTypes.Hash> =
-  match Stdlib.Dict.get(env.declarationFacts, name) with
+  match Dict.get(env.declarationFacts, name) with
   | Some(declarationFacts) -> declarationFacts.references
   | None -> []
 
@@ -427,7 +419,7 @@ let referencesOf(env: Model.Environment, name: ProgramTypes.Hash): List<ProgramT
 /// Read a traversal index, defaulting to zero if absent. The component traversal
 /// normally calls this only after assigning the declaration an index.
 let indexOrZero(indices: Dict<ProgramTypes.Hash, Int64>, name: ProgramTypes.Hash): Int64 =
-  Stdlib.Option.withDefault(Stdlib.Dict.get(indices, name), 0)
+  Option.withDefault(Dict.get(indices, name), 0)
 
 
 /// Visit a declaration for the first time and explore its dependencies. If it is
@@ -440,11 +432,11 @@ let strongConnect(
   : Components =
   let components =
     { components with
-        index = Stdlib.Dict.set(components.index, node, components.nextIndex)
-        lowLink = Stdlib.Dict.set(components.lowLink, node, components.nextIndex)
+        index = Dict.set(components.index, node, components.nextIndex)
+        lowLink = Dict.set(components.lowLink, node, components.nextIndex)
         nextIndex = components.nextIndex + 1
-        stack = Stdlib.List.prepend(components.stack, node)
-        onStack = Stdlib.Dict.set(components.onStack, node, true) }
+        stack = List.prepend(components.stack, node)
+        onStack = Dict.set(components.onStack, node, true) }
 
   let components = connectSuccessors(env, components, node, referencesOf(env, node))
   if indexOrZero(components.lowLink, node) == indexOrZero(components.index, node) then
@@ -465,25 +457,21 @@ let connectSuccessors(
   | [] -> components
   | [successor, ...rest] ->
     let components =
-      if Stdlib.Bool.not(Stdlib.Dict.containsKey(components.index, successor)) then
+      if Bool.not(Dict.containsKey(components.index, successor)) then
         let components = strongConnect(env, components, successor)
         // A newly visited dependency may reach an earlier active declaration.
         // Carry that information back to the declaration that depends on it.
         let lowLink =
-          Stdlib.min(
-            indexOrZero(components.lowLink, node),
-            indexOrZero(components.lowLink, successor))
+          min(indexOrZero(components.lowLink, node), indexOrZero(components.lowLink, successor))
 
-        { components with lowLink = Stdlib.Dict.set(components.lowLink, node, lowLink) }
-      else if Stdlib.Dict.containsKey(components.onStack, successor) then
+        { components with lowLink = Dict.set(components.lowLink, node, lowLink) }
+      else if Dict.containsKey(components.onStack, successor) then
         // This dependency is still in an unfinished group. Use its discovery
         // index, as required for an edge to an already visited node in Tarjan's algorithm.
         let lowLink =
-          Stdlib.min(
-            indexOrZero(components.lowLink, node),
-            indexOrZero(components.index, successor))
+          min(indexOrZero(components.lowLink, node), indexOrZero(components.index, successor))
 
-        { components with lowLink = Stdlib.Dict.set(components.lowLink, node, lowLink) }
+        { components with lowLink = Dict.set(components.lowLink, node, lowLink) }
       else
         components
 
@@ -498,14 +486,14 @@ let popComponent(
   members: List<ProgramTypes.Hash>)
   : Components =
   match components.stack with
-  | [] -> { components with completed = Stdlib.List.prepend(components.completed, members) }
+  | [] -> { components with completed = List.prepend(components.completed, members) }
   | [top, ...rest] ->
     let components =
-      { components with stack = rest, onStack = Stdlib.Dict.remove(components.onStack, top) }
+      { components with stack = rest, onStack = Dict.remove(components.onStack, top) }
 
-    let members = Stdlib.List.prepend(members, top)
+    let members = List.prepend(members, top)
     if top == root then
-      { components with completed = Stdlib.List.prepend(components.completed, members) }
+      { components with completed = List.prepend(components.completed, members) }
     else
       popComponent(components, root, members)
 
@@ -523,50 +511,46 @@ let allDeclarationProblems(env: Model.Environment): Dict<ProgramTypes.Hash, List
         onStack = Dict {}
         completed = [] }
 
-  let components = Stdlib.List.fold(Stdlib.Dict.keys(env.types), start, fun(components, name) ->
-    if Stdlib.Dict.containsKey(components.index, name) then
+  let components = List.fold(Dict.keys(env.types), start, fun(components, name) ->
+    if Dict.containsKey(components.index, name) then
       components
     else
       strongConnect(env, components, name))
 
   // Groups were pushed as they completed. Reverse them so dependencies are
   // cached before the groups that use them.
-  Stdlib.List.fold(
-    Stdlib.List.reverse(components.completed),
-    Dict {},
-    fun(declarationProblems, members) ->
-      let own =
-        members
-        |> Stdlib.List.map(fun m ->
-          match Stdlib.Dict.get(env.declarationFacts, m) with
-          | Some(declarationFacts) -> declarationFacts.problems
-          | None -> [])
-        |> Stdlib.List.flatten
+  List.fold(List.reverse(components.completed), Dict {}, fun(declarationProblems, members) ->
+    let own =
+      members
+      |> List.map(fun m ->
+        match Dict.get(env.declarationFacts, m) with
+        | Some(declarationFacts) -> declarationFacts.problems
+        | None -> [])
+      |> List.flatten
 
-      // References within this group are covered by own. Add cached problems
-      // only from dependencies outside the group.
-      let reached =
-        members
-        |> Stdlib.List.map(fun m -> referencesOf(env, m))
-        |> Stdlib.List.flatten
-        |> Stdlib.List.filter(fun r -> Stdlib.Bool.not(Stdlib.List.contains(members, r)))
-        |> Stdlib.List.unique
-        |> Stdlib.List.map(fun r ->
-          Stdlib.Option.withDefault(Stdlib.Dict.get(declarationProblems, r), []))
-        |> Stdlib.List.flatten
+    // References within this group are covered by own. Add cached problems
+    // only from dependencies outside the group.
+    let reached =
+      members
+      |> List.map(fun m -> referencesOf(env, m))
+      |> List.flatten
+      |> List.filter(fun r -> Bool.not(List.contains(members, r)))
+      |> List.unique
+      |> List.map(fun r -> Option.withDefault(Dict.get(declarationProblems, r), []))
+      |> List.flatten
 
-      let problems = Stdlib.List.concat(own, reached)
-      // Shared dependencies can contribute the same finding more than once.
-      // `unique` compares with `==`, which checks the stack on deeply nested
-      // types. Guard it; if it fails, retain the full list so no findings are
-      // lost.
-      let problems =
-        match guard((fun problems -> Stdlib.List.unique(problems)), problems) with
-        | Ok(unique) -> unique
-        | Error(_) -> problems
+    let problems = List.concat(own, reached)
+    // Shared dependencies can contribute the same finding more than once.
+    // `unique` compares with `==`, which checks the stack on deeply nested
+    // types. Guard it; if it fails, retain the full list so no findings are
+    // lost.
+    let problems =
+      match guard((fun problems -> List.unique(problems)), problems) with
+      | Ok(unique) -> unique
+      | Error(_) -> problems
 
-      Stdlib.List.fold(members, declarationProblems, fun(declarationProblems, m) ->
-        Stdlib.Dict.set(declarationProblems, m, problems)))
+    List.fold(members, declarationProblems, fun(declarationProblems, m) ->
+      Dict.set(declarationProblems, m, problems)))
 
 
 /// Return prepared facts when available. Otherwise inspect the declaration and
@@ -576,7 +560,7 @@ let declarationFactsFor(
   env: Model.Environment,
   name: ProgramTypes.Hash)
   : Option<Model.DeclarationFacts> =
-  match Stdlib.Dict.get(env.declarationFacts, name) with
+  match Dict.get(env.declarationFacts, name) with
   | Some(declarationFacts) -> Some(declarationFacts)
   | None ->
     match Types.declaration(env, name) with
@@ -612,18 +596,18 @@ let visitAll(
   match pending with
   | [] -> (walked, found)
   | [name, ...rest] ->
-    if Stdlib.Dict.containsKey(walked, name) then
+    if Dict.containsKey(walked, name) then
       visitAll(env, at, walked, found, rest)
     else
-      let walked = Stdlib.Dict.set(walked, name, true)
+      let walked = Dict.set(walked, name, true)
       match declarationFactsFor(env, name) with
       | None -> visitAll(env, at, walked, found, rest)
       | Some(declarationFacts) ->
         let found =
-          Stdlib.List.fold(declarationFacts.problems, found, fun(found, problem) ->
-            Stdlib.List.prepend(found, { problem with at = at }))
+          List.fold(declarationFacts.problems, found, fun(found, problem) ->
+            List.prepend(found, { problem with at = at }))
 
-        visitAll(env, at, walked, found, Stdlib.List.concat(declarationFacts.references, rest))
+        visitAll(env, at, walked, found, List.concat(declarationFacts.references, rest))
 
 
 /// Collect all problems reachable from one declaration without assigning a source
@@ -633,7 +617,7 @@ let collectDeclarationProblems(
   name: ProgramTypes.Hash)
   : List<Model.Finding> =
   let (_, found) = visit(env, None, Dict {}, [], name)
-  Stdlib.List.reverse(found)
+  List.reverse(found)
 
 
 /// Return cached problems for a declaration and its dependencies, or collect and
@@ -642,11 +626,11 @@ let declarationProblemsFor(
   env: Model.Environment,
   name: ProgramTypes.Hash)
   : (List<Model.Finding> * Model.Environment) =
-  match Stdlib.Dict.get(env.declarationProblems, name) with
+  match Dict.get(env.declarationProblems, name) with
   | Some(problems) -> (problems, env)
   | None ->
     let problems = collectDeclarationProblems(env, name)
-    let declarationProblems = Stdlib.Dict.set(env.declarationProblems, name, problems)
+    let declarationProblems = Dict.set(env.declarationProblems, name, problems)
     (problems, { env with declarationProblems = declarationProblems })
 
 
@@ -660,10 +644,10 @@ let validateType(
   ty: Model.Ty)
   : (List<Model.Finding> * Model.Environment) =
   let (names, found) = checkTypeStructure(env, at, [], found, ty)
-  Stdlib.List.fold(Stdlib.List.unique(names), (found, env), fun((found, env), name) ->
+  List.fold(List.unique(names), (found, env), fun((found, env), name) ->
     let (problems, env) = declarationProblemsFor(env, name)
     let found =
-      Stdlib.List.fold(problems, found, fun(found, problem) ->
-        Stdlib.List.prepend(found, { problem with at = at }))
+      List.fold(problems, found, fun(found, problem) ->
+        List.prepend(found, { problem with at = at }))
 
     (found, env))

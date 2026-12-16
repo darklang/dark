@@ -27,15 +27,15 @@ test dependentReadsKeepBranchAliasesSeparate =
     SCM.Deps.dependentsFor(
       scope,
       [ (Authoring.loc(m, name), LanguageTools.ProgramTypes.ItemKind.Fn) ])
-    |> Stdlib.List.map(fun((_, location, _)) -> location.name)
-    |> Stdlib.List.sort
+    |> List.map(fun((_, location, _)) -> location.name)
+    |> List.sort
 
-  Stdlib.Test.all(
-    [ mainCaller |> Stdlib.Test.equal(branchCaller)
-      callers(main, "a") |> Stdlib.Test.equal([ "caller" ])
-      callers(main, "b") |> Stdlib.Test.equal([])
-      callers(branch, "a") |> Stdlib.Test.equal([])
-      callers(branch, "b") |> Stdlib.Test.equal([ "caller" ]) ])
+  Test.all(
+    [ mainCaller |> Test.equal(branchCaller)
+      callers(main, "a") |> Test.equal([ "caller" ])
+      callers(main, "b") |> Test.equal([])
+      callers(branch, "a") |> Test.equal([])
+      callers(branch, "b") |> Test.equal([ "caller" ]) ])
 
 
 let source(
@@ -82,36 +82,36 @@ test dependencyReadsExcludeAParentsDraft =
 
   let callers(branch: Uuid): List<String> =
     SCM.PackageOps.liveReferenceSources(branch)
-    |> Stdlib.List.filterMap(fun((location, _)) ->
+    |> List.filterMap(fun((location, _)) ->
       if location.owner == "Tests" && location.modules == [ m ] then
         Some(location.name)
       else
         None)
-    |> Stdlib.List.sort
+    |> List.sort
 
   let dependencies(branch: Uuid, allCallers: Bool): List<String> =
     let sources = if allCallers then [] else [ source(branch, m, "caller") ]
     SCM.Deps.namedReferencesFor(branch, sources)
     |> Builtin.unwrap
-    |> Stdlib.List.filter(fun((location, _, _, _)) ->
+    |> List.filter(fun((location, _, _, _)) ->
       location == Authoring.loc(m, "caller"))
-    |> Stdlib.List.map(fun((_, _, _, location)) -> location.name)
+    |> List.map(fun((_, _, _, location)) -> location.name)
 
   let staleCallers(branch: Uuid): List<String> =
     let (stale, _) = SCM.Deps.review(branch, []) |> Builtin.unwrap
     stale
-    |> Stdlib.List.filterMap(fun((usage, _, _, _, _)) ->
+    |> List.filterMap(fun((usage, _, _, _, _)) ->
       if usage.owner == "Tests" && usage.modules == [ m ] then
         Some(usage.name)
       else
         None)
 
-  Stdlib.Test.all(
-    [ staleCallers(child) |> Stdlib.Test.equal([])
-      staleCallers(parent) |> Stdlib.Test.equal([])
-      callers(child) |> Stdlib.Test.equal([ "caller", "leaf" ])
-      callers(parent) |> Stdlib.Test.equal([ "caller", "draftCaller", "moved" ])
-      dependencies(child, false) |> Stdlib.Test.equal([ "leaf" ])
-      dependencies(parent, false) |> Stdlib.Test.equal([ "moved" ])
-      dependencies(child, true) |> Stdlib.Test.equal([ "leaf" ])
-      dependencies(parent, true) |> Stdlib.Test.equal([ "moved" ]) ])
+  Test.all(
+    [ staleCallers(child) |> Test.equal([])
+      staleCallers(parent) |> Test.equal([])
+      callers(child) |> Test.equal([ "caller", "leaf" ])
+      callers(parent) |> Test.equal([ "caller", "draftCaller", "moved" ])
+      dependencies(child, false) |> Test.equal([ "leaf" ])
+      dependencies(parent, false) |> Test.equal([ "moved" ])
+      dependencies(child, true) |> Test.equal([ "leaf" ])
+      dependencies(parent, true) |> Test.equal([ "moved" ]) ])

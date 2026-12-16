@@ -29,7 +29,7 @@ let resolveReplacementName(branchId: Uuid, ref: LanguageTools.ProgramTypes.Refer
 /// prefix with `sed` is a screen-scrape: it works until the display changes.
 let rawSource(branchId: Uuid, location: Location): Result<String, String> =
   let sourceOf(loc: LanguageTools.ProgramTypes.ItemLocation): Result<String, String> =
-    let modulePath = Stdlib.List.prepend(loc.modules, loc.owner)
+    let modulePath = List.prepend(loc.modules, loc.owner)
     // `preferredLocation`, so a shared body is headed with the name asked for.
     let ctx =
       { PrettyPrinter.ProgramTypes.Context.forModule(branchId, modulePath) with
@@ -77,7 +77,7 @@ let moduleDecl(
     // impls sit under their type's name, but are written in the type's module
     let ctxModule =
       if kind == LanguageTools.ProgramTypes.ItemKind.TraitImpl then
-        Stdlib.List.dropLast(path)
+        List.dropLast(path)
       else
         path
 
@@ -90,28 +90,28 @@ let moduleDecl(
     match kind with
     | Type ->
       r.types
-      |> Stdlib.List.head
-      |> Stdlib.Option.map(fun item -> PrettyPrinter.ProgramTypes.packageType(ctx, item.entity))
+      |> List.head
+      |> Option.map(fun item -> PrettyPrinter.ProgramTypes.packageType(ctx, item.entity))
     | Trait ->
       r.traits
-      |> Stdlib.List.head
-      |> Stdlib.Option.map(fun item -> PrettyPrinter.ProgramTypes.packageTrait(ctx, item.entity))
+      |> List.head
+      |> Option.map(fun item -> PrettyPrinter.ProgramTypes.packageTrait(ctx, item.entity))
     | Value ->
       r.values
-      |> Stdlib.List.head
-      |> Stdlib.Option.map(fun item -> PrettyPrinter.ProgramTypes.packageValue(ctx, item.entity))
+      |> List.head
+      |> Option.map(fun item -> PrettyPrinter.ProgramTypes.packageValue(ctx, item.entity))
     | Fn ->
       r.fns
-      |> Stdlib.List.head
-      |> Stdlib.Option.map(fun item -> PrettyPrinter.ProgramTypes.packageFn(ctx, item.entity))
+      |> List.head
+      |> Option.map(fun item -> PrettyPrinter.ProgramTypes.packageFn(ctx, item.entity))
     | TraitImpl ->
       r.impls
-      |> Stdlib.List.head
-      |> Stdlib.Option.map(fun item -> PrettyPrinter.ProgramTypes.packageImpl(ctx, item.entity))
+      |> List.head
+      |> Option.map(fun item -> PrettyPrinter.ProgramTypes.packageImpl(ctx, item.entity))
     | Test ->
       r.tests
-      |> Stdlib.List.head
-      |> Stdlib.Option.map(fun item -> PrettyPrinter.ProgramTypes.packageTest(ctx, item.entity))
+      |> List.head
+      |> Option.map(fun item -> PrettyPrinter.ProgramTypes.packageTest(ctx, item.entity))
 
 
 /// Every declaration in the module at <param path>, as one file `dark import` reads back:
@@ -121,9 +121,9 @@ let moduleDecl(
 let moduleSource(branchId: Uuid, path: List<String>): Result<String, String> =
   match moduleParts(branchId, Query.loadDeprecationSets(branchId), path) with
   | [] ->
-    let name = Stdlib.String.join(path, ".")
+    let name = String.join(path, ".")
     Error($"nothing is declared in {name}")
-  | parts -> Ok(Stdlib.String.join(parts, "\n\n"))
+  | parts -> Ok(String.join(parts, "\n\n"))
 
 
 let moduleParts(branchId: Uuid, depSets: Query.DeprecationSets, path: List<String>): List<String> =
@@ -133,23 +133,22 @@ let moduleParts(branchId: Uuid, depSets: Query.DeprecationSets, path: List<Strin
     kind: LanguageTools.ProgramTypes.ItemKind)
     : List<String> =
     pairs
-    |> Stdlib.List.filter(fun((name, hash)) ->
-      Stdlib.Bool.not(Query.isDeprecatedAt(depSets, at, name, hash)))
-    |> Stdlib.List.filterMap(fun((name, _)) -> moduleDecl(branchId, at, kind, name))
+    |> List.filter(fun((name, hash)) -> Bool.not(Query.isDeprecatedAt(depSets, at, name, hash)))
+    |> List.filterMap(fun((name, _)) -> moduleDecl(branchId, at, kind, name))
 
   let (submodules, types, values, fns, traits, _, tests) =
     Query.allDirectDescendantNamesAndHashes(branchId, path)
 
   let impls =
     types
-    |> Stdlib.List.map(fun((typeName, _)) ->
-      let at = Stdlib.List.append(path, typeName)
+    |> List.map(fun((typeName, _)) ->
+      let at = List.append(path, typeName)
       let (_, _, _, _, _, typeImpls, _) = Query.allDirectDescendantNamesAndHashes(branchId, at)
       decls(at, typeImpls, LanguageTools.ProgramTypes.ItemKind.TraitImpl))
-    |> Stdlib.List.flatten
+    |> List.flatten
 
   let all =
-    Stdlib.List.flatten(
+    List.flatten(
       [ decls(path, types, LanguageTools.ProgramTypes.ItemKind.Type)
         decls(path, traits, LanguageTools.ProgramTypes.ItemKind.Trait)
         decls(path, values, LanguageTools.ProgramTypes.ItemKind.Value)
@@ -159,21 +158,21 @@ let moduleParts(branchId: Uuid, depSets: Query.DeprecationSets, path: List<Strin
 
   let nested =
     submodules
-    |> Stdlib.List.filterMap(fun sub ->
-      match moduleParts(branchId, depSets, Stdlib.List.append(path, sub)) with
+    |> List.filterMap(fun sub ->
+      match moduleParts(branchId, depSets, List.append(path, sub)) with
       | [] -> None
       | parts ->
-        let body = Stdlib.String.join(parts, "\n\n") |> PrettyPrinter.indent
+        let body = String.join(parts, "\n\n") |> PrettyPrinter.indent
         Some($"module {sub} =\n{body}"))
 
-  Stdlib.List.concat(all, nested)
+  List.concat(all, nested)
 
 
 /// Print `rawSource`, or say why there is none.
 let printRaw(branchId: Uuid, location: Location): Unit =
   match rawSource(branchId, location) with
-  | Ok(src) -> Stdlib.printLine(src)
-  | Error(e) -> printErr(e)
+  | Ok(src) -> printLine(src)
+  | Error(e) -> printError(e)
 
 
 /// Build a deprecation header for the item at a name, if any.
@@ -196,10 +195,10 @@ let moduleHeaderRows(branchId: Uuid, m: LanguageTools.ProgramTypes.ModulePath): 
     match SCM.Docs.find(
             SCM.Docs.at(branchId, at),
             LanguageTools.ProgramTypes.DocPart.WholeItem) with
-    | Some(text) when text != "" -> Stdlib.List.append(sourceRows(text), "")
+    | Some(text) when text != "" -> List.append(sourceRows(text), "")
     | _ -> []
 
-  Stdlib.List.concat(deprecationRows(branchId, at, None), docRows)
+  List.concat(deprecationRows(branchId, at, None), docRows)
 
 
 /// Build a deprecation header for what is at <param at>, holding <param held>, if any.
@@ -222,19 +221,16 @@ let deprecationRows(
 
     let replacementRows =
       match replacementLine with
-      | Some(line) -> [ Stdlib.Cli.UI.Colors.hint(line) ]
+      | Some(line) -> [ Cli.UI.Colors.hint(line) ]
       | None -> []
 
-    let messageRows =
-      if message != "" then [ Stdlib.Cli.UI.Colors.dimText($"   {message}") ] else []
-
-    Stdlib.List.flatten(
-      [ [ Stdlib.Cli.UI.Colors.warning($"⚠ {header}") ], replacementRows, messageRows, [ "" ] ])
+    let messageRows = if message != "" then [ Cli.UI.Colors.dimText($"   {message}") ] else []
+    List.flatten([ [ Cli.UI.Colors.warning($"⚠ {header}") ], replacementRows, messageRows, [ "" ] ])
 
 
 /// Split rendered source into logical terminal rows.
 let sourceRows(source: String): List<String> =
-  if source == "" then [ "" ] else Stdlib.String.split(source, "\n")
+  if source == "" then [ "" ] else String.split(source, "\n")
 
 
 /// Build the complete textual representation of an entity without printing it.
@@ -279,53 +275,51 @@ let testRowsFrom(
   let depSets = Query.loadDeprecationSets(branchId)
   let tests =
     dependents
-    |> Stdlib.List.filter(fun((hash, loc, depKind)) ->
+    |> List.filter(fun((hash, loc, depKind)) ->
       depKind == LanguageTools.ProgramTypes.ItemKind.Test
-      && Stdlib.Bool.not(Query.isDeprecatedAtLocation(depSets, loc, hash)))
-    |> Stdlib.List.sortBy(fun((_, loc, _)) ->
-      PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))
+      && Bool.not(Query.isDeprecatedAtLocation(depSets, loc, hash)))
+    |> List.sortBy(fun((_, loc, _)) -> PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc))
 
   match tests with
   | [] -> []
   | _ ->
-    let passMark = Stdlib.Cli.UI.Colors.success("✓")
-    let failMark = Stdlib.Cli.UI.Colors.error("✗")
-    let noResult = Stdlib.Cli.UI.Colors.dimText("no result for this build")
-    let outcomes = Test.lastOutcomes(branchId, tests |> Stdlib.List.map(fun((hash, _, _)) -> hash))
+    let passMark = Cli.UI.Colors.success("✓")
+    let failMark = Cli.UI.Colors.error("✗")
+    let noResult = Cli.UI.Colors.dimText("no result for this build")
+    let outcomes = Test.lastOutcomes(branchId, tests |> List.map(fun((hash, _, _)) -> hash))
     let rows =
-      Stdlib.List.zipShortest(tests, outcomes)
-      |> Stdlib.List.map(fun(((_, loc, _), outcome)) ->
+      List.zipShortest(tests, outcomes)
+      |> List.map(fun(((_, loc, _), outcome)) ->
         let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
         let result =
           match outcome with
           | Some(Passed) -> [ $"  {passMark} {name}" ]
           | Some(Failed(messages)) ->
-            let first = Stdlib.Option.withDefault(Stdlib.List.head(messages), "")
-            [ $"  {failMark} {name}", Stdlib.Cli.UI.Colors.dimText($"      {first}") ]
+            let first = Option.withDefault(List.head(messages), "")
+            [ $"  {failMark} {name}", Cli.UI.Colors.dimText($"      {first}") ]
           | Some(RuntimeFailed(message)) ->
-            [ $"  {failMark} {name}", Stdlib.Cli.UI.Colors.dimText($"      {message}") ]
+            [ $"  {failMark} {name}", Cli.UI.Colors.dimText($"      {message}") ]
           | None -> [ $"  · {name}  {noResult}" ]
 
         result)
-      |> Stdlib.List.flatten
+      |> List.flatten
 
     // One module holds them all (the usual case): name it, so the hint runs
     // exactly these.
     let modules =
       tests
-      |> Stdlib.List.map(fun((_, loc, _)) ->
-        Stdlib.String.join(Stdlib.List.prepend(loc.modules, loc.owner), "."))
-      |> Stdlib.List.unique
+      |> List.map(fun((_, loc, _)) -> String.join(List.prepend(loc.modules, loc.owner), "."))
+      |> List.unique
 
     let runHint =
       match modules with
       | [only] -> $"`{cmdPrefix}test run {only}` runs them"
       | _ -> $"`{cmdPrefix}test run` runs them"
 
-    Stdlib.List.flatten(
+    List.flatten(
       [ [ "", heading ]
         Listing.capped(rows, Listing.defaultLimit, Listing.shouldCap(false), "tests")
-        [ Stdlib.Cli.UI.Colors.dimText($"  {runHint}") ] ])
+        [ Cli.UI.Colors.dimText($"  {runHint}") ] ])
 
 
 /// Whether viewing a function also shows its tests. `--include-tests` asks for them.
@@ -364,9 +358,9 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
       match Query.withoutInternalNames(names) with
       | [] -> []
       | shown ->
-        Stdlib.List.flatten(
+        List.flatten(
           [ [ Display.getSectionHeader(header) ]
-            shown |> Stdlib.List.map(fun name -> $"  {row(name)}{suffix}")
+            shown |> List.map(fun name -> $"  {row(name)}{suffix}")
             [ "" ] ])
 
     let fnsHere =
@@ -381,7 +375,7 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
 
     let ctx = Signatures.rootContext(branchId, path)
     let signature = fun name ->
-      match Stdlib.List.findFirst(fnsHere, fun item -> item.location.name == name) with
+      match List.findFirst(fnsHere, fun item -> item.location.name == name) with
       | Some(item) -> name + Signatures.formatFn(ctx, item.entity)
       | None -> name
 
@@ -404,8 +398,8 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
       | shown ->
         let width =
           shown
-          |> Stdlib.List.map(fun name -> Stdlib.String.displayWidth(name))
-          |> Stdlib.List.fold(0, fun(acc, w) -> if w > acc then w else acc)
+          |> List.map(fun name -> String.displayWidth(name))
+          |> List.fold(0, fun(acc, w) -> if w > acc then w else acc)
 
         let row = fun name ->
           let calls =
@@ -416,22 +410,20 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
           match calls with
           | [] -> $"  {name}"
           | _ ->
-            let padded = Stdlib.Text.padEndToWidth(name, width)
+            let padded = Text.padEndToWidth(name, width)
             // `Stdlib.Compare.lessThan, lessThanOrEqualTo, ...`: the path once.
             let callText =
               match calls with
               | [first, ...rest] ->
                 rest
-                |> Stdlib.List.map(fun c ->
-                  Stdlib.Option.withDefault(Stdlib.List.last(Stdlib.String.split(c, ".")), c))
-                |> Stdlib.List.prepend(first)
-                |> Stdlib.String.join(", ")
+                |> List.map(fun c -> Option.withDefault(List.last(String.split(c, ".")), c))
+                |> List.prepend(first)
+                |> String.join(", ")
               | [] -> ""
 
-            $"  {padded}  {Stdlib.Cli.UI.Colors.dimText(callText)}"
+            $"  {padded}  {Cli.UI.Colors.dimText(callText)}"
 
-        Stdlib.List.flatten(
-          [ [ Display.getSectionHeader("impl") ], shown |> Stdlib.List.map(row), [ "" ] ])
+        List.flatten([ [ Display.getSectionHeader("impl") ], shown |> List.map(row), [ "" ] ])
 
     // A module named for a type (`Acme.Point`, holding the impls `Point.Show`
     // and `Point.Add`) is also that type, and an impl's module (`Acme.Point.Show`,
@@ -440,8 +432,8 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
       match path with
       | [] -> []
       | _ ->
-        let parent = Stdlib.List.dropLast(path)
-        match Stdlib.List.last(path), parent with
+        let parent = List.dropLast(path)
+        match List.last(path), parent with
         | Some(name), [owner, ...modules] ->
           let results = Query.searchExactMatch(branchId, parent, name)
           let itemName =
@@ -459,7 +451,7 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
 
           match printed with
           | Some(prettyPrinted) ->
-            Stdlib.List.append(sourceRows(SyntaxHighlighting.highlightCode(prettyPrinted)), "")
+            List.append(sourceRows(SyntaxHighlighting.highlightCode(prettyPrinted)), "")
           | None -> []
         | _, _ -> []
 
@@ -468,11 +460,9 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
       | At(Module(m)) -> moduleHeaderRows(branchId, m)
       | _ -> []
 
-    Stdlib.List.flatten(
+    List.flatten(
       [ [ locationStr
-          Stdlib.String.checkedRepeat("=", Stdlib.String.length(locationStr))
-          |> Stdlib.Result.withDefault("")
-
+          String.checkedRepeat("=", String.length(locationStr)) |> Result.withDefault("")
           "" ]
 
         headerRows
@@ -485,7 +475,7 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
         implRows
         sectionRows("test", "", testNames, fun name -> name) ])
   | At(Type(name)) ->
-    let modulePath = Stdlib.List.prepend(name.modules, name.owner)
+    let modulePath = List.prepend(name.modules, name.owner)
     let results = Query.searchExactMatch(branchId, modulePath, name.name)
     match results.types with
     | [] ->
@@ -494,12 +484,12 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
     | [item, ...] ->
       // `preferredLocation`, so a shared body is headed with the name asked for.
       let ctx =
-        { terminalContext(branchId, Stdlib.List.prepend(name.modules, name.owner)) with
+        { terminalContext(branchId, List.prepend(name.modules, name.owner)) with
             preferredLocation = Some(name) }
 
       let prettyPrinted = PrettyPrinter.ProgramTypes.packageType(ctx, item.entity)
       let highlighted = SyntaxHighlighting.highlightCode(prettyPrinted)
-      Stdlib.List.flatten(
+      List.flatten(
         [ deprecationHeaderRowsFor(
             branchId,
             name,
@@ -508,7 +498,7 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
 
           sourceRows(highlighted) ])
   | At(Fn(name)) ->
-    let modulePath = Stdlib.List.prepend(name.modules, name.owner)
+    let modulePath = List.prepend(name.modules, name.owner)
     let results = Query.searchExactMatch(branchId, modulePath, name.name)
     match results.fns with
     | [] ->
@@ -517,7 +507,7 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
     | [item, ...] ->
       // `preferredLocation`, so a shared body is headed with the name asked for.
       let ctx =
-        { terminalContext(branchId, Stdlib.List.prepend(name.modules, name.owner)) with
+        { terminalContext(branchId, List.prepend(name.modules, name.owner)) with
             preferredLocation = Some(name) }
 
       let prettyPrinted = PrettyPrinter.ProgramTypes.packageFn(ctx, item.entity)
@@ -526,7 +516,7 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
         Permissions.Command.policyLinesForHash(
           LanguageTools.ProgramTypes.hashToString(item.entity.hash))
 
-      Stdlib.List.flatten(
+      List.flatten(
         [ deprecationHeaderRowsFor(
             branchId,
             name,
@@ -535,7 +525,7 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
 
           sourceRows(highlighted)
           [ "" ]
-          permissionLines |> Stdlib.List.map(Stdlib.Cli.UI.Colors.dimText)
+          permissionLines |> List.map(Cli.UI.Colors.dimText)
           if tests == Tests.Show then
             testRows(
               branchId,
@@ -546,7 +536,7 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
           else
             [] ])
   | At(Value(name)) ->
-    let modulePath = Stdlib.List.prepend(name.modules, name.owner)
+    let modulePath = List.prepend(name.modules, name.owner)
     let results = Query.searchExactMatch(branchId, modulePath, name.name)
     match results.values with
     | [] ->
@@ -555,12 +545,12 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
     | [item, ...] ->
       // `preferredLocation`, so a shared body is headed with the name asked for.
       let ctx =
-        { terminalContext(branchId, Stdlib.List.prepend(name.modules, name.owner)) with
+        { terminalContext(branchId, List.prepend(name.modules, name.owner)) with
             preferredLocation = Some(name) }
 
       let prettyPrinted = PrettyPrinter.ProgramTypes.packageValue(ctx, item.entity)
       let highlighted = SyntaxHighlighting.highlightCode(prettyPrinted)
-      Stdlib.List.flatten(
+      List.flatten(
         [ deprecationHeaderRowsFor(
             branchId,
             name,
@@ -569,7 +559,7 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
 
           sourceRows(highlighted) ])
   | At(Trait(name)) ->
-    let modulePath = Stdlib.List.prepend(name.modules, name.owner)
+    let modulePath = List.prepend(name.modules, name.owner)
     let results = Query.searchExactMatch(branchId, modulePath, name.name)
     match results.traits with
     | [] ->
@@ -577,12 +567,12 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
       [ $"Trait '{locationStr}' not found." ]
     | [item, ...] ->
       let ctx =
-        { terminalContext(branchId, Stdlib.List.prepend(name.modules, name.owner)) with
+        { terminalContext(branchId, List.prepend(name.modules, name.owner)) with
             preferredLocation = Some(name) }
 
       let prettyPrinted = PrettyPrinter.ProgramTypes.packageTrait(ctx, item.entity)
       let highlighted = SyntaxHighlighting.highlightCode(prettyPrinted)
-      Stdlib.List.flatten(
+      List.flatten(
         [ deprecationHeaderRowsFor(
             branchId,
             name,
@@ -591,7 +581,7 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
 
           sourceRows(highlighted) ])
   | At(TraitImpl(name)) ->
-    let modulePath = Stdlib.List.prepend(name.modules, name.owner)
+    let modulePath = List.prepend(name.modules, name.owner)
     let results = Query.searchExactMatch(branchId, modulePath, name.name)
     match results.impls with
     | [] ->
@@ -599,12 +589,12 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
       [ $"Impl '{locationStr}' not found." ]
     | [item, ...] ->
       let ctx =
-        { terminalContext(branchId, Stdlib.List.prepend(name.modules, name.owner)) with
+        { terminalContext(branchId, List.prepend(name.modules, name.owner)) with
             preferredLocation = Some(name) }
 
       let prettyPrinted = PrettyPrinter.ProgramTypes.packageImpl(ctx, item.entity)
       let highlighted = SyntaxHighlighting.highlightCode(prettyPrinted)
-      Stdlib.List.flatten(
+      List.flatten(
         [ deprecationHeaderRowsFor(
             branchId,
             name,
@@ -613,7 +603,7 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
 
           sourceRows(highlighted) ])
   | At(Test(name)) ->
-    let modulePath = Stdlib.List.prepend(name.modules, name.owner)
+    let modulePath = List.prepend(name.modules, name.owner)
     let results = Query.searchExactMatch(branchId, modulePath, name.name)
     match results.tests with
     | [] ->
@@ -621,12 +611,12 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
       [ $"Test '{locationStr}' not found." ]
     | [item, ...] ->
       let ctx =
-        { terminalContext(branchId, Stdlib.List.prepend(name.modules, name.owner)) with
+        { terminalContext(branchId, List.prepend(name.modules, name.owner)) with
             preferredLocation = Some(name) }
 
       let prettyPrinted = PrettyPrinter.ProgramTypes.packageTest(ctx, item.entity)
       let highlighted = SyntaxHighlighting.highlightCode(prettyPrinted)
-      Stdlib.List.flatten(
+      List.flatten(
         [ deprecationHeaderRowsFor(
             branchId,
             name,
@@ -637,7 +627,7 @@ let entityRows(branchId: Uuid, location: Location, tests: Tests): List<String> =
 
 
 let viewEntity(branchId: Uuid, location: Location, tests: Tests): Unit =
-  entityRows(branchId, location, tests) |> Stdlib.printLines
+  entityRows(branchId, location, tests) |> printLines
 
 
 /// What `view` shows. Source is the default and the only one that works for every kind of item; `Ast`
@@ -682,11 +672,11 @@ let modeName(mode: ViewMode): String =
 /// Returns the paths given (none means the current location), the mode, and whether
 /// `--include-tests` was passed, or an error naming the bad flag.
 let parseArgs(args: List<String>): Result<(List<String> * ViewMode * Bool), String> =
-  let isFlag(a: String): Bool = Stdlib.String.startsWith(a, "-")
-  let includeTests = Stdlib.List.contains(args, "--include-tests")
-  let flags = Stdlib.List.filter(args, fun a -> isFlag(a) && a != "--include-tests")
-  let paths = Stdlib.List.filter(args, fun a -> Stdlib.Bool.not(isFlag(a)))
-  let modeResult = Stdlib.List.fold(flags, Ok(ViewMode.Source), fun(acc, flag) ->
+  let isFlag(a: String): Bool = String.startsWith(a, "-")
+  let includeTests = List.contains(args, "--include-tests")
+  let flags = List.filter(args, fun a -> isFlag(a) && a != "--include-tests")
+  let paths = List.filter(args, fun a -> Bool.not(isFlag(a)))
+  let modeResult = List.fold(flags, Ok(ViewMode.Source), fun(acc, flag) ->
     match acc with
     | Error(e) -> Error(e)
     | Ok(_) ->
@@ -714,7 +704,7 @@ let fnAt(
   : Result<LanguageTools.ProgramTypes.PackageFn.PackageFn, String> =
   match location with
   | At(Fn(name)) ->
-    let modulePath = Stdlib.List.prepend(name.modules, name.owner)
+    let modulePath = List.prepend(name.modules, name.owner)
     let results = Query.searchExactMatch(branchId, modulePath, name.name)
     match results.fns with
     | [item, ...] -> Ok(item.entity)
@@ -739,25 +729,25 @@ let astRows(
   : List<String> =
   let ctx = PrettyPrinter.ProgramTypes.Context.forBranch(branchId)
   PrettyPrinter.ProgramTypes.Ast.packageFn(ctx, name, fn)
-  |> Stdlib.List.map(fun l ->
+  |> List.map(fun l ->
     // The signature is depth 0 and the body starts at depth 0 too, so the tree reads as a block under
     // the signature rather than being pushed a level in by scaffolding that isn't there any more.
-    let indent = Stdlib.String.checkedRepeat("  ", l.depth) |> Stdlib.Result.withDefault("")
-    let label = Stdlib.Cli.UI.Colors.keyword(l.label)
+    let indent = String.checkedRepeat("  ", l.depth) |> Result.withDefault("")
+    let label = Cli.UI.Colors.keyword(l.label)
     if l.detail == "" then
       $"{indent}{label}"
     else
-      $"{indent}{label} {Stdlib.Cli.UI.Colors.dimText(l.detail)}")
+      $"{indent}{label} {Cli.UI.Colors.dimText(l.detail)}")
 
 
 /// Render one of the compiler views of the function at <param location>.
 let viewCompiled(branchId: Uuid, location: Location, mode: ViewMode): Unit =
   match fnAt(branchId, location) with
-  | Error(e) -> printErr($"Cannot {modeName(mode)}: {e}")
+  | Error(e) -> printError($"Cannot {modeName(mode)}: {e}")
   | Ok(fn) ->
-    let title = Stdlib.Cli.UI.Colors.boldText(formatLocation(location))
-    Stdlib.printLine(title)
-    Stdlib.printLine("")
+    let title = Cli.UI.Colors.boldText(formatLocation(location))
+    printLine(title)
+    printLine("")
     match mode with
     | Ast ->
       let shortName =
@@ -765,7 +755,7 @@ let viewCompiled(branchId: Uuid, location: Location, mode: ViewMode): Unit =
         | At(Fn(name)) -> name.name
         | _ -> ""
 
-      astRows(branchId, shortName, fn) |> Stdlib.printLines
+      astRows(branchId, shortName, fn) |> printLines
     | Source -> viewEntity(branchId, location, Tests.Hide)
     | Raw -> printRaw(branchId, location)
 
@@ -773,16 +763,15 @@ let viewCompiled(branchId: Uuid, location: Location, mode: ViewMode): Unit =
 /// Is every character a hex digit? (Cheaper than a parse, and an FQN never looks like this.)
 let looksLikeHex(s: String): Bool =
   s
-  |> Stdlib.String.toList
-  |> Stdlib.List.all(fun c ->
-    Stdlib.Char.isDigit(c) || Stdlib.List.contains([ 'a', 'b', 'c', 'd', 'e', 'f' ], c))
+  |> String.toList
+  |> List.all(fun c -> Char.isDigit(c) || List.contains([ 'a', 'b', 'c', 'd', 'e', 'f' ], c))
 
 
 /// A 64-hex argument is an item HASH: every --json surface hands them out, and a
 /// content-addressed store whose ids were dead ends on the command line taught agents to
 /// route back through names that propagation can move underneath them.
 let isItemHash(s: String): Bool =
-  Stdlib.String.length(s) == 64 && Stdlib.String.toLowercase(s) == s && looksLikeHex(s)
+  String.length(s) == 64 && String.toLowercase(s) == s && looksLikeHex(s)
 
 
 /// Resolve an item hash (see `isItemHash`) to the location main binds it to, wrapped by
@@ -792,8 +781,7 @@ let resolveHashArg(hash: String): Result<Location, String> =
   match SCM.Deps.mainLocationOf(hash) with
   | Some(loc) ->
     let kind =
-      SCM.Propagation.kindAt(loc)
-      |> Stdlib.Option.withDefault(LanguageTools.ProgramTypes.ItemKind.Fn)
+      SCM.Propagation.kindAt(loc) |> Option.withDefault(LanguageTools.ProgramTypes.ItemKind.Fn)
 
     match kind with
     | Fn -> Ok(itemAt(LanguageTools.ProgramTypes.ItemKind.Fn, loc))
@@ -804,7 +792,7 @@ let resolveHashArg(hash: String): Result<Location, String> =
     | Test -> Ok(itemAt(LanguageTools.ProgramTypes.ItemKind.Test, loc))
   | None ->
     Error(
-      $"no live name binds hash {Stdlib.String.first(hash, 8)} -- `dark show {Stdlib.String.first(hash, 8)}` reads it as an op.")
+      $"no live name binds hash {String.first(hash, 8)} -- `dark show {String.first(hash, 8)}` reads it as an op.")
 
 
 // VIEW command - view modules, functions, types, or constants, as source or AST
@@ -827,9 +815,9 @@ let printTraceHintWith(branchId: Uuid, location: Location, after: String): Unit 
     match Tracing.Store.wentThroughNamed(branchId, name, 25) with
     | [] -> ()
     | traces ->
-      let n = Stdlib.List.length(traces)
+      let n = List.length(traces)
       let count = if n == 25 then "25 or more traces" else Text.plural(n, "trace")
-      Stdlib.printErrorLine("")
+      printErrorLine("")
       printHint($"{count} went through this: dark traces show {name}{after}")
 
 
@@ -844,8 +832,8 @@ let printProfileCost(location: Location): Unit =
     let name = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(loc)
     match Profile.lastCostLine(name) with
     | Some(line) ->
-      Stdlib.printErrorLine("")
-      Stderr.note(line)
+      printErrorLine("")
+      printNote(line)
     | None -> ()
   | _ -> ()
 
@@ -871,20 +859,20 @@ let viewOne(
 
   match locationResult with
   | Error(errorMsg) ->
-    printErr(failure + errorMsg)
+    printError(failure + errorMsg)
     // Nonzero: `dark view X` in a script is asking a question whose answer here is "there is no
     // such thing", and a zero exit says the opposite to everything downstream of it.
-    { state with exitCode = 1 }
+    failed(state)
   | Ok(location) ->
     match mode with
     | Raw ->
       match rawSource(branchId, location) with
       | Ok(src) ->
-        Stdlib.printLine(src)
+        printLine(src)
         state
       | Error(e) ->
-        printErr(e)
-        { state with exitCode = 1 }
+        printError(e)
+        failed(state)
     | Source ->
       viewEntity(branchId, location, Tests.showIf(includeTests))
       // Show the trace hint and the cost only for the human-readable source view.
@@ -899,9 +887,9 @@ let viewOne(
 let execute(state: AppState, args: List<String>): AppState =
   match parseArgs(args) with
   | Error(e) ->
-    printErr(e)
-    Stdlib.printErrorLine(help(state))
-    { state with exitCode = 1 }
+    printError(e)
+    printErrorLine(help(state))
+    failed(state)
   | Ok(parsed) ->
     let (paths, mode, includeTests) = parsed
 
@@ -910,8 +898,8 @@ let execute(state: AppState, args: List<String>): AppState =
     // traversal names only the segment it stopped at.
     let viewNamed(acc: AppState, p: String): AppState =
       match mode with
-      | Raw -> Stdlib.printLine($"// {p}")
-      | _ -> Stdlib.printLine(Stdlib.Cli.UI.Colors.boldText($"# {p}"))
+      | Raw -> printLine($"// {p}")
+      | _ -> printLine(Cli.UI.Colors.boldText($"# {p}"))
 
       viewOne(acc, Some(p), mode, includeTests, $"{p}: ")
 
@@ -920,8 +908,8 @@ let execute(state: AppState, args: List<String>): AppState =
     | [p] -> viewOne(state, Some(p), mode, includeTests, "")
     | [first, ...rest] ->
       rest
-      |> Stdlib.List.fold(viewNamed(state, first), fun(acc, p) ->
-        Stdlib.printLine("")
+      |> List.fold(viewNamed(state, first), fun(acc, p) ->
+        printLine("")
         viewNamed(acc, p))
 
 
@@ -931,12 +919,12 @@ let complete(state: AppState, args: List<String>): List<Completion.CompletionIte
   // out of the path completion so `view List.last --a` completes the flag, not a package path.
   let flagCompletions(partial: String): List<Completion.CompletionItem> =
     [ "--raw", "--ast", "--include-tests" ]
-    |> Stdlib.List.filter(fun name -> Stdlib.String.startsWith(name, partial))
-    |> Stdlib.List.map(fun name -> Completion.simple(name))
+    |> List.filter(fun name -> String.startsWith(name, partial))
+    |> List.map(fun name -> Completion.simple(name))
 
-  match Stdlib.List.last(args) with
+  match List.last(args) with
   | Some(lastArg) ->
-    if Stdlib.String.startsWith(lastArg, "-") then
+    if String.startsWith(lastArg, "-") then
       flagCompletions(lastArg)
     else
       Traversal.completePartialPath(branchId, state.packageData.currentLocation, lastArg)
@@ -974,4 +962,4 @@ let help(_state: AppState): String =
     "  view Me.Example --raw > ex.dark - Save a module as a file `dark import` reads"
     "  view Float64.add --include-tests  - Float64.add and the tests that call it"
     "  view List.last --ast            - View List.last as a syntax tree" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")

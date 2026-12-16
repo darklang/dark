@@ -1,9 +1,8 @@
 module Darklang.Language.Tests.Basic
 
 test floats =
-  Stdlib.Test.all(
-    [ -0.0 * -1.0 |> Stdlib.Test.equal(0.0)
-      6.02e22 * -10.0 |> Stdlib.Test.equal(-6.02e23) ])
+  Test.all(
+    [ -0.0 * -1.0 |> Test.equal(0.0), 6.02e22 * -10.0 |> Test.equal(-6.02e23) ])
 
 
 test missingVariableRaises =
@@ -16,7 +15,7 @@ test unitStatementsRunInSequence =
   (()
    ()
    true)
-  |> Stdlib.Test.equal(true)
+  |> Test.equal(true)
 
 
 test nonUnitStatementRaises =
@@ -26,28 +25,28 @@ test nonUnitStatementRaises =
 
 
 test and =
-  Stdlib.Test.all(
-    [ true && true |> Stdlib.Test.equal(true)
-      true && false |> Stdlib.Test.equal(false)
-      false && true |> Stdlib.Test.equal(false)
-      false && false |> Stdlib.Test.equal(false)
-      false && 5 |> Stdlib.Test.equal(false)
-      (true |> (fun v -> v && true)) |> Stdlib.Test.equal(true)
-      (true |> (fun v -> v && false)) |> Stdlib.Test.equal(false)
-      (false |> (fun v -> v && true)) |> Stdlib.Test.equal(false)
-      (false |> (fun v -> v && false)) |> Stdlib.Test.equal(false) ])
+  Test.all(
+    [ true && true |> Test.equal(true)
+      true && false |> Test.equal(false)
+      false && true |> Test.equal(false)
+      false && false |> Test.equal(false)
+      false && 5 |> Test.equal(false)
+      (true |> (fun v -> v && true)) |> Test.equal(true)
+      (true |> (fun v -> v && false)) |> Test.equal(false)
+      (false |> (fun v -> v && true)) |> Test.equal(false)
+      (false |> (fun v -> v && false)) |> Test.equal(false) ])
 
 
 test andShortCircuits =
-  false && Language.Tests.raiseRuntimeError("msg") |> Stdlib.Test.equal(false)
+  false && Language.Tests.raiseRuntimeError("msg") |> Test.equal(false)
 
 
-test andSkipsDivideByZero = false && 1 / 0 == 1 |> Stdlib.Test.equal(false)
+test andSkipsDivideByZero = false && 1 / 0 == 1 |> Test.equal(false)
 
 
 test andShortCircuitsNested =
   false && (true && Language.Tests.raiseRuntimeError("msg"))
-  |> Stdlib.Test.equal(false)
+  |> Test.equal(false)
 
 
 test andEvaluatesRightOperand =
@@ -72,16 +71,16 @@ test andRejectsNonBooleanLeft =
 
 
 test or =
-  Stdlib.Test.all(
-    [ true || true |> Stdlib.Test.equal(true)
-      true || false |> Stdlib.Test.equal(true)
-      false || true |> Stdlib.Test.equal(true)
-      false || false |> Stdlib.Test.equal(false)
-      true || 5 |> Stdlib.Test.equal(true)
-      (true |> (fun v -> v || true)) |> Stdlib.Test.equal(true)
-      (true |> (fun v -> v || false)) |> Stdlib.Test.equal(true)
-      (false |> (fun v -> v || true)) |> Stdlib.Test.equal(true)
-      (false |> (fun v -> v || false)) |> Stdlib.Test.equal(false) ])
+  Test.all(
+    [ true || true |> Test.equal(true)
+      true || false |> Test.equal(true)
+      false || true |> Test.equal(true)
+      false || false |> Test.equal(false)
+      true || 5 |> Test.equal(true)
+      (true |> (fun v -> v || true)) |> Test.equal(true)
+      (true |> (fun v -> v || false)) |> Test.equal(true)
+      (false |> (fun v -> v || true)) |> Test.equal(true)
+      (false |> (fun v -> v || false)) |> Test.equal(false) ])
 
 
 test orRejectsNonBooleanRight =
@@ -95,15 +94,14 @@ test orRejectsNonBooleanLeft =
 
 
 test orShortCircuits =
-  true || Language.Tests.raiseRuntimeError("msg") |> Stdlib.Test.equal(true)
+  true || Language.Tests.raiseRuntimeError("msg") |> Test.equal(true)
 
 
-test orSkipsDivideByZero = true || 1 / 0 == 1 |> Stdlib.Test.equal(true)
+test orSkipsDivideByZero = true || 1 / 0 == 1 |> Test.equal(true)
 
 
 test orShortCircuitsNested =
-  true || (false || Language.Tests.raiseRuntimeError("msg"))
-  |> Stdlib.Test.equal(true)
+  true || (false || Language.Tests.raiseRuntimeError("msg")) |> Test.equal(true)
 
 
 test orEvaluatesRightOperand =

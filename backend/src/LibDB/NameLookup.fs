@@ -38,7 +38,14 @@ let namesToTry
       [ { given with modules = [ "Darklang"; "Stdlib"; given.name ] } ]
     | _, _ -> []
 
-  (loop currentModule) @ addl
+  // Last, Stdlib itself: `printLine` and `List.map` mean `Stdlib.printLine` and
+  // `Stdlib.List.map` from any module where nothing closer has that name.
+  let stdlib =
+    match given.modules with
+    | ("Stdlib" | "Darklang" | "Builtin") :: _ -> []
+    | modules -> [ { given with modules = "Darklang" :: "Stdlib" :: modules } ]
+
+  (loop currentModule) @ addl @ stdlib
 
 
 /// Walk the `namesToTry` candidates against `findInPM`, returning the

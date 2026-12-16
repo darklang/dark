@@ -6,7 +6,7 @@ test severalFiltersListEach = Instance.withInstance(fun i ->
   let (code, out) =
     Instance.ran(i, [ "docs", "signatures", "Stdlib.Bool", "Stdlib.Uuid" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "two filters")
       Instance.says(
         out,
@@ -34,7 +34,7 @@ test aFilterThatMatchesNothingIsNamed = Instance.withInstance(fun i ->
   let (code, out) =
     Instance.ran(i, [ "docs", "signatures", "Stdlib.Bool", "zzznope" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "one filter matches nothing")
       Instance.says(out, "match `zzznope`", "the filter is named")
 
@@ -47,7 +47,7 @@ test aFilterThatMatchesNothingIsNamed = Instance.withInstance(fun i ->
 // A module that does not exist names the functions called by its last part.
 test aMissingModuleNamesItsFunctions = Instance.withInstance(fun i ->
   let (code, out) = Instance.ran(i, [ "docs", "signatures", "Stdlib.Random" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "no such module")
       Instance.says(out, "match `Stdlib.Random`", "the filter is named")
       Instance.says(
@@ -61,7 +61,7 @@ test aLongerModuleNamePointsAtTheShortOne = Instance.withInstance(fun i ->
   let (code, out) =
     Instance.ran(i, [ "docs", "signatures", "Stdlib.Cli.Environment" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "no such module")
       Instance.says(out, "Cli.Env", "the module is offered") ]))
 
@@ -69,7 +69,7 @@ test aLongerModuleNamePointsAtTheShortOne = Instance.withInstance(fun i ->
 // A filter naming a module lists that module, not the ones whose names start the same way.
 test aModuleFilterIsThatModule = Instance.withInstance(fun i ->
   let (code, out) = Instance.ran(i, [ "docs", "signatures", "Stdlib.Http" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "a module filter")
       Instance.says(out, "responseWithJson(", "the module's fns are listed")
       Instance.doesNotSay(out, "## HttpClient", "HttpClient is left out") ]))
@@ -80,10 +80,10 @@ test aliasesTakeTheSameFlags = Instance.withInstance(fun i ->
     Instance.ran(i, [ "docs", topic, "--module", "Stdlib.Option", "--types" ])
 
   let (code, output) = run("signatures")
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, output)
-      Stdlib.Test.equal(run("sigs"), (code, output))
-      Stdlib.Test.equal(run("api"), (code, output)) ]))
+      Test.equal(run("sigs"), (code, output))
+      Test.equal(run("api"), (code, output)) ]))
 
 
 // A module of your own lists that module, as a Stdlib one does.
@@ -95,7 +95,7 @@ test aModuleOfYourOwnIsListed = Instance.withInstance(fun i ->
       "type Item = { cents: Int64 }\n\ntype Customer = { name: String, email: String, street: String, city: String, region: String, postcode: String }\n\nlet price(item: Item): Int64 = item.cents")
 
   let (code, out) = Instance.ran(i, [ "docs", "signatures", "Me.Sigs" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(imported, 0, said)
       Instance.exitedWith(code, 0, out)
       Instance.says(out, "# Me.Sigs", "the module is the root")
@@ -117,13 +117,13 @@ test aLongListingNamesWhatItLeftOut = Instance.withInstance(fun i ->
   let (_, all) =
     Instance.ran(i, [ "docs", "signatures", "Stdlib.Cli", "--all" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, out)
       Instance.says(out, "more modules:", "the left-out modules are named")
       Instance.says(out, "or pass --all", "and how to see them")
       Instance.doesNotSay(all, "more modules:", "--all prints everything")
-      Stdlib.Test.expect(
-        Stdlib.String.length(all) > Stdlib.String.length(out),
+      Test.expect(
+        String.length(all) > String.length(out),
         "--all is longer") ]))
 
 
@@ -143,7 +143,7 @@ test typesComeAtTheListingLevel = Instance.withInstance(fun i ->
   let (refused, why) =
     Instance.ran(i, [ "config", "set", "listing.types", "some" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(imported, 0, said)
       Instance.says(short, "type Customer (6 fields)", "short by default")
       Instance.says(names, "type Item\n", "names")

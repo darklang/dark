@@ -47,8 +47,7 @@ module Helpers =
     incoming: List<SCM.Conflicts.Binding>,
     bases: List<SCM.Conflicts.NameBase>)
     : Int64 =
-    Stdlib.List.length(
-      SCM.Conflicts.detect("yours", "theirs", local, incoming, bases))
+    List.length(SCM.Conflicts.detect("yours", "theirs", local, incoming, bases))
 
 
 module Detect =
@@ -58,7 +57,7 @@ module Detect =
       [ Helpers.binding("f", "aaa", "2026-01-02T00:00:00.000Z") ],
       [ Helpers.binding("f", "bbb", "2026-01-03T00:00:00.000Z") ],
       [ Helpers.base'("f", "ooo") ])
-    |> Stdlib.Test.equal(1)
+    |> Test.equal(1)
 
 
   // Same hash on both sides: not a divergence at all. A re-pull, or two machines that independently
@@ -68,7 +67,7 @@ module Detect =
       [ Helpers.binding("f", "aaa", "2026-01-02T00:00:00.000Z") ],
       [ Helpers.binding("f", "aaa", "2026-01-03T00:00:00.000Z") ],
       [ Helpers.base'("f", "ooo") ])
-    |> Stdlib.Test.equal(0)
+    |> Test.equal(0)
 
 
   // Only LOCAL moved: our own update, and the peer is simply behind.
@@ -77,7 +76,7 @@ module Detect =
       [ Helpers.binding("f", "aaa", "2026-01-02T00:00:00.000Z") ],
       [ Helpers.binding("f", "ooo", "2026-01-03T00:00:00.000Z") ],
       [ Helpers.base'("f", "ooo") ])
-    |> Stdlib.Test.equal(0)
+    |> Test.equal(0)
 
 
   // Only INCOMING moved: an ordinary peer update of a name we never touched. Take it, quietly.
@@ -86,7 +85,7 @@ module Detect =
       [ Helpers.binding("f", "ooo", "2026-01-02T00:00:00.000Z") ],
       [ Helpers.binding("f", "bbb", "2026-01-03T00:00:00.000Z") ],
       [ Helpers.base'("f", "ooo") ])
-    |> Stdlib.Test.equal(0)
+    |> Test.equal(0)
 
 
   // No base, and neither side says what it replaced: two independent creations of the same name. This
@@ -98,7 +97,7 @@ module Detect =
       [ Helpers.binding("f", "aaa", "2026-01-02T00:00:00.000Z") ],
       [ Helpers.binding("f", "bbb", "2026-01-03T00:00:00.000Z") ],
       [])
-    |> Stdlib.Test.equal(1)
+    |> Test.equal(1)
 
 
   // The other side of that coin: no base either, but the incoming binding NAMES ours as what it replaced.
@@ -108,7 +107,7 @@ module Detect =
       [ Helpers.binding("f", "aaa", "2026-01-02T00:00:00.000Z") ],
       [ Helpers.editOf("f", "bbb", "2026-01-03T00:00:00.000Z", "aaa") ],
       [])
-    |> Stdlib.Test.equal(0)
+    |> Test.equal(0)
 
 
   // And when OURS is the edit: still no conflict. Only both-created-from-nothing qualifies.
@@ -117,7 +116,7 @@ module Detect =
       [ Helpers.editOf("f", "aaa", "2026-01-02T00:00:00.000Z", "ooo") ],
       [ Helpers.binding("f", "bbb", "2026-01-03T00:00:00.000Z") ],
       [])
-    |> Stdlib.Test.equal(0)
+    |> Test.equal(0)
 
 
   // A base for a DIFFERENT name says nothing about this one, so this falls to the same
@@ -127,7 +126,7 @@ module Detect =
       [ Helpers.binding("f", "aaa", "2026-01-02T00:00:00.000Z") ],
       [ Helpers.binding("f", "bbb", "2026-01-03T00:00:00.000Z") ],
       [ Helpers.base'("g", "ooo") ])
-    |> Stdlib.Test.equal(1)
+    |> Test.equal(1)
 
 
   // An incoming name we hold nothing for is a creation, not a collision.
@@ -136,7 +135,7 @@ module Detect =
       [],
       [ Helpers.binding("f", "bbb", "2026-01-03T00:00:00.000Z") ],
       [ Helpers.base'("f", "ooo") ])
-    |> Stdlib.Test.equal(0)
+    |> Test.equal(0)
 
 
   // Two diverged names, two conflicts. (Detection is per name, not per batch.)
@@ -147,7 +146,7 @@ module Detect =
       [ Helpers.binding("f", "bbb", "2026-01-03T00:00:00.000Z")
         Helpers.binding("g", "ddd", "2026-01-03T00:00:00.000Z") ],
       [ Helpers.base'("f", "ooo"), Helpers.base'("g", "ooo") ])
-    |> Stdlib.Test.equal(2)
+    |> Test.equal(2)
 
 
 module BothMovedTheSameParent =
@@ -165,7 +164,7 @@ module BothMovedTheSameParent =
       [ Helpers.editOf("f", "mine", "2026-01-02T00:00:00.000Z", "parent") ],
       [ Helpers.editOf("f", "theirs", "2026-01-03T00:00:00.000Z", "parent") ],
       [])
-    |> Stdlib.Test.equal(1)
+    |> Test.equal(1)
 
 
   // A base that says only ONE side moved. Without the parent test this reads as an ordinary update
@@ -175,7 +174,7 @@ module BothMovedTheSameParent =
       [ Helpers.editOf("f", "mine", "2026-01-02T00:00:00.000Z", "parent") ],
       [ Helpers.editOf("f", "theirs", "2026-01-03T00:00:00.000Z", "parent") ],
       [ Helpers.base'("f", "mine") ])
-    |> Stdlib.Test.equal(1)
+    |> Test.equal(1)
 
 
   // AN ORDINARY UPDATE IS STILL SILENT. They edited the version you are holding, so their `previous` is
@@ -190,7 +189,7 @@ module BothMovedTheSameParent =
           "grandparent") ],
       [ Helpers.editOf("f", "theirs", "2026-01-03T00:00:00.000Z", "mine") ],
       [ Helpers.base'("f", "mine") ])
-    |> Stdlib.Test.equal(0)
+    |> Test.equal(0)
 
 
   // THE SAME ORDINARY UPDATE, WITH A BASE OLDER THAN BOTH. This is the shape two machines actually
@@ -208,7 +207,7 @@ module BothMovedTheSameParent =
           "grandparent") ],
       [ Helpers.editOf("f", "theirs", "2026-01-03T00:00:00.000Z", "mine") ],
       [ Helpers.base'("f", "grandparent") ])
-    |> Stdlib.Test.equal(0)
+    |> Test.equal(0)
 
 
   // Same predecessor AND same hash is not a divergence, it is the same edit arriving twice.
@@ -217,7 +216,7 @@ module BothMovedTheSameParent =
       [ Helpers.editOf("f", "same", "2026-01-02T00:00:00.000Z", "parent") ],
       [ Helpers.editOf("f", "same", "2026-01-03T00:00:00.000Z", "parent") ],
       [])
-    |> Stdlib.Test.equal(0)
+    |> Test.equal(0)
 
 
   // `None` on both sides is NOT treated as a shared parent. It also means "no predecessor recorded", so
@@ -228,7 +227,7 @@ module BothMovedTheSameParent =
       [ Helpers.binding("f", "mine", "2026-01-02T00:00:00.000Z") ],
       [ Helpers.binding("f", "theirs", "2026-01-03T00:00:00.000Z") ],
       [ Helpers.base'("f", "older") ])
-    |> Stdlib.Test.equal(1)
+    |> Test.equal(1)
 
 
   // One side records a predecessor and the other does not: no shared parent to have moved from.
@@ -237,7 +236,7 @@ module BothMovedTheSameParent =
       [ Helpers.binding("f", "mine", "2026-01-02T00:00:00.000Z") ],
       [ Helpers.editOf("f", "theirs", "2026-01-03T00:00:00.000Z", "parent") ],
       [])
-    |> Stdlib.Test.equal(0)
+    |> Test.equal(0)
 
 
 module AutoResolution =
@@ -250,9 +249,9 @@ module AutoResolution =
        [ Helpers.binding("f", "aaa", "2026-01-02T00:00:00.000Z") ],
        [ Helpers.binding("f", "bbb", "2026-01-03T00:00:00.000Z") ],
        [ Helpers.base'("f", "ooo") ])
-     |> Stdlib.List.head
-     |> Stdlib.Option.map(fun c -> c.autoResolvedTo))
-    |> Stdlib.Test.equal(Some("bbb"))
+     |> List.head
+     |> Option.map(fun c -> c.autoResolvedTo))
+    |> Test.equal(Some("bbb"))
 
 
   // ... and the older incoming loses to the newer local.
@@ -263,9 +262,9 @@ module AutoResolution =
        [ Helpers.binding("f", "aaa", "2026-01-04T00:00:00.000Z") ],
        [ Helpers.binding("f", "bbb", "2026-01-03T00:00:00.000Z") ],
        [ Helpers.base'("f", "ooo") ])
-     |> Stdlib.List.head
-     |> Stdlib.Option.map(fun c -> c.autoResolvedTo))
-    |> Stdlib.Test.equal(Some("aaa"))
+     |> List.head
+     |> Option.map(fun c -> c.autoResolvedTo))
+    |> Test.equal(Some("aaa"))
 
 
   // An exact stamp tie breaks by the HIGHER hash, so every instance converges on the same winner.
@@ -276,9 +275,9 @@ module AutoResolution =
        [ Helpers.binding("f", "aaa", "2026-01-03T00:00:00.000Z") ],
        [ Helpers.binding("f", "bbb", "2026-01-03T00:00:00.000Z") ],
        [ Helpers.base'("f", "ooo") ])
-     |> Stdlib.List.head
-     |> Stdlib.Option.map(fun c -> c.reason))
-    |> Stdlib.Test.equal(Some("tie-break-by-hash"))
+     |> List.head
+     |> Option.map(fun c -> c.reason))
+    |> Test.equal(Some("tie-break-by-hash"))
 
 
 // The winner rule itself is pinned in `lww.dark` (through the Dark name) and `Lww.Tests.fs`;
@@ -293,22 +292,20 @@ module LargeNameLists =
   // rather than read as "nothing bound".
   test pastTheParameterCap =
     SCM.Conflicts.localBindingsFor(
-      Stdlib.List.map(Stdlib.List.range(1, 33000), fun i ->
-        $"zzUnbound{Stdlib.display(i)}"))
-    |> Stdlib.List.length
-    |> Stdlib.Test.equal(0)
+      List.map(List.range(1, 33000), fun i -> $"zzUnbound{display(i)}"))
+    |> List.length
+    |> Test.equal(0)
 
 
 module Fqn =
-  test fqn = SCM.Conflicts.fqn("Zz", "W", "f") |> Stdlib.Test.equal("Zz.W.f")
+  test fqn = SCM.Conflicts.fqn("Zz", "W", "f") |> Test.equal("Zz.W.f")
 
 
   // A top-level item has no module segment, and joining an empty one would give "Zz..f".
   test topLevelFqn =
-    Stdlib.Test.all(
-      [ SCM.Conflicts.fqn("Zz", "", "f") |> Stdlib.Test.equal("Zz.f")
-        SCM.Conflicts.bindingKey("Zz", "W", "f")
-        |> Stdlib.Test.equal("Zz/W/f") ])
+    Test.all(
+      [ SCM.Conflicts.fqn("Zz", "", "f") |> Test.equal("Zz.f")
+        SCM.Conflicts.bindingKey("Zz", "W", "f") |> Test.equal("Zz/W/f") ])
 
 
 module OrderPreservingDedup =
@@ -317,16 +314,15 @@ module OrderPreservingDedup =
   // sequence for lexicographic hash order, which looks plausible and sends undo to the wrong version,
   // so pin that both keep first occurrences in place.
   test uniqueKeepsOrder =
-    Stdlib.Test.all(
-      [ Stdlib.List.unique([ "c", "a", "b", "a" ])
-        |> Stdlib.Test.equal([ "c", "a", "b" ])
+    Test.all(
+      [ List.unique([ "c", "a", "b", "a" ]) |> Test.equal([ "c", "a", "b" ])
 
-        Stdlib.List.uniqueBy([ "c", "a", "b", "a" ], fun x -> x)
-        |> Stdlib.Test.equal([ "c", "a", "b" ]) ])
+        List.uniqueBy([ "c", "a", "b", "a" ], fun x -> x)
+        |> Test.equal([ "c", "a", "b" ]) ])
 
 
   // The order-preserving shape, which is what an authoring sequence needs.
   test orderPreservingDedup =
-    Stdlib.List.fold([ "c", "a", "b", "a" ], [], fun(acc, h) ->
-      if Stdlib.List.contains(acc, h) then acc else Stdlib.List.append(acc, h))
-    |> Stdlib.Test.equal([ "c", "a", "b" ])
+    List.fold([ "c", "a", "b", "a" ], [], fun(acc, h) ->
+      if List.contains(acc, h) then acc else List.append(acc, h))
+    |> Test.equal([ "c", "a", "b" ])

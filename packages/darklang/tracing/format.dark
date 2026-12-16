@@ -12,7 +12,7 @@ let inputText(trace: Trace): String =
     match trace.input with
     | DString(source) -> source
     | DRecord(_, _, _, fields) ->
-      match Stdlib.Dict.get(fields, "method"), Stdlib.Dict.get(fields, "url") with
+      match Dict.get(fields, "method"), Dict.get(fields, "url") with
       | Some(DString(method)), Some(DString(url)) -> $"{method} {url}"
       | _ -> "(a request)"
     | _ -> "(not source)"
@@ -20,7 +20,7 @@ let inputText(trace: Trace): String =
 
 /// Right-align a number in a field `width` columns wide by prepending spaces.
 let padNum(n: Int64, width: Int64): String =
-  Stdlib.Text.padStartToWidth(Stdlib.display(n), width)
+  Text.padStartToWidth(display(n), width)
 
 
 /// Escape a string for embedding in JSON. Handles backslash and double-
@@ -28,8 +28,8 @@ let padNum(n: Int64, width: Int64): String =
 /// (URL paths, dotted package names, builtin identifiers).
 let jsonEscape(s: String): String =
   s
-  |> Stdlib.String.replaceAll("\\", "\\\\")
-  |> Stdlib.String.replaceAll("\"", "\\\"")
+  |> String.replaceAll("\\", "\\\\")
+  |> String.replaceAll("\"", "\\\"")
 
 
 /// How much of a value an agent gets by default, in characters.
@@ -47,10 +47,9 @@ val defaultValueBudget = 2000
 /// whether `--full` is worth asking for in a way "14,208 characters" does not.
 let sizeHint(dv: LanguageTools.RuntimeTypes.Dval): Option<String> =
   match dv with
-  | DList(_, items) -> Some($"{Stdlib.display(Stdlib.List.length(items))} items")
-  | DDict(_, _, entries) ->
-    Some($"{Stdlib.display(Stdlib.List.length(Stdlib.Dict.keys(entries)))} entries")
-  | DString(s) -> Some($"{Stdlib.display(Stdlib.String.length(s))} characters")
+  | DList(_, items) -> Some($"{display(List.length(items))} items")
+  | DDict(_, _, entries) -> Some($"{display(List.length(Dict.keys(entries)))} entries")
+  | DString(s) -> Some($"{display(String.length(s))} characters")
   | _ -> None
 
 
@@ -63,15 +62,15 @@ let sizeHint(dv: LanguageTools.RuntimeTypes.Dval): Option<String> =
 let compactDvalTo(branchId: Uuid, budget: Int64, dv: LanguageTools.RuntimeTypes.Dval): String =
   let oneLineOf(d: LanguageTools.RuntimeTypes.Dval): String =
     PrettyPrinter.RuntimeTypes.dval(branchId, d)
-    |> Stdlib.String.split("\n")
-    |> Stdlib.List.map(fun s -> Stdlib.String.trim(s))
-    |> Stdlib.String.join("")
+    |> String.split("\n")
+    |> List.map(fun s -> String.trim(s))
+    |> String.join("")
 
   if budget == 0 then
     oneLineOf(dv)
   else
     let oneLine = oneLineOf(PrettyPrinter.RuntimeTypes.capForDisplay(budget, dv))
-    if Stdlib.String.length(oneLine) > budget then
+    if String.length(oneLine) > budget then
       // The note says what was cut, so a reader knows whether to ask for the rest rather than
       // guessing from a bare `...`. That was the whole of Stachu's worry here: an agent that
       // cannot see how much it is missing either asks for everything or misses something.
@@ -80,7 +79,7 @@ let compactDvalTo(branchId: Uuid, budget: Int64, dv: LanguageTools.RuntimeTypes.
         | Some(size) -> $"... ({size}, use --full)"
         | None -> "..."
 
-      Stdlib.String.first(oneLine, budget - Stdlib.String.length(note)) + note
+      String.first(oneLine, budget - String.length(note)) + note
     else
       oneLine
 

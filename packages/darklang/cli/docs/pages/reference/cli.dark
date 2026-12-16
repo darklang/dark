@@ -8,60 +8,59 @@ let aliasSuffix(aliases: List<String>): String =
   match aliases with
   | [] -> ""
   | [alias] -> $" (alias: {alias})"
-  | aliases -> " (aliases: " + Stdlib.String.join(aliases, ", ") + ")"
+  | aliases -> " (aliases: " + String.join(aliases, ", ") + ")"
 
 
 /// Whether <param accepts> takes <param flag>, on the command or on any of its subcommands.
 let takesFlag(accepts: Accepts.Accepts, flag: String): Bool =
   match accepts with
-  | Takes(shape) -> Stdlib.List.contains(shape.flags, flag)
+  | Takes(shape) -> List.contains(shape.flags, flag)
   | Subcommands(named, otherwise) ->
-    Stdlib.List.contains(otherwise.flags, flag)
-    || Stdlib.List.any(named, fun((_, sub)) -> takesFlag(sub, flag))
+    List.contains(otherwise.flags, flag) || List.any(named, fun((_, sub)) -> takesFlag(sub, flag))
 
 
 /// The commands that take `--json`, by name, in registry order, wrapped at 80 columns.
 let jsonCommands(): String =
   let names =
     Registry.allCommands()
-    |> Stdlib.List.filter(fun command -> takesFlag(command.accepts(), "--json"))
-    |> Stdlib.List.map(fun command -> $"`{command.name}`")
+    |> List.filter(fun command -> takesFlag(command.accepts(), "--json"))
+    |> List.map(fun command -> $"`{command.name}`")
 
   let lines =
     names
-    |> Stdlib.List.fold([], fun(lines, name) ->
+    |> List.fold([], fun(lines, name) ->
       match lines with
       | [] -> [ name ]
       | [current, ...rest] ->
         let joined = current + ", " + name
-        if Stdlib.String.length(joined) + 1 > 80 then
-          Stdlib.List.prepend(Stdlib.List.prepend(rest, current + ","), name)
+        if String.length(joined) + 1 > 80 then
+          List.prepend(List.prepend(rest, current + ","), name)
         else
-          Stdlib.List.prepend(rest, joined))
+          List.prepend(rest, joined))
 
   lines
-  |> Stdlib.List.reverse
-  |> Stdlib.String.join("\n")
+  |> List.reverse
+  |> String.join("\n")
 
 
 /// <param text> in lines that fit 78 columns after <param column> spaces, each line after the
 /// first indented to that column. 78, as the page indents its code by two.
 let wrapUnder(column: Int64, text: String): String =
   let lines =
-    Stdlib.String.split(text, " ")
-    |> Stdlib.List.fold([], fun(lines, word) ->
+    String.split(text, " ")
+    |> List.fold([], fun(lines, word) ->
       match lines with
       | [] -> [ word ]
       | [current, ...rest] ->
         let joined = current + " " + word
-        if column + Stdlib.String.length(joined) > 78 then
-          Stdlib.List.prepend(Stdlib.List.prepend(rest, current), word)
+        if column + String.length(joined) > 78 then
+          List.prepend(List.prepend(rest, current), word)
         else
-          Stdlib.List.prepend(rest, joined))
+          List.prepend(rest, joined))
 
   lines
-  |> Stdlib.List.reverse
-  |> Stdlib.String.join("\n" + Stdlib.String.padEnd("", ' ', column))
+  |> List.reverse
+  |> String.join("\n" + String.padEnd("", ' ', column))
 
 
 /// Every command, in the groups `dark help` shows, from the registry: name, description and
@@ -71,27 +70,27 @@ let commandIndex(): String =
   let groups = Registry.commandGroups()
   let width =
     groups
-    |> Stdlib.List.map(fun((_, names)) -> names)
-    |> Stdlib.List.flatten
-    |> Stdlib.List.map(Stdlib.String.length)
-    |> Stdlib.List.max
-    |> Stdlib.Option.withDefault(0)
+    |> List.map(fun((_, names)) -> names)
+    |> List.flatten
+    |> List.map(String.length)
+    |> List.max
+    |> Option.withDefault(0)
 
   groups
-  |> Stdlib.List.map(fun((groupName, names)) ->
+  |> List.map(fun((groupName, names)) ->
     let lines =
       names
-      |> Stdlib.List.filterMap(fun name ->
-        match Stdlib.List.findFirst(commands, fun command -> command.name == name) with
+      |> List.filterMap(fun name ->
+        match List.findFirst(commands, fun command -> command.name == name) with
         | None -> None
         | Some(command) ->
-          let column = Stdlib.String.padEnd(command.name, ' ', width + 2)
+          let column = String.padEnd(command.name, ' ', width + 2)
           let text = command.description + aliasSuffix(command.aliases)
           Some(column + wrapUnder(width + 2, text)))
-      |> Stdlib.String.join("\n")
+      |> String.join("\n")
 
     $"## {groupName}\n\n```\n{lines}\n```")
-  |> Stdlib.String.join("\n\n")
+  |> String.join("\n\n")
 
 
 val page =

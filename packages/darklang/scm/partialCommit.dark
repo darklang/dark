@@ -30,26 +30,24 @@ let stringGt(a: String, b: String): Bool =
   if a == b then
     false
   else
-    match Stdlib.List.sort([ a, b ]) with
+    match List.sort([ a, b ]) with
     | [lower, _] -> lower == b
     | _ -> false
 
 
 /// `owner.modules.name` for a location, which is what a person types at `--include=`.
 let fqnOf(location: LanguageTools.ProgramTypes.ItemLocation): String =
-  let parts =
-    Stdlib.List.prepend(Stdlib.List.append(location.modules, location.name), location.owner)
-
-  Stdlib.String.join(parts, ".")
+  let parts = List.prepend(List.append(location.modules, location.name), location.owner)
+  String.join(parts, ".")
 
 
 /// List draft bindings and reference-name changes in order, with their operation IDs.
 /// Keep repeated edits to a name so a commit can include the earlier revisions it needs.
 let namingsFrom(entries: List<PackageOps.DraftEntry>): List<Selected> =
   entries
-  |> Stdlib.List.map(fun e ->
+  |> List.map(fun e ->
     LanguageTools.ProgramTypes.PackageOp.draftOps(e.op)
-    |> Stdlib.List.filterMap(fun op ->
+    |> List.filterMap(fun op ->
       match op with
       | Decision(_, location, _, Override(target)) | SetName(location, target, _) ->
         let itemType =
@@ -67,14 +65,14 @@ let namingsFrom(entries: List<PackageOps.DraftEntry>): List<Selected> =
               ts = e.ts
               metadataBefore = None })
       | _ -> None))
-  |> Stdlib.List.flatten
+  |> List.flatten
 
 
 /// List the content hashes added by the draft.
 /// Dependency selection also needs new names for content that is already committed.
 let draftAddedHashes(entries: List<PackageOps.DraftEntry>): List<String> =
   entries
-  |> Stdlib.List.filterMap(fun e ->
+  |> List.filterMap(fun e ->
     match e.op with
     | AddFn(f) -> Some(LanguageTools.ProgramTypes.hashToString(f.hash))
     | AddType(t) -> Some(LanguageTools.ProgramTypes.hashToString(t.hash))
@@ -89,21 +87,18 @@ let draftAddedHashes(entries: List<PackageOps.DraftEntry>): List<String> =
 /// The dependency index records the hashes referenced by each stored body.
 /// Reuse the pending hashes from closeOverDeps so each step does not read the draft again.
 let draftDepsOf(pending: List<String>, hashes: List<String>): List<String> =
-  if Stdlib.List.isEmpty(hashes) then
+  if List.isEmpty(hashes) then
     []
   else
     Deps.query(Deps.DepQuery.Closure(hashes))
-    |> Stdlib.List.map(fun e -> e.dependsOnHash)
-    |> Stdlib.List.filter(fun h -> Stdlib.List.contains(pending, h))
+    |> List.map(fun e -> e.dependsOnHash)
+    |> List.filter(fun h -> List.contains(pending, h))
 
 
 /// Add draft dependencies that are not yet selected.
 let closeStep(pending: List<String>, acc: List<String>): List<String> =
-  let next =
-    draftDepsOf(pending, acc)
-    |> Stdlib.List.filter(fun h -> Stdlib.Bool.not(Stdlib.List.contains(acc, h)))
-
-  Stdlib.List.concat(acc, next)
+  let next = draftDepsOf(pending, acc) |> List.filter(fun h -> Bool.not(List.contains(acc, h)))
+  List.concat(acc, next)
 
 
 /// Include draft dependencies until no new content is found.
@@ -117,14 +112,13 @@ let closeOverDeps(
   // Include new names for existing content: callers need those names committed too.
   // plan selects the names separately so unrelated aliases stay in the draft.
   let pending =
-    Stdlib.List.concat(draftAddedHashes(entries), namings |> Stdlib.List.map(fun s -> s.hash))
-    |> Stdlib.List.unique
+    List.concat(draftAddedHashes(entries), namings |> List.map(fun s -> s.hash)) |> List.unique
 
   let walk(acc: List<String>): List<String> =
     let next = closeStep(pending, acc)
     if next == acc then acc else walk(next)
 
-  walk(Stdlib.List.unique(hashes))
+  walk(List.unique(hashes))
 
 
 /// Return this operation's ID if it adds content for a wanted hash.
@@ -143,7 +137,7 @@ let contentIdIfWanted(wantedHashes: List<String>, e: PackageOps.DraftEntry): Opt
     | _ -> None
 
   match target with
-  | Some(h) -> if Stdlib.List.contains(wantedHashes, h) then Some(e.id) else None
+  | Some(h) -> if List.contains(wantedHashes, h) then Some(e.id) else None
   | None -> None
 
 
@@ -159,8 +153,8 @@ let docIdIfWanted(wantedFqns: List<String>, e: PackageOps.DraftEntry): Option<St
 
   match location with
   | Some(loc) ->
-    let fqn = Stdlib.String.join(LanguageTools.ProgramTypes.PackageLocation.toNamePath(loc), ".")
-    if Stdlib.List.contains(wantedFqns, fqn) then Some(e.id) else None
+    let fqn = String.join(LanguageTools.ProgramTypes.PackageLocation.toNamePath(loc), ".")
+    if List.contains(wantedFqns, fqn) then Some(e.id) else None
   | None -> None
 
 
@@ -168,10 +162,10 @@ let docIdIfWanted(wantedFqns: List<String>, e: PackageOps.DraftEntry): Option<St
 let unknownNames(names: List<String>): List<String> =
   let held =
     namingsFrom(PackageOps.draftEntries())
-    |> Stdlib.List.map(fun s -> s.fqn)
-    |> Stdlib.List.unique
+    |> List.map(fun s -> s.fqn)
+    |> List.unique
 
-  names |> Stdlib.List.filter(fun n -> Stdlib.Bool.not(Stdlib.List.contains(held, n)))
+  names |> List.filter(fun n -> Bool.not(List.contains(held, n)))
 
 
 /// Include the versions needed by the selected changes.
@@ -198,30 +192,28 @@ let closeOverNamings(
       let sameVersion = naming.fqn == name && naming.hash == hash && naming.itemType == kind
       let earlyEnough =
         match before with
-        | Some(stamp) -> Stdlib.Bool.not(stringGt(naming.ts, stamp))
+        | Some(stamp) -> Bool.not(stringGt(naming.ts, stamp))
         | None -> true
 
       sameVersion && earlyEnough
 
     match namings
-          |> Stdlib.List.filter(matches)
-          |> Stdlib.List.last with
+          |> List.filter(matches)
+          |> List.last with
     | None -> []
     | Some(chosen) ->
       // Include earlier versions too. Otherwise they remain in the draft
       // and appear as outstanding edits after the newer version is committed.
       namings
-      |> Stdlib.List.filter(fun naming ->
-        naming.fqn == name
-        && naming.itemType == kind
-        && Stdlib.Bool.not(stringGt(naming.ts, chosen.ts)))
-      |> Stdlib.List.map(fun naming -> { naming with metadataBefore = before })
+      |> List.filter(fun naming ->
+        naming.fqn == name && naming.itemType == kind && Bool.not(stringGt(naming.ts, chosen.ts)))
+      |> List.map(fun naming -> { naming with metadataBefore = before })
 
   let walk(pending: List<Selected>, selected: List<Selected>): List<Selected> =
-    let ids = pending |> Stdlib.List.map(fun naming -> naming.opId)
+    let ids = pending |> List.map(fun naming -> naming.opId)
     let dependencies =
       pending
-      |> Stdlib.List.map(fun naming ->
+      |> List.map(fun naming ->
         let version =
           LanguageTools.ProgramTypes.Reference.fromHashAndKind(
             LanguageTools.ProgramTypes.Hash.Hash(naming.hash),
@@ -236,45 +228,41 @@ let closeOverNamings(
               PackageOps.currentBranch(),
               [ (Deps.locationOf(owner, modules, name), version) ],
               naming.metadataBefore)
-            |> Stdlib.List.map(fun snapshot -> snapshot.names)
-            |> Stdlib.List.flatten
-            |> Stdlib.List.filterMap(fun((target, name)) ->
-              name |> Stdlib.Option.map(fun location -> (target, location)))
+            |> List.map(fun snapshot -> snapshot.names)
+            |> List.flatten
+            |> List.filterMap(fun((target, name)) ->
+              name |> Option.map(fun location -> (target, location)))
 
         edges
-        |> Stdlib.List.map(fun((target, location)) ->
-          required(location, target, naming.metadataBefore))
-        |> Stdlib.List.flatten)
-      |> Stdlib.List.flatten
+        |> List.map(fun((target, location)) -> required(location, target, naming.metadataBefore))
+        |> List.flatten)
+      |> List.flatten
 
     let renameVersions =
       entries
-      |> Stdlib.List.filterMap(fun entry ->
-        if Stdlib.List.contains(ids, entry.id) then
+      |> List.filterMap(fun entry ->
+        if List.contains(ids, entry.id) then
           match entry.op with
           | Rename(oldLocation, _, target, snapshots, _) ->
             Some(
-              Stdlib.List.concat(
+              List.concat(
                 required(oldLocation, target, Some(entry.ts)),
                 snapshots
-                |> Stdlib.List.map(fun snapshot ->
+                |> List.map(fun snapshot ->
                   required(snapshot.location, snapshot.target, Some(entry.ts)))
-                |> Stdlib.List.flatten))
+                |> List.flatten))
           | _ -> None
         else
           None)
-      |> Stdlib.List.flatten
+      |> List.flatten
 
     let next =
-      Stdlib.List.unique(Stdlib.List.concat(dependencies, renameVersions))
-      |> Stdlib.List.filter(fun naming -> Stdlib.Bool.not(Stdlib.List.contains(selected, naming)))
+      List.unique(List.concat(dependencies, renameVersions))
+      |> List.filter(fun naming -> Bool.not(List.contains(selected, naming)))
 
-    if Stdlib.List.isEmpty(next) then
-      selected
-    else
-      walk(next, Stdlib.List.concat(selected, next))
+    if List.isEmpty(next) then selected else walk(next, List.concat(selected, next))
 
-  let roots = Stdlib.List.unique(selected)
+  let roots = List.unique(selected)
   walk(roots, roots)
 
 
@@ -283,35 +271,30 @@ let closeOverNamings(
 let plan(names: List<String>): Result<(List<String> * List<String>), String> =
   let entries = PackageOps.draftEntries()
   let namings = namingsFrom(entries)
-  let held = namings |> Stdlib.List.map(fun naming -> naming.fqn)
-  match names
-        |> Stdlib.List.filter(fun name -> Stdlib.Bool.not(Stdlib.List.contains(held, name))) with
+  let held = namings |> List.map(fun naming -> naming.fqn)
+  match names |> List.filter(fun name -> Bool.not(List.contains(held, name))) with
   | [] ->
     // Include every draft edit to each requested name so older edits are not left behind.
-    let directly = namings |> Stdlib.List.filter(fun s -> Stdlib.List.contains(names, s.fqn))
+    let directly = namings |> List.filter(fun s -> List.contains(names, s.fqn))
     let keptNamings = closeOverNamings(entries, namings, directly)
-    let wantedHashes =
-      closeOverDeps(entries, namings, keptNamings |> Stdlib.List.map(fun s -> s.hash))
-
-    let namingIds = keptNamings |> Stdlib.List.map(fun s -> s.opId)
+    let wantedHashes = closeOverDeps(entries, namings, keptNamings |> List.map(fun s -> s.hash))
+    let namingIds = keptNamings |> List.map(fun s -> s.opId)
 
     // Content for the same hashes (see `contentIdIfWanted`), plus the doc and deprecation edits
     // for the names in play, which are selected by name rather than by hash.
-    let wantedFqns =
-      Stdlib.List.unique(Stdlib.List.concat(names, keptNamings |> Stdlib.List.map(fun s -> s.fqn)))
-
+    let wantedFqns = List.unique(List.concat(names, keptNamings |> List.map(fun s -> s.fqn)))
     let otherIds =
-      Stdlib.List.concat(
-        entries |> Stdlib.List.filterMap(fun e -> contentIdIfWanted(wantedHashes, e)),
-        entries |> Stdlib.List.filterMap(fun e -> docIdIfWanted(wantedFqns, e)))
+      List.concat(
+        entries |> List.filterMap(fun e -> contentIdIfWanted(wantedHashes, e)),
+        entries |> List.filterMap(fun e -> docIdIfWanted(wantedFqns, e)))
 
     let pulledIn =
       keptNamings
-      |> Stdlib.List.map(fun s -> s.fqn)
-      |> Stdlib.List.unique
-      |> Stdlib.List.filter(fun f -> Stdlib.Bool.not(Stdlib.List.contains(names, f)))
+      |> List.map(fun s -> s.fqn)
+      |> List.unique
+      |> List.filter(fun f -> Bool.not(List.contains(names, f)))
 
-    (Stdlib.List.unique(Stdlib.List.concat(namingIds, otherIds)), pulledIn) |> Result.Ok
+    (List.unique(List.concat(namingIds, otherIds)), pulledIn) |> Result.Ok
   | missing ->
-    let shown = Stdlib.String.join(missing, ", ")
+    let shown = String.join(missing, ", ")
     $"nothing in your draft is named: {shown}" |> Result.Error

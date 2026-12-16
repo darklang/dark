@@ -28,13 +28,13 @@ module ModuleDeclaration =
   /// Add an item that has no module path to the sentinel module `name`, creating it at the end
   /// of `ms` if it isn't there yet. Everything already in `ms` is kept.
   let intoRootless(ms: List<Module>, name: String, add: Module -> Module): List<Module> =
-    let (found, others) = ms |> Stdlib.List.partition(fun m -> m.name == name)
+    let (found, others) = ms |> List.partition(fun m -> m.name == name)
     let target =
       match found with
       | [m, ...] -> m
       | [] -> { emptyModule with name = name }
 
-    Stdlib.List.append(others, add(target))
+    List.append(others, add(target))
 
 
   /// Put an item in the module tree at `modulePath`, creating the modules it names. `add` is
@@ -50,7 +50,7 @@ module ModuleDeclaration =
     | [] -> intoRootless(ms, rootless, add)
     | [firstModuleNamePart, ...submoduleNames] ->
       let (foundModuleMaybe, otherModules) =
-        ms |> Stdlib.List.partition(fun m -> m.name == firstModuleNamePart)
+        ms |> List.partition(fun m -> m.name == firstModuleNamePart)
 
       let target =
         match foundModuleMaybe with
@@ -63,7 +63,7 @@ module ModuleDeclaration =
         | submoduleNames ->
           { target with submodules = placeAt(target.submodules, submoduleNames, rootless, add) }
 
-      Stdlib.List.append(otherModules, updated)
+      List.append(otherModules, updated)
 
 
   /// Put an item at the location its name has, or in a sentinel module when it has none.
@@ -97,7 +97,7 @@ module ModuleDeclaration =
       LanguageTools.PackageManager.Type.locations(branchId, t.hash),
       "type",
       (fun l -> l.modules),
-      fun m -> { m with types = Stdlib.List.append(m.types, t) })
+      fun m -> { m with types = List.append(m.types, t) })
 
 
   let withFn(
@@ -110,7 +110,7 @@ module ModuleDeclaration =
       LanguageTools.PackageManager.Function.locations(branchId, f.hash),
       "fn",
       (fun l -> l.modules),
-      fun m -> { m with fns = Stdlib.List.append(m.fns, f) })
+      fun m -> { m with fns = List.append(m.fns, f) })
 
 
   let withValue(
@@ -123,7 +123,7 @@ module ModuleDeclaration =
       LanguageTools.PackageManager.Value.locations(branchId, v.hash),
       "value",
       (fun l -> l.modules),
-      fun m -> { m with values = Stdlib.List.append(m.values, v) })
+      fun m -> { m with values = List.append(m.values, v) })
 
 
   let withTrait(
@@ -136,7 +136,7 @@ module ModuleDeclaration =
       LanguageTools.PackageManager.Trait.locations(branchId, t.hash),
       "trait",
       (fun l -> l.modules),
-      fun m -> { m with traits = Stdlib.List.append(m.traits, t) })
+      fun m -> { m with traits = List.append(m.traits, t) })
 
 
   /// An impl is named at `<module>[.<Type>].<Trait>`; printed at its location it
@@ -154,16 +154,16 @@ module ModuleDeclaration =
     let ctx = ProgramTypes.Context.forBranch(branchId)
     let selfHead =
       ProgramTypes.typeReference(ctx, i.self)
-      |> Stdlib.String.split("<")
-      |> Stdlib.List.head
-      |> Stdlib.Option.withDefault("")
-      |> Stdlib.String.split(".")
-      |> Stdlib.List.last
-      |> Stdlib.Option.withDefault("")
+      |> String.split("<")
+      |> List.head
+      |> Option.withDefault("")
+      |> String.split(".")
+      |> List.last
+      |> Option.withDefault("")
 
     let path(location: LanguageTools.ProgramTypes.ItemLocation): List<String> =
-      match Stdlib.List.reverse(location.modules) with
-      | [last, ...rest] when last == selfHead -> Stdlib.List.reverse(rest)
+      match List.reverse(location.modules) with
+      | [last, ...rest] when last == selfHead -> List.reverse(rest)
       | _ -> location.modules
 
     withItem(
@@ -171,7 +171,7 @@ module ModuleDeclaration =
       LanguageTools.PackageManager.TraitImpl.locations(branchId, i.hash),
       "impl",
       path,
-      fun m -> { m with impls = Stdlib.List.append(m.impls, i) })
+      fun m -> { m with impls = List.append(m.impls, i) })
 
 
   /// The fns an impl's `let m = Fn` lines already print
@@ -179,16 +179,16 @@ module ModuleDeclaration =
     impls: List<LanguageTools.ProgramTypes.TraitImpl.TraitImpl>)
     : List<LanguageTools.ProgramTypes.Hash> =
     impls
-    |> Stdlib.List.map(fun i ->
+    |> List.map(fun i ->
       i.methods
-      |> Stdlib.List.filterMap(fun((_, fn)) ->
+      |> List.filterMap(fun((_, fn)) ->
         match fn.resolved with
         | Ok(resolved) ->
           match resolved.name with
           | Package(h) -> Some(h)
           | _ -> None
         | Error(_) -> None))
-    |> Stdlib.List.flatten
+    |> List.flatten
 
 
   let withExpr(
@@ -199,62 +199,56 @@ module ModuleDeclaration =
     match modules with
     | [] ->
       intoRootless(ms, "expression has no modules", fun m ->
-        { m with exprs = Stdlib.List.append(m.exprs, (expr, [])) })
+        { m with exprs = List.append(m.exprs, (expr, [])) })
     | [firstModuleNamePart, ...submoduleNames] ->
       let (foundModuleMaybe, otherModules) =
-        ms |> Stdlib.List.partition(fun m -> m.name == firstModuleNamePart)
+        ms |> List.partition(fun m -> m.name == firstModuleNamePart)
 
       match foundModuleMaybe, submoduleNames with
       | [], [] ->
         let newModule = { emptyModule with name = firstModuleNamePart, exprs = [ (expr, []) ] }
-        Stdlib.List.append(otherModules, newModule)
+        List.append(otherModules, newModule)
       | [], submoduleNames ->
         let newModuleWithSubmodule =
           { emptyModule with
               name = firstModuleNamePart
               submodules = withExpr([], (expr, submoduleNames)) }
 
-        Stdlib.List.append(otherModules, newModuleWithSubmodule)
+        List.append(otherModules, newModuleWithSubmodule)
       | [foundModule, ...], [] ->
-        let updatedModule =
-          { foundModule with exprs = Stdlib.List.append(foundModule.exprs, (expr, [])) }
-
-        Stdlib.List.append(otherModules, updatedModule)
+        let updatedModule = { foundModule with exprs = List.append(foundModule.exprs, (expr, [])) }
+        List.append(otherModules, updatedModule)
       | [foundModule, ...], submoduleNames ->
         let updatedModule =
           { foundModule with submodules = withExpr(foundModule.submodules, (expr, submoduleNames)) }
 
-        Stdlib.List.append(otherModules, updatedModule)
+        List.append(otherModules, updatedModule)
 
 
   let toModules(branchId: Uuid, p: LanguageTools.ProgramTypes.Definitions): List<Module> =
     let empty = []
     let modulesAfterTypes =
-      Stdlib.List.fold(p.types, empty, fun(modules, t) -> withType(branchId, modules, t))
+      List.fold(p.types, empty, fun(modules, t) -> withType(branchId, modules, t))
 
     // An impl's method fns print as its `let m = Fn` lines, not as fns of their own
     let implMethods = implMethodFnHashes(p.impls)
-    let ownFns =
-      p.fns
-      |> Stdlib.List.filter(fun f -> Stdlib.Bool.not(Stdlib.List.contains(implMethods, f.hash)))
-
+    let ownFns = p.fns |> List.filter(fun f -> Bool.not(List.contains(implMethods, f.hash)))
     let modulesWithTypesAndFns =
-      Stdlib.List.fold(ownFns, modulesAfterTypes, fun(modules, f) -> withFn(branchId, modules, f))
+      List.fold(ownFns, modulesAfterTypes, fun(modules, f) -> withFn(branchId, modules, f))
 
     let modulesWithTypesAndFnsAndValues =
-      Stdlib.List.fold(p.values, modulesWithTypesAndFns, fun(modules, v) ->
+      List.fold(p.values, modulesWithTypesAndFns, fun(modules, v) ->
         withValue(branchId, modules, v))
 
     let modulesWithTraits =
-      Stdlib.List.fold(p.traits, modulesWithTypesAndFnsAndValues, fun(modules, t) ->
+      List.fold(p.traits, modulesWithTypesAndFnsAndValues, fun(modules, t) ->
         withTrait(branchId, modules, t))
 
     let modulesWithImpls =
-      Stdlib.List.fold(p.impls, modulesWithTraits, fun(modules, i) ->
-        withImpl(branchId, modules, i))
+      List.fold(p.impls, modulesWithTraits, fun(modules, i) -> withImpl(branchId, modules, i))
 
     let modulesWithTypesAndFnsAndValuesAndExprs =
-      Stdlib.List.fold(p.exprs, modulesWithImpls, fun(modules, e) ->
+      List.fold(p.exprs, modulesWithImpls, fun(modules, e) ->
         // Same rule as the declarations above: the owner is not a module. An expr's path arrives
         // from the parser owner-first, so drop that segment before nesting it.
         let (expr, path) = e
@@ -270,32 +264,31 @@ module ModuleDeclaration =
 
 let moduleDeclaration(ctx: ProgramTypes.Context, m: ModuleDeclaration.Module): String =
   // Account for the indentation added after rendering.
-  let ctx = { ctx with width = Stdlib.max(1, ctx.width - 2) }
+  let ctx = { ctx with width = max(1, ctx.width - 2) }
   let section(rendered: List<String>): Option<String> =
     match rendered with
     | [] -> None
-    | rendered -> Some(Stdlib.String.join(rendered, "\n\n"))
+    | rendered -> Some(String.join(rendered, "\n\n"))
 
   let parts =
-    [ section(m.types |> Stdlib.List.map(fun t -> ProgramTypes.packageType(ctx, t)))
-      section(m.traits |> Stdlib.List.map(fun t -> ProgramTypes.packageTrait(ctx, t)))
-      section(m.fns |> Stdlib.List.map(fun f -> ProgramTypes.packageFn(ctx, f)))
-      section(m.values |> Stdlib.List.map(fun v -> ProgramTypes.packageValue(ctx, v)))
-      section(m.impls |> Stdlib.List.map(fun i -> ProgramTypes.packageImpl(ctx, i)))
-      section(m.exprs |> Stdlib.List.map(fun((e, _)) -> ProgramTypes.expr(ctx, e)))
-      section(
-        m.submodules |> Stdlib.List.map(fun sub -> PrettyPrinter.moduleDeclaration(ctx, sub))) ]
-    |> Stdlib.List.filterMap(fun s -> s)
+    [ section(m.types |> List.map(fun t -> ProgramTypes.packageType(ctx, t)))
+      section(m.traits |> List.map(fun t -> ProgramTypes.packageTrait(ctx, t)))
+      section(m.fns |> List.map(fun f -> ProgramTypes.packageFn(ctx, f)))
+      section(m.values |> List.map(fun v -> ProgramTypes.packageValue(ctx, v)))
+      section(m.impls |> List.map(fun i -> ProgramTypes.packageImpl(ctx, i)))
+      section(m.exprs |> List.map(fun((e, _)) -> ProgramTypes.expr(ctx, e)))
+      section(m.submodules |> List.map(fun sub -> PrettyPrinter.moduleDeclaration(ctx, sub))) ]
+    |> List.filterMap(fun s -> s)
 
   match parts with
   | [] -> "Error - module defined somehow without parts"
   | parts ->
-    let bodyPart = Stdlib.String.join(parts, "\n\n") |> indent
+    let bodyPart = String.join(parts, "\n\n") |> indent
     $"module {m.name} =\n{bodyPart}"
 
 
 let definitions(ctx: ProgramTypes.Context, p: LanguageTools.ProgramTypes.Definitions): String =
   let modules = ModuleDeclaration.toModules(ctx.branchId, p)
   modules
-  |> Stdlib.List.map(fun m -> moduleDeclaration(ctx, m))
-  |> Stdlib.String.join("\n\n")
+  |> List.map(fun m -> moduleDeclaration(ctx, m))
+  |> String.join("\n\n")

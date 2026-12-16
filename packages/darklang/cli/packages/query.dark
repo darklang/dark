@@ -129,8 +129,7 @@ let filterHiddenPairs(
   internal: Internal)
   : List<(String * LanguageTools.ProgramTypes.Hash)> =
   items
-  |> Stdlib.List.filter(fun((name, hash)) ->
-    isShownAt(sets, modulePath, name, hash, deprecated, internal))
+  |> List.filter(fun((name, hash)) -> isShownAt(sets, modulePath, name, hash, deprecated, internal))
 
 
 /// Whether a listing of <param modulePath> shows the item `name` holding <param hash>.
@@ -142,8 +141,8 @@ let isShownAt(
   deprecated: Deprecated,
   internal: Internal)
   : Bool =
-  (deprecated == Deprecated.Show || Stdlib.Bool.not(isHiddenAt(sets, modulePath, name, hash)))
-  && (internal == Internal.Show || Stdlib.Bool.not(isInternalName(name)))
+  (deprecated == Deprecated.Show || Bool.not(isHiddenAt(sets, modulePath, name, hash)))
+  && (internal == Internal.Show || Bool.not(isInternalName(name)))
 
 
 /// Search for a specific entity by name in a given module path (exact match)
@@ -215,12 +214,12 @@ let getDirectSubmodules(
   currentPathLength: Int64)
   : List<String> =
   results.submodules
-  |> Stdlib.List.filterMap(fun modulePath ->
-    match Stdlib.List.drop(modulePath, currentPathLength) with
+  |> List.filterMap(fun modulePath ->
+    match List.drop(modulePath, currentPathLength) with
     | [] -> None
-    | [nextPart, ...] -> if Stdlib.String.isEmpty(nextPart) then None else Some(nextPart))
-  |> Stdlib.List.unique
-  |> Stdlib.List.sort
+    | [nextPart, ...] -> if String.isEmpty(nextPart) then None else Some(nextPart))
+  |> List.unique
+  |> List.sort
 
 
 /// Deprecation filters for `ls`/`tree`/`search`.
@@ -248,9 +247,9 @@ type DeprecationSets =
 /// Build a Dict<String, Bool> keyed by each hash's underlying hex string.
 let hashListToDict(hashes: List<LanguageTools.ProgramTypes.Hash>): Dict<String, Bool> =
   hashes
-  |> Stdlib.List.fold(Stdlib.Dict.empty, fun(acc, hash) ->
+  |> List.fold(Dict.empty, fun(acc, hash) ->
     let key = LanguageTools.ProgramTypes.hashToString(hash)
-    Stdlib.Dict.set(acc, key, true))
+    Dict.set(acc, key, true))
 
 
 /// Add `Owner.Modules.name#hash` to `DeprecationSets.marked`.
@@ -258,10 +257,10 @@ let addDeprecatedName(
   names: Dict<String, List<String>>,
   nameAndHash: String)
   : Dict<String, List<String>> =
-  match Stdlib.String.split(nameAndHash, "#") with
+  match String.split(nameAndHash, "#") with
   | [path, hash] ->
-    let others = Stdlib.Dict.get(names, hash) |> Stdlib.Option.withDefault([])
-    Stdlib.Dict.set(names, hash, Stdlib.List.prepend(others, path))
+    let others = Dict.get(names, hash) |> Option.withDefault([])
+    Dict.set(names, hash, List.prepend(others, path))
   | _ -> names
 
 
@@ -275,21 +274,21 @@ let loadDeprecationSets(branchId: Uuid): DeprecationSets =
     { allDeprecated = hashListToDict(all)
       hidden = hashListToDict(hidden)
       marked =
-        Stdlib.List.fold(
+        List.fold(
           names,
           all
-          |> Stdlib.List.fold(Stdlib.Dict.empty, fun(acc, h) ->
-            Stdlib.Dict.set(acc, LanguageTools.ProgramTypes.hashToString(h), [])),
+          |> List.fold(Dict.empty, fun(acc, h) ->
+            Dict.set(acc, LanguageTools.ProgramTypes.hashToString(h), [])),
           addDeprecatedName) }
 
 
 /// How `DeprecationSets.marked` spells the name `modulePath.name` (owner first).
 let pathOf(modulePath: List<String>, name: String): String =
-  Stdlib.String.join(Stdlib.List.append(modulePath, name), ".")
+  String.join(List.append(modulePath, name), ".")
 
 
 let memberOf(d: Dict<String, Bool>, hash: LanguageTools.ProgramTypes.Hash): Bool =
-  Stdlib.Dict.containsKey(d, LanguageTools.ProgramTypes.hashToString(hash))
+  Dict.containsKey(d, LanguageTools.ProgramTypes.hashToString(hash))
 
 
 /// Whether an item hash should be hidden by default visibility.
@@ -311,11 +310,10 @@ let isDeprecatedAt(
   hash: LanguageTools.ProgramTypes.Hash)
   : Bool =
   let key = LanguageTools.ProgramTypes.hashToString(hash)
-  match Stdlib.Dict.get(sets.marked, key) with
+  match Dict.get(sets.marked, key) with
   | None -> false
   | Some(names) ->
-    Stdlib.Dict.containsKey(sets.allDeprecated, key)
-    || Stdlib.List.contains(names, pathOf(modulePath, name))
+    Dict.containsKey(sets.allDeprecated, key) || List.contains(names, pathOf(modulePath, name))
 
 
 /// `isDeprecatedAt` for an item with its location.
@@ -324,7 +322,7 @@ let isDeprecatedAtLocation(
   location: LanguageTools.ProgramTypes.ItemLocation,
   hash: LanguageTools.ProgramTypes.Hash)
   : Bool =
-  isDeprecatedAt(sets, Stdlib.List.prepend(location.modules, location.owner), location.name, hash)
+  isDeprecatedAt(sets, List.prepend(location.modules, location.owner), location.name, hash)
 
 
 /// Whether a listing hides the item at `modulePath.name` by default: its content is hidden, or the
@@ -336,12 +334,12 @@ let isHiddenAt(
   hash: LanguageTools.ProgramTypes.Hash)
   : Bool =
   let key = LanguageTools.ProgramTypes.hashToString(hash)
-  match Stdlib.Dict.get(sets.marked, key) with
+  match Dict.get(sets.marked, key) with
   | None -> false
   | Some(names) ->
-    Stdlib.Dict.containsKey(sets.hidden, key)
-    || Stdlib.List.contains(names, pathOf(modulePath, name))
-       && Stdlib.Bool.not(Stdlib.Dict.containsKey(sets.allDeprecated, key))
+    Dict.containsKey(sets.hidden, key)
+    || List.contains(names, pathOf(modulePath, name))
+       && Bool.not(Dict.containsKey(sets.allDeprecated, key))
 
 
 /// `isHiddenAt` for an item with its location.
@@ -350,7 +348,7 @@ let isHiddenAtLocation(
   location: LanguageTools.ProgramTypes.ItemLocation,
   hash: LanguageTools.ProgramTypes.Hash)
   : Bool =
-  isHiddenAt(sets, Stdlib.List.prepend(location.modules, location.owner), location.name, hash)
+  isHiddenAt(sets, List.prepend(location.modules, location.owner), location.name, hash)
 
 
 /// Look for matching declarations in a module and its descendants.
@@ -363,11 +361,10 @@ let moduleHasMatchingItems(
     allDirectDescendantNamesAndHashes(branchId, path)
 
   let here =
-    Stdlib.List.any([ types, values, fns, traits, impls, tests ], fun items -> matches(path, items))
+    List.any([ types, values, fns, traits, impls, tests ], fun items -> matches(path, items))
 
   here
-  || Stdlib.List.any(subs, fun sub ->
-    moduleHasMatchingItems(branchId, Stdlib.List.append(path, sub), matches))
+  || List.any(subs, fun sub -> moduleHasMatchingItems(branchId, List.append(path, sub), matches))
 
 
 /// Whether the module or one of its descendants has a visible declaration.
@@ -395,8 +392,7 @@ let hasVisible(
   deprecated: Deprecated,
   internal: Internal)
   : Bool =
-  Stdlib.List.any(items, fun((name, hash)) ->
-    isShownAt(sets, home, name, hash, deprecated, internal))
+  List.any(items, fun((name, hash)) -> isShownAt(sets, home, name, hash, deprecated, internal))
 
 
 /// Whether one of <param items>, declared at <param home>, is not deprecated.
@@ -405,36 +401,33 @@ let hasActive(
   items: List<(String * LanguageTools.ProgramTypes.Hash)>,
   sets: DeprecationSets)
   : Bool =
-  Stdlib.List.any(items, fun((name, hash)) ->
-    Stdlib.Bool.not(isDeprecatedAt(sets, home, name, hash)))
+  List.any(items, fun((name, hash)) -> Bool.not(isDeprecatedAt(sets, home, name, hash)))
 
 
 /// A name whose last segment starts with `__` is an internal helper: callable and viewable by
 /// name, but left out of listings, search and completion unless asked for.
 let isInternalName(name: String): Bool =
-  Stdlib.String.startsWith(name, "__")
+  String.startsWith(name, "__")
 
 
 /// Drop internal helpers (`isInternalName`) from a list of names.
 let withoutInternalNames(names: List<String>): List<String> =
-  names |> Stdlib.List.filter(fun n -> Stdlib.Bool.not(isInternalName(n)))
+  names |> List.filter(fun n -> Bool.not(isInternalName(n)))
 
 
 /// Drop internal helpers (`isInternalName`) from SearchResults.
 let withoutInternal(
   results: LanguageTools.ProgramTypes.Search.SearchResults)
   : LanguageTools.ProgramTypes.Search.SearchResults =
-  let shown(loc: LanguageTools.ProgramTypes.ItemLocation): Bool =
-    Stdlib.Bool.not(isInternalName(loc.name))
-
+  let shown(loc: LanguageTools.ProgramTypes.ItemLocation): Bool = Bool.not(isInternalName(loc.name))
   LanguageTools.ProgramTypes.Search.SearchResults
     { submodules = results.submodules
-      types = results.types |> Stdlib.List.filter(fun i -> shown(i.location))
-      values = results.values |> Stdlib.List.filter(fun i -> shown(i.location))
-      fns = results.fns |> Stdlib.List.filter(fun i -> shown(i.location))
-      traits = results.traits |> Stdlib.List.filter(fun i -> shown(i.location))
-      impls = results.impls |> Stdlib.List.filter(fun i -> shown(i.location))
-      tests = results.tests |> Stdlib.List.filter(fun i -> shown(i.location)) }
+      types = results.types |> List.filter(fun i -> shown(i.location))
+      values = results.values |> List.filter(fun i -> shown(i.location))
+      fns = results.fns |> List.filter(fun i -> shown(i.location))
+      traits = results.traits |> List.filter(fun i -> shown(i.location))
+      impls = results.impls |> List.filter(fun i -> shown(i.location))
+      tests = results.tests |> List.filter(fun i -> shown(i.location)) }
 
 
 /// Whether a listing shows what lives in a `Tests` module. `--include-tests` asks for it.
@@ -469,28 +462,22 @@ let filterHidden(
       { submodules = results.submodules
         types =
           results.types
-          |> Stdlib.List.filter(fun i ->
-            Stdlib.Bool.not(isHiddenAtLocation(sets, i.location, i.entity.hash)))
+          |> List.filter(fun i -> Bool.not(isHiddenAtLocation(sets, i.location, i.entity.hash)))
         values =
           results.values
-          |> Stdlib.List.filter(fun i ->
-            Stdlib.Bool.not(isHiddenAtLocation(sets, i.location, i.entity.hash)))
+          |> List.filter(fun i -> Bool.not(isHiddenAtLocation(sets, i.location, i.entity.hash)))
         fns =
           results.fns
-          |> Stdlib.List.filter(fun i ->
-            Stdlib.Bool.not(isHiddenAtLocation(sets, i.location, i.entity.hash)))
+          |> List.filter(fun i -> Bool.not(isHiddenAtLocation(sets, i.location, i.entity.hash)))
         traits =
           results.traits
-          |> Stdlib.List.filter(fun i ->
-            Stdlib.Bool.not(isHiddenAtLocation(sets, i.location, i.entity.hash)))
+          |> List.filter(fun i -> Bool.not(isHiddenAtLocation(sets, i.location, i.entity.hash)))
         impls =
           results.impls
-          |> Stdlib.List.filter(fun i ->
-            Stdlib.Bool.not(isHiddenAtLocation(sets, i.location, i.entity.hash)))
+          |> List.filter(fun i -> Bool.not(isHiddenAtLocation(sets, i.location, i.entity.hash)))
         tests =
           results.tests
-          |> Stdlib.List.filter(fun i ->
-            Stdlib.Bool.not(isHiddenAtLocation(sets, i.location, i.entity.hash))) }
+          |> List.filter(fun i -> Bool.not(isHiddenAtLocation(sets, i.location, i.entity.hash))) }
 
 
 /// Deprecation marker rendered after the name `modulePath.name` when it's shown despite being

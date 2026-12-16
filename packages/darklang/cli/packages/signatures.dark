@@ -39,12 +39,12 @@ let formatFn(
       []
     else
       fn.parameters
-      |> Stdlib.List.map(fun p ->
+      |> List.map(fun p ->
         let typStr = PrettyPrinter.ProgramTypes.typeReference(ctx, p.typ)
         $"{p.name}: {typStr}")
 
   let ret = PrettyPrinter.ProgramTypes.typeReference(ctx, fn.returnType)
-  let paramsJoined = Stdlib.String.join(paramStrs, ", ")
+  let paramsJoined = String.join(paramStrs, ", ")
   $"({paramsJoined}): {ret}"
 
 
@@ -59,8 +59,8 @@ let formatType(
     | tps ->
       let parts =
         tps
-        |> Stdlib.List.map(fun t -> $"'{t}")
-        |> Stdlib.String.join(", ")
+        |> List.map(fun t -> $"'{t}")
+        |> String.join(", ")
 
       $"<{parts}>"
 
@@ -70,39 +70,38 @@ let formatType(
     | Record(fields) ->
       let parts =
         fields
-        |> Stdlib.List.map(fun f ->
-          $"{f.name}: {PrettyPrinter.ProgramTypes.typeReference(ctx, f.typ)}")
-        |> Stdlib.String.join(", ")
+        |> List.map(fun f -> $"{f.name}: {PrettyPrinter.ProgramTypes.typeReference(ctx, f.typ)}")
+        |> String.join(", ")
 
       $"{{ {parts} }}"
     | Enum(cases) ->
       cases
-      |> Stdlib.List.map(fun c ->
+      |> List.map(fun c ->
         match c.fields with
         | [] -> c.name
         | fs ->
           let fieldStrs =
             fs
-            |> Stdlib.List.map(fun f ->
+            |> List.map(fun f ->
               let t =
                 match f.typ with
                 | TTuple(first, second, theRest) ->
-                  Stdlib.List.concat([ first, second ], theRest)
-                  |> Stdlib.List.map(fun item ->
+                  List.concat([ first, second ], theRest)
+                  |> List.map(fun item ->
                     PrettyPrinter.ProgramTypes.typeReferenceFlatAtPrecedence(
                       ctx,
                       PrettyPrinter.ProgramTypes.FnParens.Wrap,
                       item))
-                  |> Stdlib.String.join(" * ")
+                  |> String.join(" * ")
                 | typ -> PrettyPrinter.ProgramTypes.typeReference(ctx, typ)
 
               match f.label with
               | Some(lbl) -> $"{lbl}: {t}"
               | None -> t)
-            |> Stdlib.String.join(", ")
+            |> String.join(", ")
 
           $"{c.name}({fieldStrs})")
-      |> Stdlib.String.join(" | ")
+      |> String.join(" | ")
 
   $"type {name}{typeParams} = {body}"
 
@@ -121,7 +120,7 @@ type TypeLevel =
 
 /// Full at a terminal. Piped, the `listing.types` setting, short when unset.
 let typeLevel(): TypeLevel =
-  if (Stdlib.Cli.Tui.TerminalSupport.currentFacts()).outputIsTerminal then
+  if (Cli.Tui.TerminalSupport.currentFacts()).outputIsTerminal then
     TypeLevel.Full
   else
     match LanguageTools.LocalStore.configGet("listing.types") with
@@ -154,42 +153,42 @@ let formatTypeShort(
   typ: LanguageTools.ProgramTypes.PackageType.PackageType)
   : String =
   let full = formatType(ctx, name, typ)
-  if Stdlib.String.length(full) <= shortTypeWidth then
+  if String.length(full) <= shortTypeWidth then
     full
   else
     let size =
       match typ.declaration.definition with
-      | Record(fields) -> Text.plural(Stdlib.List.length(fields), "field")
-      | Enum(cases) -> Text.plural(Stdlib.List.length(cases), "case")
+      | Record(fields) -> Text.plural(List.length(fields), "field")
+      | Enum(cases) -> Text.plural(List.length(cases), "case")
       | Alias(_) -> "alias"
 
     $"type {name} ({size})"
 
 
 let moduleKey(loc: LanguageTools.ProgramTypes.ItemLocation): String =
-  Stdlib.List.prepend(loc.modules, loc.owner) |> Stdlib.String.join(".")
+  List.prepend(loc.modules, loc.owner) |> String.join(".")
 
 
 let groupByModule(
   items: List<LanguageTools.ProgramTypes.LocatedItem<'a>>)
   : Dict<String, List<LanguageTools.ProgramTypes.LocatedItem<'a>>> =
   items
-  |> Stdlib.List.fold(Stdlib.Dict.empty, fun(acc, item) ->
+  |> List.fold(Dict.empty, fun(acc, item) ->
     let key = moduleKey(item.location)
     let existing =
-      match Stdlib.Dict.get(acc, key) with
+      match Dict.get(acc, key) with
       | Some(xs) -> xs
       | None -> []
 
-    Stdlib.Dict.set(acc, key, Stdlib.List.append(existing, item)))
+    Dict.set(acc, key, List.append(existing, item)))
 
 
 let trimRoot(root: String, key: String): String =
   let prefix = root + "."
   if key == root then
     "(root)"
-  else if Stdlib.String.startsWith(key, prefix) then
-    Stdlib.String.dropFirst(key, Stdlib.String.length(prefix))
+  else if String.startsWith(key, prefix) then
+    String.dropFirst(key, String.length(prefix))
   else
     key
 
@@ -209,15 +208,15 @@ let renderModule(
   let header = $"## {trimRoot(rootName, modKey)}"
   let typeLines =
     types
-    |> Stdlib.List.sortBy(fun i -> i.location.name)
-    |> Stdlib.List.map(fun i -> formatTypeAt(level, ctx, i.location.name, i.entity))
+    |> List.sortBy(fun i -> i.location.name)
+    |> List.map(fun i -> formatTypeAt(level, ctx, i.location.name, i.entity))
 
   let fnLines =
     fns
-    |> Stdlib.List.sortBy(fun i -> i.location.name)
-    |> Stdlib.List.map(fun i -> $"{i.location.name}{formatFn(ctx, i.entity)}")
+    |> List.sortBy(fun i -> i.location.name)
+    |> List.map(fun i -> $"{i.location.name}{formatFn(ctx, i.entity)}")
 
-  let body = Stdlib.List.concat(typeLines, fnLines) |> Stdlib.String.join("\n")
+  let body = List.concat(typeLines, fnLines) |> String.join("\n")
   let listing =
     match typeLines, fnLines with
     | [], [] -> []
@@ -227,9 +226,9 @@ let renderModule(
     match implLines(ctx, impls) with
     | [] -> []
     | lines ->
-      [ $"## {trimRoot(rootName, modKey)}: operators and traits\n{Stdlib.String.join(lines, "\n")}" ]
+      [ $"## {trimRoot(rootName, modKey)}: operators and traits\n{String.join(lines, "\n")}" ]
 
-  Stdlib.String.join(Stdlib.List.concat(listing, traitSection), "\n\n")
+  String.join(List.concat(listing, traitSection), "\n\n")
 
 
 /// One line per method of each impl, written the way a call is: `a % b  (Modulo)`,
@@ -242,21 +241,18 @@ let implLines(
   : List<String> =
   let rows =
     impls
-    |> Stdlib.List.sortBy(fun i -> i.location.name)
-    |> Stdlib.List.map(fun i ->
+    |> List.sortBy(fun i -> i.location.name)
+    |> List.map(fun i ->
       let traitName = PrettyPrinter.ProgramTypes.NameResolution.traitName(ctx, i.entity.trait_)
-      Impls.callExamples(ctx.branchId, ctx, i.entity)
-      |> Stdlib.List.map(fun call -> (call, traitName)))
-    |> Stdlib.List.flatten
+      Impls.callExamples(ctx.branchId, ctx, i.entity) |> List.map(fun call -> (call, traitName)))
+    |> List.flatten
 
   let width =
     rows
-    |> Stdlib.List.map(fun((call, _)) -> Stdlib.String.displayWidth(call))
-    |> Stdlib.List.fold(0, fun(acc, w) -> if w > acc then w else acc)
+    |> List.map(fun((call, _)) -> String.displayWidth(call))
+    |> List.fold(0, fun(acc, w) -> if w > acc then w else acc)
 
-  rows
-  |> Stdlib.List.map(fun((call, traitName)) ->
-    $"{Stdlib.Text.padEndToWidth(call, width)}  ({traitName})")
+  rows |> List.map(fun((call, traitName)) -> $"{Text.padEndToWidth(call, width)}  ({traitName})")
 
 
 /// The module path an impl's own method fns sit under: `Darklang.Stdlib.Int64.Modulo`.
@@ -291,7 +287,7 @@ let parseArgs(args: List<String>): ParsedArgs =
   let p = FlagParser.parse(argSpec, args)
   let root =
     match FlagParser.getOption(p, "--module") with
-    | Some(path) -> Stdlib.String.split(path, ".")
+    | Some(path) -> String.split(path, ".")
     | None -> [ "Darklang", "Stdlib" ]
 
   ParsedArgs
@@ -323,19 +319,19 @@ let searchUnder(
 /// A filter that names a module outside <param root>, such as your own `Me.Shop`: that module, so
 /// it is listed as if it were the root.
 let moduleOutside(branchId: Uuid, root: List<String>, filter: String): Option<List<String>> =
-  let path = Stdlib.String.split(filter, ".")
+  let path = String.split(filter, ".")
   let namesModule =
-    Stdlib.List.last(path)
-    |> Stdlib.Option.andThen(Stdlib.String.head)
-    |> Stdlib.Option.map(Stdlib.Char.isUppercase)
-    |> Stdlib.Option.withDefault(false)
+    List.last(path)
+    |> Option.andThen(String.head)
+    |> Option.map(Char.isUppercase)
+    |> Option.withDefault(false)
 
   match path with
   | ["Stdlib", ...] -> None
   | _ ->
     if
       namesModule
-      && Stdlib.List.take(path, Stdlib.List.length(root)) != root
+      && List.take(path, List.length(root)) != root
       && Query.hasContent(searchUnder(branchId, path))
     then
       Some(path)
@@ -357,7 +353,7 @@ let executeFiltered(
   all: Bool,
   filterText: Option<String>)
   : AppState =
-  let rootName = Stdlib.String.join(rootPath, ".")
+  let rootName = String.join(rootPath, ".")
   let branchId = state.currentBranchId
   let searchAt = fun path -> searchUnder(branchId, path)
 
@@ -365,18 +361,18 @@ let executeFiltered(
   // for partial names and suggestions.
   let qualifiedModulePath =
     filterText
-    |> Stdlib.Option.andThen(fun needle ->
-      let segments = Stdlib.String.split(needle, ".")
+    |> Option.andThen(fun needle ->
+      let segments = String.split(needle, ".")
       let path =
         match segments with
         | ["Stdlib", ...rest] -> [ "Darklang", "Stdlib", ...rest ]
         | _ -> segments
 
-      match Stdlib.List.last(path) |> Stdlib.Option.andThen(Stdlib.String.head) with
+      match List.last(path) |> Option.andThen(String.head) with
       | Some(c)
-        when Stdlib.Char.isUppercase(c)
+        when Char.isUppercase(c)
              && path != rootPath
-             && Stdlib.List.take(path, Stdlib.List.length(rootPath)) == rootPath ->
+             && List.take(path, List.length(rootPath)) == rootPath ->
         Some(path)
       | _ -> None)
 
@@ -396,29 +392,27 @@ let executeFiltered(
       // A filter ending in a module name, such as `Stdlib.Http`, means that module and not
       // every module whose name starts the same way (`HttpClient`, `HttpServer`).
       let endsInModule =
-        Stdlib.String.contains(needle, ".")
+        String.contains(needle, ".")
         && (needle
-            |> Stdlib.String.split(".")
-            |> Stdlib.List.last
-            |> Stdlib.Option.andThen(fun last -> Stdlib.String.head(last))
-            |> Stdlib.Option.map(fun c -> Stdlib.Char.isUppercase(c))
-            |> Stdlib.Option.withDefault(false))
+            |> String.split(".")
+            |> List.last
+            |> Option.andThen(fun last -> String.head(last))
+            |> Option.map(fun c -> Char.isUppercase(c))
+            |> Option.withDefault(false))
 
-      let lower = Stdlib.String.toLowercase(needle) + (if endsInModule then "." else "")
+      let lower = String.toLowercase(needle) + (if endsInModule then "." else "")
       let hits = fun loc ->
-        let pathStr =
-          Stdlib.String.toLowercase(moduleKey(loc)) + "." + Stdlib.String.toLowercase(loc.name)
-
-        Stdlib.String.contains(pathStr, lower)
+        let pathStr = String.toLowercase(moduleKey(loc)) + "." + String.toLowercase(loc.name)
+        String.contains(pathStr, lower)
 
       LanguageTools.ProgramTypes.Search.SearchResults
         { submodules = unfiltered.submodules
-          types = unfiltered.types |> Stdlib.List.filter(fun i -> hits(i.location))
-          values = unfiltered.values |> Stdlib.List.filter(fun i -> hits(i.location))
-          fns = unfiltered.fns |> Stdlib.List.filter(fun i -> hits(i.location))
-          traits = unfiltered.traits |> Stdlib.List.filter(fun i -> hits(i.location))
-          impls = unfiltered.impls |> Stdlib.List.filter(fun i -> hits(i.location))
-          tests = unfiltered.tests |> Stdlib.List.filter(fun i -> hits(i.location)) }
+          types = unfiltered.types |> List.filter(fun i -> hits(i.location))
+          values = unfiltered.values |> List.filter(fun i -> hits(i.location))
+          fns = unfiltered.fns |> List.filter(fun i -> hits(i.location))
+          traits = unfiltered.traits |> List.filter(fun i -> hits(i.location))
+          impls = unfiltered.impls |> List.filter(fun i -> hits(i.location))
+          tests = unfiltered.tests |> List.filter(fun i -> hits(i.location)) }
 
   // Test fixtures and helpers (`DateTime.Tests.d`) are not part of an API, so they are left out
   // unless asked for, or unless the listing is itself rooted in a `Tests` module.
@@ -433,82 +427,80 @@ let executeFiltered(
 
   // An impl's method fns are listed with the impl, as calls, not as a module at the impl's path.
   // An impl shows when its own path matches the filter or one of its methods does.
-  let implKeys = unfiltered.impls |> Stdlib.List.map(fun i -> implModuleKey(i.location))
+  let implKeys = unfiltered.impls |> List.map(fun i -> implModuleKey(i.location))
   let (implFns, plainFns) =
-    results.fns
-    |> Stdlib.List.partition(fun f -> Stdlib.List.contains(implKeys, moduleKey(f.location)))
+    results.fns |> List.partition(fun f -> List.contains(implKeys, moduleKey(f.location)))
 
-  let implFnKeys = implFns |> Stdlib.List.map(fun f -> moduleKey(f.location))
-  let matchedImplKeys = results.impls |> Stdlib.List.map(fun i -> implModuleKey(i.location))
+  let implFnKeys = implFns |> List.map(fun f -> moduleKey(f.location))
+  let matchedImplKeys = results.impls |> List.map(fun i -> implModuleKey(i.location))
   let shownImpls =
     unfiltered.impls
-    |> Stdlib.List.filter(fun i ->
-      Stdlib.List.contains(matchedImplKeys, implModuleKey(i.location))
-      || Stdlib.List.contains(implFnKeys, implModuleKey(i.location)))
+    |> List.filter(fun i ->
+      List.contains(matchedImplKeys, implModuleKey(i.location))
+      || List.contains(implFnKeys, implModuleKey(i.location)))
 
   let fnsBy = groupByModule(plainFns)
   let implsBy = groupByModule(shownImpls)
   let typesBy = groupByModule(results.types)
   let allKeys =
-    Stdlib.List.flatten(
-      [ Stdlib.Dict.keys(fnsBy), Stdlib.Dict.keys(typesBy), Stdlib.Dict.keys(implsBy) ])
-    |> Stdlib.List.unique
-    |> Stdlib.List.sort
+    List.flatten([ Dict.keys(fnsBy), Dict.keys(typesBy), Dict.keys(implsBy) ])
+    |> List.unique
+    |> List.sort
 
   let ctx = rootContext(branchId, rootPath)
   let level = if includeTypes then TypeLevel.Full else typeLevel()
   let sections =
     allKeys
-    |> Stdlib.List.map(fun key ->
+    |> List.map(fun key ->
       let ts =
-        match Stdlib.Dict.get(typesBy, key) with
+        match Dict.get(typesBy, key) with
         | Some(v) -> v
         | None -> []
 
       let fs =
-        match Stdlib.Dict.get(fnsBy, key) with
+        match Dict.get(fnsBy, key) with
         | Some(v) -> v
         | None -> []
 
       let is =
-        match Stdlib.Dict.get(implsBy, key) with
+        match Dict.get(implsBy, key) with
         | Some(v) -> v
         | None -> []
 
       (key, renderModule(ctx, rootName, key, level, ts, fs, is)))
 
-  let lineCount = fun((_, section)) -> Stdlib.List.length(Stdlib.String.split(section, "\n")) + 1
-  let (shown, _) = Listing.cut(sections, lineLimit, Stdlib.Bool.not(all), lineCount, fun _ -> 1)
+  let lineCount = fun((_, section)) -> List.length(String.split(section, "\n")) + 1
+  let (shown, _) = Listing.cut(sections, lineLimit, Bool.not(all), lineCount, fun _ -> 1)
   let leftOut =
     sections
-    |> Stdlib.List.drop(Stdlib.List.length(shown))
-    |> Stdlib.List.map(fun((key, _)) -> trimRoot(rootName, key))
+    |> List.drop(List.length(shown))
+    |> List.map(fun((key, _)) -> trimRoot(rootName, key))
 
-  let totalFns = Stdlib.List.length(plainFns)
+  let totalFns = List.length(plainFns)
   let totalMethods =
     shownImpls
-    |> Stdlib.List.map(fun i -> Stdlib.List.length(i.entity.methods))
-    |> Stdlib.List.fold(0, fun(a, b) -> a + b)
+    |> List.map(fun i -> List.length(i.entity.methods))
+    |> List.fold(0, fun(a, b) -> a + b)
 
   let totalTypes =
-    Stdlib.Dict.values(typesBy)
-    |> Stdlib.List.map(fun xs -> Stdlib.List.length(xs))
-    |> Stdlib.List.fold(0, fun(a, b) -> a + b)
+    Dict.values(typesBy)
+    |> List.map(fun xs -> List.length(xs))
+    |> List.fold(0, fun(a, b) -> a + b)
 
-  let matchedNothing = Stdlib.Option.isSome(filterText) && Stdlib.List.isEmpty(allKeys)
+  let matchedNothing = Option.isSome(filterText) && List.isEmpty(allKeys)
 
   // A module exists only through what it holds, so a root that holds nothing is a typo, and
   // "0 fns across 0 modules" would read as an answer. The same goes for a filter.
-  if Stdlib.Bool.not(Query.hasContent(searchResults)) then
-    printErr($"no module named {rootName} on this branch")
+  if Bool.not(Query.hasContent(searchResults)) then
+    printError($"no module named {rootName} on this branch")
     failed(state)
   else if matchedNothing then
-    let needle = Stdlib.Option.withDefault(filterText, "")
-    printErr($"no functions or types in {rootName} match `{needle}`")
+    let needle = Option.withDefault(filterText, "")
+    printError($"no functions or types in {rootName} match `{needle}`")
     match namedLike(rootName, unfiltered.fns, needle) with
     | [] -> ()
     | names ->
-      let shown = Stdlib.String.join(names, ", ")
+      let shown = String.join(names, ", ")
       printHint($"Did you mean {shown}?")
 
     failed(state)
@@ -518,40 +510,35 @@ let executeFiltered(
       | None -> $"# {rootName}"
       | Some(t) -> $"# {rootName}  (filter: {t})"
 
-    Stdlib.printLine(title)
-
-    Stdlib.printLine("")
-
-    Stdlib.printLine(
-      Stdlib.String.join(shown |> Stdlib.List.map(fun((_, section)) -> section), "\n\n"))
-
-    Stdlib.printLine("")
+    printLine(title)
+    printLine("")
+    printLine(String.join(shown |> List.map(fun((_, section)) -> section), "\n\n"))
+    printLine("")
     match leftOut with
     | [] -> ()
     | [first, ...] ->
-      let n = Stdlib.display(Stdlib.List.length(leftOut))
-      let names = Stdlib.String.join(leftOut, ", ")
+      let n = display(List.length(leftOut))
+      let names = String.join(leftOut, ", ")
       // `Stdlib.X` is how a filter names a Stdlib module, so the example says it that way.
       let root = if rootName == "Darklang.Stdlib" then "Stdlib" else rootName
-      Stdlib.printLine(
-        Stdlib.Cli.UI.Colors.hint(
+      printLine(
+        Cli.UI.Colors.hint(
           $"{n} more modules: {names}. Name one (`docs signatures {root}.{first}`), or pass --all."))
 
-    let typesNote = if totalTypes > 0 then $", {Stdlib.display(totalTypes)} types" else ""
+    let typesNote = if totalTypes > 0 then $", {display(totalTypes)} types" else ""
 
     let methodsNote =
       if totalMethods > 0 then
-        $", {Stdlib.display(totalMethods)} operators and trait methods"
+        $", {display(totalMethods)} operators and trait methods"
       else
         ""
 
     let summary =
-      $"{Stdlib.display(totalFns)} fns{typesNote}{methodsNote} across {Stdlib.display(Stdlib.List.length(allKeys))} modules"
+      $"{display(totalFns)} fns{typesNote}{methodsNote} across {display(List.length(allKeys))} modules"
 
-    Stdlib.printLine(Stdlib.Cli.UI.Colors.hint(summary))
+    printLine(Cli.UI.Colors.hint(summary))
     if hiddenTestItems > 0 then
-      printHint(
-        $"{Stdlib.display(hiddenTestItems)} test helpers left out; --include-tests shows them.")
+      printHint($"{display(hiddenTestItems)} test helpers left out; --include-tests shows them.")
 
     state
 
@@ -564,35 +551,31 @@ let namedLike(
   fns: List<LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageFn.PackageFn>>,
   filter: String)
   : List<String> =
-  match Stdlib.String.split(filter, ".") |> Stdlib.List.last with
+  match String.split(filter, ".") |> List.last with
   | Some(last) ->
-    if Stdlib.String.contains(filter, ".") && Stdlib.String.length(last) > 2 then
-      let word = Stdlib.String.toLowercase(last)
-      let shown =
-        fns |> Stdlib.List.filter(fun f -> Stdlib.Bool.not(Search.inTestModule(f.location.modules)))
-
+    if String.contains(filter, ".") && String.length(last) > 2 then
+      let word = String.toLowercase(last)
+      let shown = fns |> List.filter(fun f -> Bool.not(Search.inTestModule(f.location.modules)))
       let modules =
         shown
-        |> Stdlib.List.filter(fun f ->
-          match Stdlib.List.last(f.location.modules) with
+        |> List.filter(fun f ->
+          match List.last(f.location.modules) with
           | Some(m) ->
-            let lower = Stdlib.String.toLowercase(m)
-            Stdlib.String.length(lower) > 2
-            && (Stdlib.String.startsWith(word, lower) || Stdlib.String.startsWith(lower, word))
+            let lower = String.toLowercase(m)
+            String.length(lower) > 2
+            && (String.startsWith(word, lower) || String.startsWith(lower, word))
           | None -> false)
-        |> Stdlib.List.map(fun f -> trimRoot(rootName, moduleKey(f.location)))
-        |> Stdlib.List.unique
-        |> Stdlib.List.sort
+        |> List.map(fun f -> trimRoot(rootName, moduleKey(f.location)))
+        |> List.unique
+        |> List.sort
 
       let named =
         shown
-        |> Stdlib.List.filter(fun f ->
-          Stdlib.String.contains(Stdlib.String.toLowercase(f.location.name), word))
-        |> Stdlib.List.map(fun f ->
-          trimRoot(rootName, moduleKey(f.location)) + "." + f.location.name)
-        |> Stdlib.List.sort
+        |> List.filter(fun f -> String.contains(String.toLowercase(f.location.name), word))
+        |> List.map(fun f -> trimRoot(rootName, moduleKey(f.location)) + "." + f.location.name)
+        |> List.sort
 
-      Stdlib.List.concat(modules, named) |> Stdlib.List.take(8)
+      List.concat(modules, named) |> List.take(8)
     else
       []
   | None -> []
@@ -608,12 +591,10 @@ let execute(state: AppState, args: List<String>): AppState =
     | ["Darklang", "Stdlib"] -> true
     | _ -> false
 
-  let isUnscoped =
-    isDefaultRoot && Stdlib.List.isEmpty(parsed.filters) && Stdlib.Bool.not(parsed.all)
-
-  if Stdlib.Bool.not(Stdlib.List.isEmpty(parsed.parseErrors)) then
-    printErr(FlagParser.parseErrorsMessage(parsed.parseErrors))
-    Stdlib.printErrorLine(help(state))
+  let isUnscoped = isDefaultRoot && List.isEmpty(parsed.filters) && Bool.not(parsed.all)
+  if Bool.not(List.isEmpty(parsed.parseErrors)) then
+    printError(FlagParser.parseErrorsMessage(parsed.parseErrors))
+    printErrorLine(help(state))
     failed(state)
   else if isUnscoped then
     Docs.StdlibOverview.execute(state, args)
@@ -631,8 +612,7 @@ let execute(state: AppState, args: List<String>): AppState =
           f)
 
       match filter
-            |> Stdlib.Option.andThen(fun f ->
-              moduleOutside(st.currentBranchId, parsed.root, f)) with
+            |> Option.andThen(fun f -> moduleOutside(st.currentBranchId, parsed.root, f)) with
       | Some(path) -> at(path, None)
       | None -> at(parsed.root, filter)
 
@@ -641,8 +621,8 @@ let execute(state: AppState, args: List<String>): AppState =
       | [] -> listing(state, None)
       | [first, ...rest] ->
         rest
-        |> Stdlib.List.fold(listing(state, Some(first)), fun(acc, filter) ->
-          Stdlib.printLine("")
+        |> List.fold(listing(state, Some(first)), fun(acc, filter) ->
+          printLine("")
           listing(acc, Some(filter)))
 
     if finalState.exitCode == 0 then
@@ -684,16 +664,16 @@ let help(_state: AppState): String =
     ""
     "Output: per-module sections, one signature per line."
     "Use `view <name>` to see source code and docs for a single item." ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let complete(_state: AppState, args: List<String>): List<Completion.CompletionItem> =
-  match Stdlib.List.last(args) with
+  match List.last(args) with
   | Some(last) ->
-    if Stdlib.String.startsWith(last, "--") then
+    if String.startsWith(last, "--") then
       [ "--types", "--module", "--include-deprecated", "--include-internal", "--include-tests" ]
-      |> Stdlib.List.filter(fun f -> Stdlib.String.startsWith(f, last))
-      |> Stdlib.List.map(Completion.simple)
+      |> List.filter(fun f -> String.startsWith(f, last))
+      |> List.map(Completion.simple)
     else
       []
   | None -> []

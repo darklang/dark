@@ -3,7 +3,7 @@ module Darklang.Cli.Installation.Uninstall
 /// The `.darklang` folder to delete for <param home>, or why it is not safe to: deleting relative
 /// to wherever `dark` happens to run is never what was meant.
 let darklangDirToRemove(home: String): Result<String, String> =
-  Config.darklangHomeIn(home) |> Stdlib.Result.mapError(fun e -> $"refusing to uninstall: {e}")
+  Config.darklangHomeIn(home) |> Result.mapError(fun e -> $"refusing to uninstall: {e}")
 
 
 /// Uninstall for <param home>: the folder is worked out and checked before anything is touched,
@@ -15,26 +15,22 @@ let uninstallFrom(
   removeDirectory: String -> Result<Unit, String>)
   : Result<Unit, String> =
   darklangDirToRemove(home)
-  |> Stdlib.Result.andThen(fun dir ->
-    deleteAlias() |> Stdlib.Result.andThen(fun _ -> removeDirectory(dir)))
+  |> Result.andThen(fun dir -> deleteAlias() |> Result.andThen(fun _ -> removeDirectory(dir)))
 
 
 /// `rm -rf`, since a program may not delete the store inside `.darklang` itself.
 let removeTree(dir: String): Result<Unit, String> =
-  match Stdlib.Cli.Process.run("rm", [ "-rf", "--", dir ]) with
+  match Cli.Process.run("rm", [ "-rf", "--", dir ]) with
   | Ok(out) when out.exitCode == 0 -> Ok()
   | Ok(out) -> Error(out.stderr)
-  | Error(e) -> Error(Stdlib.display(e))
+  | Error(e) -> Error(display(e))
 
 
-let runUninstall(host: Stdlib.Cli.Host.Host): Result<Unit, String> =
+let runUninstall(host: Cli.Host.Host): Result<Unit, String> =
   let result =
-    match Stdlib.Cli.Dir.home() with
+    match Cli.Dir.home() with
     | Some(home) ->
-      uninstallFrom(
-        home,
-        (fun () -> Stdlib.Cli.Unix.deleteAlias(host.defaultShell, "dark")),
-        removeTree)
+      uninstallFrom(home, (fun () -> Cli.Unix.deleteAlias(host.defaultShell, "dark")), removeTree)
     | None -> Error("couldn't find your home directory")
 
   match result with
@@ -43,17 +39,15 @@ let runUninstall(host: Stdlib.Cli.Host.Host): Result<Unit, String> =
 
 
 let execute(state: AppState, args: List<String>): AppState =
-  match Stdlib.Cli.Host.getRuntimeHost() with
+  match Cli.Host.getRuntimeHost() with
   | Error(e) ->
-    printErr(e)
+    printError(e)
     failed(state)
   | Ok(host) ->
-    let confirm =
-      Confirm.assumeIf(Stdlib.List.contains(args, "--yes") || Stdlib.List.contains(args, "-y"))
-
+    let confirm = Confirm.assumeIf(List.contains(args, "--yes") || List.contains(args, "-y"))
     match Config.getDarklangHomeDir(host) with
     | Error(e) ->
-      printErr($"refusing to uninstall: {e}")
+      printError($"refusing to uninstall: {e}")
       failed(state)
     | Ok(darklangHomeDir) ->
       if
@@ -61,18 +55,18 @@ let execute(state: AppState, args: List<String>): AppState =
           confirm,
           $"Uninstall removes {darklangHomeDir}, including everything you've made. Are you sure? (y/n): ")
       then
-        Stdlib.printErrorLine("Uninstalling...")
+        printErrorLine("Uninstalling...")
         match runUninstall(host) with
         | Ok(_) ->
-          Stdlib.printLine(View.formatSuccess("Uninstall complete"))
+          printLine(View.formatSuccess("Uninstall complete"))
           // Exit after successful uninstall since the executable is being removed
           { state with isExiting = true }
         | Error(e) ->
-          printErr(e)
+          printError(e)
           failed(state)
       else
-        if Stdlib.Cli.UI.Prompt.canAsk() then
-          printErr("Uninstall cancelled")
+        if Cli.UI.Prompt.canAsk() then
+          printError("Uninstall cancelled")
         else
           Stderr.line(Prompt.refuseWithoutTerminal("Uninstall", state.commandLine))
 
@@ -92,4 +86,4 @@ let help(_state: AppState): String =
     ""
     "Flags:"
     "  --yes, -y  Skip confirmation prompt" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")

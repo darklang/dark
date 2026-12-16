@@ -18,29 +18,29 @@ let sample(): List<Cli.Changes.Line> =
 test theTreeDrawsTheTerminalLines =
   let printed =
     Cli.Changes.render(Cli.Output.Mode.Pretty, sample())
-    |> Stdlib.List.map(fun l -> Stdlib.Cli.Tui.Text.stripSgr(l))
+    |> List.map(fun l -> Cli.Tui.Text.stripSgr(l))
 
-  Stdlib.Cli.UI.Node.toLines<Unit>(
+  Cli.UI.Node.toLines<Unit>(
     Cli.Changes.node<Unit>(sample(), "draft on main: 1 new"),
     80)
-  |> Stdlib.List.map(fun l -> Stdlib.Cli.Tui.Text.stripSgr(l))
-  |> Stdlib.Test.equal(Stdlib.List.append(printed, "draft on main: 1 new"))
+  |> List.map(fun l -> Cli.Tui.Text.stripSgr(l))
+  |> Test.equal(List.append(printed, "draft on main: 1 new"))
 
 
 test thePageStylesTheMarks =
   let page =
-    Stdlib.Cli.UI.Html.renderStatic<Unit>(
+    Cli.UI.Html.renderStatic<Unit>(
       Cli.Changes.node<Unit>(sample(), "draft on main: 1 new"))
 
-  Stdlib.Test.all(
-    [ Stdlib.Test.expect(
-        Stdlib.String.contains(
+  Test.all(
+    [ Test.expect(
+        String.contains(
           page,
           "<span class=\"dark-changed\"><span class=\"dark-text\">~</span>"),
         "~ is styled changed")
 
-      Stdlib.Test.expect(
-        Stdlib.String.contains(
+      Test.expect(
+        String.contains(
           page,
           "<span class=\"dark-added\"><span class=\"dark-text\">+</span>"),
         "+ is styled added") ])

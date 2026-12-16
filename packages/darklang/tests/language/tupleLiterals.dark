@@ -1,16 +1,13 @@
 module Darklang.Language.Tests.TupleLiterals
 
 test construction =
-  Stdlib.Test.all(
-    [ (1, 2) |> Stdlib.Test.equal((1, 2))
-
-      (1, 2, 3) |> Stdlib.Test.equal((1, 2, 3))
-
-      (1, 2 + 3, 4) |> Stdlib.Test.equal((1, 5, 4))
+  Test.all(
+    [ (1, 2) |> Test.equal((1, 2))
+      (1, 2, 3) |> Test.equal((1, 2, 3))
+      (1, 2 + 3, 4) |> Test.equal((1, 5, 4))
 
       // note: there is no upper limit set on Tuple size
-      (1, 2, 3, 4, 5, 6, 7, 8, 9)
-      |> Stdlib.Test.equal((1, 2, 3, 4, 5, 6, 7, 8, 9)) ])
+      (1, 2, 3, 4, 5, 6, 7, 8, 9) |> Test.equal((1, 2, 3, 4, 5, 6, 7, 8, 9)) ])
 
 
 test elementErrorRaises =
@@ -28,49 +25,48 @@ test firstElementErrorRaises =
 
 // Tuple indices start at 1.
 test elementAccess =
-  Stdlib.Test.all(
-    [ (1, "two").1 |> Stdlib.Test.equal(1)
+  Test.all(
+    [ (1, "two").1 |> Test.equal(1)
 
-      (1, "two").2 |> Stdlib.Test.equal("two")
+      (1, "two").2 |> Test.equal("two")
 
-      (1, 2, 3, 4).4 |> Stdlib.Test.equal(4)
+      (1, 2, 3, 4).4 |> Test.equal(4)
 
       (let t = (true, 'c', 3)
        t.3)
-      |> Stdlib.Test.equal(3)
+      |> Test.equal(3)
 
       (let t = ((1, 2), 3)
        t.1.2)
-      |> Stdlib.Test.equal(2)
+      |> Test.equal(2)
 
       (let t = ((1, (2, 3)), 4)
        t.1.2.1)
-      |> Stdlib.Test.equal(2)
+      |> Test.equal(2)
 
       (let t = (1, 2)
        t.1 + t.2)
-      |> Stdlib.Test.equal(3)
+      |> Test.equal(3)
 
       (let t = (1, 2)
        t.1 + t.2)
-      |> Stdlib.Test.equal(3)
+      |> Test.equal(3)
 
-      (1, 2).1 |> Stdlib.Test.equal(1)
+      (1, 2).1 |> Test.equal(1)
 
       (let t = (1, (2, 3))
        t.2.2 |> (fun v -> v + 10))
-      |> Stdlib.Test.equal(13)
+      |> Test.equal(13)
 
       (let t = (1, 2)
-       $"{Stdlib.display(t.1)}-{Stdlib.display(t.2)}")
-      |> Stdlib.Test.equal("1-2")
+       $"{display(t.1)}-{display(t.2)}")
+      |> Test.equal("1-2")
 
-      Stdlib.List.map([ (1, "a"), (2, "b") ], fun p -> p.2)
-      |> Stdlib.Test.equal([ "a", "b" ])
+      List.map([ (1, "a"), (2, "b") ], fun p -> p.2) |> Test.equal([ "a", "b" ])
 
       (let first = fun t -> t.1
        (first((1, "a")), first(("b", 2, true))))
-      |> Stdlib.Test.equal((1, "b")) ])
+      |> Test.equal((1, "b")) ])
 
 
 test indexPastEndRaises =
@@ -121,13 +117,13 @@ module TupleVal =
 
 
   test packageValueElements =
-    Stdlib.Test.all(
-      [ (pair).1 |> Stdlib.Test.equal(1)
+    Test.all(
+      [ (pair).1 |> Test.equal(1)
 
-        (pair).2.1 |> Stdlib.Test.equal("a")
+        (pair).2.1 |> Test.equal("a")
 
-        (TupleVal.pair).2.2 |> Stdlib.Test.equal(true)
+        (TupleVal.pair).2.2 |> Test.equal(true)
 
         (let pair = (9, 8)
          pair.1)
-        |> Stdlib.Test.equal(9) ])
+        |> Test.equal(9) ])

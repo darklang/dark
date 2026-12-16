@@ -9,15 +9,15 @@ test everyPageIsUpToDate =
   let branchId = SCM.PackageOps.currentBranch()
   let failures =
     Cli.Docs.RenderAndCheckPages.allPages(branchId)
-    |> Stdlib.List.filterMap(fun page ->
+    |> List.filterMap(fun page ->
       match Cli.Docs.RenderAndCheckPages.findProblems(branchId, page) with
       | [] -> None
       | problems ->
         Some(Cli.Docs.RenderAndCheckPages.describeProblems(page.id, problems)))
 
   match failures with
-  | [] -> Stdlib.Test.Result.Pass
-  | _ -> Stdlib.Test.fail(Stdlib.String.join(failures, "\n"))
+  | [] -> Test.Result.Pass
+  | _ -> Test.fail(String.join(failures, "\n"))
 
 
 /// A page is found from its file alone: id from the module name, title from its heading, and
@@ -26,16 +26,16 @@ test pagesAreFoundByThemselves =
   match Cli.Docs.RenderAndCheckPages.findPage(
           SCM.PackageOps.currentBranch(),
           "operators") with
-  | None -> Stdlib.Test.fail("operators was not found under Docs.Pages")
+  | None -> Test.fail("operators was not found under Docs.Pages")
   | Some(page) ->
-    Stdlib.Test.all(
-      [ Stdlib.Test.equal(page.title, "Operators")
+    Test.all(
+      [ Test.equal(page.title, "Operators")
 
-        Stdlib.Test.equal(
+        Test.equal(
           page.modulePath,
           [ "Darklang", "Cli", "Docs", "Pages", "Reference", "Operators" ])
 
-        Stdlib.Test.equal(
+        Test.equal(
           Cli.Docs.RenderAndCheckPages.pageCategory(page.modulePath),
           Some(Cli.Docs.RenderAndCheckPages.PageCategory.Reference)) ])
 
@@ -52,14 +52,14 @@ test docsCheckReportsIssuesAndSetsExitCode =
       Instance.ran(
         instance,
         [ "fn"
-          "Stdlib.Decimal.power"
+          "Decimal.power"
           "(base: Decimal, exponent: Int64): Decimal = base" ])
 
     let (editCode, editOut) =
       Instance.ran(
         instance,
         [ "fn"
-          "Stdlib.Decimal.power"
+          "Decimal.power"
           "(base: Decimal, exponent: Int64): Decimal = base * base" ])
 
     let (stillCleanCode, stillClean) = check([ "operators" ])
@@ -67,7 +67,7 @@ test docsCheckReportsIssuesAndSetsExitCode =
       Instance.ran(
         instance,
         [ "fn"
-          "Stdlib.Decimal.power"
+          "Decimal.power"
           "(base: Decimal, exponent: Int64): Decimal = base + 0.0dec" ])
 
     let (reviewCode, review) = check([ "operators" ])
@@ -75,7 +75,7 @@ test docsCheckReportsIssuesAndSetsExitCode =
       Instance.streams(instance, [ "docs", "check", "operators" ])
 
     let (allReviewCode, allReview) = check([])
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.exitedWith(
           cleanCode,
           0,
@@ -86,8 +86,8 @@ test docsCheckReportsIssuesAndSetsExitCode =
           "operators: up to date",
           "a clean check reports the page status")
 
-        Stdlib.Test.expect(
-          Stdlib.Bool.not(Stdlib.String.contains(clean, "# Operators")),
+        Test.expect(
+          Bool.not(String.contains(clean, "# Operators")),
           "the page body is omitted")
 
         Instance.exitedWith(
@@ -125,7 +125,7 @@ test docsCheckReportsIssuesAndSetsExitCode =
           "operators: 1 issue",
           "the report goes to stdout")
 
-        Stdlib.Test.equal(reviewErr, "")
+        Test.equal(reviewErr, "")
         Instance.exitedWith(allReviewCode, 1, "all-pages mode also fails")
         Instance.says(
           allReview,
@@ -145,12 +145,12 @@ test reviewNoticeShowsOnlyTheLinkingParagraphs =
 
   let notice = fun name ->
     Cli.Docs.RenderAndCheckPages.docsNeedingReview(branchId, changed(name))
-    |> Stdlib.String.join("\n")
+    |> String.join("\n")
 
   let power = notice("Stdlib.Decimal.power")
   let port = notice("Stdlib.Net.Port.httpAlt")
   let status = notice("Stdlib.Http.Status")
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         power,
         "Docs need review: operators references Stdlib.Decimal.power.",
@@ -178,7 +178,7 @@ test reviewNoticeShowsOnlyTheLinkingParagraphs =
         "Stdlib.Net.Port.httpAlt is 8080",
         "unrelated paragraph")
 
-      Stdlib.Test.equal(
+      Test.equal(
         Cli.Docs.RenderAndCheckPages.docsNeedingReview(branchId, []),
         []) ])
 
@@ -194,7 +194,7 @@ test examplesThatPrintAreRefused =
       code,
       [ (code, "()") ])
 
-  Stdlib.Test.equal(
+  Test.equal(
     problems,
     [ Cli.Docs.RenderAndCheckPages.Problem
         { severity = Cli.Docs.RenderAndCheckPages.Severity.Broken
@@ -213,7 +213,7 @@ test cliIndexComesFromTheRegistry = Instance.withInstance(fun instance ->
     | Ok(command) -> command.description
     | Error(_) -> "find-values is not registered"
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(docsCode, 0, "the generated CLI index renders")
       Instance.says(
         docs,
@@ -237,7 +237,7 @@ test unknownPagesAreErrors = Instance.withInstance(fun instance ->
     Instance.ran(instance, [ "docs", "check", "operatrs" ])
 
   let (mdCode, md) = Instance.ran(instance, [ "docs", "zzznope", "--md" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(checkCode, 1, check)
       Instance.says(
         check,
@@ -267,26 +267,24 @@ test unknownPagesAreErrors = Instance.withInstance(fun instance ->
 test shippedPageAsMarkdown =
   let branchId = SCM.PackageOps.currentBranch()
   match Cli.Docs.RenderAndCheckPages.findPage(branchId, "operators") with
-  | None -> Stdlib.Test.fail("operators was not found under Docs.Pages")
+  | None -> Test.fail("operators was not found under Docs.Pages")
   | Some(page) ->
     let markdown = Cli.Docs.RenderAndCheckPages.renderMarkdown(branchId, page)
     let has = fun((needle, why)) ->
-      Stdlib.Test.expect(Stdlib.String.contains(markdown, needle), why)
+      Test.expect(String.contains(markdown, needle), why)
 
-    Stdlib.Test.all(
+    Test.all(
       [ has(("# Operators", "the title is a heading"))
         has(("use `Stdlib.Decimal.power`", "a name is a code span"))
         has(
           (
-            "```dark\nStdlib.Decimal.power(1.1dec, 2)    // => 1.21dec\n```",
+            "```dark\nDecimal.power(1.1dec, 2)           // => 1.21dec\n```",
             "an example is a fenced block with its output"))
 
-        Stdlib.Test.expect(
-          Stdlib.Bool.not(Stdlib.String.contains(markdown, "@")),
-          "no @ is left")
+        Test.expect(Bool.not(String.contains(markdown, "@")), "no @ is left")
 
-        Stdlib.Test.expect(
-          Stdlib.Bool.not(Stdlib.String.contains(markdown, "up to date")),
+        Test.expect(
+          Bool.not(String.contains(markdown, "up to date")),
           "the status line is left out") ])
 
 
@@ -300,12 +298,12 @@ test namesInCodeSpansKeepTheSpan =
         text = "Call `@Stdlib.List.map(xs, f)` here, or @Stdlib.List.filter."
         modulePath = [ "Tests" ] }
 
-  Stdlib.Test.all(
-    [ Stdlib.Test.equal(
+  Test.all(
+    [ Test.equal(
         Cli.Docs.RenderAndCheckPages.renderMarkdown(branchId, page),
         "Call `Stdlib.List.map(xs, f)` here, or `Stdlib.List.filter`.\n")
 
-      Stdlib.Test.equal(
+      Test.equal(
         Cli.Docs.RenderAndCheckPages.renderPage(branchId, page),
         "Call `Stdlib.List.map(xs, f)` here, or Stdlib.List.filter.\n") ])
 
@@ -314,7 +312,7 @@ test namesInCodeSpansKeepTheSpan =
 test markdownFindsPagesInAnyCase = Instance.withInstance(fun instance ->
   let (pageCode, page) = Instance.ran(instance, [ "docs", "Operators", "--md" ])
   let (aliasCode, alias) = Instance.ran(instance, [ "docs", "MATCH", "--md" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(pageCode, 0, page)
       Instance.says(page, "# Operators", "the page prints as Markdown")
       Instance.exitedWith(aliasCode, 0, alias)
@@ -328,27 +326,26 @@ test markdownFindsPagesInAnyCase = Instance.withInstance(fun instance ->
 test exhaustiveMatchesShowTheirWarning =
   let branchId = SCM.PackageOps.currentBranch()
   match Cli.Docs.RenderAndCheckPages.findPage(branchId, "pattern-matching") with
-  | None -> Stdlib.Test.fail("pattern-matching was not found under Docs.Pages")
+  | None -> Test.fail("pattern-matching was not found under Docs.Pages")
   | Some(page) ->
     let typecheckBlocks =
       Cli.Docs.RenderAndCheckPages.parsePageBlocks(page.text)
-      |> Stdlib.List.filterMap(fun block ->
+      |> List.filterMap(fun block ->
         match block with
         | TypecheckExample(_, _, expected) -> Some(expected)
         | _ -> None)
 
-    Stdlib.Test.expect(
+    Test.expect(
       typecheckBlocks
-      |> Stdlib.List.any(fun expected ->
+      |> List.any(fun expected ->
         expected
-        |> Stdlib.List.any(fun d ->
-          Stdlib.String.startsWith(d, "[NonExhaustiveMatch]"))),
+        |> List.any(fun d -> String.startsWith(d, "[NonExhaustiveMatch]"))),
       "the page has a typecheck block expecting NonExhaustiveMatch")
 
 
 /// A line splits at its last `// =>`, so a string holding one stays in the code.
 test markerInsideAStringStaysInTheCode =
-  Stdlib.Test.equal(
+  Test.equal(
     Cli.Docs.RenderAndCheckPages.parseExampleBlock(
       [ "Stdlib.String.length(\"a // => b\") // => 9" ]),
     Cli.Docs.RenderAndCheckPages.Block.Example(
@@ -363,8 +360,8 @@ test inlineChecksAboveAFinalCheckRun =
     Cli.Docs.RenderAndCheckPages.parseExampleBlock(
       [ "1 + 1 // => 999", "2", "// => 2" ])
 
-  Stdlib.Test.all(
-    [ Stdlib.Test.equal(
+  Test.all(
+    [ Test.equal(
         block,
         Cli.Docs.RenderAndCheckPages.Block.Example(
           "1 + 1 // => 999\n2\n// => 2",
@@ -372,14 +369,14 @@ test inlineChecksAboveAFinalCheckRun =
 
       match block with
       | Example(code, checks) ->
-        Stdlib.Test.equal(
+        Test.equal(
           Cli.Docs.RenderAndCheckPages.problemsWithExample(
             SCM.PackageOps.currentBranch(),
             code,
             checks)
-          |> Stdlib.List.map(fun p -> p.message),
+          |> List.map(fun p -> p.message),
           [ "example `1 + 1` returned a different result.\n    expected: 999\n    actual:   2" ])
-      | _ -> Stdlib.Test.fail("not an example") ])
+      | _ -> Test.fail("not an example") ])
 
 
 /// Reading a page shows only the page: a broken link is `docs check`'s to report.
@@ -391,7 +388,7 @@ test readersSeeNoStatus =
         text = "See @Stdlib.String.nope and Stdlib.String.split."
         modulePath = [ "Tests" ] }
 
-  Stdlib.Test.equal(
+  Test.equal(
     Cli.Docs.RenderAndCheckPages.renderPage(
       SCM.PackageOps.currentBranch(),
       page),
@@ -402,15 +399,15 @@ test namesAndExamplesAreFoundInText =
   let text =
     "Use @Stdlib.String.split, or @Stdlib.String.join.\n\n```dark\nlet x = 1\n\nStdlib.String.split(\"a\", \",\")\n// => [\"a\"]\n```\n\nMail me@example.com and @x alone."
 
-  Stdlib.Test.all(
+  Test.all(
     // A name needs a dot, and punctuation after it is not part of it.
-    [ Stdlib.Test.equal(
+    [ Test.equal(
         Cli.Docs.RenderAndCheckPages.findMarkedNames(text),
         [ "Stdlib.String.split", "Stdlib.String.join" ])
 
       // An example is a ```dark block, blank lines and all, whose last `// => ` line is its output;
       // everything else is a paragraph. An email address is not a name.
-      Stdlib.Test.equal(
+      Test.equal(
         Cli.Docs.RenderAndCheckPages.parsePageBlocks(text),
         [ Cli.Docs.RenderAndCheckPages.Block.Paragraph(
             "Use @Stdlib.String.split, or @Stdlib.String.join.")
@@ -424,7 +421,7 @@ test namesAndExamplesAreFoundInText =
 
       // Without a last `// => ` line, each `<code> // => <output>` line is a check; a fence that
       // is not `dark` is shown and not run.
-      Stdlib.Test.equal(
+      Test.equal(
         Cli.Docs.RenderAndCheckPages.parsePageBlocks(
           "```dark\n1 + 1  // => 2\n2 * 3  // => 6\n```\n\n```\n|> ||\n```"),
         [ Cli.Docs.RenderAndCheckPages.Block.Example(
@@ -441,13 +438,13 @@ test pagesAreFoundByTheirAliases =
   let branchId = SCM.PackageOps.currentBranch()
   let idFor = fun name ->
     Cli.Docs.RenderAndCheckPages.findPage(branchId, name)
-    |> Stdlib.Option.map(fun page -> page.id)
+    |> Option.map(fun page -> page.id)
 
-  Stdlib.Test.all(
-    [ Stdlib.Test.equal(idFor("match"), Some("pattern-matching"))
-      Stdlib.Test.equal(idFor("patterns"), Some("pattern-matching"))
-      Stdlib.Test.equal(idFor("pattern-matching"), Some("pattern-matching"))
-      Stdlib.Test.equal(idFor("no-such-page"), None) ])
+  Test.all(
+    [ Test.equal(idFor("match"), Some("pattern-matching"))
+      Test.equal(idFor("patterns"), Some("pattern-matching"))
+      Test.equal(idFor("pattern-matching"), Some("pattern-matching"))
+      Test.equal(idFor("no-such-page"), None) ])
 
 
 test pageIdWinsWhenThePageCannotLoad =
@@ -469,7 +466,7 @@ test pageIdWinsWhenThePageCannotLoad =
               description = ""
               typ = None } }
 
-  Stdlib.Test.equal(
+  Test.equal(
     Cli.Docs.RenderAndCheckPages.findPageNamed(
       branchId,
       [ unreadablePage, ...declarations ],
@@ -492,28 +489,27 @@ test typecheckBlocksCompareDiagnostics =
 
   let messages = fun expected ->
     Cli.Docs.RenderAndCheckPages.problemsWithTypecheck(branchId, code, expected)
-    |> Stdlib.List.map(fun p -> p.message)
+    |> List.map(fun p -> p.message)
 
-  Stdlib.Test.all(
-    [ Stdlib.Test.equal(
+  Test.all(
+    [ Test.equal(
         blocks,
         [ Cli.Docs.RenderAndCheckPages.Block.TypecheckExample(
             $"{code}\n// diagnostic: {right}",
             code,
             [ right ]) ])
 
-      Stdlib.Test.equal(messages([ right ]), [])
-      Stdlib.Test.expect(
-        Stdlib.List.length(messages([ right, right ])) == 1,
+      Test.equal(messages([ right ]), [])
+      Test.expect(
+        List.length(messages([ right, right ])) == 1,
         "a diagnostic expected twice but given once is reported")
 
       // A wrong or missing warning is reported, with what the checker said instead.
-      Stdlib.Test.expect(
-        Stdlib.List.length(messages([ "[NonExhaustiveMatch] something else" ]))
-        == 1,
+      Test.expect(
+        List.length(messages([ "[NonExhaustiveMatch] something else" ])) == 1,
         "a different warning is reported")
 
-      Stdlib.Test.equal(
+      Test.equal(
         messages([]),
         [ $"typecheck example `let f(x: Option<Int64>): Int64 =` produced different diagnostics.\n    expected: (no diagnostics)\n    actual:   {right}" ]) ])
 
@@ -537,18 +533,18 @@ test docTypecheckingUsesTheSelectedBranch =
 
     let expr =
       [ "let branch = Darklang.SCM.PackageOps.currentBranch()"
-        $"let diagnostics = Darklang.Cli.Docs.RenderAndCheckPages.typecheckDiagnostics(branch, {Stdlib.inspect(declaration)})"
+        $"let diagnostics = Darklang.Cli.Docs.RenderAndCheckPages.typecheckDiagnostics(branch, {inspect(declaration)})"
         "match diagnostics with | Ok([]) -> true | _ -> false" ]
-      |> Stdlib.String.join("\n")
+      |> String.join("\n")
 
     let (checkCode, checks) =
       Instance.ran(instance, [ "--branch", "docs-impl", "eval", expr ])
 
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.exitedWith(branchCode, 0, branchOut)
         Instance.exitedWith(importCode, 0, importOut)
         Instance.exitedWith(checkCode, 0, checks)
-        Stdlib.Test.equal(Stdlib.String.trim(checks), "true") ]))
+        Test.equal(String.trim(checks), "true") ]))
 
 
 /// `dark docs cli` lists every command the CLI registers, so a new command has to be added to it.
@@ -556,21 +552,20 @@ test cliPageListsEveryCommand =
   match Cli.Docs.RenderAndCheckPages.findPage(
           SCM.PackageOps.currentBranch(),
           "cli") with
-  | None -> Stdlib.Test.fail("the cli page was not found under Docs.Pages")
+  | None -> Test.fail("the cli page was not found under Docs.Pages")
   | Some(page) ->
     let missing =
       Cli.Registry.allCommands()
-      |> Stdlib.List.map(fun command -> command.name)
-      |> Stdlib.List.filter(fun name ->
+      |> List.map(fun command -> command.name)
+      |> List.filter(fun name ->
         // the name as a whole word, not as part of a longer one
         let asWord = "(^|[^a-z-])" + name + "([^a-z-]|$)"
-        Stdlib.Regex.isMatch(page.text, asWord) != Ok(true))
+        Regex.isMatch(page.text, asWord) != Ok(true))
 
     match missing with
-    | [] -> Stdlib.Test.Result.Pass
+    | [] -> Test.Result.Pass
     | _ ->
-      Stdlib.Test.fail(
-        "`dark docs cli` does not list: " + Stdlib.String.join(missing, ", "))
+      Test.fail("`dark docs cli` does not list: " + String.join(missing, ", "))
 
 
 test checksRunAfterTheSetupAboveThem =
@@ -588,59 +583,57 @@ test checksRunAfterTheSetupAboveThem =
         SCM.PackageOps.currentBranch(),
         code,
         checks)
-      |> Stdlib.List.map(fun p -> p.message)
+      |> List.map(fun p -> p.message)
 
-    Stdlib.Test.all(
-      [ Stdlib.Test.equal(
+    Test.all(
+      [ Test.equal(
           checks,
           [ ("let double = fun x -> x * 2\n\ndouble(2)", "4")
             ("let double = fun x -> x * 2\n\ndouble(5)", "11") ])
 
         // The right call passes; the wrong one is reported, named by its own line.
-        Stdlib.Test.equal(
+        Test.equal(
           problems,
           [ "example `double(5)` returned a different result.\n    expected: 11\n    actual:   10" ]) ])
-  | _ -> Stdlib.Test.fail("a ```dark block should be an example")
+  | _ -> Test.fail("a ```dark block should be an example")
 
 
 test crlfPagesRunExamples =
   let text = "# Example\r\n\r\n```dark\r\n1 + 1 // => 3\r\n```\r\n"
   let branchId = SCM.PackageOps.currentBranch()
   let blocks = Cli.Docs.RenderAndCheckPages.parsePageBlocks(text)
-  Stdlib.Test.all(
-    [ Stdlib.Test.equal(
-        Cli.Docs.RenderAndCheckPages.titleIn(
-          Stdlib.String.splitOnNewline(text)),
+  Test.all(
+    [ Test.equal(
+        Cli.Docs.RenderAndCheckPages.titleIn(String.splitOnNewline(text)),
         Some("Example"))
 
       match Cli.Docs.RenderAndCheckPages.problemsInBlocks(branchId, blocks) with
       | [problem] ->
         Instance.says(problem.message, "actual:   2", "the CRLF example ran")
       | problems ->
-        Stdlib.Test.fail(
-          $"Expected one example failure, got {Stdlib.inspect(problems)}") ])
+        Test.fail($"Expected one example failure, got {inspect(problems)}") ])
 
 
 test unclosedFencesReportTheirOpeningLine =
   let branchId = SCM.PackageOps.currentBranch()
   [ "```dark", "```text", "```" ]
-  |> Stdlib.List.map(fun opening ->
+  |> List.map(fun opening ->
     let source = opening + "\n1 + 1 // => 2"
     let blocks =
       Cli.Docs.RenderAndCheckPages.parsePageBlocks("# Example\n\n" + source)
 
-    Stdlib.Test.all(
-      [ Stdlib.Test.equal(
-          Stdlib.List.last(blocks),
+    Test.all(
+      [ Test.equal(
+          List.last(blocks),
           Some(Cli.Docs.RenderAndCheckPages.Block.UnclosedFence(source, 3)))
 
-        Stdlib.Test.equal(
+        Test.equal(
           Cli.Docs.RenderAndCheckPages.problemsInBlocks(branchId, blocks),
           [ Cli.Docs.RenderAndCheckPages.Problem
               { severity = Cli.Docs.RenderAndCheckPages.Severity.Broken
                 message =
                   "Unclosed code fence on line 3. Add a closing ```." } ]) ]))
-  |> Stdlib.Test.all
+  |> Test.all
 
 
 /// Non-Dark fences are literal text, even when they contain valid package names.
@@ -650,12 +643,12 @@ test referencesRespectCodeFences =
     Cli.Docs.RenderAndCheckPages.parsePageBlocks(
       "Use @Stdlib.String.split.\n\n```text\n@Stdlib.String.trim @No.Such.item\n```\n\n```dark\nStdlib.String.length(\"x\") // => 1\n```")
 
-  Stdlib.Test.all(
-    [ Stdlib.Test.equal(
+  Test.all(
+    [ Test.equal(
         Cli.Docs.RenderAndCheckPages.pageReferenceNames(blocks),
         [ "Stdlib.String.split", "Stdlib.String.length" ])
 
-      Stdlib.Test.equal(
+      Test.equal(
         Cli.Docs.RenderAndCheckPages.problemsInBlocks(branchId, blocks),
         []) ])
 
@@ -665,7 +658,7 @@ test examplesTrackOnlyReferencesInCode =
     "```dark\n// Stdlib.String.trim\nlet label = \"Stdlib.String.join\"\nStdlib.String.length(label)\n// => \"Stdlib.String.split\"\n```"
 
   let blocks = Cli.Docs.RenderAndCheckPages.parsePageBlocks(text)
-  Stdlib.Test.equal(
+  Test.equal(
     Cli.Docs.RenderAndCheckPages.pageReferenceNames(blocks),
     [ "Stdlib.String.length" ])
 
@@ -676,9 +669,9 @@ test readingDocsDoesNotRunExamples = Instance.withInstance(fun instance ->
 
   let setup =
     [ "let branch = Darklang.SCM.PackageOps.currentBranch()"
-      $"let text = {Stdlib.inspect(text)}"
+      $"let text = {inspect(text)}"
       "let page = Darklang.Cli.Docs.RenderAndCheckPages.Page { id = \"test\", title = \"Display only\", text = text, modulePath = [ \"Tests\", \"DisplayOnly\" ] }" ]
-    |> Stdlib.String.join("\n")
+    |> String.join("\n")
 
   let read =
     setup + "\nDarklang.Cli.Docs.RenderAndCheckPages.renderPage(branch, page)"
@@ -691,7 +684,7 @@ test readingDocsDoesNotRunExamples = Instance.withInstance(fun instance ->
   let (checkCode, checkOut) =
     Instance.ran(instance, [ "eval", "--allow", "native", check ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(readCode, 0, readOut)
       Instance.says(readOut, "# Display only", "the page is shown")
       Instance.doesNotSay(
@@ -712,7 +705,7 @@ test namesWithoutAtAreFlagged =
   let text =
     "Use Stdlib.String.split, or @Stdlib.String.join, e.g. in text.dark.\n\n```dark\nStdlib.String.trim(\" x \")\n// => \"x\"\n```"
 
-  Stdlib.Test.equal(
+  Test.equal(
     Cli.Docs.RenderAndCheckPages.unmarkedNames(
       SCM.PackageOps.currentBranch(),
       Cli.Docs.RenderAndCheckPages.parsePageBlocks(text)),
@@ -731,7 +724,7 @@ let showPage(instance: Instance.T): String =
       "let problems = Darklang.Cli.Docs.RenderAndCheckPages.findProblems(branch, page)"
       "if Stdlib.List.isEmpty(problems) then rendered"
       "else rendered + Darklang.Cli.Docs.RenderAndCheckPages.describeProblems(page.id, problems)" ]
-    |> Stdlib.String.join("\n")
+    |> String.join("\n")
 
   Instance.said(instance, [ "eval", "--allow", "native", expr ])
 
@@ -749,7 +742,7 @@ test pageNoticesChanges = Instance.withInstance(fun instance ->
       [ "val"
         "Tests.DocsText.page"
         "= "
-        + Stdlib.inspect(
+        + inspect(
           "Double with @Tests.DocsText.double, starting from @Tests.DocsText.start, kept in @Tests.DocsText.Box. See @Tests.DocsText.helper.\n\n```dark\nTests.DocsText.double(Tests.DocsText.start)\n// => 42\n```\n\n```dark\n// Also see Tests.DocsText.double\n\"Tests.DocsText.double\"\n// => \"Tests.DocsText.double\"\n```") ])
 
   let fresh = show()
@@ -763,7 +756,7 @@ test pageNoticesChanges = Instance.withInstance(fun instance ->
   let deprecated = show()
   let _ = run([ "rename", "Tests.DocsText.double", "Tests.DocsText.twice" ])
   let renamed = show()
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.doesNotSay(
         fresh,
         "has not been confirmed",
@@ -820,15 +813,13 @@ test pageNoticesChanges = Instance.withInstance(fun instance ->
         "// Also see Tests.DocsText.double\n  \"Tests.DocsText.double\"\n  // => \"Tests.DocsText.double\"",
         "a rename preserves comments, strings and expected output")
 
-      Stdlib.Test.expect(
-        Stdlib.Bool.not(
-          Stdlib.String.contains(
-            renamed,
-            "actual:   \"Tests.DocsText.twice\"")),
+      Test.expect(
+        Bool.not(
+          String.contains(renamed, "actual:   \"Tests.DocsText.twice\"")),
         "the evaluated string also keeps its original text")
 
-      Stdlib.Test.expect(
-        Stdlib.Bool.not(Stdlib.String.contains(renamed, "does not run")),
+      Test.expect(
+        Bool.not(String.contains(renamed, "does not run")),
         "an example still runs after a fn it calls is renamed") ]))
 
 
@@ -850,25 +841,24 @@ test exampleOnlyReferencesStayQuietWhenFunctionsAreSaved =
         { importCommand with stdin = Some("let parse" + signature + "2 * n") })
 
     let notice = "Docs need review: operators references " + name + "."
-    Stdlib.Test.all(
-      [ Stdlib.Test.equal(createdCode, 0)
-        Stdlib.Test.expect(
-          Stdlib.Bool.not(Stdlib.String.contains(created, "Docs need review")),
+    Test.all(
+      [ Test.equal(createdCode, 0)
+        Test.expect(
+          Bool.not(String.contains(created, "Docs need review")),
           "new functions stay quiet")
 
-        Stdlib.Test.equal(fnCode, 0)
-        Stdlib.Test.equal(unchangedCode, 0)
+        Test.equal(fnCode, 0)
+        Test.equal(unchangedCode, 0)
         Instance.doesNotSay(
           changed,
           notice,
           "saving a function leaves example-only references to docs check")
 
-        Stdlib.Test.expect(
-          Stdlib.Bool.not(
-            Stdlib.String.contains(unchanged, "Docs need review")),
+        Test.expect(
+          Bool.not(String.contains(unchanged, "Docs need review")),
           "unchanged saves stay quiet")
 
-        Stdlib.Test.equal(edited.exitCode, 0)
+        Test.equal(edited.exitCode, 0)
         Instance.doesNotSay(
           edited.stderr,
           notice,

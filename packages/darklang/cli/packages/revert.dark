@@ -21,24 +21,24 @@ let execute(state: AppState, args: List<String>): AppState =
     let branchId = state.currentBranchId
     match Location.parseFrom(branchId, state.packageData.currentLocation, name) with
     | Error(e) ->
-      printErr($"the name to revert: {e}")
+      printError($"the name to revert: {e}")
       failed(state)
     | Ok(location) ->
       let dotted = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
       match Rename.referenceAt(branchId, location), SCM.Commits.byHashPrefix(commit) with
       | None, _ ->
-        printErr($"nothing here is named {dotted}.")
+        printError($"nothing here is named {dotted}.")
         printHint("`dark ls` lists what is; `dark search <text>` looks wider.")
         failed(state)
       | _, None ->
-        printErr($"no commit starts with {commit}.")
+        printError($"no commit starts with {commit}.")
         printHint("`dark commits` lists them.")
         failed(state)
       | Some(current), Some(found) ->
         let currentHash = LanguageTools.ProgramTypes.Reference.hash(current)
         match SCM.PackageOps.bindingAsOfCommit(location, found.hash) with
         | None ->
-          printErr($"{dotted} held nothing at {commit}.")
+          printError($"{dotted} held nothing at {commit}.")
           printHint("`dark commits` lists the commits; `dark show <commit>` what one changed.")
           failed(state)
         | Some(old) when old == LanguageTools.ProgramTypes.hashToString(currentHash) ->
@@ -55,7 +55,7 @@ let execute(state: AppState, args: List<String>): AppState =
 
           saveAuthored(state, location, kind, kindWord(kind), 0, fun _ -> Some((ops, hash, [])))
   | _ ->
-    printErr("`dark revert` takes a name and a commit.")
+    printError("`dark revert` takes a name and a commit.")
     Stderr.usage("revert <name> <commit>")
     failed(state)
 
@@ -68,7 +68,7 @@ let help(_state: AppState): String =
     "  undo` steps back off it, and `dark commit` records it."
     ""
     "  dark revert Stdlib.List.map 1a2b3c4d" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =

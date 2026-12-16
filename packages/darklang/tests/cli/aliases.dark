@@ -9,16 +9,15 @@ test followingScriptNamesTheFn =
   let text =
     Cli.Aliases.script("/opt/dark", Cli.Aliases.Target.Follows("Me.Demo.main"))
 
-  Stdlib.Test.all(
-    [ Stdlib.String.startsWith(text, "#!/bin/sh\n") |> Stdlib.Test.equal(true)
+  Test.all(
+    [ String.startsWith(text, "#!/bin/sh\n") |> Test.equal(true)
 
-      Stdlib.String.contains(
+      String.contains(
         text,
         "exec '/opt/dark' --branch main run 'Me.Demo.main' \"$@\"")
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
-      Cli.Aliases.noteOf(text)
-      |> Stdlib.Test.equal(Some("follows Me.Demo.main")) ])
+      Cli.Aliases.noteOf(text) |> Test.equal(Some("follows Me.Demo.main")) ])
 
 
 test scriptAliasRunsTheFile =
@@ -27,28 +26,28 @@ test scriptAliasRunsTheFile =
       "/opt/dark",
       Cli.Aliases.Target.Script("/home/me/greet.dark"))
 
-  Stdlib.Test.all(
-    [ Stdlib.String.contains(
+  Test.all(
+    [ String.contains(
         text,
         "exec '/opt/dark' --branch main run '/home/me/greet.dark' \"$@\"")
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       Cli.Aliases.noteOf(text)
-      |> Stdlib.Test.equal(Some("runs the script /home/me/greet.dark")) ])
+      |> Test.equal(Some("runs the script /home/me/greet.dark")) ])
 
 
 // A path with a quote in it stays one word to the shell.
 test scriptQuotesTheBinary =
   Cli.Aliases.script("/home/o'neil/dark", Cli.Aliases.Target.Follows("Me.x"))
-  |> Stdlib.String.contains("exec \"/home/o'neil/dark\"")
-  |> Stdlib.Test.equal(true)
+  |> String.contains("exec \"/home/o'neil/dark\"")
+  |> Test.equal(true)
 
 
 // `ls` and `rm` only ever touch files that say they are aliases.
 test otherFilesAreNotAliases =
-  Stdlib.Test.all(
-    [ Cli.Aliases.noteOf("#!/bin/sh\necho hi\n") |> Stdlib.Test.equal(None)
-      Cli.Aliases.noteOf("") |> Stdlib.Test.equal(None) ])
+  Test.all(
+    [ Cli.Aliases.noteOf("#!/bin/sh\necho hi\n") |> Test.equal(None)
+      Cli.Aliases.noteOf("") |> Test.equal(None) ])
 
 
 // The wrapper `add` offers for a fn it can't alias: args passed through when the fn takes them,
@@ -64,7 +63,7 @@ module Wrapper =
         typeParams = []
         parameters =
           params
-          |> Stdlib.List.map(fun t ->
+          |> List.map(fun t ->
             LanguageTools.ProgramTypes.PackageFn.Parameter
               { name = "x", typ = t, description = "" })
         returnType = returns
@@ -73,14 +72,14 @@ module Wrapper =
 
 
 test wrapperFitsTheFn =
-  Stdlib.Test.all(
+  Test.all(
     [ Cli.Aliases.wrapperFor(
         "Me.run",
         Wrapper.fn(
           [ LanguageTools.ProgramTypes.TypeReference.TList(
               LanguageTools.ProgramTypes.TypeReference.TString) ],
           LanguageTools.ProgramTypes.TypeReference.TUnit))
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         "let main(args: List<String>): Int64 =\n  let _ = Me.run(args)\n  0")
 
       Cli.Aliases.wrapperFor(
@@ -88,14 +87,14 @@ test wrapperFitsTheFn =
         Wrapper.fn(
           [ LanguageTools.ProgramTypes.TypeReference.TUnit ],
           LanguageTools.ProgramTypes.TypeReference.TInt64))
-      |> Stdlib.Test.equal("let main(args: List<String>): Int64 =\n  Me.go()")
+      |> Test.equal("let main(args: List<String>): Int64 =\n  Me.go()")
 
       Cli.Aliases.wrapperFor(
         "Me.up",
         Wrapper.fn(
           [ LanguageTools.ProgramTypes.TypeReference.TString ],
           LanguageTools.ProgramTypes.TypeReference.TString))
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         "let main(args: List<String>): Int64 =\n  Stdlib.printLine(Me.up(Stdlib.String.join(args, \" \")))\n  0")
 
       Cli.Aliases.wrapperFor(
@@ -104,45 +103,43 @@ test wrapperFitsTheFn =
           [ LanguageTools.ProgramTypes.TypeReference.TInt64
             LanguageTools.ProgramTypes.TypeReference.TInt64 ],
           LanguageTools.ProgramTypes.TypeReference.TInt64))
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         "let main(args: List<String>): Int64 =\n  Me.add(...)  // built from args") ])
 
 
 // Tab offers the subcommands, then the aliases there are to remove, and each form's flag.
 test completion =
   let dir =
-    Stdlib.Cli.Path.parent(LanguageTools.LocalStore.path())
+    Cli.Path.parent(LanguageTools.LocalStore.path())
     + "/alias-completion-"
-    + Stdlib.display(Stdlib.Int64.random(100000, 999999))
+    + display(Int64.random(100000, 999999))
 
-  let _ = Stdlib.Cli.Dir.createRecursive(dir)
+  let _ = Cli.Dir.createRecursive(dir)
   let _ =
-    Stdlib.Cli.File.writeText(
+    Cli.File.writeText(
       $"{dir}/greet",
       Cli.Aliases.script("/opt/dark", Cli.Aliases.Target.Follows("Me.x")))
 
-  let _ = Stdlib.Cli.File.writeText($"{dir}/tool", "#!/bin/sh\necho mine\n")
+  let _ = Cli.File.writeText($"{dir}/tool", "#!/bin/sh\necho mine\n")
   let result =
-    Stdlib.Test.all(
-      [ Cli.Aliases.completeIn(dir, [])
-        |> Stdlib.Test.equal([ "ls", "add", "rm" ])
+    Test.all(
+      [ Cli.Aliases.completeIn(dir, []) |> Test.equal([ "ls", "add", "rm" ])
 
         Cli.Aliases.completeIn(dir, [ "rm" ])
-        |> Stdlib.Test.equal([ "greet", "--all" ])
+        |> Test.equal([ "greet", "--all" ])
 
-        Cli.Aliases.completeIn(dir, [ "add", "g", "Me.x" ])
-        |> Stdlib.Test.equal([])
+        Cli.Aliases.completeIn(dir, [ "add", "g", "Me.x" ]) |> Test.equal([])
 
-        Cli.Aliases.completeIn(dir, [ "ls" ]) |> Stdlib.Test.equal([]) ])
+        Cli.Aliases.completeIn(dir, [ "ls" ]) |> Test.equal([]) ])
 
-  let _ = Stdlib.Cli.Dir.deleteRecursive(dir)
+  let _ = Cli.Dir.deleteRecursive(dir)
   result
 
 
 // `dark docs alias` finds the section on aliases.
 test docsCoverAliases = Instance.withInstance(fun i ->
   let out = Instance.said(i, [ "docs", "alias" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         out,
         "## Create a reusable command",
@@ -163,44 +160,43 @@ test docsCoverAliases = Instance.withInstance(fun i ->
 // so every alias picks up the new release; only without an install does it name this binary.
 test aliasRunsTheInstalledDark =
   let dir =
-    Stdlib.Cli.Path.parent(LanguageTools.LocalStore.path())
+    Cli.Path.parent(LanguageTools.LocalStore.path())
     + "/alias-installed-"
-    + Stdlib.display(Stdlib.Int64.random(100000, 999999))
+    + display(Int64.random(100000, 999999))
 
-  let _ = Stdlib.Cli.Dir.createRecursive(dir)
+  let _ = Cli.Dir.createRecursive(dir)
   let without = Cli.Aliases.darkFor(dir)
-  let _ = Stdlib.Cli.File.writeText($"{dir}/dark", "")
+  let _ = Cli.File.writeText($"{dir}/dark", "")
   let withInstall = Cli.Aliases.darkFor(dir)
-  let _ = Stdlib.Cli.Dir.deleteRecursive(dir)
-  Stdlib.Test.all(
-    [ withInstall |> Stdlib.Test.equal($"{dir}/dark")
-      without |> Stdlib.Test.equal(Stdlib.Cli.Sys.currentExecutablePath()) ])
+  let _ = Cli.Dir.deleteRecursive(dir)
+  Test.all(
+    [ withInstall |> Test.equal($"{dir}/dark")
+      without |> Test.equal(Cli.Sys.currentExecutablePath()) ])
 
 
 test commandNames =
-  Stdlib.Test.all(
-    [ Cli.Aliases.validName("greet") |> Stdlib.Test.equal(true)
-      Cli.Aliases.validName("my-tool_2.0") |> Stdlib.Test.equal(true)
-      Cli.Aliases.validName("") |> Stdlib.Test.equal(false)
-      Cli.Aliases.validName("-x") |> Stdlib.Test.equal(false)
-      Cli.Aliases.validName(".hidden") |> Stdlib.Test.equal(false)
-      Cli.Aliases.validName("a/b") |> Stdlib.Test.equal(false)
-      Cli.Aliases.validName("a b") |> Stdlib.Test.equal(false)
-      Cli.Aliases.validName("$(rm)") |> Stdlib.Test.equal(false) ])
+  Test.all(
+    [ Cli.Aliases.validName("greet") |> Test.equal(true)
+      Cli.Aliases.validName("my-tool_2.0") |> Test.equal(true)
+      Cli.Aliases.validName("") |> Test.equal(false)
+      Cli.Aliases.validName("-x") |> Test.equal(false)
+      Cli.Aliases.validName(".hidden") |> Test.equal(false)
+      Cli.Aliases.validName("a/b") |> Test.equal(false)
+      Cli.Aliases.validName("a b") |> Test.equal(false)
+      Cli.Aliases.validName("$(rm)") |> Test.equal(false) ])
 
 
 test onPathIgnoresTrailingSlashes =
-  Stdlib.Test.all(
+  Test.all(
     [ Cli.Aliases.onPath("/h/.darklang/bin", "/usr/bin:/h/.darklang/bin/")
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
       Cli.Aliases.onPath("/h/.darklang/bin/", "/usr/bin:/h/.darklang/bin")
-      |> Stdlib.Test.equal(true)
+      |> Test.equal(true)
 
-      Cli.Aliases.onPath("/h/.darklang/bin", "/usr/bin")
-      |> Stdlib.Test.equal(false)
+      Cli.Aliases.onPath("/h/.darklang/bin", "/usr/bin") |> Test.equal(false)
 
-      Cli.Aliases.onPath("/h/.darklang/bin", "") |> Stdlib.Test.equal(false) ])
+      Cli.Aliases.onPath("/h/.darklang/bin", "") |> Test.equal(false) ])
 
 
 // --- against an instance: make the alias, run it, edit the fn, run it again ---
@@ -208,15 +204,15 @@ test onPathIgnoresTrailingSlashes =
 let greetSource(greeting: String, code: Int64): String =
   [ "let main(args: List<String>): Int64 ="
     $"  Stdlib.printLine(\"{greeting}, \" + Stdlib.String.join(args, \" \"))"
-    $"  {Stdlib.display(code)}"
+    $"  {display(code)}"
     "" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 /// Author `/Tests.Greet.main` in <param i> with this greeting and exit code.
 let define(i: Instance.T, greeting: String, code: Int64): (UInt8 * String) =
   let file = Instance.home(i) + "/greet.dark"
-  let _ = Stdlib.Cli.File.writeText(file, greetSource(greeting, code))
+  let _ = Cli.File.writeText(file, greetSource(greeting, code))
   Instance.ran(i, [ "import", file, "/Tests.Greet" ])
 
 
@@ -226,7 +222,7 @@ let bin(i: Instance.T): String =
 
 /// Run the alias <param name> the way a shell would, as this instance's user.
 let runAlias(i: Instance.T, name: String): (UInt8 * String) =
-  match Stdlib.Cli.Process.runWithEnv(
+  match Cli.Process.runWithEnv(
           $"{bin(i)}/{name}",
           [ "world" ],
           Instance.env(i)) with
@@ -243,7 +239,7 @@ test aliasFollowsTheName = Instance.withInstance(fun i ->
   let (redefinedCode, _) = define(i, "bye", 3)
   let (after, afterOut) = runAlias(i, "greet")
   let listed = Instance.said(i, [ "alias", "ls" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(definedCode, 0, $"the fn is authored: {defined}")
       Instance.exitedWith(addCode, 0, $"the alias is made: {added}")
       Instance.says(
@@ -279,9 +275,9 @@ let defineWhere(i: Instance.T, greeting: String): (UInt8 * String) =
       $"  Stdlib.printLine(\"{greeting} main=\" + Stdlib.display(onMain))"
       "  0"
       "" ]
-    |> Stdlib.String.join("\n")
+    |> String.join("\n")
 
-  let _ = Stdlib.Cli.File.writeText(file, source)
+  let _ = Cli.File.writeText(file, source)
   Instance.ran(i, [ "import", file, "/Tests.Where" ])
 
 
@@ -298,7 +294,7 @@ test aliasRunsMainWhateverTheBranch = Instance.withInstance(fun i ->
     Instance.said(i, [ "--branch", "feat", "run", "Tests.Where.main" ])
 
   let (ranCode, ranOut) = runAlias(i, "where")
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(addCode, 0, $"the alias is made on main: {added}")
 
       Instance.exitedWith(
@@ -329,17 +325,17 @@ let defineReader(i: Instance.T, file: String): (UInt8 * String) =
       "    0"
       "  | Error(_) -> 5"
       "" ]
-    |> Stdlib.String.join("\n")
+    |> String.join("\n")
 
   let path = Instance.home(i) + "/reader.dark"
-  let _ = Stdlib.Cli.File.writeText(path, source)
+  let _ = Cli.File.writeText(path, source)
   Instance.ran(i, [ "import", path, "/Tests.Reader" ])
 
 
 /// Write a script to <param file> that greets its arguments with <param greeting> and exits 3.
 let writeGreeting(file: String, greeting: String): Unit =
   let _ =
-    Stdlib.Cli.File.writeText(
+    Cli.File.writeText(
       file,
       $"Stdlib.printLine(\"{greeting}, \" + Stdlib.String.join(args, \" \"))\n3\n")
 
@@ -359,7 +355,7 @@ test scriptAliasFollowsTheFile = Instance.withInstance(fun i ->
     Instance.ran(i, [ "alias", "add", "nope", Instance.home(i) + "/nope.dark" ])
 
   let listed = Instance.said(i, [ "alias", "ls" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(addCode, 0, $"the alias is made: {added}")
       Instance.says(
         added,
@@ -388,7 +384,7 @@ test listingSaysWhatWontRun = Instance.withInstance(fun i ->
   let _ = Instance.ran(i, [ "alias", "add", "hi", file ])
   let _ = Instance.ran(i, [ "alias", "add", "ok", "Tests.Greet.main" ])
   let _ =
-    Stdlib.Cli.File.writeText(
+    Cli.File.writeText(
       $"{bin(i)}/old",
       Cli.Aliases.script(
         "/nowhere/dark",
@@ -398,9 +394,9 @@ test listingSaysWhatWontRun = Instance.withInstance(fun i ->
   let (renameCode, renamed) =
     Instance.ran(i, [ "rename", "Tests.Greet.main", "Tests.Greet.start" ])
 
-  let _ = Stdlib.Cli.File.delete(file)
+  let _ = Cli.File.delete(file)
   let broken = Instance.said(i, [ "alias" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         before,
         "! the dark it runs is gone (/nowhere/dark)",
@@ -424,10 +420,10 @@ test listingSaysWhatWontRun = Instance.withInstance(fun i ->
 // is refused through the alias, and the grant `run` names lets it through.
 test aliasRunsUnderTheInstancePolicy = Instance.withInstance(fun i ->
   let note = Instance.home(i) + "/note.txt"
-  let _ = Stdlib.Cli.File.writeText(note, "secret")
+  let _ = Cli.File.writeText(note, "secret")
   let script = Instance.home(i) + "/read.dark"
   let _ =
-    Stdlib.Cli.File.writeText(
+    Cli.File.writeText(
       script,
       $"match Stdlib.Cli.File.readText(\"{note}\") with\n| Ok(t) -> Stdlib.printLine(\"read: \" + t)\n| Error(_) -> Stdlib.printLine(\"err\")\n")
 
@@ -441,7 +437,7 @@ test aliasRunsUnderTheInstancePolicy = Instance.withInstance(fun i ->
     Instance.ran(i, [ "permissions", "allow", "file", "read", note ])
 
   let (grantedCode, grantedOut) = runAlias(i, "rd")
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(definedCode, 0, $"the reader is authored: {defined}")
       Instance.exitedWith(addCode, 0, $"the alias is made: {added}")
       Instance.exitedWith(runCode, 1, $"dark run refuses the read: {runOut}")
@@ -467,12 +463,12 @@ test aliasRefusesAFnOnlyOnABranch = Instance.withInstance(fun i ->
   let (addCode, addOut) =
     Instance.ran(i, [ "alias", "add", "greet", "Tests.Greet.main" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(switchCode, 0, "the instance switches to feat")
       Instance.exitedWith(definedCode, 0, "the fn is authored on feat")
       Instance.exitedWith(addCode, 1, $"the alias is refused: {addOut}")
       Instance.says(addOut, "only on this branch", "and the refusal says why")
-      Stdlib.Cli.File.exists($"{bin(i)}/greet") |> Stdlib.Test.equal(false) ]))
+      Cli.File.exists($"{bin(i)}/greet") |> Test.equal(false) ]))
 
 
 test aliasRefusesWhatItCannotRun = Instance.withInstance(fun i ->
@@ -490,7 +486,7 @@ test aliasRefusesWhatItCannotRun = Instance.withInstance(fun i ->
   let (taken, takenOut) =
     Instance.ran(i, [ "alias", "add", "sh", "Tests.Nothing.here" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(missing, 1, $"a missing fn is refused: {missingOut}")
       Instance.exitedWith(wrongShape, 1, "a fn `dark run` can't run is refused")
       Instance.says(
@@ -510,38 +506,38 @@ test aliasRefusesWhatItCannotRun = Instance.withInstance(fun i ->
         2,
         "a name starting with - is refused as a usage error")
 
-      Stdlib.Cli.File.exists($"{bin(i)}/nope") |> Stdlib.Test.equal(false)
+      Cli.File.exists($"{bin(i)}/nope") |> Test.equal(false)
       Instance.exitedWith(taken, 1, "a name already on PATH is refused")
       Instance.says(
         takenOut,
         "already a command on your PATH",
         "and the refusal says why")
 
-      Stdlib.Cli.File.exists($"{bin(i)}/first-of") |> Stdlib.Test.equal(false)
-      Stdlib.Cli.File.exists($"{bin(i)}/sh") |> Stdlib.Test.equal(false) ]))
+      Cli.File.exists($"{bin(i)}/first-of") |> Test.equal(false)
+      Cli.File.exists($"{bin(i)}/sh") |> Test.equal(false) ]))
 
 
 // `rm --all` takes every alias and leaves the rest of the folder; a name and --all together, or
 // neither, is refused rather than guessed at.
 test aliasRemoveAll = Instance.withInstance(fun i ->
   let _ = define(i, "hello", 0)
-  let _ = Stdlib.Cli.Dir.createRecursive(bin(i))
+  let _ = Cli.Dir.createRecursive(bin(i))
   let other = $"{bin(i)}/tool"
-  let _ = Stdlib.Cli.File.writeText(other, "#!/bin/sh\necho mine\n")
+  let _ = Cli.File.writeText(other, "#!/bin/sh\necho mine\n")
   let _ = Instance.ran(i, [ "alias", "add", "one", "Tests.Greet.main" ])
   let _ = Instance.ran(i, [ "alias", "add", "two", "Tests.Greet.main" ])
   let (neither, _) = Instance.ran(i, [ "alias", "rm" ])
   let (both, _) = Instance.ran(i, [ "alias", "rm", "one", "--all" ])
   let (allCode, allOut) = Instance.ran(i, [ "alias", "rm", "--all" ])
   let (againCode, againOut) = Instance.ran(i, [ "alias", "rm", "--all" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(neither, 1, "rm with no name and no --all is refused")
       Instance.exitedWith(both, 1, "a name and --all together is refused")
       Instance.exitedWith(allCode, 0, $"rm --all works: {allOut}")
       Instance.says(allOut, "removed 2: one, two", "and says what it removed")
-      Stdlib.Cli.File.exists($"{bin(i)}/one") |> Stdlib.Test.equal(false)
-      Stdlib.Cli.File.exists($"{bin(i)}/two") |> Stdlib.Test.equal(false)
-      Stdlib.Cli.File.exists(other) |> Stdlib.Test.equal(true)
+      Cli.File.exists($"{bin(i)}/one") |> Test.equal(false)
+      Cli.File.exists($"{bin(i)}/two") |> Test.equal(false)
+      Cli.File.exists(other) |> Test.equal(true)
       Instance.exitedWith(againCode, 0, "with none left it is not an error")
       Instance.says(againOut, "no aliases to remove", "and says so") ]))
 
@@ -550,25 +546,25 @@ test aliasRemoveAll = Instance.withInstance(fun i ->
 // removed by `alias`, and is not listed as one.
 test aliasLeavesOtherFilesAlone = Instance.withInstance(fun i ->
   let _ = define(i, "hello", 0)
-  let _ = Stdlib.Cli.Dir.createRecursive(bin(i))
+  let _ = Cli.Dir.createRecursive(bin(i))
   let other = $"{bin(i)}/tool"
-  let _ = Stdlib.Cli.File.writeText(other, "#!/bin/sh\necho mine\n")
+  let _ = Cli.File.writeText(other, "#!/bin/sh\necho mine\n")
   let (addCode, _) =
     Instance.ran(i, [ "alias", "add", "tool", "Tests.Greet.main" ])
 
   let (rmCode, _) = Instance.ran(i, [ "alias", "rm", "tool" ])
   let listed = Instance.said(i, [ "alias" ])
   let kept =
-    match Stdlib.Cli.File.readText(other) with
+    match Cli.File.readText(other) with
     | Ok(text) -> text
     | Error(_) -> ""
 
   let _ = Instance.ran(i, [ "alias", "add", "greet", "Tests.Greet.main" ])
   let (removeCode, _) = Instance.ran(i, [ "alias", "rm", "greet" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(addCode, 1, "add refuses to overwrite it")
       Instance.exitedWith(rmCode, 1, "rm refuses to delete it")
-      kept |> Stdlib.Test.equal("#!/bin/sh\necho mine\n")
+      kept |> Test.equal("#!/bin/sh\necho mine\n")
       Instance.doesNotSay(listed, "tool", "it is not listed")
       Instance.exitedWith(removeCode, 0, "an alias is removed")
-      Stdlib.Cli.File.exists($"{bin(i)}/greet") |> Stdlib.Test.equal(false) ]))
+      Cli.File.exists($"{bin(i)}/greet") |> Test.equal(false) ]))

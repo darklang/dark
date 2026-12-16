@@ -101,7 +101,7 @@ test commitIncludeTakesWhatTheNameNeedsAndJsonOnlyPreviews =
             dark,
             [ "commit", "dry", "--include=Tests.App.caller", "--json" ]),
           "committed"),
-        Stdlib.AltJson.Json.Bool(false),
+        AltJson.Json.Bool(false),
         "commit --json without -y does not commit")
 
       same(
@@ -173,15 +173,15 @@ test aTypeErrorIsSavedButRefusesToCommit =
 
 
 /// Write <param text> to <param path>, as a step.
-let writeSource(path: String, text: String): Stdlib.Test.Result =
-  match Stdlib.Cli.File.writeText(path, text) with
-  | Ok(_) -> Stdlib.Test.Result.Pass
-  | Error(e) -> Stdlib.Test.fail($"could not write {path}: {Stdlib.inspect(e)}")
+let writeSource(path: String, text: String): Test.Result =
+  match Cli.File.writeText(path, text) with
+  | Ok(_) -> Test.Result.Pass
+  | Error(e) -> Test.fail($"could not write {path}: {inspect(e)}")
 
 
 /// The first 8 characters of a commit id, which `show` prints as part of what a commit follows.
 let shortId(id: String): String =
-  Stdlib.String.first(id, 8)
+  String.first(id, 8)
 
 
 test aCommitFollowsTheOneBeforeIt = scenario(fun dark ->
@@ -193,13 +193,13 @@ test aCommitFollowsTheOneBeforeIt = scenario(fun dark ->
     [ saveNumber(dark, "Tests.Chain.two", "2"), commit(dark, "chain two") ]
 
   let second = newestCommit(dark)
-  Stdlib.List.flatten(
+  List.flatten(
     [ firstSteps
       secondSteps
       [ if first != "" && first != second then
-          Stdlib.Test.Result.Pass
+          Test.Result.Pass
         else
-          Stdlib.Test.fail(
+          Test.fail(
             $"two commits of different work get different ids: {first} {second}")
 
         says(
@@ -221,7 +221,7 @@ test aCommitFollowsTheCommitMadeBeforeItWhateverItHolds = scenario(fun dark ->
   let a = newestCommit(dark)
   let more = [ saveNumber(dark, "Tests.Chain.c", "3"), commit(dark, "C") ]
   let c = newestCommit(dark)
-  Stdlib.List.flatten(
+  List.flatten(
     [ setup
       more
       [ same(

@@ -2138,14 +2138,14 @@ let private pipeStageValuesStayOutsideTheirDelimiters =
         let! asArg = runCli target [ "traces"; "show"; "Tests.PipeVals.asArg" ]
         Expect.stringContains
           asArg
-          "|> Stdlib.List.length // = 2\n  ) // = \"2\""
+          "|> List.length // = 2\n  ) // = \"2\""
           "the paren closes on its own line, after the stage's value"
         Expect.isFalse (asArg.Contains "// = 2)") "and is not inside the comment"
 
         let! inTuple = runCli target [ "traces"; "show"; "Tests.PipeVals.inTuple" ]
         Expect.stringContains
           inTuple
-          "|> Stdlib.List.length, // = 2"
+          "|> List.length, // = 2"
           "the comma comes before the value"
         Expect.isFalse (inTuple.Contains "// = 2,") "and is not inside the comment"
 
@@ -2154,7 +2154,7 @@ let private pipeStageValuesStayOutsideTheirDelimiters =
         let! inList = runCli target [ "traces"; "show"; "Tests.PipeVals.inList" ]
         Expect.stringContains
           inList
-          "|> Stdlib.List.length // = 2"
+          "|> List.length // = 2"
           "the last stage keeps its value"
       })
 
@@ -2220,11 +2220,11 @@ let private pipeStagesCarryTheirValues =
         let! shown = runCli target [ "traces"; "show"; "Tests.Pipes.sizes" ]
         Expect.stringContains
           shown
-          "|> Stdlib.List.map(fun x -> x * 2) // = [2, 4, 10]"
+          "|> List.map(fun x -> x * 2) // = [2, 4, 10]"
           "what came out of the middle stage, on its own line"
         Expect.stringContains
           shown
-          "|> Stdlib.List.length // = 3"
+          "|> List.length // = 3"
           "and out of the last one"
 
         // The editor's contract: the annotated print gains characters, never lines. A `// = value`

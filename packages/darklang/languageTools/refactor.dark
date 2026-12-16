@@ -13,18 +13,16 @@ let mapPattern(r: Rewrite, p: ProgramTypes.MatchPattern): ProgramTypes.MatchPatt
   let go = fun x -> mapPattern(r, x)
   let mapped =
     match p with
-    | MPList(id, ps) -> ProgramTypes.MatchPattern.MPList(id, Stdlib.List.map(ps, go))
+    | MPList(id, ps) -> ProgramTypes.MatchPattern.MPList(id, List.map(ps, go))
     | MPListCons(id, head, tail) -> ProgramTypes.MatchPattern.MPListCons(id, go(head), go(tail))
     | MPTuple(id, a, b, rest) ->
-      ProgramTypes.MatchPattern.MPTuple(id, go(a), go(b), Stdlib.List.map(rest, go))
+      ProgramTypes.MatchPattern.MPTuple(id, go(a), go(b), List.map(rest, go))
     | MPEnum(id, caseName, fields) ->
-      ProgramTypes.MatchPattern.MPEnum(id, caseName, Stdlib.List.map(fields, go))
-    | MPOr(id, ps) -> ProgramTypes.MatchPattern.MPOr(id, Stdlib.List.map(ps, go))
+      ProgramTypes.MatchPattern.MPEnum(id, caseName, List.map(fields, go))
+    | MPOr(id, ps) -> ProgramTypes.MatchPattern.MPOr(id, List.map(ps, go))
     | MPAs(id, inner, name) -> ProgramTypes.MatchPattern.MPAs(id, go(inner), name)
     | MPRecord(id, fields) ->
-      ProgramTypes.MatchPattern.MPRecord(
-        id,
-        Stdlib.List.map(fields, fun((name, fp)) -> (name, go(fp))))
+      ProgramTypes.MatchPattern.MPRecord(id, List.map(fields, fun((name, fp)) -> (name, go(fp))))
     | other -> other
 
   r.pattern(mapped)
@@ -35,13 +33,13 @@ let mapPipe(r: Rewrite, p: ProgramTypes.PipeExpr): ProgramTypes.PipeExpr =
   let mapped =
     match p with
     | EPipeVariable(id, name, args) ->
-      ProgramTypes.PipeExpr.EPipeVariable(id, name, Stdlib.List.map(args, go))
+      ProgramTypes.PipeExpr.EPipeVariable(id, name, List.map(args, go))
     | EPipeLambda(id, pats, body) -> ProgramTypes.PipeExpr.EPipeLambda(id, pats, go(body))
     | EPipeInfix(id, op, e, choice) -> ProgramTypes.PipeExpr.EPipeInfix(id, op, go(e), choice)
     | EPipeFnCall(id, name, typeArgs, args, bounds) ->
-      ProgramTypes.PipeExpr.EPipeFnCall(id, name, typeArgs, Stdlib.List.map(args, go), bounds)
+      ProgramTypes.PipeExpr.EPipeFnCall(id, name, typeArgs, List.map(args, go), bounds)
     | EPipeEnum(id, typeName, caseName, fields) ->
-      ProgramTypes.PipeExpr.EPipeEnum(id, typeName, caseName, Stdlib.List.map(fields, go))
+      ProgramTypes.PipeExpr.EPipeEnum(id, typeName, caseName, List.map(fields, go))
 
   r.pipe(mapped)
 
@@ -53,48 +51,44 @@ let mapExpr(r: Rewrite, e: ProgramTypes.Expr): ProgramTypes.Expr =
     | EString(id, segments) ->
       ProgramTypes.Expr.EString(
         id,
-        Stdlib.List.map(segments, fun s ->
+        List.map(segments, fun s ->
           match s with
           | StringInterpolation(x) -> ProgramTypes.StringSegment.StringInterpolation(go(x))
           | text -> text))
-    | EList(id, xs) -> ProgramTypes.Expr.EList(id, Stdlib.List.map(xs, go))
+    | EList(id, xs) -> ProgramTypes.Expr.EList(id, List.map(xs, go))
     | EDict(id, pairs) ->
-      ProgramTypes.Expr.EDict(id, Stdlib.List.map(pairs, fun((k, v)) -> (go(k), go(v))))
-    | ETuple(id, a, b, rest) ->
-      ProgramTypes.Expr.ETuple(id, go(a), go(b), Stdlib.List.map(rest, go))
+      ProgramTypes.Expr.EDict(id, List.map(pairs, fun((k, v)) -> (go(k), go(v))))
+    | ETuple(id, a, b, rest) -> ProgramTypes.Expr.ETuple(id, go(a), go(b), List.map(rest, go))
     | ERecord(id, typeName, typeArgs, fields) ->
       ProgramTypes.Expr.ERecord(
         id,
         typeName,
         typeArgs,
-        Stdlib.List.map(fields, fun((name, v)) -> (name, go(v))))
+        List.map(fields, fun((name, v)) -> (name, go(v))))
     | EEnum(id, typeName, typeArgs, caseName, fields) ->
-      ProgramTypes.Expr.EEnum(id, typeName, typeArgs, caseName, Stdlib.List.map(fields, go))
+      ProgramTypes.Expr.EEnum(id, typeName, typeArgs, caseName, List.map(fields, go))
     | ELet(id, pat, typ, value, body) -> ProgramTypes.Expr.ELet(id, pat, typ, go(value), go(body))
     | ERecordFieldAccess(id, x, field) -> ProgramTypes.Expr.ERecordFieldAccess(id, go(x), field)
     | EUnwrap(id, x) -> ProgramTypes.Expr.EUnwrap(id, go(x))
     | EIf(id, cond, thenExpr, elseExpr) ->
-      ProgramTypes.Expr.EIf(id, go(cond), go(thenExpr), Stdlib.Option.map(elseExpr, go))
+      ProgramTypes.Expr.EIf(id, go(cond), go(thenExpr), Option.map(elseExpr, go))
     | EMatch(id, arg, cases) ->
       ProgramTypes.Expr.EMatch(
         id,
         go(arg),
-        Stdlib.List.map(cases, fun c ->
+        List.map(cases, fun c ->
           ProgramTypes.MatchCase
             { pat = mapPattern(r, c.pat)
-              whenCondition = Stdlib.Option.map(c.whenCondition, go)
+              whenCondition = Option.map(c.whenCondition, go)
               rhs = go(c.rhs) }))
     | EPipe(id, x, steps) ->
-      ProgramTypes.Expr.EPipe(id, go(x), Stdlib.List.map(steps, fun s -> mapPipe(r, s)))
+      ProgramTypes.Expr.EPipe(id, go(x), List.map(steps, fun s -> mapPipe(r, s)))
     | EInfix(id, op, a, b, choice) -> ProgramTypes.Expr.EInfix(id, op, go(a), go(b), choice)
     | ELambda(id, pats, body) -> ProgramTypes.Expr.ELambda(id, pats, go(body))
     | EApply(id, f, typeArgs, args) ->
-      ProgramTypes.Expr.EApply(id, go(f), typeArgs, Stdlib.List.map(args, go))
+      ProgramTypes.Expr.EApply(id, go(f), typeArgs, List.map(args, go))
     | ERecordUpdate(id, x, updates) ->
-      ProgramTypes.Expr.ERecordUpdate(
-        id,
-        go(x),
-        Stdlib.List.map(updates, fun((name, v)) -> (name, go(v))))
+      ProgramTypes.Expr.ERecordUpdate(id, go(x), List.map(updates, fun((name, v)) -> (name, go(v))))
     | EStatement(id, a, b) -> ProgramTypes.Expr.EStatement(id, go(a), go(b))
     | other -> other
 
@@ -159,8 +153,8 @@ let renameInDeclaration(
   : Result<ProgramTypes.TypeDeclaration.TypeDeclaration, String> =
   match d.definition with
   | Record(fields) ->
-    let has = fun name -> Stdlib.List.any(fields, fun f -> f.name == name)
-    if Stdlib.Bool.not(has(m.old)) then
+    let has = fun name -> List.any(fields, fun f -> f.name == name)
+    if Bool.not(has(m.old)) then
       Error($"it has no field `{m.old}`")
     else if has(m.new) then
       Error($"it already has a field `{m.new}`")
@@ -169,11 +163,11 @@ let renameInDeclaration(
         { d with
             definition =
               ProgramTypes.TypeDeclaration.Definition.Record(
-                Stdlib.List.map(fields, fun f ->
+                List.map(fields, fun f ->
                   if f.name == m.old then { f with name = m.new } else f)) })
   | Enum(cases) ->
-    let has = fun name -> Stdlib.List.any(cases, fun c -> c.name == name)
-    if Stdlib.Bool.not(has(m.old)) then
+    let has = fun name -> List.any(cases, fun c -> c.name == name)
+    if Bool.not(has(m.old)) then
       Error($"it has no case `{m.old}`")
     else if has(m.new) then
       Error($"it already has a case `{m.new}`")
@@ -182,8 +176,7 @@ let renameInDeclaration(
         { d with
             definition =
               ProgramTypes.TypeDeclaration.Definition.Enum(
-                Stdlib.List.map(cases, fun c ->
-                  if c.name == m.old then { c with name = m.new } else c)) })
+                List.map(cases, fun c -> if c.name == m.old then { c with name = m.new } else c)) })
   | Alias(_) -> Error("it is an alias; rename the member on the type it names")
 
 
@@ -192,7 +185,7 @@ let renameInDeclaration(
 /// checker found using the old name on the type (field reads, record updates, patterns).
 let renameMember(m: Member, at: List<UInt64>, e: ProgramTypes.Expr): ProgramTypes.Expr =
   let rename = fun name -> if name == m.old then m.new else name
-  let marked = fun id -> Stdlib.List.contains(at, id)
+  let marked = fun id -> List.contains(at, id)
   mapExpr(
     Rewrite
       { expr =
@@ -203,7 +196,7 @@ let renameMember(m: Member, at: List<UInt64>, e: ProgramTypes.Expr): ProgramType
                  id,
                  typeName,
                  typeArgs,
-                 Stdlib.List.map(fields, fun((name, v)) -> (rename(name), v)))
+                 List.map(fields, fun((name, v)) -> (rename(name), v)))
              | EEnum(id, typeName, typeArgs, caseName, fields) when names(typeName, m.typeHash) ->
                ProgramTypes.Expr.EEnum(id, typeName, typeArgs, rename(caseName), fields)
              | ERecordFieldAccess(id, r, field) when marked(id) ->
@@ -212,7 +205,7 @@ let renameMember(m: Member, at: List<UInt64>, e: ProgramTypes.Expr): ProgramType
                ProgramTypes.Expr.ERecordUpdate(
                  id,
                  r,
-                 Stdlib.List.map(updates, fun((name, v)) -> (rename(name), v)))
+                 List.map(updates, fun((name, v)) -> (rename(name), v)))
              | other -> other)
         pattern =
           (fun p ->
@@ -222,7 +215,7 @@ let renameMember(m: Member, at: List<UInt64>, e: ProgramTypes.Expr): ProgramType
              | MPRecord(id, fields) when marked(id) ->
                ProgramTypes.MatchPattern.MPRecord(
                  id,
-                 Stdlib.List.map(fields, fun((name, fp)) -> (rename(name), fp)))
+                 List.map(fields, fun((name, fp)) -> (rename(name), fp)))
              | other -> other)
         pipe =
           (fun p ->
@@ -241,7 +234,7 @@ let oldNameUses(m: Member, issues: List<AtRestTypeChecker.Issue>): List<UInt64> 
     | _ -> false
 
   issues
-  |> Stdlib.List.filterMap(fun i ->
+  |> List.filterMap(fun i ->
     let ours =
       match i.code, i.context with
       | UnknownRecordField, Identifier(name) -> name == m.old && onType(i.actual)
@@ -273,21 +266,21 @@ let calls(
 /// <param args>, given in the old order, in the order of <param plan>.
 let arranged(plan: List<Param>, args: List<ProgramTypes.Expr>): List<ProgramTypes.Expr> =
   plan
-  |> Stdlib.List.filterMap(fun p ->
+  |> List.filterMap(fun p ->
     match p with
-    | Kept(i) -> Stdlib.List.getAt(args, i)
+    | Kept(i) -> List.getAt(args, i)
     | Added(make) -> Some(make()))
 
 
 /// Where the parameter that was at <param old> is now.
 let newIndex(plan: List<Param>, old: Int64): Option<Int64> =
   plan
-  |> Stdlib.List.indexedMap(fun(i, p) -> (i, p))
-  |> Stdlib.List.findFirst(fun((_, p)) ->
+  |> List.indexedMap(fun(i, p) -> (i, p))
+  |> List.findFirst(fun((_, p)) ->
     match p with
     | Kept(k) -> k == old
     | Added(_) -> false)
-  |> Stdlib.Option.map(fun((i, _)) -> i)
+  |> Option.map(fun((i, _)) -> i)
 
 
 /// A fn body with its parameter references moved to their new positions. A reference to a dropped
@@ -343,54 +336,41 @@ let rearrangeCalls(
       { expr =
           (fun x ->
              match x with
-             | EApply(id, f, typeArgs, args)
-               when isTarget(f) && Stdlib.List.length(args) == oldCount ->
+             | EApply(id, f, typeArgs, args) when isTarget(f) && List.length(args) == oldCount ->
                ProgramTypes.Expr.EApply(id, f, typeArgs, arranged(plan, args))
              | EPipe(id, start, steps) ->
-               let (acc, pending) = Stdlib.List.fold(
-                 steps,
-                 (start, []),
-                 fun((acc, pending), step) ->
-                   match step with
-                   | EPipeFnCall(stepId, name, typeArgs, args, bounds)
-                     when calls(name, hash) && Stdlib.List.length(args) + 1 == oldCount ->
-                     if pipedStaysFirst then
-                       let unit = ProgramTypes.Expr.EUnit(0)
-                       let rest =
-                         Stdlib.List.drop(arranged(plan, Stdlib.List.prepend(args, unit)), 1)
+               let (acc, pending) = List.fold(steps, (start, []), fun((acc, pending), step) ->
+                 match step with
+                 | EPipeFnCall(stepId, name, typeArgs, args, bounds)
+                   when calls(name, hash) && List.length(args) + 1 == oldCount ->
+                   if pipedStaysFirst then
+                     let unit = ProgramTypes.Expr.EUnit(0)
+                     let rest = List.drop(arranged(plan, List.prepend(args, unit)), 1)
+                     (
+                       acc,
+                       List.append(
+                         pending,
+                         ProgramTypes.PipeExpr.EPipeFnCall(stepId, name, typeArgs, rest, bounds)))
+                   else
+                     let input =
+                       if List.isEmpty(pending) then
+                         acc
+                       else
+                         ProgramTypes.Expr.EPipe(WrittenTypesToProgramTypes.gid(), acc, pending)
 
-                       (
-                         acc,
-                         Stdlib.List.append(
-                           pending,
-                           ProgramTypes.PipeExpr.EPipeFnCall(stepId, name, typeArgs, rest, bounds)))
-                     else
-                       let input =
-                         if Stdlib.List.isEmpty(pending) then
-                           acc
-                         else
-                           ProgramTypes.Expr.EPipe(WrittenTypesToProgramTypes.gid(), acc, pending)
+                     let callee =
+                       ProgramTypes.Expr.EFnName(WrittenTypesToProgramTypes.gid(), name, bounds, [])
 
-                       let callee =
-                         ProgramTypes.Expr.EFnName(
-                           WrittenTypesToProgramTypes.gid(),
-                           name,
-                           bounds,
-                           [])
+                     (
+                       ProgramTypes.Expr.EApply(
+                         stepId,
+                         callee,
+                         typeArgs,
+                         arranged(plan, List.prepend(args, input))),
+                       [])
+                 | other -> (acc, List.append(pending, other)))
 
-                       (
-                         ProgramTypes.Expr.EApply(
-                           stepId,
-                           callee,
-                           typeArgs,
-                           arranged(plan, Stdlib.List.prepend(args, input))),
-                         [])
-                   | other -> (acc, Stdlib.List.append(pending, other)))
-
-               if Stdlib.List.isEmpty(pending) then
-                 acc
-               else
-                 ProgramTypes.Expr.EPipe(id, acc, pending)
+               if List.isEmpty(pending) then acc else ProgramTypes.Expr.EPipe(id, acc, pending)
              | other -> other)
         pattern = (fun p -> p)
         pipe = (fun p -> p) },
@@ -405,8 +385,7 @@ let usesVariables(names: List<String>, e: ProgramTypes.Expr): Bool =
         { expr =
             (fun x ->
                match x with
-               | EVariable(id, name) when Stdlib.List.contains(names, name) ->
-                 ProgramTypes.Expr.EUnit(id)
+               | EVariable(id, name) when List.contains(names, name) -> ProgramTypes.Expr.EUnit(id)
                | other -> other)
           pattern = (fun p -> p)
           pipe = (fun p -> p) },

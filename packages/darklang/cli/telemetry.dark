@@ -23,7 +23,7 @@ let logFilePath(): String =
 
 /// Returns monotonic millisecond timestamp (only differences are meaningful)
 let now(): Int64 =
-  Stdlib.DateTime.__monotonicMilliseconds()
+  DateTime.__monotonicMilliseconds()
 
 
 /// Compute elapsed ms between a start timestamp and now
@@ -37,20 +37,20 @@ let logWithContext(label: String, startMs: Int64, context: List<(String * String
   let elapsed = elapsedMs(startMs)
   let ctxPairs =
     context
-    |> Stdlib.List.map(fun((k, v)) ->
-      let escaped = Stdlib.String.replaceAll(v, "\"", "\\\"")
+    |> List.map(fun((k, v)) ->
+      let escaped = String.replaceAll(v, "\"", "\\\"")
       $"\"{k}\":\"{escaped}\"")
 
   let ctxJson =
     match ctxPairs with
     | [] -> "{}"
-    | pairs -> "{" + Stdlib.String.join(pairs, ",") + "}"
+    | pairs -> "{" + String.join(pairs, ",") + "}"
 
-  let wall = Stdlib.display(Stdlib.DateTime.now())
+  let wall = display(DateTime.now())
   let line =
-    $"{{\"event\":\"{label}\",\"ms\":{Stdlib.display(elapsed)},\"wall\":\"{wall}\",\"ctx\":{ctxJson}}}"
+    $"{{\"event\":\"{label}\",\"ms\":{display(elapsed)},\"wall\":\"{wall}\",\"ctx\":{ctxJson}}}"
 
-  let _ = Stdlib.Cli.File.appendText(logFilePath(), line + "\n")
+  let _ = Cli.File.appendText(logFilePath(), line + "\n")
   ()
 
 
@@ -61,7 +61,7 @@ let log(label: String, startMs: Int64): Unit =
 
 /// Log the start of a session so we can separate runs in the log
 let logSessionStart(): Unit =
-  let wall = Stdlib.display(Stdlib.DateTime.now())
+  let wall = display(DateTime.now())
   let line = $"{{\"event\":\"session_start\",\"wall\":\"{wall}\"}}"
-  let _ = Stdlib.Cli.File.appendText(logFilePath(), line + "\n")
+  let _ = Cli.File.appendText(logFilePath(), line + "\n")
   ()

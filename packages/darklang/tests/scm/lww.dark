@@ -34,50 +34,50 @@ module Wins =
 
   // A later stamp wins, whatever the hashes are.
   test laterStampWins =
-    Stdlib.Test.all(
+    Test.all(
       [ Wins.incomingWins(
           b("2026-01-02T00:00:00.000Z", "aaaa"),
           b("2026-01-01T00:00:00.000Z", "ffff"))
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
         Wins.incomingWins(
           b("2026-01-01T00:00:00.000Z", "ffff"),
           b("2026-01-02T00:00:00.000Z", "aaaa"))
-        |> Stdlib.Test.equal(false) ])
+        |> Test.equal(false) ])
 
 
   // An exact tie goes to the HIGHER hash. Portable, so every instance picks the same side.
   test tieGoesToHigherHash =
-    Stdlib.Test.all(
+    Test.all(
       [ Wins.incomingWins(
           b("2026-01-01T00:00:00.000Z", "ffff"),
           b("2026-01-01T00:00:00.000Z", "aaaa"))
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
         Wins.incomingWins(
           b("2026-01-01T00:00:00.000Z", "aaaa"),
           b("2026-01-01T00:00:00.000Z", "ffff"))
-        |> Stdlib.Test.equal(false) ])
+        |> Test.equal(false) ])
 
 
   // A live binding with no stamp cannot defend itself.
   test unstampedLocalLoses =
     Wins.incomingWins(b("2026-01-01T00:00:00.000Z", "aaaa"), b("", "ffff"))
-    |> Stdlib.Test.equal(true)
+    |> Test.equal(true)
 
 
   // Stamps are `yyyy-MM-ddTHH:mm:ss.fffZ`, so lexical comparison is already chronological.
   test lexicalIsChronological =
-    Stdlib.Test.all(
+    Test.all(
       [ Wins.incomingWins(
           b("2026-01-01T00:00:00.002Z", "aaaa"),
           b("2026-01-01T00:00:00.001Z", "ffff"))
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
         Wins.incomingWins(
           b("2026-01-01T00:00:59.999Z", "aaaa"),
           b("2026-01-01T00:01:00.000Z", "aaaa"))
-        |> Stdlib.Test.equal(false) ])
+        |> Test.equal(false) ])
 
 
   // An INCOMING binding with no stamp loses to anything that has one: the one asymmetry. Deliberate:
@@ -85,7 +85,7 @@ module Wins =
   // real history.
   test unstampedIncomingLoses =
     Wins.incomingWins(b("", "ffff"), b("2026-01-01T00:00:00.000Z", "aaaa"))
-    |> Stdlib.Test.equal(false)
+    |> Test.equal(false)
 
 
   // The same binding again, stamped the same: nothing to win, so the incoming side loses. The fold
@@ -95,4 +95,4 @@ module Wins =
     Wins.incomingWins(
       b("2026-01-01T00:00:00.000Z", "aaaa"),
       b("2026-01-01T00:00:00.000Z", "aaaa"))
-    |> Stdlib.Test.equal(false)
+    |> Test.equal(false)

@@ -8,18 +8,17 @@ module Documentation =
   // is intentionally loose so adding/removing one fn doesn't churn this
   // test).
   test registryIsNotEmpty =
-    (LanguageTools.allBuiltinFns() |> Stdlib.List.length) > 100
-    |> Stdlib.Test.equal(true)
+    (LanguageTools.allBuiltinFns() |> List.length) > 100 |> Test.equal(true)
 
 
   // Builtin metadata round-trips: the registry exposes `int64ToFloat64` with
   // the parameter shape the type-checker uses at call sites.
   test int64ToFloatParameters =
     (LanguageTools.allBuiltinFns()
-     |> Stdlib.List.findFirst(fun f -> f.name.name == "int64ToFloat64")
+     |> List.findFirst(fun f -> f.name.name == "int64ToFloat64")
      |> Builtin.unwrap
      |> (fun f -> f.parameters))
-    |> Stdlib.Test.equal(
+    |> Test.equal(
       [ LanguageTools.BuiltinFunctionParameter
           { name = "a"
             type = LanguageTools.RuntimeTypes.TypeReference.TInt64 } ])
@@ -28,26 +27,25 @@ module Documentation =
 module Lookup =
   // Named lookups preserve the metadata exposed by the full registry.
   test namedLookups =
-    Stdlib.Test.all(
+    Test.all(
       [ LanguageTools.findBuiltinFn("listMap", 0)
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           LanguageTools.allBuiltinFns()
-          |> Stdlib.List.findFirst(fun f ->
+          |> List.findFirst(fun f ->
             f.name.name == "listMap" && f.name.version == 0))
 
-        LanguageTools.findBuiltinFn("int64ToFloat64", 999)
-        |> Stdlib.Test.equal(None)
+        LanguageTools.findBuiltinFn("int64ToFloat64", 999) |> Test.equal(None)
 
         LanguageTools.findBuiltinFn("notARegisteredBuiltin", 0)
-        |> Stdlib.Test.equal(None)
+        |> Test.equal(None)
 
-        Stdlib.List.all(LanguageTools.allBuiltinValues(), fun value ->
+        List.all(LanguageTools.allBuiltinValues(), fun value ->
           LanguageTools.findBuiltinValue(value.name.name, value.name.version)
           == Some(value))
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
         LanguageTools.findBuiltinValue("notARegisteredBuiltin", 0)
-        |> Stdlib.Test.equal(None) ])
+        |> Test.equal(None) ])
 
 
 module Resolution =
@@ -57,11 +55,11 @@ module Resolution =
       SCM.Branch.mainBranchId,
       LanguageTools.NameResolver.GenericName
         { modules = [ "Builtin" ], name = name, version = version })
-    |> Stdlib.Result.isOk
+    |> Result.isOk
 
 
   // A builtin resolves by its name and version, not by its name alone.
   test builtinResolvesOnlyAtItsVersion =
-    Stdlib.Test.all(
-      [ resolves("int64ToFloat64", 0) |> Stdlib.Test.equal(true)
-        resolves("int64ToFloat64", 999) |> Stdlib.Test.equal(false) ])
+    Test.all(
+      [ resolves("int64ToFloat64", 0) |> Test.equal(true)
+        resolves("int64ToFloat64", 999) |> Test.equal(false) ])

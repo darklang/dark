@@ -15,10 +15,10 @@ val readsCents: String =
 
 
 /// main has Me.Bill; branch `fx` makes `cents` read a file, and `total` follows it.
-let withBranch(f: Instance.T -> Stdlib.Test.Result): Stdlib.Test.Result =
+let withBranch(f: Instance.T -> Test.Result): Test.Result =
   Instance.withInstance(fun i ->
     let path = Instance.home(i) + "/bill.dark"
-    let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+    let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
     let _ = Instance.ran(i, [ "import", path, "/Me.Bill" ])
     let _ = Instance.ran(i, [ "commit", "bill", "-y" ])
     let _ = Instance.ran(i, [ "switch", "-c", "fx" ])
@@ -30,15 +30,10 @@ let withBranch(f: Instance.T -> Stdlib.Test.Result): Stdlib.Test.Result =
 
 test reviewListsWhatIsUsedFirst = withBranch(fun i ->
   let out = Instance.said(i, [ "review", "fx", "--plain" ])
-  let cents =
-    Stdlib.String.indexOf(out, "fn\tMe.Bill.cents")
-    |> Stdlib.Option.withDefault(-1)
-
-  let total =
-    Stdlib.String.indexOf(out, "Me.Bill.total") |> Stdlib.Option.withDefault(-1)
-
-  Stdlib.Test.all(
-    [ Stdlib.Test.expect(
+  let cents = String.indexOf(out, "fn\tMe.Bill.cents") |> Option.withDefault(-1)
+  let total = String.indexOf(out, "Me.Bill.total") |> Option.withDefault(-1)
+  Test.all(
+    [ Test.expect(
         cents >= 0 && cents < total,
         "cents before total, which uses it")
 
@@ -63,19 +58,19 @@ test reviewListsWhatIsUsedFirst = withBranch(fun i ->
 test reviewEndsWithTheVerdict = withBranch(fun i ->
   let out = Instance.said(i, [ "review", "fx", "--plain" ])
   let last =
-    Stdlib.String.splitOnNewline(Stdlib.String.trim(out))
-    |> Stdlib.List.last
-    |> Stdlib.Option.withDefault("")
+    String.splitOnNewline(String.trim(out))
+    |> List.last
+    |> Option.withDefault("")
 
-  Stdlib.Test.all(
-    [ Stdlib.Test.equal(
+  Test.all(
+    [ Test.equal(
         last,
         "fx vs main: 1 changed, 2 followed; 1 test: 1 passed, 0 failed; +effect file-read not granted; 1 high risk") ]))
 
 
 test reviewJsonIsTheRecord = withBranch(fun i ->
   let out = Instance.said(i, [ "review", "fx", "--json" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(out, "\"change\":\"followed\"", "followed, as data")
 
       Instance.says(
@@ -96,7 +91,7 @@ test reviewJsonIsTheRecord = withBranch(fun i ->
 test reviewWithNoBranchIsTheDraft = Instance.withInstance(fun i ->
   let (code, out) = Instance.ran(i, [ "review" ])
   let path = Instance.home(i) + "/bill.dark"
-  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let _ = Instance.ran(i, [ "import", path, "/Me.Bill" ])
 
   let _ = Instance.ran(i, [ "commit", "bill", "-y" ])
@@ -105,7 +100,7 @@ test reviewWithNoBranchIsTheDraft = Instance.withInstance(fun i ->
     Instance.ran(i, [ "fn", "Me.Bill.cents", "(x: Int64): Int64 = x * 10" ])
 
   let draft = Instance.said(i, [ "review", "--plain" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "nothing to review is fine")
       Instance.says(out, "uncommitted vs main: no changes", "says so")
 
@@ -124,7 +119,7 @@ test reviewWithNoBranchIsTheDraft = Instance.withInstance(fun i ->
 
 test reviewExitsOneWhenATestFails = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/bill.dark"
-  let _ = Stdlib.Cli.File.writeAtomic(path, source) |> Builtin.unwrap
+  let _ = Cli.File.writeAtomic(path, source) |> Builtin.unwrap
   let _ = Instance.ran(i, [ "import", path, "/Me.Bill" ])
 
   let _ = Instance.ran(i, [ "commit", "bill", "-y" ])
@@ -139,7 +134,7 @@ test reviewExitsOneWhenATestFails = Instance.withInstance(fun i ->
   let _ = Instance.ran(i, [ "switch", "main" ])
 
   let (code, out) = Instance.ran(i, [ "review", "off", "--plain" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "a failing test blocks, as merge would")
       Instance.says(
         out,
@@ -154,15 +149,14 @@ test reviewExitsOneWhenATestFails = Instance.withInstance(fun i ->
 
 test manyFollowedAreOneLine = Instance.withInstance(fun i ->
   let callers =
-    Stdlib.List.range(1, 20)
-    |> Stdlib.List.map(fun n ->
-      $"let use{Stdlib.display(n)}(x: Int64): Int64 = Me.Bill.cents(x)")
-    |> Stdlib.String.join("\n")
+    List.range(1, 20)
+    |> List.map(fun n ->
+      $"let use{display(n)}(x: Int64): Int64 = Me.Bill.cents(x)")
+    |> String.join("\n")
 
   let path = Instance.home(i) + "/bill.dark"
   let _ =
-    Stdlib.Cli.File.writeAtomic(path, source + "\n\n" + callers)
-    |> Builtin.unwrap
+    Cli.File.writeAtomic(path, source + "\n\n" + callers) |> Builtin.unwrap
 
   let _ = Instance.ran(i, [ "import", path, "/Me.Bill" ])
 
@@ -179,7 +173,7 @@ test manyFollowedAreOneLine = Instance.withInstance(fun i ->
 
   let _ = Instance.ran(i, [ "switch", "main" ])
   let out = Instance.said(i, [ "review", "wide", "--plain" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         out,
         "    >\t22 followed\tMe.Bill.total, Me.Bill.use1, ",
@@ -195,7 +189,7 @@ test reviewShowsARenameAsOneLine = withBranch(fun i ->
   let _ = Instance.ran(i, [ "commit", "tidy up", "-y" ])
   let _ = Instance.ran(i, [ "switch", "main" ])
   let out = Instance.said(i, [ "review", "tidy", "--plain" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         out,
         "~\tfn\tMe.Bill.centsOf\twas Me.Bill.cents",
@@ -211,7 +205,7 @@ test reviewShowsARenameAsOneLine = withBranch(fun i ->
 test equalValsKeepTheirOwnNames = withBranch(fun i ->
   let path = Instance.home(i) + "/terms.dark"
   let _ =
-    Stdlib.Cli.File.writeAtomic(path, "val days = 30\n\nval graceDays = 30")
+    Cli.File.writeAtomic(path, "val days = 30\n\nval graceDays = 30")
     |> Builtin.unwrap
 
   let _ = Instance.ran(i, [ "switch", "-c", "terms" ])
@@ -219,7 +213,7 @@ test equalValsKeepTheirOwnNames = withBranch(fun i ->
   let _ = Instance.ran(i, [ "commit", "terms", "-y" ])
   let _ = Instance.ran(i, [ "switch", "main" ])
   let out = Instance.said(i, [ "review", "terms", "--plain" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(out, "+ val days = 30", "days under its name")
       Instance.says(out, "+ val graceDays = 30", "graceDays under its name") ]))
 
@@ -227,7 +221,7 @@ test equalValsKeepTheirOwnNames = withBranch(fun i ->
 test aNewFnUsingExistingReachAddsNothing = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/io.dark"
   let _ =
-    Stdlib.Cli.File.writeAtomic(
+    Cli.File.writeAtomic(
       path,
       "let load(): Int64 = Stdlib.Cli.File.readText(\"/nope-7731\") |> Stdlib.Result.withDefault(\"\") |> Stdlib.String.length")
     |> Builtin.unwrap
@@ -254,7 +248,7 @@ test aNewFnUsingExistingReachAddsNothing = Instance.withInstance(fun i ->
 
   let _ = Instance.ran(i, [ "switch", "main" ])
   let out = Instance.said(i, [ "review", "twice", "--plain" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         out,
         "+\tfn\tMe.Io.loadOwn\t+effect file-read",

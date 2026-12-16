@@ -4,7 +4,7 @@ module Darklang.LanguageTools.PackageManager.Value.Tests
 test unknownValueTypeFindsNoValues =
   LanguageTools.PackageManager.Value.findByValueType(
     LanguageTools.RuntimeTypes.ValueType.Unknown)
-  |> Stdlib.Test.equal([])
+  |> Test.equal([])
 
 
 // pmEvaluateValue returns None for unknown value
@@ -12,4 +12,4 @@ test missingValueEvaluatesToNone =
   LanguageTools.PackageManager.Value.evaluate(
     LanguageTools.ProgramTypes.Hash.Hash(
       "0000000000000000000000000000000000000000000000000000000000000000"))
-  |> Stdlib.Test.equal(None)
+  |> Test.equal(None)

@@ -28,7 +28,7 @@ let authored(i: Instance.T): Unit =
 /// What a program sees when it runs `args` with no flag: stdout is a pipe.
 let piped(i: Instance.T, args: List<String>): (UInt8 * String * String) =
   let out = Instance.call(i, { Instance.command(args) with args = args })
-  (out.exitCode, Stdlib.String.trim(out.stdout), Stdlib.String.trim(out.stderr))
+  (out.exitCode, String.trim(out.stdout), String.trim(out.stderr))
 
 
 /// Both streams of `args` run at a terminal, which ends its lines with `\r\n`.
@@ -41,7 +41,7 @@ let atTerminal(i: Instance.T, args: List<String>): (UInt8 * String) =
           env = [ ("NO_COLOR", ""), ("CLICOLOR_FORCE", "") ]
           tty = true })
 
-  (out.exitCode, Stdlib.String.replaceAll(out.stdout, "\r\n", "\n"))
+  (out.exitCode, String.replaceAll(out.stdout, "\r\n", "\n"))
 
 
 /// One run of every command that answers through `Output`.
@@ -75,51 +75,49 @@ test everyAnswerInThreeModes = Instance.withInstance(fun i ->
   let _ = authored(i)
   let commands = Cli.Registry.allCommands()
   answering
-  |> Stdlib.List.map(fun args ->
-    let line = Stdlib.String.join(args, " ")
-    let name = Stdlib.List.head(args) |> Stdlib.Option.withDefault("")
+  |> List.map(fun args ->
+    let line = String.join(args, " ")
+    let name = List.head(args) |> Option.withDefault("")
     let takesJson =
       commands
-      |> Stdlib.List.any(fun cmd ->
+      |> List.any(fun cmd ->
         let accepts = cmd.accepts
         cmd.name == name
-        && Stdlib.List.contains(CommandHelp.Help.flagsOf(accepts()), "--json"))
+        && List.contains(CommandHelp.Help.flagsOf(accepts()), "--json"))
 
     let (prettyCode, _) = atTerminal(i, args)
-    let (plainCode, plain) = atTerminal(i, Stdlib.List.append(args, "--plain"))
+    let (plainCode, plain) = atTerminal(i, List.append(args, "--plain"))
     let (pipedCode, pipedOut, _) = piped(i, args)
-    let (jsonCode, json, _) =
-      Instance.streams(i, Stdlib.List.append(args, "--json"))
-
+    let (jsonCode, json, _) = Instance.streams(i, List.append(args, "--json"))
     let parsed =
-      match Stdlib.Json.parse<Stdlib.AltJson.Json>(json) with
-      | Ok(_) -> Stdlib.Test.Result.Pass
-      | Error(_) -> Stdlib.Test.fail($"{line} --json: not JSON: {json}")
+      match Json.parse<AltJson.Json>(json) with
+      | Ok(_) -> Test.Result.Pass
+      | Error(_) -> Test.fail($"{line} --json: not JSON: {json}")
 
-    Stdlib.Test.all(
-      Stdlib.List.flatten(
-        [ [ takesJson |> Stdlib.Test.equal(true)
+    Test.all(
+      List.flatten(
+        [ [ takesJson |> Test.equal(true)
             Instance.exitedWith(prettyCode, 0, $"{line} at a terminal")
             Instance.exitedWith(plainCode, 0, $"{line} --plain")
             Instance.exitedWith(pipedCode, 0, $"{line} piped")
             Instance.exitedWith(jsonCode, 0, $"{line} --json")
             parsed
-            Stdlib.String.trim(plain) |> Stdlib.Test.equal(pipedOut) ]
+            String.trim(plain) |> Test.equal(pipedOut) ]
 
           decoration
-          |> Stdlib.List.map(fun d ->
+          |> List.map(fun d ->
             Instance.doesNotSay(plain, d, $"{line} --plain")) ])))
-  |> Stdlib.Test.all)
+  |> Test.all)
 
 
 test lsAndTreePrintRows = Instance.withInstance(fun i ->
   let _ = authored(i)
   let (_, ls, _) = piped(i, [ "ls", "Tests.Plain" ])
   let (_, tree, _) = piped(i, [ "tree", "Tests.Plain" ])
-  Stdlib.Test.all(
+  Test.all(
     [ ls
-      |> Stdlib.Test.equal(
-        Stdlib.String.join(
+      |> Test.equal(
+        String.join(
           [ "module\tTests.Plain.Inner"
             "type\tTests.Plain.T"
             "fn\tTests.Plain.f"
@@ -127,8 +125,8 @@ test lsAndTreePrintRows = Instance.withInstance(fun i ->
           "\n"))
 
       tree
-      |> Stdlib.Test.equal(
-        Stdlib.String.join(
+      |> Test.equal(
+        String.join(
           [ "module\tTests.Plain.Inner"
             "fn\tTests.Plain.Inner.g"
             "type\tTests.Plain.T"
@@ -139,10 +137,10 @@ test lsAndTreePrintRows = Instance.withInstance(fun i ->
 
 test statusPrintsItsVerdict = Instance.withInstance(fun i ->
   let (code, out, err) = piped(i, [ "status" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "status")
-      out |> Stdlib.Test.equal("clean on main")
-      err |> Stdlib.Test.equal("") ]))
+      out |> Test.equal("clean on main")
+      err |> Test.equal("") ]))
 
 
 test theFlagsGoAnywhere = Instance.withInstance(fun i ->
@@ -150,15 +148,15 @@ test theFlagsGoAnywhere = Instance.withInstance(fun i ->
   let (_, before, _) = Instance.streams(i, [ "--plain", "status" ])
   let path = Instance.home(i) + "/args.dark"
   let _ =
-    Stdlib.Cli.File.writeText(
+    Cli.File.writeText(
       path,
       "Stdlib.printLine(Stdlib.String.join(args, \",\"))\n0")
 
   let (_, scriptSaw, _) = Instance.streams(i, [ "--plain", "run", path, "a" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(after, "clean on main", "--plain after the command")
-      before |> Stdlib.Test.equal(after)
-      scriptSaw |> Stdlib.Test.equal("a") ]))
+      before |> Test.equal(after)
+      scriptSaw |> Test.equal("a") ]))
 
 
 /// Branch diffs with `--source` include definitions in piped output and in JSON's `source` field.
@@ -166,7 +164,7 @@ test diffSourceReachesAPipe = Instance.withInstance(fun i ->
   let _ = authored(i)
   let (code, out, _) = piped(i, [ "diff", "feature", "--source" ])
   let json = Instance.said(i, [ "diff", "feature", "--source", "--json" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "the diff answers")
       Instance.says(
         out,

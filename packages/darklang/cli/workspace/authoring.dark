@@ -10,31 +10,29 @@ module Darklang.Cli.Workspace
 /// first line made `/// Adds a number` above `let docme` save a new item named `Adds`.
 let leafNameOf(src: String): String =
   let firstLine =
-    Stdlib.String.split(src, "\n")
-    |> Stdlib.List.findFirst(fun l ->
-      let t = Stdlib.String.trim(l)
-      t != "" && Stdlib.Bool.not(Stdlib.String.startsWith(t, "//")))
-    |> Stdlib.Option.withDefault("")
+    String.split(src, "\n")
+    |> List.findFirst(fun l ->
+      let t = String.trim(l)
+      t != "" && Bool.not(String.startsWith(t, "//")))
+    |> Option.withDefault("")
 
-  let toks =
-    Stdlib.String.split(Stdlib.String.trim(firstLine), " ") |> Stdlib.List.filter(fun t -> t != "")
-
-  let raw = Stdlib.List.getAt(toks, 1) |> Stdlib.Option.withDefault("")
+  let toks = String.split(String.trim(firstLine), " ") |> List.filter(fun t -> t != "")
+  let raw = List.getAt(toks, 1) |> Option.withDefault("")
 
   let beforeParen =
-    Stdlib.String.split(raw, "(")
-    |> Stdlib.List.head
-    |> Stdlib.Option.withDefault(raw)
+    String.split(raw, "(")
+    |> List.head
+    |> Option.withDefault(raw)
 
   // `trait Show<'a> =` puts the type params on the name, so cut there too.
   let beforeAngle =
-    Stdlib.String.split(beforeParen, "<")
-    |> Stdlib.List.head
-    |> Stdlib.Option.withDefault(beforeParen)
+    String.split(beforeParen, "<")
+    |> List.head
+    |> Option.withDefault(beforeParen)
 
-  Stdlib.String.split(beforeAngle, ":")
-  |> Stdlib.List.head
-  |> Stdlib.Option.withDefault(beforeAngle)
+  String.split(beforeAngle, ":")
+  |> List.head
+  |> Option.withDefault(beforeAngle)
 
 
 /// Save the editor's declaration: the buffer holds a full `let`/`type`/`val`/`test` declaration. Derive the leaf name
@@ -50,7 +48,7 @@ let boundBy(
    LanguageTools.ProgramTypes.ItemKind *
    LanguageTools.ProgramTypes.Hash)> =
   ops
-  |> Stdlib.List.filterMap(fun op ->
+  |> List.filterMap(fun op ->
     match op with
     | SetName(loc, reference, _) ->
       Some(
@@ -59,7 +57,7 @@ let boundBy(
           LanguageTools.ProgramTypes.Reference.kind(reference),
           LanguageTools.ProgramTypes.Reference.hash(reference)))
     | _ -> None)
-  |> Stdlib.List.last
+  |> List.last
 
 
 /// The footer's refusal for names that don't resolve, naming them, where the CLI prints a list.
@@ -75,20 +73,18 @@ let saveEditing(state: State, es: EditingState): Step =
   let keepErr(msg: String): Step =
     Step.Continue({ state with editing = Some({ es with err = msg }) })
 
-  let rawSource = Stdlib.Cli.UI.Editor.toText(es.buf)
+  let rawSource = Cli.UI.Editor.toText(es.buf)
   // A `module Owner.Mod` first line (the free-form Edit/draft flow) sets where everything lands - parse it off
   // and treat the rest as the declaration. Otherwise use the editor's target module (the n/t/v flow).
-  let srcLines = Stdlib.String.split(rawSource, "\n")
+  let srcLines = String.split(rawSource, "\n")
   let (targetMod, fullSource) =
     match srcLines with
     | [first, ...rest] ->
-      let firstT = Stdlib.String.trim(first)
-      if Stdlib.String.startsWith(firstT, "module ") then
-        let modStr =
-          Stdlib.String.trim(Stdlib.String.dropFirst(firstT, Stdlib.String.length("module ")))
-
-        let modParts = Stdlib.String.split(modStr, ".") |> Stdlib.List.filter(fun p -> p != "")
-        (modParts, Stdlib.String.trim(Stdlib.String.join(rest, "\n")))
+      let firstT = String.trim(first)
+      if String.startsWith(firstT, "module ") then
+        let modStr = String.trim(String.dropFirst(firstT, String.length("module ")))
+        let modParts = String.split(modStr, ".") |> List.filter(fun p -> p != "")
+        (modParts, String.trim(String.join(rest, "\n")))
       else
         (es.targetModule, rawSource)
     | [] -> (es.targetModule, rawSource)
@@ -101,7 +97,7 @@ let saveEditing(state: State, es: EditingState): Step =
   let written = leafNameOf(fullSource)
   let leaf =
     if es.kind == "impl" then
-      (Stdlib.String.split(written, ".") |> Stdlib.List.last) |> Stdlib.Option.withDefault(written)
+      (String.split(written, ".") |> List.last) |> Option.withDefault(written)
     else
       written
 
@@ -115,7 +111,7 @@ let saveEditing(state: State, es: EditingState): Step =
       let (tree, diags) =
         LanguageTools.Parser.Parse.parse(LanguageTools.Parser.FileKind.Package, fullSource)
 
-      if Stdlib.Bool.not(Stdlib.List.isEmpty(diags)) then
+      if Bool.not(List.isEmpty(diags)) then
         keepErr("parse error - fix it, then ^s")
       else
         match tree with
@@ -133,7 +129,7 @@ let saveEditing(state: State, es: EditingState): Step =
           let opsResult =
             if es.kind == "type" then
               match sourceFile.declarations
-                    |> Stdlib.List.findFirst(fun d ->
+                    |> List.findFirst(fun d ->
                       match d with
                       | Type(_) -> true
                       | _ -> false) with
@@ -141,7 +137,7 @@ let saveEditing(state: State, es: EditingState): Step =
                 let (pt, unresolved) =
                   LanguageTools.WrittenTypesToProgramTypes.TypeDeclaration.toPackageTypePT(ctx, wt)
 
-                if Stdlib.Bool.not(Stdlib.List.isEmpty(unresolved)) then
+                if Bool.not(List.isEmpty(unresolved)) then
                   Error(unresolvedMessage(unresolved))
                 else
                   Ok(
@@ -153,7 +149,7 @@ let saveEditing(state: State, es: EditingState): Step =
               | _ -> Error("not a type definition")
             else if es.kind == "value" then
               match sourceFile.declarations
-                    |> Stdlib.List.findFirst(fun d ->
+                    |> List.findFirst(fun d ->
                       match d with
                       | Value(_) -> true
                       | _ -> false) with
@@ -163,7 +159,7 @@ let saveEditing(state: State, es: EditingState): Step =
                     ctx,
                     wv)
 
-                if Stdlib.Bool.not(Stdlib.List.isEmpty(unresolved)) then
+                if Bool.not(List.isEmpty(unresolved)) then
                   Error(unresolvedMessage(unresolved))
                 else
                   Ok(
@@ -181,7 +177,7 @@ let saveEditing(state: State, es: EditingState): Step =
             // and `dark impl` call, so the two surfaces author identically.
             else if es.kind == "trait" then
               match sourceFile.declarations
-                    |> Stdlib.List.findFirst(fun d ->
+                    |> List.findFirst(fun d ->
                       match d with
                       | Trait(_) -> true
                       | _ -> false) with
@@ -189,14 +185,14 @@ let saveEditing(state: State, es: EditingState): Step =
                 let (_pt, ops, unresolved) =
                   LanguageTools.WrittenTypesToProgramTypes.traitWithOps(ctx, wt)
 
-                if Stdlib.Bool.not(Stdlib.List.isEmpty(unresolved)) then
+                if Bool.not(List.isEmpty(unresolved)) then
                   Error(unresolvedMessage(unresolved))
                 else
                   Ok(ops)
               | _ -> Error("not a trait definition")
             else if es.kind == "impl" then
               match sourceFile.declarations
-                    |> Stdlib.List.findFirst(fun d ->
+                    |> List.findFirst(fun d ->
                       match d with
                       | Impl(_) -> true
                       | _ -> false) with
@@ -207,18 +203,18 @@ let saveEditing(state: State, es: EditingState): Step =
                 // The two refusals `dark impl` makes, in its words: an implementation of a trait that
                 // does not exist, and one that would bind over a trait declared where it lands (one
                 // name holds one item, so the trait would be unlisted).
-                let traitName = Stdlib.String.join(pi.trait_.originalName, ".")
+                let traitName = String.join(pi.trait_.originalName, ".")
                 match pi.trait_.resolved with
                 | Error(_) ->
                   Error(
                     $"there is no trait called {traitName}; `dark search <name> --trait` finds one")
                 | Ok(_) ->
-                  if Stdlib.Bool.not(Stdlib.List.isEmpty(unresolved)) then
+                  if Bool.not(List.isEmpty(unresolved)) then
                     Error(unresolvedMessage(unresolved))
                   else
                     let taken =
                       boundBy(ops)
-                      |> Stdlib.Option.andThen(fun bound ->
+                      |> Option.andThen(fun bound ->
                         let (loc, _kind, _hash) = bound
                         Packages.ImplCommand.traitTakesTheName(state.branchId, loc))
 
@@ -230,7 +226,7 @@ let saveEditing(state: State, es: EditingState): Step =
               | _ -> Error("not an implementation")
             else if es.kind == "test" then
               match sourceFile.declarations
-                    |> Stdlib.List.findFirst(fun d ->
+                    |> List.findFirst(fun d ->
                       match d with
                       | Test(_) -> true
                       | _ -> false) with
@@ -238,7 +234,7 @@ let saveEditing(state: State, es: EditingState): Step =
                 let (pt, unresolved) =
                   LanguageTools.WrittenTypesToProgramTypes.TestDeclaration.toTestPT(ctx, wt)
 
-                if Stdlib.Bool.not(Stdlib.List.isEmpty(unresolved)) then
+                if Bool.not(List.isEmpty(unresolved)) then
                   Error(unresolvedMessage(unresolved))
                 else
                   Ok(
@@ -250,7 +246,7 @@ let saveEditing(state: State, es: EditingState): Step =
               | _ -> Error("not a test definition")
             else
               match sourceFile.declarations
-                    |> Stdlib.List.findFirst(fun d ->
+                    |> List.findFirst(fun d ->
                       match d with
                       | Function(_) -> true
                       | _ -> false) with
@@ -260,7 +256,7 @@ let saveEditing(state: State, es: EditingState): Step =
                     ctx,
                     wf)
 
-                if Stdlib.Bool.not(Stdlib.List.isEmpty(unresolved)) then
+                if Bool.not(List.isEmpty(unresolved)) then
                   Error(unresolvedMessage(unresolved))
                 else
                   Ok(
@@ -285,7 +281,7 @@ let saveEditing(state: State, es: EditingState): Step =
                   Packages.AtRestCheck.unresolvedTraitCallsText(committed.unresolvedTraitCalls, 0)
 
                 let what =
-                  if Stdlib.Bool.not(committed.landed) then
+                  if Bool.not(committed.landed) then
                     "unchanged; nothing was saved"
                   else if committed.reverted then
                     "put " + leaf + " back to an earlier version"
@@ -303,10 +299,7 @@ let saveEditing(state: State, es: EditingState): Step =
                   if warning == "" then
                     ""
                   else
-                    "; "
-                    + Stdlib.String.join(
-                      Stdlib.String.splitOnNewline(Stdlib.String.trim(warning)),
-                      " ")
+                    "; " + String.join(String.splitOnNewline(String.trim(warning)), " ")
 
                 Step.Continue(
                   { state with
@@ -314,8 +307,8 @@ let saveEditing(state: State, es: EditingState): Step =
                       // Saved, but not a success to tick when something it repointed no longer works.
                       messageKind =
                         if
-                          Stdlib.List.isEmpty(committed.followed.broken)
-                          && Stdlib.Option.isNone(committed.followed.failure)
+                          List.isEmpty(committed.followed.broken)
+                          && Option.isNone(committed.followed.failure)
                         then
                           MessageKind.Succeeded
                         else
@@ -334,7 +327,6 @@ let saveEditing(state: State, es: EditingState): Step =
 /// so it round-trips through saveEditing (which derives the name from the source).
 let stripDocComments(src: String): String =
   src
-  |> Stdlib.String.split("\n")
-  |> Stdlib.List.filter(fun l ->
-    Stdlib.Bool.not(Stdlib.String.startsWith(Stdlib.String.trim(l), "///")))
-  |> Stdlib.String.join("\n")
+  |> String.split("\n")
+  |> List.filter(fun l -> Bool.not(String.startsWith(String.trim(l), "///")))
+  |> String.join("\n")

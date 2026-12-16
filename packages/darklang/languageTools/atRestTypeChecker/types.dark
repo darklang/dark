@@ -87,30 +87,27 @@ let integerRange(t: Model.Ty): Option<(Int64 * Int64)> =
 let float32Keeps(f: Float32, whole: String, fraction: String): Bool =
   // Every BigInt is built from an Int64: a reload runs this before its bare numbers are typed,
   // and the formatter would drop a `z` that the save doesn't need.
-  let big(n: Int64): BigInt = Stdlib.BigInt.fromInt64(n)
+  let big(n: Int64): BigInt = BigInt.fromInt64(n)
   let power(base: Int64, n: Int64): BigInt =
     if n <= 0 then big(1) else big(base) * power(base, n - 1)
 
   // The zeros ending a whole number were not written: `3.4e38` comes here as 34 and 37 zeros.
   let trimmed(digits: BigInt, place: Int64): (BigInt * Int64) =
-    let rest = Stdlib.BigInt.checkedRemainder(digits, big(10))
-    match Stdlib.BigInt.checkedDivide(digits, big(10)) with
+    let rest = BigInt.checkedRemainder(digits, big(10))
+    match BigInt.checkedDivide(digits, big(10)) with
     | Ok(tens) when digits != big(0) && rest == Ok(big(0)) -> trimmed(tens, place + 1)
     | _ -> (digits, place)
 
   let written =
-    match Stdlib.BigInt.parse(fraction) with
-    | Ok(n) when n == big(0) ->
-      Stdlib.BigInt.parse(whole) |> Stdlib.Result.map(fun w -> trimmed(w, 0))
-    | _ ->
-      Stdlib.BigInt.parse(whole + fraction)
-      |> Stdlib.Result.map(fun d -> (d, 0 - Stdlib.String.length(fraction)))
+    match BigInt.parse(fraction) with
+    | Ok(n) when n == big(0) -> BigInt.parse(whole) |> Result.map(fun w -> trimmed(w, 0))
+    | _ -> BigInt.parse(whole + fraction) |> Result.map(fun d -> (d, 0 - String.length(fraction)))
 
   match written with
   | Error(_) -> true
   | Ok((digits, place)) ->
     // f is significand * 2^exponent exactly
-    let bits = Stdlib.UInt32.toInt64(Stdlib.Float32.toBits(f)) % 2147483648
+    let bits = UInt32.toInt64(Float32.toBits(f)) % 2147483648
     let biased = bits / 8388608
     let (significand, exponent) =
       if biased == 0 then
@@ -136,7 +133,7 @@ let float32Keeps(f: Float32, whole: String, fraction: String): Bool =
     if digits != big(0) && numerator == big(0) then
       false
     else
-      twice < unit || twice == unit && Stdlib.BigInt.checkedRemainder(digits, big(2)) == Ok(big(0))
+      twice < unit || twice == unit && BigInt.checkedRemainder(digits, big(2)) == Ok(big(0))
 
 
 /// The largest value of an integer type, written out.
@@ -146,8 +143,8 @@ let integerMax(t: Model.Ty): String =
   | TUInt128 -> "340282366920938463463374607431768211455"
   | _ ->
     integerRange(t)
-    |> Stdlib.Option.map(fun((_, max)) -> Stdlib.display(max))
-    |> Stdlib.Option.withDefault("")
+    |> Option.map(fun((_, max)) -> display(max))
+    |> Option.withDefault("")
 
 
 /// Create an error finding whose expected or actual types may still be unknown.
@@ -198,7 +195,7 @@ let warning(code: IssueCode, at: Option<UInt64>, context: Context): Model.Findin
 let walk(subst: Dict<Model.Var, Model.Ty>, ty: Model.Ty): Model.Ty =
   match ty with
   | TVar(v) ->
-    match Stdlib.Dict.get(subst, v) with
+    match Dict.get(subst, v) with
     | Some(bound) -> walk(subst, bound)
     | None -> ty
   | _ -> ty
@@ -215,11 +212,11 @@ let zonk(subst: Dict<Model.Var, Model.Ty>, ty: Model.Ty): Model.Ty =
     Model.Ty.TTuple(
       zonk(subst, first),
       zonk(subst, second),
-      Stdlib.List.map(rest, fun t -> zonk(subst, t)))
+      List.map(rest, fun t -> zonk(subst, t)))
   | TDict(key, value) -> Model.Ty.TDict(zonk(subst, key), zonk(subst, value))
-  | TCustom(name, args) -> Model.Ty.TCustom(name, Stdlib.List.map(args, fun t -> zonk(subst, t)))
+  | TCustom(name, args) -> Model.Ty.TCustom(name, List.map(args, fun t -> zonk(subst, t)))
   | TFn(parameters, ret) ->
-    Model.Ty.TFn(Stdlib.List.map(parameters, fun t -> zonk(subst, t)), zonk(subst, ret))
+    Model.Ty.TFn(List.map(parameters, fun t -> zonk(subst, t)), zonk(subst, ret))
   | other -> other
 
 
@@ -229,7 +226,7 @@ let zonk(subst: Dict<Model.Var, Model.Ty>, ty: Model.Ty): Model.Ty =
 let substitute(mapping: Dict<Model.Var, Model.Ty>, ty: Model.Ty): Model.Ty =
   match ty with
   | TVar(v) ->
-    match Stdlib.Dict.get(mapping, v) with
+    match Dict.get(mapping, v) with
     | Some(replacement) -> replacement
     | None -> ty
   | TStream(inner) -> Model.Ty.TStream(substitute(mapping, inner))
@@ -238,14 +235,11 @@ let substitute(mapping: Dict<Model.Var, Model.Ty>, ty: Model.Ty): Model.Ty =
     Model.Ty.TTuple(
       substitute(mapping, first),
       substitute(mapping, second),
-      Stdlib.List.map(rest, fun t -> substitute(mapping, t)))
+      List.map(rest, fun t -> substitute(mapping, t)))
   | TDict(key, value) -> Model.Ty.TDict(substitute(mapping, key), substitute(mapping, value))
-  | TCustom(name, args) ->
-    Model.Ty.TCustom(name, Stdlib.List.map(args, fun t -> substitute(mapping, t)))
+  | TCustom(name, args) -> Model.Ty.TCustom(name, List.map(args, fun t -> substitute(mapping, t)))
   | TFn(parameters, ret) ->
-    Model.Ty.TFn(
-      Stdlib.List.map(parameters, fun t -> substitute(mapping, t)),
-      substitute(mapping, ret))
+    Model.Ty.TFn(List.map(parameters, fun t -> substitute(mapping, t)), substitute(mapping, ret))
   | other -> other
 
 
@@ -253,16 +247,15 @@ let substitute(mapping: Dict<Model.Var, Model.Ty>, ty: Model.Ty): Model.Ty =
 /// a set. Apply substitutions with zonk first if only unresolved variables are wanted.
 let varsInto(found: Dict<Model.Var, Bool>, ty: Model.Ty): Dict<Model.Var, Bool> =
   match ty with
-  | TVar(v) -> Stdlib.Dict.set(found, v, true)
+  | TVar(v) -> Dict.set(found, v, true)
   | TStream(inner) -> varsInto(found, inner)
   | TList(inner) -> varsInto(found, inner)
   | TTuple(first, second, rest) ->
-    Stdlib.List.fold(rest, varsInto(varsInto(found, first), second), fun(found, t) ->
-      varsInto(found, t))
+    List.fold(rest, varsInto(varsInto(found, first), second), fun(found, t) -> varsInto(found, t))
   | TDict(key, value) -> varsInto(varsInto(found, key), value)
-  | TCustom(_, args) -> Stdlib.List.fold(args, found, fun(found, t) -> varsInto(found, t))
+  | TCustom(_, args) -> List.fold(args, found, fun(found, t) -> varsInto(found, t))
   | TFn(parameters, ret) ->
-    Stdlib.List.fold(parameters, varsInto(found, ret), fun(found, t) -> varsInto(found, t))
+    List.fold(parameters, varsInto(found, ret), fun(found, t) -> varsInto(found, t))
   | _ -> found
 
 
@@ -280,7 +273,7 @@ let freeVarsInto(
   ty: Model.Ty)
   : Dict<Model.Var, Bool> =
   match walk(subst, ty) with
-  | TVar(v) -> Stdlib.Dict.set(found, v, true)
+  | TVar(v) -> Dict.set(found, v, true)
   | TList(inner) -> freeVarsInto(subst, found, inner)
   | TCustom(_, args) -> freeVarsAll(subst, found, args)
   | TFn(parameters, ret) -> freeVarsAll(subst, freeVarsInto(subst, found, ret), parameters)
@@ -311,10 +304,10 @@ let hasError(ty: Model.Ty): Bool =
   | TStream(inner) -> hasError(inner)
   | TList(inner) -> hasError(inner)
   | TTuple(first, second, rest) ->
-    hasError(first) || hasError(second) || Stdlib.List.any(rest, fun t -> hasError(t))
+    hasError(first) || hasError(second) || List.any(rest, fun t -> hasError(t))
   | TDict(key, value) -> hasError(key) || hasError(value)
-  | TCustom(_, args) -> Stdlib.List.any(args, fun t -> hasError(t))
-  | TFn(parameters, ret) -> hasError(ret) || Stdlib.List.any(parameters, fun t -> hasError(t))
+  | TCustom(_, args) -> List.any(args, fun t -> hasError(t))
+  | TFn(parameters, ret) -> hasError(ret) || List.any(parameters, fun t -> hasError(t))
   | _ -> false
 
 
@@ -330,7 +323,7 @@ let occurs(subst: Dict<Model.Var, Model.Ty>, v: Model.Var, ty: Model.Ty): Bool =
     if other == v then
       true
     else
-      match Stdlib.Dict.get(subst, other) with
+      match Dict.get(subst, other) with
       | Some(bound) -> occurs(subst, v, bound)
       | None -> false
   | TList(inner) -> occurs(subst, v, inner)
@@ -356,7 +349,7 @@ let occursIn(subst: Dict<Model.Var, Model.Ty>, v: Model.Var, tys: List<Model.Ty>
 let substituteRigid(mapping: Dict<String, Model.Ty>, ty: Model.Ty): Model.Ty =
   match ty with
   | TRigid(name) ->
-    match Stdlib.Dict.get(mapping, name) with
+    match Dict.get(mapping, name) with
     | Some(replacement) -> replacement
     | None -> ty
   | TList(inner) -> Model.Ty.TList(substituteRigid(mapping, inner))
@@ -378,8 +371,7 @@ let substituteRigid(mapping: Dict<String, Model.Ty>, ty: Model.Ty): Model.Ty =
 let substituteRigidIn(mapping: Dict<String, Model.Ty>, tys: List<Model.Ty>): List<Model.Ty> =
   match tys with
   | [] -> []
-  | [t, ...rest] ->
-    Stdlib.List.prepend(substituteRigidIn(mapping, rest), substituteRigid(mapping, t))
+  | [t, ...rest] -> List.prepend(substituteRigidIn(mapping, rest), substituteRigid(mapping, t))
 
 
 // --------------------
@@ -427,7 +419,7 @@ let headMatches(a: Model.Ty, b: Model.Ty): Bool =
 /// `impl for Option<Int64>` from `impl for Option<String>`. A choice made against an
 /// undecided argument is a choice made by timestamp.
 let fullyResolved(subst: Dict<Model.Var, Model.Ty>, ty: Model.Ty): Bool =
-  Stdlib.List.isEmpty(Stdlib.Dict.keys(freeVars(subst, ty)))
+  List.isEmpty(Dict.keys(freeVars(subst, ty)))
 
 
 /// The hash a trait name resolved to, if it resolved. Same shape as `resolvedType`, and the
@@ -460,13 +452,13 @@ let fromReferenceInto(
       (Model.Ty.TCustom(hash, args), found)
     | None ->
       let problem = warning(IssueCode.UnresolvedTypeName, at, Context.Unresolved(name.originalName))
-      (Model.Ty.TError, Stdlib.List.prepend(found, problem))
+      (Model.Ty.TError, List.prepend(found, problem))
   | TVariable(name) ->
-    match Stdlib.Dict.get(mapping, name) with
+    match Dict.get(mapping, name) with
     | Some(t) -> (t, found)
     | None ->
       let problem = warning(IssueCode.UnknownDeclaredTypeVariable, at, Context.Identifier(name))
-      (Model.Ty.TError, Stdlib.List.prepend(found, problem))
+      (Model.Ty.TError, List.prepend(found, problem))
   | TString -> (Model.Ty.TString, found)
   | TList(inner) ->
     let (inner, found) = fromReferenceInto(mapping, at, found, inner)
@@ -518,14 +510,14 @@ let fromReferencesInto(
   typs: List<ProgramTypes.TypeReference>)
   : (List<Model.Ty> * List<Model.Finding>) =
   // Nearly every call site has no explicit type arguments, and converting none needs no fold.
-  if Stdlib.List.isEmpty(typs) then
+  if List.isEmpty(typs) then
     ([], found)
   else
-    let (reversed, found) = Stdlib.List.fold(typs, ([], found), fun((converted, found), typ) ->
+    let (reversed, found) = List.fold(typs, ([], found), fun((converted, found), typ) ->
       let (t, found) = fromReferenceInto(mapping, at, found, typ)
-      (Stdlib.List.prepend(converted, t), found))
+      (List.prepend(converted, t), found))
 
-    (Stdlib.List.reverse(reversed), found)
+    (List.reverse(reversed), found)
 
 
 /// Convert several type references and return their types with any findings,
@@ -552,22 +544,19 @@ let fromReference(
 /// must remain generic while checking a definition, rather than being inferred
 /// as a particular type from the body.
 let rigid(names: List<String>): Dict<String, Model.Ty> =
-  Stdlib.List.fold(names, Dict {}, fun(mapping, name) ->
-    Stdlib.Dict.set(mapping, name, Model.Ty.TRigid(name)))
+  List.fold(names, Dict {}, fun(mapping, name) -> Dict.set(mapping, name, Model.Ty.TRigid(name)))
 
 
 /// Pair declared parameter names with supplied type arguments in order.
 /// Return None if their counts differ, since no complete mapping can be made.
 let bindParams(names: List<String>, args: List<Model.Ty>): Option<Dict<String, Model.Ty>> =
   // A declaration with no parameters given no arguments, the common case, needs no zip.
-  if Stdlib.List.isEmpty(names) && Stdlib.List.isEmpty(args) then
+  if List.isEmpty(names) && List.isEmpty(args) then
     Some(Dict {})
   else
-    match Stdlib.List.zip(names, args) with
+    match List.zip(names, args) with
     | Ok(pairs) ->
-      Some(
-        Stdlib.List.fold(pairs, Dict {}, fun(mapping, (name, t)) ->
-          Stdlib.Dict.set(mapping, name, t)))
+      Some(List.fold(pairs, Dict {}, fun(mapping, (name, t)) -> Dict.set(mapping, name, t)))
     | Error(_) -> None
 
 
@@ -608,13 +597,13 @@ let int64(n: Int64): Int64 =
 
 /// Count list elements in the Int64 form used for reported argument counts.
 let count(xs: List<'a>): Int64 =
-  int64(Stdlib.List.length(xs))
+  int64(List.length(xs))
 
 
 /// Represent a resolved function in the report by its builtin name or package hash.
 let fnNameRef(name: ProgramTypes.FQFnName.FQFnName): NameRef =
   match name with
-  | Builtin(b) -> NameRef.Builtin(b.name, Stdlib.Int64.fromInt32(b.version))
+  | Builtin(b) -> NameRef.Builtin(b.name, Int64.fromInt32(b.version))
   | Package(hash) -> NameRef.Package(hash)
   // `NameRef` has carried this case all along; nothing filled it in, so naming a trait method
   // in a diagnostic raised instead of printing `Show.show`.
@@ -624,7 +613,7 @@ let fnNameRef(name: ProgramTypes.FQFnName.FQFnName): NameRef =
 /// Represent a resolved value in the report by its builtin name or package hash.
 let valueNameRef(name: ProgramTypes.FQValueName.FQValueName): NameRef =
   match name with
-  | Builtin(b) -> NameRef.Builtin(b.name, Stdlib.Int64.fromInt32(b.version))
+  | Builtin(b) -> NameRef.Builtin(b.name, Int64.fromInt32(b.version))
   | Package(hash) -> NameRef.Package(hash)
 
 
@@ -633,7 +622,7 @@ let declaration(
   env: Model.Environment,
   name: ProgramTypes.Hash)
   : Option<ProgramTypes.TypeDeclaration.TypeDeclaration> =
-  Stdlib.Dict.get(env.types, name)
+  Dict.get(env.types, name)
 
 
 /// Follow substitutions and outer aliases until reaching a non-alias type,
@@ -653,7 +642,7 @@ let expand(
 /// Top-level rather than nested in `expandFrom`, where it is a closure built on every expansion
 /// and used only on the failing ones.
 let blocked(found: List<Model.Finding>, problem: Model.Finding): (Model.Ty * List<Model.Finding>) =
-  (Model.Ty.TError, Stdlib.List.prepend(found, problem))
+  (Model.Ty.TError, List.prepend(found, problem))
 
 
 /// Expand outer aliases while carrying prior findings and the active alias path.
@@ -676,9 +665,9 @@ let expandFrom(
     | Some(decl) ->
       match decl.definition with
       | Alias(target) ->
-        if Stdlib.List.length(decl.typeParams) != Stdlib.List.length(args) then
+        if List.length(decl.typeParams) != List.length(args) then
           blocked(found, arityMismatch(at, ty, name, decl, args))
-        else if Stdlib.List.contains(seen, name) then
+        else if List.contains(seen, name) then
           blocked(found, warning(IssueCode.AliasCycle, at, Context.AliasCycleReferenced))
         else
           // Expand argument aliases before adding this alias to the active path.
@@ -692,14 +681,14 @@ let expandFrom(
             | None -> blocked(found, arityMismatch(at, ty, name, decl, args))
             | Some(mapping) ->
               let (target, found) = fromReferenceInto(mapping, at, found, target)
-              expandFrom(env, subst, at, Stdlib.List.prepend(seen, name), found, target)
+              expandFrom(env, subst, at, List.prepend(seen, name), found, target)
       | Record(_) ->
-        if Stdlib.List.length(decl.typeParams) == Stdlib.List.length(args) then
+        if List.length(decl.typeParams) == List.length(args) then
           (ty, found)
         else
           blocked(found, arityMismatch(at, ty, name, decl, args))
       | Enum(_) ->
-        if Stdlib.List.length(decl.typeParams) == Stdlib.List.length(args) then
+        if List.length(decl.typeParams) == List.length(args) then
           (ty, found)
         else
           blocked(found, arityMismatch(at, ty, name, decl, args))
@@ -751,30 +740,30 @@ let expandDeep(
       | Some(decl) ->
         match decl.definition with
         | Alias(target) ->
-          if Stdlib.List.contains(seen, name) then
+          if List.contains(seen, name) then
             Error(warning(IssueCode.AliasCycle, at, Context.AliasCycleReferenced))
           else
             match bindParams(decl.typeParams, args) with
             | None -> Error(arityMismatch(at, Model.Ty.TCustom(name, args), name, decl, args))
             | Some(mapping) ->
               let (target, _) = fromReferenceInto(mapping, at, [], target)
-              expandDeep(env, subst, at, Stdlib.List.prepend(seen, name), target)
+              expandDeep(env, subst, at, List.prepend(seen, name), target)
         | _ -> Ok(Model.Ty.TCustom(name, args))
-  | TList(inner) -> Stdlib.Result.map(one(inner), fun t -> Model.Ty.TList(t))
-  | TStream(inner) -> Stdlib.Result.map(one(inner), fun t -> Model.Ty.TStream(t))
+  | TList(inner) -> Result.map(one(inner), fun t -> Model.Ty.TList(t))
+  | TStream(inner) -> Result.map(one(inner), fun t -> Model.Ty.TStream(t))
   | TDict(key, value) ->
     match expandDeepAll(env, subst, at, seen, [ key, value ], []) with
     | Ok([key, value]) -> Ok(Model.Ty.TDict(key, value))
     | Ok(_) -> Ok(ty)
     | Error(problem) -> Error(problem)
   | TTuple(first, second, rest) ->
-    let parts = Stdlib.List.concat([ first, second ], rest)
+    let parts = List.concat([ first, second ], rest)
     match expandDeepAll(env, subst, at, seen, parts, []) with
     | Ok([first, second, ...rest]) -> Ok(Model.Ty.TTuple(first, second, rest))
     | Ok(_) -> Ok(ty)
     | Error(problem) -> Error(problem)
   | TFn(parameters, ret) ->
-    match expandDeepAll(env, subst, at, seen, Stdlib.List.prepend(parameters, ret), []) with
+    match expandDeepAll(env, subst, at, seen, List.prepend(parameters, ret), []) with
     | Ok([ret, ...parameters]) -> Ok(Model.Ty.TFn(parameters, ret))
     | Ok(_) -> Ok(ty)
     | Error(problem) -> Error(problem)
@@ -792,10 +781,10 @@ let expandDeepAll(
   done: List<Model.Ty>)
   : Result<List<Model.Ty>, Model.Finding> =
   match tys with
-  | [] -> Ok(Stdlib.List.reverse(done))
+  | [] -> Ok(List.reverse(done))
   | [t, ...rest] ->
     match expandDeep(env, subst, at, seen, t) with
-    | Ok(expanded) -> expandDeepAll(env, subst, at, seen, rest, Stdlib.List.prepend(done, expanded))
+    | Ok(expanded) -> expandDeepAll(env, subst, at, seen, rest, List.prepend(done, expanded))
     | Error(problem) -> Error(problem)
 
 
@@ -814,7 +803,7 @@ let declarationFor(
   | TCustom(name, args) ->
     match declaration(env, name) with
     | Some(decl) ->
-      if Stdlib.List.length(decl.typeParams) == Stdlib.List.length(args) then
+      if List.length(decl.typeParams) == List.length(args) then
         (Some((name, args, decl)), found)
       else
         (None, found)
@@ -833,11 +822,11 @@ let declarationFieldTypes(
   : List<ProgramTypes.TypeReference> =
   match decl.definition with
   | Alias(target) -> [ target ]
-  | Record(fields) -> Stdlib.List.map(fields, fun field -> field.typ)
+  | Record(fields) -> List.map(fields, fun field -> field.typ)
   | Enum(cases) ->
     cases
-    |> Stdlib.List.map(fun case -> Stdlib.List.map(case.fields, fun f -> f.typ))
-    |> Stdlib.List.flatten
+    |> List.map(fun case -> List.map(case.fields, fun f -> f.typ))
+    |> List.flatten
 
 
 /// Select arguments whose parameter names are in used, preserving argument order.
@@ -846,18 +835,16 @@ let declarationFieldTypes(
 let argsThatReachValues(typeParams: List<String>, used: List<String>, args: List<'a>): List<'a> =
   // The two answers nearly every call has, decided before zipping: no arguments selects none,
   // and neither does a declaration that requires none of its parameters, when the counts agree.
-  if Stdlib.List.isEmpty(args) then
+  if List.isEmpty(args) then
     []
-  else if
-    Stdlib.List.isEmpty(used) && Stdlib.List.length(typeParams) == Stdlib.List.length(args)
-  then
+  else if List.isEmpty(used) && List.length(typeParams) == List.length(args) then
     []
   else
-    match Stdlib.List.zip(typeParams, args) with
+    match List.zip(typeParams, args) with
     | Ok(pairs) ->
       pairs
-      |> Stdlib.List.filter(fun((p, _)) -> Stdlib.List.contains(used, p))
-      |> Stdlib.List.map(fun((_, arg)) -> arg)
+      |> List.filter(fun((p, _)) -> List.contains(used, p))
+      |> List.map(fun((_, arg)) -> arg)
     // If the counts differ, retain all arguments so malformed input cannot hide
     // an invalid key type. Argument-count validation reports the mismatch separately.
     | Error(_) -> args
@@ -875,10 +862,9 @@ let typeVariablesThatReachValues(
   | TVariable(name) -> [ name ]
   | TList(inner) -> recurse(inner)
   | TStream(inner) -> recurse(inner)
-  | TDict(key, value) -> Stdlib.List.concat(recurse(key), recurse(value))
+  | TDict(key, value) -> List.concat(recurse(key), recurse(value))
   | TTuple(first, second, rest) ->
-    Stdlib.List.flatten(
-      [ recurse(first), recurse(second), Stdlib.List.flatten(Stdlib.List.map(rest, recurse)) ])
+    List.flatten([ recurse(first), recurse(second), List.flatten(List.map(rest, recurse)) ])
   | TCustomType(name, args) ->
     let reachable =
       match resolvedType(name) with
@@ -890,9 +876,8 @@ let typeVariablesThatReachValues(
         | None -> args
       | None -> args
 
-    Stdlib.List.flatten(Stdlib.List.map(reachable, recurse))
-  | TFn(parameters, ret) ->
-    Stdlib.List.concat(Stdlib.List.flatten(Stdlib.List.map(parameters, recurse)), recurse(ret))
+    List.flatten(List.map(reachable, recurse))
+  | TFn(parameters, ret) -> List.concat(List.flatten(List.map(parameters, recurse)), recurse(ret))
   | _ -> []
 
 
@@ -903,8 +888,8 @@ let declarationValueParameters(
   decl: ProgramTypes.TypeDeclaration.TypeDeclaration)
   : List<String> =
   declarationFieldTypes(decl)
-  |> Stdlib.List.map(fun t -> typeVariablesThatReachValues(env, t))
-  |> Stdlib.List.flatten
+  |> List.map(fun t -> typeVariablesThatReachValues(env, t))
+  |> List.flatten
 
 
 /// Read the cached parameters that can describe stored values; default to none.
@@ -912,7 +897,7 @@ let declarationValueParameters(
 /// changing. Passing a parameter only around a recursive cycle does not make it
 /// a stored value. Failures during that analysis are recorded as separate warnings.
 let valueTypeParameters(env: Model.Environment, name: ProgramTypes.Hash): List<String> =
-  Stdlib.Option.withDefault(Stdlib.Dict.get(env.valueTypeParameters, name), [])
+  Option.withDefault(Dict.get(env.valueTypeParameters, name), [])
 
 
 /// Check for types forbidden in dictionary keys: functions and streams,
@@ -929,12 +914,12 @@ let isUsableDictKey(env: Model.Environment, seen: List<ProgramTypes.Hash>, ty: M
   | TTuple(first, second, rest) ->
     isUsableDictKey(env, seen, first)
     && isUsableDictKey(env, seen, second)
-    && Stdlib.List.all(rest, fun t -> isUsableDictKey(env, seen, t))
+    && List.all(rest, fun t -> isUsableDictKey(env, seen, t))
   | TCustom(name, args) ->
     match declaration(env, name) with
     | None -> true
     | Some(decl) ->
-      let expanding = Stdlib.List.prepend(seen, name)
+      let expanding = List.prepend(seen, name)
       let used = valueTypeParameters(env, name)
 
       // Stop revisiting a declaration's fields, but still inspect supplied
@@ -943,14 +928,14 @@ let isUsableDictKey(env: Model.Environment, seen: List<ProgramTypes.Hash>, ty: M
       let fieldsUsable =
         // Use if so a previously visited declaration's fields are not walked
         // again. Dark's boolean operators evaluate both operands.
-        if Stdlib.List.contains(seen, name) then
+        if List.contains(seen, name) then
           true
         else
-          Stdlib.List.all(declarationFieldTypes(decl), fun t ->
+          List.all(declarationFieldTypes(decl), fun t ->
             isUsableDictKeyReference(env, expanding, t))
 
       if fieldsUsable then
-        Stdlib.List.all(argsThatReachValues(decl.typeParams, used, args), fun t ->
+        List.all(argsThatReachValues(decl.typeParams, used, args), fun t ->
           isUsableDictKey(env, seen, t))
       else
         false
@@ -997,8 +982,7 @@ let isUsableDictKeyReference(
   | TStream(_) -> false
   | TList(inner) -> recurse(inner)
   | TDict(key, value) -> recurse(key) && recurse(value)
-  | TTuple(first, second, rest) ->
-    recurse(first) && recurse(second) && Stdlib.List.all(rest, recurse)
+  | TTuple(first, second, rest) -> recurse(first) && recurse(second) && List.all(rest, recurse)
   | TCustomType(name, args) ->
     match resolvedType(name) with
     | Some(hash) ->
@@ -1011,7 +995,7 @@ let isUsableDictKeyReference(
 
       // Check the declaration's own fields separately from the supplied arguments.
       // Its parameter summary determines which arguments also need checking below.
-      isUsableDictKey(env, seen, Model.Ty.TCustom(hash, [])) && Stdlib.List.all(reachable, recurse)
+      isUsableDictKey(env, seen, Model.Ty.TCustom(hash, [])) && List.all(reachable, recurse)
     // An unresolved name is reported by type conversion, not as an invalid key.
     | None -> true
   | _ -> true
@@ -1058,18 +1042,17 @@ let implApplies(self: Model.Ty, subject: Model.Ty): Bool =
   | TTuple(a1, a2, aRest), TTuple(b1, b2, bRest) ->
     implApplies(a1, b1)
     && implApplies(a2, b2)
-    && Stdlib.List.length(aRest) == Stdlib.List.length(bRest)
-    && Stdlib.List.all(Stdlib.List.zipShortest(aRest, bRest), fun((a, b)) -> implApplies(a, b))
+    && List.length(aRest) == List.length(bRest)
+    && List.all(List.zipShortest(aRest, bRest), fun((a, b)) -> implApplies(a, b))
   | TFn(aArgs, aRet), TFn(bArgs, bRet) ->
-    Stdlib.List.length(aArgs) == Stdlib.List.length(bArgs)
-    && Stdlib.List.all(Stdlib.List.zipShortest(aArgs, bArgs), fun((a, b)) -> implApplies(a, b))
+    List.length(aArgs) == List.length(bArgs)
+    && List.all(List.zipShortest(aArgs, bArgs), fun((a, b)) -> implApplies(a, b))
     && implApplies(aRet, bRet)
   | TCustom(aHash, aArgs), TCustom(bHash, bArgs) ->
     aHash == bHash
-    && (Stdlib.List.isEmpty(aArgs)
-        || Stdlib.List.length(aArgs) == Stdlib.List.length(bArgs)
-           && Stdlib.List.all(Stdlib.List.zipShortest(aArgs, bArgs), fun((a, b)) ->
-             implApplies(a, b)))
+    && (List.isEmpty(aArgs)
+        || List.length(aArgs) == List.length(bArgs)
+           && List.all(List.zipShortest(aArgs, bArgs), fun((a, b)) -> implApplies(a, b)))
   // Every type with no arguments, which is why the nineteen primitives need no arms.
   | _ -> self == subject
 
@@ -1103,14 +1086,11 @@ let toStatic(ty: Model.Ty): StaticType =
   | TStream(inner) -> StaticType.TStream(toStatic(inner))
   | TList(inner) -> StaticType.TList(toStatic(inner))
   | TTuple(first, second, rest) ->
-    StaticType.TTuple(
-      toStatic(first),
-      toStatic(second),
-      Stdlib.List.map(rest, fun t -> toStatic(t)))
+    StaticType.TTuple(toStatic(first), toStatic(second), List.map(rest, fun t -> toStatic(t)))
   | TDict(key, value) -> StaticType.TDict(toStatic(key), toStatic(value))
-  | TCustom(name, args) -> StaticType.TCustom(name, Stdlib.List.map(args, fun t -> toStatic(t)))
+  | TCustom(name, args) -> StaticType.TCustom(name, List.map(args, fun t -> toStatic(t)))
   | TFn(parameters, ret) ->
-    StaticType.TFn(Stdlib.List.map(parameters, fun t -> toStatic(t)), toStatic(ret))
+    StaticType.TFn(List.map(parameters, fun t -> toStatic(t)), toStatic(ret))
   | TRigid(name) -> StaticType.TRigidVariable(name)
   // Use the same anonymous variable for unresolved types and types unavailable
   // because of an earlier error. Both are displayed as _ in diagnostics.

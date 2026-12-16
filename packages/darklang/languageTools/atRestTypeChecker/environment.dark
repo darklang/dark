@@ -55,12 +55,12 @@ let fromRuntimeType(typ: RuntimeTypes.TypeReference): ProgramTypes.TypeReference
     ProgramTypes.TypeReference.TTuple(
       fromRuntimeType(first),
       fromRuntimeType(second),
-      Stdlib.List.map(rest, fun t -> fromRuntimeType(t)))
+      List.map(rest, fun t -> fromRuntimeType(t)))
   | TDict(key, value) ->
     ProgramTypes.TypeReference.TDict(fromRuntimeType(key), fromRuntimeType(value))
   | TFn(parameters, ret) ->
     ProgramTypes.TypeReference.TFn(
-      Stdlib.List.map(parameters, fun t -> fromRuntimeType(t)),
+      List.map(parameters, fun t -> fromRuntimeType(t)),
       fromRuntimeType(ret))
   | TVariable(name) -> ProgramTypes.TypeReference.TVariable(name)
   | TCustomType(name, args) ->
@@ -75,7 +75,7 @@ let fromRuntimeType(typ: RuntimeTypes.TypeReference): ProgramTypes.TypeReference
 
     ProgramTypes.TypeReference.TCustomType(
       ProgramTypes.NameResolution { originalName = name.originalName, resolved = resolved },
-      Stdlib.List.map(args, fun t -> fromRuntimeType(t)))
+      List.map(args, fun t -> fromRuntimeType(t)))
 
 
 /// Collect type-variable names from a runtime type, including nested components.
@@ -86,13 +86,11 @@ let runtimeVariables(typ: RuntimeTypes.TypeReference): List<String> =
   | TVariable(name) -> [ name ]
   | TStream(inner) -> runtimeVariables(inner)
   | TList(inner) -> runtimeVariables(inner)
-  | TDict(key, value) -> Stdlib.List.concat(runtimeVariables(key), runtimeVariables(value))
+  | TDict(key, value) -> List.concat(runtimeVariables(key), runtimeVariables(value))
   | TTuple(first, second, rest) ->
-    Stdlib.List.flatten(
-      Stdlib.List.map(Stdlib.List.concat([ first, second ], rest), runtimeVariables))
-  | TFn(parameters, ret) ->
-    Stdlib.List.flatten(Stdlib.List.map(Stdlib.List.prepend(parameters, ret), runtimeVariables))
-  | TCustomType(_, args) -> Stdlib.List.flatten(Stdlib.List.map(args, runtimeVariables))
+    List.flatten(List.map(List.concat([ first, second ], rest), runtimeVariables))
+  | TFn(parameters, ret) -> List.flatten(List.map(List.prepend(parameters, ret), runtimeVariables))
+  | TCustomType(_, args) -> List.flatten(List.map(args, runtimeVariables))
   | _ -> []
 
 
@@ -117,7 +115,7 @@ let signatureTemplate(
           returnType = ret
           needsTypeArgs = signature.needsTypeArgs
           dictKeyTypes = Declarations.dictKeyTypes(env, Model.Ty.TFn(parameters, ret))
-          problems = Stdlib.List.reverse(found)
+          problems = List.reverse(found)
           bounds = signature.bounds }),
     env)
 
@@ -130,17 +128,14 @@ let builtinCallable(
   env: Model.Environment,
   fn: BuiltinFunction)
   : (Model.Callable * Model.Environment) =
-  let parameterTypes = Stdlib.List.map(fn.parameters, fun p -> p.type)
-  let parameterVariables = Stdlib.List.flatten(Stdlib.List.map(parameterTypes, runtimeVariables))
+  let parameterTypes = List.map(fn.parameters, fun p -> p.type)
+  let parameterVariables = List.flatten(List.map(parameterTypes, runtimeVariables))
   let returnVariables = runtimeVariables(fn.returnType)
   let resultOnly =
-    Stdlib.List.filter(returnVariables, fun v ->
-      Stdlib.Bool.not(Stdlib.List.contains(parameterVariables, v)))
+    List.filter(returnVariables, fun v -> Bool.not(List.contains(parameterVariables, v)))
 
-  let resultOnlyDeclared =
-    Stdlib.List.all(resultOnly, fun v -> Stdlib.List.contains(fn.typeParams, v))
-
-  if Stdlib.List.isEmpty(parameterTypes) then
+  let resultOnlyDeclared = List.all(resultOnly, fun v -> List.contains(fn.typeParams, v))
+  if List.isEmpty(parameterTypes) then
     // The checker does not support builtin signatures with no parameters.
     (Model.Callable.Unavailable, env)
   else if resultOnlyDeclared then
@@ -148,17 +143,17 @@ let builtinCallable(
     // missing names so argument types can determine them. The check above has
     // already rejected undeclared variables that appear only in the return type.
     let undeclared =
-      Stdlib.List.concat(parameterVariables, returnVariables)
-      |> Stdlib.List.unique
-      |> Stdlib.List.filter(fun v -> Stdlib.Bool.not(Stdlib.List.contains(fn.typeParams, v)))
+      List.concat(parameterVariables, returnVariables)
+      |> List.unique
+      |> List.filter(fun v -> Bool.not(List.contains(fn.typeParams, v)))
 
     signatureTemplate(
       env,
       Model.Signature
-        { typeParams = Stdlib.List.concat(fn.typeParams, undeclared)
-          parameters = Stdlib.List.map(parameterTypes, fun t -> fromRuntimeType(t))
+        { typeParams = List.concat(fn.typeParams, undeclared)
+          parameters = List.map(parameterTypes, fun t -> fromRuntimeType(t))
           returnType = fromRuntimeType(fn.returnType)
-          needsTypeArgs = Stdlib.Bool.not(Stdlib.List.isEmpty(resultOnly))
+          needsTypeArgs = Bool.not(List.isEmpty(resultOnly))
           // A builtin has no bounds: it is not written in Dark and names no trait.
           bounds = [] })
   else
@@ -167,7 +162,7 @@ let builtinCallable(
 
 /// The trait behind <param hash>: one this batch declares, else the store's.
 let traitFor(env: Model.Environment, hash: ProgramTypes.Hash): Option<ProgramTypes.Trait.Trait> =
-  match Stdlib.Dict.get(env.batchTraits, ProgramTypes.hashToString(hash)) with
+  match Dict.get(env.batchTraits, ProgramTypes.hashToString(hash)) with
   | Some(trait_) -> Some(trait_)
   | None -> PackageManager.Trait.get(hash)
 
@@ -181,7 +176,7 @@ let resolveCallable(
   : (Model.Callable * Model.Environment) =
   match fn with
   | Package(_) ->
-    match Stdlib.Dict.get(env.functions, fn) with
+    match Dict.get(env.functions, fn) with
     | Some(signature) -> signatureTemplate(env, signature)
     | None -> (Model.Callable.Unavailable, env)
   | Builtin(name) ->
@@ -204,15 +199,15 @@ let traitCallable(
   match traitFor(env, method.trait_) with
   | None -> (Model.Callable.Unavailable, env)
   | Some(trait_) ->
-    match trait_.methods |> Stdlib.List.findFirst(fun m -> m.name == method.method_) with
+    match trait_.methods |> List.findFirst(fun m -> m.name == method.method_) with
     | None -> (Model.Callable.Unavailable, env)
     | Some(declared) ->
       signatureTemplate(
         env,
         Model.Signature
           { // The trait's params first, self among them, then the method's own.
-            typeParams = Stdlib.List.concat(trait_.typeParams, declared.typeParams)
-            parameters = declared.parameters |> Stdlib.List.map(fun p -> p.typ)
+            typeParams = List.concat(trait_.typeParams, declared.typeParams)
+            parameters = declared.parameters |> List.map(fun p -> p.typ)
             returnType = declared.returnType
             // The self type comes from the argument, not from a type argument the
             // caller has to write.
@@ -232,7 +227,7 @@ let builtinValueType(
   match name with
   | Builtin(name) ->
     findBuiltinValue(name.name, name.version)
-    |> Stdlib.Option.map(fun value -> fromRuntimeType(value.type))
+    |> Option.map(fun value -> fromRuntimeType(value.type))
   | Package(_) -> None
 
 
@@ -303,8 +298,8 @@ let visibleTraits(branchId: Uuid): Dict<String, ProgramTypes.Hash> =
         exactMatch = false }
 
   let (_, _, _, _, traits, _, _) = PackageManager.Search.searchNamesAndHashes(branchId, query)
-  Stdlib.List.fold(traits, Dict {}, fun(acc, (_, hash)) ->
-    Stdlib.Dict.set(acc, ProgramTypes.hashToString(hash), hash))
+  List.fold(traits, Dict {}, fun(acc, (_, hash)) ->
+    Dict.set(acc, ProgramTypes.hashToString(hash), hash))
 
 
 /// <param env> with its `visibleTraits` read, and them.
@@ -324,25 +319,25 @@ let storeImplsOf(
   env: Model.Environment,
   key: String)
   : (List<(Model.Ty * ProgramTypes.Hash)> * Model.Environment) =
-  match Stdlib.Dict.get(env.traitImpls, key) with
+  match Dict.get(env.traitImpls, key) with
   | Some(impls) -> (impls, env)
   | None ->
     let (visible, env) = withVisibleTraits(env)
     let impls =
-      match Stdlib.Dict.get(visible, key) with
+      match Dict.get(visible, key) with
       | Some(traitHash) ->
         PackageManager.Trait.impls(env.branchId, traitHash)
-        |> Stdlib.List.map(fun candidate -> (tyOfRuntimeType(candidate.self), candidate.source))
+        |> List.map(fun candidate -> (tyOfRuntimeType(candidate.self), candidate.source))
       | None -> []
 
-    (impls, { env with traitImpls = Stdlib.Dict.set(env.traitImpls, key, impls) })
+    (impls, { env with traitImpls = Dict.set(env.traitImpls, key, impls) })
 
 
 /// <param env> with every bound trait's implementations read, for a caller that will start
 /// many checks from it and would otherwise read each trait again in every one.
 let withAllTraitImpls(env: Model.Environment): Model.Environment =
   let (visible, env) = withVisibleTraits(env)
-  Stdlib.List.fold(Stdlib.Dict.keys(visible), env, fun(env, key) ->
+  List.fold(Dict.keys(visible), env, fun(env, key) ->
     let (_, env) = storeImplsOf(env, key)
     env)
 
@@ -354,8 +349,8 @@ let withAllTraitImpls(env: Model.Environment): Model.Environment =
 /// `implsOfTrait`, rather than once per operator here and thrown away.
 let infixTrait(): Dict<String, Option<(ProgramTypes.Hash * String)>> =
   allInfixOperations()
-  |> Stdlib.List.fold(Dict {}, fun(acc, operation) ->
-    Stdlib.Dict.set(
+  |> List.fold(Dict {}, fun(acc, operation) ->
+    Dict.set(
       acc,
       infixKey(operation),
       PackageManager.Trait.operatorTrait(ProgramTypes.Operator.OpInfix(operation))))
@@ -366,12 +361,12 @@ let infixTrait(): Dict<String, Option<(ProgramTypes.Hash * String)>> =
         // a rigid type variable, and a predicate asking "is this a signed numeric" says no to the
         // very thing the bound guarantees.
         let withNegate =
-          Stdlib.Dict.set(
+          Dict.set(
             acc,
             "unary -",
             PackageManager.Trait.operatorTrait(ProgramTypes.Operator.OpNegate))
 
-        Stdlib.Dict.set(
+        Dict.set(
           withNegate,
           "unary ~",
           PackageManager.Trait.operatorTrait(ProgramTypes.Operator.OpBitwiseNot)))
@@ -390,22 +385,20 @@ let implsOfTrait(
   // An implementation already in the store (an identical re-save) is not added twice, which
   // would make it its own rival.
   let withBatch =
-    match Stdlib.Dict.get(env.batchImpls, key) with
+    match Dict.get(env.batchImpls, key) with
     | None -> stored
     | Some(added) ->
-      Stdlib.List.fold(added, stored, fun(found, (self, hash)) ->
-        if Stdlib.List.any(found, fun((_, h)) -> h == hash) then
+      List.fold(added, stored, fun(found, (self, hash)) ->
+        if List.any(found, fun((_, h)) -> h == hash) then
           found
         else
-          Stdlib.List.append(found, (self, hash)))
+          List.append(found, (self, hash)))
 
   let impls =
-    if Stdlib.List.isEmpty(env.replacedImpls) then
+    if List.isEmpty(env.replacedImpls) then
       withBatch
     else
-      withBatch
-      |> Stdlib.List.filter(fun((_, hash)) ->
-        Stdlib.Bool.not(Stdlib.List.contains(env.replacedImpls, hash)))
+      withBatch |> List.filter(fun((_, hash)) -> Bool.not(List.contains(env.replacedImpls, hash)))
 
   (impls, env)
 
@@ -415,7 +408,7 @@ let infixTraitOf(
   env: Model.Environment,
   operation: ProgramTypes.InfixFnName)
   : Option<(ProgramTypes.Hash * String)> =
-  match Stdlib.Dict.get(env.infixTrait, infixKey(operation)) with
+  match Dict.get(env.infixTrait, infixKey(operation)) with
   | Some(found) -> found
   | None -> None
 
@@ -426,7 +419,7 @@ let unaryImplsFor(
   key: String)
   : (Option<(ProgramTypes.Hash * String * List<(Model.Ty * ProgramTypes.Hash)>)> *
      Model.Environment) =
-  match Stdlib.Dict.get(env.infixTrait, key) with
+  match Dict.get(env.infixTrait, key) with
   | Some(Some((traitHash, method_))) ->
     let (impls, env) = implsOfTrait(env, traitHash)
     (Some((traitHash, method_, impls)), env)
@@ -485,24 +478,24 @@ let withBatch(
   impls: List<ProgramTypes.TraitImpl.TraitImpl>)
   : Model.Environment =
   let batchTraits =
-    Stdlib.List.fold(traits, env.batchTraits, fun(found, t) ->
-      Stdlib.Dict.set(found, ProgramTypes.hashToString(t.hash), t))
+    List.fold(traits, env.batchTraits, fun(found, t) ->
+      Dict.set(found, ProgramTypes.hashToString(t.hash), t))
 
   // Kept apart from the store's and joined to them in `implsOfTrait`, so a trait nothing in
   // the batch uses is never read.
-  let batchImpls = Stdlib.List.fold(impls, env.batchImpls, fun(found, i) ->
+  let batchImpls = List.fold(impls, env.batchImpls, fun(found, i) ->
     match i.trait_.resolved with
     | Ok(resolved) ->
       match resolved.name with
       | Package(traitHash) ->
         let key = ProgramTypes.hashToString(traitHash)
         let existing =
-          match Stdlib.Dict.get(found, key) with
+          match Dict.get(found, key) with
           | Some(impls) -> impls
           | None -> []
 
         let (self, _) = Types.fromReference(Dict {}, None, i.self)
-        Stdlib.Dict.set(found, key, Stdlib.List.append(existing, (self, i.hash)))
+        Dict.set(found, key, List.append(existing, (self, i.hash)))
     | Error(_) -> found)
 
   { env with batchTraits = batchTraits, batchImpls = batchImpls }
@@ -523,32 +516,29 @@ let withoutReplaced(
   : Model.Environment =
   let rebound =
     ops
-    |> Stdlib.List.filterMap(fun op ->
+    |> List.filterMap(fun op ->
       match op with
       | SetName(location, PackageTraitImpl(hash), _) -> Some((location, hash))
       | _ -> None)
 
-  let reboundLocations = rebound |> Stdlib.List.map(fun((location, _)) -> location)
-  let batchHashes = rebound |> Stdlib.List.map(fun((_, hash)) -> hash)
+  let reboundLocations = rebound |> List.map(fun((location, _)) -> location)
+  let batchHashes = rebound |> List.map(fun((_, hash)) -> hash)
   let replaced =
     rebound
-    |> Stdlib.List.filterMap(fun((location, _)) ->
+    |> List.filterMap(fun((location, _)) ->
       match PackageManager.TraitImpl.find(branchId, location) with
       | Some(old) ->
         let keptElsewhere =
           PackageManager.TraitImpl.locations(branchId, old)
-          |> Stdlib.List.any(fun l -> Stdlib.Bool.not(Stdlib.List.contains(reboundLocations, l)))
+          |> List.any(fun l -> Bool.not(List.contains(reboundLocations, l)))
 
-        if Stdlib.List.contains(batchHashes, old) || keptElsewhere then
-          None
-        else
-          Some(old)
+        if List.contains(batchHashes, old) || keptElsewhere then None else Some(old)
       | None -> None)
 
-  if Stdlib.List.isEmpty(replaced) then
+  if List.isEmpty(replaced) then
     env
   else
-    { env with replacedImpls = Stdlib.List.concat(env.replacedImpls, replaced) }
+    { env with replacedImpls = List.concat(env.replacedImpls, replaced) }
 
 
 // --------------------
@@ -586,10 +576,8 @@ let functionNameRefs(
       else
         match findBuiltinFn(builtinName.name, builtinName.version) with
         | Some(builtin) ->
-          Stdlib.List.prepend(
-            Stdlib.List.map(builtin.parameters, fun p -> p.type),
-            builtin.returnType)
-          |> Stdlib.List.map(fun t -> fromRuntimeType(t))
+          List.prepend(List.map(builtin.parameters, fun p -> p.type), builtin.returnType)
+          |> List.map(fun t -> fromRuntimeType(t))
           |> typeListRefs
         | None -> []
     // Load the saved implementation so its signature can be checked.
@@ -625,19 +613,18 @@ let typeRefs(typ: ProgramTypes.TypeReference): List<ProgramTypes.Reference> =
   match typ with
   | TStream(inner) -> typeRefs(inner)
   | TList(inner) -> typeRefs(inner)
-  | TDict(key, value) -> Stdlib.List.concat(typeRefs(key), typeRefs(value))
+  | TDict(key, value) -> List.concat(typeRefs(key), typeRefs(value))
   | TTuple(first, second, rest) ->
-    Stdlib.List.flatten(Stdlib.List.map(Stdlib.List.concat([ first, second ], rest), typeRefs))
-  | TFn(parameters, ret) ->
-    Stdlib.List.flatten(Stdlib.List.map(Stdlib.List.prepend(parameters, ret), typeRefs))
+    List.flatten(List.map(List.concat([ first, second ], rest), typeRefs))
+  | TFn(parameters, ret) -> List.flatten(List.map(List.prepend(parameters, ret), typeRefs))
   | TCustomType(name, args) ->
-    Stdlib.List.concat(typeNameRefs(name), Stdlib.List.flatten(Stdlib.List.map(args, typeRefs)))
+    List.concat(typeNameRefs(name), List.flatten(List.map(args, typeRefs)))
   | _ -> []
 
 
 /// Collect package-type references from all the supplied types into one list.
 let typeListRefs(typs: List<ProgramTypes.TypeReference>): List<ProgramTypes.Reference> =
-  Stdlib.List.flatten(Stdlib.List.map(typs, typeRefs))
+  List.flatten(List.map(typs, typeRefs))
 
 
 /// Collect references from an alias's target, a record's field types, or an enum's
@@ -652,7 +639,7 @@ let declarationRefs(
 /// Visit lambda bodies, both sides of conditionals, and every match guard and body,
 /// since checking needs their declarations even when execution might skip them.
 let exprRefs(env: Model.Environment, expr: ProgramTypes.Expr): List<ProgramTypes.Reference> =
-  Stdlib.List.reverse(exprRefsInto(env, expr, []))
+  List.reverse(exprRefsInto(env, expr, []))
 
 
 /// <param refs> pushed onto <param acc>, a reversed accumulator, in order.
@@ -660,10 +647,10 @@ let pushRefs(
   refs: List<ProgramTypes.Reference>,
   acc: List<ProgramTypes.Reference>)
   : List<ProgramTypes.Reference> =
-  if Stdlib.List.isEmpty(refs) then
+  if List.isEmpty(refs) then
     acc
   else
-    Stdlib.List.fold(refs, acc, fun(acc, r) -> Stdlib.List.prepend(acc, r))
+    List.fold(refs, acc, fun(acc, r) -> List.prepend(acc, r))
 
 
 /// `exprRefsInto` over <param exprs> in order.
@@ -672,7 +659,7 @@ let manyRefsInto(
   exprs: List<ProgramTypes.Expr>,
   acc: List<ProgramTypes.Reference>)
   : List<ProgramTypes.Reference> =
-  Stdlib.List.fold(exprs, acc, fun(acc, e) -> exprRefsInto(env, e, acc))
+  List.fold(exprs, acc, fun(acc, e) -> exprRefsInto(env, e, acc))
 
 
 /// `exprRefs`, pushed onto <param acc> (reversed) in the order `exprRefs` returns them.
@@ -686,18 +673,17 @@ let exprRefsInto(
   : List<ProgramTypes.Reference> =
   match expr with
   | EString(_, segments) ->
-    Stdlib.List.fold(segments, acc, fun(acc, segment) ->
+    List.fold(segments, acc, fun(acc, segment) ->
       match segment with
       | StringText(_) -> acc
       | StringInterpolation(e) -> exprRefsInto(env, e, acc))
   | EList(_, elements) -> manyRefsInto(env, elements, acc)
   | EDict(_, entries) ->
-    Stdlib.List.fold(entries, acc, fun(acc, (k, v)) ->
-      exprRefsInto(env, v, exprRefsInto(env, k, acc)))
+    List.fold(entries, acc, fun(acc, (k, v)) -> exprRefsInto(env, v, exprRefsInto(env, k, acc)))
   | ETuple(_, first, second, rest) ->
     manyRefsInto(env, rest, exprRefsInto(env, second, exprRefsInto(env, first, acc)))
   | ERecord(_, name, typeArgs, fields) ->
-    Stdlib.List.fold(
+    List.fold(
       fields,
       pushRefs(typeListRefs(typeArgs), pushRefs(typeNameRefs(name), acc)),
       fun(acc, (_, v)) -> exprRefsInto(env, v, acc))
@@ -720,7 +706,7 @@ let exprRefsInto(
   | EMatch(_, arg, cases) ->
     // Match patterns contain unqualified case names, not package references.
     // Their enum declarations are determined from the matched value's type.
-    Stdlib.List.fold(cases, exprRefsInto(env, arg, acc), fun(acc, case) ->
+    List.fold(cases, exprRefsInto(env, arg, acc), fun(acc, case) ->
       let acc =
         match case.whenCondition with
         | Some(guard) -> exprRefsInto(env, guard, acc)
@@ -728,7 +714,7 @@ let exprRefsInto(
 
       exprRefsInto(env, case.rhs, acc))
   | EPipe(_, lhs, parts) ->
-    Stdlib.List.fold(parts, exprRefsInto(env, lhs, acc), fun(acc, p) -> pipeRefsInto(env, p, acc))
+    List.fold(parts, exprRefsInto(env, lhs, acc), fun(acc, p) -> pipeRefsInto(env, p, acc))
   | EInfix(_, _, lhs, rhs, _) -> exprRefsInto(env, rhs, exprRefsInto(env, lhs, acc))
   | ELambda(_, _, body) -> exprRefsInto(env, body, acc)
   | EApply(_, callee, typeArgs, args) ->
@@ -736,7 +722,7 @@ let exprRefsInto(
   | EFnName(_, name, _, typeArgs) ->
     pushRefs(typeListRefs(typeArgs), pushRefs(functionNameRefs(env, name), acc))
   | ERecordUpdate(_, record, updates) ->
-    Stdlib.List.fold(updates, exprRefsInto(env, record, acc), fun(acc, (_, v)) ->
+    List.fold(updates, exprRefsInto(env, record, acc), fun(acc, (_, v)) ->
       exprRefsInto(env, v, acc))
   | EStatement(_, first, next) -> exprRefsInto(env, next, exprRefsInto(env, first, acc))
   | EUnwrap(_, operand) ->
@@ -745,8 +731,8 @@ let exprRefsInto(
     exprRefsInto(
       env,
       operand,
-      Stdlib.List.prepend(
-        Stdlib.List.prepend(acc, ProgramTypes.Reference.PackageType(env.optionType)),
+      List.prepend(
+        List.prepend(acc, ProgramTypes.Reference.PackageType(env.optionType)),
         ProgramTypes.Reference.PackageType(env.resultType)))
   | _ -> acc
 
@@ -758,7 +744,7 @@ let pipeRefs(
   env: Model.Environment,
   pipePart: ProgramTypes.PipeExpr)
   : List<ProgramTypes.Reference> =
-  Stdlib.List.reverse(pipeRefsInto(env, pipePart, []))
+  List.reverse(pipeRefsInto(env, pipePart, []))
 
 
 /// `pipeRefs`, pushed onto <param acc> as `exprRefsInto` does.
@@ -782,7 +768,7 @@ let pipeRefsInto(
 /// Collect the types referenced by a function's parameters and return type.
 /// Dependency functions are checked through these signatures, without walking their bodies.
 let signatureRefs(fn: ProgramTypes.PackageFn.PackageFn): List<ProgramTypes.Reference> =
-  typeListRefs(Stdlib.List.prepend(Stdlib.List.map(fn.parameters, fun p -> p.typ), fn.returnType))
+  typeListRefs(List.prepend(List.map(fn.parameters, fun p -> p.typ), fn.returnType))
 
 
 // --------------------
@@ -826,9 +812,7 @@ let loadClosureFrom(
   candidateRefs: List<ProgramTypes.Reference>,
   pending: List<ProgramTypes.Reference>)
   : Closure =
-  let seen =
-    Stdlib.List.fold(candidateRefs, Dict {}, fun(seen, r) -> Stdlib.Dict.set(seen, r, true))
-
+  let seen = List.fold(candidateRefs, Dict {}, fun(seen, r) -> Dict.set(seen, r, true))
   loadPendingDependencies(
     (fun(closure, reference) -> loadDependency(pool, env, closure, reference)),
     seen,
@@ -847,18 +831,16 @@ let loadClosureBeyond(
   candidateRefs: List<ProgramTypes.Reference>,
   pending: List<ProgramTypes.Reference>)
   : Closure =
-  let seen =
-    Stdlib.List.fold(candidateRefs, Dict {}, fun(seen, r) -> Stdlib.Dict.set(seen, r, true))
-
+  let seen = List.fold(candidateRefs, Dict {}, fun(seen, r) -> Dict.set(seen, r, true))
   let load(
     closure: Closure,
     reference: ProgramTypes.Reference)
     : (List<ProgramTypes.Reference> * Closure) =
     let isKnown =
       match reference with
-      | PackageType(hash) -> Stdlib.Dict.containsKey(known.types, hash)
-      | PackageFn(hash) -> Stdlib.Dict.containsKey(known.fns, hash)
-      | PackageValue(hash) -> Stdlib.Dict.containsKey(known.values, hash)
+      | PackageType(hash) -> Dict.containsKey(known.types, hash)
+      | PackageFn(hash) -> Dict.containsKey(known.fns, hash)
+      | PackageValue(hash) -> Dict.containsKey(known.values, hash)
       | _ -> false
 
     if isKnown then
@@ -881,17 +863,16 @@ let loadPendingDependencies(
   match pending with
   | [] -> closure
   | [next, ...rest] ->
-    if Stdlib.Dict.containsKey(seen, next) then
+    if Dict.containsKey(seen, next) then
       loadPendingDependencies(load, seen, rest, closure)
     else
-      let seen = Stdlib.Dict.set(seen, next, true)
+      let seen = Dict.set(seen, next, true)
 
       // Fetching converts stored syntax into Dark values and can fail before the
       // reference walk begins. Catch errors from either step, leave that dependency
       // unavailable, and continue loading the rest. Its users are checked later.
       match guard((fun reference -> load(closure, reference)), next) with
-      | Ok((refs, loaded)) ->
-        loadPendingDependencies(load, seen, Stdlib.List.concat(refs, rest), loaded)
+      | Ok((refs, loaded)) -> loadPendingDependencies(load, seen, List.concat(refs, rest), loaded)
       | Error(_) -> loadPendingDependencies(load, seen, rest, closure)
 
 
@@ -907,20 +888,20 @@ let loadDependency(
   match reference with
   | PackageType(hash) ->
     let found =
-      match Stdlib.Dict.get(pool.types, hash) with
+      match Dict.get(pool.types, hash) with
       | Some(t) -> Some(t)
       | None -> PackageManager.Type.get(hash)
 
     match found with
     | Some(t) ->
       let refs = declarationRefs(t.declaration)
-      (refs, { closure with types = Stdlib.Dict.set(closure.types, hash, t) })
+      (refs, { closure with types = Dict.set(closure.types, hash, t) })
     | None -> ([], closure)
   | PackageValue(hash) ->
     match PackageManager.Value.get(hash) with
     | Some(v) ->
       let refs = exprRefs(env, v.body)
-      (refs, { closure with values = Stdlib.Dict.set(closure.values, hash, v) })
+      (refs, { closure with values = Dict.set(closure.values, hash, v) })
     | None -> ([], closure)
   // Loaded without its body. A dependency is used for its signature only (`addFunctionSignature`,
   // and `Impls` reading a method's), and a Dark fn's types are all written out, so the body
@@ -928,14 +909,14 @@ let loadDependency(
   // catch.
   | PackageFn(hash) ->
     let found =
-      match Stdlib.Dict.get(pool.fns, hash) with
+      match Dict.get(pool.fns, hash) with
       | Some(fn) -> Some(fn)
       | None -> PackageManager.Function.getSignature(hash)
 
     match found with
     | Some(fn) ->
       let refs = signatureRefs(fn)
-      (refs, { closure with fns = Stdlib.Dict.set(closure.fns, hash, fn) })
+      (refs, { closure with fns = Dict.set(closure.fns, hash, fn) })
     | None -> ([], closure)
   // A trait method call contributes a reference to its TRAIT (`functionNameRefs`), so this is
   // reached. The closure holds types, values and fns and not traits, and it does not need to:

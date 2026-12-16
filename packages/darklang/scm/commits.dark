@@ -73,10 +73,10 @@ let recent(limit: Int64): List<Commit> =
 /// The commit whose hash starts with <param prefix>. Newest wins if a short prefix matches more than one,
 /// which is the same rule `dark ops show` uses for op ids.
 let byHashPrefix(prefix: String): Option<Commit> =
-  Stdlib.List.head((query(CommitFilter.HashPrefix(prefix), 1)).commits)
+  List.head((query(CommitFilter.HashPrefix(prefix), 1)).commits)
 
 
 /// The commits that follow <param hash> on some line. Empty when nothing does, which is what makes a
 /// commit the tip of its own chain.
 let children(hash: String): List<String> =
-  (query(CommitFilter.ChildrenOf(hash), -1)).commits |> Stdlib.List.map(fun c -> c.hash)
+  (query(CommitFilter.ChildrenOf(hash), -1)).commits |> List.map(fun c -> c.hash)

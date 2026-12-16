@@ -9,7 +9,7 @@ let execute(state: AppState, args: List<String>): AppState =
       sourcePath,
       ModuleCommand.SaveMode.Import(sourcePath))
   | _ ->
-    printErr("`dark import` takes a file and a module.")
+    printError("`dark import` takes a file and a module.")
     Stderr.usage("import <file|-> <module>")
     failed(state)
 
@@ -40,7 +40,7 @@ let help(_state: AppState): String =
     "  test doubles = double(4) |> Stdlib.Test.equal(8)"
     "  EOF"
     "  dark eval 'Me.Example.quadruple(5)'" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let complete(_state: AppState, _args: List<String>): List<Completion.CompletionItem> =

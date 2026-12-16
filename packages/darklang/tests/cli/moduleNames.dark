@@ -5,7 +5,7 @@ module Darklang.Cli.Tests.ModuleNames
 test viewAndTreeShowABareOwner = Instance.withInstance(fun i ->
   let (viewCode, viewed) = Instance.ran(i, [ "view", "Darklang" ])
   let (treeCode, tree) = Instance.ran(i, [ "tree", "Darklang", "--depth", "1" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(viewCode, 0, "view takes an owner")
       Instance.says(viewed, "/Darklang (module)", "headed with the owner")
       Instance.says(viewed, "Stdlib/", "lists its modules")
@@ -27,7 +27,7 @@ test aModuleIsDeprecatedApartFromItsItems = Instance.withInstance(fun i ->
     Instance.ran(i, [ "undeprecate", "module", "Stdlib.Bool" ])
 
   let (_, after) = Instance.ran(i, [ "view", "Stdlib.Bool" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(deprecatedCode, 0, "deprecated")
       Instance.says(
         deprecated,
@@ -55,6 +55,6 @@ test deprecatingAMissingModuleSaysSo = Instance.withInstance(fun i ->
   let (code, out) =
     Instance.ran(i, [ "deprecate", "module", "Stdlib.Nope", "-y" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "refused")
       Instance.says(out, "no module Stdlib.Nope", "names it") ]))

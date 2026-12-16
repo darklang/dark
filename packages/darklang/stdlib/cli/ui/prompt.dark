@@ -16,7 +16,7 @@ let ask(question: String): Option<String> =
   if Bool.not(canAsk()) then
     None
   else
-    printError($"{question} ")
+    Stderr.write($"{question} ")
     Stdin.checkedReadLine() |> Result.withDefault(None)
 
 
@@ -41,7 +41,7 @@ let select(question: String, choices: List<String>): Option<String> =
       |> List.indexedMap(fun(i, choice) ->
         printErrorLine($"  {Colors.boldText(display(i + 1))}. {choice}"))
 
-    printError("Enter number: ")
+    Stderr.write("Enter number: ")
     match Stdin.checkedReadLine() with
     | Error(_) -> None
     | Ok(None) -> None

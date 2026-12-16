@@ -6,7 +6,7 @@ module Darklang.SCM.Tests.Cli
 test whenMainChangedANameLastMainWinsAndTheBranchIsRecorded =
   scenario(fun dark ->
     let setup =
-      Stdlib.Test.all(
+      Test.all(
         [ saveNumber(dark, "Tests.App.a", "1")
           commit(dark, "base")
           featThenMainEdit(dark, "Tests.App.a", "2", "3") ])
@@ -44,7 +44,7 @@ test whenMainChangedANameLastMainWinsAndTheBranchIsRecorded =
         "under the id the preview gave it")
 
       same(
-        rows(field(status(dark), "conflicts")) |> Stdlib.List.map(conflictLine),
+        rows(field(status(dark), "conflicts")) |> List.map(conflictLine),
         [ "Tests.App.a: main kept over feat (later-origin-ts)" ],
         "status shows it too")
 
@@ -94,7 +94,7 @@ test whenBothSidesCreateTheSameNameTheNewerWins =
 
       same(
         rows(field(json(dark, [ "conflicts", "--json" ]), "conflicts"))
-        |> Stdlib.List.map(fun c -> text(c, "kind")),
+        |> List.map(fun c -> text(c, "kind")),
         [ "same-name-different-hash" ],
         "as a same-name conflict") ])
 
@@ -109,7 +109,7 @@ test aRenameOnTheBranchLosesToANewerEditOnMain = scenario(fun dark ->
     run(dark, [ "rename", "Tests.App.a", "Tests.App.b" ])
     same(
       field(status(dark), "removed"),
-      Stdlib.AltJson.Json.Array([ Stdlib.AltJson.Json.String("Tests.App.a") ]),
+      AltJson.Json.Array([ AltJson.Json.String("Tests.App.a") ]),
       "status lists the old name as removed")
 
     commit(dark, "feat renames a")
@@ -324,7 +324,7 @@ test conflictsWalkTakesTheOtherSideOnB = scenario(fun dark ->
 
   // A shared base for the name: both sides have to move it from something.
   let setup =
-    Stdlib.Test.all(
+    Test.all(
       [ switch(dark, "parent")
         saveNumber(dark, f, "1")
         commit(dark, "shared base")
@@ -373,15 +373,15 @@ test conflictsWalkTakesTheOtherSideOnB = scenario(fun dark ->
 /// The conflict ids a `--json` command reports, the first one or "".
 let firstConflictId(dark: Cli.Tests.Instance.T, args: List<String>): String =
   conflictIds(dark, args)
-  |> Stdlib.List.head
-  |> Stdlib.Option.withDefault("")
+  |> List.head
+  |> Option.withDefault("")
 
 
 /// Each branch lists and answers its own conflicts: one recorded by a rebase on `feat`, one by a
 /// merge on main. An ack given on the branch closes the branch's, and main's id does nothing there.
 test aConflictIsAnsweredOnTheBranchItHappenedOn = scenario(fun dark ->
   let setup =
-    Stdlib.Test.all(
+    Test.all(
       [ saveNumber(dark, "Tests.App.a", "1")
         saveNumber(dark, "Tests.App.b", "1")
         commit(dark, "base")
@@ -438,7 +438,7 @@ test aConflictIsAnsweredOnTheBranchItHappenedOn = scenario(fun dark ->
 /// One name conflicted twice, the first already acked: answering by name answers the open one.
 test answeringAConflictByNameAnswersTheOpenOne = scenario(fun dark ->
   let setup =
-    Stdlib.Test.all(
+    Test.all(
       [ saveNumber(dark, "Tests.App.a", "1")
         commit(dark, "base")
         switch(dark, "one")

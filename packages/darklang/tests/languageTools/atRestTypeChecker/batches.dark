@@ -17,7 +17,7 @@ module Values =
             25,
             [ LanguageTools.ProgramTypes.StringSegment.StringText(
                 "ready") ])) ])
-    |> Stdlib.Test.equal([ "checked:", "checked:" ])
+    |> Test.equal([ "checked:", "checked:" ])
 
 
   // Each value depends on the other's inferred type. With no independent type
@@ -26,7 +26,7 @@ module Values =
     checkValueAsts(
       [ valueNamed("recursive-first", useValue(26, "recursive-second"))
         valueNamed("recursive-second", useValue(27, "recursive-first")) ])
-    |> Stdlib.Test.equal(
+    |> Test.equal(
       [ "incomplete:MissingValueSignature"
         "incomplete:MissingValueSignature" ])
 
@@ -41,10 +41,10 @@ module Values =
 
 
   test genericValue =
-    Stdlib.Test.all(
-      [ check(empties(), "empty") |> Stdlib.Test.equal("checked:")
-        check(empties(), "ints") |> Stdlib.Test.equal("checked:")
-        check(empties(), "strings") |> Stdlib.Test.equal("checked:") ])
+    Test.all(
+      [ check(empties(), "empty") |> Test.equal("checked:")
+        check(empties(), "ints") |> Test.equal("checked:")
+        check(empties(), "strings") |> Test.equal("checked:") ])
 
 
   // `val name: Type = value` checks the value against the type, and users see the type.
@@ -56,18 +56,17 @@ module Values =
 
 
   test annotatedValue =
-    Stdlib.Test.all(
-      [ check("val limit: Int64 = 6", "limit") |> Stdlib.Test.equal("checked:")
+    Test.all(
+      [ check("val limit: Int64 = 6", "limit") |> Test.equal("checked:")
 
         check("val limit: Int64 = \"six\"", "limit")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
-        check(annotatedEmpty(), "names") |> Stdlib.Test.equal("checked:")
+        check(annotatedEmpty(), "names") |> Test.equal("checked:")
 
-        check(annotatedEmpty(), "strings") |> Stdlib.Test.equal("checked:")
+        check(annotatedEmpty(), "strings") |> Test.equal("checked:")
 
-        check(annotatedEmpty(), "ints")
-        |> Stdlib.Test.equal("failed:TypeMismatch") ])
+        check(annotatedEmpty(), "ints") |> Test.equal("failed:TypeMismatch") ])
 
 
 // ----------------------------------------------------------------------------------
@@ -83,9 +82,9 @@ module Batches =
 
 
   test separateVerdicts =
-    Stdlib.Test.all(
-      [ check(pair(), "valid") |> Stdlib.Test.equal("checked:")
-        check(pair(), "invalid") |> Stdlib.Test.equal("failed:TypeMismatch") ])
+    Test.all(
+      [ check(pair(), "valid") |> Test.equal("checked:")
+        check(pair(), "invalid") |> Test.equal("failed:TypeMismatch") ])
 
 
   // Load Option.map's signature and the types it references from the package
@@ -94,7 +93,7 @@ module Batches =
     check(
       "let f(x: Stdlib.Option.Option<Int64>): Stdlib.Option.Option<Int64> = Stdlib.Option.map(x, fun y -> y + 1)",
       "f")
-    |> Stdlib.Test.equal("checked:")
+    |> Test.equal("checked:")
 
 
   // These nested types and values are valid Dark. What decides the verdict is
@@ -105,21 +104,21 @@ module Batches =
   // the limit must not depend on the shape of the walk: a 5,000-deep list type is
   // refused just like the 3,000-deep tuple below.
   test depthLimit =
-    Stdlib.Test.all(
+    Test.all(
       [ checkPackageOpsSummary(
           [],
           [ oneArg(nestedListType(5000), tUnit(), unitExpr(1)) ])
-        |> Stdlib.Test.equal("incomplete:UnsupportedConstruct")
+        |> Test.equal("incomplete:UnsupportedConstruct")
 
         checkPackageOpsSummary(
           [],
           [ oneArg(tUnit(), nestedListType(200), nestedListExpr(200)) ])
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         checkPackageOpsSummary(
           [],
           [ oneArg(tUnit(), nestedListType(5000), nestedListExpr(5000)) ])
-        |> Stdlib.Test.equal("incomplete:UnsupportedConstruct") ])
+        |> Test.equal("incomplete:UnsupportedConstruct") ])
 
 
   // A stack-depth failure in one function must leave another function's definite
@@ -129,7 +128,7 @@ module Batches =
       [],
       [ oneArg(tUnit(), nestedListType(5000), nestedListExpr(5000))
         fnNamed("wrong-return", [], [ ("value", tInt()) ], tUnit(), arg(2)) ])
-    |> Stdlib.Test.equal("failed:TypeMismatch,UnsupportedConstruct")
+    |> Test.equal("failed:TypeMismatch,UnsupportedConstruct")
 
 
   // A signature or type declaration that is too deep makes its check and dependent
@@ -145,7 +144,7 @@ module Batches =
           intExpr(5, 1))
 
         fnNamed("wrong-return", [], [ ("value", tInt()) ], tUnit(), arg(2)) ])
-    |> Stdlib.Test.equal("failed:TypeMismatch,UnsupportedConstruct")
+    |> Test.equal("failed:TypeMismatch,UnsupportedConstruct")
 
 
   // Whether the deep declaration is also reported MISSING depends on the build, so
@@ -179,20 +178,17 @@ module Batches =
      answer == "failed:TypeMismatch,UnsupportedConstruct"
      || answer
         == "failed:MissingTypeDeclaration,TypeMismatch,UnsupportedConstruct")
-    |> Stdlib.Test.equal(true)
+    |> Test.equal(true)
 
 
   // Checking a key through 2,000 linked record declarations may complete or reach
   // the stack limit. In either case, preserve the separate wrong-return error.
   test longRecordChain =
-    (let chain = Stdlib.List.map(Stdlib.List.range(0, 1999), fun i ->
+    (let chain = List.map(List.range(0, 1999), fun i ->
        let field =
-         if i == 1999 then
-           tInt()
-         else
-           custom($"link-{Stdlib.display(i + 1)}", [])
+         if i == 1999 then tInt() else custom($"link-{display(i + 1)}", [])
 
-       declared($"link-{Stdlib.display(i)}", [], recordOf([ ("next", field) ])))
+       declared($"link-{display(i)}", [], recordOf([ ("next", field) ])))
      let holder =
        declared(
          "holder",
@@ -205,7 +201,7 @@ module Batches =
                  tInt())) ]))
      let answer =
        checkPackageOpsSummary(
-         Stdlib.List.prepend(chain, holder),
+         List.prepend(chain, holder),
          [ fnNamed(
              "wrong-return",
              [],
@@ -214,7 +210,7 @@ module Batches =
              arg(2)) ])
      answer == "failed:TypeMismatch"
      || answer == "failed:TypeMismatch,UnsupportedConstruct")
-    |> Stdlib.Test.equal(true)
+    |> Test.equal(true)
 
 
   // The guard's own coverage, asserted ON the guard rather than through the checker.
@@ -239,53 +235,52 @@ module Batches =
     LanguageTools.AtRestTypeChecker.guard(
       (fun t -> t == nestedTupleType(1000000)),
       nestedTupleType(1000000))
-    |> Stdlib.Test.equal(
-      Error(LanguageTools.AtRestTypeChecker.CheckFailure.TooDeep))
+    |> Test.equal(Error(LanguageTools.AtRestTypeChecker.CheckFailure.TooDeep))
 
 
   // And it is not simply always failing: the same shape, shallow, comes back Ok.
   test shallowAndDeepInputs =
-    Stdlib.Test.all(
+    Test.all(
       [ LanguageTools.AtRestTypeChecker.guard(
           (fun t -> t == nestedTupleType(2)),
           nestedTupleType(2))
-        |> Stdlib.Test.equal(Ok(true))
+        |> Test.equal(Ok(true))
 
         checkValueAsts(
           [ valueNamed("deep-value", nestedListExpr(5000))
             valueNamed("shallow-value", intExpr(3, 1))
             valueNamed("uses-deep-value", useValue(4, "deep-value")) ])
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           [ "incomplete:UnsupportedConstruct"
             "checked:"
             "incomplete:MissingValueSignature" ])
 
-        (let chain = Stdlib.List.map(Stdlib.List.range(0, 99), fun i ->
+        (let chain = List.map(List.range(0, 99), fun i ->
            let target =
              if i == 99 then
                tInt()
              else
-               tList(custom($"alias-{Stdlib.display(i + 1)}", []))
+               tList(custom($"alias-{display(i + 1)}", []))
 
            declared(
-             $"alias-{Stdlib.display(i)}",
+             $"alias-{display(i)}",
              [],
              LanguageTools.ProgramTypes.TypeDeclaration.Definition.Alias(
                target)))
          checkPackageOpsSummary(
            chain,
            [ oneArg(custom("alias-0", []), tUnit(), unitExpr(1)) ]))
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
-        (let chain = Stdlib.List.map(Stdlib.List.range(0, 4999), fun i ->
+        (let chain = List.map(List.range(0, 4999), fun i ->
            let target =
              if i == 4999 then
                tInt()
              else
-               tList(custom($"alias-{Stdlib.display(i + 1)}", []))
+               tList(custom($"alias-{display(i + 1)}", []))
 
            declared(
-             $"alias-{Stdlib.display(i)}",
+             $"alias-{display(i)}",
              [],
              LanguageTools.ProgramTypes.TypeDeclaration.Definition.Alias(
                target)))
@@ -294,7 +289,7 @@ module Batches =
              chain,
              [ oneArg(custom("alias-0", []), tUnit(), unitExpr(1)) ])
          answer == "checked:" || answer == "incomplete:UnsupportedConstruct")
-        |> Stdlib.Test.equal(true) ])
+        |> Test.equal(true) ])
 
 
   // Check 300 functions sharing one enum declaration in a single batch.
@@ -308,23 +303,23 @@ module Batches =
            [ LanguageTools.ProgramTypes.TypeDeclaration.EnumCase
                { name = "Payload", fields = [], description = "" } ]))
      let fns =
-       Stdlib.List.map(Stdlib.List.range(1, 300), fun i ->
+       List.map(List.range(1, 300), fun i ->
          fnNamed(
-           $"batch-{Stdlib.display(i)}",
+           $"batch-{display(i)}",
            [],
            [ ("payload", custom("batch-payload", [])) ],
            custom("batch-payload", []),
-           arg(Stdlib.Option.withDefault(Stdlib.Int64.toUInt64(i), 0))))
+           arg(Option.withDefault(Int64.toUInt64(i), 0))))
      let results =
        LanguageTools.AtRestTypeChecker.Items.checkBatch(
          environmentWith([]),
          [ payload ],
          [],
          fns)
-     Stdlib.List.length(
-       Stdlib.List.filter(results, fun((_, o)) ->
+     List.length(
+       List.filter(results, fun((_, o)) ->
          o.verdict == LanguageTools.AtRestTypeChecker.Verdict.Checked)))
-    |> Stdlib.Test.equal(301)
+    |> Test.equal(301)
 
 
 // ----------------------------------------------------------------------------------
@@ -354,7 +349,7 @@ module Guarded =
           else
             []
 
-        (refs, { closure with types = Stdlib.Dict.set(closure.types, h, typ) })
+        (refs, { closure with types = Dict.set(closure.types, h, typ) })
     | _ -> ([], closure)
 
 
@@ -369,13 +364,13 @@ module Guarded =
 
 
   test loadsPendingDependencies =
-    Stdlib.Test.all(
+    Test.all(
       [ (let closure = loaded()
-         Stdlib.Dict.size(closure.types))
-        |> Stdlib.Test.equal(2)
+         Dict.size(closure.types))
+        |> Test.equal(2)
 
         (let closure = loaded()
-         let env = environmentWith(Stdlib.Dict.values(closure.types))
+         let env = environmentWith(Dict.values(closure.types))
          let results =
            LanguageTools.AtRestTypeChecker.Items.checkBatch(
              env,
@@ -394,8 +389,8 @@ module Guarded =
                  [ ("x", tInt()) ],
                  tUnit(),
                  arg(2)) ])
-         Stdlib.List.map(results, fun((_, outcome)) -> outcomeSummary(outcome)))
-        |> Stdlib.Test.equal(
+         List.map(results, fun((_, outcome)) -> outcomeSummary(outcome)))
+        |> Test.equal(
           [ "incomplete:MissingTypeDeclaration", "failed:TypeMismatch" ]) ])
 
 
@@ -409,7 +404,7 @@ module Guarded =
           []))
 
     (summary(report), output)
-    |> Stdlib.Test.equal(
+    |> Test.equal(
       (
         "incomplete:UnsupportedConstruct",
         "the at-rest checker failed over a whole batch and reported nothing: Cannot unwrap None. Handle it with `match`, or give a default with `Stdlib.Option.withDefault`\n"))
@@ -440,12 +435,12 @@ module Invariants =
 
 
   test incompatibleShapePairs =
-    Stdlib.List.all(shapePairs, fun((first, second)) ->
+    List.all(shapePairs, fun((first, second)) ->
       check($"val f = fun x -> ({first}, {second})", "f")
       == "failed:TypeMismatch"
       && check($"val f = fun x -> ({second}, {first})", "f")
          == "failed:TypeMismatch")
-    |> Stdlib.Test.equal(true)
+    |> Test.equal(true)
 
 
   // The final if makes x and y have the same type. Revisit the deferred checks
@@ -459,22 +454,22 @@ module Invariants =
           "  let _ = if true then x else y"
           "  (a, b)" ]),
       "f")
-    |> Stdlib.Test.equal("failed:TypeMismatch")
+    |> Test.equal("failed:TypeMismatch")
 
 
   // Accept combinations that some type can satisfy: signed integers support all
   // three numeric operations, and a record can support both field access and updates
   // or be a dictionary key when its contents are valid key types.
   test compatibleCombinations =
-    Stdlib.Test.all(
+    Test.all(
       [ check("val f = fun x -> (x + x, -x, x & x)", "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check("val f = fun x -> (x.field, { x with field = 1 })", "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check("val f = fun x -> (x.field, Dict { x: 1 })", "f")
-        |> Stdlib.Test.equal("checked:") ])
+        |> Test.equal("checked:") ])
 
 
   // A dictionary key cannot contain a function, including inside a list, record
@@ -492,10 +487,9 @@ module Invariants =
 
 
   test inferredKeyRestrictions =
-    Stdlib.Test.all(
-      [ Stdlib.List.map(badKeys, fun body ->
-          check($"val f = fun x -> {body}", "f"))
-        |> Stdlib.Test.equal(
+    Test.all(
+      [ List.map(badKeys, fun body -> check($"val f = fun x -> {body}", "f"))
+        |> Test.equal(
           [ "failed:UnsupportedDictKeyType"
             "failed:UnsupportedDictKeyType"
             "failed:UnsupportedDictKeyType"
@@ -510,7 +504,7 @@ module Invariants =
               "let tag<'a>(x: 'a): Phantom<'a> = Phantom { value = 1 }"
               "val f = fun x -> (x(1), Dict { tag(x): 1 })" ]),
           "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(
           src(
@@ -518,43 +512,43 @@ module Invariants =
               "let wrap<'a>(x: 'a): Identity<'a> = x"
               "val f = fun x -> (x(1), Dict { wrap(x): 1 })" ]),
           "f")
-        |> Stdlib.Test.equal("failed:UnsupportedDictKeyType")
+        |> Test.equal("failed:UnsupportedDictKeyType")
 
         check(
           "val f = fun x -> (if true then x else x.next, Dict { x: 1 })",
           "f")
-        |> Stdlib.Test.equal("checked:") ])
+        |> Test.equal("checked:") ])
 
 
   // Builtin.unwrap and a Some or Ok pattern must agree on the success payload's
   // type. Error patterns describe Result's separate error payload. These case
   // names also determine Option versus Result; an unrelated case C is invalid.
   test unwrapAndPatternsAgree =
-    Stdlib.Test.all(
+    Test.all(
       [ check(
           "val f = fun x -> (Builtin.unwrap(x) + 1, match x with | Some(y) -> if y then 1 else 0 | _ -> 0)",
           "f")
-        |> Stdlib.Test.equal("failed:MissingImpl,TypeMismatch")
+        |> Test.equal("failed:MissingImpl,TypeMismatch")
 
         check(
           "val f = fun x -> ((match x with | Ok(y) -> if y then 1 else 0 | _ -> 0), Builtin.unwrap(x) + 1)",
           "f")
-        |> Stdlib.Test.equal("failed:MissingImpl,TypeMismatch")
+        |> Test.equal("failed:MissingImpl,TypeMismatch")
 
         check(
           "val f = fun x -> (Builtin.unwrap(x) + 1, match x with | Some(y) -> y + 1 | _ -> 0)",
           "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(
           "val f = fun x -> (Builtin.unwrap(x) + 1, match x with | Error(y) -> if y then 1 else 0 | _ -> 0)",
           "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(
           "val f = fun x -> (Builtin.unwrap(x), match x with | C(y) -> y | _ -> 0)",
           "f")
-        |> Stdlib.Test.equal("failed:UnknownEnumCase") ])
+        |> Test.equal("failed:UnknownEnumCase") ])
 
 
   // The duplicate arity errors contain a deeply nested type. Removing duplicate
@@ -576,8 +570,8 @@ module Invariants =
          [],
          [],
          [ fnNamed("wrong-return", [], [ ("x", tInt()) ], tUnit(), arg(2)) ])
-     Stdlib.List.map(results, fun((_, outcome)) -> outcomeSummary(outcome)))
-    |> Stdlib.Test.equal([ "failed:TypeMismatch" ])
+     List.map(results, fun((_, outcome)) -> outcomeSummary(outcome)))
+    |> Test.equal([ "failed:TypeMismatch" ])
 
 
   // Exercise the branch checker with failed type and function loads, a missing
@@ -585,7 +579,7 @@ module Invariants =
   // individual results, and report the repeated reference only once.
   let loadCandidate(
     reference: LanguageTools.ProgramTypes.Reference)
-    : Stdlib.Option.Option<LanguageTools.ProgramTypes.PackageOp> =
+    : Option.Option<LanguageTools.ProgramTypes.PackageOp> =
     match reference with
     | PackageType(h) -> Builtin.unwrap(None)
     | PackageValue(h) -> None
@@ -619,69 +613,69 @@ module Invariants =
 
 
   test checkReferences =
-    Stdlib.Test.all(
+    Test.all(
       [ summary(branchReport())
-        |> Stdlib.Test.equal("failed:TypeMismatch,UnsupportedConstruct")
+        |> Test.equal("failed:TypeMismatch,UnsupportedConstruct")
 
-        Stdlib.List.length((branchReport()).items) |> Stdlib.Test.equal(5)
+        List.length((branchReport()).items) |> Test.equal(5)
 
         itemSummary(
           branchReport(),
           Some(LanguageTools.ProgramTypes.Reference.PackageFn(hash("good"))))
-        |> Stdlib.Test.equal("checked:") ])
+        |> Test.equal("checked:") ])
 
 
   // An Option or Result cannot have the same type as its own success payload.
   // Detect these type cycles through unwraps and calls. Named recursive records
   // are valid; separately check whether their fields make them usable as keys.
   test payloadCycles =
-    Stdlib.Test.all(
+    Test.all(
       [ check("val f = fun x -> if true then x else Builtin.unwrap(x)", "f")
-        |> Stdlib.Test.equal("failed:OccursCheckFailed")
+        |> Test.equal("failed:OccursCheckFailed")
 
         check(
           "val f = fun(x, y) -> (x(y), if true then x else Builtin.unwrap(y))",
           "f")
-        |> Stdlib.Test.equal("failed:OccursCheckFailed")
+        |> Test.equal("failed:OccursCheckFailed")
 
         check(
           "val f = fun(x, y) -> ((if true then x else Builtin.unwrap(y)), x(y))",
           "f")
-        |> Stdlib.Test.equal("failed:OccursCheckFailed")
+        |> Test.equal("failed:OccursCheckFailed")
 
         DictKeys.key(
           [ "type Node<'a> = { value: 'a, kids: List<Node<'a>> }" ],
           "Node<Int64>")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         DictKeys.key(
           [ "type Node<'a> = { value: 'a, kids: List<Node<'a>> }" ],
           "Node<Int64 -> Int64>")
-        |> Stdlib.Test.equal("failed:UnsupportedDictKeyType")
+        |> Test.equal("failed:UnsupportedDictKeyType")
 
         DictKeys.key(
           [ "type A = { next: List<B> }", "type B = { previous: List<A> }" ],
           "A")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         DictKeys.key(
           [ "type A = { next: List<B> }"
             "type B = { previous: List<A>, run: Int64 -> Int64 }" ],
           "A")
-        |> Stdlib.Test.equal("failed:UnsupportedDictKeyType") ])
+        |> Test.equal("failed:UnsupportedDictKeyType") ])
 
 
 module DefiniteShapes =
   test definiteShapeErrors =
-    Stdlib.Test.all(
+    Test.all(
       [ check("let f(): Int64 = Stdlib.List.length(\"bad\")", "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check(
           src(
             [ "let f(): Unit =", "  let _ = if true then [] else 1", "  ()" ]),
           "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check(
           src(
@@ -689,22 +683,22 @@ module DefiniteShapes =
               "  let _ = if true then [] else Dict {}"
               "  ()" ]),
           "f")
-        |> Stdlib.Test.equal("failed:AmbiguousType,TypeMismatch")
+        |> Test.equal("failed:AmbiguousType,TypeMismatch")
 
         check(
           src([ "let f(): Unit =", "  let (x, y, z) = ([], [])", "  ()" ]),
           "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check(
           src(
             [ "let takes(g: Int64 -> Int64): Unit = ()"
               "let f(): Unit = takes(fun(x, y) -> x)" ]),
           "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check(src([ "let f(): Unit =", "  let _ = [] + []", "  ()" ]), "f")
-        |> Stdlib.Test.equal("failed:MissingImpl") ])
+        |> Test.equal("failed:MissingImpl") ])
 
 
   // `-[]` has an undecided ELEMENT type and is still a definite error: nothing
@@ -713,7 +707,7 @@ module DefiniteShapes =
   // Incomplete passes the commit gate.
   test negateEmptyList =
     check(src([ "let f(): Unit =", "  let _ = -[]", "  ()" ]), "f")
-    |> Stdlib.Test.equal("failed:MissingImpl")
+    |> Test.equal("failed:MissingImpl")
 
 
 // An implementation for a generic type with concrete arguments, met by a value built
@@ -724,7 +718,7 @@ module ConcreteTypeArgImpls =
   let withImpl(body: List<String>): String =
     check(
       src(
-        Stdlib.List.concat(
+        List.concat(
           [ "trait Tag<'a> ="
             "  let tag(v: 'a): String"
             "type Box<'a> = { concreteTypeArgImplsOnly: 'a }"
@@ -735,40 +729,40 @@ module ConcreteTypeArgImpls =
 
 
   test implForConcreteTypeArg =
-    Stdlib.Test.all(
+    Test.all(
       [ withImpl(
           [ "let f(): String = Tag.tag(Box { concreteTypeArgImplsOnly = 1 })" ])
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         withImpl(
           [ "let f(): String = Tag.tag(Box { concreteTypeArgImplsOnly = \"s\" })" ])
-        |> Stdlib.Test.equal("failed:MissingImpl")
+        |> Test.equal("failed:MissingImpl")
 
         withImpl(
           [ "type Count = Int64", "let f(b: Box<Count>): String = Tag.tag(b)" ])
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         withImpl(
           [ "let show<'a: Tag>(v: 'a): String = Tag.tag(v)"
             "let f(): String = show(Box { concreteTypeArgImplsOnly = 1 })" ])
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         withImpl(
           [ "let show<'a: Tag>(v: 'a): String = Tag.tag(v)"
             "let f(): String = show(Box { concreteTypeArgImplsOnly = \"s\" })" ])
-        |> Stdlib.Test.equal("failed:MissingImpl") ])
+        |> Test.equal("failed:MissingImpl") ])
 
 
 module RigidCustomOperations =
   test rigidTypeParam =
-    Stdlib.Test.all(
+    Test.all(
       [ check("let f<'a>(x: 'a): 'a = { x with field = 1 }", "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check(
           "let f<'a>(x: 'a): Int64 = match x with | Some(_) -> 1 | None -> 0",
           "f")
-        |> Stdlib.Test.equal("failed:InvalidPattern")
+        |> Test.equal("failed:InvalidPattern")
 
         check(
           src(
@@ -776,7 +770,7 @@ module RigidCustomOperations =
               "  let update = fun row -> { row with field = 1 }"
               "  update(x)" ]),
           "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check(
           src(
@@ -784,7 +778,7 @@ module RigidCustomOperations =
               "  let get = fun v -> match v with | Some(_) -> 1 | None -> 0"
               "  get(x)" ]),
           "f")
-        |> Stdlib.Test.equal("failed:InvalidPattern")
+        |> Test.equal("failed:InvalidPattern")
 
         check(
           src(
@@ -793,7 +787,7 @@ module RigidCustomOperations =
               "  let update = fun row -> { row with field = 1 }"
               "  update(x)" ]),
           "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check(
           src(
@@ -801,7 +795,7 @@ module RigidCustomOperations =
               "  let get = fun v -> match v with | Some(y) -> y | None -> 0"
               "  get(x)" ]),
           "f")
-        |> Stdlib.Test.equal("checked:") ])
+        |> Test.equal("checked:") ])
 
 
 module DefiniteConstructorErrors =
@@ -816,24 +810,23 @@ module DefiniteConstructorErrors =
 
 
   test constructorErrors =
-    Stdlib.Test.all(
+    Test.all(
       [ construct("type E<'a> = A('a)", "E.B")
-        |> Stdlib.Test.equal("failed:UnknownEnumCase")
+        |> Test.equal("failed:UnknownEnumCase")
 
         construct("type R<'a> = { value: 'a }", "R.B")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         construct("type E<'a> = A('a)", "E { value = 1 }")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         construct("type E<'a> = A('a)", "E.A")
-        |> Stdlib.Test.equal("failed:EnumFieldCountMismatch")
+        |> Test.equal("failed:EnumFieldCountMismatch")
 
-        construct("type E<'a> = A('a)", "E.A(1)")
-        |> Stdlib.Test.equal("checked:")
+        construct("type E<'a> = A('a)", "E.A(1)") |> Test.equal("checked:")
 
         construct("type R<'a> = { value: 'a }", "R { value = 1 }")
-        |> Stdlib.Test.equal("checked:") ])
+        |> Test.equal("checked:") ])
 
 
 module DictKeysWithUnsupportedValues =
@@ -847,28 +840,22 @@ module DictKeysWithUnsupportedValues =
 
 
   test unsupportedKeyValues =
-    Stdlib.Test.all(
+    Test.all(
       [ key("((fun x -> x), Builtin.add)")
-        |> Stdlib.Test.equal(
-          "failed:UnsupportedConstruct,UnsupportedDictKeyType")
+        |> Test.equal("failed:UnsupportedConstruct,UnsupportedDictKeyType")
 
         key("(Builtin.add, (fun x -> x))")
-        |> Stdlib.Test.equal(
-          "failed:UnsupportedConstruct,UnsupportedDictKeyType")
+        |> Test.equal("failed:UnsupportedConstruct,UnsupportedDictKeyType")
 
         key("((fun x -> x), Builtin.add(1))")
-        |> Stdlib.Test.equal(
-          "failed:UnsupportedConstruct,UnsupportedDictKeyType")
+        |> Test.equal("failed:UnsupportedConstruct,UnsupportedDictKeyType")
 
         key("((fun x -> x), Builtin.unwrap)")
-        |> Stdlib.Test.equal(
-          "failed:UnsupportedConstruct,UnsupportedDictKeyType")
+        |> Test.equal("failed:UnsupportedConstruct,UnsupportedDictKeyType")
 
         key("((fun x -> x), [Builtin.add])")
-        |> Stdlib.Test.equal(
-          "failed:UnsupportedConstruct,UnsupportedDictKeyType")
+        |> Test.equal("failed:UnsupportedConstruct,UnsupportedDictKeyType")
 
-        key("(1, Builtin.add)")
-        |> Stdlib.Test.equal("incomplete:UnsupportedConstruct")
+        key("(1, Builtin.add)") |> Test.equal("incomplete:UnsupportedConstruct")
 
-        key("(1, true)") |> Stdlib.Test.equal("checked:") ])
+        key("(1, true)") |> Test.equal("checked:") ])

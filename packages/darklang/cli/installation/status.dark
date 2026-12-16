@@ -1,24 +1,24 @@
 module Darklang.Cli.Installation.Status
 
 let execute(state: AppState, args: List<String>): AppState =
-  match Stdlib.Cli.Host.getRuntimeHost() with
+  match Cli.Host.getRuntimeHost() with
   | Error(e) ->
-    printErr(e)
+    printError(e)
     failed(state)
   | Ok(host) ->
     let version = Helpers.versionInfoWithUpdateCheck()
     let installationStatus =
       match System.installedBinaryPath(host) with
-      | Error(e) -> Stdlib.Cli.UI.Colors.warning("Status: ") + $"Unknown ({e})"
+      | Error(e) -> Cli.UI.Colors.warning("Status: ") + $"Unknown ({e})"
       | Ok(target) ->
         if System.isInstalled(target) then
-          Stdlib.Cli.UI.Colors.success("Status: ") + "Installed at " + target
+          Cli.UI.Colors.success("Status: ") + "Installed at " + target
         else
-          Stdlib.Cli.UI.Colors.warning("Status: ")
+          Cli.UI.Colors.warning("Status: ")
           + "Not installed (`dark install` puts dark on your PATH)"
 
-    Stdlib.printLine(Stdlib.Cli.UI.Colors.info("Version: ") + version)
-    Stdlib.printLine(installationStatus)
+    printLine(Cli.UI.Colors.info("Version: ") + version)
+    printLine(installationStatus)
     state
 
 
@@ -31,4 +31,4 @@ let help(_state: AppState): String =
     "Show current CLI installation status."
     ""
     "Displays the version, and whether dark is installed at ~/.darklang/bin/dark." ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")

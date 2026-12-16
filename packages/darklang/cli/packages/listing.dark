@@ -27,9 +27,9 @@ let printVersionLines(
   | [_single] -> ()
   | versions ->
     versions
-    |> Stdlib.List.iter(fun v ->
+    |> List.iter(fun v ->
       let tag = if v == live then "  (live)" else ""
-      Stdlib.printLine(Stdlib.Cli.UI.Colors.dimText($"      {Stdlib.String.first(v, 8)}{tag}")))
+      printLine(Cli.UI.Colors.dimText($"      {String.first(v, 8)}{tag}")))
 
 
 let listModule(
@@ -49,9 +49,9 @@ let listModule(
   let (submoduleItems, rawTypes, rawValues, rawFns, rawTraits, rawImpls, rawTests) =
     Query.allDirectDescendantsWithSubmoduleItems(branchId, modulePath)
 
-  let allSubmodules = submoduleItems |> Stdlib.List.map(fun((name, _items)) -> name)
-  let ownItems = Stdlib.Dict.fromList(submoduleItems)
-  let itemsIn = fun name -> Stdlib.Dict.get(ownItems, name) |> Stdlib.Option.withDefault([])
+  let allSubmodules = submoduleItems |> List.map(fun((name, _items)) -> name)
+  let ownItems = Dict.fromList(submoduleItems)
+  let itemsIn = fun name -> Dict.get(ownItems, name) |> Option.withDefault([])
   let depSets = Query.loadDeprecationSets(branchId)
   let types = Query.filterHiddenPairs(modulePath, rawTypes, depSets, deprecated, internal)
   let values = Query.filterHiddenPairs(modulePath, rawValues, depSets, deprecated, internal)
@@ -72,75 +72,70 @@ let listModule(
   // listing each.
   let implTypes =
     types
-    |> Stdlib.List.map(fun((typeName, _hash)) -> typeName)
-    |> Stdlib.List.filter(fun typeName -> Stdlib.List.contains(allSubmodules, typeName))
+    |> List.map(fun((typeName, _hash)) -> typeName)
+    |> List.filter(fun typeName -> List.contains(allSubmodules, typeName))
 
-  let implsBelow =
-    if Stdlib.List.isEmpty(implTypes) then
-      []
-    else
-      Query.implsBelow(branchId, modulePath)
-
+  let implsBelow = if List.isEmpty(implTypes) then [] else Query.implsBelow(branchId, modulePath)
   let implsUnder(
     typeName: String)
     : List<(String * String * LanguageTools.ProgramTypes.Hash * List<String>)> =
-    let childPath = Stdlib.List.append(modulePath, typeName)
+    let childPath = List.append(modulePath, typeName)
     let childImpls =
       implsBelow
-      |> Stdlib.List.filter(fun item ->
-        Stdlib.List.prepend(item.location.modules, item.location.owner) == childPath)
-      |> Stdlib.List.map(fun item -> (item.location.name, item.entity.hash))
+      |> List.filter(fun item ->
+        List.prepend(item.location.modules, item.location.owner) == childPath)
+      |> List.map(fun item -> (item.location.name, item.entity.hash))
 
     Query.filterHiddenPairs(childPath, childImpls, depSets, deprecated, internal)
-    |> Stdlib.List.map(fun((traitName, hash)) -> (traitName, typeName, hash, childPath))
+    |> List.map(fun((traitName, hash)) -> (traitName, typeName, hash, childPath))
 
   // The type an implementation stored HERE is for is the module we are standing in: at
   // `Stdlib.Int64` the entries are `Add for Int64`.
   let selfType =
     modulePath
-    |> Stdlib.List.last
-    |> Stdlib.Option.withDefault("")
+    |> List.last
+    |> Option.withDefault("")
 
   // The fourth field is the module the implementation actually lives in, which `--versions` needs:
   // for one stored here that is this module, and for one under a type it is that type's.
   let ownImplEntries =
-    impls |> Stdlib.List.map(fun((traitName, hash)) -> (traitName, selfType, hash, modulePath))
+    impls |> List.map(fun((traitName, hash)) -> (traitName, selfType, hash, modulePath))
 
   let childImplEntries =
     implTypes
-    |> Stdlib.List.map(implsUnder)
-    |> Stdlib.List.flatten
+    |> List.map(implsUnder)
+    |> List.flatten
 
   let implEntries =
-    Stdlib.List.concat(ownImplEntries, childImplEntries)
-    |> Stdlib.List.sortBy(fun entry ->
+    List.concat(ownImplEntries, childImplEntries)
+    |> List.sortBy(fun entry ->
       let (traitName, typeName, _hash, _path) = entry
       typeName + "." + traitName)
 
-  let implNames = impls |> Stdlib.List.map(fun((name, _)) -> name)
+  let implNames = impls |> List.map(fun((name, _)) -> name)
   let submodules = LanguageTools.PackageManager.Search.readerSubmodules(allSubmodules, implNames)
   let submodules =
     match deprecated with
     | Show -> submodules
     | Hide ->
       submodules
-      |> Stdlib.List.filter(fun name ->
-        let path = Stdlib.List.append(modulePath, name)
+      |> List.filter(fun name ->
+        let path = List.append(modulePath, name)
         Query.hasVisible(path, itemsIn(name), depSets, deprecated, internal)
         || Query.moduleHasVisibleItems(branchId, path, depSets, deprecated, internal))
 
   // Under `--include-deprecated`, a submodule holding nothing but deprecated items says so.
   let moduleMarkedDeprecated = fun name ->
-    let path = Stdlib.List.append(modulePath, name)
+    let path = List.append(modulePath, name)
     deprecated == Query.Deprecated.Show
-    && Stdlib.Bool.not(
+    && Bool.not(
       Query.hasActive(path, itemsIn(name), depSets)
       || Query.moduleHasActiveItems(branchId, path, depSets))
 
   let hasItems =
     submodules != []
     || implEntries != []
-    || Stdlib.List.any([ types, values, fns, traits, tests ], fun items -> items != [])
+    || List.any([ types, values, fns, traits, tests ], fun items -> items != [])
 
   let itemOf(
     path: List<String>,
@@ -153,8 +148,7 @@ let listModule(
         let live = LanguageTools.ProgramTypes.hashToString(hash)
         match versionsOf(path, name) with
         | [] | [_] -> []
-        | versions ->
-          versions |> Stdlib.List.map(fun v -> Listing.Version { hash = v, live = v == live })
+        | versions -> versions |> List.map(fun v -> Listing.Version { hash = v, live = v == live })
       else
         []
 
@@ -168,20 +162,20 @@ let listModule(
     kind: String,
     items: List<(String * LanguageTools.ProgramTypes.Hash)>)
     : List<Listing.Item> =
-    items |> Stdlib.List.map(fun((name, hash)) -> itemOf(modulePath, kind, name, hash))
+    items |> List.map(fun((name, hash)) -> itemOf(modulePath, kind, name, hash))
 
   // Driven by the one kind order, so this list cannot drift from `tree` or the workspace.
   let items = fun () ->
     Glyphs.kindOrder
-    |> Stdlib.List.map(fun kind ->
+    |> List.map(fun kind ->
       match kind with
       | "module" ->
         submodules
-        |> Stdlib.List.map(fun name ->
-          let path = Stdlib.List.append(modulePath, name)
+        |> List.map(fun name ->
+          let path = List.append(modulePath, name)
           Listing.Item
             { kind = "module"
-              name = Stdlib.String.join(path, ".")
+              name = String.join(path, ".")
               deprecated = moduleMarkedDeprecated(name)
               versions = [] })
       | "type" -> itemsOf("type", types)
@@ -190,49 +184,49 @@ let listModule(
       | "trait" -> itemsOf("trait", traits)
       | "impl" ->
         implEntries
-        |> Stdlib.List.map(fun entry ->
+        |> List.map(fun entry ->
           let (traitName, _typeName, hash, versionsPath) = entry
           itemOf(versionsPath, "impl", traitName, hash))
       | "test" -> itemsOf("test", tests)
       | _ -> [])
-    |> Stdlib.List.flatten
+    |> List.flatten
 
-  let path = "/" + Stdlib.String.join(modulePath, ".")
-  if Stdlib.Bool.not(hasItems) && state.output != Output.Mode.Pretty then
+  let path = "/" + String.join(modulePath, ".")
+  if Bool.not(hasItems) && state.output != Output.Mode.Pretty then
     Stderr.line($"No visible items in {path}.")
 
   let pretty = fun () ->
-    if Stdlib.Bool.not(hasItems) then
-      Stdlib.printLine($"No visible items in {path}.")
+    if Bool.not(hasItems) then
+      printLine($"No visible items in {path}.")
     else
-      Stdlib.printLine($"Contents of {formatLocation(location)}:")
-      Stdlib.printLine("")
+      printLine($"Contents of {formatLocation(location)}:")
+      printLine("")
 
     if submodules != [] then
-      Stdlib.printLine(Display.getSectionHeader("module"))
+      printLine(Display.getSectionHeader("module"))
       submodules
-      |> Stdlib.List.iter(fun name ->
+      |> List.iter(fun name ->
         let mark = if moduleMarkedDeprecated(name) then " (deprecated)" else ""
-        Stdlib.printLine($"  {name}/{mark}"))
+        printLine($"  {name}/{mark}"))
 
-      Stdlib.printLine("")
+      printLine("")
 
     let printSection(
       header: String,
       items: List<(String * LanguageTools.ProgramTypes.Hash)>)
       : Unit =
-      if Stdlib.Bool.not(Stdlib.List.isEmpty(items)) then
-        Stdlib.printLine(Display.getSectionHeader(header))
+      if Bool.not(List.isEmpty(items)) then
+        printLine(Display.getSectionHeader(header))
         items
-        |> Stdlib.List.iter(fun((name, hash)) ->
+        |> List.iter(fun((name, hash)) ->
           let mark = Query.deprecationMarker(depSets, modulePath, name, hash)
-          Stdlib.printLine($"  {name}{mark}")
+          printLine($"  {name}{mark}")
 
           // A listing names what a name MEANS, which is one version; `--versions` adds what it
           // has meant.
           if showVersions then printVersionLines(modulePath, name, hash))
 
-        Stdlib.printLine("")
+        printLine("")
 
     // Its own printer: an implementation entry names the trait AND the type, because at the module
     // level the type is no longer implied by where you are standing, and one form everywhere beats
@@ -240,21 +234,19 @@ let listModule(
     let printImplSection(
       entries: List<(String * String * LanguageTools.ProgramTypes.Hash * List<String>)>)
       : Unit =
-      if Stdlib.Bool.not(Stdlib.List.isEmpty(entries)) then
-        Stdlib.printLine(Display.getSectionHeader("impl"))
+      if Bool.not(List.isEmpty(entries)) then
+        printLine(Display.getSectionHeader("impl"))
         entries
-        |> Stdlib.List.iter(fun entry ->
+        |> List.iter(fun entry ->
           let (traitName, typeName, hash, versionsPath) = entry
           let mark = Query.deprecationMarker(depSets, versionsPath, traitName, hash)
-          Stdlib.printLine(
-            $"  implementation of trait \"{traitName}\" for type \"{typeName}\"{mark}")
-
+          printLine($"  implementation of trait \"{traitName}\" for type \"{typeName}\"{mark}")
           if showVersions then printVersionLines(versionsPath, traitName, hash))
 
-        Stdlib.printLine("")
+        printLine("")
 
     Glyphs.kindOrder
-    |> Stdlib.List.iter(fun kind ->
+    |> List.iter(fun kind ->
       match kind with
       | "module" -> ()
       | "type" -> printSection("type", types)
@@ -269,7 +261,7 @@ let listModule(
 
   let answered = Output.answerWithRows(state, pretty, items, fun items -> Listing.rows(items))
   if
-    Stdlib.Bool.not(hasItems)
+    Bool.not(hasItems)
     && deprecated == Query.Deprecated.Hide
     && Query.moduleHasVisibleItems(branchId, modulePath, depSets, Query.Deprecated.Show, internal)
   then
@@ -280,12 +272,12 @@ let listModule(
 
 let execute(state: AppState, args: List<String>): AppState =
   let branchId = state.currentBranchId
-  let deprecated = Query.Deprecated.showIf(Stdlib.List.contains(args, "--include-deprecated"))
-  let internal = Query.Internal.showIf(Stdlib.List.contains(args, "--include-internal"))
-  let showVersions = Stdlib.List.contains(args, "--versions")
+  let deprecated = Query.Deprecated.showIf(List.contains(args, "--include-deprecated"))
+  let internal = Query.Internal.showIf(List.contains(args, "--include-internal"))
+  let showVersions = List.contains(args, "--versions")
   let positional =
     args
-    |> Stdlib.List.filter(fun a ->
+    |> List.filter(fun a ->
       a != "--include-deprecated"
       && a != "--include-internal"
       && a != "--versions"
@@ -303,7 +295,7 @@ let execute(state: AppState, args: List<String>): AppState =
   | [pathArg] ->
     match Traversal.traverse(branchId, state.packageData.currentLocation, pathArg) with
     | Error(errorMsg) ->
-      printErr($"Cannot list {pathArg}: {errorMsg}")
+      printError($"Cannot list {pathArg}: {errorMsg}")
       failed(state)
     | Ok(newLocation) ->
       match newLocation with
@@ -316,7 +308,7 @@ let execute(state: AppState, args: List<String>): AppState =
         listModule(state, branchId, asModule, deprecated, internal, showVersions)
       | At(Type(_)) | At(Value(_)) | At(Fn(_)) | At(Trait(_)) | At(Test(_)) ->
         let locationStr = formatLocation(newLocation)
-        printErr($"'{locationStr}' is not a module.")
+        printError($"'{locationStr}' is not a module.")
         printHint("`dark view` shows one item; `dark ls` lists a module.")
 
         // A trait's own question is which types implement it, and `impls` is the only command that
@@ -329,7 +321,7 @@ let execute(state: AppState, args: List<String>): AppState =
 
         failed(state)
   | _ ->
-    Stdlib.printLine(help(state))
+    printLine(help(state))
     state
 
 
@@ -365,4 +357,4 @@ let help(_state: AppState): String =
     "  ls Darklang.Stdlib.List --versions   - every version of each name"
     ""
     "See also: `tree` for multi-level view, `view` for detailed view" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")

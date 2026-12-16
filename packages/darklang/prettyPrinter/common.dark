@@ -2,12 +2,12 @@ module Darklang.PrettyPrinter
 
 let indent(s: String): String =
   s
-  |> Stdlib.String.split("\n")
-  |> Stdlib.List.map(fun line ->
+  |> String.split("\n")
+  |> List.map(fun line ->
     match line with
     | "" -> ""
     | line -> "  " + line)
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let sign(s: LanguageTools.Sign): String =
@@ -29,20 +29,20 @@ let escapeCharLiteral(s: String): String =
 
 /// One hex digit (0-15) as its source character.
 let __hexDigitChar(n: Int64): String =
-  Stdlib.String.slice("0123456789ABCDEF", n, n + 1) |> Stdlib.Result.withDefault("")
+  String.slice("0123456789ABCDEF", n, n + 1) |> Result.withDefault("")
 
 
 /// Text a `"..."` literal holds as it is: printable ASCII but `"` and `\`.
-val __plainForString = Stdlib.Regex.ofPattern("\\A[ !#-\\[\\]-~]*\\z")
+val __plainForString = Regex.ofPattern("\\A[ !#-\\[\\]-~]*\\z")
 
 
 /// Text a `'...'` literal holds as it is: printable ASCII but `'` and `\`.
-val __plainForChar = Stdlib.Regex.ofPattern("\\A[ -&(-\\[\\]-~]*\\z")
+val __plainForChar = Regex.ofPattern("\\A[ -&(-\\[\\]-~]*\\z")
 
 
 /// Whether <param s> matches <param pattern> whole.
-let __matchesWhole(s: String, pattern: Stdlib.Regex.Regex): Bool =
-  match Stdlib.Regex.scan(s, pattern, Stdlib.Regex.Limit.First, Stdlib.Regex.Collect.TextOnly) with
+let __matchesWhole(s: String, pattern: Regex.Regex): Bool =
+  match Regex.scan(s, pattern, Regex.Limit.First, Regex.Collect.TextOnly) with
   | Ok(([_, _], _)) -> true
   | _ -> false
 
@@ -52,8 +52,8 @@ let __hexDigits(n: Int64, digits: Int64, acc: String): String =
   if digits == 0 then
     acc
   else
-    let q = Stdlib.Int64.checkedDivide(n, 16) |> Stdlib.Result.withDefault(0)
-    let r = Stdlib.Int64.checkedMod(n, 16) |> Stdlib.Result.withDefault(0)
+    let q = Int64.checkedDivide(n, 16) |> Result.withDefault(0)
+    let r = Int64.checkedMod(n, 16) |> Result.withDefault(0)
     __hexDigits(q, digits - 1, __hexDigitChar(r) + acc)
 
 
@@ -100,18 +100,18 @@ let __codepointEscape(cp: Int64): String =
 /// combining accent can't hide the quote from the lexer. U+FFFD is what a bad escape decodes to;
 /// written raw it would read as one, so it is always escaped.
 let __escapeGrapheme(g: String, quote: String): String =
-  let codepoints = Stdlib.String.toCodepoints(g) |> Stdlib.List.map(Stdlib.Int64.fromUInt32)
+  let codepoints = String.toCodepoints(g) |> List.map(Int64.fromUInt32)
   match codepoints with
   | [cp] when cp < 128 -> __escapeAscii(cp, g, quote)
   | [] -> g
   | [first, ...] ->
     let asciiFirst = first < 128
     codepoints
-    |> Stdlib.List.indexedMap(fun(i, cp) ->
+    |> List.indexedMap(fun(i, cp) ->
       let one =
-        Stdlib.Char.fromCodepoint(Stdlib.UInt32.fromInt64(cp) |> Stdlib.Option.withDefault(0))
-        |> Stdlib.Option.map(Stdlib.display)
-        |> Stdlib.Option.withDefault("")
+        Char.fromCodepoint(UInt32.fromInt64(cp) |> Option.withDefault(0))
+        |> Option.map(display)
+        |> Option.withDefault("")
 
       if cp < 128 then
         __escapeAscii(cp, one, quote)
@@ -119,7 +119,7 @@ let __escapeGrapheme(g: String, quote: String): String =
         __codepointEscape(cp)
       else
         one)
-    |> Stdlib.String.join("")
+    |> String.join("")
 
 
 /// <param s> as it is written inside a literal closed by <param quote>: backslashes, controls
@@ -130,24 +130,24 @@ let escapeLiteral(s: String, quote: String): String =
     s
   else
     s
-    |> Stdlib.String.toList
-    |> Stdlib.List.map(fun g -> __escapeGrapheme(Stdlib.display(g), quote))
-    |> Stdlib.String.join("")
+    |> String.toList
+    |> List.map(fun g -> __escapeGrapheme(display(g), quote))
+    |> String.join("")
 
 
 /// The lexer's reserved words, as a set.
 val reservedNames =
   LanguageTools.Parser.keywords
-  |> Stdlib.List.map(fun word -> (word, ()))
-  |> Stdlib.Dict.fromList
+  |> List.map(fun word -> (word, ()))
+  |> Dict.fromList
 
 
 /// A name the lexer reads as a bare identifier, ASCII only: the common case, and cheaper.
-val bareAsciiName = Stdlib.Regex.ofPattern("\\A[A-Za-z_][A-Za-z0-9_']*\\z")
+val bareAsciiName = Regex.ofPattern("\\A[A-Za-z_][A-Za-z0-9_']*\\z")
 
 
 /// The lexer's full rule for a bare identifier.
-val bareName = Stdlib.Regex.ofPattern("\\A[\\p{L}_][\\p{L}\\p{Nd}_']*\\z")
+val bareName = Regex.ofPattern("\\A[\\p{L}_][\\p{L}\\p{Nd}_']*\\z")
 
 
 /// Whether the lexer reads <param name> as one bare identifier: a letter or `_`
@@ -157,12 +157,12 @@ val bareName = Stdlib.Regex.ofPattern("\\A[\\p{L}_][\\p{L}\\p{Nd}_']*\\z")
 /// ones either side of it. The ASCII pattern answers for nearly every name and
 /// allocates less; the second is the lexer's full rule.
 let hasBareShape(name: String): Bool =
-  let first = Stdlib.Regex.Limit.First
-  let textOnly = Stdlib.Regex.Collect.TextOnly
-  match Stdlib.Regex.scan(name, bareAsciiName, first, textOnly) with
+  let first = Regex.Limit.First
+  let textOnly = Regex.Collect.TextOnly
+  match Regex.scan(name, bareAsciiName, first, textOnly) with
   | Ok(([_, _], _)) -> true
   | _ ->
-    match Stdlib.Regex.scan(name, bareName, first, textOnly) with
+    match Regex.scan(name, bareName, first, textOnly) with
     | Ok(([_, _], _)) -> true
     | _ -> false
 
@@ -180,7 +180,7 @@ let formatName(name: String): String =
     name
   else if name == "" then
     "___"
-  else if hasBareShape(name) && Stdlib.Bool.not(Stdlib.Dict.containsKey(reservedNames, name)) then
+  else if hasBareShape(name) && Bool.not(Dict.containsKey(reservedNames, name)) then
     name
   else
     $"`{name}`"
@@ -192,9 +192,7 @@ let formatName(name: String): String =
 let formatFieldName(name: String): String =
   if name == "" then
     "___"
-  else if
-    hasBareShape(name) && Stdlib.Bool.not(Stdlib.List.contains([ "_", "true", "false" ], name))
-  then
+  else if hasBareShape(name) && Bool.not(List.contains([ "_", "true", "false" ], name)) then
     name
   else
     $"`{name}`"
@@ -203,10 +201,10 @@ let formatFieldName(name: String): String =
 /// Print numeric field names without backticks for tuple access such as `t.1`.
 let formatAccessedFieldName(name: String): String =
   let isDigits =
-    Stdlib.Bool.not(Stdlib.String.isEmpty(name))
+    Bool.not(String.isEmpty(name))
     && (name
-        |> Stdlib.String.toList
-        |> Stdlib.List.all(Stdlib.Char.isDigit))
+        |> String.toList
+        |> List.all(Char.isDigit))
 
   if isDigits then name else formatFieldName(name)
 
@@ -215,16 +213,16 @@ let formatAccessedFieldName(name: String): String =
 /// reprinting it. Only trusted when that comes back as a plain `0.xxx` decimal: `00001` reprints as
 /// `1e-5`, and cutting two characters off that gave `0.-5`.
 let processRemainder(remainder: String): String =
-  match $".{remainder}" |> Stdlib.Float64.parse with
+  match $".{remainder}" |> Float64.parse with
   | Ok(floatValue) ->
-    let printed = Stdlib.display(floatValue)
+    let printed = display(floatValue)
     let isPlainDecimal =
       printed
-      |> Stdlib.String.toList
-      |> Stdlib.List.all(fun c -> Stdlib.Char.isDigit(c) || Stdlib.display(c) == ".")
+      |> String.toList
+      |> List.all(fun c -> Char.isDigit(c) || display(c) == ".")
 
-    if isPlainDecimal && Stdlib.String.startsWith(printed, "0.") then
-      Stdlib.String.dropFirst(printed, 2)
+    if isPlainDecimal && String.startsWith(printed, "0.") then
+      String.dropFirst(printed, 2)
     else
       remainder
   | Error(_) -> remainder
@@ -254,7 +252,7 @@ let shortenName(
   modules: List<String>,
   name: String)
   : String =
-  let fullPath = Stdlib.List.prepend(modules, owner)
+  let fullPath = List.prepend(modules, owner)
 
   // `Option` / `Result` and nothing else: the resolver gives these an unconditional stdlib fallback.
   let isAlwaysBare =
@@ -265,7 +263,7 @@ let shortenName(
     name
   else
     let shared = LanguageTools.PackageManager.countMatchingPrefix(currentModule, fullPath)
-    let remaining = Stdlib.List.drop(fullPath, shared)
+    let remaining = List.drop(fullPath, shared)
 
     // Nothing shared: the resolver implies `Darklang.` in front of `Stdlib.` and nothing else, so
     // that is the one real owner that can come off -- `Darklang.LanguageTools.X` printed as
@@ -275,13 +273,13 @@ let shortenName(
     let scaffoldingOwner = owner == "Tests" || owner == "CliScript" || owner == ""
     let remaining =
       match fullPath with
-      | ["Darklang", "Stdlib", ...] when shared == 0 -> Stdlib.List.drop(fullPath, 1)
-      | _ when shared == 0 && scaffoldingOwner -> Stdlib.List.drop(fullPath, 1)
+      | ["Darklang", "Stdlib", ...] when shared == 0 -> List.drop(fullPath, 1)
+      | _ when shared == 0 && scaffoldingOwner -> List.drop(fullPath, 1)
       | _ -> remaining
 
     match remaining with
     | [] -> name
-    | segments -> Stdlib.String.join(segments, ".") + "." + name
+    | segments -> String.join(segments, ".") + "." + name
 
 
 /// How to paint the pieces of a rendered value.

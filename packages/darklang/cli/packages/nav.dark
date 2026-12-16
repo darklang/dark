@@ -7,7 +7,7 @@ let navTo(state: AppState, location: Location): AppState =
     state
   else
     let newHistory =
-      Stdlib.List.append(state.packageData.locationHistory, state.packageData.currentLocation)
+      List.append(state.packageData.locationHistory, state.packageData.currentLocation)
 
     { state with
         prompt = Prompt.Editing.clear(state.prompt)
@@ -27,31 +27,31 @@ let execute(state: AppState, args: List<String>): AppState =
           currentPage = Page.InteractiveNav(session)
           prompt = Prompt.Editing.clear(state.prompt) }
     | Error(message) ->
-      printErr(message)
+      printError(message)
       failed(state)
   | [pathArg] ->
     let branchId = state.currentBranchId
     match Traversal.traverse(branchId, state.packageData.currentLocation, pathArg) with
     | Error(errorMsg) ->
-      printErr($"Navigation to {pathArg} failed: {errorMsg}")
+      printError($"Navigation to {pathArg} failed: {errorMsg}")
       failed(state)
     | Ok(newLocation) ->
       let locationStr = formatLocation(newLocation)
-      Stdlib.printLine(Stdlib.Cli.UI.Colors.success($"Changed to: {locationStr}"))
+      printLine(Cli.UI.Colors.success($"Changed to: {locationStr}"))
 
       // Where you are lives in this session, like a shell's cwd: `dark nav X` from a prompt moves
       // for the length of that one command and nothing after it sees the move. Said out loud,
       // because "Changed to:" on its own reads like it stuck, and the next `dark ls` disagreeing
       // with it is a confusing way to find out.
       if state.nonInteractive then
-        Stderr.note(
+        printNote(
           "  (only for this command -- a location doesn't carry between `dark` invocations. `dark ls <path>` reads elsewhere; `dark` with no arguments keeps one.)")
       else
         ()
 
       navTo(state, newLocation)
   | _ ->
-    Stdlib.printLine(help(state))
+    printLine(help(state))
     state
 
 
@@ -84,4 +84,4 @@ let help(_state: AppState): String =
     "  nav Stdlib/List      - Go to Stdlib.List module"
     "  nav equals           - Go to equals function"
     "  nav Option           - Go to Option type" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")

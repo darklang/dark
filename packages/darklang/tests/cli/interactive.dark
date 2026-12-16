@@ -23,11 +23,11 @@ type Step =
 
 let escape(s: String): String =
   s
-  |> Stdlib.String.replaceAll("\\", "\\\\")
-  |> Stdlib.String.replaceAll("\"", "\\\"")
-  |> Stdlib.String.replaceAll("$", "\\$")
-  |> Stdlib.String.replaceAll("[", "\\[")
-  |> Stdlib.String.replaceAll("]", "\\]")
+  |> String.replaceAll("\\", "\\\\")
+  |> String.replaceAll("\"", "\\\"")
+  |> String.replaceAll("$", "\\$")
+  |> String.replaceAll("[", "\\[")
+  |> String.replaceAll("]", "\\]")
 
 
 /// A Tcl string literal. Built by concatenation rather than interpolation: an expect
@@ -64,7 +64,7 @@ let stepLine(step: Step): String =
 /// Whether this machine can run these tests. The dev container and CI both have expect;
 /// a bare checkout might not, and a test should say so rather than fail obscurely.
 let available(): Bool =
-  Stdlib.Cli.Unix.isCommandAvailable("expect")
+  Cli.Unix.isCommandAvailable("expect")
 
 
 /// Tcl for `child_gone pid`: 1 once the child has exited, whether or not it is reaped yet.
@@ -107,17 +107,12 @@ val untilExit = -1
 
 
 /// Write an expect script to `path` and run it: Ok with its output if it exits 0.
-let runScript(
-  path: String,
-  script: String)
-  : Stdlib.Result.Result<String, String> =
-  match Stdlib.Cli.File.writeBytes(path, Stdlib.Utf8.encode(script)) with
+let runScript(path: String, script: String): Result.Result<String, String> =
+  match Cli.File.writeBytes(path, Utf8.encode(script)) with
   | Error(e) -> Error($"could not write {path}: {e}")
   | Ok(_) ->
     let outcome =
-      Stdlib.Cli.Unix.executeInDirectoryWithOutput(
-        ".",
-        $"expect -f {path} 2>&1")
+      Cli.Unix.executeInDirectoryWithOutput(".", $"expect -f {path} 2>&1")
 
     if outcome.exitCode == 0 then Ok(outcome.stdout) else Error(outcome.stdout)
 
@@ -135,8 +130,8 @@ let drive(
   args: List<String>,
   steps: List<Step>,
   timeoutSeconds: Int64)
-  : Stdlib.Result.Result<String, String> =
-  if Stdlib.Bool.not(available()) then
+  : Result.Result<String, String> =
+  if Bool.not(available()) then
     Error("expect is not installed")
   else
     // Parenthesised: Dark parses pipes greedily, so `Instance.env i |> ...` reads the
@@ -145,16 +140,16 @@ let drive(
     // The workspace rightly refuses to start without one.
     // CI is unset: the pty is a person, and CI would turn prompts off.
     let envPrefix =
-      Stdlib.List.concat(Instance.env(i), [ ("TERM", "xterm-256color") ])
-      |> Stdlib.List.map(fun pair ->
+      List.concat(Instance.env(i), [ ("TERM", "xterm-256color") ])
+      |> List.map(fun pair ->
         let (k, v) = pair
         quoted($"{k}={v}"))
-      |> Stdlib.String.join(" ")
+      |> String.join(" ")
 
     let argString =
       args
-      |> Stdlib.List.map(quoted)
-      |> Stdlib.String.join(" ")
+      |> List.map(quoted)
+      |> String.join(" ")
 
     let telemetryLog = $"{i.dir}/logs/telemetry.jsonl"
 
@@ -167,8 +162,8 @@ let drive(
     // big match_max: with the default, a utf-8 char split across pty reads left the frame's
     // footer in tcl's buffer with no event, so expect sat there till the timeout
     let header =
-      Stdlib.List.concat(
-        [ $"set timeout {Stdlib.display(timeoutSeconds)}"
+      List.concat(
+        [ $"set timeout {display(timeoutSeconds)}"
           "match_max -d 100000"
           "set env(LINES) 50"
           "set env(COLUMNS) 200"
@@ -176,7 +171,7 @@ let drive(
           $"spawn /usr/bin/env -u CI {envPrefix} {quoted(i.cli)} --telemetry {argString}" ],
         awaitStartup(telemetryLog))
 
-    let body = steps |> Stdlib.List.map(fun s -> stepLine(s))
+    let body = steps |> List.map(fun s -> stepLine(s))
 
     // Steps must leave the child ready to exit (send q for a TUI). EOF and
     // successful exit are separate checks; neither may silently time out.
@@ -187,8 +182,7 @@ let drive(
         "exit 0" ]
 
     let script =
-      Stdlib.List.concat(header, Stdlib.List.concat(body, footer))
-      |> Stdlib.String.join("\n")
+      List.concat(header, List.concat(body, footer)) |> String.join("\n")
 
     runScript($"{i.dir}/drive.exp", script)
 
@@ -199,10 +193,9 @@ let expectSteps(
   args: List<String>,
   steps: List<Step>,
   timeoutSeconds: Int64)
-  : Stdlib.Test.Result =
+  : Test.Result =
   match drive(i, args, steps, timeoutSeconds) with
-  | Ok(_) -> Stdlib.Test.Result.Pass
+  | Ok(_) -> Test.Result.Pass
   | Error(transcript) ->
-    let cmd = Stdlib.String.join(args, " ")
-    Stdlib.Test.fail(
-      $"interactive `{cmd}` did not do what was asked:\n{transcript}")
+    let cmd = String.join(args, " ")
+    Test.fail($"interactive `{cmd}` did not do what was asked:\n{transcript}")

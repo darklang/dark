@@ -5,7 +5,7 @@ module Darklang.Cli.Tests.CommandHelp
 
 module Help =
   let shapeFlags(s: Cli.Accepts.Shape): List<String> =
-    Stdlib.List.concat(s.flags, s.valueFlags)
+    List.concat(s.flags, s.valueFlags)
 
 
   let flagsOf(accepts: Cli.Accepts.Accepts): List<String> =
@@ -13,19 +13,19 @@ module Help =
     | Takes(s) -> shapeFlags(s)
     | Subcommands(named, otherwise) ->
       named
-      |> Stdlib.List.map(fun pair -> flagsOf(Stdlib.Tuple2.second(pair)))
-      |> Stdlib.List.flatten
-      |> Stdlib.List.concat(shapeFlags(otherwise))
+      |> List.map(fun pair -> flagsOf(Tuple2.second(pair)))
+      |> List.flatten
+      |> List.concat(shapeFlags(otherwise))
 
 
   // `--all` must not count as mentioned because `--allow-unresolved` is.
   let mentions(help: String, flag: String): Bool =
-    Stdlib.String.split(help, flag)
-    |> Stdlib.List.drop(1)
-    |> Stdlib.List.any(fun rest ->
-      match Stdlib.String.head(rest) with
+    String.split(help, flag)
+    |> List.drop(1)
+    |> List.any(fun rest ->
+      match String.head(rest) with
       | None -> true
-      | Some(c) -> Stdlib.Bool.not(c == '-' || Stdlib.Char.isAlphanumeric(c)))
+      | Some(c) -> Bool.not(c == '-' || Char.isAlphanumeric(c)))
 
 
   // Accepted only so the command can say what replaced them; help has no reason to name them.
@@ -42,45 +42,44 @@ module Help =
   let unmentioned(): List<String> =
     let state = Cli.initState()
     Cli.Registry.allCommands()
-    |> Stdlib.List.map(fun cmd ->
+    |> List.map(fun cmd ->
       let accepts = cmd.accepts
       let help = cmd.help
       let text = help(state)
       flagsOf(accepts())
-      |> Stdlib.List.unique
-      |> Stdlib.List.filter(fun f -> Stdlib.Bool.not(mentions(text, f)))
-      |> Stdlib.List.map(fun f -> $"{cmd.name}: {f}"))
-    |> Stdlib.List.flatten
-    |> Stdlib.List.filter(fun f ->
-      Stdlib.Bool.not(Stdlib.List.contains(retired, f)))
+      |> List.unique
+      |> List.filter(fun f -> Bool.not(mentions(text, f)))
+      |> List.map(fun f -> $"{cmd.name}: {f}"))
+    |> List.flatten
+    |> List.filter(fun f -> Bool.not(List.contains(retired, f)))
 
 
 test mentionsMatchesWholeFlags =
-  Stdlib.Test.all(
-    [ Help.mentions("  --all  every one", "--all") |> Stdlib.Test.equal(true)
-      Help.mentions("  [--all]", "--all") |> Stdlib.Test.equal(true)
-      Help.mentions("  --allow-unresolved", "--all") |> Stdlib.Test.equal(false)
-      Help.mentions("  --depth=N", "--depth") |> Stdlib.Test.equal(true) ])
+  Test.all(
+    [ Help.mentions("  --all  every one", "--all") |> Test.equal(true)
+      Help.mentions("  [--all]", "--all") |> Test.equal(true)
+      Help.mentions("  --allow-unresolved", "--all") |> Test.equal(false)
+      Help.mentions("  --depth=N", "--depth") |> Test.equal(true) ])
 
 
 // A flag `dark <cmd>` takes but `dark <cmd> --help` never names can only be found by reading
 // the source. The failure lists each one.
 test helpNamesEveryAcceptedFlag =
-  Stdlib.List.sort(Help.unmentioned()) |> Stdlib.Test.equal([])
+  List.sort(Help.unmentioned()) |> Test.equal([])
 
 
 // `dark help` prints one line per command; a long description wraps it on an 80-column terminal.
 test descriptionsFitInEightyColumns =
   Cli.Registry.allCommands()
-  |> Stdlib.List.filter(fun cmd -> Stdlib.String.length(cmd.description) > 80)
-  |> Stdlib.List.map(fun cmd -> cmd.name)
-  |> Stdlib.Test.equal([])
+  |> List.filter(fun cmd -> String.length(cmd.description) > 80)
+  |> List.map(fun cmd -> cmd.name)
+  |> Test.equal([])
 
 
 // Match command rows so mentions in other descriptions cannot satisfy the test.
 test helpAllListsCommandsByGroup = Instance.withInstance(fun i ->
   let output = Instance.output(i, [ "help", "all" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(output, "Changes:", "help all is grouped by category")
 
       Instance.says(output, "  nav (cd) -", "the nav row")
@@ -100,15 +99,15 @@ test helpAllListsCommandsByGroup = Instance.withInstance(fun i ->
 // `dark help` fits one screen: a line per group, naming its commands.
 test helpFitsAScreen = Instance.withInstance(fun i ->
   let output = Instance.output(i, [ "help" ])
-  let lines = Stdlib.String.splitOnNewline(output)
-  let wide = lines |> Stdlib.List.filter(fun l -> Stdlib.String.length(l) > 80)
-  Stdlib.Test.all(
-    [ Stdlib.Test.expect(
-        Stdlib.List.length(lines) <= 30,
-        $"help is {Stdlib.display(Stdlib.List.length(lines))} lines:\n{output}")
+  let lines = String.splitOnNewline(output)
+  let wide = lines |> List.filter(fun l -> String.length(l) > 80)
+  Test.all(
+    [ Test.expect(
+        List.length(lines) <= 30,
+        $"help is {display(List.length(lines))} lines:\n{output}")
 
-      Stdlib.Test.expect(
-        Stdlib.List.isEmpty(wide),
+      Test.expect(
+        List.isEmpty(wide),
         $"""lines over 80 columns: {Stdlib.String.join(wide, " | ")}""")
 
       Instance.says(
@@ -123,7 +122,7 @@ test helpFitsAScreen = Instance.withInstance(fun i ->
 test helpGroupSaysWhatEachCommandDoes = Instance.withInstance(fun i ->
   let output = Instance.output(i, [ "help", "writing" ])
   let (code, _) = Instance.ran(i, [ "help", "nosuchgroup" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(output, "Writing code:", "the group's title")
       Instance.says(output, "  fn (function) -", "the fn row")
       Instance.doesNotSay(output, "  nav (cd) -", "only that group")
@@ -133,20 +132,16 @@ test helpGroupSaysWhatEachCommandDoes = Instance.withInstance(fun i ->
 // `help <word>` reads a group first, so no group word may shadow a command or an alias.
 test noGroupWordIsACommand =
   Cli.Registry.groupKeys
-  |> Stdlib.List.map(fun((key, _)) -> key)
-  |> Stdlib.List.filter(fun key ->
-    Stdlib.Result.isOk(
-      Cli.Registry.findCommand(Cli.Registry.allCommands(), key)))
-  |> Stdlib.Test.equal([])
+  |> List.map(fun((key, _)) -> key)
+  |> List.filter(fun key ->
+    Result.isOk(Cli.Registry.findCommand(Cli.Registry.allCommands(), key)))
+  |> Test.equal([])
 
 
 // Every group in `commandGroups` has a word.
 test everyGroupHasAWord =
-  let titles =
-    Cli.Registry.groupKeys |> Stdlib.List.map(fun((_, title)) -> title)
-
+  let titles = Cli.Registry.groupKeys |> List.map(fun((_, title)) -> title)
   Cli.Registry.commandGroups()
-  |> Stdlib.List.map(fun((name, _)) -> name)
-  |> Stdlib.List.filter(fun name ->
-    Stdlib.Bool.not(Stdlib.List.contains(titles, name)))
-  |> Stdlib.Test.equal([])
+  |> List.map(fun((name, _)) -> name)
+  |> List.filter(fun name -> Bool.not(List.contains(titles, name)))
+  |> Test.equal([])

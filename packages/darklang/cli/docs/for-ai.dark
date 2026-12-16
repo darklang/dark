@@ -9,6 +9,9 @@ let content(): String =
 Saved code lives in a persistent package tree, not in files. Use your own
 namespace; `Darklang` is reserved.
 
+Standard library names need no prefix: `printLine`, `List.map`. Write
+`Stdlib.X` only where something closer has the same name.
+
 On a branch (`--branch <name>`), finish with `commit`, then stop and say the
 branch name. Don't merge it: a person does.
 
@@ -34,13 +37,13 @@ Save related declarations in one batch; test and run them in the same command.
   let main(args: List<String>): Int64 =
     match args with
     | [ name ] ->
-      Stdlib.printLine(greeting(name))
+      printLine(greeting(name))
       0
     | _ ->
-      Stdlib.printErrorLine("usage: greet <name>")
+      printErrorLine("usage: greet <name>")
       2
   module Tests =
-    test hello = Me.Greet.greeting("Ada") |> Stdlib.Test.equal("Hello, Ada")
+    test hello = Me.Greet.greeting("Ada") |> Test.equal("Hello, Ada")
   EOF
   # args = ["Ada"]; stdin is piped in as usual
 
@@ -52,7 +55,7 @@ nothing, gets its arguments as `args`, and its last value is the exit code
 (Unit is 0); see `docs scripts`.
 
   run - Ada <<'EOF'                      # `-`: script on stdin
-  Stdlib.printLine("Hello, " + Stdlib.String.join(args, " "))
+  printLine("Hello, " + String.join(args, " "))
   EOF
 
 Use a module for code you will rerun, test, edit or serve. `import <file> /Me.X`
@@ -101,56 +104,56 @@ in what reads or writes to keep code pure.
 ## Functions most programs need
 
 Most functions that can fail return a Result or an Option: unwrap with `match`,
-`Stdlib.Result.withDefault(r, x)`, or `r?` in a function that returns a Result.
+`Result.withDefault(r, x)`, or `r?` in a function that returns a Result.
 A few operations raise a runtime error instead: `/` or `%` by 0, and an integer
 `**` with a negative exponent. Check the operand first.
 
 Can fail:
-  Stdlib.Int64.parse(s)   Stdlib.Float64.parse(s)   // Result
-  Stdlib.String.slice(s, from, to)                  // Result
-  Stdlib.Utf8.decode(bytes)                         // Result
-  Stdlib.Json.parse<Profile>(text)                  // Result
-  Stdlib.Json.parse<Stdlib.AltJson.Json>(text)      // any shape
-  Stdlib.Cli.File.readText(path)                    // Result<_, Posix.Error>
-  Stdlib.Cli.File.writeText(path, s)                // the same
-  Stdlib.HttpClient.get(url, [("user-agent", "me")])
+  Int64.parse(s)   Float64.parse(s)                 // Result
+  String.slice(s, from, to)                         // Result
+  Utf8.decode(bytes)                                // Result
+  Json.parse<Profile>(text)                         // Result
+  Json.parse<AltJson.Json>(text)                    // any shape
+  Cli.File.readText(path)                           // Result<_, Posix.Error>
+  Cli.File.writeText(path, s)                       // the same
+  HttpClient.get(url, [("user-agent", "me")])
                                        // Result; r.statusCode, r.body
-  Stdlib.HttpClient.Response.text(r)   // Result; r.body is Bytes, this is text
-  Stdlib.List.getAt(xs, i)   Stdlib.List.randomElement(xs)       // Option
-  Stdlib.Dict.get(d, k)                // Option; Stdlib.Dict.set(d, k, v) adds
-  Stdlib.Cli.Stdin.readLineOrEnd()     // Option; None at end of input
-  Stdlib.Decimal.round(19.999dec, 2)   // Result: Ok(20.00dec)
+  HttpClient.Response.text(r)          // Result; r.body is Bytes, this is text
+  List.getAt(xs, i)   List.randomElement(xs)                     // Option
+  Dict.get(d, k)                       // Option; Dict.set(d, k, v) adds
+  Cli.Stdin.readLineOrEnd()            // Option; None at end of input
+  Decimal.round(19.999dec, 2)          // Result: Ok(20.00dec)
 
 Return a plain value (no Result or Option):
-  Stdlib.String.split(s, ",")   Stdlib.String.join(xs, ",")
-  Stdlib.String.trim(s)   Stdlib.String.fromChar(c)
-  Stdlib.List.contains(xs, x)   Stdlib.Json.serialize<Profile>(v)
-  Stdlib.Int64.toFloat64(n)   Stdlib.Float64.round(x)   // round gives an Int64
-  Stdlib.Int64.random(1, 6)                             // both ends included
-  Stdlib.DateTime.now()   Stdlib.DateTime.subtractMs(later, earlier)
+  String.split(s, ",")   String.join(xs, ",")
+  String.trim(s)   String.fromChar(c)
+  List.contains(xs, x)   Json.serialize<Profile>(v)
+  Int64.toFloat64(n)   Float64.round(x)                 // round gives an Int64
+  Int64.random(1, 6)                                    // both ends included
+  DateTime.now()   DateTime.subtractMs(later, earlier)
                                                         // gap in ms, an Int64
-  Stdlib.Cli.Posix.sleep(1000.0)                        // ms, as a Float64
-  Stdlib.List.indexedMap(xs, fun(i, x) -> $"{i}: {x}")
-  Stdlib.max(a, b)   Stdlib.abs(n)
-  Stdlib.Dict.update(d, k, fun old -> Some(...))   // old: Option; None removes
-  Stdlib.List.sortBy(xs, fun x -> (x.rank, x.id))  // tuple keys sort in order;
-                                  // then Stdlib.List.reverse for descending
+  Cli.Posix.sleep(1000.0)                               // ms, as a Float64
+  List.indexedMap(xs, fun(i, x) -> $"{i}: {x}")
+  max(a, b)   abs(n)
+  Dict.update(d, k, fun old -> Some(...))          // old: Option; None removes
+  List.sortBy(xs, fun x -> (x.rank, x.id))         // tuple keys sort in order;
+                                  // then List.reverse for descending
 
 Easy to miss:
-  Stdlib.Cli.Process.run("git", ["status"])
+  Cli.Process.run("git", ["status"])
                                    // Result; out.exitCode, out.stdout, no shell
-  Stdlib.Csv.parse(text)           // Result<List<List<String>>, ...>
-  Stdlib.Crypto.sha256(bytes)      // Bytes, not hex
-  Stdlib.Html.escapeHtml(s)
-  Stdlib.Cli.File.exists(path)   Stdlib.Cli.Dir.exists(path)
+  Csv.parse(text)                  // Result<List<List<String>>, ...>
+  Crypto.sha256(bytes)             // Bytes, not hex
+  Html.escapeHtml(s)
+  Cli.File.exists(path)   Cli.Dir.exists(path)
                                    // Bool; relative to the current dir
-  Stdlib.Cli.Dir.createRecursive(path)   // Result
-  Stdlib.Cli.Dir.listFullPaths(dir)
+  Cli.Dir.createRecursive(path)          // Result
+  Cli.Dir.listFullPaths(dir)
                        // Result; files are in Cli.File, folders in Cli.Dir
-  Stdlib.Json.serialize(v)               // an enum case is {"Case":[fields]}
-  Stdlib.DateTime.format(d, "%Y-%m-%d")  // Result; % directives, not yyyy-MM-dd
+  Json.serialize(v)                      // an enum case is {"Case":[fields]}
+  DateTime.format(d, "%Y-%m-%d")         // Result; % directives, not yyyy-MM-dd
 
-These exist too (`Stdlib.` in front; `docs signatures <module>` gives types):
+These exist too, all in Stdlib (`docs signatures <module>` gives types):
   Bool: not
   Bytes: length
   Char: isAlphanumeric, isDigit, isLetter, isWhitespace
@@ -193,7 +196,7 @@ These exist too (`Stdlib.` in front; `docs signatures <module>` gives types):
   write `\"…\"`.
 - A lambda takes no type annotations: `fun x -> x + 1`, not
   `fun (x: Int64) -> ...`.
-- `"\r\n"` is one Char; split lines with `Stdlib.String.splitOnNewline(s)`.
+- `"\r\n"` is one Char; split lines with `String.splitOnNewline(s)`.
 - A Dict type names both key and value: `Dict<String, Float64>`; an empty one is
   `Dict {}`.
 - `{ s with count = 1 }` updates a record. `Some((a, b))` keeps the tuple's
@@ -201,9 +204,9 @@ These exist too (`Stdlib.` in front; `docs signatures <module>` gives types):
 - `|>` passes the first argument; an `if` or `match` on its left needs
   parentheses.
 - An HTTP request runs in the background until used. To time one,
-  `Stdlib.await(...)` it before reading the clock again. `List.map` overlaps
+  `await(...)` it before reading the clock again. `List.map` overlaps
   only bare `HttpClient.get`s; to fetch and read many at once, use
-  `Stdlib.Exec.parallelMap(urls, fetch)`.
+  `Exec.parallelMap(urls, fetch)`.
 
 ## Output, exit codes and logs
 

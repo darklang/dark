@@ -8,21 +8,21 @@ module Darklang.LanguageTools.AtRestTypeChecker.Suffixes
 let droppable(branchId: Uuid, ops: List<ProgramTypes.PackageOp>): Dict<String, Bool> =
   let sized =
     ops
-    |> Stdlib.List.map(fun op ->
+    |> List.map(fun op ->
       match op with
       | AddFn(fn) -> sizedIn(fn.body)
       | AddValue(value) -> sizedIn(value.body)
       | AddTest(test) -> sizedIn(test.body)
       | _ -> [])
-    |> Stdlib.List.flatten
-    |> Stdlib.Dict.fromList
+    |> List.flatten
+    |> Dict.fromList
 
-  if Stdlib.Dict.isEmpty(sized) then
+  if Dict.isEmpty(sized) then
     Dict {}
   else
     let bareOps =
       ops
-      |> Stdlib.List.map(fun op ->
+      |> List.map(fun op ->
         match op with
         | AddFn(fn) -> ProgramTypes.PackageOp.AddFn({ fn with body = bare(fn.body) })
         | AddValue(value) -> ProgramTypes.PackageOp.AddValue({ value with body = bare(value.body) })
@@ -30,16 +30,13 @@ let droppable(branchId: Uuid, ops: List<ProgramTypes.PackageOp>): Dict<String, B
         | other -> other)
 
     (checkPackageOpsOn(branchId, bareOps)).items
-    |> Stdlib.List.map(fun item -> item.resolutions)
-    |> Stdlib.List.flatten
-    |> Stdlib.List.fold(Dict {}, fun(found, r) ->
+    |> List.map(fun item -> item.resolutions)
+    |> List.flatten
+    |> List.fold(Dict {}, fun(found, r) ->
       match r with
       | Literal(at, typ) ->
-        let key = Stdlib.display(at)
-        if Stdlib.Dict.get(sized, key) == Some(typ) then
-          Stdlib.Dict.set(found, key, true)
-        else
-          found
+        let key = display(at)
+        if Dict.get(sized, key) == Some(typ) then Dict.set(found, key, true) else found
       | _ -> found)
 
 
@@ -53,17 +50,16 @@ let sizedIn(e: ProgramTypes.Expr): List<(String * Model.Ty)> =
         match node with
         | Expression(e) ->
           match bareExpr(e) with
-          | Some((_, typ)) ->
-            Stdlib.List.prepend(found, (Stdlib.display(ProgramTypes.Expr.toID(e)), typ))
+          | Some((_, typ)) -> List.prepend(found, (display(ProgramTypes.Expr.toID(e)), typ))
           | None -> found
         | MatchPattern(p) ->
           match barePatternOf(p) with
-          | Some((id, _, typ)) -> Stdlib.List.prepend(found, (Stdlib.display(id), typ))
+          | Some((id, _, typ)) -> List.prepend(found, (display(id), typ))
           | None -> found
         | _ -> found
 
       let (_, children) = NodeIds.children(node)
-      walk(Stdlib.List.concat(children, rest), found)
+      walk(List.concat(children, rest), found)
 
   walk([ NodeIds.Node.Expression(e) ], [])
 
@@ -72,19 +68,19 @@ let sizedIn(e: ProgramTypes.Expr): List<(String * Model.Ty)> =
 /// a bare one can't hold.
 let bareExpr(e: ProgramTypes.Expr): Option<(ProgramTypes.Expr * Model.Ty)> =
   let int(id: UInt64, written: String, typ: Model.Ty): Option<(ProgramTypes.Expr * Model.Ty)> =
-    asInt64(written) |> Stdlib.Option.map(fun n -> (ProgramTypes.Expr.EInt64(id, n), typ))
+    asInt64(written) |> Option.map(fun n -> (ProgramTypes.Expr.EInt64(id, n), typ))
 
   match e with
-  | EInt8(id, n) -> int(id, Stdlib.display(n), Model.Ty.TInt8)
-  | EUInt8(id, n) -> int(id, Stdlib.display(n), Model.Ty.TUInt8)
-  | EInt16(id, n) -> int(id, Stdlib.display(n), Model.Ty.TInt16)
-  | EUInt16(id, n) -> int(id, Stdlib.display(n), Model.Ty.TUInt16)
-  | EInt32(id, n) -> int(id, Stdlib.display(n), Model.Ty.TInt32)
-  | EUInt32(id, n) -> int(id, Stdlib.display(n), Model.Ty.TUInt32)
-  | EUInt64(id, n) -> int(id, Stdlib.display(n), Model.Ty.TUInt64)
-  | EInt128(id, n) -> int(id, Stdlib.display(n), Model.Ty.TInt128)
-  | EUInt128(id, n) -> int(id, Stdlib.display(n), Model.Ty.TUInt128)
-  | EBigInt(id, n) -> int(id, Stdlib.display(n), Model.Ty.TBigInt)
+  | EInt8(id, n) -> int(id, display(n), Model.Ty.TInt8)
+  | EUInt8(id, n) -> int(id, display(n), Model.Ty.TUInt8)
+  | EInt16(id, n) -> int(id, display(n), Model.Ty.TInt16)
+  | EUInt16(id, n) -> int(id, display(n), Model.Ty.TUInt16)
+  | EInt32(id, n) -> int(id, display(n), Model.Ty.TInt32)
+  | EUInt32(id, n) -> int(id, display(n), Model.Ty.TUInt32)
+  | EUInt64(id, n) -> int(id, display(n), Model.Ty.TUInt64)
+  | EInt128(id, n) -> int(id, display(n), Model.Ty.TInt128)
+  | EUInt128(id, n) -> int(id, display(n), Model.Ty.TUInt128)
+  | EBigInt(id, n) -> int(id, display(n), Model.Ty.TBigInt)
   | EFloat32(id, sign, whole, fraction) ->
     Some((ProgramTypes.Expr.EFloat64(id, sign, whole, fraction), Model.Ty.TFloat32))
   | _ -> None
@@ -99,20 +95,19 @@ let barePatternOf(
     written: String,
     typ: Model.Ty)
     : Option<(UInt64 * ProgramTypes.MatchPattern * Model.Ty)> =
-    asInt64(written)
-    |> Stdlib.Option.map(fun n -> (id, ProgramTypes.MatchPattern.MPInt64(id, n), typ))
+    asInt64(written) |> Option.map(fun n -> (id, ProgramTypes.MatchPattern.MPInt64(id, n), typ))
 
   match p with
-  | MPInt8(id, n) -> int(id, Stdlib.display(n), Model.Ty.TInt8)
-  | MPUInt8(id, n) -> int(id, Stdlib.display(n), Model.Ty.TUInt8)
-  | MPInt16(id, n) -> int(id, Stdlib.display(n), Model.Ty.TInt16)
-  | MPUInt16(id, n) -> int(id, Stdlib.display(n), Model.Ty.TUInt16)
-  | MPInt32(id, n) -> int(id, Stdlib.display(n), Model.Ty.TInt32)
-  | MPUInt32(id, n) -> int(id, Stdlib.display(n), Model.Ty.TUInt32)
-  | MPUInt64(id, n) -> int(id, Stdlib.display(n), Model.Ty.TUInt64)
-  | MPInt128(id, n) -> int(id, Stdlib.display(n), Model.Ty.TInt128)
-  | MPUInt128(id, n) -> int(id, Stdlib.display(n), Model.Ty.TUInt128)
-  | MPBigInt(id, n) -> int(id, Stdlib.display(n), Model.Ty.TBigInt)
+  | MPInt8(id, n) -> int(id, display(n), Model.Ty.TInt8)
+  | MPUInt8(id, n) -> int(id, display(n), Model.Ty.TUInt8)
+  | MPInt16(id, n) -> int(id, display(n), Model.Ty.TInt16)
+  | MPUInt16(id, n) -> int(id, display(n), Model.Ty.TUInt16)
+  | MPInt32(id, n) -> int(id, display(n), Model.Ty.TInt32)
+  | MPUInt32(id, n) -> int(id, display(n), Model.Ty.TUInt32)
+  | MPUInt64(id, n) -> int(id, display(n), Model.Ty.TUInt64)
+  | MPInt128(id, n) -> int(id, display(n), Model.Ty.TInt128)
+  | MPUInt128(id, n) -> int(id, display(n), Model.Ty.TUInt128)
+  | MPBigInt(id, n) -> int(id, display(n), Model.Ty.TBigInt)
   | MPFloat32(id, sign, whole, fraction) ->
     Some((id, ProgramTypes.MatchPattern.MPFloat64(id, sign, whole, fraction), Model.Ty.TFloat32))
   | _ -> None
@@ -120,16 +115,14 @@ let barePatternOf(
 
 /// <param written> as an Int64, if it is one.
 let asInt64(written: String): Option<Int64> =
-  match Stdlib.Int64.parse(written) with
+  match Int64.parse(written) with
   | Ok(n) -> Some(n)
   | Error(_) -> None
 
 
 /// <param e> with every sized number <fn bareExpr> takes written bare.
 let bare(e: ProgramTypes.Expr): ProgramTypes.Expr =
-  let all(es: List<ProgramTypes.Expr>): List<ProgramTypes.Expr> =
-    Stdlib.List.map(es, fun e -> bare(e))
-
+  let all(es: List<ProgramTypes.Expr>): List<ProgramTypes.Expr> = List.map(es, fun e -> bare(e))
   match bareExpr(e) with
   | Some((written, _)) -> written
   | None ->
@@ -137,22 +130,18 @@ let bare(e: ProgramTypes.Expr): ProgramTypes.Expr =
     | EString(id, segments) ->
       ProgramTypes.Expr.EString(
         id,
-        Stdlib.List.map(segments, fun s ->
+        List.map(segments, fun s ->
           match s with
           | StringInterpolation(inner) ->
             ProgramTypes.StringSegment.StringInterpolation(bare(inner))
           | text -> text))
     | EList(id, items) -> ProgramTypes.Expr.EList(id, all(items))
     | EDict(id, entries) ->
-      ProgramTypes.Expr.EDict(id, Stdlib.List.map(entries, fun((k, v)) -> (bare(k), bare(v))))
+      ProgramTypes.Expr.EDict(id, List.map(entries, fun((k, v)) -> (bare(k), bare(v))))
     | ETuple(id, first, second, rest) ->
       ProgramTypes.Expr.ETuple(id, bare(first), bare(second), all(rest))
     | ERecord(id, name, typeArgs, fields) ->
-      ProgramTypes.Expr.ERecord(
-        id,
-        name,
-        typeArgs,
-        Stdlib.List.map(fields, fun((n, v)) -> (n, bare(v))))
+      ProgramTypes.Expr.ERecord(id, name, typeArgs, List.map(fields, fun((n, v)) -> (n, bare(v))))
     | EEnum(id, name, typeArgs, caseName, fields) ->
       ProgramTypes.Expr.EEnum(id, name, typeArgs, caseName, all(fields))
     | ELet(id, pattern, typ, value, body) ->
@@ -161,22 +150,18 @@ let bare(e: ProgramTypes.Expr): ProgramTypes.Expr =
       ProgramTypes.Expr.ERecordFieldAccess(id, bare(record), field)
     | EUnwrap(id, operand) -> ProgramTypes.Expr.EUnwrap(id, bare(operand))
     | EIf(id, cond, thenExpr, elseExpr) ->
-      ProgramTypes.Expr.EIf(
-        id,
-        bare(cond),
-        bare(thenExpr),
-        Stdlib.Option.map(elseExpr, fun e -> bare(e)))
+      ProgramTypes.Expr.EIf(id, bare(cond), bare(thenExpr), Option.map(elseExpr, fun e -> bare(e)))
     | EMatch(id, arg, cases) ->
       ProgramTypes.Expr.EMatch(
         id,
         bare(arg),
-        Stdlib.List.map(cases, fun c ->
+        List.map(cases, fun c ->
           ProgramTypes.MatchCase
             { pat = barePattern(c.pat)
-              whenCondition = Stdlib.Option.map(c.whenCondition, fun e -> bare(e))
+              whenCondition = Option.map(c.whenCondition, fun e -> bare(e))
               rhs = bare(c.rhs) }))
     | EPipe(id, lhs, parts) ->
-      ProgramTypes.Expr.EPipe(id, bare(lhs), Stdlib.List.map(parts, fun part -> barePipe(part)))
+      ProgramTypes.Expr.EPipe(id, bare(lhs), List.map(parts, fun part -> barePipe(part)))
     | EInfix(id, infix, lhs, rhs, choice) ->
       ProgramTypes.Expr.EInfix(id, infix, bare(lhs), bare(rhs), choice)
     | ELambda(id, patterns, body) -> ProgramTypes.Expr.ELambda(id, patterns, bare(body))
@@ -186,15 +171,13 @@ let bare(e: ProgramTypes.Expr): ProgramTypes.Expr =
       ProgramTypes.Expr.ERecordUpdate(
         id,
         bare(record),
-        Stdlib.List.map(updates, fun((n, v)) -> (n, bare(v))))
+        List.map(updates, fun((n, v)) -> (n, bare(v))))
     | EStatement(id, first, next) -> ProgramTypes.Expr.EStatement(id, bare(first), bare(next))
     | other -> other
 
 
 let barePipe(part: ProgramTypes.PipeExpr): ProgramTypes.PipeExpr =
-  let all(es: List<ProgramTypes.Expr>): List<ProgramTypes.Expr> =
-    Stdlib.List.map(es, fun e -> bare(e))
-
+  let all(es: List<ProgramTypes.Expr>): List<ProgramTypes.Expr> = List.map(es, fun e -> bare(e))
   match part with
   | EPipeVariable(id, name, args) -> ProgramTypes.PipeExpr.EPipeVariable(id, name, all(args))
   | EPipeLambda(id, patterns, body) -> ProgramTypes.PipeExpr.EPipeLambda(id, patterns, bare(body))
@@ -208,7 +191,7 @@ let barePipe(part: ProgramTypes.PipeExpr): ProgramTypes.PipeExpr =
 
 let barePattern(p: ProgramTypes.MatchPattern): ProgramTypes.MatchPattern =
   let all(ps: List<ProgramTypes.MatchPattern>): List<ProgramTypes.MatchPattern> =
-    Stdlib.List.map(ps, fun p -> barePattern(p))
+    List.map(ps, fun p -> barePattern(p))
 
   match barePatternOf(p) with
   | Some((_, written, _)) -> written
@@ -223,7 +206,5 @@ let barePattern(p: ProgramTypes.MatchPattern): ProgramTypes.MatchPattern =
     | MPOr(id, alternatives) -> ProgramTypes.MatchPattern.MPOr(id, all(alternatives))
     | MPAs(id, inner, name) -> ProgramTypes.MatchPattern.MPAs(id, barePattern(inner), name)
     | MPRecord(id, fields) ->
-      ProgramTypes.MatchPattern.MPRecord(
-        id,
-        Stdlib.List.map(fields, fun((n, p)) -> (n, barePattern(p))))
+      ProgramTypes.MatchPattern.MPRecord(id, List.map(fields, fun((n, p)) -> (n, barePattern(p))))
     | other -> other

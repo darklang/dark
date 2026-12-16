@@ -6,7 +6,7 @@ module Darklang.SCM.Tests.Cli
 /// `dark hash <name>`.
 let hashOf(dark: Cli.Tests.Instance.T, name: String): String =
   let (_, out, _) = exec(dark, [ "hash", name ])
-  Stdlib.String.trim(out)
+  String.trim(out)
 
 
 /// `dark view <name> --raw`, which is what `dark edit` and `dark import` round-trip.
@@ -111,7 +111,7 @@ test deleteStillRefusesAfterARename =
 let callersFollowTheNewName(
   dark: Cli.Tests.Instance.T,
   m: String)
-  : List<Stdlib.Test.Result> =
+  : List<Test.Result> =
   let p = $"Tests.{m}"
   let setup =
     [ saveNumber(dark, $"{p}.fmt", "7461")
@@ -128,7 +128,7 @@ let callersFollowTheNewName(
   let (_, jsonDependencies, _) =
     exec(dark, [ "deps", "uses", $"{p}.caller", "--json" ])
 
-  Stdlib.List.flatten(
+  List.flatten(
     [ setup
       [ renamed
         same(
@@ -258,7 +258,7 @@ let callersFollowTheNewName(
 let restoredContentPropagates(
   dark: Cli.Tests.Instance.T,
   m: String)
-  : List<Stdlib.Test.Result> =
+  : List<Test.Result> =
   let p = $"Tests.{m}"
   [ saveNumber(dark, $"{p}.restored", "7464")
     commit(dark, $"{m} restore fixture")
@@ -290,7 +290,7 @@ let restoredContentPropagates(
 let recursiveReferencesFollowTheRename(
   dark: Cli.Tests.Instance.T,
   m: String)
-  : List<Stdlib.Test.Result> =
+  : List<Test.Result> =
   let p = $"Tests.{m}"
   // Saved first so the recursive call can resolve.
   [ save(dark, $"{p}.recursive", "let recursive(n: Int64): Int64 = 0")
@@ -333,10 +333,10 @@ let recursiveReferencesFollowTheRename(
 /// <param steps> on a branch started off main.
 let onABranch(
   dark: Cli.Tests.Instance.T,
-  steps: Cli.Tests.Instance.T -> List<Stdlib.Test.Result>)
-  : List<Stdlib.Test.Result> =
+  steps: Cli.Tests.Instance.T -> List<Test.Result>)
+  : List<Test.Result> =
   let switched = switch(dark, "renbr")
-  Stdlib.List.prepend(steps(dark), switched)
+  List.prepend(steps(dark), switched)
 
 
 test aRenamedItemsCallersFollowTheNewName =
@@ -543,7 +543,7 @@ let discardRenameBy(
   dark: Cli.Tests.Instance.T,
   p: String,
   discardName: String)
-  : List<Stdlib.Test.Result> =
+  : List<Test.Result> =
   [ run(dark, [ "rename", $"{p}.old", $"{p}.moved" ])
     run(dark, [ "discard", discardName, "-y" ])
     evals(dark, $"{p}.old()", "582731", "discard restores the old binding")
@@ -555,7 +555,7 @@ let discardRenameBy(
 let discardEitherName(
   dark: Cli.Tests.Instance.T,
   p: String)
-  : List<Stdlib.Test.Result> =
+  : List<Test.Result> =
   let setup =
     [ saveNumber(dark, $"{p}.old", "582731")
       save(dark, $"{p}.caller", $"(): Int64 = {p}.old()")
@@ -563,14 +563,14 @@ let discardEitherName(
 
   let byNew = discardRenameBy(dark, p, $"{p}.moved")
   let byOld = discardRenameBy(dark, p, $"{p}.old")
-  Stdlib.List.flatten([ setup, byNew, byOld ])
+  List.flatten([ setup, byNew, byOld ])
 
 
 test aRenameCanBeDiscardedByEitherName = scenario(fun dark ->
   let mainSide = discardEitherName(dark, "Tests.RenameDiscardMain")
   let toBranch = switch(dark, "rename-discard-branch")
   let branchSide = discardEitherName(dark, "Tests.RenameDiscardBranch")
-  Stdlib.List.flatten([ mainSide, [ toBranch ], branchSide ]))
+  List.flatten([ mainSide, [ toBranch ], branchSide ]))
 
 
 test renameIntoAReusedLocationKeepsSourceReferences = scenario(fun dark ->
@@ -615,7 +615,7 @@ let renamesCompose(
   branch: String,
   first: String,
   second: String)
-  : List<Stdlib.Test.Result> =
+  : List<Test.Result> =
   [ saveNumber(dark, $"{p}.a", "582751")
     saveNumber(dark, $"{p}.b", "582752")
     save(dark, $"{p}.caller", $"(): Int64 = {p}.a() + {p}.b()")
@@ -656,7 +656,7 @@ test independentRenamesComposeInEitherMergeOrder = scenario(fun dark ->
       "b",
       "a")
 
-  Stdlib.List.flatten([ forward, reverse ]))
+  List.flatten([ forward, reverse ]))
 
 
 /// A caller written on a branch against an older version arrives through merge already moved to
@@ -685,7 +685,7 @@ test aRenameIncludesACallerArrivingThroughMerge = scenario(fun dark ->
       run(dark, [ "rename", $"{p}.foo", $"{p}.bar" ]) ]
 
   let after = hashOf(dark, $"{p}.caller")
-  Stdlib.List.flatten(
+  List.flatten(
     [ setup
       merged
       [ same(after, hash, "rename preserves the caller's version")
@@ -748,11 +748,11 @@ test aReusedCallerKeepsItsOwnReferenceNames = scenario(fun dark ->
 
 test aRepeatedBranchBodyRevertKeepsItsNewAlias = scenario(fun dark ->
   let p = "Tests.RevertAlias"
-  let revise(body: String): List<Stdlib.Test.Result> =
+  let revise(body: String): List<Test.Result> =
     [ save(dark, $"{p}.caller", $"(): Int64 = {p}.{body}")
       commit(dark, "caller revision") ]
 
-  let undoTo(body: String): List<Stdlib.Test.Result> =
+  let undoTo(body: String): List<Test.Result> =
     [ run(dark, [ "undo", $"{p}.caller" ])
       says(
         dark,
@@ -769,8 +769,8 @@ test aRepeatedBranchBodyRevertKeepsItsNewAlias = scenario(fun dark ->
   // Restating the binding must not lose that edit.
   let revisions =
     [ "a() + 1", "a() + 2", "a() + 1", "b() + 2" ]
-    |> Stdlib.List.map(revise)
-    |> Stdlib.List.flatten
+    |> List.map(revise)
+    |> List.flatten
 
   let kept =
     says(
@@ -781,8 +781,8 @@ test aRepeatedBranchBodyRevertKeepsItsNewAlias = scenario(fun dark ->
 
   let undos =
     [ "a() + 1", "a() + 2", "a() + 1" ]
-    |> Stdlib.List.map(undoTo)
-    |> Stdlib.List.flatten
+    |> List.map(undoTo)
+    |> List.flatten
 
   // A later alias-only edit must not be folded into the earlier override.
   let aliasEdit =
@@ -810,7 +810,7 @@ test aRepeatedBranchBodyRevertKeepsItsNewAlias = scenario(fun dark ->
         "910022",
         "the newly chosen alias propagates") ]
 
-  Stdlib.List.flatten([ setup, revisions, [ kept ], undos, aliasEdit ]))
+  List.flatten([ setup, revisions, [ kept ], undos, aliasEdit ]))
 
 
 test mainPromotionKeepsABranchCallersOriginalAlias = scenario(fun dark ->

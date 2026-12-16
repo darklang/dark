@@ -18,8 +18,7 @@ type AnEnum =
 
 
 test construction =
-  Cols2 { col1 = 1, col2 = 3 }
-  |> Stdlib.Test.equal(Cols2 { col1 = 1, col2 = 3 })
+  Cols2 { col1 = 1, col2 = 3 } |> Test.equal(Cols2 { col1 = 1, col2 = 3 })
 
 
 test fieldErrorRaises =
@@ -34,9 +33,7 @@ module WithTypeArgs =
 
   type CoOwner<'a> = Owner<'a>
 
-
-  test aliasWithTypeArg =
-    Owner { item = 5 } |> Stdlib.Test.equal(CoOwner { item = 5 })
+  test aliasWithTypeArg = Owner { item = 5 } |> Test.equal(CoOwner { item = 5 })
 
 
   type C<'c> =
@@ -55,8 +52,7 @@ module WithTypeArgs =
     a.b.c.v
 
 
-  test nestedTypeArgs =
-    getC(A { b = B { c = C { v = 5 } } }) |> Stdlib.Test.equal(5)
+  test nestedTypeArgs = getC(A { b = B { c = C { v = 5 } } }) |> Test.equal(5)
 
 
 module InvalidCols =
@@ -136,9 +132,8 @@ module InvalidType =
             Cli.Eval.Harmful.Halt) with
     | Error(Runtime(error, _, _)) ->
       PrettyPrinter.RuntimeTypes.RuntimeError.toString(branch, error)
-      |> Stdlib.Test.equal("MyNonExistantType not found")
-    | _ ->
-      Stdlib.Test.fail("expected a runtime error for an unknown record type")
+      |> Test.equal("MyNonExistantType not found")
+    | _ -> Test.fail("expected a runtime error for an unknown record type")
 
 
   // `Int` is read as Int64 and `Float` as Float64
@@ -153,8 +148,8 @@ module InvalidType =
             source,
             [],
             Cli.Eval.Harmful.Halt) with
-    | Ok(out) -> out |> Stdlib.Test.equal(Some("3"))
-    | Error(_) -> Stdlib.Test.fail("expected `Int` and `Float` to parse")
+    | Ok(out) -> out |> Test.equal(Some("3"))
+    | Error(_) -> Test.fail("expected `Int` and `Float` to parse")
 
 
   test enumIsNotRecordRaises =
@@ -169,11 +164,11 @@ module Polymorphism =
 
 
   test typeArgFields =
-    Stdlib.Test.all(
-      [ (MyRecord { col1 = (), col2 = 1 }).col2 |> Stdlib.Test.equal(1)
+    Test.all(
+      [ (MyRecord { col1 = (), col2 = 1 }).col2 |> Test.equal(1)
 
         (MyRecord { col1 = Some(Ok(1)), col2 = 1 }).col1
-        |> Stdlib.Test.equal(Some(Ok(1))) ])
+        |> Test.equal(Some(Ok(1))) ])
 
 
 module Nested =
@@ -187,7 +182,7 @@ module Nested =
 
   test nestedFieldAccess =
     (NestedRecordB { col1 = NestedRecordA { col1 = 1 } }).col1.col1
-    |> Stdlib.Test.equal(1)
+    |> Test.equal(1)
 
 
 module Update =
@@ -203,26 +198,25 @@ module Update =
 
 
   test updates =
-    Stdlib.Test.all(
+    Test.all(
       [ { RecordForUpdate { x = 4, y = 1 } with y = 2 }
-        |> Stdlib.Test.equal(RecordForUpdate { x = 4, y = 2 })
+        |> Test.equal(RecordForUpdate { x = 4, y = 2 })
 
         (let myRec = RecordForUpdate { x = 4, y = 1 }
          { myRec with y = 2 })
-        |> Stdlib.Test.equal(RecordForUpdate { x = 4, y = 2 })
+        |> Test.equal(RecordForUpdate { x = 4, y = 2 })
 
         (let myRec = RecordForUpdateMultiple { x = 4, y = 1, z = 0 }
          { myRec with y = 2, z = 42 })
-        |> Stdlib.Test.equal(RecordForUpdateMultiple { x = 4, y = 2, z = 42 })
+        |> Test.equal(RecordForUpdateMultiple { x = 4, y = 2, z = 42 })
 
         (let myRec = RecordForUpdateMultiple { x = 4, y = 1, z = 0 }
          { myRec with z = 3, x = 42 })
-        |> Stdlib.Test.equal(RecordForUpdateMultiple { x = 42, y = 1, z = 3 })
+        |> Test.equal(RecordForUpdateMultiple { x = 42, y = 1, z = 3 })
 
         (let myRec = RecordForUpdateMultiple { x = 4, y = 1, z = 0 }
          { myRec with z = 3, x = 42, y = 11 })
-        |> Stdlib.Test.equal(
-          RecordForUpdateMultiple { x = 42, y = 11, z = 3 }) ])
+        |> Test.equal(RecordForUpdateMultiple { x = 42, y = 11, z = 3 }) ])
 
 
   // An update of a record whose type argument is still unknown, inside a fn with
@@ -243,7 +237,7 @@ module Update =
 
 
     test genericCallerKeepsOwnTypeArg =
-      Stdlib.List.length((viaGeneric([ 1 ])).updItems) |> Stdlib.Test.equal(0)
+      List.length((viaGeneric([ 1 ])).updItems) |> Test.equal(0)
 
 
   module Invalid =
@@ -292,7 +286,7 @@ module FieldAccess =
   test fieldAccess =
     (let x = MyRecord { col1 = 1 }
      x.col1)
-    |> Stdlib.Test.equal(1)
+    |> Test.equal(1)
 
 
   module Errors =

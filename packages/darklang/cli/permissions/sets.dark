@@ -44,30 +44,30 @@ val explanation =
 
 let policyOf(name: String): Option<LanguageTools.Permissions.Policy> =
   match name with
-  | "starter" -> Some(Stdlib.Grants.starter())
-  | "traces" -> Some(Stdlib.Grants.traces())
-  | "local-server" -> Some(Stdlib.Grants.localServer())
-  | "web-requests" -> Some(Stdlib.Grants.webRequests())
+  | "starter" -> Some(Grants.starter())
+  | "traces" -> Some(Grants.traces())
+  | "local-server" -> Some(Grants.localServer())
+  | "web-requests" -> Some(Grants.webRequests())
   | _ -> None
 
 
 let find(name: String): Option<GrantSet> =
-  Stdlib.List.findFirst(all, fun s -> s.name == name)
+  List.findFirst(all, fun s -> s.name == name)
 
 
 /// <param specs> with each set name replaced by its rules, so `--allow starter` works.
 let expand(specs: List<String>): List<String> =
   specs
-  |> Stdlib.List.map(fun spec ->
-    match policyOf(Stdlib.String.trim(spec)) with
+  |> List.map(fun spec ->
+    match policyOf(String.trim(spec)) with
     | Some(policy) -> LanguageTools.Permissions.render(policy)
     | None -> [ spec ])
-  |> Stdlib.List.flatten
+  |> List.flatten
 
 
 /// A set with trace writes also turns recording on, so its runs are kept.
 let records(policy: LanguageTools.Permissions.Policy): Bool =
-  Stdlib.List.contains(
+  List.contains(
     policy.allow,
     LanguageTools.Permissions.Rule.Effect(LanguageTools.Permissions.Effect.TraceWrite))
 
@@ -75,22 +75,20 @@ let records(policy: LanguageTools.Permissions.Policy): Bool =
 let isOn(name: String, allowed: List<LanguageTools.Permissions.Rule>): Bool =
   match policyOf(name) with
   | Some(policy) ->
-    Stdlib.List.all(policy.allow, fun r -> Stdlib.List.contains(allowed, r))
-    && (Stdlib.Bool.not(records(policy)) || Tracing.Store.storedSetting() == Some(true))
+    List.all(policy.allow, fun r -> List.contains(allowed, r))
+    && (Bool.not(records(policy)) || Tracing.Store.storedSetting() == Some(true))
   | None -> false
 
 
 let line(s: GrantSet, state: String): String =
-  "  " + Stdlib.String.padEnd(s.name, ' ', 14) + state + s.description
+  "  " + String.padEnd(s.name, ' ', 14) + state + s.description
 
 
 /// Each set, whether it's on, and what it grants, for `permissions list`.
 let listLines(): List<String> =
   let allowed = (Command.currentPolicy()).allow
-  let sets =
-    all |> Stdlib.List.map(fun s -> line(s, if isOn(s.name, allowed) then "on   " else "off  "))
-
-  Stdlib.List.prepend(sets, "Grant sets (dark permissions allow <name>):")
+  let sets = all |> List.map(fun s -> line(s, if isOn(s.name, allowed) then "on   " else "off  "))
+  List.prepend(sets, "Grant sets (dark permissions allow <name>):")
 
 
 /// <param heading>, then each rule of <param policy>, and `trace.record <param recording>` when the
@@ -99,21 +97,18 @@ let printRules(heading: String, policy: LanguageTools.Permissions.Policy, record
   let rules = LanguageTools.Permissions.render(policy)
   let lines =
     if records(policy) then
-      Stdlib.List.append(rules, $"trace.record {recording}")
+      List.append(rules, $"trace.record {recording}")
     else
       rules
 
-  Stdlib.printLine(Stdlib.Cli.UI.Colors.success(heading))
-  Stdlib.printLines(lines |> Stdlib.List.map(fun line -> "  " + line))
+  printLine(Cli.UI.Colors.success(heading))
+  printLines(lines |> List.map(fun line -> "  " + line))
 
 
 /// Allow every rule of <param s>, and keep its call with the rules it gave, as `allow <call>` does.
 let grant(s: GrantSet, policy: LanguageTools.Permissions.Policy): Unit =
   Command.editInstancePolicy(policy.allow, [], [])
-  Command.rememberGrant(
-    s.call,
-    policy.allow |> Stdlib.List.map(LanguageTools.Permissions.renderRule))
-
+  Command.rememberGrant(s.call, policy.allow |> List.map(LanguageTools.Permissions.renderRule))
   if records(policy) then Tracing.Store.setRecording(true) else ()
 
 
@@ -161,7 +156,7 @@ let covers(rule: String): Bool =
     && h.scheme == LanguageTools.Permissions.Scope.Only("https")
     && h.port == LanguageTools.Permissions.Scope.Only(443)
   | Some([HttpServer(address, _)]) -> address == LanguageTools.Permissions.Scope.Only("127.0.0.1")
-  | Some([one]) -> Stdlib.List.contains((Stdlib.Grants.starter()).allow, one)
+  | Some([one]) -> List.contains((Grants.starter()).allow, one)
   | _ -> false
 
 
@@ -175,37 +170,33 @@ let refusalHint(rule: String): List<String> =
 
 /// Someone can see the question and type an answer: stdin, stdout and stderr are a terminal.
 let atTerminal(): Bool =
-  Stdlib.Cli.Sys.isTerminal(0) && Stdlib.Cli.Sys.isTerminal(1) && Stdlib.Cli.Sys.isTerminal(2)
+  Cli.Sys.isTerminal(0) && Cli.Sys.isTerminal(1) && Cli.Sys.isTerminal(2)
 
 
 /// The first refusal at a terminal explains grants. When the starter set would allow all of the
 /// refused <param rules>, it offers the set, once, on stderr; true when that got a yes. Enter, or
 /// the end of input, is no.
 let explain(rules: List<String>): Bool =
-  let offer =
-    unanswered() && Stdlib.Bool.not(Stdlib.List.isEmpty(rules)) && Stdlib.List.all(rules, covers)
-
-  if Stdlib.Bool.not(atTerminal()) then
+  let offer = unanswered() && Bool.not(List.isEmpty(rules)) && List.all(rules, covers)
+  if Bool.not(atTerminal()) then
     false
   else if offer then
     let parts =
       all
-      |> Stdlib.List.filter(fun s -> s.name != "starter")
-      |> Stdlib.List.map(fun s -> line(s, ""))
+      |> List.filter(fun s -> s.name != "starter")
+      |> List.map(fun s -> line(s, ""))
 
-    Stdlib.List.iter(
-      Stdlib.List.flatten([ explanation, [ "", "The starter set grants:" ], parts, [ "" ] ]),
-      Stdlib.printErrorLine)
+    List.iter(
+      List.flatten([ explanation, [ "", "The starter set grants:" ], parts, [ "" ] ]),
+      printErrorLine)
 
-    Stdlib.printError("Grant these now? Change any time with dark permissions. [y/N] ")
+    Cli.Stderr.write("Grant these now? Change any time with dark permissions. [y/N] ")
     let typed =
-      Stdlib.Cli.Stdin.checkedReadLine()
-      |> Stdlib.Result.withDefault(None)
-      |> Stdlib.Option.withDefault("")
+      Cli.Stdin.checkedReadLine()
+      |> Result.withDefault(None)
+      |> Option.withDefault("")
 
-    let yes =
-      Stdlib.List.contains([ "y", "yes" ], Stdlib.String.toLowercase(Stdlib.String.trim(typed)))
-
+    let yes = List.contains([ "y", "yes" ], String.toLowercase(String.trim(typed)))
     let _ = LanguageTools.LocalStore.configSet(offerKey, if yes then "yes" else "no")
     match yes, find("starter"), policyOf("starter") with
     | true, Some(s), Some(policy) ->
@@ -213,7 +204,7 @@ let explain(rules: List<String>): Bool =
       true
     | _ -> false
   else if offerAnswer() == None then
-    Stdlib.List.iter(Stdlib.List.append(explanation, ""), Stdlib.printErrorLine)
+    List.iter(List.append(explanation, ""), printErrorLine)
     let _ = LanguageTools.LocalStore.configSet(offerKey, "explained")
     false
   else

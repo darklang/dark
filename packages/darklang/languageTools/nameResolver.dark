@@ -31,7 +31,7 @@ let __throwIfRelevant(
   { result with
       resolved =
         result.resolved
-        |> Stdlib.Result.mapError(fun err ->
+        |> Result.mapError(fun err ->
           match onMissing with
           | ThrowError -> err  // TODO: something
           | Allow -> err) }
@@ -58,24 +58,32 @@ let namesToTry(owner: String, currentModule: List<String>, given: GenericName): 
   // allowing local definitions to win first.
   let addl =
     match given.modules, given.name with
-    | ["Stdlib", ...], _ ->
-      [ { given with modules = Stdlib.List.prepend(given.modules, "Darklang") } ]
+    | ["Stdlib", ...], _ -> [ { given with modules = List.prepend(given.modules, "Darklang") } ]
     | [], "Result" -> [ { given with modules = [ "Darklang", "Stdlib", "Result" ] } ]
     | ["Result"], "Result" -> [ { given with modules = [ "Darklang", "Stdlib", "Result" ] } ]
     | [], "Option" -> [ { given with modules = [ "Darklang", "Stdlib", "Option" ] } ]
     | ["Option"], "Option" -> [ { given with modules = [ "Darklang", "Stdlib", "Option" ] } ]
     | _ -> []
 
-  let currentModule = Stdlib.List.prepend(currentModule, owner)
-  Stdlib.List.concat(__namesToTryHelper(currentModule, given), addl)
+  // Last, Stdlib itself: `printLine` and `List.map` mean `Stdlib.printLine` and
+  // `Stdlib.List.map` from any module where nothing closer has that name.
+  let stdlib =
+    match given.modules with
+    | ["Stdlib", ...] -> []
+    | ["Darklang", ...] -> []
+    | ["Builtin", ...] -> []
+    | modules -> [ { given with modules = List.concat([ "Darklang", "Stdlib" ], modules) } ]
+
+  let currentModule = List.prepend(currentModule, owner)
+  List.flatten([ __namesToTryHelper(currentModule, given), addl, stdlib ])
 
 
 let __namesToTryHelper(modulesToPrepend: List<String>, given: GenericName): List<GenericName> =
-  match Stdlib.List.splitLast(modulesToPrepend) with
+  match List.splitLast(modulesToPrepend) with
   | None -> [ given ]
   | Some((allButLast, _last)) ->
-    let newNameToTry = { given with modules = Stdlib.List.concat(modulesToPrepend, given.modules) }
-    Stdlib.List.prepend(__namesToTryHelper(allButLast, given), newNameToTry)
+    let newNameToTry = { given with modules = List.concat(modulesToPrepend, given.modules) }
+    List.prepend(__namesToTryHelper(allButLast, given), newNameToTry)
 
 
 /// Generic name resolution that handles the common pattern across Type/Value/Fn resolution.
@@ -95,8 +103,8 @@ let resolveGenericName(
   : ProgramTypes.NameResolution<'a> =
   match name with
   | Unresolved(_range, given) ->
-    let modules = Stdlib.List.dropLast(given)
-    let name = Stdlib.List.last(given)
+    let modules = List.dropLast(given)
+    let name = List.last(given)
     match name with
     | None ->
       ProgramTypes.NameResolution
@@ -107,9 +115,9 @@ let resolveGenericName(
       // parseFnNameString; without this every suffixed call site fails to
       // resolve on the tooling path
       let (name, version) =
-        match Stdlib.String.split(name, "_v") with
+        match String.split(name, "_v") with
         | [bare, v] ->
-          match Stdlib.Int32.parse(v) with
+          match Int32.parse(v) with
           | Ok(n) when n >= 0 -> (bare, n)
           | _ -> (name, 0)
         | _ -> (name, 0)
@@ -122,25 +130,14 @@ let resolveGenericName(
       // (split off above, before this check).
       let isValidName =
         // an optional trailing apostrophe is allowed (`foo'`)
-        let core =
-          if Stdlib.String.endsWith(name, "'") then
-            Stdlib.String.dropLast(name, 1)
-          else
-            name
-
-        let core =
-          if Stdlib.String.startsWith(core, "__") then
-            Stdlib.String.dropFirst(core, 2)
-          else
-            core
-
-        match Stdlib.String.toList(core) with
+        let core = if String.endsWith(name, "'") then String.dropLast(name, 1) else name
+        let core = if String.startsWith(core, "__") then String.dropFirst(core, 2) else core
+        match String.toList(core) with
         | [] -> false
         | [first, ...rest] ->
-          Stdlib.Char.isASCIILetter(first)
+          Char.isASCIILetter(first)
           && (rest
-              |> Stdlib.List.all(fun c ->
-                Stdlib.Char.isASCIILetter(c) || Stdlib.Char.isDigit(c) || Stdlib.display(c) == "_"))
+              |> List.all(fun c -> Char.isASCIILetter(c) || Char.isDigit(c) || display(c) == "_"))
 
       // `PACKAGE.` is not a source namespace, but agents still commonly write
       // it. Mirrors the guard in LibParser's NameResolver.fs.
@@ -155,10 +152,10 @@ let resolveGenericName(
       // find a successful candidate we keep it; further candidates
       // are skipped. An invalid written name skips the search entirely.
       let (resolved, location) =
-        if usesInternalPackagePrefix || Stdlib.Bool.not(isValidName) then
+        if usesInternalPackagePrefix || Bool.not(isValidName) then
           (Error(ProgramTypes.NameResolutionError.InvalidName), None)
         else
-          Stdlib.List.fold(
+          List.fold(
             namesToTry(ctx.owner, ctx.currentModule, genericName),
             (Error(ProgramTypes.NameResolutionError.NotFound), None),
             fun(acc, nameToTry) ->
@@ -174,8 +171,7 @@ let resolveGenericName(
       // makes "location without resolution" unrepresentable: on Error,
       // there's no slot for a stray location to live in.
       let resolved =
-        resolved
-        |> Stdlib.Result.map(fun n -> ProgramTypes.ResolvedName { name = n, location = location })
+        resolved |> Result.map(fun n -> ProgramTypes.ResolvedName { name = n, location = location })
 
       let nr = ProgramTypes.NameResolution { originalName = given, resolved = resolved }
       __throwIfRelevant(ctx.onMissing, nr)
@@ -222,27 +218,13 @@ module TraitName =
       | None -> Error()
 
 
-  /// Like a type name, then, for a bare name, as a stdlib trait: `impl Add for
-  /// Point` anywhere means `Stdlib.Add` unless something closer is called Add.
-  /// Same rule as the F# `resolveTraitName`.
+  /// Like a type name: `impl Add for Point` anywhere means `Stdlib.Add` unless
+  /// something closer is called Add.
   let resolve(
     ctx: NRContext,
     name: WrittenTypes.Name)
     : ProgramTypes.NameResolution<ProgramTypes.FQTraitName.FQTraitName> =
-    match name with
-    | Unresolved(range, [bare]) ->
-      let direct = resolveGenericName(ctx, name, tryResolve)
-      match direct.resolved with
-      | Error(NotFound) ->
-        let viaStdlib =
-          resolveGenericName(
-            ctx,
-            WrittenTypes.Name.Unresolved(range, [ "Stdlib", bare ]),
-            tryResolve)
-
-        { viaStdlib with originalName = [ bare ] }
-      | _ -> direct
-    | _ -> resolveGenericName(ctx, name, tryResolve)
+    resolveGenericName(ctx, name, tryResolve)
 
 
 module ValueName =
@@ -255,7 +237,7 @@ module ValueName =
     | [] -> Error()
     | [owner, ...modules] ->
       if owner == "Builtin" && modules == [] then
-        if Stdlib.Option.isSome(findBuiltinValue(name.name, name.version)) then
+        if Option.isSome(findBuiltinValue(name.name, name.version)) then
           let fqn =
             ProgramTypes.FQValueName.Builtin { name = name.name, version = name.version }
             |> ProgramTypes.FQValueName.FQValueName.Builtin
@@ -289,7 +271,7 @@ module FnName =
     | [] -> Error()
     | [owner, ...modules] ->
       if owner == "Builtin" && modules == [] then
-        if Stdlib.Option.isSome(findBuiltinFn(name.name, name.version)) then
+        if Option.isSome(findBuiltinFn(name.name, name.version)) then
           let fqn =
             ProgramTypes.FQFnName.Builtin { name = name.name, version = name.version }
             |> ProgramTypes.FQFnName.FQFnName.Builtin
@@ -313,11 +295,11 @@ module FnName =
     ctx: NRContext,
     given: List<String>)
     : Option<ProgramTypes.NameResolution<ProgramTypes.FQFnName.FQFnName>> =
-    let modules = Stdlib.List.dropLast(given)
-    match Stdlib.List.last(given), Stdlib.List.last(modules) with
+    let modules = List.dropLast(given)
+    match List.last(given), List.last(modules) with
     | Some(methodName), Some(traitName) ->
-      let firstChar = Stdlib.String.first(traitName, 1)
-      if firstChar != Stdlib.String.toUppercase(firstChar) then
+      let firstChar = String.first(traitName, 1)
+      if firstChar != String.toUppercase(firstChar) then
         None
       else
         let traitNR =
@@ -338,8 +320,8 @@ module FnName =
             | Some(t) ->
               let isMethod =
                 t.methods
-                |> Stdlib.List.findFirst(fun m -> m.name == methodName)
-                |> Stdlib.Option.isSome
+                |> List.findFirst(fun m -> m.name == methodName)
+                |> Option.isSome
 
               if isMethod then
                 Some(

@@ -35,7 +35,7 @@ let repointDependents(
 
 
 let modulesOf(loc: LanguageTools.ProgramTypes.ItemLocation): String =
-  Stdlib.String.join(loc.modules, ".")
+  String.join(loc.modules, ".")
 
 
 /// What kind of item lives at this name, if anything does. The CLI takes an FQN from a human, who does not
@@ -43,15 +43,14 @@ let modulesOf(loc: LanguageTools.ProgramTypes.ItemLocation): String =
 let kindAt(
   loc: LanguageTools.ProgramTypes.ItemLocation)
   : Option<LanguageTools.ProgramTypes.ItemKind> =
-  PackageOps.liveBindingAt(loc) |> Stdlib.Option.map(fun b -> Deps.kindOf(b.itemType))
+  PackageOps.liveBindingAt(loc) |> Option.map(fun b -> Deps.kindOf(b.itemType))
 
 
 /// The hash currently live at this name, on the branch you're on.
 let currentHash(
   loc: LanguageTools.ProgramTypes.ItemLocation)
   : Option<LanguageTools.ProgramTypes.Hash> =
-  PackageOps.liveBindingAt(loc)
-  |> Stdlib.Option.map(fun b -> LanguageTools.ProgramTypes.Hash.Hash(b.hash))
+  PackageOps.liveBindingAt(loc) |> Option.map(fun b -> LanguageTools.ProgramTypes.Hash.Hash(b.hash))
 
 
 /// The version this branch inherited when it first changed this name.
@@ -60,9 +59,9 @@ let forkBaseOf(branchId: Uuid, loc: LanguageTools.ProgramTypes.ItemLocation): Op
     None
   else
     Conflicts.branchBases(branchId)
-    |> Stdlib.List.findFirst(fun b ->
+    |> List.findFirst(fun b ->
       b.owner == loc.owner && b.modules == modulesOf(loc) && b.name == loc.name)
-    |> Stdlib.Option.map(fun b -> b.baseHash)
+    |> Option.map(fun b -> b.baseHash)
 
 
 /// Body versions for history displays and live values, including propagated versions.
@@ -76,7 +75,7 @@ let authoringOrder(loc: LanguageTools.ProgramTypes.ItemLocation): List<String> =
         loc.owner,
         modulesOf(loc),
         loc.name))
-    |> Stdlib.List.map(fun b -> b.hash)
+    |> List.map(fun b -> b.hash)
 
   // On a branch the sequence CONTINUES into the branch's own ops: main's rows UP TO THE FORK are the
   // history you forked from, followed by the branch's own edits.
@@ -91,19 +90,18 @@ let authoringOrder(loc: LanguageTools.ProgramTypes.ItemLocation): List<String> =
         // Through the LAST occurrence of the base: a name can return to a hash it held before.
         let lastAt =
           fromMain
-          |> Stdlib.List.indexedMap(fun(i, h) -> (i, h))
-          |> Stdlib.List.filter(fun((_, h)) -> h == base)
-          |> Stdlib.List.last
-          |> Stdlib.Option.map(fun((i, _)) -> i)
+          |> List.indexedMap(fun(i, h) -> (i, h))
+          |> List.filter(fun((_, h)) -> h == base)
+          |> List.last
+          |> Option.map(fun((i, _)) -> i)
 
         match lastAt with
-        | Some(i) -> Stdlib.List.take(fromMain, i + 1)
+        | Some(i) -> List.take(fromMain, i + 1)
         | None -> fromMain
 
-    Stdlib.List.concat(
+    List.concat(
       mainUpToFork,
-      fromBranch
-      |> Stdlib.List.filter(fun h -> Stdlib.Bool.not(Stdlib.List.contains(mainUpToFork, h))))
+      fromBranch |> List.filter(fun h -> Bool.not(List.contains(mainUpToFork, h))))
 
 
 /// Every hash that has ever been bound at <param loc> on MAIN, newest first, the live one first. A name
@@ -118,8 +116,8 @@ let everBoundHashes(
   : List<LanguageTools.ProgramTypes.Hash> =
   let itemType = LanguageTools.ProgramTypes.ItemKind.toString(itemKind)
   everBoundHashesFor([ (loc, itemKind) ])
-  |> Stdlib.Dict.get(everBoundKey(loc.owner, modulesOf(loc), loc.name, itemType))
-  |> Stdlib.Option.withDefault([])
+  |> Dict.get(everBoundKey(loc.owner, modulesOf(loc), loc.name, itemType))
+  |> Option.withDefault([])
 
 
 /// The key <fn everBoundHashesFor> answers under.
@@ -134,19 +132,19 @@ let everBoundHashesFor(
   : Dict<String, List<LanguageTools.ProgramTypes.Hash>> =
   let keys =
     names
-    |> Stdlib.List.map(fun((loc, kind)) ->
+    |> List.map(fun((loc, kind)) ->
       (loc.owner, modulesOf(loc), loc.name, LanguageTools.ProgramTypes.ItemKind.toString(kind)))
-    |> Stdlib.List.unique
+    |> List.unique
 
-  if Stdlib.List.isEmpty(keys) then
+  if List.isEmpty(keys) then
     Dict {}
   else
     // main-scoped, on purpose: every hash ever bound on MAIN is this fn's contract.
     Bindings.query(Bindings.BindingFilter.EverBound(Branch.mainBranchId, keys))
-    |> Stdlib.List.map(fun b ->
+    |> List.map(fun b ->
       (
         everBoundKey(b.owner, b.modules, b.name, b.itemType),
         LanguageTools.ProgramTypes.Hash.Hash(b.hash)))
-    |> Stdlib.List.groupBy(fun((key, _)) -> key)
-    |> Stdlib.List.map(fun((key, rows)) -> (key, rows |> Stdlib.List.map(fun((_, hash)) -> hash)))
-    |> Stdlib.Dict.fromEntries
+    |> List.groupBy(fun((key, _)) -> key)
+    |> List.map(fun((key, rows)) -> (key, rows |> List.map(fun((_, hash)) -> hash)))
+    |> Dict.fromEntries

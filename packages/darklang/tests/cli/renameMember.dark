@@ -18,12 +18,12 @@ let geo(): String =
     "  | { lat = l } -> l < 0.0"
     "let placeLat(p: Place): String = p.lat"
     "test northOfOrigin = (north(origin)).lat |> Stdlib.Test.equal(1.0)" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let user(): String =
   [ "let dotLat(): Float64 = Me.Geo.latOf(Me.Geo.Shape.Dot(Me.Geo.Point { lat = 2.0, lon = 3.0 }))" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 test aFieldRenameReachesEveryUse = Instance.withInstance(fun i ->
@@ -37,7 +37,7 @@ test aFieldRenameReachesEveryUse = Instance.withInstance(fun i ->
     Instance.ran(i, [ "rename", "Me.Geo.Point.lat", "latitude" ])
 
   let view = fun name -> Instance.said(i, [ "view", name, "--raw" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(imported, 0, out)
       Instance.exitedWith(imported2, 0, out2)
       Instance.exitedWith(renamed, 0, said)
@@ -102,7 +102,7 @@ test aCaseRenameReachesEveryUse = Instance.withInstance(fun i ->
     Instance.ran(i, [ "rename", "Me.Geo.Shape.Dot", "Me.Geo.Shape.Spot" ])
 
   let view = fun name -> Instance.said(i, [ "view", name, "--raw" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(imported, 0, out)
       Instance.exitedWith(imported2, 0, out2)
       Instance.exitedWith(renamed, 0, said)
@@ -139,7 +139,7 @@ test aMemberRenameRefusesWhatItCannotDo = Instance.withInstance(fun i ->
   let (moved, movedSaid) =
     Instance.ran(i, [ "rename", "Me.Geo.Point.lat", "Me.Geo.Place.lat2" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(imported, 0, out)
       Instance.exitedWith(taken, 1, takenSaid)
       Instance.says(takenSaid, "it already has a field `lon`", "taken")

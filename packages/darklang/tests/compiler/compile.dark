@@ -3,24 +3,24 @@ module Darklang.Cli.Compile.Tests
 
 module Fixtures =
   let echo(args: List<String>): Int64 =
-    Stdlib.List.iter(args, fun a -> Stdlib.printLine(a))
+    List.iter(args, fun a -> printLine(a))
     0
 
 
   let exitWith(args: List<String>): Int64 =
     match args with
-    | [code] -> Stdlib.Int64.parse(code) |> Stdlib.Result.withDefault(2)
+    | [code] -> Int64.parse(code) |> Result.withDefault(2)
     | _ -> 2
 
 
   let hello(): Unit =
-    Stdlib.printLine("hello")
+    printLine("hello")
 
 
   let countsFns(_args: List<String>): Int64 =
     match LanguageTools.ProgramTypes.ItemLocation.parse(
             "Darklang.Stdlib.List.map")
-          |> Stdlib.Option.andThen(fun l ->
+          |> Option.andThen(fun l ->
             LanguageTools.PackageManager.Function.find(
               SCM.Branch.mainBranchId,
               l)) with
@@ -31,41 +31,40 @@ module Fixtures =
   let catFile(args: List<String>): Int64 =
     match args with
     | [path] ->
-      match Stdlib.Cli.File.readText(path) with
+      match Cli.File.readText(path) with
       | Ok(text) ->
-        Stdlib.print(text)
+        print(text)
         0
       | Error(_) -> 1
     | _ -> 2
 
 
   let sameToken(token: String): Bool =
-    Stdlib.Crypto.constantTimeEquals(token, "secret")
+    Crypto.constantTimeEquals(token, "secret")
 
 
-  val squares: List<Int64> = Stdlib.List.map([ 1, 2, 3 ], fun x -> x * x)
+  val squares: List<Int64> = List.map([ 1, 2, 3 ], fun x -> x * x)
 
-  val greeting: Bytes = Stdlib.Utf8.encode("hi")
+  val greeting: Bytes = Utf8.encode("hi")
 
 
   /// 800 KB written out, and one builtin call to build.
-  val ids: List<Int64> = Stdlib.List.range(0, 99999)
+  val ids: List<Int64> = List.range(0, 99999)
 
 
   /// 72 KB written out, and a few hundred steps an item to build.
   val table: List<Int64> =
-    Stdlib.List.map(Stdlib.List.range(0, 8999), fun x ->
-      Stdlib.List.fold(Stdlib.List.range(0, 20), x, fun(a, y) ->
-        (a * 31 + y) % 1000003))
+    List.map(List.range(0, 8999), fun x ->
+      List.fold(List.range(0, 20), x, fun(a, y) -> (a * 31 + y) % 1000003))
 
 
 /// Fns that only an instance can run.
 module StoreOnly =
   let findsMap(): Bool =
     LanguageTools.ProgramTypes.ItemLocation.parse("Darklang.Stdlib.List.map")
-    |> Stdlib.Option.andThen(fun l ->
+    |> Option.andThen(fun l ->
       LanguageTools.PackageManager.Function.find(SCM.Branch.mainBranchId, l))
-    |> Stdlib.Option.isSome
+    |> Option.isSome
 
 
   module Below =
@@ -78,76 +77,75 @@ val fixtures = "Darklang.Cli.Compile.Tests.Fixtures"
 
 let entryOf(name: String): Result<Cli.Run.EntryParameters, Cli.Run.EntryError> =
   Cli.Run.entry(SCM.Branch.mainBranchId, name)
-  |> Stdlib.Result.map(fun e -> e.parameters)
+  |> Result.map(fun e -> e.parameters)
 
 
 test entryTakesWordsOrNothing =
   [ entryOf($"{fixtures}.echo"), entryOf($"{fixtures}.hello") ]
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     [ Ok(Cli.Run.EntryParameters.Words), Ok(Cli.Run.EntryParameters.Nothing) ])
 
 
 test entryRefusesOtherParameters =
   entryOf("Stdlib.String.padStart")
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     Error(
       Cli.Run.EntryError.OtherParameters(
         "string: String, padWith: Char, goalLength: Int64")))
 
 
 test entryOfNoFn =
-  entryOf("Stdlib.NoSuch.fn")
-  |> Stdlib.Test.equal(Error(Cli.Run.EntryError.NoFn))
+  entryOf("Stdlib.NoSuch.fn") |> Test.equal(Error(Cli.Run.EntryError.NoFn))
 
 
 test executablesTakeWhatRunTakes =
   Cli.Compile.entry("Stdlib.String.padStart")
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     Error(
       "Stdlib.String.padStart takes (string: String, padWith: Char, goalLength: Int64); an executable's fn takes List<String> or nothing, as for `dark run`."))
 
 
 test executablesReturnAnExitCode =
   Cli.Compile.entry("Stdlib.Cli.Path.join")
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     Error(
       "Stdlib.Cli.Path.join returns String; an executable's fn returns Int64, the exit code, or Unit, as for `dark run`."))
 
 
 test unknownFn =
   Cli.Compile.entry("Stdlib.NoSuch.fn")
-  |> Stdlib.Test.equal(Error("No package fn named Stdlib.NoSuch.fn."))
+  |> Test.equal(Error("No package fn named Stdlib.NoSuch.fn."))
 
 
 test aFnThatNeedsTheStoreIsRefusedWithItsPath =
   let name = $"{fixtures}.countsFns"
   match Cli.Compile.entry(name) with
   | Error(message) ->
-    Stdlib.String.splitOnNewline(message)
-    |> Stdlib.Test.equal(
+    String.splitOnNewline(message)
+    |> Test.equal(
       [ $"{name} can't be an executable: it reads the package store, which only a Dark instance has."
         $"  {name} -> Darklang.LanguageTools.PackageManager.Function.find -> Darklang.LanguageTools.PackageManager.findItem -> Builtin.pmFind"
         $"`dark run {name}` runs it here." ])
-  | Ok(_) -> Stdlib.Test.fail("expected a refusal")
+  | Ok(_) -> Test.fail("expected a refusal")
 
 
 test accessCompiledCodeCantLimitIsRefused =
   let name = $"{fixtures}.catFile"
   match Cli.Compile.entry(name) with
   | Error(message) ->
-    Stdlib.String.splitOnNewline(message)
-    |> Stdlib.List.head
-    |> Stdlib.Test.equal(
+    String.splitOnNewline(message)
+    |> List.head
+    |> Test.equal(
       Some(
         $"{name} can't be an executable yet: it reads files, and compiled code can't limit that access yet."))
-  | Ok(_) -> Stdlib.Test.fail("expected a refusal")
+  | Ok(_) -> Test.fail("expected a refusal")
 
 
 let reasonsFor(
   effects: List<LanguageTools.Permissions.Effect>)
   : List<Compiler.Access.Reason> =
   effects
-  |> Stdlib.List.map(fun effect ->
+  |> List.map(fun effect ->
     Compiler.Access.Reason { effect = effect, path = [] })
 
 
@@ -160,7 +158,7 @@ test theCliEntryGetsItsAccessWithoutApproval =
         LanguageTools.Permissions.Effect.Stdout ])
 
   Compiler.Access.refusal(cli, Compiler.Access.gated(cli, reasons))
-  |> Stdlib.Test.equal(None)
+  |> Test.equal(None)
 
 
 test theCliEntryStillNeedsAnInstanceForTheStore =
@@ -171,8 +169,8 @@ test theCliEntryStillNeedsAnInstanceForTheStore =
         LanguageTools.Permissions.Effect.FileRead ])
 
   Compiler.Access.gated(cli, reasons)
-  |> Stdlib.List.map(fun r -> r.effect)
-  |> Stdlib.Test.equal([ LanguageTools.Permissions.Effect.PackageRead ])
+  |> List.map(fun r -> r.effect)
+  |> Test.equal([ LanguageTools.Permissions.Effect.PackageRead ])
 
 
 test otherEntriesStayGated =
@@ -182,24 +180,24 @@ test otherEntriesStayGated =
         LanguageTools.Permissions.Effect.Process ])
 
   Compiler.Access.gated($"{fixtures}.catFile", reasons)
-  |> Stdlib.List.length
-  |> Stdlib.Test.equal(2)
+  |> List.length
+  |> Test.equal(2)
 
 
 test stdoutIsAllowed =
   Cli.Compile.entry($"{fixtures}.echo")
-  |> Stdlib.Result.map(fun e -> e.parameters)
-  |> Stdlib.Test.equal(Ok(Cli.Run.EntryParameters.Words))
+  |> Result.map(fun e -> e.parameters)
+  |> Test.equal(Ok(Cli.Run.EntryParameters.Words))
 
 
 test describesSeveralEffects =
   [ LanguageTools.Permissions.Effect.FileRead
     LanguageTools.Permissions.Effect.FileWrite
     LanguageTools.Permissions.Effect.Process ]
-  |> Stdlib.List.map(fun effect ->
+  |> List.map(fun effect ->
     Compiler.Access.Reason { effect = effect, path = [] })
   |> Compiler.Access.describeAll
-  |> Stdlib.Test.equal("reads files, writes files and starts programs")
+  |> Test.equal("reads files, writes files and starts programs")
 
 
 let argumentsFor(job: Compiler.Darkc.Job, verbosity: Int64): List<String> =
@@ -213,8 +211,8 @@ test anExecutableIsNamedByItsHash =
   argumentsFor(
     Compiler.Darkc.Job.Executable(hash, "./echo", None, None, None),
     1)
-  |> Stdlib.List.drop(4)
-  |> Stdlib.Test.equal([ "-v", "--json", "--entry", "abc123", "-o", "./echo" ])
+  |> List.drop(4)
+  |> Test.equal([ "-v", "--json", "--entry", "abc123", "-o", "./echo" ])
 
 
 test theApprovedAccessAndTheNoteGoToDarkc =
@@ -227,8 +225,8 @@ test theApprovedAccessAndTheNoteGoToDarkc =
       Some("/p/note"),
       Some("/r/profiles")),
     -1)
-  |> Stdlib.List.drop(4)
-  |> Stdlib.Test.equal(
+  |> List.drop(4)
+  |> Test.equal(
     [ "-q"
       "--json"
       "--entry"
@@ -245,7 +243,7 @@ test theApprovedAccessAndTheNoteGoToDarkc =
 
 test theCacheAndServerAreSaidEveryTime =
   argumentsFor(Compiler.Darkc.Job.Expression("1 + 2", "./out", "./reads"), -1)
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     [ "--cache-dir"
       Compiler.Darkc.cacheDir()
       "--package-server"
@@ -264,29 +262,28 @@ test aCompilerGapNamesWhatIsMissing =
   Cli.Compile.renderFailure(
     "Me.report",
     "progress text\n{\"reason\":{\"kind\":\"missing-builtin\",\"name\":\"Builtin.decimalScale\"},\"location\":null,\"path\":[\"Me.report\",\"Stdlib.Decimal.scale\",\"Builtin.decimalScale\"],\"message\":\"m\"}\n")
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     "Me.report can't be compiled yet: compiled code doesn't have Builtin.decimalScale.\n  Me.report -> Stdlib.Decimal.scale -> Builtin.decimalScale\n")
 
 
 test aLongCompilerMessageIsCut =
-  let quoted = Stdlib.String.repeat("(x) ", 100)
+  let quoted = String.repeat("(x) ", 100)
   let lines =
-    Stdlib.List.map(Stdlib.List.range(1, 9), fun i ->
-      $"line {Stdlib.display(i)}: {quoted}")
+    List.map(List.range(1, 9), fun i -> $"line {display(i)}: {quoted}")
 
-  let message = Stdlib.String.join([ "Parse error at 3:11", ...lines ], "\\n")
+  let message = String.join([ "Parse error at 3:11", ...lines ], "\\n")
   Cli.Compile.renderFailure(
     "Me.scan",
     "{\"reason\":{\"kind\":\"other\"},\"location\":null,\"path\":[],\"message\":\""
     + message
     + "\"}\n")
-  |> Stdlib.String.splitOnNewline
-  |> Stdlib.List.map(fun line ->
-    if Stdlib.String.length(line) > 60 then
-      $"{Stdlib.String.first(line, 7)}... ({Stdlib.display(Stdlib.String.length(line))})"
+  |> String.splitOnNewline
+  |> List.map(fun line ->
+    if String.length(line) > 60 then
+      $"{String.first(line, 7)}... ({display(String.length(line))})"
     else
       line)
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     [ "Me.scan can't be compiled yet: Parse error at 3:11."
       "line 1:... (201)"
       "line 2:... (201)"
@@ -300,16 +297,15 @@ test aLongCompilerMessageIsCut =
 test checkAnswersInstanceOnlyFnsItself =
   [ Cli.Compile.precheck($"{fixtures}.countsFns")
     Cli.Compile.precheck("Stdlib.NoSuch.fn") ]
-  |> Stdlib.List.map(fun row ->
-    Stdlib.Tuple2.first(Cli.Compile.rowColumns(row)))
-  |> Stdlib.Test.equal([ "needs dark", "not found" ])
+  |> List.map(fun row -> Tuple2.first(Cli.Compile.rowColumns(row)))
+  |> Test.equal([ "needs dark", "not found" ])
 
 
 test aFnThatReachesWhatCompiledCodeLacksSaysSo =
   Cli.Compile.precheck($"{fixtures}.sameToken")
   |> Cli.Compile.withBlockers
   |> Cli.Compile.rowColumns
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     (
       "not yet",
       "reaches Builtin.cryptoConstantTimeEquals (compiled code doesn't have it)"))
@@ -318,7 +314,7 @@ test aFnThatReachesWhatCompiledCodeLacksSaysSo =
 test theTypeCheckerFailsWhatItFails =
   let wrong = fnHash("Darklang.Language.Tests.Apply.derrorFn")
   Cli.Compile.typeErrors([ wrong, fnHash($"{fixtures}.hello") ])
-  |> Stdlib.Test.equal([ wrong ])
+  |> Test.equal([ wrong ])
 
 
 test checkLinesLineUp =
@@ -334,7 +330,7 @@ test checkLinesLineUp =
         verdict = Cli.Compile.Verdict.NotFound
         effects = [] } ]
   |> Cli.Compile.checkLines
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     [ "compiles      A.long.name  no effects"
       "not found     A.b          no package fn or value by that name" ])
 
@@ -342,7 +338,7 @@ test checkLinesLineUp =
 test noOutputKeepsItInTheCacheOnly =
   [ Cli.Compile.parse([ "Me.Tools.wc" ])
     Cli.Compile.parse([ "Me.Tools.wc", "-o", "bin/wc" ]) ]
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     [ Ok(Cli.Compile.Request.Executable("Me.Tools.wc", None, false))
       Ok(
         Cli.Compile.Request.Executable("Me.Tools.wc", Some("bin/wc"), false)) ])
@@ -352,7 +348,7 @@ test profileGoesAnywhereAfterTheFn =
   [ Cli.Compile.parse([ "Me.Tools.wc", "--profile" ])
     Cli.Compile.parse([ "Me.Tools.wc", "--profile", "-o", "bin/wc" ])
     Cli.Compile.parse([ "--profile" ]) ]
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     [ Ok(Cli.Compile.Request.Executable("Me.Tools.wc", None, true))
       Ok(Cli.Compile.Request.Executable("Me.Tools.wc", Some("bin/wc"), true))
       Error(Cli.Compile.usage) ])
@@ -360,71 +356,70 @@ test profileGoesAnywhereAfterTheFn =
 
 test checkTakesJson =
   Cli.Compile.parse([ "--check", "--json", "A.b" ])
-  |> Stdlib.Test.equal(Ok(Cli.Compile.Request.Check([ "A.b" ], true)))
+  |> Test.equal(Ok(Cli.Compile.Request.Check([ "A.b" ], true)))
 
 
 test checkTakesJsonLast =
   Cli.Compile.parse([ "--check", "A.b", "A.c", "--json" ])
-  |> Stdlib.Test.equal(Ok(Cli.Compile.Request.Check([ "A.b", "A.c" ], true)))
+  |> Test.equal(Ok(Cli.Compile.Request.Check([ "A.b", "A.c" ], true)))
 
 
 test runTakesAnExpression =
   Cli.Compile.verbosityOf([ "--run", "-1 + 2", "-v" ])
-  |> Stdlib.Test.equal(([ "--run", "-1 + 2" ], 1))
+  |> Test.equal(([ "--run", "-1 + 2" ], 1))
 
 
 // darkc takes `7L`, `f a b` and names only it knows; `--run` refuses them as `dark eval` does,
 // before darkc is needed.
 test runRefusesWhatEvalRefuses =
-  Stdlib.Test.all(
+  Test.all(
     [ Cli.Compile.runExpression("7L", 0)
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         Error(
           "error[LEX] at 1:1: invalid number literal: 7L; an Int64 is written `7`\n  1 | 7L\n    | ^^"))
 
       Cli.Compile.runExpression("Stdlib.Int64.mod 7 2", 0)
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         Error(
           "error[PARSE-UNEXPECTED] at 1:1: arguments go in parentheses, separated by commas\n  1 | Stdlib.Int64.mod 7 2\n    | ^^^^^^^^^^^^^^^^^^^^\n  hint: write `Stdlib.Int64.mod(7, 2)` rather than `Stdlib.Int64.mod 7 2`"))
 
       Cli.Compile.runExpression("let x = 7L\nlet y = 8L\nx + y", 0)
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         Error(
           "error[LEX] at 1:9: invalid number literal: 7L; an Int64 is written `7`\n  1 | let x = 7L\n    |         ^^\n  the same at 2:9"))
 
       Cli.Compile.runExpression("Stdlib.String.pluralize(\"cat\")", 0)
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         Error(
           "Stdlib.String.pluralize not found. `dark search pluralize` lists names like it"))
 
       Cli.Compile.runExpression("Stdlib.String.lenght(\"cat\")", 0)
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         Error(
           "Stdlib.String.lenght not found. Did you mean `Stdlib.String.length`?")) ])
 
 
 test runTakesWhatEvalTakes =
   [ "7", "Stdlib.Int64.mod(7, 2)", "let x = 3\nx + 1" ]
-  |> Stdlib.List.map(Cli.Compile.evalRefusal)
-  |> Stdlib.Test.equal([ None, None, None ])
+  |> List.map(Cli.Compile.evalRefusal)
+  |> Test.equal([ None, None, None ])
 
 
 test verbosityLevels =
   [ [ "Me.Tools.wc" ], [ "-q", "Me.Tools.wc" ], [ "Me.Tools.wc", "-vvv" ] ]
-  |> Stdlib.List.map(fun args ->
-    Stdlib.Tuple2.second(Cli.Compile.verbosityOf(args)))
-  |> Stdlib.Test.equal([ 0, -1, 3 ])
+  |> List.map(fun args -> Tuple2.second(Cli.Compile.verbosityOf(args)))
+  |> Test.equal([ 0, -1, 3 ])
 
 
 test bareExpressionIsRefused =
-  Cli.Compile.parse([ "-1 + 2" ]) |> Stdlib.Test.equal(Error(Cli.Compile.usage))
+  Cli.Compile.parse([ "-1 + 2" ]) |> Test.equal(Error(Cli.Compile.usage))
 
 
 test unknownFlagIsNamed =
   [ Cli.Compile.parse([ "Me.Tools.wc", "-o", "bin/wc", "-y" ])
     Cli.Compile.parse([ "Me.Tools.wc", "--prof" ])
     Cli.Compile.parse([ "-o", "-out", "Me.Tools.wc", "Me.Tools.x" ]) ]
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     [ Error("`dark compile` does not take `-y`.")
       Error("`dark compile` does not take `--prof`. Did you mean `--profile`?")
       Error(Cli.Compile.usage) ])
@@ -432,14 +427,14 @@ test unknownFlagIsNamed =
 
 test seconds =
   [ 400, 2449, 81234 ]
-  |> Stdlib.List.map(fun ms -> Cli.Compile.seconds(ms))
-  |> Stdlib.Test.equal([ "0.4 s", "2.4 s", "81 s" ])
+  |> List.map(fun ms -> Cli.Compile.seconds(ms))
+  |> Test.equal([ "0.4 s", "2.4 s", "81 s" ])
 
 
 test freeMemoryIsRead =
   "MemTotal:       65536000 kB\nMemFree:         1000 kB\nMemAvailable:    2048 kB\n"
   |> Compiler.Prepare.memAvailable
-  |> Stdlib.Test.equal(Some(2097152))
+  |> Test.equal(Some(2097152))
 
 
 test aScopedRuleCountsForItsWholeEffect =
@@ -451,14 +446,14 @@ test aScopedRuleCountsForItsWholeEffect =
         deny = [] },
     [ LanguageTools.Permissions.Effect.FileRead
       LanguageTools.Permissions.Effect.Http ])
-  |> Stdlib.Test.equal([ LanguageTools.Permissions.Effect.Http ])
+  |> Test.equal([ LanguageTools.Permissions.Effect.Http ])
 
 
 test withNobodyToAskItSaysHowToApprove =
   let name = $"{fixtures}.catFile"
   let hash =
     match LanguageTools.ProgramTypes.ItemLocation.parse(name)
-          |> Stdlib.Option.andThen(fun l ->
+          |> Option.andThen(fun l ->
             LanguageTools.PackageManager.Function.find(
               SCM.Branch.mainBranchId,
               l)) with
@@ -471,79 +466,71 @@ test withNobodyToAskItSaysHowToApprove =
   match Cli.Compile.Approval.decide(None, name, hash, "./catFile", reasons) with
   | Refused(message) ->
     message
-    |> Stdlib.Test.equal(
+    |> Test.equal(
       $"{name} needs access that isn't approved: file-read.\nApprove it first: dark permissions approve --for {name} 'file-read' --yes")
-  | Approved(_) -> Stdlib.Test.fail("expected a refusal")
+  | Approved(_) -> Test.fail("expected a refusal")
 
 
 test freeDiskIsRead =
   "Filesystem     1024-blocks      Used Available Capacity Mounted on\n/dev/sda1        1000000    400000    512000      44% /\n"
   |> Compiler.Prepare.dfAvailable
-  |> Stdlib.Test.equal(Some(524288000))
+  |> Test.equal(Some(524288000))
 
 
 test aCompilerOnDiskIsUsedAsItIs =
-  Cli.Compile.locate(true, fun () -> Error("unpacked"))
-  |> Stdlib.Test.equal(Ok())
+  Cli.Compile.locate(true, fun () -> Error("unpacked")) |> Test.equal(Ok())
 
 
 test elseTheCarriedCompilerIsWrittenOut =
-  Cli.Compile.locate(false, fun () -> Ok(true)) |> Stdlib.Test.equal(Ok())
+  Cli.Compile.locate(false, fun () -> Ok(true)) |> Test.equal(Ok())
 
 
 test withNeitherItNamesTheScripts =
   match Cli.Compile.locate(false, fun () -> Ok(false)) with
   | Error(e) ->
-    Stdlib.Test.expect(
-      Stdlib.String.contains(e, $"No compiler at {Compiler.Darkc.path()}")
-      && Stdlib.String.contains(e, "scripts/compiler/released ")
-      && Stdlib.String.contains(
+    Test.expect(
+      String.contains(e, $"No compiler at {Compiler.Darkc.path()}")
+      && String.contains(e, "scripts/compiler/released ")
+      && String.contains(
         e,
         $"rundir/compiler/{Compiler.Darkc.shortPin()}/darkc")
-      && Stdlib.String.contains(e, "`scripts/compiler/build`"),
+      && String.contains(e, "`scripts/compiler/build`"),
       e)
-  | Ok(_) -> Stdlib.Test.fail("no compiler, and it said nothing")
+  | Ok(_) -> Test.fail("no compiler, and it said nothing")
 
 
 test aDevBuildCarriesNoCompiler =
-  Stdlib.Cli.Dir.withTemp(fun dir ->
+  Cli.Dir.withTemp(fun dir ->
     let target = $"{dir}/darkc"
-    (Cli.Compile.unpackEmbedded(target), Stdlib.Cli.File.exists(target)))
-  |> Stdlib.Test.equal(Ok((Ok(false), false)))
+    (Cli.Compile.unpackEmbedded(target), Cli.File.exists(target)))
+  |> Test.equal(Ok((Ok(false), false)))
 
 
 let darkcIn(root: String, name: String): Unit =
-  let _ = Stdlib.Cli.Dir.create($"{root}/{name}")
-  let _ = Stdlib.Cli.File.writeText($"{root}/{name}/darkc", "")
+  let _ = Cli.Dir.create($"{root}/{name}")
+  let _ = Cli.File.writeText($"{root}/{name}/darkc", "")
   ()
 
 
 test onlyOldPinsAreRemoved =
-  Stdlib.Cli.Dir.withTemp(fun root ->
+  Cli.Dir.withTemp(fun root ->
     darkcIn(root, "111111111")
     darkcIn(root, Compiler.Darkc.shortPin())
     darkcIn(root, "notes")
     darkcIn(root, "ABCDEF123")
-    let _ = Stdlib.Cli.Dir.createRecursive($"{root}/222222222/cache")
-    let _ =
-      Stdlib.Cli.File.writeText($"{root}/222222222/cache/stdlib-x-y.bin", "")
-
-    let _ = Stdlib.Cli.Dir.create($"{root}/333333333")
-    let _ = Stdlib.Cli.File.writeText($"{root}/333333333/mine.txt", "")
-    let _ =
-      Stdlib.Cli.File.createSymlink($"{root}/111111111", $"{root}/444444444")
-
-    let removed = Stdlib.List.sort(Compiler.Darkc.removeOldPins(root))
-    let _ = Stdlib.Cli.File.delete($"{root}/444444444")
-    (
-      removed,
-      Stdlib.List.sort(
-        Stdlib.Cli.Dir.list(root) |> Stdlib.Result.withDefault([]))))
-  |> Stdlib.Test.equal(
+    let _ = Cli.Dir.createRecursive($"{root}/222222222/cache")
+    let _ = Cli.File.writeText($"{root}/222222222/cache/stdlib-x-y.bin", "")
+    let _ = Cli.Dir.create($"{root}/333333333")
+    let _ = Cli.File.writeText($"{root}/333333333/mine.txt", "")
+    let _ = Cli.File.createSymlink($"{root}/111111111", $"{root}/444444444")
+    let removed = List.sort(Compiler.Darkc.removeOldPins(root))
+    let _ = Cli.File.delete($"{root}/444444444")
+    (removed, List.sort(Cli.Dir.list(root) |> Result.withDefault([]))))
+  |> Test.equal(
     Ok(
       (
         [ "111111111", "222222222" ],
-        Stdlib.List.sort(
+        List.sort(
           [ "333333333", "ABCDEF123", Compiler.Darkc.shortPin(), "notes" ]))))
 
 
@@ -551,83 +538,80 @@ test keptBuildsAreFoundByWhatTheyAreBuiltFrom =
   [ Compiler.Builds.key([ "a", "b" ]) == Compiler.Builds.key([ "a", "b" ])
     Compiler.Builds.key([ "a", "b" ]) == Compiler.Builds.key([ "a", "c" ])
     Compiler.Builds.key([ "a", "b" ]) == Compiler.Builds.key([ "a\n1:b" ]) ]
-  |> Stdlib.Test.equal([ true, false, false ])
+  |> Test.equal([ true, false, false ])
 
 
 test aKeptBuildIsNamedForPeople =
   let short =
-    Stdlib.String.slice(Compiler.Builds.key([ "a" ]), 0, 8)
-    |> Stdlib.Result.withDefault("")
+    String.slice(Compiler.Builds.key([ "a" ]), 0, 8) |> Result.withDefault("")
 
   Compiler.Builds.path("wc", [ "a" ])
-  |> Stdlib.Test.equal($"{Compiler.Builds.directory()}/wc-{short}")
+  |> Test.equal($"{Compiler.Builds.directory()}/wc-{short}")
 
 
 test aNameTakenByAnotherKeyIsRebuilt =
   let parts = [ "test", "aNameTakenByAnotherKeyIsRebuilt" ]
   let kept = Compiler.Builds.path("t", parts)
   Compiler.Builds.ensureDirectory()
-  let _ = Stdlib.Cli.File.writeText(kept, "another build")
+  let _ = Cli.File.writeText(kept, "another build")
   Compiler.Builds.recordAbout(kept, "another key", [])
   let built = Compiler.Builds.keep("t", parts, [], fun target ->
-    let _ = Stdlib.Cli.File.writeText(target, "this build")
+    let _ = Cli.File.writeText(target, "this build")
     Ok(Cli.Compile.nothingSaid))
 
-  let now = Stdlib.Cli.File.readText(kept) |> Stdlib.Result.toOption
-  let _ = Stdlib.Cli.File.delete(kept)
-  (Stdlib.Result.map(built, Stdlib.Option.isSome), now)
-  |> Stdlib.Test.equal((Ok(true), Some("this build")))
+  let now = Cli.File.readText(kept) |> Result.toOption
+  let _ = Cli.File.delete(kept)
+  (Result.map(built, Option.isSome), now)
+  |> Test.equal((Ok(true), Some("this build")))
 
 
 let fnHash(name: String): String =
   LanguageTools.ProgramTypes.ItemLocation.parse(name)
-  |> Stdlib.Option.andThen(fun l ->
+  |> Option.andThen(fun l ->
     LanguageTools.PackageManager.Function.find(SCM.Branch.mainBranchId, l))
-  |> Stdlib.Option.map(LanguageTools.ProgramTypes.hashToString)
-  |> Stdlib.Option.withDefault("")
+  |> Option.map(LanguageTools.ProgramTypes.hashToString)
+  |> Option.withDefault("")
 
 
 /// <fn Compiler.Builds.keepExpression> of <param expr> with a build that writes <param body>
 /// and lists one read, as darkc would.
 let keepWith(expr: String, body: String): Result<(String * Bool), String> =
   Compiler.Builds.keepExpression(expr, fun target ->
-    let _ = Stdlib.Cli.File.writeText(target, body)
+    let _ = Cli.File.writeText(target, body)
 
     let _ =
-      Stdlib.Cli.File.writeText(
+      Cli.File.writeText(
         Compiler.Builds.recordPath(expr),
         "/function/find/Darklang.Stdlib.List.length\n")
 
     Ok(Cli.Compile.nothingSaid))
-  |> Stdlib.Result.map(fun((kept, built)) ->
-    (kept, Stdlib.Option.isSome(built)))
+  |> Result.map(fun((kept, built)) -> (kept, Option.isSome(built)))
 
 
 test anExpressionBuildIsReusedWhileItsReadsHold =
   let expr = "Stdlib.List.length([ 1 ]) // keepWith"
-  let _ = Stdlib.Cli.File.delete(Compiler.Builds.readsPath(expr))
+  let _ = Cli.File.delete(Compiler.Builds.readsPath(expr))
   let first = keepWith(expr, "one")
   let second = keepWith(expr, "two")
   // as if what it read now answers differently: a fn that is gone
   let _ =
-    Stdlib.Cli.File.writeText(
+    Cli.File.writeText(
       Compiler.Builds.readsPath(expr),
       "/function/find/Darklang.NoSuch.fn 200 0")
 
   let third = keepWith(expr, "three")
   let kept =
     third
-    |> Stdlib.Result.toOption
-    |> Stdlib.Option.andThen(fun((file, _)) ->
-      Stdlib.Cli.File.readText(file) |> Stdlib.Result.toOption)
+    |> Result.toOption
+    |> Option.andThen(fun((file, _)) ->
+      Cli.File.readText(file) |> Result.toOption)
 
   let built =
-    [ first, second, third ]
-    |> Stdlib.List.map(fun r -> Stdlib.Result.map(r, Stdlib.Tuple2.second))
+    [ first, second, third ] |> List.map(fun r -> Result.map(r, Tuple2.second))
 
-  let file = fun r -> Stdlib.Result.map(r, Stdlib.Tuple2.first)
+  let file = fun r -> Result.map(r, Tuple2.first)
   (built, file(first) == file(second), kept)
-  |> Stdlib.Test.equal(([ Ok(true), Ok(false), Ok(true) ], true, Some("three")))
+  |> Test.equal(([ Ok(true), Ok(false), Ok(true) ], true, Some("three")))
 
 
 /// <fn Cli.Compile.executable> of the fixture `hello` with a build already kept for it, so no
@@ -637,34 +621,32 @@ let withKeptHello(
   : Result<(UInt8 * String * String * Option<String>), String> =
   let name = $"{fixtures}.hello"
   Cli.Compile.entry(name)
-  |> Stdlib.Result.andThen(fun found ->
+  |> Result.andThen(fun found ->
     let parts = Cli.Compile.executableParts(found.hash, "")
     let kept = Compiler.Builds.path("hello", parts)
     Compiler.Builds.ensureDirectory()
-    let _ = Stdlib.Cli.File.writeText(kept, "kept")
+    let _ = Cli.File.writeText(kept, "kept")
     Compiler.Builds.recordAbout(kept, Compiler.Builds.key(parts), [])
     let result = Cli.Compile.executable(None, name, output, None, 0)
     let copied =
       output
-      |> Stdlib.Option.andThen(fun file ->
-        Stdlib.Cli.File.readText(file) |> Stdlib.Result.toOption)
+      |> Option.andThen(fun file -> Cli.File.readText(file) |> Result.toOption)
 
-    let _ = Stdlib.Cli.File.delete(kept)
+    let _ = Cli.File.delete(kept)
     result
-    |> Stdlib.Result.map(fun o ->
+    |> Result.map(fun o ->
       (
         o.exitCode,
-        Stdlib.String.replaceAll(o.stdout, kept, "<kept>"),
+        String.replaceAll(o.stdout, kept, "<kept>"),
         o.stderr,
         copied)))
 
 
 test aKeptBuildIsReusedAndSaysSo =
-  Stdlib.Cli.Dir.withTemp(fun dir -> withKeptHello(Some($"{dir}/hello")))
-  |> Stdlib.Result.map(fun r ->
-    Stdlib.Result.map(r, fun((code, _, stderr, copied)) ->
-      (code, stderr, copied)))
-  |> Stdlib.Test.equal(
+  Cli.Dir.withTemp(fun dir -> withKeptHello(Some($"{dir}/hello")))
+  |> Result.map(fun r ->
+    Result.map(r, fun((code, _, stderr, copied)) -> (code, stderr, copied)))
+  |> Test.equal(
     Ok(
       Ok(
         (
@@ -675,7 +657,7 @@ test aKeptBuildIsReusedAndSaysSo =
 
 test withoutOutputTheBuildStaysInTheCache =
   withKeptHello(None)
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     Ok(
       (
         0,
@@ -687,40 +669,36 @@ test withoutOutputTheBuildStaysInTheCache =
 test aBuildIsKeptByWhatBuiltIt =
   match Compiler.Builds.builtBy() with
   | [darkc, dark, driver] ->
-    (
-      darkc,
-      dark,
-      Stdlib.String.length(driver) > Stdlib.String.length("driver "))
-    |> Stdlib.Test.equal(
+    (darkc, dark, String.length(driver) > String.length("driver "))
+    |> Test.equal(
       (
         $"darkc {Compiler.Darkc.pinnedCommit}",
         $"dark {Cli.Installation.Helpers.buildHash()}",
         true))
-  | other ->
-    Stdlib.Test.fail($"expected three lines, got {Stdlib.display(other)}")
+  | other -> Test.fail($"expected three lines, got {display(other)}")
 
 
 test aKeptBuildSaysWhatMadeIt =
   let parts = [ "test", "aKeptBuildSaysWhatMadeIt" ]
   let kept = Compiler.Builds.path("t", parts)
-  let _ = Stdlib.Cli.File.delete(kept)
+  let _ = Cli.File.delete(kept)
   let built = Compiler.Builds.keep(
     "t",
     parts,
     [ "entry A.b 123", "policy none" ],
     fun target ->
-      let _ = Stdlib.Cli.File.writeText(target, "built")
+      let _ = Cli.File.writeText(target, "built")
       Ok(Cli.Compile.nothingSaid))
 
   let about = Compiler.Builds.about(kept)
-  let _ = Stdlib.Cli.File.delete(kept)
-  (Stdlib.Result.isOk(built), about)
-  |> Stdlib.Test.equal(
+  let _ = Cli.File.delete(kept)
+  (Result.isOk(built), about)
+  |> Test.equal(
     (
       true,
       Some(
-        Stdlib.String.join(
-          Stdlib.List.flatten(
+        String.join(
+          List.flatten(
             [ [ $"key {Compiler.Builds.key(parts)}" ]
               Compiler.Builds.builtBy()
               [ "entry A.b 123", "policy none" ] ]),
@@ -735,23 +713,22 @@ test checkVerdictsAreKeptByHash =
   | Some(hash), Some(text) ->
     Compiler.Builds.recordVerdict(hash, text)
     let kept =
-      Stdlib.Cli.File.readText(Compiler.Builds.verdictPath(hash))
-      |> Stdlib.Result.toOption
+      Cli.File.readText(Compiler.Builds.verdictPath(hash)) |> Result.toOption
 
-    let _ = Stdlib.Cli.File.delete(Compiler.Builds.verdictPath(hash))
+    let _ = Cli.File.delete(Compiler.Builds.verdictPath(hash))
     (hash == fnHash(name), kept)
-    |> Stdlib.Test.equal(
+    |> Test.equal(
       (
         true,
         Some(
           "needs dark (reads the package store, via Darklang.LanguageTools.PackageManager.Function.find -> Darklang.LanguageTools.PackageManager.findItem -> Builtin.pmFind)")))
-  | _ -> Stdlib.Test.fail("expected a verdict")
+  | _ -> Test.fail("expected a verdict")
 
 
 test aModuleListsTheFnsBelowIt =
   let (scope, fns) = Cli.Compile.moduleFns("Cli.Compile.Tests.StoreOnly")
-  (scope, Stdlib.List.map(fns, fun((name, _)) -> name))
-  |> Stdlib.Test.equal(
+  (scope, List.map(fns, fun((name, _)) -> name))
+  |> Test.equal(
     (
       "Darklang.Cli.Compile.Tests.StoreOnly",
       [ "Darklang.Cli.Compile.Tests.StoreOnly.findsMap"
@@ -761,18 +738,18 @@ test aModuleListsTheFnsBelowIt =
 /// A call names its callee by hash, so changing the callee changes the caller's hash too.
 test aCallerNamesItsCalleeByHash =
   let caller = fnHash("Darklang.Cli.Compile.Tests.StoreOnly.Below.findsMapToo")
-  Cli.Compile.walk([ caller ], Stdlib.Dict.empty)
-  |> Stdlib.Dict.get(caller)
-  |> Stdlib.Option.map(fun calls -> calls.fns)
-  |> Stdlib.Test.equal(
+  Cli.Compile.walk([ caller ], Dict.empty)
+  |> Dict.get(caller)
+  |> Option.map(fun calls -> calls.fns)
+  |> Test.equal(
     Some([ fnHash("Darklang.Cli.Compile.Tests.StoreOnly.findsMap") ]))
 
 
 test builtinsSayWhyTheyBlock =
   let blocked = Cli.Compile.blockedBuiltins()
   [ "pmFind", "parse", "int64Add" ]
-  |> Stdlib.List.map(fun b -> Stdlib.Dict.get(blocked, b))
-  |> Stdlib.Test.equal(
+  |> List.map(fun b -> Dict.get(blocked, b))
+  |> Test.equal(
     [ Some("needs dark: reads the package store")
       Some("not yet: compiled code doesn't have it")
       None ])
@@ -795,13 +772,13 @@ val someGraph =
     ("q", calls([ "p", "x" ], []))
     ("y", calls([], [ "x" ]))
     ("ok", calls([], [ "int64Add" ])) ]
-  |> Stdlib.Dict.fromList
+  |> Dict.fromList
 
 
 val someBlocked =
   [ ("pmFind", "needs dark: reads the package store")
     ("x", "not yet: compiled code doesn't have it") ]
-  |> Stdlib.Dict.fromList
+  |> Dict.fromList
 
 
 val someFns =
@@ -812,13 +789,13 @@ let someReached(): Dict<String, Dict<String, String>> =
   Cli.Compile.reach(
     someGraph,
     (fun h -> Cli.Compile.ownBlockers(someGraph, someBlocked, h)),
-    Stdlib.List.map(someFns, fun((_, hash)) -> hash))
+    List.map(someFns, fun((_, hash)) -> hash))
 
 
 test aFnCountsAgainstEveryBlockerItReaches =
   let report = Cli.Compile.summarize("A", someFns, someReached())
   (report.fns, report.compiles, report.blockers)
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     (
       5,
       1,
@@ -835,8 +812,8 @@ test aFnCountsAgainstEveryBlockerItReaches =
 
 test eachRowSaysWhatItReaches =
   (Cli.Compile.summarize("A", someFns, someReached())).rows
-  |> Stdlib.List.map(fun r -> (r.name, r.blockers))
-  |> Stdlib.Test.equal(
+  |> List.map(fun r -> (r.name, r.blockers))
+  |> Test.equal(
     [ ("A.a", [ "Builtin.pmFind", "Builtin.x" ])
       ("A.b", [ "Builtin.pmFind" ])
       ("A.p", [ "Builtin.x" ])
@@ -846,7 +823,7 @@ test eachRowSaysWhatItReaches =
 
 test aReportSaysHowManyCompileAndWhatBlocksTheRest =
   Cli.Compile.reportLines(Cli.Compile.summarize("A", someFns, someReached()))
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     [ "A: 1 of 5 fns compile, 4 don't."
       ""
       "fns reaching  blocker         why"
@@ -863,7 +840,7 @@ test aModuleIsReportedOn = Cli.Tests.Instance.withInstance(fun i ->
       i,
       [ "compile", "--check", "Darklang.Cli.Compile.Tests.StoreOnly" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Cli.Tests.Instance.exitedWith(code, 1, "a fn doesn't compile")
       Cli.Tests.Instance.says(
         out,
@@ -879,17 +856,16 @@ test aModuleIsReportedOn = Cli.Tests.Instance.withInstance(fun i ->
 /// An ELF image as darkc's `--note` leaves it, cut down to what <fn Compiler.Builds.noteIn> reads:
 /// the header's section fields, a null section and a note section, and the note.
 let elfWithNote(owner: String, text: String): Bytes =
-  let hex = fun s -> Stdlib.Base16.encode(Stdlib.Utf8.encode(s))
+  let hex = fun s -> Base16.encode(Utf8.encode(s))
   // every number here is under 256
   let le32 = fun n ->
-    Stdlib.UInt8.fromInt64(n)
-    |> Stdlib.Option.map(fun b ->
-      Stdlib.Base16.encode(Stdlib.Bytes.fromList([ b ])) + "000000")
-    |> Stdlib.Option.withDefault("")
+    UInt8.fromInt64(n)
+    |> Option.map(fun b -> Base16.encode(Bytes.fromList([ b ])) + "000000")
+    |> Option.withDefault("")
 
-  let zeros = fun n -> Stdlib.String.repeat("00", n)
-  Stdlib.Base16.decode(
-    Stdlib.String.join(
+  let zeros = fun n -> String.repeat("00", n)
+  Base16.decode(
+    String.join(
       [ "7f454c46"
         zeros(36)
         // e_shoff 64, then e_shnum 2 at 60
@@ -904,28 +880,28 @@ let elfWithNote(owner: String, text: String): Bytes =
         zeros(16)
         "c000000000000000"
         zeros(32)
-        le32(Stdlib.String.length(owner) + 1)
-        le32(Stdlib.String.length(text))
+        le32(String.length(owner) + 1)
+        le32(String.length(text))
         le32(1)
         hex(owner)
         "00000000"
         hex(text) ],
       ""))
-  |> Stdlib.Result.withDefault(Stdlib.Utf8.encode(""))
+  |> Result.withDefault(Utf8.encode(""))
 
 
 test theNoteADarkcBuildCarriesIsRead =
   [ Compiler.Builds.noteIn(elfWithNote("Darklang", "darkc 1\ndark 2\n"))
     Compiler.Builds.noteIn(elfWithNote("Elsewher", "other"))
-    Compiler.Builds.noteIn(Stdlib.Utf8.encode("not an executable")) ]
-  |> Stdlib.Test.equal([ Some("darkc 1\ndark 2\n"), None, None ])
+    Compiler.Builds.noteIn(Utf8.encode("not an executable")) ]
+  |> Test.equal([ Some("darkc 1\ndark 2\n"), None, None ])
 
 
 test theNoteIsWhatBuiltItAndFromWhat =
   Compiler.Builds.note([ "entry A.b 123", "policy none" ])
-  |> Stdlib.Test.equal(
-    Stdlib.String.join(
-      Stdlib.List.concat(
+  |> Test.equal(
+    String.join(
+      List.concat(
         Compiler.Builds.builtBy(),
         [ "entry A.b 123", "policy none" ]),
       "\n")
@@ -939,19 +915,16 @@ test aJsonReportIsTheReportAndItsExitCode =
 
   let whole = Cli.Compile.reportOutput(report(2), true)
   let partial = Cli.Compile.reportOutput(report(1), true)
-  [ (whole.exitCode, Stdlib.String.startsWith(whole.stdout, "{"), whole.stderr)
-    (
-      partial.exitCode,
-      Stdlib.String.startsWith(partial.stdout, "{"),
-      partial.stderr) ]
-  |> Stdlib.Test.equal([ (0, true, ""), (1, true, "") ])
+  [ (whole.exitCode, String.startsWith(whole.stdout, "{"), whole.stderr)
+    (partial.exitCode, String.startsWith(partial.stdout, "{"), partial.stderr) ]
+  |> Test.equal([ (0, true, ""), (1, true, "") ])
 
 
 /// The body the package server hands the compiler for the fixture val <param name>.
 let served(name: String): LanguageTools.ProgramTypes.Expr =
   let hash =
     LanguageTools.ProgramTypes.ItemLocation.parse($"{fixtures}.{name}")
-    |> Stdlib.Option.andThen(fun loc ->
+    |> Option.andThen(fun loc ->
       LanguageTools.PackageManager.Value.find(SCM.Branch.mainBranchId, loc))
     |> Builtin.unwrap
 
@@ -962,7 +935,7 @@ let served(name: String): LanguageTools.ProgramTypes.Expr =
 /// A compiled program gets a val's value, not the code that computes it.
 test aValIsServedAsItsValue =
   served("squares")
-  |> Stdlib.Test.equal(
+  |> Test.equal(
     LanguageTools.ProgramTypes.Expr.EList(
       0,
       [ LanguageTools.ProgramTypes.Expr.EInt64(0, 1)
@@ -973,20 +946,20 @@ test aValIsServedAsItsValue =
 test bytesAreServedAsOneBase64String =
   match served("greeting") with
   | EApply(_, _, _, [EApply(_, _, _, [EString(_, [StringText(text)])])]) ->
-    text |> Stdlib.Test.equal("aGk=")
-  | other -> Stdlib.Test.fail(Stdlib.display(other))
+    text |> Test.equal("aGk=")
+  | other -> Test.fail(display(other))
 
 
 test aBigValThatIsCheapToBuildKeepsItsBody =
   match served("ids") with
-  | EApply(_, _, _, _) -> Stdlib.Test.pass()
-  | other -> Stdlib.Test.fail(Stdlib.display(other))
+  | EApply(_, _, _, _) -> Test.pass()
+  | other -> Test.fail(display(other))
 
 
 test aBigValThatTookWorkToBuildIsServedAsItsValue =
   match served("table") with
-  | EList(_, items) -> Stdlib.List.length(items) |> Stdlib.Test.equal(9000)
-  | other -> Stdlib.Test.fail(Stdlib.display(other))
+  | EList(_, items) -> List.length(items) |> Test.equal(9000)
+  | other -> Test.fail(display(other))
 
 
 /// Up to 64 KB always; bigger only at a million steps per MB or more.
@@ -995,4 +968,4 @@ test bakingFollowsTheCostRule =
     Compiler.PackageServer.bakes(1, 65537)
     Compiler.PackageServer.bakes(1000000, 1048576)
     Compiler.PackageServer.bakes(999999, 1048576) ]
-  |> Stdlib.Test.equal([ true, false, true, false ])
+  |> Test.equal([ true, false, true, false ])

@@ -12,16 +12,16 @@ test viewAst = Instance.withInstance(fun i ->
   // Label and detail are coloured separately, so a row's text isn't contiguous in the output. Match on
   // the pieces rather than on a whole rendered line.
   if
-    Stdlib.String.contains(
+    String.contains(
       output,
       "dropWhile<'a> (list: List<'a>) (fn: 'a -> Bool) ->")
-    && Stdlib.String.contains(output, "Match")
-    && Stdlib.String.contains(output, "on Arg #0, 2 cases")
-    && Stdlib.String.contains(output, "[head, ...tail]")
+    && String.contains(output, "Match")
+    && String.contains(output, "on Arg #0, 2 cases")
+    && String.contains(output, "[head, ...tail]")
   then
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
+    Test.fail(
       $"Expected an AST tree with signature rows and node kinds, got: {output}"))
 
 
@@ -32,36 +32,33 @@ test viewCompilerViewsRejectNonFunctions = Instance.withInstance(fun i ->
 
   let moduleOutput = Instance.output(i, [ "view", "Stdlib.List", "--ast" ])
   if
-    Stdlib.String.contains(typeOutput, "type")
-    && Stdlib.String.contains(moduleOutput, "module")
+    String.contains(typeOutput, "type")
+    && String.contains(moduleOutput, "module")
   then
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
+    Test.fail(
       $"Expected kind-specific refusals, got type: {typeOutput}, module: {moduleOutput}"))
 
 
 test viewFlagBeforePath = Instance.withInstance(fun i ->
   // Flags are position-independent; this is the ordering people actually type.
   let output = Instance.output(i, [ "view", "--ast", "Stdlib.List.prepend" ])
-  if
-    Stdlib.String.contains(output, "prepend")
-    && Stdlib.String.contains(output, "->")
-  then
-    Stdlib.Test.Result.Pass
+  if String.contains(output, "prepend") && String.contains(output, "->") then
+    Test.Result.Pass
   else
-    Stdlib.Test.fail($"Expected --ast to work before the path, got: {output}"))
+    Test.fail($"Expected --ast to work before the path, got: {output}"))
 
 
 test viewUnknownFlag = Instance.withInstance(fun i ->
   let output = Instance.output(i, [ "view", "Stdlib.List.prepend", "--nope" ])
   if
-    Stdlib.String.contains(output, "does not take `--nope`")
-    && Stdlib.String.contains(output, "dark view --help")
+    String.contains(output, "does not take `--nope`")
+    && String.contains(output, "dark view --help")
   then
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
+    Test.fail(
       $"Expected a refusal naming the flag and pointing to help, got: {output}"))
 
 
@@ -75,13 +72,13 @@ test viewRawIsUndecorated = Instance.withInstance(fun i ->
   let raw = Instance.output(i, [ "view", "Stdlib.List.head", "--raw" ])
   let decorated = Instance.output(i, [ "view", "Stdlib.List.head" ])
   if
-    Stdlib.String.contains(raw, "let head")
-    && Stdlib.Bool.not(Stdlib.String.contains(raw, esc))
-    && Stdlib.String.contains(decorated, esc)
+    String.contains(raw, "let head")
+    && Bool.not(String.contains(raw, esc))
+    && String.contains(decorated, esc)
   then
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
   else
-    Stdlib.Test.fail($"Expected an undecorated declaration, got: {raw}"))
+    Test.fail($"Expected an undecorated declaration, got: {raw}"))
 
 
 /// A definition is headed with the name you asked for.
@@ -120,18 +117,18 @@ test viewHeadsWithTheNameYouAskedFor = Instance.withInstance(fun i ->
 
   let shownBeta = Instance.output(i, [ "--branch", branchName, "view", beta ])
   if
-    Stdlib.String.contains(rawAlpha, "let alpha")
-    && Stdlib.Bool.not(Stdlib.String.contains(rawAlpha, "let beta"))
-    && Stdlib.String.contains(rawBeta, "let beta")
-    && Stdlib.Bool.not(Stdlib.String.contains(rawBeta, "let alpha"))
-    && Stdlib.String.contains(shownAlpha, "alpha")
-    && Stdlib.Bool.not(Stdlib.String.contains(shownAlpha, "let beta"))
-    && Stdlib.String.contains(shownBeta, "beta")
-    && Stdlib.Bool.not(Stdlib.String.contains(shownBeta, "let alpha"))
+    String.contains(rawAlpha, "let alpha")
+    && Bool.not(String.contains(rawAlpha, "let beta"))
+    && String.contains(rawBeta, "let beta")
+    && Bool.not(String.contains(rawBeta, "let alpha"))
+    && String.contains(shownAlpha, "alpha")
+    && Bool.not(String.contains(shownAlpha, "let beta"))
+    && String.contains(shownBeta, "beta")
+    && Bool.not(String.contains(shownBeta, "let alpha"))
   then
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
+    Test.fail(
       $"Expected each name to head its own declaration; alpha: {rawAlpha}, "
       + $"beta: {rawBeta}, shown: {shownAlpha} / {shownBeta}"))
 
@@ -142,7 +139,7 @@ test viewHeadsWithTheNameYouAskedFor = Instance.withInstance(fun i ->
 test implListingsSayWhereTheMethodsAreCalled = Instance.withInstance(fun i ->
   let viewed = Instance.output(i, [ "view", "Stdlib.Int64" ])
   let searched = Instance.output(i, [ "search", "Int64.display", "--impl" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(viewed, "Stdlib.display", "view names the display shortcut")
       Instance.says(viewed, "Stdlib.Add.add", "and the trait path")
       Instance.doesNotSay(viewed, "Stdlib.Int64.toString", "not a module path")
@@ -168,7 +165,7 @@ test viewPrintsNoEffectRowOnAnUnannotatedTest =
 test viewIncludeTestsListsTheTestsThatCallAFunction =
   Instance.withInstance(fun i ->
     let seen(args: List<String>): String =
-      Stdlib.Cli.Tui.Text.stripSgr(Instance.said(i, args))
+      Cli.Tui.Text.stripSgr(Instance.said(i, args))
 
     let sqrt =
       seen([ "view", "Darklang.Stdlib.Float64.sqrt", "--include-tests" ])
@@ -186,7 +183,7 @@ test viewIncludeTestsListsTheTestsThatCallAFunction =
     let untested =
       seen([ "view", "Tests.ViewTests.unreferenced", "--include-tests" ])
 
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.says(sqrt, "Tests:", "view lists the function's tests")
 
         Instance.says(sqrt, "Darklang.Stdlib.Float64.Tests.sqrt", "by name")
@@ -233,10 +230,8 @@ test hashTakesTheNamesViewTakes = Instance.withInstance(fun i ->
   let short = Instance.output(i, [ "hash", "Stdlib.List.head" ])
   let full = Instance.output(i, [ "hash", "Darklang.Stdlib.List.head" ])
   let long = Instance.output(i, [ "hash", "--long", "Stdlib.List.head" ])
-  let digits(s: String): String =
-    Stdlib.String.trim(Stdlib.String.replaceAll(s, "fn ", ""))
-
-  Stdlib.Test.all(
+  let digits(s: String): String = String.trim(String.replaceAll(s, "fn ", ""))
+  Test.all(
     [ Instance.says(
         Instance.output(i, [ "view", "Stdlib.List.head", "--raw" ]),
         "let head",
@@ -245,15 +240,14 @@ test hashTakesTheNamesViewTakes = Instance.withInstance(fun i ->
       Instance.says(short, "fn ", "and so does hash")
       Instance.doesNotSay(short, "Not found", "the name resolves")
       Instance.says(full, "fn ", "the fully qualified name too")
-      Stdlib.Test.expect(
-        digits(short) != ""
-        && Stdlib.String.startsWith(digits(long), digits(short)),
+      Test.expect(
+        digits(short) != "" && String.startsWith(digits(long), digits(short)),
         $"the short hash starts the long one: short={short} long={long}") ]))
 
 
 test hashOfAModuleSaysItIsAModule =
   Instance.withInstance(fun i ->
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.says(
           Instance.said(i, [ "hash", "Stdlib.Option" ]),
           "module",
@@ -269,24 +263,16 @@ test hashOfAModuleSaysItIsAModule =
 test findValuesTakesTheNamesViewTakes = Instance.withInstance(fun i ->
   let short = Instance.ran(i, [ "find-values", "Stdlib.Option.Option" ])
   let full = Instance.ran(i, [ "find-values", "Darklang.Stdlib.Option.Option" ])
-  Stdlib.Test.all(
-    [ Instance.exitedWith(
-        Stdlib.Tuple2.first(short),
-        0,
-        Stdlib.Tuple2.second(short))
-
+  Test.all(
+    [ Instance.exitedWith(Tuple2.first(short), 0, Tuple2.second(short))
       Instance.doesNotSay(
-        Stdlib.Tuple2.second(short),
+        Tuple2.second(short),
         "Type not found",
         "the type resolves without its owner")
 
-      Instance.exitedWith(
-        Stdlib.Tuple2.first(full),
-        0,
-        Stdlib.Tuple2.second(full))
-
+      Instance.exitedWith(Tuple2.first(full), 0, Tuple2.second(full))
       Instance.doesNotSay(
-        Stdlib.Tuple2.second(full),
+        Tuple2.second(full),
         "Type not found",
         "and fully qualified") ]))
 
@@ -315,10 +301,10 @@ test anEditedValueIsFoundByTypeOnce = Instance.withInstance(fun i ->
     + "|> Stdlib.List.map(fun f -> f.value)"
 
   let found = Instance.output(i, [ "eval", "--allow", "native", byType ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(found, "x: 2", $"the new version: {found}")
       Instance.doesNotSay(found, "x: 1", "and not the old one")
-      Stdlib.Test.equal(
+      Test.equal(
         Instance.output(i, [ "find-values", "Tests.Edited.T" ]),
         "Tests.Edited.v") ]))
 
@@ -332,7 +318,7 @@ test viewModuleListsSignatures = Instance.withInstance(fun i ->
       "type Line = { qty: Int64 }\nlet total(lines: List<Line>): Int64 = 0\n")
 
   let output = Instance.output(i, [ "view", "Me.Quote" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(output, "  total(lines: List<Line>): Int64", saved)
 
       Instance.says(
@@ -353,7 +339,7 @@ test viewOfAModuleListsTypesAtTheListingLevel = Instance.withInstance(fun i ->
   let short = Instance.said(i, [ "view", "Me.ViewLevels" ])
   let _ = Instance.said(i, [ "config", "set", "listing.types", "names" ])
   let names = Instance.said(i, [ "view", "Me.ViewLevels" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(imported, 0, said)
       Instance.says(
         short,

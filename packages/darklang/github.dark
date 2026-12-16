@@ -13,7 +13,7 @@ val darklangRepoBaseUrl = "https://api.github.com/repos/darklang/dark"
 /// failure from a release that isn't there.
 type ReleaseError =
   /// The request didn't complete: no network, DNS, TLS, a timeout
-  | RequestFailed(Stdlib.HttpClient.RequestError)
+  | RequestFailed(HttpClient.RequestError)
 
   /// GitHub answered with a status other than 200
   | BadStatus(Int64)
@@ -39,8 +39,8 @@ type ReleaseError =
 let releaseErrorMessage(e: ReleaseError): String =
   match e with
   | RequestFailed(requestError) ->
-    $"Couldn't reach the GitHub API: {Stdlib.HttpClient.toString(requestError)}"
-  | BadStatus(code) -> $"The GitHub API answered with status {Stdlib.display(code)}"
+    $"Couldn't reach the GitHub API: {HttpClient.toString(requestError)}"
+  | BadStatus(code) -> $"The GitHub API answered with status {display(code)}"
   | UnexpectedResponse -> "Couldn't read the GitHub API's answer"
   | NoReleases -> "No releases found"
   | ReleaseNotFound(tag) -> $"No release is tagged {tag}"
@@ -52,11 +52,11 @@ let releaseErrorMessage(e: ReleaseError): String =
 /// A baseline function for fetching data from the GitHub API
 let __fetchString(url: String): Result<String, ReleaseError> =
   let headers = [ ("accept", "application/vnd.github+json"), ("user-Agent", "darklang") ]
-  match Stdlib.HttpClient.get(url, headers) with
+  match HttpClient.get(url, headers) with
   | Ok(r) ->
     if r.statusCode == 200 then
       r.body
-      |> Stdlib.Utf8.decodeWithReplacement
+      |> Utf8.decodeWithReplacement
       |> Result.Ok
     else
       Error(ReleaseError.BadStatus(r.statusCode))
@@ -79,9 +79,9 @@ module Releases =
   let getLatestReleaseTag(): Result<String, ReleaseError> =
     match __fetchString($"{darklangRepoBaseUrl}/releases") with
     | Ok(releasesJsonString) ->
-      match Stdlib.Json.parse<List<Release>>(releasesJsonString) with
+      match Json.parse<List<Release>>(releasesJsonString) with
       | Ok(releases) ->
-        match Stdlib.List.head(releases) with
+        match List.head(releases) with
         | Some(latestRelease) -> latestRelease.tag_name |> Result.Ok
         | None -> Error(ReleaseError.NoReleases)
       | Error(_e) -> Error(ReleaseError.UnexpectedResponse)
@@ -93,7 +93,7 @@ module Releases =
   let list(): Result<List<Release>, String> =
     match __fetchString($"{darklangRepoBaseUrl}/releases?per_page=100") with
     | Ok(releasesJsonString) ->
-      match Stdlib.Json.parse<List<Release>>(releasesJsonString) with
+      match Json.parse<List<Release>>(releasesJsonString) with
       | Ok(releases) -> Ok(releases)
       | Error(_e) -> Error("Couldn't parse releases JSON string")
     | Error(_e) -> Error("Couldn't fetch releases list from GitHub API")
@@ -104,18 +104,17 @@ module Releases =
   /// characters of the same hash.
   let buildOf(release: Release): Option<String> =
     release.assets
-    |> Stdlib.List.head
-    |> Stdlib.Option.andThen(fun asset ->
-      Stdlib.List.getAt(Stdlib.String.split(asset.name, "-"), 2))
-    |> Stdlib.Option.map(fun hash -> $"alpha-{Stdlib.String.first(hash, 7)}")
+    |> List.head
+    |> Option.andThen(fun asset -> List.getAt(String.split(asset.name, "-"), 2))
+    |> Option.map(fun hash -> $"alpha-{String.first(hash, 7)}")
 
 
   /// The tag of the release that shipped <param cliVersion> (`v0.0.104`), if one of these did.
   /// The tag appears nowhere in the binary, so the build is the only way to find it.
   let tagFor(releases: List<Release>, cliVersion: String): Option<String> =
     releases
-    |> Stdlib.List.findFirst(fun r -> buildOf(r) == Some(cliVersion))
-    |> Stdlib.Option.map(fun r -> r.tag_name)
+    |> List.findFirst(fun r -> buildOf(r) == Some(cliVersion))
+    |> Option.map(fun r -> r.tag_name)
 
 
   /// Get the build hash version from the latest release assets
@@ -124,10 +123,10 @@ module Releases =
   let getLatestReleaseBuildHash(): Result<String, String> =
     match list() with
     | Ok(releases) ->
-      match Stdlib.List.head(releases) with
+      match List.head(releases) with
       | Some(latestRelease) ->
         buildOf(latestRelease)
-        |> Stdlib.Option.withDefault(latestRelease.tag_name)
+        |> Option.withDefault(latestRelease.tag_name)
         |> Result.Ok
       | None -> Error("No releases found")
     | Error(e) -> Error(e)
@@ -138,25 +137,25 @@ module Releases =
   /// `install.sh` matches `-<rid>.gz` for the same reason: `contains` lets `linux-arm` match the
   /// `linux-arm64` asset, so an armv7l machine is handed an arm64 binary.
   let assetFor(assets: List<Asset>, platformId: String): Option<Asset> =
-    assets |> Stdlib.List.findFirst(fun a -> Stdlib.String.endsWith(a.name, $"-{platformId}.gz"))
+    assets |> List.findFirst(fun a -> String.endsWith(a.name, $"-{platformId}.gz"))
 
 
   /// <fn assetFor>, as its download URL.
   let assetUrlFor(assets: List<Asset>, platformId: String): Option<String> =
-    assetFor(assets, platformId) |> Stdlib.Option.map(fun a -> a.browser_download_url)
+    assetFor(assets, platformId) |> Option.map(fun a -> a.browser_download_url)
 
 
   /// The release's checksums file, `darklang-alpha-<build>-sha256sums.txt`: what `sha256sum`
   /// printed for every binary in it.
   let sumsUrlFor(assets: List<Asset>): Option<String> =
     assets
-    |> Stdlib.List.findFirst(fun a -> Stdlib.String.endsWith(a.name, "-sha256sums.txt"))
-    |> Stdlib.Option.map(fun a -> a.browser_download_url)
+    |> List.findFirst(fun a -> String.endsWith(a.name, "-sha256sums.txt"))
+    |> Option.map(fun a -> a.browser_download_url)
 
 
   /// The runtime id whose asset this host wants, as the release matrix spells it.
   /// Its own function so it can be tested; `getDownloadUrl` fetches before it is observable.
-  let platformId(host: Stdlib.Cli.Host.Host): Result<String, String> =
+  let platformId(host: Cli.Host.Host): Result<String, String> =
     match host.os, host.arch with
     | Linux, Arm -> "linux-arm" |> Result.Ok
     // The musl builds are fully static, so they run on glibc systems too. `install.sh` installs
@@ -187,7 +186,7 @@ module Releases =
   /// The binary in release <param releaseTag> for this host's OS and architecture.
   ///
   /// A release with no checksums file is an error, so nothing installs a download it can't check.
-  let getDownload(host: Stdlib.Cli.Host.Host, releaseTag: String): Result<Download, ReleaseError> =
+  let getDownload(host: Cli.Host.Host, releaseTag: String): Result<Download, ReleaseError> =
     match platformId(host) with
     | Error(_e) -> Error(ReleaseError.UnsupportedHost)
     | Ok(hostStr) ->
@@ -195,7 +194,7 @@ module Releases =
       | Error(BadStatus(code)) -> Error(statusError(releaseTag, code))
       | Error(e) -> Error(e)
       | Ok(releaseJsonString) ->
-        match Stdlib.Json.parse<Release>(releaseJsonString) with
+        match Json.parse<Release>(releaseJsonString) with
         | Error(_e) -> Error(ReleaseError.UnexpectedResponse)
         | Ok(release) ->
           match assetFor(release.assets, hostStr), sumsUrlFor(release.assets) with

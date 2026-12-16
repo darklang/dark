@@ -104,9 +104,9 @@ such as @Stdlib.max, @Stdlib.min, @Stdlib.clamp, and @Stdlib.List.sort.
 
 ```dark
 "apple" < "banana"          // => true
-Stdlib.max(3, 9)            // => 9
-Stdlib.min("a", "b")        // => "a"
-Stdlib.clamp(15, 0, 10)     // => 10
+max(3, 9)                   // => 9
+min("a", "b")               // => "a"
+clamp(15, 0, 10)            // => 10
 ```
 
 ```
@@ -125,7 +125,7 @@ structure for a developer. `dark search toString` finds both.
 String interpolation also uses `Display` when available.
 
 ```dark
-Stdlib.display(5)    // => "5"
+display(5)           // => "5"
 $"value: {5}"        // => "value: 5"
 ```
 
@@ -139,7 +139,7 @@ impl Display for Distance =
 
 let distance = Distance { meters = 5 }
 
-Stdlib.display(distance)    // => "5 m"
+display(distance)           // => "5 m"
 $"Distance: {distance}"     // => "Distance: 5 m"
 ```
 
@@ -159,8 +159,8 @@ Every value has a default inspect representation, accessible through
 @Stdlib.inspect. Implement `Inspect` for a type to override that representation.
 
 ```dark
-Stdlib.inspect("a")      // => "\"a\""
-Stdlib.inspect([1, 2])   // => "[1, 2]"
+inspect("a")             // => "\"a\""
+inspect([1, 2])          // => "[1, 2]"
 ```
 
 ```dark
@@ -171,7 +171,7 @@ impl Inspect for Distance =
 
 let distance = Distance { meters = 5 }
 
-(Stdlib.inspect(distance), $"value: {distance}")
+(inspect(distance), $"value: {distance}")
 // => ("Distance(5)", "value: Distance(5)")
 ```
 
@@ -180,7 +180,7 @@ let distance = Distance { meters = 5 }
 ```
                        Display               Inspect
 Purpose                Human-readable text   Developer-readable representation
-Function               Stdlib.display(x)     Stdlib.inspect(x)
+Function               display(x)     inspect(x)
 Implementation         Required              Optional
 String interpolation   Used when available   Used as a fallback
 ```
@@ -228,10 +228,10 @@ dark impls One
 the result when the list is empty.
 
 ```dark
-Stdlib.sum(0, [1, 2, 3])     // => 6
-Stdlib.product(1, [2, 3])    // => 6
-Stdlib.sum(0, [])            // => 0
-Stdlib.product(1, [])        // => 1
+sum(0, [1, 2, 3])            // => 6
+product(1, [2, 3])           // => 6
+sum(0, [])                   // => 0
+product(1, [])               // => 1
 ```
 
 A generic function with the appropriate bounds can use `Zero` or `One` for a

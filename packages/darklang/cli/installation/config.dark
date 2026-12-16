@@ -4,11 +4,11 @@ module Darklang.Cli.Installation.Config
 /// `<param home>/.darklang`, or why there is no safe one: an empty home, `/` (however many
 /// slashes), or anything not absolute, which covers an unexpanded `~`.
 let darklangHomeIn(home: String): Result<String, String> =
-  let withoutSlashes = Stdlib.Cli.Path.stripTrailing(home)
+  let withoutSlashes = Cli.Path.stripTrailing(home)
   if withoutSlashes == "" || withoutSlashes == "/" then
     Error(
       $"your home directory looks like '{home}', so there is no safe place for .darklang. Set HOME and try again.")
-  else if Stdlib.Bool.not(Stdlib.String.startsWith(withoutSlashes, "/")) then
+  else if Bool.not(String.startsWith(withoutSlashes, "/")) then
     Error($"your home directory '{home}' is not an absolute path. Set HOME and try again.")
   else
     Ok($"{withoutSlashes}/.darklang")
@@ -17,7 +17,7 @@ let darklangHomeIn(home: String): Result<String, String> =
 /// The Darklang home directory, or why it can't be found.
 ///
 /// Takes a host it doesn't read; every caller already has one.
-let getDarklangHomeDir(_host: Stdlib.Cli.Host.Host): Result<String, String> =
-  match Stdlib.Cli.Dir.home() with
+let getDarklangHomeDir(_host: Cli.Host.Host): Result<String, String> =
+  match Cli.Dir.home() with
   | Some(home) -> darklangHomeIn(home)
   | None -> Error("couldn't find your home directory")

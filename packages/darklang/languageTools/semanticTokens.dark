@@ -92,17 +92,17 @@ module QualifiedTypeIdentifier =
   let tokenize(q: WrittenTypes.QualifiedTypeIdentifier): List<SemanticToken> =
     [ // Darklang.Stdlib.
       q.modules
-      |> Stdlib.List.map(fun((m, _)) -> ModuleIdentifier.tokenize(m))
-      |> Stdlib.List.flatten
+      |> List.map(fun((m, _)) -> ModuleIdentifier.tokenize(m))
+      |> List.flatten
 
       // Option
       TypeIdentifier.tokenize(q.typ)
 
       // <Int64>
       q.typeArgs
-      |> Stdlib.List.map(fun typeArg -> TypeReference.tokenize(typeArg))
-      |> Stdlib.List.flatten ]
-    |> Stdlib.List.flatten
+      |> List.map(fun typeArg -> TypeReference.tokenize(typeArg))
+      |> List.flatten ]
+    |> List.flatten
 
 
 module VariableIdentifier =
@@ -125,12 +125,12 @@ module QualifiedFnIdentifier =
   let tokenize(q: WrittenTypes.QualifiedFnIdentifier): List<SemanticToken> =
     [ // Darklang.Stdlib.List.
       q.modules
-      |> Stdlib.List.map(fun((m, _)) -> ModuleIdentifier.tokenize(m))
-      |> Stdlib.List.flatten
+      |> List.map(fun((m, _)) -> ModuleIdentifier.tokenize(m))
+      |> List.flatten
 
       // map
       FnIdentifier.tokenize(q.fn) ]
-    |> Stdlib.List.flatten
+    |> List.flatten
 
 
 module TypeReference =
@@ -160,13 +160,13 @@ module TypeReference =
       | TBytes(r) ->
         [ makeToken(r, TokenType.TypeName) ]
       | TStream(_r, rk, ro, t, rc) | TList(_r, rk, ro, t, rc) ->
-        Stdlib.List.flatten(
+        List.flatten(
           [ [ makeToken(rk, TokenType.Keyword) ]
             [ makeToken(ro, TokenType.Symbol) ]
             TypeReference.tokenize(t)
             [ makeToken(rc, TokenType.Symbol) ] ])
       | TDict(_r, rk, ro, keyType, rcomma, valueType, rc) ->
-        Stdlib.List.flatten(
+        List.flatten(
           [ [ makeToken(rk, TokenType.Keyword) ]
             [ makeToken(ro, TokenType.Symbol) ]
             TypeReference.tokenize(keyType)
@@ -184,29 +184,29 @@ module TypeReference =
           TypeReference.tokenize(second)
           // rest
           rest
-          |> Stdlib.List.map(fun((symbolAsterisk, typ)) ->
+          |> List.map(fun((symbolAsterisk, typ)) ->
             [ [ makeToken(symbolAsterisk, TokenType.Symbol) ], TypeReference.tokenize(typ) ]
-            |> Stdlib.List.flatten)
-          |> Stdlib.List.flatten
+            |> List.flatten)
+          |> List.flatten
 
           // )
           [ makeToken(rc, TokenType.Symbol) ] ]
-        |> Stdlib.List.flatten
+        |> List.flatten
       | TFn(_r, args, ret) ->
         [ args
-          |> Stdlib.List.map(fun((arg, symbolArrow)) ->
+          |> List.map(fun((arg, symbolArrow)) ->
             [ TypeReference.tokenize(arg), [ makeToken(symbolArrow, TokenType.Symbol) ] ]
-            |> Stdlib.List.flatten)
-          |> Stdlib.List.flatten
+            |> List.flatten)
+          |> List.flatten
 
           TypeReference.tokenize(ret) ]
-        |> Stdlib.List.flatten
+        |> List.flatten
       | TVariable(_r, ra, (rv, _)) ->
         [ // '
           [ makeToken(ra, TokenType.Symbol) ]
           // a
           [ makeToken(rv, TokenType.TypeName) ] ]
-        |> Stdlib.List.flatten
+        |> List.flatten
 
 
   let tokenize(t: WrittenTypes.TypeReference.TypeReference): List<SemanticToken> =
@@ -233,9 +233,9 @@ module ModuleDeclaration =
     [ [ makeToken(m.keywordModule, TokenType.Keyword) ]
       [ makeToken(nameRange, TokenType.ModuleName) ]
       m.declarations
-      |> Stdlib.List.map(fun d -> tokenizeDeclaration(d))
-      |> Stdlib.List.flatten ]
-    |> Stdlib.List.flatten
+      |> List.map(fun d -> tokenizeDeclaration(d))
+      |> List.flatten ]
+    |> List.flatten
 
 
 module TypeDeclaration =
@@ -244,7 +244,7 @@ module TypeDeclaration =
     | Alias(typeRef) -> TypeReference.tokenize(typeRef)
     | Record(fields) ->
       fields
-      |> Stdlib.List.map(fun((rf, sep)) ->
+      |> List.map(fun((rf, sep)) ->
         let (nameRange, _) = rf.name
         let symSeparator =
           match sep with
@@ -255,15 +255,15 @@ module TypeDeclaration =
           [ makeToken(rf.symbolColon, TokenType.Symbol) ]
           TypeReference.tokenize(rf.typ)
           symSeparator ]
-        |> Stdlib.List.flatten)
-      |> Stdlib.List.flatten
+        |> List.flatten)
+      |> List.flatten
     | Enum(cases) ->
       cases
-      |> Stdlib.List.map(fun((pipeRange, case)) ->
+      |> List.map(fun((pipeRange, case)) ->
         let (enumCaseNameRange, _) = case.name
         let labelTokens =
           case.fields
-          |> Stdlib.List.map(fun field ->
+          |> List.map(fun field ->
             let label =
               match field.label with
               | Some((range, _)) -> [ makeToken(range, TokenType.Property) ]
@@ -274,20 +274,20 @@ module TypeDeclaration =
               | Some(range) -> [ makeToken(range, TokenType.Symbol) ]
               | None -> []
 
-            [ label, colon ] |> Stdlib.List.flatten)
-          |> Stdlib.List.flatten
+            [ label, colon ] |> List.flatten)
+          |> List.flatten
 
         let fields =
           case.fields
-          |> Stdlib.List.map(fun field -> TypeReference.tokenize(field.typ))
-          |> Stdlib.List.flatten
+          |> List.map(fun field -> TypeReference.tokenize(field.typ))
+          |> List.flatten
 
         [ [ makeToken(pipeRange, TokenType.Symbol) ]
           [ makeToken(enumCaseNameRange, TokenType.EnumMember) ]
           labelTokens
           fields ]
-        |> Stdlib.List.flatten)
-      |> Stdlib.List.flatten
+        |> List.flatten)
+      |> List.flatten
 
 
   // type ID = UInt64
@@ -297,14 +297,14 @@ module TypeDeclaration =
       // ID
       [ makeToken(t.name.range, TokenType.TypeName) ]
       t.typeParams
-      |> Stdlib.List.map(fun((r, typeParam)) -> [ makeToken(r, TokenType.TypeParameter) ])
-      |> Stdlib.List.flatten
+      |> List.map(fun((r, typeParam)) -> [ makeToken(r, TokenType.TypeParameter) ])
+      |> List.flatten
 
       // =
       [ makeToken(t.symbolEquals, TokenType.Symbol) ]
       // UInt64
       tokenizeDefinition(t.definition) ]
-    |> Stdlib.List.flatten
+    |> List.flatten
 
 
 module FnDeclaration =
@@ -327,7 +327,7 @@ module FnDeclaration =
         TypeReference.tokenize(p.typ)
         // `)`
         [ makeToken(p.symbolRightParen, TokenType.Symbol) ] ]
-      |> Stdlib.List.flatten
+      |> List.flatten
 
 
   module Parameter =
@@ -341,13 +341,13 @@ module FnDeclaration =
   /// right delimiter, the next one's left), so it is tokenized once.
   let tokenizeParameters(ps: List<WrittenTypes.FnDeclaration.Parameter>): List<SemanticToken> =
     ps
-    |> Stdlib.List.map(fun p -> Parameter.tokenize(p))
-    |> Stdlib.List.flatten
-    |> Stdlib.List.fold([], fun(acc, token) ->
+    |> List.map(fun p -> Parameter.tokenize(p))
+    |> List.flatten
+    |> List.fold([], fun(acc, token) ->
       match acc with
       | [previous, ...] when previous == token -> acc
-      | _ -> Stdlib.List.prepend(acc, token))
-    |> Stdlib.List.reverse
+      | _ -> List.prepend(acc, token))
+    |> List.reverse
 
 
   // `let add(a: Int64, b: Int64): Int64 = a + b`
@@ -358,8 +358,8 @@ module FnDeclaration =
       FnIdentifier.tokenize(fn.name)
       // type parameters
       fn.typeParams
-      |> Stdlib.List.map(fun((r, typeParam)) -> [ makeToken(r, TokenType.TypeParameter) ])
-      |> Stdlib.List.flatten
+      |> List.map(fun((r, typeParam)) -> [ makeToken(r, TokenType.TypeParameter) ])
+      |> List.flatten
 
       // `(a: Int64, b: Int64)`
       tokenizeParameters(fn.parameters)
@@ -371,7 +371,7 @@ module FnDeclaration =
       [ makeToken(fn.symbolEquals, TokenType.Symbol) ]
       // `a + b`
       Expr.tokenize(fn.body) ]
-    |> Stdlib.List.flatten
+    |> List.flatten
 
 
 module ValueDeclaration =
@@ -391,14 +391,14 @@ module ValueDeclaration =
       [ makeToken(v.symbolEquals, TokenType.Symbol) ]
       // 1
       Expr.tokenize(v.body) ]
-    |> Stdlib.List.flatten
+    |> List.flatten
 
 
 module TypeParamBound =
   // `'a: Show<Int64>`
   let tokenize(b: WrittenTypes.TypeParamBound): List<SemanticToken> =
     [ [ makeToken(b.symbolColon, TokenType.Symbol) ], QualifiedTypeIdentifier.tokenize(b.trait_) ]
-    |> Stdlib.List.flatten
+    |> List.flatten
 
 
 module TraitDeclaration =
@@ -406,53 +406,53 @@ module TraitDeclaration =
   let tokenizeMethod(m: WrittenTypes.TraitDeclaration.Method): List<SemanticToken> =
     [ [ makeToken(m.keywordLet, TokenType.Keyword) ]
       FnIdentifier.tokenize(m.name)
-      m.typeParams |> Stdlib.List.map(fun((r, _)) -> makeToken(r, TokenType.TypeParameter))
+      m.typeParams |> List.map(fun((r, _)) -> makeToken(r, TokenType.TypeParameter))
       m.bounds
-      |> Stdlib.List.map(TypeParamBound.tokenize)
-      |> Stdlib.List.flatten
+      |> List.map(TypeParamBound.tokenize)
+      |> List.flatten
 
       FnDeclaration.tokenizeParameters(m.parameters)
       [ makeToken(m.symbolColon, TokenType.Symbol) ]
       TypeReference.tokenize(m.returnType) ]
-    |> Stdlib.List.flatten
+    |> List.flatten
 
 
   // `trait Show<'a> = ...`
   let tokenize(t: WrittenTypes.TraitDeclaration.TraitDeclaration): List<SemanticToken> =
     [ [ makeToken(t.keywordTrait, TokenType.Keyword) ]
       TypeIdentifier.tokenize(t.name)
-      t.typeParams |> Stdlib.List.map(fun((r, _)) -> makeToken(r, TokenType.TypeParameter))
+      t.typeParams |> List.map(fun((r, _)) -> makeToken(r, TokenType.TypeParameter))
       t.bounds
-      |> Stdlib.List.map(TypeParamBound.tokenize)
-      |> Stdlib.List.flatten
+      |> List.map(TypeParamBound.tokenize)
+      |> List.flatten
 
       [ makeToken(t.symbolEquals, TokenType.Symbol) ]
       t.methods
-      |> Stdlib.List.map(tokenizeMethod)
-      |> Stdlib.List.flatten ]
-    |> Stdlib.List.flatten
+      |> List.map(tokenizeMethod)
+      |> List.flatten ]
+    |> List.flatten
 
 
 module ImplDeclaration =
   // `impl<'a: Show> Show for List<'a> = ...`
   let tokenize(i: WrittenTypes.ImplDeclaration.ImplDeclaration): List<SemanticToken> =
     [ [ makeToken(i.keywordImpl, TokenType.Keyword) ]
-      i.typeParams |> Stdlib.List.map(fun((r, _)) -> makeToken(r, TokenType.TypeParameter))
+      i.typeParams |> List.map(fun((r, _)) -> makeToken(r, TokenType.TypeParameter))
       i.bounds
-      |> Stdlib.List.map(TypeParamBound.tokenize)
-      |> Stdlib.List.flatten
+      |> List.map(TypeParamBound.tokenize)
+      |> List.flatten
 
       QualifiedTypeIdentifier.tokenize(i.trait_)
       [ makeToken(i.keywordFor, TokenType.Keyword) ]
       TypeReference.tokenize(i.forType)
       [ makeToken(i.symbolEquals, TokenType.Symbol) ]
       i.members
-      |> Stdlib.List.map(fun m ->
+      |> List.map(fun m ->
         match m with
         | Method(f) -> FnDeclaration.tokenize(f)
         | Alias(a) -> ValueDeclaration.tokenize(a))
-      |> Stdlib.List.flatten ]
-    |> Stdlib.List.flatten
+      |> List.flatten ]
+    |> List.flatten
 
 
 module TestDeclaration =
@@ -474,7 +474,7 @@ module TestDeclaration =
         let (range, _) = expected
         [ makeToken(range, TokenType.String) ]
       | None -> [] ]
-    |> Stdlib.List.flatten
+    |> List.flatten
 
 
 module MatchPattern =
@@ -515,7 +515,7 @@ module MatchPattern =
         contents
         // "
         [ makeToken(symbolCloseQuote, TokenType.Symbol) ] ]
-      |> Stdlib.List.flatten
+      |> List.flatten
     | MPChar(range, contentsMaybe, symbolOpenQuote, symbolCloseQuote) ->
       let contents =
         match contentsMaybe with
@@ -530,12 +530,12 @@ module MatchPattern =
         contents
         // '
         [ makeToken(symbolCloseQuote, TokenType.Symbol) ] ]
-      |> Stdlib.List.flatten
+      |> List.flatten
     | MPList(range, contentsMaybe, symbolLeftBracket, symbolRightBracket) ->
       let contents =
         contentsMaybe
-        |> Stdlib.List.map(fun((pat, _)) -> tokenize(pat))
-        |> Stdlib.List.flatten
+        |> List.map(fun((pat, _)) -> tokenize(pat))
+        |> List.flatten
 
       [ // [
         [ makeToken(symbolLeftBracket, TokenType.Symbol) ]
@@ -543,7 +543,7 @@ module MatchPattern =
         contents
         // ]
         [ makeToken(symbolRightBracket, TokenType.Symbol) ] ]
-      |> Stdlib.List.flatten
+      |> List.flatten
     | MPListCons(range, head, tail, symbolDots) ->
       // `[a, b, ...rest]` is a chain of these sharing one `...`, so only the
       // innermost emits it, keeping the tokens in source order. The node keeps
@@ -559,13 +559,13 @@ module MatchPattern =
         | MPVariable(r, "_") when r == symbolDots -> []
         | _ -> tokenize(tail)
 
-      [ tokenize(head), dots, tailTokens ] |> Stdlib.List.flatten
+      [ tokenize(head), dots, tailTokens ] |> List.flatten
     | MPTuple(_range, first, symbolComma, second, rest, symbolOpenParen, symbolCloseParen) ->
       let rest =
         rest
-        |> Stdlib.List.map(fun((r, pat)) ->
-          [ [ makeToken(r, TokenType.Symbol) ], tokenize(pat) ] |> Stdlib.List.flatten)
-        |> Stdlib.List.flatten
+        |> List.map(fun((r, pat)) ->
+          [ [ makeToken(r, TokenType.Symbol) ], tokenize(pat) ] |> List.flatten)
+        |> List.flatten
 
       [ // (
         [ makeToken(symbolOpenParen, TokenType.Symbol) ]
@@ -579,7 +579,7 @@ module MatchPattern =
         rest
         // )
         [ makeToken(symbolCloseParen, TokenType.Symbol) ] ]
-      |> Stdlib.List.flatten
+      |> List.flatten
     | MPEnum(range, caseName, fields) ->
       let caseName =
         match caseName with
@@ -587,25 +587,25 @@ module MatchPattern =
 
       let fields =
         fields
-        |> Stdlib.List.map(fun pat -> tokenize(pat))
-        |> Stdlib.List.flatten
+        |> List.map(fun pat -> tokenize(pat))
+        |> List.flatten
 
       [ // Some
         caseName
         // 1
         fields ]
-      |> Stdlib.List.flatten
+      |> List.flatten
     // a parse-error hole paints nothing; the pattern around it still highlights
     | MPError(_) -> []
     | MPOr(range, patterns) ->
       let patterns =
         patterns
-        |> Stdlib.List.map(fun pat -> tokenize(pat))
-        |> Stdlib.List.flatten
+        |> List.map(fun pat -> tokenize(pat))
+        |> List.flatten
 
       [ // a | b | c
         patterns ]
-      |> Stdlib.List.flatten
+      |> List.flatten
     | MPAs(_range, pattern, symbolAs, (nameRange, _name)) ->
       [ // Some(_)
         tokenize(pattern)
@@ -613,21 +613,21 @@ module MatchPattern =
         [ makeToken(symbolAs, TokenType.Keyword) ]
         // o
         [ makeToken(nameRange, TokenType.VariableName) ] ]
-      |> Stdlib.List.flatten
+      |> List.flatten
     | MPRecord(_range, fields, symbolOpenBrace, symbolCloseBrace) ->
       let fields =
         fields
-        |> Stdlib.List.map(fun(((nameRange, _), value)) ->
+        |> List.map(fun(((nameRange, _), value)) ->
           match value with
           // name = n
           | Some((symbolEquals, pat)) ->
             [ [ makeToken(nameRange, TokenType.Property) ]
               [ makeToken(symbolEquals, TokenType.Symbol) ]
               tokenize(pat) ]
-            |> Stdlib.List.flatten
+            |> List.flatten
           // name, which also binds `name`
           | None -> [ makeToken(nameRange, TokenType.VariableName) ])
-        |> Stdlib.List.flatten
+        |> List.flatten
 
       [ // {
         [ makeToken(symbolOpenBrace, TokenType.Symbol) ]
@@ -635,7 +635,7 @@ module MatchPattern =
         fields
         // }
         [ makeToken(symbolCloseBrace, TokenType.Symbol) ] ]
-      |> Stdlib.List.flatten
+      |> List.flatten
 
 
 module Expr =
@@ -648,9 +648,9 @@ module Expr =
       | LPTuple(range, first, symbolComma, second, rest, symbolOpenParen, symbolCloseParen) ->
         let rest =
           rest
-          |> Stdlib.List.map(fun((r, pat)) ->
-            [ [ makeToken(r, TokenType.Symbol) ], LetPattern.tokenize(pat) ] |> Stdlib.List.flatten)
-          |> Stdlib.List.flatten
+          |> List.map(fun((r, pat)) ->
+            [ [ makeToken(r, TokenType.Symbol) ], LetPattern.tokenize(pat) ] |> List.flatten)
+          |> List.flatten
 
         [ // (
           [ makeToken(symbolOpenParen, TokenType.Symbol) ]
@@ -664,7 +664,7 @@ module Expr =
           rest
           // )
           [ makeToken(symbolCloseParen, TokenType.Symbol) ] ]
-        |> Stdlib.List.flatten
+        |> List.flatten
 
 
   module PipeExpr =
@@ -675,14 +675,14 @@ module Expr =
           [ makeToken(keywordFun, TokenType.Keyword) ]
           // a
           pats
-          |> Stdlib.List.map(fun pat -> LetPattern.tokenize(pat))
-          |> Stdlib.List.flatten
+          |> List.map(fun pat -> LetPattern.tokenize(pat))
+          |> List.flatten
 
           // ->
           [ makeToken(symbolArrow, TokenType.Symbol) ]
           // a + 1
           Expr.tokenize(body) ]
-        |> Stdlib.List.flatten
+        |> List.flatten
       | EPipeEnum(_, typeName, caseName, fields, symbolDot) ->
         let typeName = QualifiedTypeIdentifier.tokenize(typeName)
         let caseName =
@@ -691,8 +691,8 @@ module Expr =
 
         let fields =
           fields
-          |> Stdlib.List.map(fun expr -> Expr.tokenize(expr))
-          |> Stdlib.List.flatten
+          |> List.map(fun expr -> Expr.tokenize(expr))
+          |> List.flatten
 
         [ // Option.Option.Some
           typeName
@@ -702,24 +702,24 @@ module Expr =
           caseName
           // 1
           fields ]
-        |> Stdlib.List.flatten
+        |> List.flatten
       | EPipeFnCall(_, fnName, typeArgs, args) ->
         let fnName = QualifiedFnIdentifier.tokenize(fnName)
         [ // Darklang.Stdlib.List.map
           fnName
           // <T>
           typeArgs
-          |> Stdlib.List.map(fun typeArg -> TypeReference.tokenize(typeArg))
-          |> Stdlib.List.flatten
+          |> List.map(fun typeArg -> TypeReference.tokenize(typeArg))
+          |> List.flatten
 
           // (1)
           args
-          |> Stdlib.List.map(fun arg -> Expr.tokenize(arg))
-          |> Stdlib.List.flatten ]
-        |> Stdlib.List.flatten
+          |> List.map(fun arg -> Expr.tokenize(arg))
+          |> List.flatten ]
+        |> List.flatten
       | EPipeVariableOrFnCall(range, _varName) -> [ makeToken(range, TokenType.VariableName) ]
       | EPipeInfix(_, (opRange, _op), right) ->
-        Stdlib.List.prepend(Expr.tokenize(right), makeToken(opRange, TokenType.Operator))
+        List.prepend(Expr.tokenize(right), makeToken(opRange, TokenType.Operator))
 
 
   let tokenize(e: WrittenTypes.Expr): List<SemanticToken> =
@@ -769,15 +769,15 @@ module Expr =
 
       let contents =
         contentsMaybe
-        |> Stdlib.List.map(fun content ->
+        |> List.map(fun content ->
           match content with
           | StringText(range, _) -> [ makeToken(range, TokenType.String) ]
           | StringInterpolation(range, expr, openBrace, closeBrace) ->
             [ [ makeToken(openBrace, TokenType.Symbol) ]
               Expr.tokenize(expr)
               [ makeToken(closeBrace, TokenType.Symbol) ] ]
-            |> Stdlib.List.flatten)
-        |> Stdlib.List.flatten
+            |> List.flatten)
+        |> List.flatten
 
       [ symbolDollarSign
         // "
@@ -788,7 +788,7 @@ module Expr =
 
         // "
         [ makeToken(symbolCloseQuote, TokenType.Symbol) ] ]
-      |> Stdlib.List.flatten
+      |> List.flatten
     // 'a'
     | EChar(_range, contentsMaybe, symbolOpenQuote, symbolCloseQuote) ->
       let contents =
@@ -806,12 +806,12 @@ module Expr =
 
         // '
         [ makeToken(symbolCloseQuote, TokenType.Symbol) ] ]
-      |> Stdlib.List.flatten
+      |> List.flatten
     | EList(range, contentsMaybe, symbolLeftBracket, symbolRightBracket) ->
       let contents =
         contentsMaybe
-        |> Stdlib.List.map(fun((expr, _)) -> Expr.tokenize(expr))
-        |> Stdlib.List.flatten
+        |> List.map(fun((expr, _)) -> Expr.tokenize(expr))
+        |> List.flatten
 
       [ // [
         [ makeToken(symbolLeftBracket, TokenType.Symbol) ]
@@ -819,19 +819,19 @@ module Expr =
         contents
         // ]
         [ makeToken(symbolRightBracket, TokenType.Symbol) ] ]
-      |> Stdlib.List.flatten
+      |> List.flatten
     | EDict(_range, contentsMaybe, keywordDict, symbolOpenBrace, symbolCloseBrace) ->
       let contents =
         contentsMaybe
-        |> Stdlib.List.map(fun((_, key, colonRange, value)) ->
+        |> List.map(fun((_, key, colonRange, value)) ->
           [ // key
             Expr.tokenize(key)
             // :
             [ makeToken(colonRange, TokenType.Symbol) ]
             // value
             Expr.tokenize(value) ]
-          |> Stdlib.List.flatten)
-        |> Stdlib.List.flatten
+          |> List.flatten)
+        |> List.flatten
 
       [ // Dict
         [ makeToken(keywordDict, TokenType.Keyword) ]
@@ -841,14 +841,14 @@ module Expr =
         contents
         // }
         [ makeToken(symbolCloseBrace, TokenType.Symbol) ] ]
-      |> Stdlib.List.flatten
+      |> List.flatten
     // (1, 2, 3)
     | ETuple(range, first, symbolComma, second, rest, symbolOpenParen, symbolCloseParen) ->
       let rest =
         rest
-        |> Stdlib.List.map(fun((r, expr)) ->
-          [ [ makeToken(r, TokenType.Symbol) ], Expr.tokenize(expr) ] |> Stdlib.List.flatten)
-        |> Stdlib.List.flatten
+        |> List.map(fun((r, expr)) ->
+          [ [ makeToken(r, TokenType.Symbol) ], Expr.tokenize(expr) ] |> List.flatten)
+        |> List.flatten
 
       [ // (
         [ makeToken(symbolOpenParen, TokenType.Symbol) ]
@@ -862,21 +862,21 @@ module Expr =
         rest
         // )
         [ makeToken(symbolCloseParen, TokenType.Symbol) ] ]
-      |> Stdlib.List.flatten
+      |> List.flatten
     // Person { name = "Alice" }
     | ERecord(range, typeName, fields, symbolOpenBrace, symbolCloseBrace) ->
       let typeName = QualifiedTypeIdentifier.tokenize(typeName)
       let fields =
         fields
-        |> Stdlib.List.map(fun((symbol, (range, _), value)) ->
+        |> List.map(fun((symbol, (range, _), value)) ->
           [ // name
             [ makeToken(range, TokenType.Property) ]
             // =
             [ makeToken(symbol, TokenType.Symbol) ]
             // "Alice"
             Expr.tokenize(value) ]
-          |> Stdlib.List.flatten)
-        |> Stdlib.List.flatten
+          |> List.flatten)
+        |> List.flatten
 
       [ // Person
         typeName
@@ -886,13 +886,13 @@ module Expr =
         fields
         // }
         [ makeToken(symbolCloseBrace, TokenType.Symbol) ] ]
-      |> Stdlib.List.flatten
+      |> List.flatten
     //{ RecordForUpdate { x = 4, y = 1 } with y = 2 }
     | ERecordUpdate(range, record, updates, symbolOpenBrace, symbolCloseBrace, keywordWith) ->
       let record = Expr.tokenize(record)
       let updates =
         updates
-        |> Stdlib.List.map(fun((name, symbolEquals, value)) ->
+        |> List.map(fun((name, symbolEquals, value)) ->
           let (range, _) = name
           [ // x
             [ makeToken(range, TokenType.Property) ]
@@ -900,8 +900,8 @@ module Expr =
             [ makeToken(symbolEquals, TokenType.Symbol) ]
             // 4
             Expr.tokenize(value) ]
-          |> Stdlib.List.flatten)
-        |> Stdlib.List.flatten
+          |> List.flatten)
+        |> List.flatten
 
       [ // { RecordForUpdate { x = 4, y = 1 }
         record
@@ -909,7 +909,7 @@ module Expr =
         [ makeToken(keywordWith, TokenType.Keyword) ]
         // y = 2
         updates ]
-      |> Stdlib.List.flatten
+      |> List.flatten
     // Option.Option.Some 1
     | EEnum(range, typeName, caseName, fields, symbolDot) ->
       let typeName = QualifiedTypeIdentifier.tokenize(typeName)
@@ -919,8 +919,8 @@ module Expr =
 
       let fields =
         fields
-        |> Stdlib.List.map(fun expr -> Expr.tokenize(expr))
-        |> Stdlib.List.flatten
+        |> List.map(fun expr -> Expr.tokenize(expr))
+        |> List.flatten
 
       [ // Option.Option.Some
         typeName
@@ -930,7 +930,7 @@ module Expr =
         caseName
         // 1
         fields ]
-      |> Stdlib.List.flatten
+      |> List.flatten
     // let x = 2
     // x + 1
     | ELet(_range, lp, typ, expr, body, keywordLet, symbolEquals) ->
@@ -943,12 +943,12 @@ module Expr =
         [ makeToken(symbolEquals, TokenType.Symbol) ]
         Expr.tokenize(expr)
         Expr.tokenize(body) ]
-      |> Stdlib.List.flatten
+      |> List.flatten
     // x
     | EVariable(range, _varName) -> [ makeToken(range, TokenType.VariableName) ]
     // person.name
     | EUnwrap(_, operand, question) ->
-      Stdlib.List.append(Expr.tokenize(operand), makeToken(question, TokenType.Symbol))
+      List.append(Expr.tokenize(operand), makeToken(question, TokenType.Symbol))
     | ERecordFieldAccess(_range, expr, (r, fieldName), symbolDot) ->
       [ // person
         Expr.tokenize(expr)
@@ -956,13 +956,13 @@ module Expr =
         [ makeToken(symbolDot, TokenType.Symbol) ]
         // name
         [ makeToken(r, TokenType.Property) ] ]
-      |> Stdlib.List.flatten
+      |> List.flatten
     // if true then 1 else 2
     | EIf(_range, cond, thenExpr, elseExpr, keywordIf, keywordThen, keywordElse) ->
       let elseKeyword =
-        Stdlib.Option.mapWithDefault(keywordElse, [], fun e -> [ makeToken(e, TokenType.Keyword) ])
+        Option.mapWithDefault(keywordElse, [], fun e -> [ makeToken(e, TokenType.Keyword) ])
 
-      let elseExpr = Stdlib.Option.mapWithDefault(elseExpr, [], fun e -> Expr.tokenize(e))
+      let elseExpr = Option.mapWithDefault(elseExpr, [], fun e -> Expr.tokenize(e))
       [ // if
         [ makeToken(keywordIf, TokenType.Keyword) ]
         // true
@@ -975,24 +975,24 @@ module Expr =
         elseKeyword
         // 2
         elseExpr ]
-      |> Stdlib.List.flatten
+      |> List.flatten
     // match x with
     // | x when x > 1 -> x
     // | 1 -> 1
     | EMatch(_range, expr, cases, keywordMatch, symbolWith) ->
       let cases =
         cases
-        |> Stdlib.List.map(fun case ->
-          let pipeSym = Stdlib.Tuple3.first(case.pat)
-          let pattern = Stdlib.Tuple3.second(case.pat)
-          let arrowSym = Stdlib.Tuple3.third(case.pat)
+        |> List.map(fun case ->
+          let pipeSym = Tuple3.first(case.pat)
+          let pattern = Tuple3.second(case.pat)
+          let arrowSym = Tuple3.third(case.pat)
           let whenCondition =
-            Stdlib.Option.mapWithDefault(case.whenCondition, [], fun((whenKeyword, expr)) ->
+            Option.mapWithDefault(case.whenCondition, [], fun((whenKeyword, expr)) ->
               [ // when
                 [ makeToken(whenKeyword, TokenType.Keyword) ]
                 // x > 1
                 Expr.tokenize(expr) ]
-              |> Stdlib.List.flatten)
+              |> List.flatten)
 
           [ // |
             [ makeToken(pipeSym, TokenType.Symbol) ]
@@ -1004,8 +1004,8 @@ module Expr =
             [ makeToken(arrowSym, TokenType.Symbol) ]
             // x
             Expr.tokenize(case.rhs) ]
-          |> Stdlib.List.flatten)
-        |> Stdlib.List.flatten
+          |> List.flatten)
+        |> List.flatten
 
       [ // match
         [ makeToken(keywordMatch, TokenType.Keyword) ]
@@ -1016,23 +1016,23 @@ module Expr =
         // | x when x > 1 -> x
         // | 1 -> 1
         cases ]
-      |> Stdlib.List.flatten
+      |> List.flatten
     // x |> fn |> fn
     | EPipe(_, expr, pipeExprs) ->
       let pipeExprs =
         pipeExprs
-        |> Stdlib.List.map(fun((pipeSym, pipeExpr)) ->
+        |> List.map(fun((pipeSym, pipeExpr)) ->
           [ // |>
             [ makeToken(pipeSym, TokenType.Operator) ]
             // fn
             PipeExpr.tokenize(pipeExpr) ])
-        |> Stdlib.List.flatten
+        |> List.flatten
 
       [ // x
         Expr.tokenize(expr)
         // |> fn
-        pipeExprs |> Stdlib.List.flatten ]
-      |> Stdlib.List.flatten
+        pipeExprs |> List.flatten ]
+      |> List.flatten
     // x + 1
     | EInfix(_, (opRange, _op), left, right) ->
       [ // x
@@ -1041,21 +1041,21 @@ module Expr =
         [ makeToken(opRange, TokenType.Operator) ]
         // 1
         Expr.tokenize(right) ]
-      |> Stdlib.List.flatten
+      |> List.flatten
     // fun a -> a + 1
     | ELambda(_range, pats, body, keywordFun, symbolArrow) ->
       [ // fun
         [ makeToken(keywordFun, TokenType.Keyword) ]
         // a
         pats
-        |> Stdlib.List.map(fun pat -> LetPattern.tokenize(pat))
-        |> Stdlib.List.flatten
+        |> List.map(fun pat -> LetPattern.tokenize(pat))
+        |> List.flatten
 
         // ->
         [ makeToken(symbolArrow, TokenType.Symbol) ]
         // a + 1
         Expr.tokenize(body) ]
-      |> Stdlib.List.flatten
+      |> List.flatten
     // hacky temp. syntax -- see `grammar.js`
     // Stdlib.Int64.remainder (1) (2)
     | EFnName(_range, fnName) -> QualifiedFnIdentifier.tokenize(fnName)
@@ -1064,16 +1064,16 @@ module Expr =
         Expr.tokenize(lhs)
         // <T> call-site type args, between the fn and its args (source order)
         typeArgs
-        |> Stdlib.List.map(fun typeArg -> TypeReference.tokenize(typeArg))
-        |> Stdlib.List.flatten
+        |> List.map(fun typeArg -> TypeReference.tokenize(typeArg))
+        |> List.flatten
 
         // the args
         args
-        |> Stdlib.List.map(fun arg -> Expr.tokenize(arg))
-        |> Stdlib.List.flatten ]
-      |> Stdlib.List.flatten
+        |> List.map(fun arg -> Expr.tokenize(arg))
+        |> List.flatten ]
+      |> List.flatten
     | EStatement(_range, first, next) ->
-      [ Expr.tokenize(first), Expr.tokenize(next) ] |> Stdlib.List.flatten
+      [ Expr.tokenize(first), Expr.tokenize(next) ] |> List.flatten
     // a parse-error hole paints nothing; the code around it still highlights
     | EError(_) -> []
 
@@ -1087,14 +1087,14 @@ module Expr =
 let __escapeLength(rest: List<String>): Int64 =
   let hexRun(xs: List<String>, most: Int64): Int64 =
     xs
-    |> Stdlib.List.take(most)
-    |> Stdlib.List.takeWhile(fun c -> Stdlib.String.contains("0123456789abcdefABCDEF", c))
-    |> Stdlib.List.length
+    |> List.take(most)
+    |> List.takeWhile(fun c -> String.contains("0123456789abcdefABCDEF", c))
+    |> List.length
 
   match rest with
   | [] -> 0
   | ["u", "{", ...more] ->
-    match Stdlib.List.take(more, 7) |> Stdlib.List.findFirstIndex(fun c -> c == "}") with
+    match List.take(more, 7) |> List.findFirstIndex(fun c -> c == "}") with
     | Some(close) -> close + 3
     | None -> 1
   | ["x", ...more] -> 1 + hexRun(more, 2)
@@ -1111,13 +1111,13 @@ let __escapeSpans(
   acc: List<(Int64 * Int64)>)
   : List<(Int64 * Int64)> =
   match chars with
-  | [] -> Stdlib.List.reverse(acc)
+  | [] -> List.reverse(acc)
   | ["\\", ...rest] ->
     let length = 1 + __escapeLength(rest)
     __escapeSpans(
-      Stdlib.List.drop(chars, length),
+      List.drop(chars, length),
       column + length,
-      Stdlib.List.prepend(acc, (column, column + length)))
+      List.prepend(acc, (column, column + length)))
   | [_, ...rest] -> __escapeSpans(rest, column + 1, acc)
 
 
@@ -1142,7 +1142,7 @@ let __cutAtEscapes(
   match spans with
   | [] -> piece(from, token.range.end_.column, token.tokenType)
   | [(startColumn, endColumn), ...rest] ->
-    Stdlib.List.flatten(
+    List.flatten(
       [ piece(from, startColumn, token.tokenType)
         piece(startColumn, endColumn, TokenType.EscapeSequence)
         __cutAtEscapes(token, rest, endColumn) ])
@@ -1151,10 +1151,9 @@ let __cutAtEscapes(
 /// The text <param range> covers in <param lines>, when it is on one line.
 let __textOn(lines: List<String>, range: Range): String =
   if range.start.row == range.end_.row then
-    match Stdlib.List.getAt(lines, range.start.row) with
+    match List.getAt(lines, range.start.row) with
     | Some(line) ->
-      Stdlib.String.slice(line, range.start.column, range.end_.column)
-      |> Stdlib.Result.withDefault("")
+      String.slice(line, range.start.column, range.end_.column) |> Result.withDefault("")
     | None -> ""
   else
     ""
@@ -1164,10 +1163,10 @@ let __textOn(lines: List<String>, range: Range): String =
 /// and char split out as `EscapeSequence` tokens. Which string a piece of text is in comes from
 /// the quotes and interpolation braces around it: a raw `"""` string has no escapes.
 let withEscapes(source: String, tokens: List<SemanticToken>): List<SemanticToken> =
-  let lines = Stdlib.String.split(source, "\n")
+  let lines = String.split(source, "\n")
   let (_, result) =
     tokens
-    |> Stdlib.List.fold(([], []), fun((open_, acc), token) ->
+    |> List.fold(([], []), fun((open_, acc), token) ->
       match token.tokenType with
       | Symbol ->
         let text = __textOn(lines, token.range)
@@ -1176,18 +1175,17 @@ let withEscapes(source: String, tokens: List<SemanticToken>): List<SemanticToken
           match open_, text with
           | ["raw", ...rest], _ when quote -> rest
           | ["quote", ...rest], _ when quote -> rest
-          | _, _ when quote ->
-            Stdlib.List.prepend(open_, if text == "\"\"\"" then "raw" else "quote")
-          | _, "{" -> Stdlib.List.prepend(open_, "brace")
+          | _, _ when quote -> List.prepend(open_, if text == "\"\"\"" then "raw" else "quote")
+          | _, "{" -> List.prepend(open_, "brace")
           | ["brace", ...rest], "}" -> rest
           | _, _ -> open_
 
-        (opened, Stdlib.List.prepend(acc, token))
-      | String when Stdlib.List.head(open_) == Some("quote") ->
+        (opened, List.prepend(acc, token))
+      | String when List.head(open_) == Some("quote") ->
         let chars =
           __textOn(lines, token.range)
-          |> Stdlib.String.toList
-          |> Stdlib.List.map(fun c -> Stdlib.display(c))
+          |> String.toList
+          |> List.map(fun c -> display(c))
 
         let pieces =
           __cutAtEscapes(
@@ -1195,10 +1193,10 @@ let withEscapes(source: String, tokens: List<SemanticToken>): List<SemanticToken
             __escapeSpans(chars, token.range.start.column, []),
             token.range.start.column)
 
-        (open_, Stdlib.List.concat(Stdlib.List.reverse(pieces), acc))
-      | _ -> (open_, Stdlib.List.prepend(acc, token)))
+        (open_, List.concat(List.reverse(pieces), acc))
+      | _ -> (open_, List.prepend(acc, token)))
 
-  Stdlib.List.reverse(result)
+  List.reverse(result)
 
 
 module ParsedFile =
@@ -1207,7 +1205,7 @@ module ParsedFile =
     | SourceFile(sourceFile) ->
       let declarationsPart =
         sourceFile.declarations
-        |> Stdlib.List.map(fun typeOrFn ->
+        |> List.map(fun typeOrFn ->
           match typeOrFn with
           | Type(t) -> TypeDeclaration.tokenize(t)
           | Function(fn) -> FnDeclaration.tokenize(fn)
@@ -1216,11 +1214,11 @@ module ParsedFile =
           | Impl(i) -> ImplDeclaration.tokenize(i)
           | Test(test) -> TestDeclaration.tokenize(test)
           | Module(m) -> ModuleDeclaration.tokenize(m))
-        |> Stdlib.List.flatten
+        |> List.flatten
 
       let exprsPart =
         sourceFile.exprsToEval
-        |> Stdlib.List.map(fun expr -> Expr.tokenize(expr))
-        |> Stdlib.List.flatten
+        |> List.map(fun expr -> Expr.tokenize(expr))
+        |> List.flatten
 
-      Stdlib.List.flatten([ declarationsPart, exprsPart ])
+      List.flatten([ declarationsPart, exprsPart ])

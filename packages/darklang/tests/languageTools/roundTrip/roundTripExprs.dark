@@ -4,7 +4,7 @@ module Darklang.LanguageTools.Parser.RoundTrip.Tests
 // backend/tests/Tests/LibParser.RoundTrip.Tests.fs; helpers are in roundTrip.dark.
 
 test exprsUnwrapOfVariable =
-  Stdlib.Test.all(
+  Test.all(
     [ roundTrip("unwrap of variable", "fun x -> Ok(x?)", "(fun x -> Ok(x?))")
 
       roundTrip(
@@ -32,7 +32,7 @@ test exprsUnwrapOfVariable =
 
 
 test exprsIntLiterals =
-  Stdlib.Test.all(
+  Test.all(
     [ // int literals
       roundTrip("int literal 1s8", "1s8", "1s8")
 
@@ -89,7 +89,7 @@ test exprsIntLiterals =
 
 
 test exprsFloat32AndDecimalLiterals =
-  Stdlib.Test.all(
+  Test.all(
     [ roundTrip("float literal 1.5f64", "1.5f64", "1.5f64")
 
       roundTrip("float literal -1.5f64", "-1.5f64", "-1.5f64")
@@ -134,7 +134,7 @@ test exprsFloat32AndDecimalLiterals =
 
 
 test exprsFloatLiterals =
-  Stdlib.Test.all(
+  Test.all(
     [ // float literals
       roundTrip("float literal -1.0", "-1.0", "-1.0")
       roundTrip("float literal -1.5", "-1.5", "-1.5")
@@ -166,16 +166,15 @@ let invalid(where: String): String =
   $"Parse error at line 1, column 1: Invalid escape sequence or codepoint in {where}; {takes}"
 
 
-let escapeCase(row: EscapeCase): Stdlib.Test.Result =
+let escapeCase(row: EscapeCase): Test.Result =
   match row with
   | Decodes(source, text, printed) ->
     match LanguageTools.Parser.Parse.parsePTExpr(source) with
     | Ok(e) ->
-      Stdlib.Test.all(
-        [ decoded(e) |> Stdlib.Test.equal(text)
-          roundTrip(source, source, printed) ])
+      Test.all(
+        [ decoded(e) |> Test.equal(text), roundTrip(source, source, printed) ])
     | Error(e) ->
-      Stdlib.Test.fail(
+      Test.fail(
         $"{source}: parse error: {LanguageTools.Parser.Parse.ParseError.toString(e)}")
   | Refused(source, message) -> rejected(source, source, message)
 
@@ -296,11 +295,11 @@ test escapes =
     EscapeCase.Refused(
       "\"a\\",
       "Parse error at line 1, column 1: unterminated string literal") ]
-  |> Stdlib.Test.table(escapeCase)
+  |> Test.table(escapeCase)
 
 
 test exprsStringLiteralsAndInterpolation =
-  Stdlib.Test.all(
+  Test.all(
     [ roundTrip(
         "string match pattern with escape",
         "match s with\n| \"a\\nb\" -> 1\n| _ -> 0",
@@ -322,7 +321,7 @@ test exprsStringLiteralsAndInterpolation =
 
 
 test exprsConstructorPatternFields =
-  Stdlib.Test.all(
+  Test.all(
     [ // A constructor pattern's fields go in parentheses, qualified or not.
       rejected(
         "enum-case match pattern with a spaced field",
@@ -341,7 +340,7 @@ test exprsConstructorPatternFields =
 
 
 test exprEntryPointsRejectSyntaxErrors =
-  Stdlib.Test.all(
+  Test.all(
     [ exprRejected(
         "garbage tokens",
         "@@@",
@@ -365,14 +364,14 @@ test exprEntryPointsRejectSyntaxErrors =
 test parseErrorMessageCountsFromOne =
   match LanguageTools.Parser.Parse.parsePTExpr("Stdlib.Int64.add(1, 2") with
   | Error(e) ->
-    Stdlib.Test.equal(
+    Test.equal(
       LanguageTools.Parser.Parse.ParseError.toString(e),
       "Parse error at line 1, column 22: expected ')' to close the '(' at line 1:17, found end of file")
-  | Ok(_) -> Stdlib.Test.fail("parsed, but should have been rejected")
+  | Ok(_) -> Test.fail("parsed, but should have been rejected")
 
 
 test exprsGarbageAndMultilineStrings =
-  Stdlib.Test.all(
+  Test.all(
     [ rejected(
         "garbage tokens produce a parse error",
         "@@@",
@@ -395,7 +394,7 @@ test exprsGarbageAndMultilineStrings =
 
 
 test exprsCharLiterals =
-  Stdlib.Test.all(
+  Test.all(
     [ // char literals
       roundTrip("the letter a", "'a'", "'a'")
 
@@ -427,16 +426,16 @@ test exprsCharLiterals =
       roundTrip(
         "list of function calls",
         "[\n  Stdlib.Tuple2.second((4, 5))\n  Stdlib.Int64.remainder(1, 2)\n  Stdlib.List.head([1, 2])\n]",
-        "[ Stdlib.Tuple2.second((4, 5))\n  Stdlib.Int64.remainder(1, 2)\n  Stdlib.List.head([ 1, 2 ]) ]")
+        "[ Tuple2.second((4, 5)), Stdlib.Int64.remainder(1, 2), List.head([ 1, 2 ]) ]")
 
       roundTrip(
         "list of function calls -indented",
         "[\n  Stdlib.Tuple2.second((4, 5))\n  (Stdlib.Int64.remainder(\n    1,\n    2))\n  Stdlib.List.head([1, 2])\n]",
-        "[ Stdlib.Tuple2.second((4, 5))\n  Stdlib.Int64.remainder(1, 2)\n  Stdlib.List.head([ 1, 2 ]) ]") ])
+        "[ Tuple2.second((4, 5)), Stdlib.Int64.remainder(1, 2), List.head([ 1, 2 ]) ]") ])
 
 
 test exprsDictLiteral =
-  Stdlib.Test.all(
+  Test.all(
     [ // dict literal
       roundTrip("empty dict", "Dict { }", "Dict {}")
 
@@ -474,11 +473,11 @@ test exprsDictLiteral =
       roundTrip(
         "dict with a computed key",
         "Dict { Stdlib.display(1): 1 }",
-        "Dict { Stdlib.display(1): 1 }") ])
+        "Dict { display(1): 1 }") ])
 
 
 test exprsTupleLiterals =
-  Stdlib.Test.all(
+  Test.all(
     [ // tuple literals
       roundTrip("tuple 2", "(1, \"hello\")", "(1, \"hello\")")
 
@@ -511,7 +510,7 @@ test exprsTupleLiterals =
 
 
 test exprsRecordWithType =
-  Stdlib.Test.all(
+  Test.all(
     [ // record with type args
       // record update
       roundTripWith(
@@ -559,9 +558,9 @@ test exprsRecordWithType =
 
 
 test exprsQualifiedValue =
-  Stdlib.Test.all(
+  Test.all(
     [ // qualified value
-      roundTrip("qualified value", "Stdlib.List.empty", "Stdlib.List.empty")
+      roundTrip("qualified value", "Stdlib.List.empty", "List.empty")
 
       // variables and let bindings
       roundTrip(
@@ -612,7 +611,7 @@ test exprsQualifiedValue =
 
 // A tuple or a lambda prints in parentheses of its own, so it needs no second pair.
 test exprsNoDoubledParens =
-  Stdlib.Test.all(
+  Test.all(
     [ roundTrip(
         "element of a tuple literal",
         "(1, \"two\").1",
@@ -626,30 +625,30 @@ test exprsNoDoubledParens =
 
 // A fn named with type args and not called keeps them, and stays uncalled.
 test exprsTypedFnValue =
-  Stdlib.Test.all(
+  Test.all(
     [ roundTrip(
         "typed fn value",
         "Stdlib.List.map<Int64, Int64>",
-        "Stdlib.List.map<Int64, Int64>")
+        "List.map<Int64, Int64>")
 
       roundTrip(
         "typed fn value, bound",
         "let h = Stdlib.List.map<Int64, String>\nh",
-        "let h = Stdlib.List.map<Int64, String>\nh")
+        "let h = List.map<Int64, String>\nh")
 
       roundTrip(
         "typed fn value, passed",
         "Stdlib.List.map([1], Stdlib.Option.map<Int64, Int64>)",
-        "Stdlib.List.map([ 1 ], Stdlib.Option.map<Int64, Int64>)")
+        "List.map([ 1 ], Option.map<Int64, Int64>)")
 
       roundTrip(
         "typed fn call, unchanged",
         "Stdlib.List.map<Int64, Int64>([1], fun x -> x)",
-        "Stdlib.List.map<Int64, Int64>([ 1 ], fun x -> x)") ])
+        "List.map<Int64, Int64>([ 1 ], fun x -> x)") ])
 
 
 test exprsPreserveBothAccesses =
-  Stdlib.Test.all(
+  Test.all(
     [ // Preserve both accesses despite the lexer reading `1.2` as a float.
       roundTrip("nested tuple element access", "pair.1.2", "pair.1.2")
 
@@ -685,7 +684,7 @@ test exprsPreserveBothAccesses =
       roundTrip(
         "lambda with notable body",
         "fun var -> (Stdlib.String.toUppercase(Stdlib.String.fromChar(var)))",
-        "(fun var -> Stdlib.String.toUppercase(Stdlib.String.fromChar(var)))")
+        "(fun var -> String.toUppercase(String.fromChar(var)))")
 
       roundTrip(
         "lambda with notable body 2",
@@ -695,7 +694,7 @@ test exprsPreserveBothAccesses =
 
 // A lambda last hugs its call only when the arguments before it fit on the call's line.
 test exprsLambdaLastAfterLongArgument =
-  Stdlib.Test.all(
+  Test.all(
     [ roundTrip(
         "lambda last, after a lambda of several lines",
         "f(xs, (fun x ->\n  let y = x + 1\n  y), fun z -> z)",
@@ -704,11 +703,11 @@ test exprsLambdaLastAfterLongArgument =
       roundTrip(
         "lambda last, after short arguments",
         "Stdlib.List.fold(xs, 0, fun(acc, x) ->\n  let y = acc + x\n  y)",
-        "Stdlib.List.fold(xs, 0, fun(acc, x) ->\n  let y = acc + x\n  y)") ])
+        "List.fold(xs, 0, fun(acc, x) ->\n  let y = acc + x\n  y)") ])
 
 
 test exprsIfExpressions =
-  Stdlib.Test.all(
+  Test.all(
     [ // if expressions
       roundTrip("if, 1", "if true then 1", "if true then 1")
 
@@ -765,7 +764,7 @@ test exprsIfExpressions =
 
 
 test exprsMatchExpressions =
-  Stdlib.Test.all(
+  Test.all(
     [ // match expressions
       roundTrip(
         "match, unit",
@@ -869,7 +868,7 @@ test exprsMatchExpressions =
 
 
 test exprsMatchAsAndOr =
-  Stdlib.Test.all(
+  Test.all(
     [ roundTrip(
         "match, as names an or-pattern",
         "match 2 with\n| 1 | 2 as n -> n\n| _ -> 0",
@@ -902,7 +901,7 @@ test exprsMatchAsAndOr =
 
 
 test exprsMatchRecord =
-  Stdlib.Test.all(
+  Test.all(
     [ roundTrip(
         "match, record shorthand",
         "match p with\n| { name } -> name",
@@ -931,7 +930,7 @@ test exprsMatchRecord =
 
 
 test exprsMatchIntTuple =
-  Stdlib.Test.all(
+  Test.all(
     [ roundTrip(
         "match, int tuple",
         "match (1, 2) with\n| (1, 2) -> true",
@@ -970,7 +969,7 @@ test exprsMatchIntTuple =
       roundTrip(
         "match, when too long for its line",
         "match x with\n| y when Stdlib.String.length(y) > 10 || Stdlib.String.startsWith(y, \"prefix\") || y == z -> true\n| _ -> false",
-        "match x with\n| y\n  when Stdlib.String.length(y) > 10\n       || Stdlib.String.startsWith(y, \"prefix\")\n       || y == z ->\n  true\n| _ -> false")
+        "match x with\n| y when String.length(y) > 10 || String.startsWith(y, \"prefix\") || y == z ->\n  true\n| _ -> false")
 
       roundTrip(
         "match, ignored 1",
@@ -989,7 +988,7 @@ test exprsMatchIntTuple =
 
 
 test exprsPipeExpression =
-  Stdlib.Test.all(
+  Test.all(
     [ // pipe expression
       roundTrip("pipe, infix", "1 |> (fun v -> v + 2)", "1 |> (fun v -> v + 2)")
 
@@ -1052,14 +1051,14 @@ test exprsPipeExpression =
 
 
 test exprsThePrefixOperators =
-  Stdlib.Test.all(
+  Test.all(
     [ // `!` desugars to its builtin and prints back as `!`. `~` and unary `-` desugar to the
       // trait method they run, which the NORMAL FORM prints as the call.
       roundTrip("prefix bang", "!true", "!true")
 
-      roundTrip("prefix tilde", "~1", "Stdlib.BitwiseNot.bitwiseNot(1)")
+      roundTrip("prefix tilde", "~1", "BitwiseNot.bitwiseNot(1)")
 
-      roundTrip("unary minus on a non-literal", "-x", "Stdlib.Negate.negate(x)")
+      roundTrip("unary minus on a non-literal", "-x", "Negate.negate(x)")
 
       roundTrip("prefix bang takes a whole application", "!f(x)", "!f(x)")
 
@@ -1083,7 +1082,7 @@ test exprsThePrefixOperators =
       roundTrip(
         "pipe, computed arg",
         "[1, 2] |> Stdlib.List.take(2 - 1)",
-        "[ 1, 2 ] |> Stdlib.List.take(2 - 1)")
+        "[ 1, 2 ] |> List.take(2 - 1)")
 
       roundTrip(
         "pipe, if head",
@@ -1117,10 +1116,7 @@ test exprsThePrefixOperators =
         "1 |> (fun v -> v + 2)",
         "1 |> (fun v -> v + 2)")
 
-      roundTrip(
-        "pipe, into fn call 2",
-        "1 |> Stdlib.display",
-        "1 |> Stdlib.display")
+      roundTrip("pipe, into fn call 2", "1 |> Stdlib.display", "1 |> display")
 
       roundTrip(
         "pipe, into fn call 3",
@@ -1135,11 +1131,11 @@ test exprsThePrefixOperators =
       roundTrip(
         "pipe, into fn call 5",
         "[1, 2] |> Stdlib.List.last |> Builtin.unwrap",
-        "[ 1, 2 ]\n|> Stdlib.List.last\n|> Builtin.unwrap") ])
+        "[ 1, 2 ]\n|> List.last\n|> Builtin.unwrap") ])
 
 
 test exprsInfixCallsPretty =
-  Stdlib.Test.all(
+  Test.all(
     [ // Infix calls pretty-print with explicit operand parentheses.
       roundTrip("fn call, add once", "1 + 2", "1 + 2")
 
@@ -1172,17 +1168,17 @@ test exprsInfixCallsPretty =
       roundTrip(
         "fn call, and longer",
         "Stdlib.Bool.and(true, false)",
-        "Stdlib.Bool.and(true, false)")
+        "Bool.and(true, false)")
 
       roundTrip(
         "fn call, and longest",
         "Darklang.Stdlib.Bool.and(true, false)",
-        "Stdlib.Bool.and(true, false)")
+        "Bool.and(true, false)")
 
       roundTrip(
         "fn call, and stdlib shortcut",
         "Stdlib.Bool.and(true, false)",
-        "Stdlib.Bool.and(true, false)")
+        "Bool.and(true, false)")
 
       roundTrip(
         "fn call, builtin simple",
@@ -1197,11 +1193,11 @@ test exprsInfixCallsPretty =
       roundTrip(
         "fn call with indentation",
         "Stdlib.Tuple3.mapAllThree(\n  (\"one\", 2, \"pi\"),\n  (fun x -> Stdlib.String.toUppercase(x)),\n  (fun x -> x - 2),\n  fun x -> Stdlib.String.toUppercase(x))\n",
-        "Stdlib.Tuple3.mapAllThree(\n  (\"one\", 2, \"pi\"),\n  (fun x -> Stdlib.String.toUppercase(x)),\n  (fun x -> x - 2),\n  fun x -> Stdlib.String.toUppercase(x))") ])
+        "Tuple3.mapAllThree(\n  (\"one\", 2, \"pi\"),\n  (fun x -> String.toUppercase(x)),\n  (fun x -> x - 2),\n  fun x -> String.toUppercase(x))") ])
 
 
 test exprsKeywordNames =
-  Stdlib.Test.all(
+  Test.all(
     [ roundTrip(
         "keyword-named let binding",
         "let `match` = \"x\"\n`match`",
@@ -1237,8 +1233,8 @@ test exprsKeywordNames =
 // wildcard, printed bare on purpose.
 test exprsEveryKeywordAsName =
   LanguageTools.Parser.keywords
-  |> Stdlib.List.filter(fun word -> word != "_")
-  |> Stdlib.List.map(fun word ->
+  |> List.filter(fun word -> word != "_")
+  |> List.map(fun word ->
     let source = $"let `{word}` = \"x\"\n`{word}`"
     roundTrip($"keyword {word} as a name", source, source))
-  |> Stdlib.Test.all
+  |> Test.all

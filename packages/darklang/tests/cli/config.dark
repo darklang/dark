@@ -8,12 +8,9 @@ test configSetIsWhatConfigGetReadsBack = Instance.withInstance(fun i ->
   let gone = Instance.said(i, [ "config", "get", "instance.name" ])
   let (idCode, id) = Instance.ran(i, [ "config", "unset", "instance.id" ])
   let (typoCode, typo) = Instance.ran(i, [ "config", "unset", "trace.recrod" ])
-  Stdlib.Test.all(
-    [ Instance.exitedWith(Stdlib.Tuple2.first(set), 0, "set works")
-      Instance.says(
-        Stdlib.Tuple2.second(set),
-        "instance.name",
-        "and says what it set")
+  Test.all(
+    [ Instance.exitedWith(Tuple2.first(set), 0, "set works")
+      Instance.says(Tuple2.second(set), "instance.name", "and says what it set")
 
       Instance.says(got, "hello", "get reads it back")
 
@@ -22,9 +19,9 @@ test configSetIsWhatConfigGetReadsBack = Instance.withInstance(fun i ->
         "trace.maxMb is not set (default: 256)",
         "an unset key is not an empty value, and get says what applies")
 
-      Instance.exitedWith(Stdlib.Tuple2.first(unset), 0, "unset works")
+      Instance.exitedWith(Tuple2.first(unset), 0, "unset works")
       Instance.says(
-        Stdlib.Tuple2.second(unset),
+        Tuple2.second(unset),
         "instance.name is back to its default (this machine's hostname)",
         "and says what applies now")
 
@@ -68,9 +65,9 @@ test configSetRefusesAKeyNothingReadsAndAValueTheBootCannotUse =
         ("exec.policy", "", "config unset exec.policy")
         ("exec.spreadPredict", "maybe", "on or off")
         ("instance.id", "x", "cannot be set") ]
-      |> Stdlib.List.map(fun((key, value, reason)) ->
+      |> List.map(fun((key, value, reason)) ->
         let (code, out) = Instance.ran(i, [ "config", "set", key, value ])
-        Stdlib.Test.all(
+        Test.all(
           [ Instance.exitedWith(
               code,
               1,
@@ -93,8 +90,8 @@ test configSetRefusesAKeyNothingReadsAndAValueTheBootCannotUse =
           "exec.policy"
           "Darklang.LanguageTools.Exec.Policy.roundRobin" ])
 
-    Stdlib.Test.all(
-      Stdlib.List.flatten(
+    Test.all(
+      List.flatten(
         [ refused
           [ Instance.doesNotSay(
               noGuess,

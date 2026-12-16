@@ -1,13 +1,13 @@
 module Darklang.Language.Tests.Apply
 
 test bytesValueIsNotCallable =
-  Stdlib.Bytes.empty()
+  Bytes.empty()
   => raises "Cannot call a Bytes value as a function."
 
 
 // `map` gives its callback one argument, and a two-parameter lambda takes two, so it raises.
 test callbackGivenTooFewArguments =
-  [ 1, 2 ] |> Stdlib.List.map(fun(x, y) -> x)
+  [ 1, 2 ] |> List.map(fun(x, y) -> x)
   => raises "Lambda expects 2 arguments, but got 1 argument; a tuple is one argument, taken apart with `fun((a, b)) -> ...`"
 
 
@@ -45,15 +45,15 @@ let returnsString(): String = "string"
 let shouldReturnStringButDoesNot(): String = 5
 
 
-let returnsOptionSome(): Stdlib.Option.Option<Int64> =
+let returnsOptionSome(): Option.Option<Int64> =
   Some(5)
 
 
-let returnsOptionNone(): Stdlib.Option.Option<Int64> =
+let returnsOptionNone(): Option.Option<Int64> =
   None
 
 
-let returnsResultOk(): Stdlib.Result.Result<Int64, 'err> =
+let returnsResultOk(): Result.Result<Int64, 'err> =
   Ok(5)
 
 
@@ -77,51 +77,50 @@ let definedPolyFn(a: X<'a>): X<'a> = a
 
 
 test userFunctions =
-  Stdlib.Test.all(
-    [ stringFn("string") |> Stdlib.Test.equal("string appended string")
+  Test.all(
+    [ stringFn("string") |> Test.equal("string appended string")
 
-      twoStringFn("str1", "str2") |> Stdlib.Test.equal("str1 appended str2")
+      twoStringFn("str1", "str2") |> Test.equal("str1 appended str2")
 
-      returnsInt() |> Stdlib.Test.equal(5)
+      returnsInt() |> Test.equal(5)
 
-      returnsString() |> Stdlib.Test.equal("string")
+      returnsString() |> Test.equal("string")
 
-      returnsOptionSome() |> Stdlib.Test.equal(Some(5))
+      returnsOptionSome() |> Test.equal(Some(5))
 
       returnsOptionSome()
       |> Builtin.unwrap
-      |> Stdlib.Test.equal(5)
+      |> Test.equal(5)
 
-      returnsOptionNone() |> Stdlib.Test.equal(None)
+      returnsOptionNone() |> Test.equal(None)
 
-      returnsResultOk() |> Stdlib.Test.equal(Ok(5))
+      returnsResultOk() |> Test.equal(Ok(5))
 
       returnsResultOk()
       |> Builtin.unwrap
-      |> Stdlib.Test.equal(5)
+      |> Test.equal(5)
 
-      fnWithTypeArgAndOneParam<Int64>(1) |> Stdlib.Test.equal(1)
+      fnWithTypeArgAndOneParam<Int64>(1) |> Test.equal(1)
 
-      fnWithTypeArgs<Int64, String>(5, "x") |> Stdlib.Test.equal(5)
+      fnWithTypeArgs<Int64, String>(5, "x") |> Test.equal(5)
 
-      fnWithTypedReturn<Int64>() |> Stdlib.Test.equal(5)
+      fnWithTypedReturn<Int64>() |> Test.equal(5)
 
-      polyFn(X.A(5)) |> Stdlib.Test.equal(X.A(5))
+      polyFn(X.A(5)) |> Test.equal(X.A(5))
 
-      polyFn(X.B("str")) |> Stdlib.Test.equal(X.B("str"))
+      polyFn(X.B("str")) |> Test.equal(X.B("str"))
 
-      strFn(X.A(5)) |> Stdlib.Test.equal(X.A(5))
+      strFn(X.A(5)) |> Test.equal(X.A(5))
 
-      strFn(X.B("str")) |> Stdlib.Test.equal(X.B("str")) ])
+      strFn(X.B("str")) |> Test.equal(X.B("str")) ])
 
 
 // Inferred type arguments agree with explicit ones.
 test definedPolyFnInfersTypeArgs =
-  Stdlib.Test.all(
-    [ definedPolyFn<String>(X.A(5)) |> Stdlib.Test.equal(definedPolyFn(X.A(5)))
-
+  Test.all(
+    [ definedPolyFn<String>(X.A(5)) |> Test.equal(definedPolyFn(X.A(5)))
       definedPolyFn<String>(X.B("str"))
-      |> Stdlib.Test.equal(definedPolyFn(X.B("str"))) ])
+      |> Test.equal(definedPolyFn(X.B("str"))) ])
 
 
 // A type arg is read from inside a record, an enum or a tuple, and binds the next parameter.
@@ -132,17 +131,17 @@ module InferFromParts =
 
   let sameAsBoxed(b: Box<'a>, y: 'a): 'a = y
 
-  let sameAsSome(o: Stdlib.Option.Option<'a>, y: 'a): 'a = y
+  let sameAsSome(o: Option.Option<'a>, y: 'a): 'a = y
 
   let sameAsSecond(p: ('a * 'b), y: 'b): 'b = y
 
-  test fromARecord = sameAsBoxed(Box { v = 1 }, 2) |> Stdlib.Test.equal(2)
+  test fromARecord = sameAsBoxed(Box { v = 1 }, 2) |> Test.equal(2)
 
 
-  test fromAnEnum = sameAsSome(Some("a"), "b") |> Stdlib.Test.equal("b")
+  test fromAnEnum = sameAsSome(Some("a"), "b") |> Test.equal("b")
 
 
-  test fromATuple = sameAsSecond((1, "a"), "b") |> Stdlib.Test.equal("b")
+  test fromATuple = sameAsSecond((1, "a"), "b") |> Test.equal("b")
 
 
   test aRecordMismatchRaises =
@@ -165,7 +164,7 @@ module InferFromParts =
 
 
   // The callee's `'a` is its own, not the caller's `String`.
-  test insideAnotherGeneric = keepInts("s") |> Stdlib.Test.equal(3)
+  test insideAnotherGeneric = keepInts("s") |> Test.equal(3)
 
 
 // A fn named with type args and not called is that fn as a value, specialised to them.
@@ -175,25 +174,25 @@ module TypedFnValues =
 
 
   test calledThroughALet =
-    (let h = Stdlib.List.map<Int64, Int64>
+    (let h = List.map<Int64, Int64>
      h([ 1, 2 ], fun x -> x + 1))
-    |> Stdlib.Test.equal([ 2, 3 ])
+    |> Test.equal([ 2, 3 ])
 
 
   test userFnThroughALet =
     (let h = fnWithTypeArgAndOneParam<Int64>
      h(4))
-    |> Stdlib.Test.equal(4)
+    |> Test.equal(4)
 
 
   test passedToAnotherFn =
-    twice(Stdlib.List.map<Int64, Int64>) |> Stdlib.Test.equal([ 20, 30 ])
+    twice(List.map<Int64, Int64>) |> Test.equal([ 20, 30 ])
 
 
   test passedAsACallback =
     [ 1, 2 ]
-    |> Stdlib.List.map(fnWithTypeArgAndOneParam<Int64>)
-    |> Stdlib.Test.equal([ 1, 2 ])
+    |> List.map(fnWithTypeArgAndOneParam<Int64>)
+    |> Test.equal([ 1, 2 ])
 
 
   test argsCheckedAgainstTheTypeArgs =
@@ -222,8 +221,7 @@ module InvalidFnCalls =
 
   // errors around type args. Calling with 0 type args is allowed —
   // inference fills `'a` in from the actual arg's ValueType.
-  test zeroTypeArgsAreInferred =
-    fnWithTypeArgAndOneParam(1) |> Stdlib.Test.equal(1)
+  test zeroTypeArgsAreInferred = fnWithTypeArgAndOneParam(1) |> Test.equal(1)
 
 
   test tooManyTypeArgsRaises =
@@ -282,7 +280,7 @@ module GenericTypeArgsAreOK =
      PrettyPrinter.RuntimeTypes.RuntimeError.segmentsToString(
        SCM.Branch.mainBranchId,
        segments))
-    |> Stdlib.Test.equal("ab")
+    |> Test.equal("ab")
 
 
   let inner(x: 'x, _y: 'y): 'x =
@@ -296,18 +294,18 @@ module GenericTypeArgsAreOK =
 
 
   test innerAndOuter =
-    Stdlib.Test.all(
-      [ inner<Bool, String>(true, "ignored") |> Stdlib.Test.equal(true)
+    Test.all(
+      [ inner<Bool, String>(true, "ignored") |> Test.equal(true)
 
-        outer<Bool, String>(true, "ignored") |> Stdlib.Test.equal(true)
+        outer<Bool, String>(true, "ignored") |> Test.equal(true)
 
         (let later = fun y -> inner<Bool, String>(true, y)
          later("ignored"))
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
         (let later = fun y -> outer<Bool, String>(true, y)
          later("ignored"))
-        |> Stdlib.Test.equal(true) ])
+        |> Test.equal(true) ])
 
 
   // No partial application: a call that stops short raises rather than handing
@@ -325,21 +323,18 @@ type ArgMode =
   | Break
 
 
-let tupleArg(t: (Int64 * ArgMode)): Int64 = Stdlib.Tuple2.first(t)
+let tupleArg(t: (Int64 * ArgMode)): Int64 = Tuple2.first(t)
 
-let tuplesArg(ts: List<(Int64 * ArgMode)>): Int64 = Stdlib.List.length(ts)
+let tuplesArg(ts: List<(Int64 * ArgMode)>): Int64 = List.length(ts)
 
-let optionArg(o: Stdlib.Option.Option<ArgMode>): Bool = Stdlib.Option.isSome(o)
+let optionArg(o: Option.Option<ArgMode>): Bool = Option.isSome(o)
 
 
 test argumentsThatFitExactly =
-  Stdlib.Test.all(
-    [ tupleArg((1, ArgMode.Flat)) |> Stdlib.Test.equal(1)
-
-      tuplesArg([ (1, ArgMode.Flat), (2, ArgMode.Break) ])
-      |> Stdlib.Test.equal(2)
-
-      optionArg(Some(ArgMode.Break)) |> Stdlib.Test.equal(true) ])
+  Test.all(
+    [ tupleArg((1, ArgMode.Flat)) |> Test.equal(1)
+      tuplesArg([ (1, ArgMode.Flat), (2, ArgMode.Break) ]) |> Test.equal(2)
+      optionArg(Some(ArgMode.Break)) |> Test.equal(true) ])
 
 
 test aTupleThatDoesNotFitRaises =
@@ -365,20 +360,17 @@ module NamedCallbacks =
 
   let badReturn(x: Int64): String = x
 
-
-  test mapsEveryElement =
-    Stdlib.List.map([ 1, 2, 3 ], inc) |> Stdlib.Test.equal([ 2, 3, 4 ])
+  test mapsEveryElement = List.map([ 1, 2, 3 ], inc) |> Test.equal([ 2, 3, 4 ])
 
 
-  test foldsWithTwoArguments =
-    Stdlib.List.fold([ 1, 2, 3 ], 10, add) |> Stdlib.Test.equal(16)
+  test foldsWithTwoArguments = List.fold([ 1, 2, 3 ], 10, add) |> Test.equal(16)
 
 
   test genericFn =
-    Stdlib.List.map([ "x", "yy" ], fnWithTypeArgAndOneParam)
-    |> Stdlib.Test.equal([ "x", "yy" ])
+    List.map([ "x", "yy" ], fnWithTypeArgAndOneParam)
+    |> Test.equal([ "x", "yy" ])
 
 
   test returnChecked =
-    Stdlib.List.map([ 1, 2 ], badReturn)
+    List.map([ 1, 2 ], badReturn)
     => raises "Darklang.Language.Tests.Apply.NamedCallbacks.badReturn's return value expects String, but got Int64 (1). Try wrapping it with `Stdlib.display`."

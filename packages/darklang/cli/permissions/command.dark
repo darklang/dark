@@ -51,12 +51,10 @@ let applyInstanceEdit(
   deny: List<LanguageTools.Permissions.Rule>,
   remove: List<LanguageTools.Permissions.Rule>)
   : LanguageTools.Permissions.Policy =
-  let keep(rule: LanguageTools.Permissions.Rule): Bool =
-    Stdlib.Bool.not(Stdlib.List.contains(remove, rule))
-
+  let keep(rule: LanguageTools.Permissions.Rule): Bool = Bool.not(List.contains(remove, rule))
   { policy with
-      allow = Stdlib.List.unique(Stdlib.List.concat(Stdlib.List.filter(policy.allow, keep), allow))
-      deny = Stdlib.List.unique(Stdlib.List.concat(Stdlib.List.filter(policy.deny, keep), deny)) }
+      allow = List.unique(List.concat(List.filter(policy.allow, keep), allow))
+      deny = List.unique(List.concat(List.filter(policy.deny, keep), deny)) }
 
 
 /// Read the instance rules, apply the edit, and save if permissions are still unchanged.
@@ -66,7 +64,7 @@ let editInstancePolicy(
   remove: List<LanguageTools.Permissions.Rule>)
   : Unit =
   let (expected, policy) = instanceSnapshot()
-  let remove = Stdlib.List.map(remove, canonicalRule)
+  let remove = List.map(remove, canonicalRule)
   commitInstancePolicy(expected, applyInstanceEdit(policy, allow, deny, remove))
 
 
@@ -75,7 +73,7 @@ let permissionEffects(
   effects: List<LanguageTools.Permissions.Effect>)
   : List<LanguageTools.Permissions.Effect> =
   effects
-  |> Stdlib.List.filter(fun e ->
+  |> List.filter(fun e ->
     e != LanguageTools.Permissions.Effect.Raise
     && e != LanguageTools.Permissions.Effect.Concurrency)
 
@@ -87,7 +85,7 @@ let permissionRequirementsForHashes(
   hashes: List<String>)
   : List<(List<LanguageTools.Permissions.Effect> * Bool)> =
   Builtin.pmFnPermissionRequirements(hashes)
-  |> Stdlib.List.map(fun((effects, complete)) -> (permissionEffects(effects), complete))
+  |> List.map(fun((effects, complete)) -> (permissionEffects(effects), complete))
 
 
 /// `permissionRequirementsForHashes` for one hash; fetch once and pass the result around.
@@ -115,16 +113,15 @@ let approvalNamesForHash(
   hash: String)
   : List<String> =
   approvals
-  |> Stdlib.List.filter(fun approval -> approval.hash == hash)
-  |> Stdlib.List.filterMap(fun approval -> approval.name)
+  |> List.filter(fun approval -> approval.hash == hash)
+  |> List.filterMap(fun approval -> approval.name)
 
 
 let versionsFromApprovals(
   approvals: List<LanguageTools.Permissions.Approval>)
   : List<(String * String)> =
   approvals
-  |> Stdlib.List.filterMap(fun approval ->
-    approval.name |> Stdlib.Option.map(fun name -> (name, approval.hash)))
+  |> List.filterMap(fun approval -> approval.name |> Option.map(fun name -> (name, approval.hash)))
 
 
 /// Return all approvals, or filter by hash.
@@ -136,8 +133,8 @@ let approvalsMatching(
   match hash with
   | None -> approvals
   | Some(hash) ->
-    let matching = Stdlib.List.filter(approvals, fun approval -> approval.hash == hash)
-    if Stdlib.List.isEmpty(matching) then
+    let matching = List.filter(approvals, fun approval -> approval.hash == hash)
+    if List.isEmpty(matching) then
       [ LanguageTools.Permissions.Approval
           { hash = hash, name = None, policy = None, explicitRules = None } ]
     else
@@ -148,12 +145,12 @@ let approvalsMatching(
 let revokeHash(accountID: Option<Uuid>, hash: String): Bool =
   let (expected, approvals) = approvalSnapshot(accountID)
   let names = approvalNamesForHash(approvals, hash)
-  if Stdlib.List.isEmpty(names) then
-    printErr($"{hash} has no approval; `permissions approvals` lists the ones that do")
+  if List.isEmpty(names) then
+    printError($"{hash} has no approval; `permissions approvals` lists the ones that do")
     false
   else
     removeSavedAccess(accountID, LanguageTools.Permissions.ApprovalTarget.Names(expected, names))
-    Stdlib.printLine(Stdlib.Cli.UI.Colors.success("✓ package approval revoked"))
+    printLine(Cli.UI.Colors.success("✓ package approval revoked"))
     true
 
 
@@ -163,7 +160,7 @@ let packageAccessFor(
   : (Bool * List<(String * LanguageTools.Permissions.Policy)>) =
   let approvals =
     approvalsMatching(named, Some(hash))
-    |> Stdlib.List.filterMap(fun approval ->
+    |> List.filterMap(fun approval ->
       match approval.name, approval.policy with
       | Some(name), Some(policy) -> Some((name, policy))
       | _ -> None)
@@ -187,9 +184,9 @@ let explicitApprovalFor(
   name: String)
   : Option<LanguageTools.Permissions.Policy> =
   approvalsOf(accountID, None)
-  |> Stdlib.List.filter(fun a -> a.name == Some(name))
-  |> Stdlib.List.head
-  |> Stdlib.Option.andThen(fun approval -> approval.explicitRules)
+  |> List.filter(fun a -> a.name == Some(name))
+  |> List.head
+  |> Option.andThen(fun approval -> approval.explicitRules)
 
 
 /// Whether existing approvals were recorded under different approval-analysis
@@ -219,7 +216,7 @@ let approvalsOf(
 /// the ones whose function has changed since.
 let namedApprovals(accountID: Option<Uuid>, branchId: Uuid): List<String> =
   approvedVersions(accountID)
-  |> Stdlib.List.map(fun((name, hash)) ->
+  |> List.map(fun((name, hash)) ->
     let older =
       match latestVersion(branchId, name) with
       | Some(latest) when latest != hash -> ", for an older version"
@@ -289,14 +286,14 @@ let removeNamedApprovalFor(accountID: Option<Uuid>, expected: String, name: Stri
 // Requirements display.
 
 let shortVersion(hash: String): String =
-  Stdlib.String.first(hash, 8)
+  String.first(hash, 8)
 
 
 let requirementSummary(requirements: List<LanguageTools.Permissions.Effect>): String =
-  if Stdlib.List.isEmpty(requirements) then
+  if List.isEmpty(requirements) then
     "none"
   else
-    Stdlib.String.join(requirements |> Stdlib.List.map(LanguageTools.Permissions.effectName), ", ")
+    String.join(requirements |> List.map(LanguageTools.Permissions.effectName), ", ")
 
 
 /// One line for a `permissionRequirementsForHash` result. When the analysis
@@ -316,7 +313,7 @@ let callbackParams(hash: String): List<String> =
   match LanguageTools.PackageManager.Function.get(LanguageTools.ProgramTypes.Hash.Hash(hash)) with
   | Some(fn) ->
     fn.parameters
-    |> Stdlib.List.filterMap(fun p ->
+    |> List.filterMap(fun p ->
       match p.typ with
       | TFn(_, _) -> Some(p.name)
       | _ -> None)
@@ -334,8 +331,8 @@ let describeFor(
     match callbackParams(hash) with
     | [] -> describeRequirements(requirements)
     | params ->
-      let dependsOn = "depends on " + Stdlib.String.join(params, ", ")
-      if Stdlib.List.isEmpty(effects) then
+      let dependsOn = "depends on " + String.join(params, ", ")
+      if List.isEmpty(effects) then
         dependsOn
       else
         requirementSummary(effects) + ", " + dependsOn
@@ -357,13 +354,12 @@ let requirementBadges(
   hashes: List<LanguageTools.ProgramTypes.Hash>)
   : Dict<LanguageTools.ProgramTypes.Hash, String> =
   let requirements =
-    permissionRequirementsForHashes(
-      hashes |> Stdlib.List.map(LanguageTools.ProgramTypes.hashToString))
+    permissionRequirementsForHashes(hashes |> List.map(LanguageTools.ProgramTypes.hashToString))
 
-  Stdlib.List.zipShortest(hashes, requirements)
-  |> Stdlib.List.map(fun((hash, r)) ->
+  List.zipShortest(hashes, requirements)
+  |> List.map(fun((hash, r)) ->
     (hash, "[" + badgeText(describeFor(LanguageTools.ProgramTypes.hashToString(hash), r)) + "]"))
-  |> Stdlib.Dict.fromList
+  |> Dict.fromList
 
 
 /// The line `view` shows under a function, worded as a save reports it.
@@ -374,30 +370,30 @@ let policyLinesForHash(hash: String): List<String> =
 /// Label grants and explicit blocks separately, including when either is empty.
 let policyLines(policy: LanguageTools.Permissions.Policy): List<String> =
   let ruleLines(rules: List<LanguageTools.Permissions.Rule>): List<String> =
-    if Stdlib.List.isEmpty(rules) then
+    if List.isEmpty(rules) then
       [ "  none" ]
     else
-      rules |> Stdlib.List.map(fun rule -> "  " + LanguageTools.Permissions.renderRule(rule))
+      rules |> List.map(fun rule -> "  " + LanguageTools.Permissions.renderRule(rule))
 
-  Stdlib.List.flatten(
+  List.flatten(
     [ [ "Allowed:" ], ruleLines(policy.allow), [ "Explicitly denied:" ], ruleLines(policy.deny) ])
 
 
 /// The instance policy as `permissions list` prints it.
 let instancePolicyLines(): List<String> =
-  Stdlib.List.flatten(
+  List.flatten(
     [ [ "Instance defaults:" ]
       policyLines(currentPolicy())
       [ "Unlisted access needs a remembered approval or --allow. Explicit denies win." ] ])
 
 
 let indentedPolicyLines(policy: LanguageTools.Permissions.Policy): List<String> =
-  policyLines(policy) |> Stdlib.List.map(fun line -> "    " + line)
+  policyLines(policy) |> List.map(fun line -> "    " + line)
 
 
 /// Show only this function's effects and remembered approvals.
 let renderAccessReport(name: String, facts: AccessReportFacts): List<String> =
-  let effectFree = facts.complete && Stdlib.List.isEmpty(facts.effects)
+  let effectFree = facts.complete && List.isEmpty(facts.effects)
   let effects =
     if effectFree then
       "none"
@@ -408,23 +404,23 @@ let renderAccessReport(name: String, facts: AccessReportFacts): List<String> =
     if facts.complete then
       []
     else
-      [ "  " + View.warningMarker + "analysis is incomplete; more permissions may be needed." ]
+      [ "  " + Message.warningMarker + "analysis is incomplete; more permissions may be needed." ]
 
   let packageLines =
-    if Stdlib.List.isEmpty(facts.approvals) then
+    if List.isEmpty(facts.approvals) then
       match facts.olderApproval with
       | Some(version) ->
         [ $"  Remembered approval: for an older version ({shortVersion(version)}); `permissions update {name}` reviews this one" ]
       | None -> [ "  Remembered approval: none" ]
     else
       facts.approvals
-      |> Stdlib.List.map(fun((approvedName, policy)) ->
-        Stdlib.List.prepend(
+      |> List.map(fun((approvedName, policy)) ->
+        List.prepend(
           indentedPolicyLines(policy),
           $"  Remembered approval for {approvedName} (version {shortVersion(facts.hash)}):"))
-      |> Stdlib.List.flatten
+      |> List.flatten
 
-  Stdlib.List.flatten(
+  List.flatten(
     [ [ name, $"  Effects: {effects}" ]
       if effectFree then [ "  Permissions needed: none" ] else []
       analysisLines
@@ -451,13 +447,13 @@ let accessFacts(accountID: Option<Uuid>, hash: String): AccessReportFacts =
 // Instance policy edits.
 
 let invalidRule(args: List<String>): String =
-  invalidRuleText(Stdlib.String.join(args, " "))
+  invalidRuleText(String.join(args, " "))
 
 
 /// The message for <param text> that did not parse, naming the current form of an old one.
 let invalidRuleText(text: String): String =
-  match Stdlib.String.split(Stdlib.String.trim(text), " ") with
-  | ["http-server", port] when Stdlib.Result.isOk(Stdlib.Int64.parse(port)) ->
+  match String.split(String.trim(text), " ") with
+  | ["http-server", port] when Result.isOk(Int64.parse(port)) ->
     $"invalid permission rule: {text}. http-server takes an address and a port, e.g. http-server 127.0.0.1 {port}"
   | _ -> $"invalid permission rule: {text}"
 
@@ -468,12 +464,10 @@ let invalidRuleText(text: String): String =
 /// argument that itself contains spaces.
 let parseRuleArgs(args: List<String>): Option<List<LanguageTools.Permissions.Rule>> =
   let hasQuotedFragment =
-    args
-    |> Stdlib.List.any(fun arg ->
-      Stdlib.String.startsWith(arg, "'") || Stdlib.String.startsWith(arg, "\""))
+    args |> List.any(fun arg -> String.startsWith(arg, "'") || String.startsWith(arg, "\""))
 
   if hasQuotedFragment then
-    LanguageTools.Permissions.parseRuleText(Stdlib.String.join(args, " "))
+    LanguageTools.Permissions.parseRuleText(String.join(args, " "))
   else
     LanguageTools.Permissions.parseRule(args)
 
@@ -488,23 +482,23 @@ let editPolicy(
   match edit(current) with
   | Ok(next) ->
     commitInstancePolicy(expected, next)
-    Stdlib.printLine(Stdlib.Cli.UI.Colors.success(success))
+    printLine(Cli.UI.Colors.success(success))
     true
   | Error(message) ->
-    printErr(message)
+    printError(message)
     false
 
 
 /// One rule, or several separated by `;` like `set`. Error is the first rule that did not parse.
 let parseRuleList(args: List<String>): Result<List<LanguageTools.Permissions.Rule>, String> =
-  if Stdlib.List.any(args, fun arg -> Stdlib.String.contains(arg, ";")) then
-    LanguageTools.Permissions.splitRuleSpecs(Stdlib.String.join(args, " "))
-    |> Stdlib.List.fold(Ok([]), fun(result, spec) ->
+  if List.any(args, fun arg -> String.contains(arg, ";")) then
+    LanguageTools.Permissions.splitRuleSpecs(String.join(args, " "))
+    |> List.fold(Ok([]), fun(result, spec) ->
       match result with
       | Error(bad) -> Error(bad)
       | Ok(rules) ->
         match LanguageTools.Permissions.parseRuleText(spec) with
-        | Some(more) -> Ok(Stdlib.List.concat(rules, more))
+        | Some(more) -> Ok(List.concat(rules, more))
         | None -> Error(spec))
   else
     let parsed =
@@ -514,7 +508,7 @@ let parseRuleList(args: List<String>): Result<List<LanguageTools.Permissions.Rul
 
     match parsed with
     | Some(rules) -> Ok(rules)
-    | None -> Error(Stdlib.String.join(args, " "))
+    | None -> Error(String.join(args, " "))
 
 
 /// Parse rule arguments and pass them to <param edit>, or report invalid input. One rule that does
@@ -526,11 +520,11 @@ let editRules(
   : Bool =
   match parseRuleList(args) with
   | Error(bad) ->
-    printErr(invalidRule([ bad ]))
+    printError(invalidRule([ bad ]))
     false
   | Ok(rules) ->
     edit(rules)
-    Stdlib.printLine(Stdlib.Cli.UI.Colors.success(success))
+    printLine(Cli.UI.Colors.success(success))
     true
 
 
@@ -538,8 +532,8 @@ let editRules(
 /// text, and whether `--yes` came with it.
 let grantCall(args: List<String>): Option<(Bool * String)> =
   let (yes, rest) = takeYesFlag(args)
-  let text = Stdlib.String.trim(Stdlib.String.join(rest, " "))
-  if Stdlib.String.contains(text, "(") && Stdlib.Result.isError(parseRuleList(rest)) then
+  let text = String.trim(String.join(rest, " "))
+  if String.contains(text, "(") && Result.isError(parseRuleList(rest)) then
     Some((yes, text))
   else
     None
@@ -571,12 +565,12 @@ val grantsKey = "permissions.grants"
 
 let savedGrants(): List<SavedGrant> =
   match LanguageTools.LocalStore.configGet(grantsKey) with
-  | Some(text) -> Stdlib.Json.parse<List<SavedGrant>>(text) |> Stdlib.Result.withDefault([])
+  | Some(text) -> Json.parse<List<SavedGrant>>(text) |> Result.withDefault([])
   | None -> []
 
 
 let saveGrants(grants: List<SavedGrant>): Unit =
-  match Stdlib.Json.checkedSerialize<List<SavedGrant>>(grants) with
+  match Json.checkedSerialize<List<SavedGrant>>(grants) with
   | Ok(text) ->
     let _ = LanguageTools.LocalStore.configSet(grantsKey, text)
     ()
@@ -584,12 +578,12 @@ let saveGrants(grants: List<SavedGrant>): Unit =
 
 
 let forgetGrant(call: String): Unit =
-  saveGrants(savedGrants() |> Stdlib.List.filter(fun g -> g.call != call))
+  saveGrants(savedGrants() |> List.filter(fun g -> g.call != call))
 
 
 let rememberGrant(call: String, rules: List<String>): Unit =
-  let others = savedGrants() |> Stdlib.List.filter(fun g -> g.call != call)
-  saveGrants(Stdlib.List.append(others, SavedGrant { call = call, rules = rules }))
+  let others = savedGrants() |> List.filter(fun g -> g.call != call)
+  saveGrants(List.append(others, SavedGrant { call = call, rules = rules }))
 
 
 /// For a denial: the saved grant calls that now allow more than when they were allowed, each with
@@ -597,27 +591,27 @@ let rememberGrant(call: String, rules: List<String>): Unit =
 let changedGrantsNote(accountID: Option<Uuid>, branchId: Uuid): String =
   let allowed = (currentPolicy()).allow
   savedGrants()
-  |> Stdlib.List.filterMap(fun g ->
+  |> List.filterMap(fun g ->
     match expandGrant(accountID, branchId, g.call) with
     | Error(_) -> None
     | Ok(policy) ->
       let gained =
         policy.allow
-        |> Stdlib.List.filter(fun rule -> Stdlib.Bool.not(Stdlib.List.contains(allowed, rule)))
-        |> Stdlib.List.map(LanguageTools.Permissions.renderRule)
-        |> Stdlib.List.filter(fun rule -> Stdlib.Bool.not(Stdlib.List.contains(g.rules, rule)))
+        |> List.filter(fun rule -> Bool.not(List.contains(allowed, rule)))
+        |> List.map(LanguageTools.Permissions.renderRule)
+        |> List.filter(fun rule -> Bool.not(List.contains(g.rules, rule)))
 
       match gained with
       | [] -> None
       | _ ->
         let lines =
           gained
-          |> Stdlib.List.map(fun rule -> "  " + rule)
-          |> Stdlib.String.join("\n")
+          |> List.map(fun rule -> "  " + rule)
+          |> String.join("\n")
 
         Some(
           $"`{g.call}` changed since you allowed it; it now also allows:\n{lines}\nThose aren't allowed until you allow it again:\n  dark permissions allow '{g.call}'"))
-  |> Stdlib.String.join("\n\n")
+  |> String.join("\n\n")
 
 
 /// Run <param call>, show the rules it gives, and save those rules, not the call: a later version
@@ -626,33 +620,29 @@ let changedGrantsNote(accountID: Option<Uuid>, branchId: Uuid): String =
 let allowGrant(state: AppState, call: String, yes: Bool): Bool =
   match expandGrant(state.accountID, state.currentBranchId, call) with
   | Error(error) ->
-    Stdlib.printErrorLine(
+    printErrorLine(
       ExecutionError.formatForTerminal(None, state.currentBranchId, state.commandLine, error))
 
     false
   | Ok(policy) ->
-    Stdlib.printLine("This adds:")
-    Stdlib.printLines(
-      LanguageTools.Permissions.render(policy) |> Stdlib.List.map(fun line -> "  " + line))
-
-    if Stdlib.Bool.not(yes || Stdlib.Cli.UI.Prompt.canAsk()) then
+    printLine("This adds:")
+    printLines(LanguageTools.Permissions.render(policy) |> List.map(fun line -> "  " + line))
+    if Bool.not(yes || Cli.UI.Prompt.canAsk()) then
       Stderr.line(Prompt.refuseWithoutTerminal("Saving", state.commandLine))
       false
-    else if yes || Stdlib.Cli.UI.Prompt.confirm("Save?") then
+    else if yes || Cli.UI.Prompt.confirm("Save?") then
       editInstancePolicy(policy.allow, policy.deny, [])
-      rememberGrant(call, policy.allow |> Stdlib.List.map(LanguageTools.Permissions.renderRule))
-      Stdlib.printLine(Stdlib.Cli.UI.Colors.success("✓ policy updated"))
+      rememberGrant(call, policy.allow |> List.map(LanguageTools.Permissions.renderRule))
+      printLine(Cli.UI.Colors.success("✓ policy updated"))
       true
     else
-      Stdlib.printLine("Nothing saved.")
+      printLine("Nothing saved.")
       true
 
 
 /// `set a; deny b; c` replaces the whole policy.
 let replacePolicy(specs: List<String>): Result<LanguageTools.Permissions.Policy, String> =
-  let specs =
-    LanguageTools.Permissions.splitRuleSpecs(Stdlib.String.join(specs, " ")) |> Sets.expand
-
+  let specs = LanguageTools.Permissions.splitRuleSpecs(String.join(specs, " ")) |> Sets.expand
   match LanguageTools.Permissions.parse(specs) with
   | Ok(policy) -> Ok(policy)
   | Error(bad) -> Error(invalidRuleText(bad))
@@ -666,8 +656,7 @@ let replacePolicy(specs: List<String>): Result<LanguageTools.Permissions.Policy,
 /// Resolve a logical name to its latest published version on this branch.
 let latestVersion(branchId: Uuid, name: String): Option<String> =
   match LanguageTools.ProgramTypes.ItemLocation.parse(name)
-        |> Stdlib.Option.andThen(fun l ->
-          LanguageTools.PackageManager.Function.find(branchId, l)) with
+        |> Option.andThen(fun l -> LanguageTools.PackageManager.Function.find(branchId, l)) with
   | Some(hash) -> Some(LanguageTools.ProgramTypes.hashToString(hash))
   | None -> None
 
@@ -675,10 +664,10 @@ let latestVersion(branchId: Uuid, name: String): Option<String> =
 /// The version this account has APPROVED for <param name>, if any.
 let approvedVersionOf(accountID: Option<Uuid>, name: String): Option<String> =
   approvedVersions(accountID)
-  |> Stdlib.List.findFirst(fun pair ->
+  |> List.findFirst(fun pair ->
     let (approvedName, _hash) = pair
     approvedName == name)
-  |> Stdlib.Option.map(fun pair ->
+  |> Option.map(fun pair ->
     let (_name, hash) = pair
     hash)
 
@@ -691,15 +680,15 @@ let sameRequirements(
   let (aEffects, aComplete) = a
   let (bEffects, bComplete) = b
   aComplete == bComplete
-  && Stdlib.List.all(aEffects, fun e -> Stdlib.List.contains(bEffects, e))
-  && Stdlib.List.all(bEffects, fun e -> Stdlib.List.contains(aEffects, e))
+  && List.all(aEffects, fun e -> List.contains(bEffects, e))
+  && List.all(bEffects, fun e -> List.contains(aEffects, e))
 
 
 /// After an edit, keep the function's approval if the new version needs the same permissions.
 /// It still allows only what you approved before. Returns the message to show if kept.
 let carryApprovalForward(accountID: Option<Uuid>, branchId: Uuid, name: String): Option<String> =
   let (expected, named) = approvalSnapshot(accountID)
-  let previous = named |> Stdlib.List.findFirst(fun approval -> approval.name == Some(name))
+  let previous = named |> List.findFirst(fun approval -> approval.name == Some(name))
   match previous, latestVersion(branchId, name) with
   | Some(approval), Some(latest) when approval.hash != latest ->
     let rules = approval.explicitRules
@@ -713,7 +702,7 @@ let carryApprovalForward(accountID: Option<Uuid>, branchId: Uuid, name: String):
       | _ -> false
 
     match reviewVersionFor(accountID, name, expected, latest, rules, Incomplete.Acknowledge) with
-    | Ok((_, reasons)) when Stdlib.List.all(reasons, unchanged) ->
+    | Ok((_, reasons)) when List.all(reasons, unchanged) ->
       let saved =
         approveVersionFor(
           accountID,
@@ -735,7 +724,7 @@ let carryApprovalForward(accountID: Option<Uuid>, branchId: Uuid, name: String):
 /// `requirements`/`show` accept a logical name (resolved to its latest version)
 /// or a raw hash for diagnostics.
 let resolveVersionArg(state: AppState, arg: String): Option<String> =
-  if Stdlib.String.contains(arg, ".") then
+  if String.contains(arg, ".") then
     latestVersion(state.currentBranchId, arg)
   else
     // A raw hash must name a stored version; otherwise the analysis would
@@ -769,9 +758,9 @@ let showVersionRequirements(
   : (List<LanguageTools.Permissions.Effect> * Bool) =
   let requirements = permissionRequirementsForHash(hash)
   let (_effects, complete) = requirements
-  Stdlib.printLine(Stdlib.Cli.UI.Colors.boldText(name))
-  Stdlib.printLines(approvalMetadataLines(hash, previousVersion, requirements))
-  if Stdlib.Bool.not(complete) then
+  printLine(Cli.UI.Colors.boldText(name))
+  printLines(approvalMetadataLines(hash, previousVersion, requirements))
+  if Bool.not(complete) then
     printWarning("Analysis is incomplete; more permissions may be needed at runtime.")
   else
     ()
@@ -786,8 +775,8 @@ let showVersionRequirements(
 /// never mistaken for a permission rule.
 let takeYesFlag(args: List<String>): (Bool * List<String>) =
   let isYesFlag(a: String): Bool = a == "--yes" || a == "-y"
-  let yes = args |> Stdlib.List.any(isYesFlag)
-  let rest = args |> Stdlib.List.filter(fun a -> Stdlib.Bool.not(isYesFlag(a)))
+  let yes = args |> List.any(isYesFlag)
+  let rest = args |> List.filter(fun a -> Bool.not(isYesFlag(a)))
   (yes, rest)
 
 
@@ -796,27 +785,27 @@ let takeYesFlag(args: List<String>): (Bool * List<String>) =
 let profile(args: List<String>): Bool =
   match args with
   | [] ->
-    Stdlib.printLines(Profiles.listing)
+    printLines(Profiles.listing)
     true
   | _ ->
     match takeYesFlag(args) with
     | _, [] ->
-      printErr("profile needs a name")
+      printError("profile needs a name")
       false
     | apply, [name, ...rest] ->
       match Profiles.resolve(name, rest) with
       | Error(message) ->
-        printErr(message)
+        printError(message)
         false
       | Ok(policy) ->
         let (expected, _) = instanceSnapshot()
-        Stdlib.printLine($"Profile {name} replaces the entire instance policy, including denies:")
-        Stdlib.printLines(indentedPolicyLines(policy))
+        printLine($"Profile {name} replaces the entire instance policy, including denies:")
+        printLines(indentedPolicyLines(policy))
         if apply then
           commitInstancePolicy(expected, policy)
-          Stdlib.printLine(Stdlib.Cli.UI.Colors.success($"✓ applied profile {name}"))
+          printLine(Cli.UI.Colors.success($"✓ applied profile {name}"))
         else
-          Stderr.note("Preview only. Repeat with --yes to apply.")
+          printNote("Preview only. Repeat with --yes to apply.")
 
         true
 
@@ -826,7 +815,7 @@ let profile(args: List<String>): Bool =
 let parseApprovalRules(
   specs: List<String>)
   : Result<Option<LanguageTools.Permissions.Policy>, String> =
-  if Stdlib.List.isEmpty(specs) then
+  if List.isEmpty(specs) then
     Ok(None)
   else
     match replacePolicy(specs) with
@@ -836,8 +825,8 @@ let parseApprovalRules(
         rules: List<LanguageTools.Permissions.Rule>)
         : List<LanguageTools.Permissions.Rule> =
         rules
-        |> Stdlib.List.map(canonicalRule)
-        |> Stdlib.List.unique
+        |> List.map(canonicalRule)
+        |> List.unique
 
       Ok(Some({ policy with allow = normalize(policy.allow), deny = normalize(policy.deny) }))
     | Error(message) -> Error(message)
@@ -849,8 +838,8 @@ let addApprovalRules(
   added: LanguageTools.Permissions.Policy)
   : LanguageTools.Permissions.Policy =
   { saved with
-      allow = Stdlib.List.unique(Stdlib.List.concat(saved.allow, added.allow))
-      deny = Stdlib.List.unique(Stdlib.List.concat(saved.deny, added.deny)) }
+      allow = List.unique(List.concat(saved.allow, added.allow))
+      deny = List.unique(List.concat(saved.deny, added.deny)) }
 
 
 /// Show additions and removals separately for grants and explicit denies.
@@ -865,17 +854,17 @@ let approvalChanges(
     : List<String> =
     let removed =
       old
-      |> Stdlib.List.filter(fun rule -> Stdlib.Bool.not(Stdlib.List.contains(next, rule)))
-      |> Stdlib.List.map(fun rule -> "  - " + label + LanguageTools.Permissions.renderRule(rule))
+      |> List.filter(fun rule -> Bool.not(List.contains(next, rule)))
+      |> List.map(fun rule -> "  - " + label + LanguageTools.Permissions.renderRule(rule))
 
     let added =
       next
-      |> Stdlib.List.filter(fun rule -> Stdlib.Bool.not(Stdlib.List.contains(old, rule)))
-      |> Stdlib.List.map(fun rule -> "  + " + label + LanguageTools.Permissions.renderRule(rule))
+      |> List.filter(fun rule -> Bool.not(List.contains(old, rule)))
+      |> List.map(fun rule -> "  + " + label + LanguageTools.Permissions.renderRule(rule))
 
-    Stdlib.List.concat(removed, added)
+    List.concat(removed, added)
 
-  Stdlib.List.concat(
+  List.concat(
     changes("allow ", before.allow, after.allow),
     changes("deny ", before.deny, after.deny))
 
@@ -889,8 +878,7 @@ let policyForReview(
   | Some(policy), _ -> policy
   | None, (effects, true) ->
     LanguageTools.Permissions.Policy
-      { allow =
-          Stdlib.List.map(effects, fun effect -> LanguageTools.Permissions.Rule.Effect(effect))
+      { allow = List.map(effects, fun effect -> LanguageTools.Permissions.Rule.Effect(effect))
         deny = [] }
   | None, (_, false) -> LanguageTools.Permissions.empty()
 
@@ -902,22 +890,20 @@ let approvalReviewLines(
   : List<String> =
   let before =
     previous
-    |> Stdlib.Option.andThen(fun approval -> approval.policy)
-    |> Stdlib.Option.withDefault(LanguageTools.Permissions.empty())
+    |> Option.andThen(fun approval -> approval.policy)
+    |> Option.withDefault(LanguageTools.Permissions.empty())
 
   let changes = approvalChanges(before, policy)
   let after =
-    Stdlib.List.concat(
-      Stdlib.List.map(policy.allow, fun rule ->
-        "  allow " + LanguageTools.Permissions.renderRule(rule)),
-      Stdlib.List.map(policy.deny, fun rule ->
-        "  deny " + LanguageTools.Permissions.renderRule(rule)))
+    List.concat(
+      List.map(policy.allow, fun rule -> "  allow " + LanguageTools.Permissions.renderRule(rule)),
+      List.map(policy.deny, fun rule -> "  deny " + LanguageTools.Permissions.renderRule(rule)))
 
-  Stdlib.List.flatten(
+  List.flatten(
     [ [ "", "Changes" ]
-      if Stdlib.List.isEmpty(changes) then [ "  No rule changes." ] else changes
+      if List.isEmpty(changes) then [ "  No rule changes." ] else changes
       [ "", "After saving" ]
-      if Stdlib.List.isEmpty(after) then [ "  none" ] else after
+      if List.isEmpty(after) then [ "  none" ] else after
       [ "" ] ])
 
 
@@ -927,18 +913,18 @@ let showApprovalReview(
   policy: LanguageTools.Permissions.Policy)
   : Unit =
   approvalReviewLines(previous, policy)
-  |> Stdlib.List.iter(fun line ->
+  |> List.iter(fun line ->
     let styled =
       if line == "Changes" || line == "After saving" then
-        Stdlib.Cli.UI.Colors.boldText(line)
-      else if Stdlib.String.startsWith(line, "  + ") then
-        Stdlib.Cli.UI.Colors.success(line)
-      else if Stdlib.String.startsWith(line, "  - ") then
-        Stdlib.Cli.UI.Colors.error(line)
+        Cli.UI.Colors.boldText(line)
+      else if String.startsWith(line, "  + ") then
+        Cli.UI.Colors.success(line)
+      else if String.startsWith(line, "  - ") then
+        Cli.UI.Colors.error(line)
       else
         line
 
-    Stdlib.printLine(styled))
+    printLine(styled))
 
 
 /// Format the differences found by the host's version comparison.
@@ -954,13 +940,13 @@ let approvalReviewReasonText(reason: LanguageTools.Permissions.ApprovalReviewRea
 
 let approvalFailureText(failure: LanguageTools.Permissions.ApprovalFailure): String =
   match failure with
-  | Refused(message) -> View.formatError(message)
+  | Refused(message) -> Message.error(message)
   | ContractChanged(diffs) ->
-    Stdlib.Cli.UI.Colors.warning(
+    Cli.UI.Colors.warning(
       "Review notes:\n"
       + (diffs
-         |> Stdlib.List.map(fun diff -> "  " + approvalReviewReasonText(diff))
-         |> Stdlib.String.join("\n")))
+         |> List.map(fun diff -> "  " + approvalReviewReasonText(diff))
+         |> String.join("\n")))
 
 
 /// Ask only when the saved version, rules, or approval metadata would change.
@@ -980,24 +966,24 @@ let reviewAndApprove(
   let incomplete = if complete then Incomplete.Refuse else Incomplete.Acknowledge
   match reviewVersionFor(accountID, name, expected, hash, rules, incomplete) with
   | Error(message) ->
-    printErr(message)
+    printError(message)
     Stderr.line(kept)
     false
   | Ok((false, _)) ->
-    Stdlib.printLine("Already approved; no changes.")
+    printLine("Already approved; no changes.")
     true
   | Ok((true, reasons)) ->
-    if Stdlib.List.isEmpty(reasons) then
+    if List.isEmpty(reasons) then
       ()
     else
-      Stdlib.printErrorLine(
+      printErrorLine(
         approvalFailureText(LanguageTools.Permissions.ApprovalFailure.ContractChanged(reasons)))
 
     showApprovalReview(previous, policyForReview(rules, requirements))
-    if Stdlib.Bool.not(acceptWithoutPrompt || Stdlib.Cli.UI.Prompt.canAsk()) then
+    if Bool.not(acceptWithoutPrompt || Cli.UI.Prompt.canAsk()) then
       Stderr.line(Prompt.refuseWithoutTerminal("Approval", commandLine))
       false
-    else if acceptWithoutPrompt || Stdlib.Cli.UI.Prompt.confirm("Save these permissions?") then
+    else if acceptWithoutPrompt || Cli.UI.Prompt.confirm("Save these permissions?") then
       match approveVersionFor(
               accountID,
               name,
@@ -1007,16 +993,14 @@ let reviewAndApprove(
               incomplete,
               ContractChange.Acknowledge) with
       | Ok(_) ->
-        Stdlib.printLine(
-          Stdlib.Cli.UI.Colors.success($"✓ Saved permissions for {name} ({shortVersion(hash)})"))
-
+        printLine(Cli.UI.Colors.success($"✓ Saved permissions for {name} ({shortVersion(hash)})"))
         true
       | Error(failure) ->
-        Stdlib.printErrorLine(approvalFailureText(failure))
+        printErrorLine(approvalFailureText(failure))
         Stderr.line(kept)
         false
     else
-      Stdlib.printLine(kept)
+      printLine(kept)
       true
 
 
@@ -1029,7 +1013,7 @@ let isBundled(hash: String): Bool =
 /// Whether <param name> is Dark's own code at <param hash>. A run never consults a named approval
 /// for it (`LibDB.PolicyStore.guestState`): it runs under the instance policy.
 let bundledName(name: String, hash: String): Bool =
-  Stdlib.String.startsWith(name, "Darklang.") && isBundled(hash)
+  String.startsWith(name, "Darklang.") && isBundled(hash)
 
 
 let bundledRefusal(name: String): String =
@@ -1044,23 +1028,23 @@ let approveNamed(
   : Bool =
   match parseApprovalRules(specs) with
   | Error(message) ->
-    printErr(message)
+    printError(message)
     false
   | Ok(givenRules) ->
     match latestVersion(state.currentBranchId, name) with
     | None ->
-      printErr($"unknown function: {name}")
+      printError($"unknown function: {name}")
       false
     | Some(hash) when bundledName(name, hash) ->
-      printErr(bundledRefusal(name))
+      printError(bundledRefusal(name))
       false
     | Some(hash) ->
-      let added = Stdlib.Option.withDefault(givenRules, LanguageTools.Permissions.empty())
-      if Stdlib.List.isEmpty(added.allow) && Stdlib.List.isEmpty(added.deny) then
-        printErr("No permission rules specified.")
+      let added = Option.withDefault(givenRules, LanguageTools.Permissions.empty())
+      if List.isEmpty(added.allow) && List.isEmpty(added.deny) then
+        printError("No permission rules specified.")
         Stderr.usage("permissions approve --for <fn> '<rule>'")
         let (effects, complete) = permissionRequirementsForHash(hash)
-        if complete && Stdlib.List.isEmpty(effects) then
+        if complete && List.isEmpty(effects) then
           Stderr.line("This function needs no permissions, so no approval is necessary.")
         else
           printHint($"Use `permissions requirements {name}` to inspect its requirements.")
@@ -1068,7 +1052,7 @@ let approveNamed(
         false
       else
         let (expected, named) = approvalSnapshot(state.accountID)
-        let previous = named |> Stdlib.List.findFirst(fun approval -> approval.name == Some(name))
+        let previous = named |> List.findFirst(fun approval -> approval.name == Some(name))
         let policy =
           match previous with
           | Some(approval) when approval.hash == hash ->
@@ -1078,12 +1062,12 @@ let approveNamed(
           | _ -> added
 
         let rules = Some(policy)
-        let previousVersion = previous |> Stdlib.Option.map(fun approval -> approval.hash)
+        let previousVersion = previous |> Option.map(fun approval -> approval.hash)
         let requirements = showVersionRequirements(name, previousVersion, hash)
         match previous with
         | Some(approval) when approval.hash != hash ->
-          Stdlib.printLine("  Code changed. Previous grants are not carried forward by approve.")
-          Stdlib.printLine("  Use `permissions update` to review carrying them to the new version.")
+          printLine("  Code changed. Previous grants are not carried forward by approve.")
+          printLine("  Use `permissions update` to review carrying them to the new version.")
         | _ -> ()
 
         reviewAndApprove(
@@ -1109,32 +1093,32 @@ let updateNamed(
   : Bool =
   let accountID = state.accountID
   let (expected, named) = approvalSnapshot(accountID)
-  let previous = named |> Stdlib.List.findFirst(fun approval -> approval.name == Some(name))
+  let previous = named |> List.findFirst(fun approval -> approval.name == Some(name))
   match parseApprovalRules(specs) with
   | Error(message) ->
-    printErr(message)
+    printError(message)
     false
   | Ok(givenRules) ->
-    match previous |> Stdlib.Option.map(fun approval -> approval.hash) with
+    match previous |> Option.map(fun approval -> approval.hash) with
     | None ->
-      printErr(
+      printError(
         $"{name} has no remembered approval; run `permissions approve --for {name} '<rule>'` first")
 
       false
     | Some(approved) ->
       match latestVersion(state.currentBranchId, name) with
       | None ->
-        printErr($"unknown function: {name}")
+        printError($"unknown function: {name}")
         false
       | Some(latest) ->
         // Keep rules the user explicitly approved and add any new rules.
         // For changed code, recompute rules inferred from its effects.
         // Use remove --for to take access away.
         let saved =
-          if approved == latest && Stdlib.Option.isSome(givenRules) then
-            previous |> Stdlib.Option.andThen(fun approval -> approval.policy)
+          if approved == latest && Option.isSome(givenRules) then
+            previous |> Option.andThen(fun approval -> approval.policy)
           else
-            previous |> Stdlib.Option.andThen(fun approval -> approval.explicitRules)
+            previous |> Option.andThen(fun approval -> approval.explicitRules)
 
         let rules =
           match saved, givenRules with
@@ -1161,10 +1145,10 @@ let updateNamed(
 let withVersion(state: AppState, target: String, show: String -> List<String>): Bool =
   match resolveVersionArg(state, target) with
   | None ->
-    printErr($"unknown function: {target}")
+    printError($"unknown function: {target}")
     false
   | Some(hash) ->
-    Stdlib.printLines(show(hash))
+    printLines(show(hash))
     true
 
 
@@ -1194,20 +1178,20 @@ val subcommands =
 /// The usage line for a subcommand given without its argument, if it needs one.
 let usageOf(subcommand: String): Option<String> =
   subcommands
-  |> Stdlib.List.findFirst(fun((name, _usage)) -> name == subcommand)
-  |> Stdlib.Option.andThen(fun((_name, usage)) -> usage)
+  |> List.findFirst(fun((name, _usage)) -> name == subcommand)
+  |> Option.andThen(fun((_name, usage)) -> usage)
 
 
 /// Parse named permission options wherever they occur, including --for=<name>.
 let permissionArgs(args: List<String>): FlagParser.Parsed =
   let normalized =
     args
-    |> Stdlib.List.map(fun arg ->
-      if Stdlib.String.startsWith(arg, "--for=") then
-        [ "--for", Stdlib.String.dropFirst(arg, 6) ]
+    |> List.map(fun arg ->
+      if String.startsWith(arg, "--for=") then
+        [ "--for", String.dropFirst(arg, 6) ]
       else
         [ arg ])
-    |> Stdlib.List.flatten
+    |> List.flatten
 
   FlagParser.parse(
     FlagParser.Spec
@@ -1217,11 +1201,10 @@ let permissionArgs(args: List<String>): FlagParser.Parsed =
 
 /// If --for is present, require one nonempty value and reject repeated flags.
 let permissionTarget(parsed: FlagParser.Parsed): Result<Option<String>, String> =
-  let targets = parsed.options |> Stdlib.List.filter(fun((flag, _)) -> flag == "--for")
+  let targets = parsed.options |> List.filter(fun((flag, _)) -> flag == "--for")
   match targets with
   | [] -> Ok(None)
-  | [(_, name)] when name != "" && Stdlib.Bool.not(Stdlib.String.startsWith(name, "-")) ->
-    Ok(Some(name))
+  | [(_, name)] when name != "" && Bool.not(String.startsWith(name, "-")) -> Ok(Some(name))
   | [_] -> Error("--for needs a function name or a saved script name")
   | _ -> Error("Specify --for only once.")
 
@@ -1229,15 +1212,15 @@ let permissionTarget(parsed: FlagParser.Parsed): Result<Option<String>, String> 
 /// Remove all saved rules for a name, including approvals of older code or scripts.
 let removeNamedApproval(state: AppState, name: String): AppState =
   let (expected, approvals) = approvalSnapshot(state.accountID)
-  if Stdlib.List.any(approvals, fun approval -> approval.name == Some(name)) then
+  if List.any(approvals, fun approval -> approval.name == Some(name)) then
     removeNamedApprovalFor(state.accountID, expected, name)
-    Stdlib.printLine(
-      Stdlib.Cli.UI.Colors.success(
+    printLine(
+      Cli.UI.Colors.success(
         $"✓ Removed remembered approval for {name}. Other rules may still allow access."))
 
     state
   else
-    printErr($"{name} has no remembered approval; `permissions approved` lists the ones that do")
+    printError($"{name} has no remembered approval; `permissions approved` lists the ones that do")
     failed(state)
 
 
@@ -1246,21 +1229,17 @@ let removeApprovalRules(
   policy: LanguageTools.Permissions.Policy,
   rules: List<LanguageTools.Permissions.Rule>)
   : Result<LanguageTools.Permissions.Policy, String> =
-  let saved = Stdlib.List.concat(policy.allow, policy.deny)
-  if Stdlib.List.isEmpty(rules) then
+  let saved = List.concat(policy.allow, policy.deny)
+  if List.isEmpty(rules) then
     Error("Give a saved rule to remove, or use --all.")
-  else if
-    Stdlib.List.any(rules, fun rule -> Stdlib.Bool.not(Stdlib.List.contains(saved, rule)))
-  then
+  else if List.any(rules, fun rule -> Bool.not(List.contains(saved, rule))) then
     Error("A requested rule is not saved; nothing was removed.")
   else
-    let keep(rule: LanguageTools.Permissions.Rule): Bool =
-      Stdlib.Bool.not(Stdlib.List.contains(rules, rule))
-
+    let keep(rule: LanguageTools.Permissions.Rule): Bool = Bool.not(List.contains(rules, rule))
     Ok(
       { policy with
-          allow = Stdlib.List.filter(policy.allow, keep)
-          deny = Stdlib.List.filter(policy.deny, keep) })
+          allow = List.filter(policy.allow, keep)
+          deny = List.filter(policy.deny, keep) })
 
 
 /// Read the saved rules, remove the requested ones, and save if permissions are unchanged.
@@ -1272,17 +1251,17 @@ let removeNamedRules(
   let (expected, approvals) = approvalSnapshot(state.accountID)
   let saved =
     approvals
-    |> Stdlib.List.findFirst(fun approval -> approval.name == Some(name))
-    |> Stdlib.Option.andThen(fun approval -> approval.policy)
+    |> List.findFirst(fun approval -> approval.name == Some(name))
+    |> Option.andThen(fun approval -> approval.policy)
 
   match saved with
   | None ->
-    printErr($"{name} has no remembered approval.")
+    printError($"{name} has no remembered approval.")
     failed(state)
   | Some(policy) ->
-    match removeApprovalRules(policy, Stdlib.List.map(rules, canonicalRule)) with
+    match removeApprovalRules(policy, List.map(rules, canonicalRule)) with
     | Error(message) ->
-      printErr(message)
+      printError(message)
       printHint($"Use `permissions show {name}` to see its rules.")
       failed(state)
     | Ok(edited) ->
@@ -1290,8 +1269,8 @@ let removeNamedRules(
         state.accountID,
         LanguageTools.Permissions.ApprovalTarget.EditPolicy(name, expected, edited))
 
-      Stdlib.printLine(
-        Stdlib.Cli.UI.Colors.success(
+      printLine(
+        Cli.UI.Colors.success(
           $"✓ Removed saved rules for {name}. Other rules may still allow access."))
 
       state
@@ -1303,32 +1282,32 @@ let removeRules(state: AppState, args: List<String>): AppState =
   let all = FlagParser.hasFlag(parsed, "--all")
   match permissionTarget(parsed), all, parsed.positionals with
   | Error(message), _, _ ->
-    printErr(message)
+    printError(message)
     failed(state)
   | _, true, [_, ...] ->
-    printErr("--all cannot be combined with individual rules; nothing was removed")
+    printError("--all cannot be combined with individual rules; nothing was removed")
     failed(state)
   | Ok(None), true, [] ->
-    printErr("--all requires --for <fn>; `permissions clear` clears instance rules")
+    printError("--all requires --for <fn>; `permissions clear` clears instance rules")
     failed(state)
   | Ok(Some(name)), true, [] -> removeNamedApproval(state, name)
   | _, false, [] ->
-    printErr("Give a rule to remove, or use --for <fn> --all.")
+    printError("Give a rule to remove, or use --for <fn> --all.")
     failed(state)
   | Ok(target), false, specs ->
     match parseRuleList(specs) with
     | Error(bad) ->
-      printErr(invalidRule([ bad ]))
+      printError(invalidRule([ bad ]))
       failed(state)
     | Ok(rules) ->
-      if Stdlib.List.isEmpty(rules) then
-        printErr("Give a rule to remove, or use --for <fn> --all.")
+      if List.isEmpty(rules) then
+        printError("Give a rule to remove, or use --for <fn> --all.")
         failed(state)
       else
         match target with
         | None ->
           editInstancePolicy([], [], rules)
-          Stdlib.printLine(Stdlib.Cli.UI.Colors.success("✓ rule removed"))
+          printLine(Cli.UI.Colors.success("✓ rule removed"))
           state
         | Some(name) -> removeNamedRules(state, name, rules)
 
@@ -1336,22 +1315,20 @@ let removeRules(state: AppState, args: List<String>): AppState =
 let execute(state: AppState, args: List<String>): AppState =
   match args with
   | [] | ["list"] ->
-    Stdlib.printLines(
-      Stdlib.List.flatten([ Sets.thin, [ "" ], instancePolicyLines(), [ "" ], Sets.listLines() ]))
-
+    printLines(List.flatten([ Sets.thin, [ "" ], instancePolicyLines(), [ "" ], Sets.listLines() ]))
     state
   | ["help"] ->
-    Stdlib.printLine(help(state))
+    printLine(help(state))
     state
   | ["profile", ...args] -> exitWith(state, profile(args))
   // Before the `[<subcommand>, ...args]` arms: a subcommand given with no
   // argument must report usage, not run with an empty argument list (`set`
   // with nothing would replace the policy with deny-all).
-  | [subcommand] when Stdlib.Option.isSome(usageOf(subcommand)) ->
-    let usage = Stdlib.Option.withDefault(usageOf(subcommand), "")
-    printErr($"missing argument; usage: permissions {usage}")
+  | [subcommand] when Option.isSome(usageOf(subcommand)) ->
+    let usage = Option.withDefault(usageOf(subcommand), "")
+    printError($"missing argument; usage: permissions {usage}")
     failed(state)
-  | ["allow", name] when Stdlib.Option.isSome(Sets.find(name)) -> exitWith(state, Sets.allow(name))
+  | ["allow", name] when Option.isSome(Sets.find(name)) -> exitWith(state, Sets.allow(name))
   | ["allow", ...rule] ->
     match grantCall(rule) with
     | Some((yes, call)) -> exitWith(state, allowGrant(state, call, yes))
@@ -1363,8 +1340,7 @@ let execute(state: AppState, args: List<String>): AppState =
     exitWith(
       state,
       editRules(rule, (fun rules -> editInstancePolicy([], rules, [])), "✓ policy updated"))
-  | ["remove", name] when Stdlib.Option.isSome(Sets.find(name)) ->
-    exitWith(state, Sets.remove(name))
+  | ["remove", name] when Option.isSome(Sets.find(name)) -> exitWith(state, Sets.remove(name))
   | ["remove", ...args] -> removeRules(state, args)
   | ["clear"] ->
     exitWith(
@@ -1377,35 +1353,35 @@ let execute(state: AppState, args: List<String>): AppState =
     let yes = FlagParser.hasFlag(parsed, "--yes")
     match permissionTarget(parsed), parsed.positionals with
     | Error(message), _ ->
-      printErr(message)
+      printError(message)
       failed(state)
     | Ok(Some(name)), rules -> exitWith(state, approveNamed(state, yes, name, rules))
     // Keep the positional spelling used by existing scripts.
     | Ok(None), [name, ...rules] -> exitWith(state, approveNamed(state, yes, name, rules))
     | Ok(None), [] ->
-      printErr("approve needs --for <fn>")
+      printError("approve needs --for <fn>")
       failed(state)
   | ["update", ...rest] ->
     match takeYesFlag(rest) with
     | acceptWithoutPrompt, [name, ...rules] ->
       exitWith(state, updateNamed(state, acceptWithoutPrompt, name, rules))
     | _, [] ->
-      printErr("update needs a function name")
+      printError("update needs a function name")
       failed(state)
   | ["unapprove", name] -> removeNamedApproval(state, name)
   | ["requirements", target] ->
     exitWith(state, withVersion(state, target, fun hash -> [ requirementDisplay(hash) ]))
   | ["show", target] ->
-    if Stdlib.String.startsWith(target, "script:") then
+    if String.startsWith(target, "script:") then
       match explicitApprovalFor(state.accountID, target) with
       | None ->
-        printErr($"No remembered approval for {target}")
+        printError($"No remembered approval for {target}")
         failed(state)
       | Some(policy) ->
-        Stdlib.printLine($"Remembered approval for {target}:")
-        Stdlib.List.iter(indentedPolicyLines(policy), Stdlib.printLine)
-        Stdlib.printLine("Applies only to the reviewed source and dependency versions.")
-        Stdlib.printLine("Instance denies and run restrictions still win.")
+        printLine($"Remembered approval for {target}:")
+        List.iter(indentedPolicyLines(policy), printLine)
+        printLine("Applies only to the reviewed source and dependency versions.")
+        printLine("Instance denies and run restrictions still win.")
         state
     else
       let name = TraceVerbs.canonicalFnName(state.currentBranchId, target)
@@ -1418,8 +1394,8 @@ let execute(state: AppState, args: List<String>): AppState =
               facts
             else
               { facts with
-                  approvals = Stdlib.List.filter(facts.approvals, fun((n, _)) -> n == name)
-                  approvedAs = Stdlib.List.filter(facts.approvedAs, fun n -> n == name)
+                  approvals = List.filter(facts.approvals, fun((n, _)) -> n == name)
+                  approvedAs = List.filter(facts.approvedAs, fun n -> n == name)
                   olderApproval =
                     match approvedVersionOf(state.accountID, name) with
                     | Some(version) when version != hash -> Some(version)
@@ -1429,11 +1405,11 @@ let execute(state: AppState, args: List<String>): AppState =
   | ["revoke-package", hash] -> exitWith(state, revokeHash(state.accountID, hash))
   | ["approved"] | ["approvals"] ->
     let approvals = namedApprovals(state.accountID, state.currentBranchId)
-    if Stdlib.List.isEmpty(approvals) then
-      Stdlib.printLine("Remembered approvals: none")
+    if List.isEmpty(approvals) then
+      printLine("Remembered approvals: none")
     else
-      Stdlib.printLine("Remembered approvals:")
-      Stdlib.printLines(approvals)
+      printLine("Remembered approvals:")
+      printLines(approvals)
 
     if approvalsStale() then
       printWarning("approval analysis changed since these were approved.")
@@ -1443,27 +1419,27 @@ let execute(state: AppState, args: List<String>): AppState =
 
     state
   | _ ->
-    printErr("unknown permissions command: " + Stdlib.String.join(args, " "))
-    Stdlib.printErrorLine(help(state))
+    printError("unknown permissions command: " + String.join(args, " "))
+    printErrorLine(help(state))
     failed(state)
 
 
 let complete(_state: AppState, args: List<String>): List<Completion.CompletionItem> =
   match args with
-  | ["profile"] -> Profiles.all |> Stdlib.List.map(fun profile -> Completion.simple(profile.name))
+  | ["profile"] -> Profiles.all |> List.map(fun profile -> Completion.simple(profile.name))
   // Wildcards, not `_root`: every branch of an or-pattern has to bind the same names, and the
   // first one binds nothing. Nothing here reads the root anyway.
   | ["profile", "default"] | ["profile", "read-only", _] | ["profile", "local-dev", _] ->
     [ Completion.simple("--yes") ]
   | ["profile", ...] -> []
   | ["approve", ...] -> [ Completion.simple("--for"), Completion.simple("--yes") ]
-  | ["allow"] -> Sets.all |> Stdlib.List.map(fun s -> Completion.simple(s.name))
+  | ["allow"] -> Sets.all |> List.map(fun s -> Completion.simple(s.name))
   | ["remove"] ->
-    Stdlib.List.append(
-      Sets.all |> Stdlib.List.map(fun s -> Completion.simple(s.name)),
+    List.append(
+      Sets.all |> List.map(fun s -> Completion.simple(s.name)),
       Completion.simple("--for"))
   | ["remove", ...] -> [ Completion.simple("--for"), Completion.simple("--all") ]
-  | _ -> subcommands |> Stdlib.List.map(fun((name, _usage)) -> Completion.simple(name))
+  | _ -> subcommands |> List.map(fun((name, _usage)) -> Completion.simple(name))
 
 
 let help(_state: AppState): String =
@@ -1544,4 +1520,4 @@ let help(_state: AppState): String =
     "                                   process handles); no narrower form exists"
     "  all"
     "  deny <rule> (in `set`)           an explicit deny; deny beats allow" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")

@@ -34,7 +34,7 @@ let settleConflict(branchId: Uuid, c: Conflicts.Conflict, hash: String): Result<
 /// detector tell an ordinary removal from a divergence.
 let settleConflictByRemoval(branchId: Uuid, c: Conflicts.Conflict): Result<Unit, String> =
   let location = Deps.locationOf(c.owner, c.modules, c.name)
-  let previous = liveBindingFor(branchId, location) |> Stdlib.Option.map(fun b -> b.hash)
+  let previous = liveBindingFor(branchId, location) |> Option.map(fun b -> b.hash)
   match Actions.resolve(Actions.Resolution.TakeRemoval(branchId, c.id, previous)) with
   | Ok(_) -> Ok()
   | Error(e) -> Error(Actions.failureMessage(e))
@@ -56,9 +56,9 @@ let commitDraft(branchId: Uuid, message: String): Result<String, String> =
   let typeReport = typeCheckDraft(branchId)
   match typeReport.verdict with
   | Failed ->
-    let count = Stdlib.List.length(Stdlib.List.concat(typeReport.diagnostics, typeReport.warnings))
+    let count = List.length(List.concat(typeReport.diagnostics, typeReport.warnings))
     Error(
-      $"the at-rest type check found {Stdlib.display(count)} definite error(s); "
+      $"the at-rest type check found {display(count)} definite error(s); "
       + "`dark constraints` and `dark typecheck` show them")
   | Checked | Incomplete ->
     match unresolvedInDraft(branchId) with
@@ -73,8 +73,8 @@ let commitDraft(branchId: Uuid, message: String): Result<String, String> =
     | broken ->
       let names =
         broken
-        |> Stdlib.List.map(fun((label, _)) -> label)
-        |> Stdlib.String.join(", ")
+        |> List.map(fun((label, _)) -> label)
+        |> String.join(", ")
 
       Error(
         $"unresolved references in {names} -- author what's missing, or commit with --allow-unresolved")
@@ -185,21 +185,21 @@ let rebaseMessage(parentId: Uuid, rebased: Branches.Rebased): String =
     match rebased.diverged with
     | [] -> []
     | names ->
-      let n = Stdlib.display(Stdlib.List.length(names))
-      let listed = Stdlib.String.join(names, "\n  ")
+      let n = display(List.length(names))
+      let listed = String.join(names, "\n  ")
       [ $"it had changed {n} name(s) you also touched:\n  {listed}\nthe newer edit of each won and the other is recorded: `dark conflicts` lists them, and an override takes the other." ]
 
   let repointedPart =
     match rebased.repointed with
     | [] -> []
     | names ->
-      let n = Stdlib.display(Stdlib.List.length(names))
-      let listed = Stdlib.String.join(names, "\n  ")
+      let n = display(List.length(names))
+      let listed = String.join(names, "\n  ")
       [ $"it had moved names this branch calls; {n} caller(s) now point at the parent's version:\n  {listed}" ]
 
-  match Stdlib.List.concat(divergedPart, repointedPart) with
+  match List.concat(divergedPart, repointedPart) with
   | [] -> $"already current with \"{parentName}\" -- nothing to reconcile; merge is ready"
-  | parts -> $"rebased onto \"{parentName}\". " + Stdlib.String.join(parts, "\n")
+  | parts -> $"rebased onto \"{parentName}\". " + String.join(parts, "\n")
 
 
 /// Rebase a branch: accept the parent's current state as the new base; reports the names the parent changed
@@ -229,7 +229,7 @@ let branchList(includeMerged: Bool): String =
     if hidden == 0 then
       ""
     else
-      $"\n\n{Stdlib.display(hidden)} merged -- `dark branches --all` shows them."
+      $"\n\n{display(hidden)} merged -- `dark branches --all` shows them."
 
   match Branches.listLines(includeMerged) with
   | [] ->
@@ -242,15 +242,15 @@ let branchList(includeMerged: Bool): String =
     // live branch you care about should not be buried in them. `--all` uncaps along with unhiding.
     let cap = 20
     let shown =
-      if includeMerged || Stdlib.List.length(lines) <= cap then
+      if includeMerged || List.length(lines) <= cap then
         lines
       else
-        let more = Stdlib.List.length(lines) - cap
-        Stdlib.List.append(
-          Stdlib.List.take(lines, cap),
-          $"+ {Stdlib.display(more)} more -- `dark branches --all` lists every branch.")
+        let more = List.length(lines) - cap
+        List.append(
+          List.take(lines, cap),
+          $"+ {display(more)} more -- `dark branches --all` lists every branch.")
 
-    Stdlib.String.join(shown, "\n") + footer
+    String.join(shown, "\n") + footer
 
 
 /// Resolve a conflicted name on a branch: choice = "mine" (keep the branch's) or "theirs" (take parent's).
@@ -259,10 +259,10 @@ let resolveConflict(branchId: Uuid, name: String, choice: String): Result<String
     match choice with
     | "mine" ->
       Branches.resolveKeepMine(branchId, name)
-      |> Stdlib.Result.map(fun _ -> $"kept the branch's {name} (it now wins on merge)")
+      |> Result.map(fun _ -> $"kept the branch's {name} (it now wins on merge)")
     | "theirs" ->
       Branches.resolveTakeTheirs(branchId, name)
-      |> Stdlib.Result.map(fun _ -> $"took the parent's {name} (dropped the branch's binding)")
+      |> Result.map(fun _ -> $"took the parent's {name} (dropped the branch's binding)")
     | other -> Error($"unknown choice \"{other}\" -- use \"mine\" or \"theirs\"")
 
   match resolved with

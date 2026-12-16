@@ -61,10 +61,10 @@ test showDiffsWhatACommitChanged = scenario(fun dark ->
 
   let ids =
     rows(json(dark, [ "commits", "--json" ]))
-    |> Stdlib.List.map(fun c -> text(c, "hash"))
-    |> (fun ids -> Stdlib.List.take(ids, 2))
+    |> List.map(fun c -> text(c, "hash"))
+    |> (fun ids -> List.take(ids, 2))
 
-  Stdlib.List.concat(
+  List.concat(
     setup,
     [ says(
         dark,
@@ -92,7 +92,7 @@ test showDiffsWhatACommitChanged = scenario(fun dark ->
 
       says(
         dark,
-        Stdlib.List.concat([ "show" ], ids),
+        List.concat([ "show" ], ids),
         " first (follows",
         "several commits in one call") ]))
 
@@ -117,12 +117,12 @@ test onABranchLogListsCommitsAndBranchOpsListsOps = scenario(fun dark ->
 
     same(
       rows(json(dark, [ "branch", "ops", "feat", "--json" ]))
-      |> Stdlib.List.map(fun op -> text(op, "op"))
-      |> Stdlib.List.filter(fun op -> Stdlib.String.startsWith(op, "SetName"))
-      |> Stdlib.List.map(fun op ->
-        Stdlib.String.split(op, " to ")
-        |> Stdlib.List.head
-        |> Stdlib.Option.withDefault("")),
+      |> List.map(fun op -> text(op, "op"))
+      |> List.filter(fun op -> String.startsWith(op, "SetName"))
+      |> List.map(fun op ->
+        String.split(op, " to ")
+        |> List.head
+        |> Option.withDefault("")),
       [ "SetName Tests.App.a", "SetName Tests.App.b" ],
       "branch ops --json lists the branch's names in order")
 
@@ -173,7 +173,7 @@ test diffShowsTheDraftOrWhatABranchChanges =
 
       same(
         rows(json(dark, [ "diff", "feat", "--json" ]))
-        |> Stdlib.List.map(fun e -> $"{text(e, "change")} {text(e, "name")}"),
+        |> List.map(fun e -> $"{text(e, "change")} {text(e, "name")}"),
         [ "new Tests.App.b", "changed Tests.App.a" ],
         "and --json lists them, new names first")
 
@@ -185,7 +185,7 @@ test diffShowsTheDraftOrWhatABranchChanges =
       saveNumber(dark, "Tests.App.c", "5")
       same(
         rows(field(json(dark, [ "diff", "--json" ]), "changed"))
-        |> Stdlib.List.map(fun e -> $"{text(e, "change")} {text(e, "name")}"),
+        |> List.map(fun e -> $"{text(e, "change")} {text(e, "name")}"),
         [ "new Tests.App.c" ],
         "and lists what the draft changes") ])
 
@@ -196,22 +196,22 @@ test diffAndLogAnswerInJsonWithTheFlagOnEitherSide = scenario(fun dark ->
     saveNumber(dark, "Tests.App.only", "1")
     same(
       rows(json(dark, [ "branch", "ops", "feat", "--json" ]))
-      |> Stdlib.List.map(fun op -> number(op, "seq"))
-      |> Stdlib.List.head,
+      |> List.map(fun op -> number(op, "seq"))
+      |> List.head,
       Some(0),
       "branch ops --json numbers the ops from the start")
 
     switch(dark, "main")
     same(
       rows(json(dark, [ "log", "--json" ]))
-      |> Stdlib.List.map(fun c -> text(c, "hash")),
+      |> List.map(fun c -> text(c, "hash")),
       rows(json(dark, [ "commits", "--json" ]))
-      |> Stdlib.List.map(fun c -> text(c, "hash")),
+      |> List.map(fun c -> text(c, "hash")),
       "on main, log --json is the commit history")
 
     same(
       rows(json(dark, [ "diff", "feat", "--json" ]))
-      |> Stdlib.List.map(fun e -> $"{text(e, "change")} {text(e, "name")}"),
+      |> List.map(fun e -> $"{text(e, "change")} {text(e, "name")}"),
       [ "new Tests.App.only" ],
       "diff --json names and classifies what the branch changed")
 

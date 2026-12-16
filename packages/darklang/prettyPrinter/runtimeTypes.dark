@@ -27,7 +27,7 @@ let packageName(owner: String, modules: List<String>, name: String): String =
     match modules with
     | [] -> ""
     | modules ->
-      let modules = Stdlib.String.join(modules, ".")
+      let modules = String.join(modules, ".")
       $"{modules}."
 
   // Owners that are scaffolding rather than a namespace someone chose: a
@@ -62,10 +62,9 @@ let resolvePackageHashWithOriginalName(
   : String =
   let written =
     locations
-    |> Stdlib.List.filter(fun l ->
-      let full = Stdlib.List.flatten([ [ l.owner ], l.modules, [ l.name ] ])
-      Stdlib.List.drop(full, Stdlib.List.length(full) - Stdlib.List.length(originalName))
-      == originalName)
+    |> List.filter(fun l ->
+      let full = List.flatten([ [ l.owner ], l.modules, [ l.name ] ])
+      List.drop(full, List.length(full) - List.length(originalName)) == originalName)
 
   match written with
   | [] -> resolvePackageHash(ctx, locations, hash)
@@ -117,11 +116,11 @@ let caseNameStandsAlone(
       | [] | [_] -> false
       | _ ->
         locations
-        |> Stdlib.List.map(fun l ->
+        |> List.map(fun l ->
           LanguageTools.PackageManager.countMatchingPrefix(
             currentModule,
-            Stdlib.List.prepend(l.modules, l.owner)))
-        |> Stdlib.List.fold(0, fun(acc, n) -> if n > acc then n else acc)
+            List.prepend(l.modules, l.owner)))
+        |> List.fold(0, fun(acc, n) -> if n > acc then n else acc)
         |> (fun best -> best == 0)
 
     if ambiguous then
@@ -131,7 +130,7 @@ let caseNameStandsAlone(
               LanguageTools.PackageManager.PickContext.empty,
               locations) with
       | Some(l) ->
-        let path = Stdlib.List.prepend(l.modules, l.owner)
+        let path = List.prepend(l.modules, l.owner)
         path == [ "Darklang", "Stdlib", "Option" ] && l.name == "Option"
         || path == [ "Darklang", "Stdlib", "Result" ] && l.name == "Result"
       | None -> false
@@ -192,7 +191,7 @@ let shortTypeName(branchId: Uuid, t: LanguageTools.RuntimeTypes.FQTypeName.FQTyp
 module FQValueName =
   let builtIn(t: LanguageTools.RuntimeTypes.FQValueName.Builtin): String =
     let namePart = t.name
-    let versionPart = if t.version == 0 then "" else $"_v{Stdlib.display(t.version)}"
+    let versionPart = if t.version == 0 then "" else $"_v{display(t.version)}"
     $"{namePart}{versionPart}"
 
 
@@ -213,7 +212,7 @@ let valueName(branchId: Uuid, t: LanguageTools.RuntimeTypes.FQValueName.FQValueN
 module FQFnName =
   let builtIn(t: LanguageTools.RuntimeTypes.FQFnName.Builtin): String =
     let namePart = t.name
-    let versionPart = if t.version == 0 then "" else $"_v{Stdlib.display(t.version)}"
+    let versionPart = if t.version == 0 then "" else $"_v{display(t.version)}"
     $"Builtin.{namePart}{versionPart}"
 
 
@@ -262,9 +261,9 @@ let executionPointAt(
     // Named after the fn it is written in, not the fn that called it. The line, or else the
     // id, tells two lambdas in one fn apart; a script's ids are new on every parse.
     let where =
-      match Stdlib.List.findFirst(lambdaLines, fun((id, _)) -> id == expressionId) with
-      | Some((_, line)) -> $"line {Stdlib.display(line)}"
-      | None -> Stdlib.display(expressionId)
+      match List.findFirst(lambdaLines, fun((id, _)) -> id == expressionId) with
+      | Some((_, line)) -> $"line {display(line)}"
+      | None -> display(expressionId)
 
     match writtenIn with
     | Some(Function(name)) -> $"Lambda in {fnName(branchId, name)} ({where})"
@@ -289,7 +288,7 @@ let callStackAt(
   lambdaLines: List<(UInt64 * Int64)>)
   : String =
   let label(frame: String, count: Int64): String =
-    if count == 1 then frame else $"{frame} (×{Stdlib.display(count)})"
+    if count == 1 then frame else $"{frame} (×{display(count)})"
 
   let group(
     remaining: List<String>,
@@ -298,20 +297,19 @@ let callStackAt(
     lines: List<String>)
     : List<String> =
     match remaining with
-    | [] -> Stdlib.List.reverse(Stdlib.List.prepend(lines, label(current, count)))
+    | [] -> List.reverse(List.prepend(lines, label(current, count)))
     | [head, ...rest] ->
       if head == current then
         group(rest, current, count + 1, lines)
       else
-        group(rest, head, 1, Stdlib.List.prepend(lines, label(current, count)))
+        group(rest, head, 1, List.prepend(lines, label(current, count)))
 
   let lines =
-    match Stdlib.List.map(frames, fun frame -> executionPointAt(branchId, frame, lambdaLines)) with
+    match List.map(frames, fun frame -> executionPointAt(branchId, frame, lambdaLines)) with
     | [] -> []
     | [head, ...rest] -> group(rest, head, 1, [])
 
-  Stdlib.List.fold(lines, "Call stack (last call at bottom):", fun(text, line) ->
-    $"{text}\n- {line}")
+  List.fold(lines, "Call stack (last call at bottom):", fun(text, line) -> $"{text}\n- {line}")
 
 
 let typeReference(branchId: Uuid, t: LanguageTools.RuntimeTypes.TypeReference): String =
@@ -339,9 +337,9 @@ let typeReference(branchId: Uuid, t: LanguageTools.RuntimeTypes.TypeReference): 
   | TBytes -> "Bytes"
   | TStream(inner) -> $"Stream<{typeReference(branchId, inner)}>"
   | TTuple(first, second, theRest) ->
-    Stdlib.List.concat([ first, second ], theRest)
-    |> Stdlib.List.map(fun item -> typeReference(branchId, item))
-    |> Stdlib.String.join(" * ")
+    List.concat([ first, second ], theRest)
+    |> List.map(fun item -> typeReference(branchId, item))
+    |> String.join(" * ")
     |> (fun parts -> "(" + parts + ")")
   | TList(inner) -> $"List<{typeReference(branchId, inner)}>"
   | TDict(key, value) ->
@@ -354,8 +352,8 @@ let typeReference(branchId: Uuid, t: LanguageTools.RuntimeTypes.TypeReference): 
       | [] -> ""
       | args ->
         args
-        |> Stdlib.List.map(fun arg -> typeReference(branchId, arg))
-        |> Stdlib.String.join(", ")
+        |> List.map(fun arg -> typeReference(branchId, arg))
+        |> String.join(", ")
         |> (fun parts -> $"<{parts}>")
 
     let typeNamePart =
@@ -375,7 +373,7 @@ let typeReference(branchId: Uuid, t: LanguageTools.RuntimeTypes.TypeReference): 
   // Written as in source, and as `valueType` writes a function's type: `Int64 -> Int64`.
   | TFn(args, ret) ->
     fnTypeText(
-      args |> Stdlib.List.map(fun arg -> typeReference(branchId, arg)),
+      args |> List.map(fun arg -> typeReference(branchId, arg)),
       typeReference(branchId, ret))
   | TVariable(varName) -> "'" + varName
 
@@ -405,9 +403,9 @@ let knownType(branchId: Uuid, t: LanguageTools.RuntimeTypes.KnownType): String =
   | KTBytes -> "Bytes"
   | KTStream(inner) -> $"Stream<{valueType(branchId, inner)}>"
   | KTTuple(t1, t2, trest) ->
-    Stdlib.List.concat([ t1, t2 ], trest)
-    |> Stdlib.List.map(fun item -> valueType(branchId, item))
-    |> Stdlib.String.join(" * ")
+    List.concat([ t1, t2 ], trest)
+    |> List.map(fun item -> valueType(branchId, item))
+    |> String.join(" * ")
     |> (fun s -> $"({s})")
   | KTList(typ) -> $"List<{valueType(branchId, typ)}>"
   | KTDict(key, value) ->
@@ -415,7 +413,7 @@ let knownType(branchId: Uuid, t: LanguageTools.RuntimeTypes.KnownType): String =
     let v = valueType(branchId, value)
     $"Dict<{k}, {v}>"
   | KTFn(argTypes, retType) ->
-    let args = argTypes |> Stdlib.List.map(fun vt -> valueType(branchId, vt))
+    let args = argTypes |> List.map(fun vt -> valueType(branchId, vt))
     fnTypeText(args, valueType(branchId, retType))
   | KTCustomType(name, typeArgs) ->
     let typeArgsPortion =
@@ -423,8 +421,8 @@ let knownType(branchId: Uuid, t: LanguageTools.RuntimeTypes.KnownType): String =
       | [] -> ""
       | args ->
         args
-        |> Stdlib.List.map(fun t -> valueType(branchId, t))
-        |> Stdlib.String.join(", ")
+        |> List.map(fun t -> valueType(branchId, t))
+        |> String.join(", ")
         |> (fun betweenBrackets -> "<" + betweenBrackets + ">")
 
     typeName(branchId, name) + typeArgsPortion
@@ -433,10 +431,10 @@ let knownType(branchId: Uuid, t: LanguageTools.RuntimeTypes.KnownType): String =
 /// `A -> R` for one argument, `(A, B) -> R` for several. A function as the only
 /// argument or as the result keeps parentheses: `(A -> B) -> R`, `A -> (B -> R)`.
 let fnTypeText(args: List<String>, ret: String): String =
-  let grouped(t: String): String = if Stdlib.String.contains(t, " -> ") then "(" + t + ")" else t
+  let grouped(t: String): String = if String.contains(t, " -> ") then "(" + t + ")" else t
   match args with
   | [only] -> grouped(only) + " -> " + grouped(ret)
-  | args -> "(" + Stdlib.String.join(args, ", ") + ") -> " + grouped(ret)
+  | args -> "(" + String.join(args, ", ") + ") -> " + grouped(ret)
 
 
 let valueType(branchId: Uuid, vt: LanguageTools.RuntimeTypes.ValueType): String =
@@ -485,7 +483,7 @@ let declaredKnownType(
     refs: List<LanguageTools.RuntimeTypes.TypeReference>,
     i: Int64)
     : Option<LanguageTools.RuntimeTypes.TypeReference> =
-    Stdlib.List.getAt(refs, i)
+    List.getAt(refs, i)
 
   match kt, declared with
   | KTStream(inner), Some(TStream(dInner)) ->
@@ -497,22 +495,20 @@ let declaredKnownType(
     let v = declaredValueType(branchId, Some(dValue), value)
     $"Dict<{k}, {v}>"
   | KTTuple(t1, t2, trest), Some(TTuple(d1, d2, drest)) ->
-    let items = Stdlib.List.concat([ t1, t2 ], trest)
-    let declaredItems = Stdlib.List.concat([ d1, d2 ], drest)
-    if Stdlib.List.length(items) == Stdlib.List.length(declaredItems) then
+    let items = List.concat([ t1, t2 ], trest)
+    let declaredItems = List.concat([ d1, d2 ], drest)
+    if List.length(items) == List.length(declaredItems) then
       items
-      |> Stdlib.List.indexedMap(fun(i, item) ->
-        declaredValueType(branchId, nth(declaredItems, i), item))
-      |> Stdlib.String.join(" * ")
+      |> List.indexedMap(fun(i, item) -> declaredValueType(branchId, nth(declaredItems, i), item))
+      |> String.join(" * ")
       |> (fun s -> $"({s})")
     else
       knownType(branchId, kt)
   | KTFn(argTypes, retType), Some(TFn(dArgTypes, dRetType)) ->
-    if Stdlib.List.length(argTypes) == Stdlib.List.length(dArgTypes) then
+    if List.length(argTypes) == List.length(dArgTypes) then
       let args =
         argTypes
-        |> Stdlib.List.indexedMap(fun(i, arg) ->
-          declaredValueType(branchId, nth(dArgTypes, i), arg))
+        |> List.indexedMap(fun(i, arg) -> declaredValueType(branchId, nth(dArgTypes, i), arg))
 
       let ret = declaredValueType(branchId, Some(dRetType), retType)
       fnTypeText(args, ret)
@@ -524,9 +520,8 @@ let declaredKnownType(
       | [] -> ""
       | args ->
         args
-        |> Stdlib.List.indexedMap(fun(i, arg) ->
-          declaredValueType(branchId, nth(dTypeArgs, i), arg))
-        |> Stdlib.String.join(", ")
+        |> List.indexedMap(fun(i, arg) -> declaredValueType(branchId, nth(dTypeArgs, i), arg))
+        |> String.join(", ")
         |> (fun betweenBrackets -> "<" + betweenBrackets + ">")
 
     let locations = LanguageTools.PackageManager.Type.locations(branchId, ptHash(hash))
@@ -547,9 +542,9 @@ let letPattern(pat: LanguageTools.RuntimeTypes.LetPattern): String =
   | LPWildcard -> "_"
   | LPUnit -> "()"
   | LPTuple(first, second, theRest) ->
-    let parts = Stdlib.List.concat([ first, second ], theRest)
-    let parts = Stdlib.List.map(parts, fun p -> letPattern(p))
-    let parts = Stdlib.String.join(parts, ", ")
+    let parts = List.concat([ first, second ], theRest)
+    let parts = List.map(parts, fun p -> letPattern(p))
+    let parts = String.join(parts, ", ")
     $"({parts})"
 
 
@@ -558,19 +553,17 @@ let letPattern(pat: LanguageTools.RuntimeTypes.LetPattern): String =
 /// store, so printing stays cheap.
 let bytesPreview(bytes: Bytes, count: Int64): Option<String> =
   Builtin.bytesPeek(bytes, count)
-  |> Stdlib.Option.map(fun prefix ->
+  |> Option.map(fun prefix ->
     let hex =
       prefix
-      |> Stdlib.Base16.encode
-      |> Stdlib.String.toLowercase
+      |> Base16.encode
+      |> String.toLowercase
 
     let pairs =
-      (Stdlib.List.checkedRange(0, Stdlib.Bytes.length(prefix) - 1)
-       |> Stdlib.Result.withDefault([]))
-      |> Stdlib.List.map(fun i ->
-        Stdlib.String.slice(hex, i * 2, i * 2 + 2) |> Stdlib.Result.withDefault(""))
+      (List.checkedRange(0, Bytes.length(prefix) - 1) |> Result.withDefault([]))
+      |> List.map(fun i -> String.slice(hex, i * 2, i * 2 + 2) |> Result.withDefault(""))
 
-    Stdlib.String.join(pairs, " "))
+    String.join(pairs, " "))
 
 
 module Dval =
@@ -598,10 +591,10 @@ module Dval =
     | DDateTime(_) -> "DateTime"
     | DUuid(_) -> "Uuid"
     | DTuple(first, second, theRest) ->
-      let types = Stdlib.List.concat([ first, second ], theRest)
+      let types = List.concat([ first, second ], theRest)
       types
-      |> Stdlib.List.map(fun item -> valueTypeName(branchId, item))
-      |> Stdlib.String.join(" * ")
+      |> List.map(fun item -> valueTypeName(branchId, item))
+      |> String.join(" * ")
       |> (fun parts -> "(" + parts + ")")
     | DList(vt, _) -> $"List<{valueType(branchId, vt)}>"
     | DDict(kt, vt, _) ->
@@ -614,8 +607,8 @@ module Dval =
         | [] -> ""
         | args ->
           args
-          |> Stdlib.List.map(fun t -> valueType(branchId, t))
-          |> Stdlib.String.join(", ")
+          |> List.map(fun t -> valueType(branchId, t))
+          |> String.join(", ")
           |> (fun parts -> $"<{parts}>")
 
       RuntimeTypes.typeName(branchId, typeName) + typeArgsPart
@@ -625,8 +618,8 @@ module Dval =
         | [] -> ""
         | args ->
           args
-          |> Stdlib.List.map(fun t -> valueType(branchId, t))
-          |> Stdlib.String.join(", ")
+          |> List.map(fun t -> valueType(branchId, t))
+          |> String.join(", ")
           |> (fun parts -> $"<{parts}>")
 
       RuntimeTypes.typeName(branchId, typeName) + typeArgsPart
@@ -645,7 +638,7 @@ module Dval =
       match LanguageTools.PackageManager.Type.get(ptHash(hash)) with
       | Some(t) ->
         match t.declaration.definition with
-        | Record(fields) -> fields |> Stdlib.List.map(fun f -> f.name)
+        | Record(fields) -> fields |> List.map(fun f -> f.name)
         | _ -> []
       | None -> []
 
@@ -665,19 +658,16 @@ module Dval =
     | _ ->
       let ordered =
         order
-        |> Stdlib.List.filterMap(fun n ->
-          pairs |> Stdlib.List.findFirst(fun pair -> Stdlib.Tuple2.first(pair) == n))
+        |> List.filterMap(fun n -> pairs |> List.findFirst(fun pair -> Tuple2.first(pair) == n))
 
       let extra =
-        pairs
-        |> Stdlib.List.filter(fun pair ->
-          Stdlib.Bool.not(Stdlib.List.contains(order, Stdlib.Tuple2.first(pair))))
+        pairs |> List.filter(fun pair -> Bool.not(List.contains(order, Tuple2.first(pair))))
 
-      Stdlib.List.concat(ordered, extra)
+      List.concat(ordered, extra)
 
 
   let makeSpaces(len: Int64): String =
-    Stdlib.String.checkedRepeat(" ", len) |> Stdlib.Result.withDefault("")
+    String.checkedRepeat(" ", len) |> Result.withDefault("")
 
 
   /// A value as a `Pretty.Doc`: the shapes it could take, not one it has already been forced into.
@@ -693,14 +683,12 @@ module Dval =
     opts: DisplayOptions,
     depth: Int64,
     dv: LanguageTools.RuntimeTypes.Dval)
-    : Stdlib.Pretty.Doc =
-    let txt(s: String): Stdlib.Pretty.Doc = Stdlib.Pretty.text(s)
+    : Pretty.Doc =
+    let txt(s: String): Pretty.Doc = Pretty.text(s)
 
     // Painted by kind. With the default plain palette every style is an empty string, so the output is
     // byte-for-byte what it was before anyone asked for color.
-    let paint(style: String, t: String): Stdlib.Pretty.Doc =
-      Stdlib.Pretty.styled(style, t, opts.palette.reset)
-
+    let paint(style: String, t: String): Pretty.Doc = Pretty.styled(style, t, opts.palette.reset)
     let tooDeep =
       match opts.maxDepth with
       | None -> false
@@ -714,25 +702,25 @@ module Dval =
       let wrapped(
         opening: String,
         closing: String,
-        opener: Stdlib.Pretty.Doc,
-        parts: List<Stdlib.Pretty.Doc>)
-        : Stdlib.Pretty.Doc =
-        let sep = Stdlib.Pretty.concat(txt(","), Stdlib.Pretty.line)
-        let inner = Stdlib.Pretty.join(parts, sep)
-        Stdlib.Pretty.group(
-          Stdlib.Pretty.concat(
+        opener: Pretty.Doc,
+        parts: List<Pretty.Doc>)
+        : Pretty.Doc =
+        let sep = Pretty.concat(txt(","), Pretty.line)
+        let inner = Pretty.join(parts, sep)
+        Pretty.group(
+          Pretty.concat(
             txt(opening),
-            Stdlib.Pretty.concat(
-              Stdlib.Pretty.nest(2, Stdlib.Pretty.concat(opener, inner)),
-              Stdlib.Pretty.concat(opener, txt(closing)))))
+            Pretty.concat(
+              Pretty.nest(2, Pretty.concat(opener, inner)),
+              Pretty.concat(opener, txt(closing)))))
 
-      let bracketed(o: String, c: String, parts: List<Stdlib.Pretty.Doc>): Stdlib.Pretty.Doc =
-        wrapped(o, c, Stdlib.Pretty.softLine, parts)
+      let bracketed(o: String, c: String, parts: List<Pretty.Doc>): Pretty.Doc =
+        wrapped(o, c, Pretty.softLine, parts)
 
-      let braced(o: String, c: String, parts: List<Stdlib.Pretty.Doc>): Stdlib.Pretty.Doc =
-        wrapped(o, c, Stdlib.Pretty.line, parts)
+      let braced(o: String, c: String, parts: List<Pretty.Doc>): Pretty.Doc =
+        wrapped(o, c, Pretty.line, parts)
 
-      let child(v: LanguageTools.RuntimeTypes.Dval): Stdlib.Pretty.Doc =
+      let child(v: LanguageTools.RuntimeTypes.Dval): Pretty.Doc =
         Dval.toDoc(branchId, opts, depth + 1, v)
 
       // A type's `Inspect` impl, when it has one, replaces the derived form.
@@ -743,63 +731,61 @@ module Dval =
         | _ -> false
 
       let overridden = if custom then Builtin.inspectImpl(dv) else None
-      if Stdlib.Option.isSome(overridden) then
-        txt(Stdlib.Option.withDefault(overridden, ""))
+      if Option.isSome(overridden) then
+        txt(Option.withDefault(overridden, ""))
       else
         match dv with
         | DUnit -> paint(opts.palette.keyword, "()")
         | DBool(true) -> paint(opts.palette.keyword, "true")
         | DBool(false) -> paint(opts.palette.keyword, "false")
-        | DChar(c) -> paint(opts.palette.string_, $"'{escapeCharLiteral(Stdlib.display(c))}'")
+        | DChar(c) -> paint(opts.palette.string_, $"'{escapeCharLiteral(display(c))}'")
         | DString(s) -> paint(opts.palette.string_, $"\"{escapeSpecialCharacters(s)}\"")
-        | DInt8(i) -> paint(opts.palette.number, Stdlib.display(i) + "s8")
-        | DUInt8(i) -> paint(opts.palette.number, Stdlib.display(i) + "u8")
-        | DInt16(i) -> paint(opts.palette.number, Stdlib.display(i) + "s16")
-        | DUInt16(i) -> paint(opts.palette.number, Stdlib.display(i) + "u16")
-        | DInt32(i) -> paint(opts.palette.number, Stdlib.display(i) + "s32")
-        | DUInt32(i) -> paint(opts.palette.number, Stdlib.display(i) + "u32")
-        | DInt64(i) -> paint(opts.palette.number, Stdlib.display(i))
-        | DUInt64(i) -> paint(opts.palette.number, Stdlib.display(i) + "u64")
-        | DInt128(i) -> paint(opts.palette.number, Stdlib.display(i) + "s128")
-        | DUInt128(i) -> paint(opts.palette.number, Stdlib.display(i) + "u128")
-        | DBigInt(i) -> paint(opts.palette.number, Stdlib.display(i) + "z")
-        | DFloat64(f) -> paint(opts.palette.number, Stdlib.display(f))
+        | DInt8(i) -> paint(opts.palette.number, display(i) + "s8")
+        | DUInt8(i) -> paint(opts.palette.number, display(i) + "u8")
+        | DInt16(i) -> paint(opts.palette.number, display(i) + "s16")
+        | DUInt16(i) -> paint(opts.palette.number, display(i) + "u16")
+        | DInt32(i) -> paint(opts.palette.number, display(i) + "s32")
+        | DUInt32(i) -> paint(opts.palette.number, display(i) + "u32")
+        | DInt64(i) -> paint(opts.palette.number, display(i))
+        | DUInt64(i) -> paint(opts.palette.number, display(i) + "u64")
+        | DInt128(i) -> paint(opts.palette.number, display(i) + "s128")
+        | DUInt128(i) -> paint(opts.palette.number, display(i) + "u128")
+        | DBigInt(i) -> paint(opts.palette.number, display(i) + "z")
+        | DFloat64(f) -> paint(opts.palette.number, display(f))
         | DFloat32(f) ->
           // NaN and the infinities have no literal to suffix, so they print as a Float64's do
-          let s = Stdlib.display(f)
-          paint(opts.palette.number, if Stdlib.Float32.isFinite(f) then s + "f32" else s)
-        | DDecimal(d) -> paint(opts.palette.number, Stdlib.display(d) + "dec")
-        | DDateTime(d) -> txt($"<{valueTypeName(branchId, dv)}: {Stdlib.display(d)}>")
-        | DUuid(uuid) -> txt($"<{valueTypeName(branchId, dv)}: {Stdlib.display(uuid)}>")
+          let s = display(f)
+          paint(opts.palette.number, if Float32.isFinite(f) then s + "f32" else s)
+        | DDecimal(d) -> paint(opts.palette.number, display(d) + "dec")
+        | DDateTime(d) -> txt($"<{valueTypeName(branchId, dv)}: {display(d)}>")
+        | DUuid(uuid) -> txt($"<{valueTypeName(branchId, dv)}: {display(uuid)}>")
         | DTuple(first, second, theRest) ->
-          let parts =
-            Stdlib.List.concat([ first, second ], theRest) |> Stdlib.List.map(fun i -> child(i))
-
+          let parts = List.concat([ first, second ], theRest) |> List.map(fun i -> child(i))
           bracketed("(", ")", parts)
         | DList(_vt, l) ->
-          if Stdlib.List.isEmpty(l) then
+          if List.isEmpty(l) then
             txt($"{valueTypeName(branchId, dv)} []")
           else
-            bracketed("[", "]", l |> Stdlib.List.map(fun i -> child(i)))
+            bracketed("[", "]", l |> List.map(fun i -> child(i)))
         | DDict(_, _, d) ->
-          if d == Stdlib.Dict.empty then
+          if d == Dict.empty then
             txt("{}")
           else
             let parts =
               d
-              |> Stdlib.Dict.toEntries
-              |> Stdlib.List.map(fun pair ->
+              |> Dict.toEntries
+              |> List.map(fun pair ->
                 let (key, value) = pair
-                Stdlib.Pretty.concat(Stdlib.Pretty.concat(child(key), txt(": ")), child(value)))
+                Pretty.concat(Pretty.concat(child(key), txt(": ")), child(value)))
 
             braced("{", "}", parts)
         // Unsaved bytes are already in memory, so show the first 16 as hex, the way
         // Node.js prints a Buffer. Saved bytes show only their length: a preview
         // would load the whole value, which may be megabytes, from the store.
         | DBytes(bytes) ->
-          let n = Stdlib.Bytes.length(bytes)
+          let n = Bytes.length(bytes)
           let noun = if n == 1 then "byte" else "bytes"
-          let size = $"{Stdlib.display(n)} {noun}"
+          let size = $"{display(n)} {noun}"
           match bytesPreview(bytes, 16) with
           | Some(hex) ->
             if n == 0 then
@@ -811,15 +797,15 @@ module Dval =
         | DStreamStub(_) -> txt("<stream: stub>")
         | DEnum(_, typeName, typeArgs, caseName, fields) ->
           let typeArgsPart =
-            if Stdlib.Bool.not(opts.showTypeArgs) then
+            if Bool.not(opts.showTypeArgs) then
               ""
             else
               match typeArgs with
               | [] -> ""
               | typeArgs ->
                 typeArgs
-                |> Stdlib.List.map(fun typeArg -> valueType(branchId, typeArg))
-                |> Stdlib.String.join(", ")
+                |> List.map(fun typeArg -> valueType(branchId, typeArg))
+                |> String.join(", ")
                 |> (fun parts -> $"<{parts}>")
 
           // `Some(1)`, not `Option.Some(1)`; but `Color.Red`, not `Red`.
@@ -832,41 +818,41 @@ module Dval =
           match fields with
           | [] -> txt($"{prefix}{caseName}")
           | fields ->
-            Stdlib.Pretty.concat(
+            Pretty.concat(
               txt($"{prefix}{caseName}"),
-              bracketed("(", ")", fields |> Stdlib.List.map(fun f -> child(f))))
+              bracketed("(", ")", fields |> List.map(fun f -> child(f))))
         | DRecord(_, typeName, typeArgs, o) ->
           let typeStr = typeNameWith(branchId, opts, typeName)
           let typeArgsPart =
-            if Stdlib.Bool.not(opts.showTypeArgs) then
+            if Bool.not(opts.showTypeArgs) then
               ""
             else
               match typeArgs with
               | [] -> ""
               | args ->
                 args
-                |> Stdlib.List.map(fun t -> valueType(branchId, t))
-                |> Stdlib.String.join(", ")
+                |> List.map(fun t -> valueType(branchId, t))
+                |> String.join(", ")
                 |> (fun betweenBrackets -> "<" + betweenBrackets + ">")
 
           let parts =
             o
-            |> Stdlib.Dict.toEntries
+            |> Dict.toEntries
             |> inDeclaredOrder(declaredFieldOrder(typeName))
-            |> Stdlib.List.map(fun pair ->
+            |> List.map(fun pair ->
               let (key, value) = pair
               let key = formatFieldName(key)
-              Stdlib.Pretty.concat(txt($"{key}: "), child(value)))
+              Pretty.concat(txt($"{key}: "), child(value)))
 
           // The type name is part of the document, so it counts toward the fit.
-          Stdlib.Pretty.concat(txt($"{typeStr}{typeArgsPart} "), braced("{", "}", parts))
+          Pretty.concat(txt($"{typeStr}{typeArgsPart} "), braced("{", "}", parts))
         | DApplicable(AppNamedFn(namedFn)) -> txt(fnName(branchId, namedFn.name))
         | DApplicable(AppLambda(_lambda)) -> txt("(lambda)")
 
 
 let dvalWith(branchId: Uuid, opts: DisplayOptions, dv: LanguageTools.RuntimeTypes.Dval): String =
   // The one place a `Doc` is collapsed into text. Everything above builds alternatives; this picks.
-  Stdlib.Pretty.render(opts.width, Dval.toDoc(branchId, opts, 0, dv))
+  Pretty.render(opts.width, Dval.toDoc(branchId, opts, 0, dv))
 
 
 /// One value on one line, at most <param maxChars> of it: what a gutter, an inlay hint or a
@@ -894,13 +880,11 @@ let capForDisplay(
   maxChars: Int64,
   dv: LanguageTools.RuntimeTypes.Dval)
   : LanguageTools.RuntimeTypes.Dval =
-  let enough =
-    Stdlib.max((Stdlib.Int64.checkedDivide(maxChars, 3) |> Stdlib.Result.withDefault(0)) + 2, 64)
-
+  let enough = max((Int64.checkedDivide(maxChars, 3) |> Result.withDefault(0)) + 2, 64)
   match dv with
   | DList(t, items) ->
-    if Stdlib.List.length(items) > enough then
-      LanguageTools.RuntimeTypes.Dval.DList(t, Stdlib.List.take(items, enough))
+    if List.length(items) > enough then
+      LanguageTools.RuntimeTypes.Dval.DList(t, List.take(items, enough))
     else
       dv
   | _ -> dv
@@ -911,12 +895,12 @@ let dvalOneLine(branchId: Uuid, maxChars: Int64, dv: LanguageTools.RuntimeTypes.
   let text = dvalWith(branchId, { DisplayOptions.default with width = 60, maxDepth = Some(2) }, dv)
   let oneLine =
     text
-    |> Stdlib.String.split("\n")
-    |> Stdlib.List.map(Stdlib.String.trim)
-    |> Stdlib.String.join(" ")
+    |> String.split("\n")
+    |> List.map(String.trim)
+    |> String.join(" ")
 
-  if Stdlib.String.length(oneLine) > maxChars then
-    Stdlib.String.first(oneLine, maxChars - 3) + "..."
+  if String.length(oneLine) > maxChars then
+    String.first(oneLine, maxChars - 3) + "..."
   else
     oneLine
 

@@ -11,7 +11,7 @@ type Something =
 
 test simpleAlias =
   Something { ID = "2", Data = "test" }
-  |> Stdlib.Test.equal(Something { ID = "2", Data = "test" })
+  |> Test.equal(Something { ID = "2", Data = "test" })
 
 
 // CELANUP: would be better if this noted that `Id` is an alias for `String`
@@ -35,14 +35,14 @@ module SimpleRecordAlias =
 
 
   test recordAliases =
-    Stdlib.Test.all(
+    Test.all(
       [ MyPerson { name = "test" } == Person { name = "test" }
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
         MyPerson { name = "test" } == MyPerson2 { name = "test" }
-        |> Stdlib.Test.equal(true)
+        |> Test.equal(true)
 
-        getName(MyPerson { name = "test" }) |> Stdlib.Test.equal("test") ])
+        getName(MyPerson { name = "test" }) |> Test.equal("test") ])
 
 
 module SimpleEnumAlias =
@@ -56,9 +56,7 @@ module SimpleEnumAlias =
 
   type GuestRole = UserRole
 
-
-  test enumAliases =
-    GuestRole.Guest == AdminRole.Guest |> Stdlib.Test.equal(true)
+  test enumAliases = GuestRole.Guest == AdminRole.Guest |> Test.equal(true)
 
 
 // A value built through an alias carries the alias as its source type name and the
@@ -88,19 +86,19 @@ module ReflectedTypeNames =
     let (personSource, personRuntime) =
       typeNames(SimpleRecordAlias.Person { name = "test" })
 
-    Stdlib.Test.all(
-      [ personSource == personRuntime |> Stdlib.Test.equal(true)
-        aliasRuntime == personRuntime |> Stdlib.Test.equal(true)
-        aliasSource == personSource |> Stdlib.Test.equal(false) ])
+    Test.all(
+      [ personSource == personRuntime |> Test.equal(true)
+        aliasRuntime == personRuntime |> Test.equal(true)
+        aliasSource == personSource |> Test.equal(false) ])
 
 
   test enumSourceIsTheAlias =
     let (aliasSource, aliasRuntime) = typeNames(SimpleEnumAlias.AdminRole.Admin)
     let (roleSource, roleRuntime) = typeNames(SimpleEnumAlias.UserRole.Admin)
-    Stdlib.Test.all(
-      [ roleSource == roleRuntime |> Stdlib.Test.equal(true)
-        aliasRuntime == roleRuntime |> Stdlib.Test.equal(true)
-        aliasSource == roleSource |> Stdlib.Test.equal(false) ])
+    Test.all(
+      [ roleSource == roleRuntime |> Test.equal(true)
+        aliasRuntime == roleRuntime |> Test.equal(true)
+        aliasSource == roleSource |> Test.equal(false) ])
 
 
 module NestedAlias =
@@ -110,7 +108,7 @@ module NestedAlias =
 
 
   let getUserID(credential: UserCredential): Id =
-    credential |> Stdlib.Tuple2.second
+    credential |> Tuple2.second
 
 
   type UserProfile =
@@ -126,12 +124,12 @@ module NestedAlias =
 
 
   test nestedAliases =
-    Stdlib.Test.all(
-      [ getUserID(("Alice", "EMP123")) |> Stdlib.Test.equal("EMP123")
+    Test.all(
+      [ getUserID(("Alice", "EMP123")) |> Test.equal("EMP123")
 
         getEmployeeName(
           UserProfile { credential = ("Alice", "EMP123"), name = "Alice" })
-        |> Stdlib.Test.equal("Alice") ])
+        |> Test.equal("Alice") ])
 
 
   test wrongTupleTypeRaises =
@@ -144,27 +142,27 @@ module ListAlias =
 
 
   let isEmpty(il: IntegerList): Bool =
-    Stdlib.List.isEmpty(il)
+    List.isEmpty(il)
 
 
   test listAlias =
-    Stdlib.Test.all(
-      [ isEmpty([]) |> Stdlib.Test.equal(true)
-        isEmpty([ 1, 2, 3 ]) |> Stdlib.Test.equal(false) ])
+    Test.all(
+      [ isEmpty([]) |> Test.equal(true)
+        isEmpty([ 1, 2, 3 ]) |> Test.equal(false) ])
 
 
 module ResultAlias =
-  type IntResult = Stdlib.Result.Result<Int64, String>
+  type IntResult = Result.Result<Int64, String>
 
 
   let getIntResultValue(ir: IntResult): Int64 =
-    Stdlib.Result.withDefault(ir, 0)
+    Result.withDefault(ir, 0)
 
 
   test resultAlias =
-    Stdlib.Test.all(
-      [ getIntResultValue(Ok(5)) |> Stdlib.Test.equal(5)
-        getIntResultValue(Error("error")) |> Stdlib.Test.equal(0) ])
+    Test.all(
+      [ getIntResultValue(Ok(5)) |> Test.equal(5)
+        getIntResultValue(Error("error")) |> Test.equal(0) ])
 
 
 module RecordWithTypeArgs =
@@ -183,24 +181,18 @@ module RecordWithTypeArgs =
 
 
   test typeArgAliases =
-    Stdlib.Test.all(
-      [ Outer1 { a = "test", b = 5 }
-        |> Stdlib.Test.equal(Inner { a = "test", b = 5 })
-
-        Outer1 { a = "test", b = 5 }
-        |> Stdlib.Test.equal(Outer2 { a = "test", b = 5 })
-
-        getInnerField(Inner { a = "test", b = 5 }) |> Stdlib.Test.equal(5)
-
-        getInnerField(Outer1 { a = "test", b = 5 }) |> Stdlib.Test.equal(5)
-
-        getInnerField(Outer2 { a = "test", b = 5 }) |> Stdlib.Test.equal(5) ])
+    Test.all(
+      [ Outer1 { a = "test", b = 5 } |> Test.equal(Inner { a = "test", b = 5 })
+        Outer1 { a = "test", b = 5 } |> Test.equal(Outer2 { a = "test", b = 5 })
+        getInnerField(Inner { a = "test", b = 5 }) |> Test.equal(5)
+        getInnerField(Outer1 { a = "test", b = 5 }) |> Test.equal(5)
+        getInnerField(Outer2 { a = "test", b = 5 }) |> Test.equal(5) ])
 
 
   // Explicit record type arguments are accepted, and field types are checked.
   test explicitTypeArgs =
     Inner<String, Int64> { a = "test", b = 5 }
-    |> Stdlib.Test.equal(Inner { a = "test", b = 5 })
+    |> Test.equal(Inner { a = "test", b = 5 })
 
 
   test explicitTypeArgMismatchRaises =
@@ -235,7 +227,7 @@ module RecordWithTypeArgsDifferentName =
 
   test reorderedTypeArgs =
     MostOutest { a = 5, b = "string" }
-    |> Stdlib.Test.equal(Inner { a = 5, b = "string" })
+    |> Test.equal(Inner { a = 5, b = "string" })
 
 
   test wrongFieldARaises =
@@ -251,7 +243,7 @@ module RecordWithTypeArgsDifferentName =
 module RecordWithRecursiveTypeArgs =
   type Inner<'a> =
     { a: 'a
-      b: Stdlib.Result.Result<Alias<'a>, String> }
+      b: Result.Result<Alias<'a>, String> }
 
 
   type Alias<'x> = Inner<'x>
@@ -261,7 +253,7 @@ module RecordWithRecursiveTypeArgs =
     Inner
       { a = 5
         b = Ok(Inner { a = 6, b = Ok(Inner { a = 7, b = Error("test") }) }) }
-    |> Stdlib.Test.equal(
+    |> Test.equal(
       Alias
         { a = 5
           b = Ok(Alias { a = 6, b = Ok(Alias { a = 7, b = Error("test") }) }) })
@@ -283,7 +275,7 @@ module MultiNestedRecordAlias =
 
   test multiNested =
     Nest3 { a = 5, b = "test", c = 6 }
-    |> Stdlib.Test.equal(Innest { a = 5, b = "test", c = 6 })
+    |> Test.equal(Innest { a = 5, b = "test", c = 6 })
 
 
 module EnumWithTypeArgs =
@@ -304,17 +296,17 @@ module EnumWithTypeArgs =
 
 
   test typeArgAliases =
-    Stdlib.Test.all(
-      [ getInnerField(Inner.A(5), 6) |> Stdlib.Test.equal(6)
-        getInnerField(Inner.B(5), 6) |> Stdlib.Test.equal(5)
-        getInnerField(Outer1.A(5), 6) |> Stdlib.Test.equal(6)
-        getInnerField(Outer1.B(5), 6) |> Stdlib.Test.equal(5)
-        getInnerField(Outer2.A("str"), "str2") |> Stdlib.Test.equal("str2")
-        getInnerField(Outer2.B("str"), "str2") |> Stdlib.Test.equal("str")
-        Outer1.A(5) |> Stdlib.Test.equal(Inner.A(5))
-        Outer1.B(5) |> Stdlib.Test.equal(Inner.B(5))
-        Outer2.A("str") |> Stdlib.Test.equal(Outer1.A("str"))
-        Outer2.B(5) |> Stdlib.Test.equal(Outer1.B(5)) ])
+    Test.all(
+      [ getInnerField(Inner.A(5), 6) |> Test.equal(6)
+        getInnerField(Inner.B(5), 6) |> Test.equal(5)
+        getInnerField(Outer1.A(5), 6) |> Test.equal(6)
+        getInnerField(Outer1.B(5), 6) |> Test.equal(5)
+        getInnerField(Outer2.A("str"), "str2") |> Test.equal("str2")
+        getInnerField(Outer2.B("str"), "str2") |> Test.equal("str")
+        Outer1.A(5) |> Test.equal(Inner.A(5))
+        Outer1.B(5) |> Test.equal(Inner.B(5))
+        Outer2.A("str") |> Test.equal(Outer1.A("str"))
+        Outer2.B(5) |> Test.equal(Outer1.B(5)) ])
 
 
   test outer2WrongPayloadRaises =
@@ -343,9 +335,9 @@ module EnumWithTypeArgsDifferentName =
 
 
   test reorderedTypeArgs =
-    Stdlib.Test.all(
-      [ MostOutest.A(5) |> Stdlib.Test.equal(Inner.A(5))
-        MostOutest.B("test") |> Stdlib.Test.equal(Inner.B("test")) ])
+    Test.all(
+      [ MostOutest.A(5) |> Test.equal(Inner.A(5))
+        MostOutest.B("test") |> Test.equal(Inner.B("test")) ])
 
 
   test wrongPayloadARaises =
@@ -361,19 +353,19 @@ module EnumWithTypeArgsDifferentName =
 module EnumWithRecursiveTypeArgs =
   type Inner<'a> =
     | A(a: 'a)
-    | B(b: Stdlib.Result.Result<Alias<'a>, String>)
+    | B(b: Result.Result<Alias<'a>, String>)
 
 
   type Alias<'x> = Inner<'x>
 
 
   test recursiveAlias =
-    Alias.B(Ok(Alias.A(5))) |> Stdlib.Test.equal(Inner.B(Ok(Inner.A(5))))
+    Alias.B(Ok(Alias.A(5))) |> Test.equal(Inner.B(Ok(Inner.A(5))))
 
 
 // One generic alias at two types is two types: its parameter is bound per use, not once.
 module GenericAliasAtTwoTypes =
-  type MaybeT<'t> = Stdlib.Option.Option<'t>
+  type MaybeT<'t> = Option.Option<'t>
 
 
   type Both =
@@ -382,4 +374,4 @@ module GenericAliasAtTwoTypes =
 
 
   test recordWithBoth =
-    (Both { a = Some(1.5), b = Some("x") }).b |> Stdlib.Test.equal(Some("x"))
+    (Both { a = Some(1.5), b = Some("x") }).b |> Test.equal(Some("x"))

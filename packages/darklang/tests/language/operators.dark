@@ -1,30 +1,30 @@
 module Darklang.Language.Tests.Operators
 
 test addition =
-  Stdlib.Test.all(
-    [ 5 + 3 |> Stdlib.Test.equal(8)
-      "xx" + "yy" |> Stdlib.Test.equal("xxyy")
-      5 + 3 |> Stdlib.Test.equal(8)
-      5 + 3 |> Stdlib.Test.equal(8) ])
+  Test.all(
+    [ 5 + 3 |> Test.equal(8)
+      "xx" + "yy" |> Test.equal("xxyy")
+      5 + 3 |> Test.equal(8)
+      5 + 3 |> Test.equal(8) ])
 
 
 // Numeric operators are polymorphic over numeric types at runtime
 test numericTypes =
-  Stdlib.Test.all(
-    [ 1.0 + 2.0 |> Stdlib.Test.equal(3.0)
-      3.5 * 2.0 |> Stdlib.Test.equal(7.0)
-      10.0 - 4.0 |> Stdlib.Test.equal(6.0)
-      1s8 + 2s8 |> Stdlib.Test.equal(3s8)
-      100u64 - 1u64 |> Stdlib.Test.equal(99u64)
-      10 / 3 |> Stdlib.Test.equal(3)
-      10.0 / 4.0 |> Stdlib.Test.equal(2.5)
-      7 % 3 |> Stdlib.Test.equal(1)
-      -8 % 3 |> Stdlib.Test.equal(-2)
-      2.0 ** 3.0 |> Stdlib.Test.equal(8.0)
-      2 ** 3 |> Stdlib.Test.equal(8)
-      2.5 < 3.5 |> Stdlib.Test.equal(true)
-      5 >= 5 |> Stdlib.Test.equal(true)
-      2s8 > 1s8 |> Stdlib.Test.equal(true) ])
+  Test.all(
+    [ 1.0 + 2.0 |> Test.equal(3.0)
+      3.5 * 2.0 |> Test.equal(7.0)
+      10.0 - 4.0 |> Test.equal(6.0)
+      1s8 + 2s8 |> Test.equal(3s8)
+      100u64 - 1u64 |> Test.equal(99u64)
+      10 / 3 |> Test.equal(3)
+      10.0 / 4.0 |> Test.equal(2.5)
+      7 % 3 |> Test.equal(1)
+      -8 % 3 |> Test.equal(-2)
+      2.0 ** 3.0 |> Test.equal(8.0)
+      2 ** 3 |> Test.equal(8)
+      2.5 < 3.5 |> Test.equal(true)
+      5 >= 5 |> Test.equal(true)
+      2s8 > 1s8 |> Test.equal(true) ])
 
 
 // Float64 has no Modulo implementation, deliberately; Decimal and the integers do
@@ -57,7 +57,7 @@ test floatToThePowerOfInt64Raises =
 
 
 test int32ModuloInt64Raises =
-  7s32 % Stdlib.Int64.fromInt32(2)
+  7s32 % Int64.fromInt32(2)
   => raises "Cannot perform numeric operation on Int32 and Int64"
 
 
@@ -68,7 +68,7 @@ test stringPlusInt64SaysHowToJoin =
 
 
 // String implements Add but no other arithmetic trait
-test stringAdd = "a" + "b" |> Stdlib.Test.equal("ab")
+test stringAdd = "a" + "b" |> Test.equal("ab")
 
 
 test stringSubtractRaises =
@@ -77,30 +77,30 @@ test stringSubtractRaises =
 
 
 test overflow =
-  Stdlib.Test.all(
+  Test.all(
     [ // Integer +,-,* overflow wraps around (two's complement)
-      127s8 + 1s8 |> Stdlib.Test.equal(-128s8)
+      127s8 + 1s8 |> Test.equal(-128s8)
 
-      0u8 - 1u8 |> Stdlib.Test.equal(255u8)
+      0u8 - 1u8 |> Test.equal(255u8)
 
-      9223372036854775807 + 1 |> Stdlib.Test.equal(-9223372036854775808)
+      9223372036854775807 + 1 |> Test.equal(-9223372036854775808)
 
-      2 * 9223372036854775807 |> Stdlib.Test.equal(-2)
+      2 * 9223372036854775807 |> Test.equal(-2)
 
       170141183460469231731687303715884105727s128 + 1
-      |> Stdlib.Test.equal(-170141183460469231731687303715884105728s128)
+      |> Test.equal(-170141183460469231731687303715884105728s128)
 
-      340282366920938463463374607431768211455u128 + 1 |> Stdlib.Test.equal(0)
+      340282366920938463463374607431768211455u128 + 1 |> Test.equal(0)
 
       // Signed integer division overflow (MinValue / -1) wraps back to MinValue
-      -9223372036854775808 / -1 |> Stdlib.Test.equal(-9223372036854775808)
+      -9223372036854775808 / -1 |> Test.equal(-9223372036854775808)
 
-      -128s8 / -1s8 |> Stdlib.Test.equal(-128s8)
+      -128s8 / -1s8 |> Test.equal(-128s8)
 
       // Power overflow wraps around (two's complement)
-      2 ** 64 |> Stdlib.Test.equal(0)
+      2 ** 64 |> Test.equal(0)
 
-      -9223372036854775808 ** 64 |> Stdlib.Test.equal(0) ])
+      -9223372036854775808 ** 64 |> Test.equal(0) ])
 
 
 // Integer division by zero raises a clean RTE
@@ -110,26 +110,25 @@ test divideByZeroRaises =
 
 
 // Float64 overflow produces infinity, following IEEE arithmetic.
-test floatOverflowIsInfinity = 2.0 ** 100000.0 |> Stdlib.Test.equal(1.0 / 0.0)
+test floatOverflowIsInfinity = 2.0 ** 100000.0 |> Test.equal(1.0 / 0.0)
 
 
 // `**` (power) works on every numeric type, the 128-bit ints included
 test power =
-  Stdlib.Test.all(
-    [ 2s8 ** 3s8 |> Stdlib.Test.equal(8s8)
-      3u8 ** 3u8 |> Stdlib.Test.equal(27u8)
-      2s32 ** 10s32 |> Stdlib.Test.equal(1024s32)
-      2s128 ** 3s128 |> Stdlib.Test.equal(8s128)
-      2u128 ** 3u128 |> Stdlib.Test.equal(8u128)
+  Test.all(
+    [ 2s8 ** 3s8 |> Test.equal(8s8)
+      3u8 ** 3u8 |> Test.equal(27u8)
+      2s32 ** 10s32 |> Test.equal(1024s32)
+      2s128 ** 3s128 |> Test.equal(8s128)
+      2u128 ** 3u128 |> Test.equal(8u128)
       // and wraps on overflow, as the narrower widths do
-      2u128 ** 128u128 |> Stdlib.Test.equal(0u128) ])
+      2u128 ** 128u128 |> Test.equal(0u128) ])
 
 
 // unary `-` works on every signed integer type and Float64
 test unaryMinus =
-  Stdlib.Test.all(
-    [ -(2s8 + 3s8) |> Stdlib.Test.equal(-5s8)
-      -(1.0 + 1.5) |> Stdlib.Test.equal(-2.5) ])
+  Test.all(
+    [ -(2s8 + 3s8) |> Test.equal(-5s8), -(1.0 + 1.5) |> Test.equal(-2.5) ])
 
 
 test rightOperandErrorRaises =
@@ -153,33 +152,33 @@ test leftOperandErrorRaisesFirst =
 // ---------------------------------------------------------------------------
 // polymorphic over every integer type; both operands must be the same type
 test bitwise =
-  Stdlib.Test.all(
-    [ 12 & 10 |> Stdlib.Test.equal(8)
-      12 | 10 |> Stdlib.Test.equal(14)
-      12 ^ 10 |> Stdlib.Test.equal(6)
-      12s8 & 10s8 |> Stdlib.Test.equal(8s8)
-      12u8 | 10u8 |> Stdlib.Test.equal(14u8)
-      12s16 ^ 10s16 |> Stdlib.Test.equal(6s16)
-      12u16 & 10u16 |> Stdlib.Test.equal(8u16)
-      12s32 | 10s32 |> Stdlib.Test.equal(14s32)
-      12u32 ^ 10u32 |> Stdlib.Test.equal(6u32)
-      12u64 & 10u64 |> Stdlib.Test.equal(8u64)
-      12s128 | 10s128 |> Stdlib.Test.equal(14s128)
-      12u128 ^ 10u128 |> Stdlib.Test.equal(6u128) ])
+  Test.all(
+    [ 12 & 10 |> Test.equal(8)
+      12 | 10 |> Test.equal(14)
+      12 ^ 10 |> Test.equal(6)
+      12s8 & 10s8 |> Test.equal(8s8)
+      12u8 | 10u8 |> Test.equal(14u8)
+      12s16 ^ 10s16 |> Test.equal(6s16)
+      12u16 & 10u16 |> Test.equal(8u16)
+      12s32 | 10s32 |> Test.equal(14s32)
+      12u32 ^ 10u32 |> Test.equal(6u32)
+      12u64 & 10u64 |> Test.equal(8u64)
+      12s128 | 10s128 |> Test.equal(14s128)
+      12u128 ^ 10u128 |> Test.equal(6u128) ])
 
 
 test shifts =
-  Stdlib.Test.all(
+  Test.all(
     [ // the shift COUNT is the same type as the value
-      1 << 4 |> Stdlib.Test.equal(16)
-      64 >> 3 |> Stdlib.Test.equal(8)
-      1s8 << 2s8 |> Stdlib.Test.equal(4s8)
-      128u8 >> 7u8 |> Stdlib.Test.equal(1u8)
-      1 << 100 |> Stdlib.Test.equal(1267650600228229401496703205376z)
-      1z << 100z >> 99z |> Stdlib.Test.equal(2z)
+      1 << 4 |> Test.equal(16)
+      64 >> 3 |> Test.equal(8)
+      1s8 << 2s8 |> Test.equal(4s8)
+      128u8 >> 7u8 |> Test.equal(1u8)
+      1 << 100 |> Test.equal(1267650600228229401496703205376z)
+      1z << 100z >> 99z |> Test.equal(2z)
       // fixed-width shifts wrap; `BigInt` grows instead
-      1 << 64 |> Stdlib.Test.equal(1)
-      1u8 << 8u8 |> Stdlib.Test.equal(1u8) ])
+      1 << 64 |> Test.equal(1)
+      1u8 << 8u8 |> Test.equal(1u8) ])
 
 
 // `BigInt` has no width to mask a count against, so an unusable one raises
@@ -195,12 +194,12 @@ test negativeRightShiftRaises =
 
 // unary `~` is two's complement on every integer type
 test bitwiseNot =
-  Stdlib.Test.all(
-    [ ~0 |> Stdlib.Test.equal(-1)
-      ~5 |> Stdlib.Test.equal(-6)
-      ~0u8 |> Stdlib.Test.equal(255u8)
-      ~-1 |> Stdlib.Test.equal(0)
-      ~(2 + 3) |> Stdlib.Test.equal(-6) ])
+  Test.all(
+    [ ~0 |> Test.equal(-1)
+      ~5 |> Test.equal(-6)
+      ~0u8 |> Test.equal(255u8)
+      ~-1 |> Test.equal(0)
+      ~(2 + 3) |> Test.equal(-6) ])
 
 
 // bitwise operators are traits like every other operator, so a Float64 says what
@@ -222,104 +221,102 @@ test floatBitwiseNotRaises =
 
 // mixed widths are a type error, exactly as for the arithmetic operators
 test mixedBitwiseWidthsRaises =
-  Stdlib.Int64.fromInt8(1) & 2s8
+  Int64.fromInt8(1) & 2s8
   => raises "Cannot perform numeric operation on Int64 and Int8"
 
 
 test mixedShiftWidthsRaises =
-  Stdlib.Int64.fromInt8(1) << 2z
+  Int64.fromInt8(1) << 2z
   => raises "Cannot perform numeric operation on Int64 and BigInt"
 
 
 // precedence: bitwise binds TIGHTER than the comparisons (Python's order, not
 // C's), and looser than the arithmetic operators
 test bitwisePrecedence =
-  Stdlib.Test.all(
-    [ 12 & 10 == 8 |> Stdlib.Test.equal(true)
-      12 & 10 == 8 |> Stdlib.Test.equal(true)
-      (1 | 6) ^ 1 & 6 |> Stdlib.Test.equal(7)
-      1 | 6 ^ 1 & 6 |> Stdlib.Test.equal(7)
-      1 << 1 + 1 |> Stdlib.Test.equal(4)
-      12 | 4 & 5 |> Stdlib.Test.equal(12)
-      ~0 & 255 |> Stdlib.Test.equal(255) ])
+  Test.all(
+    [ 12 & 10 == 8 |> Test.equal(true)
+      12 & 10 == 8 |> Test.equal(true)
+      (1 | 6) ^ 1 & 6 |> Test.equal(7)
+      1 | 6 ^ 1 & 6 |> Test.equal(7)
+      1 << 1 + 1 |> Test.equal(4)
+      12 | 4 & 5 |> Test.equal(12)
+      ~0 & 255 |> Test.equal(255) ])
 
 
 // left-associative, unlike `**`
 test associativity =
-  Stdlib.Test.all(
-    [ 8 >> 1 >> 1 |> Stdlib.Test.equal(2)
-      2 ** 3 ** 2 |> Stdlib.Test.equal(512) ])
+  Test.all([ 8 >> 1 >> 1 |> Test.equal(2), 2 ** 3 ** 2 |> Test.equal(512) ])
 
 
 // operator sections
 test sections =
-  Stdlib.Test.all(
+  Test.all(
     [ 12
       |> (fun v -> v & 10)
-      |> Stdlib.Test.equal(8)
+      |> Test.equal(8)
 
       12
       |> (fun v -> v | 10)
-      |> Stdlib.Test.equal(14)
+      |> Test.equal(14)
 
       2
       |> (fun v -> v ** 10)
-      |> Stdlib.Test.equal(1024) ])
+      |> Test.equal(1024) ])
 
 
 // ---------------------------------------------------------------------------
 // unary `!` is boolean not
 // ---------------------------------------------------------------------------
 test booleanNot =
-  Stdlib.Test.all(
-    [ !true |> Stdlib.Test.equal(false)
-      !false |> Stdlib.Test.equal(true)
-      !Stdlib.Bool.and(true, false) |> Stdlib.Test.equal(true)
+  Test.all(
+    [ !true |> Test.equal(false)
+      !false |> Test.equal(true)
+      !Bool.and(true, false) |> Test.equal(true)
       // binds tighter than any infix operator, looser than application
-      !true && true |> Stdlib.Test.equal(false)
-      !true == false |> Stdlib.Test.equal(true)
-      1 & 2 |> Stdlib.Test.equal(0) ])
+      !true && true |> Test.equal(false)
+      !true == false |> Test.equal(true)
+      1 & 2 |> Test.equal(0) ])
 
 
 // ---------------------------------------------------------------------------
 // `|` vs the match-arm separator: inside a match, the ARM wins
 // ---------------------------------------------------------------------------
 test barInMatch =
-  Stdlib.Test.all(
+  Test.all(
     [ (match 14 with
        | 14 -> "matched"
        | _ -> "no")
-      |> Stdlib.Test.equal("matched")
+      |> Test.equal("matched")
 
       // single-line arms still parse
       (match 2 with
        | 1 -> "a"
        | 2 -> "b"
        | _ -> "c")
-      |> Stdlib.Test.equal("b")
+      |> Test.equal("b")
 
       // or-patterns still parse
       (match 3 with
        | 1 | 3 -> "a"
        | _ -> "b")
-      |> Stdlib.Test.equal("a")
+      |> Test.equal("a")
 
       // the SUBJECT is outside the arms, so `|` there is the operator
       (match 12 | 10 with
        | 14 -> "or-ed"
        | _ -> "no")
-      |> Stdlib.Test.equal("or-ed")
+      |> Test.equal("or-ed")
 
       // in an arm body, parens (or any bracket) make it the operator again
       (match 1 with
        | 1 -> (12 | 3)
        | _ -> 0)
-      |> Stdlib.Test.equal(15)
+      |> Test.equal(15)
 
       (match 1 with
        | 1 -> [ 12 | 3 ]
        | _ -> [])
-      |> Stdlib.Test.equal([ 15 ])
+      |> Test.equal([ 15 ])
 
       // an arm body on its own row, indented past the arm column, needs no
       // parens
@@ -328,4 +325,4 @@ test barInMatch =
          (let z = 12 | 3
           z)
        | _ -> 0)
-      |> Stdlib.Test.equal(15) ])
+      |> Test.equal(15) ])

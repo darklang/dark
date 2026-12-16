@@ -22,15 +22,15 @@ let committedOpCount(): Int64 =
   SCM.PackageOps.countOf(SCM.PackageOps.OpFilter.Main) - draftCount()
 
 
-let commit(message: String): Stdlib.Result.Result<String, String> =
+let commit(message: String): Result.Result<String, String> =
   SCM.PackageOps.commitDraft(Authoring.main(), message)
 
 
-let discardAll(): Stdlib.Result.Result<Int64, String> =
+let discardAll(): Result.Result<Int64, String> =
   SCM.Draft.discardAll()
 
 
-let discardName(m: String, name: String): Stdlib.Result.Result<Int64, String> =
+let discardName(m: String, name: String): Result.Result<Int64, String> =
   SCM.Draft.discardName("Tests", [ m ], name)
 
 
@@ -43,16 +43,16 @@ test discardDropsTheDraftAndLeavesCommittedOpsAlone =
   let edit = Authoring.author(m, "let dropMe(): Int64 = 4002")
   let draftBefore = draftCount()
   let dropped = discardAll()
-  Stdlib.Test.all(
+  Test.all(
     [ Authoring.ok(setup)
       Authoring.ok(committed)
       Authoring.ok(edit)
-      draftBefore > 0 |> Stdlib.Test.equal(true)
-      dropped |> Stdlib.Test.equal(Ok(draftBefore))
-      draftCount() |> Stdlib.Test.equal(0)
-      committedOpCount() |> Stdlib.Test.equal(committedBefore)
-      Authoring.fnHash(m, "dropMe") |> Stdlib.Test.equal(None)
-      Authoring.fnHash(m, "keep") |> Stdlib.Test.equal(keepBefore) ])
+      draftBefore > 0 |> Test.equal(true)
+      dropped |> Test.equal(Ok(draftBefore))
+      draftCount() |> Test.equal(0)
+      committedOpCount() |> Test.equal(committedBefore)
+      Authoring.fnHash(m, "dropMe") |> Test.equal(None)
+      Authoring.fnHash(m, "keep") |> Test.equal(keepBefore) ])
 
 
 // The case a per-op undo cannot handle: the draft edit REPLACED a binding rather than
@@ -65,13 +65,13 @@ test discardRestoresTheBindingAnEditOverwrote =
   let edit = Authoring.author(m, "let v(): Int64 = 5002")
   let editedHash = Authoring.fnHash(m, "v")
   let dropped = discardAll()
-  Stdlib.Test.all(
+  Test.all(
     [ Authoring.ok(setup)
       Authoring.ok(committed)
       Authoring.ok(edit)
-      editedHash |> Stdlib.Test.notEqual(committedHash)
+      editedHash |> Test.notEqual(committedHash)
       Authoring.ok(dropped)
-      Authoring.fnHash(m, "v") |> Stdlib.Test.equal(committedHash) ])
+      Authoring.fnHash(m, "v") |> Test.equal(committedHash) ])
 
 
 // The no-op path must not delete and re-insert: a rebuild with nothing to remove is pure
@@ -82,12 +82,12 @@ test discardingAnEmptyDraftChangesNothing =
   let committed = commit("draft test: empty")
   let committedBefore = committedOpCount()
   let before = Authoring.fnHash(m, "e")
-  Stdlib.Test.all(
+  Test.all(
     [ Authoring.ok(setup)
       Authoring.ok(committed)
-      discardAll() |> Stdlib.Test.equal(Ok(0))
-      committedOpCount() |> Stdlib.Test.equal(committedBefore)
-      Authoring.fnHash(m, "e") |> Stdlib.Test.equal(before) ])
+      discardAll() |> Test.equal(Ok(0))
+      committedOpCount() |> Test.equal(committedBefore)
+      Authoring.fnHash(m, "e") |> Test.equal(before) ])
 
 
 // Collapsing drops namings of versions that stopped being what the name meant before
@@ -106,18 +106,16 @@ test collapsingKeepsOneNamingPerName =
   let draftBefore = draftCount()
   let collapsed = SCM.Draft.collapse()
   let history = SCM.Propagation.authoringOrder(Authoring.loc(m, "c"))
-  Stdlib.Test.all(
+  Test.all(
     [ Authoring.ok(setup)
-      (collapsed |> Stdlib.Result.map(fun n -> n > 0))
-      |> Stdlib.Test.equal(Ok(true))
+      (collapsed |> Result.map(fun n -> n > 0)) |> Test.equal(Ok(true))
 
-      Authoring.fnHash(m, "c") |> Stdlib.Test.equal(before)
+      Authoring.fnHash(m, "c") |> Test.equal(before)
 
-      (history
-       |> Stdlib.List.map(fun h -> LanguageTools.ProgramTypes.Hash.Hash(h)))
-      |> Stdlib.Test.equal(before |> Stdlib.Option.toList)
+      (history |> List.map(fun h -> LanguageTools.ProgramTypes.Hash.Hash(h)))
+      |> Test.equal(before |> Option.toList)
 
-      draftCount() < draftBefore |> Stdlib.Test.equal(true) ])
+      draftCount() < draftBefore |> Test.equal(true) ])
 
 
 test discardingOneNameLeavesTheRestOfTheDraft =
@@ -129,18 +127,13 @@ test discardingOneNameLeavesTheRestOfTheDraft =
 
   let keepBefore = Authoring.fnHash(m, "keepMe")
   let dropped = discardName(m, "dropMe")
-  Stdlib.Test.all(
+  Test.all(
     [ Authoring.ok(setup)
-      Stdlib.Option.isSome(keepBefore) |> Stdlib.Test.equal(true)
-
-      (dropped |> Stdlib.Result.map(fun n -> n > 0))
-      |> Stdlib.Test.equal(Ok(true))
-
-      Authoring.fnHash(m, "dropMe") |> Stdlib.Test.equal(None)
-
-      Authoring.fnHash(m, "keepMe") |> Stdlib.Test.equal(keepBefore)
-
-      draftCount() > 0 |> Stdlib.Test.equal(true) ])
+      Option.isSome(keepBefore) |> Test.equal(true)
+      (dropped |> Result.map(fun n -> n > 0)) |> Test.equal(Ok(true))
+      Authoring.fnHash(m, "dropMe") |> Test.equal(None)
+      Authoring.fnHash(m, "keepMe") |> Test.equal(keepBefore)
+      draftCount() > 0 |> Test.equal(true) ])
 
 
 // Discarding a name drops its NAMING only. A dependent references content by hash, so
@@ -156,8 +149,8 @@ test discardingANameDropsTheNamingNotTheContent =
 
   let before = Authoring.fnHash(m, "basis")
   let dropped = discardName(m, "basis")
-  Stdlib.Test.all(
+  Test.all(
     [ Authoring.ok(setup)
-      Stdlib.Option.isSome(before) |> Stdlib.Test.equal(true)
-      dropped |> Stdlib.Test.equal(Ok(1))
-      Authoring.fnHash(m, "basis") |> Stdlib.Test.equal(None) ])
+      Option.isSome(before) |> Test.equal(true)
+      dropped |> Test.equal(Ok(1))
+      Authoring.fnHash(m, "basis") |> Test.equal(None) ])

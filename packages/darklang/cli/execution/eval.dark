@@ -41,7 +41,7 @@ let evaluateValueUnder(
     allowHarmful,
     grants,
     traceId,
-    traceId |> Stdlib.Option.andThen(fun id -> Tracing.slowNotice(id)))
+    traceId |> Option.andThen(fun id -> Tracing.slowNotice(id)))
 
 
 let noGrants(): LanguageTools.Permissions.Policy =
@@ -77,7 +77,7 @@ let evaluateRawUnder(
     | DString(text) -> Ok(Some(text))
     | dv ->
       let (width, _rows) = Terminal.getSize()
-      let color = Stdlib.Cli.Sys.isTerminal(1)
+      let color = Cli.Sys.isTerminal(1)
       Ok(Some(Terminal.renderValue(branchId, width, color, currentModule, dv)))
   | Error(error) -> Error(error)
 
@@ -98,7 +98,7 @@ let evaluateUnder(
   traceId: Option<Uuid>)
   : Result<Option<String>, String> =
   evaluateTracked(state, expr, harmful, grants, traceId)
-  |> Stdlib.Result.mapError(fun((message, _ran)) -> message)
+  |> Result.mapError(fun((message, _ran)) -> message)
 
 
 /// <fn evaluateUnder>, with each failure saying whether anything ran.
@@ -121,7 +121,7 @@ let evaluateTracked(
           traceId) with
   | Ok(result) -> Ok(result)
   | Error(Denied(denied))
-    when state.nonInteractive && Permissions.Sets.explain(Stdlib.Option.toList(denied.rule)) ->
+    when state.nonInteractive && Permissions.Sets.explain(Option.toList(denied.rule)) ->
     Error(("Granted. Run it again.", false))
   | Error(err) ->
     let message =
@@ -133,25 +133,20 @@ let evaluateTracked(
       + ExecutionError.variableSuggestion(expr, err)
 
     let lines = ExecutionError.whereLines(state.currentBranchId, err, ExecutionError.Entry.Call)
-    Error((Stdlib.String.join(Stdlib.List.prepend(lines, message), "\n"), ExecutionError.ran(err)))
+    Error((String.join(List.prepend(lines, message), "\n"), ExecutionError.ran(err)))
 
 
 let execute(state: AppState, args: List<String>): AppState =
-  let harmful =
-    if Stdlib.List.contains(args, "--allow-harmful") then
-      Harmful.Allow
-    else
-      Harmful.Halt
-
-  let wantStats = Stdlib.List.contains(args, "--stats")
-  let args = args |> Stdlib.List.filter(fun a -> a != "--allow-harmful" && a != "--stats")
+  let harmful = if List.contains(args, "--allow-harmful") then Harmful.Allow else Harmful.Halt
+  let wantStats = List.contains(args, "--stats")
+  let args = args |> List.filter(fun a -> a != "--allow-harmful" && a != "--stats")
   let (rules, args) = allowRules([], args)
-  match Permissions.Command.replacePolicy([ Stdlib.String.join(rules, ";") ]) with
+  match Permissions.Command.replacePolicy([ String.join(rules, ";") ]) with
   | Error(message) ->
-    printErr(message)
+    printError(message)
     failed(state)
-  | Ok(grants) when Stdlib.Bool.not(Stdlib.List.isEmpty(grants.deny)) ->
-    printErr("--allow takes allow rules only")
+  | Ok(grants) when Bool.not(List.isEmpty(grants.deny)) ->
+    printError("--allow takes allow rules only")
     failed(state)
   | Ok(grants) -> executeUnder(state, args, harmful, wantStats, grants)
 
@@ -159,7 +154,7 @@ let execute(state: AppState, args: List<String>): AppState =
 /// Every `--allow <rules>` in <param args>, before or after the expression, and the rest in order.
 let allowRules(rules: List<String>, args: List<String>): (List<String> * List<String>) =
   match args with
-  | ["--allow", rule, ...rest] -> allowRules(Stdlib.List.append(rules, rule), rest)
+  | ["--allow", rule, ...rest] -> allowRules(List.append(rules, rule), rest)
   | ["--", ...rest] -> (rules, rest)
   | [arg, ...rest] ->
     let (allRules, others) = allowRules(rules, rest)
@@ -176,22 +171,22 @@ let executeUnder(
   : AppState =
   match args with
   | [] ->
-    Stdlib.printLine(help(state))
+    printLine(help(state))
     state
   | _ ->
     // Special case: a single "-" arg means "read expression from stdin" so
     // callers can pipe multi-line expressions via heredoc without quoting.
     let expr =
       match args with
-      | ["-"] -> Stdlib.Cli.Stdin.readAll()
-      | parts -> Ok(Stdlib.String.join(parts, " "))
+      | ["-"] -> Cli.Stdin.readAll()
+      | parts -> Ok(String.join(parts, " "))
 
     match expr with
     | Error(message) ->
-      printErr(message)
+      printError(message)
       failed(state)
     | Ok(expr) ->
-      let traceId = Stdlib.Uuid.generate()
+      let traceId = Uuid.generate()
       let (stats, outcome) =
         if wantStats then
           let (m, result) =
@@ -205,14 +200,14 @@ let executeUnder(
       let newState =
         match outcome with
         | Ok(Some(s)) ->
-          Stdlib.printLine(s)
+          printLine(s)
           state
         | Ok(None) -> state
         | Error((message, ran)) ->
-          Stdlib.printErrorLine(message)
+          printErrorLine(message)
           if ran then
             let rerun =
-              if args == [ "-" ] || Stdlib.String.contains(expr, "\n") then
+              if args == [ "-" ] || String.contains(expr, "\n") then
                 None
               else
                 Some("eval " + Tracing.shellWords(args))
@@ -221,14 +216,14 @@ let executeUnder(
           else
             ()
 
-          { state with exitCode = 1 }
+          failed(state)
 
       match stats with
       | Some(m) ->
         // stderr, so stdout carries only the value
-        let _ = Stdlib.printErrorLine("")
-        let _ = Stdlib.printErrorLine(LanguageTools.Perf.render(m))
-        let _ = Stdlib.printErrorLine("  (includes parsing and name resolution)")
+        let _ = printErrorLine("")
+        let _ = printErrorLine(LanguageTools.Perf.render(m))
+        let _ = printErrorLine("  (includes parsing and name resolution)")
         newState
       | None -> newState
 
@@ -256,4 +251,4 @@ let help(_state: AppState): String =
     "  let xs = [1, 2, 3]"
     "  Stdlib.List.length(xs)"
     "  EOF" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")

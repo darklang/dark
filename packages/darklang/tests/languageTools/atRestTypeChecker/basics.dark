@@ -26,17 +26,17 @@ module BindingIds =
   // Duplicate binding IDs make the result Incomplete because the checker cannot
   // distinguish the bindings. With unique IDs, returning x is valid only as Int64.
   test duplicateBindingIdsAreIncomplete =
-    Stdlib.Test.all(
+    Test.all(
       [ checkPackageOpsSummary(
           [],
           [ oneArg(
               tUnit(),
               LanguageTools.ProgramTypes.TypeReference.TString,
               body(2)) ])
-        |> Stdlib.Test.equal("incomplete:UnsupportedConstruct")
+        |> Test.equal("incomplete:UnsupportedConstruct")
 
         checkPackageOpsSummary([], [ oneArg(tUnit(), tInt(), body(2)) ])
-        |> Stdlib.Test.equal("incomplete:UnsupportedConstruct")
+        |> Test.equal("incomplete:UnsupportedConstruct")
 
         checkPackageOpsSummary(
           [],
@@ -44,16 +44,16 @@ module BindingIds =
               tUnit(),
               LanguageTools.ProgramTypes.TypeReference.TString,
               body(5)) ])
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         checkPackageOpsSummary([], [ oneArg(tUnit(), tInt(), body(5)) ])
-        |> Stdlib.Test.equal("checked:") ])
+        |> Test.equal("checked:") ])
 
 
   // A duplicate-ID warning in one function must preserve the definite return-type
   // error reported for a different function in the same batch.
   test duplicateIdFindings =
-    Stdlib.Test.all(
+    Test.all(
       [ checkPackageOpsSummary(
           [],
           [ oneArg(tUnit(), tInt(), body(2))
@@ -63,15 +63,15 @@ module BindingIds =
               [ ("value", tInt()) ],
               tUnit(),
               arg(8)) ])
-        |> Stdlib.Test.equal("failed:TypeMismatch,UnsupportedConstruct")
+        |> Test.equal("failed:TypeMismatch,UnsupportedConstruct")
 
         (let outcome =
            checkFunctionAstOutcome([], oneArg(tUnit(), tInt(), body(2)))
-         Stdlib.List.map(outcome.warnings, fun issue ->
+         List.map(outcome.warnings, fun issue ->
            (
              issue.nodeId,
              LanguageTools.AtRestTypeChecker.issueToString(issue))))
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           [ (
               Some(2),
               "Multiple let bindings share a pattern node ID; their types cannot be checked") ]) ])
@@ -113,23 +113,23 @@ module InferenceIds =
 
 
   test duplicateLambdaIdsAreRejected =
-    Stdlib.Test.all(
+    Test.all(
       [ checkPackageOpsSummary([], [ oneArg(tUnit(), tInt(), body(10)) ])
-        |> Stdlib.Test.equal("incomplete:UnsupportedConstruct")
+        |> Test.equal("incomplete:UnsupportedConstruct")
 
         checkPackageOpsSummary([], [ oneArg(tUnit(), tInt(), body(20)) ])
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         checkValueAsts([ valueNamed("duplicate-inference", body(10)) ])
-        |> Stdlib.Test.equal([ "incomplete:UnsupportedConstruct" ])
+        |> Test.equal([ "incomplete:UnsupportedConstruct" ])
 
         (let outcome =
            checkFunctionAstOutcome([], oneArg(tUnit(), tInt(), body(10)))
-         Stdlib.List.map(outcome.warnings, fun issue ->
+         List.map(outcome.warnings, fun issue ->
            (
              issue.nodeId,
              LanguageTools.AtRestTypeChecker.issueToString(issue))))
-        |> Stdlib.Test.equal(
+        |> Test.equal(
           [ (
               Some(10),
               "Multiple inference nodes share an ID; their types cannot be checked") ]) ])
@@ -137,7 +137,7 @@ module InferenceIds =
 
 module ConstructorDeclarations =
   test constructingCaseChecksWholeDeclaration =
-    Stdlib.Test.all(
+    Test.all(
       [ check(
           src(
             [ "type E = | A | B(Dict<(Int64 -> Int64), Int64>)"
@@ -145,7 +145,7 @@ module ConstructorDeclarations =
               "  let e = E.A"
               "  1" ]),
           "f")
-        |> Stdlib.Test.equal("failed:UnsupportedDictKeyType")
+        |> Test.equal("failed:UnsupportedDictKeyType")
 
         check(
           src(
@@ -155,7 +155,7 @@ module ConstructorDeclarations =
               "  let r = R { xs = [] }"
               "  1" ]),
           "f")
-        |> Stdlib.Test.equal("failed:UnsupportedDictKeyType")
+        |> Test.equal("failed:UnsupportedDictKeyType")
 
         check(
           src(
@@ -165,7 +165,7 @@ module ConstructorDeclarations =
               "  let e = E.A"
               "  1" ]),
           "f")
-        |> Stdlib.Test.equal("incomplete:AliasCycle")
+        |> Test.equal("incomplete:AliasCycle")
 
         check(
           src(
@@ -174,7 +174,7 @@ module ConstructorDeclarations =
               "  let r = R { xs = [1] }"
               "  1" ]),
           "f")
-        |> Stdlib.Test.equal("checked:") ])
+        |> Test.equal("checked:") ])
 
 
   // Only the function receives a report here; the record type is a dependency.
@@ -202,7 +202,7 @@ module ConstructorDeclarations =
          construction,
          intExpr(5, 1))
      checkFunctionAst([ typ ], oneArg(tUnit(), tInt(), body)))
-    |> Stdlib.Test.equal("incomplete:MissingTypeDeclaration")
+    |> Test.equal("incomplete:MissingTypeDeclaration")
 
 
 module LambdaArgumentSlots =
@@ -220,7 +220,7 @@ module LambdaArgumentSlots =
   // Reject the invalid EArg when checking a lambda against a declared type,
   // inferring a discarded lambda's type, or checking a lambda in a pipeline.
   test invalidLambdaArgIsRejected =
-    Stdlib.Test.all(
+    Test.all(
       [ checkFunctionAst(
           [],
           oneArg(
@@ -229,7 +229,7 @@ module LambdaArgumentSlots =
               [ LanguageTools.ProgramTypes.TypeReference.TString ],
               tInt()),
             lambda()))
-        |> Stdlib.Test.equal("failed:InvalidArgumentIndex")
+        |> Test.equal("failed:InvalidArgumentIndex")
 
         checkFunctionAst(
           [],
@@ -242,7 +242,7 @@ module LambdaArgumentSlots =
               None,
               lambda(),
               unitExpr(15))))
-        |> Stdlib.Test.equal("failed:InvalidArgumentIndex")
+        |> Test.equal("failed:InvalidArgumentIndex")
 
         checkFunctionAst(
           [],
@@ -256,17 +256,17 @@ module LambdaArgumentSlots =
                   10,
                   parameters(),
                   arg(12)) ])))
-        |> Stdlib.Test.equal("failed:InvalidArgumentIndex") ])
+        |> Test.equal("failed:InvalidArgumentIndex") ])
 
 
   // Valid source refers to captured outer parameters by name, so these lambdas pass.
   test capturedParametersPass =
-    Stdlib.Test.all(
+    Test.all(
       [ check("let f(x: Int64): String -> Int64 = fun text -> x", "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check("let f(x: Int64): Int64 = x |> (fun y -> x + y)", "f")
-        |> Stdlib.Test.equal("checked:") ])
+        |> Test.equal("checked:") ])
 
 
 // Each fn below misuses a Stdlib fn, which reaches the checker only as a DEPENDENCY: loaded for
@@ -276,36 +276,36 @@ module LambdaArgumentSlots =
 module ThroughADependency =
   test acceptsCorrectArgument =
     check("let f(s: String): Int64 = Stdlib.String.length(s)", "f")
-    |> Stdlib.Test.equal("checked:")
+    |> Test.equal("checked:")
 
 
   test rejectsWrongArgument =
     check("let f(): Int64 = Stdlib.String.length(5)", "f")
-    |> Stdlib.Test.equal("failed:TypeMismatch")
+    |> Test.equal("failed:TypeMismatch")
 
 
   test rejectsWrongReturnType =
     check("let f(): String = Stdlib.String.length(\"x\")", "f")
-    |> Stdlib.Test.equal("failed:TypeMismatch")
+    |> Test.equal("failed:TypeMismatch")
 
 
   test acceptsCorrectGenericArgument =
     check(
       "let f(): Int64 = Stdlib.Option.withDefault(Stdlib.List.head([ 1 ]), 0)",
       "f")
-    |> Stdlib.Test.equal("checked:")
+    |> Test.equal("checked:")
 
 
   test rejectsWrongGenericArgument =
     check(
       "let f(): String = Stdlib.Option.withDefault(Stdlib.List.head([ 1, 2 ]), \"x\")",
       "f")
-    |> Stdlib.Test.equal("failed:TypeMismatch")
+    |> Test.equal("failed:TypeMismatch")
 
 
   test rejectsNonListArgument =
     check("let f(): Bool = Stdlib.List.isEmpty(\"x\")", "f")
-    |> Stdlib.Test.equal("failed:TypeMismatch")
+    |> Test.equal("failed:TypeMismatch")
 
 
   // A dependency passed by name, and one given too few arguments.
@@ -313,44 +313,42 @@ module ThroughADependency =
     check(
       "let f(): Int64 = Stdlib.List.length(Stdlib.List.map([ 1 ], Stdlib.String.length))",
       "f")
-    |> Stdlib.Test.equal("failed:TypeMismatch")
+    |> Test.equal("failed:TypeMismatch")
 
 
   test rejectsPartialApplication =
     check("let f(): String = (Stdlib.String.append(\"a\"))(3)", "f")
-    |> Stdlib.Test.equal("failed:TooFewArguments")
+    |> Test.equal("failed:TooFewArguments")
 
 
   // A dependency's trait bound, met and not met at the call.
   test acceptsMetTraitBound =
-    check("let f(): String = Stdlib.display(5)", "f")
-    |> Stdlib.Test.equal("checked:")
+    check("let f(): String = Stdlib.display(5)", "f") |> Test.equal("checked:")
 
 
   test rejectsUnmetTraitBound =
     check("let f(): String = Stdlib.display(fun x -> x)", "f")
-    |> Stdlib.Test.equal("failed:MissingImpl")
+    |> Test.equal("failed:MissingImpl")
 
 
   // `x.display` is a method call when x has no field `display`, as at run time.
   test acceptsReceiverCall =
-    check("let f(x: Int64): String = x.display", "f")
-    |> Stdlib.Test.equal("checked:")
+    check("let f(x: Int64): String = x.display", "f") |> Test.equal("checked:")
 
 
   test acceptsReceiverCallWithArguments =
     check("let f(x: Int64, y: Int64): Int64 = x.add(y)", "f")
-    |> Stdlib.Test.equal("checked:")
+    |> Test.equal("checked:")
 
 
   test checksReceiverCallResult =
     check("let f(x: Int64): Int64 = x.display", "f")
-    |> Stdlib.Test.equal("failed:TypeMismatch")
+    |> Test.equal("failed:TypeMismatch")
 
 
   test acceptsReceiverCallOnBoundedGeneric =
     check("let f<'a: Display>(v: 'a): String = v.display", "f")
-    |> Stdlib.Test.equal("checked:")
+    |> Test.equal("checked:")
 
 
   test acceptsReceiverCallOnRecordWithoutThatField =
@@ -359,12 +357,12 @@ module ThroughADependency =
       + "impl Display for P = let display(p: P): String = \"p\"\n"
       + "let f(p: P): String = p.display"
 
-    check(source, "f") |> Stdlib.Test.equal("checked:")
+    check(source, "f") |> Test.equal("checked:")
 
 
   test rejectsReceiverCallWithNoImpl =
     check("let f(xs: List<Int64>): String = xs.display", "f")
-    |> Stdlib.Test.equal("failed:TypeMismatch")
+    |> Test.equal("failed:TypeMismatch")
 
 
 module StringInterpolation =
@@ -378,51 +376,51 @@ module StringInterpolation =
           context =
             LanguageTools.AtRestTypeChecker.Context.At(
               LanguageTools.AtRestTypeChecker.Site.InterpolatedSegment) })
-    |> Stdlib.Test.equal(
+    |> Test.equal(
       "String interpolation conversion must return String; got Int64.")
 
 
   test acceptsToString =
     check("let f(n: Int64): String = $\"Int64: {n}\"", "f")
-    |> Stdlib.Test.equal("checked:")
+    |> Test.equal("checked:")
 
 
   // A type with no Display interpolates through inspect, so it is not an error.
   test acceptsTypeWithoutDisplay =
     check("let f(n: Int64 -> Int64): String = $\"function: {n}\"", "f")
-    |> Stdlib.Test.equal("checked:")
+    |> Test.equal("checked:")
 
 
   test acceptsUnboundTypeVariable =
     check("let f(v: 'a): String = $\"value: {v}\"", "f")
-    |> Stdlib.Test.equal("checked:")
+    |> Test.equal("checked:")
 
 
   test displayStillNeedsAnImpl =
     check("let f(n: Int64 -> Int64): String = Stdlib.display(n)", "f")
-    |> Stdlib.Test.equal("failed:MissingImpl")
+    |> Test.equal("failed:MissingImpl")
 
 
 module Basics =
   test argumentAndReturnTypes =
-    Stdlib.Test.all(
+    Test.all(
       [ check("let f(value: Int64): Int64 = value", "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check("let f(value: Int64): String = value", "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch")
+        |> Test.equal("failed:TypeMismatch")
 
         check("let f(x: Int64): String = x |> Stdlib.display", "f")
-        |> Stdlib.Test.equal("checked:")
+        |> Test.equal("checked:")
 
         check("let f(x: Int64): Int64 = Stdlib.String.length(x)", "f")
-        |> Stdlib.Test.equal("failed:TypeMismatch") ])
+        |> Test.equal("failed:TypeMismatch") ])
 
 
   // Looking up `other` by name must use its declared String type.
   test lookupUsesDeclaredType =
     check("let f(value: Int64, other: String): String = other", "f")
-    |> Stdlib.Test.equal("checked:")
+    |> Test.equal("checked:")
 
 
   // An enum pattern on a value that is not an enum names the value's type.
@@ -430,21 +428,21 @@ module Basics =
     issues(
       "let f(xs: List<Int64>): Int64 =\n  match xs with\n  | Ok(_) -> 1\n  | _ -> 0",
       "f")
-    |> Stdlib.Test.equal(
+    |> Test.equal(
       [ "InvalidPattern: An enum pattern such as `Ok(x)` or `Some(x)` cannot match a List<Int64>" ])
 
 
   // Calling an Int64 as though it were a function must report NotCallable.
   test callingIntIsNotCallable =
     check("let f(x: Int64): Int64 = x(1)", "f")
-    |> Stdlib.Test.equal("failed:NotCallable")
+    |> Test.equal("failed:NotCallable")
 
 
   // Check builtin calls using their declared parameter and return types;
   // builtin implementations are not Dark bodies the checker can inspect.
   test builtinCallsUseSignatures =
     check("let f(u: Unit): String = Builtin.int64ToString(1)", "f")
-    |> Stdlib.Test.equal("checked:")
+    |> Test.equal("checked:")
 
 
   // Reject an argument index outside the function's parameter list. Construct
@@ -453,4 +451,4 @@ module Basics =
     checkFunctionAst(
       [],
       oneArg(tInt(), tInt(), LanguageTools.ProgramTypes.Expr.EArg(2, 5)))
-    |> Stdlib.Test.equal("failed:InvalidArgumentIndex")
+    |> Test.equal("failed:InvalidArgumentIndex")

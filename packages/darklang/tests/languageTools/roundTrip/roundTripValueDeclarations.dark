@@ -4,7 +4,7 @@ module Darklang.LanguageTools.Parser.RoundTrip.Tests
 // backend/tests/Tests/LibParser.RoundTrip.Tests.fs; helpers are in roundTrip.dark.
 
 test valueDeclarationsUnit =
-  Stdlib.Test.all(
+  Test.all(
     [ roundTrip("unit", "val unitVal = ()", "val unitVal = ()")
 
       roundTrip("annotated", "val limit: Int64 = 6", "val limit: Int64 = 6")
@@ -89,7 +89,7 @@ test valueDeclarationsUnit =
 
 
 test valueDeclarationsBools =
-  Stdlib.Test.all(
+  Test.all(
     [ // bools
       roundTrip("true alias", "val trueVal = true", "val trueVal = true")
 
@@ -121,7 +121,7 @@ test valueDeclarationsBools =
 
 
 test valueDeclarationsTuples =
-  Stdlib.Test.all(
+  Test.all(
     [ // tuples
       roundTrip("tuple, 2", "val tuple2Val = (1, 2)", "val tuple2Val = (1, 2)")
 

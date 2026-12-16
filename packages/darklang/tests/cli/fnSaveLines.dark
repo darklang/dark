@@ -30,7 +30,7 @@ test theDescriptionFlagKeepsTheColumns = Instance.withInstance(fun i ->
 test aFullDeclarationCountsItsLines = Instance.withInstance(fun i ->
   let path = Instance.home(i) + "/two.dark"
   let _ =
-    Stdlib.Cli.File.writeAtomic(
+    Cli.File.writeAtomic(
       path,
       "let two(n: Int64): String =\n  let a = n + 1\n  Stdlib.String.length(a)\n")
     |> Builtin.unwrap
@@ -49,7 +49,7 @@ test aFirstSaveCallingItselfByFullNameIsRecursion =
           "(n: Int64): Int64 = if n <= 0 then 0 else 1 + Me.Rec.count(n - 1)" ])
 
     let (_, evaled) = Instance.ran(i, [ "eval", "Me.Rec.count(3)" ])
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.doesNotSay(saved, "Not found", "its own name is not missing")
         Instance.doesNotSay(saved, "could not choose", "its operators resolve")
         Instance.says(evaled, "3", "it recurses") ]))

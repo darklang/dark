@@ -14,7 +14,7 @@ val displayCap = 20
 // for every value, and `!`, `&&` and `||` are ordinary Bool functions. `++` is no operator any
 // more; it lands on `Add`, since `+` is what joins strings now.
 let operatorAlias(query: String): Option<String> =
-  match Stdlib.String.trim(query) with
+  match String.trim(query) with
   | "+" -> Some("Add")
   | "++" -> Some("Add")
   | "-" -> Some("Subtract")
@@ -43,11 +43,8 @@ let operatorAlias(query: String): Option<String> =
 /// For a query that names an operator as a function, `Int64.mod`, the operator it is: there is no
 /// such function to find, and what the results hold instead is the trait's own method.
 let operatorHint(branchId: Uuid, query: String): Unit =
-  match Errors.operatorSuggestion(
-          branchId,
-          Stdlib.String.split(Stdlib.String.trim(query), ".")) with
-  | Some(written) ->
-    Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint($"  ({query} is the operator: {written})"))
+  match Errors.operatorSuggestion(branchId, String.split(String.trim(query), ".")) with
+  | Some(written) -> printNote($"  ({query} is the operator: {written})")
   | None -> ()
 
 
@@ -61,18 +58,18 @@ let operatorHint(branchId: Uuid, query: String): Unit =
 let matchLowered(q: String, n: String): Int64 =
   if n == q then
     0
-  else if Stdlib.String.startsWith(q, n) then
+  else if String.startsWith(q, n) then
     1  // query elaborates name: parseInt ⊃ parse
-  else if Stdlib.String.startsWith(n, q) then
+  else if String.startsWith(n, q) then
     2  // name elaborates query: parseIntLiteral ⊃ parseInt
-  else if Stdlib.String.contains(n, q) then
+  else if String.contains(n, q) then
     3
   else
     4
 
 
 let matchRank(query: String, name: String): Int64 =
-  matchLowered(Stdlib.String.toLowercase(query), Stdlib.String.toLowercase(name))
+  matchLowered(String.toLowercase(query), String.toLowercase(name))
 
 
 let isStdlib(owner: String, modules: List<String>): Bool =
@@ -87,36 +84,36 @@ let isStdlib(owner: String, modules: List<String>): Bool =
 // documentation.
 let itemQuery(query: String): String =
   query
-  |> Stdlib.String.toLowercase
-  |> Stdlib.String.replaceAll(".", " ")
-  |> Stdlib.String.split(" ")
-  |> Stdlib.List.filter(fun token -> Stdlib.Bool.not(Stdlib.String.isEmpty(token)))
-  |> Stdlib.List.last
-  |> Stdlib.Option.withDefault(query)
+  |> String.toLowercase
+  |> String.replaceAll(".", " ")
+  |> String.split(" ")
+  |> List.filter(fun token -> Bool.not(String.isEmpty(token)))
+  |> List.last
+  |> Option.withDefault(query)
 
 
 // The query's words run together, which is how a person spells a camelCase name
 // out loud: `read file` is asking for `readFile`. For a one-word query this is
 // the word itself, so it changes nothing there.
 let joinedQuery(query: String): String =
-  queryTokens(query) |> Stdlib.String.join("")
+  queryTokens(query) |> String.join("")
 
 
 /// Split the query into lowercase words at spaces and dots.
 let queryTokens(query: String): List<String> =
   query
-  |> Stdlib.String.toLowercase
-  |> Stdlib.String.replaceAll(".", " ")
-  |> Stdlib.String.split(" ")
-  |> Stdlib.List.filter(fun token -> Stdlib.Bool.not(Stdlib.String.isEmpty(token)))
+  |> String.toLowercase
+  |> String.replaceAll(".", " ")
+  |> String.split(" ")
+  |> List.filter(fun token -> Bool.not(String.isEmpty(token)))
 
 
 // The query's words, lowercased, the way the store matched them: split on spaces
 // and dots, and short filler like `of` and `to` dropped unless every word is short.
 let queryWords(query: String): List<String> =
   let words = queryTokens(query)
-  let kept = words |> Stdlib.List.filter(fun w -> Stdlib.String.length(w) > 2)
-  if Stdlib.List.isEmpty(kept) then words else kept
+  let kept = words |> List.filter(fun w -> String.length(w) > 2)
+  if List.isEmpty(kept) then words else kept
 
 
 // ---- Synonyms ----
@@ -126,7 +123,7 @@ let queryWords(query: String): List<String> =
 // already finds the name loses nothing.
 // What a word may also mean: the name Stdlib gives it.
 let wordSynonyms(word: String): List<String> =
-  match Stdlib.String.toLowercase(word) with
+  match String.toLowercase(word) with
   | "size" -> [ "length" ]
   | "count" -> [ "length" ]
   | "len" -> [ "length" ]
@@ -156,7 +153,7 @@ let wordSynonyms(word: String): List<String> =
 /// What a query reaching for something Dark does not have should read instead.
 let conceptNote(query: String): Option<String> =
   let words = queryTokens(query)
-  let has = fun ws -> Stdlib.List.any(words, fun w -> Stdlib.List.contains(ws, w))
+  let has = fun ws -> List.any(words, fun w -> List.contains(ws, w))
   if has([ "channel", "channels", "mailbox" ]) then
     Some(
       "  (Dark has no channels: `Exec.spawn` runs a function beside yours and `Exec.await` takes its result; `dark docs processes` has more)")
@@ -200,26 +197,23 @@ let conceptNote(query: String): Option<String> =
 // The query as the store searches it. A word with a synonym is searched whole, so
 // `toString` is not split into `to` and `string`, which every doc about strings matches.
 let storeText(query: String): String =
-  if Stdlib.String.contains(query, ".") then
+  if String.contains(query, ".") then
     query
   else
     query
-    |> Stdlib.String.split(" ")
-    |> Stdlib.List.map(fun word ->
-      if Stdlib.List.isEmpty(wordSynonyms(word)) then
-        word
-      else
-        Stdlib.String.toLowercase(word))
-    |> Stdlib.String.join(" ")
+    |> String.split(" ")
+    |> List.map(fun word ->
+      if List.isEmpty(wordSynonyms(word)) then word else String.toLowercase(word))
+    |> String.join(" ")
 
 
 // What a query may also mean, for two words in a row that mean something only together:
 // `read all of standard input` is also `Cli.Stdin.readAll`.
 let phraseSynonyms(words: List<String>): List<String> =
-  Stdlib.List.zipShortest(words, Stdlib.List.drop(words, 1))
-  |> Stdlib.List.map(fun((first, second)) -> pairSynonyms([ first, second ]))
-  |> Stdlib.List.flatten
-  |> Stdlib.List.unique
+  List.zipShortest(words, List.drop(words, 1))
+  |> List.map(fun((first, second)) -> pairSynonyms([ first, second ]))
+  |> List.flatten
+  |> List.unique
 
 
 let pairSynonyms(words: List<String>): List<String> =
@@ -245,17 +239,17 @@ let pairSynonyms(words: List<String>): List<String> =
 /// Search for `dict.remove` when someone asks to remove a key from a dictionary.
 /// For JSON queries, also look for `Json.serialize` when someone says `encode`.
 let moduleQueries(tokens: List<String>): List<String> =
-  let words = tokens |> Stdlib.List.filter(fun word -> word != "a" && word != "an" && word != "the")
+  let words = tokens |> List.filter(fun word -> word != "a" && word != "an" && word != "the")
   let moduleHint =
-    match words, Stdlib.List.reverse(words) with
+    match words, List.reverse(words) with
     | [operation, _, _, ...], [moduleWord, relation, ...]
       when relation == "from" || relation == "in" ->
       let moduleName = if moduleWord == "dictionary" then "dict" else moduleWord
       [ moduleName + "." + operation ]
     | _ -> []
 
-  if Stdlib.List.contains(tokens, "json") && Stdlib.List.contains(tokens, "encode") then
-    Stdlib.List.prepend(moduleHint, "Json.serialize")
+  if List.contains(tokens, "json") && List.contains(tokens, "encode") then
+    List.prepend(moduleHint, "Json.serialize")
   else
     moduleHint
 
@@ -264,7 +258,7 @@ let moduleQueries(tokens: List<String>): List<String> =
 // `size of string` is also `length string`, for `length`. None for a dotted query,
 // which names what it wants.
 let synonymQueries(query: String): List<(String * String)> =
-  if Stdlib.String.contains(query, ".") then
+  if String.contains(query, ".") then
     []
   else
     let words = queryWords(query)
@@ -272,18 +266,16 @@ let synonymQueries(query: String): List<(String * String)> =
       match phraseSynonyms(words) with
       | [] ->
         words
-        |> Stdlib.List.map(fun word ->
+        |> List.map(fun word ->
           wordSynonyms(word)
-          |> Stdlib.List.map(fun target ->
-            let swapped = words |> Stdlib.List.map(fun w -> if w == word then target else w)
-            (Stdlib.String.join(swapped, " "), target)))
-        |> Stdlib.List.flatten
-      | targets -> targets |> Stdlib.List.map(fun target -> (target, target))
+          |> List.map(fun target ->
+            let swapped = words |> List.map(fun w -> if w == word then target else w)
+            (String.join(swapped, " "), target)))
+        |> List.flatten
+      | targets -> targets |> List.map(fun target -> (target, target))
 
-    let qualified =
-      moduleQueries(queryTokens(query)) |> Stdlib.List.map(fun target -> (target, target))
-
-    Stdlib.List.concat(synonyms, qualified)
+    let qualified = moduleQueries(queryTokens(query)) |> List.map(fun target -> (target, target))
+    List.concat(synonyms, qualified)
 
 
 // A query read once for ranking, since a search ranks every result against it.
@@ -309,11 +301,9 @@ type Ranker =
 
 
 let rankerWith(query: String, synonyms: List<String>, uses: Dict<String, Int64>): Ranker =
-  let parts =
-    synonyms |> Stdlib.List.map(fun s -> Stdlib.String.split(Stdlib.String.toLowercase(s), "."))
-
-  let words = if Stdlib.String.contains(query, ".") then [] else queryWords(query)
-  let synonymNames = parts |> Stdlib.List.filterMap(fun p -> Stdlib.List.last(p))
+  let parts = synonyms |> List.map(fun s -> String.split(String.toLowercase(s), "."))
+  let words = if String.contains(query, ".") then [] else queryWords(query)
+  let synonymNames = parts |> List.filterMap(fun p -> List.last(p))
   Ranker
     { item = itemQuery(query)
       joined = joinedQuery(query)
@@ -321,14 +311,14 @@ let rankerWith(query: String, synonyms: List<String>, uses: Dict<String, Int64>)
       synonymNames = synonymNames
       synonymModules =
         parts
-        |> Stdlib.List.map(fun p -> Stdlib.List.dropLast(p))
-        |> Stdlib.List.flatten
-      names = Stdlib.List.flatten([ words, synonymNames ])
+        |> List.map(fun p -> List.dropLast(p))
+        |> List.flatten
+      names = List.flatten([ words, synonymNames ])
       uses = uses }
 
 
 let rankerFor(query: String): Ranker =
-  rankerWith(query, [], Stdlib.Dict.empty)
+  rankerWith(query, [], Dict.empty)
 
 
 // A name's rank against the item token or the joined words, whichever is better.
@@ -345,13 +335,13 @@ let rankLowered(ranker: Ranker, name: String): Int64 =
   let byWords = matchLowered(ranker.joined, name)
   let best = if byWords < byItem then byWords else byItem
   ranker.names
-  |> Stdlib.List.fold(best, fun(acc, word) ->
+  |> List.fold(best, fun(acc, word) ->
     let r = matchLowered(word, name)
     if r < acc then r else acc)
 
 
 let rankName(ranker: Ranker, name: String): Int64 =
-  rankLowered(ranker, Stdlib.String.toLowercase(name))
+  rankLowered(ranker, String.toLowercase(name))
 
 
 let nameRank(query: String, name: String): Int64 =
@@ -366,16 +356,15 @@ let nameRank(query: String, name: String): Int64 =
 let moduleHit(ranker: Ranker, modules: List<String>, lowerName: String): Int64 =
   let moduleName =
     modules
-    |> Stdlib.List.last
-    |> Stdlib.Option.withDefault("")
-    |> Stdlib.String.toLowercase
+    |> List.last
+    |> Option.withDefault("")
+    |> String.toLowercase
 
   let hit =
     (ranker.words
-     |> Stdlib.List.any(fun w ->
-       Stdlib.String.contains(moduleName, w)
-       && Stdlib.Bool.not(Stdlib.String.contains(lowerName, w))))
-    || Stdlib.List.contains(ranker.synonymModules, moduleName)
+     |> List.any(fun w ->
+       String.contains(moduleName, w) && Bool.not(String.contains(lowerName, w))))
+    || List.contains(ranker.synonymModules, moduleName)
 
   if hit then 0 else 1
 
@@ -387,14 +376,11 @@ let rankInModule(ranker: Ranker, modules: List<String>, lowerName: String): Int6
   let byName = rankLowered(ranker, lowerName)
   let moduleName =
     modules
-    |> Stdlib.List.last
-    |> Stdlib.Option.withDefault("")
-    |> Stdlib.String.toLowercase
+    |> List.last
+    |> Option.withDefault("")
+    |> String.toLowercase
 
-  if byName > 2 && Stdlib.List.contains(ranker.words, moduleName) then
-    2
-  else
-    byName
+  if byName > 2 && List.contains(ranker.words, moduleName) then 2 else byName
 
 
 // Who an item is likely for, as a sort key: Stdlib first, then other owners'
@@ -413,9 +399,9 @@ let tier(owner: String, modules: List<String>): String =
 // `String.split` has a hundred callers and `Regex.split` none, so `split` is
 // `String.split`.
 let usageKey(uses: Dict<String, Int64>, path: String): String =
-  let n = Stdlib.Option.withDefault(Stdlib.Dict.get(uses, path), 0)
+  let n = Option.withDefault(Dict.get(uses, path), 0)
   let capped = if n > 999999 then 999999 else n
-  Stdlib.String.padStart(Stdlib.display(999999 - capped), '0', 6)
+  String.padStart(display(999999 - capped), '0', 6)
 
 
 // A match rank as one sort key digit: Darklang's own code (the CLI, the tools) after every
@@ -434,13 +420,13 @@ let matchKey(rank: Int64, owner: String, modules: List<String>): Int64 =
 // deterministic ordering. Each part is fixed-width, so plain string ordering under
 // `sortBy` gives the intended result.
 let rankKey(ranker: Ranker, owner: String, modules: List<String>, name: String): String =
-  let lowerName = Stdlib.String.toLowercase(name)
-  let mr = Stdlib.display(matchKey(rankInModule(ranker, modules, lowerName), owner, modules))
-  let mh = Stdlib.display(moduleHit(ranker, modules, lowerName))
+  let lowerName = String.toLowercase(name)
+  let mr = display(matchKey(rankInModule(ranker, modules, lowerName), owner, modules))
+  let mh = display(moduleHit(ranker, modules, lowerName))
   let path =
     [ [ owner ], modules, [ name ] ]
-    |> Stdlib.List.flatten
-    |> Stdlib.String.join(".")
+    |> List.flatten
+    |> String.join(".")
 
   $"{mr}{mh}{tier(owner, modules)}{usageKey(ranker.uses, path)}:{path}"
 
@@ -457,22 +443,22 @@ let sortKey(query: String, owner: String, modules: List<String>, name: String): 
 // Test helpers: anything inside a `Tests` module. `AltJson.Tests.parse` is a
 // fixture, but it used to be the first answer to `search parse`.
 let inTestModule(modules: List<String>): Bool =
-  Stdlib.List.contains(modules, "Tests")
+  List.contains(modules, "Tests")
 
 
 // A search hides test helpers the way it hides tests, unless the query or the
 // current module is itself about tests.
 let showsTestHelpers(query: String, currentModule: List<String>): Bool =
-  inTestModule(currentModule) || Stdlib.List.contains(queryWords(query), "tests")
+  inTestModule(currentModule) || List.contains(queryWords(query), "tests")
 
 
 // How many types, values, fns, traits and impls the results hold.
 let itemCount(results: LanguageTools.ProgramTypes.Search.SearchResults): Int64 =
-  Stdlib.List.length(results.types)
-  + Stdlib.List.length(results.values)
-  + Stdlib.List.length(results.fns)
-  + Stdlib.List.length(results.traits)
-  + Stdlib.List.length(results.impls)
+  List.length(results.types)
+  + List.length(results.values)
+  + List.length(results.fns)
+  + List.length(results.traits)
+  + List.length(results.impls)
 
 
 // The results without test helpers, and how many were left out.
@@ -481,23 +467,12 @@ let withoutTestHelpers(
   : (LanguageTools.ProgramTypes.Search.SearchResults * Int64) =
   let kept =
     LanguageTools.ProgramTypes.Search.SearchResults
-      { submodules =
-          results.submodules |> Stdlib.List.filter(fun m -> Stdlib.Bool.not(inTestModule(m)))
-        types =
-          results.types
-          |> Stdlib.List.filter(fun i -> Stdlib.Bool.not(inTestModule(i.location.modules)))
-        values =
-          results.values
-          |> Stdlib.List.filter(fun i -> Stdlib.Bool.not(inTestModule(i.location.modules)))
-        fns =
-          results.fns
-          |> Stdlib.List.filter(fun i -> Stdlib.Bool.not(inTestModule(i.location.modules)))
-        traits =
-          results.traits
-          |> Stdlib.List.filter(fun i -> Stdlib.Bool.not(inTestModule(i.location.modules)))
-        impls =
-          results.impls
-          |> Stdlib.List.filter(fun i -> Stdlib.Bool.not(inTestModule(i.location.modules)))
+      { submodules = results.submodules |> List.filter(fun m -> Bool.not(inTestModule(m)))
+        types = results.types |> List.filter(fun i -> Bool.not(inTestModule(i.location.modules)))
+        values = results.values |> List.filter(fun i -> Bool.not(inTestModule(i.location.modules)))
+        fns = results.fns |> List.filter(fun i -> Bool.not(inTestModule(i.location.modules)))
+        traits = results.traits |> List.filter(fun i -> Bool.not(inTestModule(i.location.modules)))
+        impls = results.impls |> List.filter(fun i -> Bool.not(inTestModule(i.location.modules)))
         tests = results.tests }
 
   (kept, itemCount(results) - itemCount(kept))
@@ -509,8 +484,7 @@ let ranked(
   items: List<LanguageTools.ProgramTypes.LocatedItem<'a>>)
   : List<LanguageTools.ProgramTypes.LocatedItem<'a>> =
   items
-  |> Stdlib.List.sortBy(fun i ->
-    rankKey(ranker, i.location.owner, i.location.modules, i.location.name))
+  |> List.sortBy(fun i -> rankKey(ranker, i.location.owner, i.location.modules, i.location.name))
 
 
 // Used to order result sections: the head of the best item's rank key (match,
@@ -519,24 +493,22 @@ let ranked(
 // Empty sections sort last.
 let bestItemKey(ranker: Ranker, items: List<LanguageTools.ProgramTypes.LocatedItem<'a>>): String =
   match items with
-  | [] -> Stdlib.String.checkedRepeat("9", rankKeyHead) |> Stdlib.Result.withDefault("")
+  | [] -> String.checkedRepeat("9", rankKeyHead) |> Result.withDefault("")
   | [item, ...] ->
-    Stdlib.String.first(
+    String.first(
       rankKey(ranker, item.location.owner, item.location.modules, item.location.name),
       rankKeyHead)
 
 
 // Whether nothing found is named by the query, so every hit matched on its doc comment.
 let onlyDocMatches(ranker: Ranker, locations: List<LanguageTools.ProgramTypes.ItemLocation>): Bool =
-  locations
-  |> Stdlib.List.all(fun l ->
-    rankInModule(ranker, l.modules, Stdlib.String.toLowercase(l.name)) == 4)
+  locations |> List.all(fun l -> rankInModule(ranker, l.modules, String.toLowercase(l.name)) == 4)
 
 
 let bestModuleRank(query: String, modules: List<List<String>>): Int64 =
   modules
-  |> Stdlib.List.fold(9, fun(acc, modulePath) ->
-    let modName = Stdlib.Option.withDefault(Stdlib.List.last(modulePath), "")
+  |> List.fold(9, fun(acc, modulePath) ->
+    let modName = Option.withDefault(List.last(modulePath), "")
     let r = matchRank(query, modName)
     if r < acc then r else acc)
 
@@ -550,7 +522,7 @@ let bestModuleRank(query: String, modules: List<List<String>>): Int64 =
 // The type a word names, in one spelling per type: the everyday words for the
 // common ones and the type's own name for every builtin type.
 let typeWord(word: String): Option<String> =
-  match Stdlib.String.toLowercase(word) with
+  match String.toLowercase(word) with
   | "string" -> Some("string")
   | "str" -> Some("string")
   | "text" -> Some("string")
@@ -637,7 +609,7 @@ let typeLabel(word: String): String =
   | "uint64" -> "UInt64"
   | "int128" -> "Int128"
   | "uint128" -> "UInt128"
-  | w -> Stdlib.String.toUppercase(Stdlib.String.first(w, 1)) + Stdlib.String.dropFirst(w, 1)
+  | w -> String.toUppercase(String.first(w, 1)) + String.dropFirst(w, 1)
 
 
 // The two types of a by-type query, as <fn typeWord> spells them: `bytes to string`,
@@ -645,9 +617,9 @@ let typeLabel(word: String): String =
 let typeQuery(query: String): Option<(String * String)> =
   let words =
     query
-    |> Stdlib.String.replaceAll("->", " -> ")
-    |> Stdlib.String.split(" ")
-    |> Stdlib.List.filter(fun w -> Stdlib.Bool.not(Stdlib.String.isEmpty(w)))
+    |> String.replaceAll("->", " -> ")
+    |> String.split(" ")
+    |> List.filter(fun w -> Bool.not(String.isEmpty(w)))
 
   let pair = fun(a, b) ->
     match typeWord(a), typeWord(b) with
@@ -675,9 +647,9 @@ let returnsType(target: String, t: LanguageTools.ProgramTypes.TypeReference): Bo
 // `decode`. `String.length` also takes a String and returns an Int64, but nobody
 // asking for `string to int` wants it first.
 let convertsByName(name: String): Bool =
-  let n = Stdlib.String.toLowercase(name)
+  let n = String.toLowercase(name)
   [ "parse", "to", "from", "of", "as", "decode", "encode", "convert" ]
-  |> Stdlib.List.any(fun prefix -> Stdlib.String.startsWith(n, prefix))
+  |> List.any(fun prefix -> String.startsWith(n, prefix))
 
 
 // Whether a function takes <param source> first and returns <param target>, bare
@@ -700,11 +672,10 @@ let typeMatchKey(
   item: LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageFn.PackageFn>)
   : String =
   let named = if convertsByName(item.location.name) then "0" else "1"
-  let arity = if Stdlib.List.length(item.entity.parameters) == 1 then "0" else "1"
+  let arity = if List.length(item.entity.parameters) == 1 then "0" else "1"
   let path =
-    Stdlib.String.join(
-      Stdlib.List.flatten(
-        [ [ item.location.owner ], item.location.modules, [ item.location.name ] ]),
+    String.join(
+      List.flatten([ [ item.location.owner ], item.location.modules, [ item.location.name ] ]),
       ".")
 
   $"{named}{arity}{tier(item.location.owner, item.location.modules)}{usageKey(uses, path)}:{path}"
@@ -727,8 +698,8 @@ let byType(
 
   let found = Query.withoutInternal(LanguageTools.PackageManager.Search.search(branchId, query))
   found.fns
-  |> Stdlib.List.filter(fun item ->
-    Stdlib.Bool.not(inTestModule(item.location.modules)) && takesAndReturns(source, target, item))
+  |> List.filter(fun item ->
+    Bool.not(inTestModule(item.location.modules)) && takesAndReturns(source, target, item))
 
 
 // ---- When nothing matched ----
@@ -748,7 +719,7 @@ let namesUnder(branchId: Uuid, currentModule: List<String>): List<String> =
   let (_, types, values, fns, _, _, _) =
     LanguageTools.PackageManager.Search.searchNames(branchId, query)
 
-  Query.withoutInternalNames(Stdlib.List.flatten([ fns, types, values ]))
+  Query.withoutInternalNames(List.flatten([ fns, types, values ]))
 
 
 /// The word dropped from the search and the names found without it.
@@ -781,18 +752,18 @@ val nothingToTry =
 
 // <param name> with the signature of the fn it names, if it names one.
 let signatureOf(branchId: Uuid, name: String): Option<(String * String)> =
-  match Stdlib.String.split(name, ".") with
+  match String.split(name, ".") with
   | [owner, ...rest] ->
-    match Stdlib.List.reverse(rest) with
+    match List.reverse(rest) with
     | [fnName, ...reversed] ->
-      let modules = Stdlib.List.reverse(reversed)
+      let modules = List.reverse(reversed)
       let location =
         LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = fnName }
 
       LanguageTools.PackageManager.Function.find(branchId, location)
-      |> Stdlib.Option.andThen(fun h -> LanguageTools.PackageManager.Function.get(h))
-      |> Stdlib.Option.map(fun fn ->
-        let ctx = Signatures.rootContext(branchId, Stdlib.List.prepend(modules, owner))
+      |> Option.andThen(fun h -> LanguageTools.PackageManager.Function.get(h))
+      |> Option.map(fun fn ->
+        let ctx = Signatures.rootContext(branchId, List.prepend(modules, owner))
         (name, Signatures.formatFn(ctx, fn)))
     | [] -> None
   | [] -> None
@@ -817,59 +788,52 @@ let bestPartialMatches(
   // The commonest word in the query weighs 1, a word matching a quarter as many items 2.
   let commonest =
     perWord
-    |> Stdlib.List.map(fun((_, results)) -> itemCount(results))
-    |> Stdlib.List.fold(1, fun(acc, n) -> Stdlib.max(acc, n))
-    |> Stdlib.Int64.toFloat64
+    |> List.map(fun((_, results)) -> itemCount(results))
+    |> List.fold(1, fun(acc, n) -> max(acc, n))
+    |> Int64.toFloat64
 
   // Every match: the word, its weight (rarer words weigh more), the item and its docs.
   let found =
     perWord
-    |> Stdlib.List.map(fun((word, results)) ->
-      let count = Stdlib.Int64.toFloat64(Stdlib.max(itemCount(results), 1))
-      let weight = Stdlib.Float64.sqrt(commonest / count)
-      let lower = Stdlib.String.toLowercase(word)
-      Stdlib.List.flatten(
+    |> List.map(fun((word, results)) ->
+      let count = Int64.toFloat64(max(itemCount(results), 1))
+      let weight = Float64.sqrt(commonest / count)
+      let lower = String.toLowercase(word)
+      List.flatten(
         [ results.fns
-          |> Stdlib.List.map(fun item ->
+          |> List.map(fun item ->
             (
               (lower, weight, item.location, item.entity.description),
               suggestionWithSortKey(ranker, item)))
 
           results.types
-          |> Stdlib.List.map(fun item ->
+          |> List.map(fun item ->
             (
               (lower, weight, item.location, item.entity.description),
               suggestionWithSortKey(ranker, item)))
 
           results.values
-          |> Stdlib.List.map(fun item ->
+          |> List.map(fun item ->
             (
               (lower, weight, item.location, item.entity.description),
               suggestionWithSortKey(ranker, item))) ]))
-    |> Stdlib.List.flatten
+    |> List.flatten
 
-  let wordsIn = fun docs ->
-    Stdlib.Int64.toFloat64(Stdlib.List.length(Stdlib.String.split(docs, " ")))
-
-  let totalDocs =
-    found |> Stdlib.List.fold(0.0, fun(sum, ((_, _, _, docs), _)) -> sum + wordsIn(docs))
-
+  let wordsIn = fun docs -> Int64.toFloat64(List.length(String.split(docs, " ")))
+  let totalDocs = found |> List.fold(0.0, fun(sum, ((_, _, _, docs), _)) -> sum + wordsIn(docs))
   let averageDocs =
-    if Stdlib.List.isEmpty(found) then
+    if List.isEmpty(found) then
       1.0
     else
-      totalDocs / Stdlib.Int64.toFloat64(Stdlib.List.length(found))
+      totalDocs / Int64.toFloat64(List.length(found))
 
   // BM25 over two fields: a word in the name counts as five in the docs, a word in short docs
   // counts more than in long ones, and saying it again matters less each time.
   let matches =
     found
-    |> Stdlib.List.map(fun(((word, weight, loc, docs), (key, name))) ->
-      let inName = Stdlib.String.contains(Stdlib.String.toLowercase(loc.name), word)
-      let inDocs =
-        Stdlib.Int64.toFloat64(
-          Stdlib.List.length(Stdlib.String.split(Stdlib.String.toLowercase(docs), word)) - 1)
-
+    |> List.map(fun(((word, weight, loc, docs), (key, name))) ->
+      let inName = String.contains(String.toLowercase(loc.name), word)
+      let inDocs = Int64.toFloat64(List.length(String.split(String.toLowercase(docs), word)) - 1)
       let docsShare = inDocs / (0.25 + 0.75 * wordsIn(docs) / averageDocs)
       let frequency =
         if inName then
@@ -883,21 +847,18 @@ let bestPartialMatches(
       (name, (tier(loc.owner, loc.modules), key, word, score)))
 
   matches
-  |> Stdlib.List.fold(Dict {}, fun(acc, entry) ->
+  |> List.fold(Dict {}, fun(acc, entry) ->
     let (name, (itemTier, key, word, weight)) = entry
-    let (_, _, words, score) =
-      Stdlib.Dict.get(acc, name) |> Stdlib.Option.withDefault((itemTier, key, [], 0.0))
-
-    if Stdlib.List.contains(words, word) then
+    let (_, _, words, score) = Dict.get(acc, name) |> Option.withDefault((itemTier, key, [], 0.0))
+    if List.contains(words, word) then
       acc
     else
-      Stdlib.Dict.set(acc, name, (itemTier, key, Stdlib.List.append(words, word), score + weight)))
-  |> Stdlib.Dict.toList
+      Dict.set(acc, name, (itemTier, key, List.append(words, word), score + weight)))
+  |> Dict.toList
   // The standard library first, as in an ordinary search, then the best score.
-  |> Stdlib.List.sortBy(fun((name, (itemTier, key, _, score))) ->
-    (itemTier, 0.0 - score, key, name))
-  |> Stdlib.List.take(limit)
-  |> Stdlib.List.map(fun((name, (_, _, words, _))) -> (name, words))
+  |> List.sortBy(fun((name, (itemTier, key, _, score))) -> (itemTier, 0.0 - score, key, name))
+  |> List.take(limit)
+  |> List.map(fun((name, (_, _, words, _))) -> (name, words))
 
 
 // The first two names a search for <param word> alone would list, or the names its synonyms
@@ -909,15 +870,15 @@ let bestForWord(
   match wordSynonyms(word) with
   | [] ->
     let ranker = rankerFor(word)
-    Stdlib.List.flatten(
-      [ results.fns |> Stdlib.List.map(fun i -> suggestionWithSortKey(ranker, i))
-        results.types |> Stdlib.List.map(fun i -> suggestionWithSortKey(ranker, i))
-        results.values |> Stdlib.List.map(fun i -> suggestionWithSortKey(ranker, i)) ])
-    |> Stdlib.List.sortBy(fun((key, _)) -> key)
-    |> Stdlib.List.map(Stdlib.Tuple2.second)
-    |> Stdlib.List.unique
-    |> Stdlib.List.take(2)
-  | targets -> targets |> Stdlib.List.map(fun t -> "Darklang.Stdlib." + t)
+    List.flatten(
+      [ results.fns |> List.map(fun i -> suggestionWithSortKey(ranker, i))
+        results.types |> List.map(fun i -> suggestionWithSortKey(ranker, i))
+        results.values |> List.map(fun i -> suggestionWithSortKey(ranker, i)) ])
+    |> List.sortBy(fun((key, _)) -> key)
+    |> List.map(Tuple2.second)
+    |> List.unique
+    |> List.take(2)
+  | targets -> targets |> List.map(fun t -> "Darklang.Stdlib." + t)
 
 
 // What to try when <param query> found nothing. Each word of a several-word query
@@ -928,7 +889,7 @@ let nothingFound(
   query: LanguageTools.ProgramTypes.Search.SearchQuery)
   : NothingFound =
   let words = queryWords(query.text)
-  let dotted = Stdlib.String.contains(query.text, ".")
+  let dotted = String.contains(query.text, ".")
   let resultsFor = fun word ->
     let found =
       LanguageTools.PackageManager.Search.search(branchId, { query with text = word })
@@ -937,18 +898,17 @@ let nothingFound(
     let (kept, _) = withoutTestHelpers(found)
     kept
 
-  let several = Stdlib.Bool.not(dotted) && Stdlib.List.length(words) > 1
-  let perWord = if several then words |> Stdlib.List.map(fun w -> (w, resultsFor(w))) else []
+  let several = Bool.not(dotted) && List.length(words) > 1
+  let perWord = if several then words |> List.map(fun w -> (w, resultsFor(w))) else []
 
   let counts =
     if several then
-      perWord
-      |> Stdlib.List.map(fun((w, results)) -> (w, itemCount(results), bestForWord(w, results)))
+      perWord |> List.map(fun((w, results)) -> (w, itemCount(results), bestForWord(w, results)))
     else
       [ (query.text, 0, []) ]
 
   let partial =
-    if several && Stdlib.Bool.not(query.exactMatch) then
+    if several && Bool.not(query.exactMatch) then
       bestPartialMatches(rankerFor(query.text), perWord, 5)
     else
       []
@@ -959,13 +919,12 @@ let nothingFound(
       | [] -> []
       | near -> [ (query.text, near) ]
     else
-      match Stdlib.List.filter(counts, fun((_, n, best)) ->
-              n == 0 && Stdlib.List.isEmpty(best)) with
+      match List.filter(counts, fun((_, n, best)) -> n == 0 && List.isEmpty(best)) with
       | [] -> []
       | missing ->
         let names = namesUnder(branchId, query.currentModule)
         missing
-        |> Stdlib.List.filterMap(fun((w, _, _)) ->
+        |> List.filterMap(fun((w, _, _)) ->
           match LanguageTools.Suggest.near(w, names, []) with
           | [] -> None
           | near -> Some((w, near)))
@@ -978,10 +937,10 @@ let nothingFound(
       partial = partial
       signatures =
         wordCounts
-        |> Stdlib.List.map(fun((_, _, best)) -> best)
-        |> Stdlib.List.flatten
-        |> Stdlib.List.unique
-        |> Stdlib.List.filterMap(fun name -> signatureOf(branchId, name)) }
+        |> List.map(fun((_, _, best)) -> best)
+        |> List.flatten
+        |> List.unique
+        |> List.filterMap(fun name -> signatureOf(branchId, name)) }
 
 
 /// Real names near a dotted <param query> that found nothing: what <fn Errors.didYouMean> makes of
@@ -993,12 +952,12 @@ let nearestFullNames(
   : List<String> =
   let parts =
     query.text
-    |> Stdlib.String.split(".")
-    |> Stdlib.List.filter(fun p -> Stdlib.Bool.not(Stdlib.String.isEmpty(p)))
+    |> String.split(".")
+    |> List.filter(fun p -> Bool.not(String.isEmpty(p)))
 
   match Errors.didYouMean(branchId, parts) with
   | [] ->
-    match Stdlib.List.last(parts) with
+    match List.last(parts) with
     | None -> []
     | Some(item) ->
       let found =
@@ -1007,14 +966,14 @@ let nearestFullNames(
 
       let (kept, _) = withoutTestHelpers(found)
       let ranker = rankerFor(item)
-      Stdlib.List.flatten(
-        [ kept.fns |> Stdlib.List.map(fun i -> suggestionWithSortKey(ranker, i))
-          kept.types |> Stdlib.List.map(fun i -> suggestionWithSortKey(ranker, i))
-          kept.values |> Stdlib.List.map(fun i -> suggestionWithSortKey(ranker, i)) ])
-      |> Stdlib.List.sortBy(fun((key, _)) -> key)
-      |> Stdlib.List.map(Stdlib.Tuple2.second)
-      |> Stdlib.List.unique
-      |> Stdlib.List.take(3)
+      List.flatten(
+        [ kept.fns |> List.map(fun i -> suggestionWithSortKey(ranker, i))
+          kept.types |> List.map(fun i -> suggestionWithSortKey(ranker, i))
+          kept.values |> List.map(fun i -> suggestionWithSortKey(ranker, i)) ])
+      |> List.sortBy(fun((key, _)) -> key)
+      |> List.map(Tuple2.second)
+      |> List.unique
+      |> List.take(3)
   | names -> names
 
 
@@ -1026,33 +985,31 @@ let nothingFoundLines(found: NothingFound): List<String> =
     | counts ->
       let each =
         counts
-        |> Stdlib.List.map(fun((w, n, best)) ->
+        |> List.map(fun((w, n, best)) ->
           match best with
           | [] -> [ $"    {w}: nothing" ]
           | names ->
-            let more =
-              if n > Stdlib.List.length(names) then $" ({Stdlib.display(n)} in all)" else ""
-
+            let more = if n > List.length(names) then $" ({display(n)} in all)" else ""
             let rows =
               names
-              |> Stdlib.List.map(fun name ->
-                match Stdlib.List.findFirst(found.signatures, fun((s, _)) -> s == name) with
+              |> List.map(fun name ->
+                match List.findFirst(found.signatures, fun((s, _)) -> s == name) with
                 | Some((_, signature)) -> $"      {name} {signature}"
                 | None -> $"      {name}")
 
-            Stdlib.List.prepend(rows, $"    {w}{more}:"))
-        |> Stdlib.List.flatten
+            List.prepend(rows, $"    {w}{more}:"))
+        |> List.flatten
 
-      Stdlib.List.prepend(each, "  No item matches every word. Each word alone:")
+      List.prepend(each, "  No item matches every word. Each word alone:")
 
-  let several = Stdlib.Bool.not(Stdlib.List.isEmpty(found.wordCounts))
+  let several = Bool.not(List.isEmpty(found.wordCounts))
   let typos =
     found.didYouMean
-    |> Stdlib.List.map(fun((w, near)) ->
+    |> List.map(fun((w, near)) ->
       let shown =
         near
-        |> Stdlib.List.map(fun n -> $"`{n}`")
-        |> Stdlib.String.join(", ")
+        |> List.map(fun n -> $"`{n}`")
+        |> String.join(", ")
 
       let forWord = if several then $" (for `{w}`)" else ""
       $"  Did you mean {shown}?{forWord}")
@@ -1063,20 +1020,19 @@ let nothingFoundLines(found: NothingFound): List<String> =
     | matches ->
       let rows =
         matches
-        |> Stdlib.List.map(fun((name, words)) ->
-          $"    {name}  (matches {Stdlib.String.join(words, ", ")})")
+        |> List.map(fun((name, words)) -> $"    {name}  (matches {String.join(words, ", ")})")
 
-      Stdlib.List.prepend(rows, "  Closest, matching some of the words:")
+      List.prepend(rows, "  Closest, matching some of the words:")
 
   match found.fallback with
   | Some(matches) ->
     let names =
       matches.names
-      |> Stdlib.List.map(fun name -> $"`{name}`")
-      |> Stdlib.String.join(", ")
+      |> List.map(fun name -> $"`{name}`")
+      |> String.join(", ")
 
     [ $"  Without `{matches.dropped}`: {names}" ]
-  | None -> Stdlib.List.flatten([ partial, alone, typos ])
+  | None -> List.flatten([ partial, alone, typos ])
 
 
 /// A doc comment as a reader sees it: `{{code}}` and `<param x>` (or var, fn, type) become
@@ -1085,43 +1041,43 @@ let renderDocMarkup(desc: String): String =
   // \u0001 and \u0002 stand for a tag's ends until it is known whether it sits in code
   let tagged =
     [ "param", "var", "fn", "type" ]
-    |> Stdlib.List.fold(desc, fun(text, kind) ->
-      match Stdlib.String.split(text, $"<{kind} ") with
+    |> List.fold(desc, fun(text, kind) ->
+      match String.split(text, $"<{kind} ") with
       | [] -> text
       | [first, ...rest] ->
         rest
-        |> Stdlib.List.map(fun piece ->
-          match Stdlib.String.splitFirst(piece, ">") with
+        |> List.map(fun piece ->
+          match String.splitFirst(piece, ">") with
           | Some((name, after)) -> "\u0001" + name + "\u0002" + after
           | None -> $"<{kind} {piece}")
-        |> Stdlib.List.prepend(first)
-        |> Stdlib.String.join(""))
+        |> List.prepend(first)
+        |> String.join(""))
 
   tagged
-  |> Stdlib.String.replaceAll("{{", "`")
-  |> Stdlib.String.replaceAll("}}", "`")
-  |> Stdlib.String.split("`")
-  |> Stdlib.List.indexedMap(fun(i, part) ->
+  |> String.replaceAll("{{", "`")
+  |> String.replaceAll("}}", "`")
+  |> String.split("`")
+  |> List.indexedMap(fun(i, part) ->
     let mark = if i % 2 == 0 then "`" else ""
     part
-    |> Stdlib.String.replaceAll("\u0001", mark)
-    |> Stdlib.String.replaceAll("\u0002", mark))
-  |> Stdlib.String.join("`")
+    |> String.replaceAll("\u0001", mark)
+    |> String.replaceAll("\u0002", mark))
+  |> String.join("`")
 
 
 let docBlock(desc: String, indent: String): String =
-  if Stdlib.String.isEmpty(desc) then
+  if String.isEmpty(desc) then
     ""
   else
-    let lines = Stdlib.String.splitOnNewline(renderDocMarkup(desc))
+    let lines = String.splitOnNewline(renderDocMarkup(desc))
     lines
-    |> Stdlib.List.map(fun line -> Stdlib.Cli.UI.Colors.dimText(indent + line))
-    |> Stdlib.String.join("\n")
+    |> List.map(fun line -> Cli.UI.Colors.dimText(indent + line))
+    |> String.join("\n")
 
 
 let withDoc(headline: String, desc: String): String =
   let doc = docBlock(desc, "  ")
-  if Stdlib.String.isEmpty(doc) then headline else headline + "\n" + doc
+  if String.isEmpty(doc) then headline else headline + "\n" + doc
 
 
 // A rendered result line, with its doc comment appended only under --with-docs.
@@ -1133,17 +1089,16 @@ let withOptionalDoc(withDocs: Bool, headline: String, desc: String): String =
 let overflowNote(total: Int64, shown: Int64): Unit =
   let extra = total - shown
   if extra > 0 then
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.hint(
-        $"  ... and {Stdlib.display(extra)} more (use --limit {Stdlib.display(total)} to show all; narrow with --exact or `nav` into a module)"))
+    printNote(
+      $"  ... and {display(extra)} more (use --limit {display(total)} to show all; narrow with --exact or `nav` into a module)")
   else
     ()
 
 
 let fullPathOf(item: LanguageTools.ProgramTypes.LocatedItem<'a>): String =
   [ [ item.location.owner ], item.location.modules, [ item.location.name ] ]
-  |> Stdlib.List.flatten
-  |> Stdlib.String.join(".")
+  |> List.flatten
+  |> String.join(".")
 
 
 // Pretty-printer context for rendering an item's signature. Type references are
@@ -1154,7 +1109,7 @@ let contextFor(
   branchId: Uuid,
   item: LanguageTools.ProgramTypes.LocatedItem<'a>)
   : PrettyPrinter.ProgramTypes.Context =
-  let modulePath = Stdlib.List.prepend(item.location.modules, item.location.owner)
+  let modulePath = List.prepend(item.location.modules, item.location.owner)
   Signatures.rootContext(branchId, modulePath)
 
 
@@ -1172,17 +1127,15 @@ let renderSection(
   items: List<LanguageTools.ProgramTypes.LocatedItem<'a>>,
   renderItem: LanguageTools.ProgramTypes.LocatedItem<'a> -> String)
   : Unit =
-  if Stdlib.List.isEmpty(items) then
+  if List.isEmpty(items) then
     ()
   else
+    if mode == DisplayMode.Detailed then printLine(Display.getSectionHeader(header))
+    let shown = List.take(items, cap)
+    shown |> List.iter(fun item -> printLine(renderItem(item)))
     if mode == DisplayMode.Detailed then
-      Stdlib.printLine(Display.getSectionHeader(header))
-
-    let shown = Stdlib.List.take(items, cap)
-    shown |> Stdlib.List.iter(fun item -> Stdlib.printLine(renderItem(item)))
-    if mode == DisplayMode.Detailed then
-      overflowNote(Stdlib.List.length(items), Stdlib.List.length(shown))
-      Stdlib.printLine("")
+      overflowNote(List.length(items), List.length(shown))
+      printLine("")
 
 
 type ParsedArgs =
@@ -1227,14 +1180,14 @@ let parseArgs(args: List<String>): ParsedArgs =
   // Entity types are preserved in the order their flags appeared.
   let entityTypes =
     p.flags
-    |> Stdlib.List.fold([], fun(acc, f) ->
+    |> List.fold([], fun(acc, f) ->
       match f with
-      | "--type" -> Stdlib.List.append(acc, LanguageTools.ProgramTypes.Search.EntityType.Type)
-      | "--fn" -> Stdlib.List.append(acc, LanguageTools.ProgramTypes.Search.EntityType.Fn)
-      | "--val" -> Stdlib.List.append(acc, LanguageTools.ProgramTypes.Search.EntityType.Value)
-      | "--trait" -> Stdlib.List.append(acc, LanguageTools.ProgramTypes.Search.EntityType.Trait)
-      | "--impl" -> Stdlib.List.append(acc, LanguageTools.ProgramTypes.Search.EntityType.TraitImpl)
-      | "--test" -> Stdlib.List.append(acc, LanguageTools.ProgramTypes.Search.EntityType.Test)
+      | "--type" -> List.append(acc, LanguageTools.ProgramTypes.Search.EntityType.Type)
+      | "--fn" -> List.append(acc, LanguageTools.ProgramTypes.Search.EntityType.Fn)
+      | "--val" -> List.append(acc, LanguageTools.ProgramTypes.Search.EntityType.Value)
+      | "--trait" -> List.append(acc, LanguageTools.ProgramTypes.Search.EntityType.Trait)
+      | "--impl" -> List.append(acc, LanguageTools.ProgramTypes.Search.EntityType.TraitImpl)
+      | "--test" -> List.append(acc, LanguageTools.ProgramTypes.Search.EntityType.Test)
       | _ -> acc)
 
   ParsedArgs
@@ -1244,7 +1197,7 @@ let parseArgs(args: List<String>): ParsedArgs =
         match FlagParser.getOption(p, "--limit") with
         | None -> Some(displayCap)
         | Some(value) ->
-          match Stdlib.Int64.parse(value) with
+          match Int64.parse(value) with
           | Ok(n) when n > 0 -> Some(n)
           | _ -> None
       batch = FlagParser.hasFlag(p, "--batch")
@@ -1284,108 +1237,102 @@ let jsonOutput(
   : String =
   let fnRow(
     item: LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageFn.PackageFn>)
-    : Stdlib.AltJson.Json =
+    : AltJson.Json =
     let ctx = contextFor(branchId, item)
-    Stdlib.AltJson.Json.Object(
-      [ ("name", Stdlib.AltJson.Json.String(fullPathOf(item)))
-        ("kind", Stdlib.AltJson.Json.String("fn"))
-        ("signature", Stdlib.AltJson.Json.String(Signatures.formatFn(ctx, item.entity))) ])
+    AltJson.Json.Object(
+      [ ("name", AltJson.Json.String(fullPathOf(item)))
+        ("kind", AltJson.Json.String("fn"))
+        ("signature", AltJson.Json.String(Signatures.formatFn(ctx, item.entity))) ])
 
-  let fnRows = results.fns |> Stdlib.List.map(fnRow)
+  let fnRows = results.fns |> List.map(fnRow)
 
   let typeRows =
     results.types
-    |> Stdlib.List.map(fun item ->
-      Stdlib.AltJson.Json.Object(
-        [ ("name", Stdlib.AltJson.Json.String(fullPathOf(item)))
-          ("kind", Stdlib.AltJson.Json.String("type"))
-          ("signature", Stdlib.AltJson.Json.String("")) ]))
+    |> List.map(fun item ->
+      AltJson.Json.Object(
+        [ ("name", AltJson.Json.String(fullPathOf(item)))
+          ("kind", AltJson.Json.String("type"))
+          ("signature", AltJson.Json.String("")) ]))
 
   let valueRows =
     results.values
-    |> Stdlib.List.map(fun item ->
-      Stdlib.AltJson.Json.Object(
-        [ ("name", Stdlib.AltJson.Json.String(fullPathOf(item)))
-          ("kind", Stdlib.AltJson.Json.String("value"))
-          ("signature", Stdlib.AltJson.Json.String("")) ]))
+    |> List.map(fun item ->
+      AltJson.Json.Object(
+        [ ("name", AltJson.Json.String(fullPathOf(item)))
+          ("kind", AltJson.Json.String("value"))
+          ("signature", AltJson.Json.String("")) ]))
 
   let traitRows =
     results.traits
-    |> Stdlib.List.map(fun item ->
-      Stdlib.AltJson.Json.Object(
-        [ ("name", Stdlib.AltJson.Json.String(fullPathOf(item)))
-          ("kind", Stdlib.AltJson.Json.String("trait"))
-          ("signature", Stdlib.AltJson.Json.String("")) ]))
+    |> List.map(fun item ->
+      AltJson.Json.Object(
+        [ ("name", AltJson.Json.String(fullPathOf(item)))
+          ("kind", AltJson.Json.String("trait"))
+          ("signature", AltJson.Json.String("")) ]))
 
   let implRows =
     results.impls
-    |> Stdlib.List.map(fun item ->
+    |> List.map(fun item ->
       let ctx = contextFor(branchId, item)
-      Stdlib.AltJson.Json.Object(
-        [ ("name", Stdlib.AltJson.Json.String(fullPathOf(item)))
-          ("kind", Stdlib.AltJson.Json.String("impl"))
+      AltJson.Json.Object(
+        [ ("name", AltJson.Json.String(fullPathOf(item)))
+          ("kind", AltJson.Json.String("impl"))
           (
             "signature",
-            Stdlib.AltJson.Json.String(
+            AltJson.Json.String(
               $"impl {PrettyPrinter.ProgramTypes.NameResolution.traitName(ctx, item.entity.trait_)} for {PrettyPrinter.ProgramTypes.typeReference(ctx, item.entity.self)}")) ]))
 
   let testRows =
     results.tests
-    |> Stdlib.List.map(fun item ->
-      Stdlib.AltJson.Json.Object(
-        [ ("name", Stdlib.AltJson.Json.String(fullPathOf(item)))
-          ("kind", Stdlib.AltJson.Json.String("test"))
-          ("signature", Stdlib.AltJson.Json.String("")) ]))
+    |> List.map(fun item ->
+      AltJson.Json.Object(
+        [ ("name", AltJson.Json.String(fullPathOf(item)))
+          ("kind", AltJson.Json.String("test"))
+          ("signature", AltJson.Json.String("")) ]))
 
   let moduleRows =
     results.submodules
-    |> Stdlib.List.map(fun modulePath ->
-      Stdlib.AltJson.Json.Object(
-        [ ("name", Stdlib.AltJson.Json.String(Stdlib.String.join(modulePath, ".")))
-          ("kind", Stdlib.AltJson.Json.String("module"))
-          ("signature", Stdlib.AltJson.Json.String("")) ]))
+    |> List.map(fun modulePath ->
+      AltJson.Json.Object(
+        [ ("name", AltJson.Json.String(String.join(modulePath, ".")))
+          ("kind", AltJson.Json.String("module"))
+          ("signature", AltJson.Json.String("")) ]))
 
   let wordCountRows =
     found.wordCounts
-    |> Stdlib.List.map(fun((word, n, best)) ->
-      Stdlib.AltJson.Json.Object(
-        [ ("word", Stdlib.AltJson.Json.String(word))
-          ("count", Stdlib.AltJson.Json.Integer(n))
-          (
-            "names",
-            Stdlib.AltJson.Json.Array(
-              best |> Stdlib.List.map(fun b -> Stdlib.AltJson.Json.String(b)))) ]))
+    |> List.map(fun((word, n, best)) ->
+      AltJson.Json.Object(
+        [ ("word", AltJson.Json.String(word))
+          ("count", AltJson.Json.Integer(n))
+          ("names", AltJson.Json.Array(best |> List.map(fun b -> AltJson.Json.String(b)))) ]))
 
   let didYouMeanRows =
     found.didYouMean
-    |> Stdlib.List.map(fun((word, names)) ->
-      Stdlib.AltJson.Json.Object(
-        [ ("word", Stdlib.AltJson.Json.String(word))
-          (
-            "names",
-            Stdlib.AltJson.Json.Array(
-              names |> Stdlib.List.map(fun n -> Stdlib.AltJson.Json.String(n)))) ]))
+    |> List.map(fun((word, names)) ->
+      AltJson.Json.Object(
+        [ ("word", AltJson.Json.String(word))
+          ("names", AltJson.Json.Array(names |> List.map(fun n -> AltJson.Json.String(n)))) ]))
 
   let fallbackFields =
     match found.fallback with
     | None -> []
     | Some(matches) ->
-      let names = matches.names |> Stdlib.List.map(fun name -> Stdlib.AltJson.Json.String(name))
+      let names = matches.names |> List.map(fun name -> AltJson.Json.String(name))
       [ (
           "relaxed",
-          Stdlib.AltJson.Json.Object(
-            [ ("dropped", Stdlib.AltJson.Json.String(matches.dropped))
-              ("names", Stdlib.AltJson.Json.Array(names)) ])) ]
+          AltJson.Json.Object(
+            [ ("dropped", AltJson.Json.String(matches.dropped))
+              ("names", AltJson.Json.Array(names)) ])) ]
 
   let fields =
-    [ ("query", Stdlib.AltJson.Json.String(queryText))
+    [ ("query", AltJson.Json.String(queryText))
       (
         "results",
-        Stdlib.AltJson.Json.Array(
-          Stdlib.List.flatten(
-            Stdlib.List.prepend(
+        AltJson.Json.Array(
+          List.flatten(
+            List.prepend(
               order
-              |> Stdlib.List.map(fun tag ->
+              |> List.map(fun tag ->
                 match tag with
                 | "function" -> fnRows
                 | "type" -> typeRows
@@ -1395,28 +1342,26 @@ let jsonOutput(
                 | "test" -> testRows
                 | "module" -> moduleRows
                 | _ -> []),
-              typed |> Stdlib.List.map(fnRow)))))
+              typed |> List.map(fnRow)))))
 
       (
         "alsoSearched",
-        Stdlib.AltJson.Json.Array(
-          alsoSearched |> Stdlib.List.map(fun q -> Stdlib.AltJson.Json.String(q))))
+        AltJson.Json.Array(alsoSearched |> List.map(fun q -> AltJson.Json.String(q))))
 
-      ("wordCounts", Stdlib.AltJson.Json.Array(wordCountRows))
-      ("didYouMean", Stdlib.AltJson.Json.Array(didYouMeanRows))
+      ("wordCounts", AltJson.Json.Array(wordCountRows))
+      ("didYouMean", AltJson.Json.Array(didYouMeanRows))
       (
         "partial",
-        Stdlib.AltJson.Json.Array(
+        AltJson.Json.Array(
           found.partial
-          |> Stdlib.List.map(fun((name, words)) ->
-            Stdlib.AltJson.Json.Object(
-              [ ("name", Stdlib.AltJson.Json.String(name))
+          |> List.map(fun((name, words)) ->
+            AltJson.Json.Object(
+              [ ("name", AltJson.Json.String(name))
                 (
                   "matched",
-                  Stdlib.AltJson.Json.Array(
-                    words |> Stdlib.List.map(fun w -> Stdlib.AltJson.Json.String(w)))) ])))) ]
+                  AltJson.Json.Array(words |> List.map(fun w -> AltJson.Json.String(w)))) ])))) ]
 
-  Stdlib.AltJson.format(Stdlib.AltJson.Json.Object(Stdlib.List.concat(fields, fallbackFields)))
+  AltJson.format(AltJson.Json.Object(List.concat(fields, fallbackFields)))
 
 
 // Execute one query. `execute` below fans batch arguments out through this
@@ -1426,9 +1371,7 @@ let jsonOutput(
 let hiddenTestsHint(count: Int64): Unit =
   if count > 0 then
     let noun = if count == 1 then "test" else "tests"
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.hint(
-        $"  ({Stdlib.display(count)} {noun} matched; --include-tests shows them)"))
+    printNote($"  ({display(count)} {noun} matched; --include-tests shows them)")
   else
     ()
 
@@ -1437,9 +1380,7 @@ let hiddenTestsHint(count: Int64): Unit =
 let hiddenHelpersHint(count: Int64): Unit =
   if count > 0 then
     let noun = if count == 1 then "test helper" else "test helpers"
-    Stdlib.printErrorLine(
-      Stdlib.Cli.UI.Colors.hint(
-        $"  ({Stdlib.display(count)} {noun} matched; --include-tests shows them)"))
+    printNote($"  ({display(count)} {noun} matched; --include-tests shows them)")
   else
     ()
 
@@ -1451,32 +1392,29 @@ let hiddenHelpersHint(count: Int64): Unit =
 /// the way `nav` resolves it. Any other query searches <param location> itself.
 let shallowScope(branchId: Uuid, location: Location, query: String): (List<String> * String) =
   let here = Traversal.getCurrentModulePath(location)
-  let parts = Stdlib.String.split(query, ".")
+  let parts = String.split(query, ".")
   // Names only: `..` and `/` mean something to `nav`, and a space makes it words.
   let isPath =
-    Stdlib.List.length(parts) > 1
-    && Stdlib.List.all(parts, fun p ->
-      Stdlib.Bool.not(
-        Stdlib.String.isEmpty(p)
-        || Stdlib.String.contains(p, " ")
-        || Stdlib.String.contains(p, "/")))
+    List.length(parts) > 1
+    && List.all(parts, fun p ->
+      Bool.not(String.isEmpty(p) || String.contains(p, " ") || String.contains(p, "/")))
 
   let moduleNamed = fun path ->
     match Traversal.applyPathFrom(
             branchId,
             location,
-            Traversal.parsePath(Stdlib.String.join(path, "."))) with
+            Traversal.parsePath(String.join(path, "."))) with
     | Ok(At(Module(m))) -> Some(LanguageTools.ProgramTypes.ModulePath.toNamePath(m))
     | _ -> None
 
-  if Stdlib.Bool.not(isPath) then
+  if Bool.not(isPath) then
     (here, query)
   else
     match moduleNamed(parts) with
     | Some(m) -> (m, "")
     | None ->
-      match moduleNamed(Stdlib.List.dropLast(parts)) with
-      | Some(m) -> (m, Stdlib.Option.withDefault(Stdlib.List.last(parts), query))
+      match moduleNamed(List.dropLast(parts)) with
+      | Some(m) -> (m, Option.withDefault(List.last(parts), query))
       | None -> (here, query)
 
 
@@ -1487,14 +1425,11 @@ let addItems(
   : List<LanguageTools.ProgramTypes.LocatedItem<'a>> =
   let paths =
     have
-    |> Stdlib.List.map(fun i -> (fullPathOf(i), true))
-    |> Stdlib.Dict.fromList
+    |> List.map(fun i -> (fullPathOf(i), true))
+    |> Dict.fromList
 
-  Stdlib.List.flatten(
-    [ have
-      extra
-      |> Stdlib.List.filter(fun i ->
-        Stdlib.Bool.not(Stdlib.Dict.containsKey(paths, fullPathOf(i)))) ])
+  List.flatten(
+    [ have, extra |> List.filter(fun i -> Bool.not(Dict.containsKey(paths, fullPathOf(i)))) ])
 
 
 // <param more> added to <param results>, leaving out what is there already.
@@ -1504,11 +1439,10 @@ let mergeResults(
   : LanguageTools.ProgramTypes.Search.SearchResults =
   LanguageTools.ProgramTypes.Search.SearchResults
     { submodules =
-        Stdlib.List.flatten(
+        List.flatten(
           [ results.submodules
             more.submodules
-            |> Stdlib.List.filter(fun m ->
-              Stdlib.Bool.not(Stdlib.List.contains(results.submodules, m))) ])
+            |> List.filter(fun m -> Bool.not(List.contains(results.submodules, m))) ])
       types = addItems(results.types, more.types)
       values = addItems(results.values, more.values)
       fns = addItems(results.fns, more.fns)
@@ -1523,8 +1457,8 @@ let calledPath(
   hash: LanguageTools.ProgramTypes.Hash,
   item: LanguageTools.ProgramTypes.LocatedItem<'a>)
   : Option<(String * Int64)> =
-  Stdlib.Dict.get(byHash, LanguageTools.ProgramTypes.hashToString(hash))
-  |> Stdlib.Option.map(fun n -> (fullPathOf(item), n))
+  Dict.get(byHash, LanguageTools.ProgramTypes.hashToString(hash))
+  |> Option.map(fun n -> (fullPathOf(item), n))
 
 
 // How many items call each of <param results> and <param typed>, by full path, from the
@@ -1535,33 +1469,33 @@ let callerUses(
   typed:
     List<LanguageTools.ProgramTypes.LocatedItem<LanguageTools.ProgramTypes.PackageFn.PackageFn>>)
   : Dict<String, Int64> =
-  let fns = Stdlib.List.flatten([ typed, results.fns ])
+  let fns = List.flatten([ typed, results.fns ])
 
   let hashes =
-    Stdlib.List.flatten(
-      [ results.types |> Stdlib.List.map(fun i -> i.entity.hash)
-        results.values |> Stdlib.List.map(fun i -> i.entity.hash)
-        fns |> Stdlib.List.map(fun i -> i.entity.hash)
-        results.traits |> Stdlib.List.map(fun i -> i.entity.hash)
-        results.impls |> Stdlib.List.map(fun i -> i.entity.hash)
-        results.tests |> Stdlib.List.map(fun i -> i.entity.hash) ])
+    List.flatten(
+      [ results.types |> List.map(fun i -> i.entity.hash)
+        results.values |> List.map(fun i -> i.entity.hash)
+        fns |> List.map(fun i -> i.entity.hash)
+        results.traits |> List.map(fun i -> i.entity.hash)
+        results.impls |> List.map(fun i -> i.entity.hash)
+        results.tests |> List.map(fun i -> i.entity.hash) ])
 
   match Builtin.pmCallerCounts(hashes) with
-  | [] -> Stdlib.Dict.empty
+  | [] -> Dict.empty
   | counts ->
     let byHash =
       counts
-      |> Stdlib.List.map(fun((hash, n)) -> (LanguageTools.ProgramTypes.hashToString(hash), n))
-      |> Stdlib.Dict.fromList
+      |> List.map(fun((hash, n)) -> (LanguageTools.ProgramTypes.hashToString(hash), n))
+      |> Dict.fromList
 
-    Stdlib.Dict.fromList(
-      Stdlib.List.flatten(
-        [ results.types |> Stdlib.List.filterMap(fun i -> calledPath(byHash, i.entity.hash, i))
-          results.values |> Stdlib.List.filterMap(fun i -> calledPath(byHash, i.entity.hash, i))
-          fns |> Stdlib.List.filterMap(fun i -> calledPath(byHash, i.entity.hash, i))
-          results.traits |> Stdlib.List.filterMap(fun i -> calledPath(byHash, i.entity.hash, i))
-          results.impls |> Stdlib.List.filterMap(fun i -> calledPath(byHash, i.entity.hash, i))
-          results.tests |> Stdlib.List.filterMap(fun i -> calledPath(byHash, i.entity.hash, i)) ]))
+    Dict.fromList(
+      List.flatten(
+        [ results.types |> List.filterMap(fun i -> calledPath(byHash, i.entity.hash, i))
+          results.values |> List.filterMap(fun i -> calledPath(byHash, i.entity.hash, i))
+          fns |> List.filterMap(fun i -> calledPath(byHash, i.entity.hash, i))
+          results.traits |> List.filterMap(fun i -> calledPath(byHash, i.entity.hash, i))
+          results.impls |> List.filterMap(fun i -> calledPath(byHash, i.entity.hash, i))
+          results.tests |> List.filterMap(fun i -> calledPath(byHash, i.entity.hash, i)) ]))
 
 
 /// Pair each name with a sort key that puts standard library results first.
@@ -1582,37 +1516,35 @@ let fallbackSuggestions(
   cap: Int64,
   search: String -> LanguageTools.ProgramTypes.Search.SearchResults)
   : Option<FallbackSuggestions> =
-  let words = queryWords(query.text) |> Stdlib.List.unique
-  if
-    query.exactMatch || Stdlib.String.contains(query.text, ".") || Stdlib.List.length(words) < 3
-  then
+  let words = queryWords(query.text) |> List.unique
+  if query.exactMatch || String.contains(query.text, ".") || List.length(words) < 3 then
     None
   else
     words
-    |> Stdlib.List.take(3)
-    |> Stdlib.List.fold(None, fun(found, droppedWord) ->
+    |> List.take(3)
+    |> List.fold(None, fun(found, droppedWord) ->
       match found with
       | Some(_) -> found
       | None ->
         let shorterQuery =
           words
-          |> Stdlib.List.filter(fun word -> word != droppedWord)
-          |> Stdlib.String.join(" ")
+          |> List.filter(fun word -> word != droppedWord)
+          |> String.join(" ")
 
         let results = search(shorterQuery)
         let ranker = rankerFor(shorterQuery)
         let names =
-          Stdlib.List.flatten(
-            [ results.fns |> Stdlib.List.map(fun item -> suggestionWithSortKey(ranker, item))
-              results.types |> Stdlib.List.map(fun item -> suggestionWithSortKey(ranker, item))
-              results.values |> Stdlib.List.map(fun item -> suggestionWithSortKey(ranker, item))
-              results.traits |> Stdlib.List.map(fun item -> suggestionWithSortKey(ranker, item))
-              results.impls |> Stdlib.List.map(fun item -> suggestionWithSortKey(ranker, item))
-              results.tests |> Stdlib.List.map(fun item -> suggestionWithSortKey(ranker, item)) ])
-          |> Stdlib.List.sortBy(fun((key, _)) -> key)
-          |> Stdlib.List.map(Stdlib.Tuple2.second)
-          |> Stdlib.List.unique
-          |> Stdlib.List.take(Stdlib.min(3, cap))
+          List.flatten(
+            [ results.fns |> List.map(fun item -> suggestionWithSortKey(ranker, item))
+              results.types |> List.map(fun item -> suggestionWithSortKey(ranker, item))
+              results.values |> List.map(fun item -> suggestionWithSortKey(ranker, item))
+              results.traits |> List.map(fun item -> suggestionWithSortKey(ranker, item))
+              results.impls |> List.map(fun item -> suggestionWithSortKey(ranker, item))
+              results.tests |> List.map(fun item -> suggestionWithSortKey(ranker, item)) ])
+          |> List.sortBy(fun((key, _)) -> key)
+          |> List.map(Tuple2.second)
+          |> List.unique
+          |> List.take(min(3, cap))
 
         match names with
         | [] -> None
@@ -1633,23 +1565,23 @@ let executeQuery(state: AppState, args: List<String>): AppState =
           currentPage = Page.InteractiveNav(session)
           prompt = Prompt.Editing.clear(state.prompt) }
     | Error(message) ->
-      printErr(message)
+      printError(message)
       failed(state)
   | _ ->
     let parsed = parseArgs(args)
-    if Stdlib.Bool.not(Stdlib.List.isEmpty(parsed.parseErrors)) then
-      printErr(FlagParser.parseErrorsMessage(parsed.parseErrors))
+    if Bool.not(List.isEmpty(parsed.parseErrors)) then
+      printError(FlagParser.parseErrorsMessage(parsed.parseErrors))
       Stderr.usage(usage)
       failed(state)
     else if parsed.limit == None then
-      printErr("--limit requires a positive integer")
+      printError("--limit requires a positive integer")
       failed(state)
     else
-      let rawQueryText = Stdlib.String.join(parsed.queryParts, " ")
+      let rawQueryText = String.join(parsed.queryParts, " ")
       let aliasKeyword = operatorAlias(rawQueryText)
-      let queryText = Stdlib.Option.withDefault(aliasKeyword, rawQueryText)
-      if Stdlib.String.isEmpty(queryText) then
-        printErr("Search query cannot be empty")
+      let queryText = Option.withDefault(aliasKeyword, rawQueryText)
+      if String.isEmpty(queryText) then
+        printError("Search query cannot be empty")
         // "everything of this kind" is a listing, not a search, and `--trait` with no query is
         // the natural way to reach for it.
         printHint(
@@ -1683,10 +1615,10 @@ let executeQuery(state: AppState, args: List<String>): AppState =
         // `size of string` is searched as `length string` too. An exact search means
         // what it says.
         let synonyms = if parsed.exactMatch then [] else synonymQueries(searchText)
-        let alsoSearched = synonyms |> Stdlib.List.map(fun((q, _)) -> q)
+        let alsoSearched = synonyms |> List.map(fun((q, _)) -> q)
         let filtered =
           alsoSearched
-          |> Stdlib.List.fold(
+          |> List.fold(
             LanguageTools.PackageManager.Search.search(
               state.currentBranchId,
               if parsed.exactMatch then query else { query with text = storeText(searchText) }),
@@ -1703,7 +1635,7 @@ let executeQuery(state: AppState, args: List<String>): AppState =
           if
             parsed.exactMatch
             && itemCount(filtered) == 0
-            && Stdlib.Bool.not(Stdlib.List.isEmpty(parsed.entityTypes))
+            && Bool.not(List.isEmpty(parsed.entityTypes))
           then
             LanguageTools.PackageManager.Search.search(
               state.currentBranchId,
@@ -1719,19 +1651,17 @@ let executeQuery(state: AppState, args: List<String>): AppState =
         // `Json.ParseError.Display.display`), so every impl below the search is looked at.
         let implPaths =
           Builtin.pmImplPathsBelow(state.currentBranchId, currentModule)
-          |> Stdlib.List.map(fun path -> (path, true))
-          |> Stdlib.Dict.fromList
+          |> List.map(fun path -> (path, true))
+          |> Dict.fromList
 
-        let isImpl = fun path -> Stdlib.Dict.containsKey(implPaths, Stdlib.String.join(path, "."))
+        let isImpl = fun path -> Dict.containsKey(implPaths, String.join(path, "."))
         // Tests are left out unless asked for. A test is usually named after what
         // it tests, so every search for a function would also list its tests;
         // `dark test run <filter>` and `view --include-tests` are where to find them.
         // Searched for anyway, so the hint below can say how many were left out.
         let showTests =
           parsed.includeTests
-          || Stdlib.List.contains(
-            parsed.entityTypes,
-            LanguageTools.ProgramTypes.Search.EntityType.Test)
+          || List.contains(parsed.entityTypes, LanguageTools.ProgramTypes.Search.EntityType.Test)
 
         let visibleResults = fun raw ->
           let results = Query.filterHidden(raw, depSets, parsed.deprecated, parsed.internal)
@@ -1739,13 +1669,11 @@ let executeQuery(state: AppState, args: List<String>): AppState =
             { results with
                 fns =
                   results.fns
-                  |> Stdlib.List.filter(fun f ->
-                    Stdlib.Bool.not(
-                      isImpl(Stdlib.List.prepend(f.location.modules, f.location.owner))))
-                submodules =
-                  results.submodules |> Stdlib.List.filter(fun m -> Stdlib.Bool.not(isImpl(m))) }
+                  |> List.filter(fun f ->
+                    Bool.not(isImpl(List.prepend(f.location.modules, f.location.owner))))
+                submodules = results.submodules |> List.filter(fun m -> Bool.not(isImpl(m))) }
 
-          let hiddenTests = if showTests then 0 else Stdlib.List.length(results.tests)
+          let hiddenTests = if showTests then 0 else List.length(results.tests)
 
           let results = if showTests then results else { results with tests = [] }
 
@@ -1761,7 +1689,7 @@ let executeQuery(state: AppState, args: List<String>): AppState =
         let (results, hiddenTests, hiddenHelpers) = visibleResults(rawResults)
         let (visibleModules, hiddenModules) =
           if parsed.deprecated == Query.Deprecated.Hide && parsed.entityTypes == [] then
-            Stdlib.List.partition(results.submodules, fun path ->
+            List.partition(results.submodules, fun path ->
               Query.moduleHasVisibleItems(
                 state.currentBranchId,
                 path,
@@ -1772,8 +1700,8 @@ let executeQuery(state: AppState, args: List<String>): AppState =
             (results.submodules, [])
 
         let hiddenDeprecatedModules =
-          Stdlib.Bool.not(parsed.asJson)
-          && Stdlib.List.any(hiddenModules, fun path ->
+          Bool.not(parsed.asJson)
+          && List.any(hiddenModules, fun path ->
             Query.moduleHasVisibleItems(
               state.currentBranchId,
               path,
@@ -1789,52 +1717,44 @@ let executeQuery(state: AppState, args: List<String>): AppState =
         // `bytes to string`: the Stdlib functions by what they take and return. They
         // print in a section of their own, so they leave the name matches.
         let wantsFns =
-          Stdlib.List.isEmpty(parsed.entityTypes)
-          || Stdlib.List.contains(
-            parsed.entityTypes,
-            LanguageTools.ProgramTypes.Search.EntityType.Fn)
+          List.isEmpty(parsed.entityTypes)
+          || List.contains(parsed.entityTypes, LanguageTools.ProgramTypes.Search.EntityType.Fn)
 
         let typed =
           match typeQuery(searchText) with
           | Some((source, target)) when wantsFns ->
             byType(state.currentBranchId, source, target)
-            |> Stdlib.List.filter(fun f -> Stdlib.Bool.not(Query.isHidden(depSets, f.entity.hash)))
+            |> List.filter(fun f -> Bool.not(Query.isHidden(depSets, f.entity.hash)))
           | _ -> []
 
-        let typedPaths = typed |> Stdlib.List.map(fun f -> fullPathOf(f))
+        let typedPaths = typed |> List.map(fun f -> fullPathOf(f))
         let results =
           { results with
               fns =
                 results.fns
-                |> Stdlib.List.filter(fun f ->
-                  Stdlib.Bool.not(Stdlib.List.contains(typedPaths, fullPathOf(f)))) }
+                |> List.filter(fun f -> Bool.not(List.contains(typedPaths, fullPathOf(f)))) }
 
         // Only count submodules when no entity type filter is specified
         let submodulesCount =
-          if Stdlib.List.isEmpty(parsed.entityTypes) then
-            Stdlib.List.length(results.submodules)
-          else
-            0
+          if List.isEmpty(parsed.entityTypes) then List.length(results.submodules) else 0
 
         let totalResults =
-          Stdlib.List.length(results.types)
-          + Stdlib.List.length(results.values)
-          + Stdlib.List.length(results.fns)
-          + Stdlib.List.length(results.traits)
-          + Stdlib.List.length(results.impls)
-          + Stdlib.List.length(results.tests)
-          + Stdlib.List.length(typed)
+          List.length(results.types)
+          + List.length(results.values)
+          + List.length(results.fns)
+          + List.length(results.traits)
+          + List.length(results.impls)
+          + List.length(results.tests)
+          + List.length(typed)
           + submodulesCount
 
         // Ranked by how many items call each result, read once for all of them.
-        let uses = if totalResults == 0 then Stdlib.Dict.empty else callerUses(results, typed)
-        let typed = typed |> Stdlib.List.sortBy(fun f -> typeMatchKey(uses, f))
-        let ranker =
-          rankerWith(searchText, synonyms |> Stdlib.List.map(fun((_, target)) -> target), uses)
-
-        let resultCap = Stdlib.Option.withDefault(parsed.limit, displayCap)
+        let uses = if totalResults == 0 then Dict.empty else callerUses(results, typed)
+        let typed = typed |> List.sortBy(fun f -> typeMatchKey(uses, f))
+        let ranker = rankerWith(searchText, synonyms |> List.map(fun((_, target)) -> target), uses)
+        let resultCap = Option.withDefault(parsed.limit, displayCap)
         let moduleRank =
-          if Stdlib.List.isEmpty(parsed.entityTypes) then
+          if List.isEmpty(parsed.entityTypes) then
             bestModuleRank(searchText, results.submodules)
           else
             9
@@ -1848,12 +1768,12 @@ let executeQuery(state: AppState, args: List<String>): AppState =
               impls = ranked(ranker, results.impls)
               tests = ranked(ranker, results.tests)
               submodules =
-                if Stdlib.List.isEmpty(parsed.entityTypes) then
+                if List.isEmpty(parsed.entityTypes) then
                   results.submodules
-                  |> Stdlib.List.sortBy(fun modulePath ->
-                    let modName = Stdlib.Option.withDefault(Stdlib.List.last(modulePath), "")
-                    let owner = Stdlib.Option.withDefault(Stdlib.List.head(modulePath), "")
-                    let mods = Stdlib.Option.withDefault(Stdlib.List.tail(modulePath), [])
+                  |> List.sortBy(fun modulePath ->
+                    let modName = Option.withDefault(List.last(modulePath), "")
+                    let owner = Option.withDefault(List.head(modulePath), "")
+                    let mods = Option.withDefault(List.tail(modulePath), [])
                     rankKey(ranker, owner, mods, modName))
                 else
                   [] }
@@ -1861,7 +1781,7 @@ let executeQuery(state: AppState, args: List<String>): AppState =
         // Suffix orders sections on a rank tie. Modules are navigation, not the
         // usual discovery target, so they sort last - a wall of namespace
         // matches shouldn't precede an equally-ranked fn/type/value hit.
-        let moduleKey = Stdlib.String.padEnd($"{Stdlib.display(moduleRank)}1", '9', rankKeyHead)
+        let moduleKey = String.padEnd($"{display(moduleRank)}1", '9', rankKeyHead)
         let sectionKeys =
           [ ($"{moduleKey}4", "module")
             ($"{bestItemKey(ranker, results.types)}1", "type")
@@ -1873,8 +1793,8 @@ let executeQuery(state: AppState, args: List<String>): AppState =
 
         let order =
           sectionKeys
-          |> Stdlib.List.sortBy(fun((key, _)) -> key)
-          |> Stdlib.List.map(fun((_, tag)) -> tag)
+          |> List.sortBy(fun((key, _)) -> key)
+          |> List.map(fun((_, tag)) -> tag)
 
         let found =
           if totalResults > 0 then
@@ -1883,7 +1803,7 @@ let executeQuery(state: AppState, args: List<String>): AppState =
             // The closest matches weigh every word; dropping one word at a time is the older
             // fallback, used when they find nothing.
             let missed = nothingFound(state.currentBranchId, query)
-            if Stdlib.Bool.not(Stdlib.List.isEmpty(missed.partial)) then
+            if Bool.not(List.isEmpty(missed.partial)) then
               missed
             else
               let fallback = fallbackSuggestions(query, resultCap, fun text ->
@@ -1902,10 +1822,10 @@ let executeQuery(state: AppState, args: List<String>): AppState =
         if parsed.asJson then
           let shownTyped =
             match typeQuery(searchText) with
-            | Some(_) -> Stdlib.List.take(typed, resultCap)
+            | Some(_) -> List.take(typed, resultCap)
             | None -> []
 
-          Stdlib.printLine(
+          printLine(
             jsonOutput(
               state.currentBranchId,
               queryText,
@@ -1914,35 +1834,32 @@ let executeQuery(state: AppState, args: List<String>): AppState =
               order,
               shownTyped,
               { results with
-                  types = Stdlib.List.take(results.types, resultCap)
-                  values = Stdlib.List.take(results.values, resultCap)
-                  fns = Stdlib.List.take(results.fns, resultCap)
-                  traits = Stdlib.List.take(results.traits, resultCap)
-                  impls = Stdlib.List.take(results.impls, resultCap)
-                  tests = Stdlib.List.take(results.tests, resultCap)
-                  submodules = Stdlib.List.take(results.submodules, resultCap) }))
+                  types = List.take(results.types, resultCap)
+                  values = List.take(results.values, resultCap)
+                  fns = List.take(results.fns, resultCap)
+                  traits = List.take(results.traits, resultCap)
+                  impls = List.take(results.impls, resultCap)
+                  tests = List.take(results.tests, resultCap)
+                  submodules = List.take(results.submodules, resultCap) }))
         else if totalResults == 0 then
-          Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.dimText($"No results found for: {queryText}"))
+          printErrorLine(Cli.UI.Colors.dimText($"No results found for: {queryText}"))
           printHiddenModulesHint()
           operatorHint(state.currentBranchId, rawQueryText)
           hiddenTestsHint(hiddenTests)
           hiddenHelpersHint(hiddenHelpers)
           match conceptNote(queryText) with
-          | Some(note) -> Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint(note))
+          | Some(note) -> printNote(note)
           | None -> ()
 
-          nothingFoundLines(found)
-          |> Stdlib.List.iter(fun line -> Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint(line)))
-
-          Stdlib.printErrorLine("")
+          nothingFoundLines(found) |> List.iter(fun line -> printNote(line))
+          printErrorLine("")
         else
           if parsed.mode == DisplayMode.Detailed then
-            Stdlib.printLine(Stdlib.Cli.UI.Colors.boldText($"Search results for: {queryText}"))
+            printLine(Cli.UI.Colors.boldText($"Search results for: {queryText}"))
 
           printHiddenModulesHint()
           match aliasKeyword with
-          | Some(kw) ->
-            Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint($"  ({rawQueryText} is {kw})"))
+          | Some(kw) -> printNote($"  ({rawQueryText} is {kw})")
           | None -> ()
 
           operatorHint(state.currentBranchId, rawQueryText)
@@ -1951,43 +1868,43 @@ let executeQuery(state: AppState, args: List<String>): AppState =
           | qs ->
             let shown =
               qs
-              |> Stdlib.List.map(fun q -> $"`{q}`")
-              |> Stdlib.String.join(", ")
+              |> List.map(fun q -> $"`{q}`")
+              |> String.join(", ")
 
-            Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint($"  (also searched {shown})"))
+            printNote($"  (also searched {shown})")
 
           match conceptNote(queryText) with
-          | Some(note) -> Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint(note))
+          | Some(note) -> printNote(note)
           | None -> ()
 
-          if parsed.mode == DisplayMode.Detailed then Stdlib.printLine("")
+          if parsed.mode == DisplayMode.Detailed then printLine("")
           match typeQuery(searchText) with
-          | Some((source, target)) when Stdlib.Bool.not(Stdlib.List.isEmpty(typed)) ->
+          | Some((source, target)) when Bool.not(List.isEmpty(typed)) ->
             if parsed.mode == DisplayMode.Detailed then
-              Stdlib.printLine(
+              printLine(
                 $"{Glyphs.forKind("fn")} Functions from {typeLabel(source)} to {typeLabel(target)}:")
 
-            let shownTyped = Stdlib.List.take(typed, resultCap)
+            let shownTyped = List.take(typed, resultCap)
             shownTyped
-            |> Stdlib.List.iter(fun item ->
+            |> List.iter(fun item ->
               let ctx = contextFor(state.currentBranchId, item)
               let sigBody = Signatures.formatFn(ctx, item.entity)
-              let line = $"{fullPathOf(item)} {Stdlib.Cli.UI.Colors.dimText(sigBody)}"
-              Stdlib.printLine(withOptionalDoc(parsed.withDocs, line, item.entity.description)))
+              let line = $"{fullPathOf(item)} {Cli.UI.Colors.dimText(sigBody)}"
+              printLine(withOptionalDoc(parsed.withDocs, line, item.entity.description)))
 
             if parsed.mode == DisplayMode.Detailed then
-              overflowNote(Stdlib.List.length(typed), Stdlib.List.length(shownTyped))
-              Stdlib.printLine("")
+              overflowNote(List.length(typed), List.length(shownTyped))
+              printLine("")
           | _ -> ()
 
           let named =
-            Stdlib.List.flatten(
-              [ results.types |> Stdlib.List.map(fun i -> i.location)
-                results.values |> Stdlib.List.map(fun i -> i.location)
-                results.fns |> Stdlib.List.map(fun i -> i.location)
-                results.traits |> Stdlib.List.map(fun i -> i.location)
-                results.impls |> Stdlib.List.map(fun i -> i.location)
-                results.tests |> Stdlib.List.map(fun i -> i.location) ])
+            List.flatten(
+              [ results.types |> List.map(fun i -> i.location)
+                results.values |> List.map(fun i -> i.location)
+                results.fns |> List.map(fun i -> i.location)
+                results.traits |> List.map(fun i -> i.location)
+                results.impls |> List.map(fun i -> i.location)
+                results.tests |> List.map(fun i -> i.location) ])
 
           if
             typed == [] && submodulesCount == 0 && named != [] && onlyDocMatches(ranker, named)
@@ -1998,16 +1915,16 @@ let executeQuery(state: AppState, args: List<String>): AppState =
               else
                 $"  (no name matches `{queryText}`; these mention it in their docs)"
 
-            Stdlib.printErrorLine(Stdlib.Cli.UI.Colors.hint(hint))
+            printNote(hint)
           else
             ()
 
           let badges =
             Permissions.Command.requirementBadges(
-              Stdlib.List.take(results.fns, resultCap) |> Stdlib.List.map(fun i -> i.entity.hash))
+              List.take(results.fns, resultCap) |> List.map(fun i -> i.entity.hash))
 
           order
-          |> Stdlib.List.iter(fun tag ->
+          |> List.iter(fun tag ->
             match tag with
             | "function" ->
               renderSection(parsed.mode, "function", resultCap, results.fns, fun item ->
@@ -2015,12 +1932,10 @@ let executeQuery(state: AppState, args: List<String>): AppState =
                 let ctx = contextFor(state.currentBranchId, item)
                 let sigBody = Signatures.formatFn(ctx, item.entity)
                 let badge =
-                  Stdlib.Cli.UI.Colors.dimText(
-                    Stdlib.Dict.get(badges, item.entity.hash) |> Stdlib.Option.withDefault(""))
+                  Cli.UI.Colors.dimText(
+                    Dict.get(badges, item.entity.hash) |> Option.withDefault(""))
 
-                let line =
-                  $"{fullPathOf(item)} {Stdlib.Cli.UI.Colors.dimText(sigBody)}{mark} {badge}"
-
+                let line = $"{fullPathOf(item)} {Cli.UI.Colors.dimText(sigBody)}{mark} {badge}"
                 withOptionalDoc(parsed.withDocs, line, item.entity.description))
             | "value" ->
               renderSection(parsed.mode, "value", resultCap, results.values, fun item ->
@@ -2036,9 +1951,9 @@ let executeQuery(state: AppState, args: List<String>): AppState =
                 // a big enum is one long line; at a terminal it is clipped, and `view` has it all
                 let defn =
                   let full = Signatures.formatType(ctx, fullPathOf(item), item.entity)
-                  if Stdlib.Cli.Sys.isTerminal(1) then
-                    let size = Stdlib.Cli.Tui.TerminalSession.currentSize()
-                    Stdlib.Cli.Tui.Text.clipMarked(full, size.width - 2)
+                  if Cli.Sys.isTerminal(1) then
+                    let size = Cli.Tui.TerminalSession.currentSize()
+                    Cli.Tui.Text.clipMarked(full, size.width - 2)
                   else
                     full
 
@@ -2061,9 +1976,8 @@ let executeQuery(state: AppState, args: List<String>): AppState =
 
                 let line =
                   match Impls.callExamples(state.currentBranchId, ctx, item.entity) with
-                  | [] -> $"{fullPathOf(item)} {Stdlib.Cli.UI.Colors.dimText(header)}{mark}"
-                  | calls ->
-                    $"{Stdlib.String.join(calls, ", ")}  {Stdlib.Cli.UI.Colors.dimText(header)}{mark}"
+                  | [] -> $"{fullPathOf(item)} {Cli.UI.Colors.dimText(header)}{mark}"
+                  | calls -> $"{String.join(calls, ", ")}  {Cli.UI.Colors.dimText(header)}{mark}"
 
                 withOptionalDoc(parsed.withDocs, line, item.entity.description))
             | "test" ->
@@ -2074,30 +1988,30 @@ let executeQuery(state: AppState, args: List<String>): AppState =
                   $"{fullPathOf(item)}{mark}",
                   item.entity.description))
             | "module" ->
-              if Stdlib.Bool.not(Stdlib.List.isEmpty(results.submodules)) then
+              if Bool.not(List.isEmpty(results.submodules)) then
                 if parsed.mode == DisplayMode.Detailed then
-                  Stdlib.printLine(Display.getSectionHeader("module"))
+                  printLine(Display.getSectionHeader("module"))
 
                 let sortedMods = results.submodules
-                let shownMods = Stdlib.List.take(sortedMods, resultCap)
+                let shownMods = List.take(sortedMods, resultCap)
                 shownMods
-                |> Stdlib.List.iter(fun modulePath ->
-                  let moduleStr = Stdlib.String.join(modulePath, ".")
+                |> List.iter(fun modulePath ->
+                  let moduleStr = String.join(modulePath, ".")
                   let mark =
                     if
                       parsed.deprecated == Query.Deprecated.Show
-                      && Stdlib.Bool.not(
+                      && Bool.not(
                         Query.moduleHasActiveItems(state.currentBranchId, modulePath, depSets))
                     then
                       " (deprecated)"
                     else
                       ""
 
-                  Stdlib.printLine(moduleStr + mark))
+                  printLine(moduleStr + mark))
 
                 if parsed.mode == DisplayMode.Detailed then
-                  overflowNote(Stdlib.List.length(sortedMods), Stdlib.List.length(shownMods))
-                  Stdlib.printLine("")
+                  overflowNote(List.length(sortedMods), List.length(shownMods))
+                  printLine("")
               else
                 ()
             | _ -> ())
@@ -2106,8 +2020,8 @@ let executeQuery(state: AppState, args: List<String>): AppState =
           hiddenHelpersHint(hiddenHelpers)
           if
             parsed.mode == DisplayMode.Detailed
-            && Stdlib.Bool.not(parsed.withDocs)
-            && Stdlib.Bool.not(parsed.batch)
+            && Bool.not(parsed.withDocs)
+            && Bool.not(parsed.batch)
           then
             printHint("--with-docs shows doc comments")
           else
@@ -2124,22 +2038,16 @@ let execute(state: AppState, args: List<String>): AppState =
     // A name has no spaces, so several words under --exact are several names, not one
     // phrase that nothing could match exactly. Several dotted words, such as
     // `Int64.toUInt32 UInt32.toInt64`, are several names too.
-    let dotted = fun q ->
-      Stdlib.String.contains(q, ".") && Stdlib.Bool.not(Stdlib.String.contains(q, " "))
-
+    let dotted = fun q -> String.contains(q, ".") && Bool.not(String.contains(q, " "))
     let several =
       parsed.batch
-      || Stdlib.List.length(parsed.queryParts) > 1
-         && (parsed.exactMatch || Stdlib.List.all(parsed.queryParts, dotted))
+      || List.length(parsed.queryParts) > 1
+         && (parsed.exactMatch || List.all(parsed.queryParts, dotted))
 
-    if
-      Stdlib.Bool.not(several)
-      || Stdlib.Bool.not(Stdlib.List.isEmpty(parsed.parseErrors))
-      || parsed.limit == None
-    then
+    if Bool.not(several) || Bool.not(List.isEmpty(parsed.parseErrors)) || parsed.limit == None then
       executeQuery(state, args)
-    else if Stdlib.List.isEmpty(parsed.queryParts) then
-      printErr("Batch search requires at least one query")
+    else if List.isEmpty(parsed.queryParts) then
+      printError("Batch search requires at least one query")
       Stderr.usage(usage)
       failed(state)
     else
@@ -2147,20 +2055,20 @@ let execute(state: AppState, args: List<String>): AppState =
       // limit and filters. This keeps the value in `--limit 5` out of the search terms.
       let p = FlagParser.parse(argSpec, args)
       let flags =
-        Stdlib.List.flatten(
+        List.flatten(
           [ [ "--batch" ]
-            p.flags |> Stdlib.List.filter(fun flag -> flag != "--batch")
+            p.flags |> List.filter(fun flag -> flag != "--batch")
             p.options
-            |> Stdlib.List.map(fun((key, value)) -> [ key, value ])
-            |> Stdlib.List.flatten ])
+            |> List.map(fun((key, value)) -> [ key, value ])
+            |> List.flatten ])
 
       parsed.queryParts
-      |> Stdlib.List.iter(fun query ->
-        let queryArgs = Stdlib.List.concat(flags, [ "--", query ])
+      |> List.iter(fun query ->
+        let queryArgs = List.concat(flags, [ "--", query ])
         let _ = executeQuery(state, queryArgs)
         ())
 
-      if parsed.mode == DisplayMode.Detailed && Stdlib.Bool.not(parsed.withDocs) then
+      if parsed.mode == DisplayMode.Detailed && Bool.not(parsed.withDocs) then
         printHint("--with-docs shows doc comments")
       else
         ()
@@ -2220,14 +2128,14 @@ let help(state: AppState): String =
     "module a qualified query names."
     "Use 'nav' to change your current location first if needed."
     "" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let complete(_state: AppState, args: List<String>): List<Completion.CompletionItem> =
   // Offer flag completions when typing --
-  match Stdlib.List.last(args) with
+  match List.last(args) with
   | Some(lastArg) ->
-    if Stdlib.String.startsWith(lastArg, "--") then
+    if String.startsWith(lastArg, "--") then
       [ "--batch"
         "--limit"
         "--type"
@@ -2243,8 +2151,8 @@ let complete(_state: AppState, args: List<String>): List<Completion.CompletionIt
         "--include-deprecated"
         "--include-internal"
         "--include-tests" ]
-      |> Stdlib.List.filter(fun flag -> Stdlib.String.startsWith(flag, lastArg))
-      |> Stdlib.List.map(Completion.simple)
+      |> List.filter(fun flag -> String.startsWith(flag, lastArg))
+      |> List.map(Completion.simple)
     else
       []
   | None -> []

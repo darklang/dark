@@ -35,7 +35,7 @@ command-line arguments, or nothing, and returns an `Int64`, the exit code, or
 
 ```
 let hello(args: List<String>): Int64 =
-  Stdlib.printLine("Hello, World!")
+  printLine("Hello, World!")
   0
 ```
 
@@ -103,8 +103,8 @@ now:
 compiler:
 
 ```text
-$ dark compile --check Stdlib.English.toOrdinal Me.Tools.listFns
-compiles      Stdlib.English.toOrdinal   no effects
+$ dark compile --check English.toOrdinal Me.Tools.listFns
+compiles      English.toOrdinal   no effects
 needs dark    Me.Tools.listFns           reads the package store, via ...
 ```
 
@@ -112,7 +112,7 @@ It exits with code 1 if any of them won't compile. `--json` gives one object
 for each function:
 
 ```bash
-dark compile --check --json Stdlib.English.toOrdinal Me.Tools.listFns
+dark compile --check --json English.toOrdinal Me.Tools.listFns
 ```
 
 `--check` reads and type-checks the code; only `dark compile <fn>` runs the

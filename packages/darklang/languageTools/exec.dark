@@ -30,7 +30,7 @@ type ParkedOn =
   | RareOpcode
 
   /// `Host.await`: one of these.
-  | Events(List<Stdlib.Host.EventSpec>)
+  | Events(List<Host.EventSpec>)
 
   /// `Exec.await`: this process finishing.
   | Process(Uuid)

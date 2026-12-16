@@ -160,26 +160,26 @@ type Formatted =
 /// printed when the item can't be, or when printing it would lose a comment.
 let sourceOf(file: File, d: Declaration): String =
   linesOf(file, d)
-  |> Stdlib.List.map(fun line -> unindented(d, line))
-  |> Stdlib.String.join("\n")
+  |> List.map(fun line -> unindented(d, line))
+  |> String.join("\n")
 
 
 /// <param d>'s lines of <param file>, exactly as written.
 let linesOf(file: File, d: Declaration): List<String> =
   // a slice: `dropFirst` then `first` copied the rest of the file for every declaration
   let text =
-    match Stdlib.String.slice(file.text, d.startOffset, d.endOffset) with
+    match String.slice(file.text, d.startOffset, d.endOffset) with
     | Ok(text) -> text
-    | Error(_) -> Stdlib.String.dropFirst(file.text, d.startOffset)
+    | Error(_) -> String.dropFirst(file.text, d.startOffset)
 
-  Stdlib.String.split(text, "\n")
+  String.split(text, "\n")
 
 
 /// <param line> of <param d> less <param d>'s own indentation and any trailing spaces.
 let unindented(d: Declaration, line: String): String =
-  let trimmed = Stdlib.String.trimEnd(line)
-  let lead = Stdlib.String.length(trimmed) - Stdlib.String.length(Stdlib.String.trimStart(trimmed))
-  Stdlib.String.dropFirst(trimmed, Stdlib.min(d.column, lead))
+  let trimmed = String.trimEnd(line)
+  let lead = String.length(trimmed) - String.length(String.trimStart(trimmed))
+  String.dropFirst(trimmed, min(d.column, lead))
 
 
 /// A packed position's row.
@@ -208,80 +208,77 @@ let placeComments(file: File): List<Comment> =
   | raws ->
     let trailingOf(c: RawComment): Bool =
       c.previousEnd >= 0
-      && Stdlib.Bool.not(Stdlib.List.contains(opensLine, c.previousToken))
+      && Bool.not(List.contains(opensLine, c.previousToken))
       && c.line == c.previousEnd
 
     // Only the rows and positions some comment asks about, collected in one walk of the nodes.
     let rowsAsked =
       raws
-      |> Stdlib.List.filter(trailingOf)
-      |> Stdlib.List.map(fun c -> (Stdlib.display(c.line), ()))
-      |> Stdlib.Dict.fromList
+      |> List.filter(trailingOf)
+      |> List.map(fun c -> (display(c.line), ()))
+      |> Dict.fromList
 
     let startsAsked =
       raws
-      |> Stdlib.List.filter(fun c -> Stdlib.Bool.not(trailingOf(c)))
-      |> Stdlib.List.map(fun c -> c.nextStarts)
-      |> Stdlib.List.flatten
-      |> Stdlib.List.map(fun p -> (Stdlib.display(p), ()))
-      |> Stdlib.Dict.fromList
+      |> List.filter(fun c -> Bool.not(trailingOf(c)))
+      |> List.map(fun c -> c.nextStarts)
+      |> List.flatten
+      |> List.map(fun p -> (display(p), ()))
+      |> Dict.fromList
 
     // The outermost node starting at each asked position (the first of the widest, in the order
     // lowering noted them), and the nodes ending on each asked row, as (end column, start, id).
     let (startingAt, endingOn) =
       file.ranges
-      |> Stdlib.List.fold((Stdlib.Dict.empty, Stdlib.Dict.empty), fun(acc, node) ->
+      |> List.fold((Dict.empty, Dict.empty), fun(acc, node) ->
         let (starting, ending) = acc
         let (id, start, finish) = node
-        let startKey = Stdlib.display(start)
+        let startKey = display(start)
         let starting =
-          if Stdlib.Dict.containsKey(startsAsked, startKey) then
-            match Stdlib.Dict.get(starting, startKey) with
+          if Dict.containsKey(startsAsked, startKey) then
+            match Dict.get(starting, startKey) with
             | Some((_, widest)) when widest >= finish -> starting
-            | _ -> Stdlib.Dict.set(starting, startKey, (id, finish))
+            | _ -> Dict.set(starting, startKey, (id, finish))
           else
             starting
 
-        let rowKey = Stdlib.display(rowOf(finish))
+        let rowKey = display(rowOf(finish))
         let ending =
-          if Stdlib.Dict.containsKey(rowsAsked, rowKey) then
-            let earlier = Stdlib.Dict.get(ending, rowKey) |> Stdlib.Option.withDefault([])
-            Stdlib.Dict.set(
-              ending,
-              rowKey,
-              Stdlib.List.append(earlier, (columnOf(finish), start, id)))
+          if Dict.containsKey(rowsAsked, rowKey) then
+            let earlier = Dict.get(ending, rowKey) |> Option.withDefault([])
+            Dict.set(ending, rowKey, List.append(earlier, (columnOf(finish), start, id)))
           else
             ending
 
         (starting, ending))
 
     let lastEndingBefore(row: Int64, column: Int64): String =
-      Stdlib.Dict.get(endingOn, Stdlib.display(row))
-      |> Stdlib.Option.withDefault([])
-      |> Stdlib.List.filter(fun n ->
+      Dict.get(endingOn, display(row))
+      |> Option.withDefault([])
+      |> List.filter(fun n ->
         let (endColumn, _, _) = n
         endColumn <= column)
-      |> Stdlib.List.sortBy(fun n ->
+      |> List.sortBy(fun n ->
         let (endColumn, start, _) = n
         (0 - endColumn, start))
-      |> Stdlib.List.head
-      |> Stdlib.Option.map(fun n ->
+      |> List.head
+      |> Option.map(fun n ->
         let (_, _, id) = n
         id)
-      |> Stdlib.Option.withDefault("")
+      |> Option.withDefault("")
 
     let nodeFrom(c: RawComment): String =
       c.nextStarts
-      |> Stdlib.List.filterMap(fun p ->
-        Stdlib.Dict.get(startingAt, Stdlib.display(p))
-        |> Stdlib.Option.map(fun found ->
+      |> List.filterMap(fun p ->
+        Dict.get(startingAt, display(p))
+        |> Option.map(fun found ->
           let (id, _) = found
           id))
-      |> Stdlib.List.head
-      |> Stdlib.Option.withDefault("")
+      |> List.head
+      |> Option.withDefault("")
 
     raws
-    |> Stdlib.List.map(fun c ->
+    |> List.map(fun c ->
       let trailing = trailingOf(c)
       Comment
         { row = if trailing then c.line else c.nextLine
@@ -294,21 +291,18 @@ let placeComments(file: File): List<Comment> =
 
 /// Every `///` line in <param source>, in order and trimmed.
 let docLines(source: String): List<String> =
-  docLinesOf(Stdlib.String.split(source, "\n"))
+  docLinesOf(String.split(source, "\n"))
 
 
 /// Every `///` line in <param lines>, in order and trimmed.
 let docLinesOf(lines: List<String>): List<String> =
   lines
-  |> Stdlib.List.filter(fun l -> Stdlib.String.contains(l, "///"))
-  |> Stdlib.List.map(fun l ->
-    let t = Stdlib.String.trim(l)
+  |> List.filter(fun l -> String.contains(l, "///"))
+  |> List.map(fun l ->
+    let t = String.trim(l)
     // A record's first field has its `///` after the `{`.
-    if Stdlib.String.startsWith(t, "{ ///") then
-      Stdlib.String.dropFirst(t, 2)
-    else
-      t)
-  |> Stdlib.List.filter(fun l -> Stdlib.String.startsWith(l, "///"))
+    if String.startsWith(t, "{ ///") then String.dropFirst(t, 2) else t)
+  |> List.filter(fun l -> String.startsWith(l, "///"))
 
 
 /// What <param d> is called, for saying it was printed as written.
@@ -323,30 +317,29 @@ let declarationName(file: File, d: Declaration): String =
   | Impl(_, _, _) -> "impl"
   | Verbatim ->
     sourceOf(file, d)
-    |> Stdlib.String.split("\n")
-    |> Stdlib.List.filter(fun l ->
-      Stdlib.Bool.not(Stdlib.String.startsWith(Stdlib.String.trim(l), "//")))
-    |> Stdlib.List.head
-    |> Stdlib.Option.withDefault("")
-    |> Stdlib.String.trim
+    |> String.split("\n")
+    |> List.filter(fun l -> Bool.not(String.startsWith(String.trim(l), "//")))
+    |> List.head
+    |> Option.withDefault("")
+    |> String.trim
 
 
 /// <param s> with every line that has text indented by <param n> spaces.
 let indentLines(s: String, n: Int64): String =
-  let pad = Stdlib.String.checkedRepeat(" ", n) |> Stdlib.Result.withDefault("")
+  let pad = String.checkedRepeat(" ", n) |> Result.withDefault("")
   s
-  |> Stdlib.String.split("\n")
-  |> Stdlib.List.map(fun l -> if l == "" then l else pad + l)
-  |> Stdlib.String.join("\n")
+  |> String.split("\n")
+  |> List.map(fun l -> if l == "" then l else pad + l)
+  |> String.join("\n")
 
 
 /// <param cs> grouped by <param key>, in order.
 let byKey(cs: List<Comment>, key: Comment -> String): Dict<String, List<Comment>> =
   cs
-  |> Stdlib.List.fold(Stdlib.Dict.empty, fun(acc, c) ->
+  |> List.fold(Dict.empty, fun(acc, c) ->
     let k = key(c)
-    let earlier = Stdlib.Dict.get(acc, k) |> Stdlib.Option.withDefault([])
-    Stdlib.Dict.set(acc, k, Stdlib.List.append(earlier, c)))
+    let earlier = Dict.get(acc, k) |> Option.withDefault([])
+    Dict.set(acc, k, List.append(earlier, c)))
 
 
 /// The line <param d>'s code starts on, after its `///` lines.
@@ -358,10 +351,10 @@ let codeRow(file: File, d: Declaration): Int64 =
 let codeRowIn(d: Declaration, lines: List<String>): Int64 =
   let docLines =
     lines
-    |> Stdlib.List.takeWhile(fun l ->
-      let t = Stdlib.String.trim(l)
-      t == "" || Stdlib.String.startsWith(t, "//"))
-    |> Stdlib.List.length
+    |> List.takeWhile(fun l ->
+      let t = String.trim(l)
+      t == "" || String.startsWith(t, "//"))
+    |> List.length
 
   d.row + docLines
 
@@ -381,8 +374,8 @@ let implBlock(
     | args ->
       let argsPart =
         args
-        |> Stdlib.List.map(fun a -> PrettyPrinter.ProgramTypes.typeReference(ctx, a))
-        |> Stdlib.String.join(", ")
+        |> List.map(fun a -> PrettyPrinter.ProgramTypes.typeReference(ctx, a))
+        |> String.join(", ")
 
       $"{name}<{argsPart}>"
 
@@ -393,21 +386,21 @@ let implBlock(
   let memberCtx = { ctx with width = ctx.width - 2, currentModule = memberPath }
   let body =
     members
-    |> Stdlib.List.map(fun m ->
+    |> List.map(fun m ->
       match m with
       | Declared(name, fn) -> PrettyPrinter.ProgramTypes.packageFnNamed(memberCtx, name, fn)
       | Named(name) ->
         let target =
           i.methods
-          |> Stdlib.List.findFirst(fun pair -> Stdlib.Tuple2.first(pair) == name)
-          |> Stdlib.Option.map(fun pair ->
+          |> List.findFirst(fun pair -> Tuple2.first(pair) == name)
+          |> Option.map(fun pair ->
             PrettyPrinter.ProgramTypes.NameResolution.fnName(
               { ctx with currentModule = [] },
-              Stdlib.Tuple2.second(pair)))
-          |> Stdlib.Option.withDefault(name)
+              Tuple2.second(pair)))
+          |> Option.withDefault(name)
 
         $"let {PrettyPrinter.formatName(name)} = {target}")
-    |> Stdlib.String.join("\n\n")
+    |> String.join("\n\n")
 
   PrettyPrinter.ProgramTypes.formatDocComment(i.description) + head + "\n" + indentLines(body, 2)
 
@@ -438,24 +431,24 @@ let declaration(
   // `///`. Printed as written, a declaration's source already holds the ones inside it.
   let (above, inside) =
     own
-    |> Stdlib.List.partition(fun c ->
+    |> List.partition(fun c ->
       c.row == start
-      && Stdlib.Bool.not(c.trailing)
+      && Bool.not(c.trailing)
       && (c.line < d.row
           || (match d.item with
               | Verbatim -> false
               | _ -> true)))
 
-  let (trailingInside, leadingInside) = inside |> Stdlib.List.partition(fun c -> c.trailing)
+  let (trailingInside, leadingInside) = inside |> List.partition(fun c -> c.trailing)
 
   // With the blank line the source had between them and the declaration, if it had one.
   let aboveText =
     let text =
       above
-      |> Stdlib.List.map(fun c -> c.text + "\n")
-      |> Stdlib.String.join("")
+      |> List.map(fun c -> c.text + "\n")
+      |> String.join("")
 
-    match Stdlib.List.last(above) with
+    match List.last(above) with
     | Some(last) -> if last.line + 1 < d.row then text + "\n" else text
     | None -> text
 
@@ -470,7 +463,7 @@ let declaration(
         comments = byKey(leadingInside, fun c -> c.node)
         trailingComments = byKey(trailingInside, fun c -> c.node)
         compactFnBody = layout == FnLayout.Compact
-        hasComments = Stdlib.Bool.not(Stdlib.List.isEmpty(inside))
+        hasComments = Bool.not(List.isEmpty(inside))
         knownBindings = Some(known)
         bareNumbers = Some(bare) }
 
@@ -493,11 +486,11 @@ let declaration(
     // A module's `///` lines are its own; nothing lowers them, so they come from the source.
     let docText =
       lines
-      |> Stdlib.List.take(start - d.row)
-      |> Stdlib.List.map(fun l -> unindented(d, l) + "\n")
-      |> Stdlib.String.join("")
+      |> List.take(start - d.row)
+      |> List.map(fun l -> unindented(d, l) + "\n")
+      |> String.join("")
 
-    let innerPath = Stdlib.List.concat(path, Stdlib.String.split(name, "."))
+    let innerPath = List.concat(path, String.split(name, "."))
     if header then
       let (body, names) = declarations(branchId, known, bare, width, file, innerPath, own, inner)
       (aboveText, docText + $"module {name}\n\n" + body, names)
@@ -513,7 +506,7 @@ let declaration(
       // So does every `///` line: one the declaration can't store, inside a type reference, say,
       // isn't printed.
       if
-        Stdlib.List.all(inside, fun c -> Stdlib.String.contains(text, c.text))
+        List.all(inside, fun c -> String.contains(text, c.text))
         && docLines(text) == docLinesOf(lines)
       then
         (aboveText, text, [])
@@ -533,7 +526,7 @@ let widthFor(width: Int64, path: List<String>, d: Declaration): Int64 =
   match d.item with
   | Module(_, _, _) -> width
   | Test(_, _) -> width - testNarrowing
-  | _ -> if Stdlib.List.contains(path, "Tests") then width - testNarrowing else width
+  | _ -> if List.contains(path, "Tests") then width - testNarrowing else width
 
 
 /// Declarations in order, with the blank lines between them: one between two that each fit on
@@ -553,20 +546,20 @@ let declarations(
   // splits them.
   let owns =
     ds
-    |> Stdlib.List.fold(([], comments), fun(acc, d) ->
+    |> List.fold(([], comments), fun(acc, d) ->
       let (out, rest) = acc
-      let rest = rest |> Stdlib.List.dropWhile(fun c -> c.row < d.row)
-      let own = rest |> Stdlib.List.takeWhile(fun c -> c.row <= d.endRow)
-      (Stdlib.List.prepend(out, own), Stdlib.List.drop(rest, Stdlib.List.length(own))))
-    |> Stdlib.Tuple2.first
-    |> Stdlib.List.reverse
+      let rest = rest |> List.dropWhile(fun c -> c.row < d.row)
+      let own = rest |> List.takeWhile(fun c -> c.row <= d.endRow)
+      (List.prepend(out, own), List.drop(rest, List.length(own))))
+    |> Tuple2.first
+    |> List.reverse
 
   // A fn's body goes on a line of its own, except in a run of three or more short fns with no
   // `///` and no comment above them, each written on one line and still fitting on one: those
   // read as a list.
   let short =
-    Stdlib.List.zipShortest(ds, owns)
-    |> Stdlib.List.map(fun pair ->
+    List.zipShortest(ds, owns)
+    |> List.map(fun pair ->
       let (d, own) = pair
       match d.item with
       | Fn(_, fn) ->
@@ -583,11 +576,7 @@ let declarations(
               own,
               d)
 
-          if
-            above == ""
-            && Stdlib.List.isEmpty(names)
-            && Stdlib.Bool.not(Stdlib.String.contains(text, "\n"))
-          then
+          if above == "" && List.isEmpty(names) && Bool.not(String.contains(text, "\n")) then
             Some((above, text, names))
           else
             None
@@ -598,16 +587,16 @@ let declarations(
   // The length of the run of short fns each one is in.
   let runs =
     short
-    |> Stdlib.List.fold([], fun(acc, s) ->
+    |> List.fold([], fun(acc, s) ->
       match s, acc with
-      | Some(_), [n, ...] when n > 0 -> Stdlib.List.prepend(acc, n + 1)
-      | Some(_), _ -> Stdlib.List.prepend(acc, 1)
-      | None, _ -> Stdlib.List.prepend(acc, 0))
+      | Some(_), [n, ...] when n > 0 -> List.prepend(acc, n + 1)
+      | Some(_), _ -> List.prepend(acc, 1)
+      | None, _ -> List.prepend(acc, 0))
     |> (fun counts ->
           // `counts` is reversed, each entry the run's length so far; spread each run's total back
           // over its members.
           counts
-          |> Stdlib.List.fold(([], 0), fun(acc, n) ->
+          |> List.fold(([], 0), fun(acc, n) ->
             let (out, total) = acc
             let t =
               if n == 0 then
@@ -617,12 +606,12 @@ let declarations(
               else
                 n
 
-            (Stdlib.List.prepend(out, t), if n <= 1 then 0 else t))
-          |> Stdlib.Tuple2.first)
+            (List.prepend(out, t), if n <= 1 then 0 else t))
+          |> Tuple2.first)
 
   let printed =
-    Stdlib.List.zipShortest(Stdlib.List.zipShortest(Stdlib.List.zipShortest(ds, owns), short), runs)
-    |> Stdlib.List.map(fun quad ->
+    List.zipShortest(List.zipShortest(List.zipShortest(ds, owns), short), runs)
+    |> List.map(fun quad ->
       let (((d, own), s), run) = quad
       match s with
       | Some(compact) when run >= 3 -> compact
@@ -641,39 +630,39 @@ let declarations(
   // One blank line between two declarations that each fit on a line, and two otherwise, or
   // between all of a run of tests when any of the run takes several lines.
   let lines =
-    Stdlib.List.zipShortest(printed, ds)
-    |> Stdlib.List.map(fun pair ->
+    List.zipShortest(printed, ds)
+    |> List.map(fun pair ->
       let ((above, text, _), d) = pair
       let kind =
         match d.item with
         | Test(_, _) -> "test"
         | _ -> ""
 
-      (above, text, kind, Stdlib.String.contains(text, "\n")))
+      (above, text, kind, String.contains(text, "\n")))
 
   let wide =
     lines
-    |> Stdlib.List.map(fun l ->
+    |> List.map(fun l ->
       let (_, _, kind, multi) = l
       (multi, kind, false))
-    |> Stdlib.Pretty.blanksBetween
+    |> Pretty.blanksBetween
 
   let text =
     match lines with
     | [] -> ""
     | [(above, text, _, _), ...rest] ->
-      Stdlib.List.zipShortest(rest, wide)
-      |> Stdlib.List.fold(above + text, fun(out, pair) ->
+      List.zipShortest(rest, wide)
+      |> List.fold(above + text, fun(out, pair) ->
         let ((above, text, _, multi), blank) = pair
         let sep = if blank || multi then "\n\n\n" else "\n\n"
         out + sep + above + text)
 
   let names =
     printed
-    |> Stdlib.List.map(fun p ->
+    |> List.map(fun p ->
       let (_, _, n) = p
       n)
-    |> Stdlib.List.flatten
+    |> List.flatten
 
   (text, names)
 
@@ -683,8 +672,8 @@ let declarations(
 /// each gets one of its own; what they name resolved to the store, or doesn't count.
 let opsIn(ds: List<Declaration>): List<ProgramTypes.PackageOp> =
   bodiesIn(ds)
-  |> Stdlib.List.indexedMap(fun(i, op) ->
-    let hash = ProgramTypes.Hash.Hash($"format-{Stdlib.display(i)}")
+  |> List.indexedMap(fun(i, op) ->
+    let hash = ProgramTypes.Hash.Hash($"format-{display(i)}")
     match op with
     | AddFn(fn) -> ProgramTypes.PackageOp.AddFn({ fn with hash = hash })
     | AddValue(v) -> ProgramTypes.PackageOp.AddValue({ v with hash = hash })
@@ -694,19 +683,19 @@ let opsIn(ds: List<Declaration>): List<ProgramTypes.PackageOp> =
 
 let bodiesIn(ds: List<Declaration>): List<ProgramTypes.PackageOp> =
   ds
-  |> Stdlib.List.map(fun d ->
+  |> List.map(fun d ->
     match d.item with
     | Module(_, _, inner) -> bodiesIn(inner)
     | Fn(_, fn) -> [ ProgramTypes.PackageOp.AddFn(fn) ]
     | Value(_, v) -> [ ProgramTypes.PackageOp.AddValue(v) ]
     | Test(_, t) -> [ ProgramTypes.PackageOp.AddTest(t) ]
     | Impl(_, _, members) ->
-      Stdlib.List.filterMap(members, fun m ->
+      List.filterMap(members, fun m ->
         match m with
         | Declared(_, fn) -> Some(ProgramTypes.PackageOp.AddFn(fn))
         | Named(_) -> None)
     | _ -> [])
-  |> Stdlib.List.flatten
+  |> List.flatten
 
 
 /// The package references printed in <param ds>, declared at <param path>, by the module
@@ -716,41 +705,36 @@ let referencesIn(
   ds: List<Declaration>)
   : List<(List<String> * List<PrettyPrinter.ProgramTypes.References.Reference>)> =
   ds
-  |> Stdlib.List.map(fun d ->
+  |> List.map(fun d ->
     match d.item with
-    | Module(name, _, inner) ->
-      referencesIn(Stdlib.List.concat(path, Stdlib.String.split(name, ".")), inner)
+    | Module(name, _, inner) -> referencesIn(List.concat(path, String.split(name, ".")), inner)
     | Fn(_, fn) ->
       [ (
           path,
-          Stdlib.List.flatten(
+          List.flatten(
             [ PrettyPrinter.ProgramTypes.References.inExpr(fn.body)
               PrettyPrinter.ProgramTypes.References.inTypeRefs(
-                Stdlib.List.map(fn.parameters, fun p -> p.typ))
+                List.map(fn.parameters, fun p -> p.typ))
 
               PrettyPrinter.ProgramTypes.References.inTypeRef(fn.returnType) ])) ]
     | Value(_, v) -> [ (path, PrettyPrinter.ProgramTypes.References.inExpr(v.body)) ]
     | Test(_, t) -> [ (path, PrettyPrinter.ProgramTypes.References.inExpr(t.body)) ]
     | _ -> [])
-  |> Stdlib.List.flatten
+  |> List.flatten
 
 
 /// The words of <param source>, and the owner names a reference can resolve through without
 /// writing: every name a reference in it can be printed with.
 let namesIn(source: String): List<String> =
   let words =
-    match Stdlib.Regex.scan(
-            source,
-            nonWord,
-            Stdlib.Regex.Limit.All,
-            Stdlib.Regex.Collect.TextOnly) with
+    match Regex.scan(source, nonWord, Regex.Limit.All, Regex.Collect.TextOnly) with
     | Ok((pieces, _)) -> pieces
     | Error(_) -> []
 
-  Stdlib.List.append(Stdlib.List.append(words, "Darklang"), "Stdlib") |> Stdlib.List.unique
+  List.append(List.append(words, "Darklang"), "Stdlib") |> List.unique
 
 
-val nonWord = Stdlib.Regex.ofPattern("[^A-Za-z0-9_]+")
+val nonWord = Regex.ofPattern("[^A-Za-z0-9_]+")
 
 
 /// The text of every `//` comment in <param source>, in order and trimmed.
@@ -792,23 +776,21 @@ let source(branchId: Uuid, width: Int64, source: String): Result<Formatted, Stri
         file.declarations)
 
     // Comments after the last line of code.
-    let lastRow =
-      file.declarations |> Stdlib.List.fold(0 - 1, fun(acc, d) -> Stdlib.max(acc, d.endRow))
-
+    let lastRow = file.declarations |> List.fold(0 - 1, fun(acc, d) -> max(acc, d.endRow))
     let trailing =
       comments
-      |> Stdlib.List.filter(fun c -> c.row > lastRow)
-      |> Stdlib.List.map(fun c -> c.text)
+      |> List.filter(fun c -> c.row > lastRow)
+      |> List.map(fun c -> c.text)
 
     let text =
       match trailing with
       | [] -> body + "\n"
-      | lines -> body + "\n\n" + Stdlib.String.join(lines, "\n") + "\n"
+      | lines -> body + "\n\n" + String.join(lines, "\n") + "\n"
 
     // Every comment kept, in order: the one thing a hash can't vouch for.
     // `//` and `///` each keep their order; a `//` above a declaration moves above its `///`.
     // The parse already lexed the source, so its comments come from there.
-    let before = file.rawComments |> Stdlib.List.map(fun c -> Stdlib.String.trim(c.text))
+    let before = file.rawComments |> List.map(fun c -> String.trim(c.text))
     let after = commentTexts(text)
     let docsBefore = docLines(source)
     let docsAfter = docLines(text)
@@ -818,11 +800,10 @@ let source(branchId: Uuid, width: Int64, source: String): Result<Formatted, Stri
       | Some(e) -> Error(e)
     else
       let lost =
-        Stdlib.List.concat(before, docsBefore)
-        |> Stdlib.List.filter(fun c ->
-          Stdlib.Bool.not(Stdlib.List.contains(after, c) || Stdlib.List.contains(docsAfter, c)))
-        |> Stdlib.List.head
-        |> Stdlib.Option.withDefault("(their order)")
+        List.concat(before, docsBefore)
+        |> List.filter(fun c -> Bool.not(List.contains(after, c) || List.contains(docsAfter, c)))
+        |> List.head
+        |> Option.withDefault("(their order)")
 
       Error($"formatting would change its comments, starting with: {lost}")
 
@@ -830,12 +811,12 @@ let source(branchId: Uuid, width: Int64, source: String): Result<Formatted, Stri
 /// Each declaration in <param ds> by its full name, a module's by what is in it.
 let named(file: File, path: String, ds: List<Declaration>): List<(String * Declaration)> =
   ds
-  |> Stdlib.List.map(fun d ->
+  |> List.map(fun d ->
     let name = path + declarationName(file, d)
     match d.item with
     | Module(_, _, inner) -> named(file, name + ".", inner)
     | _ -> [ (name, d) ])
-  |> Stdlib.List.flatten
+  |> List.flatten
 
 
 /// What <param d> stores once saved. The save gives a bare number the type its slot wants,
@@ -844,11 +825,10 @@ let stored(d: Declaration): String =
   // Stabilizing rehashes only an item bound to a name, so each gets one.
   let bound =
     opsIn([ d ])
-    |> Stdlib.List.indexedMap(fun(i, op) ->
+    |> List.indexedMap(fun(i, op) ->
       // an impl's methods are several items, so each gets its own name
       let at =
-        ProgramTypes.ItemLocation
-          { owner = "Format", modules = [], name = $"item{Stdlib.display(i)}" }
+        ProgramTypes.ItemLocation { owner = "Format", modules = [], name = $"item{display(i)}" }
 
       match op with
       | AddFn(fn) ->
@@ -859,25 +839,25 @@ let stored(d: Declaration): String =
       | AddTest(t) ->
         [ op, ProgramTypes.PackageOp.SetName(at, ProgramTypes.Reference.PackageTest(t.hash), None) ]
       | _ -> [ op ])
-    |> Stdlib.List.flatten
+    |> List.flatten
 
   let hashes = fun () ->
     let (resolved, _, _) = PackageManager.resolveTraitCalls(bound)
     PackageManager.stabilizeHashes(resolved)
-    |> Stdlib.List.filterMap(fun op ->
+    |> List.filterMap(fun op ->
       match op with
       | AddFn(fn) -> Some(fn.hash)
       | AddValue(v) -> Some(v.hash)
       | AddTest(t) -> Some(t.hash)
       | _ -> None)
-    |> Stdlib.List.map(ProgramTypes.hashToString)
-    |> Stdlib.String.join(" ")
+    |> List.map(ProgramTypes.hashToString)
+    |> String.join(" ")
 
   match d.item with
   | Fn(_, _) | Value(_, _) | Test(_, _) -> hashes()
   // the impl's own header, then its declared methods as their fns are stored
   | Impl(implementation, _, _) ->
-    Stdlib.inspect({ implementation with hash = ProgramTypes.Hash.Hash("") }) + " " + hashes()
+    inspect({ implementation with hash = ProgramTypes.Hash.Hash("") }) + " " + hashes()
   | _ -> d.meaning
 
 
@@ -893,16 +873,16 @@ let meaningChange(file: File, formatted: String): Option<String> =
       let was = named(file, "", file.declarations)
       let now = named(after, "", after.declarations)
       let first =
-        Stdlib.List.zipShortest(was, now)
-        |> Stdlib.List.findFirst(fun pair ->
+        List.zipShortest(was, now)
+        |> List.findFirst(fun pair ->
           let ((wName, w), (nName, n)) = pair
           wName != nName || w.meaning != n.meaning && stored(w) != stored(n))
-        |> Stdlib.Option.map(fun pair -> Stdlib.Tuple2.first(Stdlib.Tuple2.first(pair)))
+        |> Option.map(fun pair -> Tuple2.first(Tuple2.first(pair)))
 
       match first with
       | Some(name) -> Some($"formatting would change what {name} means")
       | None ->
-        if Stdlib.List.length(was) == Stdlib.List.length(now) then
+        if List.length(was) == List.length(now) then
           None
         else
           Some("formatting would change what the declarations after the last one it keeps means")

@@ -3,22 +3,22 @@ module Darklang.Cli.Help
 let execute(state: AppState, args: List<String>): AppState =
   match args with
   | [] ->
-    Stdlib.printLine(Registry.getShortCommandList())
+    printLine(Registry.getShortCommandList())
     state
   | ["all"] ->
-    Stdlib.printLine(Registry.getDetailedCommandList())
+    printLine(Registry.getDetailedCommandList())
     state
   // `help test run` is help for `test`, which covers its subcommands
   | [commandName, ...] ->
     match Registry.groupHelp(commandName) with
     | Some(text) ->
-      Stdlib.printLine(text)
+      printLine(text)
       state
     | None ->
       match Registry.findCommand(state.allCommandsCache, commandName) with
       | Ok(_) -> Registry.executeCommandHelp(commandName, state)
       | Error(near) ->
-        printErr($"No command called `{commandName}`.{Accepts.nearHint(near)}")
+        printError($"No command called `{commandName}`.{Accepts.nearHint(near)}")
         printHint("`dark help` lists them.")
         failed(state)
 
@@ -26,28 +26,21 @@ let execute(state: AppState, args: List<String>): AppState =
 let complete(state: AppState, args: List<String>): List<Completion.CompletionItem> =
   match args with
   | [] ->
-    Stdlib.List.concat(
-      Stdlib.List.prepend(
-        Registry.groupKeys |> Stdlib.List.map(fun((key, _)) -> Completion.simple(key)),
+    List.concat(
+      List.prepend(
+        Registry.groupKeys |> List.map(fun((key, _)) -> Completion.simple(key)),
         Completion.simple("all")),
       Completion.commandNamesCompletion(state, args))
   | _ -> Completion.commandNamesCompletion(state, args)
 
 
 let help(_state: AppState): String =
-  [ Stdlib.Cli.UI.Colors.info("Usage: ")
-    + Stdlib.Cli.UI.Colors.command("help [group | command | all]")
-
+  [ Cli.UI.Colors.info("Usage: ") + Cli.UI.Colors.command("help [group | command | all]")
     "Show the command groups, one group, one command, or every command."
     ""
-    Stdlib.Cli.UI.Colors.info("Examples:")
-    "  " + Stdlib.Cli.UI.Colors.command("help") + "          - Show the groups and their commands"
-    "  "
-    + Stdlib.Cli.UI.Colors.command("help writing")
-    + "  - What each command for writing code does"
-
-    "  " + Stdlib.Cli.UI.Colors.command("help quit") + "     - Show help for the quit command"
-    "  "
-    + Stdlib.Cli.UI.Colors.command("help all")
-    + "      - Every command, and the global flags" ]
-  |> Stdlib.String.join("\n")
+    Cli.UI.Colors.info("Examples:")
+    "  " + Cli.UI.Colors.command("help") + "          - Show the groups and their commands"
+    "  " + Cli.UI.Colors.command("help writing") + "  - What each command for writing code does"
+    "  " + Cli.UI.Colors.command("help quit") + "     - Show help for the quit command"
+    "  " + Cli.UI.Colors.command("help all") + "      - Every command, and the global flags" ]
+  |> String.join("\n")

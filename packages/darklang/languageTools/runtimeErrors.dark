@@ -100,7 +100,7 @@ module Enums =
     | ConstructionFieldOfWrongType(
       caseName: String,
       fieldIndex: Int64,
-      declaredType: Stdlib.Option.Option<TypeReference>,
+      declaredType: Option.Option<TypeReference>,
       expectedType: ValueType,
       actualType: ValueType,
       actualValue: Dval)
@@ -121,7 +121,7 @@ module Records =
 
     | CreationFieldOfWrongType(
       fieldName: String,
-      declaredType: Stdlib.Option.Option<TypeReference>,
+      declaredType: Option.Option<TypeReference>,
       expectedType: ValueType,
       actualType: ValueType,
       actualValue: Dval)
@@ -137,7 +137,7 @@ module Records =
 
     | UpdateFieldOfWrongType(
       fieldName: String,
-      declaredType: Stdlib.Option.Option<TypeReference>,
+      declaredType: Option.Option<TypeReference>,
       expectedType: ValueType,
       actualType: ValueType,
       actualValue: Dval)
@@ -169,14 +169,14 @@ module Applications =
       fnName: FQFnName.FQFnName,
       paramIndex: Int64,
       paramName: String,
-      declaredType: Stdlib.Option.Option<TypeReference>,
+      declaredType: Option.Option<TypeReference>,
       expectedType: ValueType,
       actualType: ValueType,
       actualValue: Dval)
 
     | FnResultNotExpectedType(
       fnName: FQFnName.FQFnName,
-      declaredType: Stdlib.Option.Option<TypeReference>,
+      declaredType: Option.Option<TypeReference>,
       expectedType: ValueType,
       actualType: ValueType,
       actualValue: Dval)
@@ -185,7 +185,7 @@ module Applications =
       fnName: FQFnName.FQFnName,
       paramIndex: Int64,
       paramName: String,
-      declaredType: Stdlib.Option.Option<TypeReference>,
+      declaredType: Option.Option<TypeReference>,
       expectedType: ValueType,
       actualType: ValueType,
       actualValue: Dval)

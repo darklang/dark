@@ -128,7 +128,7 @@ let toString(e: RequestError): String =
 
 
 impl Display for RequestError =
-  let display = Stdlib.HttpClient.toString
+  let display = HttpClient.toString
 
 
 /// How a request is sent again after a failure worth retrying (<fn Middleware.retry>).

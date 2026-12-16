@@ -13,13 +13,12 @@ module Darklang.SCM.PackageOps
 let decodeOpRowEntries(
   rows: List<OpRow>)
   : List<(String * String * LanguageTools.ProgramTypes.PackageOp)> =
-  rows
-  |> Stdlib.List.filterMap(fun row -> row.op |> Stdlib.Option.map(fun op -> (row.id, row.ts, op)))
+  rows |> List.filterMap(fun row -> row.op |> Option.map(fun op -> (row.id, row.ts, op)))
 
 
 /// The ops of these rows, skipping any this build could not read.
 let decodeOpRows(rows: List<OpRow>): List<LanguageTools.ProgramTypes.PackageOp> =
-  rows |> Stdlib.List.filterMap(fun row -> row.op)
+  rows |> List.filterMap(fun row -> row.op)
 
 
 // Read the bindings described by decoded operations.
@@ -40,7 +39,7 @@ let bindingFromOp(
 
   match op with
   | Decision(_, location, _, Override(target)) | SetName(location, target, _) ->
-    let modules = Stdlib.String.join(location.modules, ".")
+    let modules = String.join(location.modules, ".")
     let itemType =
       LanguageTools.ProgramTypes.ItemKind.toString(
         LanguageTools.ProgramTypes.Reference.kind(target))
@@ -93,14 +92,14 @@ let nameEntriesFromOpRows(
   : List<NameWord> =
   let entries =
     decodeOpRowEntries(rows)
-    |> Stdlib.List.map(fun((_, ts, op)) ->
+    |> List.map(fun((_, ts, op)) ->
       expand(op)
-      |> Stdlib.List.filterMap(fun effect ->
+      |> List.filterMap(fun effect ->
         match effect with
         | Unbind(at, _) ->
           LanguageTools.ProgramTypes.PackageLocation.item(at)
-          |> Stdlib.Option.map(fun((_, location)) ->
-            let modules = Stdlib.String.join(location.modules, ".")
+          |> Option.map(fun((_, location)) ->
+            let modules = String.join(location.modules, ".")
             (
               bindingSortKey(ts, None),
               Conflicts.bindingKey(location.owner, modules, location.name),
@@ -111,23 +110,23 @@ let nameEntriesFromOpRows(
                   binding = None }))
         | _ ->
           bindingFromOp(effect, ts)
-          |> Stdlib.Option.map(fun((k, b)) ->
+          |> Option.map(fun((k, b)) ->
             (
               bindingSortKey(b.originTs, Some(b.hash)),
               k,
               NameWord
                 { owner = b.owner, modules = b.modules, name = b.name, binding = Some(b) }))))
-    |> Stdlib.List.flatten
+    |> List.flatten
 
   entries
-  |> Stdlib.List.sortBy(fun e ->
+  |> List.sortBy(fun e ->
     let (sortKey, _k, _w) = e
     sortKey)
-  |> Stdlib.List.map(fun e ->
+  |> List.map(fun e ->
     let (_sortKey, k, w) = e
     (k, w))
-  |> Stdlib.Dict.fromEntries
-  |> Stdlib.Dict.values
+  |> Dict.fromEntries
+  |> Dict.values
 
 
 /// Read changes to what each name points to. Edits to reference names alone do not change bindings.
@@ -147,7 +146,7 @@ let committedBindingsOn(
   locations: List<(String * String * String)>)
   : List<Conflicts.Binding> =
   Bindings.query(Bindings.BindingFilter.CommittedAt(branchId, locations))
-  |> Stdlib.List.map(Conflicts.bindingOf)
+  |> List.map(Conflicts.bindingOf)
 
 
 type ReferenceSource =
@@ -174,11 +173,9 @@ let liveBindingFor(
   loc: LanguageTools.ProgramTypes.ItemLocation)
   : Option<Conflicts.Binding> =
   Bindings.query(
-    Bindings.BindingFilter.At(
-      branchId,
-      [ (loc.owner, Stdlib.String.join(loc.modules, "."), loc.name) ]))
-  |> Stdlib.List.head
-  |> Stdlib.Option.map(Conflicts.bindingOf)
+    Bindings.BindingFilter.At(branchId, [ (loc.owner, String.join(loc.modules, "."), loc.name) ]))
+  |> List.head
+  |> Option.map(Conflicts.bindingOf)
 
 
 /// <fn liveBindingFor> for many names at once, keyed by `Conflicts.bindingKey`; a name that resolves
@@ -189,16 +186,16 @@ let liveBindingsFor(
   : Dict<String, Conflicts.Binding> =
   let names =
     locs
-    |> Stdlib.List.map(fun loc -> (loc.owner, Stdlib.String.join(loc.modules, "."), loc.name))
-    |> Stdlib.List.unique
+    |> List.map(fun loc -> (loc.owner, String.join(loc.modules, "."), loc.name))
+    |> List.unique
 
-  if Stdlib.List.isEmpty(names) then
+  if List.isEmpty(names) then
     Dict {}
   else
     Bindings.query(Bindings.BindingFilter.At(branchId, names))
-    |> Stdlib.List.map(fun row ->
+    |> List.map(fun row ->
       (Conflicts.bindingKey(row.owner, row.modules, row.name), Conflicts.bindingOf(row)))
-    |> Stdlib.Dict.fromEntries
+    |> Dict.fromEntries
 
 
 /// The hash <param loc> held as of the commit <param commitHash>, that commit included; None when it
@@ -208,13 +205,9 @@ let bindingAsOfCommit(
   commitHash: String)
   : Option<String> =
   Bindings.query(
-    Bindings.BindingFilter.AtCommit(
-      commitHash,
-      loc.owner,
-      Stdlib.String.join(loc.modules, "."),
-      loc.name))
-  |> Stdlib.List.head
-  |> Stdlib.Option.andThen(fun row -> if row.hash == "" then None else Some(row.hash))
+    Bindings.BindingFilter.AtCommit(commitHash, loc.owner, String.join(loc.modules, "."), loc.name))
+  |> List.head
+  |> Option.andThen(fun row -> if row.hash == "" then None else Some(row.hash))
 
 
 /// <fn liveBindingFor> on the branch this process stands on.

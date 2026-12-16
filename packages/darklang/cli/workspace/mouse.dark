@@ -4,15 +4,12 @@ module Darklang.Cli.Workspace
 
 /// Get frame dimensions for <param size>. During a resize the terminal can briefly report zero
 /// or tiny dimensions. Use a safe fallback until the next frame.
-let frameDims(size: Stdlib.Cli.Tui.Size): (Int64 * Int64) =
+let frameDims(size: Cli.Tui.Size): (Int64 * Int64) =
   (if size.height < 8 then 24 else size.height, if size.width < 24 then 80 else size.width)
 
 
 /// Return the pointer's row and column relative to <param region>, or None if outside.
-let cellIn(
-  region: Stdlib.Cli.UI.Layout.Region,
-  ev: Stdlib.Cli.Stdin.Mouse.Event)
-  : Option<(Int64 * Int64)> =
+let cellIn(region: Cli.UI.Layout.Region, ev: Cli.Stdin.Mouse.Event): Option<(Int64 * Int64)> =
   // Regions are one-based and mouse coordinates are zero-based.
   let row = ev.row + 1 - region.top
   let column = ev.column + 1 - region.left
@@ -22,7 +19,7 @@ let cellIn(
     None
 
 
-val noModifiers = Stdlib.Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
+val noModifiers = Cli.Stdin.Modifiers.Modifiers { alt = false, ctrl = false, shift = false }
 
 
 /// Text rows per wheel step. Lists move one item per step.
@@ -30,12 +27,12 @@ val wheelRows = 3
 
 
 /// Dispatch a mouse event. Wheel events carry <param notches> steps.
-let handleMouse(state: State, ev: Stdlib.Cli.Stdin.Mouse.Event, notches: Int64): Step =
+let handleMouse(state: State, ev: Cli.Stdin.Mouse.Event, notches: Int64): Step =
   let (w, h) = Terminal.getSize()
-  let size = Stdlib.Cli.Tui.Size { width = w, height = h }
+  let size = Cli.Tui.Size { width = w, height = h }
   // Handle selection first. A press can also trigger a click.
   let (selected, state) = selectionMouse(state, ev, size)
-  if Stdlib.Option.isSome(selected) then
-    Stdlib.Option.withDefault(selected, Step.Continue(state))
+  if Option.isSome(selected) then
+    Option.withDefault(selected, Step.Continue(state))
   else
     handleOnboardingMouse(state, ev, notches, size)

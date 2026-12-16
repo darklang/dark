@@ -10,8 +10,8 @@ module Darklang.Cli.Workspace
 /// beats the editor, the editor beats the command bar, and so on down to the plain view.
 let handleKey(
   state: State,
-  key: Stdlib.Cli.Stdin.Key.Key,
-  modifiers: Stdlib.Cli.Stdin.Modifiers.Modifiers,
+  key: Cli.Stdin.Key.Key,
+  modifiers: Cli.Stdin.Modifiers.Modifiers,
   keyChar: Option<String>)
   : Step =
   // A transient toast lives for exactly one keypress: clear it here, so any key dismisses the last message.

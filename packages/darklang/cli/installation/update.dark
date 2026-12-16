@@ -2,9 +2,9 @@ module Darklang.Cli.Installation.Update
 
 let execute(state: AppState, args: List<String>): AppState =
   let currentVersion = Helpers.cliVersion()
-  match Stdlib.Cli.Host.getRuntimeHost() with
+  match Cli.Host.getRuntimeHost() with
   | Error(e) ->
-    printErr(e)
+    printError(e)
     failed(state)
   | Ok(host) ->
     let parsed =
@@ -15,39 +15,37 @@ let execute(state: AppState, args: List<String>): AppState =
 
     match parsed.errors with
     | [_, ...] ->
-      printErr(FlagParser.parseErrorsMessage(parsed.errors))
-      Stdlib.printErrorLine(help(state))
+      printError(FlagParser.parseErrorsMessage(parsed.errors))
+      printErrorLine(help(state))
       failed(state)
     | [] ->
       let pinned = FlagParser.getOption(parsed, "--to")
       match System.installedBinaryPath(host) with
       | Error(e) ->
-        printErr(e)
+        printError(e)
         failed(state)
       | Ok(target) ->
-        if Stdlib.Bool.not(System.isRunningInstalled(target)) then
-          printErr($"This dark isn't the installed one ({target}), so there's nothing to update.")
-          Stderr.note("  dark install installs this one; the installed dark updates itself")
+        if Bool.not(System.isRunningInstalled(target)) then
+          printError($"This dark isn't the installed one ({target}), so there's nothing to update.")
+          printNote("  dark install installs this one; the installed dark updates itself")
           failed(state)
         else if FlagParser.hasFlag(parsed, "--revert") then
           match Download.revert(target) with
           | Ok(_) ->
-            Stdlib.printLine(
-              View.formatSuccess("Went back to the dark from before the last update."))
-
+            printLine(View.formatSuccess("Went back to the dark from before the last update."))
             state
           | Error(e) ->
-            printErr(e)
+            printError(e)
             failed(state)
         else
           let replace = fun () -> Download.installRelease(host, pinned)
-          Stdlib.printErrorLine($"Checking for updates from Darklang CLI {currentVersion}...")
+          printErrorLine($"Checking for updates from Darklang CLI {currentVersion}...")
           match System.updateIfAvailable(currentVersion, pinned, replace) with
           | Ok(message) ->
-            Stdlib.printLine(View.formatSuccess(message))
+            printLine(View.formatSuccess(message))
             state
           | Error(e) ->
-            printErr(e)
+            printError(e)
             failed(state)
 
 
@@ -71,4 +69,4 @@ let help(_state: AppState): String =
     "  --revert    Go back to the dark from before the last update, after the"
     "              same checks. A second --revert undoes the first."
     "  --yes, -y   Accepted for scripts; update never prompts" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")

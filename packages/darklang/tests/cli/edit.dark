@@ -5,25 +5,24 @@ let expectPatchedSource(
   source: String,
   patchText: String,
   expected: String)
-  : Stdlib.Test.Result =
+  : Test.Result =
   match Cli.Packages.Edit.patchSource(source, patchText) with
-  | Ok(actual) when actual == expected -> Stdlib.Test.pass()
-  | other -> Stdlib.Test.fail(Stdlib.display(other))
+  | Ok(actual) when actual == expected -> Test.pass()
+  | other -> Test.fail(display(other))
 
 
 let expectPatchFailure(
   source: String,
   patchText: String,
   reason: String)
-  : Stdlib.Test.Result =
+  : Test.Result =
   match Cli.Packages.Edit.patchSource(source, patchText) with
-  | Ok(patchedSource) ->
-    Stdlib.Test.fail("unexpected patch success: " + patchedSource)
+  | Ok(patchedSource) -> Test.fail("unexpected patch success: " + patchedSource)
   | Error(message) -> Instance.says(message, reason, "patch refusal")
 
 
 test exactPatchBlocks =
-  Stdlib.Test.all(
+  Test.all(
     [ expectPatchedSource(
         "a\nb\nc\nd\n",
         "@@\n a\n-b\n+B\n@@\n-c\n+C\n d\n",
@@ -40,7 +39,7 @@ test exactPatchBlocks =
 
 
 test patchesIgnoreSpacesAndBlankLines =
-  Stdlib.Test.all(
+  Test.all(
     [ expectPatchedSource("f(a,  b) \n", "@@\n-f(a, b)\n+g\n", "g\n")
       expectPatchedSource("a\n\n\nb\nc\n", "@@\n a\n-b\n+B\n", "a\n\n\nB\nc\n")
       expectPatchedSource("a\n  a\n", "@@\n-a\n+b\n", "b\n  a\n")
@@ -51,7 +50,7 @@ test patchesIgnoreSpacesAndBlankLines =
 
 /// Added lines move to the indentation of the code they land in, keeping their own nesting.
 test loosePatchesReindentAddedLines =
-  Stdlib.Test.all(
+  Test.all(
     [ expectPatchedSource("  a\n", "@@\n-a\n+b\n", "  b\n")
 
       expectPatchedSource("  a\n\n  b\n", "@@\n a\n \n-b\n+B\n", "  a\n\n  B\n")
@@ -66,7 +65,7 @@ test loosePatchesReindentAddedLines =
 
 /// Spaces inside a string literal still count, so a patch can't land on the wrong line.
 test patchesKeepStringLiteralsExact =
-  Stdlib.Test.all(
+  Test.all(
     [ expectPatchedSource(
         "  f(\"a b\")\n  f(\"ab\")\n",
         "@@\n-f(\"ab\")\n+g\n",
@@ -107,13 +106,13 @@ test stdinAndPatchRoundTrip = Instance.withInstance(fun instance ->
     Instance.said(instance, [ "eval", "Me.AgentEdit.greeting(\"Ada\")" ])
 
   let path = Instance.home(instance) + "/edit.dark"
-  let _ = Stdlib.Cli.File.writeText(path, before) |> Builtin.unwrap
+  let _ = Cli.File.writeText(path, before) |> Builtin.unwrap
   let (fileExitCode, _) = Instance.ran(instance, [ "edit", name, path ])
 
   let (interactiveExitCode, interactiveAdvice) =
     Instance.ran(instance, [ "edit", name ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(createExitCode, 0, "fixture")
 
       Instance.exitedWith(
@@ -155,7 +154,7 @@ test failedPatchesLeaveRawSourceUnchanged =
           "does not match") ]
 
     cases
-    |> Stdlib.List.map(fun((patchText, reason)) ->
+    |> List.map(fun((patchText, reason)) ->
       let (exitCode, output) =
         Instance.runWithStdin(
           instance,
@@ -163,20 +162,15 @@ test failedPatchesLeaveRawSourceUnchanged =
           patchText)
 
       let after = Instance.said(instance, [ "view", name, "--raw" ])
-      Stdlib.Test.all(
+      Test.all(
         [ Instance.exitedWith(exitCode, 1, reason)
           Instance.says(output, reason, "failure explained")
-
-          Instance.says(
-            output,
-            Stdlib.String.trim(before),
-            "raw source returned")
-
+          Instance.says(output, String.trim(before), "raw source returned")
           if after == before then
-            Stdlib.Test.pass()
+            Test.pass()
           else
-            Stdlib.Test.fail("failure changed source") ]))
-    |> Stdlib.Test.all)
+            Test.fail("failure changed source") ]))
+    |> Test.all)
 
 
 /// Ambiguous patches leave the declaration unchanged and return its raw source.
@@ -186,24 +180,24 @@ test ambiguousPatchDoesNotSave = Instance.withInstance(fun instance ->
     Instance.runWithStdin(
       instance,
       [ "import", "-", "/Me.AgentAmbiguous" ],
-      "let f(): String =\n  Stdlib.printLine(\"same\")\n  Stdlib.printLine(\"same\")\n  \"kept\"\n")
+      "let f(): String =\n  printLine(\"same\")\n  printLine(\"same\")\n  \"kept\"\n")
 
   let before = Instance.said(instance, [ "view", name, "--raw" ])
   let (exitCode, output) =
     Instance.runWithStdin(
       instance,
       [ "edit", name, "--patch", "-" ],
-      "@@\n-  Stdlib.printLine(\"same\")\n+  Stdlib.printLine(\"other\")\n")
+      "@@\n-  printLine(\"same\")\n+  printLine(\"other\")\n")
 
   let after = Instance.said(instance, [ "view", name, "--raw" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(exitCode, 1, "ambiguous patch")
       Instance.says(output, "ambiguous", "refusal explains context")
-      Instance.says(output, Stdlib.String.trim(before), "raw source returned")
+      Instance.says(output, String.trim(before), "raw source returned")
       if after == before then
-        Stdlib.Test.pass()
+        Test.pass()
       else
-        Stdlib.Test.fail("ambiguous patch changed source") ]))
+        Test.fail("ambiguous patch changed source") ]))
 
 
 /// Matched patches save type errors as drafts, just like full-declaration edits.
@@ -233,7 +227,7 @@ test matchedPatchesFollowNormalEditRules = Instance.withInstance(fun instance ->
   let editedSource =
     Instance.said(instance, [ "view", "Me.EditRules.f", "--raw" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(patchExitCode, 1, "patch reports type errors")
       Instance.exitedWith(editExitCode, 1, "full edit reports type errors")
       Instance.says(
@@ -250,7 +244,7 @@ test matchedPatchesFollowNormalEditRules = Instance.withInstance(fun instance ->
 
       Instance.says(
         patchOutput,
-        Stdlib.String.trim(patchedSource),
+        String.trim(patchedSource),
         "returns the saved raw source")
 
       Instance.doesNotSay(
@@ -259,9 +253,9 @@ test matchedPatchesFollowNormalEditRules = Instance.withInstance(fun instance ->
         "does not claim the save failed")
 
       if patchedSource == editedSource then
-        Stdlib.Test.pass()
+        Test.pass()
       else
-        Stdlib.Test.fail("patch and full edit saved different declarations") ]))
+        Test.fail("patch and full edit saved different declarations") ]))
 
 
 /// Read the saved code before patching it, since printed names can change.
@@ -281,15 +275,14 @@ test patchRetryUsesStoredSource = Instance.withInstance(fun instance ->
       "@@\n-  Stdlib.Result.Result.Error(\"before\")\n+  Stdlib.Result.Result.Error(\"after\")\n")
 
   let unchanged = Instance.said(instance, [ "view", name, "--raw" ])
-  let sourceLines = Stdlib.String.trim(before) |> Stdlib.String.split("\n")
+  let sourceLines = String.trim(before) |> String.split("\n")
   let patchLines =
-    Stdlib.List.concat(
-      sourceLines |> Stdlib.List.map(fun line -> "-" + line),
+    List.concat(
+      sourceLines |> List.map(fun line -> "-" + line),
       sourceLines
-      |> Stdlib.List.map(fun line ->
-        "+" + Stdlib.String.replaceAll(line, "before", "after")))
+      |> List.map(fun line -> "+" + String.replaceAll(line, "before", "after")))
 
-  let retryPatch = "@@\n" + Stdlib.String.join(patchLines, "\n") + "\n"
+  let retryPatch = "@@\n" + String.join(patchLines, "\n") + "\n"
   let (retryExitCode, retryOutput) =
     Instance.runWithStdin(
       instance,
@@ -297,7 +290,7 @@ test patchRetryUsesStoredSource = Instance.withInstance(fun instance ->
       retryPatch)
 
   let after = Instance.said(instance, [ "view", name, "--raw" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(createExitCode, 0, "fixture")
       Instance.says(
         before,
@@ -317,13 +310,13 @@ test patchRetryUsesStoredSource = Instance.withInstance(fun instance ->
 
       Instance.says(
         failureOutput,
-        Stdlib.String.trim(before),
+        String.trim(before),
         "returns current raw declaration")
 
       if unchanged == before then
-        Stdlib.Test.pass()
+        Test.pass()
       else
-        Stdlib.Test.fail("mismatch changed source")
+        Test.fail("mismatch changed source")
 
       Instance.exitedWith(retryExitCode, 0, retryOutput)
       Instance.says(
@@ -346,7 +339,7 @@ test importNamesWhatItLeftBehind = Instance.withInstance(fun instance ->
       [ "import", "-", "/Me.LeftBehind" ],
       "let kept(): Int64 = 3\n")
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.says(
         again,
         "still in Me.LeftBehind from an earlier save: dropped",
@@ -367,7 +360,7 @@ test importDropsItsOwnModuleLine = Instance.withInstance(fun instance ->
       "module Me.Headed\n\nlet one(): Int64 = 1\n")
 
   let (evalCode, _) = Instance.ran(instance, [ "eval", "Me.Headed.one()" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "the import saves")
 
       Instance.exitedWith(
@@ -385,7 +378,7 @@ test runSuggestsCaseMismatch = Instance.withInstance(fun instance ->
       "let hexOnly(): Int64 = 0\n")
 
   let (code, out) = Instance.ran(instance, [ "run", "Me.Cased.hexonly" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "no such fn")
       Instance.says(out, "Did you mean `Me.Cased.hexOnly`?", "suggests it") ]))
 
@@ -394,8 +387,8 @@ test runSuggestsCaseMismatch = Instance.withInstance(fun instance ->
 test importCountsManyLeftBehind = Instance.withInstance(fun instance ->
   let six =
     [ "a", "b", "c", "d", "e", "f" ]
-    |> Stdlib.List.map(fun n -> $"let {n}(): Int64 = 1\n")
-    |> Stdlib.String.join("")
+    |> List.map(fun n -> $"let {n}(): Int64 = 1\n")
+    |> String.join("")
 
   let _ =
     Instance.runWithStdin(
@@ -429,7 +422,7 @@ test editDoesNotListSiblingsAsLeftBehind = Instance.withInstance(fun instance ->
       [ "edit", "Me.EditOne.one", "--patch", "-" ],
       "@@\n let one(): Int64 =\n-  1\n+  11\n")
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 0, "the edit saves")
       Instance.doesNotSay(
         out,
@@ -455,9 +448,9 @@ test editReportsUpdatedFunctionAndDependents =
         "let helper(): Int64 = 2\n")
 
     let report =
-      match Stdlib.String.splitOnNewline(out) with
+      match String.splitOnNewline(out) with
       | [summary, dependents, ...] ->
-        Stdlib.Test.all(
+        Test.all(
           [ Instance.says(
               summary,
               "Updated Me.Follow.helper",
@@ -467,9 +460,9 @@ test editReportsUpdatedFunctionAndDependents =
               dependents,
               "  Me.Follow.a and Me.Follow.b now use the new version",
               "then the dependents in order") ])
-      | _ -> Stdlib.Test.fail($"expected two report lines: {out}")
+      | _ -> Test.fail($"expected two report lines: {out}")
 
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.exitedWith(code, 0, out)
         report
         Instance.doesNotSay(
@@ -501,7 +494,7 @@ test editReportsBrokenCallers = Instance.withInstance(fun instance ->
       "let helper(): String = \"updated\"\n")
 
   let saved = Instance.output(instance, [ "eval", "Me.BrokenCallers.helper()" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(setupCode, 0, setup)
       Instance.exitedWith(code, 0, out)
       Instance.says(
@@ -538,9 +531,7 @@ test aWrongCallToAnOwnFnShowsItsSignature =
   Instance.withInstance(fun instance ->
     let save = fun args ->
       let out =
-        Instance.call(
-          instance,
-          Instance.command(Stdlib.List.prepend(args, "fn")))
+        Instance.call(instance, Instance.command(List.prepend(args, "fn")))
 
       out.stdout + out.stderr
 
@@ -553,13 +544,13 @@ test aWrongCallToAnOwnFnShowsItsSignature =
 
     // the line wraps anywhere, so compare without the spaces
     let flat = fun text ->
-      Stdlib.Cli.Tui.Text.stripSgr(text)
-      |> Stdlib.String.replaceAll("\n", "")
-      |> Stdlib.String.replaceAll(" ", "")
+      Cli.Tui.Text.stripSgr(text)
+      |> String.replaceAll("\n", "")
+      |> String.replaceAll(" ", "")
 
     let signature =
       flat("Its signature: `Me.Core.half(n: Int64, d: Int64): Int64`")
 
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.says(flat(arity), signature, arity)
         Instance.says(flat(wrongType), signature, wrongType) ]))

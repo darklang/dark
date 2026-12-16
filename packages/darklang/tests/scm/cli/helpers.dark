@@ -18,14 +18,12 @@ module Darklang.SCM.Tests.Cli
 
 /// Run the steps against a fresh store, which is thrown away afterwards. Every step runs, in
 /// order, and the test fails if any of them did.
-let scenario(
-  steps: Cli.Tests.Instance.T -> List<Stdlib.Test.Result>)
-  : Stdlib.Test.Result =
-  Cli.Tests.Instance.withInstance(fun dark -> Stdlib.Test.all(steps(dark)))
+let scenario(steps: Cli.Tests.Instance.T -> List<Test.Result>): Test.Result =
+  Cli.Tests.Instance.withInstance(fun dark -> Test.all(steps(dark)))
 
 
 let shown(args: List<String>): String =
-  "dark " + Stdlib.String.join(args, " ")
+  "dark " + String.join(args, " ")
 
 
 /// Run `dark <args>` with extra environment variables. Gives the exit code, stdout, and both
@@ -35,10 +33,10 @@ let runWithEnv(
   env: List<(String * String)>,
   args: List<String>)
   : (UInt8 * String * String) =
-  match Stdlib.Cli.Process.runWithEnv(
+  match Cli.Process.runWithEnv(
           dark.cli,
-          Stdlib.List.prepend(args, "--pretty"),
-          Stdlib.List.concat(Cli.Tests.Instance.env(dark), env)) with
+          List.prepend(args, "--pretty"),
+          List.concat(Cli.Tests.Instance.env(dark), env)) with
   | Error(e) -> (127, "", $"could not run: {e}")
   | Ok(out) -> (out.exitCode, out.stdout, out.stdout + out.stderr)
 
@@ -53,20 +51,16 @@ let exec(
 // ─── setup steps ────────────────────────────────────────────────────────────
 
 /// Run `dark <args>`. It must succeed; if it doesn't, the test fails at this step.
-let run(dark: Cli.Tests.Instance.T, args: List<String>): Stdlib.Test.Result =
+let run(dark: Cli.Tests.Instance.T, args: List<String>): Test.Result =
   let (code, _, said) = exec(dark, args)
   if code == 0 then
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
   else
-    Stdlib.Test.fail($"`{shown(args)}` exited {Stdlib.display(code)}: {said}")
+    Test.fail($"`{shown(args)}` exited {display(code)}: {said}")
 
 
 /// `dark fn <name> <body>`: save a function.
-let save(
-  dark: Cli.Tests.Instance.T,
-  name: String,
-  body: String)
-  : Stdlib.Test.Result =
+let save(dark: Cli.Tests.Instance.T, name: String, body: String): Test.Result =
   run(dark, [ "fn", name, body ])
 
 
@@ -75,26 +69,23 @@ let saveNumber(
   dark: Cli.Tests.Instance.T,
   name: String,
   number: String)
-  : Stdlib.Test.Result =
+  : Test.Result =
   save(dark, name, $"(): Int64 = {number}")
 
 
 /// `dark commit <message> -y`: commit the whole draft without asking.
-let commit(dark: Cli.Tests.Instance.T, message: String): Stdlib.Test.Result =
+let commit(dark: Cli.Tests.Instance.T, message: String): Test.Result =
   run(dark, [ "commit", message, "-y" ])
 
 
 /// `dark switch <branch>`: move onto a branch, or `dark switch -c <branch>` when it is new.
-let switch(dark: Cli.Tests.Instance.T, branch: String): Stdlib.Test.Result =
+let switch(dark: Cli.Tests.Instance.T, branch: String): Test.Result =
   let (code, _, _) = exec(dark, [ "switch", branch ])
-  if code == 0 then
-    Stdlib.Test.Result.Pass
-  else
-    run(dark, [ "switch", "-c", branch ])
+  if code == 0 then Test.Result.Pass else run(dark, [ "switch", "-c", branch ])
 
 
 /// `dark merge <branch> -y`: merge a branch into its parent without asking.
-let merge(dark: Cli.Tests.Instance.T, branch: String): Stdlib.Test.Result =
+let merge(dark: Cli.Tests.Instance.T, branch: String): Test.Result =
   run(dark, [ "merge", branch, "-y" ])
 
 
@@ -105,8 +96,8 @@ let featThenMainEdit(
   name: String,
   onFeat: String,
   onMain: String)
-  : Stdlib.Test.Result =
-  Stdlib.Test.all(
+  : Test.Result =
+  Test.all(
     [ switch(dark, "feat")
       saveNumber(dark, name, onFeat)
       commit(dark, "feat edits")
@@ -123,13 +114,13 @@ let says(
   args: List<String>,
   needle: String,
   why: String)
-  : Stdlib.Test.Result =
+  : Test.Result =
   let (code, _, said) = exec(dark, args)
-  if Stdlib.String.contains(said, needle) then
-    Stdlib.Test.Result.Pass
+  if String.contains(said, needle) then
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
-      $"{why}: `{shown(args)}` should say '{needle}'. It said (exit {Stdlib.display(code)}): {said}")
+    Test.fail(
+      $"{why}: `{shown(args)}` should say '{needle}'. It said (exit {display(code)}): {said}")
 
 
 /// `dark <args>` prints every one of <param needles>, from one run.
@@ -138,14 +129,13 @@ let saysAll(
   args: List<String>,
   needles: List<String>,
   why: String)
-  : Stdlib.Test.Result =
+  : Test.Result =
   let (code, _, said) = exec(dark, args)
-  match Stdlib.List.filter(needles, fun n ->
-          Stdlib.Bool.not(Stdlib.String.contains(said, n))) with
-  | [] -> Stdlib.Test.Result.Pass
+  match List.filter(needles, fun n -> Bool.not(String.contains(said, n))) with
+  | [] -> Test.Result.Pass
   | missing ->
-    Stdlib.Test.fail(
-      $"{why}: `{shown(args)}` should say {Stdlib.inspect(missing)}. It said (exit {Stdlib.display(code)}): {said}")
+    Test.fail(
+      $"{why}: `{shown(args)}` should say {inspect(missing)}. It said (exit {display(code)}): {said}")
 
 
 /// `dark <args>` prints something, and it does not include <param needle>.
@@ -154,16 +144,16 @@ let doesNotSay(
   args: List<String>,
   needle: String,
   why: String)
-  : Stdlib.Test.Result =
+  : Test.Result =
   let (_, _, said) = exec(dark, args)
-  if Stdlib.String.trim(said) == "" then
-    Stdlib.Test.fail(
+  if String.trim(said) == "" then
+    Test.fail(
       $"{why}: `{shown(args)}` printed nothing, so its silence proves nothing")
-  else if Stdlib.String.contains(said, needle) then
-    Stdlib.Test.fail(
+  else if String.contains(said, needle) then
+    Test.fail(
       $"{why}: `{shown(args)}` should not say '{needle}'. It said: {said}")
   else
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
 
 
 /// `dark <args>` fails (nonzero exit) and its output includes <param reason>.
@@ -172,15 +162,14 @@ let refuses(
   args: List<String>,
   reason: String,
   why: String)
-  : Stdlib.Test.Result =
+  : Test.Result =
   let (code, _, said) = exec(dark, args)
   if code == 0 then
-    Stdlib.Test.fail(
-      $"{why}: `{shown(args)}` should refuse, but exited 0: {said}")
-  else if Stdlib.String.contains(said, reason) then
-    Stdlib.Test.Result.Pass
+    Test.fail($"{why}: `{shown(args)}` should refuse, but exited 0: {said}")
+  else if String.contains(said, reason) then
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
+    Test.fail(
       $"{why}: `{shown(args)}` refused without saying '{reason}': {said}")
 
 
@@ -192,14 +181,14 @@ let evalsWith(
   expr: String,
   expected: String,
   why: String)
-  : Stdlib.Test.Result =
-  let args = Stdlib.List.concat(flags, [ "eval", expr ])
+  : Test.Result =
+  let args = List.concat(flags, [ "eval", expr ])
   let (code, out, said) = runWithEnv(dark, env, args)
-  if code == 0 && Stdlib.String.trim(out) == expected then
-    Stdlib.Test.Result.Pass
+  if code == 0 && String.trim(out) == expected then
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
-      $"{why}: `{shown(args)}` should print {expected}. It said (exit {Stdlib.display(code)}): {said}")
+    Test.fail(
+      $"{why}: `{shown(args)}` should print {expected}. It said (exit {display(code)}): {said}")
 
 
 /// `dark eval <expr>` prints exactly <param expected>, on the branch you are on.
@@ -208,7 +197,7 @@ let evals(
   expr: String,
   expected: String,
   why: String)
-  : Stdlib.Test.Result =
+  : Test.Result =
   evalsWith(dark, [], [], expr, expected, why)
 
 
@@ -219,7 +208,7 @@ let evalsOn(
   expr: String,
   expected: String,
   why: String)
-  : Stdlib.Test.Result =
+  : Test.Result =
   evalsWith(dark, [], [ "--branch", branch ], expr, expected, why)
 
 
@@ -228,14 +217,14 @@ let notFoundWith(
   flags: List<String>,
   expr: String,
   why: String)
-  : Stdlib.Test.Result =
-  let args = Stdlib.List.concat(flags, [ "eval", expr ])
+  : Test.Result =
+  let args = List.concat(flags, [ "eval", expr ])
   let (code, _, said) = exec(dark, args)
-  if code != 0 && Stdlib.String.contains(said, "not found") then
-    Stdlib.Test.Result.Pass
+  if code != 0 && String.contains(said, "not found") then
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
-      $"{why}: `{shown(args)}` should say the name is not found. It said (exit {Stdlib.display(code)}): {said}")
+    Test.fail(
+      $"{why}: `{shown(args)}` should say the name is not found. It said (exit {display(code)}): {said}")
 
 
 /// `dark eval <expr>` fails because a name in it does not exist on the branch you are on.
@@ -243,7 +232,7 @@ let notFound(
   dark: Cli.Tests.Instance.T,
   expr: String,
   why: String)
-  : Stdlib.Test.Result =
+  : Test.Result =
   notFoundWith(dark, [], expr, why)
 
 
@@ -253,85 +242,84 @@ let notFoundOn(
   branch: String,
   expr: String,
   why: String)
-  : Stdlib.Test.Result =
+  : Test.Result =
   notFoundWith(dark, [ "--branch", branch ], expr, why)
 
 
 /// Two values are equal.
-let same(actual: 'a, expected: 'a, why: String): Stdlib.Test.Result =
+let same(actual: 'a, expected: 'a, why: String): Test.Result =
   if actual == expected then
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
-      $"{why}: expected {Stdlib.inspect(expected)}, got {Stdlib.inspect(actual)}")
+    Test.fail($"{why}: expected {inspect(expected)}, got {inspect(actual)}")
 
 
 /// A bug we know about. <param shouldBe> checks what SHOULD happen, so it fails today and this
 /// passes. When the bug is fixed, <param shouldBe> passes and this fails, asking for the wrapper
 /// to be removed so the test then guards the fix.
-let bugToday(bug: String, shouldBe: Stdlib.Test.Result): Stdlib.Test.Result =
+let bugToday(bug: String, shouldBe: Test.Result): Test.Result =
   match shouldBe with
   | Pass ->
-    Stdlib.Test.fail(
+    Test.fail(
       $"this bug looks fixed: {bug}. Remove `bugToday` (and the line pinning today's behaviour) so the test guards the fix.")
-  | _ -> Stdlib.Test.Result.Pass
+  | _ -> Test.Result.Pass
 
 
 // ─── reading --json ─────────────────────────────────────────────────────────
 
 /// The last line of stdout as JSON, or `Null` when it is not JSON.
-let json(dark: Cli.Tests.Instance.T, args: List<String>): Stdlib.AltJson.Json =
+let json(dark: Cli.Tests.Instance.T, args: List<String>): AltJson.Json =
   let (_, out, _) = exec(dark, args)
   let line =
     out
-    |> Stdlib.String.trim
-    |> Stdlib.String.split("\n")
-    |> Stdlib.List.last
-    |> Stdlib.Option.withDefault("")
+    |> String.trim
+    |> String.split("\n")
+    |> List.last
+    |> Option.withDefault("")
 
-  match Stdlib.AltJson.parse(line) with
+  match AltJson.parse(line) with
   | Ok(j) -> j
-  | Error(_) -> Stdlib.AltJson.Json.Null
+  | Error(_) -> AltJson.Json.Null
 
 
-let field(j: Stdlib.AltJson.Json, name: String): Stdlib.AltJson.Json =
+let field(j: AltJson.Json, name: String): AltJson.Json =
   Cli.Tests.JsonShapes.field(j, name)
 
 
-let rows(j: Stdlib.AltJson.Json): List<Stdlib.AltJson.Json> =
+let rows(j: AltJson.Json): List<AltJson.Json> =
   Cli.Tests.JsonShapes.rows(j)
 
 
-let text(j: Stdlib.AltJson.Json, name: String): String =
+let text(j: AltJson.Json, name: String): String =
   Cli.Tests.JsonShapes.string(j, name)
 
 
-let number(j: Stdlib.AltJson.Json, name: String): Int64 =
+let number(j: AltJson.Json, name: String): Int64 =
   Cli.Tests.JsonShapes.int(j, name)
 
 
-let flag(j: Stdlib.AltJson.Json, name: String): Bool =
-  field(j, name) == Stdlib.AltJson.Json.Bool(true)
+let flag(j: AltJson.Json, name: String): Bool =
+  field(j, name) == AltJson.Json.Bool(true)
 
 
 // ─── the draft ──────────────────────────────────────────────────────────────
 
 /// `dark status --json`.
-let status(dark: Cli.Tests.Instance.T): Stdlib.AltJson.Json =
+let status(dark: Cli.Tests.Instance.T): AltJson.Json =
   json(dark, [ "status", "--json" ])
 
 
 /// What a `status --json` says the draft changes, one line per name, sorted:
 /// `new Tests.A.f`, `updated Tests.A.f`, or `followed Tests.A.caller` for a caller that was
 /// repointed because something it calls changed.
-let draftIn(s: Stdlib.AltJson.Json): List<String> =
+let draftIn(s: AltJson.Json): List<String> =
   rows(field(s, "changed"))
-  |> Stdlib.List.map(fun row ->
+  |> List.map(fun row ->
     let change =
       if flag(row, "followed") then "followed" else text(row, "change")
 
     $"{change} {text(row, "name")}")
-  |> Stdlib.List.sort
+  |> List.sort
 
 
 /// What the draft changes on the branch you are on.
@@ -350,28 +338,23 @@ let staleCallers(dark: Cli.Tests.Instance.T): Int64 =
 
 
 /// The draft holds nothing.
-let draftIsEmpty(dark: Cli.Tests.Instance.T, why: String): Stdlib.Test.Result =
+let draftIsEmpty(dark: Cli.Tests.Instance.T, why: String): Test.Result =
   let s = status(dark)
-  if
-    number(s, "draftOps") == 0 && Stdlib.List.isEmpty(rows(field(s, "changed")))
-  then
-    Stdlib.Test.Result.Pass
+  if number(s, "draftOps") == 0 && List.isEmpty(rows(field(s, "changed"))) then
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
-      $"{why}: the draft should be empty, status says {Stdlib.AltJson.format(s)}")
+    Test.fail(
+      $"{why}: the draft should be empty, status says {AltJson.format(s)}")
 
 
 /// The draft holds something.
-let draftIsNotEmpty(
-  dark: Cli.Tests.Instance.T,
-  why: String)
-  : Stdlib.Test.Result =
+let draftIsNotEmpty(dark: Cli.Tests.Instance.T, why: String): Test.Result =
   let s = status(dark)
   if number(s, "draftOps") > 0 then
-    Stdlib.Test.Result.Pass
+    Test.Result.Pass
   else
-    Stdlib.Test.fail(
-      $"{why}: the draft should hold something, status says {Stdlib.AltJson.format(s)}")
+    Test.fail(
+      $"{why}: the draft should hold something, status says {AltJson.format(s)}")
 
 
 /// `status` says you are on <param expected>.
@@ -379,7 +362,7 @@ let onBranch(
   dark: Cli.Tests.Instance.T,
   expected: String,
   why: String)
-  : Stdlib.Test.Result =
+  : Test.Result =
   same(text(status(dark), "branch"), expected, why)
 
 
@@ -387,20 +370,20 @@ let onBranch(
 
 /// One conflict as a sentence naming the branches: who was kept, who lost, and why.
 /// For example `Tests.A.f: main kept over feat (later-origin-ts)`.
-let conflictLine(c: Stdlib.AltJson.Json): String =
+let conflictLine(c: AltJson.Json): String =
   let winner = text(c, "autoResolvedTo")
   let sides = rows(field(c, "candidates"))
   let kept =
     sides
-    |> Stdlib.List.findFirst(fun s -> text(s, "hash") == winner)
-    |> Stdlib.Option.map(fun s -> text(s, "author"))
-    |> Stdlib.Option.withDefault("?")
+    |> List.findFirst(fun s -> text(s, "hash") == winner)
+    |> Option.map(fun s -> text(s, "author"))
+    |> Option.withDefault("?")
 
   let lost =
     sides
-    |> Stdlib.List.findFirst(fun s -> text(s, "hash") != winner)
-    |> Stdlib.Option.map(fun s -> text(s, "author"))
-    |> Stdlib.Option.withDefault("?")
+    |> List.findFirst(fun s -> text(s, "hash") != winner)
+    |> Option.map(fun s -> text(s, "author"))
+    |> Option.withDefault("?")
 
   // `status --json` gives owner, modules and name but no `fqn`; `conflicts --json` gives both.
   let name =
@@ -420,8 +403,8 @@ let conflictsReportedBy(
   args: List<String>)
   : List<String> =
   rows(field(json(dark, args), "conflicts"))
-  |> Stdlib.List.map(conflictLine)
-  |> Stdlib.List.sort
+  |> List.map(conflictLine)
+  |> List.sort
 
 
 /// The conflicts recorded and not yet settled, on the branch you are on.
@@ -436,8 +419,7 @@ let mergePreview(dark: Cli.Tests.Instance.T, branch: String): List<String> =
 
 /// The conflict ids a `--json` command reports, in order.
 let conflictIds(dark: Cli.Tests.Instance.T, args: List<String>): List<String> =
-  rows(field(json(dark, args), "conflicts"))
-  |> Stdlib.List.map(fun c -> text(c, "id"))
+  rows(field(json(dark, args), "conflicts")) |> List.map(fun c -> text(c, "id"))
 
 
 // ─── history and branches ───────────────────────────────────────────────────
@@ -448,8 +430,8 @@ let commitMessages(
   args: List<String>)
   : List<String> =
   rows(json(dark, args))
-  |> Stdlib.List.map(fun c -> text(c, "message"))
-  |> Stdlib.List.filter(fun m -> m != "package reload (baseline)")
+  |> List.map(fun c -> text(c, "message"))
+  |> List.filter(fun m -> m != "package reload (baseline)")
 
 
 /// Commit messages on the branch you are on, newest first.
@@ -465,32 +447,31 @@ let commitsOnMain(dark: Cli.Tests.Instance.T): List<String> =
 /// The newest commit's id.
 let newestCommit(dark: Cli.Tests.Instance.T): String =
   rows(json(dark, [ "commits", "--json" ]))
-  |> Stdlib.List.head
-  |> Stdlib.Option.map(fun c -> text(c, "hash"))
-  |> Stdlib.Option.withDefault("")
+  |> List.head
+  |> Option.map(fun c -> text(c, "hash"))
+  |> Option.withDefault("")
 
 
 /// The newest op's id, from the last line of `ops 1` (`ops` has no `--json`).
 let newestOp(dark: Cli.Tests.Instance.T): String =
   let (_, out, _) = exec(dark, [ "ops", "1" ])
   out
-  |> Stdlib.String.trim
-  |> Stdlib.String.split("\n")
-  |> Stdlib.List.last
-  |> Stdlib.Option.withDefault("")
-  |> Stdlib.String.split(" ")
-  |> Stdlib.List.head
-  |> Stdlib.Option.withDefault("")
+  |> String.trim
+  |> String.split("\n")
+  |> List.last
+  |> Option.withDefault("")
+  |> String.split(" ")
+  |> List.head
+  |> Option.withDefault("")
 
 
 /// How many lines of `show <newest commit>` set <param name>.
 let timesNewestCommitSets(dark: Cli.Tests.Instance.T, name: String): Int64 =
   let (_, out, _) = exec(dark, [ "commits", "1", "--detailed" ])
   out
-  |> Stdlib.String.split("\n")
-  |> Stdlib.List.filter(fun l ->
-    Stdlib.String.startsWith(Stdlib.String.trim(l), $"SetName {name} "))
-  |> Stdlib.List.length
+  |> String.split("\n")
+  |> List.filter(fun l -> String.startsWith(String.trim(l), $"SetName {name} "))
+  |> List.length
 
 
 /// Branches from a `--json` listing as `name <- parent`, sorted, with ` [merged]` on merged ones.
@@ -501,20 +482,20 @@ let branchesListedBy(
   let listed = rows(json(dark, args))
 
   // `parentName` is empty when the parent is main, which has no row of its own.
-  let parentOf(b: Stdlib.AltJson.Json): String =
+  let parentOf(b: AltJson.Json): String =
     match text(b, "parentName") with
     | "" ->
       listed
-      |> Stdlib.List.findFirst(fun p -> text(p, "id") == text(b, "parent"))
-      |> Stdlib.Option.map(fun p -> text(p, "name"))
-      |> Stdlib.Option.withDefault("main")
+      |> List.findFirst(fun p -> text(p, "id") == text(b, "parent"))
+      |> Option.map(fun p -> text(p, "name"))
+      |> Option.withDefault("main")
     | name -> name
 
   listed
-  |> Stdlib.List.map(fun b ->
+  |> List.map(fun b ->
     let merged = if flag(b, "merged") then " [merged]" else ""
     $"{text(b, "name")} <- {parentOf(b)}{merged}")
-  |> Stdlib.List.sort
+  |> List.sort
 
 
 /// `dark branches --json`, as `name <- parent` lines.

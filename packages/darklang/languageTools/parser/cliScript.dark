@@ -58,42 +58,42 @@ let parseDecls(
     | SourceFile(source) ->
       let types =
         source.declarations
-        |> Stdlib.List.filterMap(fun decl ->
+        |> List.filterMap(fun decl ->
           match decl with
           | Type(t) -> Some(t)
           | _ -> None)
 
       let values =
         source.declarations
-        |> Stdlib.List.filterMap(fun decl ->
+        |> List.filterMap(fun decl ->
           match decl with
           | Value(v) -> Some(v)
           | _ -> None)
 
       let fns =
         source.declarations
-        |> Stdlib.List.filterMap(fun decl ->
+        |> List.filterMap(fun decl ->
           match decl with
           | Function(f) -> Some(f)
           | _ -> None)
 
       let traits =
         source.declarations
-        |> Stdlib.List.filterMap(fun decl ->
+        |> List.filterMap(fun decl ->
           match decl with
           | Trait(t) -> Some(t)
           | _ -> None)
 
       let impls =
         source.declarations
-        |> Stdlib.List.filterMap(fun decl ->
+        |> List.filterMap(fun decl ->
           match decl with
           | Impl(i) -> Some(i)
           | _ -> None)
 
       let submodules =
         source.declarations
-        |> Stdlib.List.filterMap(fun decl ->
+        |> List.filterMap(fun decl ->
           match decl with
           | Module(m) -> Some(m)
           | _ -> None)
@@ -117,10 +117,10 @@ let processDecls(
   items: List<'a>,
   processFn: 'a -> ('entity * List<ProgramTypes.PackageOp> * List<WrittenTypes.UnresolvedName>))
   : (List<'entity> * List<List<ProgramTypes.PackageOp>> * List<List<WrittenTypes.UnresolvedName>>) =
-  let results = items |> Stdlib.List.map(processFn)
-  let entities = results |> Stdlib.List.map(fun((e, _, _)) -> e)
-  let ops = results |> Stdlib.List.map(fun((_, ops, _)) -> ops)
-  let unresolvedNames = results |> Stdlib.List.map(fun((_, _, u)) -> u)
+  let results = items |> List.map(processFn)
+  let entities = results |> List.map(fun((e, _, _)) -> e)
+  let ops = results |> List.map(fun((_, ops, _)) -> ops)
+  let unresolvedNames = results |> List.map(fun((_, _, u)) -> u)
   (entities, ops, unresolvedNames)
 
 
@@ -191,58 +191,56 @@ let toPT(
     processDecls(wt.traits, fun t -> WrittenTypesToProgramTypes.traitWithOps(ctx, t))
 
   // Process impls: each is its item plus the method fns beneath it
-  let implResults =
-    wt.impls |> Stdlib.List.map(fun i -> WrittenTypesToProgramTypes.implWithOps(ctx, i))
-
-  let impls = implResults |> Stdlib.List.map(fun((i, _, _, _)) -> i)
+  let implResults = wt.impls |> List.map(fun i -> WrittenTypesToProgramTypes.implWithOps(ctx, i))
+  let impls = implResults |> List.map(fun((i, _, _, _)) -> i)
   let implFns =
     implResults
-    |> Stdlib.List.map(fun((_, fns, _, _)) -> fns)
-    |> Stdlib.List.flatten
+    |> List.map(fun((_, fns, _, _)) -> fns)
+    |> List.flatten
 
-  let implOps = implResults |> Stdlib.List.map(fun((_, _, ops, _)) -> ops)
-  let implUnresolvedNames = implResults |> Stdlib.List.map(fun((_, _, _, u)) -> u)
+  let implOps = implResults |> List.map(fun((_, _, ops, _)) -> ops)
+  let implUnresolvedNames = implResults |> List.map(fun((_, _, _, u)) -> u)
 
   // Process submodules recursively with ops
   let (submodules, submoduleOps, submoduleUnresolvedNames) = processDecls(wt.submodules, fun m ->
     let (_, submoduleName) = m.name
-    let extendedModules = Stdlib.List.append(modules, submoduleName)
+    let extendedModules = List.append(modules, submoduleName)
     WrittenTypesToProgramTypes.moduleDeclarationWithOpsHelper(
       { ctx with currentModule = extendedModules },
       m))
 
   let (exprs, unresolvedNamesInExprs) =
     wt.exprs
-    |> Stdlib.List.map(fun e ->
+    |> List.map(fun e ->
       WrittenTypesToProgramTypes.Expr.toPT(ctx, WrittenTypesToProgramTypes.defaultContext, e))
-    |> Stdlib.List.unzip
+    |> List.unzip
 
   // Collect all ops
   let allOps =
-    Stdlib.List.flatten(
-      [ typeOps |> Stdlib.List.flatten
-        valueOps |> Stdlib.List.flatten
-        fnOps |> Stdlib.List.flatten
-        traitOps |> Stdlib.List.flatten
-        implOps |> Stdlib.List.flatten
-        submoduleOps |> Stdlib.List.flatten ])
+    List.flatten(
+      [ typeOps |> List.flatten
+        valueOps |> List.flatten
+        fnOps |> List.flatten
+        traitOps |> List.flatten
+        implOps |> List.flatten
+        submoduleOps |> List.flatten ])
 
   // Collect all unresolved names
   let unresolvedNames =
-    Stdlib.List.flatten(
-      [ typeUnresolvedNames |> Stdlib.List.flatten
-        valueUnresolvedNames |> Stdlib.List.flatten
-        fnUnresolvedNames |> Stdlib.List.flatten
-        traitUnresolvedNames |> Stdlib.List.flatten
-        implUnresolvedNames |> Stdlib.List.flatten
-        submoduleUnresolvedNames |> Stdlib.List.flatten
-        unresolvedNamesInExprs |> Stdlib.List.flatten ])
+    List.flatten(
+      [ typeUnresolvedNames |> List.flatten
+        valueUnresolvedNames |> List.flatten
+        fnUnresolvedNames |> List.flatten
+        traitUnresolvedNames |> List.flatten
+        implUnresolvedNames |> List.flatten
+        submoduleUnresolvedNames |> List.flatten
+        unresolvedNamesInExprs |> List.flatten ])
 
   (
     PTCliScriptModule
       { types = types
         values = values
-        fns = Stdlib.List.concat(fns, implFns)
+        fns = List.concat(fns, implFns)
         traits = traits
         impls = impls
         submodules = submodules
@@ -311,10 +309,10 @@ let restamp(
   provisionalOps: List<ProgramTypes.PackageOp>,
   stabilizedOps: List<ProgramTypes.PackageOp>)
   : List<'a> =
-  Stdlib.List.zip(second, first)
-  |> Stdlib.Result.mapWithDefault(second, fun zipped ->
+  List.zip(second, first)
+  |> Result.mapWithDefault(second, fun zipped ->
     zipped
-    |> Stdlib.List.map(fun pair ->
+    |> List.map(fun pair ->
       let (newItem, original) = pair
       withHash(newItem, stabilizedHash(reference(original), provisionalOps, stabilizedOps))))
 
@@ -390,10 +388,10 @@ let parseFromWT(
           exprs = newDefs.exprs }
 
     let adjustedSubmodules =
-      Stdlib.List.zip(result.submodules, initialParse.submodules)
-      |> Stdlib.Result.mapWithDefault(result.submodules, fun zipped ->
+      List.zip(result.submodules, initialParse.submodules)
+      |> Result.mapWithDefault(result.submodules, fun zipped ->
         zipped
-        |> Stdlib.List.map(fun pair ->
+        |> List.map(fun pair ->
           let (newSub, originalSub) = pair
           restampDefs(newSub, originalSub)))
 

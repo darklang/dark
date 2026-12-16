@@ -101,28 +101,28 @@ module RuntimeError =
     match chars with
     | [] -> acc
     | [c, ...rest] ->
-      let e = escapeSpecialCharacters(Stdlib.String.fromChar(c))
-      let w = Stdlib.String.displayWidth(e)
+      let e = escapeSpecialCharacters(String.fromChar(c))
+      let w = String.displayWidth(e)
       if w > room then acc else __escapedPrefix(rest, acc + e, room - w)
 
 
   /// <param value> as JSON, or why it has none.
   let __json(value: 'a): String =
-    match Stdlib.Json.checkedSerialize<'a>(value) with
+    match Json.checkedSerialize<'a>(value) with
     | Ok(json) -> json
-    | Error(e) -> Stdlib.display(e)
+    | Error(e) -> display(e)
 
 
   let segmentsToString(branchId: Uuid, segments: ErrorSegments): String =
-    let reversed = Stdlib.List.reverse(segments)
-    let parts = Stdlib.List.fold(reversed, [], fun(prevSegments, segment) ->
+    let reversed = List.reverse(segments)
+    let parts = List.fold(reversed, [], fun(prevSegments, segment) ->
       let newSegment =
         match segment with
         | String(s) -> s
-        | Int64(i) -> Stdlib.display(i)
-        | Ordinal(i) -> Stdlib.English.toOrdinal(i)
+        | Int64(i) -> display(i)
+        | Ordinal(i) -> English.toOrdinal(i)
         | Count(i, singular, plural) ->
-          let count = Stdlib.display(i)
+          let count = display(i)
           if i == 1 then
             let segment = segmentsToString(branchId, [ singular ])
             $"{count} {segment}"
@@ -131,9 +131,9 @@ module RuntimeError =
             $"{count} {segment}"
         | IndefiniteArticle ->
           //Stdlib.debug("prevSegments", prevSegments)
-          match Stdlib.List.head(prevSegments) with
+          match List.head(prevSegments) with
           | None -> ""
-          | Some(prev) -> Stdlib.English.articleFor(prev) + " "
+          | Some(prev) -> English.articleFor(prev) + " "
         | FunctionName(fn) -> fnName(branchId, fn)
         | Description(d) -> d
         | ParamName(p) -> $"`{p}`"
@@ -158,21 +158,21 @@ module RuntimeError =
         | InlineVarName(v) -> v
         | InlineValue(DString(s)) ->
           let escaped = escapeSpecialCharacters(s)
-          if Stdlib.String.displayWidth(escaped) <= 11 then
+          if String.displayWidth(escaped) <= 11 then
             $"\"{escaped}\""
           else
-            $"\"{__escapedPrefix(Stdlib.String.toList(s), "", 8)}...\""
+            $"\"{__escapedPrefix(String.toList(s), "", 8)}...\""
         | InlineValue(dv) ->
           dval(branchId, dv)
-          |> Stdlib.Text.ellipsis(13)
-          |> Stdlib.String.splitOnNewline
-          |> Stdlib.String.join("")
+          |> Text.ellipsis(13)
+          |> String.splitOnNewline
+          |> String.join("")
         | FullValue(dv) -> dval(branchId, dv)
         | LetPattern(p) -> letPattern(p)
 
-      Stdlib.List.prepend(prevSegments, newSegment))
+      List.prepend(prevSegments, newSegment))
 
-    Stdlib.String.join(parts, "")
+    String.join(parts, "")
 
 
   /// For a value type that has a Display impl in stdlib, return a hint
@@ -213,7 +213,7 @@ module RuntimeError =
     : String =
     match expected, actualValue with
     | Known(KTString), _ -> displayHint(actual)
-    | Known(KTChar), DString(s) when Stdlib.String.length(s) == 1 && s != "'" ->
+    | Known(KTChar), DString(s) when String.length(s) == 1 && s != "'" ->
       $". A Char is written in single quotes: `'{s}'`."
     | _ -> ""
 
@@ -279,21 +279,18 @@ module RuntimeError =
     match kind with
     | FloatHasNoInteger -> "Float64 has no integer value"
     | FloatOutsideInt64(min, max) ->
-      $"Float64 out of Int64 range ({Stdlib.display(min)} to {Stdlib.display(max)})"
-    | ShiftCount(max) -> $"Shift count out of range (0 to {Stdlib.display(max)})"
-    | Exponent(max) -> $"Exponent out of range (at most {Stdlib.display(max)})"
-    | RepeatCount(max) -> $"Repeat count out of range (at most {Stdlib.display(max)})"
+      $"Float64 out of Int64 range ({display(min)} to {display(max)})"
+    | ShiftCount(max) -> $"Shift count out of range (0 to {display(max)})"
+    | Exponent(max) -> $"Exponent out of range (at most {display(max)})"
+    | RepeatCount(max) -> $"Repeat count out of range (at most {display(max)})"
     | DateTimeSeconds -> "Seconds out of DateTime range (-9998-01-01 to 9999-12-31)"
     | DateTimeMilliseconds -> "Milliseconds out of DateTime range (-9998-01-01 to 9999-12-31)"
     | DateTimeTicks -> "Ticks out of DateTime range (-9998-01-01 to 9999-12-31)"
-    | Port(min, max) -> $"Port out of range ({Stdlib.display(min)} to {Stdlib.display(max)})"
+    | Port(min, max) -> $"Port out of range ({display(min)} to {display(max)})"
     | NegativeMaxBodyBytes -> "maxBodyBytes must not be negative"
-    | Int64ToInt32(min, max) ->
-      $"Int64 out of Int32 range ({Stdlib.display(min)} to {Stdlib.display(max)})"
-    | BigIntToInt64(min, max) ->
-      $"BigInt out of Int64 range ({Stdlib.display(min)} to {Stdlib.display(max)})"
-    | BigIntToInt32(min, max) ->
-      $"BigInt out of Int32 range ({Stdlib.display(min)} to {Stdlib.display(max)})"
+    | Int64ToInt32(min, max) -> $"Int64 out of Int32 range ({display(min)} to {display(max)})"
+    | BigIntToInt64(min, max) -> $"BigInt out of Int64 range ({display(min)} to {display(max)})"
+    | BigIntToInt32(min, max) -> $"BigInt out of Int32 range ({display(min)} to {display(max)})"
 
 
   // The only exhaustive match over RuntimeError on the Dark side. A new RuntimeError case needs an
@@ -336,7 +333,7 @@ module RuntimeError =
         ES.String(") to a list of ")
         ES.ValueType(expectedType)
         ES.String(". Failed at index ")
-        ES.Int64(Stdlib.Int64.fromInt32(index))
+        ES.Int64(Int64.fromInt32(index))
         ES.String(".") ]
     | List(CannotSort(value)) ->
       [ ES.String("Cannot sort ")
@@ -379,19 +376,19 @@ module RuntimeError =
     | VariableNotFound(attemptedVarName) ->
       [ ES.String("There is no variable named "), ES.VarName(attemptedVarName) ]
     | EqualityCheckOnIncompatibleTypes(left, right) ->
-      Stdlib.List.concat(
+      List.concat(
         [ ES.String("Cannot perform equality check on ")
           ES.ValueType(left)
           ES.String(" and ")
           ES.ValueType(right) ],
         mixedNumbersHint(left, right))
     | NumericOperationOnIncompatibleTypes(left, right) ->
-      Stdlib.List.concat(
+      List.concat(
         [ ES.String("Cannot perform numeric operation on ")
           ES.ValueType(left)
           ES.String(" and ")
           ES.ValueType(right) ],
-        Stdlib.List.concat(joinWithStringHint(left, right), mixedNumbersHint(left, right)))
+        List.concat(joinWithStringHint(left, right), mixedNumbersHint(left, right)))
     | Match(err) ->
       match err with
       | MatchUnmatched(unmatchedValue) ->
@@ -399,7 +396,7 @@ module RuntimeError =
           ES.FullValue(unmatchedValue)
           ES.String(". Add a case for it, or `| _ -> ...` to catch every other value") ]
     | ParseTimeNameResolution(originalName, err) ->
-      let nameStr = Stdlib.String.join(originalName, ".")
+      let nameStr = String.join(originalName, ".")
       match err with
       | NotFound -> [ ES.String(nameStr + " not found") ]
       | InvalidName -> [ ES.String(nameStr + " is not a valid name") ]
@@ -408,7 +405,7 @@ module RuntimeError =
     | ValueNotFound(name) ->
       [ ES.String("Value "), ES.ValueName(name), ES.String(" couldn't be found") ]
     | ValueFailed(name, error) ->
-      Stdlib.List.concat(
+      List.concat(
         [ ES.String("Value "), ES.ValueName(name), ES.String(" failed: ") ],
         toSegments(error))
     | FnNotFound(name) ->
@@ -565,8 +562,7 @@ module RuntimeError =
           ES.TypeOfValue(actual)
           ES.String(")") ]
       | MultipleArgs(args) ->
-        [ ES.String("Unwrap expects a single argument, but got ")
-          ES.Int64(Stdlib.List.length(args)) ]
+        [ ES.String("Unwrap expects a single argument, but got "), ES.Int64(List.length(args)) ]
     // Without the limit, so a compiled program, whose limit is its stack, says the same.
     | CallsTooDeep(_) ->
       [ ES.String("Too many calls waiting to return: ")
@@ -691,7 +687,7 @@ module RuntimeError =
               ES.ValueType(keyType) ]
           | _ -> []
 
-        Stdlib.List.concat(
+        List.concat(
           [ ES.String("Cannot serialize "), ES.FullValue(dv), ES.String(" into JSON") ],
           why)
     | Trait(err) ->
@@ -711,7 +707,7 @@ module RuntimeError =
           ES.String("` to see which types do")
           ES.InspectHint(trait_) ]
       | DispatchAmbiguous(trait_, self, candidates) ->
-        [ ES.String(Stdlib.display(Stdlib.List.length(candidates)))
+        [ ES.String(display(List.length(candidates)))
           ES.String(" implementations of ")
           ES.TraitName(trait_)
           ES.String(" for ")
@@ -725,7 +721,7 @@ module RuntimeError =
         // No article in front of the type: an article here produces "on a Int64".
         [ ES.ValueType(self)
           ES.String($" has more than one `{method_}`: ")
-          ES.String(Stdlib.display(Stdlib.List.length(traits)))
+          ES.String(display(List.length(traits)))
           ES.String(
             $" traits declare it. Say which one you mean, as `SomeTrait.{method_}(value)`") ]
       | SelfTypeUnknown(trait_, method_) ->
@@ -773,12 +769,11 @@ module RuntimeError =
         | [] -> []
         | metadata ->
           let metadataStrings =
-            Stdlib.List.map(metadata, fun((key, value)) ->
-              ES.String($"\n  {key}: {__json<Dval>(value)}"))
+            List.map(metadata, fun((key, value)) -> ES.String($"\n  {key}: {__json<Dval>(value)}"))
 
-          Stdlib.List.prepend(metadataStrings, ES.String("\nMetadata:"))
+          List.prepend(metadataStrings, ES.String("\nMetadata:"))
 
-      Stdlib.List.concat([ ES.String("Uncaught exception: "), ES.String(msg) ], withMetadata)
+      List.concat([ ES.String("Uncaught exception: "), ES.String(msg) ], withMetadata)
     // Its own sentence and nothing else: it is a refusal, written for whoever ran the command.
     | Condition(message) -> [ ES.String(message) ]
 

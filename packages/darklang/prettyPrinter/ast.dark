@@ -21,8 +21,8 @@ let line(depth: Int64, label: String, detail: String): Line =
 
 
 let clip(s: String): String =
-  let s = Stdlib.String.replaceAll(s, "\n", "\\n")
-  if Stdlib.String.length(s) <= 48 then s else Stdlib.String.first(s, 45) + "..."
+  let s = String.replaceAll(s, "\n", "\\n")
+  if String.length(s) <= 48 then s else String.first(s, 45) + "..."
 
 
 let letPattern(pat: LanguageTools.ProgramTypes.LetPattern): String =
@@ -32,9 +32,9 @@ let letPattern(pat: LanguageTools.ProgramTypes.LetPattern): String =
   | LPUnit(_) -> "()"
   | LPTuple(_, first, second, theRest) ->
     let parts =
-      Stdlib.List.concat([ first, second ], theRest)
-      |> Stdlib.List.map(fun p -> letPattern(p))
-      |> Stdlib.String.join(", ")
+      List.concat([ first, second ], theRest)
+      |> List.map(fun p -> letPattern(p))
+      |> String.join(", ")
 
     $"({parts})"
 
@@ -43,19 +43,19 @@ let matchPattern(pat: LanguageTools.ProgramTypes.MatchPattern): String =
   match pat with
   | MPVariable(_, name) -> name
   | MPUnit(_) -> "()"
-  | MPBool(_, b) -> Stdlib.display(b)
-  | MPInt8(_, i) -> Stdlib.display(i) + "s8"
-  | MPUInt8(_, i) -> Stdlib.display(i) + "u8"
-  | MPInt16(_, i) -> Stdlib.display(i) + "s16"
-  | MPUInt16(_, i) -> Stdlib.display(i) + "u16"
-  | MPInt32(_, i) -> Stdlib.display(i) + "s32"
-  | MPUInt32(_, i) -> Stdlib.display(i) + "u32"
-  | MPInt64(_, i) -> Stdlib.display(i)
-  | MPInt64Suffixed(_, i) -> Stdlib.display(i) + "s64"
-  | MPUInt64(_, i) -> Stdlib.display(i) + "u64"
-  | MPInt128(_, i) -> Stdlib.display(i) + "s128"
-  | MPUInt128(_, i) -> Stdlib.display(i) + "u128"
-  | MPBigInt(_, i) -> Stdlib.display(i) + "z"
+  | MPBool(_, b) -> display(b)
+  | MPInt8(_, i) -> display(i) + "s8"
+  | MPUInt8(_, i) -> display(i) + "u8"
+  | MPInt16(_, i) -> display(i) + "s16"
+  | MPUInt16(_, i) -> display(i) + "u16"
+  | MPInt32(_, i) -> display(i) + "s32"
+  | MPUInt32(_, i) -> display(i) + "u32"
+  | MPInt64(_, i) -> display(i)
+  | MPInt64Suffixed(_, i) -> display(i) + "s64"
+  | MPUInt64(_, i) -> display(i) + "u64"
+  | MPInt128(_, i) -> display(i) + "s128"
+  | MPUInt128(_, i) -> display(i) + "u128"
+  | MPBigInt(_, i) -> display(i) + "z"
   | MPFloat64(_, sign, whole, part) ->
     let s = PrettyPrinter.sign(sign)
     $"{s}{whole}.{part}"
@@ -65,45 +65,45 @@ let matchPattern(pat: LanguageTools.ProgramTypes.MatchPattern): String =
   | MPFloat32(_, sign, whole, part) ->
     let s = PrettyPrinter.sign(sign)
     $"{s}{whole}.{part}f32"
-  | MPDecimal(_, d) -> $"{Stdlib.display(d)}dec"
+  | MPDecimal(_, d) -> $"{display(d)}dec"
   | MPChar(_, c) -> $"'{c}'"
   | MPString(_, s) -> "\"" + clip(s) + "\""
   | MPList(_, items) ->
-    let parts = Stdlib.List.map(items, fun p -> matchPattern(p)) |> Stdlib.String.join(", ")
+    let parts = List.map(items, fun p -> matchPattern(p)) |> String.join(", ")
     $"[{parts}]"
   | MPListCons(_, head, tail) -> $"[{matchPattern(head)}, ...{matchPattern(tail)}]"
   | MPTuple(_, first, second, theRest) ->
     let parts =
-      Stdlib.List.concat([ first, second ], theRest)
-      |> Stdlib.List.map(fun p -> matchPattern(p))
-      |> Stdlib.String.join(", ")
+      List.concat([ first, second ], theRest)
+      |> List.map(fun p -> matchPattern(p))
+      |> String.join(", ")
 
     $"({parts})"
   | MPEnum(_, caseName, fields) ->
-    if Stdlib.List.isEmpty(fields) then
+    if List.isEmpty(fields) then
       caseName
     else
-      let parts = Stdlib.List.map(fields, fun p -> matchPattern(p)) |> Stdlib.String.join(", ")
+      let parts = List.map(fields, fun p -> matchPattern(p)) |> String.join(", ")
       $"{caseName}({parts})"
-  | MPOr(_, pats) -> Stdlib.List.map(pats, fun p -> matchPattern(p)) |> Stdlib.String.join(" | ")
+  | MPOr(_, pats) -> List.map(pats, fun p -> matchPattern(p)) |> String.join(" | ")
   | MPAs(_, inner, name) -> $"{matchPattern(inner)} as {name}"
   | MPRecord(_, fields) ->
     let parts =
       fields
-      |> Stdlib.List.map(fun((name, p)) -> $"{name} = {matchPattern(p)}")
-      |> Stdlib.String.join(", ")
+      |> List.map(fun((name, p)) -> $"{name} = {matchPattern(p)}")
+      |> String.join(", ")
 
     "{ " + parts + " }"
 
 
 let typeArgsSuffix(ctx: Context, typeArgs: List<LanguageTools.ProgramTypes.TypeReference>): String =
-  if Stdlib.List.isEmpty(typeArgs) then
+  if List.isEmpty(typeArgs) then
     ""
   else
     let parts =
       typeArgs
-      |> Stdlib.List.map(fun t -> typeReference(ctx, t))
-      |> Stdlib.String.join(", ")
+      |> List.map(fun t -> typeReference(ctx, t))
+      |> String.join(", ")
 
     $"<{parts}>"
 
@@ -112,23 +112,23 @@ let expr(ctx: Context, depth: Int64, e: LanguageTools.ProgramTypes.Expr): List<L
   let here(label: String, detail: String): List<Line> = [ line(depth, label, detail) ]
   let child(e: LanguageTools.ProgramTypes.Expr): List<Line> = expr(ctx, depth + 1, e)
   let children(es: List<LanguageTools.ProgramTypes.Expr>): List<Line> =
-    Stdlib.List.map(es, fun e -> child(e)) |> Stdlib.List.flatten
+    List.map(es, fun e -> child(e)) |> List.flatten
 
   match e with
   | EUnit(_) -> here("Unit", "")
-  | EBool(_, b) -> here("Bool", Stdlib.display(b))
-  | EInt8(_, i) -> here("EInt8", Stdlib.display(i))
-  | EUInt8(_, i) -> here("EUInt8", Stdlib.display(i))
-  | EInt16(_, i) -> here("EInt16", Stdlib.display(i))
-  | EUInt16(_, i) -> here("EUInt16", Stdlib.display(i))
-  | EInt32(_, i) -> here("EInt32", Stdlib.display(i))
-  | EUInt32(_, i) -> here("EUInt32", Stdlib.display(i))
-  | EInt64(_, i) -> here("EInt64", Stdlib.display(i))
-  | EInt64Suffixed(_, i) -> here("EInt64Suffixed", Stdlib.display(i) + "s64")
-  | EUInt64(_, i) -> here("EUInt64", Stdlib.display(i))
-  | EInt128(_, i) -> here("EInt128", Stdlib.display(i))
-  | EUInt128(_, i) -> here("EUInt128", Stdlib.display(i))
-  | EBigInt(_, i) -> here("BigInt", Stdlib.display(i))
+  | EBool(_, b) -> here("Bool", display(b))
+  | EInt8(_, i) -> here("EInt8", display(i))
+  | EUInt8(_, i) -> here("EUInt8", display(i))
+  | EInt16(_, i) -> here("EInt16", display(i))
+  | EUInt16(_, i) -> here("EUInt16", display(i))
+  | EInt32(_, i) -> here("EInt32", display(i))
+  | EUInt32(_, i) -> here("EUInt32", display(i))
+  | EInt64(_, i) -> here("EInt64", display(i))
+  | EInt64Suffixed(_, i) -> here("EInt64Suffixed", display(i) + "s64")
+  | EUInt64(_, i) -> here("EUInt64", display(i))
+  | EInt128(_, i) -> here("EInt128", display(i))
+  | EUInt128(_, i) -> here("EUInt128", display(i))
+  | EBigInt(_, i) -> here("BigInt", display(i))
   | EFloat64(_, sign, whole, part) ->
     let s = PrettyPrinter.sign(sign)
     here("Float64", $"{s}{whole}.{part}")
@@ -138,31 +138,31 @@ let expr(ctx: Context, depth: Int64, e: LanguageTools.ProgramTypes.Expr): List<L
   | EFloat32(_, sign, whole, part) ->
     let s = PrettyPrinter.sign(sign)
     here("Float32", $"{s}{whole}.{part}f32")
-  | EDecimal(_, d) -> here("Decimal", $"{Stdlib.display(d)}dec")
+  | EDecimal(_, d) -> here("Decimal", $"{display(d)}dec")
   | EChar(_, c) -> here("Char", $"'{c}'")
   | EVariable(_, name) -> here("Variable", name)
-  | EArg(_, index) -> here("Arg", $"#{Stdlib.display(index)}")
+  | EArg(_, index) -> here("Arg", $"#{display(index)}")
   | ESelf(_) -> here("Self", "")
   | EFnName(_, name, _, _) -> here("FnName", NameResolution.fnName(ctx, name))
   | EValue(_, name) -> here("Value", NameResolution.valueName(ctx, name))
   | EString(_, segments) ->
     let segLines =
       segments
-      |> Stdlib.List.map(fun seg ->
+      |> List.map(fun seg ->
         match seg with
         | StringText(t) -> [ line(depth + 1, "Text", "\"" + clip(t) + "\"") ]
         | StringInterpolation(e) ->
-          Stdlib.List.prepend(expr(ctx, depth + 2, e), line(depth + 1, "Interpolation", "")))
-      |> Stdlib.List.flatten
+          List.prepend(expr(ctx, depth + 2, e), line(depth + 1, "Interpolation", "")))
+      |> List.flatten
 
-    Stdlib.List.concat(here("String", ""), segLines)
+    List.concat(here("String", ""), segLines)
   | EIf(_, cond, thenExpr, elseExpr) ->
     let elseLines =
       match elseExpr with
       | None -> []
-      | Some(e) -> Stdlib.List.prepend(expr(ctx, depth + 2, e), line(depth + 1, "else", ""))
+      | Some(e) -> List.prepend(expr(ctx, depth + 2, e), line(depth + 1, "else", ""))
 
-    Stdlib.List.flatten(
+    List.flatten(
       [ here("If", "")
         [ line(depth + 1, "cond", "") ]
         expr(ctx, depth + 2, cond)
@@ -170,110 +170,105 @@ let expr(ctx: Context, depth: Int64, e: LanguageTools.ProgramTypes.Expr): List<L
         expr(ctx, depth + 2, thenExpr)
         elseLines ])
   | ELet(_, pat, _, rhs, body) ->
-    Stdlib.List.flatten([ here("Let", letPattern(pat)), child(rhs), child(body) ])
+    List.flatten([ here("Let", letPattern(pat)), child(rhs), child(body) ])
   | EList(_, items) ->
-    let n = Stdlib.display(Stdlib.List.length(items))
-    Stdlib.List.concat(here("List", $"{n} items"), children(items))
+    let n = display(List.length(items))
+    List.concat(here("List", $"{n} items"), children(items))
   | EDict(_, pairs) ->
-    let n = Stdlib.display(Stdlib.List.length(pairs))
+    let n = display(List.length(pairs))
     let pairLines =
       pairs
-      |> Stdlib.List.map(fun pair ->
+      |> List.map(fun pair ->
         let (key, value) = pair
-        Stdlib.List.concat(expr(ctx, depth + 1, key), expr(ctx, depth + 2, value)))
-      |> Stdlib.List.flatten
+        List.concat(expr(ctx, depth + 1, key), expr(ctx, depth + 2, value)))
+      |> List.flatten
 
-    Stdlib.List.concat(here("Dict", $"{n} entries"), pairLines)
+    List.concat(here("Dict", $"{n} entries"), pairLines)
   | ETuple(_, first, second, theRest) ->
-    Stdlib.List.concat(here("Tuple", ""), children(Stdlib.List.concat([ first, second ], theRest)))
+    List.concat(here("Tuple", ""), children(List.concat([ first, second ], theRest)))
   | EApply(_, fn, typeArgs, args) ->
-    Stdlib.List.flatten([ here("Apply", typeArgsSuffix(ctx, typeArgs)), child(fn), children(args) ])
+    List.flatten([ here("Apply", typeArgsSuffix(ctx, typeArgs)), child(fn), children(args) ])
   | ELambda(_, pats, body) ->
-    let ps = Stdlib.List.map(pats, fun p -> letPattern(p)) |> Stdlib.String.join(" ")
-    Stdlib.List.concat(here("Lambda", ps), child(body))
+    let ps = List.map(pats, fun p -> letPattern(p)) |> String.join(" ")
+    List.concat(here("Lambda", ps), child(body))
   | EInfix(_, op, lhs, rhs, _) ->
     let opStr = infix(op)
-    Stdlib.List.flatten([ here("Infix", opStr), child(lhs), child(rhs) ])
+    List.flatten([ here("Infix", opStr), child(lhs), child(rhs) ])
   | ERecordFieldAccess(_, record, fieldName) ->
-    Stdlib.List.concat(here("RecordFieldAccess", $".{fieldName}"), child(record))
-  | EUnwrap(_, operand) -> Stdlib.List.concat(here("Unwrap", "?"), child(operand))
-  | EStatement(_, first, next) ->
-    Stdlib.List.flatten([ here("Statement", ""), child(first), child(next) ])
+    List.concat(here("RecordFieldAccess", $".{fieldName}"), child(record))
+  | EUnwrap(_, operand) -> List.concat(here("Unwrap", "?"), child(operand))
+  | EStatement(_, first, next) -> List.flatten([ here("Statement", ""), child(first), child(next) ])
   | EMatch(_, arg, cases) ->
-    let n = Stdlib.display(Stdlib.List.length(cases))
+    let n = display(List.length(cases))
     let caseLines =
       cases
-      |> Stdlib.List.map(fun c ->
+      |> List.map(fun c ->
         let guardLines =
           match c.whenCondition with
           | None -> []
-          | Some(g) -> Stdlib.List.prepend(expr(ctx, depth + 3, g), line(depth + 2, "when", ""))
+          | Some(g) -> List.prepend(expr(ctx, depth + 3, g), line(depth + 2, "when", ""))
 
-        Stdlib.List.flatten(
+        List.flatten(
           [ [ line(depth + 1, "case", matchPattern(c.pat)) ]
             guardLines
             expr(ctx, depth + 2, c.rhs) ]))
-      |> Stdlib.List.flatten
+      |> List.flatten
 
     // A scrutinee that renders to one line goes on the `Match` line. Left below it, it sits at the same
     // indent as the cases and reads like one of them.
     match child(arg) with
     | [only] ->
       let scrutinee = if only.detail == "" then only.label else $"{only.label} {only.detail}"
-      Stdlib.List.concat(here("Match", $"on {scrutinee}, {n} cases"), caseLines)
-    | argLines -> Stdlib.List.flatten([ here("Match", $"{n} cases"), argLines, caseLines ])
+      List.concat(here("Match", $"on {scrutinee}, {n} cases"), caseLines)
+    | argLines -> List.flatten([ here("Match", $"{n} cases"), argLines, caseLines ])
   | ERecord(_, typeName, typeArgs, fields) ->
     let n = NameResolution.typeName(ctx, typeName)
     let fieldLines =
       fields
-      |> Stdlib.List.map(fun pair ->
+      |> List.map(fun pair ->
         let (name, value) = pair
-        Stdlib.List.prepend(expr(ctx, depth + 2, value), line(depth + 1, "field", name)))
-      |> Stdlib.List.flatten
+        List.prepend(expr(ctx, depth + 2, value), line(depth + 1, "field", name)))
+      |> List.flatten
 
-    Stdlib.List.concat(here("Record", n + typeArgsSuffix(ctx, typeArgs)), fieldLines)
+    List.concat(here("Record", n + typeArgsSuffix(ctx, typeArgs)), fieldLines)
   | ERecordUpdate(_, record, updates) ->
     let updateLines =
       updates
-      |> Stdlib.List.map(fun pair ->
+      |> List.map(fun pair ->
         let (name, value) = pair
-        Stdlib.List.prepend(expr(ctx, depth + 2, value), line(depth + 1, "field", name)))
-      |> Stdlib.List.flatten
+        List.prepend(expr(ctx, depth + 2, value), line(depth + 1, "field", name)))
+      |> List.flatten
 
-    Stdlib.List.flatten([ here("RecordUpdate", ""), child(record), updateLines ])
+    List.flatten([ here("RecordUpdate", ""), child(record), updateLines ])
   | EEnum(_, typeName, typeArgs, caseName, fields) ->
     let n = NameResolution.typeName(ctx, typeName)
     let ta = typeArgsSuffix(ctx, typeArgs)
-    Stdlib.List.concat(here("Enum", $"{n}{ta}.{caseName}"), children(fields))
+    List.concat(here("Enum", $"{n}{ta}.{caseName}"), children(fields))
   | EPipe(_, lhs, parts) ->
-    let n = Stdlib.display(Stdlib.List.length(parts))
-    let partLines =
-      Stdlib.List.map(parts, fun p -> pipeExpr(ctx, depth + 1, p)) |> Stdlib.List.flatten
-
-    Stdlib.List.flatten([ here("Pipe", $"{n} stages"), child(lhs), partLines ])
+    let n = display(List.length(parts))
+    let partLines = List.map(parts, fun p -> pipeExpr(ctx, depth + 1, p)) |> List.flatten
+    List.flatten([ here("Pipe", $"{n} stages"), child(lhs), partLines ])
 
 
 let pipeExpr(ctx: Context, depth: Int64, p: LanguageTools.ProgramTypes.PipeExpr): List<Line> =
   match p with
   | EPipeLambda(_, pats, body) ->
-    let ps = Stdlib.List.map(pats, fun p -> letPattern(p)) |> Stdlib.String.join(" ")
-    Stdlib.List.prepend(expr(ctx, depth + 1, body), line(depth, "PipeLambda", ps))
+    let ps = List.map(pats, fun p -> letPattern(p)) |> String.join(" ")
+    List.prepend(expr(ctx, depth + 1, body), line(depth, "PipeLambda", ps))
   | EPipeInfix(_, op, e, _) ->
     let opStr = infix(op)
-    Stdlib.List.prepend(expr(ctx, depth + 1, e), line(depth, "PipeInfix", opStr))
+    List.prepend(expr(ctx, depth + 1, e), line(depth, "PipeInfix", opStr))
   | EPipeFnCall(_, name, typeArgs, args, _) ->
     let n = NameResolution.fnName(ctx, name)
-    let argLines = Stdlib.List.map(args, fun a -> expr(ctx, depth + 1, a)) |> Stdlib.List.flatten
-    Stdlib.List.prepend(argLines, line(depth, "PipeFnCall", n + typeArgsSuffix(ctx, typeArgs)))
+    let argLines = List.map(args, fun a -> expr(ctx, depth + 1, a)) |> List.flatten
+    List.prepend(argLines, line(depth, "PipeFnCall", n + typeArgsSuffix(ctx, typeArgs)))
   | EPipeEnum(_, typeName, caseName, fields) ->
     let n = NameResolution.typeName(ctx, typeName)
-    let fieldLines =
-      Stdlib.List.map(fields, fun f -> expr(ctx, depth + 1, f)) |> Stdlib.List.flatten
-
-    Stdlib.List.prepend(fieldLines, line(depth, "PipeEnum", $"{n}.{caseName}"))
+    let fieldLines = List.map(fields, fun f -> expr(ctx, depth + 1, f)) |> List.flatten
+    List.prepend(fieldLines, line(depth, "PipeEnum", $"{n}.{caseName}"))
   | EPipeVariable(_, varName, args) ->
-    let argLines = Stdlib.List.map(args, fun a -> expr(ctx, depth + 1, a)) |> Stdlib.List.flatten
-    Stdlib.List.prepend(argLines, line(depth, "PipeVariable", varName))
+    let argLines = List.map(args, fun a -> expr(ctx, depth + 1, a)) |> List.flatten
+    List.prepend(argLines, line(depth, "PipeVariable", varName))
 
 
 /// A whole function: signature first, then the body tree.
@@ -285,21 +280,21 @@ let signature(
   fn: LanguageTools.ProgramTypes.PackageFn.PackageFn)
   : String =
   let typeParams =
-    if Stdlib.List.isEmpty(fn.typeParams) then
+    if List.isEmpty(fn.typeParams) then
       ""
     else
       "<"
       + (fn.typeParams
-         |> Stdlib.List.map(fun p -> "'" + p)
-         |> Stdlib.String.join(", "))
+         |> List.map(fun p -> "'" + p)
+         |> String.join(", "))
       + ">"
 
   let parameters =
     fn.parameters
-    |> Stdlib.List.map(fun p ->
+    |> List.map(fun p ->
       let t = typeReference(ctx, p.typ)
       $"({p.name}: {t})")
-    |> Stdlib.String.join(" ")
+    |> String.join(" ")
 
   let returnType = typeReference(ctx, fn.returnType)
   $"{name}{typeParams} {parameters} -> {returnType}"
@@ -310,4 +305,4 @@ let packageFn(
   name: String,
   fn: LanguageTools.ProgramTypes.PackageFn.PackageFn)
   : List<Line> =
-  Stdlib.List.flatten([ [ line(0, signature(ctx, name, fn), "") ], expr(ctx, 0, fn.body) ])
+  List.flatten([ [ line(0, signature(ctx, name, fn), "") ], expr(ctx, 0, fn.body) ])

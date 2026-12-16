@@ -33,8 +33,8 @@ let branchHandle(state: AppState): String =
   | id when SCM.Branch.isMain(id) -> SCM.Branch.mainBranchName
   | id ->
     match SCM.Branch.get(id) with
-    | Some(b) -> if b.name == "" then Stdlib.display(id) else b.name
-    | None -> Stdlib.display(id)
+    | Some(b) -> if b.name == "" then display(id) else b.name
+    | None -> display(id)
 
 
 /// The draft's lines and verdict, for `status` and a bare `diff`.
@@ -49,19 +49,19 @@ let printDraft(state: AppState): AppState =
       Commit.previousHashesOfAll(state.currentBranchId, p.bindings))
 
   let lines = Changes.ofDraft(state.currentBranchId, items, p.removed)
-  Changes.render(mode, lines) |> Stdlib.List.iter(fun l -> Stdlib.printLine(l))
+  Changes.render(mode, lines) |> List.iter(fun l -> printLine(l))
   let pretty = mode == Output.Mode.Pretty
   if pretty then
     if s.conflicts > 0 then
       printHint("`dark conflicts` to review them")
-    else if Stdlib.Bool.not(Stdlib.List.isEmpty(lines)) then
+    else if Bool.not(List.isEmpty(lines)) then
       printHint("`dark commit \"<message>\"` to review + commit (it asks first)")
     else
       ()
 
     // Split what this draft caused from what was already there: on a store with standing
     // constraints, one number reads as "your edit broke N things".
-    if s.constraints > 0 && Stdlib.List.isEmpty(lines) && s.ops == 0 then
+    if s.constraints > 0 && List.isEmpty(lines) && s.ops == 0 then
       printHint(
         $"""{Text.plural(s.constraints, "standing constraint")} in the store: `dark constraints`""")
     else if s.constraints > 0 then
@@ -69,7 +69,7 @@ let printDraft(state: AppState): AppState =
         if s.constraintsFromDraft == 0 then
           "none from this draft"
         else
-          $"{Stdlib.display(s.constraintsFromDraft)} from this draft"
+          $"{display(s.constraintsFromDraft)} from this draft"
 
       printHint(
         $"""{Text.plural(s.constraints, "constraint")} outstanding, {mine}: `dark constraints`""")
@@ -79,7 +79,7 @@ let printDraft(state: AppState): AppState =
   storeHealth()
   let branch = branchHandle(state)
   let extra =
-    Stdlib.List.concat(
+    List.concat(
       (if s.repoints == 0 then
          []
        else
@@ -89,9 +89,9 @@ let printDraft(state: AppState): AppState =
       else
         [ $"{Text.plural(s.conflicts, "conflict")} to review" ])
 
-  let parts = Stdlib.List.concat(Changes.counts(lines), extra)
+  let parts = List.concat(Changes.counts(lines), extra)
   let verdict =
-    if Stdlib.List.isEmpty(parts) then
+    if List.isEmpty(parts) then
       // an op that binds no name -- a deprecation, a restore, an ack -- is still uncommitted work
       if s.ops == 0 then
         Changes.verdict(mode, $"clean on {branch}", [])
@@ -103,7 +103,7 @@ let printDraft(state: AppState): AppState =
     else
       Changes.verdict(mode, $"draft on {branch}", parts)
 
-  Stdlib.printLine(verdict)
+  printLine(verdict)
   state
 
 
@@ -114,22 +114,20 @@ let storeHealth(): Unit =
   | [] -> ()
   | problems ->
     printWarning("store problems:")
-    problems |> Stdlib.List.iter(fun p -> Stderr.line($"  {p.text}"))
+    problems |> List.iter(fun p -> Stderr.line($"  {p.text}"))
 
     // Two different remedies, and offering the wrong one is worse than offering none: a reload is a full
     // rebuild, and someone who runs it against a damaged LOG spends it to watch the same line come back.
-    let anyRefoldable =
-      problems |> Stdlib.List.any(fun p -> p.damage == SCM.StoreHealth.Damage.Projection)
-
-    let anyCanonical = problems |> Stdlib.List.any(fun p -> p.damage == SCM.StoreHealth.Damage.Log)
+    let anyRefoldable = problems |> List.any(fun p -> p.damage == SCM.StoreHealth.Damage.Projection)
+    let anyCanonical = problems |> List.any(fun p -> p.damage == SCM.StoreHealth.Damage.Log)
     if anyRefoldable then
-      Stdlib.printErrorLine(
-        Stdlib.Cli.UI.Colors.dimText("  these are in a projection, so a reload rebuilds them."))
+      printErrorLine(
+        Cli.UI.Colors.dimText("  these are in a projection, so a reload rebuilds them."))
 
     if anyCanonical then
       let lead = if anyRefoldable then "the rest are" else "these are"
-      Stdlib.printErrorLine(
-        Stdlib.Cli.UI.Colors.dimText(
+      printErrorLine(
+        Cli.UI.Colors.dimText(
           $"  {lead} in the op log itself, so a reload replays them unchanged."))
 
 
@@ -162,7 +160,7 @@ let help(_state: AppState): String =
     "  dark conflicts   review what was auto-resolved"
     ""
     "  --json           the same data, typed, for an agent" ]
-  |> Stdlib.String.join("\n")
+  |> String.join("\n")
 
 
 let complete(_state: AppState, _args: List<String>): List<Completion.CompletionItem> =

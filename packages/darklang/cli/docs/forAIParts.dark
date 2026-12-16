@@ -135,10 +135,10 @@ the number it returns is the exit code:
   let main(args: List<String>): Int64 =
     match args with
     | [ name ] ->
-      Stdlib.printLine($"Hello, {name}")
+      printLine($"Hello, {name}")
       0
     | _ ->
-      Stdlib.printErrorLine("usage: Me.Greet.main <name>")
+      printErrorLine("usage: Me.Greet.main <name>")
       2
   EOF
 
@@ -161,7 +161,7 @@ Omitting rules saves nothing. After an edit, `run` uses the edited code; use
 `permissions update Me.Client.fetch --yes` to review carrying its grants
 forward.
 
-Numbers arrive as strings too: parse them with `Stdlib.Int64.parse`. Only a
+Numbers arrive as strings too: parse them with `Int64.parse`. Only a
 `List<String>` parameter, or none, runs this way. A function with typed
 parameters, such as `add(a: Int64, b: Int64)`, goes through `eval`:
 `eval 'Me.Math.add(1, 2)'`.
@@ -175,21 +175,21 @@ let tests(): String =
 ## Package tests
 
 Tests are ordinary Dark declarations stored separately from production
-functions. They must return `Stdlib.Test.Result`:
+functions. They must return `Test.Result`:
 
   import - /Me.Example.Tests <<'EOF'
   test doubles =
     Me.Example.double(4)
-    |> Stdlib.Test.equal(8)
+    |> Test.equal(8)
   EOF
 
 One test at a time, quoting the body so the shell leaves `|>` alone:
 
   test add Me.Example.Tests.doubles \
-    'Me.Example.double(4) |> Stdlib.Test.equal(8)'
+    'Me.Example.double(4) |> Test.equal(8)'
 
 To group tests inside a module, wrap a body in
-`Stdlib.Test.group("parsing", ...)`; `test run` shows it as
+`Test.group("parsing", ...)`; `test run` shows it as
 `Me.Example.Tests › parsing › doubles`, and the filter `Tests.parsing` runs the
 group.
 
@@ -199,8 +199,8 @@ its arguments in a group named after the test, as in
 
   test doubles =
     [ (4, 8), (0, 0) ]
-    |> Stdlib.Test.table(fun((n, expected)) ->
-      Me.Example.double(n) |> Stdlib.Test.equal(expected))
+    |> Test.table(fun((n, expected)) ->
+      Me.Example.double(n) |> Test.equal(expected))
 
 Run all tests with `test run`, or filter by name/module with `test run Example`.
 `search` leaves tests and `Tests` modules out; add `--include-tests`, or
@@ -209,7 +209,7 @@ Tests use an allow-all instance policy for the test run and its disposable
 workers; the installation's saved policy is unchanged. Run restrictions still
 apply. Tests have no permission rows or grants of their own. A passing
 ordinary test is reused when its calls are proven safe to reuse, on the same
-branch with the same `Stdlib.Test.Result` binding, until the test body, one of
+branch with the same `Test.Result` binding, until the test body, one of
 its followed dependencies, the runtime build, or the judging code changes.
 Failed tests and expected-error tests rerun; so do tests with incomplete
 cache-safety analysis.
@@ -224,11 +224,11 @@ cached passes can still be reused. One starting snapshot per `test run` command
 is shared: each worker's store is a layer over it, with its own writes kept
 apart. A command answered entirely from cache creates no snapshot. Nested
 workers start from their calling test's current store. Use
-`Stdlib.Test.Process.run` only when a test needs custom process options or must
+`Test.Process.run` only when a test needs custom process options or must
 inspect a child's output, result, or exit status.
 
-To count evaluations or callbacks, use `Stdlib.Test.incrementCounter(value)`
-(returns the value unchanged) and `Stdlib.Test.counterValue()`. The counter is
+To count evaluations or callbacks, use `Test.incrementCounter(value)`
+(returns the value unchanged) and `Test.counterValue()`. The counter is
 in memory and starts at zero for each test execution, including reruns.
 These helpers work only in package tests, need no host permissions, and make
 the test rerun rather than reuse a cached pass.
@@ -383,7 +383,7 @@ with the id in its `x-darklang-trace-id` header. `dark traces follow <id>`
 prints a long run's calls as it makes them, and `traces show` works on a run
 that is still going.
 
-`Stdlib.Tracing.log("user", id)` adds a field to the run's trace:
+`Tracing.log("user", id)` adds a field to the run's trace:
 `traces inspect` lists it under `logged`, and `traces find` searches it.
 
 `dark test from-trace <id> <name>` turns a recorded `eval` of one pure call into
@@ -442,7 +442,7 @@ views over the same host loop. `dark` shows `// = value` beside calls from
 the last run.
 
 Every run is a process. Write `List.map`: it spreads across cores, and reads run
-at once. Writes keep order. `Stdlib.await(x)` waits here; `Exec` is for writes,
+at once. Writes keep order. `await(x)` waits here; `Exec` is for writes,
 timeouts and background work.
 `ps` shows what is running on the machine, `traces resume <id>` picks a Ctrl-C'd
 run back up, `traces fork` branches one. `docs processes` and `docs live` have
@@ -537,7 +537,10 @@ let syntax(): String =
 
 ## Names and syntax
 
-- `Stdlib.X` expands to `Darklang.Stdlib.X`. Cross-owner names need a full path.
+- Stdlib names work bare from any module: `printLine`, `List.map`. Something
+  closer with the same name (a local, your module or a parent) wins; then write
+  `Stdlib.X`, which expands to `Darklang.Stdlib.X`. Cross-owner names need a
+  full path. `format` and `view` print the shortest name that finds the item.
 - Never write `PACKAGE.` in source or search; it is internal notation.
 - A package item named `__name` is an internal helper, not public API. `ls`,
   `tree`, `search`, `docs` and completion hide it (`--include-internal` shows
@@ -546,11 +549,11 @@ let syntax(): String =
 - `|>` passes the value on its left in as the first argument. If that value is
   an `if` or `match`, put it in parentheses, or only its last branch gets piped.
 - Strings concatenate with `+`. Interpolation uses the type's `Display` impl and
-  falls back to `Stdlib.inspect(x)`, so `$"{x}"` works for any value.
-- `Stdlib.display(x)` needs a `Display` impl (there is no
+  falls back to `inspect(x)`, so `$"{x}"` works for any value.
+- `display(x)` needs a `Display` impl (there is no
   `Stdlib.Int64.toString`); lists, tuples and Unit have none.
-  `Stdlib.inspect(x)` shows any value. Any trait method is called through the
-  trait, not the type: `Stdlib.Add.add(1, 2)`, or receiver first, `x.display`.
+  `inspect(x)` shows any value. Any trait method is called through the
+  trait, not the type: `Add.add(1, 2)`, or receiver first, `x.display`.
   `view Stdlib.Int64` lists the type's impls with where each method is called.
 - A bare number takes the numeric type its place needs: `1 + 1s32` is `2s32`.
   With nothing to go by, `1` is an `Int64` and `1.5` a `Float64`. Numeric
@@ -578,12 +581,12 @@ let syntax(): String =
 
 ## Critical Syntax
 - Whitespace-sensitive (like Python)
-- Calls put the arguments in parentheses: `Stdlib.String.length(s)`,
-  `Stdlib.List.map(xs, fun x -> x + 1)`. `f()` calls a fn declared `let f(): T`.
+- Calls put the arguments in parentheses: `String.length(s)`,
+  `List.map(xs, fun x -> x + 1)`. `f()` calls a fn declared `let f(): T`.
   `f a b` is a parse error.
 - No partial application: a call gives every argument, and too few is an error,
   not a function. To supply the rest later, write a lambda:
-  `fun x -> Stdlib.max(1, x)`.
+  `fun x -> max(1, x)`.
 - Declarations list their parameters the same way:
   `let add(a: Int64, b: Int64): Int64 = a + b`.
 - Nested function definitions need parenthesized, annotated params:
@@ -595,8 +598,8 @@ let syntax(): String =
   modules are not first-class values. Use the full path each time.)
 - Pipe |> feeds the left value as the first argument of the right fn; any
   args in its parentheses come after it:
-  `[1, 2] |> Stdlib.List.map(fun n -> n + 1)` is
-  `Stdlib.List.map([1, 2], fun n -> n + 1)`, and `x |> f()` is `f(x)`. You can't
+  `[1, 2] |> List.map(fun n -> n + 1)` is
+  `List.map([1, 2], fun n -> n + 1)`, and `x |> f()` is `f(x)`. You can't
   pipe straight into an operator (`n |> + 1` won't parse), so write `n + 1`, or
   use a lambda mid-pipe: `|> (fun v -> v + 1)`. If the left side is an `if` or
   `match`, wrap it in parentheses: `(if c then a else b) |> fn`.
@@ -627,10 +630,10 @@ let syntax(): String =
   `1 + 2.0` is an error). `/` rounds toward zero on integers and gives a
   floating-point quotient on floats. `%` returns the remainder, so `-7 % 3` is
   `-1`. To wrap into `0 <= r < b`, use `mod` with a positive divisor. For
-  example, `Stdlib.Int64.mod(-1, 7)` is `6`. `**` is power. A bare `1` with no
+  example, `Int64.mod(-1, 7)` is `6`. `**` is power. A bare `1` with no
   expected type is an `Int64`, which wraps on overflow. `"a" + "b"` is `"ab"`.
   `19.99dec` is a `Decimal`: exact base-10, the type for money;
-  `Stdlib.Decimal.round`, `roundWith` (a `RoundingMode`), `floor`, `ceiling`,
+  `Decimal.round`, `roundWith` (a `RoundingMode`), `floor`, `ceiling`,
   `power`, `parse`, `toParts`.
 - Number literals. A suffix decides the type; a bare number takes its place's
   type:
@@ -640,7 +643,7 @@ let syntax(): String =
     1.5f32        Float32        19.99dec   Decimal (no exponent)
   `z` is for ℤ, the integers: `1z` is a BigInt, with no size limit.
   `eval` prints values with their suffix except Int64 and Float64, so its
-  output pastes back as itself. `Stdlib.display` and `$"{x}"` leave the suffix
+  output pastes back as itself. `display` and `$"{x}"` leave the suffix
   off: `$"{19.90dec}"` is `19.90`.
 - Traits: `impl Add for Vec = let add(a: Vec, b: Vec): Vec = ...` gives Vec
   a `+`; `impl Display for Point = let display(p: Point): String = ...`
@@ -671,22 +674,26 @@ let syntax(): String =
 
 ## Name Resolution
 Names resolve relative to the current module, searching from
-most-specific to least-specific.
+most-specific to least-specific, then Stdlib.
 
-In `module Darklang.Stdlib.List`, writing `Option.Option` tries:
-  1. Darklang.Stdlib.List.Option.Option
-  2. Darklang.Stdlib.Option.Option   <-- found here
-  3. Darklang.Option.Option
-  4. Option.Option
+In `module Me.Shop.Cart`, writing `List.map` tries:
+  1. Me.Shop.Cart.List.map
+  2. Me.Shop.List.map
+  3. Me.List.map
+  4. List.map
+  5. Darklang.Stdlib.List.map   <-- found here
 
 Rules:
+  - Locals and parameters win over every package name
   - Same module: no qualifier needed
-    (in Darklang.Stdlib.List, `map` finds Darklang.Stdlib.List.map)
+    (in Me.Shop.Cart, `total` finds Me.Shop.Cart.total)
   - Parent/sibling modules: use relative name
-    (in Darklang.Stdlib.List, `Option.Option` finds
-     Darklang.Stdlib.Option.Option)
+    (in Me.Shop.Cart, `Tax.rate` finds Me.Shop.Tax.rate)
+  - Stdlib last: `printLine`, `List.map` work from any module
+  - Shadowed: if your module or a parent has a `clamp`, `clamp` is yours;
+    write `Stdlib.clamp` for the standard one
   - `Stdlib.X` shortcut: always expands to `Darklang.Stdlib.X`
-    (works from any module, even outside Darklang)
+  - `format` and `view` print the shortest name that finds the same item
   - `Builtin.X`: resolves to F# builtins (fns/values only, not types)
   - Cross-owner: must use full path
     (from Tests.*, write `Darklang.SCM.PackageOps.currentBranch`)

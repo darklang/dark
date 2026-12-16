@@ -41,7 +41,7 @@ let unresolvedCall(name: String): LanguageTools.ProgramTypes.Expr =
   LanguageTools.ProgramTypes.Expr.EFnName(
     1,
     LanguageTools.ProgramTypes.NameResolution
-      { originalName = Stdlib.String.split(name, ".")
+      { originalName = String.split(name, ".")
         resolved =
           Error(LanguageTools.ProgramTypes.NameResolutionError.NotFound) },
     [],
@@ -52,18 +52,18 @@ let unresolvedCall(name: String): LanguageTools.ProgramTypes.Expr =
 // name, so such a batch would store one body under the other's hash.
 test oneNameTwiceIsADuplicate =
   LanguageTools.PackageManager.duplicateDeclarations(
-    Stdlib.List.concat(
+    List.concat(
       declare("twice", fnWithBody("p1", one())),
       declare("twice", fnWithBody("p2", one()))))
-  |> Stdlib.Test.equal([ "fn Test.Dup.twice" ])
+  |> Test.equal([ "fn Test.Dup.twice" ])
 
 
 test twoNamesAreNotADuplicate =
   LanguageTools.PackageManager.duplicateDeclarations(
-    Stdlib.List.concat(
+    List.concat(
       declare("one", fnWithBody("p1", one())),
       declare("two", fnWithBody("p2", one()))))
-  |> Stdlib.Test.equal([])
+  |> Test.equal([])
 
 
 // Each name once, in the order first found, against the content hash.
@@ -78,10 +78,10 @@ test unresolvedNamesAreCollectedOnce =
         unresolvedCall("Stdlib.List.hed")))
 
   LanguageTools.UnresolvedNames.inOps(declare("f", fnWithBody("h1", body)))
-  |> Stdlib.Test.equal([ ("h1", [ "Stdlib.List.hed", "Nope.x" ]) ])
+  |> Test.equal([ ("h1", [ "Stdlib.List.hed", "Nope.x" ]) ])
 
 
 test anOpWithNothingUnresolvedIsLeftOut =
   declare("f", fnWithBody("h1", one()))
   |> LanguageTools.UnresolvedNames.inOps
-  |> Stdlib.Test.equal([])
+  |> Test.equal([])

@@ -4,20 +4,19 @@ module Darklang.Cli.Tests.ConfigList
 /// The row for <param key>, its words split on runs of spaces.
 let rowOf(out: String, key: String): List<String> =
   out
-  |> Stdlib.String.split("\n")
-  |> Stdlib.List.findFirst(fun line ->
-    Stdlib.String.startsWith(line, $"  {key} "))
-  |> Stdlib.Option.map(fun line ->
+  |> String.split("\n")
+  |> List.findFirst(fun line -> String.startsWith(line, $"  {key} "))
+  |> Option.map(fun line ->
     line
-    |> Stdlib.String.split(" ")
-    |> Stdlib.List.filter(fun w -> w != ""))
-  |> Stdlib.Option.withDefault([])
+    |> String.split(" ")
+    |> List.filter(fun w -> w != ""))
+  |> Option.withDefault([])
 
 
-let field(json: Stdlib.AltJson.Json, name: String): String =
+let field(json: AltJson.Json, name: String): String =
   match json with
   | Object(fields) ->
-    match Stdlib.List.findFirst(fields, fun((k, _)) -> k == name) with
+    match List.findFirst(fields, fun((k, _)) -> k == name) with
     | Some((_, String(s))) -> s
     | _ -> ""
   | _ -> ""
@@ -27,26 +26,26 @@ test listShowsValueAndSource = Instance.withInstance(fun i ->
   let before = Instance.said(i, [ "config", "list" ])
   let _ = Instance.ran(i, [ "config", "set", "trace.keep", "50" ])
   let after = Instance.said(i, [ "config", "list" ])
-  Stdlib.Test.all(
-    [ Stdlib.List.take(rowOf(before, "trace.keep"), 3)
-      |> Stdlib.Test.equal([ "trace.keep", "200", "default" ])
+  Test.all(
+    [ List.take(rowOf(before, "trace.keep"), 3)
+      |> Test.equal([ "trace.keep", "200", "default" ])
 
-      Stdlib.List.take(rowOf(after, "trace.keep"), 3)
-      |> Stdlib.Test.equal([ "trace.keep", "50", "set" ]) ]))
+      List.take(rowOf(after, "trace.keep"), 3)
+      |> Test.equal([ "trace.keep", "50", "set" ]) ]))
 
 
 test listJson = Instance.withInstance(fun i ->
   let _ = Instance.ran(i, [ "config", "set", "trace.keep", "50" ])
   let (code, out, err) = Instance.streams(i, [ "config", "list", "--json" ])
-  match Stdlib.AltJson.parse(out) with
-  | Error(_) -> Stdlib.Test.fail($"did not print JSON: {out}{err}")
+  match AltJson.parse(out) with
+  | Error(_) -> Test.fail($"did not print JSON: {out}{err}")
   | Ok(Array(rows)) ->
     let keep =
       rows
-      |> Stdlib.List.findFirst(fun r -> field(r, "key") == "trace.keep")
-      |> Stdlib.Option.map(fun r -> (field(r, "value"), field(r, "source")))
+      |> List.findFirst(fun r -> field(r, "key") == "trace.keep")
+      |> Option.map(fun r -> (field(r, "value"), field(r, "source")))
 
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.exitedWith(code, 0, "config list --json")
-        Stdlib.Test.equal(keep, Some(("50", "set"))) ])
-  | Ok(_) -> Stdlib.Test.fail($"expected an array, got {out}"))
+        Test.equal(keep, Some(("50", "set"))) ])
+  | Ok(_) -> Test.fail($"expected an array, got {out}"))

@@ -80,12 +80,12 @@ val itemKinds =
 
 /// <param parts> as a location: the first is the owner, the last the item's name.
 let locationOf(parts: List<String>): Option<LanguageTools.ProgramTypes.ItemLocation> =
-  match parts, Stdlib.List.last(parts) with
+  match parts, List.last(parts) with
   | [owner, _, ...], Some(name) ->
     let modules =
       parts
-      |> Stdlib.List.drop(1)
-      |> Stdlib.List.dropLast
+      |> List.drop(1)
+      |> List.dropLast
 
     Some(LanguageTools.ProgramTypes.ItemLocation { owner = owner, modules = modules, name = name })
   | _ -> None
@@ -94,29 +94,29 @@ let locationOf(parts: List<String>): Option<LanguageTools.ProgramTypes.ItemLocat
 /// The item bound at <param location>, whichever kind it is.
 let itemAt(branchId: Uuid, location: LanguageTools.ProgramTypes.ItemLocation): Option<Item> =
   itemKinds
-  |> Stdlib.List.filterMap(fun kind ->
+  |> List.filterMap(fun kind ->
     match LanguageTools.PackageManager.findItem(branchId, kind, location) with
     | Some(Hash(itemHash)) -> Some(Item { kind = kind, itemHash = itemHash, location = location })
     | None -> None)
-  |> Stdlib.List.head
+  |> List.head
 
 
 /// Try the written name first, followed by its spelling with the `Darklang.` prefix.
 let locationsForName(name: String): List<LanguageTools.ProgramTypes.ItemLocation> =
-  let parts = Stdlib.String.split(name, ".")
-  [ parts, Stdlib.List.prepend(parts, "Darklang") ] |> Stdlib.List.filterMap(locationOf)
+  let parts = String.split(name, ".")
+  [ parts, List.prepend(parts, "Darklang") ] |> List.filterMap(locationOf)
 
 
 let findItemByName(branchId: Uuid, name: String): Option<Item> =
   locationsForName(name)
-  |> Stdlib.List.filterMap(fun location -> itemAt(branchId, location))
-  |> Stdlib.List.head
+  |> List.filterMap(fun location -> itemAt(branchId, location))
+  |> List.head
 
 
 /// Where the item with <param itemHash> is bound now, under any name.
 let findItemByHash(branchId: Uuid, itemHash: String): Option<Item> =
   itemKinds
-  |> Stdlib.List.filterMap(fun kind ->
+  |> List.filterMap(fun kind ->
     let locations =
       LanguageTools.PackageManager.itemLocations(
         branchId,
@@ -128,7 +128,7 @@ let findItemByHash(branchId: Uuid, itemHash: String): Option<Item> =
             locations) with
     | Some(location) -> Some(Item { kind = kind, itemHash = itemHash, location = location })
     | None -> None)
-  |> Stdlib.List.head
+  |> List.head
 
 
 // ---------- finding pages ----------
@@ -139,16 +139,16 @@ val pagesModule = [ "Darklang", "Cli", "Docs", "Pages" ]
 
 /// `PatternMatching` as an id: `pattern-matching`.
 let pageIdFromModuleName(moduleName: String): String =
-  Stdlib.Regex.replaceAllWith(moduleName, "[A-Z]", fun m -> "-" + Stdlib.String.toLowercase(m.text))
-  |> Stdlib.Result.withDefault(moduleName)
-  |> (fun id -> if Stdlib.String.startsWith(id, "-") then Stdlib.String.dropFirst(id, 1) else id)
+  Regex.replaceAllWith(moduleName, "[A-Z]", fun m -> "-" + String.toLowercase(m.text))
+  |> Result.withDefault(moduleName)
+  |> (fun id -> if String.startsWith(id, "-") then String.dropFirst(id, 1) else id)
 
 
 /// The text of the first `# ` line.
 let titleIn(lines: List<String>): Option<String> =
   lines
-  |> Stdlib.List.findFirst(fun line -> Stdlib.String.startsWith(line, "# "))
-  |> Stdlib.Option.map(fun line -> Stdlib.String.dropFirst(line, 2))
+  |> List.findFirst(fun line -> String.startsWith(line, "# "))
+  |> Option.map(fun line -> String.dropFirst(line, 2))
 
 
 /// The stored declarations of the text pages on this branch.
@@ -163,13 +163,12 @@ let findPageDeclarations(branchId: Uuid): List<PageDeclaration> =
           entityTypes = []
           exactMatch = true })
 
-  found.values |> Stdlib.List.filter(fun v -> v.location.name == "page")
+  found.values |> List.filter(fun v -> v.location.name == "page")
 
 
 /// The CLI topic id comes from the module containing the page value.
 let pageIdAt(location: LanguageTools.ProgramTypes.ItemLocation): String =
-  pageIdFromModuleName(
-    Stdlib.List.last(location.modules) |> Stdlib.Option.withDefault(location.owner))
+  pageIdFromModuleName(List.last(location.modules) |> Option.withDefault(location.owner))
 
 
 let loadPage(declaration: PageDeclaration): Option<Page> =
@@ -186,16 +185,15 @@ let loadPage(declaration: PageDeclaration): Option<Page> =
       LanguageTools.PackageManager.Value.evaluate(declaration.entity.hash)
 
   pageText
-  |> Stdlib.Option.map(fun text ->
+  |> Option.map(fun text ->
     Page
       { id = id
         title =
-          Stdlib.String.splitOnNewline(text)
+          String.splitOnNewline(text)
           |> titleIn
-          |> Stdlib.Option.withDefault(id)
+          |> Option.withDefault(id)
         text = text
-        modulePath =
-          Stdlib.List.prepend(declaration.location.modules, declaration.location.owner) })
+        modulePath = List.prepend(declaration.location.modules, declaration.location.owner) })
 
 
 /// The sections used by the docs index.
@@ -223,19 +221,19 @@ val pageCategories: List<(PageCategory * String * String)> =
 /// The category of a page under `Docs.Pages`. Pages directly under `Docs.Pages` go under Other.
 let pageCategory(modulePath: List<String>): Option<PageCategory> =
   let folder =
-    match Stdlib.List.drop(modulePath, Stdlib.List.length(pagesModule)) with
-    | [name, _, ...] -> Stdlib.String.toLowercase(name)
+    match List.drop(modulePath, List.length(pagesModule)) with
+    | [name, _, ...] -> String.toLowercase(name)
     | _ -> ""
 
   pageCategories
-  |> Stdlib.List.findFirst(fun((_, name, _)) -> name == folder)
-  |> Stdlib.Option.map(fun((category, _, _)) -> category)
+  |> List.findFirst(fun((_, name, _)) -> name == folder)
+  |> Option.map(fun((category, _, _)) -> category)
 
 
 let allPages(branchId: Uuid): List<Page> =
   findPageDeclarations(branchId)
-  |> Stdlib.List.filterMap(loadPage)
-  |> Stdlib.List.sortBy(fun page -> page.id)
+  |> List.filterMap(loadPage)
+  |> List.sortBy(fun page -> page.id)
 
 
 /// Read the first string literal from a stored page expression. A literal page gives its whole
@@ -260,25 +258,24 @@ type PageSummary =
 /// computed pages with a literal heading without evaluating their bodies.
 let allPageSummaries(branchId: Uuid): List<PageSummary> =
   findPageDeclarations(branchId)
-  |> Stdlib.List.filterMap(fun declaration ->
+  |> List.filterMap(fun declaration ->
     let id = pageIdAt(declaration.location)
-    let modulePath = Stdlib.List.prepend(declaration.location.modules, declaration.location.owner)
+    let modulePath = List.prepend(declaration.location.modules, declaration.location.owner)
     let storedTitle =
       leadingStringLiteral(declaration.entity.body)
-      |> Stdlib.Option.andThen(fun text ->
+      |> Option.andThen(fun text ->
         // A computed page can append more text to the last line.
-        Stdlib.String.splitOnNewline(text)
-        |> Stdlib.List.dropLast
+        String.splitOnNewline(text)
+        |> List.dropLast
         |> titleIn)
 
     let title =
       match storedTitle with
       | Some(title) -> Some(title)
-      | None -> loadPage(declaration) |> Stdlib.Option.map(fun page -> page.title)
+      | None -> loadPage(declaration) |> Option.map(fun page -> page.title)
 
-    title
-    |> Stdlib.Option.map(fun t -> PageSummary { id = id, title = t, modulePath = modulePath }))
-  |> Stdlib.List.sortBy(fun summary -> summary.id)
+    title |> Option.map(fun t -> PageSummary { id = id, title = t, modulePath = modulePath }))
+  |> List.sortBy(fun summary -> summary.id)
 
 
 /// The name of the optional value beside `page` that lists other names the page answers to.
@@ -291,29 +288,29 @@ let literalListAt(
   modulePath: List<String>,
   name: String)
   : List<LanguageTools.ProgramTypes.Expr> =
-  locationOf(Stdlib.List.append(modulePath, name))
-  |> Stdlib.Option.andThen(fun loc -> LanguageTools.PackageManager.Value.find(branchId, loc))
-  |> Stdlib.Option.andThen(LanguageTools.PackageManager.Value.get)
-  |> Stdlib.Option.map(fun value ->
+  locationOf(List.append(modulePath, name))
+  |> Option.andThen(fun loc -> LanguageTools.PackageManager.Value.find(branchId, loc))
+  |> Option.andThen(LanguageTools.PackageManager.Value.get)
+  |> Option.map(fun value ->
     match value.body with
     | EList(_, items) -> items
     | _ -> [])
-  |> Stdlib.Option.withDefault([])
+  |> Option.withDefault([])
 
 
 /// Other names a page answers to: an optional `aliases` list of strings beside its `page`, such
 /// as `val aliases = [ "match", "patterns" ]`. Read from the code, so nothing runs.
 let aliasesIn(branchId: Uuid, modulePath: List<String>): List<String> =
   literalListAt(branchId, modulePath, aliasesName)
-  |> Stdlib.List.filterMap(fun item ->
+  |> List.filterMap(fun item ->
     match item with
     | EString(_, [StringText(alias)]) -> Some(alias)
     | _ -> None)
 
 
 let pageHasAlias(branchId: Uuid, declaration: PageDeclaration, name: String): Bool =
-  let modulePath = Stdlib.List.prepend(declaration.location.modules, declaration.location.owner)
-  Stdlib.List.contains(aliasesIn(branchId, modulePath), name)
+  let modulePath = List.prepend(declaration.location.modules, declaration.location.owner)
+  List.contains(aliasesIn(branchId, modulePath), name)
 
 
 /// Choose a page by id first, then by alias. Its body is loaded separately.
@@ -322,16 +319,14 @@ let findPageDeclaration(
   declarations: List<PageDeclaration>,
   name: String)
   : Option<PageDeclaration> =
-  match Stdlib.List.findFirst(declarations, fun declaration ->
-          pageIdAt(declaration.location) == name) with
+  match List.findFirst(declarations, fun declaration -> pageIdAt(declaration.location) == name) with
   | Some(declaration) -> Some(declaration)
   | None ->
-    declarations
-    |> Stdlib.List.findFirst(fun declaration -> pageHasAlias(branchId, declaration, name))
+    declarations |> List.findFirst(fun declaration -> pageHasAlias(branchId, declaration, name))
 
 
 let findPageNamed(branchId: Uuid, declarations: List<PageDeclaration>, name: String): Option<Page> =
-  findPageDeclaration(branchId, declarations, name) |> Stdlib.Option.andThen(loadPage)
+  findPageDeclaration(branchId, declarations, name) |> Option.andThen(loadPage)
 
 
 let findPage(branchId: Uuid, name: String): Option<Page> =
@@ -342,17 +337,17 @@ let findPage(branchId: Uuid, name: String): Option<Page> =
 
 /// Every `@Name` in <param text>, without the `@`, once each.
 let findMarkedNames(text: String): List<String> =
-  Stdlib.Regex.findAll(text, namePattern)
-  |> Stdlib.Result.withDefault([])
-  |> Stdlib.List.map(fun found -> Stdlib.String.dropFirst(found, 1))
-  |> Stdlib.List.unique
+  Regex.findAll(text, namePattern)
+  |> Result.withDefault([])
+  |> List.map(fun found -> String.dropFirst(found, 1))
+  |> List.unique
 
 
 /// <param paragraph> added to <param blocks> as a paragraph, unless it is empty.
 let withParagraph(blocks: List<Block>, paragraph: List<String>): List<Block> =
   match paragraph with
   | [] -> blocks
-  | _ -> Stdlib.List.append(blocks, Block.Paragraph(Stdlib.String.join(paragraph, "\n")))
+  | _ -> List.append(blocks, Block.Paragraph(String.join(paragraph, "\n")))
 
 
 val exampleMarker = "// =>"
@@ -363,33 +358,30 @@ val exampleMarker = "// =>"
 /// several calls. A line splits at its last marker, so a string holding `// =>` stays in the code.
 let inlineChecks(codeLines: List<String>): (List<String> * List<(String * String)>) =
   codeLines
-  |> Stdlib.List.fold(([], []), fun((setup, checks), line) ->
-    let parts = Stdlib.String.split(line, exampleMarker)
+  |> List.fold(([], []), fun((setup, checks), line) ->
+    let parts = String.split(line, exampleMarker)
     let expr =
       parts
-      |> Stdlib.List.dropLast
-      |> Stdlib.String.join(exampleMarker)
+      |> List.dropLast
+      |> String.join(exampleMarker)
 
-    match Stdlib.List.last(parts) with
-    | Some(expected) when Stdlib.List.length(parts) > 1 && Stdlib.String.trim(expr) != "" ->
-      let checkCode = Stdlib.String.join(Stdlib.List.append(setup, Stdlib.String.trim(expr)), "\n")
-      (setup, Stdlib.List.append(checks, (checkCode, Stdlib.String.trim(expected))))
-    | _ -> (Stdlib.List.append(setup, line), checks))
+    match List.last(parts) with
+    | Some(expected) when List.length(parts) > 1 && String.trim(expr) != "" ->
+      let checkCode = String.join(List.append(setup, String.trim(expr)), "\n")
+      (setup, List.append(checks, (checkCode, String.trim(expected))))
+    | _ -> (List.append(setup, line), checks))
 
 
 /// The lines of a ```dark block as an example. Every line `<code> // => <output>` is a check, and
 /// a last line `// => <output>` makes the rest of the code above it one more.
 let parseExampleBlock(codeLines: List<String>): Block =
-  let code = Stdlib.String.join(codeLines, "\n")
-  match Stdlib.List.last(codeLines) with
-  | Some(last) when Stdlib.String.startsWith(Stdlib.String.trim(last), exampleMarker) ->
-    let (setup, checks) = inlineChecks(Stdlib.List.dropLast(codeLines))
-    let expected =
-      Stdlib.String.trim(
-        Stdlib.String.dropFirst(Stdlib.String.trim(last), Stdlib.String.length(exampleMarker)))
-
-    Block.Example(code, Stdlib.List.append(checks, (Stdlib.String.join(setup, "\n"), expected)))
-  | _ -> Block.Example(code, Stdlib.Tuple2.second(inlineChecks(codeLines)))
+  let code = String.join(codeLines, "\n")
+  match List.last(codeLines) with
+  | Some(last) when String.startsWith(String.trim(last), exampleMarker) ->
+    let (setup, checks) = inlineChecks(List.dropLast(codeLines))
+    let expected = String.trim(String.dropFirst(String.trim(last), String.length(exampleMarker)))
+    Block.Example(code, List.append(checks, (String.join(setup, "\n"), expected)))
+  | _ -> Block.Example(code, Tuple2.second(inlineChecks(codeLines)))
 
 
 /// The marker for an expected diagnostic in a ```dark typecheck block.
@@ -400,16 +392,15 @@ val diagnosticMarker = "// diagnostic:"
 /// a diagnostic continues it, so a long one fits 80 columns.
 let parseTypecheckBlock(lines: List<String>): Block =
   let after = fun(line, marker) ->
-    Stdlib.String.trim(
-      Stdlib.String.dropFirst(Stdlib.String.trim(line), Stdlib.String.length(marker)))
+    String.trim(String.dropFirst(String.trim(line), String.length(marker)))
 
-  let hasMarker = fun line -> Stdlib.String.startsWith(Stdlib.String.trim(line), diagnosticMarker)
-  let continues = fun line -> Stdlib.String.startsWith(Stdlib.String.trim(line), "//")
+  let hasMarker = fun line -> String.startsWith(String.trim(line), diagnosticMarker)
+  let continues = fun line -> String.startsWith(String.trim(line), "//")
 
   // the flag says whether the line above belongs to a diagnostic
   let (expected, codeLines, _) =
     lines
-    |> Stdlib.List.fold(([], [], false), fun((expected, code, inDiagnostic), line) ->
+    |> List.fold(([], [], false), fun((expected, code, inDiagnostic), line) ->
       match expected with
       | _ when hasMarker(line) -> ([ after(line, diagnosticMarker), ...expected ], code, true)
       | [last, ...rest] when inDiagnostic && continues(line) ->
@@ -418,13 +409,10 @@ let parseTypecheckBlock(lines: List<String>): Block =
 
   let declaration =
     codeLines
-    |> Stdlib.List.reverse
-    |> Stdlib.String.join("\n")
+    |> List.reverse
+    |> String.join("\n")
 
-  Block.TypecheckExample(
-    Stdlib.String.join(lines, "\n"),
-    declaration,
-    Stdlib.List.reverse(expected))
+  Block.TypecheckExample(String.join(lines, "\n"), declaration, List.reverse(expected))
 
 
 /// Code lines collected since an opening fence.
@@ -437,10 +425,10 @@ type Fence =
 /// The text as paragraphs, split at blank lines, and fenced blocks, which may hold blank lines.
 let parsePageBlocks(text: String): List<Block> =
   let (blocks, paragraph, fence) =
-    Stdlib.String.splitOnNewline(text)
-    |> Stdlib.List.indexedMap(fun(row, line) -> (row + 1, line))
-    |> Stdlib.List.fold(([], [], None), fun((blocks, paragraph, fence), (lineNumber, line)) ->
-      let trimmed = Stdlib.String.trim(line)
+    String.splitOnNewline(text)
+    |> List.indexedMap(fun(row, line) -> (row + 1, line))
+    |> List.fold(([], [], None), fun((blocks, paragraph, fence), (lineNumber, line)) ->
+      let trimmed = String.trim(line)
       match fence with
       | Some(openFence) when trimmed == "```" ->
         let block =
@@ -449,23 +437,23 @@ let parsePageBlocks(text: String): List<Block> =
           else if openFence.opening == "```dark typecheck" then
             parseTypecheckBlock(openFence.lines)
           else
-            Block.Code(Stdlib.String.join(openFence.lines, "\n"))
+            Block.Code(String.join(openFence.lines, "\n"))
 
-        (Stdlib.List.append(blocks, block), [], None)
+        (List.append(blocks, block), [], None)
       | Some(openFence) ->
-        let updated = { openFence with lines = Stdlib.List.append(openFence.lines, line) }
+        let updated = { openFence with lines = List.append(openFence.lines, line) }
         (blocks, paragraph, Some(updated))
-      | None when Stdlib.String.startsWith(trimmed, "```") ->
+      | None when String.startsWith(trimmed, "```") ->
         let openFence = Fence { opening = trimmed, openingLine = lineNumber, lines = [] }
         (withParagraph(blocks, paragraph), [], Some(openFence))
       | None when trimmed == "" -> (withParagraph(blocks, paragraph), [], None)
-      | None -> (blocks, Stdlib.List.append(paragraph, line), None))
+      | None -> (blocks, List.append(paragraph, line), None))
 
   match fence with
   | None -> withParagraph(blocks, paragraph)
   | Some(openFence) ->
-    let source = Stdlib.String.join([ openFence.opening, ...openFence.lines ], "\n")
-    Stdlib.List.append(blocks, Block.UnclosedFence(source, openFence.openingLine))
+    let source = String.join([ openFence.opening, ...openFence.lines ], "\n")
+    List.append(blocks, Block.UnclosedFence(source, openFence.openingLine))
 
 
 // ---------- showing a page ----------
@@ -474,29 +462,29 @@ let parsePageBlocks(text: String): List<Block> =
 /// every hash each name was bound to.
 let lastHashNamed(branchId: Uuid, name: String): Option<String> =
   locationsForName(name)
-  |> Stdlib.List.filterMap(fun location ->
+  |> List.filterMap(fun location ->
     SCM.Bindings.query(
       SCM.Bindings.BindingFilter.AuthoringOrder(
         branchId,
         location.owner,
-        Stdlib.String.join(location.modules, "."),
+        String.join(location.modules, "."),
         location.name))
-    |> Stdlib.List.filter(fun row -> row.hash != "")
-    |> Stdlib.List.last
-    |> Stdlib.Option.map(fun row -> row.hash))
-  |> Stdlib.List.head
+    |> List.filter(fun row -> row.hash != "")
+    |> List.last
+    |> Option.map(fun row -> row.hash))
+  |> List.head
 
 
 /// Find the current binding of the last version held by an old name.
 let findRenamedItem(branchId: Uuid, name: String): Option<Item> =
-  lastHashNamed(branchId, name) |> Stdlib.Option.andThen(fun hash -> findItemByHash(branchId, hash))
+  lastHashNamed(branchId, name) |> Option.andThen(fun hash -> findItemByHash(branchId, hash))
 
 
 /// A location as the docs write it: in full, minus the `Darklang.` every stdlib name starts with.
 let nameForDocs(location: LanguageTools.ProgramTypes.ItemLocation): String =
   let fullName = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
   if location.owner == "Darklang" then
-    Stdlib.String.dropFirst(fullName, Stdlib.String.length("Darklang."))
+    String.dropFirst(fullName, String.length("Darklang."))
   else
     fullName
 
@@ -513,34 +501,33 @@ let currentName(branchId: Uuid, name: String): String =
 
 
 /// Line breaks with character offsets, including CRLF.
-let sourceLineBreaks(source: String): List<Stdlib.Regex.Match> =
-  Stdlib.Regex.findAllMatches(source, Stdlib.Regex.ofPattern("\\r?\\n"))
-  |> Stdlib.Result.withDefault([])
+let sourceLineBreaks(source: String): List<Regex.Match> =
+  Regex.findAllMatches(source, Regex.ofPattern("\\r?\\n")) |> Result.withDefault([])
 
 
 /// Convert the parser's UTF-16 column to a character offset for slicing a source string.
 let sourceOffset(
   source: String,
-  lineBreaks: List<Stdlib.Regex.Match>,
+  lineBreaks: List<Regex.Match>,
   point: LanguageTools.Parser.Point)
   : Int64 =
   let lineStart =
-    Stdlib.List.getAt(lineBreaks, point.row - 1)
-    |> Stdlib.Option.map(fun lineBreak -> lineBreak.range.end)
-    |> Stdlib.Option.withDefault(0)
+    List.getAt(lineBreaks, point.row - 1)
+    |> Option.map(fun lineBreak -> lineBreak.range.end)
+    |> Option.withDefault(0)
 
-  let remaining = Stdlib.String.dropFirst(source, lineStart)
-  let pattern = "\\A.{" + Stdlib.display(point.column) + "}"
+  let remaining = String.dropFirst(source, lineStart)
+  let pattern = "\\A.{" + display(point.column) + "}"
   let prefix =
-    Stdlib.Regex.find(remaining, pattern)
-    |> Stdlib.Result.withDefault(None)
-    |> Stdlib.Option.withDefault("")
+    Regex.find(remaining, pattern)
+    |> Result.withDefault(None)
+    |> Option.withDefault("")
 
-  lineStart + Stdlib.String.length(prefix)
+  lineStart + String.length(prefix)
 
 
 /// Dotted references backed by parsed identifiers. Literal text and comments have no such tokens.
-let referencesInCode(code: String): List<Stdlib.Regex.Match> =
+let referencesInCode(code: String): List<Regex.Match> =
   match LanguageTools.Parser.Parse.initialParse(code) with
   | Error(_) -> []
   | Ok(parsed) ->
@@ -548,74 +535,73 @@ let referencesInCode(code: String): List<Stdlib.Regex.Match> =
     let tokens = LanguageTools.SemanticTokens.ParsedFile.tokenize(parsed)
     let moduleStarts =
       tokens
-      |> Stdlib.List.filterMap(fun token ->
+      |> List.filterMap(fun token ->
         match token.tokenType with
         | ModuleName -> Some(sourceOffset(code, lineBreaks, token.range.start))
         | _ -> None)
 
     let nameEnds =
       tokens
-      |> Stdlib.List.filterMap(fun token ->
+      |> List.filterMap(fun token ->
         match token.tokenType with
         | FunctionName | TypeName -> Some(sourceOffset(code, lineBreaks, token.range.end_))
         | _ -> None)
 
-    Stdlib.Regex.findAllMatches(code, Stdlib.Regex.ofPattern(dottedWordPattern))
-    |> Stdlib.Result.withDefault([])
-    |> Stdlib.List.filter(fun m ->
-      Stdlib.List.contains(moduleStarts, m.range.start)
-      && Stdlib.List.contains(nameEnds, m.range.end))
+    Regex.findAllMatches(code, Regex.ofPattern(dottedWordPattern))
+    |> Result.withDefault([])
+    |> List.filter(fun m ->
+      List.contains(moduleStarts, m.range.start) && List.contains(nameEnds, m.range.end))
 
 
 /// Candidate references in one block. Dotted names in Dark examples are resolved by the caller.
 let referenceNamesInBlock(block: Block): List<String> =
   match block with
   | Paragraph(text) -> findMarkedNames(text)
-  | Example(code, _) -> referencesInCode(code) |> Stdlib.List.map(fun reference -> reference.text)
+  | Example(code, _) -> referencesInCode(code) |> List.map(fun reference -> reference.text)
   | TypecheckExample(_, declaration, _) ->
-    referencesInCode(declaration) |> Stdlib.List.map(fun reference -> reference.text)
+    referencesInCode(declaration) |> List.map(fun reference -> reference.text)
   | Code(_) | UnclosedFence(_, _) -> []
 
 
 let pageReferenceNames(blocks: List<Block>): List<String> =
   blocks
-  |> Stdlib.List.map(referenceNamesInBlock)
-  |> Stdlib.List.flatten
-  |> Stdlib.List.unique
+  |> List.map(referenceNamesInBlock)
+  |> List.flatten
+  |> List.unique
 
 
 /// Linked names in prose paragraphs.
 let proseReferenceNames(blocks: List<Block>): List<String> =
   blocks
-  |> Stdlib.List.filterMap(fun block ->
+  |> List.filterMap(fun block ->
     match block with
     | Paragraph(text) -> Some(findMarkedNames(text))
     | _ -> None)
-  |> Stdlib.List.flatten
-  |> Stdlib.List.unique
+  |> List.flatten
+  |> List.unique
 
 
 /// Update renamed references so the example can display and run with the current names.
 let rewriteRenamedReferences(branchId: Uuid, code: String): String =
   // Replacing a later name keeps the offsets of earlier names valid.
   referencesInCode(code)
-  |> Stdlib.List.reverse
-  |> Stdlib.List.fold(code, fun(printed, reference) ->
+  |> List.reverse
+  |> List.fold(code, fun(printed, reference) ->
     let name = currentName(branchId, reference.text)
     if name == reference.text then
       printed
     else
-      Stdlib.String.first(printed, reference.range.start)
+      String.first(printed, reference.range.start)
       + name
-      + Stdlib.String.dropFirst(printed, reference.range.end))
+      + String.dropFirst(printed, reference.range.end))
 
 
 /// Report renamed references that still use the old name in the example's source.
 let problemsWithRenamesInCode(branchId: Uuid, code: String): List<Problem> =
   referencesInCode(code)
-  |> Stdlib.List.map(fun reference -> reference.text)
-  |> Stdlib.List.unique
-  |> Stdlib.List.filterMap(fun word ->
+  |> List.map(fun reference -> reference.text)
+  |> List.unique
+  |> List.filterMap(fun word ->
     let name = currentName(branchId, word)
     if name == word then
       None
@@ -642,9 +628,9 @@ let renderBlocks(branchId: Uuid, blocks: List<Block>, format: Format): String =
     | Markdown -> fence + "\n" + code + "\n```"
 
   let renderNames = fun(text, quote) ->
-    Stdlib.Regex.replaceAllWith(text, namePattern, fun m ->
-      quote(currentName(branchId, Stdlib.String.dropFirst(m.text, 1))))
-    |> Stdlib.Result.withDefault(text)
+    Regex.replaceAllWith(text, namePattern, fun m ->
+      quote(currentName(branchId, String.dropFirst(m.text, 1))))
+    |> Result.withDefault(text)
 
   let quoted = fun name ->
     match format with
@@ -652,16 +638,16 @@ let renderBlocks(branchId: Uuid, blocks: List<Block>, format: Format): String =
     | Markdown -> "`" + name + "`"
 
   blocks
-  |> Stdlib.List.map(fun block ->
+  |> List.map(fun block ->
     match block with
     | Paragraph(text) ->
       // a name inside a code span prints plain: the span already quotes it
-      Stdlib.Regex.replaceAllWith(text, "`[^`]*`|" + namePattern, fun m ->
-        if Stdlib.String.startsWith(m.text, "`") then
+      Regex.replaceAllWith(text, "`[^`]*`|" + namePattern, fun m ->
+        if String.startsWith(m.text, "`") then
           renderNames(m.text, fun name -> name)
         else
           renderNames(m.text, quoted))
-      |> Stdlib.Result.withDefault(text)
+      |> Result.withDefault(text)
     | Example(code, _) | TypecheckExample(code, _, _) ->
       renderCode("```dark", rewriteRenamedReferences(branchId, code))
     | Code(text) -> renderCode("```", text)
@@ -669,7 +655,7 @@ let renderBlocks(branchId: Uuid, blocks: List<Block>, format: Format): String =
       match format with
       | Terminal -> PrettyPrinter.indent(source)
       | Markdown -> source)
-  |> Stdlib.String.join("\n\n")
+  |> String.join("\n\n")
 
 
 /// Export the page body as Markdown.
@@ -717,21 +703,20 @@ let problemsWithName(branchId: Uuid, name: String): List<Problem> =
 /// What <param code> returns, as `Stdlib.inspect` prints it, or why it could not run.
 let runExample(branchId: Uuid, code: String): Result<String, String> =
   match Eval.evaluateValue(None, branchId, code, Eval.Harmful.Halt) with
-  | Ok(value) -> Ok(Stdlib.inspect(value))
+  | Ok(value) -> Ok(inspect(value))
   | Error(error) -> Error(ExecutionError.formatForTerminal(None, branchId, [ "run" ], error))
 
 
 /// The fns <param code> calls that write to stdout, by the names it uses.
 let printingCalls(branchId: Uuid, code: String): List<String> =
   referencesInCode(code)
-  |> Stdlib.List.map(fun reference -> reference.text)
-  |> Stdlib.List.unique
-  |> Stdlib.List.filter(fun name ->
+  |> List.map(fun reference -> reference.text)
+  |> List.unique
+  |> List.filter(fun name ->
     match findItemByName(branchId, name) with
     | Some(item) when item.kind == LanguageTools.ProgramTypes.ItemKind.Fn ->
       let (_, reasons) = LanguageTools.Permissions.effectReasons(item.itemHash)
-      reasons
-      |> Stdlib.List.any(fun((effect, _)) -> effect == LanguageTools.Permissions.Effect.Stdout)
+      reasons |> List.any(fun((effect, _)) -> effect == LanguageTools.Permissions.Effect.Stdout)
     | _ -> false)
 
 
@@ -742,9 +727,9 @@ let problemsWithExample(
   : List<Problem> =
   let needsReview = fun message -> Problem { severity = Severity.NeedsReview, message = message }
   let firstLine =
-    Stdlib.String.split(code, "\n")
-    |> Stdlib.List.head
-    |> Stdlib.Option.withDefault("")
+    String.split(code, "\n")
+    |> List.head
+    |> Option.withDefault("")
 
   let outputProblems =
     match checks, printingCalls(branchId, code) with
@@ -757,15 +742,15 @@ let problemsWithExample(
       [ needsReview($"example `{firstLine}` has no `// => ` line, so nothing in it is checked") ]
     | _, [] ->
       checks
-      |> Stdlib.List.map(fun((expr, expectedOutput)) ->
+      |> List.map(fun((expr, expectedOutput)) ->
         // The last line is the one that produces the output, so it names the check.
         let lastLine =
-          Stdlib.String.split(expr, "\n")
-          |> Stdlib.List.filter(fun line -> Stdlib.String.trim(line) != "")
-          |> Stdlib.List.last
-          |> Stdlib.Option.withDefault("")
+          String.split(expr, "\n")
+          |> List.filter(fun line -> String.trim(line) != "")
+          |> List.last
+          |> Option.withDefault("")
 
-        let label = $"example `{Stdlib.String.trim(lastLine)}`"
+        let label = $"example `{String.trim(lastLine)}`"
         match runExample(branchId, rewriteRenamedReferences(branchId, expr)) with
         | Error(why) ->
           [ Problem { severity = Severity.Broken, message = $"{label} does not run:\n    {why}" } ]
@@ -775,12 +760,12 @@ let problemsWithExample(
           else
             [ needsReview(
                 $"{label} returned a different result.\n    expected: {expectedOutput}\n    actual:   {actualOutput}") ])
-      |> Stdlib.List.flatten
+      |> List.flatten
 
-  Stdlib.List.concat(problemsWithRenamesInCode(branchId, code), outputProblems)
+  List.concat(problemsWithRenamesInCode(branchId, code), outputProblems)
 
 
-/// A dotted word, like a name without its `@`: `Stdlib.String.split`.
+/// A dotted word, like a name without its `@`: `String.split`.
 val dottedWordPattern = "[A-Za-z_][A-Za-z0-9_]*([.][A-Za-z_][A-Za-z0-9_]*)+"
 
 
@@ -790,32 +775,32 @@ val dottedWordPattern = "[A-Za-z_][A-Za-z0-9_]*([.][A-Za-z_][A-Za-z0-9_]*)+"
 /// paragraphs.
 let unmarkedNames(branchId: Uuid, blocks: List<Block>): List<String> =
   blocks
-  |> Stdlib.List.map(fun block ->
+  |> List.map(fun block ->
     match block with
     | Paragraph(paragraph) ->
       let withoutMarked =
-        Stdlib.Regex.replaceAll(paragraph, namePattern, " ") |> Stdlib.Result.withDefault(paragraph)
+        Regex.replaceAll(paragraph, namePattern, " ") |> Result.withDefault(paragraph)
 
-      Stdlib.Regex.findAll(withoutMarked, dottedWordPattern) |> Stdlib.Result.withDefault([])
+      Regex.findAll(withoutMarked, dottedWordPattern) |> Result.withDefault([])
     | _ -> [])
-  |> Stdlib.List.flatten
-  |> Stdlib.List.unique
-  |> Stdlib.List.filter(fun word -> Stdlib.Option.isSome(findItemByName(branchId, word)))
+  |> List.flatten
+  |> List.unique
+  |> List.filter(fun word -> Option.isSome(findItemByName(branchId, word)))
 
 
 /// Check the names referenced from prose without running any of the examples.
 let proseReferenceProblems(branchId: Uuid, blocks: List<Block>): List<Problem> =
   let unmarkedProblems =
     unmarkedNames(branchId, blocks)
-    |> Stdlib.List.map(fun name ->
+    |> List.map(fun name ->
       Problem
         { severity = Severity.NeedsReview
           message = $"{name} is written without @; write @{name} to link it" })
 
   let proseProblems =
     proseReferenceNames(blocks)
-    |> Stdlib.List.map(fun name -> problemsWithName(branchId, name))
-    |> Stdlib.List.flatten
+    |> List.map(fun name -> problemsWithName(branchId, name))
+    |> List.flatten
 
   [ ...proseProblems, ...unmarkedProblems ]
 
@@ -825,26 +810,23 @@ let problemsInBlocks(branchId: Uuid, blocks: List<Block>): List<Problem> =
   let proseProblems = proseReferenceProblems(branchId, blocks)
   let codeProblems =
     blocks
-    |> Stdlib.List.map(fun block ->
+    |> List.map(fun block ->
       match block with
       | Example(code, checks) -> problemsWithExample(branchId, code, checks)
       | TypecheckExample(_, declaration, expected) ->
-        Stdlib.List.concat(
+        List.concat(
           problemsWithRenamesInCode(branchId, declaration),
           problemsWithTypecheck(branchId, declaration, expected))
       | UnclosedFence(_, line) ->
         [ Problem
             { severity = Severity.Broken
-              message =
-                $"Unclosed code fence on line {Stdlib.display(line)}. Add a closing ```." } ]
+              message = $"Unclosed code fence on line {display(line)}. Add a closing ```." } ]
       | _ -> [])
-    |> Stdlib.List.flatten
+    |> List.flatten
 
-  let problems = Stdlib.List.concat(proseProblems, codeProblems)
-  let (broken, needsReview) =
-    Stdlib.List.partition(problems, fun p -> p.severity == Severity.Broken)
-
-  Stdlib.List.concat(broken, needsReview)
+  let problems = List.concat(proseProblems, codeProblems)
+  let (broken, needsReview) = List.partition(problems, fun p -> p.severity == Severity.Broken)
+  List.concat(broken, needsReview)
 
 
 /// What the type checker says about <param declaration>, package code, each warning or error as
@@ -859,12 +841,12 @@ let typecheckDiagnostics(branchId: Uuid, declaration: String): Result<List<Strin
   | Ok(ops) ->
     let report = LanguageTools.AtRestTypeChecker.checkPackageOpsOn(branchId, ops)
     report.items
-    |> Stdlib.List.map(fun item ->
-      Stdlib.List.concat(item.diagnostics, item.warnings)
-      |> Stdlib.List.map(fun issue ->
+    |> List.map(fun item ->
+      List.concat(item.diagnostics, item.warnings)
+      |> List.map(fun issue ->
         let code = LanguageTools.AtRestTypeChecker.issueCodeToString(issue.code)
         $"[{code}] {LanguageTools.AtRestTypeChecker.issueToString(issue)}"))
-    |> Stdlib.List.flatten
+    |> List.flatten
     |> Result.Ok
 
 
@@ -875,16 +857,16 @@ let problemsWithTypecheck(
   expected: List<String>)
   : List<Problem> =
   let firstLine =
-    Stdlib.String.split(declaration, "\n")
-    |> Stdlib.List.filter(fun line -> Stdlib.String.trim(line) != "")
-    |> Stdlib.List.head
-    |> Stdlib.Option.withDefault("")
+    String.split(declaration, "\n")
+    |> List.filter(fun line -> String.trim(line) != "")
+    |> List.head
+    |> Option.withDefault("")
 
-  let label = $"typecheck example `{Stdlib.String.trim(firstLine)}`"
+  let label = $"typecheck example `{String.trim(firstLine)}`"
   let shown = fun diagnostics ->
     match diagnostics with
     | [] -> "(no diagnostics)"
-    | _ -> Stdlib.String.join(diagnostics, "\n              ")
+    | _ -> String.join(diagnostics, "\n              ")
 
   match typecheckDiagnostics(branchId, rewriteRenamedReferences(branchId, declaration)) with
   | Error(why) ->
@@ -892,11 +874,11 @@ let problemsWithTypecheck(
   | Ok(actual) ->
     // the same diagnostics, each as often, in any order
     let count = fun(diagnostics, d) ->
-      Stdlib.List.length(Stdlib.List.filter(diagnostics, fun other -> other == d))
+      List.length(List.filter(diagnostics, fun other -> other == d))
 
     let same =
-      Stdlib.List.length(actual) == Stdlib.List.length(expected)
-      && Stdlib.List.all(actual, fun d -> count(actual, d) == count(expected, d))
+      List.length(actual) == List.length(expected)
+      && List.all(actual, fun d -> count(actual, d) == count(expected, d))
 
     if same then
       []
@@ -917,16 +899,16 @@ let describeProblems(pageId: String, problems: List<Problem>): String =
   | _ ->
     let lines =
       problems
-      |> Stdlib.List.map(fun p ->
+      |> List.map(fun p ->
         let label =
           match p.severity with
           | Broken -> "broken"
           | NeedsReview -> "review"
 
         $"  {label}  {p.message}")
-      |> Stdlib.String.join("\n")
+      |> String.join("\n")
 
-    $"{pageId}: {Text.plural(Stdlib.List.length(problems), "issue")}\n{lines}"
+    $"{pageId}: {Text.plural(List.length(problems), "issue")}\n{lines}"
 
 
 /// Show a page for a reader, without running or typechecking its examples. Its status is
@@ -941,58 +923,57 @@ let docsNeedingReview(
   branchId: Uuid,
   changed: List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Hash)>)
   : List<String> =
-  if Stdlib.List.isEmpty(changed) then
+  if List.isEmpty(changed) then
     []
   else
     let candidates =
       changed
-      |> Stdlib.List.map(fun((location, hash)) ->
+      |> List.map(fun((location, hash)) ->
         let full = PrettyPrinter.ProgramTypes.ItemLocation.itemLocation(location)
         (full, nameForDocs(location), location, LanguageTools.ProgramTypes.hashToString(hash)))
 
     let affected = fun name ->
       candidates
-      |> Stdlib.List.any(fun((full, short, location, hash)) ->
+      |> List.any(fun((full, short, location, hash)) ->
         (name == full || name == short)
         && (findItemByName(branchId, name)
-            |> Stdlib.Option.map(fun item -> (item.location, item.itemHash)))
+            |> Option.map(fun item -> (item.location, item.itemHash)))
            == Some((location, hash)))
 
     findPageDeclarations(branchId)
-    |> Stdlib.List.map(fun value ->
+    |> List.map(fun value ->
       let paragraphs =
         leadingStringLiteral(value.entity.body)
-        |> Stdlib.Option.map(parsePageBlocks)
-        |> Stdlib.Option.withDefault([])
-        |> Stdlib.List.filterMap(fun block ->
+        |> Option.map(parsePageBlocks)
+        |> Option.withDefault([])
+        |> List.filterMap(fun block ->
           match block with
           | Paragraph(text) ->
-            match findMarkedNames(text) |> Stdlib.List.filter(affected) with
+            match findMarkedNames(text) |> List.filter(affected) with
             | [] -> None
             | names -> Some((text, names))
           | _ -> None)
 
-      if Stdlib.List.isEmpty(paragraphs) then
+      if List.isEmpty(paragraphs) then
         []
       else
         let names =
           paragraphs
-          |> Stdlib.List.map(Stdlib.Tuple2.second)
-          |> Stdlib.List.flatten
-          |> Stdlib.List.unique
-          |> Stdlib.String.join(", ")
+          |> List.map(Tuple2.second)
+          |> List.flatten
+          |> List.unique
+          |> String.join(", ")
 
         let id = pageIdAt(value.location)
         let excerpts =
           paragraphs
-          |> Stdlib.List.map(fun((text, _)) ->
-            Stdlib.Regex.replaceAllWith(text, namePattern, fun m ->
-              Stdlib.String.dropFirst(m.text, 1))
-            |> Stdlib.Result.withDefault(text)
+          |> List.map(fun((text, _)) ->
+            Regex.replaceAllWith(text, namePattern, fun m -> String.dropFirst(m.text, 1))
+            |> Result.withDefault(text)
             |> PrettyPrinter.indent)
 
-        Stdlib.List.prepend(excerpts, $"Docs need review: {id} references {names}."))
-    |> Stdlib.List.flatten
+        List.prepend(excerpts, $"Docs need review: {id} references {names}."))
+    |> List.flatten
 
 
 /// <fn docsNeedingReview>, on stderr.
@@ -1000,4 +981,4 @@ let printDocsNeedingReview(
   branchId: Uuid,
   changed: List<(LanguageTools.ProgramTypes.ItemLocation * LanguageTools.ProgramTypes.Hash)>)
   : Unit =
-  docsNeedingReview(branchId, changed) |> Stdlib.List.iter(fun line -> Stdlib.printErrorLine(line))
+  docsNeedingReview(branchId, changed) |> List.iter(fun line -> printErrorLine(line))

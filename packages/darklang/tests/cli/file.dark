@@ -8,27 +8,26 @@ module WriteReadRoundtrip =
 
   // Check the write result as well as the bytes read back.
   test roundtrip =
-    Stdlib.Cli.File.withTemp(fun filename ->
-      let blob = Stdlib.Utf8.encode(testContents())
-      let written = Stdlib.Cli.File.writeBytes(filename, blob)
-      let readBack = Stdlib.Cli.File.readBytes(filename) |> Builtin.unwrap
-      Stdlib.Test.all(
-        [ written |> Stdlib.Test.equal(Ok())
-          Stdlib.Utf8.decode(readBack)
-          |> Stdlib.Test.equal(Ok(testContents())) ]))
+    Cli.File.withTemp(fun filename ->
+      let blob = Utf8.encode(testContents())
+      let written = Cli.File.writeBytes(filename, blob)
+      let readBack = Cli.File.readBytes(filename) |> Builtin.unwrap
+      Test.all(
+        [ written |> Test.equal(Ok())
+          Utf8.decode(readBack) |> Test.equal(Ok(testContents())) ]))
     |> Builtin.unwrap
 
 
   // Reads come in 4 KB chunks; a file of several keeps them in order.
   test roundtripManyChunks =
-    Stdlib.Cli.File.withTemp(fun filename ->
+    Cli.File.withTemp(fun filename ->
       let text =
-        Stdlib.List.range(0, 2999)
-        |> Stdlib.List.map(Stdlib.display)
-        |> Stdlib.String.join(",")
+        List.range(0, 2999)
+        |> List.map(display)
+        |> String.join(",")
 
-      let _ = Stdlib.Cli.File.writeBytes(filename, Stdlib.Utf8.encode(text))
-      Stdlib.Cli.File.readText(filename) |> Stdlib.Test.equal(Ok(text)))
+      let _ = Cli.File.writeBytes(filename, Utf8.encode(text))
+      Cli.File.readText(filename) |> Test.equal(Ok(text)))
     |> Builtin.unwrap
 
 
@@ -36,116 +35,109 @@ module MissingFile =
   // A missing file is `NotFound`, not `Other`: on Linux the open fails inside
   // libc, and the errno has to survive the trip through the host boundary.
   test missingFileIsNotFound =
-    Stdlib.Cli.File.withTemp(fun filename ->
+    Cli.File.withTemp(fun filename ->
       let missing = filename + "-does-not-exist"
-      Stdlib.Cli.File.readBytes(missing)
-      |> Stdlib.Result.mapError(Stdlib.Cli.Posix.Error.kind)
-      |> Stdlib.Test.equal(Error(Stdlib.Cli.Posix.ErrorKind.NotFound)))
+      Cli.File.readBytes(missing)
+      |> Result.mapError(Cli.Posix.Error.kind)
+      |> Test.equal(Error(Cli.Posix.ErrorKind.NotFound)))
     |> Builtin.unwrap
 
 
   // An empty path names no file, as for the OS; it is not a permission problem.
   test emptyPathIsNotFound =
-    Stdlib.Test.all(
-      [ Stdlib.Cli.File.readBytes("")
-        |> Stdlib.Result.mapError(Stdlib.Cli.Posix.Error.kind)
-        |> Stdlib.Test.equal(Error(Stdlib.Cli.Posix.ErrorKind.NotFound))
+    Test.all(
+      [ Cli.File.readBytes("")
+        |> Result.mapError(Cli.Posix.Error.kind)
+        |> Test.equal(Error(Cli.Posix.ErrorKind.NotFound))
 
-        Stdlib.Cli.File.writeBytes("", Stdlib.Utf8.encode("x"))
-        |> Stdlib.Result.mapError(Stdlib.Cli.Posix.Error.kind)
-        |> Stdlib.Test.equal(Error(Stdlib.Cli.Posix.ErrorKind.NotFound))
+        Cli.File.writeBytes("", Utf8.encode("x"))
+        |> Result.mapError(Cli.Posix.Error.kind)
+        |> Test.equal(Error(Cli.Posix.ErrorKind.NotFound))
 
-        Stdlib.Cli.File.delete("")
-        |> Stdlib.Result.mapError(Stdlib.Cli.Posix.Error.kind)
-        |> Stdlib.Test.equal(Error(Stdlib.Cli.Posix.ErrorKind.NotFound)) ])
+        Cli.File.delete("")
+        |> Result.mapError(Cli.Posix.Error.kind)
+        |> Test.equal(Error(Cli.Posix.ErrorKind.NotFound)) ])
 
 
   // `Stdlib.display` takes the error as it comes out of a failed read.
   test missingFileDisplay =
-    Stdlib.Cli.File.readBytes("/nonexistent-dark-test-file")
-    |> Stdlib.Result.mapError(Stdlib.display)
-    |> Stdlib.Test.equal(Error("No such file or directory"))
+    Cli.File.readBytes("/nonexistent-dark-test-file")
+    |> Result.mapError(display)
+    |> Test.equal(Error("No such file or directory"))
 
 
 module AreIdentical =
   // Each file is read separately, so the two Bytes are separate values and
   // only their contents can make them equal.
   let compareWith(first: String, second: String): Bool =
-    Stdlib.Cli.File.withTemp(fun path1 ->
-      Stdlib.Cli.File.withTemp(fun path2 ->
-        let _ = Stdlib.Cli.File.writeText(path1, first) |> Builtin.unwrap
-        let _ = Stdlib.Cli.File.writeText(path2, second) |> Builtin.unwrap
-        Stdlib.Cli.File.areIdentical(path1, path2) |> Builtin.unwrap)
+    Cli.File.withTemp(fun path1 ->
+      Cli.File.withTemp(fun path2 ->
+        let _ = Cli.File.writeText(path1, first) |> Builtin.unwrap
+        let _ = Cli.File.writeText(path2, second) |> Builtin.unwrap
+        Cli.File.areIdentical(path1, path2) |> Builtin.unwrap)
       |> Builtin.unwrap)
     |> Builtin.unwrap
 
 
   test sameContents =
-    compareWith("same contents", "same contents") |> Stdlib.Test.equal(true)
+    compareWith("same contents", "same contents") |> Test.equal(true)
 
 
   test differentContents =
-    compareWith("same contents", "same contentz") |> Stdlib.Test.equal(false)
+    compareWith("same contents", "same contentz") |> Test.equal(false)
 
 
 module WriteErrors =
   // An existing file cannot be a parent directory.
   test parentIsFile =
-    Stdlib.Cli.File.withTemp(fun filename ->
-      Stdlib.Cli.File.writeBytes(
-        filename + "/child/file",
-        Stdlib.Utf8.encode("x"))
-      |> Stdlib.Result.mapError(Stdlib.Cli.Posix.Error.kind)
-      |> Stdlib.Test.equal(Error(Stdlib.Cli.Posix.ErrorKind.NotADirectory)))
+    Cli.File.withTemp(fun filename ->
+      Cli.File.writeBytes(filename + "/child/file", Utf8.encode("x"))
+      |> Result.mapError(Cli.Posix.Error.kind)
+      |> Test.equal(Error(Cli.Posix.ErrorKind.NotADirectory)))
     |> Builtin.unwrap
 
 
   // the parent directory must exist; writing does not create it
   test missingParentIsNotFound =
-    Stdlib.Cli.File.withTemp(fun filename ->
-      Stdlib.Cli.File.writeBytes(
-        filename + "-missing/file",
-        Stdlib.Utf8.encode("x"))
-      |> Stdlib.Result.mapError(Stdlib.Cli.Posix.Error.kind)
-      |> Stdlib.Test.equal(Error(Stdlib.Cli.Posix.ErrorKind.NotFound)))
+    Cli.File.withTemp(fun filename ->
+      Cli.File.writeBytes(filename + "-missing/file", Utf8.encode("x"))
+      |> Result.mapError(Cli.Posix.Error.kind)
+      |> Test.equal(Error(Cli.Posix.ErrorKind.NotFound)))
     |> Builtin.unwrap
 
 
   // Opening a directory as a file fails.
   test targetIsDirectory =
-    Stdlib.Cli.File.withTemp(fun filename ->
+    Cli.File.withTemp(fun filename ->
       let directory = filename + "-dir"
-      let _ = Stdlib.Cli.Dir.create(directory) |> Builtin.unwrap
-      let result =
-        Stdlib.Cli.File.writeBytes(directory, Stdlib.Utf8.encode("x"))
-
-      let _ = Stdlib.Cli.Dir.delete(directory) |> Builtin.unwrap
+      let _ = Cli.Dir.create(directory) |> Builtin.unwrap
+      let result = Cli.File.writeBytes(directory, Utf8.encode("x"))
+      let _ = Cli.Dir.delete(directory) |> Builtin.unwrap
       result
-      |> Stdlib.Result.mapError(Stdlib.Cli.Posix.Error.kind)
-      |> Stdlib.Test.equal(Error(Stdlib.Cli.Posix.ErrorKind.IsADirectory)))
+      |> Result.mapError(Cli.Posix.Error.kind)
+      |> Test.equal(Error(Cli.Posix.ErrorKind.IsADirectory)))
     |> Builtin.unwrap
 
 
 module ReadErrors =
   // a directory is not a permission problem
   test readingADirectory =
-    Stdlib.Cli.Dir.withTemp(fun dir ->
-      Stdlib.Cli.File.readText(dir)
-      |> Stdlib.Result.mapError(Stdlib.display)
-      |> Stdlib.Test.equal(Error("Is a directory")))
+    Cli.Dir.withTemp(fun dir ->
+      Cli.File.readText(dir)
+      |> Result.mapError(display)
+      |> Test.equal(Error("Is a directory")))
     |> Builtin.unwrap
 
 
 module ListErrors =
   test missingDirectory =
-    Stdlib.Cli.Dir.listFullPaths("/nonexistent-dark-test-dir")
-    |> Stdlib.Result.mapError(Stdlib.Cli.Posix.Error.kind)
-    |> Stdlib.Test.equal(Error(Stdlib.Cli.Posix.ErrorKind.NotFound))
+    Cli.Dir.listFullPaths("/nonexistent-dark-test-dir")
+    |> Result.mapError(Cli.Posix.Error.kind)
+    |> Test.equal(Error(Cli.Posix.ErrorKind.NotFound))
 
 
   test existingDirectory =
-    Stdlib.Cli.Dir.withTemp(fun dir ->
-      let _ = Stdlib.Cli.File.writeText(dir + "/a.txt", "x") |> Builtin.unwrap
-      Stdlib.Cli.Dir.listFullPaths(dir)
-      |> Stdlib.Test.equal(Ok([ dir + "/a.txt" ])))
+    Cli.Dir.withTemp(fun dir ->
+      let _ = Cli.File.writeText(dir + "/a.txt", "x") |> Builtin.unwrap
+      Cli.Dir.listFullPaths(dir) |> Test.equal(Ok([ dir + "/a.txt" ])))
     |> Builtin.unwrap

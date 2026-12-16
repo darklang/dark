@@ -15,10 +15,10 @@ let directory(): String =
 let builtBy(): List<String> =
   let driver =
     LanguageTools.ProgramTypes.ItemLocation.parse("Darklang.Compiler.Darkc.arguments")
-    |> Stdlib.Option.andThen(fun l ->
+    |> Option.andThen(fun l ->
       LanguageTools.PackageManager.Function.find(PackageServer.branchId, l))
-    |> Stdlib.Option.map(LanguageTools.ProgramTypes.hashToString)
-    |> Stdlib.Option.withDefault("")
+    |> Option.map(LanguageTools.ProgramTypes.hashToString)
+    |> Option.withDefault("")
 
   [ $"darkc {Darkc.pinnedCommit}"
     $"dark {Cli.Installation.Helpers.buildHash()}"
@@ -29,37 +29,37 @@ let builtBy(): List<String> =
 let key(parts: List<String>): String =
   // lengths first, so no two lists of parts join to the same text
   let text =
-    Stdlib.List.concat(builtBy(), parts)
-    |> Stdlib.List.map(fun part -> $"{Stdlib.display(Stdlib.String.length(part))}:{part}")
-    |> Stdlib.String.join("\n")
+    List.concat(builtBy(), parts)
+    |> List.map(fun part -> $"{display(String.length(part))}:{part}")
+    |> String.join("\n")
 
-  Stdlib.Base16.encode(Stdlib.Crypto.sha256(Stdlib.Utf8.encode(text))) |> Stdlib.String.toLowercase
+  Base16.encode(Crypto.sha256(Utf8.encode(text))) |> String.toLowercase
 
 
 /// Where a build from <param parts> is kept: <param label>, then the start of its key, as
 /// `wc-3fa9c1d2`. Two keys can start alike, so the store's record says which one is there.
 let path(label: String, parts: List<String>): String =
-  let short = Stdlib.String.slice(key(parts), 0, 8) |> Stdlib.Result.withDefault("")
+  let short = String.slice(key(parts), 0, 8) |> Result.withDefault("")
   $"{directory()}/{label}-{short}"
 
 
 /// Make <fn directory>. When that fails, keeping or reading a build fails too, and is a miss.
 let ensureDirectory(): Unit =
-  let _ = Stdlib.Cli.Dir.createRecursive(directory())
+  let _ = Cli.Dir.createRecursive(directory())
   ()
 
 
 /// What the store recorded about the build kept at <param kept>: its key, <fn builtBy>, and what
 /// it was built from, one `name value` per line.
 let about(kept: String): Option<String> =
-  Builtin.compiledBuildAbout(Stdlib.Cli.Path.basename(kept))
+  Builtin.compiledBuildAbout(Cli.Path.basename(kept))
 
 
 /// What a build carries in the executable itself (darkc's `--note`): <fn builtBy> and
 /// <param what>, one `name value` per line. No time or host, so a build is the same wherever it is
 /// made.
 let note(what: List<String>): String =
-  Stdlib.String.join(Stdlib.List.concat(builtBy(), what), "\n") + "\n"
+  String.join(List.concat(builtBy(), what), "\n") + "\n"
 
 
 /// Write <fn note> of <param what> beside <param target> for <param build>, which is given its
@@ -67,14 +67,14 @@ let note(what: List<String>): String =
 let withNote(
   target: String,
   what: List<String>,
-  build: String -> Result<Stdlib.Cli.Process.Output, String>)
-  : Result<Stdlib.Cli.Process.Output, String> =
+  build: String -> Result<Cli.Process.Output, String>)
+  : Result<Cli.Process.Output, String> =
   let file = $"{target}.note"
-  Stdlib.Cli.File.writeText(file, note(what))
-  |> Stdlib.Result.mapError(fun e -> $"Could not write {file}: {Stdlib.display(e)}")
-  |> Stdlib.Result.andThen(fun _ ->
+  Cli.File.writeText(file, note(what))
+  |> Result.mapError(fun e -> $"Could not write {file}: {display(e)}")
+  |> Result.andThen(fun _ ->
     let result = build(file)
-    let _ = Stdlib.Cli.File.delete(file)
+    let _ = Cli.File.delete(file)
     result)
 
 
@@ -83,28 +83,28 @@ let withNote(
 let noteIn(image: Bytes): Option<String> =
   // the little-endian number in the <param width> bytes at <param at>
   let number = fun(at, width) ->
-    Stdlib.Bytes.slice(image, at, at + width)
-    |> Stdlib.Result.toOption
-    |> Stdlib.Option.map(fun field ->
-      Stdlib.Bytes.toList(field)
-      |> Stdlib.List.reverse
-      |> Stdlib.List.fold(0, fun(acc, byte) -> acc * 256 + Stdlib.UInt8.toInt64(byte)))
+    Bytes.slice(image, at, at + width)
+    |> Result.toOption
+    |> Option.map(fun field ->
+      Bytes.toList(field)
+      |> List.reverse
+      |> List.fold(0, fun(acc, byte) -> acc * 256 + UInt8.toInt64(byte)))
 
-  let owner = Stdlib.Utf8.encode("Darklang")
+  let owner = Utf8.encode("Darklang")
   let noteAt = fun offset ->
     match number(offset, 4), number(offset + 4, 4), number(offset + 8, 4) with
     | Some(9), Some(size), Some(1) ->
-      let name = Stdlib.Bytes.slice(image, offset + 12, offset + 20) |> Stdlib.Result.toOption
+      let name = Bytes.slice(image, offset + 12, offset + 20) |> Result.toOption
       if name == Some(owner) then
-        Stdlib.Bytes.slice(image, offset + 24, offset + 24 + size)
-        |> Stdlib.Result.toOption
-        |> Stdlib.Option.andThen(fun desc -> Stdlib.Utf8.decode(desc) |> Stdlib.Result.toOption)
+        Bytes.slice(image, offset + 24, offset + 24 + size)
+        |> Result.toOption
+        |> Option.andThen(fun desc -> Utf8.decode(desc) |> Result.toOption)
       else
         None
     | _ -> None
 
-  let sections = number(40, 8) |> Stdlib.Option.withDefault(0)
-  let count = number(60, 2) |> Stdlib.Option.withDefault(0)
+  let sections = number(40, 8) |> Option.withDefault(0)
+  let count = number(60, 2) |> Option.withDefault(0)
   let fromSection(i: Int64): Option<String> =
     if i >= count then
       None
@@ -124,18 +124,16 @@ let noteIn(image: Bytes): Option<String> =
 
 
 let recordAbout(kept: String, buildKey: String, what: List<String>): Unit =
-  let lines = Stdlib.List.flatten([ [ $"key {buildKey}" ], builtBy(), what ])
-  Builtin.compiledBuildRecord(
-    Stdlib.Cli.Path.basename(kept),
-    Stdlib.String.join(lines, "\n") + "\n")
+  let lines = List.flatten([ [ $"key {buildKey}" ], builtBy(), what ])
+  Builtin.compiledBuildRecord(Cli.Path.basename(kept), String.join(lines, "\n") + "\n")
 
 
 /// Whether a build with <param buildKey> is kept at <param kept>.
 let isKept(kept: String, buildKey: String): Bool =
-  Stdlib.Cli.File.exists(kept)
+  Cli.File.exists(kept)
   && (about(kept)
-      |> Stdlib.Option.map(fun text -> Stdlib.String.startsWith(text, $"key {buildKey}\n"))
-      |> Stdlib.Option.withDefault(false))
+      |> Option.map(fun text -> String.startsWith(text, $"key {buildKey}\n"))
+      |> Option.withDefault(false))
 
 
 /// The build from <param parts>, kept at <fn path> with <param label>: Ok(None) when it was kept
@@ -145,8 +143,8 @@ let keep(
   label: String,
   parts: List<String>,
   what: List<String>,
-  build: String -> Result<Stdlib.Cli.Process.Output, String>)
-  : Result<Option<Stdlib.Cli.Process.Output>, String> =
+  build: String -> Result<Cli.Process.Output, String>)
+  : Result<Option<Cli.Process.Output>, String> =
   let kept = path(label, parts)
   let buildKey = key(parts)
   if isKept(kept, buildKey) then
@@ -157,14 +155,13 @@ let keep(
     // a failed build's leftover is written over by the next one
     let partial = $"{kept}.partial"
     build(partial)
-    |> Stdlib.Result.andThen(fun output ->
+    |> Result.andThen(fun output ->
       if output.exitCode == 0 then
-        Stdlib.Cli.File.move(partial, kept)
-        |> Stdlib.Result.map(fun _ ->
+        Cli.File.move(partial, kept)
+        |> Result.map(fun _ ->
           recordAbout(kept, buildKey, what)
           Some(output))
-        |> Stdlib.Result.mapError(fun e ->
-          $"Could not keep the build at {kept}: {Stdlib.display(e)}")
+        |> Result.mapError(fun e -> $"Could not keep the build at {kept}: {display(e)}")
       else
         Ok(Some(output)))
 
@@ -183,18 +180,18 @@ let recordPath(expr: String): String =
 /// <fn PackageServer.answer> per path, each once, in order.
 let answers(targets: List<String>): String =
   targets
-  |> Stdlib.List.filter(fun target -> target != "")
-  |> Stdlib.List.unique
-  |> Stdlib.List.map(PackageServer.answer)
-  |> Stdlib.List.sortWith(fun(a, b) ->
-    let order = Stdlib.String.compare(a, b)
+  |> List.filter(fun target -> target != "")
+  |> List.unique
+  |> List.map(PackageServer.answer)
+  |> List.sortWith(fun(a, b) ->
+    let order = String.compare(a, b)
     if order < 0 then
-      Stdlib.Ordering.Less
+      Ordering.Less
     else if order > 0 then
-      Stdlib.Ordering.Greater
+      Ordering.Greater
     else
-      Stdlib.Ordering.Equal)
-  |> Stdlib.String.join("\n")
+      Ordering.Equal)
+  |> String.join("\n")
 
 
 let expressionParts(expr: String, reads: String): List<String> =
@@ -203,16 +200,15 @@ let expressionParts(expr: String, reads: String): List<String> =
 
 /// The paths in a reads file: the first word of each line.
 let targets(text: String): List<String> =
-  Stdlib.String.splitOnNewline(text)
-  |> Stdlib.List.filterMap(fun line -> Stdlib.List.head(Stdlib.String.split(line, " ")))
+  String.splitOnNewline(text) |> List.filterMap(fun line -> List.head(String.split(line, " ")))
 
 
 /// The kept build of <param expr>, if the package server still answers everything it read
 /// the same way. The server is asked again here, without darkc.
 let expressionBuild(expr: String): Option<String> =
-  Stdlib.Cli.File.readText(readsPath(expr))
-  |> Stdlib.Result.toOption
-  |> Stdlib.Option.andThen(fun text ->
+  Cli.File.readText(readsPath(expr))
+  |> Result.toOption
+  |> Option.andThen(fun text ->
     let parts = expressionParts(expr, answers(targets(text)))
     let kept = path("run", parts)
     if isKept(kept, key(parts)) then Some(kept) else None)
@@ -223,39 +219,38 @@ let expressionBuild(expr: String): Option<String> =
 /// <fn recordPath>. Ok((file, None)) when reused.
 let keepExpression(
   expr: String,
-  build: String -> Result<Stdlib.Cli.Process.Output, String>)
-  : Result<(String * Option<Stdlib.Cli.Process.Output>), String> =
+  build: String -> Result<Cli.Process.Output, String>)
+  : Result<(String * Option<Cli.Process.Output>), String> =
   match expressionBuild(expr) with
   | Some(kept) -> Ok((kept, None))
   | None ->
     ensureDirectory()
     let record = recordPath(expr)
     let partial = $"{path("run", [ "expression", expr ])}.partial"
-    let _ = Stdlib.Cli.File.writeText(record, "")
+    let _ = Cli.File.writeText(record, "")
     build(partial)
-    |> Stdlib.Result.andThen(fun output ->
+    |> Result.andThen(fun output ->
       if output.exitCode != 0 then
         Ok((partial, Some(output)))
       else
         let reads =
-          Stdlib.Cli.File.readText(record)
-          |> Stdlib.Result.map(fun text -> answers(targets(text)))
-          |> Stdlib.Result.withDefault("")
+          Cli.File.readText(record)
+          |> Result.map(fun text -> answers(targets(text)))
+          |> Result.withDefault("")
 
         let parts = expressionParts(expr, reads)
         let kept = path("run", parts)
-        Stdlib.Cli.File.move(partial, kept)
-        |> Stdlib.Result.andThen(fun _ -> Stdlib.Cli.File.writeText(readsPath(expr), reads))
-        |> Stdlib.Result.map(fun _ ->
+        Cli.File.move(partial, kept)
+        |> Result.andThen(fun _ -> Cli.File.writeText(readsPath(expr), reads))
+        |> Result.map(fun _ ->
           recordAbout(
             kept,
             key(parts),
-            [ $"expression {Stdlib.String.replaceAll(expr, "\n", " ")}"
-              $"reads {Stdlib.display(Stdlib.List.length(targets(reads)))}" ])
+            [ $"expression {String.replaceAll(expr, "\n", " ")}"
+              $"reads {display(List.length(targets(reads)))}" ])
 
           (kept, Some(output)))
-        |> Stdlib.Result.mapError(fun e ->
-          $"Could not keep the build at {kept}: {Stdlib.display(e)}"))
+        |> Result.mapError(fun e -> $"Could not keep the build at {kept}: {display(e)}"))
 
 
 let verdictPath(hash: String): String =
@@ -265,5 +260,5 @@ let verdictPath(hash: String): String =
 /// Keep what `dark compile` found about the fn <param hash>: "compiles", or why not.
 let recordVerdict(hash: String, verdict: String): Unit =
   ensureDirectory()
-  let _ = Stdlib.Cli.File.writeText(verdictPath(hash), verdict)
+  let _ = Cli.File.writeText(verdictPath(hash), verdict)
   ()

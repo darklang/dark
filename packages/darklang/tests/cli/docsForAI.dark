@@ -17,13 +17,13 @@ let subtopic(name: String): String =
 // Read in full at the start of every session; the limit keeps it from growing unnoticed. It is a
 // guideline: raise it when what was added helps agents, and move reference material out instead.
 test forAIStaysShort =
-  let size = Stdlib.String.length(Cli.Docs.ForAI.content())
-  Stdlib.Test.expect(size < 11500, $"docs for-ai is {size} characters")
+  let size = String.length(Cli.Docs.ForAI.content())
+  Test.expect(size < 11500, $"docs for-ai is {size} characters")
 
 
 // What moved out of `docs for-ai` is still there, under the part its More list names.
 test movedSectionsAreOneWordAway =
-  Stdlib.Test.all(
+  Test.all(
     [ ("packages", "view Some.fn --raw > /tmp/f.dark")
       ("tests", "test run --force")
       ("permissions", "permissions approve --for Vendor.Package.function")
@@ -31,29 +31,29 @@ test movedSectionsAreOneWordAway =
       ("scm", "commit it, then stop and say the branch")
       ("syntax", "## Name Resolution")
       ("perms", "permissions profile local-dev")
-      ("TESTS", "Stdlib.Test.incrementCounter") ]
-    |> Stdlib.List.map(fun((name, phrase)) ->
-      Stdlib.Test.expect(
-        Stdlib.String.contains(subtopic(name), phrase),
+      ("TESTS", "Test.incrementCounter") ]
+    |> List.map(fun((name, phrase)) ->
+      Test.expect(
+        String.contains(subtopic(name), phrase),
         $"docs for-ai {name} has {phrase}"))
-    |> Stdlib.List.append(
-      Stdlib.Test.expect(
-        Stdlib.String.contains(Cli.Docs.ForAI.content(), "docs for-ai tests"),
+    |> List.append(
+      Test.expect(
+        String.contains(Cli.Docs.ForAI.content(), "docs for-ai tests"),
         "docs for-ai names its parts")))
 
 
 /// What a person reads: trimmed, colour taken out, lines kept.
 let plain(out: String): String =
-  Stdlib.Regex.replaceAll(Stdlib.String.trim(out), "\\x1b\\[[0-9;]*m", "")
-  |> Stdlib.Result.withDefault(out)
+  Regex.replaceAll(String.trim(out), "\\x1b\\[[0-9;]*m", "")
+  |> Result.withDefault(out)
 
 
 test unknownPartIsRefused = Instance.withInstance(fun i ->
   let (code, out) = Instance.ran(i, [ "docs", "for-ai", "zzz" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "an unknown part fails")
       plain(out)
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         "error: Unknown part of docs for-ai: zzz\n\n  docs for-ai packages - Saving and changing declarations, the type checker, a command-line tool\n  docs for-ai tests - Package tests in full\n  docs for-ai permissions - Rules, profiles and package approvals\n  docs for-ai traces - What a run did, and things that run at once\n  docs for-ai scm - Drafts, commits, branches, deprecation\n  docs for-ai syntax - The full syntax notes and name resolution\nAny other topic from `docs` can be added too.")
 
       Instance.says(
@@ -70,8 +70,8 @@ test severalPartsInOneCall = Instance.withInstance(fun i ->
       i,
       [ "docs", "for-ai", "tests", "scm", "perms", "permissions" ])
 
-  Stdlib.Test.all(
-    [ Stdlib.Test.expect(code == 0, "several parts print")
+  Test.all(
+    [ Test.expect(code == 0, "several parts print")
       Instance.says(out, "# Darklang AI: tests", "the first part")
 
       Instance.says(out, "# Darklang AI: scm", "the second part")
@@ -81,14 +81,12 @@ test severalPartsInOneCall = Instance.withInstance(fun i ->
         "# Darklang AI: permissions",
         "a part named by its alias")
 
-      Stdlib.Test.expect(
-        Stdlib.List.length(
-          Stdlib.String.split(out, "# Darklang AI: permissions"))
-        == 2,
+      Test.expect(
+        List.length(String.split(out, "# Darklang AI: permissions")) == 2,
         "a part named twice prints once")
 
-      Stdlib.Test.expect(
-        Stdlib.String.contains(
+      Test.expect(
+        String.contains(
           Cli.Docs.ForAI.content(),
           "docs for-ai tests http-server"),
         "the main page says parts and topics can be fetched together") ]))
@@ -100,22 +98,21 @@ test otherTopicsJoinInOneCall = Instance.withInstance(fun i ->
     Instance.ran(i, [ "docs", "for-ai", "http-server", "tests" ])
 
   let (scriptsCode, scripts) = Instance.ran(i, [ "docs", "scripts", "syntax" ])
-  Stdlib.Test.all(
-    [ Stdlib.Test.expect(code == 0, "a part and another topic print")
+  Test.all(
+    [ Test.expect(code == 0, "a part and another topic print")
 
-      Stdlib.Test.expect(
-        Stdlib.Bool.not(
-          Stdlib.String.contains(out, "# Darklang AI Quick Reference")),
+      Test.expect(
+        Bool.not(String.contains(out, "# Darklang AI Quick Reference")),
         "without the main page")
 
       Instance.says(out, "# HTTP Server", "and the other topic")
       Instance.says(out, "# Darklang AI: tests", "and the part")
-      Stdlib.Test.expect(scriptsCode == 0, "two topics print")
+      Test.expect(scriptsCode == 0, "two topics print")
       Instance.says(scripts, "# Running .dark scripts", "the first topic")
       Instance.says(scripts, "# Syntax", "and the second")
-      Stdlib.Test.expect(
-        Stdlib.Bool.not(
-          Stdlib.String.contains(
+      Test.expect(
+        Bool.not(
+          String.contains(
             Instance.said(i, [ "docs", "for-ai", "tests" ]),
             "# Darklang AI Quick Reference")),
         "parts alone leave the main page out") ]))
@@ -123,11 +120,11 @@ test otherTopicsJoinInOneCall = Instance.withInstance(fun i ->
 
 test unknownPartsAreNamed = Instance.withInstance(fun i ->
   let (code, out) = Instance.ran(i, [ "docs", "for-ai", "tests", "zzz", "yyy" ])
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "a call with an unknown part fails")
       // and prints none of the parts it does know
       plain(out)
-      |> Stdlib.Test.equal(
+      |> Test.equal(
         "error: Unknown parts of docs for-ai: zzz, yyy\n\n  docs for-ai packages - Saving and changing declarations, the type checker, a command-line tool\n  docs for-ai tests - Package tests in full\n  docs for-ai permissions - Rules, profiles and package approvals\n  docs for-ai traces - What a run did, and things that run at once\n  docs for-ai scm - Drafts, commits, branches, deprecation\n  docs for-ai syntax - The full syntax notes and name resolution\nAny other topic from `docs` can be added too.") ]))
 
 
@@ -138,17 +135,17 @@ test displayAdviceHolds = Instance.withInstance(fun i ->
   let (code, out) =
     Instance.ran(i, [ "--no-trace", "eval", "Stdlib.display([1, 2])" ])
 
-  Stdlib.Test.all(
+  Test.all(
     [ Instance.exitedWith(code, 1, "a list has no Display")
       Instance.says(
         plain(out),
         "error: List<Int64> has no implementation of Darklang.Stdlib.Display. Write `impl Display for List<Int64> = ...`, or run `dark impls Display` to see which types do. `Stdlib.inspect` shows any value",
         "the advice")
 
-      Stdlib.display(Some(3)) |> Stdlib.Test.equal("Some(3)")
-      Stdlib.display<Result<Int64, String>>(Ok(3)) |> Stdlib.Test.equal("Ok(3)")
-      Stdlib.inspect([ 1, 2 ]) |> Stdlib.Test.equal("[1, 2]")
-      $"{[ 1, 2 ]}" |> Stdlib.Test.equal("[1, 2]") ]))
+      display(Some(3)) |> Test.equal("Some(3)")
+      display<Result<Int64, String>>(Ok(3)) |> Test.equal("Ok(3)")
+      inspect([ 1, 2 ]) |> Test.equal("[1, 2]")
+      $"{[ 1, 2 ]}" |> Test.equal("[1, 2]") ]))
 
 
 // Each function the main page lists by name is one a program can call.
@@ -189,16 +186,17 @@ test listedFunctionsExist =
   let page = Cli.Docs.ForAI.content()
   Instance.withInstance(fun i ->
     let (code, out) =
-      Instance.ran(i, Stdlib.List.concat([ "search", "--exact" ], names))
+      Instance.ran(i, List.concat([ "search", "--exact" ], names))
 
-    Stdlib.Test.all(
+    Test.all(
       [ Instance.exitedWith(code, 0, "every name is found")
-        Stdlib.Test.expect(
-          Stdlib.Bool.not(Stdlib.String.contains(out, "No results")),
+        Test.expect(
+          Bool.not(String.contains(out, "No results")),
           "no name is missing")
 
-        Stdlib.Test.expect(
-          Stdlib.List.all(names, fun n -> Stdlib.String.contains(page, n)),
+        Test.expect(
+          List.all(names, fun n ->
+            String.contains(page, String.dropFirst(n, 7))),
           "the page names each one") ]))
 
 
@@ -206,9 +204,9 @@ test unknownTopicSuggestsTheNearest =
   let near = fun name ->
     Cli.Docs.Command.Topics.near(Cli.Docs.Command.Topics.allTopics(), name)
 
-  Stdlib.Test.all(
-    [ near("recrods") |> Stdlib.Test.equal([ "records" ])
-      near("sytnax") |> Stdlib.Test.equal([ "syntax" ])
-      near("for-ia") |> Stdlib.Test.equal([ "for-ai" ])
-      near("HttpClient") |> Stdlib.Test.equal([ "http-client" ])
-      near("zzzzzz") |> Stdlib.Test.equal([]) ])
+  Test.all(
+    [ near("recrods") |> Test.equal([ "records" ])
+      near("sytnax") |> Test.equal([ "syntax" ])
+      near("for-ia") |> Test.equal([ "for-ai" ])
+      near("HttpClient") |> Test.equal([ "http-client" ])
+      near("zzzzzz") |> Test.equal([]) ])
