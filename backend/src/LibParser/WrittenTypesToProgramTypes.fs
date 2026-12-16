@@ -809,11 +809,8 @@ module Expr =
           noteRange context (pipeExprID stage) pipeRange
           stage)
       PT.EPipe(id, expr, rest)
-    // An unqualified uppercase name (`Red`, `X`) parses as a zero-field enum,
-    // but it is ambiguous: it could be an enum case or an uppercase-bound
-    // variable (values/fns are lowercase, so never those). Lower it to an
-    // EVariable so name resolution disambiguates. Left as an EEnum, a
-    // variable ref would be forced into enum-case resolution and fail.
+    // An unqualified uppercase name (`Red`, `X`) parses as a zero-field enum
+    // with no type. Lower it to an EVariable so name resolution finds the case.
     | WT.EEnum(_, tn, (_, caseName), fields, _) when
       List.isEmpty (enumTypeNameForCase tn caseName) && List.isEmpty fields
       ->

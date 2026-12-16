@@ -53,7 +53,7 @@ test grepWithNoModuleSearchesYourOwnCode = Instance.withInstance(fun i ->
 
 
 test grepLowercaseTextMatchesAnyCase =
-  let source = "let Total = 1\nlet total = 2\nlet x = 3"
+  let source = "let subTotal = 1\nlet total = 2\nlet x = 3"
   let lines = fun text ->
     Cli.Packages.Grep.matchingLines(source, text)
     |> Stdlib.List.map(fun((n, _)) -> n)

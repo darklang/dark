@@ -17,6 +17,7 @@ type Mode =
 
 type IssueCode =
   | DuplicateBinder
+  | UppercaseLocal
   | OrBindingMismatch
   | EmptyOrPattern
   | RecoveryHole
@@ -35,6 +36,7 @@ module IssueCode =
   let toString (code : IssueCode) : string =
     match code with
     | DuplicateBinder -> "VALIDATION-DUPLICATE-BINDER"
+    | UppercaseLocal -> "VALIDATION-UPPERCASE-LOCAL"
     | OrBindingMismatch -> "VALIDATION-OR-BINDINGS"
     | EmptyOrPattern -> "VALIDATION-OR-PATTERN"
     | RecoveryHole -> "VALIDATION-RECOVERY-HOLE"
@@ -162,11 +164,31 @@ let private duplicateIssues (bindings : List<string * WT.Range>) : List<Issue> =
           (Some "use a different name or '_' for a value you do not need"))
     | _ -> [])
 
-let rec private duplicatePatternIssues (pattern : WT.MatchPattern) : List<Issue> =
+// uppercase names are types, modules and enum cases
+let private uppercaseIssues (bindings : List<string * WT.Range>) : List<Issue> =
+  bindings
+  |> List.filter (fun (name, _) -> name <> "" && System.Char.IsUpper name[0])
+  |> List.map (fun (name, range) ->
+    let suggestion =
+      if Seq.forall (fun c -> not (System.Char.IsLower c)) name then
+        name.ToLowerInvariant()
+      else
+        string (System.Char.ToLowerInvariant name[0]) + name.Substring 1
+    detailedIssue
+      range
+      UppercaseLocal
+      $"local names start with a lowercase letter: {name}"
+      []
+      (Some $"use `{suggestion}`"))
+
+let private bindingIssues (bindings : List<string * WT.Range>) : List<Issue> =
+  duplicateIssues bindings @ uppercaseIssues bindings
+
+let rec private patternBindingIssues (pattern : WT.MatchPattern) : List<Issue> =
   System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
   match pattern with
-  | WT.MPOr(_, alternatives) -> alternatives |> List.collect duplicatePatternIssues
-  | other -> duplicateIssues (matchBindings other)
+  | WT.MPOr(_, alternatives) -> alternatives |> List.collect patternBindingIssues
+  | other -> bindingIssues (matchBindings other)
 
 let rec private structuralPatternIssues (pattern : WT.MatchPattern) : List<Issue> =
   System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
@@ -224,7 +246,7 @@ let rec private structuralPatternIssues (pattern : WT.MatchPattern) : List<Issue
   | WT.MPString _ -> []
 
 let private patternIssues (pattern : WT.MatchPattern) : List<Issue> =
-  duplicatePatternIssues pattern @ structuralPatternIssues pattern
+  patternBindingIssues pattern @ structuralPatternIssues pattern
 
 let rec private exprIssues (insideFunction : bool) (expr : WT.Expr) : List<Issue> =
   System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
@@ -239,10 +261,10 @@ let rec private exprIssues (insideFunction : bool) (expr : WT.Expr) : List<Issue
       else
         []
     required
-    @ duplicateIssues (patterns |> List.collect letBindings)
+    @ bindingIssues (patterns |> List.collect letBindings)
     @ exprIssues true body
   | WT.ELet(_, pattern, _, value, body, _, _) ->
-    duplicateIssues (letBindings pattern) @ recurse value @ recurse body
+    bindingIssues (letBindings pattern) @ recurse value @ recurse body
   | WT.EMatch(range, value, cases, _, _) ->
     let required =
       if List.isEmpty cases then
@@ -316,7 +338,7 @@ let rec private exprIssues (insideFunction : bool) (expr : WT.Expr) : List<Issue
           else
             []
         required
-        @ duplicateIssues (patterns |> List.collect letBindings)
+        @ bindingIssues (patterns |> List.collect letBindings)
         @ exprIssues true body
       | WT.EPipeFnCall(_, _, _, args) -> args |> List.collect recurse
       | WT.EPipeEnum(_, _, _, fields, _) -> fields |> List.collect recurse
@@ -354,7 +376,7 @@ let rec private declarationStructureIssues
   System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack()
   match declaration with
   | WT.DFunction fn ->
-    duplicateIssues (
+    bindingIssues (
       fn.parameters
       |> List.choose (function
         | WT.FPNormal(_, name, _, _, _, _, _) -> Some(name.name, name.range)

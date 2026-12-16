@@ -474,6 +474,34 @@ let private validationTests =
             (fun diagnostic ->
               diagnostic.code = Validation.IssueCode.toString expectedCode)
             $"shared validation diagnostic for {source}")
+      testCase "local names start with a lowercase letter" (fun _ ->
+        for (source, name, hint) in
+          [ ("let R = 1\nR", "R", "use `r`")
+            ("let f(Vs: List<Int64>): Int64 = 0", "Vs", "use `vs`")
+            ("fun A0 -> A0", "A0", "use `a0`")
+            ("let y =\n  let X(a: Int64): Int64 = a\n  X(1)\ny", "X", "use `x`")
+            ("let (a, MyValue) = (1, 2)\na", "MyValue", "use `myValue`") ] do
+          let uppercase =
+            (P.parse source).diagnostics
+            |> List.filter (fun d ->
+              d.code = Validation.IssueCode.toString Validation.UppercaseLocal)
+          match uppercase with
+          | [ d ] ->
+            Expect.equal
+              d.message
+              $"local names start with a lowercase letter: {name}"
+              source
+            Expect.equal d.hint (Some hint) source
+          | other ->
+            failtest
+              $"expected one uppercase-local diagnostic for {source}, got {other}"
+        for source in
+          [ "let r = 1\nr"
+            "let f(vs: List<Int64>): Int64 = 0"
+            "fun a0 -> a0"
+            "let y =\n  let x(a: Int64): Int64 = a\n  x(1)\ny"
+            "let (a, myValue) = (1, 2)\na" ] do
+          Expect.isEmpty (P.parse source).diagnostics source)
       testCase "duplicate binders are independently rejected after parsing" (fun _ ->
         let issues =
           sourceFile "let (x, x) = (1, 2) in x"
