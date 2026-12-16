@@ -1,0 +1,30 @@
+/// The workspace's pane widths, kept in this instance's config.
+module Darklang.Cli.Tests.WorkspacePaneSizes
+
+test paneSizesKeptAndLoaded =
+  let st =
+    Cli.Workspace.switchUx(
+      Cli.Workspace.initialState(
+        SCM.Branch.mainBranchId,
+        None,
+        "test-instance"),
+      Cli.Workspace.Ux.Workspace)
+
+  let w = st.onboarding.workspace
+  let sized =
+    Cli.Workspace.withWorkspace(
+      st,
+      { w with treeCols = Some(41), panelCols = Some(50) })
+
+  let loaded =
+    (Cli.Workspace.paneSizesLoaded(
+       Cli.Workspace.paneSizesKept(sized))).onboarding.workspace
+
+  // back to the defaults for anything else that reads the config
+  let reset =
+    (Cli.Workspace.paneSizesLoaded(
+       Cli.Workspace.paneSizesKept(st))).onboarding.workspace
+
+  Test.all(
+    [ (loaded.treeCols, loaded.panelCols) |> Test.equal((Some(41), Some(50)))
+      (reset.treeCols, reset.panelCols) |> Test.equal((None, None)) ])

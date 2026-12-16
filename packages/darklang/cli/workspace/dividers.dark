@@ -9,6 +9,31 @@ let paneWidth(wanted: Int64, minimum: Int64, cols: Int64, opposite: Int64): Int6
   max(minimum, min(wanted, cols - opposite - promptMinCols))
 
 
+/// In this instance's config, so the widths stay with the machine and its screen.
+val paneSizesKey = "workspace.panes"
+
+
+let paneSizesLoaded(state: State): State =
+  match LanguageTools.LocalStore.configGet(paneSizesKey) with
+  | Some(text) ->
+    match Json.parse<PaneSizes>(text) with
+    | Ok(sizes) ->
+      withWorkspace(
+        state,
+        { state.onboarding.workspace with treeCols = sizes.tree, panelCols = sizes.panel })
+    | Error(_) -> state
+  | None -> state
+
+
+let paneSizesKept(state: State): State =
+  let w = state.onboarding.workspace
+  match Json.checkedSerialize<PaneSizes>(PaneSizes { tree = w.treeCols, panel = w.panelCols }) with
+  | Ok(text) ->
+    let _ = LanguageTools.LocalStore.configSet(paneSizesKey, text)
+    state
+  | Error(_) -> state
+
+
 /// Clamp for this frame only, so a wider terminal restores the preferred widths.
 /// A full-width or stacked panel covers both dividers.
 let sideWidths(state: State, cols: Int64): (Int64 * Int64) =

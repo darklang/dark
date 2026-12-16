@@ -234,6 +234,12 @@ type Divider =
   | PanelEdge
 
 
+/// The widths kept in this instance's config. None follows the default percentage.
+type PaneSizes =
+  { tree: Option<Int64>
+    panel: Option<Int64> }
+
+
 /// How much of the body the workspace's side panel covers.
 type PanelWidth =
   /// The right-hand share, beside the prompt.
