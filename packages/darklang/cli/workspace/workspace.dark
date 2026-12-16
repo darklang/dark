@@ -51,7 +51,8 @@ let emptyWorkspace(): WorkspaceState =
       poolFor = ""
       history = []
       historyAt = 0
-      draft = "" }
+      draft = ""
+      next = None }
 
 
 /// History entry <param back> steps from the end. One selects the latest command.
@@ -1857,7 +1858,9 @@ let handleWorkspaceKeyRest(
       | _ -> None
     | Enter ->
       let typed = String.trim(o.field.text)
-      if typed == "" || typed == "q" || typed == "quit" || typed == "exit" then
+      if typed == "" && Option.isSome(workspace.next) then
+        workspace.next |> Option.map(fun next -> submitLine(state, next.line))
+      else if typed == "" || typed == "q" || typed == "quit" || typed == "exit" then
         None
       else
         Some(submitLine(state, typed))
@@ -1866,6 +1869,8 @@ let handleWorkspaceKeyRest(
 
 /// Dispatch a nonempty workspace prompt after Enter or a paste ending in a newline.
 let submitLine(state: State, typed: String): Step =
+  let offered = state.onboarding.workspace.next
+  let state = nextCleared(state)
   let o = state.onboarding
   let workspace = o.workspace
   match formKindOf(typed) with
@@ -1886,7 +1891,9 @@ let submitLine(state: State, typed: String): Step =
         else
           state
 
-      runLine(ready, typed)
+      match runLine(ready, typed) with
+      | Continue(ran) -> Step.Continue(nextAfter(ran, offered, typed))
+      | other -> other
 
 
 /// Find the trace ID on the clicked scrollback line, if present.

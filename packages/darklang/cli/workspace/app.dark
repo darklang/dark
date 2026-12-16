@@ -16,6 +16,7 @@
 ///   ai.dark                 agent requests and their activity log (the tour's last item)
 ///   serving.dark            a background server and its request log
 ///   repl.dark               the prompt's session bindings (`let x = ...`)
+///   next.dark               what ⏎ on the empty prompt offers: the tour at first, then a way past a failure
 ///   scm-status.dark         the one reading of SCM state, refreshed on transitions
 ///   loaders.dark            reads for items, commits, diffs, search, docs, traces and processes
 ///   item-page.dark          an item's page: source, access, references and tests
@@ -203,7 +204,7 @@ let launch(cliState: AppState, _args: List<String>, startIn: Ux, layout: ScreenL
     let state = initialStateFrom(branchId, cliState.accountID, instanceName, draft)
     let state = switchUx(withLayout(state, layout), startIn)
     // only reached with a terminal, so scripts and agents never see the hint
-    let state = if startIn == Ux.Workspace then tourHinted(state) else state
+    let state = if startIn == Ux.Workspace then welcomed(tourHinted(state)) else state
 
     // Launching is what enters the alternate screen and paints the first frame; from here on the renderer
     // diffs, so a keystroke rewrites the rows that changed rather than clearing and repainting.

@@ -62,8 +62,8 @@ test disposeRemovesTheStore =
 /// The workspace paints, on a terminal, in an instance of its own.
 ///
 /// The only test here that needs a pty, which is the whole reason `Interactive` exists.
-/// Wait for the prompt's title and the footer before quitting. These are part of every
-/// initial frame, including an instance that has already been set up.
+/// Wait for the footer before quitting. It is part of every initial frame, a new instance's
+/// and one that has already been set up.
 test workspacePaints =
   if Bool.not(Interactive.available()) then
     Test.fail("expect is not installed, so the interactive tests cannot run")
@@ -72,8 +72,7 @@ test workspacePaints =
       Interactive.expectSteps(
         i,
         [],
-        [ Interactive.Step.Await("Run")
-          Interactive.Step.Await("palette")
+        [ Interactive.Step.Await("palette")
           Interactive.Step.Send("q\r")
           Interactive.Step.Await("Quit dark")
           Interactive.Step.Send("y") ],
@@ -89,7 +88,7 @@ test aSwitchMovesTheSession =
       Interactive.expectSteps(
         i,
         [],
-        [ Interactive.Step.Await("Run")
+        [ Interactive.Step.Await("palette")
           Interactive.Step.Send("switch -c session-moves\r")
           Interactive.Step.Await("started branch")
           Interactive.Step.Send("branch current\r")
@@ -121,7 +120,7 @@ test aSwitchedSessionPrintsWithTheBranchsImpl =
       Interactive.expectSteps(
         i,
         [],
-        [ Interactive.Step.Await("Run")
+        [ Interactive.Step.Await("palette")
           Interactive.Step.Send("switch priced\r")
           Interactive.Step.Send("eval Tests.Priced.p()\r")
           Interactive.Step.Await("Price(5)")

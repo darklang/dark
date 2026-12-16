@@ -16,14 +16,6 @@ let evalRaw(state: State, expr: String): Result<Option<String>, String> =
   result
 
 
-/// Evaluate an expression **with the session's bindings in scope**, and return its result (or the error text).
-let evalToString(state: State, expr: String): String =
-  match evalRaw(state, Repl.withBindings(state.repl.bindings, expr)) with
-  | Ok(Some(s)) -> String.trim(s)
-  | Ok(None) -> ""
-  | Error(message) -> message
-
-
 /// Bind `name` to `rhs` for the rest of the session. Evaluates it once now: if the value has a literal form
 /// the binding holds the *value* (so the chain that re-establishes it on every later eval is free, and an
 /// effectful right-hand side runs once); otherwise it holds the expression, which does re-run. Returns the
@@ -107,7 +99,21 @@ let applyReplStatement(state: State, stmt: String): State =
                   log = logged } }
       | None -> { state with repl = { state.repl with last = note, log = logged } }
     | None ->
-      let output = evalToString(state, text)
+      let (result, _stray) =
+        captureOutputAnd(fun () ->
+          Eval.evaluateDetailed(
+            classicState(state),
+            Repl.withBindings(state.repl.bindings, text),
+            Eval.Harmful.Halt,
+            Eval.noGrants(),
+            None))
+
+      let (output, failed) =
+        match result with
+        | Ok(Some(s)) -> (String.trim(s), None)
+        | Ok(None) -> ("", None)
+        | Error((message, err)) -> (message, Some(err))
+
       let resultLines =
         String.split(output, "\n")
         |> List.filter(fun l -> String.trim(l) != "")
@@ -117,4 +123,5 @@ let applyReplStatement(state: State, stmt: String): State =
           repl =
             { state.repl with
                 last = String.trim(output)
+                failed = failed
                 log = List.concat(state.repl.log, List.concat(echoLines, resultLines)) } }

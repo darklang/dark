@@ -283,6 +283,85 @@ test promptCommitStaysAtThePrompt =
       |> Test.equal(Some(("", Cli.Workspace.Ux.Workspace))) ])
 
 
+// The workspace's empty prompt offers the tour to someone new, then a way past each failure.
+test workspaceNextStep =
+  let there =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let offering(next: Cli.Workspace.NextStep): Cli.Workspace.State =
+    Cli.Workspace.withWorkspace(
+      there,
+      { there.onboarding.workspace with next = Some(next) })
+
+  let denied(rule: String): Cli.ExecutionError.ExecutionError =
+    Cli.ExecutionError.ExecutionError.Denied(
+      Cli.ExecutionError.PermissionDenied
+        { error =
+            LanguageTools.RuntimeTypes.RuntimeError.Error.UncaughtException(
+              "denied",
+              [])
+          resource = "it"
+          rule = Some(rule)
+          anyArgsRule = None
+          entry = None
+          callStack = [] })
+
+  let offer(
+    err: Cli.ExecutionError.ExecutionError,
+    line: String)
+    : Option<String> =
+    Cli.Workspace.offerAfter(SCM.Branch.mainBranchId, line, err)
+    |> Option.map(fun next -> next.line)
+
+  let grant =
+    Cli.Workspace.NextStep
+      { line = "permissions allow starter"
+        why = "grant"
+        retry = "Me.fetch()" }
+
+  Test.all(
+    [ // Nothing recorded yet, so the tour is offered, and ⏎ on the empty prompt would run it.
+      (Cli.Workspace.welcomed(there)).onboarding.workspace.next
+      |> Test.equal(Some(Cli.Workspace.welcome))
+
+      Cli.Workspace.onboardingSuggestion(
+        (offering(Cli.Workspace.welcome)).onboarding)
+      |> Test.equal("tour")
+
+      // A refusal the starter set covers offers the set; another offers its own rule. Either way,
+      // the refused line comes after.
+      offer(denied("http GET 'https://example.com:443/'"), "Me.fetch()")
+      |> Test.equal(Some("permissions allow starter"))
+
+      offer(denied("file read '/tmp/notes.txt'"), "Me.read()")
+      |> Test.equal(Some("permissions allow file read '/tmp/notes.txt'"))
+
+      ((Cli.Workspace.nextAfter(
+          there,
+          Some(grant),
+          "permissions allow starter")).onboarding.workspace.next
+       |> Option.map(fun next -> next.line))
+      |> Test.equal(Some("Me.fetch()"))
+
+      // Typing something else drops the offer.
+      (Cli.Workspace.nextAfter(
+         there,
+         Some(grant),
+         "1 + 2")).onboarding.workspace.next
+      |> Test.equal(None)
+
+      // A name that did not resolve offers the line with the name it meant.
+      offer(
+        Cli.ExecutionError.ExecutionError.Runtime(
+          LanguageTools.RuntimeTypes.RuntimeError.Error.ParseTimeNameResolution(
+            [ "Stdlib", "List", "lenght" ],
+            LanguageTools.RuntimeTypes.NameResolutionError.NotFound),
+          [],
+          []),
+        "Stdlib.List.lenght([ 1 ])")
+      |> Test.equal(Some("Stdlib.List.length([ 1 ])")) ])
+
+
 // The checklist offers the selected command and advances within its group.
 test tourChecklist =
   let noMods =

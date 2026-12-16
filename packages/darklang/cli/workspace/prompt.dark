@@ -13,7 +13,9 @@ let onboardingGuidance(o: Onboarding): String =
   else if o.byMenu then
     tourGuidance(o.menu)
   else
-    Cli.UI.Colors.dimText("Run code or a command")
+    match o.workspace.next with
+    | Some(next) when o.workspace.on -> Cli.UI.Colors.colorize(Cli.UI.Colors.purple, next.why)
+    | _ -> Cli.UI.Colors.dimText("Run code or a command")
 
 
 let emptyOnboarding(): Onboarding =
@@ -38,8 +40,10 @@ let emptyOnboarding(): Onboarding =
 /// Suggestion to run on Enter at an empty prompt, or "" when none is available.
 let onboardingSuggestion(o: Onboarding): String =
   if o.workspace.on then
-    // The workspace uses completions instead of tour suggestions.
-    ""
+    // The workspace uses completions instead of tour suggestions, and offers its next step.
+    o.workspace.next
+    |> Option.map(fun next -> next.line)
+    |> Option.withDefault("")
   else if o.byMenu then
     // Suggest the selected checklist item unless the agent is busy.
     if o.ai.running then
