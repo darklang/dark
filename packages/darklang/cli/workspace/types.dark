@@ -473,10 +473,30 @@ type Palette =
     at: Int64 }
 
 
-/// Settings rows pair display text with a command to put in the prompt on Enter. Read-only rows
-/// have an empty command.
+/// What Enter on a settings row does.
+type SettingsAction =
+  | Info
+
+  /// Put the command on the prompt to edit and run.
+  | Prompt(String)
+
+  /// Run the command now.
+  | Run(String)
+
+  | OpenGrants
+
+
+/// A settings row, and the note shown under the page while it is selected.
+type SettingsRow =
+  { text: String
+    action: SettingsAction
+    note: String }
+
+
+/// The settings overview, or the grants page when <param grants>.
 type SettingsPage =
-  { rows: List<(String * String)>
+  { grants: Bool
+    rows: List<SettingsRow>
     at: Int64
     scroll: Int64 }
 

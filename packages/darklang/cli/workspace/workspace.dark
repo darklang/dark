@@ -2058,8 +2058,8 @@ let pageHints(state: State): String =
     && Option.isNone(workspace.form)
     && state.onboarding.field.text == ""
   then
-    settingsHints()
-  else if Option.isSome(workspace.form) then
+    settingsHints(state)
+  else if Stdlib.Option.isSome(workspace.form) then
     match workspace.form with
     | Some(form) -> formHints(form)
     | None -> ""
@@ -2400,7 +2400,7 @@ let handleWorkspaceMouseOpen(
       Some(Step.Continue(settingsOpened(state)))
   | Left when Option.isSome(settingsRow) ->
     match settingsRow with
-    | Some(row) -> Some(Step.Continue(settingsTaken(settingsAt(state, row))))
+    | Some(row) -> settingsChosen(settingsAt(state, row), noModifiers)
     | None -> None
   | WheelDown when Option.isSome(settingsRow) -> Some(Step.Continue(settingsMoved(state, notches)))
   | WheelUp when Option.isSome(settingsRow) ->
