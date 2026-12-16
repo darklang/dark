@@ -2509,6 +2509,87 @@ test workspaceBrowserNavigation =
       |> Stdlib.Test.equal(Cli.Workspace.Lens.WholeTree) ])
 
 
+// The builtins browser is a tree: groups first, each opening to its fns.
+test workspaceBuiltinsTree =
+  let start =
+    Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)
+
+  let plain =
+    Stdlib.Cli.Stdin.Modifiers.Modifiers
+      { alt = false, ctrl = false, shift = false }
+
+  let press(
+    s: Cli.Workspace.State,
+    key: Stdlib.Cli.Stdin.Key.Key,
+    ch: Option<String>)
+    : Cli.Workspace.State =
+    match Cli.Workspace.handleWorkspaceKey(s, key, plain, ch) with
+    | Some(Continue(next)) -> next
+    | _ -> s
+
+  let page(s: Cli.Workspace.State): Cli.Workspace.BrowserPage =
+    Stdlib.Option.withDefault(
+      s.onboarding.workspace.browser,
+      Cli.Workspace.BrowserPage
+        { section = Cli.Workspace.BrowserSection.History
+          rows = []
+          matches = []
+          filtering = false
+          query = None
+          at = 0
+          lines = []
+          scroll = 0
+          toggled = [] })
+
+  let at(s: Cli.Workspace.State): Option<String> =
+    let p = page(s)
+    Stdlib.List.getAt(p.matches, p.at) |> Stdlib.Option.map(fun row -> row.name)
+
+  let groupsOnly(s: Cli.Workspace.State): Bool =
+    Stdlib.List.all((page(s)).matches, fun row -> row.isModule)
+
+  let opened =
+    Cli.Workspace.browserOpened(start, Cli.Workspace.BrowserSection.Builtins)
+
+  let expanded = press(opened, Stdlib.Cli.Stdin.Key.Key.Enter, None)
+  let intoFn = press(expanded, Stdlib.Cli.Stdin.Key.Key.RightArrow, None)
+  let backUp = press(intoFn, Stdlib.Cli.Stdin.Key.Key.LeftArrow, None)
+  let closed = press(backUp, Stdlib.Cli.Stdin.Key.Key.LeftArrow, None)
+  let typing = press(opened, Stdlib.Cli.Stdin.Key.Key.A, Some("/"))
+  let filtered =
+    [ "s", "t", "r", "i", "n", "g", "S", "p", "l", "i", "t" ]
+    |> Stdlib.List.fold(typing, fun(s, c) ->
+      press(s, Stdlib.Cli.Stdin.Key.Key.A, Some(c)))
+
+  let view =
+    Cli.Workspace.viewAtSize(
+      expanded,
+      Stdlib.Cli.Tui.Size { width = 120, height = 30 })
+
+  let frame = Stdlib.String.join(view.rows, "\n")
+  Stdlib.Test.all(
+    [ groupsOnly(opened) |> Stdlib.Test.equal(true)
+
+      Stdlib.List.length((page(expanded)).matches)
+      > Stdlib.List.length((page(opened)).matches)
+      |> Stdlib.Test.equal(true)
+
+      at(expanded) |> Stdlib.Test.equal(at(opened))
+
+      at(intoFn) != at(opened) |> Stdlib.Test.equal(true)
+
+      at(backUp) |> Stdlib.Test.equal(at(opened))
+
+      groupsOnly(closed) |> Stdlib.Test.equal(true)
+
+      Stdlib.List.map((page(filtered)).matches, fun row -> row.name)
+      |> Stdlib.Test.equal([ "string", "stringSplit" ])
+
+      Stdlib.String.contains(frame, "▾ ") |> Stdlib.Test.equal(true)
+
+      Stdlib.String.contains(frame, " fns · ") |> Stdlib.Test.equal(true) ])
+
+
 test workspaceBuiltinSearchAndForms =
   let start =
     Cli.Workspace.switchUx(workspaceState(), Cli.Workspace.Ux.Workspace)

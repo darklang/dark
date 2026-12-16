@@ -475,6 +475,7 @@ type BrowserSection =
   | Traces
 
 
+/// `toggled` holds the builtin groups flipped from their default: closed, or open under a filter.
 type BrowserPage =
   { section: BrowserSection
     rows: List<BodyItem>
@@ -483,7 +484,8 @@ type BrowserPage =
     query: Option<Stdlib.Cli.UI.TextField.State>
     at: Int64
     lines: List<String>
-    scroll: Int64 }
+    scroll: Int64
+    toggled: List<String> }
 
 
 type BranchOperation =
